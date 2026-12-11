@@ -7,7 +7,6 @@
 #include <vector/Tessellator.h>
 
 #include <algorithm>
-#include <cmath>
 #include <set>
 #include <vector>
 
@@ -77,20 +76,6 @@ namespace world_sim {
 		}
 
 	} // namespace
-
-	float footprintWidthMeters(const geometry::Ring& footprint) {
-		if (footprint.size() < 4) {
-			return 0.0F;
-		}
-		auto edgeLen = [](geometry::Vec2i64 a, geometry::Vec2i64 b) {
-			const double dx = static_cast<double>(b.x - a.x);
-			const double dy = static_cast<double>(b.y - a.y);
-			return std::sqrt(dx * dx + dy * dy);
-		};
-		return static_cast<float>(
-			std::max(edgeLen(footprint[0], footprint[1]), edgeLen(footprint[0], footprint[3])) / geometry::kMillimetersPerMeter
-		);
-	}
 
 	void CommittedGeometryCache::refresh(const construction::ConstructionWorld& world) {
 		if (world.version() == builtVersion_) {
@@ -164,7 +149,6 @@ namespace world_sim {
 			g.footprint = dequantizeRing(footprint);
 			g.aabb = boundsOf(g.footprint);
 			g.matColor = materialColor(type->material, style.opening.doorFallbackColor);
-			g.widthMeters = footprintWidthMeters(footprint);
 			g.window = !type->pathable; // windows are not pathable; doors are
 			g.built = (op.state == ec::FoundationState::Built);
 			g.entity = op.entity;

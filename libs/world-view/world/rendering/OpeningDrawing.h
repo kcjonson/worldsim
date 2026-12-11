@@ -1,0 +1,36 @@
+#pragma once
+
+// OpeningDrawing - the one opening drawer (walls-with-height 7.4). Every door and window drawing goes through it: the
+// door and window tool's placement ghost and every committed opening. It builds triangles with per-vertex colours in
+// world metres, which the caller projects to the screen and draws with one drawTriangles.
+
+#include <assets/ConstructionRegistry.h>
+#include <graphics/Color.h>
+#include <math/Types.h>
+#include <vector/Types.h>
+
+#include <span>
+
+namespace worldview {
+
+	enum class OpeningKind { Door, Window };
+
+	struct OpeningLook {
+		OpeningKind		  kind = OpeningKind::Door;
+		Foundation::Color color;		   // the frame's: the material's, or the ghost's validity tint
+		float			  alpha = 1.0F;	   // scales the whole drawing
+		float			  outlineWidthPixels = 0.0F;
+	};
+
+	struct OpeningPlanArgs {
+		std::span<const Foundation::Vec2> footprint; // four corners in metres, two along the wall and two across it
+		OpeningLook						  look;
+		assets::OpeningStyle			  style;
+		float							  pixelsPerMeter = 1.0F; // screen pixels a metre, which line widths are given in
+	};
+
+	/// Appends the plan drawing over the footprint: a door's leaf, jambs, and seam, or a window's frame, glass, and
+	/// mullions. A footprint without four corners appends nothing.
+	void appendOpeningPlan(const OpeningPlanArgs& args, renderer::TessellatedMesh& mesh);
+
+} // namespace worldview

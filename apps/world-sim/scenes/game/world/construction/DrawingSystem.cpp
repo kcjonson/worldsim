@@ -21,11 +21,11 @@
 #include <primitives/Primitives.h>
 #include <utils/Log.h>
 #include <vector/Tessellator.h>
+#include <world/rendering/OpeningDrawing.h>
 
 #include <glm/geometric.hpp>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -2961,134 +2961,27 @@ namespace world_sim {
 
 	namespace {
 
-		// Draw a procedural door/window over the opening footprint (the 4 CCW screen-
-		// space corners of the oriented wall-thickness rectangle). `alpha` scales the
-		// whole fill (build progress / ghost dimming).
-		//
-		// A parametric local frame makes feature placement orientation-independent:
-		// the two rectangle edges from corner 0 are edgeA/edgeB; the longer is the
-		// WIDTH axis (along the wall, the opening's clear width), the shorter is the
-		// THICKNESS axis (across the wall). pt(u,v) maps u in [0,1] along the width and
-		// v in [0,1] across the thickness, so sub-quads/lines are laid out in unit
-		// coordinates regardless of how the wall is rotated on screen.
-		//
-		// Door: a solid material leaf with darkened jamb caps at both width-ends and a
-		// center panel seam. Window: a material frame with an inset translucent glass
-		// pane crossed by mullion bar(s).
-		//
-		// `frameColor` is the material color; the green/red ghost reuses this with a
-		// validity tint. z: fill at 63, detail (jambs/glass) just above, lines at 64.
-		void drawOpeningFill(
-			const std::vector<Foundation::Vec2>& screen,
-			Foundation::Color					 frameColor,
-			bool								 window,
-			float								 openingWidthMeters,
-			float								 alpha,
-			float								 outlineWidth
-		) {
-			if (screen.size() < 4) {
+		// An opening's plan drawing, built in world metres and projected to the screen as foundations' are.
+		template <typename ToScreen>
+		void drawOpeningPlan(const worldview::OpeningPlanArgs& args, const ToScreen& toScreen, const char* id) {
+			static thread_local renderer::TessellatedMesh mesh;
+			mesh.clear();
+			worldview::appendOpeningPlan(args, mesh);
+			if (mesh.indices.empty()) {
 				return;
 			}
-
-			// Local frame from corner 0. edgeA, edgeB are the two perpendicular sides.
-			const Foundation::Vec2 corner = screen[0];
-			const Foundation::Vec2 edgeA = screen[1] - screen[0];
-			const Foundation::Vec2 edgeB = screen[3] - screen[0];
-
-			// Width axis = longer edge (along the wall); thickness axis = shorter. Anchor
-			// the origin so pt(0,0) sits at a corner and pt(1,1) at the diagonal one.
-			const bool			   aIsWidth = glm::dot(edgeA, edgeA) >= glm::dot(edgeB, edgeB);
-			const Foundation::Vec2 widthVec = aIsWidth ? edgeA : edgeB;
-			const Foundation::Vec2 thickVec = aIsWidth ? edgeB : edgeA;
-			auto				   pt = [&](float u, float v) -> Foundation::Vec2 {
-				  return corner + widthVec * u + thickVec * v;
-			};
-			auto quad = [&](float u0, float u1, float v0, float v1) -> std::array<Foundation::Vec2, 4> {
-				return {pt(u0, v0), pt(u1, v0), pt(u1, v1), pt(u0, v1)};
-			};
-
-			const auto&				os = ConstructionRegistry::Get().rendering().opening;
-			const Foundation::Color outline = darken(frameColor, os.outlineDarken);
-
-			if (window) {
-				// Frame: the whole footprint in material color, darkened outline.
-				fillRing(
-					screen,
-					{frameColor.r, frameColor.g, frameColor.b, os.fillAlpha * alpha},
-					{outline.r, outline.g, outline.b, os.outlineAlpha * alpha},
-					outlineWidth,
-					"committed_opening_frame",
-					"committed_opening_frame_edge",
-					63,
-					64
-				);
-
-				// Glass: inset pane, translucent cyan-blue glazing. Inset along the width
-				// by the jamb width, across the thickness by kGlassInset.
-				const float				kJamb = os.jambWidth;
-				const float				kGlassInset = os.glassInset;
-				const Foundation::Color glass{os.glassColor.r, os.glassColor.g, os.glassColor.b, os.glassColor.a * alpha};
-				fillRing(
-					quad(kJamb, 1.0F - kJamb, kGlassInset, 1.0F - kGlassInset),
-					glass,
-					{glass.r, glass.g, glass.b, 0.0F},
-					0.0F,
-					"committed_opening_glass",
-					"",
-					64,
-					64
-				);
-
-				// Mullion(s): thin material bars across the glass along the thickness axis.
-				// Count scales with the window's real width in METERS (not screen pixels),
-				// so the pane count is stable across zoom: roughly one mullion per 0.7 m.
-				const int				mullions = std::max(1, static_cast<int>(openingWidthMeters / os.mullionSpacingMeters + 0.5F));
-				const Foundation::Color mullionColor{frameColor.r, frameColor.g, frameColor.b, os.mullionAlpha * alpha};
-				for (int i = 1; i <= mullions; ++i) {
-					const float u = kJamb + (1.0F - 2.0F * kJamb) * static_cast<float>(i) / static_cast<float>(mullions + 1);
-					Renderer::Primitives::drawLine({
-						.start = pt(u, kGlassInset),
-						.end = pt(u, 1.0F - kGlassInset),
-						.style = {.color = mullionColor, .width = std::max(1.0F, outlineWidth)},
-						.id = "committed_opening_mullion",
-						.key = 64,
-					});
-				}
-			} else {
-				// Leaf: the whole footprint, opaque material color (the door shares the
-				// wall material, so jambs + seam are what distinguish it).
-				fillRing(
-					screen,
-					{frameColor.r, frameColor.g, frameColor.b, os.fillAlpha * alpha},
-					{outline.r, outline.g, outline.b, os.outlineAlpha * alpha},
-					outlineWidth,
-					"committed_opening_leaf",
-					"committed_opening_leaf_edge",
-					63,
-					64
-				);
-
-				// Jamb caps: a darkened sub-quad at each width-end, full thickness. These
-				// frame the leaf and read as the door's hinge/strike jambs.
-				const float				kJamb = os.jambWidth;
-				const Foundation::Color jambBase = darken(frameColor, os.jambDarken);
-				const Foundation::Color jamb{jambBase.r, jambBase.g, jambBase.b, os.jambAlpha * alpha};
-				fillRing(quad(0.0F, kJamb, 0.0F, 1.0F), jamb, {jamb.r, jamb.g, jamb.b, 0.0F}, 0.0F, "committed_opening_jamb", "", 64, 64);
-				fillRing(
-					quad(1.0F - kJamb, 1.0F, 0.0F, 1.0F), jamb, {jamb.r, jamb.g, jamb.b, 0.0F}, 0.0F, "committed_opening_jamb", "", 64, 64
-				);
-
-				// Center seam: one darkened line across the thickness at u=0.5, the door
-				// panel split.
-				const Foundation::Color seam{jamb.r, jamb.g, jamb.b, os.jambAlpha * alpha};
-				Renderer::Primitives::drawLine({
-					.start = pt(0.5F, 0.0F),
-					.end = pt(0.5F, 1.0F),
-					.style = {.color = seam, .width = std::max(1.0F, outlineWidth)},
-					.id = "committed_opening_seam",
-					.key = 64,
-				});
+			for (Foundation::Vec2& vertex : mesh.vertices) {
+				vertex = toScreen(vertex);
 			}
+			Renderer::Primitives::drawTriangles({
+				.vertices = mesh.vertices.data(),
+				.indices = mesh.indices.data(),
+				.vertexCount = mesh.vertices.size(),
+				.indexCount = mesh.indices.size(),
+				.colors = mesh.colors.data(),
+				.id = id,
+				.key = 63,
+			});
 		}
 
 	} // namespace
@@ -3099,8 +2992,8 @@ namespace world_sim {
 		auto toScreen = [&](Foundation::Vec2 w) -> Foundation::Vec2 {
 			return camera_->worldToScreen(w.x, w.y, viewportW, viewportH, kPixelsPerMeter);
 		};
+		const float pixelsPerMeter = camera_->worldDistanceToScreen(1.0F, kPixelsPerMeter);
 
-		std::vector<Foundation::Vec2> screen;
 		for (const auto& g : committedCache_.openings()) {
 			if (!g.aabb.intersects(visibleWorld)) {
 				continue;
@@ -3109,13 +3002,22 @@ namespace world_sim {
 			// dims with workDone/workTotal from its ECS mirror.
 			const float progress = blueprintProgress(g.built, g.entity);
 			const float alpha = g.built ? 1.0F : (os.progressAlphaMin + (os.progressAlphaMax - os.progressAlphaMin) * progress);
-
-			screen.clear();
-			screen.reserve(g.footprint.size());
-			for (const auto& v : g.footprint) {
-				screen.push_back(toScreen(v));
-			}
-			drawOpeningFill(screen, g.matColor, g.window, g.widthMeters, alpha, g.built ? os.outlineWidthBuilt : os.outlineWidthBlueprint);
+			drawOpeningPlan(
+				{
+					.footprint = g.footprint,
+					.look =
+						{
+							.kind = g.window ? worldview::OpeningKind::Window : worldview::OpeningKind::Door,
+							.color = g.matColor,
+							.alpha = alpha,
+							.outlineWidthPixels = g.built ? os.outlineWidthBuilt : os.outlineWidthBlueprint,
+						},
+					.style = os,
+					.pixelsPerMeter = pixelsPerMeter,
+				},
+				toScreen,
+				"committed_opening"
+			);
 		}
 	}
 
@@ -3125,8 +3027,7 @@ namespace world_sim {
 			return; // no wall in range: show nothing
 		}
 
-		auto toScreen = [&](geometry::Vec2i64 mm) -> Foundation::Vec2 {
-			const auto w = geometry::dequantize(mm);
+		auto toScreen = [&](Foundation::Vec2 w) -> Foundation::Vec2 {
 			return camera_->worldToScreen(w.x, w.y, viewportW, viewportH, kPixelsPerMeter);
 		};
 
@@ -3137,25 +3038,27 @@ namespace world_sim {
 		ghost.t = openingSnap_.t;
 		ghost.type = type->name;
 		ghost.material = type->material;
-		const geometry::Ring footprint = openingFootprint(constructionWorld_, ghost);
-		if (footprint.size() < 3) {
-			return;
-		}
+		const std::vector<Foundation::Vec2> footprint = dequantizeRing(openingFootprint(constructionWorld_, ghost));
 
-		const Foundation::Color tint = clickVerdict().valid ? validColor_ : invalidColor_;
-
-		std::vector<Foundation::Vec2> screen;
-		screen.reserve(footprint.size());
-		for (const auto& v : footprint) {
-			screen.push_back(toScreen(v));
-		}
-		// Validity-colorized ghost: the same procedural door/window shape as the
-		// committed render, drawn with the green/red validity tint in place of the
-		// material color. Half alpha so it reads as a translucent preview over the wall
-		// and ground rather than an opaque structure.
-		const bool	window = !type->pathable;
+		// The committed opening's shape in the green or red validity tint in place of the
+		// material colour, translucent so it reads as a preview over the wall and ground.
 		const auto& os = ConstructionRegistry::Get().rendering().opening;
-		drawOpeningFill(screen, tint, window, footprintWidthMeters(footprint), os.ghostAlpha, os.outlineWidthBuilt);
+		drawOpeningPlan(
+			{
+				.footprint = footprint,
+				.look =
+					{
+						.kind = type->pathable ? worldview::OpeningKind::Door : worldview::OpeningKind::Window,
+						.color = clickVerdict().valid ? validColor_ : invalidColor_,
+						.alpha = os.ghostAlpha,
+						.outlineWidthPixels = os.outlineWidthBuilt,
+					},
+				.style = os,
+				.pixelsPerMeter = camera_->worldDistanceToScreen(1.0F, kPixelsPerMeter),
+			},
+			toScreen,
+			"opening_ghost"
+		);
 	}
 
 	std::optional<DrawingSystem::ModifyReason>
