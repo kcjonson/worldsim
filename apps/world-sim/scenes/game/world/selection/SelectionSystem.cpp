@@ -12,7 +12,6 @@
 #include <construction/OpeningGeometry.h>
 #include <core/Vec2i64.h>
 #include <ecs/components/AgentRadius.h>
-#include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/FacingDirection.h>
@@ -238,6 +237,8 @@ namespace {
 					return {type, static_cast<std::uint64_t>(s.entityId)};
 				} else if constexpr (std::is_same_v<T, ResourcePileSelection>) {
 					return {type, static_cast<std::uint64_t>(s.entityId)};
+				} else if constexpr (std::is_same_v<T, GroundThingSelection>) {
+					return {type, static_cast<std::uint64_t>(s.entityId)};
 				} else if constexpr (std::is_same_v<T, OpeningSelection>) {
 					return {type, static_cast<std::uint64_t>(s.id)};
 				} else if constexpr (std::is_same_v<T, WallSegmentSelection>) {
@@ -393,7 +394,15 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 			pick.anchorY = packagedLayoutFor(appearance, position).crateFront.anchorY;
 			return pick;
 		}
-		pick.anchorY = frontAnchorAt(dynamicRenderTemplate(ecsWorld, entity, appearance), turnOf(ecsWorld, entity), position, worldPos);
+		const uint32_t templateId = dynamicRenderTemplate(ecsWorld, entity, appearance);
+		if (isPartsTemplate(templateId)) {
+			pick.anchorY = frontAnchorAt(templateId, turnOf(ecsWorld, entity), position, worldPos);
+		} else {
+			const assets::AssetRegistry::TemplateRecord record = assets::AssetRegistry::Get().templateRecord(templateId);
+			pick.anchorY = worldview::dynamicAnchorY(
+				record.def, appearance.traits.ageClass, worldview::templateBounds(record.mesh), position.y, appearance.scale
+			);
+		}
 		return pick;
 	};
 
@@ -434,9 +443,19 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 
 	// Priority 1.6: Furniture and placed objects: every placed parts item but an installed station (storage,
 	// a table, a test box, any item in its crate). Packaged ones test the crate layers + item; placed ones test their
-	// own silhouette. Centroid pre-cull first, same as the other dynamic types.
+	// own silhouette. The same loop picks a loose ground thing (a bio pile): a drawn, non-moving entity with no
+	// stack and no crate whose def has capabilities (the rule placed world entities use). It is a small target, so a
+	// click within kPilePickSlop of its center also hits. Centroid pre-cull first, same as the other dynamic types.
 	SelectionPick furniture;
+	SelectionPick groundThing;
 	for (auto [entity, pos, appearance] : ecsWorld->view<ecs::Position, ecs::Appearance>()) {
+		float dx = pos.value.x - worldPos.x;
+		float dy = pos.value.y - worldPos.y;
+		float dist = std::sqrt(dx * dx + dy * dy);
+
+		if (dist >= kSelectionRadius) {
+			continue;
+		}
 		// Installed stations are picked above.
 		if (ecs::isWorkingStation(*ecsWorld, entity)) {
 			continue;
@@ -450,15 +469,22 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		if (!selectableAt(entity, pos.value)) {
 			continue;
 		}
-
-		float dx = pos.value.x - worldPos.x;
-		float dy = pos.value.y - worldPos.y;
-		float dist = std::sqrt(dx * dx + dy * dy);
-
-		if (dist >= kSelectionRadius) {
-			continue;
-		}
 		if (!isPartsTemplate(dynamicRenderTemplate(ecsWorld, entity, appearance))) {
+			// Piles are picked below, movers are not things on the ground, and the renderer draws only what has a Rotation.
+			if (packaging != nullptr || ecsWorld->hasComponent<ecs::ResourceStack>(entity) || ecs::isColonyMember(*ecsWorld, entity) ||
+				ecsWorld->hasComponent<ecs::AgentRadius>(entity) || !ecsWorld->hasComponent<ecs::Rotation>(entity)) {
+				continue;
+			}
+			const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(appearance.defName);
+			if (def == nullptr || !def->capabilities.hasAny()) {
+				continue;
+			}
+			if (dist >= kPilePickSlop && !dynamicUnderClick(ecsWorld, entity, appearance, pos.value, worldPos)) {
+				continue;
+			}
+			if (const SelectionPick pick = pickOf(entity, appearance, pos.value, dist, false); pick.beats(groundThing)) {
+				groundThing = pick;
+			}
 			continue;
 		}
 		const bool packaged = packaging != nullptr;
@@ -525,6 +551,17 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		if (pos != nullptr && appearance != nullptr) {
 			candidates.emplace_back(
 				ResourcePileSelection{closestPile, appearance->defName, Foundation::Vec2{pos->value.x, pos->value.y}}
+			);
+		}
+	}
+
+	// Priority 1.9: the loose ground thing the furniture loop picked.
+	if (const ecs::EntityID closestGround = groundThing.entity; closestGround != 0) {
+		const auto* pos = ecsWorld->getComponent<ecs::Position>(closestGround);
+		const auto* appearance = ecsWorld->getComponent<ecs::Appearance>(closestGround);
+		if (pos != nullptr && appearance != nullptr) {
+			candidates.emplace_back(
+				GroundThingSelection{closestGround, appearance->defName, Foundation::Vec2{pos->value.x, pos->value.y}}
 			);
 		}
 	}
@@ -905,6 +942,8 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			entityId = stationSel->entityId;
 		} else if (const auto* furnitureSel = std::get_if<FurnitureSelection>(&selection)) {
 			entityId = furnitureSel->entityId;
+		} else if (const auto* groundSel = std::get_if<GroundThingSelection>(&selection)) {
+			entityId = groundSel->entityId;
 		}
 		if (entityId == 0) {
 			return outline; // construction / room / no selection: not entity-backed
@@ -965,11 +1004,6 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 				return outline;
 			}
 			appendWorldRings(sil->rings, assets::InstanceTransform(pos->value, 0.0F, appearance->scale), worldRings, maxY);
-			// The ring traces the rest pose. An animated entity draws in front of it, by one ulp of depth, so
-			// its swinging limbs stay on top of the stroke instead of being painted over (it would look frozen).
-			if (ecsWorld->getComponent<ecs::AnimationState>(entityId) != nullptr) {
-				canonicalAnchorY = std::nextafter(maxY, -std::numeric_limits<float>::infinity());
-			}
 		}
 	}
 
