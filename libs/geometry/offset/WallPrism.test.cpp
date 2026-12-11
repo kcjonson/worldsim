@@ -1,5 +1,6 @@
 #include "WallPrism.h"
 #include "WallOffset.h"
+#include "../boolean/RingBoolean.h"
 #include "../core/Vec2i64.h"
 #include "../polygon/Polygon.h"
 
@@ -9,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -130,6 +132,43 @@ namespace {
 		return text;
 	}
 
+	// The worst miss the tiling check saw: the largest gap, overlap, or spill past the footprint, its area in square
+	// millimetres and its thickness (twice its area over its perimeter) in millimetres.
+	double largestMissArea = 0.0;
+	double largestMissThickness = 0.0;
+
+	Ring inMicrometres(Ring ring) {
+		for (Vec2i64& point : ring) {
+			point = {point.x * 1000, point.y * 1000};
+		}
+		return ring;
+	}
+
+	// Each piece of a region in micrometres must be a sliver under a millimetre thick: the rounding of a cut point
+	// to the millimetre leaves those along a long edge, and anything thicker is a real hole or a piece drawn twice.
+	void expectOnlySlivers(const std::vector<RegionPolygon>& region, const std::string& what) {
+		for (const RegionPolygon& piece : region) {
+			double doubled = signedAreaDoubled(piece.outer).toDouble();
+			double perimeter = 0.0;
+			const auto addPerimeter = [&](const Ring& ring) {
+				for (std::size_t index = 0; index < ring.size(); ++index) {
+					const Vec2i64 along = ring[(index + 1) % ring.size()] - ring[index];
+					perimeter += std::hypot(static_cast<double>(along.x), static_cast<double>(along.y));
+				}
+			};
+			addPerimeter(piece.outer);
+			for (const Ring& hole : piece.holes) {
+				doubled += signedAreaDoubled(hole).toDouble();
+				addPerimeter(hole);
+			}
+			const double areaSquareMm = doubled / 2.0 / 1e6;
+			const double thicknessMm = perimeter > 0.0 ? doubled / perimeter / 1000.0 : 0.0;
+			largestMissArea = std::max(largestMissArea, areaSquareMm);
+			largestMissThickness = std::max(largestMissThickness, thicknessMm);
+			EXPECT_LT(thicknessMm, 1.0) << what << ": " << areaSquareMm << " square mm, " << thicknessMm << " mm thick";
+		}
+	}
+
 	// What every case holds: each cap ring simple with positive area and each face simple with positive area. Unclipped,
 	// each face is convex, neighbouring faces share their base-to-cap edge exactly, and the faces and the cap tile the
 	// footprint; clipped, the cap and every face lie inside the footprint.
@@ -195,6 +234,37 @@ namespace {
 			EXPECT_LT(capArea, footprintArea) << label;
 		} else {
 			EXPECT_EQ(capArea + faceArea, footprintArea) << label;
+		}
+
+		// Clipped or not, the cap and the faces tile the footprint, holes included: nothing of it uncovered, nothing drawn
+		// twice, nothing past it. Measured in micrometres, so the booleans' own millimetre simplification hides nothing.
+		std::vector<std::vector<Ring>> pieces(1);
+		for (const Ring& cap : inset.cap) {
+			pieces.front().push_back(inMicrometres(cap));
+		}
+		for (const std::vector<std::vector<Ring>>& loopFaces : inset.faces) {
+			for (const std::vector<Ring>& face : loopFaces) {
+				std::vector<Ring> scaled;
+				for (const Ring& ring : face) {
+					scaled.push_back(inMicrometres(ring));
+				}
+				if (!scaled.empty()) {
+					pieces.push_back(std::move(scaled));
+				}
+			}
+		}
+		std::vector<Ring> footprint;
+		for (const InsetLoop& loop : inset.loops) {
+			footprint.push_back(inMicrometres(loop.base));
+		}
+		expectOnlySlivers(regionOfFills({footprint}, pieces), label + " uncovered");
+		for (const std::vector<Ring>& piece : pieces) {
+			expectOnlySlivers(regionOfFills({piece}, {footprint}), label + " past the footprint");
+		}
+		for (std::size_t first = 0; first < pieces.size(); ++first) {
+			for (std::size_t second = first + 1; second < pieces.size(); ++second) {
+				expectOnlySlivers(regionOfFills({pieces[first], pieces[second]}, {}), label + " drawn twice");
+			}
 		}
 	}
 
@@ -278,7 +348,17 @@ TEST(InsetOutline, TwentyDegreeCornerAtAVertex) {
 		// The wedge between the squared tip and the inner corner is narrower than the two insets, so the cap splits there
 		// into one cap a wall.
 		EXPECT_TRUE(prism.inset.clipped) << degrees;
-		EXPECT_EQ(prism.inset.cap.size(), 2U) << degrees;
+		std::vector<double> capAreas;
+		for (const Ring& cap : prism.inset.cap) {
+			capAreas.push_back(signedAreaDoubled(cap).toDouble() / 2.0);
+		}
+		std::sort(capAreas.rbegin(), capAreas.rend());
+		// Beyond the two, the cap holds the corners of the wedge no face's positive part reached, small and its own.
+		ASSERT_GE(capAreas.size(), 2U) << degrees;
+		EXPECT_GT(capAreas[1], 280000.0) << degrees;
+		for (std::size_t index = 2; index < capAreas.size(); ++index) {
+			EXPECT_LT(capAreas[index], 300.0) << degrees;
+		}
 	}
 }
 
@@ -439,6 +519,7 @@ TEST(InsetOutline, EveryJoinTheToolMakesDraws) {
 			}
 		}
 	}
+	std::printf("largest miss %.2f square mm, thickest %.3f mm\n", largestMissArea, largestMissThickness);
 }
 
 TEST(InsetOutline, ChamferBesideAReflexCornerInARoom) {

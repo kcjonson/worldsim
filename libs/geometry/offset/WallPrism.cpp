@@ -213,25 +213,62 @@ namespace geometry {
 			return outline;
 		}
 
-		std::vector<Ring> footprint(loops.begin(), loops.end());
-		const auto		  inFootprint = [&](std::vector<Ring> fill) {
-			   std::vector<Ring> rings;
-			   for (RegionPolygon& piece : regionOfFills({std::move(fill), footprint}, {}, FillRule::Positive)) {
-				   rings.push_back(std::move(piece.outer));
-				   for (Ring& hole : piece.holes) {
-					   rings.push_back(std::move(hole));
-				   }
-			   }
-			   return rings;
+		// Clipped, the pieces must still tile the footprint. Each face takes its part inside the footprint that the clipped
+		// cap and the faces before it have not taken, so no two pieces overlap; the cap then takes the rest, which also fills
+		// any corner of the wedge no face's positive part reached.
+		const std::vector<Ring> footprint(loops.begin(), loops.end());
+		const auto				ringsOf = [](std::vector<RegionPolygon> region) {
+			std::vector<Ring> rings;
+			for (RegionPolygon& piece : region) {
+				rings.push_back(std::move(piece.outer));
+				for (Ring& hole : piece.holes) {
+					rings.push_back(std::move(hole));
+				}
+			}
+			return rings;
 		};
-		outline.cap = inFootprint(std::move(caps));
+		struct Box {
+			Vec2i64 low;
+			Vec2i64 high;
+		};
+		const auto boxOf = [](const Ring& ring) {
+			Box box{ring.front(), ring.front()};
+			for (const Vec2i64& point : ring) {
+				box.low = {std::min(box.low.x, point.x), std::min(box.low.y, point.y)};
+				box.high = {std::max(box.high.x, point.x), std::max(box.high.y, point.y)};
+			}
+			return box;
+		};
+		const std::vector<Ring> clippedCap = ringsOf(regionOfFills({std::move(caps), footprint}, {}, FillRule::Positive));
+		std::vector<Ring>		taken; // each face ring placed so far, as built
+		std::vector<Box>		takenBoxes;
+		std::vector<std::vector<Ring>> faceGroups;
 		for (std::size_t loopIndex = 0; loopIndex < outline.loops.size(); ++loopIndex) {
 			const InsetLoop& loop = outline.loops[loopIndex];
 			for (std::size_t edge = 0; edge < loop.base.size(); ++edge) {
 				Ring face = faceFootprint(loop, edge);
-				outline.faces[loopIndex].push_back(face.empty() ? std::vector<Ring>{} : inFootprint({std::move(face)}));
+				if (face.empty()) {
+					outline.faces[loopIndex].emplace_back();
+					continue;
+				}
+				const Box					   box = boxOf(face);
+				std::vector<std::vector<Ring>> without{clippedCap};
+				for (std::size_t earlier = 0; earlier < taken.size(); ++earlier) {
+					const Box& other = takenBoxes[earlier];
+					if (other.low.x < box.high.x && box.low.x < other.high.x && other.low.y < box.high.y && box.low.y < other.high.y) {
+						without.push_back({taken[earlier]});
+					}
+				}
+				std::vector<Ring> pieces = ringsOf(regionOfFills({{face}, footprint}, without, FillRule::Positive));
+				taken.push_back(std::move(face));
+				takenBoxes.push_back(box);
+				if (!pieces.empty()) {
+					faceGroups.push_back(pieces);
+				}
+				outline.faces[loopIndex].push_back(std::move(pieces));
 			}
 		}
+		outline.cap = ringsOf(regionOfFills({footprint}, faceGroups, FillRule::Positive));
 		return outline;
 	}
 
