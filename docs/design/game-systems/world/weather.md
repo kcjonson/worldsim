@@ -27,7 +27,7 @@ Weather is a function of position and time with no state of its own. Nothing abo
 
 ### What it leaves behind
 
-Some things weather causes build up over days and can't be worked out from a single moment: snow lying on the ground, wet soil, groundwater, the warmth a planting has gathered. They are not weather and are kept where they belong: snow depth and ground wetness in the saved layer of changes over the generated ground, as [Groundwater](./groundwater.md) keeps its own, a planting's thermal time on the planting. Each is advanced from the weather function. Ground that was unloaded catches up by stepping that function day by day over the time it missed; ground never generated has none and starts from the generated values.
+Some things weather causes build up over days and can't be worked out from a single moment: snow lying on the ground, wet soil, groundwater, the warmth a planting has gathered. They are not weather and are kept where they belong: snow depth, ground wetness and the rest of the ground's state per 1 m tile, each tile advanced from the weather at its centre and kept in the saved layer of changes over the generated ground, as [Groundwater](./groundwater.md) keeps its own; a planting's thermal time on the planting. Each is advanced from the weather function. Ground that was unloaded catches up by stepping that function day by day over the time it missed; ground never generated has none and starts from the generated values.
 
 ## The year's clock
 
