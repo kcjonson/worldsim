@@ -11,6 +11,7 @@
 #include <ecs/ChainEntries.h>
 #include <ecs/NeedLevels.h>
 #include <ecs/ThoughtTypes.h>
+#include <ecs/components/Attributes.h>
 #include <queries/Facts.h>
 #include <utils/Log.h>
 
@@ -128,6 +129,10 @@ namespace world_sim {
 			bool						  kindsKnown = true;
 			const assets::EntryNameSets	  names{
 				  .isTrait = [&rules](std::string_view name) { return rules.traits->find(name) != nullptr; },
+				  .isAttribute =
+					  [](std::string_view name) {
+						  return std::ranges::find(ecs::kAttributeFields, name, &ecs::AttributeField::id) != ecs::kAttributeFields.end();
+					  },
 				  .isKind =
 					  [&rules, kindSet, &kindsKnown](std::string_view name) {
 						  const bool known =

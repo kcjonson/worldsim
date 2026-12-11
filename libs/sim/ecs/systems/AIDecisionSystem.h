@@ -283,6 +283,16 @@ uint64_t listStorageContainers(
 /// tuning's most either way. A colonist without attributes or traits takes no row of them.
 [[nodiscard]] float episodeShift(const World& world, EntityID entity, const assets::EpisodeShift& shift);
 
+/// `entity`'s baseline affinity for a low-mood behavior: the tuning's start with each of the behavior's `shifts` his
+/// attributes and traits give, held at the tuning's baselineMost (mood.md, Affinity). Worked out at each read, so it lasts exactly as long as the attribute
+/// or trait does; a colonist without attributes or traits takes no shift of them.
+[[nodiscard]] float affinityBaseline(const World& world, EntityID entity, std::span<const assets::AffinityShift> shifts, const assets::EpisodeAffinity& tuning);
+
+/// `entity`'s affinity for a low-mood behavior: his baseline with what his episodes taught him (`learned`), from 0 to the
+/// tuning's most.
+[[nodiscard]] float
+affinityOf(const World& world, EntityID entity, std::span<const assets::AffinityShift> shifts, float learned, const assets::EpisodeAffinity& tuning);
+
 namespace test {
 class AIDecisionSystemTest;
 }
@@ -332,6 +342,11 @@ public:
 	/// update. Unwired (unit contexts with no world behind them), every source is ready.
 	using SourceRegrowthCallback = std::function<std::optional<double>(uint32_t defNameId, glm::vec2 position, double now)>;
 	void setSourceRegrowthCallback(SourceRegrowthCallback callback) { onSourceRegrowth = std::move(callback); }
+
+	/// Told of a colonist an episode took from the player's direct control, once control has been released, so whatever
+	/// drives him learns it from the sim. Unwired, nobody is told.
+	using ControlTakenCallback = std::function<void(EntityID colonist)>;
+	void setControlTakenCallback(ControlTakenCallback callback) { onControlTaken = std::move(callback); }
 
 	/// Why an order or direct control was not given.
 	enum class OrderRefusal : uint8_t {
@@ -797,9 +812,9 @@ private:
 	/// his affinities, and, with no episode held and his cooldown over, roll for one at the curve's chance; on a hit, pick
 	/// a behavior and hold it as his episode, and decide at once. A colonist the roll has not seen is given his tendencies,
 	/// his first hour a drawn fraction of an hour away so a colony never rolls in one frame. `now` is
-	/// TimeSystem::simulationSeconds. Under the player's direct control (`controlled`) his mood is recorded and his
-	/// affinities drift, and nothing is rolled.
-	void rollLowMood(EntityID entity, const struct Position& position, const struct Memory& memory, struct Task& task, double now, bool controlled);
+	/// TimeSystem::simulationSeconds. A colonist under the player's direct control rolls as any other, and an episode
+	/// picked for him takes him from the player (releaseControl), which onControlTaken is told of.
+	void rollLowMood(EntityID entity, const struct Position& position, const struct Memory& memory, struct Task& task, double now);
 
 	/// The episode `colonist` holds and has not started, whose option in `trace` was not selected: a higher rung took the
 	/// decision, or it could not be had, so it is over. A selected one a non-interruptable action holds off waits.
@@ -816,7 +831,7 @@ private:
 	/// started within the tuning's time, or whose `<ends hours>` or an `<ends when>` row has come, ends instead.
 	void addLowMoodOption(const ChainDecision& decision, struct DecisionTrace& trace);
 
-	/// The episode `colonist` holds has started its chain, now.
+	/// The episode `colonist` holds has started its chain.
 	void markEpisodeStarted(EntityID colonist);
 
 	/// The query engine a low-mood row's conditions read (conditions::QueryAccess), for one roll or one decision.
@@ -1127,6 +1142,9 @@ private:
 
 	/// Callback for dropping items on the ground (when chain is interrupted)
 	DropResourceCallback onDropResource = nullptr;
+
+	/// Told of a colonist an episode took from direct control
+	ControlTakenCallback onControlTaken = nullptr;
 
 	/// Callback placing a set-down packaged item on valid ground
 	SetDownSpotCallback onSetDownSpot = nullptr;

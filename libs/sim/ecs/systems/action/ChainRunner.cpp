@@ -502,6 +502,13 @@ namespace ecs {
 				if (auto* navPath = world->getComponent<NavPath>(actor.entity)) {
 					navPath->valid = false;
 				}
+				// An episode's act begins with its first `do`: the walk there counts none of its hours.
+				if (progress.entryKind == ChainEntryKind::LowMood) {
+					if (auto* episode = world->getComponent<LowMoodEpisode>(actor.entity);
+						episode != nullptr && episode->behavior == progress.lowMood && !episode->actStartedAt.has_value()) {
+						episode->actStartedAt = progress.stepStartedAt;
+					}
+				}
 				const ChainTarget& target = doTarget(task, *doStep);
 				progress.targetAtStepStart = standingAt(target);
 				progress.heldItem = 0;

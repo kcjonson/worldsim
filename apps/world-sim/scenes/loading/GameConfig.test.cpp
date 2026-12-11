@@ -145,8 +145,10 @@ TEST_F(GameConfigNamesTest, AnUnknownKindInALowMoodTargetIsOneError) {
 	const auto lowMoodDrawing = [this](const std::string& kind, const std::string& trait) {
 		std::filesystem::create_directories(root / "config" / "behaviors" / "test");
 		std::ofstream(root / "config" / "behaviors" / "test" / "sulking.xml") << R"(<behavior id="sulking">
-  <lowMood base="6"><target query="drawn"/><weight when="human_mood(target) &lt; 0.3" multiply="2"/>
-    <effect chain="sulk"/><ends after="task"/><relief amount="none"/></lowMood>
+  <lowMood base="6" cooldownHours="4"><target query="drawn"/><weight when="human_mood(target) &lt; 0.3" multiply="2"/>
+    <effect chain="sulk"/><ends after="task"/><relief amount="none"/>
+    <affinity attribute="civility" from="10" to="0" add="0.5"/><affinity trait=")"
+																		  << trait << R"("/></lowMood>
   <query id="drawn" pick="weighted"><from kind=")" << kind << R"("/><exclude fact="distance" above="5"/><scale trait=")"
 																		  << trait << R"(" fact="distance" by="2"/></query>
   <chain id="sulk"><leave_colony/></chain>
@@ -162,12 +164,14 @@ TEST_F(GameConfigNamesTest, AnUnknownKindInALowMoodTargetIsOneError) {
 		std::vector<std::string>{"[behaviors] test/sulking.xml: <query id=\"drawn\"> row 1 <from> kind \"colonst\" names no kind"}
 	);
 
-	// The facts read only the kinds, so a wrong trait leaves them checked: a bed draws no mover, two mistakes, two errors.
+	// The facts read only the kinds, so a wrong trait leaves them checked: a bed draws no mover, and the trait is named
+	// twice, three errors.
 	lowMoodDrawing("bed", "night_owel");
 	EXPECT_EQ(
 		loadAll().errors,
 		(std::vector<std::string>{
 			"[behaviors] test/sulking.xml: <query id=\"drawn\"> row 3 <scale> trait \"night_owel\" names no trait",
+			"[behaviors] test/sulking.xml: <behavior id=\"sulking\"> <lowMood> row 2 <affinity> trait \"night_owel\" names no trait",
 			"[behaviors] test/sulking.xml: <behavior id=\"sulking\"> <lowMood> row 1 <weight> reads human_mood(target), which describes "
 			"movers, and query \"test/drawn\" draws none of them",
 		})

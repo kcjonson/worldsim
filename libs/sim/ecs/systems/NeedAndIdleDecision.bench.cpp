@@ -37,7 +37,7 @@
 // BM_EpisodeRoll: range(0) Humans at mood 0 with every need met, the shipped library with two low-mood behaviors of
 // the bench's own added to the human (a copy of the config and the human's folder in a temporary root): one acting
 // where he stands, one walking to a place its weighted query draws around him. The episode tuning is the shipped one
-// with the roll's chance at 1 and no cooldown, so every look hits. Every timed update asks each colonist to decide.
+// with the roll's chance at 1, and each behavior's cooldown shorter than the hour between looks, so every look hits. Every timed update asks each colonist to decide.
 // range(1) picks the path:
 // - 0, between looks: the clock stands still, so the roll costs each colonist its one comparison of the clock.
 // - 1, every update a look: the clock moves a game hour before each update, so each colonist's roll records his mood,
@@ -508,17 +508,16 @@ namespace {
 		std::filesystem::copy(repo / "world" / "creatures" / "Human", root / "Human", std::filesystem::copy_options::recursive);
 		std::filesystem::create_directories(root / "config" / "behaviors" / "bench");
 		std::ofstream(root / "config" / "behaviors" / "bench" / "brood.xml") << R"(<behavior id="brood" label="Brooding">
-  <lowMood rampStart="100" rampFull="0" base="10"><effect chain="brood_here"/><ends after="task"/><relief amount="none"/></lowMood>
+  <lowMood rampStart="100" rampFull="0" base="10" cooldownHours="0.5"><effect chain="brood_here"/><ends after="task"/><relief amount="none"/></lowMood>
   <chain id="brood_here"><need id="recreation" change="1"/></chain>
 </behavior>)";
 		std::ofstream(root / "config" / "behaviors" / "bench" / "walk_off.xml") << R"(<behavior id="walk_off" label="Walking off">
-  <lowMood rampStart="100" rampFull="0" base="10"><target query="away"/><effect chain="walk_away"/><ends after="task"/><relief amount="none"/></lowMood>
+  <lowMood rampStart="100" rampFull="0" base="10" cooldownHours="0.5"><target query="away"/><effect chain="walk_away"/><ends after="task"/><relief amount="none"/></lowMood>
   <chain id="walk_away"><go to="target"/></chain>
   <query id="away" pick="weighted"><from place="around" minRadius="4" radius="12" count="8"/><exclude fact="distance" above="12"/></query>
 </behavior>)";
 		if (!replaceInFile(root / "Human" / "Human.xml", R"(<creature mood="true">)", R"(<creature mood="true"><behavior id="bench/brood"/><behavior id="bench/walk_off"/>)") ||
 			!replaceInFile(root / "Human" / "mood.xml", R"(maxChance="0.3")", R"(maxChance="1")") ||
-			!replaceInFile(root / "Human" / "mood.xml", R"(<Cooldown gameHours="4"/>)", R"(<Cooldown gameHours="0"/>)") ||
 			!assets::MoodConfig::Get().loadFromFile(root / "Human", "mood.xml")) {
 			return std::nullopt;
 		}

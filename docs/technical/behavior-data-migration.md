@@ -1334,8 +1334,11 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Built: `<lowMood>` entries, the `low_mood` rung, the target query's weighted draw, the effect
       chain, the roll, the log-only chains, `count_of`, `per`, `mood_source`, the facts as terms on `target`,
       `human_mood`, `observed`, `any_need_urgent`, `<ends hours>`, `<ends when>`, and the start limit (stages 1, 2a,
-      and 2b); the five real behaviors and what the player sees wait for stage 3.
-    - Deleted: none.
+      and 2b); each behavior's cooldown, `<ends hours>` counted from the act, the baseline affinity read from
+      attributes and traits, and an episode taking a colonist from direct control (stage 2c); bumping is its own ticket,
+      and the shipped behaviors and what the player sees wait for stage 3.
+    - Deleted: the colony-wide `<Cooldown>` of `<Episodes>`, the `<affinity when add>` condition rows and the
+      creation-time affinity start (stage 2c).
     - Must pass: the WOR-951 tests, scenario 18.
     - Depends on: 12, 15, 32. It can land beside phase 5: a low-mood behavior interrupts any task
       through the same switch gate.
@@ -1363,8 +1366,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         (`pick="weighted"`), and an effect chain that uses `target` (a `go` or `do` naming it, or a `think` to it before any
         `go`, in its own steps, a chain it runs, or a `have`'s fetch) needs a `<target>`; each is a load error naming the behavior.
       - The roll (stage 2), in `AIDecisionSystem`, since the target draws are queries and the evaluator is the
-        decision's. Each update, for each colony member with a mood, no episode, and his cooldown over, once a game hour
-        on his own clock (counted from when the roll first sees him, so a colony never rolls in one frame). The chance is
+        decision's. Each update, for each colony member with a mood, no episode, and the cooldown of the behavior whose
+        episode last ended over, under direct control or not, once a game hour on his own clock (counted from when the roll first sees him, so a colony never rolls in one frame). The chance is
         `((rollBelow - mood + shift) / span)^exponent x maxChance`, at most `maxChance` and 0 at `rollBelow` and above,
         `shift` coming from Sanity and Volatile (question 4). On a hit every low-mood behavior the creature includes
         takes part: one with a `<target>` draws it by its query, and is out when none is drawn; its weight is
@@ -1380,18 +1383,27 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         target the drawn one (`go to="target"`); a decision is requested at once. It outranks orders, urgent and
         ordinary needs, and work; a critical need takes him from it through the switch gate, and an episode left is
         over, never resumed. It ends at the first of its `<ends>`: its chain finishing (`after="task"`), and the forms
-        question 9 settles. While an episode is held, orders and direct control are refused (`OrderRefusal::InEpisode`),
-        and an order he holds waits behind it on its lower rung. The rule for a target another colonist holds is the
-        design's: the episode bumps a claim on it held on a lower rung ([Mood](../design/game-systems/colonists/mood.md),
-        the episode cycle, step 3; [Task claims, Bumping](./task-claims.md#bumping-planned)). The engine has no bumping:
-        the claim index keeps no claimant list, only totals and the top holder, and nothing marks a holder's claims as
-        bumped or makes a bumped colonist drop his task and plan again. Question 17 proposes an interim.
+        question 9 settles; every `<lowMood>` states at least one `<ends>` row, and its chain finishing ends it in any
+        case, so no episode runs without end. While an episode is held, orders and direct control are refused
+        (`OrderRefusal::InEpisode`), and an order he holds waits behind it on its lower rung. An episode picked for a
+        colonist under direct control takes him from the player (question 21): control is released by the player's own
+        release (`releaseControl`: his walk order, route, and movement), the scene is told through
+        `AIDecisionSystem::setControlTakenCallback` and lets go of him with the refusal's toast under his name, and the
+        episode proceeds. The rule for a target another colonist holds is the design's: the episode bumps a claim on it
+        held on a lower rung ([Mood](../design/game-systems/colonists/mood.md), the episode cycle, step 3;
+        [Task claims, Bumping](./task-claims.md#bumping-planned)). The engine has no bumping: the claim index keeps no
+        claimant list, only totals and the top holder, and nothing marks a holder's claims as bumped or makes a bumped
+        colonist drop his task and plan again. Bumping is its own work, before stage 3 (question 17).
       - Relief and development (stage 2). An episode whose chain finishes gives its relief as a timed thought, its size
         from the relief table (none, small +3 for 6 h, medium +8 for 12 h, large +15 for a day) and its words from
-        question 7, and any relief ends the `bottled_up` stack. Each affinity starts at 1.0, nudged at creation by
-        attributes and traits as the design says (question 5); the behavior's affinity rises 0.15 at the pick, to at most
-        3.0, and every other affinity drifts back toward 1.0. The cooldown starts when the episode ends
-        (question 3). Affinities, the run of consecutive picks, and the roll's clock are one component on the colonist
+        question 7, and any relief ends the `bottled_up` stack. A colonist's affinity for a behavior is his baseline
+        with what his episodes taught him (question 5): the baseline is 1.0 with the behavior's `<affinity>` shifts,
+        an attribute row scaling with his level (none at its `from`, its `add` at its `to`) and a trait row the
+        tuning's fixed 0.5, added together and held at 1.5, worked out from his attributes and traits whenever it is
+        read and never kept; the behavior's learned part rises 0.15 at the pick, to at most 3.0 in all, and every other
+        drifts back toward 0, so the affinity returns to his baseline. The cooldown is the ended behavior's own
+        `cooldownHours`, started when its episode ends by any path, and it holds off his next roll (question 3).
+        The learned parts, the run of consecutive picks, and the roll's clock are one component on the colonist
         (`MoodTendencies`).
       - Terms and facts. Stage 1 answers the term `mood` (the colonist's `Mood::value`) and the fact `mood_source`: for a
         human candidate, the signed sum of the held mood effects whose thought has that human as its subject, over the
@@ -1412,8 +1424,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         with a `<target>`, a target), and `what=colonists` lists a colonist's episode and affinities.
       - The 24 behaviors. Real: the behavior does what the table says once this ticket's engine and terms are built.
         Partly real: it runs, and the named weights or ends read a system that does not exist, so they do not apply.
-        Log-only: its effect needs a missing system, and its chain gives a thought only (the log-only rule). Out of the
-        roll: its target or requirement reads a missing system, so it never takes part, log-only or not.
+        Held: its effect, target, or requirement needs a missing system, so it ships with that system and not before,
+        neither log-only nor out of the roll (questions 12, 13, and 30).
 
         Toast levels follow the design's Toasts and alerts: warn for a behavior that hits another colonist or colony
         property, crit for a dangerous behavior under way (fight, arson, vandalism) and for leaving or walking into the
@@ -1426,31 +1438,36 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         | Dawdle | none; requires `current_task(work)` | `<do>` an interruptable 6 h idle action where he stands | partly: overworked (workload), the "mood recovers" end (question 9) | sitting idle beside his work, "Dawdling"; no toast |
         | Wander off alone | none | `<go>` a drawn place away from him, then an interruptable 3 h linger | partly: crowded (crowding), recent argument (relationships), the urgent-need end (question 9) | walking off; small relief; no toast |
         | Oversleep | a sleep spot (`<from kind="bed"/>`, `<from place="here"/>`, weighted) | `<go to="target"/>`, sleep to full, then a 4 h lie-in | real | asleep past rested; small relief; no toast |
-        | Walk into the unknown | none; requires `unexplored_in_sight` | log-only | log-only: exploring unexplored ground, getting lost | the Log entry; crit toast (question 12) |
-        | Leave the colony | none; requires `time_below(12, 48)` | `<think>`, `<leave_colony/>` | partly: the walk to the edge and the unload, relationships, bed ownership (question 13) | off the roster; crit toast |
+        | Walk into the unknown | none; requires `unexplored_in_sight` | log-only | held: lands with exploring unexplored ground and getting lost | the Log entry; crit toast (question 12) |
+        | Leave the colony | none; requires `time_below(12, 48)` | `<think>`, `<leave_colony/>` | held: lands with the walk to the edge and the unload; relationships, bed ownership (question 13) | off the roster; crit toast |
         | Vent to someone | a colonist within 5 m, weighted by opinion | `<go to="target"/>`, a talk action, `<think>` to self and to the target | partly: likes (relationships), the listener stopping (question 16) | talking face to face, "Venting to Rin"; medium relief; a small drain on the listener; warn toast |
         | Snipe / insult | `who_to_snipe_at` (the spec's, with `mood_source`) | `<go to="target"/>`, a snipe action, `<think thought="insulted" to="target"/>` | partly: dislikes and opinion (relationships) | "Sniping at Rin"; the target's thought; warn toast |
         | Argue | a colonist within 5 m | `<go to="target"/>`, an argue action ending on `target_left`, thoughts to both | partly: dislikes (relationships), "target also low" (question 19) | arguing face to face, "Arguing with Rin"; small relief; warn toast |
         | Spread gloom | none; requires `count_near(colonist, 5) >= 2` | a mope action, `<think to="witnesses"/>` | real | moping; the witnesses' thought; warn toast |
-        | Fist fight | a colonist within 3 m | log-only | log-only: combat and injury, breaking it up | the Log entry; crit toast (question 12) |
+        | Fist fight | a colonist within 3 m | log-only | held: lands with combat and injury, breaking it up | the Log entry; crit toast (question 12) |
         | Binge eat | edible within 15 m (yields, piles, storage containers), weighted | `<go to="target"/>`, a take, eating to full | real | eating, "Binge eating"; small relief; warn toast (colony food) |
         | Eat the last of something | edible with `<exclude fact="colony_stock" above="2"/>` | `<go to="target"/>`, a take, eating | partly: scarcity, the thought for whoever wanted it (likes) | "Eating the last Stew"; small relief; warn toast |
         | Hoard | a storage container within 15 m | `<go to="target"/>`, a withdraw into his pack | partly: scarcity; the stash (question 14) | "Hoarding"; small relief; warn toast |
         | Abandon craft | none; requires `mid_craft` | a walk away, `<think>` | partly: interruptable crafts (ticket 42; a fixed-duration craft blocks every switch), repeated interruption (events) | walking off from the station; no toast (it hits nothing) |
-        | Smash item | a loose item or tool within 5 m | log-only | log-only: an item's condition (`<damage>`) | the Log entry; warn toast (question 12) |
-        | Vandalize structure | a wall or station within 5 m | log-only | log-only: a structure's condition, who built it (`built_by_self`), rooms (`hours_indoors`) | the Log entry; crit toast (question 12) |
+        | Smash item | a loose item or tool within 5 m | log-only | held: lands with an item's condition (`<damage>`) | the Log entry; warn toast (question 12) |
+        | Vandalize structure | a wall or station within 5 m | log-only | held: lands with a structure's condition, who built it (`built_by_self`), rooms (`hours_indoors`) | the Log entry; crit toast (question 12) |
         | Scatter stockpile | a storage container within 10 m | `<go to="target"/>`, a withdraw, a walk to a drawn place, `<drop/>` | partly: scarcity | the goods on the ground; medium relief; warn toast; the witnesses' thought |
-        | Arson | none; requires a lit fire within 5 m | log-only | out of the roll: fire | nothing (with fire: crit toast) |
+        | Arson | none; requires a lit fire within 5 m | log-only | held: lands with fire | nothing (with fire: crit toast) |
         | Skip hygiene / go anywhere | none | relieving where he stands | real | "Going wherever"; no toast (it hits no one) |
         | Relieve self on a station or doorway | a station or door within 5 m | `<go to="target"/>`, relieving there with its bio pile | partly: recent craft interruption (events), doors where none is built, germs | warn toast; small relief |
-        | Hide someone's tool | another colonist's tool within 5 m | log-only | out of the roll: tool ownership | nothing (with ownership: warn toast) |
-        | Soil someone's bed | `bed_to_soil` (the spec's) | the spec's | out of the roll: bed ownership (its `has_owner` exclusion answers that the fact is not answered) | nothing (with ownership: warn toast) |
-        | Dirty hands in the food | food storage within 5 m; requires `need(hygiene) < 25` | log-only | log-only: germs on food | the Log entry; warn toast (question 12) |
+        | Hide someone's tool | another colonist's tool within 5 m | log-only | held: lands with tool ownership | nothing (with ownership: warn toast) |
+        | Soil someone's bed | `bed_to_soil` (the spec's) | the spec's | held: lands with bed ownership | nothing (with ownership: warn toast) |
+        | Dirty hands in the food | food storage within 5 m; requires `need(hygiene) < 25` | log-only | held: lands with germs on food | the Log entry; warn toast (question 12) |
 
-        Counts: 5 real (Hold it together, Oversleep, Spread gloom, Binge eat, Skip hygiene), 11 partly real, 5 log-only,
-        3 out of the roll. The systems they wait on: relationships and their events, ownership (beds, tools), fire,
-        scarcity, crowding, workload, rooms, combat and injury, item and structure condition, germs, exploring, the walk
-        to the edge and the unload, likes and desires, a shared conversation, the builder record, and doors.
+        Counts: 5 real (Hold it together, Oversleep, Spread gloom, Binge eat, Skip hygiene), 10 partly real (Dawdle,
+        Wander off alone, Vent, Snipe, Argue, Eat the last of something, Hoard, Abandon craft, Scatter stockpile, Relieve
+        on a station or doorway), 9 held (Fist fight, Smash item, Vandalize structure, Dirty hands in the food, Walk into
+        the unknown, Leave the colony, Arson, Hide someone's tool, Soil someone's bed). The systems they wait on:
+        relationships and their events, ownership (beds, tools), fire, scarcity, crowding, workload, rooms, combat and
+        injury, item and structure condition, germs, exploring, the walk to the edge and the unload, likes and desires,
+        a shared conversation, the builder record, and doors. Each behavior's duration and cooldown are the ones
+        [Mood](../design/game-systems/colonists/mood.md)'s tables give, settled by the owner (question 31), and its
+        entry carries them when it ships.
       - Stages, each shippable alone:
         1. Engine, load and the stage 1 terms: the `<lowMood>` row conditions and the load checks above, the term `mood`,
            the fact `mood_source`. No shipped entry; nothing a player sees changes. Built (2026-12-05):
@@ -1512,7 +1529,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            relief table, and the affinity's start 1.0, rise 0.15, and cap 3.0 are the design's; the 4-hour cooldown
            (question 3), Sanity's slide from +10 at 0 to -10 at 20 and Volatile's +5 (question 4), and the 0.01 a game
            hour drift (question 5) are this plan's recommendations, all data the owner may change. No `<affinity>` row
-           ships (the design gives no nudge sizes), and the refusal's text ("Needs a moment before taking orders") waits
+           ships (the design gives no shift sizes), and the refusal's text ("Needs a moment before taking orders") waits
            on the owner's words (question 20). Under direct control the roll records his mood and drifts his affinities,
            and rolls nothing (question 21); the last picked behavior holds its affinity (question 24). An episode
            offered and beaten by a higher rung before it starts is over, as one taken over after it starts; one a
@@ -1520,12 +1537,34 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            colonist card reads the
            behavior's label during an episode; the badge, the marker, and `{target}` in the label are stage 3's.
            Nothing is serialized: the game has no save.
-        3. The five real behaviors and what the player sees (behavior change): their entries and thought types, the task
-           line, card, badge, Log, toasts, tendencies, the dev verb, and scenario 18's steps.
-        4. The partly real behaviors, two changes: (a) vent, snipe, argue; (b) dawdle, wander off alone, eat the last of
-           something, hoard, scatter stockpile, relieve on a station, and abandon craft after ticket 42.
-        5. As question 12 and 13 settle: the log-only behaviors and leaving the colony, here or with their systems. The
-           three out of the roll land with their systems.
+           (c) Built (2026-12-11), the owner's answers on test entries, no shipped behavior: `cooldownHours` on
+           `<lowMood>`, required and above 0, the ended behavior's own cooldown however it ended, and the colony-wide
+           `<Cooldown>` deleted (question 3); `<ends hours>` counted from the act, the first `<do>` the chain starts
+           (`LowMoodEpisode::actStartedAt`, stamped by the chain runner), an `<effect>` chain with no `<do>` beside
+           `<ends hours>` a load error, and `startedAt` deleted (question 28); the baseline affinity
+           (`affinityBaseline`, `affinityOf`): `<affinity attribute from to add>` and `<affinity trait>` rows replacing
+           `<affinity when add>` and `RowConditions::ofLowMoodAffinity`, `traitShift` 0.5 and `baselineMost` 1.5 in
+           `<Affinity>`, the names checked by `checkEntryNames` (`EntryNameSets::isAttribute`), and `MoodTendencies`
+           keeping the learned part (`BehaviorAffinity::learned`) so a changed attribute or trait moves the baseline with
+           nothing to migrate (questions 5, 23, and 29); a colonist under direct control rolls, and a pick releases
+           control and tells the scene (`setControlTakenCallback`), which toasts the refusal's text under his name
+           (question 21). The rule that every episode ends: at least one `<ends>` row, and the chain's end ends it in any
+           case (question 3).
+        Then bumping, its own ticket (question 17): a low-mood episode takes its target from a colonist on a lower
+        rung. Stage 3 waits on it.
+        3. The shipped behaviors and what the player sees (behavior change), each with its duration and cooldown from
+           Mood's tables (question 31). (a) The five real ones: Hold it together, Oversleep, Spread gloom, Binge eat, Skip
+           hygiene. (b) Vent, Snipe, and Argue, one-sided (question 16). (c) Dawdle, Wander off alone, Eat the last of
+           something, Hoard (his own pack as the stash, question 14), Scatter stockpile, and Relieve on a station or
+           doorway; Abandon craft after ticket 42. Each part real as the table says, its missing system's rows waiting.
+           What the engine still needs for them: `{target}` in the label, the episode badge and the marker above his
+           head, the dev verb `episode`, the toasts and Log entries, the Bio tab's tendencies (an affinity at 2.0 or
+           above, read in full with the baseline), hours counted from a condition (Oversleep's "4 h past rested"), a
+           cache of the facts read of one drawn candidate, an end condition that cannot be true at the start, and
+           scenario 18's steps.
+        4. The nine held behaviors (Fist fight, Smash item, Vandalize structure, Dirty hands in the food, Walk into the
+           unknown, Leave the colony, Arson, Hide someone's tool, Soil someone's bed) land with their systems (questions
+           12, 13, and 30). Refusing work and refusing food are a ticket of their own (question 15).
       - Tests, bounded, each new rule one break check:
         - Stage 1: rows of `BehaviorLoaderTest.EachEntryMistakeIsOneErrorNamingTheEntryElementAndAttribute` for a
           best-pick target query and for an effect chain using `target` with no `<target>` (a `go`, a `<run>`, a
@@ -1548,8 +1587,17 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
           fact Unknown on a kind it does not describe, and a drawn thing compared as a target Unknown; the load errors of
           the `<ends>` rows, the ramp, the start limit, an end naming target, the facts on `target`, and the terms that
           read the query engine in rows asked with none.
+        - Stage 2 (c): a behavior's own cooldown after its episode ends by its chain, its hours, and a failed chain, and
+          none within it (`NoRollAtTheLineOrMoreThanOnceAnHourOrWithinTheCooldown`); the walk to a far target uses none
+          of the hours (`TheWalkToTheTargetUsesNoneOfTheHours`); the baseline from Civility scaled and a trait's fixed
+          shift, drift back to the baseline and not 1.0, and a changed attribute or trait moving it
+          (`TheBaselineFollowsHisAttributesAndTraitsAndDriftReturnsToIt`, `SimTermsTest` on the `affinity` term); the
+          shifts adding and the baseline cap (`TheShiftsAddAndTheBaselineStopsAtItsCap`); an episode taking a colonist
+          from direct control (`AnEpisodeTakesHimFromDirectControlAndEndsWhenHeLeavesTheColony`); the load errors of
+          `cooldownHours`, the `<affinity>` forms and names, `<ends hours>` with no `<do>`, `<Cooldown>` in `<Episodes>`,
+          and the baseline cap's bounds.
         - Stages 3 and 4: one flow test per behavior that runs its chain, and scenario 18's episode steps.
-      - Open questions for the owner, each with the options and the builder's recommendation first:
+      - Questions for the owner, each with the options and the builder's recommendation first, and how it settled:
         1. How a mod names a query in `count_of` (and a behavior in `affinity`): the full id, `count_of(human/liked_colonist_near)`,
            as `current_task` takes a chain id; or the short id the spec's example writes, read in the row's own folder.
            Recommended: the full id, one rule for every condition, with the spec's examples rewritten.
@@ -1560,15 +1608,30 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            Settled (2026-12-05, the owner may overrule): an `<Episodes>` element in the human's `mood.xml`, read into
            `MoodConfig`, which is one config as mood is one creature's.
         3. The cooldown's length, "a few hours": recommended 4 game hours from the end of the episode.
+           Settled (2026-12-11, the owner): per behavior, "depends on the episode type. they should all have a
+           duration", with values "based on how long that behavior would last in the real world". Each `<lowMood>` gives
+           `cooldownHours`, required and above 0, started when its episode ends by any path, and it holds off his next
+           episode, whichever behavior that would be (his choice, "His next episode"); the colony-wide cooldown is
+           deleted. Every behavior has a duration and an end: a `<lowMood>` takes at least one `<ends>` row, and its
+           chain's end ends it in any case, so no episode runs without end. He confirmed "Yes, both": each behavior has
+           its own duration and its own cooldown.
         4. How personality slides the curve: recommended Sanity 0 to 20 maps to +10 to -10 points (10 is no shift),
            Volatile adds +5, the sum held within 10 either way; or Volatile alone a full +10.
-        5. Affinity at creation and its drift. The rule is the design's: every affinity starts at 1.0, nudged at creation
+           Settled (2026-12-11, the owner): Sanity up to 10 points either way, Volatile +5, the total within 10, which is
+           what `<Shift>` in the human's `mood.xml` holds.
+        5. Affinity at creation and its drift. The rule is the design's: every affinity starts at 1.0, shifted at creation
            by attributes and traits (low Civility raises the confrontational behaviors, high Social Need venting, low Work
-           Ethic dawdling); the design gives neither the nudges' sizes nor the drift's rate. Proposed change to the design,
-           the owner deciding: the tables already weigh those attributes (low Civility x2, low Social Need x2), so a nudge
-           counts them twice; drop the nudge, every affinity starting at exactly 1.0. If he keeps the design's rule, the
-           nudges' sizes are his to give. Either way, proposed drift: the affinities not picked move back toward 1.0 by
+           Ethic dawdling); the design gives neither the shifts' sizes nor the drift's rate. Proposed change to the design,
+           the owner deciding: the tables already weigh those attributes (low Civility x2, low Social Need x2), so a shift
+           counts them twice; drop the shift, every affinity starting at exactly 1.0. If he keeps the design's rule, the
+           shifts' sizes are his to give. Either way, proposed drift: the affinities not picked move back toward 1.0 by
            0.01 a game hour, so a tendency fades over about four quiet days.
+           Settled (2026-12-11, the owner): "its supposed to be a starting shift that lasts, its a default baseline for
+           that colonist. this baseline will exist as long as the attribute or trait does on the colonist. in the
+           future we'll have behavior for adding/removing attributes/traits." An attribute shifts up to +0.5, scaling
+           with its level (none at the middle of its range, +0.5 at the extreme), a trait a fixed +0.5 (question 29).
+           The baseline is worked out from his attributes and traits whenever the affinity is read, never stamped, and
+           drift returns to it. Built as `<affinity attribute from to add>` and `<affinity trait>` (stage 2 (c)).
         6. Hold it together's "x0.8 per consecutive hold" needs the engine to know which episodes are holds. Recommended: a
            term `in_a_row(behavior)`, the consecutive episodes that picked that behavior, with `per` taking it
            (`per="in_a_row(human/hold_it_together)"`), so no behavior is special in the engine; or a `holds="true"`
@@ -1600,19 +1663,28 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
             world; or hold each to land with its system. Recommended: hold them; a crit toast for a fight nobody sees reads
             as a bug and puts inner life in text, not the world. Hold it together is the think-only behavior that proves
             the log-only path.
+            Settled (2026-12-11, the owner): held until their systems exist.
         13. Leave the colony before the walk to the edge and the unload: membership ends and he stays, wandering, as a
             stranger. Recommended: hold it to land with that work.
+            Settled (2026-12-11, the owner): held until its system exists.
         14. Hoard's stash, with no personal storage: recommended his own pack, "the stash is full" being the pack full.
+            Settled (2026-12-11, the owner): his own pack.
         15. Refusing work and refusing food (states under the same epic, not rolled behaviors) are not on this ticket's
             Built line: recommended a ticket of their own after stage 2, which they read.
+            Settled (2026-12-11, the coordinator's ruling): a ticket of their own.
         16. Vent and argue with no shared conversation: the target does not stop to listen. Recommended: one-sided in
             stage 4a, the target still getting its thought; a conversation both take part in as later work.
+            Settled (2026-12-11, the owner): one-sided, in stage 3 (b).
         17. A target another colonist holds (a bed slept in, food claimed): the rule is the design's, the episode bumps a
             claim held on a lower rung, and bumping (a claimant list in the index, bumped claims marked on their holders'
             tasks, a bumped colonist dropping his task) is outside this plan. Proposed interim, the owner deciding: such a
             target is passed over as in any query, and bumping replaces that when it lands with its own work.
+            Settled (2026-12-11, the owner): "Build bumping first". Bumping is its own ticket, and the shipped behaviors
+            wait on it; no interim.
         18. Whether an episode a critical need interrupts counts: recommended affinity rises at the pick, and relief comes
             only from a finished chain.
+            Settled (2026-12-11, the coordinator's ruling, which the owner did not overrule): an interrupted episode
+            counts toward affinity and gives no relief.
         19. Argue's "target also low": no term reads another colonist's mood. Recommended a fact for a human candidate's
             mood (0 to 1), read as a term on `target`.
             Settled (2026-12-05, the owner may overrule): a fact for a human candidate's mood, read on `target`.
@@ -1620,20 +1692,29 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         20. What the player is told when he would take direct control of a colonist in an episode: the design gives no
             words. Built as the colonist's name over `<Refusal text>` in `<Episodes>`, "Needs a moment before taking
             orders"; the owner's words replace it.
+            Settled (2026-12-11, the owner): "Needs a moment before taking orders", the text `<Episodes>` ships.
         21. Whether a colonist under direct control can have an episode. Built as no: the roll skips him (his mood is still
             recorded and his affinities drift); the alternative is an episode that takes him from the player.
+            Settled (2026-12-11, the owner): "Yes, it takes him from you". He rolls as any other; a pick releases direct
+            control by the player's own release, the player is told by the refusal's toast under his name, and the
+            episode proceeds; while it is held, orders and taking control stay refused (stage 2 (c)).
         22. Mood's text and the settled forms: its Conditions list names `holds_in_a_row`, its Data example writes
             `<relief amount="medium"/>` with no thought, and it says five name sets close and that behaviors and mood causes
             are open, where `in_a_row(behavior)` (question 6), `<relief amount thought>` (question 7), and eight owned sets
             filled by the engine are built. Mood's edit is the owner's.
-        23. A nudge at creation drifts back to 1.0 as the design words it ("the others drift slowly back toward 1.0"), so a
-            personality nudge fades within about two game days at the drift rate of question 5. The alternative is drift
-            toward each colonist's nudged value, so a nudge is a lasting lean.
+            Settled (2026-12-11): Mood is rewritten to the settled forms by its own change.
+        23. A shift at creation drifts back to 1.0 as the design words it ("the others drift slowly back toward 1.0"), so a
+            personality shift fades within about two game days at the drift rate of question 5. The alternative is drift
+            toward each colonist's shifted value, so a shift is a lasting lean.
+            Settled (2026-12-11, the owner, with question 5): drift returns to his baseline, a lasting lean that holds as
+            long as its attribute or trait does.
         24. Which affinities drift. Rule (2026-12-05, the coordinator's, the owner may overrule): the behavior most recently
             picked holds its affinity; every other drifts back toward the start.
+            Settled (2026-12-11, the coordinator's rule, which the owner did not overrule): the last picked does not
+            drift; every other drifts back toward his baseline.
 
-        Questions 3, 4, 5, 12 to 18, 20 to 24, and 26 stay open for the owner. A fact applied to a target whose kind
-        cannot answer it is caught at load as stage 2 (b) says.
+        Every question is settled. A fact applied to a target whose kind cannot answer it is caught at load as stage 2
+        (b) says.
         25. An episode its own `<ends hours>` or `<ends when>` ends. Settled by the design (2026-12-05): its relief, as a
             finished chain gives. Mood's tables give relief to behaviors that end on a timer or a condition: Wander off
             alone ends "3 h, or an urgent need" with small relief, Oversleep "4 h past rested" with small, Vandalize
@@ -1642,6 +1723,22 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         26. A pick that waits past its hour behind a sleep or another action that cannot be interrupted: built as over,
             with the cooldown started (the coordinator's rule in stage 2 (b)). The alternative is the episode staying
             picked and starting when the action ends, orders and direct control refused the whole time.
+            Settled (2026-12-11, the coordinator's rule, which the owner did not overrule): a pick that cannot start within
+            the hour is over.
+        27. What a cooldown blocks. Settled (2026-12-11, the owner's choice, "His next episode"): after any behavior's
+            episode ends, he rolls into no other episode until that behavior's cooldown is up; the length is the
+            behavior that just ran, and the cooldown is his alone.
+        28. When a duration's clock starts. Settled (2026-12-11, the owner's choice, "When the act starts"): the walk to
+            the target does not count. Built as `<ends hours>` counted from the first `<do>` the chain starts, the act,
+            with an `<effect>` chain that has none beside `<ends hours>` a load error (stage 2 (c)).
+        29. The size of a trait's shift and the baseline's cap. Settled (2026-12-11, the owner's choice, "Fixed +0.5,
+            capped together"): a trait adds a flat +0.5 to the behaviors that name it, attribute and trait shifts add, and
+            a baseline never exceeds 1.5 (the start with 0.5). Both are data in `<Episodes>` `<Affinity>`
+            (`traitShift`, `baselineMost`).
+        30. Arson, Hide someone's tool, and Soil someone's bed. Settled (2026-12-11, the owner): held back with the six
+            of questions 12 and 13 until fire and ownership exist, nine held in all.
+        31. The per-behavior durations and cooldowns in Mood's tables. Settled (2026-12-11, the owner): "Keep them". They
+            are stage 3's values, each in its behavior's entry when it ships.
 
 ### Phase 7
 

@@ -58,7 +58,7 @@ namespace assets {
 		MoodEpisodes readEpisodes(const pugi::xml_node& node, ConfigReader& reader, const std::string& source, std::vector<std::string>& problems) {
 			MoodEpisodes episodes;
 			attributesOnly(node, "Episodes", {}, source, problems);
-			childrenOnly(node, "Episodes", {"Roll", "Cooldown", "Start", "Shift", "Relief", "Affinity", "Refusal"}, source, problems);
+			childrenOnly(node, "Episodes", {"Roll", "Start", "Shift", "Relief", "Affinity", "Refusal"}, source, problems);
 			// A name the element must give: missing or empty is a problem here, not a name nothing matches later.
 			const auto required = [&](const pugi::xml_node& element, const char* name, const char* attribute) -> std::string {
 				const std::string text = element.attribute(attribute).as_string();
@@ -88,10 +88,6 @@ namespace assets {
 				if (episodes.roll.maxChance > 1.0F) {
 					reader.refuseAttribute("<Roll>", roll, "maxChance", "at most 1");
 				}
-			}
-			if (const pugi::xml_node cooldown = onlyChild(node, "Episodes", "Cooldown", source, problems)) {
-				attributesOnly(cooldown, "Cooldown", {"gameHours"}, source, problems);
-				episodes.cooldownGameHours = atLeastZero(cooldown, "Cooldown", "gameHours");
 			}
 			if (const pugi::xml_node start = onlyChild(node, "Episodes", "Start", source, problems)) {
 				attributesOnly(start, "Start", {"withinGameHours"}, source, problems);
@@ -140,15 +136,21 @@ namespace assets {
 				}
 			}
 			if (const pugi::xml_node affinity = onlyChild(node, "Episodes", "Affinity", source, problems)) {
-				attributesOnly(affinity, "Affinity", {"start", "rise", "most", "driftPerGameHour"}, source, problems);
+				attributesOnly(affinity, "Affinity", {"start", "rise", "most", "driftPerGameHour", "traitShift", "baselineMost"}, source, problems);
 				episodes.affinity = {
 					.start = atLeastZero(affinity, "Affinity", "start"),
 					.rise = atLeastZero(affinity, "Affinity", "rise"),
 					.most = atLeastZero(affinity, "Affinity", "most"),
 					.driftPerGameHour = atLeastZero(affinity, "Affinity", "driftPerGameHour"),
+					.traitShift = atLeastZero(affinity, "Affinity", "traitShift"),
+					.baselineMost = atLeastZero(affinity, "Affinity", "baselineMost"),
 				};
-				if (episodes.affinity.most < episodes.affinity.start) {
-					reader.refuseAttribute("<Affinity>", affinity, "most", "at least start");
+				// A baseline lies between where every affinity starts and the cap on the whole.
+				if (episodes.affinity.baselineMost < episodes.affinity.start) {
+					reader.refuseAttribute("<Affinity>", affinity, "baselineMost", "at least start");
+				}
+				if (episodes.affinity.most < episodes.affinity.baselineMost) {
+					reader.refuseAttribute("<Affinity>", affinity, "most", "at least baselineMost");
 				}
 			}
 			if (const pugi::xml_node refusal = onlyChild(node, "Episodes", "Refusal", source, problems)) {

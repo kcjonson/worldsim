@@ -25,7 +25,9 @@ namespace conditions {
 		std::vector<NamedBehavior> named;
 		for (std::size_t index = 0; index < library.behaviors.size(); ++index) {
 			if (library.behaviors[index].lowMood) {
-				named.push_back({.id = library.behaviors[index].id, .index = static_cast<uint32_t>(index)});
+				named.push_back(
+					{.id = library.behaviors[index].id, .index = static_cast<uint32_t>(index), .shifts = library.behaviors[index].lowMood->affinities}
+				);
 			}
 		}
 		return named;
