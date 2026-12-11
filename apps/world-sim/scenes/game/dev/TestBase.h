@@ -5,7 +5,7 @@
 // of the world, `at` and `buildings`: building i stands on the cell of rank i in a centre-outward order over a lattice
 // whose middle cell is at `at`, and its size, its angle, and whether it is square to the screen come from i alone, so a
 // base of n buildings starts with the base of any smaller count. Even ranks are square to the screen, odd ranks stand at
-// free angles. Every cell is checked against the ground gate before anything is built; one refusal builds nothing.
+// free angles. Every cell is checked against the ground gate and the foundation validator (so a cell over a standing foundation refuses) before anything is built; one refusal builds nothing.
 
 #include <construction/ConstructionWorld.h>
 #include <math/Types.h> // Foundation::Vec2

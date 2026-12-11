@@ -117,11 +117,20 @@ namespace world_sim {
 		DrawingSystem& drawing, ecs::World& world, Foundation::Vec2 at, int wanted, const std::function<std::string(const TestBaseBuilding&)>& groundRefusal
 	) {
 		TestBaseResult result;
+		auto&		constructionWorld = drawing.world();
+		const auto& registry = assets::ConstructionRegistry::Get();
+		const construction::ConstructionValidator validator(registry.constraints(), constructionWorld);
 		std::vector<TestBaseBuilding> plan;
 		const std::vector<Foundation::Vec2> cells = testBaseCells(at, wanted);
 		for (int rank = 0; rank < wanted; ++rank) {
 			TestBaseBuilding building = testBaseBuilding(cells[static_cast<std::size_t>(rank)], rank);
-			if (std::string reason = groundRefusal(building); !reason.empty()) {
+			std::string reason = groundRefusal(building);
+			if (reason.empty()) {
+				if (const construction::ValidationResult ring = validator.validateRing(building.footprint); !ring.ok()) {
+					reason = "foundation: " + construction::validationReason(ring.code);
+				}
+			}
+			if (!reason.empty()) {
 				result.refused.push_back({rank, building.centre, std::move(reason)});
 			}
 			plan.push_back(std::move(building));
@@ -130,10 +139,7 @@ namespace world_sim {
 			return result;
 		}
 
-		auto&		constructionWorld = drawing.world();
-		const auto& registry = assets::ConstructionRegistry::Get();
 		const auto* doorType = registry.getOpeningType("Door");
-		const construction::ConstructionValidator validator(registry.constraints(), constructionWorld);
 		const auto stop = [&result](const TestBaseBuilding& building, const std::string& why) {
 			result.error = describe(building) + ": " + why + "; the base is partly built (" + std::to_string(result.buildings.size()) + " of its buildings are complete)";
 			return result;
@@ -146,8 +152,13 @@ namespace world_sim {
 			}
 			result.foundations.push_back(foundation.id);
 			const ecs::EntityID entity = drawing.spawnBlueprintEntity(foundation.id);
-			if (entity != ecs::kInvalidEntity) {
-				world.getSystem<ecs::ConstructionSystem>().forceCompleteBlueprint(entity);
+			if (entity == ecs::kInvalidEntity) {
+				return stop(building, "its foundation has no blueprint entity");
+			}
+			world.getSystem<ecs::ConstructionSystem>().forceCompleteBlueprint(entity);
+			const construction::Foundation* placed = constructionWorld.get(foundation.id);
+			if (placed == nullptr || placed->state != construction::FoundationState::Built) {
+				return stop(building, "its foundation did not complete");
 			}
 
 			std::vector<Foundation::Vec2> loop = building.room;

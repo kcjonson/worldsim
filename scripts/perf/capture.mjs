@@ -274,7 +274,10 @@ export async function capture({
 
 		await camera(`x=${x}&y=${y}`);
 		if (testBase) {
-			const response = await fetch(`${base}/api/dev/test-base?at=${x},${y}&buildings=${testBase.buildings}`, { signal: AbortSignal.timeout(kTestBaseTimeoutMs) });
+			const response = await fetch(`${base}/api/dev/test-base?at=${x},${y}&buildings=${testBase.buildings}`, { signal: AbortSignal.timeout(kTestBaseTimeoutMs) }).catch((error) => {
+				if (error.name === 'TimeoutError') throw new Error(`/api/dev/test-base did not answer within ${kTestBaseTimeoutMs / 1000} s`);
+				throw error;
+			});
 			if (response.status === 404) throw new Error('this build has no /api/dev/test-base: the SHA being captured must contain the test-base verb');
 			const body = await response.text();
 			if (!response.ok) throw new Error(`/api/dev/test-base answered ${response.status}: ${body}`);

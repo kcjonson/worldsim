@@ -105,10 +105,36 @@ namespace world_sim {
 			char*	   end = nullptr;
 			errno = 0;
 			const long value = std::strtol(text.c_str(), &end, 10);
-			if (text.empty() || end != text.c_str() + text.size() || errno == ERANGE) {
+			const bool plain = !text.empty() && (std::isdigit(static_cast<unsigned char>(text.front())) != 0 || text.front() == '-');
+			if (!plain || end != text.c_str() + text.size() || errno == ERANGE) {
 				return std::nullopt;
 			}
 			return value;
+		}
+
+		// 'x,y' with two finite numbers and nothing else.
+		std::optional<Foundation::Vec2> parseStrictPoint(const std::string& text) {
+			const std::size_t comma = text.find(',');
+			if (comma == std::string::npos || text.find(',', comma + 1) != std::string::npos) {
+				return std::nullopt;
+			}
+			const auto number = [](const std::string& part) -> std::optional<float> {
+				if (part.empty() || std::isspace(static_cast<unsigned char>(part.front())) != 0) {
+					return std::nullopt;
+				}
+				char*		save = nullptr;
+				const float value = std::strtof(part.c_str(), &save);
+				if (save != part.c_str() + part.size() || !std::isfinite(value)) {
+					return std::nullopt;
+				}
+				return value;
+			};
+			const std::optional<float> x = number(text.substr(0, comma));
+			const std::optional<float> y = number(text.substr(comma + 1));
+			if (!x.has_value() || !y.has_value()) {
+				return std::nullopt;
+			}
+			return Foundation::Vec2{*x, *y};
 		}
 		constexpr std::size_t kFoundationLeastPoints = 3;
 		constexpr std::size_t kWallsLeastPoints = 2;
@@ -1356,9 +1382,9 @@ namespace world_sim {
 	DevRefusal DevCommandHandler::devTestBase(const app::DevRequest& cmd) {
 		constexpr long kMostBuildings = 200;
 		constexpr long kBuildingsPerColonist = 4;
-		const std::optional<Foundation::Vec2> at = parseOnePoint(param(cmd, "at"));
+		const std::optional<Foundation::Vec2> at = parseStrictPoint(param(cmd, "at"));
 		if (!at.has_value()) {
-			return refuse("test-base: at must be 'x,y' world meters");
+			return refuse("test-base: at must be 'x,y', two finite numbers in world meters");
 		}
 		const std::optional<long> buildingsAsked = parseWholeNumber(param(cmd, "buildings", "12"));
 		if (!buildingsAsked.has_value() || *buildingsAsked < 1 || *buildingsAsked > kMostBuildings) {
