@@ -102,8 +102,6 @@ namespace {
 			return maxX - minX;
 		}
 
-		static constexpr float wallRed = 200.0F / 255.0F; // Wood's palette front, #C8915A
-
 		static constexpr float kWallRed = 200.0F / 255.0F; // the front of Wood's palette, #C8915A
 
 		construction::ConstructionWorld world;
@@ -167,6 +165,34 @@ namespace {
 		EXPECT_NEAR(stripBefore, 1.0F / 24.0F, 0.0005F);
 		EXPECT_NEAR(eastStripWidth(), 0.07F, 0.0005F);
 		EXPECT_FALSE(drawsColor({0x8F / 255.0F, 0xCC / 255.0F, 0xF2 / 255.0F, 1.0F}));
+	}
+
+
+	// A graph whose view cannot be built (here one chunk past 65,535 vertices, with nothing cut) lists every segment it
+	// holds for the flat pass; a graph beside it keeps its view.
+	TEST_F(WallViewsTest, GraphWithoutAViewListsItsSegments) {
+		buildBase();
+		std::vector<construction::SegmentId> staircase;
+		Vec2i64								 at{20000, 0};
+		for (int step = 0; step < 2400; ++step) {
+			const Vec2i64 next = (step % 2 == 0) ? Vec2i64{at.x + 1500, at.y} : Vec2i64{at.x, at.y + 1500};
+			staircase.push_back(wall(at, next));
+			at = next;
+		}
+		worldview::WallViews uncut(std::numeric_limits<std::uint32_t>::max());
+		uncut.sync({
+			.world = world,
+			.config = config,
+			.viewRevision = viewRevision,
+			.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
+		});
+		std::sort(staircase.begin(), staircase.end());
+		EXPECT_EQ(uncut.undrawableSegments(), staircase);
+		std::size_t drawn = 0;
+		for (const worldview::WallView* view : uncut.views()) {
+			drawn += view->chunks.empty() ? 0 : 1;
+		}
+		EXPECT_EQ(drawn, 2U) << "the room and the lone wall keep their views";
 	}
 
 } // namespace

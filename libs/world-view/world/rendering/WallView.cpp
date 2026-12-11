@@ -625,7 +625,7 @@ namespace worldview {
 			RegionDrawer drawer(build, outlines, region, whole);
 			if (!drawer.draw()) {
 				problems.push_back("the region from segment " + std::to_string(shape.segments[build.regions[region].members.front()]) +
-								   " insets to a cap that is not simple");
+								   " insets away to fewer than three edges");
 			}
 		}
 		if (problems.empty()) {

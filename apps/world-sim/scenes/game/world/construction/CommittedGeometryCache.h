@@ -97,8 +97,9 @@ namespace world_sim {
 		std::set<std::vector<std::int64_t>> loggedRejectedGraphs_;
 		// Never matches a real version (they start at 0), so the first refresh builds.
 		std::uint64_t builtVersion_ = ~0ULL;
-		std::vector<construction::SegmentId> builtUndrawable_;
 		std::uint64_t builtRenderingRevision_ = ~0ULL;
+		// The undrawable segments refresh last took, ascending.
+		std::vector<construction::SegmentId> builtUndrawable_;
 	};
 
 } // namespace world_sim

@@ -59,6 +59,8 @@ namespace worldview {
 	class WallViews {
 	  public:
 		WallViews() = default;
+		/// Tests cut chunks under another budget (WallBuild::chunkVertexBudget).
+		explicit WallViews(std::uint32_t chunkVertexBudget) : chunkVertexBudget(chunkVertexBudget) {}
 		WallViews(const WallViews&) = delete;
 		WallViews& operator=(const WallViews&) = delete;
 		WallViews(WallViews&&) = delete;
@@ -115,6 +117,7 @@ namespace worldview {
 		WallLook		   look = WallLook::ShortWalls;
 		float			   lift = 0.0F;
 		std::uint32_t	   chunksDrawn = 0;
+		std::uint32_t	   chunkVertexBudget = kWallChunkVertexBudget;
 	};
 
 } // namespace worldview

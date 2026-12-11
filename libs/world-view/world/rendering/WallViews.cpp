@@ -122,6 +122,7 @@ namespace worldview {
 		build.pixelsPerMeter = assets::kReferencePixelsPerMeter;
 		build.wallHeightMeters = registry.constraints().wallHeightMeters;
 		build.fullHeightSteps = 1;
+		build.chunkVertexBudget = chunkVertexBudget;
 		build.openingStyle = rendering.opening;
 		for (const construction::SegmentId id : graph.shape.segments) {
 			const construction::WallSegment* segment = input.world.getSegment(id);

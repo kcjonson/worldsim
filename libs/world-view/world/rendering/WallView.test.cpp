@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <limits>
+#include <map>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -296,10 +297,10 @@ namespace {
 		EXPECT_LE(capVertices, 8U) << "a cap cut at the door would have more corners";
 	}
 
-	/// Triangles and their summed area over every chunk of a view, checking each index lies in its chunk.
+	/// Triangles and their summed area per colour over every chunk of a view, checking each index lies in its chunk.
 	struct ChunkTally {
-		std::size_t triangles = 0;
-		double		area = 0.0;
+		std::size_t										  triangles = 0;
+		std::map<std::array<float, 4>, double> areaByColor;
 	};
 
 	ChunkTally tallyOf(const worldview::WallView& wallView) {
@@ -307,6 +308,7 @@ namespace {
 		for (const worldview::WallViewChunk& chunk : wallView.chunks) {
 			for (std::size_t corner = 0; corner + 2 < chunk.mesh.indices.size(); corner += 3) {
 				std::array<glm::dvec2, 3> points{};
+				const Foundation::Color&  color = chunk.mesh.colors[chunk.mesh.indices[corner]];
 				for (std::size_t vertex = 0; vertex < 3; ++vertex) {
 					const std::uint16_t index = chunk.mesh.indices[corner + vertex];
 					EXPECT_LT(index, chunk.mesh.vertices.size());
@@ -314,7 +316,7 @@ namespace {
 				}
 				const glm::dvec2 first = points[1] - points[0];
 				const glm::dvec2 second = points[2] - points[0];
-				tally.area += std::abs(first.x * second.y - first.y * second.x) * 0.5;
+				tally.areaByColor[{color.r, color.g, color.b, color.a}] += std::abs(first.x * second.y - first.y * second.x) * 0.5;
 				++tally.triangles;
 			}
 		}
@@ -343,17 +345,29 @@ namespace {
 		const ChunkTally wholeTally = tallyOf(whole);
 		const ChunkTally chunkedTally = tallyOf(chunked);
 		EXPECT_GE(chunkedTally.triangles, wholeTally.triangles);
-		EXPECT_NEAR(chunkedTally.area, wholeTally.area, wholeTally.area * 1e-4);
+		// A dropped triangle of the thinnest piece, a stroke, is about 0.01 square metres; the cuts' own rounding is far
+		// under the tolerance.
+		ASSERT_EQ(chunkedTally.areaByColor.size(), wholeTally.areaByColor.size());
+		for (const auto& [color, area] : wholeTally.areaByColor) {
+			EXPECT_NEAR(chunkedTally.areaByColor.at(color), area, 1e-4) << color[0] << "," << color[1] << "," << color[2] << "," << color[3];
+		}
 	}
 
 	// A graph that cannot be held in 16-bit chunks has no view at all, so it draws as a rejected graph, its problem named.
 	TEST_F(WallViewTest, GraphPastTheChunkLimitHasNoView) {
-		Vec2i64 at{0, 0};
-		for (int step = 0; step < 1800; ++step) {
-			const Vec2i64 next = (step % 2 == 0) ? Vec2i64{at.x + 1500, at.y} : Vec2i64{at.x, at.y + 1500};
-			wall(at, next);
-			at = next;
-		}
+		Vec2i64	   at{0, 0};
+		const auto climb = [&](int steps) {
+			for (int step = 0; step < steps; ++step) {
+				const Vec2i64 next = (at.x == at.y) ? Vec2i64{at.x + 1500, at.y} : Vec2i64{at.x, at.y + 1500};
+				wall(at, next);
+				at = next;
+			}
+		};
+		// Climbs half as far again as the limit needs, by the vertices a hundred steps draw.
+		climb(100);
+		const std::uint32_t hundredSteps = view().vertexCount;
+		ASSERT_GT(hundredSteps, 0U);
+		climb(static_cast<int>(150U * 65535U / hundredSteps));
 		const worldview::WallView wallView = view(-1.0F, std::numeric_limits<std::uint32_t>::max());
 		EXPECT_TRUE(wallView.chunks.empty());
 		EXPECT_NE(wallView.error.find("drawn as a rejected graph"), std::string::npos) << wallView.error;
