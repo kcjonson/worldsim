@@ -24,7 +24,12 @@ The game takes those values as given and tunes nothing about them. The default p
 
 The planet has one time: game seconds since the first landing, the same everywhere. Everything the sun decides is local to a place on the globe, worked out from that one time and the place's latitude and longitude. Two settlements on opposite sides of the planet see noon and midnight at once; one in each hemisphere sees summer and winter at once; one on the equator sees little season at all.
 
-The place is the chunk: each chunk's time of day, daylight and season come from its centre's latitude and longitude. A chunk spans a tiny fraction of a degree, so neighbouring chunks differ by seconds of sunrise and nothing the player can see, and a settlement reads as one place. What runs on the sun reads its own chunk: a crop's daily tick and frost check, the darkness and cold of night, sleeping in light, seasonal growth and snow. [Weather](../game-systems/world/weather.md) is local the same way: each chunk's weather comes from its own climate, season and time of day.
+The place is each thing's own position. Everything affected by the sun or the weather reads them where it stands, so each plant, crop stand, colonist and patch of ground gets its own values: a crop's daily tick and frost check, the darkness and cold of night, sleeping in light, seasonal growth, snow and rain.
+
+- The sun's values (time of day, daylight, season) are a formula of place and time, so they are worked out directly at the position's latitude and longitude.
+- [Weather](../game-systems/world/weather.md) is held per chunk, from the chunk's own climate, season and time of day, and interpolated at the position between the nearest chunk centres around it (bilinear over the four). Two plants a few metres apart get slightly different weather, and nothing steps at a chunk edge.
+
+A settlement still reads as one place: across a few hundred metres the sun differs by seconds and the weather by little, and its variation by ground (cooler on high ground, wetter on a windward slope) is what shows.
 
 ## One clock rate
 
@@ -73,10 +78,7 @@ That tension, a sun on its own schedule against people who need eight hours, is 
 
 ### Sampled at the centre of the view
 
-The simulation reads each chunk's values; what is shown to the player reads the exact point at the centre of the screen, wherever the player is looking. That covers the darkness of night and the light of dawn and dusk, the weather drawn over the world (rain, snow, cloud shade, fog), and the HUD below. Panning to another settlement shows its time, light and weather; panning across one changes nothing visible.
-
-- The sun's values (time of day, daylight, the light level) are worked out directly at that point's latitude and longitude, since they are a formula of place and time. Nothing is interpolated and nothing steps at a chunk edge.
-- Values that exist only per chunk, weather above all, are interpolated between the nearest chunk centres around the point (bilinear over the four), so the view eases from one chunk's weather to the next as the camera moves.
+Things in the world show their own state, read at their own position: a frost-bitten seedling, wet ground, snow on a roof. What covers the whole screen reads the exact point at the centre of the view, the same way a thing would at that position: the darkness of night and the light of dawn and dusk, the weather drawn over the world (rain, snow, cloud shade, fog), and the HUD below. Panning to another settlement shows its time, light and weather, and panning across one eases between them with no step.
 
 The light is one value for the whole screen, from that point. Even at the widest zoom a view covers far too little of the planet for the sun to differ across it.
 
@@ -119,7 +121,7 @@ Day length, daylight, year length and seasons are not tuning: they come from the
 
 For the build (WOR-749):
 
-- The time system keeps one planet time and reads the solar day and the year from the planet model instead of a fixed 24 hours, 60 days and four 15-day seasons. Time of day, daylight and season become a query by chunk, not a global value. `daysPerSeason`, the hard-coded `Season` cycle and the unused `setBaseTimeScale` go.
+- The time system keeps one planet time and reads the solar day and the year from the planet model instead of a fixed 24 hours, 60 days and four 15-day seasons. Time of day, daylight and season become a query by position (sun values computed there, weather interpolated between chunk centres), not a global value. `daysPerSeason`, the hard-coded `Season` cycle and the unused `setBaseTimeScale` go.
 - `simulationSeconds` becomes what it says, game seconds; today one simulation second is a game minute ([Main loop timing](../../technical/main-loop-timing.md#clocks-and-units)), which is the root of the compressed action times. Every value on the game clock (action `seconds=`, work rates, `regrowthTime`, need drains per game minute) is re-authored in honest game time in the same change, and movement's speed is converted from the clock so walking keeps its on-screen pace. One path: no compressed unit survives beside the new one.
 - The top bar drops "Sol N", shows the local time, the dial and the season when there is one; the dev `time` verb's `set` and `skip` take local hours.
 - [Main loop timing](../../technical/main-loop-timing.md)'s clocks and worked examples are updated with the change.
