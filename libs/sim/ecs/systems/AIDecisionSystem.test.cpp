@@ -118,8 +118,9 @@ namespace ecs::test {
 	namespace {
 		constexpr int kRouteAnswerTicks = 8;
 
-		/// The next update's length while `action` runs: up to 5 s for a fixed-duration action, landing on its end, so an
-		/// 8-hour sleep is about a hundred updates instead of thousands of ticks; `tick` for any other.
+		/// The next update's length while `action` runs: up to 5 s for a fixed-duration action, so an 8-hour sleep is about a
+		/// hundred updates instead of thousands of ticks; `tick` for any other. It lands on the action's end at time scale 1,
+		/// the tests' normal speed; at another scale the last update overshoots, which completion clamps.
 		[[nodiscard]] float stepThrough(const Action& action, float tick) {
 			if (action.values == nullptr || action.values->bound != ActionBound::None) {
 				return tick;
@@ -6525,9 +6526,9 @@ namespace ecs::test {
 
 		int		  decisions = 0;
 		glm::vec2 decidedSpot = task->targetPosition;
-		// Ticks while he might slide, then the rest of the sleep in long steps.
+		// Every tick of the night, since a regression would re-decide on the tick's cadence.
 		for (int i = 0; i < 5000 && action->isActive(); ++i) {
-			world->update(i < 100 ? kTick : stepThrough(*action, kTick));
+			world->update(kTick);
 			if (task->targetPosition != decidedSpot) {
 				++decisions;
 				decidedSpot = task->targetPosition;
