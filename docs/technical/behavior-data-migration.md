@@ -1709,7 +1709,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
             as other work replacing it would, with no thought and no trace line. Open for the owner: whether
             `critical_need`, `player_order`, and `survival` are marked bumping too, as the design names them. Marking
             `critical_need` changes the shipped game (a starving colonist would end the walk of anyone on a lower rung
-            heading for his food); the others change nothing until an order or a threat claims a target.
+            heading for his food); the others change nothing while no order or threat claims a target.
         18. Whether an episode a critical need interrupts counts: recommended affinity rises at the pick, and relief comes
             only from a finished chain.
             Settled (2026-12-11, the orchestrator's ruling, which the owner may change): an interrupted episode

@@ -950,7 +950,7 @@ the target. The bumper's claim is filed before anyone is bumped, so the target i
 reached it after the pick, while a non-interruptable action held the episode off), and then nobody is bumped: the
 target is taken, and the bumper's chain finds it so on arrival, as any chain does. From a source, only the shortfall:
 what the source holds (`takeableUnits`) falls short of every claim on it, the bumper's included, by some units, and the
-bumpable holders are bumped from the lowest-ranked, latest up until their shares cover those units; a holder whose
+bumpable holders are bumped from the lowest-ranked, latest up, as many as their shares take to cover those units; a holder whose
 share still fits keeps it. A source the world cannot find, or one whose bumpable shares cannot cover the shortfall,
 bumps nobody.
 
