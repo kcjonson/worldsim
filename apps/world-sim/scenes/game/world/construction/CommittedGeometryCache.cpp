@@ -7,7 +7,6 @@
 #include <vector/Tessellator.h>
 
 #include <algorithm>
-#include <cmath>
 #include <set>
 #include <vector>
 
