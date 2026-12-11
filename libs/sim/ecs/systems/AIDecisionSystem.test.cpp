@@ -3402,9 +3402,9 @@ namespace ecs::test {
 		EXPECT_TRUE(action->isActive());
 		EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/sleep"));
 
-		// Sleep action takes 8 seconds
+		// Sleep action takes 480 seconds (8 game hours)
 		// Run updates to complete it
-		for (int i = 0; i < 100; ++i) {
+		for (int i = 0; i < 4820; ++i) {
 			world->update(0.1F);
 		}
 
@@ -5412,7 +5412,7 @@ namespace ecs::test {
 		Stillness stepThroughAction(EntityID colonist, glm::vec2 spot) {
 			const auto* action = world->getComponent<Action>(colonist);
 			Stillness	result;
-			while (action->isActive() && result.ticks < 200) {
+			while (action->isActive() && result.ticks < 5000) {
 				world->update(kTick);
 				++result.ticks;
 				result.maxDrift =
@@ -5742,7 +5742,7 @@ namespace ecs::test {
 
 		void finishAction(EntityID colonist) {
 			const Action& action = *world->getComponent<Action>(colonist);
-			for (int tick = 0; tick < 300 && action.isActive(); ++tick) {
+			for (int tick = 0; tick < 5000 && action.isActive(); ++tick) {
 				world->update(kTick);
 			}
 		}
@@ -6101,7 +6101,7 @@ namespace ecs::test {
 
 		void finishAction(EntityID colonist) {
 			const Action& action = *world->getComponent<Action>(colonist);
-			for (int tick = 0; tick < 200 && action.isActive(); ++tick) {
+			for (int tick = 0; tick < 5000 && action.isActive(); ++tick) {
 				world->update(kTick);
 			}
 		}
@@ -6480,7 +6480,7 @@ namespace ecs::test {
 
 		int		  decisions = 0;
 		glm::vec2 decidedSpot = task->targetPosition;
-		for (int i = 0; i < 200 && action->isActive(); ++i) {
+		for (int i = 0; i < 5000 && action->isActive(); ++i) {
 			world->update(kTick);
 			if (task->targetPosition != decidedSpot) {
 				++decisions;

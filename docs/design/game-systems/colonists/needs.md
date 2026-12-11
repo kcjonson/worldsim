@@ -53,7 +53,7 @@ Clean vs dirty water affects health. **Drinking accelerates bladder need** (biol
 | Failure Effect | Collapse where standing |
 | Fulfilled By | Sleeping (Sleepable capability) |
 
-Sleep quality affects recovery rate. Better sleeping spots = faster recovery + mood bonus.
+A sleep lasts 8 game hours. Sleep quality affects recovery rate. Better sleeping spots = faster recovery + mood bonus.
 
 ### Bladder / Poop
 

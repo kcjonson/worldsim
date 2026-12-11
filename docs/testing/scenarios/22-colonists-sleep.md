@@ -14,7 +14,7 @@ its end, and a critical need wakes him. Spec:
 Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` (RelWithDebInfo), dev
 server on 127.0.0.1:8081, or the port given with `--http-port`; `<PORT>` below is that port. Bob's id
 is in `/api/state?what=colonists`; ids are large numbers (for example 4294967296), so copy it exactly.
-Keep time at normal speed.
+Keep time at normal speed except where a step says otherwise: a sleep lasts 8 game hours, 480 s at normal speed, so the steps that wait one out set `/api/dev/time?speed=3` (10x, about 48 s) and set `speed=1` again after.
 
 Steps 1 to 16 are the ground, with nothing sleepable placed. Steps 17 on use the two sleepable things
 the game ships: the Sleeping Spot (placed for nothing from the Production menu) and the Straw Bed
@@ -32,10 +32,10 @@ point `(x, y)`; read that, not the arrow or the `(tier N, score N)` part before 
 2. Pause (`/api/control?action=pause`) and set Bob's Energy to 25 (`/api/dev/need?colonist=<id>&need=Energy&value=25`).
 3. Resume (`/api/control?action=resume`): Bob's `action` turns `human/sleep`, at once or when the action he was in ends (a fresh Bob is often mid-`Harvest`, which a need that isn't critical doesn't interrupt).
 4. Read the log: an `[AI]` line for Bob reads "Energy at 24% (using ground)" or "Energy at 25% (using ground)", and its final `(x, y)` is his own position.
-5. Read the log again: an `[Action]` line reads "Started human/sleep action (8.0s duration)".
-6. Read Bob about 4 s after that line: `action` still `human/sleep`, `x, y` unchanged, `needs.energy` still about 25.
-7. Read the log after the 8 s are up: "Completed human/sleep action (restored 30.0%)".
-8. Read Bob: `action` is not `human/sleep` and `needs.energy` is about 55.
+5. Read the log again: an `[Action]` line reads "Started human/sleep action (480.0s duration)".
+6. Set `time?speed=3`. Read Bob about 20 s after that line: `action` still `human/sleep`, `x, y` unchanged, `needs.energy` still about 25.
+7. Read the log once the 480 s are up (about 48 s at speed 3): "Completed human/sleep action (restored 30.0%)".
+8. Set `time?speed=1`. Read Bob: `action` is not `human/sleep` and `needs.energy` is about 55.
 9. Straight away read Bob's `thoughts.recent` (it holds only the 5 newest): newer than step 1's id are a `getting_tired`, then exactly one `slept_on_ground`.
 10. Read `thoughts.held`: it holds `slept_on_ground`.
 11. Set Bob's Energy to 25 again and read until his `action` is `human/sleep`; note his `needs.energy`.
@@ -65,18 +65,18 @@ Fresh launch. Note Bob's position as `BX, BY`, and pick spots with `/api/dev/gro
 30. Teleport Bob to stand 2 m from the bed's front (`/api/dev/teleport?colonist=<id>&to=<x>,<y>`).
 31. Set his Energy to 25: his task's `workTarget` is the bed's position.
 32. Read Bob: `action` is `human/sleep`, standing in the strip along the bed's front.
-33. Read the log after the 8 s: "Completed human/sleep action (restored 42.0%)".
+33. Read the log once the 480 s are up (speed 3): "Completed human/sleep action (restored 42.0%)".
 34. Read Bob's `thoughts.recent`: it gains `slept_in_bed`.
 35. Teleport Bob to stand 1 m from the spot, on its far side from the bed (the bed more than 15 m farther).
 36. Set his Energy to 25: his `workTarget` is the spot.
-37. Read the log after the 8 s: "Completed human/sleep action (restored 33.0%)", and no `slept_in_bed` or `slept_on_ground` is added.
+37. Read the log once the 480 s are up (speed 3): "Completed human/sleep action (restored 33.0%)", and no `slept_in_bed` or `slept_on_ground` is added.
 38. Spawn Al 60 m or more from both (`/api/dev/colonist?at=<x>,<y>&name=Al`).
 39. Set Al's Energy to 25: his task reads "(using ground)" and he sleeps where he stands.
-40. Read the log after the 8 s: "Completed human/sleep action (restored 30.0%)".
+40. Read the log once the 480 s are up (speed 3): "Completed human/sleep action (restored 30.0%)".
 41. Spawn Cy 1 m from Bob, near the bed.
 42. Pause, and set Bob's Energy to 25 and Cy's Energy to 25.
 43. Resume: one of them heads for the bed and the other sleeps on the spot or the ground; they never stand in the bed's strip together.
-44. Read both after the 8 s: each slept through to "Completed human/sleep action", and neither was woken.
+44. Read both once the 480 s are up (speed 3): each slept through to "Completed human/sleep action", and neither was woken.
 45. Make a crated bed far from everyone (`/api/dev/package?def=StrawBed&at=<x>,<y>`).
 46. Spawn Di 3 m from it and set her Energy to 25: she sleeps on the ground, "(using ground)", not at the crate.
 47. Exit the game.
@@ -85,7 +85,7 @@ Fresh launch. Note Bob's position as `BX, BY`, and pick spots with `/api/dev/gro
 
 ## Pass / fail
 
-**Pass:** Bob lies down where he stands, stays still for 8 s, gains 30 Energy at the end and not
+**Pass:** Bob lies down where he stands, stays still for 8 game hours, gains 30 Energy at the end and not
 before, records one `slept_on_ground`, and a critical thirst wakes him to drink without paying the
 sleep.
 

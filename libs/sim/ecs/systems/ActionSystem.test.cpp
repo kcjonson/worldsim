@@ -313,7 +313,7 @@ TEST(ActionFactoryTest, SleepActionCreation) {
 
 	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/sleep"));
 	EXPECT_EQ(action.state, ActionState::Starting);
-	EXPECT_FLOAT_EQ(action.duration, 8.0F);
+	EXPECT_FLOAT_EQ(action.duration, 480.0F);
 	EXPECT_EQ(action.values->label, "Sleep");
 	EXPECT_TRUE(action.interruptable);
 	EXPECT_TRUE(action.values->asleep);
@@ -792,9 +792,9 @@ TEST_F(ActionSystemTest, SleepRestorationAffectedByQuality) {
 
 	setNeedValue(colonist, NeedType::Energy, 40.0F);
 
-	// Complete the sleep action (8s)
+	// Complete the sleep action (8 game hours)
 	world->update(0.1F);
-	world->update(8.0F);
+	world->update(480.0F);
 
 	auto* needs = world->getComponent<NeedsComponent>(colonist);
 	// Ground sleep restores 30% (60 * 0.5 quality)
@@ -804,13 +804,13 @@ TEST_F(ActionSystemTest, SleepRestorationAffectedByQuality) {
 	setupArrivedOnChain(colonist, "human/sleep", NeedType::Energy, bedWhereHeStands(colonist, "SleepingSpot"));
 	setNeedValue(colonist, NeedType::Energy, 20.0F);
 	world->update(0.1F);
-	world->update(8.0F);
+	world->update(480.0F);
 	EXPECT_NEAR(needs->get(NeedType::Energy).value, 53.0F, 1e-4F); // 20 + 33
 
 	setupArrivedOnChain(colonist, "human/sleep", NeedType::Energy, bedWhereHeStands(colonist));
 	setNeedValue(colonist, NeedType::Energy, 20.0F);
 	world->update(0.1F);
-	world->update(8.0F);
+	world->update(480.0F);
 	EXPECT_NEAR(needs->get(NeedType::Energy).value, 62.0F, 1e-4F); // 20 + 42
 }
 
