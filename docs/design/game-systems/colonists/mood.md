@@ -12,7 +12,7 @@ Managing mood is the player's job as the colony's overseer. Colonists can feed a
 - A behavior fits the situation. Starting a fight is likely with people around and close to impossible alone; nobody crosses the map to pick one.
 - There is no hard line at a mood value. Onset is a fuzzy, non-linear zone, so the player sees mood fall and has time to act.
 - Doing nothing is one of the behaviors.
-- Every behavior can end, by its own conditions, and gives its own relief.
+- Every behavior can end, by its duration or its own conditions, and gives its own relief.
 - Nothing is out of bounds for tone. Petty and funny behaviors belong beside the dangerous ones.
 - The player can always see why. Every point of mood traces to a named cause, and every behavior is announced and logged.
 - The list, the weights, and the curves are data, and a mod can add a behavior whole.
@@ -43,13 +43,13 @@ Bands name a range for the player. They gate nothing; the curves below do the wo
 | Band | Mood | Reads as |
 |---|---|---|
 | Content | 55 and up | nothing to manage |
-| Low | 30 to 54 | below 45 episodes begin, mostly held in |
+| Low | 30 to 54 | below his roll line (45 before personality) episodes begin, mostly held in |
 | Very low | 12 to 29 | regular episodes, refusing work |
 | Collapsing | under 12 | dangerous behaviors, refusing food |
 
 ### The episode cycle
 
-1. **Roll.** Each game hour a colonist under mood 45 may roll, with a chance that rises steeply as mood falls. A colonist the player is directly controlling rolls too, and an episode takes him from the player: direct control ends and he does the behavior.
+1. **Roll.** Each game hour a colonist below his roll line (mood 45 before personality moves it) may roll, with a chance that rises steeply as mood falls. A colonist the player is directly controlling rolls too, and an episode takes him from the player: direct control ends and he does the behavior.
 2. **Pick.** Every behavior the situation allows takes part, weighted. One is picked. Often it is Hold it together and nothing visible happens.
 3. **Act.** The behavior becomes what the colonist is doing, on the `low_mood` rung of the ladder. It outranks work, ordinary and urgent needs, and the player's orders: a colonist in an episode cannot be drafted, directed, or taken under direct control until it ends, and an order or an attempt to take control is refused with a toast under his name, "Needs a moment before taking orders". A critical need interrupts it. It bumps another colonist's claim on its target when a lower rung holds it ([Task claims](../../../technical/task-claims.md#bumping-planned)); no behavior with a target is played without bumping.
 4. **End.** The behavior stops when its duration is up or on the first of its own end conditions, whichever comes first.
@@ -114,11 +114,11 @@ Each clears only once mood has climbed 5 points past where the state began, so a
 
 ### Ending and relief
 
-Every behavior has its own duration, the longest it runs, set from how long the real act takes: a vent is a conversation of minutes, a sulky walk takes hours. A duration is counted from when the act begins; the walk to its target does not count. It also lists its own end conditions, events that stop it sooner; whichever comes first stops it. A critical need interrupts any behavior. Refusing food is the exception: hunger does not end it.
+Every behavior has its own duration, the longest it runs, counted from when the act begins, and its own end conditions, events that stop it sooner; whichever comes first stops it. A critical need interrupts any behavior. Refusing food is the exception: hunger does not end it.
 
 A behavior runs its course when its chain finishes, its duration is up, or one of its own end conditions comes, and then it gives its relief. An episode interrupted gives none: a critical need taking him, a route that fails, leaving the colony. An interrupted episode is over and never resumed, and it still raises the behavior's affinity. A behavior picked that cannot start within one game hour, because he is in the middle of an action that cannot be interrupted, is over, with no relief.
 
-Every behavior also has its own cooldown, set from how long before a person would do it again. A cooldown blocks the colonist's next episode: when an episode ends, however it ends, he cannot roll into another, of any behavior, until that behavior's cooldown is up. There is no single cooldown shared by every behavior.
+Every behavior has its own cooldown: once an episode ends, however it ends, the colonist has no other episode until that behavior's cooldown is up. Durations and cooldowns are set from how long the real act takes and how long before a person would do it again.
 
 Relief is a timed positive thought. Its size comes from the behavior that gave it, not from the colonist's feeling about it:
 
@@ -236,7 +236,7 @@ Average mood, the number of colonists in each band, and the most common mood cau
 
 ## Behaviors
 
-"Ramp" is `rampStart / rampFull`; "any" is full at every mood. "Duration" is the longest the behavior runs, counted from when the act begins, so the walk to its target is not included; "Ends" are the events that stop it sooner. "Cooldown" is how long after the behavior ends before the colonist can have another episode. Times are game time.
+"Ramp" is `rampStart / rampFull`; "any" is full at every mood. "Duration" is the longest the behavior runs, counted from when the act begins (the walk to its target is not included), or from the event the cell names; "Ends" are the events that stop it sooner. "Cooldown" is how long after the behavior ends before the colonist can have another episode. Leave the colony is the one behavior with neither, because it does not end. Times are game time.
 
 ### Withdrawal
 
@@ -255,9 +255,9 @@ Vent and Argue are one-sided: the colonist walks to the other colonist and vents
 
 | Behavior | Ramp | Base | Requires | More likely when | Duration | Ends | Cooldown | Relief |
 |---|---|---|---|---|---|---|---|---|
-| Vent to someone | 40 / 30 | 6 | colonist within 5 m | likes target x3, high Social Need x2 | 10 min | conversation finishes | 6 h | medium; small drain on the listener |
+| Vent to someone | 40 / 30 | 6 | colonist within 5 m | likes target x3, high Social Need x2 | 10 min | he has said his piece | 6 h | medium; small drain on the listener |
 | Snipe / insult | 40 / 30 | 6 | colonist within 5 m | dislikes target x3, crowded x1.5, low Civility x2 | 2 min | exchange finishes | 3 h | none |
-| Argue | 25 / 15 | 8 | colonist within 5 m | dislikes target x3, target also low x2 | 15 min | exchange finishes, or target walks away | 12 h | small |
+| Argue | 25 / 15 | 8 | colonist within 5 m | dislikes target x3, target also low x2 | 15 min | he has said his piece, or the target moves out of earshot | 12 h | small |
 | Spread gloom | 25 / 15 | 4 | 2+ colonists nearby | low colony mood x2 | 1 h | | 6 h | none |
 | Fist fight | 25 / 15 | 4 | colonist within 3 m | argued with target recently x4, dislikes x3 | 2 min | one side hurt or flees, or a third breaks it up | 2 days | medium for the winner |
 
@@ -339,7 +339,7 @@ The thoughts, the roll curve and personality's shift of it, relief sizes, the mo
 
 ```xml
 <behavior id="soil_bed" label="Soiling a bed">
-  <lowMood rampStart="25" rampFull="15" base="4">
+  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="72">
     <target query="bed_to_soil"/>
     <weight when="dislikes(owner(target))" multiply="4"/>
     <weight when="not observed" multiply="2"/>
@@ -369,7 +369,7 @@ The thoughts, the roll curve and personality's shift of it, relief sizes, the mo
 
 A behavior that acts on something names it with `<target>`, a query that picks the target from what the colonist knows; the behavior takes part in the roll once, with the weights evaluated against that target. A behavior with no target uses `<requires>`. A behavior that leaves out both `rampStart` and `rampFull` is full at every mood, the tables' "any". Its `label` may name its target with `{target}` ("Arguing with {target}").
 
-Each `<ends>` row is one way the run stops, and the first to come stops it: `after="task"`, the chain's last step; `hours`, the duration; `when`, a condition asked of the colonist, such as `any_need_urgent` for "an urgent need". A `<relief>` names the thought type that gives the relief its words; the relief table gives its size and how long it lasts.
+`cooldownHours` is the behavior's own cooldown, the game hours after it ends before the colonist can have another episode, and an `<ends hours>` duration is counted from when the act begins. Each `<ends>` row is one way the run stops, and the first to come stops it: `after="task"`, the chain's last step; `hours`, the duration; `when`, a condition asked of the colonist, such as `any_need_urgent` for "an urgent need". A `<relief>` names the thought type that gives the relief its words; the relief table gives its size and how long it lasts.
 
 Conditions are data and need no scripting. A behavior's effect, what the colonist physically does, is a chain of steps, and its target a query, both data ([Queries and chains](../../../technical/queries-and-chains.md#low-mood-behaviors)), so a mod adds a behavior by adding a file. A critical need interrupts an episode, so a mod's `do` steps use interruptable actions, or short ones that finish before the next decision, since an action that cannot be interrupted blocks every switch. A behavior that leaves the colony ends its chain with `<leave_colony/>`, and one that only announces itself gives a thought and does nothing else.
 
@@ -446,19 +446,20 @@ Kevin, 2026-12-11:
 5. A target another colonist is using: the 2026-11-20 rule stands, the episode bumps a lower rung's claim, with no interim. "Build bumping first".
 6. Fist fight, Smash item, Vandalize structure, Dirty hands in the food, Walk into the unknown, and Leave the colony wait for the systems they need, and are not announced without them.
 7. Vent and Argue are one-sided: the target gets the thought and keeps doing what they were doing. Hoard's stash is his own pack.
-8. Refusing work and refusing food stay as written.
-9. A cooldown blocks the colonist's next episode: after any behavior he cannot roll into another episode until that behavior's cooldown is up.
-10. A duration's clock starts when the act starts; the walk to the target does not count.
-11. A trait adds a flat +0.5 to the behaviors it names; attribute and trait shifts add, and a baseline never goes above 1.5.
-12. Arson, Hide someone's tool, and Soil someone's bed are held back like the other six, waiting on fire, ownership of tools, and ownership of beds.
+8. A cooldown blocks the colonist's next episode: after any behavior he cannot roll into another episode until that behavior's cooldown is up.
+9. A duration's clock starts when the act starts; the walk to the target does not count.
+10. A trait adds a flat +0.5 to the behaviors it names; attribute and trait shifts add, and a baseline never goes above 1.5.
+11. Arson, Hide someone's tool, and Soil someone's bed are held back like the other six, waiting on fire, ownership of tools, and ownership of beds.
+12. The durations and cooldowns in the behavior tables stand as written: "Keep them".
 
 2026-12-11, the orchestrator's readings, which Kevin may change:
 
 1. The behavior most recently picked does not drift.
 2. An interrupted episode still raises the behavior's affinity.
 3. A behavior picked that cannot start within one game hour is over, with no relief.
+4. Refusing work and refusing food stay as written.
 
-2026-12-11: the condition forms the engine settled replace the ones this document wrote: `in_a_row(behavior)` for any behavior, in place of `holds_in_a_row`; `<relief amount thought>`; behaviors, mood causes, and queries are owned sets filled from the loaded definitions, so a misspelled name is a load error; both ramp attributes left out for "any"; `<ends hours>` and `<ends when>`; a behavior or query named by its full id; `{target}` in a label.
+2026-12-11, the orchestrator's note on the condition forms: the consecutive-pick term is `in_a_row(behavior)` and takes any behavior; a relief names its thought, `<relief amount thought>`; behaviors, mood causes, and queries are owned sets filled from the loaded definitions, so a misspelled name is a load error; a ramp of "any" leaves out both ramp attributes; ends are `<ends after>`, `<ends hours>`, and `<ends when>`; a behavior or query is named by its full id; a label may name its target with `{target}`.
 
 ## Addendum: superseded content
 
