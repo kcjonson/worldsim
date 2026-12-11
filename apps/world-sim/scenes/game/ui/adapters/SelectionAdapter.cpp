@@ -107,6 +107,11 @@ namespace world_sim {
 						return std::nullopt;
 					}
 					return adaptResourcePile(world, registry, sel);
+				} else if constexpr (std::is_same_v<T, GroundThingSelection>) {
+					if (!world.isAlive(sel.entityId)) {
+						return std::nullopt;
+					}
+					return adaptGroundThing(registry, sel);
 				} else if constexpr (std::is_same_v<T, RoomSelection>) {
 					// Rooms need the RoomDetectionSystem records (not available on this
 					// path); EntityInfoModel::refresh resolves the record and calls
@@ -329,6 +334,12 @@ namespace world_sim {
 				content.slots.push_back(TextSlot{"Quality", std::string(assets::qualityTierLabel(def->itemProperties->edible->quality))});
 			}
 		}
+		return content;
+	}
+
+	PanelContent adaptGroundThing(const assets::AssetRegistry& registry, const GroundThingSelection& selection) {
+		PanelContent content;
+		content.title = registry.labelOf(selection.defName);
 		return content;
 	}
 

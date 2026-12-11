@@ -1,6 +1,7 @@
 #include "assets/ItemView.h"
 
 #include "assets/DetailLevels.h"
+#include "assets/FaceTone.h"
 #include "assets/PointTurn.h"
 
 #include <boolean/RingBoolean.h>
@@ -1051,15 +1052,6 @@ namespace assets {
 		return nearest;
 	}
 
-	float sideShade(glm::vec2 normal, const ViewConfig& config) {
-		const double azimuth = static_cast<double>(config.lightAzimuthDegrees) * std::numbers::pi / 180.0;
-		const double elevation = static_cast<double>(config.lightElevationDegrees) * std::numbers::pi / 180.0;
-		const double toward = static_cast<double>(normal.x) * std::sin(azimuth) - static_cast<double>(normal.y) * std::cos(azimuth);
-		const double wrap = config.wrap;
-		const double lit = std::max(0.0, (toward + wrap) / (1.0 + wrap));
-		return static_cast<float>(config.ambient + config.diffuse * lit * std::cos(elevation));
-	}
-
 	std::vector<VisibleFace> visibleFaces(const PartsAsset& parts, float turnRadians, const ViewConfig& config) {
 		std::vector<VisibleFace> faces;
 		for (uint32_t placementIndex = 0; placementIndex < parts.placements.size(); ++placementIndex) {
@@ -1089,7 +1081,7 @@ namespace assets {
 				face.right = right;
 				face.normal = normal;
 				face.matrix = {.a = unit.x, .b = unit.y, .c = 0.0F, .d = config.heightRatio, .e = leftTop.x, .f = leftTop.y};
-				face.shade = sideShade(normal, config);
+				face.shade = faceTone(normal, config);
 				face.drawsArt = part.faces[index].drawing.has_value() && std::abs(right.x - left.x) >= config.faceDetailMinWidthMeters;
 				faces.push_back(face);
 			}

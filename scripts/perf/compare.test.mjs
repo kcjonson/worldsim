@@ -1,7 +1,7 @@
 // node --test scripts/perf/compare.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareBenchRuns, compareRuns, coverUnjudged, isNightFile, nightFileName, worstVerdict } from './compare.mjs';
+import { baseUnjudged, compareBenchRuns, compareRuns, coverUnjudged, isNightFile, nightFileName, worstVerdict } from './compare.mjs';
 
 function run(gpuMs, { isVoid = false, spikes33 = 0 } = {}) {
 	const sample = { frameTimeMs: 8.33, p99Ms: 8.4, gpuMs, tileGpuMs: 0.5, spikes33, drawCalls: 60, triangles: 1000 };
@@ -79,6 +79,15 @@ test('cover captures with the cover on both sides are judged like any other view
 test('captures from before revealVerb was recorded count as having no cover', () => {
 	assert.equal(coverUnjudged([run(2.00)], [run(2.00)]), null);
 	assert.match(coverUnjudged([run(2.00)], [withCover(run(2.00), true)]), /base predates/);
+});
+
+test('town captures of different bases, or of a base and none, are unjudged; colonist counts are not compared', () => {
+	const town = (testBase) => [{ ...run(2.00), testBase }, { ...run(2.01), testBase }];
+	const base = { buildings: 60, walls: 240, doors: 60, colonists: 15 };
+	assert.equal(baseUnjudged(town(base), town({ ...base, colonists: 9 })), null);
+	assert.match(baseUnjudged(town(base), town({ ...base, buildings: 52, walls: 208, doors: 52 })), /bases differ/);
+	assert.match(baseUnjudged(town(base), [run(2.00)]), /no base/);
+	assert.equal(baseUnjudged([run(2.00)], [run(2.01)]), null);
 });
 
 test('an unjudged cell never raises a night above clean', () => {

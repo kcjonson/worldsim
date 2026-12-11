@@ -7,11 +7,18 @@
 <WorldView>
   <!-- Screen metres a metre of height rises. Shared by every thing with height. -->
   <heightRatio>0.35</heightRatio>
-  <!-- The one light: from where on the screen (degrees clockwise from the top of the screen)
-       and how high above the ground. Shading reads it; so does WOR-1135. -->
-  <light azimuthDegrees="315" elevationDegrees="40"/>
-  <!-- Side shading (section 7). -->
-  <sideShading ambient="0.66" diffuse="0.6" wrap="0"/>
+  <!-- The one light: from where on the screen (degrees clockwise from the top of the screen). -->
+  <light azimuthDegrees="315"/>
+  <!-- Tone of a side face by the plan bearing of its outward normal (degrees clockwise from north),
+       written for the light at referenceAzimuthDegrees and turned with the light. Linear between
+       neighbouring anchors; a bearing before the first anchor or after the last takes that anchor's
+       tone. Wall faces and placed-item sides alike (section 7). -->
+  <faceTone referenceAzimuthDegrees="315">
+    <anchor bearingDegrees="90" tone="0.44"/>
+    <anchor bearingDegrees="135" tone="0.44"/>
+    <anchor bearingDegrees="180" tone="0.56"/>
+    <anchor bearingDegrees="270" tone="0.88"/>
+  </faceTone>
   <!-- Part outlines, metres. -->
   <partOutline color="#33241A" widthMeters="0.03" topColor="#33241A" topWidthMeters="0.025" topOpacity="0.8"/>
   <!-- Item drawings (section 6). -->
