@@ -68,7 +68,7 @@ Screen coordinates here are world metres in the camera's plan; the camera's scal
 </WorldView>
 ```
 
-Everything with height uses this projection and this ratio. Walls are the other thing with height; their height, how they draw their faces, and the tuning of `heightRatio` against them belong to WOR-740 (Finish buildings: rotated-shape snapping, wall styling, enclosed state). This spec defines the rule they draw by and does not draw them.
+Everything with height uses this projection and this ratio. Walls are the other thing with height: a built wall stands `wallHeightMeters` (2.5 m, `constraints.xml`) and is drawn as a prism by [Walls with height](./walls-with-height.md), short by default (its own lift, `walls shortLift`) and at `heightRatio` in the full-height look, its faces toned by the same `faceTone` and light as an item's.
 
 Flora keeps its billboard art (the tilt is in the drawing, as [World depth sorting](./world-depth-sorting.md) says); it does not use the projection.
 
@@ -650,6 +650,8 @@ A placed item's part footprints, placements, bottom and top heights, and turn ar
 | `partOutline color`, `widthMeters`, `topColor`, `topWidthMeters`, `topOpacity` | same | #33241A, 0.03, #33241A, 0.025, 0.8 | Part outlines: widths above 0, at most 0.5 m; opacity 0 to 1 |
 | `drawings aspectTolerance`, `curveToleranceMeters`, `overflowMeters`, `faceDetailMinWidthMeters` | same | 0.01, 0.002, 0.01, 0.04 | Drawing proportions (relative), curve flattening, the overflow warning, the narrowest face that shows its drawing: aspect tolerance above 0, at most 0.5; curve tolerance above 0, at most 0.1 m; overflow and narrowest face 0 to 1 m |
 | `depthStripWidthMeters`, `depthStripRiseMeters`, `depthStripMergeMeters` | same | 0.25, 0.1, 0.02 | Depth strips: the widest band, the most a band's southern collider edge rises across it, and the anchor spread a merged strip may have (section 6.7): width and rise above 0, at most 10 m; spread 0 to 1 m |
+| `walls shortLift`, `taperFraction`, `faceMinimumPixels`, `capMinimumPixels` | `assets/config/rendering/view.xml` | 0.08, 0.2, 1, 2 | Short walls ([Walls with height](./walls-with-height.md) 3.5): the short look's lift, above 0 and at most `heightRatio`; each side's taper as a fraction of the thickness, above 0, at most 0.45; the narrowest face and cap in screen pixels at a level's density, 1 to 16 |
+| `wallHighlight widthFraction`, `insetFraction`, `lighten` | same | 0.25, 0.3, 0.18 | The cap's highlight on lit edges: its width and its centre's inset as fractions of the cap's width, and how far toward white it is over the cap: both fractions above 0 with `insetFraction + widthFraction / 2` at most 0.5, `lighten` 0 to 1 |
 | `itemAlignRangeMeters` | `assets/config/construction/snapping.xml` | 2.0 | How far a wall or edge turns an item square to it |
 | `angleIncrementDegrees`, `guideAngleWindowDegrees` (read through `effectiveGuideAngleWindowDegrees()`), `edgeSnapRadiusMeters`, `guideDirectionToleranceDegrees`, `doubleClickDistancePx` | same (existing) | 15 degrees, 7.5 degrees, 0.3 m, 1 degree, 4 logical pixels | Shared with the drawing tools; `doubleClickDistancePx` is a screen-space input threshold in logical pixels |
 | `pathingClearanceMeters` | `assets/config/construction/constraints.xml` (existing) | 0.7 | The default use area's distance |

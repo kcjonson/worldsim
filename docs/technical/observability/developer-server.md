@@ -14,13 +14,19 @@ The game scene registers everything in `GameScene::onEnter` and holds the regist
 
 | Kind | Names | Served |
 |------|-------|--------|
-| Routes (`/api/dev/<verb>`) | `freebuild`, `construction`, `give`, `spawn`, `colonist`, `need`, `time`, `teleport`, `select`, `kill`, `complete`, `foundation`, `foundation-modify`, `walls`, `opening`, `test-base` (a scripted base, the same on every call: built foundations with walled rooms and a door each, then colonists who wander through them, for the `town` perf view; every cell is checked first and one refusal, from the ground or from a foundation already standing there, is a 400 that lists the cells and builds nothing; it takes a fresh launch for each use; [testing README](../../testing/README.md#write-verbs--get-apidevverbparams)), `ground` (what the nav mesh holds at each point, including `buildable` and `buildableNow`), `craft`, `tunable`, `flora`, `storage`, `visibility`, `reveal`, `view-config` (reads `view.xml` again and runs it) | before input, at the start of the next frame |
+| Routes (`/api/dev/<verb>`) | `freebuild`, `construction`, `give`, `spawn`, `colonist`, `need`, `time`, `teleport`, `select`, `kill`, `complete`, `foundation`, `foundation-modify`, `walls`, `opening`, `test-base` (a scripted base, the same on every call: built foundations with walled rooms and a door each, then colonists who wander through them, for the `town` perf view; every cell is checked first and one refusal, from the ground or from a foundation already standing there, is a 400 that lists the cells and builds nothing; it takes a fresh launch for each use; [testing README](../../testing/README.md#write-verbs--get-apidevverbparams)), `ground` (what the nav mesh holds at each point, including `buildable` and `buildableNow`), `craft`, `tunable`, `flora`, `storage`, `visibility`, `reveal`, `view-config` (reads `view.xml` and then `construction/rendering.xml` again and runs each, whole or not at all) | before input, at the start of the next frame |
 | Controls (`/api/control?action=`) | `camera`, `gpuhold` | before input, at the start of the next frame |
-| State views (`/api/state?what=`) | `colonists`, `construction` (foundation corners and openings included), `drawing` (the drawing tools' state, [testing README](../../testing/README.md#the-drawing-view)), `stations`, `storage`, `time`, `landing`, `summary`, `visibility`, `tunables`, `gpuhold`, `uprights` | after render |
+| State views (`/api/state?what=`) | `colonists`, `construction` (foundation corners and openings included), `drawing` (the drawing tools' state, [testing README](../../testing/README.md#the-drawing-view)), `stations`, `storage`, `time`, `landing`, `summary`, `visibility`, `tunables`, `gpuhold`, `uprights`, `walls` (the wall look and lift, per graph its segments, chunks, regions, level, and resident views, the chunks drawn last frame, and `viewBuilds`, which holds still while nothing changes) | after render |
 
 The ui tree and lint come from the top scene's ui and need no registration; `what=scene` is answered by the server itself.
 
 A route runs on the main thread before the scene's update, so its changes are in that frame's update; a view runs after render, so it reads the state that frame drew. [Main Loop Timing](../main-loop-timing.md) has both points in the frame.
+
+To tune the look of walls, openings, or items while a game runs:
+
+1. Edit the source under `assets/config` (`rendering/view.xml` or `construction/rendering.xml`).
+2. `cmake --build build --config RelWithDebInfo --target world-sim` restages it beside the executable, compiling nothing.
+3. `curl "http://127.0.0.1:<PORT>/api/dev/view-config"` runs it, or answers 400 naming each problem with the running look kept.
 
 ## Related Documentation
 
