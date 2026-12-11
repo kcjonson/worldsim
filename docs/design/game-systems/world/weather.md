@@ -7,11 +7,11 @@ Weather is a function of position and date. The climate normals say what a place
 ## What sets it
 
 - Climate normals at the location: mean temperature, seasonal range, and precipitation from worldgen's climate (`TemperatureMean`, `TemperatureRange`, and `Precipitation`).
-- The date: [Seasons](../../features/season-system.md) owns the calendar and the seasonal cycle, `T(month) = T_mean + A*cos(2*pi*month/12)`. Weather reads the date and that cycle and keeps no calendar of its own.
+- The date: [Seasons](../../features/season-system.md) owns the calendar and the seasonal cycle, `T(month) = T_mean + A*cos(2*pi*month/12)`. Weather reads the date, and the season and time of day at the chunk's latitude and longitude, and keeps no calendar of its own.
 - Variation: seeded noise in time, so spells of warm, cold, wet, and dry persist for days to weeks, and no two years match.
 - The world seed. Weather is deterministic: the same seed, place, and date give the same weather on every load.
 
-A local map is small next to the scale of climate, so one weather state applies across it, with gentle variation by position (a little cooler on high ground, a little wetter on a windward slope).
+Weather is local, like time of day and season ([Game clock](../../features/game-clock.md#time-of-day-and-season-are-local)): each chunk has its own, from its own climate normals, its own season and time of day, and the noise at its position. Two settlements on opposite sides of the planet have unrelated weather, and one in each hemisphere has opposite seasons. The noise is continuous in space as well as time, so neighbouring chunks agree and a settlement's weather reads as one sky, with gentle variation by position (a little cooler on high ground, a little wetter on a windward slope), while a front still moves across a large region rather than switching chunk by chunk.
 
 ## The year's clock
 
