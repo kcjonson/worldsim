@@ -1,7 +1,7 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 8 by dev verbs at zooms 3 and 8; steps 9 to 12 earlier the same day
+**Last verified:** 2026-12-11: steps 1 to 8 by dev verbs at zooms 3 and 8 (steps 6 and 7 placed at 16.5,1, 17.5,5, and 21,3); steps 9 to 12 earlier the same day
 
 Built walls stand as short prisms: a cap inset on every side, toned faces on the sides that face the
 viewer, mitres at corners and joins with no seam, a highlight along the lit cap edges, an outline,
@@ -38,10 +38,11 @@ Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, screenshots 
    meeting the north and south walls in two T joins, its side faces wider than a Standard wall's.
 5. At zoom 3, a Standard wall's east and west faces, its outline, and its highlight are each a pixel wide or more;
    the highlight runs along the north and west cap edges only.
-6. `opening?type=Door&seg=1&t=0.3&built=1` and `opening?type=Window&seg=3&t=0.5&built=1`: the door and
-   the window draw across the whole cap, the window's glass between its frame.
-7. `opening?type=Door&seg=2&t=0.5&built=0`: an unbuilt door on the built east wall draws see-through
-   over the cap.
+6. `opening?type=Door&pt=16.5,1&built=1` and `opening?type=Window&pt=17.5,5&built=1` (by point: step 4
+   split the north and south walls into new ids): the door and the window draw across the whole cap, the
+   window's glass between its frame.
+7. `opening?type=Door&seg=2&t=0.5&built=0` (segment 2 is the east wall, which step 4 left whole): an
+   unbuilt door on the built east wall draws see-through over the cap.
 8. Read `what=walls` twice a few seconds apart: `viewBuilds` holds still.
 9. Edit the staged `assets/config/rendering/view.xml` beside the executable (or the source, then build
    the `world-sim` target): `walls taperFraction="0.35"`. `view-config` answers
