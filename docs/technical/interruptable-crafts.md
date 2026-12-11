@@ -46,7 +46,8 @@ Read from the code on `main` at 0b12648a.
   on a large blueprint cannot leave it even for a critical need.
 - **Sleep pays at the end.** 480 s (8 game hours), restoring `60 * quality` energy on completion. Quality is the
   `sleep_quality` fact of where the `human/sleep` chain lies down: 0.5 on the ground where the colonist
-  stands, 1.0 at a sleepable thing. A sleeper woken early gets nothing.
+  stands, 1.0 at a sleepable thing. A sleeper woken early gets nothing. (Since then a sleep restores
+  `100 * quality`, paid evenly as it goes: [Sleep pays out as it goes](#sleep-pays-out-as-it-goes).)
 - **A Craft option is never tested for reach.** Hauls and harvests ask whether their source can be
   reached; the Craft option in `buildDecisionTrace` does not ask about its station.
 - **Cancelling a job** (`WorkQueue::removeJob`) leaves whatever was delivered sitting in the
@@ -84,7 +85,8 @@ question round, with the question in brackets.
 10. [How long does it last on a job of several units?] One unit at a time.
 11. [Sleep cut short?] "sleep should have a curve to its restoration, very little at first, then
     grows more quickly at the end. keep in mind that in the future many many things will effect
-    sleep quality. bed type, inside/outside, etc."
+    sleep quality. bed type, inside/outside, etc." Revised 2026-12-11: "Sleep should not pay when it
+    finishes, that's not how humans work"; it pays evenly as it goes, with no curve.
 12. [A very hungry colonist carrying a two-hand armful to a work order?] It delivers first, then
     eats. Only a critical need drops an armful.
 13. [What does the player see?] The panels and the in-world look, both in this epic.
@@ -105,8 +107,7 @@ game-minutes" between very hungry and critical; at the real decay rates (hunger 
 game-minute) it is about three game-hours, and about two for thirst. Shown the corrected figures,
 the owner kept the values: "Keep 25 and 20". They are config.
 
-Choices made in writing this spec, not put to the owner: the curve's shape (a power of the fraction
-slept, exponent 2); the "very" thresholds for needs with no action yet (hygiene and temperature 25,
+Choices made in writing this spec, not put to the owner: the "very" thresholds for needs with no action yet (hygiene and temperature 25,
 recreation 20); dropping job ids (the hold is a field of the job, below); the bench's look being one
 on or off overlay per station def; and reading decision 12 as "a need drops an armful only when
 critical", which also stops a slightly hungry colonist dropping an armful it is carrying to storage
@@ -297,27 +298,26 @@ Deconstructing a station cancels its current job first, by the same path. There 
 a job's quantity today (only `addJob` and `removeJob`); one added later goes through the same
 function when it would end the current job.
 
-### Sleep pays out along a curve
+### Sleep pays out as it goes
 
-Sleep restores energy as it goes, slowly at first and faster toward the end. A sleep has a duration
-`D` and a total `R = 60 * quality`, both as today. By the fraction `f` of the sleep completed, the
-sleeper has gained
+Sleep restores energy evenly as it goes. A sleep has a duration `D` (480 s, 8 game hours) and a
+total `R = 100 * quality`. By the fraction `f` of the sleep completed, the sleeper has gained
 
 ```
-gained(f) = R * f^p        p = sleepCurveExponent, 2.0
+gained(f) = R * f
 ```
 
-and each tick adds the difference since the last. Half a sleep gives a quarter of its energy; a
-whole one gives all of it, so completion adds nothing extra. A sleeper woken early keeps what it
-has. Going back to sleep starts a new sleep and the curve from the beginning, so broken sleep costs
-more than it saves, which is the point of the shape.
+and each tick adds the difference since the last. Half a sleep gives half its energy; a whole one
+gives all of it, so completion adds nothing extra. A sleeper woken early keeps what it has, and
+going back to sleep starts a new sleep. Energy does not drain while he sleeps, so a night on a Straw
+Bed (70) raises it by 70.
 
 Quality is one number worked out when the sleep starts, a product of factors. Today it is the inline
 choice between 0.5 and 1.0; that becomes one function (`sleepQuality(colonist, spot)`) with the spot
 as its one factor, answered as the fact `sleep_quality` that the Sleep action scales its restore by
 ([Queries and chains](./queries-and-chains.md#facts)).
-Bed type, indoors or out, and whatever else comes later multiply in at that one place; the curve and
-the payout do not change when they do.
+Bed type, indoors or out, and whatever else comes later multiply in at that one place; the payout
+does not change when they do.
 
 Eat, Drink, and Toilet stay short, non-interruptable, and paid at the end.
 
@@ -351,7 +351,7 @@ Numbered so tasks and tests can cite them.
     as today, and to a need only when the need is critical.
 13. When a station's current job leaves the queue, everything in the store drops beside the station
     as loose piles. A station's store never holds materials for a job that is not its current one.
-14. Sleep adds `R * (f1^p - f0^p)` energy per tick and nothing at completion.
+14. Sleep adds `R * (f1 - f0)` energy per tick and nothing at completion.
 15. A unit completes only by consuming its full bill of materials from the store.
 16. A Craft option is offered only for a station the colonist can reach.
 
@@ -378,7 +378,7 @@ struct Need {
 ```
 
 **Need tuning as data.** A need's three thresholds and its decay are on its own `<need>` entry in a
-behavior under `assets/config/behaviors/`, and the sleep curve's exponent is the `curve` of the sleep
+behavior under `assets/config/behaviors/`, and how sleep pays is the `pays` of the sleep
 action entry ([Queries and chains](./queries-and-chains.md#needs)). A need's mood cost is a
 `<moodCost>` row on the creature that has mood, the human here
 ([Colonist Needs](../design/game-systems/colonists/needs.md#what-a-need-costs-mood)). There is no default
@@ -392,7 +392,7 @@ benches build theirs from the shipped data through one helper (`libs/sim/ecs/Shi
   <drains perGameMinute="0.08"/>
   <satisfiedBy chain="eat_from_pack"/>
 </need>
-<action id="sleep" interruptable="true" pays="along" curve="2"/>
+<action id="sleep" interruptable="true" pays="along"/>
 ```
 
 Seek, urgent, and critical are 50, 25, 10 for hunger and thirst; 30, 20, 10 for energy, bladder, and
@@ -543,8 +543,7 @@ crafts the game does not have yet.
   produced from an empty store.
 - Cancelling a job that is not the station's current one leaves the store alone.
 - A returning crafter's own held station does not read Reserved to it.
-- Sleep: half a sleep restores a quarter of its total at exponent 2; a full sleep restores the
-  total; a woken sleeper keeps what it gained and its action does not run on under the next task.
+- Sleep: half a sleep restores half its total; a full sleep restores the total; a woken sleeper keeps what it gained and its action does not run on under the next task.
 - The validator's three new assertions, each with a test that breaks it.
 
 In-game pass: a new scenario under `docs/testing/scenarios/`, "Crafter leaves and returns". Two
@@ -570,7 +569,7 @@ Sized for one agent each; the Specboard items under WOR-822 carry the detail.
 3. Craft, Build, and Deconstruct interruptable (rule 11). Needs 1 and 2, and WOR-820.
 4. The crafter's hold (rules 4 to 8, 10): WOR-633. Needs 1 and 2.
 5. Cancelling returns the materials (rule 13). Needs 1.
-6. Sleep's curve (rule 14). Independent.
+6. Sleep paying as it goes (rule 14). Independent.
 7. Panels, trace, and the dev view. Needs 1 and 4.
 8. The work-in-progress overlay and the Crafting Area's art. Needs 1.
 9. The in-game scenario, the doc updates listed under Migration, and the development log entry.
@@ -587,9 +586,9 @@ Sized for one agent each; the Specboard items under WOR-822 carry the detail.
   on the action. Felling a large tree has the flaw this spec removes from crafts; it wants the same
   treatment and its own item.
 - Bumping. Another colonist's needs, mood episodes, or orders never take a station from its crafter.
-- An ordinary sleeper being woken for a work order. It happens today (tier order), and with the
-  curve it now wastes most of the sleep. Whether sleep should resist that is a tuning question for
-  the needs work.
+- An ordinary sleeper being woken for a work order. It happens today (tier order), and he keeps
+  only the part of the sleep he had. Whether sleep should resist that is a tuning question for the
+  needs work.
 - Station policy and the multi-colonist crafting UI beyond what is listed here (WOR-383).
 - Unifying the two craft task paths (WOR-295). The Craft option this spec changes is the in-trace
   one; whichever path offers it, the rules are the same.

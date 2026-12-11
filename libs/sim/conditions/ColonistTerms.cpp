@@ -3,10 +3,10 @@
 #include "ConditionVocabulary.h"
 #include "SymbolBindings.h"
 
+#include <ecs/ActionEntries.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/NeedLevels.h>
 #include <ecs/World.h>
-#include <ecs/ActionEntries.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Inventory.h>

@@ -53,6 +53,7 @@ namespace ecs::test {
     <source trigger="actionStarts" action="human/sleep"/>
     <feeling is="content"/>
   </thought>
+  <!-- 24 hours, as the shipped slept_on_ground: one no longer than a sleep lapses during the next, which then has nothing to refresh. -->
   <thought id="slept_rough" label="Slept rough" importance="normal">
     <source trigger="actionFinishes" action="human/sleep" on="ground"/>
     <feeling is="annoyed" mood="-5" hours="24"/>

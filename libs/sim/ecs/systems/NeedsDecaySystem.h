@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace conditions {
@@ -31,9 +32,9 @@ class NeedsDecaySystem : public ISystem {
 
 	/// Give the decay the behavior library and its compiled row conditions, whose `<rate>` rows it asks. The conditions
 	/// must be the ones compiled from this library (RowConditions::compiledFrom); any others stop the game with a logged
-	/// error. Unwired, every need drains at its plain rate. Both must outlive the system; whoever reloads the library
-	/// rewires it.
-	void setRates(const assets::EntryLibrary& library, const conditions::RowConditions& rowConditions);
+	/// error, as does an update before this is called and a creature whose kind or need the library lacks. Both must
+	/// outlive the system; whoever reloads the library rewires it.
+	void setRates(const assets::EntryLibrary& wiredLibrary, const conditions::RowConditions& wiredConditions);
 
 	[[nodiscard]] int priority() const override { return 50; }
 	[[nodiscard]] const char* name() const override { return "NeedsDecay"; }

@@ -206,7 +206,7 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(sleep.seconds, 480.0F);
 		EXPECT_TRUE(sleep.interruptable);
 		EXPECT_FALSE(sleep.freeHands);
-		EXPECT_EQ(sleep.pays, Pays::End);
+		EXPECT_EQ(sleep.pays, Pays::Along);
 		EXPECT_FLOAT_EQ(sleep.curve, 1.0F);
 		EXPECT_EQ(sleep.skill, "");
 		EXPECT_EQ(sleep.bound, ActionBound::None);

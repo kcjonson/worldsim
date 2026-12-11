@@ -39,18 +39,20 @@ namespace ecs::test {
 			float	 critical;
 			float	 drainPerGameMinute;
 			float	 moodCost;
+			/// What its drain is multiplied by while he sleeps.
+			float asleepMultiply;
 		};
 
 		/// The shipped human's needs. A change to a shipped need's value changes play, and this table with it.
 		constexpr std::array<NeedValues, static_cast<std::size_t>(NeedType::Count)> kShippedHumanNeeds = {{
-			{NeedType::Hunger, 50.0F, 25.0F, 10.0F, 0.08F, 25.0F},
-			{NeedType::Thirst, 50.0F, 25.0F, 10.0F, 0.12F, 25.0F},
-			{NeedType::Energy, 30.0F, 20.0F, 10.0F, 0.05F, 20.0F},
-			{NeedType::Bladder, 30.0F, 20.0F, 10.0F, 0.03F, 10.0F},
-			{NeedType::Digestion, 30.0F, 20.0F, 10.0F, 0.02F, 10.0F},
-			{NeedType::Hygiene, 40.0F, 25.0F, 15.0F, 0.015F, 15.0F},
-			{NeedType::Recreation, 30.0F, 20.0F, 10.0F, 0.01F, 15.0F},
-			{NeedType::Temperature, 40.0F, 25.0F, 15.0F, 0.0F, 60.0F},
+			{NeedType::Hunger, 50.0F, 25.0F, 10.0F, 0.08F, 25.0F, 0.5F},
+			{NeedType::Thirst, 50.0F, 25.0F, 10.0F, 0.12F, 25.0F, 0.5F},
+			{NeedType::Energy, 30.0F, 20.0F, 10.0F, 0.05F, 20.0F, 0.0F},
+			{NeedType::Bladder, 30.0F, 20.0F, 10.0F, 0.03F, 10.0F, 0.5F},
+			{NeedType::Digestion, 30.0F, 20.0F, 10.0F, 0.02F, 10.0F, 0.5F},
+			{NeedType::Hygiene, 40.0F, 25.0F, 15.0F, 0.015F, 15.0F, 0.5F},
+			{NeedType::Recreation, 30.0F, 20.0F, 10.0F, 0.01F, 15.0F, 0.0F},
+			{NeedType::Temperature, 40.0F, 25.0F, 15.0F, 0.0F, 60.0F, 1.0F},
 		}};
 
 		/// A behavior bringing the eight needs the sim tracks, temperature set by its provider.
@@ -244,13 +246,14 @@ namespace ecs::test {
 		EXPECT_NEAR(lost[2], 0.2F * 0.5F * 0.25F * minutes, 1e-4F) << "two rows that hold multiply";
 	}
 
-	TEST(NeedLevels, TheShippedHumansEnergyHoldsWhileHeSleepsAndTheRestDrain) {
+	// Energy and recreation hold while he sleeps, and the needs that drain fall at half speed.
+	TEST(NeedLevels, TheShippedHumansNeedsDrainAtTheirAsleepRatesWhileHeSleeps) {
 		DecayWorld	decay(testing::shippedEntries(), testing::shippedNeedLevels());
 		const float minutes = decay.gameMinutes(10.0F);
 		decay.sleeps(true);
 		const std::vector<float> lost = decay.lostOver(10.0F);
 		for (const NeedValues& shipped : kShippedHumanNeeds) {
-			const float expected = shipped.need == NeedType::Energy ? 0.0F : shipped.drainPerGameMinute * minutes;
+			const float expected = shipped.drainPerGameMinute * shipped.asleepMultiply * minutes;
 			EXPECT_NEAR(lost[static_cast<std::size_t>(shipped.need)], expected, 1e-4F) << needIdOf(shipped.need);
 		}
 	}
@@ -402,9 +405,16 @@ namespace ecs::test {
 
 		assets::MoodConfig moodConfig;
 		ASSERT_TRUE(moodConfig.loadFromFile(testing::repoHuman(), "mood.xml"));
+		conditions::ConditionVocabulary		  vocabulary;
+		std::vector<assets::ConditionKindDef> kinds;
+		testing::LibraryNames names = testing::LibraryNames::of(testing::shippedEntries());
+		names.needIds = loaded.library.needIds;
+		ASSERT_EQ(loadConditionVocabulary(vocabulary, kinds, testing::repoConfig() / "conditions", testing::shippedTraits(), names.names()), std::vector<std::string>{});
+		conditions::RowConditionsLoad rowConditions = conditions::compileRowConditions(loaded.library, vocabulary);
+		ASSERT_EQ(rowConditions.errors, std::vector<std::string>{});
 		World				   world;
 		const TimeSystem&	   time = world.registerSystem<TimeSystem>();
-		world.registerSystem<NeedsDecaySystem>();
+		world.registerSystem<NeedsDecaySystem>().setRates(loaded.library, rowConditions.conditions);
 		world.registerSystem<MoodSystem>(moodConfig);
 		const EntityID	  human = world.createEntity();
 		const std::size_t slot = kNeedTypeCount;
@@ -426,11 +436,6 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(mood.needContributions[slot], -12.0F) << "MoodSystem takes its whole mood cost at 0";
 		EXPECT_EQ(mood.cause, (MoodCause{.kind = MoodCauseKind::Need, .needSlot = static_cast<uint8_t>(slot)}));
 
-		conditions::ConditionVocabulary		  vocabulary;
-		std::vector<assets::ConditionKindDef> kinds;
-		testing::LibraryNames names = testing::LibraryNames::of(testing::shippedEntries());
-		names.needIds = loaded.library.needIds;
-		ASSERT_EQ(loadConditionVocabulary(vocabulary, kinds, testing::repoConfig() / "conditions", testing::shippedTraits(), names.names()), std::vector<std::string>{});
 		const conditions::ParseResult parsed = vocabulary.parse("need(wonder) < 5");
 		ASSERT_TRUE(parsed.ok()) << parsed.error->describe();
 		EXPECT_EQ(vocabulary.evaluate(parsed.condition, {.world = world, .colonist = human}), conditions::Truth::True);
