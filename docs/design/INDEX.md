@@ -109,7 +109,6 @@ Discrete player-facing features.
 | [Player Control](./features/player-control.md) | Observation, command, direct control |
 | [Asset Manager](./features/asset-manager/) | Designer/agent tool to browse, preview, validate assets (technical overlap) |
 | [Storage System](./features/storage-system.md) | Item storage, priority hauling |
-| [Game Clock](./features/game-clock.md) | Clock rate, planet-derived day and year, body clock, clock face, auto-speed |
 | [Vector Graphics](./features/vector-graphics/) | Asset workflow, animations |
 | [Multiplayer](./features/multiplayer/) | Co-op, multiplayer design |
 | [Debug Server](./features/debug-server/) | Developer tools (technical overlap) |
