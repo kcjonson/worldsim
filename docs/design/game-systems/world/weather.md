@@ -11,7 +11,9 @@ Weather is a function of position and date. The climate normals say what a place
 - Variation: seeded noise in time, so spells of warm, cold, wet, and dry persist for days to weeks, and no two years match.
 - The world seed. Weather is deterministic: the same seed, place, and date give the same weather on every load.
 
-Weather is local, like time of day and season ([Game clock](../../features/game-clock.md#time-of-day-and-season-are-local)): each chunk has its own, from its own climate normals, its own season and time of day, and the noise at its position. Two settlements on opposite sides of the planet have unrelated weather, and one in each hemisphere has opposite seasons. The noise is continuous in space as well as time, so neighbouring chunks agree and a settlement's weather reads as one sky, with gentle variation by position (a little cooler on high ground, a little wetter on a windward slope), while a front still moves across a large region rather than switching chunk by chunk.
+Weather is local, like time of day and season ([Game clock](../../features/game-clock.md#time-of-day-and-season-are-local)): each chunk has its own, from its own climate normals, its own season and time of day, and the noise at its position. Two settlements on opposite sides of the planet have unrelated weather, and one in each hemisphere has opposite seasons. The noise is continuous in space as well as time, so neighbouring chunks agree and a settlement's weather reads as one sky, while a front still moves across a large region rather than switching chunk by chunk.
+
+Everything weather affects reads it at its own position, interpolated between the nearest chunk centres around it (bilinear over the four), with gentle variation by position on top (a little cooler on high ground, a little wetter on a windward slope). Each plant, crop stand and patch of ground gets its own weather, so a frost can take the seedlings in a hollow and spare those on the slope above.
 
 ## The year's clock
 
