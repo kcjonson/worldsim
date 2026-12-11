@@ -318,13 +318,13 @@ Blueprint placed
 
 ### View
 
-The world is seen from above in a planometric oblique view: the ground plan undistorted, things with height rising straight up the screen. How built walls show their height: [Wall look](./wall-look.md).
+The world is seen from above in a planometric oblique view: the ground plan undistorted, things with height rising straight up the screen. How built walls show their height, and a built foundation its one-step slab and its floor: [Wall look](./wall-look.md).
 
 ### Procedural Construction
 
 Foundations and walls are procedurally drawn from material definitions, not hand-authored sprites. This is where the vector pipeline gets to show off:
 
-- **Blueprint state:** desaturated blue dashed outline, faint fill, material icon badges showing delivered vs. required counts.
+- **Blueprint state:** a wireframe of the finished structure, its height's edges included, in desaturated blue ([Wall look](./wall-look.md#blueprints)); a foundation's, the one exception, keeps a fill over its floor (not its step), a faint base in the blueprint tint with the floor colour over it deepening with build progress, since a slab has no height to rise as a wall's does; and material icon badges showing delivered vs. required counts.
 - **Staged materials:** delivered materials render as procedural piles at the site.
 - **Build progress renders work invested.** The construction visuals advance with build work, deterministically (seeded per structure, so progress never reshuffles between frames or saves). Material-specific progressions, for example:
   - *Wood foundation:* perimeter sill beams appear → joists span the interior → deck planks lay in rows, sweeping across the footprint as work completes.
