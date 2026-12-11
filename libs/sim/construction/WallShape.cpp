@@ -73,6 +73,10 @@ namespace construction {
 				shapeHash = hashText(shapeHash, record.material);
 				shapeHash = foundation::hashCombine(shapeHash, static_cast<std::uint64_t>(shape.taperMm[member]));
 				shapeHash = foundation::hashCombine(shapeHash, shape.built[member]);
+				// A rejected graph has no footprint to hash, and its centrelines come from these.
+				const geometry::WallSegment& segment = shape.geometrySegments[member];
+				shapeHash = hashPoint(hashPoint(shapeHash, segment.a), segment.b);
+				shapeHash = foundation::hashCombine(shapeHash, static_cast<std::uint64_t>(segment.halfThicknessMm));
 			}
 
 			if (shape.accepted()) {

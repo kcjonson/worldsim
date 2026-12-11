@@ -29,16 +29,11 @@ namespace geometry {
 		std::vector<InsetLoop> loops;
 		/// The cap on the ground, filled by the nonzero rule.
 		std::vector<Ring> cap;
-		/// Per loop, per edge, its face on the ground, each filled by the nonzero rule: one ring, none where the
-		/// face has no area, or the pieces of the ring inside the footprint where the outline was clipped.
+		/// Per loop, per edge, its face on the ground, filled by the nonzero rule: one ring, or none where the face has
+		/// no area.
 		std::vector<std::vector<std::vector<Ring>>> faces;
-		/// Where a part of the footprint narrower than the insets either side of it closes (the wedge between a
-		/// sharp corner's squared tip and its inner corner), the moved lines' meeting points lie outside the
-		/// footprint and the cap rings cross themselves, turned inside out past them. The cap is then the part of
-		/// the rings' positive fill inside the footprint, which splits it there, and every face is clipped to the
-		/// footprint.
-		bool clipped = false;
-		/// False when a loop inset away to fewer than three edges: the outline is a defect the caller reports.
+		/// False when a loop inset away to fewer than three edges, or its cap crosses itself or turns inside out: the
+		/// outline is a defect the caller reports.
 		bool simple = true;
 	};
 

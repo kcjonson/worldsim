@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <string>
+#include <utility>
 #include <test-support/RepoRoot.h>
 #include <vector>
 
@@ -148,6 +149,26 @@ namespace {
 		const std::vector<WallGraphShape> tapered = wallGraphShapes(world, 0.3);
 		EXPECT_NE(shapeHolding(tapered, near)->shapeHash, shapeHolding(after, near)->shapeHash);
 		EXPECT_EQ(shapeHolding(tapered, near)->footprintHash, shapeHolding(after, near)->footprintHash);
+	}
+
+	TEST_F(WallShapeTest, RejectedGraphHashFollowsItsWalls) {
+		// Three worlds holding the same rejected graph but for one wall's end, then its thickness: its centrelines come
+		// from those, so each is a different shape.
+		const auto hashOf = [](Vec2i64 legEnd, const std::string& thickness) {
+			ConstructionWorld other;
+			for (const auto& [from, to] : {std::pair{Vec2i64{10000, 0}, Vec2i64{11000, 0}}, std::pair{Vec2i64{11000, 0}, legEnd}}) {
+				const SegmentCommitResult result = other.commitSegment(from, to, "Wood", thickness, kInvalidFoundation, other.version());
+				EXPECT_TRUE(result.ok());
+			}
+			const std::vector<WallGraphShape> shapes = wallGraphShapes(other, kTaperFraction);
+			EXPECT_EQ(shapes.size(), 1U);
+			EXPECT_FALSE(shapes.front().accepted());
+			return shapes.front().shapeHash;
+		};
+		const std::uint64_t first = hashOf({11000, 50}, "Standard");
+		EXPECT_EQ(hashOf({11000, 50}, "Standard"), first);
+		EXPECT_NE(hashOf({11000, 60}, "Standard"), first) << "a moved wall";
+		EXPECT_NE(hashOf({11000, 50}, "Heavy"), first) << "a thicker wall";
 	}
 
 	TEST_F(WallShapeTest, RejectedGraphHasNoFootprint) {

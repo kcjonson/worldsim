@@ -1036,44 +1036,44 @@ namespace geometry {
 		std::vector<RegionTaggedEdge> tileEdges(const std::vector<OutlineTile>& tiles, const std::vector<std::size_t>& tileRegion,
 												const std::vector<WallSegment>& segments) {
 			std::vector<RegionTaggedEdge> edges;
-			for (std::size_t t = 0; t < tiles.size(); ++t) {
-				const OutlineTile& tile = tiles[t];
+			for (std::size_t tileIndex = 0; tileIndex < tiles.size(); ++tileIndex) {
+				const OutlineTile& tile = tiles[tileIndex];
 				const Ring&		   ring = tile.points;
-				const std::size_t  n	= ring.size();
-				for (std::size_t e = 0; e < n; ++e) {
-					const Vec2i64& from	 = ring[e];
-					const Vec2i64  along = ring[(e + 1) % n] - from;
+				const std::size_t  count = ring.size();
+				for (std::size_t edge = 0; edge < count; ++edge) {
+					const Vec2i64& from	 = ring[edge];
+					const Vec2i64  along = ring[(edge + 1) % count] - from;
 					if (along == Vec2i64{0, 0}) {
 						continue;
 					}
-					const std::size_t	 segment = tile.edgeSegment[e];
-					std::vector<Vec2i64> points	 = tile.splits[e];
-					std::sort(points.begin(), points.end(), [&](const Vec2i64& l, const Vec2i64& r) {
-						const Int128 reachL = dot(l - from, along);
-						const Int128 reachR = dot(r - from, along);
-						return reachL != reachR ? reachL < reachR : l < r;
+					const std::size_t	 segment = tile.edgeSegment[edge];
+					std::vector<Vec2i64> points	 = tile.splits[edge];
+					std::sort(points.begin(), points.end(), [&](const Vec2i64& left, const Vec2i64& right) {
+						const Int128 reachLeft = dot(left - from, along);
+						const Int128 reachRight = dot(right - from, along);
+						return reachLeft != reachRight ? reachLeft < reachRight : left < right;
 					});
 					points.erase(std::unique(points.begin(), points.end()), points.end());
-					points.push_back(ring[(e + 1) % n]);
+					points.push_back(ring[(edge + 1) % count]);
 					Vec2i64 start = from;
 					for (const Vec2i64& point : points) {
-						edges.push_back({start, point, segment, tileRegion[t]});
+						edges.push_back({start, point, segment, tileRegion[tileIndex]});
 						start = point;
 					}
 				}
 			}
 			auto segmentEnds = [&](std::size_t index) {
-				const WallSegment& seg = segments[index];
-				return seg.a < seg.b ? std::pair{seg.a, seg.b} : std::pair{seg.b, seg.a};
+				const WallSegment& segment = segments[index];
+				return segment.a < segment.b ? std::pair{segment.a, segment.b} : std::pair{segment.b, segment.a};
 			};
-			std::sort(edges.begin(), edges.end(), [&](const RegionTaggedEdge& l, const RegionTaggedEdge& r) {
-				if (l.from != r.from) {
-					return l.from < r.from;
+			std::sort(edges.begin(), edges.end(), [&](const RegionTaggedEdge& left, const RegionTaggedEdge& right) {
+				if (left.from != right.from) {
+					return left.from < right.from;
 				}
-				if (l.to != r.to) {
-					return l.to < r.to;
+				if (left.to != right.to) {
+					return left.to < right.to;
 				}
-				return segmentEnds(l.index) < segmentEnds(r.index);
+				return segmentEnds(left.index) < segmentEnds(right.index);
 			});
 			return edges;
 		}
@@ -1084,8 +1084,8 @@ namespace geometry {
 
 		template <typename Pairs>
 		std::vector<std::size_t> reversePartners(const std::vector<RegionTaggedEdge>& edges, Pairs pairs) {
-			auto byEnds = [](const RegionTaggedEdge& l, const RegionTaggedEdge& r) {
-				return l.from != r.from ? l.from < r.from : l.to < r.to;
+			auto byEnds = [](const RegionTaggedEdge& left, const RegionTaggedEdge& right) {
+				return left.from != right.from ? left.from < right.from : left.to < right.to;
 			};
 			std::vector<std::size_t> partner(edges.size(), kNoReverse);
 			for (std::size_t i = 0; i < edges.size(); ++i) {
@@ -1128,7 +1128,7 @@ namespace geometry {
 					}
 					double	   bestTurn = 0.0;
 					const auto firstOut = std::lower_bound(remaining.begin(), remaining.end(), edge.to,
-														   [](const Edge& e, const Vec2i64& p) { return e.from < p; });
+														   [](const Edge& candidate, const Vec2i64& point) { return candidate.from < point; });
 					for (std::size_t next = static_cast<std::size_t>(firstOut - remaining.begin());
 						 next < remaining.size() && remaining[next].from == edge.to; ++next) {
 						if (used[next] != 0) {

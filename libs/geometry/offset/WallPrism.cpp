@@ -1,6 +1,5 @@
 #include "WallPrism.h"
 
-#include "../boolean/RingBoolean.h"
 
 #include <algorithm>
 #include <cmath>
@@ -163,12 +162,15 @@ namespace geometry {
 				loop.capFrom[active[position]] = rounded(starts[position]);
 				loop.capTo[active[position]] = rounded(ends[position]);
 			}
-			// A dropped edge's cap is the point where the next standing edge starts.
+			// A dropped edge's cap is the point where the next standing edge starts. The first of a run starts where the
+			// standing edge before it ends: they differ where those two standing edges are parallel, each keeping its
+			// own point, and the faces still meet.
 			for (std::size_t position = 0; position < active.size(); ++position) {
+				const std::size_t previous = active[position];
 				const std::size_t next = active[(position + 1) % active.size()];
 				const Vec2i64	  shared = loop.capFrom[next];
-				for (std::size_t edge = (active[position] + 1) % count; edge != next; edge = (edge + 1) % count) {
-					loop.capFrom[edge] = shared;
+				for (std::size_t edge = (previous + 1) % count; edge != next; edge = (edge + 1) % count) {
+					loop.capFrom[edge] = edge == (previous + 1) % count ? loop.capTo[previous] : shared;
 					loop.capTo[edge] = shared;
 					loop.dropped[edge] = 1;
 				}
@@ -179,11 +181,11 @@ namespace geometry {
 				}
 			}
 
+			// A cap that crosses itself or turns inside out needs a wedge narrower than the insets either side of it,
+			// which walls meeting at 30 degrees or more never make (section 5.3): it is a defect, never repaired.
 			const Ring cap = capRing(loop);
-			if (cap.size() < 3) {
+			if (cap.size() < 3 || !isSimple(cap).pass || signedAreaDoubled(cap).sign() != signedAreaDoubled(base).sign()) {
 				outline.simple = false;
-			} else if (!isSimple(cap).pass || signedAreaDoubled(cap).sign() != signedAreaDoubled(base).sign()) {
-				outline.clipped = true;
 			}
 			outline.loops.push_back(std::move(loop));
 		}
@@ -191,40 +193,13 @@ namespace geometry {
 			return outline;
 		}
 
-		std::vector<Ring> caps;
-		for (const InsetLoop& loop : outline.loops) {
-			caps.push_back(capRing(loop));
-		}
 		outline.faces.resize(outline.loops.size());
-		if (!outline.clipped) {
-			outline.cap = std::move(caps);
-			for (std::size_t loopIndex = 0; loopIndex < outline.loops.size(); ++loopIndex) {
-				const InsetLoop& loop = outline.loops[loopIndex];
-				for (std::size_t edge = 0; edge < loop.base.size(); ++edge) {
-					Ring face = faceFootprint(loop, edge);
-					outline.faces[loopIndex].push_back(face.empty() ? std::vector<Ring>{} : std::vector<Ring>{std::move(face)});
-				}
-			}
-			return outline;
-		}
-
-		std::vector<Ring> footprint(loops.begin(), loops.end());
-		const auto		  inFootprint = [&](std::vector<Ring> fill) {
-			   std::vector<Ring> rings;
-			   for (RegionPolygon& piece : regionOfFills({std::move(fill), footprint}, {}, FillRule::Positive)) {
-				   rings.push_back(std::move(piece.outer));
-				   for (Ring& hole : piece.holes) {
-					   rings.push_back(std::move(hole));
-				   }
-			   }
-			   return rings;
-		};
-		outline.cap = inFootprint(std::move(caps));
 		for (std::size_t loopIndex = 0; loopIndex < outline.loops.size(); ++loopIndex) {
 			const InsetLoop& loop = outline.loops[loopIndex];
+			outline.cap.push_back(capRing(loop));
 			for (std::size_t edge = 0; edge < loop.base.size(); ++edge) {
 				Ring face = faceFootprint(loop, edge);
-				outline.faces[loopIndex].push_back(face.empty() ? std::vector<Ring>{} : inFootprint({std::move(face)}));
+				outline.faces[loopIndex].push_back(face.empty() ? std::vector<Ring>{} : std::vector<Ring>{std::move(face)});
 			}
 		}
 		return outline;
