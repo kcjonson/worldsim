@@ -2,12 +2,16 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/OpeningGeometry.h>
+#include <construction/WallShape.h>
 #include <offset/WallOffset.h>
 #include <utils/Log.h>
 #include <vector/Tessellator.h>
 
 #include <algorithm>
 #include <set>
+#include <span>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace world_sim {
@@ -37,7 +41,7 @@ namespace world_sim {
 			return {w.x, w.y};
 		}
 
-		Foundation::Rect boundsOf(const std::vector<Foundation::Vec2>& pts) {
+		Foundation::Rect boundsOf(std::span<const Foundation::Vec2> pts) {
 			if (pts.empty()) {
 				return {0.0F, 0.0F, 0.0F, 0.0F};
 			}
@@ -54,18 +58,6 @@ namespace world_sim {
 			return {minX, minY, maxX - minX, maxY - minY};
 		}
 
-		// Bounds of a wall's rings and its outline edges together.
-		Foundation::Rect boundsOfWall(const WallBandGeom& wall) {
-			std::vector<Foundation::Vec2> points;
-			for (const auto& ring : wall.rings) {
-				points.insert(points.end(), ring.begin(), ring.end());
-			}
-			for (const auto& edge : wall.outline) {
-				points.insert(points.end(), edge.begin(), edge.end());
-			}
-			return boundsOf(points);
-		}
-
 		std::vector<Foundation::Vec2> dequantizeRing(const geometry::Ring& ring) {
 			std::vector<Foundation::Vec2> out;
 			out.reserve(ring.size());
@@ -78,17 +70,19 @@ namespace world_sim {
 	} // namespace
 
 	void CommittedGeometryCache::refresh(const construction::ConstructionWorld& world) {
-		if (world.version() == builtVersion_) {
+		const std::uint64_t renderingRevision = ConstructionRegistry::Get().renderingRevision();
+		if (world.version() == builtVersion_ && renderingRevision == builtRenderingRevision_) {
 			return;
 		}
 		rebuild(world);
 		builtVersion_ = world.version();
+		builtRenderingRevision_ = renderingRevision;
 	}
 
 	void CommittedGeometryCache::rebuild(const construction::ConstructionWorld& world) {
 		foundations_.clear();
 		removals_.clear();
-		walls_.clear();
+		flatWalls_.clear();
 		openings_.clear();
 		fallbackCenterlines_.clear();
 
@@ -132,11 +126,112 @@ namespace world_sim {
 			removals_.push_back(std::move(part));
 		}
 
-		// --- Openings: oriented footprint + type-derived styling inputs -----
-		// Deliberately independent of the wall-band resolve below: openings read
-		// only topology + config, so they must still render when the band
-		// offsetter rejects the graph and walls fall back to centerlines.
+		// --- Walls: each graph's flat region, one geometry per unbuilt wall ---------
+		// A graph the offsetter rejects is drawn as bare centerlines (reject-don't-repair), alone: every other graph
+		// keeps its bands. A built wall is drawn by the wall views; its openings with it.
+		std::unordered_set<ec::SegmentId>	 drawnWithHeight;
+		std::set<std::vector<std::int64_t>> rejectedGraphs;
+		for (const ec::WallGraphShape& shape : ec::wallGraphShapes(world, 0.0)) {
+			if (!shape.accepted()) {
+				std::vector<std::int64_t> signature;
+				signature.reserve(shape.segments.size() * 6);
+				for (std::size_t member = 0; member < shape.segments.size(); ++member) {
+					const geometry::WallSegment& segment = shape.geometrySegments[member];
+					signature.insert(signature.end(),
+									 {static_cast<std::int64_t>(shape.segments[member]), segment.a.x, segment.a.y, segment.b.x, segment.b.y,
+									  segment.halfThicknessMm});
+				}
+				if (!loggedRejectedGraphs_.contains(signature)) {
+					LOG_WARNING(
+						Game,
+						"Wall graph of %zu segment(s) rejected by the band offsetter (status %d), drawn as centerlines",
+						shape.segments.size(),
+						static_cast<int>(shape.bands.status)
+					);
+				}
+				rejectedGraphs.insert(std::move(signature));
+				for (const geometry::WallSegment& segment : shape.geometrySegments) {
+					fallbackCenterlines_.push_back({toWorld(segment.a), toWorld(segment.b)});
+				}
+				continue;
+			}
+
+			// Built walls are one region and the rest the other; a junction goes to a built wall meeting there, so a
+			// cap reaches its corner and a flat wall beside it draws its own pieces under it.
+			std::vector<std::vector<geometry::WallGap>> gaps(shape.segments.size());
+			std::vector<std::size_t>					regionOf(shape.segments.size(), 0);
+			std::vector<std::uint32_t>					rank(shape.segments.size(), 0);
+			bool										anyFlat = false;
+			for (std::size_t member = 0; member < shape.segments.size(); ++member) {
+				if (shape.built[member] != 0U) {
+					regionOf[member] = 1;
+					rank[member] = 1;
+					drawnWithHeight.insert(shape.segments[member]);
+				} else if (const ec::WallSegment* segment = world.getSegment(shape.segments[member])) {
+					gaps[member] = ec::openingGaps(world, *segment, {}).gaps;
+					anyFlat = true;
+				}
+			}
+			if (!anyFlat) {
+				continue;
+			}
+			const geometry::WallRegionOutlines outlines =
+				geometry::wallRegionOutlines(shape.geometrySegments, gaps, shape.bands, regionOf, rank);
+
+			std::vector<std::vector<geometry::Ring>> rings(shape.segments.size());
+			for (std::size_t member = 0; member < shape.segments.size(); ++member) {
+				if (shape.built[member] == 0U) {
+					rings[member] = outlines.pieces[member];
+				}
+			}
+			for (std::size_t junction = 0; junction < shape.bands.junctions.size(); ++junction) {
+				const std::size_t owner = outlines.junctionOwner[junction];
+				if (owner < shape.segments.size() && shape.built[owner] == 0U) {
+					rings[owner].push_back(shape.bands.junctions[junction]);
+				}
+			}
+			std::vector<std::vector<std::array<Foundation::Vec2, 2>>> outlineOf(shape.segments.size());
+			for (const std::vector<geometry::RegionEdge>& loop : outlines.regions[0]) {
+				for (const geometry::RegionEdge& edge : loop) {
+					outlineOf[edge.index].push_back({toWorld(edge.from), toWorld(edge.to)});
+				}
+			}
+
+			for (std::size_t member = 0; member < shape.segments.size(); ++member) {
+				if (shape.built[member] != 0U || (rings[member].empty() && outlineOf[member].empty())) {
+					continue;
+				}
+				const ec::WallSegment* segment = world.getSegment(shape.segments[member]);
+				FlatWallGeom		   wall;
+				wall.matColor = materialColor(segment != nullptr ? segment->material : std::string(), style.wall.fallbackColor);
+				wall.entity = segment != nullptr ? segment->entity : ecs::kInvalidEntity;
+				// Its rings tile without overlap, so each is tessellated alone and appended.
+				for (const geometry::Ring& ring : rings[member]) {
+					if (!tessellator.Tessellate(renderer::VectorPath{dequantizeRing(ring), true}, mesh) || mesh.indices.size() < 3) {
+						continue;
+					}
+					const auto base = static_cast<std::uint16_t>(wall.fillVertices.size());
+					wall.fillVertices.insert(wall.fillVertices.end(), mesh.vertices.begin(), mesh.vertices.end());
+					for (const std::uint16_t index : mesh.indices) {
+						wall.fillIndices.push_back(static_cast<std::uint16_t>(base + index));
+					}
+				}
+				wall.outline = std::move(outlineOf[member]);
+				std::vector<Foundation::Vec2> points = wall.fillVertices;
+				for (const auto& edge : wall.outline) {
+					points.insert(points.end(), edge.begin(), edge.end());
+				}
+				wall.aabb = boundsOf(points);
+				flatWalls_.push_back(std::move(wall));
+			}
+		}
+		loggedRejectedGraphs_ = std::move(rejectedGraphs);
+
+		// --- Openings on flat walls and on rejected graphs' walls ------------------
 		for (const auto& op : world.openings()) {
+			if (drawnWithHeight.contains(op.segment)) {
+				continue;
+			}
 			const geometry::Ring footprint = ec::openingFootprint(world, op);
 			if (footprint.size() < 4) {
 				continue;
@@ -154,122 +249,6 @@ namespace world_sim {
 			g.entity = op.entity;
 			openings_.push_back(std::move(g));
 		}
-
-		// --- Walls: band resolve per connected wall graph ---------------------
-		// Shared integer vertices mean resolveWallBands derives every junction by
-		// exact-endpoint grouping. Each connected graph is resolved on its own, so
-		// a graph the offsetter rejects falls back to centerlines without taking
-		// every other wall in the world with it. A malformed segment (missing
-		// vertex or unresolved thickness preset) is SKIPPED rather than fed as a
-		// zero-length placeholder, which resolveWallBands would reject.
-		const auto&						   segs = world.segments();
-		std::vector<std::size_t>		   usable;
-		std::vector<geometry::WallSegment> usableSegs;
-		usable.reserve(segs.size());
-		usableSegs.reserve(segs.size());
-		for (std::size_t i = 0; i < segs.size(); ++i) {
-			const ec::WallSegment& wseg = segs[i];
-			const ec::Vertex*	   v0	= world.getVertex(wseg.v0);
-			const ec::Vertex*	   v1	= world.getVertex(wseg.v1);
-			if (v0 != nullptr && v1 != nullptr && ec::halfThicknessMm(wseg) > 0) {
-				usable.push_back(i);
-				usableSegs.push_back({v0->pos, v1->pos, ec::halfThicknessMm(wseg)});
-			}
-		}
-
-		std::set<std::vector<std::int64_t>> rejectedGraphs;
-		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(usableSegs)) {
-			std::vector<std::size_t>					members;
-			std::vector<geometry::WallSegment>			offsetSegs;
-			std::vector<std::vector<geometry::WallGap>> offsetGaps;
-			members.reserve(graph.size());
-			offsetSegs.reserve(graph.size());
-			offsetGaps.reserve(graph.size());
-			for (const std::size_t usableIndex : graph) {
-				members.push_back(usable[usableIndex]);
-				offsetSegs.push_back(usableSegs[usableIndex]);
-				offsetGaps.push_back(ec::openingGaps(world, segs[usable[usableIndex]], {}).gaps);
-			}
-
-			const geometry::WallBands bands = geometry::resolveWallBands(offsetSegs, geometry::kDefaultMiterLimit);
-			if (!geometry::bandsAccepted(bands)) {
-				// Reject-don't-repair: a degenerate offset means the topology fed it
-				// bad input; show this graph as bare centerlines, never garbage bands.
-				// Logged once, not on every rebuild the graph survives unchanged.
-				std::vector<std::int64_t> signature;
-				signature.reserve(members.size() * 6);
-				for (std::size_t memberIndex = 0; memberIndex < members.size(); ++memberIndex) {
-					const geometry::WallSegment& seg = offsetSegs[memberIndex];
-					signature.insert(signature.end(),
-									 {static_cast<std::int64_t>(segs[members[memberIndex]].id), seg.a.x, seg.a.y, seg.b.x, seg.b.y,
-									  seg.halfThicknessMm});
-				}
-				if (!loggedRejectedGraphs_.contains(signature)) {
-					LOG_WARNING(
-						Game,
-						"Wall graph of %zu segment(s) rejected by the band offsetter (status %d), drawn as centerlines",
-						members.size(),
-						static_cast<int>(bands.status)
-					);
-				}
-				rejectedGraphs.insert(std::move(signature));
-				for (const geometry::WallSegment& seg : offsetSegs) {
-					fallbackCenterlines_.push_back({toWorld(seg.a), toWorld(seg.b)});
-				}
-				continue;
-			}
-			const geometry::WallPiecesAndOutline shape = geometry::wallPiecesAndOutline(offsetSegs, offsetGaps, bands);
-
-			// One geometry per segment: its pieces (the band cut at its openings),
-			// the junctions it owns, and its share of the outline. shape.pieces and
-			// the outline and junction segment indices refer to members.
-			std::vector<WallBandGeom> graphWalls(members.size());
-			for (std::size_t memberIndex = 0; memberIndex < members.size(); ++memberIndex) {
-				const ec::WallSegment& wseg = segs[members[memberIndex]];
-				WallBandGeom&		   wall = graphWalls[memberIndex];
-				wall.matColor = materialColor(wseg.material, style.wall.fallbackColor);
-				wall.built = (wseg.state == ec::FoundationState::Built);
-				wall.entity = wseg.entity;
-				for (const geometry::Ring& piece : shape.pieces[memberIndex]) {
-					wall.rings.push_back(dequantizeRing(piece));
-				}
-			}
-			for (const geometry::OutlineEdge& edge : shape.outline) {
-				graphWalls[edge.index].outline.push_back({toWorld(edge.from), toWorld(edge.to)});
-			}
-
-			// A junction is filled as part of one incident segment, so it takes that
-			// segment's material and build progress and never a style of its own. A
-			// segment still being built owns it, so a corner reads finished only
-			// when every wall meeting there is.
-			for (std::size_t junctionIndex = 0; junctionIndex < bands.junctions.size(); ++junctionIndex) {
-				const std::vector<std::size_t>& incident = bands.junctionSegments[junctionIndex];
-				if (incident.empty()) {
-					continue;
-				}
-				std::size_t owner = incident.front();
-				for (const std::size_t memberIndex : incident) {
-					if (segs[members[memberIndex]].state != ec::FoundationState::Built) {
-						owner = memberIndex;
-						break;
-					}
-				}
-				graphWalls[owner].rings.push_back(dequantizeRing(bands.junctions[junctionIndex]));
-			}
-
-			// A segment that is all opening has no rings but can still carry outline
-			// (the junction's edge facing its gap), so it is kept for that. The
-			// bounds cover the outline too: an edge tagged to this segment can lie on
-			// a junction another segment fills.
-			for (WallBandGeom& wall : graphWalls) {
-				if (wall.rings.empty() && wall.outline.empty()) {
-					continue;
-				}
-				wall.aabb = boundsOfWall(wall);
-				walls_.push_back(std::move(wall));
-			}
-		}
-		loggedRejectedGraphs_ = std::move(rejectedGraphs);
 	}
 
 } // namespace world_sim

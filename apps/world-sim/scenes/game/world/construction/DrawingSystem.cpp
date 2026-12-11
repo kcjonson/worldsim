@@ -21,6 +21,7 @@
 #include <primitives/Primitives.h>
 #include <utils/Log.h>
 #include <vector/Tessellator.h>
+#include <world/rendering/ColorShades.h>
 #include <world/rendering/OpeningDrawing.h>
 
 #include <glm/geometric.hpp>
@@ -50,19 +51,6 @@ namespace world_sim {
 		// progress ramp rather than the configured color's own alpha channel.
 		Foundation::Color toColor(StyleColor c, float alpha) {
 			return {c.r, c.g, c.b, alpha};
-		}
-
-		// Multiply rgb by `factor` (clamped to [0,1]); alpha untouched. Darkens a
-		// material color for built edges, jambs, and seams so they read against the
-		// flat fill. A built structure wears a darker shade of its own material rather
-		// than the blueprint-blue outline, which is reserved for the planned state.
-		Foundation::Color darken(Foundation::Color c, float factor) {
-			return {
-				std::clamp(c.r * factor, 0.0F, 1.0F),
-				std::clamp(c.g * factor, 0.0F, 1.0F),
-				std::clamp(c.b * factor, 0.0F, 1.0F),
-				c.a,
-			};
 		}
 
 		// True if integer-mm point p lies on segment [a,b] (collinear and within the
@@ -2559,11 +2547,6 @@ namespace world_sim {
 		return shot;
 	}
 
-	// =========================================================================
-	// INTERIM rendering. Committed-foundation rendering here is a placeholder;
-	// C6 replaces it with the baked element-emitter + build-progress prefix.
-	// =========================================================================
-
 	float DrawingSystem::blueprintProgress(bool built, ecs::EntityID entity) const {
 		if (built) {
 			return 1.0F;
@@ -2656,7 +2639,7 @@ namespace world_sim {
 			// Layer 3: outline. A Built foundation wears a darker shade of its own
 			// material; a blueprint keeps the cool outline, firming up toward Built.
 			const float				outlineAlpha = fs.outlineAlphaMin + (fs.outlineAlphaMax - fs.outlineAlphaMin) * progress;
-			const Foundation::Color outline = g.built ? darken(g.matColor, fs.builtEdgeDarken) : toColor(fs.outlineColor, outlineAlpha);
+			const Foundation::Color outline = g.built ? worldview::darken(g.matColor, fs.builtEdgeDarken) : toColor(fs.outlineColor, outlineAlpha);
 			for (std::size_t i = 0; i < screen.size(); ++i) {
 				Renderer::Primitives::drawLine({
 					.start = screen[i],
@@ -2918,40 +2901,46 @@ namespace world_sim {
 			});
 		}
 
-		// Per-segment pieces and the junctions each owns, styled like the foundation
-		// render (z 60-62, above foundations at 50-52). The rings tile, so only the
-		// cached outline is stroked: no seam where a band meets its corner. A wall's
-		// bounds cover its outline edges as well as its rings.
-		std::vector<Foundation::Vec2> screen;
-		for (const auto& wall : committedCache_.walls()) {
+		// Unbuilt walls, flat (walls-with-height 7.6), over the foundations at 50-52: the blueprint base, the material
+		// at its progress alpha, and the cool outline firming up with progress, seams included.
+		std::vector<Foundation::Vec2> fill;
+		for (const FlatWallGeom& wall : committedCache_.flatWalls()) {
 			if (!wall.aabb.intersects(visibleWorld)) {
 				continue;
 			}
-			const float progress = blueprintProgress(wall.built, wall.entity);
+			const float progress = blueprintProgress(false, wall.entity);
+			const float fillAlpha = ws.progressAlphaMin + (ws.progressAlphaMax - ws.progressAlphaMin) * progress;
+			const Foundation::Color outline = toColor(ws.outlineColor, ws.outlineAlphaMin + (ws.outlineAlphaMax - ws.outlineAlphaMin) * progress);
 
-			const float fillAlpha =
-				wall.built ? ws.progressAlphaMax : (ws.progressAlphaMin + (ws.progressAlphaMax - ws.progressAlphaMin) * progress);
-			// Built walls wear a darker shade of their own material; blueprints keep the
-			// cool outline so blue stays the "planned" signal.
-			const Foundation::Color outline =
-				wall.built ? darken(wall.matColor, ws.builtEdgeDarken)
-						   : toColor(ws.outlineColor, ws.outlineAlphaMin + (ws.outlineAlphaMax - ws.outlineAlphaMin) * progress);
-
-			for (const auto& ring : wall.rings) {
-				screen.clear();
-				screen.reserve(ring.size());
-				for (const auto& v : ring) {
-					screen.push_back(toScreen(v));
+			if (!wall.fillIndices.empty()) {
+				fill.clear();
+				for (const Foundation::Vec2& vertex : wall.fillVertices) {
+					fill.push_back(toScreen(vertex));
 				}
-				// Blueprint base always; progress fill ramps with workDone/workTotal.
-				fillPolygon(screen, toColor(ws.blueprintFill), "committed_wall_base", 60);
-				fillPolygon(screen, {wall.matColor.r, wall.matColor.g, wall.matColor.b, fillAlpha}, "committed_wall_progress", 61);
+				Renderer::Primitives::drawTriangles({
+					.vertices = fill.data(),
+					.indices = wall.fillIndices.data(),
+					.vertexCount = fill.size(),
+					.indexCount = wall.fillIndices.size(),
+					.color = toColor(ws.blueprintFill),
+					.id = "committed_wall_base",
+					.key = 60,
+				});
+				Renderer::Primitives::drawTriangles({
+					.vertices = fill.data(),
+					.indices = wall.fillIndices.data(),
+					.vertexCount = fill.size(),
+					.indexCount = wall.fillIndices.size(),
+					.color = {wall.matColor.r, wall.matColor.g, wall.matColor.b, fillAlpha},
+					.id = "committed_wall_progress",
+					.key = 61,
+				});
 			}
 			for (const auto& edge : wall.outline) {
 				Renderer::Primitives::drawLine({
 					.start = toScreen(edge[0]),
 					.end = toScreen(edge[1]),
-					.style = {.color = outline, .width = wall.built ? ws.outlineWidthBuilt : ws.outlineWidthBlueprint},
+					.style = {.color = outline, .width = ws.outlineWidthBlueprint},
 					.id = "committed_wall_edge",
 					.key = 62,
 				});

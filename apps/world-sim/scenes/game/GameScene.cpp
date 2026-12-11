@@ -698,6 +698,26 @@ namespace {
 					   ",\"residentLevelBytes\":" + std::to_string(levels.residentBytes) + "}";
 			}));
 
+			// The wall views (walls-with-height 10.3): what each graph holds, and the builds and draws, so a test sees
+			// that an unchanged base rebuilds nothing.
+			m_devRegistrations.push_back(owner->devServer().stateProvider("walls", [this]() {
+				const worldview::WallViewsReport report = m_entityRenderer->wallReport();
+				char							 lift[32];
+				std::snprintf(lift, sizeof(lift), "%g", static_cast<double>(report.lift));
+				std::string graphs;
+				for (const worldview::WallGraphReport& graph : report.graphs) {
+					char level[32];
+					std::snprintf(level, sizeof(level), "%g", static_cast<double>(graph.level));
+					graphs += std::string(graphs.empty() ? "" : ",") + "{\"segments\":" + std::to_string(graph.segments) +
+							  ",\"chunks\":" + std::to_string(graph.chunks) + ",\"strips\":" + std::to_string(graph.strips) +
+							  ",\"regions\":" + std::to_string(graph.regions) + ",\"level\":" + level +
+							  ",\"viewsResident\":" + std::to_string(graph.viewsResident) + "}";
+				}
+				return std::string("{\"view\":\"") + (report.look == worldview::WallLook::ShortWalls ? "short" : "full") + "\",\"lift\":" + lift +
+					   ",\"graphs\":[" + graphs + "],\"stripsDrawn\":" + std::to_string(report.stripsDrawn) +
+					   ",\"chunksDrawn\":" + std::to_string(report.chunksDrawn) + ",\"viewBuilds\":" + std::to_string(report.viewBuilds) + "}";
+			}));
+
 			// Rooms overlay: scene-owned world-space layer that tints/outlines/labels
 			// detected rooms when toggled on (R). Reads the same RoomDetectionSystem
 			// records live; off by default.
@@ -1128,14 +1148,12 @@ namespace {
 			m_tileGpuTimer.end();
 			float tileMs = elapsedMs(tileStart, Clock::now());
 
-			// Committed construction (foundations, walls, openings) is the flat
-			// ground sub-layer of the world-depth-sorting layer model: above terrain,
-			// below groundcover and every Y-sorted upright, so trees and colonists
-			// paint over a building rather than under it. Flushed immediately so
-			// these batched primitives land before the entity pass's immediate-mode
-			// draws (interim path; C6 replaces committed-construction rendering).
+			// Flat construction (foundations, unbuilt walls and their openings) is the ground sub-layer of the
+			// world-depth-sorting layer model, flushed before the built walls: drawInstanced draws at once while
+			// batched primitives wait for a flush, so drawing the walls first would put them under the floors.
 			m_drawingSystem->renderCommitted(w, h);
 			Renderer::Primitives::flush();
+			m_entityRenderer->drawWallsFlat({.world = m_drawingSystem->world(), .look = m_wallLook, .camera = *m_camera, .viewportWidth = w, .viewportHeight = h});
 
 			// Time entity rendering (includes dynamic ECS entities)
 			auto		entityStart = Clock::now();
@@ -2378,6 +2396,8 @@ namespace {
 		std::unique_ptr<queries::QueryEvaluator>			queryEvaluator;
 		std::unique_ptr<worldview::ChunkRenderer>		   m_renderer;
 		std::unique_ptr<worldview::EntityRenderer>		   m_entityRenderer;
+		// How built walls are drawn; short walls when a game starts, never saved (walls-with-height 10.1).
+		worldview::WallLook								   m_wallLook = worldview::WallLook::ShortWalls;
 		std::unique_ptr<worldview::VisibilityCoverRenderer> m_visibilityCover;
 		float												frameSeconds = 0.0F; // the last update's, for the cover's stop
 		std::unique_ptr<assets::PlacementExecutor>		   m_placementExecutor;
