@@ -18,6 +18,7 @@ Wrote [Game clock](../../design/features/game-clock.md) for WOR-747 (Spec: game 
 | Action durations | Believable game time (sleep about 8 hours), re-authored from today's compressed seconds; walking alone stays compressed |
 | Year and seasons | From the planet model; a planet may have no seasons |
 | Night | Auto-speed to 10x while every colonist sleeps, on by default |
+| Where | Time of day, season and weather are local, per chunk: "if the player had two settlements on opposite sides of the planet, they obviously shouldn't be the same season." One planet time; the HUD shows the place under the camera. [Weather](../../design/game-systems/world/weather.md) changed from one state per map to per chunk |
 
 The clock face counts from local midnight rather than dawn: the question offered "hours since dawn", but dawn moves through the year and is absent in a polar summer, and a midnight zero keeps noon at half the day. Kevin confirmed midnight.
 
