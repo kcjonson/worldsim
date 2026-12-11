@@ -24,9 +24,7 @@ The game takes those values as given and tunes nothing about them. The default p
 
 The planet has one time: game seconds since the first landing, the same everywhere. Everything the sun decides is local to a place on the globe, worked out from that one time and the place's latitude and longitude. Two settlements on opposite sides of the planet see noon and midnight at once; one in each hemisphere sees summer and winter at once; one on the equator sees little season at all.
 
-The place is each thing's own position. Everything affected by the sun or the weather reads them where it stands, so each plant, crop stand, colonist and patch of ground gets its own values: a crop's daily tick and frost check, the darkness and cold of night, sleeping in light, seasonal growth, snow and rain.
-
-Both are functions of position and time, and nothing about them is held per chunk:
+Sun and weather are both functions of position and time, and nothing about them is held per chunk:
 
 - The sun's values (time of day, daylight, season) are a formula of the position's latitude and longitude and the planet time.
 - [Weather](../game-systems/world/weather.md) is computed at the position from the planet's climate there (read from the same planet data chunk generation reads), the season and time of day, and deterministic noise in space and time. Two plants a few metres apart get slightly different weather, and nothing steps at a chunk edge, because chunks play no part in it.
@@ -34,6 +32,28 @@ Both are functions of position and time, and nothing about them is held per chun
 A position's latitude and longitude come from the world's projection around the landing site, never from chunk indices. A chunk is a unit of storage and streaming, 512 m across, much finer than the planet's climate (a climate cell is several kilometres), so it has nothing to hold.
 
 A settlement still reads as one place: across a few hundred metres the sun differs by seconds and the weather by little, and its variation by ground (cooler on high ground, wetter on a windward slope) is what shows. What weather leaves behind and builds up over days (snow on the ground, wet soil, groundwater) is not weather and is kept with the ground; [Weather](../game-systems/world/weather.md#what-it-leaves-behind) says where.
+
+### Two places it is read
+
+There is one function of place and time; what differs is the place it is asked about. Everything that reads the sun or the weather reads it in one of two ways.
+
+At its own position in the world, whether or not it is on screen:
+
+- Plants and crop stands: growth through the season, the daily crop tick, thermal time, frost and heat damage, dormancy, regrowth.
+- Colonists: cold and heat on the body, sleeping in light, working in the dark, getting wet in rain.
+- Items left outside: getting wet, snow on them.
+- The ground: wetness, lying snow, groundwater recharge, soil temperature.
+- Fire: its chance and spread from dryness, heat and wind; rain putting it out.
+- Smell: carried by the wind where it is.
+- How each of these is drawn: a frost-bitten seedling, a wet patch of ground, snow on a roof, shown as that thing's own state.
+
+At the point at the centre of the view, as one value for the whole screen:
+
+- The light level: the darkness of night, the light of dawn and dusk.
+- The weather drawn over the view: rain, falling snow, cloud shade, fog, wind on the drawn weather.
+- The HUD: the day, the time, the day dial and the season ([The clock face](#the-clock-face)).
+
+The second list is presentation only: nothing in the simulation reads the centre of the view, and a plant there reads exactly what the screen shows because it asks the same function at the same place.
 
 ## One clock rate
 
@@ -82,7 +102,7 @@ That tension, a sun on its own schedule against people who need eight hours, is 
 
 ### Sampled at the centre of the view
 
-Things in the world show their own state, read at their own position: a frost-bitten seedling, wet ground, snow on a roof. What covers the whole screen reads the exact point at the centre of the view, the same way a thing would at that position: the darkness of night and the light of dawn and dusk, the weather drawn over the world (rain, snow, cloud shade, fog), and the HUD below. Panning to another settlement shows its time, light and weather, and panning across one eases between them with no step.
+What covers the whole screen reads the exact point at the centre of the view, as listed in [Two places it is read](#two-places-it-is-read); things in the world show their own state. Panning to another settlement shows its time, light and weather, and panning across one eases between them with no step.
 
 The light is one value for the whole screen, from that point. Even at the widest zoom a view covers far too little of the planet for the sun to differ across it.
 
