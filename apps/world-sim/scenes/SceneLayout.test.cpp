@@ -59,6 +59,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -622,7 +623,6 @@ namespace world_sim::testing {
 		scene.hud().toggleDecisionInspector();
 		frame();
 		ASSERT_TRUE(scene.hud().isBuildMenuVisible());
-		ASSERT_TRUE(scene.hud().isGlobalTaskListExpanded());
 		const ui::Component* globalTasks = shown("tasks_scroll");
 		ASSERT_NE(globalTasks, nullptr);
 		ASSERT_FALSE(globalTasks->getChildren().empty());
@@ -638,7 +638,6 @@ namespace world_sim::testing {
 		EXPECT_EQ(unexpectedScrollbars({{.id = "tasks_scroll"}}), "");
 		// Still open after every window size and interface size, so none drops out of the later ones unnoticed.
 		EXPECT_TRUE(scene.hud().isBuildMenuVisible());
-		EXPECT_TRUE(scene.hud().isGlobalTaskListExpanded());
 		EXPECT_NE(shown("task_list"), nullptr);
 		EXPECT_NE(shown("tasks_scroll"), nullptr);
 		EXPECT_NE(shown("toast_stack"), nullptr);
@@ -715,7 +714,6 @@ namespace world_sim::testing {
 	// that grow with the colonist, fill the tab area the others set.
 	TEST_F(SceneLayout, TheColonistDossierHoldsItsSizeOnEveryTabWithOnlyItsTabScrolling) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
-		ASSERT_TRUE(scene.hud().isColonistDetailsVisible());
 		const ui::Ref<ui::Rectangle> panel = dossierPanel();
 		ASSERT_NE(panel.get(), nullptr);
 		const float held = panel.get()->getSize().y;
@@ -786,7 +784,7 @@ namespace world_sim::testing {
 			}
 			EXPECT_EQ(lintEverywhere(), "") << "on the " << tab << " tab";
 			EXPECT_EQ(unexpectedScrollbars({tabScrolls}), "") << "on the " << tab << " tab";
-			EXPECT_TRUE(scene.hud().isColonistDetailsVisible()) << "after the sizes on the " << tab << " tab";
+			EXPECT_NE(dossierPanel().get(), nullptr) << "after the sizes on the " << tab << " tab";
 		}
 		EXPECT_NEAR(areaInside, tallestTab, 1.0F) << "the tab area against its tallest tab that sets the height";
 	}
@@ -843,13 +841,51 @@ namespace world_sim::testing {
 		EXPECT_EQ(lintEverywhere(), "");
 
 		press("dossier_close");
-		EXPECT_FALSE(scene.hud().isColonistDetailsVisible());
+		EXPECT_EQ(shown("colonist_dossier"), nullptr);
 		scene.hud().showColonistDetails(scene.entities().newcomer);
 		settle();
 		const ui::Ref<ui::Rectangle> reopened = dossierPanel();
 		ASSERT_NE(reopened.get(), nullptr);
 		EXPECT_EQ(title(), "Grace Hopper");
 		EXPECT_LT(reopened.get()->getSize().y, opened.y) << "the newcomer's own, shorter dossier";
+	}
+
+	// The wheel the ui takes never reaches the world: over the dossier and over the open task list it is the ui's, and
+	// on the world beside them it is left for GameScene to zoom with.
+	TEST_F(SceneLayout, TheWheelIsTheUisOverTheDossierAndTheTaskListAndTheWorldsBesideThem) {
+		openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
+		press("tasks_header");
+		const ui::Context& context = app->scenes().top()->ui();
+		const float		   scale = app->uiLayoutScale();
+		// The ui reads the wheel at the pointer's last move, so the pointer goes there first.
+		const auto wheelTakenAt = [&](Foundation::Vec2 uiPoint) {
+			const glm::vec2 point{uiPoint.x * scale, uiPoint.y * scale};
+			ui::Context&	top = app->scenes().top()->ui();
+			(void)top.dispatch({.type = foundation::InputEvent::Type::PointerMove, .position = point});
+			return top.dispatch({.type = foundation::InputEvent::Type::Scroll, .position = point, .scroll = {0.0F, 1.0F}});
+		};
+		const auto centerOf = [this](std::string_view id) {
+			const ui::Component* component = shown(id);
+			EXPECT_NE(component, nullptr) << id;
+			const Foundation::Rect bounds = component != nullptr ? component->screenBounds() : Foundation::Rect{};
+			return Foundation::Vec2{bounds.x + (bounds.width * 0.5F), bounds.y + (bounds.height * 0.5F)};
+		};
+		const ui::Ref<ui::Rectangle> panel = dossierPanel();
+		ASSERT_NE(panel.get(), nullptr);
+		const Foundation::Rect		 panelBounds = panel.get()->screenBounds();
+		EXPECT_TRUE(wheelTakenAt({panelBounds.x + (panelBounds.width * 0.5F), panelBounds.y + (panelBounds.height * 0.5F)}));
+		EXPECT_TRUE(wheelTakenAt(centerOf("tasks_scroll")));
+
+		std::optional<Foundation::Vec2> bare;
+		for (float y = 0.0F; y < context.getCanvas().y && !bare; y += 8.0F) {
+			for (float x = 0.0F; x < context.getCanvas().x && !bare; x += 8.0F) {
+				if (!context.hitTest({x, y}).valid()) {
+					bare = Foundation::Vec2{x, y};
+				}
+			}
+		}
+		ASSERT_TRUE(bare.has_value()) << "no world showing beside the panels";
+		EXPECT_FALSE(wheelTakenAt(*bare));
 	}
 
 	// A long log neither grows the dossier nor moves it: it opens at the size it opened at with a short one, and its Log
