@@ -11,7 +11,7 @@ Weather is a function of position and date. The climate normals say what a place
 - Variation: seeded noise in space and time, so spells of warm, cold, wet, and dry persist for days to weeks, and no two years match.
 - The world seed. Weather is deterministic: the same seed, place, and date give the same weather on every load.
 
-Weather is local, like time of day and season ([Game clock](../../features/game-clock.md#time-of-day-and-season-are-local)): every position has its own, worked out there. Two settlements on opposite sides of the planet have unrelated weather, and one in each hemisphere has opposite seasons. Each plant, crop stand and patch of ground reads the weather at its own position, so a frost can take the seedlings in a hollow and spare those on the slope above.
+Weather is local, like time of day and season ([Game clock](../../features/game-clock.md#time-of-day-and-season-are-local)): every position has its own, worked out there. Two settlements on opposite sides of the planet have unrelated weather, and one in each hemisphere has opposite seasons. Each plant and crop stand reads the weather at its own position, and every 1 m tile at its centre (fire and smell run over the tiles), so a frost can take the seedlings in a hollow and spare those on the slope above.
 
 ### Read from the planet, not held by chunks
 

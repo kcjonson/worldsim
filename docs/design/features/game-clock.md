@@ -42,9 +42,8 @@ At its own position in the world, whether or not it is on screen:
 - Plants and crop stands: growth through the season, the daily crop tick, thermal time, frost and heat damage, dormancy, regrowth.
 - Colonists: cold and heat on the body, sleeping in light, working in the dark, getting wet in rain.
 - Items left outside: getting wet, snow on them.
-- The ground: wetness, lying snow, groundwater recharge, soil temperature.
-- Fire: its chance and spread from dryness, heat and wind; rain putting it out.
-- Smell: carried by the wind where it is.
+- Tiles: every 1 m tile is affected by weather, read at the tile's centre: its wetness, lying snow, groundwater recharge and soil temperature.
+- Fire and smell, which run over the tiles, their centres taken as a mesh: each tile's dryness, heat, wind and rain set how fire catches and spreads across it and how smell drifts over it.
 - How each of these is drawn: a frost-bitten seedling, a wet patch of ground, snow on a roof, shown as that thing's own state.
 
 At the point at the centre of the view, as one value for the whole screen:
