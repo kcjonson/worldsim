@@ -265,14 +265,12 @@ namespace {
 	}
 
 	// Map each template-local silhouette ring through `t` into world meters and append
-	// it as a closed loop, tracking the max world-Y over every appended vertex (the
-	// silhouette's ground-contact, used as the outline's depth key). Degenerate rings
-	// (<2 verts) are skipped so worldRings stays free of undrawable entries.
+	// it as a closed loop. Degenerate rings (<2 verts) are skipped so worldRings stays
+	// free of undrawable entries.
 	void appendWorldRings(
 		const std::vector<geometry::Ring>&			 rings,
 		const assets::InstanceTransform& t,
-		std::vector<std::vector<Foundation::Vec2>>&	 out,
-		float&										 maxY
+		std::vector<std::vector<Foundation::Vec2>>&	 out
 	) {
 		for (const auto& ring : rings) {
 			if (ring.size() < 2) {
@@ -284,7 +282,6 @@ namespace {
 				const Foundation::Vec2 dq = geometry::dequantize(mm);
 				const glm::vec2		   w = t.toWorld({dq.x, dq.y});
 				worldRing.push_back(Foundation::Vec2{w.x, w.y});
-				maxY = std::max(maxY, w.y);
 			}
 			out.push_back(std::move(worldRing));
 		}
@@ -398,9 +395,10 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		if (isPartsTemplate(templateId)) {
 			pick.anchorY = frontAnchorAt(templateId, turnOf(ecsWorld, entity), position, worldPos);
 		} else {
-			const assets::AssetRegistry::TemplateRecord record = assets::AssetRegistry::Get().templateRecord(templateId);
-			pick.anchorY = worldview::dynamicAnchorY(
-				record.def, appearance.traits.ageClass, worldview::templateBounds(record.mesh), position.y, appearance.scale
+			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			pick.anchorY = worldview::dynamicDrawKey(
+				registry, dynamicRenderDefName(ecsWorld, entity, appearance.defName), registry.templateRecord(templateId), appearance.traits.ageClass, position.y,
+				appearance.scale
 			);
 		}
 		return pick;
@@ -888,12 +886,9 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 	}
 
 	auto&		assetRegistry = assets::AssetRegistry::Get();
-	const float kNoY = -std::numeric_limits<float>::max();
-	float		maxY = kNoY;
-	// Prefer the entity's canonical depth key (PlacedEntity::anchorY) when available so the
-	// outline injects at the exact depth the entity draws; the silhouette-vertex maxY is only
-	// a fallback (the silhouette's maxY can differ slightly from the template's).
-	float canonicalAnchorY = kNoY;
+	// The entity's own depth key, exactly as the renderer sorts it, so the outline injects at the depth the
+	// entity draws (a silhouette's or a unioned ring's lowest point can differ from it).
+	float anchorY = 0.0F;
 	// Composite selections (packaged furniture, piles) collect world-mm rings here to union.
 	std::vector<geometry::Ring> compositeMm;
 	// Everything but a parts item is one piece of closed rings.
@@ -907,12 +902,12 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		if (pe == nullptr) {
 			return outline;
 		}
-		canonicalAnchorY = pe->anchorY; // exact placement depth key, not the silhouette's maxY
+		anchorY = pe->anchorY;
 		const auto* sil = assetRegistry.getSilhouette(pe->templateId);
 		if (sil == nullptr || !sil->valid) {
 			return outline;
 		}
-		appendWorldRings(sil->rings, assets::InstanceTransform(pe->position, pe->rotation, pe->scale), worldRings, maxY);
+		appendWorldRings(sil->rings, assets::InstanceTransform(pe->position, pe->rotation, pe->scale), worldRings);
 	} else if (const auto* pileSel = std::get_if<ResourcePileSelection>(&selection)) {
 		// Loose pile: every sprite of the shared pile layout at its instance
 		// transform, unioned into one outline around the heap as drawn. A drained (destroyed)
@@ -932,7 +927,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			const assets::PlacedEntity& sprite = pile.sprites[i];
 			appendWorldRingsMm(sil->rings, assets::InstanceTransform(sprite.position, sprite.rotation, sprite.scale), compositeMm);
 		}
-		canonicalAnchorY = pile.sprites[pile.count - 1].anchorY; // the front-most sprite's key
+		anchorY = pile.sprites[pile.count - 1].anchorY; // the front-most sprite's key
 	} else {
 		// Colonists, crafting stations, and placed furniture all resolve from the ECS.
 		ecs::EntityID entityId = 0;
@@ -966,7 +961,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 					appendWorldRingsMm(sil->rings, assets::InstanceTransform(sub->position, sub->rotation, sub->scale), compositeMm);
 				}
 			}
-			canonicalAnchorY = pl.crateFront.anchorY;
+			anchorY = pl.crateFront.anchorY;
 		} else if (const uint32_t templateId = dynamicRenderTemplate(ecsWorld, entityId, *appearance); isPartsTemplate(templateId)) {
 			// A parts item: its view's outline at its turn, a piece a depth strip, each drawn at its strip's anchor, so
 			// something sorting among the strips draws over the outline where it is in front (rotatable-placed-items 15).
@@ -998,12 +993,20 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			outline.widthPx = kOutlineWidthPx;
 			return outline;
 		} else {
-			// Non-packaged dynamic entity: the facing sprite's silhouette at its position.
+			// Non-packaged dynamic entity: the facing sprite's silhouette at its position, at the depth key
+			// DynamicEntityRenderSystem draws it by. The silhouette is the rest pose, so a sprite with a motion (a
+			// walking colonist) has its outline behind it, where the swinging limbs draw over the line.
 			const auto* sil = assetRegistry.getSilhouette(templateId);
 			if (sil == nullptr || !sil->valid) {
 				return outline;
 			}
-			appendWorldRings(sil->rings, assets::InstanceTransform(pos->value, 0.0F, appearance->scale), worldRings, maxY);
+			appendWorldRings(sil->rings, assets::InstanceTransform(pos->value, 0.0F, appearance->scale), worldRings);
+			const std::string renderDefName = dynamicRenderDefName(ecsWorld, entityId, appearance->defName);
+			anchorY = worldview::dynamicDrawKey(
+				assetRegistry, renderDefName, assetRegistry.templateRecord(templateId), appearance->traits.ageClass, pos->value.y, appearance->scale
+			);
+			const assets::MotionDef* motion = assetRegistry.getMotion(renderDefName);
+			outline.behindOwner = motion != nullptr && !motion->clips.empty();
 		}
 	}
 
@@ -1014,7 +1017,6 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			for (const geometry::Vec2i64& mm : ring) {
 				const Foundation::Vec2 w = geometry::dequantize(mm);
 				worldRing.push_back(w);
-				maxY = std::max(maxY, w.y);
 			}
 			worldRings.push_back(std::move(worldRing));
 		}
@@ -1022,10 +1024,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 
 	outline.valid = !worldRings.empty();
 	if (outline.valid) {
-		// Canonical sprite anchorY when we have it (world entities, piles, packaged crates; a
-		// unioned ring's maxY can land under the sprite's key), else the silhouette ground-contact
-		// (dynamic entities, whose sprite bottom == the silhouette bottom).
-		outline.pieces.push_back({.lines = std::move(worldRings), .closed = true, .anchorY = (canonicalAnchorY != kNoY) ? canonicalAnchorY : maxY});
+		outline.pieces.push_back({.lines = std::move(worldRings), .closed = true, .anchorY = anchorY});
 		outline.rgba	= {1.0F, 0.85F, 0.0F, 0.9F};
 		outline.widthPx = kOutlineWidthPx;
 	}

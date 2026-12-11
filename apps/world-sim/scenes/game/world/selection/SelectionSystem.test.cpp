@@ -3,18 +3,23 @@
 
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
 
+#include "world/rendering/DynamicEntityRenderSystem.h"
+
 #include <assets/AssetRegistry.h>
+#include <assets/AssetRegistry.test.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/components/AnimationState.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
+#include <ecs/systems/TimeSystem.h>
 
 #include <assets/PartsAsset.test.h>
 #include <core/Vec2i64.h>
@@ -373,6 +378,93 @@ TEST_F(SelectionPartsTest, APackagedStationOutlinesAsItsCrate) {
 	EXPECT_EQ(packaged.itemLayout, nullptr);
 	ASSERT_EQ(packaged.pieces.size(), 1U);
 	EXPECT_TRUE(packaged.pieces.front().closed) << "the crate's closed rings";
+}
+
+// The outline of a selected colonist is keyed by the very depth key DynamicEntityRenderSystem sorts him by, and sits
+// behind him when his def has a motion. Both sides live in different libraries, so the test is here, where the system
+// that builds the outline and the renderer are both reachable.
+namespace {
+
+	class SelectionAnimatedOutlineTest : public ::testing::Test {
+	  protected:
+		void SetUp() override {
+			const std::string square = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 100\">"
+									   "<g id=\"leg\"><path d=\"M20,60 L40,60 L40,95 L20,95 Z\" fill=\"#403a45\"/></g>"
+									   "<g id=\"torso\"><path d=\"M15,20 L45,20 L45,60 L15,60 Z\" fill=\"#808080\"/></g></svg>";
+			folder.write("Test_Walker/walker.svg", square);
+			folder.write(
+				"Test_Walker/walker.motion.xml",
+				"<Motion><clip name=\"walk\" stride=\"0.8\"><drive part=\"leg\" node=\"0\" channel=\"rotation\" fn=\"sine\" amp=\"14\" freq=\"1\" phase=\"0.0\"/></clip></Motion>"
+			);
+			folder.write(
+				"Test_Walker/Test_Walker.xml",
+				"<?xml version=\"1.0\"?><AssetDefinitions><AssetDef><defName>Test_Walker</defName><assetType>simple</assetType>"
+				"<svgPath>walker.svg</svgPath><motion>walker.motion.xml</motion><worldHeight>1.0</worldHeight></AssetDef></AssetDefinitions>"
+			);
+			folder.write("Test_Still/Test_Still.svg", square);
+			folder.write(
+				"Test_Still/Test_Still.xml",
+				"<?xml version=\"1.0\"?><AssetDefinitions><AssetDef><defName>Test_Still</defName><assetType>simple</assetType>"
+				"<svgPath>Test_Still.svg</svgPath><worldHeight>1.0</worldHeight></AssetDef></AssetDefinitions>"
+			);
+			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			registry.clearDefinitions();
+			registry.loadDefinitionsFromFolder(folder.root.string(), assets::AssetChecks::Authoring);
+			ASSERT_NE(registry.getDefinition("Test_Walker"), nullptr);
+			ASSERT_NE(registry.getDefinition("Test_Still"), nullptr);
+			selection = std::make_unique<world_sim::SelectionSystem>(world_sim::SelectionSystem::Args{
+				.world = &seen.world, .camera = &seen.camera, .placementExecutor = nullptr, .constructionWorld = &construction, .callbacks = {}
+			});
+		}
+
+		void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
+
+		// A colonist drawn as `defName` at (3, 4.37), selected.
+		ecs::EntityID addSelected(const char* defName) {
+			const ecs::EntityID colonist = seen.addColonist({3.0F, 4.37F}, 5.0F);
+			seen.world.addComponent<ecs::Rotation>(colonist, ecs::Rotation{0.0F});
+			seen.world.addComponent<ecs::Appearance>(colonist, ecs::Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			seen.world.addComponent<ecs::AnimationState>(colonist, ecs::AnimationState{});
+			selection->setSelection(world_sim::ColonistSelection{colonist});
+			return colonist;
+		}
+
+		assets::TempAssetFolder						folder;
+		world_sim::testing::SeenWorld				seen;
+		ecs::TimeSystem&							time = seen.world.registerSystem<ecs::TimeSystem>();
+		worldview::DynamicEntityRenderSystem&		render = seen.world.registerSystem<worldview::DynamicEntityRenderSystem>();
+		construction::ConstructionWorld				construction;
+		std::unique_ptr<world_sim::SelectionSystem> selection;
+	};
+
+} // namespace
+
+TEST_F(SelectionAnimatedOutlineTest, AWalkersOutlineIsKeyedByTheRendererAndSitsBehindHim) {
+	(void)addSelected("Test_Walker");
+	seen.look();
+	seen.world.update(0.016F);
+	const std::vector<assets::PlacedEntity>& drawn = render.getRenderData();
+	ASSERT_EQ(drawn.size(), 1U);
+
+	const worldview::SelectionOutline outline = selection->buildEntityOutline();
+	ASSERT_TRUE(outline.valid);
+	ASSERT_EQ(outline.pieces.size(), 1U);
+	EXPECT_EQ(outline.pieces.front().anchorY, drawn.front().anchorY) << "bit for bit, so an equal-key ring can sit behind him";
+	EXPECT_TRUE(outline.behindOwner);
+}
+
+TEST_F(SelectionAnimatedOutlineTest, AnEntityWithNoMotionHasItsOutlineOverIt) {
+	(void)addSelected("Test_Still");
+	seen.look();
+	seen.world.update(0.016F);
+	const std::vector<assets::PlacedEntity>& drawn = render.getRenderData();
+	ASSERT_EQ(drawn.size(), 1U);
+
+	const worldview::SelectionOutline outline = selection->buildEntityOutline();
+	ASSERT_TRUE(outline.valid);
+	ASSERT_EQ(outline.pieces.size(), 1U);
+	EXPECT_EQ(outline.pieces.front().anchorY, drawn.front().anchorY);
+	EXPECT_FALSE(outline.behindOwner);
 }
 
 // The candidates' order is total, so which wins never depends on the order the loop meets them: the larger anchor,
