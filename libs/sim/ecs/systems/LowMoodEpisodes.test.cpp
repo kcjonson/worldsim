@@ -1387,9 +1387,9 @@ namespace ecs::test {
 		world.reset();
 	}
 
-	// A source whose count the world does not hold (a remembered pile that is gone) is read with every bumpable share left
-	// out, so the episode takes it from all of them.
-	TEST_F(LowMoodTest, ASourceOfUnknownCountIsTakenFromEveryBumpableHolder) {
+	// A source whose count the world does not hold (a remembered pile that is gone) is short of nothing as a bumping reading
+	// reads it, so the episode shares it with the hungry colonist and bumps nobody.
+	TEST_F(LowMoodTest, ASourceOfUnknownCountIsSharedAndBumpsNobody) {
 		useEpisodes(1.0F);
 		load({pileBrooder()});
 		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
@@ -1411,7 +1411,10 @@ namespace ecs::test {
 		lookNow(low);
 		world->update(0.016F);
 		ASSERT_TRUE(running(low, "test/brood_by_pile"));
-		EXPECT_EQ(world->getComponent<Task>(hungry)->bumpedBy, low);
+		EXPECT_EQ(world->getComponent<Task>(hungry)->bumpedBy, kInvalidEntity);
+		EXPECT_TRUE(running(hungry, "human/fetch_food"));
+		const ClaimTarget pile{.kind = TargetKind::WorldKey, .key = hashWorldEntity(pileAt, berry)};
+		EXPECT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(pile, berry, {}), 2U) << "both hold their share";
 		world.reset();
 	}
 

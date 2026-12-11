@@ -49,32 +49,30 @@ namespace ecs {
 				if (keptByOthers) {
 					continue;
 				}
-			} else if (m_loosePiles != nullptr) {
+			} else {
 				// A share of a source is taken back only as far as the source falls short of every claim on it with this one,
 				// from the lowest-ranked, latest holder up, so a holder whose share still fits keeps it. A shortfall the
 				// bumpable shares cannot cover (the count fell since the reading) bumps nobody: it would strip them all and
-				// leave this claim short still. A source whose count is unknown is taken from every bumpable holder, as the
-				// reading counted none of their shares as taken.
+				// leave this claim short still. A source whose count is unknown is short of nothing, as the reading reads it
+				// (ecs::sourceAvailability gives it the units wanted when nothing takes it), so it bumps nobody.
 				const bool					  work = task.chain.entryKind == ChainEntryKind::Work;
-				const std::optional<uint32_t> live = takeableUnits(*world, *m_loosePiles, m_registry, target, work);
-				const uint64_t				  wanted = claim.quantity() + othersClaimed;
-				// With no count, a share a holder it may not bump keeps leaves the reading nothing, as it leaves the bump.
-				if ((live.has_value() && wanted <= *live) || (!live.has_value() && keptByOthers)) {
+				const std::optional<uint32_t> live =
+					m_loosePiles != nullptr ? takeableUnits(*world, *m_loosePiles, m_registry, target, work) : std::nullopt;
+				const uint64_t wanted = claim.quantity() + othersClaimed;
+				if (!live.has_value() || wanted <= *live) {
 					continue;
 				}
 				std::ranges::sort(bumpCandidates, [](const BumpCandidate& first, const BumpCandidate& second) {
 					return outranks(second.holder, first.holder);
 				});
-				if (live.has_value()) {
-					const uint64_t shortfall = wanted - *live;
-					uint64_t	   freed = 0;
-					bumped = 0;
-					while (bumped < bumpCandidates.size() && freed < shortfall) {
-						freed += bumpCandidates[bumped++].quantity;
-					}
-					if (freed < shortfall) {
-						continue;
-					}
+				const uint64_t shortfall = wanted - *live;
+				uint64_t	   freed = 0;
+				bumped = 0;
+				while (bumped < bumpCandidates.size() && freed < shortfall) {
+					freed += bumpCandidates[bumped++].quantity;
+				}
+				if (freed < shortfall) {
+					continue;
 				}
 			}
 			for (std::size_t index = 0; index < bumped; ++index) {

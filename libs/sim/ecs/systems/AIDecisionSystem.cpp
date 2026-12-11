@@ -620,7 +620,7 @@ namespace ecs {
 				ensureClaimIndex();
 
 				// Build full decision trace (always, for UI updates)
-				buildDecisionTrace(entity, position, needs, memory, task, inventory, *sourceReach, *trace);
+				const ChainDecision decision = buildDecisionTrace(entity, position, needs, memory, task, inventory, *sourceReach, *trace);
 
 				// Get the best option's (tier, score) key
 				const EvaluatedOption* selected = trace->getSelected();
@@ -724,21 +724,28 @@ namespace ecs {
 					// A strictly-higher-tier challenger (critical need, committed work) still preempts; dropping
 					// for an emergency is acceptable.
 					const bool sameOrLowerPriorityChallenger = selected->tier >= task.rankedTier(m_rungs.idle);
-					const auto carryIn = std::ranges::find_if(trace->options, [&](const EvaluatedOption& option) {
-						return option.status == OptionStatus::Available && stillWantedCarryIn(option);
-					});
-					if ((sameYieldHarvest || sameOrLowerPriorityChallenger) && bumped && carryIn != trace->options.end()) {
+					if ((sameYieldHarvest || sameOrLowerPriorityChallenger) && bumped) {
 						// The armful is kept as the guard keeps it, and the task toward the bumped target still ends: he
-						// carries it in, which needs no free hands.
-						for (EvaluatedOption& option : trace->options) {
-							option.status = &option == selected ? OptionStatus::Available : option.status;
+						// carries it in, which needs no free hands. The carry-in is one the selection could have taken, each
+						// still-wanted one in priority order checked as the selection checks a row; with none, he takes his
+						// pick as any interruption.
+						for (std::size_t at = 0; at < trace->options.size(); ++at) {
+							EvaluatedOption& option = trace->options[at];
+							if (option.status != OptionStatus::Available || !stillWantedCarryIn(option) ||
+								checkRow(decision, *trace, at) != RowCheck::Takeable) {
+								continue;
+							}
+							for (EvaluatedOption& other : trace->options) {
+								other.status = other.status == OptionStatus::Selected ? OptionStatus::Available : other.status;
+							}
+							option.status = OptionStatus::Selected;
+							selected = &option;
+							newTier = selected->tier;
+							newScore = selected->score;
+							handedCargo = nextGatheringLeg(*selected, task);
+							break;
 						}
-						carryIn->status = OptionStatus::Selected;
-						selected = &*carryIn;
-						newTier = selected->tier;
-						newScore = selected->score;
-						handedCargo = nextGatheringLeg(*selected, task);
-					} else if ((sameYieldHarvest || sameOrLowerPriorityChallenger) && !bumped) {
+					} else if (sameYieldHarvest || sameOrLowerPriorityChallenger) {
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // we did evaluate; hold the delivery
 					}
@@ -941,7 +948,7 @@ namespace ecs {
 			   task.chain.entryKind == ChainEntryKind::Idle && firstGoDrawsAPlace(*library, task.chain.frames[0].chain);
 	}
 
-	void AIDecisionSystem::buildDecisionTrace(
+	AIDecisionSystem::ChainDecision AIDecisionSystem::buildDecisionTrace(
 		EntityID			  entity,
 		const Position&		  position,
 		const NeedsComponent& needs,
@@ -969,22 +976,13 @@ namespace ecs {
 			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
 		}
 		const geometry::nav::ComponentLabel hisLabel = haveMesh ? m_navSystem->componentAt(position.value) : geometry::nav::kNoComponent;
-		const auto hasVerdict = [&](std::uint64_t sourceKey, const glm::vec2& target) {
-			return haveMesh && sourceReach.hasVerdict(verdictKey(sourceKey, target));
-		};
-		// Where a route to `target` ends when he is connected to it (routeEndAt): the stand point beside it, the
-		// target itself on ground his disc fits. nullopt: no known way, or nowhere to stand. A source whose end is
-		// not the target is chosen with the target as its obstructed target. Each target once a decision, kept in
-		// m_routeEnds.
+		// Where a route to a target ends when he is connected to it (routeEndAt) is asked once a decision and kept in
+		// m_routeEnds (checkRow).
 		m_routeEnds.clear();
 		regrowthAnswers.clear();
 		if (evaluator != nullptr) {
 			evaluator->beginDecision();
 		}
-		const auto routeEnd = [&](const glm::vec2& target) -> std::optional<glm::vec2> {
-			return haveMesh ? routeEndFor(position.value, hisLabel, agentRadius, target) : std::optional<glm::vec2>(target);
-		};
-		const auto canGetTo = [&](const glm::vec2& target) { return routeEnd(target).has_value(); };
 		// Goal createdAt is always 0, so a goal's age is m_elapsedTime, monotonic, which is all the
 		// within-tier age term needs.
 		const OptionPriority priority{
@@ -1036,44 +1034,68 @@ namespace ecs {
 		// NoSource so the colonist won't commit to it and freeze at the bank; a wander's drawn point is joined
 		// to him already, so it is the fallback that keeps him moving and exploring for new sources. No mesh yet
 		// -> the test passes, so startup / outdoor beelining is unaffected.
-		const auto canTake = [&](std::uint64_t sourceKey, const glm::vec2& target) { return !hasVerdict(sourceKey, target) && canGetTo(target); };
 		std::size_t at = 0;
 		while (at < trace.options.size()) {
-			EvaluatedOption& option = trace.options[at];
-			if (option.status != OptionStatus::Available) {
+			if (trace.options[at].status != OptionStatus::Available) {
 				++at;
 				continue;
 			}
-			// An idle row's chain gets its target only once reached here; its row's order, not its score, places it.
-			if (resolveDeferredChain(chainDecision, option)) {
-				// A wander none of whose drawn points fits is no option: the next decision draws others.
-				if (option.status != OptionStatus::Available && chainOffers[option.chainOffer].drawsPlace) {
-					trace.options.erase(trace.options.begin() + static_cast<std::ptrdiff_t>(at));
-					continue;
-				}
-				priority(option);
-				if (option.status != OptionStatus::Available) {
-					++at;
-					continue;
-				}
+			const RowCheck check = checkRow(chainDecision, trace, at);
+			if (check == RowCheck::Gone) {
+				continue;
 			}
-			// A target is offered when no route found no known way to it and he is connected to where a route to it
-			// ends (beside the placed obstacle it lies in, if it does); one the option already admitted
-			// (targetReachable), and one where he stands, aren't tested again. The route asked for the chosen option
-			// settles the rest.
-			if (option.targetPosition.has_value() && !option.targetReachable && *option.targetPosition != position.value &&
-				!canTake(option.sourceKey, *option.targetPosition)) {
-				option.status = OptionStatus::NoSource; // no known way: skip it rather than freeze on it
+			if (check == RowCheck::Passed) {
 				++at;
 				continue;
 			}
-			option.status = OptionStatus::Selected;
+			trace.options[at].status = OptionStatus::Selected;
 			break;
 		}
 
 		// Stamp the evaluation time so the inspector can detect a changed trace: any monotonic stamp
 		// does, and m_elapsedTime is one.
 		trace.lastEvaluationTime = m_elapsedTime;
+		return chainDecision;
+	}
+
+	AIDecisionSystem::RowCheck AIDecisionSystem::checkRow(const ChainDecision& decision, DecisionTrace& trace, std::size_t at) {
+		EvaluatedOption& option = trace.options[at];
+		const OptionPriority priority{
+			.world = *world,
+			.containers = m_storageContainerRooms,
+			.registry = m_registry,
+			.currentTask = decision.currentTask,
+			.currentTime = m_elapsedTime,
+			.rungs = m_rungs,
+			.offers = chainOffers,
+		};
+		// An idle row's chain gets its target only once reached here; its row's order, not its score, places it.
+		if (resolveDeferredChain(decision, option)) {
+			// A wander none of whose drawn points fits is no option: the next decision draws others.
+			if (option.status != OptionStatus::Available && chainOffers[option.chainOffer].drawsPlace) {
+				trace.options.erase(trace.options.begin() + static_cast<std::ptrdiff_t>(at));
+				return RowCheck::Gone;
+			}
+			priority(option);
+			if (option.status != OptionStatus::Available) {
+				return RowCheck::Passed;
+			}
+		}
+		// A target is offered when no route found no known way to it and he is connected to where a route to it
+		// ends (beside the placed obstacle it lies in, if it does); one the option already admitted
+		// (targetReachable), and one where he stands, aren't tested again. The route asked for the chosen option
+		// settles the rest. With no mesh nothing is known unreachable.
+		if (option.targetPosition.has_value() && !option.targetReachable && *option.targetPosition != decision.position.value) {
+			const glm::vec2 target = *option.targetPosition;
+			const bool		verdict = decision.haveMesh && decision.sourceReach.hasVerdict(verdictKey(option.sourceKey, target));
+			const bool		reached =
+				 !decision.haveMesh || routeEndFor(decision.position.value, decision.hisLabel, decision.agentRadius, target).has_value();
+			if (verdict || !reached) {
+				option.status = OptionStatus::NoSource; // no known way: skip it rather than freeze on it
+				return RowCheck::Passed;
+			}
+		}
+		return RowCheck::Takeable;
 	}
 
 	void AIDecisionSystem::holdWithNoOption(Task& task, MovementTarget& movementTarget) {

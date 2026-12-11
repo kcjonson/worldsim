@@ -1560,20 +1560,21 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         as taken, food included; `ClaimIndex::forEachClaimant`, the claimant list; and the bump wherever the chain takes
         its claims on a target, its selection and a later leg alike (`ActionSystem::takeStepClaims`, then
         `AIDecisionSystem::bumpLowerRungs`, in `Bumping.cpp`): every bumpable holder of a use, unless a holder it may not
-        bump still holds it, and of a source the lowest-ranked, latest bumpable shares that cover its shortfall, all of
-        them when its count is unknown (`takeableUnits`, shared with the arrival check). A bumped holder's claims on the
+        bump still holds it, and of a source the lowest-ranked, latest bumpable shares that cover its shortfall, none
+        when they cannot or its count is unknown (`takeableUnits`, shared with the arrival check). A bumped holder's claims on the
         target leave his task and the index at once, his task is marked with the bumper (`Task::bumpedBy`), and his
         next decision ends it through the switch path as any interruption does (`bumpHolder`). A slot is never bumped,
         nor a claim on goods carried. Nothing ships a `<lowMood>`, so nothing in the game bumps. Tests on test entries
         in `LowMoodEpisodes.test.cpp` (`AnEpisodeBumpsAHolderOnALowerRungAsItsChainTakesTheTarget`,
         `AHolderWhoReachedTheTargetByWalkingIsNotBumped`, `ALaterLegOfABumpingChainBumpsAsItsSelectionDoes`,
-        `ASourceOfUnknownCountIsTakenFromEveryBumpableHolder`,
+        `ASourceOfUnknownCountIsSharedAndBumpsNobody`,
         `TwoEpisodesInOneUpdateBumpOnceAndPassOverTheSameAndAHigherRung`, `AHolderAtWorkOnTheTargetIsNotBumped`,
         `AUseAHolderItMayNotBumpStillHoldsBumpsNobody`, `AShareOfASourceIsBumpedFromTheLowestRankedLatestHolderOnly`,
         `AShortfallTheBumpableSharesCannotCoverBumpsNobody`, `AHolderBumpedFromAStoreStillHoldingSomeStartsAgainAtHisDecision`,
         `AnActionBegunAfterTheBumpDoesNotKeepTheBumpedTask`), `ArmfulBetweenCutsTest.ABumpedCutCarriesItsArmfulInRatherThanHoldTheLeg`,
         and the ladder's `bumps` in `WorkConfig.test.cpp`. A bumped task ends at its colonist's next decision on every
-        path; a bumped colonist with a two-hand armful its root wants carries it in. The rule is [Task claims, Bumping](./task-claims.md#bumping).
+        path; a bumped colonist with a two-hand armful its root wants carries it in, the carry-in checked as the
+        selection checks a row (`checkRow`). The rule is [Task claims, Bumping](./task-claims.md#bumping).
         Stage 3 is unblocked; what a bumped colonist is told waits on question 17 (c).
         3. The shipped behaviors and what the player sees (behavior change), each with its duration and cooldown from
            Mood's tables (question 31). (a) The five real ones: Hold it together, Oversleep, Spread gloom, Binge eat, Skip

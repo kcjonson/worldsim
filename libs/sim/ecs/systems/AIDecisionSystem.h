@@ -447,7 +447,7 @@ public:
 	/// `task`, on a rung that bumps, has just taken its claims on `target` (ActionSystem::takeStepClaims, at its selection
 	/// or a later leg): it takes the target from the holders it may bump (bumpable), a use from every one of them unless a
 	/// holder it may not bump keeps it, a source share from the lowest-ranked, latest of them as far as the source falls
-	/// short (all of them when its count is unknown). Each bumped holder loses his claims on it at once, and his next
+	/// short (none when they cannot cover it, or its count is unknown). Each bumped holder loses his claims on it at once, and his next
 	/// decision ends his task (bumpHolder). Nothing for a task on a rung that does not bump. task-claims.md, Bumping.
 	void bumpLowerRungs(EntityID bumper, const Task& task, const ChainTarget& target);
 
@@ -517,7 +517,9 @@ private:
 	/// @param currentTask Current task (used to preserve target when already pursuing a need)
 	/// @param inventory Colonist inventory (for checking food availability)
 	/// @param sourceReach The colonist's route verdicts (targets a route found no known way to)
-	void buildDecisionTrace(
+	/// @return The decision's context, for checking another of its rows (checkRow) before the decision acts.
+	struct ChainDecision;
+	[[nodiscard]] ChainDecision buildDecisionTrace(
 		EntityID entity,
 		const struct Position& position,
 		const struct NeedsComponent& needs,
@@ -794,6 +796,14 @@ private:
 	/// The selection reached `option`, a chain option whose target waits (ChainOffer::deferred): resolve it now. True
 	/// when it was one.
 	bool resolveDeferredChain(const ChainDecision& decision, EvaluatedOption& option);
+
+	/// What the selection finds of an Available row: one it may take, one passed over (marked as it is: NoSource with no
+	/// known way to its target, or what its deferred chain resolved to), or one gone from the trace (a wander none of
+	/// whose drawn points fits).
+	enum class RowCheck : uint8_t { Takeable, Passed, Gone };
+	/// Check the Available row `at` of `trace` as the selection does, resolving a deferred chain and testing the reach
+	/// of its target. The selection calls it in priority order, and a bumped colonist's carry-in is chosen by it.
+	RowCheck checkRow(const ChainDecision& decision, struct DecisionTrace& trace, std::size_t at);
 
 	/// The creature's start of `offer` on `first` failed within kChainRefusalTicks AI updates (chainRefusals).
 	[[nodiscard]] bool chainRefused(EntityID entity, const ChainOffer& offer, const ChainTarget& first) const;
