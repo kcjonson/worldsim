@@ -1677,6 +1677,7 @@ namespace world_sim {
 					.wallHalfThicknessMm = preset != nullptr ? preset->halfThicknessMm : 0,
 					.maxPoints = registry.constraints().maxPoints,
 					.minSegmentLengthMm = registry.constraints().minSegmentLengthMm,
+					.minCornerAngleDegrees = registry.constraints().minCornerAngleDegrees,
 				}
 			);
 			snapMemoValidation_ = {};

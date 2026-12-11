@@ -270,6 +270,9 @@ namespace construction {
 		// The constraints' shortest wall segment: a wall point moved off a foundation edge never
 		// comes nearer the previous point than this. Unused by snap().
 		std::int64_t minSegmentLengthMm = assets::ConstraintConfig{}.minSegmentLengthMm;
+		// The constraints' sharpest foundation corner, which bounds how far a wall point moves off a
+		// foundation edge. Unused by snap().
+		float minCornerAngleDegrees = assets::ConstraintConfig{}.minCornerAngleDegrees;
 	};
 
 	class SnapEngine {
@@ -294,12 +297,14 @@ namespace construction {
 		// are inset by the input's half-thickness (see outerFaceFlushCorner), so a wall
 		// traced along the perimeter sits ON the foundation; wall-endpoint and
 		// T-junction hits snap to the existing wall graph exactly and are never inset.
-		// A point an edge hit, guide, angle step, or length step leaves on a foundation
-		// nearer an edge than its inset moves on along its own line to that inset line,
-		// so a wall along the next edge can meet it. Left where they are: wall endpoints,
-		// points on walls, the close onto the first point, a raw pointer, and a point the
-		// slide can't place ahead of the previous point by a whole segment, out of every
-		// strip and near where it was (the validator then judges it).
+		// A point an edge hit, guide, angle step, or length step leaves nearer a foundation
+		// edge than its inset line (an edge hit's own foundation, otherwise the one the point
+		// is on) moves on along its own line to that inset line, so a wall along the next
+		// edge can meet it. An edge the line runs along doesn't count. Left where they are:
+		// wall endpoints, points on walls, the close onto the first point, a raw pointer no
+		// length step moved, and a point the slide can't place: on the same foundation, out
+		// of every strip, within the reach the sharpest allowed corner needs, and ahead of
+		// the previous point by a whole segment (the validator then judges it).
 		[[nodiscard]] SnapResult
 		snapWall(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 cursor, const SnapInput& input) const;
 

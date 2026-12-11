@@ -224,6 +224,8 @@ First rule that applies wins. A rule marked with a setting is skipped when that 
 
 With every helper off the Freeform tool is rules 1 to 3 and 6 with length rounding, and the wall tool rules 1 to 5 and 8 with length rounding. The rectangle tool's order is D13's.
 
+The wall tool's rules 5 to 8 end with the strip slide (`slideOutOfEdgeStrips` in `SnapEngine.cpp`). A point nearer a foundation edge than its inset line (the flush inset less half a millimetre), on the edge hit's own foundation for rule 5 and on the foundation under the point otherwise, moves along its own line onto that inset line: an edge hit along its edge, dropping its squaring guide and foot; a guide, angle, or length result along its first guide or, for a raw cursor a length step moved, along the direction from the previous point. A raw cursor no length step moved is left alone. An edge the line runs along doesn't count, in the slide or in the check after it: one the line closes on by less than `kFlushInsetSafetyMm` over the whole reach, since the helper holds the point to that line and the millimetre rounding of the placed points it runs through can put the whole line inside that strip. The reach is inset / tan(`minCornerAngleDegrees` / 2), how far an edge hit at the sharpest allowed corner sits from its inset corner. The slide is kept only when the new point is on the same foundation, in no counted strip, within the reach (plus a millimetre), and, with a previous point, ahead of it by at least `minSegmentLengthMm` between the millimetre points, as the validator measures; otherwise the point stays where the rule put it and the validator judges it. A slid point drops the length step's report, and a crossing keeps only its first guide.
+
 #### Guides
 
 A **line** is a node (a point) and a direction, compared modulo 180 degrees; directions come in **pairs**, a direction and its perpendicular. The engine builds nodes, directions, and the lines below; captures lines near the cursor; merges near-duplicates; forms crossings; ranks every candidate with one key.
@@ -391,6 +393,8 @@ struct SnapInput {
     float        originCloseRadiusMeters = -1.0F;  // the close catch in metres at the zoom on screen (DrawingSystem); negative uses the config
     std::int64_t wallHalfThicknessMm = 0;      // wall tool only; the inset helpers take millimetres
     int          maxPoints = ConstraintConfig{}.maxPoints;  // wall tool only: its guides read points[0] and the last maxPoints - 1
+    std::int64_t minSegmentLengthMm = ConstraintConfig{}.minSegmentLengthMm;  // wall tool only: the strip slide keeps a whole segment from the previous point
+    float        minCornerAngleDegrees = ConstraintConfig{}.minCornerAngleDegrees;  // wall tool only: sets the strip slide's reach
 };
 
 struct SnapResult {
