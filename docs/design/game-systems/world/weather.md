@@ -6,14 +6,28 @@ Weather is a function of position and date. The climate normals say what a place
 
 ## What sets it
 
-- Climate normals at the location: mean temperature, seasonal range, and precipitation from worldgen's climate (`TemperatureMean`, `TemperatureRange`, and `Precipitation`).
-- The date: [Seasons](../../features/season-system.md) owns the calendar and the seasonal cycle, `T(month) = T_mean + A*cos(2*pi*month/12)`. Weather reads the date, and the season and time of day at the chunk's latitude and longitude, and keeps no calendar of its own.
-- Variation: seeded noise in time, so spells of warm, cold, wet, and dry persist for days to weeks, and no two years match.
+- Climate normals at the position: mean temperature, seasonal range, and precipitation from worldgen's climate (`TemperatureMean`, `TemperatureRange`, and `Precipitation`), read from the planet at the position's latitude and longitude.
+- The date: [Seasons](../../features/season-system.md) owns the calendar and the seasonal cycle, `T(month) = T_mean + A*cos(2*pi*month/12)`. Weather reads the date, and the season and time of day at the position's latitude and longitude, and keeps no calendar of its own.
+- Variation: seeded noise in space and time, so spells of warm, cold, wet, and dry persist for days to weeks, and no two years match.
 - The world seed. Weather is deterministic: the same seed, place, and date give the same weather on every load.
 
-Weather is local, like time of day and season ([Game clock](../../features/game-clock.md#time-of-day-and-season-are-local)): each chunk has its own, from its own climate normals, its own season and time of day, and the noise at its position. Two settlements on opposite sides of the planet have unrelated weather, and one in each hemisphere has opposite seasons. The noise is continuous in space as well as time, so neighbouring chunks agree and a settlement's weather reads as one sky, while a front still moves across a large region rather than switching chunk by chunk.
+Weather is local, like time of day and season ([Game clock](../../features/game-clock.md#time-of-day-and-season-are-local)): every position has its own, worked out there. Two settlements on opposite sides of the planet have unrelated weather, and one in each hemisphere has opposite seasons. Each plant, crop stand and patch of ground reads the weather at its own position, so a frost can take the seedlings in a hollow and spare those on the slope above.
 
-Everything weather affects reads it at its own position, interpolated between the nearest chunk centres around it (bilinear over the four), with gentle variation by position on top (a little cooler on high ground, a little wetter on a windward slope). Each plant, crop stand and patch of ground gets its own weather, so a frost can take the seedlings in a hollow and spare those on the slope above.
+### Read from the planet, not held by chunks
+
+Weather is a function of position and time with no state of its own. Nothing about it is held per chunk: a chunk is 512 m, a unit of storage and streaming, while a planet climate cell is several kilometres across, so a chunk would only hold copies of its cell's values. Reading the planet at the position works the same anywhere, loaded or not, near the colony or at a settlement across the world, and needs nothing saved.
+
+- The climate normals come from the planet data chunk generation already reads to build new ground, which is resident for the same reason: a colonist can walk anywhere and new ground is generated there. Weather reads it through a climate query at a latitude and longitude, so if chunk generation ever moves to a smaller copy of the planet, the three climate fields go in that copy with it.
+- The normals are blended between the nearest planet cells, so nothing steps at a cell edge (the planet's cells are hexagons, with twelve pentagons).
+- Within a cell, the ground at the position adjusts them: air cools with height above the cell's mean elevation, and a shore position reads the land's climate rather than the sea's.
+- The noise is continuous in space and time, with fronts kilometres to hundreds of kilometres across and spells days to weeks long, so a settlement's weather reads as one sky and a front crosses it rather than switching in place.
+- Spells (heat waves, cold snaps, dry and wet runs) are runs in that noise, read off it over the days before; nothing counts them.
+- The day's minimum, mean and maximum come from fixed sample times through the local day, so a frost check gives the same answer on every load.
+- A reader may cache the day's weather over a small area; that is a cache, never state.
+
+### What it leaves behind
+
+Some things weather causes build up over days and can't be worked out from a single moment: snow lying on the ground, wet soil, groundwater, the warmth a planting has gathered. They are not weather and are kept where they belong: snow depth and ground wetness in the saved layer of changes over the generated ground, as [Groundwater](./groundwater.md) keeps its own, a planting's thermal time on the planting. Each is advanced from the weather function. Ground that was unloaded catches up by stepping that function day by day over the time it missed; ground never generated has none and starts from the generated values.
 
 ## The year's clock
 
@@ -48,7 +62,9 @@ The player can see the expected year for a place, the normals by month, beside w
 
 ## Requirements
 
-- Weather is a continuous function of world position and time, computed from world data, the date, and the seed.
+- Weather is a continuous function of world position and time, computed from world data, the date, and the seed. It holds no state and nothing of it is kept per chunk.
+- A position's latitude and longitude come from the world's projection around the landing site, never from chunk indices.
+- What weather builds up over time (snow on the ground, ground wetness) is saved with the ground, and a planting's thermal time with the planting.
 - Anything that reads weather asks for it at a point and a time, or over a polygon and a span of time.
 - Where water is comes from the terrain polygons. Weather supplies the water that falls; [Groundwater](./groundwater.md) and the terrain polygons say where it sits.
 

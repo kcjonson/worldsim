@@ -26,10 +26,14 @@ The planet has one time: game seconds since the first landing, the same everywhe
 
 The place is each thing's own position. Everything affected by the sun or the weather reads them where it stands, so each plant, crop stand, colonist and patch of ground gets its own values: a crop's daily tick and frost check, the darkness and cold of night, sleeping in light, seasonal growth, snow and rain.
 
-- The sun's values (time of day, daylight, season) are a formula of place and time, so they are worked out directly at the position's latitude and longitude.
-- [Weather](../game-systems/world/weather.md) is held per chunk, from the chunk's own climate, season and time of day, and interpolated at the position between the nearest chunk centres around it (bilinear over the four). Two plants a few metres apart get slightly different weather, and nothing steps at a chunk edge.
+Both are functions of position and time, and nothing about them is held per chunk:
 
-A settlement still reads as one place: across a few hundred metres the sun differs by seconds and the weather by little, and its variation by ground (cooler on high ground, wetter on a windward slope) is what shows.
+- The sun's values (time of day, daylight, season) are a formula of the position's latitude and longitude and the planet time.
+- [Weather](../game-systems/world/weather.md) is computed at the position from the planet's climate there (read from the same planet data chunk generation reads), the season and time of day, and deterministic noise in space and time. Two plants a few metres apart get slightly different weather, and nothing steps at a chunk edge, because chunks play no part in it.
+
+A position's latitude and longitude come from the world's projection around the landing site, never from chunk indices. A chunk is a unit of storage and streaming, 512 m across, much finer than the planet's climate (a climate cell is several kilometres), so it has nothing to hold.
+
+A settlement still reads as one place: across a few hundred metres the sun differs by seconds and the weather by little, and its variation by ground (cooler on high ground, wetter on a windward slope) is what shows. What weather leaves behind and builds up over days (snow on the ground, wet soil, groundwater) is not weather and is kept with the ground; [Weather](../game-systems/world/weather.md#what-it-leaves-behind) says where.
 
 ## One clock rate
 
@@ -121,7 +125,7 @@ Day length, daylight, year length and seasons are not tuning: they come from the
 
 For the build (WOR-749):
 
-- The time system keeps one planet time and reads the solar day and the year from the planet model instead of a fixed 24 hours, 60 days and four 15-day seasons. Time of day, daylight and season become a query by position (sun values computed there, weather interpolated between chunk centres), not a global value. `daysPerSeason`, the hard-coded `Season` cycle and the unused `setBaseTimeScale` go.
+- The time system keeps one planet time and reads the solar day and the year from the planet model instead of a fixed 24 hours, 60 days and four 15-day seasons. Time of day, daylight and season become a query by position (sun values and weather computed there), not a global value. `daysPerSeason`, the hard-coded `Season` cycle and the unused `setBaseTimeScale` go.
 - `simulationSeconds` becomes what it says, game seconds; today one simulation second is a game minute ([Main loop timing](../../technical/main-loop-timing.md#clocks-and-units)), which is the root of the compressed action times. Every value on the game clock (action `seconds=`, work rates, `regrowthTime`, need drains per game minute) is re-authored in honest game time in the same change, and movement's speed is converted from the clock so walking keeps its on-screen pace. One path: no compressed unit survives beside the new one.
 - The top bar drops "Sol N", shows the local time, the dial and the season when there is one; the dev `time` verb's `set` and `skip` take local hours.
 - [Main loop timing](../../technical/main-loop-timing.md)'s clocks and worked examples are updated with the change.

@@ -18,9 +18,21 @@ Wrote [Game clock](../../design/features/game-clock.md) for WOR-747 (Spec: game 
 | Action durations | Believable game time (sleep about 8 hours), re-authored from today's compressed seconds; walking alone stays compressed |
 | Year and seasons | From the planet model; a planet may have no seasons |
 | Night | Auto-speed to 10x while every colonist sleeps, on by default |
-| Where | Time of day, season and weather are local to each thing's position (weather held per chunk and interpolated there, so each plant gets its own): "if the player had two settlements on opposite sides of the planet, they obviously shouldn't be the same season." One planet time; screen-wide light, drawn weather and the HUD sample the centre of the view. [Weather](../../design/game-systems/world/weather.md) changed from one state per map to per chunk |
+| Where | Time of day, season and weather are local to each thing's position, so each plant gets its own: "if the player had two settlements on opposite sides of the planet, they obviously shouldn't be the same season." One planet time; screen-wide light, drawn weather and the HUD sample the centre of the view |
+| Weather's data | A function of position and time read from the planet's climate, nothing held per chunk (below) |
 
 The clock face counts from local midnight rather than dawn: the question offered "hours since dawn", but dawn moves through the year and is absent in a polar summer, and a midnight zero keeps noon at half the day. Kevin confirmed midnight.
+
+### Weather from the planet, not per chunk
+
+A first draft held weather per chunk and interpolated it between chunk centres. Kevin asked whether chunks were needed or the planet data should be sampled; a code survey and two independent reviews all said sample the planet:
+
+- A chunk is 512 m (`ChunkCoordinate.h`); a planet climate cell is about 3.5 km at the Quick Start planet's n=2048 and 7 km at the default n=1024 (`SphereGrid`, `PlanetParams.h`), so chunk centres interpolate copies of one value.
+- Chunks stream with movers and hold no climate; nothing reads temperature or precipitation at runtime today.
+- A chunk has no natural latitude and longitude: the 2D world is a local equirectangular projection around the landing site (`SphericalProjection.h`), and positions map through `worldToLatLon`.
+- Chunk generation reads the planet directly (`ChunkManager` calls `GeneratedWorldSampler::sampleChunk`, which holds the `GeneratedWorld`), so the planet stays resident for as long as new ground can be generated. Kevin pointed out that residency shouldn't be assumed in general; weather reads through a climate query, and the climate fields follow chunk generation's data if that moves to a smaller copy.
+
+What builds up over time (snow on the ground, ground wetness, a planting's thermal time) is not weather and is saved with the ground or the planting. Spells are runs in the noise, not counters.
 
 ### Prior art
 
