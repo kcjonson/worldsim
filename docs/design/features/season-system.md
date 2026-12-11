@@ -5,13 +5,13 @@
 
 ## Overview
 
-A season slider lets the player view and select the time of year. The slider drives real orbit mechanics (axial tilt plus orbital position), which set per-tile insolation and temperature for the chosen date. Seasonal snow cover, the snow on the ground right now, follows from that date's temperature and is computed dynamically at sim/view time. Moving the slider must not trigger a planet regeneration.
+A season slider lets the player view and select the time of year. The slider drives real orbit mechanics (axial tilt plus orbital position), which set per-tile insolation and temperature for the chosen date. Seasonal snow cover, the snow on the ground right now, is per-tile ground state built up and melted by the weather ([Weather: what it leaves behind](../game-systems/world/weather.md#what-it-leaves-behind)); the slider shows the snow expected for the chosen date from the climate normals, a preview rather than the ground's saved snow. Moving the slider must not trigger a planet regeneration.
 
 ## The hard constraint: dynamic, not baked
 
 Worldgen owns the year-round baseline: glaciers (real thickness and flow) and the permanent-snow snowfield. Those are frozen into the planet at generation time. See `docs/technical/cryosphere-ice-and-glaciers.md`.
 
-The season system owns the thin, see-through layer on top: how much seasonal snow sits on the ground for a given date. This is derived state. It reads the date, the per-tile climate, and the worldgen baseline, and produces a coverage value. Changing the date recomputes this layer; it does not touch the planet. A full regen for a season change is the failure case this spec exists to prevent.
+The season system owns the thin, see-through layer on top: how much seasonal snow sits on the ground. In play it is stored per tile, accumulated and melted day by day from the weather at each tile. The slider's preview for a chosen date is derived instead: it reads the date, the per-tile climate, and the worldgen baseline, and produces an expected coverage. Changing the date recomputes the preview; it does not touch the planet or the ground's saved snow. A full regen for a season change is the failure case this spec exists to prevent.
 
 ## Player experience
 
@@ -26,7 +26,7 @@ The climate model already carries a seasonal temperature cycle per tile: `T(mont
 ## Functional requirements
 
 1. Date to climate. Map the slider position to a date, and the date (plus axial tilt and orbital position) to per-tile insolation and temperature. Reuse the existing seasonal cycle where possible.
-2. Dynamic seasonal snow. From the date's temperature, compute a per-tile seasonal snow coverage that accumulates and melts. It is separate from, and layered over, the worldgen permanent snow and glaciers. Decide where it lives (sim state vs render-time derivation) and what, if anything, is cached.
+2. Dynamic seasonal snow. From the date's temperature, compute a per-tile seasonal snow coverage that accumulates and melts. It is separate from, and layered over, the worldgen permanent snow and glaciers. In play it lives in the ground's saved per-tile layer; the slider's preview is derived from the date and the normals.
 3. Regen-free consumption. The globe renderer and the 2D chunk renderer both read the seasonal layer for the current date without a planet regen. Define the read path and the invalidation on a date change.
 4. Render. Draw seasonal snow as the thin, see-through layer the cryosphere doc explicitly defers, distinct from the opaque permanent snow and ice.
 
@@ -44,7 +44,7 @@ The climate model already carries a seasonal temperature cycle per tile: `T(mont
 These are the decisions the stub does not make yet; they map to the epic's three "Spec:" tasks.
 
 - Orbit fidelity: how much of axial tilt and orbital eccentricity do we simulate, and how does a date map to slider position (linear by day, or by solar declination)?
-- Snow layer home: pure render-time function of (date, tile, baseline), or cached sim state with incremental accumulate/melt? Weigh memory against recompute cost at globe scale.
+- Preview cost: how the slider's derived snow preview is computed at globe scale without stalling a frame.
 - Consumption: what does the globe need versus the 2D chunk, and how is the seasonal layer invalidated and recomputed on a slider move without stalling a frame?
 - Reach: in v1, does season affect anything beyond snow and display (plant growth, water, colonist behavior), or is that out of scope?
 

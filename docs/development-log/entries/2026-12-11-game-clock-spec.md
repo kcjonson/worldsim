@@ -17,7 +17,7 @@ Wrote [Game clock](../../design/features/game-clock.md) for WOR-747 (Spec: game 
 | Clock face | Real hours, so a 40-hour day reads 00:00 to 39:59 |
 | Action durations | Believable game time (sleep about 8 hours), re-authored from today's compressed seconds; walking alone stays compressed |
 | Year and seasons | From the planet model; a planet may have no seasons |
-| Night | Auto-speed to 10x while every colonist sleeps, on by default |
+| Night | No automatic speed-up: first drafted as 10x while every colonist sleeps, then removed after review ("remove the auto speed up at night, we can add that back later if we need it") |
 | Where | Time of day, season and weather are local to each thing's position, so each plant gets its own: "if the player had two settlements on opposite sides of the planet, they obviously shouldn't be the same season." One planet time; screen-wide light, drawn weather and the HUD sample the centre of the view |
 | Weather's data | A function of position and time read from the planet's climate, nothing held per chunk (below) |
 
@@ -46,6 +46,16 @@ What builds up over time (snow on the ground, ground wetness, a planting's therm
 | Going Medieval, Songs of Syx, Prison Architect | about 21, 19, 24 | Player measurements, unverified |
 
 No shipped game found shows a local clock for a long day or handles polar day on purpose. Sources: rimworldwiki.com (Time, Movement speed, Night), oxygennotincluded.wiki.gg (Cycle), timberborn.wiki.gg (Hours), wiki.factorio.com (Game-day, Planets), stardewvalleywiki.com (Time).
+
+### Review round
+
+Three reviews of the draft (consistency with the other docs, the claims against the code, design gaps) led to these, with Kevin's answers on 2026-12-11:
+
+- Snow on the ground is per-tile ground state built up by the weather; season-system.md's slider shows a derived preview of expected snow, not the ground's snow.
+- There are no settlements: "a colonist could theoretically walk many km away and just sleep there for the night. the weather needs to be local to that." Latitude and longitude must stay true anywhere a colonist walks, which the landing-centred equirectangular projection (`SphericalProjection.h`) does not give far from the landing.
+- Sleep is triggered by the Energy need; later factors (time awake, a preference for light or dark, time of day) may join as weighted effects.
+- The build list grew: the time multiplier splits into the player's speed and the clock rate, with every `effectiveTimeScale()` reader assigned one (vision and player visibility included); the 24-hour constants (`kSimulationSecondsPerGameHour`, `ClockTime`'s last minute) and the fixed 20:00 to 06:00 night condition go; Energy's drain is retuned from 0.05 to about 0.073 % a game minute for 16 waking hours.
+- The planet has no axial tilt parameter yet; WOR-746 adds it.
 
 ### What it changes when built
 

@@ -61,9 +61,9 @@ A persistent thin bar on the **left side** providing game state and controls.
 Day 15, Summer | 14:32
 ```
 
-- **Day number** — Days since colony founding
-- **Season** — Current season (affects weather, crop growth)
-- **Time of day** — 24-hour clock
+- **Day number** — Local midnights since the first landing, at the place under the centre of the view
+- **Season** — Current season at that place (affects weather, crop growth), shown only on a planet that has seasons
+- **Time of day** — Hours since local midnight on the planet's own day (a 40-hour day reads 00:00 to 39:59), with a day dial showing where the sun is ([Game clock](./features/game-clock.md#the-clock-face))
 - Clicking opens detailed calendar view (future: events, scheduled tasks)
 
 ### 1.2 Game Speed Controls (Center)
