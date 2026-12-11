@@ -1,7 +1,7 @@
 # Scenario 08: HUD text fits
 
 **Status:** ready  
-**Last verified:** 2026-11-20
+**Last verified:** 2026-11-20, step 7 not yet driven
 
 Every label in the game's HUD sits inside its box: buttons size to their labels, long names wrap.
 
@@ -17,3 +17,4 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 4. Click Bob's card: in the panel, his task reads on one or more lines above a thin bar, and DRAFT, GO TO and PRIORITIES each fit their buttons.
 5. Build > Wall: the material and thickness cards hold their names.
 6. `/api/ui/lint`: no `text-overflow` or `child-outside-parent`.
+7. Open the TASKS list and Bob's dossier: the wheel over the world beside them zooms; the wheel over either panel scrolls it and the zoom doesn't change.

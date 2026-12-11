@@ -1020,9 +1020,8 @@ namespace {
 
 			m_camera->move(dx, dy, dt);
 
-			// Zoom with the wheel the ui left (snaps to discrete levels). A wheel over a panel, the dossier or the
-			// task list is the ui's and never reaches handleEvent; a modal dialog keeps the rest off the world there.
-			// Accumulated so high-precision devices (Magic Mouse, trackpad), many small deltas a gesture, step once a notch.
+			// Zoom with the wheel the ui left (snaps to discrete levels), accumulated so high-precision devices
+			// (Magic Mouse, trackpad), many small deltas a gesture, step once a notch.
 			constexpr float kScrollThreshold = 1.0F;
 			m_scrollAccumulator += std::exchange(m_pendingScroll, 0.0F);
 			while (m_scrollAccumulator >= kScrollThreshold) {

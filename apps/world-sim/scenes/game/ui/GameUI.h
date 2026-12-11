@@ -144,7 +144,6 @@ namespace world_sim {
 
 		void			   showColonistDetails(ecs::EntityID colonistId);
 		void			   hideColonistDetails();
-		[[nodiscard]] bool isColonistDetailsVisible() const;
 		void			   showCraftingDialog(ecs::EntityID stationId, const std::string& stationDefName);
 		void			   hideCraftingDialog();
 		[[nodiscard]] bool isCraftingDialogVisible() const;
@@ -153,7 +152,6 @@ namespace world_sim {
 		[[nodiscard]] bool isStorageConfigVisible() const;
 		void			   showPauseMenu();
 		[[nodiscard]] bool isPauseMenuVisible() const;
-		[[nodiscard]] bool isGlobalTaskListExpanded() const;
 		void			   toggleDecisionInspector();
 
 	  private:

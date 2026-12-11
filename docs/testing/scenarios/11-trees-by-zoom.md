@@ -1,7 +1,7 @@
 # Scenario 11: trees by zoom
 
 **Status:** draft  
-**Last verified:** 2026-11-13, step 2 with reveal on; 2026-11-11, steps 1 to 3, 5 to 8 and 11; step 4 by camera calls, step 9 not driven
+**Last verified:** 2026-11-13, step 2 with reveal on; 2026-11-11, steps 1 to 3, 5 to 8 and 10; step 4 by camera calls, step 9 not driven
 
 Trees draw at every zoom step from the detail level that fits it, never vanish while the camera moves, sort against colonists, select, and drop wood. Spec: [tree-variety.md](../../technical/asset-system/tree-variety.md).
 
@@ -20,5 +20,4 @@ Build `world-sim` (RelWithDebInfo), launch it with `--background --no-settings` 
 7. Click a crown (not the trunk; `/api/input` takes the window's logical pixels, which on Windows are screenshot pixels): that tree alone is selected, with one outline around it and none on its neighbours.
 8. Teleport Bob back to where he starts (`...teleport?colonist=<BID>&to=-29.8,-17.8`) and look at it at zoom 1.5 (`...camera&x=-29.8&y=-17.8&zoom=1.5`): the ground around him is a clearing, no trunk within a few meters (`/api/dev/flora?rect=-33,-21,-26,-14` answers `trees` 0).
 9. Give Bob an axe (`curl.exe "http://127.0.0.1:8081/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=hands"`) and let him work: when a tree falls it is gone, a wood heap lies where it stood, and `what=colonists` shows Wood in his `hands`.
-10. Open the TASKS list on the right, then click Bob and his panel's eye button so the dossier opens too: the wheel over the world beside them still zooms, and over either of them it doesn't.
-11. `curl.exe "http://127.0.0.1:8081/api/control?action=exit"`.
+10. `curl.exe "http://127.0.0.1:8081/api/control?action=exit"`.
