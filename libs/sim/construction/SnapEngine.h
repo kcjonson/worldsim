@@ -303,18 +303,20 @@ namespace construction {
 		// band (nearer the edge than its inset line, or past it with the wall's band meeting a
 		// wall flush along that edge; on the edge hit's own foundation, else the one the point
 		// is on, else, for a point a helper carried just off it, the one under the pointer)
-		// moves along its own line onto that inset line, so a wall along the edge meets it. An
+		// moves along its own line onto that inset line, where a wall along the edge can start
+		// or end. An
 		// edge the line runs along doesn't count. A crossing whose first line can't take it
 		// tries its second; failing both, a point in the bands of two adjoining edges goes to
 		// their inset corner, reported as a corner catch. A move is made only when the new
 		// point is on the same foundation, in no band, within the reach the sharpest allowed
 		// corner or junction needs, and ahead of the previous point by a whole segment;
-		// otherwise the point stays and the validator judges it. Then a corner catch, edge
-		// hit, or helper result within the flush safety of an inset corner becomes that
-		// corner, and one within half a wall's thickness of an existing wall vertex on the
-		// same foundation (not the previous point) becomes that vertex, as a wall endpoint.
-		// Never moved by the bands: wall endpoints, points on walls, the close onto the first
-		// point, and a raw pointer no length step moved.
+		// otherwise the point stays and the validator judges it. Then an edge hit or a helper
+		// result within the flush safety of an inset corner becomes that corner, and one of
+		// these or a corner catch within the new wall's half thickness of an existing wall
+		// vertex (a free end, a room corner, a T's junction) on the same foundation, other than
+		// the previous point, becomes that vertex, as a wall endpoint. Never moved: wall
+		// endpoints, points on walls, the close onto the first point, and a raw pointer
+		// nothing snapped.
 		[[nodiscard]] SnapResult
 		snapWall(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 cursor, const SnapInput& input) const;
 

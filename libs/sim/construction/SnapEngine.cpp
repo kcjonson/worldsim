@@ -138,6 +138,8 @@ namespace construction {
 			return hit;
 		}
 
+		constexpr double kInteriorProbeMeters = 0.01;
+
 		// Unit interior normal (meters) of ring edge `edgeIndex` (ring[i] -> ring[i+1]),
 		// pointing toward the polygon interior. The candidate left normal is flipped
 		// when a probe just off the edge midpoint lands outside the ring, so this is
@@ -154,9 +156,9 @@ namespace construction {
 			// Disambiguate the interior side exactly: a 10 mm probe off the midpoint
 			// (well within any legal foundation, min spacing 0.5 m) that lands outside
 			// means we picked the exterior normal, so flip.
-			const Vec2d	 middle = start + run * 0.5;
-			const double probe = 0.01;
-			if (geometry::pointInPolygon(geometry::quantize(toVec2(middle + normal * probe)), ring) == geometry::PointInPolygon::Outside) {
+			const Vec2d middle = start + run * 0.5;
+			if (geometry::pointInPolygon(geometry::quantize(toVec2(middle + normal * kInteriorProbeMeters)), ring) ==
+				geometry::PointInPolygon::Outside) {
 				normal = normal * -1.0;
 			}
 			return normal;
@@ -265,10 +267,11 @@ namespace construction {
 
 		// Where a wall's end blocks a wall flush along a foundation edge, whose centre line is the edge's
 		// inset line between its two inset corners. Nearer the edge than that line (within it of any part
-		// of the edge), the end's band hangs over the edge or leaves a stub the flush wall crosses. Past
-		// the line, if the wall's band meets the flush wall's band without the end being on its centre line,
-		// the validator refuses whichever comes second as overlapping. On the inset line, the flush wall
-		// meets it at a junction. Either of the first two is the edge's band.
+		// of the edge, or past the edge's end where the wall's band meets the flush wall's), the end's band
+		// hangs over the edge or leaves a stub the flush wall crosses. Past the line, if the wall's band
+		// meets the flush wall's band without the end being on its centre line, the validator refuses
+		// whichever comes second as overlapping. Either is the edge's band. On the inset line, the end is
+		// where a wall along that edge can start or end.
 		struct EdgeBands {
 			const geometry::Ring* ring = nullptr;
 			std::int64_t		  halfThicknessMm = 0;
@@ -301,9 +304,17 @@ namespace construction {
 				const Vec2d	 normal = inwardNormalOf(edge);
 				const double offset = snap_guides::dot(point - from, normal);
 				if (offset < inset - kFlushSlackTowardEdgeMeters) {
-					return snap_guides::distanceToSegment(point, from, end(edge)) < inset - kFlushSlackTowardEdgeMeters;
-				}
-				if (offset <= inset + kFlushSlackInwardMeters) {
+					if (snap_guides::distanceToSegment(point, from, end(edge)) < inset - kFlushSlackTowardEdgeMeters) {
+						return true;
+					}
+					// Past the edge's end at a reflex corner the flush wall still runs on to its inset corner, so
+					// a point there is judged by the overlap below.
+					const Vec2d	 run = end(edge) - from;
+					const double along = snap_guides::dot(point - from, run);
+					if (along >= 0.0 && along <= snap_guides::dot(run, run)) {
+						return false;
+					}
+				} else if (offset <= inset + kFlushSlackInwardMeters) {
 					return false;
 				}
 				const Vec2d		  wallStart = previous && *previous != point ? *previous : point + normal;
@@ -527,26 +538,34 @@ namespace construction {
 			if (!banded) {
 				return result;
 			}
-			const EdgeBands&  bands = banded->bands;
-			const Vec2d		  point = toVec2d(result.point);
-			const double	  catchMeters = static_cast<double>(snap_guides::kFlushInsetSafetyMm) / static_cast<double>(geometry::kMillimetersPerMeter);
+			const EdgeBands& bands = banded->bands;
+			const Vec2d		 point = toVec2d(result.point);
+			const double	 catchMeters = static_cast<double>(snap_guides::kFlushInsetSafetyMm) / static_cast<double>(geometry::kMillimetersPerMeter);
+			// An inset corner lies inset / sin(a / 2) = sqrt(reach^2 + inset^2) from its ring vertex at the
+			// sharpest corner a foundation may have, a; the millimetre covers its rounding.
+			const double cornerFromVertex = std::sqrt(bands.reach * bands.reach + bands.inset * bands.inset) + catchMeters + 0.001;
 			for (std::size_t vertex = 0; vertex < bands.ring->size(); ++vertex) {
+				if (snap_guides::distanceBetween(meters((*bands.ring)[vertex]), point) > cornerFromVertex) {
+					continue;
+				}
 				const Vec2d corner = bands.insetCorner(vertex);
 				if (snap_guides::distanceBetween(corner, point) > catchMeters) {
 					continue;
 				}
-				result.point = toVec2(corner);
-				for (std::size_t guide = 0; guide < result.guideCount; ++guide) {
-					result.guides[guide].to = result.point;
+				if (corner == point) {
+					return result;
 				}
-				return result;
+				SnapResult moved = slidResult(result, corner, 0);
+				moved.footPoint.reset();
+				return moved;
 			}
 			return result;
 		}
 
-		// A wall end within half a thickness of an existing wall end on the same foundation, and not on it,
-		// can't be meant: its band overlaps that wall's, or the two leave a gap narrower than half a wall
-		// between them. So it goes onto that wall end. The previous point is never the one.
+		// A wall end within the new wall's half thickness of an existing wall vertex (a free end, a room
+		// corner, a T's junction) on the same foundation, and not on it, can't be meant: its band overlaps
+		// that wall's, or the two leave a gap narrower than half a wall between them. So it goes onto that
+		// vertex. The previous point is never the one.
 		SnapResult ontoNearbyWallEnd(const ConstructionWorld& world, SnapResult result, const BandLimits& limits) {
 			if (limits.halfThicknessMm <= 0) {
 				return result;
@@ -580,7 +599,7 @@ namespace construction {
 		}
 
 		// Last for any point the edge, guide, angle, or length rules gave: onto the inset corner it is on,
-		// then onto the wall end it is beside.
+		// then onto the wall vertex it is beside.
 		SnapResult settle(const ConstructionWorld& world, SnapResult result, const BandLimits& limits) {
 			return ontoNearbyWallEnd(world, ontoInsetCorner(world, result, limits), limits);
 		}
@@ -1053,12 +1072,12 @@ namespace construction {
 			// and the foot it squared from then mark nothing, so they go.
 			BandLimits onCaughtFoundation = slideLimits;
 			onCaughtFoundation.foundation = edge->foundation;
-			SnapResult slid = keepOutOfEdgeBands(*world_, hit, edgeEnd - edgeStart, onCaughtFoundation);
+			SnapResult slid = settle(*world_, keepOutOfEdgeBands(*world_, hit, edgeEnd - edgeStart, onCaughtFoundation), onCaughtFoundation);
 			if (slid.point != hit.point) {
 				slid.guideCount = 0;
 				slid.footPoint.reset();
 			}
-			return settle(*world_, slid, onCaughtFoundation);
+			return slid;
 		}
 
 		// A wall's guide point is NOT inset for outer-face-flush: it lines up with a
@@ -1074,6 +1093,11 @@ namespace construction {
 		if (onPointedFoundation.foundation == kInvalidFoundation) {
 			onPointedFoundation.foundation = world_->foundationAt(geometry::quantize(cursor));
 		}
-		return settle(*world_, keepOutOfEdgeBands(*world_, helped, helperSlideDirection(helped), onPointedFoundation), onPointedFoundation);
+		const SnapResult kept = keepOutOfEdgeBands(*world_, helped, helperSlideDirection(helped), onPointedFoundation);
+		// A raw pointer nothing snapped, Alt's included, stays where it is.
+		if (helped.kind == SnapKind::None && helped.lengthSnap == LengthSnapKind::None) {
+			return kept;
+		}
+		return settle(*world_, kept, onPointedFoundation);
 	}
 } // namespace construction

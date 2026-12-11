@@ -1203,22 +1203,32 @@ TEST_F(WallRoomDrawing, ClosesOnARotatedRectangle) {
 	}
 }
 
-// Beside an L's reflex corner, a wall coming in at 45 degrees whose end is clear of both edges' inset
-// lines, but whose body crosses the end of the wall flush along one of them. The end moves, and both
-// flush walls can then be placed.
+// Beside an L's reflex corner: a wall coming in at 45 degrees whose end is clear of both edges' inset
+// lines, but whose body crosses the end of the wall flush along one of them; a rounded 3.9 m along one
+// edge's inset line, ending 2 mm past the other edge's line, where the flush wall along it runs on past
+// the raw corner; and a rounded 1.5 m ending in that pocket between both edges' ends. Each end moves
+// and is placed, and the walls flush along both edges can then be placed too.
 TEST_F(WallRoomDrawing, WallEndBesideAReflexCornerClearsBothFlushWalls) {
-	snap_test::SnapWorld built;
-	const FoundationId	 host = built.addFoundation({{-4.0, 0.0}, {0.0, 0.0}, {0.0, -4.0}, {4.0, -4.0}, {4.0, 4.0}, {-4.0, 4.0}});
-	const Vec2			 start{-1.221F, 1.606F};
-	const Vec2			 pointer{0.1927F, 0.192F};
-	const SnapResult	 result =
-		SnapEngine(assets::snappingAtScale(defaults(), 160.0F), built.world).snapWall({start}, pointer, aidsFor(DrawingAids{.angleSteps = true}));
-	EXPECT_GT(dist(result.point, pointer), 0.01F) << result.point.x << ", " << result.point.y;
-	ASSERT_FALSE(refusal(built.world, {start}, result.point, host, true));
-
-	const std::vector<Vec2> corners = insetCorners(built.world, host);
-	EXPECT_FALSE(refusal(built.world, {corners[0]}, corners[1], host, false));
-	EXPECT_FALSE(refusal(built.world, {corners[1]}, corners[2], host, false));
+	const SnappingConfig snapping = assets::snappingAtScale(defaults(), 160.0F);
+	const auto			 drawTo = [&](Vec2 start, Vec2 pointer, const DrawingAids& aids, const std::string& label) {
+		  snap_test::SnapWorld built;
+		  const FoundationId   host = built.addFoundation({{-4.0, 0.0}, {0.0, 0.0}, {0.0, -4.0}, {4.0, -4.0}, {4.0, 4.0}, {-4.0, 4.0}});
+		  const std::vector<Vec2> corners = insetCorners(built.world, host);
+		  if (start.x == 0.0F && start.y == 0.0F) {
+			  start = corners[0];
+		  }
+		  const SnapResult result = SnapEngine(snapping, built.world).snapWall({start}, pointer, aidsFor(aids));
+		  EXPECT_GT(dist(result.point, pointer), 0.003F) << label << ": " << result.point.x << ", " << result.point.y;
+		  ASSERT_FALSE(refusal(built.world, {start}, result.point, host, true)) << label;
+		  // A wall drawn along an edge is that edge's flush wall.
+		  if (start != corners[0] || result.point != corners[1]) {
+			  EXPECT_FALSE(refusal(built.world, {corners[0]}, corners[1], host, false)) << label << ": the flush wall along the top-left edge";
+		  }
+		  EXPECT_FALSE(refusal(built.world, {corners[1]}, corners[2], host, false)) << label << ": the flush wall along the inner edge";
+	};
+	drawTo({-1.221F, 1.606F}, {0.1927F, 0.192F}, DrawingAids{.angleSteps = true}, "45 degrees");
+	drawTo({}, {0.03F, 0.11F}, kAngleAndRounding, "3.9 m along the inset line");
+	drawTo({0.016F, 1.579F}, {0.098F, 0.081F}, DrawingAids{.roundLengths = true}, "1.5 m into the pocket");
 }
 
 // Two rotated rooms beside a pentagon with a wall on it, copied to places across the map: three walls

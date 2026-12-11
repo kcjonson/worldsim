@@ -5,14 +5,15 @@
 // and on a shared generating node, a tie at equal distance, the previous edge's guides,
 // the nearby direction limit, squaring, and the wall tool's inset corners, under both
 // priority rules. Each asserts the point and every guide. Expected values are the
-// prototype's outputs. Inputs that sat within a hair of a boundary were moved 1e-3 degrees
+// prototype's outputs, except in two cases below. Inputs that sat within a hair of a boundary were moved 1e-3 degrees
 // or 1e-4 m off it, so they test the rule and not the last bits of the arithmetic. The
 // corner limit never decided a random input; SnapGuides.GuideCornerLimit pins it. In the
 // shared-corner tie two edges meeting at the corner nearest the cursor are exactly as near;
 // the prototype breaks the tie by rounding (1e-16 m) and the port by ring order, as D12
 // states, so that expectation is the port's. The wall tool's inset corners are the port's
-// too: the prototype kept the unrounded miter, the port the millimetre point a wall ends on,
-// which moves a guide from one by up to 0.71 mm.
+// too: the prototype kept the unrounded miter, the port the millimetre point a wall ends on.
+// That moves the guide from one in "crossing at the radius (13228)" by 0.27 mm, and in "nearby
+// direction limit (12768)" the guide from one by 0.49 mm and the point by 0.88 mm.
 
 #include "SnapEngine.h"
 #include "SnapTestFixtures.h"
