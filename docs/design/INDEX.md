@@ -89,7 +89,7 @@ World mechanics, rooms, resources, and entity interactions.
 | [Wetness](./game-systems/world/wetness.md) | Rain, wet clothes, drying |
 | [Roofs](./game-systems/world/roofs.md) | Which spaces are indoors, open-air enclosures |
 | [Rotatable Placed Items](./game-systems/world/rotatable-placed-items.md) | Furniture and stations that turn to any angle and show their height: parts, the art contract, use areas and clearance, placing with turn snapping |
-| [Wall Look](./game-systems/world/wall-look.md) | How built walls show their height: the cap, base, and faces, the three views, light and shadows, draw order, joins, and doors and windows |
+| [Wall Look](./game-systems/world/wall-look.md) | How built walls show their height: the cap, base, and faces, the three views, light and shadows, draw order, joins, and doors and windows; blueprints as wireframes of the finished object; and foundations as a one-step slab with their own floor colour and floorboards |
 | [Farming](./game-systems/world/farming.md) | Fields drawn by rectangle, freeform, or paint; crops as stands yielding by mass; environment-driven growth; seeds and the seed bootstrap; tending, weeds, water; per-field rotation scheduler |
 | [Soil](./game-systems/world/soil.md) | How well ground grows plants, as five physical values (Grain, Organics, Acidity, Fertility, Stoniness): what sets them, what farming changes, how farming and wild plant placement read them |
 | [Weather](./game-systems/world/weather.md) | Daily temperature, rain, frost, heat waves, and dry spells at a place and date, from climate normals plus variation; expected versus actual |
