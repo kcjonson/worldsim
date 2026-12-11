@@ -15,6 +15,11 @@
 
 namespace assets {
 
+	namespace {
+		constexpr std::size_t kMinimumToneAnchors = 2;
+		constexpr std::size_t kMaximumToneAnchors = 16;
+	} // namespace
+
 	float ViewConfig::outlineHalfWidthMeters() const {
 		return std::max(outlineWidthMeters, outlineTopWidthMeters) * 0.5F;
 	}
@@ -66,10 +71,33 @@ namespace assets {
 		// Every key is bounded above as well as below, so a slip of a digit is refused rather than drawn.
 		read.heightRatio = child("heightRatio", 0.0F, false, 2.0F, "above 0 and at most 2");
 		read.lightAzimuthDegrees = attribute("light", "azimuthDegrees", 0.0F, true, 360.0F, "from 0 to 360");
-		read.lightElevationDegrees = attribute("light", "elevationDegrees", 0.0F, true, 90.0F, "from 0 to 90");
-		read.ambient = attribute("sideShading", "ambient", 0.0F, true, 2.0F, "from 0 to 2");
-		read.diffuse = attribute("sideShading", "diffuse", 0.0F, true, 2.0F, "from 0 to 2");
-		read.wrap = attribute("sideShading", "wrap", 0.0F, true, 1.0F, "from 0 to 1");
+		read.toneReferenceAzimuthDegrees = attribute("faceTone", "referenceAzimuthDegrees", 0.0F, true, 360.0F, "from 0 to 360");
+		std::vector<std::string> anchorProblems;
+		const pugi::xml_node	 faceTone = root.child("faceTone");
+		for (const pugi::xml_node anchor : faceTone.children("anchor")) {
+			const std::string label = "<faceTone> anchor " + std::to_string(read.toneAnchors.size() + 1);
+			const float		  bearing = reader.labeledNumber(label, anchor, "bearingDegrees");
+			const float		  tone = reader.labeledNumber(label, anchor, "tone");
+			if (!std::isnan(bearing)) {
+				const bool afterPrevious = read.toneAnchors.empty() || std::isnan(read.toneAnchors.back().bearingDegrees) ||
+										   bearing > read.toneAnchors.back().bearingDegrees;
+				if (bearing < 0.0F || bearing > 360.0F) {
+					reader.refuseAttribute(label, anchor, "bearingDegrees", "from 0 to 360");
+				} else if (!afterPrevious) {
+					reader.refuseAttribute(label, anchor, "bearingDegrees", "above the anchor before it");
+				}
+			}
+			if (!std::isnan(tone) && (tone < 0.0F || tone > 1.0F)) {
+				reader.refuseAttribute(label, anchor, "tone", "from 0 to 1");
+			}
+			read.toneAnchors.push_back({.bearingDegrees = bearing, .tone = tone});
+		}
+		if (faceTone && (read.toneAnchors.size() < kMinimumToneAnchors || read.toneAnchors.size() > kMaximumToneAnchors)) {
+			anchorProblems.push_back(
+				source + ": <faceTone> must have " + std::to_string(kMinimumToneAnchors) + " to " + std::to_string(kMaximumToneAnchors) +
+				" <anchor> elements, has " + std::to_string(read.toneAnchors.size())
+			);
+		}
 		read.outlineColor = color("partOutline", "color");
 		read.outlineWidthMeters = attribute("partOutline", "widthMeters", 0.0F, false, 0.5F, "above 0 and at most 0.5");
 		read.outlineTopColor = color("partOutline", "topColor");
@@ -84,15 +112,20 @@ namespace assets {
 		read.depthStripMergeMeters = child("depthStripMergeMeters", 0.0F, true, 1.0F, "from 0 to 1");
 
 		out.problems = reader.takeProblems();
+		out.problems.insert(out.problems.end(), anchorProblems.begin(), anchorProblems.end());
 		// A misspelt key would otherwise be read as missing at best, or pass unread beside a valid one.
 		onlyAttributes(root, {}, "<WorldView>", source, out.problems);
 		onlyChildren(
 			root,
-			{"heightRatio", "light", "sideShading", "partOutline", "drawings", "depthStripWidthMeters", "depthStripRiseMeters", "depthStripMergeMeters"},
+			{"heightRatio", "light", "faceTone", "partOutline", "drawings", "depthStripWidthMeters", "depthStripRiseMeters", "depthStripMergeMeters"},
 			"<WorldView>", source, out.problems
 		);
-		onlyAttributes(root.child("light"), {"azimuthDegrees", "elevationDegrees"}, "<light>", source, out.problems);
-		onlyAttributes(root.child("sideShading"), {"ambient", "diffuse", "wrap"}, "<sideShading>", source, out.problems);
+		onlyAttributes(root.child("light"), {"azimuthDegrees"}, "<light>", source, out.problems);
+		onlyAttributes(faceTone, {"referenceAzimuthDegrees"}, "<faceTone>", source, out.problems);
+		onlyChildren(faceTone, {"anchor"}, "<faceTone>", source, out.problems);
+		for (const pugi::xml_node anchor : faceTone.children("anchor")) {
+			onlyAttributes(anchor, {"bearingDegrees", "tone"}, "<faceTone> <anchor>", source, out.problems);
+		}
 		onlyAttributes(root.child("partOutline"), {"color", "widthMeters", "topColor", "topWidthMeters", "topOpacity"}, "<partOutline>", source, out.problems);
 		onlyAttributes(
 			root.child("drawings"), {"aspectTolerance", "curveToleranceMeters", "overflowMeters", "faceDetailMinWidthMeters"}, "<drawings>", source,
@@ -126,10 +159,10 @@ namespace assets {
 		};
 		number("heightRatio", &ViewConfig::heightRatio, kTakenLive);
 		number("light azimuthDegrees", &ViewConfig::lightAzimuthDegrees, kTakenLive);
-		number("light elevationDegrees", &ViewConfig::lightElevationDegrees, kTakenLive);
-		number("sideShading ambient", &ViewConfig::ambient, kTakenLive);
-		number("sideShading diffuse", &ViewConfig::diffuse, kTakenLive);
-		number("sideShading wrap", &ViewConfig::wrap, kTakenLive);
+		number("faceTone referenceAzimuthDegrees", &ViewConfig::toneReferenceAzimuthDegrees, kTakenLive);
+		if (from.toneAnchors != to.toneAnchors) {
+			found.push_back({.key = "faceTone anchor"});
+		}
 		rgb("partOutline color", &ViewConfig::outlineColor);
 		// The outline's half width is where depth strip bands start and end (section 6.7).
 		number("partOutline widthMeters", &ViewConfig::outlineWidthMeters, kCutsStrips);
