@@ -125,7 +125,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         placed.rotation = 0.0F;  // Dynamic entities don't rotate - use FacingDirection for sprites
         placed.scale = appearance.scale;
         placed.colorTint = appearance.colorTint;
-        placed.anchorY = worldview::dynamicAnchorY(assetRegistry.getDefinition(defName), placed.traits.ageClass, bounds, placed.position.y, placed.scale);
+        placed.anchorY = worldview::dynamicDrawKey(assetRegistry, defName, templateRecord, placed.traits.ageClass, placed.position.y, placed.scale);
 
         // Walk animation: advance this entity's phase from its movement speed and evaluate its
         // motion clip into per-part transforms (aligned to the template's MeshParts). Only entities
