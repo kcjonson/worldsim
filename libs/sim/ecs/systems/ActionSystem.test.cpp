@@ -321,7 +321,7 @@ TEST(ActionFactoryTest, SleepActionCreation) {
 	// The sleep's row, scaled by the place's quality
 	ASSERT_EQ(action.values->effects.size(), 1U);
 	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed(NeedType::Energy));
-	EXPECT_FLOAT_EQ(restoredAmount(restoreRowOf(action, 0), action.context), 30.0F); // 60% * 0.5 quality
+	EXPECT_FLOAT_EQ(restoredAmount(restoreRowOf(action, 0), action.context), 50.0F); // 100% * 0.5 quality
 }
 
 TEST(ActionFactoryTest, ToiletActionCreation_PeeOnly) {
@@ -797,21 +797,21 @@ TEST_F(ActionSystemTest, SleepRestorationAffectedByQuality) {
 	world->update(480.0F);
 
 	auto* needs = world->getComponent<NeedsComponent>(colonist);
-	// Ground sleep restores 30% (60 * 0.5 quality)
-	EXPECT_FLOAT_EQ(needs->get(NeedType::Energy).value, 70.0F); // 40 + 30
+	// Ground sleep restores 50% (100 * 0.5 quality)
+	EXPECT_FLOAT_EQ(needs->get(NeedType::Energy).value, 90.0F); // 40 + 50
 
-	// On a sleeping spot (55) the same sleep restores 33, and in a bed (70) 42: 60 at the place's quality.
+	// On a sleeping spot (55) the same sleep restores 55, and in a bed (70) 70: 100 at the place's quality.
 	setupArrivedOnChain(colonist, "human/sleep", NeedType::Energy, bedWhereHeStands(colonist, "SleepingSpot"));
 	setNeedValue(colonist, NeedType::Energy, 20.0F);
 	world->update(0.1F);
 	world->update(480.0F);
-	EXPECT_NEAR(needs->get(NeedType::Energy).value, 53.0F, 1e-4F); // 20 + 33
+	EXPECT_NEAR(needs->get(NeedType::Energy).value, 75.0F, 1e-4F); // 20 + 55
 
 	setupArrivedOnChain(colonist, "human/sleep", NeedType::Energy, bedWhereHeStands(colonist));
 	setNeedValue(colonist, NeedType::Energy, 20.0F);
 	world->update(0.1F);
 	world->update(480.0F);
-	EXPECT_NEAR(needs->get(NeedType::Energy).value, 62.0F, 1e-4F); // 20 + 42
+	EXPECT_NEAR(needs->get(NeedType::Energy).value, 90.0F, 1e-4F); // 20 + 70
 }
 
 // The relief for both, Bladder at 20 and Digestion at 25: both relieved, 5 s, a pile where he stands. The bowels alone,

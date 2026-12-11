@@ -478,7 +478,10 @@ A need moves in one of two ways, and an entry gives exactly one:
   logs once that it is unanswered.
 
 A drain may carry rate rows, each a multiplier with one `when`, all that apply multiplying together:
-`<rate when="current_task(work)" multiply="1.5"/>`. Anything else that moves a level is an action's
+`<rate when="current_task(work)" multiply="1.5"/>`. The decay asks each row's condition of the creature
+every tick, and a row whose condition is false or Unknown does not apply. The human's energy holds while
+he sleeps, `<rate when="asleep" multiply="0"/>`, where `asleep` is true while the action he is doing is an
+`asleep` one; his other needs drain on. Anything else that moves a level is an action's
 effect (drinking fills the bladder) or a chain's `<need>` step.
 
 ### Levels and rungs
@@ -598,7 +601,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 <!-- human/sleeping.xml: human/sleeping -->
 <behavior id="sleeping" label="Sleeping">
   <need id="energy" label="Energy" seek="30" urgent="20" critical="10">
-    <drains perGameMinute="0.05"/>
+    <drains perGameMinute="0.05"><rate when="asleep" multiply="0"/></drains>
     <satisfiedBy chain="sleep"/>
   </need>
   <chain id="sleep">
@@ -613,7 +616,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <weigh fact="distance" by="-1"/>
   </query>
   <action id="sleep" label="Sleep" seconds="480" hands="any" interruptable="true" asleep="true">
-    <restore need="energy" amount="60" scaleBy="sleep_quality"/>
+    <restore need="energy" amount="100" scaleBy="sleep_quality"/>
   </action>
 </behavior>
 
@@ -2903,7 +2906,6 @@ Rules from the first build of the need entries:
 
 - 2026-11-29: A colonist's needs are built from the human's entries: levels, drain, and mood cost, with no value in code.
 - 2026-11-29: A behavior may hold a need and nothing else; `human/temperature` holds Temperature, and `human/enjoying_nature` holds Recreation.
-- 2026-11-29: A drain's rate rows are not evaluated yet; a creature with one is a load error naming the need.
 - 2026-11-29: A creature with no mood takes no mood cost from any need.
 - 2026-11-29: A thought source names a need by its id, and one naming none of the sim's needs is a load error.
 - 2026-11-29: A `<Needs>` file in a creature folder is a load error, like any root the folder does not hold.
@@ -3160,6 +3162,8 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-11: `affinity(behavior)` reads the baseline before the roll first sees him.
 - 2026-12-11: A colonist's affinity is his baseline, worked out from his attributes and traits at each read, with the learned part `MoodTendencies` keeps; `<affinity attribute from to add>` and `<affinity trait>` replace the condition rows `<affinity when add>` asked once at creation; a trait shifts by `traitShift` (0.5), the shifts add, the baseline is held at `baselineMost` (1.5), and drift returns to the baseline (owner's answers).
 - 2026-12-11: A colonist under direct control rolls as any other, and an episode picked for him releases control and tells the scene through the decision's control-taken callback (owner's answer).
+- 2026-12-11: Energy does not drain while a colonist sleeps, and a sleep restores 100 at the place's `sleep_quality` (a Straw Bed 70, the ground 50); his other needs drain on (owner's answer).
+- 2026-12-11: A drain's rate rows are evaluated by the decay each tick, compiled with the other row conditions; the `asleep` term is true while the action he is doing is an `asleep` one, and false while he does none.
 
 Choices made in writing this document, not put to the owner:
 

@@ -88,7 +88,7 @@ Each action is an entry in `assets/config/actions/`, and its `hands` says whethe
   </action>
 
   <action id="Sleep" seconds="480" hands="any" interruptable="true" pays="along" curve="2">
-    <restore need="energy" amount="60" scaleBy="sleep_quality"/>
+    <restore need="energy" amount="100" scaleBy="sleep_quality"/>
   </action>
 </actions>
 ```

@@ -53,7 +53,7 @@ Clean vs dirty water affects health. **Drinking accelerates bladder need** (biol
 | Failure Effect | Collapse where standing |
 | Fulfilled By | Sleeping (Sleepable capability) |
 
-A sleep lasts 8 game hours. Sleep quality affects recovery rate. Better sleeping spots = faster recovery + mood bonus.
+A sleep lasts 8 game hours. Energy doesn't fall while a colonist is asleep, though hunger, thirst, and bladder keep falling; he wakes with 100 Energy times the place's sleep quality added, so a night on a Straw Bed restores 70, on a Sleeping Spot 55, and on the ground 50. Better sleeping spots = more recovery + mood bonus.
 
 ### Bladder / Poop
 

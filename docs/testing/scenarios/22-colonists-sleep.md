@@ -33,9 +33,9 @@ point `(x, y)`; read that, not the arrow or the `(tier N, score N)` part before 
 3. Resume (`/api/control?action=resume`): Bob's `action` turns `human/sleep`, at once or when the action he was in ends (a fresh Bob is often mid-`Harvest`, which a need that isn't critical doesn't interrupt).
 4. Read the log: an `[AI]` line for Bob reads "Energy at 24% (using ground)" or "Energy at 25% (using ground)", and its final `(x, y)` is his own position.
 5. Read the log again: an `[Action]` line reads "Started human/sleep action (480.0s duration)".
-6. Set `time?speed=3`. Read Bob about 20 s after that line: `action` still `human/sleep`, `x, y` unchanged, `needs.energy` still about 25.
-7. Read the log once the 480 s are up (about 48 s at speed 3): "Completed human/sleep action (restored 30.0%)".
-8. Set `time?speed=1`. Read Bob: `action` is not `human/sleep` and `needs.energy` is about 55.
+6. Set `time?speed=3`. Read Bob about 20 s after that line: `action` still `human/sleep`, `x, y` unchanged, `needs.energy` still about 25 (it does not fall while he sleeps), and `needs.hunger` lower than before the sleep.
+7. Read the log once the 480 s are up (about 48 s at speed 3): "Completed human/sleep action (restored 50.0%)".
+8. Set `time?speed=1`. Read Bob: `action` is not `human/sleep` and `needs.energy` is about 75.
 9. Straight away read Bob's `thoughts.recent` (it holds only the 5 newest): newer than step 1's id are a `getting_tired`, then exactly one `slept_on_ground`.
 10. Read `thoughts.held`: it holds `slept_on_ground`.
 11. Set Bob's Energy to 25 again and read until his `action` is `human/sleep`; note his `needs.energy`.
@@ -65,14 +65,14 @@ Fresh launch. Note Bob's position as `BX, BY`, and pick spots with `/api/dev/gro
 30. Teleport Bob to stand 2 m from the bed's front (`/api/dev/teleport?colonist=<id>&to=<x>,<y>`).
 31. Set his Energy to 25: his task's `workTarget` is the bed's position.
 32. Read Bob: `action` is `human/sleep`, standing in the strip along the bed's front.
-33. Read the log once the 480 s are up (speed 3): "Completed human/sleep action (restored 42.0%)".
+33. Read the log once the 480 s are up (speed 3): "Completed human/sleep action (restored 70.0%)".
 34. Read Bob's `thoughts.recent`: it gains `slept_in_bed`.
 35. Teleport Bob to stand 1 m from the spot, on its far side from the bed (the bed more than 15 m farther).
 36. Set his Energy to 25: his `workTarget` is the spot.
-37. Read the log once the 480 s are up (speed 3): "Completed human/sleep action (restored 33.0%)", and no `slept_in_bed` or `slept_on_ground` is added.
+37. Read the log once the 480 s are up (speed 3): "Completed human/sleep action (restored 55.0%)", and no `slept_in_bed` or `slept_on_ground` is added.
 38. Spawn Al 60 m or more from both (`/api/dev/colonist?at=<x>,<y>&name=Al`).
 39. Set Al's Energy to 25: his task reads "(using ground)" and he sleeps where he stands.
-40. Read the log once the 480 s are up (speed 3): "Completed human/sleep action (restored 30.0%)".
+40. Read the log once the 480 s are up (speed 3): "Completed human/sleep action (restored 50.0%)".
 41. Spawn Cy 1 m from Bob, near the bed.
 42. Pause, and set Bob's Energy to 25 and Cy's Energy to 25.
 43. Resume: one of them heads for the bed and the other sleeps on the spot or the ground; they never stand in the bed's strip together.
@@ -85,14 +85,14 @@ Fresh launch. Note Bob's position as `BX, BY`, and pick spots with `/api/dev/gro
 
 ## Pass / fail
 
-**Pass:** Bob lies down where he stands, stays still for 8 game hours, gains 30 Energy at the end and not
+**Pass:** Bob lies down where he stands, stays still for 8 game hours, gains 50 Energy at the end and not
 before, records one `slept_on_ground`, and a critical thirst wakes him to drink without paying the
 sleep.
 
 From step 17: the bed is crafted, stays crated, and is set up where the player places it; the spot is there
-the moment it is placed; a sleep pays 42 in the bed, 33 on the spot, and 30 on the ground; the bed
+the moment it is placed; a sleep pays 70 in the bed, 55 on the spot, and 50 on the ground; the bed
 wins over the spot unless the spot is more than 15 m nearer; one sleeper per bed; and a colonist who
 has seen no bed, or only a crate, sleeps on the ground.
 
-**Fail:** Bob walks somewhere to sleep with no bed known; Energy rises during the sleep; the sleep
-pays a value other than 30 on the ground; critical thirst leaves him asleep; a woken sleep pays out.
+**Fail:** Bob walks somewhere to sleep with no bed known; Energy rises or falls during the sleep; the sleep
+pays a value other than 50 on the ground; critical thirst leaves him asleep; a woken sleep pays out.

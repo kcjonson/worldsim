@@ -5440,7 +5440,7 @@ namespace ecs::test {
 		EXPECT_FALSE(action->isActive()) << "the sleep never finished";
 		EXPECT_EQ(still.maxSpeed, 0.0F) << "the sleeper kept a walking velocity";
 		EXPECT_LT(still.maxDrift, 1e-4F) << "the sleeper slid away from where it lay down";
-		EXPECT_FLOAT_EQ(getNeeds(colonist)->get(NeedType::Energy).value, 50.0F) << "ground sleep restores 30, every time";
+		EXPECT_FLOAT_EQ(getNeeds(colonist)->get(NeedType::Energy).value, 70.0F) << "ground sleep restores 50, every time";
 	}
 
 	TEST_F(NeedActionInPlaceTest, ToiletStartedMidStrideLeavesBioPileUnderColonist) {
@@ -6219,7 +6219,7 @@ namespace ecs::test {
 	}
 
 	// A bed 6 m off is taken before the ground he stands on: he walks there holding it, lies down asleep, and the bed's
-	// quality, 70, pays 42 of the 60 at the end, when the bed is his no longer.
+	// quality, 70, pays 70 of the 100 at the end, when the bed is his no longer.
 	TEST_F(ReliefOnArrivalTest, ATiredColonistWalksToHisBedAndSleepsThereAtItsQuality) {
 		const auto colonist = createActingColonist(kStart);
 		rememberBed(colonist);
@@ -6237,7 +6237,7 @@ namespace ecs::test {
 		finishAction(colonist);
 		EXPECT_FALSE(getTask(colonist)->boundForSleep) << "awake once the sleep ends";
 		EXPECT_FALSE(holdsBed(colonist)) << "released when he wakes";
-		EXPECT_NEAR(need(colonist, NeedType::Energy), 62.0F, 1e-4F) << "60 at the bed's 70 of 100";
+		EXPECT_NEAR(need(colonist, NeedType::Energy), 90.0F, 1e-4F) << "100 at the bed's 70 of 100";
 		EXPECT_EQ(started, std::vector<std::string>{"human/sleep"});
 	}
 

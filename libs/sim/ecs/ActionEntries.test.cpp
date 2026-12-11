@@ -211,7 +211,7 @@ namespace ecs::test {
 		EXPECT_EQ(sleep.skill, "");
 		EXPECT_EQ(sleep.bound, ActionBound::None);
 		EXPECT_EQ(sleep.effects.size(), 1U);
-		EXPECT_EQ(describe(sleep, load.actions.needIds), std::vector<std::string>{"restore Energy 60 sleep_quality"});
+		EXPECT_EQ(describe(sleep, load.actions.needIds), std::vector<std::string>{"restore Energy 100 sleep_quality"});
 		EXPECT_EQ(primaryNeed(sleep, load.actions.needIds), NeedType::Energy);
 		EXPECT_TRUE(sleep.asleep);
 		EXPECT_EQ(sleep.label, "Sleep");
