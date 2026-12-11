@@ -85,7 +85,7 @@ Colonists act on what they know. Conditions read the colonist's and the colony's
 
 ### Affinity
 
-Each colonist holds an affinity per behavior, and a baseline it returns to. The baseline is 1.0 plus a shift from his attributes and traits, worked out from the ones he has, so it lasts as long as an attribute or trait does and changes when they change. An attribute's shift scales with the attribute: none at the middle of its range, up to +0.5 at the extreme. Low Civility raises the confrontational behaviors (Snipe, Argue, Fist fight), high Social Need raises Vent, and low Work Ethic raises Dawdle. A trait shifts the behaviors it names for as long as the colonist has it.
+Each colonist holds an affinity per behavior, and a baseline it returns to. The baseline is 1.0 plus a shift from his attributes and traits, worked out from the ones he has, so it lasts as long as an attribute or trait does and changes when they change. An attribute's shift scales with the attribute: none at the middle of its range, up to +0.5 at the extreme. Low Civility raises the confrontational behaviors (Snipe, Argue, Fist fight), high Social Need raises Vent, and low Work Ethic raises Dawdle. A trait adds a flat +0.5 to the behaviors it names, for as long as the colonist has it. Attribute and trait shifts add, and a baseline never goes above 1.5.
 
 When a behavior fires its affinity rises by 0.15, capped at 3.0. The others drift slowly back toward the colonist's baseline; the behavior most recently picked does not drift. Over a few bad weeks a colonist becomes the one who picks fights, or the one who hides in bed.
 
@@ -114,11 +114,11 @@ Each clears only once mood has climbed 5 points past where the state began, so a
 
 ### Ending and relief
 
-Every behavior has its own duration, the longest it runs, set from how long the real act takes: a vent is a conversation of minutes, a sulky walk takes hours. It also lists its own end conditions, events that stop it sooner; whichever comes first stops it. A critical need interrupts any behavior. Refusing food is the exception: hunger does not end it.
+Every behavior has its own duration, the longest it runs, set from how long the real act takes: a vent is a conversation of minutes, a sulky walk takes hours. A duration is counted from when the act begins; the walk to its target does not count. It also lists its own end conditions, events that stop it sooner; whichever comes first stops it. A critical need interrupts any behavior. Refusing food is the exception: hunger does not end it.
 
 A behavior runs its course when its chain finishes, its duration is up, or one of its own end conditions comes, and then it gives its relief. An episode interrupted gives none: a critical need taking him, a route that fails, leaving the colony. An interrupted episode is over and never resumed, and it still raises the behavior's affinity. A behavior picked that cannot start within one game hour, because he is in the middle of an action that cannot be interrupted, is over, with no relief.
 
-Every behavior also has its own cooldown, set from how long before a person would do it again. When an episode ends, however it ends, the colonist's next roll waits for that behavior's cooldown. There is no single cooldown shared by every behavior.
+Every behavior also has its own cooldown, set from how long before a person would do it again. A cooldown blocks the colonist's next episode: when an episode ends, however it ends, he cannot roll into another, of any behavior, until that behavior's cooldown is up. There is no single cooldown shared by every behavior.
 
 Relief is a timed positive thought. Its size comes from the behavior that gave it, not from the colonist's feeling about it:
 
@@ -236,7 +236,7 @@ Average mood, the number of colonists in each band, and the most common mood cau
 
 ## Behaviors
 
-"Ramp" is `rampStart / rampFull`; "any" is full at every mood. "Duration" is the longest the behavior runs, walking to its target included, and "Ends" the events that stop it sooner. "Cooldown" is how long the colonist's next roll waits once the behavior ends. Times are game time.
+"Ramp" is `rampStart / rampFull`; "any" is full at every mood. "Duration" is the longest the behavior runs, counted from when the act begins, so the walk to its target is not included; "Ends" are the events that stop it sooner. "Cooldown" is how long after the behavior ends before the colonist can have another episode. Times are game time.
 
 ### Withdrawal
 
@@ -303,6 +303,9 @@ These behaviors are part of the design and each needs a system besides mood. A b
 | Dirty hands in the food | germs |
 | Walk into the unknown | exploring |
 | Leave the colony | the walk to the map edge |
+| Arson | fire |
+| Hide someone's tool | ownership of tools |
+| Soil someone's bed | ownership of beds |
 
 ---
 
@@ -328,7 +331,7 @@ Every argument is typed: a kind or a need is a name from its declared list, a be
 
 The vocabulary is declared in data (`assets/config/conditions`): the conditions and their types, the names each takes, and the kinds `near` looks for and what memory holds them under: a capability for things, or the asset definition of a mover, such as `Human`. A mover is near when the colonist saw it within the recent-sighting window of [memory](./memory.md) and its last-seen position is within the radius. A mod adds conditions and kinds with a file of its own there.
 
-Eight sets of names are owned and closed, and no conditions file declares, extends, or opens them: kinds come from the `<Kind>` declarations, traits from the trait data in `assets/world/creatures/Human/traits.xml`, needs from the behaviors the creature includes, attributes from the sim, tasks from chain ids and the declared task groups, which list chain ids, behaviors from the loaded behaviors that hold a `<lowMood>`, by full id, mood causes from every loaded need and thought type, and queries from the loaded queries, by full id. A condition naming a need, attribute, trait, task, kind, behavior, mood cause, or query its owner lacks is a load error naming the file and the thought, feeling, or line that holds it, with the names that set takes; a mod adds one by adding it to its owner. The other sets belong to the conditions files, and any file may add names to them: resources and scarcity levels are closed, and events are open until their own definitions fill them. An open set takes any name, and one nothing answers reads Unknown and is logged once per condition. A kind declared with no capability or mover, like a condition nothing provides, reads Unknown and is logged. The folder's own files load first and then its subfolders' files in path order; a later file may add names, conditions, and kinds, and replace a kind's mapping or the night hours, each replacement logged with both files. Redeclaring a condition with the same types is accepted, and with different ones is an error naming both files.
+The sets of kinds, traits, needs, attributes, tasks, behaviors, mood causes, and queries are owned and closed, and no conditions file declares, extends, or opens them: kinds come from the `<Kind>` declarations, traits from the trait data in `assets/world/creatures/Human/traits.xml`, needs from the behaviors the creature includes, attributes from the sim, tasks from chain ids and the declared task groups, which list chain ids, behaviors from the loaded behaviors that hold a `<lowMood>`, by full id, mood causes from every loaded need and thought type, and queries from the loaded queries, by full id. A condition naming a need, attribute, trait, task, kind, behavior, mood cause, or query its owner lacks is a load error naming the file and the thought, feeling, or line that holds it, with the names that set takes; a mod adds one by adding it to its owner. The other sets belong to the conditions files, and any file may add names to them: resources and scarcity levels are closed, and events are open until their own definitions fill them. An open set takes any name, and one nothing answers reads Unknown and is logged once per condition. A kind declared with no capability or mover, like a condition nothing provides, reads Unknown and is logged. The folder's own files load first and then its subfolders' files in path order; a later file may add names, conditions, and kinds, and replace a kind's mapping or the night hours, each replacement logged with both files. Redeclaring a condition with the same types is accepted, and with different ones is an error naming both files.
 
 ## Data
 
@@ -437,13 +440,17 @@ Kevin, 2026-11-20: a colonist in an episode bumps another colonist's claim on it
 Kevin, 2026-12-11:
 
 1. Affinity at creation is a lasting baseline, not a start that fades. "its supposed to be a starting shift that lasts, its a default baseline for that colonist. this baseline will exist as long as the attribute or trait does on the colonist. in the future we'll have behavior for adding/removing attributes/traits." Affinities drift back toward the colonist's baseline, not toward 1.0. An attribute's shift is up to +0.5 at the extreme of its range and none at the middle.
-2. Every behavior has its own duration and cooldown. Asked how long after an episode before another: "depends on the episode type. they should all have a duration." On the values: "pick numbers based on how long that behavior would last in the real world. doing different things in real life obviously takes differnt amounts of time". The durations and cooldowns in the behavior tables are proposed on that rule, for him to correct.
+2. Every behavior has its own duration and cooldown. Asked how long after an episode before another: "depends on the episode type. they should all have a duration." On the values: "pick numbers based on how long that behavior would last in the real world. doing different things in real life obviously takes differnt amounts of time". Asked whether that means both a duration and a cooldown for each: "Yes, both". The durations and cooldowns in the behavior tables are set on that rule.
 3. Sanity moves the roll's line by up to 10 points either way, Volatile adds 5, and the total is held within 10.
 4. A colonist the player is directly controlling can have an episode: "Yes, it takes him from you". An order or an attempt to take control during an episode is refused with the toast "Needs a moment before taking orders".
 5. A target another colonist is using: the 2026-11-20 rule stands, the episode bumps a lower rung's claim, with no interim. "Build bumping first".
 6. Fist fight, Smash item, Vandalize structure, Dirty hands in the food, Walk into the unknown, and Leave the colony wait for the systems they need, and are not announced without them.
 7. Vent and Argue are one-sided: the target gets the thought and keeps doing what they were doing. Hoard's stash is his own pack.
 8. Refusing work and refusing food stay as written.
+9. A cooldown blocks the colonist's next episode: after any behavior he cannot roll into another episode until that behavior's cooldown is up.
+10. A duration's clock starts when the act starts; the walk to the target does not count.
+11. A trait adds a flat +0.5 to the behaviors it names; attribute and trait shifts add, and a baseline never goes above 1.5.
+12. Arson, Hide someone's tool, and Soil someone's bed are held back like the other six, waiting on fire, ownership of tools, and ownership of beds.
 
 2026-12-11, the orchestrator's readings, which Kevin may change:
 
