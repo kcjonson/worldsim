@@ -176,8 +176,8 @@ class SelectionSystem {
 	// max'd against the segment's half-thickness so a thick wall uses its own face.
 	static constexpr std::int64_t kWallPickSlopMm = 300; // 0.3 m, matches edge-snap slop
 
-	// Pick slop for loose ground piles: a click within this many meters of the pile center
-	// hits even off the sprites, so a lone small item stays clickable.
+	// Pick slop for loose ground piles and ground things (a bio pile): a click within this many meters of the
+	// center hits even off the sprites, so a lone small item stays clickable.
 	static constexpr float kPilePickSlop = 0.3F;
 
 	// Two clicks within this screen-space distance (logical px) count as the "same

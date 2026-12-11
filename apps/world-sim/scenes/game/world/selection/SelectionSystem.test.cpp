@@ -7,6 +7,7 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
@@ -37,6 +38,8 @@ namespace {
 
 	constexpr const char* kTree = "Test_SelectableTree";
 	constexpr const char* kPile = "Test_SelectablePile";
+	constexpr const char* kMarker = "Test_SelectableMarker";
+	constexpr const char* kPlain = "Test_SelectablePlain";
 
 	class SelectionVisibilityTest : public ::testing::Test {
 	  protected:
@@ -45,6 +48,14 @@ namespace {
 			tree.defName = kTree;
 			tree.capabilities.harvestable = assets::HarvestableCapability{};
 			assets::AssetRegistry::Get().registerTestDefinition(tree);
+
+			assets::AssetDefinition marker;
+			marker.defName = kMarker;
+			marker.capabilities.waste = assets::WasteCapability{};
+			assets::AssetRegistry::Get().registerTestDefinition(marker);
+			assets::AssetDefinition plain;
+			plain.defName = kPlain;
+			assets::AssetRegistry::Get().registerTestDefinition(plain);
 
 			placement = std::make_unique<assets::PlacementExecutor>(assets::AssetRegistry::Get());
 			selection = std::make_unique<world_sim::SelectionSystem>(world_sim::SelectionSystem::Args{
@@ -73,6 +84,14 @@ namespace {
 			seen.world.addComponent<ecs::Appearance>(pile, ecs::Appearance{kPile, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			seen.world.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{3});
 			return pile;
+		}
+
+		ecs::EntityID addMarker(glm::vec2 at, const char* defName = kMarker) {
+			const ecs::EntityID thing = seen.world.createEntity();
+			seen.world.addComponent<ecs::Position>(thing, ecs::Position{at});
+			seen.world.addComponent<ecs::Rotation>(thing, ecs::Rotation{});
+			seen.world.addComponent<ecs::Appearance>(thing, ecs::Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			return thing;
 		}
 
 		void placeTrees(const std::vector<glm::vec2>& positions) {
@@ -126,17 +145,8 @@ TEST_F(SelectionVisibilityTest, PilePlacedThingAndFoundationAreSelectableOnlyWhe
 	EXPECT_TRUE(selected<world_sim::NoSelection>());
 }
 
+// A drawn thing (position, rotation, appearance) whose def has a capability and which holds no stack is a ground thing.
 TEST_F(SelectionVisibilityTest, ThingWithCapabilityAndNoStackIsSelectableWhereSeen) {
-	assets::AssetDefinition marker;
-	marker.defName = "Test_SelectableMarker";
-	marker.capabilities.waste = assets::WasteCapability{};
-	assets::AssetRegistry::Get().registerTestDefinition(marker);
-	const auto addMarker = [this](glm::vec2 at) {
-		const ecs::EntityID marker = seen.world.createEntity();
-		seen.world.addComponent<ecs::Position>(marker, ecs::Position{at});
-		seen.world.addComponent<ecs::Appearance>(marker, ecs::Appearance{"Test_SelectableMarker", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-		return marker;
-	};
 	const ecs::EntityID seenMarker = addMarker(kSeenPoint);
 	addMarker(kUnseenPoint);
 	clickAt(kSeenPoint);
@@ -144,6 +154,34 @@ TEST_F(SelectionVisibilityTest, ThingWithCapabilityAndNoStackIsSelectableWhereSe
 	EXPECT_EQ(std::get<world_sim::GroundThingSelection>(selection->current()).entityId, seenMarker);
 	clickAt(kUnseenPoint);
 	EXPECT_TRUE(selected<world_sim::NoSelection>());
+}
+
+TEST_F(SelectionVisibilityTest, ThingWithoutCapabilitiesOrRotationIsNotSelectable) {
+	addMarker(kSeenPoint, kPlain);
+	clickAt(kSeenPoint);
+	EXPECT_TRUE(selected<world_sim::NoSelection>());
+	const ecs::EntityID undrawn = addMarker(kSeenPoint);
+	seen.world.removeComponent<ecs::Rotation>(undrawn);
+	clickAt(kSeenPoint);
+	EXPECT_TRUE(selected<world_sim::NoSelection>());
+}
+
+TEST_F(SelectionVisibilityTest, ThingWithAStackStaysAPile) {
+	const ecs::EntityID marker = addMarker(kSeenPoint);
+	seen.world.addComponent<ecs::ResourceStack>(marker, ecs::ResourceStack{2});
+	clickAt(kSeenPoint);
+	EXPECT_TRUE(selected<world_sim::ResourcePileSelection>());
+}
+
+TEST_F(SelectionVisibilityTest, AMoverWithACapabilityIsNotAGroundThing) {
+	const ecs::EntityID walker = addMarker(kSeenPoint);
+	seen.world.addComponent<ecs::AgentRadius>(walker, ecs::AgentRadius{});
+	clickAt(kSeenPoint);
+	EXPECT_TRUE(selected<world_sim::NoSelection>());
+	seen.world.removeComponent<ecs::AgentRadius>(walker);
+	ecs::joinColony(seen.world, walker);
+	clickAt(kSeenPoint);
+	EXPECT_FALSE(selected<world_sim::GroundThingSelection>());
 }
 
 TEST_F(SelectionVisibilityTest, MoverThatIsNotAColonistIsSelectableOnlyWhileVisible) {
@@ -228,6 +266,14 @@ namespace {
 	};
 
 } // namespace
+
+// A packaged item is furniture in its crate, whatever else it carries.
+TEST_F(SelectionPartsTest, APackagedItemStaysFurniture) {
+	const glm::vec2		at{5.0F, 5.0F};
+	const ecs::EntityID box = addBox(at, 0.0);
+	seen.world.addComponent<ecs::Packaged>(box, ecs::Packaged{});
+	EXPECT_EQ(clickAt(at), box);
+}
 
 // A turned box is clicked on its turned shape, and a click beside it selects nothing.
 TEST_F(SelectionPartsTest, ATurnedItemIsClickedOnItsTurnedShape) {
