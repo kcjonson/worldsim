@@ -51,7 +51,7 @@ At the point at the centre of the view, as one value for the whole screen:
 - The light level: the darkness of night, the light of dawn and dusk.
 - The weather drawn over the view: rain, falling snow, cloud shade, fog, wind on the drawn weather.
 - Ambient sound: night, rain, wind.
-- The HUD and the minimap: the day, the time, the day dial and the season ([The clock face](#the-clock-face)).
+- The HUD's day dial and season, and the minimap ([The clock face](#the-clock-face)). The day number and the time are the planet's one clock and read no place.
 
 The second list is presentation only: nothing in the simulation reads the centre of the view, and a plant there reads exactly what the screen shows because it asks the same function at the same place.
 
@@ -100,7 +100,7 @@ That tension, a sun on its own schedule against people who need eight hours, is 
 
 ### Sampled at the centre of the view
 
-What covers the whole screen reads the exact point at the centre of the view, as listed in [Two places it is read](#two-places-it-is-read); things in the world show their own state. Panning shows each place's own light, weather and time of day. The light, the drawn weather and the sound ease as the view moves; the time is read, not eased, so it changes as a clock does. The day number is the same everywhere.
+What covers the whole screen reads the exact point at the centre of the view, as listed in [Two places it is read](#two-places-it-is-read); things in the world show their own state. Panning shows each place's own light, weather and sun on the dial, easing as the view moves. The day number and the time are the planet's one clock and don't change with the view.
 
 The light is one value for the whole screen, from that point. Even at the widest zoom a view covers far too little of the planet for the sun to differ across it.
 
@@ -108,14 +108,16 @@ The light is one value for the whole screen, from that point. Even at the widest
 
 The colonists have no calendar, no local dates and no culture of timekeeping to inherit: all they know is how long it has been since they landed, and where the sun is. The HUD shows time their way:
 
-- **Day N**: days since landing, Day 1 the landing day. A day is one full rotation of the planet against its sun, the solar day the planet model gives. The count is the same everywhere: a colonist far from the others is on the same day as they are. "Sol" is not used; the top bar shows Day only.
-- **The time**: the colonists know when noon and midnight are, and their clock counts from them. At the centre of the view it reads real hours and minutes since local midnight, so a 40-hour day reads 00:00 to 39:59 and noon is at 20:00, and a 10-hour day reads 00:00 to 09:59. An hour on the clock is an hour of sleep or work on every planet. Midnight, not dawn, is the zero: dawn moves through the year and doesn't happen at all in a polar summer, and a zero at midnight keeps noon at half the day.
-- **A day dial** beside it, showing where the sun is: night, dawn, day, dusk, and in a polar summer or winter sun up all day or sun down all day. It reads the day at a glance on any planet, and on a long day it does what the hour number can't.
+The planet has one time zone, set by the first landing the way Greenwich sets GMT: midnight is when the sun is lowest at the first landing site's longitude, and noon when it is highest. Day and time are counted in that zone everywhere, so a colonist far from the others reads the same day and time as they do, while the sun over him may be somewhere else entirely.
+
+- **Day N**: days since landing, Day 1 the landing day, Day 2 from the first midnight after it. A day is one full rotation of the planet against its sun, the solar day the planet model gives. "Sol" is not used; the top bar shows Day only.
+- **The time**: real hours and minutes since midnight in the planet's time zone, so a 40-hour day reads 00:00 to 39:59 and noon at the first landing site is 20:00, and a 10-hour day reads 00:00 to 09:59. An hour on the clock is an hour of sleep or work on every planet. Midnight, not dawn, is the zero: dawn moves through the year and doesn't happen at all in a polar summer, and a zero at midnight keeps noon at half the day.
+- **A day dial** beside it, showing where the sun is at the centre of the view: night, dawn, day, dusk, and in a polar summer or winter sun up all day or sun down all day. It reads the day at a glance on any planet, and on a long day it does what the hour number can't.
 - **The season**, only on a planet that has them, as the [Season system](./season-system.md) names it.
 
 On a tidally locked planet the planet never turns against its sun, so there is no solar day and no midnight: Day N and the time count 24-hour days from the landing, and the dial shows the fixed sun, which differs by place.
 
-Durations shown to the player (a thought's time left, a craft's time left) are in game hours and minutes up to 48 hours, and in 24-hour days beyond, so they read the same wherever the thing is. The thought log stamps an event as "Day N, HH:MM": the day since landing, and the time by the sun where the colonist was when it happened. Events are ordered by planet time.
+Durations shown to the player (a thought's time left, a craft's time left) are in game hours and minutes up to 48 hours, and in 24-hour days beyond, so they read the same wherever the thing is. The thought log stamps an event as "Day N, HH:MM" in the planet's time zone, so stamps from colonists anywhere read and order on one clock.
 
 ## Starting time
 

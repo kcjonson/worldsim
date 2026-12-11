@@ -21,7 +21,7 @@ Wrote [Game clock](../../design/features/game-clock.md) for WOR-747 (Spec: game 
 | Where | Time of day, season and weather are local to each thing's position, so each plant gets its own: "if the player had two settlements on opposite sides of the planet, they obviously shouldn't be the same season." One planet time; screen-wide light, drawn weather and the HUD sample the centre of the view |
 | Weather's data | A function of position and time read from the planet's climate, nothing held per chunk (below) |
 
-The clock face counts from local midnight rather than dawn: the question offered "hours since dawn", but dawn moves through the year and is absent in a polar summer, and a midnight zero keeps noon at half the day. Kevin confirmed midnight. Day N is days since landing, the same everywhere, a day being one rotation against the sun: "there is no local time/date/culture. they only know time passed since landing." The time beside it counts from local midnight, since "the colonists obviously know when noon and midnight are."
+The clock face counts from local midnight rather than dawn: the question offered "hours since dawn", but dawn moves through the year and is absent in a polar summer, and a midnight zero keeps noon at half the day. Kevin confirmed midnight. Day N is days since landing, the same everywhere, a day being one rotation against the sun: "there is no local time/date/culture. they only know time passed since landing." The time beside it is in one planet-wide time zone, midnight and noon by the sun at the first landing site: "the planet will have a single time zone. gmt is essentially set by the first landing location." The dial shows the sun at the centre of the view.
 
 ### Weather from the planet, not per chunk
 
