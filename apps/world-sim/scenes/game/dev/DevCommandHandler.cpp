@@ -10,6 +10,7 @@
 #include "scenes/game/dev/GroundRefusal.h"
 #include "scenes/game/dev/PointList.h"
 #include "scenes/game/dev/SightJson.h"
+#include "scenes/game/dev/TestBase.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
@@ -86,6 +87,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cmath>
 #include <cstdlib>
 #include <iomanip>
@@ -97,6 +99,43 @@
 namespace world_sim {
 
 	namespace {
+
+		// A whole number with nothing after it; strtol alone reads "12abc" as 12.
+		std::optional<long> parseWholeNumber(const std::string& text) {
+			char*	   end = nullptr;
+			errno = 0;
+			const long value = std::strtol(text.c_str(), &end, 10);
+			const bool plain = !text.empty() && (std::isdigit(static_cast<unsigned char>(text.front())) != 0 || text.front() == '-');
+			if (!plain || end != text.c_str() + text.size() || errno == ERANGE) {
+				return std::nullopt;
+			}
+			return value;
+		}
+
+		// 'x,y' with two finite numbers and nothing else.
+		std::optional<Foundation::Vec2> parseStrictPoint(const std::string& text) {
+			const std::size_t comma = text.find(',');
+			if (comma == std::string::npos || text.find(',', comma + 1) != std::string::npos) {
+				return std::nullopt;
+			}
+			const auto number = [](const std::string& part) -> std::optional<float> {
+				if (part.empty() || std::isspace(static_cast<unsigned char>(part.front())) != 0) {
+					return std::nullopt;
+				}
+				char*		save = nullptr;
+				const float value = std::strtof(part.c_str(), &save);
+				if (save != part.c_str() + part.size() || !std::isfinite(value)) {
+					return std::nullopt;
+				}
+				return value;
+			};
+			const std::optional<float> x = number(text.substr(0, comma));
+			const std::optional<float> y = number(text.substr(comma + 1));
+			if (!x.has_value() || !y.has_value()) {
+				return std::nullopt;
+			}
+			return Foundation::Vec2{*x, *y};
+		}
 		constexpr std::size_t kFoundationLeastPoints = 3;
 		constexpr std::size_t kWallsLeastPoints = 2;
 
@@ -180,6 +219,7 @@ namespace world_sim {
 		verb("complete", &DevCommandHandler::devComplete);
 		verb("foundation", &DevCommandHandler::devFoundation, kFoundationLeastPoints);
 		verb("walls", &DevCommandHandler::devWalls, kWallsLeastPoints);
+		verb("test-base", &DevCommandHandler::devTestBase);
 		verb("opening", &DevCommandHandler::devOpening);
 		verb("craft", &DevCommandHandler::devCraft);
 		verb("tunable", &DevCommandHandler::devTunable);
@@ -1337,6 +1377,63 @@ namespace world_sim {
 			.okFields = ",\"committed\":" + std::to_string(n) + ",\"skippedOnOpening\":" + std::to_string(outcome.skippedOnOpening) +
 						",\"skippedOnRemoval\":" + std::to_string(outcome.skippedOnRemoval)
 		};
+	}
+
+	DevRefusal DevCommandHandler::devTestBase(const app::DevRequest& cmd) {
+		constexpr long kMostBuildings = 200;
+		constexpr long kBuildingsPerColonist = 4;
+		const std::optional<Foundation::Vec2> at = parseStrictPoint(param(cmd, "at"));
+		if (!at.has_value()) {
+			return refuse("test-base: at must be 'x,y', two finite numbers in world meters");
+		}
+		const std::optional<long> buildingsAsked = parseWholeNumber(param(cmd, "buildings", "12"));
+		if (!buildingsAsked.has_value() || *buildingsAsked < 1 || *buildingsAsked > kMostBuildings) {
+			return refuse("test-base: buildings must be a whole number from 1 to " + std::to_string(kMostBuildings));
+		}
+		const std::optional<long> colonistsAsked =
+			hasParam(cmd, "colonists") ? parseWholeNumber(param(cmd, "colonists")) : std::optional<long>(std::max<long>(1, *buildingsAsked / kBuildingsPerColonist));
+		if (!colonistsAsked.has_value() || *colonistsAsked < 0) {
+			return refuse("test-base: colonists must be a whole number, 0 or more");
+		}
+
+		const ecs::NavigationSystem* navigation = m_ctx.navigation;
+		const auto					 groundRefusal = [navigation](const TestBaseBuilding& building) {
+			   return foundationGroundRefusal(navigation, building.footprint);
+		};
+		const TestBaseResult result = buildTestBase(*m_ctx.drawing, *m_ctx.world, *at, static_cast<int>(*buildingsAsked), groundRefusal);
+		if (const std::string failure = testBaseFailure(result); !failure.empty()) {
+			return refuse(failure);
+		}
+
+		int	 spawned = 0;
+		auto& ai = m_ctx.world->getSystem<ecs::AIDecisionSystem>();
+		for (const TestBaseBuilding& building : result.buildings) {
+			if (spawned >= *colonistsAsked) {
+				break;
+			}
+			if (!putDownRefusal(navigation, building.doorstepOutside).empty()) {
+				continue;
+			}
+			const ecs::EntityID walker = m_ctx.spawnColonist({building.doorstepOutside.x, building.doorstepOutside.y}, "Walker " + std::to_string(spawned + 1));
+			if (walker == ecs::kInvalidEntity) {
+				continue;
+			}
+			++spawned;
+			if (!ai.issuePlayerMoveOrder(walker, {building.doorstepInside.x, building.doorstepInside.y})) {
+				LOG_WARNING(Game, "[DevAPI] test-base: walker %d has no way into its room", spawned);
+			}
+		}
+
+		LOG_INFO(
+			Game,
+			"[DevAPI] test-base: %zu building(s), %zu wall(s), %zu door(s), %d colonist(s)",
+			result.buildings.size(),
+			result.walls.size(),
+			result.doors.size(),
+			spawned
+		);
+		m_ctx.ui->pushNotification("Dev", "Test base of " + std::to_string(result.buildings.size()) + " building(s)", ui::ToastSeverity::Info);
+		return {.okFields = testBaseJson(result, spawned)};
 	}
 
 	DevRefusal DevCommandHandler::devOpening(const app::DevRequest& cmd) {

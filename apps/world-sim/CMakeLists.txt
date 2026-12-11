@@ -110,6 +110,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/GpuHoldCommand.cpp
     scenes/game/dev/GroundRefusal.cpp
     scenes/game/dev/PointList.cpp
+    scenes/game/dev/TestBase.cpp
     scenes/game/GameScene.cpp
     scenes/settings/SettingsScene.cpp
 )
@@ -176,6 +177,7 @@ if(BUILD_TESTING)
         scenes/game/dev/GroundRefusal.test.cpp
         scenes/game/dev/PointList.test.cpp
         scenes/game/dev/SightJson.test.cpp
+        scenes/game/dev/TestBase.test.cpp
         scenes/game/GameSceneEntry.test.cpp
         scenes/game/world/MoveOrderGoal.test.cpp
         scenes/game/world/WorldPointer.test.cpp

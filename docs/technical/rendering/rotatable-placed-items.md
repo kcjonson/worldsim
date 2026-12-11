@@ -48,11 +48,15 @@ Screen coordinates here are world metres in the camera's plan; the camera's scal
 <WorldView>
   <!-- Screen metres a metre of height rises. Shared by every thing with height. -->
   <heightRatio>0.35</heightRatio>
-  <!-- The one light: from where on the screen (degrees clockwise from the top of the screen)
-       and how high above the ground. Shading reads it; so does WOR-1135. -->
-  <light azimuthDegrees="315" elevationDegrees="40"/>
-  <!-- Side shading (section 7). -->
-  <sideShading ambient="0.66" diffuse="0.6" wrap="0"/>
+  <!-- The one light: from where on the screen (degrees clockwise from the top of the screen). -->
+  <light azimuthDegrees="315"/>
+  <!-- Tone of a side face by the plan bearing of its outward normal (section 7). -->
+  <faceTone referenceAzimuthDegrees="315">
+    <anchor bearingDegrees="90" tone="0.44"/>
+    <anchor bearingDegrees="135" tone="0.44"/>
+    <anchor bearingDegrees="180" tone="0.56"/>
+    <anchor bearingDegrees="270" tone="0.88"/>
+  </faceTone>
   <!-- Part outlines, metres. -->
   <partOutline color="#33241A" widthMeters="0.03" topColor="#33241A" topWidthMeters="0.025" topOpacity="0.8"/>
   <!-- Item drawings (section 6). -->
@@ -392,19 +396,24 @@ A parts def's `<detailLevels>` lists the screen densities its views are built fo
 
 The cull reach of a parts def covers every turn: when it files the def's template, the registry raises `maxReachMeters` with the def's largest `|p| + top * heightRatio` over every placed part's footprint vertex `p` and its `top`, plus the outline's half width. A turned item's top can reach further from its pivot than the turn-0 template does, so the template's reach alone would cull a turned item at the edge of the view.
 
-## 7. Shading
+## 7. Face tone
 
-With the light's azimuth `a` (degrees clockwise from the top of the screen) the plan vector toward the light is `toLight = (sin a, -cos a)`; at 315 degrees it is `(-0.7071, -0.7071)`, the upper left. A visible side face's shade is
+A visible side face's shade is its tone, `assets::faceTone(n, config)` (`libs/assets/assets/FaceTone.h`), set by the plan bearing of its outward normal `n`: degrees clockwise from north, up the screen, so `bearing = atan2(n.x, -n.y)`. Wall faces take the same function ([Walls with height](./walls-with-height.md), section 6), so a workbench's front and the wall behind it, facing the same way, are the same shade.
 
-```
-shade = ambient + diffuse * max(0, (n . toLight + wrap) / (1 + wrap)) * cos(elevation)
-```
+The tone comes from the `<faceTone>` anchors in `view.xml`, a bearing and a tone each, bearings strictly ascending:
 
-with `ambient` 0.66, `diffuse` 0.6, `wrap` 0, and `elevation` 40 degrees from the config. Every colour on the face (fills, gradient stops, strokes) is multiplied in RGB by `shade`, clamped to 1, alpha untouched. Visible faces have `n.y > 0`, so `n . toLight` is at most about 0.707: a face looking left (just turned toward the viewer) is shaded 0.985, and a face looking straight down, down and left at 45 degrees, or anywhere down and right is shaded 0.66. At turn 325 degrees a workbench's left end is 0.740 and its front 0.66.
+| Face looks | Bearing | Tone |
+|---|---|---|
+| East | 90 | 0.44 |
+| South-east | 135 | 0.44 |
+| South | 180 | 0.56 |
+| West | 270 | 0.88 |
 
-At wrap 0 the two visible sides of an item at turns 0, 90, 180, 270, or 35 degrees are both 0.66, and adjacent sides of one colour read as one surface; the part outline separates the part from its neighbours but draws no line between its own faces. `wrap` lets the light reach round onto faces that turn away from it, to tune that without code: at wrap 1, a face looking straight down is 0.66 + 0.6 * 0.146 * 0.766 = 0.727, and one looking down and right at 45 degrees stays 0.66. Tops and part outlines are not shaded.
+Between neighbouring anchors the tone is linear in bearing; a bearing before the first anchor takes its tone and one after the last takes the last's, so a face looking anywhere north of east is 0.44 and one looking anywhere north of west 0.88. The anchors are written for the light at `referenceAzimuthDegrees` (315) and turn with it: the bearing is first turned back by `light azimuthDegrees - referenceAzimuthDegrees`, so with the light at 270 the west tone falls on bearing 225. Anchors are a list, so one can be added or moved without code.
 
-The light is the one `<light>` element. Nothing in an asset depends on it. Shading is baked into a view's colours, so a change to it rebuilds the views in use (section 10). WOR-1135 (Shadows: one soft-edge system for placed-item shadows, wall shadows, and sight edges) reads the same element.
+Every colour on the face (fills, gradient stops, strokes, the face's drawing) is multiplied in RGB by the tone, clamped to 1, alpha untouched. Visible faces have `n.y > 0`, bearings between 90 and 270: a workbench's front at turn 0 looks south and is 0.56; at turn 325 its left end looks at bearing 235 and is 0.756, and its front, at 145, is 0.467. The two visible sides of an item square to the screen differ (south 0.56 beside east 0.44 or west 0.88), and the part outline draws no line between a part's own faces, so the change of tone marks the corner. Tops and part outlines are not toned.
+
+The light is the one `<light>` element. Nothing in an asset depends on it. The tone is baked into a view's colours, so a change to the light or the anchors rebuilds the views in use (section 10). The shadow work (WOR-1135, Shadows: one soft-edge system for placed-item shadows, wall shadows, and sight edges) reads the same element.
 
 ## 8. Sorting against colonists and other items
 
@@ -483,7 +492,7 @@ Nothing pops in:
 - An asset reload. Layouts and views are dropped (the renderer follows `AssetRegistry::generation`, which moves at every clear), and each reference view is rebuilt on the main thread at its first want, as at a first appearance.
 - A level change on zoom, or a finer level released while its ground was out of view. The nearest ready level draws until the wanted one is ready (`nearestReadyLevel`), as for templates: the detail arrives a few frames late, and the item never goes missing.
 
-A change of the view config while a game runs is made by `/api/dev/view-config`, which reads `view.xml` again (the copy the game loaded, staged beside the executable) through `assets::reloadViewConfig`. The keys a running game takes are the light, the side shading, the outline colours and `topOpacity`, `faceDetailMinWidthMeters`, and `heightRatio`. The outline widths and the depth strip keys decide where strips are cut, and `aspectTolerance`, `curveToleranceMeters`, and `overflowMeters` act as drawings load (section 6.1), so those change only at an asset load: a restart of the game, or the asset manager's Reload. A file that can't be read, holds a value outside section 18's ranges, holds an element or attribute `view.xml` doesn't have (a misspelt key), or changes a key taken only at an asset load is refused, each problem named with what to do, and the running config stays; a refused file runs none of its changes. A file the same as the running config changes nothing.
+A change of the view config while a game runs is made by `/api/dev/view-config`, which reads `view.xml` again (the copy the game loaded, staged beside the executable) through `assets::reloadViewConfig`. The keys a running game takes are the light, the face tone, the outline colours and `topOpacity`, `faceDetailMinWidthMeters`, and `heightRatio`. The outline widths and the depth strip keys decide where strips are cut, and `aspectTolerance`, `curveToleranceMeters`, and `overflowMeters` act as drawings load (section 6.1), so those change only at an asset load: a restart of the game, or the asset manager's Reload. A file that can't be read, holds a value outside section 18's ranges, holds an element or attribute `view.xml` doesn't have (a misspelt key), or changes a key taken only at an asset load is refused, each problem named with what to do, and the running config stays; a refused file runs none of its changes. A file the same as the running config changes nothing.
 
 A change runs a new config, with a new revision (`GameViewConfig::revision`). Every config the game has run stays readable, so a build on another thread finishes on the config it started with, and its result, of a revision other than the running one, is dropped where it is collected. The registry follows at once, on the main thread (`AssetRegistry::followViewConfig`), after stopping the silhouette prewarm: each parts template, the turn-0 view at the reference level, is rebuilt and filed as a new mesh, or none where the build refuses it, and the mesh it replaces is held until the next asset load, so a template pointer handed out before stays readable, and each reload holds one more mesh for each parts template until then; the parts templates' share of `maxReachMeters` is worked out again from nothing, apart from every other template's, so a height ratio turned up and back down gives the cull margin back; and each kept strip layout is computed again in place, where `heightRatio` moves the strips' screen boxes and nothing else, so its strips, anchors, and pieces stay; the selection silhouettes kept with layouts and templates are dropped, and built again at their next ask. Colliders, footprints, use areas, and clearance read none of the keys a running game takes, so they stand as they are.
 
@@ -628,15 +637,16 @@ Thumbnails are the turn-0 template (section 6.9). Reload rebuilds views and over
 
 ## 17. What a shadow system reads
 
-A placed item's part footprints, placements, bottom and top heights, and turn are the data ground shadows are built from; they are on the def and the entity, nothing render-only. Ground shadows are designed in WOR-1135 (Shadows: one soft-edge system for placed-item shadows, wall shadows, and sight edges), which reads the same `<light>` element as side shading.
+A placed item's part footprints, placements, bottom and top heights, and turn are the data ground shadows are built from; they are on the def and the entity, nothing render-only. Ground shadows are designed in WOR-1135 (Shadows: one soft-edge system for placed-item shadows, wall shadows, and sight edges), which reads the same `<light>` element the face tone turns with (section 7).
 
 ## 18. Config
 
 | Key | File | Default | Meaning |
 |---|---|---|---|
 | `heightRatio` | `assets/config/rendering/view.xml` | 0.35 | Screen metres a metre of height rises; shared by everything with height. Above 0, at most 2 |
-| `light azimuthDegrees`, `elevationDegrees` | same | 315, 40 | The one light: azimuth 0 to 360, elevation 0 to 90 |
-| `sideShading ambient`, `diffuse`, `wrap` | same | 0.66, 0.6, 0 | Side shading (section 7): ambient and diffuse 0 to 2, wrap 0 to 1 |
+| `light azimuthDegrees` | same | 315 | The one light, degrees clockwise from the top of the screen: 0 to 360 |
+| `faceTone referenceAzimuthDegrees` | same | 315 | The light the tone anchors are written for; they turn as `light azimuthDegrees` moves from it (section 7): 0 to 360 |
+| `faceTone anchor bearingDegrees`, `tone` | same | 90 0.44, 135 0.44, 180 0.56, 270 0.88 | A side face's tone by the plan bearing of its outward normal (section 7): 2 to 16 anchors; bearings 0 to 360, strictly ascending; tones 0 to 1 |
 | `partOutline color`, `widthMeters`, `topColor`, `topWidthMeters`, `topOpacity` | same | #33241A, 0.03, #33241A, 0.025, 0.8 | Part outlines: widths above 0, at most 0.5 m; opacity 0 to 1 |
 | `drawings aspectTolerance`, `curveToleranceMeters`, `overflowMeters`, `faceDetailMinWidthMeters` | same | 0.01, 0.002, 0.01, 0.04 | Drawing proportions (relative), curve flattening, the overflow warning, the narrowest face that shows its drawing: aspect tolerance above 0, at most 0.5; curve tolerance above 0, at most 0.1 m; overflow and narrowest face 0 to 1 m |
 | `depthStripWidthMeters`, `depthStripRiseMeters`, `depthStripMergeMeters` | same | 0.25, 0.1, 0.02 | Depth strips: the widest band, the most a band's southern collider edge rises across it, and the anchor spread a merged strip may have (section 6.7): width and rise above 0, at most 10 m; spread 0 to 1 m |
@@ -668,7 +678,7 @@ Unit tests (`assets-tests`, `world-view-tests`, `sim-tests`), merged into the su
 - The face matrix maps a drawing's four corners onto a face's four projected corners at turns 0, 35, 90, 180, 271, and 325 degrees. The visible-face set of a rect is front only at 0; front and right at 35; right only at 90; back only at 180; front and left at 271 and 325.
 - Narrow faces: the workbench carcass front at turn 271 (projected width 0.050 m) carries its drawing; at 270.5 (0.025 m) it is plain. A stroke wider than a face stays inside the face's parallelogram.
 - A stroke on a skewed face keeps its width: the band's perpendicular thickness on screen equals the stroke width within 1%.
-- Shading: the four rect faces at turns 0, 45, 325, against section 7 (325: left end 0.740, front 0.66), and a face looking straight down at wrap 1 is 0.727.
+- Face tone: the four anchors, a fifth anchor followed with no code change, linear between anchors, north of west and east, and turning with the light (`FaceTone.*`); the workbench's front 0.56 at turn 0 and its left end 0.756 at 325; a face's tone moves by no more than its share as the item turns a quantum.
 - Parts order: a shelf at bottom 0.15 m behind two posts at bottom 0 draws before the posts; a 1.2 m by 0.1 m board at 45 degrees and a 0.2 m box beside it, south of the board where they share verticals, draw board first; validation rejects two parts that overlap in plan and in height, and reports a slab, a raised board, and a box between them whose order cycles at some turns, naming the three parts and the turns.
 - Depth strips: a plain 3 m by 1 m bench at 0 degrees is one strip; at 45 degrees it is 31 strips whose anchors fall along the front edge, stored in ascending anchor; a C-shaped counter open to the east is three strips, two of them in the bands through the notch; a 6 m counter at 4.5 degrees merges in pairs and no merged strip's anchors spread past 0.02 m, nor those of a shallow V's strips, where comparing each anchor with the run's first alone would spread them by twice that; a mat under a bench is in the flat strip, first; the layout at a turn is the same at every level. A table, a slab on a narrower base, a stool, and a bench at every degree, and two bodies side by side while the gap between them is open, have no two strips overlapping on screen but by what two outlines share of a gap; a slab on a narrower base every 3 degrees shows nothing of the base over the slab's top; an L, a C, a U open to the south, two bodies, and a stack with a box overhanging its slab every 3 degrees, each part its own hue, have no triangle of a part behind drawn over a triangle of a part in front where they overlap by more than a square millimetre, outlines read as every part they pass under, and on lines through the same items the strips across each line are its intervals less the gaps narrower than the outline's whole width across them; a V whose gap reaches that width 7 micrometres short of a collider vertex is still joined across the band before it. Every view the suite builds has finite vertices and no triangle that is three copies of one point.
 - A drawing's average colour: a red panel over half a grey one averages to half each, and a half-transparent square painted over grey counts each lattice point once.
@@ -676,7 +686,7 @@ Unit tests (`assets-tests`, `world-view-tests`, `sim-tests`), merged into the su
 - Draws: with the planner, one item overlapping nothing is one draw at every turn, 315 degrees included; ten items of one def at one turn are one draw; a colonist whose anchor falls among a 45-degree bench's strips splits it into two item draws; a selected 45-degree bench with nothing sorting among its strips adds one outline flush, and one more for each upright whose box meets the outline and sorts among them.
 - The view cache key rounds turns to the quantum and then wraps them (360.004 and 0.004 degrees share a view, and 359.996 degrees is quantum 0).
 - One cache: the ghost's view at a turn, placed and installed there, is built once in all; a pending target keeps the reference view resident past the release window; a ghost's view at a turn nothing stands at goes once the ghost stops drawing it, and a refused one is remembered for the window.
-- A view config change of shading and height ratio keeps every item drawing on every frame, from its old view until its replacement is uploaded and then from the new one, built under the new config; the kept layouts follow the height ratio with their strips and anchors unchanged. A malformed file, or one that changes a key a running game takes only at an asset load, is refused and the running config stays; an asset load's unreadable file leaves the running config too.
+- A view config change of face tone and height ratio keeps every item drawing on every frame, from its old view until its replacement is uploaded and then from the new one, built under the new config; the kept layouts follow the height ratio with their strips and anchors unchanged. A malformed file, or one that changes a key a running game takes only at an asset load, is refused and the running config stays; an asset load's unreadable file leaves the running config too.
 - The derived collider is the union of the footprints of the parts with height, turned with the entity: a slab on legs is the slab's rectangle, an L keeps its notch, a ring-shaped counter's hole is filled, two cabinets apart are two rings, and two boxes touching only at a corner are two rings that pass validation; it is the set of rings nav carves (extend `PlacedObstacle.ColliderCornerLandsOnTheDrawnCorner` to a parts def).
 - `PlacedItemIndex`: an installed item is carved into meshed ground; packaged, it leaves the mesh and its new target enters as pending, which nav never carves; after a reload the same rings are in the mesh; `PlacedObstacleCollisionSystem` pushes a colonist out of it through the entity-keyed gate; `placedObstacleAt` at the item's position finds it.
 - Sight: a workbench (1.0 m top), a bed, and a placed BigRock (`worldHeight` 1.5 m) enter no occluder index and add no forest depth; a 2 m tall body enters by the size rule; a 2 m tall L-shaped item 1.2 m across is opaque, and both rings of a two-ring item take one kind; a tree (procedural, no height) enters as before.

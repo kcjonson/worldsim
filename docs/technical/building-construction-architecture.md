@@ -166,15 +166,16 @@ Structures are tessellated vector meshes like everything else and render through
 - **Blueprint state:** dashed outline + faint fill, rendered from the same geometry with a blueprint style, via the structure pass (not GhostRenderer, which stays cursor-preview only).
 - **Drawing preview:** the in-progress polygon/polyline (rubber band, fill preview, guides, origin halo) renders through `Primitives` immediate mode, like GhostRenderer does today.
 
-### D9: Doors/windows — parameterized procedural assets
+### D9: Doors and windows, one opening drawer
 
-Requirement: one asset per opening type, adapting to wall thickness and material. The asset system has a Lua procedural-generation path with static params; extend it with **call-time parameters**:
+Doors and windows are drawn by code from config, not from assets: one drawer, `worldview::appendOpeningPlan` (`libs/world-view/world/rendering/OpeningDrawing.{h,cpp}`), draws every one of them, so a door placed, a door being built, and the door tool's ghost are the same shape. It appends triangles with per-vertex colours, in world metres, over an opening's footprint (`construction::openingFootprint`, the wall-thickness rectangle over the opening's clear width): a door's leaf over the whole footprint with a darkened jamb at each end and a seam across the middle, or a window's frame with an inset glass pane crossed by mullions, about one every `mullionSpacingMeters` of its width. Line widths (the outline, the seam, the mullions) are screen pixels, turned to metres at the density the drawing is drawn at, so they hold their width at every zoom; the seam and mullions are at least one pixel.
 
-- Generator signature gains a params table: `generate(seed, { thickness, materialPalette })`.
-- Cache key extends from `defName` to `(defName, thicknessPreset, material)`. Cardinality is small and bounded (opening types × thickness presets × materials), so every combination is cached as a normal template; no shader work, no per-instance vertex stretching.
-- Material palettes come from the construction material config (D10), so a wood door and wood wall agree on color.
+`OpeningLook` is what differs between drawings: the kind (door or window), the frame colour (the material palette's front entry, D10, so a wood door and a wood wall agree), an alpha over the whole drawing, and the outline width. Everything else is `OpeningStyle` in `rendering.xml` (D10).
 
-Rejected: vertex-shader stretch axis + palette swap (more moving parts for the same small variant set), and per-combination authored assets (explicitly forbidden by the design spec).
+- Committed openings: `DrawingSystem::renderCommittedOpenings` draws each visible opening in the committed pass, a blueprint at its build progress alpha (`progressAlphaMin` to `progressAlphaMax`) with `outlineWidthBlueprint`, a built one opaque with `outlineWidthBuilt`.
+- The placement ghost: `DrawingSystem::renderOpeningGhost` draws over the snapped footprint in the preview pass, in the green or red validity colour at `ghostAlpha`.
+
+Each projects the drawing's vertices to the screen as foundations' are and draws it with one `drawTriangles`. [Walls with height](./rendering/walls-with-height.md) section 7.4 is how the drawer grows with walls that rise: an opening's own thickness, the notch, and the elevation on a wall's faces.
 
 ### D10: Config — `assets/config/construction/`
 
@@ -736,7 +737,7 @@ Must land before walls ship as player-facing gameplay; blocks nothing above.
 
 **E. Rooms.** Face extraction on built/demolished events, room entities, room-formed toast. (Overlay UI ships with the broader overlay system per the design spec.)
 
-**F. Openings.** OpeningTool, parameter-extended procedural assets (D9), wall-blueprint reservation + retrofit cut tasks, portal publication per the D5 contract.
+**F. Openings.** OpeningTool, the opening drawer (D9), wall-blueprint reservation + retrofit cut tasks, portal publication per the D5 contract.
 
 **G. Editing & polish.** Foundation Modify, add and subtract (the in-house ring booleans + re-validation), demolish-building cascade, multi-select batch actions, click-cycling refinement.
 

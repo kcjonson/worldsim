@@ -103,7 +103,7 @@ namespace world_sim {
 
 		/// Registers every verb as a route and every view as a state provider, for as long as the
 		/// returned registrations live. Most verbs answer {"status":"ok","verb":...}; spawn, colonist,
-		/// teleport, give, foundation, walls and opening answer a 400 with {"error":...} when they create
+		/// teleport, give, foundation, walls, test-base and opening answer a 400 with {"error":...} when they create
 		/// or move nothing, ground they refuse included, and place does for a def it doesn't know; verbs with an outcome to report
 		/// (foundation-modify) answer with it, and flora answers with its measurement. The views are camera, colonists, construction,
 		/// drawing, placement, stations, storage, time, landing, tunables and summary.
@@ -178,6 +178,12 @@ namespace world_sim {
 		// Read-only. No pts, or a point that is not finite, is a 400.
 		app::DevResponse devGround(const app::DevRequest& cmd);
 		DevRefusal devWalls(const app::DevRequest& cmd);
+		// test-base?at=x,y&buildings=n&colonists=n: built foundations, each with a closed room of built walls and a door, half
+		// square to the screen and half at free angles (TestBase.h), laid out as a pure function of the world, at and buildings, and
+		// colonists set walking through the doors. Answers ok with what was built. buildings is 1 to 200 (default 12); colonists is at
+		// most a quarter of the buildings built by default and fewer where a doorstep is blocked. Any cell the ground refuses, a number
+		// with trailing characters, or a base that cannot be completed is a 400 (the last leaves it partly built).
+		DevRefusal devTestBase(const app::DevRequest& cmd);
 		// opening?seg=<id>&t= | pt=x,y&type=&built=: refused unless validateOpening accepts the placement.
 		DevRefusal	devOpening(const app::DevRequest& cmd);
 		// craft?recipe=<def>&n=&at=x,y: queues at the nearest installed station the recipe names, blocked or not; none is

@@ -162,6 +162,17 @@ export function coverUnjudged(baseRuns, tipRuns) {
 	return baseCover ? 'the tip has no player visibility cover and the base does' : 'the base predates the player visibility cover and the tip draws it';
 }
 
+// A town capture times the scripted base (/api/dev/test-base). Two captures of different bases, or one with a base and one
+// without, time different scenes. Answers why it can't be judged, or null when no capture has a base or every base is the
+// same size. Colonist counts are not compared: they walk off on their own.
+export function baseUnjudged(baseRuns, tipRuns) {
+	const runs = [...baseRuns, ...tipRuns];
+	if (!runs.some((run) => run.testBase)) return null;
+	const sizeOf = (run) => (run.testBase ? `${run.testBase.buildings} buildings, ${run.testBase.walls} walls, ${run.testBase.doors} doors` : 'no base');
+	const sizes = [...new Set(runs.map(sizeOf))];
+	return sizes.length === 1 ? null : `the captures' test bases differ (${sizes.join(' against ')})`;
+}
+
 // "unjudged" is a cell nothing could be decided about, by design: it never blocks a night or starts a revert
 const kVerdictRank = ['unjudged', 'clean', 'regressed', 'inconclusive', 'major'];
 export const worstVerdict = (verdicts) => verdicts.reduce((worst, verdict) => (kVerdictRank.indexOf(verdict) > kVerdictRank.indexOf(worst) ? verdict : worst), 'clean');

@@ -3,7 +3,10 @@
 #include <assets/ItemView.h>
 #include <assets/PartsAsset.test.h>
 #include <ecs/World.h>
+#include <assets/AssetRegistry.test.h>
 #include <ecs/components/AgentRadius.h>
+#include <ecs/components/AnimationState.h>
+#include <ecs/components/Movement.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/Colonist.h>
@@ -125,6 +128,7 @@ namespace {
 		}
 
 		ecs::World							  world;
+		ecs::TimeSystem&					  time = world.registerSystem<ecs::TimeSystem>();
 		worldview::DynamicEntityRenderSystem& render = world.registerSystem<worldview::DynamicEntityRenderSystem>();
 	};
 
@@ -283,4 +287,86 @@ TEST_F(ItemStripRecordTest, AnEntityThatIsNotAPartsItemIsUntouched) {
 	EXPECT_EQ(data.front().rotation, 0.0F);
 	EXPECT_EQ(data.front().position, glm::vec2(3.0F, 4.0F));
 	EXPECT_EQ(data.front().anchorY, 4.0F) << "no template: the anchor is the position";
+}
+
+// ─── Walk phase runs on game time ────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+	constexpr const char* kWalkerDefName = "Test_Walker";
+
+	class WalkPhaseTest : public ::testing::Test {
+	  protected:
+		void SetUp() override {
+			folder.write(
+				"Test_Walker/walker.svg",
+				"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 100\">"
+				"<g id=\"leg\"><path d=\"M20,60 L40,60 L40,95 L20,95 Z\" fill=\"#403a45\"/></g>"
+				"<g id=\"torso\"><path d=\"M15,20 L45,20 L45,60 L15,60 Z\" fill=\"#808080\"/></g></svg>"
+			);
+			folder.write(
+				"Test_Walker/walker.motion.xml",
+				"<Motion><clip name=\"walk\" stride=\"0.8\"><drive part=\"leg\" node=\"0\" channel=\"rotation\" fn=\"sine\" amp=\"14\" freq=\"1\" phase=\"0.0\"/></clip></Motion>"
+			);
+			folder.write(
+				"Test_Walker/Test_Walker.xml",
+				"<?xml version=\"1.0\"?><AssetDefinitions><AssetDef><defName>Test_Walker</defName><assetType>simple</assetType>"
+				"<svgPath>walker.svg</svgPath><motion>walker.motion.xml</motion><worldHeight>1.0</worldHeight></AssetDef></AssetDefinitions>"
+			);
+			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			registry.clearDefinitions();
+			registry.loadDefinitionsFromFolder(folder.root.string(), assets::AssetChecks::Authoring);
+			ASSERT_NE(registry.getDefinition(kWalkerDefName), nullptr);
+
+			walker = world.createEntity();
+			world.addComponent<ecs::Position>(walker, ecs::Position{{0.0F, 0.0F}});
+			world.addComponent<ecs::Rotation>(walker, ecs::Rotation{0.0F});
+			world.addComponent<ecs::Appearance>(walker, ecs::Appearance{kWalkerDefName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			world.addComponent<ecs::AnimationState>(walker, ecs::AnimationState{});
+			world.addComponent<ecs::Velocity>(walker, ecs::Velocity{{1.0F, 0.0F}});
+		}
+
+		void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
+
+		[[nodiscard]] float phase() { return world.getComponent<ecs::AnimationState>(walker)->phase; }
+
+		// How far one update of `seconds` moves the walk phase at the current speed.
+		float phaseAdvance(float seconds) {
+			const float before = phase();
+			world.update(seconds);
+			return phase() - before;
+		}
+
+		assets::TempAssetFolder				  folder;
+		ecs::World							  world;
+		ecs::TimeSystem&					  time = world.registerSystem<ecs::TimeSystem>();
+		worldview::DynamicEntityRenderSystem& render = world.registerSystem<worldview::DynamicEntityRenderSystem>();
+		ecs::EntityID						  walker = ecs::kInvalidEntity;
+	};
+
+} // namespace
+
+TEST_F(WalkPhaseTest, MovingEntityAdvancesItsPhaseWhileTheGameRuns) {
+	time.setSpeed(ecs::GameSpeed::Normal);
+	EXPECT_GT(phaseAdvance(0.1F), 0.0F);
+}
+
+TEST_F(WalkPhaseTest, PausedGameHoldsThePhaseWhateverTheFrameTime) {
+	time.setSpeed(ecs::GameSpeed::Normal);
+	(void)phaseAdvance(0.1F);
+	const float held = phase();
+	ASSERT_GT(held, 0.0F);
+	time.pause();
+	world.update(1.0F);
+	EXPECT_EQ(phase(), held);
+}
+
+TEST_F(WalkPhaseTest, FastSpeedAdvancesThePhaseThreeTimesAsFarAsNormal) {
+	time.setSpeed(ecs::GameSpeed::Normal);
+	const float normal = phaseAdvance(0.1F);
+	world.getComponent<ecs::AnimationState>(walker)->phase = 0.0F;
+	time.setSpeed(ecs::GameSpeed::Fast);
+	const float fast = phaseAdvance(0.1F);
+	ASSERT_GT(normal, 0.0F);
+	EXPECT_NEAR(fast, 3.0F * normal, 1e-5F);
 }

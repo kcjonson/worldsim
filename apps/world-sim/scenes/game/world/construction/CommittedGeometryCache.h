@@ -30,10 +30,6 @@
 
 namespace world_sim {
 
-	/// Longest oriented-footprint edge in world meters (the opening's clear-width
-	/// axis). Shared by the cached committed render and the live opening ghost.
-	[[nodiscard]] float footprintWidthMeters(const geometry::Ring& footprint);
-
 	struct FoundationGeom {
 		std::vector<Foundation::Vec2> ring; // world meters, CCW (the outline)
 		// Tessellation of `ring` (world meters; may add vertices). Merges and notches
@@ -70,7 +66,6 @@ namespace world_sim {
 		std::vector<Foundation::Vec2> footprint; // oriented rect, 4 world corners
 		Foundation::Rect			  aabb;
 		Foundation::Color			  matColor;
-		float						  widthMeters = 0.0F;
 		bool						  window = false;
 		bool						  built = false;
 		ecs::EntityID				  entity = ecs::kInvalidEntity;

@@ -19,18 +19,25 @@ namespace assets {
 	/// Where the view config is, under the config root (assets/config).
 	inline constexpr const char* kViewConfigFile = "rendering/view.xml";
 
+	/// One point of the face tone (FaceTone.h): the tone of a side whose outward normal has this plan bearing.
+	struct ToneAnchor {
+		float bearingDegrees = 0.0F;
+		float tone = 0.0F;
+
+		bool operator==(const ToneAnchor&) const = default;
+	};
+
 	struct ViewConfig {
 		/// Screen metres a metre of height rises: screenY = y - z * heightRatio.
 		float heightRatio = 0.0F;
 
-		/// The one light, degrees clockwise from the top of the screen and above the ground.
+		/// The one light, degrees clockwise from the top of the screen.
 		float lightAzimuthDegrees = 0.0F;
-		float lightElevationDegrees = 0.0F;
 
-		/// Side shading (section 7).
-		float ambient = 0.0F;
-		float diffuse = 0.0F;
-		float wrap = 0.0F;
+		/// The face tone (section 7): anchors written for the light at toneReferenceAzimuthDegrees, bearings
+		/// strictly ascending.
+		float					toneReferenceAzimuthDegrees = 0.0F;
+		std::vector<ToneAnchor> toneAnchors;
 
 		/// Part outlines (section 6.5).
 		Foundation::Color outlineColor;
@@ -63,7 +70,7 @@ namespace assets {
 	/// Reads `configRoot / file`, naming it as `file` is written in every problem. Touches no running config.
 	[[nodiscard]] ViewConfigRead readViewConfig(const std::filesystem::path& configRoot, const std::filesystem::path& file);
 
-	/// One key whose value two configs disagree on, as view.xml writes it ("sideShading ambient").
+	/// One key whose value two configs disagree on, as view.xml writes it ("light azimuthDegrees").
 	struct ViewConfigDifference {
 		std::string key;
 		/// For a key read as definitions load or where depth strips are cut, which a running game takes only at an asset
