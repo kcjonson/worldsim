@@ -316,7 +316,7 @@ Blueprint placed
 
 ### View
 
-The world is seen from above in a planometric oblique view: the ground plan undistorted, things with height rising straight up the screen. How built walls show their height: [Wall look](./wall-look.md).
+The world is seen from above in a planometric oblique view: the ground plan undistorted, things with height rising straight up the screen. How built walls show their height, and a built foundation its one-step slab and its floor: [Wall look](./wall-look.md).
 
 ### Procedural Construction
 

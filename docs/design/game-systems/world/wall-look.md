@@ -174,6 +174,66 @@ A blueprint draws flat in plan as [Building & Construction](./building-construct
 
 A door or window not yet built on a finished wall draws as a ghost of the opening on the wall's cap and on its visible faces, where the built opening will be, and sorts with the wall.
 
+## Foundations
+
+A built foundation is a low slab, one step high: `foundationHeight`, 0.15 m, the same for every foundation and every material. Its floor is its own colour, laid in its material's pattern, so a room reads as floor, wall, floor.
+
+### The step
+
+The slab is drawn by its edge only. The floor stays exactly on the plan footprint, so walls, placed items, colonists, and anything else standing on it draw where they would on flat ground, and nothing on it is lifted. What shows the height is a face hanging from the floor's edge down the screen, over the ground just outside the footprint, by `foundationHeight * heightRatio`, the lift placed items use: 0.0525 m. The slab draws the same in every wall view; switching the view changes nothing about it.
+
+With `n` an edge's outward unit normal in the plan, the face below it shows `0.0525 * n.y` across the edge, and it shows only where `n.y > 0`:
+
+- An edge facing south shows the whole 0.0525 m.
+- An edge turned toward the south shows less: one facing south-east or south-west (45 degrees) shows 0.037 m across, still 0.0525 m deep straight down the screen.
+- An edge facing due east or west shows nothing. In this view a rise along such an edge goes straight up the screen along the edge itself and has no width; the outline is all the edge has.
+- An edge facing anywhere north shows nothing; the floor's edge is the step's top, seen from above.
+
+A face is the floor's colour times the tone of its bearing, by the table in Light and tone: a south face 0.56, a south-east one 0.44, a south-west one 0.72. It is plain, with none of the floor's pattern on it.
+
+The step is much less than a wall. In the short-wall view a Standard wall's south face shows 0.24 m and the step 0.0525 m, under a quarter of it; in the full-height views the wall shows 0.915 m.
+
+### What meets the step
+
+- **Ground.** The face lies on the ground south of the edge. Short flora and groundcover rooted there draw over it, as anything standing south of the step stands in front of it, and so do walls, items, and colonists; the player visibility cover draws over it as over everything.
+- **Another built foundation.** Where two built foundations meet edge to edge, there is no step between them: both are at the same height. No face draws along the part of an edge another built floor covers, and no face ever lies on another foundation's floor. Where an edge is only partly covered, the uncovered part keeps its face. The two floors meet at a hairline seam (see Outline), each with its own pattern up to it.
+- **A blueprint foundation, or a pending extension.** It is still ground, so a built neighbour's face draws on its side as on any ground, under the blueprint's faint fill. When it is built, the face between them goes.
+- **Ground enclosed by foundations.** A foundation has no holes, but built foundations round a courtyard enclose ground the same way. The courtyard's north side is the southern edge of the floor beyond it and shows the step; its south side faces north and shows none.
+- **Concave and convex corners.** At a convex corner between two edges that both show a face, the two faces meet along the line straight down the screen from the corner, with no gap or overlap. Where a south-facing edge ends at a concave corner, its face ends at the floor beside it and never lies on that floor.
+- **A wall on the edge.** A wall along a foundation's edge stands over it, on its own footprint, as it would on flat ground. Its base reaches past the edge by half its thickness, which covers the step's face there.
+
+### The floor
+
+A built floor's colour is its material's floor colour, set apart from the same material's wall colour: a Wood floor is #9C6B43, a deeper, redder brown than a Wood wall's cap at #C8915A. Every value here is the material's own, and the figures are Wood's.
+
+Wood is laid in floorboards:
+
+- Boards run east to west, whatever the foundation's shape or turn. Up the screen is also height in this view, so lines running across the screen read as lying on the floor, and lines running up it would read as standing.
+- Each board is 0.25 m wide and 1.8 m long, with a 0.01 m joint between boards.
+- The end joints of neighbouring rows are staggered: they never fall closer than 0.54 m (0.3 of a board's length) to the joints of the row beside them.
+- Each board takes one of three tones of the floor colour (#9C6B43, #A47149, #93653F), picked for that board, so the floor has a slight, even variation; the joints between boards are a darker #6B4A30.
+- Boards are laid on one pattern fixed to the world, not to the foundation: a board is the same board, in the same tone, whatever foundation it lies in. Boards are cut by the foundation's outline wherever it crosses them, at any angle, and the cut board ends at the outline. Two Wood foundations side by side have their boards in line across the seam.
+
+Nothing about a floor's boards changes when a neighbour is built, demolished, or snapped on. When a built foundation and its extension merge into one, the seam between them goes and nothing else on the floor moves.
+
+### Outline
+
+The slab takes the placed-item part outline, as walls do: the silhouette stroke round the floor and its faces together, so on a south edge the outline runs along the bottom of the face, and on the other edges along the floor's edge. A built foundation has no edge drawing of its own besides. Where two built foundations meet, the seam between them is the top stroke, a hairline in the outline's colour. No line is drawn between a floor and its own face; the change of tone marks it.
+
+### Zoom
+
+- At the default zoom (24 px a metre) a south edge shows a pixel of face (1.26 px) above a one-pixel outline; the boards are 6 px wide with one-pixel joints, and an end joint comes every 43 px along a row.
+- Close up (160 px a metre) the face is 8.4 px deep, the boards 40 px wide, and the joints 1.6 px.
+- Farther out the joints stay one pixel and the face is held at one pixel while it would round to at least one, down to 16 px a metre. Where a board would be under four pixels wide (under 16 px a metre) the floor is its flat colour with no boards, and where the face would round to nothing (8 px a metre and out) it is not drawn: far out a floor is its colour and its outline.
+
+### Unbuilt foundations
+
+A blueprint foundation, and one under construction, draws flat in plan as [Building & Construction](./building-construction.md) describes: no step, no boards, its progress fill in the floor colour. The slab, its face, and its boards appear whole when the foundation is built. Unlike a wall, which rises with its work, a foundation's step is a pixel at the default zoom and would show nothing as it grew; what the work on a foundation shows (sill beams, joists, then the deck boards in rows) is the construction visuals' design in [Building & Construction](./building-construction.md), whose last state is this floor.
+
+### What the step does not change
+
+The step is drawn and nothing else. Movement, nav, sight, collision, placement, selection, hit-testing, and every drawing tool act on the plan footprint as on flat ground; a click on a face is a click on the ground it lies on. A wall's height and an item's height are both measured from the floor they stand on, so the indoor height rule (Wall height) is unchanged. The rooms overlay and the enclosed look are unchanged.
+
 ## The enclosed look
 
 The enclosed look is a slight darker tint over an enclosed area in plan, as [Building & Construction](./building-construction.md) describes. Walls with height change nothing about it: a cap or face is tinted where it draws over that area and clear where it does not.

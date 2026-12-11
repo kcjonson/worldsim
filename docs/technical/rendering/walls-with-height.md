@@ -3,7 +3,7 @@
 **Epic:** WOR-1226 (Walls with height: the short-wall look, plus full-height and roofed view toggles)
 **Design spec:** [Wall look](../../design/game-systems/world/wall-look.md)
 
-How a built wall is drawn as a prism in the planometric oblique view: where its values live, how its outline, cap, faces, notches, and openings are computed from the wall geometry construction already has, how the result is kept so nothing is rebuilt at rest, how it is drawn through the placed-item draw path, how it enters the Y-sorted stream as depth strips, the view setting, the indoor height rule, what later work adds, the order to build it in, and its tests. What a wall looks like is the design spec's; where the two differ, the design spec is right. The design states these slices do not deliver (the roofs view, the cap's wall-top pattern, the construction visuals, shadows, the enclosed tint, door state, the hidden-colonist reveal) are listed in section 13, so a builder does not read the two-state view or the flat-coloured cap as a mismatch to fix.
+How a built wall is drawn as a prism in the planometric oblique view: where its values live, how its outline, cap, faces, notches, and openings are computed from the wall geometry construction already has, how the result is kept so nothing is rebuilt at rest, how it is drawn through the placed-item draw path, how it enters the Y-sorted stream as depth strips, the view setting, the indoor height rule, what later work adds, the order to build it in, and its tests. Section 17 is a built foundation's step and floor, which share the walls' config, tone, outline, detail levels, and view caching. What a wall looks like is the design spec's; where the two differ, the design spec is right. The design states these slices do not deliver (the roofs view, the cap's wall-top pattern, the construction visuals, shadows, the enclosed tint, door state, the hidden-colonist reveal) are listed in section 13, so a builder does not read the two-state view or the flat-coloured cap as a mismatch to fix.
 
 ## 1. What exists
 
@@ -132,7 +132,7 @@ What can be changed when a wall looks wrong, roughly in the order a person reach
 | materials.xml | `<Opening defaultThickness>` | Regular | preset name | names a preset | The tools' and the dev verb's starting thickness | New game | 14.9 |
 | materials.xml | `<Type> sillMeters` | Door 0, Window 0.9 | m | 0 or more, under the head | Where the opening starts up the face | New game | 14.10 |
 | materials.xml | `<Type> headMeters` | Door 2.0, Window 2.0 | m | above the sill, at most `wallHeightMeters` | Where the opening ends up the face | New game | 14.10 |
-| materials.xml | `<Material><pattern><palette>` first `color` (existing) | Wood #C8915A | colour | `#RRGGBBAA` | The cap's colour and, toned, the faces'. The Wood palette is shared with foundations, so tuning it here also tunes floors | New game | existing |
+| materials.xml | `<Wall><Material><pattern><palette>` first `color` | Wood #C8915A | colour | `#RRGGBBAA`, 1 or more | The cap's colour and, toned, the faces'; the frames of doors and windows of the material. Until 14.12 it is the `<Foundation>` block's palette, shared with floors; from 14.12 the wall's own (section 17.2) | Live from 14.12: wall views, flat drawings | 14.12 |
 | rendering.xml | `<Wall> fallbackColor` (existing) | #80A6E6FF | colour | `#RRGGBBAA` | The cap's colour when a wall's material has no palette (`CommittedGeometryCache.cpp:27-33`) | Live from 14.4: wall views | existing |
 | rendering.xml | `<Wall> outlineWidthBuilt` (existing) | 2.0 | logical px | above 0, at most 16 | The rejected-graph drawing's centrelines | Live from 14.4: flat drawings | existing |
 | rendering.xml | `<Opening> outlineWidthBuilt` (existing) | 2.0 | logical px | above 0, at most 16 | The edge of the placement ghost's plan drawing | Live from 14.4: the ghost | existing |
@@ -155,6 +155,18 @@ What can be changed when a wall looks wrong, roughly in the order a person reach
 | rendering.xml | `<Opening> mullionSpacingMeters` (existing) | 0.7 | m | above 0, at most 5 | How many mullions a window has | Live from 14.4: wall views, flat drawings | existing |
 | rendering.xml | `<Opening> mullionAlpha` (existing) | 0.9 | opacity | 0 to 1 | The mullions' opacity | Live from 14.4: wall views, flat drawings | existing |
 | rendering.xml | `<Opening> ghostAlpha` (existing) | 0.5 | opacity | 0 to 1 | The placement ghost, and an unbuilt opening's ghost on a finished wall | Live from 14.4: wall views, the ghost | existing |
+| constraints.xml | `foundationHeightMeters` | 0.15 | m | above 0, at most 0.3 | Every built foundation's step: how far its face hangs below its south edges (`foundationHeightMeters * heightRatio`) | New game | 14.12 |
+| view.xml | `floors boardMinimumPixels` | 4 | screen px | at least twice `walls strokeMinimumPixels`, at most 32 | How close the camera must be before a floor's pattern draws; farther out a floor is its flat colour | Live: floor views | 14.12 |
+| materials.xml | `<Foundation><Material><pattern> emitter` | Wood: Floorboards | name | empty (a flat floor) or `Floorboards` | What the floor is laid in | Live: floor views | 14.12 |
+| materials.xml | `<Foundation><Material><pattern><palette> color` | Wood: #9C6B43, #A47149, #93653F | colours | 1 to 8, each `#RRGGBBAA` | The first is the floor's colour (a flat floor, far zooms, its faces before tone, a blueprint's progress fill); each board takes one of them | Live: floor views, flat drawings | 14.12 |
+| materials.xml | `<Foundation><Material><pattern> seed` (existing) | Wood: 1001 | integer | 0 to 4294967295 | Which tone each board takes and where each row's joints fall | Live: floor views | 14.12 |
+| materials.xml | `<pattern> jointColor` | Wood: #6B4A30FF | colour | `#RRGGBBAA` | The joints between boards | Live: floor views | 14.12 |
+| materials.xml | `<pattern> boardWidthMeters` | Wood: 0.25 | m | 0.05 to 1 | A board's width; with `floors boardMinimumPixels` it sets the zoom boards draw from | Live: floor views | 14.12 |
+| materials.xml | `<pattern> boardLengthMeters` | Wood: 1.8 | m | at least twice `boardWidthMeters`, at most 10 | How far apart a row's end joints are | Live: floor views | 14.12 |
+| materials.xml | `<pattern> jointWidthMeters` | Wood: 0.01 | m | above 0, at most a quarter of `boardWidthMeters` | The joint's width, where it is over `walls strokeMinimumPixels` | Live: floor views | 14.12 |
+| materials.xml | `<pattern> boardBearingDegrees` | Wood: 90 | degrees clockwise from north | 0 to under 180 | Which way boards run; 90 is east to west | Live: floor views | 14.12 |
+| materials.xml | `<pattern> rowStaggerFraction` | Wood: 0.4 | fraction of a board's length | 0.2 to 0.8 | How far each row's end joints move along from the row before | Live: floor views | 14.12 |
+| materials.xml | `<pattern> rowJitterFraction` | Wood: 0.1 | fraction of a board's length | 0 to 0.2; `rowStaggerFraction - rowJitterFraction` at least 0.1 and `rowStaggerFraction + rowJitterFraction` at most 0.9 | How unevenly the rows' joints move, so the stagger does not repeat by eye | Live: floor views | 14.12 |
 
 Not keys, and why: the 49,152-vertex chunk headroom, `kMaxViewVertices`, the 1 mm collinearity and 3 mm corner tolerances, and `kUploadVertexBudget` and `kEvictAfterFrames` are structure, not look. The shadow length, 0.66 m a metre of height, gets its key (`shadowLengthPerMeter`, beside `<light>` in `view.xml`) in the shadow work, its first reader; no key is added before then.
 
@@ -162,6 +174,7 @@ Not keys, and why: the 49,152-vertex chunk headroom, `kMaxViewVertices`, the 1 m
 
 - `view.xml`: `/api/dev/view-config` runs `assets::reloadViewConfig` (`AssetBootstrap.h`) on the copy staged beside the executable. It refuses a file with a value out of range, a misspelt key, or a change to a key taken only at an asset load (the outline widths, the depth strip keys, and the drawing keys of rotatable design 10), naming each, and the running config stays. Otherwise it runs the new config under a new `GameViewConfig::revision()`. Outside that verb `view.xml` is read once, at program start (`initializeAssetSystem`, `AssetBootstrap.cpp:22-24`, from `GameBootstrap.cpp:29`): a new game does not re-read it, and the at-load keys change only with a restart, as the verb's own refusal advises (`DevCommandHandler.cpp:758`). The asset manager's Reload affects only the asset manager.
 - `rendering.xml`: no live path in a running game today. It loads with the game's config (`assets::loadWorkConfig`, called by `GameLoadingScene`'s `loadGameConfig`). `loadRendering` writes straight into the registry's `renderingConfig` (`ConstructionRegistry.cpp:429-535`), and `validateConstruction` checks the singleton after that, covering only parse errors and the preview values (`ConfigValidator.cpp:468,509`), so loading over the running style cannot keep it on a bad edit. The short-walls slice (14.4), where the owner first judges the look by eye, splits the loader: `ConstructionRegistry::readRendering(path) -> RenderingRead` parses into a candidate `RenderingConfig` with its problems, `ConfigValidator::validateRendering(const RenderingConfig&)` checks every key of the candidate against section 3.5's ranges, and the registry swaps the candidate in only if both pass, moving `renderingRevision()`; the game-load path uses the same three steps. `/api/dev/view-config` then reads the staged `construction/rendering.xml` this way after `view.xml`. A failed reload leaves the running values and answers with each problem; the verb's answer lists each file's changes.
+- `materials.xml`'s `<pattern>` blocks are look only, and from 14.12 `/api/dev/view-config` reads them live, as section 17.2 gives.
 - `materials.xml` and `constraints.xml`: a new game re-reads them. `control?action=reload` starts a new Quick Start game through the loading scene, whose `loadGameConfig` and `loadWorkConfig` read the construction, work, arbitration, and creature config again, and not `view.xml`; a restart reads everything. No live path is added: these values also drive placement, validation, costs, and nav, which do not follow a change mid-game.
 
 The tuning loop for a `view.xml` or `rendering.xml` key, while the game runs:
@@ -182,6 +195,7 @@ Cache invalidation, so a changed value never leaves stale geometry on screen:
 | Wall views (CPU and GPU) | Shape hash, region steps, `wallLift`, level, view config revision, and `renderingRevision()` |
 | Flat drawings (`CommittedGeometryCache`) | `ConstructionWorld::version()` and `renderingRevision()` |
 | Item views | Unchanged: template, turn, level, registry generation, view config revision |
+| Floor groups and floor views (14.12) | Groups: `ConstructionWorld::version()`. Views: the group's `shapeHash`, level, view config revision, `renderingRevision()` (patterns included), and `foundationHeightMeters` (section 17.8) |
 
 A view whose key no longer matches draws until its replacement is uploaded, then is released, as item views are.
 
@@ -485,7 +499,8 @@ Each is the data the later system reads and where it adds it; nothing here is bu
 - Roofs add the third `WallLook` value and its label, and read the rooms, each region's cap loops at a lift (from `WallPrism::insetOutline`), `wallHeightMeters`, `faceTone` for their slopes, and `wallLiftFor`.
 - The hidden-colonist reveal adds a query on `WallViews` for the wall strips drawn after a colonist's anchor whose boxes meet the colonist's, with each strip's plan pieces as polygons, as `assets::stripRegions` gives an item's.
 - Door state adds an open flag per door to `WallBuild` and to the graph's shape hash: an open door's notch runs clear from the ground to its head and its leaf is not drawn.
-- Work-driven procedural construction visuals (WOR-507) draw the material's wall-top pattern and the work invested on the cap loops, faces, and progress that `WallBuild` holds, replacing the cap's flat colour.
+- Work-driven procedural construction visuals (WOR-507) draw the material's wall-top pattern and the work invested on the cap loops, faces, and progress that `WallBuild` holds, replacing the cap's flat colour. The wall-top pattern is the `<Wall><Material><pattern>` block (section 17.2), given an emitter name of its own; there is no second pattern system. For a foundation under construction it reads the Floorboards emitter's boards in their emitted order (section 17.4), puts the sill beams and joists before them, and draws a prefix of that order by the work done; the built floor of section 17 is that order's last state. Without it, a foundation draws flat until it is built.
+- Shadows also read each floor group's union from `floorGroups` (section 17.3) and `foundationHeightMeters`: by the design's rule a built floor's shadow is 0.15 * 0.66 = 0.099 m long.
 - The enclosed-room tint is not built; drawn in a pass after the upright stream, as the player visibility cover is, it tints caps and faces over a room as it tints the floor, and the colonists and items in the room too, which is the enclosed look's decision.
 
 ## 14. Build order
@@ -539,6 +554,18 @@ Delivers the notch with its detail threshold, slabs, sill tops, the short-wall v
 ### 14.11 The indoor height rule
 
 Delivers "Too tall for indoors". Touches `PartsAsset.h`, `ItemClearance.{h,cpp}`, `PlacementSystem.cpp`, and a test definition `assets/world/misc/TestOverWallBox/TestOverWallBox.xml` (TestTallBox's shape, 3.0 m tall, plain colours, spawned only by the dev tools). Tests in `ItemClearance.test.cpp`. Depends on 14.4 (`wallHeightMeters`); the one slice that may run beside others, 14.5 to 14.10.
+
+### 14.12 Foundation step, floor colour, and floorboards
+
+Delivers every built foundation drawn as section 17 gives: its floor in its own colour laid in floorboards, its step's faces below its south edges, the seam between built floors, and the silhouette, from GPU-resident floor views at every wall detail level; the wall's colour from the `<Wall>` block's own palette; the pattern blocks read live by `/api/dev/view-config`; and `/api/state?what=floors`. A blueprint foundation and one under construction draw flat as before, in the floor colour. Keys (section 3.5): `foundationHeightMeters` in `constraints.xml`; `floors boardMinimumPixels` in `view.xml`; the `<pattern>` children `jointColor`, `boardWidthMeters`, `boardLengthMeters`, `jointWidthMeters`, `boardBearingDegrees`, `rowStaggerFraction`, `rowJitterFraction`, the floor palette, and the `<Wall>` pattern palette in `materials.xml`, each with its rejection-table row.
+
+Touches `constraints.xml`, `view.xml`, `materials.xml` (the Wood floor palette, the `Floorboards` emitter name, the new children, the `<Wall>` Wood `<pattern>`, and the header comment), `rendering.xml`, `ConstructionRegistry` (`MaterialDef::floorPattern`, `wallPattern`, `FloorboardsLook`, `readPatterns`, `foundationHeightMeters`), `ConfigValidator` (`validatePatterns`, the constraint), `ViewConfig` (`FloorLook floors`), `DevCommandHandler` (`devViewConfig`, `what=floors`), `libs/sim/construction/FloorShape.{h,cpp}`, `libs/world-view/world/rendering/Floorboards.{h,cpp}`, `FloorView.{h,cpp}`, `FloorViews.{h,cpp}`, `StrokeBands` (`appendOpenStroke`), `EntityRenderer`, `WallViews.cpp` (the wall pattern), `CommittedGeometryCache`, `DrawingSystem.cpp`, `GameScene.cpp`, the test XML in `ConstructionRegistry.test.cpp` and `AssetRegistry.test.h`.
+
+Deletes the built-foundation drawing in `DrawingSystem::renderCommitted` (the built fill at `progressAlphaMax` and the built edge) and its comment on the baked element emitter, the built `FoundationGeom` entries in `CommittedGeometryCache`, `FoundationStyle::builtEdgeDarken` and `outlineWidthBuilt` with their `rendering.xml` lines and tests, `MaterialDef::pattern` (split into the two), and the emitter name `planks`.
+
+Tests (section 17.11), the rejection-table rows, and scenario 31's steps (section 17.11). Depends on 14.5 (`walls detailLevels`, `strokeMinimumPixels`, `LevelBuilder`, `RenderBudgets.h`, the shared upload budget) and, through it, on 14.4. It has no design dependence on 14.6 to 14.11 and may run beside them; it shares `EntityRenderer`, `GameScene.cpp` (14.6, 14.8), `ConstructionRegistry`, `ConfigValidator` (14.7, 14.9, 14.10), `DrawingSystem.cpp`, `CommittedGeometryCache`, `rendering.xml` (14.7), `materials.xml` (14.9, 14.10), `view.xml`, `ViewConfig` (14.7, 14.10), and `DevCommandHandler` (14.8, 14.9), all in separate functions and elements, so whichever lands second merges `main` in and resolves by hand.
+
+`Perf:` what can move is the committed pass (built foundations leave it: no per-frame projection of their fills, no edge lines), the floor views' draws (one ranged `drawInstanced` per visible floor group, about one per building), their GPU memory (about 1.3 MB for the 60-building base at the reference level, section 17.9), and view builds when a foundation completes, merges, or a pattern is reloaded. Where it shows: the `town` view at zooms 0.25, 1, 3, and 8. Expected even with `main` or faster on the CPU; measured by section 9.1's procedure.
 
 Shadows, roofs, the hidden-colonist reveal, door state, construction visuals, and the room tint are other work (section 13); no slice waits on them.
 
@@ -623,6 +650,8 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings -
 14. `control?action=exit`.
 ```
 
+The floor's unit tests and its scenario steps are in section 17.11.
+
 ## 16. Docs that change when it is built
 
 - [World depth sorting](./world-depth-sorting.md): the status line's walls cut, the layer model (built walls join the Y-sorted uprights; foundations, flat blueprints, and the rejected-graph drawing stay in the ground sub-layer), "Walls & foundations as ECS entities" with its Story B decision and city-scale note, and the walk-past-a-wall test (14.6).
@@ -633,7 +662,210 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings -
 - [Developer server](../observability/developer-server.md): `test-base` (14.1), `wall-view` and `what=walls` (14.4, 14.8), `opening`'s `thickness` (14.9), `view-config` reading `construction/rendering.xml` too (14.4), and the tuning loop of section 3.6 in its three lines: edit the source under `assets/config`; `cmake --build build --config RelWithDebInfo --target world-sim` to restage it, compiling nothing; `curl "http://127.0.0.1:<PORT>/api/dev/view-config"`.
 - Scenarios: `29-wall-look.md` new (14.4 on); `04-build-walls.md` and `26-colonists-build-openings.md` take `thickness=` on their `opening` calls (14.9); `25-rotatable-items.md`'s face expectations (14.2).
 
-## 17. Related documents
+- For the floor (14.12): [World depth sorting](./world-depth-sorting.md)'s layer model (built floors draw first in the ground sub-layer, before the committed pass); [Building and construction architecture](../building-construction-architecture.md) D8 (built foundations drawn by floor views from the `Floorboards` emitter, seeded by material and world position rather than per structure) and D10 (a `<pattern>` block per structure kind); [Developer server](../observability/developer-server.md) (`what=floors`, and `view-config` reading the `materials.xml` pattern blocks, answering `patternsChanged`); scenario `31-wall-look.md` (section 17.11's steps).
+
+## 17. Foundations: the step and the floor
+
+The design is [Wall look, Foundations](../../design/game-systems/world/wall-look.md#foundations). A built foundation draws as a floor in its own colour, laid in its material's pattern, with a step's face hanging below its south edges and the part outline round both. Nothing standing on it is lifted.
+
+### 17.1 What exists
+
+| Area | What there is |
+|---|---|
+| Foundation records | `construction::Foundation` (`ConstructionWorld.h`): one `geometry::Ring` (no holes; the design refuses donut foundations), `material`, `state` Blueprint or Built, `entity`, and `mergeTarget` for a pending extension, which on completion `mergeExtension` unions into its target. Foundations either share an edge exactly (zero gap) or stand at least `segmentClearance` apart |
+| Foundation drawing | `CommittedGeometryCache` keeps each foundation's ring, its fill tessellated once per `version()`, its material colour (the material palette's front entry, `CommittedGeometryCache.cpp:27-33`), and `built`. `DrawingSystem::renderCommitted` draws each in view every frame: `blueprintFill`, then the material at its progress alpha (`progressAlphaMax` when built), then `drawLine` per edge, a built one in the material darkened by `builtEdgeDarken` at `outlineWidthBuilt` logical px, projecting every vertex each frame |
+| Patterns | `materials.xml` gives each `<Foundation><Material>` a `<pattern>` (`emitter` "planks", `seed` 1001, a three-colour `palette`); the `<Wall>` Wood material has none. `ConstructionRegistry::loadMaterials` merges a `<Wall>` material into the `<Foundation>` entry of the same name, so a Wood wall and a Wood floor read one `MaterialDef::pattern`. Only the palette's front entry is read, by `CommittedGeometryCache` and `WallViews.cpp:25-29`; `emitter` and `seed` are parsed and read by nothing, and no pattern is drawn anywhere. `ConfigValidator` requires a non-empty palette |
+| Pass order | Section 1's row, as 14.4 leaves it: terrain, the committed pass and its flush, the wall views, the entity pass |
+
+### 17.2 Config
+
+**The height.** `constraints.xml` gains `<foundationHeightMeters>0.15</foundationHeightMeters>` beside `wallHeightMeters`, read by `ConstructionRegistry::loadConstraints` into `ConstraintConfig::foundationHeightMeters` (metres only: its one reader draws in metres). `validateConstruction` refuses a value at or under 0 or over 0.3 with an error naming the key, and the game does not start. A new game re-reads it (section 3.6).
+
+**The lift** is computed, never stored: `floorLift = foundationHeightMeters * heightRatio`, 0.15 * 0.35 = 0.0525 m on the screen, in both wall views. The short-wall view's `walls shortLift` compresses walls alone; at 0.08 the step would be 0.012 m, 0.29 px at the default zoom, and show nothing. Against the wall: a Standard wall's south face shows 0.24 m in the short-wall view, so the step is 0.22 of it, and 0.057 of the full-height view's 0.915 m. On the screen: 1.26 px at 24 px a metre, 8.4 px at 160 (zoom 20), 0.105 px at 2 (zoom 0.25).
+
+**Patterns, one block per structure kind.** `<pattern>` stays the one pattern block, and each kind reads its own: `MaterialDef::pattern` becomes `floorPattern`, from `<Foundation><Material><pattern>`, and `wallPattern`, from `<Wall><Material><pattern>`, each a `PatternDef`. `PatternDef` gains `std::optional<FloorboardsLook> floorboards` (`jointColor`, `boardWidthMeters`, `boardLengthMeters`, `jointWidthMeters`, `boardBearingDegrees`, `rowStaggerFraction`, `rowJitterFraction`, with millimetre mirrors where the geometry reads them), set when `emitter` is `Floorboards`. `emitter` is empty (a flat fill in the palette's first colour) or `Floorboards`; any other name is refused, naming the material and the name. A material with a `<Foundation>` block needs a floor palette, and one with wall presets a wall palette, each 1 to 8 colours. Readers: floors and unbuilt foundations read `floorPattern`; wall views, flat walls, and the frame colour of a door or window of the material read `wallPattern`. Wood:
+
+```xml
+<Foundation>
+  <Material name="Wood">
+    ...
+    <pattern>
+      <emitter>Floorboards</emitter>
+      <seed>1001</seed>
+      <!-- Board tones; the first is the floor's colour (flat floors, far zooms, faces, blueprint fill). -->
+      <palette>
+        <color>#9C6B43FF</color>
+        <color>#A47149FF</color>
+        <color>#93653FFF</color>
+      </palette>
+      <jointColor>#6B4A30FF</jointColor>
+      <boardWidthMeters>0.25</boardWidthMeters>
+      <boardLengthMeters>1.8</boardLengthMeters>
+      <jointWidthMeters>0.01</jointWidthMeters>
+      <boardBearingDegrees>90</boardBearingDegrees>   <!-- boards run east to west -->
+      <rowStaggerFraction>0.4</rowStaggerFraction>
+      <rowJitterFraction>0.1</rowJitterFraction>
+    </pattern>
+  </Material>
+</Foundation>
+<Wall>
+  <Material name="Wood">
+    <!-- The wall's own colour; no emitter, so the cap is flat (section 13, construction visuals). -->
+    <pattern><palette><color>#C8915AFF</color></palette></pattern>
+    ...
+  </Material>
+</Wall>
+```
+
+**The floor colour.** #9C6B43, against what lies round it, by relative luminance (sRGB, linearised): the Wood wall cap #C8915A is 0.333 and the floor 0.180, a contrast of 1.67:1, with the floor also redder and less yellow, so floor, wall, floor reads at a glance; the outline #33241A is 0.021, 3.3:1 against the floor, so the edge still reads; the ground's soils (`soilColor` #5E4C34 to #78633F, dry #82704F to #93805A) lean olive and grass (#4A7040) green, and the floor's luminance of 0.180 sits above the wet soils (0.08 to 0.13) and below the dry ones (0.17 to 0.22), so against ground the floor stands apart by hue more than by lightness, with the outline round it. The board tones are within 6% of the floor colour's lightness either way, a slight variation; the joint #6B4A30 (0.082) is 1.7:1 under the floor, so joints read as lines without striping the floor. A face is the floor colour times its tone: a south face is #573C26.
+
+**The pattern key in `view.xml`.** `<floors boardMinimumPixels="4"/>`, into `ViewConfig::FloorLook floors`: a floor's pattern draws at a level where its board is at least this many pixels wide. Its range is at least twice `walls strokeMinimumPixels` (so a joint held at the stroke minimum takes at most half a board) and at most 32. Every other pixel rule is the walls': `walls detailLevels`, `faceMinimumPixels`, `strokeMinimumPixels`.
+
+**Live tuning.** The pattern blocks are look only; nothing in the sim reads them. `/api/dev/view-config` reads them after `view.xml` and `rendering.xml`, from the staged `construction/materials.xml`, the way `rendering.xml` is read (section 3.6): `ConstructionRegistry::readPatterns(path) -> PatternsRead` parses each material's `floorPattern` and `wallPattern` with its problems, `ConfigValidator::validatePatterns` checks the ranges of section 3.5, and the registry swaps them in only if both pass, moving `renderingRevision()` when a value changed. The answer names each changed key (`patternsChanged`, e.g. `"Wood floor palette"`), or is a 400 naming each problem, and the running patterns stay. The game-load path reads the patterns the same way. Every other value in `materials.xml` still needs a new game.
+
+### 17.3 Floor groups (sim)
+
+`libs/sim/construction/FloorShape.{h,cpp}`, plan geometry in millimetres, no renderer:
+
+```cpp
+namespace construction {
+	struct FloorMember { FoundationId id; geometry::Ring ring; std::string material; };
+	struct FloorGroup {
+		std::vector<FloorMember> members;                 // ascending id
+		std::vector<geometry::RegionPolygon> floor;       // the members' union
+		std::vector<std::array<geometry::Vec2i64, 2>> seams;  // shared spans between members
+		geometry::Vec2i64 origin;                         // the floor's lexicographically smallest vertex
+		std::uint64_t shapeHash;                          // members' ids, rings, and materials
+	};
+	std::vector<FloorGroup> floorGroups(const ConstructionWorld& world);
+}
+```
+
+`floorGroups` takes every Built foundation (a pending extension is a Blueprint until it is built, then merged), unions their rings with `geometry::unionOfFills`, and makes one group per resulting polygon, its members the foundations inside it. Two foundations are in one group when they share an edge or part of one; foundations apart by the clearance rule are always separate groups, which is what lets each group's faces be built alone. A seam is a span of a member's edge that lies on another member's edge (collinear within 1 mm), the part of the members' outlines that is not on the union's outline. A courtyard enclosed by built foundations is a hole of the union.
+
+### 17.4 Floorboards
+
+`libs/world-view/world/rendering/Floorboards.{h,cpp}`: `appendFloorboards(const FloorMember&, const PatternDef&, double jointMeters, mesh)`, a pure function. The board pattern is a lattice fixed to the world, so a board is the same board whatever foundation it lies in:
+
+- With `b = boardBearingDegrees`, `along = (sin b, -cos b)` and `across = (cos b, sin b)` in the plan (y down the screen); at 90 degrees, `along` is east and `across` south. A world point `p` (millimetres) has `s = p . along` and `t = p . across`.
+- Row `j` is `t` in `[j * W, (j + 1) * W)`, with `W = boardWidthMeters`.
+- Row `j`'s joints are at `s = o(j) + k * L` for every integer `k`, with `L = boardLengthMeters` and `o(j) = L * frac(j * rowStaggerFraction + rowJitterFraction * h(seed, j))`, `h` a number in `[0, 1)` from SplitMix64 over the material's `seed` and `j`. Neighbouring rows' joints are then `L * frac(stagger + jitter * (h(seed, j) - h(seed, j - 1)))` apart, between 0.3 and 0.5 of `L` at the defaults (0.54 to 0.9 m), so no two rows' joints line up.
+- Board `(j, k)` takes the palette colour `h(seed, j, k) * paletteSize`, rounded down.
+- The board's plan shape is the rectangle `s` in `[o(j) + k L + g / 2, o(j) + (k + 1) L - g / 2]`, `t` in `[j W + g / 2, (j + 1) W - g / 2]`, with `g` the joint width drawn (section 17.6), corners rounded to the millimetre, intersected with the foundation's ring by `geometry::regionOfFills({{board}, {ring}}, {})`; a board whose rectangle lies inside the ring skips the boolean. A piece is tessellated with the salal tessellator, so a concave cut is drawn right.
+- Under the boards the ring is filled once in `jointColor`; the joints are where it shows between them. At the outline a board is cut by the ring, not inset, so boards reach the floor's edge.
+- Boards are emitted row by row in ascending `j`, each row in ascending `k`, and the mesh keeps that order: it is the order the construction visuals reveal (section 13).
+
+What is seeded from what: the lattice from the world origin and the bearing, the joints and tones from the material's `seed` and the row and board indices. Nothing reads the foundation's id, vertices, or neighbours, so a floor never changes when a neighbour is built, and after a merge every board inside the old outline is vertex for vertex what it was; only boards the old seam cut are whole again. Two snapped foundations of one material have their boards in line across their seam. A foundation of another material lies on its own material's lattice.
+
+### 17.5 The step's faces
+
+For each loop of the group's floor (each `RegionPolygon`'s outer ring and holes), with consecutive collinear edges joined (within 1 mm, as `geometry::joinCollinearEdges` joins wall edges), each edge `a -> b` whose outward unit normal `n` (away from the floor) has `n.y > 0` has a face:
+
+```
+quad = a, b, b + (0, lift), a + (0, lift)        // plan millimetres, y down the screen
+face = regionOfFills({{quad}}, {floor rings})
+```
+
+`lift` is section 17.6's, rounded to the millimetre. Subtracting the floor is what keeps a face off another built floor (a seam is inside the union, so it has no face at all) and off the floor beside a concave corner; with every group's floor at least the clearance from any other, nothing outside the group can be under a face. The face is the floor colour (the palette's first entry) times `assets::faceTone(n)`, alpha 1. Its width across the edge is `lift * n.y`: a south edge 0.0525 m, an edge turned 45 degrees 0.0371 m, an edge facing due east or west none, since the quad has no area. Neighbouring faces at a convex corner share the vertical line down from the corner; at default anchors a south face is 0.56, south-east 0.44, south-west 0.72.
+
+This is the walls' face rule, `width = inset + lift * n.y`, with no inset and the top on the footprint rather than lifted. `WallPrism`'s faces do not carry over: they are strips inside a footprint from an inward offset, and with an inset of 0 `faceFootprint` is empty, so the floor has its own few lines here and shares `faceTone`, the booleans, the tessellator, and the strokes.
+
+### 17.6 Detail levels and small sizes
+
+A floor view is built per level of `walls detailLevels`, chosen as a wall's is. At a level of density `d`:
+
+- The pattern draws when `boardWidthMeters * d >= floors boardMinimumPixels`: Wood's 0.25 m board from the 16 level (4 px). Its joints are `g = max(jointWidthMeters, strokeMinimumPixels / d)` wide. Under that the floor is its ring filled in the palette's first colour.
+- Faces draw when `floorLift * d` rounds to at least `faceMinimumPixels` (`floorLift * d >= faceMinimumPixels - 0.5`), at `lift = max(floorLift, faceMinimumPixels / d)`. Under that there are none.
+- Strokes are at least `strokeMinimumPixels / d` wide.
+
+| Level (px a metre) | Faces (`lift`, on screen) | Pattern (board, joint) | Silhouette |
+|---|---|---|---|
+| 2, 4 | none (0.105, 0.21 px) | flat colour | 1 px |
+| 8 | none (0.42 px) | flat colour (board 2 px) | 1 px |
+| 16 | 0.0625 m, held at 1 px (0.84) | 4 px, joint 1 px (0.0625 m) | 1 px |
+| 24 | 0.0525 m, 1.26 px | 6 px, joint 1 px (0.0417 m) | 1 px (0.72 held) |
+| 48 | 2.52 px | 12 px, joint 1 px (0.0208 m) | 1.44 px |
+| 96 | 5.04 px | 24 px, joint 1 px (0.0104 m) | 2.88 px |
+| 160 | 8.4 px | 40 px, joint 1.6 px (0.01 m) | 4.8 px |
+
+At the default zoom the silhouette's centre line runs along the face's bottom edge, so of the face's 1.26 px about 0.76 px of tone shows above the stroke: a south edge reads as a darker band and a line, the other edges as the line.
+
+### 17.7 Outline
+
+The floor takes the placed-item part outline (`ViewConfig`'s outline fields), one look with walls and items. `FoundationStyle`'s built edge goes.
+
+- The silhouette stroke, `outlineColor` at `max(widthMeters, strokeMinimumPixels / d)`, round `unionOfFills` of the group's floor rings and its face pieces, every outer ring and hole, with `assets::appendClosedStroke`.
+- The top stroke on each seam, `outlineTopColor` at `max(topWidthMeters, strokeMinimumPixels / d)` and `topOpacity`, an open stroke along the span: `assets::appendOpenStroke(points, color, width, mesh)`, added beside `appendClosedStroke` in `StrokeBands`, butt-ended.
+- No stroke between a floor and its own faces.
+
+### 17.8 Building, keeping, and drawing floor views
+
+`libs/world-view/world/rendering/FloorView.{h,cpp}`: `buildFloorView(const FloorBuild&) -> FloorView`, pure, safe on any thread. `FloorBuild` owns its snapshot: the group, each member's `floorPattern`, the view config, `floorLift`, and the level's density. In metres from the group's origin, in this order: each member's base fill (joint colour or flat colour), its boards, the faces, the seam strokes, the silhouette. One mesh per group; a group past 49,152 vertices is cut into chunks of whole foundations in ascending x, its faces and strokes in the last chunk. A single foundation stays under the limit: the largest, 2,500 m², is about 5,600 boards, about 23,000 vertices.
+
+`worldview::FloorViews` (`FloorViews.{h,cpp}`), owned by `EntityRenderer` beside `WallViews`, as section 9 keeps walls:
+
+| When | Work |
+|---|---|
+| Each `ConstructionWorld::version()` change | `floorGroups`; each group matched to its record by `shapeHash`. An unchanged group keeps its views |
+| Per (group, level, view config revision, `renderingRevision()`, `foundationHeightMeters`), at first want | `buildFloorView`, then `uploadInstancedMesh` per chunk. The reference level builds on the main thread and uploads outside the budget, so a floor appears in the frame its foundation is built; other levels go to a `LevelBuilder`, the nearest ready level drawing meanwhile |
+| Release | A level not drawn for `kEvictAfterFrames` is released; a group's reference view stays while the group exists |
+| Per frame at rest | Cull each group's box (its floor's box grown by the stroke half width, and down the screen by the lift); one `drawInstanced` per visible chunk. No geometry, tessellation, or upload |
+
+The wall view setting is in no key: switching it rebuilds no floor. A merge, a cut, or a completion changes one group's hash and rebuilds that group alone.
+
+**Where it draws.** `GameScene::render`: terrain; `Primitives::flush()` (nothing is pending at that point; it is there so the floors never draw under batched ground primitives); `EntityRenderer::syncFloors` and `drawFloors`; `DrawingSystem::renderCommitted` and its flush; the wall views; the entity pass. `drawInstanced` draws at once, so the floors, their faces, and their strokes lie under everything the committed pass draws (blueprint foundations, a pending extension, a pending removal's fill, flat walls and their openings), under built walls, and under short flora, groundcover, and every upright. A face lies over the terrain only. Within the floors nothing overlaps but the strokes, which draw last in each view.
+
+`DrawingSystem::renderCommitted` and `CommittedGeometryCache` keep the unbuilt foundations only, in the floor palette's first colour, with their ramp and blueprint outline unchanged.
+
+`/api/state?what=floors` reports `{lift, groups:[{foundations, chunks, level, boards, faceEdges, seams, viewsResident}], viewBuilds}`; `viewBuilds` is how a test sees that an unchanged base rebuilds nothing.
+
+### 17.9 Cost
+
+A 9 by 7 m Wood floor, square to the screen, at the reference level: 28 rows of about 6 boards, 168 quads (2 triangles, 4 vertices each), a base fill of 2 triangles, one face of 2, and a silhouette and seams of about 20: about 360 triangles and 700 vertices, about 18 KB on the GPU at 26 bytes a vertex. Turned, the boards the outline cuts gain a vertex or two each: about 400 triangles. At the 2, 4, and 8 levels it is under 30 triangles. The 60-building `town` base, each floor about that size: about 24,000 triangles and 50,000 vertices, about 1.3 MB, drawn in about 60 ranged draws. A build is one `regionOfFills` per board the outline crosses (about 90 on a 9 by 7 m floor turned 31 degrees: some 43 rows, each cut at both ends), one per face edge, and one union for the silhouette, on a foundation's completion, a merge, a cut, or a reload, never per frame.
+
+### 17.10 What does not change
+
+The sim, nav, sight, collision, placement, selection, hit-testing, the drawing tools, and the rooms overlay all read the plan footprint and nothing of this section; nothing in the sim reads `foundationHeightMeters` or a pattern. A wall's height and an item's height are both measured from the floor they stand on, so the indoor height rule (section 12) compares them as it does. Walls, placed items, and colonists on a floor draw where they did. A selected foundation's outline is the construction overlay's, on the plan ring. Blueprint and under-construction foundations draw as they do, in the floor colour.
+
+### 17.11 Tests
+
+`libs/sim/construction/FloorShape.test.cpp`:
+
+- `SnappedFoundationsAreOneGroup`: two built foundations sharing 3 m of a 6 m edge are one group with one 3 m seam; two 1 m apart are two groups; a blueprint beside a built one is in no group.
+- `CourtyardIsAHole`: four built foundations round a 4 by 4 m courtyard give one group whose floor has one hole.
+
+`libs/world-view/world/rendering/Floorboards.test.cpp`:
+
+- `BoardsTileTheFloor`: a 9 by 7 m ring at the 24 level: 28 rows; the board pieces' areas plus the joints' sum to 63 m² within 1 square mm a metre of edge; every piece inside the ring.
+- `WorldAnchored`: one foundation's boards built alone, beside a snapped neighbour, and after a merge are vertex for vertex the same inside its ring.
+- `StaggerKeepsJointsApart`: over 1,000 rows, neighbouring rows' joints are never under 0.54 m apart along the row.
+- `ConcaveRingClips`: an L-shaped ring at bearing 90 and turned 37 degrees: every piece simple and inside the ring.
+- `ToneIsTheBoards`: board `(j, k)` keeps its palette entry when the ring around it changes.
+
+`libs/world-view/world/rendering/FloorView.test.cpp`:
+
+- `FaceOnSouthEdgesOnly`: the 9 by 7 m ring at the 24 level has one face, 9 m by 0.0525 m (0.4725 m²), in the floor colour times 0.56; none on the north, east, or west edges.
+- `AngledEdgesShowLess`: a square turned 45 degrees has two faces, each 0.0371 m across its edge, toned 0.44 (south-east) and 0.72 (south-west), meeting on the vertical line below the south corner.
+- `FaceStopsAtANeighbour`: a foundation whose south edge is half covered by a snapped one below it has a face on the uncovered half only, and no face triangle lies inside any floor ring.
+- `CourtyardNorthSideOnly`: the courtyard group has one face, 4 m long, on the courtyard's north side.
+- `FaceByLevel`: at the 24 level the face is 0.0525 m; at 16, 0.0625 m; at 8, none.
+- `PatternByLevel`: boards at 16 and 24, joints 0.0625 m and 0.0417 m; at 8 the floor is one flat colour and no boards.
+- `SeamIsTheTopStroke`: two snapped foundations have one open stroke along their 3 m seam, none between a floor and its face.
+
+`FloorViews.test.cpp`: `UnchangedBaseRebuildsNothing`, `OnlyTheChangedGroupRebuilds` (a foundation completing beside another group), `WallViewSwitchRebuildsNoFloor`, `PatternReloadRebuildsEveryGroup`. `CommittedGeometryCache.test.cpp`: a built foundation is not in the flat drawing. `ConstructionRegistry.test.cpp`: `FloorAndWallPatternsAreSeparate` (Wood's floor colour #9C6B43, its wall colour #C8915A), `UnknownEmitterIsRefused` (`Pattern1`), a wall material with no pattern palette refused, and the rejection-table rows: `foundationHeightMeters` 0 and 0.31, `boardWidthMeters` 0.04, `boardLengthMeters` 0.4 under a 0.25 board, `jointWidthMeters` 0.07 against a 0.25 board, `boardBearingDegrees` 180, `rowStaggerFraction` 0.9, `rowJitterFraction` 0.35. `ViewConfig.test.cpp`: `floors boardMinimumPixels` 1 (under twice the stroke minimum) and 33. `DevCommandHandler`'s `ViewConfigReloadsPatterns`.
+
+Scenario 31 (`docs/testing/scenarios/31-wall-look.md`) gains these steps before its `control?action=exit`, on its built foundation `14,0;22,0;22,6;14,6`:
+
+1. `control?action=camera&x=18&y=6&zoom=3`: the floor is a deeper, redder brown than the wall caps, in boards running east to west with staggered end joints. Below the south edge (y 6) a thin darker band about a pixel deep, then the outline; the north, east, and west edges show the outline alone.
+2. `what=floors`: one group, one foundation, `lift` 0.0525, `level` 24, `faceEdges` 1.
+3. `control?action=camera&x=18&y=6&zoom=20`: the band below the south edge is about 8 px deep and plain; the boards are about 40 px wide.
+4. `control?action=camera&x=18&y=3&zoom=1`: the floor is one flat colour with its outline, no boards and no band.
+5. `foundation?pts=22,0;26,0;26,3;22,3&material=Wood&built=1` at zoom 3: the new floor's boards line up with the first's across x 22, a hairline seam runs along x 22 from y 0 to 3, and the first floor looks as it did. The band shows below the new floor's south edge (y 3, x 22 to 26) and not along the first floor's east edge. `what=floors`: one group, two foundations.
+6. `foundation?pts=14,7;22,7;22,9;14,9&material=Wood&built=0`: a blueprint 1 m south draws flat and faint, with no boards and no band.
+7. Click the "Short walls" button and back: the floors look the same, and `what=floors` `viewBuilds` has not moved.
+8. In the staged `construction/materials.xml`, set the Wood floor palette's first colour to `#3060C0FF`: `view-config` answers `"patternsChanged":["Wood floor palette"]`, the floors turn blue and the walls keep their colour. Restore it and run `view-config`.
+
+## 18. Related documents
 
 - [Wall look](../../design/game-systems/world/wall-look.md): the design spec
 - [Rotatable placed items](./rotatable-placed-items.md): the projection, the outline, depth strips, and the item view path walls share
