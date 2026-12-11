@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Construction rendering style. Drives the look of committed foundations, walls,
-  and openings (doors/windows) drawn by DrawingSystem via Renderer::Primitives.
+  Construction rendering style. Drives the look of committed foundations and walls,
+  drawn by DrawingSystem via Renderer::Primitives, and of openings (doors/windows),
+  drawn by the opening drawer.
   This is NOT the SVG/vector asset pipeline; it is plain styling data.
 
   Colors are "#RRGGBBAA". Material FILL color comes from each material's palette in

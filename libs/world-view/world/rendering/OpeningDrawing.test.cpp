@@ -85,22 +85,48 @@ namespace {
 
 	const Foundation::Color kMaterial{0.8F, 0.4F, 0.2F, 1.0F};
 
-	// An opening along the x axis from the origin, the wall's thickness down y.
-	renderer::TessellatedMesh planOf(OpeningKind kind, float widthMeters, float outlineWidthPixels, float pixelsPerMeter) {
-		const std::vector<Foundation::Vec2> footprint{
-			{0.0F, 0.0F}, {widthMeters, 0.0F}, {widthMeters, kThicknessMeters}, {0.0F, kThicknessMeters}
-		};
-		renderer::TessellatedMesh mesh;
+	struct PlanRequest {
+		OpeningKind					  kind = OpeningKind::Door;
+		std::vector<Foundation::Vec2> footprint;
+		float						  outlineWidthPixels = 2.0F;
+		float						  pixelsPerMeter = 24.0F;
+		float						  alpha = 1.0F;
+	};
+
+	void appendPlan(const PlanRequest& request, renderer::TessellatedMesh& mesh) {
 		worldview::appendOpeningPlan(
 			{
-				.footprint = footprint,
-				.look = {.kind = kind, .color = kMaterial, .alpha = 1.0F, .outlineWidthPixels = outlineWidthPixels},
+				.footprint = request.footprint,
+				.look =
+					{.kind = request.kind, .color = kMaterial, .alpha = request.alpha, .outlineWidthPixels = request.outlineWidthPixels},
 				.style = testStyle(),
-				.pixelsPerMeter = pixelsPerMeter,
+				.pixelsPerMeter = request.pixelsPerMeter,
 			},
 			mesh
 		);
+	}
+
+	// An opening along the x axis from the origin, the wall's thickness down y.
+	std::vector<Foundation::Vec2> alongX(float widthMeters) {
+		return {{0.0F, 0.0F}, {widthMeters, 0.0F}, {widthMeters, kThicknessMeters}, {0.0F, kThicknessMeters}};
+	}
+
+	renderer::TessellatedMesh
+	planOf(OpeningKind kind, float widthMeters, float outlineWidthPixels, float pixelsPerMeter, float alpha = 1.0F) {
+		renderer::TessellatedMesh mesh;
+		appendPlan(
+			{.kind = kind,
+			 .footprint = alongX(widthMeters),
+			 .outlineWidthPixels = outlineWidthPixels,
+			 .pixelsPerMeter = pixelsPerMeter,
+			 .alpha = alpha},
+			mesh
+		);
 		return mesh;
+	}
+
+	int countOf(const renderer::TessellatedMesh& mesh, const Foundation::Color& color) {
+		return boundsOf(mesh, color).vertices;
 	}
 
 	TEST(OpeningDrawing, DoorAndWindowShapes) {
@@ -155,11 +181,62 @@ namespace {
 		EXPECT_NEAR(oneMullion[0].maxY, 0.16F, kTolerance);
 		EXPECT_EQ(quadsOf(window, jamb).size(), 0U);
 
-		// The count follows the width at one about every 0.7 m: 2 m (2.86) is three, 1 m (1.43) is one, 1.1 m (1.57)
-		// is two.
+		// The count is width / 0.7 + 0.5, truncated, and at least one: 2 m gives 3.36, three; 1 m gives 1.93, one;
+		// 1.1 m gives 2.07, two; 0.3 m gives 0.93, held at one.
 		EXPECT_EQ(quadsOf(planOf(OpeningKind::Window, 2.0F, 2.0F, 24.0F), mullion).size(), 3U);
 		EXPECT_EQ(quadsOf(planOf(OpeningKind::Window, 1.0F, 2.0F, 24.0F), mullion).size(), 1U);
 		EXPECT_EQ(quadsOf(planOf(OpeningKind::Window, 1.1F, 2.0F, 24.0F), mullion).size(), 2U);
+		EXPECT_EQ(quadsOf(planOf(OpeningKind::Window, 0.3F, 2.0F, 24.0F), mullion).size(), 1U);
+
+		// The look's alpha scales every part: at 0.5 each vertex is its part's style alpha times 0.5.
+		const auto halved = [](Foundation::Color color) { return Foundation::Color{color.r, color.g, color.b, color.a * 0.5F}; };
+		const renderer::TessellatedMesh faintDoor = planOf(OpeningKind::Door, 0.9F, 2.0F, 24.0F, 0.5F);
+		EXPECT_EQ(countOf(faintDoor, halved(fill)), 4);
+		EXPECT_EQ(countOf(faintDoor, halved(outline)), 16);
+		EXPECT_EQ(countOf(faintDoor, halved(jamb)), 12);
+		EXPECT_EQ(static_cast<std::size_t>(32), faintDoor.vertices.size());
+		const renderer::TessellatedMesh faintWindow = planOf(OpeningKind::Window, 0.6F, 2.0F, 24.0F, 0.5F);
+		EXPECT_EQ(countOf(faintWindow, halved(fill)), 4);
+		EXPECT_EQ(countOf(faintWindow, halved(outline)), 16);
+		EXPECT_EQ(countOf(faintWindow, halved(glass)), 4);
+		EXPECT_EQ(countOf(faintWindow, halved(mullion)), 4);
+		EXPECT_EQ(static_cast<std::size_t>(28), faintWindow.vertices.size());
+
+		// Six indices a quad, each naming a vertex of the mesh; a second drawing appended to the same mesh indexes
+		// only its own vertices.
+		renderer::TessellatedMesh both;
+		appendPlan({.kind = OpeningKind::Door, .footprint = alongX(0.9F)}, both);
+		const std::size_t firstVertices = both.vertices.size();
+		const std::size_t firstIndices = both.indices.size();
+		EXPECT_EQ(firstIndices, firstVertices / 4 * 6);
+		appendPlan({.kind = OpeningKind::Window, .footprint = alongX(0.6F)}, both);
+		EXPECT_EQ(both.indices.size(), both.vertices.size() / 4 * 6);
+		for (std::size_t index = 0; index < both.indices.size(); ++index) {
+			EXPECT_LT(both.indices[index], both.vertices.size());
+			if (index >= firstIndices) {
+				EXPECT_GE(both.indices[index], firstVertices);
+			}
+		}
+
+		// Turned 90 degrees and starting at a corner of a short side: the jambs and the seam land at the same places
+		// along the opening, now down y.
+		renderer::TessellatedMesh turned;
+		appendPlan(
+			{.kind = OpeningKind::Door,
+			 .footprint = {{0.0F, 0.0F}, {kThicknessMeters, 0.0F}, {kThicknessMeters, 0.9F}, {0.0F, 0.9F}}},
+			turned
+		);
+		std::vector<Bounds> turnedJambs = quadsOf(turned, jamb);
+		ASSERT_EQ(turnedJambs.size(), 3U);
+		std::sort(turnedJambs.begin(), turnedJambs.end(), [](const Bounds& first, const Bounds& second) {
+			return first.minY < second.minY;
+		});
+		for (std::size_t index = 0; index < jambs.size(); ++index) {
+			EXPECT_NEAR(turnedJambs[index].minY, jambs[index].minX, kTolerance);
+			EXPECT_NEAR(turnedJambs[index].maxY, jambs[index].maxX, kTolerance);
+			EXPECT_NEAR(turnedJambs[index].minX, 0.0F, kTolerance);
+			EXPECT_NEAR(turnedJambs[index].maxX, kThicknessMeters, kTolerance);
+		}
 	}
 
 	TEST(OpeningDrawing, LineWidthsFollowTheDensity) {
@@ -170,6 +247,11 @@ namespace {
 		const auto seamWidth = [&](float outlineWidthPixels, float pixelsPerMeter) {
 			const std::vector<Bounds> quads = quadsOf(planOf(OpeningKind::Door, 0.9F, outlineWidthPixels, pixelsPerMeter), jamb);
 			return quads.size() == 3 ? quads[1].maxX - quads[1].minX : -1.0F;
+		};
+		const Foundation::Color mullion{kMaterial.r, kMaterial.g, kMaterial.b, style.mullionAlpha};
+		const auto				mullionWidth = [&](float outlineWidthPixels, float pixelsPerMeter) {
+			 const std::vector<Bounds> quads = quadsOf(planOf(OpeningKind::Window, 0.6F, outlineWidthPixels, pixelsPerMeter), mullion);
+			 return quads.size() == 1 ? quads[0].maxX - quads[0].minX : -1.0F;
 		};
 		// The door's south edge line, which runs along x and is centred on y = 0.
 		const auto edgeWidth = [&](float outlineWidthPixels, float pixelsPerMeter) {
@@ -190,6 +272,7 @@ namespace {
 
 		// The seam and the mullions are at least one pixel wide; the outline is as thin as asked.
 		EXPECT_NEAR(seamWidth(0.5F, 24.0F), 1.0F / 24.0F, kTolerance);
+		EXPECT_NEAR(mullionWidth(0.5F, 24.0F), 1.0F / 24.0F, kTolerance);
 		EXPECT_NEAR(edgeWidth(0.5F, 24.0F), 0.5F / 24.0F, kTolerance);
 	}
 

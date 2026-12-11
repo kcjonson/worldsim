@@ -391,7 +391,8 @@ namespace assets {
 		float	   builtEdgeDarken = 0.5F; // Built edge = material color * this
 	};
 
-	/// Procedural door/window look. The leaf/frame fill is the opening material color
+	/// Door/window look, read by the opening drawer (worldview::appendOpeningPlan),
+	/// which draws every committed opening and the placement ghost. The leaf/frame fill is the opening material color
 	/// (fallback doorFallbackColor), at fillAlpha; the outline is that color darkened
 	/// by outlineDarken at outlineAlpha. Doors get darkened jamb caps (jambWidth of the
 	/// clear width, jambDarken, jambAlpha) and a center seam; windows get an inset glass
