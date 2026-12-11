@@ -229,7 +229,7 @@ creature gets by including it.
 <!-- assets/config/behaviors/common/drinking_at_water.xml: common/drinking_at_water -->
 <behavior id="drinking_at_water" label="Drinking at water">
   <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10">
-    <drains perGameMinute="0.12"/>
+    <drains perGameMinute="0.12"><rate when="asleep" multiply="0.5"/></drains>
     <satisfiedBy chain="drink_at_water"/>
   </need>
 
@@ -478,7 +478,13 @@ A need moves in one of two ways, and an entry gives exactly one:
   logs once that it is unanswered.
 
 A drain may carry rate rows, each a multiplier with one `when`, all that apply multiplying together:
-`<rate when="current_task(work)" multiply="1.5"/>`. Anything else that moves a level is an action's
+`<rate when="current_task(work)" multiply="1.5"/>`. The decay asks each row's condition of the creature
+every tick, and a row whose condition is false or Unknown does not apply. The human's energy holds while
+he sleeps, `<rate when="asleep" multiply="0"/>`, where `asleep` is true while the action he is doing is an
+`asleep` one, and the sleep pays it back as it goes. Recreation holds too, since nobody gets bored asleep,
+and thirst, hunger, bladder, digestion, and hygiene drain at half their rate
+(`<rate when="asleep" multiply="0.5"/>`); temperature is set by its provider as ever. A `multiply` is
+from 0 to 100, so the rows that apply multiply to a finite number. Anything else that moves a level is an action's
 effect (drinking fills the bladder) or a chain's `<need>` step.
 
 ### Levels and rungs
@@ -537,7 +543,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 <!-- human/eating.xml: human/eating -->
 <behavior id="eating" label="Eating">
   <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10">
-    <drains perGameMinute="0.08"/>
+    <drains perGameMinute="0.08"><rate when="asleep" multiply="0.5"/></drains>
     <satisfiedBy chain="eat_from_pack"/>
     <satisfiedBy chain="fetch_food" when="carried_food &lt; 1"/>
   </need>
@@ -579,7 +585,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 <!-- human/washing.xml: human/washing -->
 <behavior id="washing" label="Washing">
   <need id="hygiene" label="Hygiene" seek="40" urgent="25" critical="15">
-    <drains perGameMinute="0.015"/>
+    <drains perGameMinute="0.015"><rate when="asleep" multiply="0.5"/></drains>
     <satisfiedBy chain="wash_at_water"/>
   </need>
   <chain id="wash_at_water">
@@ -598,7 +604,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 <!-- human/sleeping.xml: human/sleeping -->
 <behavior id="sleeping" label="Sleeping">
   <need id="energy" label="Energy" seek="30" urgent="20" critical="10">
-    <drains perGameMinute="0.05"/>
+    <drains perGameMinute="0.05"><rate when="asleep" multiply="0"/></drains>
     <satisfiedBy chain="sleep"/>
   </need>
   <chain id="sleep">
@@ -612,20 +618,20 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <weigh fact="sleep_quality" by="100"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="sleep" label="Sleep" seconds="8" hands="any" interruptable="true" asleep="true">
-    <restore need="energy" amount="60" scaleBy="sleep_quality"/>
+  <action id="sleep" label="Sleep" seconds="480" hands="any" interruptable="true" pays="along" asleep="true">
+    <restore need="energy" amount="100" scaleBy="sleep_quality"/>
   </action>
 </behavior>
 
 <!-- human/relieving.xml: human/relieving -->
 <behavior id="relieving" label="Relieving self">
   <need id="bladder" label="Bladder" seek="30" urgent="20" critical="10">
-    <drains perGameMinute="0.03"/>
+    <drains perGameMinute="0.03"><rate when="asleep" multiply="0.5"/></drains>
     <satisfiedBy chain="relieve_bladder"/>
     <satisfiedBy chain="relieve_both" when="seeking(digestion)"/>
   </need>
   <need id="digestion" label="Digestion" seek="30" urgent="20" critical="10">
-    <drains perGameMinute="0.02"/>
+    <drains perGameMinute="0.02"><rate when="asleep" multiply="0.5"/></drains>
     <satisfiedBy chain="relieve_bowels"/>
     <satisfiedBy chain="relieve_both" when="seeking(bladder)"/>
   </need>
@@ -726,7 +732,8 @@ is worth a metre (`sleep_quality` weighed by 100 against distance by -1), so a S
 Sleeping Spot (55) up to 15 m farther. A bed is claimed (`claims="use"` on the sleep) from selection until the
 sleep ends or the chain does, so a second tired colonist passes it over for the next bed or the ground; the ground
 is a place and is never claimed. A bed crated, torn down, or destroyed under a sleeper is forgotten when he sees it
-gone (vision does not remember a crated item), and the sleep's `target_gone` ends it unpaid; he decides again. A
+gone (vision does not remember a crated item), and the sleep's `target_gone` ends it with what it has paid
+so far; he decides again. A
 sleepable thing must sleep better than the ground, or the game config load fails,
 since the query would send a colonist to it over the ground. A sleep on the ground starts where the colonist stands,
 with no walk; one walked to a bed is
@@ -811,7 +818,8 @@ An open-ended action pays at its rate as it goes, by definition: `pays` is left 
 An open-ended action already at its bound when it starts does nothing and finishes nothing.
 
 A long, low-value activity relies on this: enjoying nature restores a little Recreation over a long
-time, and a colonist pulled away by hunger keeps what it gained.
+time, and a colonist pulled away by hunger keeps what it gained. So does sleep: a night pays its energy
+evenly, and a sleeper woken early keeps the share he slept.
 
 ### Action groups
 
@@ -2481,7 +2489,7 @@ restores a little Recreation over a long time, keeping what it gained when somet
 <!-- human/enjoying_nature.xml: human/enjoying_nature -->
 <behavior id="enjoying_nature" label="Enjoying nature">
   <need id="recreation" label="Recreation" seek="30" urgent="20" critical="10">
-    <drains perGameMinute="0.01"/>
+    <drains perGameMinute="0.01"><rate when="asleep" multiply="0"/></drains>
     <satisfiedBy chain="enjoy_nature"/>
   </need>
   <chain id="enjoy_nature">
@@ -2525,11 +2533,12 @@ low-mood behavior over it starts ([Needs](../design/game-systems/colonists/needs
 Tuning a need's `urgent` level against the mood its cost takes off is how meeting the need is kept
 ahead of the behavior.
 
-### Sleep along a curve
+### Sleep paying as it goes
 
-The action `human/sleep` pays along with `curve="2"`, so a woken sleeper keeps what it slept
-([Interruptable crafts](./interruptable-crafts.md#sleep-pays-out-along-a-curve)), and the factors of
-that section multiply into `sleep_quality`.
+The action `human/sleep` pays along, evenly (`curve` left at 1), so its energy rises through the
+night and a woken sleeper keeps the share he slept
+([Interruptable crafts](./interruptable-crafts.md#sleep-pays-out-as-it-goes)), and the factors of that
+section multiply into `sleep_quality`.
 
 ### Interruptable crafts
 
@@ -2903,7 +2912,6 @@ Rules from the first build of the need entries:
 
 - 2026-11-29: A colonist's needs are built from the human's entries: levels, drain, and mood cost, with no value in code.
 - 2026-11-29: A behavior may hold a need and nothing else; `human/temperature` holds Temperature, and `human/enjoying_nature` holds Recreation.
-- 2026-11-29: A drain's rate rows are not evaluated yet; a creature with one is a load error naming the need.
 - 2026-11-29: A creature with no mood takes no mood cost from any need.
 - 2026-11-29: A thought source names a need by its id, and one naming none of the sim's needs is a load error.
 - 2026-11-29: A `<Needs>` file in a creature folder is a load error, like any root the folder does not hold.
@@ -3160,6 +3168,11 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-11: `affinity(behavior)` reads the baseline before the roll first sees him.
 - 2026-12-11: A colonist's affinity is his baseline, worked out from his attributes and traits at each read, with the learned part `MoodTendencies` keeps; `<affinity attribute from to add>` and `<affinity trait>` replace the condition rows `<affinity when add>` asked once at creation; a trait shifts by `traitShift` (0.5), the shifts add, the baseline is held at `baselineMost` (1.5), and drift returns to the baseline (owner's answers).
 - 2026-12-11: A colonist under direct control rolls as any other, and an episode picked for him releases control and tells the scene through the decision's control-taken callback (owner's answer).
+- 2026-12-11: Energy does not drain while a colonist sleeps, and a sleep restores 100 at the place's `sleep_quality` (a Straw Bed 70, the ground 50); his other needs drain on (owner's answer).
+- 2026-12-11: A drain's rate rows are evaluated by the decay each tick, compiled with the other row conditions; the `asleep` term is true while the action he is doing is an `asleep` one, and false while he does none.
+- 2026-12-11: While he sleeps thirst, hunger, bladder, digestion, and hygiene drain at half their rate and recreation not at all (owner's answer, replacing "his other needs drain on").
+- 2026-12-11: Sleep pays as it goes, evenly, so a woken sleeper keeps what he slept: "Sleep should not pay when it finishes, that's not how humans work" (owner's answer, replacing both the payment at the end and WOR-1084's `curve="2"`).
+- 2026-12-11: A rate row's `multiply` is at most 100, so the rows multiplied together stay finite and a 0 among them still holds the need; the decay stops the game when it runs unwired or meets a creature or need its library lacks (the builder's, following the no-fallback rule).
 
 Choices made in writing this document, not put to the owner:
 

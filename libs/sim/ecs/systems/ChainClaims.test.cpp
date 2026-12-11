@@ -3503,7 +3503,7 @@ namespace ecs::test {
 		ASSERT_TRUE(run([&] {
 			mostStored = std::max(mostStored, store->getQuantity("Stone"));
 			return energy() > 5.0F && !running(sleeper, "human/sleep");
-		})) << "he never woke";
+		}, 6000)) << "he never woke";
 		run([&] {
 			mostStored = std::max(mostStored, store->getQuantity("Stone"));
 			return false;

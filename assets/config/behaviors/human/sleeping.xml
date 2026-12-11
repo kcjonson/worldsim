@@ -2,14 +2,15 @@
 <!-- human/sleeping. See /docs/technical/queries-and-chains.md (The human behaviors). -->
 <behavior id="sleeping" label="Sleeping">
   <need id="energy" label="Energy" seek="30" urgent="20" critical="10">
-    <drains perGameMinute="0.05"/>
+    <!-- Held while he sleeps, which pays it back as it goes. -->
+    <drains perGameMinute="0.05"><rate when="asleep" multiply="0"/></drains>
     <satisfiedBy chain="sleep"/>
   </need>
 
   <chain id="sleep">
     <go query="place_to_sleep"/>
     <!-- A bed crated, torn down, or destroyed under him is forgotten when he sees it gone, which ends the sleep
-         unpaid, and he decides again. -->
+         with what it has paid, and he decides again. -->
     <do action="sleep" claims="use"><ends on="target_gone"/></do>
   </chain>
 
@@ -23,7 +24,7 @@
     <weigh fact="distance" by="-1"/>
   </query>
 
-  <action id="sleep" label="Sleep" seconds="8" hands="any" interruptable="true" asleep="true">
-    <restore need="energy" amount="60" scaleBy="sleep_quality"/>
+  <action id="sleep" label="Sleep" seconds="480" hands="any" interruptable="true" pays="along" asleep="true">
+    <restore need="energy" amount="100" scaleBy="sleep_quality"/>
   </action>
 </behavior>

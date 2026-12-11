@@ -320,7 +320,7 @@ Every `requires` and multiplier is built from these.
 | Observation | `observed`: another colonist has line of sight to this one |
 | Ownership | `owner(target)`, `owner_present(target)` |
 | Relationships | `opinion(target)`, with `likes` and `dislikes` as thresholds; `recent_event(target, kind, within)` |
-| Self | `mood`, `mood_cause`, `need(kind)`, `attribute(kind)`, `trait(kind)`, `current_task(kind)`, `mid_craft` |
+| Self | `mood`, `mood_cause`, `need(kind)`, `attribute(kind)`, `trait(kind)`, `current_task(kind)`, `mid_craft`, `asleep` |
 | Self | `hours_worked(window)`, `in_a_row(behavior)`: how many episodes in a row picked that behavior, `affinity(behavior)`, `time_below(value, hours)`: mood has been under `value` for at least `hours` game hours, `any_need_urgent` |
 | Queries | `count_of(query)`: how many candidates survive the query's exclusions; a fact of the drawn target, such as `built_by_self(target)` |
 | Colony | `scarcity(resource)`: plenty, tight, short; `colony_mood` |

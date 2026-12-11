@@ -53,9 +53,10 @@ namespace ecs::test {
     <source trigger="actionStarts" action="human/sleep"/>
     <feeling is="content"/>
   </thought>
+  <!-- 24 hours, as the shipped slept_on_ground: one no longer than a sleep lapses during the next, which then has nothing to refresh. -->
   <thought id="slept_rough" label="Slept rough" importance="normal">
     <source trigger="actionFinishes" action="human/sleep" on="ground"/>
-    <feeling is="annoyed" mood="-5" hours="8"/>
+    <feeling is="annoyed" mood="-5" hours="24"/>
   </thought>
   <thought id="slept_well" label="Slept well" importance="normal">
     <source trigger="actionFinishes" action="human/sleep" on="sleepable"/>
@@ -148,7 +149,7 @@ namespace ecs::test {
 					),
 					ChainRun::Running
 				);
-				world.update(100.0F);
+				world.update(481.0F);
 			}
 
 			/// Eats one unit of the food he holds where he stands, start to finish.

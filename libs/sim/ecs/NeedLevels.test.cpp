@@ -1,14 +1,16 @@
 // NeedLevels: the shipped human's levels, drains, and mood costs, value for value, each thing a creature's need list
-// cannot take refused with its exact text, and a mod's need added to humans.
+// cannot take refused with its exact text, a drain's rate rows as the decay applies them, and a mod's need added to humans.
 
 #include "NeedLevels.h"
 
+#include "ActionEntries.h"
 #include "ChainEntries.h"
 #include "ClaimIndex.h"
 #include "ColonistRules.h"
 #include "ShippedConfig.test.h"
 #include "SyntheticEntries.test.h"
 #include "World.h"
+#include "components/Action.h"
 #include "components/Mood.h"
 #include "systems/MoodSystem.h"
 #include "systems/NeedsDecaySystem.h"
@@ -17,6 +19,7 @@
 #include <assets/MoodConfig.h>
 #include <assets/PriorityConfig.h>
 #include <conditions/ConditionVocabulary.h>
+#include <conditions/RowConditions.h>
 
 #include <gtest/gtest.h>
 
@@ -36,18 +39,20 @@ namespace ecs::test {
 			float	 critical;
 			float	 drainPerGameMinute;
 			float	 moodCost;
+			/// What its drain is multiplied by while he sleeps.
+			float asleepMultiply;
 		};
 
 		/// The shipped human's needs. A change to a shipped need's value changes play, and this table with it.
 		constexpr std::array<NeedValues, static_cast<std::size_t>(NeedType::Count)> kShippedHumanNeeds = {{
-			{NeedType::Hunger, 50.0F, 25.0F, 10.0F, 0.08F, 25.0F},
-			{NeedType::Thirst, 50.0F, 25.0F, 10.0F, 0.12F, 25.0F},
-			{NeedType::Energy, 30.0F, 20.0F, 10.0F, 0.05F, 20.0F},
-			{NeedType::Bladder, 30.0F, 20.0F, 10.0F, 0.03F, 10.0F},
-			{NeedType::Digestion, 30.0F, 20.0F, 10.0F, 0.02F, 10.0F},
-			{NeedType::Hygiene, 40.0F, 25.0F, 15.0F, 0.015F, 15.0F},
-			{NeedType::Recreation, 30.0F, 20.0F, 10.0F, 0.01F, 15.0F},
-			{NeedType::Temperature, 40.0F, 25.0F, 15.0F, 0.0F, 60.0F},
+			{NeedType::Hunger, 50.0F, 25.0F, 10.0F, 0.08F, 25.0F, 0.5F},
+			{NeedType::Thirst, 50.0F, 25.0F, 10.0F, 0.12F, 25.0F, 0.5F},
+			{NeedType::Energy, 30.0F, 20.0F, 10.0F, 0.05F, 20.0F, 0.0F},
+			{NeedType::Bladder, 30.0F, 20.0F, 10.0F, 0.03F, 10.0F, 0.5F},
+			{NeedType::Digestion, 30.0F, 20.0F, 10.0F, 0.02F, 10.0F, 0.5F},
+			{NeedType::Hygiene, 40.0F, 25.0F, 15.0F, 0.015F, 15.0F, 0.5F},
+			{NeedType::Recreation, 30.0F, 20.0F, 10.0F, 0.01F, 15.0F, 0.0F},
+			{NeedType::Temperature, 40.0F, 25.0F, 15.0F, 0.0F, 60.0F, 1.0F},
 		}};
 
 		/// A behavior bringing the eight needs the sim tracks, temperature set by its provider.
@@ -128,7 +133,7 @@ namespace ecs::test {
 		EXPECT_EQ(levelOf(levels, NeedType::Hunger).drain, 0.5F) << "a failed load keeps what was loaded";
 	}
 
-	TEST(NeedLevels, WhatTheListCannotTakeIsRefusedNamingTheCreatureAndTheNeed) {
+	TEST(NeedLevels, AnyNeedMayBeThereOrNotAndADrainMayHaveRateRows) {
 		const testing::SyntheticEntries entries("need-levels", testing::SyntheticEntryOptions{.creatures = {"Beast"}});
 		entries.write(
 			"behaviors/test/living.xml",
@@ -148,13 +153,109 @@ namespace ecs::test {
 
 		// Any need may be there or not, hunger included: the load requires no need of a creature.
 		NeedLevels levels;
-		EXPECT_EQ(
-			levels.load(loaded.library, "Beast"),
-			(std::vector<std::string>{
-				"[creatures] Beast: need \"thirst\" <drains> has <rate> rows, which the sim does not evaluate",
-			})
+		EXPECT_EQ(levels.load(loaded.library, "Beast"), std::vector<std::string>{});
+		EXPECT_EQ(levels.shared()->creature, "Beast");
+		EXPECT_EQ(levels.shared()->needs.size(), 5U);
+		EXPECT_FALSE(NeedsComponent(levels).slotOf(NeedType::Hunger).has_value());
+		EXPECT_EQ(levelOf(levels, NeedType::Thirst).drain, 0.12F) << "the plain rate; the rows are the decay's";
+	}
+
+	namespace {
+
+		/// A world with the decay wired to `library`'s rate rows, compiled against a vocabulary of its names, and one creature
+		/// of `levels` with an action that is asleep or not.
+		struct DecayWorld {
+			DecayWorld(const assets::EntryLibrary& library, const NeedLevels& levels) {
+				std::vector<assets::ConditionKindDef> kinds;
+				// The shipped library's names, which the shipped vocabulary's task groups name, with the library's needs.
+				testing::LibraryNames names = testing::LibraryNames::of(testing::shippedEntries());
+				names.needIds = library.needIds;
+				EXPECT_EQ(
+					loadConditionVocabulary(vocabulary, kinds, testing::repoConfig() / "conditions", testing::shippedTraits(), names.names()),
+					std::vector<std::string>{}
+				);
+				conditions::RowConditionsLoad compiled = conditions::compileRowConditions(library, vocabulary);
+				EXPECT_EQ(compiled.errors, std::vector<std::string>{});
+				rowConditions = std::move(compiled.conditions);
+				world.registerSystem<TimeSystem>();
+				world.registerSystem<NeedsDecaySystem>().setRates(library, rowConditions);
+				creature = world.createEntity();
+				world.addComponent<NeedsComponent>(creature, NeedsComponent(levels));
+				world.addComponent<Action>(creature, Action{});
+			}
+
+			void sleeps(bool asleep) { world.getComponent<Action>(creature)->values = asleep ? &sleep : nullptr; }
+
+			/// What each need lost over `seconds` of play.
+			std::vector<float> lostOver(float seconds) {
+				NeedsComponent& needs = *world.getComponent<NeedsComponent>(creature);
+				for (Need& need : needs.all()) {
+					need.value = 50.0F;
+				}
+				world.update(seconds);
+				std::vector<float> lost;
+				for (const Need& need : needs.all()) {
+					lost.push_back(50.0F - need.value);
+				}
+				return lost;
+			}
+
+			[[nodiscard]] float gameMinutes(float seconds) { return seconds * world.getSystem<TimeSystem>().effectiveTimeScale(); }
+
+			conditions::ConditionVocabulary vocabulary;
+			conditions::RowConditions		rowConditions;
+			World							world;
+			EntityID						creature = kInvalidEntity;
+			ActionValues					sleep{.asleep = true};
+		};
+
+	} // namespace
+
+	TEST(NeedLevels, ADrainsRateRowsMultiplyItWhileTheirConditionHolds) {
+		const testing::SyntheticEntries entries("need-levels", testing::SyntheticEntryOptions{.creatures = {"Beast"}});
+		entries.write(
+			"behaviors/test/living.xml",
+			R"xml(<behavior id="living">
+  <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10"><drains perGameMinute="0.1"/></need>
+  <need id="energy" label="Energy" seek="30" urgent="20" critical="10">
+    <drains perGameMinute="0.05"><rate when="asleep" multiply="0"/></drains>
+  </need>
+  <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10">
+    <drains perGameMinute="0.2"><rate when="asleep" multiply="0.5"/><rate when="asleep" multiply="0.25"/></drains>
+  </need>
+</behavior>)xml"
 		);
-		EXPECT_FALSE(levels.loaded()) << "nothing is kept when there are errors";
+		entries.write("creatures/Beast/Beast.xml", creature("Beast", R"(<creature mood="false"><behavior id="test/living"/></creature>)"));
+		const assets::EntryLoad loaded = entries.load();
+		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+		NeedLevels levels;
+		ASSERT_EQ(levels.load(loaded.library, "Beast"), std::vector<std::string>{});
+
+		DecayWorld	decay(loaded.library, levels);
+		const float minutes = decay.gameMinutes(10.0F);
+		decay.sleeps(false);
+		std::vector<float> lost = decay.lostOver(10.0F);
+		EXPECT_NEAR(lost[0], 0.1F * minutes, 1e-4F) << "hunger, with no rows";
+		EXPECT_NEAR(lost[1], 0.05F * minutes, 1e-4F) << "energy drains while he is awake";
+		EXPECT_NEAR(lost[2], 0.2F * minutes, 1e-4F) << "no row holds";
+
+		decay.sleeps(true);
+		lost = decay.lostOver(10.0F);
+		EXPECT_NEAR(lost[0], 0.1F * minutes, 1e-4F) << "hunger still drains while he sleeps";
+		EXPECT_EQ(lost[1], 0.0F) << "energy holds while he sleeps";
+		EXPECT_NEAR(lost[2], 0.2F * 0.5F * 0.25F * minutes, 1e-4F) << "two rows that hold multiply";
+	}
+
+	// Energy and recreation hold while he sleeps, and the needs that drain fall at half speed.
+	TEST(NeedLevels, TheShippedHumansNeedsDrainAtTheirAsleepRatesWhileHeSleeps) {
+		DecayWorld	decay(testing::shippedEntries(), testing::shippedNeedLevels());
+		const float minutes = decay.gameMinutes(10.0F);
+		decay.sleeps(true);
+		const std::vector<float> lost = decay.lostOver(10.0F);
+		for (const NeedValues& shipped : kShippedHumanNeeds) {
+			const float expected = shipped.drainPerGameMinute * shipped.asleepMultiply * minutes;
+			EXPECT_NEAR(lost[static_cast<std::size_t>(shipped.need)], expected, 1e-4F) << needIdOf(shipped.need);
+		}
 	}
 
 	TEST(NeedLevels, ACreatureHoldsAtMostSixteenNeeds) {
@@ -304,9 +405,16 @@ namespace ecs::test {
 
 		assets::MoodConfig moodConfig;
 		ASSERT_TRUE(moodConfig.loadFromFile(testing::repoHuman(), "mood.xml"));
+		conditions::ConditionVocabulary		  vocabulary;
+		std::vector<assets::ConditionKindDef> kinds;
+		testing::LibraryNames names = testing::LibraryNames::of(testing::shippedEntries());
+		names.needIds = loaded.library.needIds;
+		ASSERT_EQ(loadConditionVocabulary(vocabulary, kinds, testing::repoConfig() / "conditions", testing::shippedTraits(), names.names()), std::vector<std::string>{});
+		conditions::RowConditionsLoad rowConditions = conditions::compileRowConditions(loaded.library, vocabulary);
+		ASSERT_EQ(rowConditions.errors, std::vector<std::string>{});
 		World				   world;
 		const TimeSystem&	   time = world.registerSystem<TimeSystem>();
-		world.registerSystem<NeedsDecaySystem>();
+		world.registerSystem<NeedsDecaySystem>().setRates(loaded.library, rowConditions.conditions);
 		world.registerSystem<MoodSystem>(moodConfig);
 		const EntityID	  human = world.createEntity();
 		const std::size_t slot = kNeedTypeCount;
@@ -328,11 +436,6 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(mood.needContributions[slot], -12.0F) << "MoodSystem takes its whole mood cost at 0";
 		EXPECT_EQ(mood.cause, (MoodCause{.kind = MoodCauseKind::Need, .needSlot = static_cast<uint8_t>(slot)}));
 
-		conditions::ConditionVocabulary		  vocabulary;
-		std::vector<assets::ConditionKindDef> kinds;
-		testing::LibraryNames names = testing::LibraryNames::of(testing::shippedEntries());
-		names.needIds = loaded.library.needIds;
-		ASSERT_EQ(loadConditionVocabulary(vocabulary, kinds, testing::repoConfig() / "conditions", testing::shippedTraits(), names.names()), std::vector<std::string>{});
 		const conditions::ParseResult parsed = vocabulary.parse("need(wonder) < 5");
 		ASSERT_TRUE(parsed.ok()) << parsed.error->describe();
 		EXPECT_EQ(vocabulary.evaluate(parsed.condition, {.world = world, .colonist = human}), conditions::Truth::True);

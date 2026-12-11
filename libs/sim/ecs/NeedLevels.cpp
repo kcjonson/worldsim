@@ -22,12 +22,10 @@ namespace ecs {
 			return errors;
 		}
 		auto loadedList = std::make_shared<NeedList>();
+		loadedList->creature = creature->name;
 		loadedList->typeSlots.fill(kNoNeedSlot);
 		for (const assets::CreatureNeed& need : creature->needs) {
 			const std::string& name = library.needIds[need.id.index];
-			if (need.move.kind == assets::NeedMove::Kind::Drains && !need.move.rates.empty()) {
-				errors.push_back(where + "need \"" + name + "\" <drains> has <rate> rows, which the sim does not evaluate");
-			}
 			const std::optional<NeedType> type = trackedNeed(name);
 			if (type) {
 				loadedList->typeSlots[static_cast<std::size_t>(*type)] = static_cast<uint8_t>(loadedList->needs.size());

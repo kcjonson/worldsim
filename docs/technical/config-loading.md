@@ -187,7 +187,8 @@ Once the library loads clean, `ecs::NeedLevels::load` (libs/sim/ecs/NeedLevels.h
 the creature's order, into its need list: each need's id, label, levels, drain, and mood cost, and the slot of
 each need `NeedType` names (hunger, thirst, energy, bladder, digestion, hygiene, recreation, temperature). `loadGameConfig` returns it beside the library. The
 list holds whatever needs the human's behaviors and `<creature>` files bring, a mod's included, up to 16
-(`ecs::kNeedCapacity`). More than 16 and a `<drains>` with `<rate>` rows are errors naming the creature; no
+(`ecs::kNeedCapacity`). More than 16 is an error naming the creature; a `<drains>`'s `<rate>` rows are the
+decay's, compiled with the other row conditions (`NeedsDecaySystem::setRates`); no
 need is required of a creature. A need set by a provider the sim does not answer does not drain and holds at full; the load logs
 that once at info level. There is no C++ default for a level, a drain, or a cost: every colonist's
 `NeedsComponent` is constructed from the loaded `NeedLevels`, one slot per need of the list with a `Need`
