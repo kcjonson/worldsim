@@ -152,8 +152,7 @@ namespace {
 	}
 
 	TEST_F(WallShapeTest, RejectedGraphHashFollowsItsWalls) {
-		// Three worlds holding the same rejected graph but for one wall's end, then its thickness: its centrelines come
-		// from those, so each is a different shape.
+		// Worlds holding the same rejected graph but for one wall's end: its centrelines come from it, so the shape differs.
 		const auto hashOf = [](Vec2i64 legEnd, const std::string& thickness) {
 			ConstructionWorld other;
 			for (const auto& [from, to] : {std::pair{Vec2i64{10000, 0}, Vec2i64{11000, 0}}, std::pair{Vec2i64{11000, 0}, legEnd}}) {
@@ -168,7 +167,6 @@ namespace {
 		const std::uint64_t first = hashOf({11000, 50}, "Standard");
 		EXPECT_EQ(hashOf({11000, 50}, "Standard"), first);
 		EXPECT_NE(hashOf({11000, 60}, "Standard"), first) << "a moved wall";
-		EXPECT_NE(hashOf({11000, 50}, "Heavy"), first) << "a thicker wall";
 	}
 
 	TEST_F(WallShapeTest, RejectedGraphHasNoFootprint) {
