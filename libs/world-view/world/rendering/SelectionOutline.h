@@ -3,9 +3,9 @@
 // SelectionOutline - a selected entity's silhouette, injected into the entity depth-sort stream so a nearer entity
 // correctly occludes a farther selection's outline. Built by SelectionSystem (world-space lines and the depth each
 // piece draws at), consumed by InstancedEntityRenderer::emitSorted. Most entities are one piece of closed rings at
-// their ground-contact anchorY; a parts item is a piece of open lines a depth strip, each at its strip's anchor, so a
-// colonist in front of one end of a turned item draws over that end's outline and under the other's
-// (rotatable-placed-items 15).
+// the depth key they draw by (a dynamic entity's is worldview::dynamicDrawKey, a static one's its ground-contact
+// anchorY); a parts item is a piece of open lines a depth strip, each at its strip's anchor, so a colonist in front
+// of one end of a turned item draws over that end's outline and under the other's (rotatable-placed-items 15).
 
 #include <assets/ItemView.h>
 #include <math/Types.h>
@@ -29,8 +29,9 @@ namespace worldview {
 		std::vector<Piece> pieces; // ascending anchorY
 		/// The outline draws behind its owner: each piece's anchorY is the owner's own depth key, exactly as the
 		/// renderer sorts the owner, and the piece draws before every upright at that key, the owner among them, so
-		/// the owner covers the inner half of the line. Set for an owner whose drawn pose moves off the rest pose the
-		/// outline traces (a walking colonist's legs); otherwise the outline draws over an owner at its own key.
+		/// the owner covers the inner half of the line. Set whenever the owner's def has a motion with clips, not
+		/// only on the frames it moves: an animated thing's ring sits behind it standing or walking, so the ring
+		/// never changes width as it starts or stops. Otherwise the outline draws over an owner at its own key.
 		bool behindOwner = false;
 		/// A parts item's layout and position, so its own strips, which the outline lies over, don't split its pieces.
 		const assets::ItemLayout* itemLayout = nullptr;
@@ -51,9 +52,10 @@ namespace worldview {
 	};
 
 	/// Where in the stream an outline's pieces draw (rotatable-placed-items 15). A piece draws before the first upright
-	/// strictly nearer than its anchor, or, behind its owner, before the first at its anchor or nearer; consecutive pieces join into one draw at the largest anchor among them unless
-	/// an upright other than the item's own strips sorts between them and its box meets theirs. Each draw closes every
-	/// open run, so the fewer the better; a lone piece draws exactly where a single outline always has.
+	/// strictly nearer than its anchor, or, behind its owner, before the first at its anchor or nearer. Consecutive
+	/// pieces join into one draw at the largest anchor among them unless an upright other than the item's own strips
+	/// sorts between them and its box meets theirs. Each draw closes every open run, so the fewer the better; a lone
+	/// piece draws exactly where a single outline always has.
 	class OutlineCursor {
 	  public:
 		/// Starts a frame over pieces, ascending by anchor, each with its screen box (padded by the line's half width),

@@ -11,6 +11,8 @@ namespace worldview {
 	}
 
 	size_t OutlineCursor::before(float anchorY, const std::optional<ScreenBox>& box, bool ownStrip) {
+		// A piece behind its owner draws at an equal key (<=), so its key must be bit-identical to the one the owner is
+		// sorted by: both come from worldview::dynamicDrawKey. A key off by a ulp puts the ring over the owner again.
 		while (passed < pieceAnchors.size() && (pieceAnchors[passed] < anchorY || (piecesBehindOwner && pieceAnchors[passed] == anchorY))) {
 			++passed;
 		}

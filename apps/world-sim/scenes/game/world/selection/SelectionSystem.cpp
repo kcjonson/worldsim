@@ -395,9 +395,10 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		if (isPartsTemplate(templateId)) {
 			pick.anchorY = frontAnchorAt(templateId, turnOf(ecsWorld, entity), position, worldPos);
 		} else {
-			const assets::AssetRegistry::TemplateRecord record = assets::AssetRegistry::Get().templateRecord(templateId);
-			pick.anchorY = worldview::dynamicAnchorY(
-				record.def, appearance.traits.ageClass, worldview::templateBounds(record.mesh), position.y, appearance.scale
+			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			pick.anchorY = worldview::dynamicDrawKey(
+				registry, dynamicRenderDefName(ecsWorld, entity, appearance.defName), registry.templateRecord(templateId), appearance.traits.ageClass, position.y,
+				appearance.scale
 			);
 		}
 		return pick;
@@ -1001,9 +1002,8 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			}
 			appendWorldRings(sil->rings, assets::InstanceTransform(pos->value, 0.0F, appearance->scale), worldRings);
 			const std::string renderDefName = dynamicRenderDefName(ecsWorld, entityId, appearance->defName);
-			anchorY = worldview::dynamicAnchorY(
-				assetRegistry.getDefinition(renderDefName), appearance->traits.ageClass,
-				worldview::templateBounds(assetRegistry.templateRecord(templateId).mesh), pos->value.y, appearance->scale
+			anchorY = worldview::dynamicDrawKey(
+				assetRegistry, renderDefName, assetRegistry.templateRecord(templateId), appearance->traits.ageClass, pos->value.y, appearance->scale
 			);
 			const assets::MotionDef* motion = assetRegistry.getMotion(renderDefName);
 			outline.behindOwner = motion != nullptr && !motion->clips.empty();
