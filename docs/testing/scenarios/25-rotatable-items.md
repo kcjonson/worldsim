@@ -174,18 +174,18 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 121. Press Esc: placement ends.
 122. `camera&x=<PX+3>&y=<PY+1>&zoom=8`: the items fill the middle of the view.
 123. Take a screenshot.
-124. In the `view.xml` the game loaded, set `sideShading` `ambient` to 0.1.
-125. `view-config`: it answers `"changed":["sideShading ambient"]`.
-126. Take a screenshot: the sides of the boxes, the shelf, and the tall box are darker, their tops as before, and every item is still there.
+124. In the `view.xml` the game loaded, set the `<faceTone>` anchor at `bearingDegrees="180"` to `tone="0.1"`.
+125. `view-config`: it answers `"changed":["faceTone anchor"]`.
+126. Take a screenshot: the sides facing down the screen (the fronts of items at turn 0) are nearly black, sides facing squarely left or right are as before, the tops are as before, and every item is still there.
 127. Set `heightRatio` to 0.6 in that file.
 128. `view-config`: `"changed":["heightRatio"]`, and every item stands taller on the screen, none missing.
 129. Set `depthStripWidthMeters` to 0.3 in that file.
 130. `view-config`: a 400 naming `depthStripWidthMeters`, a key taken only at an asset load, and saying to restart the game; the items unchanged.
 131. Set `depthStripWidthMeters` back to 0.25 in that file.
-132. Set `ambient` to `dim` in that file.
-133. `view-config`: a 400 naming `ambient`; the items unchanged.
+132. Set that anchor's `tone` to `dim` in that file.
+133. `view-config`: a 400 naming the anchor's `tone`; the items unchanged.
 134. Copy the shipped `view.xml` back over the one the game loaded.
-135. `view-config`: `changed` names `heightRatio` and `sideShading ambient`, and the items look as at step 123.
+135. `view-config`: `changed` names `heightRatio` and `faceTone anchor`, and the items look as at step 123.
 136. `ui/lint` reads `"count":0`.
 137. Exit the game.
 138. Launch again and set up as in the Workbench preconditions.
@@ -201,7 +201,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 148. Click Place and move the pointer to `<CX+6>,<CY>` (WX,WY): a see-through Workbench at turn 0 with its use area and hatched clearance, `what=placement` `valid` true.
 149. Click: placement ends and a see-through bench waits at WX,WY.
 150. `time?speed=1`, and keep it at 1 through step 159: Bob carries the crate there and sets it up; `what=placement` lists a Workbench at WX,WY, turn 0, `"use":"usable"`.
-151. Look at it: a timber top of three split slabs on four squared posts, lashed with fiber at each end, a stick rail under its front, a billet, a stone chopper and a mallet drawn on the top.
+151. Look at it: a timber top of three split slabs on four squared posts, lashed with fiber at each end, a stick rail under its front, a billet, a stone chopper and a mallet drawn on the top. The front, facing down the screen, is a clearly darker timber than the top.
 152. `give?material=Stick&n=10&where=loose&at=<WX-1>,<WY+2>`: a pile beside the bench.
 153. `give?material=PlantFiber&n=5&where=loose&at=<WX-1>,<WY+2>`: a second pile.
 154. `craft?recipe=Shelf&n=1&at=<WX>,<WY>`: queued.

@@ -39,11 +39,9 @@ namespace assets {
 		bool drawsArt = false;
 	};
 
-	/// Every visible side face at a turn, placement by placement, faces in winding order.
+	/// Every visible side face at a turn, placement by placement, faces in winding order; each face's shade is its
+	/// faceTone (section 7).
 	[[nodiscard]] std::vector<VisibleFace> visibleFaces(const PartsAsset& parts, float turnRadians, const ViewConfig& config);
-
-	/// A visible side face's shade from the one light (section 7); colours on the face are multiplied by it.
-	[[nodiscard]] float sideShade(glm::vec2 normal, const ViewConfig& config);
 
 	// ─── Strip layouts (section 6.7) ──────────────────────────────────────────────────────────────────────
 

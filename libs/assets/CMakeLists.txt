@@ -11,6 +11,7 @@ add_library(assets
     assets/PartsAsset.cpp
     assets/PartsList.cpp
     assets/UseAreaRoom.cpp
+    assets/FaceTone.cpp
     assets/ItemView.cpp
     assets/ItemOverlays.cpp
     assets/TurnQuanta.cpp
