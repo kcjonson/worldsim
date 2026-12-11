@@ -51,7 +51,7 @@ No shipped game found shows a local clock for a long day or handles polar day on
 
 Three reviews of the draft (consistency with the other docs, the claims against the code, design gaps) led to these, with Kevin's answers on 2026-12-11:
 
-- Snow on the ground is per-tile ground state built up by the weather; season-system.md's slider shows a derived preview of expected snow, not the ground's snow.
+- Snow on the ground is per-tile ground state built up by the weather. season-system.md's date slider belongs to world generation and landing only: "thats only for world data and would be an extremely high level visualization." It is not part of play.
 - There are no settlements: "a colonist could theoretically walk many km away and just sleep there for the night. the weather needs to be local to that." Latitude and longitude must stay true anywhere a colonist walks, which the landing-centred equirectangular projection (`SphericalProjection.h`) does not give far from the landing.
 - Sleep is triggered by the Energy need; later factors (time awake, a preference for light or dark, time of day) may join as weighted effects.
 - The build list grew: the time multiplier splits into the player's speed and the clock rate, with every `effectiveTimeScale()` reader assigned one (vision and player visibility included); the 24-hour constants (`kSimulationSecondsPerGameHour`, `ClockTime`'s last minute) and the fixed 20:00 to 06:00 night condition go; Energy's drain is retuned from 0.05 to about 0.073 % a game minute for 16 waking hours.
