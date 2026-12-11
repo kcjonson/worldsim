@@ -230,58 +230,118 @@ namespace construction {
 			return {anchorIn.x + parameter * directionIn.x, anchorIn.y + parameter * directionIn.y};
 		}
 
-		// A point within half a millimetre of an inset line is on it: the inset is computed in float and
-		// a slid point lands on it only to that precision, so nothing nearer flush than this moves.
-		constexpr double kStripInsetSlackMeters = 0.0005;
+		// A point within a millimetre of an inset line is on it. A click rounds a point to the millimetre,
+		// up to 0.71 mm off the line it was put on, and a line through such points carries that offset; the
+		// 2 mm flush safety keeps a band that close inside the foundation.
+		constexpr double kFlushSlackMeters = 0.001;
 
-		/// What a slide out of the edge strips must keep to. The foundation is the one the point is on,
-		/// or for an edge hit the one whose edge was caught (an edge hit near an acute corner lands just
-		/// off it, over the adjoining edge).
-		struct StripSlideLimits {
+		/// What a move out of the edge bands must keep to. The foundation is the one the point is on, or for
+		/// an edge hit the one whose edge was caught (an edge hit near an acute corner lands just off it,
+		/// over the adjoining edge).
+		struct BandLimits {
 			FoundationId		 foundation = kInvalidFoundation;
 			std::optional<Vec2d> previous;
 			std::int64_t		 minimumSegmentMm = 0;
-			double				 minimumCornerDegrees = 0.0;
+			double				 sharpestAngleDegrees = 0.0;
 			std::int64_t		 halfThicknessMm = 0;
 		};
 
-		struct EdgeStrips {
+		// Where a wall's end blocks a wall flush along a foundation edge. That wall's centre line is the
+		// edge's inset line, its body runs from inset - h to inset + h off the edge, and it ends square at
+		// the inset corners. A wall ending at offset s from the edge, along direction w, has its end face's
+		// corners at s +- h |w.f| off the edge (f the edge's direction) and h |w.n| along it. Nearer the edge
+		// than the inset line (within it of any part of the edge), its band hangs over the edge or leaves a
+		// stub the flush wall crosses. Past the line but with s - h |w.f| < inset + h, and within the flush
+		// wall's span widened by the end face, its end overlaps the flush wall's body without touching its
+		// centre line, so the validator refuses whichever comes second as overlapping. On the inset line,
+		// the flush wall meets it at a junction. Short of the line, or past it by up to h (1 + |w.f|), is
+		// the edge's band.
+		struct EdgeBands {
 			const geometry::Ring* ring = nullptr;
+			std::int64_t		  halfThicknessMm = 0;
 			double				  inset = 0.0;
-			// The farthest a slide may move a point. The longest a wall point needs is at the sharpest
-			// corner a foundation may have: an edge hit's foot moved in by the inset, at the far end of
-			// the edge, sits inset / tan(corner / 2) from the inset corner (3.73 insets at 30 degrees);
-			// a line meeting the adjoining edge's strip there crosses it within inset / sin(corner)
-			// (2 insets). Farther is a line running nearly along an edge, not into a corner.
+			double				  halfThickness = 0.0;
+			std::optional<Vec2d>  previous;
+			// The farthest a move may take a point. At the sharpest corner a foundation may have, an edge
+			// hit at the far end of the edge sits inset / tan(corner / 2) from the inset corner (3.73 insets
+			// at 30 degrees). A wall meeting an edge's flush wall needs at least the sharpest junction angle,
+			// and coming in at angle a, its end slides at most h (1 + cos a) / sin a = h / tan(a / 2) out to
+			// the inset line, or inset / sin a in. Farther is a line running nearly along an edge.
 			double reach = 0.0;
-			Vec2d  unit;
 
-			// A line that closes on an edge by less than the flush safety margin over the whole reach
-			// runs along that edge: the helper holds the point to it, no slide along it changes the
-			// distance to that edge, and a millimetre of rounding in the points it runs through (a
-			// rotated edge's placed corners sit up to 0.7 mm across their inset lines) must not count it
-			// as being in that edge's strip.
-			[[nodiscard]] bool runsAlong(Vec2d normal) const {
-				return std::abs(snap_guides::dot(unit, normal)) * reach <
-					   static_cast<double>(snap_guides::kFlushInsetSafetyMm) / static_cast<double>(geometry::kMillimetersPerMeter);
-			}
-
+			[[nodiscard]] Vec2d start(std::size_t edge) const { return meters((*ring)[edge]); }
+			[[nodiscard]] Vec2d end(std::size_t edge) const { return meters((*ring)[(edge + 1) % ring->size()]); }
 			[[nodiscard]] Vec2d inwardNormalOf(std::size_t edge) const {
 				const InsetPoint<double> inward = inwardNormal<double>(*ring, edge);
 				return {inward.x, inward.y};
 			}
-
-			// Whether `point` is nearer edge `edge` than its inset line, counting only an edge the line
-			// does not run along.
-			[[nodiscard]] bool holds(Vec2d point, std::size_t edge) const {
-				return !runsAlong(inwardNormalOf(edge)) &&
-					   snap_guides::distanceToSegment(point, meters((*ring)[edge]), meters((*ring)[(edge + 1) % ring->size()])) <
-						   inset - kStripInsetSlackMeters;
+			[[nodiscard]] Vec2d insetCorner(std::size_t vertex) const {
+				const InsetPoint<double> corner = flushCorner<double>(*ring, vertex, halfThicknessMm);
+				return {corner.x, corner.y};
 			}
 
-			[[nodiscard]] bool holdAny(Vec2d point) const {
+			// Whether a wall ending at `point` is in edge `edge`'s band. With no previous point the wall's
+			// direction is not known yet, and its end face is taken square to the edge.
+			[[nodiscard]] bool inBand(Vec2d point, std::size_t edge) const {
+				const Vec2d	 from = start(edge);
+				const Vec2d	 run = end(edge) - from;
+				const double runLength = geometry::length(run);
+				if (runLength <= 0.0) {
+					return false;
+				}
+				const Vec2d	 direction = run * (1.0 / runLength);
+				const Vec2d	 normal = inwardNormalOf(edge);
+				const double offset = snap_guides::dot(point - from, normal);
+				// Short of the inset line: the band hangs over the edge, near any part of it.
+				if (offset < inset - kFlushSlackMeters) {
+					return snap_guides::distanceToSegment(point, from, end(edge)) < inset - kFlushSlackMeters;
+				}
+				if (offset <= inset + kFlushSlackMeters) {
+					return false;
+				}
+				double faceAcross = 0.0;
+				double faceAlong = halfThickness;
+				if (previous) {
+					const Vec2d	 wall = point - *previous;
+					const double wallLength = geometry::length(wall);
+					if (wallLength > 0.0) {
+						faceAcross = halfThickness * std::abs(snap_guides::dot(wall, direction)) / wallLength;
+						faceAlong = halfThickness * std::abs(snap_guides::dot(wall, normal)) / wallLength;
+					}
+				}
+				if (offset >= inset + halfThickness + faceAcross + kFlushSlackMeters) {
+					return false;
+				}
+				const double position = snap_guides::dot(point - from, direction);
+				const double cornerAtStart = snap_guides::dot(insetCorner(edge) - from, direction);
+				const double cornerAtEnd = snap_guides::dot(insetCorner((edge + 1) % ring->size()) - from, direction);
+				return position > std::min(cornerAtStart, cornerAtEnd) - faceAlong && position < std::max(cornerAtStart, cornerAtEnd) + faceAlong;
+			}
+
+			[[nodiscard]] bool inAnyBand(Vec2d point) const {
 				for (std::size_t edge = 0; edge < ring->size(); ++edge) {
-					if (holds(point, edge)) {
+					if (inBand(point, edge)) {
+						return true;
+					}
+				}
+				return false;
+			}
+
+			// A line that closes on an edge by less than the flush safety margin over the whole reach runs
+			// along that edge: the helper holds the point to it, no move along it changes the offset from
+			// that edge, and the millimetre rounding of the points it runs through must not count against it.
+			[[nodiscard]] bool runsAlong(Vec2d unit, std::size_t edge) const {
+				return std::abs(snap_guides::dot(unit, inwardNormalOf(edge))) * reach <
+					   static_cast<double>(snap_guides::kFlushInsetSafetyMm) / static_cast<double>(geometry::kMillimetersPerMeter);
+			}
+
+			[[nodiscard]] bool counts(Vec2d point, std::size_t edge, Vec2d unit) const {
+				return inBand(point, edge) && !runsAlong(unit, edge);
+			}
+
+			[[nodiscard]] bool countsAny(Vec2d point, Vec2d unit) const {
+				for (std::size_t edge = 0; edge < ring->size(); ++edge) {
+					if (counts(point, edge, unit)) {
 						return true;
 					}
 				}
@@ -289,54 +349,50 @@ namespace construction {
 			}
 		};
 
-		// The slid point is ahead of the previous point by at least the shortest segment, judged on the
+		// The moved point is ahead of the previous point by at least the shortest segment, judged on the
 		// millimetre points a click commits, as the validator judges it.
-		bool aheadByAWholeSegment(Vec2d slid, Vec2d point, const StripSlideLimits& limits) {
+		bool aheadByAWholeSegment(Vec2d moved, Vec2d point, const BandLimits& limits) {
 			if (!limits.previous) {
 				return true;
 			}
-			if (snap_guides::dot(slid - *limits.previous, point - *limits.previous) <= 0.0) {
+			if (snap_guides::dot(moved - *limits.previous, point - *limits.previous) <= 0.0) {
 				return false;
 			}
-			const geometry::Vec2i64 span = geometry::quantize(toVec2(slid)) - geometry::quantize(toVec2(*limits.previous));
+			const geometry::Vec2i64 span = geometry::quantize(toVec2(moved)) - geometry::quantize(toVec2(*limits.previous));
 			return !(geometry::dot(span, span) < geometry::Int128::product(limits.minimumSegmentMm, limits.minimumSegmentMm));
 		}
 
-		// A wall point nearer a foundation edge than the flush inset hangs the band over that edge, or
-		// leaves too little room for a wall along it to meet this one. Slides `point` along `direction`,
-		// nearest crossing first, onto the inset line of each edge whose strip it is in. The slide is kept
-		// only when it lands on the foundation out of every strip, within the reach, and ahead of the
-		// previous point by a whole segment; otherwise the point stays where it is and the validator
-		// judges it.
-		Vec2d slideOutOfEdgeStrips(const ConstructionWorld& world, Vec2d point, Vec2d direction, const StripSlideLimits& limits) {
+		// A millimetre over the reach, for the float of a move landing exactly at it.
+		constexpr double kReachSlackMeters = 0.001;
+
+		// Whether a move from `point` to `moved` can stand: on the same foundation, within the reach, and
+		// ahead of the previous point by a whole segment.
+		bool moveFits(const ConstructionWorld& world, FoundationId foundation, const EdgeBands& bands, Vec2d point, Vec2d moved, const BandLimits& limits) {
+			return moved != point && snap_guides::distanceBetween(moved, point) <= bands.reach + kReachSlackMeters &&
+				   world.foundationAt(geometry::quantize(toVec2(moved))) == foundation && aheadByAWholeSegment(moved, point, limits);
+		}
+
+		// Slides `point` along `direction`, nearest crossing first, onto the inset line of each edge whose
+		// band it is in, in or out. Kept only when the slide fits and leaves the point in no band but those
+		// of edges the line runs along.
+		std::optional<Vec2d> slideOutOfBands(
+			const ConstructionWorld& world, FoundationId foundation, const EdgeBands& bands, Vec2d point, Vec2d direction, const BandLimits& limits
+		) {
 			const double directionLength = geometry::length(direction);
-			if (limits.halfThicknessMm <= 0 || directionLength <= 0.0) {
-				return point;
+			if (directionLength <= 0.0) {
+				return std::nullopt;
 			}
-			const FoundationId foundationId =
-				limits.foundation != kInvalidFoundation ? limits.foundation : world.foundationAt(geometry::quantize(toVec2(point)));
-			const Foundation* foundation = world.get(foundationId);
-			if (foundation == nullptr) {
-				return point;
-			}
-			const geometry::Ring& ring = foundation->ring;
-			const double		  inset = snap_guides::flushInsetMeters(limits.halfThicknessMm);
-			const double		  halfCorner = limits.minimumCornerDegrees * 0.5 * std::numbers::pi / 180.0;
-			const EdgeStrips	  strips{
-					 .ring = &ring,
-					 .inset = inset,
-					 .reach = inset / std::tan(halfCorner),
-					 .unit = direction * (1.0 / directionLength),
-			};
-			Vec2d slid = point;
+			const Vec2d			  unit = direction * (1.0 / directionLength);
+			const geometry::Ring& ring = *bands.ring;
+			Vec2d				  slid = point;
 			for (std::size_t pass = 0; pass < ring.size(); ++pass) {
 				std::optional<double> slide;
 				for (std::size_t edge = 0; edge < ring.size(); ++edge) {
-					if (!strips.holds(slid, edge)) {
+					if (!bands.counts(slid, edge, unit)) {
 						continue;
 					}
-					const Vec2d	 normal = strips.inwardNormalOf(edge);
-					const double along = (inset - snap_guides::dot(slid - meters(ring[edge]), normal)) / snap_guides::dot(strips.unit, normal);
+					const Vec2d	 normal = bands.inwardNormalOf(edge);
+					const double along = (bands.inset - snap_guides::dot(slid - bands.start(edge), normal)) / snap_guides::dot(unit, normal);
 					if (!slide || std::abs(along) < std::abs(*slide)) {
 						slide = along;
 					}
@@ -344,32 +400,53 @@ namespace construction {
 				if (!slide) {
 					break;
 				}
-				slid = slid + strips.unit * *slide;
+				slid = slid + unit * *slide;
 			}
-
-			// A millimetre over the reach, for the float of an edge hit landing exactly at it.
-			constexpr double kReachSlackMeters = 0.001;
-			const bool		 kept = slid != point && snap_guides::distanceBetween(slid, point) <= strips.reach + kReachSlackMeters &&
-							  world.foundationAt(geometry::quantize(toVec2(slid))) == foundationId && !strips.holdAny(slid) &&
-							  aheadByAWholeSegment(slid, point, limits);
-			return kept ? slid : point;
+			if (!moveFits(world, foundation, bands, point, slid, limits) || bands.countsAny(slid, unit)) {
+				return std::nullopt;
+			}
+			return slid;
 		}
 
-		// The result moved out of the edge strips along `direction`. A crossing slides along its first
-		// line and leaves the second; a length the step set no longer holds.
-		SnapResult
-		keepOutOfEdgeStrips(const ConstructionWorld& world, SnapResult result, Vec2d direction, const StripSlideLimits& limits) {
-			const Vec2d point = toVec2d(result.point);
-			const Vec2d slid = slideOutOfEdgeStrips(world, point, direction, limits);
-			if (slid == point) {
-				return result;
+		struct InsetCornerMove {
+			Vec2d		point;
+			std::size_t vertex = 0;
+		};
+
+		// A point in the bands of two adjoining edges that no slide along its line clears goes to their
+		// inset corner, the nearest that fits and is in no band itself.
+		std::optional<InsetCornerMove> insetCornerOutOfBands(
+			const ConstructionWorld& world, FoundationId foundation, const EdgeBands& bands, Vec2d point, const BandLimits& limits
+		) {
+			const std::size_t			   count = bands.ring->size();
+			std::optional<InsetCornerMove> nearest;
+			for (std::size_t vertex = 0; vertex < count; ++vertex) {
+				if (!bands.inBand(point, (vertex + count - 1) % count) || !bands.inBand(point, vertex)) {
+					continue;
+				}
+				const Vec2d corner = bands.insetCorner(vertex);
+				if (!moveFits(world, foundation, bands, point, corner, limits) || bands.inAnyBand(corner)) {
+					continue;
+				}
+				if (!nearest || snap_guides::distanceBetween(corner, point) < snap_guides::distanceBetween(nearest->point, point)) {
+					nearest = InsetCornerMove{.point = corner, .vertex = vertex};
+				}
 			}
+			return nearest;
+		}
+
+		// The result slid along its guide `guideIndex` (made its only guide) or its own line; a length the
+		// step set no longer holds.
+		SnapResult slidResult(SnapResult result, Vec2d slid, std::size_t guideIndex) {
 			result.point = toVec2(slid);
-			if (result.kind == SnapKind::GuideCrossing) {
-				result.kind = SnapKind::GuideLine;
-				result.guideCount = 1;
-			}
 			if (result.guideCount > 0) {
+				if (guideIndex != 0) {
+					result.guides[0] = result.guides[guideIndex];
+				}
+				if (result.kind == SnapKind::GuideCrossing) {
+					result.kind = SnapKind::GuideLine;
+				}
+				result.guideCount = 1;
 				SnapGuide& guide = result.guides[0];
 				guide.to = result.point;
 				guide.distanceFromNodeMeters = static_cast<float>(snap_guides::distanceBetween(toVec2d(guide.from), slid));
@@ -378,6 +455,49 @@ namespace construction {
 			result.lengthMeters = 0.0F;
 			result.lengthFrom = {0.0F, 0.0F};
 			result.matchedEdgeCount = 0;
+			return result;
+		}
+
+		// A wall end a helper left in an edge's band goes onto that edge's inset line along its own line, a
+		// crossing trying its second line when the first doesn't fit, or else to the inset corner of the two
+		// edges whose bands it is in. With none of these it stays and the validator judges it.
+		SnapResult keepOutOfEdgeBands(const ConstructionWorld& world, SnapResult result, Vec2d direction, const BandLimits& limits) {
+			if (limits.halfThicknessMm <= 0 || geometry::length(direction) <= 0.0) {
+				return result;
+			}
+			const Vec2d		   point = toVec2d(result.point);
+			const FoundationId foundationId =
+				limits.foundation != kInvalidFoundation ? limits.foundation : world.foundationAt(geometry::quantize(result.point));
+			const Foundation* foundation = world.get(foundationId);
+			if (foundation == nullptr) {
+				return result;
+			}
+			const double   inset = snap_guides::flushInsetMeters(limits.halfThicknessMm);
+			const EdgeBands bands{
+				.ring = &foundation->ring,
+				.halfThicknessMm = limits.halfThicknessMm,
+				.inset = inset,
+				.halfThickness = static_cast<double>(limits.halfThicknessMm) / static_cast<double>(geometry::kMillimetersPerMeter),
+				.previous = limits.previous,
+				.reach = inset / std::tan(limits.sharpestAngleDegrees * 0.5 * std::numbers::pi / 180.0),
+			};
+			if (!bands.inAnyBand(point)) {
+				return result;
+			}
+			if (const auto slid = slideOutOfBands(world, foundationId, bands, point, direction, limits)) {
+				return slidResult(result, *slid, 0);
+			}
+			if (result.kind == SnapKind::GuideCrossing && result.guideCount > 1) {
+				const Vec2d second = toVec2d(result.guides[1].to) - toVec2d(result.guides[1].from);
+				if (const auto slid = slideOutOfBands(world, foundationId, bands, point, second, limits)) {
+					return slidResult(result, *slid, 1);
+				}
+			}
+			if (const auto corner = insetCornerOutOfBands(world, foundationId, bands, point, limits)) {
+				SnapResult hit{toVec2(corner->point), SnapKind::Vertex};
+				hit.rawCorner = geometry::dequantize(foundation->ring[corner->vertex]);
+				return hit;
+			}
 			return result;
 		}
 
@@ -793,10 +913,10 @@ namespace construction {
 		// outer-face-flush miter so a perimeter wall sits ON the foundation (design
 		// "Alignment").
 		const std::int64_t insetMm = input.wallHalfThicknessMm;
-		const StripSlideLimits slideLimits{
+		const BandLimits slideLimits{
 			.previous = points.empty() ? std::nullopt : std::optional<Vec2d>(toVec2d(points.back())),
 			.minimumSegmentMm = input.minSegmentLengthMm,
-			.minimumCornerDegrees = static_cast<double>(input.minCornerAngleDegrees),
+			.sharpestAngleDegrees = static_cast<double>(std::min(input.minCornerAngleDegrees, input.minWallJunctionAngleDegrees)),
 			.halfThicknessMm = insetMm,
 		};
 		if (const auto corner = nearestFoundationCorner(*world_, cursor, snapping_->vertexSnapRadiusMeters)) {
@@ -852,9 +972,9 @@ namespace construction {
 			}
 			// Along the edge, not the squaring guide: the point stays flush to the edge it caught. The guide
 			// and the foot it squared from then mark nothing, so they go.
-			StripSlideLimits onCaughtFoundation = slideLimits;
+			BandLimits onCaughtFoundation = slideLimits;
 			onCaughtFoundation.foundation = edge->foundation;
-			SnapResult slid = keepOutOfEdgeStrips(*world_, hit, edgeEnd - edgeStart, onCaughtFoundation);
+			SnapResult slid = keepOutOfEdgeBands(*world_, hit, edgeEnd - edgeStart, onCaughtFoundation);
 			if (slid.point != hit.point) {
 				slid.guideCount = 0;
 				slid.footPoint.reset();
@@ -864,11 +984,17 @@ namespace construction {
 
 		// A wall's guide point is NOT inset for outer-face-flush: it lines up with a
 		// node's coordinate, not a foundation face, so the centerline lands on the guide.
-		// A helper may hold the point in an edge's strip, where no wall along that edge can meet it.
+		// A helper may leave the point in an edge's band, where no wall along that edge can meet it.
 		const SnapResult helped = snapToHelpers(points, cursor, input, context, study, lengths, kMinClosingWallChainPoints);
 		if (helped.kind == SnapKind::Origin) {
 			return helped;
 		}
-		return keepOutOfEdgeStrips(*world_, helped, helperSlideDirection(helped), slideLimits);
+		// A helper can carry the point just off the foundation the pointer is on, hanging over its edge.
+		BandLimits onPointedFoundation = slideLimits;
+		onPointedFoundation.foundation = world_->foundationAt(geometry::quantize(helped.point));
+		if (onPointedFoundation.foundation == kInvalidFoundation) {
+			onPointedFoundation.foundation = world_->foundationAt(geometry::quantize(cursor));
+		}
+		return keepOutOfEdgeBands(*world_, helped, helperSlideDirection(helped), onPointedFoundation);
 	}
 } // namespace construction

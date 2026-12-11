@@ -270,9 +270,10 @@ namespace construction {
 		// The constraints' shortest wall segment: a wall point moved off a foundation edge never
 		// comes nearer the previous point than this. Unused by snap().
 		std::int64_t minSegmentLengthMm = assets::ConstraintConfig{}.minSegmentLengthMm;
-		// The constraints' sharpest foundation corner, which bounds how far a wall point moves off a
-		// foundation edge. Unused by snap().
+		// The constraints' sharpest foundation corner and wall junction, the lesser of which bounds how
+		// far a wall point moves out of a foundation edge's band. Unused by snap().
 		float minCornerAngleDegrees = assets::ConstraintConfig{}.minCornerAngleDegrees;
+		float minWallJunctionAngleDegrees = assets::ConstraintConfig{}.minWallJunctionAngleDegrees;
 	};
 
 	class SnapEngine {
@@ -297,14 +298,18 @@ namespace construction {
 		// are inset by the input's half-thickness (see outerFaceFlushCorner), so a wall
 		// traced along the perimeter sits ON the foundation; wall-endpoint and
 		// T-junction hits snap to the existing wall graph exactly and are never inset.
-		// A point an edge hit, guide, angle step, or length step leaves nearer a foundation
-		// edge than its inset line (an edge hit's own foundation, otherwise the one the point
-		// is on) moves on along its own line to that inset line, so a wall along the next
-		// edge can meet it. An edge the line runs along doesn't count. Left where they are:
-		// wall endpoints, points on walls, the close onto the first point, a raw pointer no
-		// length step moved, and a point the slide can't place: on the same foundation, out
-		// of every strip, within the reach the sharpest allowed corner needs, and ahead of
-		// the previous point by a whole segment (the validator then judges it).
+		// A point an edge hit, guide, angle step, or length step leaves in a foundation edge's
+		// band (nearer the edge than its inset line, or past it by less than a wall's end
+		// face needs to clear a wall flush along that edge; on the edge hit's own foundation,
+		// otherwise the one the point is on) moves along its own line onto that inset line,
+		// so a wall along the edge meets it. An edge the line runs along doesn't count. A
+		// crossing whose first line can't take it tries its second; failing both, a point in
+		// the bands of two adjoining edges goes to their inset corner, reported as a corner
+		// catch. A move is made only when the new point is on the same foundation, in no
+		// band, within the reach the sharpest allowed corner or junction needs, and ahead of
+		// the previous point by a whole segment; otherwise the point stays and the validator
+		// judges it. Never moved: wall endpoints, points on walls, the close onto the first
+		// point, and a raw pointer no length step moved.
 		[[nodiscard]] SnapResult
 		snapWall(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 cursor, const SnapInput& input) const;
 

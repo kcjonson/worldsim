@@ -1678,6 +1678,7 @@ namespace world_sim {
 					.maxPoints = registry.constraints().maxPoints,
 					.minSegmentLengthMm = registry.constraints().minSegmentLengthMm,
 					.minCornerAngleDegrees = registry.constraints().minCornerAngleDegrees,
+					.minWallJunctionAngleDegrees = registry.constraints().minWallJunctionAngleDegrees,
 				}
 			);
 			snapMemoValidation_ = {};
