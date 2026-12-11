@@ -69,9 +69,20 @@ The sun matters to them through the world, not through their bodies:
 
 That tension, a sun on its own schedule against people who need eight hours, is a gameplay element on purpose, and it scales with how far the planet's day is from 24 hours.
 
-## The clock face
+## What the player sees
 
-The HUD shows the local solar day of the place the camera looks at (the chunk under the centre of the view), so panning to another settlement shows its time and season:
+### Sampled at the centre of the view
+
+The simulation reads each chunk's values; what is shown to the player reads the exact point at the centre of the screen, wherever the player is looking. That covers the darkness of night and the light of dawn and dusk, the weather drawn over the world (rain, snow, cloud shade, fog), and the HUD below. Panning to another settlement shows its time, light and weather; panning across one changes nothing visible.
+
+- The sun's values (time of day, daylight, the light level) are worked out directly at that point's latitude and longitude, since they are a formula of place and time. Nothing is interpolated and nothing steps at a chunk edge.
+- Values that exist only per chunk, weather above all, are interpolated between the nearest chunk centres around the point (bilinear over the four), so the view eases from one chunk's weather to the next as the camera moves.
+
+The light is one value for the whole screen, from that point. Even at the widest zoom a view covers far too little of the planet for the sun to differ across it.
+
+### The clock face
+
+The HUD shows the local solar day at the centre of the view:
 
 - **Day N**: local midnights passed at that place since the first landing, Day 1 the landing day. A settlement east of the landing reaches Day 2 before one to its west, as dates do on Earth. "Sol" is not used; the top bar shows Day only.
 - **The time**: real hours and minutes since local midnight, so a 40-hour day reads 00:00 to 39:59 and noon is at 20:00. An hour on the clock is an hour of sleep or work on every planet. Midnight, not dawn, is the zero: dawn moves through the year and doesn't happen at all in a polar summer, and a zero at midnight keeps noon at half the day.
