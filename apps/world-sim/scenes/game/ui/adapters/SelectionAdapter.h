@@ -76,6 +76,9 @@ using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::s
 	const ResourcePileSelection& selection
 );
 
+/// Convert a loose ground thing (a bio pile) into panel content: its label.
+[[nodiscard]] PanelContent adaptGroundThing(const assets::AssetRegistry& registry, const GroundThingSelection& selection);
+
 /// Foundation panel action callbacks, each nullable.
 struct FoundationActions {
 	std::function<void()> onDemolish;		  ///< Plain Demolish

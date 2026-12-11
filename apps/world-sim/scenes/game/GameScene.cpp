@@ -852,8 +852,8 @@ namespace {
 				return true;
 			}
 			if (m_placementSystem->isActive()) {
-				// A right release leaves placement; a left one on the world places, a click or the end of a turning
-				// drag, and anywhere else (outside the window, over the ui) only lets go of the drag.
+				// A right release leaves placement; a left one on the world places on a click, while the release of a turning
+				// drag only ends the drag; anywhere else (outside the window, over the ui) it only lets go of the drag.
 				if (event.mouseButton == foundation::MouseButton::Right) {
 					m_placementSystem->cancel();
 					return true;
@@ -862,7 +862,7 @@ namespace {
 					m_placementSystem->dropPress();
 					return true;
 				}
-				return leftRelease && m_placementSystem->handleRelease();
+				return leftRelease && m_placementSystem->handleRelease(event.position.x, event.position.y, logicalW, logicalH, freeform);
 			}
 
 			// Entity selection on a release.
@@ -1058,6 +1058,10 @@ namespace {
 			// selection goes with it.
 			if (const auto* pileSel = std::get_if<world_sim::ResourcePileSelection>(&m_selectionSystem->current());
 				pileSel != nullptr && !ecsWorld->hasComponent<ecs::ResourceStack>(pileSel->entityId)) {
+				m_selectionSystem->clearSelection();
+			}
+			if (const auto* groundSel = std::get_if<world_sim::GroundThingSelection>(&m_selectionSystem->current());
+				groundSel != nullptr && !ecsWorld->isAlive(groundSel->entityId)) {
 				m_selectionSystem->clearSelection();
 			}
 			// A colonist who leaves the colony is no longer one the player selects, or controls.
