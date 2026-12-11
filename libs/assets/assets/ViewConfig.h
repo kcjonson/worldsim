@@ -27,6 +27,25 @@ namespace assets {
 		bool operator==(const ToneAnchor&) const = default;
 	};
 
+	/// How walls are drawn (docs/technical/rendering/walls-with-height.md, section 3.5): `<walls>` and
+	/// `<wallHighlight>`.
+	struct WallViewConfig {
+		/// The short-wall view's screen metres a metre of height rises.
+		float shortLift = 0.0F;
+		/// Per side, of the wall's thickness: how much narrower the cap is than the base.
+		float taperFraction = 0.0F;
+		/// Screen pixels: the narrowest a face draws, and the narrowest cap kept beside held faces.
+		float faceMinimumPixels = 0.0F;
+		float capMinimumPixels = 0.0F;
+		/// Fractions of the cap's width: the highlight's width and how far its centre is in from the lit edge.
+		float highlightWidthFraction = 0.0F;
+		float highlightInsetFraction = 0.0F;
+		/// Fraction toward white of the highlight over the cap.
+		float highlightLighten = 0.0F;
+
+		bool operator==(const WallViewConfig&) const = default;
+	};
+
 	struct ViewConfig {
 		/// Screen metres a metre of height rises: screenY = y - z * heightRatio.
 		float heightRatio = 0.0F;
@@ -55,6 +74,8 @@ namespace assets {
 		float depthStripWidthMeters = 0.0F;
 		float depthStripRiseMeters = 0.0F;
 		float depthStripMergeMeters = 0.0F;
+
+		WallViewConfig walls;
 
 		/// Half the wider of the two outline strokes: how far a part's drawing reaches past its footprint.
 		[[nodiscard]] float outlineHalfWidthMeters() const;

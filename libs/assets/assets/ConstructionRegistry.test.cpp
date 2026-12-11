@@ -9,8 +9,10 @@
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -82,13 +84,16 @@ class ConstructionRegistryTest : public ::testing::Test {
 		ConfigValidator::clearErrors();
 	}
 
-	// Loads the real files, then `element` as the Preview block of rendering.xml.
-	void expectLookRejected(const std::string& element, const std::string& key) {
+	// Loads the real files, then `element` inside the `section` block of rendering.xml, which must be refused with
+	// the running look kept; validation must then name `key`.
+	void expectLookRejected(const std::string& element, const std::string& key, const std::string& section = "Preview") {
 		ConstructionRegistry::Get().clear();
 		ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
-		const std::string xml =
-			"<?xml version=\"1.0\"?>\n<ConstructionRendering><Preview>" + element + "</Preview></ConstructionRendering>";
-		ASSERT_TRUE(ConstructionRegistry::Get().loadRendering(writeTempFile(xml, ".xml")));
+		const std::uint64_t revision = ConstructionRegistry::Get().renderingRevision();
+		const std::string	xml = "<?xml version=\"1.0\"?>\n<ConstructionRendering><" + section + ">" + element + "</" + section +
+								">" + "</ConstructionRendering>";
+		EXPECT_FALSE(ConstructionRegistry::Get().loadRendering(writeTempFile(xml, ".xml")).applied()) << key;
+		EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), revision) << key;
 		EXPECT_FALSE(ConfigValidator::validateConstruction()) << key;
 		EXPECT_TRUE(errorMentions(key)) << "no validation error names " << key;
 		ConfigValidator::clearErrors();
@@ -126,7 +131,6 @@ TEST_F(ConstructionRegistryTest, Rendering_RealFileValues) {
 	EXPECT_FLOAT_EQ(r.foundation.outlineWidthBuilt, 2.0F);
 	EXPECT_FLOAT_EQ(r.foundation.builtEdgeDarken, 0.55F);
 	EXPECT_FLOAT_EQ(r.wall.progressAlphaMax, 0.97F);
-	EXPECT_FLOAT_EQ(r.wall.builtEdgeDarken, 0.5F);
 	EXPECT_FLOAT_EQ(r.opening.jambWidth, 0.11F);
 	EXPECT_FLOAT_EQ(r.opening.mullionSpacingMeters, 0.7F);
 	EXPECT_FLOAT_EQ(r.preview.vertexRadiusPx, 4.0F);
@@ -165,7 +169,7 @@ TEST_F(ConstructionRegistryTest, Rendering_RealFileValues) {
 TEST_F(ConstructionRegistryTest, Rendering_MissingFile_KeepsDefaults) {
 	// A missing/unreadable file is tolerated: the built-in defaults are a complete,
 	// valid style, so the renderer always has something to draw with.
-	EXPECT_TRUE(ConstructionRegistry::Get().loadRendering("/no/such/path/rendering.xml"));
+	EXPECT_TRUE(ConstructionRegistry::Get().loadRendering("/no/such/path/rendering.xml").applied());
 	EXPECT_TRUE(ConstructionRegistry::Get().renderingLoaded());
 
 	const auto& r = ConstructionRegistry::Get().rendering();
@@ -186,7 +190,7 @@ TEST_F(ConstructionRegistryTest, Rendering_ParsesOverridesKeepsOtherDefaults) {
 							"  </Opening>\n"
 							"</ConstructionRendering>\n";
 	const std::string path = writeTempFile(xml, ".xml");
-	ASSERT_TRUE(ConstructionRegistry::Get().loadRendering(path));
+	ASSERT_TRUE(ConstructionRegistry::Get().loadRendering(path).applied());
 
 	const auto& r = ConstructionRegistry::Get().rendering();
 	// Overridden fields take the file's values.
@@ -203,24 +207,39 @@ TEST_F(ConstructionRegistryTest, Rendering_ParsesOverridesKeepsOtherDefaults) {
 
 TEST_F(ConstructionRegistryTest, Rendering_MalformedRoot_Fails) {
 	const std::string path = writeTempFile("<NotTheRoot/>\n", ".xml");
-	EXPECT_FALSE(ConstructionRegistry::Get().loadRendering(path));
+	EXPECT_FALSE(ConstructionRegistry::Get().loadRendering(path).applied());
 }
 
-TEST_F(ConstructionRegistryTest, Rendering_MalformedColor_KeepsDefault) {
-	// A typo'd color must keep the field default, not parse as black.
-	const std::string xml = "<?xml version=\"1.0\"?>\n"
-							"<ConstructionRendering>\n"
-							"  <Foundation>\n"
-							"    <outlineColor>not-a-color</outlineColor>\n"
-							"  </Foundation>\n"
-							"</ConstructionRendering>\n";
-	const std::string path = writeTempFile(xml, ".xml");
-	ASSERT_TRUE(ConstructionRegistry::Get().loadRendering(path));
-
+TEST_F(ConstructionRegistryTest, Rendering_MalformedColor_IsRefusedNamingTheKey) {
+	expectLookRejected("<outlineColor>not-a-color</outlineColor>", "outlineColor must be a colour", "Foundation");
+	// The running look is the real file's: the foundation outline stays #8CB8FF, not black.
 	const auto& r = ConstructionRegistry::Get().rendering();
-	// Default foundation outline is ~ (0.55, 0.72, 1.0), not black.
-	EXPECT_NEAR(r.foundation.outlineColor.r, 0.55F, 0.02F);
-	EXPECT_NEAR(r.foundation.outlineColor.b, 1.0F, 0.02F);
+	EXPECT_NEAR(r.foundation.outlineColor.r, 0x8C / 255.0F, 0.001F);
+	EXPECT_NEAR(r.foundation.outlineColor.b, 1.0F, 0.001F);
+}
+
+TEST_F(ConstructionRegistryTest, Rendering_RevisionMovesOnlyWhenAValueChanges) {
+	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
+	const std::string	realFile = (constructionConfigFolder() / "rendering.xml").string();
+	const std::uint64_t loaded = ConstructionRegistry::Get().renderingRevision();
+
+	const RenderingLoad again = ConstructionRegistry::Get().loadRendering(realFile);
+	EXPECT_TRUE(again.applied());
+	EXPECT_TRUE(again.changed.empty());
+	EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), loaded);
+
+	const std::string	changedXml = "<?xml version=\"1.0\"?>\n<ConstructionRendering><Wall><outlineWidthBlueprint>3</outlineWidthBlueprint>"
+									 "</Wall></ConstructionRendering>";
+	const RenderingLoad changed = ConstructionRegistry::Get().loadRendering(writeTempFile(changedXml, ".xml"));
+	ASSERT_TRUE(changed.applied());
+	EXPECT_NE(std::find(changed.changed.begin(), changed.changed.end(), "Wall outlineWidthBlueprint"), changed.changed.end());
+	EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), loaded + 1);
+}
+
+TEST_F(ConstructionRegistryTest, Constraints_WallHeight) {
+	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
+	EXPECT_FLOAT_EQ(ConstructionRegistry::Get().constraints().wallHeightMeters, 2.5F);
+	EXPECT_EQ(ConstructionRegistry::Get().constraints().wallHeightMm, 2500);
 }
 
 TEST_F(ConstructionRegistryTest, Materials_WoodPresentStoneAbsent) {
@@ -500,7 +519,7 @@ TEST_F(ConstructionRegistryTest, Rendering_EveryNewPreviewKeyParses) {
   </Preview>
 </ConstructionRendering>)";
 	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
-	ASSERT_TRUE(ConstructionRegistry::Get().loadRendering(writeTempFile(xml, ".xml")));
+	ASSERT_TRUE(ConstructionRegistry::Get().loadRendering(writeTempFile(xml, ".xml")).applied());
 	EXPECT_TRUE(ConfigValidator::validateConstruction()) << "a non-default set that fails validation proves nothing";
 
 	const auto& p = ConstructionRegistry::Get().rendering().preview;
@@ -738,6 +757,21 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsNonPositiveBuilderSpotSpacing
 	EXPECT_GT(ConfigValidator::getErrorCount(), 0);
 }
 
+TEST_F(ConstructionRegistryTest, Validation_RejectsWallHeightOutOfRange) {
+	for (const char* height : {"0", "-1", "10.5"}) {
+		ConstructionRegistry::Get().clear();
+		const std::string xml =
+			std::string("<?xml version=\"1.0\"?>\n<ConstructionConstraints><wallHeightMeters>") + height + "</wallHeightMeters></ConstructionConstraints>";
+		ASSERT_TRUE(ConstructionRegistry::Get().loadConstraints(writeTempFile(xml, ".xml")));
+		const std::filesystem::path folder = constructionConfigFolder();
+		ConstructionRegistry::Get().loadMaterials((folder / "materials.xml").string());
+		ConstructionRegistry::Get().loadSnapping((folder / "snapping.xml").string());
+		EXPECT_FALSE(ConfigValidator::validateConstruction()) << height;
+		EXPECT_TRUE(errorMentions("wallHeightMeters")) << height;
+		ConfigValidator::clearErrors();
+	}
+}
+
 TEST_F(ConstructionRegistryTest, Validation_RejectsNegativeSnapRadius) {
 	std::string xml = R"(<?xml version="1.0"?>
 <ConstructionSnapping>
@@ -806,6 +840,29 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeLookKeys) {
 	expectLookRejected("<guideDistanceDecimals>9</guideDistanceDecimals>", "guideDistanceDecimals");
 	expectLookRejected("<subtractColor>#B48CFF80</subtractColor>", "subtractColor");
 	expectLookRejected("<removalFillAlpha>1.5</removalFillAlpha>", "removalFillAlpha");
+
+	expectLookRejected("<outlineWidthBuilt>0</outlineWidthBuilt>", "Wall outlineWidthBuilt", "Wall");
+	expectLookRejected("<outlineWidthBlueprint>17</outlineWidthBlueprint>", "Wall outlineWidthBlueprint", "Wall");
+	expectLookRejected("<progressAlphaMin>-0.1</progressAlphaMin>", "Wall progressAlphaMin", "Wall");
+	expectLookRejected("<progressAlphaMax>1.2</progressAlphaMax>", "Wall progressAlphaMax", "Wall");
+	expectLookRejected("<progressAlphaMin>0.99</progressAlphaMin>", "Wall progressAlphaMin must be at most its maximum", "Wall");
+	expectLookRejected("<outlineAlphaMax>2</outlineAlphaMax>", "Wall outlineAlphaMax", "Wall");
+	expectLookRejected("<fallbackColor>#12345</fallbackColor>", "fallbackColor must be a colour", "Wall");
+
+	expectLookRejected("<outlineWidthBuilt>0</outlineWidthBuilt>", "Opening outlineWidthBuilt", "Opening");
+	expectLookRejected("<outlineWidthBlueprint>20</outlineWidthBlueprint>", "Opening outlineWidthBlueprint", "Opening");
+	expectLookRejected("<progressAlphaMax>1.5</progressAlphaMax>", "Opening progressAlphaMax", "Opening");
+	expectLookRejected("<fillAlpha>1.5</fillAlpha>", "Opening fillAlpha", "Opening");
+	expectLookRejected("<outlineAlpha>-1</outlineAlpha>", "Opening outlineAlpha", "Opening");
+	expectLookRejected("<outlineDarken>1.5</outlineDarken>", "Opening outlineDarken", "Opening");
+	expectLookRejected("<jambWidth>0.5</jambWidth>", "Opening jambWidth", "Opening");
+	expectLookRejected("<jambDarken>2</jambDarken>", "Opening jambDarken", "Opening");
+	expectLookRejected("<jambAlpha>2</jambAlpha>", "Opening jambAlpha", "Opening");
+	expectLookRejected("<glassInset>0</glassInset>", "Opening glassInset", "Opening");
+	expectLookRejected("<mullionSpacingMeters>0</mullionSpacingMeters>", "Opening mullionSpacingMeters", "Opening");
+	expectLookRejected("<mullionAlpha>1.1</mullionAlpha>", "Opening mullionAlpha", "Opening");
+	expectLookRejected("<ghostAlpha>-0.5</ghostAlpha>", "Opening ghostAlpha", "Opening");
+	expectLookRejected("<glassColor>blue</glassColor>", "glassColor must be a colour", "Opening");
 }
 
 TEST_F(ConstructionRegistryTest, LoadFromMissingFolder_ReturnsFalse) {

@@ -27,4 +27,12 @@
   <depthStripWidthMeters>0.25</depthStripWidthMeters>
   <depthStripRiseMeters>0.1</depthStripRiseMeters>
   <depthStripMergeMeters>0.02</depthStripMergeMeters>
+  <!-- Walls (docs/technical/rendering/walls-with-height.md, section 3.5). shortLift is the
+       short-wall view's lift per metre of height, at most heightRatio; the full-height view uses
+       heightRatio. taperFraction is per side, of the wall's thickness. The pixel values are screen
+       pixels. -->
+  <walls shortLift="0.08" taperFraction="0.2" faceMinimumPixels="1" capMinimumPixels="2"/>
+  <!-- Fractions of the cap's width: the line's width, and how far its centre is in from the lit
+       edge; lighten is the fraction toward white. -->
+  <wallHighlight widthFraction="0.25" insetFraction="0.3" lighten="0.18"/>
 </WorldView>

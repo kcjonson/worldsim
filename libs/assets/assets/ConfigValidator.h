@@ -13,6 +13,7 @@ namespace assets {
 
 class MemoryConfig;
 class MoodConfig;
+struct RenderingConfig;
 
 /// Validation error information
 struct ValidationError {
@@ -36,6 +37,11 @@ class ConfigValidator {
     /// snapping radii. Must be called after ConstructionRegistry::load().
     /// @return true if valid
     static bool validateConstruction();
+
+    /// Each value of a candidate rendering.xml out of its range, naming the key (walls-with-height 3.5). Pure: the
+    /// registry runs the candidate only when this and its read find nothing, and validateConstruction reports what
+    /// they found through renderingProblems().
+    [[nodiscard]] static std::vector<ValidationError> validateRendering(const RenderingConfig& rendering);
 
     /// Validate PriorityConfig - its load problems and a positive distance bound
     /// @return true if valid

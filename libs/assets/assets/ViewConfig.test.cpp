@@ -66,6 +66,17 @@ TEST(ViewConfigTest, ATestFileLoadsItsValues) {
 	EXPECT_FLOAT_EQ(config.outlineTopColor.a, 0.8F);
 	EXPECT_FLOAT_EQ(config.outlineHalfWidthMeters(), 0.015F);
 	EXPECT_FLOAT_EQ(config.depthStripMergeMeters, 0.02F);
+	EXPECT_EQ(
+		config.walls, (WallViewConfig{
+						  .shortLift = 0.08F,
+						  .taperFraction = 0.2F,
+						  .faceMinimumPixels = 1.0F,
+						  .capMinimumPixels = 2.0F,
+						  .highlightWidthFraction = 0.25F,
+						  .highlightInsetFraction = 0.3F,
+						  .highlightLighten = 0.18F,
+					  })
+	);
 }
 
 // A load's file that can't be read is reported, and the config running before it stays (the asset manager's Reload).
@@ -99,6 +110,16 @@ TEST(ViewConfigTest, AMissingKeyAnOutOfRangeValueAndAMalformedColourAreEachRepor
 		 "<faceTone> must have 2 to 16 <anchor> elements, has 1"},
 		{"bearingDegrees=\"135\"", "bearingDegrees=\"80\"", "<faceTone> anchor 2 bearingDegrees must be above the anchor before it, got \"80\""},
 		{"tone=\"0.88\"", "tone=\"1.2\"", "<faceTone> anchor 4 tone must be from 0 to 1, got \"1.2\""},
+		{"shortLift=\"0.08\"", "shortLift=\"0\"", "<walls> shortLift must be above 0 and at most heightRatio, got \"0\""},
+		{"shortLift=\"0.08\"", "shortLift=\"0.4\"", "<walls> shortLift must be above 0 and at most heightRatio, got \"0.4\""},
+		{"taperFraction=\"0.2\"", "taperFraction=\"0.6\"", "<walls> taperFraction must be above 0 and at most 0.45, got \"0.6\""},
+		{"taperFraction=\"0.2\"", "taperFraction=\"0\"", "<walls> taperFraction must be above 0 and at most 0.45, got \"0\""},
+		{"faceMinimumPixels=\"1\"", "faceMinimumPixels=\"0.5\"", "<walls> faceMinimumPixels must be from 1 to 16, got \"0.5\""},
+		{"capMinimumPixels=\"2\"", "capMinimumPixels=\"17\"", "<walls> capMinimumPixels must be from 1 to 16, got \"17\""},
+		{"widthFraction=\"0.25\"", "widthFraction=\"0\"", "<wallHighlight> widthFraction must be above 0, with insetFraction + widthFraction / 2 at most 0.5, got \"0\""},
+		{"insetFraction=\"0.3\"", "insetFraction=\"0.4\"", "<wallHighlight> insetFraction must be above 0, with insetFraction + widthFraction / 2 at most 0.5, got \"0.4\""},
+		{"lighten=\"0.18\"", "lighten=\"1.5\"", "<wallHighlight> lighten must be from 0 to 1, got \"1.5\""},
+		{"<wallHighlight widthFraction=\"0.25\" insetFraction=\"0.3\" lighten=\"0.18\"/>", "", "wallHighlight"},
 	};
 	for (const auto& [from, to, expected] : rows) {
 		const std::string problems = problemsWith(from, to);
@@ -162,5 +183,13 @@ TEST(ViewConfigTest, AReloadRefusesABadFileAndKeepsTheRunningConfig) {
 	EXPECT_NE(GameViewConfig::Get().revision(), revision);
 	EXPECT_FLOAT_EQ(GameViewConfig::Get().config().toneAnchors[2].tone, 0.50F);
 	EXPECT_FLOAT_EQ(GameViewConfig::Get().config().toneReferenceAzimuthDegrees, 300.0F);
+
+	// Every wall key is taken live.
+	std::string wallText = viewXmlWith("taperFraction=\"0.2\"", "taperFraction=\"0.3\"");
+	wallText.replace(wallText.find("lighten=\"0.18\""), 14, "lighten=\"0.25\"");
+	const ViewConfigReload walls = reloadWith(wallText);
+	EXPECT_TRUE(walls.refusals.empty()) << ::testing::PrintToString(walls.refusals);
+	EXPECT_EQ(walls.changed, (std::vector<std::string>{"faceTone referenceAzimuthDegrees", "faceTone anchor", "walls taperFraction", "wallHighlight lighten"}));
+	EXPECT_FLOAT_EQ(GameViewConfig::Get().config().walls.taperFraction, 0.3F);
 	ASSERT_TRUE(loadTestViewConfig());
 }
