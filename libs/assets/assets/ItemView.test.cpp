@@ -79,8 +79,9 @@ namespace {
 		};
 	}
 
+	// Pure red on a side, toned: the test config's darkest tone is 0.44.
 	bool isRed(const Foundation::Color& color) {
-		return color.r > 0.5F && color.g == 0.0F && color.b == 0.0F;
+		return color.r > 0.4F && color.g == 0.0F && color.b == 0.0F;
 	}
 
 	bool sameColor(const Foundation::Color& color, const Foundation::Color& wanted) {
@@ -585,33 +586,6 @@ TEST_F(ItemViewTest, NoFaceIsEverMappedMirrored) {
 
 // ─── Shading ────────────────────────────────────────────────────────────────────────────────────────────
 
-TEST_F(ItemViewTest, ShadingFollowsTheOneLightFromTheUpperLeft) {
-	const ViewConfig& config = viewConfig();
-	EXPECT_NEAR(sideShade({-1.0F, 0.0F}, config), 0.985F, 5.0e-4F) << "looking left, the brightest";
-	EXPECT_NEAR(sideShade({0.0F, 1.0F}, config), 0.66F, 1.0e-6F) << "looking straight down: ambient";
-	EXPECT_NEAR(sideShade({-std::numbers::sqrt2_v<float> / 2, std::numbers::sqrt2_v<float> / 2}, config), 0.66F, 1.0e-5F) << "down and left";
-	EXPECT_NEAR(sideShade({std::numbers::sqrt2_v<float> / 2, std::numbers::sqrt2_v<float> / 2}, config), 0.66F, 1.0e-6F) << "down and right";
-
-	// The four rect faces at turns 0, 45, and 325.
-	const std::array<glm::vec2, 4> normals = {glm::vec2{0, -1}, glm::vec2{1, 0}, glm::vec2{0, 1}, glm::vec2{-1, 0}};
-	const std::map<int, std::array<float, 4>> expected = {
-		{0, {0.985F, 0.66F, 0.66F, 0.985F}},
-		{45, {0.66F, 0.66F, 0.66F, 0.66F + 0.6F * 0.766044F}},
-		{325, {0.66F + 0.6F * 0.984808F * 0.766044F, 0.66F, 0.66F, 0.740F}},
-	};
-	for (const auto& [degrees, shades] : expected) {
-		for (size_t face = 0; face < 4; ++face) {
-			EXPECT_NEAR(sideShade(turnedPoint(normals[face], radiansOf(degrees)), config), shades[face], 1.0e-3F) << degrees << " degrees, " << rectFaceName(static_cast<uint32_t>(face));
-		}
-	}
-
-	// Wrap lets the light reach round: a face looking straight down at wrap 1 is 0.727; down and right stays 0.66.
-	ViewConfig wrapped = config;
-	wrapped.wrap = 1.0F;
-	EXPECT_NEAR(sideShade({0.0F, 1.0F}, wrapped), 0.727F, 5.0e-4F);
-	EXPECT_NEAR(sideShade({std::numbers::sqrt2_v<float> / 2, std::numbers::sqrt2_v<float> / 2}, wrapped), 0.66F, 1.0e-5F);
-}
-
 TEST_F(ItemViewTest, AFacesShadeIsContinuousAsItTurnsAndAppears) {
 	const AssetDefinition* def = loadBox();
 	ASSERT_NE(def, nullptr);
@@ -629,27 +603,33 @@ TEST_F(ItemViewTest, AFacesShadeIsContinuousAsItTurnsAndAppears) {
 		}
 		wasVisible = visible;
 	}
-	EXPECT_LT(largestStep, 2.0e-4F) << "a quantum's turn moves a shade by no more than its share of the light";
-	// The left end appears at 180 degrees facing right, at ambient, and leaves at 360 facing left, at the brightest.
+	EXPECT_LT(largestStep, 2.0e-4F) << "a quantum's turn moves a shade by no more than its share of the tone";
+	// The left end appears at 180 degrees facing east, at the east tone, and leaves at 360 facing west, at the west tone.
 	const std::optional<VisibleFace> appearing = findFace(visibleFaces(*def->parts, turnRadiansFromQuanta(18001), viewConfig()), 0, 3);
 	const std::optional<VisibleFace> leaving = findFace(visibleFaces(*def->parts, turnRadiansFromQuanta(35999), viewConfig()), 0, 3);
 	ASSERT_TRUE(appearing.has_value());
 	ASSERT_TRUE(leaving.has_value());
-	EXPECT_NEAR(appearing->shade, 0.66F, 1.0e-3F);
-	EXPECT_NEAR(leaving->shade, 0.985F, 1.0e-3F);
+	EXPECT_NEAR(appearing->shade, 0.44F, 1.0e-3F);
+	EXPECT_NEAR(leaving->shade, 0.88F, 1.0e-3F);
 }
 
-TEST_F(ItemViewTest, TheWorkbenchAt325ShadesItsLeftEndAndItsFront) {
+// The face tone reaches a placed item's sides: the workbench's front at turn 0 looks south, and at turn 325 its left
+// end looks at bearing 235 and its front at 145.
+TEST_F(ItemViewTest, TheWorkbenchShadesItsFrontAndItsLeftEndByBearing) {
 	writeWorkbench();
 	const AssetDefinition* def = load("Workbench");
 	ASSERT_NE(def, nullptr);
+	const std::optional<VisibleFace> square = findFace(visibleFaces(*def->parts, radiansOf(0.0), viewConfig()), 0, 2);
+	ASSERT_TRUE(square.has_value());
+	EXPECT_NEAR(square->shade, 0.56F, 1.0e-5F);
+
 	const std::vector<VisibleFace> faces = visibleFaces(*def->parts, radiansOf(325.0), viewConfig());
 	const std::optional<VisibleFace> left = findFace(faces, 0, 3);
 	const std::optional<VisibleFace> front = findFace(faces, 0, 2);
 	ASSERT_TRUE(left.has_value());
 	ASSERT_TRUE(front.has_value());
-	EXPECT_NEAR(left->shade, 0.740F, 5.0e-4F);
-	EXPECT_NEAR(front->shade, 0.66F, 1.0e-6F);
+	EXPECT_NEAR(left->shade, 0.756F, 5.0e-4F);
+	EXPECT_NEAR(front->shade, 0.44F + 0.12F * 10.0F / 45.0F, 5.0e-4F);
 }
 
 // ─── Lines, narrow faces, and the face clip ─────────────────────────────────────────────────────────────

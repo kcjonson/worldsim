@@ -152,8 +152,13 @@ namespace assets {
 	inline constexpr const char* kTestViewXml = R"(<?xml version="1.0"?>
 <WorldView>
   <heightRatio>0.35</heightRatio>
-  <light azimuthDegrees="315" elevationDegrees="40"/>
-  <sideShading ambient="0.66" diffuse="0.6" wrap="0"/>
+  <light azimuthDegrees="315"/>
+  <faceTone referenceAzimuthDegrees="315">
+    <anchor bearingDegrees="90" tone="0.44"/>
+    <anchor bearingDegrees="135" tone="0.44"/>
+    <anchor bearingDegrees="180" tone="0.56"/>
+    <anchor bearingDegrees="270" tone="0.88"/>
+  </faceTone>
   <partOutline color="#33241A" widthMeters="0.03" topColor="#33241A" topWidthMeters="0.025" topOpacity="0.8"/>
   <drawings aspectTolerance="0.01" curveToleranceMeters="0.002" overflowMeters="0.01" faceDetailMinWidthMeters="0.04"/>
   <depthStripWidthMeters>0.25</depthStripWidthMeters>

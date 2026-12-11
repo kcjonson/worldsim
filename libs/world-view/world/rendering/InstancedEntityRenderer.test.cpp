@@ -335,7 +335,7 @@ TEST_F(ItemFirstFrameTest, AGhostHeldStillBuildsTwoViewsAndASweepOneATurn) {
 	EXPECT_EQ(renderer->levelStats().residentViews, 0U) << "nothing the ghost alone wants reaches the GPU";
 }
 
-// A change of the view config's shading and height ratio (rotatable-placed-items 10), and a second change while the
+// A change of the view config's face tone and height ratio (rotatable-placed-items 10), and a second change while the
 // first one's replacements are under way: every item draws on every frame from a view of one of the three revisions,
 // and ends drawing the last one's, built under the last config; the registry's kept layouts follow the new height
 // ratio, with the same strips and anchors.
@@ -348,9 +348,9 @@ TEST_F(ItemFirstFrameTest, AViewConfigChangeSwapsEachViewWhenItsReplacementIsUp)
 	const uint64_t before = assets::GameViewConfig::Get().revision();
 
 	const assets::ViewConfigReload reload =
-		reloadWith(testViewXmlWith({{"ambient=\"0.66\"", "ambient=\"0.40\""}, {"<heightRatio>0.35</heightRatio>", "<heightRatio>0.50</heightRatio>"}}));
+		reloadWith(testViewXmlWith({{"tone=\"0.56\"", "tone=\"0.40\""}, {"<heightRatio>0.35</heightRatio>", "<heightRatio>0.50</heightRatio>"}}));
 	ASSERT_TRUE(reload.refusals.empty());
-	EXPECT_EQ(reload.changed, (std::vector<std::string>{"heightRatio", "sideShading ambient"}));
+	EXPECT_EQ(reload.changed, (std::vector<std::string>{"heightRatio", "faceTone anchor"}));
 	const uint64_t middle = assets::GameViewConfig::Get().revision();
 	ASSERT_NE(middle, before);
 
@@ -386,7 +386,7 @@ TEST_F(ItemFirstFrameTest, AViewConfigChangeSwapsEachViewWhenItsReplacementIsUp)
 	// A frame of the first change's replacements under way, then a second change.
 	frame(kZoom);
 	(void)everyItemDraws(0);
-	ASSERT_TRUE(reloadWith(testViewXmlWith({{"ambient=\"0.66\"", "ambient=\"0.20\""}, {"<heightRatio>0.35</heightRatio>", "<heightRatio>0.50</heightRatio>"}}))
+	ASSERT_TRUE(reloadWith(testViewXmlWith({{"tone=\"0.56\"", "tone=\"0.20\""}, {"<heightRatio>0.35</heightRatio>", "<heightRatio>0.50</heightRatio>"}}))
 					.refusals.empty());
 	last = assets::GameViewConfig::Get().revision();
 	ASSERT_NE(last, middle);

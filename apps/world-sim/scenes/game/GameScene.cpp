@@ -1016,24 +1016,17 @@ namespace {
 
 			m_camera->move(dx, dy, dt);
 
-			// Zoom with scroll wheel (snaps to discrete levels)
-			// Skip scroll handling when the dossier is open or task list expanded (they scroll instead); a modal
-			// dialog keeps the wheel off the world in handleEvent
-			if (!gameUI->isColonistDetailsVisible() && !gameUI->isGlobalTaskListExpanded()) {
-				// Accumulate scroll deltas to handle high-precision input devices (Magic Mouse, trackpad)
-				// These devices generate many small fractional scroll events per gesture
-				constexpr float kScrollThreshold = 1.0F; // Trigger zoom after ~1 "notch" of scrolling
-				m_scrollAccumulator += std::exchange(m_pendingScroll, 0.0F);
-
-				// Trigger zoom steps when accumulated scroll crosses threshold
-				while (m_scrollAccumulator >= kScrollThreshold) {
-					m_camera->zoomIn();
-					m_scrollAccumulator -= kScrollThreshold;
-				}
-				while (m_scrollAccumulator <= -kScrollThreshold) {
-					m_camera->zoomOut();
-					m_scrollAccumulator += kScrollThreshold;
-				}
+			// Zoom with the wheel the ui left (snaps to discrete levels), accumulated so high-precision devices
+			// (Magic Mouse, trackpad), many small deltas a gesture, step once a notch.
+			constexpr float kScrollThreshold = 1.0F;
+			m_scrollAccumulator += std::exchange(m_pendingScroll, 0.0F);
+			while (m_scrollAccumulator >= kScrollThreshold) {
+				m_camera->zoomIn();
+				m_scrollAccumulator -= kScrollThreshold;
+			}
+			while (m_scrollAccumulator <= -kScrollThreshold) {
+				m_camera->zoomOut();
+				m_scrollAccumulator += kScrollThreshold;
 			}
 
 			auto updateStart = Clock::now();
