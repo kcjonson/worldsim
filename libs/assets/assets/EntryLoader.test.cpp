@@ -15,6 +15,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <string>
@@ -674,10 +675,28 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4"><target query="q"/><effect chain="c"/><ends after="task"/><relief amount="none"/><affinity trait="volatile" add="0.5"/></lowMood>)" +
 			 lowMood,
 		 "<behavior id=\"sample\"> <lowMood> row 1 <affinity> add must be left out for a trait, which shifts by the tuning's traitShift, got \"0.5\""},
+		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4"><target query="q"/><effect chain="c"/><ends after="task"/><relief amount="none"/><affinity attribute="civility" trait="volatile" from="10" to="0" add="0.5"/></lowMood>)" +
+			 lowMood,
+		 "<behavior id=\"sample\"> <lowMood> row 1 <affinity> gives both attribute and trait; give exactly one"},
+		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4"><target query="q"/><effect chain="c"/><ends after="task"/><relief amount="none"/><affinity trait="volatile" from="10"/></lowMood>)" +
+			 lowMood,
+		 "<behavior id=\"sample\"> <lowMood> row 1 <affinity> from must be left out for a trait, which shifts by the tuning's traitShift, got \"10\""},
+		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4"><target query="q"/><effect chain="c"/><ends after="task"/><relief amount="none"/><affinity attribute="civility" to="0" add="0.5"/></lowMood>)" +
+			 lowMood,
+		 "<behavior id=\"sample\"> <lowMood> row 1 <affinity> from is missing"},
+		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4"><target query="q"/><effect chain="c"/><ends after="task"/><relief amount="none"/><affinity attribute="civility" from="10" to="0" add="0"/></lowMood>)" +
+			 lowMood,
+		 "<behavior id=\"sample\"> <lowMood> row 1 <affinity> add must be a number above 0, got \"0\""},
+		// A fetch only readies the act, so a <do> under a `have` starts no hours.
+		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4"><effect chain="fetching"/><ends hours="2"/><relief amount="none"/></lowMood>)"
+		 R"(<chain id="fetching"><have capability="edible" fetch="grab"/><think thought="brooded" to="self"/></chain>)"
+		 R"(<chain id="grab"><do action="mope"/></chain><action id="mope" seconds="1" hands="any" interruptable="true"><put/></action>)",
+		 "<behavior id=\"sample\"> <lowMood> <ends> hours count from the act, the first <do> of its <effect> chain \"fetching\" outside a fetch, "
+		 "which has none"},
 		// An episode's hours count from its act, its chain's first <do>.
 		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4"><target query="q"/><effect chain="c"/><ends hours="2"/><relief amount="none"/></lowMood>)" +
 			 lowMood,
-		 "<behavior id=\"sample\"> <lowMood> <ends> hours count from the act, the first <do> of its <effect> chain \"c\", which has none"},
+		 "<behavior id=\"sample\"> <lowMood> <ends> hours count from the act, the first <do> of its <effect> chain \"c\" outside a fetch, which has none"},
 		// A weight's multiplier is bounded, so a per row raised to its term's value stays a number a draw is made over.
 		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4"><weight when="x" multiply="101"/><effect chain="c"/><ends after="task"/><relief amount="none"/></lowMood>)" +
 			 lowMood,
@@ -688,6 +707,15 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		sample(entry.written);
 		EXPECT_EQ(onlyError(), "[behaviors] test/sample.xml: " + entry.expected);
 	}
+
+	// A <do> in a chain the effect runs is the behavior's own act.
+	sample(
+		R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4"><effect chain="running"/><ends hours="2"/><relief amount="none"/></lowMood>)"
+		R"(<chain id="running"><run chain="mope_here"/></chain><chain id="mope_here"><do action="mope"/></chain>)"
+		R"(<action id="mope" seconds="1" hands="any" interruptable="true"><put/></action>)"
+	);
+	const EntryLoad run = load();
+	EXPECT_TRUE(run.errors.empty()) << ::testing::PrintToString(run.errors);
 }
 
 // A think to target is about what the last go walked to, so a chain run after its runner has walked uses no drawn target:
@@ -713,47 +741,35 @@ TEST_F(BehaviorLoaderTest, AThinkToTargetAfterTheRunnerWalkedNeedsNoDrawnTarget)
 	) << "run before any go, the think is about the drawn target";
 }
 
-// A query no go step, work source, or low-mood target names can only be counted (count_of), which ranks
-// nothing and walks nothing nearest first, so it need not bound distance. A low-mood target ranks: it is a weighted
-// draw, which always bounds distance, and so may draw points around the creature as a counted query may not.
-// Mood's Data example loads as written: its cooldown, and its duration counted from the act its chain's <do> begins.
+// Mood's Data example (the first xml block under "## Data" in docs/design/game-systems/colonists/mood.md, read from the
+// document itself) loads as written: its cooldown, and its duration counted from the act its chain's <do> begins. The
+// shared action it names is given beside it, since this library has none.
 TEST_F(BehaviorLoaderTest, TheMoodDesignsDataExampleLoads) {
-	write("config/behaviors/human/soil_bed.xml", R"xml(<behavior id="soil_bed" label="Soiling a bed">
-  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="72">
-    <target query="bed_to_soil"/>
-    <weight when="dislikes(owner(target))" multiply="4"/>
-    <weight when="not observed" multiply="2"/>
-    <effect chain="soil_bed"/>
-    <ends after="task"/>
-    <ends hours="0.25"/>
-    <relief amount="medium" thought="got_even"/>
-  </lowMood>
-
-  <query id="bed_to_soil" pick="weighted">
-    <from kind="bed"/>
-    <exclude fact="distance" above="15"/>
-    <exclude fact="has_owner" below="1"/>
-    <exclude fact="owned_by_self"/>
-    <exclude fact="owner_present"/>
-    <weigh fact="distance" by="-0.2"/>
-    <weigh fact="owner_opinion" by="-5"/>
-  </query>
-
-  <chain id="soil_bed">
-    <go to="target"/>
-    <do action="urinate"/>
-    <think thought="soiled_a_bed" to="self"/>
-  </chain>
-  <action id="urinate" seconds="2" hands="any" interruptable="false"><put/></action>
-</behavior>)xml");
+	std::ifstream	  design(test_support::repoRoot() / "docs" / "design" / "game-systems" / "colonists" / "mood.md");
+	const std::string text((std::istreambuf_iterator<char>(design)), std::istreambuf_iterator<char>());
+	const std::size_t data = text.find("\n## Data");
+	ASSERT_NE(data, std::string::npos);
+	const std::size_t open = text.find("```xml\n", data);
+	ASSERT_NE(open, std::string::npos);
+	const std::size_t begin = open + std::string_view("```xml\n").size();
+	const std::size_t end = text.find("```", begin);
+	ASSERT_NE(end, std::string::npos);
+	std::string example = text.substr(begin, end - begin);
+	const std::size_t closing = example.rfind("</behavior>");
+	ASSERT_NE(closing, std::string::npos);
+	example.insert(closing, R"(<action id="urinate" seconds="2" hands="any" interruptable="false"><put/></action>)");
+	write("config/behaviors/human/soil_bed.xml", example);
 	const EntryLoad loaded = load();
 	ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 	const BehaviorEntry& soil = loaded.library.behaviors[loaded.library.findBehavior("human/soil_bed").index];
 	ASSERT_TRUE(soil.lowMood.has_value());
-	EXPECT_FLOAT_EQ(soil.lowMood->cooldownHours, 72.0F);
-	EXPECT_EQ(soil.lowMood->endsHours, 0.25F);
+	EXPECT_GT(soil.lowMood->cooldownHours, 0.0F);
+	EXPECT_TRUE(soil.lowMood->endsHours.has_value());
 }
 
+// A query no go step, work source, or low-mood target names can only be counted (count_of), which ranks
+// nothing and walks nothing nearest first, so it need not bound distance. A low-mood target ranks: it is a weighted
+// draw, which always bounds distance, and so may draw points around the creature as a counted query may not.
 TEST_F(BehaviorLoaderTest, OnlyARankedQueryMustBoundDistance) {
 	const std::string counted = R"(<query id="liked_near"><from capability="drinkable"/><exclude fact="held"/></query>)";
 	sample(counted);

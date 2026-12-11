@@ -254,9 +254,10 @@ TEST_F(SimTermsTest, TheMoodTermsReadTheCauseTheTendenciesAndTheColony) {
 	EXPECT_EQ(evaluate("mood_cause is slept_on_ground"), Truth::True);
 	EXPECT_EQ(evaluate("mood_cause is hunger"), Truth::False);
 
-	EXPECT_EQ(evaluate("affinity(human/hoard) > 0"), Truth::Unknown) << "before the roll first sees him";
-	EXPECT_EQ(evaluate("time_below(12, 1)"), Truth::Unknown);
 	ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(ecs::testing::repoHuman(), "mood.xml"));
+	EXPECT_EQ(evaluate("affinity(human/hoard) == 1.5"), Truth::True) << "before the roll first sees him, his baseline";
+	EXPECT_EQ(evaluate("in_a_row(human/hoard) == 0"), Truth::Unknown);
+	EXPECT_EQ(evaluate("time_below(12, 1)"), Truth::Unknown);
 	ecs::MoodTendencies& tendencies = world.addComponent<ecs::MoodTendencies>(colonist);
 	tendencies.affinities = {{.behavior = {kHoldItTogether}, .learned = 0.1F}, {.behavior = {kHoard}, .learned = 0.5F}};
 	tendencies.lastPicked = {kHoldItTogether};

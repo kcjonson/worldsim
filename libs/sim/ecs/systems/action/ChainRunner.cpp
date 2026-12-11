@@ -128,6 +128,23 @@ namespace ecs {
 		return time != nullptr ? time->simulationSeconds() : 0.0;
 	}
 
+	void ActionSystem::markEpisodeAct(EntityID entity, const Task& task) const {
+		const ChainProgress& progress = task.chain;
+		auto*				 episode = progress.entryKind == ChainEntryKind::LowMood ? world->getComponent<LowMoodEpisode>(entity) : nullptr;
+		if (episode == nullptr || episode->behavior != progress.lowMood || episode->actStartedAt.has_value()) {
+			return;
+		}
+		// A fetch readies the act and is no part of it, so an action under a `have` starts no clock; under a `<run>` it is the
+		// behavior's own.
+		for (std::size_t depth = 0; depth + 1 < progress.depth; ++depth) {
+			const ChainFrame& frame = progress.frames[depth];
+			if (std::holds_alternative<assets::HaveStep>(chainWiring.library->chains[frame.chain.index].steps[frame.step].step)) {
+				return;
+			}
+		}
+		episode->actStartedAt = clockSeconds();
+	}
+
 	void ActionSystem::retireHanded(EntityID entity, const ChainStart& start) const {
 		if (start.handed == nullptr || !chainWiring.appendClaims) {
 			return;
@@ -502,13 +519,6 @@ namespace ecs {
 				if (auto* navPath = world->getComponent<NavPath>(actor.entity)) {
 					navPath->valid = false;
 				}
-				// An episode's act begins with its first `do`: the walk there counts none of its hours.
-				if (progress.entryKind == ChainEntryKind::LowMood) {
-					if (auto* episode = world->getComponent<LowMoodEpisode>(actor.entity);
-						episode != nullptr && episode->behavior == progress.lowMood && !episode->actStartedAt.has_value()) {
-						episode->actStartedAt = progress.stepStartedAt;
-					}
-				}
 				const ChainTarget& target = doTarget(task, *doStep);
 				progress.targetAtStepStart = standingAt(target);
 				progress.heldItem = 0;
@@ -695,6 +705,7 @@ namespace ecs {
 					return;
 				case DoStart::Started:
 					task.boundForSleep = action.values->asleep;
+					markEpisodeAct(actor.entity, task);
 					actionStarted(actor.entity, task, action, actor.memory);
 					break;
 			}

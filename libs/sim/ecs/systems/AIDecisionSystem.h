@@ -827,8 +827,9 @@ private:
 		float mood, double now, ChainTarget& drawn
 	);
 
-	/// The episode he holds, on the low_mood rung; an episode whose chain has ended, that cannot be done, that has not
-	/// started within the tuning's time, or whose `<ends hours>` or an `<ends when>` row has come, ends instead.
+	/// The episode he holds, on the low_mood rung; an episode whose chain has ended, that cannot be done, whose walk found
+	/// no way, whose act has not begun within the tuning's time of the pick, or whose `<ends hours>` or an `<ends when>`
+	/// row has come since its act began, ends instead.
 	void addLowMoodOption(const ChainDecision& decision, struct DecisionTrace& trace);
 
 	/// The episode `colonist` holds has started its chain.

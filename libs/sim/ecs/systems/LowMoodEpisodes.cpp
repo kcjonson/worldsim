@@ -244,9 +244,6 @@ namespace ecs {
 		if (tendencies == nullptr) {
 			// He has learned nothing yet: each affinity is his baseline.
 			MoodTendencies started;
-			for (const CreatureChains::LowMoodBehavior& behavior : creature->lowMood) {
-				started.affinities.push_back({.behavior = behavior.behavior});
-			}
 			started.lastAtOrAbove.fill(now);
 			const double firstHourIn = std::uniform_real_distribution<double>(0.0, kSimulationSecondsPerGameHour)(m_rollRng);
 			started.lookedAt = now - kSimulationSecondsPerGameHour + firstHourIn;
@@ -283,12 +280,12 @@ namespace ecs {
 		// The picked behavior grows on him, to the cap in all, and a run of the same behavior counts on whatever rolls
 		// missed between.
 		const std::vector<assets::AffinityShift>& shifts = library->behaviors[picked->index].lowMood->affinities;
-		for (BehaviorAffinity& held : tendencies->affinities) {
-			if (held.behavior == *picked) {
-				const float room = episodes.affinity.most - affinityBaseline(*world, entity, shifts, episodes.affinity);
-				held.learned = std::min(held.learned + episodes.affinity.rise, room);
-			}
+		auto learned = std::ranges::find(tendencies->affinities, *picked, &BehaviorAffinity::behavior);
+		if (learned == tendencies->affinities.end()) {
+			learned = tendencies->affinities.insert(learned, BehaviorAffinity{.behavior = *picked});
 		}
+		const float room = episodes.affinity.most - affinityBaseline(*world, entity, shifts, episodes.affinity);
+		learned->learned = std::min(learned->learned + episodes.affinity.rise, room);
 		tendencies->inARow = tendencies->lastPicked == *picked ? tendencies->inARow + 1 : 1;
 		tendencies->lastPicked = *picked;
 		// An episode takes him from the player, by the release the player's own uses, before it is held.
@@ -296,7 +293,10 @@ namespace ecs {
 		if (takenFromControl) {
 			releaseControl(entity);
 		}
-		world->addComponent<LowMoodEpisode>(entity, LowMoodEpisode{.behavior = *picked, .target = drawn, .pickedAt = now});
+		world->addComponent<LowMoodEpisode>(
+			entity,
+			LowMoodEpisode{.behavior = *picked, .target = drawn, .pickedAt = now, .cooldownHours = library->behaviors[picked->index].lowMood->cooldownHours}
+		);
 		requestDecision(task);
 		LOG_INFO(
 			Engine, "[AI] Entity %llu: episode %s begins at mood %.0f", static_cast<unsigned long long>(entity),
@@ -403,24 +403,30 @@ namespace ecs {
 		if (!held->started && runs) {
 			markEpisodeStarted(decision.entity);
 		}
-		// An action that cannot be interrupted holds a pick off, and may last hours (a sleep) while orders and direct control
-		// are refused, so a pick waits for one only so long.
-		const assets::LowMoodEntry& entry = *behavior.lowMood;
-		const double				waitLimit = assets::MoodConfig::Get().episodes().startWithinGameHours * kSimulationSecondsPerGameHour;
-		if (!held->started && decision.now - held->pickedAt > waitLimit) {
-			endEpisode(decision.entity, "it did not start in time");
+		// A walk with no way to its end is over at the decision its failure asks for: nothing of the act was done.
+		if (runs && task.navState == NavState::CantFindWayTo) {
+			endEpisode(decision.entity, "its walk found no way");
 			return;
 		}
-		// The behavior's own ends bound it once it has begun, and a run that reaches one ran its course, so it gives its relief.
-		// Its hours count from its act, never the walk to it.
-		if (held->started && entry.endsHours.has_value() && held->actStartedAt.has_value() &&
-			decision.now - *held->actStartedAt >= *entry.endsHours * kSimulationSecondsPerGameHour) {
+		// Orders and direct control are refused while it is held, and its own ends count from the act, so whatever keeps the
+		// act from beginning (an action that cannot be interrupted, a sleep, a walk that neither arrives nor fails) is
+		// waited on only so long.
+		const assets::LowMoodEntry& entry = *behavior.lowMood;
+		const double				waitLimit = assets::MoodConfig::Get().episodes().startWithinGameHours * kSimulationSecondsPerGameHour;
+		if (!held->actStartedAt.has_value() && decision.now - held->pickedAt > waitLimit) {
+			endEpisode(decision.entity, "its act did not begin in time");
+			return;
+		}
+		// The behavior's own ends bound it once its act has begun, never the walk to it, and a run that reaches one ran its
+		// course, so it gives its relief.
+		const bool acting = held->actStartedAt.has_value();
+		if (acting && entry.endsHours.has_value() && decision.now - *held->actStartedAt >= *entry.endsHours * kSimulationSecondsPerGameHour) {
 			endEpisode(decision.entity, "its hours are up", true);
 			return;
 		}
 		// An end is asked of him alone (its rows name no target), and at most once a game minute: a count_of or observed in it
 		// costs what it costs once a minute, not at every decision.
-		if (held->started && !entry.endsWhen.empty() && decision.now - held->endsAskedAt >= kOneGameMinute) {
+		if (acting && !entry.endsWhen.empty() && decision.now - held->endsAskedAt >= kOneGameMinute) {
 			held->endsAskedAt = decision.now;
 			const queries::QueryRequest asker = askerOf(decision.entity, decision.position, decision.memory);
 			EpisodeQueries				engine(*this, asker, decision.now);
@@ -493,7 +499,7 @@ namespace ecs {
 		const double				now = time != nullptr ? time->simulationSeconds() : 0.0;
 		// Each behavior rests him for as long as its own kind of episode calls for, however it ended.
 		if (auto* tendencies = world->getComponent<MoodTendencies>(colonist)) {
-			tendencies->cooldownEndsAt = now + (static_cast<double>(entry.cooldownHours) * kSimulationSecondsPerGameHour);
+			tendencies->cooldownEndsAt = now + (static_cast<double>(ended.cooldownHours) * kSimulationSecondsPerGameHour);
 		}
 		// Relief comes from a run that ran its course (its chain to its end, or one of its own ends), never an interruption,
 		// and any relief ends the stack holding it together builds.

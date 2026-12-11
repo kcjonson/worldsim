@@ -2303,13 +2303,14 @@ or an open-ended effect's bound, a load error without, and a walk arrives or fai
 without end. Its own `<ends>` bound the whole run, each row one end, and a run stops at the first:
 
 - `<ends after="task"/>`: the end of its chain, which ends every run whatever its other rows say.
-- `<ends hours="6"/>`: the run ends that many game hours after its act begins: the first `<do>` its chain
-  starts, in its own steps or a chain it runs or fetches with. The walk to the target counts none of them,
-  so a far target does not use up a short act. At most one row, its hours above 0, and an `<effect>` chain
-  with no `<do>` is a load error, since its hours could never begin.
-- `<ends when="mood &gt; 40"/>`: a condition asked of the colonist alone, at his decisions once the
-  chain has started and at most once a game minute, so a condition already true at the pick does not end
-  a behavior before it begins, and a `count_of` or `observed` in it costs one asking a game minute, not
+- `<ends hours="6"/>`: the run ends that many game hours after its act begins: the first action its chain
+  starts, in its own steps or a chain it runs, never under a `have`'s fetch, which only readies the act. The
+  walk to the target and a fetch count none of them, so a far target does not use up a short act. At most
+  one row, its hours above 0, and an `<effect>` chain with no `<do>` outside a fetch is a load error, since
+  its hours could never begin.
+- `<ends when="mood &gt; 40"/>`: a condition asked of the colonist alone, at his decisions once the act
+  has begun and at most once a game minute, so a condition already true at the pick, or come true on the
+  walk, does not end a behavior with relief for nothing done, and a `count_of` or `observed` in it costs one asking a game minute, not
   one a decision. It names no `target`, a load error. `any_need_urgent`, any need of his below its urgent
   level, is the engine's term for "an urgent need".
 
@@ -2423,10 +2424,11 @@ The roll and its weights, the episode, relief, and affinity:
   drawn in proportion to its weight.
 - The pick is held on the colonist and offered at each of his decisions on the `low_mood` rung, its chain
   the `<effect>` and its target the drawn one. Orders and direct control are refused while it is held. A
-  critical need takes him from it, before it starts or after; an episode left is over, never resumed. One
-  a non-interruptable action holds off waits for that action alone, and no longer than `<Start
-  withinGameHours>` after the pick (an action may last hours, a sleep, while orders and direct control are
-  refused), which is above 0; past it the episode is over, with no relief.
+  critical need takes him from it, before it starts or after; an episode left is over, never resumed. Its
+  act must begin within `<Start withinGameHours>` (above 0) of the pick, since orders and direct control
+  are refused while it is held: whatever holds the act off, a non-interruptable action (a sleep may last
+  hours) or a walk that neither arrives nor fails, past it the episode is over, with no relief. A walk that
+  finds no way ends it at the decision its failure asks for, with no relief.
 - An episode whose chain runs to its last step, or that reaches one of its own `<ends>`, gives its relief: a timed thought of the `<relief thought>`
   type, sized by the relief table, and it ends every held thought of the type `<Episodes>` names. The
   behavior's `cooldownHours` start when its episode ends, however it ends.
@@ -2437,16 +2439,21 @@ The roll and its weights, the episode, relief, and affinity:
     `add` (above 0) at `to` and beyond, linearly between, so Civility 4 shifts by 0.3. `from` and `to`
     differ.
   - `<affinity trait="volatile"/>`: the tuning's `traitShift` (0.5) while he has the trait; `from`, `to`,
-    and `add` are refused on it.
+    and `add` are refused on it. The behavior names the traits that shift it, which is how Mood's "the
+    behaviors it names" is read, so a behavior's rows are all in its own file.
   - The shifts add, and the baseline is held at the tuning's `baselineMost` (1.5). Exactly one of
     `attribute` and `trait`; each names an attribute or a trait, checked at load. A shift reads a level or
     a trait, never a condition, so nothing but the attributes and traits moves a baseline.
-  The baseline is worked out whenever the affinity is read (the roll's weight, the `affinity(behavior)`
-  term, the tendency threshold of 2.0), never kept, so an attribute or trait gained, lost, or changed after
-  creation moves it at the next look with nothing to migrate. `MoodTendencies` keeps the learned part
-  alone: it rises by the tuning's rise at a pick, to the cap on the whole affinity, and every behavior but
-  the last picked drifts back toward 0 by the tuning's drift a game hour, so the affinity returns to the
-  baseline, not to the start. The whole is held between 0 and the cap. `in_a_row(behavior)` is how many
+  The baseline is worked out whenever the affinity is read (the roll's weight and the `affinity(behavior)`
+  term, which reads the baseline before the roll first sees him), never kept, so an attribute or trait
+  gained, lost, or changed after creation moves it at the next look with nothing to migrate; stage 3's
+  display of a tendency (2.0 or above) reads the same whole. `MoodTendencies` keeps the learned part alone,
+  one record per behavior he has picked: it rises by the tuning's rise at a pick, to the cap on the whole
+  affinity, and every behavior but the last picked drifts back toward 0 by the tuning's drift a game hour,
+  so the affinity returns to the baseline, not to the start. The whole is held between 0 and the cap.
+  A behavior library wired again ends a held episode as interrupted, resting him for its behavior's
+  cooldown taken at the pick, and keeps his roll's clock, his mood's record, and his cooldown; the learned
+  parts name the replaced library's behaviors by index, so they go. `in_a_row(behavior)` is how many
   episodes in a row picked it; a roll that misses does not break the run.
 
 ---
@@ -3147,7 +3154,10 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-04: A work or idle text naming a placeholder it cannot fill is a load error: an idle text names none, a card none, and `{source}` only an entry with a source query; a name put in is not read for a placeholder again.
 - 2026-12-05: The craft entry ships with its texts (`label`, `awaiting`, `unexplored`, `card`), `skill="Crafting"`, and `ages="false"`; work whose acting action crafts is offered for its goal waiting on materials or not, its row read from the station as it stands; `{}` in a craft's text names the station's current job by its recipe's label; a destination whose one slot a step holds is Reserved while another holds it, the holder read as "station in use by"; a craft whose station no longer holds its inputs at its start ends with no refusal.
 - 2026-12-11: The cooldown after an episode is each low-mood behavior's own `cooldownHours`, required and above 0, started when that behavior's episode ends by any path; the colony-wide `<Cooldown>` of `<Episodes>` is gone (owner's answer).
-- 2026-12-11: `<ends hours>` count from the act, the first `<do>` the chain starts, not from the chain's start, so the walk to the target counts none; an `<effect>` chain with no `<do>` beside `<ends hours>` is a load error (owner's answer).
+- 2026-12-11: `<ends hours>` count from the act, the first action the chain starts outside a `have`'s fetch, not from the chain's start, so the walk to the target counts none (owner's answer); an `<effect>` chain with no such `<do>` beside `<ends hours>` is a load error (the builder's, following from it).
+- 2026-12-11: The start limit runs from the pick to the act, a walk with no way ends the episode with no relief, `<ends when>` is asked only once the act has begun, and a fetch is no part of the act (the orchestrator's rulings, following from the owner's answer).
+- 2026-12-11: A library wired again keeps each colonist's cooldown, and an episode it cuts ends as interrupted; learned affinities go with the replaced library's indices.
+- 2026-12-11: `affinity(behavior)` reads the baseline before the roll first sees him.
 - 2026-12-11: A colonist's affinity is his baseline, worked out from his attributes and traits at each read, with the learned part `MoodTendencies` keeps; `<affinity attribute from to add>` and `<affinity trait>` replace the condition rows `<affinity when add>` asked once at creation; a trait shifts by `traitShift` (0.5), the shifts add, the baseline is held at `baselineMost` (1.5), and drift returns to the baseline (owner's answers).
 - 2026-12-11: A colonist under direct control rolls as any other, and an episode picked for him releases control and tells the scene through the decision's control-taken callback (owner's answer).
 

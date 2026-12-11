@@ -86,8 +86,9 @@ namespace conditions {
 			}));
 		}
 
-		/// affinity(behavior) and in_a_row(behavior), from the colonist's tendencies; Unknown before the roll first sees him.
-		/// An affinity is his baseline, worked out from his attributes and traits as it is read, with what he has learned.
+		/// affinity(behavior): his baseline, worked out from his attributes and traits as it is read, with what his episodes
+		/// taught him (none before the roll first sees him). in_a_row(behavior), from his tendencies; Unknown before the roll
+		/// first sees him.
 		void provideTendencies(ConditionVocabulary& vocabulary, std::span<const NamedBehavior> behaviors, std::vector<std::string>& errors) {
 			std::vector<std::string> ids;
 			for (const NamedBehavior& behavior : behaviors) {
@@ -104,16 +105,18 @@ namespace conditions {
 			}
 			const auto tendenciesOf = [](const TermCall& call) { return call.context.world.getComponent<ecs::MoodTendencies>(call.context.colonist); };
 			record(errors, vocabulary.provide("affinity", ValueType::Number, {ValueType::Symbol}, [named, bindings, tendenciesOf](const TermCall& call) {
-				const std::size_t*		  position = bindings->find(call.arguments[0].symbol());
-				const auto*				  tendencies = tendenciesOf(call);
-				const NamedBehavior*	  behavior = position != nullptr ? &(*named)[*position] : nullptr;
-				const ecs::BehaviorAffinity* held =
-					behavior != nullptr && tendencies != nullptr ? tendencies->affinityFor({behavior->index}) : nullptr;
-				if (held == nullptr) {
+				const std::size_t* position = bindings->find(call.arguments[0].symbol());
+				if (position == nullptr) {
 					return TermValue::unknown();
 				}
+				// Before he has learned anything of it, his affinity is his baseline, as the roll weighs it.
+				const NamedBehavior&		 behavior = (*named)[*position];
+				const auto*					 tendencies = tendenciesOf(call);
+				const ecs::BehaviorAffinity* held = tendencies != nullptr ? tendencies->affinityFor({behavior.index}) : nullptr;
 				const assets::EpisodeAffinity& tuning = assets::MoodConfig::Get().episodes().affinity;
-				return TermValue::fromNumber(ecs::affinityOf(call.context.world, call.context.colonist, behavior->shifts, held->learned, tuning));
+				return TermValue::fromNumber(
+					ecs::affinityOf(call.context.world, call.context.colonist, behavior.shifts, held != nullptr ? held->learned : 0.0F, tuning)
+				);
 			}));
 			record(errors, vocabulary.provide("in_a_row", ValueType::Number, {ValueType::Symbol}, [named, bindings, tendenciesOf](const TermCall& call) {
 				const std::size_t* position = bindings->find(call.arguments[0].symbol());

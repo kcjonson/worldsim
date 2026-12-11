@@ -521,15 +521,12 @@ namespace assets::entry_loading {
 			return found;
 		};
 		const auto uses = [&](EntryHandle<ChainEntry> chain) { return walk(walk, chain, false).usesTarget; };
-		// Whether a chain does something, a `do` step in it or the chains it runs and fetches; checkChains has refused any
-		// chain that runs itself.
+		// Whether a chain acts: a `do` step in it or a chain it runs. A `have`'s fetch only readies the act, so its steps do
+		// not count; checkChains has refused any chain that runs itself.
 		const auto acts = [&](auto& self, EntryHandle<ChainEntry> chain) -> bool {
 			return chain.valid() && std::ranges::any_of(library.chains[chain.index].steps, [&](const ChainStep& step) {
 					   if (const auto* run = std::get_if<RunStep>(&step.step)) {
 						   return self(self, run->chain.handle);
-					   }
-					   if (const auto* have = std::get_if<HaveStep>(&step.step)) {
-						   return self(self, have->fetch.handle);
 					   }
 					   return std::holds_alternative<DoStep>(step.step);
 				   });
@@ -549,11 +546,11 @@ namespace assets::entry_loading {
 			if (!lowMood.target && uses(lowMood.effect.handle)) {
 				fail(label + " <effect> chain " + inQuotes(lowMood.effect.written) + " uses target, and the behavior has no <target> to draw one");
 			}
-			// Its hours count from the act, its chain's first `do`, so a chain with none would never begin counting them.
+			// Its hours count from the act, its chain's first `do` outside a fetch, so a chain with none never begins counting.
 			if (lowMood.endsHours.has_value() && !acts(acts, lowMood.effect.handle)) {
 				fail(
 					label + " <ends> hours count from the act, the first <do> of its <effect> chain " + inQuotes(lowMood.effect.written) +
-					", which has none"
+					" outside a fetch, which has none"
 				);
 			}
 		}

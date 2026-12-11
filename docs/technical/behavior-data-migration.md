@@ -1539,9 +1539,12 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            Nothing is serialized: the game has no save.
            (c) Built (2026-12-11), the owner's answers on test entries, no shipped behavior: `cooldownHours` on
            `<lowMood>`, required and above 0, the ended behavior's own cooldown however it ended, and the colony-wide
-           `<Cooldown>` deleted (question 3); `<ends hours>` counted from the act, the first `<do>` the chain starts
-           (`LowMoodEpisode::actStartedAt`, stamped by the chain runner), an `<effect>` chain with no `<do>` beside
-           `<ends hours>` a load error, and `startedAt` deleted (question 28); the baseline affinity
+           `<Cooldown>` deleted (question 3); `<ends hours>` counted from the act, the first action the chain starts
+           outside a `have`'s fetch (`LowMoodEpisode::actStartedAt`, stamped by `ActionSystem::markEpisodeAct` as the
+           action starts), an `<effect>` chain with no such `<do>` beside `<ends hours>` a load error, and `startedAt`
+           deleted (question 28); the start limit running to the act, a walk with no way ending the episode, and
+           `<ends when>` asked only once the act has begun (question 32); a library wired again keeping his cooldown
+           (question 33); the baseline affinity
            (`affinityBaseline`, `affinityOf`): `<affinity attribute from to add>` and `<affinity trait>` rows replacing
            `<affinity when add>` and `RowConditions::ofLowMoodAffinity`, `traitShift` 0.5 and `baselineMost` 1.5 in
            `<Affinity>`, the names checked by `checkEntryNames` (`EntryNameSets::isAttribute`), and `MoodTendencies`
@@ -1578,7 +1581,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
           outranks an order and work and yields to a critical need, and one left is over; relief only on a finished
           chain, ending the `bottled_up` stack; affinity up at the pick and drifting; the same seed rolls the same
           episodes, and the wander draws are unchanged by an episode; orders and direct control refused during one.
-        - Stage 2 (b): the ramp left out full at every mood; `count_of` in a weight and an affinity row; `human_mood` and
+        - Stage 2 (b): the ramp left out full at every mood; `count_of` in a weight row; `human_mood` and
           `distance` of the drawn target in a weight and a requirement; an episode ended by its hours and by an
           `<ends when>` on `any_need_urgent`, with its relief, the end not asked before the chain starts and at most once
           a game minute; an end during an action that cannot be interrupted starts no further step; `colony_stock` of
@@ -1588,8 +1591,12 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
           the `<ends>` rows, the ramp, the start limit, an end naming target, the facts on `target`, and the terms that
           read the query engine in rows asked with none.
         - Stage 2 (c): a behavior's own cooldown after its episode ends by its chain, its hours, and a failed chain, and
-          none within it (`NoRollAtTheLineOrMoreThanOnceAnHourOrWithinTheCooldown`); the walk to a far target uses none
-          of the hours (`TheWalkToTheTargetUsesNoneOfTheHours`); the baseline from Civility scaled and a trait's fixed
+          none within it, whatever behavior would be next (`NoRollAtTheLineOrMoreThanOnceAnHourOrWithinTheCooldown`); a
+          fetch and the walk to a far target use none of the hours (`TheFetchAndTheWalkUseNoneOfTheHours`); an act not
+          begun within the hour and a walk with no way are over (`AWalkThatNeverReachesTheActIsOver`); an end not asked
+          on the walk (`AnEndIsNotAskedOnTheWalk`); the rise of 0.15 and the drift of 0.01 an hour
+          (`ThePickRisesByItsStepAndTheOthersDriftByTheHour`); the affinity weighing the pick
+          (`TheAffinityWeighsThePick`); a library wired again (`ALibraryWiredAgainKeepsHisCooldown`); the baseline from Civility scaled and a trait's fixed
           shift, drift back to the baseline and not 1.0, and a changed attribute or trait moving it
           (`TheBaselineFollowsHisAttributesAndTraitsAndDriftReturnsToIt`, `SimTermsTest` on the `affinity` term); the
           shifts adding and the baseline cap (`TheShiftsAddAndTheBaselineStopsAtItsCap`); an episode taking a colonist
@@ -1625,7 +1632,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            the owner deciding: the tables already weigh those attributes (low Civility x2, low Social Need x2), so a shift
            counts them twice; drop the shift, every affinity starting at exactly 1.0. If he keeps the design's rule, the
            shifts' sizes are his to give. Either way, proposed drift: the affinities not picked move back toward 1.0 by
-           0.01 a game hour, so a tendency fades over about four quiet days.
+           0.01 a game hour, so a learned rise of 1.0 fades over about four quiet days.
            Settled (2026-12-11, the owner): "its supposed to be a starting shift that lasts, its a default baseline for
            that colonist. this baseline will exist as long as the attribute or trait does on the colonist. in the
            future we'll have behavior for adding/removing attributes/traits." An attribute shifts up to +0.5, scaling
@@ -1663,10 +1670,10 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
             world; or hold each to land with its system. Recommended: hold them; a crit toast for a fight nobody sees reads
             as a bug and puts inner life in text, not the world. Hold it together is the think-only behavior that proves
             the log-only path.
-            Settled (2026-12-11, the owner): held until their systems exist.
+            Settled (2026-12-11, the owner): held, each landing with its system.
         13. Leave the colony before the walk to the edge and the unload: membership ends and he stays, wandering, as a
             stranger. Recommended: hold it to land with that work.
-            Settled (2026-12-11, the owner): held until its system exists.
+            Settled (2026-12-11, the owner): held, landing with its system.
         14. Hoard's stash, with no personal storage: recommended his own pack, "the stash is full" being the pack full.
             Settled (2026-12-11, the owner): his own pack.
         15. Refusing work and refusing food (states under the same epic, not rolled behaviors) are not on this ticket's
@@ -1683,7 +1690,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
             wait on it; no interim.
         18. Whether an episode a critical need interrupts counts: recommended affinity rises at the pick, and relief comes
             only from a finished chain.
-            Settled (2026-12-11, the coordinator's ruling, which the owner did not overrule): an interrupted episode
+            Settled (2026-12-11, the orchestrator's ruling, which the owner may change): an interrupted episode
             counts toward affinity and gives no relief.
         19. Argue's "target also low": no term reads another colonist's mood. Recommended a fact for a human candidate's
             mood (0 to 1), read as a term on `target`.
@@ -1710,7 +1717,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
             long as its attribute or trait does.
         24. Which affinities drift. Rule (2026-12-05, the coordinator's, the owner may overrule): the behavior most recently
             picked holds its affinity; every other drifts back toward the start.
-            Settled (2026-12-11, the coordinator's rule, which the owner did not overrule): the last picked does not
+            Settled (2026-12-11, the orchestrator's ruling, which the owner may change): the last picked does not
             drift; every other drifts back toward his baseline.
 
         Every question is settled. A fact applied to a target whose kind cannot answer it is caught at load as stage 2
@@ -1723,22 +1730,35 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         26. A pick that waits past its hour behind a sleep or another action that cannot be interrupted: built as over,
             with the cooldown started (the coordinator's rule in stage 2 (b)). The alternative is the episode staying
             picked and starting when the action ends, orders and direct control refused the whole time.
-            Settled (2026-12-11, the coordinator's rule, which the owner did not overrule): a pick that cannot start within
-            the hour is over.
+            Settled (2026-12-11, the orchestrator's ruling, which the owner may change): a pick whose act has not begun
+            within the hour is over (question 32).
         27. What a cooldown blocks. Settled (2026-12-11, the owner's choice, "His next episode"): after any behavior's
-            episode ends, he rolls into no other episode until that behavior's cooldown is up; the length is the
+            episode ends, he rolls into no other episode while that behavior's cooldown runs; the length is the
             behavior that just ran, and the cooldown is his alone.
         28. When a duration's clock starts. Settled (2026-12-11, the owner's choice, "When the act starts"): the walk to
-            the target does not count. Built as `<ends hours>` counted from the first `<do>` the chain starts, the act,
-            with an `<effect>` chain that has none beside `<ends hours>` a load error (stage 2 (c)).
+            the target does not count. Built as `<ends hours>` counted from the act, the first action the chain starts
+            outside a `have`'s fetch (stage 2 (c)). The load error for an `<effect>` chain with no such `<do>` beside
+            `<ends hours>` is the builder's, following from it.
         29. The size of a trait's shift and the baseline's cap. Settled (2026-12-11, the owner's choice, "Fixed +0.5,
             capped together"): a trait adds a flat +0.5 to the behaviors that name it, attribute and trait shifts add, and
             a baseline never exceeds 1.5 (the start with 0.5). Both are data in `<Episodes>` `<Affinity>`
-            (`traitShift`, `baselineMost`).
+            (`traitShift`, `baselineMost`). Mood's "the behaviors it names" is read as the behaviors that name the trait:
+            a behavior's `<affinity trait>` row (the orchestrator's ruling, which the owner may change).
         30. Arson, Hide someone's tool, and Soil someone's bed. Settled (2026-12-11, the owner): held back with the six
-            of questions 12 and 13 until fire and ownership exist, nine held in all.
+            of questions 12 and 13, landing with fire and ownership, nine held in all.
         31. The per-behavior durations and cooldowns in Mood's tables. Settled (2026-12-11, the owner): "Keep them". They
             are stage 3's values, each in its behavior's entry when it ships.
+        32. What bounds an episode before its act. Settled (2026-12-11, the orchestrator's rulings, each following from
+            the owner's "the walk doesn't count"; the owner may change them): the start limit of `<Episodes>` `<Start>`
+            runs from the pick to the act, so an episode whose act has not begun within it is over, with no relief and
+            the cooldown started, whatever held the act off (an action that cannot be interrupted, a walk that neither
+            arrives nor fails); a walk that finds no way ends the episode at the decision its failure asks for, with no
+            relief; `<ends when>` rows are asked only once the act has begun, as the hours are counted; and a `have`'s
+            fetch is no part of the act.
+        33. A behavior library wired again. Built (2026-12-11): an episode it cuts ends as interrupted and rests him for
+            its behavior's cooldown (`LowMoodEpisode::cooldownHours`, taken at the pick); his roll's clock, his mood's
+            record, and his cooldown stay; what he learned names the replaced library's behaviors by index and goes, so
+            his affinities return to their baselines.
 
 ### Phase 7
 
