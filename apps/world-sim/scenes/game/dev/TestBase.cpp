@@ -1,6 +1,7 @@
 #include "scenes/game/dev/TestBase.h"
 
 #include "scenes/game/dev/DevJson.h"
+#include "scenes/game/world/construction/DrawingSystem.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionValidator.h>
@@ -12,21 +13,28 @@
 #include <array>
 #include <cmath>
 #include <limits>
-#include <numeric>
+#include <numbers>
 #include <sstream>
+#include <tuple>
 
 namespace world_sim {
 
 	namespace {
 
-		constexpr float kCellPitchMeters = 18.0F;
+		// Two buildings at the largest room and the steepest turn have 13.6 m between their farthest corners, so a 15 m
+		// pitch keeps neighbours apart at any angle.
+		constexpr float kCellPitchMeters = 15.0F;
 		constexpr float kFoundationMarginMeters = 1.0F;
 		constexpr float kDoorstepMeters = 1.5F;
-		constexpr float kPi = 3.14159265F;
+		constexpr float kRoomHalfWidthMeters = 3.5F;
+		constexpr float kRoomHalfDepthMeters = 2.5F;
+		constexpr float kRoomGrowthMeters = 0.5F;
+		constexpr int	kRoomWidthVariants = 3;
+		constexpr int	kRoomDepthVariants = 2;
 		constexpr std::array<float, 5> kFreeAngles = {17.0F, 31.0F, 52.0F, 63.0F, 74.0F};
 
 		Foundation::Vec2 turned(Foundation::Vec2 offset, float degrees, Foundation::Vec2 centre) {
-			const float radians = degrees * kPi / 180.0F;
+			const float radians = degrees * std::numbers::pi_v<float> / 180.0F;
 			const float cosine = std::cos(radians);
 			const float sine = std::sin(radians);
 			return {centre.x + offset.x * cosine - offset.y * sine, centre.y + offset.x * sine + offset.y * cosine};
@@ -63,22 +71,40 @@ namespace world_sim {
 			return best;
 		}
 
+		std::string describe(const TestBaseBuilding& building) {
+			return "building " + std::to_string(building.rank) + " at (" + std::to_string(building.centre.x) + ", " + std::to_string(building.centre.y) + ")";
+		}
+
 	} // namespace
 
-	Foundation::Vec2 testBaseCellCentre(Foundation::Vec2 at, int cell, int columns) {
-		const float middle = static_cast<float>(columns - 1) * 0.5F;
-		return {
-			at.x + (static_cast<float>(cell % columns) - middle) * kCellPitchMeters,
-			at.y + (static_cast<float>(cell / columns) - middle) * kCellPitchMeters,
-		};
+	std::vector<Foundation::Vec2> testBaseCells(Foundation::Vec2 at, int count) {
+		const int reach = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(std::max(count, 1))))) + 1;
+		std::vector<std::pair<int, int>> offsets; // column, row
+		for (int row = -reach; row <= reach; ++row) {
+			for (int column = -reach; column <= reach; ++column) {
+				offsets.emplace_back(column, row);
+			}
+		}
+		std::sort(offsets.begin(), offsets.end(), [](const std::pair<int, int>& first, const std::pair<int, int>& second) {
+			const int firstDistance = first.first * first.first + first.second * first.second;
+			const int secondDistance = second.first * second.first + second.second * second.second;
+			return std::tie(firstDistance, first.second, first.first) < std::tie(secondDistance, second.second, second.first);
+		});
+		std::vector<Foundation::Vec2> cells;
+		for (int rank = 0; rank < count; ++rank) {
+			const auto [column, row] = offsets[static_cast<std::size_t>(rank)];
+			cells.push_back({at.x + static_cast<float>(column) * kCellPitchMeters, at.y + static_cast<float>(row) * kCellPitchMeters});
+		}
+		return cells;
 	}
 
-	TestBaseBuilding testBaseBuilding(Foundation::Vec2 centre, int ordinal) {
+	TestBaseBuilding testBaseBuilding(Foundation::Vec2 centre, int rank) {
 		TestBaseBuilding building;
+		building.rank = rank;
 		building.centre = centre;
-		building.turnDegrees = ordinal % 2 == 0 ? 0.0F : kFreeAngles[static_cast<std::size_t>(ordinal / 2) % kFreeAngles.size()];
-		const float halfWidth = 3.5F + static_cast<float>(ordinal % 3) * 0.5F;
-		const float halfDepth = 2.5F + static_cast<float>(ordinal % 2) * 0.5F;
+		building.turnDegrees = rank % 2 == 0 ? 0.0F : kFreeAngles[static_cast<std::size_t>(rank / 2) % kFreeAngles.size()];
+		const float halfWidth = kRoomHalfWidthMeters + static_cast<float>(rank % kRoomWidthVariants) * kRoomGrowthMeters;
+		const float halfDepth = kRoomHalfDepthMeters + static_cast<float>(rank % kRoomDepthVariants) * kRoomGrowthMeters;
 		building.footprint = cornersOf(centre, building.turnDegrees, halfWidth + kFoundationMarginMeters, halfDepth + kFoundationMarginMeters);
 		building.room = cornersOf(centre, building.turnDegrees, halfWidth, halfDepth);
 		building.doorAt = turned({0.0F, halfDepth}, building.turnDegrees, centre);
@@ -88,64 +114,80 @@ namespace world_sim {
 	}
 
 	TestBaseResult buildTestBase(
-		DrawingSystem& drawing, ecs::World& world, Foundation::Vec2 at, int wanted, const std::function<bool(const TestBaseBuilding&)>& groundTakes
+		DrawingSystem& drawing, ecs::World& world, Foundation::Vec2 at, int wanted, const std::function<std::string(const TestBaseBuilding&)>& groundRefusal
 	) {
 		TestBaseResult result;
-		const int	   cellsToTry = wanted * 4;
-		const int	   columns = std::max(1, static_cast<int>(std::ceil(std::sqrt(static_cast<double>(cellsToTry)))));
-		auto&		   constructionWorld = drawing.world();
-		const auto&	   registry = assets::ConstructionRegistry::Get();
+		std::vector<TestBaseBuilding> plan;
+		const std::vector<Foundation::Vec2> cells = testBaseCells(at, wanted);
+		for (int rank = 0; rank < wanted; ++rank) {
+			TestBaseBuilding building = testBaseBuilding(cells[static_cast<std::size_t>(rank)], rank);
+			if (std::string reason = groundRefusal(building); !reason.empty()) {
+				result.refused.push_back({rank, building.centre, std::move(reason)});
+			}
+			plan.push_back(std::move(building));
+		}
+		if (!result.refused.empty()) {
+			return result;
+		}
+
+		auto&		constructionWorld = drawing.world();
+		const auto& registry = assets::ConstructionRegistry::Get();
+		const auto* doorType = registry.getOpeningType("Door");
 		const construction::ConstructionValidator validator(registry.constraints(), constructionWorld);
-
-		std::vector<int> order(static_cast<std::size_t>(columns) * static_cast<std::size_t>(columns));
-		std::iota(order.begin(), order.end(), 0);
-		const auto distanceFromMiddle = [&](int cell) {
-			const Foundation::Vec2 centre = testBaseCellCentre(at, cell, columns);
-			return std::hypot(centre.x - at.x, centre.y - at.y);
+		const auto stop = [&result](const TestBaseBuilding& building, const std::string& why) {
+			result.error = describe(building) + ": " + why + "; the base is partly built (" + std::to_string(result.buildings.size()) + " of its buildings are complete)";
+			return result;
 		};
-		std::stable_sort(order.begin(), order.end(), [&](int first, int second) { return distanceFromMiddle(first) < distanceFromMiddle(second); });
-		order.resize(std::min(order.size(), static_cast<std::size_t>(cellsToTry)));
 
-		for (const int cell : order) {
-			if (static_cast<int>(result.buildings.size()) >= wanted) {
-				break;
-			}
-			const TestBaseBuilding building = testBaseBuilding(testBaseCellCentre(at, cell, columns), static_cast<int>(result.buildings.size()));
-			if (!groundTakes(building)) {
-				++result.cellsSkipped;
-				continue;
-			}
+		for (const TestBaseBuilding& building : plan) {
 			const construction::CommitResult foundation = constructionWorld.commitFoundation(building.footprint, "Wood");
 			if (!foundation.ok()) {
-				++result.cellsSkipped;
-				continue;
+				return stop(building, "the foundation was rejected (status " + std::to_string(static_cast<int>(foundation.status)) + ")");
 			}
+			result.foundations.push_back(foundation.id);
 			const ecs::EntityID entity = drawing.spawnBlueprintEntity(foundation.id);
 			if (entity != ecs::kInvalidEntity) {
 				world.getSystem<ecs::ConstructionSystem>().forceCompleteBlueprint(entity);
 			}
-			result.foundations.push_back(foundation.id);
 
 			std::vector<Foundation::Vec2> loop = building.room;
 			loop.push_back(loop.front());
-			drawing.devCommitWalls(loop, "Wood", "Standard", foundation.id, true);
+			const DrawingSystem::DevWallCommit walls = drawing.devCommitWalls(loop, "Wood", "Standard", foundation.id, true);
+			if (walls.committed != static_cast<int>(building.room.size())) {
+				return stop(building, "only " + std::to_string(walls.committed) + " of its 4 walls were committed");
+			}
 			for (const construction::SegmentId id : constructionWorld.segmentsOnFoundation(foundation.id)) {
 				result.walls.push_back(id);
 			}
 
 			const construction::SegmentId southWall = wallNearest(constructionWorld, foundation.id, building.doorAt);
-			if (southWall != construction::kInvalidSegment) {
-				const auto* doorType = registry.getOpeningType("Door");
-				if (doorType != nullptr && validator.validateOpening(southWall, 0.5F, doorType->name, doorType->material).ok()) {
-					const construction::OpeningId door = drawing.devCommitOpening(southWall, 0.5F, "Door", true);
-					if (door != construction::kInvalidOpening) {
-						result.doors.push_back(door);
-					}
-				}
+			if (southWall == construction::kInvalidSegment || doorType == nullptr) {
+				return stop(building, "no south wall to hold its door");
 			}
+			const construction::ValidationResult door = validator.validateOpening(southWall, 0.5F, doorType->name, doorType->material);
+			if (!door.ok()) {
+				return stop(building, "its door was refused: " + construction::validationReason(door.code));
+			}
+			const construction::OpeningId doorId = drawing.devCommitOpening(southWall, 0.5F, "Door", true);
+			if (doorId == construction::kInvalidOpening) {
+				return stop(building, "its door was not committed");
+			}
+			result.doors.push_back(doorId);
 			result.buildings.push_back(building);
 		}
 		return result;
+	}
+
+	std::string testBaseFailure(const TestBaseResult& result) {
+		if (!result.refused.empty()) {
+			std::string message = "test-base: nothing was built; " + std::to_string(result.refused.size()) + " cell(s) refused:";
+			for (const TestBaseRefusal& refusal : result.refused) {
+				message += " [rank " + std::to_string(refusal.rank) + " at (" + std::to_string(refusal.centre.x) + ", " + std::to_string(refusal.centre.y) + "): " +
+						   refusal.reason + "]";
+			}
+			return message;
+		}
+		return result.error.empty() ? std::string() : "test-base: " + result.error;
 	}
 
 	std::string testBaseJson(const TestBaseResult& result, int colonists) {
@@ -157,7 +199,7 @@ namespace world_sim {
 			out << "]";
 		};
 		std::ostringstream out;
-		out << ",\"buildings\":" << result.buildings.size() << ",\"cellsSkipped\":" << result.cellsSkipped << ",\"colonists\":" << colonists;
+		out << ",\"buildings\":" << result.buildings.size() << ",\"colonists\":" << colonists;
 		list(out, "foundations", result.foundations);
 		list(out, "walls", result.walls);
 		list(out, "doors", result.doors);

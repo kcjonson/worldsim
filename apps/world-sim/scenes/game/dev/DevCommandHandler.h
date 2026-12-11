@@ -179,9 +179,10 @@ namespace world_sim {
 		app::DevResponse devGround(const app::DevRequest& cmd);
 		DevRefusal devWalls(const app::DevRequest& cmd);
 		// test-base?at=x,y&buildings=n&colonists=n: built foundations, each with a closed room of built walls and a door, half
-		// square to the screen and half at free angles (TestBase.h), and colonists set walking through the doors. Answers ok with
-		// what was built. buildings is 1 to 200 (default 12); colonists defaults to a quarter of the buildings built. A 400 when
-		// nothing could be built.
+		// square to the screen and half at free angles (TestBase.h), laid out as a pure function of the world, at and buildings, and
+		// colonists set walking through the doors. Answers ok with what was built. buildings is 1 to 200 (default 12); colonists is at
+		// most a quarter of the buildings built by default and fewer where a doorstep is blocked. Any cell the ground refuses, a number
+		// with trailing characters, or a base that cannot be completed is a 400 (the last leaves it partly built).
 		DevRefusal devTestBase(const app::DevRequest& cmd);
 		// opening?seg=<id>&t= | pt=x,y&type=&built=: refused unless validateOpening accepts the placement.
 		DevRefusal	devOpening(const app::DevRequest& cmd);

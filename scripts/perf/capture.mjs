@@ -11,6 +11,7 @@ export const kDefaultZooms = [20, 8, 3, 1.5, 0.75, 0.5, 0.25];
 export const kForeignMaxPct = 10;
 const kForeignSampleShare = 0.2; // void when more than this share of samples saw foreign load
 
+const kTestBaseTimeoutMs = 60000; // the verb commits 60 buildings and spawns their colonists in one frame
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function median(values) {
@@ -213,7 +214,8 @@ export function voidReasons(scenarios, { gpu = true } = {}) {
 // verb answers 404 and draws no cover, which is the same frame; the result's `revealVerb` says whether
 // the build had the verb, so a comparison can tell a cover capture of a build with no cover from one with it.
 // `testBase: { buildings }` builds the scripted base (/api/dev/test-base) at x,y before anything is timed, and
-// waits for the colonists it spawns to start walking; a build without the verb can't be captured at this view.
+// then pauses one settle interval. The verb refuses a second base on the same ground, so each capture needs a fresh
+// launch. A build without the verb can't be captured at this view: the SHA being captured must contain it.
 export async function capture({
 	port, x, y, gamePid = null, gameImage = 'world-sim', zooms = kDefaultZooms, scroll = true,
 	settleMs = 1500, gpuHold = true, gpuHoldTarget = 0.8, reveal = true, testBase = null, log = console.log,
@@ -272,9 +274,12 @@ export async function capture({
 
 		await camera(`x=${x}&y=${y}`);
 		if (testBase) {
-			built = await getJsonIfPresent(`${base}/api/dev/test-base?at=${x},${y}&buildings=${testBase.buildings}`);
-			if (built === null) throw new Error('this build has no /api/dev/test-base, so it has no base to time');
-			log(`test base: ${built.buildings} buildings, ${built.walls.length} walls, ${built.doors.length} doors, ${built.colonists} colonists, ${built.cellsSkipped} cells skipped`);
+			const response = await fetch(`${base}/api/dev/test-base?at=${x},${y}&buildings=${testBase.buildings}`, { signal: AbortSignal.timeout(kTestBaseTimeoutMs) });
+			if (response.status === 404) throw new Error('this build has no /api/dev/test-base: the SHA being captured must contain the test-base verb');
+			const body = await response.text();
+			if (!response.ok) throw new Error(`/api/dev/test-base answered ${response.status}: ${body}`);
+			built = JSON.parse(body);
+			log(`test base: ${built.buildings} buildings, ${built.walls.length} walls, ${built.doors.length} doors, ${built.colonists} colonists`);
 			await sleep(settleMs);
 		}
 		for (const zoom of zooms) {
@@ -308,6 +313,6 @@ export async function capture({
 	}
 
 	const reasons = voidReasons(scenarios);
-	const testBaseBuilt = built && { buildings: built.buildings, walls: built.walls.length, doors: built.doors.length, colonists: built.colonists, cellsSkipped: built.cellsSkipped };
+	const testBaseBuilt = built && { buildings: built.buildings, walls: built.walls.length, doors: built.doors.length, colonists: built.colonists };
 	return { x, y, gpuHold, reveal, revealVerb, testBase: testBaseBuilt, when: new Date().toISOString(), void: reasons.length > 0, voidReasons: reasons, scenarios };
 }

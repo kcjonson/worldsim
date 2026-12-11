@@ -14,17 +14,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <memory>
-#include <set>
 #include <string>
+#include <vector>
 
 namespace {
 
-	class TestBaseTest : public ::testing::Test {
-	  protected:
-		void SetUp() override {
-			assets::ConstructionRegistry::Get().clear();
-			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+	// A construction world with the wiring the game gives it, so a foundation completed here is Built there.
+	struct BaseScene {
+		BaseScene() {
 			seen.world.registerSystem<ecs::ConstructionSystem>();
 			drawing = std::make_unique<world_sim::DrawingSystem>(
 				world_sim::DrawingSystem::Args{.world = &seen.world, .camera = &seen.camera, .navigation = nullptr}
@@ -38,46 +37,108 @@ namespace {
 				}
 			});
 		}
-		void TearDown() override {
-			ecs::GoalTaskRegistry::Get().clear();
-			assets::ConstructionRegistry::Get().clear();
-		}
 
-		static bool anywhere(const world_sim::TestBaseBuilding&) { return true; }
+		world_sim::TestBaseResult build(int buildings) {
+			return world_sim::buildTestBase(*drawing, seen.world, {0.0F, 0.0F}, buildings, [](const world_sim::TestBaseBuilding&) {
+				return std::string();
+			});
+		}
 
 		world_sim::testing::SeenWorld			  seen;
 		std::unique_ptr<world_sim::DrawingSystem> drawing;
 	};
 
+	class TestBaseTest : public ::testing::Test {
+	  protected:
+		void SetUp() override {
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+		}
+		void TearDown() override {
+			ecs::GoalTaskRegistry::Get().clear();
+			assets::ConstructionRegistry::Get().clear();
+		}
+	};
+
+	// The ids of `"<name>":[...]` in the answer.
+	std::vector<std::uint64_t> idsIn(const std::string& json, const std::string& name) {
+		std::vector<std::uint64_t> ids;
+		const std::string		   key = "\"" + name + "\":[";
+		const std::size_t		   open = json.find(key);
+		if (open == std::string::npos) {
+			return ids;
+		}
+		const std::size_t close = json.find(']', open);
+		std::size_t		  at = open + key.size();
+		while (at < close) {
+			std::size_t used = 0;
+			ids.push_back(std::stoull(json.substr(at), &used));
+			at += used + 1;
+		}
+		return ids;
+	}
+
+	bool sameFootprint(const world_sim::TestBaseBuilding& first, const world_sim::TestBaseBuilding& second) {
+		return first.footprint.size() == second.footprint.size() &&
+			   std::equal(first.footprint.begin(), first.footprint.end(), second.footprint.begin(), [](Foundation::Vec2 a, Foundation::Vec2 b) {
+				   return a.x == b.x && a.y == b.y;
+			   });
+	}
+
 } // namespace
 
-TEST_F(TestBaseTest, BuildsClosedBuiltRoomsWithADoorEachAndListsEveryWall) {
-	const world_sim::TestBaseResult result = world_sim::buildTestBase(*drawing, seen.world, {0.0F, 0.0F}, 6, anywhere);
-	ASSERT_EQ(result.buildings.size(), 6U);
-	EXPECT_EQ(result.foundations.size(), 6U);
-	EXPECT_EQ(result.walls.size(), 24U);
-	EXPECT_EQ(result.doors.size(), 6U);
+TEST_F(TestBaseTest, TheAnswerListsTheFoundationsWallsAndDoorsTheWorldHolds) {
+	BaseScene			scene;
+	const auto			result = scene.build(6);
+	const std::string	json = world_sim::testBaseJson(result, 0);
+	ASSERT_TRUE(world_sim::testBaseFailure(result).empty()) << world_sim::testBaseFailure(result);
 
-	const construction::ConstructionWorld& built = drawing->world();
-	std::set<construction::SegmentId>	   inWorld;
-	for (const construction::WallSegment& segment : built.segments()) {
-		EXPECT_EQ(segment.state, construction::FoundationState::Built);
-		inWorld.insert(segment.id);
-	}
-	EXPECT_EQ(inWorld, std::set<construction::SegmentId>(result.walls.begin(), result.walls.end())) << "the answer lists the world's walls";
+	const construction::ConstructionWorld& built = scene.drawing->world();
+	std::vector<std::uint64_t>			   foundations;
+	std::vector<std::uint64_t>			   walls;
+	std::vector<std::uint64_t>			   doors;
 	for (const construction::Foundation& foundation : built.foundations()) {
 		EXPECT_EQ(foundation.state, construction::FoundationState::Built);
+		foundations.push_back(foundation.id);
 	}
-	ASSERT_EQ(built.openings().size(), 6U);
+	for (const construction::WallSegment& segment : built.segments()) {
+		EXPECT_EQ(segment.state, construction::FoundationState::Built);
+		walls.push_back(segment.id);
+	}
 	for (const construction::Opening& opening : built.openings()) {
 		EXPECT_EQ(opening.type, "Door");
 		EXPECT_EQ(opening.state, construction::FoundationState::Built);
+		doors.push_back(opening.id);
 	}
+	EXPECT_EQ(idsIn(json, "foundations"), foundations);
+	EXPECT_EQ(idsIn(json, "walls"), walls);
+	EXPECT_EQ(idsIn(json, "doors"), doors);
+	EXPECT_EQ(walls.size(), 24U);
 	EXPECT_EQ(construction::detectRooms(built).size(), 6U);
 }
 
+TEST_F(TestBaseTest, EachDoorIsInTheMiddleOfItsBuildingsSouthWall) {
+	BaseScene		  scene;
+	const auto		  result = scene.build(5);
+	const auto&		  built = scene.drawing->world();
+	ASSERT_EQ(built.openings().size(), result.buildings.size());
+	for (std::size_t i = 0; i < result.buildings.size(); ++i) {
+		const construction::Opening&	 door = built.openings()[i];
+		const construction::WallSegment* wall = built.getSegment(door.segment);
+		ASSERT_NE(wall, nullptr);
+		const geometry::Vec2i64 start = built.getVertex(wall->v0)->pos;
+		const geometry::Vec2i64 end = built.getVertex(wall->v1)->pos;
+		const double			t = static_cast<double>(door.t);
+		const double			x = (static_cast<double>(start.x) + (static_cast<double>(end.x) - static_cast<double>(start.x)) * t) / 1000.0;
+		const double			y = (static_cast<double>(start.y) + (static_cast<double>(end.y) - static_cast<double>(start.y)) * t) / 1000.0;
+		EXPECT_NEAR(x, static_cast<double>(result.buildings[i].doorAt.x), 0.01) << "building " << i;
+		EXPECT_NEAR(y, static_cast<double>(result.buildings[i].doorAt.y), 0.01) << "building " << i;
+	}
+}
+
 TEST_F(TestBaseTest, HalfTheBuildingsAreSquareToTheScreenAndTheRestAreNot) {
-	const world_sim::TestBaseResult result = world_sim::buildTestBase(*drawing, seen.world, {0.0F, 0.0F}, 8, anywhere);
+	BaseScene  scene;
+	const auto result = scene.build(8);
 	ASSERT_EQ(result.buildings.size(), 8U);
 	const auto square = std::count_if(result.buildings.begin(), result.buildings.end(), [](const world_sim::TestBaseBuilding& building) {
 		return building.turnDegrees == 0.0F;
@@ -90,29 +151,34 @@ TEST_F(TestBaseTest, HalfTheBuildingsAreSquareToTheScreenAndTheRestAreNot) {
 	}
 }
 
-TEST_F(TestBaseTest, ACellTheGroundRefusesIsSkippedAndAnotherTakesItsPlace) {
-	int asked = 0;
-	const world_sim::TestBaseResult result = world_sim::buildTestBase(*drawing, seen.world, {0.0F, 0.0F}, 4, [&asked](const world_sim::TestBaseBuilding&) {
-		return ++asked % 2 == 0;
+TEST_F(TestBaseTest, ARefusedCellFailsTheWholeCallNamesTheCellAndBuildsNothing) {
+	BaseScene  scene;
+	const auto result = world_sim::buildTestBase(*scene.drawing, scene.seen.world, {0.0F, 0.0F}, 6, [](const world_sim::TestBaseBuilding& building) {
+		return building.rank == 2 || building.rank == 4 ? std::string("in the river") : std::string();
 	});
-	EXPECT_EQ(result.buildings.size(), 4U);
-	EXPECT_EQ(result.cellsSkipped, 4);
-	EXPECT_EQ(result.walls.size(), 16U);
+	ASSERT_EQ(result.refused.size(), 2U);
+	EXPECT_EQ(result.refused[0].rank, 2);
+	EXPECT_EQ(result.refused[1].rank, 4);
+	const std::string failure = world_sim::testBaseFailure(result);
+	EXPECT_NE(failure.find("rank 2"), std::string::npos) << failure;
+	EXPECT_NE(failure.find("rank 4"), std::string::npos) << failure;
+	EXPECT_NE(failure.find("in the river"), std::string::npos) << failure;
+	EXPECT_TRUE(scene.drawing->world().foundations().empty());
+	EXPECT_TRUE(scene.drawing->world().segments().empty());
+	EXPECT_TRUE(scene.drawing->world().openings().empty());
 }
 
-TEST_F(TestBaseTest, GroundThatTakesNothingBuildsNothing) {
-	const world_sim::TestBaseResult result = world_sim::buildTestBase(*drawing, seen.world, {0.0F, 0.0F}, 3, [](const world_sim::TestBaseBuilding&) {
-		return false;
-	});
-	EXPECT_TRUE(result.buildings.empty());
-	EXPECT_TRUE(drawing->world().segments().empty());
-	EXPECT_EQ(result.cellsSkipped, 12);
-}
-
-TEST_F(TestBaseTest, TheAnswerNamesTheCountsAndTheIds) {
-	const world_sim::TestBaseResult result = world_sim::buildTestBase(*drawing, seen.world, {0.0F, 0.0F}, 2, anywhere);
-	const std::string				json = world_sim::testBaseJson(result, 1);
-	EXPECT_NE(json.find(",\"buildings\":2,\"cellsSkipped\":0,\"colonists\":1,"), std::string::npos) << json;
-	EXPECT_NE(json.find("\"walls\":[" + std::to_string(result.walls.front())), std::string::npos) << json;
-	EXPECT_NE(json.find("\"turnDegrees\":[0.000,"), std::string::npos) << json;
+TEST_F(TestBaseTest, TheSameCallOnTwoFreshWorldsAnswersTheSameAndBuildingsDoNotDependOnTheCount) {
+	BaseScene  first;
+	BaseScene  second;
+	BaseScene  smaller;
+	const auto big = first.build(6);
+	const auto again = second.build(6);
+	const auto few = smaller.build(3);
+	EXPECT_EQ(world_sim::testBaseJson(big, 0), world_sim::testBaseJson(again, 0));
+	ASSERT_EQ(few.buildings.size(), 3U);
+	for (std::size_t i = 0; i < few.buildings.size(); ++i) {
+		EXPECT_TRUE(sameFootprint(big.buildings[i], few.buildings[i])) << "building " << i;
+		EXPECT_EQ(big.buildings[i].turnDegrees, few.buildings[i].turnDegrees);
+	}
 }

@@ -5,8 +5,9 @@
 //             [--no-gpu-hold] [--no-reveal] [--out file]      against a world-sim you started with --no-settings,
 //             in the game scene, with player visibility revealed unless --no-reveal (which times the cover);
 //             river-cover is the river with the cover drawn, at zooms 3, 1.5 and 0.75, no scroll;
-//             town is the Quick Start landing with 60 walled buildings and colonists built on it by
-//             /api/dev/test-base, at zooms 0.25, 1, 3 and 8, no scroll; measure runs it only when --views names it
+//             town is a scripted base of 60 walled buildings, built about 50 m north-west of the landing by
+//             /api/dev/test-base, with colonists, at zooms 0.25, 1, 3 and 8, no scroll; measure and
+//             compare --night run it only when --views names it
 //   compare   --base a.json[,b.json] --tip c.json[,d.json] [--md file]
 //             --night <dir> --base <sha> --tip <sha> [--views river,coast|none] [--bench world,assets,worldgen,sim]
 //             [--runs 2]   (a night's views, targets and runs are what measure and bench were given;
@@ -36,7 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { readMachineLoad } from './machine-load.mjs';
 import { capture, kDefaultZooms } from './perf/capture.mjs';
 import { exeRefusal, kRepoRootMarker, kSnapshotsFolder, runBenchmarks, snapshotRoot, stageSnapshotRoot } from './perf/bench.mjs';
-import { benchToMarkdown, compareBenchRuns, compareRuns, coverUnjudged, isNightFile, nightFileName, normalizeCapture, toMarkdown, unjudgedToMarkdown, worstVerdict } from './perf/compare.mjs';
+import { baseUnjudged, benchToMarkdown, compareBenchRuns, compareRuns, coverUnjudged, isNightFile, nightFileName, normalizeCapture, toMarkdown, unjudgedToMarkdown, worstVerdict } from './perf/compare.mjs';
 
 // A view is a place plus capture options. `river-cover` is the river with the player visibility cover
 // drawn (reveal off), so the cover's cost reads in its own cell and the river's stays comparable with
@@ -47,7 +48,7 @@ const kViews = {
 	'river-cover': { at: [0, 20], reveal: false, zooms: [3, 1.5, 0.75], scroll: false },
 	coast: { at: [70030, 0] },
 	desert: { at: [540, 131480] },
-	town: { at: [-29, -17], zooms: [0.25, 1, 3, 8], scroll: false, testBase: { buildings: 60 }, optIn: true },
+	town: { at: [-60, -60], zooms: [0.25, 1, 3, 8], scroll: false, testBase: { buildings: 60 }, optIn: true },
 };
 const kNightlyViews = Object.keys(kViews).filter((view) => !kViews[view].optIn);
 const viewCapture = (view) => {
@@ -576,7 +577,7 @@ function compare(options) {
 		if (kind === 'view') {
 			// A capture that left the cover on timed it, in a night or in a session's own pair of files
 			const captures = [baseFiles, tipFiles].map((files) => files.map((file) => normalizeCapture(readJson(file))));
-			const reason = captures.flat().some((run) => run.reveal === false) ? coverUnjudged(...captures) : null;
+			const reason = (captures.flat().some((run) => run.reveal === false) ? coverUnjudged(...captures) : null) ?? baseUnjudged(...captures);
 			if (reason) {
 				markdown.push(unjudgedToMarkdown(name, reason));
 				into[name] = { verdict: 'unjudged', found: null, reason, incomplete };

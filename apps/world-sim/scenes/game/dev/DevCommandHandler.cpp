@@ -87,6 +87,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cmath>
 #include <cstdlib>
 #include <iomanip>
@@ -98,6 +99,17 @@
 namespace world_sim {
 
 	namespace {
+
+		// A whole number with nothing after it; strtol alone reads "12abc" as 12.
+		std::optional<long> parseWholeNumber(const std::string& text) {
+			char*	   end = nullptr;
+			errno = 0;
+			const long value = std::strtol(text.c_str(), &end, 10);
+			if (text.empty() || end != text.c_str() + text.size() || errno == ERANGE) {
+				return std::nullopt;
+			}
+			return value;
+		}
 		constexpr std::size_t kFoundationLeastPoints = 3;
 		constexpr std::size_t kWallsLeastPoints = 2;
 
@@ -1343,49 +1355,59 @@ namespace world_sim {
 
 	DevRefusal DevCommandHandler::devTestBase(const app::DevRequest& cmd) {
 		constexpr long kMostBuildings = 200;
+		constexpr long kBuildingsPerColonist = 4;
 		const std::optional<Foundation::Vec2> at = parseOnePoint(param(cmd, "at"));
 		if (!at.has_value()) {
 			return refuse("test-base: at must be 'x,y' world meters");
 		}
-		const long buildingsAsked = std::strtol(param(cmd, "buildings", "12").c_str(), nullptr, 10);
-		if (buildingsAsked < 1 || buildingsAsked > kMostBuildings) {
-			return refuse("test-base: buildings must be 1 to " + std::to_string(kMostBuildings));
+		const std::optional<long> buildingsAsked = parseWholeNumber(param(cmd, "buildings", "12"));
+		if (!buildingsAsked.has_value() || *buildingsAsked < 1 || *buildingsAsked > kMostBuildings) {
+			return refuse("test-base: buildings must be a whole number from 1 to " + std::to_string(kMostBuildings));
+		}
+		const std::optional<long> colonistsAsked =
+			hasParam(cmd, "colonists") ? parseWholeNumber(param(cmd, "colonists")) : std::optional<long>(std::max<long>(1, *buildingsAsked / kBuildingsPerColonist));
+		if (!colonistsAsked.has_value() || *colonistsAsked < 0) {
+			return refuse("test-base: colonists must be a whole number, 0 or more");
 		}
 
 		const ecs::NavigationSystem* navigation = m_ctx.navigation;
-		const auto					 groundTakes = [navigation](const TestBaseBuilding& building) {
-			   return navigation == nullptr ||
-					  (foundationGroundRefusal(navigation, building.footprint).empty() &&
-					   moverGroundRefusal(navigation, building.doorstepOutside).empty() && moverGroundRefusal(navigation, building.doorstepInside).empty());
+		const auto					 groundRefusal = [navigation](const TestBaseBuilding& building) {
+			   return foundationGroundRefusal(navigation, building.footprint);
 		};
-		const TestBaseResult result = buildTestBase(*m_ctx.drawing, *m_ctx.world, *at, static_cast<int>(buildingsAsked), groundTakes);
-		if (result.buildings.empty()) {
-			return refuse("test-base: no cell near (" + std::to_string(at->x) + ", " + std::to_string(at->y) + ") took a building");
+		const TestBaseResult result = buildTestBase(*m_ctx.drawing, *m_ctx.world, *at, static_cast<int>(*buildingsAsked), groundRefusal);
+		if (const std::string failure = testBaseFailure(result); !failure.empty()) {
+			return refuse(failure);
 		}
 
-		const long colonistsAsked =
-			hasParam(cmd, "colonists") ? std::strtol(param(cmd, "colonists").c_str(), nullptr, 10) : std::max<long>(1, static_cast<long>(result.buildings.size()) / 4);
-		const auto colonists = static_cast<std::size_t>(std::clamp<long>(colonistsAsked, 0, static_cast<long>(result.buildings.size())));
-		auto&	   ai = m_ctx.world->getSystem<ecs::AIDecisionSystem>();
-		for (std::size_t i = 0; i < colonists; ++i) {
-			const TestBaseBuilding& building = result.buildings[i * result.buildings.size() / colonists];
-			const ecs::EntityID		walker = m_ctx.spawnColonist({building.doorstepOutside.x, building.doorstepOutside.y}, "Walker " + std::to_string(i + 1));
-			if (walker != ecs::kInvalidEntity && !ai.issuePlayerMoveOrder(walker, {building.doorstepInside.x, building.doorstepInside.y})) {
-				LOG_WARNING(Game, "[DevAPI] test-base: walker %zu has no way into its room", i + 1);
+		int	 spawned = 0;
+		auto& ai = m_ctx.world->getSystem<ecs::AIDecisionSystem>();
+		for (const TestBaseBuilding& building : result.buildings) {
+			if (spawned >= *colonistsAsked) {
+				break;
+			}
+			if (!putDownRefusal(navigation, building.doorstepOutside).empty()) {
+				continue;
+			}
+			const ecs::EntityID walker = m_ctx.spawnColonist({building.doorstepOutside.x, building.doorstepOutside.y}, "Walker " + std::to_string(spawned + 1));
+			if (walker == ecs::kInvalidEntity) {
+				continue;
+			}
+			++spawned;
+			if (!ai.issuePlayerMoveOrder(walker, {building.doorstepInside.x, building.doorstepInside.y})) {
+				LOG_WARNING(Game, "[DevAPI] test-base: walker %d has no way into its room", spawned);
 			}
 		}
 
 		LOG_INFO(
 			Game,
-			"[DevAPI] test-base: %zu building(s), %zu wall(s), %zu door(s), %zu colonist(s), %d cell(s) skipped",
+			"[DevAPI] test-base: %zu building(s), %zu wall(s), %zu door(s), %d colonist(s)",
 			result.buildings.size(),
 			result.walls.size(),
 			result.doors.size(),
-			colonists,
-			result.cellsSkipped
+			spawned
 		);
 		m_ctx.ui->pushNotification("Dev", "Test base of " + std::to_string(result.buildings.size()) + " building(s)", ui::ToastSeverity::Info);
-		return {.okFields = testBaseJson(result, static_cast<int>(colonists))};
+		return {.okFields = testBaseJson(result, spawned)};
 	}
 
 	DevRefusal DevCommandHandler::devOpening(const app::DevRequest& cmd) {

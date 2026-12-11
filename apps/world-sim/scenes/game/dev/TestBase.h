@@ -1,11 +1,11 @@
 #pragma once
 
 // /api/dev/test-base?at=<x>,<y>&buildings=<n>: a scripted base for timing and for looking at walls. Each building is a
-// built foundation with a closed room of built walls and one built door in its south wall; half are square to the screen
-// and half stand at free angles. The layout is a grid of cells round `at`, a building to a cell, a cell the ground
-// refuses skipped, so a base on rough ground has fewer buildings than asked rather than none.
-
-#include "scenes/game/world/construction/DrawingSystem.h"
+// built foundation with a closed room of built walls and one built door in its south wall. The base is a pure function
+// of the world, `at` and `buildings`: building i stands on the cell of rank i in a centre-outward order over a lattice
+// whose middle cell is at `at`, and its size, its angle, and whether it is square to the screen come from i alone, so a
+// base of n buildings starts with the base of any smaller count. Even ranks are square to the screen, odd ranks stand at
+// free angles. Every cell is checked against the ground gate before anything is built; one refusal builds nothing.
 
 #include <construction/ConstructionWorld.h>
 #include <math/Types.h> // Foundation::Vec2
@@ -20,7 +20,10 @@ namespace ecs {
 
 namespace world_sim {
 
+	class DrawingSystem;
+
 	struct TestBaseBuilding {
+		int							  rank = 0;
 		Foundation::Vec2			  centre;
 		float						  turnDegrees = 0.0F; // clockwise on screen; 0 is square to it
 		std::vector<Foundation::Vec2> footprint;		   // the foundation's ring
@@ -30,31 +33,41 @@ namespace world_sim {
 		Foundation::Vec2			  doorstepInside;	   // 1.5 m in
 	};
 
-	/// The centre of cell `cell` of a square grid `columns` wide and as many rows tall, centred on `at`, numbered row by row.
-	Foundation::Vec2 testBaseCellCentre(Foundation::Vec2 at, int cell, int columns);
+	/// The centres of the first `count` cells, rank 0 at `at`, then outward by distance with ties broken by row, then column.
+	std::vector<Foundation::Vec2> testBaseCells(Foundation::Vec2 at, int count);
 
-	/// The building `ordinal` (counted over the buildings built, not the cells tried) at `centre`: even ones square to the
-	/// screen, odd ones at one of a few angles that are no multiple of 45 degrees.
-	TestBaseBuilding testBaseBuilding(Foundation::Vec2 centre, int ordinal);
+	/// The building of rank `rank` at `centre`.
+	TestBaseBuilding testBaseBuilding(Foundation::Vec2 centre, int rank);
 
-	/// What buildTestBase made.
+	/// A cell the ground refused.
+	struct TestBaseRefusal {
+		int				 rank = 0;
+		Foundation::Vec2 centre;
+		std::string		 reason;
+	};
+
+	/// What buildTestBase made, or why it stopped.
 	struct TestBaseResult {
-		int										cellsSkipped = 0;
+		std::vector<TestBaseRefusal>			refused;	// non-empty: nothing was built
+		std::string								error;		// non-empty: the base is partly built
 		std::vector<construction::FoundationId> foundations;
 		std::vector<construction::SegmentId>	walls;
 		std::vector<construction::OpeningId>	doors;
 		std::vector<TestBaseBuilding>			buildings;
 	};
 
-	/// Builds up to `wanted` buildings round `at`, trying at most four times as many cells. `groundTakes` says whether a
-	/// building may stand on its cell (the verb passes the ground gates). A cell whose foundation the construction world
-	/// refuses is skipped.
+	/// Builds `wanted` buildings round `at`. `groundRefusal` answers a cell's refusal, empty when the ground takes it; if any
+	/// cell is refused nothing is built and `refused` names each. Otherwise every building is committed, and one that does
+	/// not get its foundation, its four walls, and its door stops the build with `error` naming it.
 	TestBaseResult buildTestBase(
-		DrawingSystem& drawing, ecs::World& world, Foundation::Vec2 at, int wanted, const std::function<bool(const TestBaseBuilding&)>& groundTakes
+		DrawingSystem& drawing, ecs::World& world, Foundation::Vec2 at, int wanted, const std::function<std::string(const TestBaseBuilding&)>& groundRefusal
 	);
 
-	/// The answer's members, each led by a comma: how many buildings, cells skipped and colonists, the ids of the
-	/// foundations, the walls, and the doors, and each building's turn.
+	/// The message of a 400 for a result that built nothing or not all of it; empty for one that built everything.
+	std::string testBaseFailure(const TestBaseResult& result);
+
+	/// The answer's members, each led by a comma: how many buildings and colonists, the ids of the foundations, the walls,
+	/// and the doors, and each building's turn.
 	std::string testBaseJson(const TestBaseResult& result, int colonists);
 
 } // namespace world_sim
