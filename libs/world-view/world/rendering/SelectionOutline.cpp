@@ -2,15 +2,18 @@
 
 namespace worldview {
 
-	void OutlineCursor::begin(std::span<const float> anchors, std::span<const ScreenBox> boxes) {
+	void OutlineCursor::begin(std::span<const float> anchors, std::span<const ScreenBox> boxes, bool behindOwner) {
 		pieceAnchors = anchors;
 		pieceBoxes = boxes;
+		piecesBehindOwner = behindOwner;
 		drawn = 0;
 		passed = 0;
 	}
 
 	size_t OutlineCursor::before(float anchorY, const std::optional<ScreenBox>& box, bool ownStrip) {
-		while (passed < pieceAnchors.size() && pieceAnchors[passed] < anchorY) {
+		// A piece behind its owner draws at an equal key (<=), so its key must be bit-identical to the one the owner is
+		// sorted by: both come from worldview::dynamicDrawKey. A key off by a ulp puts the ring over the owner again.
+		while (passed < pieceAnchors.size() && (pieceAnchors[passed] < anchorY || (piecesBehindOwner && pieceAnchors[passed] == anchorY))) {
 			++passed;
 		}
 		if (passed == drawn) {
