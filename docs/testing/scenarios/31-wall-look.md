@@ -1,7 +1,7 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 12 by dev verbs at zooms 3, 8, and 20, on the short-walls branch
+**Last verified:** 2026-12-11: steps 1 to 8 by dev verbs at zooms 3 and 8; steps 9 to 12 earlier the same day
 
 Built walls stand as short prisms: a cap inset on every side, toned faces on the sides that face the
 viewer, mitres at corners and joins with no seam, a highlight along the lit cap edges, an outline,
@@ -36,8 +36,8 @@ Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, screenshots 
    south-west corner, drawn as its cap and outline alone, joined to the corner with no seam.
 4. `walls?pts=19.5,1;19.5,5&material=Wood&thickness=Heavy&host=1&built=1&close=0`: a Heavy wall
    meeting the north and south walls in two T joins, its side faces wider than a Standard wall's.
-5. At zoom 8, a Standard wall's east and west faces are one pixel wide; the highlight runs along the
-   north and west cap edges only.
+5. At zoom 3, a Standard wall's east and west faces, its outline, and its highlight are each a pixel wide or more;
+   the highlight runs along the north and west cap edges only.
 6. `opening?type=Door&seg=1&t=0.3&built=1` and `opening?type=Window&seg=3&t=0.5&built=1`: the door and
    the window draw across the whole cap, the window's glass between its frame.
 7. `opening?type=Door&seg=2&t=0.5&built=0`: an unbuilt door on the built east wall draws see-through
@@ -51,5 +51,5 @@ Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, screenshots 
 11. Set `taperFraction="0.9"` and `<glassColor>#FF20</glassColor>`. `view-config` is a 400 naming
     `taperFraction` and `glassColor`, saying each file kept its running config; the walls look as they
     did after step 10, and `viewBuilds` has not moved.
-12. Restore both files and run `view-config`: the walls look as in step 6.
+12. Restore both files and run `view-config`: the walls look as they did before step 9 (the shipped taper, blue-grey glass).
 13. `control?action=exit`.
