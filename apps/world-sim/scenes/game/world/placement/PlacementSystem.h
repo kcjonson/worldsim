@@ -114,7 +114,8 @@ class PlacementSystem {
 	/// A left press on the world while placing: fixes the ghost's position for a drag. True when it was taken.
 	bool handlePress(float screenX, float screenY, int viewportW, int viewportH);
 
-	/// A left release while placing: places at the ghost's position and turn (a click, or the end of a drag).
+	/// A left release while placing: a click places at the ghost's position and turn. The release of a press that
+	/// turned the item (the drag passed the click distance) places nothing: the turn stays and placement carries on.
 	/// True when it placed.
 	bool handleRelease();
 

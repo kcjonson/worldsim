@@ -540,8 +540,13 @@ namespace world_sim {
 
 		// The record can have moved since the last mouse move; refuse on what is seen now.
 		settleGhost(placementMode.ghostTurnQuanta());
+		const bool turnedByDrag = press.has_value() && press->turning;
 		press.reset();
 		lastMove.reset();
+		if (turnedByDrag) {
+			// The drag only turned the item; the turn stays and the ghost goes back to following the pointer.
+			return false;
+		}
 		if (placementMode.tryPlace()) {
 			// Successfully placed - update UI state
 			if (callbacks.onBuildMenuVisibility) {

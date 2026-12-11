@@ -564,7 +564,19 @@ TEST_F(PlacementFordTest, PressAndDragTurnsTheFrontToThePointer) {
 	placement->handleMouseMove(rightAndALittleDown.x, rightAndALittleDown.y, kViewportWidth, kViewportHeight, true);
 	EXPECT_NE(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(270.0)) << "Alt: the raw direction";
 
-	ASSERT_TRUE(placement->handleRelease());
+	const uint32_t rawTurn = placement->ghostTurnQuanta();
+	EXPECT_FALSE(placement->handleRelease()) << "the release of a turning drag places nothing";
+	EXPECT_TRUE(placement->isActive());
+	EXPECT_EQ(placement->ghostTurnQuanta(), rawTurn) << "the turn stays";
+	EXPECT_EQ(placedRotation(seen.world, "TestPartsBox"), nullptr);
+
+	// Back in ordinary placement the ghost follows the pointer at that turn, and a plain click places it there.
+	const glm::vec2 elsewhere = seen.screenOf(pivot + glm::vec2{0.0F, 3.0F});
+	placement->handleMouseMove(elsewhere.x, elsewhere.y, kViewportWidth, kViewportHeight, false);
+	EXPECT_EQ(placement->ghostTurnQuanta(), rawTurn);
+	ASSERT_TRUE(placement->handlePress(elsewhere.x, elsewhere.y, kViewportWidth, kViewportHeight));
+	placement->handleMouseMove(elsewhere.x + 2.0F, elsewhere.y, kViewportWidth, kViewportHeight, false);
+	ASSERT_TRUE(placement->handleRelease()) << "a click places";
 	const ecs::Rotation* rotation = placedRotation(seen.world, "TestPartsBox");
 	ASSERT_NE(rotation, nullptr);
 	EXPECT_NEAR(static_cast<double>(assets::turnQuantaFromRadians(rotation->radians)) / 100.0, 275.7, 0.1);

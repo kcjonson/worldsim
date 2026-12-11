@@ -74,7 +74,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 21. Press Q: 15.
 22. Hold Alt and press E: 16. Let go and press E: 30.
 23. Press on the ground and drag 100 px right: the ghost stays at the press and turns its red front to the pointer, 270.
-24. Release: the box is placed there at 270.
+24. Release: nothing is placed, the ghost keeps 270 and follows the pointer again. Click: the box is placed there at 270.
 25. Place again: the ghost starts at 270.
 26. With the 20 degree wall built, hold the ghost 1 m south of its middle and press E round: it stops at 20, 110, 200 and 290 among the 15 degree steps.
 27. Drag to within 7.5 degrees of one of those four: the turn snaps to it.

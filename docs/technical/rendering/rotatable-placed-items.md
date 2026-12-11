@@ -578,7 +578,7 @@ The flush slide (section 14.3) moves an item until its reserved region touches t
 Keys and gestures, while `Placing`:
 
 - Q and E turn to the previous or next stop, counter-clockwise and clockwise on the screen (E increases the turn). Stops are multiples of `angleIncrementDegrees` (15 degrees, `snapping.xml`) from turn 0, plus the four quarter turns of the alignment direction when one is in range. With Alt held, Q and E turn by 1 degree.
-- Press, drag, release. Press fixes the position; once the pointer is more than `doubleClickDistancePx` (4 logical pixels, `snapping.xml`) from the press, the turn follows the pointer: the front points from the pivot toward the pointer, `t = atan2(-dx, dy)` for a pointer at `(dx, dy)` from the pivot. Release places. A release within that distance is a click.
+- Press, drag, release. Press fixes the position; once the pointer is more than `doubleClickDistancePx` (4 logical pixels, `snapping.xml`) from the press, the turn follows the pointer: the front points from the pivot toward the pointer, `t = atan2(-dx, dy)` for a pointer at `(dx, dy)` from the pivot. A release after the turn has begun places nothing: the turn stays, the press ends, and the ghost follows the pointer again until a click places it. A release within that distance is a click and places.
 
 Turn snapping, first that applies; Alt drops both:
 
