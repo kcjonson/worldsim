@@ -13,6 +13,7 @@
 #include <vector/Types.h>
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -34,6 +35,9 @@ namespace worldview {
 	/// A chunk starts before a span would take it past this many vertices (section 7.7).
 	inline constexpr std::uint32_t kWallChunkVertexBudget = 49152;
 
+	/// The most vertices a chunk may hold: its indices are 16-bit. A graph with a chunk past it has no view (section 7.7).
+	inline constexpr std::uint32_t kWallChunkVertexLimit = std::numeric_limits<std::uint16_t>::max();
+
 	/// Everything a view build reads, as a snapshot.
 	struct WallBuild {
 		construction::WallGraphShape		  shape;
@@ -53,6 +57,8 @@ namespace worldview {
 		assets::OpeningStyle		 openingStyle;
 		/// A chunk starts before a span would take it past this many vertices (kWallChunkVertexBudget; tests lower it).
 		std::uint32_t chunkVertexBudget = kWallChunkVertexBudget;
+		/// A chunk past this many vertices leaves the graph without a view (kWallChunkVertexLimit; tests lower it).
+		std::uint32_t chunkVertexLimit = kWallChunkVertexLimit;
 	};
 
 	/// One chunk: a run of the graph's x range, its triangles in metres from the graph's origin.

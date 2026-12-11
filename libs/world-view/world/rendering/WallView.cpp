@@ -632,8 +632,8 @@ namespace worldview {
 			view.chunks = cutChunks(std::move(whole), shape, build.chunkVertexBudget);
 			for (const WallViewChunk& chunk : view.chunks) {
 				view.vertexCount += static_cast<std::uint32_t>(chunk.mesh.vertices.size());
-				if (chunk.mesh.vertices.size() > std::numeric_limits<std::uint16_t>::max()) {
-					problems.push_back("a chunk holds " + std::to_string(chunk.mesh.vertices.size()) + " vertices, past the 65535 limit");
+				if (chunk.mesh.vertices.size() > build.chunkVertexLimit) {
+					problems.push_back("a chunk holds " + std::to_string(chunk.mesh.vertices.size()) + " vertices, past the " + std::to_string(build.chunkVertexLimit) + " limit");
 				}
 			}
 		}

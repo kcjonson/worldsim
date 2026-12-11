@@ -168,24 +168,37 @@ namespace {
 	}
 
 
-	// A graph whose view cannot be built (here one chunk past 65,535 vertices, with nothing cut) lists every segment it
-	// holds for the flat pass; a graph beside it keeps its view.
+	// A graph whose view cannot be built (here one chunk past the limit, with nothing cut) lists every segment it holds for
+	// the flat pass; a graph beside it keeps its view. The limit is set under the staircase and over the others.
 	TEST_F(WallViewsTest, GraphWithoutAViewListsItsSegments) {
 		buildBase();
 		std::vector<construction::SegmentId> staircase;
 		Vec2i64								 at{20000, 0};
-		for (int step = 0; step < 2400; ++step) {
+		for (int step = 0; step < 40; ++step) {
 			const Vec2i64 next = (step % 2 == 0) ? Vec2i64{at.x + 1500, at.y} : Vec2i64{at.x, at.y + 1500};
 			staircase.push_back(wall(at, next));
 			at = next;
 		}
-		worldview::WallViews uncut(std::numeric_limits<std::uint32_t>::max());
-		uncut.sync({
+		constexpr std::uint32_t kUncut = std::numeric_limits<std::uint32_t>::max();
+		const worldview::WallViewsSync inputs{
 			.world = world,
 			.config = config,
 			.viewRevision = viewRevision,
 			.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
-		});
+		};
+		std::vector<std::uint32_t> vertexCounts;
+		{
+			worldview::WallViews measured(kUncut, kUncut);
+			measured.sync(inputs);
+			for (const worldview::WallView* view : measured.views()) {
+				vertexCounts.push_back(view->vertexCount);
+			}
+		}
+		std::sort(vertexCounts.rbegin(), vertexCounts.rend());
+		ASSERT_EQ(vertexCounts.size(), 3U);
+		ASSERT_GT(vertexCounts[0], vertexCounts[1] + 1) << "the staircase holds the most";
+		worldview::WallViews uncut(kUncut, vertexCounts[0] - 1);
+		uncut.sync(inputs);
 		std::sort(staircase.begin(), staircase.end());
 		EXPECT_EQ(uncut.undrawableSegments(), staircase);
 		std::size_t drawn = 0;

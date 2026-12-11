@@ -68,7 +68,11 @@ namespace {
 		}
 
 		/// The view of the world's first graph, every segment in `wallColor`, every opening in `openingColor`.
-		worldview::WallView view(float lift = -1.0F, std::uint32_t chunkVertexBudget = worldview::kWallChunkVertexBudget) {
+		worldview::WallView view(
+			float		  lift = -1.0F,
+			std::uint32_t chunkVertexBudget = worldview::kWallChunkVertexBudget,
+			std::uint32_t chunkVertexLimit = worldview::kWallChunkVertexLimit
+		) {
 			const std::vector<construction::WallGraphShape> shapes = construction::wallGraphShapes(world, config.walls.taperFraction);
 			EXPECT_FALSE(shapes.empty());
 			worldview::WallBuild build;
@@ -81,6 +85,7 @@ namespace {
 			build.config = config;
 			build.wallLift = lift >= 0.0F ? lift : worldview::wallLiftFor(worldview::WallLook::ShortWalls, config);
 			build.chunkVertexBudget = chunkVertexBudget;
+			build.chunkVertexLimit = chunkVertexLimit;
 			build.pixelsPerMeter = 24.0F;
 			build.wallHeightMeters = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 			build.segmentColors.assign(build.shape.segments.size(), wallColor);
@@ -328,7 +333,7 @@ namespace {
 	// cut crosses split between the two, so the area is the same and the count no smaller.
 	TEST_F(WallViewTest, ChunksHoldEveryTriangleOnce) {
 		Vec2i64 at{0, 0};
-		for (int step = 0; step < 300; ++step) {
+		for (int step = 0; step < 30; ++step) {
 			const Vec2i64 next = (step % 2 == 0) ? Vec2i64{at.x + 1500, at.y} : Vec2i64{at.x, at.y + 1500};
 			wall(at, next);
 			at = next;
@@ -354,25 +359,27 @@ namespace {
 		}
 	}
 
-	// A graph that cannot be held in 16-bit chunks has no view at all, so it draws as a rejected graph, its problem named.
+	// The chunk limit is the 16-bit index limit.
+	static_assert(worldview::kWallChunkVertexLimit == std::numeric_limits<std::uint16_t>::max());
+
+	// A graph that cannot be held in chunks under the limit has no view at all, so it draws as a rejected graph, its
+	// problem named. A staircase cut nowhere holds its vertices in one chunk; the limit is set one under them.
 	TEST_F(WallViewTest, GraphPastTheChunkLimitHasNoView) {
-		Vec2i64	   at{0, 0};
-		const auto climb = [&](int steps) {
-			for (int step = 0; step < steps; ++step) {
-				const Vec2i64 next = (at.x == at.y) ? Vec2i64{at.x + 1500, at.y} : Vec2i64{at.x, at.y + 1500};
-				wall(at, next);
-				at = next;
-			}
-		};
-		// Climbs half as far again as the limit needs, by the vertices a hundred steps draw.
-		climb(100);
-		const std::uint32_t hundredSteps = view().vertexCount;
-		ASSERT_GT(hundredSteps, 0U);
-		climb(static_cast<int>(150U * 65535U / hundredSteps));
-		const worldview::WallView wallView = view(-1.0F, std::numeric_limits<std::uint32_t>::max());
+		Vec2i64 at{0, 0};
+		for (int step = 0; step < 20; ++step) {
+			const Vec2i64 next = (step % 2 == 0) ? Vec2i64{at.x + 1500, at.y} : Vec2i64{at.x, at.y + 1500};
+			wall(at, next);
+			at = next;
+		}
+		constexpr std::uint32_t kUncut = std::numeric_limits<std::uint32_t>::max();
+		const worldview::WallView whole = view(-1.0F, kUncut);
+		ASSERT_TRUE(whole.error.empty()) << whole.error;
+		ASSERT_EQ(whole.chunks.size(), 1U);
+		const std::uint32_t limit = whole.vertexCount - 1;
+		const worldview::WallView wallView = view(-1.0F, kUncut, limit);
 		EXPECT_TRUE(wallView.chunks.empty());
 		EXPECT_NE(wallView.error.find("drawn as a rejected graph"), std::string::npos) << wallView.error;
-		EXPECT_NE(wallView.error.find("past the 65535 limit"), std::string::npos) << wallView.error;
+		EXPECT_NE(wallView.error.find("past the " + std::to_string(limit) + " limit"), std::string::npos) << wallView.error;
 	}
 
 	/// How many separate pieces the triangles drawn in `color` make: triangles sharing a vertex, or a vertex position,
