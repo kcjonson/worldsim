@@ -374,4 +374,13 @@ namespace {
 		EXPECT_NE(wallView.error.find("past the 65535 limit"), std::string::npos) << wallView.error;
 	}
 
+
+	// A cap ring thinner than the top stroke, as a clipped wedge's corner is, takes no top stroke: it would draw as a dot.
+	TEST(WallViewStroke, ThinCapRingTakesNoTopStroke) {
+		const std::vector<glm::vec2> corner{{0.0F, 0.0F}, {0.02F, 0.0F}, {0.0F, 0.02F}};
+		const std::vector<glm::vec2> cap{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 0.12F}, {0.0F, 0.12F}};
+		EXPECT_FALSE(worldview::capRingTakesTopStroke(corner, 0.025F));
+		EXPECT_TRUE(worldview::capRingTakesTopStroke(cap, 0.025F));
+	}
+
 } // namespace

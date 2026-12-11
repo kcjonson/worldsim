@@ -246,7 +246,8 @@ namespace geometry {
 		for (std::size_t loopIndex = 0; loopIndex < outline.loops.size(); ++loopIndex) {
 			const InsetLoop& loop = outline.loops[loopIndex];
 			for (std::size_t edge = 0; edge < loop.base.size(); ++edge) {
-				Ring face = faceFootprint(loop, edge);
+				// An edge with no inset stands straight and draws no face: what its mitre lines leave beside it is the cap's.
+				Ring face = insetsMm[loopIndex][edge] > 0 ? faceFootprint(loop, edge) : Ring{};
 				if (face.empty()) {
 					outline.faces[loopIndex].emplace_back();
 					continue;

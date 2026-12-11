@@ -10,7 +10,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -52,10 +51,12 @@ namespace {
 		return segments;
 	}
 
-	std::vector<std::int64_t> tapersOf(const std::vector<WallSegment>& segments) {
+	// With `lightIsCapAlone`, a Light wall takes no taper, as the view draws it at the reference level (its cap alone).
+	std::vector<std::int64_t> tapersOf(const std::vector<WallSegment>& segments, bool lightIsCapAlone = false) {
 		std::vector<std::int64_t> tapers;
 		for (const WallSegment& segment : segments) {
-			tapers.push_back(std::llround(kTaperFraction * static_cast<double>(2 * segment.halfThicknessMm)));
+			const bool capAlone = lightIsCapAlone && segment.halfThicknessMm == kLightHalf;
+			tapers.push_back(capAlone ? 0 : std::llround(kTaperFraction * static_cast<double>(2 * segment.halfThicknessMm)));
 		}
 		return tapers;
 	}
@@ -68,7 +69,7 @@ namespace {
 		InsetOutline						   inset;
 	};
 
-	Prism prismOf(const std::vector<WallSegment>& segments, bool join = true) {
+	Prism prismOf(const std::vector<WallSegment>& segments, bool join = true, bool lightIsCapAlone = false) {
 		Prism prism;
 		prism.bands = resolveWallBands(segments, kDefaultMiterLimit);
 		EXPECT_TRUE(bandsAccepted(prism.bands));
@@ -78,7 +79,7 @@ namespace {
 		const std::vector<std::size_t>	 regionOf(segments.size(), 0);
 		const std::vector<std::uint32_t> rank(segments.size(), 1);
 		prism.loops = wallRegionOutlines(segments, {}, prism.bands, regionOf, rank).regions.front();
-		const std::vector<std::int64_t> tapers = tapersOf(segments);
+		const std::vector<std::int64_t> tapers = tapersOf(segments, lightIsCapAlone);
 		prism.tapers = edgeTapersMm(segments, prism.bands, prism.loops, tapers);
 		if (join) {
 			for (std::size_t loop = 0; loop < prism.loops.size(); ++loop) {
@@ -132,11 +133,6 @@ namespace {
 		return text;
 	}
 
-	// The worst miss the tiling check saw: the largest gap, overlap, or spill past the footprint, its area in square
-	// millimetres and its thickness (twice its area over its perimeter) in millimetres.
-	double largestMissArea = 0.0;
-	double largestMissThickness = 0.0;
-
 	Ring inMicrometres(Ring ring) {
 		for (Vec2i64& point : ring) {
 			point = {point.x * 1000, point.y * 1000};
@@ -163,13 +159,55 @@ namespace {
 			}
 			const double areaSquareMm = doubled / 2.0 / 1e6;
 			const double thicknessMm = perimeter > 0.0 ? doubled / perimeter / 1000.0 : 0.0;
-			largestMissArea = std::max(largestMissArea, areaSquareMm);
-			largestMissThickness = std::max(largestMissThickness, thicknessMm);
 			EXPECT_LT(thicknessMm, 1.0) << what << ": " << areaSquareMm << " square mm, " << thicknessMm << " mm thick";
 		}
 	}
 
-	// What every case holds: each cap ring simple with positive area and each face simple with positive area. Unclipped,
+	// The pieces the view draws, in micrometres: the cap as one group, then each face on an edge with an inset.
+	std::vector<std::vector<Ring>> drawnPieces(const Prism& prism) {
+		std::vector<std::vector<Ring>> pieces(1);
+		for (const Ring& cap : prism.inset.cap) {
+			pieces.front().push_back(inMicrometres(cap));
+		}
+		for (std::size_t loopIndex = 0; loopIndex < prism.inset.faces.size(); ++loopIndex) {
+			for (std::size_t edge = 0; edge < prism.inset.faces[loopIndex].size(); ++edge) {
+				if (prism.tapers[loopIndex][edge] <= 0) {
+					continue;
+				}
+				std::vector<Ring> scaled;
+				for (const Ring& ring : prism.inset.faces[loopIndex][edge]) {
+					scaled.push_back(inMicrometres(ring));
+				}
+				if (!scaled.empty()) {
+					pieces.push_back(std::move(scaled));
+				}
+			}
+		}
+		return pieces;
+	}
+
+	std::vector<Ring> footprintInMicrometres(const Prism& prism) {
+		std::vector<Ring> footprint;
+		for (const InsetLoop& loop : prism.inset.loops) {
+			footprint.push_back(inMicrometres(loop.base));
+		}
+		return footprint;
+	}
+
+	// The footprint's area no drawn piece covers, in square millimetres.
+	double uncoveredSquareMm(const Prism& prism) {
+		double doubled = 0.0;
+		for (const RegionPolygon& piece : regionOfFills({footprintInMicrometres(prism)}, drawnPieces(prism))) {
+			doubled += signedAreaDoubled(piece.outer).toDouble();
+			for (const Ring& hole : piece.holes) {
+				doubled += signedAreaDoubled(hole).toDouble();
+			}
+		}
+		return doubled / 2.0 / 1e6;
+	}
+
+	// What every case holds, counting only the faces the view draws (an edge with no inset draws none): each cap ring
+	// simple with positive area and each face simple with positive area. Unclipped,
 	// each face is convex, neighbouring faces share their base-to-cap edge exactly, and the faces and the cap tile the
 	// footprint; clipped, the cap and every face lie inside the footprint.
 	void expectSoundPrism(const Prism& prism, const std::string& label) {
@@ -177,6 +215,9 @@ namespace {
 		double				footprintArea = 0.0;
 		double				capArea = 0.0;
 		double				faceArea = 0.0;
+		// Every face the inset makes, drawn or not: unclipped, they and the cap tile the footprint exactly, to the square
+		// millimetre. A face on an edge with no inset is a rounding sliver there, and the cap need not cover it.
+		double				insetFaceArea = 0.0;
 		const InsetOutline& inset = prism.inset;
 		const auto outer = std::max_element(inset.loops.begin(), inset.loops.end(), [](const InsetLoop& left, const InsetLoop& right) {
 			return signedAreaDoubled(left.base).toDouble() < signedAreaDoubled(right.base).toDouble();
@@ -215,6 +256,10 @@ namespace {
 			const std::size_t count = loop.base.size();
 			for (std::size_t edge = 0; edge < count; ++edge) {
 				for (const Ring& face : inset.faces[loopIndex][edge]) {
+					insetFaceArea += signedAreaDoubled(face).toDouble();
+				}
+				const std::vector<Ring> none;
+				for (const Ring& face : prism.tapers[loopIndex][edge] > 0 ? inset.faces[loopIndex][edge] : none) {
 					EXPECT_TRUE(isSimple(face).pass) << label << " face " << edge;
 					EXPECT_GT(signedAreaDoubled(face).sign(), 0) << label << " face " << edge << describe(prism);
 					faceArea += signedAreaDoubled(face).toDouble();
@@ -233,30 +278,13 @@ namespace {
 		if (inset.clipped) {
 			EXPECT_LT(capArea, footprintArea) << label;
 		} else {
-			EXPECT_EQ(capArea + faceArea, footprintArea) << label;
+			EXPECT_EQ(capArea + insetFaceArea, footprintArea) << label;
 		}
 
 		// Clipped or not, the cap and the faces tile the footprint, holes included: nothing of it uncovered, nothing drawn
 		// twice, nothing past it. Measured in micrometres, so the booleans' own millimetre simplification hides nothing.
-		std::vector<std::vector<Ring>> pieces(1);
-		for (const Ring& cap : inset.cap) {
-			pieces.front().push_back(inMicrometres(cap));
-		}
-		for (const std::vector<std::vector<Ring>>& loopFaces : inset.faces) {
-			for (const std::vector<Ring>& face : loopFaces) {
-				std::vector<Ring> scaled;
-				for (const Ring& ring : face) {
-					scaled.push_back(inMicrometres(ring));
-				}
-				if (!scaled.empty()) {
-					pieces.push_back(std::move(scaled));
-				}
-			}
-		}
-		std::vector<Ring> footprint;
-		for (const InsetLoop& loop : inset.loops) {
-			footprint.push_back(inMicrometres(loop.base));
-		}
+		const std::vector<std::vector<Ring>> pieces = drawnPieces(prism);
+		const std::vector<Ring>				 footprint = footprintInMicrometres(prism);
 		expectOnlySlivers(regionOfFills({footprint}, pieces), label + " uncovered");
 		for (const std::vector<Ring>& piece : pieces) {
 			expectOnlySlivers(regionOfFills({piece}, {footprint}), label + " past the footprint");
@@ -336,7 +364,7 @@ TEST(InsetOutline, TwentyDegreeCornerAtAVertex) {
 		const Prism					   prism = prismOf(segments);
 		expectSoundPrism(prism, labelOf("20", degrees));
 		// The inner faces meet 0.1 / sin 10 out along the bisector; the inner cap point is where the moved inner faces
-		// meet, 0.04 / sin 10 = 0.23 m further from the vertex's inside.
+		// meet, 0.06 / sin 10 = 0.35 m from the vertex (0.04 / sin 10 = 0.23 m short of the footprint's inner corner).
 		const double innerCap = 60.0 / std::sin(half);
 		EXPECT_TRUE(capHasPoint(prism, turnedPoint({innerCap * std::cos(half), innerCap * std::sin(half)}, degrees), 3.0)) << degrees;
 		// The footprint squares the outer side off: two corners there, so more than the four of a mitred corner.
@@ -353,12 +381,37 @@ TEST(InsetOutline, TwentyDegreeCornerAtAVertex) {
 			capAreas.push_back(signedAreaDoubled(cap).toDouble() / 2.0);
 		}
 		std::sort(capAreas.rbegin(), capAreas.rend());
-		// Beyond the two, the cap holds the corners of the wedge no face's positive part reached, small and its own.
+		// Beyond the two, the cap holds the corners of the wedge no face's positive part reached. Each is thinner (twice its
+		// area over its perimeter) than the 25 mm top stroke, so the view gives it no top stroke (capRingTakesTopStroke).
 		ASSERT_GE(capAreas.size(), 2U) << degrees;
 		EXPECT_GT(capAreas[1], 280000.0) << degrees;
-		for (std::size_t index = 2; index < capAreas.size(); ++index) {
-			EXPECT_LT(capAreas[index], 300.0) << degrees;
+		for (const Ring& cap : prism.inset.cap) {
+			const double doubled = std::abs(signedAreaDoubled(cap).toDouble());
+			if (doubled / 2.0 >= capAreas[1]) {
+				continue;
+			}
+			double perimeter = 0.0;
+			for (std::size_t index = 0; index < cap.size(); ++index) {
+				const Vec2i64 along = cap[(index + 1) % cap.size()] - cap[index];
+				perimeter += std::hypot(static_cast<double>(along.x), static_cast<double>(along.y));
+			}
+			EXPECT_LT(doubled / perimeter, 25.0) << degrees << ": a corner " << doubled / 2.0 << " square mm";
 		}
+	}
+}
+
+TEST(InsetOutline, LightCapAloneAtTwentyDegreesToHeavy) {
+	// A Light wall started at a Heavy run's end at 20 degrees, drawn as its cap alone: its edges take no inset and have
+	// no face, so the clipped cap covers everything of the Light wall the Heavy faces do not.
+	const double radians = 20.0 * std::numbers::pi / 180.0;
+	for (const double degrees : kTurnsDegrees) {
+		const Vec2i64				   light{std::llround(3000.0 * std::cos(radians)), std::llround(3000.0 * std::sin(radians))};
+		const std::vector<WallSegment> segments = turnedSegments({{{0, 0}, {3000, 0}, kHeavyHalf}, {{0, 0}, light, kLightHalf}}, degrees);
+		const Prism					   prism = prismOf(segments, true, true);
+		EXPECT_TRUE(prism.inset.clipped) << degrees;
+		expectSoundPrism(prism, labelOf("Light cap alone at 20 to Heavy", degrees));
+		// Its zero-inset edges' slivers fall to the cap, so nothing is left bare but the rounding along the clip's cuts.
+		EXPECT_LT(uncoveredSquareMm(prism), 50.0) << degrees;
 	}
 }
 
@@ -504,6 +557,11 @@ TEST(InsetOutline, EveryJoinTheToolMakesDraws) {
 					const std::string label =
 						labelOf("", degrees) + " at " + std::to_string(angle) + " " + std::to_string(first) + "/" + std::to_string(other);
 					expectSoundPrism(prismOf(turnedSegments({{{0, 0}, {3000, 0}, first}, {{0, 0}, second, other}}, degrees)), "corner" + label);
+					if (first == kLightHalf || other == kLightHalf) {
+						expectSoundPrism(
+							prismOf(turnedSegments({{{0, 0}, {3000, 0}, first}, {{0, 0}, second, other}}, degrees), true, true), "corner, Light cap alone," + label
+						);
+					}
 					// A stem past 170 degrees makes under 10 with the run's other half, a corner swept from the other side.
 					for (const Vec2i64& stem : angle <= 170 ? std::vector<Vec2i64>{second, below} : std::vector<Vec2i64>{}) {
 						expectSoundPrism(
@@ -519,7 +577,6 @@ TEST(InsetOutline, EveryJoinTheToolMakesDraws) {
 			}
 		}
 	}
-	std::printf("largest miss %.2f square mm, thickest %.3f mm\n", largestMissArea, largestMissThickness);
 }
 
 TEST(InsetOutline, ChamferBesideAReflexCornerInARoom) {

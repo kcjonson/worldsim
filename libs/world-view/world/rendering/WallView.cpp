@@ -400,8 +400,12 @@ namespace worldview {
 			/// Section 7.2: the top stroke round every cap ring, then the silhouette round the cap and visible faces.
 			void drawStrokes() {
 				const assets::ViewConfig& config = build.config;
+				const float topWidth = strokeWidth(config.outlineTopWidthMeters);
 				for (const std::vector<glm::vec2>& ring : capRings) {
-					appendStroke(ring, config.outlineTopColor, strokeWidth(config.outlineTopWidthMeters), out);
+					// Against the stroke as configured, not as floored: a cap's thickness never depends on the zoom.
+					if (capRingTakesTopStroke(ring, config.outlineTopWidthMeters)) {
+						appendStroke(ring, config.outlineTopColor, topWidth, out);
+					}
 				}
 				const auto toMm = [](const std::vector<glm::vec2>& ring) {
 					geometry::Ring mm;
@@ -587,6 +591,18 @@ namespace worldview {
 
 	float wallLiftFor(WallLook look, const assets::ViewConfig& config) {
 		return look == WallLook::ShortWalls ? config.walls.shortLift : config.heightRatio;
+	}
+
+	bool capRingTakesTopStroke(const std::vector<glm::vec2>& ring, float strokeWidthMeters) {
+		double doubledArea = 0.0;
+		double perimeter = 0.0;
+		for (std::size_t index = 0; index < ring.size(); ++index) {
+			const glm::dvec2 from = ring[index];
+			const glm::dvec2 to = ring[(index + 1) % ring.size()];
+			doubledArea += from.x * to.y - to.x * from.y;
+			perimeter += glm::length(to - from);
+		}
+		return perimeter > 0.0 && std::abs(doubledArea) / perimeter >= static_cast<double>(strokeWidthMeters);
 	}
 
 	WallView buildWallView(const WallBuild& build) {
