@@ -29,10 +29,6 @@ namespace geometry {
 		std::vector<InsetLoop> loops;
 		/// The cap on the ground, filled by the nonzero rule.
 		std::vector<Ring> cap;
-		/// Per cap ring, 1 where it is a corner of a clipped wedge that no face reached and that shares no area with the
-		/// cap rings' positive fill: the clip's leftover, a sliver the view fills but gives no top stroke, which would
-		/// draw it as a dot. A corner joined to a cap is part of that cap.
-		std::vector<std::uint8_t> capCorners;
 		/// Per loop, per edge, its face on the ground, each filled by the nonzero rule: one ring, none where the
 		/// face has no area, or, where the outline was clipped, its pieces that no piece before it took (none for an
 		/// edge with no inset).
@@ -41,7 +37,8 @@ namespace geometry {
 		/// sharp join's squared tip and its inner corner), the moved lines' meeting points lie outside the
 		/// footprint and the cap rings cross themselves, turned inside out past them. Each face of an edge with an
 		/// inset is then the part of its ring's positive fill inside the footprint that the cap rings' positive fill
-		/// and the faces before it left, and the cap is the rest of the footprint, so the pieces still tile it.
+		/// and the faces before it left, and the cap is the rest of the footprint, so the pieces still tile it, but for
+		/// any piece of that rest under a millimetre thick, which is the cut points' rounding and is dropped.
 		bool clipped = false;
 		/// False when a loop inset away to fewer than three edges: the outline is a defect the caller reports.
 		bool simple = true;

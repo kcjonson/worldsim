@@ -203,7 +203,6 @@ namespace geometry {
 		outline.faces.resize(outline.loops.size());
 		if (!outline.clipped) {
 			outline.cap = std::move(caps);
-			outline.capCorners.assign(outline.cap.size(), 0);
 			for (std::size_t loopIndex = 0; loopIndex < outline.loops.size(); ++loopIndex) {
 				const InsetLoop& loop = outline.loops[loopIndex];
 				for (std::size_t edge = 0; edge < loop.base.size(); ++edge) {
@@ -215,8 +214,7 @@ namespace geometry {
 		}
 
 		// Clipped, the pieces must still tile the footprint. Each face takes its part inside the footprint that the clipped
-		// cap and the faces before it have not taken, so no two pieces overlap; the cap then takes the rest, which also fills
-		// any corner of the wedge no face's positive part reached.
+		// cap and the faces before it have not taken, so no two pieces overlap; the cap then takes the rest.
 		const std::vector<Ring> footprint(loops.begin(), loops.end());
 		const auto				ringsOf = [](std::vector<RegionPolygon> region) {
 			std::vector<Ring> rings;
@@ -270,16 +268,28 @@ namespace geometry {
 				outline.faces[loopIndex].push_back(std::move(pieces));
 			}
 		}
-		// A piece of the cap sharing no area with the clipped cap is a corner of the wedge that no face reached.
+		// A piece of what is left thinner (twice its area over its perimeter) than the booleans' millimetre is rounding, not
+		// cap: a cut point on a long edge rounds off it, and the footprint less the faces keeps the sliver between, as long
+		// as the edge. Drawn, it would be a cap at the wrong height with a top stroke round it.
 		for (RegionPolygon& piece : regionOfFills({footprint}, faceGroups, FillRule::Positive)) {
 			std::vector<Ring> rings{std::move(piece.outer)};
 			for (Ring& hole : piece.holes) {
 				rings.push_back(std::move(hole));
 			}
-			const bool corner = regionOfFills({rings, clippedCap}, {}, FillRule::Positive).empty();
+			double doubledArea = 0.0;
+			double perimeter = 0.0;
+			for (const Ring& ring : rings) {
+				doubledArea += signedAreaDoubled(ring).toDouble();
+				for (std::size_t index = 0; index < ring.size(); ++index) {
+					const Vec2i64 along = ring[(index + 1) % ring.size()] - ring[index];
+					perimeter += std::hypot(static_cast<double>(along.x), static_cast<double>(along.y));
+				}
+			}
+			if (doubledArea < static_cast<double>(kBooleanSimplifyEpsMm) * perimeter) {
+				continue;
+			}
 			for (Ring& ring : rings) {
 				outline.cap.push_back(std::move(ring));
-				outline.capCorners.push_back(corner ? 1 : 0);
 			}
 		}
 		return outline;

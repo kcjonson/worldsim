@@ -397,14 +397,11 @@ namespace worldview {
 				}
 			}
 
-			/// Section 7.2: the top stroke round every cap ring but a clipped wedge's corner (5.3), then the silhouette round the
-			/// cap and visible faces.
+			/// Section 7.2: the top stroke round every cap ring, then the silhouette round the cap and visible faces.
 			void drawStrokes() {
 				const assets::ViewConfig& config = build.config;
-				for (std::size_t index = 0; index < capRings.size(); ++index) {
-					if (prism.capCorners[index] == 0) {
-						appendStroke(capRings[index], config.outlineTopColor, strokeWidth(config.outlineTopWidthMeters), out);
-					}
+				for (const std::vector<glm::vec2>& ring : capRings) {
+					appendStroke(ring, config.outlineTopColor, strokeWidth(config.outlineTopWidthMeters), out);
 				}
 				const auto toMm = [](const std::vector<glm::vec2>& ring) {
 					geometry::Ring mm;

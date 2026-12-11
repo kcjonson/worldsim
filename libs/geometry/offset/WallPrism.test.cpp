@@ -242,9 +242,27 @@ namespace {
 		};
 		const auto inside = [&](const Ring& ring) { return std::all_of(ring.begin(), ring.end(), nearOrInside); };
 		EXPECT_FALSE(inset.cap.empty()) << label;
-		ASSERT_EQ(inset.capCorners.size(), inset.cap.size()) << label;
-		if (!inset.clipped) {
-			EXPECT_TRUE(std::ranges::none_of(inset.capCorners, [](std::uint8_t corner) { return corner != 0; })) << label;
+		// Clipping changes only what the cap's crossing reaches: each piece of a clipped cap is part of the cap rings' own
+		// positive fill inside the footprint, never a leftover elsewhere that the faces' cuts left behind.
+		if (inset.clipped) {
+			std::vector<Ring> capRings;
+			std::vector<Ring> footprint;
+			for (const InsetLoop& loop : inset.loops) {
+				capRings.push_back(capRing(loop));
+				footprint.push_back(loop.base);
+			}
+			const std::vector<RegionPolygon> ownFill = regionOfFills({capRings, footprint}, {}, FillRule::Positive);
+			std::vector<Ring> ownRings;
+			for (const RegionPolygon& piece : ownFill) {
+				ownRings.push_back(piece.outer);
+				ownRings.insert(ownRings.end(), piece.holes.begin(), piece.holes.end());
+			}
+			for (const Ring& cap : inset.cap) {
+				if (signedAreaDoubled(cap).sign() > 0) {
+					EXPECT_FALSE(regionOfFills({{cap}, ownRings}, {}, FillRule::Positive).empty())
+						<< label << ": a cap piece of " << signedAreaDoubled(cap).toDouble() / 2.0 << " square mm the cap rings never reach" << describe(prism);
+				}
+			}
 		}
 		for (const Ring& cap : inset.cap) {
 			EXPECT_TRUE(isSimple(cap).pass) << label << describe(prism);
@@ -385,15 +403,9 @@ TEST(InsetOutline, TwentyDegreeCornerAtAVertex) {
 			capAreas.push_back(signedAreaDoubled(cap).toDouble() / 2.0);
 		}
 		std::sort(capAreas.rbegin(), capAreas.rend());
-		// Beyond the two, the cap holds the corners of the wedge no face's positive part reached, flagged as corners
-		// (the view gives them no top stroke); the two caps are not.
-		ASSERT_GE(capAreas.size(), 3U) << degrees;
+		// Each wall's cap and nothing else: the cuts' rounding leaves no cap of its own.
+		ASSERT_EQ(capAreas.size(), 2U) << degrees;
 		EXPECT_GT(capAreas[1], 280000.0) << degrees;
-		ASSERT_EQ(prism.inset.capCorners.size(), prism.inset.cap.size()) << degrees;
-		for (std::size_t index = 0; index < prism.inset.cap.size(); ++index) {
-			const double area = signedAreaDoubled(prism.inset.cap[index]).toDouble() / 2.0;
-			EXPECT_EQ(prism.inset.capCorners[index] != 0, area < capAreas[1]) << degrees << ": a ring of " << area << " square mm";
-		}
 	}
 }
 

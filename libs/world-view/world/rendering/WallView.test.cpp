@@ -411,19 +411,22 @@ namespace {
 		return pieces;
 	}
 
-	// Two Heavy walls from one vertex at 20 degrees clip into one cap a wall and a leftover corner of the wedge, 89 square
-	// mm: the two caps take the top stroke, the corner (which a stroke would draw as a dot) does not.
-	TEST_F(WallViewTest, ClippedCornersTakeNoTopStroke) {
+	// Two Heavy walls from one vertex at a sharp angle clip into one cap a wall, and nothing else takes the top stroke: the
+	// cuts' rounding along the inner edges leaves no sliver of cap to stroke as a line or a dot.
+	TEST_F(WallViewTest, ClippedJoinStrokesOnlyItsCaps) {
 		const Foundation::Color topColor{0.0F, 1.0F, 0.0F, 1.0F};
 		config.outlineTopColor = topColor;
 		// Nothing held, so the insets are the tapers themselves.
 		config.walls.faceMinimumPixels = 0.5F;
-		const double radians = 20.0 * std::numbers::pi / 180.0;
-		wall({0, 0}, {3000, 0}, "Heavy");
-		wall({0, 0}, {std::llround(3000.0 * std::cos(radians)), std::llround(3000.0 * std::sin(radians))}, "Heavy");
-		const worldview::WallView wallView = view();
-		ASSERT_TRUE(wallView.error.empty()) << wallView.error;
-		EXPECT_EQ(piecesIn(wallView, topColor), 2U);
+		for (const double degrees : {20.0, 28.0}) {
+			world = construction::ConstructionWorld();
+			const double radians = degrees * std::numbers::pi / 180.0;
+			wall({0, 0}, {3000, 0}, "Heavy");
+			wall({0, 0}, {std::llround(3000.0 * std::cos(radians)), std::llround(3000.0 * std::sin(radians))}, "Heavy");
+			const worldview::WallView wallView = view();
+			ASSERT_TRUE(wallView.error.empty()) << wallView.error;
+			EXPECT_EQ(piecesIn(wallView, topColor), 2U) << degrees;
+		}
 	}
 
 	// Whatever the tuning, an ordinary wall's cap keeps its top stroke: here a Standard wall at the widest taper, whose cap
