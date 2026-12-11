@@ -27,6 +27,11 @@ namespace worldview {
 			float									   anchorY = 0.0F; // drawn just behind entities with a larger anchorY
 		};
 		std::vector<Piece> pieces; // ascending anchorY
+		/// The outline draws behind its owner: each piece's anchorY is the owner's own depth key, exactly as the
+		/// renderer sorts the owner, and the piece draws before every upright at that key, the owner among them, so
+		/// the owner covers the inner half of the line. Set for an owner whose drawn pose moves off the rest pose the
+		/// outline traces (a walking colonist's legs); otherwise the outline draws over an owner at its own key.
+		bool behindOwner = false;
 		/// A parts item's layout and position, so its own strips, which the outline lies over, don't split its pieces.
 		const assets::ItemLayout* itemLayout = nullptr;
 		glm::vec2				  itemPosition{0.0F, 0.0F};
@@ -46,13 +51,14 @@ namespace worldview {
 	};
 
 	/// Where in the stream an outline's pieces draw (rotatable-placed-items 15). A piece draws before the first upright
-	/// strictly nearer than its anchor; consecutive pieces join into one draw at the largest anchor among them unless
+	/// strictly nearer than its anchor, or, behind its owner, before the first at its anchor or nearer; consecutive pieces join into one draw at the largest anchor among them unless
 	/// an upright other than the item's own strips sorts between them and its box meets theirs. Each draw closes every
 	/// open run, so the fewer the better; a lone piece draws exactly where a single outline always has.
 	class OutlineCursor {
 	  public:
-		/// Starts a frame over pieces, ascending by anchor, each with its screen box (padded by the line's half width).
-		void begin(std::span<const float> anchors, std::span<const ScreenBox> boxes);
+		/// Starts a frame over pieces, ascending by anchor, each with its screen box (padded by the line's half width),
+		/// drawn behind their owner or not (SelectionOutline::behindOwner).
+		void begin(std::span<const float> anchors, std::span<const ScreenBox> boxes, bool behindOwner);
 
 		/// How many pieces, from drawnSoFar(), to draw before an upright at `anchorY`: its box (nullopt when not known,
 		/// taken to meet), and whether it is one of the outlined item's own strips.
@@ -66,6 +72,7 @@ namespace worldview {
 	  private:
 		std::span<const float>	   pieceAnchors;
 		std::span<const ScreenBox> pieceBoxes;
+		bool					   piecesBehindOwner = false;
 		size_t					   drawn = 0;
 		size_t					   passed = 0;
 	};

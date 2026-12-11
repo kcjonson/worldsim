@@ -380,7 +380,7 @@ TEST_F(ItemStripDrawTest, ATurnedItemsOutlineIsOneDrawUnlessSomethingMeetingItSo
 		stream.insert(stream.end(), others.begin(), others.end());
 		std::stable_sort(stream.begin(), stream.end(), [](const Upright& left, const Upright& right) { return left.anchorY < right.anchorY; });
 		worldview::OutlineCursor cursor;
-		cursor.begin(anchors, boxes);
+		cursor.begin(anchors, boxes, false);
 		size_t draws = 0;
 		size_t pieces = 0;
 		for (const Upright& upright : stream) {

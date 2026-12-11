@@ -2,15 +2,16 @@
 
 namespace worldview {
 
-	void OutlineCursor::begin(std::span<const float> anchors, std::span<const ScreenBox> boxes) {
+	void OutlineCursor::begin(std::span<const float> anchors, std::span<const ScreenBox> boxes, bool behindOwner) {
 		pieceAnchors = anchors;
 		pieceBoxes = boxes;
+		piecesBehindOwner = behindOwner;
 		drawn = 0;
 		passed = 0;
 	}
 
 	size_t OutlineCursor::before(float anchorY, const std::optional<ScreenBox>& box, bool ownStrip) {
-		while (passed < pieceAnchors.size() && pieceAnchors[passed] < anchorY) {
+		while (passed < pieceAnchors.size() && (pieceAnchors[passed] < anchorY || (piecesBehindOwner && pieceAnchors[passed] == anchorY))) {
 			++passed;
 		}
 		if (passed == drawn) {
