@@ -33,7 +33,7 @@ namespace assets::entry_loading {
 				move.rates.push_back(
 					RateRow{
 						.when = required(rate, "when", rateLabel),
-						.multiply = boundedNumber(rate, "multiply", rateLabel, 0.0F, std::numeric_limits<float>::max()),
+						.multiply = boundedNumber(rate, "multiply", rateLabel, 0.0F, kMostRateMultiply),
 					}
 				);
 			}

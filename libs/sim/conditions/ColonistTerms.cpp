@@ -3,9 +3,11 @@
 #include "ConditionVocabulary.h"
 #include "SymbolBindings.h"
 
+#include <ecs/ActionEntries.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/NeedLevels.h>
 #include <ecs/World.h>
+#include <ecs/components/Action.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Mood.h>
@@ -211,6 +213,14 @@ namespace conditions {
 			}));
 		}
 
+		/// Asleep while the action he is doing is an asleep one; a creature doing nothing is awake.
+		void provideAsleep(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
+			record(errors, vocabulary.provide("asleep", ValueType::Truth, {}, [](const TermCall& call) {
+				const ecs::Action* action = call.context.world.getComponent<ecs::Action>(call.context.colonist);
+				return TermValue::fromTruth(action != nullptr && action->values != nullptr && action->values->asleep);
+			}));
+		}
+
 		/// The edible units in the pack, where an action that consumes takes them from (ecs::ActionSystem::heldEdibleUnit).
 		void provideCarriedFood(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
 			record(errors, vocabulary.provide("carried_food", ValueType::Number, {}, [](const TermCall& call) {
@@ -249,6 +259,7 @@ namespace conditions {
 		provideTrait(vocabulary, traits, errors);
 		provideCurrentTask(vocabulary, config, chainIds, errors);
 		provideMidCraft(vocabulary, errors);
+		provideAsleep(vocabulary, errors);
 		provideCarriedFood(vocabulary, errors);
 		provideMood(vocabulary, errors);
 	}

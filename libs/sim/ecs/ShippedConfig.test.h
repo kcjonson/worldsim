@@ -129,6 +129,12 @@ namespace ecs::testing {
 		return std::move(compiled.conditions);
 	}
 
+	/// The shipped library's row conditions, compiled once for the binary.
+	inline const conditions::RowConditions& shippedRowConditions() {
+		static const conditions::RowConditions compiled = rowConditionsOf(shippedEntries());
+		return compiled;
+	}
+
 	/// Every attribute at `level` but the `overrides`, for tests that set only the ones they read. The
 	/// component has no values of its own; a colonist's come from a roll.
 	inline Attributes attributesAt(float level, std::initializer_list<std::pair<float Attributes::*, float>> overrides = {}) {

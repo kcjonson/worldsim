@@ -2,7 +2,7 @@
 <!-- human/eating. See /docs/technical/queries-and-chains.md (The human behaviors). -->
 <behavior id="eating" label="Eating">
   <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10">
-    <drains perGameMinute="0.08"/>
+    <drains perGameMinute="0.08"><rate when="asleep" multiply="0.5"/></drains>
     <!-- Food carried is eaten where he stands, one unit a decision while hunger is below seek; the eat consumes, so
          the row applies only while he holds food. -->
     <satisfiedBy chain="eat_from_pack"/>

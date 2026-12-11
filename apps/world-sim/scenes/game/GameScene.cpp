@@ -1544,6 +1544,7 @@ namespace {
 			// evaluator, which forgets a creature once it is destroyed.
 			queryEvaluator = std::make_unique<queries::QueryEvaluator>(entries, assetRegistry, colonistRules.kinds, rowConditions);
 			aiDecisionSystem.setChains(entries, *queryEvaluator, rowConditions);
+			ecsWorld->getSystem<ecs::NeedsDecaySystem>().setRates(entries, rowConditions);
 			actionSystem.setChains({
 				.library = &entries,
 				.chains = &chainEntries,
