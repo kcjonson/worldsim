@@ -12,6 +12,7 @@ add_library(world-view
     world/rendering/InstancedEntityRenderer.cpp
     world/rendering/ItemViewDrawing.cpp
     world/rendering/ItemViewIndex.cpp
+    world/rendering/OpeningDrawing.cpp
     world/rendering/OverlapGrid.cpp
     world/rendering/RunPlanner.cpp
     world/rendering/ScreenStateGuard.cpp
