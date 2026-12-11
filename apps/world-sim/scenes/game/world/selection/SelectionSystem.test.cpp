@@ -126,6 +126,26 @@ TEST_F(SelectionVisibilityTest, PilePlacedThingAndFoundationAreSelectableOnlyWhe
 	EXPECT_TRUE(selected<world_sim::NoSelection>());
 }
 
+TEST_F(SelectionVisibilityTest, ThingWithCapabilityAndNoStackIsSelectableWhereSeen) {
+	assets::AssetDefinition marker;
+	marker.defName = "Test_SelectableMarker";
+	marker.capabilities.waste = assets::WasteCapability{};
+	assets::AssetRegistry::Get().registerTestDefinition(marker);
+	const auto addMarker = [this](glm::vec2 at) {
+		const ecs::EntityID marker = seen.world.createEntity();
+		seen.world.addComponent<ecs::Position>(marker, ecs::Position{at});
+		seen.world.addComponent<ecs::Appearance>(marker, ecs::Appearance{"Test_SelectableMarker", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		return marker;
+	};
+	const ecs::EntityID seenMarker = addMarker(kSeenPoint);
+	addMarker(kUnseenPoint);
+	clickAt(kSeenPoint);
+	ASSERT_TRUE(selected<world_sim::GroundThingSelection>());
+	EXPECT_EQ(std::get<world_sim::GroundThingSelection>(selection->current()).entityId, seenMarker);
+	clickAt(kUnseenPoint);
+	EXPECT_TRUE(selected<world_sim::NoSelection>());
+}
+
 TEST_F(SelectionVisibilityTest, MoverThatIsNotAColonistIsSelectableOnlyWhileVisible) {
 	seen.addColonist({0.0F, 0.0F}, 15.0F);
 	const auto addMover = [this](glm::vec2 at) {

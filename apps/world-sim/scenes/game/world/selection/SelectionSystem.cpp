@@ -237,6 +237,8 @@ namespace {
 					return {type, static_cast<std::uint64_t>(s.entityId)};
 				} else if constexpr (std::is_same_v<T, ResourcePileSelection>) {
 					return {type, static_cast<std::uint64_t>(s.entityId)};
+				} else if constexpr (std::is_same_v<T, GroundThingSelection>) {
+					return {type, static_cast<std::uint64_t>(s.entityId)};
 				} else if constexpr (std::is_same_v<T, OpeningSelection>) {
 					return {type, static_cast<std::uint64_t>(s.id)};
 				} else if constexpr (std::is_same_v<T, WallSegmentSelection>) {
@@ -524,6 +526,39 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		if (pos != nullptr && appearance != nullptr) {
 			candidates.emplace_back(
 				ResourcePileSelection{closestPile, appearance->defName, Foundation::Vec2{pos->value.x, pos->value.y}}
+			);
+		}
+	}
+
+	// Priority 1.9: Loose ECS things that are not piles, furniture, or stations (a bio pile). Selectable by the
+	// rule placed world entities use: the definition has capabilities. Same centroid pre-cull, then the silhouette.
+	float		  closestGroundDist = kSelectionRadius;
+	ecs::EntityID closestGround = 0;
+	for (auto [entity, pos, appearance] : ecsWorld->view<ecs::Position, ecs::Appearance>()) {
+		if (ecsWorld->hasComponent<ecs::ResourceStack>(entity) || ecsWorld->hasComponent<ecs::Packaged>(entity) ||
+			ecs::isWorkingStation(*ecsWorld, entity)) {
+			continue;
+		}
+		const auto* def = assets::AssetRegistry::Get().getDefinition(appearance.defName);
+		if (def == nullptr || !def->capabilities.hasAny() || !selectableAt(entity, pos.value)) {
+			continue;
+		}
+		const float dx = pos.value.x - worldPos.x;
+		const float dy = pos.value.y - worldPos.y;
+		const float dist = std::sqrt(dx * dx + dy * dy);
+		if (dist >= closestGroundDist || isPartsTemplate(dynamicRenderTemplate(ecsWorld, entity, appearance)) ||
+			!dynamicUnderClick(ecsWorld, entity, appearance, pos.value, worldPos)) {
+			continue;
+		}
+		closestGroundDist = dist;
+		closestGround = entity;
+	}
+	if (closestGround != 0) {
+		const auto* pos = ecsWorld->getComponent<ecs::Position>(closestGround);
+		const auto* appearance = ecsWorld->getComponent<ecs::Appearance>(closestGround);
+		if (pos != nullptr && appearance != nullptr) {
+			candidates.emplace_back(
+				GroundThingSelection{closestGround, appearance->defName, Foundation::Vec2{pos->value.x, pos->value.y}}
 			);
 		}
 	}
@@ -904,6 +939,8 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			entityId = stationSel->entityId;
 		} else if (const auto* furnitureSel = std::get_if<FurnitureSelection>(&selection)) {
 			entityId = furnitureSel->entityId;
+		} else if (const auto* groundSel = std::get_if<GroundThingSelection>(&selection)) {
+			entityId = groundSel->entityId;
 		}
 		if (entityId == 0) {
 			return outline; // construction / room / no selection: not entity-backed
