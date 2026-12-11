@@ -23,6 +23,7 @@
 #include <map>
 #include <numbers>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -374,13 +375,68 @@ namespace {
 		EXPECT_NE(wallView.error.find("past the 65535 limit"), std::string::npos) << wallView.error;
 	}
 
+	/// How many separate pieces the triangles drawn in `color` make: triangles sharing a vertex, or a vertex position,
+	/// are one piece. Each stroked ring is one closed band.
+	std::size_t piecesIn(const worldview::WallView& wallView, const Foundation::Color& color) {
+		std::vector<std::size_t>									 parent;
+		std::map<std::pair<std::int64_t, std::int64_t>, std::size_t> atPosition;
+		const auto root = [&](std::size_t node) {
+			while (parent[node] != node) {
+				node = parent[node] = parent[parent[node]];
+			}
+			return node;
+		};
+		const auto join = [&](std::size_t first, std::size_t second) { parent[root(first)] = root(second); };
+		for (const worldview::WallViewChunk& chunk : wallView.chunks) {
+			for (std::size_t corner = 0; corner + 2 < chunk.mesh.indices.size(); corner += 3) {
+				if (!sameColor(chunk.mesh.colors[chunk.mesh.indices[corner]], color)) {
+					continue;
+				}
+				const std::size_t triangle = parent.size();
+				parent.push_back(triangle);
+				for (std::size_t vertex = 0; vertex < 3; ++vertex) {
+					const Foundation::Vec2 point = chunk.mesh.vertices[chunk.mesh.indices[corner + vertex]];
+					const std::pair<std::int64_t, std::int64_t> key{std::llround(point.x * 1e5F), std::llround(point.y * 1e5F)};
+					const auto [found, added] = atPosition.try_emplace(key, triangle);
+					if (!added) {
+						join(triangle, found->second);
+					}
+				}
+			}
+		}
+		std::size_t pieces = 0;
+		for (std::size_t node = 0; node < parent.size(); ++node) {
+			pieces += root(node) == node ? 1 : 0;
+		}
+		return pieces;
+	}
 
-	// A cap ring thinner than the top stroke, as a clipped wedge's corner is, takes no top stroke: it would draw as a dot.
-	TEST(WallViewStroke, ThinCapRingTakesNoTopStroke) {
-		const std::vector<glm::vec2> corner{{0.0F, 0.0F}, {0.02F, 0.0F}, {0.0F, 0.02F}};
-		const std::vector<glm::vec2> cap{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 0.12F}, {0.0F, 0.12F}};
-		EXPECT_FALSE(worldview::capRingTakesTopStroke(corner, 0.025F));
-		EXPECT_TRUE(worldview::capRingTakesTopStroke(cap, 0.025F));
+	// Two Heavy walls from one vertex at 20 degrees clip into one cap a wall and a leftover corner of the wedge, 89 square
+	// mm: the two caps take the top stroke, the corner (which a stroke would draw as a dot) does not.
+	TEST_F(WallViewTest, ClippedCornersTakeNoTopStroke) {
+		const Foundation::Color topColor{0.0F, 1.0F, 0.0F, 1.0F};
+		config.outlineTopColor = topColor;
+		// Nothing held, so the insets are the tapers themselves.
+		config.walls.faceMinimumPixels = 0.5F;
+		const double radians = 20.0 * std::numbers::pi / 180.0;
+		wall({0, 0}, {3000, 0}, "Heavy");
+		wall({0, 0}, {std::llround(3000.0 * std::cos(radians)), std::llround(3000.0 * std::sin(radians))}, "Heavy");
+		const worldview::WallView wallView = view();
+		ASSERT_TRUE(wallView.error.empty()) << wallView.error;
+		EXPECT_EQ(piecesIn(wallView, topColor), 2U);
+	}
+
+	// Whatever the tuning, an ordinary wall's cap keeps its top stroke: here a Standard wall at the widest taper, whose cap
+	// is 0.02 m wide, under a 0.2 m top stroke.
+	TEST_F(WallViewTest, CapKeepsItsTopStrokeAtAnyTuning) {
+		const Foundation::Color topColor{0.0F, 1.0F, 0.0F, 1.0F};
+		config.outlineTopColor = topColor;
+		config.walls.taperFraction = 0.45F;
+		config.outlineTopWidthMeters = 0.2F;
+		wall({0, 0}, {4000, 0});
+		const worldview::WallView wallView = view();
+		ASSERT_TRUE(wallView.error.empty()) << wallView.error;
+		EXPECT_EQ(piecesIn(wallView, topColor), 1U);
 	}
 
 } // namespace

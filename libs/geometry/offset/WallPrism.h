@@ -29,6 +29,10 @@ namespace geometry {
 		std::vector<InsetLoop> loops;
 		/// The cap on the ground, filled by the nonzero rule.
 		std::vector<Ring> cap;
+		/// Per cap ring, 1 where it is a corner of a clipped wedge that no face reached and that shares no area with the
+		/// cap rings' positive fill: the clip's leftover, a sliver the view fills but gives no top stroke, which would
+		/// draw it as a dot. A corner joined to a cap is part of that cap.
+		std::vector<std::uint8_t> capCorners;
 		/// Per loop, per edge, its face on the ground, each filled by the nonzero rule: one ring, none where the
 		/// face has no area, or, where the outline was clipped, its pieces that no piece before it took (none for an
 		/// edge with no inset).

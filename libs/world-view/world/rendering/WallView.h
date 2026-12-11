@@ -9,7 +9,6 @@
 #include <assets/ViewConfig.h>
 #include <construction/WallShape.h>
 
-#include <glm/vec2.hpp>
 #include <graphics/Color.h>
 #include <vector/Types.h>
 
@@ -25,10 +24,6 @@ namespace worldview {
 	/// Screen metres a metre of wall height rises in a look: walls shortLift or heightRatio, the one place either is
 	/// read for walls.
 	[[nodiscard]] float wallLiftFor(WallLook look, const assets::ViewConfig& config);
-
-	/// Whether a cap ring takes the top stroke: not when it is thinner (twice its area over its perimeter) than the
-	/// stroke, as the corner of a clipped wedge at a sharp join is, which a stroke would draw as a dot (section 5.3).
-	[[nodiscard]] bool capRingTakesTopStroke(const std::vector<glm::vec2>& ring, float strokeWidthMeters);
 
 	/// An opening drawn over its wall, in step with the shape's notches.
 	struct WallOpeningLook {

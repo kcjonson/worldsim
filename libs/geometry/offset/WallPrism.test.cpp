@@ -242,6 +242,10 @@ namespace {
 		};
 		const auto inside = [&](const Ring& ring) { return std::all_of(ring.begin(), ring.end(), nearOrInside); };
 		EXPECT_FALSE(inset.cap.empty()) << label;
+		ASSERT_EQ(inset.capCorners.size(), inset.cap.size()) << label;
+		if (!inset.clipped) {
+			EXPECT_TRUE(std::ranges::none_of(inset.capCorners, [](std::uint8_t corner) { return corner != 0; })) << label;
+		}
 		for (const Ring& cap : inset.cap) {
 			EXPECT_TRUE(isSimple(cap).pass) << label << describe(prism);
 			EXPECT_NE(signedAreaDoubled(cap).sign(), 0) << label << describe(prism);
@@ -381,21 +385,14 @@ TEST(InsetOutline, TwentyDegreeCornerAtAVertex) {
 			capAreas.push_back(signedAreaDoubled(cap).toDouble() / 2.0);
 		}
 		std::sort(capAreas.rbegin(), capAreas.rend());
-		// Beyond the two, the cap holds the corners of the wedge no face's positive part reached. Each is thinner (twice its
-		// area over its perimeter) than the 25 mm top stroke, so the view gives it no top stroke (capRingTakesTopStroke).
-		ASSERT_GE(capAreas.size(), 2U) << degrees;
+		// Beyond the two, the cap holds the corners of the wedge no face's positive part reached, flagged as corners
+		// (the view gives them no top stroke); the two caps are not.
+		ASSERT_GE(capAreas.size(), 3U) << degrees;
 		EXPECT_GT(capAreas[1], 280000.0) << degrees;
-		for (const Ring& cap : prism.inset.cap) {
-			const double doubled = std::abs(signedAreaDoubled(cap).toDouble());
-			if (doubled / 2.0 >= capAreas[1]) {
-				continue;
-			}
-			double perimeter = 0.0;
-			for (std::size_t index = 0; index < cap.size(); ++index) {
-				const Vec2i64 along = cap[(index + 1) % cap.size()] - cap[index];
-				perimeter += std::hypot(static_cast<double>(along.x), static_cast<double>(along.y));
-			}
-			EXPECT_LT(doubled / perimeter, 25.0) << degrees << ": a corner " << doubled / 2.0 << " square mm";
+		ASSERT_EQ(prism.inset.capCorners.size(), prism.inset.cap.size()) << degrees;
+		for (std::size_t index = 0; index < prism.inset.cap.size(); ++index) {
+			const double area = signedAreaDoubled(prism.inset.cap[index]).toDouble() / 2.0;
+			EXPECT_EQ(prism.inset.capCorners[index] != 0, area < capAreas[1]) << degrees << ": a ring of " << area << " square mm";
 		}
 	}
 }

@@ -203,6 +203,7 @@ namespace geometry {
 		outline.faces.resize(outline.loops.size());
 		if (!outline.clipped) {
 			outline.cap = std::move(caps);
+			outline.capCorners.assign(outline.cap.size(), 0);
 			for (std::size_t loopIndex = 0; loopIndex < outline.loops.size(); ++loopIndex) {
 				const InsetLoop& loop = outline.loops[loopIndex];
 				for (std::size_t edge = 0; edge < loop.base.size(); ++edge) {
@@ -269,7 +270,18 @@ namespace geometry {
 				outline.faces[loopIndex].push_back(std::move(pieces));
 			}
 		}
-		outline.cap = ringsOf(regionOfFills({footprint}, faceGroups, FillRule::Positive));
+		// A piece of the cap sharing no area with the clipped cap is a corner of the wedge that no face reached.
+		for (RegionPolygon& piece : regionOfFills({footprint}, faceGroups, FillRule::Positive)) {
+			std::vector<Ring> rings{std::move(piece.outer)};
+			for (Ring& hole : piece.holes) {
+				rings.push_back(std::move(hole));
+			}
+			const bool corner = regionOfFills({rings, clippedCap}, {}, FillRule::Positive).empty();
+			for (Ring& ring : rings) {
+				outline.cap.push_back(std::move(ring));
+				outline.capCorners.push_back(corner ? 1 : 0);
+			}
+		}
 		return outline;
 	}
 
