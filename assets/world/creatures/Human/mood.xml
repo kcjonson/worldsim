@@ -22,14 +22,13 @@
     <Band name="Collapsing" from="0"/>
   </Bands>
 
-  <!-- Episodes: the roll, the cooldown, personality's slide of the curve, relief, and affinity. A colonist rolls once
-       a game hour on his own clock, at a chance of ((below - mood + shift) / span)^exponent x maxChance, at most
-       maxChance. Nothing rolls without a low-mood behavior (a <lowMood> entry under assets/config/behaviors).
+  <!-- Episodes: the roll, personality's slide of the curve, relief, and affinity. A colonist rolls once a game hour on
+       his own clock, at a chance of ((below - mood + shift) / span)^exponent x maxChance, at most maxChance. The
+       cooldown after an episode is its behavior's own (<lowMood cooldownHours>). Nothing rolls without a low-mood
+       behavior (a <lowMood> entry under assets/config/behaviors).
        See mood.md (The episode cycle, Affinity) and queries-and-chains.md (Low-mood behaviors). -->
   <Episodes>
     <Roll below="45" span="40" exponent="2" maxChance="0.3"/>
-    <!-- From the end of an episode to the next roll. -->
-    <Cooldown gameHours="4"/>
     <!-- A picked episode an action that cannot be interrupted holds off is over if it has not started by then. -->
     <Start withinGameHours="1"/>
     <!-- Each row slides the curve up (more episodes) by its points; the sum is held within most either way. An
@@ -44,9 +43,11 @@
       <Medium mood="8" gameHours="12"/>
       <Large mood="15" gameHours="24"/>
     </Relief>
-    <!-- Each affinity starts at start (with the behavior's own <affinity> nudges), rises by rise when its behavior is
-         picked, to at most most, and every other drifts back toward start by driftPerGameHour. -->
-    <Affinity start="1" rise="0.15" most="3" driftPerGameHour="0.01"/>
+    <!-- A colonist's baseline affinity for a behavior is start with the behavior's own <affinity> shifts, read from his
+         attributes and traits: an attribute row its own add, a trait row traitShift. The shifts add, and a baseline
+         is held at baselineMost. An affinity rises by rise when its behavior is picked, to at most most, and every
+         other drifts back toward its baseline by driftPerGameHour. -->
+    <Affinity start="1" rise="0.15" most="3" driftPerGameHour="0.01" traitShift="0.5" baselineMost="1.5"/>
     <!-- What the player is told, beside the colonist's name, when he would take direct control of one in an episode. -->
     <Refusal text="Needs a moment before taking orders"/>
   </Episodes>

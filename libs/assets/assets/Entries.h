@@ -405,10 +405,16 @@ namespace assets {
 
 	enum class Relief : uint8_t { None, Small, Medium, Large };
 
-	/// An `<affinity>` row: a colonist for whom `when` holds as he is first seen by the roll starts with `add` more
-	/// affinity for the behavior (mood.md, Affinity: nudged at creation by attributes and traits).
-	struct AffinityRow {
-		std::string when;
+	/// An `<affinity>` row: a shift of a colonist's baseline affinity for the behavior, which lasts as long as the
+	/// attribute or trait it reads does, since the baseline is worked out from them whenever the affinity is read (mood.md,
+	/// Affinity). An attribute row (`attribute` given) shifts by none at `from` and on its far side, by `add` at `to` and
+	/// beyond, and linearly between; a trait row (`trait` given) by the tuning's fixed trait shift while he has the trait
+	/// (`<Episodes>` `<Affinity traitShift>`), so `add` is the attribute row's alone.
+	struct AffinityShift {
+		std::string attribute;
+		std::string trait;
+		float		from = 0.0F;
+		float		to = 0.0F;
 		float		add = 0.0F;
 	};
 
@@ -422,6 +428,8 @@ namespace assets {
 		/// None, both ramp attributes left out: full at every mood (mood.md's "Ramp: any").
 		std::optional<LowMoodRamp>				  ramp;
 		float									  base = 0.0F;
+		/// `cooldownHours`: game hours from the end of one of its episodes, by any path, to his next roll.
+		float									  cooldownHours = 0.0F;
 		std::optional<EntryReference<QueryEntry>> target;
 		std::vector<WeightRow>					  weights;
 		/// The `<requires when>` rows, each a condition as written.
@@ -436,7 +444,7 @@ namespace assets {
 		Relief relief = Relief::None;
 		/// The thought type a finished run's relief is given as, its size and hours the relief table's; empty for none.
 		std::string reliefThought;
-		std::vector<AffinityRow> affinities;
+		std::vector<AffinityShift> affinities;
 	};
 
 	struct BehaviorEntry {

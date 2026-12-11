@@ -61,21 +61,24 @@ namespace assets {
 		float gameHours = 0.0F;
 	};
 
-	/// How a colonist's affinity for a low-mood behavior moves: each starts at `start` (before the behavior's own nudges),
-	/// rises by `rise` when the behavior is picked, to at most `most`, and every other drifts back toward `start` by
+	/// How a colonist's affinity for a low-mood behavior moves: his baseline is `start` with the behavior's own
+	/// `<affinity>` shifts (an attribute row its own `add`, a trait row `traitShift`), held at `baselineMost`; the behavior
+	/// rises by `rise` when it is picked, to at most `most` in all, and every other drifts back toward its baseline by
 	/// `driftPerGameHour`.
 	struct EpisodeAffinity {
 		float start = 0.0F;
 		float rise = 0.0F;
 		float most = 0.0F;
 		float driftPerGameHour = 0.0F;
+		float traitShift = 0.0F;
+		float baselineMost = 0.0F;
 	};
 
-	/// A creature's mood episodes: the roll, the cooldown after one, personality's slide of the curve, the relief sizes,
-	/// and how affinities move. See /docs/design/game-systems/colonists/mood.md (The episode cycle).
+	/// A creature's mood episodes: the roll, personality's slide of the curve, the relief sizes, and how affinities move;
+	/// the cooldown after an episode is each behavior's own. See /docs/design/game-systems/colonists/mood.md (The episode
+	/// cycle).
 	struct MoodEpisodes {
 		EpisodeRoll roll;
-		float		cooldownGameHours = 0.0F;
 		/// A picked episode that has not started this many game hours after the pick (held off by an action that cannot be
 		/// interrupted) is over.
 		float		 startWithinGameHours = 0.0F;

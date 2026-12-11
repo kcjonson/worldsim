@@ -132,7 +132,10 @@ namespace {
 				ADD_FAILURE() << error;
 			}
 			names = ecs::testing::LibraryNames::of(ecs::testing::shippedEntries(), {"bottled_up", "slept_on_ground"});
-			names.lowMoodBehaviors = {{.id = "human/hold_it_together", .index = kHoldItTogether}, {.id = "human/hoard", .index = kHoard}};
+			names.lowMoodBehaviors = {
+				{.id = "human/hold_it_together", .index = kHoldItTogether, .shifts = {{.attribute = "sanity", .from = 10.0F, .to = 20.0F, .add = 0.5F}}},
+				{.id = "human/hoard", .index = kHoard, .shifts = {{.trait = "volatile"}}},
+			};
 			for (const std::string& error : buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), names.names())) {
 				ADD_FAILURE() << error;
 			}
@@ -251,13 +254,18 @@ TEST_F(SimTermsTest, TheMoodTermsReadTheCauseTheTendenciesAndTheColony) {
 	EXPECT_EQ(evaluate("mood_cause is slept_on_ground"), Truth::True);
 	EXPECT_EQ(evaluate("mood_cause is hunger"), Truth::False);
 
-	EXPECT_EQ(evaluate("affinity(human/hoard) > 0"), Truth::Unknown) << "before the roll first sees him";
+	ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(ecs::testing::repoHuman(), "mood.xml"));
+	EXPECT_EQ(evaluate("affinity(human/hoard) == 1.5"), Truth::True) << "before the roll first sees him, his baseline";
+	EXPECT_EQ(evaluate("in_a_row(human/hoard) == 0"), Truth::Unknown);
 	EXPECT_EQ(evaluate("time_below(12, 1)"), Truth::Unknown);
 	ecs::MoodTendencies& tendencies = world.addComponent<ecs::MoodTendencies>(colonist);
-	tendencies.affinities = {{.behavior = {kHoldItTogether}, .affinity = 1.3F}, {.behavior = {kHoard}, .affinity = 2.0F}};
+	tendencies.affinities = {{.behavior = {kHoldItTogether}, .learned = 0.1F}, {.behavior = {kHoard}, .learned = 0.5F}};
 	tendencies.lastPicked = {kHoldItTogether};
 	tendencies.inARow = 3;
-	EXPECT_EQ(evaluate("affinity(human/hoard) >= 2 and affinity(human/hold_it_together) < 1.5"), Truth::True);
+	// Sanity 17 is 0.7 of the way from 10 to 20, a 0.35 shift; Volatile the tuning's 0.5: his baselines with what he learned.
+	EXPECT_EQ(evaluate("affinity(human/hoard) == 2 and affinity(human/hold_it_together) > 1.44 and affinity(human/hold_it_together) < 1.46"), Truth::True);
+	world.getComponent<ecs::Traits>(colonist)->ids = {"night_owl"};
+	EXPECT_EQ(evaluate("affinity(human/hoard) == 1.5"), Truth::True) << "a trait gone takes its shift with it";
 	EXPECT_EQ(evaluate("in_a_row(human/hold_it_together) == 3 and in_a_row(human/hoard) == 0"), Truth::True);
 
 	tendencies.lastAtOrAbove.fill(time.simulationSeconds());
@@ -266,7 +274,6 @@ TEST_F(SimTermsTest, TheMoodTermsReadTheCauseTheTendenciesAndTheColony) {
 	EXPECT_EQ(evaluate("time_below(12, 49)"), Truth::False) << "under 12 for 48 game hours, not 49";
 	EXPECT_EQ(evaluate("time_below(9, 1)"), Truth::False) << "mood is not under 9";
 
-	ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(ecs::testing::repoHuman(), "mood.xml"));
 	world.registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get());
 	const ecs::EntityID stranger = world.createEntity();
 	world.addComponent<ecs::NeedsComponent>(stranger, ecs::testing::shippedNeeds());

@@ -567,12 +567,12 @@ namespace ecs {
 			// the colonist otherwise stands and waits. Only the decision is suppressed -- off-mesh recovery and repath still run, and VisionSystem is independent, so
 			// discovery keeps working.
 			// The episode roll keeps its own clock, so it runs whether or not he decides in this update; a hit asks for a
-			// decision at once. Without a clock no game hour ever passes.
-			const bool controlled = world->getComponent<PlayerControlled>(entity) != nullptr;
+			// decision at once. Without a clock no game hour ever passes. A hit takes him from direct control, so whether he
+			// is controlled is read after it.
 			if (clock != nullptr) {
-				rollLowMood(entity, position, memory, task, now, controlled);
+				rollLowMood(entity, position, memory, task, now);
 			}
-			if (controlled) {
+			if (world->getComponent<PlayerControlled>(entity) != nullptr) {
 				task.timeSinceEvaluation = 0.0F;
 				continue;
 			}
