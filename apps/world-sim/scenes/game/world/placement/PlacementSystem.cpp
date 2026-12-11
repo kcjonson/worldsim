@@ -533,15 +533,22 @@ namespace world_sim {
 		return def != nullptr && def->parts != nullptr;
 	}
 
-	bool PlacementSystem::handleRelease() {
+	bool PlacementSystem::handleRelease(float screenX, float screenY, int viewportW, int viewportH, bool freeform) {
 		if (placementMode.state() != PlacementState::Placing) {
 			return false;
 		}
 
-		// The record can have moved since the last mouse move; refuse on what is seen now.
+		// The release position goes through the same move evaluation, so a press, drag and release inside one frame still
+		// count as a turn; then the record can have moved since, so refuse on what is seen now.
+		handleMouseMove(screenX, screenY, viewportW, viewportH, freeform);
 		settleGhost(placementMode.ghostTurnQuanta());
+		const bool turnedByDrag = press.has_value() && press->turning;
 		press.reset();
 		lastMove.reset();
+		if (turnedByDrag) {
+			// The drag only turned the item; the turn stays and the ghost goes back to following the pointer.
+			return false;
+		}
 		if (placementMode.tryPlace()) {
 			// Successfully placed - update UI state
 			if (callbacks.onBuildMenuVisibility) {
