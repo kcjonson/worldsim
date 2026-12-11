@@ -543,6 +543,8 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<need> id must be letters, digits, and underscores, got \"thirst!\""},
 		{R"(<need id="thirst" label="Thirst" seek="50" urgent="25" critical="10"><drains perGameMinute="0.1"/><setBy provider="thermal_comfort"/></need>)",
 		 "<need id=\"thirst\"> has more than one of <drains> and <setBy>; a level moves in exactly one way"},
+		{R"(<need id="thirst" label="Thirst" seek="50" urgent="25" critical="10"><drains perGameMinute="0.1"><rate when="asleep" multiply="101"/></drains></need>)",
+		 "<need id=\"thirst\"> <drains> row 1 <rate> multiply must be a number from 0 to 100, got \"101\""},
 		{R"(<need id="thirst" label="Thirst" seek="50" urgent="25" critical="10"><setBy provider="weather"/></need>)",
 		 "<need id=\"thirst\"> <setBy> provider must be one of thermal_comfort, got \"weather\""},
 		{R"(<need id="thirst" label="Thirst" seek="50" urgent="25" critical="10"><drains perGameMinute="0.1"/><satisfiedBy when="x"/></need>)",

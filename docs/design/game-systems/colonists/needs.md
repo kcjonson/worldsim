@@ -53,7 +53,7 @@ Clean vs dirty water affects health. **Drinking accelerates bladder need** (biol
 | Failure Effect | Collapse where standing |
 | Fulfilled By | Sleeping (Sleepable capability) |
 
-Sleep quality affects recovery rate. Better sleeping spots = faster recovery + mood bonus.
+A sleep lasts 8 game hours, and his Energy rises steadily through it: a full night adds 100 times the place's sleep quality, so a night on a Straw Bed restores 70, on a Sleeping Spot 55, and on the ground 50. Woken early, he keeps what he has slept so far. While he sleeps his Energy doesn't otherwise fall, his other needs fall at half speed, and he doesn't get bored. Better sleeping spots = more recovery + mood bonus.
 
 ### Bladder / Poop
 
@@ -101,7 +101,7 @@ A colonist washes at water the way it drinks: below the seek threshold it walks 
 | Failure Effect | Work efficiency drops, mood penalty |
 | Fulfilled By | Enjoying nature, which takes a long time for a little gain and keeps what it gained when cut short |
 
-Drains at a steady rate, whatever the colonist is doing, and only enjoying nature restores it. Below the seek threshold a colonist walks to a spot within 30 m and enjoys nature there for up to two game hours, gaining 5% an hour as it goes, ahead of opportunistic work.
+Drains at a steady rate while the colonist is awake, and not at all while he sleeps; only enjoying nature restores it. Below the seek threshold a colonist walks to a spot within 30 m and enjoys nature there for up to two game hours, gaining 5% an hour as it goes, ahead of opportunistic work.
 
 ### Temperature
 

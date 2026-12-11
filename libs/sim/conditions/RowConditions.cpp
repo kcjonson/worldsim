@@ -140,7 +140,7 @@ namespace conditions {
 
 	bool RowConditions::compiledFrom(const assets::EntryLibrary& library) const {
 		if (queryRows.size() != library.queries.size() || idleRows.size() != library.behaviors.size() ||
-			satisfiedByRows.size() != library.creatures.size()) {
+			satisfiedByRows.size() != library.creatures.size() || rateRows.size() != library.creatures.size()) {
 			return false;
 		}
 		for (std::size_t query = 0; query < library.queries.size(); ++query) {
@@ -179,11 +179,12 @@ namespace conditions {
 		}
 		for (std::size_t creature = 0; creature < library.creatures.size(); ++creature) {
 			const std::vector<assets::CreatureNeed>& needs = library.creatures[creature].needs;
-			if (satisfiedByRows[creature].size() != needs.size()) {
+			if (satisfiedByRows[creature].size() != needs.size() || rateRows[creature].size() != needs.size()) {
 				return false;
 			}
 			for (std::size_t need = 0; need < needs.size(); ++need) {
-				if (!conditionsWhereWritten(satisfiedByRows[creature][need], needs[need].satisfiedBy)) {
+				if (!conditionsWhereWritten(satisfiedByRows[creature][need], needs[need].satisfiedBy) ||
+					!everyRow(rateRows[creature][need], needs[need].move.rates.size())) {
 					return false;
 				}
 			}
@@ -348,14 +349,31 @@ namespace conditions {
 			compileLowMood(behavior, entry);
 		}
 
+		const auto rates = [&](const assets::NeedMove& move, const std::string& need) {
+			RowConditions::Rows rows;
+			for (std::size_t row = 0; row < move.rates.size(); ++row) {
+				rows.push_back(compile(move.rates[row].when, [&] { return need + " <drains> " + rowLabel(row, "rate"); }, false));
+			}
+			return rows;
+		};
+		const auto sameRates = [](const assets::NeedMove& one, const assets::NeedMove& other) {
+			return std::ranges::equal(one.rates, other.rates, [](const assets::RateRow& first, const assets::RateRow& second) {
+				return first.when == second.when && first.multiply == second.multiply;
+			});
+		};
+
 		// A behavior's need is parsed once, so its fault is one error however many creatures include the behavior; a
-		// creature's need a behavior brings has that need's rows.
+		// creature's need a behavior brings has that need's rows, and its rate rows unless the creature's own <drains>
+		// replaces them.
 		std::vector<RowConditions::Rows> behaviorNeeds;
+		std::vector<RowConditions::Rows> behaviorRates;
 		for (const assets::NeedEntry& need : library.needs) {
 			behaviorNeeds.push_back(satisfiedBy(need.satisfiedBy, need.file + ": " + needLabel(library, need.id)));
+			behaviorRates.push_back(rates(need.move, need.file + ": " + needLabel(library, need.id)));
 		}
 		for (const assets::CreatureEntry& creature : library.creatures) {
 			std::vector<RowConditions::Rows> needs;
+			std::vector<RowConditions::Rows> needRates;
 			for (const assets::CreatureNeed& need : creature.needs) {
 				const auto brought =
 					need.behavior.valid()
@@ -369,8 +387,14 @@ namespace conditions {
 						? behaviorNeeds[static_cast<std::size_t>(brought - library.needs.begin())]
 						: satisfiedBy(need.satisfiedBy, creature.file + ": <creature> " + needLabel(library, need.id))
 				);
+				const bool keepsBehaviorRates = brought != library.needs.end() && sameRates(brought->move, need.move);
+				needRates.push_back(
+					keepsBehaviorRates ? behaviorRates[static_cast<std::size_t>(brought - library.needs.begin())]
+									   : rates(need.move, creature.file + ": <creature> " + needLabel(library, need.id))
+				);
 			}
 			conditions.satisfiedByRows.push_back(std::move(needs));
+			conditions.rateRows.push_back(std::move(needRates));
 		}
 		return load;
 	}

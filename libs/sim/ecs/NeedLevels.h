@@ -37,6 +37,9 @@ namespace ecs {
 
 	/// A creature's needs in its order, and the slot of each need type it has. Shared by every creature of the kind.
 	struct NeedList {
+		/// The creature's definition name, which a system holding a library finds the creature's entry by (NeedsDecaySystem
+		/// its needs' rate rows).
+		std::string			   creature;
 		std::vector<NeedLevel> needs;
 		/// Each need type's slot in `needs`; kNoNeedSlot for one the creature lacks.
 		std::array<uint8_t, kNeedTypeCount> typeSlots{};
@@ -47,8 +50,8 @@ namespace ecs {
 		using Thresholds = NeedThresholds;
 
 		/// Replaces the list with that of `library`'s creature `creatureName`. Returns every error, each naming the
-		/// creature: no creature of that name, more needs than a creature holds (kNeedCapacity), and a need's drain
-		/// with <rate> rows. Nothing is kept when there are errors.
+		/// creature: no creature of that name, and more needs than a creature holds (kNeedCapacity). Nothing is kept when
+		/// there are errors. A drain's <rate> rows are the decay's (NeedsDecaySystem::setRates), not the list's.
 		std::vector<std::string> load(const assets::EntryLibrary& library, std::string_view creatureName);
 
 		/// True once a load had no errors; a colonist's needs are built only from loaded levels.
