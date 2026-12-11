@@ -19,7 +19,7 @@ Wrote [Game clock](../../design/features/game-clock.md) for WOR-747 (Spec: game 
 | Year and seasons | From the planet model; a planet may have no seasons |
 | Night | Auto-speed to 10x while every colonist sleeps, on by default |
 
-The clock face counts from local midnight rather than dawn: the question offered "hours since dawn", but dawn moves through the year and is absent in a polar summer, and a midnight zero keeps noon at half the day.
+The clock face counts from local midnight rather than dawn: the question offered "hours since dawn", but dawn moves through the year and is absent in a polar summer, and a midnight zero keeps noon at half the day. Kevin confirmed midnight.
 
 ### Prior art
 
