@@ -374,10 +374,6 @@ namespace world_sim {
 		colonistDetailsDialog->close();
 	}
 
-	bool GameUI::isColonistDetailsVisible() const {
-		return colonistDetailsDialog->isOpen();
-	}
-
 	void GameUI::showCraftingDialog(ecs::EntityID stationId, const std::string& stationDefName) {
 		craftingDialog->open(*root.get(), stationId, stationDefName);
 	}
@@ -408,10 +404,6 @@ namespace world_sim {
 
 	bool GameUI::isPauseMenuVisible() const {
 		return pauseMenuDialog->isOpen();
-	}
-
-	bool GameUI::isGlobalTaskListExpanded() const {
-		return globalTaskList.get()->isExpanded();
 	}
 
 } // namespace world_sim
