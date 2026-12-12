@@ -304,6 +304,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 30 | Cut a built foundation | [scenarios/30-cut-a-built-foundation.md](./scenarios/30-cut-a-built-foundation.md) |
 | 31 | Wall look | [scenarios/31-wall-look.md](./scenarios/31-wall-look.md) |
 | 32 | Low mood | [scenarios/32-low-mood.md](./scenarios/32-low-mood.md) |
+| 33 | A Storage Box takes every category it holds | [scenarios/33-storage-box-takes-every-category.md](./scenarios/33-storage-box-takes-every-category.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 

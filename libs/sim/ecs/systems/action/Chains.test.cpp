@@ -4775,7 +4775,7 @@ namespace ecs::test {
 		goal.destinationEntity = container;
 		goal.destinationPosition = {30.0F, 0.0F};
 		goal.acceptedDefNameIds = {id("Flint"), id("Flint")};
-		goal.acceptedCategory = assets::ItemCategory::RawMaterial;
+		goal.acceptedCategories = {assets::ItemCategory::RawMaterial};
 		const uint64_t stock = GoalTaskRegistry::Get().createGoal(std::move(goal));
 		pileAt(colonist, {3.0F, 0.0F}, "Flint", 2, 2);
 		pileAt(colonist, {5.0F, 0.0F}, "Shale", 2, 2);
