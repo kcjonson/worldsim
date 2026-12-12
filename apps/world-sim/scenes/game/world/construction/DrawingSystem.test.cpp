@@ -2243,6 +2243,197 @@ TEST_F(DrawingCutTest, CancellingARemovalLeavesTheWholeFloorToItsOwnTeardown) {
 	EXPECT_EQ(orders, 0U);
 }
 
+namespace {
+
+	// The 8 m built floor with two built walls the notch x 4..8, y 0..4 takes, one in it and one across its top edge with
+	// a built door, and a built wall the player ordered down before the cut; the cut placed, and a construction pass run,
+	// so the door on the wall coming down is marked too.
+	class DrawingRemovalCancelTest : public DrawingCutTest {
+	  protected:
+		void SetUp() override {
+			DrawingCutTest::SetUp();
+			target = builtSite();
+			inCut = builtWall({5.0F, 1.0F}, {7.0F, 1.0F});
+			straddling = builtWall({5.0F, 4.05F}, {7.5F, 4.05F});
+			door = drawing->devCommitOpening(straddling, 0.5F, "Door", true);
+			ASSERT_NE(door, construction::kInvalidOpening);
+			playerOrdered = builtWall({5.0F, 2.5F}, {7.0F, 2.5F});
+			blueprintOf(drawing->world().getSegment(playerOrdered)->entity).demolishing = true;
+
+			const auto outcome = drawing->applyModify(target, {{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}, true);
+			ASSERT_TRUE(outcome.ok) << outcome.reason;
+			removal = outcome.removal;
+			order = outcome.entity;
+			runConstruction(30);
+			ASSERT_TRUE(demolishing(wallEntity(inCut)));
+			ASSERT_TRUE(demolishing(wallEntity(straddling)));
+			ASSERT_TRUE(demolishing(openingEntity(door))) << "the door on a wall coming down follows it";
+		}
+
+		construction::SegmentId builtWall(glm::vec2 from, glm::vec2 to) {
+			EXPECT_EQ(drawing->devCommitWalls({{from.x, from.y}, {to.x, to.y}}, "Wood", "Standard", target, true).committed, 1);
+			return drawing->world().segments().back().id;
+		}
+
+		ecs::StructureBlueprint& blueprintOf(ecs::EntityID entity) { return *seen.world.getComponent<ecs::StructureBlueprint>(entity); }
+		[[nodiscard]] ecs::EntityID wallEntity(construction::SegmentId id) const { return drawing->world().getSegment(id)->entity; }
+		[[nodiscard]] ecs::EntityID openingEntity(construction::OpeningId id) const { return drawing->world().getOpening(id)->entity; }
+		bool demolishing(ecs::EntityID entity) { return blueprintOf(entity).demolishing; }
+		[[nodiscard]] static const ecs::GoalTask* goalOn(ecs::EntityID entity) {
+			return ecs::GoalTaskRegistry::Get().getGoalByDestination(entity);
+		}
+
+		construction::FoundationId target = construction::kInvalidFoundation;
+		construction::SegmentId	   inCut = construction::kInvalidSegment;
+		construction::SegmentId	   straddling = construction::kInvalidSegment;
+		construction::SegmentId	   playerOrdered = construction::kInvalidSegment;
+		construction::OpeningId	   door = construction::kInvalidOpening;
+		construction::RemovalId	   removal = construction::kInvalidRemoval;
+		ecs::EntityID			   order = ecs::kInvalidEntity;
+	};
+
+} // namespace
+
+// The removal records what it ordered down, and only that: the wall the player ordered down before the cut is not its.
+TEST_F(DrawingRemovalCancelTest, ARemovalRecordsTheOrdersItGaveAndNoOther) {
+	const construction::FloorRemoval* record = drawing->world().getRemoval(removal);
+	ASSERT_NE(record, nullptr);
+	EXPECT_EQ(record->wallsOrderedDown, (std::vector<construction::SegmentId>{inCut, straddling}));
+	EXPECT_EQ(record->openingsOrderedDown, (std::vector<construction::OpeningId>{door}));
+}
+
+// Cancelled before anyone started on a wall: every wall and opening it ordered down stays as it was, built with no
+// order and no goal, through later construction passes; the order and its record are gone with nothing dropped; the
+// floor takes a Modify again, and a wall on the part.
+TEST_F(DrawingRemovalCancelTest, CancelledBeforeAnyWallWorkEveryWallAndOpeningStaysAsItWas) {
+	const float wallWork = blueprintOf(wallEntity(inCut)).workTotal;
+	EXPECT_EQ(drawing->cancelRemoval(target), order);
+	runConstruction(60);
+
+	for (const ecs::EntityID entity : {wallEntity(inCut), wallEntity(straddling), openingEntity(door)}) {
+		const ecs::StructureBlueprint& kept = blueprintOf(entity);
+		EXPECT_FALSE(kept.demolishing);
+		EXPECT_FALSE(kept.teardownBegun);
+		EXPECT_EQ(kept.phase, ecs::StructureBlueprint::BuildPhase::Complete);
+		EXPECT_EQ(goalOn(entity), nullptr) << "no teardown offered";
+	}
+	EXPECT_EQ(blueprintOf(wallEntity(inCut)).workDone, wallWork) << "no work undone";
+	EXPECT_TRUE(construction::isBuilt(*drawing->world().getSegment(inCut)));
+	EXPECT_EQ(drawing->world().getOpening(door)->state, construction::FoundationState::Built);
+
+	EXPECT_EQ(drawing->world().getRemoval(removal), nullptr);
+	EXPECT_EQ(drawing->world().pendingRemovalOf(target), construction::kInvalidRemoval);
+	EXPECT_EQ(goalOn(order), nullptr);
+	EXPECT_TRUE(drops.empty()) << "nothing refunded, nothing dropped";
+	EXPECT_EQ(siteOf(target).required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", requiredFor(64.0F)}}));
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+
+	const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), drawing->world());
+	EXPECT_TRUE(validator.validateModifyTarget(target, true, drawing->foundationBlueprint(target)).ok()) << "Modify is offered again";
+	EXPECT_EQ(drawing->world().removalAt(geometry::quantize({6.0F, 3.5F})), construction::kInvalidRemoval)
+		<< "nothing reads the part as being removed: items stand on it again";
+	EXPECT_EQ(drawing->devCommitWalls({{5.0F, 3.3F}, {7.0F, 3.3F}}, "Wood", "Standard", target, false).committed, 1)
+		<< "a wall goes on the part again";
+}
+
+// A wall the player ordered down himself stays ordered through the cancel, whether he ordered it before the cut or after
+// (his Demolish releases it from the removal's record).
+TEST_F(DrawingRemovalCancelTest, AWallThePlayerOrderedDownStaysOrdered) {
+	drawing->world().releaseWallFromRemovalOrders(straddling);
+	drawing->world().releaseOpeningFromRemovalOrders(door);
+	drawing->cancelRemoval(target);
+	runConstruction(30);
+	EXPECT_TRUE(demolishing(wallEntity(playerOrdered)));
+	EXPECT_NE(goalOn(wallEntity(playerOrdered)), nullptr);
+	EXPECT_TRUE(demolishing(wallEntity(straddling)));
+	EXPECT_TRUE(demolishing(openingEntity(door)));
+	EXPECT_FALSE(demolishing(wallEntity(inCut))) << "the one still the removal's is withdrawn";
+}
+
+// One wall partly torn down and one untouched: the first keeps its order and comes down, the second stays built with
+// no order.
+TEST_F(DrawingRemovalCancelTest, AWallAlreadyComingDownFinishesAndAnUntouchedOneStays) {
+	ecs::StructureBlueprint& started = blueprintOf(wallEntity(inCut));
+	started.workDone = started.workTotal / 2.0F;
+	started.teardownBegun = true;
+
+	drawing->cancelRemoval(target);
+	runConstruction(30);
+	EXPECT_TRUE(demolishing(wallEntity(inCut)));
+	const ecs::GoalTask* teardown = goalOn(wallEntity(inCut));
+	ASSERT_NE(teardown, nullptr);
+	EXPECT_EQ(teardown->type, ecs::GoalType::Deconstruct);
+	EXPECT_EQ(teardown->status, ecs::GoalStatus::Available) << "nothing stands on it";
+	EXPECT_FALSE(demolishing(wallEntity(straddling)));
+	EXPECT_FALSE(demolishing(openingEntity(door)));
+
+	// Its last work done, the wall goes and leaves nothing behind it ordered.
+	blueprintOf(wallEntity(inCut)).workDone = 0.0F;
+	runConstruction(30);
+	EXPECT_EQ(drawing->world().getSegment(inCut), nullptr);
+	EXPECT_NE(drawing->world().getSegment(straddling), nullptr);
+}
+
+// A door already being taken out of a wall nobody has started on: the door finishes and the wall stays, whole where the
+// door was.
+TEST_F(DrawingRemovalCancelTest, ADoorAlreadyComingOutFinishesAndItsUntouchedWallStays) {
+	ecs::StructureBlueprint& doorway = blueprintOf(openingEntity(door));
+	doorway.workDone = doorway.workTotal / 2.0F;
+	doorway.teardownBegun = true;
+
+	drawing->cancelRemoval(target);
+	runConstruction(30);
+	EXPECT_TRUE(demolishing(openingEntity(door)));
+	ASSERT_NE(goalOn(openingEntity(door)), nullptr);
+	EXPECT_EQ(goalOn(openingEntity(door))->status, ecs::GoalStatus::Available);
+	EXPECT_FALSE(demolishing(wallEntity(straddling)));
+
+	blueprintOf(openingEntity(door)).workDone = 0.0F;
+	runConstruction(30);
+	EXPECT_EQ(drawing->world().getOpening(door), nullptr);
+	ASSERT_NE(drawing->world().getSegment(straddling), nullptr);
+	EXPECT_FALSE(demolishing(wallEntity(straddling)));
+	EXPECT_EQ(goalOn(wallEntity(straddling)), nullptr);
+}
+
+// The removal left to finish refunds its part once, the part's refund and the rest's summing to the whole floor's.
+TEST_F(DrawingRemovalCancelTest, ARemovalLeftToFinishRefundsItsPartOnce) {
+	ASSERT_TRUE(drawing->world().removeSegment(inCut));
+	ASSERT_TRUE(drawing->world().removeSegment(straddling));
+	ASSERT_TRUE(drawing->world().removeSegment(playerOrdered));
+	const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
+	const auto	whole = siteOf(target).salvage(refundPercent);
+	const auto	shown = siteOf(target).salvageOfPart(blueprintOf(order), refundPercent);
+	const auto	part = drawing->completeRemoval(removal);
+	ASSERT_TRUE(part.has_value());
+	EXPECT_EQ(*part, shown) << "the panel's Returns is what comes back";
+	EXPECT_FALSE(drawing->completeRemoval(removal).has_value());
+	ASSERT_EQ(part->size(), 1U);
+	EXPECT_EQ(part->front().second + siteOf(target).salvage(refundPercent).front().second, whole.front().second);
+}
+
+// A cut on a built floor with no construction callbacks wired: its cancel withdraws the orders and drops the record
+// without reaching for a callback.
+TEST_F(DrawingCloseTest, ARemovalCancelsWithNoConstructionCallbacks) {
+	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
+	ASSERT_TRUE(drawing->world().setEntity(target, seen.world.createEntity()));
+	seen.world.addComponent<ecs::StructureBlueprint>(
+		drawing->world().get(target)->entity,
+		ecs::StructureBlueprint{.phase = ecs::StructureBlueprint::BuildPhase::Complete, .required = {{"Wood", 40}}, .delivered = {{"Wood", 40}}}
+	);
+	ASSERT_EQ(drawing->devCommitWalls({{5.0F, 1.0F}, {7.0F, 1.0F}}, "Wood", "Standard", target, true).committed, 1);
+	const construction::SegmentId wall = drawing->world().segments().back().id;
+	const auto					  outcome = drawing->applyModify(target, {{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}, true);
+	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	auto& construction = seen.world.getSystem<ecs::ConstructionSystem>();
+	for (int frame = 0; frame < 60; ++frame) {
+		construction.update(0.016F);
+	}
+	EXPECT_EQ(drawing->cancelRemoval(target), outcome.entity);
+	EXPECT_FALSE(seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(wall)->entity)->demolishing);
+	EXPECT_TRUE(drawing->world().removals().empty());
+}
+
 // A wall drawn to end on the interior of a wall marked for demolition would split it, and the halves would come back
 // unmarked with all their work: the join is refused in the preview and at the click.
 TEST_F(DrawingCutTest, AWallJoiningAWallBeingDemolishedIsRefused) {

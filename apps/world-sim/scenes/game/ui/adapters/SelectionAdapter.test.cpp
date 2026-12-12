@@ -2,7 +2,10 @@
 
 #include "ColonistAdapter.h"
 
+#include "scenes/game/ui/models/EntityInfoModel.h"
+
 #include <assets/MoodConfig.h>
+#include <assets/RecipeRegistry.h>
 #include <ecs/World.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Mood.h>
@@ -108,6 +111,125 @@ namespace world_sim {
 		EXPECT_FALSE(offersModify(adaptFoundation(world, topology, {extension.id}, actions))) << "the extension's own panel";
 		world.getComponent<ecs::StructureBlueprint>(entity)->demolishing = true;
 		EXPECT_FALSE(offersModify(adaptFoundation(world, topology, {foundation.id}, actions))) << "built, being demolished";
+	}
+
+	namespace {
+
+		std::string textOf(const PanelContent& content, const std::string& label) {
+			for (const InfoSlot& slot : content.slots) {
+				if (const auto* text = std::get_if<TextSlot>(&slot); text != nullptr && text->label == label) {
+					return text->value;
+				}
+			}
+			return "(none)";
+		}
+
+		bool hasSlot(const PanelContent& content, const std::string& label) {
+			return std::any_of(content.slots.begin(), content.slots.end(), [&label](const InfoSlot& slot) {
+				const auto* bar = std::get_if<ProgressBarSlot>(&slot);
+				const auto* button = std::get_if<ActionButtonSlot>(&slot);
+				return (bar != nullptr && bar->label == label) || (button != nullptr && button->label == label);
+			});
+		}
+
+	} // namespace
+
+	// A floor removal's panel: the area, the foundation, what it waits on while walls and openings stand over the part, then
+	// "Removing floor" with its work bar; what comes back, the part's share of the floor's salvage; and Cancel until the
+	// floor's teardown begins. The foundation's own panel reads the removal the way it reads an extension, with no Modify.
+	TEST_F(SelectionAdapterTest, TheRemovalPanelReadsItsStateWhatComesBackAndCancelUntilTheFloorIsBeingTakenUp) {
+		construction::ConstructionWorld topology;
+		const auto floor = topology.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+		ASSERT_TRUE(floor.ok());
+		ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
+		const ecs::EntityID floorEntity = world.createEntity();
+		world.addComponent<ecs::StructureBlueprint>(
+			floorEntity,
+			ecs::StructureBlueprint{.phase = ecs::StructureBlueprint::BuildPhase::Complete, .required = {{"Wood", 40}}, .delivered = {{"Wood", 40}}}
+		);
+		topology.setEntity(floor.id, floorEntity);
+		const auto inPart = topology.commitSegment({5000, 1000}, {7000, 1000}, "Wood", "Standard", floor.id, topology.version());
+		const auto across = topology.commitSegment({5000, 3000}, {7000, 3000}, "Wood", "Standard", floor.id, topology.version());
+		ASSERT_TRUE(inPart.ok() && across.ok());
+		ASSERT_NE(topology.addOpening(across.id, 0.5F, "Door", "Wood"), construction::kInvalidOpening);
+		const auto removal = topology.commitRemoval(
+			floor.id, geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}},
+			geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {8000, 4000}, {8000, 8000}, {0, 8000}}
+		);
+		ASSERT_TRUE(removal.ok());
+		const ecs::EntityID orderEntity = world.createEntity();
+		world.addComponent<ecs::StructureBlueprint>(
+			orderEntity, ecs::StructureBlueprint{
+							 .phase = ecs::StructureBlueprint::BuildPhase::Complete,
+							 .demolishing = true,
+							 .required = {{"Wood", 10}},
+							 .delivered = {{"Wood", 10}},
+							 .workTotal = 20.0F,
+							 .workDone = 20.0F
+						 }
+		);
+		ASSERT_TRUE(topology.setRemovalEntity(removal.id, orderEntity));
+		const FloorRemovalSelection selection{removal.id};
+		const auto					cancel = [] {};
+
+		PanelContent panel = adaptFloorRemoval(world, topology, selection, cancel);
+		EXPECT_EQ(panel.title, "Wood Floor Removal");
+		EXPECT_EQ(textOf(panel, "Area"), "16.0 m\xC2\xB2");
+		EXPECT_EQ(textOf(panel, "From"), "Foundation #" + std::to_string(floor.id));
+		EXPECT_EQ(textOf(panel, "State"), "Waiting on walls (2 walls, 1 door left)");
+		EXPECT_FALSE(hasSlot(panel, "Work")) << "no work bar while it waits";
+		EXPECT_EQ(textOf(panel, "Returns"), "5 Wood") << "half the 40 is 20, half the 30 left is 15";
+		EXPECT_TRUE(hasSlot(panel, "Cancel"));
+		EXPECT_FALSE(hasSlot(adaptFloorRemoval(world, topology, selection), "Cancel")) << "no callback, no button";
+
+		const FoundationActions actions{.onModify = [] {}};
+		PanelContent			floorPanel = adaptFoundation(world, topology, {floor.id}, actions);
+		EXPECT_EQ(textOf(floorPanel, "Removal"), "16.0 m\xC2\xB2 (waiting on walls)");
+		EXPECT_FALSE(offersModify(floorPanel));
+
+		ASSERT_TRUE(topology.removeSegment(across.id));
+		panel = adaptFloorRemoval(world, topology, selection, cancel);
+		EXPECT_EQ(textOf(panel, "State"), "Waiting on walls (1 wall left)");
+		ASSERT_TRUE(topology.removeSegment(inPart.id));
+		panel = adaptFloorRemoval(world, topology, selection, cancel);
+		EXPECT_EQ(textOf(panel, "State"), "Removing floor");
+		EXPECT_TRUE(hasSlot(panel, "Work"));
+		EXPECT_TRUE(hasSlot(panel, "Cancel")) << "until the floor's teardown begins";
+		EXPECT_EQ(textOf(adaptFoundation(world, topology, {floor.id}, actions), "Removal"), "16.0 m\xC2\xB2 (removing floor)");
+
+		world.getComponent<ecs::StructureBlueprint>(orderEntity)->teardownBegun = true;
+		world.getComponent<ecs::StructureBlueprint>(orderEntity)->workDone = 5.0F;
+		panel = adaptFloorRemoval(world, topology, selection, cancel);
+		EXPECT_FALSE(hasSlot(panel, "Cancel")) << "the floor is being taken up: it finishes";
+		EXPECT_EQ(textOf(panel, "State"), "Removing floor");
+	}
+
+	// The model shows the removal's panel for its selection and hides it once the removal is gone.
+	TEST_F(SelectionAdapterTest, TheModelShowsARemovalAndHidesItOnceItIsGone) {
+		construction::ConstructionWorld topology;
+		const auto floor = topology.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+		ASSERT_TRUE(floor.ok());
+		ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
+		const auto removal = topology.commitRemoval(
+			floor.id, geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}},
+			geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {8000, 4000}, {8000, 8000}, {0, 8000}}
+		);
+		ASSERT_TRUE(removal.ok());
+		EntityInfoModel model;
+		bool			cancelled = false;
+		const EntityInfoModel::Callbacks callbacks{.onCancelRemoval = [&cancelled] { cancelled = true; }};
+		const Selection					 selection = FloorRemovalSelection{removal.id};
+		EXPECT_EQ(
+			model.refresh(selection, world, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), callbacks, &topology),
+			EntityInfoModel::UpdateType::Show
+		);
+		EXPECT_EQ(model.content().title, "Wood Floor Removal");
+		ASSERT_TRUE(topology.removeRemoval(removal.id));
+		EXPECT_EQ(
+			model.refresh(selection, world, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), callbacks, &topology),
+			EntityInfoModel::UpdateType::Hide
+		);
+		EXPECT_FALSE(cancelled);
 	}
 
 } // namespace world_sim

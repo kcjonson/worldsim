@@ -273,6 +273,7 @@ namespace {
 				.onModifyFoundation = [this]() { handleModifyFoundation(); },
 				.onDemolishWallSegment = [this]() { handleDemolishWallSegment(); },
 				.onDemolishOpening = [this]() { handleDemolishOpening(); },
+				.onCancelRemoval = [this]() { handleCancelRemoval(); },
 				.queryResources = [this](const std::string& defName, Foundation::Vec2 position) -> std::optional<uint32_t> {
 					return m_placementExecutor->getResourceCount({position.x, position.y}, defName);
 				},
@@ -2247,6 +2248,10 @@ namespace {
 				return;
 			}
 
+			// The pending removal goes first: its cancel withdraws the orders it put on walls, which the marks
+			// below then give again as the building's own.
+			cancelPendingRemoval(foundationSel->id);
+
 			// Mark every opening on every wall, then every wall, then the foundation (and its
 			// pending extension, part of the same building). Marking order is immaterial (the
 			// cascade gate orders the teardown). Build the set of hosted wall ids first, then walk
@@ -2288,7 +2293,6 @@ namespace {
 					LOG_WARNING(Game, "Demolish building: foundation #%llu has no blueprint", static_cast<unsigned long long>(id));
 				}
 			}
-			cancelPendingRemoval(foundationSel->id);
 
 			LOG_INFO(
 				Game,
@@ -2325,8 +2329,14 @@ namespace {
 			// Mark this segment's openings too, so the cascade can tear them down first; a wall's
 			// Deconstruct goal stays Blocked while an opening sits on it. A failed opening mark would
 			// leave the wall's gate stuck forever, so warn (and keep going).
+			// The player's own order: a removal that also ordered them down no longer withdraws them when cancelled.
+			std::vector<construction::OpeningId> openingsOnWall;
 			for (const auto& opening : constructionWorld.openings()) {
-				if (opening.segment == wallSel->id && !markForDemolition(opening.entity)) {
+				if (opening.segment != wallSel->id) {
+					continue;
+				}
+				openingsOnWall.push_back(opening.id);
+				if (!markForDemolition(opening.entity)) {
 					LOG_WARNING(
 						Game,
 						"Demolish wall segment #%llu: opening #%llu has no blueprint",
@@ -2338,6 +2348,10 @@ namespace {
 			if (!markForDemolition(segment->entity)) {
 				LOG_WARNING(Game, "Cannot demolish wall segment #%llu: no blueprint", static_cast<unsigned long long>(wallSel->id));
 				return;
+			}
+			constructionWorld.releaseWallFromRemovalOrders(wallSel->id);
+			for (const construction::OpeningId id : openingsOnWall) {
+				constructionWorld.releaseOpeningFromRemovalOrders(id);
 			}
 
 			LOG_INFO(Game, "Marked wall segment #%llu for demolition", static_cast<unsigned long long>(wallSel->id));
@@ -2368,10 +2382,33 @@ namespace {
 				LOG_WARNING(Game, "Cannot demolish opening #%llu: no blueprint", static_cast<unsigned long long>(openingSel->id));
 				return;
 			}
+			constructionWorld.releaseOpeningFromRemovalOrders(openingSel->id);
 
 			LOG_INFO(Game, "Marked opening #%llu for demolition", static_cast<unsigned long long>(openingSel->id));
 			gameUI->pushNotification("Marked for demolition", "Opening", ui::ToastSeverity::Info);
 			m_selectionSystem->clearSelection();
+		}
+
+		/// Handle Cancel from a floor removal's panel, offered until the floor's teardown begins: the floor
+		/// stays whole, the walls and openings it ordered down that nobody has started on stay up, and what is
+		/// already coming down finishes. The foundation is selected, its Modify offered again.
+		void handleCancelRemoval() {
+			const auto* removalSel = std::get_if<world_sim::FloorRemovalSelection>(&m_selectionSystem->current());
+			const construction::FloorRemoval* removal =
+				removalSel != nullptr ? m_drawingSystem->world().getRemoval(removalSel->id) : nullptr;
+			if (removal == nullptr) {
+				LOG_WARNING(Game, "Cannot cancel: no floor removal selected");
+				return;
+			}
+			const auto* order = ecsWorld->getComponent<ecs::StructureBlueprint>(removal->entity);
+			if (order != nullptr && order->teardownBegun) {
+				LOG_WARNING(Game, "Cannot cancel removal #%llu: its floor is being taken up", static_cast<unsigned long long>(removal->id));
+				return;
+			}
+			const construction::FoundationId target = removal->target;
+			cancelPendingRemoval(target);
+			gameUI->pushNotification("Removal cancelled", "The floor stays", ui::ToastSeverity::Info);
+			m_selectionSystem->setSelection(world_sim::FoundationSelection{target});
 		}
 
 		std::unique_ptr<world::ChunkManager>		 m_chunkManager;

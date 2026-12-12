@@ -15,6 +15,14 @@ namespace world_sim {
 			return millimeters / static_cast<double>(geometry::kMillimetersPerMeter);
 		}
 
+		std::string idsJson(const std::vector<std::uint64_t>& ids) {
+			std::string out = "[";
+			for (std::size_t index = 0; index < ids.size(); ++index) {
+				out += (index == 0 ? "" : ",") + std::to_string(ids[index]);
+			}
+			return out + "]";
+		}
+
 	} // namespace
 
 	std::string cornersJson(const geometry::Ring& ring) {
@@ -38,7 +46,8 @@ namespace world_sim {
 				<< ",\"entity\":" << static_cast<unsigned long long>(removal.entity)
 				<< ",\"area\":" << jsonNumber(std::abs(geometry::signedAreaSquareMeters(removal.piece))) << ",\"wallsLeft\":" << wallsLeft
 				<< ",\"state\":\"" << (wallsLeft > 0 ? "waitingOnWalls" : "removing") << "\",\"corners\":" << cornersJson(removal.piece)
-				<< ",\"outline\":" << cornersJson(removal.outline);
+				<< ",\"outline\":" << cornersJson(removal.outline) << ",\"wallsOrderedDown\":" << idsJson(removal.wallsOrderedDown)
+				<< ",\"openingsOrderedDown\":" << idsJson(removal.openingsOrderedDown);
 			if (removal.entity != ecs::kInvalidEntity) {
 				out << blueprintFragment(removal.entity);
 			}

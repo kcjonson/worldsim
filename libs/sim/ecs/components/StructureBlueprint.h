@@ -159,6 +159,31 @@ namespace ecs {
 			return returned;
 		}
 
+		/// What tearing down `part`, a share of this structure's materials, returns: this structure's salvage
+		/// less the salvage of what is left once `part.required` goes, so the two refunds sum to the whole's and
+		/// rounding never loses a unit across them.
+		[[nodiscard]] std::vector<std::pair<std::string, uint32_t>> salvageOfPart(const StructureBlueprint& part, float refundPercent) const {
+			StructureBlueprint rest;
+			rest.delivered = delivered;
+			for (auto& [defName, qty] : rest.delivered) {
+				for (const auto& [partName, partQty] : part.required) {
+					if (partName == defName) {
+						qty -= std::min(qty, partQty);
+					}
+				}
+			}
+			std::vector<std::pair<std::string, uint32_t>> returned = salvage(refundPercent);
+			for (const auto& [defName, restQty] : rest.salvage(refundPercent)) {
+				for (auto& [name, qty] : returned) {
+					if (name == defName) {
+						qty -= std::min(qty, restQty);
+					}
+				}
+			}
+			std::erase_if(returned, [](const auto& entry) { return entry.second == 0; });
+			return returned;
+		}
+
 		/// Build progress in [0, 1]. Returns 0 when workTotal == 0 (blueprint
 		/// freshly created; total has not been computed yet).
 		[[nodiscard]] float progress() const {

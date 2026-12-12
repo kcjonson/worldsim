@@ -150,9 +150,10 @@ namespace ecs::test {
 		}
 
 		/// Start the shipped deconstruct chain on a builder standing at the blueprint, as the decision's teardown
-		/// option starts it: the structure is the option's destination.
+		/// option starts it: the structure, ordered down, is the option's destination.
 		void startDeconstruct(EntityID builder, EntityID blueprint) {
 			wireShippedChains();
+			world->getComponent<StructureBlueprint>(blueprint)->demolishing = true;
 			ASSERT_EQ(
 				ecs::testing::startChainAt(
 					*world, ecs::testing::shippedEntries(), builder, "deconstruct", 0,

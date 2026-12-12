@@ -492,12 +492,16 @@ namespace world_sim {
 		/// work to do again; the caller then keeps the order.
 		std::optional<Manifest> completeRemoval(construction::RemovalId removal);
 
-		/// Cancel the removal pending on `target` outright, with its foundation left whole: the
+		/// Cancel the removal pending on `target` outright, with its foundation left whole: every
+		/// demolition order the removal put on a wall or opening that no teardown work has gone into is
+		/// withdrawn (ConstructionSystem::withdrawDemolition), and one being torn down finishes; the
 		/// record dropped and the order's goals with it, and the order emptied of its share and its
 		/// work so nothing finishes or salvages it before it is destroyed. Not a cancelled blueprint:
 		/// the order holds a share of the target's materials, not deliveries of its own, so nothing
 		/// drops and the target keeps its whole manifest. Returns the order's entity for the caller to
-		/// despawn (deferred), or kInvalidEntity when none is pending.
+		/// despawn (deferred), or kInvalidEntity when none is pending. The player's Cancel on the
+		/// removal and the foundation's own demolition both come here; the player's is offered only
+		/// until the floor's teardown begins.
 		ecs::EntityID cancelRemoval(construction::FoundationId target);
 
 		/// Foundation `id`'s ECS mirror blueprint (deliveries, work, demolish order),
@@ -742,6 +746,10 @@ namespace world_sim {
 		/// openings on it, through ConstructionSystem::cancelBlueprint: a construction tick later would
 		/// leave a wall outside its host until then.
 		void takeDownWalls(const construction::FoundationModifyResult& result);
+
+		/// Record on removal `removal` the built walls of `result` takeDownWalls is about to order down, and
+		/// the openings on them, leaving out any already ordered down: its cancel withdraws only these.
+		void recordRemovalOrders(construction::RemovalId removal, const construction::FoundationModifyResult& result);
 
 		/// Spawn the entity of removal `removal` on its Built foundation: at a point inside the
 		/// part, demolishing, Complete, its work and materials the target's less what the outline the

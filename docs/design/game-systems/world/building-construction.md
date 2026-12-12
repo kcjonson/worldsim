@@ -116,6 +116,7 @@ A foundation is changed with the drawing system's [Modify](./drawing-system.md#m
   - *On a blueprint*, the outline shrinks at once. Build work done on the removed part is lost, and materials delivered beyond what the smaller foundation needs drop at the site, as when a blueprint is cancelled. Wall and opening blueprints whose footprint overlaps the removed part are cancelled with it, and placed objects standing in it are uninstalled.
   - *On a built foundation*, the removed part becomes demolition work, done by builders like any demolition and refunding the same share of its materials. First every placed object installed in the removed part is uninstalled (packed and moved out, as clearing moves a placed item; a station mid-craft has its craft interrupted, and a container's contents are hauled to storage first), then every opening on an affected wall and every wall segment whose footprint overlaps the removed part is demolished, then the floor of the removed part. Wall and opening blueprints over it, and walls still being built, are cancelled instead: delivered materials drop at the site and partial work is lost, as for any cancelled blueprint. Loose items on the removed part are hauled off it before the floor goes. The floor's demolition waits on a colonist the player controls standing on it and steps any other mover off it, as build work does. Rooms update as the walls go.
   - *Until its floor is demolished*, the removed part is no foundation for anything new: walls, openings, and placed objects drawn or placed on it read red ("Being removed").
+  - *A pending removal* is selectable on its own, with its own panel, and can be cancelled until builders start on its floor. Cancelling withdraws the demolition orders the removal itself placed on walls, doors, and windows nobody has started on, and those stay up as they were. Anything a builder has started on finishes coming down, and nothing already down comes back. A wall or opening the player ordered down himself stays ordered. Once the floor is being taken up the removal finishes.
 
 When an Add extends past an exterior wall, that wall simply becomes an interior wall. Nothing moves.
 
@@ -369,7 +370,7 @@ The selection keys (Shift+click adds to the selection; double-click a wall selec
 
 ### What Is Selectable
 
-Foundations, wall segments, and openings are first-class selectable entities, in both blueprint and built states, through the existing selection system. Rooms are not (overlay only, above).
+Foundations, wall segments, openings, and a foundation's pending removal are first-class selectable entities, in both blueprint and built states, through the existing selection system. Rooms are not (overlay only, above).
 
 **Click priority** when overlapping things sit under the cursor, most specific first:
 
@@ -378,10 +379,11 @@ Foundations, wall segments, and openings are first-class selectable entities, in
 3. Openings (doors/windows)
 4. Wall segments
 5. Furniture and placed objects
-6. Foundation
-7. Terrain
+6. A pending removal (the part a cut is taking off)
+7. Foundation
+8. Terrain
 
-Clicking again in the same spot cycles down the stack (click a door, click again to get the wall, again for the foundation). Standard colony-game behavior, and it resolves the "everything is stacked on a foundation" problem without modifier gymnastics.
+Clicking again in the same spot cycles down the stack (click a door, click again to get the wall, again for the removal, again for the foundation). Standard colony-game behavior, and it resolves the "everything is stacked on a foundation" problem without modifier gymnastics.
 
 **Multi-select:** Shift-click adds to the selection. Mixed selections reduce the action set to what's shared (e.g., Demolish). Double-clicking a wall segment selects the whole connected run of the same material and thickness, the common case for "demolish this wall, all of it."
 
@@ -396,7 +398,8 @@ Per structure and state. All panels show name/type, material, and dimensions in 
 | Selection | Shows | Actions |
 |-----------|-------|---------|
 | Foundation blueprint | material, area, delivered/required materials, clear-task status, work remaining | Modify, Cancel |
-| Foundation (built) | material, area, HP, insulation, beauty, speed modifier, walls/rooms summary | Modify, Demolish building (cascade), Demolish foundation (enabled when clear) |
+| Foundation (built) | material, area, HP, insulation, beauty, speed modifier, walls/rooms summary, a pending extension or removal | Modify (not while a change is pending), Demolish building (cascade), Demolish foundation (enabled when clear) |
+| Pending removal | area, the foundation, state ("Waiting on walls (2 walls, 1 door left)", or "Removing floor" with its work), what comes back | Cancel (until the floor is being taken up) |
 | Wall blueprint segment | material, thickness, length, required materials | Cancel |
 | Wall segment (built) | material, thickness, length, HP, insulation, flammability | Demolish segment |
 | Opening blueprint | type, material, host wall | Cancel |
@@ -586,12 +589,27 @@ The owner's words that govern it:
 
 - **Built**: a cut on a built foundation goes through, and "built foundations can't be cut yet" is gone. The click places a pending order to remove the part, the mirror of a blueprint: the outline stays whole, and keeps hosting its walls, until the order's floor work is done. Every wall on the foundation whose band does not lie wholly inside the outline the cut leaves comes down first, the whole segment, its stretch on the kept floor included: a built one is marked for demolition and its openings go with it, and a wall blueprint or a wall still being built is cancelled at once, its delivered materials dropped at the site and its work lost. Once no such wall stands, builders take the floor of the part off as demolition work; the outline becomes what the cut left, and the part's share of the floor's materials refunds as any demolition refunds, the rest refunding with the foundation's own teardown. Before the click the strip lists what the cut takes, what is built as demolished and what is not as cancelled ("Demolishes 2 wall segments, 1 door; cancels 1 wall blueprint"). While the order is pending the part is drawn over the floor in the cut's colour and takes nothing new: a wall drawn or edge-filled onto it, an item placed or moved onto it, a ground drop or a crate set down on it, a new foundation flush against its outer edge, and another Modify of that foundation are refused ("being removed", "Being removed" on an item's ghost, "finish the pending removal first"). Demolish and Demolish building on the foundation cancel the order outright, and the whole floor refunds once with the foundation. The panel hides Modify while a removal is pending.
 - **Fixed with it**: a wall drawn to end on the middle of a wall marked for demolition split that wall into two unmarked halves with all their work, cancelling the demolition and holding a removal waiting on it for ever (WOR-1279). The join is refused, "the wall is being demolished", the words the opening tool uses.
-- **Left for later pieces**: the order's own selection, info panel, and Cancel button, and its click priority (a click on the part selects the foundation, as before); uninstalling the placed items in the part, which waits on uninstalling items (WOR-1231).
+- **Left for later pieces**: the order's own selection, info panel, and Cancel button, and its click priority (a click on the part selects the foundation, as before), built in the [addendum of 2026-12-11](#addendum-modify-cancelling-a-removal-2026-12-11); uninstalling the placed items in the part, which waits on uninstalling items (WOR-1231).
 - **Loose items and crates on the part are set down just off it when its floor work opens**, chosen in the build, not by the owner, for the spec's "hauled off it before the floor goes": the way a new building site moves what lies on it, with no hauling job. The floor work opens once no wall reaches over the part, at once for a part with none, so then they move in the first moments after the click. One may land on the floor that stays.
 - **A cut over an installed item is refused**, chosen in the build, not by the owner: until uninstalling exists, a cut whose part meets an installed item or a pending install target by its body or flat footprint reads "an item is installed there".
 - **A new foundation flush against the outer edge of a part being removed is refused while the removal is pending**, chosen in the build, not by the owner: once the floor is gone it could leave a gap narrower than pathing clearance that the clearance rule never judged. One flush against the floor that stays, touching the cut's ends, is fine.
 - **Colonists standing on the part are neither waited on nor stepped off**, chosen in the build, not by the owner, for the spec's "as build work does": a foundation's build and teardown do neither today. When the outline shrinks, a colonist standing there is on open ground.
-- **The order is a record of its own beside the foundation, not a second foundation and not a selectable thing yet**, chosen in the build, not by the owner: a removal record holds the part and the outline it leaves and an order entity carries its demolition work and its share of the materials, so no two foundations overlap and the drawing tools can refuse "being removed" from the record. The order is not selectable in this piece.
+- **The order is a record of its own beside the foundation, not a second foundation and not a selectable thing yet**, chosen in the build, not by the owner: a removal record holds the part and the outline it leaves and an order entity carries its demolition work and its share of the materials, so no two foundations overlap and the drawing tools can refuse "being removed" from the record. The order was not selectable in this piece; it is from the [addendum of 2026-12-11](#addendum-modify-cancelling-a-removal-2026-12-11).
 - **The two refunds sum to the whole floor's**, chosen in the build, not by the owner: the part's refund is the whole floor's refund less the refund of what is left, so rounding down each half never loses a unit of material across a cut and a later demolition.
 - **Modify closes after a cut on a built foundation**, chosen in the build, not by the owner: the foundation takes no other change until the removal is done, so the tool goes and the foundation stays selected. A cut on a blueprint and an addition keep the tool open as before.
 - **A neighbour already flush against the part may still change**, chosen in the build, not by the owner: only a new touch of the part's outer edge is refused, judged as the stretch of the edge touched, so a foundation already against it keeps that stretch through any other change, or touches less of it, but may not touch more.
+
+## Addendum: Modify, cancelling a removal, 2026-12-11
+
+A supplement, not part of the spec. Where it and the spec disagree, the spec is right. What the next piece of Modify builds: a pending removal on a built foundation can be selected, has its own panel, and can be cancelled.
+
+The owner's ruling, asked "when you cancel a floor removal after its walls have started coming down, do unstarted walls stay up, or do all ordered walls still come down?": "the unstarted walls still stay up".
+
+- **Built**: a click on the part being removed selects the removal; a click again on the same spot goes down to the foundation. Its panel reads the area, the foundation it comes from, its state ("Waiting on walls (2 walls, 1 door left)", or "Removing floor" with a work bar), what comes back, and Cancel. The foundation's panel reads the pending removal the way it reads a pending extension ("Removal 16.0 m² (waiting on walls)"). Cancel withdraws the orders the removal placed on walls, doors, and windows nobody has started on; anything started finishes, and nothing already down comes back.
+- **The removal records the orders it placed**, chosen in the build, not by the owner: the built walls the cut took that were not already ordered down, and the doors and windows on them that were not. Cancel withdraws only those, so a wall the player ordered down himself, before the cut or after it, stays ordered: his own Demolish on a wall or opening the removal ordered takes it off the removal's list.
+- **Started means work has gone into taking it down**, chosen in the build, not by the owner: a wall, door, or window whose teardown has had any work keeps its order and finishes. One whose order is withdrawn keeps every bit of its build work.
+- **A colonist on his way to a wall whose order is withdrawn lets it go**, chosen in the build, not by the owner: the teardown is no longer offered, so at his next decision, or at once if he has arrived, his chain ends and he takes other work. Teardown holds no claim, so nothing is left held.
+- **A door already coming out of a wall nobody had started on finishes, and the wall stays**, chosen in the build, not by the owner, from the same rule: the player is left with a whole wall where the door was.
+- **Cancel is offered until the floor is being taken up**, chosen in the build, not by the owner: once builders have put work into the floor the removal finishes, and the panel has no Cancel. Demolish and Demolish building on the foundation still cancel it at any stage; Demolish building cancels it first, so its own orders on every wall stand.
+- **After Cancel the foundation is selected**, chosen in the build, not by the owner, with a toast, "Removal cancelled: The floor stays".
+- **The panel's fields**, chosen in the build, not by the owner: the title "Wood Floor Removal", "From" naming the foundation, "Returns" the part's share of the floor's refund as it stands, "nothing" when it is none.

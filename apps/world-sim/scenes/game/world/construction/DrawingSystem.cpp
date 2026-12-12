@@ -1201,6 +1201,31 @@ namespace world_sim {
 		}
 	}
 
+	void DrawingSystem::recordRemovalOrders(ec::RemovalId removalId, const construction::FoundationModifyResult& result) {
+		if (ecsWorld_ == nullptr) {
+			return;
+		}
+		const auto notYetOrdered = [this](ecs::EntityID entity) {
+			const auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(entity);
+			return blueprint != nullptr && !blueprint->demolishing;
+		};
+		std::vector<ec::SegmentId> walls;
+		for (const ec::SegmentId wall : result.takenWalls) {
+			const ec::WallSegment* segment = constructionWorld_.getSegment(wall);
+			if (segment != nullptr && ec::isBuilt(*segment) && notYetOrdered(segment->entity)) {
+				walls.push_back(wall);
+			}
+		}
+		std::vector<ec::OpeningId> openings;
+		for (const ec::OpeningId id : result.takenOpenings) {
+			const ec::Opening* opening = constructionWorld_.getOpening(id);
+			if (opening != nullptr && std::find(walls.begin(), walls.end(), opening->segment) != walls.end() && notYetOrdered(opening->entity)) {
+				openings.push_back(id);
+			}
+		}
+		constructionWorld_.recordRemovalOrders(removalId, std::move(walls), std::move(openings));
+	}
+
 	ecs::EntityID DrawingSystem::spawnRemovalOrder(ec::RemovalId removalId) {
 		const ec::FloorRemoval* removal = constructionWorld_.getRemoval(removalId);
 		const ec::Foundation*	target = removal != nullptr ? constructionWorld_.get(removal->target) : nullptr;
@@ -1270,11 +1295,9 @@ namespace world_sim {
 			auto* targetBlueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(target->entity);
 			if (targetBlueprint != nullptr && order != nullptr) {
 				// The part's salvage is the whole floor's less what is left's, so the two refunds sum to the whole's.
-				const float refundPercent = ConstructionRegistry::Get().constraints().refundPercent;
-				salvage = targetBlueprint->salvage(refundPercent);
+				salvage = targetBlueprint->salvageOfPart(*order, ConstructionRegistry::Get().constraints().refundPercent);
 				subtractManifest(targetBlueprint->required, order->required);
 				subtractManifest(targetBlueprint->delivered, order->required);
-				subtractManifest(salvage, targetBlueprint->salvage(refundPercent));
 				targetBlueprint->workTotal = std::max(targetBlueprint->workTotal - order->workTotal, 0.0F);
 				targetBlueprint->workDone = std::min(targetBlueprint->workDone, targetBlueprint->workTotal);
 			}
@@ -1303,7 +1326,21 @@ namespace world_sim {
 		if (removalId == ec::kInvalidRemoval) {
 			return ecs::kInvalidEntity;
 		}
-		const ecs::EntityID entity = constructionWorld_.getRemoval(removalId)->entity;
+		const ec::FloorRemoval* removal = constructionWorld_.getRemoval(removalId);
+		const ecs::EntityID		entity = removal->entity;
+		std::size_t				withdrawn = 0;
+		if (ecsWorld_ != nullptr) {
+			// What the order put down and nobody has started on stays as it was; what is coming down finishes.
+			auto& constructionSystem = ecsWorld_->getSystem<ecs::ConstructionSystem>();
+			for (const ec::OpeningId id : removal->openingsOrderedDown) {
+				const ec::Opening* opening = constructionWorld_.getOpening(id);
+				withdrawn += opening != nullptr && constructionSystem.withdrawDemolition(opening->entity) ? 1 : 0;
+			}
+			for (const ec::SegmentId id : removal->wallsOrderedDown) {
+				const ec::WallSegment* segment = constructionWorld_.getSegment(id);
+				withdrawn += segment != nullptr && constructionSystem.withdrawDemolition(segment->entity) ? 1 : 0;
+			}
+		}
 		if (ecsWorld_ != nullptr && entity != ecs::kInvalidEntity) {
 			ecsWorld_->getSystem<ecs::ConstructionSystem>().resetBlueprintGoals(entity);
 			// Until the deferred destroy, a colonist mid-action on it must have nothing to finish and nothing to salvage.
@@ -1317,9 +1354,10 @@ namespace world_sim {
 		constructionWorld_.removeRemoval(removalId);
 		LOG_INFO(
 			Game,
-			"Removal #%llu on foundation #%llu cancelled",
+			"Removal #%llu on foundation #%llu cancelled, %zu demolition orders withdrawn",
 			static_cast<unsigned long long>(removalId),
-			static_cast<unsigned long long>(target)
+			static_cast<unsigned long long>(target),
+			withdrawn
 		);
 		return entity;
 	}
@@ -1372,6 +1410,7 @@ namespace world_sim {
 				return outcome;
 			}
 			outcome.removal = removal.id;
+			recordRemovalOrders(removal.id, result);
 			takeDownWalls(result);
 		} else if (foundation->state == ec::FoundationState::Built) {
 			// The built outline stays as it is; the merge finds the stretch the piece shares with it.

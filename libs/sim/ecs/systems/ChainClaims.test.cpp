@@ -36,6 +36,7 @@
 #include "ChainWiring.test.h"
 #include "CollisionSystem.h"
 #include "ColonyGoalWork.h"
+#include "ConstructionSystem.h"
 #include "CraftingGoalSystem.h"
 #include "FootprintRectangle.test.h"
 #include "MovementSystem.h"
@@ -4518,6 +4519,43 @@ namespace ecs::test {
 		act(colonist, {0.0F, 6.0F});
 		EXPECT_FALSE(getTask(colonist)->isActive());
 		EXPECT_FALSE(getTask(colonist)->decideAtInterval) << "he decides again at once";
+	}
+
+	// A colonist on his way to take a structure down whose order is withdrawn before any work goes into it ends that chain
+	// at his next decision, holding nothing, and takes the teardown still ordered; on arriving at one withdrawn meanwhile,
+	// his chain ends at once. A structure he has started on keeps its order.
+	TEST_F(ChainClaimsTest, AColonistOnHisWayToAWithdrawnTeardownLetsItGoAndTakesOtherWork) {
+		// The construction system is here only for its withdraw; nothing updates it.
+		auto&		   construction = world->registerSystem<ConstructionSystem>();
+		const EntityID withdrawn = teardownSite({0.0F, 6.0F}, 50.0F, *world);
+		const EntityID stillOrdered = teardownSite({0.0F, 30.0F}, 50.0F, *world);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "deconstruct"));
+		ASSERT_EQ(getTask(colonist)->chain.destination.entity, withdrawn) << "the nearer one";
+
+		ASSERT_TRUE(construction.withdrawDemolition(withdrawn));
+		EXPECT_FALSE(world->getComponent<StructureBlueprint>(withdrawn)->demolishing);
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(withdrawn), nullptr);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "deconstruct"));
+		EXPECT_EQ(getTask(colonist)->chain.destination.entity, stillOrdered);
+		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
+		EXPECT_FLOAT_EQ(world->getComponent<StructureBlueprint>(withdrawn)->workDone, 50.0F) << "no work undone on it";
+
+		// Arriving at one withdrawn after he set out: the work refuses to start and he decides again at once.
+		ASSERT_TRUE(construction.withdrawDemolition(stillOrdered));
+		act(colonist, {0.0F, 30.0F});
+		EXPECT_FALSE(getTask(colonist)->isActive());
+		EXPECT_FALSE(getTask(colonist)->decideAtInterval);
+		EXPECT_FLOAT_EQ(world->getComponent<StructureBlueprint>(stillOrdered)->workDone, 50.0F);
+
+		const EntityID started = teardownSite({0.0F, 12.0F}, 30.0F, *world);
+		world->getComponent<StructureBlueprint>(started)->teardownBegun = true;
+		EXPECT_FALSE(construction.withdrawDemolition(started)) << "started work finishes";
+		EXPECT_TRUE(world->getComponent<StructureBlueprint>(started)->demolishing);
+		EXPECT_NE(GoalTaskRegistry::Get().getGoalByDestination(started), nullptr);
+		EXPECT_FALSE(construction.withdrawDemolition(withdrawn)) << "nothing ordered to withdraw";
 	}
 
 	// A hungry colonist's food is held only by someone who will eat it. A bush a worker is cutting for a
