@@ -24,7 +24,7 @@ namespace worldgen {
 namespace {
 
 constexpr char kMagic[4] = {'W', 'S', 'P', 'L'};
-constexpr uint32_t kFormatVersion = 4;
+constexpr uint32_t kFormatVersion = 5;
 // Subdivision cap is shared with PlanetParams::validate() so file loads and
 // generation reject the same out-of-range n. Raise kMaxGridSubdivision only once
 // the mmap/streamed planet database exists (Specboard WOR-368).
@@ -136,6 +136,7 @@ bool savePlanet(const GeneratedWorld& world, const std::filesystem::path& path) 
 		w.scalar(p.planetRadius);
 		w.scalar(p.planetMass);
 		w.scalar(p.rotationRate);
+		w.scalar(p.axialTilt);
 		w.scalar(static_cast<int32_t>(p.tectonicPlateCount));
 		w.scalar(p.waterAmount);
 		w.scalar(p.atmosphereStrength);
@@ -146,6 +147,8 @@ bool savePlanet(const GeneratedWorld& world, const std::filesystem::path& path) 
 		w.scalar(p.gridSubdivision);
 
 		w.scalar(world.seaLevelMeters);
+		w.scalar(world.orbitalAlignment.seasonAngleAtPerihelionDegrees);
+		w.scalar(world.orbitalAlignment.noonLongitudeAtPerihelionDegrees);
 		w.scalar(world.validFields);
 		w.scalar(world.worldHash);
 
@@ -228,6 +231,7 @@ std::shared_ptr<const GeneratedWorld> loadPlanet(const std::filesystem::path& pa
 	r.scalar(p.planetRadius);
 	r.scalar(p.planetMass);
 	r.scalar(p.rotationRate);
+	r.scalar(p.axialTilt);
 	r.scalar(tectonicPlateCount);
 	r.scalar(p.waterAmount);
 	r.scalar(p.atmosphereStrength);
@@ -250,6 +254,8 @@ std::shared_ptr<const GeneratedWorld> loadPlanet(const std::filesystem::path& pa
 	}
 
 	r.scalar(world->seaLevelMeters);
+	r.scalar(world->orbitalAlignment.seasonAngleAtPerihelionDegrees);
+	r.scalar(world->orbitalAlignment.noonLongitudeAtPerihelionDegrees);
 	r.scalar(world->validFields);
 	r.scalar(world->worldHash);
 	if (!r.good()) {

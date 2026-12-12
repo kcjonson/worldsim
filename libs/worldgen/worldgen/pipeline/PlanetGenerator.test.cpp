@@ -129,6 +129,14 @@ TEST(PlanetGenerator, AllFieldsValid) {
 		<< "Not all WorldField bits set after completion. Missing: " << std::hex << (~world->validFields & kAllWorldFields);
 }
 
+TEST(PlanetGenerator, OrbitalAlignmentDrawnFromSeed) {
+	const auto& world = observedRun().world;
+	ASSERT_NE(world, nullptr) << describeFailure(observedRun());
+	const OrbitalAlignment expected = drawOrbitalAlignment(world->params.seed);
+	EXPECT_EQ(world->orbitalAlignment.seasonAngleAtPerihelionDegrees, expected.seasonAngleAtPerihelionDegrees);
+	EXPECT_EQ(world->orbitalAlignment.noonLongitudeAtPerihelionDegrees, expected.noonLongitudeAtPerihelionDegrees);
+}
+
 // ============================================================================
 // worldHash nonzero and deterministic. A different seed giving a different hash
 // is covered by RerunPublishesFreshWorld.

@@ -1,6 +1,6 @@
 #pragma once
 
-// Binary planet file format ("WSPL"), version 4.
+// Binary planet file format ("WSPL"), version 5.
 //
 // Version history:
 //   1 — initial format (quad-cell grid, 8-neighbor downhill index, tile count 10*n*n)
@@ -13,6 +13,10 @@
 //   4 — WorldData adds iceThickness (uint16, m) and iceFlow (uint8, dir);
 //       WorldField bits 17/18 (IceThickness, IceFlow). Version 3 files are
 //       rejected; caller auto-regenerates (existing path).
+//   5 — PlanetParams adds axialTilt (after rotationRate); the orbital alignment
+//       (seasonAngleAtPerihelionDegrees, noonLongitudeAtPerihelionDegrees) follows
+//       seaLevelMeters. derive()'s astronomical unit moves to 1.495978707e11 m.
+//       Version 4 files are rejected; caller auto-regenerates (existing path).
 //
 // All multi-byte values are little-endian. Every target platform is
 // little-endian; this is asserted at compile time in PlanetIO.cpp.
@@ -21,7 +25,7 @@
 //
 // Layout (offsets in bytes, sequential):
 //   magic               char[4]   "WSPL"
-//   formatVersion       uint32    = 4
+//   formatVersion       uint32    = 5
 //   --- PlanetParams ---
 //   starMass            float64
 //   starRadius          float64
@@ -30,6 +34,7 @@
 //   planetRadius        float64
 //   planetMass          float64
 //   rotationRate        float64
+//   axialTilt           float64   (degrees, 0..180)
 //   tectonicPlateCount  int32
 //   waterAmount         float64
 //   atmosphereStrength  float64
@@ -40,7 +45,9 @@
 //   gridSubdivision     uint32    (n; tile count = 10*n*n + 2)
 //   --- scalars ---
 //   seaLevelMeters      float32
-//   validFields         uint32    (WorldField bits)
+//   seasonAngleAtPerihelionDegrees   float64  (OrbitalAlignment, [0, 360))
+//   noonLongitudeAtPerihelionDegrees float64  (OrbitalAlignment, [0, 360))
+//   validFields        uint32    (WorldField bits)
 //   worldHash           uint64    (FNV-1a over valid arrays, see below)
 //   --- WorldSummary ---
 //   landFraction        float32
