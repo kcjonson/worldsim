@@ -2904,6 +2904,44 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         `TheTaskLineCountsTheBurstsLanded` (`SelectionAdapterTest`); `TheMarkerFlashesAsABurstBegins`
         (`EpisodeMarkersTest`); `AnEpisodeInBurstsListsItsCountAndReceivers` (`EpisodeJson`); the bursts' "x4" in
         `AMergedEntryShowsItsCountAndDateRange` (`ThoughtLogModelTest`).
+      - Built (2026-12-12), change 2: the four shipped entries in bursts, with the owner's later answer on who he goes
+        to ([Mood](../design/game-systems/colonists/mood.md), "Kevin, 2026-12-12, on who he goes to") in place of
+        questions 3 and 4 above: before every burst he picks again, from the awake colonists within the behavior's
+        range of where he stands.
+        - `human/vent`, `human/snipe`, `human/argue`, and `human/spread_gloom` (`assets/config/behaviors/human/`):
+          `<bursts>` 6, 10, 10, and 6; `<ends hours>` 0.1667, 0.1667, 0.25, and 1; acts of 1, 0.25, 1, and 5 game
+          minutes. The chain of each is `<go query>` (the behavior's own `<target>` query, no `to`), the act, the
+          thought, and for the first three the shared `pause` (`assets/config/actions/pausing.xml`, 0.25 game
+          minutes); Spread gloom's go is `follow="false"` and its thought comes before the act, to whoever sees the
+          spell begin. Each query excludes a sleeper and anyone past its range (30, 20, 30, and 40 m) and weighs
+          distance against `bursts_heard`, as [Bursts](./queries-and-chains.md#bursts) tables; Vent keeps its opinion
+          and mood_source weights, Snipe and Argue theirs. Spread gloom's requirement of two awake colonists within
+          5 m is gone: its `<target>` query takes its place.
+        - The receivers' thoughts in `assets/config/thoughts/mood.xml`: every approved line, some shortened to the
+          thought config's 48 characters (`{subject}` counted as 16), which the approved wording ran past; the
+          shortenings are the builder's and are listed in the PR. "Argued at by {subject}" is -4 for 12 h, -6 for 12 h
+          at Civility 6 or less, as the design's numbers say.
+        - Engine: `AIDecisionSystem::renameEpisodeTarget` (`LowMoodEpisodes.cpp`) and `ActionSystem::nameEpisodeTarget`
+          (`ChainRunner.cpp`, called where a `go` sets off and where `requeryGo` redraws): a burst's walk drawn to
+          another creature names him in the episode's label and the task line. `runChain` ends an episode in bursts
+          when the creature the latest burst's walk was drawn to is gone, not the pick's. `resolveChainTarget`
+          (`ChainOptions.cpp`) offers an episode's chain whose first `go` has no `to` at the target its pick drew, or
+          the one the running burst walked to, asking no query of its own: a weighted query asked at each decision
+          drew another colonist each time and started the chain over. The test wiring (`wireChains`) passes the
+          memory config's sighting window as `GameScene` does.
+        Rulings: the ranges and weights are tuning defaults, the orchestrator's rulings 32 to 35 in Mood; Argue's
+        Sam, who walks out of earshot mid-burst, is followed for the next burst rather than ending it; a colonist who
+        leaves the colony is nobody for the next burst.
+        Tests (`LowMoodBehaviorsTest`): `VentTalksAtAListenerInSixBurstsWhileHeKeepsWorking`,
+        `VentFollowsAListenerAndTurnsOnAnotherWhenSheWalksOutOfRange`,
+        `VentEndsWithReliefForWhatHeDeliveredWhenNobodyIsLeftInRange`, `SnipeIsTenPettyRemarksAndAGoneTargetEndsItUnsaid`,
+        `ArgueIsTenBurstsAndTwoArguingAtEachOtherBothFinish`,
+        `SpreadGloomMovesRoundTheColonistsAndGloomsThoseWhoSeeEachSpell`,
+        `EachBurstIsDrawnWithinRangeNearerFirstLeaningAsTheBehaviorDoes`, and the lone and out-of-range colonists in
+        `TheRollWeighsTheSocialBehaviorsByBaseRampAndTheirRows`; they load the shipped thoughts with the shipped
+        thought tuning, so a line too long for the game fails them. Scenario 32: the social steps are 50 to 67, the
+        food and stores steps (64 to 94 before) are 68 to 98, and "Who he goes to", steps 99 to 107, has the chase,
+        the switch, nobody in range, and the lone colonist.
 
 ### Phase 7
 

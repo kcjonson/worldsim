@@ -855,8 +855,10 @@ clear's own action.
 | deconstruct | work, Construction, down | open-ended | free | no | along |
 | pickup_packaged (`on` packaged) | take | 1.5 s | free | no | end |
 | place_packaged | install | 2 s | free | no | end |
+| pause | none | 0.25 s | any | yes | end |
 
-Deposit keeps the hands as they are because a delivery carries its goods in them.
+Deposit keeps the hands as they are because a delivery carries its goods in them. Pause is the beat between two
+bursts of a low-mood behavior ([Bursts](#bursts)).
 
 ### Craft completion
 
@@ -2489,6 +2491,28 @@ had. Its relief is given for the bursts that landed, however it ended: the relie
 `landed / count`, rounded as a burst's share is, with the table's hours, and none at all (no thought,
 and no end of the stack it ends) when that rounds to 0. Three of six landed before the listener died
 gives half. A behavior without `<bursts>` keeps the finished-run rule above.
+
+A burst may go to someone else. A burst's `go` that asks a query (`<go query="who_to_vent_to">`, no `to`)
+walks the first run to the target the pick drew, and each later run to the one its query draws then, from
+where he stands, so the query's rows decide who each burst goes to: a range as an `<exclude fact="distance"
+above>`, a lean as a `bursts_heard` weight beside a distance weight, so the lean fades as that colonist gets
+farther. The shipped four:
+
+| Behavior | Range | Distance | `bursts_heard` | Effect |
+|---|---|---|---|---|
+| Vent | 30 m | -0.5 a metre | +12 | each burst a colonist has had is 12 / 6 / 0.5 = 4 m nearer |
+| Snipe | 20 m | -0.5 a metre | +12 | each remark, 2.4 m nearer |
+| Argue | 30 m | -0.5 a metre | +12 | each burst, 2.4 m nearer |
+| Spread gloom | 40 m | -0.2 a metre | -12 | each spell a colonist saw, 10 m farther |
+
+A query that draws nobody ends the chain with what landed, so with nobody in range before a later burst the
+episode is over, with its relief by bursts landed; at the pick, a `<target>` query that draws nobody leaves the
+behavior out of the roll. While the episode runs, the decision offers its chain at the target the latest
+burst's walk was drawn to and asks no query of its own, which would draw another at each decision. A burst's
+walk drawn to another creature names him in the episode's label from then on
+(`AIDecisionSystem::renameEpisodeTarget`), so the task line names whoever he is on; the toast and the relief name
+the pick's target. An episode in bursts is over when the creature the latest burst's walk was drawn to dies or
+is unloaded. Each receiver's thought is sized by the bursts he received, the relief by all that landed.
 
 The info panel's task line reads the label alone before the first burst lands, then the bursts landed of
 the count beside it ("Venting to Rin, 2 of 6"); the card keeps its `card` text. The marker over his

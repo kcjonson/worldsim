@@ -93,54 +93,73 @@ Interface size back to 100%. `MARA` is Mara's id; `<x,y>` is where Bob stands. W
 
 Wait out any episode Bob is in. `RIN` is Rin's id (step 48).
 
-50. Spawn Clementine 3 m from Bob (`/api/dev/colonist?at=<x>,<y+3>&name=Clementine`); `CLEM` is her id.
+50. Spawn Clementine 40 m from Bob (`/api/dev/colonist?at=<x>,<y+40>&name=Clementine`), out of reach of a vent; `CLEM` is her id.
 51. Hold Rin still: select him and press Draft on his panel; he stands where he is until you release him (Draft again). Then `/api/dev/teleport?colonist=ID&to=<Rin's x - 2>,<Rin's y>`.
 52. `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: his card reads "Venting" with the badge; his panel's task line reads "Venting to Rin"; he walks to stand beside Rin.
-53. As he gets there: a warning toast, "Bob" over "Venting to Rin", once.
+53. As he starts talking: a warning toast, "Bob" over "Venting to Rin", once.
 54. Move the camera away (`/api/control?action=camera&x=100&y=100`), read `/api/state?what=camera`, and press the toast while it shows (8 s): Bob is selected and `/api/state?what=camera` reads his position.
 55. Rin stands where he was held; nothing about him changes but his mood.
-56. 10 game minutes after he got there the episode ends: Rin's Log has "Got an earful from Bob. Weary. -2 mood, 6 hours"; Bob's has "Got it off my chest. Relieved. +8 mood, 12 hours" after a "Vented to Rin" block.
-57. `/api/dev/episode?colonist=ID&behavior=human/snipe&target=RIN`: his card reads "Sniping", the toast "Bob" over "Sniping at Rin" as he reaches Rin; 2 game minutes later Rin's Log has "Sniped at by Bob. Annoyed. -4 mood, 12 hours", and Bob's a "Snapped at Rin" block and no relief.
-58. `/api/dev/episode?colonist=ID&behavior=human/argue&target=CLEM`: his card reads "Arguing"; his panel's task line and the toast read "Arguing with Clementine". Clementine is not held, so she may wander more than 5 m off and end it sooner; either way her Log gets "Argued at by Bob. Annoyed. -4 mood, 12 hours" (Furious, -6, at Civility 6 or less) and Bob's "Said my piece. Smug. +3 mood, 6 hours".
-59. While his card reads "Arguing" (step 58): `/api/ui/lint` gives `"count":0`; then at Interface size 120% (Escape, Settings, 120%, Back, Escape) and a fresh step 58, the same; back to 100%.
-60. Teleport Clementine within 3 m of Bob and Rin, with Rin still held: `/api/dev/episode?colonist=ID&behavior=human/spread_gloom`: his card reads "Moping", the toast "Bob" over "Moping"; Rin and Clementine have "Sat near a raincloud. Uneasy. -2 mood, 6 hours" with the line "Bob is a whole raincloud."; an hour later it is over, with no relief.
-61. Release Rin (Draft), let him fall asleep (`/api/dev/need?colonist=RIN&need=energy&value=25`), then `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: a 400, `episode: "human/vent" finds no target #RIN for #ID`.
-62. With Rin awake 4 m off, `/api/dev/need?colonist=RIN&need=energy&value=25` and at once `/api/dev/episode?colonist=ID&behavior=human/snipe&target=RIN`: Rin lies down before Bob gets there, and the episode ends with no toast, no relief, and no thought for Rin.
-63. Start a vent at Clementine and, once Bob is venting, `/api/dev/kill?colonist=CLEM`: the episode ends at once, with no relief and no thought.
+56. Watch Bob: he vents a minute at a time with a short pause between, six times within 10 game minutes; the marker over his head flashes as each begins, and his task line counts up from "Venting to Rin, 1 of 6" to "6 of 6".
+57. Rin's Log while it runs: one "Got an earful from Bob" entry, its count rising to x6 and its line changing with each burst, ending "Got an earful from Bob x6. Weary. -2 mood, 6 hours".
+58. Bob's Log once it ends: "Got it off my chest. Relieved. +8 mood, 12 hours" after a "Vented to Rin" block.
+59. `/api/dev/episode?colonist=ID&behavior=human/snipe&target=RIN`: his card reads "Sniping", the toast "Bob" over "Sniping at Rin" as the first remark begins; ten quick remarks within 10 game minutes leave Rin's Log one "Sniped at by Bob x10. Annoyed. -4 mood, 12 hours", and Bob's a "Snapped at Rin" block and no relief.
+60. Teleport Clementine 3 m from Bob (`/api/dev/teleport?colonist=CLEM&to=<x>,<y+3>`).
+61. `/api/dev/episode?colonist=ID&behavior=human/argue&target=CLEM`: his card reads "Arguing"; his panel's task line and the toast read "Arguing with Clementine". Clementine is not held, so she may wander off; Bob follows her between bursts, and may turn on Rin if she gets far off. Her Log gets one "Argued at by Bob" growing with each burst she heard (to -4, Annoyed; to -6, Furious, at Civility 6 or less), and Bob's "Said my piece. Smug." up to +3 mood, 6 hours, by the bursts he got out.
+62. While his card reads "Arguing" (step 61): `/api/ui/lint` gives `"count":0`; then at Interface size 120% (Escape, Settings, 120%, Back, Escape) and a fresh step 61, the same; back to 100%.
+63. Teleport Clementine 6 m from Rin, with Rin still held: `/api/dev/episode?colonist=ID&behavior=human/spread_gloom`: his card reads "Moping", the toast "Bob" over "Moping"; he walks over to one of them, mopes there 5 game minutes, then walks to one again, six times within the hour, ending with no relief.
+64. Rin's and Clementine's Logs: each has one "Sat near a raincloud. Uneasy." growing with the spells he saw (x3 is -1, x6 is -2), its line changing with each.
+65. Release Rin (Draft), let him fall asleep (`/api/dev/need?colonist=RIN&need=energy&value=25`), then `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: a 400, `episode: "human/vent" finds no target #RIN for #ID`.
+66. With Rin awake 4 m off, `/api/dev/need?colonist=RIN&need=energy&value=25` and at once `/api/dev/episode?colonist=ID&behavior=human/snipe&target=RIN`: Rin lies down before Bob gets there, and the episode ends with no toast, no relief, and no thought for Rin.
+67. Start a vent at Clementine and, once her Log reads "Got an earful from Bob x2", `/api/dev/kill?colonist=CLEM`: the episode ends at once, Bob's Log has "Got it off my chest" at +3 for the two bursts he got out, and nothing more is said.
 
 ### Food, stores, and stations
 
 Wait out any episode Bob is in, and release Rin. `<x,y>` is where Bob stands; `/api/state?what=storage` reads each
 storage container's goods.
 
-64. Spawn a Storage Box 4 m from Bob: `/api/dev/spawn?def=StorageBox&at=<x+4>,<y>&n=1&scatter=0`.
-65. `/api/dev/give?material=Berry&n=60&where=storage&at=<x+4>,<y>`: `what=storage` reads 60 Berries in it.
-66. `/api/dev/need?colonist=ID&need=hunger&value=100`.
-67. Lower Bob's mood under 30 (steps 5 and 6) and set `/api/dev/time?speed=3`.
-68. Once his `lastRoll` in `what=colonists` changes: `human/binge_eat` is not among the behaviors it weighed (he is full), and `human/hoard` is; set `speed=1` and wait out any episode he rolled.
-69. `/api/dev/need?colonist=ID&need=hunger&value=40`.
-70. `/api/dev/episode?colonist=ID&behavior=human/binge_eat`: his card reads "Stress eating" with the badge; he walks to the Storage Box, and no toast comes on the way.
-71. As he takes from it: a warning toast, "Bob" over "Stress eating", once; `what=storage` reads 58 Berries.
-72. He eats them where he stands; the episode ends at full hunger, and his Log has "Comfort food. Content. +3 mood, 6 hours" after a "Stress ate" block.
-73. `/api/dev/episode?colonist=ID&behavior=human/hoard`: his card reads "Hoarding food"; the toast comes as he takes, not on the way.
-74. He takes every Berry the Storage Box holds (58 at 0.15 kg fit his pack): `what=storage` reads it empty, `what=colonists` has 58 more Berries in his pack, and his Log has "Felt prepared".
-75. `/api/dev/need?colonist=ID&need=hunger&value=40`: he eats from his pack and does not walk to the Storage Box; nothing carries his hoard back to it.
-76. `/api/dev/give?material=Berry&n=2&where=storage&at=<x+4>,<y>`: `what=storage` reads 2 Berries in all the colony's storage containers.
-77. `/api/dev/need?colonist=ID&need=hunger&value=40`.
-78. `/api/dev/episode?colonist=ID&behavior=human/eat_the_last`: his panel's task line and the toast read "Eating the last Berry", his card "Eating the last"; he eats both, the Storage Box is empty, and his Log has "Had the last of it" after an "Ate the last Berry" block.
-79. `/api/dev/give?material=Berry&n=2&where=storage&at=<x+4>,<y>`.
-80. `/api/dev/need?colonist=ID&need=hunger&value=40`.
-81. `/api/dev/need?colonist=RIN&need=hunger&value=20`: Rin sets off for the Storage Box.
-82. While Rin is on his way, `/api/dev/episode?colonist=ID&behavior=human/eat_the_last`: Rin turns for other food he knows, or goes without, and never takes those two; once Bob's episode is over, Rin's Log has "Bob ate the last of it. Annoyed. -2 mood, 6 hours".
-83. `/api/dev/give?material=Wood&n=30&where=storage&at=<x+4>,<y>`.
-84. Hold Rin within sight of the Storage Box (Draft).
-85. `/api/dev/episode?colonist=ID&behavior=human/scatter_stockpile`: his card reads "Making a mess", the toast "Bob" over "Making a mess of the stores" as he takes; he takes a packful of Wood, walks 2 to 6 m, and drops it in a loose pile.
-86. As the pile lands, Rin's Log has "Watched Bob trash the stores. Annoyed. -4 mood, 12 hours"; once it is over, Bob's has "Let off steam. Relieved. +8 mood, 12 hours".
-87. Release Rin (Draft): within a few game minutes a colonist hauls the scattered pile back to storage.
-88. `/api/dev/episode?colonist=ID&behavior=human/scatter_stockpile` once more.
-89. As he lifts the Wood, `/api/dev/need?colonist=ID&need=energy&value=5`: the episode ends, the Wood goes down in a pile where he stands, nobody gets "Watched Bob trash the stores", and he has no relief.
-90. Spawn a Workbench 3 m from Bob.
-91. `/api/dev/need?colonist=ID&need=bladder&value=50`.
-92. `/api/dev/episode?colonist=ID&behavior=human/relieve_on_station`: his task line and the toast read "Fouling the Workbench", his card "Fouling a station"; he relieves himself at its foot for 5 game minutes, and a bio pile stays there; his Log has "Petty revenge" after a "Left a present by the Workbench" block.
-93. `/api/dev/craft?recipe=StrawBed&n=1&at=<the Workbench>`: colonists still walk past the pile and craft at the Workbench, and `what=stations` reads it usable.
-94. `/api/ui/lint` with his card showing "Making a mess" or "Stress eating": `"count":0`; the same at Interface size 120%.
+68. Spawn a Storage Box 4 m from Bob: `/api/dev/spawn?def=StorageBox&at=<x+4>,<y>&n=1&scatter=0`.
+69. `/api/dev/give?material=Berry&n=60&where=storage&at=<x+4>,<y>`: `what=storage` reads 60 Berries in it.
+70. `/api/dev/need?colonist=ID&need=hunger&value=100`.
+71. Lower Bob's mood under 30 (steps 5 and 6) and set `/api/dev/time?speed=3`.
+72. Once his `lastRoll` in `what=colonists` changes: `human/binge_eat` is not among the behaviors it weighed (he is full), and `human/hoard` is; set `speed=1` and wait out any episode he rolled.
+73. `/api/dev/need?colonist=ID&need=hunger&value=40`.
+74. `/api/dev/episode?colonist=ID&behavior=human/binge_eat`: his card reads "Stress eating" with the badge; he walks to the Storage Box, and no toast comes on the way.
+75. As he takes from it: a warning toast, "Bob" over "Stress eating", once; `what=storage` reads 58 Berries.
+76. He eats them where he stands; the episode ends at full hunger, and his Log has "Comfort food. Content. +3 mood, 6 hours" after a "Stress ate" block.
+77. `/api/dev/episode?colonist=ID&behavior=human/hoard`: his card reads "Hoarding food"; the toast comes as he takes, not on the way.
+78. He takes every Berry the Storage Box holds (58 at 0.15 kg fit his pack): `what=storage` reads it empty, `what=colonists` has 58 more Berries in his pack, and his Log has "Felt prepared".
+79. `/api/dev/need?colonist=ID&need=hunger&value=40`: he eats from his pack and does not walk to the Storage Box; nothing carries his hoard back to it.
+80. `/api/dev/give?material=Berry&n=2&where=storage&at=<x+4>,<y>`: `what=storage` reads 2 Berries in all the colony's storage containers.
+81. `/api/dev/need?colonist=ID&need=hunger&value=40`.
+82. `/api/dev/episode?colonist=ID&behavior=human/eat_the_last`: his panel's task line and the toast read "Eating the last Berry", his card "Eating the last"; he eats both, the Storage Box is empty, and his Log has "Had the last of it" after an "Ate the last Berry" block.
+83. `/api/dev/give?material=Berry&n=2&where=storage&at=<x+4>,<y>`.
+84. `/api/dev/need?colonist=ID&need=hunger&value=40`.
+85. `/api/dev/need?colonist=RIN&need=hunger&value=20`: Rin sets off for the Storage Box.
+86. While Rin is on his way, `/api/dev/episode?colonist=ID&behavior=human/eat_the_last`: Rin turns for other food he knows, or goes without, and never takes those two; once Bob's episode is over, Rin's Log has "Bob ate the last of it. Annoyed. -2 mood, 6 hours".
+87. `/api/dev/give?material=Wood&n=30&where=storage&at=<x+4>,<y>`.
+88. Hold Rin within sight of the Storage Box (Draft).
+89. `/api/dev/episode?colonist=ID&behavior=human/scatter_stockpile`: his card reads "Making a mess", the toast "Bob" over "Making a mess of the stores" as he takes; he takes a packful of Wood, walks 2 to 6 m, and drops it in a loose pile.
+90. As the pile lands, Rin's Log has "Watched Bob trash the stores. Annoyed. -4 mood, 12 hours"; once it is over, Bob's has "Let off steam. Relieved. +8 mood, 12 hours".
+91. Release Rin (Draft): within a few game minutes a colonist hauls the scattered pile back to storage.
+92. `/api/dev/episode?colonist=ID&behavior=human/scatter_stockpile` once more.
+93. As he lifts the Wood, `/api/dev/need?colonist=ID&need=energy&value=5`: the episode ends, the Wood goes down in a pile where he stands, nobody gets "Watched Bob trash the stores", and he has no relief.
+94. Spawn a Workbench 3 m from Bob.
+95. `/api/dev/need?colonist=ID&need=bladder&value=50`.
+96. `/api/dev/episode?colonist=ID&behavior=human/relieve_on_station`: his task line and the toast read "Fouling the Workbench", his card "Fouling a station"; he relieves himself at its foot for 5 game minutes, and a bio pile stays there; his Log has "Petty revenge" after a "Left a present by the Workbench" block.
+97. `/api/dev/craft?recipe=StrawBed&n=1&at=<the Workbench>`: colonists still walk past the pile and craft at the Workbench, and `what=stations` reads it usable.
+98. `/api/ui/lint` with his card showing "Making a mess" or "Stress eating": `"count":0`; the same at Interface size 120%.
+
+### Who he goes to
+
+Wait out any episode Bob is in. Spawn Ada (`/api/dev/colonist?at=<x>,<y+60>&name=Ada`); `ADA` is her id. Hold Rin
+and Ada still (Draft each), and keep every other colonist more than 30 m from Bob.
+
+99. Teleport Rin 2 m from Bob, then `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: Bob walks up and vents.
+100. Once his task line reads "Venting to Rin, 1 of 6", teleport Rin 8 m away: Bob walks after him, and the next burst lands where Rin now stands ("2 of 6").
+101. Once it reads "3 of 6", teleport Rin 45 m away and Ada 2 m from Bob: Bob's next burst goes to Ada, his task line reads "Venting to Ada, 4 of 6", and no new toast comes.
+102. Once it is over: Rin's Log reads "Got an earful from Bob x3", Ada's "x3", both -1, and Bob's relief is +8, for all six.
+103. Teleport Rin 2 m from Bob and Ada 60 m off, and start a vent at Rin.
+104. Once his task line reads "3 of 6", teleport Rin 40 m away: the episode ends at once, with nobody in range, and Bob's Log has "Got it off my chest. Relieved. +4 mood, 12 hours".
+105. Teleport Rin and Ada 60 m from Bob, in different directions, and set `/api/dev/time?speed=3`.
+106. Once his `lastRoll` in `what=colonists` changes: none of `human/vent`, `human/snipe`, `human/argue`, and `human/spread_gloom` is among the behaviors it weighed; set `speed=1`.
+107. Teleport Ada 35 m from Bob, set `speed=3`, and at his next roll: `human/spread_gloom` is weighed and the other three are not; set `speed=1`.

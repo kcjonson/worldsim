@@ -257,14 +257,16 @@ Average mood, the number of colonists in each band, and the most common mood cau
 
 Vent and Argue are one-sided: the colonist walks to the other colonist and vents or argues at them. The target gets the thought and its mood effect and keeps doing what they were doing.
 
-Vent, Snipe, Argue, and Spread gloom come in short bursts: a quick remark, a minute of venting or arguing, a spell of moping, with a short pause between and time to follow the other colonist when he moves on. A behavior's bursts are a count, and it ends when he has delivered them all, or when its time runs out because he could not keep up. Vent, Snipe, and Argue go to one colonist for the whole episode: he keeps after that one and leaves the others alone. Spread gloom walks over to whoever is nearest, mopes there, then walks to whoever is nearest next.
+Vent, Snipe, Argue, and Spread gloom come in short bursts: a quick remark, a minute of venting or arguing, a spell of moping, with a short pause between and time to follow the other colonist when he moves on. A behavior's bursts are a count, and it ends when he has delivered them all, or when its time runs out because he could not keep up.
+
+Before every burst he picks who it goes to, from the awake colonists within the behavior's range of where he stands; a nearer one is more likely. Vent, Snipe, and Argue lean toward the colonist he is already on, and the lean fades as that colonist gets farther away, so he keeps after one colonist who stays close and turns on someone else nearby once the first wanders off. Spread gloom leans toward whoever has seen the least of his moping, and that fades with distance too, so he drifts round the colonists near him. With nobody awake in range a behavior is out of his roll, and with nobody in range before a later burst the episode is over, with the relief for what he delivered. Each colonist's thought is sized by the bursts he received; the relief is sized by all the bursts delivered. The panel names whoever he is on at the moment ("Venting to Tom, 4 of 6"); the toast names the colonist he started on.
 
 | Behavior | Ramp | Base | Requires | More likely when | Duration | Ends | Cooldown | Relief |
 |---|---|---|---|---|---|---|---|---|
-| Vent to someone | 40 / 30 | 6 | colonist within 5 m | likes target x3, high Social Need x2 | 6 bursts of 1 min, within 10 min | every burst delivered, or the 10 min are up | 6 h | medium, by bursts delivered; a small drain on the listener |
-| Snipe / insult | 40 / 30 | 6 | colonist within 5 m | dislikes target x3, crowded x1.5, low Civility x2 | 10 quick remarks, within 10 min | every remark made, or the 10 min are up | 3 h | none |
-| Argue | 25 / 15 | 8 | colonist within 5 m | dislikes target x3, target also low x2 | 10 bursts of 1 min, within 15 min | every burst delivered, or the 15 min are up | 12 h | small, by bursts delivered |
-| Spread gloom | 25 / 15 | 4 | 2+ colonists within 5 m | low colony mood x2 | 6 spells of 5 min moping, within 1 h | every spell done, or the hour is up | 6 h | none |
+| Vent to someone | 40 / 30 | 6 | an awake colonist within 30 m | likes target x3, high Social Need x2 | 6 bursts of 1 min, within 10 min | every burst delivered, the 10 min are up, or nobody in range | 6 h | medium, by bursts delivered; a small drain on the listener |
+| Snipe / insult | 40 / 30 | 6 | an awake colonist within 20 m | dislikes target x3, crowded x1.5, low Civility x2 | 10 quick remarks, within 10 min | every remark made, the 10 min are up, or nobody in range | 3 h | none |
+| Argue | 25 / 15 | 8 | an awake colonist within 30 m | dislikes target x3, target also low x2 | 10 bursts of 1 min, within 15 min | every burst delivered, the 15 min are up, or nobody in range | 12 h | small, by bursts delivered |
+| Spread gloom | 25 / 15 | 4 | an awake colonist within 40 m | low colony mood x2 | 6 spells of 5 min moping, within 1 h | every spell done, the hour is up, or nobody in range | 6 h | none |
 | Fist fight | 25 / 15 | 4 | colonist within 3 m | argued with target recently x4, dislikes x3 | 2 min | one side hurt or flees, or a third breaks it up | 2 days | medium for the winner |
 
 ### Consumption
@@ -509,6 +511,10 @@ Kevin, 2026-12-12, on the stage 3 design:
 29. Scatter stockpile stings each colonist who sees the goods flung, "Watched Bob trash the stores", -4 for 12 h, given at the drop, so a scatter cut short before it stings nobody; its goods go down where he stands. The design names no witness thought; this one is confirmed by Kevin's answer on the food and storage behaviors, 2026-12-12.
 30. A take that finds nothing left when he arrives ends the episode before its act: no toast and no relief, and its cooldown holds as any ended episode's does.
 31. The lines are wry and aimed at himself: Scatter stockpile's "Oops. All of it." is amused, and Relieve self on a station's is "Not my finest hour. Top five, though." (the station line confirmed by Kevin's answer on the food and storage behaviors, 2026-12-12).
+32. The ranges each burst picks within, tuning defaults from Kevin's answer on who he goes to: Vent 30 m, Argue 30 m, Snipe 20 m (a remark is made in passing, so a shorter walk), Spread gloom 40 m (a spell is 5 minutes, so a longer walk is worth it). They replace the 5 m of rulings 3, 16, and 19 as the distance he picks someone within; out of earshot (ruling 15) stays farther than 5 m.
+33. How near weighs against the lean, tuning defaults: for Vent, Snipe, and Argue each metre counts half a point against a colonist and his share of the bursts so far up to 12 points for him, so with Rin 10 m off and Tom 2 m, Tom is 5 in 6 at the first burst, Rin 3 in 4 once she has had half of them, and Tom 87% again once Rin, with half of them, is 25 m off. For Spread gloom each metre counts a fifth of a point and his share of the spells seen up to 12 points against him, so each spell a colonist has seen counts as 10 m farther.
+34. Spread gloom picks like the others, one awake colonist in range, in place of ruling 16's two within 5 m; whoever sees a spell begin still gets the gloom.
+35. A colonist who leaves the colony is nobody to pick for the next burst; one who dies mid-burst ends the episode, with relief for the bursts delivered before.
 
 Kevin, 2026-12-12, on the social behaviors:
 
@@ -516,10 +522,18 @@ Kevin, 2026-12-12, on the social behaviors:
 2. A behavior is sized by a count of bursts and ends when he has delivered them all, or when its time runs out because he could not keep up; the tables' minutes are that time, Snipe's stretched to 10 minutes for ten quick remarks with a pause between each and time to follow.
 3. The colonist on the receiving end gets one thought an episode that grows with the bursts that landed, one insult stinging a little and the last bringing it to its full size; his Log shows one entry, not one per burst.
 4. Relief is by bursts delivered: all of them, the whole relief; half, half; none, nothing. It follows the bursts delivered however the episode ended: stopped by hunger after five of ten, he has half his relief. The colonist on the receiving end keeps the sting for what he heard.
-5. Spread gloom walks to whoever is nearest each time, mopes there, then walks to whoever is nearest next.
-6. Vent, Snipe, and Argue keep to one colonist for the whole episode: he keeps after that one and leaves the others alone.
+5. Spread gloom walks to whoever is nearest each time, mopes there, then walks to whoever is nearest next. Replaced by Kevin's answer on who he goes to, 2026-12-12.
+6. Vent, Snipe, and Argue keep to one colonist for the whole episode: he keeps after that one and leaves the others alone. Replaced by Kevin's answer on who he goes to, 2026-12-12.
 7. The marker over his head flashes with each burst: "yes".
 8. The numbers and the lines: "good". Vent is 6 bursts of a minute within 10 minutes, Snipe 10 remarks of a quarter minute within 10, Argue 10 bursts of a minute within 15, and Spread gloom 6 spells of 5 minutes within the hour, with a quarter-minute pause between bursts; the stings and reliefs grow evenly with the bursts, and the first burst always stings a little.
+
+Kevin, 2026-12-12, on who he goes to:
+
+1. "I don't want the colonists treking across the map to do a behavior. I'm ok with the person switching, but we need some sort of distance limit. this should really apply for all behaviors." Before every burst he picks from the awake colonists within the behavior's range of where he stands, and may turn on someone else.
+2. "essentially I wanted a function that would be whoToBurstTo or something of the sort that takes in whos around and how far they are." Each pick weighs who is around by how far away they are: nearer is likelier.
+3. "for some types we could perfer the same person, but lessen if that colonist gets far away. for others we could perfer different people, and less that as they get far away." Vent, Snipe, and Argue lean toward the colonist he is already on; Spread gloom leans toward whoever has seen the least of it; both leans fade with distance.
+4. On a colonist with nobody near: "the behavior might just be disabled or unavailable." With nobody awake in range the behavior is out of his roll; with nobody in range before a later burst, the episode is over, with relief for what he delivered.
+5. "15m is pretty close. but we can tune each behavior. pick defaults you find reasonable and we'll tune after some gameplay". The ranges and weights are the orchestrator's rulings 32 and 33, tuning defaults.
 
 Kevin, 2026-12-12, on the food and storage behaviors:
 
