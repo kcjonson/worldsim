@@ -110,10 +110,36 @@ namespace ecs {
 		}
 
 		std::string describeBase(const World& world, const EvaluatedOption& option) {
+			if (option.lowMoodLabel) {
+				return lowMoodLabelText(option.reason, option.labelTarget);
+			}
 			return option.taskType == TaskType::Chain ? describeChain(world, assets::AssetRegistry::Get(), option) : std::string(option.reason);
 		}
 
 	} // namespace
+
+	std::string lowMoodTargetName(const World& world, const ChainTarget& target) {
+		const auto& registry = assets::AssetRegistry::Get();
+		if (target.kind == ChainTarget::Kind::StorageContainer && target.item != 0) {
+			return labelOf(registry, target.item);
+		}
+		if (const auto* colonist = world.getComponent<Colonist>(target.entity); colonist != nullptr && !colonist->name.empty()) {
+			return colonist->name;
+		}
+		return labelOf(registry, target.defNameId);
+	}
+
+	std::string lowMoodLabelText(std::string_view label, const std::string* targetName) {
+		const std::string_view placeholder = assets::kLowMoodLabelPlaceholders[0];
+		std::string			   text(label);
+		if (targetName == nullptr) {
+			return text;
+		}
+		for (std::size_t at = text.find(placeholder); at != std::string::npos; at = text.find(placeholder, at + targetName->size())) {
+			text.replace(at, placeholder.size(), *targetName);
+		}
+		return text;
+	}
 
 	std::string workEntryText(const World& world, std::string_view written, const WorkTextNames& names) {
 		const auto& registry = assets::AssetRegistry::Get();

@@ -105,7 +105,7 @@ This document establishes the visual aesthetic direction for World-Sim. All tech
 
 **Grass**
 - Color range: [OPEN QUESTION: Yellow-green to blue-green? Single green tone?]
-- Seasonal: Spring (bright green), summer (yellower), autumn (brown-green)
+- Seasonal: follows the place's season phase ([Planet orbit and rotation](../technical/planet-orbit-and-rotation.md#9-seasons)): bright green as sunlight rises toward its peak, yellower round the peak, brown-green as it falls
 - Variation: Per-tile color shifts, biome-based hue changes
 - Lushness: Healthy saturated vs dry desaturated
 

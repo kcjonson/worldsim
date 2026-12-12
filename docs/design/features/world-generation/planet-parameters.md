@@ -127,7 +127,9 @@ Physical characteristics that define the planet itself.
 ### Rotation Rate
 
 **Range**: 0.1 - 100 Earth days per rotation
-**Default**: 1.0 (24-hour day)
+**Default**: the starting spin that lands the default world's actual day where it wants it; 0.946165 (a 22.708 h sidereal day at formation) gives a 24 h solar day after tides
+
+The sidereal rotation period, one turn against the stars, always positive; a planet spinning backwards has an axial tilt above 90 degrees instead. It is the planet's spin when it formed: the star's tides brake it over the planet's age, and the spin the planet has now is derived ([Derived spin](#derived-spin-after-tides)). The solar day, noon to noon, comes from the actual spin and the year.
 
 **Effect on World**:
 - Determines day/night cycle length
@@ -142,7 +144,25 @@ Physical characteristics that define the planet itself.
 **Examples**:
 - 0.1 days: Fast rotation (2.4 hour days)
 - 1.0 days: Earth-like (24 hour days)
-- 100 days: Tidally locked or very slow rotation
+- 100 days: Very slow rotation
+
+### Axial Tilt
+
+**Range**: 0 - 180 degrees
+**Default**: 23.4 (Earth's)
+
+The angle between the spin axis and the orbit's axis, by the right-hand rule: north is the pole the planet turns counterclockwise around seen from above it. Above 90 degrees the planet spins backwards against its orbit (Venus is 177.4, Uranus 97.8). The range is the whole range real planets take. Like rotation rate, it is the value at formation; a planet whose spin the tides have settled has its tilt driven to 0 ([Derived spin](#derived-spin-after-tides)).
+
+**Effect on World**:
+- Drives the seasons: the sun's height swings through the year by twice the tilt
+- Sets the tropics (latitude equal to the tilt) and the polar circles (90 minus the tilt), where polar day and night begin
+
+**Gameplay Impact** (a rough guide; [Planet orbit and rotation](../../../technical/planet-orbit-and-rotation.md) has the numbers):
+- A few degrees: hardly any seasons from tilt; an eccentric orbit can still give some
+- 15 - 35: Earth-like seasons
+- Over 45: the tropics and polar circles overlap, and nights at mid-latitudes can last weeks
+- Higher still: the poles get more sunlight over a year than the equator
+- Over 90: the same seasons as 180 minus the tilt
 
 ### Number of Tectonic Plates
 
@@ -255,7 +275,7 @@ The planet's orbit around its star determines seasons, temperature variations, a
 
 **Gameplay Impact**:
 - 0.0 - 0.1: Minimal seasonal variation (circular orbit)
-- 0.3 - 0.5: Significant seasons (hot summers, cold winters)
+- 0.3 - 0.5: Significant seasons (a large swing between hot and cold)
 - 0.7 - 0.9: Extreme seasons (scorching vs. freezing)
 
 **Examples**:
@@ -273,8 +293,11 @@ These are **calculated automatically** from semi-major axis and eccentricity:
 **Apoapsis** (farthest distance): `a × (1 + e)`
 - Determines minimum temperature
 
-**Orbital Period** (year length): Kepler's third law `T² = (4π²/GM) × a³`
+**Orbital Period** (year length): derived, never an input, from the semi-major axis and the star's and planet's masses by Kepler's third law ([Planet orbit and rotation](../../../technical/planet-orbit-and-rotation.md#3-the-orbit))
 - Determines seasonal cycle duration
+- Tied to the star: a year in the habitable zone of a dim red dwarf is days to weeks long
+
+**Perihelion Alignment** (which season falls at closest approach): not a parameter. Worldgen draws it from the planet seed, uniform over the year, together with the longitude that has noon at perihelion, and stores both in the planet file: they are generated data, and a later change to how they are drawn must not move an existing planet's seasons.
 
 **Example**:
 - Semi-major axis: 1.0 AU
@@ -282,6 +305,15 @@ These are **calculated automatically** from semi-major axis and eccentricity:
 - Periapsis: 0.7 AU (hot season)
 - Apoapsis: 1.3 AU (cold season)
 - Orbital period: ~1 Earth year
+
+### Derived Spin After Tides
+
+The star's tides brake a planet's spin toward an equilibrium over its age, faster the closer and heavier the star and the larger the planet. Worldgen works out the planet's actual spin and tilt from star mass, semi-major axis, eccentricity, planet mass, radius and age, starting from the creator's rotation rate and axial tilt:
+
+- Far from its star (an Earth at 1 AU from the Sun), the spin slows a little and the tilt stays.
+- Close to a dim star, the spin settles into a whole or half-whole number of turns per orbit and the tilt goes to 0. At one turn per orbit the same side always faces the star and the solar day has no end; a planet that settles at a different number has a very long solar day.
+
+`derivePlanetOrbit` works out the actual spin and tilt, in the creator as the parameters change and on every load, from the stored parameters; they are never stored themselves. The creator shows the starting spin the player set beside the actual day it ends at, sidereal and solar, with the actual tilt and the year. The tidal constants are fixed; a planet gets the day it should have through its starting spin. The model, its constants and what it leaves out are in [Planet orbit and rotation](../../../technical/planet-orbit-and-rotation.md#4-tidal-despinning).
 
 ## 4. Generator Properties
 
@@ -333,7 +365,7 @@ To help players get started, provide preset parameter sets:
 ### "Earth-Like" (Default)
 - Sun-like star (1.0 solar masses, 5778K)
 - Earth-sized planet (1.0 radius, 1.0 mass)
-- 24-hour rotation
+- 24-hour rotation, 23.4 degree axial tilt
 - 12 tectonic plates
 - 70% water
 - 1.0 atmosphere
@@ -401,6 +433,7 @@ Determined by:
 - Star temperature (baseline)
 - Orbital distance (closer = hotter)
 - Eccentricity (variation)
+- Axial tilt (seasonal swing, and which latitudes get the most sunlight over a year)
 - Atmosphere strength (greenhouse/insulation)
 - Rotation rate (day/night extremes)
 
@@ -457,7 +490,7 @@ Some parameter combinations are impossible or nonsensical:
 
 **Physical Constraints**:
 - Planet can't be more massive than its star
-- Orbital period must match Kepler's laws
+- Orbital period is derived from Kepler's third law, never set
 - Habitable zone depends on star properties
 
 **Gameplay Constraints**:

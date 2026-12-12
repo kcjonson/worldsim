@@ -32,7 +32,7 @@ Stands, the weeds among them, and the state of the field's ground (tilled, sown)
 - Crops update once a game day (development, water, weed competition, condition), with a frost check against each night's minimum. The slow seasonal plant tick trees use is too coarse for them.
 - Colonist memory holds fields and plantings, never single stands. A colonist working a field reads the stands in front of them.
 - A stand or weed blocks movement only if its asset has a collision shape, as a berry bush does ([Wild plant spread](./wild-plant-spread.md)). Stands without one are walked through. Where stands do block, the layout leaves an aisle, so colonists walk between the rows either way.
-- A colony of 30 fed from its fields farms about 1 to 2 ha, fallow included. At the typical stand areas above (1 to 4 m2 of field per stand, aisle included) that is about 2,500 to 20,000 stands, and the weed cap (one weed entity per 4 m2 of field at most, [Wild plant spread](./wild-plant-spread.md)) adds at most 5,000 more: farming's entities stay in the low tens of thousands at most, since a stand is a whole patch of plants, not one plant. These figures assume a planet whose year is about 60 game days (a calendar ratio of about 6); the year is the planet's orbital period ([Game clock](../../features/game-clock.md)), and a longer year makes the fields per colonist larger by the same factor.
+- A colony of 30 fed from its fields farms about 1 to 2 ha, fallow included. At the typical stand areas above (1 to 4 m2 of field per stand, aisle included) that is about 2,500 to 20,000 stands, and the weed cap (one weed entity per 4 m2 of field at most, [Wild plant spread](./wild-plant-spread.md)) adds at most 5,000 more: farming's entities stay in the low tens of thousands at most, since a stand is a whole patch of plants, not one plant. These figures are an example for a planet whose year is about 60 game days (a calendar ratio of about 6). They scale with the planet's year, its orbital period ([Game clock](../../features/game-clock.md)): a longer year makes the fields per colonist larger by the same factor.
 
 ## Concepts
 
@@ -219,7 +219,7 @@ Each stage needs a set amount of thermal time, from the crop's def, in degree-da
 
 #### The calendar ratio
 
-A crop def holds real agronomy: thermal time in real degree-days, and every other duration (vernalization, how long a ripe crop holds in the field) in real days. The pacing assumes the planet's year length, its orbital period in game days as the seasons model gives it ([Season system](../../features/season-system.md), [Planet parameters](../../features/world-generation/planet-parameters.md#derived-orbital-values)). The calendar ratio is 365 over that length, and the crop clock runs at it: each game day counts as that many days of development. At a ratio of 6, a day of 15 C mean gives barley 90 degree-days.
+A crop def holds real agronomy: thermal time in real degree-days, and every other duration (vernalization, how long a ripe crop holds in the field) in real days. The pacing assumes the planet's year length, its orbital period in game days as the seasons model gives it ([Season system](../../features/season-system.md), [Planet parameters](../../features/world-generation/planet-parameters.md#derived-orbital-values)). The calendar ratio is 365 over that length, and the crop clock runs at it: each game day counts as that many days of development. For example, on a planet whose year is about 60 game days (a ratio of about 6), a day of 15 C mean gives barley 90 degree-days.
 
 A crop takes the same share of the planet's year that it takes of Earth's under the same climate. Barley sown in spring ripens in summer whatever the year's length. Weather runs on the same clock: heat waves, dry spells, and cold snaps last the same share of the year they do on Earth, so a heat wave covers the same share of a crop's flowering it would in reality ([Weather](./weather.md)).
 
@@ -378,7 +378,7 @@ The care profile is what makes a crop easy or hard. Barley loses perhaps a fifth
 
 ### Watering
 
-Watering is a tending task. A colonist fills a vessel at open water, carries it to the field, and waters the driest stands first. Each litre wets a square metre by a millimetre. Water need per game day is the crop's real daily need times the calendar ratio, so at a ratio of 6 a crop needing 4 mm a real day needs 24 L/m2 each game day, and a potato at flowering (5 mm) needs 30 L/m2. A 10 L vessel waters under half a square metre for a game day, and a colonist carrying twenty vessels a day keeps about 8 m2 going through a dry spell: hand watering saves a few rows of a kitchen plot and does nothing useful for a hectare of grain. The Water step runs when the ground at a stand is drier than its crop wants, and only if the colony has a vessel and the field is in reach of water; otherwise the field's panel says the field relies on rain.
+Watering is a tending task. A colonist fills a vessel at open water, carries it to the field, and waters the driest stands first. Each litre wets a square metre by a millimetre. Water need per game day is the crop's real daily need times the calendar ratio, so, for example, at a ratio of 6 (a year of about 60 game days) a crop needing 4 mm a real day needs 24 L/m2 each game day, and a potato at flowering (5 mm) needs 30 L/m2. A 10 L vessel waters under half a square metre for a game day, and a colonist carrying twenty vessels a day keeps about 8 m2 going through a dry spell: hand watering saves a few rows of a kitchen plot and does nothing useful for a hectare of grain. The Water step runs when the ground at a stand is drier than its crop wants, and only if the colony has a vessel and the field is in reach of water; otherwise the field's panel says the field relies on rain.
 
 ### Fertilizing
 
@@ -458,7 +458,7 @@ Seed keeps for a while. Each seed item gives how many real years it keeps (scale
 
 Discovery gates seed as it gates everything: colonists never go looking for plants they haven't seen, so seed comes from plants and stores the colony remembers.
 
-- Wild plants. Gather seed is its own action, separate from harvesting a plant's food, and its own piece of knowledge (below). A wild plant gives seed only when its own phenology has it in seed, which is its season: wild barley in late summer, a wild turnip early in the summer of its second year. Wild plants give little seed each.
+- Wild plants. Gather seed is its own action, separate from harvesting a plant's food, and its own piece of knowledge (below). A wild plant gives seed only when its own phenology has it in seed, which comes as the plant ripens under the weather: wild barley once enough warmth has built up, a wild turnip only in its second year. Wild plants give little seed each.
 - The colony's own plantings. A crop whose seed is its food brings its seed in with the harvest, since the grain, beans, or tubers harvested are the seed item, and a biennial leaves part of its planting in the ground to flower the next year ([Biennials kept for seed](#biennials-kept-for-seed)).
 - Items found at the start. A start may scatter items around where the colony begins, or none, as its scenario sets ([Scenario select](../../ui/screens/scenario-select.md)), and seed may be among them like any other item.
 - Other sources: wreckage and salvage, trade and other survivors, and discoveries. Seed turns up as an item like any other, and for a crop with no wild form these are the only way to start it. Seeing the seed teaches the colony the plant, as any found item does ([Technology discovery](../colonists/technology-discovery.md)).
@@ -582,7 +582,7 @@ Copy schedule on a field, then Paste schedule on one or more selected fields, co
 A field warns before it goes wrong, in the scheduler and on its panel, one line each, in the severity colours (green, orange, red):
 
 - `Won't ripen before frost in most years here`.
-- `Seed: needs 52 kg, 6 kg in storage, no known source` (or `wild barley sets seed late summer`).
+- `Seed: needs 52 kg, 6 kg in storage, no known source` (or `wild barley sets seed as it ripens`).
 - `Barley: seed covers about 45 of 120 m2`.
 - `Harvest needs about 60 colonist-hours, the window here is usually 3 days`: the field is bigger than its farmers.
 - `Fertility falls about 8% each rotation. Add a legume or fallow year, or fertilize`. The Fertility effect of each entry is shown beside it as a signed number, with the total per rotation.
@@ -600,7 +600,7 @@ Where the normals at a field never bring the night minimum below the kill temper
 ### Layout of the dialog
 
 - A list of the rotation's entries down the left, year by year, each with its crop, its Fertility effect, and its predicted harvest in kg. Add, remove, and reorder entries there; the picker opens from each.
-- A timeline across the year on the right, the planet's seasons as bands across the top, the frost-risk bands shaded at the ends, and a line for now. Each crop entry is a bar divided into its stages, with its steps and its latest-sow date as markers on it. All years of the rotation stack, so a winter crop's bar wraps visibly from one year into the next.
+- A timeline across the year on the right, the field's season phase as a band across the top ([Planet orbit and rotation](../../../technical/planet-orbit-and-rotation.md#9-seasons)), the frost-risk bands shaded at the ends, and a line for now. Each crop entry is a bar divided into its stages, with its steps and its latest-sow date as markers on it. All years of the rotation stack, so a winter crop's bar wraps visibly from one year into the next.
 - Clicking a step opens its settings beside the timeline: its trigger, thresholds, and options (fertilizer and rate, a biennial's seed share).
 - A foot with the totals: predicted harvest per product in kg, seed needed and in storage, work estimated against the window, Fertility per rotation, and the warnings.
 
@@ -689,7 +689,7 @@ Default values, per working hour of one colonist of middling skill, in config:
 
 ### Area per colonist
 
-A colonist fed only from fields needs a few hundred square metres of mixed crops a year, more where the soil is poor and the crops are grain, less where it's rich and the crop is potatoes, so a colony of ten farms a few thousand square metres. These figures assume a planet whose year is about 60 game days (a calendar ratio of about 6); the year is the planet's orbital period ([Game clock](../../features/game-clock.md)), and a longer year makes the area per colonist larger by the same factor. A first field of 50 to 150 m2 supplements foraging. This falls out of real yields per area and the food a colonist eats in the planet's year; the yields stay true, and the food side is tuned in [Needs](../colonists/needs.md).
+A colonist fed only from fields needs a few hundred square metres of mixed crops a year, more where the soil is poor and the crops are grain, less where it's rich and the crop is potatoes, so a colony of ten farms a few thousand square metres. These figures are an example for a planet whose year is about 60 game days (a calendar ratio of about 6). They scale with the planet's year, its orbital period ([Game clock](../../features/game-clock.md)): a longer year makes the area per colonist larger by the same factor. A first field of 50 to 150 m2 supplements foraging. This falls out of real yields per area and the food a colonist eats in the planet's year; the yields stay true, and the food side is tuned in [Needs](../colonists/needs.md).
 
 ## Terrain dependence
 

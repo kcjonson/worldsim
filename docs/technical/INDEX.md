@@ -134,6 +134,7 @@ Applications:
 |----------|-------------|
 | [World Generation Architecture](./world-generation-architecture.md) | Pluggable world generators |
 | [World Generation Implementation](./world-generation-implementation.md) | SphereGrid (Goldberg hex), pipeline, frozen contracts |
+| [Planet Orbit and Rotation](./planet-orbit-and-rotation.md) | Spec: year, day, tides, the sun at a place, sunlight, seasons, and the clock |
 | [Planet-view Rendering](./planet-view-rendering.md) | Two-tier globe renderer: base mips + detail page cache |
 | [Cryosphere: Sea Ice, Snow & Glaciers](./cryosphere-ice-and-glaciers.md) | Physical ice model: PDD mass balance, perfect-plastic ice sheets, ice→climate two-pass feedback, land/ocean contrast, rendering |
 | [Continental Margins](./continental-margins.md) | Spec: shelves and inland seas from rift thinning, isostasy, flexure, sediment fill, and glacial lowstands (replaces the painted shelf ramp) |

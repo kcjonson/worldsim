@@ -7,6 +7,7 @@
 // /docs/technical/queries-and-chains.md.
 
 #include "assets/AssetDefinition.h"
+#include "assets/ToastLevel.h"
 
 #include <algorithm>
 #include <array>
@@ -397,6 +398,10 @@ namespace assets {
 		std::string card;
 	};
 
+	/// The one placeholder a low-mood behavior's label may name, in a behavior whose `<lowMood>` draws a `<target>`: the
+	/// target, a colonist by his name, a storage container by the item it holds, any other thing by its label.
+	inline constexpr std::array<std::string_view, 1> kLowMoodLabelPlaceholders = {"{target}"};
+
 	/// The most a `<lowMood>` `<weight>` row multiplies by.
 	inline constexpr float kMostLowMoodMultiply = 100.0F;
 
@@ -449,6 +454,13 @@ namespace assets {
 		/// The thought type a finished run's relief is given as, its size and hours the relief table's; empty for none.
 		std::string reliefThought;
 		std::vector<AffinityShift> affinities;
+		/// `announce`: the thought type the colonist is given when the behavior is picked, about its target, with the mood
+		/// cause of the moment; it is the episode's entry in the Log.
+		std::string announce;
+		/// `toast`: the toast its act raises as it starts (mood.md, Toasts and alerts).
+		ToastLevel toast = ToastLevel::None;
+		/// `tendency`: what the player reads the behavior as once it is a tendency of his ("Hoards").
+		std::string tendency;
 	};
 
 	struct BehaviorEntry {
