@@ -73,7 +73,7 @@ Same tile:
 - See [3D World Biomes](../world-generation/biomes.md) for complete biome catalog
 
 **Seasonal Overlay**: Temporary coverage (separate system)
-- Snow coverage: 0-100% in winter
+- Snow coverage: 0-100% while snow lies
 - Frost, ice, wetness
 - Renders on top of ground cover
 - Example: Grass ground + 80% snow overlay = snowy meadow
@@ -357,7 +357,7 @@ Natural ecotone appearance
 ### Tundra
 - Primary: Grass cover (short/brown, 60%)
 - Secondary: Rock cover (40%)
-- Note: Snow overlay in winter (separate seasonal system)
+- Note: Snow overlay while snow lies (separate seasonal system)
 
 ### Savanna
 - Primary: Grass cover (dry grass, 80%)
@@ -425,14 +425,14 @@ Determined by biome, not ground cover directly, but influenced:
 
 **Note**: This section is informational - detailed design in separate document.
 
-### Snow Coverage (Winter)
+### Snow Coverage
 
 **Not a ground cover** - overlays existing covers:
 ```
 Ground: Grass cover (permanent)
 Snow overlay: 80% coverage (seasonal)
 Visual: Mostly white with grass patches showing through
-Spring: Snow melts, grass visible again
+Thaw: snow melts once the place warms above freezing, grass visible again
 ```
 
 **Coverage Percentage**:
@@ -441,18 +441,18 @@ Spring: Snow melts, grass visible again
 - 100%: Fully covered, white blanket
 
 **Varies By**:
-- Season (winter = high, summer = 0%)
+- Temperature and snowfall at the place, from the climate and weather (0% while it stays above freezing)
 - Elevation (higher = more snow)
 - Climate zone (arctic = permanent, temperate = seasonal)
 
 ### Other Seasonal Effects
 
-**Frost** (autumn/winter):
+**Frost** (nights below freezing):
 - Grass cover appears frost-tipped (white edges)
 - Ground slightly lighter color
 - Temporary morning effect
 
-**Wetness** (rain/spring):
+**Wetness** (rain, snowmelt):
 - Ground covers appear darker when wet
 - Puddles on dirt/rock
 - Temporary visual effect
