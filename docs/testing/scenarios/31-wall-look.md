@@ -1,7 +1,7 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 22 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20 and 21); steps 1, 3, 4, 6, 7, and 19 to 21 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 22 to 36 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 22 to 34 and 37 to 39 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; the same day, on the build where a far wall is a line and a far floor's edge is its own colour: steps 1 to 4, 6, 13, 14, step 19's zoom 1.5, 20, 28, 29, and 30 in a fresh game by dev verbs, step 13's edit made in the source file and restaged, the look read from screenshots at zooms 0.25, 1, 1.5, 2, and 3
+**Last verified:** 2026-12-11: steps 1 to 24 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20, 22, and 23); steps 1, 3, 4, 6, 7, 19, 20, 22, and 23 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 24 to 30 and 32 to 39 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 24 to 30, 32 to 37, and 40 to 42 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; the same day, on the build where a far wall is a line and a far floor's edge is its own colour: steps 1 to 4, 6, 13, 14, step 19's zoom 1.5, 20 to 22, and 30 to 33 in a fresh game by dev verbs, step 13's edit made in the source file and restaged, the look read from screenshots at zooms 0.25, 1, 1.5, 2, and 3; and steps 1, 3, 4, 6, 20 to 22, 30, and 31 once more in a fresh game, on the build where two lines alone at a corner are one mitred stroke, the look read from screenshots at zooms 0.25, 1, 2, and 3
 
 Built walls stand as short prisms: a cap inset along each wall's sides and square at a free end,
 toned faces on the sides that face the viewer, mitres at corners and joins with no seam, a highlight
@@ -20,9 +20,9 @@ server on 127.0.0.1:8081 (in a worktree, your own `--http-port`; `<PORT>` below)
 curl.exe "http://127.0.0.1:<PORT>/api/dev/foundation?pts=14,0;22,0;22,6;14,6&material=Wood&built=1"
 ```
 
-Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, and for steps 19 to 21 also the
+Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, and for steps 19 to 23 also the
 closest zoom, `zoom=20`, `zoom=1.5`, and the farthest, `zoom=0.25`; screenshots from `/api/ui/screenshot`.
-Steps 22 to 28 look at the floor, which the room's walls and step 15 to 17's boxes stand on; trees
+Steps 24 to 31 look at the floor, which the room's walls and step 15 to 17's boxes stand on; trees
 stand over parts of it.
 
 ---
@@ -86,30 +86,32 @@ stand over parts of it.
     zoom `what=walls` reads `level` 24, 48, 160, and 8, and once `pending` is 0 the graph's `level` is the
     same.
 20. `camera&x=18&y=3&zoom=0.25`, the farthest zoom: the room is a rectangle of brown lines a pixel wide
-    on the lighter floor, the Heavy wall a line across it and the Light wall a short diagonal inside, and
-    the floor's own edge a line of a darker shade of the floor; nothing is near-black, no wall is missing,
-    and no line runs off across the map. `what=walls` reads `level` 2. At `zoom=2` (`level` 16) the
-    Standard and Heavy walls stand, each a cap over a darker south face with a faint hairline of outline,
-    and the Light wall is a line that stops at the corner it joins, nothing of it past the corner. Back at
-    `zoom=3` the walls look as they did after step 14 and `level` reads 24.
-21. At `zoom=20`, once `pending` is 0, read `what=walls` twice a few seconds apart: `level` 160, and
+    on the lighter floor, its corners closed, the Heavy wall a line across it and the Light wall a short
+    diagonal inside, and the floor's own edge a line of a darker shade of the floor; nothing is
+    near-black, no wall is missing, and no line runs off across the map. `what=walls` reads `level` 2.
+21. `zoom=2`: the Standard and Heavy walls stand, each a cap over a darker south face, with no dark rim
+    a pixel wide round them (their outline is under half a pixel, a trace at most), and the Light wall
+    is a line that stops at the corner it joins, nothing of it past the corner. `level` reads 16.
+22. `zoom=3`: the walls look as they did after step 14, their dark outline back, and `level` reads 24.
+23. At `zoom=20`, once `pending` is 0, read `what=walls` twice a few seconds apart: `level` 160, and
     `viewBuilds`, `levelBuilds`, and `viewKeys` hold still.
-22. `camera&x=18&y=6&zoom=3`: the floor is one flat brown, darker and redder than the wall caps.
-23. Same view: thin, smooth joint lines run east to west, each row's end joints off the next row's.
-24. Same view: a darker band about a pixel deep below the south edge; the other edges are outline alone.
-25. `what=floors`: one group of one foundation, `lift` 0.0525 (the unheld lift; the face draws 53 mm), `level` 24, `faceEdges` 1.
-26. `what=construction`: the foundation's `floorBearingDegrees` is 90.
-27. `camera&x=18&y=6&zoom=20`: the band is about 8 px deep, the rows about 40 px apart, `level` 160.
-28. `camera&x=18&y=3&zoom=1`: the floor is one flat colour, no joints and no band, with a line a pixel wide round it in a darker shade of the floor, lighter than zoom 3's outline. At `zoom=2` the band below the south edge is a pixel of that darker shade and the other edges have barely a line.
-29. `foundation?pts=22,0;25,0;25,6;22,6&material=Wood&built=1`, zoom 3: its joints run north to south.
-30. Same view: a hairline along x 22 between the two floors, the first as it was, the band below both.
-31. `what=floors`: one group of two foundations, `seams` 1; note `groupings` and `viewBuilds`.
-32. `what=construction`: the new foundation's `floorBearingDegrees` is 0.
-33. `foundation?pts=14,7;22,7;22,9;14,9&material=Wood&built=0`: a faint blueprint, blue outline, no joints.
-34. `what=floors`: `groupings` and `viewBuilds` are as step 31 noted.
-35. `camera&x=18&y=9&zoom=20`: a second blue line about 8 px below its south edge, closed at each end.
-36. `camera&x=18&y=9&zoom=1`: the second line is gone and the outline stays.
-37. Set the Wood `<Foundation>` palette colour to `#3060C0FF` in the source `materials.xml` and restage.
-38. `view-config`: `"patternsChanged":["Wood floor palette"]`; the floors turn blue, the walls do not.
-39. Restore the colour, restage, `view-config`: the floors are brown again.
-40. `control?action=exit`.
+24. `camera&x=18&y=6&zoom=3`: the floor is one flat brown, darker and redder than the wall caps.
+25. Same view: thin, smooth joint lines run east to west, each row's end joints off the next row's.
+26. Same view: a darker band about a pixel deep below the south edge; the other edges are outline alone.
+27. `what=floors`: one group of one foundation, `lift` 0.0525 (the unheld lift; the face draws 53 mm), `level` 24, `faceEdges` 1.
+28. `what=construction`: the foundation's `floorBearingDegrees` is 90.
+29. `camera&x=18&y=6&zoom=20`: the band is about 8 px deep, the rows about 40 px apart, `level` 160.
+30. `camera&x=18&y=3&zoom=1`: the floor is one flat colour, no joints and no band, with a line a pixel wide round it in a darker shade of the floor, lighter than zoom 3's outline.
+31. `zoom=2`: the band below the south edge is a pixel of that darker shade, and no other edge has a dark rim (a trace under a pixel at most).
+32. `foundation?pts=22,0;25,0;25,6;22,6&material=Wood&built=1`, zoom 3: its joints run north to south.
+33. Same view: a hairline along x 22 between the two floors, the first as it was, the band below both.
+34. `what=floors`: one group of two foundations, `seams` 1; note `groupings` and `viewBuilds`.
+35. `what=construction`: the new foundation's `floorBearingDegrees` is 0.
+36. `foundation?pts=14,7;22,7;22,9;14,9&material=Wood&built=0`: a faint blueprint, blue outline, no joints.
+37. `what=floors`: `groupings` and `viewBuilds` are as step 34 noted.
+38. `camera&x=18&y=9&zoom=20`: a second blue line about 8 px below its south edge, closed at each end.
+39. `camera&x=18&y=9&zoom=1`: the second line is gone and the outline stays.
+40. Set the Wood `<Foundation>` palette colour to `#3060C0FF` in the source `materials.xml` and restage.
+41. `view-config`: `"patternsChanged":["Wood floor palette"]`; the floors turn blue, the walls do not.
+42. Restore the colour, restage, `view-config`: the floors are brown again.
+43. `control?action=exit`.
