@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -146,14 +147,20 @@ namespace worldview {
 				const double						heightFraction = static_cast<double>(wallRegion.heightSteps) / static_cast<double>(build.fullHeightSteps);
 				liftMeters = static_cast<double>(build.wallLift) * static_cast<double>(build.wallHeightMeters) * heightFraction;
 
-				// Section 7.5: a wall too thin for two held faces and the least cap is its cap alone.
-				const double			  density = static_cast<double>(build.pixelsPerMeter);
-				const double			  faceMinimum = static_cast<double>(build.config.walls.faceMinimumPixels) / density;
-				const double			  capMinimum = static_cast<double>(build.config.walls.capMinimumPixels) / density;
+				// Section 7.5's ranges are decided on whole millimetres against the pixel keys, so a wall exactly at a limit
+				// is on its upper side whatever the density's bits: a prism at the prism's least width, straight faces at a
+				// lift of a face's least width.
+				const double density = static_cast<double>(build.pixelsPerMeter);
+				const auto	 atLeastPixels = [density](std::int64_t millimetres, double pixels) {
+					  return static_cast<double>(millimetres) * density >= pixels * 1000.0;
+				};
+				const double			  facePixels = static_cast<double>(build.config.walls.faceMinimumPixels);
+				const double			  prismPixels = 2.0 * facePixels + static_cast<double>(build.config.walls.capMinimumPixels);
+				const double			  faceMinimum = facePixels / density;
+				straightFacesShow = atLeastPixels(std::llround(liftMeters * 1000.0), facePixels);
 				std::vector<std::int64_t> taperMm(shape.segments.size(), 0);
 				for (std::size_t segment = 0; segment < shape.segments.size(); ++segment) {
-					const double thickness = 2.0 * static_cast<double>(shape.geometrySegments[segment].halfThicknessMm) * 0.001;
-					if (thickness >= 2.0 * faceMinimum + capMinimum) {
+					if (atLeastPixels(2 * shape.geometrySegments[segment].halfThicknessMm, prismPixels)) {
 						taperMm[segment] = std::llround(static_cast<double>(shape.taperMm[segment]) * heightFraction);
 					}
 				}
@@ -224,13 +231,14 @@ namespace worldview {
 				for (std::size_t loopIndex = 0; loopIndex < prism.loops.size(); ++loopIndex) {
 					const geometry::InsetLoop& loop = prism.loops[loopIndex];
 					for (std::size_t edge = 0; edge < loop.base.size(); ++edge) {
-						const auto insetMm = static_cast<double>(insetsMm[loopIndex][edge]);
-						if (insetMm <= 0.0) {
-							continue;
-						}
+						const auto		 insetMm = static_cast<double>(insetsMm[loopIndex][edge]);
+						const bool		 straight = insetMm <= 0.0;
 						const Vec2i64	 from = loop.base[edge];
 						const Vec2i64	 to = loop.base[(edge + 1) % loop.base.size()];
 						const glm::dvec2 normal = outwardNormal(from, to);
+						if (straight && (loops[loopIndex][edge].kind != geometry::RegionEdgeKind::Wall || !straightFacesShow)) {
+							continue;
+						}
 						if (insetMm * 0.001 + liftMeters * normal.y <= kNoWidthMeters) {
 							continue;
 						}
@@ -238,12 +246,23 @@ namespace worldview {
 						face.southMm = static_cast<double>(std::max(from.y, to.y));
 						const float tone = assets::faceTone({static_cast<float>(normal.x), static_cast<float>(normal.y)}, build.config);
 						face.color = toned(build.segmentColors[loops[loopIndex][edge].index], tone);
-						for (const geometry::Ring& ring : prism.faces[loopIndex][edge]) {
-							std::vector<glm::vec2> screen;
-							for (const Vec2i64 point : ring) {
-								screen.push_back(facePoint(point, loop, edge, insetMm));
+						if (straight) {
+							// A face with no inset has no ground of its own: it stands on its edge's line (section 5.4).
+							for (const std::vector<geometry::RaisedPoint>& ring : prism.upright[loopIndex][edge]) {
+								std::vector<glm::vec2> screen;
+								for (const geometry::RaisedPoint& raised : ring) {
+									screen.push_back(onScreen(toDouble(raised.point), build.shape.origin, liftMeters * raised.raise));
+								}
+								face.rings.push_back(std::move(screen));
 							}
-							face.rings.push_back(std::move(screen));
+						} else {
+							for (const geometry::Ring& ring : prism.faces[loopIndex][edge]) {
+								std::vector<glm::vec2> screen;
+								for (const Vec2i64 point : ring) {
+									screen.push_back(facePoint(point, loop, edge, insetMm));
+								}
+								face.rings.push_back(std::move(screen));
+							}
 						}
 						if (!face.rings.empty()) {
 							faces.push_back(std::move(face));
@@ -291,9 +310,14 @@ namespace worldview {
 							standing.push_back(edge);
 						}
 					}
+					// The cap's width beside an edge: its wall's thickness less twice the edge's inset. A free end has no
+					// inset of its own (section 5.3) and the cap behind it is as wide as along the wall, so it takes its
+					// wall's inset and its band lies as far in as the bands on the wall's sides.
 					const auto capWidthMm = [&](std::size_t edge) {
-						const std::size_t segment = loops[loopIndex][edge].index;
-						return 2.0 * static_cast<double>(build.shape.geometrySegments[segment].halfThicknessMm) - 2.0 * static_cast<double>(insetsMm[loopIndex][edge]);
+						const std::size_t  segment = loops[loopIndex][edge].index;
+						const std::int64_t own = insetsMm[loopIndex][edge];
+						const std::int64_t inset = own > 0 ? own : segmentInsetMm[segment];
+						return 2.0 * static_cast<double>(build.shape.geometrySegments[segment].halfThicknessMm) - 2.0 * static_cast<double>(inset);
 					};
 					for (std::size_t place = 0; place < standing.size(); ++place) {
 						const std::size_t edge = standing[place];
@@ -332,8 +356,21 @@ namespace worldview {
 						const double centre = static_cast<double>(walls.highlightInsetFraction) * width;
 						const double nearOffset = std::max(centre - bandWidth / 2.0, 0.0);
 						const double farOffset = nearOffset + bandWidth;
-						const std::array<glm::dvec2, 4> band{end(nearOffset, previous, true), end(nearOffset, next, false), end(farOffset, next, false), end(farOffset, previous, true)};
-						geometry::Ring					bandRing;
+						std::vector<glm::dvec2> band{end(nearOffset, previous, true), end(nearOffset, next, false), end(farOffset, next, false), end(farOffset, previous, true)};
+						// Across a cap narrower than twice the band's reach (a thin wall's end) the two ends' mitres meet
+						// before the band's inner line does: the band stops at their meeting point, a triangle.
+						const glm::dvec2 along = toDouble(loop.capTo[edge]) - toDouble(loop.capFrom[edge]);
+						if (glm::dot(band[1] - band[0], along) <= 0.0) {
+							continue;
+						}
+						if (glm::dot(band[2] - band[3], along) < 0.0) {
+							const std::optional<glm::dvec2> apex = meet(band[0], band[3] - band[0], band[1], band[2] - band[1]);
+							if (!apex.has_value()) {
+								continue;
+							}
+							band = {band[0], band[1], *apex};
+						}
+						geometry::Ring bandRing;
 						for (const glm::dvec2 corner : band) {
 							bandRing.push_back({std::llround(corner.x), std::llround(corner.y)});
 						}
@@ -440,6 +477,7 @@ namespace worldview {
 			WorkMesh&							out;
 
 			double									 liftMeters = 0.0;
+			bool									 straightFacesShow = false; // the lift is a face's least width or more
 			double									 strokeMinimumMeters = 0.0;
 			std::vector<std::int64_t>				 segmentInsetMm;
 			std::vector<std::vector<geometry::RegionEdge>> loops;
@@ -595,6 +633,7 @@ namespace worldview {
 		if (!shape.accepted() || shape.footprint.empty()) {
 			return view;
 		}
+		assert(build.pixelsPerMeter > 0.0F && "a wall view is built at a level's density, and every level is over zero");
 
 		std::vector<std::size_t>   regionOf(shape.segments.size(), 0);
 		std::vector<std::uint32_t> rank(shape.segments.size(), 0);

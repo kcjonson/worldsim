@@ -25,6 +25,15 @@ namespace geometry {
 		std::vector<std::uint8_t> dropped;
 	};
 
+	/// A point of a face that stands straight: where it is on the ground, and how far up it is as a fraction of the
+	/// cap's height.
+	struct RaisedPoint {
+		Vec2i64 point;
+		double	raise = 0.0;
+
+		bool operator==(const RaisedPoint&) const = default;
+	};
+
 	struct InsetOutline {
 		std::vector<InsetLoop> loops;
 		/// The cap on the ground, filled by the nonzero rule.
@@ -33,6 +42,15 @@ namespace geometry {
 		/// face has no area, or, where the outline was clipped, its pieces that no piece before it took (none for an
 		/// edge with no inset).
 		std::vector<std::vector<std::vector<Ring>>> faces;
+		/// Per loop, per edge with no inset, its face: it stands straight on the edge's line, so it has no ground of
+		/// its own and is given as rings of raised points, from the ground up to whatever tops the wall beside the
+		/// line. That is base[k], base[k + 1], capTo[k], capFrom[k] with the cap points fully raised (one ring; past a
+		/// reflex end the cap point lies beyond the base edge, and the ring's side there runs up the neighbouring
+		/// face's slope). Where the outline was clipped it is a ring for each stretch of the line a cap ring or
+		/// another edge's face piece borders from the wall's side: within the edge, from the ground up to that piece;
+		/// past an end, a cap ring's stretch from the neighbouring edge's face up to the cap. Empty for an edge with
+		/// an inset.
+		std::vector<std::vector<std::vector<std::vector<RaisedPoint>>>> upright;
 		/// Where a part of the footprint narrower than the insets either side of it closes (the wedge between a
 		/// sharp join's squared tip and its inner corner), the moved lines' meeting points lie outside the
 		/// footprint and the cap rings cross themselves, turned inside out past them. Each face of an edge with an
@@ -62,8 +80,9 @@ namespace geometry {
 
 	/// Each edge's taper (section 5.3): 0 for a seam; for a wall edge, the taper of the band whose face it lies
 	/// along (on the line of the band ring's face edge within 2 mm), its own segment's first, else of the band whose
-	/// end it lies on, else (a junction's squared tip) the largest of the bands meeting at the junction. `taperMm` is
-	/// per segment.
+	/// end it lies on, else (a junction's squared tip) the largest of the bands meeting at the junction. A band's end
+	/// at a vertex no other segment reaches, a wall's free end, is 0: a wall tapers across its thickness only.
+	/// `taperMm` is per segment.
 	[[nodiscard]] std::vector<std::vector<std::int64_t>> edgeTapersMm(
 		const std::vector<WallSegment>& segments, const WallBands& bands, const std::vector<std::vector<RegionEdge>>& loops,
 		std::span<const std::int64_t> taperMm

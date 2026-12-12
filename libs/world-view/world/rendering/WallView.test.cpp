@@ -5,9 +5,13 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/FaceTone.h>
 #include <assets/ViewConfig.h>
+#include <boolean/RingBoolean.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallShape.h>
 #include <core/Vec2i64.h>
+#include <offset/WallOffset.h>
+#include <offset/WallPrism.h>
+#include <polygon/Polygon.h>
 
 #include <glm/vec2.hpp>
 #include <gtest/gtest.h>
@@ -19,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -86,7 +91,7 @@ namespace {
 			build.wallLift = lift >= 0.0F ? lift : worldview::wallLiftFor(worldview::WallLook::ShortWalls, config);
 			build.chunkVertexBudget = chunkVertexBudget;
 			build.chunkVertexLimit = chunkVertexLimit;
-			build.pixelsPerMeter = 24.0F;
+			build.pixelsPerMeter = pixelsPerMeter;
 			build.wallHeightMeters = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 			build.segmentColors.assign(build.shape.segments.size(), wallColor);
 			for (const construction::WallNotchSpec& notch : build.shape.notches) {
@@ -94,6 +99,7 @@ namespace {
 			}
 			build.openingStyle = assets::ConstructionRegistry::Get().rendering().opening;
 			origin = build.shape.origin;
+			shape = build.shape;
 			return worldview::buildWallView(build);
 		}
 
@@ -128,7 +134,10 @@ namespace {
 		assets::ViewConfig				config;
 		cedar::Color				wallColor{0.6F, 0.45F, 0.3F, 1.0F};
 		cedar::Color				openingColor{0.2F, 0.3F, 0.9F, 1.0F};
+		/// The density the view is built at: the reference level's unless a test sets another.
+		float							pixelsPerMeter = 24.0F;
 		Vec2i64							origin;
+		construction::WallGraphShape	shape; // of the last view built
 	};
 
 	/// Every vertex of the view, its colour, and its plan position (the view's metres plus the origin).
@@ -205,7 +214,9 @@ namespace {
 	}
 
 	// A wall running north-south shows its east face 0.04 m wide by its taper, under one pixel at 24 px a metre
-	// (0.0417 m), so the hold raises it to 1/24 m and the cap is what is left: 0.2 - 2/24 = 0.1167 m, 2.8 px.
+	// (0.0417 m), so the hold raises it to 1/24 m and the cap is what is left: 0.2 - 2/24 = 0.1167 m, 2.8 px. Its ends
+	// are free and have no taper: the cap runs the wall's whole length, raised by the lift, and the south end's face
+	// stands straight on the end's own line, the wall's full width at its foot and the lift tall.
 	TEST_F(WallViewTest, StandardStripsHeldAtOnePixel) {
 		wall({0, 0}, {0, 4000});
 		const worldview::WallView wallView = view();
@@ -218,6 +229,261 @@ namespace {
 		ASSERT_FALSE(cap.empty());
 		// Each held inset rounds to the millimetre, 42 mm.
 		EXPECT_NEAR(cap.maxX - cap.minX, 0.2F - 2.0F / 24.0F, 0.0011F);
+		EXPECT_NEAR(cap.minY, -0.2F, 0.0005F);
+		EXPECT_NEAR(cap.maxY, 3.8F, 0.0005F);
+		const Box southEnd = boxOf(wallView, faceColor(0.0F, 1.0F));
+		ASSERT_FALSE(southEnd.empty());
+		EXPECT_NEAR(southEnd.minY, 3.8F, 0.0005F);
+		EXPECT_NEAR(southEnd.maxY, 4.0F, 0.0005F);
+		EXPECT_NEAR(southEnd.maxX - southEnd.minX, 0.2F, 0.0005F);
+	}
+
+	// Section 7.5's three ranges on a Light wall, 0.15 m thick with a 0.03 m taper and a 0.2 m lift. It fits two held
+	// faces and the least cap from 3 px wide, 20 px a metre; its lift is a face's least width from 5 px a metre.
+	TEST_F(WallViewTest, ThreeRangesByWidth) {
+		const auto northSouth = [&](float density) {
+			world = construction::ConstructionWorld();
+			pixelsPerMeter = density;
+			wall({0, 0}, {0, 4000}, "Light");
+			return view();
+		};
+		const auto eastWest = [&](float density) {
+			world = construction::ConstructionWorld();
+			pixelsPerMeter = density;
+			wall({0, 0}, {4000, 0}, "Light");
+			return view();
+		};
+		const cedar::Color eastColor = faceColor(1.0F, 0.0F);
+		const cedar::Color southColor = faceColor(0.0F, 1.0F);
+
+		// The reference level, 3.6 px: a prism as the thicker walls are. Its side strips are held at a pixel, 42 mm, and
+		// the cap is what is left, 1.6 px.
+		const worldview::WallView reference = northSouth(24.0F);
+		ASSERT_TRUE(reference.error.empty()) << reference.error;
+		const Box strip = boxOf(reference, eastColor);
+		ASSERT_FALSE(strip.empty());
+		EXPECT_NEAR(strip.maxX - strip.minX, 1.0F / 24.0F, 0.0006F);
+		const Box narrowCap = boxOf(reference, wallColor);
+		EXPECT_NEAR(narrowCap.maxX - narrowCap.minX, 0.15F - 2.0F / 24.0F, 0.0011F);
+
+		// The limit is the prism's: at 20 px a metre the wall is 3 px exactly, with strips of a pixel, 50 mm, and a cap of
+		// a pixel. At 2.925 px it has none, and the cap is the footprint's full width.
+		const worldview::WallView atTheLimit = northSouth(20.0F);
+		const Box				  limitStrip = boxOf(atTheLimit, eastColor);
+		ASSERT_FALSE(limitStrip.empty());
+		EXPECT_NEAR(limitStrip.maxX - limitStrip.minX, 0.05F, 0.0005F);
+		const Box limitCap = boxOf(atTheLimit, wallColor);
+		EXPECT_NEAR(limitCap.maxX - limitCap.minX, 0.05F, 0.0005F);
+		const worldview::WallView boxSide = northSouth(19.5F);
+		EXPECT_TRUE(boxOf(boxSide, eastColor).empty());
+		const Box fullCap = boxOf(boxSide, wallColor);
+		EXPECT_NEAR(fullCap.maxX - fullCap.minX, 0.15F, 0.0005F);
+
+		// The box keeps its lift: the south face stands on the base edge, the lift tall, under a cap raised by it.
+		const worldview::WallView box = eastWest(19.5F);
+		const Box				  boxSouth = boxOf(box, southColor);
+		ASSERT_FALSE(boxSouth.empty());
+		EXPECT_NEAR(boxSouth.maxY, 0.075F, 0.0005F);
+		EXPECT_NEAR(boxSouth.maxY - boxSouth.minY, 0.2F, 0.0005F);
+		const Box boxCap = boxOf(box, wallColor);
+		EXPECT_NEAR(boxCap.maxY, -0.125F, 0.0005F);
+		EXPECT_NEAR(boxCap.maxY - boxCap.minY, 0.15F, 0.0005F);
+
+		// The limit is the box's: at 5 px a metre the lift is a pixel exactly and the face shows. At 0.9 px there is
+		// none, and the wall is its cap and outline.
+		EXPECT_FALSE(boxOf(eastWest(5.0F), southColor).empty());
+		const worldview::WallView flat = eastWest(4.5F);
+		ASSERT_TRUE(flat.error.empty()) << flat.error;
+		EXPECT_TRUE(boxOf(flat, southColor).empty());
+		const Box flatCap = boxOf(flat, wallColor);
+		EXPECT_NEAR(flatCap.maxY - flatCap.minY, 0.15F, 0.0005F);
+
+		// At full height the lift is 0.875 m, over a pixel at every level of 7.5's table, so no wall there is flat.
+		for (const float level : {2.0F, 4.0F, 8.0F, 16.0F, 24.0F, 48.0F, 96.0F, 160.0F}) {
+			world = construction::ConstructionWorld();
+			pixelsPerMeter = level;
+			wall({0, 0}, {4000, 0}, "Light");
+			EXPECT_FALSE(boxOf(view(config.heightRatio), southColor).empty()) << level;
+		}
+	}
+
+	// In one graph each wall takes its own range. At 16 px a metre a Light wall (2.4 px) is a box and a Heavy wall
+	// (4.8 px) a prism: running east to west in one line, the Light wall's cap is its footprint's width and the Heavy
+	// wall's is narrower by a taper each side (its south face is 0.26 m, far over a pixel, so nothing is held). A door on
+	// the box draws across that full-width cap.
+	TEST_F(WallViewTest, BoxBesideAPrismAndUnderADoor) {
+		pixelsPerMeter = 16.0F;
+		const SegmentId light = wall({0, 0}, {2000, 0}, "Light");
+		wall({2000, 0}, {4000, 0}, "Heavy");
+		ASSERT_NE(world.addOpening(light, 0.5F, "Door", "Wood"), construction::kInvalidOpening);
+		const worldview::WallView wallView = view();
+		ASSERT_TRUE(wallView.error.empty()) << wallView.error;
+		// Each wall's free end: the Light wall's west, the Heavy wall's east.
+		const Box lightCap = boxOf(wallView, wallColor, -0.1F, 0.5F);
+		const Box heavyCap = boxOf(wallView, wallColor, 3.5F, 4.1F);
+		ASSERT_FALSE(lightCap.empty());
+		ASSERT_FALSE(heavyCap.empty());
+		EXPECT_NEAR(lightCap.minY, -0.275F, 0.0005F);
+		EXPECT_NEAR(lightCap.maxY, -0.125F, 0.0005F);
+		EXPECT_NEAR(heavyCap.maxY - heavyCap.minY, 0.3F - 2.0F * 0.06F, 0.0005F);
+
+		Box ghost;
+		for (const DrawnVertex& vertex : verticesOf(wallView, origin)) {
+			if (vertex.color.a < 0.99F) {
+				ghost.minX = std::min(ghost.minX, vertex.x);
+				ghost.maxX = std::max(ghost.maxX, vertex.x);
+				ghost.minY = std::min(ghost.minY, vertex.y);
+				ghost.maxY = std::max(ghost.maxY, vertex.y);
+			}
+		}
+		ASSERT_FALSE(ghost.empty());
+		EXPECT_LE(ghost.minY, -0.275F + 0.002F);
+		EXPECT_GE(ghost.maxY, -0.125F - 0.002F);
+	}
+
+	// A box joined to a box or to a prism draws whole at a sharp, a right, and a wide angle, the box to either side, at
+	// the shipped config: at 16 px a metre a Light wall (2.4 px) is a box beside a Heavy prism (4.8 px). Three checks on
+	// the screen, each in the millimetres the drawn points are rounded to, where a rounding sliver is under 2 mm thick
+	// (twice its area over its perimeter; a point moves up to 0.71 mm, so an edge's two sides differ by under 1.5):
+	// - the cap and faces cover the footprint on the ground;
+	// - none of them reaches outside the footprint swept up by the lift (a straight face run up past the neighbouring
+	//   face's slope would);
+	// - no two of the cap and the faces of different bearings are drawn over each other.
+	// A join under 30 degrees is clipped, and there the first check passes a bare piece under 30 square cm: the squared
+	// tip's face is cut in two at the inner corner and leaves up to 25 of ground showing, between prisms as beside a box.
+	// The third is made where the walls are 90 degrees or more apart on every side. Closer than that, one wall stands
+	// in front of the other's face and its raised cap hides the foot of it, as it should: the stem at 140 degrees is 40
+	// from the run's other half, and covers a triangle of the run's south face 0.2 m tall.
+	// InsetOutline.LightBoxAtTwentyDegreesToHeavy pins what this cannot see, the straight faces in plan (a stretch given
+	// twice draws the same); this pins that the view draws them, at their raise, on either side.
+	TEST_F(WallViewTest, BoxJoinsDrawWhole) {
+		pixelsPerMeter = 16.0F;
+		const cedar::Color strokeColor{0.0F, 1.0F, 0.0F, 1.0F};
+		config.outlineColor = strokeColor;
+		config.outlineTopColor = strokeColor;
+		const cedar::Color highlightColor = worldview::lighten(wallColor, config.walls.highlightLighten);
+		static constexpr double kClippedBareSquareMm = 3000.0;
+		static constexpr double kThickMm = 2.0;
+		struct Largest {
+			double squareMm = 0.0;
+			double thicknessMm = 0.0;
+		};
+		const auto largestOf = [](const std::vector<geometry::RegionPolygon>& region) {
+			Largest largest;
+			for (const geometry::RegionPolygon& piece : region) {
+				double						doubledArea = geometry::signedAreaDoubled(piece.outer).toDouble();
+				double						perimeter = 0.0;
+				std::vector<geometry::Ring> rings{piece.outer};
+				for (const geometry::Ring& hole : piece.holes) {
+					doubledArea += geometry::signedAreaDoubled(hole).toDouble();
+					rings.push_back(hole);
+				}
+				for (const geometry::Ring& ring : rings) {
+					for (std::size_t index = 0; index < ring.size(); ++index) {
+						const Vec2i64 along = ring[(index + 1) % ring.size()] - ring[index];
+						perimeter += std::hypot(static_cast<double>(along.x), static_cast<double>(along.y));
+					}
+				}
+				largest.squareMm = std::max(largest.squareMm, doubledArea * 0.5);
+				largest.thicknessMm = std::max(largest.thicknessMm, perimeter > 0.0 ? doubledArea / perimeter : 0.0);
+			}
+			return largest;
+		};
+		const auto check = [&](const std::string& label, bool clipped, bool oneInFront) {
+			const worldview::WallView wallView = view();
+			ASSERT_TRUE(shape.accepted()) << label;
+			ASSERT_TRUE(wallView.error.empty()) << label << ": " << wallView.error;
+			const auto liftMm = std::llround(static_cast<double>(worldview::wallLiftFor(worldview::WallLook::ShortWalls, config)) *
+											 static_cast<double>(assets::ConstructionRegistry::Get().constraints().wallHeightMeters) * 1000.0);
+			const std::vector<std::size_t>	   oneRegion(shape.segments.size(), 0);
+			const std::vector<std::uint32_t>   oneRank(shape.segments.size(), 1);
+			const geometry::WallRegionOutlines outlines = geometry::wallRegionOutlines(shape.geometrySegments, {}, shape.bands, oneRegion, oneRank);
+			std::vector<geometry::Ring>		   footprint;
+			std::vector<geometry::Ring>		   raisedFootprint;
+			std::vector<geometry::Ring>		   sides;
+			for (const std::vector<geometry::RegionEdge>& loop : outlines.regions.front()) {
+				geometry::Ring ring = geometry::loopPoints(loop);
+				geometry::Ring raised = ring;
+				for (Vec2i64& point : raised) {
+					point.y -= liftMm;
+				}
+				for (std::size_t index = 0; index < ring.size(); ++index) {
+					const std::size_t next = (index + 1) % ring.size();
+					geometry::Ring	  side{ring[index], ring[next], raised[next], raised[index]};
+					if (geometry::signedAreaDoubled(side).sign() < 0) {
+						std::reverse(side.begin(), side.end());
+					}
+					if (geometry::signedAreaDoubled(side).sign() != 0) {
+						sides.push_back(std::move(side));
+					}
+				}
+				raisedFootprint.push_back(std::move(raised));
+				footprint.push_back(std::move(ring));
+			}
+			// The cap and each bearing's faces, by their colour; the highlight lies on the cap and counts with it.
+			std::map<std::array<float, 4>, std::vector<geometry::Ring>> drawnByColor;
+			std::vector<geometry::Ring>									drawn;
+			for (const worldview::WallViewChunk& chunk : wallView.chunks) {
+				for (std::size_t corner = 0; corner + 2 < chunk.mesh.indices.size(); corner += 3) {
+					const cedar::Color& color = chunk.mesh.colors[chunk.mesh.indices[corner]];
+					if (sameColor(color, strokeColor)) {
+						continue;
+					}
+					geometry::Ring triangle;
+					for (std::size_t vertex = 0; vertex < 3; ++vertex) {
+						const cedar::Vec2 point = chunk.mesh.vertices[chunk.mesh.indices[corner + vertex]];
+						triangle.push_back({std::llround(static_cast<double>(point.x) * 1000.0) + origin.x, std::llround(static_cast<double>(point.y) * 1000.0) + origin.y});
+					}
+					const int turn = geometry::signedAreaDoubled(triangle).sign();
+					if (turn < 0) {
+						std::reverse(triangle.begin(), triangle.end());
+					}
+					if (turn != 0) {
+						const cedar::Color& group = sameColor(color, highlightColor) ? wallColor : color;
+						drawnByColor[{group.r, group.g, group.b, group.a}].push_back(triangle);
+						drawn.push_back(std::move(triangle));
+					}
+				}
+			}
+			const Largest bare = largestOf(geometry::regionOfFills({footprint}, {drawn}));
+			if (clipped) {
+				EXPECT_LT(bare.squareMm, kClippedBareSquareMm) << label << ": footprint left bare";
+			} else {
+				EXPECT_LT(bare.thicknessMm, kThickMm) << label << ": footprint left bare, " << bare.squareMm << " square mm";
+			}
+			EXPECT_LT(largestOf(geometry::regionOfFills({drawn}, {footprint, raisedFootprint, sides})).thicknessMm, kThickMm)
+				<< label << ": drawn outside the swept footprint";
+			if (!oneInFront) {
+				for (auto first = drawnByColor.begin(); first != drawnByColor.end(); ++first) {
+					for (auto second = std::next(first); second != drawnByColor.end(); ++second) {
+						const Largest both = largestOf(geometry::regionOfFills({first->second, second->second}, {}));
+						EXPECT_LT(both.thicknessMm, kThickMm) << label << ": two colours drawn over each other, " << both.squareMm << " square mm";
+					}
+				}
+			}
+		};
+		for (const std::string& other : {std::string("Light"), std::string("Heavy")}) {
+			for (const int degrees : {20, 90, 140}) {
+				const double	  radians = degrees * std::numbers::pi / 180.0;
+				const Vec2i64	  south{std::llround(2500.0 * std::cos(radians)), std::llround(2500.0 * std::sin(radians))};
+				const Vec2i64	  north{south.x, -south.y};
+				const std::string label = other + " at " + std::to_string(degrees);
+				const bool		  clipped = degrees < 30;
+				world = construction::ConstructionWorld();
+				wall({0, 0}, {3000, 0}, other);
+				wall({0, 0}, south, "Light");
+				check("corner, box to the south, " + label, clipped, degrees < 90);
+				world = construction::ConstructionWorld();
+				wall({0, 0}, {3000, 0}, other);
+				wall({0, 0}, north, "Light");
+				check("corner, box to the north, " + label, clipped, degrees < 90);
+				world = construction::ConstructionWorld();
+				wall({-3000, 0}, {0, 0}, other);
+				wall({0, 0}, {3000, 0}, other);
+				wall({0, 0}, south, "Light");
+				check("stem, " + label, clipped, degrees != 90);
+			}
+		}
 	}
 
 	// The light is at 315 degrees: of a lone east-west wall the north cap edge is lit and the south is not; of a
@@ -242,17 +508,32 @@ namespace {
 		// Away from the north end, which is lit too.
 		const Box westBand = boxOf(northSouth, highlightColor);
 		ASSERT_FALSE(sideCap.empty());
-		bool westOnly = true;
-		bool anyAlongTheSide = false;
+		bool		westOnly = true;
+		bool		anyAlongTheSide = false;
+		const float capCentre = (sideCap.minX + sideCap.maxX) * 0.5F;
+		Box			alongTheSide;
+		Box			acrossTheEnd;
 		for (const DrawnVertex& vertex : verticesOf(northSouth, origin)) {
-			if (sameColor(vertex.color, highlightColor) && vertex.y > 1.0F) {
+			if (!sameColor(vertex.color, highlightColor)) {
+				continue;
+			}
+			if (vertex.y > 1.0F) {
 				anyAlongTheSide = true;
-				westOnly = westOnly && vertex.x < (sideCap.minX + sideCap.maxX) * 0.5F;
+				westOnly = westOnly && vertex.x < capCentre;
+				alongTheSide.minX = std::min(alongTheSide.minX, vertex.x);
+				alongTheSide.maxX = std::max(alongTheSide.maxX, vertex.x);
+			} else if (vertex.x > capCentre) {
+				acrossTheEnd.minY = std::min(acrossTheEnd.minY, vertex.y);
+				acrossTheEnd.maxY = std::max(acrossTheEnd.maxY, vertex.y);
 			}
 		}
 		EXPECT_FALSE(westBand.empty());
 		EXPECT_TRUE(anyAlongTheSide);
 		EXPECT_TRUE(westOnly);
+		// The north end is free, square, and lit: its band crosses the cap, as far in from the end as the west band
+		// lies in from the side.
+		EXPECT_NEAR(acrossTheEnd.minY - sideCap.minY, alongTheSide.minX - sideCap.minX, 0.002F);
+		EXPECT_NEAR(acrossTheEnd.maxY - sideCap.minY, alongTheSide.maxX - sideCap.minX, 0.002F);
 	}
 
 	// In a closed room the north wall's inner side faces south, toward the viewer, so the inner ring draws its face.
@@ -293,9 +574,9 @@ namespace {
 		EXPECT_GE(ghost.maxY, -0.14F - 0.002F);
 		// The cap is one piece from end to end, under the door too.
 		const Box cap = boxOf(wallView, wallColor);
-		// Its free ends are faces held at a pixel, 42 mm.
-		EXPECT_NEAR(cap.minX, 0.042F, 0.002F);
-		EXPECT_NEAR(cap.maxX, 3.958F, 0.002F);
+		// A free end has no taper, so the cap runs the wall's whole length.
+		EXPECT_NEAR(cap.minX, 0.0F, 0.002F);
+		EXPECT_NEAR(cap.maxX, 4.0F, 0.002F);
 		std::size_t capVertices = 0;
 		for (const DrawnVertex& vertex : verticesOf(wallView, origin)) {
 			capVertices += sameColor(vertex.color, wallColor) ? 1 : 0;
