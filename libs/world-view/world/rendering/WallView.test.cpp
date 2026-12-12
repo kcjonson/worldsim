@@ -907,6 +907,39 @@ namespace {
 		EXPECT_EQ(cutEdges, (wallView.strips.size() - 1) * 2);
 	}
 
+	// The footprint's loops come as one list of edges, a loop ending where an edge returns to its start. Two blocks
+	// that meet at a corner are one loop through that corner twice: written from the corner it ends there midway and
+	// is cut as two loops, written from another vertex as one, and either way as the two blocks.
+	TEST_F(WallViewTest, AFootprintLoopThroughItsStartVertexIsCutAsItsTwoLoops) {
+		const auto shapeOf = [](const std::vector<Vec2i64>& vertices) {
+			construction::WallGraphShape made;
+			for (std::size_t index = 0; index < vertices.size(); ++index) {
+				made.footprint.push_back({.from = vertices[index], .to = vertices[(index + 1) % vertices.size()]});
+			}
+			made.origin = {0, 0};
+			return made;
+		};
+		const Vec2i64		   corner{1000, 1000};
+		const assets::StripCut fromCorner = worldview::wallStripCut(
+			shapeOf({corner, {0, 1000}, {0, 0}, {1000, 0}, corner, {2000, 1000}, {2000, 2000}, {1000, 2000}}), config
+		);
+		const assets::StripCut fromElsewhere = worldview::wallStripCut(
+			shapeOf({{0, 0}, {1000, 0}, corner, {2000, 1000}, {2000, 2000}, {1000, 2000}, corner, {0, 1000}}), config
+		);
+		for (const assets::StripCut* made : {&fromCorner, &fromElsewhere}) {
+			ASSERT_EQ(made->strips.size(), 2U);
+			EXPECT_FLOAT_EQ(made->strips[0].anchorLocalY, 1.0F);
+			EXPECT_FLOAT_EQ(made->strips[0].bandMaxX, 1.0F);
+			EXPECT_FLOAT_EQ(made->strips[1].anchorLocalY, 2.0F);
+			EXPECT_FLOAT_EQ(made->strips[1].bandMinX, 1.0F);
+			EXPECT_FLOAT_EQ(made->strips[1].minY, 1.0F);
+			ASSERT_EQ(made->bands.size(), 8U);
+			for (const assets::StripBand& band : made->bands) {
+				EXPECT_EQ(band.intervals.size(), 1U) << band.minX;
+			}
+		}
+	}
+
 	// The chunk limit is the 16-bit index limit.
 	static_assert(worldview::kWallChunkVertexLimit == std::numeric_limits<std::uint16_t>::max());
 

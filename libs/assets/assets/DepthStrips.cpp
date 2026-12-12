@@ -17,6 +17,14 @@ namespace assets {
 		constexpr float	 kNoOverlap = 1.0e-6F;
 		constexpr size_t kNoRun = std::numeric_limits<size_t>::max();
 
+		/// How far apart two y values computed at `y` metres from the pivot can be and still be one: a float there
+		/// steps by up to its size times epsilon, and an edge's y at an x rounds a few steps. A wall graph reaches
+		/// hundreds of metres from its origin, where a step is past any fixed small distance.
+		float roundingAt(float y) {
+			constexpr float kSteps = 8.0F;
+			return kNoOverlap + kSteps * std::numeric_limits<float>::epsilon() * std::abs(y);
+		}
+
 		/// A collider edge: southern when its ring lies north of it.
 		struct ColliderEdge {
 			StripEdge edge;
@@ -119,11 +127,22 @@ namespace assets {
 			std::sort(crossing.begin(), crossing.end(), [](const auto& left, const auto& right) { return left.first < right.first; });
 			std::vector<StripInterval> intervals;
 			const StripEdge*		   open = nullptr;
+			const StripEdge*		   under = nullptr; // what was open when `open` opened
 			for (const auto& [y, entry] : crossing) {
 				if (!entry->south) {
+					under = open;
 					open = &entry->edge;
 				} else if (open != nullptr) {
 					const StripEdge& south = entry->edge;
+					// A spike or a slit of no thickness: its two sides are one line, met in either order. There is no
+					// interval between them, and what was open above them stays open.
+					const float atMin = south.yAt(minX) - open->yAt(minX);
+					const float atMax = south.yAt(maxX) - open->yAt(maxX);
+					if (atMin <= roundingAt(south.yAt(minX)) && atMax <= roundingAt(south.yAt(maxX))) {
+						open = under;
+						under = nullptr;
+						continue;
+					}
 					intervals.push_back(
 						{.north = *open,
 						 .south = south,
@@ -131,6 +150,7 @@ namespace assets {
 						 .rise = std::abs(south.yAt(maxX) - south.yAt(minX))}
 					);
 					open = nullptr;
+					under = nullptr;
 				}
 			}
 			return intervals;
@@ -288,8 +308,11 @@ namespace assets {
 		/// intervals are given the run they are in.
 		std::vector<Run> runsOf(std::vector<StripBand>& bands, const std::vector<std::vector<Cell>>* cells, const ViewConfig& config) {
 			const float merge = config.depthStripMergeMeters;
-			const auto	touches = [](const StripInterval& left, const StripInterval& right, float x) {
-				 return std::min(left.south.yAt(x), right.south.yAt(x)) - std::max(left.north.yAt(x), right.north.yAt(x)) > kNoOverlap;
+			// More than a point of the boundary shared: two loops meeting at one vertex, a pinch, do not touch.
+			const auto touches = [](const StripInterval& left, const StripInterval& right, float x) {
+				const float south = std::min(left.south.yAt(x), right.south.yAt(x));
+				const float north = std::max(left.north.yAt(x), right.north.yAt(x));
+				return south - north > roundingAt(std::max(std::abs(south), std::abs(north)));
 			};
 			std::vector<Run>	runs;
 			std::vector<size_t> previousRuns; // the runs ending in the band before
