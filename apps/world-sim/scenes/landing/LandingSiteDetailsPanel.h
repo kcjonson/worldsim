@@ -12,8 +12,8 @@
 
 #include "scenes/landing/LandingSiteDetailsModel.h"
 
-#include <ui/Component.h>
-#include <ui/theme/Theme.h>
+#include <sitka/Component.h>
+#include <sitka/theme/Theme.h>
 
 #include <string>
 
@@ -22,7 +22,7 @@ namespace world_sim {
 class LandingSiteDetailsPanel {
   public:
 	// `host` is a flex column; the panel fills it.
-	void mount(ui::Ref<ui::Component> host, const ui::Theme& theme);
+	void mount(sitka::Ref<sitka::Component> host, const sitka::Theme& theme);
 
 	void show(const LandingSiteDetails& details);
 	void showSurveying(const std::string& coords);
@@ -31,9 +31,9 @@ class LandingSiteDetailsPanel {
 	void resetContent();
 	void addCoordinates(const std::string& coords);
 
-	ui::Ref<ui::Component> body;
-	ui::Ref<ui::Component> content;
-	const ui::Theme*	   theme = nullptr;
+	sitka::Ref<sitka::Component> body;
+	sitka::Ref<sitka::Component> content;
+	const sitka::Theme*	   theme = nullptr;
 };
 
 } // namespace world_sim

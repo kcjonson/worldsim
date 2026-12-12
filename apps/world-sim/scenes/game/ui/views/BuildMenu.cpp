@@ -2,9 +2,9 @@
 
 #include "scenes/shared/SalalUi.h"
 
-#include <ui/Context.h>
-#include <ui/components/Button.h>
-#include <ui/shapes/Text.h>
+#include <sitka/Context.h>
+#include <sitka/components/Button.h>
+#include <sitka/shapes/Text.h>
 
 namespace world_sim {
 
@@ -20,18 +20,18 @@ namespace world_sim {
 		  onClose(args.onClose) {}
 
 	void BuildMenu::onMount() {
-		const ui::Theme& theme = getContext()->getTheme();
+		const sitka::Theme& theme = getContext()->getTheme();
 		if (getSizeSpec().width.isAuto()) {
 			setSize({kWidth, getSizeSpec().height});
 		}
-		ui::Layout column = getLayout();
-		column.display = ui::Display::Flex;
-		column.flexDirection = ui::FlexDirection::Column;
+		sitka::Layout column = getLayout();
+		column.display = sitka::Display::Flex;
+		column.flexDirection = sitka::FlexDirection::Column;
 		column.gap = kPadding;
 		column.padding = kPadding;
 		setLayout(column);
 		setStyle(
-			ui::Style{
+			sitka::Style{
 				.backgroundColor = theme.get(tokens::color::bgPanelRaised),
 				.borderColor = theme.get(tokens::color::lineEdge),
 				.borderWidth = theme.get(tokens::border::bw),
@@ -39,19 +39,19 @@ namespace world_sim {
 			}
 				.extend(getDeclaredStyle())
 		);
-		setOnKeyDown([this](ui::KeyEvent& event) {
-			if (event.type == ui::KeyEvent::Type::Cancel && onClose) {
+		setOnKeyDown([this](sitka::KeyEvent& event) {
+			if (event.type == sitka::KeyEvent::Type::Cancel && onClose) {
 				onClose();
 				event.consume();
 			}
 		});
 
-		ui::Style title = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::textBright});
-		title.textAlign = Foundation::HorizontalAlign::Center;
-		title.verticalAlign = Foundation::VerticalAlign::Middle;
-		addChild<ui::Text>({.id = "build_menu_title", .size = {ui::percent(100.0F), kTitleHeight}, .style = title, .text = "Build"});
-		list = addChild<ui::Component>(
-			{.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kButtonSpacing}}
+		sitka::Style title = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::textBright});
+		title.textAlign = cedar::HorizontalAlign::Center;
+		title.verticalAlign = cedar::VerticalAlign::Middle;
+		addChild<sitka::Text>({.id = "build_menu_title", .size = {sitka::percent(100.0F), kTitleHeight}, .style = title, .text = "Build"});
+		list = addChild<sitka::Component>(
+			{.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kButtonSpacing}}
 		);
 		showItems();
 	}
@@ -62,7 +62,7 @@ namespace world_sim {
 	}
 
 	void BuildMenu::showItems() {
-		ui::Component* column = list.get();
+		sitka::Component* column = list.get();
 		if (column == nullptr) {
 			return;
 		}
@@ -76,16 +76,16 @@ namespace world_sim {
 		column->reconcileChildren(
 			items,
 			[](const BuildMenuItem& item) { return item.defName; },
-			[&](const BuildMenuItem& item) -> ui::Ref<ui::Component> {
-				return column->addChild<ui::Button>({
+			[&](const BuildMenuItem& item) -> sitka::Ref<sitka::Component> {
+				return column->addChild<sitka::Button>({
 					.id = "build_item",
-					.size = {ui::kAuto, kButtonHeight},
+					.size = {sitka::kAuto, kButtonHeight},
 					.label = item.label,
-					.variant = ui::ButtonVariant::Secondary,
+					.variant = sitka::ButtonVariant::Secondary,
 					.onPress = press(item.defName),
 				});
 			},
-			[](ui::Component& row, const BuildMenuItem& item) { static_cast<ui::Button&>(row).setLabel(item.label); }
+			[](sitka::Component& row, const BuildMenuItem& item) { static_cast<sitka::Button&>(row).setLabel(item.label); }
 		);
 	}
 

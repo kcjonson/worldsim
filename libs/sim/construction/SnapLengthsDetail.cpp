@@ -79,7 +79,7 @@ namespace construction::snap_lengths {
 		};
 
 		if (snapping.commonLengthSourceShape) {
-			const std::vector<::Foundation::Vec2>& points = *context.points;
+			const std::vector<::cedar::Vec2>& points = *context.points;
 			for (std::size_t index = 0; index + 1 < points.size(); ++index) {
 				add(toVec2d(points[index]), toVec2d(points[index + 1]), false, kShapeRecency, 0.0);
 			}

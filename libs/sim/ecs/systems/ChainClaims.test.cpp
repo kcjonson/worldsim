@@ -36,6 +36,7 @@
 #include "ChainWiring.test.h"
 #include "CollisionSystem.h"
 #include "ColonyGoalWork.h"
+#include "ConstructionSystem.h"
 #include "CraftingGoalSystem.h"
 #include "FootprintRectangle.test.h"
 #include "MovementSystem.h"
@@ -2755,6 +2756,34 @@ namespace ecs::test {
 		EXPECT_EQ(dropped, 0U);
 	}
 
+	// A cut bumped off its tree (task-claims.md, Bumping) ends at the next decision though it carries an armful: the guard
+	// that keeps the armful from a same-tier pick keeps it here by carrying it in, and the leg toward the taken tree goes.
+	// The bump is set as AIDecisionSystem::bumpHolder leaves it: the claim on the tree gone, the task marked.
+	TEST_F(ArmfulBetweenCutsTest, ABumpedCutCarriesItsArmfulInRatherThanHoldTheLeg) {
+		registerHarvestable("Oak", "Wood", 2, 2);
+		const Site other = constructionSite({3.0F, 0.0F}, "Wood", 10);
+		GoalTask cut;
+		cut.type = GoalType::Harvest;
+		cut.owner = GoalOwner::ConstructionGoalSystem;
+		cut.destinationEntity = other.blueprint;
+		cut.destinationPosition = {3.0F, 0.0F};
+		cut.yieldDefNameId = woodId;
+		cut.parentGoalId = other.umbrella;
+		GoalTaskRegistry::Get().createGoal(std::move(cut));
+		remember(colonist, {2.0F, 0.0F}, "Oak", assets::CapabilityType::Harvestable);
+		const EntityID bumper = createColonist({60.0F, 60.0F});
+		Task& bumpedTask = *getTask(colonist);
+		bumpedTask.claims.eraseIf([](const Claim& claim) { return claim.kind() == ClaimKind::Use; });
+		bumpedTask.bumpedBy = bumper;
+
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "carry_in")) << "the armful is kept by carrying it in";
+		EXPECT_EQ(getTask(colonist)->chain.goal.rootGoalId, gathered.umbrella);
+		EXPECT_EQ(getTask(colonist)->bumpedBy, kInvalidEntity);
+		EXPECT_EQ(heldWood(), 3U);
+		EXPECT_EQ(dropped, 0U);
+	}
+
 	// The root is gone and nothing else is on offer: no delivery is left to protect, so the cut is let go
 	// and the armful nobody wants is put down rather than walked off with on a wander.
 	TEST_F(ArmfulBetweenCutsTest, ALostRootPutsTheArmfulDown) {
@@ -4518,6 +4547,43 @@ namespace ecs::test {
 		act(colonist, {0.0F, 6.0F});
 		EXPECT_FALSE(getTask(colonist)->isActive());
 		EXPECT_FALSE(getTask(colonist)->decideAtInterval) << "he decides again at once";
+	}
+
+	// A colonist on his way to take a structure down whose order is withdrawn before any work goes into it ends that chain
+	// at his next decision, holding nothing, and takes the teardown still ordered; on arriving at one withdrawn meanwhile,
+	// his chain ends at once. A structure he has started on keeps its order.
+	TEST_F(ChainClaimsTest, AColonistOnHisWayToAWithdrawnTeardownLetsItGoAndTakesOtherWork) {
+		// The construction system is here only for its withdraw; nothing updates it.
+		auto&		   construction = world->registerSystem<ConstructionSystem>();
+		const EntityID withdrawn = teardownSite({0.0F, 6.0F}, 50.0F, *world);
+		const EntityID stillOrdered = teardownSite({0.0F, 30.0F}, 50.0F, *world);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "deconstruct"));
+		ASSERT_EQ(getTask(colonist)->chain.destination.entity, withdrawn) << "the nearer one";
+
+		ASSERT_TRUE(construction.withdrawDemolition(withdrawn));
+		EXPECT_FALSE(world->getComponent<StructureBlueprint>(withdrawn)->demolishing);
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(withdrawn), nullptr);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "deconstruct"));
+		EXPECT_EQ(getTask(colonist)->chain.destination.entity, stillOrdered);
+		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
+		EXPECT_FLOAT_EQ(world->getComponent<StructureBlueprint>(withdrawn)->workDone, 50.0F) << "no work undone on it";
+
+		// Arriving at one withdrawn after he set out: the work refuses to start and he decides again at once.
+		ASSERT_TRUE(construction.withdrawDemolition(stillOrdered));
+		act(colonist, {0.0F, 30.0F});
+		EXPECT_FALSE(getTask(colonist)->isActive());
+		EXPECT_FALSE(getTask(colonist)->decideAtInterval);
+		EXPECT_FLOAT_EQ(world->getComponent<StructureBlueprint>(stillOrdered)->workDone, 50.0F);
+
+		const EntityID started = teardownSite({0.0F, 12.0F}, 30.0F, *world);
+		world->getComponent<StructureBlueprint>(started)->teardownBegun = true;
+		EXPECT_FALSE(construction.withdrawDemolition(started)) << "started work finishes";
+		EXPECT_TRUE(world->getComponent<StructureBlueprint>(started)->demolishing);
+		EXPECT_NE(GoalTaskRegistry::Get().getGoalByDestination(started), nullptr);
+		EXPECT_FALSE(construction.withdrawDemolition(withdrawn)) << "nothing ordered to withdraw";
 	}
 
 	// A hungry colonist's food is held only by someone who will eat it. A bush a worker is cutting for a

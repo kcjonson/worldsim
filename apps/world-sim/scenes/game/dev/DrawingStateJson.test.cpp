@@ -42,7 +42,7 @@ TEST(DrawingStateJson, AFreeformShapeMidDrawNamesItsSnapGuidesAndRefusal) {
 	DrawingSnapshot shot;
 	shot.tool = world_sim::ToolKind::Foundation;
 	shot.followingPointer = true;
-	shot.pointer = Foundation::Vec2{4.2F, -2.6F};
+	shot.pointer = cedar::Vec2{4.2F, -2.6F};
 	shot.points = {{0.0F, 0.0F}, {4.0F, 0.0F}};
 	shot.snap = DrawingSnapshot::Snap{
 		.point = {4.0F, -2.5F},

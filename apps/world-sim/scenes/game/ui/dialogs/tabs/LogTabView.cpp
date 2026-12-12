@@ -3,9 +3,9 @@
 namespace world_sim {
 
 	void LogTabView::onMount() {
-		ui::Layout column = getLayout();
-		column.display = ui::Display::Flex;
-		column.flexDirection = ui::FlexDirection::Column;
+		sitka::Layout column = getLayout();
+		column.display = sitka::Display::Flex;
+		column.flexDirection = sitka::FlexDirection::Column;
 		setLayout(column);
 		list = addChild<ThoughtLogList>({.id = "dossier_log_list", .onFilter = onFilter, .onShowOlder = onShowOlder});
 	}

@@ -22,11 +22,11 @@
 #include <theme/Avatar.h>
 #include <theme/Panel.h>
 
-#include <ui/components/Badge.h>
-#include <ui/components/Button.h>
-#include <ui/components/ProgressBar.h>
-#include <ui/components/TabBar.h>
-#include <ui/shapes/Text.h>
+#include <sitka/components/Badge.h>
+#include <sitka/components/Button.h>
+#include <sitka/components/ProgressBar.h>
+#include <sitka/components/TabBar.h>
+#include <sitka/shapes/Text.h>
 
 #include <cstdint>
 #include <functional>
@@ -58,6 +58,7 @@ namespace world_sim {
 			std::function<void()>				   onModifyFoundation;
 			std::function<void()>				   onDemolishWallSegment;
 			std::function<void()>				   onDemolishOpening;
+			std::function<void()>				   onCancelRemoval;
 		};
 
 		explicit EntityInfoView(const Args& args);
@@ -97,33 +98,33 @@ namespace world_sim {
 		// Bumped by each structural change, so the slot rows are built again rather than reused.
 		std::uint32_t slotGeneration = 0;
 
-		ui::Ref<ui::Component>			avatarSlot;
-		ui::Ref<theme::Avatar>			avatar;
-		ui::Ref<ui::Text>				nameText;
-		ui::Ref<ui::Text>				subtitleText;
-		ui::Ref<ui::ProgressBar>		moodBar;
-		ui::Ref<ui::Component>			taskRow;
-		ui::Ref<ui::Text>				taskText;
-		ui::Ref<ui::Text>				taskPercent;
-		ui::Ref<ui::ProgressBar>		taskBar;
-		ui::Ref<ui::Button>				eyeButton;
-		ui::Ref<ui::TabBar>				tabBar;
-		ui::Ref<ui::Component>			needsBody;
-		ui::Ref<ui::Component>			bioBody;
-		ui::Ref<ui::Component>			gearBody;
-		ui::Ref<ui::Component>			logBody;
-		ui::Ref<ThoughtLogList>			logList;
-		ui::Ref<ui::Component>			actionRow;
-		ui::Ref<ui::Button>				draftButton;
-		ui::Ref<ui::Component>			slotsBody;
-		std::vector<ui::Ref<NeedBar>>	needBars; // one per slot of a creature's need list (ecs::kNeedCapacity)
-		ui::Ref<ui::Text>				bioAge;
-		ui::Ref<ui::Text>				bioMood;
-		ui::Ref<ui::Text>				gearHands;
-		std::vector<ui::Ref<ui::Badge>> beltChips; // ecs::Inventory's two belt slots
-		ui::Ref<ui::Text>				beltEmpty;
-		ui::Ref<ui::ProgressBar>		carryBar;
-		ui::Ref<ui::Text>				gearPack;
+		sitka::Ref<sitka::Component>			avatarSlot;
+		sitka::Ref<theme::Avatar>			avatar;
+		sitka::Ref<sitka::Text>				nameText;
+		sitka::Ref<sitka::Text>				subtitleText;
+		sitka::Ref<sitka::ProgressBar>		moodBar;
+		sitka::Ref<sitka::Component>			taskRow;
+		sitka::Ref<sitka::Text>				taskText;
+		sitka::Ref<sitka::Text>				taskPercent;
+		sitka::Ref<sitka::ProgressBar>		taskBar;
+		sitka::Ref<sitka::Button>				eyeButton;
+		sitka::Ref<sitka::TabBar>				tabBar;
+		sitka::Ref<sitka::Component>			needsBody;
+		sitka::Ref<sitka::Component>			bioBody;
+		sitka::Ref<sitka::Component>			gearBody;
+		sitka::Ref<sitka::Component>			logBody;
+		sitka::Ref<ThoughtLogList>			logList;
+		sitka::Ref<sitka::Component>			actionRow;
+		sitka::Ref<sitka::Button>				draftButton;
+		sitka::Ref<sitka::Component>			slotsBody;
+		std::vector<sitka::Ref<NeedBar>>	needBars; // one per slot of a creature's need list (ecs::kNeedCapacity)
+		sitka::Ref<sitka::Text>				bioAge;
+		sitka::Ref<sitka::Text>				bioMood;
+		sitka::Ref<sitka::Text>				gearHands;
+		std::vector<sitka::Ref<sitka::Badge>> beltChips; // ecs::Inventory's two belt slots
+		sitka::Ref<sitka::Text>				beltEmpty;
+		sitka::Ref<sitka::ProgressBar>		carryBar;
+		sitka::Ref<sitka::Text>				gearPack;
 	};
 
 } // namespace world_sim

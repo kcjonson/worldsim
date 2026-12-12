@@ -10,9 +10,9 @@
 
 #include <ecs/systems/TimeSystem.h>
 
-#include <ui/components/Badge.h>
-#include <ui/shapes/Rectangle.h>
-#include <ui/shapes/Text.h>
+#include <sitka/components/Badge.h>
+#include <sitka/shapes/Rectangle.h>
+#include <sitka/shapes/Text.h>
 
 #include <cstddef>
 #include <functional>
@@ -20,7 +20,7 @@
 
 namespace world_sim {
 
-	class TopBar : public ui::Rectangle {
+	class TopBar : public sitka::Rectangle {
 	  public:
 		static constexpr float kHeight = 52.0F;
 
@@ -54,16 +54,16 @@ namespace world_sim {
 		std::function<void(ecs::GameSpeed)> onSpeedChange;
 		std::function<void()>				onMenuClick;
 		std::string							colonyName;
-		ui::Ref<ui::Text>					survivors;
-		ui::Ref<ui::Text>					sol;
-		ui::Ref<ui::Text>					day;
-		ui::Ref<ui::Text>					season;
-		ui::Ref<ui::Text>					clock;
-		ui::Ref<SpeedButton>				pauseButton;
-		ui::Ref<SpeedButton>				normalButton;
-		ui::Ref<SpeedButton>				fastButton;
-		ui::Ref<SpeedButton>				veryFastButton;
-		ui::Ref<ui::Badge>					alertBadge;
+		sitka::Ref<sitka::Text>					survivors;
+		sitka::Ref<sitka::Text>					sol;
+		sitka::Ref<sitka::Text>					day;
+		sitka::Ref<sitka::Text>					season;
+		sitka::Ref<sitka::Text>					clock;
+		sitka::Ref<SpeedButton>				pauseButton;
+		sitka::Ref<SpeedButton>				normalButton;
+		sitka::Ref<SpeedButton>				fastButton;
+		sitka::Ref<SpeedButton>				veryFastButton;
+		sitka::Ref<sitka::Badge>					alertBadge;
 	};
 
 } // namespace world_sim

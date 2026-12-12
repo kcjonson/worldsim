@@ -1,12 +1,12 @@
 #include "assets/AssetRenderer.h"
 
 #include "assets/AssetRegistry.h"
-#include "primitives/Primitives.h"
-#include "resources/RenderTarget.h"
-#include "utils/Log.h"
-#include "vector/MeshBounds.h"
+#include <cedar/primitives/Primitives.h>
+#include <cedar/resources/RenderTarget.h>
+#include <cedar/utils/Log.h>
+#include <cedar/vector/MeshBounds.h>
 
-#include <PngEncoder.h>
+#include <cedar/PngEncoder.h>
 
 #include <algorithm>
 #include <cmath>
@@ -17,11 +17,11 @@ namespace assets {
 
 	namespace {
 
-		Foundation::Rect unionBounds(const std::vector<renderer::TessellatedMesh>& meshes) {
-			Foundation::Rect bounds{0.0F, 0.0F, 0.0F, 0.0F};
+		cedar::Rect unionBounds(const std::vector<cedar::TessellatedMesh>& meshes) {
+			cedar::Rect bounds{0.0F, 0.0F, 0.0F, 0.0F};
 			bool			 first = true;
 			for (const auto& mesh : meshes) {
-				const Foundation::Rect b = renderer::computeBounds(mesh);
+				const cedar::Rect b = cedar::computeBounds(mesh);
 				if (first) {
 					bounds = b;
 					first = false;
@@ -37,32 +37,32 @@ namespace assets {
 			return bounds;
 		}
 
-		// Where renderer::fitToRect puts `src` inside `dst`.
-		Foundation::Rect fittedRect(const Foundation::Rect& src, const Foundation::Rect& dst) {
+		// Where cedar::fitToRect puts `src` inside `dst`.
+		cedar::Rect fittedRect(const cedar::Rect& src, const cedar::Rect& dst) {
 			const float scale = std::min(dst.width / src.width, dst.height / src.height);
 			const float w = src.width * scale;
 			const float h = src.height * scale;
 			return {dst.x + ((dst.width - w) * 0.5F), dst.y + ((dst.height - h) * 0.5F), w, h};
 		}
 
-		void drawMesh(const renderer::TessellatedMesh& mesh) {
+		void drawMesh(const cedar::TessellatedMesh& mesh) {
 			if (mesh.indices.empty()) {
 				return;
 			}
-			Renderer::Primitives::drawTriangles({
+			cedar::Primitives::drawTriangles({
 				.vertices = mesh.vertices.data(),
 				.indices = mesh.indices.data(),
 				.vertexCount = mesh.vertices.size(),
 				.indexCount = mesh.indices.size(),
-				.color = Foundation::Color(0.7F, 0.7F, 0.7F, 1.0F), // fallback if the mesh has no per-vertex colors
+				.color = cedar::Color(0.7F, 0.7F, 0.7F, 1.0F), // fallback if the mesh has no per-vertex colors
 				.colors = mesh.hasColors() ? mesh.colors.data() : nullptr,
 			});
 		}
 
 		// Clears a width x height offscreen target to `background`, runs `draw` in its pixel space,
 		// and reads it back as straight-alpha RGBA8 with the top row first.
-		std::vector<uint8_t> renderOffscreen(int width, int height, Foundation::Color background, const std::function<void()>& draw) {
-			Renderer::RenderTarget target = Renderer::RenderTarget::create(width, height);
+		std::vector<uint8_t> renderOffscreen(int width, int height, cedar::Color background, const std::function<void()>& draw) {
+			cedar::RenderTarget target = cedar::RenderTarget::create(width, height);
 			if (!target.isValid()) {
 				LOG_ERROR(Engine, "renderOffscreen: could not create a %dx%d render target", width, height);
 				return {};
@@ -72,14 +72,14 @@ namespace assets {
 			// Force the screen-space ortho fallback (no window/DPI coordinate system) so
 			// the projection matches the target size exactly. After begin(), so the size
 			// is the target's and not remembered as the backbuffer's.
-			Renderer::Primitives::setCoordinateSystem(nullptr);
-			Renderer::Primitives::setViewport(width, height);
+			cedar::Primitives::setCoordinateSystem(nullptr);
+			cedar::Primitives::setViewport(width, height);
 
-			Renderer::Primitives::clear(background);
+			cedar::Primitives::clear(background);
 
-			Renderer::Primitives::beginFrame();
+			cedar::Primitives::beginFrame();
 			draw();
-			Renderer::Primitives::endFrame();
+			cedar::Primitives::endFrame();
 
 			std::vector<uint8_t> pixels(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
 			target.readPixels(pixels);
@@ -98,12 +98,12 @@ namespace assets {
 			}
 
 			// readPixels gives rows bottom-up; flip to top-left for image output.
-			return Renderer::flipRowsRGBA(pixels.data(), width, height);
+			return cedar::flipRowsRGBA(pixels.data(), width, height);
 		}
 
 	} // namespace
 
-	PreparedAsset prepareAsset(const std::string& defName, const Foundation::Rect& target, uint32_t seed, float pixelScale) {
+	PreparedAsset prepareAsset(const std::string& defName, const cedar::Rect& target, uint32_t seed, float pixelScale) {
 		PreparedAsset		   result;
 		AssetRegistry&		   registry = AssetRegistry::Get();
 		const AssetDefinition* def = registry.getDefinition(defName);
@@ -115,9 +115,9 @@ namespace assets {
 			result.hasOutput = false;
 			return result;
 		}
-		const Foundation::Rect bounds = ground ? Foundation::Rect{0.0F, 0.0F, period, period} : unionBounds(result.meshes);
+		const cedar::Rect bounds = ground ? cedar::Rect{0.0F, 0.0F, period, period} : unionBounds(result.meshes);
 		for (auto& mesh : result.meshes) {
-			renderer::fitToRect(mesh, bounds, target);
+			cedar::fitToRect(mesh, bounds, target);
 		}
 		result.sourceBounds = bounds;
 		result.targetRect = target;
@@ -127,7 +127,7 @@ namespace assets {
 		return result;
 	}
 
-	std::vector<PreparedAsset> prepareSamples(const std::string& defName, const Foundation::Rect& target, int count, uint32_t baseSeed) {
+	std::vector<PreparedAsset> prepareSamples(const std::string& defName, const cedar::Rect& target, int count, uint32_t baseSeed) {
 		std::vector<PreparedAsset> samples;
 		samples.reserve(static_cast<size_t>(std::max(0, count)));
 		for (int i = 0; i < count; ++i) {
@@ -136,39 +136,39 @@ namespace assets {
 		return samples;
 	}
 
-	std::vector<uint8_t> renderToPixels(const std::string& defName, int width, int height, Foundation::Color background, uint32_t seed) {
+	std::vector<uint8_t> renderToPixels(const std::string& defName, int width, int height, cedar::Color background, uint32_t seed) {
 		if (width <= 0 || height <= 0) {
 			LOG_ERROR(Engine, "renderToPixels: invalid size %dx%d", width, height);
 			return {};
 		}
 
 		// Prepare geometry fit to the framebuffer in pixel space.
-		const Foundation::Rect frame{0.0F, 0.0F, static_cast<float>(width), static_cast<float>(height)};
+		const cedar::Rect frame{0.0F, 0.0F, static_cast<float>(width), static_cast<float>(height)};
 		const PreparedAsset	   prepared = prepareAsset(defName, frame, seed);
 
 		return renderOffscreen(width, height, background, [&prepared]() {
 			if (prepared.clip) {
-				Renderer::Primitives::pushClip(*prepared.clip);
+				cedar::Primitives::pushClip(*prepared.clip);
 			}
 			for (const auto& mesh : prepared.meshes) {
 				drawMesh(mesh);
 			}
 			if (prepared.clip) {
-				Renderer::Primitives::popClip();
+				cedar::Primitives::popClip();
 			}
 		});
 	}
 
-	bool renderToPng(const std::string& defName, const std::string& outPath, int width, int height, Foundation::Color background, uint32_t seed) {
+	bool renderToPng(const std::string& defName, const std::string& outPath, int width, int height, cedar::Color background, uint32_t seed) {
 		const std::vector<uint8_t> pixels = renderToPixels(defName, width, height, background, seed);
 		if (pixels.empty()) {
 			return false;
 		}
-		return Renderer::writePngToFile(pixels.data(), width, height, outPath);
+		return cedar::writePngToFile(pixels.data(), width, height, outPath);
 	}
 
 	RenderedImage renderMeshSheet(
-		const std::vector<std::vector<const renderer::TessellatedMesh*>>& meshes, float pixelsPerMeter, Foundation::Color background, bool silhouette
+		const std::vector<std::vector<const cedar::TessellatedMesh*>>& meshes, float pixelsPerMeter, cedar::Color background, bool silhouette
 	) {
 		static constexpr float kPadPixels = 8.0F;
 		static constexpr float kMaxSide = 16384.0F;
@@ -180,12 +180,12 @@ namespace assets {
 		float up = 0.0F;
 		float down = 0.0F;
 		for (const auto& row : meshes) {
-			for (const renderer::TessellatedMesh* mesh : row) {
+			for (const cedar::TessellatedMesh* mesh : row) {
 				if (mesh == nullptr || mesh->vertices.empty()) {
 					LOG_ERROR(Engine, "renderMeshSheet: a cell has no mesh");
 					return {};
 				}
-				const Foundation::Rect b = renderer::computeBounds(*mesh);
+				const cedar::Rect b = cedar::computeBounds(*mesh);
 				left = std::max(left, -b.x);
 				right = std::max(right, b.x + b.width);
 				up = std::max(up, -b.y);
@@ -203,27 +203,27 @@ namespace assets {
 		}
 
 		// Each cell keeps its own copies until the frame ends, so the draws may hold them unflushed.
-		const Foundation::Color					   flat(0.16F, 0.16F, 0.16F, 1.0F);
-		std::vector<std::vector<Foundation::Vec2>> placedCells;
+		const cedar::Color					   flat(0.16F, 0.16F, 0.16F, 1.0F);
+		std::vector<std::vector<cedar::Vec2>> placedCells;
 		std::vector<std::vector<uint16_t>>		   keptCells;
 		RenderedImage							   image{.width = static_cast<int>(width), .height = static_cast<int>(height)};
 		image.pixels = renderOffscreen(image.width, image.height, background, [&]() {
 			for (size_t r = 0; r < meshes.size(); ++r) {
 				for (size_t c = 0; c < meshes[r].size(); ++c) {
-					const renderer::TessellatedMesh& mesh = *meshes[r][c];
+					const cedar::TessellatedMesh& mesh = *meshes[r][c];
 					const float						 ox = (static_cast<float>(c) * cellW) + kPadPixels + (left * pixelsPerMeter);
 					const float						 oy = (static_cast<float>(r) * cellH) + kPadPixels + (up * pixelsPerMeter);
 					auto& placed = placedCells.emplace_back();
-					for (const Foundation::Vec2& v : mesh.vertices) {
+					for (const cedar::Vec2& v : mesh.vertices) {
 						placed.emplace_back(ox + (v.x * pixelsPerMeter), oy + (v.y * pixelsPerMeter));
 					}
 					if (!silhouette) {
-						Renderer::Primitives::drawTriangles({
+						cedar::Primitives::drawTriangles({
 							.vertices = placed.data(),
 							.indices = mesh.indices.data(),
 							.vertexCount = placed.size(),
 							.indexCount = mesh.indices.size(),
-							.color = Foundation::Color(0.7F, 0.7F, 0.7F, 1.0F),
+							.color = cedar::Color(0.7F, 0.7F, 0.7F, 1.0F),
 							.colors = mesh.hasColors() ? mesh.colors.data() : nullptr,
 						});
 						continue;
@@ -241,7 +241,7 @@ namespace assets {
 						}
 					}
 					if (!kept.empty()) {
-						Renderer::Primitives::drawTriangles({
+						cedar::Primitives::drawTriangles({
 							.vertices = placed.data(),
 							.indices = kept.data(),
 							.vertexCount = placed.size(),

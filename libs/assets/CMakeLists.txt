@@ -70,7 +70,7 @@ target_compile_features(assets PUBLIC cxx_std_20)
 # Find pugixml
 find_package(pugixml CONFIG REQUIRED)
 
-# NanoSVG's header, which salal's loadSVG parses with: LodSvg.cpp compiles its own copy, with internal linkage, to check
+# NanoSVG's header, which cedar's loadSVG parses with: LodSvg.cpp compiles its own copy, with internal linkage, to check
 # a parts drawing as NanoSVG reads it. Header only: linking the package's library defines NanoSVG twice.
 find_package(NanoSVG CONFIG REQUIRED)
 
@@ -78,20 +78,20 @@ find_package(NanoSVG CONFIG REQUIRED)
 find_package(Lua REQUIRED)
 find_path(SOL2_INCLUDE_DIRS "sol/sol.hpp")
 
-# salal::renderer is PUBLIC: AssetRegistry tessellates each SVG into a renderer::TessellatedMesh
+# cedar::renderer is PUBLIC: AssetRegistry tessellates each SVG into a renderer::TessellatedMesh
 # (the vector module) and hands those out, and AssetRenderer draws an asset to a PNG.
 # placement/ holds the CPU halves of the world view that placement needs at placement time
 # (BakedEntityMesh, WorldDepthSort, RenderContext); world-view links them from here.
 target_link_libraries(assets
     PUBLIC
         salal::foundation
-        salal::renderer
+        cedar::renderer
         geometry
         world
     PRIVATE
         pugixml::pugixml
         # The art check parts drawings pass (renderer::svg::checkArt).
-        salal::svg_build
+        cedar::svg_build
         ${LUA_LIBRARIES}
 )
 

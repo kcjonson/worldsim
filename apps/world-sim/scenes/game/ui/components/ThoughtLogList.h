@@ -7,17 +7,17 @@
 
 #include "scenes/game/ui/models/ThoughtLogModel.h"
 
-#include <ui/Component.h>
-#include <ui/components/Button.h>
-#include <ui/components/SegmentedControl.h>
-#include <ui/shapes/Text.h>
+#include <sitka/Component.h>
+#include <sitka/components/Button.h>
+#include <sitka/components/SegmentedControl.h>
+#include <sitka/shapes/Text.h>
 
 #include <cstdint>
 #include <functional>
 
 namespace world_sim {
 
-	class ThoughtLogBlock : public ui::Component {
+	class ThoughtLogBlock : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -38,12 +38,12 @@ namespace world_sim {
 		void show();
 
 		ThoughtLogEntry	  entry;
-		ui::Ref<ui::Text> whenText;
-		ui::Ref<ui::Text> summaryText;
-		ui::Ref<ui::Text> lineText;
+		sitka::Ref<sitka::Text> whenText;
+		sitka::Ref<sitka::Text> summaryText;
+		sitka::Ref<sitka::Text> lineText;
 	};
 
-	class ThoughtLogList : public ui::Component {
+	class ThoughtLogList : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -67,11 +67,11 @@ namespace world_sim {
 	  private:
 		std::function<void(ThoughtLogFilter)> onFilter;
 		std::function<void()>				  onShowOlder;
-		ui::Ref<ui::SegmentedControl>		  filterChoice;
-		ui::Ref<ui::Component>				  blocks;
-		ui::Ref<ui::Component>				  empty;
-		ui::Ref<ui::Component>				  nothingNotable;
-		ui::Ref<ui::Button>					  olderButton;
+		sitka::Ref<sitka::SegmentedControl>		  filterChoice;
+		sitka::Ref<sitka::Component>				  blocks;
+		sitka::Ref<sitka::Component>				  empty;
+		sitka::Ref<sitka::Component>				  nothingNotable;
+		sitka::Ref<sitka::Button>					  olderButton;
 		uint64_t							  shownVersion = 0;
 		bool								  shown = false;
 	};

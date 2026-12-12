@@ -9,8 +9,8 @@
 #include <assets/ViewConfig.h>
 #include <construction/WallShape.h>
 
-#include <graphics/Color.h>
-#include <vector/Types.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/vector/Types.h>
 
 #include <cstdint>
 #include <limits>
@@ -29,7 +29,7 @@ namespace worldview {
 	/// An opening drawn over its wall, in step with the shape's notches.
 	struct WallOpeningLook {
 		bool			  window = false;
-		Foundation::Color color; // its material's
+		cedar::Color color; // its material's
 	};
 
 	/// A chunk starts before a span would take it past this many vertices (section 7.7).
@@ -51,7 +51,7 @@ namespace worldview {
 		/// A full wall's height in steps: a region at it stands at wallHeightMeters.
 		std::uint16_t fullHeightSteps = 1;
 		/// Per segment, its material's colour.
-		std::vector<Foundation::Color> segmentColors;
+		std::vector<cedar::Color> segmentColors;
 		/// Per notch of the shape.
 		std::vector<WallOpeningLook> openings;
 		assets::OpeningStyle		 openingStyle;
@@ -63,7 +63,7 @@ namespace worldview {
 
 	/// One chunk: a run of the graph's x range, its triangles in metres from the graph's origin.
 	struct WallViewChunk {
-		renderer::TessellatedMesh mesh;
+		cedar::TessellatedMesh mesh;
 		float					  minX = 0.0F; ///< the run's plan x range from the origin, metres
 		float					  maxX = 0.0F;
 	};

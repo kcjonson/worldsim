@@ -308,6 +308,10 @@ struct Task {
 	/// included) and cleared with the action, so the suspended record holds nothing for its goods (ClaimIndex).
 	bool boundForSleep = false;
 
+	/// Who took this task's target by bumping it (task-claims.md, Bumping): its claims on the target are gone, and his
+	/// next decision ends the task through the switch path as any interruption does. kInvalidEntity when none.
+	EntityID bumpedBy = kInvalidEntity;
+
 	/// Time since last decision re-evaluation (seconds)
 	float timeSinceEvaluation = 0.0F;
 
@@ -444,6 +448,7 @@ struct Task {
 		deliveryChosen = false;
 		chain = ChainProgress{};
 		boundForSleep = false;
+		bumpedBy = kInvalidEntity;
 		priorityTier = kUnrankedTier;
 		priority = 0.0F;
 		// Note: timeSinceEvaluation NOT reset here - caller handles timer logic

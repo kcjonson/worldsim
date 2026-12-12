@@ -41,7 +41,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/PriorityConfig.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <glm/geometric.hpp>
 
@@ -800,10 +800,12 @@ namespace ecs {
 	queries::ClaimReading ActionSystem::claimReading(const ChainActor& actor, const assets::DoStep* acting) const {
 		const assets::DecisionRungs& rungs = assets::PriorityConfig::Get().decisionRungs();
 		const bool					 meal = acting != nullptr && acting->amount == assets::StepAmount::Meal && actor.task.chain.needs != 0;
+		const uint8_t				 tier = actor.task.rankedTier(rungs.idle);
 		return {
 			.kinds = acting != nullptr ? acting->claims : uint8_t{0},
 			.needs = actor.task.chain.needs,
-			.tier = actor.task.rankedTier(rungs.idle),
+			.tier = tier,
+			.bumps = assets::PriorityConfig::Get().bumps(tier),
 			.wanted = std::max(actor.task.chain.goal.quantity, 1U),
 			.mealShortfall = meal ? std::optional(mealShortfall(actor.needs, actor.task.chain.needs)) : std::nullopt,
 			.self = ClaimExclusion::of(actor.task),
@@ -830,9 +832,9 @@ namespace ecs {
 		}
 		const queries::ClaimReading reading = claimReading(actor, acting);
 		const bool					food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);
-		const auto					taker = [&reading, food](const ClaimHolder& holder) { return queries::takes(reading, holder, food); };
-		const Claim					claim = claimOn(target, target.claimKind == assets::ClaimKind::SourceQuantity, 1);
-		const ClaimTarget			on{.kind = claim.targetKind(), .key = claim.target()};
+		const auto taker = [this, &reading, food](const ClaimHolder& holder) { return queries::takes(reading, holder, food, world); };
+		const Claim claim = claimOn(target, target.claimKind == assets::ClaimKind::SourceQuantity, 1);
+		const ClaimTarget on{.kind = claim.targetKind(), .key = claim.target()};
 		if (claim.kind() == ClaimKind::Use) {
 			return (acting->claims & bit(assets::ClaimKind::Use)) != 0 && ai->claimIndex().useHolderWhere(on, reading.self, taker).has_value();
 		}
@@ -841,21 +843,11 @@ namespace ecs {
 		}
 		// A pile or a storage container is taken when the takers' shares leave nothing of what it holds: for work, of what a
 		// storage container holds above the minimum its own rules keep.
-		std::optional<uint32_t> live;
-		const std::string&		item = assets::AssetRegistry::Get().getDefName(target.item);
-		if (target.kind == ChainTarget::Kind::StorageContainer) {
-			const auto* store = world->isAlive(target.entity) ? world->getComponent<Inventory>(target.entity) : nullptr;
-			const auto* config = actor.task.chain.entryKind == ChainEntryKind::Work ? world->getComponent<StorageConfiguration>(target.entity) : nullptr;
-			const auto* itemDef = assets::AssetRegistry::Get().getDefinitionById(target.item);
-			const uint32_t kept = config != nullptr && itemDef != nullptr ? config->getMinAmountFor(item, itemDef->category) : 0U;
-			const uint32_t held = store != nullptr ? store->getQuantity(item) : 0U;
-			live = store != nullptr ? std::optional<uint32_t>(held > kept ? held - kept : 0U) : std::nullopt;
-			// Work's source storage container with nothing above its minimum is no source, whoever holds it.
-			if (config != nullptr && live == 0U) {
-				return true;
-			}
-		} else if (const EntityID pile = m_loosePiles.find(*world, target.item, target.position); pile != kInvalidEntity) {
-			live = world->getComponent<ResourceStack>(pile)->quantity;
+		const bool					  work = actor.task.chain.entryKind == ChainEntryKind::Work;
+		const std::optional<uint32_t> live = takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, work);
+		// Work's source storage container with nothing above its minimum is no source, whoever holds it.
+		if (work && target.kind == ChainTarget::Kind::StorageContainer && live == 0U && world->getComponent<StorageConfiguration>(target.entity) != nullptr) {
+			return true;
 		}
 		const ClaimIndex::SourceShare share = ai->claimIndex().sourceClaimedWhere(on, target.item, reading.self, taker);
 		return live.has_value() && share.holder.has_value() && *live <= share.quantity;
@@ -1009,6 +1001,13 @@ namespace ecs {
 		}
 		if (changed) {
 			fileClaims(actor);
+		}
+		// On a rung that bumps, the claims are taken from the lower rungs that hold the target, at the selection and on every
+		// later leg alike, so what the chain's reading took is what it holds alone.
+		if ((use || sourceQuantity) && assets::PriorityConfig::Get().bumps(task.rankedTier(assets::PriorityConfig::Get().decisionRungs().idle))) {
+			if (auto* ai = decisionSystem()) {
+				ai->bumpLowerRungs(actor.entity, task, target);
+			}
 		}
 		return true;
 	}

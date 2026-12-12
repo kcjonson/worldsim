@@ -1,6 +1,6 @@
 # Design tokens
 
-Every design value in the Salvage system, the readable companion to [tokens.json](./tokens.json). The JSON is canonical and machine-readable (colors carry normalized rgba floats for the C++ `Foundation::Color` seed); this doc is for reading. Both are generated from `docs/ui-prototype/src/design-system/tokens.css` by `scripts/extract-tokens.mjs`, so they can't drift.
+Every design value in the Salvage system, the readable companion to [tokens.json](./tokens.json). The JSON is canonical and machine-readable (colors carry normalized rgba floats for the C++ `cedar::Color` seed); this doc is for reading. Both are generated from `docs/ui-prototype/src/design-system/tokens.css` by `scripts/extract-tokens.mjs`, so they can't drift.
 
 Tokens marked **css-only** are CSS effects with no static value (gradients, eases, multi-layer shadows, font stacks). They don't carry a number; the C++ port handles each deliberately (see [design-language.md → what won't port literally](../design-language.md#what-wont-port-literally)).
 

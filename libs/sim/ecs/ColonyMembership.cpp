@@ -5,7 +5,7 @@
 #include "components/Task.h"
 #include "systems/AIDecisionSystem.h"
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 namespace ecs {
 

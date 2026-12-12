@@ -6,7 +6,7 @@
 #include "assets/VariantSeed.h"
 #include "world/generation/GroveField.h"
 
-#include <vector/Types.h>
+#include <cedar/vector/Types.h>
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -211,7 +211,7 @@ asset:addPath(p)
 )");
 		}
 
-		float minX(const renderer::TessellatedMesh& mesh) {
+		float minX(const cedar::TessellatedMesh& mesh) {
 			float out = mesh.vertices.front().x;
 			for (const auto& v : mesh.vertices) {
 				out = std::min(out, v.x);
@@ -238,9 +238,9 @@ asset:addPath(p)
 		EXPECT_EQ(registry.templateId("Flora_TestTree", mature1), id);
 		EXPECT_EQ(registry.getTemplate("Flora_TestTree", mature1), registry.getTemplate(id));
 
-		const renderer::TessellatedMesh* a = registry.getTemplate("Flora_TestTree", sapling0);
-		const renderer::TessellatedMesh* b = registry.getTemplate("Flora_TestTree", mature0);
-		const renderer::TessellatedMesh* c = registry.getTemplate(id);
+		const cedar::TessellatedMesh* a = registry.getTemplate("Flora_TestTree", sapling0);
+		const cedar::TessellatedMesh* b = registry.getTemplate("Flora_TestTree", mature0);
+		const cedar::TessellatedMesh* c = registry.getTemplate(id);
 		ASSERT_NE(a, nullptr);
 		ASSERT_NE(b, nullptr);
 		ASSERT_NE(c, nullptr);

@@ -1,6 +1,6 @@
 #include "TerrainPolygonOverlay.h"
 
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/TerrainPolygons.h>
@@ -13,12 +13,12 @@
 namespace world_sim {
 
 	namespace {
-		constexpr Foundation::Color kRingEdge{0.2F, 0.9F, 0.95F, 0.85F};	  // cyan
-		constexpr Foundation::Color kSyntheticEdge{0.95F, 0.2F, 0.9F, 0.85F}; // magenta: apron closure, not a real shore (D4)
-		constexpr Foundation::Color kFordableCutEdge{1.0F, 0.55F, 0.1F, 0.9F}; // orange: butt edge between channel pieces (D7)
+		constexpr cedar::Color kRingEdge{0.2F, 0.9F, 0.95F, 0.85F};	  // cyan
+		constexpr cedar::Color kSyntheticEdge{0.95F, 0.2F, 0.9F, 0.85F}; // magenta: apron closure, not a real shore (D4)
+		constexpr cedar::Color kFordableCutEdge{1.0F, 0.55F, 0.1F, 0.9F}; // orange: butt edge between channel pieces (D7)
 		constexpr float				kFordableAlphaScale = 0.4F;				   // a fordable ring, which blocks no movement, drawn dimmer
-		constexpr Foundation::Color kNavRingEdge{1.0F, 0.9F, 0.15F, 0.8F};	  // yellow
-		constexpr Foundation::Color kChunkOutline{1.0F, 1.0F, 1.0F, 0.18F};	  // faint white
+		constexpr cedar::Color kNavRingEdge{1.0F, 0.9F, 0.15F, 0.8F};	  // yellow
+		constexpr cedar::Color kChunkOutline{1.0F, 1.0F, 1.0F, 0.18F};	  // faint white
 
 		constexpr int kZChunkOutline = 40;
 		constexpr int kZRingEdge = 42;
@@ -29,26 +29,26 @@ namespace world_sim {
 		// the nav mesh's region-local mm: no chunk-offset math is needed here.
 		constexpr float kMmToMeters = 0.001F;
 
-		Foundation::Vec2 toMeters(const geometry::Vec2i64& v) {
-			return Foundation::Vec2{static_cast<float>(v.x) * kMmToMeters, static_cast<float>(v.y) * kMmToMeters};
+		cedar::Vec2 toMeters(const geometry::Vec2i64& v) {
+			return cedar::Vec2{static_cast<float>(v.x) * kMmToMeters, static_cast<float>(v.y) * kMmToMeters};
 		}
 
 		// Cheap per-ring AABB in world meters, so a ring far from the camera (in
 		// another corner of a large chunk's apron) is skipped before projecting
 		// every vertex to screen space.
-		Foundation::Rect ringBoundsMeters(const geometry::Ring& ring) {
+		cedar::Rect ringBoundsMeters(const geometry::Ring& ring) {
 			float minX = std::numeric_limits<float>::max();
 			float minY = std::numeric_limits<float>::max();
 			float maxX = std::numeric_limits<float>::lowest();
 			float maxY = std::numeric_limits<float>::lowest();
 			for (const auto& v : ring) {
-				const Foundation::Vec2 p = toMeters(v);
+				const cedar::Vec2 p = toMeters(v);
 				minX = std::min(minX, p.x);
 				minY = std::min(minY, p.y);
 				maxX = std::max(maxX, p.x);
 				maxY = std::max(maxY, p.y);
 			}
-			return Foundation::Rect{minX, minY, maxX - minX, maxY - minY};
+			return cedar::Rect{minX, minY, maxX - minX, maxY - minY};
 		}
 	} // namespace
 
@@ -61,7 +61,7 @@ namespace world_sim {
 			return;
 		}
 
-		const Foundation::Rect viewRect = camera->getVisibleRect(viewportW, viewportH, kPixelsPerMeter);
+		const cedar::Rect viewRect = camera->getVisibleRect(viewportW, viewportH, kPixelsPerMeter);
 		const bool			   drawVertexDots = camera->worldDistanceToScreen(1.0F, kPixelsPerMeter) >= kVertexDotMinPixelsPerMeter;
 
 		const auto									   corners = camera->getVisibleCorners(viewportW, viewportH, kPixelsPerMeter);
@@ -75,7 +75,7 @@ namespace world_sim {
 		auto drawRings = [&](const std::vector<world::TerrainRing>& rings,
 							 const std::string&								idBase,
 							 const char*									tag,
-							 Foundation::Color								edgeColor,
+							 cedar::Color								edgeColor,
 							 float											lineWidth,
 							 int											zIndex,
 							 bool											readProfileFlags) {
@@ -90,10 +90,10 @@ namespace world_sim {
 				const std::size_t n = ring.size();
 				for (std::size_t i = 0; i < n; ++i) {
 					const std::size_t	   next = (i + 1) % n;
-					const Foundation::Vec2 startWorld = toMeters(ring[i]);
-					const Foundation::Vec2 endWorld = toMeters(ring[next]);
-					const Foundation::Vec2 start = camera->worldToScreen(startWorld.x, startWorld.y, viewportW, viewportH, kPixelsPerMeter);
-					const Foundation::Vec2 end = camera->worldToScreen(endWorld.x, endWorld.y, viewportW, viewportH, kPixelsPerMeter);
+					const cedar::Vec2 startWorld = toMeters(ring[i]);
+					const cedar::Vec2 endWorld = toMeters(ring[next]);
+					const cedar::Vec2 start = camera->worldToScreen(startWorld.x, startWorld.y, viewportW, viewportH, kPixelsPerMeter);
+					const cedar::Vec2 end = camera->worldToScreen(endWorld.x, endWorld.y, viewportW, viewportH, kPixelsPerMeter);
 
 					const bool hasProfiles = readProfileFlags && terrainRing.profiles.size() == n;
 					auto	   flagged = [&](std::size_t v, uint8_t flag) {
@@ -102,18 +102,18 @@ namespace world_sim {
 					const bool synthetic = flagged(i, world::ShoreProfile::kFlagSynthetic);
 					const bool fordableCut = flagged(i, world::ShoreProfile::kFlagFordableCut) &&
 											 flagged(next, world::ShoreProfile::kFlagFordableCut);
-					Foundation::Color color = synthetic ? kSyntheticEdge : (fordableCut ? kFordableCutEdge : edgeColor);
+					cedar::Color color = synthetic ? kSyntheticEdge : (fordableCut ? kFordableCutEdge : edgeColor);
 					if (!terrainRing.blocksMovement) {
 						color.a *= kFordableAlphaScale;
 					}
 
 					const std::string edgeId = ringIdBase + "_e" + std::to_string(i);
-					Renderer::Primitives::drawLine(
-						Renderer::Primitives::LineArgs{
+					cedar::Primitives::drawLine(
+						cedar::Primitives::LineArgs{
 							.start = start,
 							.end = end,
 							.style =
-								Foundation::LineStyle{
+								cedar::LineStyle{
 									.color = color,
 									.width = lineWidth,
 								},
@@ -124,11 +124,11 @@ namespace world_sim {
 
 					if (drawVertexDots) {
 						const std::string dotId = ringIdBase + "_v" + std::to_string(i);
-						Renderer::Primitives::drawCircle(
-							Renderer::Primitives::CircleArgs{
+						cedar::Primitives::drawCircle(
+							cedar::Primitives::CircleArgs{
 								.center = start,
 								.radius = 2.5F,
-								.style = Foundation::CircleStyle{.fill = edgeColor},
+								.style = cedar::CircleStyle{.fill = edgeColor},
 								.id = dotId.c_str(),
 								.key = kZVertexDot,
 							}
@@ -149,7 +149,7 @@ namespace world_sim {
 
 			// Chunk square outline, thin and faint, so seams between chunks are
 			// easy to spot.
-			const std::array<Foundation::Vec2, 4> squareCorners = {
+			const std::array<cedar::Vec2, 4> squareCorners = {
 				camera->worldToScreen(origin.x, origin.y, viewportW, viewportH, kPixelsPerMeter),
 				camera->worldToScreen(origin.x + world::kChunkWorldSize, origin.y, viewportW, viewportH, kPixelsPerMeter),
 				camera->worldToScreen(
@@ -163,12 +163,12 @@ namespace world_sim {
 			};
 			for (int i = 0; i < 4; ++i) {
 				const std::string edgeId = idBase + "_sq" + std::to_string(i);
-				Renderer::Primitives::drawLine(
-					Renderer::Primitives::LineArgs{
+				cedar::Primitives::drawLine(
+					cedar::Primitives::LineArgs{
 						.start = squareCorners[i],
 						.end = squareCorners[(i + 1) % 4],
 						.style =
-							Foundation::LineStyle{
+							cedar::LineStyle{
 								.color = kChunkOutline,
 								.width = 1.0F,
 							},

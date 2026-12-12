@@ -2,10 +2,10 @@
 
 #include <theme/Tokens.h>
 
-#include <ui/Context.h>
-#include <ui/shapes/Circle.h>
-#include <ui/shapes/Text.h>
-#include <ui/theme/Tokens.h>
+#include <sitka/Context.h>
+#include <sitka/shapes/Circle.h>
+#include <sitka/shapes/Text.h>
+#include <sitka/theme/Tokens.h>
 
 #include <cmath>
 #include <sstream>
@@ -22,7 +22,7 @@ namespace theme {
 		constexpr float kTickInset = 3.0F;
 
 		// h in degrees, s and l 0 to 1.
-		Foundation::Color hsl(float h, float s, float l) {
+		cedar::Color hsl(float h, float s, float l) {
 			const float c = (1.0F - std::abs((2.0F * l) - 1.0F)) * s;
 			const float hp = h / 60.0F;
 			const float x = c * (1.0F - std::abs(std::fmod(hp, 2.0F) - 1.0F));
@@ -52,7 +52,7 @@ namespace theme {
 			return {r + m, g + m, b + m, 1.0F};
 		}
 
-		Foundation::Color ringColor(const ui::Theme& theme, std::optional<float> mood) {
+		cedar::Color ringColor(const sitka::Theme& theme, std::optional<float> mood) {
 			if (!mood.has_value()) {
 				return theme.get(t::color::lineEdge);
 			}
@@ -96,71 +96,71 @@ namespace theme {
 	}
 
 	void Avatar::onMount() {
-		const ui::Theme& theme = getContext()->getTheme();
-		ui::Size		 box = getSizeSpec();
-		const float		 side = box.width.unit == ui::Length::Unit::Px ? box.width.value : kDefaultSide;
+		const sitka::Theme& theme = getContext()->getTheme();
+		sitka::Size		 box = getSizeSpec();
+		const float		 side = box.width.unit == sitka::Length::Unit::Px ? box.width.value : kDefaultSide;
 		setSize({side, side});
 
 		// Every layer is decoration over the frame, which takes the pointer itself.
 		const float hue = static_cast<float>(hash(seed) % 360U);
 		const float radius = side * kDiscShare;
-		addChild<ui::Circle>(
+		addChild<sitka::Circle>(
 			{.position = {(side * 0.5F) - radius, (side * 0.5F) - radius},
 			 .size = {radius * 2.0F, radius * 2.0F},
 			 .style = {.backgroundColor = hsl(hue, 0.45F, 0.24F)},
-			 .pointerEvents = ui::PointerEvents::None}
+			 .pointerEvents = sitka::PointerEvents::None}
 		);
 
 		const std::string letters = initials(seed);
 		if (!letters.empty()) {
-			const ui::Style text{
-				.fontFamily = theme.get(ui::tokens::font::family::display),
+			const sitka::Style text{
+				.fontFamily = theme.get(sitka::tokens::font::family::display),
 				.fontSize = side * kDiscShare,
-				.textAlign = Foundation::HorizontalAlign::Center,
-				.verticalAlign = Foundation::VerticalAlign::Middle,
+				.textAlign = cedar::HorizontalAlign::Center,
+				.verticalAlign = cedar::VerticalAlign::Middle,
 			};
-			addChild<ui::Text>(
+			addChild<sitka::Text>(
 				{.position = {1.0F, 1.0F},
 				 .size = {side, side},
 				 .style = text.extend({.color = theme.get(t::color::bgVoid)}),
-				 .pointerEvents = ui::PointerEvents::None,
+				 .pointerEvents = sitka::PointerEvents::None,
 				 .text = letters}
 			);
-			addChild<ui::Text>(
+			addChild<sitka::Text>(
 				{.size = {side, side},
 				 .style = text.extend({.color = hsl(hue, 0.55F, 0.82F)}),
-				 .pointerEvents = ui::PointerEvents::None,
+				 .pointerEvents = sitka::PointerEvents::None,
 				 .text = letters}
 			);
 		}
 
 		// The dossier tick, top right.
 		const float		thin = theme.get(t::border::bw);
-		const ui::Style faint{.backgroundColor = theme.get(t::color::textFaint)};
-		addChild<ui::Rectangle>(
+		const sitka::Style faint{.backgroundColor = theme.get(t::color::textFaint)};
+		addChild<sitka::Rectangle>(
 			{.position = {side - kTickInset - kTickLeg, kTickInset},
 			 .size = {kTickLeg, thin},
 			 .style = faint,
-			 .pointerEvents = ui::PointerEvents::None}
+			 .pointerEvents = sitka::PointerEvents::None}
 		);
-		addChild<ui::Rectangle>(
+		addChild<sitka::Rectangle>(
 			{.position = {side - kTickInset - thin, kTickInset},
 			 .size = {thin, kTickLeg},
 			 .style = faint,
-			 .pointerEvents = ui::PointerEvents::None}
+			 .pointerEvents = sitka::PointerEvents::None}
 		);
 
 		// Selected: an accent outline a pixel outside the frame.
-		outline = addChild<ui::Rectangle>(
+		outline = addChild<sitka::Rectangle>(
 			{.visible = selected,
 			 .position = {-2.0F * thin, -2.0F * thin},
 			 .size = {side + (4.0F * thin), side + (4.0F * thin)},
 			 .style =
-				 {.backgroundColor = Foundation::Color(0.0F, 0.0F, 0.0F, 0.0F),
+				 {.backgroundColor = cedar::Color(0.0F, 0.0F, 0.0F, 0.0F),
 				  .borderColor = theme.get(t::color::accent),
 				  .borderWidth = thin,
 				  .borderRadius = theme.get(t::radius::rSm)},
-			 .pointerEvents = ui::PointerEvents::None}
+			 .pointerEvents = sitka::PointerEvents::None}
 		);
 		tint();
 	}
@@ -174,12 +174,12 @@ namespace theme {
 
 	void Avatar::setSelected(bool value) {
 		selected = value;
-		if (ui::Rectangle* shown = outline.get()) {
+		if (sitka::Rectangle* shown = outline.get()) {
 			shown->setVisible(value);
 		}
 	}
 
-	void Avatar::setStyle(const ui::Style& value) {
+	void Avatar::setStyle(const sitka::Style& value) {
 		Rectangle::setStyle(value);
 		tint();
 	}
@@ -189,9 +189,9 @@ namespace theme {
 		if (getContext() == nullptr) {
 			return;
 		}
-		const ui::Theme&		theme = getContext()->getTheme();
-		const ui::Style&		declared = getDeclaredStyle();
-		const Foundation::Color ring = ringColor(theme, mood);
+		const sitka::Theme&		theme = getContext()->getTheme();
+		const sitka::Style&		declared = getDeclaredStyle();
+		const cedar::Color ring = ringColor(theme, mood);
 		if (!declared.backgroundColor) {
 			style.backgroundColor = theme.get(t::color::bgInset);
 		}
@@ -206,7 +206,7 @@ namespace theme {
 		}
 		if (!declared.boxShadow) {
 			if (mood.has_value()) {
-				style.boxShadow = Foundation::BoxShadow{.color = {ring.r, ring.g, ring.b, 0.4F}, .blur = 8.0F};
+				style.boxShadow = cedar::BoxShadow{.color = {ring.r, ring.g, ring.b, 0.4F}, .blur = 8.0F};
 			} else {
 				style.boxShadow.reset();
 			}

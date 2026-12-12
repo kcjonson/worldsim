@@ -11,7 +11,7 @@
 
 using namespace construction;
 using assets::SnappingConfig;
-using ::Foundation::Vec2;
+using ::cedar::Vec2;
 
 namespace {
 

@@ -194,6 +194,22 @@ TEST_F(PartsAssetTest, AFlatOnlyItemHasNoColliderAndItsUseAreaGrowsItsFootprint)
 	EXPECT_NEAR(area(def->parts->useAreas[0]), 1.0 + 4.0 * 0.7 + 3.14159 * 0.49, 0.02) << "a little under, for the flattened corners";
 }
 
+// An item's height is the greatest top of its parts, a flat part's among them, as its view lifts each: a flat marker
+// 2.2 m up over a 0.9 m block makes the item 2.2 m tall, though its body's top, which sight reads, is the block's.
+TEST_F(PartsAssetTest, AnItemsHeightIsItsGreatestTopFlatPartsIncluded) {
+	writeDef(
+		"Marker",
+		"<parts>" + block("base", -0.5F, -0.5F, 0.5F, 0.5F, 0.0F, 0.9F) + block("marker", -0.2F, -0.2F, 0.2F, 0.2F, 2.2F, 2.2F) +
+			"</parts><placements>" + place("base") + place("marker") + "</placements>"
+	);
+	const AssetDefinition* def = load("Marker");
+	ASSERT_NE(def, nullptr);
+	EXPECT_TRUE(issues("Marker").empty()) << ::testing::PrintToString(issues("Marker"));
+	EXPECT_FLOAT_EQ(def->parts->bodyTopMeters, 0.9F);
+	EXPECT_FLOAT_EQ(partsHeightMeters(*def->parts), 2.2F);
+	EXPECT_FLOAT_EQ(partsHeightMeters(PartsAsset{}), 0.0F);
+}
+
 TEST_F(PartsAssetTest, APartsScriptAddsPartsAndPlacements) {
 	folder.write(
 		"ScriptShelf/parts.lua",
@@ -540,12 +556,12 @@ TEST_F(PartsAssetTest, OverlaysTurnTheAreasFootprintsAndColliderWithTheItem) {
 		EXPECT_NEAR(turned[i].y, expected.y, 1e-5F);
 	}
 	// Its fill covers it: 2.4 m by 0.7 m.
-	const renderer::TessellatedMesh& fill = overlays.useAreas[0].fill;
+	const cedar::TessellatedMesh& fill = overlays.useAreas[0].fill;
 	double							 filled = 0.0;
 	for (size_t i = 0; i + 2 < fill.indices.size(); i += 3) {
-		const Foundation::Vec2& a = fill.vertices[fill.indices[i]];
-		const Foundation::Vec2& b = fill.vertices[fill.indices[i + 1]];
-		const Foundation::Vec2& c = fill.vertices[fill.indices[i + 2]];
+		const cedar::Vec2& a = fill.vertices[fill.indices[i]];
+		const cedar::Vec2& b = fill.vertices[fill.indices[i + 1]];
+		const cedar::Vec2& c = fill.vertices[fill.indices[i + 2]];
 		filled += std::abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) * 0.5;
 	}
 	EXPECT_NEAR(filled, 2.4 * 0.7, 1e-3);
@@ -861,8 +877,8 @@ TEST_F(PartsAssetTest, StrokesGradientsAndDetailLevelsCarryIntoMetresOnASide) {
 	EXPECT_FLOAT_EQ(drawing.shapes[1].minPixelsPerMeter, 40.0F) << "the detail-level pass on a side drawing";
 	EXPECT_NEAR(drawing.shapes[1].shape.strokeWidth, 0.1F, 1e-5F) << "10 units at 100 units a metre";
 	// The gradient runs across the 2 m face: a quarter of the way along, a quarter grey.
-	const renderer::GradientFill& gradient = drawing.shapes[0].shape.gradient;
-	ASSERT_NE(gradient.type, renderer::GradientFill::Type::None);
+	const cedar::GradientFill& gradient = drawing.shapes[0].shape.gradient;
+	ASSERT_NE(gradient.type, cedar::GradientFill::Type::None);
 	EXPECT_NEAR(gradient.colorAt({0.5F, 0.5F}).r, 0.25F, 0.02F);
 	EXPECT_NEAR(gradient.colorAt({1.5F, 0.2F}).r, 0.75F, 0.02F);
 }
@@ -885,7 +901,7 @@ TEST_F(PartsAssetTest, AViewBoxAwayFromTheOriginMapsItsCornerOntoTheFacesCorner)
 	ASSERT_TRUE(front.drawing.has_value());
 	glm::vec2 low{std::numeric_limits<float>::max()};
 	glm::vec2 high{std::numeric_limits<float>::lowest()};
-	for (const Foundation::Vec2& vertex : def->parts->drawings[*front.drawing].shapes[0].shape.paths[0].vertices) {
+	for (const cedar::Vec2& vertex : def->parts->drawings[*front.drawing].shapes[0].shape.paths[0].vertices) {
 		low = glm::min(low, glm::vec2{vertex.x, vertex.y});
 		high = glm::max(high, glm::vec2{vertex.x, vertex.y});
 	}
@@ -1166,7 +1182,7 @@ TEST_F(PartsAssetTest, Rule13MalformedNumbersFailValidationAndNeverCrashTheLoade
 		}
 		for (uint32_t turn = 0; turn < kTurnQuantaPerTurn; turn += 1500) {
 			const ItemView view = buildItemMesh(*def, turn, 0, config);
-			EXPECT_TRUE(std::all_of(view.mesh.vertices.begin(), view.mesh.vertices.end(), [](const Foundation::Vec2& vertex) {
+			EXPECT_TRUE(std::all_of(view.mesh.vertices.begin(), view.mesh.vertices.end(), [](const cedar::Vec2& vertex) {
 				return std::isfinite(vertex.x) && std::isfinite(vertex.y);
 			})) << "at " << turn;
 		}

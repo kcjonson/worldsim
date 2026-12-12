@@ -17,6 +17,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
+#include <assets/PriorityConfig.h>
 
 #include <construction/BuilderSpots.h>
 
@@ -26,7 +27,7 @@
 
 #include <core/Vec2i64.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <glm/geometric.hpp>
 
@@ -390,11 +391,22 @@ namespace queries {
 		return found->second;
 	}
 
-	bool takes(const ClaimReading& reading, const ecs::ClaimHolder& holder, bool food) {
+	bool takes(const ClaimReading& reading, const ecs::ClaimHolder& holder, bool food, const ecs::World* world) {
+		// Every reading made on a bumping rung reads a world (the decision's, the roll's, and the chain runner's queries
+		// all give theirs); without one it would read every holder as taking.
+		assert((!reading.bumps || world != nullptr) && "a bumping reading reads whether each holder has reached his target");
+		if (reading.bumps && world != nullptr && ecs::bumpable(*world, holder, reading.tier)) {
+			return false;
+		}
 		if (!food || reading.needs == 0) {
 			return true;
 		}
 		assert(reading.tier != ecs::kUnrankedTier && "the eater rule reads the option's ladder position");
+		// What a bumping rung took, every lower rung passes over, food included: otherwise the eater it bumped would walk
+		// back to the same food.
+		if (holder.tier < reading.tier && assets::PriorityConfig::Get().bumps(holder.tier)) {
+			return true;
+		}
 		return (holder.needs & reading.needs) != 0 && holder.tier <= reading.tier;
 	}
 
@@ -639,14 +651,14 @@ namespace queries {
 				}
 			}
 			placesRankBelow = placeClassKnown && placeBeyondSomeLine;
-			// What the wait must be asked with again: the goal, the claim reading's kinds and tiers, and the traits. Not
+			// What the wait must be asked with again: the goal, the claim reading's kinds, tiers, and bumping, and the traits. Not
 			// the units wanted: a candidate is passed over for claims only when nothing is left once the takers' claims
 			// are counted, which reads quantities, never the units. Not the kept target: a wait holds only a walk that
 			// passed everything over, the kept one included. The exclusion is read with the claims, so the wait stamps
 			// it with them (claimsNow), only when a candidate was passed over as taken.
 			const ClaimReading& reading = request.claims;
 			uint64_t			stamp = combined(traits, reading.kinds);
-			stamp = combined(stamp, uint64_t{reading.needs} | (uint64_t{reading.tier} << 16));
+			stamp = combined(stamp, uint64_t{reading.needs} | (uint64_t{reading.tier} << 16) | (uint64_t{reading.bumps} << 24));
 			if (request.goal != nullptr) {
 				const QueryGoal& goal = *request.goal;
 				stamp = combined(stamp, goal.goalId);
@@ -944,7 +956,9 @@ namespace queries {
 				   request.reach->hasVerdict(sourceKey != 0 ? sourceKey : ecs::hashWorldEntity(target, 0));
 		}
 
-		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder, bool food) const { return queries::takes(request.claims, holder, food); }
+		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder, bool food) const {
+			return queries::takes(request.claims, holder, food, world.world);
+		}
 
 		/// A remembered thing is a loose pile when it was remembered as carryable, whichever row found it.
 		[[nodiscard]] bool isPile(const QueryCandidate& candidate) const {
@@ -1029,13 +1043,13 @@ namespace queries {
 				return PassOverReason::None;
 			}
 			const std::optional<ecs::ClaimHolder> anyHolder = claims->useHolder(candidate.claimTarget, reading.self);
-			// Only food is read by holder; any other holder of anything else takes it.
+			// Only food, and anything read from a rung that bumps, is read by holder; any other holder of anything else takes it.
 			const bool							  food = reading.needs != 0 && isFood(evaluator.registry, candidate.defNameId, candidate.item);
 			const std::optional<ecs::ClaimHolder> taker =
-				!food ? anyHolder
-					  : claims->useHolderWhere(candidate.claimTarget, reading.self, [this](const ecs::ClaimHolder& each) {
-							return takes(each, true);
-						});
+				!food && !reading.bumps ? anyHolder
+										: claims->useHolderWhere(candidate.claimTarget, reading.self, [this, food](const ecs::ClaimHolder& each) {
+											  return takes(each, food);
+										  });
 			if (taker.has_value() && namesClaim(reading.kinds, assets::ClaimKind::Use)) {
 				holder = taker;
 				return PassOverReason::Claimed;

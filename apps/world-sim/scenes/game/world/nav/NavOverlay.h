@@ -8,7 +8,7 @@
 //
 // Mirrors RoomOverlay: a plain class holding the WorldCamera* and the source
 // system (plus the ecs::World* it reads NavPath from), calling
-// Renderer::Primitives directly and projecting
+// cedar::Primitives directly and projecting
 // world->screen via camera->worldToScreen at kPixelsPerMeter. Off by default;
 // GameScene flips it with a hotkey.
 //

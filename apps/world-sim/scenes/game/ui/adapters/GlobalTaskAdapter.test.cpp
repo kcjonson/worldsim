@@ -40,6 +40,7 @@ namespace world_sim::adapters {
 		ecs::EntityID structure(float workDone) {
 			const ecs::EntityID entity = world.createEntity();
 			ecs::StructureBlueprint blueprint;
+			blueprint.demolishing = true;
 			blueprint.workTotal = 100.0F;
 			blueprint.workDone = workDone;
 			world.addComponent<ecs::StructureBlueprint>(entity, blueprint);

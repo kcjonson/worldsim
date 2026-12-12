@@ -285,7 +285,7 @@ To get real numbers instead of opinions, an agent ported `libs/geometry/core`,
 `libs/geometry/predicates`, and `libs/geometry/triangulation` (exact `Int128` predicates and the
 constrained Delaunay triangulator the navmesh is built on) to a standalone Rust crate, outside
 the repo. It's a closed set: nothing else in geometry is pulled in; the only outside dependency
-is `Foundation::Vec2` for quantize/dequantize.
+is `cedar::Vec2` for quantize/dequantize.
 
 Process, in order: inventory and hazard list, port the gtests to `#[test]` against `todo!()`
 stubs, port the implementation module by module with `cargo build`/`test`/`clippy -D warnings` in

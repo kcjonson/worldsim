@@ -45,7 +45,7 @@
 #include "world/chunk/ChunkManager.h"
 
 #include <random/SplitMix64.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <algorithm>
 #include <cassert>
@@ -620,10 +620,10 @@ namespace ecs {
 				ensureClaimIndex();
 
 				// Build full decision trace (always, for UI updates)
-				buildDecisionTrace(entity, position, needs, memory, task, inventory, *sourceReach, *trace);
+				const ChainDecision decision = buildDecisionTrace(entity, position, needs, memory, task, inventory, *sourceReach, *trace);
 
 				// Get the best option's (tier, score) key
-				const auto* selected = trace->getSelected();
+				const EvaluatedOption* selected = trace->getSelected();
 				// Every option a decision may select is a chain's, filed with its offer.
 				assert(selected == nullptr || selected->chainOffer < chainOffers.size());
 				settleUnstartedOrder(entity, *trace, selected);
@@ -637,7 +637,9 @@ namespace ecs {
 					// A running chain is the offered option it matches by identity, unless its route failed: a fresh pick. So is
 					// a wander waiting on ground still to be meshed, which takes the fresh point its option drew.
 					const bool wanderAwaitsGround = task.navState == NavState::AwaitingMesh && walksToADrawnPlace(task);
-					isSameTask = task.navState != NavState::CantFindWayTo && !wanderAwaitsGround && chainMatches(chainOffers[selected->chainOffer], task);
+					// A bumped task is never kept: its target is another's, and the switch below ends it as any interruption.
+					isSameTask = task.navState != NavState::CantFindWayTo && !wanderAwaitsGround && task.bumpedBy == kInvalidEntity &&
+								 chainMatches(chainOffers[selected->chainOffer], task);
 				}
 
 				// A running chain no option of this decision names (a need's or work's chain whose option is no longer
@@ -646,7 +648,8 @@ namespace ecs {
 				// whose order he no longer holds (a new order ends the old one's claim on him), an episode's whose episode
 				// ended by its own <ends>, work its guards
 				// would refuse on the structure it acts on (a site ordered demolished), and a clear whose blocker
-				// stands off its site, or whose site is gone, and work whose root goal is gone: no work is left to hold it to.
+				// stands off its site, or whose site is gone, work whose root goal is gone, and a task whose target a higher rung
+				// bumped it from: no work is left to hold it to.
 				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
 				// keeps it and no action, however uninterruptable, finishes it.
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
@@ -656,7 +659,8 @@ namespace ecs {
 				const bool crafts = task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
 				const bool unofferedChainHolds =
-					!leftColonyWork && !rootGone && !crafts && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
+					!leftColonyWork && !rootGone && !crafts && task.bumpedBy == kInvalidEntity && task.type == TaskType::Chain &&
+					task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
 					!runsAnOrderOrEpisodeNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) && !blockerGone(task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);
@@ -665,14 +669,11 @@ namespace ecs {
 				}
 
 				// Decision: Should we switch tasks?
-				// Don't switch if it's the same task we're already doing
-				bool shouldSwitch = (!isSameTask && !unofferedChainHolds) || leftColonyWork;
-
-				// The next leg of the same gathering: a further cut toward the root the colonist carries
-				// goods for, a pile toward it, or their carry-in. The goods ride along under the same claims, so
-				// nothing is stowed or dropped and they are never uncommitted between two cuts.
-				const std::optional<SuspendedWork> handedCargo =
-					shouldSwitch && selected != nullptr ? nextGatheringLeg(*selected, task) : std::nullopt;
+				// Don't switch if it's the same task we're already doing. A bumped task ends here on every path: it holds
+				// no claim on the target it was bound for, so nothing may keep it, not the armful guard and not an action
+				// begun at that target after the bump.
+				const bool bumped = task.bumpedBy != kInvalidEntity;
+				bool	   shouldSwitch = (!isSameTask && !unofferedChainHolds) || leftColonyWork || bumped;
 
 				// Two-hand-carry-must-finish-deposit invariant. A two-hand armful (e.g. Wood) rides in
 				// BOTH hands and can't be stowed to belt/backpack, so ANY switch whose first action needs
@@ -701,13 +702,15 @@ namespace ecs {
 												 inventory.isHolding(m_registry.getDefName(chainGoods));
 				// A root that no longer wants the goods (no carry-in of them to it is offered) is no delivery
 				// to protect: the armful is let go like any other the colonist carries.
-				const auto rootStillWants = [&] {
-					return std::any_of(trace->options.begin(), trace->options.end(), [&](const EvaluatedOption& option) {
-						return carriesIn(option, chainGoods) && claimedCargo(task, carryInRoot(option), chainGoods) > 0;
-					});
+				const auto stillWantedCarryIn = [&](const EvaluatedOption& option) {
+					return carriesIn(option, chainGoods) && claimedCargo(task, carryInRoot(option), chainGoods) > 0;
 				};
+				// The next leg of the same gathering: a further cut toward the root the colonist carries
+				// goods for, a pile toward it, or their carry-in. The goods ride along under the same claims, so
+				// nothing is stowed or dropped and they are never uncommitted between two cuts.
+				std::optional<SuspendedWork> handedCargo = shouldSwitch && selected != nullptr ? nextGatheringLeg(*selected, task) : std::nullopt;
 				if (shouldSwitch && !leftColonyWork && !handedCargo && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
-					rootStillWants()) {
+					std::ranges::any_of(trace->options, stillWantedCarryIn)) {
 					// Case 1: a cut of the same yield (a cut for Wood, or a site clear of a tree). Held regardless of
 					// tier: the chop->drop->chop loop it forms is the two-hand drop this guard is for.
 					const bool sameYieldHarvest = cutsYield(*selected, chainGoods);
@@ -721,7 +724,39 @@ namespace ecs {
 					// A strictly-higher-tier challenger (critical need, committed work) still preempts; dropping
 					// for an emergency is acceptable.
 					const bool sameOrLowerPriorityChallenger = selected->tier >= task.rankedTier(m_rungs.idle);
-					if (sameYieldHarvest || sameOrLowerPriorityChallenger) {
+					if ((sameYieldHarvest || sameOrLowerPriorityChallenger) && bumped) {
+						// The armful is kept as the guard keeps it, and the task toward the bumped target still ends: he
+						// carries it in, which needs no free hands. The carry-in is one the selection could have taken, each
+						// still-wanted one in priority order checked as the selection checks a row; with none, he takes his
+						// pick as any interruption.
+						std::size_t at = 0;
+						while (at < trace->options.size()) {
+							if (trace->options[at].status != OptionStatus::Available || !stillWantedCarryIn(trace->options[at])) {
+								++at;
+								continue;
+							}
+							const RowCheck check = checkRow(decision, *trace, at);
+							if (check == RowCheck::Gone) {
+								// The row after it moved into its place, and the pick moved with the rows.
+								selected = trace->getSelected();
+								continue;
+							}
+							if (check == RowCheck::Passed) {
+								++at;
+								continue;
+							}
+							EvaluatedOption& option = trace->options[at];
+							for (EvaluatedOption& other : trace->options) {
+								other.status = other.status == OptionStatus::Selected ? OptionStatus::Available : other.status;
+							}
+							option.status = OptionStatus::Selected;
+							selected = &option;
+							newTier = selected->tier;
+							newScore = selected->score;
+							handedCargo = nextGatheringLeg(*selected, task);
+							break;
+						}
+					} else if (sameYieldHarvest || sameOrLowerPriorityChallenger) {
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // we did evaluate; hold the delivery
 					}
@@ -747,7 +782,9 @@ namespace ecs {
 				// option carries the hysteresis bonus), so re-applying a score gap here would
 				// double-count it. The gate's remaining job is the tier rule and the
 				// non-interruptable block.
-				if (shouldSwitch && !leftColonyWork && hasActiveAction && previousState == TaskState::Arrived) {
+				// A bumped holder was walking when bumped (bumpable), so an action he is in began after, on a target no longer
+				// his: it goes with the task, however uninterruptable.
+				if (shouldSwitch && !leftColonyWork && !bumped && hasActiveAction && previousState == TaskState::Arrived) {
 					if (!action->interruptable) {
 						// A non-interruptable action (an eat, a drink, a relief) runs to its end
 						shouldSwitch = false;
@@ -922,7 +959,7 @@ namespace ecs {
 			   task.chain.entryKind == ChainEntryKind::Idle && firstGoDrawsAPlace(*library, task.chain.frames[0].chain);
 	}
 
-	void AIDecisionSystem::buildDecisionTrace(
+	AIDecisionSystem::ChainDecision AIDecisionSystem::buildDecisionTrace(
 		EntityID			  entity,
 		const Position&		  position,
 		const NeedsComponent& needs,
@@ -950,22 +987,13 @@ namespace ecs {
 			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
 		}
 		const geometry::nav::ComponentLabel hisLabel = haveMesh ? m_navSystem->componentAt(position.value) : geometry::nav::kNoComponent;
-		const auto hasVerdict = [&](std::uint64_t sourceKey, const glm::vec2& target) {
-			return haveMesh && sourceReach.hasVerdict(verdictKey(sourceKey, target));
-		};
-		// Where a route to `target` ends when he is connected to it (routeEndAt): the stand point beside it, the
-		// target itself on ground his disc fits. nullopt: no known way, or nowhere to stand. A source whose end is
-		// not the target is chosen with the target as its obstructed target. Each target once a decision, kept in
-		// m_routeEnds.
+		// Where a route to a target ends when he is connected to it (routeEndAt) is asked once a decision and kept in
+		// m_routeEnds (checkRow).
 		m_routeEnds.clear();
 		regrowthAnswers.clear();
 		if (evaluator != nullptr) {
 			evaluator->beginDecision();
 		}
-		const auto routeEnd = [&](const glm::vec2& target) -> std::optional<glm::vec2> {
-			return haveMesh ? routeEndFor(position.value, hisLabel, agentRadius, target) : std::optional<glm::vec2>(target);
-		};
-		const auto canGetTo = [&](const glm::vec2& target) { return routeEnd(target).has_value(); };
 		// Goal createdAt is always 0, so a goal's age is m_elapsedTime, monotonic, which is all the
 		// within-tier age term needs.
 		const OptionPriority priority{
@@ -1017,44 +1045,69 @@ namespace ecs {
 		// NoSource so the colonist won't commit to it and freeze at the bank; a wander's drawn point is joined
 		// to him already, so it is the fallback that keeps him moving and exploring for new sources. No mesh yet
 		// -> the test passes, so startup / outdoor beelining is unaffected.
-		const auto canTake = [&](std::uint64_t sourceKey, const glm::vec2& target) { return !hasVerdict(sourceKey, target) && canGetTo(target); };
 		std::size_t at = 0;
 		while (at < trace.options.size()) {
-			EvaluatedOption& option = trace.options[at];
-			if (option.status != OptionStatus::Available) {
+			if (trace.options[at].status != OptionStatus::Available) {
 				++at;
 				continue;
 			}
-			// An idle row's chain gets its target only once reached here; its row's order, not its score, places it.
-			if (resolveDeferredChain(chainDecision, option)) {
-				// A wander none of whose drawn points fits is no option: the next decision draws others.
-				if (option.status != OptionStatus::Available && chainOffers[option.chainOffer].drawsPlace) {
-					trace.options.erase(trace.options.begin() + static_cast<std::ptrdiff_t>(at));
-					continue;
-				}
-				priority(option);
-				if (option.status != OptionStatus::Available) {
-					++at;
-					continue;
-				}
+			const RowCheck check = checkRow(chainDecision, trace, at);
+			if (check == RowCheck::Gone) {
+				continue;
 			}
-			// A target is offered when no route found no known way to it and he is connected to where a route to it
-			// ends (beside the placed obstacle it lies in, if it does); one the option already admitted
-			// (targetReachable), and one where he stands, aren't tested again. The route asked for the chosen option
-			// settles the rest.
-			if (option.targetPosition.has_value() && !option.targetReachable && *option.targetPosition != position.value &&
-				!canTake(option.sourceKey, *option.targetPosition)) {
-				option.status = OptionStatus::NoSource; // no known way: skip it rather than freeze on it
+			if (check == RowCheck::Passed) {
 				++at;
 				continue;
 			}
-			option.status = OptionStatus::Selected;
+			trace.options[at].status = OptionStatus::Selected;
 			break;
 		}
 
 		// Stamp the evaluation time so the inspector can detect a changed trace: any monotonic stamp
 		// does, and m_elapsedTime is one.
 		trace.lastEvaluationTime = m_elapsedTime;
+		return chainDecision;
+	}
+
+	AIDecisionSystem::RowCheck AIDecisionSystem::checkRow(const ChainDecision& decision, DecisionTrace& trace, std::size_t at) {
+		EvaluatedOption& option = trace.options[at];
+		const OptionPriority priority{
+			.world = *world,
+			.containers = m_storageContainerRooms,
+			.registry = m_registry,
+			.currentTask = decision.currentTask,
+			.currentTime = m_elapsedTime,
+			.rungs = m_rungs,
+			.offers = chainOffers,
+		};
+		// An idle row's chain gets its target only once reached here; its row's order, not its score, places it.
+		if (resolveDeferredChain(decision, option)) {
+			// A wander none of whose drawn points fits is no option: the next decision draws others.
+			if (option.status != OptionStatus::Available && chainOffers[option.chainOffer].drawsPlace) {
+				trace.options.erase(trace.options.begin() + static_cast<std::ptrdiff_t>(at));
+				return RowCheck::Gone;
+			}
+			priority(option);
+			if (option.status != OptionStatus::Available) {
+				return RowCheck::Passed;
+			}
+		}
+		// A target is offered when no route found no known way to it and he is connected to where a route to it
+		// ends (beside the placed obstacle it lies in, if it does); one the option already admitted
+		// (targetReachable), and one where he stands, aren't tested again. The route asked for the chosen option
+		// settles the rest. With no mesh nothing is known unreachable.
+		if (option.targetPosition.has_value() && !option.targetReachable && *option.targetPosition != decision.position.value) {
+			const glm::vec2 target = *option.targetPosition;
+			// A verdict settles it before any route end is asked.
+			const bool takeable = !(decision.haveMesh && decision.sourceReach.hasVerdict(verdictKey(option.sourceKey, target))) &&
+								  (!decision.haveMesh ||
+								   routeEndFor(decision.position.value, decision.hisLabel, decision.agentRadius, target).has_value());
+			if (!takeable) {
+				option.status = OptionStatus::NoSource; // no known way: skip it rather than freeze on it
+				return RowCheck::Passed;
+			}
+		}
+		return RowCheck::Takeable;
 	}
 
 	void AIDecisionSystem::holdWithNoOption(Task& task, MovementTarget& movementTarget) {
@@ -1298,8 +1351,10 @@ namespace ecs {
 		const auto*			 memory = world->getComponent<Memory>(entity);
 		const auto*			 known = memory != nullptr ? memory->getWorldEntity(choice.sourceKey) : nullptr;
 		const bool			 food = queries::isFood(m_registry, known != nullptr ? known->defNameId : 0U, choice.itemDefNameId);
-		const auto			 eats = [tier, served, food](const ClaimHolder& holder) {
-			  return !food || ((holder.needs & served) != 0 && holder.tier <= tier);
+		// What a bumping rung took holds against him as an eater's would (queries::takes).
+		const auto eats = [tier, served, food](const ClaimHolder& holder) {
+			return !food || ((holder.needs & served) != 0 && holder.tier <= tier) ||
+				   (holder.tier < tier && assets::PriorityConfig::Get().bumps(holder.tier));
 		};
 		if (choice.itemDefNameId == 0) {
 			return m_claims.useHolderWhere({.kind = TargetKind::WorldKey, .key = choice.sourceKey}, self, eats).has_value();

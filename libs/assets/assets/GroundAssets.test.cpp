@@ -6,7 +6,7 @@
 #include "assets/lua/LuaEngine.h"
 
 #include <random/HashNoise.h>
-#include <vector/Tessellator.h>
+#include <cedar/vector/Tessellator.h>
 #include <world/chunk/Chunk.h>
 
 #include <gtest/gtest.h>
@@ -382,7 +382,7 @@ TEST(GroundMeshTest, AssetOverSixtyFiveKVerticesSplitsIntoValidMeshes) {
 	ASSERT_NE(loadGround(t, "<surface>Grass</surface>", trianglesScript(kTriangles)), nullptr);
 	auto& reg = AssetRegistry::Get();
 
-	std::vector<renderer::TessellatedMesh> meshes;
+	std::vector<cedar::TessellatedMesh> meshes;
 	ASSERT_TRUE(reg.buildMeshes("Ground_Tile", 0, meshes));
 	ASSERT_EQ(meshes.size(), 2U);
 
@@ -398,17 +398,17 @@ TEST(GroundMeshTest, AssetOverSixtyFiveKVerticesSplitsIntoValidMeshes) {
 	EXPECT_EQ(vertexTotal, static_cast<size_t>(kTriangles) * 3U) << "no path may be lost in the split";
 
 	// Paths stay in order and none straddles the break: path i lives at x in [i, i + 0.5].
-	const auto maxX = [](const renderer::TessellatedMesh& m) {
+	const auto maxX = [](const cedar::TessellatedMesh& m) {
 		return std::max_element(m.vertices.begin(), m.vertices.end(), [](const auto& a, const auto& b) { return a.x < b.x; })->x;
 	};
-	const auto minX = [](const renderer::TessellatedMesh& m) {
+	const auto minX = [](const cedar::TessellatedMesh& m) {
 		return std::min_element(m.vertices.begin(), m.vertices.end(), [](const auto& a, const auto& b) { return a.x < b.x; })->x;
 	};
 	EXPECT_FLOAT_EQ(minX(meshes[0]), 0.0F);
 	EXPECT_FLOAT_EQ(maxX(meshes[0]) + 0.5F, minX(meshes[1]) + 0.0F) << "the second mesh starts at the next whole path";
 	EXPECT_FLOAT_EQ(maxX(meshes[1]), static_cast<float>(kTriangles - 1) + 0.5F);
 
-	renderer::TessellatedMesh single;
+	cedar::TessellatedMesh single;
 	EXPECT_FALSE(reg.buildMesh("Ground_Tile", 0, single)) << "buildMesh draws one mesh, so an asset that needs two fails instead of wrapping";
 	EXPECT_TRUE(single.vertices.empty());
 	reg.clearDefinitions();
@@ -419,11 +419,11 @@ TEST(GroundMeshTest, SmallAssetIsOneMeshThroughEitherCall) {
 	ASSERT_NE(loadGround(t, "<surface>Grass</surface>", trianglesScript(40)), nullptr);
 	auto& reg = AssetRegistry::Get();
 
-	std::vector<renderer::TessellatedMesh> meshes;
+	std::vector<cedar::TessellatedMesh> meshes;
 	ASSERT_TRUE(reg.buildMeshes("Ground_Tile", 0, meshes));
 	ASSERT_EQ(meshes.size(), 1U);
 
-	renderer::TessellatedMesh single;
+	cedar::TessellatedMesh single;
 	ASSERT_TRUE(reg.buildMesh("Ground_Tile", 0, single));
 	EXPECT_EQ(single.vertices.size(), meshes[0].vertices.size());
 	EXPECT_EQ(single.indices, meshes[0].indices);
@@ -448,7 +448,7 @@ TEST(GroundMeshTest, PixelDensityDropsPathsThatNeedMore) {
 	auto& reg = AssetRegistry::Get();
 
 	const auto vertexCountAt = [&reg](float pixelsPerMeter) {
-		std::vector<renderer::TessellatedMesh> meshes;
+		std::vector<cedar::TessellatedMesh> meshes;
 		EXPECT_TRUE(reg.buildMeshes("Ground_Tile", 0, meshes, pixelsPerMeter));
 		return meshes.empty() ? size_t{0} : meshes[0].vertices.size();
 	};
@@ -489,17 +489,17 @@ TEST(GroundMeshTest, PathsBuiltOnceMatchARunPerDensity) {
 
 	for (const float density : {AssetRegistry::kFullDetail, 24.0F, 2.0F}) {
 		// The per-mip path as it was: every kept path tessellated at this density, packed in order.
-		std::vector<renderer::TessellatedMesh> reference;
-		renderer::Tessellator				   tessellator;
+		std::vector<cedar::TessellatedMesh> reference;
+		cedar::Tessellator				   tessellator;
 		for (const GeneratedPath& path : generated.paths) {
-			renderer::TessellatedMesh pathMesh;
-			if (path.minPixelsPerMeter > density || !tessellator.Tessellate(renderer::VectorPath(path.vertices, path.isClosed), pathMesh)) {
+			cedar::TessellatedMesh pathMesh;
+			if (path.minPixelsPerMeter > density || !tessellator.Tessellate(cedar::VectorPath(path.vertices, path.isClosed), pathMesh)) {
 				continue;
 			}
 			if (reference.empty() || reference.back().vertices.size() + pathMesh.vertices.size() > 65535U) {
 				reference.emplace_back();
 			}
-			renderer::TessellatedMesh& mesh = reference.back();
+			cedar::TessellatedMesh& mesh = reference.back();
 			const auto				   base = static_cast<uint16_t>(mesh.vertices.size());
 			for (const auto& v : pathMesh.vertices) {
 				mesh.vertices.push_back(v);
@@ -510,8 +510,8 @@ TEST(GroundMeshTest, PathsBuiltOnceMatchARunPerDensity) {
 			}
 		}
 
-		std::vector<renderer::TessellatedMesh> fromOnce;
-		std::vector<renderer::TessellatedMesh> perDensity;
+		std::vector<cedar::TessellatedMesh> fromOnce;
+		std::vector<cedar::TessellatedMesh> perDensity;
 		ASSERT_TRUE(once.meshesAt(density, fromOnce)) << density;
 		ASSERT_TRUE(reg.buildMeshes("Ground_Tile", kSeed, perDensity, density)) << density;
 		ASSERT_EQ(fromOnce.size(), reference.size()) << density;
@@ -520,8 +520,8 @@ TEST(GroundMeshTest, PathsBuiltOnceMatchARunPerDensity) {
 			for (const auto* built : {&fromOnce[m], &perDensity[m]}) {
 				ASSERT_EQ(built->vertices.size(), reference[m].vertices.size()) << density << " mesh " << m;
 				EXPECT_EQ(built->indices, reference[m].indices) << density << " mesh " << m;
-				EXPECT_EQ(0, std::memcmp(built->vertices.data(), reference[m].vertices.data(), reference[m].vertices.size() * sizeof(Foundation::Vec2)));
-				EXPECT_EQ(0, std::memcmp(built->colors.data(), reference[m].colors.data(), reference[m].colors.size() * sizeof(Foundation::Color)));
+				EXPECT_EQ(0, std::memcmp(built->vertices.data(), reference[m].vertices.data(), reference[m].vertices.size() * sizeof(cedar::Vec2)));
+				EXPECT_EQ(0, std::memcmp(built->colors.data(), reference[m].colors.data(), reference[m].colors.size() * sizeof(cedar::Color)));
 			}
 		}
 	}
@@ -546,7 +546,7 @@ TEST(GroundMeshTest, PathsCrossingTheTileEdgeWrapRightAfterTheOriginal) {
 		),
 		nullptr
 	);
-	std::vector<renderer::TessellatedMesh> meshes;
+	std::vector<cedar::TessellatedMesh> meshes;
 	ASSERT_TRUE(AssetRegistry::Get().buildMeshes("Ground_Tile", 0, meshes));
 	ASSERT_EQ(meshes.size(), 1U);
 	const auto& v = meshes[0].vertices;
@@ -599,11 +599,11 @@ TEST(GroundMeshTest, UnsetHeightsTakeTheirPaintOrderRank) {
 		EXPECT_FLOAT_EQ(paths.paths[i].height, heights[i]) << "path " << i << ": its rank among the generator's 4, the copy its original's";
 	}
 
-	std::vector<renderer::TessellatedMesh> meshes;
+	std::vector<cedar::TessellatedMesh> meshes;
 	ASSERT_TRUE(paths.heightMeshesAt(AssetRegistry::kFullDetail, meshes));
 	ASSERT_EQ(meshes.size(), 1U);
 	ASSERT_EQ(meshes[0].colors.size(), 15U);
-	const auto expectGray = [](const Foundation::Color& c, float height) {
+	const auto expectGray = [](const cedar::Color& c, float height) {
 		EXPECT_FLOAT_EQ(c.r, height);
 		EXPECT_FLOAT_EQ(c.g, height);
 		EXPECT_FLOAT_EQ(c.b, height);

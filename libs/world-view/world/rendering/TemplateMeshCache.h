@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace renderer {
+namespace cedar {
 struct TessellatedMesh;
 }
 
@@ -16,11 +16,11 @@ namespace worldview {
 /// (including null) is the registry's, so behavior matches a direct lookup.
 class TemplateMeshCache {
   public:
-	const renderer::TessellatedMesh* get(uint32_t templateId);
+	const cedar::TessellatedMesh* get(uint32_t templateId);
 
   private:
 	struct Slot {
-		const renderer::TessellatedMesh* mesh = nullptr;
+		const cedar::TessellatedMesh* mesh = nullptr;
 		bool							 resolved = false;
 	};
 	std::vector<Slot> m_slots;

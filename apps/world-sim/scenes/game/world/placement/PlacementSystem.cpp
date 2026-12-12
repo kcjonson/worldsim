@@ -2,12 +2,15 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
+#include <assets/PartsAsset.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/TreeTraits.h>
 #include <assets/TurnQuanta.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/ItemSnap.h>
+#include <construction/RoomDetection.h>
+#include <core/Vec2i64.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Packaged.h>
@@ -17,8 +20,8 @@
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/UseRoom.h>
-#include <primitives/Primitives.h>
-#include <utils/Log.h>
+#include <cedar/primitives/Primitives.h>
+#include <cedar/utils/Log.h>
 #include <world/rendering/PackagedLayout.h>
 
 #include <glm/common.hpp>
@@ -63,7 +66,32 @@ namespace world_sim {
 		return wallRingsCache;
 	}
 
-	std::vector<std::vector<glm::vec2>> PlacementSystem::footprintAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const {
+	const std::vector<construction::RoomFace>& PlacementSystem::rooms() const {
+		const std::uint64_t version = constructionWorld != nullptr ? constructionWorld->version() + 1 : 0;
+		if (version != roomsVersion) {
+			roomsCache =
+				constructionWorld != nullptr ? construction::detectRooms(*constructionWorld) : std::vector<construction::RoomFace>{};
+			roomsVersion = version;
+		}
+		return roomsCache;
+	}
+
+	std::optional<construction::PlacementRefusal>
+	PlacementSystem::indoorRefusal(const std::string& defName, const ecs::ItemOutlines& held) const {
+		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
+		if (def == nullptr || def->parts == nullptr) {
+			return std::nullopt;
+		}
+		const std::int64_t wallHeightMm = assets::ConstructionRegistry::Get().constraints().wallHeightMm;
+		const float		   heightMeters = assets::partsHeightMeters(*def->parts);
+		// Only an item over the wall height reads the rooms, so nothing shorter pays for finding them.
+		if (!construction::isOverWallHeight(heightMeters, wallHeightMm)) {
+			return std::nullopt;
+		}
+		return construction::indoorHeightRefusal(held, heightMeters, rooms(), wallHeightMm);
+	}
+
+	std::vector<std::vector<glm::vec2>> PlacementSystem::footprintAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const {
 		ecs::ItemOutlines					outlines = outlinesAt(defName, worldPos, turnQuanta);
 		std::vector<std::vector<glm::vec2>> rings = std::move(outlines.collider);
 		rings.insert(rings.end(), std::make_move_iterator(outlines.flat.begin()), std::make_move_iterator(outlines.flat.end()));
@@ -78,7 +106,7 @@ namespace world_sim {
 		  worldSeed(args.worldSeed),
 		  callbacks(args.callbacks),
 		  constructionSites(args.constructionSites) {
-		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) {
+		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) {
 			lastTurns[defName] = turnQuanta;
 			if (relocatingEntityId != ecs::EntityID{0}) {
 				// Set target position on packaged item - colonist will carry it there
@@ -301,11 +329,11 @@ namespace world_sim {
 		placementMode.updateGhost({position.x, position.y}, turnQuanta, !refusal.has_value());
 	}
 
-	bool PlacementSystem::insideConstructionSite(Foundation::Vec2 worldPos) const {
+	bool PlacementSystem::insideConstructionSite(cedar::Vec2 worldPos) const {
 		return constructionSites && ecs::anyFootprintContains(constructionSites(), {worldPos.x, worldPos.y});
 	}
 
-	bool PlacementSystem::footprintBuildableNow(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const {
+	bool PlacementSystem::footprintBuildableNow(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const {
 		if (navigation == nullptr || insideConstructionSite(worldPos)) {
 			return false;
 		}
@@ -427,7 +455,7 @@ namespace world_sim {
 		return entity;
 	}
 
-	ecs::ItemOutlines PlacementSystem::outlinesAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const {
+	ecs::ItemOutlines PlacementSystem::outlinesAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const {
 		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
 		const assets::AssetDefinition* def = registry.getDefinition(defName);
 		if (def == nullptr || def->parts == nullptr) {
@@ -440,13 +468,13 @@ namespace world_sim {
 	}
 
 	std::optional<construction::PlacementRefusal>
-	PlacementSystem::refusalAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
+	PlacementSystem::refusalAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
 		const std::optional<Refusal> refused = refusedAt(defName, worldPos, turnQuanta, ignore, rules);
 		return refused.has_value() ? std::optional<construction::PlacementRefusal>(refused->reason) : std::nullopt;
 	}
 
 	std::optional<PlacementSystem::Refusal>
-	PlacementSystem::refusedAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
+	PlacementSystem::refusedAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
 		if (!isPartsDef(defName)) {
 			return Refusal{.reason = construction::PlacementRefusal::NotPlaceable};
 		}
@@ -456,6 +484,9 @@ namespace world_sim {
 			if (std::optional<construction::PlacementRefusal> body = construction::bodyRefusal(*items, wallRings(), held, ignore)) {
 				return Refusal{.reason = *body};
 			}
+		}
+		if (std::optional<construction::PlacementRefusal> indoor = indoorRefusal(defName, held)) {
+			return Refusal{.reason = *indoor};
 		}
 		if (constructionWorld != nullptr && construction::bodyMeetsRemoval(*constructionWorld, held)) {
 			return Refusal{.reason = construction::PlacementRefusal::BeingRemoved};
@@ -486,7 +517,7 @@ namespace world_sim {
 		if (navigation == nullptr) {
 			return std::nullopt;
 		}
-		// Rule 7: some use area of its own has room, with its collider and the walls, blueprints among them, counted.
+		// Rule 8: some use area of its own has room, with its collider and the walls, blueprints among them, counted.
 		const ecs::UseInputs own{.navigation = *navigation, .items = items, .visibility = visibility, .extraObstacles = wallRings(), .self = ignore, .ignore = ignore};
 		switch (ecs::judgeUse(own, held, position, turnRadians).use) {
 			case ecs::UseState::Blocked:
@@ -496,7 +527,7 @@ namespace world_sim {
 			case ecs::UseState::Usable:
 				break;
 		}
-		// Rule 8: no other item that has room now is left with none once this collider stands here.
+		// Rule 9: no other item that has room now is left with none once this collider stands here.
 		if (held.collider.empty()) {
 			return std::nullopt;
 		}
@@ -621,7 +652,7 @@ namespace world_sim {
 			}
 			if (refusal.has_value()) {
 				// East of the ghost's outlines and the blocked item's areas, so the label covers none of what it explains.
-				const Foundation::Vec2	pivot = placementMode.ghostPosition();
+				const cedar::Vec2	pivot = placementMode.ghostPosition();
 				const ecs::ItemOutlines held = outlinesAt(placementMode.selectedDefName(), pivot, placementMode.ghostTurnQuanta());
 				float					east = pivot.x;
 				const auto				reach = [&east](const std::vector<glm::vec2>& ring) {
@@ -669,7 +700,7 @@ namespace world_sim {
 		ghostRenderer.endFrame();
 	}
 
-	ecs::EntityID PlacementSystem::spawnEntity(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) {
+	ecs::EntityID PlacementSystem::spawnEntity(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) {
 		if (ecsWorld == nullptr) {
 			LOG_ERROR(Game, "PlacementSystem: no world set");
 			return ecs::EntityID{0};

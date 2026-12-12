@@ -8,8 +8,8 @@
 #include "assets/placement/RenderContext.h"
 
 #include "BaseShader.h"
-#include "backend/NullBackend.h"
-#include "primitives/Primitives.h"
+#include <cedar/backend/NullBackend.h>
+#include <cedar/primitives/Primitives.h>
 
 #include <ecs/World.h>
 #include <ecs/ColonyMembership.h>
@@ -61,8 +61,8 @@ namespace {
 	class VisibilityCoverTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
-			Renderer::Primitives::init(std::make_unique<Renderer::backend::NullBackend>(), base_shader::source());
-			Renderer::Primitives::setViewport(kViewportWidth, kViewportHeight);
+			cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
+			cedar::Primitives::setViewport(kViewportWidth, kViewportHeight);
 			vision.setUpdateInterval(1);
 			visibility.revealLanding({0.0F, 0.0F}, 150.0F);
 			camera.setPosition({0.0F, 0.0F});
@@ -70,7 +70,7 @@ namespace {
 
 		void TearDown() override {
 			cover.reset(); // its meshes go while the backend is there
-			Renderer::Primitives::shutdown();
+			cedar::Primitives::shutdown();
 		}
 
 		ecs::EntityID addColonist(glm::vec2 at) {
@@ -94,9 +94,9 @@ namespace {
 		}
 
 		void frame() {
-			Renderer::Primitives::beginFrame();
+			cedar::Primitives::beginFrame();
 			cover->render(world, camera, kViewportWidth, kViewportHeight, kPixelsPerMeter, 1.0F / 60.0F);
-			Renderer::Primitives::endFrame();
+			cedar::Primitives::endFrame();
 		}
 
 		// A square trunk `sideMeters` wide round `centre`, placed long ago.
@@ -125,15 +125,15 @@ namespace {
 TEST(VisibilityCoverMeshes, SplitAtTheSixteenBitLimit) {
 	constexpr std::size_t kTrianglesInOneMesh = worldview::kSeenMeshVertexLimit / 3;
 
-	const std::vector<renderer::TessellatedMesh> whole = worldview::seenMeshes(triangleStrip(kTrianglesInOneMesh));
+	const std::vector<cedar::TessellatedMesh> whole = worldview::seenMeshes(triangleStrip(kTrianglesInOneMesh));
 	ASSERT_EQ(whole.size(), 1U);
 	EXPECT_EQ(whole[0].vertices.size(), worldview::kSeenMeshVertexLimit);
 
 	const std::vector<vision::SeenArea::Triangle> triangles = triangleStrip((2 * kTrianglesInOneMesh) + 5);
-	const std::vector<renderer::TessellatedMesh>  split = worldview::seenMeshes(triangles);
+	const std::vector<cedar::TessellatedMesh>  split = worldview::seenMeshes(triangles);
 	ASSERT_EQ(split.size(), 3U);
 	std::size_t triangleIndex = 0;
-	for (const renderer::TessellatedMesh& mesh : split) {
+	for (const cedar::TessellatedMesh& mesh : split) {
 		ASSERT_LE(mesh.vertices.size(), worldview::kSeenMeshVertexLimit);
 		ASSERT_EQ(mesh.colors.size(), mesh.vertices.size());
 		ASSERT_EQ(mesh.indices.size() % 3, 0U);

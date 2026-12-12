@@ -15,6 +15,7 @@
 #include "EntityID.h"
 #include "components/Task.h"
 
+#include <cassert>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -58,6 +59,13 @@ namespace ecs {
 	/// Rank order: lower tier first, then earlier claimSeq, then lower instance id (total and
 	/// deterministic). True when `a` ranks above `b`.
 	[[nodiscard]] bool outranks(const ClaimHolder& a, const ClaimHolder& b);
+
+	/// Whether a chain on the bumping rung at position `rung` may take what `holder` claims of a use or a source
+	/// (task-claims.md, Bumping): the holder's task is on a lower rung, is still the task that filed the claim, and has not
+	/// reached its target (TaskState::Arrived), read live from `world`, since work begun is never broken off and a task
+	/// reaches its target between index builds. A suspended record's claims are under an instance id its colonist's task
+	/// does not hold, so they are never bumped.
+	[[nodiscard]] bool bumpable(const World& world, const ClaimHolder& holder, uint8_t rung);
 
 	/// What a destination storage container offers one inbound item before it needs whole slots: the headroom in
 	/// that item's existing partial stacks, and its stack size (0 or UINT32_MAX: unbounded).
@@ -147,6 +155,14 @@ namespace ecs {
 		/// The highest-ranked other holder of slot `slotIndex` on `target`, if any. kAnySlot, the
 		/// target's one unnumbered slot, conflicts with every slot on the target, numbered or not.
 		[[nodiscard]] std::optional<ClaimHolder> slotHolder(ClaimTarget target, uint16_t slotIndex, ClaimExclusion exclude) const;
+
+		/// Every other task's claim of `claim`'s kind on its target (and item, for a source), with its holder: the claimants a
+		/// bumper reads. Use and SourceQuantity only.
+		template <typename Fn>
+		void forEachClaimant(const Claim& claim, ClaimExclusion exclude, Fn&& fn) const {
+			assert((claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && "a bumper reads the claimants of a use or a source");
+			forEachUnder(keyFor(claim), exclude, [&](const Entry& entry) { fn(entry.claim, entry.holder); });
+		}
 
 		/// Every claim still in the index (retired ones left out), with its holder.
 		template <typename Fn>

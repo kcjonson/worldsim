@@ -12,7 +12,7 @@
 
 #include <assets/ItemOverlays.h>
 #include <assets/ItemView.h>
-#include <ui/Component.h>
+#include <sitka/Component.h>
 #include <world/rendering/ItemViewDrawing.h>
 
 #include <cstdint>
@@ -31,7 +31,7 @@ namespace asset_manager {
 		bool strips = false;
 	};
 
-	class PartsPreview : public ui::Component {
+	class PartsPreview : public sitka::Component {
 	  public:
 		/// Which of the pane's views it is: the large one names its use areas and edges a mark heaviest; a cell of the
 		/// sheet of turns has no names and a lighter edge.
@@ -65,7 +65,7 @@ namespace asset_manager {
 		const assets::AssetDefinition* refresh();
 
 		/// A short note over a preview whose view the build refused, so it isn't left blank with no word.
-		void drawRefusedNote(Foundation::Vec2 size);
+		void drawRefusedNote(cedar::Vec2 size);
 
 		void drawMarked(const worldview::ItemScreenFrame& frame);
 

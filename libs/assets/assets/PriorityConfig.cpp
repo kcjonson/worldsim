@@ -6,7 +6,7 @@
 #include "assets/ConfigNumber.h"
 #include "assets/ConfigXml.h"
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <pugixml.hpp>
 
@@ -63,7 +63,7 @@ namespace assets {
 				structure.push_back(source + ": <arbitration>: unknown element <" + std::string(element) + ">");
 			}
 		}
-		parseLadder(root, source, structure);
+		parseLadder(root, source, structure, reader);
 		resolveDecisionRungs(source);
 
 		const pugi::xml_node bonusesNode = root.child("Bonuses");
@@ -85,6 +85,7 @@ namespace assets {
 
 	void PriorityConfig::clear() {
 		rungNames.clear();
+		bumpingRungs.reset();
 		decisionRungPositions = DecisionRungs{};
 		decisionRungProblemList.clear();
 
@@ -138,7 +139,7 @@ namespace assets {
 		taskAgeConfig.maxBonus = static_cast<int16_t>(reader.childInteger(ageNode, "TaskAge", "maxBonus", kInt16Min, kInt16Max));
 	}
 
-	void PriorityConfig::parseLadder(const pugi::xml_node& root, const std::string& source, std::vector<std::string>& problems) {
+	void PriorityConfig::parseLadder(const pugi::xml_node& root, const std::string& source, std::vector<std::string>& problems, ConfigReader& reader) {
 		const auto ladders = root.children("ladder");
 		const auto count = std::distance(ladders.begin(), ladders.end());
 		if (count != 1) {
@@ -158,7 +159,7 @@ namespace assets {
 				continue;
 			}
 			const std::string label = "<ladder> rung " + std::to_string(++index);
-			onlyAttributes(rung, {"name"}, label, source, problems);
+			onlyAttributes(rung, {"name", "bumps"}, label, source, problems);
 			const std::string name = rung.attribute("name").value();
 			if (name.empty()) {
 				problems.push_back(source + ": " + label + " name is missing");
@@ -166,6 +167,10 @@ namespace assets {
 				problems.push_back(source + ": " + label + " name \"" + name + "\" is given twice");
 			} else {
 				rungNames.push_back(name);
+			}
+			// A rung left without `bumps` takes nothing from anyone. Positions past the eight bits fail the load below.
+			if (reader.labeledBoolean(label, rung, "bumps").value_or(false) && index - 1 < bumpingRungs.size()) {
+				bumpingRungs.set(index - 1);
 			}
 		}
 		// A rung's position is stored in eight bits, with 255 kept for a task nothing has ranked; survival is the rung

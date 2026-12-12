@@ -2,7 +2,7 @@
 
 #include "scenes/shared/SalalUi.h"
 
-#include <ui/Context.h>
+#include <sitka/Context.h>
 
 namespace world_sim {
 
@@ -12,7 +12,7 @@ namespace world_sim {
 		constexpr float kButtonSpacing = 8.0F;
 		constexpr float kHorizontalPadding = 12.0F;
 
-		ui::MenuItem item(std::string label, const std::function<void(const std::string&)>& callback, std::string value) {
+		sitka::MenuItem item(std::string label, const std::function<void(const std::string&)>& callback, std::string value) {
 			return {
 				.label = std::move(label),
 				.onSelect = [callback, value = std::move(value)]() { callback(value); },
@@ -28,19 +28,19 @@ namespace world_sim {
 		  onRoomsToggle(args.onRoomsToggle) {}
 
 	void GameplayBar::onMount() {
-		const ui::Theme& theme = getContext()->getTheme();
+		const sitka::Theme& theme = getContext()->getTheme();
 		if (getSizeSpec().height.isAuto()) {
 			setSize({getSizeSpec().width, kHeight});
 		}
-		ui::Layout row = getLayout();
-		row.display = ui::Display::Flex;
-		row.flexDirection = ui::FlexDirection::Row;
+		sitka::Layout row = getLayout();
+		row.display = sitka::Display::Flex;
+		row.flexDirection = sitka::FlexDirection::Row;
 		row.gap = kButtonSpacing;
 		row.padding = {0.0F, kHorizontalPadding};
-		row.alignItems = ui::AlignItems::Center;
+		row.alignItems = sitka::AlignItems::Center;
 		setLayout(row);
 		setStyle(
-			ui::Style{
+			sitka::Style{
 				.backgroundColor = theme.get(tokens::color::bgPanel),
 				.borderColor = theme.get(tokens::color::lineEdge),
 				.borderWidth = theme.get(tokens::border::bw),
@@ -49,9 +49,9 @@ namespace world_sim {
 				.extend(getDeclaredStyle())
 		);
 
-		const auto dropdown = [&](const char* id, const char* label, std::vector<ui::MenuItem> items) {
-			ui::Ref<ui::DropdownButton> made = addChild<ui::DropdownButton>(
-				{.id = id, .size = {ui::kAuto, kButtonHeight}, .label = label, .items = std::move(items), .side = ui::Side::Above}
+		const auto dropdown = [&](const char* id, const char* label, std::vector<sitka::MenuItem> items) {
+			sitka::Ref<sitka::DropdownButton> made = addChild<sitka::DropdownButton>(
+				{.id = id, .size = {sitka::kAuto, kButtonHeight}, .label = label, .items = std::move(items), .side = sitka::Side::Above}
 			);
 			dropdowns.push_back(made);
 			return made;
@@ -72,31 +72,31 @@ namespace world_sim {
 			{{.label = "Stockpile", .enabled = false}, {.label = "Growing", .enabled = false}, {.label = "Dumping", .enabled = false}}
 		);
 
-		rooms = addChild<ui::Button>({
+		rooms = addChild<sitka::Button>({
 			.id = "rooms_toggle",
 			.enabled = static_cast<bool>(onRoomsToggle),
-			.size = {ui::kAuto, kButtonHeight},
+			.size = {sitka::kAuto, kButtonHeight},
 			.label = "Rooms",
-			.variant = ui::ButtonVariant::Secondary,
+			.variant = sitka::ButtonVariant::Secondary,
 			.onPress = onRoomsToggle,
 		});
 		tintRooms();
 	}
 
 	void GameplayBar::closeAllDropdowns() {
-		for (const ui::Ref<ui::DropdownButton>& each : dropdowns) {
-			if (ui::DropdownButton* shown = each.get()) {
+		for (const sitka::Ref<sitka::DropdownButton>& each : dropdowns) {
+			if (sitka::DropdownButton* shown = each.get()) {
 				shown->closeMenu();
 			}
 		}
 	}
 
 	void GameplayBar::setProductionItems(const std::vector<std::pair<std::string, std::string>>& items) {
-		ui::DropdownButton* shown = production.get();
+		sitka::DropdownButton* shown = production.get();
 		if (shown == nullptr) {
 			return;
 		}
-		std::vector<ui::MenuItem> menu;
+		std::vector<sitka::MenuItem> menu;
 		menu.reserve(items.size());
 		for (const auto& [defName, label] : items) {
 			menu.push_back(item(label, onProductionSelected, defName));
@@ -113,11 +113,11 @@ namespace world_sim {
 
 	// Armed, the toggle takes the accent with a dark label; off, a quiet inset.
 	void GameplayBar::tintRooms() {
-		ui::Button* button = rooms.get();
+		sitka::Button* button = rooms.get();
 		if (button == nullptr) {
 			return;
 		}
-		const ui::Theme& theme = getContext()->getTheme();
+		const sitka::Theme& theme = getContext()->getTheme();
 		button->setStyle({
 			.backgroundColor = theme.get(roomsActive ? tokens::color::accent : tokens::color::bgInset),
 			.color = theme.get(roomsActive ? tokens::color::accentContrast : tokens::color::text),

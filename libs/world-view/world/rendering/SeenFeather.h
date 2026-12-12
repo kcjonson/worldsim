@@ -12,8 +12,8 @@
 
 #include <core/Vec2i64.h>
 
-#include <primitives/InstanceData.h>
-#include <vector/Types.h>
+#include <cedar/primitives/InstanceData.h>
+#include <cedar/vector/Types.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -66,7 +66,7 @@ namespace worldview {
 		// One cell's uploaded feather: its pieces, and their meshes in world meters less `anchor`, the
 		// cell's corner, each vertex's value its alpha.
 		struct Cell {
-			std::vector<Renderer::InstancedMeshHandle> meshes;
+			std::vector<cedar::InstancedMeshHandle> meshes;
 			std::vector<ValueTriangle>				   pieces;
 			std::size_t								   edges = 0;
 			geometry::Vec2i64						   anchor{0, 0};
@@ -83,7 +83,7 @@ namespace worldview {
 			geometry::Vec2i64							high{0, 0};
 			geometry::Vec2i64							anchor{0, 0};
 			std::vector<ValueTriangle>					pieces;
-			std::vector<Renderer::InstancedMeshHandle>	meshes;
+			std::vector<cedar::InstancedMeshHandle>	meshes;
 			std::vector<std::vector<glm::dvec2>>		grown;
 			std::vector<std::vector<geometry::Vec2i64>> cut;	  // its shapes as last cut
 			std::vector<DirectedEdge>					boundary; // the cut's pieces of the union's boundary

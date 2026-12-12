@@ -198,7 +198,7 @@ namespace construction {
 		if (outline == nullptr || outline->size() < 3) {
 			return true;
 		}
-		const geometry::Vec2i64 standMillimeters = geometry::quantize(::Foundation::Vec2{stand.x, stand.y});
+		const geometry::Vec2i64 standMillimeters = geometry::quantize(::cedar::Vec2{stand.x, stand.y});
 		if (geometry::pointInPolygon(standMillimeters, *outline) != geometry::PointInPolygon::Outside) {
 			return true;
 		}

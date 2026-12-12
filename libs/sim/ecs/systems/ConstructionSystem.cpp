@@ -26,7 +26,7 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <world/chunk/ChunkCoordinate.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <algorithm>
 #include <cmath>
@@ -842,6 +842,16 @@ namespace ecs {
 		}
 		blueprint->demolishing = true;
 		removeCancelled(blueprintEntity, *structure, *blueprint);
+	}
+
+	bool ConstructionSystem::withdrawDemolition(EntityID blueprintEntity) {
+		auto* blueprint = world->getComponent<StructureBlueprint>(blueprintEntity);
+		if (blueprint == nullptr || !blueprint->demolishing || blueprint->teardownBegun) {
+			return false;
+		}
+		blueprint->demolishing = false;
+		resetBlueprintGoals(blueprintEntity);
+		return true;
 	}
 
 	bool ConstructionSystem::hasTopologyRecord(const Structure& structure) const {

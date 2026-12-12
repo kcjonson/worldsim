@@ -6,8 +6,8 @@
 
 #include "BaseShader.h"
 #include "world/rendering/GlTest.test.h"
-#include "backend/gl/GLBackend.h"
-#include "primitives/Primitives.h"
+#include <cedar/backend/gl/GLBackend.h>
+#include <cedar/primitives/Primitives.h>
 
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
@@ -45,20 +45,20 @@ namespace {
 			}
 			glfwMakeContextCurrent(window);
 			// The renderer's GL backend initializes GLEW on this context
-			std::unique_ptr<Renderer::backend::gl::GLBackend> backend = Renderer::backend::gl::GLBackend::create();
+			std::unique_ptr<cedar::backend::gl::GLBackend> backend = cedar::backend::gl::GLBackend::create();
 			if (backend == nullptr) {
 				failure = "GLBackend::create failed";
 				glfwDestroyWindow(window);
 				window = nullptr;
 				return;
 			}
-			Renderer::Primitives::init(std::move(backend), base_shader::source());
+			cedar::Primitives::init(std::move(backend), base_shader::source());
 			ok = true;
 		}
 
 		~GlFixture() {
 			if (ok) {
-				Renderer::Primitives::shutdown();
+				cedar::Primitives::shutdown();
 			}
 			if (window != nullptr) {
 				glfwDestroyWindow(window);
@@ -101,7 +101,7 @@ TEST(AssetRendererTest, ProceduralRenderIsDeterministic) {
 		GTEST_SKIP() << "No procedural asset in the library";
 	}
 
-	const Foundation::Color bg(0.0F, 0.0F, 0.0F, 1.0F);
+	const cedar::Color bg(0.0F, 0.0F, 0.0F, 1.0F);
 	const auto				a = renderToPixels(proc, 96, 96, bg, 7);
 	const auto				b = renderToPixels(proc, 96, 96, bg, 7);
 
@@ -136,7 +136,7 @@ TEST(AssetRendererTest, RendersVisibleGeometry) {
 	}
 
 	// Magenta background so drawn geometry is distinguishable from it.
-	const Foundation::Color bg(1.0F, 0.0F, 1.0F, 1.0F);
+	const cedar::Color bg(1.0F, 0.0F, 1.0F, 1.0F);
 	const auto				px = renderToPixels(simple, 128, 128, bg, 0);
 	ASSERT_FALSE(px.empty());
 
@@ -163,7 +163,7 @@ TEST(AssetRendererTest, TranslucentBackgroundComesBackStraight) {
 	// The target holds the half-grey background premultiplied, about (64, 64, 64, 128);
 	// the pixels come back straight. Geometry only adds alpha, so alpha near 128 is
 	// background. Half of 255 may round either way, and the colour with it.
-	const Foundation::Color bg(0.5F, 0.5F, 0.5F, 0.5F);
+	const cedar::Color bg(0.5F, 0.5F, 0.5F, 0.5F);
 	const auto				px = renderToPixels(simple, 64, 64, bg, 0);
 	ASSERT_FALSE(px.empty());
 

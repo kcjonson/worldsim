@@ -499,6 +499,7 @@ namespace ecs::test {
 
 		// A teardown begins once it takes work off, and is refunded once, at 0.
 		const EntityID standing = blueprintOf(15.0F, 20.0F);
+		blueprint(standing)->demolishing = true;
 		start(bob, working(values("raze"), standing));
 		world->update(1.0F);
 		EXPECT_FLOAT_EQ(blueprint(standing)->workDone, 5.0F);

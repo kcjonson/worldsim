@@ -1,7 +1,7 @@
 # Monorepo Structure
 
 Created: 2025-10-12
-Last Updated: 2026-10-31
+Last Updated: 2026-12-11
 Status: Active
 
 ## Context
@@ -16,7 +16,7 @@ The monorepo is organized by dependency layers, from foundation to high-level:
 libs/
 ├── test-support/        # What test and benchmark executables share: where the checkout is, scratch folders
 ├── geometry/            # Exact integer-mm 2D geometry (predicates, arrangement, booleans, offsetting)
-├── theme/               # Worldsim's design system on salal's ui: the theme's tokens, the icon set
+├── theme/               # Worldsim's design system on sitka: the theme's tokens, the icon set
 ├── worldgen/            # Planet generation and 3D-to-2D sampling
 ├── planet-view/         # The planet globe's rendering
 ├── world/               # Chunks, tiles, terrain, the world camera
@@ -26,15 +26,23 @@ libs/
 
 salal (external, build/_deps/salal-src/ after a configure)
 └── libs/
-    ├── foundation/      # Base layer - math, platform, utilities
-    ├── renderer/        # Graphics layer - OpenGL, 2D/3D rendering
-    ├── ui/              # salal's ui: components, layout, theme, icons, which app hosts
+    ├── foundation/      # Base layer - the PRNG, deterministic math, noise, arenas, the task pool
     └── app/             # The window, the frame, input, the scene stack, the dev server
+
+cedar (external, fetched by salal, build/_deps/cedar-src/)
+└── libs/
+    ├── core/            # Math types, colour, rect, styles, UTF-8, the log, resource paths. No GL
+    └── renderer/        # Primitives, the batcher, fonts, vector/SVG, render targets
+
+sitka (external, fetched by salal, build/_deps/sitka-src/)
+└── libs/
+    ├── input/           # Key, MouseButton, the input events, ActionMap
+    └── ui/              # Components, layout, focus, theme, icons, which app hosts
 ```
 
-### Engine libraries from salal
+### Engine libraries: salal, cedar and sitka
 
-`foundation` and `renderer` were extracted to [salal](https://github.com/kcjonson/salal) and come back in through CMake FetchContent, pinned to a tag by `GIT_TAG` in the root `CMakeLists.txt`; targets link them as `salal::foundation` and `salal::renderer`, and the include spellings (`<utils/Log.h>`, `<primitives/Primitives.h>`) are unchanged. salal's `app` (`salal::app`, `<application/App.h>`, `<scene/Scene.h>`) is what every GUI app runs on: the window, the frame, input, the scene stack and the dev server, which each GUI app links; every GUI app's scenes are on salal's ui. The layering below still holds, three of its layers just live in another repo. Building against a local salal checkout instead of the tag is covered in `CLAUDE.md`.
+The engine lives in three repos, all through CMake FetchContent: [salal](https://github.com/kcjonson/salal), pinned by `GIT_TAG` in the root `CMakeLists.txt`, fetches [cedar](https://github.com/kcjonson/cedar) (the renderer) and [sitka](https://github.com/kcjonson/sitka) (the ui library) at the tags it pins, so salal's tag decides all three. Targets link `salal::foundation`, `cedar::core`, `cedar::renderer` and `sitka::ui`; cedar and sitka keep their headers under their own name (`<cedar/utils/Log.h>`, `<cedar/primitives/Primitives.h>`, `<sitka/Context.h>`) and their code in namespaces `cedar` and `sitka`, while salal's `foundation` keeps its spellings and namespace `foundation` (`<random/Pcg32.h>`). salal's `app` (`salal::app`, `<application/App.h>`, `<scene/Scene.h>`) is what every GUI app runs on: the window, the frame, input, the scene stack and the dev server, which each GUI app links; every GUI app's scenes are on sitka. The layering below still holds, five of its layers just live in other repos. Building against local checkouts instead of the tag is covered in `CLAUDE.md`.
 
 ### Dependency Rules
 
@@ -51,14 +59,14 @@ assets
   ↓
 world, planet-view, app (salal)
   ↓
-worldgen, ui (salal)
+worldgen, ui (sitka)
   ↓
-renderer (salal), geometry
+renderer (cedar), geometry, input (sitka)
   ↓
-foundation (salal)
+core (cedar), foundation (salal)
 ```
 
-The game's own libraries keep the simulation away from the screen: `world` and `sim` link neither `renderer` nor `ui`, and `world-view` is the side that draws. `assets` links `renderer` for SVG tessellation and its thumbnails, so `sim` still reaches `renderer` through it; that edge is the one left to cut. `theme` links salal's `app` (its interface scale config) and `ui`, and only the three apps link `theme`, so the game libraries stay clear of it.
+The game's own libraries keep the simulation away from the screen: `world` and `sim` link neither `renderer` nor `ui`, and `world-view` is the side that draws. `assets` links `renderer` for SVG tessellation and its thumbnails, so `sim` still reaches `renderer` through it; that edge is the one left to cut. `theme` links salal's `app` (its interface scale config) and sitka's `ui`, and only the three apps link `theme`, so the game libraries stay clear of it.
 
 **No circular dependencies allowed.** For example:
 - ✅ `theme` can depend on `ui` (layer below)
@@ -68,10 +76,12 @@ The game's own libraries keep the simulation away from the screen: `world` and `
 
 ### Library Descriptions
 
+**core/** (cedar)
+- Math types (vectors, matrices, the 2D affine transform), colour, rect, the drawing styles, UTF-8, the log, resource paths
+- No GL
+
 **foundation/** (salal)
-- Math utilities (vectors, matrices, noise functions like Perlin)
-- Platform abstraction (window creation, OS interfaces)
-- Common utilities (logging, string helpers, etc.)
+- The seeded PRNG, deterministic math, hash noise, arenas, the task pool, tunables
 - No external dependencies except standard library
 
 **geometry/**
@@ -86,19 +96,17 @@ The game's own libraries keep the simulation away from the screen: `world` and `
 - Not `libs/assets/test-support/`, the `assets-test-support` target: that one belongs to `assets` and holds what tests of assets, sim, and the game read the shipped asset definitions with (`<assets-testing/...>`), while this one knows nothing about the game and sits below every library
 - Depends on: `foundation`
 
-**renderer/** (salal)
-- OpenGL wrapper/abstraction
-- 3D rendering utilities
-- 2D rendering (sprites, shapes, text)
-- Resource management (textures, shaders, fonts)
-- Depends on: `foundation`
+**renderer/** (cedar)
+- Primitives over a batcher, behind a backend seam (OpenGL, or a null backend for headless tests)
+- Fonts and SDF text, vector art and SVG tessellation, render targets, the base shader with a game's hooks
+- Depends on: `core`
 
 
 **theme/**
-- Worldsim's design system on salal's ui: its theme as a Design Tokens file and the icon set as filled SVGs, both compiled in by salal's `salal_tokens()` and `salal_icons()` (`<theme/Tokens.h>`, `<theme/Icons.h>`), and its own components on salal's, Panel with its kicker and corner ticks and Avatar (`<theme/Panel.h>`, `<theme/Avatar.h>`)
+- Worldsim's design system on sitka: its theme as a Design Tokens file and the icon set as filled SVGs, both compiled in by sitka's `sitka_tokens()` and `sitka_icons()` (`<theme/Tokens.h>`, `<theme/Icons.h>`), and its own components on sitka's, Panel with its kicker and corner ticks and Avatar (`<theme/Panel.h>`, `<theme/Avatar.h>`)
 - Both are written by the scripts in `docs/ui-prototype/scripts/`, from the prototype's tokens and icons
 - The interface scale config every app and the layout tests share: `theme::uiScaleConfig()`, an `app::UiScaleConfig` (`<theme/InterfaceScale.h>`)
-- Depends on: `ui` and `app` (salal), both PUBLIC
+- Depends on: `ui` (sitka) and `app` (salal), both PUBLIC
 
 **worldgen/**
 - The planet pipeline: plates, crust, terrain, erosion, climate, biomes (namespace `worldgen`)
@@ -109,13 +117,16 @@ The game's own libraries keep the simulation away from the screen: `world` and `
 - The planet globe: its mesh, colors, orbit camera and renderer (namespace `planetview`)
 - Depends on: `worldgen`, `renderer`, `foundation`
 
-**ui/** (salal)
-- Components, layout, the theme loaded from Design Tokens, icons from an MSDF atlas, each scene's ui context
-- Depends on: `renderer`, `foundation`
+**input/** (sitka)
+- Key, MouseButton, the gamepad enums, the input events, the per-tick snapshot, ActionMap. Plain data
+
+**ui/** (sitka)
+- Components, layout, focus, the theme loaded from Design Tokens, icons from an MSDF atlas, animation, overlays, each scene's ui context
+- Depends on: `renderer`, `input`
 
 **app/** (salal)
 - The window, the frame and its pacing, device input, the scene stack and overlays, the clipboard, settings and saves, the dev server
-- Depends on: `ui` (salal), `renderer`, `foundation`
+- Depends on: `ui` (sitka), `renderer` (cedar), `foundation`
 
 The game's libraries each keep their include root at the library folder with one folder inside it, so `libs/sim/ecs/World.h` is `<ecs/World.h>` and `libs/assets/assets/AssetRegistry.h` is `<assets/AssetRegistry.h>`.
 
@@ -133,7 +144,7 @@ The game's libraries each keep their include root at the library folder with one
 - Depends on: `assets`, `world`, `geometry`, `foundation`
 
 **world-view/**
-- The world's rendering: the ground pass and its shaders, the entity renderers, the ECS system that draws dynamic entities, and salal's base shader with the game's hooks (namespace `worldview`)
+- The world's rendering: the ground pass and its shaders, the entity renderers, the ECS system that draws dynamic entities, and cedar's base shader with the game's hooks (namespace `worldview`)
 - Depends on: `sim`, `assets`, `world`, `renderer`, `foundation`
 
 ## Applications

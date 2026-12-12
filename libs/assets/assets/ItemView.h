@@ -10,8 +10,8 @@
 #include "assets/TurnQuanta.h"
 #include "assets/ViewConfig.h"
 
-#include <math/AffineTransform2D.h>
-#include <vector/Types.h>
+#include <cedar/math/AffineTransform2D.h>
+#include <cedar/vector/Types.h>
 
 #include <glm/vec2.hpp>
 
@@ -32,7 +32,7 @@ namespace assets {
 		glm::vec2	normal{0.0F};  ///< outward, turned
 		/// Maps a drawing point (u along the face from its left end, v down from the part's top), in metres, onto
 		/// the screen relative to the pivot.
-		Foundation::AffineTransform2D matrix;
+		cedar::AffineTransform2D matrix;
 		float						  shade = 1.0F;
 		/// False when the projected width is under faceDetailMinWidthMeters (or the face has no drawing): the
 		/// face draws its plain rectangle.
@@ -158,7 +158,7 @@ namespace assets {
 		uint32_t turnQuanta = 0;
 		uint8_t	 level = 0;
 		/// Triangles with per-vertex colours, in metres relative to the pivot, the turn applied. No MeshParts.
-		renderer::TessellatedMesh mesh;
+		cedar::TessellatedMesh mesh;
 		/// In the layout's order, each a contiguous index range; together they cover every index once.
 		std::vector<ViewStrip> strips;
 		/// How far from the pivot anything drawn at any turn reaches (section 6.9).

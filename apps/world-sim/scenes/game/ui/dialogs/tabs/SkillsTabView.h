@@ -2,13 +2,13 @@
 
 // SkillsTabView - the dossier's Skills tab. The game simulates no skills yet, so it is an empty state.
 
-#include <ui/Component.h>
+#include <sitka/Component.h>
 
 namespace world_sim {
 
 	struct SkillsData {};
 
-	class SkillsTabView : public ui::Component {
+	class SkillsTabView : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS

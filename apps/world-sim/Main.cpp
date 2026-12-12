@@ -12,7 +12,7 @@
 #include <platform/Platform.h>
 #include <theme/Fonts.h>
 #include <theme/InterfaceScale.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 #include <world/AppIdentity.h>
 #include <world/rendering/GlVersion.h>
 

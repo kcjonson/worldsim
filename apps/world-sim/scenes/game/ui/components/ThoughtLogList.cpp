@@ -2,7 +2,7 @@
 
 #include "scenes/game/ui/dialogs/tabs/MeterDraw.h"
 
-#include <ui/Context.h>
+#include <sitka/Context.h>
 
 #include <string>
 
@@ -16,19 +16,19 @@ namespace world_sim {
 	} // namespace
 
 	void ThoughtLogBlock::onMount() {
-		const ui::Theme& theme = getContext()->getTheme();
-		ui::Layout		 column = getLayout();
-		column.display = ui::Display::Flex;
-		column.flexDirection = ui::FlexDirection::Column;
+		const sitka::Theme& theme = getContext()->getTheme();
+		sitka::Layout		 column = getLayout();
+		column.display = sitka::Display::Flex;
+		column.flexDirection = sitka::FlexDirection::Column;
 		column.gap = theme.get(tokens::spacing::space05);
 		setLayout(column);
-		whenText = addChild<ui::Text>({
+		whenText = addChild<sitka::Text>({
 			.style = world_sim::text(
-				theme, {.family = ui::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint}
+				theme, {.family = sitka::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint}
 			),
 		});
-		summaryText = addChild<ui::Text>({.style = tabs::labelText(theme), .wrap = true});
-		lineText = addChild<ui::Text>({.style = tabs::mutedText(theme), .wrap = true});
+		summaryText = addChild<sitka::Text>({.style = tabs::labelText(theme), .wrap = true});
+		lineText = addChild<sitka::Text>({.style = tabs::mutedText(theme), .wrap = true});
 		show();
 	}
 
@@ -48,17 +48,17 @@ namespace world_sim {
 	}
 
 	void ThoughtLogList::onMount() {
-		const ui::Theme& theme = getContext()->getTheme();
-		ui::Layout		 column = getLayout();
-		column.display = ui::Display::Flex;
-		column.flexDirection = ui::FlexDirection::Column;
+		const sitka::Theme& theme = getContext()->getTheme();
+		sitka::Layout		 column = getLayout();
+		column.display = sitka::Display::Flex;
+		column.flexDirection = sitka::FlexDirection::Column;
 		column.gap = theme.get(tokens::spacing::space3);
 		setLayout(column);
-		filterChoice = addChild<ui::SegmentedControl>({
+		filterChoice = addChild<sitka::SegmentedControl>({
 			.id = "thought_log_filter",
-			.layout = {.flexShrink = 0.0F, .alignSelf = ui::AlignItems::Start},
+			.layout = {.flexShrink = 0.0F, .alignSelf = sitka::AlignItems::Start},
 			.options = kFilterLabels,
-			.controlSize = ui::ControlSize::Sm,
+			.controlSize = sitka::ControlSize::Sm,
 			.onChange =
 				[this](int index) {
 					if (onFilter) {
@@ -74,15 +74,15 @@ namespace world_sim {
 			.title = "Nothing notable yet",
 			.subtitle = "All shows every thought, the passing ones too.",
 		});
-		blocks = addChild<ui::Component>({
-			.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = theme.get(tokens::spacing::space3)},
+		blocks = addChild<sitka::Component>({
+			.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = theme.get(tokens::spacing::space3)},
 		});
-		olderButton = addChild<ui::Button>({
+		olderButton = addChild<sitka::Button>({
 			.id = "thought_log_older",
-			.layout = {.flexShrink = 0.0F, .alignSelf = ui::AlignItems::Start},
+			.layout = {.flexShrink = 0.0F, .alignSelf = sitka::AlignItems::Start},
 			.label = "Show older",
-			.variant = ui::ButtonVariant::Ghost,
-			.controlSize = ui::ControlSize::Sm,
+			.variant = sitka::ButtonVariant::Ghost,
+			.controlSize = sitka::ControlSize::Sm,
 			.onPress =
 				[this] {
 					if (onShowOlder) {
@@ -104,14 +104,14 @@ namespace world_sim {
 		nothingNotable.get()->setVisible(log.hasThoughts() && entries.empty());
 		blocks.get()->setVisible(!entries.empty());
 		olderButton.get()->setVisible(log.hasOlder());
-		ui::Component& column = *blocks.get();
+		sitka::Component& column = *blocks.get();
 		column.reconcileChildren(
 			entries,
 			[](const ThoughtLogEntry& entry) { return std::to_string(entry.id); },
-			[&column](const ThoughtLogEntry& entry) -> ui::Ref<ui::Component> {
+			[&column](const ThoughtLogEntry& entry) -> sitka::Ref<sitka::Component> {
 				return column.addChild<ThoughtLogBlock>({.id = "thought_log_block", .entry = entry});
 			},
-			[](ui::Component& shownBlock, const ThoughtLogEntry& entry) { static_cast<ThoughtLogBlock&>(shownBlock).setEntry(entry); }
+			[](sitka::Component& shownBlock, const ThoughtLogEntry& entry) { static_cast<ThoughtLogBlock&>(shownBlock).setEntry(entry); }
 		);
 	}
 

@@ -2,7 +2,7 @@
 
 #include "assets/AssetChecks.h"
 
-#include <utils/ResourcePath.h>
+#include <cedar/utils/ResourcePath.h>
 
 #include <filesystem>
 #include <string>
@@ -19,7 +19,7 @@ namespace assets {
 		// The config root the view config (ViewConfig.h) is read from: the shipped assets/config unless a caller
 		// names another; empty when it can't be found, which keeps the running view config (none before the first
 		// load, when parts defs are then unread) and reports why.
-		std::string config = Foundation::findResourceString("assets/config");
+		std::string config = cedar::findResourceString("assets/config");
 	};
 
 	/// Replace what AssetRegistry and RecipeRegistry hold with `sources`: read the view config, clear both, load the
@@ -49,6 +49,6 @@ namespace assets {
 	/// can't be read, has a bad value, or changes a key a running game takes only at an asset load is refused; that last
 	/// refusal ends with `atLoadAdvice`, what the reader of the app calling this does to take it ("restart the game").
 	/// Logs one line when a change runs.
-	ViewConfigReload reloadViewConfig(std::string_view atLoadAdvice, const std::filesystem::path& configRoot = Foundation::findResourceString("assets/config"));
+	ViewConfigReload reloadViewConfig(std::string_view atLoadAdvice, const std::filesystem::path& configRoot = cedar::findResourceString("assets/config"));
 
 } // namespace assets

@@ -69,7 +69,7 @@ TEST(ConstructionWorldTests, ClockwiseInputIsNormalizedToCcw) {
 
 TEST(ConstructionWorldTests, MetersOverloadQuantizesToMillimeters) {
 	ConstructionWorld				world;
-	std::vector<::Foundation::Vec2> meters = {{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}};
+	std::vector<::cedar::Vec2> meters = {{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}};
 	CommitResult					result = world.commitFoundation(meters, "wood");
 
 	ASSERT_TRUE(result.ok());

@@ -2,9 +2,9 @@
 
 #include "assets/AssetRegistry.h"
 #include "assets/placement/WorldDepthSort.h"
-#include "graphics/Rect.h"
-#include "vector/MeshBounds.h"
-#include "vector/Types.h"
+#include <cedar/graphics/Rect.h>
+#include <cedar/vector/MeshBounds.h>
+#include <cedar/vector/Types.h>
 
 #include <string>
 
@@ -14,8 +14,8 @@
 
 namespace worldview {
 
-	[[nodiscard]] inline Foundation::Rect templateBounds(const renderer::TessellatedMesh* mesh) {
-		return (mesh != nullptr) ? renderer::computeBounds(*mesh) : Foundation::Rect{0.0F, 0.0F, 0.0F, 0.0F};
+	[[nodiscard]] inline cedar::Rect templateBounds(const cedar::TessellatedMesh* mesh) {
+		return (mesh != nullptr) ? cedar::computeBounds(*mesh) : cedar::Rect{0.0F, 0.0F, 0.0F, 0.0F};
 	}
 
 	/// The depth key a dynamic entity drawn from one template sorts by: its feet, or a footprint's lower edge (a tree's
@@ -26,7 +26,7 @@ namespace worldview {
 		const assets::AssetRegistry& registry, const std::string& renderDefName, const assets::AssetRegistry::TemplateRecord& record, uint8_t ageClass,
 		float positionY, float scale
 	) {
-		const Foundation::Rect bounds = templateBounds(record.mesh);
+		const cedar::Rect bounds = templateBounds(record.mesh);
 		const assets::MeshYExtent meshY{.minY = bounds.y, .maxY = bounds.y + bounds.height}; // maxY: the feet
 		return assets::computeAnchorY(positionY, assets::anchorLocalY(registry.getDefinition(renderDefName), ageClass, meshY, 0.0F), scale);
 	}

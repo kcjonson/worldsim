@@ -7,22 +7,22 @@
 
 namespace world_sim {
 
-	std::string foundationGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<Foundation::Vec2>& pts) {
-		if (navigation == nullptr || navigation->isAreaBuildableOnceCleared(Foundation::toGlmVec2(pts))) {
+	std::string foundationGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<cedar::Vec2>& pts) {
+		if (navigation == nullptr || navigation->isAreaBuildableOnceCleared(cedar::toGlmVec2(pts))) {
 			return {};
 		}
 		return "foundation: footprint not on buildable ground (water, a fordable stream, or ground no mover has meshed)";
 	}
 
-	std::string wallChainGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<Foundation::Vec2>& pts) {
-		if (navigation == nullptr || navigation->isLineBuildableOnceCleared(Foundation::toGlmVec2(pts))) {
+	std::string wallChainGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<cedar::Vec2>& pts) {
+		if (navigation == nullptr || navigation->isLineBuildableOnceCleared(cedar::toGlmVec2(pts))) {
 			return {};
 		}
 		return "walls: chain not on buildable ground (water, a fordable stream, or ground no mover has meshed)";
 	}
 
 	std::string spawnGroundRefusal(
-		const PlacementSystem& placement, const ecs::NavigationSystem* navigation, const std::string& def, Foundation::Vec2 at, uint32_t turnQuanta
+		const PlacementSystem& placement, const ecs::NavigationSystem* navigation, const std::string& def, cedar::Vec2 at, uint32_t turnQuanta
 	) {
 		const auto where = [&] { return "spawn: " + def + " at (" + std::to_string(at.x) + ", " + std::to_string(at.y) + ") "; };
 		if (navigation == nullptr) {
@@ -46,7 +46,7 @@ namespace world_sim {
 		return refusal.empty() ? refusal : "spawn: " + def + " at " + refusal;
 	}
 
-	std::string putDownRefusal(const ecs::NavigationSystem* navigation, Foundation::Vec2 at) {
+	std::string putDownRefusal(const ecs::NavigationSystem* navigation, cedar::Vec2 at) {
 		const std::string where = "(" + std::to_string(at.x) + ", " + std::to_string(at.y) + ") ";
 		if (navigation == nullptr) {
 			return where + "has no nav mesh to stand on";
@@ -57,7 +57,7 @@ namespace world_sim {
 		return where + (navigation->inSimArea({at.x, at.y}) ? "is water or a placed obstacle" : "is ground no mover has meshed (off the nav mesh)");
 	}
 
-	std::string moverGroundRefusal(const ecs::NavigationSystem* navigation, Foundation::Vec2 at) {
+	std::string moverGroundRefusal(const ecs::NavigationSystem* navigation, cedar::Vec2 at) {
 		if (navigation != nullptr && !navigation->inSimArea({at.x, at.y})) {
 			return {};
 		}

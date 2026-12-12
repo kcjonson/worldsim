@@ -43,7 +43,7 @@ namespace {
 		bool  empty() const { return minX > maxX; }
 	};
 
-	bool sameColor(const Foundation::Color& left, const Foundation::Color& right, float kTolerance = 1e-4F) {
+	bool sameColor(const cedar::Color& left, const cedar::Color& right, float kTolerance = 1e-4F) {
 		return std::abs(left.r - right.r) < kTolerance && std::abs(left.g - right.g) < kTolerance && std::abs(left.b - right.b) < kTolerance &&
 			   std::abs(left.a - right.a) < kTolerance;
 	}
@@ -98,7 +98,7 @@ namespace {
 		}
 
 		/// The box of every vertex drawn in `color`, in plan metres (the view's metres plus the origin).
-		Box boxOf(const worldview::WallView& wallView, const Foundation::Color& color, float fromX = -1e9F, float toX = 1e9F, float tolerance = 1e-4F) const {
+		Box boxOf(const worldview::WallView& wallView, const cedar::Color& color, float fromX = -1e9F, float toX = 1e9F, float tolerance = 1e-4F) const {
 			Box box;
 			for (const worldview::WallViewChunk& chunk : wallView.chunks) {
 				for (std::size_t index = 0; index < chunk.mesh.vertices.size(); ++index) {
@@ -119,21 +119,21 @@ namespace {
 			return box;
 		}
 
-		Foundation::Color faceColor(float normalX, float normalY) const {
+		cedar::Color faceColor(float normalX, float normalY) const {
 			const float tone = assets::faceTone({normalX, normalY}, config);
 			return {std::min(wallColor.r * tone, 1.0F), std::min(wallColor.g * tone, 1.0F), std::min(wallColor.b * tone, 1.0F), wallColor.a};
 		}
 
 		construction::ConstructionWorld world;
 		assets::ViewConfig				config;
-		Foundation::Color				wallColor{0.6F, 0.45F, 0.3F, 1.0F};
-		Foundation::Color				openingColor{0.2F, 0.3F, 0.9F, 1.0F};
+		cedar::Color				wallColor{0.6F, 0.45F, 0.3F, 1.0F};
+		cedar::Color				openingColor{0.2F, 0.3F, 0.9F, 1.0F};
 		Vec2i64							origin;
 	};
 
 	/// Every vertex of the view, its colour, and its plan position (the view's metres plus the origin).
 	struct DrawnVertex {
-		Foundation::Color color;
+		cedar::Color color;
 		float			  x = 0.0F;
 		float			  y = 0.0F;
 	};
@@ -224,7 +224,7 @@ namespace {
 	// north-south wall the west is lit and the east is not. Each band's centre sits insetFraction of the cap's width in
 	// from its lit edge.
 	TEST_F(WallViewTest, HighlightOnLitEdgesOnly) {
-		const Foundation::Color highlightColor = worldview::lighten(wallColor, config.walls.highlightLighten);
+		const cedar::Color highlightColor = worldview::lighten(wallColor, config.walls.highlightLighten);
 		wall({0, 0}, {4000, 0});
 		const worldview::WallView eastWest = view();
 		const Box				  cap = boxOf(eastWest, wallColor);
@@ -314,7 +314,7 @@ namespace {
 		for (const worldview::WallViewChunk& chunk : wallView.chunks) {
 			for (std::size_t corner = 0; corner + 2 < chunk.mesh.indices.size(); corner += 3) {
 				std::array<glm::dvec2, 3> points{};
-				const Foundation::Color&  color = chunk.mesh.colors[chunk.mesh.indices[corner]];
+				const cedar::Color&  color = chunk.mesh.colors[chunk.mesh.indices[corner]];
 				for (std::size_t vertex = 0; vertex < 3; ++vertex) {
 					const std::uint16_t index = chunk.mesh.indices[corner + vertex];
 					EXPECT_LT(index, chunk.mesh.vertices.size());
@@ -384,7 +384,7 @@ namespace {
 
 	/// How many separate pieces the triangles drawn in `color` make: triangles sharing a vertex, or a vertex position,
 	/// are one piece. Each stroked ring is one closed band.
-	std::size_t piecesIn(const worldview::WallView& wallView, const Foundation::Color& color) {
+	std::size_t piecesIn(const worldview::WallView& wallView, const cedar::Color& color) {
 		std::vector<std::size_t>									 parent;
 		std::map<std::pair<std::int64_t, std::int64_t>, std::size_t> atPosition;
 		const auto root = [&](std::size_t node) {
@@ -402,7 +402,7 @@ namespace {
 				const std::size_t triangle = parent.size();
 				parent.push_back(triangle);
 				for (std::size_t vertex = 0; vertex < 3; ++vertex) {
-					const Foundation::Vec2 point = chunk.mesh.vertices[chunk.mesh.indices[corner + vertex]];
+					const cedar::Vec2 point = chunk.mesh.vertices[chunk.mesh.indices[corner + vertex]];
 					const std::pair<std::int64_t, std::int64_t> key{std::llround(point.x * 1e5F), std::llround(point.y * 1e5F)};
 					const auto [found, added] = atPosition.try_emplace(key, triangle);
 					if (!added) {
@@ -421,7 +421,7 @@ namespace {
 	// Two Heavy walls from one vertex at a sharp angle clip into one cap a wall, and nothing else takes the top stroke: the
 	// cuts' rounding along the inner edges leaves no sliver of cap to stroke as a line or a dot.
 	TEST_F(WallViewTest, ClippedJoinStrokesOnlyItsCaps) {
-		const Foundation::Color topColor{0.0F, 1.0F, 0.0F, 1.0F};
+		const cedar::Color topColor{0.0F, 1.0F, 0.0F, 1.0F};
 		config.outlineTopColor = topColor;
 		// Nothing held, so the insets are the tapers themselves.
 		config.walls.faceMinimumPixels = 0.5F;
@@ -439,7 +439,7 @@ namespace {
 	// Whatever the tuning, an ordinary wall's cap keeps its top stroke: here a Standard wall at the widest taper, whose cap
 	// is 0.02 m wide, under a 0.2 m top stroke.
 	TEST_F(WallViewTest, CapKeepsItsTopStrokeAtAnyTuning) {
-		const Foundation::Color topColor{0.0F, 1.0F, 0.0F, 1.0F};
+		const cedar::Color topColor{0.0F, 1.0F, 0.0F, 1.0F};
 		config.outlineTopColor = topColor;
 		config.walls.taperFraction = 0.45F;
 		config.outlineTopWidthMeters = 0.2F;

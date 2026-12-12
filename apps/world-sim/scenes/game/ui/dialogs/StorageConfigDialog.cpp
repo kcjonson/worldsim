@@ -2,9 +2,9 @@
 
 #include "scenes/shared/SalalUi.h"
 
-#include <ui/Context.h>
-#include <ui/components/Button.h>
-#include <ui/components/ListRow.h>
+#include <sitka/Context.h>
+#include <sitka/components/Button.h>
+#include <sitka/components/ListRow.h>
 
 #include <algorithm>
 #include <string>
@@ -26,15 +26,15 @@ namespace world_sim {
 		constexpr float kDeleteSize = 24.0F;
 		constexpr float kSectionGap = 6.0F;
 
-		ui::Style heading(const ui::Theme& theme) {
+		sitka::Style heading(const sitka::Theme& theme) {
 			return world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textDim});
 		}
 
-		ui::Style body(const ui::Theme& theme, ui::ColorToken color = tokens::color::text) {
+		sitka::Style body(const sitka::Theme& theme, sitka::ColorToken color = tokens::color::text) {
 			return world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = color});
 		}
 
-		ui::Style smallPrint(const ui::Theme& theme, ui::ColorToken color) {
+		sitka::Style smallPrint(const sitka::Theme& theme, sitka::ColorToken color) {
 			return world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = color});
 		}
 
@@ -86,7 +86,7 @@ namespace world_sim {
 
 		// One rule: its summary, priority and amounts, and for a specific item whether the colony knows a
 		// source, beside a delete.
-		class RuleRow : public ui::Component {
+		class RuleRow : public sitka::Component {
 		  public:
 			struct Args {
 				UI_COMMON_ARGS
@@ -95,7 +95,7 @@ namespace world_sim {
 			[[nodiscard]] const char* typeName() const override { return "RuleRow"; }
 
 			void setRule(const DisplayRule& rule, std::function<void()> onRemove) {
-				const ui::Theme& theme = getContext()->getTheme();
+				const sitka::Theme& theme = getContext()->getTheme();
 				summary.get()->setText(rule.isWildcard ? "* " + rule.label : rule.label);
 				std::string amounts = ecs::storagePriorityToString(rule.priority);
 				if (rule.minAmount > 0) {
@@ -115,35 +115,35 @@ namespace world_sim {
 
 		  protected:
 			void onMount() override {
-				const ui::Theme& theme = getContext()->getTheme();
-				ui::Layout		 row = getLayout();
-				row.display = ui::Display::Flex;
+				const sitka::Theme& theme = getContext()->getTheme();
+				sitka::Layout		 row = getLayout();
+				row.display = sitka::Display::Flex;
 				row.gap = 4.0F;
-				row.alignItems = ui::AlignItems::Start;
+				row.alignItems = sitka::AlignItems::Start;
 				setLayout(row);
-				ui::Ref<ui::Component> text = addChild<ui::Component>({
-					.size = {0.0F, ui::kAuto},
-					.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = 1.0F, .flexGrow = 1.0F},
+				sitka::Ref<sitka::Component> text = addChild<sitka::Component>({
+					.size = {0.0F, sitka::kAuto},
+					.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 1.0F, .flexGrow = 1.0F},
 				});
-				summary = text.addChild<ui::Text>({.style = body(theme), .wrap = true});
-				details = text.addChild<ui::Text>({.style = smallPrint(theme, tokens::color::textDim), .wrap = true});
-				source = text.addChild<ui::Text>({.style = smallPrint(theme, tokens::color::statusCrit), .text = "No known source [X]"});
-				remove = addChild<ui::Button>({.size = {kDeleteSize, kDeleteSize}, .icon = "close", .controlSize = ui::ControlSize::Sm});
+				summary = text.addChild<sitka::Text>({.style = body(theme), .wrap = true});
+				details = text.addChild<sitka::Text>({.style = smallPrint(theme, tokens::color::textDim), .wrap = true});
+				source = text.addChild<sitka::Text>({.style = smallPrint(theme, tokens::color::statusCrit), .text = "No known source [X]"});
+				remove = addChild<sitka::Button>({.size = {kDeleteSize, kDeleteSize}, .icon = "close", .controlSize = sitka::ControlSize::Sm});
 			}
 
 		  private:
-			ui::Ref<ui::Text>	summary;
-			ui::Ref<ui::Text>	details;
-			ui::Ref<ui::Text>	source;
-			ui::Ref<ui::Button> remove;
+			sitka::Ref<sitka::Text>	summary;
+			sitka::Ref<sitka::Text>	details;
+			sitka::Ref<sitka::Text>	source;
+			sitka::Ref<sitka::Button> remove;
 			bool				known = false;
 		};
 
-		ui::Ref<ui::Component> fieldRow(const ui::Ref<ui::Component>& parent, const ui::Theme& theme, const char* label) {
-			ui::Ref<ui::Component> row = parent.addChild<ui::Component>(
-				{.layout = {.display = ui::Display::Flex, .gap = 4.0F, .alignItems = ui::AlignItems::Center}}
+		sitka::Ref<sitka::Component> fieldRow(const sitka::Ref<sitka::Component>& parent, const sitka::Theme& theme, const char* label) {
+			sitka::Ref<sitka::Component> row = parent.addChild<sitka::Component>(
+				{.layout = {.display = sitka::Display::Flex, .gap = 4.0F, .alignItems = sitka::AlignItems::Center}}
 			);
-			row.addChild<ui::Text>({.size = {kFieldLabelWidth, ui::kAuto}, .style = body(theme), .text = label});
+			row.addChild<sitka::Text>({.size = {kFieldLabelWidth, sitka::kAuto}, .style = body(theme), .text = label});
 			return row;
 		}
 
@@ -153,17 +153,17 @@ namespace world_sim {
 		: onClose(args.onClose),
 		  onNotify(args.onNotify) {}
 
-	void StorageConfigDialog::open(ui::Component& opener, ecs::EntityID containerId, const std::string& containerDefName, int player) {
+	void StorageConfigDialog::open(sitka::Component& opener, ecs::EntityID containerId, const std::string& containerDefName, int player) {
 		model.setContainer(containerId, containerDefName);
 		// Every category opens expanded, once the next refresh has them.
 		expandedCategories.clear();
 		fresh = true;
 		const std::string title = model.containerName() + " - Storage Settings";
-		if (ui::Dialog* shown = dialog.get()) {
+		if (sitka::Dialog* shown = dialog.get()) {
 			shown->setTitle(title);
 			return;
 		}
-		dialog = ui::Dialog::open(
+		dialog = sitka::Dialog::open(
 			opener,
 			{
 				.title = title,
@@ -178,15 +178,15 @@ namespace world_sim {
 			},
 			player
 		);
-		if (ui::Dialog* shown = dialog.get()) {
+		if (sitka::Dialog* shown = dialog.get()) {
 			build(*shown);
 		}
 	}
 
 	void StorageConfigDialog::close() {
-		if (ui::Dialog* shown = dialog.get()) {
-			ui::Context&			  context = *shown->getContext();
-			const ui::Ref<ui::Dialog> entry = dialog;
+		if (sitka::Dialog* shown = dialog.get()) {
+			sitka::Context&			  context = *shown->getContext();
+			const sitka::Ref<sitka::Dialog> entry = dialog;
 			closed();
 			context.closeOverlay(entry);
 		}
@@ -198,44 +198,44 @@ namespace world_sim {
 		world = nullptr;
 	}
 
-	void StorageConfigDialog::build(ui::Dialog& shown) {
-		const ui::Theme&			 theme = shown.getContext()->getTheme();
-		const ui::Ref<ui::Component> columns = shown.content().addChild<ui::Component>({
-			.size = {ui::kAuto, 0.0F},
-			.layout = {.display = ui::Display::Flex, .gap = kColumnGap, .flexGrow = 1.0F},
+	void StorageConfigDialog::build(sitka::Dialog& shown) {
+		const sitka::Theme&			 theme = shown.getContext()->getTheme();
+		const sitka::Ref<sitka::Component> columns = shown.content().addChild<sitka::Component>({
+			.size = {sitka::kAuto, 0.0F},
+			.layout = {.display = sitka::Display::Flex, .gap = kColumnGap, .flexGrow = 1.0F},
 		});
-		const ui::Layout			 stack{.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = 4.0F};
+		const sitka::Layout			 stack{.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 4.0F};
 
 		// The items, by category.
-		itemList = columns.addChild<ui::Component>({
-			.size = {kLeftColumnWidth, ui::kAuto},
-			.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column},
-			.overflow = ui::Overflow::Scroll,
+		itemList = columns.addChild<sitka::Component>({
+			.size = {kLeftColumnWidth, sitka::kAuto},
+			.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column},
+			.overflow = sitka::Overflow::Scroll,
 		});
 
 		// The new rule's form, under the bulk actions.
-		ui::Layout centreLayout = stack;
+		sitka::Layout centreLayout = stack;
 		centreLayout.flexGrow = 1.0F;
-		const ui::Ref<ui::Component> centre =
-			columns.addChild<ui::Component>({.size = {0.0F, ui::kAuto}, .layout = centreLayout, .overflow = ui::Overflow::Scroll});
-		const ui::Ref<ui::Component> bulk =
-			centre.addChild<ui::Component>({.layout = {.display = ui::Display::Flex, .gap = 4.0F, .alignItems = ui::AlignItems::Center}});
-		bulk.addChild<ui::Button>({.label = "Select All", .controlSize = ui::ControlSize::Sm, .onPress = [this] { selectAll(); }});
-		bulk.addChild<ui::Button>({.label = "None", .controlSize = ui::ControlSize::Sm, .onPress = [this] { selectNone(); }});
-		noSelection = centre.addChild<ui::Text>(
+		const sitka::Ref<sitka::Component> centre =
+			columns.addChild<sitka::Component>({.size = {0.0F, sitka::kAuto}, .layout = centreLayout, .overflow = sitka::Overflow::Scroll});
+		const sitka::Ref<sitka::Component> bulk =
+			centre.addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = 4.0F, .alignItems = sitka::AlignItems::Center}});
+		bulk.addChild<sitka::Button>({.label = "Select All", .controlSize = sitka::ControlSize::Sm, .onPress = [this] { selectAll(); }});
+		bulk.addChild<sitka::Button>({.label = "None", .controlSize = sitka::ControlSize::Sm, .onPress = [this] { selectNone(); }});
+		noSelection = centre.addChild<sitka::Text>(
 			{.margin = {kSectionGap, 0.0F, 0.0F, 0.0F},
 			 .style = world_sim::text(theme, {.size = tokens::fontSize::fsBase, .color = tokens::color::textDim}),
 			 .text = "Select an item to configure"}
 		);
-		form = centre.addChild<ui::Component>({.visible = false, .layout = stack});
-		itemName = form.addChild<ui::Text>(
+		form = centre.addChild<sitka::Component>({.visible = false, .layout = stack});
+		itemName = form.addChild<sitka::Text>(
 			{.margin = {kSectionGap, 0.0F, 0.0F, 0.0F},
 			 .style = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::textBright})}
 		);
-		form.addChild<ui::Text>({.margin = {kSectionGap, 0.0F, 0.0F, 0.0F}, .style = heading(theme), .text = "ADD RULE"});
+		form.addChild<sitka::Text>({.margin = {kSectionGap, 0.0F, 0.0F, 0.0F}, .style = heading(theme), .text = "ADD RULE"});
 		priority = fieldRow(form, theme, "Priority:")
-					   .addChild<ui::Select>({
-						   .size = {kSelectWidth, ui::kAuto},
+					   .addChild<sitka::Select>({
+						   .size = {kSelectWidth, sitka::kAuto},
 						   .options =
 							   {
 								   {.label = "Critical", .value = "critical"},
@@ -247,55 +247,55 @@ namespace world_sim {
 						   .onChange = [this](const std::string& value) { model.setPriority(priorityOf(value)); },
 					   });
 		minAmount = fieldRow(form, theme, "Min:")
-						.addChild<ui::TextInput>({
-							.size = {kAmountWidth, ui::kAuto},
+						.addChild<sitka::TextInput>({
+							.size = {kAmountWidth, sitka::kAuto},
 							.text = "0",
 							.placeholder = "0",
 							.onChange = [this](const std::string& value) { model.setMinAmount(amountOf(value)); },
 						});
-		const ui::Ref<ui::Component> maxRow = fieldRow(form, theme, "Max:");
-		maxAmount = maxRow.addChild<ui::TextInput>({
-			.size = {kAmountWidth, ui::kAuto},
+		const sitka::Ref<sitka::Component> maxRow = fieldRow(form, theme, "Max:");
+		maxAmount = maxRow.addChild<sitka::TextInput>({
+			.size = {kAmountWidth, sitka::kAuto},
 			.text = "0",
 			.placeholder = "0",
 			.onChange = [this](const std::string& value) { model.setMaxAmount(amountOf(value)); },
 		});
-		unlimited = maxRow.addChild<ui::Checkbox>({
+		unlimited = maxRow.addChild<sitka::Checkbox>({
 			.label = "Unlimited",
 			.checked = true,
 			.onChange = [this](bool checked) {
 				model.setUnlimited(checked);
-				if (ui::TextInput* input = maxAmount.get()) {
+				if (sitka::TextInput* input = maxAmount.get()) {
 					input->setEnabled(!checked);
 				}
 			},
 		});
 		// Quality isn't simulated yet, so each offers only Any.
 		for (const char* label : {"Min Quality:", "Max Quality:"}) {
-			form.addChild<ui::Text>(
+			form.addChild<sitka::Text>(
 				{.margin = {kSectionGap, 0.0F, 0.0F, 0.0F}, .style = body(theme, tokens::color::textDim), .text = label}
 			);
-			form.addChild<ui::Select>({
-				.size = {kSelectWidth, ui::kAuto},
-				.layout = {.alignSelf = ui::AlignItems::Start},
+			form.addChild<sitka::Select>({
+				.size = {kSelectWidth, sitka::kAuto},
+				.layout = {.alignSelf = sitka::AlignItems::Start},
 				.options = {{.label = "Any", .value = "any"}},
 				.value = "any",
 			});
 		}
-		const ui::Ref<ui::Component> actions = form.addChild<ui::Component>({
+		const sitka::Ref<sitka::Component> actions = form.addChild<sitka::Component>({
 			.margin = {kSectionGap, 0.0F, 0.0F, 0.0F},
-			.layout = {.display = ui::Display::Flex, .gap = 8.0F, .alignItems = ui::AlignItems::Center},
+			.layout = {.display = sitka::Display::Flex, .gap = 8.0F, .alignItems = sitka::AlignItems::Center},
 		});
-		actions.addChild<ui::Button>({.label = "Add Rule", .variant = ui::ButtonVariant::Primary, .onPress = [this] { addRule(); }});
-		actions.addChild<ui::Button>({.label = "Add All", .onPress = [this] { addAll(); }});
+		actions.addChild<sitka::Button>({.label = "Add Rule", .variant = sitka::ButtonVariant::Primary, .onPress = [this] { addRule(); }});
+		actions.addChild<sitka::Button>({.label = "Add All", .onPress = [this] { addAll(); }});
 
 		// The selected item's rules.
-		const ui::Ref<ui::Component> right =
-			columns.addChild<ui::Component>({.size = {kRightColumnWidth, ui::kAuto}, .layout = stack, .overflow = ui::Overflow::Scroll});
-		rulesHeader = right.addChild<ui::Text>({.style = heading(theme), .text = "RULES"});
-		rulesStatus = right.addChild<ui::Text>({.style = body(theme, tokens::color::textDim), .text = "Select an item"});
-		ruleList = right.addChild<ui::Component>(
-			{.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = 2.0F}}
+		const sitka::Ref<sitka::Component> right =
+			columns.addChild<sitka::Component>({.size = {kRightColumnWidth, sitka::kAuto}, .layout = stack, .overflow = sitka::Overflow::Scroll});
+		rulesHeader = right.addChild<sitka::Text>({.style = heading(theme), .text = "RULES"});
+		rulesStatus = right.addChild<sitka::Text>({.style = body(theme, tokens::color::textDim), .text = "Select an item"});
+		ruleList = right.addChild<sitka::Component>(
+			{.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 2.0F}}
 		);
 	}
 
@@ -340,7 +340,7 @@ namespace world_sim {
 	}
 
 	void StorageConfigDialog::showItems() {
-		ui::Component* list = itemList.get();
+		sitka::Component* list = itemList.get();
 		if (list == nullptr) {
 			return;
 		}
@@ -390,8 +390,8 @@ namespace world_sim {
 		list->reconcileChildren(
 			lines,
 			[](const ItemLine& line) { return line.key; },
-			[&](const ItemLine& line) -> ui::Ref<ui::Component> {
-				return list->addChild<ui::ListRow>({
+			[&](const ItemLine& line) -> sitka::Ref<sitka::Component> {
+				return list->addChild<sitka::ListRow>({
 					.label = line.label,
 					.trailing = line.trailing,
 					.selected = line.selected,
@@ -400,8 +400,8 @@ namespace world_sim {
 					.onPress = pressed(line),
 				});
 			},
-			[](ui::Component& child, const ItemLine& line) {
-				auto& row = static_cast<ui::ListRow&>(child);
+			[](sitka::Component& child, const ItemLine& line) {
+				auto& row = static_cast<sitka::ListRow&>(child);
 				row.setLabel(line.label);
 				row.setTrailing(line.trailing);
 				row.setSelected(line.selected);
@@ -429,7 +429,7 @@ namespace world_sim {
 	}
 
 	void StorageConfigDialog::showRules() {
-		ui::Component* list = ruleList.get();
+		sitka::Component* list = ruleList.get();
 		if (list == nullptr) {
 			return;
 		}
@@ -443,12 +443,12 @@ namespace world_sim {
 		list->reconcileChildren(
 			rules,
 			[](const DisplayRule& rule) { return std::to_string(rule.ruleIndex); },
-			[&](const DisplayRule& rule) -> ui::Ref<ui::Component> {
-				ui::Ref<RuleRow> row = list->addChild<RuleRow>({});
+			[&](const DisplayRule& rule) -> sitka::Ref<sitka::Component> {
+				sitka::Ref<RuleRow> row = list->addChild<RuleRow>({});
 				row.get()->setRule(rule, [this, index = rule.ruleIndex] { removeRule(index); });
 				return row;
 			},
-			[this](ui::Component& child, const DisplayRule& rule) {
+			[this](sitka::Component& child, const DisplayRule& rule) {
 				static_cast<RuleRow&>(child).setRule(rule, [this, index = rule.ruleIndex] { removeRule(index); });
 			}
 		);

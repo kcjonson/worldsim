@@ -162,7 +162,7 @@ namespace construction::snap_guides {
 		return {static_cast<double>(millimeters.x) / perMeter, static_cast<double>(millimeters.y) / perMeter};
 	}
 
-	Vec2d toVec2d(::Foundation::Vec2 point) {
+	Vec2d toVec2d(::cedar::Vec2 point) {
 		return {static_cast<double>(point.x), static_cast<double>(point.y)};
 	}
 
@@ -239,7 +239,7 @@ namespace construction::snap_guides {
 	void collectShapeNodes(const GuideContext& context, GuideStudy& study) {
 		study.shapePoints.clear();
 		study.shapeNodes.clear();
-		for (const ::Foundation::Vec2& point : *context.points) {
+		for (const ::cedar::Vec2& point : *context.points) {
 			study.shapePoints.push_back(toVec2d(point));
 		}
 		const std::size_t count = study.shapePoints.size();
