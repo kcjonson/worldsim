@@ -3425,6 +3425,7 @@ namespace world_sim {
 		ghost.t = openingSnap_.t;
 		ghost.type = type->name;
 		ghost.material = type->material;
+		ghost.thicknessPreset = activeOpeningThickness();
 		const std::vector<cedar::Vec2> footprint = dequantizeRing(openingFootprint(constructionWorld_, ghost));
 
 		// The committed opening's shape in the green or red validity tint in place of the

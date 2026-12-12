@@ -310,10 +310,9 @@ namespace world_sim {
 				static_cast<StripCard&>(card).show(costText(material.second), material.first == status.material);
 			}
 		);
-		// One row of thickness cards: the wall tool's presets for its material, or the door and window tools' own.
-		// A door or window is never thicker than its wall, so a preset the wall under the pointer cannot take is
-		// disabled while the pointer is on that wall. On the strip it is on no wall, though the tool keeps its last
-		// one there, so every card can be picked.
+		// One row of thickness cards, the wall tool's presets or the door and window tools' own: a preset thicker than
+		// the wall the tool is on is disabled, except while the pointer is on the strip, where the tool still holds
+		// the wall it was last on and the card has to take a click.
 		const std::vector<ThicknessPresetInfo>& thicknesses = status.opening ? openingThicknesses : presets;
 		const std::string&						pickedThickness = status.opening ? status.openingThickness : status.thicknessPreset;
 		const std::vector<std::string>&			refused = status.openingThicknessesRefused;
