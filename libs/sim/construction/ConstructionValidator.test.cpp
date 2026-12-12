@@ -450,8 +450,8 @@ TEST(ConstructionValidator, PerimeterWallsAlongEdgesAreContained) {
 	const auto&		  ring = world.get(host)->ring;
 	const std::size_t n = ring.size();
 	for (std::size_t i = 0; i < n; ++i) {
-		const Vec2 a = outerFaceFlushCorner(ring, i, standardWood().halfThicknessMm);
-		const Vec2 b = outerFaceFlushCorner(ring, (i + 1) % n, standardWood().halfThicknessMm);
+		const Vec2 a = geometry::dequantize(outerFaceFlushCorner(ring, i, standardWood().halfThicknessMm));
+		const Vec2 b = geometry::dequantize(outerFaceFlushCorner(ring, (i + 1) % n, standardWood().halfThicknessMm));
 		EXPECT_TRUE(validator.validateWallSegment(a, b, standardWood(), host).ok())
 			<< "perimeter wall on edge " << i << " should be contained after outer-face-flush inset";
 	}
@@ -470,8 +470,8 @@ TEST(ConstructionValidator, PerimeterWallsOnDiagonalEdgesAreContained) {
 	const auto&		  ring = world.get(f.id)->ring;
 	const std::size_t n = ring.size();
 	for (std::size_t i = 0; i < n; ++i) {
-		const Vec2 a = outerFaceFlushCorner(ring, i, standardWood().halfThicknessMm);
-		const Vec2 b = outerFaceFlushCorner(ring, (i + 1) % n, standardWood().halfThicknessMm);
+		const Vec2 a = geometry::dequantize(outerFaceFlushCorner(ring, i, standardWood().halfThicknessMm));
+		const Vec2 b = geometry::dequantize(outerFaceFlushCorner(ring, (i + 1) % n, standardWood().halfThicknessMm));
 		EXPECT_TRUE(validator.validateWallSegment(a, b, standardWood(), f.id).ok())
 			<< "diagonal perimeter wall on edge " << i << " should be contained";
 	}
@@ -493,8 +493,8 @@ TEST(ConstructionValidator, PerimeterWallsOnAcuteCornerFoundationContained) {
 	const auto&		  ring = world.get(f.id)->ring;
 	const std::size_t n = ring.size();
 	for (std::size_t i = 0; i < n; ++i) {
-		const Vec2 a = outerFaceFlushCorner(ring, i, standardWood().halfThicknessMm);
-		const Vec2 b = outerFaceFlushCorner(ring, (i + 1) % n, standardWood().halfThicknessMm);
+		const Vec2 a = geometry::dequantize(outerFaceFlushCorner(ring, i, standardWood().halfThicknessMm));
+		const Vec2 b = geometry::dequantize(outerFaceFlushCorner(ring, (i + 1) % n, standardWood().halfThicknessMm));
 		EXPECT_TRUE(validator.validateWallSegment(a, b, standardWood(), f.id).ok())
 			<< "acute-corner perimeter wall on edge " << i << " should be contained";
 	}
