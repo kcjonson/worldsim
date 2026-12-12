@@ -3834,7 +3834,7 @@ namespace ecs::test {
 		haul.owner = GoalOwner::StorageGoalSystem;
 		haul.destinationEntity = storage;
 		haul.destinationPosition = {4.0F, 0.0F};
-		haul.acceptedCategory = assets::ItemCategory::RawMaterial;
+		haul.acceptedCategories = {assets::ItemCategory::RawMaterial};
 		haul.status = GoalStatus::Available;
 		GoalTaskRegistry::Get().createGoal(std::move(haul));
 
@@ -3958,7 +3958,7 @@ namespace ecs::test {
 		goal.owner = GoalOwner::StorageGoalSystem;
 		goal.destinationEntity = storage;
 		goal.destinationPosition = {4.0F, 0.0F};
-		goal.acceptedCategory = assets::ItemCategory::RawMaterial;
+		goal.acceptedCategories = {assets::ItemCategory::RawMaterial};
 		goal.status = GoalStatus::Available;
 		GoalTaskRegistry::Get().createGoal(std::move(goal));
 
@@ -4019,7 +4019,7 @@ namespace ecs::test {
 		goal.owner = GoalOwner::StorageGoalSystem;
 		goal.destinationEntity = storage;
 		goal.destinationPosition = {4.0F, 0.0F};
-		goal.acceptedCategory = assets::ItemCategory::RawMaterial;
+		goal.acceptedCategories = {assets::ItemCategory::RawMaterial};
 		goal.status = GoalStatus::Available;
 		GoalTaskRegistry::Get().createGoal(std::move(goal));
 
@@ -4083,7 +4083,7 @@ namespace ecs::test {
 		goal.owner = GoalOwner::StorageGoalSystem;
 		goal.destinationEntity = storage;
 		goal.destinationPosition = containerAt;
-		goal.acceptedCategory = assets::ItemCategory::RawMaterial;
+		goal.acceptedCategories = {assets::ItemCategory::RawMaterial};
 		goal.status = GoalStatus::Available;
 		GoalTaskRegistry::Get().createGoal(std::move(goal));
 
@@ -4145,7 +4145,7 @@ namespace ecs::test {
 		goal.owner = GoalOwner::StorageGoalSystem;
 		goal.destinationEntity = storage;
 		goal.destinationPosition = {4.0F, 0.0F};
-		goal.acceptedCategory = assets::ItemCategory::RawMaterial;
+		goal.acceptedCategories = {assets::ItemCategory::RawMaterial};
 		goal.status = GoalStatus::Available;
 		GoalTaskRegistry::Get().createGoal(std::move(goal));
 
@@ -4410,7 +4410,7 @@ namespace ecs::test {
 		category.destinationEntity = makeStorageContainerWithRules(categoryAt, {StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial},
 														  StorageRule{.defName = "Bread", .category = assets::ItemCategory::Food}});
 		category.destinationPosition = categoryAt;
-		category.acceptedCategory = assets::ItemCategory::RawMaterial;
+		category.acceptedCategories = {assets::ItemCategory::RawMaterial};
 		category.acceptedDefNameIds = {breadId, pelletId, breadId};
 		category.status = GoalStatus::Available;
 		const uint64_t categoryGoal = GoalTaskRegistry::Get().createGoal(std::move(category));

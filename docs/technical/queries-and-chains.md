@@ -1534,9 +1534,13 @@ per goal, item, and work entry to every colony member.
   reads `card`.
 - A text naming a placeholder it cannot fill is a load error: `{source}` only in an entry with a source query, and none
   in a card. Each placeholder is filled once, left to right, so a name put in is never read as a placeholder.
-- Work for a storage container is offered for each item its rules name and, for a category rule, each item of the
-  category: a pickup for each remembered item of it and a carry-in for each item carried; a withdraw from another
-  storage container for the items it names alone.
+- Work for a storage container is offered for each item its rules name and, for each of its category rules, each item
+  of that category: a pickup for each item he remembers lying loose and a carry-in for each item carried; a withdraw
+  from another storage container for the items it names alone. A storage goal names every item its rules name and
+  every category its category rules take (`GoalTask::acceptedCategories`), so a Storage Box with the rules it starts
+  with, one for raw materials and one for food, has loose goods of both hauled to it. A category rule's minimum and
+  maximum hold for each item of the category on its own, as the storage container's rules read them for any item
+  (`StorageConfiguration::forEachGoverningRule`); a rule naming an item governs that item alone.
 
 The gathering and the pull, with their texts:
 
@@ -3225,8 +3229,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-04: A work chain's cut works for its root in the task panel once its take has lifted the goods.
 - 2026-12-04: A work entry whose take draws from its source (a cut, a pickup, a withdraw) and whose source query knows of nothing he could take leaves no row; a source known but passed over leaves its no-source row.
 - 2026-12-04: Work for a storage container with a category rule is offered for each item of the category as well as each item it names, once an item: a pickup for each remembered item of it, a carry-in for each carried; a withdraw for the items it names alone. No work is offered for no item.
-- 2026-12-04: Work for any root (`goal="root"`) serves a build site, a crafting station, or a storage container, and no other root.
-- 2026-12-04: A work or idle text naming a placeholder it cannot fill is a load error: an idle text names none, a card none, and `{source}` only an entry with a source query; a name put in is not read for a placeholder again.
+- 2026-12-04: Work for any root (`goal="root"`) serves a build site, a crafting station, or a storage container, and no other root.- 2026-12-04: A work or idle text naming a placeholder it cannot fill is a load error: an idle text names none, a card none, and `{source}` only an entry with a source query; a name put in is not read for a placeholder again.
 - 2026-12-05: The craft entry ships with its texts (`label`, `awaiting`, `unexplored`, `card`), `skill="Crafting"`, and `ages="false"`; work whose acting action crafts is offered for its goal waiting on materials or not, its row read from the station as it stands; `{}` in a craft's text names the station's current job by its recipe's label; a destination whose one slot a step holds is Reserved while another holds it, the holder read as "station in use by"; a craft whose station no longer holds its inputs at its start ends with no refusal.
 - 2026-12-11: The cooldown after an episode is each low-mood behavior's own `cooldownHours`, required and above 0, started when that behavior's episode ends by any path; the colony-wide `<Cooldown>` of `<Episodes>` is gone (owner's answer).
 - 2026-12-11: `<ends hours>` count from the act, the first action the chain starts outside a `have`'s fetch, not from the chain's start, so the walk to the target counts none (owner's answer); an `<effect>` chain with no such `<do>` beside `<ends hours>` is a load error (the builder's, following from it).
@@ -3240,6 +3243,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-11: While he sleeps thirst, hunger, bladder, digestion, and hygiene drain at half their rate and recreation not at all (owner's answer, replacing "his other needs drain on").
 - 2026-12-11: Sleep pays as it goes, evenly, so a woken sleeper keeps what he slept: "Sleep should not pay when it finishes, that's not how humans work" (owner's answer, replacing both the payment at the end and WOR-1084's `curve="2"`).
 - 2026-12-11: A rate row's `multiply` is at most 100, so the rows multiplied together stay finite and a 0 among them still holds the need; the decay stops the game when it runs unwired or meets a creature or need its library lacks (the builder's, following the no-fallback rule).
+- 2026-12-11: A storage goal takes every category its storage container's category rules take, where it took the last rule's alone (WOR-1282), so a Storage Box's raw materials rule had no loose goods hauled to it.
 - 2026-12-12: An episode's toast is raised once, as its act begins; a `go` to a creature arrives beside it; a `do`'s `target_left` may carry `beyond`, the distance from him past which the creature has left (earshot); the fact `sleeping` reads a creature candidate asleep; a `think` gives to a target or a witness with a mood, whether or not it has had a thought yet, and a sleeper witnesses nothing (the builder's, for Vent, Snipe, Argue, and Spread gloom).
 
 Choices made in writing this document, not put to the owner:

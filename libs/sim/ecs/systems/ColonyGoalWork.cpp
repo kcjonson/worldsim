@@ -74,7 +74,7 @@ namespace ecs {
 	}
 
 	std::optional<GoalItemCount> ColonyGoalWork::itemCount(World& world, const GoalTask& goal) const {
-		const bool oneItem = goal.acceptedDefNameIds.size() == 1 && goal.acceptedCategory == assets::ItemCategory::None;
+		const bool oneItem = goal.acceptedDefNameIds.size() == 1 && goal.acceptedCategories.empty();
 		if ((goal.type != GoalType::Harvest && goal.type != GoalType::Haul) || !oneItem) {
 			return std::nullopt;
 		}
