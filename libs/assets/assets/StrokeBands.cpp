@@ -38,6 +38,13 @@ namespace assets {
 			return firstPoint + firstDirection * (crossOf(secondPoint - firstPoint, secondDirection) / turn);
 		}
 
+		float distanceToSegment(glm::vec2 point, glm::vec2 start, glm::vec2 end) {
+			const glm::vec2 along = end - start;
+			const float		lengthSquared = glm::dot(along, along);
+			const float		part = lengthSquared > 0.0F ? std::clamp(glm::dot(point - start, along) / lengthSquared, 0.0F, 1.0F) : 0.0F;
+			return glm::distance(point, start + along * part);
+		}
+
 		/// A profile's coverage at an offset: linear between its lines, nothing outside them.
 		float coverageAt(const FeatherProfile& profile, float offset) {
 			if (profile.count == 0 || offset < profile.lines[0].offset || offset > profile.lines[profile.count - 1].offset) {
@@ -182,11 +189,27 @@ namespace assets {
 		// has no such point and stays turned back, its triangles across their neighbours. A mitre with a bisector leans
 		// to the line's side of its edge, so two of them always meet there; only the mitre of a turn of 180 degrees,
 		// which is the incoming edge's normal and points off the other side, does not. That takes a ring doubled straight
-		// back on itself at an end of the short edge, which a simple ring (a wall's outline, a cap, an opening) never is.
-		// No vertex is further from the ring than kFeatherMitreLimit offsets whichever way its line ends.
+		// back on itself at an end of the short edge (a turn within a float's rounding of 180 degrees), which a wall's
+		// outline, a cap, or an opening never is.
+		//
+		// The three ways are for a line its own edge turns back. Two long sides nearer each other than the stroke
+		// reaches, with no short edge where they close (a needle's two sides), are not that: their lines run past each
+		// other as they fall and their bands are drawn one over the other.
+		//
+		// No vertex is further from the ring than kFeatherMitreLimit times its line's offset. A mitred one is that by
+		// its mitre, and a meeting point is used only when it is: withinReach measures it to the short edge and the
+		// edge either side, and one further off is dropped, its line falling to the next way or staying as it fell.
 		const auto turnedBack = [&](std::size_t index, std::size_t line) {
 			const std::size_t next = (index + 1) % count;
 			return glm::dot(mitred[next * lines + line] - mitred[index * lines + line], points[next] - points[index]) <= 0.0F;
+		};
+		const auto withinReach = [&](glm::vec2 point, std::size_t index, std::size_t line) {
+			const float		  limit = kFeatherMitreLimit * std::abs(profile.lines[line].offset);
+			const std::size_t previous = (index + count - 1) % count;
+			const std::size_t next = (index + 1) % count;
+			return distanceToSegment(point, points[previous], points[index]) <= limit ||
+				   distanceToSegment(point, points[index], points[next]) <= limit ||
+				   distanceToSegment(point, points[next], points[(next + 1) % count]) <= limit;
 		};
 		const auto neighboursMeet = [&](std::size_t index, std::size_t line) -> std::optional<glm::vec2> {
 			const std::size_t previous = (index + count - 1) % count;
@@ -197,7 +220,9 @@ namespace assets {
 			}
 			// The neighbours' own edges meet at the corner the short edge cut off, and their lines a mitre out from it.
 			// Past the mitre limit there is no such corner: the neighbours run against each other, as a narrow ring's
-			// two sides do, and a hair off parallel their lines would meet far down the ring.
+			// two sides do, and a hair off parallel their lines would meet far down the ring. Within the limit the
+			// point is no further from the ring than the cut-off corner's mitre is long; withinReach holds it there
+			// whatever the ring.
 			if (glm::length(normals[previous] + normals[next]) < 2.0F / kFeatherMitreLimit) {
 				return std::nullopt;
 			}
@@ -207,7 +232,7 @@ namespace assets {
 			const std::optional<glm::vec2> at =
 				meetOf(points[index] + normals[previous] * offset, before, points[next] + normals[next] * offset, after);
 			if (!at.has_value() || glm::dot(*at - mitred[previous * lines + line], before) <= 0.0F ||
-				glm::dot(mitred[following * lines + line] - *at, after) <= 0.0F) {
+				glm::dot(mitred[following * lines + line] - *at, after) <= 0.0F || !withinReach(*at, index, line)) {
 				return std::nullopt;
 			}
 			return at;
@@ -247,13 +272,13 @@ namespace assets {
 						continue;
 					}
 					// Two mitres with their whole length meet no further along either than the line itself lies. One
-					// held at the limit lies flatter than its bisector's length would put it and can meet the other past
-					// the line, outside what the stroke may reach; that line stays as it fell too.
-					constexpr float kPastTheLine = 1.001F;
-					if (alongFirst / offset > kPastTheLine || alongSecond / offset > kPastTheLine) {
+					// held at the limit lies flatter than its bisector would and can meet the other a little past the
+					// line (under twice as far along it), still over the short edge and no further from it than the
+					// offset, or beyond the edge's other end within that end's own mitre.
+					const glm::vec2 apex = points[index] + mitres[index] * alongFirst;
+					if (!withinReach(apex, index, line)) {
 						continue;
 					}
-					const glm::vec2 apex = points[index] + mitres[index] * alongFirst;
 					const float		coverage = coverageAt(profile, glm::dot(apex - points[index], normals[index]));
 					if (!wholeLines) {
 						// The line beside it nearer the ring: where that one turned back too, the ramp has nowhere to be.
