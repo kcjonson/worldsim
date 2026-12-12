@@ -1,6 +1,6 @@
 # World-space depth sorting (2.5D layering)
 
-**Status:** implemented — Story A (entity Y-sort) landed in PR #248; Story B (committed construction to the ground sub-layer + world/UI flush split) landed 2026-07-03. Walls were cut from the Y-sorted stream (angled walls need per-segment anchoring, not one anchorY); committed walls draw in the ground sub-layer instead, below all uprights.
+**Status:** implemented. Upright entities sort by one ground-contact key. Built walls sort among them as depth strips ([Walls with height](./walls-with-height.md), section 8). Foundations, flat walls, and their openings draw in the ground sub-layer, below every upright.
 **Epic:** Handle Visual Layering in the game world (Specboard, Worldsim)
 **Type:** technical
 
@@ -59,9 +59,9 @@ Ties break by stable sort (prior order preserved); add a deterministic secondary
 From back to front:
 
 1. Terrain tiles (`ChunkRenderer`), unchanged, never sorted.
-2. Foundations, a flat ground sub-layer above terrain and below all uprights: built floors first (`EntityRenderer::drawFloors`, the floor views of [Walls with height](./walls-with-height.md), section 17, with their joints and step faces), then the committed pass (`DrawingSystem::renderCommitted`: unbuilt foundations with their step lines, flat walls, and their openings).
+2. Foundations, a flat ground sub-layer above terrain and below all uprights: built floors first (`EntityRenderer::drawFloors`, the floor views of [Walls with height](./walls-with-height.md), section 17, with their joints and step faces), then the committed pass (`DrawingSystem::renderCommitted`: unbuilt foundations with their step lines, flat walls, their openings, and the centrelines of a wall graph with no view).
 3. Groundcover grass + baked short flora (<1m), single unsorted passes on their existing fast paths.
-4. The Y-sorted upright stream: tall flora, rocks, walls, colonists, dropped/packaged items, merged and drawn in ascending `anchorY`.
+4. The Y-sorted upright stream: tall flora, rocks, built walls and placed items as depth strips, colonists, dropped/packaged items, merged and drawn in ascending `anchorY`.
 5. In-progress construction preview, placement ghost, selection indicator.
 6. UI.
 
@@ -94,21 +94,16 @@ Tall or short is decided per def, not per instance: `AssetRegistry::isTallDef` m
 
 The visible-rect gather is padded by `entityCullMarginMeters(AssetRegistry::maxReachMeters())` (`RenderContext.h`): the farthest any non-groundcover template draws from its origin times its def's largest placement scale, never under 2 m (a def with detail levels is measured at its reference level and widened by `kLevelReachMargin`). Statics and dynamic entities are culled by origin against it, so a wide crown whose trunk is outside the view is still gathered.
 
-## Walls & foundations as ECS entities
+## Walls and foundations
 
-Committed foundations and walls are "essentially just dynamically drawn entities." Represent them as ECS world entities drawn through the standard entity path (`DynamicEntityRenderSystem`), not the `DrawingSystem` overlay. Once they are entities they inherit `anchorY` and the sort:
-- Foundations carry a floor/ground render role and draw in the ground sub-layer (layer 2 above), above terrain and below uprights.
-- Walls carry an upright-occluder role with an `anchorY` at their base and join the Y-sorted stream, so a colonist sorts behind or in front of a wall by base-Y.
+`ConstructionWorld` is the topology store `ConstructionSystem`, `NavigationSystem`, and `WallCollisionSystem` read, and what the drawing reads too. Walls and foundations are not ECS entities.
 
-`ConstructionWorld` (the topology store that `ConstructionSystem`, `NavigationSystem`, and `WallCollisionSystem` read, wired at `GameScene.cpp:335-340`) stays the gameplay/nav/collision source of truth. Two candidate mechanisms for the render representation, to decide during implementation:
-- Mirror committed segments as ECS render entities, spawned on commit and synced on demolish/edit.
-- A thin adapter that emits committed segments as dynamic `PlacedEntity` records each frame.
+- Foundations draw in the ground sub-layer (layer 2), above terrain and below every upright: built floors from the floor views, then `DrawingSystem::renderCommitted` (unbuilt foundations, flat walls, their openings), flushed at once.
+- Built walls are in the Y-sorted stream. One `anchorY` a wall is wrong for a wall at an angle, as it is for a long placed item, so a wall graph's footprint is cut into depth strips by the cutter placed items use (`assets::cutDepthStrips`), each strip an upright anchored at its own southern edge. A colonist north of a wall is covered by its cap and face and one south of it draws over it; inside a room a colonist sorts after the north wall and before the south wall. [Walls with height](./walls-with-height.md), section 8, has the cut, what each strip draws, and how the strips enter the stream.
 
-Either way, removing the committed-construction draw from the post-entity overlay pass fixes the bug where construction paints over UI, because it is no longer a late pass. The in-progress preview/ghost stays near the top (below UI). Document what `DrawingSystem::render` draws today and exactly what moves.
+`DrawingSystem::renderPreview` draws the in-progress feedback after the entities, with the other ghosts. A `Primitives::flush()` before `gameUI->render()` separates the world and UI z-sort domains, so no world primitive sorts above UI whatever its zIndex.
 
-**Implementation decision (Story B, 2026-07-03):** neither candidate mechanism. With walls cut from the Y-sorted stream, nothing in committed construction needs an `anchorY`, so the layer outcome is achieved by pass order alone: `DrawingSystem::render` split into `renderCommitted` (foundations, walls, openings — called between the terrain and entity passes and flushed immediately, forming the ground sub-layer) and `renderPreview` (in-progress feedback, after entities with the other ghosts). A `Primitives::flush()` before `gameUI->render()` separates the world and UI z-sort domains, so no world primitive can sort above UI regardless of zIndex — the over-UI bug is closed structurally, not by z-value bookkeeping. Consequence of the walls cut: a colonist never hides behind a wall (construction is always behind entities); revisit if/when walls get per-segment anchoring. The ECS-entity render representation is deferred to C6 (baked element-emitter), which replaces this interim `DrawingSystem` render path wholesale.
-
-**City-scale follow-up (2026-07-03):** the interim path no longer re-triangulates per frame. Committed geometry (foundation rings, wall bands/junctions, opening footprints) is cached in world space against `ConstructionWorld::version()` and culled per item to the viewport (`CommittedGeometryCache`, app construction folder), so steady-state cost scales with visible construction, not total built. Measured at 90 buildings: scene render 3.11 -> 1.93 ms on-screen, 0.71 ms off-screen. resolveWallBands now runs once per construction change. Build progress stays a per-frame ECS read; C6 still supersedes this path eventually.
+The ground sub-layer's committed geometry (foundation rings, flat wall bands and junctions, opening footprints) is cached in world space against `ConstructionWorld::version()` and culled per item to the viewport (`CommittedGeometryCache`, app construction folder), so its cost at rest scales with the construction in view, not with all that is built. `resolveWallBands` runs once per construction change. Build progress is a per-frame ECS read.
 
 ## Edge cases
 
@@ -138,7 +133,7 @@ Benchmark methodology: capture frame time, draw calls, and entity/triangle count
 
 - **Unit tests.** `anchorY` derivation for a static tree, a colonist, and a packaged item matches the canonical bottom-most-world-Y rule; given a set of `anchorY`s, the emitted order is ascending, stable, and deterministic.
 - **Walk past a tree.** In world-sim, script a colonist walking a straight north->south line through a single tree; confirm it is occluded by the canopy while its feet are north of the trunk base, and renders in front once south. Before/after screenshots are the primary proof.
-- **Walk past a wall.** Same check against a committed wall.
+- **Walk past a wall.** The same check against a built wall: a colonist is covered by the wall while their feet are north of its southern edge and draws over it once south. Scenario 31 (`docs/testing/scenarios/31-wall-look.md`) has the steps.
 - **Foundations behind.** A colonist standing on a foundation draws over it, not under it.
 - **Dense-forest stress.** Zoom out over a dense forest with several colonists; confirm correct interleaving, no per-frame ordering flicker at rest, and no frame-time regression vs baseline.
 - **Fast-path regression.** Terrain, groundcover, and short-flora impostor fade render identically before/after (screenshot diff at multiple zooms).

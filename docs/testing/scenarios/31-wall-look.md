@@ -1,11 +1,11 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 22 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20 and 21); steps 1, 3, 4, 6, 7, and 19 to 21 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 22 to 36 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 22 to 34 and 37 to 39 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file
+**Last verified:** 2026-12-11: steps 1 to 22 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20 and 21); steps 1, 3, 4, 6, 7, and 19 to 21 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 22 to 36 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 22 to 34 and 37 to 39 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; steps 1, 3, 4, 6, 7, 16, 17, 29, 33, and 40 to 46 in a fresh game by dev verbs, the look read from screenshots at zooms 3, 6, and 20
 
 Built walls stand as short prisms: a cap inset along each wall's sides and square at a free end,
 toned faces on the sides that face the viewer, mitres at corners and joins with no seam, a highlight
-along the lit cap edges, an outline, and doors and windows across the cap, every line of it smooth at any angle at every zoom. A wall is drawn from a view built for the camera's zoom: far out it is its cap and its outline, and no line of it thins away. Walls still being built stay flat. The look can be tuned while
+along the lit cap edges, an outline, and doors and windows across the cap, every line of it smooth at any angle at every zoom. A wall is drawn from a view built for the camera's zoom: far out it is its cap and its outline, and no line of it thins away. A wall draws in front of a colonist, a placed item, or a tree standing north of it and behind one standing south of it, and over the grass. Walls still being built stay flat. The look can be tuned while
 the game runs. An item taller than a wall is refused inside a room and stands outdoors. A built foundation is a floor in its own colour, laid in boards along its longest edge, with a step's thin face below its south edges; an unbuilt one is the wireframe of that slab over its faint fill. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
 
 ---
@@ -23,7 +23,8 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/foundation?pts=14,0;22,0;22,6;14,6&mat
 Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, and for steps 19 to 21 also the
 closest zoom, `zoom=20`, `zoom=1.5`, and the farthest, `zoom=0.25`; screenshots from `/api/ui/screenshot`.
 Steps 22 to 28 look at the floor, which the room's walls and step 15 to 17's boxes stand on; trees
-stand over parts of it.
+stand over parts of it. Steps 40 to 42 move Bob (`<BOB_ID>`, his `id` in `what=colonists`). A colonist's
+feet are drawn half a metre south of the point he is sent to, and it is his feet a wall sorts him by.
 
 ---
 
@@ -108,4 +109,17 @@ stand over parts of it.
 37. Set the Wood `<Foundation>` palette colour to `#3060C0FF` in the source `materials.xml` and restage.
 38. `view-config`: `"patternsChanged":["Wood floor palette"]`; the floors turn blue, the walls do not.
 39. Restore the colour, restage, `view-config`: the floors are brown again.
-40. `control?action=exit`.
+40. `time?speed=0`, `camera&x=20.3&y=4&zoom=6`, `teleport?colonist=<BOB_ID>&to=20.3,4.4` (his feet just inside the
+    south wall's inner face at y 4.9): the south wall's cap hides Bob's feet.
+41. `teleport?colonist=<BOB_ID>&to=20.3,4.8` (his feet south of the wall's outer face at y 5.1): Bob draws over
+    the south wall, feet and all.
+42. `teleport?colonist=<BOB_ID>&to=20.3,1.4`: Bob stands inside by the north wall, his head drawn over it.
+43. `spawn?def=StorageBox&at=20.3,4.63&n=1&scatter=0&turn=0` (its 0.54 m deep body flush with the south wall's
+    inner face): the south wall's cap hides the lower front of the storage container.
+44. `walls?pts=15,0.1;19,0.1&material=Wood&thickness=Standard&host=1&built=1&close=0` and
+    `camera&x=17&y=0&zoom=20`: the wall's cap is drawn over the grass north of the foundation, no grass over it.
+45. `spawn?def=Flora_TreeOak&at=18.5,0.8&n=1&scatter=0`, `spawn?def=Flora_TreeMaple&at=16.5,5.3&n=1&scatter=0`,
+    `camera&x=17.5&y=3&zoom=6`: the oak's trunk draws over step 44's wall and its foot is hidden behind the
+    room's north wall; the maple's trunk and crown draw over the south wall.
+46. `camera&x=18&y=3&zoom=3`, `what=walls`: two graphs, `strips` 22 and 1, `stripsDrawn` 23, `chunksDrawn` 2.
+47. `control?action=exit`.
