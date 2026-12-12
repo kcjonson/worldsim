@@ -363,23 +363,53 @@ namespace assets {
 		float					   feather,
 		cedar::TessellatedMesh& out
 	) {
-		assert(out.colors.size() == out.vertices.size() && "a feathered line is appended to a mesh with a colour a vertex");
-		const glm::vec2 along = end - start;
-		const float		length = glm::length(along);
-		if (!(length > kSamePoint) || !(width > 0.0F)) {
-			return;
-		}
-		const glm::vec2		 normal = glm::vec2{-along.y, along.x} / length;
-		const FeatherProfile profile = featherProfile(-width * 0.5F, width * 0.5F, feather);
-		const std::size_t	 base = out.vertices.size();
-		assert(base + 2 * profile.count <= std::numeric_limits<std::uint16_t>::max() && "a stroke's mesh is indexed in 16 bits");
-		for (const glm::vec2 point : {start, end}) {
-			for (std::size_t line = 0; line < profile.count; ++line) {
-				out.vertices.push_back(point + normal * profile.lines[line].offset);
-				out.colors.push_back(covered(color, profile.lines[line].coverage));
+		const std::array<glm::vec2, 2> points{start, end};
+		appendOpenStroke(points, color, width, feather, out);
+	}
+
+	void appendOpenStroke(std::span<const glm::vec2> points, cedar::Color color, float width, float feather, cedar::TessellatedMesh& out) {
+		assert(out.colors.size() == out.vertices.size() && "an open stroke is appended to a mesh with a colour a vertex");
+		std::vector<glm::vec2> line;
+		line.reserve(points.size());
+		for (const glm::vec2 point : points) {
+			if (line.empty() || glm::distance(line.back(), point) > kSamePoint) {
+				line.push_back(point);
 			}
 		}
-		appendSpan(base, base + profile.count, profile.count, out);
+		if (line.size() < 2 || !(width > 0.0F)) {
+			return;
+		}
+		const std::size_t	   count = line.size();
+		std::vector<glm::vec2> normals(count - 1);
+		for (std::size_t index = 0; index + 1 < count; ++index) {
+			const glm::vec2 along = line[index + 1] - line[index];
+			normals[index] = glm::vec2{-along.y, along.x} / glm::length(along);
+		}
+		const FeatherProfile profile = featherProfile(-width * 0.5F, width * 0.5F, feather);
+		const std::size_t	 base = out.vertices.size();
+		assert(base + count * profile.count <= std::numeric_limits<std::uint16_t>::max() && "a stroke's mesh is indexed in 16 bits");
+		for (std::size_t index = 0; index < count; ++index) {
+			// An end is cut square. A point between two segments is mitred: the unit offset there lies along the sum
+			// of their normals, as long as keeps it one offset from each segment, and no longer than the mitre limit.
+			// A line that doubles straight back has no such sum and keeps the first segment's normal.
+			const glm::vec2 before = normals[index > 0 ? index - 1 : 0];
+			const glm::vec2 after = normals[index + 1 < count ? index : count - 2];
+			glm::vec2		reach = before;
+			if (index > 0 && index + 1 < count) {
+				const glm::vec2 sum = before + after;
+				const float		sumLength = glm::length(sum);
+				if (sumLength > kSamePoint) {
+					reach = sum / sumLength * std::min(sumLength / (1.0F + glm::dot(before, after)), kFeatherMitreLimit);
+				}
+			}
+			for (std::size_t profileLine = 0; profileLine < profile.count; ++profileLine) {
+				out.vertices.push_back(line[index] + reach * profile.lines[profileLine].offset);
+				out.colors.push_back(covered(color, profile.lines[profileLine].coverage));
+			}
+		}
+		for (std::size_t index = 0; index + 1 < count; ++index) {
+			appendSpan(base + index * profile.count, base + (index + 1) * profile.count, profile.count, out);
+		}
 	}
 
 	void appendFeatheredSideBand(

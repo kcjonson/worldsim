@@ -124,14 +124,13 @@ bool ConfigValidator::validateConstruction() {
         return false;
     }
 
-    for (const auto& [name, mat] : reg.getAllMaterials()) {
-        if (mat.pattern.palette.empty()) {
-            addError("ConstructionMaterials",
-                     "Material '" + name + "' has an empty pattern palette",
-                     "Add at least one <color> entry inside <palette>");
-            valid = false;
-        }
+    // Each material's pattern blocks: what kept them out when they were read.
+    for (const ConfigParseError& problem : reg.patternProblems()) {
+        addError("ConstructionMaterials", problem.message, problem.context);
+        valid = false;
+    }
 
+    for (const auto& [name, mat] : reg.getAllMaterials()) {
         // Numeric rates must be positive: a zero workRate yields workTotal 0 (a
         // free instant building) and a zero costRate yields no material
         // requirement at all. beauty is intentionally unchecked (may be 0 or
@@ -324,6 +323,27 @@ bool ConfigValidator::validateConstruction() {
         valid = false;
     }
 
+    if (!(c.foundationHeightMeters > 0.0F && c.foundationHeightMeters <= 0.3F)) {
+        addError("ConstructionConstraints",
+                 "foundationHeightMeters must be above 0 and at most 0.3, got " + std::to_string(c.foundationHeightMeters),
+                 "Set <foundationHeightMeters> to a foundation's step in metres (suggested: 0.15)");
+        valid = false;
+    }
+
+    if (!(c.floorDirectionToleranceMeters >= 0.0F && c.floorDirectionToleranceMeters <= 1.0F)) {
+        addError("ConstructionConstraints",
+                 "floorDirectionToleranceMeters must be from 0 to 1, got " + std::to_string(c.floorDirectionToleranceMeters),
+                 "Set <floorDirectionToleranceMeters> to how close two straight runs' lengths count as tied (suggested: 0.25)");
+        valid = false;
+    }
+
+    if (!(c.floorDirectionMinimumRunMeters >= 0.0F && c.floorDirectionMinimumRunMeters <= 10.0F)) {
+        addError("ConstructionConstraints",
+                 "floorDirectionMinimumRunMeters must be from 0 to 10, got " + std::to_string(c.floorDirectionMinimumRunMeters),
+                 "Set <floorDirectionMinimumRunMeters> to the shortest straight run that sets a floor's direction (suggested: 1.8)");
+        valid = false;
+    }
+
     if (c.openingMarginMeters < 0.0F) {
         addError("ConstructionConstraints",
                  "openingMarginMeters must be >= 0, got " + std::to_string(c.openingMarginMeters),
@@ -476,6 +496,59 @@ bool ConfigValidator::validateConstruction() {
     return valid;
 }
 
+std::vector<ValidationError> ConfigValidator::validatePatterns(const PatternsRead& patterns) {
+    std::vector<ValidationError> found;
+    const char* const source = "ConstructionMaterials";
+    const auto refuse = [&](const std::string& message) { found.push_back({source, message, ""}); };
+    const auto require = [&](bool ok, const std::string& label, const char* key, float value, const char* bound) {
+        if (!ok) {
+            refuse(label + " " + key + " must be " + bound + ", got " + std::to_string(value));
+        }
+    };
+    const auto checkPattern = [&](const std::string& label, const PatternDef& pattern) {
+        if (!pattern.emitter.empty() && pattern.emitter != kFloorboardsEmitter) {
+            refuse(label + " emitter must be empty or " + kFloorboardsEmitter + ", got '" + pattern.emitter + "'");
+        }
+        if (!pattern.floorboards.has_value()) {
+            return;
+        }
+        const FloorboardsLook& boards = *pattern.floorboards;
+        const float width = boards.boardWidthMeters;
+        const float stagger = boards.rowStaggerFraction;
+        const float jitter = boards.rowJitterFraction;
+        // A value that did not parse is the reader's problem already, and reads here as 0.
+        require(width >= 0.05F && width <= 1.0F, label, "boardWidthMeters", width, "from 0.05 to 1");
+        require(boards.boardLengthMeters >= 2.0F * width && boards.boardLengthMeters <= 10.0F, label, "boardLengthMeters",
+                boards.boardLengthMeters, "at least twice boardWidthMeters and at most 10");
+        require(boards.jointWidthMeters > 0.0F && boards.jointWidthMeters <= 0.25F * width, label, "jointWidthMeters",
+                boards.jointWidthMeters, "above 0 and at most a quarter of boardWidthMeters");
+        require(stagger >= 0.2F && stagger <= 0.8F, label, "rowStaggerFraction", stagger, "from 0.2 to 0.8");
+        require(jitter >= 0.0F && jitter <= 0.2F, label, "rowJitterFraction", jitter, "from 0 to 0.2");
+        // Compared in whole thousandths, so 0.4 less 0.3 is not under 0.1 by a float's rounding.
+        const long staggerThousandths = std::lround(stagger * 1000.0F);
+        const long jitterThousandths = std::lround(jitter * 1000.0F);
+        require(staggerThousandths - jitterThousandths >= 100 && staggerThousandths + jitterThousandths <= 900, label,
+                "rowJitterFraction", jitter, "at most rowStaggerFraction less 0.1, and at most 0.9 less rowStaggerFraction");
+    };
+    for (const MaterialPatterns& material : patterns.materials) {
+        if (material.hasFloor) {
+            const std::string label = material.name + " floor";
+            if (material.floor.palette.size() != 1) {
+                refuse(label + " palette must hold exactly one colour, the floor's, got " + std::to_string(material.floor.palette.size()));
+            }
+            checkPattern(label, material.floor);
+        }
+        if (material.hasWall) {
+            const std::string label = material.name + " wall";
+            if (material.wall.palette.empty()) {
+                refuse(label + " palette must hold one or more colours, got 0");
+            }
+            checkPattern(label, material.wall);
+        }
+    }
+    return found;
+}
+
 std::vector<ValidationError> ConfigValidator::validateRendering(const RenderingConfig& rendering) {
     std::vector<ValidationError> found;
     const auto require = [&](bool ok, const char* name, float value, const char* bound) {
@@ -511,6 +584,11 @@ std::vector<ValidationError> ConfigValidator::validateRendering(const RenderingC
     requirePositivePixels("cursorRadiusPx", p.cursorRadiusPx);
     // The preview draws it as given, so it carries no transparency of its own.
     require(p.subtractColor.a == 1.0F, "subtractColor", p.subtractColor.a, "opaque (alpha FF)");
+
+    const FoundationStyle& f = rendering.foundation;
+    requireWidth("Foundation outlineWidthBlueprint", f.outlineWidthBlueprint);
+    requireRamp("Foundation progressAlphaMin", f.progressAlphaMin, "Foundation progressAlphaMax", f.progressAlphaMax);
+    requireRamp("Foundation outlineAlphaMin", f.outlineAlphaMin, "Foundation outlineAlphaMax", f.outlineAlphaMax);
 
     const WallStyle& w = rendering.wall;
     requireWidth("Wall outlineWidthBuilt", w.outlineWidthBuilt);

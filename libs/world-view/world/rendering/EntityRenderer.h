@@ -15,6 +15,7 @@
 #include "world/camera/WorldCamera.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/rendering/BakedChunkRenderer.h"
+#include "world/rendering/FloorViews.h"
 #include "world/rendering/GroundcoverRenderer.h"
 #include "world/rendering/InstancedEntityRenderer.h"
 #include "world/rendering/RenderStats.h"
@@ -100,9 +101,21 @@ class EntityRenderer {
 	[[nodiscard]] const std::vector<construction::SegmentId>& wallsDrawnFlat() const { return walls.undrawableSegments(); }
 
 	/// Built walls with height, drawn after the committed pass's flush (walls-with-height 14.4): each visible graph at
-	/// the detail level the camera's density picks, or the nearest one resident. Before render() in a frame: the two
-	/// spend one upload budget, the walls first.
+	/// the detail level the camera's density picks, or the nearest one resident. Before render() in a frame: the
+	/// floors, the walls, and the uprights spend one upload budget, in that order.
 	void drawWalls(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight);
+
+	/// Follows the world and the running configs with the floor views (walls-with-height 17.10), beside syncWalls.
+	void syncFloors(const construction::ConstructionWorld& world);
+
+	/// Built floors, drawn at once and before the committed pass, so everything that pass draws, the walls, and
+	/// every upright lie over them: each visible group at the detail level the camera's density picks, or the nearest
+	/// one resident. Nothing may be queued with the primitives when it runs, or that would land over the floors at
+	/// the next flush.
+	void drawFloors(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight);
+
+	/// What the floor views hold and last drew, for `what=floors`.
+	[[nodiscard]] FloorViewsReport floorReport() const { return floors.report(); }
 
 	/// What the wall views hold and last drew, for `what=walls`.
 	[[nodiscard]] WallViewsReport wallReport() const { return walls.report(); }
@@ -127,8 +140,13 @@ class EntityRenderer {
 	GroundcoverRenderer		 groundcover;
 	InstancedEntityRenderer	 instancedDynamic;
 	WallViews				 walls;
-	/// The frame's uploads of built detail levels, over the walls and the uprights; a new one after each render().
+	FloorViews				 floors;
+	/// The frame's uploads of built detail levels, over the floors, the walls, and the uprights; a new one after each
+	/// render().
 	UploadBudget			 uploads;
+	/// Floors draw before walls, and would spend the frame's upload budget first every frame: they spend it first
+	/// one frame and after the walls the next, so neither waits on the other frame after frame.
+	bool floorsUploadFirst = true;
 
 	// Gathers + sorts the visible upright stream (tall statics + dynamic ECS) each
 	// frame; m_sortedUprights is reused to keep its capacity across frames.

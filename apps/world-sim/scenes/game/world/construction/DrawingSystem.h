@@ -168,6 +168,11 @@ namespace world_sim {
 		const ecs::World& world, const construction::ConstructionWorld& constructionWorld, construction::RemovalId removal
 	);
 
+	/// Why no foundation is placed in `material`: empty when the construction registry holds it. The foundation
+	/// tools, the dev foundation verb, and the dev test base all ask before they commit, so every foundation has a
+	/// material, and with it the floor pattern and the colour it is drawn in.
+	[[nodiscard]] std::string foundationMaterialRefusal(const std::string& material);
+
 	class DrawingSystem {
 	  public:
 		struct Callbacks {
@@ -354,7 +359,7 @@ namespace world_sim {
 
 		/// Build progress in [0,1] for a committed record: Built renders full, a
 		/// blueprint reads workDone/workTotal off its ECS mirror (0 when unspawned).
-		[[nodiscard]] float blueprintProgress(bool built, ecs::EntityID entity) const;
+		[[nodiscard]] float blueprintProgress(ecs::EntityID entity) const;
 
 		/// Render the opening tool's ghost at the snapped position, colorized for
 		/// validity. INTERIM.

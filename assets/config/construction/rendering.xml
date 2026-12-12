@@ -16,19 +16,18 @@
 -->
 <ConstructionRendering>
 
-  <!-- Committed foundations. fill = material palette color. Blueprint wears the cool
-       outlineColor; a Built foundation wears its material darkened by builtEdgeDarken. -->
+  <!-- Unbuilt foundations: a wireframe of the built floor. The fill is the floor colour
+       (the material's <Foundation> palette) over blueprintFill, over the floor only; the
+       outline and the step's lines wear the cool outlineColor. A built foundation is drawn
+       by the floor views (rendering/view.xml <floors>, the material's pattern block). -->
   <Foundation>
     <blueprintFill>#80A6E62E</blueprintFill>   <!-- faint always-on base under the progress fill -->
-    <fallbackColor>#80A6E6FF</fallbackColor>   <!-- fill when the material palette is empty -->
-    <outlineColor>#8CB8FFFF</outlineColor>     <!-- blueprint edge; rgb only, alpha from the ramp -->
+    <outlineColor>#8CB8FFFF</outlineColor>     <!-- blueprint edge and step lines; rgb only, alpha from the ramp -->
     <progressAlphaMin>0.4</progressAlphaMin>   <!-- floor raised so an early build reads on-map, not invisible -->
     <progressAlphaMax>0.9</progressAlphaMax>
     <outlineAlphaMin>0.6</outlineAlphaMin>
     <outlineAlphaMax>1.0</outlineAlphaMax>
     <outlineWidthBlueprint>1.5</outlineWidthBlueprint>
-    <outlineWidthBuilt>2.0</outlineWidthBuilt>
-    <builtEdgeDarken>0.55</builtEdgeDarken>    <!-- Built edge = material color * this -->
   </Foundation>
 
   <!-- Walls. A built wall is drawn with height by the wall views (rendering/view.xml

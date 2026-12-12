@@ -31,6 +31,7 @@
 
 #include <construction/ConstructionValidator.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/FloorShape.h>
 #include <construction/SnapEngine.h>
 
 #include <debug/Tunables.h>
@@ -1062,7 +1063,11 @@ namespace world_sim {
 		if (DevRefusal refusal = refuse(foundationGroundRefusal(m_ctx.navigation, pts)); !refusal.message.empty()) {
 			return refusal;
 		}
+		// As the tools do, the verb places only a material the registry holds: a floor draws from its material's pattern.
 		const std::string material = param(cmd, "material", "Wood");
+		if (const std::string refusal = foundationMaterialRefusal(material); !refusal.empty()) {
+			return refuse("foundation: " + refusal);
+		}
 
 		auto& constructionWorld = m_ctx.drawing->world();
 		// The one shape rule the verb keeps: nothing new flush against a part a removal is taking off, as the tools refuse.
@@ -1969,7 +1974,8 @@ namespace world_sim {
 				<< "\",\"state\":\"" << (foundation.state == construction::FoundationState::Built ? "Built" : "Blueprint")
 				<< "\",\"entity\":" << static_cast<unsigned long long>(foundation.entity) << ",\"area\":" << cworld.areaSquareMeters(foundation.id);
 
-			out << ",\"corners\":" << cornersJson(foundation.ring) << ",\"pendingRemoval\":" << cworld.pendingRemovalOf(foundation.id);
+			out << ",\"corners\":" << cornersJson(foundation.ring) << ",\"pendingRemoval\":" << cworld.pendingRemovalOf(foundation.id)
+				<< ",\"floorBearingDegrees\":" << construction::floorBearingDegrees(foundation.floorDirection);
 
 			// Include material progress from the ECS mirror entity's StructureBlueprint
 			if (foundation.entity != ecs::kInvalidEntity) {

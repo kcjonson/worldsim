@@ -126,7 +126,9 @@ namespace world_sim {
 			TestBaseBuilding building = testBaseBuilding(cells[static_cast<std::size_t>(rank)], rank);
 			std::string reason = groundRefusal(building);
 			if (reason.empty()) {
-				if (const construction::ValidationResult ring = validator.validateRing(building.footprint); !ring.ok()) {
+				if (const std::string material = foundationMaterialRefusal("Wood"); !material.empty()) {
+					reason = "foundation: " + material;
+				} else if (const construction::ValidationResult ring = validator.validateRing(building.footprint); !ring.ok()) {
 					reason = "foundation: " + construction::validationReason(ring.code);
 				}
 			}

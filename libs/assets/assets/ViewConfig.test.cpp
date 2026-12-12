@@ -132,6 +132,10 @@ TEST(ViewConfigTest, AMissingKeyAnOutOfRangeValueAndAMalformedColourAreEachRepor
 		{"insetFraction=\"0.3\"", "insetFraction=\"0.4\"", "<wallHighlight> insetFraction must be above 0, with insetFraction + widthFraction / 2 at most 0.5, got \"0.4\""},
 		{"lighten=\"0.18\"", "lighten=\"1.5\"", "<wallHighlight> lighten must be from 0 to 1, got \"1.5\""},
 		{"<wallHighlight widthFraction=\"0.25\" insetFraction=\"0.3\" lighten=\"0.18\"/>", "", "wallHighlight"},
+		{"boardMinimumPixels=\"4\"", "boardMinimumPixels=\"1\"",
+		 "<floors> boardMinimumPixels must be at least twice walls strokeMinimumPixels and at most 32, got \"1\""},
+		{"boardMinimumPixels=\"4\"", "boardMinimumPixels=\"33\"",
+		 "<floors> boardMinimumPixels must be at least twice walls strokeMinimumPixels and at most 32, got \"33\""},
 	};
 	for (const auto& [from, to, expected] : rows) {
 		const std::string problems = problemsWith(from, to);

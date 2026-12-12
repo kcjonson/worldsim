@@ -20,11 +20,11 @@ namespace worldview {
 			return {color.r, color.g, color.b, color.a};
 		}
 
-		/// A material's colour, its palette's front entry, or `fallback` without one.
+		/// A wall material's colour, its wall palette's front entry, or `fallback` without one.
 		cedar::Color materialColor(const std::string& name, const assets::StyleColor& fallback) {
 			const assets::MaterialDef* material = assets::ConstructionRegistry::Get().getMaterial(name);
-			if (material != nullptr && !material->pattern.palette.empty()) {
-				const auto& color = material->pattern.palette.front();
+			if (material != nullptr && !material->wallPattern.palette.empty()) {
+				const auto& color = material->wallPattern.palette.front();
 				return {static_cast<float>(color.r) / 255.0F, static_cast<float>(color.g) / 255.0F, static_cast<float>(color.b) / 255.0F, 1.0F};
 			}
 			return colorOf(fallback);

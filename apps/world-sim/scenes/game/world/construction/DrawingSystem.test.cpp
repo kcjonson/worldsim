@@ -158,6 +158,23 @@ TEST_F(DrawingVisibilityTest, FoundationOnSeenGroundCommits) {
 	EXPECT_EQ(drawing->world().foundations().size(), 1U) << (toasts.empty() ? "no toast" : toasts.back().second);
 }
 
+// No foundation is placed in a material the registry does not hold: the dev foundation verb answers a 400 with
+// "foundation: " and this refusal, and the tool refuses the close with the same words.
+TEST_F(DrawingVisibilityTest, AFoundationInAnUnknownMaterialIsRefused) {
+	EXPECT_EQ(world_sim::foundationMaterialRefusal("Wood"), "");
+	EXPECT_EQ(world_sim::foundationMaterialRefusal("Driftglass"), "unknown material 'Driftglass'");
+
+	drawing->setActiveMaterial("Driftglass");
+	drawing->activateFoundationTool();
+	for (const glm::vec2 corner : {glm::vec2{0.0F, 0.0F}, glm::vec2{8.0F, 0.0F}, glm::vec2{8.0F, 8.0F}, glm::vec2{0.0F, 8.0F}}) {
+		click(corner);
+	}
+	click({0.0F, 0.0F});
+	EXPECT_TRUE(drawing->world().foundations().empty());
+	ASSERT_FALSE(toasts.empty());
+	EXPECT_EQ(toasts.back().first + ": " + toasts.back().second, "Can't build here: foundation: unknown material 'Driftglass'");
+}
+
 // The pointer on and near the first point: the click closes and commits a valid shape, so the
 // preview reads valid and draws the halo, though the point the pointer is on would be refused.
 TEST_F(DrawingVisibilityTest, AClosePreviewReadsTheShapeTheClickCommits) {
