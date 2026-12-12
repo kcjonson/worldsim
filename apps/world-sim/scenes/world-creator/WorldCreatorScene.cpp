@@ -156,6 +156,13 @@ namespace {
 		void update(const app::FrameContext& frame) override {
 			const auto dt = static_cast<float>(frame.dt);
 
+			if (const worldgen::PlanetParams& params = model.getParams(); actualOrbitShownFor != params) {
+				actualOrbitShownFor = params;
+				panel.showActualOrbit(
+					worldgen::derivePlanetOrbit(params, worldgen::derive(params), worldgen::drawOrbitalAlignment(params.seed))
+				);
+			}
+
 			// A dialog closed by this frame's Escape mustn't also back the scene out.
 			const bool dialogEscape = confirmDialog.get() != nullptr || dialogClosed;
 			dialogClosed = false;
@@ -247,6 +254,7 @@ namespace {
 		app::App* owner = nullptr;
 
 		world_sim::WorldCreatorModel model;
+		std::optional<worldgen::PlanetParams> actualOrbitShownFor; // the params the panel's actual-day readout is for
 
 		world_sim::ParameterPanel		   panel{callbacks()};
 		world_sim::WorldSurveyPanel		   surveyPanel;

@@ -68,6 +68,8 @@ struct PlanetParams {
     // range. Callers (PlanetGenerator::start) fail loud instead of relying on
     // scattered debug asserts that compile out in release.
     std::optional<std::string> validate() const;
+
+    bool operator==(const PlanetParams&) const = default;
 };
 
 // Values derived from PlanetParams by derive(). The planet's spin, year and sun
