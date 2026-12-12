@@ -7,6 +7,7 @@
 #include "worldgen/data/PlanetParams.h"
 #include "worldgen/orbit/OrbitGeometry.h"
 #include "worldgen/orbit/PlanetOrbit.h"
+#include "worldgen/orbit/Season.h"
 
 #include <utility>
 
@@ -31,9 +32,15 @@ inline PlanetParams earthParams(double eccentricity, double axialTilt = 23.44) {
     return params;
 }
 
-// "Spin given": the actual spin set directly, bypassing the tides.
+// "Spin given": the actual spin set directly, bypassing the tides. The season profiles stay those of
+// the spin before; a test that reads seasons takes withSeasons.
 inline PlanetOrbit withSpin(PlanetOrbit orbit, double siderealRotationsPerOrbit, double axialTiltDegrees) {
     applyActualSpin(orbit, siderealRotationsPerOrbit, axialTiltDegrees);
+    return orbit;
+}
+
+inline PlanetOrbit withSeasons(PlanetOrbit orbit) {
+    buildSeasonProfiles(orbit);
     return orbit;
 }
 
@@ -76,14 +83,30 @@ inline PlanetParams venusParams() {
     return params;
 }
 
-inline PlanetOrbit venusWithVenusDay() {
-    return withSiderealDay(orbitFor(venusParams()), 243.0185 * kSecondsPerEarthDay, 177.36);
+// The planets below are reused across the orbit tests, so each is derived once.
+
+inline const PlanetOrbit& venusWithVenusDay() {
+    static const PlanetOrbit orbit = withSiderealDay(orbitFor(venusParams()), 243.0185 * kSecondsPerEarthDay, 177.36);
+    return orbit;
 }
 
-inline PlanetOrbit mercuryWithResonantSpin() {
-    PlanetParams params = mercuryParams(0.2056);
-    params.axialTilt = 0.0;
-    return withSpin(orbitFor(params), 1.5, 0.0);
+// Mercury's orbit with its 3:2 spin given. Derived young, before the tides settle it, so the derive
+// builds a cheap full-day profile rather than the resonant one the given spin then replaces.
+inline const PlanetOrbit& mercuryWithResonantSpin() {
+    static const PlanetOrbit orbit = [] {
+        PlanetParams params = mercuryParams(0.2056);
+        params.axialTilt = 0.0;
+        params.planetAge = 1.0e6;
+        return withSpin(orbitFor(params), 1.5, 0.0);
+    }();
+    return orbit;
+}
+
+// Tidally settled 1:1, circular and at eccentricity 0.1, seasons built.
+inline const PlanetOrbit& synchronousOrbit(double eccentricity) {
+    static const PlanetOrbit circular = orbitFor(synchronousParams(0.0));
+    static const PlanetOrbit eccentric = orbitFor(synchronousParams(0.1));
+    return eccentricity == 0.0 ? circular : eccentric;
 }
 
 // The angle difference wrapped into (-pi, pi].

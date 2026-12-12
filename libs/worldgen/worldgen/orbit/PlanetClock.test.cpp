@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <optional>
 
 namespace worldgen {
 namespace {
@@ -26,7 +27,7 @@ LatLon landingHoursAfterSunrise(const PlanetOrbit& orbit, double slider, double 
 }
 
 TEST(PlanetClock, SynchronousClockStaysOnDayOneFromSixInTheMorning) {
-    const PlanetOrbit orbit = orbitFor(synchronousParams(0.0));
+    const PlanetOrbit& orbit = synchronousOrbit(0.0);
     const ClockStart start = startClock(orbit, 0.4, {20.0, 50.0});
     EXPECT_EQ(start.clockSecondsAtStart, kMorningClockSeconds);
     EXPECT_EQ(start.planetTimeOrigin.startOrbitFraction, 0.4);
@@ -95,8 +96,23 @@ TEST(PlanetClock, LandingSnapsToTheNearestSunrise) {
     EXPECT_NEAR(sun.elevationRadians, diskTopThreshold(orbit, sun), 1e-6);
     const PlanetTime later{start.planetTimeOrigin.startOrbitFraction, 60.0};
     EXPECT_GT(sunAt(orbit, later, landing).elevationRadians, sun.elevationRadians);
-    EXPECT_NEAR(start.clockSecondsAtStart, sun.localMeanTimeFraction * orbit.solarDaySeconds, 1e-9);
     EXPECT_EQ(start.timeZoneLongitudeDegrees, -73.0);
+
+    // The sunrise nextSunEvent finds nearest the slider's instant is where the clock starts.
+    const double day = orbit.solarDaySeconds;
+    const std::optional<double> following = nextSunEvent(orbit, {0.25, 0.0}, day, landing, SunEventKind::Sunrise);
+    const std::optional<double> preceding = nextSunEvent(orbit, {0.25, -day}, day, landing, SunEventKind::Sunrise);
+    ASSERT_TRUE(following && preceding);
+    const double precedingOffset = *preceding - day;
+    const double nearest = std::fabs(precedingOffset) < std::fabs(*following) ? precedingOffset : *following;
+    EXPECT_NEAR(movedSeconds, nearest, 1e-3);
+
+    // The clock is the zone's mean time: midway between sunrise and sunset it reads noon, give or take
+    // the equation of time.
+    const std::optional<double> sunset = nextSunEvent(orbit, start.planetTimeOrigin, day, landing, SunEventKind::Sunset);
+    ASSERT_TRUE(sunset);
+    const double middayClock = readClock(orbit, start, 0.5 * *sunset).secondsSinceMidnight;
+    EXPECT_LE(std::fabs(middayClock - 0.5 * day), orbit.maxEquationOfTimeRadians / (2.0 * kPi) * day + 60.0);
 }
 
 TEST(PlanetClock, SnapBeforePerihelionIsNotWrapped) {
@@ -104,8 +120,18 @@ TEST(PlanetClock, SnapBeforePerihelionIsNotWrapped) {
     const LatLon landing = landingHoursAfterSunrise(orbit, 0.0005, 6.0);
     const ClockStart start = startClock(orbit, 0.0005, landing);
     EXPECT_LT(start.planetTimeOrigin.startOrbitFraction, 0.0);
-    const SunState before = sunAt(orbit, {start.planetTimeOrigin.startOrbitFraction, -1.0}, landing);
-    const SunState after = sunAt(orbit, {start.planetTimeOrigin.startOrbitFraction, 1.0}, landing);
+    const double period = orbit.orbitalPeriodSeconds;
+    // The snapped origin is the same instant as the slider's position moved by the snap.
+    const double snapSeconds = (start.planetTimeOrigin.startOrbitFraction - 0.0005) * period;
+    const SunState atOrigin = sunAt(orbit, {start.planetTimeOrigin.startOrbitFraction, 0.0}, landing);
+    const SunState atSlider = sunAt(orbit, {0.0005, snapSeconds}, landing);
+    EXPECT_NEAR(atOrigin.elevationRadians, atSlider.elevationRadians, 1e-9);
+    EXPECT_NEAR(atOrigin.declinationRadians, atSlider.declinationRadians, 1e-9);
+    EXPECT_NEAR(atOrigin.distanceRatio, atSlider.distanceRatio, 1e-9);
+    // Across the perihelion crossing itself.
+    const double crossing = -start.planetTimeOrigin.startOrbitFraction * period;
+    const SunState before = sunAt(orbit, {start.planetTimeOrigin.startOrbitFraction, crossing - 1.0}, landing);
+    const SunState after = sunAt(orbit, {start.planetTimeOrigin.startOrbitFraction, crossing + 1.0}, landing);
     EXPECT_NEAR(after.elevationRadians, before.elevationRadians, 1e-3);
     EXPECT_NEAR(after.declinationRadians, before.declinationRadians, 1e-6);
     EXPECT_NEAR(after.distanceRatio, before.distanceRatio, 1e-6);
@@ -116,15 +142,25 @@ TEST(PlanetClock, SnapPastPerihelionIsNotWrapped) {
     const LatLon landing = landingHoursAfterSunrise(orbit, 0.9995, -6.0);
     const ClockStart start = startClock(orbit, 0.9995, landing);
     EXPECT_GE(start.planetTimeOrigin.startOrbitFraction, 1.0);
-    const SunState before = sunAt(orbit, {start.planetTimeOrigin.startOrbitFraction, -1.0}, landing);
-    const SunState after = sunAt(orbit, {start.planetTimeOrigin.startOrbitFraction, 1.0}, landing);
+    const double period = orbit.orbitalPeriodSeconds;
+    // The snapped origin is the same instant as the slider's position moved by the snap.
+    const double snapSeconds = (start.planetTimeOrigin.startOrbitFraction - 0.9995) * period;
+    const SunState atOrigin = sunAt(orbit, {start.planetTimeOrigin.startOrbitFraction, 0.0}, landing);
+    const SunState atSlider = sunAt(orbit, {0.9995, snapSeconds}, landing);
+    EXPECT_NEAR(atOrigin.elevationRadians, atSlider.elevationRadians, 1e-9);
+    EXPECT_NEAR(atOrigin.declinationRadians, atSlider.declinationRadians, 1e-9);
+    EXPECT_NEAR(atOrigin.distanceRatio, atSlider.distanceRatio, 1e-9);
+    // Across the perihelion crossing itself.
+    const double crossing = (1.0 - start.planetTimeOrigin.startOrbitFraction) * period;
+    const SunState before = sunAt(orbit, {start.planetTimeOrigin.startOrbitFraction, crossing - 1.0}, landing);
+    const SunState after = sunAt(orbit, {start.planetTimeOrigin.startOrbitFraction, crossing + 1.0}, landing);
     EXPECT_NEAR(after.elevationRadians, before.elevationRadians, 1e-3);
     EXPECT_NEAR(after.declinationRadians, before.declinationRadians, 1e-6);
     EXPECT_NEAR(after.distanceRatio, before.distanceRatio, 1e-6);
 }
 
 TEST(PlanetClock, LongSolarDayDoesNotSnap) {
-    const PlanetOrbit orbit = mercuryWithResonantSpin();
+    const PlanetOrbit& orbit = mercuryWithResonantSpin();
     const ClockStart start = startClock(orbit, 0.37, {10.0, 20.0});
     EXPECT_EQ(start.planetTimeOrigin.startOrbitFraction, 0.37);
 }

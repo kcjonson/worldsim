@@ -57,7 +57,7 @@ TEST(PlanetOrbit, ResonantSlowRotator) {
 
 TEST(PlanetOrbit, SynchronousByTides) {
     const PlanetParams params = synchronousParams(0.0);
-    const PlanetOrbit orbit = orbitFor(params);
+    const PlanetOrbit& orbit = synchronousOrbit(0.0);
     EXPECT_NEAR(orbit.orbitalPeriodSeconds * kDaysPerSecond, 21.09, 0.01);
     EXPECT_NEAR(orbit.tidalSettlingTimeYears, 8.79e5, 8.79e5 * 0.01);
     EXPECT_LE(orbit.tidalSettlingTimeYears, params.planetAge);
@@ -68,26 +68,28 @@ TEST(PlanetOrbit, SynchronousByTides) {
 }
 
 TEST(PlanetOrbit, SynchronousEccentricSettlesOneToOne) {
-    EXPECT_NEAR(pseudoSynchronousSpinPerOrbit(0.1), 1.060, 0.0005);
-    const PlanetOrbit orbit = orbitFor(synchronousParams(0.1));
+    EXPECT_NEAR(orbit_geometry::pseudoSynchronousSpinPerOrbit(0.1), 1.060, 0.0005);
+    const PlanetOrbit& orbit = synchronousOrbit(0.1);
     EXPECT_EQ(orbit.siderealRotationsPerOrbit, 1.0);
     EXPECT_EQ(orbit.solarDaysPerOrbit, 0.0);
 }
 
 TEST(PlanetOrbit, ResonanceRule) {
-    EXPECT_EQ(equilibriumSpinPerOrbit(0.19), 1.0);
-    EXPECT_EQ(equilibriumSpinPerOrbit(0.21), 1.5);
-    EXPECT_EQ(equilibriumSpinPerOrbit(0.2056), 1.5);
-    EXPECT_EQ(equilibriumSpinPerOrbit(0.3), 1.5);
-    EXPECT_EQ(equilibriumSpinPerOrbit(0.5), 3.0);
+    EXPECT_EQ(orbit_geometry::equilibriumSpinPerOrbit(0.19), 1.0);
+    EXPECT_EQ(orbit_geometry::equilibriumSpinPerOrbit(0.21), 1.5);
+    EXPECT_EQ(orbit_geometry::equilibriumSpinPerOrbit(0.2056), 1.5);
+    EXPECT_EQ(orbit_geometry::equilibriumSpinPerOrbit(0.3), 1.5);
+    EXPECT_EQ(orbit_geometry::equilibriumSpinPerOrbit(0.5), 3.0);
 }
 
 TEST(PlanetOrbit, MercurySizedBodySettles) {
-    const PlanetOrbit circular = orbitFor(mercuryParams(0.0));
+    const SettledSpin circular = settleSpin(mercuryParams(0.0));
+    EXPECT_TRUE(circular.settled);
     EXPECT_NEAR(circular.tidalSettlingTimeYears, 2.72e8, 2.72e8 * 0.01);
     EXPECT_EQ(circular.siderealRotationsPerOrbit, 1.0);
 
-    const PlanetOrbit eccentric = orbitFor(mercuryParams(0.2056));
+    const SettledSpin eccentric = settleSpin(mercuryParams(0.2056));
+    EXPECT_TRUE(eccentric.settled);
     EXPECT_NEAR(eccentric.tidalSettlingTimeYears, 2.70e8, 2.70e8 * 0.01);
     EXPECT_EQ(eccentric.siderealRotationsPerOrbit, 1.5);
     EXPECT_EQ(eccentric.solarDaysPerOrbit, 0.5);
@@ -136,27 +138,22 @@ TEST(PlanetOrbit, KeplerConvergesAtTheLargestEccentricity) {
     EXPECT_LT(largestResidual, 1e-12);
 }
 
+// The full-day way fills the latitude profile, the resonant way the place profile, the slow way the
+// latitude profile again at its own count.
 TEST(PlanetOrbit, SeasonProfileCost) {
-    PlanetOrbit fastEccentric = orbitFor(earthParams(0.95));
-    applyActualSpin(fastEccentric, 1309.0, 23.44);
+    PlanetOrbit fastEccentric = withSpin(orbitFor(earthParams(0.95)), 1309.0, 23.44);
     ASSERT_EQ(fastEccentric.solarDaysPerOrbit, 1308.0);
-    const SeasonProfileBuild fullDay = buildSeasonProfiles(fastEccentric);
-    EXPECT_EQ(fullDay.kind, SeasonProfileKind::FullDay);
-    EXPECT_EQ(fullDay.signalEvaluations, 65160);
+    EXPECT_EQ(buildSeasonProfiles(fastEccentric), 65160);
     EXPECT_TRUE(fastEccentric.placeSeasonProfile.empty());
 
-    PlanetOrbit resonant = orbitFor(mercuryParams(0.2056));
+    PlanetOrbit resonant = mercuryWithResonantSpin();
     ASSERT_EQ(resonant.solarDaysPerOrbit, 0.5);
-    const SeasonProfileBuild resonantBuild = buildSeasonProfiles(resonant);
-    EXPECT_EQ(resonantBuild.kind, SeasonProfileKind::Resonant);
-    EXPECT_EQ(resonantBuild.signalEvaluations, 1918080);
+    EXPECT_EQ(buildSeasonProfiles(resonant), 1918080);
     EXPECT_EQ(resonant.placeSeasonProfile.size(), static_cast<size_t>(kPlaceProfileLatitudeCount * kPlaceProfileLongitudeCount));
 
     PlanetOrbit slow = withSpin(orbitFor(earthParams(0.0167)), 1.37, 23.44);
     ASSERT_DOUBLE_EQ(slow.solarDaysPerOrbit, 0.37);
-    const SeasonProfileBuild slowBuild = buildSeasonProfiles(slow);
-    EXPECT_EQ(slowBuild.kind, SeasonProfileKind::Slow);
-    EXPECT_EQ(slowBuild.signalEvaluations, 1668096);
+    EXPECT_EQ(buildSeasonProfiles(slow), 1668096);
     EXPECT_TRUE(slow.placeSeasonProfile.empty());
 }
 
@@ -181,7 +178,7 @@ TEST(PlanetOrbit, TiltAboveNinetyGainsASolarDay) {
 }
 
 TEST(PlanetOrbit, ZeroSolarRateHasNoFiniteDay) {
-    const PlanetOrbit orbit = withSpin(orbitFor(earthParams(0.0167, 0.0)), 1.0, 0.0);
+    const PlanetOrbit orbit = withSeasons(withSpin(orbitFor(earthParams(0.0167, 0.0)), 1.0, 0.0));
     EXPECT_EQ(orbit.solarDaysPerOrbit, 0.0);
     EXPECT_EQ(orbit.solarDaySeconds, std::numeric_limits<double>::infinity());
     EXPECT_FALSE(orbit.dailyMeanIsLocal);
@@ -192,6 +189,24 @@ TEST(PlanetOrbit, SolarDayLongerThanTheYearIsNotLocal) {
     const PlanetOrbit orbit = withSpin(orbitFor(earthParams(0.0167)), 1.37, 23.44);
     EXPECT_GT(orbit.solarDaySeconds, orbit.orbitalPeriodSeconds);
     EXPECT_FALSE(orbit.dailyMeanIsLocal);
+}
+
+// A backward spin braked through zero turns forwards, and the right-hand pole flips: tilt 150 becomes 30.
+TEST(PlanetOrbit, TiltFlipsWhenTheSpinIsBrakedThroughZero) {
+    PlanetParams params;
+    params.semiMajorAxis = 0.3;
+    params.axialTilt = 150.0;
+    params.rotationRate = 5.0;
+    params.planetAge = 1.25e7;
+    const PlanetOrbit orbit = orbitFor(params);
+    EXPECT_GT(orbit.tidalSettlingTimeYears, params.planetAge);
+    EXPECT_NEAR(orbit.axialTiltDegrees, 30.0, 1e-12);
+    EXPECT_NEAR(orbit.siderealRotationsPerOrbit, 0.3825, 1e-4);
+    EXPECT_NEAR(orbit.solarDaysPerOrbit, -0.6175, 1e-4);
+    const SettledSpin spin = settleSpin(params);
+    EXPECT_FALSE(spin.settled);
+    EXPECT_EQ(spin.siderealRotationsPerOrbit, orbit.siderealRotationsPerOrbit);
+    EXPECT_EQ(spin.solarDaySeconds, orbit.solarDaySeconds);
 }
 
 TEST(PlanetOrbit, BackwardSpinStaysBackwardUntilBrakedThroughZero) {

@@ -137,6 +137,17 @@ TEST(PlanetGenerator, OrbitalAlignmentDrawnFromSeed) {
 	EXPECT_EQ(world->orbitalAlignment.noonLongitudeAtPerihelionDegrees, expected.noonLongitudeAtPerihelionDegrees);
 }
 
+TEST(PlanetGenerator, OrbitDerivedForTheWorld) {
+	const auto& world = observedRun().world;
+	ASSERT_NE(world, nullptr) << describeFailure(observedRun());
+	EXPECT_GT(world->orbit.orbitalPeriodSeconds, 0.0);
+	EXPECT_GT(world->orbit.siderealDaySeconds, 0.0);
+	EXPECT_EQ(world->orbit.solarConstant, world->derived.solarConstant);
+	const SettledSpin spin = settleSpin(world->params);
+	EXPECT_EQ(world->orbit.solarDaySeconds, spin.solarDaySeconds);
+	EXPECT_EQ(world->orbit.axialTiltDegrees, spin.axialTiltDegrees);
+}
+
 // ============================================================================
 // worldHash nonzero and deterministic. A different seed giving a different hash
 // is covered by RerunPublishesFreshWorld.

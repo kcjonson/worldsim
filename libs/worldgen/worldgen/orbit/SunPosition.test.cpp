@@ -10,6 +10,7 @@
 #include <bit>
 #include <cstdint>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -75,7 +76,7 @@ TEST(SunPosition, AzimuthAndTheSunVector) {
 }
 
 TEST(SunPosition, VenusHasTheDeclinationsOfItsMirror) {
-    const PlanetOrbit venus = venusWithVenusDay();
+    const PlanetOrbit& venus = venusWithVenusDay();
     const PlanetOrbit mirror = withSpin(venus, venus.siderealRotationsPerOrbit, 2.64);
     for (int sample = 0; sample < 100; ++sample) {
         const PlanetTime time{sample / 100.0, 0.0};
@@ -94,7 +95,7 @@ TEST(SunPosition, NoTiltEccentric) {
 }
 
 TEST(SunPosition, ResonantNoonLongitudeTurnsHalfwayEachYear) {
-    const PlanetOrbit orbit = mercuryWithResonantSpin();
+    const PlanetOrbit& orbit = mercuryWithResonantSpin();
     for (int year = 0; year < 4; ++year) {
         const double thisYear = noonLongitudeDegrees(orbit, {static_cast<double>(year), 0.0});
         const double nextYear = noonLongitudeDegrees(orbit, {static_cast<double>(year + 1), 0.0});
@@ -103,7 +104,7 @@ TEST(SunPosition, ResonantNoonLongitudeTurnsHalfwayEachYear) {
 }
 
 TEST(SunPosition, SynchronousHourAngleStaysPut) {
-    const PlanetOrbit orbit = orbitFor(synchronousParams(0.0));
+    const PlanetOrbit& orbit = synchronousOrbit(0.0);
     for (const double longitude : {0.0, 45.0, 170.0, -100.0}) {
         const double start = sunAt(orbit, {0.0, 0.0}, {10.0, longitude}).hourAngleRadians;
         for (int sample = 1; sample <= 50; ++sample) {
@@ -114,7 +115,7 @@ TEST(SunPosition, SynchronousHourAngleStaysPut) {
 }
 
 TEST(SunPosition, SynchronousEccentricNoonLongitudeRocks) {
-    const PlanetOrbit orbit = orbitFor(synchronousParams(0.1));
+    const PlanetOrbit& orbit = synchronousOrbit(0.1);
     ASSERT_EQ(orbit.solarDaysPerOrbit, 0.0);
     double eastmost = 0.0;
     double westmost = 0.0;
@@ -153,19 +154,28 @@ TEST(SunPosition, DailyMeanAgainstTheIntegral) {
         const PlanetOrbit orbit = withSpin(orbitFor(earthParams(eccentricity)), solarDaysPerOrbit + 1.0, 23.44);
         ASSERT_TRUE(orbit.dailyMeanIsLocal) << "eccentricity " << eccentricity;
         const double day = orbit.solarDaySeconds;
+        // Every longitude's window is the same span of time, so the sun is found once a step and each
+        // longitude only shifts its hour angle; the instantaneous sunlight is recomputed from that here.
+        constexpr int kLongitudes = 12;
+        const double sinLatitude = std::sin(40.0 * kDegrees);
+        const double cosLatitude = std::cos(40.0 * kDegrees);
         double largest = 0.0;
-        for (int longitude = 0; longitude < 360; longitude += 30) {
-            for (const double fraction : {0.0, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 0.9, 0.95, 0.98}) {
-                const LatLon place{40.0, static_cast<double>(longitude)};
-                const SunState centre = sunAt(orbit, {fraction, 0.0}, place);
-                double sum = 0.0;
-                for (int step = 0; step <= kSteps; ++step) {
-                    const double weight = (step == 0 || step == kSteps) ? 0.5 : 1.0;
-                    const PlanetTime time{fraction, -0.5 * day + day * step / kSteps};
-                    sum += weight * sunAt(orbit, time, place).insolationWattsPerSquareMeter;
+        for (const double fraction : {0.0, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 0.9, 0.95, 0.98}) {
+            double sums[kLongitudes] = {};
+            for (int step = 0; step <= kSteps; ++step) {
+                const double weight = (step == 0 || step == kSteps) ? 0.5 : 1.0;
+                const SunState sun = sunAt(orbit, {fraction, -0.5 * day + day * step / kSteps}, {40.0, 0.0});
+                const double sunHeight = sinLatitude * std::sin(sun.declinationRadians);
+                const double sunSwing = cosLatitude * std::cos(sun.declinationRadians);
+                for (int longitude = 0; longitude < kLongitudes; ++longitude) {
+                    const double hourAngle = sun.hourAngleRadians + 30.0 * longitude * kDegrees;
+                    sums[longitude] += weight * sun.fluxWattsPerSquareMeter
+                                     * std::max(0.0, sunHeight + sunSwing * std::cos(hourAngle));
                 }
-                const double integral = sum / kSteps;
-                largest = std::max(largest, std::fabs(integral - centre.dailyMeanInsolationWattsPerSquareMeter)
+            }
+            for (int longitude = 0; longitude < kLongitudes; ++longitude) {
+                const SunState centre = sunAt(orbit, {fraction, 0.0}, {40.0, 30.0 * longitude});
+                largest = std::max(largest, std::fabs(sums[longitude] / kSteps - centre.dailyMeanInsolationWattsPerSquareMeter)
                                                 / centre.fluxWattsPerSquareMeter);
             }
         }
@@ -197,7 +207,7 @@ TEST(SunPosition, MeanInsolationOverTheYearIsTheGlobalMean) {
 }
 
 TEST(SunPosition, MeanInsolationOnASlowRotatorDependsOnLongitude) {
-    const PlanetOrbit orbit = mercuryWithResonantSpin();
+    const PlanetOrbit& orbit = mercuryWithResonantSpin();
     const double window = orbit.orbitalPeriodSeconds / 12.0;
     const double facing = meanInsolation(orbit, {0.0, 0.0}, window, {0.0, 0.0});
     const double away = meanInsolation(orbit, {0.0, 0.0}, window, {0.0, 180.0});
@@ -243,6 +253,9 @@ TEST(SunPosition, SunEventsSitOnTheDiskTopThreshold) {
     EXPECT_NEAR(sun.elevationRadians, threshold, 1e-6);
     EXPECT_GT(sunAt(orbit, {0.3, *sunrise + 60.0}, place).elevationRadians, sun.elevationRadians);
     EXPECT_FALSE(nextSunEvent(orbit, {0.3, 0.0}, 0.0, place, SunEventKind::Sunrise));
+    for (const double unbounded : {std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()}) {
+        EXPECT_FALSE(nextSunEvent(orbit, {0.3, 0.0}, unbounded, place, SunEventKind::Sunrise));
+    }
 }
 
 // Edge cases (section 11).
@@ -325,10 +338,10 @@ TEST(SunPosition, BitIdentity) {
         }
     };
     const PlanetOrbit planets[] = {
-        earthWithEarthDay(0.0167, 23.44, {.seasonAngleAtPerihelionDegrees = 283.0, .noonLongitudeAtPerihelionDegrees = 40.0}),
-        venusWithVenusDay(),
-        mercuryWithResonantSpin(),
-        orbitFor(synchronousParams(0.1)),
+        withSeasons(earthWithEarthDay(0.0167, 23.44, {.seasonAngleAtPerihelionDegrees = 283.0, .noonLongitudeAtPerihelionDegrees = 40.0})),
+        withSeasons(venusWithVenusDay()),
+        withSeasons(mercuryWithResonantSpin()),
+        synchronousOrbit(0.1),
     };
     for (const PlanetOrbit& orbit : planets) {
         for (int sample = 0; sample < 9; ++sample) {
