@@ -510,9 +510,15 @@ As section 7.4: in the short-wall view the notch runs from the cap to the sill, 
 
 ## 12. The indoor height rule
 
-An item's height is the greatest `top` of its parts (`assets::partsHeightMeters(const PartsAsset&)`, `PartsAsset.h`); nothing in its definition marks it.
+An item's height is the greatest `top` of its parts, flat parts among them (`assets::partsHeightMeters(const PartsAsset&)`, `PartsAsset.h`): the tops its view lifts, so the rule and the drawing read one number. Nothing in its definition marks it, and no definition has a field for indoors or outdoors.
 
-Indoors is inside a room enclosed by built walls: `ecs::RoomDetectionSystem::rooms()`, doors and windows included. `construction::indoorHeightRefusal(const ecs::ItemOutlines& held, std::int64_t itemHeightMm, std::span<const RoomShape> rooms, std::int64_t wallHeightMm)`, beside `bodyRefusal` in `ItemClearance.{h,cpp}`, returns `PlacementRefusal::TooTallIndoors` ("Too tall for indoors") when the item is over `wallHeightMm` and a ring of its collider, taken in by `kFlushToleranceMm`, shares area with a room (`geometry::regionOfFills({colliderRings, {room ring and holes}}, {})` not empty). `RoomShape` is a room's ring and holes. `PlacementSystem::refusalAt` calls it after the wall rule, so the build menu, relocation, a crafted crate's install target, and the dev spawn under `PlacementRules::Dev` all hold to it. An item exactly `wallHeightMeters` tall stands indoors. A wall built round an item already standing is not refused.
+Indoors is inside a room enclosed by built walls, doors and windows included: the faces `construction::detectRooms` finds (`RoomFace`, a ring and its holes), the same rooms `ecs::RoomDetectionSystem` names and the rooms overlay fills. A foundation alone, planned walls, and built walls that leave a side open enclose nothing. `construction::indoorHeightRefusal(const ecs::ItemOutlines& held, std::int64_t itemHeightMm, std::span<const RoomFace> rooms, std::int64_t wallHeightMm)`, beside `bodyRefusal` in `ItemClearance.{h,cpp}`, returns `PlacementRefusal::TooTallIndoors` ("Too tall for indoors") when the item is over `wallHeightMm` and a ring of its collider or a flat footprint of it, taken in by `kFlushToleranceMm`, shares area with a room (`geometry::regionOfFills({{the ring}, {the room's ring and holes}}, {})` not empty, in micrometres). The heights are compared in whole millimetres and the rule is over, not at: an item exactly `wallHeightMeters` tall stands indoors, and one a millimetre taller does not.
+
+`PlacementSystem::refusedAt` calls it after the wall rule, so every way an item is set up holds to it: the build menu's ghost, which shows the reason beside it as it shows the others; moving an item or placing a crafted crate, whose install target the same ghost picks; and the dev verbs (`spawn` and `package`'s target under `PlacementRules::Dev`, `place` through the ghost). `PlacementSystem` finds the rooms with `detectRooms` at the construction world's `version()` and keeps them as it keeps the wall outlines, only when an item over the wall height asks, so a ghost reads the rooms of the walls it reads in the frame they change and an item under the wall height costs nothing. `RoomDetectionSystem`'s records follow the world a frame later and have no revision a still ghost could watch.
+
+Nothing else sets an item up. A crafted item's crate is a crate wherever it lies, indoors too, and has no target until the player picks one; a colonist installs a crate at the target the check took; what a colonist hauls or drops loose has no parts and no height.
+
+A wall built round an item already standing is not refused, and the item stays where it stands: the wall tool reads an item's footprint and never its height, and a pending install target counts as standing. The room changes the next placement there: that item moved, or a second one beside it, is held to the rule like any other.
 
 ## 13. What later work adds
 
@@ -576,7 +582,7 @@ Delivers the notch with its detail threshold, slabs, sill tops, the short-wall v
 
 ### 14.11 The indoor height rule
 
-Delivers "Too tall for indoors". Touches `PartsAsset.h`, `ItemClearance.{h,cpp}`, `PlacementSystem.cpp`, and a test definition `assets/world/misc/TestOverWallBox/TestOverWallBox.xml` (TestTallBox's shape, 3.0 m tall, plain colours, spawned only by the dev tools). Tests in `ItemClearance.test.cpp`. Depends on 14.4 (`wallHeightMeters`); the one slice that may run beside others, 14.5 to 14.10.
+Delivers "Too tall for indoors". Touches `PartsAsset.h`, `ItemClearance.{h,cpp}`, `PlacementSystem.{h,cpp}`, and a test definition `assets/world/misc/TestOverWallBox/TestOverWallBox.xml` (TestTallBox's shape, 3.0 m tall, plain colours, spawned only by the dev tools). Tests in `ItemClearance.test.cpp`, `PartsAsset.test.cpp`, and `PlacementSystem.test.cpp`; scenario 31's indoor steps. Depends on 14.4 (`wallHeightMeters`); the one slice that may run beside others, 14.5 to 14.10.
 
 ### 14.12 Foundation step, floor colour, and floorboards
 
@@ -633,7 +639,7 @@ Unit tests, merged into the suites that cover the same paths. `WallOffset.test.c
 - Sorting, with the planner as the item tests use it: a colonist 0.3 m north of an angled wall is covered by no strip south of it; one inside a room sorts after the north wall's strip and before the south wall's; a storage container flush inside a south wall draws before that wall's strip.
 - `WallViews.UnchangedBaseRebuildsNothing`, `OnlyTheChangedGraphRebuilds`, `ProgressStepRebuildsOneGraph`, `TeardownRunsDown`, `CullBoxReachesUpByTheLift`, `ViewSwitchBuildsTheOtherLift`, `FinerLevelBuildsOffThread`.
 
-`libs/sim/construction/ItemClearance.test.cpp`: `TallItemRefusedIndoors` (3.0 m inside a built room), `ItemAsTallAsTheWallStandsIndoors` (2.5 m), `TallItemStandsOutdoors`, `RoomWithADoorIsIndoors`, `WallRoundATallItemIsNotRefused`.
+`libs/sim/construction/ItemClearance.test.cpp`: `TallItemRefusedIndoors` (3.0 m inside a built room, by its body or a flat footprint, flush in a corner, and with a wall stub standing free, a wall running in from a corner, and a room inside the room), `ItemAsTallAsTheWallStandsIndoors` (2.5 m stands, 2.501 m does not), `TallItemStandsOutdoors` (open ground, flush against a room's outer face, inside planned walls, inside three built walls), `RoomWithADoorIsIndoors`, `WallRoundATallItemIsNotRefused` (the walls are taken, the item stays, and the next placement there is refused). `PartsAsset.test.cpp`: `AnItemsHeightIsItsGreatestTopFlatPartsIncluded`. `PlacementSystem.test.cpp`: `AnItemTallerThanAWallIsRefusedInARoomEachWayItIsSetUp` (the ghost and its reason, the dev rules, a crate being moved; an item as tall as the wall goes in).
 
 No test compares images; whether a wall reads well is the scenario's, by eye.
 
