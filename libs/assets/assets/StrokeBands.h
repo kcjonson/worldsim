@@ -56,9 +56,13 @@ namespace assets {
 	/// ramps cross and are blended one over the other, and the short edge's own ramp is a triangle to where the mitres
 	/// meet. Two ramps of coverage a and b blended so give the stroke's alpha times (a + b - a * b * alpha) where its
 	/// alpha times (a + b) was meant: short by at most a quarter of the alpha squared, on the line where each is half
-	/// (0.64 for 0.8 at an alpha of 0.8), over less than a feather's width. No triangle is turned over in a simple
-	/// ring. A ring that doubles straight back on itself at an end of the short edge (a turn of 180 degrees, which no
-	/// simple ring has) leaves the two mitres no meeting point on the line's side, and the line stays as it fell.
+	/// (0.64 for 0.8 at an alpha of 0.8), over less than a feather's width. A ring that doubles straight back on
+	/// itself at an end of the short edge (a turn of 180 degrees) leaves the two mitres no meeting point on the line's
+	/// side, and the line stays as it fell, turned back. Two long sides nearer each other than the stroke reaches with
+	/// no short edge where they close (a needle's) are not a turned-back line: their bands are drawn one over the
+	/// other.
+	///
+	/// In any ring, no vertex lies further from the ring than kFeatherMitreLimit times its line's offset.
 	void appendFeatheredClosedStroke(
 		std::span<const glm::vec2> ring,
 		cedar::Color		   color,

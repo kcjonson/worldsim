@@ -3,6 +3,7 @@
 #include "assets/StrokeBands.h"
 
 #include <glm/geometric.hpp>
+#include <glm/trigonometric.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -11,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -67,6 +69,26 @@ namespace {
 			++(area > 0.0 ? drawn.turnedLeft : drawn.turnedRight);
 		}
 		return drawn;
+	}
+
+	// How far past the reach 7.9 allows a closed stroke's furthest vertex lies: its distance from the ring less
+	// kFeatherMitreLimit times its line's offset, so at most nothing. The vertices are each ring point's lines in turn,
+	// then any ramp apexes, which are a ramp's and held to the outermost line's reach.
+	float pastItsReach(std::span<const glm::vec2> ring, float width, float feather, const cedar::TessellatedMesh& mesh) {
+		const FeatherProfile profile = featherProfile(-width * 0.5F, width * 0.5F, feather);
+		float				 past = -1.0e9F;
+		for (std::size_t vertex = 0; vertex < mesh.vertices.size(); ++vertex) {
+			const std::size_t line = vertex < ring.size() * profile.count ? vertex % profile.count : profile.count - 1;
+			float			  distance = 1.0e9F;
+			for (std::size_t index = 0; index < ring.size(); ++index) {
+				const glm::vec2 start = ring[index];
+				const glm::vec2 along = ring[(index + 1) % ring.size()] - start;
+				const float		part = std::clamp(glm::dot(mesh.vertices[vertex] - start, along) / glm::dot(along, along), 0.0F, 1.0F);
+				distance = std::min(distance, glm::distance(mesh.vertices[vertex], start + along * part));
+			}
+			past = std::max(past, distance - kFeatherMitreLimit * std::abs(profile.lines[line].offset));
+		}
+		return past;
 	}
 
 	TEST(StrokeBands, AProfileSumsToItsBandsWidth) {
@@ -195,7 +217,8 @@ namespace {
 	}
 
 	// An edge shorter than its two mitres reach along it would turn a line of the stroke back on itself, and its
-	// triangles over. Three rings where that happens, and no triangle is turned over in any.
+	// triangles over. Rings where that happens: no triangle is turned over in any, and no vertex lies further from
+	// its ring than the mitre limit times its line's offset.
 	TEST(StrokeBands, AShortEdgeOrANarrowRingTurnsNothingOver) {
 		const cedar::Color color{0.2F, 0.4F, 0.6F, 0.8F};
 
@@ -211,6 +234,7 @@ namespace {
 			EXPECT_TRUE(drawn.turnedLeft == 0 || drawn.turnedRight == 0) << drawn.turnedLeft << " and " << drawn.turnedRight;
 			EXPECT_GT(drawn.least, 1.0e-7);
 			EXPECT_NEAR(drawn.covered, std::abs(ringArea(mesh, 0, 4, 20) - ringArea(mesh, 3, 4, 20)), 1.0e-4);
+			EXPECT_LE(pastItsReach(chamfered, 0.3F, 0.1F, mesh), kTolerance);
 			for (const std::size_t point : {std::size_t{2}, std::size_t{3}}) {
 				EXPECT_NEAR(glm::distance(mesh.vertices[point * 4 + 2], glm::vec2{3.9F, 3.9F}), 0.0F, 1.0e-4F);
 				EXPECT_FLOAT_EQ(mesh.colors[point * 4 + 2].a, color.a);
@@ -231,6 +255,7 @@ namespace {
 			EXPECT_TRUE(drawn.turnedLeft == 0 || drawn.turnedRight == 0) << drawn.turnedLeft << " and " << drawn.turnedRight;
 			EXPECT_GT(drawn.least, 1.0e-7);
 			EXPECT_NEAR(drawn.covered, 4.3 * 0.35, 1.0e-4);
+			EXPECT_LE(pastItsReach(sliver, 0.2F, 0.1F, mesh), kTolerance);
 			for (const std::uint16_t index : mesh.indices) {
 				const glm::vec2 vertex = mesh.vertices[index];
 				if (vertex.y > 0.001F && vertex.y < 0.049F) {
@@ -241,8 +266,8 @@ namespace {
 		}
 
 		// The same ring with its long sides a hair off parallel, as a wall's are once its corners are rounded to the
-		// millimetre: the two sides' lines would meet 500 m down the ring, and no vertex goes there. Each stays within
-		// the stroke's reach of the ring, its half width and half a feather, and the whole part is still drawn once.
+		// millimetre: the two sides' lines would meet 500 m down the ring, and no vertex goes there. The whole part is
+		// still drawn once.
 		{
 			const std::vector<glm::vec2> wedge{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 0.0504F}, {0.0F, 0.05F}};
 			cedar::TessellatedMesh	 mesh;
@@ -250,11 +275,29 @@ namespace {
 			const Drawn drawn = drawnOf(mesh);
 			EXPECT_TRUE(drawn.turnedLeft == 0 || drawn.turnedRight == 0) << drawn.turnedLeft << " and " << drawn.turnedRight;
 			EXPECT_NEAR(drawn.covered, 4.3 * 0.35, 1.0e-3);
-			for (const glm::vec2 vertex : mesh.vertices) {
-				EXPECT_GE(vertex.x, -0.1501F);
-				EXPECT_LE(vertex.x, 4.1501F);
-				EXPECT_GE(vertex.y, -0.1501F);
-				EXPECT_LE(vertex.y, 0.2006F);
+			EXPECT_LE(pastItsReach(wedge, 0.2F, 0.1F, mesh), kTolerance);
+		}
+
+		// A narrow ring with one end cut at a slant: the end's edge turns 165 degrees from one long side, so that mitre
+		// is held at the limit and lies flatter than its bisector would, and 15 from the other. Under a stroke 0.3 wide
+		// the end is 4.065 offsets of the line 0.1 in: short enough to turn that line back (under 4.097) and long enough
+		// (over 4.034) that its two mitres meet past the line, 1.0076 of the offset along the held one. They meet on the
+		// ring's centre line all the same, and both the line's ends go there: nothing is turned over, and the stroke is
+		// drawn once.
+		{
+			const glm::vec2				 corner{4.0F, 0.0F};
+			const glm::vec2				 slanted = corner + 0.4065F * glm::vec2{std::cos(glm::radians(165.0F)), std::sin(glm::radians(165.0F))};
+			const std::vector<glm::vec2> ring{{0.0F, 0.0F}, corner, slanted, {0.0F, slanted.y}};
+			cedar::TessellatedMesh	 mesh;
+			appendFeatheredClosedStroke(ring, color, 0.3F, 0.1F, mesh);
+			ASSERT_EQ(mesh.vertices.size(), ring.size() * 4);
+			const Drawn drawn = drawnOf(mesh);
+			EXPECT_TRUE(drawn.turnedLeft == 0 || drawn.turnedRight == 0) << drawn.turnedLeft << " and " << drawn.turnedRight;
+			EXPECT_NEAR(drawn.covered, ringArea(mesh, 0, 4, 16), 1.0e-4);
+			EXPECT_LE(pastItsReach(ring, 0.3F, 0.1F, mesh), kTolerance);
+			for (const std::size_t point : {std::size_t{1}, std::size_t{2}}) {
+				EXPECT_NEAR(glm::distance(mesh.vertices[point * 4 + 2], glm::vec2{3.60043F, slanted.y * 0.5F}), 0.0F, 1.0e-4F);
+				EXPECT_FLOAT_EQ(mesh.colors[point * 4 + 2].a, color.a);
 			}
 		}
 
@@ -273,6 +316,7 @@ namespace {
 			const Drawn drawn = drawnOf(mesh);
 			EXPECT_TRUE(drawn.turnedLeft == 0 || drawn.turnedRight == 0) << drawn.turnedLeft << " and " << drawn.turnedRight;
 			EXPECT_GT(drawn.least, 1.0e-7);
+			EXPECT_LE(pastItsReach(cap, kPixel, kPixel, mesh), kTolerance);
 			EXPECT_NEAR(glm::distance(mesh.vertices[2], glm::vec2{kPixel, kPixel}), 0.0F, 1.0e-5F);
 			EXPECT_NEAR(glm::distance(mesh.vertices[2 * 3 + 2], glm::vec2{3.0F - kPixel, 0.066F - kPixel}), 0.0F, 1.0e-5F);
 			for (const std::size_t apex : {std::size_t{12}, std::size_t{13}}) {
