@@ -152,8 +152,8 @@ In a new Quick Start game, at speed 1 (nothing moves or meshes at speed 0). The 
 22. `foundation?pts=12,1;32,1;32,8;12,8&material=Wood&built=1`: `?what=construction` lists it `Built`; its `id` is FOUND_ID.
 23. `walls?pts=25,2;28,2;28,7;25,7&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=1`: four walls, all `Built`.
 24. `walls?pts=28,2;31,2;31,7;28,7&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=1`: three more, seven in all, all `Built`; the wall from (28, 2) to (28, 7) has a lower id than every wall from step 24.
-25. `opening?seg=<id of the wall from (25, 2) to (28, 2)>&type=Door&t=0.5&built=1`: a door at (26.5, 2), `Built`.
-26. `opening?seg=<id of the wall from (28, 2) to (28, 7)>&type=Door&t=0.5&built=1`: a door at (28, 4.5), `Built`.
+25. `opening?seg=<id of the wall from (25, 2) to (28, 2)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (26.5, 2), `Built`.
+26. `opening?seg=<id of the wall from (28, 2) to (28, 7)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (28, 4.5), `Built`.
 27. `colonist?at=29.5,10&name=Eve`: Eve is listed at (29.5, 10).
 28. `select?colonist=<EVE_ID>`: her panel opens.
 29. `control?action=pause`.
@@ -167,8 +167,8 @@ The same rooms drawn as one loop and a divider, which here has the higher id:
 35. Run step 22's `foundation` command in this game: `?what=construction` lists it `Built`; its `id` is FOUND_ID.
 36. `walls?pts=25,2;31,2;31,7;25,7&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=1`: four walls, all `Built`.
 37. `walls?pts=28,2;28,7&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=0`: seven walls, all `Built`; the divider splits the north and south walls at x = 28, and the divider from (28, 2) to (28, 7) has the highest id.
-38. `opening?seg=<id of the north piece from (25, 2) to (28, 2)>&type=Door&t=0.5&built=1`: a door at (26.5, 2), `Built`.
-39. `opening?seg=<id of the divider from (28, 2) to (28, 7)>&type=Door&t=0.5&built=1`: a door at (28, 4.5), `Built`.
+38. `opening?seg=<id of the north piece from (25, 2) to (28, 2)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (26.5, 2), `Built`.
+39. `opening?seg=<id of the divider from (28, 2) to (28, 7)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (28, 4.5), `Built`.
 40. Run steps 27 to 32 in this game: after step 32, Eve's `x,y` read 28 < x < 31 and 2 < y < 7, inside the second room.
 41. Right-click (29.5, 6.85), 5 cm in from the south wall's inner face: Eve walks to it and her `x,y` stop changing with y between about 6.47 and 6.59 (she stops within 0.1 m of the point where her disc clears the wall, 0.42 m from its centre line).
 
