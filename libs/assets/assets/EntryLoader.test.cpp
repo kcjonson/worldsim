@@ -683,6 +683,10 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<behavior id=\"sample\"> <lowMood> toast must be one of none, warn, crit, got \"loud\""},
 		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" toast="none">)" + targeted,
 		 "<behavior id=\"sample\"> <lowMood> tendency is missing"},
+		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" tendency="Mopes">)" + targeted,
+		 "<behavior id=\"sample\"> <lowMood> toast is missing"},
+		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" toast="none" tendency="">)" + targeted,
+		 "<behavior id=\"sample\"> <lowMood> tendency must be a name, got \"\""},
 		// A baseline shift reads an attribute's level between two points, or a trait at the tuning's one size.
 		{open + R"(<target query="q"/><effect chain="c"/><ends after="task"/><relief amount="none"/><affinity when="mood &lt; 9" trait="volatile"/></lowMood>)" + lowMood,
 		 "<behavior id=\"sample\"> <lowMood> row 1 <affinity>: unknown attribute 'when'"},
@@ -728,6 +732,8 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		{"<behavior id=\"sample\" label=\"Moping at {target}\">" + open + R"(<effect chain="mope_here"/><ends after="task"/><relief amount="none"/></lowMood>)" +
 			 mopeHere + "</behavior>",
 		 "<behavior id=\"sample\"> label names \"{target}\", which is no placeholder: this text takes none"},
+		{"<behavior id=\"sample\" label=\"Idling {where}\">" + std::string(kIdleSample) + "</behavior>",
+		 "<behavior id=\"sample\"> label names \"{where}\", which is no placeholder: this text takes none"},
 		{"<behavior id=\"sample\" label=\"Moping at {who}\">" + open + targeted + "</behavior>",
 		 "<behavior id=\"sample\"> label names \"{who}\", which is none of {target}"},
 		{"<behavior id=\"sample\" label=\"Moping at the {target}\">" + open +

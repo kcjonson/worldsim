@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace ecs {
@@ -56,6 +57,9 @@ namespace ecs {
 		double								 easedAt = 0.0;
 		/// The band mood was in at the last update, by its place in the mood config's bands, 0 the highest.
 		std::size_t band = 0;
+		/// The band his last band toast announced, and when (TimeSystem::simulationSeconds); none announced yet.
+		std::size_t toastedBand = 0;
+		double		toastedAt = -std::numeric_limits<double>::infinity();
 	};
 
 	/// A need's penalty, 0 to 1, from its value on the config's curve.

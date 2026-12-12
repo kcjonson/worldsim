@@ -116,6 +116,9 @@ namespace assets {
 		[[nodiscard]] const NeedPenaltyCurve& needPenaltyCurve() const { return penaltyCurve; }
 		/// Highest `from` first.
 		[[nodiscard]] const std::vector<MoodBand>& bands() const { return bandList; }
+		/// After a band's toast for a colonist, the game hours no other band's toast is raised for him unless he drops to a
+		/// worse band than the one announced (`<Bands quietGameHours>`), so one hovering at a band's edge is told once.
+		[[nodiscard]] float bandQuietGameHours() const { return bandQuiet; }
 		[[nodiscard]] const MoodEpisodes&		   episodes() const { return episodeTuning; }
 
 		/// What the file got wrong: each names the file, the element and the attribute.
@@ -132,6 +135,7 @@ namespace assets {
 		float					 easingPointsPerGameHour = 0.0F;
 		NeedPenaltyCurve		 penaltyCurve{};
 		std::vector<MoodBand>	 bandList{};
+		float					 bandQuiet = 0.0F;
 		MoodEpisodes			 episodeTuning{};
 		std::vector<std::string> problemList{};
 	};

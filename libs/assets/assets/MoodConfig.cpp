@@ -205,7 +205,13 @@ namespace assets {
 			.penaltyAtWarning = reader.attributeNumber(penaltyNode, "NeedPenalty", "penaltyAtWarning"),
 		};
 
-		for (const pugi::xml_node bandNode : root.child("Bands").children("Band")) {
+		const pugi::xml_node bandsNode = root.child("Bands");
+		attributesOnly(bandsNode, "Bands", {"quietGameHours"}, source, elementProblems);
+		bandQuiet = reader.attributeNumber(bandsNode, "Bands", "quietGameHours");
+		if (bandQuiet < 0.0F) {
+			reader.refuseAttribute("<Bands>", bandsNode, "quietGameHours", "0 or more");
+		}
+		for (const pugi::xml_node bandNode : bandsNode.children("Band")) {
 			attributesOnly(bandNode, "Band", {"name", "from", "toast"}, source, elementProblems);
 			MoodBand band{.name = bandNode.attribute("name").as_string(), .from = reader.attributeNumber(bandNode, "Band", "from")};
 			if (const pugi::xml_attribute toast = bandNode.attribute("toast")) {
@@ -241,6 +247,7 @@ namespace assets {
 		easingPointsPerGameHour = 0.0F;
 		penaltyCurve = {};
 		bandList.clear();
+		bandQuiet = 0.0F;
 		episodeTuning = {};
 		problemList.clear();
 	}

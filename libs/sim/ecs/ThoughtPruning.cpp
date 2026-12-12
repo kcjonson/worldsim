@@ -44,6 +44,10 @@ namespace ecs {
 			if (repeat.endedAt.has_value() && (!survivor.endedAt.has_value() || *repeat.endedAt > *survivor.endedAt)) {
 				survivor.endedAt = repeat.endedAt;
 			}
+			// Repeats are absorbed oldest first, so the newest cause given wins, as the Log shows what set off the latest.
+			if (repeat.moodCause.has_value()) {
+				survivor.moodCause = repeat.moodCause;
+			}
 			survivor.merged = true;
 		}
 

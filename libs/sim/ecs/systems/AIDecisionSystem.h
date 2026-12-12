@@ -39,6 +39,7 @@
 #include <queries/QueryEvaluator.h>
 
 #include <array>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <glm/vec2.hpp>
@@ -407,6 +408,8 @@ public:
 		NoSuchBehavior,
 		/// He is in an episode already.
 		InEpisode,
+		/// He is asleep, which no episode wakes him from.
+		Asleep,
 		/// A target was given for a behavior with no `<target>`.
 		TakesNoTarget,
 		/// Its target query finds nothing for him, or not the target given.
@@ -877,6 +880,10 @@ private:
 	/// decides at once.
 	void beginEpisode(EntityID entity, assets::EntryHandle<assets::BehaviorEntry> picked, const ChainTarget& drawn, struct Task& task, double now);
 
+	/// `name` kept for as long as the system lives, once however often it is given: an episode's target name, which its
+	/// label and the options and tasks made from it point at.
+	const std::string* keepTargetName(std::string name);
+
 	/// What `behavior`'s target query is asked with for `asker`: its claims read on the low_mood rung, his own task's
 	/// excepted.
 	[[nodiscard]] queries::QueryRequest lowMoodTargetRequest(
@@ -1217,6 +1224,8 @@ private:
 	/// The episode roll's own generator, seeded from the sim's seed: the roll, its target draws, and its pick draw only
 	/// from this, so an episode leaves every draw of the decision as it was and the same game rolls the same episodes.
 	std::mt19937 m_rollRng;
+	/// The episodes' target names (keepTargetName): a deque, so a name never moves once kept.
+	std::deque<std::string> episodeTargetNames;
 
 	/// Callback for dropping items on the ground (when chain is interrupted)
 	DropResourceCallback onDropResource = nullptr;

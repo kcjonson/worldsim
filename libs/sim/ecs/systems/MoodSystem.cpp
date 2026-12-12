@@ -56,7 +56,18 @@ namespace ecs {
 		const bool		  dropped = band > mood.band;
 		mood.band = band;
 		const assets::MoodBand& reached = config.bands()[band];
-		if (dropped && reached.toast != assets::ToastLevel::None && onBandDrop && isColonyMember(*world, colonist)) {
+		if (!dropped || reached.toast == assets::ToastLevel::None || !isColonyMember(*world, colonist)) {
+			return;
+		}
+		// One hovering at a band's edge is told once in a while; a drop past the band last announced is news at once.
+		const double moment = now();
+		const bool	 quiet = moment - mood.toastedAt < static_cast<double>(config.bandQuietGameHours()) * kSimulationSecondsPerGameHour;
+		if (quiet && band <= mood.toastedBand) {
+			return;
+		}
+		mood.toastedBand = band;
+		mood.toastedAt = moment;
+		if (onBandDrop) {
 			onBandDrop(colonist, reached);
 		}
 	}

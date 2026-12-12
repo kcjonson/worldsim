@@ -988,6 +988,8 @@ namespace world_sim {
 				return refuse("episode: \"" + behavior + "\" is no low-mood behavior #" + param(cmd, "colonist") + " has");
 			case ecs::AIDecisionSystem::EpisodeRefusal::InEpisode:
 				return refuse(who + " is in an episode");
+			case ecs::AIDecisionSystem::EpisodeRefusal::Asleep:
+				return refuse(who + " is asleep, and no episode wakes a sleeper");
 			case ecs::AIDecisionSystem::EpisodeRefusal::TakesNoTarget:
 				return refuse("episode: \"" + behavior + "\" takes no target");
 			case ecs::AIDecisionSystem::EpisodeRefusal::NoTarget:

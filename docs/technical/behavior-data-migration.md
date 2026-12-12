@@ -2315,6 +2315,14 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            then "Mood cause: Hunger"; no line with no cause), since the bar's inline text could not hold a long cause
            ("Had an accident in public") beside the band at any interface size. Mood's Data example gained `announce="soiling_a_bed" toast="warn" tendency="Soils beds"`.
            Scenario 32 holds the steps change 1 makes checkable.
+           The orchestrator's rulings on its review (2026-12-12, the owner may change them): after a band toast for a
+           colonist, no band toast for him for `<Bands quietGameHours>` (6) unless he drops to a worse band than the
+           one announced, so one hovering at a band's edge is told once (`Mood::toastedBand`, `toastedAt`); the cause
+           line shows only below Content, a content colonist's small worry being no cause; the cause stays on its own
+           line (the owner holds the question of it beside the band); a merged or repeated announcement keeps the
+           newest cause given, a repeat with none leaving the held one; the dev verb refuses a sleeper as the roll does;
+           a label's `{target}` name is read at the pick and kept on the episode (`LowMoodEpisode::targetName`), so it
+           holds for the episode whatever becomes of the target; "Soils beds" stands as the Data example's tendency.
         2. The quiet ones: Hold it together, Dawdle, Wander off alone, Oversleep, Skip hygiene, with engine work 2
            and 7 and the Log's announce block. The player newly sees a colonist in a bad mood stop work, walk off,
            sleep in, or relieve himself where he stands, each with the card badge, the marker, and a Log entry, and no

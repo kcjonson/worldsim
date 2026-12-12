@@ -176,7 +176,10 @@ namespace ecs {
 				held->typeFeeling = *typeFeeling;
 				held->line = line;
 				held->subjectName = subjectNameIndex;
-				held->moodCause = moodCauseIndex;
+				// A repeat given without a cause leaves the one the held thought has.
+				if (moodCauseIndex.has_value()) {
+					held->moodCause = moodCauseIndex;
+				}
 				held->moodEffect = moodEffect;
 				held->importance = type.importance;
 				held->lastRepeatedAt = now;

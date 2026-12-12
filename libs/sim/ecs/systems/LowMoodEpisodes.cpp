@@ -121,15 +121,6 @@ namespace ecs {
 			return target.defNameId != 0 ? ThoughtSubject::aboutKind(target.defNameId) : ThoughtSubject::aboutNothing();
 		}
 
-		/// What a label's `{target}` names of a drawn target.
-		[[nodiscard]] LabelTarget labelTargetOf(const ChainTarget& target) {
-			return {
-				.entity = target.entity,
-				.definition = target.defNameId,
-				.storedItem = target.kind == ChainTarget::Kind::StorageContainer ? target.item : 0U,
-			};
-		}
-
 	} // namespace
 
 	/// count_of for the colonist where he stands, and the facts of the target his behavior drew, as its query weighed them.
@@ -325,8 +316,13 @@ namespace ecs {
 		if (takenFromControl) {
 			releaseControl(entity);
 		}
+		// The target's name is read now, so his label holds for the episode whatever becomes of the target.
+		const std::string* targetName = behavior.lowMood->target.has_value() ? keepTargetName(lowMoodTargetName(*world, drawn)) : nullptr;
 		world->addComponent<LowMoodEpisode>(
-			entity, LowMoodEpisode{.behavior = picked, .target = drawn, .pickedAt = now, .cooldownHours = behavior.lowMood->cooldownHours}
+			entity,
+			LowMoodEpisode{
+				.behavior = picked, .target = drawn, .targetName = targetName, .pickedAt = now, .cooldownHours = behavior.lowMood->cooldownHours
+			}
 		);
 		// The announcement is the episode's entry in his Log: what he does, about whom, and what set it off.
 		if (auto* thoughts = world->tryGetSystem<ThoughtSystem>()) {
@@ -368,12 +364,15 @@ namespace ecs {
 	}
 
 	AIDecisionSystem::EpisodeRefusal AIDecisionSystem::startEpisode(EntityID colonist, std::string_view behavior, std::optional<EntityID> target) {
+		if (!world->isAlive(colonist)) {
+			return EpisodeRefusal::NotAMember;
+		}
 		const CreatureChains* creature = creatureOf(colonist);
 		auto*				  task = world->getComponent<Task>(colonist);
 		const auto*			  position = world->getComponent<Position>(colonist);
 		const auto*			  memory = world->getComponent<Memory>(colonist);
-		if (!world->isAlive(colonist) || !isColonyMember(*world, colonist) || world->getComponent<Mood>(colonist) == nullptr || task == nullptr ||
-			position == nullptr || memory == nullptr) {
+		if (!isColonyMember(*world, colonist) || world->getComponent<Mood>(colonist) == nullptr || task == nullptr || position == nullptr ||
+			memory == nullptr) {
 			return EpisodeRefusal::NotAMember;
 		}
 		if (creature == nullptr || creature->lowMood.empty() || !assets::MoodConfig::Get().loaded()) {
@@ -386,6 +385,10 @@ namespace ecs {
 		}
 		if (world->hasComponent<LowMoodEpisode>(colonist)) {
 			return EpisodeRefusal::InEpisode;
+		}
+		// As the roll never wakes a sleeper, neither does the dev verb.
+		if (const auto* action = world->getComponent<Action>(colonist); action != nullptr && action->asleep()) {
+			return EpisodeRefusal::Asleep;
 		}
 		const assets::LowMoodEntry& entry = *library->behaviors[handle.index].lowMood;
 		if (!entry.target.has_value() && target.has_value()) {
@@ -573,7 +576,7 @@ namespace ecs {
 		option.tier = m_rungs.lowMood;
 		option.reason = behavior.label.empty() ? behavior.id.c_str() : behavior.label.c_str();
 		option.lowMoodLabel = true;
-		option.labelTarget = labelTargetOf(held->target);
+		option.labelTarget = held->targetName;
 		const assets::EntryHandle<assets::ChainEntry> effect = behavior.lowMood->effect.handle;
 		offerChain(decision, {.chain = effect, .kind = ChainEntryKind::LowMood, .lowMood = held->behavior, .target = held->target}, option, effect.index, trace);
 		if (trace.options.back().status != OptionStatus::Available) {
@@ -612,7 +615,15 @@ namespace ecs {
 		}
 		const assets::BehaviorEntry& entry = library->behaviors[behavior.index];
 		const auto*					 held = world->getComponent<LowMoodEpisode>(colonist);
-		return lowMoodLabelText(*world, entry.label.empty() ? entry.id : entry.label, held != nullptr ? labelTargetOf(held->target) : LabelTarget{});
+		return lowMoodLabelText(entry.label.empty() ? entry.id : entry.label, held != nullptr ? held->targetName : nullptr);
+	}
+
+	const std::string* AIDecisionSystem::keepTargetName(std::string name) {
+		const auto kept = std::ranges::find(episodeTargetNames, name);
+		if (kept != episodeTargetNames.end()) {
+			return &*kept;
+		}
+		return &episodeTargetNames.emplace_back(std::move(name));
 	}
 
 	void AIDecisionSystem::endEpisode(EntityID colonist, const char* why, bool ranItsCourse) {

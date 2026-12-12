@@ -111,30 +111,32 @@ namespace ecs {
 
 		std::string describeBase(const World& world, const EvaluatedOption& option) {
 			if (option.lowMoodLabel) {
-				return lowMoodLabelText(world, option.reason, option.labelTarget);
+				return lowMoodLabelText(option.reason, option.labelTarget);
 			}
 			return option.taskType == TaskType::Chain ? describeChain(world, assets::AssetRegistry::Get(), option) : std::string(option.reason);
 		}
 
 	} // namespace
 
-	std::string lowMoodLabelText(const World& world, std::string_view label, const LabelTarget& target) {
+	std::string lowMoodTargetName(const World& world, const ChainTarget& target) {
+		const auto& registry = assets::AssetRegistry::Get();
+		if (target.kind == ChainTarget::Kind::StorageContainer && target.item != 0) {
+			return labelOf(registry, target.item);
+		}
+		if (const auto* colonist = world.getComponent<Colonist>(target.entity); colonist != nullptr && !colonist->name.empty()) {
+			return colonist->name;
+		}
+		return labelOf(registry, target.defNameId);
+	}
+
+	std::string lowMoodLabelText(std::string_view label, const std::string* targetName) {
 		const std::string_view placeholder = assets::kLowMoodLabelPlaceholders[0];
 		std::string			   text(label);
-		if (text.find(placeholder) == std::string::npos) {
+		if (targetName == nullptr) {
 			return text;
 		}
-		const auto& registry = assets::AssetRegistry::Get();
-		std::string name;
-		if (target.storedItem != 0) {
-			name = labelOf(registry, target.storedItem);
-		} else if (const auto* colonist = world.getComponent<Colonist>(target.entity); colonist != nullptr && !colonist->name.empty()) {
-			name = colonist->name;
-		} else if (target.definition != 0) {
-			name = labelOf(registry, target.definition);
-		}
-		for (std::size_t at = text.find(placeholder); at != std::string::npos; at = text.find(placeholder, at + name.size())) {
-			text.replace(at, placeholder.size(), name);
+		for (std::size_t at = text.find(placeholder); at != std::string::npos; at = text.find(placeholder, at + targetName->size())) {
+			text.replace(at, placeholder.size(), *targetName);
 		}
 		return text;
 	}

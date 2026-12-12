@@ -3,7 +3,12 @@
 #include "ColonistAdapter.h"
 
 #include <assets/MoodConfig.h>
+#include <ecs/ShippedConfig.test.h>
+#include <ecs/ThoughtTesting.test.h>
 #include <ecs/World.h>
+#include <ecs/components/Needs.h>
+#include <ecs/systems/ThoughtSystem.h>
+#include <ecs/systems/TimeSystem.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/StructureBlueprint.h>
@@ -48,6 +53,28 @@ namespace world_sim {
 		world.getComponent<ecs::Mood>(colonist)->value = 11.9F;
 		content = adaptColonistStatus(world, colonist);
 		EXPECT_EQ(content.colonist->moodLabel, "Collapsing");
+	}
+
+	// The header names the mood cause for a low state only: below Content it reads the need or thought, at Content none.
+	TEST_F(SelectionAdapterTest, TheMoodCauseIsNamedOnlyBelowContent) {
+		ecs::testing::TestThoughtTypes types(R"(<thought id="bottled_up" label="Bottled up" importance="normal" stacks="true"><feeling is="resigned" mood="-2" hours="24"/></thought>)");
+		ASSERT_TRUE(types.errors.empty()) << ::testing::PrintToString(types.errors);
+		world.registerSystem<ecs::TimeSystem>();
+		world.registerSystem<ecs::ThoughtSystem>(types.types, 1U);
+		const ecs::EntityID colonist = world.createEntity();
+		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Ada"});
+		world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
+		const std::size_t hunger = *ecs::testing::shippedNeeds().slotOf(ecs::NeedType::Hunger);
+		world.addComponent<ecs::Mood>(
+			colonist, ecs::Mood{.value = 40.0F, .cause = {.kind = ecs::MoodCauseKind::Need, .needSlot = static_cast<uint8_t>(hunger)}}
+		);
+
+		PanelContent content = adaptColonistStatus(world, colonist);
+		ASSERT_TRUE(content.colonist.has_value());
+		EXPECT_EQ(content.colonist->moodCause, "Hunger") << "Low names its cause";
+		world.getComponent<ecs::Mood>(colonist)->value = 80.0F;
+		content = adaptColonistStatus(world, colonist);
+		EXPECT_EQ(content.colonist->moodCause, "") << "a content colonist's small worry is no cause";
 	}
 
 	// The hold with no option is no task, but says why he stands: the info panel reads its reason and the colonist card

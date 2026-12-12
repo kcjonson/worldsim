@@ -794,8 +794,9 @@ finish.
   (`<work>`, a `<restore>` with `upTo`, or a `<consume>` with `upTo`), so the action runs until its bound.
   An open-ended action has one bound. A skill is named as the sim names it, case included.
 - An action with no effect row is time alone (a dawdle, a linger, an argument): it lasts its `seconds`,
-  changes nothing, and finishes, so a behavior that is only time spent needs no effect standing in. It takes
-  `seconds` and no `pays`; anything else is a load error.
+  changes nothing, and finishes, so a behavior that is only time spent needs no effect standing in. One with
+  no `seconds` (a `workFrom` included) is a load error, and so is one that gives `pays` or `curve`; `hands`,
+  `interruptable`, `asleep`, and `label` read as for any action.
 - `hands="free"` means the action needs free hands, and the hands rules run when its chain is selected
   ([Hands](#hands)); `hands="any"`, the default, means the creature keeps carrying.
 - `interruptable` is whether a running action yields to an option of the same or a higher rung; one
@@ -2314,14 +2315,16 @@ Every `<lowMood>` says three things of itself, each required:
 
 - `announce`, a thought type, checked at load: the thought the colonist is given at the pick, its subject
   the drawn target, with his mood cause of that moment kept on it by its words ("Hunger"), so the Log shows
-  what he did and what set it off.
+  what he did and what set it off. Announcements merged by pruning keep the newest cause one was given with.
 - `toast`, `none`, `warn`, or `crit`: the toast its act raises, by Mood's table (Toasts and alerts).
 - `tendency`: what the player reads the behavior as once it is a tendency of his ("Soils beds").
 
 The behavior's `label` may name its target with `{target}`, and only in a behavior with a `<target>`
-whose query draws things or movers, since a drawn place has no name; any other placeholder is a load
-error. A colonist reads as his name, a storage container as the item it holds, any other thing as its
-definition's label ("Soiling the Bed", "Eating the last Berries"). The card and the task line read it so.
+whose query draws things or movers, since a drawn place has no name (a goal's spots and destination are
+drawn only by work's queries); any other placeholder is a load error. A colonist reads as his name, a
+storage container as the label of the item it holds, any other thing as its definition's label ("Soiling
+the Bed", "Eating the last Berry"). The name is read once, at the pick, so the label holds for the whole
+episode whatever becomes of the target. The card and the task line read it so.
 No episode wakes a sleeper: while his action is an `asleep` one, his hourly look records his mood and
 drifts his affinities, and rolls nothing.
 

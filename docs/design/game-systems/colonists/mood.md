@@ -340,7 +340,7 @@ The sets of kinds, traits, needs, attributes, tasks, behaviors, mood causes, and
 The thoughts, the roll curve and personality's shift of it, relief sizes, the mood rate, and the affinity rates are config. A low-mood behavior is a behavior under `assets/config/behaviors/` that holds a `<lowMood>` entry, with its query and chain beside it, and its duration and cooldown are in that entry:
 
 ```xml
-<behavior id="soil_bed" label="Soiling a bed">
+<behavior id="soil_bed" label="Soiling the {target}">
   <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="72" announce="soiling_a_bed" toast="warn" tendency="Soils beds">
     <target query="bed_to_soil"/>
     <weight when="dislikes(owner(target))" multiply="4"/>
@@ -369,7 +369,7 @@ The thoughts, the roll curve and personality's shift of it, relief sizes, the mo
 </behavior>
 ```
 
-A behavior that acts on something names it with `<target>`, a query that picks the target from what the colonist knows; the behavior takes part in the roll once, with the weights evaluated against that target. A behavior with no target uses `<requires>`. A behavior that leaves out both `rampStart` and `rampFull` is full at every mood, the tables' "any". Its `label` may name its target with `{target}` ("Arguing with {target}"). Every `<lowMood>` names an `announce` thought type, the thought the colonist is given when the behavior is picked, which is its entry in the Log with the mood cause beside it; the example gains its `announce` with the loader that reads it.
+A behavior that acts on something names it with `<target>`, a query that picks the target from what the colonist knows; the behavior takes part in the roll once, with the weights evaluated against that target. A behavior with no target uses `<requires>`. A behavior that leaves out both `rampStart` and `rampFull` is full at every mood, the tables' "any". Its `label` may name its target with `{target}` ("Arguing with {target}", the example's "Soiling the {target}"). Every `<lowMood>` names an `announce` thought type, the thought the colonist is given when the behavior is picked, which is its entry in the Log with the mood cause beside it (the example's is `soiling_a_bed`); its `toast`, the toast its act raises by the table above; and its `tendency`, the name the player reads once it is a tendency ("Soils beds").
 
 `cooldownHours` is the behavior's own cooldown, the game hours after it ends before the colonist can have another episode, and an `<ends hours>` duration is counted from when the act begins. Each `<ends>` row is one way the run stops, and the first to come stops it: `after="task"`, the chain's last step; `hours`, the duration; `when`, a condition asked of the colonist, such as `any_need_urgent` for "an urgent need". A `<relief>` names the thought type that gives the relief its words; the relief table gives its size and how long it lasts.
 

@@ -153,7 +153,7 @@ namespace world_sim {
 		DevRefusal devLeaveColony(const app::DevRequest& cmd);
 		// episode?colonist=<id>&behavior=<full id>[&target=<id>]: starts that low-mood behavior as his episode whatever its
 		// requirements, his roll, and his cooldown (AIDecisionSystem::startEpisode). Refused when no low-mood behavior is
-		// loaded, for one he does not include, while he is in an episode, for a target given to a behavior with none, and
+		// loaded, for one he does not include, while he is in an episode or asleep, for a target given to a behavior with none, and
 		// when its target query finds nothing for him (or not the target given).
 		DevRefusal devEpisode(const app::DevRequest& cmd);
 		// order?colonist=<id>&order=<order id>&at=x,y: gives him the player's order on the ground at `at`, where he stands

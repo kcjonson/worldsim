@@ -1775,6 +1775,35 @@ namespace ecs::test {
 		ASSERT_TRUE(label.has_value());
 		EXPECT_EQ(*label, "Brooding by the Berry") << "his card names the food the storage container holds";
 		EXPECT_EQ(world->getComponent<Task>(low)->reason, "Brooding by the Berry") << "and so does his task line";
+
+		world.reset();
+	}
+
+	// A colonist drawn as the target is named in the label as the pick found him, and stays named if he dies mid-episode.
+	TEST_F(LowMoodTest, ATargetWhoDiesMidEpisodeKeepsHisNameInTheLabel) {
+		useEpisodes(1.0F);
+		load({{"glare", R"(<behavior id="glare" label="Glaring at {target}"><lowMood )" + kSpoken + R"( base="10" cooldownHours="4"><target query="someone"/>
+  <effect chain="glare_at"/><ends after="task"/><relief amount="none"/></lowMood>
+  <chain id="glare_at"><go to="target"/><do action="brood"/></chain>
+  <query id="someone" pick="weighted"><from kind="colonist"/><exclude fact="distance" above="20"/></query></behavior>)"}});
+		const EntityID low = colonist(0.0F);
+		const EntityID rin = colonist(80.0F, {6.0F, 0.0F});
+		world->addComponent<Colonist>(rin, Colonist{.name = "Rin"});
+		world->getComponent<Appearance>(rin)->defName = std::string(kHumanDefinition);
+		const uint32_t human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
+		world->getComponent<Memory>(low)->rememberDynamicEntity(rin, human, {6.0F, 0.0F}, time->simulationSeconds());
+		world->update(0.016F);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/glare", rin), AIDecisionSystem::EpisodeRefusal::None);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/glare_at"));
+		std::optional<std::string> label = world->getSystem<AIDecisionSystem>().lowMoodLabelOf(low, *world->getComponent<Task>(low));
+		ASSERT_TRUE(label.has_value());
+		EXPECT_EQ(*label, "Glaring at Rin");
+
+		world->destroyEntity(rin);
+		label = world->getSystem<AIDecisionSystem>().lowMoodLabelOf(low, *world->getComponent<Task>(low));
+		ASSERT_TRUE(label.has_value());
+		EXPECT_EQ(*label, "Glaring at Rin") << "read at the pick, not looked up again";
 		world.reset();
 	}
 
@@ -1782,10 +1811,18 @@ namespace ecs::test {
 	TEST_F(LowMoodTest, ALabelNamesAColonistByNameAndAThingByItsLabel) {
 		const EntityID rin = world->createEntity();
 		world->addComponent<Colonist>(rin, Colonist{.name = "Rin"});
-		EXPECT_EQ(lowMoodLabelText(*world, "Venting to {target}", {.entity = rin}), "Venting to Rin");
-		const uint32_t berry = assets::AssetRegistry::Get().getDefNameId("Berry");
-		EXPECT_EQ(lowMoodLabelText(*world, "Eyeing the {target}", {.definition = berry}), "Eyeing the Berry");
-		EXPECT_EQ(lowMoodLabelText(*world, "Moping", {}), "Moping");
+		ChainTarget mover;
+		mover.kind = ChainTarget::Kind::Mover;
+		mover.entity = rin;
+		mover.defNameId = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
+		EXPECT_EQ(lowMoodTargetName(*world, mover), "Rin");
+		ChainTarget thing;
+		thing.kind = ChainTarget::Kind::Thing;
+		thing.defNameId = assets::AssetRegistry::Get().getDefNameId("Berry");
+		EXPECT_EQ(lowMoodTargetName(*world, thing), "Berry");
+		const std::string rinName = "Rin";
+		EXPECT_EQ(lowMoodLabelText("Venting to {target}", &rinName), "Venting to Rin");
+		EXPECT_EQ(lowMoodLabelText("Moping", nullptr), "Moping");
 		world.reset();
 	}
 
@@ -1812,6 +1849,13 @@ namespace ecs::test {
 		EXPECT_EQ(decisions->startEpisode(content, "test/sulk", std::nullopt), AIDecisionSystem::EpisodeRefusal::NoSuchBehavior);
 		EXPECT_EQ(decisions->startEpisode(content, "test/hold", content), AIDecisionSystem::EpisodeRefusal::TakesNoTarget);
 		EXPECT_EQ(decisions->startEpisode(content, "test/by_store", std::nullopt), AIDecisionSystem::EpisodeRefusal::NoTarget) << "no store he knows";
+		const EntityID gone = colonist(80.0F, {-10.0F, 0.0F});
+		world->destroyEntity(gone);
+		EXPECT_EQ(decisions->startEpisode(gone, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::NotAMember) << "a dead colonist";
+		*world->getComponent<Action>(content) = Action::fromEntry(ActionType::Chain, actions.actions.of(loaded.library.findAction("doze")));
+		EXPECT_EQ(decisions->startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::Asleep)
+			<< "no episode wakes a sleeper";
+		*world->getComponent<Action>(content) = Action{};
 
 		ASSERT_EQ(decisions->startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::None)
 			<< "content, in his cooldown, and its requirement false";
