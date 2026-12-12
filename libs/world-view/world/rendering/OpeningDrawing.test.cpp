@@ -1,6 +1,7 @@
 // The one opening drawer (walls-with-height 7.4): a door's leaf, jambs, and seam, a window's frame, glass, and
-// mullions, line widths given in screen pixels at the density they are drawn at, and every edge a ramp of alpha a pixel
-// wide there (7.9). Each part is found by its colour, so the style here gives every part a colour of its own.
+// mullions, line widths given in screen pixels at the density they are drawn at, and every edge that is not under the
+// outline a ramp of alpha a pixel wide there (7.9). Each part is found by its colour, so the style here gives every
+// part a colour of its own.
 
 #include "world/rendering/OpeningDrawing.h"
 
@@ -218,6 +219,16 @@ namespace {
 		EXPECT_NEAR(jambs[0].edges.maxX, 0.09F, kTolerance);
 		EXPECT_NEAR(jambs[0].edges.minY, 0.0F, kTolerance);
 		EXPECT_NEAR(jambs[0].edges.maxY, kThicknessMeters, kTolerance);
+		// A jamb is cut hard on the footprint's edge on three sides, under the outline as the leaf is, and nothing of it
+		// lies outside the footprint; only its edge over the leaf is a ramp.
+		for (const std::size_t end : {std::size_t{0}, std::size_t{2}}) {
+			EXPECT_NEAR(jambs[end].whole.minY, 0.0F, kTolerance);
+			EXPECT_NEAR(jambs[end].whole.maxY, kThicknessMeters, kTolerance);
+		}
+		EXPECT_NEAR(jambs[0].whole.minX, 0.0F, kTolerance);
+		EXPECT_NEAR(jambs[0].whole.maxX, 0.09F - kPixel / 2.0F, kTolerance);
+		EXPECT_NEAR(jambs[2].whole.minX, 0.81F + kPixel / 2.0F, kTolerance);
+		EXPECT_NEAR(jambs[2].whole.maxX, 0.9F, kTolerance);
 		const Bounds& seam = jambs[1].edges;
 		EXPECT_NEAR((seam.minX + seam.maxX) / 2.0F, 0.45F, kTolerance);
 		EXPECT_NEAR(seam.minY, 0.0F, kTolerance);

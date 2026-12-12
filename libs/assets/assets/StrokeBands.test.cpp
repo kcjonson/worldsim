@@ -2,8 +2,10 @@
 
 #include "assets/StrokeBands.h"
 
+#include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -36,16 +38,35 @@ namespace {
 		return ((second.x - first.x) * (third.y - first.y) - (second.y - first.y) * (third.x - first.x)) * 0.5;
 	}
 
-	// The area inside a ring of the mesh's vertices: every `stride`th from `first`.
-	double ringArea(const renderer::TessellatedMesh& mesh, std::size_t first, std::size_t stride) {
+	// The area inside a ring of the mesh's first `count` vertices: every `stride`th from `first`.
+	double ringArea(const renderer::TessellatedMesh& mesh, std::size_t first, std::size_t stride, std::size_t count) {
 		double doubled = 0.0;
-		for (std::size_t index = first; index < mesh.vertices.size(); index += stride) {
-			const std::size_t next = index + stride < mesh.vertices.size() ? index + stride : first;
+		for (std::size_t index = first; index < count; index += stride) {
+			const std::size_t next = index + stride < count ? index + stride : first;
 			const glm::dvec2  from = mesh.vertices[index];
 			const glm::dvec2  to = mesh.vertices[next];
 			doubled += from.x * to.y - to.x * from.y;
 		}
 		return std::abs(doubled) * 0.5;
+	}
+
+	// What a stroke's triangles cover: their areas summed, how many turn each way, and the least of them.
+	struct Drawn {
+		double		covered = 0.0;
+		std::size_t turnedLeft = 0;
+		std::size_t turnedRight = 0;
+		double		least = 1.0e9;
+	};
+
+	Drawn drawnOf(const renderer::TessellatedMesh& mesh) {
+		Drawn drawn;
+		for (std::size_t corner = 0; corner < mesh.indices.size(); corner += 3) {
+			const double area = signedArea(mesh, corner);
+			drawn.covered += std::abs(area);
+			drawn.least = std::min(drawn.least, std::abs(area));
+			++(area > 0.0 ? drawn.turnedLeft : drawn.turnedRight);
+		}
+		return drawn;
 	}
 
 	TEST(StrokeBands, AProfileSumsToItsBandsWidth) {
@@ -87,10 +108,15 @@ namespace {
 		EXPECT_FLOAT_EQ(hardNear.lines[0].coverage, 1.0F);
 		EXPECT_FLOAT_EQ(hardNear.lines[2].offset, 2.5F);
 		EXPECT_NEAR(summed(hardNear), 2.0F, kTolerance);
+		// Under half a feather wide it has no whole part, and starts as far down as keeps the sum.
 		const FeatherProfile hardThin = featherProfile(0.0F, 0.25F, kFeather, false);
 		ASSERT_EQ(hardThin.count, 2U);
-		EXPECT_FLOAT_EQ(hardThin.lines[0].coverage, 0.75F);
+		EXPECT_FLOAT_EQ(hardThin.lines[0].coverage, 2.0F / 3.0F);
 		EXPECT_FLOAT_EQ(hardThin.lines[1].offset, 0.75F);
+		for (const float width : {0.02F, 0.25F, 0.49F, 0.5F, 0.51F, 1.0F, 3.0F}) {
+			EXPECT_NEAR(summed(featherProfile(0.0F, width, kFeather, false)), width, kTolerance) << width;
+			EXPECT_NEAR(summed(featherProfile(0.0F, width, kFeather)), width, kTolerance) << width;
+		}
 
 		// No feather is the hard band.
 		const FeatherProfile hard = featherProfile(-1.0F, 1.0F, 0.0F);
@@ -113,6 +139,11 @@ namespace {
 			ASSERT_EQ(mesh.vertices.size(), ring.size() * lines) << width;
 			ASSERT_EQ(mesh.colors.size(), mesh.vertices.size());
 			ASSERT_EQ(mesh.indices.size(), ring.size() * (lines - 1) * 6);
+			// Each line of vertices has its line's coverage of the stroke's alpha.
+			const FeatherProfile profile = featherProfile(-width * 0.5F, width * 0.5F, kFeather);
+			for (std::size_t vertex = 0; vertex < mesh.vertices.size(); ++vertex) {
+				EXPECT_FLOAT_EQ(mesh.colors[vertex].a, color.a * profile.lines[vertex % lines].coverage) << width << " vertex " << vertex;
+			}
 
 			std::map<std::pair<std::uint16_t, std::uint16_t>, int> uses;
 			double												   covered = 0.0;
@@ -128,8 +159,12 @@ namespace {
 				turned += area > 0.0 ? 1 : -1;
 			}
 			EXPECT_EQ(static_cast<std::size_t>(std::abs(turned)), mesh.indices.size() / 3) << width << ": a triangle is turned over";
-			EXPECT_NEAR(covered, std::abs(ringArea(mesh, 0, lines) - ringArea(mesh, lines - 1, lines)), 1.0e-5)
-				<< width << ": drawn twice somewhere";
+			EXPECT_NEAR(
+				covered,
+				std::abs(ringArea(mesh, 0, lines, mesh.vertices.size()) - ringArea(mesh, lines - 1, lines, mesh.vertices.size())),
+				1.0e-5
+			) << width
+			  << ": drawn twice somewhere";
 			for (const auto& [edge, count] : uses) {
 				if (count == 1) {
 					EXPECT_FLOAT_EQ(mesh.colors[edge.first].a, 0.0F) << width;
@@ -157,6 +192,93 @@ namespace {
 				EXPECT_LE(glm::distance(mesh.vertices[point * 4 + line], spike[point]), kFeatherMitreLimit * 0.15F + kTolerance);
 			}
 		}
+	}
+
+	// An edge shorter than its two mitres reach along it would turn a line of the stroke back on itself, and its
+	// triangles over. Three rings where that happens, and no triangle is turned over in any.
+	TEST(StrokeBands, AShortEdgeOrANarrowRingTurnsNothingOver) {
+		const Foundation::Color color{0.2F, 0.4F, 0.6F, 0.8F};
+
+		// A chamfer 0.07 long across the corner of a square, under a stroke 0.3 wide: the chamfer has gone from the
+		// stroke's two inner lines, 0.1 and 0.2 in, so its neighbours' lines meet each other, at (3.9, 3.9) and
+		// (3.8, 3.8). The band between the outermost and innermost lines is drawn once.
+		{
+			const std::vector<glm::vec2> chamfered{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 3.95F}, {3.95F, 4.0F}, {0.0F, 4.0F}};
+			renderer::TessellatedMesh	 mesh;
+			appendFeatheredClosedStroke(chamfered, color, 0.3F, 0.1F, mesh);
+			ASSERT_EQ(mesh.vertices.size(), chamfered.size() * 4);
+			const Drawn drawn = drawnOf(mesh);
+			EXPECT_TRUE(drawn.turnedLeft == 0 || drawn.turnedRight == 0) << drawn.turnedLeft << " and " << drawn.turnedRight;
+			EXPECT_GT(drawn.least, 1.0e-7);
+			EXPECT_NEAR(drawn.covered, std::abs(ringArea(mesh, 0, 4, 20) - ringArea(mesh, 3, 4, 20)), 1.0e-4);
+			for (const std::size_t point : {std::size_t{2}, std::size_t{3}}) {
+				EXPECT_NEAR(glm::distance(mesh.vertices[point * 4 + 2], glm::vec2{3.9F, 3.9F}), 0.0F, 1.0e-4F);
+				EXPECT_FLOAT_EQ(mesh.colors[point * 4 + 2].a, color.a);
+				EXPECT_NEAR(glm::distance(mesh.vertices[point * 4 + 3], glm::vec2{3.8F, 3.8F}), 0.0F, 1.0e-4F);
+				EXPECT_FLOAT_EQ(mesh.colors[point * 4 + 3].a, 0.0F);
+			}
+		}
+
+		// A ring narrower than its stroke, 0.05 across under 0.2: the stroke's whole part meets itself from the two long
+		// sides, so it is drawn once, to the ring's centre line, and everything inside the ring is whole. The triangles
+		// cover the outermost line's rectangle exactly once.
+		{
+			const std::vector<glm::vec2> sliver{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 0.05F}, {0.0F, 0.05F}};
+			renderer::TessellatedMesh	 mesh;
+			appendFeatheredClosedStroke(sliver, color, 0.2F, 0.1F, mesh);
+			ASSERT_EQ(mesh.vertices.size(), sliver.size() * 4);
+			const Drawn drawn = drawnOf(mesh);
+			EXPECT_TRUE(drawn.turnedLeft == 0 || drawn.turnedRight == 0) << drawn.turnedLeft << " and " << drawn.turnedRight;
+			EXPECT_GT(drawn.least, 1.0e-7);
+			EXPECT_NEAR(drawn.covered, 4.3 * 0.35, 1.0e-4);
+			for (const std::uint16_t index : mesh.indices) {
+				const glm::vec2 vertex = mesh.vertices[index];
+				if (vertex.y > 0.001F && vertex.y < 0.049F) {
+					EXPECT_NEAR(vertex.y, 0.025F, 1.0e-5F);
+					EXPECT_FLOAT_EQ(mesh.colors[index].a, color.a);
+				}
+			}
+		}
+
+		// A ring wider than its stroke and narrower than the stroke and a feather: a Light wall's cap at 24 px a metre,
+		// 0.066 across under a stroke and a feather of a pixel each. Only the ramps reach each other. Along the two
+		// long sides they cross, a feather in from each as on any wall, which is two sides' coverage adding up; across
+		// each short end the ramp is a triangle to where the end's mitres meet, half the cap in, with the coverage the
+		// ramp has there.
+		{
+			constexpr float				 kPixel = 1.0F / 24.0F;
+			const std::vector<glm::vec2> cap{{0.0F, 0.0F}, {3.0F, 0.0F}, {3.0F, 0.066F}, {0.0F, 0.066F}};
+			renderer::TessellatedMesh	 mesh;
+			appendFeatheredClosedStroke(cap, color, kPixel, kPixel, mesh);
+			ASSERT_EQ(mesh.vertices.size(), cap.size() * 3 + 2);
+			EXPECT_EQ(mesh.indices.size(), (2U * 4U + 2U * 3U) * 3U);
+			const Drawn drawn = drawnOf(mesh);
+			EXPECT_TRUE(drawn.turnedLeft == 0 || drawn.turnedRight == 0) << drawn.turnedLeft << " and " << drawn.turnedRight;
+			EXPECT_GT(drawn.least, 1.0e-7);
+			EXPECT_NEAR(glm::distance(mesh.vertices[2], glm::vec2{kPixel, kPixel}), 0.0F, 1.0e-5F);
+			EXPECT_NEAR(glm::distance(mesh.vertices[2 * 3 + 2], glm::vec2{3.0F - kPixel, 0.066F - kPixel}), 0.0F, 1.0e-5F);
+			for (const std::size_t apex : {std::size_t{12}, std::size_t{13}}) {
+				EXPECT_NEAR(std::min(mesh.vertices[apex].x, 3.0F - mesh.vertices[apex].x), 0.033F, 1.0e-5F);
+				EXPECT_NEAR(mesh.vertices[apex].y, 0.033F, 1.0e-5F);
+				EXPECT_NEAR(mesh.colors[apex].a, color.a * (1.0F - 0.033F / kPixel), 1.0e-4F);
+			}
+		}
+	}
+
+	// A band against an edge something else draws: hard on that edge and at its two ends, its far edge a ramp.
+	TEST(StrokeBands, ASideBandRampsOnItsFarEdgeOnly) {
+		renderer::TessellatedMesh mesh;
+		appendFeatheredSideBand({1.0F, 1.0F}, {0.0F, 2.0F}, {0.5F, 0.0F}, {1.0F, 0.0F, 0.0F, 0.5F}, 0.2F, mesh);
+		ASSERT_EQ(mesh.vertices.size(), 6U);
+		ASSERT_EQ(mesh.indices.size(), 12U);
+		for (std::size_t index = 0; index < mesh.vertices.size(); ++index) {
+			const glm::vec2 vertex = mesh.vertices[index];
+			EXPECT_TRUE(vertex.y == 1.0F || vertex.y == 3.0F);
+			EXPECT_GE(vertex.x, 1.0F);
+			EXPECT_FLOAT_EQ(mesh.colors[index].a, vertex.x > 1.5F ? 0.0F : 0.5F) << vertex.x;
+		}
+		EXPECT_FLOAT_EQ(mesh.vertices[1].x, 1.4F);
+		EXPECT_FLOAT_EQ(mesh.vertices[2].x, 1.6F);
 	}
 
 	// A rectangle feathered on all four edges: whole from half a feather inside, clear half a feather outside, the

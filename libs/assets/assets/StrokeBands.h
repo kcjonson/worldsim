@@ -36,7 +36,8 @@ namespace assets {
 	/// band's coverage of a window `feather` wide, so a transect across it sums to the band's width whatever the
 	/// feather. A band at least a feather wide is full between its ramps; a narrower one peaks at its width over the
 	/// feather. With `featherNear` false the near edge is hard (it lies on an edge something else draws) and the profile
-	/// starts on it. No feather gives the hard band.
+	/// starts on it, whole there, or for a band under half a feather wide as far down as keeps that sum. No feather
+	/// gives the hard band.
 	[[nodiscard]] FeatherProfile featherProfile(float nearOffset, float farOffset, float feather, bool featherNear = true);
 
 	/// How far a feathered stroke's mitred point may lie from its ring point, in offsets: salal's feather ring's limit.
@@ -47,6 +48,13 @@ namespace assets {
 	/// its ring point and mitred there (no further out than kFeatherMitreLimit offsets), so nothing is drawn twice at a
 	/// join. Each vertex takes `color` with its alpha times the line's coverage; `out` is given a colour a
 	/// vertex. A ring of fewer than three distinct points draws nothing.
+	///
+	/// An edge shorter than its two mitres reach along it would turn a line back on itself. Where the edge's two
+	/// neighbours' lines meet instead, the line's two ends go there. Where they do not (the ring's two sides run
+	/// against each other, a ring narrower than the stroke reaches), a whole line's ends go where the mitres meet, so
+	/// the band's whole part is drawn once however narrow the ring; a ramp's line is left to the neighbours, whose
+	/// ramps cross as two sides' coverage adding up, and the short edge's own ramp is a triangle to where the mitres
+	/// meet. No triangle is turned over.
 	void appendFeatheredClosedStroke(
 		std::span<const glm::vec2> ring,
 		Foundation::Color		   color,
@@ -62,6 +70,18 @@ namespace assets {
 		glm::vec2				   end,
 		Foundation::Color		   color,
 		float					   width,
+		float					   feather,
+		renderer::TessellatedMesh& out
+	);
+
+	/// Appends the band from `corner` along `along`, as wide as `across` is long (at right angles): cut hard on the
+	/// line it starts from and square at its two ends, its far edge feathered. For a part lying against edges something
+	/// else draws.
+	void appendFeatheredSideBand(
+		glm::vec2				   corner,
+		glm::vec2				   along,
+		glm::vec2				   across,
+		Foundation::Color		   color,
 		float					   feather,
 		renderer::TessellatedMesh& out
 	);

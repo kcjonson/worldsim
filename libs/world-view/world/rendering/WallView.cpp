@@ -585,33 +585,38 @@ namespace worldview {
 						const glm::dvec2 along = toDouble(loop.capTo[edge]) - toDouble(loop.capFrom[edge]);
 						strip.inward = glm::normalize(glm::dvec2{-along.y, along.x});
 						strip.edge = glm::dvec2(onScreen(toDouble(loop.capFrom[edge]), build.shape.origin, liftMeters));
+						// The band's strips, decided before any is drawn, so an edge's band is drawn whole or not at all.
+						std::vector<std::vector<glm::dvec2>> strips;
 						for (std::size_t line = 0; line + 1 < profile.count; ++line) {
-							strip.outer = profile.lines[line];
-							strip.inner = profile.lines[line + 1];
-							const std::array<glm::dvec2, 4> corners{
-								end(strip.outer.offset, previous, true),
-								end(strip.outer.offset, next, false),
-								end(strip.inner.offset, next, false),
-								end(strip.inner.offset, previous, true)
+							const float				outerOffset = profile.lines[line].offset;
+							const float				innerOffset = profile.lines[line + 1].offset;
+							std::vector<glm::dvec2> corners{
+								end(outerOffset, previous, true), end(outerOffset, next, false), end(innerOffset, next, false), end(innerOffset, previous, true)
 							};
 							// A line the two ends' mitres cross before they reach it ends the band, at a join as at a free end
-							// (section 7.3): nothing is drawn past the outer line, and short of the inner one the strip stops
-							// at the mitres' meeting point, a triangle. Either way the piece is convex.
+							// (section 7.3): nothing lies past the outer line, and short of the inner one the strip stops at
+							// the mitres' meeting point, a triangle. Either way the piece is convex.
 							if (glm::dot(corners[1] - corners[0], along) <= 0.0) {
 								break;
 							}
-							piece.assign(corners.begin(), corners.end());
 							if (glm::dot(corners[2] - corners[3], along) < 0.0) {
 								const std::optional<glm::dvec2> apex = meet(corners[0], corners[3] - corners[0], corners[1], corners[2] - corners[1]);
 								if (!apex.has_value()) {
+									strips.clear();
 									break;
 								}
-								piece = {corners[0], corners[1], *apex};
+								corners = {corners[0], corners[1], *apex};
 							}
 							// On the screen at whole millimetres, as the cap's corners are.
-							for (glm::dvec2& corner : piece) {
+							for (glm::dvec2& corner : corners) {
 								corner = glm::dvec2(onScreen({std::round(corner.x), std::round(corner.y)}, build.shape.origin, liftMeters));
 							}
+							strips.push_back(std::move(corners));
+						}
+						for (std::size_t line = 0; line < strips.size(); ++line) {
+							strip.outer = profile.lines[line];
+							strip.inner = profile.lines[line + 1];
+							piece = strips[line];
 							drawPiece();
 						}
 					}
@@ -888,7 +893,8 @@ namespace worldview {
 	}
 
 	float wallStrokeReachMeters(const assets::ViewConfig& config, float pixelsPerMeter) {
-		const float width = std::max(config.outlineWidthMeters, config.walls.strokeMinimumPixels / pixelsPerMeter);
+		const float width =
+			std::max({config.outlineWidthMeters, config.outlineTopWidthMeters, config.walls.strokeMinimumPixels / pixelsPerMeter});
 		return assets::kFeatherMitreLimit * (width + 1.0F / pixelsPerMeter) * 0.5F;
 	}
 
