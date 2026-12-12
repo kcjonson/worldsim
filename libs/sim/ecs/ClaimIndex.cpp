@@ -52,6 +52,14 @@ namespace ecs {
 		return std::tie(a.tier, a.claimSeq, a.instanceId) < std::tie(b.tier, b.claimSeq, b.instanceId);
 	}
 
+	bool bumpable(const World& world, const ClaimHolder& holder, uint8_t rung) {
+		if (holder.tier <= rung) {
+			return false;
+		}
+		const Task* task = world.getComponent<Task>(holder.colonist);
+		return task != nullptr && task->instanceId == holder.instanceId && task->state != TaskState::Arrived;
+	}
+
 	void ClaimIndex::clearAll() {
 		entries.clear();
 		groups.clear();
