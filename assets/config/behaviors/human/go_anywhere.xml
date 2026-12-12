@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/go_anywhere: Skip hygiene / go anywhere. See /docs/design/game-systems/colonists/mood.md (Spite). He relieves
+     himself where he stands, leaving a bio pile. -->
+<behavior id="go_anywhere" label="Going wherever">
+  <!-- Ramp 40 / 30, base 4, cooldown 6 h. -->
+  <lowMood rampStart="40" rampFull="30" base="4" cooldownHours="6" announce="went_wherever" tendency="Goes wherever" toast="none">
+    <!-- Something to relieve, or the act would leave a pile from nothing. -->
+    <requires when="need(bladder) &lt; 80 or need(digestion) &lt; 80"/>
+    <!-- No latrine x2. -->
+    <weight when="count_of(human/latrine_known) &lt; 1" multiply="2"/>
+    <!-- The behavior matches the mood cause x2. -->
+    <weight when="mood_cause is bladder or mood_cause is digestion" multiply="2"/>
+    <effect chain="go_here"/>
+    <!-- Ends when done. -->
+    <ends after="task"/>
+    <relief amount="none"/>
+  </lowMood>
+
+  <chain id="go_here">
+    <do action="human/relieve_both"/>
+  </chain>
+
+  <query id="latrine_known">
+    <from capability="toilet"/>
+  </query>
+</behavior>

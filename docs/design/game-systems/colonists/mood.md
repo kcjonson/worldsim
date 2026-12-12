@@ -51,7 +51,7 @@ Bands name a range for the player. They gate nothing; the curves below do the wo
 
 1. **Roll.** Each game hour a colonist below his roll line (mood 45 before personality moves it) may roll, with a chance that rises steeply as mood falls. A colonist the player is directly controlling rolls too, and an episode takes him from the player: direct control ends and he does the behavior.
 2. **Pick.** Every behavior the situation allows takes part, weighted. One is picked. Often it is Hold it together and nothing visible happens.
-3. **Act.** The behavior becomes what the colonist is doing, on the `low_mood` rung of the ladder. It outranks work, ordinary and urgent needs, and the player's orders: a colonist in an episode cannot be drafted, directed, or taken under direct control until it ends, and an order or an attempt to take control is refused with a toast under his name, "Needs a moment before taking orders". A critical need interrupts it. It may take the thing it is for from another colonist who is only on his way to it, and that colonist does something else; nothing else in the game takes a thing someone is heading for ([Task claims](../../../technical/task-claims.md#bumping)).
+3. **Act.** The behavior becomes what the colonist is doing, on the `low_mood` rung of the ladder. It outranks work, ordinary and urgent needs, and the player's orders: a colonist in an episode cannot be drafted, directed, or taken under direct control until it ends, and an order or an attempt to take control is refused with a toast under his name, "Needs a moment before taking orders". A critical need interrupts it. A behavior that only gives a thought (Hold it together) is given and over at once: he goes on with what he was doing, and one the player is directly controlling stays his. It may take the thing it is for from another colonist who is only on his way to it, and that colonist does something else; nothing else in the game takes a thing someone is heading for ([Task claims](../../../technical/task-claims.md#bumping)).
 4. **End.** The behavior stops when its duration is up or on the first of its own end conditions, whichever comes first.
 5. **Relief.** If the behavior ran its course and gives relief, the colonist gets a positive thought.
 6. **Develop.** The behavior's affinity rises for that colonist, and the behavior's own cooldown begins before the next roll.
@@ -199,7 +199,7 @@ A colonist in an episode is seen doing it: walking off, arguing face to face, si
 
 ### Info panel
 
-- **Header.** The mood meter, with the band name and the mood cause beside it ("Low · crowded"). During an episode or a refusal state, the current-task line shows it ("Arguing with Rin", "Refusing work").
+- **Header.** The mood meter with its band name ("34% Low"), and under it, on its own line, the mood cause ("Mood cause: Crowded"). During an episode or a refusal state, the current-task line shows it ("Arguing with Rin", "Refusing work").
 - **Needs tab.** A mood block above the needs: the meter, then the top three contributors with their amounts.
 - **Log tab.** Episodes and state changes are log entries, with the picked behavior and what set it off.
 
@@ -478,6 +478,7 @@ Kevin, 2026-12-12, on the stage 3 design:
 4. Vent ends with its relief when the listener walks out of earshot.
 5. Poses and other animations for the behaviors are work of their own; a colonist in an episode is told apart by his task line, the badge on his card, and the marker over his head.
 6. A walk to the target that finds no way ends the episode with no relief.
+7. The mood cause shows on its own line under the mood meter ("Mood cause: Hunger") rather than beside the band, so a long cause ("Had an accident in public") fits at every interface size. A layout choice Kevin may revisit.
 
 ## Addendum: superseded content
 

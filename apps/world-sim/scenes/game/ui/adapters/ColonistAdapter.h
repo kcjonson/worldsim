@@ -37,6 +37,9 @@ struct ColonistData {
 	// True when the colonist is under direct player control (drives the roster tile's
 	// controlled-state styling so the player can spot the driven colonist in the list).
 	bool playerControlled = false;
+
+	// True while the colonist holds a mood episode, from its pick until it ends: the roster tile's "Low mood" badge.
+	bool inEpisode = false;
 };
 
 /// A colonist's current activity: a concise label and the running action's progress.

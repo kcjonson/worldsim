@@ -113,6 +113,11 @@ namespace ecs {
 			return static_cast<double>(entry.ramp->start - mood) / static_cast<double>(entry.ramp->start - entry.ramp->full);
 		}
 
+		/// Every step of `chain` gives a thought.
+		[[nodiscard]] bool onlyThinks(const assets::ChainEntry& chain) {
+			return std::ranges::all_of(chain.steps, [](const assets::ChainStep& step) { return std::holds_alternative<assets::ThinkStep>(step.step); });
+		}
+
 		/// What a thought about a drawn target is about: the entity it is, else its kind of thing, else nothing.
 		[[nodiscard]] ThoughtSubject subjectOf(const ChainTarget& target) {
 			if (target.entity != kInvalidEntity) {
@@ -311,8 +316,12 @@ namespace ecs {
 			tendencies->inARow = tendencies->lastPicked == picked ? tendencies->inARow + 1 : 1;
 			tendencies->lastPicked = picked;
 		}
+		// An episode whose chain only gives thoughts changes nothing in the world, so it never takes him off what he is
+		// doing: no work suspended, no sleep woken, no control taken, for a thought.
+		const assets::EntryHandle<assets::ChainEntry> effect = behavior.lowMood->effect.handle;
+		const bool									  thoughtsOnly = onlyThinks(library->chains[effect.index]);
 		// An episode takes him from the player, by the release the player's own uses, before it is held.
-		const bool takenFromControl = world->hasComponent<PlayerControlled>(entity);
+		const bool takenFromControl = !thoughtsOnly && world->hasComponent<PlayerControlled>(entity);
 		if (takenFromControl) {
 			releaseControl(entity);
 		}
@@ -342,8 +351,15 @@ namespace ecs {
 				});
 			}
 		}
-		requestDecision(task);
 		LOG_INFO(Engine, "[AI] Entity %llu: episode %s begins", static_cast<unsigned long long>(entity), behavior.id.c_str());
+		if (thoughtsOnly) {
+			if (auto* actions = world->tryGetSystem<ActionSystem>()) {
+				actions->giveThoughts(entity, drawn, effect);
+			}
+			endEpisode(entity, "it only gives thoughts", true);
+			return;
+		}
+		requestDecision(task);
 		if (takenFromControl && onControlTaken) {
 			onControlTaken(entity);
 		}
@@ -386,11 +402,12 @@ namespace ecs {
 		if (world->hasComponent<LowMoodEpisode>(colonist)) {
 			return EpisodeRefusal::InEpisode;
 		}
-		// As the roll never wakes a sleeper, neither does the dev verb.
-		if (const auto* action = world->getComponent<Action>(colonist); action != nullptr && action->asleep()) {
+		const assets::LowMoodEntry& entry = *library->behaviors[handle.index].lowMood;
+		// As the roll never wakes a sleeper, neither does the dev verb; a behavior that only gives thoughts wakes nobody.
+		if (const auto* action = world->getComponent<Action>(colonist);
+			action != nullptr && action->asleep() && !onlyThinks(library->chains[entry.effect.handle.index])) {
 			return EpisodeRefusal::Asleep;
 		}
-		const assets::LowMoodEntry& entry = *library->behaviors[handle.index].lowMood;
 		if (!entry.target.has_value() && target.has_value()) {
 			return EpisodeRefusal::TakesNoTarget;
 		}

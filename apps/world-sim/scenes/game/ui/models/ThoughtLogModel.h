@@ -93,8 +93,10 @@ namespace world_sim {
 
 	/// "Slept on the ground. Miserable. -10 mood, 1 day", "... -6 mood, while soaked", or with no mood
 	/// effect just "Very hungry. Annoyed.". A stack's amount is its whole effect; a merged entry's is one
-	/// thought's ("Slept on the ground x12. Miserable. -10 mood each, 1 day").
-	[[nodiscard]] std::string thoughtSummary(const ecs::ThoughtTypes& types, const ecs::Thought& thought);
+	/// thought's ("Slept on the ground x12. Miserable. -10 mood each, 1 day"). A thought given with a mood
+	/// cause, an episode's announcement, ends with it from `record`'s words: "Dragged my feet. Bored. Mood
+	/// cause: Hunger".
+	[[nodiscard]] std::string thoughtSummary(const ecs::ThoughtTypes& types, const ecs::Thoughts& record, const ecs::Thought& thought);
 
 	/// Major, or with a mood effect: what the log shows by default.
 	[[nodiscard]] bool isNotable(const ecs::Thought& thought);
@@ -152,6 +154,7 @@ namespace world_sim {
 			uint16_t				typeFeeling = 0;
 			std::optional<uint16_t> line;
 			std::optional<uint32_t> subjectName;
+			std::optional<uint32_t> moodCause;
 
 			bool operator==(const EntryKey& other) const = default;
 		};

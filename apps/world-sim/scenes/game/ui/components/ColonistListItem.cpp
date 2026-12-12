@@ -71,6 +71,8 @@ namespace world_sim {
 				 theme, {.family = sitka::tokens::font::family::display, .size = tokens::fontSize::fsSm, .color = tokens::color::textBright}
 			 )}
 		);
+		// Orange, the kit's warning: every shipped episode is a mood the player should see, none of them a danger.
+		episode = top.addChild<sitka::Badge>({.visible = false, .label = kEpisodeBadge, .tone = sitka::Tone::Warning});
 		mood = top.addChild<sitka::Text>(
 			{.style = world_sim::text(
 				 theme, {.family = sitka::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = tokens::color::text}
@@ -117,6 +119,7 @@ namespace world_sim {
 		avatar.get()->setMood(moodRatio);
 		avatar.get()->setSelected(selected);
 		name.get()->setText(firstNameOf(data.name));
+		episode.get()->setVisible(data.inEpisode);
 		sitka::Style moodStyle = mood.get()->getDeclaredStyle();
 		moodStyle.color = sitka::toneColors(theme, sitka::Tone::Auto, moodRatio).color;
 		mood.get()->setStyle(moodStyle);

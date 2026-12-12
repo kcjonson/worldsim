@@ -2327,6 +2327,20 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            and 7 and the Log's announce block. The player newly sees a colonist in a bad mood stop work, walk off,
            sleep in, or relieve himself where he stands, each with the card badge, the marker, and a Log entry, and no
            toast. Nobody else is touched, which is why it goes first.
+           Built (2026-12-12), change 2: the five entries as written above, each a file under
+           `assets/config/behaviors/human/` the human includes, their announcements and reliefs in
+           `assets/config/thoughts/mood.xml` with the table's words; Oversleep's `sleep_spot` excludes a distance above
+           50 m, since a weighted draw needs a bound (the builder's, a bed farther off is passed for where he lies). Engine
+           work 2: an episode whose chain is `<think>` steps alone (`onlyThinks`) is given at the pick, its thoughts given
+           as the runner would (`ActionSystem::giveThoughts`), and ended there as run its course, with no decision asked
+           and no control taken; the dev verb starts one on a sleeper, which it leaves asleep, and refuses a sleeper for
+           any other. Engine work 7: the card's `sitka::Badge` "Low mood" in warning tone beside the name while an
+           episode is held (`ColonistData::inEpisode`), and the marker (`EpisodeMarkers`), a small orange disc over the
+           head of each colony member holding an episode, drawn in the blocked markers' batched pass. The Log's block for
+           an announcement ends with its cause, "Dragged my feet. Bored. Mood cause: Hunger" (`thoughtSummary`). The
+           affinity drift stays 0.01 a game hour, change 5's to set. Tests: `LowMoodBehaviorsTest`, one flow per
+           behavior on its shipped entry with the trap requirements; `EpisodeMarkersTest`; the Log block in
+           `ThoughtLogModelTest`. Scenario 32 gains the steps that start each of the five.
         3. The one-sided social ones: Vent, Snipe, Argue, Spread gloom, with the episode toasts and `{target}` labels.
            The player newly sees colonists take a mood out on each other, the targets' thoughts, and warning toasts.
         4. The stores and the stations: Binge eat, Eat the last of something, Hoard, Scatter stockpile, and Relieve on

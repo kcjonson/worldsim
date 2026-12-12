@@ -989,7 +989,7 @@ namespace world_sim {
 			case ecs::AIDecisionSystem::EpisodeRefusal::InEpisode:
 				return refuse(who + " is in an episode");
 			case ecs::AIDecisionSystem::EpisodeRefusal::Asleep:
-				return refuse(who + " is asleep, and no episode wakes a sleeper");
+				return refuse(who + " is asleep, and \"" + behavior + "\" would wake him");
 			case ecs::AIDecisionSystem::EpisodeRefusal::TakesNoTarget:
 				return refuse("episode: \"" + behavior + "\" takes no target");
 			case ecs::AIDecisionSystem::EpisodeRefusal::NoTarget:

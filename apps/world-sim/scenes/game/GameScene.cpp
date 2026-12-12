@@ -15,6 +15,7 @@
 #include "scenes/game/world/nav/NavOverlay.h"
 #include "scenes/game/world/MoveOrderGoal.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
+#include "scenes/game/world/mood/EpisodeMarkers.h"
 #include "scenes/game/world/placement/BlockedMarkers.h"
 #include "scenes/game/world/rooms/RoomOverlay.h"
 #include "scenes/game/world/selection/SelectionSystem.h"
@@ -1207,6 +1208,12 @@ namespace {
 				{.fill = ui().getTheme().get(world_sim::tokens::color::statusWarn),
 				 .rim = ui().getTheme().get(world_sim::tokens::color::bgVoid),
 				 .mark = ui().getTheme().get(world_sim::tokens::color::textBright)}
+			);
+
+			// Colonists in a mood episode.
+			world_sim::EpisodeMarkers::render(
+				*ecsWorld, *m_camera, w, h, kPixelsPerMeter, ui().getScale(),
+				{.fill = ui().getTheme().get(world_sim::tokens::color::statusWarn), .rim = ui().getTheme().get(world_sim::tokens::color::bgVoid)}
 			);
 
 			// Render selection indicator in world-space (after entities, before UI)

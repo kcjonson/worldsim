@@ -408,7 +408,7 @@ public:
 		NoSuchBehavior,
 		/// He is in an episode already.
 		InEpisode,
-		/// He is asleep, which no episode wakes him from.
+		/// He is asleep and the behavior would wake him: only one that only gives thoughts leaves a sleeper asleep.
 		Asleep,
 		/// A target was given for a behavior with no `<target>`.
 		TakesNoTarget,
@@ -877,7 +877,8 @@ private:
 
 	/// Hold `picked` as `entity`'s episode on `drawn`: his affinity for it rises and his run of it counts, an episode takes
 	/// him from the player's direct control, he is given its announcement about its target with his mood cause, and he
-	/// decides at once.
+	/// decides at once. An episode whose chain only gives thoughts is given them and ends there, run its course, his task
+	/// and control untouched.
 	void beginEpisode(EntityID entity, assets::EntryHandle<assets::BehaviorEntry> picked, const ChainTarget& drawn, struct Task& task, double now);
 
 	/// `name` kept for as long as the system lives, once however often it is given: an episode's target name, which its

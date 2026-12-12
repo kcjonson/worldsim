@@ -3,6 +3,7 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/PlayerControlled.h>
 #include <ecs/components/StructureBlueprint.h>
@@ -101,6 +102,7 @@ namespace world_sim::adapters {
 				.activity = std::move(activity.label),
 				.activityProgress = activity.progress,
 				.playerControlled = world.getComponent<ecs::PlayerControlled>(entity) != nullptr,
+				.inEpisode = world.getComponent<ecs::LowMoodEpisode>(entity) != nullptr,
 			});
 		}
 

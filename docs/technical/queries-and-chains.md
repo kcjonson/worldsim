@@ -2370,7 +2370,9 @@ reached it ([Task claims, Bumping](./task-claims.md#bumping)): the target query 
 and the episode's selection takes it as its chain's claims are taken.
 
 A low-mood behavior may have a chain whose only step gives a thought, the log-only rule in Mood: the
-episode is announced and logged, and nothing in the world changes. Leaving the colony is a chain ending in `<leave_colony/>`.
+episode is announced and logged, and nothing in the world changes. A chain of `<think>` steps alone is given
+at the roll and the episode is over there, run its course: no option is offered, so his task, his sleep, and
+the player's control of him stay as they were, and its cooldown begins. Leaving the colony is a chain ending in `<leave_colony/>`.
 
 ### The target need not be the source
 

@@ -47,6 +47,10 @@ namespace world_sim {
   <thought id="cheered" label="Cheered" importance="normal">
     <feeling is="delighted" mood="+20" hours="12"/>
   </thought>
+  <feeling id="bored" label="Bored"/>
+  <thought id="dawdled" label="Dragged my feet" importance="major">
+    <feeling is="bored"/>
+  </thought>
 )";
 
 		std::vector<std::string> summaries(const ThoughtLogModel& model) {
@@ -428,12 +432,23 @@ namespace world_sim {
 			.merged = true,
 		};
 		EXPECT_EQ(thoughtWhenText(thought), "Day 3, 08:10 to Day 9, 17:42");
-		EXPECT_EQ(thoughtSummary(rules.types, thought), "Slept on the ground x12. Miserable. -10 mood each, 1 day");
+		EXPECT_EQ(thoughtSummary(rules.types, ecs::Thoughts{}, thought), "Slept on the ground x12. Miserable. -10 mood each, 1 day");
 
 		thought.merged = false;
 		thought.count = 3;
 		EXPECT_EQ(thoughtWhenText(thought), "Day 9, 17:42") << "a stack shows its latest arrival";
-		EXPECT_EQ(thoughtSummary(rules.types, thought), "Slept on the ground x3. Miserable. -30 mood, 1 day");
+		EXPECT_EQ(thoughtSummary(rules.types, ecs::Thoughts{}, thought), "Slept on the ground x3. Miserable. -30 mood, 1 day");
+	}
+
+	// An episode's announcement is the Log's block for it: what he did, how he felt, and what set it off, in the record's
+	// words; a thought given with no cause names none.
+	TEST_F(ThoughtLogModelTest, AnAnnouncementsBlockNamesTheMoodCause) {
+		thoughts->create({.colonist = colonist, .eventType = rules.type("dawdled"), .moodCause = "Hunger"});
+		give("very_hungry");
+		ThoughtLogModel model;
+		model.setFilter(ThoughtLogFilter::All);
+		model.refresh(world, colonist);
+		EXPECT_EQ(summaries(model), (std::vector<std::string>{"Very hungry. Annoyed.", "Dragged my feet. Bored. Mood cause: Hunger"}));
 	}
 
 	// Pruning merges and drops around held thoughts, so the log shows merged entries and the breakdown still

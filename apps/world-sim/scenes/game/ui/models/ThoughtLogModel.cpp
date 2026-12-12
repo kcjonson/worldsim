@@ -104,7 +104,7 @@ namespace world_sim {
 		return thought.count > 1 ? std::format("{} x{}", label, thought.count) : label;
 	}
 
-	std::string thoughtSummary(const ecs::ThoughtTypes& types, const ecs::Thought& thought) {
+	std::string thoughtSummary(const ecs::ThoughtTypes& types, const ecs::Thoughts& record, const ecs::Thought& thought) {
 		std::string text = thoughtEventText(types, thought) + ". " + types.feeling(thought.feeling).label + ".";
 		if (thought.moodEffect.has_value()) {
 			if (thought.merged) {
@@ -113,6 +113,9 @@ namespace world_sim {
 				const float amount = thought.moodEffect->amount * static_cast<float>(thought.count);
 				text += " " + moodAmountText(amount) + " mood, " + effectLength(types, thought);
 			}
+		}
+		if (thought.moodCause.has_value() && *thought.moodCause < record.causeNames.size()) {
+			text += " Mood cause: " + record.causeNames[*thought.moodCause];
 		}
 		return text;
 	}
@@ -235,6 +238,7 @@ namespace world_sim {
 					 .typeFeeling = thought.typeFeeling,
 					 .line = thought.line,
 					 .subjectName = thought.subjectName,
+					 .moodCause = thought.moodCause,
 			 };
 			if (const auto found = cache.find(thought.id); found != cache.end() && found->second.key == key) {
 				next.push_back(found->second.entry);
@@ -248,7 +252,7 @@ namespace world_sim {
 					 {
 						 .id = thought.id,
 						 .when = thoughtWhenText(thought),
-						 .summary = thoughtSummary(types, thought),
+						 .summary = thoughtSummary(types, *thoughts, thought),
 						 .line = ecs::renderThoughtLine(types, *thoughts, thought),
 					 },
 			 };

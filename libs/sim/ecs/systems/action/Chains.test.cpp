@@ -378,8 +378,10 @@ namespace ecs::test {
   <chain id="text_pull_up"><have item="goal" fetch="text_withdraw"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
 </colonyWork>)xml";
 
+		/// The tests' thought, and the one the shipped hold it together's chain gives, which the shipped behaviors bring.
 		constexpr std::string_view kThoughts = R"(
   <thought id="sipped" label="Sipped" importance="trivial"><feeling is="content"/></thought>
+  <thought id="bottled_up" label="Bottled up" importance="normal" stacks="true"><feeling is="resigned" mood="-2" hours="24"/></thought>
 )";
 
 		constexpr float kTick = 0.1F;

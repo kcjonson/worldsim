@@ -2,13 +2,15 @@
 
 // ColonistListItem - a selectable colonist card in the roster: a mood-tinted Avatar, the
 // colonist's first name with a mood percentage, and an activity meter (the current task and its
-// progress). Selected, the card is raised with an amber left edge; under the player's direct control,
-// a teal border and right edge. A press calls onSelect.
+// progress). While he holds a mood episode, a "Low mood" badge sits beside his name. Selected, the card
+// is raised with an amber left edge; under the player's direct control, a teal border and right edge. A
+// press calls onSelect.
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
 
 #include <theme/Avatar.h>
 
+#include <sitka/components/Badge.h>
 #include <sitka/components/Control.h>
 #include <sitka/components/ProgressBar.h>
 #include <sitka/shapes/Text.h>
@@ -17,6 +19,9 @@
 #include <string>
 
 namespace world_sim {
+
+	/// What the card's badge reads while its colonist holds a mood episode.
+	inline constexpr const char* kEpisodeBadge = "Low mood";
 
 	class ColonistListItem : public sitka::Control {
 	  public:
@@ -51,6 +56,7 @@ namespace world_sim {
 		SelectCallback			 onSelect;
 		sitka::Ref<theme::Avatar>	 avatar;
 		sitka::Ref<sitka::Text>		 name;
+		sitka::Ref<sitka::Badge>	 episode;
 		sitka::Ref<sitka::Text>		 mood;
 		sitka::Ref<sitka::ProgressBar> activity;
 		sitka::Ref<sitka::Rectangle>	 selectedEdge;

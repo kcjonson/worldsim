@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/wander_off. See /docs/design/game-systems/colonists/mood.md (Withdrawal). He walks 15 to 30 m off and stands
+     there. -->
+<behavior id="wander_off" label="Wandering off alone">
+  <!-- Ramp 40 / 30, base 8, cooldown 12 h. -->
+  <lowMood rampStart="40" rampFull="30" base="8" cooldownHours="12" announce="wandered_off" tendency="Wanders off" toast="none">
+    <!-- Its end below would be true at the start for a colonist with an urgent need, ending it for nothing done. -->
+    <requires when="not any_need_urgent"/>
+    <!-- Crowded x2: crowding answers it. -->
+    <weight when="crowded" multiply="2"/>
+    <!-- A recent argument x2: relationship events answer it. -->
+    <weight when="recent_event(self, argued, 24)" multiply="2"/>
+    <!-- Low Social Need x2. -->
+    <weight when="attribute(social_need) &lt;= 6" multiply="2"/>
+    <effect chain="wander_off"/>
+    <ends after="task"/>
+    <!-- Duration: 3 h. -->
+    <ends hours="3"/>
+    <!-- Ends on an urgent need. -->
+    <ends when="any_need_urgent"/>
+    <relief amount="small" thought="walked_it_off"/>
+  </lowMood>
+
+  <chain id="wander_off">
+    <go query="somewhere_away"/>
+    <do action="linger"/>
+  </chain>
+
+  <query id="somewhere_away" pick="weighted">
+    <from place="around" minRadius="15" radius="30" count="8"/>
+  </query>
+
+  <action id="linger" label="Linger" seconds="180" hands="any" interruptable="true"/>
+</behavior>
