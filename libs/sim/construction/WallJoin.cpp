@@ -4,7 +4,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
+#include <cmath>
 #include <cstddef>
+#include <numbers>
 
 namespace construction {
 
@@ -55,6 +58,7 @@ namespace construction {
 			if (!found) {
 				return {};
 			}
+			assert(wall.lineStart != wall.lineEnd && "a stored wall's drawn line is set where the wall is made");
 			return {from->pos, to->pos, wall.lineStart, wall.lineEnd};
 		}
 
@@ -100,6 +104,13 @@ namespace construction {
 		}
 
 	} // namespace
+
+	double wallAngleRoundingDegrees(std::int64_t shortestWallMillimeters) {
+		const double endsApart = std::numbers::sqrt2;
+		const double shortestDrawn = static_cast<double>(shortestWallMillimeters) - endsApart;
+		const double turn = shortestDrawn > endsApart ? std::asin(endsApart / shortestDrawn) : std::numbers::pi / 2.0;
+		return 2.0 * turn * 180.0 / std::numbers::pi;
+	}
 
 	bool restsOnWallInterior(const geometry::Vec2i64& point, const geometry::Vec2i64& start, const geometry::Vec2i64& end) {
 		return restsOn(point, pieceOf(start, end));

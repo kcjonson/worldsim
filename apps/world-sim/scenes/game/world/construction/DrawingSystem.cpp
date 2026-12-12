@@ -30,8 +30,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <span>
+#include <tuple>
 #include <unordered_set>
 
 namespace world_sim {
@@ -178,16 +180,17 @@ namespace world_sim {
 			}
 		}
 
-		// `quantity` shared by `lengths`, whole units that add up to it exactly: each share rounded down, then
-		// the units left over to the largest remainders, earlier pieces first on a tie.
-		std::vector<uint32_t> shareByLength(uint32_t quantity, const std::vector<double>& lengths, double totalLength) {
-			std::vector<uint32_t> shares(lengths.size(), 0U);
-			std::vector<double>	  remainders(lengths.size(), 0.0);
-			uint32_t			  handed = 0;
+		// `quantity` shared by `lengths` (whole millimetres, adding up to `totalLength`), whole units that add up
+		// to it exactly: each share rounded down, then the units left over one each to the largest remainders,
+		// compared in whole numbers, the piece earlier in `lengths` first on a tie.
+		std::vector<uint32_t> shareByLength(uint32_t quantity, const std::vector<std::int64_t>& lengths, std::int64_t totalLength) {
+			std::vector<uint32_t>	  shares(lengths.size(), 0U);
+			std::vector<std::int64_t> remainders(lengths.size(), 0);
+			uint32_t				  handed = 0;
 			for (std::size_t index = 0; index < lengths.size(); ++index) {
-				const double exact = static_cast<double>(quantity) * lengths[index] / totalLength;
-				shares[index] = static_cast<uint32_t>(std::floor(exact));
-				remainders[index] = exact - std::floor(exact);
+				const std::int64_t scaled = static_cast<std::int64_t>(quantity) * lengths[index];
+				shares[index] = static_cast<uint32_t>(scaled / totalLength);
+				remainders[index] = scaled % totalLength;
 				handed += shares[index];
 			}
 			std::vector<std::size_t> order(lengths.size());
@@ -195,7 +198,7 @@ namespace world_sim {
 				order[index] = index;
 			}
 			std::ranges::stable_sort(order, [&remainders](std::size_t left, std::size_t right) { return remainders[left] > remainders[right]; });
-			for (std::size_t rank = 0; handed < quantity; rank = (rank + 1) % order.size()) {
+			for (std::size_t rank = 0; handed < quantity; ++rank) {
 				++shares[order[rank]];
 				++handed;
 			}
@@ -2430,20 +2433,45 @@ namespace world_sim {
 		if (parentBlueprint == nullptr || pieces.empty()) {
 			return;
 		}
-		std::vector<double>					  lengths;
-		std::vector<ecs::StructureBlueprint*> blueprints;
-		double								  totalLength = 0.0;
+		// Each piece's length is measured in whole millimetres along the axis its drawn line runs most along, so
+		// the pieces' lengths add up to the line's exactly and no float decides a share. The pieces are taken in
+		// order of their lower corner, so a tie goes the same way whichever end the wall was drawn from.
+		struct Piece {
+			ec::SegmentId			 id;
+			geometry::Vec2i64		 lowerCorner;
+			std::int64_t			 length;
+			ecs::StructureBlueprint* blueprint;
+		};
+		std::vector<Piece> ordered;
 		for (const ec::SegmentId id : pieces) {
-			const ec::WallSegment*	segment = constructionWorld_.getSegment(id);
-			const geometry::Vec2i64 along = constructionWorld_.getVertex(segment->v1)->pos - constructionWorld_.getVertex(segment->v0)->pos;
-			lengths.push_back(std::sqrt(geometry::dot(along, along).toDouble()));
-			totalLength += lengths.back();
-			blueprints.push_back(ecsWorld_->getComponent<ecs::StructureBlueprint>(segment->entity));
-			if (blueprints.back() == nullptr) {
+			const ec::WallSegment*	 segment = constructionWorld_.getSegment(id);
+			const geometry::Vec2i64& from = constructionWorld_.getVertex(segment->v0)->pos;
+			const geometry::Vec2i64& to = constructionWorld_.getVertex(segment->v1)->pos;
+			const geometry::Vec2i64	 line = segment->lineEnd - segment->lineStart;
+			const bool				 alongX = std::abs(line.x) >= std::abs(line.y);
+			const bool				 fromLower = std::tie(from.x, from.y) < std::tie(to.x, to.y);
+			ordered.push_back(
+				{.id = id,
+				 .lowerCorner = fromLower ? from : to,
+				 .length = alongX ? std::abs(to.x - from.x) : std::abs(to.y - from.y),
+				 .blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(segment->entity)}
+			);
+			if (ordered.back().blueprint == nullptr) {
 				return;
 			}
 		}
-		if (totalLength <= 0.0) {
+		std::ranges::sort(ordered, [](const Piece& left, const Piece& right) {
+			return std::tie(left.lowerCorner.x, left.lowerCorner.y) < std::tie(right.lowerCorner.x, right.lowerCorner.y);
+		});
+		std::vector<std::int64_t>			  lengths;
+		std::vector<ecs::StructureBlueprint*> blueprints;
+		std::int64_t						  totalLength = 0;
+		for (const Piece& piece : ordered) {
+			lengths.push_back(piece.length);
+			blueprints.push_back(piece.blueprint);
+			totalLength += piece.length;
+		}
+		if (totalLength <= 0) {
 			return;
 		}
 
@@ -2478,15 +2506,17 @@ namespace world_sim {
 		};
 		for (std::size_t index = 0; index < pieces.size(); ++index) {
 			blueprints[index]->delivered.clear();
-			blueprints[index]->workDone =
-				std::min(static_cast<float>(static_cast<double>(parentBlueprint->workDone) * lengths[index] / totalLength), blueprints[index]->workTotal);
+			blueprints[index]->workDone = std::min(
+				static_cast<float>(static_cast<double>(parentBlueprint->workDone) * static_cast<double>(lengths[index]) / static_cast<double>(totalLength)),
+				blueprints[index]->workTotal
+			);
 		}
 		for (const auto& [defName, quantity] : parentBlueprint->delivered) {
 			std::vector<uint32_t> shares(pieces.size(), 0U);
 			uint32_t			  handed = 0;
 			for (std::size_t index = 0; index < pieces.size(); ++index) {
 				shares[index] = std::min(
-					requiredOf(*blueprints[index], defName), static_cast<uint32_t>(std::floor(static_cast<double>(quantity) * lengths[index] / totalLength))
+					requiredOf(*blueprints[index], defName), static_cast<uint32_t>(static_cast<std::int64_t>(quantity) * lengths[index] / totalLength)
 				);
 				handed += shares[index];
 			}
@@ -2504,8 +2534,8 @@ namespace world_sim {
 			}
 		}
 		auto* constructionSystem = ecsWorld_->tryGetSystem<ecs::ConstructionSystem>();
-		for (std::size_t index = 0; index < pieces.size() && constructionSystem != nullptr; ++index) {
-			const ecs::EntityID entity = constructionWorld_.getSegment(pieces[index])->entity;
+		for (std::size_t index = 0; index < ordered.size() && constructionSystem != nullptr; ++index) {
+			const ecs::EntityID entity = constructionWorld_.getSegment(ordered[index].id)->entity;
 			if (const auto* position = ecsWorld_->getComponent<ecs::Position>(entity); position != nullptr) {
 				constructionSystem->dropDeliveredBeyondRequired(entity, position->value);
 			}

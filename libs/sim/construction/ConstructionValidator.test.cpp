@@ -13,6 +13,8 @@
 #include <offset/WallOffset.h>
 #include <polygon/ChainSplice.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <gtest/gtest.h>
@@ -634,11 +636,11 @@ TEST_F(WallVsExisting, ParallelOverlapStillFailsDespiteTouchingJunction) {
 
 // A wall arriving at the wall (2,6)->(10,6) from above at angles from 0.5 to 179.5 degrees, its end `offset` mm
 // off that wall's centre line (negative: short of it, positive: past it). Within sqrt(2) mm it joins when it
-// makes the junction angle with both halves of the wall, 30 to 150 degrees, and is refused as a tight corner
-// otherwise, exact touches included. The first whole millimetre beyond the rounding is refused, past as a
-// crossing and short as an overlap of the bands.
+// makes the junction angle with both halves of the wall, 30 to 150 degrees as drawn, and is refused as a tight
+// corner otherwise, exact touches included. The first whole millimetre beyond the rounding is refused, past as
+// a crossing and short as an overlap of the bands.
 TEST_F(WallVsExisting, AWallEndJoinsWithinTheRoundingAtTheJunctionAngle) {
-	for (const double degrees : {0.5, 1.0, 5.0, 10.0, 20.0, 29.9, 30.1, 45.0, 90.0, 120.0, 149.9, 150.1, 160.0, 175.0, 179.5}) {
+	for (const double degrees : {0.5, 1.0, 5.0, 10.0, 20.0, 29.0, 30.0, 45.0, 90.0, 120.0, 150.0, 151.0, 160.0, 175.0, 179.5}) {
 		for (const std::int64_t offset : {-50, -3, -2, -1, 0, 1, 2, 3}) {
 			ConstructionWorld world;
 			const FoundationId host = hostFoundation(world);
@@ -705,6 +707,151 @@ TEST_F(WallVsExisting, TheJoinToleranceOnADiagonalIsTheRounding) {
 		ASSERT_NE(joint, kInvalidVertex);
 		EXPECT_EQ(world.getVertex(joint)->segments.size(), 3U) << end.x << ", " << end.y;
 	}
+}
+
+// The allowance for rounding is what rounding can turn an angle by on the shortest wall: two walls' worth of
+// asin(sqrt(2) / (0.5 m - sqrt(2) mm)), a third of a degree.
+TEST(ConstructionValidator, TheJunctionAngleAllowsForRoundingOnTheShortestWall) {
+	EXPECT_NEAR(wallAngleRoundingDegrees(500), 0.325, 0.001);
+	EXPECT_LT(wallAngleRoundingDegrees(5000), wallAngleRoundingDegrees(500));
+}
+
+// Flush walls on a foundation whose corner the foundation check takes at 30.00 degrees: the walls' rounded inset
+// corners measure 29.997 there. A wall on the next edge, filled along it or drawn as a chain of its own ending on
+// the first wall's corner, joins it.
+TEST_F(WallVsExisting, FlushWallsOnAThirtyDegreeCornerJoin) {
+	const ThicknessPreset& heavy = *ConstructionRegistry::Get().getThicknessPreset("Wood", "Heavy");
+	ASSERT_EQ(heavy.halfThicknessMm, 150);
+	ConstructionWorld  world;
+	const FoundationId host = world.commitFoundation(geometry::Ring{{-52354, 14174}, {-61705, 14412}, {-56231, 12065}}, "Wood").id;
+	ASSERT_NE(host, kInvalidFoundation);
+	const geometry::Ring& ring = world.get(host)->ring;
+	std::vector<geometry::Vec2i64> corners;
+	for (std::size_t index = 0; index < ring.size(); ++index) {
+		corners.push_back(outerFaceFlushCorner(ring, index, heavy.halfThicknessMm));
+	}
+	const auto at = [&](geometry::Vec2i64 point) {
+		return static_cast<std::size_t>(std::ranges::find(corners, point) - corners.begin());
+	};
+	const std::size_t sharp = at({-52925, 14036});
+	const std::size_t next = at({-60918, 14240});
+	const std::size_t other = at({-56239, 12234});
+	ASSERT_LT(std::max({sharp, next, other}), corners.size()) << "the inset corners are the reviewer's";
+	ConstructionValidator validator(defaults(), world);
+	EXPECT_TRUE(validator.validateWallSegment(geometry::dequantize(corners[sharp]), geometry::dequantize(corners[next]), heavy, host).ok());
+
+	ASSERT_TRUE(world.commitSegment(corners[sharp], corners[next], "Wood", "Heavy", host, world.version()).ok());
+	const ValidationResult filled =
+		validator.validateWallSegment(geometry::dequantize(corners[other]), geometry::dequantize(corners[sharp]), heavy, host);
+	EXPECT_TRUE(filled.ok()) << "code " << static_cast<int>(filled.code) << ", " << filled.measuredValue << " degrees";
+	const std::vector<Vec2> chain{geometry::dequantize(corners[other])};
+	EXPECT_TRUE(validator.validateWallPoint(chain, geometry::dequantize(corners[sharp]), heavy, host).ok());
+}
+
+// A room's corner at every whole-degree rotation, 68 among them, and a wall leaving it at 30 degrees to one outer
+// wall as drawn (60 to the other): it joins, though at some rotations its rounded ends measure under 30. At 29
+// degrees it is a tight corner at every rotation.
+TEST_F(WallVsExisting, AWallLeavingARoomCornerAtTheJunctionAngleJoinsAtEveryRotation) {
+	int measuredUnder = 0;
+	for (int rotation = 0; rotation < 90; ++rotation) {
+		for (const double degrees : {30.0, 29.0}) {
+			for (const bool fromFirst : {true, false}) {
+				ConstructionWorld  world;
+				const FoundationId host = world.commitFoundation(std::vector<Vec2>{{0.0F, 0.0F}, {40.0F, 0.0F}, {40.0F, 40.0F}, {0.0F, 40.0F}}, "Wood").id;
+				const double	   turn = rotation * std::numbers::pi / 180.0;
+				const double	   ux = std::cos(turn);
+				const double	   uy = std::sin(turn);
+				const auto		   point = [&](double along, double across) {
+					  return geometry::Vec2i64{std::llround(20000.0 + ux * along - uy * across), std::llround(10000.0 + uy * along + ux * across)};
+				};
+				const std::array<geometry::Vec2i64, 4> room{point(0, 0), point(6000, 0), point(6000, 4000), point(0, 4000)};
+				for (std::size_t index = 0; index < room.size(); ++index) {
+					ASSERT_TRUE(world.commitSegment(room[index], room[(index + 1) % room.size()], "Wood", "Standard", host, world.version()).ok());
+				}
+				const double			 leave = (fromFirst ? degrees : 90.0 - degrees) * std::numbers::pi / 180.0;
+				const geometry::Vec2i64 end = point(3000.0 * std::cos(leave), 3000.0 * std::sin(leave));
+				const auto				 degreesFrom = [&](const geometry::Vec2i64& wallEnd) {
+					const geometry::Vec2i64 wall = wallEnd - room[0];
+					const geometry::Vec2i64 leaving = end - room[0];
+					return std::abs(std::atan2(geometry::cross(wall, leaving).toDouble(), geometry::dot(wall, leaving).toDouble())) * 180.0 / std::numbers::pi;
+				};
+				const double measured = std::min(degreesFrom(room[1]), degreesFrom(room[3]));
+				const ValidationResult result =
+					ConstructionValidator(defaults(), world).validateWallSegment(geometry::dequantize(room[0]), geometry::dequantize(end), standardWood(), host);
+				const std::string label = std::to_string(rotation) + " degree room, " + std::to_string(degrees) + " degrees, measured " + std::to_string(measured);
+				if (degrees == 30.0) {
+					measuredUnder += measured < 30.0 ? 1 : 0;
+					EXPECT_TRUE(result.ok()) << label << ": code " << static_cast<int>(result.code);
+				} else {
+					EXPECT_EQ(result.code, ValidationCode::AngleTooSharp) << label;
+				}
+			}
+		}
+	}
+	EXPECT_GT(measuredUnder, 0) << "some rotation rounds the wall under 30 degrees";
+}
+
+// A partition joined to a wall 75 mm from its end leaves a 75 mm piece leaning a degree off the wall's line. A
+// wall leaving that junction at 30.3 degrees to the wall makes 29.5 with the piece; it is judged on the line and
+// joins. At 29 degrees to the wall it is a tight corner.
+TEST_F(WallVsExisting, AJoinIsMeasuredOnTheLineAWallWasDrawnAsNotOnAShortPiece) {
+	for (const double degrees : {30.3, 29.0}) {
+		ConstructionWorld  world;
+		const FoundationId host = hostFoundation(world);
+		ASSERT_TRUE(world.commitSegment({2000, 6000}, {10000, 6000}, "Wood", "Standard", host, world.version()).ok());
+		const geometry::Vec2i64 joint{2075, 6001};
+		ASSERT_TRUE(world.commitSegment({2075, 9000}, joint, "Wood", "Standard", host, world.version()).ok());
+		ASSERT_NE(world.vertexAt(joint), kInvalidVertex) << "the partition split the wall";
+		const double			 angle = degrees * std::numbers::pi / 180.0;
+		const geometry::Vec2i64 end{joint.x - std::llround(1500.0 * std::cos(angle)), joint.y - std::llround(1500.0 * std::sin(angle))};
+		const ValidationResult	 result =
+			ConstructionValidator(defaults(), world).validateWallSegment(geometry::dequantize(joint), geometry::dequantize(end), standardWood(), host);
+		if (degrees > 30.0) {
+			EXPECT_TRUE(result.ok()) << "code " << static_cast<int>(result.code);
+		} else {
+			EXPECT_EQ(result.code, ValidationCode::AngleTooSharp);
+		}
+	}
+}
+
+// A third wall already at the corner a new wall leaves: under the junction angle with it is a tight corner, over
+// it joins, whatever the angle with the other wall there.
+TEST_F(WallVsExisting, AWallAtACornerMakesTheJunctionAngleWithEveryWallThere) {
+	ConstructionWorld  world;
+	const FoundationId host = hostFoundation(world);
+	ASSERT_TRUE(world.commitSegment({2000, 6000}, {6000, 6000}, "Wood", "Standard", host, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment({6000, 6000}, {6000, 10000}, "Wood", "Standard", host, world.version()).ok());
+	const ConstructionValidator validator(defaults(), world);
+	const auto					leaving = [&](double degreesFromTheThirdWall) {
+		 const double angle = (90.0 - degreesFromTheThirdWall) * std::numbers::pi / 180.0;
+		 return validator.validateWallSegment({6.0F, 6.0F}, {6.0F + 3.0F * static_cast<float>(std::cos(angle)), 6.0F + 3.0F * static_cast<float>(std::sin(angle))}, standardWood(), host).code;
+	};
+	EXPECT_EQ(leaving(20.0), ValidationCode::AngleTooSharp);
+	EXPECT_EQ(leaving(40.0), ValidationCode::Ok);
+}
+
+// An existing wall ending on the new wall's interior at 20 degrees to it, from either side, is a tight corner.
+TEST_F(WallVsExisting, AWallEndingOnANewWallAtAShallowAngleIsATightCornerFromEitherSide) {
+	for (const int side : {-1, 1}) {
+		ConstructionWorld  world;
+		const FoundationId host = hostFoundation(world);
+		const double	   angle = 20.0 * std::numbers::pi / 180.0;
+		const geometry::Vec2i64 start{6000 + side * std::llround(3000.0 * std::cos(angle)), 6000 + std::llround(3000.0 * std::sin(angle))};
+		ASSERT_TRUE(world.commitSegment(start, {6000, 6000}, "Wood", "Standard", host, world.version()).ok());
+		EXPECT_EQ(ConstructionValidator(defaults(), world).validateWallSegment({2.0F, 6.0F}, {10.0F, 6.0F}, standardWood(), host).code, ValidationCode::AngleTooSharp)
+			<< "side " << side;
+	}
+}
+
+// A wall with its face on the foundation's edge, and a raw point a millimetre outside its line: joining there
+// would leave both pieces poking a millimetre off the foundation, so it is refused.
+TEST_F(WallVsExisting, AJoinThatWouldBendAWallOffItsFoundationIsRefused) {
+	ConstructionWorld  world;
+	const FoundationId host = hostFoundation(world);
+	ASSERT_TRUE(world.commitSegment({1000, 100}, {11000, 100}, "Wood", "Standard", host, world.version()).ok());
+	const ConstructionValidator validator(defaults(), world);
+	EXPECT_EQ(validator.validateWallSegment({6.0F, 4.0F}, geometry::dequantize({6000, 99}), standardWood(), host).code, ValidationCode::NotContainedInHostFoundation);
+	EXPECT_EQ(validator.validateWallSegment({6.0F, 4.0F}, geometry::dequantize({6000, 101}), standardWood(), host).code, ValidationCode::Ok);
 }
 
 

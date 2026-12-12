@@ -30,6 +30,16 @@ namespace construction {
 	// wall's own rounded corners, each up to sqrt(2)/2 mm off the one flush line).
 	inline constexpr std::int64_t kWallJoinToleranceSquaredMillimeters = 2;
 
+	// How far rounding to the millimetre can turn the angle between two walls, in degrees, when neither is shorter
+	// than `shortestWallMillimeters`. Each end lands up to sqrt(2)/2 mm from where it was drawn, so one end moves
+	// at most sqrt(2) mm relative to the other and a wall drawn L long turns by at most asin(sqrt(2) / L), with L
+	// at least the shortest wall less sqrt(2); an angle between two walls carries two such turns. A wall's corner
+	// or junction is refused only when it measures tighter than the junction angle by more than this, so one drawn
+	// at the junction angle is never refused for its rounding. At the default shortest wall, 0.5 m, it is 0.33
+	// degrees. It follows the configured shortest wall rather than being a fixed number, so it stays a bound if that
+	// setting changes.
+	double wallAngleRoundingDegrees(std::int64_t shortestWallMillimeters);
+
 	enum class WallMeeting {
 		Apart,		 // no meeting point: bands and clearances decide
 		Joined,		 // one meeting point: a shared vertex, or a T-junction to split there

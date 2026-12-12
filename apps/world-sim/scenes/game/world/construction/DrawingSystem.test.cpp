@@ -2354,6 +2354,28 @@ TEST_F(DrawingWallSplitTest, AWallLandingOnAWallTwiceInOneCommitSplitsItIntoThre
 	EXPECT_TRUE(drops.empty());
 }
 
+// A wall split at its middle shares an odd amount the same way whichever end it was drawn from: the odd unit
+// goes to the piece with the lower corner.
+TEST_F(DrawingWallSplitTest, AnEvenSplitSharesTheSameWayWhicheverEndTheWallWasDrawnFrom) {
+	for (const bool reversed : {false, true}) {
+		const float			y = reversed ? 7.3F : 6.5F;
+		const glm::vec2		left{1.0F, y};
+		const glm::vec2		right{7.0F, y};
+		const construction::SegmentId bar = wallBlueprint(target, reversed ? right : left, reversed ? left : right);
+		seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->required = {{"Wood", 7}};
+		EXPECT_GT(drawing->devCommitWalls({{4.0F, y - 0.4F}, {4.0F, y}}, "Wood", "Standard", target, false).committed, 0);
+		ASSERT_EQ(drawing->world().getSegment(bar), nullptr) << "split";
+		for (const construction::WallSegment& wall : drawing->world().segments()) {
+			if (wall.lineStart.y != geometry::quantize(cedar::Vec2{0.0F, y}).y || wall.lineEnd.y != wall.lineStart.y) {
+				continue;
+			}
+			const bool	   lowerPiece = std::min(drawing->world().getVertex(wall.v0)->pos.x, drawing->world().getVertex(wall.v1)->pos.x) == 1000;
+			const uint32_t wood = amountOf(seen.world.getComponent<ecs::StructureBlueprint>(wall.entity)->required, "Wood");
+			EXPECT_EQ(wood, lowerPiece ? 4U : 3U) << (reversed ? "drawn right to left" : "drawn left to right");
+		}
+	}
+}
+
 // A built wall splits into built pieces holding exactly what they need, which is what the wall needed.
 TEST_F(DrawingWallSplitTest, ABuiltWallSplitsIntoTwoBuiltPieces) {
 	const uint32_t required = amountOf(slantSite().required, "Wood");

@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -142,12 +143,10 @@ namespace construction {
 		// wall that others have joined bends by up to the join tolerance at each split; a point put on the
 		// piece instead would carry that bend into the next junction, and the bends would add up.
 		Vec2d footOnDrawnLine(const WallSegment& wall, Vec2d point) {
+			assert(wall.lineStart != wall.lineEnd && "a stored wall's drawn line is set where the wall is made");
 			const Vec2d	 start = meters(wall.lineStart);
 			const Vec2d	 run = meters(wall.lineEnd) - start;
 			const double lengthSquared = run.x * run.x + run.y * run.y;
-			if (lengthSquared <= 0.0) {
-				return start;
-			}
 			const Vec2d	 offset = point - start;
 			const double along = (offset.x * run.x + offset.y * run.y) / lengthSquared;
 			return start + run * along;

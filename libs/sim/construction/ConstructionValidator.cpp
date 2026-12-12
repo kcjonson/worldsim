@@ -16,7 +16,9 @@
 #include <predicates/Predicates.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <numbers>
 #include <optional>
 
@@ -33,12 +35,9 @@ namespace construction {
 			return ring;
 		}
 
-		// Interior angle (degrees) at vertex `b` formed by edges (a->b) and (b->c).
-		// Float math from integer mm vectors; thresholds are coarse (~30 deg) so
-		// this matches geometry::minInteriorAngle. Returns 0 for a degenerate edge.
-		double cornerAngleDegrees(const geometry::Vec2i64& a, const geometry::Vec2i64& b, const geometry::Vec2i64& c) {
-			const auto	 u = a - b;
-			const auto	 v = c - b;
+		// The angle (degrees) between directions `u` and `v`. Float math from integer mm vectors; thresholds are
+		// coarse (~30 deg) so this matches geometry::minInteriorAngle. Returns 0 for a zero direction.
+		double angleBetweenDegrees(const geometry::Vec2i64& u, const geometry::Vec2i64& v) {
 			const double ux = static_cast<double>(u.x);
 			const double uy = static_cast<double>(u.y);
 			const double vx = static_cast<double>(v.x);
@@ -53,25 +52,51 @@ namespace construction {
 			return std::acos(cosA) * (180.0 / std::numbers::pi);
 		}
 
-		// The smallest angle at `joint` between the wall from `start` to `end` and the wall from `otherStart` to
-		// `otherEnd`, which meet there: each wall reaches out of the joint toward each of its ends that is not
-		// the joint itself (one arm at an end, two where the joint splits it).
+		// Interior angle (degrees) at vertex `b` formed by edges (a->b) and (b->c).
+		double cornerAngleDegrees(const geometry::Vec2i64& a, const geometry::Vec2i64& b, const geometry::Vec2i64& c) {
+			return angleBetweenDegrees(a - b, c - b);
+		}
+
+		// Whether a corner or junction of `angleDegrees` is tighter than the junction angle, allowing for what
+		// rounding to the millimetre can turn it by (wallAngleRoundingDegrees). A chain's own corners and the
+		// junctions it makes with other walls are held to this one test.
+		bool tighterThanJunction(double angleDegrees, const assets::ConstraintConfig& constraints) {
+			return angleDegrees <
+				   static_cast<double>(constraints.minWallJunctionAngleDegrees) - wallAngleRoundingDegrees(constraints.minSegmentLengthMm);
+		}
+
+		// The smallest angle at `joint` between the new wall from `start` to `end` and the stored wall `other`,
+		// whose piece from `otherStart` to `otherEnd` they meet on. Each wall reaches out of the joint along the
+		// line it was drawn as, toward each of its ends that is not the joint itself (one arm at an end, two where
+		// the joint splits it): a piece a few centimetres long between earlier junctions leans by up to the join
+		// tolerance at each end, and measuring on it would turn the angle by as much as a degree or two.
 		double joinAngleDegrees(
 			const geometry::Vec2i64& start,
 			const geometry::Vec2i64& end,
+			const WallSegment&		 other,
 			const geometry::Vec2i64& otherStart,
 			const geometry::Vec2i64& otherEnd,
 			const geometry::Vec2i64& joint
 		) {
-			double smallest = 180.0;
-			for (const geometry::Vec2i64& arm : {start, end}) {
-				if (arm == joint) {
+			std::array<geometry::Vec2i64, 2> arms{};
+			std::size_t						 armCount = 0;
+			if (end != joint) {
+				arms[armCount++] = end - start;
+			}
+			if (start != joint) {
+				arms[armCount++] = start - end;
+			}
+			const geometry::Vec2i64 along = other.lineEnd - other.lineStart;
+			const geometry::Int128	footOfJoint = geometry::dot(joint - other.lineStart, along);
+			double					smallest = 180.0;
+			for (const geometry::Vec2i64& otherEndpoint : {otherStart, otherEnd}) {
+				if (otherEndpoint == joint) {
 					continue;
 				}
-				for (const geometry::Vec2i64& otherArm : {otherStart, otherEnd}) {
-					if (otherArm != joint) {
-						smallest = std::min(smallest, cornerAngleDegrees(arm, joint, otherArm));
-					}
+				const bool				forward = footOfJoint < geometry::dot(otherEndpoint - other.lineStart, along);
+				const geometry::Vec2i64 otherArm = forward ? along : geometry::Vec2i64{} - along;
+				for (std::size_t index = 0; index < armCount; ++index) {
+					smallest = std::min(smallest, angleBetweenDegrees(arms[index], otherArm));
 				}
 			}
 			return smallest;
@@ -928,7 +953,7 @@ namespace construction {
 		if (points.size() >= 2) {
 			const geometry::Vec2i64 before = geometry::quantize(points[points.size() - 2]);
 			const double			angle = cornerAngleDegrees(before, prev, cand);
-			if (angle < c.minWallJunctionAngleDegrees) {
+			if (tighterThanJunction(angle, c)) {
 				return {ValidationCode::AngleTooSharp, points.size() - 1, 0, angle};
 			}
 		}
@@ -938,7 +963,7 @@ namespace construction {
 		const bool closing = closesWallChain(points, candidate);
 		if (closing) {
 			const double angle = cornerAngleDegrees(prev, cand, geometry::quantize(points[1]));
-			if (angle < c.minWallJunctionAngleDegrees) {
+			if (tighterThanJunction(angle, c)) {
 				return {ValidationCode::AngleTooSharp, 0, 0, angle};
 			}
 		}
@@ -1053,7 +1078,7 @@ namespace construction {
 			// its foundation, or none is placed.
 			if (contacts[index].meeting == WallMeeting::Joined) {
 				const geometry::Vec2i64& joint = contacts[index].meetingPoint;
-				if (const double angle = joinAngleDegrees(qa, qb, e0, e1, joint); angle < c.minWallJunctionAngleDegrees) {
+				if (const double angle = joinAngleDegrees(qa, qb, s, e0, e1, joint); tighterThanJunction(angle, c)) {
 					return {ValidationCode::AngleTooSharp, 0, 0, angle};
 				}
 				if (joint != e0 && joint != e1 &&
