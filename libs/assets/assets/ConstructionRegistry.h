@@ -407,7 +407,6 @@ namespace assets {
 	/// floor views.
 	struct FoundationStyle {
 		StyleColor blueprintFill{0.5F, 0.65F, 0.9F, 0.18F};
-		StyleColor fallbackColor{0.5F, 0.65F, 0.9F, 1.0F}; // used when the palette is empty
 		StyleColor outlineColor{0.55F, 0.72F, 1.0F, 1.0F}; // blueprint edge; rgb only, alpha ramps
 		float	   progressAlphaMin = 0.15F;
 		float	   progressAlphaMax = 0.85F;

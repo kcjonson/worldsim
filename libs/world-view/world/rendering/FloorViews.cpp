@@ -31,6 +31,13 @@ namespace worldview {
 			return buildFloorView(build);
 		}
 
+		bool sameMembers(const construction::FloorGroup& first, const construction::FloorGroup& second) {
+			return std::equal(
+				first.members.begin(), first.members.end(), second.members.begin(), second.members.end(),
+				[](const construction::FloorMember& one, const construction::FloorMember& other) { return one.id == other.id; }
+			);
+		}
+
 		std::vector<cedar::InstancedMeshHandle> upload(const FloorView& view) {
 			std::vector<cedar::InstancedMeshHandle> handles;
 			handles.reserve(view.chunks.size());
@@ -55,6 +62,9 @@ namespace worldview {
 		  builder(buildLevel) {
 		assert(chunkVertexLimit <= kFloorChunkVertexLimit);
 	}
+
+	FloorViews::FloorViews(LevelBuilder<FloorViewKey, FloorView>::BuildFn build)
+		: builder(std::move(build)) {}
 
 	FloorViews::Group* FloorViews::groupOf(std::uint64_t serial) {
 		const auto found = groupBySerial.find(serial);
@@ -81,7 +91,7 @@ namespace worldview {
 		if (config == nullptr || input.viewRevision != groupsViewRevision) {
 			config = std::make_shared<const assets::ViewConfig>(input.config);
 		}
-		lift = floorLiftFor(heightMeters, *config);
+		liftMicrometers = floorLiftMicrometers(heightMeters, *config);
 		keysPatternRevision = input.patternRevision;
 		keysHeightMeters = heightMeters;
 		// The level list may have moved, and with it which level is the reference: the next draw walks them all.
@@ -92,11 +102,17 @@ namespace worldview {
 			levels = config->walls.detailLevels;
 			assert(!levels.empty() && levels.size() <= assets::kMaxDetailLevels);
 			referenceLevel = assets::referenceDetailLevel(levels);
-			std::vector<construction::FloorGroup> shapes = construction::floorGroups(input.world, floorFaceReachMm(lift, *config));
+			std::vector<construction::FloorGroup> shapes = construction::floorGroups(input.world, floorFaceReachMm(liftMicrometers, *config));
 			++groupings;
 			std::unordered_multimap<std::uint64_t, std::size_t> previous;
+			// With the built floors as they were, every group has the members it had: one whose shape is another now
+			// has other neighbours under the new face reach, and is found by its least member.
+			std::unordered_map<construction::FoundationId, std::size_t> previousByLeastMember;
 			for (std::size_t index = 0; index < groups.size(); ++index) {
 				previous.emplace(groups[index].shape->shapeHash, index);
+				if (!floorsChanged) {
+					previousByLeastMember.emplace(groups[index].shape->members.front().id, index);
+				}
 			}
 			std::vector<Group> next;
 			next.reserve(shapes.size());
@@ -105,12 +121,20 @@ namespace worldview {
 				if (found != previous.end()) {
 					next.push_back(std::move(groups[found->second])); // with its shape, which is this one
 					previous.erase(found);
-				} else {
-					next.emplace_back();
-					next.back().serial = nextSerial++;
-					next.back().dueFrame = floorsChanged ? frame + 1 : 0;
-					next.back().shape = std::make_shared<const construction::FloorGroup>(std::move(shape));
+					continue;
 				}
+				const auto was = previousByLeastMember.find(shape.members.front().id);
+				if (was != previousByLeastMember.end() && groups[was->second].shape != nullptr && sameMembers(*groups[was->second].shape, shape)) {
+					// Its views go with it: the keying below releases all but the reference level's, which draws
+					// until the view the builder makes of the new shape takes its place.
+					next.push_back(std::move(groups[was->second]));
+					next.back().shape = std::make_shared<const construction::FloorGroup>(std::move(shape));
+					continue;
+				}
+				next.emplace_back();
+				next.back().serial = nextSerial++;
+				next.back().dueFrame = floorsChanged ? frame + 1 : 0;
+				next.back().shape = std::make_shared<const construction::FloorGroup>(std::move(shape));
 			}
 			groups = std::move(next); // a group gone releases its meshes here
 			groupBySerial.clear();
@@ -123,7 +147,9 @@ namespace worldview {
 		}
 
 		for (Group& group : groups) {
-			const std::uint64_t base = hashFloat(foundation::hashCombine(foundation::kFnvOffset, group.shape->shapeHash), lift);
+			const std::uint64_t base = foundation::hashCombine(
+				foundation::hashCombine(foundation::kFnvOffset, group.shape->shapeHash), static_cast<std::uint64_t>(liftMicrometers)
+			);
 			bool				moved = false;
 			for (std::size_t level = 0; level < assets::kMaxDetailLevels; ++level) {
 				const bool			listed = level < levels.size();
@@ -158,7 +184,7 @@ namespace worldview {
 		FloorBuild							build;
 		build.group = group.shape;
 		build.config = config;
-		build.floorLift = lift;
+		build.floorLiftMicrometers = liftMicrometers;
 		build.pixelsPerMeter = levels[referenceLevel];
 		build.chunkVertexBudget = chunkVertexBudget;
 		build.chunkVertexLimit = chunkVertexLimit;
@@ -177,7 +203,7 @@ namespace worldview {
 
 		// Strokes are widest in metres at the coarsest level, and the box holds every level's view.
 		const float reach = wallStrokeReachMeters(*config, levels.front());
-		const float deepest = static_cast<float>(static_cast<double>(floorFaceReachMm(lift, *config)) * 0.001);
+		const float deepest = static_cast<float>(static_cast<double>(floorFaceReachMm(liftMicrometers, *config)) * 0.001);
 		float		minX = std::numeric_limits<float>::max();
 		float		minY = std::numeric_limits<float>::max();
 		float		maxX = std::numeric_limits<float>::lowest();
@@ -206,11 +232,14 @@ namespace worldview {
 			}
 			LevelView& levelView = group->levelViews[done.key.level];
 			if (!done.result.has_value() || done.result->chunks.empty()) {
-				// A build that threw, the builder logged. The nearest level draws while this key stands, and a view the
-				// level kept from an older config goes: nothing will take its place.
+				// A build that threw, the builder logged, and it is not asked for again while this key stands. The
+				// reference level keeps the view it draws, so the floor stays; another level's view from an older
+				// config goes, and the nearest level draws in its place.
 				levelView.failedKey = done.key.viewKey;
-				levelView.handles.clear();
-				levelView.residentKey = 0;
+				if (done.key.level != referenceLevel) {
+					levelView.handles.clear();
+					levelView.residentKey = 0;
+				}
 				continue;
 			}
 			if (done.key.level == referenceLevel) {
@@ -361,7 +390,7 @@ namespace worldview {
 
 	FloorViewsReport FloorViews::report() const {
 		FloorViewsReport report;
-		report.lift = lift;
+		report.lift = static_cast<float>(static_cast<double>(liftMicrometers) * 1.0e-6);
 		report.chunksDrawn = chunksDrawn;
 		report.viewBuilds = builds;
 		report.levelBuilds = levelBuilds;

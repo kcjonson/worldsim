@@ -187,15 +187,20 @@ namespace worldview {
 
 	} // namespace
 
-	float floorLiftFor(float foundationHeightMeters, const assets::ViewConfig& config) {
-		return foundationHeightMeters * config.heightRatio;
+	std::int64_t floorLiftMicrometers(float foundationHeightMeters, const assets::ViewConfig& config) {
+		const std::int64_t heightMm = std::llround(static_cast<double>(foundationHeightMeters) * 1000.0);
+		const std::int64_t ratioThousandths = std::llround(static_cast<double>(config.heightRatio) * 1000.0);
+		return heightMm * ratioThousandths;
 	}
 
-	float floorFaceLiftMeters(float floorLift, const assets::ViewConfig& config, float pixelsPerMeter) {
-		if (!(floorLift * pixelsPerMeter >= config.walls.faceMinimumPixels - 0.5F)) {
-			return 0.0F;
+	std::int64_t floorFaceLiftMm(std::int64_t liftMicrometers, const assets::ViewConfig& config, float pixelsPerMeter) {
+		const double density = static_cast<double>(pixelsPerMeter);
+		const double minimumPixels = static_cast<double>(config.walls.faceMinimumPixels);
+		if (!(static_cast<double>(liftMicrometers) * 1.0e-6 * density >= minimumPixels - 0.5)) {
+			return 0;
 		}
-		return std::max(floorLift, config.walls.faceMinimumPixels / pixelsPerMeter);
+		const std::int64_t heldMicrometers = std::llround(minimumPixels * 1.0e6 / density);
+		return (std::max(liftMicrometers, heldMicrometers) + 500) / 1000;
 	}
 
 	float floorJointMeters(const assets::FloorboardsLook& look, const assets::ViewConfig& config, float pixelsPerMeter) {
@@ -205,12 +210,12 @@ namespace worldview {
 		return std::max(look.jointWidthMeters, config.walls.strokeMinimumPixels / pixelsPerMeter);
 	}
 
-	std::int64_t floorFaceReachMm(float floorLift, const assets::ViewConfig& config) {
-		float deepest = 0.0F;
+	std::int64_t floorFaceReachMm(std::int64_t liftMicrometers, const assets::ViewConfig& config) {
+		std::int64_t deepest = 0;
 		for (const float density : config.walls.detailLevels) {
-			deepest = std::max(deepest, floorFaceLiftMeters(floorLift, config, density));
+			deepest = std::max(deepest, floorFaceLiftMm(liftMicrometers, config, density));
 		}
-		return static_cast<std::int64_t>(std::ceil(static_cast<double>(deepest) * 1000.0));
+		return deepest;
 	}
 
 	std::vector<FloorFace> floorFaces(
@@ -309,8 +314,8 @@ namespace worldview {
 		}
 		const std::vector<geometry::Ring>		 floorLoops = loopsOf(group.floor);
 		std::vector<std::vector<geometry::Ring>> outline{floorLoops};
-		const float								 liftMeters = floorFaceLiftMeters(build.floorLift, config, build.pixelsPerMeter);
-		for (const FloorFace& face : floorFaces(group.floor, std::llround(static_cast<double>(liftMeters) * 1000.0), group.neighbours, colorCuts)) {
+		const std::int64_t						 liftMm = floorFaceLiftMm(build.floorLiftMicrometers, config, build.pixelsPerMeter);
+		for (const FloorFace& face : floorFaces(group.floor, liftMm, group.neighbours, colorCuts)) {
 			const glm::vec2	   outward{static_cast<float>(face.outward.x), static_cast<float>(face.outward.y)};
 			const cedar::Color color = toned(build.colors[memberOf(group, face)], assets::faceTone(outward, config));
 			for (const geometry::RegionPolygon& piece : face.pieces) {

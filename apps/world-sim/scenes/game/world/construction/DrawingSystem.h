@@ -168,6 +168,11 @@ namespace world_sim {
 		const ecs::World& world, const construction::ConstructionWorld& constructionWorld, construction::RemovalId removal
 	);
 
+	/// Why no foundation is placed in `material`: empty when the construction registry holds it. The foundation
+	/// tools, the dev foundation verb, and the dev test base all ask before they commit, so every foundation has a
+	/// material, and with it the floor pattern and the colour it is drawn in.
+	[[nodiscard]] std::string foundationMaterialRefusal(const std::string& material);
+
 	class DrawingSystem {
 	  public:
 		struct Callbacks {

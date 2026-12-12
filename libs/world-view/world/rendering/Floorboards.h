@@ -66,8 +66,9 @@ namespace worldview {
 
 	/// The most joints one member has at one level. The largest foundation the game takes, 2,500 m² of Wood's
 	/// boards, has about 5,800; a pattern of very small boards on a very large floor passes this, and that member
-	/// is then its flat colour at that level, as every floor is from far out. It bounds a view's build and its
-	/// mesh (at most 8 vertices a joint).
+	/// is then its flat colour at that level, as every floor is from far out. It bounds the joints a view's build
+	/// tries and keeps. The mesh has at most 8 vertices for each stretch of a joint inside the ring: one stretch a
+	/// joint on a convex ring, and one more each time a concave outline cuts the joint's line.
 	inline constexpr std::size_t kMaxFloorJoints = 16384;
 
 	/// What appendFloorboards drew, by count of joints with a stretch inside the ring.

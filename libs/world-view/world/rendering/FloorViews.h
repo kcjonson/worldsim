@@ -8,7 +8,8 @@
 // the first frame the camera sees it, within kFloorBuildVertexBudget a frame, so a floor is in the frame its
 // foundation is built. Every other view is built off this thread by a LevelBuilder, uploaded within the frame's
 // UploadBudget, and, but for the reference level, released when nothing has drawn it for kEvictAfterFrames; a
-// group's resident views draw on meanwhile. Only the meshes and their counts are kept. The wall view setting is in
+// group's resident views draw on meanwhile, and the reference level's stays if the build of its replacement fails,
+// so a floor that draws never goes missing. Only the meshes and their counts are kept. The wall view setting is in
 // no key. Main thread only.
 
 #include "world/rendering/FloorView.h"
@@ -73,7 +74,7 @@ namespace worldview {
 	};
 
 	struct FloorViewsReport {
-		/// Screen metres the step shows below a south edge (floorLiftFor).
+		/// Screen metres the step shows below a south edge (floorLiftMicrometers).
 		float						  lift = 0.0F;
 		std::vector<FloorGroupReport> groups;
 		std::uint32_t				  chunksDrawn = 0;
@@ -108,6 +109,8 @@ namespace worldview {
 		FloorViews();
 		/// Tests cut chunks under another budget and limit (FloorBuild::chunkVertexBudget, chunkVertexLimit).
 		FloorViews(std::uint32_t chunkVertexBudget, std::uint32_t chunkVertexLimit);
+		/// Tests build the views off this thread with their own function, to have one fail.
+		explicit FloorViews(LevelBuilder<FloorViewKey, FloorView>::BuildFn build);
 		FloorViews(const FloorViews&) = delete;
 		FloorViews& operator=(const FloorViews&) = delete;
 		FloorViews(FloorViews&&) = delete;
@@ -116,8 +119,9 @@ namespace worldview {
 
 		/// Follows the world and the configs: groups again when the built foundations, the view config, or the
 		/// foundation height moved, and keys each group's views again. It builds nothing. A group that kept its shape
-		/// keeps its views. A level whose shape, lift, or density moved is released, but for the reference level's,
-		/// which draws on with one whose config alone moved until its replacement is uploaded.
+		/// keeps its views, and so does one whose foundations are as they were and whose neighbours alone moved, as
+		/// a change of the face reach moves them. A level whose shape, lift, or density moved is released, but for the
+		/// reference level's, which draws on with one whose config alone moved until its replacement is uploaded.
 		void sync(const FloorViewsSync& input);
 
 		/// Takes the builder's finished views and, when the floors spend first, uploads those waiting within the
@@ -206,7 +210,7 @@ namespace worldview {
 		std::uint64_t							  groupings = 0;
 		std::uint32_t							  builtThisFrame = 0; // vertices of reference views built on this thread
 		float		  keysHeightMeters = 0.0F;
-		float		  lift = 0.0F;
+		std::int64_t  liftMicrometers = 0; // floorLiftMicrometers, as of the last sync that keyed the views
 		std::uint64_t builds = 0;
 		std::uint64_t levelBuilds = 0;
 		std::uint32_t chunksDrawn = 0;

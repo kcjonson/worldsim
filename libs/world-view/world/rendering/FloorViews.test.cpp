@@ -16,6 +16,7 @@
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -24,6 +25,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -308,6 +310,70 @@ namespace {
 		EXPECT_EQ(walls.report().viewBuilds, wallBuilds) << "a floor's colour is in no wall's key";
 		// A foundation keeps its board direction through a reload.
 		EXPECT_EQ(world.foundations().front().floorDirection.y, 0);
+	}
+
+	// A rebuild that fails off this thread leaves the floor drawing the view it had, and is not asked for again
+	// until the view is keyed anew.
+	TEST_F(FloorViewsTest, AFailedRebuildKeepsTheFloor) {
+		struct Builds {
+			std::atomic<bool> failing{false};
+			std::atomic<int>  asked{0};
+		};
+		const auto builds = std::make_shared<Builds>();
+		views = std::make_unique<worldview::FloorViews>([builds](const worldview::FloorViewKey& key) -> std::optional<worldview::FloorView> {
+			++builds->asked;
+			if (builds->failing) {
+				return std::nullopt;
+			}
+			worldview::FloorBuild build = *key.snapshot;
+			build.pixelsPerMeter = key.pixelsPerMeter;
+			return worldview::buildFloorView(build);
+		});
+		buildBase();
+		frame(24.0F);
+		ASSERT_EQ(views->report().viewBuilds, 2U);
+
+		builds->failing = true;
+		++viewRevision; // as a view config's reload keys every view anew
+		for (int waited = 0; waited < 5000 && builds->asked < 2; ++waited) {
+			EXPECT_EQ(frame(24.0F).chunksDrawn, 2U);
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		ASSERT_EQ(builds->asked.load(), 2);
+		for (int frames = 0; frames < 50; ++frames) {
+			const worldview::FloorViewsReport kept = frame(24.0F);
+			EXPECT_EQ(kept.chunksDrawn, 2U) << "each floor draws the view it had";
+			EXPECT_EQ(kept.groups[0].viewsResident, 1U);
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		EXPECT_EQ(builds->asked.load(), 2) << "a build that failed is not asked for again under its key";
+		EXPECT_EQ(views->report().viewBuilds, 2U);
+
+		builds->failing = false;
+		++viewRevision;
+		EXPECT_EQ(framesUntilBuilt(4, 2).viewBuilds, 4U);
+	}
+
+	// A view config's reload that deepens the face reach gives a floor other neighbours and so another shape. Its
+	// foundations are as they were, so it is the group it was: the view it had draws until the builder's takes its
+	// place, and nothing is built on this thread.
+	TEST_F(FloorViewsTest, AReachChangeKeepsEveryFloorDrawn) {
+		foundation({0, 0}, {6000, 4000});
+		foundation({0, 4100}, {6000, 8100}); // 0.1 m south, past the 63 mm the faces reach
+		const worldview::FloorViewsReport first = frame(24.0F);
+		ASSERT_EQ(first.groups.size(), 2U);
+		ASSERT_EQ(first.viewBuilds, 2U);
+
+		config.heightRatio = 1.0F; // the step shows its whole 0.15 m, and the south floor is within the north one's reach
+		++viewRevision;
+		const worldview::FloorViewsReport reloaded = frame(24.0F);
+		ASSERT_EQ(reloaded.groups.size(), 2U);
+		EXPECT_EQ(reloaded.groupings, 2U);
+		EXPECT_EQ(reloaded.viewBuilds, 2U) << "nothing is built on this thread";
+		EXPECT_EQ(reloaded.chunksDrawn, 2U) << "each floor draws the view it had";
+		const worldview::FloorViewsReport rebuilt = framesUntilBuilt(4, 2);
+		EXPECT_EQ(rebuilt.viewBuilds, 4U);
+		EXPECT_FLOAT_EQ(rebuilt.lift, 0.15F);
 	}
 
 	// The floors draw at once, so whatever the committed pass queues after them lands over them at its flush.

@@ -667,7 +667,6 @@ namespace assets {
 		{
 			const pugi::xml_node f = root.child("Foundation");
 			cfg.foundation.blueprintFill = color(f, "blueprintFill", cfg.foundation.blueprintFill);
-			cfg.foundation.fallbackColor = color(f, "fallbackColor", cfg.foundation.fallbackColor);
 			cfg.foundation.outlineColor = color(f, "outlineColor", cfg.foundation.outlineColor);
 			cfg.foundation.progressAlphaMin = number(f, "progressAlphaMin", cfg.foundation.progressAlphaMin);
 			cfg.foundation.progressAlphaMax = number(f, "progressAlphaMax", cfg.foundation.progressAlphaMax);

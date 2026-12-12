@@ -922,6 +922,9 @@ namespace world_sim {
 			}
 			return {};
 		}
+		if (const std::string refusal = foundationMaterialRefusal(activeMaterial_); !refusal.empty()) {
+			return refusedClose("Can't build here", "foundation: " + refusal);
+		}
 		if (const CloseVerdict& ring = closedShapeCheck(); !ring.accepted) {
 			return ring;
 		}
@@ -1371,6 +1374,10 @@ namespace world_sim {
 			withdrawn
 		);
 		return entity;
+	}
+
+	std::string foundationMaterialRefusal(const std::string& material) {
+		return ConstructionRegistry::Get().getMaterial(material) != nullptr ? std::string() : "unknown material '" + material + "'";
 	}
 
 	bool removalMayBeCancelled(const ecs::World& world, const ec::ConstructionWorld& constructionWorld, ec::RemovalId removal) {

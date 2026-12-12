@@ -26,20 +26,23 @@
 
 namespace worldview {
 
-	/// Screen metres a foundation's step shows below a south edge: its height times heightRatio, in both wall views.
-	[[nodiscard]] float floorLiftFor(float foundationHeightMeters, const assets::ViewConfig& config);
+	/// How far a foundation's step shows below a south edge on the screen, in micrometres, in both wall views (section
+	/// 17.2): its height taken to the millimetre times heightRatio taken to the thousandth, two whole numbers
+	/// multiplied, so the lift never hangs on how a decimal is held in binary. 0.15 m at 0.35 is 52,500.
+	[[nodiscard]] std::int64_t floorLiftMicrometers(float foundationHeightMeters, const assets::ViewConfig& config);
 
-	/// The lift a level of `pixelsPerMeter` draws the step's faces at (section 17.7): faces draw when the lift rounds
-	/// to at least `walls faceMinimumPixels` there, held at that many pixels; 0 when the level draws none.
-	[[nodiscard]] float floorFaceLiftMeters(float floorLift, const assets::ViewConfig& config, float pixelsPerMeter);
+	/// The lift a level of `pixelsPerMeter` draws the step's faces at, in whole plan millimetres (section 17.7): faces
+	/// draw when the lift rounds to at least `walls faceMinimumPixels` there, at the greater of the lift and that many
+	/// pixels (taken to the micrometre), rounded to the millimetre with a half going up; 0 when the level draws none.
+	[[nodiscard]] std::int64_t floorFaceLiftMm(std::int64_t liftMicrometers, const assets::ViewConfig& config, float pixelsPerMeter);
 
 	/// How wide a level draws a floor's joints: the look's width, held at `walls strokeMinimumPixels`; 0 when the
 	/// level draws none, its rows nearer than `floors boardMinimumPixels`.
 	[[nodiscard]] float floorJointMeters(const assets::FloorboardsLook& look, const assets::ViewConfig& config, float pixelsPerMeter);
 
-	/// The deepest lift a face is drawn at over every level of `walls detailLevels`, in millimetres, rounded up: how
-	/// far below a floor another floor can cut its faces. It does not depend on the level the camera picks.
-	[[nodiscard]] std::int64_t floorFaceReachMm(float floorLift, const assets::ViewConfig& config);
+	/// The deepest lift a face is drawn at over every level of `walls detailLevels`, in millimetres: how far below a
+	/// floor another floor can cut its faces. It does not depend on the level the camera picks.
+	[[nodiscard]] std::int64_t floorFaceReachMm(std::int64_t liftMicrometers, const assets::ViewConfig& config);
 
 	/// The face below one edge of a floor.
 	struct FloorFace {
@@ -79,8 +82,8 @@ namespace worldview {
 		std::vector<assets::PatternDef>			  patterns;
 		std::vector<cedar::Color>				  colors;
 		std::shared_ptr<const assets::ViewConfig> config;
-		/// floorLiftFor.
-		float floorLift = 0.0F;
+		/// floorLiftMicrometers.
+		std::int64_t floorLiftMicrometers = 0;
 		/// The level's density, screen pixels a metre.
 		float pixelsPerMeter = 24.0F;
 		/// A chunk starts before a foundation would take it past this many vertices, and holds at most the limit

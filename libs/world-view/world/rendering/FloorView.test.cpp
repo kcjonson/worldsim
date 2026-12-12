@@ -67,7 +67,7 @@ namespace {
 			const assets::ViewConfigRead read = assets::readViewConfig(test_support::repoRoot() / "assets" / "config", "rendering/view.xml");
 			ASSERT_TRUE(read.config.has_value());
 			config = *read.config;
-			floorLift = worldview::floorLiftFor(assets::ConstructionRegistry::Get().constraints().foundationHeightMeters, config);
+			liftMicrometers = worldview::floorLiftMicrometers(assets::ConstructionRegistry::Get().constraints().foundationHeightMeters, config);
 			const assets::PatternDef& pattern = assets::ConstructionRegistry::Get().getMaterial("Wood")->floorPattern;
 			floorColor = {pattern.palette.front().r / 255.0F, pattern.palette.front().g / 255.0F, pattern.palette.front().b / 255.0F, 1.0F};
 			jointColor = {pattern.floorboards->jointColor.r / 255.0F, pattern.floorboards->jointColor.g / 255.0F, pattern.floorboards->jointColor.b / 255.0F, 1.0F};
@@ -81,13 +81,13 @@ namespace {
 			return result.id;
 		}
 
-		std::vector<FloorGroup> groups() const { return construction::floorGroups(world, worldview::floorFaceReachMm(floorLift, config)); }
+		std::vector<FloorGroup> groups() const { return construction::floorGroups(world, worldview::floorFaceReachMm(liftMicrometers, config)); }
 
 		worldview::FloorBuild buildOf(const FloorGroup& group, float density) const {
 			worldview::FloorBuild build;
 			build.group = std::make_shared<const FloorGroup>(group);
 			build.config = std::make_shared<const assets::ViewConfig>(config);
-			build.floorLift = floorLift;
+			build.floorLiftMicrometers = liftMicrometers;
 			build.pixelsPerMeter = density;
 			const assets::PatternDef& pattern = assets::ConstructionRegistry::Get().getMaterial("Wood")->floorPattern;
 			build.patterns.assign(group.members.size(), pattern);
@@ -186,7 +186,7 @@ namespace {
 
 		construction::ConstructionWorld world;
 		assets::ViewConfig				config;
-		float							floorLift = 0.0F;
+		std::int64_t					liftMicrometers = 0;
 		cedar::Color					floorColor;
 		cedar::Color					jointColor;
 	};
@@ -194,10 +194,10 @@ namespace {
 	TEST_F(FloorViewTest, FaceOnSouthEdgesOnly) {
 		place(box(0, 0, 9000, 7000));
 		const FloorView view = viewAt(24.0F);
-		EXPECT_FLOAT_EQ(floorLift, 0.0525F);
+		EXPECT_EQ(liftMicrometers, 52500);
 		EXPECT_NEAR(assets::faceTone(kSouth, config), 0.56F, 1e-4F);
 		EXPECT_EQ(view.faceEdges, 1U);
-		// 9 m by the lift as the plan holds it, 53 mm.
+		// 9 m by the 53 mm the level draws the lift at.
 		EXPECT_NEAR(areaIn(view, faceColor(kSouth)), 0.477F, 0.001F);
 		EXPECT_NEAR(inkIn(view, faceColor(kSouth)), 0.477F + 9.0F / 24.0F * 0.5F, 0.001F)
 			<< "and its ramp over the floor, a pixel wide along the edge they share";
@@ -239,7 +239,7 @@ namespace {
 		place({{0, 0}, {4000, 4000}, {0, 8000}, {-4000, 4000}});
 		const std::vector<FloorGroup> all = groups();
 		ASSERT_EQ(all.size(), 1U);
-		const std::int64_t					   liftMm = std::llround(static_cast<double>(worldview::floorFaceLiftMeters(floorLift, config, 24.0F)) * 1000.0);
+		const std::int64_t					   liftMm = worldview::floorFaceLiftMm(liftMicrometers, config, 24.0F);
 		const std::vector<worldview::FloorFace> faces = worldview::floorFaces(all[0].floor, liftMm, {});
 		ASSERT_EQ(faces.size(), 2U);
 		for (const worldview::FloorFace& face : faces) {
@@ -306,7 +306,7 @@ namespace {
 			ASSERT_TRUE(result.ok());
 			apart.setState(result.id, FoundationState::Built);
 		}
-		const std::vector<FloorGroup> pair = construction::floorGroups(apart, worldview::floorFaceReachMm(floorLift, config));
+		const std::vector<FloorGroup> pair = construction::floorGroups(apart, worldview::floorFaceReachMm(liftMicrometers, config));
 		ASSERT_EQ(pair.size(), 2U);
 		const Box face = boxIn(worldview::buildFloorView(buildOf(pair[0], 24.0F)), faceColor(kSouth));
 		ASSERT_FALSE(face.empty());
@@ -340,10 +340,15 @@ namespace {
 	}
 
 	TEST_F(FloorViewTest, FaceByLevel) {
-		EXPECT_FLOAT_EQ(worldview::floorFaceLiftMeters(floorLift, config, 24.0F), 0.0525F);
-		EXPECT_FLOAT_EQ(worldview::floorFaceLiftMeters(floorLift, config, 16.0F), 0.0625F) << "held at a pixel";
-		EXPECT_EQ(worldview::floorFaceLiftMeters(floorLift, config, 8.0F), 0.0F);
-		EXPECT_EQ(worldview::floorFaceReachMm(floorLift, config), 63);
+		EXPECT_EQ(worldview::floorFaceLiftMm(liftMicrometers, config, 24.0F), 53) << "52.5 mm, the half going up";
+		EXPECT_EQ(worldview::floorFaceLiftMm(liftMicrometers, config, 16.0F), 63) << "held at a pixel, 62.5 mm";
+		EXPECT_EQ(worldview::floorFaceLiftMm(liftMicrometers, config, 8.0F), 0);
+		EXPECT_EQ(worldview::floorFaceReachMm(liftMicrometers, config), 63);
+		// A half goes up whichever side of it the two values fall as they are held in binary: 0.25 m at 0.35 is
+		// 87.5 mm, and the single-precision product is under it.
+		EXPECT_LT(static_cast<double>(0.25F * config.heightRatio), 0.0875);
+		EXPECT_EQ(worldview::floorLiftMicrometers(0.25F, config), 87500);
+		EXPECT_EQ(worldview::floorFaceLiftMm(87500, config, 24.0F), 88);
 
 		place(box(0, 0, 9000, 7000));
 		EXPECT_NEAR(boxIn(viewAt(16.0F), faceColor(kSouth)).maxY, 7.0625F, 0.001F);

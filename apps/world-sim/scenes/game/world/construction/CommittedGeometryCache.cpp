@@ -12,6 +12,7 @@
 #include <utils/WorldHash.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <set>
 #include <span>
@@ -32,14 +33,25 @@ namespace world_sim {
 			return {c.r, c.g, c.b, c.a};
 		}
 
-		// A material's floor or wall colour, the front of that pattern's palette, with a config fallback.
-		cedar::Color materialColor(const std::string& name, assets::PatternDef assets::MaterialDef::* pattern, StyleColor fallback) {
-			const auto* m = ConstructionRegistry::Get().getMaterial(name);
-			if (m != nullptr && !(m->*pattern).palette.empty()) {
-				const auto& c = (m->*pattern).palette.front();
-				return {c.r / 255.0F, c.g / 255.0F, c.b / 255.0F, 1.0F};
+		cedar::Color toColor(const assets::PatternColor& c) {
+			return {static_cast<float>(c.r) / 255.0F, static_cast<float>(c.g) / 255.0F, static_cast<float>(c.b) / 255.0F, 1.0F};
+		}
+
+		// A material's wall colour, the front of its wall palette, with a config fallback.
+		cedar::Color wallColor(const std::string& name, StyleColor fallback) {
+			const auto* material = ConstructionRegistry::Get().getMaterial(name);
+			if (material != nullptr && !material->wallPattern.palette.empty()) {
+				return toColor(material->wallPattern.palette.front());
 			}
 			return toColor(fallback);
+		}
+
+		// A foundation's floor colour, the one colour of its material's floor palette. A foundation is committed
+		// only in a material the registry holds (foundationMaterialRefusal), and every material has that colour.
+		cedar::Color floorColor(const std::string& name) {
+			const auto* material = ConstructionRegistry::Get().getMaterial(name);
+			assert(material != nullptr && !material->floorPattern.palette.empty());
+			return toColor(material->floorPattern.palette.front());
 		}
 
 		cedar::Vec2 toWorld(geometry::Vec2i64 mm) {
@@ -106,10 +118,9 @@ namespace world_sim {
 		if (foundations_.empty() || step.detailLevel >= config.walls.detailLevels.size()) {
 			return;
 		}
-		const float lift = worldview::floorFaceLiftMeters(
-			worldview::floorLiftFor(step.foundationHeightMeters, config), config, config.walls.detailLevels[step.detailLevel]
+		const std::int64_t liftMm = worldview::floorFaceLiftMm(
+			worldview::floorLiftMicrometers(step.foundationHeightMeters, config), config, config.walls.detailLevels[step.detailLevel]
 		);
-		const std::int64_t liftMm = std::llround(static_cast<double>(lift) * 1000.0);
 		if (liftMm <= 0) {
 			return;
 		}
@@ -215,7 +226,7 @@ namespace world_sim {
 			g.fillVertices = std::move(mesh.vertices);
 			g.fillIndices = std::move(mesh.indices);
 			g.aabb = boundsOf(g.ring);
-			g.matColor = materialColor(f.material, &assets::MaterialDef::floorPattern, style.foundation.fallbackColor);
+			g.matColor = floorColor(f.material);
 			g.entity = f.entity;
 			foundations_.push_back(std::move(g));
 		}
@@ -312,7 +323,7 @@ namespace world_sim {
 				const ec::WallSegment* segment = world.getSegment(shape.segments[member]);
 				FlatWallGeom		   wall;
 				wall.matColor =
-					materialColor(segment != nullptr ? segment->material : std::string(), &assets::MaterialDef::wallPattern, style.wall.fallbackColor);
+					wallColor(segment != nullptr ? segment->material : std::string(), style.wall.fallbackColor);
 				wall.entity = segment != nullptr ? segment->entity : ecs::kInvalidEntity;
 				// Its rings tile without overlap, so each is tessellated alone and appended.
 				for (const geometry::Ring& ring : rings[member]) {
@@ -352,7 +363,7 @@ namespace world_sim {
 			OpeningGeom g;
 			g.footprint = dequantizeRing(footprint);
 			g.aabb = boundsOf(g.footprint);
-			g.matColor = materialColor(type->material, &assets::MaterialDef::wallPattern, style.opening.doorFallbackColor);
+			g.matColor = wallColor(type->material, style.opening.doorFallbackColor);
 			g.window = !type->pathable; // windows are not pathable; doors are
 			g.built = (op.state == ec::FoundationState::Built);
 			g.entity = op.entity;

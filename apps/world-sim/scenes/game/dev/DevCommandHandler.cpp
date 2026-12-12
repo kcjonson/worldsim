@@ -1065,8 +1065,8 @@ namespace world_sim {
 		}
 		// As the tools do, the verb places only a material the registry holds: a floor draws from its material's pattern.
 		const std::string material = param(cmd, "material", "Wood");
-		if (assets::ConstructionRegistry::Get().getMaterial(material) == nullptr) {
-			return refuse("foundation: unknown material '" + material + "'");
+		if (const std::string refusal = foundationMaterialRefusal(material); !refusal.empty()) {
+			return refuse("foundation: " + refusal);
 		}
 
 		auto& constructionWorld = m_ctx.drawing->world();
