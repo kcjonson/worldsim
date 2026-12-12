@@ -1219,7 +1219,10 @@ TEST_F(CrateInARoomTest, AnItemTallerThanAWallIsRefusedInARoomEachWayItIsSetUp) 
 	const glm::vec2 inside{10.0F, kCreekY + 8.0F};
 	const glm::vec2 outside{inside.x + 6.0F, inside.y};
 	ASSERT_NO_FATAL_FAILURE(buildRoom(
-		{{inside.x - 3.0F, inside.y - 2.0F}, {inside.x + 3.0F, inside.y - 2.0F}, {inside.x + 3.0F, inside.y + 2.0F}, {inside.x - 3.0F, inside.y + 2.0F}}
+		{{inside.x - 3.0F, inside.y - 2.0F},
+		 {inside.x + 3.0F, inside.y - 2.0F},
+		 {inside.x + 3.0F, inside.y + 2.0F},
+		 {inside.x - 3.0F, inside.y + 2.0F}}
 	));
 	constexpr auto kPlayer = world_sim::PlacementSystem::PlacementRules::Player;
 	constexpr auto kDev = world_sim::PlacementSystem::PlacementRules::Dev;
@@ -1235,7 +1238,9 @@ TEST_F(CrateInARoomTest, AnItemTallerThanAWallIsRefusedInARoomEachWayItIsSetUp) 
 	EXPECT_EQ(placement->ghostRefusal(), std::nullopt);
 	EXPECT_TRUE(release());
 
-	EXPECT_EQ(placement->refusalAt(kOverWall, {inside.x, inside.y}, 0, ecs::kInvalidEntity, kDev), construction::PlacementRefusal::TooTallIndoors);
+	EXPECT_EQ(
+		placement->refusalAt(kOverWall, {inside.x, inside.y}, 0, ecs::kInvalidEntity, kDev), construction::PlacementRefusal::TooTallIndoors
+	);
 	const std::string spawn = world_sim::spawnGroundRefusal(*placement, navigation, kOverWall, {inside.x, inside.y}, 0);
 	EXPECT_NE(spawn.find("Too tall for indoors"), std::string::npos) << spawn;
 

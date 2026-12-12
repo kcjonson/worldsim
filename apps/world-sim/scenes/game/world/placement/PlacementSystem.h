@@ -307,12 +307,13 @@ class PlacementSystem {
 	/// The rooms the built walls enclose (construction::detectRooms), kept until the construction world's version moves,
 	/// so the ghost reads the rooms of the walls it reads. Found only when an item over the wall height asks.
 	[[nodiscard]] const std::vector<construction::RoomFace>& rooms() const;
-	mutable std::vector<construction::RoomFace> roomsCache;
-	mutable std::uint64_t						roomsVersion = UINT64_MAX;
+	mutable std::vector<construction::RoomFace>				 roomsCache;
+	mutable std::uint64_t									 roomsVersion = UINT64_MAX;
 
 	/// The indoor height rule for `defName` standing at `held` (construction::indoorHeightRefusal), its height the
 	/// greatest top of its parts (assets::partsHeightMeters) against `wallHeightMeters`.
-	[[nodiscard]] std::optional<construction::PlacementRefusal> indoorRefusal(const std::string& defName, const ecs::ItemOutlines& held) const;
+	[[nodiscard]] std::optional<construction::PlacementRefusal>
+	indoorRefusal(const std::string& defName, const ecs::ItemOutlines& held) const;
 
 	/// The snapping config at the camera's zoom (assets::snappingAtScale): the flush slide's edge catch and the turn's
 	/// alignment range are screen pixels, the same on screen at every zoom.

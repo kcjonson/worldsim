@@ -170,7 +170,9 @@ namespace construction {
 		Box boxOfMillimeters(std::span<const geometry::Vec2i64> ring) {
 			const auto meters = [](const geometry::Vec2i64& point) {
 				const double perMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-				return glm::vec2{static_cast<float>(static_cast<double>(point.x) / perMeter), static_cast<float>(static_cast<double>(point.y) / perMeter)};
+				return glm::vec2{
+					static_cast<float>(static_cast<double>(point.x) / perMeter), static_cast<float>(static_cast<double>(point.y) / perMeter)
+				};
 			};
 			Box box{meters(ring.front()), meters(ring.front())};
 			for (const geometry::Vec2i64& point : ring) {
@@ -337,8 +339,12 @@ namespace construction {
 		return std::nullopt;
 	}
 
-	std::optional<PlacementRefusal>
-	indoorHeightRefusal(const ecs::ItemOutlines& held, std::int64_t itemHeightMm, std::span<const RoomFace> rooms, std::int64_t wallHeightMm) {
+	std::optional<PlacementRefusal> indoorHeightRefusal(
+		const ecs::ItemOutlines&  held,
+		std::int64_t			  itemHeightMm,
+		std::span<const RoomFace> rooms,
+		std::int64_t			  wallHeightMm
+	) {
 		if (itemHeightMm <= wallHeightMm || rooms.empty()) {
 			return std::nullopt;
 		}

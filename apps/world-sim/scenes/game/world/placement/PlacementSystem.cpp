@@ -69,13 +69,15 @@ namespace world_sim {
 	const std::vector<construction::RoomFace>& PlacementSystem::rooms() const {
 		const std::uint64_t version = constructionWorld != nullptr ? constructionWorld->version() + 1 : 0;
 		if (version != roomsVersion) {
-			roomsCache = constructionWorld != nullptr ? construction::detectRooms(*constructionWorld) : std::vector<construction::RoomFace>{};
+			roomsCache =
+				constructionWorld != nullptr ? construction::detectRooms(*constructionWorld) : std::vector<construction::RoomFace>{};
 			roomsVersion = version;
 		}
 		return roomsCache;
 	}
 
-	std::optional<construction::PlacementRefusal> PlacementSystem::indoorRefusal(const std::string& defName, const ecs::ItemOutlines& held) const {
+	std::optional<construction::PlacementRefusal>
+	PlacementSystem::indoorRefusal(const std::string& defName, const ecs::ItemOutlines& held) const {
 		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
 		if (def == nullptr || def->parts == nullptr) {
 			return std::nullopt;

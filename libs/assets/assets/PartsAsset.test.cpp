@@ -199,8 +199,8 @@ TEST_F(PartsAssetTest, AFlatOnlyItemHasNoColliderAndItsUseAreaGrowsItsFootprint)
 TEST_F(PartsAssetTest, AnItemsHeightIsItsGreatestTopFlatPartsIncluded) {
 	writeDef(
 		"Marker",
-		"<parts>" + block("base", -0.5F, -0.5F, 0.5F, 0.5F, 0.0F, 0.9F) + block("marker", -0.2F, -0.2F, 0.2F, 0.2F, 2.2F, 2.2F) + "</parts><placements>" +
-			place("base") + place("marker") + "</placements>"
+		"<parts>" + block("base", -0.5F, -0.5F, 0.5F, 0.5F, 0.0F, 0.9F) + block("marker", -0.2F, -0.2F, 0.2F, 0.2F, 2.2F, 2.2F) +
+			"</parts><placements>" + place("base") + place("marker") + "</placements>"
 	);
 	const AssetDefinition* def = load("Marker");
 	ASSERT_NE(def, nullptr);

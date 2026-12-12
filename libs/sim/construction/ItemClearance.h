@@ -92,8 +92,12 @@ namespace construction {
 	/// less its holes, a door or a window in a wall leaving it a room). An item exactly `wallHeightMm` tall stands
 	/// indoors. `itemHeightMm` is the item's height (assets::partsHeightMeters) in whole millimetres. A footprint
 	/// degenerate once rounded to the micrometre stands in every room its box meets.
-	[[nodiscard]] std::optional<PlacementRefusal>
-	indoorHeightRefusal(const ecs::ItemOutlines& held, std::int64_t itemHeightMm, std::span<const RoomFace> rooms, std::int64_t wallHeightMm);
+	[[nodiscard]] std::optional<PlacementRefusal> indoorHeightRefusal(
+		const ecs::ItemOutlines&  held,
+		std::int64_t			  itemHeightMm,
+		std::span<const RoomFace> rooms,
+		std::int64_t			  wallHeightMm
+	);
 
 	/// Rule 6: TooClose when another item's collider meets `held`'s reserved region, `held`'s collider meets another's
 	/// reserved region, or a wall meets `held`'s reserved region.

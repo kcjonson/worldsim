@@ -341,7 +341,8 @@ TEST_F(ItemClearanceTest, TallItemRefusedIndoors) {
 	builtRoom({0.0F, 0.0F}, {8.0F, 6.0F});
 	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 3000), PlacementRefusal::TooTallIndoors);
 	EXPECT_EQ(indoors(held(kBox, {0.4F, 0.4F}), 3000), PlacementRefusal::TooTallIndoors) << "flush in a corner, against two inner faces";
-	EXPECT_EQ(bodyRefusal(items, wallOutlines(walls), held(kBox, {0.4F, 0.4F}), ecs::kInvalidEntity), std::nullopt) << "which no wall refuses";
+	EXPECT_EQ(bodyRefusal(items, wallOutlines(walls), held(kBox, {0.4F, 0.4F}), ecs::kInvalidEntity), std::nullopt)
+		<< "which no wall refuses";
 	ecs::ItemOutlines mat;
 	mat.flat.push_back(rect(3.0F, 2.0F, 4.0F, 3.0F));
 	EXPECT_EQ(indoors(mat, 3000), PlacementRefusal::TooTallIndoors) << "a flat footprint is ground the item covers";
