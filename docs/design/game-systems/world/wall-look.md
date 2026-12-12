@@ -121,6 +121,10 @@ In the full-height views an opening draws on the visible face as its elevation, 
 
 The short-wall view shows the notch on the cap: the cap steps in to the leaf or glass, which draws there as its plan drawing. In the notch on the side toward the viewer, a door shows its leaf running down to the ground between its jambs, and a window shows its glass down to the sill, then the sill's top, then the wall below it running to the ground. The head is not drawn in this view: the glass runs from the cap to the sill, which sits 0.36 of the way up the face.
 
+![Doors and windows up close: a door and a window in a Standard wall, short view on the left and full-height view on the right. In the short view the cap steps in on both sides to the leaf or glass, with a jamb at each end; the door's leaf runs down to the ground, and the window shows its glass, its sill top, and the wall below. In the full-height view the cap runs over each opening and the leaf or glass sits back in the face](./mocks/wall-look-openings.png)
+
+*A door and a window in a Standard wall: short walls on the left, full-height walls on the right.*
+
 | Opening | Sill | Head |
 |---|---|---|
 | Door | 0 (the ground) | 2.0 m |
