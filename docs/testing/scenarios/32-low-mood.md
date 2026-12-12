@@ -1,7 +1,7 @@
 # Scenario 32: Low mood
 
 **Status:** ready  
-**Last verified:** 2026-12-12: steps 1 to 9 and 23 to 49 by dev verbs and screenshots at 100% and 120%; steps 10 to 22 in the game before; steps 50 to 63 by dev verbs, state readbacks, and screenshots at 100% and 120%, with Clementine and Rosalind in Rin's place
+**Last verified:** 2026-12-12: steps 1 to 9 and 23 to 49 by dev verbs and screenshots at 100% and 120%; steps 10 to 22 in the game before; steps 50 to 63 by dev verbs, state readbacks, and screenshots at 100% and 120%, with Clementine and Rosalind in Rin's place; the social steps 50 to 67 and 99 to 107 as bursts in the game by dev verbs, state readbacks, and screenshots (all four behaviors in bursts, the task line's count, one Log entry per receiver with its count and a changing line, a switch of listener, a roll with nobody in range, and lint at 100% and 120%), not run step by step
 
 A colonist whose mood falls far enough is named in a warning toast, once a drop: hovering at the band's edge tells
 the player nothing more for six game hours, though a fall to a worse band does. A low colonist's info panel names
@@ -160,6 +160,6 @@ and Ada still (Draft each), and keep every other colonist more than 30 m from Bo
 102. Once it is over: Rin's Log reads "Got an earful from Bob x3", Ada's "x3", both -1, and Bob's relief is +8, for all six.
 103. Teleport Rin 2 m from Bob and Ada 60 m off, and start a vent at Rin.
 104. Once his task line reads "3 of 6", teleport Rin 40 m away: the episode ends at once, with nobody in range, and Bob's Log has "Got it off my chest. Relieved. +4 mood, 12 hours".
-105. Teleport Rin and Ada 60 m from Bob, in different directions, and set `/api/dev/time?speed=3`.
+105. Teleport Rin and Ada 60 m from Bob, in different directions, `/api/dev/time?skip=1h` so his last sight of either is over half an hour old, and set `/api/dev/time?speed=3`.
 106. Once his `lastRoll` in `what=colonists` changes: none of `human/vent`, `human/snipe`, `human/argue`, and `human/spread_gloom` is among the behaviors it weighed; set `speed=1`.
-107. Teleport Ada 35 m from Bob, set `speed=3`, and at his next roll: `human/spread_gloom` is weighed and the other three are not; set `speed=1`.
+107. Hold Ada 25 m from Bob (teleport her beside him again as he walks), set `speed=3`, and at his next roll: `human/vent`, `human/argue`, and `human/spread_gloom` are weighed and `human/snipe` (20 m) is not; set `speed=1`. A colonist farther than his 30 m sight counts only where he last saw her, so a gloom 35 m off needs her seen close within the half hour and walked away since; the unit tests hold that case.
