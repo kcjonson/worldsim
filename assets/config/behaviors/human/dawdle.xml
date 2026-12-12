@@ -2,7 +2,7 @@
 <!-- human/dawdle. See /docs/design/game-systems/colonists/mood.md (Withdrawal). He stops beside his work and stands. -->
 <behavior id="dawdle" label="Dawdling">
   <!-- Ramp 40 / 30, base 10, cooldown 12 h. -->
-  <lowMood rampStart="40" rampFull="30" base="10" cooldownHours="12" announce="dawdled" tendency="Drags their feet" toast="none">
+  <lowMood rampStart="40" rampFull="30" base="10" cooldownHours="12" announce="dawdled" tendency="Drags their feet" toast="none" card="Dawdling">
     <!-- Has a work task. -->
     <requires when="current_task(work)"/>
     <!-- Overworked x2: reads hours worked, which workload answers. -->

@@ -393,9 +393,8 @@ public:
 	/// The label of the order whose chain `task` runs; none for any other task.
 	[[nodiscard]] const std::string* orderLabelOf(const Task& task) const;
 
-	/// The label of the low-mood behavior whose episode `colonist`'s `task` runs (its id when it gives none), its `{target}`
-	/// naming the target his episode drew; none for any other task.
-	[[nodiscard]] std::optional<std::string> lowMoodLabelOf(EntityID colonist, const Task& task) const;
+	/// The roster card's text for the low-mood behavior whose episode `task` runs (its `card`); none for any other task.
+	[[nodiscard]] const std::string* lowMoodCardOf(const Task& task) const;
 
 	/// The toast an episode's act raises: its behavior's level, and its label with `{target}` named ("Venting to Rin"),
 	/// which the player reads under the colonist's name (mood.md, Toasts and alerts).

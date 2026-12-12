@@ -3,7 +3,7 @@
      colonist and vents at him, and the listener gets a thought and keeps doing what he was doing. -->
 <behavior id="vent" label="Venting to {target}">
   <!-- Ramp 40 / 30, base 6, cooldown 6 h. -->
-  <lowMood rampStart="40" rampFull="30" base="6" cooldownHours="6" announce="needed_to_vent" tendency="Vents" toast="warn">
+  <lowMood rampStart="40" rampFull="30" base="6" cooldownHours="6" announce="needed_to_vent" tendency="Vents" toast="warn" card="Venting">
     <!-- A colonist within 5 m. -->
     <target query="who_to_vent_to"/>
     <!-- Likes the target x3: relationships answer it. -->
@@ -19,12 +19,14 @@
     <affinity attribute="social_need" from="10" to="20" add="0.5"/>
   </lowMood>
 
-  <!-- He walks up beside the listener and talks at him; the listener's task is never touched, so nothing is claimed. -->
+  <!-- He walks up beside the listener and talks at him; the listener's task is never touched, so nothing is claimed. A
+       listener who has fallen asleep by the time he gets there hears nothing, and nothing is said. -->
   <chain id="vent">
-    <go to="target"/>
+    <go to="target">
+      <ends on="target_asleep"/>
+    </go>
     <do action="vent">
       <ends on="target_left" beyond="5"/>
-      <ends on="target_gone"/>
     </do>
     <think thought="got_an_earful" to="target"/>
   </chain>

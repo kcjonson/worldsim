@@ -3,7 +3,7 @@
      only gives a thought, so the episode is given at the roll and ends there: nothing in the world changes. -->
 <behavior id="hold_it_together" label="Holding it together">
   <!-- Ramp: any. Duration: at once. Cooldown: 1 h. -->
-  <lowMood base="30" cooldownHours="1" announce="held_it_together" tendency="Bottles things up" toast="none">
+  <lowMood base="30" cooldownHours="1" announce="held_it_together" tendency="Bottles things up" toast="none" card="Holding it in">
     <!-- High Sanity x2. -->
     <weight when="attribute(sanity) >= 14" multiply="2"/>
     <!-- Observed x1.5. -->

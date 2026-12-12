@@ -3,7 +3,7 @@
      a petty remark in, and walks on; the target gets a thought and keeps doing what he was doing. -->
 <behavior id="snipe" label="Sniping at {target}">
   <!-- Ramp 40 / 30, base 6, cooldown 3 h. -->
-  <lowMood rampStart="40" rampFull="30" base="6" cooldownHours="3" announce="snapped_at" tendency="Snipes" toast="warn">
+  <lowMood rampStart="40" rampFull="30" base="6" cooldownHours="3" announce="snapped_at" tendency="Snipes" toast="warn" card="Sniping">
     <!-- A colonist within 5 m. -->
     <target query="who_to_snipe_at"/>
     <!-- Dislikes the target x3: relationships answer it. -->
@@ -20,12 +20,13 @@
     <affinity attribute="civility" from="10" to="0" add="0.5"/>
   </lowMood>
 
-  <!-- The target's task is never touched, so nothing is claimed. -->
+  <!-- The target's task is never touched, so nothing is claimed. A target who has fallen asleep by the time he gets
+       there hears nothing, and nothing is said. -->
   <chain id="snipe">
-    <go to="target"/>
-    <do action="snipe">
-      <ends on="target_gone"/>
-    </do>
+    <go to="target">
+      <ends on="target_asleep"/>
+    </go>
+    <do action="snipe"/>
     <think thought="sniped_at" to="target"/>
   </chain>
 

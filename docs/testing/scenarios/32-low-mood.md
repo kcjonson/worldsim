@@ -1,7 +1,7 @@
 # Scenario 32: Low mood
 
 **Status:** ready  
-**Last verified:** 2026-12-12: steps 1 to 9 and 23 to 49 by dev verbs and screenshots at 100% and 120%; steps 10 to 22 in the game before; steps 50 to 60 by dev verbs and screenshots at 100% and 120%, with other colonists in Rin's place
+**Last verified:** 2026-12-12: steps 1 to 9 and 23 to 49 by dev verbs and screenshots at 100% and 120%; steps 10 to 22 in the game before; steps 50 to 63 by dev verbs, state readbacks, and screenshots at 100% and 120%, with Clementine and Rosalind in Rin's place
 
 A colonist whose mood falls far enough is named in a warning toast, once a drop: hovering at the band's edge tells
 the player nothing more for six game hours, though a fall to a worse band does. A low colonist's info panel names
@@ -88,18 +88,19 @@ Interface size back to 100%. `MARA` is Mara's id; `<x,y>` is where Bob stands. W
 
 ### The social episodes
 
-Wait out any episode Bob is in. `RIN` is Rin's id. Idle colonists wander, so before each step that names Rin, put
-them 2 m apart: `/api/dev/teleport?colonist=ID&to=<x>,<y>` and `/api/dev/teleport?colonist=RIN&to=<x+2>,<y>`. Each
-act is short at speed 1 (a game minute a second), so read the card and the toast as it starts.
+Wait out any episode Bob is in. `RIN` is Rin's id (step 48).
 
-50. `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: his card reads "Venting to Rin" with the badge; he walks to stand beside Rin, following him if he walks on.
-51. As he gets there: a warning toast, "Bob" over "Venting to Rin", once.
-52. Move the camera away (`/api/control?action=camera&x=100&y=100`) and press the toast while it shows: Bob is selected and the camera is centred on him.
-53. Rin's card keeps reading what Rin was doing; nothing about Rin changes but his mood.
-54. Within 10 game minutes (sooner if Rin walks more than 5 m off) the episode ends: Rin's Log has "Got an earful from Bob. Weary. -2 mood, 6 hours"; Bob's has "Got it off my chest. Relieved. +8 mood, 12 hours" after a "Vented to Rin" block.
-55. `/api/dev/episode?colonist=ID&behavior=human/snipe&target=RIN`: "Sniping at Rin" on his card, the toast "Bob" over "Sniping at Rin" as he reaches Rin; 2 game minutes later Rin's Log has "Sniped at by Bob. Annoyed. -4 mood, 12 hours", and Bob's a "Snapped at Rin" block and no relief.
-56. `/api/dev/episode?colonist=ID&behavior=human/argue&target=RIN`: "Arguing with Rin" and its toast; within 15 game minutes Rin's Log has "Argued at by Bob. Annoyed. -6 mood, 1 day" (Furious, -8, for a Rin of Civility under 6), and Bob's "Said my piece. Smug. +3 mood, 6 hours".
-57. Put Bob, Rin, and a third colonist within 5 m of each other; `/api/dev/episode?colonist=ID&behavior=human/spread_gloom`: his card reads "Moping", the toast "Bob" over "Moping"; each colonist who sees him start, and is awake, has "Sat near a raincloud. Uneasy. -2 mood, 6 hours" with the line "Bob is a whole raincloud."; an hour later it is over, with no relief.
-58. Let Rin fall asleep (`/api/dev/need?colonist=RIN&need=energy&value=25`), then `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: a 400, `episode: "human/vent" finds no target #RIN for #ID`.
-59. Start any of the four at Rin and `/api/dev/kill?colonist=RIN` before Bob gets there: the episode ends, with no toast, no relief, and no thought.
-60. `/api/ui/lint` while his card reads "Arguing with Rin": `"count":0`; then at Interface size 120%, the same.
+50. Spawn Clementine 3 m from Bob (`/api/dev/colonist?at=<x>,<y+3>&name=Clementine`); `CLEM` is her id.
+51. Hold Rin still: select him and press Draft on his panel; he stands where he is until you release him (Draft again). Then `/api/dev/teleport?colonist=ID&to=<Rin's x - 2>,<Rin's y>`.
+52. `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: his card reads "Venting" with the badge; his panel's task line reads "Venting to Rin"; he walks to stand beside Rin.
+53. As he gets there: a warning toast, "Bob" over "Venting to Rin", once.
+54. Move the camera away (`/api/control?action=camera&x=100&y=100`), read `/api/state?what=camera`, and press the toast while it shows (8 s): Bob is selected and `/api/state?what=camera` reads his position.
+55. Rin stands where he was held; nothing about him changes but his mood.
+56. 10 game minutes after he got there the episode ends: Rin's Log has "Got an earful from Bob. Weary. -2 mood, 6 hours"; Bob's has "Got it off my chest. Relieved. +8 mood, 12 hours" after a "Vented to Rin" block.
+57. `/api/dev/episode?colonist=ID&behavior=human/snipe&target=RIN`: his card reads "Sniping", the toast "Bob" over "Sniping at Rin" as he reaches Rin; 2 game minutes later Rin's Log has "Sniped at by Bob. Annoyed. -4 mood, 12 hours", and Bob's a "Snapped at Rin" block and no relief.
+58. `/api/dev/episode?colonist=ID&behavior=human/argue&target=CLEM`: his card reads "Arguing"; his panel's task line and the toast read "Arguing with Clementine". Clementine is not held, so she may wander more than 5 m off and end it sooner; either way her Log gets "Argued at by Bob. Annoyed. -4 mood, 12 hours" (Furious, -6, at Civility 6 or less) and Bob's "Said my piece. Smug. +3 mood, 6 hours".
+59. While his card reads "Arguing" (step 58): `/api/ui/lint` gives `"count":0`; then at Interface size 120% (Escape, Settings, 120%, Back, Escape) and a fresh step 58, the same; back to 100%.
+60. Teleport Clementine within 3 m of Bob and Rin, with Rin still held: `/api/dev/episode?colonist=ID&behavior=human/spread_gloom`: his card reads "Moping", the toast "Bob" over "Moping"; Rin and Clementine have "Sat near a raincloud. Uneasy. -2 mood, 6 hours" with the line "Bob is a whole raincloud."; an hour later it is over, with no relief.
+61. Release Rin (Draft), let him fall asleep (`/api/dev/need?colonist=RIN&need=energy&value=25`), then `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: a 400, `episode: "human/vent" finds no target #RIN for #ID`.
+62. With Rin awake 4 m off, `/api/dev/need?colonist=RIN&need=energy&value=25` and at once `/api/dev/episode?colonist=ID&behavior=human/snipe&target=RIN`: Rin lies down before Bob gets there, and the episode ends with no toast, no relief, and no thought for Rin.
+63. Start a vent at Clementine and, once Bob is venting, `/api/dev/kill?colonist=CLEM`: the episode ends at once, with no relief and no thought.

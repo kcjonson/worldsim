@@ -646,15 +646,13 @@ namespace ecs {
 		}
 	}
 
-	std::optional<std::string> AIDecisionSystem::lowMoodLabelOf(EntityID colonist, const Task& task) const {
+	const std::string* AIDecisionSystem::lowMoodCardOf(const Task& task) const {
 		const assets::EntryHandle<assets::BehaviorEntry> behavior = task.chain.lowMood;
 		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::LowMood || library == nullptr ||
 			!behavior.valid() || behavior.index >= library->behaviors.size()) {
-			return std::nullopt;
+			return nullptr;
 		}
-		const assets::BehaviorEntry& entry = library->behaviors[behavior.index];
-		const auto*					 held = world->getComponent<LowMoodEpisode>(colonist);
-		return lowMoodLabelText(entry.label.empty() ? entry.id : entry.label, held != nullptr ? held->targetName : nullptr);
+		return &library->behaviors[behavior.index].lowMood->card;
 	}
 
 	std::optional<AIDecisionSystem::EpisodeToast> AIDecisionSystem::episodeToastOf(EntityID colonist) const {

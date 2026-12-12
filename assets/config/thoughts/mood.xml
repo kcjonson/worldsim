@@ -68,7 +68,7 @@
   </thought>
 
   <!-- What a low colonist's behavior leaves on the others: the one he vents, snipes, or argues at, and those who see him
-       mope. Small and short, set below the relief they answer, so a vent's listener loses least. -->
+       mope. Small and short beside an ordinary need's thought: it stings a little and passes. -->
   <thought id="got_an_earful" label="Got an earful from {subject}" importance="normal">
     <feeling is="weary" mood="-2" hours="6"/>
     <line>{subject} sure had a lot to say.</line>
@@ -79,9 +79,11 @@
     <line>What did I ever do to {subject}?</line>
   </thought>
   <thought id="argued_at" label="Argued at by {subject}" importance="normal">
-    <feeling is="annoyed" mood="-6" hours="24"/>
-    <feeling is="furious" when="attribute(civility) &lt; 6" mood="-8" hours="24"/>
+    <feeling is="annoyed" mood="-4" hours="12"/>
+    <feeling is="furious" when="attribute(civility) &lt;= 6" mood="-6" hours="12"/>
     <line>{subject} yelled at me. Rude.</line>
+    <line feeling="furious">Fine. I have words for {subject} too.</line>
+    <line feeling="furious">Oh, I'll remember this, {subject}.</line>
   </thought>
   <thought id="gloomy_company" label="Sat near a raincloud" importance="normal">
     <feeling is="uneasy" mood="-2" hours="6"/>

@@ -3,7 +3,7 @@
      argues at him, and the target gets a thought and keeps doing what he was doing. -->
 <behavior id="argue" label="Arguing with {target}">
   <!-- Ramp 25 / 15, base 8, cooldown 12 h. -->
-  <lowMood rampStart="25" rampFull="15" base="8" cooldownHours="12" announce="picked_an_argument" tendency="Argues" toast="warn">
+  <lowMood rampStart="25" rampFull="15" base="8" cooldownHours="12" announce="picked_an_argument" tendency="Argues" toast="warn" card="Arguing">
     <!-- A colonist within 5 m. -->
     <target query="who_to_argue_with"/>
     <!-- Dislikes the target x3: relationships answer it. -->
@@ -18,12 +18,14 @@
     <affinity attribute="civility" from="10" to="0" add="0.5"/>
   </lowMood>
 
-  <!-- The target's task is never touched, so nothing is claimed. -->
+  <!-- The target's task is never touched, so nothing is claimed. A target who has fallen asleep by the time he gets
+       there hears nothing, and nothing is said. -->
   <chain id="argue">
-    <go to="target"/>
+    <go to="target">
+      <ends on="target_asleep"/>
+    </go>
     <do action="argue">
       <ends on="target_left" beyond="5"/>
-      <ends on="target_gone"/>
     </do>
     <think thought="argued_at" to="target"/>
   </chain>

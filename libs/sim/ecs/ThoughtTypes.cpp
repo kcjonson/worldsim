@@ -336,20 +336,25 @@ namespace ecs {
 
 	namespace {
 
+		/// `text` with each {subject} replaced by `name`.
+		std::string namingSubject(std::string text, std::string_view name) {
+			for (std::size_t at = text.find(kSubjectPlaceholder); at != std::string::npos; at = text.find(kSubjectPlaceholder, at + name.size())) {
+				text.replace(at, kSubjectPlaceholder.size(), name);
+			}
+			return text;
+		}
+
 		/// `text` with each {subject} filled in by the name the thought was given, shortened to the tuning's
 		/// maxSubjectNameLength, or by `nameless` when it was given none.
 		std::string withSubject(std::string text, const ThoughtTypes& types, const Thoughts& thoughts, const Thought& thought, std::string_view nameless) {
 			if (text.find(kSubjectPlaceholder) == std::string::npos) {
 				return text;
 			}
-			const std::string name = thought.subjectName.has_value()
-										 ? shortenSubjectName(thoughts.subjectNames[*thought.subjectName], types.maxSubjectNameLength())
-										 : std::string(nameless);
-			for (std::size_t at = text.find(kSubjectPlaceholder); at != std::string::npos;
-				 at = text.find(kSubjectPlaceholder, at + name.size())) {
-				text.replace(at, kSubjectPlaceholder.size(), name);
-			}
-			return text;
+			return namingSubject(
+				std::move(text),
+				thought.subjectName.has_value() ? shortenSubjectName(thoughts.subjectNames[*thought.subjectName], types.maxSubjectNameLength())
+												: std::string(nameless)
+			);
 		}
 
 	} // namespace
@@ -364,6 +369,10 @@ namespace ecs {
 
 	std::string renderThoughtLabel(const ThoughtTypes& types, const Thoughts& thoughts, const Thought& thought) {
 		return withSubject(types.type(thought.eventType).label, types, thoughts, thought, kNamelessSubject);
+	}
+
+	std::string thoughtTypeLabel(const ThoughtType& type) {
+		return namingSubject(type.label, kNamelessSubject);
 	}
 
 	std::string moodCauseLabel(const Mood& mood, const NeedsComponent& needs, const Thoughts* thoughts, const ThoughtTypes& types) {

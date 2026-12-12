@@ -1966,7 +1966,7 @@ namespace queries::test {
 		/// target when `targeted`.
 		[[nodiscard]] std::string lowMoodBehavior(const std::string& rows, bool targeted) {
 			const std::string target = targeted ? R"(<target query="someone"/>)" : "";
-			return R"(<lowMood rampStart="40" rampFull="30" base="6" cooldownHours="4" announce="sulked" toast="none" tendency="Sulks">)" + target + rows +
+			return R"(<lowMood rampStart="40" rampFull="30" base="6" cooldownHours="4" announce="sulked" toast="none" tendency="Sulks" card="Sulking">)" + target + rows +
 				   R"(<effect chain="sulk"/><ends after="task"/><relief amount="none"/></lowMood>
 				<query id="someone" pick="weighted"><from kind="colonist"/><exclude fact="distance" above="5"/></query>
 				<chain id="sulk"><leave_colony/></chain>)";
@@ -2056,7 +2056,7 @@ namespace queries::test {
 	TEST_F(QueriesTest, TheTermsThatReadTheQueryEngineAreCheckedAtLoad) {
 		const auto errorsOf = [this](const std::string& rows, const std::string& from, bool targeted = true, const std::string& beside = "") {
 			const assets::EntryLibrary written = test_entries::loadQueryEntries(
-				std::string(R"(<lowMood base="6" cooldownHours="4" announce="sulked" toast="none" tendency="Sulks">)") + (targeted ? R"(<target query="drawn"/>)" : "") + rows +
+				std::string(R"(<lowMood base="6" cooldownHours="4" announce="sulked" toast="none" tendency="Sulks" card="Sulking">)") + (targeted ? R"(<target query="drawn"/>)" : "") + rows +
 				R"(<effect chain="sulk"/><ends after="task"/><relief amount="none"/></lowMood>
 				<query id="drawn" pick="weighted">)" +
 				from + R"(<exclude fact="distance" above="5"/></query><chain id="sulk"><leave_colony/></chain>)" + beside

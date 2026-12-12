@@ -730,6 +730,7 @@ namespace ecs::test {
 		EXPECT_EQ(labelOf("talked", ThoughtSubject::aboutColonist(idris)), "Talked with Idris");
 		EXPECT_EQ(labelOf("talked", ThoughtSubject::aboutNothing()), "Talked with someone");
 		EXPECT_EQ(labelOf("admired", ThoughtSubject::aboutColonist(idris)), "Admired");
+		EXPECT_EQ(thoughtTypeLabel(rules.types.type(rules.type("talked"))), "Talked with someone") << "a type listed with no thought behind it";
 
 		std::set<std::string> aboutStatue;
 		for (int pick = 0; pick < 2; ++pick) {

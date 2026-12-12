@@ -514,6 +514,12 @@ namespace ecs {
 					endChain(actor, "a claim its steps name cannot be taken");
 					return ChainRun::Failed;
 				}
+				// A walk that would arrive at once ends here on a creature already asleep, as one on the way does.
+				const auto asleepBit = static_cast<uint8_t>(1U << static_cast<unsigned>(assets::EndEvent::TargetAsleep));
+				if ((step.ends & asleepBit) != 0 && stepEndEvent(actor, asleepBit)) {
+					endChain(actor, "the creature it walks to is asleep");
+					return ChainRun::Failed;
+				}
 				// At a stand point in an item's use area only standing on it counts, not coming within reach of it; a walk
 				// the chain ends with is done only within the movement's arrival, as on the way.
 				const float done = walkEndsChain(task) ? MovementSystem::kArrivalMeters : usedFromUseArea(target) ? 0.0F : kActionReachMeters;
@@ -642,6 +648,16 @@ namespace ecs {
 			);
 			endChain(actor, "it has no chain of the library to run");
 			return;
+		}
+
+		// An episode about a creature that has died or been unloaded has nobody left to do it to: it is over unfinished, with
+		// nothing more said or given.
+		if (task.chain.entryKind == ChainEntryKind::LowMood) {
+			const auto* episode = world->getComponent<LowMoodEpisode>(actor.entity);
+			if (episode != nullptr && episode->target.kind == ChainTarget::Kind::Mover && !world->isAlive(episode->target.entity)) {
+				endChain(actor, "the creature its episode is about is gone");
+				return;
+			}
 		}
 
 		const assets::ChainStep& step = currentStep(task);
@@ -1262,6 +1278,11 @@ namespace ecs {
 					break;
 			}
 		}
+		if (names(ends, assets::EndEvent::TargetAsleep) && target.kind == ChainTarget::Kind::Mover && live != nullptr) {
+			if (const auto* doing = world->getComponent<Action>(target.entity); doing != nullptr && doing->asleep()) {
+				return true;
+			}
+		}
 		// A creature followed by a `go` has not left; one a `do` acts on has when it is no longer where the step began, or,
 		// with `beyond`, once it is farther than that from him.
 		if (!names(ends, assets::EndEvent::TargetLeft) || doStep == nullptr || target.kind != ChainTarget::Kind::Mover || live == nullptr) {
@@ -1352,7 +1373,7 @@ namespace ecs {
 				thoughts->create({.colonist = entity, .eventType = thought, .subject = subject});
 				return;
 			}
-			// A creature has thoughts when it has a mood, which they feed: one who has had none yet has them all the same.
+			// A creature has thoughts when it has a mood, which they feed, whether or not it has had one before.
 			case assets::ThoughtRecipient::Target:
 				if (target.entity == kInvalidEntity || !world->isAlive(target.entity) || world->getComponent<Mood>(target.entity) == nullptr) {
 					LOG_WARNING(Engine, "[Chain] A <think to=\"target\"> step whose target has no mood gives no thought");

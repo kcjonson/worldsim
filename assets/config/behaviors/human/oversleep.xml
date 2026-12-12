@@ -3,7 +3,7 @@
      is, sleeps the night's sleep, then lies in. -->
 <behavior id="oversleep" label="Sleeping in">
   <!-- Ramp 40 / 30, base 8, cooldown 1 day. -->
-  <lowMood rampStart="40" rampFull="30" base="8" cooldownHours="24" announce="stayed_in_bed" tendency="Sleeps in" toast="none">
+  <lowMood rampStart="40" rampFull="30" base="8" cooldownHours="24" announce="stayed_in_bed" tendency="Sleeps in" toast="none" card="Sleeping in">
     <!-- A sleep spot. -->
     <target query="sleep_spot"/>
     <!-- Low energy x2. -->

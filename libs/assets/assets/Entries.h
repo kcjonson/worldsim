@@ -289,8 +289,8 @@ namespace assets {
 	inline constexpr std::array<std::string_view, 5> kClaimKindNames = {"use", "source_quantity", "slot", "inbound", "in_flight"};
 
 	/// The events a step ends on (`<ends on>`), as bits.
-	enum class EndEvent : uint8_t { HeldGone, TargetGone, TargetLeft };
-	inline constexpr std::array<std::string_view, 3> kEndEventNames = {"held_gone", "target_gone", "target_left"};
+	enum class EndEvent : uint8_t { HeldGone, TargetGone, TargetLeft, TargetAsleep };
+	inline constexpr std::array<std::string_view, 4> kEndEventNames = {"held_gone", "target_gone", "target_left", "target_asleep"};
 
 	struct GoStep {
 		std::optional<EntryReference<QueryEntry>> query;
@@ -468,6 +468,9 @@ namespace assets {
 		ToastLevel toast = ToastLevel::None;
 		/// `tendency`: what the player reads the behavior as once it is a tendency of his ("Hoards").
 		std::string tendency;
+		/// `card`: what the roster card's meter reads during the episode ("Venting"), short and naming no target; the
+		/// info panel, the toast, and the Log read the whole label.
+		std::string card;
 	};
 
 	struct BehaviorEntry {

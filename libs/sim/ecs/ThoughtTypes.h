@@ -164,6 +164,9 @@ namespace ecs {
 	/// with no name.
 	[[nodiscard]] std::string renderThoughtLabel(const ThoughtTypes& types, const Thoughts& thoughts, const Thought& thought);
 
+	/// A thought type's label read with no thought behind it (a list of the types): {subject} as "someone".
+	[[nodiscard]] std::string thoughtTypeLabel(const ThoughtType& type);
+
 	/// His mood cause by its words, as the player reads it: a need by its label ("Hunger"), a thought by its type's label
 	/// ("Bottled up"); empty when nothing pulls his mood down.
 	[[nodiscard]] std::string moodCauseLabel(const Mood& mood, const NeedsComponent& needs, const Thoughts* thoughts, const ThoughtTypes& types);

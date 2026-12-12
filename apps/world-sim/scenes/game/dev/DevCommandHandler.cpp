@@ -2178,7 +2178,7 @@ namespace world_sim {
 		out << "{\"types\":[";
 		for (std::size_t index = 0; index < types.typeCount(); ++index) {
 			const ecs::ThoughtType& type = types.type(static_cast<ecs::ThoughtEventTypeId>(index));
-			out << (index > 0 ? "," : "") << "{\"name\":\"" << jsonEscape(type.name) << "\",\"label\":\"" << jsonEscape(type.label) << "\"}";
+			out << (index > 0 ? "," : "") << "{\"name\":\"" << jsonEscape(type.name) << "\",\"label\":\"" << jsonEscape(ecs::thoughtTypeLabel(type)) << "\"}";
 		}
 		out << "]}";
 	}

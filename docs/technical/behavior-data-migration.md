@@ -2171,7 +2171,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         | Oversleep | walks to his bed or lies where he is, sleeps the night's 8 h, then 4 h more | "Sleeping in" | self: "Slept it off", relieved, +3, 6 h (and the sleep's own thoughts) | none |
         | Vent | walks to a colonist within 5 m, talks at him 10 min, less if he walks off | "Venting to Rin" | self: "Got it off my chest", relieved, +8, 12 h; Rin: "Got an earful from Mara", weary, -2, 6 h | warn |
         | Snipe | walks up to a colonist, 2 min, walks on | "Sniping at Rin" | Rin: "Sniped at by Mara", annoyed, -4, 12 h | warn |
-        | Argue | walks up, 15 min, less if Rin walks off | "Arguing with Rin" | self: "Said my piece", smug, +3, 6 h; Rin: "Argued at by Mara", annoyed, -6, 1 day | warn |
+        | Argue | walks up, 15 min, less if Rin walks off | "Arguing with Rin" | self: "Said my piece", smug, +3, 6 h; Rin: "Argued at by Mara", annoyed, -4, 12 h | warn |
         | Spread gloom | stands among the others for an hour | "Moping" | each colonist who sees him start: "Sat near a raincloud", uneasy, -2, 6 h | warn |
         | Binge eat | walks to food within 15 m, takes what fills him, eats it there to full | "Stress eating" | self: "Comfort food", content, +3, 6 h | warn |
         | Eat the last of something | walks to the storage container with the last one or two, eats them there | "Eating the last Berries" | self: "Had the last of it", smug, +3, 6 h | warn |
@@ -2221,7 +2221,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         | `felt_prepared` (relief) | Felt prepared | relieved | "Nobody's starving me." |
         | `let_off_steam` (relief) | Let off steam | relieved | "That felt better than it should." |
         | `sniped_at` (target) | Sniped at by {subject} | annoyed, -4, 12 h | "What did I ever do to {subject}?" |
-        | `argued_at` (target) | Argued at by {subject} | annoyed, -6, 1 day; furious, -8, when `attribute(civility) < 6` | "{subject} yelled at me. Rude." |
+        | `argued_at` (target) | Argued at by {subject} | annoyed, -4, 12 h; furious, -6, 12 h, when `attribute(civility) <= 6` | "{subject} yelled at me. Rude."; furious: "Fine. I have words for {subject} too." "Oh, I'll remember this, {subject}." |
         | `gloomy_company` (witnesses) | Sat near a raincloud | uneasy, -2, 6 h | "{subject} is a whole raincloud." |
         | `saw_the_stores_trashed` (witnesses) | Watched {subject} trash the stores | annoyed, -4, 12 h | "Who's picking all that up? Not me." |
 
@@ -2372,8 +2372,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            `assets/config/behaviors/human/` the human includes, their announcements, reliefs, and the others' thoughts
            in `assets/config/thoughts/mood.xml` with the table's words ("I nodded for ten minutes straight." became "I
            just nodded. A lot.", since a vent may end sooner). Their target queries exclude a sleeper (the fact
-           `sleeping`), and Vent's, Snipe's, and Argue's `do` also ends on `target_gone`, so a target that is gone
-           mid-act ends the act and the chain goes on. The toast (`ActionSystem::setEpisodeActCallback`, fired where
+           `sleeping`), and Vent's, Snipe's, and Argue's `go` ends on `target_asleep`, a new end event, so a target
+           asleep by the time he arrives ends the chain unfinished. The toast (`ActionSystem::setEpisodeActCallback`, fired where
            `markEpisodeAct` stamps the act, once an episode; `AIDecisionSystem::episodeToastOf`, the level and the label
            with its target), the scene raising it with the band toast's `toastColonist`, so pressing it selects him and
            moves the camera to him, and a band toast's quiet hours never hold it back. A `go` to a creature arrives
@@ -2381,8 +2381,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            each other apart and the walker never reached the other's own spot. Earshot: `<ends on="target_left"
            beyond="5"/>` (`ChainStep::leftBeyond`), the creature farther than that from him, where `target_left` alone
            is a move from where it stood, which a listener at work makes at his first step. A `think` gives to a target
-           or a witness with a mood (it gave none to a colonist who had had no thought yet), and a sleeper witnesses
-           nothing. `{subject}` in a thought type's label (`renderThoughtLabel`, the Log's blocks, the mood breakdown, and
+           or a witness with a mood, whether or not he has had a thought before (with a thought record required, a
+           colonist who had had none got nothing), and a sleeper witnesses nothing. `{subject}` in a thought type's label (`renderThoughtLabel`, the Log's blocks, the mood breakdown, and
            the cause line), "someone" for a subject with no name. Tests: `LowMoodBehaviorsTest`, a flow per behavior
            through the real roll, decision, chain runner, and action system with walking and collision registered, the
            roll's weights per behavior, two arguers at each other, the listener followed and the listener out of
@@ -2392,7 +2392,29 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            wiring takes the shipped `<Kind>` declarations unless given others (`shippedKinds`), so a shipped fact on a
            colonist target loads in every suite that wires the shipped library. Scenario 32 gains the steps that start
            each of the four. The additions to Mood's cells are in its addendum as the orchestrator's rulings.
-        4. The stores and the stations: Binge eat, Eat the last of something, Hoard, Scatter stockpile, and Relieve on
+           On its review (2026-12-12, the orchestrator's rulings, the owner may change them, the numbers tunable):
+           `card` on `<lowMood>`, required and naming no target (checked as a work entry's `card`), is what the roster
+           card reads (`AIDecisionSystem::lowMoodCardOf`; "Venting", "Sniping", "Arguing", "Moping", and "Holding it
+           in", "Dawdling", "Wandering off", "Sleeping in", "Going wherever" for the earlier five), since "Arguing with
+           Rosalind" overran the card's meter at 100%; the info panel's task line, the toast, and the Log read the whole
+           label, and `lowMoodLabelOf`, which only the card read, is deleted. "Argued at" is -4 for 12 h, and -6 for 12 h
+           at Civility 6 or less (`<=`, as Snipe's row reads it), with lines of their own for the furious case, since -6 or
+           -8 for a day was out of proportion to the arguer's +3 for 6 h. A target asleep on arrival ends it as one gone
+           on the way (`target_asleep` on the `go`, asked as the walk begins too; a `do`'s `when` names no target, so
+           it could not). A target that dies or is unloaded during the act ends the episode unfinished, no relief and no
+           thought attempted (the runner, at each tick of a low-mood chain whose drawn creature is gone); one who walks
+           out of earshot during it leaves him his relief and gets his thought. Spread gloom requires two awake
+           colonists within 5 m (`count_of(human/awake_colonist_near) >= 2`, a query excluding `sleeping`) rather than
+           any two; its witnesses are whoever sees him start, by sight, not capped. The dev view's list of thought types
+           shows a `{subject}` label with "someone" (`thoughtTypeLabel`). Accepted as built: arrival beside a colonist
+           is by straight-line distance, so it can be across a thin wall; a target who is himself in an episode, or
+           under the player's direct control, can still be vented at, sniped at, or argued with.
+           Open with the owner, in game terms: a vent or an argument cut short by the listener walking off pays the
+           whole relief, though Bob said only part of his piece; and reliefs from different listeners add up (venting at
+           Rin and then at Tom inside 12 hours gives +8 twice), since each names its own listener.
+           Names to show the owner with change 5, which shows tendencies, beside Dawdle's, Wander off's, Oversleep's, and
+           Go anywhere's: "Vents", "Snipes", "Argues", and "Mopes", the builder's. The design's example tendency "Picks
+           fights" may suit Snipe or Argue better than its own name; his choice. Binge eat, Eat the last of something, Hoard, Scatter stockpile, and Relieve on
            a station, with engine work 8, 9, and 10. The player newly sees food eaten and stores emptied or strewn by a
            low colonist, and a bio pile left at the foot of a station.
         5. Tendencies in the Bio, with engine work 13 and the drift of question 2, `driftPerGameHour="0.002"` in
