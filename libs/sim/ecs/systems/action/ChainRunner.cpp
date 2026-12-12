@@ -578,7 +578,7 @@ namespace ecs {
 						performed.valid() && std::ranges::any_of(actionEntries.of(performed).effects, [](const EffectRow& row) {
 							return std::holds_alternative<ConsumeRow>(row);
 						});
-					const std::string* food = consumes ? heldEdibleUnit(actor.inventory) : nullptr;
+					const std::string* food = consumes ? heldEdibleUnit(actor.inventory, progress.takenItem) : nullptr;
 					progress.heldItem = food != nullptr			  ? assets::AssetRegistry::Get().getDefNameId(*food)
 										: progress.takenItem != 0 ? progress.takenItem
 																  : progress.goal.item;
@@ -615,8 +615,8 @@ namespace ecs {
 				nextStep(task);
 				continue;
 			}
-			if (std::holds_alternative<assets::DropStep>(step.step)) {
-				dropTaken(actor);
+			if (const auto* drop = std::get_if<assets::DropStep>(&step.step)) {
+				dropTaken(actor, drop->toGround);
 				nextStep(task);
 				continue;
 			}
@@ -819,6 +819,10 @@ namespace ecs {
 			return;
 		}
 		if (doStepDone(actor, *doStep, lifted, takes)) {
+			// The step runs again on the next item its `every` names, at the next update, as any action starts.
+			if (lifted.quantity > 0 && takeNextOfEvery(actor, *doStep, lifted.item)) {
+				return;
+			}
 			nextStep(task);
 			runSteps(actor, nullptr);
 		}
@@ -911,6 +915,72 @@ namespace ecs {
 		}
 		const ClaimIndex::SourceShare share = ai->claimIndex().sourceClaimedWhere(on, target.item, reading.self, taker);
 		return live.has_value() && share.holder.has_value() && *live <= share.quantity;
+	}
+
+	uint32_t ActionSystem::containerUnitsFor(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, uint32_t item) {
+		const auto& registry = assets::AssetRegistry::Get();
+		const auto* stored = world->isAlive(target.entity) ? world->getComponent<Inventory>(target.entity) : nullptr;
+		if (stored == nullptr) {
+			return 0;
+		}
+		const uint32_t held = stored->getQuantity(registry.getDefName(item));
+		const auto*	   ai = decisionSystem();
+		if (ai == nullptr) {
+			return held;
+		}
+		const queries::ClaimReading reading = claimReading(actor, &step);
+		const bool					food = queries::isFood(registry, target.defNameId, item);
+		const auto taker = [this, &reading, food](const ClaimHolder& holder) { return queries::takes(reading, holder, food, world); };
+		const ClaimTarget			  on{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(target.entity)};
+		const ClaimIndex::SourceShare share = ai->claimIndex().sourceClaimedWhere(on, item, reading.self, taker);
+		return held > share.quantity ? held - share.quantity : 0U;
+	}
+
+	bool ActionSystem::takeNextOfEvery(const ChainActor& actor, const assets::DoStep& step, uint32_t taken) {
+		ChainTarget& walked = actor.task.chain.stepTarget;
+		if (!step.every.has_value() || step.on.has_value() || walked.kind != ChainTarget::Kind::StorageContainer) {
+			return false;
+		}
+		const auto* stored = world->isAlive(walked.entity) ? world->getComponent<Inventory>(walked.entity) : nullptr;
+		if (stored == nullptr) {
+			return false;
+		}
+		const auto& registry = assets::AssetRegistry::Get();
+		const auto	qualityOf = [&registry](uint32_t item) {
+			const assets::AssetDefinition* def = registry.getDefinitionById(item);
+			return def != nullptr && def->itemProperties.has_value() && def->itemProperties->edible.has_value() ? def->itemProperties->edible->quality : 0.0F;
+		};
+		// Best first: higher quality, then by name, so the order is the same at every step.
+		const auto before = [&](uint32_t first, uint32_t second) {
+			const float firstQuality = qualityOf(first);
+			const float secondQuality = qualityOf(second);
+			return firstQuality != secondQuality ? firstQuality > secondQuality : registry.getDefName(first) < registry.getDefName(second);
+		};
+		const float carriedKg = carriedCargoMassKg(actor.inventory, registry);
+		uint32_t	next = 0;
+		uint32_t	nextUnits = 0;
+		for (const ItemStack& stack : stored->items) {
+			const uint32_t				   item = registry.getDefNameId(stack.defName);
+			const assets::AssetDefinition* def = registry.getDefinitionById(item);
+			const bool					   kind = def != nullptr && (*step.every == assets::CapabilityType::Edible ? def->isEdible() : registry.hasCapability(item, *step.every));
+			if (!kind || item == next || (taken != 0 && !before(taken, item)) || (next != 0 && !before(item, next))) {
+				continue;
+			}
+			const uint32_t units = std::min(pickupUnitsThatFit(actor.inventory, registry, item, carriedKg), containerUnitsFor(actor, step, walked, item));
+			if (units > 0) {
+				next = item;
+				nextUnits = units;
+			}
+		}
+		if (next == 0) {
+			return false;
+		}
+		const uint64_t key = claimOn(walked, true, 0).target();
+		actor.task.claims.eraseIf([key](const Claim& claim) { return claim.kind() == ClaimKind::SourceQuantity && claim.target() == key; });
+		walked.item = next;
+		walked.claimQuantity = nextUnits;
+		fileClaims(actor);
+		return takeStepClaims(actor, step, walked);
 	}
 
 	bool ActionSystem::requeryGo(const ChainActor& actor, const assets::GoStep& go, const char* why) {
@@ -1139,6 +1209,11 @@ namespace ecs {
 		}
 		progress.takenItem = lifted.item;
 		progress.takenQuantity += lifted.quantity;
+		if (auto* episode = progress.entryKind == ChainEntryKind::LowMood ? world->getComponent<LowMoodEpisode>(actor.entity) : nullptr;
+			episode != nullptr && episode->behavior == progress.lowMood) {
+			episode->takenItem = progress.takenItem;
+			episode->takenQuantity = progress.takenQuantity;
+		}
 		// A work entry's `delivering` text is what the task reads from the take that lifts the goal's goods on.
 		if (goods && progress.entryKind == ChainEntryKind::Work && progress.work.valid()) {
 			const assets::WorkEntry& work = chainWiring.library->work[progress.work.index];
@@ -1408,17 +1483,25 @@ namespace ecs {
 		}
 	}
 
-	void ActionSystem::dropTaken(const ChainActor& actor) {
+	void ActionSystem::dropTaken(const ChainActor& actor, bool toGround) {
 		ChainProgress& progress = actor.task.chain;
 		if (progress.takenItem == 0 || progress.takenQuantity == 0) {
 			return;
 		}
-		auto&			   registry = assets::AssetRegistry::Get();
-		const std::string& name = registry.getDefName(progress.takenItem);
-		const uint32_t	   quantity = std::min(progress.takenQuantity, ecs::availableQuantity(actor.inventory, name));
-		const uint32_t	   removed = ecs::removeAvailable(actor.inventory, name, quantity);
-		if (removed > 0) {
-			ecs::storeOrDrop(*world, name, removed, actor.position.value, m_onDropResource);
+		if (toGround) {
+			dropOnGround(actor.entity, progress.takenItem, progress.takenQuantity);
+		} else {
+			const std::string& name = assets::AssetRegistry::Get().getDefName(progress.takenItem);
+			const uint32_t	   quantity = std::min(progress.takenQuantity, ecs::availableQuantity(actor.inventory, name));
+			const uint32_t	   removed = ecs::removeAvailable(actor.inventory, name, quantity);
+			if (removed > 0) {
+				ecs::storeOrDrop(*world, name, removed, actor.position.value, m_onDropResource);
+			}
+		}
+		if (auto* episode = progress.entryKind == ChainEntryKind::LowMood ? world->getComponent<LowMoodEpisode>(actor.entity) : nullptr;
+			episode != nullptr && episode->behavior == progress.lowMood) {
+			episode->takenItem = 0;
+			episode->takenQuantity = 0;
 		}
 		const uint32_t item = progress.takenItem;
 		actor.task.claims.eraseIf([item](const Claim& claim) {
@@ -1432,6 +1515,28 @@ namespace ecs {
 		progress.takenItem = 0;
 		progress.takenQuantity = 0;
 		fileClaims(actor);
+	}
+
+	uint32_t ActionSystem::dropOnGround(EntityID entity, uint32_t item, uint32_t quantity) {
+		auto*		inventory = world->getComponent<Inventory>(entity);
+		const auto* position = world->getComponent<Position>(entity);
+		if (inventory == nullptr || position == nullptr || item == 0 || quantity == 0) {
+			return 0;
+		}
+		const std::string& name = assets::AssetRegistry::Get().getDefName(item);
+		// Taken from him only when it can land: with no drop callback the goods would leave the world.
+		if (!m_onDropResource) {
+			LOG_WARNING(
+				Engine, "[Chain] Entity %llu: no drop callback, so %u %s stay with him rather than landing on the ground",
+				static_cast<unsigned long long>(entity), quantity, name.c_str()
+			);
+			return 0;
+		}
+		const uint32_t removed = ecs::removeAvailable(*inventory, name, std::min(quantity, ecs::availableQuantity(*inventory, name)));
+		if (removed > 0) {
+			m_onDropResource(name, position->value.x, position->value.y, removed, position->value);
+		}
+		return removed;
 	}
 
 } // namespace ecs

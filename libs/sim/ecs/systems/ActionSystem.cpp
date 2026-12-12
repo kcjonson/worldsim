@@ -5,6 +5,7 @@
 #include "TimeSystem.h"
 #include "../components/Action.h"
 #include "../components/Inventory.h"
+#include "../components/LowMood.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
@@ -209,6 +210,10 @@ namespace ecs {
 				payRestore(index, *restore, restoredAmount(*restore, action.context), action, actor.needs);
 			} else if (const auto* consume = std::get_if<ConsumeRow>(&row)) {
 				took = applyConsume(*consume, action, actor.inventory);
+				if (auto* episode = took ? world->getComponent<LowMoodEpisode>(actor.entity) : nullptr;
+					episode != nullptr && episode->takenItem != 0 && episode->takenItem == action.context.consumedDefNameId) {
+					episode->ateTaken = true;
+				}
 			} else if (const auto* take = std::get_if<TakeRow>(&row)) {
 				took = applyTake(*take, action, actor.position, actor.inventory, actor.memory);
 			} else if (std::holds_alternative<PutRow>(row)) {

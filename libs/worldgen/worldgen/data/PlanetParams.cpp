@@ -6,6 +6,7 @@
 
 namespace worldgen {
 
+// Every check is written so a NaN fails it: !(x >= low && x <= high), !(x > 0).
 std::optional<std::string> PlanetParams::validate() const {
     if (gridSubdivision < kMinGridSubdivision || gridSubdivision > kMaxGridSubdivision)
         return "gridSubdivision " + std::to_string(gridSubdivision) + " out of range ["
@@ -14,18 +15,25 @@ std::optional<std::string> PlanetParams::validate() const {
     if (tectonicPlateCount < 2 || tectonicPlateCount > 30)
         return "tectonicPlateCount " + std::to_string(tectonicPlateCount)
              + " out of range [2, 30]";
-    if (waterAmount < 0.0 || waterAmount > 1.0)
+    if (!(waterAmount >= 0.0 && waterAmount <= 1.0))
         return "waterAmount " + std::to_string(waterAmount) + " out of range [0, 1]";
-    if (eccentricity < 0.0 || eccentricity > 0.95)
+    if (!(eccentricity >= 0.0 && eccentricity <= 0.95))
         return "eccentricity " + std::to_string(eccentricity) + " out of range [0, 0.95]";
-    if (starMass <= 0.0)        return "starMass must be > 0";
-    if (starRadius <= 0.0)      return "starRadius must be > 0";
-    if (starTemperature <= 0.0) return "starTemperature must be > 0";
-    if (planetRadius <= 0.0)    return "planetRadius must be > 0";
-    if (planetMass <= 0.0)      return "planetMass must be > 0";
-    if (rotationRate <= 0.0)    return "rotationRate must be > 0";
-    if (semiMajorAxis <= 0.0)   return "semiMajorAxis must be > 0";
-    if (atmosphereStrength < 0.0) return "atmosphereStrength must be >= 0";
+    if (!(starMass > 0.0))        return "starMass must be > 0";
+    if (!(starRadius > 0.0))      return "starRadius must be > 0";
+    if (!(starTemperature > 0.0)) return "starTemperature must be > 0";
+    if (!(planetRadius > 0.0))    return "planetRadius must be > 0";
+    if (!(planetMass > 0.0))      return "planetMass must be > 0";
+    if (!(rotationRate > 0.0))    return "rotationRate must be > 0";
+    if (!(axialTilt >= 0.0 && axialTilt <= 180.0))
+        return "axialTilt " + std::to_string(axialTilt) + " out of range [0, 180]";
+    if (!(semiMajorAxis > 0.0))   return "semiMajorAxis must be > 0";
+    // The sun's disk-top threshold takes asin(star radius / distance), so the
+    // closest approach must stay outside the star.
+    if (!(semiMajorAxis * (1.0 - eccentricity) * kAstronomicalUnitMeters > starRadius * kSunRadiusMeters))
+        return "closest approach " + std::to_string(semiMajorAxis * (1.0 - eccentricity))
+             + " AU is inside the star";
+    if (!(atmosphereStrength >= 0.0)) return "atmosphereStrength must be >= 0";
     return std::nullopt;
 }
 
@@ -92,36 +100,26 @@ PlanetParams PlanetParams::preset(Preset p) {
 }
 
 DerivedPlanetValues derive(const PlanetParams& params) {
-    // Physical constants
-    constexpr double kEarthRadiusM   = 6.371e6;     // meters
-    constexpr double kEarthGravity   = 9.81;         // m/s^2
-    constexpr double kSolarLuminosity= 3.828e26;     // W
-    constexpr double kSunRadiusM     = 6.957e8;      // m
-    constexpr double kSunTempK       = 5778.0;       // K
-    constexpr double kAuM            = 1.496e11;     // m/AU
-    constexpr double kSecondsPerDay  = 86400.0;
-    constexpr double kStefanBoltzmann= 5.67e-8;      // W/(m^2 K^4)
-    constexpr double kPi             = 3.14159265358979323846;
+    constexpr double kPi = 3.14159265358979323846;
 
     DerivedPlanetValues d;
-    d.planetRadiusMeters    = params.planetRadius * kEarthRadiusM;
+    d.planetRadiusMeters    = params.planetRadius * kEarthRadiusMeters;
     d.gravity               = (params.planetMass / (params.planetRadius * params.planetRadius))
-                               * kEarthGravity;
-    d.rotationPeriodSeconds = params.rotationRate * kSecondsPerDay;
+                               * kEarthSurfaceGravity;
 
     // Stellar luminosity via Stefan-Boltzmann: L ~ (Rs/Rsun)^2 * (Ts/Tsun)^4 * Lsun
-    double rsRatio = params.starRadius;              // already in solar radii
-    double tsRatio = params.starTemperature / kSunTempK;
-    double lStar   = kSolarLuminosity * rsRatio * rsRatio
-                     * tsRatio * tsRatio * tsRatio * tsRatio;
+    double radiusRatio      = params.starRadius;              // already in solar radii
+    double temperatureRatio = params.starTemperature / kSunTemperatureKelvin;
+    double luminosity       = kSunLuminosityWatts * radiusRatio * radiusRatio
+                              * temperatureRatio * temperatureRatio * temperatureRatio * temperatureRatio;
 
     // Solar constant at planet: S = L / (4*pi*d^2)
-    double distM = params.semiMajorAxis * kAuM;
-    d.solarConstant = lStar / (4.0 * kPi * distM * distM);
+    double distanceMeters = params.semiMajorAxis * kAstronomicalUnitMeters;
+    d.solarConstant = luminosity / (4.0 * kPi * distanceMeters * distanceMeters);
 
     // Equilibrium temperature: T_eq = (S*(1-A) / (4*sigma))^(1/4), albedo A=0.3
     constexpr double kAlbedo = 0.3;
-    double flux = d.solarConstant * (1.0 - kAlbedo) / (4.0 * kStefanBoltzmann);
+    double flux = d.solarConstant * (1.0 - kAlbedo) / (4.0 * kStefanBoltzmannConstant);
     // T_eq = flux^0.25 — use sqrt twice
     d.equilibriumTemperatureK = foundation::det_math::sqrt(
         foundation::det_math::sqrt(flux));

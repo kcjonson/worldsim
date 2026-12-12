@@ -1,5 +1,7 @@
 #include "worldgen/grid/SphereGrid.h"
 
+#include "worldgen/data/PhysicalConstants.h"
+
 #include <gtest/gtest.h>
 
 #include <array>
@@ -374,11 +376,10 @@ TEST(SphereGrid, DegreeHistogram_n16) { checkDegreeHistogram(16); }
 TEST(SphereGrid, AreaUniformity_n64) {
     SphereGrid g(64);
     uint32_t total = g.tileCount();
-    constexpr double kEarthRadius = 6.371e6;
 
     float minArea = 1e30f, maxArea = 0.0f;
     for (uint32_t t = 0; t < total; ++t) {
-        float w = g.tileWidthMeters(t, kEarthRadius);
+        float w = g.tileWidthMeters(t, kEarthRadiusMeters);
         float area = w * w;
         if (area < minArea) minArea = area;
         if (area > maxArea) maxArea = area;

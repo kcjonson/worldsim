@@ -207,7 +207,7 @@ class LandingSiteSurvey {
 
 ## 5. The world creator
 
-- **State.** `bool pickMade` (the player or the survey has picked), `planetview::LatLon selectedPick` (where the crosshair is), `std::optional<worldgen::LandingSite> selectedLanding` (empty while its resolution is pending), and `std::optional<std::size_t> selectedSuggestion`. `suggestedSites` holds the survey's result.
+- **State.** `bool pickMade` (the player or the survey has picked), `worldgen::LatLon selectedPick` (where the crosshair is), `std::optional<worldgen::LandingSite> selectedLanding` (empty while its resolution is pending), and `std::optional<std::size_t> selectedSuggestion`. `suggestedSites` holds the survey's result.
 - **Picking.** A left press on the stage (`stagePress`) holds the globe and picks nothing: `GlobeView` stops any inertia (`OrbitCamera::hold`) and the stage captures the pointer. A press whose target, or any component between it and the stage, answers the pointer itself (a viz dock segment) is that component's, and the stage ignores it. `GlobeView` owns whether a press is a drag: the globe turns only once the pointer has travelled more than `sitka::kDragThreshold` ui px from where it went down, the travel past which the ui stops calling the press a click, and turns from the point where it crossed the threshold, so it starts without a jump. A pick is the ui's click (`stageClick`): a press that never turned the globe (`GlobeView::pressTurnedGlobe`), released within the threshold of where it went down and inside the stage, so a click leaves the camera exactly where it was, with no inertia, and a drag picks nothing even when it ends back within the threshold. The pick is made at the press point (`GlobeView::lastPressPoint`): `stageClick` first hit-tests the suggested markers on screen (`kSuggestedMarkerHitRadius` ui px from the press, nearest wins); a hit makes that site's origin the pick. Otherwise `globe.pick` at the press point gives it. Right-click cycles the colour mode and picks nothing; the wheel zooms. A marker hit sets `selectedPick` to the site's origin and `selectedLanding` to the site. A globe pick goes to `trySelectSite(pick)`, which rejects water tiles (`isWaterTile`), sets `selectedPick`, clears `selectedLanding` and `selectedSuggestion`, and calls `survey.resolve(pick)`; when the result for that pick arrives it becomes `selectedLanding`. `selectedSuggestion` is the index of the site whose `origin` equals the shown landing's origin, if any, set by one function (`matchSuggestion`) whenever a landing is shown and again when the survey's sites arrive, so a free pick that resolved first is matched too.
 - **Pane.** `buildLandingSiteDetails(const worldgen::GeneratedWorld&, const worldgen::LandingSite&, double pickLatDeg, double pickLonDeg)`. Coordinates are the pick's; biome, temperatures, rainfall, terrain, ice, and water come from `site.tile` and `site.assessment`; `recommended` is `site.recommended()`. A Provisions section shows Food and Wood, each Yes or None. The Commit to Descent dialog reads the same `details`.
 - **Landing.** `land()` puts `selectedLanding` in `GameStartConfig::landing`.
@@ -233,11 +233,11 @@ On the shipped planet (seed 424242, n=2048), Quick Start lands on the first sugg
 
 | Field | Value |
 |---|---|
-| `landingLatDeg` | 28.80951735938833 |
-| `landingLonDeg` | 24.502251073059021 |
+| `landingLatDeg` | 28.779435747643603 |
+| `landingLonDeg` | 24.484202694402029 |
 | `feature` | `river` |
-| `spawnXMeters`, `spawnYMeters` | -29, -17 |
-| `featureDistanceMeters` | 27.950307846069336 |
+| `spawnXMeters`, `spawnYMeters` | -14, -32 |
+| `featureDistanceMeters` | 27.073793411254883 |
 | `biome` | `TemperateDeciduousForest` |
 | `waterClass` | `River` |
 | `riverInTile` | true |

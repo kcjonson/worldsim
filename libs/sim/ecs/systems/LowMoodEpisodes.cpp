@@ -10,6 +10,8 @@
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Attributes.h"
+#include "../components/Inventory.h"
+#include "../components/Needs.h"
 #include "../components/LowMood.h"
 #include "../components/Mood.h"
 #include "../components/PlayerControlled.h"
@@ -118,8 +120,24 @@ namespace ecs {
 			return std::ranges::all_of(chain.steps, [](const assets::ChainStep& step) { return std::holds_alternative<assets::ThinkStep>(step.step); });
 		}
 
-		/// What a thought about a drawn target is about: the entity it is, else its kind of thing, else nothing.
+		/// `chain`, or a chain it runs or fetches with, sets down what it took.
+		[[nodiscard]] bool dropsTaken(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, std::size_t depth) {
+			for (const assets::ChainStep& step : library.chains[chain.index].steps) {
+				const assets::EntryHandle<assets::ChainEntry> nested = assets::nestedChain(step);
+				if (std::holds_alternative<assets::DropStep>(step.step) ||
+					(nested.valid() && depth + 1 < ChainProgress::kMaxDepth && dropsTaken(library, nested, depth + 1))) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// What a thought about a drawn target is about: the goods drawn from a storage container ("Ate the last Berry"),
+		/// else the entity it is, else its kind of thing, else nothing.
 		[[nodiscard]] ThoughtSubject subjectOf(const ChainTarget& target) {
+			if (target.kind == ChainTarget::Kind::StorageContainer && target.item != 0) {
+				return ThoughtSubject::aboutKind(target.item);
+			}
 			if (target.entity != kInvalidEntity) {
 				return ThoughtSubject::aboutEntity(target.entity);
 			}
@@ -330,7 +348,12 @@ namespace ecs {
 		world->addComponent<LowMoodEpisode>(
 			entity,
 			LowMoodEpisode{
-				.behavior = picked, .target = drawn, .targetName = targetName, .pickedAt = now, .cooldownHours = behavior.lowMood->cooldownHours
+				.behavior = picked,
+				.target = drawn,
+				.targetName = targetName,
+				.pickedAt = now,
+				.cooldownHours = behavior.lowMood->cooldownHours,
+				.setsDownTaken = dropsTaken(*library, behavior.lowMood->effect.handle, 0),
 			}
 		);
 		// The announcement is the episode's entry in his Log: what he does, about whom, and what set it off.
@@ -378,6 +401,17 @@ namespace ecs {
 			.bumps = assets::PriorityConfig::Get().bumps(m_rungs.lowMood),
 			.self = ClaimExclusion::of(task),
 		};
+		// A take to full or a packful claims that share of its target: what fills him at its nutrition, or what his pack has
+		// room for of it.
+		if (behavior.amountOnTarget == assets::StepAmount::Pack) {
+			request.claims.packOf = world->getComponent<Inventory>(asker.creature);
+		} else if (behavior.fill.has_value()) {
+			const auto*	  needs = world->getComponent<NeedsComponent>(asker.creature);
+			const uint8_t slot = needs != nullptr ? chainNeedSlots.slotOf(*needs, behavior.fill->need) : kNoNeedSlot;
+			if (slot != kNoNeedSlot) {
+				request.claims.mealShortfall = std::max(behavior.fill->upTo - needs->at(slot).value, 0.0F);
+			}
+		}
 		return request;
 	}
 
@@ -697,10 +731,32 @@ namespace ecs {
 		if (auto* tendencies = world->getComponent<MoodTendencies>(colonist)) {
 			tendencies->cooldownEndsAt = now + (static_cast<double>(ended.cooldownHours) * kSimulationSecondsPerGameHour);
 		}
+		// Goods its chain took to set down, and had not when it ended, go down where he stands as its drop would have left
+		// them; what a chain keeps (a hoard) stays his.
+		if (ended.takenQuantity > 0 && ended.setsDownTaken) {
+			if (auto* actions = world->tryGetSystem<ActionSystem>()) {
+				actions->dropOnGround(colonist, ended.takenItem, ended.takenQuantity);
+			}
+		}
+		auto* thoughts = world->tryGetSystem<ThoughtSystem>();
+		if (thoughts == nullptr) {
+			return;
+		}
+		// Whoever was on his way to what he took is told who took it once he has eaten any of it, however it ended.
+		if (!entry.reliefWanted.empty() && ended.ateTaken) {
+			if (const std::optional<ThoughtEventTypeId> wanted = thoughts->types().findType(entry.reliefWanted)) {
+				for (const EntityID other : ended.wantedBy) {
+					if (world->isAlive(other) && world->getComponent<Mood>(other) != nullptr) {
+						thoughts->create({.colonist = other, .eventType = *wanted, .subject = ThoughtSubject::aboutEntity(colonist)});
+					}
+				}
+			} else {
+				LOG_ERROR(Engine, "[AI] Relief names a thought type the thought types lack (%s)", entry.reliefWanted.c_str());
+			}
+		}
 		// Relief comes from a run that ran its course (its chain to its end, or one of its own ends), never an interruption,
 		// and any relief ends the stack holding it together builds.
-		auto* thoughts = world->tryGetSystem<ThoughtSystem>();
-		if (!(ended.chainFinished || ranItsCourse) || entry.relief == assets::Relief::None || thoughts == nullptr) {
+		if (!(ended.chainFinished || ranItsCourse) || entry.relief == assets::Relief::None) {
 			return;
 		}
 		const std::optional<ThoughtEventTypeId> relief = thoughts->types().findType(entry.reliefThought);

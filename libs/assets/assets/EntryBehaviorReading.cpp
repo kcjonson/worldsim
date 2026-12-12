@@ -223,14 +223,17 @@ namespace assets::entry_loading {
 		// Relief is a thought the colonist is given, so any relief names the thought type that gives its words.
 		if (const pugi::xml_node relief = exactlyOne("relief", true)) {
 			const std::string where = label + " <relief>";
-			attributesOnly(relief, {"amount", "thought"}, where);
+			attributesOnly(relief, {"amount", "thought", "wanted"}, where);
 			if (const std::optional<std::size_t> amount = choice(relief, "amount", where, kReliefNames, true)) {
 				entry.relief = static_cast<Relief>(*amount);
 				const bool named = !relief.attribute("thought").empty();
 				if (entry.relief == Relief::None && named) {
 					refuse(where, relief, "thought", "left out for amount \"none\", which gives no relief");
+				} else if (entry.relief == Relief::None && !relief.attribute("wanted").empty()) {
+					refuse(where, relief, "wanted", "left out for amount \"none\", which gives no relief");
 				} else if (entry.relief != Relief::None) {
 					entry.reliefThought = required(relief, "thought", where);
+					entry.reliefWanted = relief.attribute("wanted").value();
 				}
 			}
 		}
