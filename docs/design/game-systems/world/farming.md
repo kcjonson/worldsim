@@ -458,7 +458,7 @@ Seed keeps for a while. Each seed item gives how many real years it keeps (scale
 
 Discovery gates seed as it gates everything: colonists never go looking for plants they haven't seen, so seed comes from plants and stores the colony remembers.
 
-- Wild plants. Gather seed is its own action, separate from harvesting a plant's food, and its own piece of knowledge (below). A wild plant gives seed only when its own phenology has it in seed, which is its season: wild barley as its seed ripens, after the place's sunlight peaks, and a wild turnip in its second year, as the place's sunlight nears its peak. Wild plants give little seed each.
+- Wild plants. Gather seed is its own action, separate from harvesting a plant's food, and its own piece of knowledge (below). A wild plant gives seed only when its own phenology has it in seed, which comes as the plant ripens under the weather: wild barley once enough warmth has built up, a wild turnip only in its second year. Wild plants give little seed each.
 - The colony's own plantings. A crop whose seed is its food brings its seed in with the harvest, since the grain, beans, or tubers harvested are the seed item, and a biennial leaves part of its planting in the ground to flower the next year ([Biennials kept for seed](#biennials-kept-for-seed)).
 - Items found at the start. A start may scatter items around where the colony begins, or none, as its scenario sets ([Scenario select](../../ui/screens/scenario-select.md)), and seed may be among them like any other item.
 - Other sources: wreckage and salvage, trade and other survivors, and discoveries. Seed turns up as an item like any other, and for a crop with no wild form these are the only way to start it. Seeing the seed teaches the colony the plant, as any found item does ([Technology discovery](../colonists/technology-discovery.md)).
@@ -582,7 +582,7 @@ Copy schedule on a field, then Paste schedule on one or more selected fields, co
 A field warns before it goes wrong, in the scheduler and on its panel, one line each, in the severity colours (green, orange, red):
 
 - `Won't ripen before frost in most years here`.
-- `Seed: needs 52 kg, 6 kg in storage, no known source` (or `wild barley sets seed after the sunlight peaks`).
+- `Seed: needs 52 kg, 6 kg in storage, no known source` (or `wild barley sets seed as it ripens`).
 - `Barley: seed covers about 45 of 120 m2`.
 - `Harvest needs about 60 colonist-hours, the window here is usually 3 days`: the field is bigger than its farmers.
 - `Fertility falls about 8% each rotation. Add a legume or fallow year, or fertilize`. The Fertility effect of each entry is shown beside it as a signed number, with the total per rotation.

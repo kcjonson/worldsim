@@ -62,7 +62,6 @@ Day 15 | 14:32
 ```
 
 - **Day number** — Days since landing, a day being one rotation of the planet against its sun
-- **Season** — Current season at that place (affects weather, crop growth), shown only on a planet that has seasons
 - **Time of day** — Hours since midnight in the planet's one time zone, set by the first landing site (a 40-hour day reads 00:00 to 39:59), with a day dial showing where the sun is at the centre of the view ([Game clock](./features/game-clock.md#the-clock-face))
 - Clicking opens detailed calendar view (future: events, scheduled tasks)
 
