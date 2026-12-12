@@ -125,12 +125,15 @@ namespace ecs::test {
 			world.reset();
 		}
 
-		void registerItem(const std::string& name, uint8_t hands, float massKg, uint32_t carryQuantity = 1, bool edible = false) {
+		void registerItem(
+			const std::string& name, uint8_t hands, float massKg, uint32_t carryQuantity = 1, bool edible = false,
+			assets::ItemCategory category = assets::ItemCategory::RawMaterial
+		) {
 			assets::AssetDefinition def;
 			def.defName = name;
 			def.label = name;
 			def.handsRequired = hands;
-			def.category = assets::ItemCategory::RawMaterial;
+			def.category = category;
 			def.capabilities.carryable = assets::CarryableCapability{carryQuantity};
 			def.itemProperties = assets::ItemProperties{};
 			def.itemProperties->stackSize = 40;
@@ -1442,7 +1445,7 @@ namespace ecs::test {
 		anyFurniture.owner = GoalOwner::StorageGoalSystem;
 		anyFurniture.destinationEntity = furnitureStorageContainer;
 		anyFurniture.destinationPosition = {10.0F, 10.0F};
-		anyFurniture.acceptedCategory = assets::ItemCategory::Furniture;
+		anyFurniture.acceptedCategories = {assets::ItemCategory::Furniture};
 		const uint64_t furnitureUmbrella = GoalTaskRegistry::Get().createGoal(std::move(anyFurniture));
 		ClaimIndex	   claims;
 		const auto	   hasWork = [&](uint64_t goal) {
@@ -2539,6 +2542,34 @@ namespace ecs::test {
 		uint32_t carried(EntityID colonist, const char* item) {
 			return ecs::availableQuantity(*world->getComponent<Inventory>(colonist), item);
 		}
+
+		/// A storage container with `rules` and `slots` stack slots.
+		EntityID ruledStorageContainer(glm::vec2 position, std::vector<StorageRule> rules, uint32_t slots = 50) {
+			const EntityID container = world->createEntity();
+			world->addComponent<Position>(container, Position{position});
+			world->addComponent<Appearance>(container, Appearance{"StorageContainer", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			Inventory store = Inventory::createForStorage();
+			store.maxCapacity = slots;
+			world->addComponent<Inventory>(container, std::move(store));
+			StorageConfiguration config;
+			config.rules = std::move(rules);
+			world->addComponent<StorageConfiguration>(container, std::move(config));
+			return container;
+		}
+
+		/// The rules a Storage Box starts with: a category rule for raw materials and one for food.
+		static std::vector<StorageRule> storageBoxRules(StoragePriority priority = StoragePriority::Medium) {
+			std::vector<StorageRule> rules =
+				StorageConfiguration::createDefault(
+					assets::StorageCapability{.acceptedCategories = {assets::ItemCategory::RawMaterial, assets::ItemCategory::Food}}
+				).rules;
+			for (StorageRule& rule : rules) {
+				rule.priority = priority;
+			}
+			return rules;
+		}
+
+		uint32_t stored(EntityID container, const char* item) { return world->getComponent<Inventory>(container)->getQuantity(item); }
 	};
 
 	// A two-unit craft provisioned from a fetched input (stone from a pile) and a harvested one (sticks
@@ -2622,6 +2653,96 @@ namespace ecs::test {
 		}, 600);
 		EXPECT_EQ(stored(), 7U);
 		EXPECT_EQ(most, 7U) << "never past the maximum";
+	}
+
+	// A Storage Box with the rules it starts with, one category rule for raw materials and one for food, has loose goods of
+	// both categories hauled to it, with no rule naming them.
+	TEST_F(ChainFlowTest, AStorageBoxStocksLooseGoodsOfEveryCategoryItsRulesTake) {
+		registerItem("Flour", 1, 0.2F, 1, false, assets::ItemCategory::Food);
+		const EntityID	container = ruledStorageContainer({0.0F, 8.0F}, storageBoxRules());
+		const glm::vec2 woodPos{3.0F, 0.0F};
+		const glm::vec2 flourPos{-3.0F, 0.0F};
+		makePile(woodPos, woodId, 3);
+		makePile(flourPos, assets::AssetRegistry::Get().getDefNameId("Flour"), 3);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		remember(colonist, woodPos, "Wood", assets::CapabilityType::Carryable);
+		remember(colonist, flourPos, "Flour", assets::CapabilityType::Carryable);
+
+		EXPECT_TRUE(runUntil([&] { return stored(container, "Wood") == 3 && stored(container, "Flour") == 3; }))
+			<< "wood " << stored(container, "Wood") << ", flour " << stored(container, "Flour");
+	}
+
+	// A rule naming an item governs it alone beside the category rules: its maximum holds for it, and a category rule's
+	// maximum holds for each other item of the category, while a second category rule takes its own goods.
+	TEST_F(ChainFlowTest, NamedAndCategoryRulesOnOneStorageContainerEachHoldTheirMaximum) {
+		registerItem("Flour", 1, 0.2F, 1, false, assets::ItemCategory::Food);
+		const EntityID container = ruledStorageContainer(
+			{0.0F, 8.0F},
+			{StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .maxAmount = 2},
+			 StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .maxAmount = 3},
+			 StorageRule{.defName = "*", .category = assets::ItemCategory::Food}}
+		);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const std::array<std::pair<const char*, uint32_t>, 4> piles = {{{"Stick", 10}, {"Wood", 5}, {"Stone", 10}, {"Flour", 4}}};
+		float x = -6.0F;
+		for (const auto& [item, quantity] : piles) {
+			const glm::vec2 position{x, 0.0F};
+			makePile(position, assets::AssetRegistry::Get().getDefNameId(item), quantity);
+			remember(colonist, position, item, assets::CapabilityType::Carryable);
+			x += 4.0F;
+		}
+		std::array<uint32_t, 4> most{};
+		const auto				watch = [&] {
+			 for (std::size_t index = 0; index < piles.size(); ++index) {
+				 most[index] = std::max(most[index], stored(container, piles[index].first));
+			 }
+		};
+
+		ASSERT_TRUE(runUntil([&] {
+			watch();
+			return stored(container, "Stick") == 2 && stored(container, "Wood") == 3 && stored(container, "Stone") == 3 &&
+				   stored(container, "Flour") == 4;
+		})) << "stick " << stored(container, "Stick") << ", wood " << stored(container, "Wood") << ", stone " << stored(container, "Stone")
+			<< ", flour " << stored(container, "Flour");
+		runUntil([&] {
+			watch();
+			return false;
+		}, 600);
+		EXPECT_EQ(most, (std::array<uint32_t, 4>{2, 3, 3, 4})) << "never past a maximum";
+	}
+
+	// Loose wood both Storage Boxes take goes to the one of higher priority, far as it is.
+	TEST_F(ChainFlowTest, LooseGoodsACategoryRuleTakesGoToTheHigherPriorityStorageContainerFirst) {
+		const EntityID	low = ruledStorageContainer({4.0F, 0.0F}, storageBoxRules(StoragePriority::Low));
+		const EntityID	high = ruledStorageContainer({-40.0F, 0.0F}, storageBoxRules(StoragePriority::High));
+		const glm::vec2 woodPos{5.0F, 0.0F};
+		makePile(woodPos, woodId, 1);
+		const EntityID colonist = createColonist({6.0F, 0.0F});
+		remember(colonist, woodPos, "Wood", assets::CapabilityType::Carryable);
+
+		ASSERT_TRUE(runUntil([&] { return stored(low, "Wood") + stored(high, "Wood") == 1; }));
+		EXPECT_EQ(stored(high, "Wood"), 1U);
+	}
+
+	// Two colonists, each knowing loose goods of a different item a Storage Box takes, and one slot left in it: one hauls,
+	// and the other sees the slot promised and hauls nothing.
+	TEST_F(ChainFlowTest, TwoColonistsDoNotBothHaulTheLastRoomOfAStorageContainer) {
+		const EntityID	container = ruledStorageContainer({0.0F, 8.0F}, storageBoxRules(), 1);
+		const glm::vec2 woodPos{3.0F, 0.0F};
+		const glm::vec2 stonePos{-3.0F, 0.0F};
+		makePile(woodPos, woodId, 1);
+		makePile(stonePos, stoneId, 1);
+		const EntityID first = createColonist({0.0F, 0.0F});
+		const EntityID second = createColonist({0.5F, 0.0F});
+		remember(first, woodPos, "Wood", assets::CapabilityType::Carryable);
+		remember(second, stonePos, "Stone", assets::CapabilityType::Carryable);
+
+		ASSERT_TRUE(runUntil([&] { return hauling(first) || hauling(second); }, 200));
+		EXPECT_FALSE(hauling(first) && hauling(second)) << "the second sees the slot promised to the first";
+		ASSERT_TRUE(runUntil([&] { return stored(container, "Wood") + stored(container, "Stone") > 0 && !hauling(first) && !hauling(second); }));
+		runUntil([] { return false; }, 300);
+		EXPECT_EQ(world->getComponent<Inventory>(container)->usedSlots(), 1U);
+		EXPECT_EQ(carried(first, "Wood") + carried(second, "Stone"), 0U) << "nobody is left holding goods with no room for them";
 	}
 
 	// A colonist carrying goods to a site is interrupted by hunger, eats, and then carries the same goods in.
