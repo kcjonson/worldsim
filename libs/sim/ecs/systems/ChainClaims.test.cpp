@@ -2737,10 +2737,24 @@ namespace ecs::test {
 		remember(first, woodPos, "Wood", assets::CapabilityType::Carryable);
 		remember(second, stonePos, "Stone", assets::CapabilityType::Carryable);
 
-		ASSERT_TRUE(runUntil([&] { return hauling(first) || hauling(second); }, 200));
-		EXPECT_FALSE(hauling(first) && hauling(second)) << "the second sees the slot promised to the first";
-		ASSERT_TRUE(runUntil([&] { return stored(container, "Wood") + stored(container, "Stone") > 0 && !hauling(first) && !hauling(second); }));
-		runUntil([] { return false; }, 300);
+		// Checked at every update, the hauls' whole run and after.
+		int bothHauling = 0;
+		const auto watch = [&] {
+			bothHauling += hauling(first) && hauling(second) ? 1 : 0;
+		};
+		ASSERT_TRUE(runUntil([&] {
+			watch();
+			return hauling(first) || hauling(second);
+		}, 200));
+		ASSERT_TRUE(runUntil([&] {
+			watch();
+			return stored(container, "Wood") + stored(container, "Stone") > 0 && !hauling(first) && !hauling(second);
+		}));
+		runUntil([&] {
+			watch();
+			return false;
+		}, 300);
+		EXPECT_EQ(bothHauling, 0) << "the second sees the slot promised to the first";
 		EXPECT_EQ(world->getComponent<Inventory>(container)->usedSlots(), 1U);
 		EXPECT_EQ(carried(first, "Wood") + carried(second, "Stone"), 0U) << "nobody is left holding goods with no room for them";
 	}
