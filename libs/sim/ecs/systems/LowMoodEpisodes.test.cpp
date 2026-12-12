@@ -5,6 +5,8 @@
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
+#include "MovementSystem.h"
+#include "PhysicsSystem.h"
 #include "ShippedPriorityConfig.test.h"
 #include "ThoughtSystem.h"
 #include "TimeSystem.h"
@@ -100,6 +102,35 @@ namespace ecs::test {
   <query id="berry" pick="weighted"><from item="Berry"/><exclude fact="distance" above="40"/></query></behavior>)"};
 		}
 
+		/// Brooding at a ripe food bush or at a storage container holding food 40 m or less away, its `do` claiming the use
+		/// of the bush or a share of the store: what a bumping selection takes from holders on lower rungs.
+		std::pair<std::string, std::string> bushBrooder() {
+			return {"by_bush", R"(<behavior id="by_bush" label="Brooding"><lowMood base="10" cooldownHours="4"><target query="bush"/>
+  <effect chain="brood_by_bush"/><ends after="task"/><relief amount="none"/></lowMood>
+  <chain id="brood_by_bush"><go to="target"/><do action="brood" claims="use"/></chain>
+  <query id="bush" pick="weighted"><from yields="edible"/><exclude fact="distance" above="40"/></query></behavior>)"};
+		}
+		/// Brooding at a remembered pile of food 40 m or less away, its `do` claiming a share of it.
+		std::pair<std::string, std::string> pileBrooder() {
+			return {"by_pile", R"(<behavior id="by_pile" label="Brooding"><lowMood base="10" cooldownHours="4"><target query="pile"/>
+  <effect chain="brood_by_pile"/><ends after="task"/><relief amount="none"/></lowMood>
+  <chain id="brood_by_pile"><go to="target"/><do action="brood" claims="source_quantity"/></chain>
+  <query id="pile" pick="weighted"><from pile="edible"/><exclude fact="distance" above="40"/></query></behavior>)"};
+		}
+		/// Sulking where he stands, then brooding at the nearest ripe food bush, which a later leg's query finds and claims.
+		std::pair<std::string, std::string> sulkThenBushBrooder() {
+			return {"sulk_then_bush", R"(<behavior id="sulk_then_bush" label="Brooding"><lowMood base="10" cooldownHours="4">
+  <effect chain="sulk_then_brood"/><ends after="task"/><relief amount="none"/></lowMood>
+  <chain id="sulk_then_brood"><do action="sulk"/><go query="near_bush"/><do action="brood" claims="use"/></chain>
+  <query id="near_bush"><from yields="edible"/><weigh fact="distance" by="-1"/></query></behavior>)"};
+		}
+		std::pair<std::string, std::string> storeBrooder() {
+			return {"by_store", R"(<behavior id="by_store" label="Brooding"><lowMood base="10" cooldownHours="4"><target query="store"/>
+  <effect chain="brood_by_store"/><ends after="task"/><relief amount="none"/></lowMood>
+  <chain id="brood_by_store"><go to="target"/><do action="brood" claims="source_quantity"/></chain>
+  <query id="store" pick="weighted"><from container="edible"/><exclude fact="distance" above="40"/></query></behavior>)"};
+		}
+
 		/// Sulking where he stands for 30 s, an interruptable action, with small relief and a 4-hour cooldown.
 		const std::pair<std::string, std::string> kSulk = {
 			"sulk", R"(<behavior id="sulk" label="Sulking">
@@ -121,6 +152,8 @@ namespace ecs::test {
   <chain id="dawdle_at_target"><go to="target"/><do action="dawdle"/></chain>
   <order id="slumber_here" label="Slumber" on="ground" chain="slumber_at_target"/>
   <chain id="slumber_at_target"><go to="target"/><do action="slumber"/></chain>
+  <order id="sit_by" label="Sit by" on="harvestable" chain="sit_by_target"/>
+  <chain id="sit_by_target"><go to="target"/><do action="brood" claims="use"/></chain>
 </orders>)";
 
 	} // namespace
@@ -289,6 +322,75 @@ namespace ecs::test {
 				*world, entity, loaded.library.behaviors[handle.index].lowMood->affinities, held != nullptr ? held->learned : 0.0F,
 				assets::MoodConfig::Get().episodes().affinity
 			);
+		}
+
+		/// A ripe bush whose cut gives one berry, registered before the library loads, which reads what yields food.
+		static void registerBerryBush() {
+			assets::AssetDefinition bush;
+			bush.defName = "Test_BerryBush";
+			bush.label = "Berry bush";
+			bush.capabilities.harvestable = assets::HarvestableCapability{};
+			bush.capabilities.harvestable->yieldDefName = "Berry";
+			bush.capabilities.harvestable->amountMin = 1;
+			bush.capabilities.harvestable->amountMax = 1;
+			// Slow to cut, so one who has begun is still at work while the tests decide around him.
+			bush.capabilities.harvestable->durability = 1000.0F;
+			bush.capabilities.harvestable->destructive = false;
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(bush));
+		}
+
+		/// A bush of registerBerryBush's, remembered by each of `knownBy` at `at`; its memory key, the key a use of it is
+		/// claimed under.
+		uint64_t berryBush(glm::vec2 at, std::initializer_list<EntityID> knownBy) {
+			const uint32_t bushDefinition = assets::AssetRegistry::Get().getDefNameId("Test_BerryBush");
+			for (const EntityID entity : knownBy) {
+				world->getComponent<Memory>(entity)->rememberWorldEntity(
+					at, bushDefinition, static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Harvestable))
+				);
+			}
+			return hashWorldEntity(at, bushDefinition);
+		}
+
+		/// A storage container at `at` holding `berries`, which the colony knows through each of `knownBy`.
+		EntityID berryStore(glm::vec2 at, uint32_t berries, std::initializer_list<EntityID> knownBy) {
+			const uint16_t storageBit = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage));
+			if (assets::AssetRegistry::Get().getDefNameId("Test_LowMoodStorage") == 0) {
+				assets::AssetRegistry::Get().registerSyntheticDefinition("Test_LowMoodStorage", storageBit);
+			}
+			const EntityID store = world->createEntity();
+			world->addComponent<Position>(store, Position{at});
+			world->addComponent<Appearance>(store, Appearance{"Test_LowMoodStorage"});
+			world->addComponent<Inventory>(store, Inventory::createForStorage());
+			world->addComponent<StorageConfiguration>(store, StorageConfiguration{});
+			world->getComponent<Inventory>(store)->addItem("Berry", berries);
+			const uint32_t storeDefinition = assets::AssetRegistry::Get().getDefNameId("Test_LowMoodStorage");
+			for (const EntityID entity : knownBy) {
+				world->getComponent<Memory>(entity)->rememberWorldEntity(at, storeDefinition, storageBit);
+			}
+			return store;
+		}
+
+		/// Every need of his full but hunger, at `hunger`.
+		void hungerAt(EntityID entity, float hunger) {
+			for (Need& need : world->getComponent<NeedsComponent>(entity)->all()) {
+				need.value = 100.0F;
+			}
+			world->getComponent<NeedsComponent>(entity)->get(NeedType::Hunger).value = hunger;
+		}
+
+		/// Whether any claim in the decision's index is held under task instance `instanceId`.
+		[[nodiscard]] bool indexHolds(uint64_t instanceId) const {
+			bool held = false;
+			world->getSystem<AIDecisionSystem>().claimIndex().forEachClaim([&](const Claim&, const ClaimHolder& holder) {
+				held = held || holder.instanceId == instanceId;
+			});
+			return held;
+		}
+
+		/// Who holds the use of the remembered thing `key`, none when nobody does.
+		[[nodiscard]] EntityID useHolderOf(uint64_t key) const {
+			const auto holder = world->getSystem<AIDecisionSystem>().claimIndex().useHolder({.kind = TargetKind::WorldKey, .key = key}, {});
+			return holder.has_value() ? holder->colonist : kInvalidEntity;
 		}
 
 		[[nodiscard]] ChainTarget placeAt(glm::vec2 at) const {
@@ -1155,6 +1257,447 @@ namespace ecs::test {
 		EXPECT_EQ(heldThought(low, "test_relieved"), nullptr);
 		EXPECT_GT(world->getComponent<MoodTendencies>(low)->cooldownEndsAt, time->simulationSeconds());
 		EXPECT_TRUE(testing::isPerforming(*world->getComponent<Action>(low), "slumber")) << "the slumber runs on";
+		world.reset();
+	}
+
+	// Bumping (task-claims.md, Bumping). An episode's target query draws a bush a hungry colonist on a lower rung is walking
+	// to, and the episode's selection takes it: his claim on it leaves his task and the index at once, his task is marked
+	// with the bumper, and his next decision ends it and passes the bush over, food or not.
+	TEST_F(LowMoodTest, AnEpisodeBumpsAHolderOnALowerRungAsItsChainTakesTheTarget) {
+		useEpisodes(1.0F);
+		registerBerryBush();
+		load({bushBrooder()});
+		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
+		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
+		const uint64_t bush = berryBush({20.0F, 0.0F}, {hungry, low});
+		hungerAt(hungry, 40.0F);
+		hungerAt(low, 100.0F);
+		world->update(0.016F);
+		ASSERT_TRUE(running(hungry, "human/fetch_food"));
+		ASSERT_EQ(useHolderOf(bush), hungry);
+		const uint64_t walkedFor = world->getComponent<Task>(hungry)->instanceId;
+
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/brood_by_bush"));
+		EXPECT_EQ(useHolderOf(bush), low) << "the episode holds the bush";
+		const auto onTheBush = [bush](const Claim& claim) { return claim.target() == bush; };
+		EXPECT_TRUE(std::ranges::none_of(world->getComponent<Task>(hungry)->claims, onTheBush)) << "his claim on it left his task";
+		bool indexed = false;
+		world->getSystem<AIDecisionSystem>().claimIndex().forEachClaim([&](const Claim& claim, const ClaimHolder& holder) {
+			indexed = indexed || (holder.instanceId == walkedFor && onTheBush(claim));
+		});
+		EXPECT_FALSE(indexed) << "and the index";
+		// The bush his walk heads for is taken, so his chain ends at its next step, or waits, marked, for his decision.
+		const Task& bumped = *world->getComponent<Task>(hungry);
+		EXPECT_TRUE(!bumped.isActive() || bumped.bumpedBy == low);
+
+		world->update(0.016F);
+		const Task& again = *world->getComponent<Task>(hungry);
+		EXPECT_NE(again.instanceId, walkedFor) << "he decided again";
+		EXPECT_EQ(again.bumpedBy, kInvalidEntity);
+		EXPECT_FALSE(running(hungry, "human/fetch_food")) << "what the episode took, he passes over, food included, and he knows no other";
+		EXPECT_TRUE(std::ranges::none_of(again.claims, onTheBush));
+		EXPECT_EQ(useHolderOf(bush), low);
+		EXPECT_TRUE(running(low, "test/brood_by_bush")) << "the episode goes on";
+		world.reset();
+	}
+
+	// A bumped colonist who decides later in the same update ends his task there, through the switch path, and takes
+	// other work at once: his bumped task holds nothing against a lower rung.
+	TEST_F(LowMoodTest, ABumpedColonistLaterInTheUpdateEndsHisTaskThroughTheSwitchPath) {
+		useEpisodes(1.0F);
+		registerBerryBush();
+		load({bushBrooder()});
+		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
+		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
+		berryBush({20.0F, 0.0F}, {hungry, low});
+		hungerAt(hungry, 40.0F);
+		hungerAt(low, 100.0F);
+		world->update(0.016F);
+		ASSERT_TRUE(running(hungry, "human/fetch_food"));
+		const uint64_t walkedFor = world->getComponent<Task>(hungry)->instanceId;
+
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/brood_by_bush"));
+		const Task& after = *world->getComponent<Task>(hungry);
+		EXPECT_TRUE(after.isActive()) << "he decided in the same update and took other work";
+		EXPECT_NE(after.instanceId, walkedFor);
+		EXPECT_EQ(after.bumpedBy, kInvalidEntity);
+		EXPECT_FALSE(running(hungry, "human/fetch_food"));
+		world.reset();
+	}
+
+	// A colonist walking to the thing the player ordered him to loses it to an episode, and the order is cancelled, not
+	// delayed: it is dropped, and nothing gives it back to him once the episode is over.
+	TEST_F(LowMoodTest, AnEpisodeTakingAnOrderedColonistsTargetCancelsTheOrder) {
+		useEpisodes(1.0F);
+		registerBerryBush();
+		load({bushBrooder()});
+		const EntityID ordered = colonist(80.0F, {10.0F, 0.0F});
+		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
+		const glm::vec2 bushAt{20.0F, 0.0F};
+		const uint64_t	bush = berryBush(bushAt, {ordered, low});
+		hungerAt(ordered, 100.0F);
+		hungerAt(low, 100.0F);
+		world->update(0.016F);
+		ChainTarget target;
+		target.kind = ChainTarget::Kind::Thing;
+		target.key = bush;
+		target.position = bushAt;
+		target.goal = bushAt;
+		target.defNameId = assets::AssetRegistry::Get().getDefNameId("Test_BerryBush");
+		target.claimKind = assets::ClaimKind::Use;
+		target.claimSpace = static_cast<uint8_t>(TargetKind::WorldKey);
+		target.claimKey = bush;
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		ASSERT_EQ(decisions.issueOrder(ordered, loaded.library.findOrder("sit_by"), target), AIDecisionSystem::OrderRefusal::None);
+		world->update(0.016F);
+		ASSERT_TRUE(running(ordered, "sit_by_target"));
+		ASSERT_EQ(useHolderOf(bush), ordered);
+
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/brood_by_bush"));
+		EXPECT_EQ(useHolderOf(bush), low);
+		for (int tick = 0; tick < 5; ++tick) {
+			world->update(0.016F);
+		}
+		EXPECT_EQ(world->getComponent<PlayerOrder>(ordered), nullptr) << "the order is cancelled";
+		EXPECT_FALSE(running(ordered, "sit_by_target"));
+		world->removeComponent<LowMoodEpisode>(low);
+		world->getComponent<Task>(low)->clear();
+		for (int tick = 0; tick < 5; ++tick) {
+			world->update(0.6F);
+		}
+		EXPECT_EQ(world->getComponent<PlayerOrder>(ordered), nullptr) << "and not taken up again once the bush is free";
+		EXPECT_FALSE(running(ordered, "sit_by_target"));
+		world.reset();
+	}
+
+	// A holder who has walked to the target and begun his work there is not bumped, though the bumper decides before him
+	// in the same update: the target is passed over as taken.
+	TEST_F(LowMoodTest, AHolderWhoReachedTheTargetByWalkingIsNotBumped) {
+		useEpisodes(1.0F);
+		registerBerryBush();
+		load({bushBrooder()});
+		world->registerSystem<MovementSystem>();
+		world->registerSystem<PhysicsSystem>();
+		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
+		const EntityID hungry = colonist(80.0F, {18.0F, 0.0F});
+		const uint64_t bush = berryBush({20.0F, 0.0F}, {hungry, low});
+		hungerAt(hungry, 40.0F);
+		hungerAt(low, 100.0F);
+		world->update(0.016F);
+		ASSERT_TRUE(running(hungry, "human/fetch_food"));
+		const uint64_t walkedFor = world->getComponent<Task>(hungry)->instanceId;
+		bool working = false;
+		for (int tick = 0; tick < 100 && !working; ++tick) {
+			world->update(0.05F);
+			working = world->getComponent<Task>(hungry)->state == TaskState::Arrived && world->getComponent<Action>(hungry)->isActive();
+		}
+		ASSERT_TRUE(working) << "he walked there and began " << world->getComponent<Position>(hungry)->value.x << " state "
+							 << static_cast<int>(world->getComponent<Task>(hungry)->state) << " "
+							 << world->getComponent<MovementTarget>(hungry)->active << " " << world->getComponent<Task>(hungry)->reason;
+
+		lookNow(low);
+		world->update(0.016F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "the bush is his, at work there";
+		EXPECT_EQ(useHolderOf(bush), hungry);
+		EXPECT_EQ(world->getComponent<Task>(hungry)->instanceId, walkedFor);
+		EXPECT_EQ(world->getComponent<Task>(hungry)->bumpedBy, kInvalidEntity);
+		world.reset();
+	}
+
+	// A chain on a bumping rung takes a target a later leg's query finds as its selection does: sulking first, then
+	// finding the bush a hungry colonist walks to, the episode takes it from him.
+	TEST_F(LowMoodTest, ALaterLegOfABumpingChainBumpsAsItsSelectionDoes) {
+		useEpisodes(1.0F);
+		registerBerryBush();
+		load({sulkThenBushBrooder()});
+		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
+		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
+		const uint64_t bush = berryBush({20.0F, 0.0F}, {hungry, low});
+		hungerAt(hungry, 40.0F);
+		hungerAt(low, 100.0F);
+		world->update(0.016F);
+		ASSERT_TRUE(running(hungry, "human/fetch_food"));
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/sulk_then_brood"));
+		ASSERT_EQ(useHolderOf(bush), hungry) << "sulking, he claims nothing";
+		for (int tick = 0; tick < 40 && useHolderOf(bush) != low; ++tick) {
+			// Nothing moves in this world, so the hungry colonist never reaches the bush.
+			world->update(1.0F);
+		}
+		EXPECT_EQ(useHolderOf(bush), low) << "the later leg's query found the bush and took it";
+		EXPECT_EQ(world->getComponent<Task>(hungry)->bumpedBy, low);
+		world.reset();
+	}
+
+	// A source whose count the world does not hold (a remembered pile that is gone) is short of nothing as a bumping reading
+	// reads it, so the episode shares it with the hungry colonist and bumps nobody.
+	TEST_F(LowMoodTest, ASourceOfUnknownCountIsSharedAndBumpsNobody) {
+		useEpisodes(1.0F);
+		load({pileBrooder()});
+		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
+		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
+		const uint32_t berry = assets::AssetRegistry::Get().getDefNameId("Berry");
+		const glm::vec2 pileAt{20.0F, 0.0F};
+		for (const EntityID entity : {hungry, low}) {
+			world->getComponent<Memory>(entity)->rememberWorldEntity(
+				pileAt, berry,
+				static_cast<uint16_t>(
+					(1U << static_cast<unsigned>(assets::CapabilityType::Carryable)) | (1U << static_cast<unsigned>(assets::CapabilityType::Edible))
+				)
+			);
+		}
+		hungerAt(hungry, 40.0F);
+		hungerAt(low, 100.0F);
+		world->update(0.016F);
+		ASSERT_TRUE(running(hungry, "human/fetch_food"));
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/brood_by_pile"));
+		EXPECT_EQ(world->getComponent<Task>(hungry)->bumpedBy, kInvalidEntity);
+		EXPECT_TRUE(running(hungry, "human/fetch_food"));
+		const ClaimTarget pile{.kind = TargetKind::WorldKey, .key = hashWorldEntity(pileAt, berry)};
+		EXPECT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(pile, berry, {}), 2U) << "both hold their share";
+		world.reset();
+	}
+
+	// A holder on the episode's own rung or a higher one keeps his target: another episode's claim, and a critical need's,
+	// are passed over as any claim is. Two episodes rolled in one update: the first bumps the hungry colonist, and the
+	// second, finding the bush the first's, draws nothing.
+	TEST_F(LowMoodTest, TwoEpisodesInOneUpdateBumpOnceAndPassOverTheSameAndAHigherRung) {
+		useEpisodes(1.0F);
+		registerBerryBush();
+		load({bushBrooder()});
+		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
+		const EntityID starving = colonist(80.0F, {-10.0F, 0.0F});
+		const EntityID first = colonist(0.0F, {0.0F, 5.0F});
+		const EntityID second = colonist(0.0F, {0.0F, -5.0F});
+		const uint64_t bush = berryBush({20.0F, 0.0F}, {hungry, first, second});
+		const uint64_t farBush = berryBush({-20.0F, 0.0F}, {starving, first, second});
+		hungerAt(hungry, 40.0F);
+		hungerAt(starving, 5.0F);
+		hungerAt(first, 100.0F);
+		hungerAt(second, 100.0F);
+		world->update(0.016F);
+		ASSERT_EQ(useHolderOf(bush), hungry);
+		ASSERT_EQ(useHolderOf(farBush), starving) << "a critical need, on a rung above the episode's";
+		const uint64_t starvingFor = world->getComponent<Task>(starving)->instanceId;
+
+		lookNow(first);
+		lookNow(second);
+		world->update(0.016F);
+		EXPECT_TRUE(running(first, "test/brood_by_bush"));
+		EXPECT_EQ(useHolderOf(bush), first) << "the first bumped the hungry colonist";
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(second), nullptr) << "the second drew nothing: one bush is the first's, the other a critical need's";
+		EXPECT_EQ(useHolderOf(farBush), starving);
+		EXPECT_EQ(world->getComponent<Task>(starving)->instanceId, starvingFor) << "the critical need is untouched";
+		world.reset();
+	}
+
+	// A holder whose work at the target has begun is not bumped: the target is passed over as taken.
+	TEST_F(LowMoodTest, AHolderAtWorkOnTheTargetIsNotBumped) {
+		useEpisodes(1.0F);
+		registerBerryBush();
+		load({bushBrooder()});
+		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
+		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
+		const glm::vec2 bushAt{20.0F, 0.0F};
+		const uint64_t	bush = berryBush(bushAt, {hungry, low});
+		hungerAt(hungry, 40.0F);
+		hungerAt(low, 100.0F);
+		world->update(0.016F);
+		ASSERT_TRUE(running(hungry, "human/fetch_food"));
+		const uint64_t walkedFor = world->getComponent<Task>(hungry)->instanceId;
+		world->getComponent<Position>(hungry)->value = bushAt;
+		world->getComponent<Task>(hungry)->state = TaskState::Arrived;
+
+		lookNow(low);
+		world->update(0.016F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "the bush is his, at work there";
+		EXPECT_EQ(useHolderOf(bush), hungry);
+		EXPECT_EQ(world->getComponent<Task>(hungry)->instanceId, walkedFor);
+		world.reset();
+	}
+
+	// A use a holder it may not bump keeps is not freed by bumping the rest of its holders: a pick a meal held off is
+	// selected only after a gatherer began at the bush and a hungry colonist followed, and it bumps nobody.
+	TEST_F(LowMoodTest, AUseAHolderItMayNotBumpStillHoldsBumpsNobody) {
+		useEpisodes(1.0F);
+		registerBerryBush();
+		load({bushBrooder()});
+		const glm::vec2 bushAt{20.0F, 0.0F};
+		const EntityID	eating = colonist(0.0F, {0.0F, 5.0F});
+		const EntityID	working = colonist(80.0F, {10.0F, 0.0F});
+		const EntityID	hungry = colonist(80.0F, {50.0F, 0.0F});
+		berryBush(bushAt, {eating, working, hungry});
+		hungerAt(eating, 40.0F);
+		hungerAt(working, 100.0F);
+		hungerAt(hungry, 100.0F);
+		world->getComponent<Inventory>(eating)->addItem("Berry", 1);
+		world->getComponent<Inventory>(hungry)->addItem("Berry", 1);
+		world->update(0.016F);
+		ASSERT_TRUE(running(eating, "human/eat_from_pack"));
+		ASSERT_FALSE(world->getComponent<Action>(eating)->interruptable);
+		ASSERT_TRUE(running(working, "human/gather_food"));
+
+		lookNow(eating);
+		world->update(0.016F);
+		ASSERT_NE(world->getComponent<LowMoodEpisode>(eating), nullptr) << "picked, held off by the meal";
+		// He reaches the bush and begins gathering, and a hungry colonist, whom idle gathering only holds food against,
+		// follows.
+		world->getComponent<Position>(working)->value = bushAt;
+		world->getComponent<Task>(working)->state = TaskState::Arrived;
+		world->update(0.016F);
+		ASSERT_TRUE(world->getComponent<Action>(working)->isActive());
+		world->getComponent<Inventory>(hungry)->removeItem("Berry", 1);
+		hungerAt(hungry, 40.0F);
+		for (int tick = 0; tick < 10 && !running(hungry, "human/fetch_food"); ++tick) {
+			world->update(0.1F);
+		}
+		ASSERT_TRUE(running(hungry, "human/fetch_food"));
+		const uint64_t walkedFor = world->getComponent<Task>(hungry)->instanceId;
+
+		// The meal over, the episode is selected while the one at work keeps the bush, and it bumps nobody.
+		for (int tick = 0; tick < 100 && world->getComponent<LowMoodEpisode>(eating) != nullptr &&
+						   !running(eating, "test/brood_by_bush");
+			 ++tick) {
+			world->update(0.1F);
+		}
+		ASSERT_TRUE(world->getComponent<Action>(working)->isActive()) << "still at work when the episode was selected";
+		EXPECT_EQ(world->getComponent<Task>(hungry)->bumpedBy, kInvalidEntity);
+		EXPECT_EQ(world->getComponent<Task>(hungry)->instanceId, walkedFor);
+		world.reset();
+	}
+
+	// A holder is bumped whole: a hungry colonist whose meal of two takes both berries in a store gives way to an episode
+	// wanting one, though one is still there for him. His walk finds the store not taken and runs on, and his option is
+	// offered again with the same store, so it is his bumped task alone that his next decision ends; he then takes the
+	// berry left.
+	TEST_F(LowMoodTest, AHolderBumpedFromAStoreStillHoldingSomeStartsAgainAtHisDecision) {
+		useEpisodes(1.0F);
+		load({storeBrooder()});
+		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
+		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
+		const EntityID store = berryStore({40.0F, 5.0F}, 2, {hungry, low});
+		hungerAt(hungry, 15.0F);
+		hungerAt(low, 100.0F);
+		world->update(0.016F);
+		ASSERT_TRUE(running(hungry, "human/fetch_food"));
+		const ClaimTarget stored{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(store)};
+		const uint32_t	  berry = assets::AssetRegistry::Get().getDefNameId("Berry");
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(stored, berry, {}), 2U) << "a meal of two";
+		const uint64_t walkedFor = world->getComponent<Task>(hungry)->instanceId;
+
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/brood_by_store"));
+		ASSERT_EQ(world->getComponent<Task>(hungry)->bumpedBy, low) << "his walk runs on, the store not taken from him";
+		ASSERT_EQ(world->getComponent<Task>(hungry)->instanceId, walkedFor);
+
+		world->update(0.016F);
+		const Task& again = *world->getComponent<Task>(hungry);
+		EXPECT_NE(again.instanceId, walkedFor) << "his decision ended the bumped task";
+		EXPECT_EQ(again.bumpedBy, kInvalidEntity);
+		EXPECT_TRUE(running(hungry, "human/fetch_food"));
+		EXPECT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(stored, berry, {}), 2U) << "the episode's one and the one left";
+		world.reset();
+	}
+
+	// A bumped holder who reaches the source and begins taking before he decides is not kept at it by the action: it began
+	// after the bump, on a share no longer his, and his decision ends it with the task.
+	TEST_F(LowMoodTest, AnActionBegunAfterTheBumpDoesNotKeepTheBumpedTask) {
+		useEpisodes(1.0F);
+		load({storeBrooder()});
+		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
+		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
+		const glm::vec2 storeAt{40.0F, 5.0F};
+		berryStore(storeAt, 2, {hungry, low});
+		hungerAt(hungry, 15.0F);
+		hungerAt(low, 100.0F);
+		world->update(0.016F);
+		ASSERT_TRUE(running(hungry, "human/fetch_food"));
+		const uint64_t walkedFor = world->getComponent<Task>(hungry)->instanceId;
+
+		// He stands at the store, still walking, when the episode bumps him; the chain runner then has him arrive and
+		// begin the withdraw, an action that cannot be interrupted.
+		world->getComponent<Position>(hungry)->value = storeAt;
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_EQ(world->getComponent<Task>(hungry)->bumpedBy, low);
+		ASSERT_TRUE(world->getComponent<Action>(hungry)->isActive());
+		ASSERT_FALSE(world->getComponent<Action>(hungry)->interruptable);
+
+		world->update(0.016F);
+		EXPECT_NE(world->getComponent<Task>(hungry)->instanceId, walkedFor);
+		EXPECT_EQ(world->getComponent<Task>(hungry)->bumpedBy, kInvalidEntity) << "the decision acted on the bump";
+		world.reset();
+	}
+
+	// A share is taken back only when the bumpable shares cover what the source falls short by: a store emptied while the
+	// pick waited bumps nobody.
+	TEST_F(LowMoodTest, AShortfallTheBumpableSharesCannotCoverBumpsNobody) {
+		useEpisodes(1.0F);
+		load({storeBrooder()});
+		const EntityID eating = colonist(0.0F, {0.0F, 5.0F});
+		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
+		const EntityID store = berryStore({40.0F, 5.0F}, 2, {eating, hungry});
+		hungerAt(eating, 40.0F);
+		hungerAt(hungry, 40.0F);
+		world->getComponent<Inventory>(eating)->addItem("Berry", 1);
+		world->update(0.016F);
+		ASSERT_TRUE(running(eating, "human/eat_from_pack"));
+		ASSERT_TRUE(running(hungry, "human/fetch_food"));
+		lookNow(eating);
+		world->update(0.016F);
+		ASSERT_NE(world->getComponent<LowMoodEpisode>(eating), nullptr) << "picked, held off by the meal";
+
+		world->getComponent<Inventory>(store)->removeItem("Berry", 2);
+		bool bumped = false;
+		for (int tick = 0; tick < 100 && world->getComponent<LowMoodEpisode>(eating) != nullptr && !running(eating, "test/brood_by_store"); ++tick) {
+			world->update(0.1F);
+			bumped = bumped || world->getComponent<Task>(hungry)->bumpedBy != kInvalidEntity;
+		}
+		EXPECT_FALSE(bumped) << "one share cannot cover a store with none";
+		world.reset();
+	}
+
+	// A share of a source is taken back only as far as the source falls short: two hungry colonists each claim one of the
+	// two berries in a store, and the episode's one takes the later of the two claims, the lowest ranked, alone.
+	TEST_F(LowMoodTest, AShareOfASourceIsBumpedFromTheLowestRankedLatestHolderOnly) {
+		useEpisodes(1.0F);
+		load({storeBrooder()});
+		const EntityID earlier = colonist(80.0F, {10.0F, 0.0F});
+		const EntityID later = colonist(80.0F, {-10.0F, 0.0F});
+		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
+		const EntityID store = berryStore({20.0F, 5.0F}, 2, {earlier, later, low});
+		hungerAt(earlier, 40.0F);
+		hungerAt(later, 100.0F);
+		hungerAt(low, 100.0F);
+		world->update(0.016F);
+		ASSERT_TRUE(running(earlier, "human/fetch_food"));
+		hungerAt(later, 40.0F);
+		world->update(0.016F);
+		ASSERT_TRUE(running(later, "human/fetch_food"));
+		const ClaimTarget stored{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(store)};
+		const uint32_t	  berry = assets::AssetRegistry::Get().getDefNameId("Berry");
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(stored, berry, {}), 2U) << "both berries claimed";
+		const uint64_t earlierFor = world->getComponent<Task>(earlier)->instanceId;
+		const uint64_t laterFor = world->getComponent<Task>(later)->instanceId;
+
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/brood_by_store"));
+		EXPECT_TRUE(indexHolds(earlierFor)) << "the earlier claim still fits beside the episode's";
+		EXPECT_EQ(world->getComponent<Task>(earlier)->instanceId, earlierFor);
+		EXPECT_FALSE(indexHolds(laterFor)) << "the later one was taken back";
+		EXPECT_FALSE(world->getComponent<Task>(later)->isActive());
+		EXPECT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(stored, berry, {}), 2U) << "the store is claimed no further than it holds";
 		world.reset();
 	}
 

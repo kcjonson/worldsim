@@ -1,12 +1,12 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 8 by dev verbs at zooms 3 and 8 (steps 6 and 7 placed at 16.5,1, 17.5,5, and 21,3); steps 9 to 14 at zoom 3, each edit made in the source file and restaged
+**Last verified:** 2026-12-11: steps 1 to 20 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), and zooms 3, 8, and 20 (step 19)
 
-Built walls stand as short prisms: a cap inset on every side, toned faces on the sides that face the
-viewer, mitres at corners and joins with no seam, a highlight along the lit cap edges, an outline,
-and doors and windows across the cap. Walls still being built stay flat. The look can be tuned while
-the game runs. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
+Built walls stand as short prisms: a cap inset along each wall's sides and square at a free end,
+toned faces on the sides that face the viewer, mitres at corners and joins with no seam, a highlight
+along the lit cap edges, an outline, and doors and windows across the cap, every line of it smooth at any angle. Walls still being built stay flat. The look can be tuned while
+the game runs. An item taller than a wall is refused inside a room and stands outdoors. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
 
 ---
 
@@ -34,7 +34,8 @@ Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, screenshots 
 2. `what=walls`: one graph, `view` `short`, `lift` 0.08, `level` 24, `viewsResident` 1.
 3. `walls?pts=15,5;17,3.5&material=Wood&thickness=Light&host=1&built=1&close=0`: a Light wall from the
    south-west corner, standing as tall as the room's walls: a narrow cap, a darker face below it along
-   its south-east side, joined to the corner with no seam.
+   its south-east side, joined to the corner with no seam. Its free end inside the room is square: the
+   cap runs to the end at its full width, with no taper there.
 4. `walls?pts=19.5,1;19.5,5&material=Wood&thickness=Heavy&host=1&built=1&close=0`: a Heavy wall
    meeting the north and south walls in two T joins, its side faces wider than a Standard wall's.
 5. At zoom 3, a Standard wall's east and west faces, its outline, and its highlight are each a pixel wide or more;
@@ -61,4 +62,20 @@ Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, screenshots 
     walls look as they did.
 14. Restore `view.xml`: at zoom 3 the Light wall has its narrow cap again, a thin darker strip along
     its south-east side.
-15. `control?action=exit`.
+15. `spawn?def=TestOverWallBox&at=18,3&n=1&scatter=0&turn=0` (a plain box 1.2 m square and 3 m tall, half a
+    metre over the walls' 2.5 m), in the larger room west of step 4's Heavy wall: a 400 naming "Too tall
+    for indoors".
+16. `spawn?def=TestOverWallBox&at=25,3&n=1&scatter=0&turn=0`: placed, outdoors east of the foundation.
+17. `spawn?def=TestTallBox&at=18,3&n=1&scatter=0&turn=0` (the same footprint, 2 m tall): placed where
+    step 15 was refused, so an item no taller than a wall stands indoors.
+18. `place?def=TestOverWallBox` and move the pointer to the world point `16.3,2` in the same room, clear
+    of its walls and of step 17's box (world points here are turned into the window pixels `ev=move` takes
+    with `what=camera`, [the camera view](../README.md#the-camera-view)): the ghost is red with "Too tall
+    for indoors" beside it, and `what=placement` reads `valid` false with that `reason`. Move it to
+    `23.5,5.2`, open ground east of the foundation and clear of step 16's box: `valid` is true and no
+    `reason` is given. Right-click to leave: `what=placement` reads `state` `none`.
+19. Look at the Light wall of step 3 with `camera&x=16&y=4.2` at `zoom=3`, `zoom=8`, and `zoom=20`: its
+    outline, the edges of its cap and its face, and its highlight are smooth diagonal lines at each zoom,
+    with no stair steps. At zoom 3 they are crisp; at 8 and 20 they are soft, a blurred line rather than a
+    stepped one.
+20. `control?action=exit`.

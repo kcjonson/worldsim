@@ -442,6 +442,12 @@ TEST(InsetOutline, TwentyDegreeCornerAtAVertex) {
 		// Each wall's cap and nothing else: the cuts' rounding leaves no cap of its own.
 		ASSERT_EQ(capAreas.size(), 2U) << degrees;
 		EXPECT_GT(capAreas[1], 280000.0) << degrees;
+		// The new wall 0.7 m long, its inner side clear of the run for 0.12 m (the bands refuse one too short to clear
+		// it): its free end, which has no taper, lies within the clipped wedge's reach.
+		const Vec2i64 shortEnd{std::llround(700.0 * std::cos(2.0 * half)), std::llround(700.0 * std::sin(2.0 * half))};
+		const Prism	  shortWall = prismOf(turnedSegments({{{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, shortEnd, kStandardHalf}}, degrees));
+		expectSoundPrism(shortWall, labelOf("20, 0.7 m", degrees));
+		EXPECT_TRUE(shortWall.inset.clipped) << degrees;
 	}
 }
 
@@ -580,29 +586,41 @@ TEST(InsetOutline, LightMeetsHeavy) {
 	}
 }
 
-TEST(InsetOutline, FreeEndIsAFace) {
-	// A wall running north to south: its south end is a face like any other, as wide on the screen as its inset
-	// and the lift together (0.04 + 0.2 at the short wall's lift).
-	constexpr double kLiftMm = 200.0;
-	const Prism		 prism = prismOf({{{0, 0}, {0, 3000}, kStandardHalf}});
-	expectSoundPrism(prism, "free end");
-	bool found = false;
-	for (const InsetLoop& loop : prism.inset.loops) {
+TEST(InsetOutline, FreeEndStandsSquare) {
+	// A wall tapers across its thickness and not along its length. Running east to west, north to south, and at 37
+	// degrees, a Standard wall's two ends have no taper and its two long sides keep theirs, 0.04 m: the cap runs the
+	// wall's whole length, 0.12 m wide, and each end's face stands straight on the end's own line.
+	for (const double degrees : {0.0, 90.0, 37.0}) {
+		const Prism prism = prismOf(turnedSegments({{{0, 0}, {3000, 0}, kStandardHalf}}, degrees));
+		expectSoundPrism(prism, labelOf("free end", degrees));
+		ASSERT_EQ(prism.inset.loops.size(), 1U) << degrees;
+		const InsetLoop& loop = prism.inset.loops.front();
+		std::size_t		 ends = 0;
+		std::size_t		 sides = 0;
 		for (std::size_t edge = 0; edge < loop.base.size(); ++edge) {
-			const Vec2i64 from = loop.base[edge];
-			const Vec2i64 to = loop.base[(edge + 1) % loop.base.size()];
-			if (from.y != 3000 || to.y != 3000) {
+			const Vec2i64& from = loop.base[edge];
+			const Vec2i64& to = loop.base[(edge + 1) % loop.base.size()];
+			const Vec2i64  along = to - from;
+			if (std::hypot(static_cast<double>(along.x), static_cast<double>(along.y)) > 1000.0) {
+				++sides;
+				EXPECT_EQ(prism.tapers.front()[edge], 40) << degrees << " edge " << edge;
+				EXPECT_TRUE(prism.inset.upright.front()[edge].empty()) << degrees << " edge " << edge;
 				continue;
 			}
-			found = true;
-			const Ring face = faceFootprint(loop, edge);
-			ASSERT_EQ(face.size(), 4U);
-			// On the screen the cap edge rises by the lift: the face runs from y 3000 up to the cap edge at 2960 - 200.
-			const double capY = static_cast<double>(loop.capFrom[edge].y) - kLiftMm;
-			EXPECT_NEAR(3000.0 - capY, 240.0, 0.5);
+			++ends;
+			EXPECT_EQ(prism.tapers.front()[edge], 0) << degrees << " edge " << edge;
+			// The cap reaches the end: its two points there lie on the end's line, 0.04 m in from each long side.
+			EXPECT_LE(offLine(from, to, loop.capFrom[edge]), 1.0) << degrees << " edge " << edge;
+			EXPECT_LE(offLine(from, to, loop.capTo[edge]), 1.0) << degrees << " edge " << edge;
+			const Vec2i64 across = loop.capTo[edge] - loop.capFrom[edge];
+			EXPECT_NEAR(std::hypot(static_cast<double>(across.x), static_cast<double>(across.y)), 120.0, 1.5) << degrees << " edge " << edge;
+			const std::vector<std::vector<RaisedPoint>>& upright = prism.inset.upright.front()[edge];
+			ASSERT_EQ(upright.size(), 1U) << degrees << " edge " << edge;
+			EXPECT_NEAR(uprightGroundMm(upright), 200.0, 1.5) << degrees << " edge " << edge;
 		}
+		EXPECT_EQ(ends, 2U) << degrees;
+		EXPECT_EQ(sides, 2U) << degrees;
 	}
-	EXPECT_TRUE(found);
 }
 
 TEST(InsetOutline, EveryJoinTheToolMakesDraws) {

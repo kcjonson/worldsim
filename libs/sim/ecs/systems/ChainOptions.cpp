@@ -1810,6 +1810,7 @@ namespace ecs {
 			.kinds = kinds,
 			.needs = offer.needs,
 			.tier = option.tier,
+			.bumps = assets::PriorityConfig::Get().bumps(option.tier),
 			.wanted = std::max(offer.goal.quantity, 1U),
 			.mealShortfall = mealShortfall,
 			.self = ClaimExclusion::of(decision.currentTask),

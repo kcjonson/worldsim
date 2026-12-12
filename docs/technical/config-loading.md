@@ -110,7 +110,8 @@ assets/world/creatures/Human/attributes.xml
 The work categories (their ids, labels, default order, and `canDisable`) are the `<category>` entries of
 `assets/config/work/categories.xml`. The arbitration folder holds one file, whose root is
 `<arbitration>`: its `<ladder>` of `<rung name>` entries, given once, at most 255 rungs and one of them
-`survival`, and `<Bonuses>`; any other element is an error, and a
+`survival`, each with an optional `bumps` that is `true` or `false` (a bumping rung, task-claims.md's Bumping), and
+`<Bonuses>`; any other element is an error, and a
 second file in the folder is an error naming both
 (`[arbitration] arbitration: 2 files; one file declares the ladder and the bonuses (...)`). The ladder must
 also have every rung the decision ranks options on (`critical_need`, `player_order`, `committed_work`, `ordinary_need`,

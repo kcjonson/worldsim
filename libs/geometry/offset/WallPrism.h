@@ -84,8 +84,9 @@ namespace geometry {
 
 	/// Each edge's taper (section 5.3): 0 for a seam; for a wall edge, the taper of the band whose face it lies
 	/// along (on the line of the band ring's face edge within 2 mm), its own segment's first, else of the band whose
-	/// end it lies on, else (a junction's squared tip) the largest of the bands meeting at the junction. `taperMm` is
-	/// per segment.
+	/// end it lies on, else (a junction's squared tip) the largest of the bands meeting at the junction. A band's end
+	/// at a vertex no other segment reaches, a wall's free end, is 0: a wall tapers across its thickness only.
+	/// `taperMm` is per segment.
 	[[nodiscard]] std::vector<std::vector<std::int64_t>> edgeTapersMm(
 		const std::vector<WallSegment>& segments, const WallBands& bands, const std::vector<std::vector<RegionEdge>>& loops,
 		std::span<const std::int64_t> taperMm

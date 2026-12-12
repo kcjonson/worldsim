@@ -19,6 +19,7 @@ namespace assets {
 
 namespace ecs {
 
+	class LoosePileIndex;
 	class World;
 	struct Inventory;
 	struct Memory;
@@ -91,5 +92,10 @@ namespace ecs {
 	/// Does a chain's option of a gathering leg (a cut, or the carry-in) for `goal`, its goods going to `destination`,
 	/// take the goods of `record` on: cargo for the same root and item, inbound to the same destination?
 	[[nodiscard]] bool adoptsSuspended(const SuspendedWork& record, const ChainGoal& goal, EntityID destination);
+
+	/// What of its item a chain may take from `target`, a loose pile or a storage container: the pile's count, or what the
+	/// storage container holds, less for work the minimum its own rules keep. None when the world has no such source.
+	[[nodiscard]] std::optional<uint32_t>
+	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work);
 
 } // namespace ecs

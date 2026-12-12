@@ -1,18 +1,81 @@
 #pragma once
 
-// The one stroke helper placed items and walls draw their outlines with (walls-with-height 7.2): a closed band built in
-// the plane it is given, never skewed afterwards.
+// The stroke helpers placed items and walls draw their outlines with (walls-with-height 7.2): bands built in the plane
+// they are given, never skewed afterwards. A wall's are feathered (walls-with-height 7.9): each of the band's two edges
+// is a ramp of alpha baked into the mesh, since an instanced mesh is drawn with no coverage of its own.
 
 #include <graphics/Color.h>
 #include <vector/Types.h>
 
 #include <glm/vec2.hpp>
 
+#include <array>
+#include <cstddef>
 #include <span>
 
 namespace assets {
 
 	/// Appends a closed stroke of `width` centred on `ring` to `out`, bevelled at its joins.
 	void appendClosedStroke(std::span<const glm::vec2> ring, Foundation::Color color, float width, renderer::TessellatedMesh& out);
+
+	/// One line along a feathered band: how far it lies from the line the band is measured from, and how much of the
+	/// band covers a point on it, 0 to 1.
+	struct FeatherLine {
+		float offset = 0.0F;
+		float coverage = 0.0F;
+	};
+
+	/// A feathered band's lines in order of offset, two to four of them; coverage is linear between neighbours and 0
+	/// outside the first and the last.
+	struct FeatherProfile {
+		std::array<FeatherLine, 4> lines;
+		std::size_t				   count = 0;
+	};
+
+	/// The profile of the band from `nearOffset` to `farOffset` with each edge a ramp `feather` wide centred on it: the
+	/// band's coverage of a window `feather` wide, so a transect across it sums to the band's width whatever the
+	/// feather. A band at least a feather wide is full between its ramps; a narrower one peaks at its width over the
+	/// feather. With `featherNear` false the near edge is hard (it lies on an edge something else draws) and the profile
+	/// starts on it. No feather gives the hard band.
+	[[nodiscard]] FeatherProfile featherProfile(float nearOffset, float farOffset, float feather, bool featherNear = true);
+
+	/// How far a feathered stroke's mitred point may lie from its ring point, in offsets: salal's feather ring's limit.
+	inline constexpr float kFeatherMitreLimit = 4.0F;
+
+	/// Appends a closed stroke of `width` centred on `ring` to `out` with both its edges feathered (featherProfile): a
+	/// line of vertices along the ring for each line of the profile, every one shared by the two segments that meet at
+	/// its ring point and mitred there (no further out than kFeatherMitreLimit offsets), so nothing is drawn twice at a
+	/// join. Each vertex takes `color` with its alpha times the line's coverage; `out` is given a colour a
+	/// vertex. A ring of fewer than three distinct points draws nothing.
+	void appendFeatheredClosedStroke(
+		std::span<const glm::vec2> ring,
+		Foundation::Color		   color,
+		float					   width,
+		float					   feather,
+		renderer::TessellatedMesh& out
+	);
+
+	/// Appends the straight band `width` wide centred on the line from `start` to `end` with its two long edges
+	/// feathered and its ends cut square, as appendFeatheredClosedStroke colours it.
+	void appendFeatheredLine(
+		glm::vec2				   start,
+		glm::vec2				   end,
+		Foundation::Color		   color,
+		float					   width,
+		float					   feather,
+		renderer::TessellatedMesh& out
+	);
+
+	/// Appends the filled rectangle from `corner` along `along` and `across` (at right angles) with all four edges
+	/// feathered: a vertex where each line of the one side's profile crosses each line of the other's, its coverage the
+	/// product of the two.
+	void appendFeatheredRectangle(
+		glm::vec2				   corner,
+		glm::vec2				   along,
+		glm::vec2				   across,
+		Foundation::Color		   color,
+		float					   feather,
+		renderer::TessellatedMesh& out
+	);
 
 } // namespace assets

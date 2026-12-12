@@ -2,7 +2,9 @@
 
 // OpeningDrawing - the one opening drawer (walls-with-height 7.4). Every door and window drawing goes through it: the
 // door and window tool's placement ghost and every committed opening. It builds triangles with per-vertex colours in
-// world metres, which the caller projects to the screen and draws with one drawTriangles.
+// world metres, which the caller projects to the screen and draws with one drawTriangles. Every edge of it is a ramp of
+// alpha a pixel wide at the density it is given (walls-with-height 7.9), so it is smooth drawn at that density with no
+// coverage from the renderer.
 
 #include <assets/ConstructionRegistry.h>
 #include <graphics/Color.h>

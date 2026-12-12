@@ -35,7 +35,7 @@ A wall is drawn from its **footprint**: the union of a connected run of walls' b
 The **drawn outline** is the footprint's outline with the notches that openings add (see Doors and windows). From the drawn outline come three things.
 
 - The **base**, where the wall meets the ground: the drawn outline itself. It is the blueprint's width, the widest the wall ever is.
-- The **cap**, the wall's top: the drawn outline inset by `taper` on every side (see Joins for its corners), then lifted up the screen by `lift`. In the full-height views the cap keeps the footprint's unnotched shape, inset, and a notch is cut only into the faces and base between sill and head (see Doors and windows).
+- The **cap**, the wall's top: the drawn outline inset by `taper` along the wall's sides (see Joins for its corners), then lifted up the screen by `lift`. A wall tapers across its thickness and not along its length: where a wall ends in the open, the cap runs to the end, square. In the full-height views the cap keeps the footprint's unnotched shape, inset, and a notch is cut only into the faces and base between sill and head (see Doors and windows).
 - A **face** on each edge of the drawn outline: the quad, or at a dropped edge the triangle, between that edge on the base and what it maps to on the cap.
 
 `taper` is a fraction of the wall's own thickness, one config value: 0.2 per side, so the cap is 0.6 of the wall's thickness. A Standard wall is 0.20 m wide at the ground and 0.12 m across its cap. Light, Standard, and Heavy walls (0.15, 0.20, and 0.30 m) have tapers of 0.03, 0.04, and 0.06 m and caps of 0.09, 0.12, and 0.18 m.
@@ -100,6 +100,8 @@ Walls take the placed-item part outline from the rendering view config: the silh
 A highlight line a quarter of the cap's width, the cap colour lightened by about 18%, runs with its centre 0.3 of the cap's width in from each cap edge whose outward normal looks toward the light (`n . toLight > 0`, the north and west edges of a wall square to the screen).
 
 No line is drawn across the footprint where a band meets a junction, and none along the mitre between two faces; the change of tone marks it.
+
+Every line and edge of a wall is smooth at any angle. A wall drawn on a diagonal has no stair steps along its outline, its cap, its faces, its highlight, or its doors and windows: the game is drawn from vectors and a wall reads that way.
 
 ## Small sizes
 
@@ -166,7 +168,7 @@ The cases a build shows clean, square to the screen and turned:
 5. An obtuse corner (135 degrees).
 6. A Light wall (0.15 m) meeting a Heavy one (0.30 m), in a straight run and at a corner.
 7. A door next to a corner, at the least distance an opening may sit from a junction.
-8. A free wall end, whose end edge is a face like any other.
+8. A free wall end: square, with no taper, its face standing straight under the cap's end where it looks toward the viewer.
 
 ## Blueprints
 
