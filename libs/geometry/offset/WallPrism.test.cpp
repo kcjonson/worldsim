@@ -1,0 +1,711 @@
+#include "WallPrism.h"
+#include "WallOffset.h"
+#include "../boolean/RingBoolean.h"
+#include "../core/Vec2i64.h"
+#include "../polygon/Polygon.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <numbers>
+#include <string>
+#include <vector>
+
+using namespace geometry;
+
+namespace {
+
+	constexpr std::int64_t kLightHalf = 75;
+	constexpr std::int64_t kStandardHalf = 100;
+	constexpr std::int64_t kHeavyHalf = 150;
+	constexpr double	   kTaperFraction = 0.2;
+
+	// Each case is checked square to the screen and turned this far about the origin.
+	constexpr std::array<double, 2> kTurnsDegrees{0.0, 37.0};
+
+	Vec2i64 turned(Vec2i64 point, double degrees) {
+		const double radians = degrees * std::numbers::pi / 180.0;
+		const double x = static_cast<double>(point.x);
+		const double y = static_cast<double>(point.y);
+		return {std::llround(x * std::cos(radians) - y * std::sin(radians)), std::llround(x * std::sin(radians) + y * std::cos(radians))};
+	}
+
+	struct Point {
+		double x = 0.0;
+		double y = 0.0;
+	};
+
+	Point turnedPoint(Point point, double degrees) {
+		const double radians = degrees * std::numbers::pi / 180.0;
+		return {point.x * std::cos(radians) - point.y * std::sin(radians), point.x * std::sin(radians) + point.y * std::cos(radians)};
+	}
+
+	std::vector<WallSegment> turnedSegments(std::vector<WallSegment> segments, double degrees) {
+		for (WallSegment& segment : segments) {
+			segment.a = turned(segment.a, degrees);
+			segment.b = turned(segment.b, degrees);
+		}
+		return segments;
+	}
+
+	// With `lightIsCapAlone`, a Light wall takes no taper, as the view draws it at the reference level (its cap alone).
+	std::vector<std::int64_t> tapersOf(const std::vector<WallSegment>& segments, bool lightIsCapAlone = false) {
+		std::vector<std::int64_t> tapers;
+		for (const WallSegment& segment : segments) {
+			const bool capAlone = lightIsCapAlone && segment.halfThicknessMm == kLightHalf;
+			tapers.push_back(capAlone ? 0 : std::llround(kTaperFraction * static_cast<double>(2 * segment.halfThicknessMm)));
+		}
+		return tapers;
+	}
+
+	// A graph of one region drawn as a prism: its outline loops, each edge's taper, and the inset.
+	struct Prism {
+		WallBands							   bands;
+		std::vector<std::vector<RegionEdge>>   loops;
+		std::vector<std::vector<std::int64_t>> tapers;
+		InsetOutline						   inset;
+	};
+
+	Prism prismOf(const std::vector<WallSegment>& segments, bool join = true, bool lightIsCapAlone = false) {
+		Prism prism;
+		prism.bands = resolveWallBands(segments, kDefaultMiterLimit);
+		EXPECT_TRUE(bandsAccepted(prism.bands));
+		if (!bandsAccepted(prism.bands)) {
+			return prism;
+		}
+		const std::vector<std::size_t>	 regionOf(segments.size(), 0);
+		const std::vector<std::uint32_t> rank(segments.size(), 1);
+		prism.loops = wallRegionOutlines(segments, {}, prism.bands, regionOf, rank).regions.front();
+		const std::vector<std::int64_t> tapers = tapersOf(segments, lightIsCapAlone);
+		prism.tapers = edgeTapersMm(segments, prism.bands, prism.loops, tapers);
+		if (join) {
+			for (std::size_t loop = 0; loop < prism.loops.size(); ++loop) {
+				joinCollinearEdges(prism.loops[loop], prism.tapers[loop]);
+			}
+		}
+		std::vector<std::vector<Vec2i64>> points;
+		for (const std::vector<RegionEdge>& loop : prism.loops) {
+			points.push_back(loopPoints(loop));
+		}
+		prism.inset = insetOutline(points, prism.tapers);
+		return prism;
+	}
+
+	bool convex(const Ring& ring) {
+		int sign = 0;
+		for (std::size_t i = 0; i < ring.size(); ++i) {
+			const Vec2i64& a = ring[i];
+			const Vec2i64& b = ring[(i + 1) % ring.size()];
+			const Vec2i64& c = ring[(i + 2) % ring.size()];
+			const int	   turn = cross(b - a, c - b).sign();
+			if (turn != 0) {
+				if (sign != 0 && turn != sign) {
+					return false;
+				}
+				sign = turn;
+			}
+		}
+		return true;
+	}
+
+	// The loops, their tapers, and their caps, for a failure message.
+	std::string describe(const Prism& prism) {
+		std::string text;
+		for (std::size_t loop = 0; loop < prism.inset.loops.size(); ++loop) {
+			const InsetLoop& inset = prism.inset.loops[loop];
+			text += "\nloop " + std::to_string(loop) + ":";
+			for (std::size_t edge = 0; edge < inset.base.size(); ++edge) {
+				text += "\n  (" + std::to_string(inset.base[edge].x) + ", " + std::to_string(inset.base[edge].y) + ") taper " +
+						std::to_string(prism.tapers[loop][edge]) + " cap (" + std::to_string(inset.capFrom[edge].x) + ", " +
+						std::to_string(inset.capFrom[edge].y) + ")-(" + std::to_string(inset.capTo[edge].x) + ", " +
+						std::to_string(inset.capTo[edge].y) + ")" + (inset.dropped[edge] != 0 ? " dropped" : "");
+			}
+		}
+		for (const Ring& cap : prism.inset.cap) {
+			text += "\ncap:";
+			for (const Vec2i64& point : cap) {
+				text += " (" + std::to_string(point.x) + ", " + std::to_string(point.y) + ")";
+			}
+		}
+		return text;
+	}
+
+	Ring inMicrometres(Ring ring) {
+		for (Vec2i64& point : ring) {
+			point = {point.x * 1000, point.y * 1000};
+		}
+		return ring;
+	}
+
+	// Each piece of a region in micrometres must be a sliver under a millimetre thick: the rounding of a cut point
+	// to the millimetre leaves those along a long edge, and anything thicker is a real hole or a piece drawn twice.
+	void expectOnlySlivers(const std::vector<RegionPolygon>& region, const std::string& what) {
+		for (const RegionPolygon& piece : region) {
+			double doubled = signedAreaDoubled(piece.outer).toDouble();
+			double perimeter = 0.0;
+			const auto addPerimeter = [&](const Ring& ring) {
+				for (std::size_t index = 0; index < ring.size(); ++index) {
+					const Vec2i64 along = ring[(index + 1) % ring.size()] - ring[index];
+					perimeter += std::hypot(static_cast<double>(along.x), static_cast<double>(along.y));
+				}
+			};
+			addPerimeter(piece.outer);
+			for (const Ring& hole : piece.holes) {
+				doubled += signedAreaDoubled(hole).toDouble();
+				addPerimeter(hole);
+			}
+			const double areaSquareMm = doubled / 2.0 / 1e6;
+			const double thicknessMm = perimeter > 0.0 ? doubled / perimeter / 1000.0 : 0.0;
+			EXPECT_LT(thicknessMm, 1.0) << what << ": " << areaSquareMm << " square mm, " << thicknessMm << " mm thick";
+		}
+	}
+
+	// The pieces the view draws, in micrometres: the cap as one group, then each face on an edge with an inset.
+	std::vector<std::vector<Ring>> drawnPieces(const Prism& prism) {
+		std::vector<std::vector<Ring>> pieces(1);
+		for (const Ring& cap : prism.inset.cap) {
+			pieces.front().push_back(inMicrometres(cap));
+		}
+		for (std::size_t loopIndex = 0; loopIndex < prism.inset.faces.size(); ++loopIndex) {
+			for (std::size_t edge = 0; edge < prism.inset.faces[loopIndex].size(); ++edge) {
+				if (prism.tapers[loopIndex][edge] <= 0) {
+					continue;
+				}
+				std::vector<Ring> scaled;
+				for (const Ring& ring : prism.inset.faces[loopIndex][edge]) {
+					scaled.push_back(inMicrometres(ring));
+				}
+				if (!scaled.empty()) {
+					pieces.push_back(std::move(scaled));
+				}
+			}
+		}
+		return pieces;
+	}
+
+	std::vector<Ring> footprintInMicrometres(const Prism& prism) {
+		std::vector<Ring> footprint;
+		for (const InsetLoop& loop : prism.inset.loops) {
+			footprint.push_back(inMicrometres(loop.base));
+		}
+		return footprint;
+	}
+
+	// The footprint's area no drawn piece covers, in square millimetres.
+	double uncoveredSquareMm(const Prism& prism) {
+		double doubled = 0.0;
+		for (const RegionPolygon& piece : regionOfFills({footprintInMicrometres(prism)}, drawnPieces(prism))) {
+			doubled += signedAreaDoubled(piece.outer).toDouble();
+			for (const Ring& hole : piece.holes) {
+				doubled += signedAreaDoubled(hole).toDouble();
+			}
+		}
+		return doubled / 2.0 / 1e6;
+	}
+
+	// What every case holds, counting only the faces the view draws (an edge with no inset draws none): each cap ring
+	// simple with positive area and each face simple with positive area. Unclipped,
+	// each face is convex, neighbouring faces share their base-to-cap edge exactly, and the faces and the cap tile the
+	// footprint; clipped, the cap and every face lie inside the footprint.
+	void expectSoundPrism(const Prism& prism, const std::string& label) {
+		ASSERT_TRUE(prism.inset.simple) << label << describe(prism);
+		double				footprintArea = 0.0;
+		double				capArea = 0.0;
+		double				faceArea = 0.0;
+		// Every face the inset makes, drawn or not: unclipped, they and the cap tile the footprint exactly, to the square
+		// millimetre. A face on an edge with no inset is a rounding sliver there, and the cap need not cover it.
+		double				insetFaceArea = 0.0;
+		const InsetOutline& inset = prism.inset;
+		const auto outer = std::max_element(inset.loops.begin(), inset.loops.end(), [](const InsetLoop& left, const InsetLoop& right) {
+			return signedAreaDoubled(left.base).toDouble() < signedAreaDoubled(right.base).toDouble();
+		});
+		// A clipped point on the footprint's edge is rounded to the millimetre, so it may lie a millimetre out.
+		const auto nearOrInside = [&](const Vec2i64& point) {
+			if (pointInPolygon(point, outer->base) != PointInPolygon::Outside) {
+				return true;
+			}
+			const std::size_t count = outer->base.size();
+			for (std::size_t edge = 0; edge < count; ++edge) {
+				const Point from{static_cast<double>(outer->base[edge].x), static_cast<double>(outer->base[edge].y)};
+				const Point to{static_cast<double>(outer->base[(edge + 1) % count].x), static_cast<double>(outer->base[(edge + 1) % count].y)};
+				const Point along{to.x - from.x, to.y - from.y};
+				const Point offset{static_cast<double>(point.x) - from.x, static_cast<double>(point.y) - from.y};
+				const double reach = std::clamp((offset.x * along.x + offset.y * along.y) / (along.x * along.x + along.y * along.y), 0.0, 1.0);
+				if (std::hypot(offset.x - along.x * reach, offset.y - along.y * reach) <= 1.5) {
+					return true;
+				}
+			}
+			return false;
+		};
+		const auto inside = [&](const Ring& ring) { return std::all_of(ring.begin(), ring.end(), nearOrInside); };
+		EXPECT_FALSE(inset.cap.empty()) << label;
+		// Clipping changes only what the cap's crossing reaches: each piece of a clipped cap is part of the cap rings' own
+		// positive fill inside the footprint, never a leftover elsewhere that the faces' cuts left behind.
+		if (inset.clipped) {
+			std::vector<Ring> capRings;
+			std::vector<Ring> footprint;
+			for (const InsetLoop& loop : inset.loops) {
+				capRings.push_back(capRing(loop));
+				footprint.push_back(loop.base);
+			}
+			const std::vector<RegionPolygon> ownFill = regionOfFills({capRings, footprint}, {}, FillRule::Positive);
+			std::vector<Ring> ownRings;
+			for (const RegionPolygon& piece : ownFill) {
+				ownRings.push_back(piece.outer);
+				ownRings.insert(ownRings.end(), piece.holes.begin(), piece.holes.end());
+			}
+			for (const Ring& cap : inset.cap) {
+				if (signedAreaDoubled(cap).sign() > 0) {
+					EXPECT_FALSE(regionOfFills({{cap}, ownRings}, {}, FillRule::Positive).empty())
+						<< label << ": a cap piece of " << signedAreaDoubled(cap).toDouble() / 2.0 << " square mm the cap rings never reach" << describe(prism);
+				}
+			}
+		}
+		for (const Ring& cap : inset.cap) {
+			EXPECT_TRUE(isSimple(cap).pass) << label << describe(prism);
+			EXPECT_NE(signedAreaDoubled(cap).sign(), 0) << label << describe(prism);
+			capArea += signedAreaDoubled(cap).toDouble();
+			if (inset.clipped) {
+				EXPECT_TRUE(inside(cap)) << label << describe(prism);
+			}
+		}
+		for (std::size_t loopIndex = 0; loopIndex < inset.loops.size(); ++loopIndex) {
+			const InsetLoop& loop = inset.loops[loopIndex];
+			footprintArea += signedAreaDoubled(loop.base).toDouble();
+			const std::size_t count = loop.base.size();
+			for (std::size_t edge = 0; edge < count; ++edge) {
+				for (const Ring& face : inset.faces[loopIndex][edge]) {
+					insetFaceArea += signedAreaDoubled(face).toDouble();
+				}
+				const std::vector<Ring> none;
+				for (const Ring& face : prism.tapers[loopIndex][edge] > 0 ? inset.faces[loopIndex][edge] : none) {
+					EXPECT_TRUE(isSimple(face).pass) << label << " face " << edge;
+					EXPECT_GT(signedAreaDoubled(face).sign(), 0) << label << " face " << edge << describe(prism);
+					faceArea += signedAreaDoubled(face).toDouble();
+					if (inset.clipped) {
+						EXPECT_TRUE(inside(face)) << label << " face " << edge;
+					} else {
+						EXPECT_TRUE(convex(face)) << label << " face " << edge;
+					}
+				}
+				if (!inset.clipped) {
+					EXPECT_EQ(loop.capTo[edge], loop.capFrom[(edge + 1) % count]) << label << " the faces at vertex " << (edge + 1) % count;
+				}
+			}
+		}
+		EXPECT_GT(capArea, 0.0) << label;
+		if (inset.clipped) {
+			EXPECT_LT(capArea, footprintArea) << label;
+		} else {
+			EXPECT_EQ(capArea + insetFaceArea, footprintArea) << label;
+		}
+
+		// Clipped or not, the cap and the faces tile the footprint, holes included: nothing of it uncovered, nothing drawn
+		// twice, nothing past it. Measured in micrometres, so the booleans' own millimetre simplification hides nothing.
+		const std::vector<std::vector<Ring>> pieces = drawnPieces(prism);
+		const std::vector<Ring>				 footprint = footprintInMicrometres(prism);
+		expectOnlySlivers(regionOfFills({footprint}, pieces), label + " uncovered");
+		for (const std::vector<Ring>& piece : pieces) {
+			expectOnlySlivers(regionOfFills({piece}, {footprint}), label + " past the footprint");
+		}
+		for (std::size_t first = 0; first < pieces.size(); ++first) {
+			for (std::size_t second = first + 1; second < pieces.size(); ++second) {
+				expectOnlySlivers(regionOfFills({pieces[first], pieces[second]}, {}), label + " drawn twice");
+			}
+		}
+	}
+
+	// Whether some mitre point of the prism (before any clipping) lies within `toleranceMm` of `expected`.
+	bool capHasPoint(const Prism& prism, Point expected, double toleranceMm = 1.5) {
+		for (const InsetLoop& loop : prism.inset.loops) {
+			for (const Vec2i64& point : loop.capFrom) {
+				if (std::hypot(static_cast<double>(point.x) - expected.x, static_cast<double>(point.y) - expected.y) <= toleranceMm) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	std::string labelOf(const char* name, double degrees) {
+		return std::string(name) + " turned " + std::to_string(static_cast<int>(degrees));
+	}
+
+} // namespace
+
+TEST(InsetOutline, LCorner) {
+	for (const double degrees : kTurnsDegrees) {
+		const std::vector<WallSegment> segments =
+			turnedSegments({{{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, {0, 3000}, kStandardHalf}}, degrees);
+		const Prism prism = prismOf(segments);
+		expectSoundPrism(prism, labelOf("L", degrees));
+		// The outer corner is at (-100, -100); its cap point is 0.04 m in from each face, 0.057 m along the bisector.
+		EXPECT_TRUE(capHasPoint(prism, turnedPoint({-60.0, -60.0}, degrees))) << degrees;
+		// The inner corner at (100, 100) takes the moved lines' meeting point.
+		EXPECT_TRUE(capHasPoint(prism, turnedPoint({60.0, 60.0}, degrees))) << degrees;
+	}
+}
+
+TEST(InsetOutline, TJunction) {
+	for (const double degrees : kTurnsDegrees) {
+		const std::vector<WallSegment> segments = turnedSegments(
+			{{{-3000, 0}, {0, 0}, kStandardHalf}, {{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, {0, 3000}, kStandardHalf}}, degrees
+		);
+		const Prism prism = prismOf(segments);
+		expectSoundPrism(prism, labelOf("T", degrees));
+		// The stem's moved faces (x = +-60) meet the run's moved south face (y = 60) at the two inner corners.
+		EXPECT_TRUE(capHasPoint(prism, turnedPoint({60.0, 60.0}, degrees))) << degrees;
+		EXPECT_TRUE(capHasPoint(prism, turnedPoint({-60.0, 60.0}, degrees))) << degrees;
+	}
+}
+
+TEST(InsetOutline, ThirtyDegreeCorner) {
+	const double half = 15.0 * std::numbers::pi / 180.0;
+	for (const double degrees : kTurnsDegrees) {
+		const Vec2i64				   second{std::llround(3000.0 * std::cos(2.0 * half)), std::llround(3000.0 * std::sin(2.0 * half))};
+		const std::vector<WallSegment> segments = turnedSegments({{{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, second, kStandardHalf}}, degrees);
+		const Prism					   prism = prismOf(segments);
+		expectSoundPrism(prism, labelOf("30", degrees));
+		// The outer apex is 0.1 / sin 15 behind the vertex on the bisector; its cap point 0.04 / sin 15 = 0.155 m in from it.
+		const double apex = 100.0 / std::sin(half);
+		const double capPoint = apex - 40.0 / std::sin(half);
+		EXPECT_TRUE(capHasPoint(prism, turnedPoint({-capPoint * std::cos(half), -capPoint * std::sin(half)}, degrees), 2.5)) << degrees;
+	}
+}
+
+TEST(InsetOutline, TwentyDegreeCornerAtAVertex) {
+	// The validator holds a drawn chain's own corners to 30 degrees, but a wall started at an existing vertex meets the
+	// walls already there at any angle.
+	const double half = 10.0 * std::numbers::pi / 180.0;
+	for (const double degrees : kTurnsDegrees) {
+		const Vec2i64				   second{std::llround(3000.0 * std::cos(2.0 * half)), std::llround(3000.0 * std::sin(2.0 * half))};
+		const std::vector<WallSegment> segments = turnedSegments({{{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, second, kStandardHalf}}, degrees);
+		const Prism					   prism = prismOf(segments);
+		expectSoundPrism(prism, labelOf("20", degrees));
+		// The inner faces meet 0.1 / sin 10 out along the bisector; the inner cap point is where the moved inner faces
+		// meet, 0.06 / sin 10 = 0.35 m from the vertex (0.04 / sin 10 = 0.23 m short of the footprint's inner corner).
+		const double innerCap = 60.0 / std::sin(half);
+		EXPECT_TRUE(capHasPoint(prism, turnedPoint({innerCap * std::cos(half), innerCap * std::sin(half)}, degrees), 3.0)) << degrees;
+		// The footprint squares the outer side off: two corners there, so more than the four of a mitred corner.
+		std::size_t outerEdges = 0;
+		for (const InsetLoop& loop : prism.inset.loops) {
+			outerEdges = std::max(outerEdges, loop.base.size());
+		}
+		EXPECT_GE(outerEdges, 7U) << degrees;
+		// The wedge between the squared tip and the inner corner is narrower than the two insets, so the cap splits there
+		// into one cap a wall.
+		EXPECT_TRUE(prism.inset.clipped) << degrees;
+		std::vector<double> capAreas;
+		for (const Ring& cap : prism.inset.cap) {
+			capAreas.push_back(signedAreaDoubled(cap).toDouble() / 2.0);
+		}
+		std::sort(capAreas.rbegin(), capAreas.rend());
+		// Each wall's cap and nothing else: the cuts' rounding leaves no cap of its own.
+		ASSERT_EQ(capAreas.size(), 2U) << degrees;
+		EXPECT_GT(capAreas[1], 280000.0) << degrees;
+	}
+}
+
+TEST(InsetOutline, LightCapAloneAtTwentyDegreesToHeavy) {
+	// A Light wall started at a Heavy run's end at 20 degrees, drawn as its cap alone: its edges take no inset and have
+	// no face, so the clipped cap covers everything of the Light wall the Heavy faces do not.
+	const double radians = 20.0 * std::numbers::pi / 180.0;
+	for (const double degrees : kTurnsDegrees) {
+		const Vec2i64				   light{std::llround(3000.0 * std::cos(radians)), std::llround(3000.0 * std::sin(radians))};
+		const std::vector<WallSegment> segments = turnedSegments({{{0, 0}, {3000, 0}, kHeavyHalf}, {{0, 0}, light, kLightHalf}}, degrees);
+		const Prism					   prism = prismOf(segments, true, true);
+		EXPECT_TRUE(prism.inset.clipped) << degrees;
+		expectSoundPrism(prism, labelOf("Light cap alone at 20 to Heavy", degrees));
+		// Its zero-inset edges' slivers fall to the cap, so nothing is left bare but the rounding along the clip's cuts.
+		EXPECT_LT(uncoveredSquareMm(prism), 50.0) << degrees;
+	}
+}
+
+TEST(InsetOutline, TwentyDegreeStemOffARun) {
+	// A wall T-joined into a run at 20 degrees: the wedge between the stem and the run is clipped as a corner's is.
+	const double radians = 20.0 * std::numbers::pi / 180.0;
+	for (const double degrees : kTurnsDegrees) {
+		const Vec2i64				   stem{std::llround(3000.0 * std::cos(radians)), std::llround(3000.0 * std::sin(radians))};
+		const std::vector<WallSegment> segments = turnedSegments(
+			{{{-3000, 0}, {0, 0}, kStandardHalf}, {{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, stem, kStandardHalf}}, degrees
+		);
+		const Prism prism = prismOf(segments);
+		expectSoundPrism(prism, labelOf("20 stem", degrees));
+	}
+}
+
+TEST(InsetOutline, RecedingTipDrops) {
+	// A sharp tip squared off 20 mm across, as the footprint squares a sharp corner: moved in 40 mm, the two long
+	// sides meet before the tip edge's ends, so the tip recedes past its own length, drops, and its face is the
+	// triangle from its base to the point the sides' moved lines meet.
+	for (const double degrees : kTurnsDegrees) {
+		const std::vector<Vec2i64> tip{
+			turned({0, -10}, degrees), turned({3000, -300}, degrees), turned({3000, 300}, degrees), turned({0, 10}, degrees)
+		};
+		const InsetOutline inset = insetOutline({tip}, {{40, 40, 40, 40}});
+		ASSERT_TRUE(inset.simple) << degrees;
+		const InsetLoop& loop = inset.loops.front();
+		EXPECT_NE(loop.dropped[3], 0) << degrees;
+		EXPECT_EQ(faceFootprint(loop, 3).size(), 3U) << degrees;
+		EXPECT_EQ(capRing(loop).size(), 3U) << degrees;
+		// Each side closes on the axis by 0.29 / 3 a millimetre along it; moved in, it lies 40 * hypot(1, slope) mm
+		// further across, so it meets the axis (40 * hypot(1, slope) - 10) / slope = 0.312 m from the tip.
+		const double slope = 290.0 / 3000.0;
+		const Point	 meeting = turnedPoint({(40.0 * std::hypot(1.0, slope) - 10.0) / slope, 0.0}, degrees);
+		EXPECT_NEAR(static_cast<double>(loop.capFrom[3].x), meeting.x, 3.0) << degrees;
+		EXPECT_NEAR(static_cast<double>(loop.capFrom[3].y), meeting.y, 3.0) << degrees;
+	}
+}
+
+TEST(InsetOutline, ObtuseCorner) {
+	const double half = 67.5 * std::numbers::pi / 180.0;
+	for (const double degrees : kTurnsDegrees) {
+		const Vec2i64				   second{std::llround(3000.0 * std::cos(2.0 * half)), std::llround(3000.0 * std::sin(2.0 * half))};
+		const std::vector<WallSegment> segments = turnedSegments({{{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, second, kStandardHalf}}, degrees);
+		const Prism					   prism = prismOf(segments);
+		expectSoundPrism(prism, labelOf("135", degrees));
+		// The outer mitre point moves 0.04 / sin 67.5 along the bisector.
+		const double apex = 100.0 / std::sin(half);
+		const double capPoint = apex - 40.0 / std::sin(half);
+		EXPECT_TRUE(capHasPoint(prism, turnedPoint({-capPoint * std::cos(half), -capPoint * std::sin(half)}, degrees), 2.0)) << degrees;
+	}
+}
+
+TEST(InsetOutline, LightMeetsHeavy) {
+	for (const double degrees : kTurnsDegrees) {
+		// Straight: the Light cap is 0.045 m off the centreline, the Heavy cap 0.09 m, and the step between them is the
+		// Heavy band's exposed end moved 0.06 m into the Heavy band.
+		const std::vector<WallSegment> straight =
+			turnedSegments({{{-2000, 0}, {0, 0}, kLightHalf}, {{0, 0}, {2000, 0}, kHeavyHalf}}, degrees);
+		const Prism run = prismOf(straight);
+		expectSoundPrism(run, labelOf("straight", degrees));
+		for (const double side : {-1.0, 1.0}) {
+			EXPECT_TRUE(capHasPoint(run, turnedPoint({60.0, side * 45.0}, degrees))) << degrees;
+			EXPECT_TRUE(capHasPoint(run, turnedPoint({60.0, side * 90.0}, degrees))) << degrees;
+		}
+
+		// A corner the Heavy wall owns: the junction's edge in line with the Light wall's outer face takes the Light
+		// taper, so the Light cap runs straight into the corner.
+		const std::vector<WallSegment> corner =
+			turnedSegments({{{0, 0}, {0, 2000}, kHeavyHalf}, {{-2000, 0}, {0, 0}, kLightHalf}}, degrees);
+		const Prism bend = prismOf(corner, false);
+		expectSoundPrism(bend, labelOf("corner", degrees));
+		// Each edge lying on a line (both ends within a millimetre of it) takes `taper`; returns how many do.
+		const auto tapersOnLine = [&](Point from, Point to, std::int64_t taper) {
+			const Point lineFrom = turnedPoint(from, degrees);
+			const Point lineTo = turnedPoint(to, degrees);
+			const auto	offLine = [&](const Vec2i64& point) {
+				 const double alongX = lineTo.x - lineFrom.x;
+				 const double alongY = lineTo.y - lineFrom.y;
+				 return std::abs(alongX * (static_cast<double>(point.y) - lineFrom.y) - alongY * (static_cast<double>(point.x) - lineFrom.x)) /
+						std::hypot(alongX, alongY);
+			};
+			std::size_t onLine = 0;
+			for (std::size_t loop = 0; loop < bend.loops.size(); ++loop) {
+				for (std::size_t edge = 0; edge < bend.loops[loop].size(); ++edge) {
+					const RegionEdge& outline = bend.loops[loop][edge];
+					if (offLine(outline.from) <= 1.0 && offLine(outline.to) <= 1.0) {
+						EXPECT_EQ(bend.tapers[loop][edge], taper) << degrees;
+						++onLine;
+					}
+				}
+			}
+			return onLine;
+		};
+		EXPECT_GE(tapersOnLine({-2000.0, -75.0}, {0.0, -75.0}, 30), 2U) << "the junction has an edge in line with the Light face, turned " << degrees;
+		// The Heavy wall's faces take its own 60 mm.
+		EXPECT_GE(tapersOnLine({150.0, 0.0}, {150.0, 2000.0}, 60), 1U) << degrees;
+		EXPECT_GE(tapersOnLine({-150.0, 0.0}, {-150.0, 2000.0}, 60), 1U) << degrees;
+		// The outer corner (150, -75) caps 60 in from the Heavy face and 30 in from the Light one; the inner corner
+		// (-150, 75) the same way.
+		EXPECT_TRUE(capHasPoint(bend, turnedPoint({90.0, -45.0}, degrees))) << degrees << describe(bend);
+		EXPECT_TRUE(capHasPoint(bend, turnedPoint({-90.0, 45.0}, degrees))) << degrees << describe(bend);
+	}
+}
+
+TEST(InsetOutline, FreeEndIsAFace) {
+	// A wall running north to south: its south end is a face like any other, as wide on the screen as its inset
+	// and the lift together (0.04 + 0.2 at the short wall's lift).
+	constexpr double kLiftMm = 200.0;
+	const Prism		 prism = prismOf({{{0, 0}, {0, 3000}, kStandardHalf}});
+	expectSoundPrism(prism, "free end");
+	bool found = false;
+	for (const InsetLoop& loop : prism.inset.loops) {
+		for (std::size_t edge = 0; edge < loop.base.size(); ++edge) {
+			const Vec2i64 from = loop.base[edge];
+			const Vec2i64 to = loop.base[(edge + 1) % loop.base.size()];
+			if (from.y != 3000 || to.y != 3000) {
+				continue;
+			}
+			found = true;
+			const Ring face = faceFootprint(loop, edge);
+			ASSERT_EQ(face.size(), 4U);
+			// On the screen the cap edge rises by the lift: the face runs from y 3000 up to the cap edge at 2960 - 200.
+			const double capY = static_cast<double>(loop.capFrom[edge].y) - kLiftMm;
+			EXPECT_NEAR(3000.0 - capY, 240.0, 0.5);
+		}
+	}
+	EXPECT_TRUE(found);
+}
+
+TEST(InsetOutline, EveryJoinTheToolMakesDraws) {
+	// Every way two walls meet that the drawing tools and the dev verbs can make: a corner and a wall started at an
+	// existing corner's vertex from 10 to 175 degrees, and a stem T-joined into a run on either side from 10 to 170 (its
+	// angle with the run's other half from 170 to 10), at every pair of presets. Each insets to a drawable prism, clipped where a wedge is narrower than its insets.
+	const std::array<std::int64_t, 3> halves{kLightHalf, kStandardHalf, kHeavyHalf};
+	for (const double degrees : kTurnsDegrees) {
+		for (int angle = 10; angle <= 175; angle += 5) {
+			const double  radians = angle * std::numbers::pi / 180.0;
+			const Vec2i64 second{std::llround(3000.0 * std::cos(radians)), std::llround(3000.0 * std::sin(radians))};
+			const Vec2i64 below{second.x, -second.y};
+			for (const std::int64_t first : halves) {
+				for (const std::int64_t other : halves) {
+					const std::string label =
+						labelOf("", degrees) + " at " + std::to_string(angle) + " " + std::to_string(first) + "/" + std::to_string(other);
+					expectSoundPrism(prismOf(turnedSegments({{{0, 0}, {3000, 0}, first}, {{0, 0}, second, other}}, degrees)), "corner" + label);
+					if (first == kLightHalf || other == kLightHalf) {
+						expectSoundPrism(
+							prismOf(turnedSegments({{{0, 0}, {3000, 0}, first}, {{0, 0}, second, other}}, degrees), true, true), "corner, Light cap alone," + label
+						);
+					}
+					// A stem past 170 degrees makes under 10 with the run's other half, a corner swept from the other side.
+					for (const Vec2i64& stem : angle <= 170 ? std::vector<Vec2i64>{second, below} : std::vector<Vec2i64>{}) {
+						expectSoundPrism(
+							prismOf(turnedSegments({{{-3000, 0}, {0, 0}, first}, {{0, 0}, {3000, 0}, first}, {{0, 0}, stem, other}}, degrees)),
+							(stem == second ? "stem above" : "stem below") + label
+						);
+					}
+					expectSoundPrism(
+						prismOf(turnedSegments({{{0, 0}, {3000, 0}, first}, {{0, 0}, {0, -3000}, first}, {{0, 0}, second, other}}, degrees)),
+						"started at a corner" + label
+					);
+				}
+			}
+		}
+	}
+}
+
+TEST(InsetOutline, ChamferBesideAReflexCornerInARoom) {
+	// A closed 4 by 3 m room: its inside loop runs clockwise. One inside corner cut by a 14 mm chamfer (10 mm along
+	// each side) is a short edge between two corners the wall wraps round; moved 40 mm into the wall it grows, and the
+	// loop stays sound.
+	const Prism room = prismOf({{{0, 0}, {4000, 0}, kStandardHalf},
+								{{4000, 0}, {4000, 3000}, kStandardHalf},
+								{{4000, 3000}, {0, 3000}, kStandardHalf},
+								{{0, 3000}, {0, 0}, kStandardHalf}});
+	ASSERT_EQ(room.loops.size(), 2U);
+	std::vector<std::vector<Vec2i64>> points;
+	for (const std::vector<RegionEdge>& loop : room.loops) {
+		points.push_back(loopPoints(loop));
+	}
+	const std::size_t inner = signedAreaDoubled(points[0]).sign() < 0 ? 0 : 1;
+	ASSERT_LT(signedAreaDoubled(points[inner]).sign(), 0) << "the inside loop runs clockwise";
+	const auto corner = std::find(points[inner].begin(), points[inner].end(), Vec2i64{100, 100});
+	ASSERT_NE(corner, points[inner].end());
+	const std::size_t		   at = static_cast<std::size_t>(corner - points[inner].begin());
+	const Vec2i64			   cornerPoint = *corner;
+	const Vec2i64			   previous = points[inner][(at + points[inner].size() - 1) % points[inner].size()];
+	const Vec2i64			   next = points[inner][(at + 1) % points[inner].size()];
+	const auto				   toward = [](Vec2i64 from, Vec2i64 to) {
+		  return Vec2i64{from.x + (to.x > from.x ? 10 : to.x < from.x ? -10 : 0), from.y + (to.y > from.y ? 10 : to.y < from.y ? -10 : 0)};
+	};
+	points[inner][at] = toward(cornerPoint, next);
+	points[inner].insert(points[inner].begin() + static_cast<std::ptrdiff_t>(at), toward(cornerPoint, previous));
+
+	Prism chamfered;
+	for (const std::vector<Vec2i64>& loop : points) {
+		chamfered.tapers.emplace_back(loop.size(), 40);
+	}
+	chamfered.inset = insetOutline(points, chamfered.tapers);
+	expectSoundPrism(chamfered, "chamfered room");
+	const InsetLoop& loop = chamfered.inset.loops[inner];
+	EXPECT_EQ(loop.dropped[at], 0) << describe(chamfered);
+	// The chamfer lies on x + y = 210; moved 40 mm into the wall it is x + y = 210 - 40 * sqrt 2 = 153.4, and it meets the
+	// sides' moved lines, y = 60 and x = 60, at (93, 60) and (60, 93).
+	const std::array<Vec2i64, 2> capEnds{loop.capFrom[at], loop.capTo[at]};
+	EXPECT_NE(std::find(capEnds.begin(), capEnds.end(), Vec2i64{93, 60}), capEnds.end()) << describe(chamfered);
+	EXPECT_NE(std::find(capEnds.begin(), capEnds.end(), Vec2i64{60, 93}), capEnds.end()) << describe(chamfered);
+}
+
+TEST(InsetOutline, ShortEdgeDrops) {
+	// A square with one corner cut by a 14 mm chamfer: moved in 40 mm, the chamfer runs backwards, so it drops and
+	// its face is the triangle to where the two sides beside it meet.
+	const std::vector<std::vector<Vec2i64>> loops{{{0, 0}, {1000, 0}, {1000, 990}, {990, 1000}, {0, 1000}}};
+	const InsetOutline						inset = insetOutline(loops, {{40, 40, 40, 40, 40}});
+	ASSERT_TRUE(inset.simple);
+	const InsetLoop& loop = inset.loops.front();
+	EXPECT_NE(loop.dropped[2], 0);
+	EXPECT_EQ(loop.capFrom[2], (Vec2i64{960, 960}));
+	EXPECT_EQ(faceFootprint(loop, 2).size(), 3U);
+	EXPECT_EQ(capRing(loop).size(), 4U);
+}
+
+TEST(WallRegions, SeamsWithoutSlivers) {
+	// Two walls in two regions at a corner turned so their rings round the shared corners apart: each region is
+	// closed, every seam has its reverse in the other region, and the two regions together are the footprint.
+	for (const double degrees : {0.0, 37.0, 13.0}) {
+		const std::vector<WallSegment> segments =
+			turnedSegments({{{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, {1000, 2900}, kHeavyHalf}, {{0, 0}, {-2500, 700}, kLightHalf}}, degrees);
+		const WallBands bands = resolveWallBands(segments, kDefaultMiterLimit);
+		ASSERT_TRUE(bandsAccepted(bands));
+		const std::vector<std::size_t>	 regionOf{0, 1, 1};
+		const std::vector<std::uint32_t> rank{2, 1, 1};
+		const WallRegionOutlines		 regions = wallRegionOutlines(segments, {}, bands, regionOf, rank);
+		ASSERT_EQ(regions.regions.size(), 2U);
+
+		std::vector<RegionEdge> seams[2];
+		double regionArea = 0.0;
+		for (std::size_t region = 0; region < 2; ++region) {
+			for (const std::vector<RegionEdge>& loop : regions.regions[region]) {
+				for (std::size_t edge = 0; edge < loop.size(); ++edge) {
+					EXPECT_EQ(loop[edge].to, loop[(edge + 1) % loop.size()].from) << "region " << region << " is closed";
+					if (loop[edge].kind == RegionEdgeKind::Seam) {
+						seams[region].push_back(loop[edge]);
+					}
+				}
+				regionArea += signedAreaDoubled(loopPoints(loop)).toDouble();
+			}
+		}
+		EXPECT_FALSE(seams[0].empty());
+		ASSERT_EQ(seams[0].size(), seams[1].size());
+		for (const RegionEdge& seam : seams[0]) {
+			const bool reversed = std::any_of(seams[1].begin(), seams[1].end(), [&](const RegionEdge& other) {
+				return other.from == seam.to && other.to == seam.from;
+			});
+			EXPECT_TRUE(reversed) << degrees;
+		}
+		double footprintArea = 0.0;
+		const WallPiecesAndOutline whole = wallPiecesAndOutline(segments, {}, bands);
+		std::vector<Vec2i64>	   points;
+		for (std::size_t edge = 0; edge < whole.outline.size(); ++edge) {
+			points.push_back(whole.outline[edge].from);
+			if (whole.outline[edge].to == points.front()) {
+				footprintArea += signedAreaDoubled(points).toDouble();
+				points.clear();
+			}
+		}
+		EXPECT_EQ(regionArea, footprintArea) << degrees;
+	}
+}
+
+TEST(WallRegions, JunctionGoesToTheGreatestProgress) {
+	const std::vector<WallSegment> segments{{{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, {0, 3000}, kStandardHalf}};
+	const WallBands				   bands = resolveWallBands(segments, kDefaultMiterLimit);
+	ASSERT_TRUE(bandsAccepted(bands));
+	ASSERT_EQ(bands.junctions.size(), 1U);
+	const std::vector<std::size_t> regionOf{0, 1};
+	// The taller wall owns its corner, so its cap reaches it.
+	EXPECT_EQ(wallRegionOutlines(segments, {}, bands, regionOf, std::vector<std::uint32_t>{3, 7}).junctionOwner.front(), 1U);
+	EXPECT_EQ(wallRegionOutlines(segments, {}, bands, regionOf, std::vector<std::uint32_t>{7, 3}).junctionOwner.front(), 0U);
+	// Tied, the lowest index.
+	const WallRegionOutlines tied = wallRegionOutlines(segments, {}, bands, regionOf, std::vector<std::uint32_t>{5, 5});
+	EXPECT_EQ(tied.junctionOwner.front(), 0U);
+	double ownerArea = 0.0;
+	for (const std::vector<RegionEdge>& loop : tied.regions[0]) {
+		ownerArea += signedAreaDoubled(loopPoints(loop)).toDouble();
+	}
+	EXPECT_EQ(ownerArea, signedAreaDoubled(bands.bands[0]).toDouble() + signedAreaDoubled(bands.junctions[0]).toDouble());
+}

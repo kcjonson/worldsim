@@ -317,6 +317,13 @@ bool ConfigValidator::validateConstruction() {
         valid = false;
     }
 
+    if (!(c.wallHeightMeters > 0.0F && c.wallHeightMeters <= 10.0F)) {
+        addError("ConstructionConstraints",
+                 "wallHeightMeters must be above 0 and at most 10, got " + std::to_string(c.wallHeightMeters),
+                 "Set <wallHeightMeters> to a wall's height in metres (suggested: 2.5)");
+        valid = false;
+    }
+
     if (c.openingMarginMeters < 0.0F) {
         addError("ConstructionConstraints",
                  "openingMarginMeters must be >= 0, got " + std::to_string(c.openingMarginMeters),
@@ -404,7 +411,7 @@ bool ConfigValidator::validateConstruction() {
         }
     };
     rejectParseErrors(snappingSource, reg.snappingParseErrors());
-    rejectParseErrors(renderingSource, reg.renderingParseErrors());
+    rejectParseErrors(renderingSource, reg.renderingProblems());
 
     const float angleWindow = s.effectiveGuideAngleWindowDegrees();
     const float crossingMinimum = s.effectiveGuideCrossingMinAngleDegrees();
@@ -466,20 +473,32 @@ bool ConfigValidator::validateConstruction() {
     require(snappingSource, s.doubleClickSeconds > 0.0F, "doubleClickSeconds", s.doubleClickSeconds, "positive");
     require(snappingSource, s.doubleClickDistancePx >= 0.0F, "doubleClickDistancePx", s.doubleClickDistancePx, "non-negative");
 
-    const auto& p = reg.rendering().preview;
+    return valid;
+}
 
-    const auto requirePositivePixels = [&](const char* name, float value) {
-        require(renderingSource, value > 0.0F, name, value, "positive");
+std::vector<ValidationError> ConfigValidator::validateRendering(const RenderingConfig& rendering) {
+    std::vector<ValidationError> found;
+    const auto require = [&](bool ok, const char* name, float value, const char* bound) {
+        if (!ok) {
+            found.push_back({"ConstructionRendering", std::string(name) + " must be " + bound + ", got " + std::to_string(value), ""});
+        }
     };
-    const auto requireOpacity = [&](const char* name, float value) {
-        require(renderingSource, value >= 0.0F && value <= 1.0F, name, value, "in [0, 1]");
-    };
+    const auto requirePositivePixels = [&](const char* name, float value) { require(value > 0.0F, name, value, "positive"); };
+    const auto requireOpacity = [&](const char* name, float value) { require(value >= 0.0F && value <= 1.0F, name, value, "in [0, 1]"); };
     const auto requireDecimals = [&](const char* name, int value) {
-        require(renderingSource, value >= 0 && value <= 6, name, static_cast<float>(value), "in [0, 6]");
+        require(value >= 0 && value <= 6, name, static_cast<float>(value), "in [0, 6]");
+    };
+    // A line width in logical pixels (walls-with-height 3.5).
+    const auto requireWidth = [&](const char* name, float value) { require(value > 0.0F && value <= 16.0F, name, value, "in (0, 16]"); };
+    const auto requireRamp = [&](const char* minimumName, float minimum, const char* maximumName, float maximum) {
+        requireOpacity(minimumName, minimum);
+        requireOpacity(maximumName, maximum);
+        require(minimum <= maximum, minimumName, minimum, "at most its maximum");
     };
 
+    const PreviewStyle& p = rendering.preview;
     requirePositivePixels("guideWidth", p.guideWidth);
-    require(renderingSource, p.guideDashPx >= 0.0F, "guideDashPx", p.guideDashPx, "non-negative");
+    require(p.guideDashPx >= 0.0F, "guideDashPx", p.guideDashPx, "non-negative");
     requirePositivePixels("guideGapPx", p.guideGapPx);
     requireOpacity("guideOpacity", p.guideOpacity);
     requireOpacity("markerOpacity", p.markerOpacity);
@@ -491,9 +510,29 @@ bool ConfigValidator::validateConstruction() {
     requirePositivePixels("guideCrossingDotPx", p.guideCrossingDotPx);
     requirePositivePixels("cursorRadiusPx", p.cursorRadiusPx);
     // The preview draws it as given, so it carries no transparency of its own.
-    require(renderingSource, p.subtractColor.a == 1.0F, "subtractColor", p.subtractColor.a, "opaque (alpha FF)");
+    require(p.subtractColor.a == 1.0F, "subtractColor", p.subtractColor.a, "opaque (alpha FF)");
 
-    return valid;
+    const WallStyle& w = rendering.wall;
+    requireWidth("Wall outlineWidthBuilt", w.outlineWidthBuilt);
+    requireWidth("Wall outlineWidthBlueprint", w.outlineWidthBlueprint);
+    requireRamp("Wall progressAlphaMin", w.progressAlphaMin, "Wall progressAlphaMax", w.progressAlphaMax);
+    requireRamp("Wall outlineAlphaMin", w.outlineAlphaMin, "Wall outlineAlphaMax", w.outlineAlphaMax);
+
+    const OpeningStyle& o = rendering.opening;
+    requireWidth("Opening outlineWidthBuilt", o.outlineWidthBuilt);
+    requireWidth("Opening outlineWidthBlueprint", o.outlineWidthBlueprint);
+    requireRamp("Opening progressAlphaMin", o.progressAlphaMin, "Opening progressAlphaMax", o.progressAlphaMax);
+    requireOpacity("Opening fillAlpha", o.fillAlpha);
+    requireOpacity("Opening outlineAlpha", o.outlineAlpha);
+    requireOpacity("Opening outlineDarken", o.outlineDarken);
+    require(o.jambWidth > 0.0F && o.jambWidth < 0.5F, "Opening jambWidth", o.jambWidth, "in (0, 0.5)");
+    requireOpacity("Opening jambDarken", o.jambDarken);
+    requireOpacity("Opening jambAlpha", o.jambAlpha);
+    require(o.glassInset > 0.0F && o.glassInset < 0.5F, "Opening glassInset", o.glassInset, "in (0, 0.5)");
+    require(o.mullionSpacingMeters > 0.0F && o.mullionSpacingMeters <= 5.0F, "Opening mullionSpacingMeters", o.mullionSpacingMeters, "in (0, 5]");
+    requireOpacity("Opening mullionAlpha", o.mullionAlpha);
+    requireOpacity("Opening ghostAlpha", o.ghostAlpha);
+    return found;
 }
 
 bool ConfigValidator::validateAll() {

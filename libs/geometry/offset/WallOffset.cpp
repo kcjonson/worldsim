@@ -1020,91 +1020,115 @@ namespace geometry {
 			return turn > 0.0 ? turn : kFullTurn;
 		}
 
-		// The boundary of the union of the tiles: every edge split at the vertices
-		// collected on it, edges snapped to nothing dropped, the edges two tiles
-		// share (one in each direction) cancelled, and the rest walked into closed
-		// loops. Each loop starts at the smallest remaining edge; where a loop passes
-		// a vertex twice it takes the sharpest clockwise turn, which keeps to the
-		// region on its left.
-		std::vector<OutlineEdge> outlineLoops(const std::vector<OutlineTile>& tiles, const std::vector<WallSegment>& segments) {
-			std::vector<OutlineEdge> edges;
-			for (const OutlineTile& tile : tiles) {
-				const Ring&		  ring = tile.points;
-				const std::size_t n	   = ring.size();
-				for (std::size_t e = 0; e < n; ++e) {
-					const Vec2i64& from	   = ring[e];
-					const Vec2i64  along   = ring[(e + 1) % n] - from;
+		// An outline edge with the region of the ring it came from.
+		struct RegionTaggedEdge {
+			Vec2i64		from;
+			Vec2i64		to;
+			std::size_t index  = 0;
+			std::size_t region = 0;
+		};
+
+		// Every tile edge split at the vertices collected on it, edges snapped to
+		// nothing dropped, each tagged with its tile's region, sorted by their ends.
+		// Where two edges coincide, which one cancels decides the segment the
+		// survivor belongs to; they are ordered by their segments' endpoints, not
+		// by index, so that does not depend on how the segments were listed.
+		std::vector<RegionTaggedEdge> tileEdges(const std::vector<OutlineTile>& tiles, const std::vector<std::size_t>& tileRegion,
+												const std::vector<WallSegment>& segments) {
+			std::vector<RegionTaggedEdge> edges;
+			for (std::size_t tileIndex = 0; tileIndex < tiles.size(); ++tileIndex) {
+				const OutlineTile& tile = tiles[tileIndex];
+				const Ring&		   ring = tile.points;
+				const std::size_t  count = ring.size();
+				for (std::size_t edge = 0; edge < count; ++edge) {
+					const Vec2i64& from	 = ring[edge];
+					const Vec2i64  along = ring[(edge + 1) % count] - from;
 					if (along == Vec2i64{0, 0}) {
 						continue;
 					}
-					const std::size_t segment = tile.edgeSegment[e];
-					std::vector<Vec2i64> points = tile.splits[e];
-					std::sort(points.begin(), points.end(), [&](const Vec2i64& l, const Vec2i64& r) {
-						const Int128 reachL = dot(l - from, along);
-						const Int128 reachR = dot(r - from, along);
-						return reachL != reachR ? reachL < reachR : l < r;
+					const std::size_t	 segment = tile.edgeSegment[edge];
+					std::vector<Vec2i64> points	 = tile.splits[edge];
+					std::sort(points.begin(), points.end(), [&](const Vec2i64& left, const Vec2i64& right) {
+						const Int128 reachLeft = dot(left - from, along);
+						const Int128 reachRight = dot(right - from, along);
+						return reachLeft != reachRight ? reachLeft < reachRight : left < right;
 					});
 					points.erase(std::unique(points.begin(), points.end()), points.end());
-					points.push_back(ring[(e + 1) % n]);
+					points.push_back(ring[(edge + 1) % count]);
 					Vec2i64 start = from;
 					for (const Vec2i64& point : points) {
-						edges.push_back({start, point, segment});
+						edges.push_back({start, point, segment, tileRegion[tileIndex]});
 						start = point;
 					}
 				}
 			}
-
-			auto byEnds = [](const OutlineEdge& l, const OutlineEdge& r) {
-				return l.from != r.from ? l.from < r.from : l.to < r.to;
-			};
-			// Where two edges coincide, which one cancels decides the segment the
-			// survivor belongs to; order them by their segments' endpoints, not by
-			// index, so that does not depend on how the segments were listed.
 			auto segmentEnds = [&](std::size_t index) {
-				const WallSegment& seg = segments[index];
-				return seg.a < seg.b ? std::pair{seg.a, seg.b} : std::pair{seg.b, seg.a};
+				const WallSegment& segment = segments[index];
+				return segment.a < segment.b ? std::pair{segment.a, segment.b} : std::pair{segment.b, segment.a};
 			};
-			std::sort(edges.begin(), edges.end(), [&](const OutlineEdge& l, const OutlineEdge& r) {
-				return byEnds(l, r) || (!byEnds(r, l) && segmentEnds(l.index) < segmentEnds(r.index));
+			std::sort(edges.begin(), edges.end(), [&](const RegionTaggedEdge& left, const RegionTaggedEdge& right) {
+				if (left.from != right.from) {
+					return left.from < right.from;
+				}
+				if (left.to != right.to) {
+					return left.to < right.to;
+				}
+				return segmentEnds(left.index) < segmentEnds(right.index);
 			});
-			std::vector<std::uint8_t> cancelled(edges.size(), 0);
+			return edges;
+		}
+
+		// The index of each edge's reverse among `edges` (sorted by ends) that
+		// `pairs` accepts, matched one to one, or kNoReverse.
+		constexpr std::size_t kNoReverse = static_cast<std::size_t>(-1);
+
+		template <typename Pairs>
+		std::vector<std::size_t> reversePartners(const std::vector<RegionTaggedEdge>& edges, Pairs pairs) {
+			auto byEnds = [](const RegionTaggedEdge& left, const RegionTaggedEdge& right) {
+				return left.from != right.from ? left.from < right.from : left.to < right.to;
+			};
+			std::vector<std::size_t> partner(edges.size(), kNoReverse);
 			for (std::size_t i = 0; i < edges.size(); ++i) {
-				if (cancelled[i] != 0) {
+				if (partner[i] != kNoReverse) {
 					continue;
 				}
-				const OutlineEdge reverse{edges[i].to, edges[i].from};
+				const RegionTaggedEdge reverse{edges[i].to, edges[i].from};
 				for (auto match = std::lower_bound(edges.begin(), edges.end(), reverse, byEnds);
 					 match != edges.end() && match->from == reverse.from && match->to == reverse.to; ++match) {
 					const std::size_t j = static_cast<std::size_t>(match - edges.begin());
-					if (cancelled[j] == 0) {
-						cancelled[i] = 1;
-						cancelled[j] = 1;
+					if (partner[j] == kNoReverse && j != i && pairs(edges[i], edges[j])) {
+						partner[i] = j;
+						partner[j] = i;
 						break;
 					}
 				}
 			}
-			std::vector<OutlineEdge> remaining;
-			for (std::size_t i = 0; i < edges.size(); ++i) {
-				if (cancelled[i] == 0) {
-					remaining.push_back(edges[i]);
-				}
-			}
+			return partner;
+		}
 
-			std::vector<OutlineEdge>  loops;
-			std::vector<std::uint8_t> used(remaining.size(), 0);
-			loops.reserve(remaining.size());
+		// `remaining` (sorted by `from`) walked into closed loops. Each loop starts at
+		// the smallest unused edge; where a loop passes a vertex twice it takes the
+		// sharpest clockwise turn, which keeps to the region on its left.
+		template <typename Edge>
+		std::vector<std::vector<Edge>> walkLoops(const std::vector<Edge>& remaining) {
+			std::vector<std::vector<Edge>> loops;
+			std::vector<std::uint8_t>	   used(remaining.size(), 0);
 			for (std::size_t start = 0; start < remaining.size(); ++start) {
-				std::size_t current = start;
+				if (used[start] != 0) {
+					continue;
+				}
+				std::vector<Edge> loop;
+				std::size_t		  current = start;
 				while (used[current] == 0) {
 					used[current] = 1;
-					loops.push_back(remaining[current]);
-					const OutlineEdge& edge = remaining[current];
+					loop.push_back(remaining[current]);
+					const Edge& edge = remaining[current];
 					if (edge.to == remaining[start].from) {
 						break;
 					}
-					double bestTurn = 0.0;
+					double	   bestTurn = 0.0;
 					const auto firstOut = std::lower_bound(remaining.begin(), remaining.end(), edge.to,
-														   [](const OutlineEdge& e, const Vec2i64& p) { return e.from < p; });
+														   [](const Edge& candidate, const Vec2i64& point) { return candidate.from < point; });
 					for (std::size_t next = static_cast<std::size_t>(firstOut - remaining.begin());
 						 next < remaining.size() && remaining[next].from == edge.to; ++next) {
 						if (used[next] != 0) {
@@ -1117,6 +1141,27 @@ namespace geometry {
 						}
 					}
 				}
+				loops.push_back(std::move(loop));
+			}
+			return loops;
+		}
+
+		// The boundary of the union of the tiles: the edges two tiles share (one in
+		// each direction) cancelled, and the rest walked into closed loops, listed
+		// one after another.
+		std::vector<OutlineEdge> outlineLoops(const std::vector<OutlineTile>& tiles, const std::vector<WallSegment>& segments) {
+			const std::vector<RegionTaggedEdge> edges = tileEdges(tiles, std::vector<std::size_t>(tiles.size(), 0), segments);
+			const std::vector<std::size_t>		partner = reversePartners(edges, [](const RegionTaggedEdge&, const RegionTaggedEdge&) { return true; });
+			std::vector<OutlineEdge>			remaining;
+			for (std::size_t i = 0; i < edges.size(); ++i) {
+				if (partner[i] == kNoReverse) {
+					remaining.push_back({edges[i].from, edges[i].to, edges[i].index});
+				}
+			}
+			std::vector<OutlineEdge> loops;
+			loops.reserve(remaining.size());
+			for (std::vector<OutlineEdge>& loop : walkLoops(remaining)) {
+				loops.insert(loops.end(), loop.begin(), loop.end());
 			}
 			return loops;
 		}
@@ -1357,146 +1402,233 @@ namespace geometry {
 		return result;
 	}
 
-	WallPiecesAndOutline wallPiecesAndOutline(const std::vector<WallSegment>& segments,
-											  const std::vector<std::vector<WallGap>>& gaps, const WallBands& bands) {
-		WallPiecesAndOutline result;
-		const std::size_t	 segCount = segments.size();
-		assert(bands.status == OffsetStatus::Ok && bands.bands.size() == segCount);
-		assert(gaps.empty() || gaps.size() == segCount);
-		const std::vector<WallGap> noGaps;
+	namespace {
 
-		// Pieces: the solid spans.
-		constexpr std::size_t kNoTile = static_cast<std::size_t>(-1);
-		std::vector<std::size_t> endTileA(segCount, kNoTile);
-		std::vector<std::size_t> endTileB(segCount, kNoTile);
-		result.pieces.resize(segCount);
-		for (std::size_t i = 0; i < segCount; ++i) {
-			for (SegmentSpan& span : segmentSpans(segments[i], gaps.empty() ? noGaps : gaps[i], bands.trimAtA[i], bands.trimAtB[i])) {
-				if (span.span.gap != kSolidSpan) {
+		// The rings of a resolved graph cut at its gaps, ready to outline: every
+		// piece, then every junction polygon, snapped where they meet and split
+		// at each other's vertices. tileJunction names the junction a tile is
+		// (kNoJunction for a piece), tileSegment the segment a piece belongs to.
+		constexpr std::size_t kNoJunction = static_cast<std::size_t>(-1);
+
+		struct OutlineTiles {
+			std::vector<std::vector<Ring>> pieces;
+			std::vector<OutlineTile>	   tiles;
+			std::vector<std::size_t>	   tileJunction;
+			std::vector<std::size_t>	   tileSegment;
+		};
+
+		OutlineTiles buildOutlineTiles(const std::vector<WallSegment>& segments, const std::vector<std::vector<WallGap>>& gaps,
+									   const WallBands& bands) {
+			OutlineTiles	  result;
+			const std::size_t segCount = segments.size();
+			assert(bands.status == OffsetStatus::Ok && bands.bands.size() == segCount);
+			assert(gaps.empty() || gaps.size() == segCount);
+			const std::vector<WallGap> noGaps;
+
+			// Pieces: the solid spans.
+			constexpr std::size_t	 kNoTile = static_cast<std::size_t>(-1);
+			std::vector<std::size_t> endTileA(segCount, kNoTile);
+			std::vector<std::size_t> endTileB(segCount, kNoTile);
+			result.pieces.resize(segCount);
+			for (std::size_t i = 0; i < segCount; ++i) {
+				for (SegmentSpan& span : segmentSpans(segments[i], gaps.empty() ? noGaps : gaps[i], bands.trimAtA[i], bands.trimAtB[i])) {
+					if (span.span.gap != kSolidSpan) {
+						continue;
+					}
+					if (span.reachesA) {
+						endTileA[i] = result.pieces[i].size();
+					}
+					if (span.reachesB) {
+						endTileB[i] = result.pieces[i].size();
+					}
+					result.pieces[i].push_back(std::move(span.span.ring));
+				}
+			}
+
+			// The junctions again, as resolveWallBands grouped them, and where each
+			// polygon sits.
+			const std::map<Vec2i64, std::vector<Incidence>> byVertex = incidencesByVertex(segments);
+			std::map<Vec2i64, std::size_t>					polygonAt;
+			for (std::size_t j = 0; j < bands.junctions.size(); ++j) {
+				const WallSegment& first  = segments[bands.junctionSegments[j][0]];
+				const WallSegment& second = segments[bands.junctionSegments[j][1]];
+				polygonAt[(first.a == second.a || first.a == second.b) ? first.a : first.b] = j;
+			}
+
+			// Outline tiles: every piece, then every junction polygon.
+			std::vector<OutlineTile>&			  tiles = result.tiles;
+			std::vector<std::vector<std::size_t>> pieceTile(segCount);
+			for (std::size_t i = 0; i < segCount; ++i) {
+				for (const Ring& piece : result.pieces[i]) {
+					pieceTile[i].push_back(tiles.size());
+					tiles.push_back({piece, std::vector<std::size_t>(piece.size(), i), std::vector<std::vector<Vec2i64>>(piece.size())});
+					result.tileJunction.push_back(kNoJunction);
+					result.tileSegment.push_back(i);
+				}
+			}
+			std::vector<std::vector<std::size_t>>							  meetings;
+			std::vector<std::vector<std::pair<std::size_t, std::size_t>>> meetingCorners;
+			std::map<Vec2i64, std::size_t>									  meetingAt;
+			for (const auto& [vertex, incidences] : byVertex) {
+				if (incidences.size() < 2) {
 					continue;
 				}
-				if (span.reachesA) {
-					endTileA[i] = result.pieces[i].size();
+				// The rings meeting here: the junction polygon, if any, and each incident
+				// segment's piece that reaches this end. Only these can share an edge.
+				std::vector<std::size_t>						 meeting;
+				std::vector<std::pair<std::size_t, std::size_t>> corners;
+				const auto										 polygon = polygonAt.find(vertex);
+				if (polygon != polygonAt.end()) {
+					const Ring&									 ring = bands.junctions[polygon->second];
+					std::vector<std::pair<Vec2i64, std::size_t>> directions;
+					for (const Incidence& inc : incidences) {
+						const WallSegment& seg = segments[inc.segIndex];
+						directions.emplace_back((inc.atA ? seg.b : seg.a) - vertex, inc.segIndex);
+					}
+					OutlineTile tile{ring, {}, std::vector<std::vector<Vec2i64>>(ring.size())};
+					for (std::size_t e = 0; e < ring.size(); ++e) {
+						tile.edgeSegment.push_back(nearestIncident(vertex, ring[e], ring[(e + 1) % ring.size()], directions));
+					}
+					for (std::size_t v = 0; v < ring.size(); ++v) {
+						corners.emplace_back(tiles.size(), v);
+					}
+					meeting.push_back(tiles.size());
+					tiles.push_back(std::move(tile));
+					result.tileJunction.push_back(polygon->second);
+					result.tileSegment.push_back(bands.junctionSegments[polygon->second].front());
 				}
-				if (span.reachesB) {
-					endTileB[i] = result.pieces[i].size();
-				}
-				result.pieces[i].push_back(std::move(span.span.ring));
-			}
-		}
-
-		// The junctions again, as resolveWallBands grouped them, and where each
-		// polygon sits.
-		const std::map<Vec2i64, std::vector<Incidence>> byVertex = incidencesByVertex(segments);
-		std::map<Vec2i64, std::size_t>					polygonAt;
-		for (std::size_t j = 0; j < bands.junctions.size(); ++j) {
-			const WallSegment& first  = segments[bands.junctionSegments[j][0]];
-			const WallSegment& second = segments[bands.junctionSegments[j][1]];
-			polygonAt[(first.a == second.a || first.a == second.b) ? first.a : first.b] = j;
-		}
-
-		// Outline tiles: every piece, then every junction polygon.
-		std::vector<OutlineTile>			  tiles;
-		std::vector<std::vector<std::size_t>> pieceTile(segCount);
-		for (std::size_t i = 0; i < segCount; ++i) {
-			for (const Ring& piece : result.pieces[i]) {
-				pieceTile[i].push_back(tiles.size());
-				tiles.push_back({piece, std::vector<std::size_t>(piece.size(), i), std::vector<std::vector<Vec2i64>>(piece.size())});
-			}
-		}
-		std::vector<std::vector<std::size_t>>							  meetings;
-		std::vector<std::vector<std::pair<std::size_t, std::size_t>>> meetingCorners;
-		std::map<Vec2i64, std::size_t>									  meetingAt;
-		for (const auto& [vertex, incidences] : byVertex) {
-			if (incidences.size() < 2) {
-				continue;
-			}
-			// The rings meeting here: the junction polygon, if any, and each incident
-			// segment's piece that reaches this end. Only these can share an edge.
-			std::vector<std::size_t>						 meeting;
-			std::vector<std::pair<std::size_t, std::size_t>> corners;
-			const auto										 polygon = polygonAt.find(vertex);
-			if (polygon != polygonAt.end()) {
-				const Ring& ring = bands.junctions[polygon->second];
-				std::vector<std::pair<Vec2i64, std::size_t>> directions;
 				for (const Incidence& inc : incidences) {
-					const WallSegment& seg = segments[inc.segIndex];
-					directions.emplace_back((inc.atA ? seg.b : seg.a) - vertex, inc.segIndex);
+					const std::size_t end = inc.atA ? endTileA[inc.segIndex] : endTileB[inc.segIndex];
+					if (end != kNoTile) {
+						const WallSegment& seg = segments[inc.segIndex];
+						addCornersAt(corners, result.pieces[inc.segIndex][end], pieceTile[inc.segIndex][end], vertex,
+									 (inc.atA ? seg.b : seg.a) - vertex);
+						meeting.push_back(pieceTile[inc.segIndex][end]);
+					}
 				}
-				OutlineTile tile{ring, {}, std::vector<std::vector<Vec2i64>>(ring.size())};
-				for (std::size_t e = 0; e < ring.size(); ++e) {
-					tile.edgeSegment.push_back(nearestIncident(vertex, ring[e], ring[(e + 1) % ring.size()], directions));
+				meetingAt[vertex] = meetings.size();
+				meetings.push_back(std::move(meeting));
+				meetingCorners.push_back(std::move(corners));
+			}
+			// A band shorter than twice the tolerance between two junctions can have
+			// its far corners within the tolerance of its near ones, so its two
+			// junctions snap as one meeting: either the band folds away whole, or it
+			// keeps its corners, never one end snapped across it and the other not.
+			std::vector<std::size_t> group(meetings.size());
+			for (std::size_t m = 0; m < group.size(); ++m) {
+				group[m] = m;
+			}
+			auto groupOf = [&](std::size_t m) {
+				while (group[m] != m) {
+					m = group[m] = group[group[m]];
 				}
-				for (std::size_t v = 0; v < ring.size(); ++v) {
-					corners.emplace_back(tiles.size(), v);
-				}
-				meeting.push_back(tiles.size());
-				tiles.push_back(std::move(tile));
-			}
-			for (const Incidence& inc : incidences) {
-				const std::size_t end = inc.atA ? endTileA[inc.segIndex] : endTileB[inc.segIndex];
-				if (end != kNoTile) {
-					const WallSegment& seg = segments[inc.segIndex];
-					addCornersAt(corners, result.pieces[inc.segIndex][end], pieceTile[inc.segIndex][end], vertex,
-								 (inc.atA ? seg.b : seg.a) - vertex);
-					meeting.push_back(pieceTile[inc.segIndex][end]);
-				}
-			}
-			meetingAt[vertex] = meetings.size();
-			meetings.push_back(std::move(meeting));
-			meetingCorners.push_back(std::move(corners));
-		}
-		// A band shorter than twice the tolerance between two junctions can have
-		// its far corners within the tolerance of its near ones, so its two
-		// junctions snap as one meeting: either the band folds away whole, or it
-		// keeps its corners, never one end snapped across it and the other not.
-		std::vector<std::size_t> group(meetings.size());
-		for (std::size_t m = 0; m < group.size(); ++m) {
-			group[m] = m;
-		}
-		auto groupOf = [&](std::size_t m) {
-			while (group[m] != m) {
-				m = group[m] = group[group[m]];
-			}
-			return m;
-		};
-		for (std::size_t i = 0; i < segCount; ++i) {
-			const WallSegment& seg = segments[i];
-			const double	   left = length(seg.b - seg.a) - static_cast<double>(bands.trimAtA[i] + bands.trimAtB[i]);
-			const auto		   atA	= meetingAt.find(seg.a);
-			const auto		   atB	= meetingAt.find(seg.b);
-			if (endTileA[i] != kNoTile && endTileA[i] == endTileB[i] && left < static_cast<double>(2 * kSeamToleranceMm) &&
-				atA != meetingAt.end() && atB != meetingAt.end()) {
-				group[groupOf(atA->second)] = groupOf(atB->second);
-			}
-		}
-		std::map<std::size_t, std::vector<std::pair<std::size_t, std::size_t>>> groupCorners;
-		std::map<std::size_t, std::vector<std::size_t>>							groupTiles;
-		for (std::size_t m = 0; m < meetings.size(); ++m) {
-			std::vector<std::pair<std::size_t, std::size_t>>& corners = groupCorners[groupOf(m)];
-			corners.insert(corners.end(), meetingCorners[m].begin(), meetingCorners[m].end());
-			std::vector<std::size_t>& grouped = groupTiles[groupOf(m)];
-			for (const std::size_t tile : meetings[m]) {
-				if (std::find(grouped.begin(), grouped.end(), tile) == grouped.end()) {
-					grouped.push_back(tile);
+				return m;
+			};
+			for (std::size_t i = 0; i < segCount; ++i) {
+				const WallSegment& seg	= segments[i];
+				const double	   left = length(seg.b - seg.a) - static_cast<double>(bands.trimAtA[i] + bands.trimAtB[i]);
+				const auto		   atA	= meetingAt.find(seg.a);
+				const auto		   atB	= meetingAt.find(seg.b);
+				if (endTileA[i] != kNoTile && endTileA[i] == endTileB[i] && left < static_cast<double>(2 * kSeamToleranceMm) &&
+					atA != meetingAt.end() && atB != meetingAt.end()) {
+					group[groupOf(atA->second)] = groupOf(atB->second);
 				}
 			}
-		}
-		for (const auto& entry : groupCorners) {
-			snapTogether(tiles, entry.second);
-		}
-		// A ring's own vertices split its edges too: a corner a step leaves within
-		// the tolerance of the polygon's edge along the thicker cap has to split that
-		// edge as it splits the band's cap, or the two would not cancel.
-		for (const auto& entry : groupTiles) {
-			for (const std::size_t tile : entry.second) {
-				for (const std::size_t other : entry.second) {
-					collectSplits(tiles[tile], tiles[other].points);
+			std::map<std::size_t, std::vector<std::pair<std::size_t, std::size_t>>> groupCorners;
+			std::map<std::size_t, std::vector<std::size_t>>							groupTiles;
+			for (std::size_t m = 0; m < meetings.size(); ++m) {
+				std::vector<std::pair<std::size_t, std::size_t>>& corners = groupCorners[groupOf(m)];
+				corners.insert(corners.end(), meetingCorners[m].begin(), meetingCorners[m].end());
+				std::vector<std::size_t>& grouped = groupTiles[groupOf(m)];
+				for (const std::size_t tile : meetings[m]) {
+					if (std::find(grouped.begin(), grouped.end(), tile) == grouped.end()) {
+						grouped.push_back(tile);
+					}
 				}
 			}
+			for (const auto& entry : groupCorners) {
+				snapTogether(tiles, entry.second);
+			}
+			// A ring's own vertices split its edges too: a corner a step leaves within
+			// the tolerance of the polygon's edge along the thicker cap has to split that
+			// edge as it splits the band's cap, or the two would not cancel.
+			for (const auto& entry : groupTiles) {
+				for (const std::size_t tile : entry.second) {
+					for (const std::size_t other : entry.second) {
+						collectSplits(tiles[tile], tiles[other].points);
+					}
+				}
+			}
+			return result;
 		}
-		result.outline = outlineLoops(tiles, segments);
 
+	} // namespace
+
+	WallPiecesAndOutline wallPiecesAndOutline(const std::vector<WallSegment>& segments,
+											  const std::vector<std::vector<WallGap>>& gaps, const WallBands& bands) {
+		OutlineTiles		 built = buildOutlineTiles(segments, gaps, bands);
+		WallPiecesAndOutline result;
+		result.outline = outlineLoops(built.tiles, segments);
+		result.pieces  = std::move(built.pieces);
+		return result;
+	}
+
+	WallRegionOutlines wallRegionOutlines(const std::vector<WallSegment>& segments, const std::vector<std::vector<WallGap>>& gaps,
+										  const WallBands& bands, std::span<const std::size_t> regionOf, std::span<const std::uint32_t> rank) {
+		assert(regionOf.size() == segments.size() && rank.size() == segments.size());
+		OutlineTiles	   built = buildOutlineTiles(segments, gaps, bands);
+		WallRegionOutlines result;
+
+		// A junction is drawn with its incident segment of the greatest rank, ties
+		// to the lowest index, so a taller wall's cap reaches its corner.
+		result.junctionOwner.reserve(bands.junctions.size());
+		for (const std::vector<std::size_t>& incident : bands.junctionSegments) {
+			std::size_t owner = incident.front();
+			for (const std::size_t segment : incident) {
+				if (rank[segment] > rank[owner] || (rank[segment] == rank[owner] && segment < owner)) {
+					owner = segment;
+				}
+			}
+			result.junctionOwner.push_back(owner);
+		}
+
+		std::size_t				 regionCount = 0;
+		std::vector<std::size_t> tileRegion;
+		tileRegion.reserve(built.tiles.size());
+		for (std::size_t t = 0; t < built.tiles.size(); ++t) {
+			const std::size_t owner =
+				built.tileJunction[t] == kNoJunction ? built.tileSegment[t] : result.junctionOwner[built.tileJunction[t]];
+			tileRegion.push_back(regionOf[owner]);
+		}
+		for (const std::size_t region : regionOf) {
+			regionCount = std::max(regionCount, region + 1);
+		}
+
+		// Edges cancel only between two rings of one region; an edge whose reverse
+		// lies in another region is a seam, kept on both sides.
+		const std::vector<RegionTaggedEdge> edges = tileEdges(built.tiles, tileRegion, segments);
+		const std::vector<std::size_t>		sameRegion =
+			reversePartners(edges, [](const RegionTaggedEdge& l, const RegionTaggedEdge& r) { return l.region == r.region; });
+		std::vector<RegionTaggedEdge> kept;
+		for (std::size_t i = 0; i < edges.size(); ++i) {
+			if (sameRegion[i] == kNoReverse) {
+				kept.push_back(edges[i]);
+			}
+		}
+		const std::vector<std::size_t> across =
+			reversePartners(kept, [](const RegionTaggedEdge& l, const RegionTaggedEdge& r) { return l.region != r.region; });
+
+		std::vector<std::vector<RegionEdge>> byRegion(regionCount);
+		for (std::size_t i = 0; i < kept.size(); ++i) {
+			byRegion[kept[i].region].push_back(
+				{kept[i].from, kept[i].to, kept[i].index, across[i] == kNoReverse ? RegionEdgeKind::Wall : RegionEdgeKind::Seam}
+			);
+		}
+		result.regions.reserve(regionCount);
+		for (const std::vector<RegionEdge>& remaining : byRegion) {
+			result.regions.push_back(walkLoops(remaining));
+		}
+		result.pieces = std::move(built.pieces);
 		return result;
 	}
 

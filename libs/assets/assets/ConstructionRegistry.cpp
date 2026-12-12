@@ -3,6 +3,8 @@
 
 #include "assets/ConstructionRegistry.h"
 
+#include "assets/ConfigValidator.h"
+
 #include <utils/Log.h>
 
 #include <pugixml.hpp>
@@ -109,7 +111,8 @@ namespace assets {
 		ok = loadMaterials((fs::path(folderPath) / "materials.xml").string()) && ok;
 		ok = loadConstraints((fs::path(folderPath) / "constraints.xml").string()) && ok;
 		ok = loadSnapping((fs::path(folderPath) / "snapping.xml").string()) && ok;
-		ok = loadRendering((fs::path(folderPath) / "rendering.xml").string()) && ok;
+		// A rendering problem keeps the running style and is reported by validateConstruction.
+		loadRendering((fs::path(folderPath) / "rendering.xml").string());
 		return ok;
 	}
 
@@ -315,6 +318,9 @@ namespace assets {
 		cfg.minParallelClearanceMeters = root.child("minParallelClearanceMeters").text().as_float(0.8F);
 		cfg.minParallelClearanceMm = toMm(cfg.minParallelClearanceMeters);
 
+		cfg.wallHeightMeters = root.child("wallHeightMeters").text().as_float(2.5F);
+		cfg.wallHeightMm = toMm(cfg.wallHeightMeters);
+
 		constraintConfig = cfg;
 		hasConstraints = true;
 
@@ -431,58 +437,64 @@ namespace assets {
 		return true;
 	}
 
-	bool ConstructionRegistry::loadRendering(const std::string& xmlPath) {
-		RenderingConfig cfg; // built-in defaults; the file overlays whatever it provides
-		renderingErrors.clear();
+	RenderingRead ConstructionRegistry::readRendering(const std::string& xmlPath) {
+		RenderingRead	 read;
+		RenderingConfig& cfg = read.config; // built-in defaults; the file overlays whatever it provides
 
 		pugi::xml_document	   doc;
 		pugi::xml_parse_result result = doc.load_file(xmlPath.c_str());
+		// A missing or unreadable file reads as the defaults, which are a complete valid style.
+		pugi::xml_node root;
 		if (!result) {
-			// Tolerant: a missing/unreadable file keeps the defaults, which are a
-			// complete valid style, so the renderer never loses its look.
 			LOG_WARNING(
 				Engine, "Construction rendering XML not loaded (%s): %s - using built-in defaults", xmlPath.c_str(), result.description()
 			);
-			renderingConfig = cfg;
-			hasRendering = true;
-			return true;
+		} else {
+			root = doc.child("ConstructionRendering");
+			if (!root) {
+				read.problems.push_back({.message = "rendering.xml has no <ConstructionRendering> root element", .context = xmlPath});
+				return read;
+			}
 		}
 
-		pugi::xml_node root = doc.child("ConstructionRendering");
-		if (!root) {
-			LOG_ERROR(Engine, "No ConstructionRendering root element in: %s", xmlPath.c_str());
-			return false;
-		}
+		// Each field is optional: a missing element keeps the struct's default. A present
+		// but malformed colour is a problem, so a typo can't pass unseen.
+		std::string section;
+		const auto	record = [&](const char* tag, std::string value) { read.values.emplace_back(section + " " + tag, std::move(value)); };
+		auto		color = [&](pugi::xml_node parent, const char* tag, StyleColor def) -> StyleColor {
+			   const std::string hex = parent.child(tag).text().as_string();
+			   StyleColor		 value = def;
+			   if (!hex.empty()) {
+				   const bool wellFormed =
+					   hex.size() == 9 && hex[0] == '#' && hex.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string::npos;
+				   if (wellFormed) {
+					   value = ConstructionRegistry::parseStyleColor(hex);
+				   } else {
+					   read.problems.push_back(
+						   {.message = "<" + section + "> " + tag + " must be a colour, #RRGGBBAA, got '" + hex + "'",
+							.context = "Set <" + std::string(tag) + "> to a colour like #80A6E6FF"}
+					   );
+				   }
+			   }
+			   record(tag, std::to_string(value.r) + " " + std::to_string(value.g) + " " + std::to_string(value.b) + " " + std::to_string(value.a));
+			   return value;
+		};
+		auto number = [&](pugi::xml_node parent, const char* tag, float def) -> float {
+			const pugi::xml_node node = parent.child(tag);
+			const float			 value = node ? node.text().as_float(def) : def;
+			record(tag, std::to_string(value));
+			return value;
+		};
+		auto wholeNumber = [&](pugi::xml_node parent, const char* tag, int def) -> int {
+			const int value = parent.child(tag).text().as_int(def);
+			record(tag, std::to_string(value));
+			return value;
+		};
+		auto token = [&](pugi::xml_node parent, const char* tag) { record(tag, parent.child(tag).text().as_string()); };
 
-		// Each field is optional: a missing element keeps the struct's default. A
-		// present-but-malformed color also keeps the default (rather than parsing as
-		// black) so a typo in the config can't silently wreck the look.
-		auto color = [](pugi::xml_node parent, const char* tag, StyleColor def) -> StyleColor {
-			pugi::xml_node node = parent.child(tag);
-			if (!node) {
-				return def;
-			}
-			const std::string hex = node.text().as_string();
-			if (hex.empty()) {
-				return def;
-			}
-			const bool wellFormed =
-				hex.size() == 9 && hex[0] == '#' && hex.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string::npos;
-			if (!wellFormed) {
-				LOG_WARNING(Engine, "Construction rendering: bad color '%s' for <%s> (expected #RRGGBBAA), keeping default", hex.c_str(), tag);
-				return def;
-			}
-			return ConstructionRegistry::parseStyleColor(hex);
-		};
-		auto number = [](pugi::xml_node parent, const char* tag, float def) -> float {
-			pugi::xml_node node = parent.child(tag);
-			return node ? node.text().as_float(def) : def;
-		};
-		auto wholeNumber = [](pugi::xml_node parent, const char* tag, int def) -> int {
-			return parent.child(tag).text().as_int(def);
-		};
-
-		if (pugi::xml_node f = root.child("Foundation")) {
+		section = "Foundation";
+		{
+			const pugi::xml_node f = root.child("Foundation");
 			cfg.foundation.blueprintFill = color(f, "blueprintFill", cfg.foundation.blueprintFill);
 			cfg.foundation.fallbackColor = color(f, "fallbackColor", cfg.foundation.fallbackColor);
 			cfg.foundation.outlineColor = color(f, "outlineColor", cfg.foundation.outlineColor);
@@ -494,7 +506,9 @@ namespace assets {
 			cfg.foundation.outlineWidthBuilt = number(f, "outlineWidthBuilt", cfg.foundation.outlineWidthBuilt);
 			cfg.foundation.builtEdgeDarken = number(f, "builtEdgeDarken", cfg.foundation.builtEdgeDarken);
 		}
-		if (pugi::xml_node w = root.child("Wall")) {
+		section = "Wall";
+		{
+			const pugi::xml_node w = root.child("Wall");
 			cfg.wall.blueprintFill = color(w, "blueprintFill", cfg.wall.blueprintFill);
 			cfg.wall.fallbackColor = color(w, "fallbackColor", cfg.wall.fallbackColor);
 			cfg.wall.outlineColor = color(w, "outlineColor", cfg.wall.outlineColor);
@@ -504,9 +518,10 @@ namespace assets {
 			cfg.wall.outlineAlphaMax = number(w, "outlineAlphaMax", cfg.wall.outlineAlphaMax);
 			cfg.wall.outlineWidthBlueprint = number(w, "outlineWidthBlueprint", cfg.wall.outlineWidthBlueprint);
 			cfg.wall.outlineWidthBuilt = number(w, "outlineWidthBuilt", cfg.wall.outlineWidthBuilt);
-			cfg.wall.builtEdgeDarken = number(w, "builtEdgeDarken", cfg.wall.builtEdgeDarken);
 		}
-		if (pugi::xml_node o = root.child("Opening")) {
+		section = "Opening";
+		{
+			const pugi::xml_node o = root.child("Opening");
 			cfg.opening.doorFallbackColor = color(o, "doorFallbackColor", cfg.opening.doorFallbackColor);
 			cfg.opening.glassColor = color(o, "glassColor", cfg.opening.glassColor);
 			cfg.opening.fillAlpha = number(o, "fillAlpha", cfg.opening.fillAlpha);
@@ -524,7 +539,9 @@ namespace assets {
 			cfg.opening.progressAlphaMax = number(o, "progressAlphaMax", cfg.opening.progressAlphaMax);
 			cfg.opening.ghostAlpha = number(o, "ghostAlpha", cfg.opening.ghostAlpha);
 		}
-		if (pugi::xml_node p = root.child("Preview")) {
+		section = "Preview";
+		{
+			const pugi::xml_node p = root.child("Preview");
 			cfg.preview.guideColor = color(p, "guideColor", cfg.preview.guideColor);
 			cfg.preview.originHaloColor = color(p, "originHaloColor", cfg.preview.originHaloColor);
 			cfg.preview.snapVertexColor = color(p, "snapVertexColor", cfg.preview.snapVertexColor);
@@ -541,7 +558,7 @@ namespace assets {
 			cfg.preview.invalidVertexRadiusPx = number(p, "invalidVertexRadiusPx", cfg.preview.invalidVertexRadiusPx);
 
 			cfg.preview.guideLineStyle = parseEnum(
-				p, "guideLineStyle", cfg.preview.guideLineStyle, renderingErrors,
+				p, "guideLineStyle", cfg.preview.guideLineStyle, read.problems,
 				{{"solid", GuideLineStyle::Solid}, {"dashed", GuideLineStyle::Dashed}, {"dotted", GuideLineStyle::Dotted}}
 			);
 			cfg.preview.guideDashPx = number(p, "guideDashPx", cfg.preview.guideDashPx);
@@ -549,9 +566,11 @@ namespace assets {
 			cfg.preview.guideOpacity = number(p, "guideOpacity", cfg.preview.guideOpacity);
 			cfg.preview.markerOpacity = number(p, "markerOpacity", cfg.preview.markerOpacity);
 			cfg.preview.guideColorMode = parseEnum(
-				p, "guideColorMode", cfg.preview.guideColorMode, renderingErrors,
+				p, "guideColorMode", cfg.preview.guideColorMode, read.problems,
 				{{"one", GuideColorMode::One}, {"bySource", GuideColorMode::BySource}}
 			);
+			token(p, "guideLineStyle");
+			token(p, "guideColorMode");
 			cfg.preview.guideColorShape = color(p, "guideColorShape", cfg.preview.guideColorShape);
 			cfg.preview.guideColorNearby = color(p, "guideColorNearby", cfg.preview.guideColorNearby);
 			cfg.preview.guideColorWorld = color(p, "guideColorWorld", cfg.preview.guideColorWorld);
@@ -563,7 +582,9 @@ namespace assets {
 			cfg.preview.guideCrossingDotPx = number(p, "guideCrossingDotPx", cfg.preview.guideCrossingDotPx);
 			cfg.preview.cursorRadiusPx = number(p, "cursorRadiusPx", cfg.preview.cursorRadiusPx);
 		}
-		if (pugi::xml_node overlay = root.child("ItemOverlays")) {
+		section = "ItemOverlays";
+		{
+			const pugi::xml_node overlay = root.child("ItemOverlays");
 			ItemOverlayStyle& style = cfg.itemOverlays;
 			style.useAreaColor = color(overlay, "useAreaColor", style.useAreaColor);
 			style.clearanceColor = color(overlay, "clearanceColor", style.clearanceColor);
@@ -599,11 +620,34 @@ namespace assets {
 			style.refusalOffsetXPx = number(overlay, "refusalOffsetXPx", style.refusalOffsetXPx);
 			style.refusalOffsetYPx = number(overlay, "refusalOffsetYPx", style.refusalOffsetYPx);
 		}
+		return read;
+	}
 
-		renderingConfig = cfg;
+	RenderingLoad ConstructionRegistry::loadRendering(const std::string& xmlPath) {
+		RenderingRead read = readRendering(xmlPath);
+		RenderingLoad load;
+		load.problems = std::move(read.problems);
+		for (const ValidationError& error : ConfigValidator::validateRendering(read.config)) {
+			load.problems.push_back({.message = error.message, .context = error.context});
+		}
+		renderingErrors = load.problems;
+		if (!load.applied()) {
+			LOG_ERROR(Engine, "Construction rendering %s has %zu problem(s); the running style stays", xmlPath.c_str(), load.problems.size());
+			return load;
+		}
+		for (std::size_t index = 0; index < read.values.size(); ++index) {
+			if (index >= renderingValues.size() || renderingValues[index] != read.values[index]) {
+				load.changed.push_back(read.values[index].first);
+			}
+		}
+		if (!load.changed.empty() || !hasRendering) {
+			++renderingRevisionNumber;
+		}
+		renderingConfig = read.config;
+		renderingValues = std::move(read.values);
 		hasRendering = true;
 		LOG_INFO(Engine, "Loaded construction rendering style from %s", xmlPath.c_str());
-		return true;
+		return load;
 	}
 
 	// ---------------------------------------------------------------------------
@@ -616,6 +660,8 @@ namespace assets {
 		constraintConfig = ConstraintConfig{};
 		snappingConfig = SnappingConfig{};
 		renderingConfig = RenderingConfig{};
+		renderingValues.clear();
+		++renderingRevisionNumber;
 		snappingErrors.clear();
 		renderingErrors.clear();
 		hasMaterials = false;
@@ -686,7 +732,7 @@ namespace assets {
 		return snappingErrors;
 	}
 
-	const std::vector<ConfigParseError>& ConstructionRegistry::renderingParseErrors() const {
+	const std::vector<ConfigParseError>& ConstructionRegistry::renderingProblems() const {
 		return renderingErrors;
 	}
 

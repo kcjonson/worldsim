@@ -1,0 +1,76 @@
+#pragma once
+
+// A wall drawn as a prism (docs/technical/rendering/walls-with-height.md, section 5): its cap is its drawn
+// outline moved inward by a per-edge inset with mitre joins, and a face joins each outline edge to the cap
+// edge it maps to. Integer millimetres; the cap points are rounded from double intersections.
+
+#include "../core/Vec2i64.h"
+#include "../polygon/Polygon.h"
+#include "WallOffset.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace geometry {
+
+	/// One loop of a drawn outline moved inward. Edge k runs from base[k] to base[k + 1] (the last back to base[0]),
+	/// and its cap edge from capFrom[k] to capTo[k]. A dropped edge's cap edge is the one point its neighbours'
+	/// moved lines meet at, so capFrom equals capTo.
+	struct InsetLoop {
+		std::vector<Vec2i64>	  base;
+		std::vector<Vec2i64>	  capFrom;
+		std::vector<Vec2i64>	  capTo;
+		std::vector<std::uint8_t> dropped;
+	};
+
+	struct InsetOutline {
+		std::vector<InsetLoop> loops;
+		/// The cap on the ground, filled by the nonzero rule.
+		std::vector<Ring> cap;
+		/// Per loop, per edge, its face on the ground, each filled by the nonzero rule: one ring, none where the
+		/// face has no area, or, where the outline was clipped, its pieces that no piece before it took (none for an
+		/// edge with no inset).
+		std::vector<std::vector<std::vector<Ring>>> faces;
+		/// Where a part of the footprint narrower than the insets either side of it closes (the wedge between a
+		/// sharp join's squared tip and its inner corner), the moved lines' meeting points lie outside the
+		/// footprint and the cap rings cross themselves, turned inside out past them. Each face of an edge with an
+		/// inset is then the part of its ring's positive fill inside the footprint that the cap rings' positive fill
+		/// and the faces before it left, and the cap is the rest of the footprint, so the pieces still tile it, but for
+		/// any piece of that rest under a millimetre thick, which is the cut points' rounding and is dropped.
+		bool clipped = false;
+		/// False when a loop inset away to fewer than three edges: the outline is a defect the caller reports.
+		bool simple = true;
+	};
+
+	/// Moves each loop's edges inward (to their left, toward the wall) by their inset, `insetsMm[loop][edge]`. Every
+	/// vertex takes the meeting point of its two moved lines, with no limit; two parallel neighbours keep a point
+	/// each, moved along the shared normal by its own inset. An edge whose moved segment runs against its own
+	/// direction drops, its neighbours' moved lines meet in one point, and the check repeats.
+	[[nodiscard]] InsetOutline insetOutline(const std::vector<std::vector<Vec2i64>>& loops, const std::vector<std::vector<std::int64_t>>& insetsMm);
+
+	/// The cap of an inset loop as a ring: its distinct cap points in order.
+	[[nodiscard]] Ring capRing(const InsetLoop& loop);
+
+	/// Edge `edge`'s face on the ground, unclipped: base[edge], base[edge + 1], capTo, capFrom, a triangle where the
+	/// edge dropped, and empty where the inset is 0 at both ends. Counter-clockwise.
+	[[nodiscard]] Ring faceFootprint(const InsetLoop& loop, std::size_t edge);
+
+	/// The points of a loop of region edges: edge k's start.
+	[[nodiscard]] std::vector<Vec2i64> loopPoints(const std::vector<RegionEdge>& loop);
+
+	/// Each edge's taper (section 5.3): 0 for a seam; for a wall edge, the taper of the band whose face it lies
+	/// along (on the line of the band ring's face edge within 2 mm), its own segment's first, else of the band whose
+	/// end it lies on, else (a junction's squared tip) the largest of the bands meeting at the junction. `taperMm` is
+	/// per segment.
+	[[nodiscard]] std::vector<std::vector<std::int64_t>> edgeTapersMm(
+		const std::vector<WallSegment>& segments, const WallBands& bands, const std::vector<std::vector<RegionEdge>>& loops,
+		std::span<const std::int64_t> taperMm
+	);
+
+	/// A loop with each run of neighbouring edges that lie on one line (within 2 mm) and share a kind and a value of
+	/// `perEdge` joined into one edge, which keeps its first edge's segment. `perEdge` is cut the same way.
+	void joinCollinearEdges(std::vector<RegionEdge>& loop, std::vector<std::int64_t>& perEdge);
+
+} // namespace geometry

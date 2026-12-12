@@ -15,7 +15,7 @@ namespace {
 	using construction::SegmentId;
 	using geometry::Vec2i64;
 	using world_sim::CommittedGeometryCache;
-	using world_sim::WallBandGeom;
+	using world_sim::FlatWallGeom;
 
 	std::string constructionConfigFolder() {
 		return (test_support::repoRoot() / "assets" / "config" / "construction").string();
@@ -42,8 +42,8 @@ namespace {
 			return result.id;
 		}
 
-		const WallBandGeom* geometryOf(SegmentId segment) const {
-			for (const WallBandGeom& wallGeometry : cache.walls()) {
+		const FlatWallGeom* geometryOf(SegmentId segment) const {
+			for (const FlatWallGeom& wallGeometry : cache.flatWalls()) {
 				if (wallGeometry.entity == entityOf(segment)) {
 					return &wallGeometry;
 				}
@@ -51,87 +51,60 @@ namespace {
 			return nullptr;
 		}
 
-		std::size_t ringsOf(SegmentId segment) const {
-			const WallBandGeom* wallGeometry = geometryOf(segment);
-			return wallGeometry != nullptr ? wallGeometry->rings.size() : 0;
-		}
-
 		ConstructionWorld	   world;
 		CommittedGeometryCache cache;
 	};
 
 	TEST_F(CommittedGeometryCacheTest, RejectedGraphFallsBackAloneAndOthersKeepTheirBands) {
-		const SegmentId first = wall({0, 0}, {4000, 0}, FoundationState::Built);
-		const SegmentId second = wall({4000, 0}, {4000, 3000}, FoundationState::Built);
+		const SegmentId first = wall({0, 0}, {4000, 0}, FoundationState::Blueprint);
+		const SegmentId second = wall({4000, 0}, {4000, 3000}, FoundationState::Blueprint);
 		// A 50 mm leg off a corner: the corner's trim (half the 200 mm thickness)
 		// overruns it, so the offsetter rejects this graph.
-		const SegmentId longLeg = wall({10000, 0}, {11000, 0}, FoundationState::Built);
-		const SegmentId shortLeg = wall({11000, 0}, {11000, 50}, FoundationState::Built);
+		const SegmentId longLeg = wall({10000, 0}, {11000, 0}, FoundationState::Blueprint);
+		const SegmentId shortLeg = wall({11000, 0}, {11000, 50}, FoundationState::Blueprint);
 
-		cache.refresh(world);
+		cache.refresh(world, {});
 
 		EXPECT_EQ(cache.fallbackCenterlines().size(), 2u);
 		EXPECT_EQ(geometryOf(longLeg), nullptr);
 		EXPECT_EQ(geometryOf(shortLeg), nullptr);
 		ASSERT_NE(geometryOf(first), nullptr);
 		ASSERT_NE(geometryOf(second), nullptr);
-		EXPECT_EQ(ringsOf(first) + ringsOf(second), 3u) << "two bands and their corner";
+		EXPECT_FALSE(geometryOf(first)->fillIndices.empty());
+		EXPECT_FALSE(geometryOf(second)->fillIndices.empty());
 		EXPECT_FALSE(geometryOf(first)->outline.empty());
+		EXPECT_FALSE(geometryOf(second)->outline.empty());
+
+		// A built wall is drawn with height, not here; the blueprint beside it keeps its band and outline.
+		world.setSegmentState(first, FoundationState::Built);
+		cache.refresh(world, {});
+		EXPECT_EQ(geometryOf(first), nullptr);
+		ASSERT_NE(geometryOf(second), nullptr);
 		EXPECT_FALSE(geometryOf(second)->outline.empty());
 	}
 
-	TEST_F(CommittedGeometryCacheTest, CornerBelongsToTheBlueprintAndMovesWhenItsStateChanges) {
-		const SegmentId built = wall({0, 0}, {4000, 0}, FoundationState::Built);
-		const SegmentId blueprint = wall({4000, 0}, {4000, 3000}, FoundationState::Blueprint);
+	TEST_F(CommittedGeometryCacheTest, GraphWithoutAViewDrawsAsRejected) {
+		// A built room whose wall view could not be built: it draws flat as a rejected graph, centrelines and its opening,
+		// and goes back to the views once they can draw it.
+		const SegmentId north = wall({0, 0}, {4000, 0}, FoundationState::Built);
+		const SegmentId east = wall({4000, 0}, {4000, 3000}, FoundationState::Built);
+		const construction::OpeningId door = world.addOpening(north, 0.5F, "Door", "Wood");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		world.setOpeningState(door, FoundationState::Built);
 
-		cache.refresh(world);
-		EXPECT_EQ(ringsOf(built), 1u);
-		EXPECT_EQ(ringsOf(blueprint), 2u) << "the blueprint's band and the corner";
+		cache.refresh(world, {});
+		EXPECT_TRUE(cache.fallbackCenterlines().empty());
+		EXPECT_TRUE(cache.openings().empty()) << "an opening on a built wall draws with the wall view";
 
-		// The other wall becomes the unfinished one, so the corner moves to it.
-		world.setSegmentState(built, FoundationState::Blueprint);
-		world.setSegmentState(blueprint, FoundationState::Built);
-		cache.refresh(world);
-		EXPECT_EQ(ringsOf(built), 2u);
-		EXPECT_EQ(ringsOf(blueprint), 1u);
+		const std::vector<SegmentId> undrawable{north, east};
+		cache.refresh(world, undrawable);
+		EXPECT_EQ(cache.fallbackCenterlines().size(), 2u);
+		EXPECT_EQ(cache.openings().size(), 1u);
+		EXPECT_TRUE(cache.flatWalls().empty());
 
-		// Both built: the corner is still filled exactly once.
-		world.setSegmentState(built, FoundationState::Built);
-		cache.refresh(world);
-		EXPECT_EQ(ringsOf(built) + ringsOf(blueprint), 3u);
-
-		// Demolishing one wall takes the corner with it.
-		ASSERT_TRUE(world.removeSegment(blueprint));
-		cache.refresh(world);
-		EXPECT_EQ(geometryOf(blueprint), nullptr);
-		EXPECT_EQ(ringsOf(built), 1u);
-	}
-
-	TEST_F(CommittedGeometryCacheTest, WallThatIsAllOpeningKeepsItsOutlineAndBoundsCoverIt) {
-		const SegmentId longWall = wall({0, 0}, {4000, 0}, FoundationState::Blueprint);
-		const SegmentId shortWall = wall({4000, 0}, {4000, 800}, FoundationState::Built);
-		// A 0.9 m door centred on a 0.8 m wall leaves none of it standing.
-		ASSERT_NE(world.addOpening(shortWall, 0.5F, "Door", "Wood"), construction::kInvalidOpening);
-
-		cache.refresh(world);
-
-		const WallBandGeom* shortGeometry = geometryOf(shortWall);
-		ASSERT_NE(shortGeometry, nullptr) << "dropped with its outline";
-		EXPECT_TRUE(shortGeometry->rings.empty());
-		EXPECT_FALSE(shortGeometry->outline.empty()) << "the corner's edge facing the door";
-		EXPECT_EQ(ringsOf(longWall), 2u) << "the blueprint keeps its band and the corner";
-
-		for (const WallBandGeom& wallGeometry : cache.walls()) {
-			const Foundation::Rect& bounds = wallGeometry.aabb;
-			for (const auto& edge : wallGeometry.outline) {
-				for (const Foundation::Vec2& point : edge) {
-					EXPECT_GE(point.x, bounds.x);
-					EXPECT_GE(point.y, bounds.y);
-					EXPECT_LE(point.x, bounds.x + bounds.width);
-					EXPECT_LE(point.y, bounds.y + bounds.height);
-				}
-			}
-		}
+		cache.refresh(world, {});
+		EXPECT_TRUE(cache.fallbackCenterlines().empty());
+		EXPECT_TRUE(cache.openings().empty());
 	}
 
 } // namespace

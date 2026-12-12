@@ -31,9 +31,9 @@
 // selection get them (GameUI still gets first dibs).
 //
 // Rendering here is INTERIM: it draws the in-progress preview AND committed
-// foundations + wall bands via Primitives so the tools are verifiable end to
-// end. C6 replaces committed-structure rendering with the baked element-emitter
-// + progress prefix; this whole render path goes away then. The two halves
+// foundations, unbuilt walls, and their openings via Primitives so the tools are verifiable end to
+// end; built walls draw with height in the wall views (EntityRenderer::drawWalls). C6 replaces
+// committed-foundation rendering with the baked element-emitter + progress prefix. The two halves
 // draw in different world layers (see world-depth-sorting.md): renderCommitted
 // is the flat ground sub-layer between terrain and the entity pass, so every
 // entity paints over a building; renderPreview rides above the entities with
@@ -55,6 +55,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -326,7 +327,9 @@ namespace world_sim {
 		/// groundcover and every Y-sorted upright. Geometry comes from the
 		/// version-keyed CommittedGeometryCache and is culled to the viewport, so
 		/// per-frame cost scales with what is VISIBLE, not with the whole world.
-		void renderCommitted(int viewportW, int viewportH);
+		/// `drawnFlat` (ascending) is every segment of a wall graph whose view could not be built: those graphs draw
+		/// as rejected ones.
+		void renderCommitted(int viewportW, int viewportH, std::span<const construction::SegmentId> drawnFlat);
 
 		/// In-progress drawing feedback (preview polygon/chain, snap guides,
 		/// opening ghost). Called after the entity pass, alongside the placement
@@ -334,12 +337,12 @@ namespace world_sim {
 		void renderPreview(int viewportWidth, int viewportHeight, float uiScale);
 
 	  private:
-		/// Draw the cached wall bands + junction polygons that intersect
-		/// `visibleWorld`, styled per segment by build progress. INTERIM.
+		/// Draw the cached unbuilt walls that intersect `visibleWorld` flat, styled by build progress, and the
+		/// centrelines of rejected wall graphs. Built walls draw with height in the wall views.
 		void renderCommittedWalls(const Foundation::Rect& visibleWorld, int viewportW, int viewportH);
 
-		/// Draw each cached opening footprint that intersects `visibleWorld` as a
-		/// procedural door/window fill, styled by build progress. INTERIM.
+		/// Draw each cached flat opening (on an unbuilt wall or a rejected graph) that intersects `visibleWorld`
+		/// as its plan drawing, styled by build progress.
 		void renderCommittedOpenings(const Foundation::Rect& visibleWorld, int viewportW, int viewportH);
 
 		/// Build progress in [0,1] for a committed record: Built renders full, a
