@@ -206,7 +206,17 @@ namespace assets {
 		};
 
 		for (const pugi::xml_node bandNode : root.child("Bands").children("Band")) {
-			bandList.push_back({.name = bandNode.attribute("name").as_string(), .from = reader.attributeNumber(bandNode, "Band", "from")});
+			attributesOnly(bandNode, "Band", {"name", "from", "toast"}, source, elementProblems);
+			MoodBand band{.name = bandNode.attribute("name").as_string(), .from = reader.attributeNumber(bandNode, "Band", "from")};
+			if (const pugi::xml_attribute toast = bandNode.attribute("toast")) {
+				const auto level = std::ranges::find(kToastLevelNames, std::string_view(toast.value()));
+				if (level == kToastLevelNames.end()) {
+					reader.refuseAttribute(ConfigReader::describe(bandNode, "Band"), bandNode, "toast", "one of none, warn, crit");
+				} else {
+					band.toast = static_cast<ToastLevel>(level - kToastLevelNames.begin());
+				}
+			}
+			bandList.push_back(std::move(band));
 		}
 		std::stable_sort(bandList.begin(), bandList.end(), [](const MoodBand& left, const MoodBand& right) {
 			return left.from > right.from;
@@ -236,14 +246,18 @@ namespace assets {
 	}
 
 	const MoodBand& MoodConfig::bandFor(float mood) const {
-		// ConfigValidator::validateMood rejects a config with no bands, so back() below always has one.
+		return bandList[bandIndexFor(mood)];
+	}
+
+	std::size_t MoodConfig::bandIndexFor(float mood) const {
+		// ConfigValidator::validateMood rejects a config with no bands, so the last index always names one.
 		assert(!bandList.empty() && "bandFor on a mood config that isn't loaded");
-		for (const MoodBand& band : bandList) {
-			if (mood >= band.from) {
-				return band;
+		for (std::size_t index = 0; index < bandList.size(); ++index) {
+			if (mood >= bandList[index].from) {
+				return index;
 			}
 		}
-		return bandList.back();
+		return bandList.size() - 1;
 	}
 
 } // namespace assets

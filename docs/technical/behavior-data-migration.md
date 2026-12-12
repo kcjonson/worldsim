@@ -2296,6 +2296,25 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            warning toast, and the mood cause in the info panel header. The player newly sees a warning when a colonist
            drops to Very low or Collapsing, and why his mood is low beside the band. No `<lowMood>` ships. Its
            scenario steps are 1 and 2 below; `/api/dev/episode` answers that no behavior is loaded.
+           Built (2026-12-12), change 1: an action with no effect row is time alone, lasting its `seconds` (a load error without
+           them, or with `pays`), and the test library's dummy `restore` on its time-only actions deleted; no roll while
+           his action is an `asleep` one (`Action::asleep`, which the `asleep` term reads too), his hourly look still
+           recording his mood and drifting his affinities; `announce`, `toast` (`assets::ToastLevel`), and `tendency` on
+           `<lowMood>`, each required, `announce` a thought type `checkEntryNames` checks, given at the pick
+           (`AIDecisionSystem::beginEpisode`, the roll's and the dev verb's one path) about the drawn target with his mood
+           cause stamped on it by its words (`CreateThoughtArgs::moodCause`, `Thought::moodCause` into
+           `Thoughts::causeNames`, `moodCauseLabel`), the Log's block for it change 2's; `toast` read and stored, its
+           raising at the act's start change 3's, with the first behaviors whose toast is not none; `{target}` in a label
+           (`kLowMoodLabelPlaceholders`), only in a behavior with a `<target>` whose query draws no place, read by
+           `lowMoodLabelText` on the card (`lowMoodLabelOf`) and the task line (`EvaluatedOption::lowMoodLabel`); the
+           term `crowded` declared; the dev verb `episode` (`AIDecisionSystem::startEpisode`) and `episode` and
+           `affinities` in `what=colonists` (`affinitiesOf`). What the player sees: `toast="warn"` on the Very low and
+           Collapsing bands of the human's `mood.xml` (`MoodBand::toast`, `MoodSystem::setBandDropCallback`, once a drop,
+           a colony member's only), the toast his name over the band, pressing it selecting him and moving the camera to
+           him; and the info panel's header naming the mood cause on its own line under the mood bar's band ("34% Low",
+           then "Mood cause: Hunger"; no line with no cause), since the bar's inline text could not hold a long cause
+           ("Had an accident in public") beside the band at any interface size. Mood's Data example gained `announce="soiling_a_bed" toast="warn" tendency="Soils beds"`.
+           Scenario 32 holds the steps change 1 makes checkable.
         2. The quiet ones: Hold it together, Dawdle, Wander off alone, Oversleep, Skip hygiene, with engine work 2
            and 7 and the Log's announce block. The player newly sees a colonist in a bad mood stop work, walk off,
            sleep in, or relieve himself where he stands, each with the card badge, the marker, and a Log entry, and no

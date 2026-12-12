@@ -50,6 +50,7 @@ namespace world_sim {
 		std::string	  name;
 		float		  moodValue{0.0F};	   // 0-100
 		std::string	  moodLabel;		   // band name from the mood config, e.g. "Content"
+		std::string	  moodCause;		   // what pulls mood down most, e.g. "Hunger"; empty when nothing does
 		std::string	  currentTask;		   // header task meter label ("Idle" when none)
 		float		  taskProgress{-1.0F}; // 0..1 while an action runs, <0 otherwise
 		bool		  controlled{false};   // direct player control (drives Draft/Release)

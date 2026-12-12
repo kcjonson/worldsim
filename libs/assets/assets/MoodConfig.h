@@ -5,7 +5,10 @@
 // (assets/world/creatures/Human/mood.xml). Each need's cost is a <moodCost> row of the human's <creature>
 // block (Human.xml beside it). See /docs/design/game-systems/colonists/mood.md.
 
+#include "assets/ToastLevel.h"
+
 #include <array>
+#include <cstddef>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -20,10 +23,12 @@ namespace assets {
 		float penaltyAtWarning = 0.0F;
 	};
 
-	/// A band covers mood from `from` up to the next band's `from`.
+	/// A band covers mood from `from` up to the next band's `from`. A colony member whose mood drops into it from a higher
+	/// band raises a toast at `toast` (none raises nothing).
 	struct MoodBand {
 		std::string name;
 		float		from = 0.0F;
+		ToastLevel	toast = ToastLevel::None;
 	};
 
 	/// The chance per game hour that a colonist rolls an episode: ((below - mood + shift) / span)^exponent x maxChance,
@@ -119,6 +124,8 @@ namespace assets {
 		/// The band holding this mood: the one with the highest `from` at or below it. Valid only for a
 		/// config that passed ConfigValidator::validateMood.
 		[[nodiscard]] const MoodBand& bandFor(float mood) const;
+		/// bandFor's band by its place in bands(), 0 the highest.
+		[[nodiscard]] std::size_t bandIndexFor(float mood) const;
 
 	  private:
 		bool					 isLoaded = false;

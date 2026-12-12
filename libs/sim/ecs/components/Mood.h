@@ -54,6 +54,8 @@ namespace ecs {
 		std::vector<MoodThoughtContribution> thoughtContributions{};
 		/// The game time (TimeSystem::simulationSeconds) mood last eased to.
 		double								 easedAt = 0.0;
+		/// The band mood was in at the last update, by its place in the mood config's bands, 0 the highest.
+		std::size_t band = 0;
 	};
 
 	/// A need's penalty, 0 to 1, from its value on the config's curve.

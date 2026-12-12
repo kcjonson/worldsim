@@ -102,6 +102,8 @@ namespace world_sim {
 		ui::Ref<ui::Text>				nameText;
 		ui::Ref<ui::Text>				subtitleText;
 		ui::Ref<ui::ProgressBar>		moodBar;
+		/// What pulls his mood down most, under the bar; hidden while nothing does.
+		ui::Ref<ui::Text> moodCauseText;
 		ui::Ref<ui::Component>			taskRow;
 		ui::Ref<ui::Text>				taskText;
 		ui::Ref<ui::Text>				taskPercent;

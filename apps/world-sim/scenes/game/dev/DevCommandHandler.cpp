@@ -48,6 +48,7 @@
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Needs.h>
@@ -216,6 +217,7 @@ namespace world_sim {
 		verb("view-config", &DevCommandHandler::devViewConfig);
 		verb("kill", &DevCommandHandler::devKill);
 		verb("leave-colony", &DevCommandHandler::devLeaveColony);
+		verb("episode", &DevCommandHandler::devEpisode);
 		verb("order", &DevCommandHandler::devOrder);
 		verb("complete", &DevCommandHandler::devComplete);
 		verb("foundation", &DevCommandHandler::devFoundation, kFoundationLeastPoints);
@@ -964,6 +966,37 @@ namespace world_sim {
 		ecs::leaveColony(*m_ctx.world, id);
 		LOG_INFO(Game, "[DevAPI] leave-colony: #%llu", static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", "Left the colony", ui::ToastSeverity::Info);
+		return {};
+	}
+
+	DevRefusal DevCommandHandler::devEpisode(const app::DevRequest& cmd) {
+		const std::string	behavior = param(cmd, "behavior");
+		const ecs::EntityID colonist = parseEntity(param(cmd, "colonist"));
+		std::optional<ecs::EntityID> target;
+		if (hasParam(cmd, "target")) {
+			target = parseEntity(param(cmd, "target"));
+		}
+		const std::string who = "episode: #" + param(cmd, "colonist");
+		switch (m_ctx.world->getSystem<ecs::AIDecisionSystem>().startEpisode(colonist, behavior, target)) {
+			case ecs::AIDecisionSystem::EpisodeRefusal::None:
+				break;
+			case ecs::AIDecisionSystem::EpisodeRefusal::NotAMember:
+				return refuse(who + " is no colony member with a mood");
+			case ecs::AIDecisionSystem::EpisodeRefusal::NoLowMoodBehavior:
+				return refuse("episode: no low-mood behavior is loaded");
+			case ecs::AIDecisionSystem::EpisodeRefusal::NoSuchBehavior:
+				return refuse("episode: \"" + behavior + "\" is no low-mood behavior #" + param(cmd, "colonist") + " has");
+			case ecs::AIDecisionSystem::EpisodeRefusal::InEpisode:
+				return refuse(who + " is in an episode");
+			case ecs::AIDecisionSystem::EpisodeRefusal::TakesNoTarget:
+				return refuse("episode: \"" + behavior + "\" takes no target");
+			case ecs::AIDecisionSystem::EpisodeRefusal::NoTarget:
+				return refuse(
+					"episode: \"" + behavior + "\" finds " + (target.has_value() ? "no target #" + param(cmd, "target") : std::string("no target")) +
+					" for #" + param(cmd, "colonist")
+				);
+		}
+		LOG_INFO(Game, "[DevAPI] episode: #%llu %s", static_cast<unsigned long long>(colonist), behavior.c_str());
 		return {};
 	}
 
@@ -1734,6 +1767,32 @@ namespace world_sim {
 		out << "]}";
 	}
 
+	void DevCommandHandler::serializeEpisodes(std::ostringstream& out, ecs::EntityID colonist) {
+		const auto* episode = m_ctx.world->getComponent<ecs::LowMoodEpisode>(colonist);
+		out << ",\"episode\":";
+		if (episode != nullptr && m_ctx.entries != nullptr && episode->behavior.index < m_ctx.entries->behaviors.size()) {
+			out << "{\"behavior\":\"" << jsonEscape(m_ctx.entries->behaviors[episode->behavior.index].id) << "\",\"target\":";
+			if (episode->target.entity != ecs::kInvalidEntity) {
+				out << "{\"entity\":" << static_cast<unsigned long long>(episode->target.entity) << "}";
+			} else if (episode->target.resolved()) {
+				out << "{\"at\":[" << episode->target.position.x << "," << episode->target.position.y << "]}";
+			} else {
+				out << "null";
+			}
+			out << ",\"actBegun\":" << (episode->actStartedAt.has_value() ? "true" : "false") << "}";
+		} else {
+			out << "null";
+		}
+		out << ",\"affinities\":[";
+		bool first = true;
+		for (const ecs::AIDecisionSystem::AffinityReading& reading : m_ctx.world->getSystem<ecs::AIDecisionSystem>().affinitiesOf(colonist)) {
+			out << (first ? "" : ",") << "{\"behavior\":\"" << jsonEscape(*reading.behavior) << "\",\"affinity\":" << reading.affinity
+				<< ",\"baseline\":" << reading.baseline << "}";
+			first = false;
+		}
+		out << "]";
+	}
+
 	void DevCommandHandler::serializeColonists(std::ostringstream& out) {
 		out << "{\"colonists\":[";
 		bool first = true;
@@ -1765,6 +1824,7 @@ namespace world_sim {
 					break;
 			}
 			out << "}";
+			serializeEpisodes(out, entity);
 			if (const auto* attributes = m_ctx.world->getComponent<ecs::Attributes>(entity)) {
 				out << ",\"attributes\":{";
 				for (size_t i = 0; i < ecs::kAttributeFields.size(); ++i) {

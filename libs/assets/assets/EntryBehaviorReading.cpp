@@ -111,9 +111,15 @@ namespace assets::entry_loading {
 
 	std::optional<LowMoodEntry> FileReader::lowMood(pugi::xml_node node, const std::string& behaviorLabel) {
 		const std::string label = behaviorLabel + " <lowMood>";
-		attributesOnly(node, {"rampStart", "rampFull", "base", "cooldownHours"}, label);
+		attributesOnly(node, {"rampStart", "rampFull", "base", "cooldownHours", "announce", "toast", "tendency"}, label);
 		childrenOnly(node, {"target", "weight", "requires", "effect", "ends", "relief", "affinity"}, label);
 		LowMoodEntry entry;
+		// Every behavior is announced in the Log, says how loudly its act is told, and has a name once it is a tendency.
+		entry.announce = required(node, "announce", label);
+		if (const std::optional<std::size_t> toast = choice(node, "toast", label, kToastLevelNames, true)) {
+			entry.toast = static_cast<ToastLevel>(*toast);
+		}
+		entry.tendency = required(node, "tendency", label);
 		// Both ramp attributes left out is mood.md's "Ramp: any": full at every mood.
 		const bool hasRampStart = !node.attribute("rampStart").empty();
 		const bool hasRampFull = !node.attribute("rampFull").empty();
@@ -335,6 +341,11 @@ namespace assets::entry_loading {
 				behavior.lowMood = lowMood(child, label);
 			}
 		}
+		// A label names its target only in a low-mood behavior that draws one.
+		const bool drawsTarget = behavior.lowMood.has_value() && behavior.lowMood->target.has_value();
+		placeholdersOnly(
+			behavior.label, drawsTarget ? std::span<const std::string_view>(kLowMoodLabelPlaceholders) : std::span<const std::string_view>(), "label", label
+		);
 		entries.behaviors.push_back(std::move(behavior));
 	}
 

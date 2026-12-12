@@ -136,9 +136,8 @@ namespace assets::entry_loading {
 				entry.effects.push_back(std::move(*row));
 			}
 		}
-		if (index == 0 && !unknownEffect) {
-			failAt(label + " has no effect");
-		}
+		// An action with no effect is time alone (a dawdle, a linger): it lasts its seconds and changes nothing.
+		const bool timeAlone = index == 0 && !unknownEffect;
 
 		const bool openEnded = std::ranges::any_of(entry.effects, [](const EffectRow& row) {
 			if (std::holds_alternative<WorkEffect>(row)) {
@@ -156,6 +155,8 @@ namespace assets::entry_loading {
 		const bool hasWorkFrom = !node.attribute("workFrom").empty();
 		if (hasSeconds && hasWorkFrom) {
 			failAt(label + " gives both seconds and workFrom; an action has one duration");
+		} else if (timeAlone && !hasSeconds) {
+			failAt(label + " has no effect and no seconds; an action with no effect lasts its seconds");
 		} else if (openEnded && (hasSeconds || hasWorkFrom)) {
 			refuse(
 				label,
@@ -206,7 +207,9 @@ namespace assets::entry_loading {
 		if (const std::optional<std::size_t> pays = choice(node, "pays", label, kPays, false)) {
 			entry.pays = static_cast<Pays>(*pays);
 		}
-		if (entry.duration == ActionDuration::OpenEnded) {
+		if (timeAlone && !node.attribute("pays").empty()) {
+			refuse(label, node, "pays", "left out; an action with no effect pays nothing");
+		} else if (entry.duration == ActionDuration::OpenEnded) {
 			// An open-ended action pays as it goes: pays may be left out or along, and nothing done to shape a curve by.
 			if (entry.pays == Pays::End && !node.attribute("pays").empty()) {
 				refuse(label, node, "pays", "left out or along; an open-ended action pays as it goes");

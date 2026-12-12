@@ -110,10 +110,34 @@ namespace ecs {
 		}
 
 		std::string describeBase(const World& world, const EvaluatedOption& option) {
+			if (option.lowMoodLabel) {
+				return lowMoodLabelText(world, option.reason, option.labelTarget);
+			}
 			return option.taskType == TaskType::Chain ? describeChain(world, assets::AssetRegistry::Get(), option) : std::string(option.reason);
 		}
 
 	} // namespace
+
+	std::string lowMoodLabelText(const World& world, std::string_view label, const LabelTarget& target) {
+		const std::string_view placeholder = assets::kLowMoodLabelPlaceholders[0];
+		std::string			   text(label);
+		if (text.find(placeholder) == std::string::npos) {
+			return text;
+		}
+		const auto& registry = assets::AssetRegistry::Get();
+		std::string name;
+		if (target.storedItem != 0) {
+			name = labelOf(registry, target.storedItem);
+		} else if (const auto* colonist = world.getComponent<Colonist>(target.entity); colonist != nullptr && !colonist->name.empty()) {
+			name = colonist->name;
+		} else if (target.definition != 0) {
+			name = labelOf(registry, target.definition);
+		}
+		for (std::size_t at = text.find(placeholder); at != std::string::npos; at = text.find(placeholder, at + name.size())) {
+			text.replace(at, placeholder.size(), name);
+		}
+		return text;
+	}
 
 	std::string workEntryText(const World& world, std::string_view written, const WorkTextNames& names) {
 		const auto& registry = assets::AssetRegistry::Get();

@@ -49,6 +49,8 @@
   <Term name="in_room" result="Truth"/>
   <Term name="room_occupants" result="Number"/>
   <Term name="unexplored_in_sight" result="Truth"/>
+  <!-- More people nearby than his Social Need is easy with (crowding.md); read by the low-mood behaviors. -->
+  <Term name="crowded" result="Truth"/>
   <!-- The candidates that survive a query's exclusions, the query named by its full id. -->
   <Term name="count_of" result="Number">
     <Parameter type="Symbol" symbols="query"/>

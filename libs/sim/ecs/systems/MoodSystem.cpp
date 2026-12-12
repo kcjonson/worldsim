@@ -26,6 +26,7 @@ namespace ecs {
 				const float largestStep = config.pointsPerGameHour() * elapsedGameHours;
 				mood->value += std::clamp(mood->target - mood->value, -largestStep, largestStep);
 				mood->easedAt = currentTime;
+				settleBand(colonist, *mood);
 			}
 			if (isColonyMember(*world, colonist)) {
 				memberMood += mood->value;
@@ -40,7 +41,24 @@ namespace ecs {
 		refreshTarget(colonist, *world->getComponent<NeedsComponent>(colonist), mood);
 		mood.value = mood.target;
 		mood.easedAt = now();
+		// He starts where he is: arriving low is no drop.
+		if (!config.bands().empty()) {
+			mood.band = config.bandIndexFor(mood.value);
+		}
 		return mood;
+	}
+
+	void MoodSystem::settleBand(EntityID colonist, Mood& mood) {
+		if (config.bands().empty()) {
+			return;
+		}
+		const std::size_t band = config.bandIndexFor(mood.value);
+		const bool		  dropped = band > mood.band;
+		mood.band = band;
+		const assets::MoodBand& reached = config.bands()[band];
+		if (dropped && reached.toast != assets::ToastLevel::None && onBandDrop && isColonyMember(*world, colonist)) {
+			onBandDrop(colonist, reached);
+		}
 	}
 
 	void MoodSystem::refreshTarget(EntityID colonist, const NeedsComponent& needs, Mood& mood) const {

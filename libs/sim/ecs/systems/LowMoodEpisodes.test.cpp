@@ -22,6 +22,7 @@
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/Attributes.h"
+#include "../components/Colonist.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
 #include "../components/LowMood.h"
@@ -47,10 +48,12 @@
 
 #include <glm/vec2.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -69,7 +72,11 @@ namespace ecs::test {
   <thought id="test_held" label="Held it in" importance="normal"><feeling is="content"/></thought>
   <thought id="test_sighed" label="Sighed" importance="normal"><feeling is="content"/></thought>
   <thought id="test_out" label="Never picked" importance="normal"><feeling is="content"/></thought>
+  <thought id="test_announced" label="Had a moment" importance="major"><feeling is="annoyed"/></thought>
 )";
+
+		/// What every test behavior's `<lowMood>` says of itself: its announcement, its toast, and its tendency's name.
+		const std::string kSpoken = R"(announce="test_announced" toast="none" tendency="Has moments")";
 
 		/// A think-only behavior `id` of `base`, giving `thought`, with `rows` inside its `<lowMood>`, `ramp` as its ramp
 		/// attributes, `entries` (its queries) beside its chain, and `cooldownHours` its cooldown: by default less than the
@@ -78,7 +85,7 @@ namespace ecs::test {
 			const std::string& id, int base, const std::string& thought, const std::string& rows = "",
 			const std::string& ramp = R"(rampStart="100" rampFull="0")", const std::string& entries = "", const std::string& cooldownHours = "0.5"
 		) {
-			return {id, R"(<behavior id=")" + id + R"(" label="Test"><lowMood )" + ramp + R"( base=")" + std::to_string(base) + R"(" cooldownHours=")" +
+			return {id, R"(<behavior id=")" + id + R"(" label="Test"><lowMood )" + kSpoken + " " + ramp + R"( base=")" + std::to_string(base) + R"(" cooldownHours=")" +
 							cooldownHours + R"(">)" + rows + R"(<effect chain=")" + id +
 							R"(_chain"/><ends after="task"/><relief amount="none"/></lowMood><chain id=")" + id + R"(_chain"><think thought=")" +
 							thought + R"(" to="self"/></chain>)" + entries + "</behavior>"};
@@ -87,15 +94,15 @@ namespace ecs::test {
 		/// Brooding where he stands, `ends` its `<ends>` rows: an interruptable action that outlasts every test, with small
 		/// relief and a 6-hour cooldown.
 		std::pair<std::string, std::string> brooder(const std::string& ends) {
-			return {"brood", R"(<behavior id="brood" label="Brooding"><lowMood base="10" cooldownHours="6"><effect chain="brood_here"/>)" + ends +
+			return {"brood", R"(<behavior id="brood" label="Brooding"><lowMood )" + kSpoken + R"( base="10" cooldownHours="6"><effect chain="brood_here"/>)" + ends +
 								 R"(<relief amount="small" thought="test_relieved"/></lowMood><chain id="brood_here"><do action="brood"/></chain></behavior>)"};
 		}
 
 		/// Brooding by a remembered berry 40 m or less away, for an hour from when the brooding begins, with small relief and
 		/// a 4-hour cooldown, `ends` its own end; with `napsFirst`, a 5 s nap fetched under a `have` before the walk.
 		std::pair<std::string, std::string> farBrooder(bool napsFirst, const std::string& ends = R"(<ends hours="1"/>)") {
-			return {"brood_far", std::string(R"(<behavior id="brood_far" label="Brooding"><lowMood base="10" cooldownHours="4"><target query="berry"/>
-  <effect chain="brood_there"/><ends after="task"/>)") + ends + R"(<relief amount="small" thought="test_relieved"/></lowMood>
+			return {"brood_far", R"(<behavior id="brood_far" label="Brooding"><lowMood )" + kSpoken + R"( base="10" cooldownHours="4"><target query="berry"/>
+  <effect chain="brood_there"/><ends after="task"/>)" + ends + R"(<relief amount="small" thought="test_relieved"/></lowMood>
   <chain id="brood_there">)" + (napsFirst ? R"(<have capability="edible" fetch="nap_first"/>)" : "") +
 									 R"(<go to="target"/><do action="brood"/></chain>
   <chain id="nap_first"><do action="nap"/></chain>
@@ -105,27 +112,28 @@ namespace ecs::test {
 		/// Brooding at a ripe food bush or at a storage container holding food 40 m or less away, its `do` claiming the use
 		/// of the bush or a share of the store: what a bumping selection takes from holders on lower rungs.
 		std::pair<std::string, std::string> bushBrooder() {
-			return {"by_bush", R"(<behavior id="by_bush" label="Brooding"><lowMood base="10" cooldownHours="4"><target query="bush"/>
+			return {"by_bush", R"(<behavior id="by_bush" label="Brooding"><lowMood )" + kSpoken + R"( base="10" cooldownHours="4"><target query="bush"/>
   <effect chain="brood_by_bush"/><ends after="task"/><relief amount="none"/></lowMood>
   <chain id="brood_by_bush"><go to="target"/><do action="brood" claims="use"/></chain>
   <query id="bush" pick="weighted"><from yields="edible"/><exclude fact="distance" above="40"/></query></behavior>)"};
 		}
 		/// Brooding at a remembered pile of food 40 m or less away, its `do` claiming a share of it.
 		std::pair<std::string, std::string> pileBrooder() {
-			return {"by_pile", R"(<behavior id="by_pile" label="Brooding"><lowMood base="10" cooldownHours="4"><target query="pile"/>
+			return {"by_pile", R"(<behavior id="by_pile" label="Brooding"><lowMood )" + kSpoken + R"( base="10" cooldownHours="4"><target query="pile"/>
   <effect chain="brood_by_pile"/><ends after="task"/><relief amount="none"/></lowMood>
   <chain id="brood_by_pile"><go to="target"/><do action="brood" claims="source_quantity"/></chain>
   <query id="pile" pick="weighted"><from pile="edible"/><exclude fact="distance" above="40"/></query></behavior>)"};
 		}
 		/// Sulking where he stands, then brooding at the nearest ripe food bush, which a later leg's query finds and claims.
 		std::pair<std::string, std::string> sulkThenBushBrooder() {
-			return {"sulk_then_bush", R"(<behavior id="sulk_then_bush" label="Brooding"><lowMood base="10" cooldownHours="4">
+			return {"sulk_then_bush", R"(<behavior id="sulk_then_bush" label="Brooding"><lowMood )" + kSpoken + R"( base="10" cooldownHours="4">
   <effect chain="sulk_then_brood"/><ends after="task"/><relief amount="none"/></lowMood>
   <chain id="sulk_then_brood"><do action="sulk"/><go query="near_bush"/><do action="brood" claims="use"/></chain>
   <query id="near_bush"><from yields="edible"/><weigh fact="distance" by="-1"/></query></behavior>)"};
 		}
-		std::pair<std::string, std::string> storeBrooder() {
-			return {"by_store", R"(<behavior id="by_store" label="Brooding"><lowMood base="10" cooldownHours="4"><target query="store"/>
+		/// Brooding at a storage container holding food 40 m or less away, `label` its label.
+		std::pair<std::string, std::string> storeBrooder(const std::string& label = "Brooding") {
+			return {"by_store", R"(<behavior id="by_store" label=")" + label + R"("><lowMood )" + kSpoken + R"( base="10" cooldownHours="4"><target query="store"/>
   <effect chain="brood_by_store"/><ends after="task"/><relief amount="none"/></lowMood>
   <chain id="brood_by_store"><go to="target"/><do action="brood" claims="source_quantity"/></chain>
   <query id="store" pick="weighted"><from container="edible"/><exclude fact="distance" above="40"/></query></behavior>)"};
@@ -134,17 +142,18 @@ namespace ecs::test {
 		/// Sulking where he stands for 30 s, an interruptable action, with small relief and a 4-hour cooldown.
 		const std::pair<std::string, std::string> kSulk = {
 			"sulk", R"(<behavior id="sulk" label="Sulking">
-  <lowMood rampStart="100" rampFull="0" base="10" cooldownHours="4"><effect chain="sulk_here"/><ends after="task"/><relief amount="small" thought="test_relieved"/></lowMood>
+  <lowMood announce="test_announced" toast="none" tendency="Sulks" rampStart="100" rampFull="0" base="10" cooldownHours="4"><effect chain="sulk_here"/><ends after="task"/><relief amount="small" thought="test_relieved"/></lowMood>
   <chain id="sulk_here"><do action="sulk"/></chain>
 </behavior>)"
 		};
 
 		constexpr const char* kActions = R"(<actions>
-  <action id="sulk" label="Sulk" seconds="30" hands="any" interruptable="true"><restore need="energy" amount="1"/></action>
-  <action id="dawdle" label="Dawdle" seconds="30" hands="any" interruptable="true"><restore need="energy" amount="1"/></action>
-  <action id="brood" label="Brood" seconds="100000" hands="any" interruptable="true"><restore need="energy" amount="1"/></action>
-  <action id="slumber" label="Slumber" seconds="100000" hands="any" interruptable="false"><restore need="energy" amount="1"/></action>
-  <action id="nap" label="Nap" seconds="5" hands="any" interruptable="false"><restore need="energy" amount="1"/></action>
+  <action id="sulk" label="Sulk" seconds="30" hands="any" interruptable="true"/>
+  <action id="dawdle" label="Dawdle" seconds="30" hands="any" interruptable="true"/>
+  <action id="brood" label="Brood" seconds="100000" hands="any" interruptable="true"/>
+  <action id="slumber" label="Slumber" seconds="100000" hands="any" interruptable="false"/>
+  <action id="nap" label="Nap" seconds="5" hands="any" interruptable="false"/>
+  <action id="doze" label="Doze" seconds="20" hands="any" interruptable="true" asleep="true"/>
 </actions>)";
 
 		constexpr const char* kOrders = R"(<orders>
@@ -152,6 +161,8 @@ namespace ecs::test {
   <chain id="dawdle_at_target"><go to="target"/><do action="dawdle"/></chain>
   <order id="slumber_here" label="Slumber" on="ground" chain="slumber_at_target"/>
   <chain id="slumber_at_target"><go to="target"/><do action="slumber"/></chain>
+  <order id="doze_here" label="Doze" on="ground" chain="doze_at_target"/>
+  <chain id="doze_at_target"><go to="target"/><do action="doze"/></chain>
   <order id="sit_by" label="Sit by" on="harvestable" chain="sit_by_target"/>
   <chain id="sit_by_target"><go to="target"/><do action="brood" claims="use"/></chain>
 </orders>)";
@@ -493,7 +504,7 @@ namespace ecs::test {
 			thinker("sigh", 10, "test_sighed", R"(<weight per="carried_food" multiply="3"/>)"),
 			thinker("never", 1000, "test_out", R"(<requires when="need(hunger) &lt; 0"/>)"),
 			thinker("unknown", 1000, "test_out", R"(<requires when="in_room"/>)"),
-			{"beds", R"(<behavior id="beds" label="Test"><lowMood rampStart="100" rampFull="0" base="1000" cooldownHours="0.5"><target query="bed"/>
+			{"beds", R"(<behavior id="beds" label="Test"><lowMood )" + kSpoken + R"( rampStart="100" rampFull="0" base="1000" cooldownHours="0.5"><target query="bed"/>
   <effect chain="beds_chain"/><ends after="task"/><relief amount="none"/></lowMood>
   <chain id="beds_chain"><think thought="test_out" to="self"/></chain>
   <query id="bed" pick="weighted"><from capability="sleepable"/><exclude fact="distance" above="15"/></query></behavior>)"},
@@ -765,8 +776,8 @@ namespace ecs::test {
 		EXPECT_EQ(decisions.enterControl(low), AIDecisionSystem::OrderRefusal::InEpisode);
 		EXPECT_EQ(world->getComponent<PlayerControlled>(low), nullptr);
 		EXPECT_TRUE(running(low, "test/sulk_here")) << "he goes on with the episode";
-		const std::string* label = decisions.lowMoodLabelOf(*world->getComponent<Task>(low));
-		ASSERT_NE(label, nullptr);
+		const std::optional<std::string> label = decisions.lowMoodLabelOf(low, *world->getComponent<Task>(low));
+		ASSERT_TRUE(label.has_value());
 		EXPECT_EQ(*label, "Sulking") << "his card reads the behavior's label";
 		world.reset();
 	}
@@ -842,7 +853,7 @@ namespace ecs::test {
 	TEST_F(LowMoodTest, AnEpisodeWhoseChainFailsPartWayGivesNoRelief) {
 		useEpisodes(1.0F);
 		load({{"sulk_then_lie_down", R"(<behavior id="sulk_then_lie_down" label="Sulking">
-  <lowMood rampStart="100" rampFull="0" base="10" cooldownHours="4"><effect chain="sulk_then_bed"/><ends after="task"/><relief amount="small" thought="test_relieved"/></lowMood>
+  <lowMood announce="test_announced" toast="none" tendency="Sulks" rampStart="100" rampFull="0" base="10" cooldownHours="4"><effect chain="sulk_then_bed"/><ends after="task"/><relief amount="small" thought="test_relieved"/></lowMood>
   <chain id="sulk_then_bed"><do action="sulk"/><go query="bed"/></chain>
   <query id="bed"><from capability="sleepable"/><weigh fact="distance" by="-1"/></query>
 </behavior>)"}});
@@ -1168,7 +1179,7 @@ namespace ecs::test {
 	// action runs on, and when it ends no further step of the chain starts.
 	TEST_F(LowMoodTest, AnEndDuringAnUninterruptableActionStartsNoFurtherStep) {
 		useEpisodes(1.0F);
-		load({{"nap", R"(<behavior id="nap" label="Napping"><lowMood base="10" cooldownHours="4"><effect chain="nap_then_sigh"/><ends after="task"/>
+		load({{"nap", R"(<behavior id="nap" label="Napping"><lowMood )" + kSpoken + R"( base="10" cooldownHours="4"><effect chain="nap_then_sigh"/><ends after="task"/>
   <ends when="any_need_urgent"/><relief amount="small" thought="test_relieved"/></lowMood>
   <chain id="nap_then_sigh"><do action="nap"/><think thought="test_out" to="self"/></chain></behavior>)"}});
 		const EntityID low = colonist(0.0F);
@@ -1698,6 +1709,133 @@ namespace ecs::test {
 		EXPECT_FALSE(indexHolds(laterFor)) << "the later one was taken back";
 		EXPECT_FALSE(world->getComponent<Task>(later)->isActive());
 		EXPECT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(stored, berry, {}), 2U) << "the store is claimed no further than it holds";
+		world.reset();
+	}
+
+	// No episode wakes a sleeper: the hourly look while his action is an asleep one records his mood and rolls nothing, and
+	// once he is up he rolls.
+	TEST_F(LowMoodTest, NoRollWhileHeSleeps) {
+		useEpisodes(1.0F);
+		load({kSulk});
+		const EntityID low = colonist(0.0F);
+		world->update(0.016F);
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		ASSERT_EQ(decisions.issueOrder(low, loaded.library.findOrder("doze_here"), placeAt({0.0F, 0.0F})), AIDecisionSystem::OrderRefusal::None);
+		bool dozing = false;
+		for (int tick = 0; tick < 200 && !dozing; ++tick) {
+			world->update(0.1F);
+			dozing = testing::isPerforming(*world->getComponent<Action>(low), "doze");
+		}
+		ASSERT_TRUE(dozing);
+		ASSERT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr);
+		lookNow(low);
+		const double lookedBefore = world->getComponent<MoodTendencies>(low)->lookedAt;
+		world->update(0.016F);
+		EXPECT_GT(world->getComponent<MoodTendencies>(low)->lookedAt, lookedBefore) << "he was looked at";
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "asleep, he rolls nothing";
+		EXPECT_TRUE(testing::isPerforming(*world->getComponent<Action>(low), "doze")) << "and sleeps on";
+		for (int tick = 0; tick < 400 && testing::isPerforming(*world->getComponent<Action>(low), "doze"); ++tick) {
+			world->update(0.1F);
+		}
+		ASSERT_FALSE(testing::isPerforming(*world->getComponent<Action>(low), "doze"));
+		lookNow(low);
+		world->update(0.016F);
+		EXPECT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "awake, he rolls";
+		world.reset();
+	}
+
+	// The pick gives his announcement, about the target his episode drew, with the mood cause of the moment kept on it for
+	// the Log; and his label names that target, a storage container by the food it holds, on his card and his task line.
+	TEST_F(LowMoodTest, AnEpisodeIsAnnouncedAboutItsTargetWithHisMoodCause) {
+		useEpisodes(1.0F);
+		load({storeBrooder("Brooding by the {target}")});
+		const EntityID low = colonist(0.0F);
+		const EntityID store = berryStore({6.0F, 0.0F}, 5, {low});
+		const NeedsComponent& needs = *world->getComponent<NeedsComponent>(low);
+		uint8_t				  hunger = 0;
+		while (hunger < needs.all().size() && needs.nameOf(hunger) != "hunger") {
+			++hunger;
+		}
+		ASSERT_LT(hunger, needs.all().size());
+		world->getComponent<Mood>(low)->cause = {.kind = MoodCauseKind::Need, .needSlot = hunger};
+		world->update(0.016F);
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/brood_by_store"));
+
+		ASSERT_EQ(thoughtsOf(low, "test_announced"), 1U);
+		const Thoughts& thoughts = *world->getComponent<Thoughts>(low);
+		const auto		announced = std::ranges::find(thoughts.record, thoughtTypes->type("test_announced"), &Thought::eventType);
+		ASSERT_NE(announced, thoughts.record.end());
+		EXPECT_EQ(announced->subject, ThoughtSubject::aboutEntity(store)) << "about the target his episode drew";
+		ASSERT_TRUE(announced->moodCause.has_value());
+		EXPECT_EQ(thoughts.causeNames[*announced->moodCause], "Hunger") << "what set it off";
+
+		const std::optional<std::string> label = world->getSystem<AIDecisionSystem>().lowMoodLabelOf(low, *world->getComponent<Task>(low));
+		ASSERT_TRUE(label.has_value());
+		EXPECT_EQ(*label, "Brooding by the Berry") << "his card names the food the storage container holds";
+		EXPECT_EQ(world->getComponent<Task>(low)->reason, "Brooding by the Berry") << "and so does his task line";
+		world.reset();
+	}
+
+	// `{target}` names a colonist by his name and any other thing by its definition's label; a label without it reads whole.
+	TEST_F(LowMoodTest, ALabelNamesAColonistByNameAndAThingByItsLabel) {
+		const EntityID rin = world->createEntity();
+		world->addComponent<Colonist>(rin, Colonist{.name = "Rin"});
+		EXPECT_EQ(lowMoodLabelText(*world, "Venting to {target}", {.entity = rin}), "Venting to Rin");
+		const uint32_t berry = assets::AssetRegistry::Get().getDefNameId("Berry");
+		EXPECT_EQ(lowMoodLabelText(*world, "Eyeing the {target}", {.definition = berry}), "Eyeing the Berry");
+		EXPECT_EQ(lowMoodLabelText(*world, "Moping", {}), "Moping");
+		world.reset();
+	}
+
+	// The dev verb starts an episode whatever its requirements, his mood, and his cooldown, as a pick does: his affinity
+	// rises and he is given its announcement. It refuses when nothing is loaded, for a behavior he lacks, while he is in an
+	// episode, for a target given to a behavior with none, and for a target its query does not find for him.
+	TEST_F(LowMoodTest, TheDevVerbStartsAnEpisodeWhateverItsRequirementsAndCooldown) {
+		useEpisodes(1.0F, 0.15F);
+		load({});
+		const EntityID bare = colonist(80.0F);
+		auto*		   decisions = &world->getSystem<AIDecisionSystem>();
+		EXPECT_EQ(decisions->startEpisode(bare, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::NoLowMoodBehavior);
+
+		world.reset();
+		start(kSeed);
+		load({thinker("hold", 30, "test_held", R"(<requires when="need(hunger) &lt; 0"/>)", R"(rampStart="40" rampFull="30")"), storeBrooder()});
+		decisions = &world->getSystem<AIDecisionSystem>();
+		const EntityID content = colonist(80.0F);
+		const EntityID stranger = colonist(80.0F, {10.0F, 0.0F});
+		leaveColony(*world, stranger);
+		world->update(0.016F);
+		world->getComponent<MoodTendencies>(content)->cooldownEndsAt = time->simulationSeconds() + (10.0 * kSimulationSecondsPerGameHour);
+		EXPECT_EQ(decisions->startEpisode(stranger, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::NotAMember);
+		EXPECT_EQ(decisions->startEpisode(content, "test/sulk", std::nullopt), AIDecisionSystem::EpisodeRefusal::NoSuchBehavior);
+		EXPECT_EQ(decisions->startEpisode(content, "test/hold", content), AIDecisionSystem::EpisodeRefusal::TakesNoTarget);
+		EXPECT_EQ(decisions->startEpisode(content, "test/by_store", std::nullopt), AIDecisionSystem::EpisodeRefusal::NoTarget) << "no store he knows";
+
+		ASSERT_EQ(decisions->startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::None)
+			<< "content, in his cooldown, and its requirement false";
+		ASSERT_NE(world->getComponent<LowMoodEpisode>(content), nullptr);
+		EXPECT_EQ(thoughtsOf(content, "test_announced"), 1U);
+		EXPECT_NEAR(affinityOf(content, "test/hold"), 1.15F, 1e-5);
+		EXPECT_EQ(decisions->startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::InEpisode);
+		for (int tick = 0; tick < 5 && world->getComponent<LowMoodEpisode>(content) != nullptr; ++tick) {
+			world->update(0.016F);
+		}
+		EXPECT_EQ(thoughtsOf(content, "test_held"), 1U) << "the episode ran its chain";
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(content), nullptr);
+
+		// A target named is taken when its query finds it for him, and refused when it does not.
+		const EntityID store = berryStore({6.0F, 0.0F}, 5, {content});
+		const EntityID unknown = berryStore({-6.0F, 0.0F}, 5, {});
+		EXPECT_EQ(decisions->startEpisode(content, "test/by_store", unknown), AIDecisionSystem::EpisodeRefusal::NoTarget);
+		ASSERT_EQ(decisions->startEpisode(content, "test/by_store", store), AIDecisionSystem::EpisodeRefusal::None);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(content)->target.entity, store);
+		const std::vector<AIDecisionSystem::AffinityReading> readings = decisions->affinitiesOf(content);
+		ASSERT_EQ(readings.size(), 2U);
+		EXPECT_EQ(*readings[0].behavior, "test/hold");
+		EXPECT_NEAR(readings[0].affinity, 1.15F, 1e-5);
+		EXPECT_FLOAT_EQ(readings[0].baseline, 1.0F);
 		world.reset();
 	}
 

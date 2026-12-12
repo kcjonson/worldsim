@@ -17,6 +17,8 @@
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Task.h>
+#include <ecs/components/Thoughts.h>
+#include <ecs/systems/ThoughtSystem.h>
 
 #include <cmath>
 #include <iomanip>
@@ -137,6 +139,10 @@ namespace world_sim {
 		assert(mood != nullptr && "Every colonist is given a Mood at spawn");
 		data.moodValue = mood->value;
 		data.moodLabel = assets::MoodConfig::Get().bandFor(data.moodValue).name;
+		const auto* moodNeeds = world.getComponent<ecs::NeedsComponent>(entityId);
+		if (const auto* thoughtSystem = world.tryGetSystem<ecs::ThoughtSystem>(); thoughtSystem != nullptr && moodNeeds != nullptr) {
+			data.moodCause = ecs::moodCauseLabel(*mood, *moodNeeds, world.getComponent<ecs::Thoughts>(entityId), thoughtSystem->types());
+		}
 
 		data.controlled = world.getComponent<ecs::PlayerControlled>(entityId) != nullptr;
 

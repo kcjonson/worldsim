@@ -26,6 +26,7 @@
 #include <deque>
 #include <functional>
 #include <random>
+#include <string>
 #include <vector>
 
 namespace ecs {
@@ -49,6 +50,9 @@ namespace ecs {
 		/// The mood effect it carries in place of its feeling's: what an episode's relief sizes from the relief table, the
 		/// type giving only its words and feeling. None takes the feeling's.
 		std::optional<MoodEffect> moodEffect;
+		/// What his mood cause was as the thought came, by its words ("Hunger"): an episode's announcement keeps what set it
+		/// off. Empty for every other thought, and for an announcement with nothing pulling his mood down.
+		std::string moodCause;
 	};
 
 	/// Priority 11: right after the clock, so every later system in the tick sees effects that ran out

@@ -14,12 +14,13 @@
        then steeply to 1 at an empty need. Values are need percentages. -->
   <NeedPenalty comfortable="70" warning="30" penaltyAtWarning="0.3"/>
 
-  <!-- Names for the player; they gate nothing. A band runs from its from up to the next band's. -->
+  <!-- Names for the player; they gate nothing. A band runs from its from up to the next band's. A colony member whose
+       mood drops into a band from a higher one raises its toast (none, warn, or crit; none when left out). -->
   <Bands>
     <Band name="Content" from="55"/>
     <Band name="Low" from="30"/>
-    <Band name="Very low" from="12"/>
-    <Band name="Collapsing" from="0"/>
+    <Band name="Very low" from="12" toast="warn"/>
+    <Band name="Collapsing" from="0" toast="warn"/>
   </Bands>
 
   <!-- Episodes: the roll, personality's slide of the curve, relief, and affinity. A colonist rolls once a game hour on

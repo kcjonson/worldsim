@@ -341,7 +341,7 @@ The thoughts, the roll curve and personality's shift of it, relief sizes, the mo
 
 ```xml
 <behavior id="soil_bed" label="Soiling a bed">
-  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="72">
+  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="72" announce="soiling_a_bed" toast="warn" tendency="Soils beds">
     <target query="bed_to_soil"/>
     <weight when="dislikes(owner(target))" multiply="4"/>
     <weight when="not observed" multiply="2"/>

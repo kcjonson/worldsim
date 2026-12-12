@@ -10,12 +10,16 @@
 #include <ecs/components/Task.h>
 #include <ecs/systems/AIDecisionSystem.h>
 
+#include <optional>
+#include <string>
+#include <utility>
+
 namespace world_sim::adapters {
 
 	namespace {
 		// Concise verb for the roster tile's meter. Kept short for the narrow card; the
 		// dossier carries the richer, nav-aware phrasing.
-		std::string taskLabel(const ecs::World& world, const ecs::Task& task) {
+		std::string taskLabel(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task) {
 			switch (task.type) {
 				case ecs::TaskType::Chain:
 					// By the kind of entry its option came from.
@@ -37,8 +41,8 @@ namespace world_sim::adapters {
 							}
 							break;
 						case ecs::ChainEntryKind::LowMood:
-							if (const std::string* label = world.getSystem<ecs::AIDecisionSystem>().lowMoodLabelOf(task)) {
-								return *label;
+							if (std::optional<std::string> label = world.getSystem<ecs::AIDecisionSystem>().lowMoodLabelOf(colonist, task)) {
+								return std::move(*label);
 							}
 							break;
 						case ecs::ChainEntryKind::None: break;
@@ -75,7 +79,7 @@ namespace world_sim::adapters {
 			}
 		}
 
-		return {taskLabel(world, *task), progress};
+		return {taskLabel(world, colonist, *task), progress};
 	}
 
 	std::vector<ColonistData> getColonists(ecs::World& world) {

@@ -1,5 +1,6 @@
 #include "MoodSystem.h"
 
+#include "../ColonyMembership.h"
 #include "../ShippedConfig.test.h"
 #include "../ThoughtTesting.test.h"
 #include "../World.h"
@@ -432,6 +433,73 @@ namespace ecs::test {
 		EXPECT_EQ(config.bandFor(11.9F).name, "Collapsing");
 		EXPECT_EQ(config.bandFor(11.0F).name, "Collapsing");
 		EXPECT_EQ(config.bandFor(0.0F).name, "Collapsing");
+	}
+
+	// A colony member whose mood drops into a band that toasts is told of once a drop: staying in it or rising tells nothing,
+	// a band without a toast tells nothing, and dropping in again tells again. A stranger's drop tells nothing.
+	TEST_F(MoodSystemTest, ADropIntoABandThatToastsIsToldOnceADrop) {
+		std::string		  xml = kTestConfig;
+		const std::string plain = R"(<Band name="Very low" from="12"/>)";
+		xml.replace(xml.find(plain), plain.size(), R"(<Band name="Very low" from="12" toast="warn"/>)");
+		ASSERT_TRUE(loadConfig(xml));
+		ASSERT_EQ(config.bands()[2].toast, assets::ToastLevel::Warn);
+		ASSERT_EQ(config.bands()[3].toast, assets::ToastLevel::None) << "left out, none";
+		std::vector<std::pair<EntityID, std::string>> told;
+		world.getSystem<MoodSystem>().setBandDropCallback([&told](EntityID who, const assets::MoodBand& band) { told.emplace_back(who, band.name); });
+		joinColony(world, colonist);
+		const EntityID stranger = spawnColonist();
+		world.update(0.0F);
+		const std::vector<std::pair<EntityID, std::string>> once = {{colonist, "Very low"}};
+
+		// Hunger costs 50 and the thought 30: a target of 20.
+		setNeed(colonist, NeedType::Hunger, 0.0F);
+		setNeed(stranger, NeedType::Hunger, 0.0F);
+		const ThoughtHandle reeks = give("reeks_30");
+		thoughts->create({.colonist = stranger, .eventType = thoughtTypes.type("reeks_30")});
+		advanceGameHours(20.0F);
+		EXPECT_EQ(config.bandFor(moodOf(colonist).value).name, "Very low");
+		EXPECT_EQ(told, once);
+		advanceGameHours(5.0F);
+		EXPECT_EQ(told, once) << "staying in it tells nothing";
+
+		thoughts->end(reeks);
+		advanceGameHours(10.0F);
+		EXPECT_EQ(config.bandFor(moodOf(colonist).value).name, "Low");
+		EXPECT_EQ(told, once) << "rising tells nothing";
+		give("reeks_30");
+		advanceGameHours(10.0F);
+		EXPECT_EQ(told.size(), 2U) << "dropping in again tells again";
+
+		give("reeks_12");
+		advanceGameHours(5.0F);
+		EXPECT_EQ(config.bandFor(moodOf(colonist).value).name, "Collapsing");
+		EXPECT_EQ(told.size(), 2U) << "a band with no toast tells nothing";
+	}
+
+	// The mood cause as the player reads it: a need by its label, a thought by its type's label, and nothing when nothing
+	// pulls his mood down.
+	TEST_F(MoodSystemTest, TheMoodCauseReadsAsItsLabel) {
+		const auto causeOf = [this] {
+			return moodCauseLabel(moodOf(colonist), *world.getComponent<NeedsComponent>(colonist), world.getComponent<Thoughts>(colonist), thoughtTypes.types);
+		};
+		EXPECT_EQ(causeOf(), "") << "every need full and no thought";
+		setNeed(colonist, NeedType::Hunger, 0.0F);
+		give("reeks_30");
+		world.update(0.0F);
+		EXPECT_EQ(causeOf(), "Hunger") << "50 from hunger against 30 from the thought";
+		setNeed(colonist, NeedType::Hunger, 100.0F);
+		world.update(0.0F);
+		EXPECT_EQ(causeOf(), "Reeks 30");
+	}
+
+	// A band's toast is one of the levels; anything else is a problem naming the band.
+	TEST_F(MoodSystemTest, ABandsToastIsOneOfTheLevels) {
+		std::string		  xml = kTestConfig;
+		const std::string plain = R"(<Band name="Very low" from="12"/>)";
+		xml.replace(xml.find(plain), plain.size(), R"(<Band name="Very low" from="12" toast="loud"/>)");
+		EXPECT_FALSE(loadConfig(xml));
+		ASSERT_EQ(config.problems().size(), 1U) << ::testing::PrintToString(config.problems());
+		EXPECT_NE(config.problems().front().find("toast"), std::string::npos) << config.problems().front();
 	}
 
 	TEST_F(MoodSystemTest, ConfigValuesAreReadNotConstants) {

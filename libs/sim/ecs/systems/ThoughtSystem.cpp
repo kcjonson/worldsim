@@ -45,13 +45,14 @@ namespace ecs {
 			return isEntity ? subject.entity : kInvalidEntity;
 		}
 
-		uint32_t internSubjectName(Thoughts& thoughts, const std::string& name) {
-			const auto found = std::ranges::find(thoughts.subjectNames, name);
-			if (found != thoughts.subjectNames.end()) {
-				return static_cast<uint32_t>(found - thoughts.subjectNames.begin());
+		/// `name`'s index in `names`, added the first time it is given.
+		uint32_t intern(std::vector<std::string>& names, const std::string& name) {
+			const auto found = std::ranges::find(names, name);
+			if (found != names.end()) {
+				return static_cast<uint32_t>(found - names.begin());
 			}
-			thoughts.subjectNames.push_back(name);
-			return static_cast<uint32_t>(thoughts.subjectNames.size() - 1);
+			names.push_back(name);
+			return static_cast<uint32_t>(names.size() - 1);
 		}
 
 		bool holds(
@@ -162,7 +163,8 @@ namespace ecs {
 		if (line.has_value()) {
 			thoughts->lastLines[args.eventType] = *line;
 		}
-		const std::optional<uint32_t> subjectNameIndex = subjectName.has_value() ? std::optional(internSubjectName(*thoughts, *subjectName)) : std::nullopt;
+		const std::optional<uint32_t> subjectNameIndex = subjectName.has_value() ? std::optional(intern(thoughts->subjectNames, *subjectName)) : std::nullopt;
+		const std::optional<uint32_t> moodCauseIndex = args.moodCause.empty() ? std::nullopt : std::optional(intern(thoughts->causeNames, args.moodCause));
 		const double				  nextCheckAt = now + thoughtTypes.whileCheckSimulationSeconds();
 
 		if (moodEffect.has_value()) {
@@ -174,6 +176,7 @@ namespace ecs {
 				held->typeFeeling = *typeFeeling;
 				held->line = line;
 				held->subjectName = subjectNameIndex;
+				held->moodCause = moodCauseIndex;
 				held->moodEffect = moodEffect;
 				held->importance = type.importance;
 				held->lastRepeatedAt = now;
@@ -198,6 +201,7 @@ namespace ecs {
 			.typeFeeling = *typeFeeling,
 			.line = line,
 			.subjectName = subjectNameIndex,
+			.moodCause = moodCauseIndex,
 			.moodEffect = moodEffect,
 			.importance = type.importance,
 			.arrivedAt = now,

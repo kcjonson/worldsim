@@ -793,6 +793,9 @@ finish.
   at the fixed rate of 100 work ticks a second, with no `skill`; or nothing, with an open-ended effect
   (`<work>`, a `<restore>` with `upTo`, or a `<consume>` with `upTo`), so the action runs until its bound.
   An open-ended action has one bound. A skill is named as the sim names it, case included.
+- An action with no effect row is time alone (a dawdle, a linger, an argument): it lasts its `seconds`,
+  changes nothing, and finishes, so a behavior that is only time spent needs no effect standing in. It takes
+  `seconds` and no `pays`; anything else is a load error.
 - `hands="free"` means the action needs free hands, and the hands rules run when its chain is selected
   ([Hands](#hands)); `hands="any"`, the default, means the creature keeps carrying.
 - `interruptable` is whether a running action yields to an option of the same or a higher rung; one
@@ -2271,8 +2274,8 @@ query and its effect is a chain, in the same behavior:
 
 ```xml
 <!-- assets/config/behaviors/human/soil_bed.xml: human/soil_bed -->
-<behavior id="soil_bed" label="Soiling a bed">
-  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="12">
+<behavior id="soil_bed" label="Soiling the {target}">
+  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="12" announce="soiling_a_bed" toast="warn" tendency="Soils beds">
     <target query="bed_to_soil"/>
     <weight when="dislikes(owner(target))" multiply="4"/>
     <weight when="not observed" multiply="2"/>
@@ -2306,6 +2309,21 @@ takes part in the roll once, with its weights evaluated against that target. `<r
 rows of the roll, each one test like a `<weight>` row: one that fails sets the behavior's weight to 0.
 Leaving out both `rampStart` and `rampFull` makes a ramp full at every mood (Hold it together's "any");
 giving one without the other is a load error.
+
+Every `<lowMood>` says three things of itself, each required:
+
+- `announce`, a thought type, checked at load: the thought the colonist is given at the pick, its subject
+  the drawn target, with his mood cause of that moment kept on it by its words ("Hunger"), so the Log shows
+  what he did and what set it off.
+- `toast`, `none`, `warn`, or `crit`: the toast its act raises, by Mood's table (Toasts and alerts).
+- `tendency`: what the player reads the behavior as once it is a tendency of his ("Soils beds").
+
+The behavior's `label` may name its target with `{target}`, and only in a behavior with a `<target>`
+whose query draws things or movers, since a drawn place has no name; any other placeholder is a load
+error. A colonist reads as his name, a storage container as the item it holds, any other thing as its
+definition's label ("Soiling the Bed", "Eating the last Berries"). The card and the task line read it so.
+No episode wakes a sleeper: while his action is an `asleep` one, his hourly look records his mood and
+drifts his affinities, and rolls nothing.
 
 `cooldownHours` is the behavior's own rest: game hours, required and above 0, from the end of one of its
 episodes, however it ended, to the colonist's next roll. Each kind of episode lasts as long as its act
