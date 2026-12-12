@@ -36,11 +36,15 @@
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -480,7 +484,7 @@ TEST_F(DrawingWallChainTest, AWallEndOnADoorsSpanIsRefusedEverywhereTheVerdictIs
 	clickWith(*drawing, kRoom[0]);
 	ASSERT_EQ(drawing->world().segments().size(), 4U) << lastToast();
 	const construction::SegmentId south = drawing->world().segments().front().id;
-	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood"), construction::kInvalidOpening);
+	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 
 	drawing->activateWallTool();
 	clickWith(*drawing, {0.0F, 4.0F});
@@ -508,7 +512,7 @@ TEST_F(DrawingWallChainTest, AFirstClickOnADoorsSpanIsRefusedAndPlacesNothing) {
 	clickRoomCorners(*drawing);
 	clickWith(*drawing, kRoom[0]);
 	const construction::SegmentId south = drawing->world().segments().front().id;
-	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood"), construction::kInvalidOpening);
+	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 
 	drawing->activateWallTool();
 	hover({0.0F, -8.0F});
@@ -529,7 +533,7 @@ TEST_F(DrawingWallChainTest, TheDevWallsVerbSkipsASpanThatEndsOnADoor) {
 	clickRoomCorners(*drawing);
 	clickWith(*drawing, kRoom[0]);
 	const construction::SegmentId south = drawing->world().segments().front().id;
-	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood"), construction::kInvalidOpening);
+	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 
 	const auto skipped = drawing->devCommitWalls({{0.0F, 4.0F}, {0.0F, -8.0F}}, "Wood", "Standard", host, false);
 	EXPECT_EQ(skipped.committed, 0);
@@ -1944,7 +1948,7 @@ TEST_F(DrawingCutTest, ACutOnASuppliedBlueprintCancelsTheWallsItTakesAndKeepsWha
 	const construction::SegmentId	 inCut = wallBlueprint(target, {5.0F, 1.0F}, {7.0F, 1.0F});
 	const construction::SegmentId	 straddling = wallBlueprint(target, {5.0F, 4.05F}, {7.5F, 4.05F});
 	const construction::SegmentId	 kept = wallBlueprint(target, {1.0F, 6.0F}, {4.0F, 6.0F});
-	ASSERT_NE(drawing->devCommitOpening(straddling, 0.5F, "Door", false), construction::kInvalidOpening);
+	ASSERT_NE(drawing->devCommitOpening(straddling, 0.5F, "Door", "Regular", false), construction::kInvalidOpening);
 
 	ecs::StructureBlueprint& site = siteOf(target);
 	ASSERT_EQ(site.required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", requiredFor(64.0F)}}));
@@ -2009,7 +2013,7 @@ TEST_F(DrawingCutTest, ABuiltCutPlacesARemovalThatTakesItsWallsDownThenTheFloor)
 	const construction::SegmentId inCut = drawing->world().segments().back().id;
 	ASSERT_EQ(drawing->devCommitWalls({{5.0F, 4.05F}, {7.5F, 4.05F}}, "Wood", "Standard", target, true).committed, 1);
 	const construction::SegmentId straddling = drawing->world().segments().back().id;
-	const construction::OpeningId door = drawing->devCommitOpening(straddling, 0.5F, "Door", true);
+	const construction::OpeningId door = drawing->devCommitOpening(straddling, 0.5F, "Door", "Regular", true);
 	ASSERT_NE(door, construction::kInvalidOpening);
 	const construction::SegmentId plan = wallBlueprint(target, {5.0F, 2.5F}, {7.0F, 2.5F});
 	ASSERT_EQ(drawing->devCommitWalls({{1.0F, 6.0F}, {4.0F, 6.0F}}, "Wood", "Standard", target, true).committed, 1);
@@ -2202,7 +2206,7 @@ TEST_F(DrawingCutTest, TheDevVerbsKeepOffAPartBeingRemoved) {
 	const auto join = drawing->devCommitWalls({{3.0F, 2.0F}, {3.0F, 6.0F}}, "Wood", "Standard", target, false);
 	EXPECT_EQ(join.committed, 0);
 	EXPECT_EQ(join.skippedOnRemoval, 1) << "it would split the wall being demolished";
-	EXPECT_EQ(drawing->devCommitOpening(bar, 0.5F, "Door", false), construction::kInvalidOpening);
+	EXPECT_EQ(drawing->devCommitOpening(bar, 0.5F, "Door", "Regular", false), construction::kInvalidOpening);
 	const auto kept = drawing->devCommitWalls({{1.0F, 2.0F}, {3.0F, 2.0F}}, "Wood", "Standard", target, false);
 	EXPECT_EQ(kept.committed, 1) << "the floor that stays takes a wall";
 }
@@ -2498,7 +2502,7 @@ namespace {
 			target = builtSite();
 			inCut = builtWall({5.0F, 1.0F}, {7.0F, 1.0F});
 			straddling = builtWall({5.0F, 4.05F}, {7.5F, 4.05F});
-			door = drawing->devCommitOpening(straddling, 0.5F, "Door", true);
+			door = drawing->devCommitOpening(straddling, 0.5F, "Door", "Regular", true);
 			ASSERT_NE(door, construction::kInvalidOpening);
 			playerOrdered = builtWall({5.0F, 2.5F}, {7.0F, 2.5F});
 			blueprintOf(drawing->world().getSegment(playerOrdered)->entity).demolishing = true;
@@ -2910,7 +2914,7 @@ TEST_F(DrawingCutTest, ACutTakesOneLegOfAnLAndKeepsTheOther) {
 	const construction::SegmentId longLeg = segmentBetween(drawing->world(), {3.0F, 2.0F}, {3.0F, 7.0F});
 	ASSERT_NE(shortLeg, construction::kInvalidSegment);
 	ASSERT_NE(longLeg, construction::kInvalidSegment);
-	const construction::OpeningId door = drawing->devCommitOpening(longLeg, 0.6F, "Door", false);
+	const construction::OpeningId door = drawing->devCommitOpening(longLeg, 0.6F, "Door", "Regular", false);
 	ASSERT_NE(door, construction::kInvalidOpening);
 	const float doorAlong = drawing->world().getOpening(door)->t;
 
@@ -2937,7 +2941,7 @@ TEST_F(DrawingCutTest, ACutTakesOneHalfOfATsBarAndKeepsTheRest) {
 	ASSERT_NE(westHalf, construction::kInvalidSegment) << "the bar is split at the stem";
 	ASSERT_NE(eastHalf, construction::kInvalidSegment);
 	ASSERT_NE(stem, construction::kInvalidSegment);
-	const construction::OpeningId window = drawing->devCommitOpening(eastHalf, 0.5F, "Window", false);
+	const construction::OpeningId window = drawing->devCommitOpening(eastHalf, 0.5F, "Window", "Regular", false);
 	ASSERT_NE(window, construction::kInvalidOpening);
 
 	const auto outcome = drawing->applyModify(target, {{0.0F, 4.0F}, {2.0F, 4.0F}, {2.0F, 6.0F}, {0.0F, 6.0F}}, true);
@@ -3079,15 +3083,15 @@ TEST(DrawingCutText, CountsTheWallsAndTheOpeningsByType) {
 	EXPECT_EQ(world_sim::cutTakesText(cut, world), "Cancels 1 wall blueprint");
 	cut.takenWalls = {wall.id, wall.id};
 	cut.takenOpenings = {
-		world.addOpening(wall.id, 0.2F, "Window", "Wood"),
-		world.addOpening(wall.id, 0.5F, "Door", "Wood"),
-		world.addOpening(wall.id, 0.8F, "Door", "Wood")
+		world.addOpening(wall.id, 0.2F, "Window", "Wood", "Regular"),
+		world.addOpening(wall.id, 0.5F, "Door", "Wood", "Regular"),
+		world.addOpening(wall.id, 0.8F, "Door", "Wood", "Regular")
 	};
 	EXPECT_EQ(world_sim::cutTakesText(cut, world), "Cancels 2 wall blueprints, 2 doors, 1 window");
-	cut.takenOpenings.push_back(world.addOpening(wall.id, 0.65F, "SlidingDoor", "Wood"));
+	cut.takenOpenings.push_back(world.addOpening(wall.id, 0.65F, "SlidingDoor", "Wood", "Regular"));
 	EXPECT_EQ(world_sim::cutTakesText(cut, world), "Cancels 2 wall blueprints, 2 doors, 1 sliding door, 1 window")
 		<< "a name of two words reads as two";
-	cut.takenOpenings.push_back(world.addOpening(wall.id, 0.35F, "XLDoor", "Wood"));
+	cut.takenOpenings.push_back(world.addOpening(wall.id, 0.35F, "XLDoor", "Wood", "Regular"));
 	EXPECT_EQ(world_sim::cutTakesText(cut, world), "Cancels 2 wall blueprints, 2 doors, 1 sliding door, 1 window, 1 xl door")
 		<< "a capital run reads as one word";
 	cut.subtract = false;
@@ -3107,9 +3111,9 @@ TEST(DrawingCutText, ABuiltCutSaysWhatItDemolishesThenWhatItCancels) {
 	ASSERT_TRUE(built.ok() && alsoBuilt.ok() && planned.ok());
 	ASSERT_TRUE(world.setSegmentState(built.id, construction::FoundationState::Built));
 	ASSERT_TRUE(world.setSegmentState(alsoBuilt.id, construction::FoundationState::Built));
-	const construction::OpeningId door = world.addOpening(built.id, 0.5F, "Door", "Wood");
+	const construction::OpeningId door = world.addOpening(built.id, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_TRUE(world.setOpeningState(door, construction::FoundationState::Built));
-	const construction::OpeningId plannedWindow = world.addOpening(alsoBuilt.id, 0.5F, "Window", "Wood");
+	const construction::OpeningId plannedWindow = world.addOpening(alsoBuilt.id, 0.5F, "Window", "Wood", "Regular");
 
 	construction::FoundationModifyResult cut;
 	cut.subtract = true;
@@ -4678,6 +4682,57 @@ TEST_F(DrawingOpeningSnapshotTest, ADoorClickOnABlueprintWallPlacesAnOpeningBlue
 	ASSERT_EQ(drawing->world().openings().size(), 2U) << lastToast();
 	EXPECT_EQ(drawing->world().openings().back().type, "Window");
 	EXPECT_EQ(drawing->world().openings().back().state, construction::FoundationState::Blueprint);
+}
+
+// One thickness pick serves the door and the window tools, and each places it. No shipped thickness is over a
+// shipped wall's, so the refusal is seen with one more preset, 0.25 m, over the Standard wall's 0.20 m.
+TEST_F(DrawingOpeningSnapshotTest, TheToolsPlaceThePickedThicknessAndRefuseOneThickerThanTheWall) {
+	const std::filesystem::path	   folder = constructionConfigFolder();
+	std::ifstream				   shipped(folder / "materials.xml");
+	std::string					   materials((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+	const std::size_t			   firstType = materials.find("<Type");
+	ASSERT_NE(firstType, std::string::npos);
+	materials.insert(firstType, "<Thickness name=\"Vault\"><thicknessMeters>0.25</thicknessMeters></Thickness>");
+	const test_support::TempFolder temporary("opening-thickness");
+	std::ofstream(temporary.path() / "materials.xml") << materials;
+	assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
+	registry.clear();
+	ASSERT_TRUE(registry.loadMaterials((temporary.path() / "materials.xml").string()));
+	ASSERT_TRUE(registry.loadConstraints((folder / "constraints.xml").string()));
+	ASSERT_TRUE(registry.loadSnapping((folder / "snapping.xml").string()));
+	registry.loadRendering((folder / "rendering.xml").string());
+
+	hover({4.0F, -26.0F});
+	EXPECT_EQ(drawing->status().openingThickness, "Regular") << "the registry's default until the strip picks";
+	EXPECT_EQ(drawing->status().openingThicknessesRefused, std::vector<std::string>{"Vault"});
+	EXPECT_TRUE(drawing->status().valid);
+
+	drawing->setActiveOpeningThickness("Thin");
+	click({4.0F, -26.0F});
+	ASSERT_EQ(drawing->world().openings().size(), 1U) << lastToast();
+	EXPECT_EQ(drawing->world().openings().front().thicknessPreset, "Thin");
+
+	drawing->activateOpeningTool("Window");
+	EXPECT_EQ(drawing->status().openingThickness, "Thin");
+	hover({2.4F, -26.0F});
+	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+
+	// The pick is judged against the wall under the pointer at once, with no move between.
+	drawing->setActiveOpeningThickness("Vault");
+	EXPECT_FALSE(drawing->status().valid);
+	EXPECT_EQ(drawing->status().message, "thicker than the wall");
+	click({2.4F, -26.0F});
+	EXPECT_EQ(drawing->world().openings().size(), 1U);
+	EXPECT_EQ(lastToast(), "Invalid opening: thicker than the wall");
+
+	hover({-8.0F, -22.0F});
+	EXPECT_TRUE(drawing->status().openingThicknessesRefused.empty()) << "off a wall every preset is offered";
+
+	drawing->setActiveOpeningThickness("Thick");
+	click({2.4F, -26.0F});
+	ASSERT_EQ(drawing->world().openings().size(), 2U) << lastToast();
+	EXPECT_EQ(drawing->world().openings().back().type, "Window");
+	EXPECT_EQ(drawing->world().openings().back().thicknessPreset, "Thick");
 }
 
 TEST_F(DrawingOpeningSnapshotTest, AWallMarkedForDemolitionTakesNoNewOpening) {

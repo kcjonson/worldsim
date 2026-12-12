@@ -320,6 +320,12 @@ namespace {
 							m_drawingSystem->setActiveThicknessPreset(preset);
 						}
 					},
+				.onOpeningThicknessSelected =
+					[this](const std::string& preset) {
+						if (m_drawingSystem) {
+							m_drawingSystem->setActiveOpeningThickness(preset);
+						}
+					},
 				.onSubtractToggled =
 					[this](bool subtract) {
 						if (m_drawingSystem) {

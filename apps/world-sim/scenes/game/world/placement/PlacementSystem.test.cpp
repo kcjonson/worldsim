@@ -1178,7 +1178,7 @@ TEST_F(CrateInARoomTest, ACrateSetDownInADoorwayLandsOnReachableBuildableGround)
 	for (const construction::SegmentId id : result.createdSegments) {
 		walls.setSegmentState(id, construction::FoundationState::Built);
 	}
-	const construction::OpeningId door = walls.addOpening(result.id, 0.5F, "Door", "Wood");
+	const construction::OpeningId door = walls.addOpening(result.id, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(door, construction::kInvalidOpening);
 	ASSERT_TRUE(walls.setOpeningState(door, construction::FoundationState::Built));
 	for (int i = 0; i < 4; ++i) {

@@ -1475,6 +1475,12 @@ namespace world_sim {
 		if (typeDef == nullptr) {
 			return refuse("opening: unknown type '" + type + "'");
 		}
+		const std::string thickness = param(cmd, "thickness", registry.defaultOpeningThickness());
+		if (registry.getOpeningThickness(thickness) == nullptr) {
+			return refuse(
+				"opening: " + construction::validationReason(construction::ValidationCode::OpeningThicknessInvalid) + " '" + thickness + "'"
+			);
+		}
 
 		auto& constructionWorld = m_ctx.drawing->world();
 
@@ -1508,10 +1514,11 @@ namespace world_sim {
 			t = std::strtof(param(cmd, "t").c_str(), nullptr);
 		}
 
-		// The opening tool's own gate: end margins from the trimmed band ends, segment
-		// length, overlap with the segment's other openings.
+		// The opening tool's own gate: a thickness the wall can take, end margins from the
+		// trimmed band ends, segment length, overlap with the segment's other openings.
 		const construction::ConstructionValidator validator(registry.constraints(), constructionWorld);
-		const construction::ValidationResult	  validation = validator.validateOpening(segment, t, typeDef->name, typeDef->material);
+		const construction::ValidationResult	  validation =
+			validator.validateOpening(segment, t, typeDef->name, typeDef->material, thickness);
 		if (!validation.ok()) {
 			return refuse(
 				"opening: " + construction::validationReason(validation.code) + " (segment #" + std::to_string(segment) + ", t=" +
@@ -1522,7 +1529,7 @@ namespace world_sim {
 		const std::string builtStr = param(cmd, "built", "1");
 		const bool		  built = (builtStr == "1" || builtStr == "on" || builtStr == "true" || builtStr == "yes");
 
-		const construction::OpeningId id = m_ctx.drawing->devCommitOpening(segment, t, type, built);
+		const construction::OpeningId id = m_ctx.drawing->devCommitOpening(segment, t, type, thickness, built);
 		if (id == construction::kInvalidOpening) {
 			return refuse(
 				"opening: commit rejected (segment #" + std::to_string(segment) + ", type " + type +
@@ -1532,9 +1539,10 @@ namespace world_sim {
 
 		LOG_INFO(
 			Game,
-			"[DevAPI] opening #%llu spawned (%s on segment #%llu at t=%.2f, built=%d)",
+			"[DevAPI] opening #%llu spawned (%s, %s, on segment #%llu at t=%.2f, built=%d)",
 			static_cast<unsigned long long>(id),
 			type.c_str(),
+			thickness.c_str(),
 			static_cast<unsigned long long>(segment),
 			static_cast<double>(t),
 			built ? 1 : 0

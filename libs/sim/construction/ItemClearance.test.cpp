@@ -396,10 +396,10 @@ TEST_F(ItemClearanceTest, TallItemStandsOutdoors) {
 // A door or a window in a wall leaves the room a room, built or still planned.
 TEST_F(ItemClearanceTest, RoomWithADoorIsIndoors) {
 	const SegmentId south = builtRoom({0.0F, 0.0F}, {8.0F, 6.0F});
-	const OpeningId door = walls.addOpening(south, 0.5F, "Door", "Wood");
+	const OpeningId door = walls.addOpening(south, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(door, kInvalidOpening);
 	ASSERT_TRUE(walls.setOpeningState(door, FoundationState::Built));
-	ASSERT_NE(walls.addOpening(south, 0.2F, "Window", "Wood"), kInvalidOpening);
+	ASSERT_NE(walls.addOpening(south, 0.2F, "Window", "Wood", "Regular"), kInvalidOpening);
 	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 3.0F), PlacementRefusal::TooTallIndoors);
 	EXPECT_EQ(indoors(held(kBox, {4.0F, 5.5F}), 3.0F), PlacementRefusal::TooTallIndoors) << "just inside the door";
 }
@@ -411,7 +411,7 @@ TEST_F(ItemClearanceTest, AnItemInADoorwayMeetsTheWall) {
 	constexpr const char* kSlat = "Test_ClearanceSlat";
 	registerParts(kSlat, rect(-0.3F, -0.03F, 0.3F, 0.03F), {});
 	const SegmentId south = builtRoom({0.0F, 0.0F}, {8.0F, 6.0F});
-	const OpeningId door = walls.addOpening(south, 0.5F, "Door", "Wood");
+	const OpeningId door = walls.addOpening(south, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(door, kInvalidOpening);
 	ASSERT_TRUE(walls.setOpeningState(door, FoundationState::Built));
 	// The door is at (4, 6) on the centreline y = 6, the wall's faces at 5.9 and 6.1; the slat is 0.6 m by 0.06 m.

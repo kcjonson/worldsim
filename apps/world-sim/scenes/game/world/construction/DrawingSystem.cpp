@@ -401,7 +401,19 @@ namespace world_sim {
 	void DrawingSystem::activateOpeningTool(const std::string& openingType) {
 		activeOpeningType_ = openingType;
 		startTool(ToolKind::Opening);
-		LOG_INFO(Game, "Opening tool activated (type=%s)", activeOpeningType_.c_str());
+		LOG_INFO(Game, "Opening tool activated (type=%s, thickness=%s)", activeOpeningType_.c_str(), activeOpeningThickness().c_str());
+	}
+
+	void DrawingSystem::setActiveOpeningThickness(const std::string& preset) {
+		pickedOpeningThickness_ = preset;
+		// The ghost on screen is the old pick's: judge the wall under the pointer again.
+		if (activeTool_ == ToolKind::Opening && followingPointer_) {
+			handleOpeningMove(pointerWorld_);
+		}
+	}
+
+	const std::string& DrawingSystem::activeOpeningThickness() const {
+		return pickedOpeningThickness_ ? *pickedOpeningThickness_ : ConstructionRegistry::Get().defaultOpeningThickness();
 	}
 
 	void DrawingSystem::setSubtractToggle(bool subtract) {
@@ -2592,7 +2604,8 @@ namespace world_sim {
 
 		if (openingSnap_.valid) {
 			ec::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_);
-			openingValidation_ = validator.validateOpening(openingSnap_.segment, openingSnap_.t, type->name, type->material);
+			openingValidation_ =
+				validator.validateOpening(openingSnap_.segment, openingSnap_.t, type->name, type->material, activeOpeningThickness());
 		} else {
 			openingValidation_ = {};
 		}
@@ -2639,7 +2652,8 @@ namespace world_sim {
 			return true;
 		}
 
-		const ec::OpeningId id = constructionWorld_.addOpening(openingSnap_.segment, openingSnap_.t, type->name, type->material);
+		const ec::OpeningId id =
+			constructionWorld_.addOpening(openingSnap_.segment, openingSnap_.t, type->name, type->material, activeOpeningThickness());
 		if (id == ec::kInvalidOpening) {
 			if (callbacks_.onToast) {
 				callbacks_.onToast("Commit failed", "opening rejected");
@@ -2658,14 +2672,16 @@ namespace world_sim {
 		return true;
 	}
 
-	ec::OpeningId DrawingSystem::devCommitOpening(ec::SegmentId segment, float t, const std::string& openingType, bool built) {
+	ec::OpeningId DrawingSystem::devCommitOpening(
+		ec::SegmentId segment, float t, const std::string& openingType, const std::string& thicknessPreset, bool built
+	) {
 		const auto* type = ConstructionRegistry::Get().getOpeningType(openingType);
 		// As the opening tool refuses it: no new opening on a wall marked for demolition.
 		if (type == nullptr || constructionWorld_.getSegment(segment) == nullptr || wallIsDemolishing(segment)) {
 			return ec::kInvalidOpening;
 		}
 
-		const ec::OpeningId id = constructionWorld_.addOpening(segment, t, type->name, type->material);
+		const ec::OpeningId id = constructionWorld_.addOpening(segment, t, type->name, type->material, thicknessPreset);
 		if (id == ec::kInvalidOpening) {
 			return ec::kInvalidOpening;
 		}
@@ -2776,9 +2792,19 @@ namespace world_sim {
 
 		if (activeTool_ == ToolKind::Opening) {
 			s.openingType = activeOpeningType_;
+			s.openingThickness = activeOpeningThickness();
 			if (const auto* type = activeOpeningType()) {
 				s.openingWidthMeters = type->widthMeters;
 				s.material = type->material;
+			}
+			const ec::WallSegment* wall =
+				followingPointer_ && openingSnap_.valid ? constructionWorld_.getSegment(openingSnap_.segment) : nullptr;
+			if (wall != nullptr) {
+				for (const assets::OpeningThickness& thickness : ConstructionRegistry::Get().openingThicknesses()) {
+					if (!ec::openingFitsWall(thickness, *wall)) {
+						s.openingThicknessesRefused.push_back(thickness.name);
+					}
+				}
 			}
 			// Paused, the strip asks for a wall (statusHint's pending hint, no reason).
 			if (!followingPointer_) {

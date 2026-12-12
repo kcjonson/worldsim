@@ -55,7 +55,7 @@ namespace {
 
 	// Add a BUILT opening at parameter t.
 	OpeningId addBuiltOpening(ConstructionWorld& world, SegmentId seg, float t, const std::string& type) {
-		OpeningId op = world.addOpening(seg, t, type, "Wood");
+		OpeningId op = world.addOpening(seg, t, type, "Wood", "Regular");
 		EXPECT_NE(op, kInvalidOpening);
 		EXPECT_TRUE(world.setOpeningState(op, FoundationState::Built));
 		return op;
@@ -468,7 +468,7 @@ TEST_F(GeometryIndexTest, BlueprintSegmentAndOpeningContributeNoCut) {
 	{
 		ConstructionWorld world;
 		SegmentId		  seg = buildWall(world, {0, 0}, {4000, 0});
-		OpeningId		  op = world.addOpening(seg, 0.5F, "Door", "Wood");
+		OpeningId		  op = world.addOpening(seg, 0.5F, "Door", "Wood", "Regular");
 		ASSERT_NE(op, kInvalidOpening);
 		// Opening left Blueprint.
 

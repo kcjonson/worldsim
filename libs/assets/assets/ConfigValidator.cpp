@@ -405,6 +405,72 @@ bool ConfigValidator::validateConstruction() {
         }
     }
 
+    // Opening thickness presets: one or more where there is an opening type to place, names unique
+    // and none a wall preset's (one strip shows either set), each above 0 and at most the thickest
+    // wall preset (a thicker one fits no wall), ascending; defaultThickness names one of them.
+    const auto& openingThicknesses = reg.openingThicknesses();
+    if (openingThicknesses.empty() && !reg.openingTypes().empty()) {
+        addError("ConstructionOpenings",
+                 "Opening has no <Thickness> preset; doors and windows need one or more",
+                 "Add <Thickness name=\"Regular\"><thicknessMeters>0.08</thicknessMeters></Thickness> under <Opening>");
+        valid = false;
+    }
+    const ThicknessPreset* thickestWall = nullptr;
+    for (const auto& [name, mat] : reg.getAllMaterials()) {
+        for (const auto& preset : mat.wallThicknesses) {
+            if (thickestWall == nullptr || preset.thicknessMm > thickestWall->thicknessMm) {
+                thickestWall = &preset;
+            }
+        }
+    }
+    for (size_t index = 0; index < openingThicknesses.size(); ++index) {
+        const OpeningThickness& thickness = openingThicknesses[index];
+        for (size_t earlier = 0; earlier < index; ++earlier) {
+            if (openingThicknesses[earlier].name == thickness.name) {
+                addError("ConstructionOpenings",
+                         "Opening <Thickness name> '" + thickness.name + "' is used more than once",
+                         "Each opening thickness preset needs its own name");
+                valid = false;
+                break;
+            }
+        }
+        for (const auto& [materialName, mat] : reg.getAllMaterials()) {
+            if (reg.getThicknessPreset(materialName, thickness.name) != nullptr) {
+                addError("ConstructionOpenings",
+                         "Opening <Thickness name> '" + thickness.name + "' is also a wall preset of material '" +
+                             materialName + "'",
+                         "Opening thickness presets and wall presets must not share a name");
+                valid = false;
+            }
+        }
+        const int64_t thickestWallMm = thickestWall != nullptr ? thickestWall->thicknessMm : 0;
+        if (thickness.thicknessMm <= 0 || thickness.thicknessMm > thickestWallMm) {
+            addError("ConstructionOpenings",
+                     "Opening thickness '" + thickness.name +
+                         "' thicknessMeters must be above 0 and at most the thickest wall preset (" +
+                         std::to_string(thickestWall != nullptr ? thickestWall->thicknessMeters : 0.0F) + "), got " +
+                         std::to_string(thickness.thicknessMeters),
+                     "An opening is never thicker than its wall");
+            valid = false;
+        }
+        if (index > 0 && thickness.thicknessMm <= openingThicknesses[index - 1].thicknessMm) {
+            addError("ConstructionOpenings",
+                     "Opening thickness '" + thickness.name + "' thicknessMeters must be above the preset before it ('" +
+                         openingThicknesses[index - 1].name + "', " +
+                         std::to_string(openingThicknesses[index - 1].thicknessMeters) + "), got " +
+                         std::to_string(thickness.thicknessMeters),
+                     "List the <Thickness> presets thinnest first");
+            valid = false;
+        }
+    }
+    if ((!openingThicknesses.empty() || !reg.defaultOpeningThickness().empty()) &&
+        reg.getOpeningThickness(reg.defaultOpeningThickness()) == nullptr) {
+        addError("ConstructionOpenings",
+                 "Opening defaultThickness '" + reg.defaultOpeningThickness() + "' names no <Thickness> preset",
+                 "Set <Opening defaultThickness> to the name of one of its <Thickness> presets");
+        valid = false;
+    }
+
     // Snapping must be loaded with positive radii.
     if (!reg.snappingLoaded()) {
         addError("ConstructionSnapping",
