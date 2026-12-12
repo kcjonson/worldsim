@@ -291,14 +291,16 @@ eventValue(time) = sin(elevation(time)) - sin(thresholdElevation(time))  the dis
 step = min(solarDaySeconds, orbitalPeriod) / 96                          orbitalPeriod / 96 when solarDaysPerOrbit == 0
 solarRate = 2 pi solarDaysPerOrbit / orbitalPeriod                       only when solarDaysPerOrbit != 0
 samples: every step across the window, plus every true noon and true midnight at the place inside it
-true noon:     start at the mean noon (meanHourAngle 0, exact from the mean rate), then 3 secant steps
-               time -= wrap(hourAngle(time)) / solarRate
-true midnight: the same from the mean midnight, with wrap(hourAngle(time) - pi)
+true noon:     bisect on sign(solarRate) * wrap(hourAngle(time)) over
+               meanNoon -+ bracketHalfWidth / |solarRate|, 50 steps
+true midnight: the same round the mean midnight, on wrap(hourAngle(time) - pi)
+bracketHalfWidth = min(maxEquationOfTime + 0.1, 0.9 pi)                 radians of hour angle
+maxEquationOfTime = the largest |equationOfTime| over 360 even orbit fractions, from derivePlanetOrbit
 ```
 
 The samples are taken in time order; a sunrise is a pair of neighbours where `eventValue` goes from below zero to zero or above, a sunset the reverse, and each bracketed crossing is refined by 50 bisection steps, which puts it within a microsecond on any planet in range. Counts are fixed by the window, so the answer is deterministic.
 
-The noons and midnights are there because they are the day's elevation extremes: with the declination barely moving over a day, a day with any sunlight is above the threshold at its true noon and below it at the midnights either side, so every sunrise and sunset pair is bracketed, even a polar-edge day or night shorter than one step (a step is 15 minutes on Earth). There is no cap on the sample count; the cost is 96 samples per solar day or year in the window plus two per solar day, and 50 per event found, so a caller asking across a long window pays for it (`startClock` asks across one solar day). The secant steps converge where the equation of time changes slower than half the solar rate, which holds on every planet where `dailyMeanIsLocal`; on a slow rotator whose libration is as fast as its day it may not, and there the finest event the routine is sure to resolve is one step long.
+The noons and midnights are there because they are the day's elevation extremes: with the declination barely moving over a day, a day with any sunlight is above the threshold at its true noon and below it at the midnights either side, so every sunrise and sunset pair is bracketed, even a polar-edge day or night shorter than one step (a step is 15 minutes on Earth). There is no cap on the sample count; the cost is 96 samples per solar day or year in the window plus two per solar day, and 50 per event found, so a caller asking across a long window pays for it (`startClock` asks across one solar day). The mean noon and midnight are exact from the mean rate, and the true ones lie within the largest equation of time of them, so the bracket holds the root; the 0.1 rad margin covers the equation of time changing while the hour angle sweeps the bracket, and the cap below pi keeps the wrap's jump at +-pi out of it. Bisection's 50 steps are fixed, so the answer is deterministic. Where the two ends of the bracket have the same sign (a planet tilted near 90 deg, whose equation of time swings by most of a turn within a day), no noon or midnight sample is added for that day, and there the finest event the routine is sure to resolve is one step long.
 
 ## 7. Sunlight at the top of the atmosphere
 
@@ -393,6 +395,7 @@ struct PlanetOrbit {
     double solarDaysPerOrbit{};                 // signed; 0 means the sun stands still
     double siderealDaySeconds{};                // +infinity when siderealRotationsPerOrbit == 0; display only
     double solarDaySeconds{};                   // +infinity when solarDaysPerOrbit == 0; display only
+    double maxEquationOfTimeRadians{};          // largest |equation of time| over the year; brackets true noon
     double tidalSettlingTimeYears{};            // how long the tides need; settled when <= planetAge
     bool dailyMeanIsLocal{};                    // section 7
     bool hasSeasons{};                          // some place's swing reaches kSeasonSwingThreshold
@@ -613,8 +616,8 @@ Test expectations for the implementation. Angle tolerances are bounded by `det_m
 | Daily mean against the integral | eccentricity 0, 0.3, 0.6, 0.9, each at perihelionSolarDaysPerYear exactly 30; tilt 23.44, latitude 40, longitudes every 30 deg, orbit fractions 0, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 0.9, 0.95, 0.98 | `dailyMeanIsLocal` true; mean of `insolation` over one solar day centred on the instant (2000 trapezoid steps) differs from `dailyMeanInsolation` by at most 0.025 times the current flux |
 | Season signal, full arc | any planet, arcHalfWidth pi | `seasonSignal` equals `dailyMeanInsolation` (+-1e-9 relative) at every latitude, polar day and night included |
 | Season profile cost | eccentricity 0.95 with 1308 solar days per orbit; a settled 3:2 planet; solarDaysPerOrbit 0.37 | profiles built by the full-day, resonant and third ways, with 65,160, 1,918,080 and 1,668,096 signal evaluations |
-| Sun events | Earth-like planet, latitude 66.4, the days round the solstice when the sun just grazes the horizon | every sunrise and sunset is found, each sunrise paired with the sunset after it, even where the day is shorter than one step |
-| Morning start | solar day 10 h, polar night at the landing | clockSecondsAtStart 9000 (a quarter of the day), before noon |
+| Sun events | Earth-like planet, eccentricity 0; latitude 66.82 at the winter solstice (a day of about 11.4 min); latitude 66.29 at the summer solstice (a night of about 8 min) | both the short day's sunrise and sunset and the short night's sunset and sunrise are found, though each is shorter than one 15-minute step |
+| Morning start | solar day 10 h, polar night at the landing | clockSecondsAtStart 9000 s (+-1e-3 s), a quarter of the day, before noon |
 | Clock rollover | solar day 86400 s, clockSecondsAtStart 0 | at 86399.9 s: Day 1, 86399.9 s; at 86400 s: Day 2, 0 s |
 | Backward sun | tilt 0, 0.5 rotations per orbit (solarDaysPerOrbit -0.5) | solar day two years; the day number rolls over every two years; localMeanTimeFraction increases with time |
 | Landing snap | Earth-like planet, slider 0.25, landing at latitude 40 | the start is within half a solar day of the slider; the sun's elevation there equals the disk-top threshold within 1e-6 rad and is rising |
