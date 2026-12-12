@@ -300,13 +300,13 @@ namespace worldview {
 
 		/// Section 7.5: a region's line walls. Each is a band along its centreline at the region's lift, as wide as
 		/// lineWidthMm, in its material's colour lineOutlineMix of the way to the outline colour, its two long edges
-		/// feathered. Where two of the region's lines meet with no other wall, as wide and of one colour, they are one
-		/// stroke, mitred at the point as a stroke is. Every other end is cut square. An end no other wall reaches is
-		/// the wall's end. An end at a junction a standing wall is drawn with stops where the wall's own band does,
-		/// against that wall. At any other shared end the band runs on past the point as far as the walls it meets reach
-		/// across it (their half widths, by the sine of the angle between), so a junction a standing wall ends at is
-		/// covered. A built opening is a break in the band, filled by a band as wide in the door's colour or the
-		/// glass's; one not built draws nothing.
+		/// feathered. Where two of the region's lines meet with no other wall, as wide and of one colour and at a
+		/// corner the mitre limit allows, they are one stroke, mitred at the point as a stroke is. Every other end is
+		/// cut square. An end no other wall reaches is the wall's end. An end at a junction a standing wall is drawn
+		/// with stops where the wall's own band does, against that wall. At any other shared end the band runs on past
+		/// the point as far as the walls it meets reach across it (their half widths, by the sine of the angle
+		/// between), so a junction a standing wall ends at is covered. A built opening is a break in the band, filled
+		/// by a band as wide in the door's colour or the glass's; one not built draws nothing.
 		void drawLines(const WallBuild& build, const WallForms& forms, std::size_t regionIndex, WorkMesh& out) {
 			static constexpr std::size_t		kNone = std::numeric_limits<std::size_t>::max();
 			const construction::WallGraphShape& shape = build.shape;
@@ -320,8 +320,15 @@ namespace worldview {
 				  return onScreen(start + run * (along / glm::length(run)), shape.origin, liftMeters);
 			};
 
+			// A wall's unit direction away from the end of it at `point`.
+			const auto awayFrom = [&](std::size_t member, Vec2i64 point) {
+				const geometry::WallSegment& wall = shape.geometrySegments[member];
+				return glm::normalize(toDouble(wall.a == point ? wall.b : wall.a) - toDouble(point));
+			};
 			// The line `member` is mitred to at `point`: the one other wall there, a line of this region as wide and of
-			// the same colour.
+			// the same colour, at a corner the mitre limit allows (1 / sin(corner / 2) offsets at the most). Past the
+			// limit a stroke pulls its corner vertices in and its bands narrow all the way to them, so a sharper corner
+			// is cut square as an unlike pair is.
 			const auto mitredTo = [&](std::size_t member, Vec2i64 point) {
 				const std::vector<std::size_t> meeting = forms.meetingAt(point);
 				if (meeting.size() != 2) {
@@ -333,7 +340,9 @@ namespace worldview {
 				const bool			alike = forms.line[other] != 0 && forms.region[other] == regionIndex &&
 								   lineWidthMm(build, other) == lineWidthMm(build, member) && own.r == its.r && own.g == its.g &&
 								   own.b == its.b && own.a == its.a;
-				return alike ? other : kNone;
+				static constexpr double kLimit = assets::kFeatherMitreLimit;
+				const bool withinLimit = (1.0 - glm::dot(awayFrom(member, point), awayFrom(other, point))) * kLimit * kLimit >= 2.0;
+				return alike && withinLimit ? other : kNone;
 			};
 
 			// A stretch of a line wall in its own colour, from an end or a break to the next.

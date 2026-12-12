@@ -22,7 +22,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/foundation?pts=14,0;22,0;22,6;14,6&mat
 
 Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, and for steps 19 to 23 also the
 closest zoom, `zoom=20`, `zoom=1.5`, and the farthest, `zoom=0.25`; screenshots from `/api/ui/screenshot`.
-Steps 24 to 31 look at the floor, which the room's walls and step 15 to 17's boxes stand on; trees
+Steps 24 to 42 look at the floor, which the room's walls and step 15 to 17's boxes stand on; trees
 stand over parts of it.
 
 ---

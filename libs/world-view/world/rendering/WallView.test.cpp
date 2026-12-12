@@ -618,12 +618,42 @@ namespace {
 		EXPECT_EQ(piecesIn(lowLine, wallColor), 1U);
 		EXPECT_NEAR(reachOf(lowLine, line).minX, 0.15F, 0.0005F);
 		EXPECT_LT(drawnFromTo(lowLine, line).second, drawnFromTo(lowLine, wallColor).first);
+
+		// One standing wall taller than the line it meets has their corner: the line, half raised, starts at the Heavy
+		// wall's south edge, 0.15 m from the point.
+		world = construction::ConstructionWorld();
+		wall({0, 0}, {3000, 0}, "Heavy");
+		heightStepsOf = {{wall({0, 0}, {0, 2500}, "Light"), 1}};
+		const worldview::WallView tallCorner = view();
+		ASSERT_TRUE(tallCorner.error.empty()) << tallCorner.error;
+		EXPECT_NEAR(reachOf(tallCorner, line).minY, 0.15F - 0.1F, 0.0005F);
+		EXPECT_LT(boxOf(tallCorner, wallColor).minX, 0.0F);
+
+		// Blueprint walls do not stand: a built line that ends on two of them has the junction, and runs on across it
+		// by their half width, 0.15 m. The view draws nothing of the blueprints.
+		world = construction::ConstructionWorld();
+		heightStepsOf.clear();
+		fullHeightSteps = 1;
+		wall({-3000, 0}, {0, 0}, "Heavy", FoundationState::Blueprint);
+		wall({0, 0}, {3000, 0}, "Heavy", FoundationState::Blueprint);
+		wall({0, 0}, {0, 2500}, "Light");
+		const worldview::WallView onBlueprints = view();
+		ASSERT_TRUE(onBlueprints.error.empty()) << onBlueprints.error;
+		EXPECT_NEAR(reachOf(onBlueprints, line).minY, -0.15F - 0.2F, 0.0005F);
+		EXPECT_TRUE(boxOf(onBlueprints, wallColor).empty());
 	}
 
 	// Section 7.5's line ends, at 8 px a metre, where a Light wall is a line 0.15 m wide with a feather of 0.125 m.
 	// - Three lines round a triangle with a corner of 30 degrees are one closed stroke. Its ramp's outer line, 0.1375 m
 	//   from each centreline, reaches the mitre of that corner, 0.1375 / tan(15 degrees) past the point along the wall,
 	//   where square ends run on by the sine would stop 0.0375 m past it.
+	// - A ring of four lines with a built door in one is one open stroke from one side of the door round to the other,
+	//   square at the door, with the door's band between.
+	// - A corner sharper than the mitre limit allows (under 29 degrees; here 10) is not mitred: a stroke's corner
+	//   vertices would be pulled in to the limit and its bands narrow all the way to them. Each line is cut square,
+	//   run on by the sine.
+	// - A Light line and a Standard one, 0.2 m wide, at a corner are two bands with square ends, each run on by the
+	//   other's half width.
 	// - Three lines at one point are three bands with square ends. Each of the two in line runs on by the stem's half
 	//   width, 0.075 m, and the stem by theirs, to their far edge.
 	TEST_F(WallViewTest, LinesMitreWhereTwoMeetAndRunOnWhereMoreDo) {
@@ -645,6 +675,54 @@ namespace {
 		EXPECT_NEAR(triangleReach.minX, -kRampOffset / std::tan(halfCorner), 0.001F);
 		EXPECT_NEAR(triangleReach.minY, -kRampOffset - 0.2F, 0.0005F);
 		EXPECT_NEAR(triangleReach.maxX, 3.0F + kRampOffset, 0.0005F);
+
+		world = construction::ConstructionWorld();
+		const SegmentId north = wall({0, 0}, {4000, 0}, "Light");
+		wall({4000, 0}, {4000, 3000}, "Light");
+		wall({4000, 3000}, {0, 3000}, "Light");
+		wall({0, 3000}, {0, 0}, "Light");
+		const construction::OpeningId door = world.addOpening(north, 0.5F, "Door", "Wood");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		ASSERT_TRUE(world.setOpeningState(door, FoundationState::Built));
+		const worldview::WallView room = view();
+		ASSERT_TRUE(room.error.empty()) << room.error;
+		EXPECT_EQ(piecesIn(room, line), 1U);
+		EXPECT_TRUE(reachOf(room, line, 1.56F, 2.44F).empty());
+		for (const float doorEdge : {1.55F, 2.45F}) {
+			const Box end = reachOf(room, line, doorEdge - 0.01F, doorEdge + 0.01F);
+			ASSERT_FALSE(end.empty());
+			EXPECT_NEAR(end.minX, doorEdge, 0.0005F);
+			EXPECT_NEAR(end.maxX, doorEdge, 0.0005F);
+			EXPECT_NEAR(end.maxY - end.minY, 2.0F * kRampOffset, 0.0005F);
+		}
+		const Box doorBand = reachOf(room, openingColor);
+		EXPECT_NEAR(doorBand.minX, 1.55F, 0.0005F);
+		EXPECT_NEAR(doorBand.maxX, 2.45F, 0.0005F);
+
+		world = construction::ConstructionWorld();
+		wall({0, 0}, {4000, 0}, "Light");
+		wall({0, 0}, {3939, 695}, "Light");
+		const worldview::WallView sharp = view();
+		ASSERT_TRUE(sharp.error.empty()) << sharp.error;
+		EXPECT_EQ(piecesIn(sharp, line), 2U);
+		const float sharpCorner = std::atan2(695.0F, 3939.0F);
+		EXPECT_NEAR(
+			reachOf(sharp, line).minX, -0.075F * std::sin(sharpCorner) * std::cos(sharpCorner) - kRampOffset * std::sin(sharpCorner), 0.001F
+		);
+		const Box sharpEnd = reachOf(sharp, line, 3.99F, 4.01F);
+		EXPECT_NEAR(sharpEnd.maxY - sharpEnd.minY, 2.0F * kRampOffset, 0.0005F);
+
+		world = construction::ConstructionWorld();
+		wall({0, 0}, {3000, 0}, "Light");
+		wall({0, 0}, {0, 2500});
+		const worldview::WallView unlike = view();
+		ASSERT_TRUE(unlike.error.empty()) << unlike.error;
+		EXPECT_EQ(piecesIn(unlike, line), 2U);
+		const Box lightEnd = reachOf(unlike, line, -0.11F, -0.09F);
+		ASSERT_FALSE(lightEnd.empty());
+		EXPECT_NEAR(lightEnd.minX, -0.1F, 0.0005F);
+		EXPECT_NEAR(lightEnd.maxY - lightEnd.minY, 2.0F * kRampOffset, 0.0005F);
+		EXPECT_NEAR(reachOf(unlike, line, 0.16F, 0.165F).minY, -0.075F - 0.2F, 0.0005F);
 
 		world = construction::ConstructionWorld();
 		wall({-3000, 0}, {0, 0}, "Light");
