@@ -1,12 +1,14 @@
 # Scenario 32: Low mood
 
 **Status:** ready  
-**Last verified:** 2026-12-12: steps 3 to 9 and 15 to 19, 21, and 22 in one game by dev verbs, read from screenshots at 100% and 120%; steps 1, 2, 10 to 14 in the game before (the toast press with a second colonist)
+**Last verified:** 2026-12-12: steps 1 to 9 and 23 to 49 by dev verbs and screenshots at 100% and 120%; steps 10 to 22 in the game before
 
 A colonist whose mood falls far enough is named in a warning toast, once a drop: hovering at the band's edge tells
 the player nothing more for six game hours, though a fall to a worse band does. A low colonist's info panel names
-what pulls his mood down under its band. No low-mood behavior ships, so the dev verb that starts one says so.
-Specs: [Mood](../../design/game-systems/colonists/mood.md) (Where it shows in the UI, Toasts and alerts) and
+what pulls his mood down under its band. Below his roll line he has episodes: the quiet ones hold it together, dawdle,
+wander off alone, sleep in, or go wherever, each with a "Low mood" badge on his card, an orange marker over his head,
+and a Log entry with what set it off, and none with a toast. Specs: [Mood](../../design/game-systems/colonists/mood.md)
+(Behaviors, Where it shows in the UI, Toasts and alerts) and
 [Behavior data migration](../../technical/behavior-data-migration.md) (ticket 43, stage 3 design).
 
 ---
@@ -17,14 +19,16 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` 
 127.0.0.1:8081 (in a worktree, your own `--http-port`; `<PORT>` below). `ID` is Bob's id from
 `/api/state?what=colonists`. A mood is lowered with thoughts, never by emptying needs: a critical need would end
 any episode. Some thoughts weigh differently with a colonist's attributes (`accident_in_public` is -8, not -20, at
-Sanity 15 and up), so step 3 sets the ones they read to the middle.
+Sanity 15 and up), so step 3 sets the ones they read to the middle. Once Bob is under his roll line he may have
+episodes of his own between steps; that is the game, and `what=colonists` shows the one he is in.
 
 ---
 
 ## Steps
 
-1. `/api/dev/episode?colonist=ID&behavior=human/vent`: a 400, `{"error":"episode: no low-mood behavior is loaded"}`.
-2. `/api/state?what=colonists`: Bob has `"episode":null` and `"affinities":[]`.
+1. `/api/dev/episode?colonist=ID&behavior=human/vent`: a 400, `episode: "human/vent" is no low-mood behavior #ID has`.
+2. `/api/state?what=colonists`: Bob has `"episode":null`, and `affinities` lists `human/hold_it_together`,
+   `human/dawdle`, `human/wander_off`, `human/oversleep`, and `human/go_anywhere`.
 3. `/api/dev/attribute?colonist=ID&attribute=sanity&value=10`, and the same for `social_need` and `kindness`.
 4. Select Bob: his mood bar reads "100% Content" (or a little under) and there is no "Mood cause" line.
 5. `/api/dev/thought?colonist=ID&type=bottled_up` 30 times.
@@ -46,3 +50,35 @@ Sanity 15 and up), so step 3 sets the ones they read to the middle.
 20. Give Mara `bottled_up` 30 times and skip 10 game hours: she is below Content, and her panel reads "Mood cause: Bottled up".
 21. `/api/ui/lint` with a panel open: `"count":0`.
 22. Escape, Settings, Interface size 120%, Back, Escape; select Bob: the cause line fits, and `/api/ui/lint` is `"count":0`.
+
+### The quiet episodes
+
+Interface size back to 100%. `MARA` is Mara's id; `<x,y>` is where Bob stands. Wait out any episode he is in first.
+
+23. Spawn a Crafting Area near Bob (`/api/dev/spawn?def=CraftingArea&at=<x+4>,<y>&n=1&scatter=0`; another spot if refused).
+24. Spawn Woody Bushes, Reeds, and Small Stones near him as scenario 01 does.
+25. `/api/dev/craft?recipe=Recipe_AxePrimitive&n=1&at=<station>`: Bob cuts and carries for it, then crafts, his card reading the work.
+26. While he works, `/api/dev/episode?colonist=ID&behavior=human/hold_it_together`: `what=colonists` shows the same chain, step, and action as before, `"episode":null`; no badge, no marker.
+27. His Log (All): a "Kept it together. Resigned. Mood cause: Bottled up" block; his Needs breakdown's "Bottled up" count is one higher.
+28. `/api/dev/need?colonist=MARA&need=energy&value=25`: Mara lies down to sleep.
+29. `/api/dev/episode?colonist=MARA&behavior=human/hold_it_together`: she sleeps on, her card reading her sleep.
+30. `/api/dev/episode?colonist=MARA&behavior=human/dawdle`: a 400, `episode: #MARA is asleep, and "human/dawdle" would wake him`.
+31. `/api/dev/episode?colonist=ID&behavior=human/dawdle`: Bob stops where he is; no toast.
+32. His card reads "Dawdling" on an empty track with a "LOW MOOD" badge beside his name; a small orange marker stands over his head.
+33. His panel's task line reads "Dawdling" with no percent and an empty bar.
+34. His Log: a "Dragged my feet. Bored. Mood cause: Bottled up" block, with one of its lines under it.
+35. Press Draft on his panel (it takes direct control): a toast, "Bob" over "Needs a moment before taking orders"; he is not taken over.
+36. `/api/dev/order?colonist=ID&order=relieve_here`: a 400, `order: #ID is in an episode`.
+37. `/api/ui/lint` with his card showing the badge: `"count":0`.
+38. Escape, Settings, Interface size 120%, Back, Escape; `/api/ui/lint`: `"count":0`; then back to 100% the same way.
+39. Give him `ate_good_meal`, `talked_with_friend`, and `slept_in_bed` (step 15), then `/api/dev/time?skip=30m` at a time: the episode ends as his mood reaches his roll line (45 at Sanity 10, 35 at Sanity 20), the badge and the marker gone.
+40. `/api/dev/episode?colonist=ID&behavior=human/wander_off`: his card reads "Wandering off alone" with the badge; he walks 15 to 30 m off, the marker over him, and stands there.
+41. Once he stands there, `/api/dev/time?skip=3h`: the episode is over, the badge and marker gone; his Log has "Walked it off. Relieved. +3 mood, 6 hours" after a "Wandered off alone" block.
+42. `/api/dev/episode?colonist=ID&behavior=human/oversleep`: his card reads "Sleeping in" with the badge; he lies down where he is, or walks to a bed he knows within 50 m.
+43. `/api/dev/time?speed=3`, and watch `what=colonists`: rested, he only lies in, and his `"episode"` turns null after about 4 game hours; tired (energy 50 first), he sleeps until his energy is full, then lies in 4 h more.
+44. `/api/dev/time?speed=1`: his Log has "Slept it off" after a "Stayed in bed" block.
+45. `/api/dev/need?colonist=ID&need=bladder&value=50`.
+46. `/api/dev/episode?colonist=ID&behavior=human/go_anywhere`: his card reads "Going wherever"; he relieves himself where he stands for 5 game minutes (5 s at speed 1), and a bio pile is left there; the episode ends with the act; his Log has a "Went wherever" block.
+47. Where a tree's canopy covers Bob during an episode, the marker still shows over his head, above the canopy.
+48. Spawn Rin beside Bob (`/api/dev/colonist?at=<x+2>,<y>&name=Rin`), who stays Content.
+49. Lower Bob's mood under 30 (steps 5 and 6, then a skip) and set `/api/dev/time?speed=3`: within a few real minutes `what=colonists` shows an episode Bob rolled himself (at mood 20 the roll's chance is about 12% a game hour), its label on his card with the badge, while Rin's `episode` stays null; set `speed=1`.

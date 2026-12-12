@@ -94,7 +94,7 @@ namespace ecs::test {
 				ActionSystem& actions = world.registerSystem<ActionSystem>(ecs::testing::shippedActions(), seed);
 				world.registerSystem<ThoughtSourceSystem>(rules.types, seed).listenTo(actions, *vision);
 				shippedChains = ecs::testing::WiredChains::of(
-					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);
 				for (const std::string& error : shippedChains.errors) {
 					ADD_FAILURE() << error;

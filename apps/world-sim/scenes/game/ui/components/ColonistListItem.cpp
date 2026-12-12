@@ -17,6 +17,10 @@ namespace world_sim {
 		constexpr float kAvatar = 30.0F;
 		constexpr float kPad = 8.0F;
 		constexpr float kEdge = 2.0F;
+		// The name row is always as tall as the episode badge, so the badge coming and going moves nothing on the card;
+		// the info column holds that row and the activity meter under it.
+		constexpr float kTopRowHeight = 20.0F;
+		constexpr float kInfoHeight = 35.0F;
 
 		std::string firstNameOf(const std::string& full) {
 			const std::size_t space = full.find(' ');
@@ -54,7 +58,7 @@ namespace world_sim {
 		});
 		avatar = addChild<theme::Avatar>({.size = {kAvatar, kAvatar}, .seed = data.name});
 		sitka::Ref<sitka::Component> info = addChild<sitka::Component>({
-			.size = {sitka::kAuto, kAvatar},
+			.size = {sitka::kAuto, kInfoHeight},
 			.layout = {
 				.display = sitka::Display::Flex,
 				.flexDirection = sitka::FlexDirection::Column,
@@ -62,15 +66,19 @@ namespace world_sim {
 				.flexGrow = 1.0F
 			},
 		});
-		sitka::Ref<sitka::Component> top = info.addChild<sitka::Component>(
-			{.layout = {.display = sitka::Display::Flex, .alignItems = sitka::AlignItems::Start, .flexShrink = 0.0F}}
-		);
+		sitka::Ref<sitka::Component> top = info.addChild<sitka::Component>({
+			.size = {sitka::kAuto, kTopRowHeight},
+			.layout =
+				{.display = sitka::Display::Flex, .gap = theme.get(tokens::spacing::space1), .alignItems = sitka::AlignItems::Center, .flexShrink = 0.0F},
+		});
 		name = top.addChild<sitka::Text>(
 			{.layout = {.flexGrow = 1.0F},
 			 .style = world_sim::text(
 				 theme, {.family = sitka::tokens::font::family::display, .size = tokens::fontSize::fsSm, .color = tokens::color::textBright}
 			 )}
 		);
+		// Orange, the kit's warning: every shipped episode is a mood the player should see, none of them a danger.
+		episode = top.addChild<sitka::Badge>({.visible = false, .label = kEpisodeBadge, .tone = sitka::Tone::Warning});
 		mood = top.addChild<sitka::Text>(
 			{.style = world_sim::text(
 				 theme, {.family = sitka::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = tokens::color::text}
@@ -117,6 +125,7 @@ namespace world_sim {
 		avatar.get()->setMood(moodRatio);
 		avatar.get()->setSelected(selected);
 		name.get()->setText(firstNameOf(data.name));
+		episode.get()->setVisible(data.inEpisode);
 		sitka::Style moodStyle = mood.get()->getDeclaredStyle();
 		moodStyle.color = sitka::toneColors(theme, sitka::Tone::Auto, moodRatio).color;
 		mood.get()->setStyle(moodStyle);

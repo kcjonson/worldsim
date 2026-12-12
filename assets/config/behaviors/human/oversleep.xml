@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/oversleep. See /docs/design/game-systems/colonists/mood.md (Withdrawal). He goes to his bed or lies where he
+     is, sleeps the night's sleep, then lies in. -->
+<behavior id="oversleep" label="Sleeping in">
+  <!-- Ramp 40 / 30, base 8, cooldown 1 day. -->
+  <lowMood rampStart="40" rampFull="30" base="8" cooldownHours="24" announce="stayed_in_bed" tendency="Sleeps in" toast="none">
+    <!-- A sleep spot. -->
+    <target query="sleep_spot"/>
+    <!-- Low energy x2. -->
+    <weight when="need(energy) &lt; 30" multiply="2"/>
+    <!-- Night x1.5. -->
+    <weight when="is_night" multiply="1.5"/>
+    <!-- Exhausted is the mood cause x2. -->
+    <weight when="mood_cause is energy" multiply="2"/>
+    <effect chain="oversleep"/>
+    <!-- Duration: 4 h past rested, which is its chain: sleep until rested, then the lie-in. -->
+    <ends after="task"/>
+    <relief amount="small" thought="slept_it_off"/>
+  </lowMood>
+
+  <!-- A rested colonist only lies in. The bed is his through both steps, so nobody takes it while he lies in. -->
+  <chain id="oversleep">
+    <go to="target"/>
+    <do action="sleep_until_rested" claims="use" when="need(energy) &lt; 100"><ends on="target_gone"/></do>
+    <do action="lie_in" claims="use"><ends on="target_gone"/></do>
+  </chain>
+
+  <!-- The place he would sleep, drawn: a bed before the ground, a better bed before a nearer one. A drawn target is
+       bounded; a bed beyond 50 m is farther than he takes a mood, and he lies where he is. -->
+  <query id="sleep_spot" pick="weighted">
+    <from capability="sleepable"/>
+    <from place="here"/>
+    <exclude fact="distance" above="50"/>
+    <prefer fact="is_place"/>
+    <weigh fact="sleep_quality" by="100"/>
+    <weigh fact="distance" by="-1"/>
+  </query>
+
+  <!-- Sleep at the night's rate (human/sleep: 100 energy in 8 h, by the bed's quality) until rested. -->
+  <action id="sleep_until_rested" label="Sleep" hands="any" interruptable="true" asleep="true">
+    <restore need="energy" amount="12.5" seconds="60" upTo="100" scaleBy="sleep_quality"/>
+  </action>
+  <action id="lie_in" label="Lie in" seconds="240" hands="any" interruptable="true" asleep="true"/>
+</behavior>

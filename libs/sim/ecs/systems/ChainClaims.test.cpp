@@ -375,7 +375,7 @@ namespace ecs::test {
 		void makeHuman(EntityID colonist) {
 			if (shippedChains.evaluator == nullptr) {
 				shippedChains = ecs::testing::WiredChains::of(
-					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);
 				ASSERT_TRUE(shippedChains.errors.empty()) << ::testing::PrintToString(shippedChains.errors);
 				ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);

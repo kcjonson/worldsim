@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/dawdle. See /docs/design/game-systems/colonists/mood.md (Withdrawal). He stops beside his work and stands. -->
+<behavior id="dawdle" label="Dawdling">
+  <!-- Ramp 40 / 30, base 10, cooldown 12 h. -->
+  <lowMood rampStart="40" rampFull="30" base="10" cooldownHours="12" announce="dawdled" tendency="Drags their feet" toast="none">
+    <!-- Has a work task. -->
+    <requires when="current_task(work)"/>
+    <!-- Overworked x2: reads hours worked, which workload answers. -->
+    <weight when="hours_worked(24) > 10" multiply="2"/>
+    <!-- No recreation x2. -->
+    <weight when="need(recreation) &lt; 30" multiply="2"/>
+    <effect chain="dawdle"/>
+    <ends after="task"/>
+    <!-- Duration: 6 h. -->
+    <ends hours="6"/>
+    <!-- Ends when mood is back up to his roll line. Never true at a roll's pick: he rolls only under it. -->
+    <ends when="mood >= roll_line"/>
+    <relief amount="none"/>
+    <!-- Low Work Ethic raises it. -->
+    <affinity attribute="work_ethic" from="10" to="0" add="0.5"/>
+  </lowMood>
+
+  <chain id="dawdle">
+    <do action="dawdle"/>
+  </chain>
+
+  <action id="dawdle" label="Dawdle" seconds="360" hands="any" interruptable="true"/>
+</behavior>
