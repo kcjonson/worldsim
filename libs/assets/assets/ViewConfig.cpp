@@ -122,6 +122,7 @@ namespace assets {
 		walls.faceMinimumPixels = attribute("walls", "faceMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.capMinimumPixels = attribute("walls", "capMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.strokeMinimumPixels = attribute("walls", "strokeMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
+		walls.notchMinimumPixels = attribute("walls", "notchMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.lineOutlineMix = attribute("walls", "lineOutlineMix", 0.0F, true, 1.0F, "from 0 to 1");
 		walls.strokeWallFraction = attribute("walls", "strokeWallFraction", 0.0F, false, 0.5F, "above 0 and at most 0.5");
 		walls.strokeThinBelowPixelsPerMeter = attribute("walls", "strokeThinBelowPixelsPerMeter", 0.0F, true, 1000.0F, "from 0 to 1000");
@@ -171,6 +172,7 @@ namespace assets {
 			 "faceMinimumPixels",
 			 "capMinimumPixels",
 			 "strokeMinimumPixels",
+			 "notchMinimumPixels",
 			 "lineOutlineMix",
 			 "strokeWallFraction",
 			 "strokeThinBelowPixelsPerMeter",
@@ -250,6 +252,7 @@ namespace assets {
 		wall("walls faceMinimumPixels", &WallViewConfig::faceMinimumPixels);
 		wall("walls capMinimumPixels", &WallViewConfig::capMinimumPixels);
 		wall("walls strokeMinimumPixels", &WallViewConfig::strokeMinimumPixels);
+		wall("walls notchMinimumPixels", &WallViewConfig::notchMinimumPixels);
 		wall("walls lineOutlineMix", &WallViewConfig::lineOutlineMix);
 		wall("walls strokeWallFraction", &WallViewConfig::strokeWallFraction);
 		wall("walls strokeThinBelowPixelsPerMeter", &WallViewConfig::strokeThinBelowPixelsPerMeter);

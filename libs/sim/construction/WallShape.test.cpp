@@ -94,6 +94,33 @@ namespace {
 		EXPECT_TRUE(shapes.front().notches.empty());
 	}
 
+	TEST_F(WallShapeTest, NotchCarriesItsOpeningsThicknessAndHeights) {
+		const SegmentId run = wall({0, 0}, {4000, 0}, FoundationState::Built, "Heavy");
+		const OpeningId window = world.addOpening(run, 0.25F, "Window", "Wood", "Thin");
+		const OpeningId door = world.addOpening(run, 0.75F, "Door", "Wood", "Thick");
+		ASSERT_NE(window, kInvalidOpening);
+		ASSERT_NE(door, kInvalidOpening);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+		ASSERT_EQ(shapes.front().notches.size(), 2U);
+		for (const WallNotchSpec& notch : shapes.front().notches) {
+			EXPECT_EQ(notch.wallHalfMm, 150);
+			EXPECT_EQ(notch.openingHalfMm, notch.door ? 60 : 25);
+			EXPECT_EQ(notch.sillMm, notch.door ? 0 : 900);
+			EXPECT_EQ(notch.headMm, 2000);
+		}
+
+		// The view is rebuilt when an opening's thickness changes: the shape's hash follows it.
+		ConstructionWorld other;
+		const SegmentCommitResult result = other.commitSegment({0, 0}, {4000, 0}, "Wood", "Heavy", kInvalidFoundation, other.version());
+		ASSERT_TRUE(result.ok());
+		other.setSegmentState(result.id, FoundationState::Built);
+		ASSERT_NE(other.addOpening(result.id, 0.25F, "Window", "Wood", "Regular"), kInvalidOpening);
+		ASSERT_NE(other.addOpening(result.id, 0.75F, "Door", "Wood", "Thick"), kInvalidOpening);
+		const std::vector<WallGraphShape> otherShapes = wallGraphShapes(other, kTaperFraction);
+		EXPECT_EQ(otherShapes.front().footprintHash, shapes.front().footprintHash);
+		EXPECT_NE(otherShapes.front().shapeHash, shapes.front().shapeHash);
+	}
+
 	TEST_F(WallShapeTest, BuiltGraphIsOneRegion) {
 		wall({0, 0}, {4000, 0}, FoundationState::Built);
 		wall({4000, 0}, {4000, 3000}, FoundationState::Built);

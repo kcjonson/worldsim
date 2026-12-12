@@ -81,10 +81,37 @@ namespace geometry {
 	/// edge dropped, and empty where the inset is 0 at both ends. Counter-clockwise.
 	[[nodiscard]] Ring faceFootprint(const InsetLoop& loop, std::size_t edge);
 
+	/// An opening's notch in a drawn outline (section 5.2): the wall steps in from its face to the opening's own
+	/// thickness over the opening's clear width, on both faces.
+	struct OutlineNotch {
+		std::size_t	 segment = 0; ///< as RegionEdge::index
+		Vec2i64		 from;		  ///< the clear width's ends on the segment's centreline
+		Vec2i64		 to;
+		std::int64_t wallHalfMm = 0;
+		std::int64_t openingHalfMm = 0;
+		/// The outline came cut through over the clear width (wallRegionOutlines' gaps): the two edges across the
+		/// wall there are named its jambs and nothing is inserted.
+		bool through = false;
+	};
+
+	struct NotchedOutline {
+		std::vector<std::vector<RegionEdge>> loops;
+		/// Per notch, whether the outline holds it.
+		std::vector<std::uint8_t> placed;
+	};
+
+	/// The loops with each notch cut into the Wall edges on both faces of its segment: the edge `A -> B` on a
+	/// face's line becomes `A -> s0`, `s0 -> i0` (Jamb), `i0 -> i1` (Leaf), `i1 -> s1` (Jamb), `s1 -> B`,
+	/// the span's ends interpolated along the edge and the inner points `wallHalfMm - openingHalfMm` in from them,
+	/// all rounded. Each Jamb and Leaf edge names its notch by its place in `notches`. A notch 0 deep, one whose
+	/// span no single Wall edge of a face holds, and one that would leave a loop not simple are left out, and the
+	/// loops stay as they were without it.
+	[[nodiscard]] NotchedOutline notchOutline(const std::vector<std::vector<RegionEdge>>& loops, std::span<const OutlineNotch> notches);
+
 	/// The points of a loop of region edges: edge k's start.
 	[[nodiscard]] std::vector<Vec2i64> loopPoints(const std::vector<RegionEdge>& loop);
 
-	/// Each edge's taper (section 5.3): 0 for a seam; for a wall edge, the taper of the band whose face it lies
+	/// Each edge's taper (section 5.3): 0 for a seam and a leaf; its segment's for a jamb; for a wall edge, the taper of the band whose face it lies
 	/// along (on the line of the band ring's face edge within 2 mm), its own segment's first, else of the band whose
 	/// end it lies on, else (a junction's squared tip) the largest of the bands meeting at the junction. A band's end
 	/// at a vertex no other segment reaches, a wall's free end, is 0: a wall tapers across its thickness only.

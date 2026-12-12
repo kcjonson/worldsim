@@ -165,45 +165,62 @@ namespace construction {
 		return range;
 	}
 
-	geometry::Ring openingFootprint(const ConstructionWorld& world, const Opening& opening) {
-		const WallSegment* wall = world.getSegment(opening.segment);
-		if (wall == nullptr) {
-			return {};
-		}
-		const Vertex* v0 = world.getVertex(wall->v0);
-		const Vertex* v1 = world.getVertex(wall->v1);
-		if (v0 == nullptr || v1 == nullptr) {
-			return {};
-		}
-		const auto* type = assets::ConstructionRegistry::Get().getOpeningType(opening.type);
-		if (type == nullptr || type->widthMm <= 0) {
-			return {};
-		}
-		const std::int64_t halfThick = halfThicknessMm(*wall);
-		if (halfThick <= 0) {
-			return {};
-		}
-		const double lengthMm = segmentLengthMm(v0, v1);
-		if (lengthMm <= 0.0) {
-			return {};
+	namespace {
+
+		/// The opening's clear width along its wall, `halfThick` to each side of the centreline.
+		geometry::Ring footprintAcross(const ConstructionWorld& world, const Opening& opening, const WallSegment* wall, std::int64_t halfThick) {
+			if (wall == nullptr) {
+				return {};
+			}
+			const Vertex* v0 = world.getVertex(wall->v0);
+			const Vertex* v1 = world.getVertex(wall->v1);
+			if (v0 == nullptr || v1 == nullptr) {
+				return {};
+			}
+			const auto* type = assets::ConstructionRegistry::Get().getOpeningType(opening.type);
+			if (type == nullptr || type->widthMm <= 0) {
+				return {};
+			}
+			if (halfThick <= 0) {
+				return {};
+			}
+			const double lengthMm = segmentLengthMm(v0, v1);
+			if (lengthMm <= 0.0) {
+				return {};
+			}
+
+			// Clear width maps to a centerline half-extent of (widthMm/2)/L; clamp the
+			// span to [0,1] so an opening near a vertex doesn't run off the segment.
+			const float half = static_cast<float>((static_cast<double>(type->widthMm) * 0.5) / lengthMm);
+			const float t0 = std::clamp(opening.t - half, 0.0F, 1.0F);
+			const float t1 = std::clamp(opening.t + half, 0.0F, 1.0F);
+			auto		lerpMm = [&](float t) -> geometry::Vec2i64 {
+				   const double ax = static_cast<double>(v0->pos.x);
+				   const double ay = static_cast<double>(v0->pos.y);
+				   const double bx = static_cast<double>(v1->pos.x);
+				   const double by = static_cast<double>(v1->pos.y);
+				   return {
+					   static_cast<std::int64_t>(std::llround(ax + (bx - ax) * t)),
+					   static_cast<std::int64_t>(std::llround(ay + (by - ay) * t)),
+				   };
+			};
+			return geometry::band(lerpMm(t0), lerpMm(t1), halfThick);
 		}
 
-		// Clear width maps to a centerline half-extent of (widthMm/2)/L; clamp the
-		// span to [0,1] so an opening near a vertex doesn't run off the segment.
-		const float half = static_cast<float>((static_cast<double>(type->widthMm) * 0.5) / lengthMm);
-		const float t0 = std::clamp(opening.t - half, 0.0F, 1.0F);
-		const float t1 = std::clamp(opening.t + half, 0.0F, 1.0F);
-		auto		lerpMm = [&](float t) -> geometry::Vec2i64 {
-			   const double ax = static_cast<double>(v0->pos.x);
-			   const double ay = static_cast<double>(v0->pos.y);
-			   const double bx = static_cast<double>(v1->pos.x);
-			   const double by = static_cast<double>(v1->pos.y);
-			   return {
-				   static_cast<std::int64_t>(std::llround(ax + (bx - ax) * t)),
-				   static_cast<std::int64_t>(std::llround(ay + (by - ay) * t)),
-			   };
-		};
-		return geometry::band(lerpMm(t0), lerpMm(t1), halfThick);
+	} // namespace
+
+	geometry::Ring openingFootprint(const ConstructionWorld& world, const Opening& opening) {
+		const WallSegment* wall = world.getSegment(opening.segment);
+		return wall == nullptr ? geometry::Ring{} : footprintAcross(world, opening, wall, halfThicknessMm(*wall));
+	}
+
+	std::int64_t openingHalfThicknessMm(const Opening& opening) {
+		const auto* thickness = assets::ConstructionRegistry::Get().getOpeningThickness(opening.thicknessPreset);
+		return thickness == nullptr ? 0 : thickness->halfThicknessMm;
+	}
+
+	geometry::Ring openingLeafFootprint(const ConstructionWorld& world, const Opening& opening) {
+		return footprintAcross(world, opening, world.getSegment(opening.segment), openingHalfThicknessMm(opening));
 	}
 
 	namespace {

@@ -240,6 +240,7 @@ namespace assets {
 				}
 				thickness.thicknessMeters = thicknessNode.child("thicknessMeters").text().as_float(0.0F);
 				thickness.thicknessMm = toMm(thickness.thicknessMeters);
+				thickness.halfThicknessMm = thickness.thicknessMm / 2;
 				openingThicknessList.push_back(std::move(thickness));
 			}
 
@@ -258,6 +259,10 @@ namespace assets {
 				type.transparentToSight = typeNode.child("transparentToSight").text().as_bool(false);
 				type.costItems = typeNode.child("costItems").text().as_float(0.0F);
 				type.workUnits = typeNode.child("workUnits").text().as_float(0.0F);
+				type.sillMeters = typeNode.child("sillMeters").text().as_float(0.0F);
+				type.headMeters = typeNode.child("headMeters").text().as_float(0.0F);
+				type.sillMm = toMm(type.sillMeters);
+				type.headMm = toMm(type.headMeters);
 
 				openingTypeList.push_back(std::move(type));
 			}

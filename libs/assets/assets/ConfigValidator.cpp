@@ -384,6 +384,26 @@ bool ConfigValidator::validateConstruction() {
                      "Set <workUnits> to a positive value");
             valid = false;
         }
+        if (type.sillMeters < 0.0F) {
+            addError("ConstructionOpenings",
+                     "Opening type '" + type.name + "' sillMeters must be 0 or more, got " +
+                         std::to_string(type.sillMeters) + " m",
+                     "Set <sillMeters> to the height the opening starts at (a door's is 0)");
+            valid = false;
+        }
+        if (!(type.headMeters > type.sillMeters)) {
+            addError("ConstructionOpenings",
+                     "Opening type '" + type.name + "' headMeters must be above its sillMeters (" +
+                         std::to_string(type.sillMeters) + " m), got " + std::to_string(type.headMeters) + " m",
+                     "Set <headMeters> to the height the opening ends at (suggested: 2.0)");
+            valid = false;
+        } else if (type.headMeters > c.wallHeightMeters) {
+            addError("ConstructionOpenings",
+                     "Opening type '" + type.name + "' headMeters must be at most wallHeightMeters (" +
+                         std::to_string(c.wallHeightMeters) + " m), got " + std::to_string(type.headMeters) + " m",
+                     "Lower <headMeters> or raise <wallHeightMeters> in constraints.xml");
+            valid = false;
+        }
         // Fit sanity: an opening needs width + 2*margin of wall to honor its end
         // margins. Reject a type only if that exceeds the LONGEST wall a tool could
         // draw -- a wall can't be longer than the largest foundation's diagonal, so

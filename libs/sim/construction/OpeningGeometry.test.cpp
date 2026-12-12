@@ -8,6 +8,8 @@
 #include <core/Vec2i64.h>
 #include <offset/WallOffset.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -309,6 +311,40 @@ TEST_F(OpeningRangeTest, OpeningOnTheRescuedShortWall) {
 	ASSERT_TRUE(narrow->fits());
 	EXPECT_NEAR(narrow->minT, 0.45 + static_cast<double>(drawnV0) / 1000.0, 1e-6);
 	EXPECT_NEAR(narrow->maxT, 0.55 - static_cast<double>(drawnV1) / 1000.0, 1e-6);
+}
+
+// A leaf or glass is as thick as its own preset, centred in its wall, whatever the wall's thickness.
+TEST_F(OpeningRangeTest, LeafFootprintTakesItsOwnThickness) {
+	ConstructionWorld world;
+	const SegmentId	  heavy = addWall(world, {0, 0}, {4000, 0}, "Heavy");
+	const OpeningId	  thin = world.addOpening(heavy, 0.25F, "Window", "Wood", "Thin");
+	const OpeningId	  thick = world.addOpening(heavy, 0.75F, "Door", "Wood", "Thick");
+	ASSERT_NE(thin, kInvalidOpening);
+	ASSERT_NE(thick, kInvalidOpening);
+
+	const auto spanOf = [](const geometry::Ring& ring) {
+		std::int64_t minX = ring.front().x, maxX = ring.front().x, minY = ring.front().y, maxY = ring.front().y;
+		for (const Vec2i64& point : ring) {
+			minX = std::min(minX, point.x);
+			maxX = std::max(maxX, point.x);
+			minY = std::min(minY, point.y);
+			maxY = std::max(maxY, point.y);
+		}
+		return std::array<std::int64_t, 4>{minX, maxX, minY, maxY};
+	};
+	EXPECT_EQ(openingHalfThicknessMm(*world.getOpening(thin)), 25);
+	EXPECT_EQ(openingHalfThicknessMm(*world.getOpening(thick)), 60);
+	// The whole-thickness footprint is the wall's 0.30 m; the leaf's is its own, over the same clear width.
+	EXPECT_EQ(spanOf(openingFootprint(world, *world.getOpening(thin))), (std::array<std::int64_t, 4>{700, 1300, -150, 150}));
+	const geometry::Ring glass = openingLeafFootprint(world, *world.getOpening(thin));
+	ASSERT_EQ(glass.size(), 4U);
+	EXPECT_EQ(spanOf(glass), (std::array<std::int64_t, 4>{700, 1300, -25, 25}));
+	EXPECT_EQ(spanOf(openingLeafFootprint(world, *world.getOpening(thick))), (std::array<std::int64_t, 4>{2550, 3450, -60, 60}));
+
+	Opening unknown = *world.getOpening(thin);
+	unknown.thicknessPreset = "Vault";
+	EXPECT_EQ(openingHalfThicknessMm(unknown), 0);
+	EXPECT_TRUE(openingLeafFootprint(world, unknown).empty());
 }
 
 // The renderer draws a graph the offsetter rejects as bare centerlines, and nav keeps

@@ -4,6 +4,7 @@
 #include "../core/BoxTree.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -638,6 +639,126 @@ namespace geometry {
 		return face;
 	}
 
+	NotchedOutline notchOutline(const std::vector<std::vector<RegionEdge>>& loops, std::span<const OutlineNotch> notches) {
+		NotchedOutline out;
+		out.loops = loops;
+		out.placed.assign(notches.size(), 0);
+
+		for (std::size_t notchIndex = 0; notchIndex < notches.size(); ++notchIndex) {
+			const OutlineNotch& notch = notches[notchIndex];
+			const Point			from = toPoint(notch.from);
+			const Point			to = toPoint(notch.to);
+			const Point			along = unit(minus(to, from));
+			const Point			left{-along.y, along.x};
+			if (along.x == 0.0 && along.y == 0.0) {
+				continue;
+			}
+
+			if (notch.through) {
+				// The two edges across the wall at the span's ends: each has both its points over one end.
+				const auto overEnd = [&](const Vec2i64& point, Point end) {
+					return std::abs(dotOf(minus(toPoint(point), end), along)) <= kOnLineMm;
+				};
+				std::vector<RegionEdge*> jambs;
+				for (std::vector<RegionEdge>& loop : out.loops) {
+					for (RegionEdge& edge : loop) {
+						if (edge.kind == RegionEdgeKind::Wall && edge.index == notch.segment && edge.notch == kNoNotch &&
+							((overEnd(edge.from, from) && overEnd(edge.to, from)) || (overEnd(edge.from, to) && overEnd(edge.to, to)))) {
+							jambs.push_back(&edge);
+						}
+					}
+				}
+				if (jambs.size() == 2) {
+					for (RegionEdge* jamb : jambs) {
+						jamb->kind = RegionEdgeKind::Jamb;
+						jamb->notch = notchIndex;
+					}
+					out.placed[notchIndex] = 1;
+				}
+				continue;
+			}
+
+			const std::int64_t depthMm = notch.wallHalfMm - notch.openingHalfMm;
+			if (depthMm <= 0) {
+				continue;
+			}
+			// On each face, the one Wall edge of the segment on the face's line that holds the whole span.
+			struct Cut {
+				std::size_t				  loop = 0;
+				std::size_t				  edge = 0;
+				std::array<RegionEdge, 5> pieces;
+			};
+			const auto cutOn = [&](double side) -> std::optional<Cut> {
+				const Point	  onFace = plus(from, left, side * static_cast<double>(notch.wallHalfMm));
+				const Vec2i64 faceFrom = rounded(onFace);
+				const Vec2i64 faceTo = rounded(plus(onFace, along, 1000.0));
+				for (std::size_t loop = 0; loop < out.loops.size(); ++loop) {
+					for (std::size_t edgeIndex = 0; edgeIndex < out.loops[loop].size(); ++edgeIndex) {
+						const RegionEdge& edge = out.loops[loop][edgeIndex];
+						if (edge.kind != RegionEdgeKind::Wall || edge.index != notch.segment ||
+							distanceFromLine(faceFrom, faceTo, edge.from) > kOnLineMm || distanceFromLine(faceFrom, faceTo, edge.to) > kOnLineMm) {
+							continue;
+						}
+						const Point	 start = toPoint(edge.from);
+						const Point	 run = minus(toPoint(edge.to), start);
+						const double lengthSquared = dotOf(run, run);
+						if (lengthSquared <= 0.0) {
+							continue;
+						}
+						double first = dotOf(minus(from, start), run) / lengthSquared;
+						double second = dotOf(minus(to, start), run) / lengthSquared;
+						if (first > second) {
+							std::swap(first, second);
+						}
+						const Vec2i64 spanFrom = rounded(plus(start, run, first));
+						const Vec2i64 spanTo = rounded(plus(start, run, second));
+						if (first <= 0.0 || second >= 1.0 || spanFrom == edge.from || spanTo == edge.to || spanFrom == spanTo) {
+							continue;
+						}
+						// Inward is toward the centreline: against the side the face is on.
+						const Vec2i64 innerFrom = rounded(plus(toPoint(spanFrom), left, -side * static_cast<double>(depthMm)));
+						const Vec2i64 innerTo = rounded(plus(toPoint(spanTo), left, -side * static_cast<double>(depthMm)));
+						Cut			  cut{.loop = loop, .edge = edgeIndex, .pieces = {}};
+						cut.pieces[0] = {.from = edge.from, .to = spanFrom, .index = edge.index};
+						cut.pieces[1] = {.from = spanFrom, .to = innerFrom, .index = edge.index, .kind = RegionEdgeKind::Jamb, .notch = notchIndex};
+						cut.pieces[2] = {.from = innerFrom, .to = innerTo, .index = edge.index, .kind = RegionEdgeKind::Leaf, .notch = notchIndex};
+						cut.pieces[3] = {.from = innerTo, .to = spanTo, .index = edge.index, .kind = RegionEdgeKind::Jamb, .notch = notchIndex};
+						cut.pieces[4] = {.from = spanTo, .to = edge.to, .index = edge.index};
+						return cut;
+					}
+				}
+				return std::nullopt;
+			};
+			const std::optional<Cut> oneFace = cutOn(1.0);
+			const std::optional<Cut> otherFace = cutOn(-1.0);
+			if (!oneFace.has_value() || !otherFace.has_value()) {
+				continue;
+			}
+			std::array<Cut, 2> cuts{*oneFace, *otherFace};
+			// The later edge of a loop first, so the earlier cut's place holds.
+			if (cuts[0].loop == cuts[1].loop && cuts[0].edge < cuts[1].edge) {
+				std::swap(cuts[0], cuts[1]);
+			}
+			std::vector<std::vector<RegionEdge>> notched = out.loops;
+			bool								 simple = true;
+			for (const Cut& cut : cuts) {
+				std::vector<RegionEdge>& loop = notched[cut.loop];
+				loop[cut.edge] = cut.pieces[0];
+				loop.insert(loop.begin() + static_cast<std::ptrdiff_t>(cut.edge) + 1, cut.pieces.begin() + 1, cut.pieces.end());
+			}
+			for (std::size_t cut = 0; cut < cuts.size() && simple; ++cut) {
+				if (cut == 0 || cuts[cut].loop != cuts[0].loop) {
+					simple = isSimple(loopPoints(notched[cuts[cut].loop])).pass;
+				}
+			}
+			if (simple) {
+				out.loops = std::move(notched);
+				out.placed[notchIndex] = 1;
+			}
+		}
+		return out;
+	}
+
 	std::vector<Vec2i64> loopPoints(const std::vector<RegionEdge>& loop) {
 		std::vector<Vec2i64> points;
 		points.reserve(loop.size());
@@ -707,8 +828,13 @@ namespace geometry {
 			std::vector<std::int64_t> loopTapers;
 			loopTapers.reserve(loop.size());
 			for (const RegionEdge& edge : loop) {
-				if (edge.kind == RegionEdgeKind::Seam) {
+				if (edge.kind == RegionEdgeKind::Seam || edge.kind == RegionEdgeKind::Leaf) {
 					loopTapers.push_back(0);
+					continue;
+				}
+				if (edge.kind == RegionEdgeKind::Jamb) {
+					// A jamb lies on no band's end: it keeps its wall's taper.
+					loopTapers.push_back(taperMm[edge.index]);
 					continue;
 				}
 				const WallSegment&		 own = segments[edge.index];

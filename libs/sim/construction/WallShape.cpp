@@ -105,12 +105,18 @@ namespace construction {
 						notch.from = along(shape.geometrySegments[member], openings.gaps[index].fromMm);
 						notch.to = along(shape.geometrySegments[member], openings.gaps[index].toMm);
 						notch.wallHalfMm = shape.geometrySegments[member].halfThicknessMm;
+						notch.openingHalfMm = opening != nullptr ? openingHalfThicknessMm(*opening) : 0;
+						notch.sillMm = openings.types[index]->sillMm;
+						notch.headMm = openings.types[index]->headMm;
 						notch.door = openings.types[index]->pathable;
 						notch.built = opening != nullptr && opening->state == FoundationState::Built;
 						shape.notches.push_back(notch);
 						shapeHash = foundation::hashCombine(shapeHash, notch.opening);
 						shapeHash = hashPoint(hashPoint(shapeHash, notch.from), notch.to);
 						shapeHash = foundation::hashCombine(shapeHash, (notch.door ? 2U : 0U) | (notch.built ? 1U : 0U));
+						for (const std::int64_t value : {notch.openingHalfMm, notch.sillMm, notch.headMm}) {
+							shapeHash = foundation::hashCombine(shapeHash, static_cast<std::uint64_t>(value));
+						}
 						if (opening != nullptr) {
 							shapeHash = hashText(hashText(shapeHash, opening->type), opening->material);
 						}

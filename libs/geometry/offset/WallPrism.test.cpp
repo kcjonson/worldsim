@@ -95,6 +95,99 @@ namespace {
 		return prism;
 	}
 
+	// A door or window on segment `segment`, its clear width from `fromMm` to `toMm` along the segment from its
+	// first end.
+	struct TestOpening {
+		std::size_t	 segment = 0;
+		std::int64_t fromMm = 0;
+		std::int64_t toMm = 0;
+		std::int64_t openingHalfMm = 0;
+		bool		 through = false;
+	};
+
+	struct NotchedPrism {
+		Prism					  prism;
+		std::vector<std::uint8_t> placed;
+	};
+
+	// As prismOf, with the openings notched into the outline of the region `regionOf` names 0 (section 5.2): a
+	// through opening is cut out of the bands as a gap and its jambs named.
+	NotchedPrism notchedPrismOf(
+		const std::vector<WallSegment>& segments, const std::vector<TestOpening>& openings, std::vector<std::size_t> regionOf = {}
+	) {
+		NotchedPrism out;
+		Prism&		 prism = out.prism;
+		prism.bands = resolveWallBands(segments, kDefaultMiterLimit);
+		EXPECT_TRUE(bandsAccepted(prism.bands));
+		if (!bandsAccepted(prism.bands)) {
+			return out;
+		}
+		if (regionOf.empty()) {
+			regionOf.assign(segments.size(), 0);
+		}
+		std::vector<std::vector<WallGap>> gaps(segments.size());
+		std::vector<OutlineNotch>		  notches;
+		for (const TestOpening& opening : openings) {
+			const WallSegment& wall = segments[opening.segment];
+			const double	   length = std::hypot(static_cast<double>(wall.b.x - wall.a.x), static_cast<double>(wall.b.y - wall.a.y));
+			const auto		   along = [&](std::int64_t distanceMm) {
+				const double fraction = static_cast<double>(distanceMm) / length;
+				return Vec2i64{
+					std::llround(static_cast<double>(wall.a.x) + static_cast<double>(wall.b.x - wall.a.x) * fraction),
+					std::llround(static_cast<double>(wall.a.y) + static_cast<double>(wall.b.y - wall.a.y) * fraction)
+				};
+			};
+			if (opening.through) {
+				gaps[opening.segment].push_back({opening.fromMm, opening.toMm});
+			}
+			notches.push_back(
+				{.segment = opening.segment,
+				 .from = along(opening.fromMm),
+				 .to = along(opening.toMm),
+				 .wallHalfMm = wall.halfThicknessMm,
+				 .openingHalfMm = opening.openingHalfMm,
+				 .through = opening.through}
+			);
+		}
+		const std::vector<std::uint32_t> rank(segments.size(), 1);
+		const NotchedOutline			 notched =
+			notchOutline(wallRegionOutlines(segments, gaps, prism.bands, regionOf, junctionOwnersByRank(prism.bands, rank)).regions.front(), notches);
+		prism.loops = notched.loops;
+		out.placed = notched.placed;
+		prism.tapers = edgeTapersMm(segments, prism.bands, prism.loops, tapersOf(segments));
+		std::vector<std::vector<Vec2i64>> points;
+		for (std::size_t loop = 0; loop < prism.loops.size(); ++loop) {
+			joinCollinearEdges(prism.loops[loop], prism.tapers[loop]);
+			points.push_back(loopPoints(prism.loops[loop]));
+		}
+		prism.inset = insetOutline(points, prism.tapers);
+		return out;
+	}
+
+	// The loop edges of one kind that name notch `notch`.
+	std::vector<RegionEdge> notchEdges(const Prism& prism, RegionEdgeKind kind, std::size_t notch) {
+		std::vector<RegionEdge> edges;
+		for (const std::vector<RegionEdge>& loop : prism.loops) {
+			for (const RegionEdge& edge : loop) {
+				if (edge.kind == kind && edge.notch == notch) {
+					edges.push_back(edge);
+				}
+			}
+		}
+		return edges;
+	}
+
+	bool loopsHavePoint(const Prism& prism, Point expected, double toleranceMm = 1.5) {
+		for (const InsetLoop& loop : prism.inset.loops) {
+			for (const Vec2i64& point : loop.base) {
+				if (std::hypot(static_cast<double>(point.x) - expected.x, static_cast<double>(point.y) - expected.y) <= toleranceMm) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	bool convex(const Ring& ring) {
 		int sign = 0;
 		for (std::size_t i = 0; i < ring.size(); ++i) {
@@ -701,6 +794,143 @@ TEST(InsetOutline, ChamferBesideAReflexCornerInARoom) {
 	const std::array<Vec2i64, 2> capEnds{loop.capFrom[at], loop.capTo[at]};
 	EXPECT_NE(std::find(capEnds.begin(), capEnds.end(), Vec2i64{93, 60}), capEnds.end()) << describe(chamfered);
 	EXPECT_NE(std::find(capEnds.begin(), capEnds.end(), Vec2i64{60, 93}), capEnds.end()) << describe(chamfered);
+}
+
+TEST(InsetOutline, DoorBesideACorner) {
+	// A Regular door as near an L's corner as the validator lets it sit: 0.3 m from the band's trimmed end, which is
+	// the inner corner at x = 100.
+	for (const double degrees : kTurnsDegrees) {
+		const std::vector<WallSegment> segments =
+			turnedSegments({{{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, {0, 3000}, kStandardHalf}}, degrees);
+		const NotchedPrism notched = notchedPrismOf(segments, {{.segment = 0, .fromMm = 400, .toMm = 1300, .openingHalfMm = 40}});
+		ASSERT_EQ(notched.placed, (std::vector<std::uint8_t>{1})) << degrees;
+		expectSoundPrism(notched.prism, labelOf("door beside a corner", degrees));
+		// The corner's own cap points stand, and the notch's beside them: the jamb nearer the corner leans toward it.
+		EXPECT_TRUE(capHasPoint(notched.prism, turnedPoint({60.0, 60.0}, degrees))) << degrees;
+		EXPECT_TRUE(capHasPoint(notched.prism, turnedPoint({360.0, 40.0}, degrees))) << degrees;
+		EXPECT_TRUE(capHasPoint(notched.prism, turnedPoint({360.0, -40.0}, degrees))) << degrees;
+	}
+}
+
+TEST(WallNotch, StepsInOnBothFaces) {
+	for (const double degrees : kTurnsDegrees) {
+		const std::vector<WallSegment> segments = turnedSegments({{{0, 0}, {4000, 0}, kStandardHalf}}, degrees);
+		const NotchedPrism notched = notchedPrismOf(segments, {{.segment = 0, .fromMm = 1500, .toMm = 2400, .openingHalfMm = 40}});
+		const Prism&	   prism = notched.prism;
+		ASSERT_EQ(notched.placed, (std::vector<std::uint8_t>{1})) << degrees;
+		expectSoundPrism(prism, labelOf("notch", degrees));
+		// On each face the outline steps 0.06 m in, from the wall's 0.1 m to the door's 0.04 m, over the clear width.
+		for (const double side : {1.0, -1.0}) {
+			for (const double along : {1500.0, 2400.0}) {
+				EXPECT_TRUE(loopsHavePoint(prism, turnedPoint({along, side * 100.0}, degrees))) << degrees;
+				EXPECT_TRUE(loopsHavePoint(prism, turnedPoint({along, side * 40.0}, degrees))) << degrees;
+			}
+			// The jambs lean back with the wall's 0.04 m taper, so the cap's notch is 0.04 m wider at each end, and
+			// 0.02 m deep: from the cap's edge at 0.06 m to the leaf at 0.04 m.
+			for (const double along : {1460.0, 2440.0}) {
+				EXPECT_TRUE(capHasPoint(prism, turnedPoint({along, side * 60.0}, degrees))) << degrees;
+				EXPECT_TRUE(capHasPoint(prism, turnedPoint({along, side * 40.0}, degrees))) << degrees;
+			}
+		}
+		EXPECT_EQ(notchEdges(prism, RegionEdgeKind::Jamb, 0).size(), 4U);
+		EXPECT_EQ(notchEdges(prism, RegionEdgeKind::Leaf, 0).size(), 2U);
+	}
+}
+
+TEST(WallNotch, LeafIsARectangle) {
+	const std::vector<WallSegment> segments{{{0, 0}, {4000, 0}, kStandardHalf}};
+	const NotchedPrism notched = notchedPrismOf(segments, {{.segment = 0, .fromMm = 1500, .toMm = 2400, .openingHalfMm = 40}});
+	const Prism&	   prism = notched.prism;
+	ASSERT_TRUE(prism.inset.simple);
+	std::size_t leaves = 0;
+	for (std::size_t loop = 0; loop < prism.loops.size(); ++loop) {
+		const std::size_t count = prism.loops[loop].size();
+		for (std::size_t edge = 0; edge < count; ++edge) {
+			if (prism.loops[loop][edge].kind != RegionEdgeKind::Leaf) {
+				continue;
+			}
+			++leaves;
+			// The leaf stands straight on the clear width: no taper, and its base runs jamb to jamb.
+			const InsetLoop& inset = prism.inset.loops[loop];
+			EXPECT_EQ(prism.tapers[loop][edge], 0);
+			EXPECT_EQ(std::abs(inset.base[(edge + 1) % count].x - inset.base[edge].x), 900);
+			EXPECT_EQ(std::abs(inset.base[edge].y), 40);
+			EXPECT_TRUE(faceFootprint(inset, edge).empty());
+			// The cap's edge over it runs 0.04 m past the clear width at each end, under the leaning jambs, whose
+			// faces take that ground: each jamb's face reaches from the clear width's end to the cap edge's.
+			EXPECT_EQ(std::abs(inset.capTo[edge].x - inset.capFrom[edge].x), 980);
+			for (const std::size_t jamb : {(edge + count - 1) % count, (edge + 1) % count}) {
+				EXPECT_EQ(prism.loops[loop][jamb].kind, RegionEdgeKind::Jamb);
+				EXPECT_EQ(prism.tapers[loop][jamb], 40);
+				const Ring face = faceFootprint(inset, jamb);
+				ASSERT_EQ(face.size(), 4U);
+				// 0.06 m deep at the ground and 0.02 m at the cap, 0.04 m across: 1600 square mm.
+				EXPECT_DOUBLE_EQ(std::abs(signedAreaDoubled(face).toDouble()) / 2.0, 1600.0);
+			}
+		}
+	}
+	EXPECT_EQ(leaves, 2U);
+}
+
+TEST(WallNotch, FlushOpeningAddsNothing) {
+	const std::vector<WallSegment> segments{{{0, 0}, {4000, 0}, kStandardHalf}};
+	const Prism		   whole = prismOf(segments);
+	const NotchedPrism notched = notchedPrismOf(segments, {{.segment = 0, .fromMm = 1500, .toMm = 2400, .openingHalfMm = kStandardHalf}});
+	EXPECT_EQ(notched.placed, (std::vector<std::uint8_t>{0}));
+	ASSERT_EQ(notched.prism.loops.size(), whole.loops.size());
+	for (std::size_t loop = 0; loop < whole.loops.size(); ++loop) {
+		EXPECT_EQ(loopPoints(notched.prism.loops[loop]), loopPoints(whole.loops[loop]));
+	}
+}
+
+TEST(WallNotch, NotchBesideASeam) {
+	// A run of two walls in two regions, a door on the first 0.3 m from the seam between them.
+	for (const double degrees : kTurnsDegrees) {
+		const std::vector<WallSegment> segments =
+			turnedSegments({{{0, 0}, {2000, 0}, kStandardHalf}, {{2000, 0}, {4000, 0}, kStandardHalf}}, degrees);
+		const NotchedPrism notched = notchedPrismOf(segments, {{.segment = 0, .fromMm = 800, .toMm = 1700, .openingHalfMm = 40}}, {0, 1});
+		const Prism&	   prism = notched.prism;
+		ASSERT_EQ(notched.placed, (std::vector<std::uint8_t>{1})) << degrees;
+		expectSoundPrism(prism, labelOf("notch beside a seam", degrees));
+		std::size_t seams = 0;
+		for (const std::vector<RegionEdge>& loop : prism.loops) {
+			seams += static_cast<std::size_t>(std::count_if(loop.begin(), loop.end(), [](const RegionEdge& edge) { return edge.kind == RegionEdgeKind::Seam; }));
+		}
+		EXPECT_EQ(seams, 1U) << degrees;
+		// The seam takes no inset, so the cap runs to it, and the jamb beside it leans 0.04 m toward it.
+		EXPECT_TRUE(capHasPoint(prism, turnedPoint({2000.0, 60.0}, degrees))) << degrees;
+		EXPECT_TRUE(capHasPoint(prism, turnedPoint({1740.0, 40.0}, degrees))) << degrees;
+	}
+}
+
+TEST(WallNotch, OpeningWiderThanTheCapCutsIt) {
+	// A Thick opening, 0.12 m, in a Light wall, whose cap is 0.09 m: the cap has no notch to step into.
+	for (const double degrees : kTurnsDegrees) {
+		const std::vector<WallSegment> segments = turnedSegments({{{0, 0}, {4000, 0}, kLightHalf}}, degrees);
+		const NotchedPrism notched =
+			notchedPrismOf(segments, {{.segment = 0, .fromMm = 1500, .toMm = 2400, .openingHalfMm = 60, .through = true}});
+		const Prism& prism = notched.prism;
+		ASSERT_EQ(notched.placed, (std::vector<std::uint8_t>{1})) << degrees;
+		expectSoundPrism(prism, labelOf("opening wider than the cap", degrees));
+		// The wall is two pieces, each with a jamb across its whole thickness, and the cap ends at the jambs' inset
+		// lines, 0.03 m back from the clear width.
+		EXPECT_EQ(prism.loops.size(), 2U) << degrees;
+		EXPECT_EQ(notchEdges(prism, RegionEdgeKind::Jamb, 0).size(), 2U) << degrees;
+		EXPECT_TRUE(notchEdges(prism, RegionEdgeKind::Leaf, 0).empty()) << degrees;
+		EXPECT_EQ(prism.inset.cap.size(), 2U) << degrees;
+		for (const double side : {1.0, -1.0}) {
+			EXPECT_TRUE(capHasPoint(prism, turnedPoint({1470.0, side * 45.0}, degrees))) << degrees;
+			EXPECT_TRUE(capHasPoint(prism, turnedPoint({2430.0, side * 45.0}, degrees))) << degrees;
+		}
+		// The leaf is its own prism, 0.06 m to each side of the centreline: 0.015 m proud of the cap's 0.045 m.
+		for (const Ring& cap : prism.inset.cap) {
+			for (const Vec2i64& point : cap) {
+				const Point back = turnedPoint({static_cast<double>(point.x), static_cast<double>(point.y)}, -degrees);
+				EXPECT_LE(std::abs(back.y), 60.0 - 15.0 + 1.0) << degrees;
+				EXPECT_TRUE(back.x <= 1471.0 || back.x >= 2429.0) << degrees;
+			}
+		}
+	}
 }
 
 TEST(InsetOutline, ShortEdgeDrops) {
