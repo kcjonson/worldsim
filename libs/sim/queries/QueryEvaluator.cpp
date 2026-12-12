@@ -2,6 +2,7 @@
 
 #include <ecs/ColonyMembership.h>
 #include <ecs/FoodServices.h>
+#include <ecs/InventoryMass.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/PlacedItemIndex.h>
@@ -752,9 +753,13 @@ namespace queries {
 			return false;
 		}
 
-		/// Units the step wants of `item`: a meal's size at the item's nutrition, or the request's units.
+		/// Units the step wants of `item`: a meal's size at the item's nutrition, his pack's room for it, or the request's
+		/// units.
 		[[nodiscard]] uint32_t wantedOf(uint32_t item) const {
 			const ClaimReading& reading = request.claims;
+			if (reading.packOf != nullptr) {
+				return ecs::pickupUnitsThatFit(*reading.packOf, evaluator.registry, item, ecs::carriedCargoMassKg(*reading.packOf, evaluator.registry));
+			}
 			if (!reading.mealShortfall.has_value()) {
 				return reading.wanted;
 			}

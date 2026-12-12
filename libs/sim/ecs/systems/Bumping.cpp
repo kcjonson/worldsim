@@ -6,6 +6,7 @@
 #include "ChainClaims.h"
 
 #include "../World.h"
+#include "../components/LowMood.h"
 #include "../components/Task.h"
 
 #include <assets/PriorityConfig.h>
@@ -100,6 +101,12 @@ namespace ecs {
 		}
 		m_claims.append(holder.colonist, *task);
 		task->bumpedBy = bumper;
+		// One walking to it for a need wanted what an episode took, and its relief may tell him who took it.
+		if (auto* episode = world->getComponent<LowMoodEpisode>(bumper);
+			episode != nullptr && task->type == TaskType::Chain && task->chain.entryKind == ChainEntryKind::Need &&
+			std::ranges::find(episode->wantedBy, holder.colonist) == episode->wantedBy.end()) {
+			episode->wantedBy.push_back(holder.colonist);
+		}
 		requestDecision(*task);
 		LOG_INFO(
 			Engine, "[AI] Entity %llu: bumped by entity %llu", static_cast<unsigned long long>(holder.colonist),

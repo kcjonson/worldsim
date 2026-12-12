@@ -1,5 +1,7 @@
 #include "world/rendering/FloorView.h"
 
+#include "world/rendering/ColorShades.h"
+
 #include <assets/FaceTone.h>
 #include <assets/StrokeBands.h>
 #include <offset/WallPrism.h>
@@ -86,8 +88,8 @@ namespace worldview {
 		}
 
 		/// Which member an edge of the group's floor belongs to: the first whose outline its middle lies on.
-		std::size_t memberOf(const construction::FloorGroup& group, const FloorFace& face) {
-			const Vec2i64 middle{face.from.x + (face.to.x - face.from.x) / 2, face.from.y + (face.to.y - face.from.y) / 2};
+		std::size_t memberOf(const construction::FloorGroup& group, Vec2i64 from, Vec2i64 to) {
+			const Vec2i64 middle{from.x + (to.x - from.x) / 2, from.y + (to.y - from.y) / 2};
 			for (std::size_t member = 0; member < group.members.size(); ++member) {
 				if (geometry::vertexTouchesRing(middle, group.members[member].ring, construction::kFoundationTouchToleranceMm + 1)) {
 					return member;
@@ -124,6 +126,65 @@ namespace worldview {
 				cut.insert(cut.end(), inside.begin(), inside.end());
 			}
 			return cut;
+		}
+
+		bool sameRgb(const cedar::Color& first, const cedar::Color& second) {
+			return first.r == second.r && first.g == second.g && first.b == second.b;
+		}
+
+		/// Section 17.8's line round a floor at a level that draws no face: each loop of `loops` stroked `width` wide in
+		/// its member's colour, lineOutlineMix of the way to the outline's. A loop in one colour is one closed stroke.
+		/// One that passes from a member's floor to another's of another colour is cut there (`colorCuts`) and each
+		/// stretch of one colour is an open stroke, its ends square.
+		void appendFloorLine(
+			const FloorBuild&				   build,
+			const std::vector<geometry::Ring>& loops,
+			const std::vector<Vec2i64>&		   colorCuts,
+			float							   width,
+			float							   feather,
+			FloorMesh&						   out
+		) {
+			const construction::FloorGroup& group = *build.group;
+			const assets::ViewConfig&		config = *build.config;
+			const auto						lineColor = [&](const cedar::Color& color) {
+				 return mixed(color, config.outlineColor, config.walls.lineOutlineMix);
+			};
+			for (const geometry::Ring& loop : loops) {
+				const geometry::Ring	  ring = cutAt(loop, colorCuts);
+				const std::size_t		  count = ring.size();
+				std::vector<cedar::Color> colors(count, build.colors.front());
+				if (!colorCuts.empty()) {
+					for (std::size_t edge = 0; edge < count; ++edge) {
+						colors[edge] = build.colors[memberOf(group, ring[edge], ring[(edge + 1) % count])];
+					}
+				}
+				// The first edge of a stretch: one whose colour is not the edge's before it.
+				std::size_t first = count;
+				for (std::size_t edge = 0; edge < count && first == count; ++edge) {
+					if (!sameRgb(colors[edge], colors[(edge + count - 1) % count])) {
+						first = edge;
+					}
+				}
+				cedar::TessellatedMesh stroke;
+				std::vector<glm::vec2> points;
+				if (first == count) {
+					for (const Vec2i64& point : ring) {
+						points.push_back(fromOrigin(point, group.origin));
+					}
+					assets::appendFeatheredClosedStroke(points, lineColor(colors.front()), width, feather, stroke);
+				} else {
+					for (std::size_t step = 0; step < count; ++step) {
+						const std::size_t edge = (first + step) % count;
+						points.push_back(fromOrigin(ring[edge], group.origin));
+						if (step + 1 == count || !sameRgb(colors[edge], colors[(edge + 1) % count])) {
+							points.push_back(fromOrigin(ring[(edge + 1) % count], group.origin));
+							assets::appendOpenStroke(points, lineColor(colors[edge]), width, feather, stroke);
+							points.clear();
+						}
+					}
+				}
+				appendMesh(stroke, out);
+			}
 		}
 
 		/// One stretch of the view's mesh that stays in one chunk where it fits: a foundation, or the faces and strokes.
@@ -272,6 +333,8 @@ namespace worldview {
 		assert(build.patterns.size() == group.members.size() && build.colors.size() == group.members.size());
 		const float feather = 1.0F / build.pixelsPerMeter;
 		const float strokeMinimum = config.walls.strokeMinimumPixels / build.pixelsPerMeter;
+		// Section 17.7: under this level the floor gives up its dark edge, as a wall does (7.5).
+		const bool thin = build.pixelsPerMeter < config.walls.strokeThinBelowPixelsPerMeter;
 
 		// Whole foundations in ascending x, so a group past one chunk is cut between them.
 		std::vector<std::size_t>  order(group.members.size());
@@ -317,7 +380,13 @@ namespace worldview {
 		const std::int64_t						 liftMm = floorFaceLiftMm(build.floorLiftMicrometers, config, build.pixelsPerMeter);
 		for (const FloorFace& face : floorFaces(group.floor, liftMm, group.neighbours, colorCuts)) {
 			const glm::vec2	   outward{static_cast<float>(face.outward.x), static_cast<float>(face.outward.y)};
-			const cedar::Color color = toned(build.colors[memberOf(group, face)], assets::faceTone(outward, config));
+			const cedar::Color own = build.colors[memberOf(group, face.from, face.to)];
+			cedar::Color	   color = toned(own, assets::faceTone(outward, config));
+			if (thin) {
+				// No darker than the line the floor's edge is where no face draws.
+				const cedar::Color line = mixed(own, config.outlineColor, config.walls.lineOutlineMix);
+				color = {std::max(color.r, line.r), std::max(color.g, line.g), std::max(color.b, line.b), 1.0F};
+			}
 			for (const geometry::RegionPolygon& piece : face.pieces) {
 				std::vector<geometry::Ring> rings{piece.outer};
 				rings.insert(rings.end(), piece.holes.begin(), piece.holes.end());
@@ -328,7 +397,7 @@ namespace worldview {
 			++view.faceEdges;
 		}
 
-		const float topWidth = std::max(config.outlineTopWidthMeters, strokeMinimum);
+		const float topWidth = thin ? config.outlineTopWidthMeters : std::max(config.outlineTopWidthMeters, strokeMinimum);
 		for (const std::array<Vec2i64, 2>& seam : group.seams) {
 			const std::array<glm::vec2, 2> points{fromOrigin(seam[0], group.origin), fromOrigin(seam[1], group.origin)};
 			cedar::TessellatedMesh		   stroke;
@@ -337,21 +406,26 @@ namespace worldview {
 			++view.seams;
 		}
 
-		// The silhouette runs round the floor and its faces together, so there is no stroke between a floor and its
-		// own faces.
-		const float width = std::max(config.outlineWidthMeters, strokeMinimum);
-		for (const geometry::RegionPolygon& piece : geometry::unionOfFills(outline)) {
-			std::vector<geometry::Ring> rings{piece.outer};
-			rings.insert(rings.end(), piece.holes.begin(), piece.holes.end());
-			for (const geometry::Ring& ring : rings) {
-				std::vector<glm::vec2> points;
-				points.reserve(ring.size());
-				for (const Vec2i64& point : ring) {
-					points.push_back(fromOrigin(point, group.origin));
+		const float held = std::max(config.outlineWidthMeters, strokeMinimum);
+		if (thin && liftMm == 0) {
+			appendFloorLine(build, floorLoops, colorCuts, held, feather, whole);
+		} else {
+			// The silhouette runs round the floor and its faces together, so there is no stroke between a floor and its
+			// own faces. Under the thin level it is at most strokeWallFraction of the face's height, with no hold.
+			const float width = thin ? std::min(held, config.walls.strokeWallFraction * static_cast<float>(liftMm) * 0.001F) : held;
+			for (const geometry::RegionPolygon& piece : geometry::unionOfFills(outline)) {
+				std::vector<geometry::Ring> rings{piece.outer};
+				rings.insert(rings.end(), piece.holes.begin(), piece.holes.end());
+				for (const geometry::Ring& ring : rings) {
+					std::vector<glm::vec2> points;
+					points.reserve(ring.size());
+					for (const Vec2i64& point : ring) {
+						points.push_back(fromOrigin(point, group.origin));
+					}
+					cedar::TessellatedMesh stroke;
+					assets::appendFeatheredClosedStroke(points, config.outlineColor, width, feather, stroke);
+					appendMesh(stroke, whole);
 				}
-				cedar::TessellatedMesh stroke;
-				assets::appendFeatheredClosedStroke(points, config.outlineColor, width, feather, stroke);
-				appendMesh(stroke, whole);
 			}
 		}
 

@@ -109,6 +109,8 @@
   <Term name="asleep" result="Truth"/>
   <!-- The edible units in the pack, which an action that consumes eats from. -->
   <Term name="carried_food" result="Number"/>
+  <!-- The mass in kilograms he can still carry: his carry capacity less what he carries, tools aside. -->
+  <Term name="pack_room" result="Number"/>
   <Term name="hours_worked" result="Number">
     <Parameter type="Number"/>
   </Term>

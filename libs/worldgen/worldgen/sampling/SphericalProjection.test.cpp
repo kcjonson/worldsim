@@ -1,5 +1,7 @@
 #include "worldgen/sampling/SphericalProjection.h"
 
+#include "worldgen/data/PhysicalConstants.h"
+
 #include <math/DeterministicMath.h>
 
 #include <gtest/gtest.h>
@@ -9,7 +11,6 @@
 namespace worldgen {
 
 namespace {
-constexpr double kEarthRadiusMeters = 6.371e6;
 constexpr double kPi = 3.14159265358979323846;
 } // namespace
 

@@ -1,10 +1,10 @@
 #pragma once
 
-// A wall graph's view (docs/technical/rendering/walls-with-height.md, section 7): every built region drawn as a prism
-// at one lift and one detail level, its faces toned, its cap with its highlight, the openings on it, and its two
-// strokes, built on the CPU as triangles with per-vertex colours in metres from the graph's origin, cut into the
-// graph's depth strips (section 8), and held in chunks under the 16-bit index limit. A pure function of its snapshot,
-// safe on any thread.
+// A wall graph's view (docs/technical/rendering/walls-with-height.md, section 7): every built region drawn at one
+// lift and one detail level, its walls wide enough on screen as a prism (its faces toned, its cap with its highlight,
+// the openings on it, and its two strokes) and its narrower walls as lines, built on the CPU as triangles with
+// per-vertex colours in metres from the graph's origin, cut into the graph's depth strips (section 8), and held in
+// chunks under the 16-bit index limit. A pure function of its snapshot, safe on any thread.
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/DepthStrips.h>

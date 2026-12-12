@@ -36,7 +36,7 @@ namespace assets::entry_loading {
 				}
 				step.step = std::move(go);
 			} else if (element == "do") {
-				attributesOnly(stepNode, {"action", "on", "claims", "amount", "when"}, where);
+				attributesOnly(stepNode, {"action", "on", "claims", "amount", "every", "when"}, where);
 				DoStep doStep{.action = reference<ActionEntry>(stepNode, "action", where), .when = stepNode.attribute("when").value()};
 				if (!stepNode.attribute("when").empty() && doStep.when.empty()) {
 					refuse(where, stepNode, "when", "a condition");
@@ -46,6 +46,13 @@ namespace assets::entry_loading {
 				}
 				if (const std::optional<std::size_t> amount = choice(stepNode, "amount", where, kStepAmountNames, false)) {
 					doStep.amount = static_cast<StepAmount>(*amount);
+				}
+				// The next item is found on the storage container the step's own walk reached, whose packful it goes on from.
+				if (!stepNode.attribute("every").empty()) {
+					doStep.every = capability(stepNode, "every", where, true);
+					if (doStep.amount != StepAmount::Pack || doStep.on.has_value()) {
+						fail(where, "every is for a take of amount \"pack\" from what its walk reached, with no on");
+					}
 				}
 				if (!stepNode.attribute("claims").empty()) {
 					const std::vector<std::string> claims = splitNames(stepNode.attribute("claims").value());
@@ -98,9 +105,12 @@ namespace assets::entry_loading {
 				}
 				needStep.change = number(stepNode, "change", where);
 				step.step = needStep;
-			} else if (element == "drop" || element == "leave_colony") {
+			} else if (element == "drop") {
+				attributesOnly(stepNode, {"to"}, where);
+				step.step = DropStep{.toGround = choice(stepNode, "to", where, kDropToNames, false).has_value()};
+			} else if (element == "leave_colony") {
 				attributesOnly(stepNode, {}, where);
-				step.step = element == "drop" ? decltype(step.step)(DropStep{}) : decltype(step.step)(LeaveColonyStep{});
+				step.step = LeaveColonyStep{};
 			} else if (element == "run") {
 				attributesOnly(stepNode, {"chain"}, where);
 				step.step = RunStep{.chain = reference<ChainEntry>(stepNode, "chain", where)};
@@ -120,6 +130,10 @@ namespace assets::entry_loading {
 						fail(endsLabel, "on " + inQuotes(kEndEventNames[*event]) + " is given twice");
 					}
 					step.ends |= bit;
+					// A target asleep is asked as a walk to a creature begins and as it arrives; nothing else asks it.
+					if (static_cast<EndEvent>(*event) == EndEvent::TargetAsleep && element != "go") {
+						fail(endsLabel, "on \"target_asleep\" is for a go step alone, which walks to the creature");
+					}
 				}
 				// Only a creature target's leaving a `do` is measured from him: the other events are no distance, and a `go`
 				// follows the creature, so it never leaves one.

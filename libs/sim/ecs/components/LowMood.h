@@ -37,13 +37,30 @@ namespace ecs {
 		/// The game hours its behavior rests him for once it ends, taken at the pick, so an episode a library swap cuts
 		/// still rests him though its behavior is no longer the library's.
 		float cooldownHours = 0.0F;
+		/// Its chain sets down what it takes (a `<drop>`, in it or a chain it runs): the goods it holds are the episode's
+		/// to set down, not his to eat or use, and they go down where he stands if it ends first.
+		bool setsDownTaken = false;
 		/// When its `<ends when>` rows were last asked, which they are at most once a game minute.
 		double endsAskedAt = -std::numeric_limits<double>::infinity();
 		/// His task has run its chain; from then on the episode is held only while his task still runs it.
 		bool started = false;
 		/// Its chain ran to its last step: the episode gives its relief as it ends.
 		bool chainFinished = false;
+		/// What its chain's last take lifted and no `<drop>` has set down since, which the chain runner keeps: an episode
+		/// that ends before a drop its chain names leaves it where he stands.
+		uint32_t takenItem = 0;
+		uint32_t takenQuantity = 0;
+		/// He has eaten some of what its chain took: those who wanted it are told who did, relief or not.
+		bool ateTaken = false;
+		/// The colonists its chain's claims bumped off its target on their way to it for a need: who wanted what he took.
+		std::vector<EntityID> wantedBy;
 	};
+
+	/// The units of `defNameId` he holds that `episode` took to set down: the episode's, not his to eat or use. None when
+	/// he is in no episode or its chain sets down nothing.
+	[[nodiscard]] inline uint32_t setAsideUnits(const LowMoodEpisode* episode, uint32_t defNameId) {
+		return episode != nullptr && episode->setsDownTaken && episode->takenItem == defNameId ? episode->takenQuantity : 0U;
+	}
 
 	/// What one colonist's episodes have taught him of one low-mood behavior: the part of his affinity for it above his
 	/// baseline, 0 or more. The baseline is worked out from his attributes and traits whenever the affinity is read
