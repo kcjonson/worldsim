@@ -24,4 +24,14 @@ namespace worldview {
 		return {toward(color.r), toward(color.g), toward(color.b), color.a};
 	}
 
+	/// Each channel `fraction` of the way to `other`'s: c + (o - c) * fraction.
+	[[nodiscard]] inline cedar::Color mixed(cedar::Color color, cedar::Color other, float fraction) {
+		return {
+			color.r + (other.r - color.r) * fraction,
+			color.g + (other.g - color.g) * fraction,
+			color.b + (other.b - color.b) * fraction,
+			color.a,
+		};
+	}
+
 } // namespace worldview

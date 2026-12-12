@@ -9,7 +9,9 @@ what pulls his mood down under its band. Below his roll line he has episodes: th
 wander off alone, sleep in, or go wherever, each with a "Low mood" badge on his card, an orange marker over his head,
 and a Log entry with what set it off, and none with a toast. The social ones vent to, snipe at, or argue with another
 colonist, or mope among them, each with a warning toast as it starts, and leave the others a thought while they keep
-doing what they were doing. Specs: [Mood](../../design/game-systems/colonists/mood.md)
+doing what they were doing. The food and property ones stress eat, eat the last of a food, hoard food, scatter a
+storage container's goods, or relieve themselves at a station, each with a warning toast, taking from colony stock
+even what another colonist was on his way to. Specs: [Mood](../../design/game-systems/colonists/mood.md)
 (Behaviors, Where it shows in the UI, Toasts and alerts) and
 [Behavior data migration](../../technical/behavior-data-migration.md) (ticket 43, stage 3 design).
 
@@ -28,10 +30,11 @@ episodes of his own between steps; that is the game, and `what=colonists` shows 
 
 ## Steps
 
-1. `/api/dev/episode?colonist=ID&behavior=human/binge_eat`: a 400, `episode: "human/binge_eat" is no low-mood behavior #ID has`.
+1. `/api/dev/episode?colonist=ID&behavior=human/soil_bed`: a 400, `episode: "human/soil_bed" is no low-mood behavior #ID has`.
 2. `/api/state?what=colonists`: Bob has `"episode":null`, and `affinities` lists `human/hold_it_together`,
    `human/dawdle`, `human/wander_off`, `human/oversleep`, `human/go_anywhere`, `human/vent`, `human/snipe`,
-   `human/argue`, and `human/spread_gloom`.
+   `human/argue`, `human/spread_gloom`, `human/binge_eat`, `human/eat_the_last`, `human/hoard`,
+   `human/scatter_stockpile`, and `human/relieve_on_station`.
 3. `/api/dev/attribute?colonist=ID&attribute=sanity&value=10`, and the same for `social_need` and `kindness`.
 4. Select Bob: his mood bar reads "100% Content" (or a little under) and there is no "Mood cause" line.
 5. `/api/dev/thought?colonist=ID&type=bottled_up` 30 times.
@@ -104,3 +107,40 @@ Wait out any episode Bob is in. `RIN` is Rin's id (step 48).
 61. Release Rin (Draft), let him fall asleep (`/api/dev/need?colonist=RIN&need=energy&value=25`), then `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: a 400, `episode: "human/vent" finds no target #RIN for #ID`.
 62. With Rin awake 4 m off, `/api/dev/need?colonist=RIN&need=energy&value=25` and at once `/api/dev/episode?colonist=ID&behavior=human/snipe&target=RIN`: Rin lies down before Bob gets there, and the episode ends with no toast, no relief, and no thought for Rin.
 63. Start a vent at Clementine and, once Bob is venting, `/api/dev/kill?colonist=CLEM`: the episode ends at once, with no relief and no thought.
+
+### Food, stores, and stations
+
+Wait out any episode Bob is in, and release Rin. `<x,y>` is where Bob stands; `/api/state?what=storage` reads each
+storage container's goods.
+
+64. Spawn a Storage Box 4 m from Bob: `/api/dev/spawn?def=StorageBox&at=<x+4>,<y>&n=1&scatter=0`.
+65. `/api/dev/give?material=Berry&n=60&where=storage&at=<x+4>,<y>`: `what=storage` reads 60 Berries in it.
+66. `/api/dev/need?colonist=ID&need=hunger&value=100`.
+67. Lower Bob's mood under 30 (steps 5 and 6) and set `/api/dev/time?speed=3`.
+68. Once his `lastRoll` in `what=colonists` changes: `human/binge_eat` is not among the behaviors it weighed (he is full), and `human/hoard` is; set `speed=1` and wait out any episode he rolled.
+69. `/api/dev/need?colonist=ID&need=hunger&value=40`.
+70. `/api/dev/episode?colonist=ID&behavior=human/binge_eat`: his card reads "Stress eating" with the badge; he walks to the Storage Box, and no toast comes on the way.
+71. As he takes from it: a warning toast, "Bob" over "Stress eating", once; `what=storage` reads 58 Berries.
+72. He eats them where he stands; the episode ends at full hunger, and his Log has "Comfort food. Content. +3 mood, 6 hours" after a "Stress ate" block.
+73. `/api/dev/episode?colonist=ID&behavior=human/hoard`: his card reads "Hoarding food"; the toast comes as he takes, not on the way.
+74. He takes every Berry the Storage Box holds (58 at 0.15 kg fit his pack): `what=storage` reads it empty, `what=colonists` has 58 more Berries in his pack, and his Log has "Felt prepared".
+75. `/api/dev/need?colonist=ID&need=hunger&value=40`: he eats from his pack and does not walk to the Storage Box; nothing carries his hoard back to it.
+76. `/api/dev/give?material=Berry&n=2&where=storage&at=<x+4>,<y>`: `what=storage` reads 2 Berries in all the colony's storage containers.
+77. `/api/dev/need?colonist=ID&need=hunger&value=40`.
+78. `/api/dev/episode?colonist=ID&behavior=human/eat_the_last`: his panel's task line and the toast read "Eating the last Berry", his card "Eating the last"; he eats both, the Storage Box is empty, and his Log has "Had the last of it" after an "Ate the last Berry" block.
+79. `/api/dev/give?material=Berry&n=2&where=storage&at=<x+4>,<y>`.
+80. `/api/dev/need?colonist=ID&need=hunger&value=40`.
+81. `/api/dev/need?colonist=RIN&need=hunger&value=20`: Rin sets off for the Storage Box.
+82. While Rin is on his way, `/api/dev/episode?colonist=ID&behavior=human/eat_the_last`: Rin turns for other food he knows, or goes without, and never takes those two; once Bob's episode is over, Rin's Log has "Bob ate the last of it. Annoyed. -2 mood, 6 hours".
+83. `/api/dev/give?material=Wood&n=30&where=storage&at=<x+4>,<y>`.
+84. Hold Rin within sight of the Storage Box (Draft).
+85. `/api/dev/episode?colonist=ID&behavior=human/scatter_stockpile`: his card reads "Making a mess", the toast "Bob" over "Making a mess of the stores" as he takes; he takes a packful of Wood, walks 2 to 6 m, and drops it in a loose pile.
+86. As the pile lands, Rin's Log has "Watched Bob trash the stores. Annoyed. -4 mood, 12 hours"; once it is over, Bob's has "Let off steam. Relieved. +8 mood, 12 hours".
+87. Release Rin (Draft): within a few game minutes a colonist hauls the scattered pile back to storage.
+88. `/api/dev/episode?colonist=ID&behavior=human/scatter_stockpile` once more.
+89. As he lifts the Wood, `/api/dev/need?colonist=ID&need=energy&value=5`: the episode ends, the Wood goes down in a pile where he stands, nobody gets "Watched Bob trash the stores", and he has no relief.
+90. Spawn a Workbench 3 m from Bob.
+91. `/api/dev/need?colonist=ID&need=bladder&value=50`.
+92. `/api/dev/episode?colonist=ID&behavior=human/relieve_on_station`: his task line and the toast read "Fouling the Workbench", his card "Fouling a station"; he relieves himself at its foot for 5 game minutes, and a bio pile stays there; his Log has "Petty revenge" after a "Left a present by the Workbench" block.
+93. `/api/dev/craft?recipe=StrawBed&n=1&at=<the Workbench>`: colonists still walk past the pile and craft at the Workbench, and `what=stations` reads it usable.
+94. `/api/ui/lint` with his card showing "Making a mess" or "Stress eating": `"count":0`; the same at Interface size 120%.

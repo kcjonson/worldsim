@@ -82,6 +82,8 @@ namespace construction {
 		OpeningSegmentInvalid,	// target segment is missing, or its wall graph cannot be resolved (openingRange)
 		OpeningTypeInvalid,		// opening type name is not a known opening type
 		OpeningMaterialInvalid, // opening material name is not a known material
+		OpeningThicknessInvalid, // opening thickness preset name is not a known opening thickness
+		OpeningThickerThanWall, // the opening's thickness preset is thicker than the wall's
 		OpeningParamOutOfRange, // t outside [0,1]
 		OpeningMarginTooSmall,	// opening edge closer than openingMargin to an end of the segment's trimmed band
 		OpeningWallTooShort,	// trimmed band too short to host width + 2*openingMargin
@@ -311,10 +313,17 @@ namespace construction {
 		// SAME segment. Width is resolved from the registry's OpeningTypeDef (passing
 		// the type name keeps the validator reading config the same way
 		// validateWallSegment does for existing-wall thickness). First failure is reported with the measured
-		// value; the result's vertexIndex/otherIndex are unused for openings. `ignore` names an opening
+		// value; the result's vertexIndex/otherIndex are unused for openings. `thicknessPreset` is the
+		// opening's own thickness: it must name an opening thickness preset, and one no thicker than the
+		// wall's (openingFitsWall), checked before where on the wall the opening sits. `ignore` names an opening
 		// already in the world to leave out of the overlap check (revalidating it where it stands).
 		[[nodiscard]] ValidationResult validateOpening(
-			SegmentId segment, float t, const std::string& type, const std::string& material, OpeningId ignore = kInvalidOpening
+			SegmentId		   segment,
+			float			   t,
+			const std::string& type,
+			const std::string& material,
+			const std::string& thicknessPreset,
+			OpeningId		   ignore = kInvalidOpening
 		) const;
 
 		// --- Parts being removed ---------------------------------------------

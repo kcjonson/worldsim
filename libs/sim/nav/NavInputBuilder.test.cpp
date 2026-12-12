@@ -826,7 +826,7 @@ TEST_F(NavWallTest, BlueprintSegment_EmitsNothing) {
 TEST_F(NavWallTest, Door_EmitsFullFootprintWithTaggedDoorSpan) {
 	ConstructionWorld cw;
 	SegmentId id = buildWall(cw, {0, 0}, {4000, 0});
-	OpeningId op = cw.addOpening(id, 0.5F, "Door", "Wood");
+	OpeningId op = cw.addOpening(id, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(op, construction::kInvalidOpening);
 	ASSERT_TRUE(cw.setOpeningState(op, FoundationState::Built));
 
@@ -867,7 +867,7 @@ TEST_F(NavWallTest, Door_EmitsFullFootprintWithTaggedDoorSpan) {
 TEST_F(NavWallTest, Window_LeavesBandSolidEmitsZeroWidthPortal) {
 	ConstructionWorld cw;
 	SegmentId id = buildWall(cw, {0, 0}, {4000, 0});
-	OpeningId op = cw.addOpening(id, 0.5F, "Window", "Wood");
+	OpeningId op = cw.addOpening(id, 0.5F, "Window", "Wood", "Regular");
 	ASSERT_NE(op, construction::kInvalidOpening);
 	ASSERT_TRUE(cw.setOpeningState(op, FoundationState::Built));
 
@@ -894,7 +894,7 @@ TEST_F(NavWallTest, RejectedGraphElsewhere_LeavesRoomPolygonsUnchanged) {
 		buildWall(cw, {4000, 0}, {4000, 3000});
 		buildWall(cw, {4000, 3000}, {0, 3000});
 		buildWall(cw, {0, 3000}, {0, 0});
-		const OpeningId op = cw.addOpening(south, 0.5F, "Door", "Wood");
+		const OpeningId op = cw.addOpening(south, 0.5F, "Door", "Wood", "Regular");
 		ASSERT_NE(op, construction::kInvalidOpening);
 		ASSERT_TRUE(cw.setOpeningState(op, FoundationState::Built));
 	};
@@ -969,7 +969,7 @@ class NavEndToEndTest : public ::testing::Test {
 		buildWall(cw, {4000, 3000}, {0, 3000});
 		buildWall(cw, {0, 3000}, {0, 0});
 		if (withDoor) {
-			OpeningId op = cw.addOpening(south, 0.5F, pathableOpening ? "Door" : "Window", "Wood");
+			OpeningId op = cw.addOpening(south, 0.5F, pathableOpening ? "Door" : "Window", "Wood", "Regular");
 			EXPECT_NE(op, construction::kInvalidOpening);
 			EXPECT_TRUE(cw.setOpeningState(op, FoundationState::Built));
 		}
@@ -1048,7 +1048,7 @@ TEST_F(NavEndToEndTest, BeliefRoutesIntoRoomBehindSharedWallByItsDoor) {
 	OpeningId		  doors[2]	  = {};
 	const SegmentId	  hosts[2]	  = {firstNorth, shared};
 	for (std::size_t i = 0; i < 2; ++i) {
-		doors[i] = cw.addOpening(hosts[i], 0.5F, "Door", "Wood");
+		doors[i] = cw.addOpening(hosts[i], 0.5F, "Door", "Wood", "Regular");
 		ASSERT_NE(doors[i], construction::kInvalidOpening);
 		ASSERT_TRUE(cw.setOpeningState(doors[i], FoundationState::Built));
 	}

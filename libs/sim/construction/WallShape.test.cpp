@@ -63,7 +63,7 @@ namespace {
 	TEST_F(WallShapeTest, FootprintIgnoresOpenings) {
 		const SegmentId run = wall({0, 0}, {4000, 0}, FoundationState::Built);
 		const std::vector<geometry::OutlineEdge> before = wallGraphShapes(world, kTaperFraction).front().footprint;
-		const OpeningId door = world.addOpening(run, 0.5F, "Door", "Wood");
+		const OpeningId door = world.addOpening(run, 0.5F, "Door", "Wood", "Regular");
 		ASSERT_NE(door, kInvalidOpening);
 
 		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
@@ -89,7 +89,7 @@ namespace {
 
 	TEST_F(WallShapeTest, OpeningsOnBlueprintWallsAreNotNotches) {
 		const SegmentId run = wall({0, 0}, {4000, 0}, FoundationState::Blueprint);
-		ASSERT_NE(world.addOpening(run, 0.5F, "Window", "Wood"), kInvalidOpening);
+		ASSERT_NE(world.addOpening(run, 0.5F, "Window", "Wood", "Regular"), kInvalidOpening);
 		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
 		EXPECT_TRUE(shapes.front().notches.empty());
 	}

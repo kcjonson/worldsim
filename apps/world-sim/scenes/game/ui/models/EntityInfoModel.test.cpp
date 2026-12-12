@@ -25,7 +25,7 @@ namespace {
 			const auto wall = topology.commitSegment({1000, 1000}, {9000, 1000}, "Wood", "Standard", foundationId, topology.version());
 			ASSERT_TRUE(wall.ok());
 			wallId = wall.id;
-			openingId = topology.addOpening(wallId, 0.5F, "Door", "Wood");
+			openingId = topology.addOpening(wallId, 0.5F, "Door", "Wood", "Regular");
 			ASSERT_NE(openingId, construction::kInvalidOpening);
 		}
 		void TearDown() override { ecs::GoalTaskRegistry::Get().clear(); }

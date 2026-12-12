@@ -181,7 +181,7 @@ namespace world_sim {
 		const auto inPart = topology.commitSegment({5000, 1000}, {7000, 1000}, "Wood", "Standard", floor.id, topology.version());
 		const auto across = topology.commitSegment({5000, 3000}, {7000, 3000}, "Wood", "Standard", floor.id, topology.version());
 		ASSERT_TRUE(inPart.ok() && across.ok());
-		ASSERT_NE(topology.addOpening(across.id, 0.5F, "Door", "Wood"), construction::kInvalidOpening);
+		ASSERT_NE(topology.addOpening(across.id, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 		const auto removal = topology.commitRemoval(
 			floor.id, geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}},
 			geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {8000, 4000}, {8000, 8000}, {0, 8000}}

@@ -177,11 +177,13 @@ namespace world_sim {
 			if (southWall == construction::kInvalidSegment || doorType == nullptr) {
 				return stop(building, "no south wall to hold its door");
 			}
-			const construction::ValidationResult door = validator.validateOpening(southWall, 0.5F, doorType->name, doorType->material);
+			const std::string&					 doorThickness = registry.defaultOpeningThickness();
+			const construction::ValidationResult door =
+				validator.validateOpening(southWall, 0.5F, doorType->name, doorType->material, doorThickness);
 			if (!door.ok()) {
 				return stop(building, "its door was refused: " + construction::validationReason(door.code));
 			}
-			const construction::OpeningId doorId = drawing.devCommitOpening(southWall, 0.5F, "Door", true);
+			const construction::OpeningId doorId = drawing.devCommitOpening(southWall, 0.5F, "Door", doorThickness, true);
 			if (doorId == construction::kInvalidOpening) {
 				return stop(building, "its door was not committed");
 			}

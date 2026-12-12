@@ -35,11 +35,17 @@ namespace assets {
 		/// Per side, of the wall's thickness: how much narrower the cap is than the base.
 		float taperFraction = 0.0F;
 		/// Screen pixels: the narrowest a face draws, and the narrowest cap kept beside held faces. A wall too thin for
-		/// that cap and a held face each side has no taper (walls-with-height 7.5).
+		/// that cap and a held face each side is drawn as a line (walls-with-height 7.5).
 		float faceMinimumPixels = 0.0F;
 		float capMinimumPixels = 0.0F;
-		/// Screen pixels: the narrowest any wall stroke or highlight draws.
+		/// Screen pixels: the narrowest a line wall, a wall stroke, or a highlight draws.
 		float strokeMinimumPixels = 0.0F;
+		/// A line wall's colour: its material's, this fraction of the way to the outline colour.
+		float lineOutlineMix = 0.0F;
+		/// At a level under strokeThinBelowPixelsPerMeter a standing wall's stroke is at most strokeWallFraction of the
+		/// wall's width, and is not held at strokeMinimumPixels.
+		float strokeWallFraction = 0.0F;
+		float strokeThinBelowPixelsPerMeter = 0.0F;
 		/// Screen densities, pixels a metre, ascending: a wall view is built at each the camera reaches, with the pixel
 		/// rules above held at that density (walls-with-height 7.5).
 		std::vector<float> detailLevels;

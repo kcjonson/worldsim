@@ -98,8 +98,16 @@ TEST(DrawingStateJson, TheOpeningToolNamesTheWallAndHowFarAlongItTheOpeningIs) {
 	shot.followingPointer = true;
 	shot.openingType = "Door";
 	shot.openingSnap = construction::OpeningSnap{.segment = 7, .t = 0.5F, .point = {4.0F, -26.0F}, .valid = true};
+	shot.status.opening = true;
+	shot.status.openingType = "Door";
+	shot.status.openingWidthMeters = 0.9F;
+	shot.status.openingThickness = "Regular";
+	shot.status.openingThicknessesRefused = {"Thick"};
 	const std::string json = render(shot);
 	EXPECT_TRUE(contains(json, "\"opening\":{\"type\":\"Door\",\"snap\":{\"wall\":7,\"fractionAlongWall\":0.500,\"point\":{\"x\":4.000,\"y\":-26.000}}}")) << json;
+	EXPECT_TRUE(contains(
+		json, "\"openingType\":\"Door\",\"openingWidthMeters\":0.900,\"openingThickness\":\"Regular\",\"openingThicknessesRefused\":[\"Thick\"]}"
+	)) << json;
 }
 
 TEST(DrawingStateJson, ModifyNamesItsTargetAndWhetherTheNextCommitCuts) {

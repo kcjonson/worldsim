@@ -6,6 +6,7 @@
 #include <sitka/Context.h>
 #include <sitka/components/Control.h>
 
+#include <algorithm>
 #include <array>
 #include <format>
 
@@ -145,6 +146,7 @@ namespace world_sim {
 		: onFoundationToolSelected(args.onFoundationToolSelected),
 		  onMaterialSelected(args.onMaterialSelected),
 		  onThicknessSelected(args.onThicknessSelected),
+		  onOpeningThicknessSelected(args.onOpeningThicknessSelected),
 		  onSubtractToggled(args.onSubtractToggled) {}
 
 	void ConstructionConfigStrip::onMount() {
@@ -241,11 +243,26 @@ namespace world_sim {
 		showCards();
 	}
 
+	void ConstructionConfigStrip::setOpeningThicknesses(std::vector<ThicknessPresetInfo> value) {
+		openingThicknesses = std::move(value);
+		showCards();
+	}
+
+	void ConstructionConfigStrip::pickThickness(const std::string& name) {
+		const std::function<void(const std::string&)>& pick = status.opening ? onOpeningThicknessSelected : onThicknessSelected;
+		if (pick) {
+			pick(name);
+		}
+	}
+
 	void ConstructionConfigStrip::setStatus(const DrawingStatus& value) {
 		const bool picksChanged = status.material != value.material || status.thicknessPreset != value.thicknessPreset ||
 								  status.wall != value.wall || status.modify != value.modify ||
-								  status.subtractToggle != value.subtractToggle || status.foundationTool != value.foundationTool;
+								  status.subtractToggle != value.subtractToggle || status.foundationTool != value.foundationTool ||
+								  status.opening != value.opening || status.openingThickness != value.openingThickness ||
+								  status.openingThicknessesRefused != value.openingThicknessesRefused || pointerOnStrip != isHovered();
 		status = value;
+		pointerOnStrip = isHovered();
 		setVisible(status.active);
 		if (picksChanged) {
 			showCards();
@@ -293,23 +310,34 @@ namespace world_sim {
 				static_cast<StripCard&>(card).show(costText(material.second), material.first == status.material);
 			}
 		);
-		presetRow->setVisible(status.wall && !presets.empty());
+		// One row of thickness cards, the wall tool's presets or the door and window tools' own: a preset thicker than
+		// the wall the tool is on is disabled, except while the pointer is on the strip, where the tool still holds
+		// the wall it was last on and the card has to take a click.
+		const std::vector<ThicknessPresetInfo>& thicknesses = status.opening ? openingThicknesses : presets;
+		const std::string&						pickedThickness = status.opening ? status.openingThickness : status.thicknessPreset;
+		const std::vector<std::string>&			refused = status.openingThicknessesRefused;
+		const auto offered = [&](const ThicknessPresetInfo& preset) {
+			return !status.opening || pointerOnStrip || std::ranges::find(refused, preset.name) == refused.end();
+		};
+		presetRow->setVisible((status.wall || status.opening) && !thicknesses.empty());
 		presetRow->reconcileChildren(
-			presets,
+			thicknesses,
 			[](const ThicknessPresetInfo& preset) { return preset.name; },
 			[&](const ThicknessPresetInfo& preset) -> sitka::Ref<sitka::Component> {
 				return presetRow->addChild<StripCard>({
 					.id = "config_strip_preset_" + preset.name,
+					.enabled = offered(preset),
 					.size = {sitka::kAuto, kCardHeight},
 					.minSize = {kPresetCardWidth, sitka::kAuto},
 					.name = preset.name,
 					.detail = thicknessText(preset.thicknessMeters),
-					.picked = preset.name == status.thicknessPreset,
-					.onPick = onThicknessSelected,
+					.picked = preset.name == pickedThickness,
+					.onPick = [this](const std::string& name) { pickThickness(name); },
 				});
 			},
 			[&](sitka::Component& card, const ThicknessPresetInfo& preset) {
-				static_cast<StripCard&>(card).show(thicknessText(preset.thicknessMeters), preset.name == status.thicknessPreset);
+				static_cast<StripCard&>(card).show(thicknessText(preset.thicknessMeters), preset.name == pickedThickness);
+				card.setEnabled(offered(preset));
 			}
 		);
 	}
@@ -344,7 +372,8 @@ namespace world_sim {
 			top->setText(std::format("Area: {:.1f} m\xC2\xB2", status.areaSquareMeters));
 			bottom->setText(std::format("Points: {}", status.pointCount));
 		} else if (status.opening) {
-			// The type comes from the Build menu; the validity line carries the snap and placement feedback.
+			// The type comes from the Build menu and the thickness from the cards; the validity line carries the
+			// snap and placement feedback.
 			top->setText("Opening: " + status.openingType);
 			bottom->setText(std::format("Width: {:.2f} m", status.openingWidthMeters));
 		} else if (status.wall) {
