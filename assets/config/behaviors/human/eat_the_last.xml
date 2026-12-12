@@ -15,7 +15,8 @@
     <ends after="task"/>
     <!-- Duration: 15 min. -->
     <ends hours="0.25"/>
-    <!-- Small; a thought for whoever wanted it: each colonist on his way to eat it whom the episode's claim bumped. -->
+    <!-- Small; a thought for whoever wanted it: each colonist on his way to eat it whom the episode's claim bumped, once he
+         has eaten any of it, whether or not the episode runs its course. -->
     <relief amount="small" thought="had_the_last_of_it" wanted="beaten_to_the_last"/>
   </lowMood>
 

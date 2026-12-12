@@ -673,4 +673,15 @@ namespace assets {
 	/// it names, not a group's member); none when no later step eats one.
 	[[nodiscard]] std::optional<StepFill> fillAfter(const EntryLibrary& library, const ChainEntry& chain, std::size_t step);
 
+	/// The chain a step runs as part of its own: a `run`'s chain, or a `have`'s fetch; none for any other step.
+	[[nodiscard]] inline EntryHandle<ChainEntry> nestedChain(const ChainStep& step) {
+		if (const auto* run = std::get_if<RunStep>(&step.step)) {
+			return run->chain.handle;
+		}
+		if (const auto* have = std::get_if<HaveStep>(&step.step)) {
+			return have->fetch.handle;
+		}
+		return {};
+	}
+
 } // namespace assets

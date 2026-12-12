@@ -1580,6 +1580,61 @@ namespace ecs::test {
 		world.reset();
 	}
 
+	// Who wanted the last of a food is told who took it once he has eaten any of it, whether or not the episode runs its
+	// course: Bob, cut short by a critical need after one of his two berries, has no relief and Rin has her thought. Tom,
+	// cut short on his way, took and ate nothing, and Ana, whom he bumped, is told nothing.
+	TEST_F(LowMoodBehaviorsTest, WhoWantedTheLastIsToldOnceHeHasEatenAnyOfIt) {
+		assets::AssetDefinition stew;
+		stew.defName = "Test_LowMoodStew";
+		stew.label = "Stew";
+		stew.itemProperties = assets::ItemProperties{};
+		stew.itemProperties->stackSize = 10;
+		stew.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
+		stew.capabilities.carryable = assets::CarryableCapability{};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(stew));
+		load({"human/eat_the_last"});
+		walking();
+		// Each row's food is the colony's last of its kind.
+		const auto contested = [&](float row, const char* eater, const char* wanter, const char* food) {
+			const EntityID taker = colonist(kLowMood, {2.0F, row});
+			const EntityID other = colonist(80.0F, {-10.0F, row});
+			name(taker, eater);
+			name(other, wanter);
+			needAt(taker, NeedType::Hunger, 40.0F);
+			needAt(other, NeedType::Hunger, 20.0F);
+			const EntityID store = storeAt({0.0F, row}, food, 2, {taker, other});
+			return std::array<EntityID, 3>{taker, other, store};
+		};
+		const auto [bob, rin, bobsStore] = contested(0.0F, "Bob", "Rin", "Berry");
+		const auto [tom, ana, tomsStore] = contested(40.0F, "Tom", "Ana", "Test_LowMoodStew");
+		world->getComponent<Position>(tom)->value = {12.0F, 40.0F};
+		world->update(0.016F);
+		ASSERT_TRUE(running(rin, "human/fetch_food"));
+		ASSERT_TRUE(running(ana, "human/fetch_food"));
+		ASSERT_EQ(world->getComponent<Task>(rin)->chain.stepTarget.entity, bobsStore);
+		ASSERT_EQ(world->getComponent<Task>(ana)->chain.stepTarget.entity, tomsStore);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(bob, "human/eat_the_last", bobsStore), AIDecisionSystem::EpisodeRefusal::None);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(tom, "human/eat_the_last", tomsStore), AIDecisionSystem::EpisodeRefusal::None);
+		world->update(0.016F);
+		ASSERT_TRUE(std::ranges::none_of(world->getComponent<Task>(ana)->claims, [&](const Claim& claim) {
+			return claim.target() == static_cast<uint64_t>(tomsStore);
+		})) << "Tom's claim bumped her";
+
+		needAt(tom, NeedType::Energy, 5.0F);
+		updateUntil([&] { return carriedOf(bob, "Berry") == 1U; }, 200, 0.05F);
+		ASSERT_EQ(carriedOf(bob, "Berry"), 1U) << "one of the two eaten";
+		needAt(bob, NeedType::Energy, 5.0F);
+		updateUntil([&] { return !inEpisode(bob) && !inEpisode(tom); }, 100, 0.05F);
+		ASSERT_FALSE(inEpisode(bob));
+		ASSERT_FALSE(inEpisode(tom));
+		EXPECT_EQ(heldThought(bob, "had_the_last_of_it"), nullptr) << "cut short, no relief";
+		EXPECT_EQ(labelOfThought(rin, "beaten_to_the_last"), "Bob ate the last of it");
+		EXPECT_EQ(heldThought(tom, "had_the_last_of_it"), nullptr);
+		EXPECT_EQ(stockOf(tomsStore, "Test_LowMoodStew") + carriedOf(tom, "Test_LowMoodStew"), 2U) << "Tom ate none";
+		EXPECT_EQ(heldThought(ana, "beaten_to_the_last"), nullptr) << "nothing of it eaten, nothing to tell";
+		world.reset();
+	}
+
 	// Hoard: he walks to a storage container of food within 15 m and fills his pack from it: 35 berries of a kilogram each
 	// fill his 35 kg, "Hoarding food" with its toast, and the stock falls by 35, past the 50 the storage container keeps
 	// for work, which holds back no episode; it is over with "Felt prepared" (small: +3 for 6 h) and its day's cooldown.
@@ -1686,6 +1741,66 @@ namespace ecs::test {
 		EXPECT_EQ(carriedOf(bob, "Test_LowMoodStew"), 1U) << "his hoard is his";
 		EXPECT_EQ(carriedOf(eve, "Test_LowMoodStew"), 1U) << "her hoard is hers";
 		EXPECT_EQ(carriedOf(eve, "Test_LowMoodSmallBerry"), 100U);
+		world.reset();
+	}
+
+	// A hoard whose next food is gone by its turn (another colonist took it after his first take) is a hoard of what he
+	// took: it ran its course, so "Felt prepared" comes as it ends.
+	TEST_F(LowMoodBehaviorsTest, AHoardWhoseNextFoodIsGoneKeepsWhatHeTookAndItsRelief) {
+		assets::AssetDefinition stew;
+		stew.defName = "Test_LowMoodStew";
+		stew.label = "Stew";
+		stew.itemProperties = assets::ItemProperties{};
+		stew.itemProperties->stackSize = 10;
+		stew.itemProperties->massKg = 0.6F;
+		stew.itemProperties->edible = assets::EdibleCapability{0.8F, 75.0F, true};
+		stew.capabilities.carryable = assets::CarryableCapability{};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(stew));
+		load({"human/hoard"});
+		walking();
+		const EntityID bob = colonist(kLowMood);
+		const EntityID store = storeAt({3.0F, 0.0F}, "Berry", 20, {bob});
+		world->getComponent<Inventory>(store)->addItem("Test_LowMoodStew", 1);
+		world->update(0.016F);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(bob, "human/hoard", store), AIDecisionSystem::EpisodeRefusal::None);
+		updateUntil([&] { return carriedOf(bob, "Test_LowMoodStew") == 1U; }, 400, 0.02F);
+		ASSERT_EQ(carriedOf(bob, "Test_LowMoodStew"), 1U) << "the stew first";
+		ASSERT_EQ(carriedOf(bob, "Berry"), 0U) << "the berries not yet";
+		world->getComponent<Inventory>(store)->removeItem("Berry", 20);
+		storageChanged(*world);
+		updateUntil([&] { return !inEpisode(bob); }, 100, 0.2F);
+		EXPECT_FALSE(inEpisode(bob));
+		EXPECT_EQ(carriedOf(bob, "Test_LowMoodStew"), 1U) << "what he took stays his";
+		expectRelief(bob, "felt_prepared", 3.0F, 6.0F);
+		expectCooldown(bob, 24.0);
+		world.reset();
+	}
+
+	// Scatter draws Berries, and his hunger goes critical after the take: the episode ends, the packful goes down where he
+	// stands, and he eats as a starving colonist does. The packful is the episode's to set down, never his meal, so no
+	// meal begins on it only to have it dropped from under him.
+	TEST_F(LowMoodBehaviorsTest, AScatterOfFoodCutShortByHungerDropsTheFoodAndHeStillEats) {
+		load({"human/scatter_stockpile"});
+		walking();
+		hearDrops();
+		const EntityID bob = colonist(kLowMood);
+		const EntityID store = storeAt({3.0F, 0.0F}, "Berry", 60, {bob});
+		world->update(0.016F);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(bob, "human/scatter_stockpile", store), AIDecisionSystem::EpisodeRefusal::None);
+		updateUntil([&] { return carriedOf(bob, "Berry") > 0; }, 400, 0.02F);
+		const uint32_t taken = carriedOf(bob, "Berry");
+		ASSERT_GT(taken, 0U);
+		needAt(bob, NeedType::Hunger, 5.0F);
+		for (int update = 0; update < 200 && inEpisode(bob); ++update) {
+			EXPECT_FALSE(running(bob, "human/eat_from_pack")) << "the packful is the episode's, not his meal";
+			world->update(0.02F);
+		}
+		ASSERT_FALSE(inEpisode(bob));
+		ASSERT_EQ(drops.size(), 1U) << "the packful goes down";
+		EXPECT_EQ(drops[0].quantity, taken);
+		EXPECT_EQ(heldThought(bob, "let_off_steam"), nullptr);
+		updateUntil([&] { return world->getComponent<NeedsComponent>(bob)->get(NeedType::Hunger).value > 30.0F; }, 600, 0.2F);
+		EXPECT_GT(world->getComponent<NeedsComponent>(bob)->get(NeedType::Hunger).value, 30.0F) << "he ate";
 		world.reset();
 	}
 

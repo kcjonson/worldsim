@@ -160,10 +160,7 @@ namespace ecs {
 					}
 					return true;
 				}
-				const auto* run = std::get_if<assets::RunStep>(&step.step);
-				const auto* have = std::get_if<assets::HaveStep>(&step.step);
-				const assets::EntryHandle<assets::ChainEntry> nested =
-					run != nullptr ? run->chain.handle : have != nullptr ? have->fetch.handle : assets::EntryHandle<assets::ChainEntry>{};
+				const assets::EntryHandle<assets::ChainEntry> nested = assets::nestedChain(step);
 				if (nested.valid() && depth + 1 < ChainProgress::kMaxDepth && readTakeOnTarget(library, nested, depth + 1, read)) {
 					return true;
 				}
@@ -1020,10 +1017,12 @@ namespace ecs {
 		NeedMask seekingNeeds = 0;
 		NeedMask offeredNeeds = 0;
 		// An action that consumes is offered only while the creature holds a unit it would use up, edible being the one
-		// capability a `<consume>` names.
-		const bool holdsFood = std::ranges::any_of(m_registry.edibleItemNames(), [&](const std::string& food) {
-			return decision.inventory.hasItem(food);
-		});
+		// capability a `<consume>` names. Food an episode he is in took to set down is not his to eat.
+		const auto* episode = world->getComponent<LowMoodEpisode>(decision.entity);
+		const bool	holdsFood = std::ranges::any_of(m_registry.edibleItemNames(), [&](const std::string& food) {
+			 const uint32_t held = decision.inventory.getQuantity(food);
+			 return held > 0 && (episode == nullptr || held > setAsideUnits(episode, m_registry.getDefNameId(food)));
+		 });
 		for (std::size_t index = 0; index < creature.needChains.size(); ++index) {
 			const CreatureChains::NeedChain& row = creature.needChains[index];
 			const uint8_t					 slot = needChainSlots[index];

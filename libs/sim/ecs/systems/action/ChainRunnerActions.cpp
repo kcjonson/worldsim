@@ -269,9 +269,20 @@ namespace ecs {
 				LOG_DEBUG(Engine, "[Chain] Storage container %llu holds nothing of its kind his pack has room for", static_cast<unsigned long long>(target.entity));
 				return DoStart::Ended;
 			}
+			const auto sizedFor = [&](uint32_t item) {
+				return sizedHere ? sizeHere(item, world->getComponent<Inventory>(target.entity)->getQuantity(registry.getDefName(item))) : amountOf(item);
+			};
+			uint32_t quantity = sizedFor(target.item);
+			// An `every` take whose next item went while he took the last goes on to the one after; with none left, what it
+			// took is the whole take, and the step is done.
+			while (step.every.has_value() && progress.takenItem != 0 && quantity == 0) {
+				if (!takeNextOfEvery(actor, step, target.item)) {
+					alreadyHeld = {.item = progress.takenItem, .quantity = 0};
+					return DoStart::AlreadyHeld;
+				}
+				quantity = sizedFor(target.item);
+			}
 			const std::string& item = registry.getDefName(target.item);
-			const uint32_t	   quantity =
-				sizedHere ? sizeHere(target.item, world->getComponent<Inventory>(target.entity)->getQuantity(item)) : amountOf(target.item);
 			if (sizedHere && quantity == 0) {
 				LOG_DEBUG(Engine, "[Chain] Its take would lift nothing from storage container %llu", static_cast<unsigned long long>(target.entity));
 				return DoStart::Ended;

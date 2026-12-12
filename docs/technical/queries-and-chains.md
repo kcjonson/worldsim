@@ -699,7 +699,8 @@ pack and ends the task; the next decision eats it from there. The meal is sized 
 need back to seek at the item's nutrition, at least one unit, capped by what a pile or storage container has left
 for the creature, so one who turns critical on the way takes the larger meal and the share of the source it claims
 follows; a cut makes room for the meal and takes the whole yield. `carried_food` is a condition term: the number of
-edible units in the creature's pack, what `<consume>` takes from. The `eat` action's Digestion effect is why
+edible units in the creature's pack, what `<consume>` takes from, less what a low-mood episode he is in took to set
+down (Scatter's packful is the episode's, never his meal); `eat_from_pack` is offered on the same count. The `eat` action's Digestion effect is why
 `human/relieving` brings Digestion.
 
 A need's option reads where its food comes from after the need's level: `(from inventory)` for the pack, `(harvest)`
@@ -1635,7 +1636,9 @@ A `do` step that takes or puts has an amount, given by `amount`:
 - `pack`: what the creature's pack has room for of the item, by weight and slots, as its target is drawn. With
   `every="<capability>"` (a take of `pack` from what its walk reached, with no `on`), the take goes on through every item
   of that capability the storage container holds, the best first (an edible's quality, then its name), each to what his
-  pack has room for, and ends when his pack is full or none is left (Hoard's `every="edible"`).
+  pack has room for, and ends when his pack is full or none is left (Hoard's `every="edible"`). An item gone by its turn
+  (another colonist took it) is passed over for the next; with none left, what it took is the whole take and the step
+  is done, so a hoard that took anything runs its course.
 
 A `full` or `pack` take is sized again as it starts, bounded by the share its target claimed, and the surplus of that
 claim released: a need that moved on the walk takes what fills it then. One that would lift nothing ends the chain
@@ -2529,7 +2532,9 @@ The roll and its weights, the episode, relief, and affinity:
 - An episode whose chain runs to its last step, or that reaches one of its own `<ends>`, gives its relief: a timed thought of the `<relief thought>`
   type, sized by the relief table, and it ends every held thought of the type `<Episodes>` names. A
   `<relief wanted>` thought goes, about him, to each colonist whose claim for a need on the target his chain took
-  (Eat the last of something's "{subject} ate the last of it"); `wanted` is a load error with amount `none`. The
+  (Eat the last of something's "{subject} ate the last of it"), once he has eaten any of what his chain took, relief or
+  not: an episode cut short after a bite tells them, one that ate nothing tells no one. `wanted` is a load error
+  with amount `none`. The
   behavior's `cooldownHours` start when its episode ends, however it ends.
 - A colonist's affinity for a behavior is his baseline with what his episodes taught him. The baseline is
   the tuning's start with the behavior's `<affinity>` shifts his attributes and traits give, and lasts as
@@ -3271,7 +3276,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-12: An episode's toast is raised once, as its act begins; a `go` to a creature arrives beside it; a `do`'s `target_left` may carry `beyond`, the distance from him past which the creature has left (earshot); the fact `sleeping` reads a creature candidate asleep; a `think` gives to a target or a witness with a mood, whether or not it has had a thought before, and a sleeper witnesses nothing (the builder's, for Vent, Snipe, Argue, and Spread gloom).
 - 2026-12-12: `card` on `<lowMood>`, required, the roster card's short text; the end event `target_asleep`, asked on a `go` as it begins too; an episode whose drawn creature has died or been unloaded is over unfinished at the runner's next tick (the orchestrator's rulings on PR 648's review).
 - 2026-12-12: The take amounts `full` and `pack`, sized where a low-mood behavior draws its target; the term `pack_room`; `<drop to="ground"/>`; `target_asleep` a load error on any step but a `go` (the builder's, for Binge eat, Eat the last of something, Hoard, and Scatter stockpile).
-- 2026-12-12: `full` and `pack` sized again at the take, an empty take ending before the act; `every` on a `pack` take; `<relief wanted>`; an episode's undropped goods set down where he stands as it ends (the orchestrator's rulings on PR 651's review).
+- 2026-12-12: `full` and `pack` sized again at the take, an empty take ending before the act; `every` on a `pack` take; `<relief wanted>`; an episode's undropped goods set down where he stands as it ends, and never counted as his food meanwhile; `every` passes over an item gone by its turn; the wanted thought follows his eating, relief or not (the orchestrator's rulings on PR 651's review).
 
 Choices made in writing this document, not put to the owner:
 

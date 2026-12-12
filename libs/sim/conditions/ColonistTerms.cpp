@@ -11,6 +11,7 @@
 #include <ecs/components/Action.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
 #include <ecs/components/Task.h>
@@ -221,16 +222,20 @@ namespace conditions {
 			}));
 		}
 
-		/// The edible units in the pack, where an action that consumes takes them from (ecs::ActionSystem::heldEdibleUnit).
+		/// The edible units in the pack, where an action that consumes takes them from (ecs::ActionSystem::heldEdibleUnit),
+		/// less food an episode he is in took to set down: that is the episode's, going down where he stands if it ends.
 		void provideCarriedFood(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
 			record(errors, vocabulary.provide("carried_food", ValueType::Number, {}, [](const TermCall& call) {
 				const ecs::Inventory* inventory = call.context.world.getComponent<ecs::Inventory>(call.context.colonist);
 				if (inventory == nullptr) {
 					return TermValue::unknown();
 				}
-				uint64_t units = 0;
-				for (const std::string& food : assets::AssetRegistry::Get().edibleItemNames()) {
-					units += inventory->getQuantity(food);
+				const auto& registry = assets::AssetRegistry::Get();
+				const auto* episode = call.context.world.getComponent<ecs::LowMoodEpisode>(call.context.colonist);
+				uint64_t	units = 0;
+				for (const std::string& food : registry.edibleItemNames()) {
+					const uint32_t held = inventory->getQuantity(food);
+					units += held - std::min(held, ecs::setAsideUnits(episode, registry.getDefNameId(food)));
 				}
 				return TermValue::fromNumber(static_cast<float>(units));
 			}));
