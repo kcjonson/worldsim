@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -136,6 +137,19 @@ namespace construction {
 			hit.guides[0] = snap_guides::makeGuide(context, study, study.lines[squared->line], squared->point);
 			hit.guideCount = 1;
 			return hit;
+		}
+
+		// The foot of `point` on the line `wall` was drawn as (WallSegment::lineStart, lineEnd). A piece of a
+		// wall that others have joined bends by up to the join tolerance at each split; a point put on the
+		// piece instead would carry that bend into the next junction, and the bends would add up.
+		Vec2d footOnDrawnLine(const WallSegment& wall, Vec2d point) {
+			assert(wall.lineStart != wall.lineEnd && "a stored wall's drawn line is set where the wall is made");
+			const Vec2d	 start = meters(wall.lineStart);
+			const Vec2d	 run = meters(wall.lineEnd) - start;
+			const double lengthSquared = run.x * run.x + run.y * run.y;
+			const Vec2d	 offset = point - start;
+			const double along = (offset.x * run.x + offset.y * run.y) / lengthSquared;
+			return start + run * along;
 		}
 
 		constexpr double kInteriorProbeMeters = 0.01;
@@ -271,7 +285,8 @@ namespace construction {
 		// hangs over the edge or leaves a stub the flush wall crosses. Past the line, if the wall's band
 		// meets the flush wall's band without the end being on its centre line, the validator refuses
 		// whichever comes second as overlapping. Either is the edge's band. On the inset line, the end is
-		// where a wall along that edge can start or end.
+		// where a wall along that edge can start or end, and a wall along the whole edge passing it joins it
+		// there: it is within the rounding of that wall's centre line (WallJoin.h).
 		struct EdgeBands {
 			const geometry::Ring* ring = nullptr;
 			std::int64_t		  halfThicknessMm = 0;
@@ -700,7 +715,7 @@ namespace construction {
 			if (t <= 0.0F || t >= 1.0F) {
 				continue;
 			}
-			const ::cedar::Vec2 c = closestOnSegment(cursor, a, b);
+			const ::cedar::Vec2 c = toVec2(footOnDrawnLine(s, toVec2d(cursor)));
 			const float				 d = distanceMeters(cursor, c);
 			// Strict-< keeps the lowest-id segment on a tie; segments() is in
 			// ascending-id order. (segmentAt's stored tie-break is highest-id, but
@@ -1042,13 +1057,14 @@ namespace construction {
 				return r;
 			}
 			// Squared strictly inside the segment, so the point stays a T-junction.
+			// On the line the wall was drawn as, between the feet of this piece's ends.
 			const WallSegment* segment = world_->getSegment(wsId);
 			return squareEdgeHit(
 				r,
 				context,
 				study,
-				meters(world_->getVertex(segment->v0)->pos),
-				meters(world_->getVertex(segment->v1)->pos),
+				footOnDrawnLine(*segment, meters(world_->getVertex(segment->v0)->pos)),
+				footOnDrawnLine(*segment, meters(world_->getVertex(segment->v1)->pos)),
 				/*strictInterior=*/true
 			);
 		}

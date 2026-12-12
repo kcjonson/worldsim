@@ -2222,6 +2222,224 @@ TEST_F(DrawingCutTest, EdgeFillKeepsOffAPartBeingRemovedAndAWallBeingDemolished)
 	ASSERT_NE(drawing->world().getSegment(stem), nullptr) << "not split";
 }
 
+namespace {
+
+	// A wall on the 8 m built floor at about 28 degrees, from (1, 1) to (6, 3.7), and a partition ending on it at
+	// (2.857, 2.003), a millimetre point 0.19 mm off the line between its ends.
+	constexpr glm::vec2 kSlantFrom{1.0F, 1.0F};
+	constexpr glm::vec2 kSlantTo{6.0F, 3.7F};
+	const std::vector<cedar::Vec2> kPartitionOntoSlant{{2.144F, 3.323F}, {2.857F, 2.003F}};
+	// A wall from the slant at three tenths along it, out and back to it at seven tenths: one commit landing on it twice.
+	const std::vector<cedar::Vec2> kVeeOntoSlant{{2.5F, 1.81F}, {3.5F, 4.5F}, {4.5F, 2.89F}};
+
+	using Manifest = std::vector<std::pair<std::string, uint32_t>>;
+
+	uint32_t amountOf(const Manifest& manifest, const std::string& defName) {
+		uint32_t amount = 0;
+		for (const auto& [name, quantity] : manifest) {
+			if (name == defName) {
+				amount += quantity;
+			}
+		}
+		return amount;
+	}
+
+	class DrawingWallSplitTest : public DrawingCutTest {
+	  protected:
+		void SetUp() override {
+			DrawingCutTest::SetUp();
+			target = builtSite();
+			slant = wallBlueprint(target, kSlantFrom, kSlantTo);
+		}
+
+		ecs::StructureBlueprint& slantSite() { return *seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(slant)->entity); }
+
+		void buildTheSlant() {
+			slantSite().phase = ecs::StructureBlueprint::BuildPhase::Complete;
+			slantSite().delivered = slantSite().required;
+			slantSite().workDone = slantSite().workTotal;
+			EXPECT_TRUE(drawing->world().setSegmentState(slant, construction::FoundationState::Built));
+		}
+
+		// Commit `chain`; the slant is gone, cut into pieces.
+		void split(const std::vector<cedar::Vec2>& chain) {
+			EXPECT_GT(drawing->devCommitWalls(chain, "Wood", "Standard", target, false).committed, 0);
+			EXPECT_EQ(drawing->world().getSegment(slant), nullptr);
+		}
+
+		// Every piece cut from the slant, by the line it was drawn as.
+		std::vector<const ecs::StructureBlueprint*> pieces() {
+			const geometry::Vec2i64						from = geometry::quantize(cedar::Vec2{kSlantFrom.x, kSlantFrom.y});
+			const geometry::Vec2i64						to = geometry::quantize(cedar::Vec2{kSlantTo.x, kSlantTo.y});
+			std::vector<const ecs::StructureBlueprint*> found;
+			for (const construction::WallSegment& wall : drawing->world().segments()) {
+				if (wall.lineStart == from && wall.lineEnd == to) {
+					found.push_back(seen.world.getComponent<ecs::StructureBlueprint>(wall.entity));
+				}
+			}
+			return found;
+		}
+
+		static uint32_t total(const std::vector<const ecs::StructureBlueprint*>& blueprints, const std::string& defName, bool delivered) {
+			uint32_t sum = 0;
+			for (const ecs::StructureBlueprint* blueprint : blueprints) {
+				sum += amountOf(delivered ? blueprint->delivered : blueprint->required, defName);
+			}
+			return sum;
+		}
+
+		construction::FoundationId target = construction::kInvalidFoundation;
+		construction::SegmentId	   slant = construction::kInvalidSegment;
+	};
+
+} // namespace
+
+// A partition joining a wall under construction splits it into two pieces that need, between them, what the wall
+// needed, and hold what was delivered to it and the work done on it; nothing drops and nothing is added.
+TEST_F(DrawingWallSplitTest, AWallUnderConstructionKeepsItsMaterialsAndWorkInItsPieces) {
+	const uint32_t required = amountOf(slantSite().required, "Wood");
+	slantSite().delivered = {{"Wood", required * 3 / 5}};
+	slantSite().workDone = slantSite().workTotal * 0.4F;
+	const float workDone = slantSite().workDone;
+	split(kPartitionOntoSlant);
+	const auto cut = pieces();
+	ASSERT_EQ(cut.size(), 2U);
+	EXPECT_EQ(total(cut, "Wood", false), required);
+	EXPECT_EQ(total(cut, "Wood", true), required * 3 / 5);
+	EXPECT_NEAR(cut[0]->workDone + cut[1]->workDone, workDone, 1e-3F);
+	EXPECT_TRUE(drops.empty());
+}
+
+// A wall with everything delivered splits into pieces with everything delivered: none waits for one more unit.
+TEST_F(DrawingWallSplitTest, AFullyDeliveredWallSplitsIntoFullyDeliveredPieces) {
+	const uint32_t required = amountOf(slantSite().required, "Wood");
+	slantSite().delivered = slantSite().required;
+	split(kPartitionOntoSlant);
+	const auto cut = pieces();
+	ASSERT_EQ(cut.size(), 2U);
+	EXPECT_EQ(total(cut, "Wood", false), required);
+	for (const ecs::StructureBlueprint* piece : cut) {
+		EXPECT_EQ(amountOf(piece->delivered, "Wood"), amountOf(piece->required, "Wood"));
+	}
+	EXPECT_TRUE(drops.empty());
+}
+
+// Each material is shared on its own: the pieces need what the wall needed of each, and hold what was delivered of each.
+TEST_F(DrawingWallSplitTest, AWallNeedingTwoMaterialsSharesEach) {
+	slantSite().required = {{"Wood", 7}, {"Rock", 5}};
+	slantSite().delivered = {{"Wood", 7}, {"Rock", 2}};
+	split(kPartitionOntoSlant);
+	const auto cut = pieces();
+	ASSERT_EQ(cut.size(), 2U);
+	EXPECT_EQ(total(cut, "Wood", false), 7U);
+	EXPECT_EQ(total(cut, "Rock", false), 5U);
+	EXPECT_EQ(total(cut, "Wood", true), 7U);
+	EXPECT_EQ(total(cut, "Rock", true), 2U);
+	for (const ecs::StructureBlueprint* piece : cut) {
+		EXPECT_EQ(amountOf(piece->delivered, "Wood"), amountOf(piece->required, "Wood"));
+		EXPECT_LE(amountOf(piece->delivered, "Rock"), amountOf(piece->required, "Rock"));
+	}
+	EXPECT_TRUE(drops.empty());
+}
+
+// One wall landing on the slant twice cuts it into three pieces, which need what it needed and hold what it held.
+TEST_F(DrawingWallSplitTest, AWallLandingOnAWallTwiceInOneCommitSplitsItIntoThree) {
+	const uint32_t required = amountOf(slantSite().required, "Wood");
+	slantSite().delivered = {{"Wood", required - 1}};
+	split(kVeeOntoSlant);
+	const auto cut = pieces();
+	ASSERT_EQ(cut.size(), 3U);
+	EXPECT_EQ(total(cut, "Wood", false), required);
+	EXPECT_EQ(total(cut, "Wood", true), required - 1);
+	EXPECT_TRUE(drops.empty());
+}
+
+// A wall split at its middle shares an odd amount the same way whichever end it was drawn from: the odd unit
+// goes to the piece with the lower corner.
+TEST_F(DrawingWallSplitTest, AnEvenSplitSharesTheSameWayWhicheverEndTheWallWasDrawnFrom) {
+	for (const bool reversed : {false, true}) {
+		const float			y = reversed ? 7.3F : 6.5F;
+		const glm::vec2		left{1.0F, y};
+		const glm::vec2		right{7.0F, y};
+		const construction::SegmentId bar = wallBlueprint(target, reversed ? right : left, reversed ? left : right);
+		seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->required = {{"Wood", 7}};
+		EXPECT_GT(drawing->devCommitWalls({{4.0F, y - 0.4F}, {4.0F, y}}, "Wood", "Standard", target, false).committed, 0);
+		ASSERT_EQ(drawing->world().getSegment(bar), nullptr) << "split";
+		for (const construction::WallSegment& wall : drawing->world().segments()) {
+			if (wall.lineStart.y != geometry::quantize(cedar::Vec2{0.0F, y}).y || wall.lineEnd.y != wall.lineStart.y) {
+				continue;
+			}
+			const bool	   lowerPiece = std::min(drawing->world().getVertex(wall.v0)->pos.x, drawing->world().getVertex(wall.v1)->pos.x) == 1000;
+			const uint32_t wood = amountOf(seen.world.getComponent<ecs::StructureBlueprint>(wall.entity)->required, "Wood");
+			EXPECT_EQ(wood, lowerPiece ? 4U : 3U) << (reversed ? "drawn right to left" : "drawn left to right");
+		}
+	}
+	// A wall a millimetre off vertical, split half a millimetre off its line: both pieces have the same lower corner,
+	// so the upper corners decide, and the odd unit goes to the top piece whichever end the wall was drawn from.
+	for (const bool upward : {false, true}) {
+		const geometry::Vec2i64 bottom = upward ? geometry::Vec2i64{7701, 500} : geometry::Vec2i64{7201, 4500};
+		const geometry::Vec2i64 top = upward ? geometry::Vec2i64{7700, 3500} : geometry::Vec2i64{7200, 7500};
+		const geometry::Vec2i64 joint{top.x, (top.y + bottom.y) / 2};
+		const geometry::Vec2i64 from = upward ? bottom : top;
+		const geometry::Vec2i64 to = upward ? top : bottom;
+		ASSERT_EQ(drawing->devCommitWalls({geometry::dequantize(from), geometry::dequantize(to)}, "Wood", "Standard", target, false).committed, 1);
+		const construction::SegmentId bar = drawing->world().segments().back().id;
+		seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->required = {{"Wood", 7}};
+		const geometry::Vec2i64 partitionStart{joint.x - 1000, joint.y};
+		EXPECT_GT(drawing->devCommitWalls({geometry::dequantize(partitionStart), geometry::dequantize(joint)}, "Wood", "Standard", target, false).committed, 0);
+		ASSERT_EQ(drawing->world().getSegment(bar), nullptr) << "split";
+		int pieces = 0;
+		for (const construction::WallSegment& wall : drawing->world().segments()) {
+			if (wall.lineStart != from || wall.lineEnd != to) {
+				continue;
+			}
+			++pieces;
+			const bool	   topPiece = std::max(drawing->world().getVertex(wall.v0)->pos.y, drawing->world().getVertex(wall.v1)->pos.y) == top.y;
+			const uint32_t wood = amountOf(seen.world.getComponent<ecs::StructureBlueprint>(wall.entity)->required, "Wood");
+			EXPECT_EQ(wood, topPiece ? 4U : 3U) << (upward ? "drawn upward" : "drawn downward");
+		}
+		EXPECT_EQ(pieces, 2);
+	}
+}
+
+// A built wall splits into built pieces holding exactly what they need, which is what the wall needed.
+TEST_F(DrawingWallSplitTest, ABuiltWallSplitsIntoTwoBuiltPieces) {
+	const uint32_t required = amountOf(slantSite().required, "Wood");
+	buildTheSlant();
+	split(kPartitionOntoSlant);
+	const auto cut = pieces();
+	ASSERT_EQ(cut.size(), 2U);
+	EXPECT_EQ(total(cut, "Wood", false), required);
+	for (const ecs::StructureBlueprint* piece : cut) {
+		EXPECT_EQ(piece->phase, ecs::StructureBlueprint::BuildPhase::Complete);
+		EXPECT_EQ(piece->delivered, piece->required);
+	}
+	EXPECT_TRUE(drops.empty());
+}
+
+// Taking down both pieces of a split built wall returns no more than taking down the wall would have.
+TEST_F(DrawingWallSplitTest, DemolishingThePiecesOfABuiltWallReturnsNoMoreThanTheWall) {
+	buildTheSlant();
+	const float	   refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
+	const uint32_t wholeWall = amountOf(slantSite().salvage(refundPercent), "Wood");
+	split(kPartitionOntoSlant);
+	uint32_t returned = 0;
+	for (const ecs::StructureBlueprint* piece : pieces()) {
+		returned += amountOf(piece->salvage(refundPercent), "Wood");
+	}
+	EXPECT_LE(returned, wholeWall);
+	std::vector<construction::SegmentId> ids;
+	for (const construction::WallSegment& wall : drawing->world().segments()) {
+		if (wall.lineStart == geometry::quantize(cedar::Vec2{kSlantFrom.x, kSlantFrom.y})) {
+			ids.push_back(wall.id);
+		}
+	}
+	for (const construction::SegmentId id : ids) {
+		EXPECT_TRUE(drawing->demolishWall(id).given);
+	}
+}
+
+
 // Demolishing the foundation, or the building, cancels its pending removal outright: the order is dropped with its goals
 // and handed back to be destroyed, and the floor keeps its whole manifest, so its own teardown refunds it once.
 TEST_F(DrawingCutTest, CancellingARemovalLeavesTheWholeFloorToItsOwnTeardown) {
@@ -2601,7 +2819,8 @@ TEST_F(DrawingCloseTest, ARemovalCancelsWithNoConstructionCallbacks) {
 }
 
 // A wall drawn to end on the interior of a wall marked for demolition would split it, and the halves would come back
-// unmarked with all their work: the join is refused in the preview and at the click.
+// unmarked with all their work: the join is refused in the preview and at the click, and at a slant for an end a
+// fraction of a millimetre off the wall as for one exactly on it.
 TEST_F(DrawingCutTest, AWallJoiningAWallBeingDemolishedIsRefused) {
 	const construction::FoundationId target = builtSite();
 	ASSERT_EQ(drawing->devCommitWalls({{1.0F, 6.0F}, {7.0F, 6.0F}}, "Wood", "Standard", target, true).committed, 1);
@@ -2624,6 +2843,14 @@ TEST_F(DrawingCutTest, AWallJoiningAWallBeingDemolishedIsRefused) {
 	hoverFreeform({4.0F, 6.05F});
 	hoverFreeform({4.0F, 6.0F});
 	EXPECT_TRUE(drawing->status().valid) << "a wall standing takes the join: " << drawing->status().message;
+	drawing->deactivate();
+
+	const construction::SegmentId slant = wallBlueprint(target, kSlantFrom, kSlantTo);
+	seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(slant)->entity)->demolishing = true;
+	const world_sim::DrawingSystem::DevWallCommit outcome = drawing->devCommitWalls(kPartitionOntoSlant, "Wood", "Standard", target, false);
+	EXPECT_EQ(outcome.committed, 0);
+	EXPECT_EQ(outcome.skippedOnRemoval, 1);
+	EXPECT_NE(drawing->world().getSegment(slant), nullptr) << "not split";
 }
 
 // An addition to a blueprint with materials delivered stays refused, from the first point.
