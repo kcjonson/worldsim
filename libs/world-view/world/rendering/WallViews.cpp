@@ -8,6 +8,7 @@
 #include <utils/WorldHash.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -34,6 +35,15 @@ namespace worldview {
 			std::uint32_t bits = 0;
 			std::memcpy(&bits, &value, sizeof(bits));
 			return foundation::hashCombine(hash, bits);
+		}
+
+		/// What a strip cut follows beside the footprint: the config keys the cutter reads.
+		std::uint64_t stripCutKey(std::uint64_t footprintHash, const assets::ViewConfig& config) {
+			std::uint64_t key = foundation::hashCombine(foundation::kFnvOffset, footprintHash);
+			for (const float value : {config.depthStripWidthMeters, config.depthStripRiseMeters, config.depthStripMergeMeters, config.outlineHalfWidthMeters()}) {
+				key = hashFloat(key, value);
+			}
+			return key;
 		}
 
 		/// A level's view, on a builder thread: the graph's snapshot at the level's own density.
@@ -112,8 +122,31 @@ namespace worldview {
 			}
 			graphs = std::move(next); // a graph gone releases its meshes here
 			graphBySerial.clear();
+			stretches.clear(); // they name uprights by graph, and the graphs moved
 			for (std::size_t index = 0; index < graphs.size(); ++index) {
-				graphBySerial.emplace(graphs[index].serial, index);
+				Graph& graph = graphs[index];
+				graphBySerial.emplace(graph.serial, index);
+				// Section 8.1: the strips follow the footprint and the strip keys, nothing else.
+				const std::uint64_t cutKey = stripCutKey(graph.shape.footprintHash, input.config);
+				if (graph.cut == nullptr || graph.cutKey != cutKey) {
+					graph.cut = std::make_shared<const assets::StripCut>(wallStripCut(graph.shape, input.config));
+					graph.cutKey = cutKey;
+				}
+				const glm::vec2 origin{
+					static_cast<float>(static_cast<double>(graph.shape.origin.x) * 0.001), static_cast<float>(static_cast<double>(graph.shape.origin.y) * 0.001)
+				};
+				graph.uprights.assign(graph.cut->strips.size(), {});
+				for (std::size_t strip = 0; strip < graph.uprights.size(); ++strip) {
+					assets::Upright& upright = graph.uprights[strip];
+					upright.anchorY = origin.y + graph.cut->strips[strip].anchorLocalY;
+					upright.position = origin;
+					upright.strip = static_cast<std::uint32_t>(strip);
+					upright.wallGraph = static_cast<std::uint32_t>(index);
+				}
+				// Anchors ascend in the cut; adding the origin can round two apart ones together, never past each other.
+				assert(std::is_sorted(graph.uprights.begin(), graph.uprights.end(), [](const assets::Upright& left, const assets::Upright& right) {
+					return left.anchorY < right.anchorY;
+				}));
 			}
 			shapesVersion = input.world.version();
 			shapesViewRevision = input.viewRevision;
@@ -122,6 +155,7 @@ namespace worldview {
 		for (Graph& graph : graphs) {
 			++keyComputations;
 			std::uint64_t base = foundation::hashCombine(foundation::kFnvOffset, graph.shape.shapeHash);
+			base = foundation::hashCombine(base, graph.cutKey);
 			base = foundation::hashBytes(graph.steps.data(), graph.steps.size() * sizeof(std::uint16_t), base);
 			base = hashFloat(base, lift);
 			base = hashFloat(base, heightMeters);
@@ -177,6 +211,7 @@ namespace worldview {
 		build.chunkVertexBudget = chunkVertexBudget;
 		build.chunkVertexLimit = chunkVertexLimit;
 		build.openingStyle = rendering.opening;
+		build.strips = graph.cut;
 		for (const construction::SegmentId id : graph.shape.segments) {
 			const construction::WallSegment* segment = input.world.getSegment(id);
 			build.segmentColors.push_back(materialColor(segment != nullptr ? segment->material : std::string(), rendering.wall.fallbackColor));
@@ -241,6 +276,7 @@ namespace worldview {
 				}
 				levelView.failedKey = done.key.viewKey;
 				levelView.handles.clear();
+				levelView.strips.clear();
 				levelView.residentKey = 0;
 				continue;
 			}
@@ -273,6 +309,7 @@ namespace worldview {
 				handles.push_back(cedar::Primitives::uploadInstancedMesh(chunk.mesh, 1));
 			}
 			levelView->handles = std::move(handles); // a view under an older config goes as this one takes its place
+			levelView->strips = std::move(levelView->built->strips);
 			levelView->residentKey = levelView->builtKey;
 			levelView->lastDrawnFrame = frame;
 			levelView->built.reset();
@@ -303,6 +340,7 @@ namespace worldview {
 				}
 				if (frame - levelView.lastDrawnFrame > kEvictAfterFrames) {
 					levelView.handles.clear();
+					levelView.strips.clear();
 					levelView.residentKey = 0;
 				} else {
 					nextReleaseFrame = std::min(nextReleaseFrame, levelView.lastDrawnFrame + kEvictAfterFrames + 1);
@@ -311,21 +349,18 @@ namespace worldview {
 		}
 	}
 
-	void WallViews::draw(const WallViewsDraw& input) {
+	std::span<const std::span<const assets::Upright>> WallViews::beginFrame(const WallViewsFrame& input) {
 		++frame;
+		stripsDrawn = 0;
 		chunksDrawn = 0;
 		levelsAwaited = 0;
+		stretches.clear();
 		// What the builder finished goes up first, so a level ready by this frame draws in it.
 		collectFinished();
 		uploadWaiting(input.uploads);
 
 		cameraLevel = assets::detailLevelFor(levels, input.pixelsPerMeter * input.camera.zoom());
 		const cedar::Rect visible = input.camera.getVisibleRect(input.viewportWidth, input.viewportHeight, input.pixelsPerMeter);
-		const cedar::Primitives::WorldCamera camera{
-			.position = {input.camera.position().x, input.camera.position().y},
-			.zoom = input.camera.zoom(),
-			.pixelsPerMeter = input.pixelsPerMeter,
-		};
 		for (Graph& graph : graphs) {
 			if (graph.view.chunks.empty()) {
 				continue;
@@ -342,6 +377,7 @@ namespace worldview {
 					handles.push_back(cedar::Primitives::uploadInstancedMesh(chunk.mesh, 1));
 				}
 				reference.handles = std::move(handles); // the old view's meshes are released as the new one takes their place
+				reference.strips = graph.view.strips;
 				reference.residentKey = graph.viewKeys[referenceLevel];
 			}
 			if (cameraLevel != referenceLevel) {
@@ -356,21 +392,50 @@ namespace worldview {
 				ready = static_cast<std::uint8_t>(ready | (graph.levelViews[level].handles.empty() ? 0U : 1U << level));
 			}
 			graph.drawnLevel = assets::nearestReadyLevel(ready, cameraLevel).value_or(referenceLevel);
-			LevelView& drawn = graph.levelViews[graph.drawnLevel];
-			drawn.lastDrawnFrame = frame;
-			const cedar::InstanceData instance(
-				{static_cast<float>(static_cast<double>(graph.shape.origin.x) * 0.001), static_cast<float>(static_cast<double>(graph.shape.origin.y) * 0.001)},
-				0.0F,
-				1.0F,
-				cedar::Color{1.0F, 1.0F, 1.0F, 1.0F}
-			);
-			for (const cedar::InstancedMeshHandle& handle : drawn.handles) {
-				if (handle.isValid()) {
-					cedar::Primitives::drawInstanced(handle, &instance, 1, camera);
-					++chunksDrawn;
-				}
-			}
+			graph.levelViews[graph.drawnLevel].lastDrawnFrame = frame;
+			stretches.emplace_back(graph.uprights);
 		}
+		return stretches;
+	}
+
+	std::uint32_t WallViews::stripCount(std::uint32_t graph) const {
+		return graph < graphs.size() ? static_cast<std::uint32_t>(graphs[graph].uprights.size()) : 0;
+	}
+
+	const WallViewStrip* WallViews::strip(std::uint32_t graph, std::uint32_t strip) const {
+		if (graph >= graphs.size()) {
+			return nullptr;
+		}
+		const LevelView& drawn = graphs[graph].levelViews[graphs[graph].drawnLevel];
+		if (strip >= drawn.strips.size() || drawn.strips[strip].range.indexCount == 0 || drawn.strips[strip].chunk >= drawn.handles.size() ||
+			!drawn.handles[drawn.strips[strip].chunk].isValid()) {
+			return nullptr;
+		}
+		return &drawn.strips[strip];
+	}
+
+	std::uint32_t WallViews::drawStrips(std::uint32_t graph, std::uint32_t first, std::uint32_t count, const cedar::Primitives::WorldCamera& camera) {
+		assert(count > 0 && strip(graph, first) != nullptr && strip(graph, first + count - 1) != nullptr);
+		Graph&				 drawing = graphs[graph];
+		const LevelView&	 drawn = drawing.levelViews[drawing.drawnLevel];
+		const WallViewStrip& from = drawn.strips[first];
+		const WallViewStrip& to = drawn.strips[first + count - 1];
+		assert(from.chunk == to.chunk && "a ranged draw stays in one chunk");
+		const std::uint32_t		  indices = to.range.firstIndex + to.range.indexCount - from.range.firstIndex;
+		const cedar::InstanceData instance(
+			{drawing.uprights[first].position.x, drawing.uprights[first].position.y}, 0.0F, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F}
+		);
+		cedar::Primitives::drawInstanced(drawn.handles[from.chunk], &instance, 1, camera, {.first = from.range.firstIndex, .count = indices});
+		stripsDrawn += count;
+		if (drawing.chunkFrame != frame || drawing.chunkDrawn != from.chunk) {
+			drawing.chunkFrame = frame;
+			drawing.chunkDrawn = from.chunk;
+			++chunksDrawn;
+		}
+		return indices / 3;
+	}
+
+	void WallViews::endFrame() {
 		builder.endFrame();
 		releaseUndrawn();
 	}
@@ -379,6 +444,7 @@ namespace worldview {
 		WallViewsReport report;
 		report.look = look;
 		report.lift = lift;
+		report.stripsDrawn = stripsDrawn;
 		report.chunksDrawn = chunksDrawn;
 		report.viewBuilds = builds;
 		report.levelBuilds = levelBuilds;
@@ -401,7 +467,7 @@ namespace worldview {
 			report.graphs.push_back({
 				.segments = graph.shape.segments.size(),
 				.chunks = drawnChunks != 0 ? drawnChunks : graph.view.chunks.size(),
-				.strips = 0,
+				.strips = graph.uprights.size(),
 				.regions = graph.regions.size(),
 				.level = level < levels.size() ? levels[level] : 0.0F,
 				.viewsResident = resident,

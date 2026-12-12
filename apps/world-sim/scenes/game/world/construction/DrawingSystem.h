@@ -32,7 +32,7 @@
 //
 // Rendering here is INTERIM: it draws the in-progress preview AND committed
 // foundations, unbuilt walls, and their openings via Primitives so the tools are verifiable end to
-// end; built walls draw with height in the wall views (EntityRenderer::drawWalls). C6 replaces
+// end; built walls draw with height in the wall views, among the uprights (EntityRenderer::render). C6 replaces
 // committed-foundation rendering with the baked element-emitter + progress prefix. The two halves
 // draw in different world layers (see world-depth-sorting.md): renderCommitted
 // is the flat ground sub-layer between terrain and the entity pass, so every

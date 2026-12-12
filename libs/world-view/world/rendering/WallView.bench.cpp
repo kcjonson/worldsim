@@ -93,6 +93,7 @@ namespace {
 			build.openings.push_back({.window = !notch.door, .color = cedar::Color{0.4F, 0.3F, 0.2F, 1.0F}});
 		}
 		build.openingStyle = assets::ConstructionRegistry::Get().rendering().opening;
+		build.strips = std::make_shared<const assets::StripCut>(worldview::wallStripCut(shape, setup().config));
 		return build;
 	}
 

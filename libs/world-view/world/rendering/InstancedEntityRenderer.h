@@ -17,6 +17,7 @@
 #include "world/rendering/RunPlanner.h"
 #include "world/rendering/SelectionOutline.h"
 #include "world/rendering/StripRuns.h"
+#include "world/rendering/WallViews.h"
 
 #include <assets/ItemView.h>
 #include <cedar/graphics/Color.h>
@@ -68,14 +69,16 @@ class InstancedEntityRenderer {
 	};
 
 	/// Emit the pre-sorted upright stream in order (ascending anchorY). stripUprights is how many of the items are
-	/// parts items' depth strips (WorldDepthGather::stripUprightCount), which bounds the strips' planner mesh ids.
-	/// Built levels waiting to upload spend from `uploads`, the frame's budget over every renderer.
+	/// depth strips, parts items' and walls' (WorldDepthGather::stripUprightCount), which bounds the strips' planner
+	/// mesh ids. Built levels waiting to upload spend from `uploads`, the frame's budget over every renderer. A wall's
+	/// strip draws from `walls`, between WallViews::beginFrame and endFrame (walls-with-height 8.3).
 	void emitSorted(
 		const std::vector<assets::DepthSortItem>& items,
 		uint32_t								   stripUprights,
 		const assets::RenderContext&			   ctx,
 		RenderStats&							   stats,
-		UploadBudget&							   uploads
+		UploadBudget&							   uploads,
+		WallViews&								   walls
 	);
 
 	/// The mesh of the view the placement ghost of (template, turn) draws at a screen density (rotatable-placed-items
@@ -241,15 +244,24 @@ class InstancedEntityRenderer {
 
 	// This frame's runs, by the index the planner gave them; the planner says the order they draw in. A run of a
 	// template draws its slot's mesh; a run of a depth strip (view != kNotAView) draws that strip of the view, and
-	// itemsApart, set as it closes, is whether its layout's items in the frame are apart on the screen.
+	// itemsApart, set as it closes, is whether its layout's items in the frame are apart on the screen; a run of a
+	// wall's depth strip (wallGraph != assets::kNotAWall) draws that strip of the graph, which lies in wallChunk.
 	struct Run {
 		uint32_t							slot = 0;
 		uint32_t							view = kNotAView;
 		uint32_t							layout = 0;
 		uint32_t							strip = 0;
+		uint32_t							wallGraph = assets::kNotAWall;
+		uint16_t							wallChunk = 0;
 		bool								itemsApart = false;
 		std::vector<cedar::InstanceData> instances;
 	};
+	// Per wall graph, the frame its strips were last given planner mesh ids and the first of them.
+	struct WallFrame {
+		uint64_t frame = 0;
+		uint32_t firstMesh = 0;
+	};
+	std::vector<WallFrame> wallFrames;
 	std::vector<Run>	 runs;
 	uint32_t			 runCount = 0;
 	RunPlanner			 planner;

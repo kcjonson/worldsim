@@ -164,13 +164,26 @@ namespace {
 			if (spent) {
 				EXPECT_TRUE(uploads.take(worldview::kUploadVertexBudget));
 			}
-			views->draw({
+			const std::span<const std::span<const assets::Upright>> stretches = views->beginFrame({
 				.camera = camera,
-				.viewportWidth = 4000,
-				.viewportHeight = 4000,
+				.viewportWidth = viewportPixels,
+				.viewportHeight = viewportPixels,
 				.pixelsPerMeter = kBasePixelsPerMeter,
 				.uploads = uploads,
 			});
+			graphsInView = stretches.size();
+			// Every strip that draws something, one draw each, as the depth-sorted pass draws them.
+			const cedar::Primitives::WorldCamera drawCamera{
+				.position = {camera.position().x, camera.position().y}, .zoom = camera.zoom(), .pixelsPerMeter = kBasePixelsPerMeter
+			};
+			for (const std::span<const assets::Upright>& stretch : stretches) {
+				for (const assets::Upright& upright : stretch) {
+					if (views->strip(upright.wallGraph, upright.strip) != nullptr) {
+						views->drawStrips(upright.wallGraph, upright.strip, 1, drawCamera);
+					}
+				}
+			}
+			views->endFrame();
 			return views->report();
 		}
 
@@ -208,6 +221,9 @@ namespace {
 		world::WorldCamera camera;
 		/// The density of the reference level of the list in use.
 		float referenceDensity = 24.0F;
+		int	  viewportPixels = 4000;
+		/// Graphs the last frame's camera saw.
+		std::size_t graphsInView = 0;
 	};
 
 	TEST_F(WallViewsTest, UnchangedBaseRebuildsNothing) {
@@ -501,6 +517,37 @@ namespace {
 
 	// A graph whose view cannot be built (here one chunk past the limit, with nothing cut) lists every segment it holds for
 	// the flat pass; a graph beside it keeps its view. The limit is set under the staircase and over the others.
+	// A wall is drawn up the screen by its lift, so its graph is in view from as far south of the camera's view as that:
+	// 0.875 m at full height, 0.2 m as a short wall, past the footprint's 0.1 m and the strokes' reach.
+	TEST_F(WallLevelsTest, CullBoxReachesUpByTheLift) {
+		wall({0, 0}, {4000, 0});
+		look = worldview::WallLook::FullHeight;
+		// 10 m of the world each way at 24 px a metre.
+		viewportPixels = 240;
+		const float reach = worldview::wallStrokeReachMeters(config, config.walls.detailLevels.front());
+		const float tall = 0.1F + reach + config.heightRatio * assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		const float shortWall = 0.1F + reach + config.walls.shortLift * assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		ASSERT_GT(tall, shortWall + 0.2F);
+
+		// The view's southern edge 0.05 m inside the box of the full-height wall, north of the wall's ground.
+		camera.setPosition({2.0F, -tall + 0.05F - 5.0F});
+		const worldview::WallViewsReport inside = frame(24.0F);
+		EXPECT_EQ(graphsInView, 1U);
+		EXPECT_GT(inside.stripsDrawn, 0U);
+		camera.setPosition({2.0F, -tall - 0.05F - 5.0F});
+		frame(24.0F);
+		EXPECT_EQ(graphsInView, 0U);
+
+		// As a short wall the same graph reaches less far up.
+		look = worldview::WallLook::ShortWalls;
+		camera.setPosition({2.0F, -tall + 0.05F - 5.0F});
+		frame(24.0F);
+		EXPECT_EQ(graphsInView, 0U);
+		camera.setPosition({2.0F, -shortWall + 0.05F - 5.0F});
+		frame(24.0F);
+		EXPECT_EQ(graphsInView, 1U);
+	}
+
 	TEST_F(WallViewsTest, GraphWithoutAViewListsItsSegments) {
 		buildBase();
 		std::vector<construction::SegmentId> staircase;

@@ -106,11 +106,16 @@ namespace {
 			build.chunkVertexLimit = chunkVertexLimit;
 			build.pixelsPerMeter = pixelsPerMeter;
 			build.wallHeightMeters = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
-			build.segmentColors.assign(build.shape.segments.size(), wallColor);
+			for (const SegmentId segment : build.shape.segments) {
+				const auto own = segmentColor.find(segment);
+				build.segmentColors.push_back(own != segmentColor.end() ? own->second : wallColor);
+			}
 			for (const construction::WallNotchSpec& notch : build.shape.notches) {
 				build.openings.push_back({.window = !notch.door, .color = openingColor});
 			}
 			build.openingStyle = assets::ConstructionRegistry::Get().rendering().opening;
+			cut = std::make_shared<const assets::StripCut>(worldview::wallStripCut(build.shape, config));
+			build.strips = cut;
 			origin = build.shape.origin;
 			shape = build.shape;
 			return worldview::buildWallView(build);
@@ -151,6 +156,9 @@ namespace {
 		float							pixelsPerMeter = 24.0F;
 		Vec2i64							origin;
 		construction::WallGraphShape	shape; // of the last view built
+		std::shared_ptr<const assets::StripCut> cut; // and its depth strips
+		/// A segment drawn in a colour of its own, not `wallColor`.
+		std::map<SegmentId, cedar::Color> segmentColor;
 	};
 
 	/// Every vertex of the view, its colour, and its plan position (the view's metres plus the origin).
@@ -724,9 +732,9 @@ namespace {
 		return tally;
 	}
 
-	// A wall graph cut into chunks draws what it draws in one: every triangle lands in exactly one chunk, a triangle a
-	// cut crosses split between the two, so the area is the same and the count no smaller. A cut keeps a feathered
-	// edge's ramp too: each colour's alpha summed over its area is the same.
+	// A wall graph held in several chunks draws what it draws in one: a chunk starts between two depth strips, so every
+	// triangle lands whole in exactly one chunk, and each colour's area, and its alpha summed over that area, is the
+	// same. The strips are the cut's in its order, each chunk's laid end to end over its indices.
 	TEST_F(WallViewTest, ChunksHoldEveryTriangleOnce) {
 		Vec2i64 at{0, 0};
 		for (int step = 0; step < 30; ++step) {
@@ -742,7 +750,6 @@ namespace {
 		EXPECT_GE(chunked.chunks.size(), 4U);
 		for (const worldview::WallViewChunk& chunk : chunked.chunks) {
 			EXPECT_FALSE(chunk.mesh.vertices.empty());
-			EXPECT_LT(chunk.minX, chunk.maxX);
 			// Its indices are 16-bit and its own: none reaches past its vertices, into another chunk's.
 			EXPECT_LE(chunk.mesh.vertices.size(), worldview::kWallChunkVertexLimit);
 			EXPECT_EQ(chunk.mesh.indices.size() % 3, 0U);
@@ -750,11 +757,25 @@ namespace {
 				ASSERT_LT(index, chunk.mesh.vertices.size());
 			}
 		}
+		ASSERT_EQ(chunked.strips.size(), cut->strips.size());
+		std::vector<std::uint32_t> indicesHeld(chunked.chunks.size(), 0);
+		std::uint16_t			   chunkAt = 0;
+		for (std::size_t strip = 0; strip < chunked.strips.size(); ++strip) {
+			const worldview::WallViewStrip& held = chunked.strips[strip];
+			ASSERT_LT(held.chunk, chunked.chunks.size());
+			EXPECT_GE(held.chunk, chunkAt);
+			chunkAt = held.chunk;
+			EXPECT_EQ(held.range.firstIndex, indicesHeld[held.chunk]);
+			EXPECT_EQ(held.range.anchorLocalY, cut->strips[strip].anchorLocalY);
+			indicesHeld[held.chunk] += held.range.indexCount;
+		}
+		for (std::size_t chunk = 0; chunk < chunked.chunks.size(); ++chunk) {
+			EXPECT_EQ(indicesHeld[chunk], chunked.chunks[chunk].mesh.indices.size());
+		}
 		const ChunkTally wholeTally = tallyOf(whole);
 		const ChunkTally chunkedTally = tallyOf(chunked);
-		EXPECT_GE(chunkedTally.triangles, wholeTally.triangles);
-		// A dropped triangle of the thinnest piece, a stroke, is about 0.01 square metres; the cuts' own rounding is far
-		// under the tolerance.
+		EXPECT_EQ(chunkedTally.triangles, wholeTally.triangles);
+		// A dropped triangle of the thinnest piece, a stroke, is about 0.01 square metres.
 		ASSERT_EQ(chunkedTally.areaByColor.size(), wholeTally.areaByColor.size());
 		for (const auto& [color, area] : wholeTally.areaByColor) {
 			EXPECT_NEAR(chunkedTally.areaByColor.at(color), area, 1e-4) << color[0] << "," << color[1] << "," << color[2];
@@ -763,12 +784,135 @@ namespace {
 		}
 	}
 
+	// Section 8.2: a triangle is drawn in the strip its source's ground lies in, wherever the lift puts it on the screen.
+	TEST_F(WallViewTest, StripsFollowTheirSource) {
+		// An east to west wall is one strip, and it holds everything the view draws.
+		const SegmentId north = wall({0, 0}, {4000, 0});
+		const worldview::WallView alone = view(config.heightRatio);
+		ASSERT_TRUE(alone.error.empty()) << alone.error;
+		ASSERT_EQ(cut->strips.size(), 1U);
+		ASSERT_EQ(alone.strips.size(), 1U);
+		EXPECT_EQ(alone.strips.front().range.indexCount, alone.chunks.front().mesh.indices.size());
+		EXPECT_NEAR(alone.strips.front().range.anchorLocalY + static_cast<float>(origin.y) * kMillimetre, 0.1F, 1e-4F);
+
+		// A second wall 0.5 m south of it, joined to it at their west ends: a strip each, and one for the band the join
+		// stands in. At full height the southern wall's cap is drawn 0.875 m up the screen, over the northern wall's
+		// ground, and stays in the southern wall's strip.
+		const SegmentId south = wall({0, 500}, {4000, 500});
+		const SegmentId join = wall({0, 0}, {0, 500});
+		const cedar::Color red{0.8F, 0.0F, 0.0F, 1.0F};
+		const cedar::Color blue{0.0F, 0.0F, 0.8F, 1.0F};
+		segmentColor = {{north, red}, {south, blue}, {join, blue}};
+		const worldview::WallView pair = view(config.heightRatio);
+		ASSERT_TRUE(pair.error.empty()) << pair.error;
+		ASSERT_EQ(pair.strips.size(), 3U);
+		const float originY = static_cast<float>(origin.y) * kMillimetre;
+		// Ascending anchor, ties left to right: the northern wall, the join's band, the southern wall.
+		EXPECT_NEAR(pair.strips[0].range.anchorLocalY + originY, 0.1F, 1e-4F);
+		EXPECT_NEAR(pair.strips[2].range.anchorLocalY + originY, 0.6F, 1e-4F);
+		EXPECT_LT(pair.strips[1].range.maxX, pair.strips[2].range.minX + 0.05F);
+
+		// Per strip, its whole triangles in a colour (a feathered edge's are not), how many and their y range.
+		struct Drawn {
+			std::size_t triangles = 0;
+			float		minY = std::numeric_limits<float>::max();
+			float		maxY = std::numeric_limits<float>::lowest();
+		};
+		const auto drawn = [&](std::size_t strip, const cedar::Color& color) {
+			const worldview::WallViewStrip& held = pair.strips[strip];
+			const cedar::TessellatedMesh&	mesh = pair.chunks[held.chunk].mesh;
+			Drawn							found;
+			for (std::uint32_t index = held.range.firstIndex; index + 2 < held.range.firstIndex + held.range.indexCount; index += 3) {
+				bool whole = true;
+				for (std::uint32_t corner = index; corner < index + 3; ++corner) {
+					whole = whole && sameColor(mesh.colors[mesh.indices[corner]], color);
+				}
+				if (!whole) {
+					continue;
+				}
+				++found.triangles;
+				for (std::uint32_t corner = index; corner < index + 3; ++corner) {
+					found.minY = std::min(found.minY, mesh.vertices[mesh.indices[corner]].y + originY);
+					found.maxY = std::max(found.maxY, mesh.vertices[mesh.indices[corner]].y + originY);
+				}
+			}
+			return found;
+		};
+		const float		   tone = assets::faceTone({0.0F, 1.0F}, config);
+		const cedar::Color redFace{red.r * tone, 0.0F, 0.0F, 1.0F};
+		const cedar::Color blueFace{0.0F, 0.0F, blue.b * tone, 1.0F};
+		ASSERT_GT(std::abs(tone - 1.0F), 0.01F) << "a face is told from the cap by its tone";
+		// Each wall's south face is in its own strip alone, though the two overlap on the screen: the northern wall's
+		// from y -0.815 to 0.1, the southern wall's from -0.315 to 0.6.
+		const Drawn northFace = drawn(0, redFace);
+		const Drawn southFace = drawn(2, blueFace);
+		EXPECT_GT(northFace.triangles, 0U);
+		EXPECT_GT(southFace.triangles, 0U);
+		EXPECT_LT(southFace.minY, northFace.maxY - 0.3F);
+		EXPECT_EQ(drawn(0, blueFace).triangles, 0U) << "the southern wall's face in the northern wall's strip";
+		EXPECT_EQ(drawn(2, redFace).triangles, 0U) << "the northern wall's face in the southern wall's strip";
+		// The region's cap is one colour, its first wall's. The northern wall's is drawn from y -0.935 to -0.815 and the
+		// southern wall's from -0.435 to -0.315, over the northern wall's face and north of its ground: each in its strip.
+		const Drawn northCap = drawn(0, red);
+		const Drawn southCap = drawn(2, red);
+		ASSERT_GT(northCap.triangles, 0U);
+		ASSERT_GT(southCap.triangles, 0U);
+		EXPECT_NEAR(northCap.minY, -0.935F, 0.002F);
+		EXPECT_NEAR(northCap.maxY, -0.815F, 0.002F);
+		EXPECT_NEAR(southCap.minY, -0.435F, 0.002F);
+		EXPECT_NEAR(southCap.maxY, -0.315F, 0.002F);
+	}
+
+	// A wall at an angle is a strip a band. The view is cut on the band edges: a strip's faces and cap reach its band's
+	// edges exactly and lie nowhere past them, and a stroke, which goes with the edge it runs along, lies within its
+	// reach of them.
+	TEST_F(WallViewTest, AngledWallIsCutOnItsBandEdges) {
+		const cedar::Color strokeColor{0.0F, 1.0F, 0.0F, 1.0F};
+		config.outlineColor = strokeColor;
+		config.outlineTopColor = strokeColor;
+		wall({0, 0}, {4000, 2000});
+		const worldview::WallView wallView = view();
+		ASSERT_TRUE(wallView.error.empty()) << wallView.error;
+		ASSERT_GT(wallView.strips.size(), 10U);
+		ASSERT_EQ(wallView.strips.size(), cut->strips.size());
+		const float reach = worldview::wallStrokeReachMeters(config, pixelsPerMeter);
+		std::size_t cutEdges = 0;
+		for (std::size_t strip = 0; strip < wallView.strips.size(); ++strip) {
+			const worldview::WallViewStrip& held = wallView.strips[strip];
+			const cedar::TessellatedMesh&	mesh = wallView.chunks[held.chunk].mesh;
+			ASSERT_GT(held.range.indexCount, 0U) << strip;
+			if (strip > 0) {
+				EXPECT_GE(held.range.anchorLocalY, wallView.strips[strip - 1].range.anchorLocalY);
+			}
+			float fillMinX = std::numeric_limits<float>::max();
+			float fillMaxX = std::numeric_limits<float>::lowest();
+			for (std::uint32_t index = held.range.firstIndex; index < held.range.firstIndex + held.range.indexCount; ++index) {
+				if (!sameTint(mesh.colors[mesh.indices[index]], strokeColor)) {
+					fillMinX = std::min(fillMinX, mesh.vertices[mesh.indices[index]].x);
+					fillMaxX = std::max(fillMaxX, mesh.vertices[mesh.indices[index]].x);
+				}
+			}
+			ASSERT_LE(fillMinX, fillMaxX) << strip;
+			if (std::isfinite(cut->strips[strip].bandMinX)) {
+				EXPECT_EQ(fillMinX, cut->strips[strip].bandMinX) << strip;
+				EXPECT_GE(held.range.minX, cut->strips[strip].bandMinX - reach) << strip;
+				++cutEdges;
+			}
+			if (std::isfinite(cut->strips[strip].bandMaxX)) {
+				EXPECT_EQ(fillMaxX, cut->strips[strip].bandMaxX) << strip;
+				EXPECT_LE(held.range.maxX, cut->strips[strip].bandMaxX + reach) << strip;
+				++cutEdges;
+			}
+		}
+		EXPECT_EQ(cutEdges, (wallView.strips.size() - 1) * 2);
+	}
+
 	// The chunk limit is the 16-bit index limit.
 	static_assert(worldview::kWallChunkVertexLimit == std::numeric_limits<std::uint16_t>::max());
 
 	// A graph that cannot be held in chunks under the limit has no view at all, so it draws as a rejected graph, its
-	// problem named. A staircase cut nowhere holds its vertices in one chunk: with the limit at exactly that many it
-	// builds, and with the limit one under them it has no view.
+	// problem named. A staircase under no budget holds its vertices in one chunk: with the limit at exactly that many
+	// it builds, and with the limit one under them it has no view.
 	TEST_F(WallViewTest, GraphPastTheChunkLimitHasNoView) {
 		Vec2i64 at{0, 0};
 		for (int step = 0; step < 20; ++step) {
@@ -1087,7 +1231,14 @@ namespace {
 		ASSERT_EQ(wallView.chunks.size(), 1U);
 		const cedar::TessellatedMesh& mesh = wallView.chunks.front().mesh;
 
-		std::map<std::pair<std::uint16_t, std::uint16_t>, int> uses;
+		// Edges by where their ends are: the pieces either side of a depth strip's edge keep vertices of their own, at
+		// the same place bit for bit, so an edge inside the stroke is still two triangles' and only its rim is one's.
+		using Corner = std::pair<float, float>;
+		struct EdgeUse {
+			int	  count = 0;
+			float alpha = 0.0F; // the larger of its ends'
+		};
+		std::map<std::pair<Corner, Corner>, EdgeUse> uses;
 		for (std::size_t corner = 0; corner + 2 < mesh.indices.size(); corner += 3) {
 			if (!sameTint(mesh.colors[mesh.indices[corner]], strokeColor)) {
 				continue;
@@ -1095,16 +1246,19 @@ namespace {
 			for (std::size_t side = 0; side < 3; ++side) {
 				const std::uint16_t from = mesh.indices[corner + side];
 				const std::uint16_t to = mesh.indices[corner + (side + 1) % 3];
-				++uses[{std::min(from, to), std::max(from, to)}];
+				const Corner		first{mesh.vertices[from].x, mesh.vertices[from].y};
+				const Corner		second{mesh.vertices[to].x, mesh.vertices[to].y};
+				EdgeUse&			use = uses[{std::min(first, second), std::max(first, second)}];
+				++use.count;
+				use.alpha = std::max({use.alpha, mesh.colors[from].a, mesh.colors[to].a});
 			}
 		}
 		ASSERT_FALSE(uses.empty());
 		std::size_t outerEdges = 0;
-		for (const auto& [edge, count] : uses) {
-			if (count == 1) {
+		for (const auto& [edge, use] : uses) {
+			if (use.count == 1) {
 				++outerEdges;
-				EXPECT_FLOAT_EQ(mesh.colors[edge.first].a, 0.0F);
-				EXPECT_FLOAT_EQ(mesh.colors[edge.second].a, 0.0F);
+				EXPECT_FLOAT_EQ(use.alpha, 0.0F) << edge.first.first << "," << edge.first.second << " to " << edge.second.first << "," << edge.second.second;
 			}
 		}
 		EXPECT_GT(outerEdges, 0U);

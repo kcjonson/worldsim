@@ -1,19 +1,28 @@
-// The draw path for parts items (rotatable-placed-items 9.1, 9.2, 10, 15): depth strips placed through the RunPlanner
-// with their layout's orders reserved, merged into ranged draws at each close, their views released when nothing wants
-// them, and a selected item's outline drawn in pieces at its strips. The stream here is what emitSorted walks: strips
-// of real layouts, and colonists, which close every open run where they sort (flushRuns).
+// The draw path for parts items (rotatable-placed-items 9.1, 9.2, 10, 15) and walls (walls-with-height 8.3): depth
+// strips placed through the RunPlanner with their layout's or graph's orders reserved, merged into ranged draws at each
+// close, item views released when nothing wants them, and a selected item's outline drawn in pieces at its strips. The
+// stream here is what emitSorted walks: strips of real layouts and of real wall views, and colonists, which close every
+// open run where they sort (flushRuns).
 
 #include "world/rendering/ItemViewIndex.h"
 #include "world/rendering/RunPlanner.h"
 #include "world/rendering/SelectionOutline.h"
 #include "world/rendering/StripRuns.h"
+#include "world/rendering/WallView.h"
 
+#include <assets/ConstructionRegistry.h>
 #include <assets/ItemView.h>
 #include <assets/PartsAsset.test.h>
+#include <assets/ViewConfig.h>
+#include <construction/ConstructionWorld.h>
+#include <construction/WallShape.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
+#include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <vector>
@@ -33,6 +42,8 @@ namespace {
 		uint32_t							view = worldview::kNotAView;
 		uint32_t							layout = 0;
 		uint32_t							strip = 0;
+		uint32_t							wallGraph = assets::kNotAWall;
+		uint16_t							wallChunk = 0;
 		bool								itemsApart = false;
 		std::vector<cedar::InstanceData> instances;
 	};
@@ -42,25 +53,45 @@ namespace {
 		glm::vec2				  position{0.0F, 0.0F};
 	};
 
-	// An upright of the stream: an item's strip, a template entity (a tree: its mesh id and a 1 m box at
-	// `position`), or a colonist walking (neither: an animated entity, which closes the open runs).
+	// A wall graph's view and its origin, as emitSorted has them from the wall views.
+	struct Wall {
+		worldview::WallView view;
+		glm::vec2			origin{0.0F, 0.0F};
+		uint32_t			graph = 0;
+	};
+
+	// An upright of the stream: an item's strip, a wall's strip, a template entity (a tree: its mesh id and a 1 m box
+	// at `position`), or a colonist walking (none of them: an animated entity, which closes the open runs).
 	struct Entry {
 		float		anchorY = 0.0F;
 		const Item* item = nullptr;
 		uint32_t	strip = 0;
 		int			templateMesh = -1;
 		glm::vec2	position{0.0F, 0.0F};
+		const Wall* wall = nullptr;
 	};
 
-	// One draw: `strips` consecutive strips of a view from `firstStrip`, over `instances` items, or a template run
-	// (view kNotAView, firstStrip its mesh).
+	// One draw: `strips` consecutive strips of a view from `firstStrip`, over `instances` items; the same of a wall
+	// graph (`wall` set, view kNotAView); or a template run (view kNotAView, firstStrip its mesh).
 	struct ItemDraw {
 		uint32_t view = 0;
 		uint32_t firstStrip = 0;
 		uint32_t strips = 0;
 		size_t	 instances = 0;
 		uint32_t planner = 0; // the planner's draw index of its first run
+		uint32_t wall = assets::kNotAWall;
 	};
+
+	// The strips of a wall that draw something, as the stream brings them.
+	std::vector<Entry> stripsOf(const Wall& wall) {
+		std::vector<Entry> entries;
+		for (uint32_t strip = 0; strip < wall.view.strips.size(); ++strip) {
+			if (wall.view.strips[strip].range.indexCount > 0) {
+				entries.push_back({.anchorY = wall.origin.y + wall.view.strips[strip].range.anchorLocalY, .strip = strip, .wall = &wall});
+			}
+		}
+		return entries;
+	}
 
 	std::vector<Entry> stripsOf(const Item& item) {
 		std::vector<Entry> entries;
@@ -71,12 +102,16 @@ namespace {
 	}
 
 	uint32_t stripsIn(const std::vector<Entry>& entries) {
-		return static_cast<uint32_t>(std::count_if(entries.begin(), entries.end(), [](const Entry& entry) { return entry.item != nullptr; }));
+		return static_cast<uint32_t>(std::count_if(entries.begin(), entries.end(), [](const Entry& entry) {
+			return entry.item != nullptr || entry.wall != nullptr;
+		}));
 	}
 
 	// Walks a stream as emitSorted does and returns the draws, in the order drawn. The planner is sized from the
-	// strips in the stream, and each layout numbers its strips' mesh ids from kTemplateSlots on at its first strip.
-	std::vector<ItemDraw> drawStream(std::vector<Entry> entries) {
+	// strips in the stream, and each layout and each wall graph numbers its strips' mesh ids from kTemplateSlots on at
+	// its first strip. `colonists` takes, per colonist in the order they sort, how many draws came before him.
+	std::vector<ItemDraw> drawStream(std::vector<Entry> entries, std::vector<size_t>* colonists = nullptr) {
+		std::map<uint32_t, uint32_t> wallMeshes; // a graph's first mesh id
 		std::stable_sort(entries.begin(), entries.end(), [](const Entry& left, const Entry& right) { return left.anchorY < right.anchorY; });
 		worldview::RunPlanner planner;
 		planner.beginFrame(kViewportWidth, kViewportHeight, kTemplateSlots + stripsIn(entries));
@@ -98,7 +133,14 @@ namespace {
 			worldview::spanRuns(planner, closing, runs, spans);
 			for (const worldview::RunSpan& span : spans) {
 				const Run& run = runs[closing[span.first]];
-				draws.push_back({.view = run.view, .firstStrip = run.strip, .strips = span.count, .instances = run.instances.size(), .planner = closing[span.first]});
+				draws.push_back({
+					.view = run.view,
+					.firstStrip = run.strip,
+					.strips = span.count,
+					.instances = run.instances.size(),
+					.planner = closing[span.first],
+					.wall = run.wallGraph,
+				});
 				for (uint32_t i = 0; i < span.count; ++i) {
 					runs[closing[span.first + i]].instances.clear();
 				}
@@ -127,8 +169,34 @@ namespace {
 				runs[runIndex].instances.emplace_back(position, 0.0F, 1.0F, cedar::Vec4{1.0F, 1.0F, 1.0F, 1.0F});
 				continue;
 			}
+			if (entry.wall != nullptr) {
+				const Wall&	   wall = *entry.wall;
+				const auto	   strips = static_cast<uint32_t>(wall.view.strips.size());
+				const auto [mesh, first] = wallMeshes.try_emplace(wall.graph, nextMesh);
+				if (first) {
+					planner.reserveOrders(nextMesh, strips);
+					nextMesh += strips;
+				}
+				const worldview::WallViewStrip& strip = wall.view.strips[entry.strip];
+				const cedar::Vec2				position{wall.origin.x, wall.origin.y};
+				const cedar::Vec2				pixelMin = (position + cedar::Vec2{strip.range.minX, strip.range.minY}) * kPixelsPerMeter;
+				const cedar::Vec2				pixelMax = (position + cedar::Vec2{strip.range.maxX, strip.range.maxY}) * kPixelsPerMeter;
+				const uint32_t runIndex = planner.place(mesh->second + entry.strip, planner.cellsOf(pixelMin, pixelMax), false);
+				if (runIndex == runCount) {
+					if (runCount == runs.size()) {
+						runs.emplace_back();
+					}
+					runs[runCount] = Run{.strip = entry.strip, .wallGraph = wall.graph, .wallChunk = strip.chunk};
+					++runCount;
+				}
+				runs[runIndex].instances.emplace_back(position, 0.0F, 1.0F, cedar::Vec4{1.0F, 1.0F, 1.0F, 1.0F});
+				continue;
+			}
 			if (entry.item == nullptr) {
 				close();
+				if (colonists != nullptr) {
+					colonists->push_back(draws.size());
+				}
 				continue;
 			}
 			const assets::ItemLayout& layout = *entry.item->layout;
@@ -173,6 +241,71 @@ namespace {
 		}
 
 		uint32_t bench = 0;
+	};
+
+	// Walls beside what they sort with (walls-with-height 8.3): a built graph's view at the reference level, its strips
+	// in the stream at their anchors.
+	class WallStripDrawTest : public ItemStripDrawTest {
+	  protected:
+		void SetUp() override {
+			ItemStripDrawTest::SetUp();
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+			const assets::ViewConfigRead read = assets::readViewConfig(test_support::repoRoot() / "assets" / "config", "rendering/view.xml");
+			ASSERT_TRUE(read.config.has_value());
+			config = *read.config;
+		}
+		void TearDown() override {
+			assets::ConstructionRegistry::Get().clear();
+			ItemStripDrawTest::TearDown();
+		}
+
+		construction::SegmentId builtWall(geometry::Vec2i64 from, geometry::Vec2i64 to) {
+			const construction::SegmentCommitResult result =
+				world.commitSegment(from, to, "Wood", "Standard", construction::kInvalidFoundation, world.version());
+			EXPECT_TRUE(result.ok());
+			world.setSegmentState(result.id, construction::FoundationState::Built);
+			return result.id;
+		}
+
+		/// The world's one graph, every wall of it built. Its origin is moved by `kAway`, into the planner's viewport.
+		/// A wall in `halfHeight` stands half as tall as the rest, which the full-height look shows.
+		Wall wallGraph(const std::set<construction::SegmentId>& halfHeight = {}) {
+			const std::vector<construction::WallGraphShape> shapes = construction::wallGraphShapes(world, config.walls.taperFraction);
+			EXPECT_EQ(shapes.size(), 1U);
+			worldview::WallBuild build;
+			build.shape = shapes.front();
+			std::vector<std::uint16_t> steps;
+			for (const construction::SegmentId segment : build.shape.segments) {
+				steps.push_back(halfHeight.contains(segment) ? 1 : 2);
+			}
+			build.fullHeightSteps = 2;
+			build.regions = construction::wallRegions(build.shape, steps);
+			build.config = config;
+			build.wallLift = worldview::wallLiftFor(halfHeight.empty() ? worldview::WallLook::ShortWalls : worldview::WallLook::FullHeight, config);
+			build.pixelsPerMeter = 24.0F;
+			build.wallHeightMeters = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+			build.segmentColors.assign(build.shape.segments.size(), cedar::Color{0.6F, 0.45F, 0.3F, 1.0F});
+			build.openingStyle = assets::ConstructionRegistry::Get().rendering().opening;
+			build.strips = std::make_shared<const assets::StripCut>(worldview::wallStripCut(build.shape, config));
+			Wall wall{.view = worldview::buildWallView(build)};
+			EXPECT_TRUE(wall.view.error.empty()) << wall.view.error;
+			wall.origin = kAway + glm::vec2{static_cast<float>(build.shape.origin.x) * 0.001F, static_cast<float>(build.shape.origin.y) * 0.001F};
+			return wall;
+		}
+
+		/// A strip's box on the ground plane of the screen, in the stream's metres.
+		static bool meets(const Wall& wall, uint32_t strip, glm::vec2 boxMin, glm::vec2 boxMax) {
+			const assets::ViewStrip& range = wall.view.strips[strip].range;
+			return wall.origin.x + range.minX < boxMax.x && wall.origin.x + range.maxX > boxMin.x && wall.origin.y + range.minY < boxMax.y &&
+				   wall.origin.y + range.maxY > boxMin.y;
+		}
+
+		/// Where a plan point of the wall's world stands in the stream.
+		static constexpr glm::vec2 kAway{40.0F, 40.0F};
+
+		construction::ConstructionWorld world;
+		assets::ViewConfig				config;
 	};
 
 } // namespace
@@ -489,4 +622,151 @@ TEST_F(ItemStripDrawTest, ViewsNothingWantsAreReleasedAndTheirSlotsHandedOutAgai
 	EXPECT_TRUE(views.releaseUnwanted(5000 + kEvict, kEvict, kept).empty()) << "the refusal is remembered, the pending turn kept";
 	EXPECT_EQ(views.releaseUnwanted(5001 + kEvict, kEvict, kept), std::vector<uint32_t>{ghostRefused});
 	EXPECT_TRUE(views.findView(bench, 4500, 1).has_value()) << "an item is to be installed at 45 degrees";
+}
+
+// A colonist beside a wall at an angle: every strip of the wall whose drawing meets his draws after him when he
+// stands 0.3 m north of it, and before him when he stands 0.3 m south, wherever along the wall he is. One anchor for
+// the whole wall would put him behind its western half from the south, or in front of its eastern half from the north.
+TEST_F(WallStripDrawTest, AColonistBesideAnAngledWallSortsWithTheStripsNearHim) {
+	builtWall({0, 0}, {6000, 3000});
+	const Wall				 wall = wallGraph();
+	const std::vector<Entry> strips = stripsOf(wall);
+	ASSERT_GT(strips.size(), 20U);
+	// The wall's faces stand 0.112 m north and south of its centre line, measured along y.
+	for (const float side : {-1.0F, 1.0F}) {
+		for (float x = 1.0F; x <= 5.0F; x += 0.37F) {
+			const glm::vec2	   feet = kAway + glm::vec2{x, (x * 0.5F) + (side * 0.412F)};
+			std::vector<Entry> entries = strips;
+			entries.push_back({.anchorY = feet.y});
+			std::vector<size_t>			colonists;
+			const std::vector<ItemDraw> draws = drawStream(entries, &colonists);
+			ASSERT_EQ(colonists.size(), 1U);
+			uint32_t near = 0;
+			for (size_t draw = 0; draw < draws.size(); ++draw) {
+				for (uint32_t strip = draws[draw].firstStrip; strip < draws[draw].firstStrip + draws[draw].strips; ++strip) {
+					if (!meets(wall, strip, feet - glm::vec2{0.25F, 1.7F}, feet + glm::vec2{0.25F, 0.0F})) {
+						continue;
+					}
+					++near;
+					EXPECT_EQ(draw < colonists.front(), side > 0.0F) << "strip " << strip << " with him at x " << x << (side > 0.0F ? " south" : " north");
+				}
+			}
+			EXPECT_GT(near, 0U) << "the wall is drawn where he stands";
+		}
+	}
+}
+
+// A room square to the screen is four strips, the north wall's and then the west, south, and east walls' at one anchor.
+// A colonist inside sorts after the north wall and before the rest, which draw as one ranged draw; with nobody among
+// them the room is one draw.
+TEST_F(WallStripDrawTest, AColonistInARoomSortsBetweenItsNorthAndSouthWalls) {
+	const geometry::Vec2i64 corners[] = {{0, 0}, {4000, 0}, {4000, 3000}, {0, 3000}};
+	for (size_t corner = 0; corner < 4; ++corner) {
+		builtWall(corners[corner], corners[(corner + 1) % 4]);
+	}
+	const Wall				 room = wallGraph();
+	const std::vector<Entry> strips = stripsOf(room);
+	ASSERT_EQ(strips.size(), 4U);
+	EXPECT_NEAR(strips[0].anchorY - kAway.y, 0.1F, 1e-3F);
+	for (size_t strip = 1; strip < 4; ++strip) {
+		EXPECT_NEAR(strips[strip].anchorY - kAway.y, 3.1F, 1e-3F);
+	}
+	const std::vector<ItemDraw> alone = drawStream(strips);
+	ASSERT_EQ(alone.size(), 1U);
+	EXPECT_EQ(alone.front().strips, 4U);
+
+	std::vector<Entry> entries = strips;
+	entries.push_back({.anchorY = kAway.y + 1.5F});
+	std::vector<size_t>			colonists;
+	const std::vector<ItemDraw> draws = drawStream(entries, &colonists);
+	ASSERT_EQ(draws.size(), 2U);
+	ASSERT_EQ(colonists.size(), 1U);
+	EXPECT_EQ(colonists.front(), 1U);
+	EXPECT_EQ(draws[0].wall, room.graph);
+	EXPECT_EQ(draws[0].firstStrip, 0U);
+	EXPECT_EQ(draws[0].strips, 1U);
+	EXPECT_EQ(draws[1].firstStrip, 1U);
+	EXPECT_EQ(draws[1].strips, 3U);
+}
+
+// A storage container flush against the inside of a room's south wall draws before that wall's strip, which is drawn
+// up the screen over the container's ground; one flush against the outside draws after it.
+TEST_F(WallStripDrawTest, AContainerFlushInsideASouthWallDrawsBeforeIt) {
+	const geometry::Vec2i64 corners[] = {{0, 0}, {4000, 0}, {4000, 3000}, {0, 3000}};
+	for (size_t corner = 0; corner < 4; ++corner) {
+		builtWall(corners[corner], corners[(corner + 1) % 4]);
+	}
+	writeDef("Box", "<parts>" + block("box", -0.25F, -0.25F, 0.25F, 0.25F, 0.0F, 0.5F) + "</parts><placements>" + place("box") + "</placements>");
+	ASSERT_NE(load("Box"), nullptr);
+	assets::AssetRegistry&	  registry = assets::AssetRegistry::Get();
+	const assets::ItemLayout* layout = registry.stripLayout(registry.templateId("Box", {}), 0);
+	const Wall				  room = wallGraph();
+	const uint32_t			  south = 2; // the widest of the three at the southern anchor
+	ASSERT_GT(room.view.strips[south].range.maxX - room.view.strips[south].range.minX, 3.0F);
+	// The south wall's inner face is at y 2.9 and its outer at 3.1; the container is 0.5 m square about its position.
+	for (const float y : {2.65F, 3.35F}) {
+		const Item		   box{.layout = layout, .position = kAway + glm::vec2{2.0F, y}};
+		std::vector<Entry> entries = stripsOf(room);
+		for (const Entry& strip : stripsOf(box)) {
+			entries.push_back(strip);
+		}
+		const std::vector<ItemDraw> draws = drawStream(entries);
+		std::optional<size_t>		wallAt;
+		std::optional<size_t>		firstBox;
+		std::optional<size_t>		lastBox;
+		for (size_t draw = 0; draw < draws.size(); ++draw) {
+			if (draws[draw].wall == room.graph && draws[draw].firstStrip <= south && south < draws[draw].firstStrip + draws[draw].strips) {
+				wallAt = draw;
+			} else if (draws[draw].wall == assets::kNotAWall) {
+				firstBox = firstBox.value_or(draw);
+				lastBox = draw;
+			}
+		}
+		ASSERT_TRUE(wallAt.has_value() && firstBox.has_value());
+		if (y < 3.0F) {
+			EXPECT_LT(*lastBox, *wallAt) << "inside, behind the wall";
+		} else {
+			EXPECT_GT(*firstBox, *wallAt) << "outside, in front of the wall";
+		}
+	}
+}
+
+// A low wall 0.2 m south of a tall one, in the full-height look: the low wall's cap is drawn up the screen over the
+// tall wall's south face. The strips go by where the walls stand, not by how tall they are, so the tall wall's strip
+// draws first and the low wall's over it, and a colonist between the two sorts between them.
+TEST_F(WallStripDrawTest, ALowWallSouthOfATallOneDrawsOverIt) {
+	builtWall({0, 0}, {4000, 0});
+	const construction::SegmentId south = builtWall({0, 400}, {4000, 400});
+	const construction::SegmentId join = builtWall({0, 0}, {0, 400});
+	const Wall					  walls = wallGraph({south, join});
+	const std::vector<Entry>	  strips = stripsOf(walls);
+	ASSERT_EQ(strips.size(), 3U);
+	const uint32_t tall = 0;
+	const uint32_t low = 2;
+	EXPECT_NEAR(strips[tall].anchorY - kAway.y, 0.1F, 1e-3F);
+	EXPECT_NEAR(strips[low].anchorY - kAway.y, 0.5F, 1e-3F);
+	const assets::ViewStrip& tallRange = walls.view.strips[tall].range;
+	const assets::ViewStrip& lowRange = walls.view.strips[low].range;
+	// The tall wall rises 0.875 m and the low one half of that, from 0.4 m further south.
+	EXPECT_GT(lowRange.minY, tallRange.minY + 0.7F);
+	EXPECT_LT(lowRange.minY, tallRange.maxY - 0.15F) << "the low wall's cap is drawn over the tall wall's face";
+
+	std::vector<Entry> entries = strips;
+	entries.push_back({.anchorY = kAway.y + 0.2F});
+	std::vector<size_t>			colonists;
+	const std::vector<ItemDraw> draws = drawStream(entries, &colonists);
+	ASSERT_EQ(colonists.size(), 1U);
+	std::optional<size_t> tallAt;
+	std::optional<size_t> lowAt;
+	for (size_t draw = 0; draw < draws.size(); ++draw) {
+		if (draws[draw].firstStrip <= tall && tall < draws[draw].firstStrip + draws[draw].strips) {
+			tallAt = draw;
+		}
+		if (draws[draw].firstStrip <= low && low < draws[draw].firstStrip + draws[draw].strips) {
+			lowAt = draw;
+		}
+	}
+	ASSERT_TRUE(tallAt.has_value() && lowAt.has_value());
+	EXPECT_LT(*tallAt, colonists.front());
+	EXPECT_GE(*lowAt, colonists.front());
 }

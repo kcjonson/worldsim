@@ -11,7 +11,9 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
+#include <vector>
 
 namespace assets {
 
@@ -65,12 +67,16 @@ namespace assets {
 	/// In any ring, no vertex lies further from the ring than kFeatherMitreLimit times its line's offset. A meeting
 	/// point further off than that is not used, and its line falls to the next way or stays as it fell too; with
 	/// every turn under 180 degrees none is.
+	///
+	/// With `edgeOfTriangle`, each triangle appended also appends the ring edge it runs along, by the index in `ring`
+	/// of the edge's first point: what a wall view sorts a silhouette's triangles by (walls-with-height 8.2).
 	void appendFeatheredClosedStroke(
 		std::span<const glm::vec2> ring,
 		cedar::Color		   color,
 		float					   width,
 		float					   feather,
-		cedar::TessellatedMesh& out
+		cedar::TessellatedMesh& out,
+		std::vector<std::uint32_t>* edgeOfTriangle = nullptr
 	);
 
 	/// Appends the straight band `width` wide centred on the line from `start` to `end` with its two long edges

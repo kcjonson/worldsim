@@ -2,10 +2,13 @@
 
 // A wall graph's view (docs/technical/rendering/walls-with-height.md, section 7): every built region drawn as a prism
 // at one lift and one detail level, its faces toned, its cap with its highlight, the openings on it, and its two
-// strokes, built on the CPU as triangles with per-vertex colours in metres from the graph's origin and cut into
-// chunks under the 16-bit index limit. A pure function of its snapshot, safe on any thread.
+// strokes, built on the CPU as triangles with per-vertex colours in metres from the graph's origin, cut into the
+// graph's depth strips (section 8), and held in chunks under the 16-bit index limit. A pure function of its snapshot,
+// safe on any thread.
 
 #include <assets/ConstructionRegistry.h>
+#include <assets/DepthStrips.h>
+#include <assets/ItemView.h>
 #include <assets/ViewConfig.h>
 #include <construction/WallShape.h>
 
@@ -14,6 +17,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -36,7 +40,12 @@ namespace worldview {
 		cedar::Color color; // its material's
 	};
 
-	/// A chunk starts before a span would take it past this many vertices (section 7.7).
+	/// A graph's depth strips (section 8.1): its footprint's loops, in metres from its origin, cut by the cutter placed
+	/// items use. It follows the footprint and the config's strip and outline keys alone, never the view, the level, the
+	/// notches, or the heights.
+	[[nodiscard]] assets::StripCut wallStripCut(const construction::WallGraphShape& shape, const assets::ViewConfig& config);
+
+	/// A chunk starts before a strip would take it past this many vertices (section 7.7).
 	inline constexpr std::uint32_t kWallChunkVertexBudget = 49152;
 
 	/// The most vertices a chunk may hold: its indices are 16-bit. A graph with a chunk past it has no view (section 7.7).
@@ -59,17 +68,24 @@ namespace worldview {
 		/// Per notch of the shape.
 		std::vector<WallOpeningLook> openings;
 		assets::OpeningStyle		 openingStyle;
-		/// A chunk starts before a span would take it past this many vertices (kWallChunkVertexBudget; tests lower it).
+		/// The shape's strip cut (wallStripCut), shared with every level's build.
+		std::shared_ptr<const assets::StripCut> strips;
+		/// A chunk starts before a strip would take it past this many vertices (kWallChunkVertexBudget; tests lower it).
 		std::uint32_t chunkVertexBudget = kWallChunkVertexBudget;
 		/// A chunk past this many vertices leaves the graph without a view (kWallChunkVertexLimit; tests lower it).
 		std::uint32_t chunkVertexLimit = kWallChunkVertexLimit;
 	};
 
-	/// One chunk: a run of the graph's x range, its triangles in metres from the graph's origin.
+	/// One chunk: a run of the graph's strips in their order, its triangles in metres from the graph's origin.
 	struct WallViewChunk {
 		cedar::TessellatedMesh mesh;
-		float					  minX = 0.0F; ///< the run's plan x range from the origin, metres
-		float					  maxX = 0.0F;
+	};
+
+	/// One depth strip of a view: an index range of one chunk, and the box of what it draws, in metres from the
+	/// graph's origin. A strip nothing is drawn in has no indices.
+	struct WallViewStrip {
+		std::uint16_t	  chunk = 0;
+		assets::ViewStrip range;
 	};
 
 	/// What a build did, by count. A test holds the build's growth with a graph's walls to these, where a clock would
@@ -84,6 +100,8 @@ namespace worldview {
 
 	struct WallView {
 		std::vector<WallViewChunk> chunks;
+		/// One a strip of the cut, in its order: ascending anchor, each chunk's strips contiguous index ranges.
+		std::vector<WallViewStrip> strips;
 		std::uint32_t			   vertexCount = 0;
 		WallBuildWork			   work;
 		/// Why the graph has no view and is drawn as a rejected graph, every region's problem named in the one log line;

@@ -99,7 +99,7 @@ namespace assets {
 		return chunk;
 	}
 
-	void WorldDepthGather::gather(const RenderContext& ctx, std::vector<DepthSortItem>& out) {
+	void WorldDepthGather::gather(const RenderContext& ctx, std::span<const std::span<const Upright>> wallStretches, std::vector<DepthSortItem>& out) {
 		out.clear();
 		++frame;
 		// Padded by the farthest any template draws from its origin: statics and dynamic entities
@@ -157,12 +157,25 @@ namespace assets {
 		}
 		std::erase_if(chunks, [this](const auto& entry) { return entry.second.usedFrame != frame; });
 
+		// Wall strips: each visible graph's stretch is sorted already, after every chunk's statics and before
+		// the dynamic entities.
+		stripUprights = 0;
+		for (const std::span<const Upright>& stretch : wallStretches) {
+			if (stretch.empty()) {
+				continue;
+			}
+			for (const Upright& strip : stretch) {
+				out.push_back({strip.anchorY, &strip});
+			}
+			stripUprights += static_cast<uint32_t>(stretch.size());
+			segmentEnds.push_back(out.size());
+		}
+
 		// Dynamic ECS entities: anchorY already produced by DynamicEntityRenderSystem. Sorted
 		// on their own and merged after every chunk, so they keep their place behind statics
 		// of equal anchorY.
 		const size_t staticCount = out.size();
 		dynamics.clear();
-		stripUprights = 0;
 		const std::optional<VisibleBounds> shown = ctx.drawBound.within(view, reachMargin);
 		if (ctx.dynamicEntities != nullptr && shown.has_value()) {
 			const VisibleBounds& vis = *shown;
