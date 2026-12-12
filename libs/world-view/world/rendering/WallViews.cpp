@@ -37,8 +37,8 @@ namespace worldview {
 			return foundation::hashCombine(hash, bits);
 		}
 
-		/// Past a graph's reach, what the stream still takes of its strips: an anchor is the graph's origin plus the
-		/// cut's, rounded where the origin is far from the world's.
+		/// Past what a graph's strips draw, what the stream still takes of them: an anchor is the graph's origin plus
+		/// the cut's, rounded where the origin is far from the world's.
 		constexpr float kAnchorSlackMeters = 0.05F;
 
 		/// What a strip cut follows beside the footprint: the config keys the cutter reads.
@@ -263,17 +263,17 @@ namespace worldview {
 		graph.maxX = maxX + reach;
 		graph.minY = minY - reach - lift * wallHeightMeters;
 		graph.maxY = maxY + reach;
+	}
 
-		float north = 0.0F;
-		float south = 0.0F;
-		for (const assets::DepthStrip& strip : graph.cut->strips) {
-			north = std::max(north, strip.anchorLocalY - strip.minY);
-			south = std::max(south, strip.maxY - strip.anchorLocalY);
-		}
-		graph.depthNorth = north + lift * wallHeightMeters;
-		graph.depthSouth = south;
-		for (std::size_t level = 0; level < levels.size(); ++level) {
-			graph.strokeReach[level] = wallStrokeReachMeters(input.config, levels[level]);
+	void WallViews::measure(LevelView& levelView) {
+		levelView.drawnNorth = 0.0F;
+		levelView.drawnSouth = 0.0F;
+		for (const WallViewStrip& strip : levelView.strips) {
+			if (strip.range.indexCount == 0) {
+				continue;
+			}
+			levelView.drawnNorth = std::max(levelView.drawnNorth, strip.range.anchorLocalY - strip.range.minY);
+			levelView.drawnSouth = std::max(levelView.drawnSouth, strip.range.maxY - strip.range.anchorLocalY);
 		}
 	}
 
@@ -326,6 +326,7 @@ namespace worldview {
 			}
 			levelView->handles = std::move(handles); // a view under an older config goes as this one takes its place
 			levelView->strips = std::move(levelView->built->strips);
+			measure(*levelView);
 			levelView->residentKey = levelView->builtKey;
 			levelView->lastDrawnFrame = frame;
 			levelView->built.reset();
@@ -394,6 +395,7 @@ namespace worldview {
 				}
 				reference.handles = std::move(handles); // the old view's meshes are released as the new one takes their place
 				reference.strips = graph.view.strips;
+				measure(reference);
 				reference.residentKey = graph.viewKeys[referenceLevel];
 			}
 			if (cameraLevel != referenceLevel) {
@@ -409,12 +411,12 @@ namespace worldview {
 			}
 			graph.drawnLevel = assets::nearestReadyLevel(ready, cameraLevel).value_or(referenceLevel);
 			graph.levelViews[graph.drawnLevel].lastDrawnFrame = frame;
-			// A strip draws within the graph's depth and the drawn level's stroke reach of its anchor, and the uprights
+			// No strip of the level drawn draws further from its anchor than the level's view measured, and the uprights
 			// ascend by anchor, so the stream takes only the stretch of them whose anchors are within that of the view's
 			// rows (section 8.3).
-			const float reach = graph.strokeReach[graph.drawnLevel] + kAnchorSlackMeters;
-			const float northmost = visible.y - graph.depthSouth - reach;
-			const float southmost = visible.y + visible.height + graph.depthNorth + reach;
+			const LevelView& drawn = graph.levelViews[graph.drawnLevel];
+			const float		 northmost = visible.y - drawn.drawnSouth - kAnchorSlackMeters;
+			const float		 southmost = visible.y + visible.height + drawn.drawnNorth + kAnchorSlackMeters;
 			const auto	first = std::lower_bound(graph.uprights.begin(), graph.uprights.end(), northmost, [](const assets::Upright& upright, float y) {
 				 return upright.anchorY < y;
 			 });

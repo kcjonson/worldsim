@@ -165,6 +165,10 @@ namespace worldview {
 		struct LevelView {
 			std::vector<cedar::InstancedMeshHandle> handles;		 // one a chunk; empty while not resident
 			std::vector<WallViewStrip>				strips;			 // the resident view's, one a strip of the cut
+			/// How far north and south of its anchor any of `strips` draws: its interval, the lift, its strokes, and a
+			/// line wall's band, as the view drew them.
+			float drawnNorth = 0.0F;
+			float drawnSouth = 0.0F;
 			std::uint64_t							residentKey = 0; // the view key the resident meshes were built under
 			std::optional<WallView>					built;			 // back from the builder, waiting to upload
 			std::uint64_t							builtKey = 0;
@@ -200,11 +204,6 @@ namespace worldview {
 			float minY = 0.0F;
 			float maxX = 0.0F;
 			float maxY = 0.0F;
-			/// How far north and south of its anchor a strip of the graph draws at most, before its strokes: its
-			/// interval's depth, and to the north the lift. A level's strokes reach `strokeReach` further, both ways.
-			float									   depthNorth = 0.0F;
-			float									   depthSouth = 0.0F;
-			std::array<float, assets::kMaxDetailLevels> strokeReach{};
 		};
 
 		struct Waiting {
@@ -213,6 +212,7 @@ namespace worldview {
 		};
 
 		void buildView(Graph& graph, const WallViewsSync& input);
+		static void measure(LevelView& levelView);
 		void collectFinished();
 		void uploadWaiting(UploadBudget& uploads);
 		void wantLevel(Graph& graph, std::uint8_t level);
