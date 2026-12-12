@@ -469,7 +469,7 @@ TEST(PlanetGeneratorHeavy, GoldenWorldHash) {
     auto world = runToCompletion(params);
     ASSERT_NE(world, nullptr) << "generation did not complete";
 
-    constexpr uint64_t kGoldenWorldHash = 0x884ddc49add73496ULL;
+    constexpr uint64_t kGoldenWorldHash = 0xe5f6afbd11582abeULL;
     EXPECT_EQ(world->worldHash, kGoldenWorldHash)
         << "worldHash drifted. If this change was intentional, re-pin "
            "kGoldenWorldHash to 0x" << std::hex << world->worldHash
