@@ -60,7 +60,8 @@ namespace assets::entry_loading {
 	bool			 sameTarget(const ActionTarget& left, const ActionTarget& right);
 
 	inline constexpr std::array<std::string_view, 3> kStepTargetNames = {"target", "source", "destination"};
-	inline constexpr std::array<std::string_view, 3> kStepAmountNames = {"for_goal", "meal", "carried"};
+	inline constexpr std::array<std::string_view, 5> kStepAmountNames = {"for_goal", "meal", "carried", "full", "pack"};
+	inline constexpr std::array<std::string_view, 1> kDropToNames = {"ground"};
 	inline constexpr std::array<std::string_view, 3> kRecipientNames = {"self", "target", "witnesses"};
 	inline constexpr std::array<std::string_view, 9> kWorkGoalNames =
 		{"haul", "harvest", "clear", "craft", "build", "deconstruct", "place_packaged", "care", "root"};

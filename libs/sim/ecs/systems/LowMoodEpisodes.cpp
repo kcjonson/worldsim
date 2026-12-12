@@ -10,6 +10,8 @@
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Attributes.h"
+#include "../components/Inventory.h"
+#include "../components/Needs.h"
 #include "../components/LowMood.h"
 #include "../components/Mood.h"
 #include "../components/PlayerControlled.h"
@@ -378,6 +380,17 @@ namespace ecs {
 			.bumps = assets::PriorityConfig::Get().bumps(m_rungs.lowMood),
 			.self = ClaimExclusion::of(task),
 		};
+		// A take to full or a packful claims that share of its target: what fills him at its nutrition, or what his pack has
+		// room for of it.
+		if (behavior.amountOnTarget == assets::StepAmount::Pack) {
+			request.claims.packOf = world->getComponent<Inventory>(asker.creature);
+		} else if (behavior.fill.has_value()) {
+			const auto*	  needs = world->getComponent<NeedsComponent>(asker.creature);
+			const uint8_t slot = needs != nullptr ? chainNeedSlots.slotOf(*needs, behavior.fill->need) : kNoNeedSlot;
+			if (slot != kNoNeedSlot) {
+				request.claims.mealShortfall = std::max(behavior.fill->upTo - needs->at(slot).value, 0.0F);
+			}
+		}
 		return request;
 	}
 

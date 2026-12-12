@@ -98,9 +98,12 @@ namespace assets::entry_loading {
 				}
 				needStep.change = number(stepNode, "change", where);
 				step.step = needStep;
-			} else if (element == "drop" || element == "leave_colony") {
+			} else if (element == "drop") {
+				attributesOnly(stepNode, {"to"}, where);
+				step.step = DropStep{.toGround = choice(stepNode, "to", where, kDropToNames, false).has_value()};
+			} else if (element == "leave_colony") {
 				attributesOnly(stepNode, {}, where);
-				step.step = element == "drop" ? decltype(step.step)(DropStep{}) : decltype(step.step)(LeaveColonyStep{});
+				step.step = LeaveColonyStep{};
 			} else if (element == "run") {
 				attributesOnly(stepNode, {"chain"}, where);
 				step.step = RunStep{.chain = reference<ChainEntry>(stepNode, "chain", where)};
@@ -120,6 +123,10 @@ namespace assets::entry_loading {
 						fail(endsLabel, "on " + inQuotes(kEndEventNames[*event]) + " is given twice");
 					}
 					step.ends |= bit;
+					// A target asleep is asked as a walk to a creature begins and as it arrives; nothing else asks it.
+					if (static_cast<EndEvent>(*event) == EndEvent::TargetAsleep && element != "go") {
+						fail(endsLabel, "on \"target_asleep\" is for a go step alone, which walks to the creature");
+					}
 				}
 				// Only a creature target's leaving a `do` is measured from him: the other events are no distance, and a `go`
 				// follows the creature, so it never leaves one.

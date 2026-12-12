@@ -281,7 +281,9 @@ namespace assets {
 	struct ChainEntry;
 
 	enum class StepTarget : uint8_t { Target, Source, Destination };
-	enum class StepAmount : uint8_t { ForGoal, Meal, Carried };
+	/// `full`: what takes the need the open-ended consume after the take eats toward to its bound, at the item's
+	/// nutrition, at least one unit; `pack`: what his pack has room for.
+	enum class StepAmount : uint8_t { ForGoal, Meal, Carried, Full, Pack };
 	enum class ThoughtRecipient : uint8_t { Self, Target, Witnesses };
 
 	/// The claim kinds a `do` step names, as bits.
@@ -324,7 +326,11 @@ namespace assets {
 		float  change = 0.0F;
 	};
 
-	struct DropStep {};
+	/// Sets down what the chain took: into a storage container within reach that takes it, else as a pile where he stands;
+	/// `to="ground"` passes the storage container over and always leaves a pile.
+	struct DropStep {
+		bool toGround = false;
+	};
 
 	struct RunStep {
 		EntryReference<ChainEntry> chain;
@@ -650,5 +656,15 @@ namespace assets {
 			return found == index.end() ? EntryHandle<Entry>{} : EntryHandle<Entry>{found->second};
 		}
 	};
+
+	/// What a take of amount `full` fills: the need, and the bound, its eating eats toward.
+	struct StepFill {
+		NeedId need;
+		float  upTo = 0.0F;
+	};
+
+	/// The fill of the take at `step` of `chain`: the first open-ended `<consume>` of a later `do` in the chain (an action
+	/// it names, not a group's member); none when no later step eats one.
+	[[nodiscard]] std::optional<StepFill> fillAfter(const EntryLibrary& library, const ChainEntry& chain, std::size_t step);
 
 } // namespace assets

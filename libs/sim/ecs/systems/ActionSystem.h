@@ -550,8 +550,9 @@ private:
 	/// `<think>`: the thought to its recipients, as `entity`, standing at `standing`, gives it about `target`.
 	void giveThought(EntityID entity, glm::vec2 standing, const ChainTarget& target, assets::ThoughtRecipient to, ThoughtEventTypeId thought);
 
-	/// `<drop>`: what the chain's takes lifted set down by the drop path, and the claims that followed it released.
-	void dropTaken(const ChainActor& actor);
+	/// `<drop>`: what the chain's takes lifted set down by the drop path, or `toGround` as a pile where he stands whatever
+	/// storage container is within reach, and the claims that followed it released.
+	void dropTaken(const ChainActor& actor, bool toGround);
 
 	/// The world a runner's query reads, the colony's storage containers listed only when `readsStorageContainers`: for
 	/// `work`, a work chain's, each above the minimum its own rules keep (AIDecisionSystem::storageContainersAboveMinimum).

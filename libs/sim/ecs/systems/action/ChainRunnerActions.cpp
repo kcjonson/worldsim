@@ -228,7 +228,7 @@ namespace ecs {
 			}
 			const std::string& item = registry.getDefName(target.item);
 			const uint32_t	   quantity = amountOf(target.item);
-			if (step.amount == assets::StepAmount::Meal) {
+			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
 				makeRoomToEat(*world, actor.inventory, task, item, quantity, actor.position.value, m_onDropResource);
 			}
 			CollectionEffect withdraw;
@@ -268,7 +268,7 @@ namespace ecs {
 				std::uniform_int_distribution<uint32_t> roll(harvestable.amountMin, harvestable.amountMax);
 				yield = roll(m_rng);
 			}
-			if (step.amount == assets::StepAmount::Meal) {
+			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
 				makeRoomToEat(
 					*world,
 					actor.inventory,
@@ -299,7 +299,7 @@ namespace ecs {
 			}
 		} else {
 			const uint32_t quantity = amountOf(known->defNameId);
-			if (step.amount == assets::StepAmount::Meal) {
+			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
 				makeRoomToEat(*world, actor.inventory, task, def->defName, quantity, actor.position.value, m_onDropResource);
 			}
 			collection.itemDefName = def->defName;

@@ -615,8 +615,8 @@ namespace ecs {
 				nextStep(task);
 				continue;
 			}
-			if (std::holds_alternative<assets::DropStep>(step.step)) {
-				dropTaken(actor);
+			if (const auto* drop = std::get_if<assets::DropStep>(&step.step)) {
+				dropTaken(actor, drop->toGround);
 				nextStep(task);
 				continue;
 			}
@@ -1408,7 +1408,7 @@ namespace ecs {
 		}
 	}
 
-	void ActionSystem::dropTaken(const ChainActor& actor) {
+	void ActionSystem::dropTaken(const ChainActor& actor, bool toGround) {
 		ChainProgress& progress = actor.task.chain;
 		if (progress.takenItem == 0 || progress.takenQuantity == 0) {
 			return;
@@ -1417,7 +1417,11 @@ namespace ecs {
 		const std::string& name = registry.getDefName(progress.takenItem);
 		const uint32_t	   quantity = std::min(progress.takenQuantity, ecs::availableQuantity(actor.inventory, name));
 		const uint32_t	   removed = ecs::removeAvailable(actor.inventory, name, quantity);
-		if (removed > 0) {
+		if (removed > 0 && toGround) {
+			if (m_onDropResource) {
+				m_onDropResource(name, actor.position.value.x, actor.position.value.y, removed, actor.position.value);
+			}
+		} else if (removed > 0) {
 			ecs::storeOrDrop(*world, name, removed, actor.position.value, m_onDropResource);
 		}
 		const uint32_t item = progress.takenItem;

@@ -200,7 +200,8 @@ struct ChainOffer {
 	const assets::IdleRow* idleRow = nullptr;
 	/// The step after its first `go` takes a meal, which its first target's claim quantity is sized to.
 	bool meal = false;
-	/// What the steps its resolution reached do: the step after its first `go` takes (sized as a meal or not), or it
+	/// What the steps its resolution reached do: the step after its first `go` takes (sized to eat, as a meal or to full,
+	/// or not), or it
 	/// consumes before it walks. All false for an offer not resolved.
 	bool takes = false;
 	bool takesMealAmount = false;
@@ -736,10 +737,14 @@ private:
 		};
 		std::vector<IdleChain> idleChains;
 		/// The low-mood behaviors it includes, in its order, each with the claim kinds the steps acting on its target name,
-		/// which its target's query reads others' claims by.
+		/// which its target's query reads others' claims by, and the amount the take it walks to its target for asks, by
+		/// which its target's query sizes the share it claims.
 		struct LowMoodBehavior {
 			assets::EntryHandle<assets::BehaviorEntry> behavior;
 			uint8_t									   claimsOnTarget = 0;
+			std::optional<assets::StepAmount>		   amountOnTarget;
+			/// For a take to full, the need and bound its eating fills.
+			std::optional<assets::StepFill> fill;
 		};
 		std::vector<LowMoodBehavior> lowMood;
 	};
