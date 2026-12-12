@@ -11,6 +11,7 @@
 #include <cedar/backend/gl/GLBackend.h>
 #include <boolean/RingBoolean.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/OpeningGeometry.h>
 #include <construction/WallShape.h>
 #include <core/Vec2i64.h>
 #include <offset/WallOffset.h>
@@ -35,6 +36,7 @@
 #include <map>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1255,6 +1257,91 @@ namespace {
 			}
 		}
 		EXPECT_EQ(views, 336U);
+	}
+
+	// A wall between a corner and a tee, the walls beside it of another thickness, draws an opening at the validator's
+	// margin from each junction as it draws one half a metre further in: the junctions' corners are the neighbouring
+	// bands', rounded on their own, so the wall's face ends millimetres off its own line there, and both the notch and
+	// the flat opening's face are still found.
+	TEST_F(WallViewTest, OpeningsBesideAJunctionDrawAsElsewhere) {
+		struct Pairing {
+			const char* wall;
+			const char* beside;
+			const char* opening;
+		};
+		config.walls.notchMinimumPixels = 1.0F;
+		constexpr double kMarginMeters = 0.3;
+		constexpr double kInwardMeters = 0.5;
+		const double	 doorMeters = static_cast<double>(assets::ConstructionRegistry::Get().getOpeningType("Door")->widthMeters);
+		const double	 windowMeters = static_cast<double>(assets::ConstructionRegistry::Get().getOpeningType("Window")->widthMeters);
+		const auto		 isOpeningTint = [&](const std::array<float, 3>& tint) {
+			  const float tone = tint[0] / openingColor.r;
+			  return tone > 0.0F && std::abs(tint[1] - openingColor.g * tone) < 1e-3F && std::abs(tint[2] - openingColor.b * tone) < 1e-3F;
+		};
+		const auto isBlueprintTint = [&](const std::array<float, 3>& tint) {
+			return std::abs(tint[0] - blueprintLineColor.r) < 1e-3F && std::abs(tint[1] - blueprintLineColor.g) < 1e-3F &&
+				   std::abs(tint[2] - blueprintLineColor.b) < 1e-3F;
+		};
+		const auto pointFrom = [](const Vec2i64& start, double degrees, double meters) {
+			const double radians = degrees * std::numbers::pi / 180.0;
+			return Vec2i64{start.x + std::llround(meters * 1000.0 * std::cos(radians)), start.y + std::llround(meters * 1000.0 * std::sin(radians))};
+		};
+		std::size_t views = 0;
+		// 24 px a metre draws the Light wall's Thick openings flat on its faces, and 48 notches all three pairings.
+		for (const float density : {24.0F, 48.0F}) {
+			pixelsPerMeter = density;
+			for (const double degrees : {0.0, 0.5, 7.0, 15.0, 22.62, 37.0, 45.0, 60.0, 73.3, 90.0, 123.4, 211.7, 301.3, 315.0}) {
+				for (const Pairing& pairing :
+					 {Pairing{"Standard", "Heavy", "Regular"}, Pairing{"Heavy", "Light", "Thin"}, Pairing{"Light", "Heavy", "Thick"}}) {
+					for (const double lengthMeters : {4.0, 12.0}) {
+						// The door built and the window planned, then the window built and the door planned.
+						for (const bool doorBuilt : {true, false}) {
+							std::array<double, 2> openingArea{};
+							std::array<double, 2> blueprintArea{};
+							for (const std::size_t inward : {0U, 1U}) {
+								const Vec2i64 start{4'000'000, -1'333'333};
+								const Vec2i64 end = pointFrom(start, degrees, lengthMeters);
+								world = construction::ConstructionWorld();
+								const SegmentId segment = wall(start, end, pairing.wall);
+								wall(start, pointFrom(start, degrees + 270.0, 3.0), pairing.beside);
+								wall(end, pointFrom(end, degrees + 90.0, 3.0), pairing.beside);
+								wall(end, pointFrom(end, degrees - 90.0, 3.0), pairing.beside);
+								const std::optional<construction::OpeningRange> doorRange =
+									construction::openingRange(world, segment, doorMeters, kMarginMeters);
+								const std::optional<construction::OpeningRange> windowRange =
+									construction::openingRange(world, segment, windowMeters, kMarginMeters);
+								ASSERT_TRUE(doorRange.has_value() && windowRange.has_value());
+								const auto					  shift = static_cast<float>(static_cast<double>(inward) * kInwardMeters / doorRange->lengthMeters);
+								const construction::OpeningId door = world.addOpening(segment, doorRange->minT + shift, "Door", "Wood", pairing.opening);
+								const construction::OpeningId window =
+									world.addOpening(segment, windowRange->maxT - shift, "Window", "Wood", pairing.opening);
+								ASSERT_NE(door, construction::kInvalidOpening);
+								ASSERT_NE(window, construction::kInvalidOpening);
+								ASSERT_TRUE(world.setOpeningState(doorBuilt ? door : window, FoundationState::Built));
+								const worldview::WallView drawn = view();
+								const std::string		  label = std::to_string(degrees) + " degrees, " + std::to_string(lengthMeters) + " m, " +
+																  pairing.wall + " wall, " + std::to_string(density) + " px a metre, " +
+																  (doorBuilt ? "door" : "window") + " built, " + (inward == 0 ? "at the margin" : "further in");
+								ASSERT_TRUE(drawn.error.empty()) << label << ": " << drawn.error;
+								EXPECT_TRUE(drawn.warning.empty()) << label << ": " << drawn.warning;
+								for (const auto& [tint, area] : tallyOf(drawn).areaByColor) {
+									openingArea[inward] += isOpeningTint(tint) ? area : 0.0;
+									blueprintArea[inward] += isBlueprintTint(tint) ? area : 0.0;
+								}
+								EXPECT_GT(openingArea[inward], 0.0) << label;
+								EXPECT_GT(blueprintArea[inward], 0.0) << label;
+								++views;
+							}
+							const std::string label = std::to_string(degrees) + " degrees, " + std::to_string(lengthMeters) + " m, " + pairing.wall +
+													  " wall, " + std::to_string(density) + " px a metre, " + (doorBuilt ? "door" : "window") + " built";
+							EXPECT_NEAR(openingArea[0], openingArea[1], openingArea[1] * 0.01) << label;
+							EXPECT_NEAR(blueprintArea[0], blueprintArea[1], blueprintArea[1] * 0.01) << label;
+						}
+					}
+				}
+			}
+		}
+		EXPECT_EQ(views, 672U);
 	}
 
 	// A wall graph cut into chunks draws what it draws in one: every triangle lands in exactly one chunk, a triangle a

@@ -39,10 +39,6 @@ namespace worldview {
 		/// square millimetres.
 		constexpr double kNoAreaSquareMeters = 2.0e-7;
 
-		/// How far off a face's line a point of the outline may be and still lie on it: the outline's points are each
-		/// rounded to the millimetre (walls-with-height 5.3).
-		constexpr double kOnFaceMm = 2.0;
-
 		/// Triangles with 32-bit indices while a view is put together; chunks make them 16-bit at the end.
 		struct WorkMesh {
 			std::vector<glm::vec2>		   positions;
@@ -1017,6 +1013,12 @@ namespace worldview {
 					for (std::size_t loopIndex = 0; loopIndex < loops.size() && !found; ++loopIndex) {
 						for (std::size_t edge = 0; edge < loops[loopIndex].size() && !found; ++edge) {
 							const geometry::RegionEdge& candidate = loops[loopIndex][edge];
+							// Any wall edge of the region, not only one that names the notch's segment: the loops
+							// are joined, and a face that runs on along a wall in line carries the first wall's
+							// segment. No other edge can be taken for the face. One that passes both ends of the
+							// span at the wall's half thickness, faces the way this face does, and holds both feet
+							// lies on the face's own line over the opening, so what is drawn on it is drawn where the
+							// face is.
 							if (candidate.kind != geometry::RegionEdgeKind::Wall) {
 								continue;
 							}
@@ -1030,13 +1032,17 @@ namespace worldview {
 							// centreline point at the wall's half thickness on this side, within the edge's length.
 							// Measured as the notch's own search measures it (geometry::notchOutline): the whole
 							// distance to the edge's line, so a long wall's face is found as a short one's is and the
-							// wall's end, square to the face, never is.
+							// wall's end, square to the face, never is; and within geometry::kFaceWithinMm, which
+							// holds a face that ends at a junction's corner or at another opening's notch.
 							const auto footOnTheFace = [&](glm::dvec2 centre) -> std::optional<glm::dvec2> {
 								const double	 along = glm::dot(centre - start, reach) / length;
 								const glm::dvec2 foot = start + reach * (along / length);
 								const bool		 onThisFace =
-									  glm::dot(foot - centre, face.outward) > 0.0 && std::abs(glm::length(foot - centre) - wallHalf) <= kOnFaceMm;
-								return onThisFace && along >= -kOnFaceMm && along <= length + kOnFaceMm ? std::optional<glm::dvec2>(foot) : std::nullopt;
+									  glm::dot(foot - centre, face.outward) > 0.0 &&
+									  std::abs(glm::length(foot - centre) - wallHalf) <= geometry::kFaceWithinMm;
+								return onThisFace && along >= -geometry::kFaceWithinMm && along <= length + geometry::kFaceWithinMm
+										   ? std::optional<glm::dvec2>(foot)
+										   : std::nullopt;
 							};
 							const std::optional<glm::dvec2> footFrom = footOnTheFace(spanFrom);
 							const std::optional<glm::dvec2> footTo = footOnTheFace(spanTo);
