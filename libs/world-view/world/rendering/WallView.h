@@ -26,6 +26,10 @@ namespace worldview {
 	/// read for walls.
 	[[nodiscard]] float wallLiftFor(WallLook look, const assets::ViewConfig& config);
 
+	/// How far past a wall's outline its view draws at a density: half the wider of its two strokes as held there and
+	/// half a feather, as far as a mitred corner carries them (section 7.9).
+	[[nodiscard]] float wallStrokeReachMeters(const assets::ViewConfig& config, float pixelsPerMeter);
+
 	/// An opening drawn over its wall, in step with the shape's notches.
 	struct WallOpeningLook {
 		bool			  window = false;

@@ -86,6 +86,7 @@ namespace ecs::test {
   <action id="leave_mark" seconds="1" interruptable="false"><spawn def="Misc_BioPile"/></action>
   <action id="pick_berry" seconds="1" interruptable="false"><spawn def="Berry" into="hands"/></action>
   <action id="settle" seconds="1" interruptable="false"><install/></action>
+  <action id="linger" seconds="4" interruptable="true"/>
 </actions>)";
 
 		constexpr const char* kFaultyActions = R"(<actions>
@@ -671,6 +672,23 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(need(nap, NeedType::Energy), 10.0F);
 		EXPECT_FLOAT_EQ(need(doze, NeedType::Energy), 20.0F);
 		EXPECT_EQ(finished[nap] + finished[doze], finishedBefore);
+	}
+
+	// An action with no effect is time alone: it runs its seconds, changes nothing, and finishes.
+	TEST_F(ActionEffectsTest, AnActionWithNoEffectRunsItsSecondsAndFinishes) {
+		ASSERT_NO_FATAL_FAILURE(load());
+		const EntityID idler = createColonist();
+		const NeedsComponent before = *world->getComponent<NeedsComponent>(idler);
+		start(idler, Action::fromEntry(ActionType::Chain, values("linger")));
+		world->update(3.0F);
+		EXPECT_TRUE(action(idler).isActive()) << "three of its four seconds";
+		EXPECT_EQ(finished[idler], 0);
+		world->update(1.5F);
+		EXPECT_FALSE(action(idler).isActive());
+		EXPECT_EQ(finished[idler], 1);
+		for (std::size_t slot = 0; slot < before.all().size(); ++slot) {
+			EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(idler)->at(slot).value, before.at(slot).value) << before.nameOf(slot);
+		}
 	}
 
 	TEST_F(ActionEffectsTest, RowsBesideAlongPaidRestoresApplyAtCompletion) {

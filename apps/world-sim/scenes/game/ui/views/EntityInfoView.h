@@ -103,6 +103,8 @@ namespace world_sim {
 		sitka::Ref<sitka::Text>				nameText;
 		sitka::Ref<sitka::Text>				subtitleText;
 		sitka::Ref<sitka::ProgressBar>		moodBar;
+		/// What pulls his mood down most, under the bar; hidden while nothing does.
+		sitka::Ref<sitka::Text> moodCauseText;
 		sitka::Ref<sitka::Component>			taskRow;
 		sitka::Ref<sitka::Text>				taskText;
 		sitka::Ref<sitka::Text>				taskPercent;

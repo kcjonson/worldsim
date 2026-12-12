@@ -1,13 +1,23 @@
 #include "world/rendering/WallView.h"
 
+#include "BaseShader.h"
 #include "world/rendering/ColorShades.h"
+#include "world/rendering/GlTest.test.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/FaceTone.h>
+#include <assets/StrokeBands.h>
 #include <assets/ViewConfig.h>
+#include <cedar/backend/gl/GLBackend.h>
+#include <boolean/RingBoolean.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallShape.h>
 #include <core/Vec2i64.h>
+#include <offset/WallOffset.h>
+#include <offset/WallPrism.h>
+#include <polygon/Polygon.h>
+#include <cedar/primitives/Primitives.h>
+#include <cedar/resources/RenderTarget.h>
 
 #include <glm/vec2.hpp>
 #include <gtest/gtest.h>
@@ -19,8 +29,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <iterator>
 #include <limits>
 #include <map>
+#include <memory>
 #include <numbers>
 #include <string>
 #include <utility>
@@ -46,6 +58,12 @@ namespace {
 	bool sameColor(const cedar::Color& left, const cedar::Color& right, float kTolerance = 1e-4F) {
 		return std::abs(left.r - right.r) < kTolerance && std::abs(left.g - right.g) < kTolerance && std::abs(left.b - right.b) < kTolerance &&
 			   std::abs(left.a - right.a) < kTolerance;
+	}
+
+	/// The colour at any coverage: a feathered edge's vertices keep their colour and ramp its alpha (walls-with-height 7.9).
+	bool sameTint(const cedar::Color& left, const cedar::Color& right, float kTolerance = 1e-4F) {
+		return std::abs(left.r - right.r) < kTolerance && std::abs(left.g - right.g) < kTolerance &&
+			   std::abs(left.b - right.b) < kTolerance;
 	}
 
 	class WallViewTest : public ::testing::Test {
@@ -86,7 +104,7 @@ namespace {
 			build.wallLift = lift >= 0.0F ? lift : worldview::wallLiftFor(worldview::WallLook::ShortWalls, config);
 			build.chunkVertexBudget = chunkVertexBudget;
 			build.chunkVertexLimit = chunkVertexLimit;
-			build.pixelsPerMeter = 24.0F;
+			build.pixelsPerMeter = pixelsPerMeter;
 			build.wallHeightMeters = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 			build.segmentColors.assign(build.shape.segments.size(), wallColor);
 			for (const construction::WallNotchSpec& notch : build.shape.notches) {
@@ -94,6 +112,7 @@ namespace {
 			}
 			build.openingStyle = assets::ConstructionRegistry::Get().rendering().opening;
 			origin = build.shape.origin;
+			shape = build.shape;
 			return worldview::buildWallView(build);
 		}
 
@@ -128,7 +147,10 @@ namespace {
 		assets::ViewConfig				config;
 		cedar::Color				wallColor{0.6F, 0.45F, 0.3F, 1.0F};
 		cedar::Color				openingColor{0.2F, 0.3F, 0.9F, 1.0F};
+		/// The density the view is built at: the reference level's unless a test sets another.
+		float							pixelsPerMeter = 24.0F;
 		Vec2i64							origin;
+		construction::WallGraphShape	shape; // of the last view built
 	};
 
 	/// Every vertex of the view, its colour, and its plan position (the view's metres plus the origin).
@@ -205,7 +227,9 @@ namespace {
 	}
 
 	// A wall running north-south shows its east face 0.04 m wide by its taper, under one pixel at 24 px a metre
-	// (0.0417 m), so the hold raises it to 1/24 m and the cap is what is left: 0.2 - 2/24 = 0.1167 m, 2.8 px.
+	// (0.0417 m), so the hold raises it to 1/24 m and the cap is what is left: 0.2 - 2/24 = 0.1167 m, 2.8 px. Its ends
+	// are free and have no taper: the cap runs the wall's whole length, raised by the lift, and the south end's face
+	// stands straight on the end's own line, the wall's full width at its foot and the lift tall.
 	TEST_F(WallViewTest, StandardStripsHeldAtOnePixel) {
 		wall({0, 0}, {0, 4000});
 		const worldview::WallView wallView = view();
@@ -218,6 +242,274 @@ namespace {
 		ASSERT_FALSE(cap.empty());
 		// Each held inset rounds to the millimetre, 42 mm.
 		EXPECT_NEAR(cap.maxX - cap.minX, 0.2F - 2.0F / 24.0F, 0.0011F);
+		EXPECT_NEAR(cap.minY, -0.2F, 0.0005F);
+		EXPECT_NEAR(cap.maxY, 3.8F, 0.0005F);
+		const Box southEnd = boxOf(wallView, faceColor(0.0F, 1.0F));
+		ASSERT_FALSE(southEnd.empty());
+		EXPECT_NEAR(southEnd.minY, 3.8F, 0.0005F);
+		EXPECT_NEAR(southEnd.maxY, 4.0F, 0.0005F);
+		EXPECT_NEAR(southEnd.maxX - southEnd.minX, 0.2F, 0.0005F);
+	}
+
+	// Section 7.5's three ranges on a Light wall, 0.15 m thick with a 0.03 m taper and a 0.2 m lift. It fits two held
+	// faces and the least cap from 3 px wide, 20 px a metre; its lift is a face's least width from 5 px a metre.
+	TEST_F(WallViewTest, ThreeRangesByWidth) {
+		const auto northSouth = [&](float density) {
+			world = construction::ConstructionWorld();
+			pixelsPerMeter = density;
+			wall({0, 0}, {0, 4000}, "Light");
+			return view();
+		};
+		const auto eastWest = [&](float density) {
+			world = construction::ConstructionWorld();
+			pixelsPerMeter = density;
+			wall({0, 0}, {4000, 0}, "Light");
+			return view();
+		};
+		const cedar::Color eastColor = faceColor(1.0F, 0.0F);
+		const cedar::Color southColor = faceColor(0.0F, 1.0F);
+
+		// The reference level, 3.6 px: a prism as the thicker walls are. Its side strips are held at a pixel, 42 mm, and
+		// the cap is what is left, 1.6 px.
+		const worldview::WallView reference = northSouth(24.0F);
+		ASSERT_TRUE(reference.error.empty()) << reference.error;
+		const Box strip = boxOf(reference, eastColor);
+		ASSERT_FALSE(strip.empty());
+		EXPECT_NEAR(strip.maxX - strip.minX, 1.0F / 24.0F, 0.0006F);
+		const Box narrowCap = boxOf(reference, wallColor);
+		EXPECT_NEAR(narrowCap.maxX - narrowCap.minX, 0.15F - 2.0F / 24.0F, 0.0011F);
+
+		// The limit is the prism's: at 20 px a metre the wall is 3 px exactly, with strips of a pixel, 50 mm, and a cap of
+		// a pixel. At 2.925 px it has none, and the cap is the footprint's full width.
+		const worldview::WallView atTheLimit = northSouth(20.0F);
+		const Box				  limitStrip = boxOf(atTheLimit, eastColor);
+		ASSERT_FALSE(limitStrip.empty());
+		EXPECT_NEAR(limitStrip.maxX - limitStrip.minX, 0.05F, 0.0005F);
+		const Box limitCap = boxOf(atTheLimit, wallColor);
+		EXPECT_NEAR(limitCap.maxX - limitCap.minX, 0.05F, 0.0005F);
+		const worldview::WallView boxSide = northSouth(19.5F);
+		EXPECT_TRUE(boxOf(boxSide, eastColor).empty());
+		const Box fullCap = boxOf(boxSide, wallColor);
+		EXPECT_NEAR(fullCap.maxX - fullCap.minX, 0.15F, 0.0005F);
+
+		// The box keeps its lift: the south face stands on the base edge, the lift tall, under a cap raised by it.
+		const worldview::WallView box = eastWest(19.5F);
+		const Box				  boxSouth = boxOf(box, southColor);
+		ASSERT_FALSE(boxSouth.empty());
+		EXPECT_NEAR(boxSouth.maxY, 0.075F, 0.0005F);
+		EXPECT_NEAR(boxSouth.maxY - boxSouth.minY, 0.2F, 0.0005F);
+		const Box boxCap = boxOf(box, wallColor);
+		EXPECT_NEAR(boxCap.maxY, -0.125F, 0.0005F);
+		EXPECT_NEAR(boxCap.maxY - boxCap.minY, 0.15F, 0.0005F);
+
+		// The limit is the box's: at 5 px a metre the lift is a pixel exactly and the face shows. At 0.9 px there is
+		// none, and the wall is its cap and outline.
+		EXPECT_FALSE(boxOf(eastWest(5.0F), southColor).empty());
+		const worldview::WallView flat = eastWest(4.5F);
+		ASSERT_TRUE(flat.error.empty()) << flat.error;
+		EXPECT_TRUE(boxOf(flat, southColor).empty());
+		const Box flatCap = boxOf(flat, wallColor);
+		EXPECT_NEAR(flatCap.maxY - flatCap.minY, 0.15F, 0.0005F);
+
+		// At full height the lift is 0.875 m, over a pixel at every level of 7.5's table, so no wall there is flat.
+		for (const float level : {2.0F, 4.0F, 8.0F, 16.0F, 24.0F, 48.0F, 96.0F, 160.0F}) {
+			world = construction::ConstructionWorld();
+			pixelsPerMeter = level;
+			wall({0, 0}, {4000, 0}, "Light");
+			EXPECT_FALSE(boxOf(view(config.heightRatio), southColor).empty()) << level;
+		}
+	}
+
+	// In one graph each wall takes its own range. At 16 px a metre a Light wall (2.4 px) is a box and a Heavy wall
+	// (4.8 px) a prism: running east to west in one line, the Light wall's cap is its footprint's width and the Heavy
+	// wall's is narrower by a taper each side (its south face is 0.26 m, far over a pixel, so nothing is held). A door on
+	// the box draws across that full-width cap.
+	TEST_F(WallViewTest, BoxBesideAPrismAndUnderADoor) {
+		pixelsPerMeter = 16.0F;
+		const SegmentId light = wall({0, 0}, {2000, 0}, "Light");
+		wall({2000, 0}, {4000, 0}, "Heavy");
+		ASSERT_NE(world.addOpening(light, 0.5F, "Door", "Wood"), construction::kInvalidOpening);
+		const worldview::WallView wallView = view();
+		ASSERT_TRUE(wallView.error.empty()) << wallView.error;
+		// Each wall's free end: the Light wall's west, the Heavy wall's east.
+		const Box lightCap = boxOf(wallView, wallColor, -0.1F, 0.5F);
+		const Box heavyCap = boxOf(wallView, wallColor, 3.5F, 4.1F);
+		ASSERT_FALSE(lightCap.empty());
+		ASSERT_FALSE(heavyCap.empty());
+		EXPECT_NEAR(lightCap.minY, -0.275F, 0.0005F);
+		EXPECT_NEAR(lightCap.maxY, -0.125F, 0.0005F);
+		EXPECT_NEAR(heavyCap.maxY - heavyCap.minY, 0.3F - 2.0F * 0.06F, 0.0005F);
+
+		Box ghost;
+		for (const DrawnVertex& vertex : verticesOf(wallView, origin)) {
+			if (vertex.color.a < 0.99F) {
+				ghost.minX = std::min(ghost.minX, vertex.x);
+				ghost.maxX = std::max(ghost.maxX, vertex.x);
+				ghost.minY = std::min(ghost.minY, vertex.y);
+				ghost.maxY = std::max(ghost.maxY, vertex.y);
+			}
+		}
+		ASSERT_FALSE(ghost.empty());
+		EXPECT_LE(ghost.minY, -0.275F + 0.002F);
+		EXPECT_GE(ghost.maxY, -0.125F - 0.002F);
+	}
+
+	// A box joined to a box or to a prism draws whole at a sharp, a right, and a wide angle, the box to either side, at
+	// the shipped config: at 16 px a metre a Light wall (2.4 px) is a box beside a Heavy prism (4.8 px). Three checks on
+	// the screen, each in the millimetres the drawn points are rounded to, where a rounding sliver is under 2 mm thick
+	// (twice its area over its perimeter; a point moves up to 0.71 mm, so an edge's two sides differ by under 1.5):
+	// - the cap and faces cover the footprint on the ground;
+	// - none of them reaches outside the footprint swept up by the lift (a straight face run up past the neighbouring
+	//   face's slope would);
+	// - no two of the cap and the faces of different bearings are drawn over each other.
+	// A join under 30 degrees is clipped, and there the first check passes a bare piece under 30 square cm: the squared
+	// tip's face is cut in two at the inner corner and leaves up to 25 of ground showing, between prisms as beside a box.
+	// The third is made where the walls are 90 degrees or more apart on every side. Closer than that, one wall stands
+	// in front of the other's face and its raised cap hides the foot of it, as it should: the stem at 140 degrees is 40
+	// from the run's other half, and covers a triangle of the run's south face 0.2 m tall.
+	// InsetOutline.LightBoxAtTwentyDegreesToHeavy pins what this cannot see, the straight faces in plan (a stretch given
+	// twice draws the same); this pins that the view draws them, at their raise, on either side.
+	TEST_F(WallViewTest, BoxJoinsDrawWhole) {
+		pixelsPerMeter = 16.0F;
+		const cedar::Color strokeColor{0.0F, 1.0F, 0.0F, 1.0F};
+		config.outlineColor = strokeColor;
+		config.outlineTopColor = strokeColor;
+		const cedar::Color highlightColor = worldview::lighten(wallColor, config.walls.highlightLighten);
+		static constexpr double kClippedBareSquareMm = 3000.0;
+		static constexpr double kThickMm = 2.0;
+		struct Largest {
+			double squareMm = 0.0;
+			double thicknessMm = 0.0;
+		};
+		const auto largestOf = [](const std::vector<geometry::RegionPolygon>& region) {
+			Largest largest;
+			for (const geometry::RegionPolygon& piece : region) {
+				double						doubledArea = geometry::signedAreaDoubled(piece.outer).toDouble();
+				double						perimeter = 0.0;
+				std::vector<geometry::Ring> rings{piece.outer};
+				for (const geometry::Ring& hole : piece.holes) {
+					doubledArea += geometry::signedAreaDoubled(hole).toDouble();
+					rings.push_back(hole);
+				}
+				for (const geometry::Ring& ring : rings) {
+					for (std::size_t index = 0; index < ring.size(); ++index) {
+						const Vec2i64 along = ring[(index + 1) % ring.size()] - ring[index];
+						perimeter += std::hypot(static_cast<double>(along.x), static_cast<double>(along.y));
+					}
+				}
+				largest.squareMm = std::max(largest.squareMm, doubledArea * 0.5);
+				largest.thicknessMm = std::max(largest.thicknessMm, perimeter > 0.0 ? doubledArea / perimeter : 0.0);
+			}
+			return largest;
+		};
+		const auto check = [&](const std::string& label, bool clipped, bool oneInFront) {
+			const worldview::WallView wallView = view();
+			ASSERT_TRUE(shape.accepted()) << label;
+			ASSERT_TRUE(wallView.error.empty()) << label << ": " << wallView.error;
+			const auto liftMm = std::llround(static_cast<double>(worldview::wallLiftFor(worldview::WallLook::ShortWalls, config)) *
+											 static_cast<double>(assets::ConstructionRegistry::Get().constraints().wallHeightMeters) * 1000.0);
+			const std::vector<std::size_t>	   oneRegion(shape.segments.size(), 0);
+			const std::vector<std::uint32_t>   oneRank(shape.segments.size(), 1);
+			const geometry::WallRegionOutlines outlines = geometry::wallRegionOutlines(shape.geometrySegments, {}, shape.bands, oneRegion, oneRank);
+			std::vector<geometry::Ring>		   footprint;
+			std::vector<geometry::Ring>		   raisedFootprint;
+			std::vector<geometry::Ring>		   sides;
+			for (const std::vector<geometry::RegionEdge>& loop : outlines.regions.front()) {
+				geometry::Ring ring = geometry::loopPoints(loop);
+				geometry::Ring raised = ring;
+				for (Vec2i64& point : raised) {
+					point.y -= liftMm;
+				}
+				for (std::size_t index = 0; index < ring.size(); ++index) {
+					const std::size_t next = (index + 1) % ring.size();
+					geometry::Ring	  side{ring[index], ring[next], raised[next], raised[index]};
+					if (geometry::signedAreaDoubled(side).sign() < 0) {
+						std::reverse(side.begin(), side.end());
+					}
+					if (geometry::signedAreaDoubled(side).sign() != 0) {
+						sides.push_back(std::move(side));
+					}
+				}
+				raisedFootprint.push_back(std::move(raised));
+				footprint.push_back(std::move(ring));
+			}
+			// The cap and each bearing's faces, by their colour; the highlight lies on the cap and counts with it.
+			std::map<std::array<float, 4>, std::vector<geometry::Ring>> drawnByColor;
+			std::vector<geometry::Ring>									drawn;
+			for (const worldview::WallViewChunk& chunk : wallView.chunks) {
+				for (std::size_t corner = 0; corner + 2 < chunk.mesh.indices.size(); corner += 3) {
+					const cedar::Color& color = chunk.mesh.colors[chunk.mesh.indices[corner]];
+					if (sameTint(color, strokeColor)) {
+						continue;
+					}
+					// A ramp lies over the fill beside it by design (a face's over its neighbour, the highlight's on the
+					// cap), so only whole-alpha triangles are the fills this checks. That ramps are not drawn over each
+					// other is the stroke's own tests' (StrokeBands, where a band's triangles tile it once with none
+					// turned over) and HighlightOnANarrowCap's.
+					bool		   ramp = false;
+					geometry::Ring triangle;
+					for (std::size_t vertex = 0; vertex < 3; ++vertex) {
+						const std::uint16_t	   index = chunk.mesh.indices[corner + vertex];
+						const cedar::Vec2 point = chunk.mesh.vertices[index];
+						ramp = ramp || chunk.mesh.colors[index].a < 1.0F;
+						triangle.push_back(
+							{std::llround(static_cast<double>(point.x) * 1000.0) + origin.x,
+							 std::llround(static_cast<double>(point.y) * 1000.0) + origin.y}
+						);
+					}
+					if (ramp) {
+						continue;
+					}
+					const int turn = geometry::signedAreaDoubled(triangle).sign();
+					if (turn < 0) {
+						std::reverse(triangle.begin(), triangle.end());
+					}
+					if (turn != 0) {
+						const cedar::Color& group = sameTint(color, highlightColor) ? wallColor : color;
+						drawnByColor[{group.r, group.g, group.b, group.a}].push_back(triangle);
+						drawn.push_back(std::move(triangle));
+					}
+				}
+			}
+			const Largest bare = largestOf(geometry::regionOfFills({footprint}, {drawn}));
+			if (clipped) {
+				EXPECT_LT(bare.squareMm, kClippedBareSquareMm) << label << ": footprint left bare";
+			} else {
+				EXPECT_LT(bare.thicknessMm, kThickMm) << label << ": footprint left bare, " << bare.squareMm << " square mm";
+			}
+			EXPECT_LT(largestOf(geometry::regionOfFills({drawn}, {footprint, raisedFootprint, sides})).thicknessMm, kThickMm)
+				<< label << ": drawn outside the swept footprint";
+			if (!oneInFront) {
+				for (auto first = drawnByColor.begin(); first != drawnByColor.end(); ++first) {
+					for (auto second = std::next(first); second != drawnByColor.end(); ++second) {
+						const Largest both = largestOf(geometry::regionOfFills({first->second, second->second}, {}));
+						EXPECT_LT(both.thicknessMm, kThickMm) << label << ": two colours drawn over each other, " << both.squareMm << " square mm";
+					}
+				}
+			}
+		};
+		for (const std::string& other : {std::string("Light"), std::string("Heavy")}) {
+			for (const int degrees : {20, 90, 140}) {
+				const double	  radians = degrees * std::numbers::pi / 180.0;
+				const Vec2i64	  south{std::llround(2500.0 * std::cos(radians)), std::llround(2500.0 * std::sin(radians))};
+				const Vec2i64	  north{south.x, -south.y};
+				const std::string label = other + " at " + std::to_string(degrees);
+				const bool		  clipped = degrees < 30;
+				world = construction::ConstructionWorld();
+				wall({0, 0}, {3000, 0}, other);
+				wall({0, 0}, south, "Light");
+				check("corner, box to the south, " + label, clipped, degrees < 90);
+				world = construction::ConstructionWorld();
+				wall({0, 0}, {3000, 0}, other);
+				wall({0, 0}, north, "Light");
+				check("corner, box to the north, " + label, clipped, degrees < 90);
+				world = construction::ConstructionWorld();
+				wall({-3000, 0}, {0, 0}, other);
+				wall({0, 0}, {3000, 0}, other);
+				wall({0, 0}, south, "Light");
+				check("stem, " + label, clipped, degrees != 90);
+			}
+		}
 	}
 
 	// The light is at 315 degrees: of a lone east-west wall the north cap edge is lit and the south is not; of a
@@ -242,17 +534,32 @@ namespace {
 		// Away from the north end, which is lit too.
 		const Box westBand = boxOf(northSouth, highlightColor);
 		ASSERT_FALSE(sideCap.empty());
-		bool westOnly = true;
-		bool anyAlongTheSide = false;
+		bool		westOnly = true;
+		bool		anyAlongTheSide = false;
+		const float capCentre = (sideCap.minX + sideCap.maxX) * 0.5F;
+		Box			alongTheSide;
+		Box			acrossTheEnd;
 		for (const DrawnVertex& vertex : verticesOf(northSouth, origin)) {
-			if (sameColor(vertex.color, highlightColor) && vertex.y > 1.0F) {
+			if (!sameColor(vertex.color, highlightColor)) {
+				continue;
+			}
+			if (vertex.y > 1.0F) {
 				anyAlongTheSide = true;
-				westOnly = westOnly && vertex.x < (sideCap.minX + sideCap.maxX) * 0.5F;
+				westOnly = westOnly && vertex.x < capCentre;
+				alongTheSide.minX = std::min(alongTheSide.minX, vertex.x);
+				alongTheSide.maxX = std::max(alongTheSide.maxX, vertex.x);
+			} else if (vertex.x > capCentre) {
+				acrossTheEnd.minY = std::min(acrossTheEnd.minY, vertex.y);
+				acrossTheEnd.maxY = std::max(acrossTheEnd.maxY, vertex.y);
 			}
 		}
 		EXPECT_FALSE(westBand.empty());
 		EXPECT_TRUE(anyAlongTheSide);
 		EXPECT_TRUE(westOnly);
+		// The north end is free, square, and lit: its band crosses the cap, as far in from the end as the west band
+		// lies in from the side.
+		EXPECT_NEAR(acrossTheEnd.minY - sideCap.minY, alongTheSide.minX - sideCap.minX, 0.002F);
+		EXPECT_NEAR(acrossTheEnd.maxY - sideCap.minY, alongTheSide.maxX - sideCap.minX, 0.002F);
 	}
 
 	// In a closed room the north wall's inner side faces south, toward the viewer, so the inner ring draws its face.
@@ -293,9 +600,9 @@ namespace {
 		EXPECT_GE(ghost.maxY, -0.14F - 0.002F);
 		// The cap is one piece from end to end, under the door too.
 		const Box cap = boxOf(wallView, wallColor);
-		// Its free ends are faces held at a pixel, 42 mm.
-		EXPECT_NEAR(cap.minX, 0.042F, 0.002F);
-		EXPECT_NEAR(cap.maxX, 3.958F, 0.002F);
+		// A free end has no taper, so the cap runs the wall's whole length.
+		EXPECT_NEAR(cap.minX, 0.0F, 0.002F);
+		EXPECT_NEAR(cap.maxX, 4.0F, 0.002F);
 		std::size_t capVertices = 0;
 		for (const DrawnVertex& vertex : verticesOf(wallView, origin)) {
 			capVertices += sameColor(vertex.color, wallColor) ? 1 : 0;
@@ -303,10 +610,13 @@ namespace {
 		EXPECT_LE(capVertices, 8U) << "a cap cut at the door would have more corners";
 	}
 
-	/// Triangles and their summed area per colour over every chunk of a view, checking each index lies in its chunk.
+	/// Triangles over every chunk of a view, checking each index lies in its chunk, and per colour (at any coverage,
+	/// since a feathered edge ramps its alpha) their summed area and their summed alpha over that area: a triangle's
+	/// alpha is linear, so its sum is the area times the mean of its corners'.
 	struct ChunkTally {
 		std::size_t										  triangles = 0;
-		std::map<std::array<float, 4>, double> areaByColor;
+		std::map<std::array<float, 3>, double> areaByColor;
+		std::map<std::array<float, 3>, double> alphaByColor;
 	};
 
 	ChunkTally tallyOf(const worldview::WallView& wallView) {
@@ -315,14 +625,18 @@ namespace {
 			for (std::size_t corner = 0; corner + 2 < chunk.mesh.indices.size(); corner += 3) {
 				std::array<glm::dvec2, 3> points{};
 				const cedar::Color&  color = chunk.mesh.colors[chunk.mesh.indices[corner]];
+				double					  alpha = 0.0;
 				for (std::size_t vertex = 0; vertex < 3; ++vertex) {
 					const std::uint16_t index = chunk.mesh.indices[corner + vertex];
 					EXPECT_LT(index, chunk.mesh.vertices.size());
 					points[vertex] = {chunk.mesh.vertices[index].x, chunk.mesh.vertices[index].y};
+					alpha += static_cast<double>(chunk.mesh.colors[index].a) / 3.0;
 				}
 				const glm::dvec2 first = points[1] - points[0];
 				const glm::dvec2 second = points[2] - points[0];
-				tally.areaByColor[{color.r, color.g, color.b, color.a}] += std::abs(first.x * second.y - first.y * second.x) * 0.5;
+				const double	 area = std::abs(first.x * second.y - first.y * second.x) * 0.5;
+				tally.areaByColor[{color.r, color.g, color.b}] += area;
+				tally.alphaByColor[{color.r, color.g, color.b}] += area * alpha;
 				++tally.triangles;
 			}
 		}
@@ -330,7 +644,8 @@ namespace {
 	}
 
 	// A wall graph cut into chunks draws what it draws in one: every triangle lands in exactly one chunk, a triangle a
-	// cut crosses split between the two, so the area is the same and the count no smaller.
+	// cut crosses split between the two, so the area is the same and the count no smaller. A cut keeps a feathered
+	// edge's ramp too: each colour's alpha summed over its area is the same.
 	TEST_F(WallViewTest, ChunksHoldEveryTriangleOnce) {
 		Vec2i64 at{0, 0};
 		for (int step = 0; step < 30; ++step) {
@@ -355,7 +670,9 @@ namespace {
 		// under the tolerance.
 		ASSERT_EQ(chunkedTally.areaByColor.size(), wholeTally.areaByColor.size());
 		for (const auto& [color, area] : wholeTally.areaByColor) {
-			EXPECT_NEAR(chunkedTally.areaByColor.at(color), area, 1e-4) << color[0] << "," << color[1] << "," << color[2] << "," << color[3];
+			EXPECT_NEAR(chunkedTally.areaByColor.at(color), area, 1e-4) << color[0] << "," << color[1] << "," << color[2];
+			EXPECT_NEAR(chunkedTally.alphaByColor.at(color), wholeTally.alphaByColor.at(color), 1e-4)
+				<< color[0] << "," << color[1] << "," << color[2];
 		}
 	}
 
@@ -396,7 +713,7 @@ namespace {
 		const auto join = [&](std::size_t first, std::size_t second) { parent[root(first)] = root(second); };
 		for (const worldview::WallViewChunk& chunk : wallView.chunks) {
 			for (std::size_t corner = 0; corner + 2 < chunk.mesh.indices.size(); corner += 3) {
-				if (!sameColor(chunk.mesh.colors[chunk.mesh.indices[corner]], color)) {
+				if (!sameTint(chunk.mesh.colors[chunk.mesh.indices[corner]], color)) {
 					continue;
 				}
 				const std::size_t triangle = parent.size();
@@ -447,6 +764,445 @@ namespace {
 		const worldview::WallView wallView = view();
 		ASSERT_TRUE(wallView.error.empty()) << wallView.error;
 		EXPECT_EQ(piecesIn(wallView, topColor), 1U);
+	}
+
+	// The cull box's reach (section 9): no vertex of a view lies further from its footprint's box than the reach, and
+	// up the screen the lift as well. With the shipped strokes, both held at a pixel, and with a top stroke far wider
+	// than the outline, which the reach follows: the top stroke runs round the cap, and a box's cap is the footprint.
+	// And at densities from 2 to 160 px a metre, on a room with a Light wall run into its corner at 37 degrees: at the
+	// low ones a stroke held at a pixel is wider than the walls and than every edge of the join.
+	TEST_F(WallViewTest, StrokeReachHoldsEveryVertex) {
+		wall({0, 0}, {3000, 1500});
+		wall({3000, 1500}, {3400, 4000}, "Light");
+		const auto furthestPastTheFootprint = [&](const worldview::WallView& wallView) {
+			Box footprint;
+			for (const geometry::OutlineEdge& edge : shape.footprint) {
+				const float x = static_cast<float>(edge.from.x - origin.x) * kMillimetre;
+				const float y = static_cast<float>(edge.from.y - origin.y) * kMillimetre;
+				footprint.minX = std::min(footprint.minX, x);
+				footprint.minY = std::min(footprint.minY, y);
+				footprint.maxX = std::max(footprint.maxX, x);
+				footprint.maxY = std::max(footprint.maxY, y);
+			}
+			const float lift = worldview::wallLiftFor(worldview::WallLook::ShortWalls, config) *
+							   assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+			float furthest = 0.0F;
+			for (const worldview::WallViewChunk& chunk : wallView.chunks) {
+				for (const cedar::Vec2 vertex : chunk.mesh.vertices) {
+					furthest = std::max(
+						{furthest,
+						 footprint.minX - vertex.x,
+						 vertex.x - footprint.maxX,
+						 footprint.minY - lift - vertex.y,
+						 vertex.y - footprint.maxY}
+					);
+				}
+			}
+			return furthest;
+		};
+		const float pixel = 1.0F / pixelsPerMeter;
+		const float shippedTopWidth = config.outlineTopWidthMeters;
+		for (const float topWidth : {shippedTopWidth, 0.4F}) {
+			config.outlineTopWidthMeters = topWidth;
+			const worldview::WallView wallView = view();
+			ASSERT_TRUE(wallView.error.empty()) << wallView.error;
+			const float reach = worldview::wallStrokeReachMeters(config, pixelsPerMeter);
+			EXPECT_FLOAT_EQ(reach, assets::kFeatherMitreLimit * (std::max({config.outlineWidthMeters, topWidth, pixel}) + pixel) * 0.5F)
+				<< topWidth;
+			const float furthest = furthestPastTheFootprint(wallView);
+			EXPECT_LE(furthest, reach) << topWidth;
+			// The wide top stroke reaches past what the outline alone would allow.
+			if (topWidth == 0.4F) {
+				EXPECT_GT(furthest, assets::kFeatherMitreLimit * (std::max(config.outlineWidthMeters, pixel) + pixel) * 0.5F);
+			}
+		}
+
+		config.outlineTopWidthMeters = shippedTopWidth;
+		world = construction::ConstructionWorld();
+		const Vec2i64 corners[] = {{15000, 1000}, {21000, 1000}, {21000, 5000}, {15000, 5000}};
+		for (std::size_t corner = 0; corner < 4; ++corner) {
+			wall(corners[corner], corners[(corner + 1) % 4]);
+		}
+		wall({15000, 5000}, {17000, 3500}, "Light");
+		for (const float density : {2.0F, 4.0F, 8.0F, 16.0F, 24.0F, 48.0F, 96.0F, 160.0F}) {
+			pixelsPerMeter = density;
+			const worldview::WallView wallView = view();
+			ASSERT_TRUE(wallView.error.empty()) << wallView.error;
+			EXPECT_LE(furthestPastTheFootprint(wallView), worldview::wallStrokeReachMeters(config, density)) << density;
+		}
+	}
+
+	// Section 7.9 on an L of two Standard walls, the corner to the north-east. Every stroke is clear along both its
+	// edges: an edge of a stroke's mesh that only one triangle has is clear at both ends. And where two faces of
+	// different tone share an edge, the one painted later ramps out over the other and stays on it: the east wall's lit
+	// west face (held a pixel wide, 0.042 m) meets the north wall's south face at the inner corner, from the ground at
+	// (3.9, 0.1) up to the cap at (3.942, -0.14) on the screen, and its ramp ends a feather out from that seam along the
+	// south face's base and cap edges.
+	TEST_F(WallViewTest, StrokesAndFaceSeamsAreFeathered) {
+		const cedar::Color strokeColor{0.0F, 1.0F, 0.0F, 1.0F};
+		config.outlineColor = strokeColor;
+		config.outlineTopColor = strokeColor;
+		wall({0, 0}, {4000, 0});
+		wall({4000, 0}, {4000, 3000});
+		const worldview::WallView wallView = view();
+		ASSERT_TRUE(wallView.error.empty()) << wallView.error;
+		ASSERT_EQ(wallView.chunks.size(), 1U);
+		const cedar::TessellatedMesh& mesh = wallView.chunks.front().mesh;
+
+		std::map<std::pair<std::uint16_t, std::uint16_t>, int> uses;
+		for (std::size_t corner = 0; corner + 2 < mesh.indices.size(); corner += 3) {
+			if (!sameTint(mesh.colors[mesh.indices[corner]], strokeColor)) {
+				continue;
+			}
+			for (std::size_t side = 0; side < 3; ++side) {
+				const std::uint16_t from = mesh.indices[corner + side];
+				const std::uint16_t to = mesh.indices[corner + (side + 1) % 3];
+				++uses[{std::min(from, to), std::max(from, to)}];
+			}
+		}
+		ASSERT_FALSE(uses.empty());
+		std::size_t outerEdges = 0;
+		for (const auto& [edge, count] : uses) {
+			if (count == 1) {
+				++outerEdges;
+				EXPECT_FLOAT_EQ(mesh.colors[edge.first].a, 0.0F);
+				EXPECT_FLOAT_EQ(mesh.colors[edge.second].a, 0.0F);
+			}
+		}
+		EXPECT_GT(outerEdges, 0U);
+
+		const cedar::Color west = faceColor(-1.0F, 0.0F);
+		const double			feather = 1.0 / static_cast<double>(pixelsPerMeter);
+		// The seam leans 0.042 across in 0.24 up, so a feather square to it is 0.0423 m along the level edges beside it.
+		const double along = feather * std::hypot(0.042, 0.24) / 0.24;
+		bool		 atTheGround = false;
+		bool		 atTheCap = false;
+		for (const DrawnVertex& vertex : verticesOf(wallView, origin)) {
+			if (!sameTint(vertex.color, west) || vertex.color.a > 0.0F || vertex.y > 0.2F) {
+				continue;
+			}
+			atTheGround = atTheGround || (std::abs(vertex.x - (3.9 - along)) < 0.002 && std::abs(vertex.y - 0.1) < 0.002);
+			atTheCap = atTheCap || (std::abs(vertex.x - (3.942 - along)) < 0.002 && std::abs(vertex.y + 0.14) < 0.002);
+		}
+		EXPECT_TRUE(atTheGround);
+		EXPECT_TRUE(atTheCap);
+	}
+
+	/// The highlight's triangles, each corner's colour and plan position.
+	std::vector<std::array<DrawnVertex, 3>>
+	trianglesIn(const worldview::WallView& wallView, Vec2i64 origin, const cedar::Color& tint) {
+		std::vector<std::array<DrawnVertex, 3>> triangles;
+		for (const worldview::WallViewChunk& chunk : wallView.chunks) {
+			for (std::size_t corner = 0; corner + 2 < chunk.mesh.indices.size(); corner += 3) {
+				if (!sameTint(chunk.mesh.colors[chunk.mesh.indices[corner]], tint)) {
+					continue;
+				}
+				std::array<DrawnVertex, 3> triangle;
+				for (std::size_t vertex = 0; vertex < 3; ++vertex) {
+					const std::uint16_t index = chunk.mesh.indices[corner + vertex];
+					triangle[vertex] = {
+						chunk.mesh.colors[index],
+						chunk.mesh.vertices[index].x + static_cast<float>(origin.x) * kMillimetre,
+						chunk.mesh.vertices[index].y + static_cast<float>(origin.y) * kMillimetre,
+					};
+				}
+				triangles.push_back(triangle);
+			}
+		}
+		return triangles;
+	}
+
+	double doubledArea(const std::array<DrawnVertex, 3>& triangle) {
+		return static_cast<double>(triangle[1].x - triangle[0].x) * static_cast<double>(triangle[2].y - triangle[0].y) -
+			   static_cast<double>(triangle[1].y - triangle[0].y) * static_cast<double>(triangle[2].x - triangle[0].x);
+	}
+
+	// A Light wall at 24 px a metre has a cap 0.066 m wide (0.15 m less a face held at a pixel each side), and its
+	// highlight is held at a pixel, 0.042 m, from the lit edge: whole for half a pixel in, then a ramp a pixel long, so
+	// its inner line lies 0.0625 m in, further than half the cap. Across the lit free end the two mitres meet at half
+	// the cap's width before that line does, so the band's inner strip is a triangle with its apex there, part of the
+	// way down the ramp. Any lit edge on a narrow cap is drawn by the same rule: at a corner where two Light walls join,
+	// each band's lines meet the other's on the corner's diagonal at their own offsets, so each strip runs whole to it.
+	TEST_F(WallViewTest, HighlightOnANarrowCap) {
+		const cedar::Color highlightColor = worldview::lighten(wallColor, config.walls.highlightLighten);
+		wall({0, 0}, {0, 3000}, "Light");
+		const worldview::WallView freeEnd = view();
+		ASSERT_TRUE(freeEnd.error.empty()) << freeEnd.error;
+		const Box cap = boxOf(freeEnd, wallColor);
+		ASSERT_FALSE(cap.empty());
+		ASSERT_NEAR(cap.maxX - cap.minX, 0.066F, 0.001F);
+		const float capCentre = (cap.minX + cap.maxX) * 0.5F;
+		const float halfWidth = (cap.maxX - cap.minX) * 0.5F;
+		const float pixel = 1.0F / pixelsPerMeter;
+
+		// The end's band: the west side's triangles all reach down the wall.
+		std::size_t endTriangles = 0;
+		int			turned = 0;
+		DrawnVertex apex{.color = {}, .x = 0.0F, .y = cap.minY};
+		for (const std::array<DrawnVertex, 3>& triangle : trianglesIn(freeEnd, origin, highlightColor)) {
+			const bool atTheEnd = std::all_of(triangle.begin(), triangle.end(), [&](const DrawnVertex& vertex) {
+				return vertex.y < cap.minY + halfWidth + 0.005F;
+			});
+			if (!atTheEnd) {
+				continue;
+			}
+			++endTriangles;
+			const double area = doubledArea(triangle);
+			EXPECT_GT(std::abs(area), 1.0e-7) << "a triangle with no area";
+			turned += area > 0.0 ? 1 : -1;
+			for (const DrawnVertex& vertex : triangle) {
+				EXPECT_GE(vertex.x, cap.minX - 1.0e-4F);
+				EXPECT_LE(vertex.x, cap.maxX + 1.0e-4F);
+				EXPECT_GE(vertex.y, cap.minY - 1.0e-4F);
+				if (vertex.y > apex.y) {
+					apex = vertex;
+				}
+			}
+		}
+		ASSERT_GT(endTriangles, 0U);
+		EXPECT_EQ(static_cast<std::size_t>(std::abs(turned)), endTriangles) << "a triangle is turned over";
+		EXPECT_NEAR(apex.x, capCentre, 0.0015F);
+		EXPECT_NEAR(apex.y - cap.minY, halfWidth, 0.0015F);
+		EXPECT_NEAR(apex.color.a, highlightColor.a * (1.0F - (halfWidth - pixel * 0.5F) / pixel), 0.04F);
+
+		world = construction::ConstructionWorld();
+		wall({0, 0}, {3000, 0}, "Light");
+		wall({0, 0}, {0, 3000}, "Light");
+		const worldview::WallView joined = view();
+		ASSERT_TRUE(joined.error.empty()) << joined.error;
+		const Box joinedCap = boxOf(joined, wallColor);
+		ASSERT_FALSE(joinedCap.empty());
+		// On the diagonal in from the lit north-west corner: the line the band is whole up to, half a pixel in, and
+		// its inner line a pixel further, clear.
+		bool wholeOnTheDiagonal = false;
+		bool innerOnTheDiagonal = false;
+		for (const std::array<DrawnVertex, 3>& triangle : trianglesIn(joined, origin, highlightColor)) {
+			EXPECT_GT(std::abs(doubledArea(triangle)), 1.0e-7) << "a triangle with no area";
+			for (const DrawnVertex& vertex : triangle) {
+				const float inX = vertex.x - joinedCap.minX;
+				const float inY = vertex.y - joinedCap.minY;
+				wholeOnTheDiagonal =
+					wholeOnTheDiagonal || (std::abs(inX - pixel * 0.5F) < 0.0015F && std::abs(inY - pixel * 0.5F) < 0.0015F &&
+										   std::abs(vertex.color.a - highlightColor.a) < 0.02F);
+				innerOnTheDiagonal = innerOnTheDiagonal || (std::abs(inX - pixel * 1.5F) < 0.0015F &&
+															std::abs(inY - pixel * 1.5F) < 0.0015F && vertex.color.a < 0.02F);
+			}
+		}
+		EXPECT_TRUE(wholeOnTheDiagonal);
+		EXPECT_TRUE(innerOnTheDiagonal);
+	}
+
+	struct GlFixture {
+		GLFWwindow* window = nullptr;
+		bool		ok = false;
+		std::string failure;
+
+		GlFixture() {
+			failure = worldsim::test::startGlfw();
+			if (!failure.empty()) {
+				return;
+			}
+			window = worldsim::test::createHiddenWindow(64, "wall-edges-test", failure);
+			if (window == nullptr) {
+				return;
+			}
+			glfwMakeContextCurrent(window);
+			std::unique_ptr<cedar::backend::gl::GLBackend> backend = cedar::backend::gl::GLBackend::create();
+			if (backend == nullptr) {
+				failure = "GLBackend::create failed";
+				glfwDestroyWindow(window);
+				window = nullptr;
+				return;
+			}
+			cedar::Primitives::init(std::move(backend), base_shader::source());
+			ok = true;
+		}
+
+		~GlFixture() {
+			if (ok) {
+				cedar::Primitives::shutdown();
+			}
+			if (window != nullptr) {
+				glfwDestroyWindow(window);
+			}
+		}
+
+		GlFixture(const GlFixture&) = delete;
+		GlFixture& operator=(const GlFixture&) = delete;
+	};
+
+	// Section 7.9 on the screen: a wall drawn as the game draws it (its view's meshes, instanced) at the density its view
+	// was built for has no stepped edge at any angle. The ground is the only blue thing, so a pixel's blue is how much
+	// of the ground shows. Along the wall's south side the silhouette stroke runs on the face's base edge: crossing it,
+	// the ground gives way without a step back, through at least one part-covered pixel and no more than a pixel's ramp
+	// has room for, and where it is half covered lies on a straight line half a pixel outside the base edge, to within
+	// 0.15 of a pixel (a hard edge's crossings sit on whole pixels, up to half a pixel off the line). Along
+	// the north side the top stroke lies under the silhouette, so the ground's share is not linear in the distance and
+	// only the steps are checked. No pixel anywhere is outside the range of the colours drawn: nothing haloes.
+	TEST_F(WallViewTest, DiagonalEdgesAreSmoothOnTheScreen) {
+		GlFixture gl;
+		SKIP_OR_FAIL_WITHOUT_GL(gl);
+
+		static constexpr int	kSize = 144;
+		const cedar::Color ground{0.2F, 0.5F, 1.0F, 1.0F};
+		wallColor = {0.8F, 0.5F, 0.0F, 1.0F};
+		config.outlineColor = {0.1F, 0.05F, 0.0F, 1.0F};
+		config.outlineTopColor = {0.2F, 0.1F, 0.0F, 0.8F};
+		config.walls.highlightLighten = 0.0F;
+		const double density = static_cast<double>(pixelsPerMeter);
+		const double liftMeters = static_cast<double>(worldview::wallLiftFor(worldview::WallLook::ShortWalls, config)) *
+								  static_cast<double>(assets::ConstructionRegistry::Get().constraints().wallHeightMeters);
+
+		for (const int degrees : {27, 45, 63}) {
+			const double	 radians = degrees * std::numbers::pi / 180.0;
+			const glm::dvec2 along{std::cos(radians), std::sin(radians)};
+			const glm::dvec2 south{-along.y, along.x};
+			const Vec2i64	 end{std::llround(1500.0 * along.x), std::llround(1500.0 * along.y)};
+			world = construction::ConstructionWorld();
+			wall({-end.x, -end.y}, end);
+			const worldview::WallView wallView = view();
+			ASSERT_TRUE(wallView.error.empty()) << wallView.error;
+
+			cedar::RenderTarget target = cedar::RenderTarget::create(kSize, kSize);
+			ASSERT_TRUE(target.isValid());
+			target.begin();
+			cedar::Primitives::setCoordinateSystem(nullptr);
+			cedar::Primitives::setViewport(kSize, kSize);
+			cedar::Primitives::clear(ground);
+			cedar::Primitives::beginFrame();
+			const glm::dvec2						cameraAt{0.0, -liftMeters * 0.5};
+			const cedar::Primitives::WorldCamera camera{
+				.position = {static_cast<float>(cameraAt.x), static_cast<float>(cameraAt.y)}, .zoom = 1.0F, .pixelsPerMeter = pixelsPerMeter
+			};
+			const cedar::InstanceData instance(
+				{static_cast<float>(origin.x) * kMillimetre, static_cast<float>(origin.y) * kMillimetre},
+				0.0F,
+				1.0F,
+				cedar::Color{1.0F, 1.0F, 1.0F, 1.0F}
+			);
+			std::vector<cedar::InstancedMeshHandle> handles;
+			cedar::Color						   least = ground;
+			cedar::Color						   most = ground;
+			for (const worldview::WallViewChunk& chunk : wallView.chunks) {
+				handles.push_back(cedar::Primitives::uploadInstancedMesh(chunk.mesh, 1));
+				ASSERT_TRUE(handles.back().isValid());
+				cedar::Primitives::drawInstanced(handles.back(), &instance, 1, camera);
+				for (const cedar::Color& color : chunk.mesh.colors) {
+					least = {std::min(least.r, color.r), std::min(least.g, color.g), std::min(least.b, color.b), 1.0F};
+					most = {std::max(most.r, color.r), std::max(most.g, color.g), std::max(most.b, color.b), 1.0F};
+				}
+			}
+			cedar::Primitives::endFrame();
+			std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kSize) * kSize * 4);
+			target.readPixels(pixels);
+			target.end();
+			handles.clear();
+
+			// A pixel's channel, 0 to 1, the row counted from the top.
+			const auto channelAt = [&pixels](int column, int row, std::size_t channel) {
+				return static_cast<double>(
+						   pixels[(static_cast<std::size_t>(kSize - 1 - row) * kSize + static_cast<std::size_t>(column)) * 4 + channel]
+					   ) /
+					   255.0;
+			};
+			static constexpr double kStep = 2.5 / 255.0;
+			bool					haloed = false;
+			for (int row = 0; row < kSize; ++row) {
+				for (int column = 0; column < kSize; ++column) {
+					const std::array<double, 3> pixel{channelAt(column, row, 0), channelAt(column, row, 1), channelAt(column, row, 2)};
+					haloed = haloed || pixel[0] < static_cast<double>(least.r) - kStep || pixel[0] > static_cast<double>(most.r) + kStep ||
+							 pixel[1] < static_cast<double>(least.g) - kStep || pixel[1] > static_cast<double>(most.g) + kStep ||
+							 pixel[2] < static_cast<double>(least.b) - kStep || pixel[2] > static_cast<double>(most.b) + kStep;
+				}
+			}
+			EXPECT_FALSE(haloed) << degrees << ": a pixel outside the colours drawn";
+
+			// A side of the wall: a point on its edge in pixels, and the way out from it. The scan runs along the axis
+			// the way out leans to more, one line of pixels for each step along the other.
+			const auto toPixels = [&](glm::dvec2 meters) {
+				return (meters - cameraAt) * density + glm::dvec2{kSize * 0.5, kSize * 0.5};
+			};
+			struct Side {
+				glm::dvec2 onEdge;
+				glm::dvec2 outward;
+				bool	   linear = false;
+			};
+			const std::array<Side, 2> sides{
+				Side{.onEdge = toPixels(south * 0.1), .outward = south, .linear = true},
+				Side{.onEdge = toPixels(south * -0.06 + glm::dvec2{0.0, -liftMeters}), .outward = -south, .linear = false},
+			};
+			for (const Side& side : sides) {
+				const bool alongColumns = std::abs(side.outward.x) >= std::abs(side.outward.y);
+				const auto scanPart = [alongColumns](glm::dvec2 vector) {
+					return alongColumns ? vector.x : vector.y;
+				};
+				const auto linePart = [alongColumns](glm::dvec2 vector) {
+					return alongColumns ? vector.y : vector.x;
+				};
+				const double outwardStep = scanPart(side.outward) > 0.0 ? 1.0 : -1.0;
+				// The ground is half covered half a pixel out from the edge, where the stroke's own edge is.
+				const glm::dvec2					   onHalf = side.onEdge + side.outward * 0.5;
+				const double						   firstLine = linePart(onHalf - along * density);
+				const double						   lastLine = linePart(onHalf + along * density);
+				std::vector<std::pair<double, double>> crossings;
+				for (int line = static_cast<int>(std::ceil(std::min(firstLine, lastLine)));
+					 line <= static_cast<int>(std::floor(std::max(firstLine, lastLine)));
+					 ++line) {
+					// Where this line of pixel centres meets the half-covered line.
+					const double lineAt = static_cast<double>(line) + 0.5;
+					const double expected =
+						scanPart(onHalf) - (lineAt - linePart(onHalf)) * linePart(side.outward) / scanPart(side.outward);
+					std::array<double, 10> share{};
+					const int			   inmost = static_cast<int>(std::floor(expected - 0.5)) - static_cast<int>(outwardStep) * 4;
+					for (std::size_t sample = 0; sample < share.size(); ++sample) {
+						const int at = inmost + static_cast<int>(outwardStep) * static_cast<int>(sample);
+						share[sample] = alongColumns ? channelAt(at, line, 2) : channelAt(line, at, 2);
+					}
+					EXPECT_LT(share.front(), 0.02) << degrees << " line " << line;
+					EXPECT_GT(share.back(), 0.98) << degrees << " line " << line;
+					int	   partCovered = 0;
+					double crossing = -1.0;
+					for (std::size_t sample = 0; sample + 1 < share.size(); ++sample) {
+						EXPECT_GE(share[sample + 1], share[sample] - kStep) << degrees << " line " << line << ": the ground steps back";
+						partCovered += share[sample] > 0.02 && share[sample] < 0.98 ? 1 : 0;
+						if (share[sample] < 0.5 && share[sample + 1] >= 0.5) {
+							const double between = (0.5 - share[sample]) / (share[sample + 1] - share[sample]);
+							crossing = static_cast<double>(inmost) + 0.5 + outwardStep * (static_cast<double>(sample) + between);
+						}
+					}
+					// The ramp is a pixel square to the edge, so at most 1.42 along the scan: one to three pixel centres.
+					EXPECT_GE(partCovered, 1) << degrees << " line " << line << ": a hard step";
+					EXPECT_LE(partCovered, 3) << degrees << " line " << line;
+					ASSERT_GE(crossing, 0.0) << degrees << " line " << line;
+					if (side.linear) {
+						EXPECT_NEAR(crossing, expected, 0.2) << degrees << " line " << line;
+						crossings.emplace_back(lineAt, crossing);
+					}
+				}
+				if (!side.linear) {
+					continue;
+				}
+				ASSERT_GE(crossings.size(), 10U) << degrees;
+				double meanLine = 0.0;
+				double meanCrossing = 0.0;
+				for (const auto& [lineAt, crossing] : crossings) {
+					meanLine += lineAt / static_cast<double>(crossings.size());
+					meanCrossing += crossing / static_cast<double>(crossings.size());
+				}
+				double covariance = 0.0;
+				double variance = 0.0;
+				for (const auto& [lineAt, crossing] : crossings) {
+					covariance += (lineAt - meanLine) * (crossing - meanCrossing);
+					variance += (lineAt - meanLine) * (lineAt - meanLine);
+				}
+				const double slope = covariance / variance;
+				double		 furthest = 0.0;
+				for (const auto& [lineAt, crossing] : crossings) {
+					furthest = std::max(furthest, std::abs(crossing - (meanCrossing + slope * (lineAt - meanLine))));
+				}
+				EXPECT_LT(furthest, 0.15) << degrees << ": the edge steps";
+			}
+		}
 	}
 
 } // namespace

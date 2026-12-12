@@ -35,7 +35,7 @@ A wall is drawn from its **footprint**: the union of a connected run of walls' b
 The **drawn outline** is the footprint's outline with the notches that openings add (see Doors and windows). From the drawn outline come three things.
 
 - The **base**, where the wall meets the ground: the drawn outline itself. It is the blueprint's width, the widest the wall ever is.
-- The **cap**, the wall's top: the drawn outline inset by `taper` on every side (see Joins for its corners), then lifted up the screen by `lift`. In the full-height views the cap keeps the footprint's unnotched shape, inset, and a notch is cut only into the faces and base between sill and head (see Doors and windows).
+- The **cap**, the wall's top: the drawn outline inset by `taper` along the wall's sides (see Joins for its corners), then lifted up the screen by `lift`. A wall tapers across its thickness and not along its length: where a wall ends in the open, the cap runs to the end, square. In the full-height views the cap keeps the footprint's unnotched shape, inset, and a notch is cut only into the faces and base between sill and head (see Doors and windows).
 - A **face** on each edge of the drawn outline: the quad, or at a dropped edge the triangle, between that edge on the base and what it maps to on the cap.
 
 `taper` is a fraction of the wall's own thickness, one config value: 0.2 per side, so the cap is 0.6 of the wall's thickness. A Standard wall is 0.20 m wide at the ground and 0.12 m across its cap. Light, Standard, and Heavy walls (0.15, 0.20, and 0.30 m) have tapers of 0.03, 0.04, and 0.06 m and caps of 0.09, 0.12, and 0.18 m.
@@ -101,9 +101,11 @@ A highlight line a quarter of the cap's width, the cap colour lightened by about
 
 No line is drawn across the footprint where a band meets a junction, and none along the mitre between two faces; the change of tone marks it.
 
+Every line and edge of a wall is smooth at any angle. A wall drawn on a diagonal has no stair steps along its outline, its cap, its faces, its highlight, or its doors and windows: the game is drawn from vectors and a wall reads that way.
+
 ## Small sizes
 
-No stroke draws thinner than one screen pixel. A wall face narrower than one screen pixel draws one screen pixel wide, as long as the cap beside it keeps at least two screen pixels of width. Where holding the faces at a pixel would leave the cap under two pixels, the faces are not drawn, and the wall is its cap, at the footprint's full width, and its outline; so at a far zoom a wall is its cap and its outline.
+No stroke draws thinner than one screen pixel. A wall face narrower than one screen pixel draws one screen pixel wide, as long as the cap beside it keeps at least one screen pixel of width, so a wall three pixels wide or more is drawn whole: every wall is at the default zoom, the thinnest included. A wall narrower than that loses its taper and nothing else: it stands straight, a box with its cap at the footprint's full width, raised as every wall's is, and a face under the cap on each side that looks toward the viewer. A wall keeps its height this way until that height is itself under one screen pixel, which is far out, where the thinnest wall is under a pixel wide; from there a wall is its cap and its outline.
 
 The notch at an opening is detail for close views. It draws only while its depth is at least two screen pixels. Farther out the drawn outline is the footprint's outline, straight across the opening, and the opening draws across the wall's whole thickness.
 
@@ -166,13 +168,13 @@ The cases a build shows clean, square to the screen and turned:
 5. An obtuse corner (135 degrees).
 6. A Light wall (0.15 m) meeting a Heavy one (0.30 m), in a straight run and at a corner.
 7. A door next to a corner, at the least distance an opening may sit from a junction.
-8. A free wall end, whose end edge is a face like any other.
+8. A free wall end: square, with no taper, its face standing straight under the cap's end where it looks toward the viewer.
 
 ## Blueprints
 
 A blueprint is a wireframe of the finished object: the edges the built thing will show in the current view, its height included, drawn as lines in the blueprint's line style, with no pattern, no highlight, and no tone. Every line of a wireframe, its height edges included, is the same line as its plan outline. A blueprint wall or door or window has no fill at all; a blueprint foundation is the one exception. A wall shows its progress by the solid rising inside its wireframe, but a slab is one step high and has nothing to rise, so a blueprint foundation keeps a fill under its wireframe in two layers: a faint base in the blueprint tint, and over it the floor colour, which deepens with build progress. That fill covers the floor alone: the step's face stays unfilled, and there are no joints.
 
-- **A blueprint wall** is the wireframe of the built wall in the current view: the cap's outline, and the outline of each face the built wall shows (its foot along the base, its top along the cap, and the lines between them at its ends), so in the short-wall view the short prism's edges and in the full-height views the full-height prism's. It shows exactly the edges the built wall would at that zoom: where the built wall is its cap alone (Small sizes), the blueprint is the cap's outline alone. It sorts with colonists, items, and trees as a built wall does.
+- **A blueprint wall** is the wireframe of the built wall in the current view: the cap's outline, and the outline of each face the built wall shows (its foot along the base, its top along the cap, and the lines between them at its ends), so in the short-wall view the short prism's edges and in the full-height views the full-height prism's. It shows exactly the edges the built wall would at that zoom: where the built wall is a box (Small sizes), the blueprint is the box's edges, and where it is its cap alone, the cap's outline alone. It sorts with colonists, items, and trees as a built wall does.
 - **A blueprint door or window** is the wireframe of the built opening on its wall, the built wall's or the blueprint's: its outline across the cap, the notch's edges where the notch draws, and its outline on each visible face between its sill and its head.
 - **A blueprint foundation** is the wireframe of the built slab over its progress fill: see Foundations.
 

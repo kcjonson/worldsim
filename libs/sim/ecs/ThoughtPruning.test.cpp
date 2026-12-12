@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace ecs::test {
@@ -136,10 +137,14 @@ namespace ecs::test {
 		RecordBuilder builder;
 		builder.add(0, 0, 0.0);
 		// Run A: type 0, feeling 1, from day 1 to day 3, its middle thought a stack of 3 that ended on day 4.
+		// Its first two given with mood causes, its last with none: the merge keeps the newest cause given.
+		builder.thoughts.causeNames = {"Hunger", "Bottled up"};
 		const ThoughtId runAFirst = builder.add(0, 1, 1.0 * kDay).id;
+		builder.thoughts.record.back().moodCause = 0;
 		Thought&		stack = builder.add(0, 1, 2.0 * kDay, ThoughtImportance::Trivial, MoodEffect::timed(-2.0F, 48.0F));
 		stack.count = 3;
 		stack.endedAt = 4.0 * kDay;
+		stack.moodCause = 1;
 		const Thought	runALast = builder.add(0, 1, 3.0 * kDay);
 		// Run B: type 0, feeling 2, from day 5.
 		const ThoughtId runBFirst = builder.add(0, 2, 5.0 * kDay).id;
@@ -159,6 +164,7 @@ namespace ecs::test {
 		EXPECT_EQ(merged.lastRepeatedAt, runALast.lastRepeatedAt);
 		EXPECT_EQ(merged.lastRepeatedClock, runALast.lastRepeatedClock);
 		EXPECT_EQ(merged.endedAt, 4.0 * kDay) << "the latest end among its thoughts";
+		EXPECT_EQ(merged.moodCause, std::optional<uint32_t>(1U)) << "the newest cause given, a later thought without one leaving it";
 		EXPECT_FALSE(findThought(wholeRun, runBFirst)->merged) << "the newer run is not needed";
 
 		Thoughts partly = builder.thoughts;

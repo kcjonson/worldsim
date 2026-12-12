@@ -543,6 +543,20 @@ namespace assets::entry_loading {
 					" picks the best; a low-mood behavior's target is a weighted draw (pick=\"weighted\")"
 				);
 			}
+			// `{target}` reads the target's name, which a drawn place does not have.
+			if (lowMood.target && lowMood.target->handle.valid() && behavior.label.find(kLowMoodLabelPlaceholders[0]) != std::string::npos) {
+				const QueryEntry& query = library.queries[lowMood.target->handle.index];
+				const auto		  place = std::ranges::find_if(query.from, [](const FromRow& from) {
+					   return from.source == CandidateSource::PlaceHere || from.source == CandidateSource::PlaceAround ||
+							  from.source == CandidateSource::PlaceGrid;
+				   });
+				if (place != query.from.end()) {
+					fail(
+						behavior.file + ": " + entryLabel("behavior", behavior.id) + " label names {target}, and its <target> query " +
+						inQuotes(lowMood.target->written) + " " + rowLabel(place->row, "from") + " draws places, which have no name"
+					);
+				}
+			}
 			if (!lowMood.target && uses(lowMood.effect.handle)) {
 				fail(label + " <effect> chain " + inQuotes(lowMood.effect.written) + " uses target, and the behavior has no <target> to draw one");
 			}
@@ -698,6 +712,9 @@ namespace assets {
 			const std::string label = behavior.file + ": " + entryLabel("behavior", behavior.id) + " <lowMood> ";
 			if (!behavior.lowMood->reliefThought.empty() && !names.isThought(behavior.lowMood->reliefThought)) {
 				errors.push_back(label + "<relief> thought " + inQuotes(behavior.lowMood->reliefThought) + " names no thought type");
+			}
+			if (!names.isThought(behavior.lowMood->announce)) {
+				errors.push_back(label + "announce " + inQuotes(behavior.lowMood->announce) + " names no thought type");
 			}
 			const std::vector<AffinityShift>& shifts = behavior.lowMood->affinities;
 			for (std::size_t row = 0; row < shifts.size(); ++row) {

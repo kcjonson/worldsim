@@ -288,6 +288,9 @@ namespace ecs {
 		/// Check if action is complete
 		[[nodiscard]] bool isComplete() const { return state == ActionState::Complete; }
 
+		/// The creature is asleep while the action he is doing is an asleep one (a sleep); doing nothing, he is awake.
+		[[nodiscard]] bool asleep() const { return values != nullptr && values->asleep; }
+
 		/// Get progress as 0.0 - 1.0
 		[[nodiscard]] float progress() const {
 			if (duration <= 0.0F) {

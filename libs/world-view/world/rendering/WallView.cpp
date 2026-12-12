@@ -14,9 +14,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <map>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -71,6 +73,10 @@ namespace worldview {
 			return {std::min(color.r * tone, 1.0F), std::min(color.g * tone, 1.0F), std::min(color.b * tone, 1.0F), color.a};
 		}
 
+		bool sameColor(const cedar::Color& first, const cedar::Color& second) {
+			return first.r == second.r && first.g == second.g && first.b == second.b && first.a == second.a;
+		}
+
 		/// Fills rings together by the nonzero rule.
 		void appendFill(std::span<const std::vector<glm::vec2>> rings, cedar::Color color, WorkMesh& out) {
 			std::vector<cedar::VectorPath> contours;
@@ -89,12 +95,10 @@ namespace worldview {
 			}
 		}
 
-		void appendStroke(const std::vector<glm::vec2>& ring, cedar::Color color, float width, WorkMesh& out) {
-			if (ring.size() < 2 || width <= 0.0F) {
-				return;
-			}
+		/// A closed stroke with both its edges feathered (section 7.9).
+		void appendStroke(const std::vector<glm::vec2>& ring, cedar::Color color, float width, float feather, WorkMesh& out) {
 			cedar::TessellatedMesh mesh;
-			assets::appendClosedStroke(ring, color, width, mesh);
+			assets::appendFeatheredClosedStroke(ring, color, width, feather, mesh);
 			out.append(mesh, color);
 		}
 
@@ -126,7 +130,7 @@ namespace worldview {
 
 		struct FaceDraw {
 			double						   southMm = 0.0; // the base edge's largest plan y: southern faces paint later
-			std::vector<std::vector<glm::vec2>> rings;	   // on the screen
+			std::vector<std::vector<geometry::RaisedPoint>> rings;		   // on the ground, each point with how far up it is
 			cedar::Color			   color;
 		};
 
@@ -146,14 +150,20 @@ namespace worldview {
 				const double						heightFraction = static_cast<double>(wallRegion.heightSteps) / static_cast<double>(build.fullHeightSteps);
 				liftMeters = static_cast<double>(build.wallLift) * static_cast<double>(build.wallHeightMeters) * heightFraction;
 
-				// Section 7.5: a wall too thin for two held faces and the least cap is its cap alone.
-				const double			  density = static_cast<double>(build.pixelsPerMeter);
-				const double			  faceMinimum = static_cast<double>(build.config.walls.faceMinimumPixels) / density;
-				const double			  capMinimum = static_cast<double>(build.config.walls.capMinimumPixels) / density;
+				// Section 7.5's ranges are decided on whole millimetres against the pixel keys, so a wall exactly at a limit
+				// is on its upper side whatever the density's bits: a prism at the prism's least width, straight faces at a
+				// lift of a face's least width.
+				const double density = static_cast<double>(build.pixelsPerMeter);
+				const auto	 atLeastPixels = [density](std::int64_t millimetres, double pixels) {
+					  return static_cast<double>(millimetres) * density >= pixels * 1000.0;
+				};
+				const double			  facePixels = static_cast<double>(build.config.walls.faceMinimumPixels);
+				const double			  prismPixels = 2.0 * facePixels + static_cast<double>(build.config.walls.capMinimumPixels);
+				const double			  faceMinimum = facePixels / density;
+				straightFacesShow = atLeastPixels(std::llround(liftMeters * 1000.0), facePixels);
 				std::vector<std::int64_t> taperMm(shape.segments.size(), 0);
 				for (std::size_t segment = 0; segment < shape.segments.size(); ++segment) {
-					const double thickness = 2.0 * static_cast<double>(shape.geometrySegments[segment].halfThicknessMm) * 0.001;
-					if (thickness >= 2.0 * faceMinimum + capMinimum) {
+					if (atLeastPixels(2 * shape.geometrySegments[segment].halfThicknessMm, prismPixels)) {
 						taperMm[segment] = std::llround(static_cast<double>(shape.taperMm[segment]) * heightFraction);
 					}
 				}
@@ -180,6 +190,7 @@ namespace worldview {
 					}
 				}
 				strokeMinimumMeters = static_cast<double>(build.config.walls.strokeMinimumPixels) / density;
+				featherMeters = 1.0 / density;
 				prism = geometry::insetOutline(points, insetsMm);
 				if (!prism.simple) {
 					return false;
@@ -209,14 +220,17 @@ namespace worldview {
 				return taper;
 			}
 
-			/// A plan point on edge `edge`'s face, raised by the fraction of the inset it lies in from the base edge.
-			[[nodiscard]] glm::vec2 facePoint(Vec2i64 point, const geometry::InsetLoop& loop, std::size_t edge, double insetMm) const {
+			/// How far up edge `edge`'s face a plan point on it is: the fraction of the inset it lies in from the base edge.
+			[[nodiscard]] static double faceRaise(Vec2i64 point, const geometry::InsetLoop& loop, std::size_t edge, double insetMm) {
 				const Vec2i64	 from = loop.base[edge];
 				const Vec2i64	 to = loop.base[(edge + 1) % loop.base.size()];
 				const glm::dvec2 normal = outwardNormal(from, to);
 				const double	 inward = -glm::dot(toDouble(point) - toDouble(from), normal);
-				const double	 fraction = std::clamp(inward / insetMm, 0.0, 1.0);
-				return onScreen(toDouble(point), build.shape.origin, liftMeters * fraction);
+				return std::clamp(inward / insetMm, 0.0, 1.0);
+			}
+
+			[[nodiscard]] glm::vec2 raised(const geometry::RaisedPoint& point) const {
+				return onScreen(toDouble(point.point), build.shape.origin, liftMeters * point.raise);
 			}
 
 			void drawFaces() {
@@ -224,13 +238,14 @@ namespace worldview {
 				for (std::size_t loopIndex = 0; loopIndex < prism.loops.size(); ++loopIndex) {
 					const geometry::InsetLoop& loop = prism.loops[loopIndex];
 					for (std::size_t edge = 0; edge < loop.base.size(); ++edge) {
-						const auto insetMm = static_cast<double>(insetsMm[loopIndex][edge]);
-						if (insetMm <= 0.0) {
-							continue;
-						}
+						const auto		 insetMm = static_cast<double>(insetsMm[loopIndex][edge]);
+						const bool		 straight = insetMm <= 0.0;
 						const Vec2i64	 from = loop.base[edge];
 						const Vec2i64	 to = loop.base[(edge + 1) % loop.base.size()];
 						const glm::dvec2 normal = outwardNormal(from, to);
+						if (straight && (loops[loopIndex][edge].kind != geometry::RegionEdgeKind::Wall || !straightFacesShow)) {
+							continue;
+						}
 						if (insetMm * 0.001 + liftMeters * normal.y <= kNoWidthMeters) {
 							continue;
 						}
@@ -238,12 +253,17 @@ namespace worldview {
 						face.southMm = static_cast<double>(std::max(from.y, to.y));
 						const float tone = assets::faceTone({static_cast<float>(normal.x), static_cast<float>(normal.y)}, build.config);
 						face.color = toned(build.segmentColors[loops[loopIndex][edge].index], tone);
-						for (const geometry::Ring& ring : prism.faces[loopIndex][edge]) {
-							std::vector<glm::vec2> screen;
-							for (const Vec2i64 point : ring) {
-								screen.push_back(facePoint(point, loop, edge, insetMm));
+						if (straight) {
+							// A face with no inset has no ground of its own: it stands on its edge's line (section 5.4).
+							face.rings = prism.upright[loopIndex][edge];
+						} else {
+							for (const geometry::Ring& ring : prism.faces[loopIndex][edge]) {
+								std::vector<geometry::RaisedPoint> points;
+								for (const Vec2i64 point : ring) {
+									points.push_back({.point = point, .raise = faceRaise(point, loop, edge, insetMm)});
+								}
+								face.rings.push_back(std::move(points));
 							}
-							face.rings.push_back(std::move(screen));
 						}
 						if (!face.rings.empty()) {
 							faces.push_back(std::move(face));
@@ -251,11 +271,102 @@ namespace worldview {
 					}
 				}
 				std::stable_sort(faces.begin(), faces.end(), [](const FaceDraw& first, const FaceDraw& second) { return first.southMm < second.southMm; });
-				for (const FaceDraw& face : faces) {
-					for (const std::vector<glm::vec2>& ring : face.rings) {
-						appendFill(std::span<const std::vector<glm::vec2>>(&ring, 1), face.color, out);
-						visibleFaces.push_back(ring);
+
+				// Section 7.9: where two faces share an edge, the one painted later ramps out over the other. An edge is
+				// named by its two ends on the ground and how far up each is, which both its faces hold alike.
+				struct SeamSide {
+					std::size_t face = 0;
+					std::size_t ring = 0;
+					std::size_t edge = 0;
+				};
+				using SeamKey = std::array<std::int64_t, 6>;
+				static constexpr double kRaiseSteps = 4096.0;
+				const auto				keyOf = [](const geometry::RaisedPoint& from, const geometry::RaisedPoint& to) {
+					 return SeamKey{
+						 from.point.x,
+						 from.point.y,
+						 std::llround(from.raise * kRaiseSteps),
+						 to.point.x,
+						 to.point.y,
+						 std::llround(to.raise * kRaiseSteps)
+					 };
+				};
+				std::map<SeamKey, SeamSide> sides;
+				for (std::size_t face = 0; face < faces.size(); ++face) {
+					for (std::size_t ring = 0; ring < faces[face].rings.size(); ++ring) {
+						const std::vector<geometry::RaisedPoint>& points = faces[face].rings[ring];
+						for (std::size_t edge = 0; edge < points.size(); ++edge) {
+							sides.emplace(keyOf(points[edge], points[(edge + 1) % points.size()]), SeamSide{face, ring, edge});
+						}
 					}
+				}
+				for (std::size_t face = 0; face < faces.size(); ++face) {
+					for (const std::vector<geometry::RaisedPoint>& points : faces[face].rings) {
+						std::vector<glm::vec2> ring;
+						for (const geometry::RaisedPoint& point : points) {
+							ring.push_back(raised(point));
+						}
+						appendFill(std::span<const std::vector<glm::vec2>>(&ring, 1), faces[face].color, out);
+						visibleFaces.push_back(std::move(ring));
+					}
+					for (const std::vector<geometry::RaisedPoint>& points : faces[face].rings) {
+						for (std::size_t edge = 0; edge < points.size(); ++edge) {
+							const geometry::RaisedPoint& from = points[edge];
+							const geometry::RaisedPoint& to = points[(edge + 1) % points.size()];
+							const auto					 other = sides.find(keyOf(to, from));
+							if (other == sides.end() || other->second.face >= face ||
+								sameColor(faces[other->second.face].color, faces[face].color)) {
+								continue;
+							}
+							// The other face's ring runs the edge the other way: its point before the edge is beside
+							// `to`, its point after beside `from`.
+							const std::vector<geometry::RaisedPoint>& neighbour = faces[other->second.face].rings[other->second.ring];
+							const std::size_t						  count = neighbour.size();
+							appendSeamRamp(
+								{raised(from), raised(to)},
+								raised(neighbour[(other->second.edge + 2) % count]),
+								raised(neighbour[(other->second.edge + count - 1) % count]),
+								faces[face].color
+							);
+						}
+					}
+				}
+			}
+
+			/// A ramp a feather wide from `seam` at `color` out to nothing over the face beside it, whose ring leaves the
+			/// seam's two ends toward `besideFrom` and `besideTo`: the ramp's ends run along those edges, so it stays on
+			/// that face.
+			void appendSeamRamp(const std::array<glm::vec2, 2>& seam, glm::vec2 besideFrom, glm::vec2 besideTo, cedar::Color color) {
+				const glm::dvec2 from = seam[0];
+				const glm::dvec2 to = seam[1];
+				const double	 length = glm::length(to - from);
+				if (length <= kNoWidthMeters) {
+					return;
+				}
+				const glm::dvec2 along = (to - from) / length;
+				const auto		 reach = [&](glm::dvec2 at, glm::dvec2 beside) -> std::optional<glm::dvec2> {
+					  const glm::dvec2 toward = beside - at;
+					  const double	   room = glm::length(toward);
+					  if (room <= kNoWidthMeters) {
+						  return std::nullopt;
+					  }
+					  const double sine = std::abs(toward.x * along.y - toward.y * along.x) / room;
+					  const double distance =
+						  featherMeters * std::min(static_cast<double>(assets::kFeatherMitreLimit), 1.0 / std::max(sine, 1.0e-9));
+					  return at + toward * (std::min(distance, room) / room);
+				};
+				const std::optional<glm::dvec2> farFrom = reach(from, besideFrom);
+				const std::optional<glm::dvec2> farTo = reach(to, besideTo);
+				if (!farFrom.has_value() || !farTo.has_value() || glm::dot(*farTo - *farFrom, along) <= 0.0) {
+					return;
+				}
+				const cedar::Color clear{color.r, color.g, color.b, 0.0F};
+				const std::uint32_t		first = out.add(seam[0], color);
+				out.add(seam[1], color);
+				out.add(glm::vec2(*farTo), clear);
+				out.add(glm::vec2(*farFrom), clear);
+				for (const std::uint32_t offset : {0U, 1U, 2U, 0U, 2U, 3U}) {
+					out.indices.push_back(first + offset);
 				}
 			}
 
@@ -291,9 +402,14 @@ namespace worldview {
 							standing.push_back(edge);
 						}
 					}
+					// The cap's width beside an edge: its wall's thickness less twice the edge's inset. A free end has no
+					// inset of its own (section 5.3) and the cap behind it is as wide as along the wall, so it takes its
+					// wall's inset and its band lies as far in as the bands on the wall's sides.
 					const auto capWidthMm = [&](std::size_t edge) {
-						const std::size_t segment = loops[loopIndex][edge].index;
-						return 2.0 * static_cast<double>(build.shape.geometrySegments[segment].halfThicknessMm) - 2.0 * static_cast<double>(insetsMm[loopIndex][edge]);
+						const std::size_t  segment = loops[loopIndex][edge].index;
+						const std::int64_t own = insetsMm[loopIndex][edge];
+						const std::int64_t inset = own > 0 ? own : segmentInsetMm[segment];
+						return 2.0 * static_cast<double>(build.shape.geometrySegments[segment].halfThicknessMm) - 2.0 * static_cast<double>(inset);
 					};
 					for (std::size_t place = 0; place < standing.size(); ++place) {
 						const std::size_t edge = standing[place];
@@ -332,20 +448,75 @@ namespace worldview {
 						const double centre = static_cast<double>(walls.highlightInsetFraction) * width;
 						const double nearOffset = std::max(centre - bandWidth / 2.0, 0.0);
 						const double farOffset = nearOffset + bandWidth;
-						const std::array<glm::dvec2, 4> band{end(nearOffset, previous, true), end(nearOffset, next, false), end(farOffset, next, false), end(farOffset, previous, true)};
-						geometry::Ring					bandRing;
-						for (const glm::dvec2 corner : band) {
-							bandRing.push_back({std::llround(corner.x), std::llround(corner.y)});
-						}
-						if (geometry::signedAreaSquareMeters(bandRing) < 0.0) {
-							std::reverse(bandRing.begin(), bandRing.end());
-						}
-						for (const geometry::RegionPolygon& piece : geometry::regionOfFills({{bandRing}, prism.cap}, {})) {
-							std::vector<std::vector<glm::vec2>> rings{lifted(piece.outer)};
-							for (const geometry::Ring& hole : piece.holes) {
-								rings.push_back(lifted(hole));
+						// Each of the band's two long edges is a ramp a feather wide (section 7.9), but for a near edge on
+						// the cap's own edge, which the top stroke draws. The band is the strips between its profile's
+						// lines, each clipped to the cap, so no ramp spills past a narrow one.
+						const assets::FeatherProfile profile = assets::featherProfile(
+							static_cast<float>(nearOffset),
+							static_cast<float>(farOffset),
+							static_cast<float>(featherMeters * 1000.0),
+							nearOffset > 0.0
+						);
+						const glm::dvec2 along = toDouble(loop.capTo[edge]) - toDouble(loop.capFrom[edge]);
+						const glm::dvec2 inward = glm::normalize(glm::dvec2{-along.y, along.x});
+						const glm::dvec2 edgeOnScreen = glm::dvec2(onScreen(toDouble(loop.capFrom[edge]), build.shape.origin, liftMeters));
+						// The band's strips, decided before any is drawn, so an edge's band is drawn whole or not at all.
+						std::vector<std::vector<glm::dvec2>> strips;
+						for (std::size_t line = 0; line + 1 < profile.count; ++line) {
+							const float				outerOffset = profile.lines[line].offset;
+							const float				innerOffset = profile.lines[line + 1].offset;
+							std::vector<glm::dvec2> strip{
+								end(outerOffset, previous, true),
+								end(outerOffset, next, false),
+								end(innerOffset, next, false),
+								end(innerOffset, previous, true)
+							   };
+							// A line the two ends' mitres cross before they reach it ends the band, at a join as at a free end
+							// (section 7.3): nothing lies past the outer line, and short of the inner one the strip stops at
+							// the mitres' meeting point, a triangle.
+							if (glm::dot(strip[1] - strip[0], along) <= 0.0) {
+								break;
 							}
-							appendFill(rings, color, out);
+							if (glm::dot(strip[2] - strip[3], along) < 0.0) {
+								const std::optional<glm::dvec2> apex = meet(strip[0], strip[3] - strip[0], strip[1], strip[2] - strip[1]);
+								if (!apex.has_value()) {
+									strips.clear();
+									break;
+								}
+								strip = {strip[0], strip[1], *apex};
+							}
+							strips.push_back(std::move(strip));
+						}
+						for (std::size_t line = 0; line < strips.size(); ++line) {
+							const assets::FeatherLine&	   outer = profile.lines[line];
+							const assets::FeatherLine&	   inner = profile.lines[line + 1];
+							const std::vector<glm::dvec2>& strip = strips[line];
+							geometry::Ring stripRing;
+							for (const glm::dvec2 corner : strip) {
+								stripRing.push_back({std::llround(corner.x), std::llround(corner.y)});
+							}
+							if (geometry::signedAreaSquareMeters(stripRing) < 0.0) {
+								std::reverse(stripRing.begin(), stripRing.end());
+							}
+							const std::size_t firstVertex = out.positions.size();
+							for (const geometry::RegionPolygon& piece : geometry::regionOfFills({{stripRing}, prism.cap}, {})) {
+								std::vector<std::vector<glm::vec2>> rings{lifted(piece.outer)};
+								for (const geometry::Ring& hole : piece.holes) {
+									rings.push_back(lifted(hole));
+								}
+								appendFill(rings, color, out);
+							}
+							// Coverage is linear across the strip, so each vertex takes it from how far in it lies.
+							for (std::size_t vertex = firstVertex; vertex < out.positions.size(); ++vertex) {
+								const double inMm = glm::dot(glm::dvec2(out.positions[vertex]) - edgeOnScreen, inward) * 1000.0;
+								const double across = std::clamp(
+									(inMm - static_cast<double>(outer.offset)) / static_cast<double>(inner.offset - outer.offset), 0.0, 1.0
+								);
+								out.colors[vertex].a = color.a * static_cast<float>(
+																	 static_cast<double>(outer.coverage) +
+																	 static_cast<double>(inner.coverage - outer.coverage) * across
+																 );
+							}
 						}
 					}
 				}
@@ -401,7 +572,9 @@ namespace worldview {
 			void drawStrokes() {
 				const assets::ViewConfig& config = build.config;
 				for (const std::vector<glm::vec2>& ring : capRings) {
-					appendStroke(ring, config.outlineTopColor, strokeWidth(config.outlineTopWidthMeters), out);
+					appendStroke(
+						ring, config.outlineTopColor, strokeWidth(config.outlineTopWidthMeters), static_cast<float>(featherMeters), out
+					);
 				}
 				const auto toMm = [](const std::vector<glm::vec2>& ring) {
 					geometry::Ring mm;
@@ -425,9 +598,21 @@ namespace worldview {
 					return metres;
 				};
 				for (const geometry::RegionPolygon& piece : geometry::unionOfFills(groups)) {
-					appendStroke(toMetres(piece.outer), config.outlineColor, strokeWidth(config.outlineWidthMeters), out);
+					appendStroke(
+						toMetres(piece.outer),
+						config.outlineColor,
+						strokeWidth(config.outlineWidthMeters),
+						static_cast<float>(featherMeters),
+						out
+					);
 					for (const geometry::Ring& hole : piece.holes) {
-						appendStroke(toMetres(hole), config.outlineColor, strokeWidth(config.outlineWidthMeters), out);
+						appendStroke(
+							toMetres(hole),
+							config.outlineColor,
+							strokeWidth(config.outlineWidthMeters),
+							static_cast<float>(featherMeters),
+							out
+						);
 					}
 				}
 			}
@@ -440,7 +625,9 @@ namespace worldview {
 			WorkMesh&							out;
 
 			double									 liftMeters = 0.0;
+			bool									 straightFacesShow = false; // the lift is a face's least width or more
 			double									 strokeMinimumMeters = 0.0;
+			double										   featherMeters = 0.0; // one pixel at the view's density (section 7.9)
 			std::vector<std::int64_t>				 segmentInsetMm;
 			std::vector<std::vector<geometry::RegionEdge>> loops;
 			std::vector<std::vector<std::int64_t>>	 insetsMm;
@@ -589,12 +776,19 @@ namespace worldview {
 		return look == WallLook::ShortWalls ? config.walls.shortLift : config.heightRatio;
 	}
 
+	float wallStrokeReachMeters(const assets::ViewConfig& config, float pixelsPerMeter) {
+		const float width =
+			std::max({config.outlineWidthMeters, config.outlineTopWidthMeters, config.walls.strokeMinimumPixels / pixelsPerMeter});
+		return assets::kFeatherMitreLimit * (width + 1.0F / pixelsPerMeter) * 0.5F;
+	}
+
 	WallView buildWallView(const WallBuild& build) {
 		WallView							view;
 		const construction::WallGraphShape& shape = build.shape;
 		if (!shape.accepted() || shape.footprint.empty()) {
 			return view;
 		}
+		assert(build.pixelsPerMeter > 0.0F && "a wall view is built at a level's density, and every level is over zero");
 
 		std::vector<std::size_t>   regionOf(shape.segments.size(), 0);
 		std::vector<std::uint32_t> rank(shape.segments.size(), 0);

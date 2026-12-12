@@ -2,6 +2,8 @@
 
 #include "world/rendering/ColorShades.h"
 
+#include <assets/StrokeBands.h>
+
 #include <glm/geometric.hpp>
 
 #include <algorithm>
@@ -30,7 +32,7 @@ namespace worldview {
 			}
 		}
 
-		// A butt-ended band centred on the line, as Primitives::drawLine draws one.
+		// A butt-ended band centred on the line, as Primitives::drawLine draws one, its two long edges feathered a pixel.
 		void appendLine(
 			cedar::Vec2		   start,
 			cedar::Vec2		   end,
@@ -39,13 +41,10 @@ namespace worldview {
 			cedar::Color		   color,
 			cedar::TessellatedMesh& mesh
 		) {
-			const cedar::Vec2 direction = end - start;
-			const float			   length = glm::length(direction);
-			if (length * pixelsPerMeter < kShortestLinePixels || widthMeters <= 0.0F) {
+			if (glm::length(end - start) * pixelsPerMeter < kShortestLinePixels) {
 				return;
 			}
-			const cedar::Vec2 offset = cedar::Vec2{-direction.y, direction.x} / length * (widthMeters * 0.5F);
-			appendQuad({start - offset, start + offset, end + offset, end - offset}, color, mesh);
+			assets::appendFeatheredLine(start, end, color, widthMeters, 1.0F / pixelsPerMeter, mesh);
 		}
 
 	} // namespace
@@ -69,26 +68,28 @@ namespace worldview {
 		const auto			   point = [&](float u, float v) -> cedar::Vec2 {
 			  return corner + along * u + across * v;
 		};
-		const auto quad = [&](float uFrom, float uTo, float vFrom, float vTo) -> std::array<cedar::Vec2, 4> {
-			return {point(uFrom, vFrom), point(uTo, vFrom), point(uTo, vTo), point(uFrom, vTo)};
-		};
 
 		const std::array<cedar::Vec2, 4> whole{args.footprint[0], args.footprint[1], args.footprint[2], args.footprint[3]};
 		const cedar::Color				  outline = withAlpha(darken(look.color, style.outlineDarken), style.outlineAlpha * look.alpha);
 		const float							  outlineWidthMeters = look.outlineWidthPixels * metersPerPixel;
 		const float							  detailLineWidthMeters = std::max(1.0F, look.outlineWidthPixels) * metersPerPixel;
 
+		// The leaf or frame is cut hard on the footprint, under the outline's centre: the outline's own ramps are the
+		// edge the eye sees (walls-with-height 7.9). It is appended after every part that ends on the footprint's edge.
 		appendQuad(whole, withAlpha(look.color, style.fillAlpha * look.alpha), mesh);
-		for (std::size_t index = 0; index < whole.size(); ++index) {
-			appendLine(whole[index], whole[(index + 1) % whole.size()], outlineWidthMeters, args.pixelsPerMeter, outline, mesh);
-		}
 
 		const float jamb = style.jambWidth;
 		if (look.kind == OpeningKind::Window) {
+			assets::appendFeatheredClosedStroke(whole, outline, outlineWidthMeters, metersPerPixel, mesh);
 			const float glassInset = style.glassInset;
-			appendQuad(
-				quad(jamb, 1.0F - jamb, glassInset, 1.0F - glassInset),
+			// The glass lies inside the frame on every side, so each of its edges is a ramp over the frame, and over the
+			// outline's inner ramp where the inset is under the outline's reach.
+			assets::appendFeatheredRectangle(
+				point(jamb, glassInset),
+				along * (1.0F - 2.0F * jamb),
+				across * (1.0F - 2.0F * glassInset),
 				cedar::Color{style.glassColor.r, style.glassColor.g, style.glassColor.b, style.glassColor.a * look.alpha},
+				metersPerPixel,
 				mesh
 			);
 			// About one mullion every mullionSpacingMeters of the window's width, so the panes hold at every zoom.
@@ -103,9 +104,13 @@ namespace worldview {
 		}
 
 		const cedar::Color jambColor = withAlpha(darken(look.color, style.jambDarken), style.jambAlpha * look.alpha);
-		appendQuad(quad(0.0F, jamb, 0.0F, 1.0F), jambColor, mesh);
-		appendQuad(quad(1.0F - jamb, 1.0F, 0.0F, 1.0F), jambColor, mesh);
+		// A jamb lies against the footprint's edge on three sides, where it is cut hard under the outline as the leaf
+		// is; only its edge over the leaf is a ramp. The seam's square ends lie under the outline too, so the outline
+		// is painted over all three.
+		assets::appendFeatheredSideBand(point(0.0F, 0.0F), across, along * jamb, jambColor, metersPerPixel, mesh);
+		assets::appendFeatheredSideBand(point(1.0F, 0.0F), across, along * -jamb, jambColor, metersPerPixel, mesh);
 		appendLine(point(0.5F, 0.0F), point(0.5F, 1.0F), detailLineWidthMeters, args.pixelsPerMeter, jambColor, mesh);
+		assets::appendFeatheredClosedStroke(whole, outline, outlineWidthMeters, metersPerPixel, mesh);
 	}
 
 } // namespace worldview

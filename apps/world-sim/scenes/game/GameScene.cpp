@@ -143,6 +143,8 @@ namespace {
 
 	constexpr const char* kSceneName = "game";
 	constexpr float		  kPixelsPerMeter = 8.0F;
+	/// How long a toast about a colonist stays, seconds: long enough to press it and go to him.
+	constexpr float kColonistToastSeconds = 8.0F;
 	// The registry prewarms, and reads non-drawing template data at, the default view's density.
 	static_assert(kPixelsPerMeter * world::kZoomLevels[world::kDefaultZoomIndex] == assets::kReferencePixelsPerMeter);
 
@@ -1545,6 +1547,9 @@ namespace {
 				}
 				toastNeedsAMoment(colonist);
 			});
+			ecsWorld->getSystem<ecs::MoodSystem>().setBandDropCallback([this](ecs::EntityID colonist, const assets::MoodBand& band) {
+				toastColonist(colonist, band.name, band.toast);
+			});
 
 			// The chains of the behavior library: the decision offers them and the runner runs them, over one query
 			// evaluator, which forgets a creature once it is destroyed.
@@ -1908,6 +1913,30 @@ namespace {
 			gameUI->pushNotification(
 				person != nullptr && !person->name.empty() ? person->name : "A colonist", assets::MoodConfig::Get().episodes().refusalText,
 				sitka::ToastSeverity::Info
+			);
+		}
+
+		/// Tells the player of a colonist under his name at mood's toast level; pressing it selects him and moves the camera
+		/// to him (mood.md, Toasts and alerts).
+		void toastColonist(ecs::EntityID colonist, const std::string& message, assets::ToastLevel level) {
+			if (level == assets::ToastLevel::None) {
+				return;
+			}
+			const auto* person = ecsWorld->getComponent<ecs::Colonist>(colonist);
+			gameUI->pushNotification(
+				person != nullptr && !person->name.empty() ? person->name : "A colonist",
+				message,
+				level == assets::ToastLevel::Crit ? sitka::ToastSeverity::Critical : sitka::ToastSeverity::Warning,
+				kColonistToastSeconds,
+				[this, colonist]() {
+					if (!ecsWorld->isAlive(colonist)) {
+						return;
+					}
+					m_selectionSystem->selectColonist(colonist);
+					if (const auto* position = ecsWorld->getComponent<ecs::Position>(colonist)) {
+						m_camera->setPosition({position->value.x, position->value.y});
+					}
+				}
 			);
 		}
 
