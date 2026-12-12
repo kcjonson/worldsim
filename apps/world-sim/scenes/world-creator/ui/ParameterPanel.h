@@ -66,7 +66,7 @@ class ParameterPanel {
 	);
 
 	// Show the spin, tilt and year the planet ends at after tides, under the starting values set.
-	void showActualOrbit(const worldgen::PlanetOrbit& orbit);
+	void showActualSpin(const worldgen::SettledSpin& spin);
 
 	// Sync the resolution select (value is the subdivision as a string,
 	// e.g. "256"); syncValues does not cover it

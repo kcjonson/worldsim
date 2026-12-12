@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <vector>
 
 namespace worldgen {
 
@@ -52,10 +54,6 @@ double solveKepler(double meanAnomaly, double eccentricity) {
     return eccentricAnomaly;
 }
 
-double spinSign(const PlanetOrbit& orbit) {
-    return orbit.axialTiltDegrees <= 90.0 ? 1.0 : -1.0;
-}
-
 double orbitCyclesAt(const PlanetOrbit& orbit, PlanetTime time) {
     return time.startOrbitFraction + time.secondsSinceStart / orbit.orbitalPeriodSeconds;
 }
@@ -91,7 +89,7 @@ SunGeometry sunGeometryAt(const PlanetOrbit& orbit, double orbitCycles) {
     geometry.noonLongitude = wrap(orbit.noonLongitudeAtPerihelionRadians + sunRightAscension
                                   - rightAscension(cosTilt, orbit.seasonAngleAtPerihelionRadians)
                                   - kTwoPi * frac(rotationCycles));
-    const double meanRightAscension = spinSign(orbit) * (kTwoPi * geometry.orbitFraction + orbit.seasonAngleAtPerihelionRadians);
+    const double meanRightAscension = spinSignForTilt(orbit.axialTiltDegrees) * (kTwoPi * geometry.orbitFraction + orbit.seasonAngleAtPerihelionRadians);
     geometry.equationOfTime = wrap(meanRightAscension - sunRightAscension);
     geometry.sinThreshold = -orbit.starRadiusMeters / (geometry.distanceRatio * orbit.semiMajorAxisMeters);
     return geometry;
@@ -110,11 +108,16 @@ double arcAverage(double sunHeight, double sunSwing, double centre, double halfW
     if (halfWidth == 0.0) return std::max(0.0, sunHeight + sunSwing * math::cos(centre));
     double total = 0.0;
     for (int turn = -1; turn <= 1; ++turn) {
-        const double from = std::max(centre - halfWidth, -daylight + kTwoPi * turn);
-        const double to = std::min(centre + halfWidth, daylight + kTwoPi * turn);
-        if (to > from) total += sunHeight * (to - from) + sunSwing * (math::sin(to) - math::sin(from));
+        const double arcStart = std::max(centre - halfWidth, -daylight + kTwoPi * turn);
+        const double arcEnd = std::min(centre + halfWidth, daylight + kTwoPi * turn);
+        if (arcEnd > arcStart) total += sunHeight * (arcEnd - arcStart) + sunSwing * (math::sin(arcEnd) - math::sin(arcStart));
     }
     return total / (2.0 * halfWidth);
+}
+
+double sunSampleStepSeconds(const PlanetOrbit& orbit) {
+    const double period = orbit.orbitalPeriodSeconds;
+    return (orbit.solarDaysPerOrbit == 0.0 ? period : std::min(orbit.solarDaySeconds, period)) / 96.0;
 }
 
 double seasonArcHalfWidth(const PlanetOrbit& orbit) {
@@ -186,7 +189,8 @@ namespace {
 std::vector<double> sunEventsInWindow(const PlanetOrbit& orbit, PlanetTime from, double windowSeconds,
                                       LatLon place, SunEventKind kind) {
     std::vector<double> events;
-    if (!(windowSeconds > 0.0)) return events;
+    // An infinite window would overflow the sample count.
+    if (!(windowSeconds > 0.0) || !std::isfinite(windowSeconds)) return events;
 
     const PlaceAngles angles = placeAngles(place);
     const double period = orbit.orbitalPeriodSeconds;
@@ -199,7 +203,7 @@ std::vector<double> sunEventsInWindow(const PlanetOrbit& orbit, PlanetTime from,
         return elevationSine(geometry, angles, wrap(angles.longitude - geometry.noonLongitude)) - geometry.sinThreshold;
     };
 
-    const double step = (solarDaysPerOrbit == 0.0 ? period : std::min(orbit.solarDaySeconds, period)) / 96.0;
+    const double step = sunSampleStepSeconds(orbit);
     const auto sampleCount = static_cast<int64_t>(std::max(1.0, std::ceil(windowSeconds / step)));
     std::vector<double> sampleTimes;
     sampleTimes.reserve(static_cast<size_t>(sampleCount) + 1);
@@ -295,14 +299,7 @@ SunState sunAt(const PlanetOrbit& orbit, PlanetTime time, LatLon place) {
 double meanInsolation(const PlanetOrbit& orbit, PlanetTime windowStart, double durationSeconds, LatLon place) {
     constexpr double kMaxInsolationSteps = 100000.0;
     const PlaceAngles angles = placeAngles(place);
-    const double period = orbit.orbitalPeriodSeconds;
-
-    double step = 0.0;
-    if (orbit.dailyMeanIsLocal) {
-        step = period / 360.0;
-    } else {
-        step = (orbit.solarDaysPerOrbit == 0.0 ? period : std::min(orbit.solarDaySeconds, period)) / 96.0;
-    }
+    const double step = orbit.dailyMeanIsLocal ? orbit.orbitalPeriodSeconds / 360.0 : sunSampleStepSeconds(orbit);
     const auto sunlightAt = [&](double offset) {
         const SunGeometry geometry = sunGeometryAt(orbit, orbitCyclesAt(orbit, offsetTime(windowStart, offset)));
         if (orbit.dailyMeanIsLocal) return dailyMeanFromGeometry(geometry, angles);
@@ -311,7 +308,7 @@ double meanInsolation(const PlanetOrbit& orbit, PlanetTime windowStart, double d
     };
 
     const double rawCount = std::ceil(durationSeconds / step);
-    const auto stepCount = static_cast<int64_t>(std::clamp(rawCount, 1.0, kMaxInsolationSteps));
+    const auto stepCount = static_cast<int64_t>(std::isnan(rawCount) ? 1.0 : std::clamp(rawCount, 1.0, kMaxInsolationSteps));
     double sum = 0.5 * (sunlightAt(0.0) + sunlightAt(durationSeconds));
     for (int64_t index = 1; index < stepCount; ++index) {
         sum += sunlightAt(durationSeconds * static_cast<double>(index) / static_cast<double>(stepCount));

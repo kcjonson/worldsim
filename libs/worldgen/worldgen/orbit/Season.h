@@ -12,7 +12,6 @@
 namespace worldgen {
 
 inline constexpr double kSeasonSwingThreshold = 0.2;
-inline constexpr double kSeasonFlatFraction = 1e-9;
 
 struct SeasonState {
     double phaseRadians{};               // [0, 2 pi): pi/2 = this place's sunlight peak, 3 pi/2 its low
@@ -29,15 +28,9 @@ double seasonSignal(const PlanetOrbit& orbit, PlanetTime time, LatLon place);
 // The planet's whole-year annual mean sunlight, the measure a swing is taken against.
 double planetAnnualMeanInsolation(const PlanetOrbit& orbit);
 
-enum class SeasonProfileKind { FullDay, Resonant, Slow };
-
-struct SeasonProfileBuild {
-    SeasonProfileKind kind{};
-    int64_t signalEvaluations{};
-};
-
-// Fills the orbit's season profile the way its solar rate calls for, and hasSeasons. applyActualSpin
-// calls it; the count it returns is the fixed cost section 9 gives each way.
-SeasonProfileBuild buildSeasonProfiles(PlanetOrbit& orbit);
+// Fills the orbit's season profile the way its solar rate calls for, and hasSeasons; derivePlanetOrbit
+// runs it after applyActualSpin. Returns how many season signals it evaluated, the fixed cost section
+// 9 gives each way.
+int64_t buildSeasonProfiles(PlanetOrbit& orbit);
 
 } // namespace worldgen

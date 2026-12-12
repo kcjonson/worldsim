@@ -37,7 +37,7 @@ struct PlanetOrbit {
     double seasonAngleAtPerihelionRadians{};
     double noonLongitudeAtPerihelionRadians{};
     double axialTiltRadians{};                  // actual, after tides
-    double axialTiltDegrees{};                  // actual; spinSign is decided on this
+    double axialTiltDegrees{};                  // actual; the spin sign is decided on this
     double siderealRotationsPerOrbit{};         // actual, >= 0
     double solarDaysPerOrbit{};                 // signed; 0 means the sun stands still
     double siderealDaySeconds{};                // +infinity when siderealRotationsPerOrbit == 0; display only
@@ -50,18 +50,32 @@ struct PlanetOrbit {
     std::vector<SeasonRange> placeSeasonProfile;  // latitude-major, 37 x 72; the resonant case only, else empty
 };
 
+// The spin the tides leave and the days that follow from it (sections 3 to 5), without the sun's
+// geometry or the season profiles: cheap enough for the world creator to call as a slider moves.
+struct SettledSpin {
+    bool settled{};                     // the tides reached their equilibrium within the planet's age
+    double siderealRotationsPerOrbit{}; // actual, >= 0
+    double axialTiltDegrees{};          // actual
+    double orbitalPeriodSeconds{};
+    double siderealDaySeconds{};        // +infinity when siderealRotationsPerOrbit == 0
+    double solarDaySeconds{};           // +infinity when solarDaysPerOrbit == 0
+    double solarDaysPerOrbit{};         // signed
+    double tidalSettlingTimeYears{};
+};
+
+SettledSpin settleSpin(const PlanetParams& params);
+
+// Everything: the orbit, settleSpin's spin, applyActualSpin's values, and the season profiles.
 PlanetOrbit derivePlanetOrbit(const PlanetParams& params, const DerivedPlanetValues& derived,
                               const OrbitalAlignment& alignment);
 
-// Sets the actual spin and tilt and everything that follows from them: the solar rate and day,
-// dailyMeanIsLocal, the largest equation of time, and the season profiles. derivePlanetOrbit ends
-// here with the spin the tides leave; a caller that gives the spin itself (a test) calls it directly.
+// Sets the actual spin and tilt and the values that follow from them: the solar rate and day,
+// dailyMeanIsLocal and the largest equation of time. The season profiles are buildSeasonProfiles'
+// (Season.h), which derivePlanetOrbit runs after this.
 void applyActualSpin(PlanetOrbit& orbit, double siderealRotationsPerOrbit, double axialTiltDegrees);
 
-// Hut's pseudo-synchronous spin in turns per orbit; it only picks the resonance.
-double pseudoSynchronousSpinPerOrbit(double eccentricity);
-
-// The half-integer nearest the pseudo-synchronous spin, never below 1.
-double equilibriumSpinPerOrbit(double eccentricity);
+// +1 when the planet spins forwards against its orbit (a tilt of at most 90 degrees), -1 above.
+// Decided on degrees, never on cos(tilt).
+double spinSignForTilt(double axialTiltDegrees);
 
 } // namespace worldgen

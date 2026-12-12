@@ -62,15 +62,15 @@ sitka::Ref<sitka::Text> ParameterPanel::addReadout(sitka::Ref<sitka::Component> 
 	});
 }
 
-void ParameterPanel::showActualOrbit(const worldgen::PlanetOrbit& orbit) {
+void ParameterPanel::showActualSpin(const worldgen::SettledSpin& spin) {
 	if (sitka::Text* readout = actualDay.get()) {
-		const std::string solar = std::isinf(orbit.solarDaySeconds) ? "the sun stands still"
-																	: formatDuration(orbit.solarDaySeconds) + " solar";
-		readout->setText("Now " + formatDuration(orbit.siderealDaySeconds) + " sidereal, " + solar);
+		const std::string solar = std::isinf(spin.solarDaySeconds) ? "the sun stands still"
+																	: formatDuration(spin.solarDaySeconds) + " solar";
+		readout->setText("Now " + formatDuration(spin.siderealDaySeconds) + " sidereal, " + solar);
 	}
 	if (sitka::Text* readout = actualTiltAndYear.get()) {
-		readout->setText(std::format("Now {:.1f} deg, year {:.1f} d", orbit.axialTiltDegrees,
-									 orbit.orbitalPeriodSeconds / worldgen::kSecondsPerEarthDay));
+		readout->setText(std::format("Now {:.1f} deg, year {:.1f} d", spin.axialTiltDegrees,
+									 spin.orbitalPeriodSeconds / worldgen::kSecondsPerEarthDay));
 	}
 }
 

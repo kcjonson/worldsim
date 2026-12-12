@@ -14,6 +14,9 @@ using namespace orbit_geometry;
 
 namespace {
 
+    // A range narrower than this share of the annual mean is flat: no phase.
+    constexpr double kSeasonFlatFraction = 1e-9;
+
     constexpr int kFullDayOrbitSamples = 360;
     constexpr int kResonantTimeSamples = 720;
     constexpr int kSlowGridSamples = 96;
@@ -96,8 +99,8 @@ SeasonState seasonAt(const PlanetOrbit& orbit, PlanetTime time, LatLon place) {
     return state;
 }
 
-SeasonProfileBuild buildSeasonProfiles(PlanetOrbit& orbit) {
-    SeasonProfileBuild build;
+int64_t buildSeasonProfiles(PlanetOrbit& orbit) {
+    int64_t signalEvaluations = 0;
     orbit.placeSeasonProfile.clear();
     orbit.latitudeSeasonProfile = {};
     const double solarDaysPerOrbit = orbit.solarDaysPerOrbit;
@@ -110,20 +113,18 @@ SeasonProfileBuild buildSeasonProfiles(PlanetOrbit& orbit) {
 
     if (std::fabs(solarDaysPerOrbit) >= 12.0) {
         // The arc is the whole day, so the signal is the same round each circle of latitude.
-        build.kind = SeasonProfileKind::FullDay;
         for (int sample = 0; sample < kFullDayOrbitSamples; ++sample) {
             const SunGeometry geometry = sunGeometryAt(orbit, static_cast<double>(sample) / kFullDayOrbitSamples);
             for (int latitude = 0; latitude < kLatitudeProfileCount; ++latitude) {
                 const double signal = seasonSignalAt(geometry, wholeDegrees[latitude].sinLatitude,
                                                      wholeDegrees[latitude].cosLatitude, 0.0, halfWidth);
                 include(orbit.latitudeSeasonProfile[latitude], signal, sample == 0);
-                ++build.signalEvaluations;
+                ++signalEvaluations;
             }
         }
     } else if (2.0 * solarDaysPerOrbit == std::floor(2.0 * solarDaysPerOrbit)) {
         // Day and year repeat together every year (a whole solar rate) or every two (a half), and
         // each longitude has its own cycle.
-        build.kind = SeasonProfileKind::Resonant;
         const double repeatOrbits = solarDaysPerOrbit == std::floor(solarDaysPerOrbit) ? 1.0 : 2.0;
         orbit.placeSeasonProfile.resize(static_cast<size_t>(kPlaceProfileLatitudeCount * kPlaceProfileLongitudeCount));
         std::array<LatitudeAngles, kPlaceProfileLatitudeCount> rows{};
@@ -139,14 +140,13 @@ SeasonProfileBuild buildSeasonProfiles(PlanetOrbit& orbit) {
                                                          hourAngle, halfWidth);
                     include(orbit.placeSeasonProfile[static_cast<size_t>(latitude * kPlaceProfileLongitudeCount + longitude)],
                             signal, sample == 0);
-                    ++build.signalEvaluations;
+                    ++signalEvaluations;
                 }
             }
         }
     } else {
         // Day and year never repeat together, so over time every longitude meets every hour angle at
         // every point of the orbit.
-        build.kind = SeasonProfileKind::Slow;
         for (int sample = 0; sample < kSlowGridSamples; ++sample) {
             const SunGeometry geometry = sunGeometryAt(orbit, static_cast<double>(sample) / kSlowGridSamples);
             for (int hourStep = 0; hourStep < kSlowGridSamples; ++hourStep) {
@@ -155,7 +155,7 @@ SeasonProfileBuild buildSeasonProfiles(PlanetOrbit& orbit) {
                     const double signal = seasonSignalAt(geometry, wholeDegrees[latitude].sinLatitude,
                                                          wholeDegrees[latitude].cosLatitude, centre, halfWidth);
                     include(orbit.latitudeSeasonProfile[latitude], signal, sample == 0 && hourStep == 0);
-                    ++build.signalEvaluations;
+                    ++signalEvaluations;
                 }
             }
         }
@@ -168,7 +168,7 @@ SeasonProfileBuild buildSeasonProfiles(PlanetOrbit& orbit) {
     orbit.hasSeasons = orbit.placeSeasonProfile.empty()
                          ? std::any_of(orbit.latitudeSeasonProfile.begin(), orbit.latitudeSeasonProfile.end(), swings)
                          : std::any_of(orbit.placeSeasonProfile.begin(), orbit.placeSeasonProfile.end(), swings);
-    return build;
+    return signalEvaluations;
 }
 
 } // namespace worldgen
