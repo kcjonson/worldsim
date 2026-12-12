@@ -17,6 +17,10 @@ namespace world_sim {
 		constexpr float kAvatar = 30.0F;
 		constexpr float kPad = 8.0F;
 		constexpr float kEdge = 2.0F;
+		// The name row is always as tall as the episode badge, so the badge coming and going moves nothing on the card;
+		// the info column holds that row and the activity meter under it.
+		constexpr float kTopRowHeight = 20.0F;
+		constexpr float kInfoHeight = 35.0F;
 
 		std::string firstNameOf(const std::string& full) {
 			const std::size_t space = full.find(' ');
@@ -54,7 +58,7 @@ namespace world_sim {
 		});
 		avatar = addChild<theme::Avatar>({.size = {kAvatar, kAvatar}, .seed = data.name});
 		sitka::Ref<sitka::Component> info = addChild<sitka::Component>({
-			.size = {sitka::kAuto, kAvatar},
+			.size = {sitka::kAuto, kInfoHeight},
 			.layout = {
 				.display = sitka::Display::Flex,
 				.flexDirection = sitka::FlexDirection::Column,
@@ -62,9 +66,11 @@ namespace world_sim {
 				.flexGrow = 1.0F
 			},
 		});
-		sitka::Ref<sitka::Component> top = info.addChild<sitka::Component>(
-			{.layout = {.display = sitka::Display::Flex, .alignItems = sitka::AlignItems::Start, .flexShrink = 0.0F}}
-		);
+		sitka::Ref<sitka::Component> top = info.addChild<sitka::Component>({
+			.size = {sitka::kAuto, kTopRowHeight},
+			.layout =
+				{.display = sitka::Display::Flex, .gap = theme.get(tokens::spacing::space1), .alignItems = sitka::AlignItems::Center, .flexShrink = 0.0F},
+		});
 		name = top.addChild<sitka::Text>(
 			{.layout = {.flexGrow = 1.0F},
 			 .style = world_sim::text(
@@ -131,7 +137,10 @@ namespace world_sim {
 		meter.setValue(acting ? data.activityProgress : 0.0F);
 		meter.setTone(idle ? sitka::Tone::Default : sitka::Tone::Accent);
 		meter.setLabel(idle ? "Idle" : data.activity);
-		meter.setValueText(acting ? std::to_string(static_cast<int>(data.activityProgress * 100.0F)) + "%" : std::string());
+		// An episode's label is long ("Wandering off alone") and its percent says little of a mood that lasts hours, so the
+		// meter gives the label the whole track while the badge shows.
+		const bool percent = acting && !data.inEpisode;
+		meter.setValueText(percent ? std::to_string(static_cast<int>(data.activityProgress * 100.0F)) + "%" : std::string());
 	}
 
 } // namespace world_sim

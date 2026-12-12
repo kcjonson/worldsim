@@ -1,7 +1,7 @@
 # Scenario 32: Low mood
 
 **Status:** ready  
-**Last verified:** 2026-12-12: steps 3 to 9 and 15 to 19, 21, and 22 in one game by dev verbs, read from screenshots at 100% and 120%; steps 1, 2, 10 to 14 in the game before (the toast press with a second colonist)
+**Last verified:** 2026-12-12: steps 1 to 9 and 23 to 39 by dev verbs and screenshots at 100% and 120% (step 23's work was a queued axe at a Crafting Area, the wood haul not taken up); steps 10 to 22 in the game before
 
 A colonist whose mood falls far enough is named in a warning toast, once a drop: hovering at the band's edge tells
 the player nothing more for six game hours, though a fall to a worse band does. A low colonist's info panel names
@@ -55,17 +55,17 @@ episodes of his own between steps; that is the game, and `what=colonists` shows 
 
 Interface size back to 100%. `MARA` is Mara's id; `<x,y>` is where Bob stands. Wait out any episode he is in first.
 
-23. Spawn a storage container 6 m from Bob (`/api/dev/spawn?def=StorageBox&at=<x+6>,<y>&n=1&scatter=0`) and drop wood 3 m off him (`/api/dev/give?material=Wood&n=10&where=loose&at=<x+3>,<y>`): Bob hauls it, his card reading his hauling.
-24. While he carries it, `/api/dev/episode?colonist=ID&behavior=human/hold_it_together`: he walks on with the wood; his card has no badge and his head no marker.
+23. Spawn a Crafting Area near Bob, Woody Bushes, Reeds, and Small Stones as in scenario 01, and queue `/api/dev/craft?recipe=Recipe_AxePrimitive&n=1&at=<station>`: Bob cuts and carries for it, then crafts, his card reading the work.
+24. While he works, `/api/dev/episode?colonist=ID&behavior=human/hold_it_together`: `what=colonists` shows the same chain, step, and action as before, `"episode":null`; his card has no badge and his head no marker.
 25. His Log (All): a "Kept it together. Resigned. Mood cause: Bottled up" block; his Needs breakdown's "Bottled up" count is one higher.
 26. `/api/dev/need?colonist=MARA&need=energy&value=25`, and once she sleeps, `/api/dev/episode?colonist=MARA&behavior=human/hold_it_together`: she sleeps on, her card reading her sleep.
 27. `/api/dev/episode?colonist=MARA&behavior=human/dawdle` while she sleeps: a 400, `episode: #MARA is asleep, and "human/dawdle" would wake him`.
-28. `/api/dev/episode?colonist=ID&behavior=human/dawdle`: Bob stops where he is; his card reads "Dawdling" with a "LOW MOOD" badge beside his name; a small orange marker stands over his head; no toast.
+28. `/api/dev/episode?colonist=ID&behavior=human/dawdle`: Bob stops where he is; his card reads "Dawdling", with no percent, and a "LOW MOOD" badge beside his name; a small orange marker stands over his head; no toast.
 29. His Log: a "Dragged my feet. Bored. Mood cause: Bottled up" block, with one of its lines under it.
-30. Press Control on his panel: a toast, "Bob" over "Needs a moment before taking orders"; he is not taken over.
+30. Press Draft on his panel (it takes direct control): a toast, "Bob" over "Needs a moment before taking orders"; he is not taken over.
 31. `/api/dev/order?colonist=ID&order=relieve_here`: a 400, `order: #ID is in an episode`.
 32. `/api/ui/lint` with his card showing the badge: `"count":0`; the same at Interface size 120% (Escape, Settings, Back, Escape), then back to 100%.
-33. `/api/dev/time?skip=6h`: `what=colonists` has his `"episode":null`; the badge and the marker are gone, and he goes back to the wood.
+33. `/api/dev/time?skip=6h`: `what=colonists` has his `"episode":null`; the badge and the marker are gone.
 34. `/api/dev/episode?colonist=ID&behavior=human/wander_off`: his card reads "Wandering off alone" with the badge; he walks 15 to 30 m off, the marker over him, and stands there.
 35. `/api/dev/time?skip=3h`: the episode is over, the badge and marker gone; his Log has "Walked it off. Relieved. +3 mood, 6 hours" after a "Wandered off alone" block.
 36. `/api/dev/episode?colonist=ID&behavior=human/oversleep`: his card reads "Sleeping in" with the badge; he lies down where he is, or walks to a bed within 50 m.

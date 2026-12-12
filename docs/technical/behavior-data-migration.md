@@ -2335,7 +2335,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            as the runner would (`ActionSystem::giveThoughts`), and ended there as run its course, with no decision asked
            and no control taken; the dev verb starts one on a sleeper, which it leaves asleep, and refuses a sleeper for
            any other. Engine work 7: the card's `sitka::Badge` "Low mood" in warning tone beside the name while an
-           episode is held (`ColonistData::inEpisode`), and the marker (`EpisodeMarkers`), a small orange disc over the
+           episode is held (`ColonistData::inEpisode`), the name row always the badge's height so nothing moves as it comes
+           and goes, and the meter reading the label with no percent so "Wandering off alone" fits the card at every
+           interface size; and the marker (`EpisodeMarkers`), a small orange disc over the
            head of each colony member holding an episode, drawn in the blocked markers' batched pass. The Log's block for
            an announcement ends with its cause, "Dragged my feet. Bored. Mood cause: Hunger" (`thoughtSummary`). The
            affinity drift stays 0.01 a game hour, change 5's to set. Tests: `LowMoodBehaviorsTest`, one flow per
