@@ -56,7 +56,8 @@ namespace worldview {
 		// then emitted in that order so submission order == depth order (larger
 		// anchorY drawn later / in front).
 		uprightGather.gather(ctx, m_sortedUprights);
-		instancedDynamic.emitSorted(m_sortedUprights, uprightGather.stripUprightCount(), ctx, stats);
+		instancedDynamic.emitSorted(m_sortedUprights, uprightGather.stripUprightCount(), ctx, stats, uploads);
+		uploads = UploadBudget{};
 
 		// LRU cache eviction.
 		baked.evictLRU(processedChunks);
@@ -83,7 +84,13 @@ namespace worldview {
 	}
 
 	void EntityRenderer::drawWalls(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight) {
-		walls.draw({.camera = camera, .viewportWidth = viewportWidth, .viewportHeight = viewportHeight, .pixelsPerMeter = m_pixelsPerMeter});
+		walls.draw({
+			.camera = camera,
+			.viewportWidth = viewportWidth,
+			.viewportHeight = viewportHeight,
+			.pixelsPerMeter = m_pixelsPerMeter,
+			.uploads = uploads,
+		});
 	}
 
 	// A worker bake arrives with each placement of a chunk, the first and every reload: the baked

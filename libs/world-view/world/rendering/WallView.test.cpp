@@ -320,6 +320,77 @@ namespace {
 		}
 	}
 
+	// Section 7.5's table, level by level of the shipped `walls detailLevels`, in the short-wall view (a 0.2 m lift): a
+	// wall running north to south shows its east strip and its cap at the widths the table gives, in pixels at the
+	// level's own density, and the same wall running east to west shows a south face at every level but the flat ones.
+	// A strip of 0 is a wall with no taper: a box from the 8 level, where its lift is 1.6 px, and flat under it.
+	TEST_F(WallViewTest, SmallSizes) {
+		ASSERT_EQ(config.walls.detailLevels, (std::vector<float>{2.0F, 4.0F, 8.0F, 16.0F, 24.0F, 48.0F, 96.0F, 160.0F}));
+		struct Preset {
+			const char*			 thickness;
+			std::array<float, 8> stripPixels;
+			std::array<float, 8> capPixels;
+		};
+		const std::array<Preset, 3> presets{{
+			{"Light", {0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 1.44F, 2.88F, 4.8F}, {0.3F, 0.6F, 1.2F, 2.4F, 1.6F, 4.32F, 8.64F, 14.4F}},
+			{"Standard", {0.0F, 0.0F, 0.0F, 1.0F, 1.0F, 1.92F, 3.84F, 6.4F}, {0.4F, 0.8F, 1.6F, 1.2F, 2.8F, 5.76F, 11.52F, 19.2F}},
+			{"Heavy", {0.0F, 0.0F, 0.0F, 1.0F, 1.44F, 2.88F, 5.76F, 9.6F}, {0.6F, 1.2F, 2.4F, 2.8F, 4.32F, 8.64F, 17.28F, 28.8F}},
+		}};
+		const cedar::Color eastColor = faceColor(1.0F, 0.0F);
+		const cedar::Color southColor = faceColor(0.0F, 1.0F);
+		for (const Preset& preset : presets) {
+			for (std::size_t level = 0; level < config.walls.detailLevels.size(); ++level) {
+				const float density = config.walls.detailLevels[level];
+				// A held strip's inset is rounded to the millimetre on each side.
+				const float tolerance = 0.0011F * density + 0.001F;
+				SCOPED_TRACE(std::string(preset.thickness) + " at " + std::to_string(density));
+				pixelsPerMeter = density;
+				world = construction::ConstructionWorld();
+				wall({0, 0}, {0, 4000}, preset.thickness);
+				const worldview::WallView northSouth = view();
+				ASSERT_TRUE(northSouth.error.empty()) << northSouth.error;
+				const Box strip = boxOf(northSouth, eastColor);
+				EXPECT_EQ(strip.empty(), preset.stripPixels[level] == 0.0F);
+				if (!strip.empty()) {
+					EXPECT_NEAR((strip.maxX - strip.minX) * density, preset.stripPixels[level], tolerance);
+				}
+				const Box cap = boxOf(northSouth, wallColor);
+				ASSERT_FALSE(cap.empty());
+				EXPECT_NEAR((cap.maxX - cap.minX) * density, preset.capPixels[level], tolerance);
+
+				world = construction::ConstructionWorld();
+				wall({0, 0}, {4000, 0}, preset.thickness);
+				const worldview::WallView eastWest = view();
+				ASSERT_TRUE(eastWest.error.empty()) << eastWest.error;
+				EXPECT_EQ(boxOf(eastWest, southColor).empty(), density < 5.0F) << "flat under a pixel of lift";
+			}
+		}
+
+		// No stroke vanishes: at the 2 level the silhouette is held at a pixel, 0.5 m, so round a flat Standard wall it
+		// reaches half that and half a feather, 0.25 m each, past the footprint on every side.
+		const cedar::Color strokeColor{0.0F, 1.0F, 0.0F, 1.0F};
+		config.outlineColor = strokeColor;
+		pixelsPerMeter = 2.0F;
+		world = construction::ConstructionWorld();
+		wall({0, 0}, {4000, 0});
+		const worldview::WallView farOut = view();
+		Box						  stroke;
+		for (const DrawnVertex& vertex : verticesOf(farOut, origin)) {
+			if (sameTint(vertex.color, strokeColor)) {
+				stroke.minX = std::min(stroke.minX, vertex.x);
+				stroke.maxX = std::max(stroke.maxX, vertex.x);
+				stroke.minY = std::min(stroke.minY, vertex.y);
+				stroke.maxY = std::max(stroke.maxY, vertex.y);
+			}
+		}
+		ASSERT_FALSE(stroke.empty());
+		EXPECT_NEAR(stroke.minX, -0.5F, 0.001F);
+		EXPECT_NEAR(stroke.maxX, 4.5F, 0.001F);
+		// A flat wall has no face, so its silhouette is its cap alone, raised 0.2 m: y from -0.3 to -0.1.
+		EXPECT_NEAR(stroke.minY, -0.8F, 0.001F);
+		EXPECT_NEAR(stroke.maxY, 0.4F, 0.001F);
+	}
+
 	// In one graph each wall takes its own range. At 16 px a metre a Light wall (2.4 px) is a box and a Heavy wall
 	// (4.8 px) a prism: running east to west in one line, the Light wall's cap is its footprint's width and the Heavy
 	// wall's is narrower by a taper each side (its south face is 0.26 m, far over a pixel, so nothing is held). A door on
