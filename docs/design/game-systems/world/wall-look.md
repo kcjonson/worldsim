@@ -190,18 +190,18 @@ A built foundation is a low slab, one step high: `foundationHeight`, 0.15 m, the
 
 ### The step
 
-The slab is drawn by its edge only. The floor stays exactly on the plan footprint, so walls, placed items, colonists, and anything else standing on it draw where they would on flat ground, and nothing on it is lifted. What shows the height is a face hanging from the floor's edge down the screen, over the ground just outside the footprint, by `foundationHeight * heightRatio`, the lift placed items use: 0.0525 m. The slab draws the same in every wall view; switching the view changes nothing about it.
+The slab is drawn by its edge only. The floor stays exactly on the plan footprint, so walls, placed items, colonists, and anything else standing on it draw where they would on flat ground, and nothing on it is lifted. What shows the height is a face hanging from the floor's edge down the screen, over the ground just outside the footprint, by `foundationHeight * heightRatio`, the lift placed items use: 0.0525 m, drawn to the whole millimetre, 53 mm. The slab draws the same in every wall view; switching the view changes nothing about it.
 
-With `n` an edge's outward unit normal in the plan, the face below it shows `0.0525 * n.y` across the edge, and it shows only where `n.y > 0`:
+With `n` an edge's outward unit normal in the plan, the face below it shows `53 mm * n.y` across the edge, and it shows only where `n.y > 0`:
 
-- An edge facing south shows the whole 0.0525 m.
-- An edge turned toward the south shows less: one facing south-east or south-west (45 degrees) shows 0.037 m across, still 0.0525 m deep straight down the screen.
-- An edge facing due east or west shows no face at all. In this view a rise along such an edge goes straight up the screen along the edge itself and has no width; the outline is all the edge has. In general an edge whose outward normal points `t` south of due east or due west shows `0.0525 * sin t` across (`t` is 90 degrees for a south edge): 0.0091 m at 10 degrees, 0.026 m at 30.
+- An edge facing south shows the whole 53 mm.
+- An edge turned toward the south shows less: one facing south-east or south-west (45 degrees) shows 37.5 mm across, still 53 mm deep straight down the screen.
+- An edge facing due east or west shows no face at all. In this view a rise along such an edge goes straight up the screen along the edge itself and has no width; the outline is all the edge has. In general an edge whose outward normal points `t` south of due east or due west shows `53 mm * sin t` across (`t` is 90 degrees for a south edge): 9.2 mm at 10 degrees, 26.5 mm at 30.
 - An edge facing anywhere north shows nothing; the floor's edge is the step's top, seen from above.
 
 A face is the floor's colour times the tone of its bearing, by the table in Light and tone: a south face 0.56, a south-east one 0.44, a south-west one 0.72. It is plain, with none of the floor's pattern on it.
 
-The step is much less than a wall. In the short-wall view a Standard wall's south face shows 0.24 m and the step 0.0525 m, under a quarter of it; in the full-height views the wall shows 0.915 m.
+The step is much less than a wall. In the short-wall view a Standard wall's south face shows 0.24 m and the step 53 mm, under a quarter of it; in the full-height views the wall shows 0.915 m.
 
 ### What meets the step
 
@@ -231,8 +231,8 @@ The slab takes the placed-item part outline, as walls do: the silhouette stroke 
 
 ### Zoom
 
-- At the default zoom (24 px a metre) a south edge shows a pixel of face (1.26 px) above a one-pixel outline; the joints between rows are one-pixel lines 6 px apart, and an end joint comes every 43 px along a row.
-- Close up (160 px a metre) the face is 8.4 px deep, the rows 40 px apart, and the joints 1.6 px.
+- At the default zoom (24 px a metre) a south edge shows a pixel of face (1.27 px) above a one-pixel outline; the joints between rows are one-pixel lines 6 px apart, and an end joint comes every 43 px along a row.
+- Close up (160 px a metre) the face is 8.48 px deep, the rows 40 px apart, and the joints 1.6 px.
 - The floor is drawn at the wall detail levels (2, 4, 8, 16, 24, 48, 96, and 160 px a metre), each zoom taking one of them, as walls do.
 - At the 16 px a metre level the face is held at one pixel (it would be 0.84 px) and the rows are 4 px apart, with one-pixel joints.
 - At the 8 px a metre level and every level farther out, the floor is its flat colour and its outline: no face (0.42 px and less) and no joints (rows 2 px apart and less).
