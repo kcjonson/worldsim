@@ -990,7 +990,7 @@ namespace world_sim {
 			case ecs::AIDecisionSystem::EpisodeRefusal::InEpisode:
 				return refuse(who + " is in an episode");
 			case ecs::AIDecisionSystem::EpisodeRefusal::Asleep:
-				return refuse(who + " is asleep, and no episode wakes a sleeper");
+				return refuse(who + " is asleep, and \"" + behavior + "\" would wake him");
 			case ecs::AIDecisionSystem::EpisodeRefusal::TakesNoTarget:
 				return refuse("episode: \"" + behavior + "\" takes no target");
 			case ecs::AIDecisionSystem::EpisodeRefusal::NoTarget:
@@ -1795,6 +1795,12 @@ namespace world_sim {
 		for (const ecs::AIDecisionSystem::AffinityReading& reading : m_ctx.world->getSystem<ecs::AIDecisionSystem>().affinitiesOf(colonist)) {
 			out << (first ? "" : ",") << "{\"behavior\":\"" << jsonEscape(*reading.behavior) << "\",\"affinity\":" << reading.affinity
 				<< ",\"baseline\":" << reading.baseline << "}";
+			first = false;
+		}
+		out << "],\"lastRoll\":[";
+		first = true;
+		for (const ecs::AIDecisionSystem::RollWeight& weighed : m_ctx.world->getSystem<ecs::AIDecisionSystem>().lastRollOf(colonist)) {
+			out << (first ? "" : ",") << "{\"behavior\":\"" << jsonEscape(*weighed.behavior) << "\",\"weight\":" << weighed.weight << "}";
 			first = false;
 		}
 		out << "]";

@@ -52,6 +52,8 @@
 
   <thought id="slept_on_ground" label="Slept on the ground" importance="normal">
     <source trigger="actionFinishes" action="human/sleep" on="ground"/>
+    <!-- An oversleeper's sleep until rested is a sleep. -->
+    <source trigger="actionFinishes" action="human/sleep_until_rested" on="ground"/>
     <feeling is="miserable" mood="-10" hours="24"/>
     <feeling is="resigned" when="attribute(sanity) >= 14" mood="-6" hours="24"/>
     <feeling is="furious" when="attribute(civility) &lt; 6 and attribute(sanity) &lt; 8" mood="-12" hours="24"/>
@@ -65,6 +67,7 @@
 
   <thought id="slept_in_bed" label="Slept in a bed" importance="normal">
     <source trigger="actionFinishes" action="human/sleep" on="sleepable" qualityAtLeast="good"/>
+    <source trigger="actionFinishes" action="human/sleep_until_rested" on="sleepable" qualityAtLeast="good"/>
     <feeling is="content" mood="+4" hours="12"/>
     <feeling is="delighted" when="attribute(sanity) >= 15" mood="+5" hours="12"/>
     <line>Slept like a log.</line>

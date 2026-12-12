@@ -196,6 +196,9 @@ namespace assets {
 		// minWallJunctionAngleDegrees is identical in value to minCornerAngleDegrees (both
 		// 30°) and enforces the same pathfinding invariant for wall junctions. Stored
 		// separately so callers can express intent clearly and the XML is self-documenting.
+		// A wall's corners and junctions are held to it as drawn: what millimetre rounding
+		// can turn an angle by is allowed for (construction::wallAngleRoundingDegrees, from
+		// minSegmentLengthMm), so a wall drawn at 30° is never refused for its rounding.
 		float	minSegmentLengthMeters = 0.5F;
 		int64_t minSegmentLengthMm = 500;
 

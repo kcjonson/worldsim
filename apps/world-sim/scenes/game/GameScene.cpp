@@ -15,6 +15,7 @@
 #include "scenes/game/world/nav/NavOverlay.h"
 #include "scenes/game/world/MoveOrderGoal.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
+#include "scenes/game/world/mood/EpisodeMarkers.h"
 #include "scenes/game/world/placement/BlockedMarkers.h"
 #include "scenes/game/world/rooms/RoomOverlay.h"
 #include "scenes/game/world/selection/SelectionSystem.h"
@@ -1122,6 +1123,16 @@ namespace {
 				removalSel != nullptr && m_drawingSystem->world().getRemoval(removalSel->id) == nullptr) {
 				m_selectionSystem->clearSelection();
 			}
+			// A wall another wall joins is split into two pieces with new ids, and a demolished wall or opening is
+			// gone; a selection of one that no longer exists goes with it. An opening keeps its id across a split.
+			if (const auto* wallSel = std::get_if<world_sim::WallSegmentSelection>(&m_selectionSystem->current());
+				wallSel != nullptr && m_drawingSystem->world().getSegment(wallSel->id) == nullptr) {
+				m_selectionSystem->clearSelection();
+			}
+			if (const auto* openingSel = std::get_if<world_sim::OpeningSelection>(&m_selectionSystem->current());
+				openingSel != nullptr && m_drawingSystem->world().getOpening(openingSel->id) == nullptr) {
+				m_selectionSystem->clearSelection();
+			}
 
 			// Feed the current selection's room id to the overlay so it can draw the
 			// gold selected highlight; 0 (no room selected) clears it.
@@ -1241,6 +1252,12 @@ namespace {
 				{.fill = ui().getTheme().get(world_sim::tokens::color::statusWarn),
 				 .rim = ui().getTheme().get(world_sim::tokens::color::bgVoid),
 				 .mark = ui().getTheme().get(world_sim::tokens::color::textBright)}
+			);
+
+			// Colonists in a mood episode.
+			world_sim::EpisodeMarkers::render(
+				*ecsWorld, *m_camera, w, h, kPixelsPerMeter, ui().getScale(),
+				{.fill = ui().getTheme().get(world_sim::tokens::color::statusWarn), .rim = ui().getTheme().get(world_sim::tokens::color::bgVoid)}
 			);
 
 			// Render selection indicator in world-space (after entities, before UI)

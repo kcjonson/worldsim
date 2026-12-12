@@ -192,6 +192,15 @@ namespace construction {
 		// a drawn chain's first segment, so segments sharing a value are one chain for
 		// common lengths (D12). The halves of a T-junction split keep the split segment's.
 		std::uint64_t placementOrder = 0;
+		// The ECS mirror of the segment this one was split from, so the caller can give the pieces their
+		// shares of its progress; cleared when the caller sets this segment's own entity. Pieces of a piece
+		// split again in the same commit name the first segment's.
+		ecs::EntityID splitFrom = ecs::kInvalidEntity;
+		// The ends of the straight wall this segment was drawn as, copied to every piece a split cuts it into.
+		// A split point rests within the join tolerance of this line (WallJoin.h), so every vertex along a wall
+		// stays that close to the wall as drawn, however many walls join it.
+		geometry::Vec2i64 lineStart{};
+		geometry::Vec2i64 lineEnd{};
 	};
 
 	// A finished wall, the only kind nav cuts doors in and an opening is built on.
@@ -360,16 +369,17 @@ namespace construction {
 		//   - UnknownHost if `host` is non-zero and not in the store (zero is the
 		//     unhosted/freestanding sentinel and is accepted; walls today always
 		//     pass a real host, freestanding walls are a future tool).
-		//   - XCrossing if the new segment's interior would properly cross any
-		//     existing segment's interior. T-junctions (an endpoint on a segment's
-		//     interior) are NOT crossings; they split (below). A duplicate of an
-		//     existing segment (same vertex pair) is rejected as Duplicate.
+		//   - XCrossing if the new segment would cross an existing one by more
+		//     than the join tolerance (WallJoin.h). T-junctions (an endpoint
+		//     resting on a segment's interior, to within the tolerance) are NOT
+		//     crossings; they split (below). A duplicate of an existing segment
+		//     (same vertex pair) is rejected as Duplicate.
 		//   - T-junction split: if endpoint a or b lands on the interior of an
-		//     existing segment S, S is split at that point into two new segments;
-		//     if the new segment passes through an existing vertex, the new
-		//     segment is itself split at that vertex. Both directions are handled,
-		//     so the committed graph never has a vertex sitting on a segment's
-		//     interior. See commitSegment in the .cpp for the split mechanics and
+		//     existing segment S (wallUnderEnd), S is split at that point into two
+		//     new segments; if the new segment passes within the tolerance of an
+		//     existing vertex, the new segment is itself split at that vertex.
+		//     Both directions are handled, so the committed graph has the shared
+		//     vertex. See commitSegment in the .cpp for the split mechanics and
 		//     opening re-attach.
 		//
 		// `placementOrder` (D12) is taken by the new segments of the chain; an existing segment split
@@ -442,6 +452,7 @@ namespace construction {
 
 		// Mirror mutators for the ECS-backed gameplay state, parallel to the
 		// foundation ones. Both bump the version. Return false on unknown id.
+		// Setting the entity clears the segment's splitFrom.
 		bool setSegmentState(SegmentId id, FoundationState state);
 		bool setSegmentEntity(SegmentId id, ecs::EntityID entity);
 

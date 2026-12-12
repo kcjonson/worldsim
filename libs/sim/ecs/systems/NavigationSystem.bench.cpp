@@ -933,7 +933,7 @@ namespace {
 			// Thirst is met by the shipped drinking chain, which the decision offers and the actions start; both hold the
 			// chains, so they go after the rig.
 			ecs::testing::WiredChains chains = ecs::testing::WiredChains::of(
-				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 			);
 			Rig					   rig(0);
 			ecs::AIDecisionSystem& ai = rig.world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);

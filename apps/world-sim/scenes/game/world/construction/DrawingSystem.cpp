@@ -9,6 +9,7 @@
 #include <construction/ItemClearance.h>
 #include <construction/OpeningGeometry.h>
 #include <construction/RectangleSnap.h>
+#include <construction/WallJoin.h>
 #include <ecs/components/Structure.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
@@ -30,8 +31,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <span>
+#include <tuple>
 #include <unordered_set>
 
 namespace world_sim {
@@ -53,15 +56,6 @@ namespace world_sim {
 		// progress ramp rather than the configured color's own alpha channel.
 		cedar::Color toColor(StyleColor c, float alpha) {
 			return {c.r, c.g, c.b, alpha};
-		}
-
-		// True if integer-mm point p lies on segment [a,b] (collinear and within the
-		// bounding box, endpoints inclusive).
-		bool pointOnSegment(const geometry::Vec2i64& a, const geometry::Vec2i64& b, const geometry::Vec2i64& p) {
-			if (geometry::orientation(a, b, p) != geometry::Orientation::Collinear) {
-				return false;
-			}
-			return p.x >= std::min(a.x, b.x) && p.x <= std::max(a.x, b.x) && p.y >= std::min(a.y, b.y) && p.y <= std::max(a.y, b.y);
 		}
 
 		std::vector<cedar::Vec2> dequantizeRing(const geometry::Ring& ring) {
@@ -185,6 +179,31 @@ namespace world_sim {
 				default:
 					return "not a valid shape";
 			}
+		}
+
+		// `quantity` shared by `lengths` (whole millimetres, adding up to `totalLength`), whole units that add up
+		// to it exactly: each share rounded down, then the units left over one each to the largest remainders,
+		// compared in whole numbers, the piece earlier in `lengths` first on a tie.
+		std::vector<uint32_t> shareByLength(uint32_t quantity, const std::vector<std::int64_t>& lengths, std::int64_t totalLength) {
+			std::vector<uint32_t>	  shares(lengths.size(), 0U);
+			std::vector<std::int64_t> remainders(lengths.size(), 0);
+			uint32_t				  handed = 0;
+			for (std::size_t index = 0; index < lengths.size(); ++index) {
+				const std::int64_t scaled = static_cast<std::int64_t>(quantity) * lengths[index];
+				shares[index] = static_cast<uint32_t>(scaled / totalLength);
+				remainders[index] = scaled % totalLength;
+				handed += shares[index];
+			}
+			std::vector<std::size_t> order(lengths.size());
+			for (std::size_t index = 0; index < order.size(); ++index) {
+				order[index] = index;
+			}
+			std::ranges::stable_sort(order, [&remainders](std::size_t left, std::size_t right) { return remainders[left] > remainders[right]; });
+			for (std::size_t rank = 0; handed < quantity; ++rank) {
+				++shares[order[rank]];
+				++handed;
+			}
+			return shares;
 		}
 
 	} // namespace
@@ -1815,19 +1834,13 @@ namespace world_sim {
 			return false;
 		}
 		for (const geometry::Vec2i64& point : {geometry::quantize(start), geometry::quantize(end)}) {
-			if (world.vertexAt(point) != ec::kInvalidVertex) {
+			const ec::WallSegment* wall = world.getSegment(ec::wallUnderEnd(world, point));
+			if (wall == nullptr || wall->entity == ecs::kInvalidEntity) {
 				continue;
 			}
-			for (const ec::WallSegment& wall : world.segments()) {
-				const ec::Vertex* from = world.getVertex(wall.v0);
-				const ec::Vertex* to = world.getVertex(wall.v1);
-				if (from == nullptr || to == nullptr || wall.entity == ecs::kInvalidEntity || !pointOnSegment(from->pos, to->pos, point)) {
-					continue;
-				}
-				const auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(wall.entity);
-				if (blueprint != nullptr && blueprint->demolishing) {
-					return true;
-				}
+			const auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(wall->entity);
+			if (blueprint != nullptr && blueprint->demolishing) {
+				return true;
 			}
 		}
 		return false;
@@ -2136,7 +2149,11 @@ namespace world_sim {
 				// the spawned entity mirrors a complete wall and the version bump makes
 				// them enclose a room now). A pre-existing wall this edge T-splits yields
 				// halves that lie OFF [qa,qb]; they must keep their own (e.g. Blueprint)
-				// state rather than be force-completed by the dev call.
+				// state rather than be force-completed by the dev call. The edge's own
+				// pieces end at qa, qb, or a wall end it joins on its way.
+				const auto onEdge = [&qa, &qb](const geometry::Vec2i64& point) {
+					return point == qa || point == qb || ec::restsOnWallInterior(point, qa, qb);
+				};
 				for (const ec::SegmentId id : result.createdSegments) {
 					const ec::WallSegment* seg = constructionWorld_.getSegment(id);
 					if (seg == nullptr) {
@@ -2147,7 +2164,7 @@ namespace world_sim {
 					if (v0 == nullptr || v1 == nullptr) {
 						continue;
 					}
-					if (pointOnSegment(qa, qb, v0->pos) && pointOnSegment(qa, qb, v1->pos)) {
+					if (onEdge(v0->pos) && onEdge(v1->pos)) {
 						constructionWorld_.setSegmentState(id, ec::FoundationState::Built);
 					}
 				}
@@ -2376,16 +2393,156 @@ namespace world_sim {
 				orphans.push_back(entity);
 			}
 		}
-		for (const ecs::EntityID orphan : orphans) {
-			ecsWorld_->destroyEntity(orphan);
-		}
 
 		// Spawn an entity for every segment that lacks one (newly created chain
 		// segments and the two halves of any split). spawnWallSegmentEntity no-ops
-		// on a segment that already has one, so this is idempotent.
+		// on a segment that already has one, so this is idempotent. The pieces of a
+		// split are grouped by the wall they came from first, since spawning clears it.
+		std::vector<std::pair<ecs::EntityID, std::vector<ec::SegmentId>>> splits;
+		std::vector<ec::SegmentId>										  unspawned;
 		for (const ec::WallSegment& segment : constructionWorld_.segments()) {
-			if (segment.entity == ecs::kInvalidEntity) {
-				spawnWallSegmentEntity(segment.id);
+			if (segment.entity != ecs::kInvalidEntity) {
+				continue;
+			}
+			unspawned.push_back(segment.id);
+			if (segment.splitFrom == ecs::kInvalidEntity) {
+				continue;
+			}
+			const auto group = std::ranges::find_if(splits, [&segment](const auto& split) { return split.first == segment.splitFrom; });
+			if (group != splits.end()) {
+				group->second.push_back(segment.id);
+			} else {
+				splits.push_back({segment.splitFrom, {segment.id}});
+			}
+		}
+		for (const ec::SegmentId id : unspawned) {
+			spawnWallSegmentEntity(id);
+		}
+		for (const auto& [parent, pieces] : splits) {
+			if (std::ranges::find(orphans, parent) != orphans.end()) {
+				shareSplitWallProgress(parent, pieces);
+			}
+		}
+
+		for (const ecs::EntityID orphan : orphans) {
+			ecsWorld_->destroyEntity(orphan);
+		}
+	}
+
+	void DrawingSystem::shareSplitWallProgress(ecs::EntityID parent, const std::vector<ec::SegmentId>& pieces) {
+		const auto* parentBlueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(parent);
+		if (parentBlueprint == nullptr || pieces.empty()) {
+			return;
+		}
+		// Each piece's length is measured in whole millimetres along the axis its drawn line runs most along, so
+		// the pieces' lengths add up to the line's exactly and no float decides a share. The pieces are taken in
+		// order of their lower corner then their upper one, a key no two pieces share, so a tie goes the same way
+		// whichever end the wall was drawn from.
+		struct Piece {
+			ec::SegmentId			 id;
+			geometry::Vec2i64		 lowerCorner;
+			geometry::Vec2i64		 upperCorner;
+			std::int64_t			 length;
+			ecs::StructureBlueprint* blueprint;
+		};
+		std::vector<Piece> ordered;
+		for (const ec::SegmentId id : pieces) {
+			const ec::WallSegment*	 segment = constructionWorld_.getSegment(id);
+			const geometry::Vec2i64& from = constructionWorld_.getVertex(segment->v0)->pos;
+			const geometry::Vec2i64& to = constructionWorld_.getVertex(segment->v1)->pos;
+			const geometry::Vec2i64	 line = segment->lineEnd - segment->lineStart;
+			const bool				 alongX = std::abs(line.x) >= std::abs(line.y);
+			const bool				 fromLower = std::tie(from.x, from.y) < std::tie(to.x, to.y);
+			ordered.push_back(
+				{.id = id,
+				 .lowerCorner = fromLower ? from : to,
+				 .upperCorner = fromLower ? to : from,
+				 .length = alongX ? std::abs(to.x - from.x) : std::abs(to.y - from.y),
+				 .blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(segment->entity)}
+			);
+			if (ordered.back().blueprint == nullptr) {
+				return;
+			}
+		}
+		std::ranges::sort(ordered, [](const Piece& left, const Piece& right) {
+			return std::tie(left.lowerCorner.x, left.lowerCorner.y, left.upperCorner.x, left.upperCorner.y) <
+				   std::tie(right.lowerCorner.x, right.lowerCorner.y, right.upperCorner.x, right.upperCorner.y);
+		});
+		std::vector<std::int64_t>			  lengths;
+		std::vector<ecs::StructureBlueprint*> blueprints;
+		std::int64_t						  totalLength = 0;
+		for (const Piece& piece : ordered) {
+			lengths.push_back(piece.length);
+			blueprints.push_back(piece.blueprint);
+			totalLength += piece.length;
+		}
+		if (totalLength <= 0) {
+			return;
+		}
+
+		// The pieces need what the wall needed, shared by length in whole units that add up to it, rather than
+		// each priced on its own: rounding each piece up would make the wall cost more for being split.
+		for (ecs::StructureBlueprint* blueprint : blueprints) {
+			blueprint->required.clear();
+		}
+		for (const auto& [defName, quantity] : parentBlueprint->required) {
+			const std::vector<uint32_t> shares = shareByLength(quantity, lengths, totalLength);
+			for (std::size_t index = 0; index < pieces.size(); ++index) {
+				if (shares[index] > 0) {
+					blueprints[index]->required.emplace_back(defName, shares[index]);
+				}
+			}
+		}
+
+		// A built wall's pieces are built, holding what they need.
+		if (parentBlueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete) {
+			for (ecs::StructureBlueprint* blueprint : blueprints) {
+				blueprint->delivered = blueprint->required;
+			}
+			return;
+		}
+
+		// Work by length. Delivered materials by length too, each piece's share rounded down and capped at what it
+		// needs, the remainder handed to the pieces with room, in order; the pieces need what the wall needed, so
+		// all of it fits.
+		const auto requiredOf = [](const ecs::StructureBlueprint& blueprint, const std::string& defName) {
+			const auto entry = std::ranges::find_if(blueprint.required, [&defName](const auto& item) { return item.first == defName; });
+			return entry != blueprint.required.end() ? entry->second : 0U;
+		};
+		for (std::size_t index = 0; index < pieces.size(); ++index) {
+			blueprints[index]->delivered.clear();
+			blueprints[index]->workDone = std::min(
+				static_cast<float>(static_cast<double>(parentBlueprint->workDone) * static_cast<double>(lengths[index]) / static_cast<double>(totalLength)),
+				blueprints[index]->workTotal
+			);
+		}
+		for (const auto& [defName, quantity] : parentBlueprint->delivered) {
+			std::vector<uint32_t> shares(pieces.size(), 0U);
+			uint32_t			  handed = 0;
+			for (std::size_t index = 0; index < pieces.size(); ++index) {
+				shares[index] = std::min(
+					requiredOf(*blueprints[index], defName), static_cast<uint32_t>(static_cast<std::int64_t>(quantity) * lengths[index] / totalLength)
+				);
+				handed += shares[index];
+			}
+			for (std::size_t index = 0; index < pieces.size() && handed < quantity; ++index) {
+				const uint32_t extra = std::min(requiredOf(*blueprints[index], defName) - shares[index], quantity - handed);
+				shares[index] += extra;
+				handed += extra;
+			}
+			// More delivered than the wall needed (none should be) goes to the last piece, which drops it below.
+			shares.back() += quantity - handed;
+			for (std::size_t index = 0; index < pieces.size(); ++index) {
+				if (shares[index] > 0) {
+					blueprints[index]->delivered.emplace_back(defName, shares[index]);
+				}
+			}
+		}
+		auto* constructionSystem = ecsWorld_->tryGetSystem<ecs::ConstructionSystem>();
+		for (std::size_t index = 0; index < ordered.size() && constructionSystem != nullptr; ++index) {
+			const ecs::EntityID entity = constructionWorld_.getSegment(ordered[index].id)->entity;
+			if (const auto* position = ecsWorld_->getComponent<ecs::Position>(entity); position != nullptr) {
+				constructionSystem->dropDeliveredBeyondRequired(entity, position->value);
 			}
 		}
 	}

@@ -127,7 +127,7 @@ namespace ecs::test {
 		EntityID working(std::string_view work, EntityID structure, uint64_t goal, std::vector<EvaluatedOption> options) {
 			if (world.tryGetSystem<ActionSystem>() == nullptr) {
 				world.registerSystem<ActionSystem>(testing::shippedActions(), 42);
-				chains = testing::WiredChains::of(testing::shippedEntries(), testing::shippedActions(), nullptr, testing::shippedVocabulary());
+				chains = testing::WiredChains::of(testing::shippedEntries(), testing::shippedActions(), &testing::shippedThoughtTypes(), testing::shippedVocabulary());
 				EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
 				testing::wireChains(world, testing::shippedEntries(), chains);
 			}

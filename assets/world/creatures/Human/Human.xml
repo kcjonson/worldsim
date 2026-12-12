@@ -20,6 +20,11 @@
       <behavior id="human/enjoying_nature"/>
       <behavior id="human/temperature"/>
       <behavior id="common/wandering"/>
+      <behavior id="human/hold_it_together"/>
+      <behavior id="human/dawdle"/>
+      <behavior id="human/wander_off"/>
+      <behavior id="human/oversleep"/>
+      <behavior id="human/go_anywhere"/>
       <moodCost need="hunger" cost="25"/>
       <moodCost need="thirst" cost="25"/>
       <moodCost need="energy" cost="20"/>

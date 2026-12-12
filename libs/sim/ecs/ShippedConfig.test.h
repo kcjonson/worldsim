@@ -164,6 +164,17 @@ namespace ecs::testing {
 		return library;
 	}
 
+	/// The shipped thought types, read with the shipped vocabulary and library, loaded once for the binary: what the
+	/// `<think>` steps of a library holding the shipped behaviors resolve against.
+	inline const ThoughtTypes& shippedThoughtTypes() {
+		static const ColonistRules rules = [] {
+			ColonistRulesLoad load = loadColonistRules(repoConfig(), shippedHumanConfig(), &shippedEntries());
+			stopOnErrors("colonist rules", load.errors);
+			return std::move(load.rules);
+		}();
+		return *rules.thoughtTypes;
+	}
+
 	/// The shipped human's need levels, drains, and mood costs, loaded once, so a test's colonists drain and seek as
 	/// the game's do.
 	inline const NeedLevels& shippedNeedLevels() {

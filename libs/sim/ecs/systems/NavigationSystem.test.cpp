@@ -4778,7 +4778,7 @@ namespace {
 		if (rig.chains.evaluator == nullptr) {
 			rig.world.registerSystem<ActionSystem>(ecs::testing::shippedActions(), 1234u);
 			rig.chains = ecs::testing::WiredChains::of(
-				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 			);
 			EXPECT_TRUE(rig.chains.errors.empty()) << ::testing::PrintToString(rig.chains.errors);
 			ecs::testing::wireChains(rig.world, ecs::testing::shippedEntries(), rig.chains);

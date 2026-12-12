@@ -458,7 +458,7 @@ namespace ecs::test {
 		/// GameScene wires them. A colonist is offered its creature's chains once it is a Human (Appearance).
 		void wireShippedChains() {
 			shippedChains = ecs::testing::WiredChains::of(
-				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 			);
 			ASSERT_TRUE(shippedChains.errors.empty()) << ::testing::PrintToString(shippedChains.errors);
 			ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
@@ -1574,7 +1574,7 @@ namespace ecs::test {
 		ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
 		world->registerSystem<ActionSystem>(actions.actions, kTestRngSeed);
 		ecs::testing::WiredChains wired =
-			ecs::testing::WiredChains::of(loaded.library, actions.actions, nullptr, ecs::testing::shippedVocabulary());
+			ecs::testing::WiredChains::of(loaded.library, actions.actions, &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary());
 		ASSERT_TRUE(wired.errors.empty()) << ::testing::PrintToString(wired.errors);
 		ecs::testing::wireChains(*world, loaded.library, wired);
 
@@ -1623,7 +1623,7 @@ namespace ecs::test {
 		ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
 		world->registerSystem<ActionSystem>(actions.actions, kTestRngSeed);
 		ecs::testing::WiredChains wired =
-			ecs::testing::WiredChains::of(loaded.library, actions.actions, nullptr, ecs::testing::shippedVocabulary());
+			ecs::testing::WiredChains::of(loaded.library, actions.actions, &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary());
 		ASSERT_TRUE(wired.errors.empty()) << ::testing::PrintToString(wired.errors);
 		ecs::testing::wireChains(*world, loaded.library, wired);
 
@@ -1678,7 +1678,7 @@ namespace ecs::test {
 		orders->actions = resolveActionEntries(orders->loaded.library);
 		EXPECT_TRUE(orders->actions.errors.empty()) << ::testing::PrintToString(orders->actions.errors);
 		world.registerSystem<ActionSystem>(orders->actions.actions, rngSeed);
-		orders->wired = ecs::testing::WiredChains::of(orders->loaded.library, orders->actions.actions, nullptr, ecs::testing::shippedVocabulary());
+		orders->wired = ecs::testing::WiredChains::of(orders->loaded.library, orders->actions.actions, &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary());
 		EXPECT_TRUE(orders->wired.errors.empty()) << ::testing::PrintToString(orders->wired.errors);
 		ecs::testing::wireChains(world, orders->loaded.library, orders->wired);
 		return orders;
@@ -3160,7 +3160,7 @@ namespace ecs::test {
 			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, kTestRngSeed);
 			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 			shippedChains = ecs::testing::WiredChains::of(
-				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 			);
 			ASSERT_TRUE(shippedChains.errors.empty()) << ::testing::PrintToString(shippedChains.errors);
 			ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
@@ -3206,7 +3206,7 @@ namespace ecs::test {
 		/// reads the registry's definitions when it is wired, as the game wires its queries after loading them).
 		void rewireChains() {
 			shippedChains = ecs::testing::WiredChains::of(
-				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 			);
 			ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
 		}
@@ -3834,7 +3834,7 @@ namespace ecs::test {
 		haul.owner = GoalOwner::StorageGoalSystem;
 		haul.destinationEntity = storage;
 		haul.destinationPosition = {4.0F, 0.0F};
-		haul.acceptedCategory = assets::ItemCategory::RawMaterial;
+		haul.acceptedCategories = {assets::ItemCategory::RawMaterial};
 		haul.status = GoalStatus::Available;
 		GoalTaskRegistry::Get().createGoal(std::move(haul));
 
@@ -3958,7 +3958,7 @@ namespace ecs::test {
 		goal.owner = GoalOwner::StorageGoalSystem;
 		goal.destinationEntity = storage;
 		goal.destinationPosition = {4.0F, 0.0F};
-		goal.acceptedCategory = assets::ItemCategory::RawMaterial;
+		goal.acceptedCategories = {assets::ItemCategory::RawMaterial};
 		goal.status = GoalStatus::Available;
 		GoalTaskRegistry::Get().createGoal(std::move(goal));
 
@@ -4019,7 +4019,7 @@ namespace ecs::test {
 		goal.owner = GoalOwner::StorageGoalSystem;
 		goal.destinationEntity = storage;
 		goal.destinationPosition = {4.0F, 0.0F};
-		goal.acceptedCategory = assets::ItemCategory::RawMaterial;
+		goal.acceptedCategories = {assets::ItemCategory::RawMaterial};
 		goal.status = GoalStatus::Available;
 		GoalTaskRegistry::Get().createGoal(std::move(goal));
 
@@ -4083,7 +4083,7 @@ namespace ecs::test {
 		goal.owner = GoalOwner::StorageGoalSystem;
 		goal.destinationEntity = storage;
 		goal.destinationPosition = containerAt;
-		goal.acceptedCategory = assets::ItemCategory::RawMaterial;
+		goal.acceptedCategories = {assets::ItemCategory::RawMaterial};
 		goal.status = GoalStatus::Available;
 		GoalTaskRegistry::Get().createGoal(std::move(goal));
 
@@ -4145,7 +4145,7 @@ namespace ecs::test {
 		goal.owner = GoalOwner::StorageGoalSystem;
 		goal.destinationEntity = storage;
 		goal.destinationPosition = {4.0F, 0.0F};
-		goal.acceptedCategory = assets::ItemCategory::RawMaterial;
+		goal.acceptedCategories = {assets::ItemCategory::RawMaterial};
 		goal.status = GoalStatus::Available;
 		GoalTaskRegistry::Get().createGoal(std::move(goal));
 
@@ -4410,7 +4410,7 @@ namespace ecs::test {
 		category.destinationEntity = makeStorageContainerWithRules(categoryAt, {StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial},
 														  StorageRule{.defName = "Bread", .category = assets::ItemCategory::Food}});
 		category.destinationPosition = categoryAt;
-		category.acceptedCategory = assets::ItemCategory::RawMaterial;
+		category.acceptedCategories = {assets::ItemCategory::RawMaterial};
 		category.acceptedDefNameIds = {breadId, pelletId, breadId};
 		category.status = GoalStatus::Available;
 		const uint64_t categoryGoal = GoalTaskRegistry::Get().createGoal(std::move(category));
@@ -9039,7 +9039,7 @@ namespace ecs::test {
 			ActionEntriesLoad actions = resolveActionEntries(library);
 			ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
 			actionEntries = std::move(actions.actions);
-			chains = ecs::testing::WiredChains::of(library, actionEntries, nullptr, ecs::testing::shippedVocabulary());
+			chains = ecs::testing::WiredChains::of(library, actionEntries, &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary());
 			ASSERT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
 			world->registerSystem<ActionSystem>(actionEntries, kTestRngSeed);
 			ecs::testing::wireChains(*world, library, chains);

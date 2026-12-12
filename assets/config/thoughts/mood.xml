@@ -6,4 +6,40 @@
     <feeling is="resigned" mood="-2" hours="24"/>
     <line>I'm fine. Totally fine.</line>
   </thought>
+
+  <!-- Each low-mood behavior's announcement: its entry in the Log, with the mood cause that set it off. Major, so the
+       Log's Notable view shows it, save holding it together's, whose bottled-up stack already shows. -->
+  <thought id="held_it_together" label="Kept it together" importance="trivial">
+    <feeling is="resigned"/>
+    <line>Deep breaths. Count to ten.</line>
+  </thought>
+  <thought id="dawdled" label="Dragged my feet" importance="major">
+    <feeling is="bored"/>
+    <line>I'll get to it. Eventually.</line>
+    <line>This can wait. Everything can wait.</line>
+  </thought>
+  <thought id="wandered_off" label="Wandered off alone" importance="major">
+    <feeling is="weary"/>
+    <line>I just need some air.</line>
+    <line>Don't follow me.</line>
+  </thought>
+  <thought id="stayed_in_bed" label="Stayed in bed" importance="major">
+    <feeling is="weary"/>
+    <line>Five more minutes. Or hours.</line>
+    <line>The blanket understands me.</line>
+  </thought>
+  <thought id="went_wherever" label="Went wherever" importance="major">
+    <feeling is="resigned"/>
+    <line>Latrines are a social construct.</line>
+  </thought>
+
+  <!-- Reliefs: the words only; the relief table in the creature's mood.xml gives each its size and hours. -->
+  <thought id="walked_it_off" label="Walked it off" importance="normal">
+    <feeling is="relieved"/>
+    <line>Okay. Better. Mostly.</line>
+  </thought>
+  <thought id="slept_it_off" label="Slept it off" importance="normal">
+    <feeling is="relieved"/>
+    <line>I feel almost human.</line>
+  </thought>
 </thoughts>

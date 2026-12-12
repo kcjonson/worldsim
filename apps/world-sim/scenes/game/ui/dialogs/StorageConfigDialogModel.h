@@ -172,9 +172,6 @@ class StorageConfigDialogModel {
 	/// Update rules for selected item
 	void updateSelectedItemRules(const ecs::World& world);
 
-	/// Get category display label
-	static std::string getCategoryLabel(assets::ItemCategory category);
-
 	// State
 	ecs::EntityID currentContainerId{0};
 	std::string	  currentContainerDefName;

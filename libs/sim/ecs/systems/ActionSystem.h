@@ -293,6 +293,10 @@ public:
 	/// smaller: his work ends, the decision holds no walk to it, and he takes a spot on what is left.
 	[[nodiscard]] static bool builderSpotLeft(World& world, const construction::ConstructionWorld* topology, const struct Task& task);
 
+	/// Give the thoughts of every `<think>` step of `chain`, in order, as `entity` running it on `target` would where he
+	/// stands. An episode whose chain only gives thoughts is given them at the roll, his task untouched.
+	void giveThoughts(EntityID entity, const ChainTarget& target, assets::EntryHandle<assets::ChainEntry> chain);
+
 private:
 	/// Within this of its task's target a colonist acts. Colonists bound for one point (a station, a shore point) push
 	/// one another apart, so no more than one could ever reach the point itself. Inside the haul and placement legs'
@@ -535,8 +539,8 @@ private:
 	/// target names, the needs the chain serves, and its rung.
 	[[nodiscard]] queries::ClaimReading claimReading(const ChainActor& actor, const assets::DoStep* acting) const;
 
-	/// `<think>`: the thought to its recipients.
-	void giveThought(const ChainActor& actor, const assets::ThinkStep& step, ThoughtEventTypeId thought);
+	/// `<think>`: the thought to its recipients, as `entity`, standing at `standing`, gives it about `target`.
+	void giveThought(EntityID entity, glm::vec2 standing, const ChainTarget& target, assets::ThoughtRecipient to, ThoughtEventTypeId thought);
 
 	/// `<drop>`: what the chain's takes lifted set down by the drop path, and the claims that followed it released.
 	void dropTaken(const ChainActor& actor);
