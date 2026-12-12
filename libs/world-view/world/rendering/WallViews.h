@@ -13,6 +13,7 @@
 #include <primitives/InstanceData.h>
 #include <world/camera/WorldCamera.h>
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -60,10 +61,13 @@ namespace worldview {
 	  public:
 		WallViews() = default;
 		/// Tests cut chunks under another budget and hold them to another limit (WallBuild::chunkVertexBudget,
-		/// chunkVertexLimit).
+		/// chunkVertexLimit). The limit is at most kWallChunkVertexLimit: a chunk's indices are 16-bit, and one past it
+		/// would wrap.
 		WallViews(std::uint32_t chunkVertexBudget, std::uint32_t chunkVertexLimit)
 			: chunkVertexBudget(chunkVertexBudget),
-			  chunkVertexLimit(chunkVertexLimit) {}
+			  chunkVertexLimit(chunkVertexLimit) {
+			assert(chunkVertexLimit <= kWallChunkVertexLimit);
+		}
 		WallViews(const WallViews&) = delete;
 		WallViews& operator=(const WallViews&) = delete;
 		WallViews(WallViews&&) = delete;

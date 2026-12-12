@@ -347,6 +347,12 @@ namespace {
 		for (const worldview::WallViewChunk& chunk : chunked.chunks) {
 			EXPECT_FALSE(chunk.mesh.vertices.empty());
 			EXPECT_LT(chunk.minX, chunk.maxX);
+			// Its indices are 16-bit and its own: none reaches past its vertices, into another chunk's.
+			EXPECT_LE(chunk.mesh.vertices.size(), worldview::kWallChunkVertexLimit);
+			EXPECT_EQ(chunk.mesh.indices.size() % 3, 0U);
+			for (const std::uint16_t index : chunk.mesh.indices) {
+				ASSERT_LT(index, chunk.mesh.vertices.size());
+			}
 		}
 		const ChunkTally wholeTally = tallyOf(whole);
 		const ChunkTally chunkedTally = tallyOf(chunked);
@@ -363,7 +369,8 @@ namespace {
 	static_assert(worldview::kWallChunkVertexLimit == std::numeric_limits<std::uint16_t>::max());
 
 	// A graph that cannot be held in chunks under the limit has no view at all, so it draws as a rejected graph, its
-	// problem named. A staircase cut nowhere holds its vertices in one chunk; the limit is set one under them.
+	// problem named. A staircase cut nowhere holds its vertices in one chunk: with the limit at exactly that many it
+	// builds, and with the limit one under them it has no view.
 	TEST_F(WallViewTest, GraphPastTheChunkLimitHasNoView) {
 		Vec2i64 at{0, 0};
 		for (int step = 0; step < 20; ++step) {
@@ -375,6 +382,10 @@ namespace {
 		const worldview::WallView whole = view(-1.0F, kUncut);
 		ASSERT_TRUE(whole.error.empty()) << whole.error;
 		ASSERT_EQ(whole.chunks.size(), 1U);
+		const worldview::WallView atTheLimit = view(-1.0F, kUncut, whole.vertexCount);
+		EXPECT_TRUE(atTheLimit.error.empty()) << atTheLimit.error;
+		ASSERT_EQ(atTheLimit.chunks.size(), 1U);
+		EXPECT_EQ(atTheLimit.vertexCount, whole.vertexCount);
 		const std::uint32_t limit = whole.vertexCount - 1;
 		const worldview::WallView wallView = view(-1.0F, kUncut, limit);
 		EXPECT_TRUE(wallView.chunks.empty());

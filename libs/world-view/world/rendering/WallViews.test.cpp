@@ -188,7 +188,7 @@ namespace {
 		};
 		std::vector<std::uint32_t> vertexCounts;
 		{
-			worldview::WallViews measured(kUncut, kUncut);
+			worldview::WallViews measured(kUncut, worldview::kWallChunkVertexLimit);
 			measured.sync(inputs);
 			for (const worldview::WallView* view : measured.views()) {
 				vertexCounts.push_back(view->vertexCount);
