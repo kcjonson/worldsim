@@ -935,6 +935,244 @@ TEST_F(DrawingWallEdgeChainTest, TwoPointChainDoesNotSnapToItsFirstPoint) {
 
 namespace {
 
+	// Two built foundations that meet, each walled round its own corners as a player aims at them
+	// (WOR-902). The pair is turned about the origin, where the camera looks.
+	class DrawingWallNeighboursTest : public DrawingWallChainTest {
+	  protected:
+		enum class Meeting { WholeEdge, PartOfAnEdge, OffsetEdges, Corner };
+
+		struct Pair {
+			construction::FoundationId first = construction::kInvalidFoundation;
+			construction::FoundationId second = construction::kInvalidFoundation;
+		};
+
+		// One foundation walled: the clicks the tool refused, and whether the last click closed the loop
+		// into one wall a corner, each hosted on that foundation.
+		struct Loop {
+			int			refusals = 0;
+			bool		closed = false;
+			std::string firstRefusal;
+		};
+
+		// Where a player's aim lands round a corner: on it, and up to 2 px to each side.
+		static constexpr glm::vec2 kAimPixels[] = {
+			{0.0F, 0.0F}, {2.0F, 0.0F}, {-2.0F, 0.0F}, {0.0F, 2.0F}, {0.0F, -2.0F}, {2.0F, 2.0F}, {-2.0F, -2.0F}, {2.0F, -2.0F}, {-2.0F, 2.0F}, {1.0F, -1.0F},
+		};
+		static constexpr std::size_t kAimCount = std::size(kAimPixels);
+
+		void freshTool(float pixelsPerMeter) {
+			seen.camera.setZoom(pixelsPerMeter / world_sim::testing::kPixelsPerMeter);
+			toasts.clear();
+			drawing = std::make_unique<world_sim::DrawingSystem>(world_sim::DrawingSystem::Args{
+				.world = &seen.world,
+				.camera = &seen.camera,
+				.navigation = nullptr,
+				.callbacks = {.onToast = [this](const std::string& title, const std::string& message) { toasts.emplace_back(title, message); }}
+			});
+		}
+
+		static std::vector<glm::vec2> rectangle(float x, float y, float width, float height) {
+			return {{x, y}, {x + width, y}, {x + width, y + height}, {x, y + height}};
+		}
+
+		static glm::vec2 turned(glm::vec2 point, float degrees) {
+			const float radians = glm::radians(degrees);
+			return {point.x * std::cos(radians) - point.y * std::sin(radians), point.x * std::sin(radians) + point.y * std::cos(radians)};
+		}
+
+		// The millimetre nearest `point` that is not inside `ring`, as a corner snapped onto a neighbour's
+		// slanted edge lands.
+		static geometry::Vec2i64 besideRing(glm::vec2 point, const geometry::Ring& ring) {
+			const geometry::Vec2i64 nearest = geometry::quantize(cedar::Vec2{point.x, point.y});
+			std::optional<geometry::Vec2i64> best;
+			double							 bestDistance = 0.0;
+			for (std::int64_t dx = -1; dx <= 1; ++dx) {
+				for (std::int64_t dy = -1; dy <= 1; ++dy) {
+					const geometry::Vec2i64 candidate{nearest.x + dx, nearest.y + dy};
+					if (geometry::pointInPolygon(candidate, ring) == geometry::PointInPolygon::Inside) {
+						continue;
+					}
+					const cedar::Vec2 at = geometry::dequantize(candidate);
+					const double	  distance = std::hypot(static_cast<double>(at.x - point.x), static_cast<double>(at.y - point.y));
+					if (!best || distance < bestDistance) {
+						best = candidate;
+						bestDistance = distance;
+					}
+				}
+			}
+			return *best;
+		}
+
+		Pair buildPair(Meeting meeting, float degrees) {
+			std::vector<glm::vec2> first;
+			std::vector<glm::vec2> second;
+			switch (meeting) {
+				case Meeting::WholeEdge:
+					first = rectangle(-6.0F, -2.0F, 6.0F, 4.0F);
+					second = rectangle(0.0F, -2.0F, 5.0F, 4.0F);
+					break;
+				case Meeting::PartOfAnEdge:
+					first = rectangle(-6.0F, -3.0F, 6.0F, 6.0F);
+					second = rectangle(0.0F, -1.0F, 4.0F, 2.0F);
+					break;
+				case Meeting::OffsetEdges:
+					first = rectangle(-6.0F, -3.0F, 6.0F, 4.0F);
+					second = rectangle(0.0F, -1.0F, 5.0F, 4.0F);
+					break;
+				case Meeting::Corner:
+					first = rectangle(-6.0F, -4.0F, 6.0F, 4.0F);
+					second = rectangle(0.0F, 0.0F, 5.0F, 4.0F);
+					break;
+			}
+			construction::ConstructionWorld& built = drawing->world();
+			geometry::Ring					 firstRing;
+			for (const glm::vec2 corner : first) {
+				const glm::vec2 at = turned(corner, degrees);
+				firstRing.push_back(geometry::quantize(cedar::Vec2{at.x, at.y}));
+			}
+			geometry::Ring secondRing;
+			for (const glm::vec2 corner : second) {
+				secondRing.push_back(besideRing(turned(corner, degrees), firstRing));
+			}
+			const auto firstFoundation = built.commitFoundation(firstRing, "Wood");
+			const auto secondFoundation = built.commitFoundation(secondRing, "Wood");
+			EXPECT_TRUE(firstFoundation.ok() && secondFoundation.ok());
+			built.setState(firstFoundation.id, construction::FoundationState::Built);
+			built.setState(secondFoundation.id, construction::FoundationState::Built);
+			return {firstFoundation.id, secondFoundation.id};
+		}
+
+		// Walls `foundation` with one click at each of its corners, from corner `start` round in `step`
+		// (1 or -1) and back to `start`, each aim off its corner by kAimPixels from `aim` on.
+		Loop wallRound(construction::FoundationId foundation, std::size_t start, int step, std::size_t aim) {
+			const geometry::Ring			  ring = drawing->world().get(foundation)->ring;
+			const std::size_t				  count = ring.size();
+			const float						  metersPerPixel = 1.0F / (world_sim::testing::kPixelsPerMeter * seen.camera.zoom());
+			std::vector<construction::SegmentId> before;
+			for (const construction::WallSegment& wall : drawing->world().segments()) {
+				before.push_back(wall.id);
+			}
+			const std::size_t toastsBefore = toasts.size();
+			drawing->activateWallTool();
+			for (std::size_t click = 0; click <= count; ++click) {
+				const std::size_t corner = step > 0 ? (start + click) % count : (start + count - click % count) % count;
+				const cedar::Vec2 at = geometry::dequantize(ring[corner]);
+				const glm::vec2	  aimed = glm::vec2{at.x, at.y} + kAimPixels[(aim + click * 3) % kAimCount] * metersPerPixel;
+				hover(aimed);
+				clickWith(*drawing, aimed);
+			}
+			Loop loop;
+			for (std::size_t index = toastsBefore; index < toasts.size(); ++index) {
+				if (toasts[index].first != "Wall placed") {
+					++loop.refusals;
+					if (loop.firstRefusal.empty()) {
+						loop.firstRefusal = toasts[index].first + ": " + toasts[index].second;
+					}
+				}
+			}
+			std::size_t added = 0;
+			bool		hostedThere = true;
+			for (const construction::WallSegment& wall : drawing->world().segments()) {
+				if (std::ranges::find(before, wall.id) == before.end()) {
+					++added;
+					hostedThere = hostedThere && wall.hostFoundation == foundation;
+				}
+			}
+			loop.closed = drawing->status().pointCount == 0 && added == count && hostedThere;
+			drawing->deactivate();
+			return loop;
+		}
+	};
+
+} // namespace
+
+// The pointer's side of a shared corner shows the first point on that side; a later point only the
+// other foundation can take moves the chain there, and the loop builds on it.
+TEST_F(DrawingWallNeighboursTest, AChainStartedOnTheNeighboursSideOfASharedCornerMovesToTheFoundationItWalls) {
+	freshTool(96.0F);
+	const Pair				pair = buildPair(Meeting::WholeEdge, 0.0F);
+	const float				hair = 1.0F / 96.0F;
+	drawing->activateWallTool();
+	clickWith(*drawing, {-hair, -2.0F + hair}); // the shared corner (0, -2), a pixel inside the first foundation
+	ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+	EXPECT_EQ(drawing->snapshot().wallHost, pair.first);
+	EXPECT_LT(drawing->snapshot().points.front().x, 0.0F);
+	hover({5.0F, -2.0F});
+	EXPECT_EQ(drawing->snapshot().wallHost, pair.second);
+	EXPECT_GT(drawing->snapshot().points.front().x, 0.0F);
+	for (const glm::vec2 corner : {glm::vec2{5.0F, -2.0F}, glm::vec2{5.0F, 2.0F}, glm::vec2{0.0F, 2.0F}, glm::vec2{-hair, -2.0F + hair}}) {
+		clickWith(*drawing, corner);
+	}
+	EXPECT_EQ(drawing->status().pointCount, 0) << lastToast();
+	ASSERT_EQ(drawing->world().segments().size(), 4U) << lastToast();
+	for (const construction::WallSegment& wall : drawing->world().segments()) {
+		EXPECT_EQ(wall.hostFoundation, pair.second);
+	}
+	EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
+}
+
+// Two points on a shared edge leave either foundation open; Backspace after a third names one opens both again.
+TEST_F(DrawingWallNeighboursTest, BackspaceReopensTheFoundationsTheEarlierPointsLeftOpen) {
+	freshTool(96.0F);
+	const Pair pair = buildPair(Meeting::WholeEdge, 0.0F);
+	drawing->activateWallTool();
+	clickWith(*drawing, {0.0F, -2.0F});
+	clickWith(*drawing, {0.0F, 2.0F});
+	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
+	clickWith(*drawing, {5.0F, 2.0F});
+	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
+	EXPECT_EQ(drawing->snapshot().wallHost, pair.second);
+	hover({-6.0F, 2.0F});
+	EXPECT_EQ(drawing->snapshot().wallHost, pair.second);
+	ASSERT_TRUE(drawing->removeLastPoint());
+	hover({-6.0F, 2.0F});
+	EXPECT_EQ(drawing->snapshot().wallHost, pair.first);
+	clickWith(*drawing, {-6.0F, 2.0F});
+	clickWith(*drawing, {-6.0F, -2.0F});
+	clickWith(*drawing, {0.0F, -2.0F});
+	EXPECT_EQ(drawing->status().pointCount, 0) << lastToast();
+	ASSERT_EQ(drawing->world().segments().size(), 4U) << lastToast();
+	for (const construction::WallSegment& wall : drawing->world().segments()) {
+		EXPECT_EQ(wall.hostFoundation, pair.first);
+	}
+}
+
+// Both foundations of every pair walled whole, whichever corner the loop starts from, either way round,
+// with the aim up to 2 px off each corner, at the near, middle, and far zooms and every wall thickness.
+TEST_F(DrawingWallNeighboursTest, BothFoundationsOfAPairAreWalledWhole) {
+	int loops = 0;
+	for (const Meeting meeting : {Meeting::WholeEdge, Meeting::PartOfAnEdge, Meeting::OffsetEdges, Meeting::Corner}) {
+		for (const float degrees : {0.0F, 28.7F, 68.0F}) {
+			for (const float pixelsPerMeter : {24.0F, 160.0F}) {
+				for (const char* thickness : {"Light", "Heavy"}) {
+					for (const std::size_t start : {std::size_t{0}, std::size_t{1}}) {
+						for (const int step : {1, -1}) {
+							const std::size_t aim = (loops / 2) % kAimCount;
+							SCOPED_TRACE(
+								::testing::Message() << "meeting " << static_cast<int>(meeting) << ", " << degrees << " degrees, " << pixelsPerMeter
+													 << " px/m, " << thickness << ", start " << start << ", step " << step << ", aim " << aim
+							);
+							freshTool(pixelsPerMeter);
+							drawing->setActiveThicknessPreset(thickness);
+							const Pair pair = buildPair(meeting, degrees);
+							for (const construction::FoundationId foundation : {pair.first, pair.second}) {
+								const Loop loop = wallRound(foundation, start, step, aim);
+								++loops;
+								EXPECT_EQ(loop.refusals, 0) << loop.firstRefusal;
+								EXPECT_TRUE(loop.closed) << "foundation " << foundation;
+							}
+							EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
+						}
+					}
+				}
+			}
+		}
+	}
+	EXPECT_EQ(loops, 4 * 3 * 2 * 2 * 2 * 2 * 2);
+}
+
+namespace {
+
 	using world_sim::testing::kCreekY;
 
 	// The wall tool over a real nav mesh crossed by a fordable creek. A wall starts on a foundation,

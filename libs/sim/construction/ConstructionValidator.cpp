@@ -3,6 +3,7 @@
 #include "ConstructionWorld.h"
 #include "ItemClearance.h"
 #include "OpeningGeometry.h"
+#include "SnapGuidesDetail.h"
 #include "WallJoin.h"
 
 #include "../ecs/components/StructureBlueprint.h"
@@ -157,6 +158,68 @@ namespace construction {
 				}
 			}
 			return false;
+		}
+
+		// How far a flush wall's centre line may sit off its edge's inset line: the millimetre rounding of
+		// its two inset corners.
+		constexpr double kFlushLineSlackMm = 1.5;
+
+		// Whether the wall from `start` to `end` stands flush along an edge of `ring`: both ends on that
+		// edge's inset line (outerFaceFlushCorner's), within the edge's span and its inset past each end.
+		bool flushAlongAnEdge(const geometry::Vec2i64& start, const geometry::Vec2i64& end, std::int64_t halfThicknessMm, const geometry::Ring& ring) {
+			const double	  inset = static_cast<double>(halfThicknessMm + snap_guides::kFlushInsetSafetyMm);
+			const std::size_t count = ring.size();
+			for (std::size_t edge = 0; edge < count; ++edge) {
+				const geometry::Vec2i64& from = ring[edge];
+				const geometry::Vec2i64& to = ring[(edge + 1) % count];
+				const double			 runX = static_cast<double>(to.x - from.x);
+				const double			 runY = static_cast<double>(to.y - from.y);
+				const double			 length = std::hypot(runX, runY);
+				if (length <= 0.0) {
+					continue;
+				}
+				const auto onInsetLine = [&](const geometry::Vec2i64& point) {
+					const double offsetX = static_cast<double>(point.x - from.x);
+					const double offsetY = static_cast<double>(point.y - from.y);
+					const double across = std::abs(runX * offsetY - runY * offsetX) / length;
+					const double along = (runX * offsetX + runY * offsetY) / length;
+					return std::abs(across - inset) <= kFlushLineSlackMm && along >= -inset && along <= length + inset;
+				};
+				if (onInsetLine(start) && onInsetLine(end)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// Whether two foundations touch: a corner of either on the other's outline.
+		bool foundationsMeet(const geometry::Ring& first, const geometry::Ring& second) {
+			const auto touches = [](const geometry::Ring& corners, const geometry::Ring& outline) {
+				return std::ranges::any_of(corners, [&outline](const geometry::Vec2i64& corner) {
+					return geometry::vertexTouchesRing(corner, outline, kFoundationTouchToleranceMm);
+				});
+			};
+			return touches(first, second) || touches(second, first);
+		}
+
+		// Whether the wall `start`-`end` on `host` and the wall `otherStart`-`otherEnd` on `otherHost` are on two
+		// foundations that meet, each flush along an edge of its own.
+		bool backToBackOnMeetingFoundations(
+			const ConstructionWorld& world,
+			const geometry::Vec2i64& start,
+			const geometry::Vec2i64& end,
+			std::int64_t			 halfThicknessMm,
+			FoundationId			 host,
+			const geometry::Vec2i64& otherStart,
+			const geometry::Vec2i64& otherEnd,
+			std::int64_t			 otherHalfThicknessMm,
+			FoundationId			 otherHost
+		) {
+			const Foundation* foundation = world.get(host);
+			const Foundation* other = world.get(otherHost);
+			return host != otherHost && foundation != nullptr && other != nullptr && foundationsMeet(foundation->ring, other->ring) &&
+				   flushAlongAnEdge(start, end, halfThicknessMm, foundation->ring) &&
+				   flushAlongAnEdge(otherStart, otherEnd, otherHalfThicknessMm, other->ring);
 		}
 
 		// Two foundations with disjoint interiors must, everywhere, either touch
@@ -1099,8 +1162,12 @@ namespace construction {
 			// sitting close alongside each other need the pathing gap between their
 			// faces. Walls meeting at an angle are not a parallel run -- a true
 			// intersection/overlap is already caught above -- so don't reject them.
+			// Walls on two foundations that meet, each flush along an edge of its own, stand back to back
+			// across the meeting: the gap between them is the foundations' zero gap and the two flush
+			// insets, with nothing to path through.
 			const bool parallel = geometry::cross(d, e1 - e0).sign() == 0;
-			if (parallel && bandsCloserThan(candBand, otherBand, c.minParallelClearanceMm)) {
+			if (parallel && bandsCloserThan(candBand, otherBand, c.minParallelClearanceMm) &&
+				!backToBackOnMeetingFoundations(*world_, qa, qb, half, host, e0, e1, otherHalf, s.hostFoundation)) {
 				return {ValidationCode::ParallelClearanceTooSmall, 0, 0, 0.0};
 			}
 		}

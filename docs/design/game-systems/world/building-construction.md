@@ -162,7 +162,7 @@ A wall is drawn as a mathematical line; its thickness has to sit somewhere relat
 
 Every wall has exactly one **host foundation**: the foundation containing its full thickness footprint. The host gates the wall's build order, counts it in the foundation's panel summary, blocks foundation demolition while the wall stands, and includes it in the Demolish building cascade.
 
-On a shared edge between two snapped foundations there is no co-ownership. The wall snaps flush to the side the cursor approaches from and hosts there. Room detection and pathing operate on geometry alone and don't care about ownership, so the neighboring building still gets enclosure from a wall it doesn't own. (Co-owned walls would make build gating and demolition cascades ambiguous for no player-visible benefit.)
+On a shared edge between two snapped foundations there is no co-ownership. A wall hosts on the foundation its chain belongs to and sits flush on that side (Which foundation a chain belongs to, below); walling both foundations puts one wall on each side, back to back across the shared edge. Room detection and pathing operate on geometry alone and don't care about ownership, so the neighboring building still gets enclosure from a wall it doesn't own. (Co-owned walls would make build gating and demolition cascades ambiguous for no player-visible benefit.)
 
 ### Drawing walls
 
@@ -189,6 +189,12 @@ A wall end blocks a wall flush along a foundation edge when it isn't on the edge
 
 Alt drops guides, angle steps, squaring, and the length step and keeps 2 to 5 (the close onto the chain's first point is skipped too). Walls may be drawn anywhere on the foundation, not just at edges: a wall in the middle of a foundation touching nothing is valid, subject to clearance constraints.
 
+#### Which foundation a chain belongs to
+
+A chain belongs to one foundation, and every point of it snaps to that foundation alone: its corners, its edges, and the walls on it. A neighbouring foundation's corners, edges, and walls never catch, however near.
+
+Before the first click the pointer names the foundation: the one it is on, else the one with a corner nearest within the corner catch, else the one with an edge nearest within the edge catch. Where two foundations meet, at a shared corner or along a shared edge, a player aiming at the corner lands a pixel or two to either side at random, so that click can't be trusted to name the building. The chain stays open to every foundation its points can sit on, and shows on the side the pointer is on, or on another open one when the pointer's side would refuse the point. The first point only one of them can take names the foundation for good, and the earlier points move onto that foundation's inset corners and edges: on screen they hop across the shared edge, a wall's thickness or so, as the pointer heads for a corner only that building has. Backspace past that point opens the others again. The rule holds at any rotation, and the result never depends on which foundation was placed first.
+
 ### Edge Fill
 
 **Ctrl+click on a foundation edge** instantly places a wall blueprint along that entire edge, no dragging. If the edge is partially walled already, the fill covers the remaining gaps. Right-click is reserved for ending/canceling the chain, which is why Ctrl+click gets the job.
@@ -201,7 +207,7 @@ Same pathfinding rationale as foundations: a gap between walls is either zero (j
 |------------|------|------------------|
 | Minimum segment length | No stub walls | 0.5 m |
 | Minimum junction angle | Walls meeting at a point can't form knife-edges | 30° |
-| Minimum parallel clearance | Wall faces (thickness included) can't pass closer than pathing clearance unless they join | 0.8 m face-to-face |
+| Minimum parallel clearance | Wall faces (thickness included) can't pass closer than pathing clearance unless they join, or stand on two foundations that meet, each flush along an edge of its own (back to back across a shared edge, or end to end past a shared corner): that gap is the foundations' zero gap and the walls' flush insets | 0.8 m face-to-face |
 | Overlap | Walls can't overlap other walls; they may only meet at junction points | — |
 | Containment | The wall's full thickness footprint must lie within the foundation | — |
 | Crossing | Drawing across an existing wall snaps to a junction on it rather than crossing (no X-crossings in v1; make two T-junctions) | — |
