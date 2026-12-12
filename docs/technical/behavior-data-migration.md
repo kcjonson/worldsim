@@ -1337,8 +1337,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       chain, the roll, the log-only chains, `count_of`, `per`, `mood_source`, the facts as terms on `target`,
       `human_mood`, `observed`, `any_need_urgent`, `<ends hours>`, `<ends when>`, and the start limit (stages 1, 2a,
       and 2b); each behavior's cooldown, `<ends hours>` counted from the act, the baseline affinity read from
-      attributes and traits, and an episode taking a colonist from direct control (stage 2c); bumping is its own ticket,
-      and the shipped behaviors and what the player sees wait for stage 3.
+      attributes and traits, and an episode taking a colonist from direct control (stage 2c); bumping by rung, the
+      `low_mood` rung marked (its own ticket, after stage 2c); the shipped behaviors and what the player sees wait for
+      stage 3.
     - Deleted: the colony-wide `<Cooldown>` of `<Episodes>`, the `<affinity when add>` condition rows and the
       creation-time affinity start (stage 2c).
     - Must pass: the WOR-951 tests, scenario 18.
@@ -1393,9 +1394,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         `AIDecisionSystem::setControlTakenCallback` and lets go of him with the refusal's toast under his name, and the
         episode proceeds. The rule for a target another colonist holds is the design's: the episode bumps a claim on it
         held on a lower rung ([Mood](../design/game-systems/colonists/mood.md), the episode cycle, step 3;
-        [Task claims, Bumping](./task-claims.md#bumping-planned)). The engine has no bumping: the claim index keeps no
-        claimant list, only totals and the top holder, and nothing marks a holder's claims as bumped or makes a bumped
-        colonist drop his task and plan again. Bumping is its own work, before stage 3 (question 17).
+        [Task claims, Bumping](./task-claims.md#bumping)), built as its own work after stage 2c (question 17).
       - Relief and development (stage 2). An episode whose chain finishes gives its relief as a timed thought, its size
         from the relief table (none, small +3 for 6 h, medium +8 for 12 h, large +15 for a day) and its words from
         question 7, and any relief ends the `bottled_up` stack. A colonist's affinity for a behavior is his baseline
@@ -1556,7 +1555,30 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            (question 21). The rule that every episode ends: at least one `<ends>` row, and the chain's end ends it in any
            case (question 3).
         Then bumping, its own ticket (question 17): a low-mood episode takes its target from a colonist on a lower
-        rung. Stage 3 waits on it.
+        rung. Built (2026-12-11): `bumps="true"` on a ladder `<rung>` (`PriorityConfig::bumps`), the `low_mood` rung the
+        one marked; `bumpable` (a lower rung, the holder's live task still the one that claimed and not at its target);
+        `ClaimReading::bumps`, set from the reading's rung wherever a reading is made, which reads a bumpable holder of a
+        use or a source share as holding, not taking (`queries::takes`); every lower rung reading a bumping rung's claim
+        as taken, food included; `ClaimIndex::forEachClaimant`, the claimant list; and the bump wherever the chain takes
+        its claims on a target, its selection and a later leg alike (`ActionSystem::takeStepClaims`, then
+        `AIDecisionSystem::bumpLowerRungs`, in `Bumping.cpp`): every bumpable holder of a use, unless a holder it may not
+        bump still holds it, and of a source the lowest-ranked, latest bumpable shares that cover its shortfall, none
+        when they cannot or its count is unknown (`takeableUnits`, shared with the arrival check). A bumped holder's claims on the
+        target leave his task and the index at once, his task is marked with the bumper (`Task::bumpedBy`), and his
+        next decision ends it through the switch path as any interruption does (`bumpHolder`). A slot is never bumped,
+        nor a claim on goods carried. Nothing ships a `<lowMood>`, so nothing in the game bumps. Tests on test entries
+        in `LowMoodEpisodes.test.cpp` (`AnEpisodeBumpsAHolderOnALowerRungAsItsChainTakesTheTarget`,
+        `AHolderWhoReachedTheTargetByWalkingIsNotBumped`, `ALaterLegOfABumpingChainBumpsAsItsSelectionDoes`,
+        `ASourceOfUnknownCountIsSharedAndBumpsNobody`,
+        `TwoEpisodesInOneUpdateBumpOnceAndPassOverTheSameAndAHigherRung`, `AHolderAtWorkOnTheTargetIsNotBumped`,
+        `AUseAHolderItMayNotBumpStillHoldsBumpsNobody`, `AShareOfASourceIsBumpedFromTheLowestRankedLatestHolderOnly`,
+        `AShortfallTheBumpableSharesCannotCoverBumpsNobody`, `AHolderBumpedFromAStoreStillHoldingSomeStartsAgainAtHisDecision`,
+        `AnActionBegunAfterTheBumpDoesNotKeepTheBumpedTask`), `ArmfulBetweenCutsTest.ABumpedCutCarriesItsArmfulInRatherThanHoldTheLeg`,
+        and the ladder's `bumps` in `WorkConfig.test.cpp`. A bumped task ends at its colonist's next decision on every
+        path; a bumped colonist with a two-hand armful its root wants carries it in, the carry-in checked as the
+        selection checks a row (`checkRow`). The rule is [Task claims, Bumping](./task-claims.md#bumping).
+        Stage 3 is unblocked once this merges; a colonist who loses a target to an episode is shown nothing (question
+        17 (c)).
         3. The shipped behaviors and what the player sees (behavior change), each with its duration and cooldown from
            Mood's tables (question 31). (a) The five real ones: Hold it together, Oversleep, Spread gloom, Binge eat, Skip
            hygiene. (b) Vent, Snipe, and Argue, one-sided (question 16). (c) Dawdle, Wander off alone, Eat the last of
@@ -1690,6 +1712,24 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
             target is passed over as in any query, and bumping replaces that when it lands with its own work.
             Settled (2026-12-11, the owner): "Build bumping first". Bumping is its own ticket, and the shipped behaviors
             wait on it; no interim.
+            Built (2026-12-11): bumping by rung, the `low_mood` rung marked, as stage 2's "Then bumping" entry says. The
+            design's readings it settles: the bump comes where the chain takes its claims (its selection, a later leg),
+            not at the roll's pick, and is final; a holder whose task has reached the target is never bumped, whether or
+            not his action can be interrupted (wider than the design's "once its holder's action on that target has
+            started"); only a use and a source share are bumped, the claims a target query's candidates carry, never a
+            slot; whole holders are bumped, never shrunk; the bumped colonist's claims on the target go at once, and his
+            next decision ends his task through the switch path. Three questions followed, settled by the owner:
+            (a) Should a starving colonist, a threat, or the player's orders also take what another colonist is heading
+            for? Settled (2026-12-11, the owner): "AI decisions should not "bump". not even starving. nor should player
+            orders. its an extremely rare case.", with mood episodes the one exception: nothing else ever takes a target
+            from a colonist, and the ladder marks `low_mood` alone. A later possibility, not a rule and not scheduled: "as
+            a follow up, we might make player orders bump. but we don't have player orders in yet, so it would be
+            sequenced after that".
+            (b) May a colonist in a mood episode take the thing a colonist carrying out the player's order was walking
+            to? Settled (2026-12-11, the owner): "yes, your order is cancelled, not delayed". Built so: the order ends
+            with his task and is never resumed (`AnEpisodeTakingAnOrderedColonistsTargetCancelsTheOrder`).
+            (c) Is the colonist who lost the target told? Settled (2026-12-11, the owner): "no, "bumped" is not a game
+            concept to the player". No thought, no trace line, no toast; `Task::bumpedBy` is engine state only.
         18. Whether an episode a critical need interrupts counts: recommended affinity rises at the pick, and relief comes
             only from a finished chain.
             Settled (2026-12-11, the orchestrator's ruling, which the owner may change): an interrupted episode
@@ -1845,7 +1885,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 
 ## Not in this plan
 
-- Bumping, ownership, beds as slots, and mobile-target claims.
+- Ownership, beds as slots, and
+  mobile-target claims.
 - The command-mode UI and context menus for player orders; phase 4 builds the orders and a dev verb.
 - Lua: the `script` attribute stays reserved.
 - Animals, the cow, and the care goal system.

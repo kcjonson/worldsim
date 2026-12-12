@@ -15,6 +15,7 @@
 
 #include <glm/vec2.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -213,6 +214,17 @@ namespace assets {
 
 		[[nodiscard]] bool overlapsInPlan(size_t first, size_t second) const { return planOverlap[first * placements.size() + second]; }
 	};
+
+	/// An item's height: the greatest top among its parts, flat ones included, each the height its view lifts that
+	/// part's top to. 0 for an item with no parts. What the indoor height rule holds against the wall height
+	/// (walls-with-height.md, section 12).
+	[[nodiscard]] inline float partsHeightMeters(const PartsAsset& asset) {
+		float height = 0.0F;
+		for (const PartDefinition& part : asset.parts) {
+			height = std::max(height, part.topMeters);
+		}
+		return height;
+	}
 
 	/// The tunables loading reads (rotatable-placed-items.md, section 18).
 	struct PartsLoadConfig {

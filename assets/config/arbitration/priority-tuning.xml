@@ -15,13 +15,17 @@
   opportunistic_work, and idle, so a ladder without one of them, or with them out of that order, fails the load. Other
   rungs may sit anywhere among them. The ladder holds at most 255 rungs.
 
+  A rung with bumps="true" bumps: a chain selected on it takes a claimed target from a holder whose task is on a
+  lower rung and who has not begun his work on it, and that holder's task ends (see
+  /docs/technical/task-claims.md, Bumping). A rung without it takes nothing from anyone.
+
   See /docs/design/game-systems/colonists/priority-config.md for details.
 -->
 <arbitration>
   <ladder>
     <rung name="survival"/>
     <rung name="critical_need"/>
-    <rung name="low_mood"/>
+    <rung name="low_mood" bumps="true"/>
     <rung name="player_order"/>
     <rung name="urgent_need"/>
     <rung name="own_unfinished_work"/>

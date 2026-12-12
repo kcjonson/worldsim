@@ -1953,7 +1953,7 @@ The ladder is a list of named rungs, in order, declared once in `assets/config/a
   <ladder>
     <rung name="survival"/>
     <rung name="critical_need"/>
-    <rung name="low_mood"/>
+    <rung name="low_mood" bumps="true"/>
     <rung name="player_order"/>
     <rung name="urgent_need"/>
     <rung name="own_unfinished_work"/>
@@ -1970,6 +1970,11 @@ assigned colony work is `committed_work`, since "order" means only a player's or
 is `low_mood`. This document is
 the authority for the ladder's rungs and their order; [Colonist task arbitration](./colonist-task-arbitration.md)
 is the authority for the (rung, score) key and the switch gate.
+
+A rung with `bumps="true"` is a bumping rung: a chain selected on it takes a claimed target's use or source share from
+a holder on a lower rung who has not reached it, and that holder's task ends ([Task claims,
+Bumping](./task-claims.md#bumping)). `low_mood` is the one rung marked, and by the owner's 2026-12-11 decision (below)
+it is the only rung that does this. The mark is the ladder's data, so no entry and no engine code names a rung for it.
 
 | Chain | Rung |
 |---|---|
@@ -2028,8 +2033,9 @@ chain's target:
 ```
 
 `on` says what the context menu offers the order on. An order takes the claims its chain names by the
-same rules as anything else, and as the `player_order` rung it bumps a claim on its target held on a
-lower rung ([Task claims, Bumping](./task-claims.md#bumping-planned)). There is no "move here"
+same rules as anything else, and takes nothing from anyone. A mood episode takes the thing a colonist carrying out an
+order is on his way to, and the order is cancelled, not delayed (the 2026-12-11 decision below; [Task claims,
+Bumping](./task-claims.md#bumping)). There is no "move here"
 order. Moving a
 colonist is direct control: direct control suspends the AI, snaps the click to walkable ground, and returns the creature's
 work to the pool ([Player control](../design/features/player-control.md)). Direct control and player
@@ -2337,7 +2343,9 @@ The `low_mood` rung sits directly below critical needs and above the player's or
 player cannot draft, direct, or order a colonist during an episode. A critical need still interrupts a
 low-mood behavior. For that, a low-mood behavior's do steps use interruptable actions, or short ones
 that complete before the gate is asked again, since a non-interruptable action blocks every switch.
-A colonist in an episode bumps another colonist's claim on its target when a lower rung holds it ([Task claims, Bumping](./task-claims.md#bumping-planned)).
+A colonist in an episode bumps another colonist's claim on its target when a lower rung holds it and its holder has not
+reached it ([Task claims, Bumping](./task-claims.md#bumping)): the target query draws such a target as held, not taken,
+and the episode's selection takes it as its chain's claims are taken.
 
 A low-mood behavior may have a chain whose only step gives a thought, the log-only rule in Mood: the
 episode is announced and logged, and nothing in the world changes. Leaving the colony is a chain ending in `<leave_colony/>`.
@@ -2725,6 +2733,10 @@ The following he settled with "Yes to all" when they were put to him:
 - 2026-11-17: Temperature's mood cost is 60, up from 40.
 - 2026-11-20: A mood episode bumps another colonist's claim on its target held on a lower rung (the `low_mood` rung is a bumping rung).
 - 2026-11-20: A player's order bumps another colonist's claim on its target held on a lower rung (the `player_order` rung is a bumping rung).
+- 2026-12-11: Only a mood episode takes a target from another colonist, and the 2026-11-20 player's-order line is
+  withdrawn: "AI decisions should not "bump". not even starving. nor should player orders. its an extremely rare case.",
+  mood episodes the one exception. An order whose target an episode takes is "cancelled, not delayed", and the
+  colonist who loses it is told nothing: "no, "bumped" is not a game concept to the player".
 
 Corrections from the first build of the loaders (WOR-1067, Entry loaders for actions, queries, chains, and
 behaviors):
