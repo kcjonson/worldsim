@@ -101,6 +101,8 @@ A highlight line a quarter of the cap's width, the cap colour lightened by about
 
 No line is drawn across the footprint where a band meets a junction, and none along the mitre between two faces; the change of tone marks it.
 
+Every line and edge of a wall is smooth at any angle. A wall drawn on a diagonal has no stair steps along its outline, its cap, its faces, its highlight, or its doors and windows: the game is drawn from vectors and a wall reads that way.
+
 ## Small sizes
 
 No stroke draws thinner than one screen pixel. A wall face narrower than one screen pixel draws one screen pixel wide, as long as the cap beside it keeps at least one screen pixel of width, so a wall three pixels wide or more is drawn whole: every wall is at the default zoom, the thinnest included. A wall narrower than that loses its taper and nothing else: it stands straight, a box with its cap at the footprint's full width, raised as every wall's is, and a face under the cap on each side that looks toward the viewer. A wall keeps its height this way until that height is itself under one screen pixel, which is far out, where the thinnest wall is under a pixel wide; from there a wall is its cap and its outline.

@@ -96,6 +96,21 @@ namespace {
 		return build;
 	}
 
+	/// The mean size of the views of `builds`, as counters: what a view costs to hold and to draw.
+	void countViews(benchmark::State& state, const std::vector<worldview::WallBuild>& builds) {
+		double vertices = 0.0;
+		double triangles = 0.0;
+		for (const worldview::WallBuild& build : builds) {
+			for (const worldview::WallViewChunk& chunk : worldview::buildWallView(build).chunks) {
+				vertices += static_cast<double>(chunk.mesh.vertices.size());
+				triangles += static_cast<double>(chunk.mesh.indices.size() / 3);
+			}
+		}
+		const auto views = static_cast<double>(builds.size());
+		state.counters["verticesPerView"] = vertices / views;
+		state.counters["trianglesPerView"] = triangles / views;
+	}
+
 	void oneWallAtFortyFiveDegrees(benchmark::State& state) {
 		construction::ConstructionWorld world;
 		builtWall(world, {0, 0}, {7071, 7071});
@@ -103,6 +118,7 @@ namespace {
 		for (auto _ : state) {
 			benchmark::DoNotOptimize(worldview::buildWallView(build));
 		}
+		countViews(state, {build});
 	}
 	BENCHMARK(oneWallAtFortyFiveDegrees)->Unit(benchmark::kMicrosecond);
 
@@ -114,6 +130,11 @@ namespace {
 			views->sync({.world = world, .config = setup().config, .viewRevision = 1, .renderingRevision = 1});
 			benchmark::DoNotOptimize(views->report());
 		}
+		std::vector<worldview::WallBuild> builds;
+		for (const construction::WallGraphShape& shape : construction::wallGraphShapes(world, setup().config.walls.taperFraction)) {
+			builds.push_back(buildOf(shape));
+		}
+		countViews(state, builds);
 	}
 	BENCHMARK(sixtyBuildingBaseViews)->Unit(benchmark::kMillisecond);
 
@@ -124,6 +145,7 @@ namespace {
 		for (auto _ : state) {
 			benchmark::DoNotOptimize(worldview::buildWallView(build));
 		}
+		countViews(state, {build});
 	}
 	BENCHMARK(oneRegionRebuild)->Unit(benchmark::kMicrosecond);
 
