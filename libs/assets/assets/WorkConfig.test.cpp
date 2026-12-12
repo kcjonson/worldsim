@@ -432,6 +432,11 @@ TEST_F(WorkConfigTest, LoadWorkConfig_ShippedValuesArePinned) {
 	ASSERT_TRUE(loadWorkConfig(shippedConfigRoot(), shippedHuman()).empty());
 
 	EXPECT_EQ(MemoryConfig::Get().recentSightingGameMinutes(), 30.0F);
+	// Bumping is the low_mood rung's alone, so a mood episode bumps and nothing else does.
+	const PriorityConfig& priorities = PriorityConfig::Get();
+	for (uint8_t rung = 0; rung < priorities.rungs().size(); ++rung) {
+		EXPECT_EQ(priorities.bumps(rung), rung == priorities.decisionRungs().lowMood) << priorities.rungs()[rung];
+	}
 }
 
 TEST_F(WorkConfigTest, PriorityConfig_LadderMistakesNameTheFileAndLoadNothing) {
@@ -463,6 +468,10 @@ TEST_F(WorkConfigTest, PriorityConfig_LadderMistakesNameTheFileAndLoadNothing) {
 	EXPECT_EQ(
 		problemsFor("<ladder><rung name=\"survival\"/><rung name=\"idle\" tier=\"9\"/></ladder>"),
 		std::vector<std::string>{"<ladder> rung 2: unknown attribute 'tier'"}
+	);
+	EXPECT_EQ(
+		problemsFor("<ladder><rung name=\"survival\"/><rung name=\"idle\" bumps=\"yes\"/></ladder>"),
+		std::vector<std::string>{"<ladder> rung 2 bumps must be true or false, got \"yes\""}
 	);
 	EXPECT_EQ(
 		problemsFor("<ladder><step name=\"idle\"/></ladder>"),

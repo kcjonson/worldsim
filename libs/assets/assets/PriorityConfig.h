@@ -9,6 +9,7 @@
 //
 // See /docs/design/game-systems/colonists/priority-config.md for design details.
 
+#include <bitset>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -100,6 +101,10 @@ namespace assets {
 		/// rungs the ladder lacks, else one for the first two out of order; empty when the ladder has them all in order.
 		[[nodiscard]] const std::vector<std::string>& decisionRungProblems() const { return decisionRungProblemList; }
 
+		/// Whether a chain selected on the rung at `position` takes a claimed target from a holder on a lower rung who has
+		/// not begun his work on it (task-claims.md, Bumping): the rung's `bumps="true"` in the ladder.
+		[[nodiscard]] bool bumps(uint8_t position) const { return bumpingRungs.test(position); }
+
 		// --- Bonus Calculations ---
 
 		/// Calculate the within-tier distance factor for the (tier, score) arbitration: a strong,
@@ -131,8 +136,9 @@ namespace assets {
 	  private:
 		PriorityConfig() = default;
 
-		/// Read the one <ladder> under `root` into rungNames, adding what is wrong with it to `problems`.
-		void parseLadder(const pugi::xml_node& root, const std::string& source, std::vector<std::string>& problems);
+		/// Read the one <ladder> under `root` into rungNames and bumpingRungs, adding what is wrong with it to `problems`, and
+		/// a malformed `bumps` to `reader`.
+		void parseLadder(const pugi::xml_node& root, const std::string& source, std::vector<std::string>& problems, ConfigReader& reader);
 
 		/// Find the decision's rungs in rungNames, noting each one missing against `source`.
 		void resolveDecisionRungs(const std::string& source);
@@ -144,6 +150,8 @@ namespace assets {
 
 		/// The ladder's rung names, highest first
 		std::vector<std::string> rungNames;
+		/// The rungs that bump, by position; a position is eight bits.
+		std::bitset<256> bumpingRungs;
 
 		DecisionRungs			 decisionRungPositions;
 		std::vector<std::string> decisionRungProblemList;

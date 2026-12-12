@@ -23,6 +23,7 @@
 
 #include <assets/MemoryConfig.h>
 #include <assets/MoodConfig.h>
+#include <assets/PriorityConfig.h>
 
 #include <utils/Log.h>
 
@@ -329,7 +330,12 @@ namespace ecs {
 			if (entry.target.has_value()) {
 				drawnBy = asker;
 				drawnBy.query = entry.target->handle;
-				drawnBy.claims = {.kinds = behavior.claimsOnTarget, .tier = m_rungs.lowMood, .self = ClaimExclusion::of(task)};
+				drawnBy.claims = {
+					.kinds = behavior.claimsOnTarget,
+					.tier = m_rungs.lowMood,
+					.bumps = assets::PriorityConfig::Get().bumps(m_rungs.lowMood),
+					.self = ClaimExclusion::of(task),
+				};
 				const queries::QueryResult result =
 					evaluator->evaluate(drawnBy, lowMoodQueryWorld(evaluator->readsStorageContainers(drawnBy.query), now, &m_rollRng));
 				if (result.target() == nullptr) {
