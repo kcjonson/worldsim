@@ -2,7 +2,8 @@
 <!--
   Taking down a structure the player ordered demolished: worked from its nearest walkable point, its work counted
   down to 0, when it is removed and its salvage dropped. Its goal is offered only once what stands on it is gone, and
-  only while work is left to undo. No claim: any number of colonists take one down together. See
+  only while the order stands and work is left to undo: a colonist on his way to a structure whose order is withdrawn
+  ends the chain and decides again. No claim: any number of colonists take one down together. See
   /docs/technical/queries-and-chains.md (The other work).
 -->
 <colonyWork>

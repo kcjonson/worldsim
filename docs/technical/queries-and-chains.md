@@ -873,12 +873,14 @@ The `<craft>` effect is one engine service with the rules the craft has:
 
 The `<work>` effect on a blueprint keeps the construction guards:
 
-- A build needs the blueprint under construction and no demolish order; a deconstruct needs work done
-  above 0.
+- A build needs the blueprint under construction and no demolish order; a deconstruct needs its demolish
+  order standing and work done above 0. A teardown started in a paused game whose order is withdrawn
+  before time runs clears at its next tick, with no work taken off.
 - A builder arriving after completion is cleared.
 - Completion fires exactly once, when the bound is crossed, whatever number of builders work the
   site, and not when a demolish order lands in the completing tick.
-- A teardown begins once, and its refund is paid at completion.
+- A teardown begins at its first work, a tick with time in it, so one started in a paused game has not begun;
+  its refund is paid at completion.
 
 ---
 
@@ -1931,7 +1933,8 @@ A structure the chain walks to is worked from the nearest point a creature stand
 (a built wall's line reads as clear ground, and the route asked for it ends beside the wall, a built door's in its doorway),
 else the nearest walkable point; with none it is no source. A work option scores with the colonist's level in the skill of
 the first action its chain performs, so the teardown scores with Construction. A `<work>` is offered only on a target its
-guards let it start on (Construction work), so a structure with no work left to undo offers nothing, and a `<work>` its
+guards let it start on (Construction work), so a structure with no work left to undo, or whose demolish order was
+withdrawn, offers nothing, and a `<work>` its
 guards refuse at its start ends the chain with no refusal, the creature deciding again at once, as a builder arriving after
 completion is cleared.
 
@@ -2257,7 +2260,10 @@ whatever code they drive.
     `CarryingOnePackagedItemDoesNotMakeAnotherOneDelivering`).
 39. Construction completes once and pays its refund ([Construction work](#construction-work))
     (`CompletionCallbackFiresOnceWithTwoConcurrentBuilders`, `DemolishOrderInCompletingTickPreventsCompletion`,
-    `FreshDeconstructOfHalfBuiltSiteStartsOnce`, `DeconstructSalvagesRefundPercentAtCompletion`).
+    `FreshDeconstructOfHalfBuiltSiteStartsOnce`, `DeconstructSalvagesRefundPercentAtCompletion`), and a teardown
+    whose demolish order is withdrawn takes nothing down and lets its colonist go
+    (`ATeardownStartedWhilePausedCanBeWithdrawnAndTakesNothingDown`, `ATeardownBeginsAtItsFirstWork`,
+    `AColonistOnHisWayToAWithdrawnTeardownLetsItGoAndTakesOtherWork`).
 40. A storage container of food is a source item by item, and stops being one when it is packaged or has no
     appearance (`AStorageContainerWithTwoFoodsHandsOutTheLowerItemId`, `AStorageContainerPackagedOnTheWaySendsHimToOtherFood`,
     `AStorageContainerWithNoAppearanceIsNoFoodSource`).

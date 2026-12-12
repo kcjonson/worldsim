@@ -11,6 +11,7 @@
 // - GroundThingSelection: A loose ECS thing that is not a pile, furniture or station (a bio pile)
 // - WallSegmentSelection: A construction wall segment (ConstructionWorld topology)
 // - FoundationSelection: A construction foundation (ConstructionWorld topology)
+// - FloorRemovalSelection: A pending floor removal on a built foundation (ConstructionWorld topology)
 
 #include <construction/ConstructionWorld.h>
 #include <ecs/EntityID.h>
@@ -94,6 +95,13 @@ struct OpeningSelection {
 	construction::OpeningId id = construction::kInvalidOpening;
 };
 
+/// A pending floor removal is selected: the part of a built foundation a cut is taking off. Its part,
+/// target, and recorded orders are queried from the ConstructionWorld by id; the order entity (via the
+/// record's `entity`) carries its share and its work.
+struct FloorRemovalSelection {
+	construction::RemovalId id = construction::kInvalidRemoval;
+};
+
 /// A detected room is selected. Overlay-gated: only reachable while the room
 /// overlay owns the click (rooms are not in SelectionSystem's normal ladder).
 /// Geometry/name/area are queried from RoomDetectionSystem by roomId (its records
@@ -115,6 +123,7 @@ using Selection = std::variant<
 	WallSegmentSelection,
 	OpeningSelection,
 	FoundationSelection,
+	FloorRemovalSelection,
 	RoomSelection>;
 
 /// Helper to check if selection is empty

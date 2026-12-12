@@ -245,6 +245,8 @@ namespace {
 					return {type, static_cast<std::uint64_t>(s.id)};
 				} else if constexpr (std::is_same_v<T, FoundationSelection>) {
 					return {type, static_cast<std::uint64_t>(s.id)};
+				} else if constexpr (std::is_same_v<T, FloorRemovalSelection>) {
+					return {type, static_cast<std::uint64_t>(s.id)};
 				} else if constexpr (std::is_same_v<T, WorldEntitySelection>) {
 					// Positional, no integer id: fold the quantized position (low 32 bits
 					// of each mm axis) with a hash of the defName so two different-defName
@@ -669,6 +671,16 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		}
 	}
 
+	// Priority 2.8: a pending floor removal, the part of a floor a cut is taking off. It lies over the
+	// foundation it comes off, so it comes before it, and a click again on the spot reaches the foundation.
+	if (constructionWorld != nullptr && clickSeen) {
+		const construction::RemovalId removalId =
+			constructionWorld->removalAt(geometry::quantize(Foundation::Vec2{worldPos.x, worldPos.y}));
+		if (removalId != construction::kInvalidRemoval) {
+			candidates.emplace_back(FloorRemovalSelection{removalId});
+		}
+	}
+
 	// Priority 3: Foundations (lowest). Quantize the click to integer mm and ask
 	// the ConstructionWorld for the topmost foundation containing it. A colonist or
 	// item sitting on the foundation outranks it via its earlier candidate slot.
@@ -774,32 +786,48 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 		return;
 	}
 
-	// Foundations: outline the selected ring (no single point), reusing the ring
-	// stored in the ConstructionWorld. Drawn above the interim foundation render.
+	// A ring stored in the ConstructionWorld, outlined in gold above the interim foundation render.
+	const auto outlineRing = [&](const geometry::Ring& ring, const char* id) {
+		if (ring.size() < 3) {
+			return;
+		}
+		const std::size_t corners = ring.size();
+		for (std::size_t i = 0; i < corners; ++i) {
+			const auto from = geometry::dequantize(ring[i]);
+			const auto to = geometry::dequantize(ring[(i + 1) % corners]);
+			const auto fromOnScreen = camera->worldToScreen(from.x, from.y, viewportW, viewportH, kPixelsPerMeter);
+			const auto toOnScreen = camera->worldToScreen(to.x, to.y, viewportW, viewportH, kPixelsPerMeter);
+			Renderer::Primitives::drawLine(
+				Renderer::Primitives::LineArgs{
+					.start = Foundation::Vec2{fromOnScreen.x, fromOnScreen.y},
+					.end = Foundation::Vec2{toOnScreen.x, toOnScreen.y},
+					.style =
+						Foundation::LineStyle{
+							.color = Foundation::Color(1.0F, 0.85F, 0.0F, 0.9F), // Gold, matches entity indicator
+							.width = 3.0F,
+						},
+					.id = id,
+					.key = 100,
+				}
+			);
+		}
+	};
+
+	// Foundations: outline the selected ring (no single point).
 	if (auto* foundationSel = std::get_if<FoundationSelection>(&selection)) {
 		const construction::Foundation* foundation =
 			(constructionWorld != nullptr) ? constructionWorld->get(foundationSel->id) : nullptr;
-		if (foundation != nullptr && foundation->ring.size() >= 3) {
-			const std::size_t n = foundation->ring.size();
-			for (std::size_t i = 0; i < n; ++i) {
-				auto a = geometry::dequantize(foundation->ring[i]);
-				auto b = geometry::dequantize(foundation->ring[(i + 1) % n]);
-				auto sa = camera->worldToScreen(a.x, a.y, viewportW, viewportH, kPixelsPerMeter);
-				auto sb = camera->worldToScreen(b.x, b.y, viewportW, viewportH, kPixelsPerMeter);
-				Renderer::Primitives::drawLine(
-					Renderer::Primitives::LineArgs{
-						.start = Foundation::Vec2{sa.x, sa.y},
-						.end = Foundation::Vec2{sb.x, sb.y},
-						.style =
-							Foundation::LineStyle{
-								.color = Foundation::Color(1.0F, 0.85F, 0.0F, 0.9F), // Gold, matches entity indicator
-								.width = 3.0F,
-							},
-						.id = "foundation-selection-indicator",
-						.key = 100,
-					}
-				);
-			}
+		if (foundation != nullptr) {
+			outlineRing(foundation->ring, "foundation-selection-indicator");
+		}
+		return;
+	}
+
+	// A floor removal: outline the part it takes off.
+	if (auto* removalSel = std::get_if<FloorRemovalSelection>(&selection)) {
+		const construction::FloorRemoval* removal = constructionWorld != nullptr ? constructionWorld->getRemoval(removalSel->id) : nullptr;
+		if (removal != nullptr) {
+			outlineRing(removal->piece, "removal-selection-indicator");
 		}
 		return;
 	}

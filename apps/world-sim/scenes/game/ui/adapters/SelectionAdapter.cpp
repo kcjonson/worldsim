@@ -1,10 +1,13 @@
 #include "SelectionAdapter.h"
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
+#include "scenes/game/world/construction/DrawingStatusHint.h"
+#include "scenes/game/world/construction/DrawingSystem.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
 #include <cassert>
+#include <construction/ConstructionValidator.h>
 #include <core/Vec2i64.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/components/Colonist.h>
@@ -87,6 +90,11 @@ namespace world_sim {
 						return std::nullopt;
 					}
 					return adaptOpening(world, *constructionWorld, sel, onDemolishOpening);
+				} else if constexpr (std::is_same_v<T, FloorRemovalSelection>) {
+					if (constructionWorld == nullptr || constructionWorld->getRemoval(sel.id) == nullptr) {
+						return std::nullopt;
+					}
+					return adaptFloorRemoval(world, *constructionWorld, sel);
 				} else if constexpr (std::is_same_v<T, CraftingStationSelection>) {
 					// Validate entity still exists
 					if (!world.isAlive(sel.entityId)) {
@@ -388,6 +396,19 @@ namespace world_sim {
 			}
 			return oss.str();
 		}
+
+		// "16.0 m²" ("m\xC2\xB2" is UTF-8 for "m²", matching ConstructionConfigStrip's readout).
+		std::string areaText(double squareMeters) {
+			std::ostringstream text;
+			text << std::fixed << std::setprecision(1) << squareMeters << " m\xC2\xB2";
+			return text.str();
+		}
+
+		// The walls that still reach over the part a removal takes off: what its floor work waits on.
+		std::vector<construction::SegmentId>
+		wallsOverPart(const construction::ConstructionWorld& constructionWorld, const construction::FloorRemoval& removal) {
+			return construction::wallsOutsideOutline(constructionWorld, removal.target, removal.outline);
+		}
 	} // namespace
 
 	PanelContent adaptFoundation(
@@ -411,15 +432,20 @@ namespace world_sim {
 		if (pendingExtension != construction::kInvalidFoundation) {
 			content.slots.push_back(TextSlot{"Extension", "#" + std::to_string(pendingExtension) + " under construction"});
 		}
-		const bool removalPending = constructionWorld.pendingRemovalOf(selection.id) != construction::kInvalidRemoval;
+		const construction::FloorRemoval* removal = constructionWorld.getRemoval(constructionWorld.pendingRemovalOf(selection.id));
+		const bool						  removalPending = removal != nullptr;
 		if (removalPending) {
-			content.slots.push_back(TextSlot{"Removal", "part being demolished"});
+			const bool waiting = !wallsOverPart(constructionWorld, *removal).empty();
+			content.slots.push_back(
+				TextSlot{
+					"Removal",
+					areaText(constructionWorld.removalAreaSquareMeters(removal->id)) +
+						(waiting ? " (waiting on walls)" : " (removing floor)")
+				}
+			);
 		}
 
-		std::ostringstream areaText;
-		// "m\xC2\xB2" is UTF-8 for "m²" (matches ConstructionConfigStrip's readout).
-		areaText << std::fixed << std::setprecision(1) << constructionWorld.areaSquareMeters(selection.id) << " m\xC2\xB2";
-		content.slots.push_back(TextSlot{"Area", areaText.str()});
+		content.slots.push_back(TextSlot{"Area", areaText(constructionWorld.areaSquareMeters(selection.id))});
 
 		const bool built =
 			(foundation != nullptr && foundation->state == construction::FoundationState::Built);
@@ -534,9 +560,8 @@ namespace world_sim {
 			content.slots.push_back(ProgressBarSlot{.label = "Work", .value = blueprint->displayProgress(blueprint->demolishing) * 100.0F});
 		}
 
-		// Demolish action. Per-segment removal is the design's wall demolition unit;
-		// GameScene's handler removes only this segment. Immediate, mirroring the
-		// foundation precedent (see GameScene::handleDemolishWallSegment).
+		// Demolish action. Per-segment removal is the design's wall demolition unit: DrawingSystem::demolishWall
+		// orders down only this segment and the openings on it.
 		content.slots.push_back(
 			ActionButtonSlot{
 				.label = "Demolish",
@@ -587,9 +612,8 @@ namespace world_sim {
 			content.slots.push_back(ProgressBarSlot{.label = "Work", .value = blueprint->displayProgress(blueprint->demolishing) * 100.0F});
 		}
 
-		// Demolish action. The opening is its own demolition unit (independent of the
-		// wall it sits on); GameScene's handler removes just this opening. Immediate,
-		// mirroring the wall precedent (see GameScene::handleDemolishOpening).
+		// Demolish action. The opening is its own demolition unit, independent of the wall it sits on:
+		// DrawingSystem::demolishOpening orders down just this opening.
 		content.slots.push_back(
 			ActionButtonSlot{
 				.label = "Demolish",
@@ -597,6 +621,50 @@ namespace world_sim {
 			}
 		);
 
+		return content;
+	}
+
+	PanelContent adaptFloorRemoval(
+		const ecs::World&					   world,
+		const construction::ConstructionWorld& constructionWorld,
+		const FloorRemovalSelection&		   selection,
+		const std::function<void()>&		   onCancel
+	) {
+		PanelContent					  content;
+		const construction::FloorRemoval* removal = constructionWorld.getRemoval(selection.id);
+		const construction::Foundation*	  target = removal != nullptr ? constructionWorld.get(removal->target) : nullptr;
+		content.title = (target != nullptr ? target->material + " " : std::string{}) + "Floor Removal";
+		if (removal == nullptr) {
+			return content;
+		}
+
+		content.slots.push_back(TextSlot{"Area", areaText(constructionWorld.removalAreaSquareMeters(removal->id))});
+		content.slots.push_back(TextSlot{"From", "Foundation #" + std::to_string(removal->target)});
+
+		const std::vector<construction::SegmentId> standing = wallsOverPart(constructionWorld, *removal);
+		const ecs::StructureBlueprint*			   order = world.getComponent<ecs::StructureBlueprint>(removal->entity);
+		if (!standing.empty()) {
+			content.slots.push_back(TextSlot{"State", "Waiting on walls (" + wallsStandingText(standing, constructionWorld) + " left)"});
+		} else {
+			content.slots.push_back(TextSlot{"State", "Removing floor"});
+			if (order != nullptr) {
+				content.slots.push_back(ProgressBarSlot{.label = "Work", .value = order->displayProgress(true) * 100.0F});
+			}
+		}
+
+		const ecs::StructureBlueprint* floor = target != nullptr ? world.getComponent<ecs::StructureBlueprint>(target->entity) : nullptr;
+		std::string					   returns;
+		if (order != nullptr && floor != nullptr) {
+			for (const auto& [defName, quantity] :
+				 floor->salvageOfPart(*order, assets::ConstructionRegistry::Get().constraints().refundPercent)) {
+				returns += (returns.empty() ? "" : ", ") + std::to_string(quantity) + " " + assets::AssetRegistry::Get().labelOf(defName);
+			}
+		}
+		content.slots.push_back(TextSlot{"Returns", returns.empty() ? std::string{"nothing"} : returns});
+
+		if (onCancel && removalMayBeCancelled(world, constructionWorld, removal->id)) {
+			content.slots.push_back(ActionButtonSlot{.label = "Cancel", .onClick = onCancel});
+		}
 		return content;
 	}
 

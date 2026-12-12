@@ -26,4 +26,9 @@ namespace world_sim {
 	[[nodiscard]] std::string
 	cutTakesText(const construction::FoundationModifyResult& result, const construction::ConstructionWorld& world);
 
+	/// `walls` and the openings still on them, counted in the same words ("2 walls, 1 door"): what a
+	/// pending removal waits on.
+	[[nodiscard]] std::string
+	wallsStandingText(const std::vector<construction::SegmentId>& walls, const construction::ConstructionWorld& world);
+
 } // namespace world_sim

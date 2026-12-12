@@ -328,6 +328,28 @@ namespace construction {
 		return true;
 	}
 
+	bool ConstructionWorld::recordRemovalOrders(RemovalId id, std::vector<SegmentId> walls, std::vector<OpeningId> openings) {
+		const auto it = std::find_if(removals_.begin(), removals_.end(), [id](const FloorRemoval& removal) { return removal.id == id; });
+		if (it == removals_.end()) {
+			return false;
+		}
+		it->wallsOrderedDown = std::move(walls);
+		it->openingsOrderedDown = std::move(openings);
+		return true;
+	}
+
+	void ConstructionWorld::releaseWallFromRemovalOrders(SegmentId segment) {
+		for (FloorRemoval& removal : removals_) {
+			std::erase(removal.wallsOrderedDown, segment);
+		}
+	}
+
+	void ConstructionWorld::releaseOpeningFromRemovalOrders(OpeningId opening) {
+		for (FloorRemoval& removal : removals_) {
+			std::erase(removal.openingsOrderedDown, opening);
+		}
+	}
+
 	RemovalId ConstructionWorld::removalAt(const geometry::Vec2i64& point) const {
 		for (const FloorRemoval& removal : removals_) {
 			if (geometry::pointInPolygon(point, removal.piece) == geometry::PointInPolygon::Inside) {
@@ -932,6 +954,14 @@ namespace construction {
 			return 0.0F;
 		}
 		return static_cast<float>(geometry::signedAreaSquareMeters(foundation->ring));
+	}
+
+	float ConstructionWorld::removalAreaSquareMeters(RemovalId id) const {
+		const FloorRemoval* removal = getRemoval(id);
+		if (removal == nullptr) {
+			return 0.0F;
+		}
+		return static_cast<float>(std::abs(geometry::signedAreaSquareMeters(removal->piece)));
 	}
 
 	bool ConstructionWorld::setState(FoundationId id, FoundationState state) {
