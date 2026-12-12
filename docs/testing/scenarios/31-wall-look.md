@@ -1,12 +1,12 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 22 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20 and 21); steps 1, 3, 4, 6, 7, and 19 to 21 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight
+**Last verified:** 2026-12-11: steps 1 to 22 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20 and 21); steps 1, 3, 4, 6, 7, and 19 to 21 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 22 to 28 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20, step 28's edit made in the source file and restaged
 
 Built walls stand as short prisms: a cap inset along each wall's sides and square at a free end,
 toned faces on the sides that face the viewer, mitres at corners and joins with no seam, a highlight
 along the lit cap edges, an outline, and doors and windows across the cap, every line of it smooth at any angle at every zoom. A wall is drawn from a view built for the camera's zoom: far out it is its cap and its outline, and no line of it thins away. Walls still being built stay flat. The look can be tuned while
-the game runs. An item taller than a wall is refused inside a room and stands outdoors. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
+the game runs. An item taller than a wall is refused inside a room and stands outdoors. A built foundation is a floor in its own colour, laid in boards along its longest edge, with a step's thin face below its south edges; an unbuilt one is the wireframe of that slab over its faint fill. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
 
 ---
 
@@ -22,6 +22,8 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/foundation?pts=14,0;22,0;22,6;14,6&mat
 
 Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, and for steps 19 to 21 also the
 closest zoom, `zoom=20`, `zoom=1.5`, and the farthest, `zoom=0.25`; screenshots from `/api/ui/screenshot`.
+Steps 22 to 28 look at the floor, which the room's walls and step 15 to 17's boxes stand on; trees
+stand over parts of it.
 
 ---
 
@@ -88,4 +90,26 @@ closest zoom, `zoom=20`, `zoom=1.5`, and the farthest, `zoom=0.25`; screenshots 
     2. Back at `zoom=3` the walls look as they did after step 14 and `level` reads 24.
 21. At `zoom=20`, once `pending` is 0, read `what=walls` twice a few seconds apart: `level` 160, and
     `viewBuilds`, `levelBuilds`, and `viewKeys` hold still.
-22. `control?action=exit`.
+22. `camera&x=18&y=6&zoom=3`: the floor is one flat brown, darker and redder than the wall caps, crossed
+    by thin joint lines running east to west along its 8 m sides, with staggered end joints, every line
+    smooth. Below the south edge (y 6) a thin darker band about a pixel deep, then the outline; the
+    north, east, and west edges show the outline alone.
+23. `what=floors`: one group of one foundation, `lift` 0.0525, `level` 24, `faceEdges` 1;
+    `what=construction` gives the foundation `floorBearingDegrees` 90.
+24. `camera&x=18&y=6&zoom=20`: the band below the south edge is about 8 px deep and plain; the rows are
+    about 40 px apart. `what=floors` reads `level` 160.
+25. `camera&x=18&y=3&zoom=1`: the floor is one flat colour with its outline, no joints and no band.
+26. `foundation?pts=22,0;25,0;25,6;22,6&material=Wood&built=1` at zoom 3 (a 3 by 6 m neighbour, its long
+    sides north to south): its joints run north to south and meet the first floor's at the seam along
+    x 22, a hairline between them, and the first floor looks as it did. The band shows below the new
+    floor's south edge (y 6, x 22 to 25), in line with the first's. `what=floors`: one group of two
+    foundations, `seams` 1; `what=construction` gives the new one `floorBearingDegrees` 0.
+27. `foundation?pts=14,7;22,7;22,9;14,9&material=Wood&built=0`: a blueprint 1 m south draws faint, with
+    its blue outline and no joints and no band of colour. At zoom 20 (`camera&x=18&y=9`) a second blue
+    line runs about 8 px below its south edge, closed by a short line at each end, with the ground
+    showing between the two. At zoom 1 the second line is gone and the outline stays.
+28. In the source `assets/config/construction/materials.xml` set the Wood `<Foundation>` palette colour
+    to `#3060C0FF`, restage, and run `view-config`: it answers
+    `"patternsChanged":["Wood floor palette"]`, the floors turn blue, and the walls keep their colour.
+    Restore it, restage, and run `view-config`: the floors are brown again.
+29. `control?action=exit`.
