@@ -6,11 +6,15 @@
 // enters its own. Two clearances may overlap. The same pair of shapes is read whichever was placed first, so the
 // placement check and the wall tool refuse alike.
 //
+// The indoor height rule (walls-with-height.md 12) is the placement check's alone: an item taller than a wall is not
+// set up inside a room, and a wall built round one already standing is not refused.
+//
 // Two shapes meet when they share ground deeper than kFlushToleranceMm: a box flush against another, or an item
 // backed onto a wall face, does not meet it, since turned shapes slid flush land on each other's edge only to within
 // float rounding. A ring that is degenerate once rounded to the micrometre meets everything.
 
 #include "ConstructionWorld.h"
+#include "RoomDetection.h"
 
 #include <ecs/EntityID.h>
 #include <ecs/PlacedItemIndex.h>
@@ -19,6 +23,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -29,6 +34,7 @@ namespace construction {
 	enum class PlacementRefusal : std::uint8_t {
 		OverlapsItem,
 		WallInTheWay,
+		TooTallIndoors,
 		BeingRemoved,
 		NotBuildableGround,
 		Unexplored,
@@ -79,6 +85,15 @@ namespace construction {
 	[[nodiscard]] std::optional<PlacementRefusal> bodyRefusal(
 		const ecs::PlacedItemIndex& items, const std::vector<std::vector<glm::vec2>>& wallRings, const ecs::ItemOutlines& held, ecs::EntityID ignore
 	);
+
+	/// The indoor height rule (walls-with-height.md 12): TooTallIndoors when the item is over `wallHeightMm` tall and
+	/// stands indoors, that is, when a ring of `held`'s collider or a flat footprint of it, taken in by
+	/// kFlushToleranceMm, shares ground with one of `rooms` (detectRooms: the rooms built walls enclose, each its ring
+	/// less its holes, a door or a window in a wall leaving it a room). An item exactly `wallHeightMm` tall stands
+	/// indoors. `itemHeightMm` is the item's height (assets::partsHeightMeters) in whole millimetres. A footprint
+	/// degenerate once rounded to the micrometre stands in every room its box meets.
+	[[nodiscard]] std::optional<PlacementRefusal>
+	indoorHeightRefusal(const ecs::ItemOutlines& held, std::int64_t itemHeightMm, std::span<const RoomFace> rooms, std::int64_t wallHeightMm);
 
 	/// Rule 6: TooClose when another item's collider meets `held`'s reserved region, `held`'s collider meets another's
 	/// reserved region, or a wall meets `held`'s reserved region.

@@ -8,6 +8,8 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/ItemSnap.h>
+#include <construction/RoomDetection.h>
+#include <core/Vec2i64.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Packaged.h>
@@ -27,6 +29,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <iterator>
 #include <random>
 #include <utility>
@@ -61,6 +64,30 @@ namespace world_sim {
 			wallRingsVersion = version;
 		}
 		return wallRingsCache;
+	}
+
+	const std::vector<construction::RoomFace>& PlacementSystem::rooms() const {
+		const std::uint64_t version = constructionWorld != nullptr ? constructionWorld->version() + 1 : 0;
+		if (version != roomsVersion) {
+			roomsCache = constructionWorld != nullptr ? construction::detectRooms(*constructionWorld) : std::vector<construction::RoomFace>{};
+			roomsVersion = version;
+		}
+		return roomsCache;
+	}
+
+	std::optional<construction::PlacementRefusal> PlacementSystem::indoorRefusal(const std::string& defName, const ecs::ItemOutlines& held) const {
+		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
+		if (def == nullptr || def->parts == nullptr) {
+			return std::nullopt;
+		}
+		const std::int64_t wallHeightMm = assets::ConstructionRegistry::Get().constraints().wallHeightMm;
+		const std::int64_t heightMm =
+			std::llround(static_cast<double>(assets::partsHeightMeters(*def->parts)) * static_cast<double>(geometry::kMillimetersPerMeter));
+		// Only an item over the wall height reads the rooms, so nothing shorter pays for finding them.
+		if (heightMm <= wallHeightMm) {
+			return std::nullopt;
+		}
+		return construction::indoorHeightRefusal(held, heightMm, rooms(), wallHeightMm);
 	}
 
 	std::vector<std::vector<glm::vec2>> PlacementSystem::footprintAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const {
@@ -456,6 +483,9 @@ namespace world_sim {
 			if (std::optional<construction::PlacementRefusal> body = construction::bodyRefusal(*items, wallRings(), held, ignore)) {
 				return Refusal{.reason = *body};
 			}
+		}
+		if (std::optional<construction::PlacementRefusal> indoor = indoorRefusal(defName, held)) {
+			return Refusal{.reason = *indoor};
 		}
 		if (constructionWorld != nullptr && construction::bodyMeetsRemoval(*constructionWorld, held)) {
 			return Refusal{.reason = construction::PlacementRefusal::BeingRemoved};

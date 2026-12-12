@@ -1193,6 +1193,62 @@ TEST_F(CrateInARoomTest, ACrateSetDownInADoorwayLandsOnReachableBuildableGround)
 	EXPECT_FALSE(meetsAny(crateBox(spot), construction::wallOutlines(walls)));
 }
 
+namespace {
+
+	// partsSquare with one part whose top is `heightMeters`: the item's height (assets::partsHeightMeters).
+	assets::AssetDefinition partsSquareOfHeight(const char* defName, float halfExtent, float heightMeters) {
+		assets::AssetDefinition square = partsSquare(defName, halfExtent);
+		assets::PartsAsset		parts{.bodyTopMeters = heightMeters};
+		assets::PartDefinition& part = parts.parts.emplace_back();
+		part.name = "body";
+		part.topMeters = heightMeters;
+		square.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+		return square;
+	}
+
+} // namespace
+
+// The indoor height rule (walls-with-height 12) through each way an item is set up: the ghost of an item taller than a
+// wall is refused in a built room with its reason and placed outside it, the dev verbs' rules refuse the same spot, and a
+// crate being moved takes no target in the room. An item as tall as the wall goes in.
+TEST_F(CrateInARoomTest, AnItemTallerThanAWallIsRefusedInARoomEachWayItIsSetUp) {
+	constexpr const char* kOverWall = "Test_PlacementOverWall";
+	constexpr const char* kWallHigh = "Test_PlacementWallHigh";
+	assets::AssetRegistry::Get().registerTestDefinition(partsSquareOfHeight(kOverWall, kBoxHalfExtent, 3.0F));
+	assets::AssetRegistry::Get().registerTestDefinition(partsSquareOfHeight(kWallHigh, kBoxHalfExtent, 2.5F));
+	const glm::vec2 inside{10.0F, kCreekY + 8.0F};
+	const glm::vec2 outside{inside.x + 6.0F, inside.y};
+	ASSERT_NO_FATAL_FAILURE(buildRoom(
+		{{inside.x - 3.0F, inside.y - 2.0F}, {inside.x + 3.0F, inside.y - 2.0F}, {inside.x + 3.0F, inside.y + 2.0F}, {inside.x - 3.0F, inside.y + 2.0F}}
+	));
+	constexpr auto kPlayer = world_sim::PlacementSystem::PlacementRules::Player;
+	constexpr auto kDev = world_sim::PlacementSystem::PlacementRules::Dev;
+	ASSERT_EQ(placement->refusalAt(kWallHigh, {inside.x, inside.y}, 0, ecs::kInvalidEntity, kPlayer), std::nullopt)
+		<< "the room's floor takes an item as tall as the wall";
+
+	placement->cancel();
+	placement->selectBuildItem(kOverWall);
+	hover(inside);
+	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::TooTallIndoors);
+	EXPECT_FALSE(release());
+	hover(outside);
+	EXPECT_EQ(placement->ghostRefusal(), std::nullopt);
+	EXPECT_TRUE(release());
+
+	EXPECT_EQ(placement->refusalAt(kOverWall, {inside.x, inside.y}, 0, ecs::kInvalidEntity, kDev), construction::PlacementRefusal::TooTallIndoors);
+	const std::string spawn = world_sim::spawnGroundRefusal(*placement, navigation, kOverWall, {inside.x, inside.y}, 0);
+	EXPECT_NE(spawn.find("Too tall for indoors"), std::string::npos) << spawn;
+
+	const ecs::EntityID crate = seen.world.createEntity();
+	seen.world.addComponent<ecs::Position>(crate, ecs::Position{{outside.x, outside.y + 3.0F}});
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{std::nullopt, false});
+	placement->beginRelocation(crate, kOverWall);
+	hover(inside);
+	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::TooTallIndoors);
+	EXPECT_FALSE(release());
+	EXPECT_FALSE(seen.world.getComponent<ecs::Packaged>(crate)->targetPosition.has_value());
+}
+
 // A flat item half on unseen ground reads "Unexplored" (14.2 rule 5), not "Use area unexplored".
 TEST_F(PlacementVisibilityTest, AFlatFootprintHalfOnUnseenGroundIsUnexplored) {
 	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
