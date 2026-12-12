@@ -35,6 +35,10 @@ void WorldCreatorModel::setRotationRate(double days) {
 	params.rotationRate = std::clamp(days, 0.1, 100.0);
 }
 
+void WorldCreatorModel::setAxialTilt(double degrees) {
+	params.axialTilt = std::clamp(degrees, 0.0, 180.0);
+}
+
 void WorldCreatorModel::setPlanetAge(double years) {
 	params.planetAge = std::clamp(years, 1.0e7, 1.0e10);
 }

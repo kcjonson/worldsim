@@ -134,6 +134,9 @@ void ParameterPanel::build(sitka::Ref<sitka::Component> body, const sitka::Theme
 	rotationSlider = addSlider(
 		column, 0.1, 100.0, 0.0, 1.0, true, "Rotation (d)", [](double v) { return std::format("{:.2f}", v); }, callbacks.onRotationRate
 	);
+	axialTiltSlider = addSlider(
+		column, 0.0, 180.0, 0.1, 23.4, false, "Axial Tilt", [](double degrees) { return std::format("{:.1f} deg", degrees); }, callbacks.onAxialTilt
+	);
 	ageSlider = addSlider(
 		column,
 		1.0e7,
@@ -283,6 +286,7 @@ void ParameterPanel::syncValues(
 	int      tectonicPlates,
 	double   planetRadius,
 	double   rotationRate,
+	double   axialTilt,
 	double   planetAge,
 	double   atmosphere,
 	double   starTemperature,
@@ -294,6 +298,7 @@ void ParameterPanel::syncValues(
 	platesSlider.set(static_cast<double>(tectonicPlates));
 	radiusSlider.set(planetRadius);
 	rotationSlider.set(rotationRate);
+	axialTiltSlider.set(axialTilt);
 	ageSlider.set(planetAge);
 	atmosphereSlider.set(atmosphere);
 	starTempSlider.set(starTemperature);

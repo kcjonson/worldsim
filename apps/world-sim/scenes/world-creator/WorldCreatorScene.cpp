@@ -335,6 +335,9 @@ namespace {
 			cbs.onRotationRate = [this](double v) {
 				model.setRotationRate(v);
 			};
+			cbs.onAxialTilt = [this](double degrees) {
+				model.setAxialTilt(degrees);
+			};
 			cbs.onPlanetAge = [this](double v) {
 				model.setPlanetAge(v);
 			};
@@ -817,6 +820,7 @@ namespace {
 				p.tectonicPlateCount,
 				p.planetRadius,
 				p.rotationRate,
+				p.axialTilt,
 				p.planetAge,
 				p.atmosphereStrength,
 				p.starTemperature,
