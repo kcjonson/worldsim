@@ -28,6 +28,7 @@ struct ParameterPanelCallbacks {
 	std::function<void(double)> onTectonicPlates;
 	std::function<void(double)> onPlanetRadius;
 	std::function<void(double)> onRotationRate;
+	std::function<void(double)> onAxialTilt;
 	std::function<void(double)> onPlanetAge;
 	std::function<void(double)> onAtmosphere;
 	std::function<void(double)> onStarTemperature;
@@ -54,6 +55,7 @@ class ParameterPanel {
 		int      tectonicPlates,
 		double   planetRadius,
 		double   rotationRate,
+		double   axialTilt,
 		double   planetAge,
 		double   atmosphere,
 		double   starTemperature,
@@ -112,6 +114,7 @@ class ParameterPanel {
 	ScaledSlider						platesSlider;
 	ScaledSlider						radiusSlider;
 	ScaledSlider						rotationSlider;
+	ScaledSlider						axialTiltSlider;
 	ScaledSlider						ageSlider;
 	ScaledSlider						atmosphereSlider;
 	sitka::Ref<sitka::TextInput>				seedInput;

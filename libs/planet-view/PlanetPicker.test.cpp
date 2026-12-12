@@ -23,7 +23,7 @@ static bool roundtripTest(float latDeg, float lonDeg,
     glm::mat4 mvp = cam.mvpMatrix(aspect);
     glm::mat4 view = cam.viewMatrix();
 
-    glm::vec3 unitPos = latLonToUnitSphere(latDeg, lonDeg);
+    glm::vec3 unitPos = latLonToUnitSphere({latDeg, lonDeg});
 
     // Check the point is on the near side of the sphere (visible from camera).
     glm::vec3 toPoint = unitPos - cam.position();
@@ -41,13 +41,13 @@ static bool roundtripTest(float latDeg, float lonDeg,
     auto result = pick(cam, aspect, ndc.x, ndc.y);
     if (!result.has_value()) return false; // may miss at limb — acceptable
 
-    float dLat = std::abs(result->latDeg - latDeg);
-    float dLon = std::abs(result->lonDeg - lonDeg);
-    if (dLon > 180.0F) dLon = 360.0F - dLon;
+    float latitudeError = static_cast<float>(std::abs(result->latDeg - latDeg));
+    float longitudeError = static_cast<float>(std::abs(result->lonDeg - lonDeg));
+    if (longitudeError > 180.0F) longitudeError = 360.0F - longitudeError;
 
-    EXPECT_LT(dLat, toleranceDeg) << "lat roundtrip error: " << dLat
+    EXPECT_LT(latitudeError, toleranceDeg) << "lat roundtrip error: " << latitudeError
         << " (lat=" << latDeg << " lon=" << lonDeg << ")";
-    EXPECT_LT(dLon, toleranceDeg) << "lon roundtrip error: " << dLon
+    EXPECT_LT(longitudeError, toleranceDeg) << "lon roundtrip error: " << longitudeError
         << " (lat=" << latDeg << " lon=" << lonDeg << ")";
     return true;
 }

@@ -179,7 +179,7 @@ namespace {
 
 					auto latlon = planetview::pick(camera, aspect, ndcX, ndcY);
 					if (latlon) {
-						markerPos = planetview::latLonToUnitSphere(latlon->latDeg, latlon->lonDeg);
+						markerPos = planetview::latLonToUnitSphere(*latlon);
 						markerVisible = true;
 
 						// Log tile at picked location using the real grid.
@@ -188,8 +188,8 @@ namespace {
 						LOG_INFO(
 							World,
 							"Picked: lat=%.2f lon=%.2f tileId=%u",
-							static_cast<double>(latlon->latDeg),
-							static_cast<double>(latlon->lonDeg),
+							latlon->latDeg,
+							latlon->lonDeg,
 							t
 						);
 					}

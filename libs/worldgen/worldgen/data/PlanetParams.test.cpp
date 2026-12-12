@@ -1,8 +1,13 @@
 #include "worldgen/data/PlanetParams.h"
 
+#include "worldgen/data/GeneratedWorld.h"
+
 #include <gtest/gtest.h>
 
+#include <bit>
 #include <cmath>
+#include <cstdint>
+#include <optional>
 
 namespace worldgen {
 
@@ -43,6 +48,56 @@ TEST(PlanetParams, PresetAncientGarden) {
     EXPECT_GT(p.planetAge, 7e9);
     EXPECT_NEAR(p.eccentricity, 0.0, 1e-9);
     EXPECT_EQ(p.tectonicPlateCount, 6);
+}
+
+TEST(PlanetParams, EveryPresetValidates) {
+    for (Preset preset : {Preset::EarthLike, Preset::DesertWorld, Preset::OceanWorld,
+                          Preset::FrozenWorld, Preset::VolcanicWorld, Preset::AncientGarden}) {
+        const PlanetParams params = PlanetParams::preset(preset);
+        EXPECT_EQ(params.validate(), std::nullopt) << params.validate().value_or("");
+        EXPECT_EQ(params.axialTilt, 23.4);
+    }
+}
+
+TEST(PlanetParams, ValidateAxialTiltRange) {
+    PlanetParams params;
+    for (double tilt : {0.0, 90.0, 180.0}) {
+        params.axialTilt = tilt;
+        EXPECT_EQ(params.validate(), std::nullopt) << "tilt " << tilt;
+    }
+    for (double tilt : {-1.0, 180.1}) {
+        params.axialTilt = tilt;
+        EXPECT_NE(params.validate(), std::nullopt) << "tilt " << tilt;
+    }
+}
+
+TEST(PlanetParams, ValidateClosestApproachClearsTheStar) {
+    // The Sun's radius is 0.00465 AU: a 0.01 AU orbit clears it on a circle and
+    // dips inside it at eccentricity 0.6.
+    PlanetParams params;
+    params.semiMajorAxis = 0.01;
+    params.eccentricity  = 0.0;
+    EXPECT_EQ(params.validate(), std::nullopt);
+    params.eccentricity = 0.6;
+    EXPECT_NE(params.validate(), std::nullopt);
+
+    params.eccentricity  = 0.0;
+    params.semiMajorAxis = 0.004;
+    EXPECT_NE(params.validate(), std::nullopt);
+}
+
+// A fixed seed gives fixed bits; a change to the draw would move every
+// existing planet's seasons, so these are pinned.
+TEST(OrbitalAlignment, DrawIsBitIdentical) {
+    const OrbitalAlignment alignment = drawOrbitalAlignment(424242);
+    EXPECT_EQ(std::bit_cast<uint64_t>(alignment.seasonAngleAtPerihelionDegrees), 0x40710d32a43de5ebULL) // 272.82486366442635
+        << std::hexfloat << alignment.seasonAngleAtPerihelionDegrees;
+    EXPECT_EQ(std::bit_cast<uint64_t>(alignment.noonLongitudeAtPerihelionDegrees), 0x403b3c197371a22eULL) // 27.234763350718076
+        << std::hexfloat << alignment.noonLongitudeAtPerihelionDegrees;
+    EXPECT_GE(alignment.seasonAngleAtPerihelionDegrees, 0.0);
+    EXPECT_LT(alignment.seasonAngleAtPerihelionDegrees, 360.0);
+    EXPECT_GE(alignment.noonLongitudeAtPerihelionDegrees, 0.0);
+    EXPECT_LT(alignment.noonLongitudeAtPerihelionDegrees, 360.0);
 }
 
 TEST(DerivedPlanetValues, EarthLikeSolarConstant) {
