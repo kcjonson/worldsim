@@ -68,12 +68,6 @@ namespace worldview {
 		const auto			   point = [&](float u, float v) -> Foundation::Vec2 {
 			  return corner + along * u + across * v;
 		};
-		// A part's fill, each of its edges feathered a pixel.
-		const auto fill = [&](float uFrom, float uTo, float vFrom, float vTo, Foundation::Color color) {
-			assets::appendFeatheredRectangle(
-				point(uFrom, vFrom), along * (uTo - uFrom), across * (vTo - vFrom), color, metersPerPixel, mesh
-			);
-		};
 
 		const std::array<Foundation::Vec2, 4> whole{args.footprint[0], args.footprint[1], args.footprint[2], args.footprint[3]};
 		const Foundation::Color				  outline = withAlpha(darken(look.color, style.outlineDarken), style.outlineAlpha * look.alpha);
@@ -88,12 +82,14 @@ namespace worldview {
 		const float jamb = style.jambWidth;
 		if (look.kind == OpeningKind::Window) {
 			const float glassInset = style.glassInset;
-			fill(
-				jamb,
-				1.0F - jamb,
-				glassInset,
-				1.0F - glassInset,
-				Foundation::Color{style.glassColor.r, style.glassColor.g, style.glassColor.b, style.glassColor.a * look.alpha}
+			// The glass lies inside the frame on every side, so each of its edges is a ramp over the frame.
+			assets::appendFeatheredRectangle(
+				point(jamb, glassInset),
+				along * (1.0F - 2.0F * jamb),
+				across * (1.0F - 2.0F * glassInset),
+				Foundation::Color{style.glassColor.r, style.glassColor.g, style.glassColor.b, style.glassColor.a * look.alpha},
+				metersPerPixel,
+				mesh
 			);
 			// About one mullion every mullionSpacingMeters of the window's width, so the panes hold at every zoom.
 			const float widthMeters = glm::length(along);
@@ -107,8 +103,10 @@ namespace worldview {
 		}
 
 		const Foundation::Color jambColor = withAlpha(darken(look.color, style.jambDarken), style.jambAlpha * look.alpha);
-		fill(0.0F, jamb, 0.0F, 1.0F, jambColor);
-		fill(1.0F - jamb, 1.0F, 0.0F, 1.0F, jambColor);
+		// A jamb lies against the footprint's edge on three sides, where it is cut hard under the outline as the leaf
+		// is; only its edge over the leaf is a ramp.
+		assets::appendFeatheredSideBand(point(0.0F, 0.0F), across, along * jamb, jambColor, metersPerPixel, mesh);
+		assets::appendFeatheredSideBand(point(1.0F, 0.0F), across, along * -jamb, jambColor, metersPerPixel, mesh);
 		appendLine(point(0.5F, 0.0F), point(0.5F, 1.0F), detailLineWidthMeters, args.pixelsPerMeter, jambColor, mesh);
 	}
 

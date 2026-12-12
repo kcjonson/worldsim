@@ -9,6 +9,9 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <map>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace assets {
@@ -20,6 +23,35 @@ namespace assets {
 
 		Foundation::Color covered(Foundation::Color color, float coverage) {
 			return {color.r, color.g, color.b, color.a * coverage};
+		}
+
+		float crossOf(glm::vec2 first, glm::vec2 second) {
+			return first.x * second.y - first.y * second.x;
+		}
+
+		/// Where two lines meet, each a point and a direction; nothing for parallel lines.
+		std::optional<glm::vec2> meetOf(glm::vec2 firstPoint, glm::vec2 firstDirection, glm::vec2 secondPoint, glm::vec2 secondDirection) {
+			const float turn = crossOf(firstDirection, secondDirection);
+			if (std::abs(turn) <= 1.0e-6F * glm::length(firstDirection) * glm::length(secondDirection)) {
+				return std::nullopt;
+			}
+			return firstPoint + firstDirection * (crossOf(secondPoint - firstPoint, secondDirection) / turn);
+		}
+
+		/// A profile's coverage at an offset: linear between its lines, nothing outside them.
+		float coverageAt(const FeatherProfile& profile, float offset) {
+			if (profile.count == 0 || offset < profile.lines[0].offset || offset > profile.lines[profile.count - 1].offset) {
+				return 0.0F;
+			}
+			for (std::size_t line = 0; line + 1 < profile.count; ++line) {
+				const FeatherLine& near = profile.lines[line];
+				const FeatherLine& far = profile.lines[line + 1];
+				if (offset <= far.offset) {
+					const float span = far.offset - near.offset;
+					return span > 0.0F ? near.coverage + (far.coverage - near.coverage) * ((offset - near.offset) / span) : far.coverage;
+				}
+			}
+			return profile.lines[profile.count - 1].coverage;
 		}
 
 		/// The quads between each line of the profile and the next, between two cross-sections whose vertices are
@@ -60,8 +92,9 @@ namespace assets {
 		}
 		const float half = feather * 0.5F;
 		if (!featherNear) {
-			// Full from the hard edge to half a feather short of the far one, or from the first ramped down already.
-			add(nearOffset, std::min(1.0F, (width + half) / feather));
+			// Whole from the hard edge to half a feather short of the far one. A band under half a feather wide has no
+			// whole part: it starts as far down as makes a transect sum to its width.
+			add(nearOffset, width >= half ? 1.0F : 2.0F * width / (width + half));
 			if (width > half) {
 				add(farOffset - half, 1.0F);
 			}
@@ -104,28 +137,176 @@ namespace assets {
 			return;
 		}
 		const FeatherProfile profile = featherProfile(-width * 0.5F, width * 0.5F, feather);
+		const std::size_t	 lines = profile.count;
 		const std::size_t	 count = points.size();
 		const std::size_t	 base = out.vertices.size();
-		assert(base + count * profile.count <= std::numeric_limits<std::uint16_t>::max() && "a stroke's mesh is indexed in 16 bits");
 
-		const auto leftNormal = [&points, count](std::size_t from) {
-			const glm::vec2 along = glm::normalize(points[(from + 1) % count] - points[from]);
-			return glm::vec2{-along.y, along.x};
-		};
+		// Each edge's left normal, the edge being the one from its point to the next, and each point's mitre: 1 /
+		// cos(half the turn) offsets long, 2 / |sum|. A ring that doubles back on itself has none and goes an offset
+		// along its last edge's normal.
+		std::vector<glm::vec2> normals(count);
+		std::vector<glm::vec2> mitres(count);
 		for (std::size_t index = 0; index < count; ++index) {
-			// The mitre is 1 / cos(half the turn) offsets long, 2 / |sum|; a ring that doubles back on itself has none
-			// and goes an offset along its last edge's normal.
-			const glm::vec2 incoming = leftNormal((index + count - 1) % count);
-			const glm::vec2 sum = incoming + leftNormal(index);
-			const float		length = glm::length(sum);
-			const glm::vec2 mitre = length > 1.0e-6F ? sum * (std::min(kFeatherMitreLimit, 2.0F / length) / length) : incoming;
-			for (std::size_t line = 0; line < profile.count; ++line) {
-				out.vertices.push_back(points[index] + mitre * profile.lines[line].offset);
-				out.colors.push_back(covered(color, profile.lines[line].coverage));
-			}
+			const glm::vec2 along = glm::normalize(points[(index + 1) % count] - points[index]);
+			normals[index] = {-along.y, along.x};
 		}
 		for (std::size_t index = 0; index < count; ++index) {
-			appendSpan(base + index * profile.count, base + ((index + 1) % count) * profile.count, profile.count, out);
+			const glm::vec2 incoming = normals[(index + count - 1) % count];
+			const glm::vec2 sum = incoming + normals[index];
+			const float		length = glm::length(sum);
+			mitres[index] = length > 1.0e-6F ? sum * (std::min(kFeatherMitreLimit, 2.0F / length) / length) : incoming;
+		}
+		// Where the mitres alone put each vertex, and where it is drawn.
+		std::vector<glm::vec2> mitred(count * lines);
+		std::vector<float>	   coverages(count * lines);
+		float				   peak = 0.0F;
+		for (std::size_t index = 0; index < count; ++index) {
+			for (std::size_t line = 0; line < lines; ++line) {
+				mitred[index * lines + line] = points[index] + mitres[index] * profile.lines[line].offset;
+				coverages[index * lines + line] = profile.lines[line].coverage;
+				peak = std::max(peak, profile.lines[line].coverage);
+			}
+		}
+		std::vector<glm::vec2> placed = mitred;
+
+		// An edge shorter than its two mitres reach along it turns a line back: the line's two ends have passed each
+		// other, and drawn as they are its triangles would be turned over, across their neighbours. Such a line ends
+		// one of three ways.
+		// - The edge has gone from the line: its two neighbours' own lines meet, and both ends go there.
+		// - Otherwise a whole line's ends both go where the two mitres meet, with the coverage the profile has that far
+		//   from the ring: the band's whole part has met itself from two sides, and is drawn once.
+		// - Otherwise a ramp's line is left to its neighbours, whose ramps cross there as two sides' coverage adds up,
+		//   and this edge's own ramp is a triangle to where the mitres meet.
+		const auto turnedBack = [&](std::size_t index, std::size_t line) {
+			const std::size_t next = (index + 1) % count;
+			return glm::dot(mitred[next * lines + line] - mitred[index * lines + line], points[next] - points[index]) <= 0.0F;
+		};
+		const auto neighboursMeet = [&](std::size_t index, std::size_t line) -> std::optional<glm::vec2> {
+			const std::size_t previous = (index + count - 1) % count;
+			const std::size_t next = (index + 1) % count;
+			const std::size_t following = (next + 1) % count;
+			if (turnedBack(previous, line) || turnedBack(next, line)) {
+				return std::nullopt;
+			}
+			const float					   offset = profile.lines[line].offset;
+			const glm::vec2				   before = points[index] - points[previous];
+			const glm::vec2				   after = points[following] - points[next];
+			const std::optional<glm::vec2> at =
+				meetOf(points[index] + normals[previous] * offset, before, points[next] + normals[next] * offset, after);
+			if (!at.has_value() || glm::dot(*at - mitred[previous * lines + line], before) <= 0.0F ||
+				glm::dot(mitred[following * lines + line] - *at, after) <= 0.0F) {
+				return std::nullopt;
+			}
+			return at;
+		};
+		struct ApexTriangle {
+			std::size_t index = 0; // the edge, by its first point
+			std::size_t line = 0;  // the ramp line that turned back
+			glm::vec2	apex{};
+			float		coverage = 0.0F;
+		};
+		std::vector<ApexTriangle> apexTriangles;
+		// How far along its mitre a vertex moved to where two mitres meet lies: a vertex two edges move takes the nearer.
+		std::vector<float> reach(count * lines, std::numeric_limits<float>::max());
+		for (const bool wholeLines : {true, false}) {
+			for (std::size_t index = 0; index < count; ++index) {
+				const std::size_t next = (index + 1) % count;
+				for (std::size_t line = 0; line < lines; ++line) {
+					if ((profile.lines[line].coverage >= peak) != wholeLines || !turnedBack(index, line)) {
+						continue;
+					}
+					const std::size_t first = index * lines + line;
+					const std::size_t second = next * lines + line;
+					if (const std::optional<glm::vec2> at = neighboursMeet(index, line)) {
+						placed[first] = *at;
+						placed[second] = *at;
+						continue;
+					}
+					const float		offset = profile.lines[line].offset;
+					const glm::vec2 between = points[next] - points[index];
+					const float		turn = crossOf(mitres[index], mitres[next]);
+					if (std::abs(turn) <= 1.0e-9F) {
+						continue;
+					}
+					const float alongFirst = crossOf(between, mitres[next]) / turn;
+					const float alongSecond = crossOf(between, mitres[index]) / turn;
+					if (!(alongFirst / offset > 0.0F) || !(alongSecond / offset > 0.0F)) {
+						continue;
+					}
+					const glm::vec2 apex = points[index] + mitres[index] * alongFirst;
+					const float		coverage = coverageAt(profile, glm::dot(apex - points[index], normals[index]));
+					if (!wholeLines) {
+						// The line beside it nearer the ring: where that one turned back too, the ramp has nowhere to be.
+						const std::size_t inner = offset > 0.0F ? line - 1 : line + 1;
+						if (!turnedBack(index, inner)) {
+							apexTriangles.push_back({index, line, apex, coverage});
+							continue;
+						}
+						placed[first] = placed[index * lines + inner];
+						coverages[first] = coverages[index * lines + inner];
+						placed[second] = placed[next * lines + inner];
+						coverages[second] = coverages[next * lines + inner];
+						continue;
+					}
+					if (std::abs(alongFirst) < reach[first]) {
+						reach[first] = std::abs(alongFirst);
+						placed[first] = apex;
+						coverages[first] = coverage;
+					}
+					if (std::abs(alongSecond) < reach[second]) {
+						reach[second] = std::abs(alongSecond);
+						placed[second] = apex;
+						coverages[second] = coverage;
+					}
+				}
+			}
+		}
+
+		assert(
+			base + count * lines + apexTriangles.size() <= std::numeric_limits<std::uint16_t>::max() &&
+			"a stroke's mesh is indexed in 16 bits"
+		);
+		// Vertices moved to one place are one vertex to the triangles, so a join stays shared.
+		std::vector<std::uint16_t>						 shared(count * lines);
+		std::map<std::pair<float, float>, std::uint16_t> byPlace;
+		for (std::size_t vertex = 0; vertex < count * lines; ++vertex) {
+			out.vertices.push_back(placed[vertex]);
+			out.colors.push_back(covered(color, coverages[vertex]));
+			const bool moved = placed[vertex] != mitred[vertex];
+			shared[vertex] = static_cast<std::uint16_t>(base + vertex);
+			if (moved) {
+				shared[vertex] = byPlace.try_emplace({placed[vertex].x, placed[vertex].y}, shared[vertex]).first->second;
+			}
+		}
+		const auto triangle = [&out](std::uint16_t first, std::uint16_t second, std::uint16_t third) {
+			if (first != second && second != third && third != first) {
+				out.indices.insert(out.indices.end(), {first, second, third});
+			}
+		};
+		for (std::size_t index = 0; index < count; ++index) {
+			const std::size_t next = (index + 1) % count;
+			for (std::size_t line = 0; line + 1 < lines; ++line) {
+				const std::uint16_t nearFirst = shared[index * lines + line];
+				const std::uint16_t nearSecond = shared[next * lines + line];
+				const std::uint16_t farFirst = shared[index * lines + line + 1];
+				const std::uint16_t farSecond = shared[next * lines + line + 1];
+				const auto			ownApex = std::find_if(apexTriangles.begin(), apexTriangles.end(), [&](const ApexTriangle& candidate) {
+					 return candidate.index == index && (candidate.line == line || candidate.line == line + 1);
+				 });
+				if (ownApex == apexTriangles.end()) {
+					triangle(nearFirst, nearSecond, farSecond);
+					triangle(nearFirst, farSecond, farFirst);
+					continue;
+				}
+				const auto apex = static_cast<std::uint16_t>(out.vertices.size());
+				out.vertices.push_back(ownApex->apex);
+				out.colors.push_back(covered(color, ownApex->coverage));
+				if (ownApex->line == line) {
+					triangle(apex, farSecond, farFirst);
+				} else {
+					triangle(nearFirst, nearSecond, apex);
+				}
+			}
 		}
 	}
 
@@ -150,6 +331,31 @@ namespace assets {
 		for (const glm::vec2 point : {start, end}) {
 			for (std::size_t line = 0; line < profile.count; ++line) {
 				out.vertices.push_back(point + normal * profile.lines[line].offset);
+				out.colors.push_back(covered(color, profile.lines[line].coverage));
+			}
+		}
+		appendSpan(base, base + profile.count, profile.count, out);
+	}
+
+	void appendFeatheredSideBand(
+		glm::vec2				   corner,
+		glm::vec2				   along,
+		glm::vec2				   across,
+		Foundation::Color		   color,
+		float					   feather,
+		renderer::TessellatedMesh& out
+	) {
+		assert(out.colors.size() == out.vertices.size() && "a feathered band is appended to a mesh with a colour a vertex");
+		const float width = glm::length(across);
+		if (!(glm::length(along) > kSamePoint) || !(width > kSamePoint)) {
+			return;
+		}
+		const FeatherProfile profile = featherProfile(0.0F, width, feather, false);
+		const std::size_t	 base = out.vertices.size();
+		assert(base + 2 * profile.count <= std::numeric_limits<std::uint16_t>::max() && "a mesh is indexed in 16 bits");
+		for (const glm::vec2 start : {corner, corner + along}) {
+			for (std::size_t line = 0; line < profile.count; ++line) {
+				out.vertices.push_back(start + across * (profile.lines[line].offset / width));
 				out.colors.push_back(covered(color, profile.lines[line].coverage));
 			}
 		}

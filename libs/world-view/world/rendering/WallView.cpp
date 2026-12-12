@@ -460,28 +460,37 @@ namespace worldview {
 						const glm::dvec2 along = toDouble(loop.capTo[edge]) - toDouble(loop.capFrom[edge]);
 						const glm::dvec2 inward = glm::normalize(glm::dvec2{-along.y, along.x});
 						const glm::dvec2 edgeOnScreen = glm::dvec2(onScreen(toDouble(loop.capFrom[edge]), build.shape.origin, liftMeters));
+						// The band's strips, decided before any is drawn, so an edge's band is drawn whole or not at all.
+						std::vector<std::vector<glm::dvec2>> strips;
 						for (std::size_t line = 0; line + 1 < profile.count; ++line) {
-							const assets::FeatherLine& outer = profile.lines[line];
-							const assets::FeatherLine& inner = profile.lines[line + 1];
-							std::vector<glm::dvec2>	   strip{
-								   end(outer.offset, previous, true),
-								   end(outer.offset, next, false),
-								   end(inner.offset, next, false),
-								   end(inner.offset, previous, true)
+							const float				outerOffset = profile.lines[line].offset;
+							const float				innerOffset = profile.lines[line + 1].offset;
+							std::vector<glm::dvec2> strip{
+								end(outerOffset, previous, true),
+								end(outerOffset, next, false),
+								end(innerOffset, next, false),
+								end(innerOffset, previous, true)
 							   };
 							// A line the two ends' mitres cross before they reach it ends the band, at a join as at a free end
-							// (section 7.3): nothing is drawn past the outer line, and short of the inner one the strip stops
-							// at the mitres' meeting point, a triangle.
+							// (section 7.3): nothing lies past the outer line, and short of the inner one the strip stops at
+							// the mitres' meeting point, a triangle.
 							if (glm::dot(strip[1] - strip[0], along) <= 0.0) {
 								break;
 							}
 							if (glm::dot(strip[2] - strip[3], along) < 0.0) {
 								const std::optional<glm::dvec2> apex = meet(strip[0], strip[3] - strip[0], strip[1], strip[2] - strip[1]);
 								if (!apex.has_value()) {
+									strips.clear();
 									break;
 								}
 								strip = {strip[0], strip[1], *apex};
 							}
+							strips.push_back(std::move(strip));
+						}
+						for (std::size_t line = 0; line < strips.size(); ++line) {
+							const assets::FeatherLine&	   outer = profile.lines[line];
+							const assets::FeatherLine&	   inner = profile.lines[line + 1];
+							const std::vector<glm::dvec2>& strip = strips[line];
 							geometry::Ring stripRing;
 							for (const glm::dvec2 corner : strip) {
 								stripRing.push_back({std::llround(corner.x), std::llround(corner.y)});
@@ -768,7 +777,8 @@ namespace worldview {
 	}
 
 	float wallStrokeReachMeters(const assets::ViewConfig& config, float pixelsPerMeter) {
-		const float width = std::max(config.outlineWidthMeters, config.walls.strokeMinimumPixels / pixelsPerMeter);
+		const float width =
+			std::max({config.outlineWidthMeters, config.outlineTopWidthMeters, config.walls.strokeMinimumPixels / pixelsPerMeter});
 		return assets::kFeatherMitreLimit * (width + 1.0F / pixelsPerMeter) * 0.5F;
 	}
 

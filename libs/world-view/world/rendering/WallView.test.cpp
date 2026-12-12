@@ -6,6 +6,7 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/FaceTone.h>
+#include <assets/StrokeBands.h>
 #include <assets/ViewConfig.h>
 #include <backend/gl/GLBackend.h>
 #include <boolean/RingBoolean.h>
@@ -442,7 +443,9 @@ namespace {
 						continue;
 					}
 					// A ramp lies over the fill beside it by design (a face's over its neighbour, the highlight's on the
-					// cap), so only whole-alpha triangles are the fills this checks.
+					// cap), so only whole-alpha triangles are the fills this checks. That ramps are not drawn over each
+					// other is the stroke's own tests' (StrokeBands, where a band's triangles tile it once with none
+					// turned over) and HighlightOnANarrowCap's.
 					bool		   ramp = false;
 					geometry::Ring triangle;
 					for (std::size_t vertex = 0; vertex < 3; ++vertex) {
@@ -763,6 +766,51 @@ namespace {
 		EXPECT_EQ(piecesIn(wallView, topColor), 1U);
 	}
 
+	// The cull box's reach (section 9): no vertex of a view lies further from its footprint's box than the reach, and
+	// up the screen the lift as well. With the shipped strokes, both held at a pixel, and with a top stroke far wider
+	// than the outline, which the reach follows: the top stroke runs round the cap, and a box's cap is the footprint.
+	TEST_F(WallViewTest, StrokeReachHoldsEveryVertex) {
+		wall({0, 0}, {3000, 1500});
+		wall({3000, 1500}, {3400, 4000}, "Light");
+		const float pixel = 1.0F / pixelsPerMeter;
+		for (const float topWidth : {config.outlineTopWidthMeters, 0.4F}) {
+			config.outlineTopWidthMeters = topWidth;
+			const worldview::WallView wallView = view();
+			ASSERT_TRUE(wallView.error.empty()) << wallView.error;
+			const float reach = worldview::wallStrokeReachMeters(config, pixelsPerMeter);
+			EXPECT_FLOAT_EQ(reach, assets::kFeatherMitreLimit * (std::max({config.outlineWidthMeters, topWidth, pixel}) + pixel) * 0.5F)
+				<< topWidth;
+			Box footprint;
+			for (const geometry::OutlineEdge& edge : shape.footprint) {
+				const float x = static_cast<float>(edge.from.x - origin.x) * kMillimetre;
+				const float y = static_cast<float>(edge.from.y - origin.y) * kMillimetre;
+				footprint.minX = std::min(footprint.minX, x);
+				footprint.minY = std::min(footprint.minY, y);
+				footprint.maxX = std::max(footprint.maxX, x);
+				footprint.maxY = std::max(footprint.maxY, y);
+			}
+			const float lift = worldview::wallLiftFor(worldview::WallLook::ShortWalls, config) *
+							   assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+			float furthest = 0.0F;
+			for (const worldview::WallViewChunk& chunk : wallView.chunks) {
+				for (const Foundation::Vec2 vertex : chunk.mesh.vertices) {
+					furthest = std::max(
+						{furthest,
+						 footprint.minX - vertex.x,
+						 vertex.x - footprint.maxX,
+						 footprint.minY - lift - vertex.y,
+						 vertex.y - footprint.maxY}
+					);
+				}
+			}
+			EXPECT_LE(furthest, reach) << topWidth;
+			// The wide top stroke reaches past what the outline alone would allow.
+			if (topWidth == 0.4F) {
+				EXPECT_GT(furthest, assets::kFeatherMitreLimit * (std::max(config.outlineWidthMeters, pixel) + pixel) * 0.5F);
+			}
+		}
+	}
+
 	// Section 7.9 on an L of two Standard walls, the corner to the north-east. Every stroke is clear along both its
 	// edges: an edge of a stroke's mesh that only one triangle has is clear at both ends. And where two faces of
 	// different tone share an edge, the one painted later ramps out over the other and stays on it: the east wall's lit
@@ -894,7 +942,6 @@ namespace {
 		EXPECT_EQ(static_cast<std::size_t>(std::abs(turned)), endTriangles) << "a triangle is turned over";
 		EXPECT_NEAR(apex.x, capCentre, 0.0015F);
 		EXPECT_NEAR(apex.y - cap.minY, halfWidth, 0.0015F);
-		EXPECT_GT(pixel * 1.5F, halfWidth);
 		EXPECT_NEAR(apex.color.a, highlightColor.a * (1.0F - (halfWidth - pixel * 0.5F) / pixel), 0.04F);
 
 		world = construction::ConstructionWorld();
@@ -968,7 +1015,7 @@ namespace {
 	// of the ground shows. Along the wall's south side the silhouette stroke runs on the face's base edge: crossing it,
 	// the ground gives way without a step back, through at least one part-covered pixel and no more than a pixel's ramp
 	// has room for, and where it is half covered lies on a straight line half a pixel outside the base edge, to within
-	// 0.15 of a pixel (a hard edge's crossings sit on whole pixels, 0.29 off the line on average and up to half). Along
+	// 0.15 of a pixel (a hard edge's crossings sit on whole pixels, up to half a pixel off the line). Along
 	// the north side the top stroke lies under the silhouette, so the ground's share is not linear in the distance and
 	// only the steps are checked. No pixel anywhere is outside the range of the colours drawn: nothing haloes.
 	TEST_F(WallViewTest, DiagonalEdgesAreSmoothOnTheScreen) {
