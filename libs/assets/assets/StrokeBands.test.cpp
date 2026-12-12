@@ -240,6 +240,24 @@ namespace {
 			}
 		}
 
+		// The same ring with its long sides a hair off parallel, as a wall's are once its corners are rounded to the
+		// millimetre: the two sides' lines would meet 500 m down the ring, and no vertex goes there. Each stays within
+		// the stroke's reach of the ring, its half width and half a feather, and the whole part is still drawn once.
+		{
+			const std::vector<glm::vec2> wedge{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 0.0504F}, {0.0F, 0.05F}};
+			cedar::TessellatedMesh	 mesh;
+			appendFeatheredClosedStroke(wedge, color, 0.2F, 0.1F, mesh);
+			const Drawn drawn = drawnOf(mesh);
+			EXPECT_TRUE(drawn.turnedLeft == 0 || drawn.turnedRight == 0) << drawn.turnedLeft << " and " << drawn.turnedRight;
+			EXPECT_NEAR(drawn.covered, 4.3 * 0.35, 1.0e-3);
+			for (const glm::vec2 vertex : mesh.vertices) {
+				EXPECT_GE(vertex.x, -0.1501F);
+				EXPECT_LE(vertex.x, 4.1501F);
+				EXPECT_GE(vertex.y, -0.1501F);
+				EXPECT_LE(vertex.y, 0.2006F);
+			}
+		}
+
 		// A ring wider than its stroke and narrower than the stroke and a feather: a Light wall's cap at 24 px a metre,
 		// 0.066 across under a stroke and a feather of a pixel each. Only the ramps reach each other. Along the two
 		// long sides they cross, a feather in from each as on any wall, which is two sides' coverage adding up; across

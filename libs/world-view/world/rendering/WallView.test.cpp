@@ -881,17 +881,12 @@ namespace {
 	// The cull box's reach (section 9): no vertex of a view lies further from its footprint's box than the reach, and
 	// up the screen the lift as well. With the shipped strokes, both held at a pixel, and with a top stroke far wider
 	// than the outline, which the reach follows: the top stroke runs round the cap, and a box's cap is the footprint.
+	// And at densities from 2 to 160 px a metre, on a room with a Light wall run into its corner at 37 degrees: at the
+	// low ones a stroke held at a pixel is wider than the walls and than every edge of the join.
 	TEST_F(WallViewTest, StrokeReachHoldsEveryVertex) {
 		wall({0, 0}, {3000, 1500});
 		wall({3000, 1500}, {3400, 4000}, "Light");
-		const float pixel = 1.0F / pixelsPerMeter;
-		for (const float topWidth : {config.outlineTopWidthMeters, 0.4F}) {
-			config.outlineTopWidthMeters = topWidth;
-			const worldview::WallView wallView = view();
-			ASSERT_TRUE(wallView.error.empty()) << wallView.error;
-			const float reach = worldview::wallStrokeReachMeters(config, pixelsPerMeter);
-			EXPECT_FLOAT_EQ(reach, assets::kFeatherMitreLimit * (std::max({config.outlineWidthMeters, topWidth, pixel}) + pixel) * 0.5F)
-				<< topWidth;
+		const auto furthestPastTheFootprint = [&](const worldview::WallView& wallView) {
 			Box footprint;
 			for (const geometry::OutlineEdge& edge : shape.footprint) {
 				const float x = static_cast<float>(edge.from.x - origin.x) * kMillimetre;
@@ -915,11 +910,37 @@ namespace {
 					);
 				}
 			}
+			return furthest;
+		};
+		const float pixel = 1.0F / pixelsPerMeter;
+		const float shippedTopWidth = config.outlineTopWidthMeters;
+		for (const float topWidth : {shippedTopWidth, 0.4F}) {
+			config.outlineTopWidthMeters = topWidth;
+			const worldview::WallView wallView = view();
+			ASSERT_TRUE(wallView.error.empty()) << wallView.error;
+			const float reach = worldview::wallStrokeReachMeters(config, pixelsPerMeter);
+			EXPECT_FLOAT_EQ(reach, assets::kFeatherMitreLimit * (std::max({config.outlineWidthMeters, topWidth, pixel}) + pixel) * 0.5F)
+				<< topWidth;
+			const float furthest = furthestPastTheFootprint(wallView);
 			EXPECT_LE(furthest, reach) << topWidth;
 			// The wide top stroke reaches past what the outline alone would allow.
 			if (topWidth == 0.4F) {
 				EXPECT_GT(furthest, assets::kFeatherMitreLimit * (std::max(config.outlineWidthMeters, pixel) + pixel) * 0.5F);
 			}
+		}
+
+		config.outlineTopWidthMeters = shippedTopWidth;
+		world = construction::ConstructionWorld();
+		const Vec2i64 corners[] = {{15000, 1000}, {21000, 1000}, {21000, 5000}, {15000, 5000}};
+		for (std::size_t corner = 0; corner < 4; ++corner) {
+			wall(corners[corner], corners[(corner + 1) % 4]);
+		}
+		wall({15000, 5000}, {17000, 3500}, "Light");
+		for (const float density : {2.0F, 4.0F, 8.0F, 16.0F, 24.0F, 48.0F, 96.0F, 160.0F}) {
+			pixelsPerMeter = density;
+			const worldview::WallView wallView = view();
+			ASSERT_TRUE(wallView.error.empty()) << wallView.error;
+			EXPECT_LE(furthestPastTheFootprint(wallView), worldview::wallStrokeReachMeters(config, density)) << density;
 		}
 	}
 

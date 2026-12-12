@@ -183,6 +183,7 @@ namespace assets {
 		// to the line's side of its edge, so two of them always meet there; only the mitre of a turn of 180 degrees,
 		// which is the incoming edge's normal and points off the other side, does not. That takes a ring doubled straight
 		// back on itself at an end of the short edge, which a simple ring (a wall's outline, a cap, an opening) never is.
+		// No vertex is further from the ring than kFeatherMitreLimit offsets whichever way its line ends.
 		const auto turnedBack = [&](std::size_t index, std::size_t line) {
 			const std::size_t next = (index + 1) % count;
 			return glm::dot(mitred[next * lines + line] - mitred[index * lines + line], points[next] - points[index]) <= 0.0F;
@@ -192,6 +193,12 @@ namespace assets {
 			const std::size_t next = (index + 1) % count;
 			const std::size_t following = (next + 1) % count;
 			if (turnedBack(previous, line) || turnedBack(next, line)) {
+				return std::nullopt;
+			}
+			// The neighbours' own edges meet at the corner the short edge cut off, and their lines a mitre out from it.
+			// Past the mitre limit there is no such corner: the neighbours run against each other, as a narrow ring's
+			// two sides do, and a hair off parallel their lines would meet far down the ring.
+			if (glm::length(normals[previous] + normals[next]) < 2.0F / kFeatherMitreLimit) {
 				return std::nullopt;
 			}
 			const float					   offset = profile.lines[line].offset;
@@ -237,6 +244,13 @@ namespace assets {
 					const float alongFirst = crossOf(between, mitres[next]) / turn;
 					const float alongSecond = crossOf(between, mitres[index]) / turn;
 					if (!(alongFirst / offset > 0.0F) || !(alongSecond / offset > 0.0F)) {
+						continue;
+					}
+					// Two mitres with their whole length meet no further along either than the line itself lies. One
+					// held at the limit lies flatter than its bisector's length would put it and can meet the other past
+					// the line, outside what the stroke may reach; that line stays as it fell too.
+					constexpr float kPastTheLine = 1.001F;
+					if (alongFirst / offset > kPastTheLine || alongSecond / offset > kPastTheLine) {
 						continue;
 					}
 					const glm::vec2 apex = points[index] + mitres[index] * alongFirst;
