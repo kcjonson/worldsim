@@ -99,7 +99,7 @@ void wireShippedChains(World& world, ecs::testing::WiredChains& chains) {
 	if (chains.evaluator != nullptr) {
 		return;
 	}
-	chains = ecs::testing::WiredChains::of(ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary());
+	chains = ecs::testing::WiredChains::of(ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary());
 	EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
 	ecs::testing::wireChains(world, ecs::testing::shippedEntries(), chains);
 }
@@ -432,7 +432,7 @@ class ActionSystemTest : public ::testing::Test {
 
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		shippedChains = ecs::testing::WiredChains::of(
-			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 		);
 		ASSERT_TRUE(shippedChains.errors.empty()) << ::testing::PrintToString(shippedChains.errors);
 		ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
@@ -3299,7 +3299,7 @@ class ActionSystemTimeTest : public ::testing::Test {
 		timeSystem = &world->registerSystem<TimeSystem>();
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		shippedChains = ecs::testing::WiredChains::of(
-			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 		);
 		ASSERT_TRUE(shippedChains.errors.empty()) << ::testing::PrintToString(shippedChains.errors);
 		ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
@@ -3799,7 +3799,7 @@ class ClearHarvestTest : public ::testing::Test {
 			return;
 		}
 		chains = ecs::testing::WiredChains::of(
-			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 		);
 		EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
 		ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), chains);

@@ -2341,7 +2341,7 @@ namespace {
 		// The shipped chains, wired once for every test: they outlive each test's world, whose actions read them.
 		static ecs::testing::WiredChains& shippedChains() {
 			static ecs::testing::WiredChains chains = ecs::testing::WiredChains::of(
-				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 			);
 			return chains;
 		}

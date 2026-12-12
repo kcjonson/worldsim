@@ -119,6 +119,8 @@
   <Term name="affinity" result="Number">
     <Parameter type="Symbol" symbols="behavior"/>
   </Term>
+  <!-- His roll line: the mood under which he may have episodes, the tuning's line slid by his personality. -->
+  <Term name="roll_line" result="Number"/>
   <!-- Mood has been under the first number for at least the second, in game hours. -->
   <Term name="time_below" result="Truth">
     <Parameter type="Number"/>

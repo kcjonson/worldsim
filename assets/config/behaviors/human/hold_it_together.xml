@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/hold_it_together. See /docs/design/game-systems/colonists/mood.md (Hold it together, Withdrawal). Its chain
+     only gives a thought, so the episode is given at the roll and ends there: nothing in the world changes. -->
+<behavior id="hold_it_together" label="Holding it together">
+  <!-- Ramp: any. Duration: at once. Cooldown: 1 h. -->
+  <lowMood base="30" cooldownHours="1" announce="held_it_together" tendency="Bottles things up" toast="none">
+    <!-- High Sanity x2. -->
+    <weight when="attribute(sanity) >= 14" multiply="2"/>
+    <!-- Observed x1.5. -->
+    <weight when="observed" multiply="1.5"/>
+    <!-- A liked colonist near x1.5: reads opinion, which relationships answer. -->
+    <weight when="count_of(human/liked_colonist_near) > 0" multiply="1.5"/>
+    <!-- x0.8 for each consecutive hold. -->
+    <weight per="in_a_row(human/hold_it_together)" multiply="0.8"/>
+    <effect chain="hold"/>
+    <ends after="task"/>
+    <!-- No relief: it adds "bottled up", which the next relief ends. -->
+    <relief amount="none"/>
+  </lowMood>
+
+  <chain id="hold">
+    <think thought="bottled_up" to="self"/>
+  </chain>
+
+  <query id="liked_colonist_near">
+    <from kind="colonist"/>
+    <exclude fact="distance" above="5"/>
+    <exclude fact="opinion" below="0.3"/>
+  </query>
+</behavior>

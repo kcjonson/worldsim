@@ -1828,7 +1828,8 @@ namespace ecs::test {
 
 	// The dev verb starts an episode whatever its requirements, his mood, and his cooldown, as a pick does: his affinity
 	// rises and he is given its announcement. It refuses when nothing is loaded, for a behavior he lacks, while he is in an
-	// episode, for a target given to a behavior with none, and for a target its query does not find for him.
+	// episode, for a target given to a behavior with none, for a target its query does not find for him, and on a sleeper
+	// for a behavior that would wake him.
 	TEST_F(LowMoodTest, TheDevVerbStartsAnEpisodeWhateverItsRequirementsAndCooldown) {
 		useEpisodes(1.0F, 0.15F);
 		load({});
@@ -1853,21 +1854,18 @@ namespace ecs::test {
 		world->destroyEntity(gone);
 		EXPECT_EQ(decisions->startEpisode(gone, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::NotAMember) << "a dead colonist";
 		*world->getComponent<Action>(content) = Action::fromEntry(ActionType::Chain, actions.actions.of(loaded.library.findAction("doze")));
-		EXPECT_EQ(decisions->startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::Asleep)
-			<< "no episode wakes a sleeper";
-		*world->getComponent<Action>(content) = Action{};
+		EXPECT_EQ(decisions->startEpisode(content, "test/by_store", std::nullopt), AIDecisionSystem::EpisodeRefusal::Asleep)
+			<< "no episode that would wake a sleeper starts";
 
-		ASSERT_EQ(decisions->startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::None)
-			<< "content, in his cooldown, and its requirement false";
-		ASSERT_NE(world->getComponent<LowMoodEpisode>(content), nullptr);
-		EXPECT_EQ(thoughtsOf(content, "test_announced"), 1U);
-		EXPECT_NEAR(affinityOf(content, "test/hold"), 1.15F, 1e-5);
-		EXPECT_EQ(decisions->startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::InEpisode);
-		for (int tick = 0; tick < 5 && world->getComponent<LowMoodEpisode>(content) != nullptr; ++tick) {
-			world->update(0.016F);
-		}
-		EXPECT_EQ(thoughtsOf(content, "test_held"), 1U) << "the episode ran its chain";
+		// Content, in his cooldown, its requirement false, and asleep: one that only gives thoughts wakes nobody, and is
+		// over as it is given.
+		ASSERT_EQ(decisions->startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::None);
+		EXPECT_TRUE(testing::isPerforming(*world->getComponent<Action>(content), "doze")) << "he sleeps on";
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(content), nullptr);
+		EXPECT_EQ(thoughtsOf(content, "test_announced"), 1U);
+		EXPECT_EQ(thoughtsOf(content, "test_held"), 1U) << "its chain's thought, given at once";
+		EXPECT_NEAR(affinityOf(content, "test/hold"), 1.15F, 1e-5);
+		*world->getComponent<Action>(content) = Action{};
 
 		// A target named is taken when its query finds it for him, and refused when it does not.
 		const EntityID store = berryStore({6.0F, 0.0F}, 5, {content});
@@ -1875,6 +1873,7 @@ namespace ecs::test {
 		EXPECT_EQ(decisions->startEpisode(content, "test/by_store", unknown), AIDecisionSystem::EpisodeRefusal::NoTarget);
 		ASSERT_EQ(decisions->startEpisode(content, "test/by_store", store), AIDecisionSystem::EpisodeRefusal::None);
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(content)->target.entity, store);
+		EXPECT_EQ(decisions->startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::InEpisode);
 		const std::vector<AIDecisionSystem::AffinityReading> readings = decisions->affinitiesOf(content);
 		ASSERT_EQ(readings.size(), 2U);
 		EXPECT_EQ(*readings[0].behavior, "test/hold");

@@ -510,6 +510,25 @@ namespace ecs {
 				return ChainRun::Running;
 			}
 			if (const auto* doStep = std::get_if<assets::DoStep>(&step.step)) {
+				// A step whose `when` is false as it is reached is skipped, asked once: it starts no action, the claims it
+				// names (taken with the chain's) go, and the chain goes on. A step after it that names them holds them again.
+				const conditions::RowConditions& stepConditions = chainWiring.evaluator->compiledConditions();
+				const std::optional<uint32_t>	 condition = stepConditions.ofChainStep(frame.chain.index, frame.step);
+				const conditions::Truth			 asked =
+					condition.has_value() ? stepConditions.truthOf(*condition, {.world = *world, .colonist = actor.entity}) : conditions::Truth::True;
+				if (asked != conditions::Truth::True) {
+					// Unknown skips as false does, and says so: what the condition reads is missing for him.
+					if (asked == conditions::Truth::Unknown) {
+						LOG_WARNING(
+							Engine, "[Chain] Entity %llu: %s step %u is skipped, its when (%s) Unknown", static_cast<unsigned long long>(actor.entity),
+							chain.id.c_str(), static_cast<unsigned>(frame.step) + 1U, stepConditions.condition(*condition).text.c_str()
+						);
+					}
+					releaseStepClaims(task, *doStep);
+					fileClaims(actor);
+					nextStep(task);
+					continue;
+				}
 				// Where the creature stands: nothing moves it while it acts.
 				task.state = TaskState::Arrived;
 				task.targetPosition = actor.position.value;
@@ -520,6 +539,12 @@ namespace ecs {
 					navPath->valid = false;
 				}
 				const ChainTarget& target = doTarget(task, *doStep);
+				// Two steps naming one claim on one target hold it as one, which the first lets go of as it ends: the step that
+				// starts holds what it names again, so a bed slept in and then lain in stays his.
+				if (doStep->claims != 0 && target.resolved() && !takeStepClaims(actor, *doStep, target)) {
+					endChain(actor, "a claim its steps name cannot be taken");
+					return ChainRun::Failed;
+				}
 				progress.targetAtStepStart = standingAt(target);
 				progress.heldItem = 0;
 				progress.heldAtStart = 0;
@@ -556,7 +581,8 @@ namespace ecs {
 				continue;
 			}
 			if (const auto* think = std::get_if<assets::ThinkStep>(&step.step)) {
-				giveThought(actor, *think, stepValues.thought);
+				const ChainTarget& about = task.chain.stepTarget.resolved() ? task.chain.stepTarget : task.chain.target;
+				giveThought(actor.entity, actor.position.value, about, think->to, stepValues.thought);
 				nextStep(task);
 				continue;
 			}
@@ -1273,19 +1299,35 @@ namespace ecs {
 		return held >= std::max(goal.quantity, 1U) + std::max(goal.cargo, goal.heldAtOffer);
 	}
 
-	void ActionSystem::giveThought(const ChainActor& actor, const assets::ThinkStep& step, ThoughtEventTypeId thought) {
+	void ActionSystem::giveThoughts(EntityID entity, const ChainTarget& target, assets::EntryHandle<assets::ChainEntry> chain) {
+		const auto* position = world->getComponent<Position>(entity);
+		if (chainWiring.library == nullptr || chainWiring.chains == nullptr || position == nullptr || !chain.valid()) {
+			LOG_ERROR(
+				Engine, "[Chain] Entity %llu: a chain's thoughts are not given: the chain runner is not wired, or he has no position",
+				static_cast<unsigned long long>(entity)
+			);
+			return;
+		}
+		const assets::ChainEntry& entry = chainWiring.library->chains[chain.index];
+		for (std::size_t step = 0; step < entry.steps.size(); ++step) {
+			if (const auto* think = std::get_if<assets::ThinkStep>(&entry.steps[step].step)) {
+				giveThought(entity, position->value, target, think->to, chainWiring.chains->of(chain, static_cast<uint8_t>(step)).thought);
+			}
+		}
+	}
+
+	void ActionSystem::giveThought(EntityID entity, glm::vec2 standing, const ChainTarget& target, assets::ThoughtRecipient to, ThoughtEventTypeId thought) {
 		auto* thoughts = world->tryGetSystem<ThoughtSystem>();
 		if (thoughts == nullptr) {
 			LOG_WARNING(Engine, "[Chain] A <think> step with no ThoughtSystem in the world gives no thought");
 			return;
 		}
-		const ChainTarget& target = actor.task.chain.stepTarget.resolved() ? actor.task.chain.stepTarget : actor.task.chain.target;
-		switch (step.to) {
+		switch (to) {
 			case assets::ThoughtRecipient::Self: {
 				const ThoughtSubject subject = target.entity != kInvalidEntity ? ThoughtSubject::aboutEntity(target.entity)
 											   : target.defNameId != 0		   ? ThoughtSubject::aboutKind(target.defNameId)
 																			   : ThoughtSubject::aboutNothing();
-				thoughts->create({.colonist = actor.entity, .eventType = thought, .subject = subject});
+				thoughts->create({.colonist = entity, .eventType = thought, .subject = subject});
 				return;
 			}
 			case assets::ThoughtRecipient::Target:
@@ -1293,7 +1335,7 @@ namespace ecs {
 					LOG_WARNING(Engine, "[Chain] A <think to=\"target\"> step whose target has no thoughts gives none");
 					return;
 				}
-				thoughts->create({.colonist = target.entity, .eventType = thought, .subject = ThoughtSubject::aboutEntity(actor.entity)});
+				thoughts->create({.colonist = target.entity, .eventType = thought, .subject = ThoughtSubject::aboutEntity(entity)});
 				return;
 			case assets::ThoughtRecipient::Witnesses: {
 				const auto* vision = world->tryGetSystem<VisionSystem>();
@@ -1301,11 +1343,11 @@ namespace ecs {
 					LOG_WARNING(Engine, "[Chain] A <think to=\"witnesses\"> step with no VisionSystem has no witnesses");
 					return;
 				}
-				for (auto [witness, standing, held] : world->view<Position, Thoughts>()) {
+				for (auto [witness, witnessAt, held] : world->view<Position, Thoughts>()) {
 					(void)held;
-					const auto sight = witness != actor.entity ? vision->sightShape(witness) : std::nullopt;
-					if (sight.has_value() && sight->holds(standing.value, actor.position.value)) {
-						thoughts->create({.colonist = witness, .eventType = thought, .subject = ThoughtSubject::aboutEntity(actor.entity)});
+					const auto sight = witness != entity ? vision->sightShape(witness) : std::nullopt;
+					if (sight.has_value() && sight->holds(witnessAt.value, standing)) {
+						thoughts->create({.colonist = witness, .eventType = thought, .subject = ThoughtSubject::aboutEntity(entity)});
 					}
 				}
 				return;

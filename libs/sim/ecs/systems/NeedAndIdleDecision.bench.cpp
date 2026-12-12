@@ -248,7 +248,7 @@ namespace {
 	// The shipped chains resolved once, kept for every scenario's world.
 	ecs::testing::WiredChains& shippedChains() {
 		static ecs::testing::WiredChains chains = ecs::testing::WiredChains::of(
-			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 		);
 		return chains;
 	}
@@ -551,7 +551,7 @@ namespace {
 			return;
 		}
 		ecs::ActionEntriesLoad actions = ecs::resolveActionEntries(*library);
-		ecs::testing::WiredChains wired = ecs::testing::WiredChains::of(*library, actions.actions, nullptr, ecs::testing::shippedVocabulary());
+		ecs::testing::WiredChains wired = ecs::testing::WiredChains::of(*library, actions.actions, &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary());
 		if (!actions.errors.empty() || !wired.errors.empty()) {
 			state.SkipWithError("the bench's episode library did not resolve");
 			return;
