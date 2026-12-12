@@ -194,6 +194,22 @@ TEST_F(PartsAssetTest, AFlatOnlyItemHasNoColliderAndItsUseAreaGrowsItsFootprint)
 	EXPECT_NEAR(area(def->parts->useAreas[0]), 1.0 + 4.0 * 0.7 + 3.14159 * 0.49, 0.02) << "a little under, for the flattened corners";
 }
 
+// An item's height is the greatest top of its parts, a flat part's among them, as its view lifts each: a flat marker
+// 2.2 m up over a 0.9 m block makes the item 2.2 m tall, though its body's top, which sight reads, is the block's.
+TEST_F(PartsAssetTest, AnItemsHeightIsItsGreatestTopFlatPartsIncluded) {
+	writeDef(
+		"Marker",
+		"<parts>" + block("base", -0.5F, -0.5F, 0.5F, 0.5F, 0.0F, 0.9F) + block("marker", -0.2F, -0.2F, 0.2F, 0.2F, 2.2F, 2.2F) +
+			"</parts><placements>" + place("base") + place("marker") + "</placements>"
+	);
+	const AssetDefinition* def = load("Marker");
+	ASSERT_NE(def, nullptr);
+	EXPECT_TRUE(issues("Marker").empty()) << ::testing::PrintToString(issues("Marker"));
+	EXPECT_FLOAT_EQ(def->parts->bodyTopMeters, 0.9F);
+	EXPECT_FLOAT_EQ(partsHeightMeters(*def->parts), 2.2F);
+	EXPECT_FLOAT_EQ(partsHeightMeters(PartsAsset{}), 0.0F);
+}
+
 TEST_F(PartsAssetTest, APartsScriptAddsPartsAndPlacements) {
 	folder.write(
 		"ScriptShelf/parts.lua",

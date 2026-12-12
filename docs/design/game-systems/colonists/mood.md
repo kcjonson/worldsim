@@ -51,7 +51,7 @@ Bands name a range for the player. They gate nothing; the curves below do the wo
 
 1. **Roll.** Each game hour a colonist below his roll line (mood 45 before personality moves it) may roll, with a chance that rises steeply as mood falls. A colonist the player is directly controlling rolls too, and an episode takes him from the player: direct control ends and he does the behavior.
 2. **Pick.** Every behavior the situation allows takes part, weighted. One is picked. Often it is Hold it together and nothing visible happens.
-3. **Act.** The behavior becomes what the colonist is doing, on the `low_mood` rung of the ladder. It outranks work, ordinary and urgent needs, and the player's orders: a colonist in an episode cannot be drafted, directed, or taken under direct control until it ends, and an order or an attempt to take control is refused with a toast under his name, "Needs a moment before taking orders". A critical need interrupts it. It bumps another colonist's claim on its target when a lower rung holds it ([Task claims](../../../technical/task-claims.md#bumping-planned)); no behavior with a target is played without bumping.
+3. **Act.** The behavior becomes what the colonist is doing, on the `low_mood` rung of the ladder. It outranks work, ordinary and urgent needs, and the player's orders: a colonist in an episode cannot be drafted, directed, or taken under direct control until it ends, and an order or an attempt to take control is refused with a toast under his name, "Needs a moment before taking orders". A critical need interrupts it. It bumps another colonist's claim on its target when a lower rung holds it ([Task claims](../../../technical/task-claims.md#bumping)); no behavior with a target is played without bumping.
 4. **End.** The behavior stops when its duration is up or on the first of its own end conditions, whichever comes first.
 5. **Relief.** If the behavior ran its course and gives relief, the colonist gets a positive thought.
 6. **Develop.** The behavior's affinity rises for that colonist, and the behavior's own cooldown begins before the next roll.
@@ -435,7 +435,7 @@ Kevin, 2026-11-17: the player cannot step in during an episode. A colonist in on
 
 Kevin, 2026-11-17: a behavior's target is a query and its effect a chain, XML always with optional Lua and no logic in the XML, specified in [Queries and chains](../../../technical/queries-and-chains.md).
 
-Kevin, 2026-11-20: a colonist in an episode bumps another colonist's claim on its target when a lower rung holds it (the `low_mood` rung is a bumping rung; [Task claims](../../../technical/task-claims.md#bumping-planned)).
+Kevin, 2026-11-20: a colonist in an episode bumps another colonist's claim on its target when a lower rung holds it (the `low_mood` rung is a bumping rung; [Task claims](../../../technical/task-claims.md#bumping)).
 
 Kevin, 2026-12-11:
 
@@ -451,6 +451,7 @@ Kevin, 2026-12-11:
 10. A trait adds a flat +0.5 to the behaviors it names; attribute and trait shifts add, and a baseline never goes above 1.5.
 11. Arson, Hide someone's tool, and Soil someone's bed are held back like the other six, waiting on fire, ownership of tools, and ownership of beds.
 12. The durations and cooldowns in the behavior tables stand as written: "Keep them".
+13. A colonist in an episode takes the thing his episode is for even when another colonist is on his way to it, and that colonist does something else; nobody else ever does this. Asked whether a starving colonist or a player's order should: "AI decisions should not "bump". not even starving. nor should player orders. its an extremely rare case.", and a mood episode is the one exception. When the thing was one the player ordered a colonist to: "yes, your order is cancelled, not delayed". Whether the colonist who lost it is told: "no, "bumped" is not a game concept to the player", so nothing shows it. This replaces the wider rule the 2026-11-20 line pointed to, under which other rungs (critical needs, the player's orders) would also take a target. As a later possibility, not a rule: "as a follow up, we might make player orders bump. but we don't have player orders in yet, so it would be sequenced after that".
 
 2026-12-11, the orchestrator's readings, which Kevin may change:
 
