@@ -33,6 +33,7 @@ class WorldCreatorModel {
 	void setTectonicPlates(int count);
 	void setPlanetRadius(double earthRadii);
 	void setRotationRate(double days);
+	void setAxialTilt(double degrees);
 	void setPlanetAge(double years);
 	void setAtmosphereStrength(double atm);
 	void setStarTemperature(double kelvin);

@@ -4,6 +4,7 @@
 // lands on. docs/technical/landing-sites.md is the contract.
 
 #include "worldgen/data/Biome.h"
+#include "worldgen/data/LatLon.h"
 #include "worldgen/grid/SphereGrid.h" // TileId
 #include "worldgen/sampling/SpawnSite.h"
 
@@ -27,11 +28,6 @@ struct BiomeProvisions {
     float woodSourcesPerSquareKilometer{};
 };
 using BiomeProvisionTable = std::array<BiomeProvisions, static_cast<std::size_t>(Biome::Count)>;
-
-struct LatLon {
-    double latDeg{};
-    double lonDeg{};
-};
 
 inline constexpr double kLivableMeanMinimumCelsius = 0.0;
 inline constexpr double kLivableMeanMaximumCelsius = 28.0;

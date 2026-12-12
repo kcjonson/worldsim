@@ -157,7 +157,7 @@ bool GlobeView::handleInput(sitka::PointerEvent& event, const cedar::Rect& rect,
 	return false;
 }
 
-std::optional<planetview::LatLon> GlobeView::pick(cedar::Vec2 pos, const cedar::Rect& rect) const {
+std::optional<worldgen::LatLon> GlobeView::pick(cedar::Vec2 pos, const cedar::Rect& rect) const {
 	if (!isReady() || !contains(rect, pos) || rect.width <= 0.0F || rect.height <= 0.0F) {
 		return std::nullopt;
 	}
@@ -167,11 +167,11 @@ std::optional<planetview::LatLon> GlobeView::pick(cedar::Vec2 pos, const cedar::
 	return planetview::pick(camera, aspect, ndcX, ndcY);
 }
 
-bool GlobeView::projectLatLon(planetview::LatLon site, const cedar::Rect& rect,
+bool GlobeView::projectLatLon(worldgen::LatLon site, const cedar::Rect& rect,
                               float& outX, float& outY) const {
 	if (!isReady() || rect.height <= 0.0F) return false;
 	float aspect = rect.width / rect.height;
-	glm::vec3 unitPos = planetview::latLonToUnitSphere(site.latDeg, site.lonDeg);
+	glm::vec3 unitPos = planetview::latLonToUnitSphere(site);
 	// A point on the unit sphere faces the camera only when the camera lies above its tangent plane.
 	if (glm::dot(unitPos, camera.position()) <= 1.0F) return false;
 	float localX = 0.0F;

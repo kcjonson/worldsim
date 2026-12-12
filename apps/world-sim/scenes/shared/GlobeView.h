@@ -86,10 +86,10 @@ class GlobeView {
 	bool handleInput(sitka::PointerEvent& event, const cedar::Rect& rect, bool cycleOnRightClick);
 
 	// Ray-pick the lat/lon under a position inside rect, both in one space.
-	std::optional<planetview::LatLon> pick(cedar::Vec2 pos, const cedar::Rect& rect) const;
+	std::optional<worldgen::LatLon> pick(cedar::Vec2 pos, const cedar::Rect& rect) const;
 
 	// Project a lat/lon to a position inside rect, in rect's space (false if behind globe).
-	bool projectLatLon(planetview::LatLon site, const cedar::Rect& rect,
+	bool projectLatLon(worldgen::LatLon site, const cedar::Rect& rect,
 	                   float& outX, float& outY) const;
 
 	const std::shared_ptr<const worldgen::GeneratedWorld>& world() const { return currentWorld; }

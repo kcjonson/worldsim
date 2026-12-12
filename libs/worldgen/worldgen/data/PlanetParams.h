@@ -1,5 +1,7 @@
 #pragma once
 
+#include "worldgen/data/PhysicalConstants.h"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -36,13 +38,14 @@ struct PlanetParams {
     // --- Star ---
     double starMass{1.0};          // solar masses
     double starRadius{1.0};        // solar radii
-    double starTemperature{5778.0};// Kelvin
+    double starTemperature{kSunTemperatureKelvin}; // Kelvin
     double starAge{4.6e9};         // years
 
     // --- Planet ---
     double planetRadius{1.0};      // Earth radii
     double planetMass{1.0};        // Earth masses
-    double rotationRate{1.0};      // Earth days per rotation
+    double rotationRate{1.0};      // sidereal rotation period at formation, Earth days, > 0
+    double axialTilt{23.4};        // tilt at formation, degrees, [0, 180], right-hand rule; > 90 spins backwards
     int    tectonicPlateCount{12};
     double waterAmount{0.70};      // 0..1 fraction of surface
     double atmosphereStrength{1.0};// Earth atmospheres
@@ -66,14 +69,13 @@ struct PlanetParams {
     std::optional<std::string> validate() const;
 };
 
-// Values derived from PlanetParams — computed by derive().
-// Refined in M3c; these are useful approximations for stubs.
+// Values derived from PlanetParams by derive(). The planet's spin, year and sun
+// come from the orbit model (docs/technical/planet-orbit-and-rotation.md).
 struct DerivedPlanetValues {
-    double planetRadiusMeters{};     // planetRadius * 6.371e6
-    double gravity{};                // m/s^2, g = (M/R^2) * 9.81
-    double solarConstant{};          // W/m^2 at planet
+    double planetRadiusMeters{};     // planetRadius * kEarthRadiusMeters
+    double gravity{};                // m/s^2, g = (M/R^2) * kEarthSurfaceGravity
+    double solarConstant{};          // W/m^2 at the semi-major axis
     double equilibriumTemperatureK{};// assuming albedo = 0.3
-    double rotationPeriodSeconds{};  // rotationRate * 86400
     double lapseRateCPerKm{6.5};     // standard lapse rate (constant)
 };
 
