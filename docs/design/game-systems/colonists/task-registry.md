@@ -297,7 +297,7 @@ rules, in brief (full design in [Task Claims](../../../technical/task-claims.md)
 2. Only a colonist that knows a target can claim it; claims on anything a colonist knows about
    are visible to every colonist.
 3. Claims end with the task. There are no release calls and no timeout.
-4. Nobody takes over another colonist's claim but by bumping: a colonist in a mood episode takes the
+4. Nobody takes over another colonist's claim but a colonist in a mood episode, who takes the
    target of one on a lower rung who has not reached it, and that colonist's task ends
    ([Task Claims, Bumping](../../../technical/task-claims.md#bumping)). The other exception is food: a
    hungry colonist may take food another colonist's work, idle gathering, or less urgent hunger holds,

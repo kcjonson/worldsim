@@ -451,6 +451,7 @@ Kevin, 2026-12-11:
 10. A trait adds a flat +0.5 to the behaviors it names; attribute and trait shifts add, and a baseline never goes above 1.5.
 11. Arson, Hide someone's tool, and Soil someone's bed are held back like the other six, waiting on fire, ownership of tools, and ownership of beds.
 12. The durations and cooldowns in the behavior tables stand as written: "Keep them".
+13. A colonist in an episode takes the thing his episode is for even when another colonist is on his way to it, and that colonist does something else; nobody else ever does this. Asked whether a starving colonist or a player's order should: "AI decisions should not "bump". not even starving. nor should player orders. its an extremely rare case.", and a mood episode is the one exception. When the thing was one the player ordered a colonist to: "yes, your order is cancelled, not delayed". Whether the colonist who lost it is told: "no, "bumped" is not a game concept to the player", so nothing shows it. This replaces the wider rule the 2026-11-20 line pointed to, under which other rungs (critical needs, the player's orders) would also take a target. As a later possibility, not a rule: "as a follow up, we might make player orders bump. but we don't have player orders in yet, so it would be sequenced after that".
 
 2026-12-11, the orchestrator's readings, which Kevin may change:
 

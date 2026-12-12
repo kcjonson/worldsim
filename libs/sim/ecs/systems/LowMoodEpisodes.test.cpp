@@ -152,6 +152,8 @@ namespace ecs::test {
   <chain id="dawdle_at_target"><go to="target"/><do action="dawdle"/></chain>
   <order id="slumber_here" label="Slumber" on="ground" chain="slumber_at_target"/>
   <chain id="slumber_at_target"><go to="target"/><do action="slumber"/></chain>
+  <order id="sit_by" label="Sit by" on="harvestable" chain="sit_by_target"/>
+  <chain id="sit_by_target"><go to="target"/><do action="brood" claims="use"/></chain>
 </orders>)";
 
 	} // namespace
@@ -1324,6 +1326,53 @@ namespace ecs::test {
 		EXPECT_NE(after.instanceId, walkedFor);
 		EXPECT_EQ(after.bumpedBy, kInvalidEntity);
 		EXPECT_FALSE(running(hungry, "human/fetch_food"));
+		world.reset();
+	}
+
+	// A colonist walking to the thing the player ordered him to loses it to an episode, and the order is cancelled, not
+	// delayed: it is dropped, and nothing gives it back to him once the episode is over.
+	TEST_F(LowMoodTest, AnEpisodeTakingAnOrderedColonistsTargetCancelsTheOrder) {
+		useEpisodes(1.0F);
+		registerBerryBush();
+		load({bushBrooder()});
+		const EntityID ordered = colonist(80.0F, {10.0F, 0.0F});
+		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
+		const glm::vec2 bushAt{20.0F, 0.0F};
+		const uint64_t	bush = berryBush(bushAt, {ordered, low});
+		hungerAt(ordered, 100.0F);
+		hungerAt(low, 100.0F);
+		world->update(0.016F);
+		ChainTarget target;
+		target.kind = ChainTarget::Kind::Thing;
+		target.key = bush;
+		target.position = bushAt;
+		target.goal = bushAt;
+		target.defNameId = assets::AssetRegistry::Get().getDefNameId("Test_BerryBush");
+		target.claimKind = assets::ClaimKind::Use;
+		target.claimSpace = static_cast<uint8_t>(TargetKind::WorldKey);
+		target.claimKey = bush;
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		ASSERT_EQ(decisions.issueOrder(ordered, loaded.library.findOrder("sit_by"), target), AIDecisionSystem::OrderRefusal::None);
+		world->update(0.016F);
+		ASSERT_TRUE(running(ordered, "sit_by_target"));
+		ASSERT_EQ(useHolderOf(bush), ordered);
+
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/brood_by_bush"));
+		EXPECT_EQ(useHolderOf(bush), low);
+		for (int tick = 0; tick < 5; ++tick) {
+			world->update(0.016F);
+		}
+		EXPECT_EQ(world->getComponent<PlayerOrder>(ordered), nullptr) << "the order is cancelled";
+		EXPECT_FALSE(running(ordered, "sit_by_target"));
+		world->removeComponent<LowMoodEpisode>(low);
+		world->getComponent<Task>(low)->clear();
+		for (int tick = 0; tick < 5; ++tick) {
+			world->update(0.6F);
+		}
+		EXPECT_EQ(world->getComponent<PlayerOrder>(ordered), nullptr) << "and not taken up again once the bush is free";
+		EXPECT_FALSE(running(ordered, "sit_by_target"));
 		world.reset();
 	}
 

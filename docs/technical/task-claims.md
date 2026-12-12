@@ -41,8 +41,6 @@ Built:
 
 Not built:
 
-- Bumping on `survival`, `critical_need`, and `player_order`, which the design makes bumping rungs: the
-  ladder does not mark them ([Bumping](#bumping)).
 - The crafter's hold on a part-done craft, specified in
   [Interruptable Crafts](./interruptable-crafts.md). A crafter holds its station only through the
   Slot claim its Craft task takes at selection, which goes with the Craft task.
@@ -902,54 +900,44 @@ Action, retires both instance ids from the index, and abandons the suspended rec
 with the colonist, food the task or record carried for a root as provisions; a tool they carried for a
 root is set down ([Cargo whose delivery ends](#cargo-whose-delivery-ends)). Death will do the same through entity destruction (no claims survive the task);
 spawning the dead colonist's carried goods as piles is planned. A player's order that targets a claimed
-thing takes nothing from anyone: the ladder does not mark `player_order` as bumping ([Bumping](#bumping)).
+thing takes nothing from anyone; only a mood episode takes a target from another colonist ([Bumping](#bumping)).
 
 ### Bumping
 
-The design's rules for bumping, decided by the owner, each followed by what is built. Which rungs bump is the ladder's
-data: a `<rung>` in `assets/config/arbitration/priority-tuning.xml` with `bumps="true"` (`PriorityConfig::bumps`;
-[Queries and chains, Rungs](./queries-and-chains.md#rungs)). The ladder marks `low_mood` alone, so a mood episode
-bumps and nothing else does; marking another rung is a data change. No claim, query, or bump code names an episode or
-a rung.
+A colonist in a mood episode takes the thing his episode is for even when another colonist on a lower rung is on his
+way to it, and that colonist does something else. Nothing else ever takes a target from a colonist: not a need, not a
+starving colonist, not the player's orders, not any work. Which rungs bump is the ladder's data: a `<rung>` in
+`assets/config/arbitration/priority-tuning.xml` with `bumps="true"` (`PriorityConfig::bumps`; [Queries and chains,
+Rungs](./queries-and-chains.md#rungs)), and the ladder marks `low_mood` alone. No claim, query, or bump code names an
+episode or a rung. Letting a colonist the player ordered do the same is a possibility the owner may take up once
+player orders that use things exist; it is no rule and is not scheduled.
+
+Decided by the owner (2026-12-11): "AI decisions should not "bump". not even starving. nor should player orders. its an
+extremely rare case.", mood episodes being the one exception; an order whose target an episode takes is "cancelled,
+not delayed"; and the colonist who loses it is told nothing: "no, "bumped" is not a game concept to the player".
 
 **Rank.** A claim's rank is the rung of its task (`priorityTier` in the code), read at each index
 rebuild, so rank follows rung changes. A higher rung ranks higher; within a rung the earlier
 `claimSeq` ranks higher (`outranks`, which also names the top holder). A suspended record ranks with the task that
 holds it.
 
-**Rules of the design.**
+**Rules.**
 
-- Needs beat work claims. A colonist acting on a critical need takes from any work claim: the last berries claimed
-  for a storage haul go to the starving colonist, not the haul. Built: for food this holds without bumping, since
-  work claims never hold food against a hungry colonist ([Need chains' claims](#need-chains-claims)); bumping by a
-  critical need is not built, as `critical_need` is not marked.
-- Only a selection on one of four rungs (`survival`, `critical_need`, `low_mood`, `player_order`) bumps, and only a
-  claim held on a lower rung. Equal rungs never bump. No other rung ever bumps anything, so there is no
-  better-placed-worker preemption. A critical need may bump a mood episode's or a player order's claim, and a mood
-  episode a player order's, following the ladder (marked decided by the owner when this section was the plan).
-  Built: only `low_mood` is marked; whether the other three are is open for the owner ([Behavior data
-  migration](./behavior-data-migration.md), ticket 43, question 17). So is whether a mood episode may take the target
-  of a colonist carrying out the player's order: the build does, by the ladder, and what the owner settled for
-  episodes is Mood's 2026-11-20 line, "a colonist in an episode bumps another colonist's claim on its target when a
-  lower rung holds it" ([Mood](../design/game-systems/colonists/mood.md)).
-- A claim is bumpable while its holder's action on that target has not started. Those actions are not interruptable,
-  and a bumper treats the target as unavailable. Built, as a wider rule: a holder whose task has reached the target
-  (`TaskState::Arrived`, read from his live task, `bumpable`) is never bumped, whether or not his action can be
-  interrupted, so a sleeper keeps his bed.
-- Possessed goods are never bumped. Built: a bumper reads only Use and SourceQuantity, the claims a target query's
-  candidates carry (a thing, a loose pile, a storage container); goods carried are claimed as Inbound and InFlight,
-  and a suspended record's claims are under an instance id its colonist's task does not hold. A Slot (a station, a
-  builder spot) is never bumped either, which the design does not name.
-- The mechanism. The design: a bumping colonist reads the target's claimant list, selects anyway, records its own
-  claim, and marks the lowest-rank, latest claims that cover the shortfall as bumped on those colonists' tasks (a flag
-  naming the bumper), the target over-subscribed by exactly those claims until each victim re-plans; the victim checks
-  the flag at his next AI update and at every action start, abandons the task past the switch path's tier and
-  non-interruptable gates, and keeps what he carries. Built: the claimant list is `ClaimIndex::forEachClaimant`; the
-  victim's claims on the target leave his task and the index at once, so the target is never over-subscribed and no
-  action start needs to check anything; his task carries the flag (`Task::bumpedBy`, the bumper), and his next
-  decision ends it through the switch path as any interruption does. Whole holders are bumped, never shrunk.
-- What the bumped colonist is told is not defined by the design (question 17). Built: nothing; `Task::bumpedBy` names
-  the bumper until his next decision, and the decision trace has no line for it.
+- Only a claim held on a lower rung is taken; the same rung or a higher one never is, so two episodes never take from
+  each other and a critical need keeps what it holds.
+- A holder who has reached the target (`TaskState::Arrived`, read from his live task, `bumpable`) keeps it, whether or
+  not his action can be interrupted, so a sleeper keeps his bed and a colonist at a bush keeps it.
+- Goods a colonist carries are never taken: a bumper reads only Use and SourceQuantity, the claims a target query's
+  candidates carry (a thing, a loose pile, a storage container); goods carried are claimed as Inbound and InFlight, and
+  a suspended record's claims are under an instance id its colonist's task does not hold. A Slot (a station, a
+  builder spot) is never taken either.
+- The claimant list is `ClaimIndex::forEachClaimant`. The holder's claims on the target leave his task and the index
+  at once, so the target is never claimed twice over; his task carries `Task::bumpedBy` (engine state, never shown),
+  and his next decision ends it through the switch path as any interruption does. Whole holders are taken from, never
+  shrunk.
+- An order the player gave a colonist whose target an episode takes ends with his task, as an order a higher rung
+  takes over does, and is never resumed.
+- The colonist who loses the target is told nothing: no thought, no trace line, no toast.
 
 **Reading.** Every claim reading on a bumping rung reads a bumpable holder as holding, never taking
 (`queries::ClaimReading::bumps`, set from the reading's rung wherever a reading is made; `queries::takes`): a use he
@@ -1237,7 +1225,8 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
 Planned:
 
 - A "station in use by Alice" reason on a craft row.
-- A bumped colonist's trace showing "bumped by Alice" with the bumper's reason on its re-plan.
+
+A colonist whose target a mood episode takes is shown nothing about it (the owner, 2026-12-11; [Bumping](#bumping)).
 
 A count of available sources per root ("N available") was dropped: Memory stores no yields, and
 counting sources would walk every colonist's memory on each refresh. A "destination full" reason is not
@@ -1370,7 +1359,8 @@ the goal-system suites. Check for an existing test of the same path before addin
 
 - Bumping, in `LowMoodEpisodes.test.cpp` on test entries: an episode bumping a hungry colonist walking to its bush
   (his claim out of his task and the index at once, his task marked with the bumper, his next decision ending it and
-  passing the bush over though it is food); one deciding later in the same update taking other work at once; two
+  passing the bush over though it is food); one deciding later in the same update taking other work at once; an ordered colonist's order cancelled, not
+  resumed; two
   episodes in one update bumping once, the second passing over the
   first's claim and a critical need's; a holder at work on the target not bumped, set there and having walked there;
   a use a holder at work keeps bumping nobody; a later leg's query taking a target as a selection does; a source
@@ -1379,9 +1369,7 @@ the goal-system suites. Check for an existing test of the same path before addin
   for him starting again at his decision; an action begun after the bump not keeping the task. In
   `ChainClaims.test.cpp`, a bumped cut carrying its two-hand armful in rather than holding its leg.
 
-The design's rules for the rungs the ladder does not mark have no tests: critical hunger bumping a storage hauler, a
-critical need bumping a mood episode, and two critically hungry colonists never bumping each other. The tests for
-the crafter's hold are listed in
+The tests for the crafter's hold are listed in
 [Interruptable Crafts](./interruptable-crafts.md#testing).
 
 The validator (`ClaimIndex::findViolation`) runs at the end of every AI update that built the index, in

@@ -1971,8 +1971,8 @@ is the authority for the (rung, score) key and the switch gate.
 
 A rung with `bumps="true"` is a bumping rung: a chain selected on it takes a claimed target's use or source share from
 a holder on a lower rung who has not reached it, and that holder's task ends ([Task claims,
-Bumping](./task-claims.md#bumping)). `low_mood` is the one rung marked. Which rungs bump is the ladder's data, so no
-entry and no engine code names a rung for it.
+Bumping](./task-claims.md#bumping)). `low_mood` is the one rung marked, and by the owner's 2026-12-11 decision (below)
+it is the only rung that does this. The mark is the ladder's data, so no entry and no engine code names a rung for it.
 
 | Chain | Rung |
 |---|---|
@@ -2031,11 +2031,9 @@ chain's target:
 ```
 
 `on` says what the context menu offers the order on. An order takes the claims its chain names by the
-same rules as anything else. The design makes `player_order` a bumping rung (the 2026-11-20 decision below); the
-ladder does not mark it, so an order takes nothing from anyone. A mood episode takes the target of a colonist carrying
-out an order by the ladder, `player_order` being below `low_mood`; whether it should is open for the owner, the owner's
-words for episodes being Mood's 2026-11-20 line, "a colonist in an episode bumps another colonist's claim on its target
-when a lower rung holds it" ([Task claims, Bumping](./task-claims.md#bumping)). There is no "move here"
+same rules as anything else, and takes nothing from anyone. A mood episode takes the thing a colonist carrying out an
+order is on his way to, and the order is cancelled, not delayed (the 2026-12-11 decision below; [Task claims,
+Bumping](./task-claims.md#bumping)). There is no "move here"
 order. Moving a
 colonist is direct control: direct control suspends the AI, snaps the click to walkable ground, and returns the creature's
 work to the pool ([Player control](../design/features/player-control.md)). Direct control and player
@@ -2730,6 +2728,10 @@ The following he settled with "Yes to all" when they were put to him:
 - 2026-11-17: Temperature's mood cost is 60, up from 40.
 - 2026-11-20: A mood episode bumps another colonist's claim on its target held on a lower rung (the `low_mood` rung is a bumping rung).
 - 2026-11-20: A player's order bumps another colonist's claim on its target held on a lower rung (the `player_order` rung is a bumping rung).
+- 2026-12-11: Only a mood episode takes a target from another colonist, and the 2026-11-20 player's-order line is
+  withdrawn: "AI decisions should not "bump". not even starving. nor should player orders. its an extremely rare case.",
+  mood episodes the one exception. An order whose target an episode takes is "cancelled, not delayed", and the
+  colonist who loses it is told nothing: "no, "bumped" is not a game concept to the player".
 
 Corrections from the first build of the loaders (WOR-1067, Entry loaders for actions, queries, chains, and
 behaviors):

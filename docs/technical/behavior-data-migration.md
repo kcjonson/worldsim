@@ -1577,7 +1577,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         and the ladder's `bumps` in `WorkConfig.test.cpp`. A bumped task ends at its colonist's next decision on every
         path; a bumped colonist with a two-hand armful its root wants carries it in, the carry-in checked as the
         selection checks a row (`checkRow`). The rule is [Task claims, Bumping](./task-claims.md#bumping).
-        Stage 3 is unblocked; what a bumped colonist is told waits on question 17 (c).
+        Stage 3 is unblocked once this merges; a colonist who loses a target to an episode is shown nothing (question
+        17 (c)).
         3. The shipped behaviors and what the player sees (behavior change), each with its duration and cooldown from
            Mood's tables (question 31). (a) The five real ones: Hold it together, Oversleep, Spread gloom, Binge eat, Skip
            hygiene. (b) Vent, Snipe, and Argue, one-sided (question 16). (c) Dawdle, Wander off alone, Eat the last of
@@ -1717,21 +1718,18 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
             not his action can be interrupted (wider than the design's "once its holder's action on that target has
             started"); only a use and a source share are bumped, the claims a target query's candidates carry, never a
             slot; whole holders are bumped, never shrunk; the bumped colonist's claims on the target go at once, and his
-            next decision ends his task through the switch path. Three questions stay open for the owner, each in player
-            terms with options, the recommendation first:
+            next decision ends his task through the switch path. Three questions followed, settled by the owner:
             (a) Should a starving colonist, a threat, or the player's orders also take what another colonist is heading
-            for, as the design names `critical_need`, `survival`, and `player_order` bumping rungs? Recommended: leave
-            them unmarked, only mood episodes bump, so the shipped game plays as it does. Or mark `critical_need`, which
-            changes the shipped game: a starving colonist ends the walk of anyone on a lower rung heading for his food or
-            for a thing he needs. Or mark `player_order`, which changes nothing while no order claims a thing (the one
-            shipped order targets ground). `survival` has no option on it.
+            for? Settled (2026-12-11, the owner): "AI decisions should not "bump". not even starving. nor should player
+            orders. its an extremely rare case.", with mood episodes the one exception: nothing else ever takes a target
+            from a colonist, and the ladder marks `low_mood` alone. A later possibility, not a rule and not scheduled: "as
+            a follow up, we might make player orders bump. but we don't have player orders in yet, so it would be
+            sequenced after that".
             (b) May a colonist in a mood episode take the thing a colonist carrying out the player's order was walking
-            to, ending that order? It does, by the ladder, as soon as a behavior with a target ships; Mood's 2026-11-20
-            line reads "a colonist in an episode bumps another colonist's claim on its target when a lower rung holds
-            it". Recommended: yes, as the ladder has it. Or an ordered colonist's target is never taken by an episode.
-            (c) Is a bumped colonist told? Recommended: nothing in this ticket and a decision trace line, "bumped by
-            Alice", with stage 3's player-facing work. Or a thought (a small mood cost for being pushed aside). Or both.
-            Or nothing at all.
+            to? Settled (2026-12-11, the owner): "yes, your order is cancelled, not delayed". Built so: the order ends
+            with his task and is never resumed (`AnEpisodeTakingAnOrderedColonistsTargetCancelsTheOrder`).
+            (c) Is the colonist who lost the target told? Settled (2026-12-11, the owner): "no, "bumped" is not a game
+            concept to the player". No thought, no trace line, no toast; `Task::bumpedBy` is engine state only.
         18. Whether an episode a critical need interrupts counts: recommended affinity rises at the pick, and relief comes
             only from a finished chain.
             Settled (2026-12-11, the orchestrator's ruling, which the owner may change): an interrupted episode
@@ -1887,7 +1885,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 
 ## Not in this plan
 
-- Bumping on the rungs the ladder does not mark (ticket 43 builds it for `low_mood`), ownership, beds as slots, and
+- Ownership, beds as slots, and
   mobile-target claims.
 - The command-mode UI and context menus for player orders; phase 4 builds the orders and a dev verb.
 - Lua: the `script` attribute stays reserved.
