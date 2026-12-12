@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace assets {
@@ -178,6 +179,10 @@ namespace assets {
 		// Must be >= pathingClearanceMeters so colonists can pass between walls.
 		float	minParallelClearanceMeters = 0.8F;
 		int64_t minParallelClearanceMm = 800;
+
+		// Every wall's height (walls-with-height 3.1).
+		float	wallHeightMeters = 2.5F;
+		int64_t wallHeightMm = 2500;
 	};
 
 	/// What a guide through some other point than the previous one rounds when a
@@ -374,10 +379,10 @@ namespace assets {
 		float	   builtEdgeDarken = 0.55F; // Built edge = material color * this
 	};
 
-	/// Committed-wall look. Same ramp model as foundations. A Built wall renders nearly
-	/// opaque with a darker-material edge (builtEdgeDarken), so it stands clearly proud
-	/// of the floor; a blueprint keeps the cool outlineColor. A corner's junction polygon
-	/// is filled as part of one wall meeting there, so it wears that wall's style.
+	/// A flat (unbuilt) wall's look, the same ramp model as foundations: blueprintFill under
+	/// the material at its progress alpha, the cool outlineColor round it. A built wall is
+	/// drawn by the wall views; fallbackColor is its cap's colour when its material has no
+	/// palette, and outlineWidthBuilt the rejected-graph drawing's centrelines.
 	struct WallStyle {
 		StyleColor blueprintFill{0.5F, 0.65F, 0.9F, 0.22F};
 		StyleColor fallbackColor{0.5F, 0.65F, 0.9F, 1.0F};
@@ -388,7 +393,6 @@ namespace assets {
 		float	   outlineAlphaMax = 1.0F;
 		float	   outlineWidthBlueprint = 1.5F;
 		float	   outlineWidthBuilt = 2.0F;
-		float	   builtEdgeDarken = 0.5F; // Built edge = material color * this
 	};
 
 	/// Door/window look, read by the opening drawer (worldview::appendOpeningPlan),
@@ -509,6 +513,24 @@ namespace assets {
 		ItemOverlayStyle itemOverlays;
 	};
 
+	/// What reading rendering.xml gave: a candidate config (the built-in defaults where the file is silent), what
+	/// in the file it could not use, and every key's value as read, "Wall fallbackColor" to "#80A6E6FF", for telling
+	/// two reads apart.
+	struct RenderingRead {
+		RenderingConfig									 config;
+		std::vector<ConfigParseError>					 problems;
+		std::vector<std::pair<std::string, std::string>> values;
+	};
+
+	/// What loading rendering.xml did: the problems that kept the candidate out (the running config stays), or the
+	/// keys whose values changed when it ran.
+	struct RenderingLoad {
+		std::vector<ConfigParseError> problems;
+		std::vector<std::string>	  changed;
+
+		[[nodiscard]] bool applied() const { return problems.empty(); }
+	};
+
 	// ---------------------------------------------------------------------------
 	// Registry
 	// ---------------------------------------------------------------------------
@@ -536,9 +558,14 @@ namespace assets {
 		/// Load snapping.xml from path.
 		bool loadSnapping(const std::string& xmlPath);
 
-		/// Load rendering.xml from path. Tolerant of a missing file: keeps the built-in
-		/// defaults and still returns true, so the renderer always has a usable style.
-		bool loadRendering(const std::string& xmlPath);
+		/// Reads rendering.xml into a candidate, touching nothing running. A missing or unreadable file reads as the
+		/// built-in defaults; a file without the root element, a malformed colour, or an unknown enum token is a problem.
+		[[nodiscard]] static RenderingRead readRendering(const std::string& xmlPath);
+
+		/// readRendering, then ConfigValidator::validateRendering on the candidate; the candidate runs only if both
+		/// pass, moving renderingRevision() when a value changed. Otherwise the running config stays and
+		/// renderingProblems() holds each problem, which validateConstruction reports.
+		RenderingLoad loadRendering(const std::string& xmlPath);
 
 		/// Reset all loaded data.
 		void clear();
@@ -579,9 +606,13 @@ namespace assets {
 		[[nodiscard]] const SnappingConfig&	  snapping() const;
 		[[nodiscard]] const RenderingConfig&  rendering() const;
 
-		/// Enum tokens the last loadSnapping / loadRendering could not match.
+		/// Enum tokens the last loadSnapping could not match.
 		[[nodiscard]] const std::vector<ConfigParseError>& snappingParseErrors() const;
-		[[nodiscard]] const std::vector<ConfigParseError>& renderingParseErrors() const;
+		/// What kept the last loadRendering's candidate out; empty when it ran.
+		[[nodiscard]] const std::vector<ConfigParseError>& renderingProblems() const;
+
+		/// Moves each time the running rendering config changes, clear() included.
+		[[nodiscard]] std::uint64_t renderingRevision() const { return renderingRevisionNumber; }
 
 		// --- Load state ---
 
@@ -607,6 +638,8 @@ namespace assets {
 		ConstraintConfig							 constraintConfig;
 		SnappingConfig								 snappingConfig;
 		RenderingConfig								 renderingConfig;
+		std::vector<std::pair<std::string, std::string>> renderingValues; // the running config's, as RenderingRead's
+		std::uint64_t									 renderingRevisionNumber = 0;
 		std::vector<ConfigParseError>				 snappingErrors;
 		std::vector<ConfigParseError>				 renderingErrors;
 

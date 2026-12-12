@@ -1,0 +1,187 @@
+#include "WallShape.h"
+
+#include "ConstructionWorld.h"
+
+#include <assets/ConstructionRegistry.h>
+#include <core/Vec2i64.h>
+#include <offset/WallOffset.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <gtest/gtest.h>
+#include <string>
+#include <utility>
+#include <test-support/RepoRoot.h>
+#include <vector>
+
+using namespace construction;
+using assets::ConstructionRegistry;
+using geometry::Vec2i64;
+
+namespace {
+
+	constexpr double kTaperFraction = 0.2;
+
+	class WallShapeTest : public ::testing::Test {
+	  protected:
+		void SetUp() override {
+			ConstructionRegistry::Get().clear();
+			const std::filesystem::path folder = test_support::repoRoot() / "assets" / "config" / "construction";
+			ASSERT_TRUE(ConstructionRegistry::Get().load(folder.string()));
+		}
+		void TearDown() override { ConstructionRegistry::Get().clear(); }
+
+		SegmentId wall(Vec2i64 from, Vec2i64 to, FoundationState state, const std::string& thickness = "Standard") {
+			const SegmentCommitResult result = world.commitSegment(from, to, "Wood", thickness, kInvalidFoundation, world.version());
+			EXPECT_TRUE(result.ok());
+			world.setSegmentState(result.id, state);
+			return result.id;
+		}
+
+		const WallGraphShape* shapeHolding(const std::vector<WallGraphShape>& shapes, SegmentId segment) const {
+			for (const WallGraphShape& shape : shapes) {
+				for (const SegmentId member : shape.segments) {
+					if (member == segment) {
+						return &shape;
+					}
+				}
+			}
+			return nullptr;
+		}
+
+		static std::vector<std::uint16_t> stepsOf(const WallGraphShape& shape) {
+			std::vector<std::uint16_t> steps;
+			for (const std::uint8_t built : shape.built) {
+				steps.push_back(built != 0 ? 1 : 0);
+			}
+			return steps;
+		}
+
+		ConstructionWorld world;
+	};
+
+	TEST_F(WallShapeTest, FootprintIgnoresOpenings) {
+		const SegmentId run = wall({0, 0}, {4000, 0}, FoundationState::Built);
+		const std::vector<geometry::OutlineEdge> before = wallGraphShapes(world, kTaperFraction).front().footprint;
+		const OpeningId door = world.addOpening(run, 0.5F, "Door", "Wood");
+		ASSERT_NE(door, kInvalidOpening);
+
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+		ASSERT_EQ(shapes.size(), 1U);
+		const WallGraphShape& shape = shapes.front();
+		ASSERT_EQ(shape.footprint.size(), before.size());
+		for (std::size_t edge = 0; edge < before.size(); ++edge) {
+			EXPECT_EQ(shape.footprint[edge].from, before[edge].from);
+			EXPECT_EQ(shape.footprint[edge].to, before[edge].to);
+		}
+		// The door is a notch spec on its built wall: its 0.9 m clear width centred on the 4 m run.
+		ASSERT_EQ(shape.notches.size(), 1U);
+		EXPECT_EQ(shape.notches.front().opening, door);
+		EXPECT_EQ(shape.notches.front().from, (Vec2i64{1550, 0}));
+		EXPECT_EQ(shape.notches.front().to, (Vec2i64{2450, 0}));
+		EXPECT_EQ(shape.notches.front().wallHalfMm, 100);
+		EXPECT_TRUE(shape.notches.front().door);
+		EXPECT_FALSE(shape.notches.front().built);
+		// The taper is a fifth of the 0.2 m thickness.
+		EXPECT_EQ(shape.taperMm.front(), 40);
+		EXPECT_EQ(shape.origin, (Vec2i64{0, -100}));
+	}
+
+	TEST_F(WallShapeTest, OpeningsOnBlueprintWallsAreNotNotches) {
+		const SegmentId run = wall({0, 0}, {4000, 0}, FoundationState::Blueprint);
+		ASSERT_NE(world.addOpening(run, 0.5F, "Window", "Wood"), kInvalidOpening);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+		EXPECT_TRUE(shapes.front().notches.empty());
+	}
+
+	TEST_F(WallShapeTest, BuiltGraphIsOneRegion) {
+		wall({0, 0}, {4000, 0}, FoundationState::Built);
+		wall({4000, 0}, {4000, 3000}, FoundationState::Built);
+		wall({4000, 3000}, {0, 3000}, FoundationState::Built);
+		wall({0, 3000}, {0, 0}, FoundationState::Built);
+
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+		ASSERT_EQ(shapes.size(), 1U);
+		const std::vector<std::uint16_t> steps = stepsOf(shapes.front());
+		const std::vector<WallRegion>	 regions = wallRegions(shapes.front(), steps);
+		ASSERT_EQ(regions.size(), 1U);
+		EXPECT_EQ(regions.front().members.size(), 4U);
+		EXPECT_EQ(regions.front().heightSteps, 1);
+	}
+
+	TEST_F(WallShapeTest, BuiltAndBlueprintWallsAreTheirOwnRegions) {
+		// A built wall with a blueprint at each end, the blueprints not touching each other: three regions, the
+		// built one in the middle.
+		const SegmentId first = wall({0, 0}, {4000, 0}, FoundationState::Blueprint);
+		const SegmentId middle = wall({4000, 0}, {4000, 3000}, FoundationState::Built);
+		const SegmentId last = wall({4000, 3000}, {0, 3000}, FoundationState::Blueprint);
+
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+		ASSERT_EQ(shapes.size(), 1U);
+		const WallGraphShape& shape = shapes.front();
+		EXPECT_EQ(shape.segments, (std::vector<SegmentId>{first, middle, last}));
+		const std::vector<WallRegion> regions = wallRegions(shape, stepsOf(shape));
+		ASSERT_EQ(regions.size(), 3U);
+		EXPECT_EQ(regions[0].members, (std::vector<std::size_t>{0}));
+		EXPECT_EQ(regions[1].members, (std::vector<std::size_t>{1}));
+		EXPECT_EQ(regions[1].heightSteps, 1);
+		EXPECT_EQ(regions[2].members, (std::vector<std::size_t>{2}));
+
+		// Finishing a blueprint joins it to the built wall's region.
+		world.setSegmentState(first, FoundationState::Built);
+		const std::vector<WallGraphShape> after = wallGraphShapes(world, kTaperFraction);
+		EXPECT_EQ(wallRegions(after.front(), stepsOf(after.front())).size(), 2U);
+	}
+
+	TEST_F(WallShapeTest, HashIgnoresUnrelatedGraphs) {
+		const SegmentId near = wall({0, 0}, {4000, 0}, FoundationState::Built);
+		const SegmentId far = wall({10000, 0}, {14000, 0}, FoundationState::Blueprint);
+
+		const std::vector<WallGraphShape> before = wallGraphShapes(world, kTaperFraction);
+		world.setSegmentState(far, FoundationState::Built);
+		const std::vector<WallGraphShape> after = wallGraphShapes(world, kTaperFraction);
+
+		EXPECT_EQ(shapeHolding(after, near)->shapeHash, shapeHolding(before, near)->shapeHash);
+		EXPECT_NE(shapeHolding(after, far)->shapeHash, shapeHolding(before, far)->shapeHash);
+		EXPECT_EQ(shapeHolding(after, far)->footprintHash, shapeHolding(before, far)->footprintHash) << "a state is not the footprint";
+
+		// The taper enters the shape, not the footprint.
+		const std::vector<WallGraphShape> tapered = wallGraphShapes(world, 0.3);
+		EXPECT_NE(shapeHolding(tapered, near)->shapeHash, shapeHolding(after, near)->shapeHash);
+		EXPECT_EQ(shapeHolding(tapered, near)->footprintHash, shapeHolding(after, near)->footprintHash);
+	}
+
+	TEST_F(WallShapeTest, RejectedGraphHashFollowsItsWalls) {
+		// Worlds holding the same rejected graph but for one wall's end: its centrelines come from it, so the shape differs.
+		const auto hashOf = [](Vec2i64 legEnd, const std::string& thickness) {
+			ConstructionWorld other;
+			for (const auto& [from, to] : {std::pair{Vec2i64{10000, 0}, Vec2i64{11000, 0}}, std::pair{Vec2i64{11000, 0}, legEnd}}) {
+				const SegmentCommitResult result = other.commitSegment(from, to, "Wood", thickness, kInvalidFoundation, other.version());
+				EXPECT_TRUE(result.ok());
+			}
+			const std::vector<WallGraphShape> shapes = wallGraphShapes(other, kTaperFraction);
+			EXPECT_EQ(shapes.size(), 1U);
+			EXPECT_FALSE(shapes.front().accepted());
+			return shapes.front().shapeHash;
+		};
+		const std::uint64_t first = hashOf({11000, 50}, "Standard");
+		EXPECT_EQ(hashOf({11000, 50}, "Standard"), first);
+		EXPECT_NE(hashOf({11000, 60}, "Standard"), first) << "a moved wall";
+	}
+
+	TEST_F(WallShapeTest, RejectedGraphHasNoFootprint) {
+		// A 50 mm leg off a corner: the corner's trim (half the 200 mm thickness) overruns it.
+		wall({10000, 0}, {11000, 0}, FoundationState::Built);
+		wall({11000, 0}, {11000, 50}, FoundationState::Built);
+		const SegmentId fine = wall({0, 0}, {4000, 0}, FoundationState::Built);
+
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+		ASSERT_EQ(shapes.size(), 2U);
+		for (const WallGraphShape& shape : shapes) {
+			const bool holdsFine = shape.segments.front() == fine;
+			EXPECT_EQ(shape.accepted(), holdsFine);
+			EXPECT_EQ(shape.footprint.empty(), !holdsFine);
+		}
+	}
+
+} // namespace

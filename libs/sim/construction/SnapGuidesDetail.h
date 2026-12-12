@@ -45,9 +45,6 @@ namespace construction::snap_guides {
 
 	/// The inward offset (meters) of an outer-face-flush wall of the given half-thickness.
 	[[nodiscard]] double flushInsetMeters(std::int64_t halfThicknessMm);
-	/// outerFaceFlushCorner computed in double (defined beside it in SnapEngine.cpp, from the
-	/// same code), for the length study, which measures the edges between inset corners.
-	[[nodiscard]] Vec2d outerFaceFlushCornerDouble(const geometry::Ring& ring, std::size_t vertexIndex, std::int64_t halfThicknessMm);
 
 	/// Integer millimeters as double meters, exactly.
 	[[nodiscard]] Vec2d meters(const geometry::Vec2i64& millimeters);

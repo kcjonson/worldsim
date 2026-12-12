@@ -19,6 +19,7 @@
 #include "world/rendering/InstancedEntityRenderer.h"
 #include "world/rendering/RenderStats.h"
 #include "world/rendering/SelectionOutline.h"
+#include "world/rendering/WallViews.h"
 
 #include <cstdint>
 #include <unordered_set>
@@ -91,6 +92,19 @@ class EntityRenderer {
 	/// several chunk bakes complete at once while scrolling.
 	void queueBakedChunk(const world::ChunkCoordinate& coord, assets::BakedChunkCPUData&& cpuData);
 
+	/// Follows the world, the look, and the running configs with the wall views, before the committed pass, which
+	/// draws flat every graph whose view could not be built (wallsDrawnFlat).
+	void syncWalls(const construction::ConstructionWorld& world, WallLook look);
+
+	/// Every segment of a graph whose wall view could not be built, ascending, as of the last syncWalls.
+	[[nodiscard]] const std::vector<construction::SegmentId>& wallsDrawnFlat() const { return walls.undrawableSegments(); }
+
+	/// Built walls with height, drawn after the committed pass's flush (walls-with-height 14.4): each visible chunk.
+	void drawWalls(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight);
+
+	/// What the wall views hold and last drew, for `what=walls`.
+	[[nodiscard]] WallViewsReport wallReport() const { return walls.report(); }
+
 	/// Set (or clear) the selected entity's outline for the next render, injected
 	/// into the depth-sorted entity stream so nearer entities occlude it.
 	void setSelectionOutline(SelectionOutline o) { instancedDynamic.setSelectionOutline(std::move(o)); }
@@ -110,6 +124,7 @@ class EntityRenderer {
 	BakedChunkRenderer		 baked;
 	GroundcoverRenderer		 groundcover;
 	InstancedEntityRenderer	 instancedDynamic;
+	WallViews				 walls;
 
 	// Gathers + sorts the visible upright stream (tall statics + dynamic ECS) each
 	// frame; m_sortedUprights is reused to keep its capacity across frames.

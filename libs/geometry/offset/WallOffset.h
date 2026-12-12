@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 // Wall-band offsetting and junction trimming (building-construction D8: "Wall
@@ -240,6 +241,39 @@ namespace geometry {
 	// Like resolveWallBands it does not depend on segment order or direction.
 	WallPiecesAndOutline wallPiecesAndOutline(const std::vector<WallSegment>& segments,
 											  const std::vector<std::vector<WallGap>>& gaps, const WallBands& bands);
+
+	// What an edge of a region's outline lies on: the graph's footprint, or the
+	// boundary with another region (walls-with-height 5.1).
+	enum class RegionEdgeKind : std::uint8_t { Wall, Seam };
+
+	struct RegionEdge {
+		Vec2i64		   from;
+		Vec2i64		   to;
+		std::size_t	   index = 0; // the segment, as OutlineEdge's
+		RegionEdgeKind kind	 = RegionEdgeKind::Wall;
+	};
+
+	// A graph's rings split into regions, each outlined on its own.
+	struct WallRegionOutlines {
+		// As wallPiecesAndOutline's.
+		std::vector<std::vector<Ring>> pieces;
+		// Per junction of the bands, the segment whose region it is drawn with.
+		std::vector<std::size_t> junctionOwner;
+		// Per region, its closed loops, each in walking order with the wall on each
+		// edge's left. A region no segment names has none.
+		std::vector<std::vector<std::vector<RegionEdge>>> regions;
+	};
+
+	// The outlines of the regions `regionOf` (one region index per segment) cuts a
+	// graph into, from the rings wallPiecesAndOutline walks: an edge cancels only
+	// between two rings of one region, so each region's outline is closed and the
+	// edges between regions remain, as Seam edges, on both sides. It takes
+	// wallPiecesAndOutline's corner rule, so regions meet with no sliver. A
+	// junction goes to its incident segment of the greatest `rank`, ties to the
+	// lowest index. With every segment in one region the loops are the outline
+	// wallPiecesAndOutline gives, edge for edge, with no seams.
+	WallRegionOutlines wallRegionOutlines(const std::vector<WallSegment>& segments, const std::vector<std::vector<WallGap>>& gaps,
+										  const WallBands& bands, std::span<const std::size_t> regionOf, std::span<const std::uint32_t> rank);
 
 	// Simplification pass (Clipper2 concept, D2): drop collinear vertices and
 	// vertices within `epsilonMm` of the kept outline (sub-mm slivers from

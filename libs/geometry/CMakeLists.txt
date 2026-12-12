@@ -5,6 +5,7 @@ add_library(geometry
     arrangement/Arrangement.cpp
     arrangement/HalfEdge.cpp
     offset/WallOffset.cpp
+    offset/WallPrism.cpp
     boolean/RingBoolean.cpp
     contour/CatmullRom.cpp
     contour/ClipRing.cpp

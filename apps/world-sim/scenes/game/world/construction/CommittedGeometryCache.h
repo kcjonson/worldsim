@@ -1,19 +1,12 @@
 #pragma once
 
-// World-space geometry + state-derived styling for COMMITTED construction
-// (foundation fills, parts pending removal, wall bands/junctions, opening footprints), cached against
-// ConstructionWorld::version(). The interim renderer used to re-run
-// resolveWallBands over the whole wall graph and re-triangulate every ring
-// every frame with no visibility culling, so committed construction cost grew
-// linearly with the total built world (~24 us per building per frame; a few
-// hundred buildings broke the frame budget). Every mutation that can change
-// this geometry or its state-derived styling bumps the topology version
-// (commit, edit, demolish, state/entity wiring), so refresh() rebuilds only
-// then. Build PROGRESS is the one per-frame styling input; the renderer reads
-// it from the cached ECS entity handle. Material palette colors resolve at
-// rebuild, so a (dev-only) registry hot-reload recolors on the next topology
-// change, not instantly.
-// Still interim: C6's baked element-emitter replaces this whole render path.
+// World-space geometry and state-derived styling for committed construction drawn flat in the committed pass:
+// foundation fills, parts pending removal, unbuilt walls (walls-with-height 7.6), the openings on them, and the
+// centrelines of wall graphs the band offsetter rejects or whose wall view cannot be built. Built walls and the
+// openings on them are drawn with height by
+// the wall views. Cached against ConstructionWorld::version() and the rendering config's revision, so refresh()
+// tessellates only when either moves; build progress, the one per-frame input, is read by the renderer from the cached
+// ECS entity handle.
 
 #include <construction/ConstructionWorld.h>
 
@@ -26,6 +19,7 @@
 #include <array>
 #include <cstdint>
 #include <set>
+#include <span>
 #include <vector>
 
 namespace world_sim {
@@ -50,18 +44,18 @@ namespace world_sim {
 		Foundation::Rect			  aabb;
 	};
 
-	struct WallBandGeom {
-		// The segment's trimmed band cut at its opening gaps, plus the junction
-		// polygons it owns. They tile with the other walls' rings, no overlap.
-		std::vector<std::vector<Foundation::Vec2>> rings;
-		// Its share of the joined wall shape's outline; seams are not in it.
+	/// An unbuilt wall drawn flat: its band cut at its openings and the junctions it owns, tessellated once, and its
+	/// share of its flat region's outline, the seams where it meets a built wall included.
+	struct FlatWallGeom {
+		std::vector<Foundation::Vec2>				 fillVertices; // world meters
+		std::vector<uint16_t>						 fillIndices;
 		std::vector<std::array<Foundation::Vec2, 2>> outline;
-		Foundation::Rect							 aabb; // world meters, rings and outline together
+		Foundation::Rect							 aabb; // world meters, fill and outline together
 		Foundation::Color							 matColor;
-		bool										 built = false;
 		ecs::EntityID								 entity = ecs::kInvalidEntity;
 	};
 
+	/// An opening drawn flat: one on an unbuilt wall, or on a wall of a rejected graph.
 	struct OpeningGeom {
 		std::vector<Foundation::Vec2> footprint; // oriented rect, 4 world corners
 		Foundation::Rect			  aabb;
@@ -71,14 +65,17 @@ namespace world_sim {
 		ecs::EntityID				  entity = ecs::kInvalidEntity;
 	};
 
-	/// See file header. refresh() is a no-op while the world's version is unchanged.
+	/// See file header. refresh() is a no-op while the world's version, the rendering revision, and the undrawable
+	/// segments are unchanged.
 	class CommittedGeometryCache {
 	  public:
-		void refresh(const construction::ConstructionWorld& world);
+		/// `undrawable` (ascending): every segment of a graph whose wall view could not be built; such a graph draws as a
+		/// rejected one.
+		void refresh(const construction::ConstructionWorld& world, std::span<const construction::SegmentId> undrawable);
 
 		[[nodiscard]] const std::vector<FoundationGeom>& foundations() const { return foundations_; }
 		[[nodiscard]] const std::vector<RemovalGeom>&	 removals() const { return removals_; }
-		[[nodiscard]] const std::vector<WallBandGeom>&	 walls() const { return walls_; }
+		[[nodiscard]] const std::vector<FlatWallGeom>&	 flatWalls() const { return flatWalls_; }
 		[[nodiscard]] const std::vector<OpeningGeom>&	 openings() const { return openings_; }
 
 		/// Centerlines of the wall graphs resolveWallBands rejected; the renderer
@@ -88,11 +85,11 @@ namespace world_sim {
 		}
 
 	  private:
-		void rebuild(const construction::ConstructionWorld& world);
+		void rebuild(const construction::ConstructionWorld& world, std::span<const construction::SegmentId> undrawable);
 
 		std::vector<FoundationGeom>					 foundations_;
 		std::vector<RemovalGeom>					 removals_;
-		std::vector<WallBandGeom>					 walls_;
+		std::vector<FlatWallGeom>					 flatWalls_;
 		std::vector<OpeningGeom>					 openings_;
 		std::vector<std::array<Foundation::Vec2, 2>> fallbackCenterlines_;
 		// Each rejected graph (its segment ids, endpoints, and half thicknesses)
@@ -100,6 +97,9 @@ namespace world_sim {
 		std::set<std::vector<std::int64_t>> loggedRejectedGraphs_;
 		// Never matches a real version (they start at 0), so the first refresh builds.
 		std::uint64_t builtVersion_ = ~0ULL;
+		std::uint64_t builtRenderingRevision_ = ~0ULL;
+		// The undrawable segments refresh last took, ascending.
+		std::vector<construction::SegmentId> builtUndrawable_;
 	};
 
 } // namespace world_sim

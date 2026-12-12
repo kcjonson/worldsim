@@ -11,6 +11,7 @@
 #include "scenes/game/dev/PointList.h"
 #include "scenes/game/dev/SightJson.h"
 #include "scenes/game/dev/TestBase.h"
+#include "scenes/game/dev/ViewConfigCommand.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
@@ -823,20 +824,11 @@ namespace world_sim {
 	}
 
 	DevRefusal DevCommandHandler::devViewConfig(const app::DevRequest& /*cmd*/) {
-		const assets::ViewConfigReload reload = assets::reloadViewConfig("restart the game to take it");
-		if (!reload.refusals.empty()) {
-			std::string message = "view-config: ";
-			for (size_t index = 0; index < reload.refusals.size(); ++index) {
-				message += (index == 0 ? "" : "; ") + reload.refusals[index];
-			}
-			return refuse(message);
+		const ViewConfigAnswer answer = reloadViewConfigs(Foundation::findResourceString("assets/config"));
+		if (!answer.refusal.empty()) {
+			return refuse(answer.refusal);
 		}
-		std::string changed = ",\"changed\":[";
-		for (size_t index = 0; index < reload.changed.size(); ++index) {
-			changed += (index == 0 ? "\"" : ",\"") + jsonEscape(reload.changed[index]) + "\"";
-		}
-		changed += "],\"revision\":" + std::to_string(assets::GameViewConfig::Get().revision());
-		return {.okFields = changed};
+		return {.okFields = answer.fields};
 	}
 
 	DevRefusal DevCommandHandler::devPackage(const app::DevRequest& cmd) {

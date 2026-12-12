@@ -266,8 +266,8 @@ namespace geometry {
 		constexpr std::size_t kUnionOfAll = SIZE_MAX;
 
 		// The region the groups [0, withinCount) all fill and the rest none fill, or with kUnionOfAll the region any group
-		// fills, each group filled by the nonzero rule; unionOfFills' contract otherwise.
-		std::vector<RegionPolygon> regionWhere(const std::vector<std::vector<Ring>>& groups, std::size_t withinCount) {
+		// fills, each group filled by `rule` (the union by the nonzero rule); unionOfFills' contract otherwise.
+		std::vector<RegionPolygon> regionWhere(const std::vector<std::vector<Ring>>& groups, std::size_t withinCount, FillRule rule) {
 			struct InputEdge {
 				std::size_t group = 0;
 				Vec2i64		from;
@@ -388,7 +388,8 @@ namespace geometry {
 			for (std::size_t face = 0; face < faceCount; ++face) {
 				bool inside = !unionOf;
 				for (std::size_t group = 0; group < groupCount; ++group) {
-					const bool filled = faceWinding[face * groupCount + group] != 0;
+					const int  winding = faceWinding[face * groupCount + group];
+					const bool filled = rule == FillRule::Positive ? winding > 0 : winding != 0;
 					if (unionOf ? filled : (group < withinCount) != filled) {
 						inside = unionOf;
 						break;
@@ -448,16 +449,16 @@ namespace geometry {
 	} // namespace
 
 	std::vector<RegionPolygon> unionOfFills(const std::vector<std::vector<Ring>>& groups) {
-		return regionWhere(groups, kUnionOfAll);
+		return regionWhere(groups, kUnionOfAll, FillRule::NonZero);
 	}
 
-	std::vector<RegionPolygon> regionOfFills(const std::vector<std::vector<Ring>>& within, const std::vector<std::vector<Ring>>& without) {
+	std::vector<RegionPolygon> regionOfFills(const std::vector<std::vector<Ring>>& within, const std::vector<std::vector<Ring>>& without, FillRule rule) {
 		if (within.empty()) {
 			return {};
 		}
 		std::vector<std::vector<Ring>> groups = within;
 		groups.insert(groups.end(), without.begin(), without.end());
-		return regionWhere(groups, within.size());
+		return regionWhere(groups, within.size(), rule);
 	}
 
 	bool ringsInteriorOverlap(const Ring& a, const Ring& b) {

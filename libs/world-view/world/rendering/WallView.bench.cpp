@@ -1,0 +1,130 @@
+// Wall view builds at the reference level (walls-with-height 7.7): one wall, a base like the town perf view's, and one
+// room's rebuild.
+
+#include "world/rendering/WallView.h"
+#include "world/rendering/WallViews.h"
+
+#include <assets/ConstructionRegistry.h>
+#include <assets/ViewConfig.h>
+#include <construction/ConstructionWorld.h>
+#include <construction/WallShape.h>
+#include <core/Vec2i64.h>
+
+#include <benchmark/benchmark.h>
+#include <test-support/RepoRoot.h>
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <numbers>
+#include <vector>
+
+namespace {
+
+	using geometry::Vec2i64;
+
+	struct Setup {
+		Setup() {
+			assets::ConstructionRegistry::Get().clear();
+			assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string());
+			config = *assets::readViewConfig(test_support::repoRoot() / "assets" / "config", "rendering/view.xml").config;
+		}
+		assets::ViewConfig config;
+	};
+
+	Setup& setup() {
+		static Setup instance;
+		return instance;
+	}
+
+	Vec2i64 turned(double x, double y, double centreX, double centreY, double degrees) {
+		const double radians = degrees * std::numbers::pi / 180.0;
+		return {
+			static_cast<std::int64_t>(std::llround((centreX + x * std::cos(radians) - y * std::sin(radians)) * 1000.0)),
+			static_cast<std::int64_t>(std::llround((centreY + x * std::sin(radians) + y * std::cos(radians)) * 1000.0)),
+		};
+	}
+
+	construction::SegmentId builtWall(construction::ConstructionWorld& world, Vec2i64 from, Vec2i64 to) {
+		const construction::SegmentCommitResult result =
+			world.commitSegment(from, to, "Wood", "Standard", construction::kInvalidFoundation, world.version());
+		world.setSegmentState(result.id, construction::FoundationState::Built);
+		return result.id;
+	}
+
+	/// A room per cell of a 15 m lattice, as the town view's base: sizes and turns by rank, a built door in each south wall.
+	void buildBase(construction::ConstructionWorld& world, int buildings) {
+		constexpr std::array<double, 6> kTurns = {0.0, 17.0, 31.0, 52.0, 63.0, 74.0};
+		const int						side = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(buildings))));
+		for (int rank = 0; rank < buildings; ++rank) {
+			const double centreX = (rank % side) * 15.0;
+			const double centreY = (rank / side) * 15.0;
+			const double halfWidth = 2.5 + (rank % 3) * 0.5;
+			const double halfDepth = 2.0 + (rank % 2) * 0.5;
+			const double turn = (rank % 2 == 0) ? 0.0 : kTurns[static_cast<std::size_t>((rank / 2) % 5 + 1)];
+			const std::array<Vec2i64, 4> corners = {
+				turned(-halfWidth, -halfDepth, centreX, centreY, turn),
+				turned(halfWidth, -halfDepth, centreX, centreY, turn),
+				turned(halfWidth, halfDepth, centreX, centreY, turn),
+				turned(-halfWidth, halfDepth, centreX, centreY, turn),
+			};
+			construction::SegmentId south = construction::kInvalidSegment;
+			for (std::size_t corner = 0; corner < 4; ++corner) {
+				const construction::SegmentId segment = builtWall(world, corners[corner], corners[(corner + 1) % 4]);
+				south = corner == 2 ? segment : south;
+			}
+			const construction::OpeningId door = world.addOpening(south, 0.5F, "Door", "Wood");
+			world.setOpeningState(door, construction::FoundationState::Built);
+		}
+	}
+
+	worldview::WallBuild buildOf(const construction::WallGraphShape& shape) {
+		worldview::WallBuild build;
+		build.shape = shape;
+		std::vector<std::uint16_t> steps(shape.built.begin(), shape.built.end());
+		build.regions = construction::wallRegions(shape, steps);
+		build.config = setup().config;
+		build.wallLift = worldview::wallLiftFor(worldview::WallLook::ShortWalls, setup().config);
+		build.wallHeightMeters = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		build.segmentColors.assign(shape.segments.size(), Foundation::Color{0.6F, 0.45F, 0.3F, 1.0F});
+		for (const construction::WallNotchSpec& notch : shape.notches) {
+			build.openings.push_back({.window = !notch.door, .color = Foundation::Color{0.4F, 0.3F, 0.2F, 1.0F}});
+		}
+		build.openingStyle = assets::ConstructionRegistry::Get().rendering().opening;
+		return build;
+	}
+
+	void oneWallAtFortyFiveDegrees(benchmark::State& state) {
+		construction::ConstructionWorld world;
+		builtWall(world, {0, 0}, {7071, 7071});
+		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, setup().config.walls.taperFraction).front());
+		for (auto _ : state) {
+			benchmark::DoNotOptimize(worldview::buildWallView(build));
+		}
+	}
+	BENCHMARK(oneWallAtFortyFiveDegrees)->Unit(benchmark::kMicrosecond);
+
+	void sixtyBuildingBaseViews(benchmark::State& state) {
+		construction::ConstructionWorld world;
+		buildBase(world, 60);
+		for (auto _ : state) {
+			auto views = std::make_unique<worldview::WallViews>();
+			views->sync({.world = world, .config = setup().config, .viewRevision = 1, .renderingRevision = 1});
+			benchmark::DoNotOptimize(views->report());
+		}
+	}
+	BENCHMARK(sixtyBuildingBaseViews)->Unit(benchmark::kMillisecond);
+
+	void oneRegionRebuild(benchmark::State& state) {
+		construction::ConstructionWorld world;
+		buildBase(world, 1);
+		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, setup().config.walls.taperFraction).front());
+		for (auto _ : state) {
+			benchmark::DoNotOptimize(worldview::buildWallView(build));
+		}
+	}
+	BENCHMARK(oneRegionRebuild)->Unit(benchmark::kMicrosecond);
+
+} // namespace

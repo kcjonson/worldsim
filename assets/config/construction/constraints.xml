@@ -83,4 +83,7 @@
        0.8 m gives a small margin above the pathing root constant. -->
   <minParallelClearanceMeters>0.8</minParallelClearanceMeters>
 
+  <!-- Every wall's height: how far it rises on the screen in each wall view. Above 0, at most 10. -->
+  <wallHeightMeters>2.5</wallHeightMeters>
+
 </ConstructionConstraints>

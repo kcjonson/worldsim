@@ -415,7 +415,7 @@ TEST_F(SnapGuides, WallGuideParallelToHostFoundationEdge) {
 	EXPECT_EQ(result.guides[0].source, GuideSource::NearbyStructure);
 	EXPECT_LT(distanceFromLine(start, 25.0, result.point), 1e-3);
 	EXPECT_EQ(result.kind, SnapKind::GuideCrossing);
-	expectPoint(result.point, 6.477666, 5.121802);
+	expectPoint(result.point, 6.478, 5.121958);
 }
 
 TEST_F(SnapGuides, WallGuidePerpendicularToNearbyWallSegment) {
@@ -431,7 +431,7 @@ TEST_F(SnapGuides, WallGuidePerpendicularToNearbyWallSegment) {
 TEST_F(SnapGuides, WallGuideUsesInsetCorners) {
 	const geometry::Ring ring = rectangle(0.0, 0.0, 20.0, 12.0, 8.0);
 	built.addFoundation(ring);
-	const Vec2				corner = placed(outerFaceFlushCorner(ring, 1, kWallHalfThicknessMm));
+	const Vec2				corner = geometry::dequantize(outerFaceFlushCorner(ring, 1, kWallHalfThicknessMm));
 	const geometry::Vec2i64 cornerMillimeters = geometry::quantize(corner);
 	built.addWall({cornerMillimeters, {cornerMillimeters.x - 3000, cornerMillimeters.y - 5000}});
 	const Vec2 cursor{corner.x + 3.0F, corner.y + 0.05F};
@@ -450,7 +450,7 @@ TEST_F(SnapGuides, WallGuideUsesInsetCorners) {
 
 	const SnapResult result = snapWall({}, cursor);
 	EXPECT_EQ(result.kind, SnapKind::GuideLine);
-	expectPoint(result.guides[0].from, 11.145269, 4.164965);
+	expectPoint(result.guides[0].from, 11.145, 4.165);
 }
 
 TEST_F(SnapGuides, WallGuideSquaresTJunction) {
@@ -483,7 +483,7 @@ TEST_F(SnapGuides, WallFoundationCornerSnapsToInset) {
 	const Vec2		 corner = meters(ring[1]);
 	const SnapResult result = snapWall({}, {corner.x - 0.1F, corner.y + 0.15F});
 	EXPECT_EQ(result.kind, SnapKind::Vertex);
-	expectPoint(result.point, 11.145269, 4.164965, 1e-5F);
+	expectPoint(result.point, 11.145, 4.165, 1e-5F);
 }
 
 // --- Helper switches (the prototype's levels cases; rounding is SnapLengths.test.cpp's) ---

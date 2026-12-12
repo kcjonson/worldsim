@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <utility>
 
@@ -110,6 +111,26 @@ namespace assets {
 		read.depthStripWidthMeters = child("depthStripWidthMeters", 0.0F, false, 10.0F, "above 0 and at most 10");
 		read.depthStripRiseMeters = child("depthStripRiseMeters", 0.0F, false, 10.0F, "above 0 and at most 10");
 		read.depthStripMergeMeters = child("depthStripMergeMeters", 0.0F, true, 1.0F, "from 0 to 1");
+		WallViewConfig& walls = read.walls;
+		walls.shortLift = attribute("walls", "shortLift", 0.0F, false, std::numeric_limits<float>::max(), "above 0 and at most heightRatio");
+		if (!std::isnan(walls.shortLift) && !std::isnan(read.heightRatio) && walls.shortLift > read.heightRatio) {
+			const pugi::xml_node element = root.child("walls");
+			reader.refuseAttribute(ConfigReader::describe(element, "walls"), element, "shortLift", "above 0 and at most heightRatio");
+		}
+		walls.taperFraction = attribute("walls", "taperFraction", 0.0F, false, 0.45F, "above 0 and at most 0.45");
+		walls.faceMinimumPixels = attribute("walls", "faceMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
+		walls.capMinimumPixels = attribute("walls", "capMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
+		walls.strokeMinimumPixels = attribute("walls", "strokeMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
+		walls.highlightWidthFraction = attribute("wallHighlight", "widthFraction", 0.0F, false, 1.0F, "above 0, with insetFraction + widthFraction / 2 at most 0.5");
+		walls.highlightInsetFraction = attribute("wallHighlight", "insetFraction", 0.0F, false, 0.5F, "above 0, with insetFraction + widthFraction / 2 at most 0.5");
+		if (!std::isnan(walls.highlightWidthFraction) && !std::isnan(walls.highlightInsetFraction) &&
+			walls.highlightInsetFraction + walls.highlightWidthFraction * 0.5F > 0.5F) {
+			const pugi::xml_node element = root.child("wallHighlight");
+			reader.refuseAttribute(
+				ConfigReader::describe(element, "wallHighlight"), element, "insetFraction", "above 0, with insetFraction + widthFraction / 2 at most 0.5"
+			);
+		}
+		walls.highlightLighten = attribute("wallHighlight", "lighten", 0.0F, true, 1.0F, "from 0 to 1");
 
 		out.problems = reader.takeProblems();
 		out.problems.insert(out.problems.end(), anchorProblems.begin(), anchorProblems.end());
@@ -117,9 +138,12 @@ namespace assets {
 		onlyAttributes(root, {}, "<WorldView>", source, out.problems);
 		onlyChildren(
 			root,
-			{"heightRatio", "light", "faceTone", "partOutline", "drawings", "depthStripWidthMeters", "depthStripRiseMeters", "depthStripMergeMeters"},
+			{"heightRatio", "light", "faceTone", "partOutline", "drawings", "depthStripWidthMeters", "depthStripRiseMeters", "depthStripMergeMeters",
+			 "walls", "wallHighlight"},
 			"<WorldView>", source, out.problems
 		);
+		onlyAttributes(root.child("walls"), {"shortLift", "taperFraction", "faceMinimumPixels", "capMinimumPixels", "strokeMinimumPixels"}, "<walls>", source, out.problems);
+		onlyAttributes(root.child("wallHighlight"), {"widthFraction", "insetFraction", "lighten"}, "<wallHighlight>", source, out.problems);
 		onlyAttributes(root.child("light"), {"azimuthDegrees"}, "<light>", source, out.problems);
 		onlyAttributes(faceTone, {"referenceAzimuthDegrees"}, "<faceTone>", source, out.problems);
 		onlyChildren(faceTone, {"anchor"}, "<faceTone>", source, out.problems);
@@ -179,6 +203,19 @@ namespace assets {
 		number("depthStripWidthMeters", &ViewConfig::depthStripWidthMeters, kCutsStrips);
 		number("depthStripRiseMeters", &ViewConfig::depthStripRiseMeters, kCutsStrips);
 		number("depthStripMergeMeters", &ViewConfig::depthStripMergeMeters, kCutsStrips);
+		const auto wall = [&](const char* key, float WallViewConfig::* field) {
+			if (from.walls.*field != to.walls.*field) {
+				found.push_back({.key = key});
+			}
+		};
+		wall("walls shortLift", &WallViewConfig::shortLift);
+		wall("walls taperFraction", &WallViewConfig::taperFraction);
+		wall("walls faceMinimumPixels", &WallViewConfig::faceMinimumPixels);
+		wall("walls capMinimumPixels", &WallViewConfig::capMinimumPixels);
+		wall("walls strokeMinimumPixels", &WallViewConfig::strokeMinimumPixels);
+		wall("wallHighlight widthFraction", &WallViewConfig::highlightWidthFraction);
+		wall("wallHighlight insetFraction", &WallViewConfig::highlightInsetFraction);
+		wall("wallHighlight lighten", &WallViewConfig::highlightLighten);
 		return found;
 	}
 

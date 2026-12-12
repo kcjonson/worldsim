@@ -71,9 +71,14 @@ namespace geometry {
 	// in the input's units, each ring simplified by kBooleanSimplifyEpsMm of them; empty for no area.
 	std::vector<RegionPolygon> unionOfFills(const std::vector<std::vector<Ring>>& groups);
 
-	// The region every group of `within` fills and no group of `without` fills, each group filled by the nonzero
-	// rule, as unionOfFills gives it. Empty when `within` is.
-	std::vector<RegionPolygon> regionOfFills(const std::vector<std::vector<Ring>>& within, const std::vector<std::vector<Ring>>& without);
+	// How a group of rings fills: where they wind round a point a nonzero number of times, or a positive one (so a
+	// part of a ring turned inside out, wound clockwise, is left out).
+	enum class FillRule : std::uint8_t { NonZero, Positive };
+
+	// The region every group of `within` fills and no group of `without` fills, each group filled by `rule`, as
+	// unionOfFills gives it. Empty when `within` is.
+	std::vector<RegionPolygon> regionOfFills(const std::vector<std::vector<Ring>>& within, const std::vector<std::vector<Ring>>& without,
+											 FillRule rule = FillRule::NonZero);
 
 	constexpr std::int64_t kBooleanSimplifyEpsMm = 1;
 
