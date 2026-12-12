@@ -146,10 +146,13 @@ namespace worldview {
 				const double						heightFraction = static_cast<double>(wallRegion.heightSteps) / static_cast<double>(build.fullHeightSteps);
 				liftMeters = static_cast<double>(build.wallLift) * static_cast<double>(build.wallHeightMeters) * heightFraction;
 
-				// Section 7.5: a wall too thin for two held faces and the least cap is its cap alone.
+				// Section 7.5: a wall too thin for two held faces and the least cap has no taper. It stands straight, a box
+				// with a face on each edge its lift shows, while that lift is a face's least width on the screen; under
+				// that it is its cap and outline alone.
 				const double			  density = static_cast<double>(build.pixelsPerMeter);
 				const double			  faceMinimum = static_cast<double>(build.config.walls.faceMinimumPixels) / density;
 				const double			  capMinimum = static_cast<double>(build.config.walls.capMinimumPixels) / density;
+				straightFacesShow = liftMeters >= faceMinimum;
 				std::vector<std::int64_t> taperMm(shape.segments.size(), 0);
 				for (std::size_t segment = 0; segment < shape.segments.size(); ++segment) {
 					const double thickness = 2.0 * static_cast<double>(shape.geometrySegments[segment].halfThicknessMm) * 0.001;
@@ -224,13 +227,14 @@ namespace worldview {
 				for (std::size_t loopIndex = 0; loopIndex < prism.loops.size(); ++loopIndex) {
 					const geometry::InsetLoop& loop = prism.loops[loopIndex];
 					for (std::size_t edge = 0; edge < loop.base.size(); ++edge) {
-						const auto insetMm = static_cast<double>(insetsMm[loopIndex][edge]);
-						if (insetMm <= 0.0) {
-							continue;
-						}
+						const auto		 insetMm = static_cast<double>(insetsMm[loopIndex][edge]);
+						const bool		 straight = insetMm <= 0.0;
 						const Vec2i64	 from = loop.base[edge];
 						const Vec2i64	 to = loop.base[(edge + 1) % loop.base.size()];
 						const glm::dvec2 normal = outwardNormal(from, to);
+						if (straight && (loops[loopIndex][edge].kind != geometry::RegionEdgeKind::Wall || !straightFacesShow)) {
+							continue;
+						}
 						if (insetMm * 0.001 + liftMeters * normal.y <= kNoWidthMeters) {
 							continue;
 						}
@@ -238,12 +242,23 @@ namespace worldview {
 						face.southMm = static_cast<double>(std::max(from.y, to.y));
 						const float tone = assets::faceTone({static_cast<float>(normal.x), static_cast<float>(normal.y)}, build.config);
 						face.color = toned(build.segmentColors[loops[loopIndex][edge].index], tone);
-						for (const geometry::Ring& ring : prism.faces[loopIndex][edge]) {
-							std::vector<glm::vec2> screen;
-							for (const Vec2i64 point : ring) {
-								screen.push_back(facePoint(point, loop, edge, insetMm));
+						if (straight) {
+							// A face with no inset has no ground of its own: it stands on its edge's line (section 5.4).
+							for (const std::vector<geometry::RaisedPoint>& ring : prism.upright[loopIndex][edge]) {
+								std::vector<glm::vec2> screen;
+								for (const geometry::RaisedPoint& raised : ring) {
+									screen.push_back(onScreen(toDouble(raised.point), build.shape.origin, liftMeters * raised.raise));
+								}
+								face.rings.push_back(std::move(screen));
 							}
-							face.rings.push_back(std::move(screen));
+						} else {
+							for (const geometry::Ring& ring : prism.faces[loopIndex][edge]) {
+								std::vector<glm::vec2> screen;
+								for (const Vec2i64 point : ring) {
+									screen.push_back(facePoint(point, loop, edge, insetMm));
+								}
+								face.rings.push_back(std::move(screen));
+							}
 						}
 						if (!face.rings.empty()) {
 							faces.push_back(std::move(face));
@@ -440,6 +455,7 @@ namespace worldview {
 			WorkMesh&							out;
 
 			double									 liftMeters = 0.0;
+			bool									 straightFacesShow = false; // the lift is a face's least width or more
 			double									 strokeMinimumMeters = 0.0;
 			std::vector<std::int64_t>				 segmentInsetMm;
 			std::vector<std::vector<geometry::RegionEdge>> loops;

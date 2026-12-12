@@ -5,9 +5,13 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/FaceTone.h>
 #include <assets/ViewConfig.h>
+#include <boolean/RingBoolean.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallShape.h>
 #include <core/Vec2i64.h>
+#include <offset/WallOffset.h>
+#include <offset/WallPrism.h>
+#include <polygon/Polygon.h>
 
 #include <glm/vec2.hpp>
 #include <gtest/gtest.h>
@@ -86,7 +90,7 @@ namespace {
 			build.wallLift = lift >= 0.0F ? lift : worldview::wallLiftFor(worldview::WallLook::ShortWalls, config);
 			build.chunkVertexBudget = chunkVertexBudget;
 			build.chunkVertexLimit = chunkVertexLimit;
-			build.pixelsPerMeter = 24.0F;
+			build.pixelsPerMeter = pixelsPerMeter;
 			build.wallHeightMeters = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 			build.segmentColors.assign(build.shape.segments.size(), wallColor);
 			for (const construction::WallNotchSpec& notch : build.shape.notches) {
@@ -94,6 +98,7 @@ namespace {
 			}
 			build.openingStyle = assets::ConstructionRegistry::Get().rendering().opening;
 			origin = build.shape.origin;
+			shape = build.shape;
 			return worldview::buildWallView(build);
 		}
 
@@ -128,7 +133,10 @@ namespace {
 		assets::ViewConfig				config;
 		Foundation::Color				wallColor{0.6F, 0.45F, 0.3F, 1.0F};
 		Foundation::Color				openingColor{0.2F, 0.3F, 0.9F, 1.0F};
+		/// The density the view is built at: the reference level's unless a test sets another.
+		float							pixelsPerMeter = 24.0F;
 		Vec2i64							origin;
+		construction::WallGraphShape	shape; // of the last view built
 	};
 
 	/// Every vertex of the view, its colour, and its plan position (the view's metres plus the origin).
@@ -218,6 +226,178 @@ namespace {
 		ASSERT_FALSE(cap.empty());
 		// Each held inset rounds to the millimetre, 42 mm.
 		EXPECT_NEAR(cap.maxX - cap.minX, 0.2F - 2.0F / 24.0F, 0.0011F);
+	}
+
+	// Section 7.5's three ranges on a Light wall, 0.15 m thick with a 0.03 m taper and a 0.2 m lift. It fits two held
+	// faces and the least cap from 3 px wide, 20 px a metre; its lift is a face's least width from 5 px a metre.
+	TEST_F(WallViewTest, ThreeRangesByWidth) {
+		const auto northSouth = [&](float density) {
+			world = construction::ConstructionWorld();
+			pixelsPerMeter = density;
+			wall({0, 0}, {0, 4000}, "Light");
+			return view();
+		};
+		const auto eastWest = [&](float density) {
+			world = construction::ConstructionWorld();
+			pixelsPerMeter = density;
+			wall({0, 0}, {4000, 0}, "Light");
+			return view();
+		};
+		const Foundation::Color eastColor = faceColor(1.0F, 0.0F);
+		const Foundation::Color southColor = faceColor(0.0F, 1.0F);
+
+		// The reference level, 3.6 px: a prism as the thicker walls are. Its side strips are held at a pixel, 42 mm, and
+		// the cap is what is left, 1.6 px.
+		const worldview::WallView reference = northSouth(24.0F);
+		ASSERT_TRUE(reference.error.empty()) << reference.error;
+		const Box strip = boxOf(reference, eastColor);
+		ASSERT_FALSE(strip.empty());
+		EXPECT_NEAR(strip.maxX - strip.minX, 1.0F / 24.0F, 0.0006F);
+		const Box narrowCap = boxOf(reference, wallColor);
+		EXPECT_NEAR(narrowCap.maxX - narrowCap.minX, 0.15F - 2.0F / 24.0F, 0.0011F);
+
+		// Either side of 20 px a metre: strips at 3.075 px, none at 2.925 px, where the cap is the footprint's full width.
+		EXPECT_FALSE(boxOf(northSouth(20.5F), eastColor).empty());
+		const worldview::WallView boxSide = northSouth(19.5F);
+		EXPECT_TRUE(boxOf(boxSide, eastColor).empty());
+		const Box fullCap = boxOf(boxSide, wallColor);
+		EXPECT_NEAR(fullCap.maxX - fullCap.minX, 0.15F, 0.0005F);
+
+		// The box keeps its lift: the south face stands on the base edge, the lift tall, under a cap raised by it.
+		const worldview::WallView box = eastWest(19.5F);
+		const Box				  boxSouth = boxOf(box, southColor);
+		ASSERT_FALSE(boxSouth.empty());
+		EXPECT_NEAR(boxSouth.maxY, 0.075F, 0.0005F);
+		EXPECT_NEAR(boxSouth.maxY - boxSouth.minY, 0.2F, 0.0005F);
+		const Box boxCap = boxOf(box, wallColor);
+		EXPECT_NEAR(boxCap.maxY, -0.125F, 0.0005F);
+		EXPECT_NEAR(boxCap.maxY - boxCap.minY, 0.15F, 0.0005F);
+
+		// Either side of 5 px a metre: the face at 1.1 px of lift, none at 0.9 px, where the wall is its cap and outline.
+		EXPECT_FALSE(boxOf(eastWest(5.5F), southColor).empty());
+		const worldview::WallView flat = eastWest(4.5F);
+		ASSERT_TRUE(flat.error.empty()) << flat.error;
+		EXPECT_TRUE(boxOf(flat, southColor).empty());
+		const Box flatCap = boxOf(flat, wallColor);
+		EXPECT_NEAR(flatCap.maxY - flatCap.minY, 0.15F, 0.0005F);
+	}
+
+	// A box joined to a box or to a prism draws whole at a sharp, a right, and a wide angle, the box to either side: on
+	// the screen its cap and faces cover its footprint on the ground, and none of them reaches outside the footprint
+	// swept up by the lift (a straight face run up past the neighbouring face's slope would). The second check passes no
+	// piece 2 mm thick (twice its area over its perimeter), the rounding of the screen's points to the millimetre the
+	// check is made in. The first passes no piece of 30 square cm: a clipped join leaves up to 25 of ground showing at
+	// its inner corner, where its squared tip's face is cut in two, between prisms as beside a box, and a missing straight
+	// face would show hundreds.
+	TEST_F(WallViewTest, BoxJoinsDrawWhole) {
+		// A Light wall is 3.6 px at the reference level: under 4 px it is a box, beside Standard and Heavy prisms.
+		config.walls.capMinimumPixels = 2.0F;
+		const Foundation::Color strokeColor{0.0F, 1.0F, 0.0F, 1.0F};
+		config.outlineColor = strokeColor;
+		config.outlineTopColor = strokeColor;
+		static constexpr double kBareSquareMm = 3000.0;
+		static constexpr double kThickMm = 2.0;
+		struct Largest {
+			double squareMm = 0.0;
+			double thicknessMm = 0.0;
+		};
+		const auto largestOf = [](const std::vector<geometry::RegionPolygon>& region) {
+			Largest largest;
+			for (const geometry::RegionPolygon& piece : region) {
+				double						doubledArea = geometry::signedAreaDoubled(piece.outer).toDouble();
+				double						perimeter = 0.0;
+				std::vector<geometry::Ring> rings{piece.outer};
+				for (const geometry::Ring& hole : piece.holes) {
+					doubledArea += geometry::signedAreaDoubled(hole).toDouble();
+					rings.push_back(hole);
+				}
+				for (const geometry::Ring& ring : rings) {
+					for (std::size_t index = 0; index < ring.size(); ++index) {
+						const Vec2i64 along = ring[(index + 1) % ring.size()] - ring[index];
+						perimeter += std::hypot(static_cast<double>(along.x), static_cast<double>(along.y));
+					}
+				}
+				largest.squareMm = std::max(largest.squareMm, doubledArea * 0.5);
+				largest.thicknessMm = std::max(largest.thicknessMm, perimeter > 0.0 ? doubledArea / perimeter : 0.0);
+			}
+			return largest;
+		};
+		const auto check = [&](const std::string& label) {
+			const worldview::WallView wallView = view();
+			ASSERT_TRUE(shape.accepted()) << label;
+			ASSERT_TRUE(wallView.error.empty()) << label << ": " << wallView.error;
+			const auto liftMm = std::llround(static_cast<double>(worldview::wallLiftFor(worldview::WallLook::ShortWalls, config)) *
+											 static_cast<double>(assets::ConstructionRegistry::Get().constraints().wallHeightMeters) * 1000.0);
+			const std::vector<std::size_t>	   oneRegion(shape.segments.size(), 0);
+			const std::vector<std::uint32_t>   oneRank(shape.segments.size(), 1);
+			const geometry::WallRegionOutlines outlines = geometry::wallRegionOutlines(shape.geometrySegments, {}, shape.bands, oneRegion, oneRank);
+			std::vector<geometry::Ring>		   footprint;
+			std::vector<geometry::Ring>		   raisedFootprint;
+			std::vector<geometry::Ring>		   sides;
+			for (const std::vector<geometry::RegionEdge>& loop : outlines.regions.front()) {
+				geometry::Ring ring = geometry::loopPoints(loop);
+				geometry::Ring raised = ring;
+				for (Vec2i64& point : raised) {
+					point.y -= liftMm;
+				}
+				for (std::size_t index = 0; index < ring.size(); ++index) {
+					const std::size_t next = (index + 1) % ring.size();
+					geometry::Ring	  side{ring[index], ring[next], raised[next], raised[index]};
+					if (geometry::signedAreaDoubled(side).sign() < 0) {
+						std::reverse(side.begin(), side.end());
+					}
+					if (geometry::signedAreaDoubled(side).sign() != 0) {
+						sides.push_back(std::move(side));
+					}
+				}
+				raisedFootprint.push_back(std::move(raised));
+				footprint.push_back(std::move(ring));
+			}
+			std::vector<geometry::Ring> drawn;
+			for (const worldview::WallViewChunk& chunk : wallView.chunks) {
+				for (std::size_t corner = 0; corner + 2 < chunk.mesh.indices.size(); corner += 3) {
+					if (sameColor(chunk.mesh.colors[chunk.mesh.indices[corner]], strokeColor)) {
+						continue;
+					}
+					geometry::Ring triangle;
+					for (std::size_t vertex = 0; vertex < 3; ++vertex) {
+						const Foundation::Vec2 point = chunk.mesh.vertices[chunk.mesh.indices[corner + vertex]];
+						triangle.push_back({std::llround(static_cast<double>(point.x) * 1000.0) + origin.x, std::llround(static_cast<double>(point.y) * 1000.0) + origin.y});
+					}
+					const int turn = geometry::signedAreaDoubled(triangle).sign();
+					if (turn < 0) {
+						std::reverse(triangle.begin(), triangle.end());
+					}
+					if (turn != 0) {
+						drawn.push_back(std::move(triangle));
+					}
+				}
+			}
+			EXPECT_LT(largestOf(geometry::regionOfFills({footprint}, {drawn})).squareMm, kBareSquareMm) << label << ": footprint left bare";
+			EXPECT_LT(largestOf(geometry::regionOfFills({drawn}, {footprint, raisedFootprint, sides})).thicknessMm, kThickMm)
+				<< label << ": drawn outside the swept footprint";
+		};
+		for (const std::string& other : {std::string("Light"), std::string("Heavy")}) {
+			for (const int degrees : {20, 90, 140}) {
+				const double	  radians = degrees * std::numbers::pi / 180.0;
+				const Vec2i64	  south{std::llround(2500.0 * std::cos(radians)), std::llround(2500.0 * std::sin(radians))};
+				const Vec2i64	  north{south.x, -south.y};
+				const std::string label = other + " at " + std::to_string(degrees);
+				world = construction::ConstructionWorld();
+				wall({0, 0}, {3000, 0}, other);
+				wall({0, 0}, south, "Light");
+				check("corner, box to the south, " + label);
+				world = construction::ConstructionWorld();
+				wall({0, 0}, {3000, 0}, other);
+				wall({0, 0}, north, "Light");
+				check("corner, box to the north, " + label);
+				world = construction::ConstructionWorld();
+				wall({-3000, 0}, {0, 0}, other);
+				wall({0, 0}, {3000, 0}, other);
+				wall({0, 0}, south, "Light");
+				check("stem, " + label);
+			}
+		}
 	}
 
 	// The light is at 315 degrees: of a lone east-west wall the north cap edge is lit and the south is not; of a
