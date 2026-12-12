@@ -111,13 +111,21 @@ A wall narrower than three pixels is a line: one band along its centre, as wide 
 
 Farther out than the default zoom, a wall that still stands draws its outline and its cap's top line thinner and fainter: at most 11% of the wall's width on the screen, so the outline never outweighs the wall it runs round. Walls joined in one standing stretch share the thinnest one's outline. The three pixels, the 45%, the 11%, and the zoom the thinning starts under (24 px a metre, the default zoom's level) are the config's defaults, as every number here is; with the default zoom levels a Light wall is a line from the 16 px a metre level out and every wall from the 8.
 
-The notch at an opening is detail for close views. It draws only while its depth is at least one screen pixel, which at the default zoom is every Thin or Regular opening in a Standard or Heavy wall. Farther out the drawn outline is the footprint's outline, straight across the opening, and the opening draws across the wall's whole thickness.
+The notch at an opening is detail for close views. Its depth is how far the wall steps in on each side, half the wall's thickness less half the opening's, and it draws only while that depth is at least one screen pixel. Each opening is judged alone, so two in one wall can differ. At the default zoom, 24 px a metre:
+
+| Wall | Thin opening | Regular opening | Thick opening |
+|---|---|---|---|
+| Light, 0.15 m | 0.05 m deep, 1.2 px: notched | 0.035 m, 0.84 px: flat | 0.015 m, 0.36 px: flat |
+| Standard, 0.20 m | 0.075 m, 1.8 px: notched | 0.06 m, 1.44 px: notched | 0.04 m, 0.96 px: flat |
+| Heavy, 0.30 m | 0.125 m, 3.0 px: notched | 0.11 m, 2.64 px: notched | 0.09 m, 2.16 px: notched |
+
+An opening with no notch drawn is flat: the drawn outline is the footprint's outline, straight across the opening, the opening lies on the wall's faces as its elevation, and in the short-wall view its plan drawing lies across the cap's drawn width.
 
 ## Doors and windows
 
 A door or window has its own thickness, independent of the wall it sits in. The player picks it from a few thickness presets, as a wall's thickness is picked, so a thin window can sit in a thick wall. An opening is centred in the wall's thickness and is never thicker than its wall: while the pointer is on a wall, the card of a preset thicker than that wall is faded, and placing one there is refused with the reason, "thicker than the wall". With the presets below and the stock wall thicknesses (0.15 m, 0.20 m, and 0.30 m) every preset fits every wall. Where it is thinner, the wall is notched: across the opening the wall's outline steps in to the opening's own thickness on both sides, with a jamb face at each end of the notch. In a notch the view passes down to whatever stands lower: beside a door, the leaf's own face and the ground; beside a window, the glass's own face and the top of the wall below the sill. The leaf or glass at the back of a notch stands straight and takes no taper; the jamb faces are wall faces and take the wall's taper. Because the cap is narrower than the wall, an opening can be thinner than its wall and still wider than the cap beside it (a Thick opening in a Light wall): the cap then has no notch, it ends at the jambs, and the leaf or glass stands a little proud of it on each side. In the full-height views the notch runs from the sill to the head and the cap stays whole. In the short-wall view it runs from the cap down to the sill.
 
-In the full-height views an opening draws on the visible face as its elevation, between its sill and its head mapped onto the face as any height is. The cap, and the face above the head, run on over it, and the cap is plain. The notch shows as a recess in the face, with the leaf or glass set back in it.
+In the full-height views an opening draws on the visible face as its elevation, between its sill and its head mapped onto the face as any height is. The cap, and the face above the head, run on over it, and the cap is plain. The notch shows as a recess in the face, with the leaf or glass set back in it. An opening as thick as the cap beside it or thicker (a Thick opening in a Light wall) has no recess in these views and draws flat on the face.
 
 The short-wall view shows the notch on the cap: the cap steps in to the leaf or glass, which draws there as its plan drawing. In the notch on the side toward the viewer, a door shows its leaf running down to the ground between its jambs, and a window shows its glass down to the sill, then the sill's top, then the wall below it running to the ground. The head is not drawn in this view: the glass runs from the cap to the sill, which sits 0.36 of the way up the face.
 
