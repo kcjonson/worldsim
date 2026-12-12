@@ -764,7 +764,7 @@ namespace ecs {
 		}
 		const assets::ReliefSize& size = episodes.relief[static_cast<std::size_t>(entry.relief)];
 		const float				  mood = inBursts ? burstAmount(size.mood, ended.landed, ended.bursts) : size.mood;
-		if (mood == 0.0F) {
+		if (inBursts && mood == 0.0F) {
 			return;
 		}
 		const std::optional<ThoughtEventTypeId> relief = thoughts->types().findType(entry.reliefThought);

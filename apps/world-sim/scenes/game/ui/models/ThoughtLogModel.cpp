@@ -234,6 +234,7 @@ namespace world_sim {
 			const ecs::Thought& thought = *matching[index];
 			const EntryKey		key{
 					 .count = thought.count,
+					 .burstsHeard = thought.burstsHeard,
 					 .merged = thought.merged,
 					 .lastRepeatedAt = thought.lastRepeatedAt,
 					 .feeling = thought.feeling,

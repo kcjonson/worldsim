@@ -3315,8 +3315,12 @@ namespace ecs::test {
 		world->getComponent<Position>(walker)->value = {6.0F, 12.0F};
 		world->update(kTick);
 		EXPECT_EQ(task(colonist).targetPosition, glm::vec2(6.0F, 0.0F)) << "where it stood at set-off, not where the chain drew it";
-		ASSERT_TRUE(runUntil([&] { return startedCount("test/dawdle") > 0; }));
-		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, glm::vec2(6.0F, 0.0F)), 2.0F) << "beside where it stood";
+		const auto dawdles = startedCount("test/dawdle");
+		// 0.65 m from the spot, 0.45 m after this update's step: past the walk's own reach of it (0.4 m), within reach of
+		// the creature's edge as it stood (0.4 m and his 0.3 m), and 12 m from where it stands.
+		world->getComponent<Position>(colonist)->value = {6.65F, 0.0F};
+		world->update(kTick);
+		EXPECT_EQ(startedCount("test/dawdle"), dawdles + 1) << "beside where it stood, not where it stands";
 	}
 
 	TEST_F(ChainsTest, ADoOnAStorageContainerOrAnEntityEndsWhenItIsGoneOrMoved) {

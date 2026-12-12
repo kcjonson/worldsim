@@ -1261,9 +1261,10 @@ namespace {
 			);
 
 			// Colonists in a mood episode.
-			world_sim::EpisodeMarkers::render(
+			episodeMarkers.render(
 				*ecsWorld, *m_camera, w, h, kPixelsPerMeter, ui().getScale(),
-				{.fill = ui().getTheme().get(world_sim::tokens::color::statusWarn), .rim = ui().getTheme().get(world_sim::tokens::color::bgVoid)}
+				{.fill = ui().getTheme().get(world_sim::tokens::color::statusWarn), .rim = ui().getTheme().get(world_sim::tokens::color::bgVoid)},
+				std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count()
 			);
 
 			// Render selection indicator in world-space (after entities, before UI)
@@ -2358,6 +2359,8 @@ namespace {
 		// The movers handed to the chunk manager each frame; a member so the frame reuses its storage.
 		std::vector<world::ChunkAnchor> anchors;
 		std::vector<ecs::PlayerVisibilitySystem::SeenBox> seenBoxes;
+		// The mood episode markers, which keep when each burst was first drawn so its flash lasts in real time.
+		world_sim::EpisodeMarkers episodeMarkers;
 
 		// Direct player control of a colonist. m_controlledColonist is the entity currently driven
 		// by the player (0 = none); it is always the selected colonist (control is released when the

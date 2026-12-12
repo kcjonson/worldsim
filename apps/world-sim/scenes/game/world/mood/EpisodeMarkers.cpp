@@ -6,12 +6,13 @@
 #include <ecs/components/FacingDirection.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Transform.h>
-#include <ecs/systems/TimeSystem.h>
 #include <world/rendering/TemplateBounds.h>
 
 #include <cedar/primitives/Primitives.h>
 
+#include <algorithm>
 #include <string>
+#include <utility>
 
 namespace world_sim {
 
@@ -28,8 +29,6 @@ namespace world_sim {
 	std::vector<EpisodeMarker> episodeMarkers(ecs::World& world) {
 		std::vector<EpisodeMarker> markers;
 		assets::AssetRegistry&	   registry = assets::AssetRegistry::Get();
-		const auto*				   time = world.tryGetSystem<ecs::TimeSystem>();
-		const double			   now = time != nullptr ? time->simulationSeconds() : 0.0;
 		for (auto [entity, episode, position] : world.view<ecs::LowMoodEpisode, ecs::Position>()) {
 			if (!ecs::isColonyMember(world, entity)) {
 				continue;
@@ -44,16 +43,34 @@ namespace world_sim {
 				const cedar::Rect bounds = worldview::templateBounds(registry.templateRecord(registry.templateId(drawn, appearance->traits)).mesh);
 				top += bounds.y * appearance->scale;
 			}
-			const bool flashing = episode.burstBeganAt.has_value() && now >= *episode.burstBeganAt && now - *episode.burstBeganAt < kBurstFlashSeconds;
-			markers.push_back({.colonist = entity, .headTop = {position.value.x, top}, .flashing = flashing});
+			markers.push_back({.colonist = entity, .headTop = {position.value.x, top}, .burstBeganAt = episode.burstBeganAt});
 		}
 		return markers;
 	}
 
+	std::vector<EpisodeMarker> EpisodeMarkers::frame(ecs::World& world, double realSeconds) {
+		std::vector<EpisodeMarker> markers = episodeMarkers(world);
+		std::vector<SeenBurst>	   seen;
+		for (EpisodeMarker& marker : markers) {
+			if (!marker.burstBeganAt.has_value()) {
+				continue;
+			}
+			const auto before = std::ranges::find_if(seenBursts, [&marker](const SeenBurst& burst) {
+				return burst.colonist == marker.colonist && burst.burstBeganAt == *marker.burstBeganAt;
+			});
+			const double seenAt = before != seenBursts.end() ? before->seenAt : realSeconds;
+			marker.flashing = realSeconds - seenAt < kBurstFlashRealSeconds;
+			seen.push_back({.colonist = marker.colonist, .burstBeganAt = *marker.burstBeganAt, .seenAt = seenAt});
+		}
+		seenBursts = std::move(seen);
+		return markers;
+	}
+
 	void EpisodeMarkers::render(
-		ecs::World& world, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale, const Look& look
+		ecs::World& world, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale, const Look& look,
+		double realSeconds
 	) {
-		for (const EpisodeMarker& marker : episodeMarkers(world)) {
+		for (const EpisodeMarker& marker : frame(world, realSeconds)) {
 			const float radius = kRadiusUiPx * (marker.flashing ? kFlashGrowth : 1.0F) * uiScale;
 			cedar::Vec2 screen = camera.worldToScreen(marker.headTop.x, marker.headTop.y, viewportW, viewportH, pixelsPerMeter);
 			screen.y -= radius + kGapUiPx * uiScale;

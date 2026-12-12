@@ -19,10 +19,11 @@
 
 namespace ecs {
 
-	/// A colonist an episode in bursts gave its thought to, and how many of its bursts he received.
+	/// A colonist an episode in bursts gave its thought to, how many of its bursts he received, and the run he last did.
 	struct BurstReceiver {
 		EntityID colonist = kInvalidEntity;
 		uint32_t heard = 0;
+		uint32_t lastRun = 0;
 	};
 
 	/// The episode a colonist is in, held from the roll's pick until it ends: offered on the low_mood rung at each of his
@@ -62,36 +63,53 @@ namespace ecs {
 		/// The colonists its chain's claims bumped off its target on their way to it for a need: who wanted what he took.
 		std::vector<EntityID> wantedBy;
 		/// Its behavior's `<bursts>` count, taken at the pick; 0 for a behavior not in bursts. Its chain is one burst, which
-		/// the chain runner runs again until this many have landed.
+		/// the chain runner runs again while fewer than this many have landed.
 		uint32_t bursts = 0;
-		/// The bursts that landed: a run whose thought was given to its target, or to at least one witness.
+		/// The bursts that landed: runs that gave a thought to another, its target or at least one witness, each once.
 		uint32_t landed = 0;
 		/// Each colonist a burst's thought was given to, with how many he received.
 		std::vector<BurstReceiver> receivers;
-		/// The run under way has started an action: the burst has begun.
-		bool runActed = false;
+		/// The run under way, counted from 0, and whether it has started an action (the burst has begun) and landed.
+		uint32_t run = 0;
+		bool	 runActed = false;
+		bool	 runLanded = false;
 		/// When the latest burst began, its run's first action, on TimeSystem::simulationSeconds; none before the first.
 		std::optional<double> burstBeganAt;
 
 		/// The bursts `colonist` has received.
 		[[nodiscard]] uint32_t heardBy(EntityID colonist) const {
-			for (const BurstReceiver& receiver : receivers) {
-				if (receiver.colonist == colonist) {
-					return receiver.heard;
-				}
-			}
-			return 0;
+			const BurstReceiver* receiver = receiverOf(colonist);
+			return receiver != nullptr ? receiver->heard : 0;
 		}
 
-		/// `colonist` received one more burst.
+		/// `colonist` has received the run under way.
+		[[nodiscard]] bool heardThisRun(EntityID colonist) const {
+			const BurstReceiver* receiver = receiverOf(colonist);
+			return receiver != nullptr && receiver->lastRun == run;
+		}
+
+		/// `colonist` received the run under way: one more burst, once a run.
 		void hear(EntityID colonist) {
 			for (BurstReceiver& receiver : receivers) {
 				if (receiver.colonist == colonist) {
-					++receiver.heard;
+					if (receiver.lastRun != run) {
+						++receiver.heard;
+						receiver.lastRun = run;
+					}
 					return;
 				}
 			}
-			receivers.push_back({.colonist = colonist, .heard = 1});
+			receivers.push_back({.colonist = colonist, .heard = 1, .lastRun = run});
+		}
+
+	  private:
+		[[nodiscard]] const BurstReceiver* receiverOf(EntityID colonist) const {
+			for (const BurstReceiver& receiver : receivers) {
+				if (receiver.colonist == colonist) {
+					return &receiver;
+				}
+			}
+			return nullptr;
 		}
 	};
 

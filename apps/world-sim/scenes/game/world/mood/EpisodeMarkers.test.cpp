@@ -14,7 +14,6 @@
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Transform.h>
-#include <ecs/systems/TimeSystem.h>
 
 #include <gtest/gtest.h>
 
@@ -56,27 +55,28 @@ namespace world_sim {
 		EXPECT_TRUE(episodeMarkers(world).empty()) << "the marker goes as the episode ends";
 	}
 
-	// The marker flashes as each burst of an episode in bursts begins, for a quarter of a game minute; an episode with no
-	// burst begun never flashes.
+	// The marker flashes as each burst of an episode in bursts begins, for a fixed real time from the frame that first
+	// sees it, whatever the game's speed: the game clock standing still (paused) does not hold it, and a burst that began
+	// long ago in game time (fast forward) still flashes its whole real time. An episode with no burst begun never flashes.
 	TEST(EpisodeMarkersTest, TheMarkerFlashesAsABurstBegins) {
 		ecs::World			world;
-		ecs::TimeSystem&	time = world.registerSystem<ecs::TimeSystem>();
 		const ecs::EntityID venting = colonistAt(world, "Bob", {0.0F, 0.0F});
 		world.addComponent<ecs::LowMoodEpisode>(venting, ecs::LowMoodEpisode{.bursts = 6});
-		const auto flashing = [&world] {
-			const std::vector<EpisodeMarker> markers = episodeMarkers(world);
-			return markers.size() == 1 && markers.front().flashing;
+		EpisodeMarkers markers;
+		const auto	   flashing = [&](double realSeconds) {
+			  const std::vector<EpisodeMarker> drawn = markers.frame(world, realSeconds);
+			  return drawn.size() == 1 && drawn.front().flashing;
 		};
-		EXPECT_FALSE(flashing()) << "no burst begun";
-		time.skipTime(10.0F);
-		world.getComponent<ecs::LowMoodEpisode>(venting)->burstBeganAt = time.simulationSeconds();
-		EXPECT_TRUE(flashing());
-		time.skipTime(static_cast<float>(kBurstFlashSeconds) * 0.5F);
-		EXPECT_TRUE(flashing());
-		time.skipTime(static_cast<float>(kBurstFlashSeconds));
-		EXPECT_FALSE(flashing()) << "over once its time has passed";
-		world.getComponent<ecs::LowMoodEpisode>(venting)->burstBeganAt = time.simulationSeconds();
-		EXPECT_TRUE(flashing()) << "again at the next burst";
+		EXPECT_FALSE(flashing(100.0)) << "no burst begun";
+		world.getComponent<ecs::LowMoodEpisode>(venting)->burstBeganAt = 30.0;
+		EXPECT_TRUE(flashing(101.0)) << "the first frame to see it";
+		EXPECT_TRUE(flashing(101.0 + (kBurstFlashRealSeconds * 0.5)));
+		EXPECT_FALSE(flashing(101.0 + kBurstFlashRealSeconds)) << "over in real time, though the game clock stood still";
+		EXPECT_FALSE(flashing(200.0));
+		world.getComponent<ecs::LowMoodEpisode>(venting)->burstBeganAt = 30.25;
+		EXPECT_TRUE(flashing(200.0)) << "again at the next burst";
+		EXPECT_TRUE(flashing(200.0 + (kBurstFlashRealSeconds * 0.9))) << "its whole real time at any speed";
+		EXPECT_EQ(episodeMarkers(world).front().flashing, false) << "the plain list flashes nothing";
 	}
 
 	// The roster card reads the episode as its badge: on while he holds one, off once it ends.

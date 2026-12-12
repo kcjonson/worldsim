@@ -223,7 +223,8 @@ namespace ecs::test {
 	}
 
 	// A burst's thought is its effect's share of the bursts heard, rounded and at least 1, held as one thought that grows
-	// with each burst and is never lowered by a smaller one; it counts the bursts behind it in place of a stack.
+	// with each burst and is never lowered by a smaller one, a later episode's included; it counts the bursts that gave the
+	// amount held in place of a stack.
 	TEST_F(ThoughtSystemTest, ABurstsThoughtGrowsInPlaceAndIsNeverLowered) {
 		EXPECT_FLOAT_EQ(burstAmount(-6.0F, 1, 6), -1.0F);
 		EXPECT_FLOAT_EQ(burstAmount(-6.0F, 7, 6), -6.0F) << "a share is at most the whole";
@@ -248,6 +249,11 @@ namespace ecs::test {
 		burst(12, 12);
 		advanceGameHours(2.5F);
 		EXPECT_FLOAT_EQ(heldMoodTotal(recordOf(colonist)), -6.0F) << "each burst restarts its hours";
+		const ThoughtHandle nextEpisode = burst(1, 24);
+		EXPECT_FLOAT_EQ(thoughtOf(nextEpisode).moodEffect->amount, -6.0F) << "a new episode's first burst lowers nothing held";
+		EXPECT_EQ(thoughtOf(nextEpisode).burstsHeard, 12U) << "the count of the bursts that gave the amount held";
+		burst(20, 24);
+		EXPECT_EQ(thoughtOf(nextEpisode).burstsHeard, 12U) << "more bursts at a smaller share leave it";
 		EXPECT_EQ(thoughtOf(give("vented_at")).burstsHeard, 0U) << "a repeat given whole is no burst";
 	}
 

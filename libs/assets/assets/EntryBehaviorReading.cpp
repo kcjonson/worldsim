@@ -222,12 +222,12 @@ namespace assets::entry_loading {
 				entry.endsWhen.push_back(required(ends, "when", where));
 			}
 		}
-		// A behavior in bursts runs its chain until its count has landed, and one that cannot land them all (its receiver
-		// out of reach) is bounded by its hours alone.
+		// A behavior in bursts runs its chain again while fewer than its count have landed, one burst an update at most, so its
+		// count is bounded; one that cannot land them all (its receiver out of reach) is bounded by its hours alone.
 		if (const pugi::xml_node bursts = exactlyOne("bursts", false)) {
 			const std::string where = label + " <bursts>";
 			attributesOnly(bursts, {"count"}, where);
-			entry.bursts = static_cast<uint32_t>(std::max(reader.labeledInteger(where, bursts, "count", 1, std::numeric_limits<int>::max()), 0));
+			entry.bursts = static_cast<uint32_t>(std::max(reader.labeledInteger(where, bursts, "count", 1, kMostBursts), 0));
 			const auto endsRows = node.children("ends");
 			if (std::none_of(endsRows.begin(), endsRows.end(), [](pugi::xml_node ends) { return !ends.attribute("hours").empty(); })) {
 				failAt(where + " is bounded by a time limit; give an <ends hours> row beside it");

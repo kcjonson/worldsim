@@ -12,6 +12,8 @@ namespace assets::entry_loading {
 		ChainEntry	entry{.id = fullId(shortId), .file = source};
 		std::size_t index = 0;
 		bool		unknownStep = false;
+		// The chain's latest walk ends where its creature stood (follow="false"): the place is what it acts at.
+		bool walkStays = false;
 		for (const pugi::xml_node stepNode : node.children()) {
 			if (stepNode.type() != pugi::node_element) {
 				continue;
@@ -22,6 +24,7 @@ namespace assets::entry_loading {
 			if (element == "go") {
 				attributesOnly(stepNode, {"query", "to", "follow"}, where);
 				GoStep	   go{.follow = boolean(stepNode, "follow", where).value_or(true)};
+				walkStays = !go.follow;
 				const bool hasQuery = !stepNode.attribute("query").empty();
 				const bool hasTo = !stepNode.attribute("to").empty();
 				if (hasQuery == hasTo) {
@@ -133,6 +136,11 @@ namespace assets::entry_loading {
 					// A target asleep is asked as a walk to a creature begins and as it arrives; nothing else asks it.
 					if (static_cast<EndEvent>(*event) == EndEvent::TargetAsleep && element != "go") {
 						fail(endsLabel, "on \"target_asleep\" is for a go step alone, which walks to the creature");
+					}
+					// After a walk that ends where its creature stood, the place is what he acts at, and the creature walking
+					// on is no end of it.
+					if (static_cast<EndEvent>(*event) == EndEvent::TargetLeft && element == "do" && walkStays) {
+						fail(endsLabel, "on \"target_left\" follows a walk that ends where its creature stood (follow=\"false\"), so the creature leaving is no end");
 					}
 				}
 				// Only a creature target's leaving a `do` is measured from him: the other events are no distance, and a `go`

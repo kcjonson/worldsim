@@ -102,7 +102,7 @@ namespace world_sim {
 		EXPECT_EQ(adapters::getColonistActivity(world, colonist).label, "");
 	}
 
-	// An episode in bursts reads its label alone until the first lands, then the bursts landed of its count beside it; an
+	// An episode in bursts reads its label alone before the first lands, then the bursts landed of its count beside it; an
 	// episode not in bursts reads its label alone.
 	TEST_F(SelectionAdapterTest, TheTaskLineCountsTheBurstsLanded) {
 		// The card's text is asked of the decision, which has no library here and so names none.
@@ -122,6 +122,9 @@ namespace world_sim {
 		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->currentTask, "Venting to Rin") << "none landed";
 		world.getComponent<ecs::LowMoodEpisode>(colonist)->landed = 2;
 		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->currentTask, "Venting to Rin, 2 of 6");
+		world.getComponent<ecs::Task>(colonist)->chain.lowMood = assets::EntryHandle<assets::BehaviorEntry>{.index = 4};
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->currentTask, "Venting to Rin") << "his task runs another behavior's chain";
+		world.getComponent<ecs::Task>(colonist)->chain.lowMood = vent;
 		world.getComponent<ecs::LowMoodEpisode>(colonist)->bursts = 0;
 		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->currentTask, "Venting to Rin") << "not in bursts";
 	}

@@ -135,13 +135,9 @@ namespace ecs {
 		if (episode == nullptr || episode->behavior != progress.lowMood || (episode->actStartedAt.has_value() && (episode->bursts == 0 || episode->runActed))) {
 			return;
 		}
-		// A fetch readies the act and is no part of it, so an action under a `have` starts no clock; under a `<run>` it is the
-		// behavior's own.
-		for (std::size_t depth = 0; depth + 1 < progress.depth; ++depth) {
-			const ChainFrame& frame = progress.frames[depth];
-			if (std::holds_alternative<assets::HaveStep>(chainWiring.library->chains[frame.chain.index].steps[frame.step].step)) {
-				return;
-			}
+		// An action under a `have` starts no clock; under a `<run>` it is the behavior's own.
+		if (inFetch(progress)) {
+			return;
 		}
 		if (episode->bursts > 0 && !episode->runActed) {
 			episode->runActed = true;
@@ -154,6 +150,16 @@ namespace ecs {
 		if (m_onEpisodeAct) {
 			m_onEpisodeAct(entity);
 		}
+	}
+
+	bool ActionSystem::inFetch(const ChainProgress& progress) const {
+		for (std::size_t depth = 0; depth + 1 < progress.depth; ++depth) {
+			const ChainFrame& frame = progress.frames[depth];
+			if (std::holds_alternative<assets::HaveStep>(chainWiring.library->chains[frame.chain.index].steps[frame.step].step)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	void ActionSystem::retireHanded(EntityID entity, const ChainStart& start) const {
@@ -478,8 +484,6 @@ namespace ecs {
 				return ChainRun::Failed;
 			}
 		}
-		// The bursts landed when this call last started a burst's run again; none started yet.
-		std::optional<uint32_t> landedAtRestart;
 		for (;;) {
 			ChainFrame& frame = progress.frame();
 			if (frame.chain.index >= chainWiring.library->chains.size()) {
@@ -496,16 +500,18 @@ namespace ecs {
 					if (episode != nullptr && episode->behavior != progress.lowMood) {
 						episode = nullptr;
 					}
-					// An episode in bursts runs its chain again from its first step, with the same target and in this update, so
-					// no decision comes between bursts, until its count has landed. A run that passed whole within this call and
-					// landed nothing would pass so again without end, so it ends the chain.
+					// An episode in bursts with fewer than its count landed runs its chain again from its first step, with the
+					// same target and in this update, so no decision comes between bursts. A burst begins at an action, which
+					// starts at most once an update, so a run that started none ends the chain: its bursts could pass with no
+					// act, no clock, and no end. A run that landed on nobody ends it too, as nobody is about to take the next.
 					if (episode != nullptr && episode->landed < episode->bursts) {
-						if (landedAtRestart.has_value() && *landedAtRestart == episode->landed) {
-							endChain(actor, "a burst ran whole and landed nothing");
+						if (!episode->runActed || !episode->runLanded) {
+							endChain(actor, episode->runActed ? "a burst landed on nobody" : "a burst passed with no act");
 							return ChainRun::Failed;
 						}
-						landedAtRestart = episode->landed;
 						episode->runActed = false;
+						episode->runLanded = false;
+						++episode->run;
 						progress.depth = 1;
 						progress.frames[0].step = 0;
 						continue;
@@ -533,8 +539,9 @@ namespace ecs {
 					endChain(actor, "its go step found no target");
 					return ChainRun::Failed;
 				}
-				// A walk that does not follow its creature ends beside where it stands as the walk sets off.
-				if (const auto* at = !go->follow && target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity)
+				// A walk to a creature sets off toward where it stands, not where it was drawn or last walked to (a burst's walk
+				// after its target has moved); one that does not follow ends beside that spot.
+				if (const auto* at = target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity)
 										 ? world->getComponent<Position>(target.entity)
 										 : nullptr) {
 					target.goal += at->value - target.position;
@@ -636,11 +643,12 @@ namespace ecs {
 			if (const auto* think = std::get_if<assets::ThinkStep>(&step.step)) {
 				const ChainTarget& about = task.chain.stepTarget.resolved() ? task.chain.stepTarget : task.chain.target;
 				const auto* episode = progress.entryKind == ChainEntryKind::LowMood ? world->getComponent<LowMoodEpisode>(actor.entity) : nullptr;
-				const bool	inBursts = episode != nullptr && episode->behavior == progress.lowMood && episode->bursts > 0;
-				// A burst lands when its thought is given to another; the episode is looked up again, as the thought may add a
-				// record to its receiver.
+				const bool	inBursts = episode != nullptr && episode->behavior == progress.lowMood && episode->bursts > 0 && !inFetch(progress);
+				// A run lands once, as its first thought is given to another, however many of its steps give one; the episode
+				// is looked up again, as the thought may add a record to its receiver. A fetch's thought is no burst's.
 				if (giveThought(actor.entity, actor.position.value, about, think->to, stepValues.thought, inBursts) && inBursts) {
-					if (auto* landing = world->getComponent<LowMoodEpisode>(actor.entity)) {
+					if (auto* landing = world->getComponent<LowMoodEpisode>(actor.entity); landing != nullptr && !landing->runLanded) {
+						landing->runLanded = true;
 						++landing->landed;
 					}
 				}
@@ -743,7 +751,7 @@ namespace ecs {
 				if (why != nullptr && !requeryGo(actor, *go, why)) {
 					return;
 				}
-				// A creature target is followed, walking on toward where it now stands, unless its walk ends where it stood.
+				// A creature target is followed, walking on toward where it stands, unless its walk ends where it stood.
 				if (go->follow && target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity)) {
 					if (const auto* at = world->getComponent<Position>(target.entity);
 						at != nullptr && glm::distance(at->value, target.position) > kSameSpotMeters) {
@@ -1482,13 +1490,13 @@ namespace ecs {
 			LOG_WARNING(Engine, "[Chain] A <think> step with no ThoughtSystem in the world gives no thought");
 			return false;
 		}
-		// A thought given to another about him; a burst's sized by the bursts its receiver has heard, this one counted, which
-		// count only once it is given.
+		// A thought given to another about him; a burst's sized by the bursts its receiver has heard, this run's counted once
+		// however many of its thoughts reach him, and counted on the episode only once it is given.
 		const auto giveAbout = [&](EntityID receiver) {
 			CreateThoughtArgs args{.colonist = receiver, .eventType = thought, .subject = ThoughtSubject::aboutEntity(entity)};
 			const auto*		  episode = bursts ? world->getComponent<LowMoodEpisode>(entity) : nullptr;
 			if (episode != nullptr) {
-				args.burst = BurstShare{.heard = episode->heardBy(receiver) + 1, .count = episode->bursts};
+				args.burst = BurstShare{.heard = episode->heardBy(receiver) + (episode->heardThisRun(receiver) ? 0U : 1U), .count = episode->bursts};
 			}
 			if (thoughts->create(args).thought == 0) {
 				return false;

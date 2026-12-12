@@ -176,12 +176,11 @@ namespace ecs {
 		if (moodEffect.has_value()) {
 			if (Thought* held = findHeld(*thoughts, args.eventType, args.subject, now); held != nullptr) {
 				// A burst never lowers what he holds: a smaller share keeps the held effect, its hours started again, and the
-				// bursts behind the larger. A burst's count is its own, not a stack's.
+				// bursts that gave it, which are the count the Log reads beside it. A burst's count is its own, not a stack's.
 				if (args.burst.has_value()) {
 					if (held->moodEffect.has_value() && std::abs(held->moodEffect->amount) > std::abs(moodEffect->amount) &&
 						std::signbit(held->moodEffect->amount) == std::signbit(moodEffect->amount)) {
 						moodEffect->amount = held->moodEffect->amount;
-						held->burstsHeard = std::max(held->burstsHeard, burstsHeard);
 					} else {
 						held->burstsHeard = burstsHeard;
 					}
