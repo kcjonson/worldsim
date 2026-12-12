@@ -1,11 +1,11 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 20 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), and zooms 3, 8, and 20 (step 19); step 19 read again in a second game at zooms 1.5, 3, 8, and 20
+**Last verified:** 2026-12-11: steps 1 to 22 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20 and 21); steps 1, 3, 4, 6, 7, and 19 to 21 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight
 
 Built walls stand as short prisms: a cap inset along each wall's sides and square at a free end,
 toned faces on the sides that face the viewer, mitres at corners and joins with no seam, a highlight
-along the lit cap edges, an outline, and doors and windows across the cap, every line of it smooth at any angle from the default zoom in. Walls still being built stay flat. The look can be tuned while
+along the lit cap edges, an outline, and doors and windows across the cap, every line of it smooth at any angle at every zoom. A wall is drawn from a view built for the camera's zoom: far out it is its cap and its outline, and no line of it thins away. Walls still being built stay flat. The look can be tuned while
 the game runs. An item taller than a wall is refused inside a room and stands outdoors. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
 
 ---
@@ -20,8 +20,8 @@ server on 127.0.0.1:8081 (in a worktree, your own `--http-port`; `<PORT>` below)
 curl.exe "http://127.0.0.1:<PORT>/api/dev/foundation?pts=14,0;22,0;22,6;14,6&material=Wood&built=1"
 ```
 
-Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, and for step 19 also the closest
-zoom, `zoom=20`, and `zoom=1.5`; screenshots from `/api/ui/screenshot`.
+Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, and for steps 19 to 21 also the
+closest zoom, `zoom=20`, `zoom=1.5`, and the farthest, `zoom=0.25`; screenshots from `/api/ui/screenshot`.
 
 ---
 
@@ -31,7 +31,8 @@ zoom, `zoom=20`, and `zoom=1.5`; screenshots from `/api/ui/screenshot`.
    room. Each wall's cap is narrower than its base on every side; the south wall shows a darker face
    below its cap, and the north wall shows the same face on its inside; the corners are mitred with no
    seam or gap.
-2. `what=walls`: one graph, `view` `short`, `lift` 0.08, `level` 24, `viewsResident` 1.
+2. `what=walls`: `view` `short`, `lift` 0.08, `level` 24, `pending` 0, and one graph, its `level` 24 and
+   `viewsResident` 1; in `levels` only the 24 entry has a view.
 3. `walls?pts=15,5;17,3.5&material=Wood&thickness=Light&host=1&built=1&close=0`: a Light wall from the
    south-west corner, standing as tall as the room's walls: a narrow cap, a darker face below it along
    its south-east side, joined to the corner with no seam. Its free end inside the room is square: the
@@ -45,7 +46,8 @@ zoom, `zoom=20`, and `zoom=1.5`; screenshots from `/api/ui/screenshot`.
    window's glass between its frame.
 7. `opening?type=Door&seg=2&t=0.5&built=0` (segment 2 is the east wall, which step 4 left whole): an
    unbuilt door on the built east wall draws see-through over the cap.
-8. Read `what=walls` twice a few seconds apart: `viewBuilds` holds still.
+8. Read `what=walls` twice a few seconds apart: `viewBuilds`, `levelBuilds`, and `viewKeys` hold still,
+   and `pending` is 0.
 9. In the source `assets/config/rendering/view.xml` set `walls taperFraction="0.35"`, restage it
    (`cmake --build build --config RelWithDebInfo --target world-sim`, which compiles nothing), and run
    `view-config`: it answers `"changed":["walls taperFraction"]`; the faces widen and the caps narrow.
@@ -76,7 +78,14 @@ zoom, `zoom=20`, and `zoom=1.5`; screenshots from `/api/ui/screenshot`.
     `reason` is given. Right-click to leave: `what=placement` reads `state` `none`.
 19. Look at the Light wall of step 3 with `camera&x=16&y=4.2` at `zoom=3`, `zoom=8`, and `zoom=20`: its
     outline, the edges of its cap and its face, and its highlight are smooth diagonal lines at each zoom,
-    with no stair steps. At zoom 3 they are crisp; at 8 and 20 they are soft, a blurred line rather than a
-    stepped one. At `zoom=1.5`, further out than the default, the same edges show stair steps again: the
-    wall is drawn from the view built for the default zoom, whose smoothing is under a pixel there.
-20. `control?action=exit`.
+    with no stair steps, and crisp at each, a line's soft edge a pixel or two wide and at none of them a
+    blur. At `zoom=1.5` the wall is a dark band two or three pixels across with no cap or face to tell
+    apart, its two edges smooth. After each zoom `what=walls` reads `level` 24, 48, 160, and 8, and once
+    `pending` is 0 the graph's `level` is the same.
+20. `camera&x=18&y=3&zoom=0.25`, the farthest zoom: the room is a dark rectangle of lines a pixel or
+    more wide on the lighter foundation, the Heavy wall a line across it and the Light wall a short
+    diagonal inside; no wall is missing, and no line runs off across the map. `what=walls` reads `level`
+    2. Back at `zoom=3` the walls look as they did after step 14 and `level` reads 24.
+21. At `zoom=20`, once `pending` is 0, read `what=walls` twice a few seconds apart: `level` 160, and
+    `viewBuilds`, `levelBuilds`, and `viewKeys` hold still.
+22. `control?action=exit`.

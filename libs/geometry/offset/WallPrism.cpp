@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <map>
 #include <optional>
 #include <utility>
@@ -257,41 +259,204 @@ namespace geometry {
 			}
 			return box;
 		};
+		const auto pointsIn = [](const std::vector<Ring>& rings) {
+			std::uint64_t points = 0;
+			for (const Ring& ring : rings) {
+				points += ring.size();
+			}
+			return points;
+		};
+		outline.booleanPoints += pointsIn(caps) + pointsIn(footprint);
 		const std::vector<Ring> clippedCap = ringsOf(regionOfFills({std::move(caps), footprint}, {}, FillRule::Positive));
-		std::vector<Ring>		taken; // each face ring placed so far, as built
-		std::vector<Box>		takenBoxes;
-		std::vector<std::vector<Ring>> faceGroups;
+
+		// Each face as its edge gives it, before any clipping, in loop and edge order.
+		struct RawFace {
+			std::size_t loop = 0;
+			std::size_t edge = 0;
+			Ring		ring;
+			Box			box;
+			bool		clipped = false;
+		};
+		std::vector<RawFace> rawFaces;
 		for (std::size_t loopIndex = 0; loopIndex < outline.loops.size(); ++loopIndex) {
 			const InsetLoop& loop = outline.loops[loopIndex];
+			outline.faces[loopIndex].resize(loop.base.size());
 			for (std::size_t edge = 0; edge < loop.base.size(); ++edge) {
 				// An edge with no inset has no ground of its own: what its mitre lines leave beside it is the cap's, and
 				// its face is the straight one (upright).
 				Ring face = insetsMm[loopIndex][edge] > 0 ? faceFootprint(loop, edge) : Ring{};
-				if (face.empty()) {
-					outline.faces[loopIndex].emplace_back();
+				if (!face.empty()) {
+					const Box box = boxOf(face);
+					rawFaces.push_back({loopIndex, edge, std::move(face), box});
+				}
+			}
+		}
+
+		// One sharp join must not cost every face of the region a boolean against the whole footprint and cap, which
+		// grows with the square of its edges. A face nothing else reaches is placed as it is, and only the others are
+		// clipped. A face is left alone when it is a convex ring wound as the footprint is; no edge of the footprint,
+		// the clipped cap, or another face passes through its inside, of the edges near it, found through a tree
+		// over every ring edge's box; and a point inside it lies outside the clipped cap. It lies inside the
+		// footprint without a test: its base edge is the footprint's own, with the wall on the face's side. Every
+		// doubt clips the face.
+		struct RingEdge {
+			Vec2i64		from;
+			Vec2i64		to;
+			std::size_t face = 0; // kNoFace for the footprint's and the cap's
+			bool		cap = false;
+		};
+		static constexpr std::size_t kNoFace = std::numeric_limits<std::size_t>::max();
+		// Two crossing fractions along an edge closer than this are not told apart.
+		static constexpr double kSameCrossing = 1.0e-9;
+		std::vector<RingEdge>	ringEdges;
+		std::vector<TreeBox>	ringEdgeBoxes;
+		const auto				addRing = [&](const Ring& ring, std::size_t face, bool cap) {
+			 for (std::size_t index = 0; index < ring.size(); ++index) {
+				 const Vec2i64& from = ring[index];
+				 const Vec2i64& to = ring[(index + 1) % ring.size()];
+				 if (from == to) {
+					 continue;
+				 }
+				 ringEdges.push_back({from, to, face, cap});
+				 ringEdgeBoxes.push_back({
+					 static_cast<double>(std::min(from.x, to.x)),
+					 static_cast<double>(std::min(from.y, to.y)),
+					 static_cast<double>(std::max(from.x, to.x)),
+					 static_cast<double>(std::max(from.y, to.y)),
+				 });
+			 }
+		};
+		for (const Ring& ring : footprint) {
+			addRing(ring, kNoFace, false);
+		}
+		for (const Ring& ring : clippedCap) {
+			addRing(ring, kNoFace, true);
+		}
+		for (std::size_t face = 0; face < rawFaces.size(); ++face) {
+			addRing(rawFaces[face].ring, face, false);
+		}
+		const BoxTree ringEdgeTree(std::move(ringEdgeBoxes));
+		const auto	  convexAndWound = [](const Ring& ring) {
+			   if (ring.size() < 3 || signedAreaDoubled(ring).sign() <= 0) {
+				   return false;
+			   }
+			   for (std::size_t index = 0; index < ring.size(); ++index) {
+				   const Vec2i64& corner = ring[(index + 1) % ring.size()];
+				   if (cross(corner - ring[index], ring[(index + 2) % ring.size()] - corner).sign() < 0) {
+					   return false;
+				   }
+			   }
+			   return true;
+		};
+		// Whether a segment may pass through a convex ring's inside: false only where it surely does not. Each side's
+		// test is exact; where the segment crosses two sides' lines at fractions too close to tell apart, it may.
+		const auto mayPassThrough = [](const Ring& ring, const Vec2i64& from, const Vec2i64& to) {
+			double low = 0.0;
+			double high = 1.0;
+			for (std::size_t index = 0; index < ring.size(); ++index) {
+				const Vec2i64 side = ring[(index + 1) % ring.size()] - ring[index];
+				const Int128  atFrom = cross(side, from - ring[index]);
+				const Int128  atTo = cross(side, to - ring[index]);
+				if (atFrom.sign() <= 0 && atTo.sign() <= 0) {
+					return false;
+				}
+				if (atFrom.sign() > 0 && atTo.sign() > 0) {
 					continue;
 				}
-				const Box					   box = boxOf(face);
+				const double crossing = atFrom.toDouble() / (atFrom.toDouble() - atTo.toDouble());
+				if (atFrom.sign() <= 0) {
+					low = std::max(low, crossing);
+				} else {
+					high = std::min(high, crossing);
+				}
+			}
+			return low <= high + kSameCrossing;
+		};
+		// Whether a point clear of every cap edge lies in the clipped cap: the cap edges a ray from it crosses, counted.
+		const auto inClippedCap = [&](Point point) {
+			bool inside = false;
+			ringEdgeTree.each({point.x, point.y, std::numeric_limits<double>::max(), point.y}, [&](std::size_t index) {
+				const RingEdge& ringEdge = ringEdges[index];
+				const Point		from = toPoint(ringEdge.from);
+				const Point		to = toPoint(ringEdge.to);
+				if (!ringEdge.cap || (from.y > point.y) == (to.y > point.y)) {
+					return;
+				}
+				if (from.x + (point.y - from.y) / (to.y - from.y) * (to.x - from.x) > point.x) {
+					inside = !inside;
+				}
+			});
+			return inside;
+		};
+		for (std::size_t face = 0; face < rawFaces.size(); ++face) {
+			RawFace& rawFace = rawFaces[face];
+			const TreeBox faceBox{
+				static_cast<double>(rawFace.box.low.x),
+				static_cast<double>(rawFace.box.low.y),
+				static_cast<double>(rawFace.box.high.x),
+				static_cast<double>(rawFace.box.high.y),
+			};
+			if (!convexAndWound(rawFace.ring)) {
+				// What such a ring reaches is not tested for, so every face with an edge in its box is clipped with it:
+				// one lying whole inside it has no edge of it passing through. A standing edge's face is a trapezoid,
+				// its cap edge on a line parallel to its base and running the same way, and a dropped edge's a triangle
+				// to one point, so the rings that come here are a dropped edge's between two parallel standing ones,
+				// which can cross itself, one wound the other way, and one a millimetre's rounding dents.
+				rawFace.clipped = true;
+				ringEdgeTree.each(faceBox, [&](std::size_t index) {
+					if (ringEdges[index].face != kNoFace) {
+						rawFaces[ringEdges[index].face].clipped = true;
+					}
+				});
+				continue;
+			}
+			ringEdgeTree.each(faceBox, [&](std::size_t index) {
+				const RingEdge& ringEdge = ringEdges[index];
+				if (ringEdge.face == face || !mayPassThrough(rawFace.ring, ringEdge.from, ringEdge.to)) {
+					return;
+				}
+				rawFace.clipped = true;
+				// Two faces that overlap are both clipped, whichever of them holds the other's edge.
+				if (ringEdge.face != kNoFace) {
+					rawFaces[ringEdge.face].clipped = true;
+				}
+			});
+			if (!rawFace.clipped) {
+				Point centre;
+				for (const Vec2i64& corner : rawFace.ring) {
+					centre = plus(centre, toPoint(corner), 1.0 / static_cast<double>(rawFace.ring.size()));
+				}
+				rawFace.clipped = inClippedCap(centre);
+			}
+		}
+
+		// All the face pieces in one group: each ring is wound with its piece, so together they fill what each fills
+		// alone, and the boolean's work does not grow with a group a face.
+		std::vector<Ring> facePieces;
+		for (std::size_t face = 0; face < rawFaces.size(); ++face) {
+			const RawFace&	  rawFace = rawFaces[face];
+			std::vector<Ring> pieces{rawFace.ring};
+			if (rawFace.clipped) {
 				std::vector<std::vector<Ring>> without{clippedCap};
-				for (std::size_t earlier = 0; earlier < taken.size(); ++earlier) {
-					const Box& other = takenBoxes[earlier];
-					if (other.low.x < box.high.x && box.low.x < other.high.x && other.low.y < box.high.y && box.low.y < other.high.y) {
-						without.push_back({taken[earlier]});
+				outline.booleanPoints += rawFace.ring.size() + pointsIn(footprint) + pointsIn(clippedCap);
+				for (std::size_t earlier = 0; earlier < face; ++earlier) {
+					const Box& other = rawFaces[earlier].box;
+					if (other.low.x < rawFace.box.high.x && rawFace.box.low.x < other.high.x && other.low.y < rawFace.box.high.y &&
+						rawFace.box.low.y < other.high.y) {
+						outline.booleanPoints += rawFaces[earlier].ring.size();
+						without.push_back({rawFaces[earlier].ring});
 					}
 				}
-				std::vector<Ring> pieces = ringsOf(regionOfFills({{face}, footprint}, without, FillRule::Positive));
-				taken.push_back(std::move(face));
-				takenBoxes.push_back(box);
-				if (!pieces.empty()) {
-					faceGroups.push_back(pieces);
-				}
-				outline.faces[loopIndex].push_back(std::move(pieces));
+				pieces = ringsOf(regionOfFills({{rawFace.ring}, footprint}, without, FillRule::Positive));
 			}
+			facePieces.insert(facePieces.end(), pieces.begin(), pieces.end());
+			outline.faces[rawFace.loop][rawFace.edge] = std::move(pieces);
 		}
 		// A piece of what is left thinner (twice its area over its perimeter) than the booleans' millimetre is rounding, not
 		// cap: a cut point on a long edge rounds off it, and the footprint less the faces keeps the sliver between, as long
 		// as the edge. Drawn, it would be a cap at the wrong height with a top stroke round it.
-		for (RegionPolygon& piece : regionOfFills({footprint}, faceGroups, FillRule::Positive)) {
+		outline.booleanPoints += pointsIn(footprint) + pointsIn(facePieces);
+		for (RegionPolygon& piece : regionOfFills({footprint}, {std::move(facePieces)}, FillRule::Positive)) {
 			std::vector<Ring> rings{std::move(piece.outer)};
 			for (Ring& hole : piece.holes) {
 				rings.push_back(std::move(hole));
@@ -526,6 +691,16 @@ namespace geometry {
 			return endsAt.at(vertex) == 1 ? 0 : taperMm[segment];
 		};
 
+		// The segments at each graph vertex, in rising order, so an edge finds its neighbours without a pass over
+		// every segment.
+		std::map<Vec2i64, std::vector<std::size_t>> segmentsAt;
+		for (std::size_t segment = 0; segment < segments.size(); ++segment) {
+			segmentsAt[segments[segment].a].push_back(segment);
+			if (segments[segment].b != segments[segment].a) {
+				segmentsAt[segments[segment].b].push_back(segment);
+			}
+		}
+
 		std::vector<std::vector<std::int64_t>> tapers;
 		tapers.reserve(loops.size());
 		for (const std::vector<RegionEdge>& loop : loops) {
@@ -537,13 +712,17 @@ namespace geometry {
 					continue;
 				}
 				const WallSegment&		 own = segments[edge.index];
+				// The edge's own segment first, then its neighbours at either end in rising order.
 				std::vector<std::size_t> candidates{edge.index};
-				for (std::size_t other = 0; other < segments.size(); ++other) {
-					const WallSegment& wall = segments[other];
-					if (other != edge.index && (wall.a == own.a || wall.a == own.b || wall.b == own.a || wall.b == own.b)) {
-						candidates.push_back(other);
+				for (const Vec2i64& vertex : {own.a, own.b}) {
+					for (const std::size_t other : segmentsAt.at(vertex)) {
+						if (other != edge.index) {
+							candidates.push_back(other);
+						}
 					}
 				}
+				std::sort(candidates.begin() + 1, candidates.end());
+				candidates.erase(std::unique(candidates.begin() + 1, candidates.end()), candidates.end());
 				std::optional<std::int64_t> taper;
 				for (const std::size_t candidate : candidates) {
 					if (!taper.has_value() && onFace(candidate, edge)) {
@@ -563,10 +742,8 @@ namespace geometry {
 					const Point	  toB = minus(toPoint(own.b), middle);
 					const Vec2i64 vertex = dotOf(toA, toA) <= dotOf(toB, toB) ? own.a : own.b;
 					std::int64_t  largest = 0;
-					for (std::size_t segment = 0; segment < segments.size(); ++segment) {
-						if (segments[segment].a == vertex || segments[segment].b == vertex) {
-							largest = std::max(largest, taperMm[segment]);
-						}
+					for (const std::size_t segment : segmentsAt.at(vertex)) {
+						largest = std::max(largest, taperMm[segment]);
 					}
 					taper = largest;
 				}
@@ -578,25 +755,52 @@ namespace geometry {
 	}
 
 	void joinCollinearEdges(std::vector<RegionEdge>& loop, std::vector<std::int64_t>& perEdge) {
-		bool joined = true;
-		while (joined && loop.size() > 3) {
+		const auto continues = [](const RegionEdge& first, std::int64_t firstValue, const RegionEdge& second, std::int64_t secondValue) {
+			const Point firstAlong = minus(toPoint(first.to), toPoint(first.from));
+			const Point secondAlong = minus(toPoint(second.to), toPoint(second.from));
+			return first.kind == second.kind && firstValue == secondValue && dotOf(firstAlong, secondAlong) > 0.0 &&
+				   distanceFromLine(first.from, second.to, first.to) <= kOnLineMm;
+		};
+		// Joined until no two neighbours are one line, at the cost of the loop's edges once. Each edge is put after the
+		// kept ones, moved down in place, and the last two kept are joined while they are one line: a join lengthens
+		// an edge, so the pair it makes with the one before it is tried again, and a pair that did not join is left
+		// only while neither of its edges changes. `standing` counts the loop's edges as they stand, the kept and
+		// those to come.
+		std::size_t first = 0;
+		std::size_t kept = 0;
+		std::size_t standing = loop.size();
+		const auto	joinLastTwo = [&]() {
+			 bool joined = false;
+			 while (kept - first >= 2 && standing > 3 && continues(loop[kept - 2], perEdge[kept - 2], loop[kept - 1], perEdge[kept - 1])) {
+				 loop[kept - 2].to = loop[kept - 1].to;
+				 --kept;
+				 --standing;
+				 joined = true;
+			 }
+			 return joined;
+		};
+		for (std::size_t edge = 0; edge < loop.size(); ++edge) {
+			loop[kept] = loop[edge];
+			perEdge[kept] = perEdge[edge];
+			++kept;
+			joinLastTwo();
+		}
+		// Round the loop's start the same way: the last edge takes the first while they are one line, and each time it
+		// does, the pair it makes with the one before it is tried again.
+		for (bool joined = true; joined;) {
 			joined = false;
-			for (std::size_t edge = 0; edge < loop.size() && loop.size() > 3; ++edge) {
-				const std::size_t	next = (edge + 1) % loop.size();
-				const RegionEdge& first = loop[edge];
-				const RegionEdge& second = loop[next];
-				const Point		  firstAlong = minus(toPoint(first.to), toPoint(first.from));
-				const Point		  secondAlong = minus(toPoint(second.to), toPoint(second.from));
-				if (first.kind != second.kind || perEdge[edge] != perEdge[next] || dotOf(firstAlong, secondAlong) <= 0.0 ||
-					distanceFromLine(first.from, second.to, first.to) > kOnLineMm) {
-					continue;
-				}
-				loop[edge].to = second.to;
-				loop.erase(loop.begin() + static_cast<std::ptrdiff_t>(next));
-				perEdge.erase(perEdge.begin() + static_cast<std::ptrdiff_t>(next));
+			if (standing > 3 && continues(loop[kept - 1], perEdge[kept - 1], loop[first], perEdge[first])) {
+				loop[kept - 1].to = loop[first].to;
+				++first;
+				--standing;
 				joined = true;
 			}
+			joined = joinLastTwo() || joined;
 		}
+		loop.erase(loop.begin() + static_cast<std::ptrdiff_t>(kept), loop.end());
+		loop.erase(loop.begin(), loop.begin() + static_cast<std::ptrdiff_t>(first));
+		perEdge.erase(perEdge.begin() + static_cast<std::ptrdiff_t>(kept), perEdge.end());
+		perEdge.erase(perEdge.begin(), perEdge.begin() + static_cast<std::ptrdiff_t>(first));
 	}
 
 } // namespace geometry

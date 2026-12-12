@@ -6,6 +6,7 @@
 #include <assets/FaceTone.h>
 #include <assets/StrokeBands.h>
 #include <boolean/RingBoolean.h>
+#include <core/BoxTree.h>
 #include <offset/WallPrism.h>
 #include <cedar/vector/Tessellator.h>
 
@@ -32,6 +33,11 @@ namespace worldview {
 
 		/// A face narrower than this, in metres on the screen, does not show.
 		constexpr double kNoWidthMeters = 1.0e-6;
+
+		/// A piece of highlight under this much doubled area, a tenth of a square millimetre, is not drawn: cutting a
+		/// band against the cap's triangles leaves such slivers along their edges, and at the finest level a pixel is 39
+		/// square millimetres.
+		constexpr double kNoAreaSquareMeters = 2.0e-7;
 
 		/// Triangles with 32-bit indices while a view is put together; chunks make them 16-bit at the end.
 		struct WorkMesh {
@@ -77,23 +83,91 @@ namespace worldview {
 			return first.r == second.r && first.g == second.g && first.b == second.b && first.a == second.a;
 		}
 
-		/// Fills rings together by the nonzero rule.
-		void appendFill(std::span<const std::vector<glm::vec2>> rings, cedar::Color color, WorkMesh& out) {
+		/// Rings filled together by the nonzero rule, as triangles; empty when they fill nothing.
+		cedar::TessellatedMesh filled(std::span<const std::vector<glm::vec2>> rings) {
 			std::vector<cedar::VectorPath> contours;
 			for (const std::vector<glm::vec2>& ring : rings) {
 				if (ring.size() >= 3) {
 					contours.emplace_back(ring, true);
 				}
 			}
-			if (contours.empty()) {
-				return;
-			}
-			cedar::Tessellator	  tessellator;
 			cedar::TessellatedMesh mesh;
-			if (tessellator.Tessellate(std::span<const cedar::VectorPath>(contours), mesh, cedar::TessellatorOptions{.useNonZeroFillRule = true})) {
-				out.append(mesh, color);
+			if (contours.empty()) {
+				return mesh;
+			}
+			cedar::Tessellator tessellator;
+			if (!tessellator.Tessellate(std::span<const cedar::VectorPath>(contours), mesh, cedar::TessellatorOptions{.useNonZeroFillRule = true})) {
+				mesh.clear();
+			}
+			return mesh;
+		}
+
+		/// Fills rings together by the nonzero rule.
+		void appendFill(std::span<const std::vector<glm::vec2>> rings, cedar::Color color, WorkMesh& out) {
+			out.append(filled(rings), color);
+		}
+
+		double crossOf(glm::dvec2 first, glm::dvec2 second) {
+			return first.x * second.y - first.y * second.x;
+		}
+
+		/// A convex polygon cut down to its part inside a triangle, clipped by each side in turn; either may wind
+		/// either way. `spare` is working room.
+		void clipToTriangle(std::vector<glm::dvec2>& polygon, const std::array<glm::dvec2, 3>& triangle, std::vector<glm::dvec2>& spare) {
+			const double turn = crossOf(triangle[1] - triangle[0], triangle[2] - triangle[0]) >= 0.0 ? 1.0 : -1.0;
+			for (std::size_t side = 0; side < 3 && polygon.size() >= 3; ++side) {
+				const glm::dvec2 from = triangle[side];
+				const glm::dvec2 along = (triangle[(side + 1) % 3] - from) * turn;
+				spare.clear();
+				for (std::size_t index = 0; index < polygon.size(); ++index) {
+					const glm::dvec2 current = polygon[index];
+					const glm::dvec2 following = polygon[(index + 1) % polygon.size()];
+					const double	 currentSide = crossOf(along, current - from);
+					const double	 followingSide = crossOf(along, following - from);
+					if (currentSide >= 0.0) {
+						spare.push_back(current);
+					}
+					if ((currentSide > 0.0 && followingSide < 0.0) || (currentSide < 0.0 && followingSide > 0.0)) {
+						spare.push_back(current + (following - current) * (currentSide / (currentSide - followingSide)));
+					}
+				}
+				std::swap(polygon, spare);
+			}
+			if (polygon.size() < 3) {
+				polygon.clear();
 			}
 		}
+
+		/// A cap's triangles as drawn, in a tree over their boxes: what a highlight band is clipped against, so each
+		/// band meets only the triangles near it and never the whole cap (section 7.3).
+		struct CapTriangles {
+			std::vector<std::array<glm::dvec2, 3>> triangles;
+			geometry::BoxTree					   tree;
+
+			explicit CapTriangles(const cedar::TessellatedMesh& mesh) {
+				std::vector<geometry::TreeBox> boxes;
+				triangles.reserve(mesh.indices.size() / 3);
+				boxes.reserve(mesh.indices.size() / 3);
+				for (std::size_t corner = 0; corner + 2 < mesh.indices.size(); corner += 3) {
+					std::array<glm::dvec2, 3> triangle{};
+					for (std::size_t vertex = 0; vertex < 3; ++vertex) {
+						const glm::vec2 point = mesh.vertices[mesh.indices[corner + vertex]];
+						triangle[vertex] = {static_cast<double>(point.x), static_cast<double>(point.y)};
+					}
+					boxes.push_back(boxOf(triangle));
+					triangles.push_back(triangle);
+				}
+				tree = geometry::BoxTree(std::move(boxes));
+			}
+
+			static geometry::TreeBox boxOf(std::span<const glm::dvec2> points) {
+				geometry::TreeBox box{points.front().x, points.front().y, points.front().x, points.front().y};
+				for (const glm::dvec2 point : points) {
+					box = {std::min(box.lowX, point.x), std::min(box.lowY, point.y), std::max(box.highX, point.x), std::max(box.highY, point.y)};
+				}
+				return box;
+			}
+		};
 
 		/// A closed stroke with both its edges feathered (section 7.9).
 		void appendStroke(const std::vector<glm::vec2>& ring, cedar::Color color, float width, float feather, WorkMesh& out) {
@@ -137,11 +211,12 @@ namespace worldview {
 		/// One built region drawn: faces, cap, highlight, openings, top stroke, silhouette (section 7.1).
 		class RegionDrawer {
 		  public:
-			RegionDrawer(const WallBuild& build, const geometry::WallRegionOutlines& outlines, std::size_t region, WorkMesh& out)
+			RegionDrawer(const WallBuild& build, const geometry::WallRegionOutlines& outlines, std::size_t region, WorkMesh& out, WallBuildWork& work)
 				: build(build),
 				  outlines(outlines),
 				  region(region),
-				  out(out) {}
+				  out(out),
+				  work(work) {}
 
 			/// False when the region's outline insets away to a defect.
 			bool draw() {
@@ -192,6 +267,7 @@ namespace worldview {
 				strokeMinimumMeters = static_cast<double>(build.config.walls.strokeMinimumPixels) / density;
 				featherMeters = 1.0 / density;
 				prism = geometry::insetOutline(points, insetsMm);
+				work.booleanPoints += prism.booleanPoints;
 				if (!prism.simple) {
 					return false;
 				}
@@ -383,15 +459,66 @@ namespace worldview {
 				for (const geometry::Ring& ring : prism.cap) {
 					capRings.push_back(lifted(ring));
 				}
-				appendFill(capRings, capColor, out);
+				capMesh = filled(capRings);
+				out.append(capMesh, capColor);
 			}
 
-			/// Section 7.3: a band on each cap edge facing the light, a fraction of the cap's width in from it.
+			/// Section 7.3: a band on each cap edge facing the light, a fraction of the cap's width in from it, clipped to
+			/// the cap. Each strip of a band is cut against the cap's own triangles near it, found through a tree over
+			/// their boxes, so a band's cost does not grow with the region.
 			void drawHighlight() {
 				const assets::WallViewConfig& walls = build.config.walls;
 				const double				  azimuth = static_cast<double>(build.config.lightAzimuthDegrees) * std::numbers::pi / 180.0;
 				const glm::dvec2			  toLight{std::sin(azimuth), -std::cos(azimuth)};
 				const cedar::Color		  color = lighten(capColor, walls.highlightLighten);
+				const CapTriangles			  cap(capMesh);
+				// One strip of a band's profile (section 7.9): the two lines it lies between, by how far in from the cap
+				// edge each is.
+				struct Strip {
+					glm::dvec2			edge{};	  // a point of the cap edge, on the screen
+					glm::dvec2			inward{}; // across the band, a unit long
+					assets::FeatherLine outer;
+					assets::FeatherLine inner;
+				};
+				Strip					strip;
+				std::vector<glm::dvec2> piece;
+				std::vector<glm::dvec2> clipped;
+				std::vector<glm::dvec2> spare;
+				// Coverage is linear across a strip, so a point takes it from how far in it lies.
+				const auto colorAt = [&](glm::dvec2 point) {
+					const double inMm = glm::dot(point - strip.edge, strip.inward) * 1000.0;
+					const double across = std::clamp(
+						(inMm - static_cast<double>(strip.outer.offset)) / static_cast<double>(strip.inner.offset - strip.outer.offset), 0.0, 1.0
+					);
+					const double coverage =
+						static_cast<double>(strip.outer.coverage) + static_cast<double>(strip.inner.coverage - strip.outer.coverage) * across;
+					return cedar::Color{color.r, color.g, color.b, color.a * static_cast<float>(coverage)};
+				};
+				// A convex piece of a strip, on the screen, drawn where the cap's triangles hold it.
+				const auto drawPiece = [&]() {
+					cap.tree.each(CapTriangles::boxOf(piece), [&](std::size_t triangle) {
+						++work.highlightClips;
+						clipped = piece;
+						clipToTriangle(clipped, cap.triangles[triangle], spare);
+						// A fan from the first corner, less the triangles with no area; a corner is added when a triangle
+						// first needs it.
+						std::optional<std::uint32_t> first;
+						std::size_t					 previousCorner = 0;
+						std::uint32_t				 previous = 0;
+						for (std::size_t index = 1; index + 1 < clipped.size(); ++index) {
+							if (std::abs(crossOf(clipped[index] - clipped[0], clipped[index + 1] - clipped[0])) < kNoAreaSquareMeters) {
+								continue;
+							}
+							if (!first.has_value()) {
+								first = out.add(glm::vec2(clipped[0]), colorAt(clipped[0]));
+							}
+							const std::uint32_t from = previousCorner == index ? previous : out.add(glm::vec2(clipped[index]), colorAt(clipped[index]));
+							previous = out.add(glm::vec2(clipped[index + 1]), colorAt(clipped[index + 1]));
+							previousCorner = index + 1;
+							out.indices.insert(out.indices.end(), {*first, from, previous});
+						}
+					});
+				};
 
 				for (std::size_t loopIndex = 0; loopIndex < prism.loops.size(); ++loopIndex) {
 					const geometry::InsetLoop& loop = prism.loops[loopIndex];
@@ -423,7 +550,10 @@ namespace worldview {
 						const std::size_t previous = standing[(place + standing.size() - 1) % standing.size()];
 						const std::size_t next = standing[(place + 1) % standing.size()];
 						const double	  width = capWidthMm(edge);
-						if (width <= 0.0) {
+						// A cap narrower than the least band has no line on it to draw: the band would be the whole cap
+						// (section 7.5). Tested on whole millimetres against the pixel key, as the ranges are.
+						if (width <= 0.0 ||
+							width * static_cast<double>(build.pixelsPerMeter) < static_cast<double>(walls.strokeMinimumPixels) * 1000.0) {
 							continue;
 						}
 						const auto bandLine = [&](std::size_t of, double offset) {
@@ -458,65 +588,41 @@ namespace worldview {
 							nearOffset > 0.0
 						);
 						const glm::dvec2 along = toDouble(loop.capTo[edge]) - toDouble(loop.capFrom[edge]);
-						const glm::dvec2 inward = glm::normalize(glm::dvec2{-along.y, along.x});
-						const glm::dvec2 edgeOnScreen = glm::dvec2(onScreen(toDouble(loop.capFrom[edge]), build.shape.origin, liftMeters));
+						strip.inward = glm::normalize(glm::dvec2{-along.y, along.x});
+						strip.edge = glm::dvec2(onScreen(toDouble(loop.capFrom[edge]), build.shape.origin, liftMeters));
 						// The band's strips, decided before any is drawn, so an edge's band is drawn whole or not at all.
 						std::vector<std::vector<glm::dvec2>> strips;
 						for (std::size_t line = 0; line + 1 < profile.count; ++line) {
 							const float				outerOffset = profile.lines[line].offset;
 							const float				innerOffset = profile.lines[line + 1].offset;
-							std::vector<glm::dvec2> strip{
-								end(outerOffset, previous, true),
-								end(outerOffset, next, false),
-								end(innerOffset, next, false),
-								end(innerOffset, previous, true)
-							   };
+							std::vector<glm::dvec2> corners{
+								end(outerOffset, previous, true), end(outerOffset, next, false), end(innerOffset, next, false), end(innerOffset, previous, true)
+							};
 							// A line the two ends' mitres cross before they reach it ends the band, at a join as at a free end
 							// (section 7.3): nothing lies past the outer line, and short of the inner one the strip stops at
-							// the mitres' meeting point, a triangle.
-							if (glm::dot(strip[1] - strip[0], along) <= 0.0) {
+							// the mitres' meeting point, a triangle. Either way the piece is convex.
+							if (glm::dot(corners[1] - corners[0], along) <= 0.0) {
 								break;
 							}
-							if (glm::dot(strip[2] - strip[3], along) < 0.0) {
-								const std::optional<glm::dvec2> apex = meet(strip[0], strip[3] - strip[0], strip[1], strip[2] - strip[1]);
+							if (glm::dot(corners[2] - corners[3], along) < 0.0) {
+								const std::optional<glm::dvec2> apex = meet(corners[0], corners[3] - corners[0], corners[1], corners[2] - corners[1]);
 								if (!apex.has_value()) {
 									strips.clear();
 									break;
 								}
-								strip = {strip[0], strip[1], *apex};
+								corners = {corners[0], corners[1], *apex};
 							}
-							strips.push_back(std::move(strip));
+							// On the screen at whole millimetres, as the cap's corners are.
+							for (glm::dvec2& corner : corners) {
+								corner = glm::dvec2(onScreen({std::round(corner.x), std::round(corner.y)}, build.shape.origin, liftMeters));
+							}
+							strips.push_back(std::move(corners));
 						}
 						for (std::size_t line = 0; line < strips.size(); ++line) {
-							const assets::FeatherLine&	   outer = profile.lines[line];
-							const assets::FeatherLine&	   inner = profile.lines[line + 1];
-							const std::vector<glm::dvec2>& strip = strips[line];
-							geometry::Ring stripRing;
-							for (const glm::dvec2 corner : strip) {
-								stripRing.push_back({std::llround(corner.x), std::llround(corner.y)});
-							}
-							if (geometry::signedAreaSquareMeters(stripRing) < 0.0) {
-								std::reverse(stripRing.begin(), stripRing.end());
-							}
-							const std::size_t firstVertex = out.positions.size();
-							for (const geometry::RegionPolygon& piece : geometry::regionOfFills({{stripRing}, prism.cap}, {})) {
-								std::vector<std::vector<glm::vec2>> rings{lifted(piece.outer)};
-								for (const geometry::Ring& hole : piece.holes) {
-									rings.push_back(lifted(hole));
-								}
-								appendFill(rings, color, out);
-							}
-							// Coverage is linear across the strip, so each vertex takes it from how far in it lies.
-							for (std::size_t vertex = firstVertex; vertex < out.positions.size(); ++vertex) {
-								const double inMm = glm::dot(glm::dvec2(out.positions[vertex]) - edgeOnScreen, inward) * 1000.0;
-								const double across = std::clamp(
-									(inMm - static_cast<double>(outer.offset)) / static_cast<double>(inner.offset - outer.offset), 0.0, 1.0
-								);
-								out.colors[vertex].a = color.a * static_cast<float>(
-																	 static_cast<double>(outer.coverage) +
-																	 static_cast<double>(inner.coverage - outer.coverage) * across
-																 );
-							}
+							strip.outer = profile.lines[line];
+							strip.inner = profile.lines[line + 1];
+							piece = strips[line];
+							drawPiece();
 						}
 					}
 				}
@@ -583,12 +689,25 @@ namespace worldview {
 					}
 					return mm;
 				};
-				std::vector<std::vector<geometry::Ring>> groups(1);
+				// Two groups whatever the region's size, the cap's rings and every face: a group a face would make the
+				// union's work grow with the faces times the edges. Each face ring is wound counter-clockwise, so one
+				// group fills what each fills alone.
+				std::vector<std::vector<geometry::Ring>> groups(2);
 				for (const std::vector<glm::vec2>& ring : capRings) {
-					groups.front().push_back(toMm(ring));
+					groups[0].push_back(toMm(ring));
+					work.booleanPoints += ring.size();
 				}
 				for (const std::vector<glm::vec2>& ring : visibleFaces) {
-					groups.push_back({toMm(ring)});
+					geometry::Ring face = toMm(ring);
+					const int	   turn = geometry::signedAreaDoubled(face).sign();
+					if (turn == 0) {
+						continue;
+					}
+					if (turn < 0) {
+						std::reverse(face.begin(), face.end());
+					}
+					work.booleanPoints += face.size();
+					groups[1].push_back(std::move(face));
 				}
 				const auto toMetres = [](const geometry::Ring& ring) {
 					std::vector<glm::vec2> metres;
@@ -623,6 +742,7 @@ namespace worldview {
 			const geometry::WallRegionOutlines& outlines;
 			std::size_t							region;
 			WorkMesh&							out;
+			WallBuildWork&						work;
 
 			double									 liftMeters = 0.0;
 			bool									 straightFacesShow = false; // the lift is a face's least width or more
@@ -634,6 +754,7 @@ namespace worldview {
 			geometry::InsetOutline					 prism;
 			cedar::Color						 capColor;
 			std::vector<std::vector<glm::vec2>>		 capRings;
+			cedar::TessellatedMesh				 capMesh; // the cap as drawn
 			std::vector<std::vector<glm::vec2>>		 visibleFaces;
 		};
 
@@ -816,7 +937,7 @@ namespace worldview {
 		std::vector<std::string> problems;
 		WorkMesh				 whole;
 		for (const std::size_t region : order) {
-			RegionDrawer drawer(build, outlines, region, whole);
+			RegionDrawer drawer(build, outlines, region, whole, view.work);
 			if (!drawer.draw()) {
 				problems.push_back("the region from segment " + std::to_string(shape.segments[build.regions[region].members.front()]) +
 								   " insets away to fewer than three edges");
