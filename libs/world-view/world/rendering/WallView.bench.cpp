@@ -127,4 +127,22 @@ namespace {
 	}
 	BENCHMARK(oneRegionRebuild)->Unit(benchmark::kMicrosecond);
 
+	/// One connected graph: a staircase of `state.range(0)` walls 1.5 m long, each at a right angle to the last. Its
+	/// build time should grow with its walls, not their square.
+	void oneConnectedGraph(benchmark::State& state) {
+		construction::ConstructionWorld world;
+		Vec2i64							at{0, 0};
+		for (std::int64_t step = 0; step < state.range(0); ++step) {
+			const Vec2i64 next = (step % 2 == 0) ? Vec2i64{at.x + 1500, at.y} : Vec2i64{at.x, at.y + 1500};
+			builtWall(world, at, next);
+			at = next;
+		}
+		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, setup().config.walls.taperFraction).front());
+		for (auto _ : state) {
+			benchmark::DoNotOptimize(worldview::buildWallView(build));
+		}
+		state.SetComplexityN(state.range(0));
+	}
+	BENCHMARK(oneConnectedGraph)->Arg(100)->Arg(200)->Arg(400)->Arg(800)->Unit(benchmark::kMillisecond)->Complexity();
+
 } // namespace

@@ -68,9 +68,19 @@ namespace worldview {
 		float					  maxX = 0.0F;
 	};
 
+	/// What a build did, by count. A test holds the build's growth with a graph's walls to these, where a clock would
+	/// follow the machine.
+	struct WallBuildWork {
+		/// Ring points handed to polygon booleans: the silhouette's union, and a clipped join's pieces (section 5.3).
+		std::uint64_t booleanPoints = 0;
+		/// Highlight band pieces cut against a cap triangle (section 7.3).
+		std::uint64_t highlightClips = 0;
+	};
+
 	struct WallView {
 		std::vector<WallViewChunk> chunks;
 		std::uint32_t			   vertexCount = 0;
+		WallBuildWork			   work;
 		/// Why the graph has no view and is drawn as a rejected graph, every region's problem named in the one log line;
 		/// empty when built.
 		std::string error;
