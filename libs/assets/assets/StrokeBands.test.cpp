@@ -73,7 +73,8 @@ namespace {
 
 	// How far past the reach 7.9 allows a closed stroke's furthest vertex lies: its distance from the ring less
 	// kFeatherMitreLimit times its line's offset, so at most nothing. The vertices are each ring point's lines in turn,
-	// then any ramp apexes, which are a ramp's and held to the outermost line's reach.
+	// then any ramp apexes. An apex is its own ramp line's; a closed stroke's ramp lines are its profile's first and
+	// last, the same distance out, so the last line's offset is every apex's.
 	float pastItsReach(std::span<const glm::vec2> ring, float width, float feather, const cedar::TessellatedMesh& mesh) {
 		const FeatherProfile profile = featherProfile(-width * 0.5F, width * 0.5F, feather);
 		float				 past = -1.0e9F;
