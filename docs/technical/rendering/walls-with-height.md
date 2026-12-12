@@ -938,7 +938,7 @@ quad = a, b, b + (0, lift), a + (0, lift)        // plan millimetres, y down the
 face = regionOfFills({{quad}}, {floor rings, nearby built rings})
 ```
 
-`lift` is section 17.7's, a whole number of plan millimetres since the quad is plan geometry (`worldview::floorFaceLiftMm`): 53 at the 24 level and every closer one, 63 at the 16 level. A face is at most half a millimetre off the lift the level names, and the widths this section gives are worked from the 0.0525 m. An edge has a face when `lift * n.y` is at least half a millimetre. Subtracting the floor is what keeps a face off another member's floor (a seam is inside the union, so it has no face at all) and off the floor beside a concave corner. The nearby built rings are the group's `neighbours` (17.4), the same set at every level, which only a dev-placed pair closer than 63 mm can have; they are in the group's `shapeHash`, so its view is rebuilt when one appears. The face is the floor colour times `assets::faceTone(n)`, alpha 1. Its width across the edge is `lift * n.y`: a south edge 0.0525 m, an edge turned 45 degrees 0.0371 m, and in general an edge whose outward normal points `t` south of due east or due west `0.0525 * sin t` (`t` 90 degrees is a south edge, 0 an east or west one, the convention `WallView.FaceWidths` uses), so an edge facing due east or west has none, since the quad has no area. Neighbouring faces at a convex corner share the vertical line down from the corner; at default anchors a south face is 0.56, south-east 0.44, south-west 0.72.
+`lift` is section 17.7's, a whole number of plan millimetres since the quad is plan geometry (`worldview::floorFaceLiftMm`): 53 at the 24 level and every closer one, 63 at the 16 level. A face is at most half a millimetre off the lift the level names. An edge has a face when `lift * n.y` is at least half a millimetre. Subtracting the floor is what keeps a face off another member's floor (a seam is inside the union, so it has no face at all) and off the floor beside a concave corner. The nearby built rings are the group's `neighbours` (17.4), the same set at every level, which only a dev-placed pair closer than 63 mm can have; they are in the group's `shapeHash`, so its view is rebuilt when one appears. The face is the floor colour times `assets::faceTone(n)`, alpha 1. Its width across the edge is `lift * n.y`, at the 24 level and closer: a south edge 53 mm, an edge turned 45 degrees 37.5 mm, and in general an edge whose outward normal points `t` south of due east or due west `53 mm * sin t` (`t` 90 degrees is a south edge, 0 an east or west one, the convention `WallView.FaceWidths` uses), so an edge facing due east or west has none, since the quad has no area. Neighbouring faces at a convex corner share the vertical line down from the corner; at default anchors a south face is 0.56, south-east 0.44, south-west 0.72.
 
 A face takes the colour of the member its edge belongs to. Where members of one group have different floor colours, the floor's loops are also cut at each seam's two ends before the faces are taken (`floorFaces`' `cuts`), so an edge that runs from one member's floor on to another's is two faces, each one colour. With one colour in the group nothing is cut.
 
@@ -954,17 +954,17 @@ A floor view is built per level of `walls detailLevels`, chosen as a wall's is. 
 - Faces draw when `floorLift * d` rounds to at least `faceMinimumPixels` (`floorLift * d >= faceMinimumPixels - 0.5`), at `lift = max(floorLift, faceMinimumPixels / d)`. Under that there are none. The quad takes that lift in whole millimetres by one rule: `faceMinimumPixels / d` is taken to the micrometre, the greater of it and the lift's micrometres (17.2) is rounded to the millimetre, and a half goes up. 52,500 is 53 mm and the 16 level's 62,500 is 63, whatever side of the half a binary fraction would fall.
 - Strokes are at least `strokeMinimumPixels / d` wide.
 
-| Level (px a metre) | Faces (`lift`, on screen) | Joints (row spacing, joint width) | Silhouette |
+| Level (px a metre) | Faces (the `lift` drawn, on screen) | Joints (row spacing, joint width) | Silhouette |
 |---|---|---|---|
-| 2, 4 | none (0.105, 0.21 px) | none | 1 px |
+| 2, 4 | none (the 52,500 um is 0.105, 0.21 px) | none | 1 px |
 | 8 | none (0.42 px) | none (rows 2 px apart) | 1 px |
-| 16 | 0.0625 m, held at 1 px (0.84) | 4 px, 1 px (0.0625 m) | 1 px |
-| 24 | 0.0525 m, 1.26 px | 6 px, 1 px (0.0417 m) | 1 px (0.72 held) |
-| 48 | 2.52 px | 12 px, 1 px (0.0208 m) | 1.44 px |
-| 96 | 5.04 px | 24 px, 1 px (0.0104 m) | 2.88 px |
-| 160 | 8.4 px | 40 px, 1.6 px (0.01 m) | 4.8 px |
+| 16 | 63 mm, held at 1 px (0.84 unheld) | 4 px, 1 px (0.0625 m) | 1 px |
+| 24 | 53 mm, 1.27 px | 6 px, 1 px (0.0417 m) | 1 px (0.72 held) |
+| 48 | 53 mm, 2.54 px | 12 px, 1 px (0.0208 m) | 1.44 px |
+| 96 | 53 mm, 5.09 px | 24 px, 1 px (0.0104 m) | 2.88 px |
+| 160 | 53 mm, 8.48 px | 40 px, 1.6 px (0.01 m) | 4.8 px |
 
-At the default zoom the silhouette's centre line runs along the face's bottom edge, so of the face's 1.26 px about 0.76 px of tone shows above the stroke, and its ramp over the floor (17.6) adds half a pixel's worth above that: a south edge reads as a darker band and a line, the other edges as the line.
+At the default zoom the silhouette's centre line runs along the face's bottom edge, so of the face's 1.27 px about 0.77 px of tone shows above the stroke, and its ramp over the floor (17.6) adds half a pixel's worth above that: a south edge reads as a darker band and a line, the other edges as the line.
 
 ### 17.8 Outline
 
@@ -1046,7 +1046,7 @@ The sim, nav, sight, collision, placement, selection, hit-testing, the drawing t
 
 - `FaceOnSouthEdgesOnly`: the 9 by 7 m ring at the 24 level has one face, 9 m by the 53 mm the level draws the lift at (0.477 m², to 0.001), in #A8764B times 0.56, with its ramp a pixel wide over the floor; none on the north, east, or west edges.
 - `FaceCutWhereTheColourChanges`: two snapped members on one line in two floor colours have two faces, each its member's colour, meeting below the seam's end.
-- `AngledEdgesShowLess`: a square turned 45 degrees has two faces, each 0.0371 m across its edge, toned 0.44 (south-east) and 0.72 (south-west), meeting on the vertical line below the south corner; an edge whose outward normal points 10 degrees south of due east shows 0.0091 m.
+- `AngledEdgesShowLess`: a square turned 45 degrees has two faces, each 37.5 mm across its edge, toned 0.44 (south-east) and 0.72 (south-west), meeting on the vertical line below the south corner; an edge whose outward normal points 10 degrees south of due east shows 9.2 mm.
 - `FaceStopsAtANeighbour`: a foundation whose south edge is half covered by a snapped one below it has a face on the uncovered half only, and no face triangle lies inside any floor ring.
 - `CourtyardNorthSideOnly`: the courtyard group has two faces: one 4 m long on the courtyard's north side, and the group's outer south edge. The courtyard's east, west, and south sides have none.
 - `FaceByLevel`: the lift is 52,500 micrometres; at the 24 level the face is 53 mm; at 16, 63 mm; at 8, none; the reach is 63 mm. A 0.25 m height at 0.35, whose product in single precision is under 87.5 mm, is 87,500 micrometres and 88 mm.

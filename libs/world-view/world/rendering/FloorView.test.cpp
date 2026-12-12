@@ -205,7 +205,7 @@ namespace {
 		EXPECT_NEAR(face.minX, 0.0F, 1e-4F);
 		EXPECT_NEAR(face.maxX, 9.0F, 1e-4F);
 		EXPECT_NEAR(face.minY, 7.0F, 1e-4F);
-		EXPECT_NEAR(face.maxY, 7.0525F, 0.001F);
+		EXPECT_NEAR(face.maxY, 7.053F, 1e-4F);
 		EXPECT_NEAR(areaIn(view, floorColor), 63.0F, 1e-3F);
 		EXPECT_EQ(areaOfAnythingElse(view, {faceColor(kSouth)}), 0.0F) << "no face on the north, east, or west edge";
 	}
@@ -243,7 +243,7 @@ namespace {
 		const std::vector<worldview::FloorFace> faces = worldview::floorFaces(all[0].floor, liftMm, {});
 		ASSERT_EQ(faces.size(), 2U);
 		for (const worldview::FloorFace& face : faces) {
-			EXPECT_NEAR(face.outward.y * 0.0525, 0.0371, 1e-4);
+			EXPECT_NEAR(face.outward.y * static_cast<double>(liftMm) * 0.001, 0.0375, 1e-4);
 			bool belowTheCorner = false;
 			for (const geometry::RegionPolygon& piece : face.pieces) {
 				for (const Vec2i64& point : piece.outer) {
@@ -259,8 +259,8 @@ namespace {
 		EXPECT_NEAR(assets::faceTone(southWest, config), 0.72F, 1e-4F);
 		const FloorView view = worldview::buildFloorView(buildOf(all[0], 24.0F));
 		EXPECT_EQ(view.faceEdges, 2U);
-		EXPECT_NEAR(areaIn(view, faceColor(southEast)), 4.0F * 0.0525F, 0.004F);
-		EXPECT_NEAR(areaIn(view, faceColor(southWest)), 4.0F * 0.0525F, 0.004F);
+		EXPECT_NEAR(areaIn(view, faceColor(southEast)), 4.0F * 0.053F, 0.004F);
+		EXPECT_NEAR(areaIn(view, faceColor(southWest)), 4.0F * 0.053F, 0.004F);
 
 		// An east edge leaning 10 degrees, its outward normal 10 degrees south of due east.
 		const std::vector<geometry::RegionPolygon> leaning{{.outer = {{0, 0}, {6000, 0}, {5118, 5000}, {0, 5000}}, .holes = {}}};
@@ -268,7 +268,7 @@ namespace {
 		for (const worldview::FloorFace& face : worldview::floorFaces(leaning, liftMm, {})) {
 			if (face.outward.x > 0.9) {
 				found = true;
-				EXPECT_NEAR(face.outward.y * 0.0525, 0.0091, 1e-4);
+				EXPECT_NEAR(face.outward.y * static_cast<double>(liftMm) * 0.001, 0.0092, 1e-4);
 				EXPECT_NEAR(areaOf(face.pieces), 0.882 * static_cast<double>(liftMm) * 0.001, 1e-3);
 			}
 		}
@@ -351,7 +351,7 @@ namespace {
 		EXPECT_EQ(worldview::floorFaceLiftMm(87500, config, 24.0F), 88);
 
 		place(box(0, 0, 9000, 7000));
-		EXPECT_NEAR(boxIn(viewAt(16.0F), faceColor(kSouth)).maxY, 7.0625F, 0.001F);
+		EXPECT_NEAR(boxIn(viewAt(16.0F), faceColor(kSouth)).maxY, 7.063F, 1e-4F);
 		const FloorView zoomedOut = viewAt(8.0F);
 		EXPECT_EQ(zoomedOut.faceEdges, 0U);
 		EXPECT_TRUE(boxIn(zoomedOut, faceColor(kSouth)).empty());

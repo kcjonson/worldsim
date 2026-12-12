@@ -93,7 +93,7 @@ stand over parts of it.
 22. `camera&x=18&y=6&zoom=3`: the floor is one flat brown, darker and redder than the wall caps.
 23. Same view: thin, smooth joint lines run east to west, each row's end joints off the next row's.
 24. Same view: a darker band about a pixel deep below the south edge; the other edges are outline alone.
-25. `what=floors`: one group of one foundation, `lift` 0.0525, `level` 24, `faceEdges` 1.
+25. `what=floors`: one group of one foundation, `lift` 0.0525 (the unheld lift; the face draws 53 mm), `level` 24, `faceEdges` 1.
 26. `what=construction`: the foundation's `floorBearingDegrees` is 90.
 27. `camera&x=18&y=6&zoom=20`: the band is about 8 px deep, the rows about 40 px apart, `level` 160.
 28. `camera&x=18&y=3&zoom=1`: the floor is one flat colour with its outline, no joints and no band.

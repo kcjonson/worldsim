@@ -156,11 +156,11 @@ namespace {
 			if (alongY == 0.0F) {
 				++lowerEdges;
 				EXPECT_NEAR(alongX, 9.0F, 1e-4F);
-				EXPECT_NEAR(line[0].y, 7.0525F, 1e-3F);
+				EXPECT_NEAR(line[0].y, 7.053F, 1e-4F);
 			} else {
 				++endLines;
 				EXPECT_EQ(alongX, 0.0F);
-				EXPECT_NEAR(alongY, 0.0525F, 1e-3F);
+				EXPECT_NEAR(alongY, 0.053F, 1e-4F);
 				EXPECT_NEAR(std::min(line[0].y, line[1].y), 7.0F, 1e-4F);
 			}
 		}
