@@ -53,8 +53,12 @@ namespace assets {
 	/// neighbours' lines meet instead, the line's two ends go there. Where they do not (the ring's two sides run
 	/// against each other, a ring narrower than the stroke reaches), a whole line's ends go where the mitres meet, so
 	/// the band's whole part is drawn once however narrow the ring; a ramp's line is left to the neighbours, whose
-	/// ramps cross as two sides' coverage adding up, and the short edge's own ramp is a triangle to where the mitres
-	/// meet. No triangle is turned over.
+	/// ramps cross and are blended one over the other, and the short edge's own ramp is a triangle to where the mitres
+	/// meet. Two ramps of coverage a and b blended so give the stroke's alpha times (a + b - a * b * alpha) where its
+	/// alpha times (a + b) was meant: short by at most a quarter of the alpha squared, on the line where each is half
+	/// (0.64 for 0.8 at an alpha of 0.8), over less than a feather's width. No triangle is turned over in a simple
+	/// ring. A ring that doubles straight back on itself at an end of the short edge (a turn of 180 degrees, which no
+	/// simple ring has) leaves the two mitres no meeting point on the line's side, and the line stays as it fell.
 	void appendFeatheredClosedStroke(
 		std::span<const glm::vec2> ring,
 		cedar::Color		   color,

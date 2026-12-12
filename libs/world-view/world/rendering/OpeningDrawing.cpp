@@ -75,14 +75,15 @@ namespace worldview {
 		const float							  detailLineWidthMeters = std::max(1.0F, look.outlineWidthPixels) * metersPerPixel;
 
 		// The leaf or frame is cut hard on the footprint, under the outline's centre: the outline's own ramps are the
-		// edge the eye sees (walls-with-height 7.9).
+		// edge the eye sees (walls-with-height 7.9). It is appended after every part that ends on the footprint's edge.
 		appendQuad(whole, withAlpha(look.color, style.fillAlpha * look.alpha), mesh);
-		assets::appendFeatheredClosedStroke(whole, outline, outlineWidthMeters, metersPerPixel, mesh);
 
 		const float jamb = style.jambWidth;
 		if (look.kind == OpeningKind::Window) {
+			assets::appendFeatheredClosedStroke(whole, outline, outlineWidthMeters, metersPerPixel, mesh);
 			const float glassInset = style.glassInset;
-			// The glass lies inside the frame on every side, so each of its edges is a ramp over the frame.
+			// The glass lies inside the frame on every side, so each of its edges is a ramp over the frame, and over the
+			// outline's inner ramp where the inset is under the outline's reach.
 			assets::appendFeatheredRectangle(
 				point(jamb, glassInset),
 				along * (1.0F - 2.0F * jamb),
@@ -104,10 +105,12 @@ namespace worldview {
 
 		const cedar::Color jambColor = withAlpha(darken(look.color, style.jambDarken), style.jambAlpha * look.alpha);
 		// A jamb lies against the footprint's edge on three sides, where it is cut hard under the outline as the leaf
-		// is; only its edge over the leaf is a ramp.
+		// is; only its edge over the leaf is a ramp. The seam's square ends lie under the outline too, so the outline
+		// is painted over all three.
 		assets::appendFeatheredSideBand(point(0.0F, 0.0F), across, along * jamb, jambColor, metersPerPixel, mesh);
 		assets::appendFeatheredSideBand(point(1.0F, 0.0F), across, along * -jamb, jambColor, metersPerPixel, mesh);
 		appendLine(point(0.5F, 0.0F), point(0.5F, 1.0F), detailLineWidthMeters, args.pixelsPerMeter, jambColor, mesh);
+		assets::appendFeatheredClosedStroke(whole, outline, outlineWidthMeters, metersPerPixel, mesh);
 	}
 
 } // namespace worldview

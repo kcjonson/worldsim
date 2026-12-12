@@ -175,8 +175,14 @@ namespace assets {
 		// - The edge has gone from the line: its two neighbours' own lines meet, and both ends go there.
 		// - Otherwise a whole line's ends both go where the two mitres meet, with the coverage the profile has that far
 		//   from the ring: the band's whole part has met itself from two sides, and is drawn once.
-		// - Otherwise a ramp's line is left to its neighbours, whose ramps cross there as two sides' coverage adds up,
-		//   and this edge's own ramp is a triangle to where the mitres meet.
+		// - Otherwise a ramp's line is left to its neighbours, whose ramps cross there and are blended one over the
+		//   other (a little under the two coverages' sum, StrokeBands.h), and this edge's own ramp is a triangle to
+		//   where the mitres meet.
+		// A line whose two mitres do not meet on its own side of the ring (they are parallel, or meet on the other side)
+		// has no such point and stays turned back, its triangles across their neighbours. A mitre with a bisector leans
+		// to the line's side of its edge, so two of them always meet there; only the mitre of a turn of 180 degrees,
+		// which is the incoming edge's normal and points off the other side, does not. That takes a ring doubled straight
+		// back on itself at an end of the short edge, which a simple ring (a wall's outline, a cap, an opening) never is.
 		const auto turnedBack = [&](std::size_t index, std::size_t line) {
 			const std::size_t next = (index + 1) % count;
 			return glm::dot(mitred[next * lines + line] - mitred[index * lines + line], points[next] - points[index]) <= 0.0F;

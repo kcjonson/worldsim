@@ -186,6 +186,28 @@ namespace {
 		return mesh;
 	}
 
+	// The bounds of the part painted last: the triangles that share vertices with the mesh's final one.
+	Bounds lastPartOf(const cedar::TessellatedMesh& mesh) {
+		std::vector<bool> taken(mesh.vertices.size(), false);
+		for (std::size_t corner = mesh.indices.size() - 3; corner < mesh.indices.size(); ++corner) {
+			taken[mesh.indices[corner]] = true;
+		}
+		// A part's triangles are appended together, so one pass back from the end reaches all of it.
+		for (std::size_t corner = mesh.indices.size(); corner >= 3; corner -= 3) {
+			const bool shares = taken[mesh.indices[corner - 3]] || taken[mesh.indices[corner - 2]] || taken[mesh.indices[corner - 1]];
+			for (std::size_t vertex = corner - 3; shares && vertex < corner; ++vertex) {
+				taken[mesh.indices[vertex]] = true;
+			}
+		}
+		Bounds bounds;
+		for (std::size_t index = 0; index < mesh.vertices.size(); ++index) {
+			if (taken[index]) {
+				bounds.take(mesh.vertices[index]);
+			}
+		}
+		return bounds;
+	}
+
 	TEST(OpeningDrawing, DoorAndWindowShapes) {
 		const assets::OpeningStyle style = testStyle();
 		const cedar::Color	   fill{kMaterial.r, kMaterial.g, kMaterial.b, style.fillAlpha};
@@ -260,6 +282,19 @@ namespace {
 		EXPECT_NEAR((oneMullion[0].edges.minX + oneMullion[0].edges.maxX) / 2.0F, 0.3F, kTolerance);
 		EXPECT_NEAR(oneMullion[0].edges.minY, 0.04F, kTolerance);
 		EXPECT_NEAR(oneMullion[0].edges.maxY, 0.16F, kTolerance);
+
+		// A door's outline is painted last, over the jambs' and the seam's cut ends: the part the mesh ends with is the
+		// one that reaches outside the footprint on every side, by its pixel and half a pixel of ramp. A window's glass
+		// and mullions end inside the frame and are painted over its outline.
+		const float	 outside = 1.5F * kPixel;
+		const Bounds lastOfDoor = lastPartOf(door);
+		EXPECT_NEAR(lastOfDoor.minX, -outside, kTolerance);
+		EXPECT_NEAR(lastOfDoor.maxX, 0.9F + outside, kTolerance);
+		EXPECT_NEAR(lastOfDoor.minY, -outside, kTolerance);
+		EXPECT_NEAR(lastOfDoor.maxY, kThicknessMeters + outside, kTolerance);
+		const Bounds lastOfWindow = lastPartOf(window);
+		EXPECT_NEAR(lastOfWindow.minY, 0.04F, kTolerance);
+		EXPECT_NEAR(lastOfWindow.maxY, 0.16F, kTolerance);
 		EXPECT_TRUE(partsOf(window, jamb).empty());
 
 		// The count is width / 0.7 + 0.5, truncated, and at least one: 2 m gives 3.36, three; 1 m gives 1.93, one;
