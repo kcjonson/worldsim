@@ -1,7 +1,7 @@
 #pragma once
 
 #include <polygon/Polygon.h>
-#include <vector/Types.h>
+#include <cedar/vector/Types.h>
 
 #include <cstdint>
 #include <vector>
@@ -40,7 +40,7 @@ namespace assets {
 	inline constexpr std::int64_t kHitRegionToleranceDivisor = 256;
 	/// The silhouette of a mesh's triangles, those under kSilhouetteMinAlpha left out. `valid` is false only
 	/// when nothing opaque is drawn.
-	[[nodiscard]] AssetSilhouette silhouetteOfMesh(const renderer::TessellatedMesh& mesh);
+	[[nodiscard]] AssetSilhouette silhouetteOfMesh(const cedar::TessellatedMesh& mesh);
 
 	/// The silhouette of filled shapes in millimetres, any winding, known to cover what is drawn (a parts item's
 	/// lifted footprints grown by the outline's half width): their union, and its hit region as silhouetteOfMesh's.

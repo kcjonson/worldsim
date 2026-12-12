@@ -1,8 +1,8 @@
 #include "TasksTabView.h"
 #include "MeterDraw.h"
 
-#include <ui/Context.h>
-#include <ui/components/Badge.h>
+#include <sitka/Context.h>
+#include <sitka/components/Badge.h>
 
 #include <algorithm>
 #include <cctype>
@@ -23,25 +23,25 @@ namespace world_sim {
 			return text;
 		}
 
-		ui::Tone statusTone(const std::string& status) {
+		sitka::Tone statusTone(const std::string& status) {
 			const std::string lower = toLower(status);
 			if (lower.find("block") != std::string::npos) {
-				return ui::Tone::Danger;
+				return sitka::Tone::Danger;
 			}
 			if (lower.find("wait") != std::string::npos) {
-				return ui::Tone::Warning;
+				return sitka::Tone::Warning;
 			}
 			if (lower.find("progress") != std::string::npos || lower.find("working") != std::string::npos) {
-				return ui::Tone::Info;
+				return sitka::Tone::Info;
 			}
 			if (lower.find("avail") != std::string::npos) {
-				return ui::Tone::Positive;
+				return sitka::Tone::Positive;
 			}
-			return ui::Tone::Default;
+			return sitka::Tone::Default;
 		}
 
 		// A known task: its description over its detail, then its distance and status badge at the right.
-		class KnownTaskRow : public ui::Component {
+		class KnownTaskRow : public sitka::Component {
 		  public:
 			struct Args {
 				UI_COMMON_ARGS
@@ -61,56 +61,56 @@ namespace world_sim {
 
 		  protected:
 			void onMount() override {
-				const ui::Theme& theme = getContext()->getTheme();
-				ui::Layout		 row = getLayout();
-				row.display = ui::Display::Flex;
+				const sitka::Theme& theme = getContext()->getTheme();
+				sitka::Layout		 row = getLayout();
+				row.display = sitka::Display::Flex;
 				row.gap = theme.get(tokens::spacing::space2);
-				row.alignItems = ui::AlignItems::Start;
+				row.alignItems = sitka::AlignItems::Start;
 				setLayout(row);
-				setMinSize({ui::kAuto, kRowHeight});
-				ui::Ref<ui::Component> text = addChild<ui::Component>({
-					.size = {0.0F, ui::kAuto},
-					.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = 1.0F, .flexGrow = 1.0F},
+				setMinSize({sitka::kAuto, kRowHeight});
+				sitka::Ref<sitka::Component> text = addChild<sitka::Component>({
+					.size = {0.0F, sitka::kAuto},
+					.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 1.0F, .flexGrow = 1.0F},
 				});
-				description = text.addChild<ui::Text>(
+				description = text.addChild<sitka::Text>(
 					{.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text})}
 				);
-				detail = text.addChild<ui::Text>(
+				detail = text.addChild<sitka::Text>(
 					{.style = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint})}
 				);
-				distance = addChild<ui::Text>(
+				distance = addChild<sitka::Text>(
 					{.style = world_sim::text(
 						 theme,
-						 {.family = ui::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = tokens::color::dataBright}
+						 {.family = sitka::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = tokens::color::dataBright}
 					 )}
 				);
-				badge = addChild<ui::Badge>({});
+				badge = addChild<sitka::Badge>({});
 			}
 
 		  private:
-			ui::Ref<ui::Text>  description;
-			ui::Ref<ui::Text>  detail;
-			ui::Ref<ui::Text>  distance;
-			ui::Ref<ui::Badge> badge;
+			sitka::Ref<sitka::Text>  description;
+			sitka::Ref<sitka::Text>  detail;
+			sitka::Ref<sitka::Text>  distance;
+			sitka::Ref<sitka::Badge> badge;
 		};
 
 	} // namespace
 
 	void TasksTabView::onMount() {
-		const ui::Theme& theme = getContext()->getTheme();
-		ui::Layout		 layout = getLayout();
-		layout.display = ui::Display::Flex;
-		layout.flexDirection = ui::FlexDirection::Column;
+		const sitka::Theme& theme = getContext()->getTheme();
+		sitka::Layout		 layout = getLayout();
+		layout.display = sitka::Display::Flex;
+		layout.flexDirection = sitka::FlexDirection::Column;
 		layout.gap = theme.get(tokens::spacing::space2);
 		setLayout(layout);
 
-		Foundation::Color wash = theme.get(tokens::color::accent);
+		cedar::Color wash = theme.get(tokens::color::accent);
 		wash.a *= kCurrentWash;
 		const float			   pad = theme.get(tokens::spacing::space3);
-		ui::Ref<ui::Rectangle> panel = addChild<ui::Rectangle>({
-			.minSize = {ui::kAuto, kCurrentHeight},
+		sitka::Ref<sitka::Rectangle> panel = addChild<sitka::Rectangle>({
+			.minSize = {sitka::kAuto, kCurrentHeight},
 			.margin = {0.0F, 0.0F, theme.get(tokens::spacing::space2), 0.0F},
-			.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = 6.0F, .padding = {pad, pad}},
+			.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 6.0F, .padding = {pad, pad}},
 			.style = {
 				.backgroundColor = wash,
 				.borderColor = theme.get(tokens::color::lineEdge),
@@ -118,24 +118,24 @@ namespace world_sim {
 				.borderRadius = theme.get(tokens::radius::rMd),
 			},
 		});
-		panel.addChild<ui::Rectangle>({
-			.size = {kEdge, ui::kAuto},
-			.layout = {.position = ui::Position::Absolute, .inset = {.top = 0.0F, .bottom = 0.0F, .left = 0.0F}},
+		panel.addChild<sitka::Rectangle>({
+			.size = {kEdge, sitka::kAuto},
+			.layout = {.position = sitka::Position::Absolute, .inset = {.top = 0.0F, .bottom = 0.0F, .left = 0.0F}},
 			.style = {.backgroundColor = theme.get(tokens::color::accent)},
 		});
-		panel.addChild<ui::Text>({.style = tabs::kickerText(theme, tokens::color::accent), .text = "Currently"});
-		current = panel.addChild<ui::Text>(
+		panel.addChild<sitka::Text>({.style = tabs::kickerText(theme, tokens::color::accent), .text = "Currently"});
+		current = panel.addChild<sitka::Text>(
 			{.style = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::textBright})}
 		);
-		progress = panel.addChild<ui::ProgressBar>({.tone = ui::Tone::Accent, .valueText = " ", .controlSize = ui::ControlSize::Sm});
+		progress = panel.addChild<sitka::ProgressBar>({.tone = sitka::Tone::Accent, .valueText = " ", .controlSize = sitka::ControlSize::Sm});
 
 		addChild<tabs::KickerDivider>({.label = "Known work"});
-		noWork = addChild<ui::Text>(
+		noWork = addChild<sitka::Text>(
 			{.style = world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textFaint}),
 			 .text = "No known work nearby."}
 		);
-		taskList = addChild<ui::Component>({.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column}});
-		more = addChild<ui::Text>({.style = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint})});
+		taskList = addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column}});
+		more = addChild<sitka::Text>({.style = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint})});
 		update({});
 	}
 
@@ -157,16 +157,16 @@ namespace world_sim {
 		const std::vector<adapters::GlobalTaskDisplayData> rows(
 			data.tasks.begin(), data.tasks.begin() + static_cast<std::ptrdiff_t>(shown)
 		);
-		ui::Component& list = *taskList.get();
+		sitka::Component& list = *taskList.get();
 		list.reconcileChildren(
 			rows,
 			[](const adapters::GlobalTaskDisplayData& task) { return std::to_string(task.id); },
-			[&list](const adapters::GlobalTaskDisplayData& task) -> ui::Ref<ui::Component> {
-				ui::Ref<KnownTaskRow> row = list.addChild<KnownTaskRow>({.id = "dossier_task_row"});
+			[&list](const adapters::GlobalTaskDisplayData& task) -> sitka::Ref<sitka::Component> {
+				sitka::Ref<KnownTaskRow> row = list.addChild<KnownTaskRow>({.id = "dossier_task_row"});
 				row.get()->setTask(task);
 				return row;
 			},
-			[](ui::Component& row, const adapters::GlobalTaskDisplayData& task) { static_cast<KnownTaskRow&>(row).setTask(task); }
+			[](sitka::Component& row, const adapters::GlobalTaskDisplayData& task) { static_cast<KnownTaskRow&>(row).setTask(task); }
 		);
 		more.get()->setVisible(data.tasks.size() > shown);
 		more.get()->setText("+" + std::to_string(data.tasks.size() - shown) + " more");

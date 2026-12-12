@@ -27,7 +27,7 @@
 using namespace construction;
 using assets::ConstructionRegistry;
 using assets::SnappingConfig;
-using ::Foundation::Vec2;
+using ::cedar::Vec2;
 
 namespace {
 

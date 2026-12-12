@@ -7,7 +7,7 @@
 // point when the shape closes or the cursor is within the closing reach. Display only;
 // it returns numbers and flags, no text and no drawing.
 
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 
 #include <array>
 #include <cstddef>
@@ -28,18 +28,18 @@ namespace construction {
 	struct CornerAngle {
 		CornerRole		   role = CornerRole::Previous;
 		std::size_t		   vertexIndex = 0; // into the path: the placed points, then the cursor
-		::Foundation::Vec2 vertex{0.0F, 0.0F};
+		::cedar::Vec2 vertex{0.0F, 0.0F};
 		float			   degrees = 0.0F;
 		bool			   square = false;
 		float			   startRadians = 0.0F;			// direction from the vertex to the previous path point
 		float			   sweepRadians = 0.0F;			// signed sweep from that direction to the next path point
-		::Foundation::Vec2 toPrevious{0.0F, 0.0F};		// unit vectors from the vertex
-		::Foundation::Vec2 toNext{0.0F, 0.0F};
+		::cedar::Vec2 toPrevious{0.0F, 0.0F};		// unit vectors from the vertex
+		::cedar::Vec2 toNext{0.0F, 0.0F};
 	};
 
 	struct CornerAngleInput {
-		std::span<const ::Foundation::Vec2>	   points;		   // placed so far
-		::Foundation::Vec2					   cursor{0.0F, 0.0F};
+		std::span<const ::cedar::Vec2>	   points;		   // placed so far
+		::cedar::Vec2					   cursor{0.0F, 0.0F};
 		bool								   closes = false; // the click closes the shape, so the cursor is not in the path
 		AngleReadoutTool					   tool = AngleReadoutTool::Foundation;
 		float								   closingReachMeters = 0.0F;

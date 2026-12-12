@@ -3,7 +3,7 @@
 #include "scenes/game/ui/components/GlobalTaskRow.h"
 #include "scenes/shared/SalalUi.h"
 
-#include <ui/Context.h>
+#include <sitka/Context.h>
 
 #include <format>
 #include <string>
@@ -20,38 +20,38 @@ namespace world_sim {
 	} // namespace
 
 	void GlobalTaskListView::onMount() {
-		const ui::Theme& theme = getContext()->getTheme();
+		const sitka::Theme& theme = getContext()->getTheme();
 		if (getSizeSpec().width.isAuto()) {
 			setSize({kWidth, getSizeSpec().height});
 		}
-		ui::Layout column = getLayout();
-		column.display = ui::Display::Flex;
-		column.flexDirection = ui::FlexDirection::Column;
+		sitka::Layout column = getLayout();
+		column.display = sitka::Display::Flex;
+		column.flexDirection = sitka::FlexDirection::Column;
 		setLayout(column);
 
-		header = addChild<ui::Button>({
+		header = addChild<sitka::Button>({
 			.id = "tasks_header",
-			.size = {ui::percent(100.0F), kHeaderHeight},
+			.size = {sitka::percent(100.0F), kHeaderHeight},
 			.label = "Tasks (0)",
-			.variant = ui::ButtonVariant::Secondary,
+			.variant = sitka::ButtonVariant::Secondary,
 			.onPress = [this]() { toggle(); },
 		});
-		chevron = header.addChild<ui::Icon>({
+		chevron = header.addChild<sitka::Icon>({
 			.id = "tasks_chevron",
 			.size = {kChevronSize, kChevronSize},
 			.layout =
-				{.position = ui::Position::Absolute,
+				{.position = sitka::Position::Absolute,
 				 .inset = {.top = (kHeaderHeight - kChevronSize) * 0.5F, .right = kChevronRightPadding}},
 			.style = {.color = theme.get(tokens::color::textBright)},
 			.name = "chevron_down",
 		});
 
 		// The box keeps its height while the list is short or empty; the list scrolls inside it.
-		content = addChild<ui::Rectangle>({
+		content = addChild<sitka::Rectangle>({
 			.id = "tasks_content",
 			.visible = false,
-			.size = {ui::percent(100.0F), kExpandedHeight - kHeaderHeight},
-			.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .padding = kPadding},
+			.size = {sitka::percent(100.0F), kExpandedHeight - kHeaderHeight},
+			.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .padding = kPadding},
 			.style = {
 				.backgroundColor = theme.get(tokens::color::bgPanel),
 				.borderColor = theme.get(tokens::color::lineEdge),
@@ -59,14 +59,14 @@ namespace world_sim {
 				.borderRadius = theme.get(tokens::radius::rMd)
 			},
 		});
-		list = content.addChild<ui::Component>({
+		list = content.addChild<sitka::Component>({
 			.id = "tasks_scroll",
 			.layout =
-				{.display = ui::Display::Flex,
-				 .flexDirection = ui::FlexDirection::Column,
+				{.display = sitka::Display::Flex,
+				 .flexDirection = sitka::FlexDirection::Column,
 				 .padding = {0.0F, kScrollbarReserve, 0.0F, 0.0F},
 				 .flexGrow = 1.0F},
-			.overflow = ui::Overflow::Scroll,
+			.overflow = sitka::Overflow::Scroll,
 		});
 		show();
 	}
@@ -80,17 +80,17 @@ namespace world_sim {
 
 	void GlobalTaskListView::setTasks(const std::vector<adapters::GlobalTaskDisplayData>& tasks) {
 		setTaskCount(tasks.size());
-		ui::Component* column = list.get();
+		sitka::Component* column = list.get();
 		if (column == nullptr) {
 			return;
 		}
 		column->reconcileChildren(
 			tasks,
 			[](const adapters::GlobalTaskDisplayData& task) { return std::to_string(task.id); },
-			[column](const adapters::GlobalTaskDisplayData& task) -> ui::Ref<ui::Component> {
+			[column](const adapters::GlobalTaskDisplayData& task) -> sitka::Ref<sitka::Component> {
 				return column->addChild<GlobalTaskRow>({.id = std::format("task_row_{}", task.id), .task = task});
 			},
-			[](ui::Component& shown, const adapters::GlobalTaskDisplayData& task) { static_cast<GlobalTaskRow&>(shown).setTaskData(task); }
+			[](sitka::Component& shown, const adapters::GlobalTaskDisplayData& task) { static_cast<GlobalTaskRow&>(shown).setTaskData(task); }
 		);
 	}
 

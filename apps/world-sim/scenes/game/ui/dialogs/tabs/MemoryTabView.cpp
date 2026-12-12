@@ -1,8 +1,8 @@
 #include "MemoryTabView.h"
 #include "TabStyles.h"
 
-#include <ui/Context.h>
-#include <ui/components/Badge.h>
+#include <sitka/Context.h>
+#include <sitka/components/Badge.h>
 
 #include <algorithm>
 #include <array>
@@ -20,16 +20,16 @@ namespace world_sim {
 		constexpr float		  kRowHeight = 16.0F;
 		constexpr float		  kHeadGap = 6.0F;
 
-		ui::Tone categoryTone(const MemoryCategory& category) {
+		sitka::Tone categoryTone(const MemoryCategory& category) {
 			if (category.count == 0) {
-				return ui::Tone::Default;
+				return sitka::Tone::Default;
 			}
-			return category.name == "Threats" ? ui::Tone::Danger : ui::Tone::Info;
+			return category.name == "Threats" ? sitka::Tone::Danger : sitka::Tone::Info;
 		}
 
 		// One category: its name and count badge, then up to three entities with their positions, a
 		// "+N more" line past those, or "None sighted".
-		class CategoryBlock : public ui::Component {
+		class CategoryBlock : public sitka::Component {
 		  public:
 			struct Args {
 				UI_COMMON_ARGS
@@ -62,103 +62,103 @@ namespace world_sim {
 
 		  protected:
 			void onMount() override {
-				const ui::Theme& theme = getContext()->getTheme();
-				ui::Layout		 column = getLayout();
-				column.display = ui::Display::Flex;
-				column.flexDirection = ui::FlexDirection::Column;
+				const sitka::Theme& theme = getContext()->getTheme();
+				sitka::Layout		 column = getLayout();
+				column.display = sitka::Display::Flex;
+				column.flexDirection = sitka::FlexDirection::Column;
 				setLayout(column);
-				ui::Ref<ui::Component> head = addChild<ui::Component>({
+				sitka::Ref<sitka::Component> head = addChild<sitka::Component>({
 					.margin = {0.0F, 0.0F, kHeadGap, 0.0F},
-					.layout = {.display = ui::Display::Flex, .alignItems = ui::AlignItems::Center},
+					.layout = {.display = sitka::Display::Flex, .alignItems = sitka::AlignItems::Center},
 				});
-				name = head.addChild<ui::Text>(
+				name = head.addChild<sitka::Text>(
 					{.layout = {.flexGrow = 1.0F},
 					 .style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textBright})}
 				);
-				badge = head.addChild<ui::Badge>({});
-				const ui::Style entityStyle = world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::text});
-				const ui::Style positionStyle = world_sim::text(
-					theme, {.family = ui::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = tokens::color::dataBright}
+				badge = head.addChild<sitka::Badge>({});
+				const sitka::Style entityStyle = world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::text});
+				const sitka::Style positionStyle = world_sim::text(
+					theme, {.family = sitka::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = tokens::color::dataBright}
 				);
 				for (std::size_t i = 0; i < kMaxRowsPerCategory; ++i) {
-					rows[i] = addChild<ui::Component>({
+					rows[i] = addChild<sitka::Component>({
 						.id = "memory_row",
-						.size = {ui::kAuto, kRowHeight},
-						.layout = {.display = ui::Display::Flex, .alignItems = ui::AlignItems::Center},
+						.size = {sitka::kAuto, kRowHeight},
+						.layout = {.display = sitka::Display::Flex, .alignItems = sitka::AlignItems::Center},
 					});
-					entityNames[i] = rows[i].addChild<ui::Text>({.layout = {.flexGrow = 1.0F}, .style = entityStyle});
-					entityPositions[i] = rows[i].addChild<ui::Text>({.style = positionStyle});
+					entityNames[i] = rows[i].addChild<sitka::Text>({.layout = {.flexGrow = 1.0F}, .style = entityStyle});
+					entityPositions[i] = rows[i].addChild<sitka::Text>({.style = positionStyle});
 				}
-				const ui::Style faint = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint});
-				more = addChild<ui::Text>({.size = {ui::kAuto, kRowHeight}, .style = faint});
-				none = addChild<ui::Text>(
+				const sitka::Style faint = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint});
+				more = addChild<sitka::Text>({.size = {sitka::kAuto, kRowHeight}, .style = faint});
+				none = addChild<sitka::Text>(
 					{.style = world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textFaint}),
 					 .text = "None sighted"}
 				);
 			}
 
 		  private:
-			ui::Ref<ui::Text>										name;
-			ui::Ref<ui::Badge>										badge;
-			std::array<ui::Ref<ui::Component>, kMaxRowsPerCategory> rows;
-			std::array<ui::Ref<ui::Text>, kMaxRowsPerCategory>		entityNames;
-			std::array<ui::Ref<ui::Text>, kMaxRowsPerCategory>		entityPositions;
-			ui::Ref<ui::Text>										more;
-			ui::Ref<ui::Text>										none;
+			sitka::Ref<sitka::Text>										name;
+			sitka::Ref<sitka::Badge>										badge;
+			std::array<sitka::Ref<sitka::Component>, kMaxRowsPerCategory> rows;
+			std::array<sitka::Ref<sitka::Text>, kMaxRowsPerCategory>		entityNames;
+			std::array<sitka::Ref<sitka::Text>, kMaxRowsPerCategory>		entityPositions;
+			sitka::Ref<sitka::Text>										more;
+			sitka::Ref<sitka::Text>										none;
 		};
 
-		ui::Ref<ui::Text> addMetric(ui::Component& row, const ui::Theme& theme, const std::string& label) {
-			ui::Ref<ui::Component> metric = row.addChild<ui::Component>({
-				.size = {kMetricWidth, ui::kAuto},
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = 2.0F},
+		sitka::Ref<sitka::Text> addMetric(sitka::Component& row, const sitka::Theme& theme, const std::string& label) {
+			sitka::Ref<sitka::Component> metric = row.addChild<sitka::Component>({
+				.size = {kMetricWidth, sitka::kAuto},
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 2.0F},
 			});
-			ui::Ref<ui::Text>	   value = metric.addChild<ui::Text>(
+			sitka::Ref<sitka::Text>	   value = metric.addChild<sitka::Text>(
 				 {.style = world_sim::text(
 					  theme,
-					  {.family = ui::tokens::font::family::display, .size = tokens::fontSize::fsXl, .color = tokens::color::textBright}
+					  {.family = sitka::tokens::font::family::display, .size = tokens::fontSize::fsXl, .color = tokens::color::textBright}
 				  )}
 			 );
-			metric.addChild<ui::Text>(
+			metric.addChild<sitka::Text>(
 				{.style = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textDim}), .text = label}
 			);
 			return value;
 		}
 
-		void showColumn(ui::Component& column, const std::vector<const MemoryCategory*>& categories) {
+		void showColumn(sitka::Component& column, const std::vector<const MemoryCategory*>& categories) {
 			column.reconcileChildren(
 				categories,
 				[](const MemoryCategory* category) { return category->name; },
-				[&column](const MemoryCategory* category) -> ui::Ref<ui::Component> {
-					ui::Ref<CategoryBlock> block = column.addChild<CategoryBlock>({});
+				[&column](const MemoryCategory* category) -> sitka::Ref<sitka::Component> {
+					sitka::Ref<CategoryBlock> block = column.addChild<CategoryBlock>({});
 					block.get()->setCategory(*category);
 					return block;
 				},
-				[](ui::Component& block, const MemoryCategory* category) { static_cast<CategoryBlock&>(block).setCategory(*category); }
+				[](sitka::Component& block, const MemoryCategory* category) { static_cast<CategoryBlock&>(block).setCategory(*category); }
 			);
 		}
 
 	} // namespace
 
 	void MemoryTabView::onMount() {
-		const ui::Theme& theme = getContext()->getTheme();
-		ui::Layout		 layout = getLayout();
-		layout.display = ui::Display::Flex;
-		layout.flexDirection = ui::FlexDirection::Column;
+		const sitka::Theme& theme = getContext()->getTheme();
+		sitka::Layout		 layout = getLayout();
+		layout.display = sitka::Display::Flex;
+		layout.flexDirection = sitka::FlexDirection::Column;
 		layout.gap = kSummaryGap;
 		setLayout(layout);
 
-		ui::Ref<ui::Component> summary = addChild<ui::Component>({.layout = {.display = ui::Display::Flex}});
+		sitka::Ref<sitka::Component> summary = addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex}});
 		knownValue = addMetric(*summary.get(), theme, "Locations known");
 		sightValue = addMetric(*summary.get(), theme, "Sight range");
 
-		ui::Ref<ui::Component> grid =
-			addChild<ui::Component>({.layout = {.display = ui::Display::Flex, .gap = kColumnGap, .alignItems = ui::AlignItems::Start}});
-		const ui::Component::Args columnArgs{
-			.size = {0.0F, ui::kAuto},
-			.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kCategoryGap, .flexGrow = 1.0F},
+		sitka::Ref<sitka::Component> grid =
+			addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = kColumnGap, .alignItems = sitka::AlignItems::Start}});
+		const sitka::Component::Args columnArgs{
+			.size = {0.0F, sitka::kAuto},
+			.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kCategoryGap, .flexGrow = 1.0F},
 		};
-		leftColumn = grid.addChild<ui::Component>(columnArgs);
-		rightColumn = grid.addChild<ui::Component>(columnArgs);
+		leftColumn = grid.addChild<sitka::Component>(columnArgs);
+		rightColumn = grid.addChild<sitka::Component>(columnArgs);
 		update({});
 	}
 

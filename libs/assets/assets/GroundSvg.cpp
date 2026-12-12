@@ -125,9 +125,9 @@ namespace assets {
 		}
 
 		for (LodSvgShape& loaded : svg.shapes) {
-			renderer::LoadedSVGShape& shape = loaded.shape;
+			cedar::LoadedSVGShape& shape = loaded.shape;
 			const LodSvgElement&	  source = svg.elements[loaded.element];
-			const bool				  gradient = shape.gradient.type != renderer::GradientFill::Type::None;
+			const bool				  gradient = shape.gradient.type != cedar::GradientFill::Type::None;
 			if (shape.hasStroke) {
 				issues.push_back(source.where + " has a stroke; a ground shape is filled, so convert the stroke to a path");
 			}

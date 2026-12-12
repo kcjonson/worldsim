@@ -21,7 +21,7 @@ TEST(PileLayout, SpriteCountFollowsFillFraction) {
 // A single unit draws where a lone dynamic entity draws, its pivot at the entity's position.
 TEST(PileLayout, SingleUnitDrawsAtThePosition) {
 	const glm::vec2 pos{10.0F, -4.0F};
-	const auto		pile = pileLayout(pos, "Wood", 0, 1.0F, {1, 1, 1, 1}, Foundation::Rect{-0.5F, -0.2F, 1.0F, 0.4F}, {0.4F, 40}, 1);
+	const auto		pile = pileLayout(pos, "Wood", 0, 1.0F, {1, 1, 1, 1}, cedar::Rect{-0.5F, -0.2F, 1.0F, 0.4F}, {0.4F, 40}, 1);
 	ASSERT_EQ(pile.count, 1U);
 	EXPECT_FLOAT_EQ(pile.sprites[0].position.x, pos.x);
 	EXPECT_FLOAT_EQ(pile.sprites[0].position.y, pos.y);
@@ -32,7 +32,7 @@ TEST(PileLayout, SingleUnitDrawsAtThePosition) {
 // within ~0.5 m of each other, deterministic, and front rows sort in front of back rows.
 TEST(PileLayout, FullPileIsCompactAndCentered) {
 	const glm::vec2 pos{0.0F, 0.0F};
-	const auto		pile = pileLayout(pos, "Wood", 0, 1.0F, {1, 1, 1, 1}, Foundation::Rect{-0.5F, -0.2F, 1.0F, 0.4F}, {0.4F, 40}, 40);
+	const auto		pile = pileLayout(pos, "Wood", 0, 1.0F, {1, 1, 1, 1}, cedar::Rect{-0.5F, -0.2F, 1.0F, 0.4F}, {0.4F, 40}, 40);
 	ASSERT_EQ(pile.count, 5U);
 	float sumY = 0.0F;
 	for (std::size_t i = 0; i < pile.count; ++i) {
@@ -52,7 +52,7 @@ TEST(PileLayout, FullPileIsCompactAndCentered) {
 // The footprint holds every sprite of a FULL pile, so a pile that grows by top-ups stays inside
 // the room its drop left it; an unstackable item's footprint is just its one sprite.
 TEST(PileLayout, FootprintHoldsFullPile) {
-	const Foundation::Rect		 bounds{0.0F, 0.0F, 1.07F, 0.4F};
+	const cedar::Rect		 bounds{0.0F, 0.0F, 1.07F, 0.4F};
 	const worldview::PileItem	 wood{0.4F, 40};
 	const float					 radius = worldview::pileFootprintRadius(bounds, 1.0F, wood);
 	const auto					 full = pileLayout({0.0F, 0.0F}, "Wood", 0, 1.0F, {1, 1, 1, 1}, bounds, wood, 40);
@@ -78,6 +78,6 @@ TEST(PileLayout, FootprintHoldsFullPile) {
 		}
 	}
 
-	const float single = worldview::pileFootprintRadius(Foundation::Rect{-0.2F, -0.1F, 0.4F, 0.2F}, 1.0F, {0.3F, 1});
+	const float single = worldview::pileFootprintRadius(cedar::Rect{-0.2F, -0.1F, 0.4F, 0.2F}, 1.0F, {0.3F, 1});
 	EXPECT_NEAR(single, std::hypot(0.2F, 0.1F), 1e-5F);
 }

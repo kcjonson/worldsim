@@ -3,8 +3,8 @@
 #include "scenes/shared/SalalUi.h"
 
 #include <ecs/ColonyMembership.h>
-#include <primitives/Primitives.h>
-#include <ui/Context.h>
+#include <cedar/primitives/Primitives.h>
+#include <sitka/Context.h>
 
 #include <algorithm>
 
@@ -22,17 +22,17 @@ namespace world_sim {
 		// Toasts stack up from the bottom right, above the zoom column, which owns the corner.
 		constexpr float kToastBottom = 130.0F;
 
-		ui::Layout absolute(ui::Inset inset) {
-			return {.position = ui::Position::Absolute, .inset = inset};
+		sitka::Layout absolute(sitka::Inset inset) {
+			return {.position = sitka::Position::Absolute, .inset = inset};
 		}
 
-		ui::Layout stack(ui::Inset inset, ui::AlignItems align, float gap) {
+		sitka::Layout stack(sitka::Inset inset, sitka::AlignItems align, float gap) {
 			return {
-				.display = ui::Display::Flex,
-				.flexDirection = ui::FlexDirection::Column,
+				.display = sitka::Display::Flex,
+				.flexDirection = sitka::FlexDirection::Column,
 				.gap = gap,
 				.alignItems = align,
-				.position = ui::Position::Absolute,
+				.position = sitka::Position::Absolute,
 				.inset = inset,
 			};
 		}
@@ -42,7 +42,7 @@ namespace world_sim {
 	GameUI::GameUI(const Args& args)
 		: root(args.root),
 		  onSelectionCleared(args.onSelectionCleared) {
-		const ui::Theme& theme = root.get()->getContext()->getTheme();
+		const sitka::Theme& theme = root.get()->getContext()->getTheme();
 		// The HUD is the pointer's and the hotkeys': a click leaves no focus in it for Space or Enter to
 		// press again. The dialogs opened from it are their own, and take focus as ever.
 		root.get()->setDescendantsFocusable(false);
@@ -65,10 +65,10 @@ namespace world_sim {
 
 		// The bottom middle, top down: the key guide and the construction strip while a drawing tool is
 		// active, then the gameplay bar.
-		ui::Ref<ui::Component> dock = root.addChild<ui::Component>({
+		sitka::Ref<sitka::Component> dock = root.addChild<sitka::Component>({
 			.id = "bottom_dock",
 			.layout =
-				stack({.right = 0.0F, .bottom = kDockBottom, .left = 0.0F}, ui::AlignItems::Center, theme.get(tokens::spacing::space1)),
+				stack({.right = 0.0F, .bottom = kDockBottom, .left = 0.0F}, sitka::AlignItems::Center, theme.get(tokens::spacing::space1)),
 			.zIndex = kDockLayer,
 		});
 		keyGuide = dock.addChild<DrawingKeyGuide>({.id = "key_guide", .onOpen = args.onKeyGuideOpened});
@@ -102,8 +102,8 @@ namespace world_sim {
 
 		// The bottom left: the task list, while it's open, on the selected entity's panel. Hidden while both
 		// are, so an empty box isn't laid out.
-		bottomLeft = root.addChild<ui::Component>(
-			{.id = "bottom_left", .visible = false, .layout = stack({.bottom = 0.0F, .left = kEdge}, ui::AlignItems::Start, 0.0F)}
+		bottomLeft = root.addChild<sitka::Component>(
+			{.id = "bottom_left", .visible = false, .layout = stack({.bottom = 0.0F, .left = kEdge}, sitka::AlignItems::Start, 0.0F)}
 		);
 		taskListPanel = bottomLeft.addChild<TaskListView>({.id = "task_list", .visible = false, .onClose = [this] { toggleTaskList(); }});
 		infoPanel = bottomLeft.addChild<EntityInfoView>({
@@ -136,11 +136,11 @@ namespace world_sim {
 		});
 
 		// The right: the minimap, the resources and the global task list, restacking as they grow.
-		ui::Ref<ui::Component> right = root.addChild<ui::Component>({
+		sitka::Ref<sitka::Component> right = root.addChild<sitka::Component>({
 			.id = "right_stack",
 			.layout = stack(
 				{.top = kRightStackTop, .right = theme.get(tokens::spacing::space3)},
-				ui::AlignItems::End,
+				sitka::AlignItems::End,
 				theme.get(tokens::spacing::space2)
 			),
 		});
@@ -148,10 +148,10 @@ namespace world_sim {
 		resourcesPanel = right.addChild<ResourcesPanel>({.id = "resources_panel"});
 		globalTaskList = right.addChild<GlobalTaskListView>({.id = "global_task_list"});
 
-		toastStack = ui::ToastStack::open(
+		toastStack = sitka::ToastStack::open(
 			*root.get(),
 			{.id = "toast_stack",
-			 .anchor = ui::ToastAnchor::BottomRight,
+			 .anchor = sitka::ToastAnchor::BottomRight,
 			 .spacing = 8.0F,
 			 .inset = {16.0F, 20.0F, kToastBottom, 16.0F},
 			 .maxToasts = 5,
@@ -167,7 +167,7 @@ namespace world_sim {
 			.onClose = [this] { hideStorageConfigDialog(); },
 			.onNotify = [this](
 							const std::string& title, const std::string& message
-						) { pushNotification(title, message, ui::ToastSeverity::Warning); },
+						) { pushNotification(title, message, sitka::ToastSeverity::Warning); },
 		});
 		pauseMenuDialog = std::make_unique<PauseMenuDialog>(PauseMenuDialog::Args{
 			.onClose = args.onPauseMenuClosed,
@@ -186,18 +186,18 @@ namespace world_sim {
 		pauseMenuDialog->close();
 	}
 
-	void GameUI::fitViewport(Foundation::Vec2 viewport) {
+	void GameUI::fitViewport(cedar::Vec2 viewport) {
 		if (viewport == fittedViewport) {
 			return;
 		}
 		fittedViewport = viewport;
-		taskListPanel.get()->setMaxSize({ui::kAuto, std::min(TaskListView::kMaxHeight, viewport.y - kTaskListRoom)});
-		ui::Layout menu = buildMenu.get()->getLayout();
+		taskListPanel.get()->setMaxSize({sitka::kAuto, std::min(TaskListView::kMaxHeight, viewport.y - kTaskListRoom)});
+		sitka::Layout menu = buildMenu.get()->getLayout();
 		menu.inset.left = (viewport.x - BuildMenu::kWidth) * 0.5F;
 		buildMenu.get()->setLayout(menu);
 	}
 
-	void GameUI::setMinimapContext(Foundation::Vec2 crashSite, double latDeg, double lonDeg, float pixelsPerMeter) {
+	void GameUI::setMinimapContext(cedar::Vec2 crashSite, double latDeg, double lonDeg, float pixelsPerMeter) {
 		worldPixelsPerMeter = pixelsPerMeter;
 		minimapPanel.get()->setContext(crashSite, latDeg, lonDeg);
 	}
@@ -232,7 +232,7 @@ namespace world_sim {
 			// The world is drawn over the window's logical px, not the ui's.
 			int windowWidth = 0;
 			int windowHeight = 0;
-			Renderer::Primitives::getLogicalViewport(windowWidth, windowHeight);
+			cedar::Primitives::getLogicalViewport(windowWidth, windowHeight);
 			minimapPanel.get()->updateData(
 				camera.getVisibleRect(windowWidth, windowHeight, worldPixelsPerMeter),
 				colonistListModel.colonists()
@@ -278,16 +278,16 @@ namespace world_sim {
 	}
 
 	int GameUI::criticalToastCount() const {
-		const std::vector<ui::Ref<ui::Toast>> shown = toastStack.get()->toasts();
-		return static_cast<int>(std::ranges::count_if(shown, [](const ui::Ref<ui::Toast>& toast) {
-			return toast.get() != nullptr && toast.get()->getSeverity() == ui::ToastSeverity::Critical;
+		const std::vector<sitka::Ref<sitka::Toast>> shown = toastStack.get()->toasts();
+		return static_cast<int>(std::ranges::count_if(shown, [](const sitka::Ref<sitka::Toast>& toast) {
+			return toast.get() != nullptr && toast.get()->getSeverity() == sitka::ToastSeverity::Critical;
 		}));
 	}
 
 	void GameUI::pushNotification(
 		const std::string&	  title,
 		const std::string&	  message,
-		ui::ToastSeverity	  severity,
+		sitka::ToastSeverity	  severity,
 		float				  autoDismissTime,
 		std::function<void()> onClick
 	) {

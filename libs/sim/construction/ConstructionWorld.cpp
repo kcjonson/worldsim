@@ -101,10 +101,10 @@ namespace construction {
 		return {CommitStatus::Ok, id};
 	}
 
-	CommitResult ConstructionWorld::commitFoundation(const std::vector<::Foundation::Vec2>& meters, std::string material) {
+	CommitResult ConstructionWorld::commitFoundation(const std::vector<::cedar::Vec2>& meters, std::string material) {
 		geometry::Ring ring;
 		ring.reserve(meters.size());
-		for (const ::Foundation::Vec2& point : meters) {
+		for (const ::cedar::Vec2& point : meters) {
 			ring.push_back(geometry::quantize(point));
 		}
 		return commitFoundation(std::move(ring), std::move(material));

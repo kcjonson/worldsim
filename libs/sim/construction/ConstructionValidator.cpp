@@ -24,7 +24,7 @@ namespace construction {
 
 	namespace {
 
-		geometry::Ring quantizeRing(const std::vector<::Foundation::Vec2>& meters) {
+		geometry::Ring quantizeRing(const std::vector<::cedar::Vec2>& meters) {
 			geometry::Ring ring;
 			ring.reserve(meters.size());
 			for (const auto& p : meters) {
@@ -589,13 +589,13 @@ namespace construction {
 	}
 
 	ValidationResult
-	ConstructionValidator::validatePoint(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 candidate) const {
+	ConstructionValidator::validatePoint(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 candidate) const {
 		// First point is always placeable.
 		if (points.empty()) {
 			return {};
 		}
 
-		std::vector<::Foundation::Vec2> chain = points;
+		std::vector<::cedar::Vec2> chain = points;
 		chain.push_back(candidate);
 
 		const auto& c = *constraints_;
@@ -607,7 +607,7 @@ namespace construction {
 		return checkShape(ring, /*closed=*/false);
 	}
 
-	ValidationResult ConstructionValidator::validateRing(const std::vector<::Foundation::Vec2>& ringMeters) const {
+	ValidationResult ConstructionValidator::validateRing(const std::vector<::cedar::Vec2>& ringMeters) const {
 		if (ringMeters.size() < 3) {
 			return {ValidationCode::TooFewPoints, 0, 0, static_cast<double>(ringMeters.size())};
 		}
@@ -816,7 +816,7 @@ namespace construction {
 			std::vector<glm::vec2> piece;
 			piece.reserve(splice.piece.size());
 			for (const geometry::Vec2i64& point : splice.piece) {
-				const ::Foundation::Vec2 meters = geometry::dequantize(point);
+				const ::cedar::Vec2 meters = geometry::dequantize(point);
 				piece.emplace_back(meters.x, meters.y);
 			}
 			if (itemMeetsArea(*items_, piece)) {
@@ -863,13 +863,13 @@ namespace construction {
 		return f != nullptr && bandContainedInRing(a, b, halfThicknessMillimeters, f->ring);
 	}
 
-	bool closesWallChain(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 candidate) {
+	bool closesWallChain(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 candidate) {
 		return points.size() >= kMinClosingWallChainPoints && geometry::quantize(candidate) == geometry::quantize(points.front());
 	}
 
 	ValidationResult ConstructionValidator::validateWallPoint(
-		const std::vector<::Foundation::Vec2>& points,
-		::Foundation::Vec2					   candidate,
+		const std::vector<::cedar::Vec2>& points,
+		::cedar::Vec2					   candidate,
 		const assets::ThicknessPreset& thickness,
 		FoundationId						   host
 	) const {
@@ -957,8 +957,8 @@ namespace construction {
 	}
 
 	ValidationResult ConstructionValidator::validateWallSegment(
-		::Foundation::Vec2					   a,
-		::Foundation::Vec2					   b,
+		::cedar::Vec2					   a,
+		::cedar::Vec2					   b,
 		const assets::ThicknessPreset& thickness,
 		FoundationId						   host
 	) const {
@@ -1048,7 +1048,7 @@ namespace construction {
 
 	// --- Openings -----------------------------------------------------------
 
-	ValidationResult ConstructionValidator::checkPointClearOfOpenings(::Foundation::Vec2 point) const {
+	ValidationResult ConstructionValidator::checkPointClearOfOpenings(::cedar::Vec2 point) const {
 		const geometry::Vec2i64 joint = geometry::quantize(point);
 		const SegmentId			landsOn = wallUnderEnd(*world_, joint);
 		if (landsOn == kInvalidSegment) {
@@ -1071,7 +1071,7 @@ namespace construction {
 	}
 
 	ValidationResult ConstructionValidator::checkSpanClearOfOpenings(
-		::Foundation::Vec2 a, ::Foundation::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host
+		::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host
 	) const {
 		const geometry::Vec2i64 spanStart = geometry::quantize(a);
 		const geometry::Vec2i64 spanEnd = geometry::quantize(b);

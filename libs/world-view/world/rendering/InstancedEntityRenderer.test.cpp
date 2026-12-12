@@ -6,8 +6,8 @@
 #include "world/rendering/InstancedEntityRenderer.h"
 
 #include "BaseShader.h"
-#include "backend/NullBackend.h"
-#include "primitives/Primitives.h"
+#include <cedar/backend/NullBackend.h>
+#include <cedar/primitives/Primitives.h>
 
 #include <assets/AssetBootstrap.h>
 #include <assets/AssetRegistry.test.h>
@@ -17,7 +17,7 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/RenderContext.h>
 #include <assets/placement/WorldDepthSort.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 #include <world/camera/WorldCamera.h>
 
 #include <gtest/gtest.h>
@@ -44,8 +44,8 @@ namespace {
 	  protected:
 		void SetUp() override {
 			PartsTest::SetUp();
-			Renderer::Primitives::init(std::make_unique<Renderer::backend::NullBackend>(), base_shader::source());
-			Renderer::Primitives::setViewport(kViewportWidth, kViewportHeight);
+			cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
+			cedar::Primitives::setViewport(kViewportWidth, kViewportHeight);
 			writeDef(
 				"Box", "<detailLevels>8, 24, 80</detailLevels><parts>" + block("box", -0.6F, -0.3F, 0.6F, 0.3F, 0.0F, 0.8F) + "</parts><placements>" +
 						   place("box") + "</placements>"
@@ -57,7 +57,7 @@ namespace {
 
 		void TearDown() override {
 			renderer.reset(); // its meshes go while the backend is there
-			Renderer::Primitives::shutdown();
+			cedar::Primitives::shutdown();
 			PartsTest::TearDown();
 		}
 
@@ -127,7 +127,7 @@ namespace {
 		SinkReset() = default;
 		SinkReset(const SinkReset&) = delete;
 		SinkReset& operator=(const SinkReset&) = delete;
-		~SinkReset() { foundation::Logger::setSink(nullptr, nullptr); }
+		~SinkReset() { cedar::Logger::setSink(nullptr, nullptr); }
 	};
 
 	// Puts the tests' view config back however a test that changes it ends.
@@ -178,8 +178,8 @@ TEST_F(ItemFirstFrameTest, AViewPastTheLimitFailsOnceOnEveryBuildPathAndOtherTur
 		std::string		 containing;
 	};
 	Lines lines;
-	foundation::Logger::setSink(
-		[](void* context, const foundation::LogRecord& record) {
+	cedar::Logger::setSink(
+		[](void* context, const cedar::LogRecord& record) {
 			auto* counted = static_cast<Lines*>(context);
 			if (std::string_view(record.message).find(counted->containing) != std::string_view::npos) {
 				++counted->count;
@@ -423,7 +423,7 @@ TEST_F(ItemFirstFrameTest, AConfigChangeThatRefusesAViewAndItsTemplateDrawsNothi
 	ASSERT_NE(load("Overflowing", assets::AssetChecks::Game), nullptr);
 	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 	box = registry.templateId("Overflowing", {});
-	const renderer::TessellatedMesh* plainTemplate = registry.getTemplate(box);
+	const cedar::TessellatedMesh* plainTemplate = registry.getTemplate(box);
 	ASSERT_NE(plainTemplate, nullptr) << "every face plain, under the limit";
 	const size_t plainVertices = plainTemplate->vertices.size();
 
@@ -431,8 +431,8 @@ TEST_F(ItemFirstFrameTest, AConfigChangeThatRefusesAViewAndItsTemplateDrawsNothi
 		std::atomic<int> count{0};
 	};
 	Lines lines;
-	foundation::Logger::setSink(
-		[](void* context, const foundation::LogRecord& record) {
+	cedar::Logger::setSink(
+		[](void* context, const cedar::LogRecord& record) {
 			if (std::string_view(record.message).find("Overflowing: view at 0 degrees") != std::string_view::npos) {
 				++static_cast<Lines*>(context)->count;
 			}

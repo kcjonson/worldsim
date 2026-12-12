@@ -135,12 +135,12 @@ Every name is whole words a reader can say: variables, parameters, members, func
 
 ```cpp
 // ❌ NEVER
-namespace P = Renderer::Primitives;
+namespace P = cedar::Primitives;
 P::drawRect(args);
 float d = distance(a, b);
 
 // ✅ CORRECT
-Renderer::Primitives::drawRect(args);
+cedar::Primitives::drawRect(args);
 float gap = distance(start, goal);
 ```
 

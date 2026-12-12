@@ -1,6 +1,6 @@
 /*
  * Generate worldsim's theme from the canonical tokens.json: the same tokens as a
- * Design Tokens file (Format Module 2025.10) for salal's salal_tokens(),
+ * Design Tokens file (Format Module 2025.10) for sitka's sitka_tokens(),
  * libs/theme/tokens/theme.tokens.json, worldsim's own names under `theme`,
  * salal ui's semantic tokens aliased to them, and ui's component styles set to
  * the looks worldsim's own components had before it moved onto salal's ui.

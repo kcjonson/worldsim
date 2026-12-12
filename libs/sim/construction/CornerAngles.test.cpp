@@ -8,7 +8,7 @@
 #include <vector>
 
 using namespace construction;
-using ::Foundation::Vec2;
+using ::cedar::Vec2;
 
 namespace {
 

@@ -19,9 +19,9 @@
 #include <offset/WallOffset.h>
 #include <polygon/ChainSplice.h>
 #include <predicates/Predicates.h>
-#include <primitives/Primitives.h>
-#include <utils/Log.h>
-#include <vector/Tessellator.h>
+#include <cedar/primitives/Primitives.h>
+#include <cedar/utils/Log.h>
+#include <cedar/vector/Tessellator.h>
 #include <world/rendering/ColorShades.h>
 #include <world/rendering/OpeningDrawing.h>
 
@@ -45,18 +45,18 @@ namespace world_sim {
 		// Why nothing new is built onto a wall marked for demolition: no opening on it, no wall splitting it.
 		constexpr const char* kWallBeingDemolished = "the wall is being demolished";
 
-		// StyleColor (engine config, float rgba) -> Foundation::Color (renderer rgba).
-		Foundation::Color toColor(StyleColor c) {
+		// StyleColor (engine config, float rgba) -> cedar::Color (renderer rgba).
+		cedar::Color toColor(StyleColor c) {
 			return {c.r, c.g, c.b, c.a};
 		}
 		// Same, but with the alpha replaced — for colors whose alpha comes from a
 		// progress ramp rather than the configured color's own alpha channel.
-		Foundation::Color toColor(StyleColor c, float alpha) {
+		cedar::Color toColor(StyleColor c, float alpha) {
 			return {c.r, c.g, c.b, alpha};
 		}
 
-		std::vector<Foundation::Vec2> dequantizeRing(const geometry::Ring& ring) {
-			std::vector<Foundation::Vec2> pts;
+		std::vector<cedar::Vec2> dequantizeRing(const geometry::Ring& ring) {
+			std::vector<cedar::Vec2> pts;
 			pts.reserve(ring.size());
 			for (const auto& v : ring) {
 				pts.push_back(geometry::dequantize(v));
@@ -67,13 +67,13 @@ namespace world_sim {
 		// A foundation entity's Position (world meters): the build, haul, and
 		// deconstruct goals all target it, so it must lie on the footprint, which the
 		// area centroid of a concave outline (a U's notch) does not.
-		Foundation::Vec2 sitePosition(const geometry::Ring& ring) {
+		cedar::Vec2 sitePosition(const geometry::Ring& ring) {
 			const geometry::Vec2d mm = geometry::interiorPoint(ring);
 			const double		  mmPerM = static_cast<double>(geometry::kMillimetersPerMeter);
 			return {static_cast<float>(mm.x / mmPerM), static_cast<float>(mm.y / mmPerM)};
 		}
 
-		geometry::Ring toRingMm(const std::vector<Foundation::Vec2>& pts) {
+		geometry::Ring toRingMm(const std::vector<cedar::Vec2>& pts) {
 			geometry::Ring ring;
 			ring.reserve(pts.size());
 			for (const auto& p : pts) {
@@ -109,16 +109,16 @@ namespace world_sim {
 		// Fill a screen-space polygon of any simple shape (concave included) through
 		// the renderer tessellator, the same triangulation the committed foundation
 		// cache and the rooms overlay use.
-		void fillPolygon(std::span<const Foundation::Vec2> screen, Foundation::Color color, const char* id, int zIndex) {
+		void fillPolygon(std::span<const cedar::Vec2> screen, cedar::Color color, const char* id, int zIndex) {
 			// Scratch mesh reused across calls (several per visible ring per frame);
 			// drawTriangles copies before returning.
-			static thread_local renderer::TessellatedMesh mesh;
-			renderer::Tessellator						  tessellator;
-			if (!tessellator.Tessellate(renderer::VectorPath{std::vector<Foundation::Vec2>(screen.begin(), screen.end()), true}, mesh) ||
+			static thread_local cedar::TessellatedMesh mesh;
+			cedar::Tessellator						  tessellator;
+			if (!tessellator.Tessellate(cedar::VectorPath{std::vector<cedar::Vec2>(screen.begin(), screen.end()), true}, mesh) ||
 				mesh.indices.size() < 3) {
 				return;
 			}
-			Renderer::Primitives::drawTriangles({
+			cedar::Primitives::drawTriangles({
 				.vertices = mesh.vertices.data(),
 				.indices = mesh.indices.data(),
 				.vertexCount = mesh.vertices.size(),
@@ -140,7 +140,7 @@ namespace world_sim {
 		// A refused Modify commit's reason: its text scale, its top-left off the snapped point,
 		// and its shadow's offset. The box the labels keep off covers the shadow too.
 		constexpr float			   kModifyReasonScale = 0.8F;
-		constexpr Foundation::Vec2 kModifyReasonOffset{14.0F, -22.0F};
+		constexpr cedar::Vec2 kModifyReasonOffset{14.0F, -22.0F};
 		constexpr float			   kModifyReasonShadowPx = 1.0F;
 
 		// Modify's target outline is drawn this much wider than a preview line, in the shape guide colour.
@@ -193,22 +193,22 @@ namespace world_sim {
 		return ecsWorld_ != nullptr ? ecs::PlayerVisibilitySystem::gate(*ecsWorld_) : nullptr;
 	}
 
-	bool DrawingSystem::pointSeen(Foundation::Vec2 p) const {
+	bool DrawingSystem::pointSeen(cedar::Vec2 p) const {
 		const ecs::PlayerVisibilitySystem* visibility = visibilityGate();
 		return visibility == nullptr || visibility->isSeen({p.x, p.y});
 	}
 
-	bool DrawingSystem::areaSeen(const std::vector<Foundation::Vec2>& pts) const {
+	bool DrawingSystem::areaSeen(const std::vector<cedar::Vec2>& pts) const {
 		const ecs::PlayerVisibilitySystem* visibility = visibilityGate();
-		return visibility == nullptr || visibility->covers(Foundation::toGlmVec2(pts));
+		return visibility == nullptr || visibility->covers(cedar::toGlmVec2(pts));
 	}
 
-	bool DrawingSystem::chainSeen(const std::vector<Foundation::Vec2>& pts) const {
+	bool DrawingSystem::chainSeen(const std::vector<cedar::Vec2>& pts) const {
 		const ecs::PlayerVisibilitySystem* visibility = visibilityGate();
 		if (visibility == nullptr) {
 			return true;
 		}
-		for (const Foundation::Vec2 point : pts) {
+		for (const cedar::Vec2 point : pts) {
 			if (!visibility->isSeen({point.x, point.y})) {
 				return false;
 			}
@@ -235,8 +235,8 @@ namespace world_sim {
 		if (start == nullptr || end == nullptr) {
 			return true;
 		}
-		const Foundation::Vec2 from = geometry::dequantize(start->pos);
-		const Foundation::Vec2 to = geometry::dequantize(end->pos);
+		const cedar::Vec2 from = geometry::dequantize(start->pos);
+		const cedar::Vec2 to = geometry::dequantize(end->pos);
 		const float			   length = std::hypot(to.x - from.x, to.y - from.y);
 		if (length < kChainSeenMinLengthMeters) {
 			return pointSeen(cursor_);
@@ -253,7 +253,7 @@ namespace world_sim {
 		return pointSeen(cursor_) ? std::string("not on buildable ground") : std::string("the area is unexplored");
 	}
 
-	bool DrawingSystem::pointOnBuildableGround(Foundation::Vec2 p) const {
+	bool DrawingSystem::pointOnBuildableGround(cedar::Vec2 p) const {
 		if (!pointSeen(p)) {
 			return false;
 		}
@@ -274,11 +274,11 @@ namespace world_sim {
 		return navigation_->isPointBuildableOnceCleared({p.x, p.y});
 	}
 
-	bool DrawingSystem::footprintBuildable(const std::vector<Foundation::Vec2>& pts) const {
-		return navigation_ == nullptr || navigation_->isAreaBuildableOnceCleared(Foundation::toGlmVec2(pts));
+	bool DrawingSystem::footprintBuildable(const std::vector<cedar::Vec2>& pts) const {
+		return navigation_ == nullptr || navigation_->isAreaBuildableOnceCleared(cedar::toGlmVec2(pts));
 	}
 
-	std::string DrawingSystem::placementRefusal(const std::vector<Foundation::Vec2>& footprint) const {
+	std::string DrawingSystem::placementRefusal(const std::vector<cedar::Vec2>& footprint) const {
 		// Placement gate (the SAME check the /api/dev verbs use): terrain only, a foundation's area or a
 		// wall chain's line, since what stands on the ground is cleared from the foundation before
 		// anything is built on it. One blocked part refuses the whole placement (commit nothing).
@@ -287,13 +287,13 @@ namespace world_sim {
 			return "the area is unexplored";
 		}
 		if (navigation_ != nullptr &&
-			!(wall ? navigation_->isLineBuildableOnceCleared(Foundation::toGlmVec2(footprint)) : footprintBuildable(footprint))) {
+			!(wall ? navigation_->isLineBuildableOnceCleared(cedar::toGlmVec2(footprint)) : footprintBuildable(footprint))) {
 			return "not on buildable ground";
 		}
 		return {};
 	}
 
-	bool DrawingSystem::requirePlaceable(const std::vector<Foundation::Vec2>& footprint, const char* what) {
+	bool DrawingSystem::requirePlaceable(const std::vector<cedar::Vec2>& footprint, const char* what) {
 		const std::string refusal = placementRefusal(footprint);
 		if (refusal.empty()) {
 			return true;
@@ -543,7 +543,7 @@ namespace world_sim {
 			if (!rectanglePress_) {
 				return true; // its press landed on the interface: the release does nothing
 			}
-			const Foundation::Vec2 press = *rectanglePress_;
+			const cedar::Vec2 press = *rectanglePress_;
 			const bool			   pressPlacedCorner = rectanglePressPlacedCorner_;
 			rectanglePress_.reset();
 			const float dragPx = std::hypot(screenX - press.x, screenY - press.y);
@@ -710,7 +710,7 @@ namespace world_sim {
 			return false;
 		}
 		handleMouseMove(screenX, screenY, viewportW, viewportH, freeform);
-		rectanglePress_ = Foundation::Vec2{screenX, screenY};
+		rectanglePress_ = cedar::Vec2{screenX, screenY};
 		rectanglePressPlacedCorner_ = false;
 		if (!points_.empty()) {
 			return true; // a corner is waiting: this press's release places the opposite one
@@ -733,11 +733,11 @@ namespace world_sim {
 		rectanglePressPlacedCorner_ = false;
 	}
 
-	void DrawingSystem::handleRectangleMove(Foundation::Vec2 world, bool freeform) {
+	void DrawingSystem::handleRectangleMove(cedar::Vec2 world, bool freeform) {
 		auto&			  registry = ConstructionRegistry::Get();
 		const SnapMemoKey key = snapMemoKey(world, freeform, nullptr);
 		if (!reuseSnapMemo(key)) {
-			const std::optional<Foundation::Vec2>	firstCorner = points_.empty() ? std::nullopt : std::optional(points_.front());
+			const std::optional<cedar::Vec2>	firstCorner = points_.empty() ? std::nullopt : std::optional(points_.front());
 			const construction::RectangleCornerSnap corner =
 				construction::snapRectangleCorner(constructionWorld_, snappingAtZoom(), key.aids, world, firstCorner, freeform);
 			snapMemoResult_ = construction::SnapResult{.point = corner.point};
@@ -778,7 +778,7 @@ namespace world_sim {
 	}
 
 	DrawingSystem::SnapMemoKey
-	DrawingSystem::snapMemoKey(Foundation::Vec2 cursorWorld, bool freeform, const assets::ThicknessPreset* preset) const {
+	DrawingSystem::snapMemoKey(cedar::Vec2 cursorWorld, bool freeform, const assets::ThicknessPreset* preset) const {
 		return SnapMemoKey{
 			.tool = activeTool_,
 			.cursorWorld = cursorWorld,
@@ -825,7 +825,7 @@ namespace world_sim {
 			.snap = lastSnap_,
 			.points = points_,
 			.cursor = cursor_,
-			.pointer = followingPointer_ ? std::optional<Foundation::Vec2>(pointerWorld_) : std::nullopt,
+			.pointer = followingPointer_ ? std::optional<cedar::Vec2>(pointerWorld_) : std::nullopt,
 			.freeform = snapMemoKey_.freeform,
 			.display = UserSettings::Get().drawing,
 			.style = style,
@@ -858,11 +858,11 @@ namespace world_sim {
 		return std::max(clearance, effectiveOriginCloseRadiusMeters());
 	}
 
-	bool DrawingSystem::nearStartVertex(Foundation::Vec2 p, float radiusMeters) const {
+	bool DrawingSystem::nearStartVertex(cedar::Vec2 p, float radiusMeters) const {
 		if (points_.empty()) {
 			return false;
 		}
-		const Foundation::Vec2 o = points_.front();
+		const cedar::Vec2 o = points_.front();
 		const float			   dx = p.x - o.x;
 		const float			   dy = p.y - o.y;
 		return (dx * dx + dy * dy) <= radiusMeters * radiusMeters;
@@ -879,7 +879,7 @@ namespace world_sim {
 		if (activeTool_ == ToolKind::Wall) {
 			// The click adds the closing point, then commits the chain: its ground first
 			// (commitWallChain's requirePlaceable), then each segment.
-			std::vector<Foundation::Vec2> chain = points_;
+			std::vector<cedar::Vec2> chain = points_;
 			chain.push_back(cursor_);
 			if (const std::string refusal = placementRefusal(chain); !refusal.empty()) {
 				return refusedClose("Can't build here", "wall: " + refusal);
@@ -914,7 +914,7 @@ namespace world_sim {
 			// the real one, so later segments are checked against the earlier ones too.
 			snapMemoClosedShape_ = CloseVerdict{};
 			if (const assets::ThicknessPreset* preset = activePreset()) {
-				std::vector<Foundation::Vec2> chain = points_;
+				std::vector<cedar::Vec2> chain = points_;
 				chain.push_back(cursor_);
 				construction::ConstructionWorld trial = constructionWorld_;
 				const WallChainCommit			attempt = commitWallSegments(trial, chain, *preset);
@@ -1067,7 +1067,7 @@ namespace world_sim {
 		clearRectangle();
 	}
 
-	const std::vector<Foundation::Vec2>& DrawingSystem::closingShape() const {
+	const std::vector<cedar::Vec2>& DrawingSystem::closingShape() const {
 		return activeTool_ == ToolKind::FoundationRectangle ? rectangleCorners_ : points_;
 	}
 
@@ -1086,7 +1086,7 @@ namespace world_sim {
 
 		auto entity = ecsWorld_->createEntity();
 
-		const Foundation::Vec2 site = sitePosition(foundation->ring);
+		const cedar::Vec2 site = sitePosition(foundation->ring);
 		ecsWorld_->addComponent<ecs::Position>(entity, ecs::Position{{site.x, site.y}});
 
 		ecsWorld_->addComponent<ecs::Structure>(entity, ecs::Structure{ecs::StructureKind::Foundation, id});
@@ -1155,7 +1155,7 @@ namespace world_sim {
 			*health = ecs::StructureHealth{sizing.maxHp, sizing.maxHp};
 		}
 		if (auto* position = ecsWorld_->getComponent<ecs::Position>(foundation->entity)) {
-			const Foundation::Vec2 site = sitePosition(foundation->ring);
+			const cedar::Vec2 site = sitePosition(foundation->ring);
 			position->value = {site.x, site.y};
 		}
 
@@ -1235,7 +1235,7 @@ namespace world_sim {
 		order.workDone = order.workTotal;
 
 		const ecs::EntityID	   entity = ecsWorld_->createEntity();
-		const Foundation::Vec2 site = sitePosition(removal->piece);
+		const cedar::Vec2 site = sitePosition(removal->piece);
 		ecsWorld_->addComponent<ecs::Position>(entity, ecs::Position{{site.x, site.y}});
 		ecsWorld_->addComponent<ecs::Structure>(entity, ecs::Structure{ecs::StructureKind::FloorRemoval, removalId});
 		ecsWorld_->addComponent<ecs::StructureBlueprint>(entity, std::move(order));
@@ -1289,7 +1289,7 @@ namespace world_sim {
 				*health = ecs::StructureHealth{sizing.maxHp * share, sizing.maxHp};
 			}
 			if (auto* position = ecsWorld_->getComponent<ecs::Position>(target->entity)) {
-				const Foundation::Vec2 site = sitePosition(target->ring);
+				const cedar::Vec2 site = sitePosition(target->ring);
 				position->value = {site.x, site.y};
 			}
 		}
@@ -1513,7 +1513,7 @@ namespace world_sim {
 	}
 
 	DrawingSystem::FoundationModifyOutcome
-	DrawingSystem::applyModify(ec::FoundationId target, const std::vector<Foundation::Vec2>& chain, bool subtract) {
+	DrawingSystem::applyModify(ec::FoundationId target, const std::vector<cedar::Vec2>& chain, bool subtract) {
 		// The two ends land on the target as the tool lands them, once, and the chain is judged in millimetres.
 		geometry::Ring chainMm = toRingMm(chain);
 		if (!chainMm.empty()) {
@@ -1527,7 +1527,7 @@ namespace world_sim {
 
 	DrawingSystem::FoundationModifyOutcome DrawingSystem::applyValidatedModify(
 		construction::FoundationId					target,
-		const std::vector<Foundation::Vec2>&		chain,
+		const std::vector<cedar::Vec2>&		chain,
 		const construction::FoundationModifyResult& result
 	) {
 		FoundationModifyOutcome outcome;
@@ -1635,7 +1635,7 @@ namespace world_sim {
 				targetHp->maxHp += extensionHp->maxHp;
 			}
 			if (auto* position = ecsWorld_->getComponent<ecs::Position>(targetEntity)) {
-				const Foundation::Vec2 site = sitePosition(constructionWorld_.get(targetId)->ring);
+				const cedar::Vec2 site = sitePosition(constructionWorld_.get(targetId)->ring);
 				position->value = {site.x, site.y};
 			}
 		}
@@ -1651,7 +1651,7 @@ namespace world_sim {
 	}
 
 	std::optional<geometry::Vec2i64>
-	DrawingSystem::landOnTarget(construction::FoundationId target, Foundation::Vec2 point, const assets::SnappingConfig& snapping) const {
+	DrawingSystem::landOnTarget(construction::FoundationId target, cedar::Vec2 point, const assets::SnappingConfig& snapping) const {
 		const auto* foundation = constructionWorld_.get(target);
 		if (foundation == nullptr) {
 			return std::nullopt;
@@ -1717,7 +1717,7 @@ namespace world_sim {
 			return construction::validationReason(result.validation.code);
 		}
 		if (!result.subtract) {
-			const std::vector<Foundation::Vec2> piece = dequantizeRing(result.piece);
+			const std::vector<cedar::Vec2> piece = dequantizeRing(result.piece);
 			if (!areaSeen(piece)) {
 				return "the area is unexplored";
 			}
@@ -1736,7 +1736,7 @@ namespace world_sim {
 			return;
 		}
 		// The verdict passed modifyPreview_, the chain's validation from this click's move.
-		std::vector<Foundation::Vec2> chain = points_;
+		std::vector<cedar::Vec2> chain = points_;
 		chain.push_back(cursor_);
 		const FoundationModifyOutcome outcome = applyValidatedModify(modifyTarget_, chain, modifyPreview_);
 		if (!outcome.ok) {
@@ -1786,21 +1786,21 @@ namespace world_sim {
 	}
 
 	bool DrawingSystem::wallMeetsItems(
-		const construction::ConstructionWorld& world, const std::vector<Foundation::Vec2>& chain, const assets::ThicknessPreset& preset
+		const construction::ConstructionWorld& world, const std::vector<cedar::Vec2>& chain, const assets::ThicknessPreset& preset
 	) const {
 		const ecs::PlacedItemIndex* items = placedItems();
 		if (items == nullptr) {
 			return false;
 		}
 		return construction::wallMeetsItems(
-			*items, construction::drawnWallOutline(world, Foundation::toGlmVec2(chain), preset.halfThicknessMm)
+			*items, construction::drawnWallOutline(world, cedar::toGlmVec2(chain), preset.halfThicknessMm)
 		);
 	}
 
 	bool DrawingSystem::spanSplitsDemolishingWall(
 		const construction::ConstructionWorld& world,
-		Foundation::Vec2					   start,
-		Foundation::Vec2					   end
+		cedar::Vec2					   start,
+		cedar::Vec2					   end
 	) const {
 		if (ecsWorld_ == nullptr) {
 			return false;
@@ -1818,7 +1818,7 @@ namespace world_sim {
 		return false;
 	}
 
-	void DrawingSystem::handleWallMove(Foundation::Vec2 world, bool freeform) {
+	void DrawingSystem::handleWallMove(cedar::Vec2 world, bool freeform) {
 		auto& registry = ConstructionRegistry::Get();
 
 		// The snap insets foundation-edge/corner hits by the wall's half-thickness for
@@ -1860,7 +1860,7 @@ namespace world_sim {
 			// world, so a segment drawn green is one the end of the chain builds.
 			snapMemoWallCommitRefusal_.clear();
 			if (preset != nullptr && snapMemoValidation_.ok() && !points_.empty()) {
-				std::vector<Foundation::Vec2> chain = points_;
+				std::vector<cedar::Vec2> chain = points_;
 				chain.push_back(snapMemoResult_.point);
 				ec::ConstructionWorld trial = constructionWorld_;
 				snapMemoWallCommitRefusal_ = commitWallSegments(trial, chain, *preset).lastRefusal;
@@ -1872,7 +1872,7 @@ namespace world_sim {
 		wallCommitRefusal_ = snapMemoWallCommitRefusal_;
 		// Placed items move without the snap's inputs moving, so this is read on every move, outside the memo.
 		if (preset != nullptr && lastValidation_.ok() && !points_.empty()) {
-			std::vector<Foundation::Vec2> chain = points_;
+			std::vector<cedar::Vec2> chain = points_;
 			chain.push_back(cursor_);
 			if (wallMeetsItems(constructionWorld_, chain, *preset)) {
 				lastValidation_ = {.code = construction::ValidationCode::MeetsPlacedItem, .vertexIndex = points_.size()};
@@ -1894,7 +1894,7 @@ namespace world_sim {
 		pendingClose_ = willClose_ ? closeVerdict() : CloseVerdict{};
 	}
 
-	bool DrawingSystem::handleWallClick(Foundation::Vec2 world, bool freeform, bool ctrl) {
+	bool DrawingSystem::handleWallClick(cedar::Vec2 world, bool freeform, bool ctrl) {
 		const auto* preset = activePreset();
 		if (preset == nullptr) {
 			if (callbacks_.onToast) {
@@ -2027,7 +2027,7 @@ namespace world_sim {
 
 	DrawingSystem::WallChainCommit DrawingSystem::commitWallSegments(
 		construction::ConstructionWorld&	 into,
-		const std::vector<Foundation::Vec2>& chain,
+		const std::vector<cedar::Vec2>& chain,
 		const assets::ThicknessPreset&		 preset
 	) const {
 		// The validator reads `into`, so each pair is checked against the ones committed before it.
@@ -2047,8 +2047,8 @@ namespace world_sim {
 		// chain is one owner (D12). A trial on a copy reads the same value the real commit will.
 		const std::uint64_t placementOrder = into.version();
 		for (; pair + 1 < chain.size(); ++pair) {
-			const Foundation::Vec2 start = chain[pair];
-			const Foundation::Vec2 end = chain[pair + 1];
+			const cedar::Vec2 start = chain[pair];
+			const cedar::Vec2 end = chain[pair + 1];
 
 			// Reject-don't-repair: skip the bad segment, keep the rest.
 			if (const construction::ValidationResult check = validator.validateWallSegment(start, end, preset, wallHost_); !check.ok()) {
@@ -2079,7 +2079,7 @@ namespace world_sim {
 	}
 
 	DrawingSystem::DevWallCommit DrawingSystem::devCommitWalls(
-		const std::vector<Foundation::Vec2>& pts,
+		const std::vector<cedar::Vec2>& pts,
 		const std::string&					 material,
 		const std::string&					 thicknessPreset,
 		ec::FoundationId					 host,
@@ -2147,7 +2147,7 @@ namespace world_sim {
 		return outcome;
 	}
 
-	bool DrawingSystem::tryEdgeFill(Foundation::Vec2 world) {
+	bool DrawingSystem::tryEdgeFill(cedar::Vec2 world) {
 		const auto* preset = activePreset();
 		if (preset == nullptr) {
 			return false;
@@ -2175,8 +2175,8 @@ namespace world_sim {
 		double			  bestDistSq = std::numeric_limits<double>::max();
 		std::size_t		  bestEdge = 0;
 		for (std::size_t i = 0; i < n; ++i) {
-			const Foundation::Vec2 a = geometry::dequantize(ring[i]);
-			const Foundation::Vec2 b = geometry::dequantize(ring[(i + 1) % n]);
+			const cedar::Vec2 a = geometry::dequantize(ring[i]);
+			const cedar::Vec2 b = geometry::dequantize(ring[(i + 1) % n]);
 			const double		   ex = b.x - a.x;
 			const double		   ey = b.y - a.y;
 			const double		   lenSq = ex * ex + ey * ey;
@@ -2197,8 +2197,8 @@ namespace world_sim {
 		// Outer-face-flush: the wall spans the two mitered inset corners, not the raw
 		// foundation corners, so its full thickness sits on the foundation (design
 		// "Alignment"). Adjacent edge fills share each corner exactly, joining cleanly.
-		const Foundation::Vec2 bestA = geometry::dequantize(ec::outerFaceFlushCorner(ring, bestEdge, preset->halfThicknessMm));
-		const Foundation::Vec2 bestB = geometry::dequantize(ec::outerFaceFlushCorner(ring, (bestEdge + 1) % n, preset->halfThicknessMm));
+		const cedar::Vec2 bestA = geometry::dequantize(ec::outerFaceFlushCorner(ring, bestEdge, preset->halfThicknessMm));
+		const cedar::Vec2 bestB = geometry::dequantize(ec::outerFaceFlushCorner(ring, (bestEdge + 1) % n, preset->halfThicknessMm));
 
 		// Edge fill bypasses the chain-commit gate, so apply the same whole-centerline nav
 		// check here: the inset corners must lie on buildable ground (one shared predicate).
@@ -2265,8 +2265,8 @@ namespace world_sim {
 
 		// Geometry from THIS segment's own endpoints, so a sub-segment of a split
 		// span is priced by its real length, not the whole drawn span.
-		const Foundation::Vec2 a = geometry::dequantize(vert0->pos);
-		const Foundation::Vec2 b = geometry::dequantize(vert1->pos);
+		const cedar::Vec2 a = geometry::dequantize(vert0->pos);
+		const cedar::Vec2 b = geometry::dequantize(vert1->pos);
 		const double		   dx = static_cast<double>(b.x) - a.x;
 		const double		   dy = static_cast<double>(b.y) - a.y;
 		const float			   lengthMeters = static_cast<float>(std::sqrt(dx * dx + dy * dy));
@@ -2295,7 +2295,7 @@ namespace world_sim {
 
 		// Position at the segment midpoint (world meters); the build site / haul
 		// destination centers on the wall.
-		const Foundation::Vec2 mid{(a.x + b.x) * 0.5F, (a.y + b.y) * 0.5F};
+		const cedar::Vec2 mid{(a.x + b.x) * 0.5F, (a.y + b.y) * 0.5F};
 		ecsWorld_->addComponent<ecs::Position>(entity, ecs::Position{{mid.x, mid.y}});
 
 		ecsWorld_->addComponent<ecs::Structure>(entity, ecs::Structure{ecs::StructureKind::Wall, segmentId});
@@ -2497,7 +2497,7 @@ namespace world_sim {
 		return blueprint != nullptr && blueprint->demolishing;
 	}
 
-	void DrawingSystem::handleOpeningMove(Foundation::Vec2 world) {
+	void DrawingSystem::handleOpeningMove(cedar::Vec2 world) {
 		const auto* type = activeOpeningType();
 		if (type == nullptr) {
 			openingSnap_ = {};
@@ -2520,7 +2520,7 @@ namespace world_sim {
 		}
 	}
 
-	bool DrawingSystem::handleOpeningClick(Foundation::Vec2 world) {
+	bool DrawingSystem::handleOpeningClick(cedar::Vec2 world) {
 		const auto* type = activeOpeningType();
 		if (type == nullptr) {
 			if (callbacks_.onToast) {
@@ -2624,10 +2624,10 @@ namespace world_sim {
 
 		// Centerline world point at parameter t (lerp v0 -> v1, dequantized). This is
 		// the opening's gameplay position (haul destination / build site).
-		const Foundation::Vec2 a = geometry::dequantize(vert0->pos);
-		const Foundation::Vec2 b = geometry::dequantize(vert1->pos);
+		const cedar::Vec2 a = geometry::dequantize(vert0->pos);
+		const cedar::Vec2 b = geometry::dequantize(vert1->pos);
 		const float			   t = opening->t;
-		const Foundation::Vec2 center{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
+		const cedar::Vec2 center{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
 
 		auto entity = ecsWorld_->createEntity();
 		ecsWorld_->addComponent<ecs::Position>(entity, ecs::Position{{center.x, center.y}});
@@ -2713,7 +2713,7 @@ namespace world_sim {
 			s.thicknessPreset = activeThicknessPreset_;
 
 			// Length of the committed chain so far, plus the live rubber-band segment.
-			auto dist = [](Foundation::Vec2 a, Foundation::Vec2 b) -> float {
+			auto dist = [](cedar::Vec2 a, cedar::Vec2 b) -> float {
 				const double dx = static_cast<double>(b.x) - a.x;
 				const double dy = static_cast<double>(b.y) - a.y;
 				return static_cast<float>(std::sqrt(dx * dx + dy * dy));
@@ -2850,7 +2850,7 @@ namespace world_sim {
 		// Cull to the viewport. The margin covers outline widths and the band
 		// half-thickness so edge geometry doesn't pop at the screen border.
 		constexpr float	 kCullMarginMeters = 2.0F;
-		Foundation::Rect visibleWorld = camera_->getVisibleRect(viewportW, viewportH, kPixelsPerMeter);
+		cedar::Rect visibleWorld = camera_->getVisibleRect(viewportW, viewportH, kPixelsPerMeter);
 		visibleWorld.x -= kCullMarginMeters;
 		visibleWorld.y -= kCullMarginMeters;
 		visibleWorld.width += 2.0F * kCullMarginMeters;
@@ -2858,7 +2858,7 @@ namespace world_sim {
 
 		const auto& fs = ConstructionRegistry::Get().rendering().foundation;
 
-		auto toScreen = [&](Foundation::Vec2 w) -> Foundation::Vec2 {
+		auto toScreen = [&](cedar::Vec2 w) -> cedar::Vec2 {
 			return camera_->worldToScreen(w.x, w.y, viewportW, viewportH, kPixelsPerMeter);
 		};
 
@@ -2869,8 +2869,8 @@ namespace world_sim {
 		// brightness firms up as the structure approaches Built. A proportional opacity
 		// ramp is the slice's progress viz; the baked element-emitter index-prefix (a
 		// deterministic per-element reveal) is the later optimization noted in D8.
-		std::vector<Foundation::Vec2> screen;
-		std::vector<Foundation::Vec2> fill;
+		std::vector<cedar::Vec2> screen;
+		std::vector<cedar::Vec2> fill;
 		for (const auto& g : committedCache_.foundations()) {
 			if (!g.aabb.intersects(visibleWorld)) {
 				continue;
@@ -2889,7 +2889,7 @@ namespace world_sim {
 			}
 
 			// Layer 1: faint blueprint base (always present, reads as the planned footprint).
-			Renderer::Primitives::drawTriangles({
+			cedar::Primitives::drawTriangles({
 				.vertices = fill.data(),
 				.indices = g.fillIndices.data(),
 				.vertexCount = fill.size(),
@@ -2904,7 +2904,7 @@ namespace world_sim {
 			if (progress > 0.0F) {
 				const float fillAlpha =
 					g.built ? fs.progressAlphaMax : (fs.progressAlphaMin + (fs.progressAlphaMax - fs.progressAlphaMin) * progress);
-				Renderer::Primitives::drawTriangles({
+				cedar::Primitives::drawTriangles({
 					.vertices = fill.data(),
 					.indices = g.fillIndices.data(),
 					.vertexCount = fill.size(),
@@ -2918,9 +2918,9 @@ namespace world_sim {
 			// Layer 3: outline. A Built foundation wears a darker shade of its own
 			// material; a blueprint keeps the cool outline, firming up toward Built.
 			const float				outlineAlpha = fs.outlineAlphaMin + (fs.outlineAlphaMax - fs.outlineAlphaMin) * progress;
-			const Foundation::Color outline = g.built ? worldview::darken(g.matColor, fs.builtEdgeDarken) : toColor(fs.outlineColor, outlineAlpha);
+			const cedar::Color outline = g.built ? worldview::darken(g.matColor, fs.builtEdgeDarken) : toColor(fs.outlineColor, outlineAlpha);
 			for (std::size_t i = 0; i < screen.size(); ++i) {
-				Renderer::Primitives::drawLine({
+				cedar::Primitives::drawLine({
 					.start = screen[i],
 					.end = screen[(i + 1) % screen.size()],
 					.style = {.color = outline, .width = g.built ? fs.outlineWidthBuilt : fs.outlineWidthBlueprint},
@@ -2932,8 +2932,8 @@ namespace world_sim {
 
 		// A part a pending removal is taking off: the cut's look over the floor it still is.
 		const auto&				removalStyle = ConstructionRegistry::Get().rendering().preview;
-		const Foundation::Color removalFill = toColor(removalStyle.subtractColor, removalStyle.removalFillAlpha);
-		const Foundation::Color removalEdge = toColor(removalStyle.subtractColor);
+		const cedar::Color removalFill = toColor(removalStyle.subtractColor, removalStyle.removalFillAlpha);
+		const cedar::Color removalEdge = toColor(removalStyle.subtractColor);
 		for (const auto& part : committedCache_.removals()) {
 			if (!part.aabb.intersects(visibleWorld)) {
 				continue;
@@ -2942,7 +2942,7 @@ namespace world_sim {
 			for (const auto& vertex : part.fillVertices) {
 				fill.push_back(toScreen(vertex));
 			}
-			Renderer::Primitives::drawTriangles({
+			cedar::Primitives::drawTriangles({
 				.vertices = fill.data(),
 				.indices = part.fillIndices.data(),
 				.vertexCount = fill.size(),
@@ -2952,7 +2952,7 @@ namespace world_sim {
 				.key = 53,
 			});
 			for (std::size_t i = 0; i < part.ring.size(); ++i) {
-				Renderer::Primitives::drawLine({
+				cedar::Primitives::drawLine({
 					.start = toScreen(part.ring[i]),
 					.end = toScreen(part.ring[(i + 1) % part.ring.size()]),
 					.style = {.color = removalEdge, .width = removalStyle.lineWidth},
@@ -2977,7 +2977,7 @@ namespace world_sim {
 
 		const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
 
-		auto toScreen = [&](Foundation::Vec2 world) -> Foundation::Vec2 {
+		auto toScreen = [&](cedar::Vec2 world) -> cedar::Vec2 {
 			return camera_->worldToScreen(world.x, world.y, viewportWidth, viewportHeight, kPixelsPerMeter);
 		};
 
@@ -3008,13 +3008,13 @@ namespace world_sim {
 		// commits (the halo draws only then); otherwise whether the point may be placed. A cut
 		// draws in the subtract colour.
 		const bool				valid = previewVerdict().valid;
-		const Foundation::Color okColor = validColor_;	  // green
-		const Foundation::Color badColor = invalidColor_; // red
-		const Foundation::Color drawnColor =
+		const cedar::Color okColor = validColor_;	  // green
+		const cedar::Color badColor = invalidColor_; // red
+		const cedar::Color drawnColor =
 			toColor(modifying && modifySubtracting() ? previewStyle.subtractColor : previewStyle.drawingColor);
-		const Foundation::Color lineColor = valid ? drawnColor : badColor;
+		const cedar::Color lineColor = valid ? drawnColor : badColor;
 
-		std::vector<Foundation::Vec2> screen;
+		std::vector<cedar::Vec2> screen;
 		screen.reserve(points_.size());
 		for (const auto& point : points_) {
 			screen.push_back(toScreen(point));
@@ -3022,14 +3022,14 @@ namespace world_sim {
 
 		// Faint fill once >= 3 points (the implied closed polygon). Modify's chain is open.
 		if (!modifying && points_.size() >= 3) {
-			const Foundation::Color fillColor = valid ? Foundation::Color{okColor.r, okColor.g, okColor.b, previewStyle.fillPreviewAlpha}
-													  : Foundation::Color{badColor.r, badColor.g, badColor.b, previewStyle.fillPreviewAlpha};
+			const cedar::Color fillColor = valid ? cedar::Color{okColor.r, okColor.g, okColor.b, previewStyle.fillPreviewAlpha}
+													  : cedar::Color{badColor.r, badColor.g, badColor.b, previewStyle.fillPreviewAlpha};
 			fillPolygon(screen, fillColor, "drawing_fill_preview", 900);
 		}
 
 		// Committed edges between placed points.
 		for (std::size_t i = 0; i + 1 < screen.size(); ++i) {
-			Renderer::Primitives::drawLine({
+			cedar::Primitives::drawLine({
 				.start = screen[i],
 				.end = screen[i + 1],
 				.style = {.color = drawnColor, .width = previewStyle.lineWidth},
@@ -3042,7 +3042,7 @@ namespace world_sim {
 		// point, then the snap feedback, whose keys (904 up) put it over the edges, the band, and the
 		// vertex dots.
 		if (pointerPreview().snapFeedback && !points_.empty()) {
-			Renderer::Primitives::drawLine({
+			cedar::Primitives::drawLine({
 				.start = screen.back(),
 				.end = toScreen(cursor_),
 				.style = {.color = lineColor, .width = previewStyle.lineWidth},
@@ -3054,7 +3054,7 @@ namespace world_sim {
 
 		// Vertex dots.
 		for (const auto& vertex : screen) {
-			Renderer::Primitives::drawCircle({
+			cedar::Primitives::drawCircle({
 				.center = vertex,
 				.radius = previewStyle.vertexRadiusPx,
 				.style = {.fill = okColor},
@@ -3072,7 +3072,7 @@ namespace world_sim {
 		// snapped point refused as too close, proposes nothing, so nothing is offending.
 		if (!lastValidation_.ok() && !willClose_ && clickVerdict().proposed && !screen.empty()) {
 			const std::size_t offending = std::min(lastValidation_.vertexIndex, screen.size() - 1);
-			Renderer::Primitives::drawCircle({
+			cedar::Primitives::drawCircle({
 				.center = screen[offending],
 				.radius = previewStyle.invalidVertexRadiusPx,
 				.style = {.fill = {badColor.r, badColor.g, badColor.b, 0.5F}},
@@ -3084,7 +3084,7 @@ namespace world_sim {
 
 	void DrawingSystem::renderRectanglePreview(int viewportWidth, int viewportHeight, float uiScale) {
 		const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
-		const auto	toScreen = [&](Foundation::Vec2 world) -> Foundation::Vec2 {
+		const auto	toScreen = [&](cedar::Vec2 world) -> cedar::Vec2 {
 			 return camera_->worldToScreen(world.x, world.y, viewportWidth, viewportHeight, kPixelsPerMeter);
 		};
 
@@ -3093,7 +3093,7 @@ namespace world_sim {
 		// later at the same key, go over it.
 		const std::int32_t rectangleKey = feedbackLayerKey(ToolKind::FoundationRectangle, FeedbackLayer::Marker);
 		if (!points_.empty()) {
-			Renderer::Primitives::drawCircle({
+			cedar::Primitives::drawCircle({
 				.center = toScreen(points_.front()),
 				.radius = previewStyle.vertexRadiusPx,
 				.style = {.fill = validColor_},
@@ -3102,16 +3102,16 @@ namespace world_sim {
 			});
 		}
 		// The fill and outline read what the release would do, as the freeform band does.
-		const Foundation::Color lineColor = previewVerdict().valid ? validColor_ : invalidColor_;
+		const cedar::Color lineColor = previewVerdict().valid ? validColor_ : invalidColor_;
 		if (!rectangleCorners_.empty()) {
-			std::vector<Foundation::Vec2> screen;
+			std::vector<cedar::Vec2> screen;
 			screen.reserve(rectangleCorners_.size());
-			for (const Foundation::Vec2 corner : rectangleCorners_) {
+			for (const cedar::Vec2 corner : rectangleCorners_) {
 				screen.push_back(toScreen(corner));
 			}
 			fillPolygon(screen, {lineColor.r, lineColor.g, lineColor.b, previewStyle.fillPreviewAlpha}, "drawing_fill_preview", rectangleKey);
 			for (std::size_t index = 0; index < screen.size(); ++index) {
-				Renderer::Primitives::drawLine({
+				cedar::Primitives::drawLine({
 					.start = screen[index],
 					.end = screen[(index + 1) % screen.size()],
 					.style = {.color = lineColor, .width = previewStyle.lineWidth},
@@ -3134,9 +3134,9 @@ namespace world_sim {
 
 		// Filled polygon plus an outline via Primitives. Screen-space points.
 		void fillRing(
-			std::span<const Foundation::Vec2> screen,
-			Foundation::Color				  fill,
-			Foundation::Color				  outline,
+			std::span<const cedar::Vec2> screen,
+			cedar::Color				  fill,
+			cedar::Color				  outline,
 			float							  outlineWidth,
 			const char*						  fillId,
 			const char*						  edgeId,
@@ -3149,7 +3149,7 @@ namespace world_sim {
 			}
 			fillPolygon(screen, fill, fillId, zFill);
 			for (std::size_t i = 0; i < n; ++i) {
-				Renderer::Primitives::drawLine({
+				cedar::Primitives::drawLine({
 					.start = screen[i],
 					.end = screen[(i + 1) % n],
 					.style = {.color = outline, .width = outlineWidth},
@@ -3161,17 +3161,17 @@ namespace world_sim {
 
 	} // namespace
 
-	void DrawingSystem::renderCommittedWalls(const Foundation::Rect& visibleWorld, int viewportW, int viewportH) {
+	void DrawingSystem::renderCommittedWalls(const cedar::Rect& visibleWorld, int viewportW, int viewportH) {
 		const auto& ws = ConstructionRegistry::Get().rendering().wall;
 
-		auto toScreen = [&](Foundation::Vec2 w) -> Foundation::Vec2 {
+		auto toScreen = [&](cedar::Vec2 w) -> cedar::Vec2 {
 			return camera_->worldToScreen(w.x, w.y, viewportW, viewportH, kPixelsPerMeter);
 		};
 
 		// Reject-don't-repair: resolveWallBands refused these graphs at rebuild time;
 		// bare centerlines still show the walls exist, never garbage bands.
 		for (const auto& line : committedCache_.fallbackCenterlines()) {
-			Renderer::Primitives::drawLine({
+			cedar::Primitives::drawLine({
 				.start = toScreen(line[0]),
 				.end = toScreen(line[1]),
 				.style = {.color = toColor(ws.outlineColor, 0.8F), .width = ws.outlineWidthBuilt},
@@ -3182,21 +3182,21 @@ namespace world_sim {
 
 		// Unbuilt walls, flat (walls-with-height 7.6), over the foundations at 50-52: the blueprint base, the material
 		// at its progress alpha, and the cool outline firming up with progress, seams included.
-		std::vector<Foundation::Vec2> fill;
+		std::vector<cedar::Vec2> fill;
 		for (const FlatWallGeom& wall : committedCache_.flatWalls()) {
 			if (!wall.aabb.intersects(visibleWorld)) {
 				continue;
 			}
 			const float progress = blueprintProgress(false, wall.entity);
 			const float fillAlpha = ws.progressAlphaMin + (ws.progressAlphaMax - ws.progressAlphaMin) * progress;
-			const Foundation::Color outline = toColor(ws.outlineColor, ws.outlineAlphaMin + (ws.outlineAlphaMax - ws.outlineAlphaMin) * progress);
+			const cedar::Color outline = toColor(ws.outlineColor, ws.outlineAlphaMin + (ws.outlineAlphaMax - ws.outlineAlphaMin) * progress);
 
 			if (!wall.fillIndices.empty()) {
 				fill.clear();
-				for (const Foundation::Vec2& vertex : wall.fillVertices) {
+				for (const cedar::Vec2& vertex : wall.fillVertices) {
 					fill.push_back(toScreen(vertex));
 				}
-				Renderer::Primitives::drawTriangles({
+				cedar::Primitives::drawTriangles({
 					.vertices = fill.data(),
 					.indices = wall.fillIndices.data(),
 					.vertexCount = fill.size(),
@@ -3205,7 +3205,7 @@ namespace world_sim {
 					.id = "committed_wall_base",
 					.key = 60,
 				});
-				Renderer::Primitives::drawTriangles({
+				cedar::Primitives::drawTriangles({
 					.vertices = fill.data(),
 					.indices = wall.fillIndices.data(),
 					.vertexCount = fill.size(),
@@ -3216,7 +3216,7 @@ namespace world_sim {
 				});
 			}
 			for (const auto& edge : wall.outline) {
-				Renderer::Primitives::drawLine({
+				cedar::Primitives::drawLine({
 					.start = toScreen(edge[0]),
 					.end = toScreen(edge[1]),
 					.style = {.color = outline, .width = ws.outlineWidthBlueprint},
@@ -3232,16 +3232,16 @@ namespace world_sim {
 		// An opening's plan drawing, built in world metres and projected to the screen as foundations' are.
 		template <typename ToScreen>
 		void drawOpeningPlan(const worldview::OpeningPlanArgs& args, const ToScreen& toScreen, const char* id) {
-			static thread_local renderer::TessellatedMesh mesh;
+			static thread_local cedar::TessellatedMesh mesh;
 			mesh.clear();
 			worldview::appendOpeningPlan(args, mesh);
 			if (mesh.indices.empty()) {
 				return;
 			}
-			for (Foundation::Vec2& vertex : mesh.vertices) {
+			for (cedar::Vec2& vertex : mesh.vertices) {
 				vertex = toScreen(vertex);
 			}
-			Renderer::Primitives::drawTriangles({
+			cedar::Primitives::drawTriangles({
 				.vertices = mesh.vertices.data(),
 				.indices = mesh.indices.data(),
 				.vertexCount = mesh.vertices.size(),
@@ -3254,10 +3254,10 @@ namespace world_sim {
 
 	} // namespace
 
-	void DrawingSystem::renderCommittedOpenings(const Foundation::Rect& visibleWorld, int viewportW, int viewportH) {
+	void DrawingSystem::renderCommittedOpenings(const cedar::Rect& visibleWorld, int viewportW, int viewportH) {
 		const auto& os = ConstructionRegistry::Get().rendering().opening;
 
-		auto toScreen = [&](Foundation::Vec2 w) -> Foundation::Vec2 {
+		auto toScreen = [&](cedar::Vec2 w) -> cedar::Vec2 {
 			return camera_->worldToScreen(w.x, w.y, viewportW, viewportH, kPixelsPerMeter);
 		};
 		const float pixelsPerMeter = camera_->worldDistanceToScreen(1.0F, kPixelsPerMeter);
@@ -3295,7 +3295,7 @@ namespace world_sim {
 			return; // no wall in range: show nothing
 		}
 
-		auto toScreen = [&](Foundation::Vec2 w) -> Foundation::Vec2 {
+		auto toScreen = [&](cedar::Vec2 w) -> cedar::Vec2 {
 			return camera_->worldToScreen(w.x, w.y, viewportW, viewportH, kPixelsPerMeter);
 		};
 
@@ -3306,7 +3306,7 @@ namespace world_sim {
 		ghost.t = openingSnap_.t;
 		ghost.type = type->name;
 		ghost.material = type->material;
-		const std::vector<Foundation::Vec2> footprint = dequantizeRing(openingFootprint(constructionWorld_, ghost));
+		const std::vector<cedar::Vec2> footprint = dequantizeRing(openingFootprint(constructionWorld_, ghost));
 
 		// The committed opening's shape in the green or red validity tint in place of the
 		// material colour, translucent so it reads as a preview over the wall and ground.
@@ -3338,10 +3338,10 @@ namespace world_sim {
 		if (text.empty()) {
 			return std::nullopt;
 		}
-		const Foundation::Vec2 position = camera_->worldToScreen(cursor_.x, cursor_.y, viewportWidth, viewportHeight, kPixelsPerMeter) +
-										  Foundation::Vec2{kModifyReasonOffset.x * uiScale, kModifyReasonOffset.y * uiScale};
+		const cedar::Vec2 position = camera_->worldToScreen(cursor_.x, cursor_.y, viewportWidth, viewportHeight, kPixelsPerMeter) +
+										  cedar::Vec2{kModifyReasonOffset.x * uiScale, kModifyReasonOffset.y * uiScale};
 		const float			   textScale = kModifyReasonScale * uiScale;
-		const Foundation::Vec2 size = measure(text, textScale * kRendererFontBaseSizePx, FeedbackTextWeight::Regular);
+		const cedar::Vec2 size = measure(text, textScale * kRendererFontBaseSizePx, FeedbackTextWeight::Regular);
 		return ModifyReason{
 			.text = std::move(text),
 			.position = position,
@@ -3352,12 +3352,12 @@ namespace world_sim {
 
 	void DrawingSystem::renderModifyPreview(int viewportWidth, int viewportHeight, float uiScale) {
 		const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
-		auto		toScreen = [&](Foundation::Vec2 world) -> Foundation::Vec2 {
+		auto		toScreen = [&](cedar::Vec2 world) -> cedar::Vec2 {
 			   return camera_->worldToScreen(world.x, world.y, viewportWidth, viewportHeight, kPixelsPerMeter);
 		};
-		const auto drawRing = [&](const geometry::Ring& ring, Foundation::Color color, float width, const char* id, int key) {
+		const auto drawRing = [&](const geometry::Ring& ring, cedar::Color color, float width, const char* id, int key) {
 			for (std::size_t i = 0; i < ring.size(); ++i) {
-				Renderer::Primitives::drawLine({
+				cedar::Primitives::drawLine({
 					.start = toScreen(geometry::dequantize(ring[i])),
 					.end = toScreen(geometry::dequantize(ring[(i + 1) % ring.size()])),
 					.style = {.color = color, .width = width},
@@ -3384,10 +3384,10 @@ namespace world_sim {
 		// blueprint blue, a cut in the subtract colour, a refused commit red.
 		if (pointerPreview().trialOutline) {
 			const StyleColor		mode = modifyPreview_.subtract ? previewStyle.subtractColor : previewStyle.drawingColor;
-			const Foundation::Color color = previewVerdict().trialOutlineValid ? toColor(mode) : invalidColor_;
+			const cedar::Color color = previewVerdict().trialOutlineValid ? toColor(mode) : invalidColor_;
 			// The piece added or cut is the closed polygon the chain makes with the outline, and takes
 			// Freeform's faint fill.
-			std::vector<Foundation::Vec2> piece;
+			std::vector<cedar::Vec2> piece;
 			piece.reserve(modifyPreview_.piece.size());
 			for (const geometry::Vec2i64& corner : modifyPreview_.piece) {
 				piece.push_back(toScreen(geometry::dequantize(corner)));
@@ -3397,13 +3397,13 @@ namespace world_sim {
 		}
 
 		if (const std::optional<ModifyReason> reason = modifyReason(viewportWidth, viewportHeight, uiScale, measureFeedbackText)) {
-			Renderer::Primitives::drawText({
+			cedar::Primitives::drawText({
 				.text = reason->text,
 				.position = reason->position,
 				.scale = reason->textScale,
 				.color = invalidColor_,
 				.shadow =
-					Foundation::BoxShadow{
+					cedar::BoxShadow{
 						.color = {0.0F, 0.0F, 0.0F, 0.8F}, .blur = 0.0F, .offset = {kModifyReasonShadowPx, kModifyReasonShadowPx}
 					},
 				.id = "drawing_modify_reason",
@@ -3415,7 +3415,7 @@ namespace world_sim {
 	void DrawingSystem::renderWallChainPreview(int viewportWidth, int viewportHeight, float uiScale) {
 		const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
 
-		auto toScreen = [&](Foundation::Vec2 world) -> Foundation::Vec2 {
+		auto toScreen = [&](cedar::Vec2 world) -> cedar::Vec2 {
 			return camera_->worldToScreen(world.x, world.y, viewportWidth, viewportHeight, kPixelsPerMeter);
 		};
 
@@ -3423,11 +3423,11 @@ namespace world_sim {
 		// whether the close commits (the halo draws only then); otherwise whether the point
 		// may be placed (off buildable ground reads red like a geometry violation).
 		const bool				valid = previewVerdict().valid;
-		const Foundation::Color okColor = validColor_;	  // green
-		const Foundation::Color badColor = invalidColor_; // red
-		const Foundation::Color drawnColor = toColor(previewStyle.drawingColor);
+		const cedar::Color okColor = validColor_;	  // green
+		const cedar::Color badColor = invalidColor_; // red
+		const cedar::Color drawnColor = toColor(previewStyle.drawingColor);
 
-		std::vector<Foundation::Vec2> screen;
+		std::vector<cedar::Vec2> screen;
 		screen.reserve(points_.size());
 		for (const auto& point : points_) {
 			screen.push_back(toScreen(point));
@@ -3439,12 +3439,12 @@ namespace world_sim {
 		if (preset != nullptr) {
 			const std::int64_t halfThick = preset->halfThicknessMm;
 
-			auto drawBand = [&](Foundation::Vec2 start, Foundation::Vec2 end, Foundation::Color color) {
+			auto drawBand = [&](cedar::Vec2 start, cedar::Vec2 end, cedar::Color color) {
 				const geometry::Ring band = geometry::band(geometry::quantize(start), geometry::quantize(end), halfThick);
 				if (band.size() < 3) {
 					return;
 				}
-				std::vector<Foundation::Vec2> bandScreen;
+				std::vector<cedar::Vec2> bandScreen;
 				bandScreen.reserve(band.size());
 				for (const auto& corner : band) {
 					bandScreen.push_back(toScreen(geometry::dequantize(corner)));
@@ -3452,20 +3452,20 @@ namespace world_sim {
 				fillRing(bandScreen, color, {color.r, color.g, color.b, 0.0F}, 0.0F, "wall_preview_band", "", 906, 906);
 			};
 
-			const Foundation::Color bandColor{okColor.r, okColor.g, okColor.b, previewStyle.bandPreviewAlpha};
+			const cedar::Color bandColor{okColor.r, okColor.g, okColor.b, previewStyle.bandPreviewAlpha};
 			for (std::size_t i = 0; i + 1 < points_.size(); ++i) {
 				drawBand(points_[i], points_[i + 1], bandColor);
 			}
 			if (!points_.empty() && pointerPreview().snapFeedback) {
-				const Foundation::Color rubberBand = valid ? Foundation::Color{okColor.r, okColor.g, okColor.b, previewStyle.bandPreviewAlpha}
-												   : Foundation::Color{badColor.r, badColor.g, badColor.b, previewStyle.bandPreviewAlpha};
+				const cedar::Color rubberBand = valid ? cedar::Color{okColor.r, okColor.g, okColor.b, previewStyle.bandPreviewAlpha}
+												   : cedar::Color{badColor.r, badColor.g, badColor.b, previewStyle.bandPreviewAlpha};
 				drawBand(points_.back(), cursor_, rubberBand);
 			}
 		}
 
 		// Centerlines between committed points.
 		for (std::size_t i = 0; i + 1 < screen.size(); ++i) {
-			Renderer::Primitives::drawLine({
+			cedar::Primitives::drawLine({
 				.start = screen[i],
 				.end = screen[i + 1],
 				.style = {.color = drawnColor, .width = previewStyle.lineWidth},
@@ -3478,7 +3478,7 @@ namespace world_sim {
 		// snapped point, then the snap feedback, whose keys (912 up) put it over the bands, the
 		// centerlines, and the vertex dots.
 		if (pointerPreview().snapFeedback && !points_.empty()) {
-			Renderer::Primitives::drawLine({
+			cedar::Primitives::drawLine({
 				.start = screen.back(),
 				.end = toScreen(cursor_),
 				.style = {.color = valid ? drawnColor : badColor, .width = previewStyle.lineWidth},
@@ -3491,7 +3491,7 @@ namespace world_sim {
 		// Vertex dots. The snap-target ring (endpoint / T-junction / foundation-vertex snaps)
 		// is drawSnapFeedback's, over the snapped-point marker.
 		for (const auto& vertex : screen) {
-			Renderer::Primitives::drawCircle({
+			cedar::Primitives::drawCircle({
 				.center = vertex,
 				.radius = previewStyle.vertexRadiusPx,
 				.style = {.fill = okColor},

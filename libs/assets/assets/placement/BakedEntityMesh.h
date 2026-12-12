@@ -11,9 +11,9 @@
 #include "assets/placement/SubChunkGrid.h"
 #include "world/chunk/ChunkCoordinate.h"
 
-#include <graphics/Color.h>
-#include <math/Types.h>
-#include <vector/Tessellator.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/math/Types.h>
+#include <cedar/vector/Tessellator.h>
 
 #include <array>
 #include <cstdint>
@@ -34,8 +34,8 @@ inline constexpr float kImpostorCutoffPx = 3.0F; // on-screen height where short
 
 /// Per-vertex data: position (Vec2) + color (Color) = 24 bytes
 struct BakedVertex {
-	Foundation::Vec2  position; // World-space position
-	Foundation::Color color;	// Pre-tinted color
+	cedar::Vec2  position; // World-space position
+	cedar::Color color;	// Pre-tinted color
 };
 static_assert(sizeof(BakedVertex) == 24, "BakedVertex must be 24 bytes");
 
@@ -70,7 +70,7 @@ struct BakedChunkCPUData {
 
 /// Resolves a placed entity to the template mesh it draws (its templateId), or null to
 /// leave it out of the bake. Must be safe to call from the thread running the bake.
-using TemplateLookup = std::function<const renderer::TessellatedMesh*(const assets::PlacedEntity&)>;
+using TemplateLookup = std::function<const cedar::TessellatedMesh*(const assets::PlacedEntity&)>;
 
 /// Transform placed entities into world-space sub-chunk vertex arrays.
 [[nodiscard]] BakedChunkCPUData bakeChunkEntities(

@@ -33,14 +33,14 @@ namespace world_sim {
 		constexpr int	kRoomDepthVariants = 2;
 		constexpr std::array<float, 5> kFreeAngles = {17.0F, 31.0F, 52.0F, 63.0F, 74.0F};
 
-		Foundation::Vec2 turned(Foundation::Vec2 offset, float degrees, Foundation::Vec2 centre) {
+		cedar::Vec2 turned(cedar::Vec2 offset, float degrees, cedar::Vec2 centre) {
 			const float radians = degrees * std::numbers::pi_v<float> / 180.0F;
 			const float cosine = std::cos(radians);
 			const float sine = std::sin(radians);
 			return {centre.x + offset.x * cosine - offset.y * sine, centre.y + offset.x * sine + offset.y * cosine};
 		}
 
-		std::vector<Foundation::Vec2> cornersOf(Foundation::Vec2 centre, float degrees, float halfWidth, float halfDepth) {
+		std::vector<cedar::Vec2> cornersOf(cedar::Vec2 centre, float degrees, float halfWidth, float halfDepth) {
 			return {
 				turned({-halfWidth, -halfDepth}, degrees, centre),
 				turned({halfWidth, -halfDepth}, degrees, centre),
@@ -50,7 +50,7 @@ namespace world_sim {
 		}
 
 		// The segment on `foundation` whose middle is nearest `point`.
-		construction::SegmentId wallNearest(const construction::ConstructionWorld& world, construction::FoundationId foundation, Foundation::Vec2 point) {
+		construction::SegmentId wallNearest(const construction::ConstructionWorld& world, construction::FoundationId foundation, cedar::Vec2 point) {
 			construction::SegmentId best = construction::kInvalidSegment;
 			double					bestDistance = std::numeric_limits<double>::max();
 			for (const construction::SegmentId id : world.segmentsOnFoundation(foundation)) {
@@ -77,7 +77,7 @@ namespace world_sim {
 
 	} // namespace
 
-	std::vector<Foundation::Vec2> testBaseCells(Foundation::Vec2 at, int count) {
+	std::vector<cedar::Vec2> testBaseCells(cedar::Vec2 at, int count) {
 		const int reach = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(std::max(count, 1))))) + 1;
 		std::vector<std::pair<int, int>> offsets; // column, row
 		for (int row = -reach; row <= reach; ++row) {
@@ -90,7 +90,7 @@ namespace world_sim {
 			const int secondDistance = second.first * second.first + second.second * second.second;
 			return std::tie(firstDistance, first.second, first.first) < std::tie(secondDistance, second.second, second.first);
 		});
-		std::vector<Foundation::Vec2> cells;
+		std::vector<cedar::Vec2> cells;
 		for (int rank = 0; rank < count; ++rank) {
 			const auto [column, row] = offsets[static_cast<std::size_t>(rank)];
 			cells.push_back({at.x + static_cast<float>(column) * kCellPitchMeters, at.y + static_cast<float>(row) * kCellPitchMeters});
@@ -98,7 +98,7 @@ namespace world_sim {
 		return cells;
 	}
 
-	TestBaseBuilding testBaseBuilding(Foundation::Vec2 centre, int rank) {
+	TestBaseBuilding testBaseBuilding(cedar::Vec2 centre, int rank) {
 		TestBaseBuilding building;
 		building.rank = rank;
 		building.centre = centre;
@@ -114,14 +114,14 @@ namespace world_sim {
 	}
 
 	TestBaseResult buildTestBase(
-		DrawingSystem& drawing, ecs::World& world, Foundation::Vec2 at, int wanted, const std::function<std::string(const TestBaseBuilding&)>& groundRefusal
+		DrawingSystem& drawing, ecs::World& world, cedar::Vec2 at, int wanted, const std::function<std::string(const TestBaseBuilding&)>& groundRefusal
 	) {
 		TestBaseResult result;
 		auto&		constructionWorld = drawing.world();
 		const auto& registry = assets::ConstructionRegistry::Get();
 		const construction::ConstructionValidator validator(registry.constraints(), constructionWorld);
 		std::vector<TestBaseBuilding> plan;
-		const std::vector<Foundation::Vec2> cells = testBaseCells(at, wanted);
+		const std::vector<cedar::Vec2> cells = testBaseCells(at, wanted);
 		for (int rank = 0; rank < wanted; ++rank) {
 			TestBaseBuilding building = testBaseBuilding(cells[static_cast<std::size_t>(rank)], rank);
 			std::string reason = groundRefusal(building);
@@ -161,7 +161,7 @@ namespace world_sim {
 				return stop(building, "its foundation did not complete");
 			}
 
-			std::vector<Foundation::Vec2> loop = building.room;
+			std::vector<cedar::Vec2> loop = building.room;
 			loop.push_back(loop.front());
 			const DrawingSystem::DevWallCommit walls = drawing.devCommitWalls(loop, "Wood", "Standard", foundation.id, true);
 			if (walls.committed != static_cast<int>(building.room.size())) {

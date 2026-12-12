@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 #include <utility>
 #include <vector>
 
@@ -41,7 +41,7 @@ namespace {
 	constexpr uint32_t kGroundcoverMaxInstancesPerVariant = 100000;
 } // namespace
 
-const std::vector<Renderer::InstancedMeshHandle>& GroundcoverRenderer::ensureGroundcoverVariants(const std::string& defName) {
+const std::vector<cedar::InstancedMeshHandle>& GroundcoverRenderer::ensureGroundcoverVariants(const std::string& defName) {
 	auto it = m_groundcoverHandles.find(defName);
 	if (it != m_groundcoverHandles.end()) {
 		return it->second;
@@ -49,16 +49,16 @@ const std::vector<Renderer::InstancedMeshHandle>& GroundcoverRenderer::ensureGro
 
 	// Generate the asset's variant tufts via the asset system (one buildMesh per seed) so the
 	// look lives entirely in the asset (grass.lua + params), not here.
-	std::vector<Renderer::InstancedMeshHandle> handles;
+	std::vector<cedar::InstancedMeshHandle> handles;
 	auto&									   registry = assets::AssetRegistry::Get();
 	const auto*								   def = registry.getDefinition(defName);
 	if (def != nullptr) {
 		const uint32_t variantCount = std::max<uint32_t>(1, def->variantCount);
 		handles.reserve(variantCount);
 		for (uint32_t seed = 0; seed < variantCount; ++seed) {
-			renderer::TessellatedMesh mesh;
+			cedar::TessellatedMesh mesh;
 			if (registry.buildMesh(defName, seed, mesh) && !mesh.vertices.empty()) {
-				handles.push_back(Renderer::Primitives::uploadInstancedMesh(mesh, kGroundcoverMaxInstancesPerVariant));
+				handles.push_back(cedar::Primitives::uploadInstancedMesh(mesh, kGroundcoverMaxInstancesPerVariant));
 			} else {
 				handles.emplace_back(); // invalid placeholder keeps variant indices aligned
 			}
@@ -105,7 +105,7 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 		auto	 hy = static_cast<uint32_t>(static_cast<int32_t>(std::floor(e->position.y * 4.0F)));
 		uint32_t v = ((hx * 73856093u) ^ (hy * 19349663u)) % variantCount;
 		buckets[v].emplace_back(
-			Foundation::Vec2(e->position.x, e->position.y), e->rotation, e->scale, Foundation::Color(e->colorTint)
+			cedar::Vec2(e->position.x, e->position.y), e->rotation, e->scale, cedar::Color(e->colorTint)
 		);
 	}
 }
@@ -127,7 +127,7 @@ void GroundcoverRenderer::dropRemovedGroundcover(
 	}
 	for (auto& [defName, buckets] : cache.byDef) {
 		for (auto& instances : buckets) {
-			std::erase_if(instances, [&](const Renderer::InstanceData& instance) {
+			std::erase_if(instances, [&](const cedar::InstanceData& instance) {
 				const glm::vec2 position{instance.worldPosition.x, instance.worldPosition.y};
 				return edited[static_cast<size_t>(assets::subChunkIndexOf(coord, position))] && !index->contains(position, defName);
 			});
@@ -154,9 +154,9 @@ void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& 
 
 	// Full-size clumps at rest, no interaction deform yet (cursor radius 0)
 	setGroundcoverUniforms({.enabled = 1, .openness = 1.0F, .reach = kGroundcoverReachM, .cursorRadius = 0.0F});
-	Renderer::Primitives::setBakedAlpha(lodAlpha);
+	cedar::Primitives::setBakedAlpha(lodAlpha);
 
-	const Renderer::Primitives::WorldCamera camera{.position = {camX, camY}, .zoom = zoom, .pixelsPerMeter = ppm};
+	const cedar::Primitives::WorldCamera camera{.position = {camX, camY}, .zoom = zoom, .pixelsPerMeter = ppm};
 	for (const auto& coord : ctx.processedChunks) {
 		auto& cache = m_groundcoverChunkCache[coord];
 		cache.lastAccessFrame = ctx.frameCounter;
@@ -177,7 +177,7 @@ void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& 
 				if (inst.empty() || !handles[v].isValid()) {
 					continue;
 				}
-				Renderer::Primitives::drawInstanced(handles[v], inst.data(), static_cast<uint32_t>(inst.size()), camera);
+				cedar::Primitives::drawInstanced(handles[v], inst.data(), static_cast<uint32_t>(inst.size()), camera);
 				stats.entities += static_cast<uint32_t>(inst.size());
 			}
 		}
@@ -185,7 +185,7 @@ void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& 
 
 	// Restore normal (non-grass) instancing state for the rest of the frame.
 	setGroundcoverUniforms({});
-	Renderer::Primitives::setBakedAlpha(1.0F);
+	cedar::Primitives::setBakedAlpha(1.0F);
 }
 
 } // namespace worldview

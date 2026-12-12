@@ -66,14 +66,16 @@ include(CTest)
 enable_testing()
 include(cmake/test-data.cmake)
 
-# Engine libraries from salal, pinned to a tag. Its vcpkg.json is ignored here
-# (manifest mode reads only the top-level manifest); this one provides every port
-# its libraries need. To build against a local checkout instead of the tag:
+# The engine, salal, pinned to a tag. It fetches cedar (the renderer) and sitka (the
+# ui library) at the tags it pins, so salal's tag decides all three. Their vcpkg.json
+# files are ignored here (manifest mode reads only the top-level manifest); this one
+# provides every port their libraries need. To build against local checkouts instead:
 #   cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_SALAL=C:/Users/kevin/Code/salal
+# and FETCHCONTENT_SOURCE_DIR_CEDAR / FETCHCONTENT_SOURCE_DIR_SITKA the same way.
 include(FetchContent)
 FetchContent_Declare(salal
     GIT_REPOSITORY https://github.com/kcjonson/salal.git
-    GIT_TAG        v0.44.0
+    GIT_TAG        v0.45.0
     GIT_SHALLOW    TRUE
 )
 set(SALAL_BUILD_APP ON)

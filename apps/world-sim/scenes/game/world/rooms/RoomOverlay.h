@@ -12,7 +12,7 @@
 // and only projected to the screen each frame.
 //
 // Mirrors SelectionSystem/DrawingSystem: a plain class holding the WorldCamera*
-// and the source system, calling Renderer::Primitives directly and projecting
+// and the source system, calling cedar::Primitives directly and projecting
 // world->screen via camera->worldToScreen at kPixelsPerMeter. Off by default;
 // GameScene flips it with a hotkey.
 //
@@ -21,9 +21,9 @@
 
 #include <core/Vec2i64.h>
 #include <ecs/systems/RoomDetectionSystem.h>
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 #include <polygon/Polygon.h>
-#include <vector/Types.h>
+#include <cedar/vector/Types.h>
 #include <world/camera/WorldCamera.h>
 
 #include <cstdint>
@@ -68,7 +68,7 @@ namespace world_sim {
 			geometry::Ring				ring;
 			std::vector<geometry::Ring> holes;
 			geometry::Vec2i64			origin;
-			renderer::TessellatedMesh	mesh;
+			cedar::TessellatedMesh	mesh;
 		};
 
 		// Bring `fills` in line with the room records, re-tessellating only rooms
@@ -82,7 +82,7 @@ namespace world_sim {
 		std::uint64_t selectedRoomId = 0; // 0 = none; roomIds are monotonic from 1
 
 		std::vector<RoomFill>		  fills; // parallel to roomDetection->rooms()
-		std::vector<Foundation::Vec2> screenPoints;
+		std::vector<cedar::Vec2> screenPoints;
 
 		static constexpr float kPixelsPerMeter = 8.0F;
 	};

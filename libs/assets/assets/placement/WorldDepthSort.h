@@ -21,7 +21,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace renderer {
+namespace cedar {
 struct TessellatedMesh;
 }
 
@@ -47,7 +47,7 @@ namespace assets {
 		float minY = 0.0F;
 		float maxY = 0.0F;
 	};
-	[[nodiscard]] MeshYExtent meshYExtent(const renderer::TessellatedMesh* mesh);
+	[[nodiscard]] MeshYExtent meshYExtent(const cedar::TessellatedMesh* mesh);
 
 	// The pivot-frame Y of a renderable's ground-contact line, before its scale: the lower
 	// edge of its def's footprint for that age class (a tree's trunk foot) turned by

@@ -1,8 +1,8 @@
 #include "ColonistDetailsDialog.h"
 
-#include <ui/Context.h>
-#include <ui/components/Button.h>
-#include <utils/Log.h>
+#include <sitka/Context.h>
+#include <sitka/components/Button.h>
+#include <cedar/utils/Log.h>
 
 #include <algorithm>
 #include <array>
@@ -58,19 +58,19 @@ namespace world_sim {
 		: onClose(args.onClose),
 		  model(args.traits) {}
 
-	void ColonistDetailsDialog::open(ui::Component& opener, ecs::EntityID newColonistId, int player) {
+	void ColonistDetailsDialog::open(sitka::Component& opener, ecs::EntityID newColonistId, int player) {
 		colonistId = newColonistId;
 		fresh = true;
 		model.invalidateTasks();
 		if (dialog.get() == nullptr) {
 			sized = false;
-			dialog = ui::Dialog::open(
+			dialog = sitka::Dialog::open(
 				opener,
 				{
 					.id = "colonist_dossier",
 					.title = "Colonist Details",
 					.kicker = "Personnel File",
-					.panelSize = {kDialogWidth, ui::kAuto},
+					.panelSize = {kDialogWidth, sitka::kAuto},
 					.modal = false,
 					.footer = true,
 					.onClose =
@@ -83,24 +83,24 @@ namespace world_sim {
 				},
 				player
 			);
-			if (ui::Dialog* shown = dialog.get()) {
-				shown->panel().get()->setMaxSize({ui::percent(kDialogMaxWidthPercent), ui::percent(kDialogMaxHeightPercent)});
+			if (sitka::Dialog* shown = dialog.get()) {
+				shown->panel().get()->setMaxSize({sitka::percent(kDialogMaxWidthPercent), sitka::percent(kDialogMaxHeightPercent)});
 				build(*shown);
 			}
 		}
-		if (ui::TabBar* bar = tabBar.get()) {
+		if (sitka::TabBar* bar = tabBar.get()) {
 			bar->setSelectedId(kTabBio);
 		}
 		showTab(kTabBio);
-		if (ui::Component* area = tabArea.get()) {
+		if (sitka::Component* area = tabArea.get()) {
 			area->scrollTo({0.0F, 0.0F});
 		}
 	}
 
 	void ColonistDetailsDialog::close() {
-		if (ui::Dialog* shown = dialog.get()) {
-			ui::Context&			  context = *shown->getContext();
-			const ui::Ref<ui::Dialog> entry = dialog;
+		if (sitka::Dialog* shown = dialog.get()) {
+			sitka::Context&			  context = *shown->getContext();
+			const sitka::Ref<sitka::Dialog> entry = dialog;
 			closed();
 			context.closeOverlay(entry);
 		}
@@ -112,81 +112,81 @@ namespace world_sim {
 		currentTab.clear();
 	}
 
-	void ColonistDetailsDialog::build(ui::Dialog& shown) {
-		const ui::Ref<ui::Component> content = shown.content();
+	void ColonistDetailsDialog::build(sitka::Dialog& shown) {
+		const sitka::Ref<sitka::Component> content = shown.content();
 
 		// The header band: the avatar and a 2x2 Stat grid filling the width beside it.
-		const ui::Ref<ui::Component> band = content.addChild<ui::Component>(
-			{.layout = {.display = ui::Display::Flex, .gap = kBandGap, .alignItems = ui::AlignItems::Center}}
+		const sitka::Ref<sitka::Component> band = content.addChild<sitka::Component>(
+			{.layout = {.display = sitka::Display::Flex, .gap = kBandGap, .alignItems = sitka::AlignItems::Center}}
 		);
-		avatarSlot = band.addChild<ui::Component>({.size = {kAvatarSize, kAvatarSize}});
-		const ui::Ref<ui::Component> stats = band.addChild<ui::Component>({
-			.size = {0.0F, ui::kAuto},
-			.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kStatRowGap, .flexGrow = 1.0F},
+		avatarSlot = band.addChild<sitka::Component>({.size = {kAvatarSize, kAvatarSize}});
+		const sitka::Ref<sitka::Component> stats = band.addChild<sitka::Component>({
+			.size = {0.0F, sitka::kAuto},
+			.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kStatRowGap, .flexGrow = 1.0F},
 		});
-		const ui::Component::Args	 rowArgs{.layout = {.display = ui::Display::Flex, .gap = kBandGap}};
-		const ui::Ref<ui::Component> top = stats.addChild<ui::Component>(rowArgs);
-		const ui::Ref<ui::Component> bottom = stats.addChild<ui::Component>(rowArgs);
-		const ui::Size				 cell{0.0F, ui::kAuto};
-		top.addChild<ui::Stat>(
-			{.size = cell, .layout = {.flexGrow = 1.0F}, .label = "Role", .value = "--", .controlSize = ui::ControlSize::Sm}
+		const sitka::Component::Args	 rowArgs{.layout = {.display = sitka::Display::Flex, .gap = kBandGap}};
+		const sitka::Ref<sitka::Component> top = stats.addChild<sitka::Component>(rowArgs);
+		const sitka::Ref<sitka::Component> bottom = stats.addChild<sitka::Component>(rowArgs);
+		const sitka::Size				 cell{0.0F, sitka::kAuto};
+		top.addChild<sitka::Stat>(
+			{.size = cell, .layout = {.flexGrow = 1.0F}, .label = "Role", .value = "--", .controlSize = sitka::ControlSize::Sm}
 		);
-		top.addChild<ui::Stat>(
-			{.size = cell, .layout = {.flexGrow = 1.0F}, .label = "Origin", .value = "--", .controlSize = ui::ControlSize::Sm}
+		top.addChild<sitka::Stat>(
+			{.size = cell, .layout = {.flexGrow = 1.0F}, .label = "Origin", .value = "--", .controlSize = sitka::ControlSize::Sm}
 		);
-		ageStat = bottom.addChild<ui::Stat>(
-			{.size = cell, .layout = {.flexGrow = 1.0F}, .label = "Age", .value = "--", .unit = "yrs", .controlSize = ui::ControlSize::Sm}
+		ageStat = bottom.addChild<sitka::Stat>(
+			{.size = cell, .layout = {.flexGrow = 1.0F}, .label = "Age", .value = "--", .unit = "yrs", .controlSize = sitka::ControlSize::Sm}
 		);
-		moodStat = bottom.addChild<ui::Stat>(
-			{.size = cell, .layout = {.flexGrow = 1.0F}, .label = "Mood", .value = "--", .controlSize = ui::ControlSize::Sm}
+		moodStat = bottom.addChild<sitka::Stat>(
+			{.size = cell, .layout = {.flexGrow = 1.0F}, .label = "Mood", .value = "--", .controlSize = sitka::ControlSize::Sm}
 		);
 
-		std::vector<ui::Tab> tabs;
+		std::vector<sitka::Tab> tabs;
 		tabs.reserve(kTabs.size());
 		for (const DossierTab& tab : kTabs) {
 			tabs.push_back({.id = tab.id, .label = tab.label});
 		}
-		tabBar = content.addChild<ui::TabBar>({
+		tabBar = content.addChild<sitka::TabBar>({
 			.id = "dossier_tabs",
 			.tabs = std::move(tabs),
 			.selectedId = kTabBio,
 			.onSelect = [this](const std::string& tabId) { showTab(tabId); },
 		});
 		// Takes what the band and the bar leave, and scrolls a taller tab.
-		tabArea = content.addChild<ui::Component>({
+		tabArea = content.addChild<sitka::Component>({
 			.id = "dossier_tab_area",
-			.size = {ui::kAuto, 0.0F},
+			.size = {sitka::kAuto, 0.0F},
 			.layout =
-				{.display = ui::Display::Flex,
-				 .flexDirection = ui::FlexDirection::Column,
+				{.display = sitka::Display::Flex,
+				 .flexDirection = sitka::FlexDirection::Column,
 				 .padding = {kTabTopPad, 0.0F, 0.0F, 0.0F},
 				 .flexGrow = 1.0F},
-			.overflow = ui::Overflow::Scroll,
+			.overflow = sitka::Overflow::Scroll,
 		});
 
-		const ui::Ref<ui::Component> footer = shown.footer();
-		footer.addChild<ui::Button>({
+		const sitka::Ref<sitka::Component> footer = shown.footer();
+		footer.addChild<sitka::Button>({
 			.id = "dossier_close",
 			.label = "Close",
-			.variant = ui::ButtonVariant::Ghost,
-			.controlSize = ui::ControlSize::Sm,
+			.variant = sitka::ButtonVariant::Ghost,
+			.controlSize = sitka::ControlSize::Sm,
 			.onPress = [this] {
-				if (ui::Dialog* open = dialog.get()) {
+				if (sitka::Dialog* open = dialog.get()) {
 					open->close();
 				}
 			},
 		});
 		// Work Priorities and Draft wait on their systems.
-		footer.addChild<ui::Button>(
-			{.enabled = false, .label = "Work Priorities", .variant = ui::ButtonVariant::Secondary, .controlSize = ui::ControlSize::Sm}
+		footer.addChild<sitka::Button>(
+			{.enabled = false, .label = "Work Priorities", .variant = sitka::ButtonVariant::Secondary, .controlSize = sitka::ControlSize::Sm}
 		);
-		footer.addChild<ui::Button>(
-			{.enabled = false, .label = "Draft", .variant = ui::ButtonVariant::Primary, .controlSize = ui::ControlSize::Sm}
+		footer.addChild<sitka::Button>(
+			{.enabled = false, .label = "Draft", .variant = sitka::ButtonVariant::Primary, .controlSize = sitka::ControlSize::Sm}
 		);
 	}
 
 	void ColonistDetailsDialog::showTab(const std::string& tabId) {
-		ui::Component* area = tabArea.get();
+		sitka::Component* area = tabArea.get();
 		if (area == nullptr || (tabId == currentTab && tabView.get() != nullptr)) {
 			return;
 		}
@@ -198,7 +198,7 @@ namespace world_sim {
 	}
 
 	void ColonistDetailsDialog::mountTab(const std::string& tabId) {
-		ui::Component* area = tabArea.get();
+		sitka::Component* area = tabArea.get();
 		currentTab = tabId;
 		if (tabView.get() != nullptr) {
 			area->removeChild(tabView);
@@ -231,8 +231,8 @@ namespace world_sim {
 	// as the model has it now, each mounted, fed and laid out once. The shown tab goes last, so it stays mounted. Held
 	// until it closes: a tab switch, new data or another colonist doesn't move it, and a tab that outgrows it scrolls.
 	void ColonistDetailsDialog::sizeToContent() {
-		ui::Rectangle&	  panel = *dialog.get()->panel().get();
-		ui::Context&	  context = *panel.getContext();
+		sitka::Rectangle&	  panel = *dialog.get()->panel().get();
+		sitka::Context&	  context = *panel.getContext();
 		const std::string shownTab = currentTab;
 		float			  around = 0.0F;
 		float			  tallest = 0.0F;
@@ -241,11 +241,11 @@ namespace world_sim {
 			   feedTab();
 			   context.layout();
 			   around = panel.getSize().y - tabArea.get()->getSize().y;
-			   if (const ui::Component* view = tabView.get(); view != nullptr && tab.setsHeight) {
+			   if (const sitka::Component* view = tabView.get(); view != nullptr && tab.setsHeight) {
 				   tallest = std::max(tallest, view->getBounds().height);
 			   }
 		};
-		panel.setSize({kDialogWidth, ui::kAuto});
+		panel.setSize({kDialogWidth, sitka::kAuto});
 		for (const DossierTab& tab : kTabs) {
 			if (tab.id != shownTab && tab.setsHeight) {
 				measure(tab);
@@ -297,7 +297,7 @@ namespace world_sim {
 		avatar.get()->setMood(bio.mood / 100.0F);
 		ageStat.get()->setValue(bio.age);
 		moodStat.get()->setValue(std::to_string(static_cast<int>(bio.mood)) + "%");
-		moodStat.get()->setTone(bio.mood < 40.0F ? ui::Tone::Danger : ui::Tone::Positive);
+		moodStat.get()->setTone(bio.mood < 40.0F ? sitka::Tone::Danger : sitka::Tone::Positive);
 	}
 
 	// The mounted tab; the others aren't built. The Log tab is fed by update(), which builds its log only while it's shown.

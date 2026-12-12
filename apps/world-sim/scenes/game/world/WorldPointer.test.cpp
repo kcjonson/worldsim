@@ -10,7 +10,7 @@
 
 namespace {
 
-	using foundation::MouseButton;
+	using sitka::MouseButton;
 	using world_sim::PointerAction;
 	using world_sim::PointerInput;
 	using world_sim::PointerTarget;
@@ -156,7 +156,7 @@ TEST(WorldPointer, WithNoDrawingToolAReleaseAwayFromTheToolPassesOn) {
 
 namespace {
 
-	using Event = foundation::InputEvent::Type;
+	using Event = sitka::InputEvent::Type;
 
 	// The wall tool's action for each left release on the world in `events`, judged as GameScene
 	// judges it: by the window as the events before it left it.

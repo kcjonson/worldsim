@@ -16,7 +16,7 @@
 #include "assets/TreeTraits.h"
 
 #include <polygon/Polygon.h>
-#include <vector/Types.h>
+#include <cedar/vector/Types.h>
 
 #include <algorithm>
 #include <atomic>
@@ -94,7 +94,7 @@ namespace assets {
 		/// The mesh of a template id at its def's reference detail level (DetailLevels.h), or nullptr for 0
 		/// or a template that failed to build. Everything that isn't drawing (silhouette, reach, routing,
 		/// the cull margin) reads this mesh, so it doesn't change with the camera's zoom.
-		const renderer::TessellatedMesh* getTemplate(uint32_t templateId) const;
+		const cedar::TessellatedMesh* getTemplate(uint32_t templateId) const;
 
 		/// The highest template id handed out since the last clear; ids run from 1 to this.
 		[[nodiscard]] uint32_t templateCount() const;
@@ -102,7 +102,7 @@ namespace assets {
 		/// A template's mesh at one detail level, or why there is none, and the collision rect its
 		/// generator emitted (asset:setCollisionRect).
 		struct BuiltTemplate {
-			std::optional<renderer::TessellatedMesh> mesh;
+			std::optional<cedar::TessellatedMesh> mesh;
 			std::string								 error;
 			std::optional<CollisionShape>			 collision;
 		};
@@ -117,7 +117,7 @@ namespace assets {
 		[[nodiscard]] BuiltTemplate buildTemplateLevel(uint32_t templateId, uint8_t level);
 
 		/// getTemplate(templateId(defName, traits)).
-		const renderer::TessellatedMesh* getTemplate(const std::string& defName, TreeTraits traits);
+		const cedar::TessellatedMesh* getTemplate(const std::string& defName, TreeTraits traits);
 
 		/// A parts template's strip layout at a turn (rotatable-placed-items 8): computed from its def the first time
 		/// it is asked for, on the asking thread, and kept while something asks for it between two calls of
@@ -150,7 +150,7 @@ namespace assets {
 		/// A template id's reference mesh and the definition it was made for, read under one lock and with no name
 		/// lookup; both null for 0 or an id not handed out since the last clear.
 		struct TemplateRecord {
-			const renderer::TessellatedMesh* mesh = nullptr;
+			const cedar::TessellatedMesh* mesh = nullptr;
 			const AssetDefinition*			 def = nullptr;
 		};
 		[[nodiscard]] TemplateRecord templateRecord(uint32_t templateId) const;
@@ -264,7 +264,7 @@ namespace assets {
 		/// needs several, and that fails here (logged); use buildMeshes for those.
 		/// @param pixelsPerMeter As buildMeshes'.
 		/// @return true if a non-empty mesh was produced
-		bool buildMesh(const std::string& defName, uint32_t seed, renderer::TessellatedMesh& outMesh, float pixelsPerMeter = kFullDetail);
+		bool buildMesh(const std::string& defName, uint32_t seed, cedar::TessellatedMesh& outMesh, float pixelsPerMeter = kFullDetail);
 
 		/// buildMesh for assets of any size: the tessellated paths are packed into as many
 		/// meshes as it takes to keep each under 65535 vertices (16-bit indices), in path order.
@@ -278,7 +278,7 @@ namespace assets {
 		///        always one drawing, whatever the density.
 		/// @return true if at least one non-empty mesh was produced
 		bool buildMeshes(
-			const std::string& defName, uint32_t seed, std::vector<renderer::TessellatedMesh>& outMeshes, float pixelsPerMeter = kFullDetail
+			const std::string& defName, uint32_t seed, std::vector<cedar::TessellatedMesh>& outMeshes, float pixelsPerMeter = kFullDetail
 		);
 
 		/// The path half of buildMeshes, for callers that want several densities from one generator
@@ -487,7 +487,7 @@ namespace assets {
 			TreeTraits								 traits;
 			// On the heap, so a pointer getTemplate gave stays valid until the next clear: a view config change files a
 			// parts template's rebuild as a new mesh and keeps the one it replaces (retiredTemplateMeshes).
-			std::unique_ptr<const renderer::TessellatedMesh> mesh;
+			std::unique_ptr<const cedar::TessellatedMesh> mesh;
 			bool									 defTall = false;
 		};
 
@@ -534,7 +534,7 @@ namespace assets {
 		std::unordered_map<TemplateKey, uint32_t, TemplateKeyHash> m_templateIds;
 		std::vector<std::unique_ptr<TemplateEntry>>				m_templates;
 		mutable std::mutex										templateCacheMutex;
-		std::vector<std::unique_ptr<const renderer::TessellatedMesh>> retiredTemplateMeshes; // until the next clear
+		std::vector<std::unique_ptr<const cedar::TessellatedMesh>> retiredTemplateMeshes; // until the next clear
 		std::atomic<float>										m_maxReach{0.0F}; // every template but parts templates'
 		std::atomic<float>										partsReach{0.0F}; // parts templates', at every turn, under the running view config
 		std::atomic<float>										largestCollisionReach{0.0F};

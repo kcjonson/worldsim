@@ -4,8 +4,8 @@
 #include "assets/placement/InstanceTransform.h"
 #include "assets/TurnQuanta.h"
 
-#include <utils/Log.h>
-#include <vector/Tessellator.h>
+#include <cedar/utils/Log.h>
+#include <cedar/vector/Tessellator.h>
 
 #include <algorithm>
 #include <cmath>
@@ -55,13 +55,13 @@ namespace assets {
 		OverlayArea turnedArea(const ItemArea& area, float radians) {
 			OverlayArea result{.name = area.name, .polygons = {}, .fill = {}, .labelPoint = glm::vec2{0.0F}};
 			result.polygons.reserve(area.polygons.size());
-			std::vector<renderer::VectorPath> contours;
+			std::vector<cedar::VectorPath> contours;
 			size_t							  largest = 0;
 			double							  largestArea = -1.0;
 			result.polygons = placedArea(area.polygons, glm::vec2{0.0F}, radians);
 			for (const AreaPolygon& turned : result.polygons) {
 				const auto contour = [&contours](const std::vector<glm::vec2>& ring) {
-					renderer::VectorPath& path = contours.emplace_back();
+					cedar::VectorPath& path = contours.emplace_back();
 					for (const glm::vec2& point : ring) {
 						path.addVertex({point.x, point.y});
 					}
@@ -76,8 +76,8 @@ namespace assets {
 				}
 			}
 			if (!contours.empty()) {
-				renderer::Tessellator tessellator;
-				if (!tessellator.Tessellate(std::span<const renderer::VectorPath>(contours), result.fill)) {
+				cedar::Tessellator tessellator;
+				if (!tessellator.Tessellate(std::span<const cedar::VectorPath>(contours), result.fill)) {
 					LOG_ERROR(Engine, "Item overlays: area %s didn't tessellate", area.name.c_str());
 					result.fill.clear();
 				}

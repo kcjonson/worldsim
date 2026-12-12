@@ -15,7 +15,7 @@ struct TileGridConfig {
 	int32_t			 width = 10;		// Tiles in X direction
 	int32_t			 height = 10;		// Tiles in Y direction
 	float			 tileSize = 64.0F;	// Size of each tile in world units
-	Foundation::Vec2 origin{0, 0};		// World position of grid's bottom-left corner
+	cedar::Vec2 origin{0, 0};		// World position of grid's bottom-left corner
 };
 
 /// A 2D grid of tiles.
@@ -35,8 +35,8 @@ class TileGrid {
 	[[nodiscard]] const Tile* getTile(int32_t gridX, int32_t gridY) const;
 
 	/// Get tile containing world position (returns nullptr if outside grid)
-	[[nodiscard]] Tile* getTileAtWorld(const Foundation::Vec2& worldPos);
-	[[nodiscard]] const Tile* getTileAtWorld(const Foundation::Vec2& worldPos) const;
+	[[nodiscard]] Tile* getTileAtWorld(const cedar::Vec2& worldPos);
+	[[nodiscard]] const Tile* getTileAtWorld(const cedar::Vec2& worldPos) const;
 
 	/// Set all tiles to the same biome (convenience for single-biome grids)
 	void setAllBiomes(Biome biome);
@@ -52,7 +52,7 @@ class TileGrid {
 	[[nodiscard]] size_t tileCount() const { return m_tiles.size(); }
 
 	/// Get grid origin (bottom-left corner in world coordinates)
-	[[nodiscard]] Foundation::Vec2 origin() const { return m_config.origin; }
+	[[nodiscard]] cedar::Vec2 origin() const { return m_config.origin; }
 
 	/// Check if grid is empty
 	[[nodiscard]] bool empty() const { return m_tiles.empty(); }

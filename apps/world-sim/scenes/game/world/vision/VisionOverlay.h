@@ -2,7 +2,7 @@
 
 // VisionOverlay - scene-owned world-space debug overlay for colonist visibility
 // polygons. Mirrors NavOverlay: plain class, same ctor pattern, setActive/isActive,
-// render(w, h) calling Renderer::Primitives directly at kPixelsPerMeter.
+// render(w, h) calling cedar::Primitives directly at kPixelsPerMeter.
 //
 // When active (V key) it draws for every entity with Position + Memory (sight-softening.md 5.2):
 //   - His sight shape as a faint cyan fan (z 62)

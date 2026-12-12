@@ -4,7 +4,7 @@
 // ground takes the thing. No nav system wired (headless) takes any foundation or wall; validity is
 // owned elsewhere there.
 
-#include <math/Types.h> // Foundation::Vec2
+#include <cedar/math/Types.h> // cedar::Vec2
 
 #include <cstdint>
 #include <string>
@@ -21,12 +21,12 @@ namespace world_sim {
 	/// The foundation verb's: the whole closed footprint `pts`, interior included, is buildable
 	/// (NavigationSystem::isAreaBuildableOnceCleared: placed obstacles become clear tasks; water, a ford, and
 	/// ground no mover has meshed refuse), the same gate as the foundation tool.
-	std::string foundationGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<Foundation::Vec2>& pts);
+	std::string foundationGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<cedar::Vec2>& pts);
 
 	/// The walls verb's: every segment of the chain `pts` is buildable ground (NavigationSystem::
 	/// isLineBuildableOnceCleared: what stands on it is the host foundation's to clear; water, a ford, and
 	/// ground no mover has meshed refuse), the same gate as the wall tool, hosted or freestanding.
-	std::string wallChainGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<Foundation::Vec2>& pts);
+	std::string wallChainGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<cedar::Vec2>& pts);
 
 	/// The spawn verb's, for `def` at `at` turned `turnQuanta`. A station, storage, or furniture def with no <parts>
 	/// (rule 14) is refused by name. A placed item (a parts def: a station, storage, or any
@@ -35,16 +35,16 @@ namespace world_sim {
 	/// anything else, a tree, a reed, or a loose item, goes on clear ground (isValidPosition), a ford
 	/// included, since putting it there builds nothing. With no nav system nothing is taken.
 	std::string spawnGroundRefusal(
-		const PlacementSystem& placement, const ecs::NavigationSystem* navigation, const std::string& def, Foundation::Vec2 at, uint32_t turnQuanta
+		const PlacementSystem& placement, const ecs::NavigationSystem* navigation, const std::string& def, cedar::Vec2 at, uint32_t turnQuanta
 	);
 
 	/// Why nothing is put down at `at`, starting at the point and without the verb: empty on a face of
 	/// the nav mesh that is neither water nor a placed obstacle (isValidPosition), a ford included.
 	/// Water, a placed obstacle, ground no mover has meshed, and having no nav system all refuse.
-	std::string putDownRefusal(const ecs::NavigationSystem* navigation, Foundation::Vec2 at);
+	std::string putDownRefusal(const ecs::NavigationSystem* navigation, cedar::Vec2 at);
 
 	/// The teleport and colonist verbs', for a mover put at `at`: putDownRefusal, except that ground
 	/// no mover has meshed takes him, since his own limit meshes it at once.
-	std::string moverGroundRefusal(const ecs::NavigationSystem* navigation, Foundation::Vec2 at);
+	std::string moverGroundRefusal(const ecs::NavigationSystem* navigation, cedar::Vec2 at);
 
 } // namespace world_sim

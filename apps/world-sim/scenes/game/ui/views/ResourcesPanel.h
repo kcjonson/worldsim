@@ -7,10 +7,10 @@
 
 #include "scenes/game/ui/adapters/ResourcesAdapter.h"
 
-#include <ui/Component.h>
-#include <ui/shapes/Icon.h>
-#include <ui/shapes/Rectangle.h>
-#include <ui/shapes/Text.h>
+#include <sitka/Component.h>
+#include <sitka/shapes/Icon.h>
+#include <sitka/shapes/Rectangle.h>
+#include <sitka/shapes/Text.h>
 
 #include <cstddef>
 #include <functional>
@@ -18,7 +18,7 @@
 
 namespace world_sim {
 
-	class ResourcesPanel : public ui::Component {
+	class ResourcesPanel : public sitka::Component {
 	  public:
 		static constexpr float kWidth = 232.0F;
 
@@ -46,10 +46,10 @@ namespace world_sim {
 		bool								   expanded = false;
 		std::vector<adapters::ResourceRowData> rows;
 		std::size_t							   containerCount = 0;
-		ui::Ref<ui::Icon>					   chevron;
-		ui::Ref<ui::Rectangle>				   content;
-		ui::Ref<ui::Text>					   emptyMessage;
-		ui::Ref<ui::Component>				   list;
+		sitka::Ref<sitka::Icon>					   chevron;
+		sitka::Ref<sitka::Rectangle>				   content;
+		sitka::Ref<sitka::Text>					   emptyMessage;
+		sitka::Ref<sitka::Component>				   list;
 	};
 
 } // namespace world_sim

@@ -5,7 +5,7 @@
 // every zoom: far out, where a tree is a couple of pixels across, trees that don't touch don't
 // collide just because they share a cell sized for the whole view.
 
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 
 #include <algorithm>
 #include <cmath>
@@ -47,7 +47,7 @@ class OverlapGrid {
 	// the planner can inline them.
 
 	/// The cells under a screen-space rect, clipped to the viewport.
-	[[nodiscard]] Cells cellsOf(Foundation::Vec2 minPixels, Foundation::Vec2 maxPixels) const {
+	[[nodiscard]] Cells cellsOf(cedar::Vec2 minPixels, cedar::Vec2 maxPixels) const {
 		const float x0 = floorOf((minPixels.x + kTolerancePixels) / kCellPixels);
 		const float y0 = floorOf((minPixels.y + kTolerancePixels) / kCellPixels);
 		const float x1 = floorOf((maxPixels.x - kTolerancePixels) / kCellPixels);

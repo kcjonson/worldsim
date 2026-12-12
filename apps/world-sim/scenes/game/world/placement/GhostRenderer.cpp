@@ -2,8 +2,8 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
-#include <font/FontRenderer.h>
-#include <primitives/Primitives.h>
+#include <cedar/font/FontRenderer.h>
+#include <cedar/primitives/Primitives.h>
 #include <world/rendering/InstancedEntityRenderer.h>
 #include <world/rendering/ItemViewDrawing.h>
 
@@ -25,28 +25,28 @@ constexpr float	  kFontBaseSize = 16.0F;
 } // namespace
 
 void GhostRenderer::renderRefusal(
-	std::string_view label, Foundation::Vec2 worldPos, const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float uiScale
+	std::string_view label, cedar::Vec2 worldPos, const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float uiScale
 ) {
 	// As the drawing tools' reason beside the cursor; its look is the overlays' (rendering.xml, <ItemOverlays>).
 	const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;
-	const Foundation::Vec2			pivot = camera.worldToScreen(worldPos.x, worldPos.y, viewportWidth, viewportHeight, kPixelsPerMeter);
-	const Foundation::Vec2			at{pivot.x + look.refusalOffsetXPx * uiScale, pivot.y + look.refusalOffsetYPx * uiScale};
+	const cedar::Vec2			pivot = camera.worldToScreen(worldPos.x, worldPos.y, viewportWidth, viewportHeight, kPixelsPerMeter);
+	const cedar::Vec2			at{pivot.x + look.refusalOffsetXPx * uiScale, pivot.y + look.refusalOffsetYPx * uiScale};
 	const float						scale = look.refusalTextScale * uiScale;
 	const std::string				text(label);
-	Foundation::Color				color = worldview::colorOf(look.refusedTint);
+	cedar::Color				color = worldview::colorOf(look.refusedTint);
 	color.a = 1.0F;
 	// The plate the area names have, so the red reads over the red-tinted ghost and anything under it.
-	if (const Renderer::FontRenderer* fonts = Renderer::Primitives::getFontRenderer()) {
+	if (const cedar::FontRenderer* fonts = cedar::Primitives::getFontRenderer()) {
 		const glm::vec2 size = fonts->MeasureText(text, scale);
 		const float		pad = kRefusalPaddingPx * uiScale;
-		Renderer::Primitives::drawRect({
+		cedar::Primitives::drawRect({
 			.bounds = {at.x - pad, at.y - pad, size.x + 2.0F * pad, std::max(size.y, scale * kFontBaseSize) + 2.0F * pad},
 			.style = {.fill = worldview::colorOf(look.labelBacking)},
 			.id = "placement_refusal",
 			.key = kRefusalKey,
 		});
 	}
-	Renderer::Primitives::drawText({
+	cedar::Primitives::drawText({
 		.text = text,
 		.position = at,
 		.scale = scale,
@@ -57,7 +57,7 @@ void GhostRenderer::renderRefusal(
 }
 
 void GhostRenderer::renderBlockedUseAreas(
-	const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, const world::WorldCamera& camera, int viewportWidth, int viewportHeight,
+	const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, const world::WorldCamera& camera, int viewportWidth, int viewportHeight,
 	float uiScale
 ) {
 	const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
@@ -95,7 +95,7 @@ void GhostRenderer::endFrame() {
 
 void GhostRenderer::render(worldview::InstancedEntityRenderer& itemViews,
 						   const std::string& defName,
-						   Foundation::Vec2 worldPos,
+						   cedar::Vec2 worldPos,
 						   uint32_t turnQuanta,
 						   const world::WorldCamera& camera,
 						   int viewportWidth,
@@ -139,7 +139,7 @@ void GhostRenderer::render(worldview::InstancedEntityRenderer& itemViews,
 	);
 	// The view at the ghost's turn, turned already, from the renderer's cache (rotatable-placed-items 14.4): none
 	// while it is refused, which the cache logs once and holds; the overlays still draw.
-	if (const renderer::TessellatedMesh* view = itemViews.ghostView(templateId, turnQuanta, kPixelsPerMeter * camera.zoom())) {
+	if (const cedar::TessellatedMesh* view = itemViews.ghostView(templateId, turnQuanta, kPixelsPerMeter * camera.zoom())) {
 		worldview::drawItemView(*view, frame, look, ghost);
 	}
 }

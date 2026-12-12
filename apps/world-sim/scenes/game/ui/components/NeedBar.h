@@ -4,7 +4,7 @@
 // a depleted need reads red and a satisfied one green, its label inside the bar. Compact is the
 // shorter bar under a colonist's header.
 
-#include <ui/components/ProgressBar.h>
+#include <sitka/components/ProgressBar.h>
 
 #include <cstdint>
 #include <string>
@@ -16,7 +16,7 @@ namespace world_sim {
 		Compact // the header's mood bar
 	};
 
-	class NeedBar : public ui::ProgressBar {
+	class NeedBar : public sitka::ProgressBar {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS

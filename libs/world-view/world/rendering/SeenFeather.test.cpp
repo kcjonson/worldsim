@@ -5,8 +5,8 @@
 #include "world/rendering/SeenFeather.h"
 
 #include "BaseShader.h"
-#include "backend/NullBackend.h"
-#include "primitives/Primitives.h"
+#include <cedar/backend/NullBackend.h>
+#include <cedar/primitives/Primitives.h>
 
 #include <vision/SeenArea.h>
 
@@ -55,10 +55,10 @@ namespace {
 
 	class SeenFeatherTest : public ::testing::Test {
 	  protected:
-		void SetUp() override { Renderer::Primitives::init(std::make_unique<Renderer::backend::NullBackend>(), base_shader::source()); }
+		void SetUp() override { cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source()); }
 		void TearDown() override {
 			feather.reset();
-			Renderer::Primitives::shutdown();
+			cedar::Primitives::shutdown();
 		}
 
 		void frame() {

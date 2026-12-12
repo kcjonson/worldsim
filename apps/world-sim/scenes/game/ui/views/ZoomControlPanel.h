@@ -5,13 +5,13 @@
 
 #include "scenes/game/ui/components/ZoomControl.h"
 
-#include <ui/Component.h>
+#include <sitka/Component.h>
 
 #include <functional>
 
 namespace world_sim {
 
-	class ZoomControlPanel : public ui::Component {
+	class ZoomControlPanel : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -33,7 +33,7 @@ namespace world_sim {
 		std::function<void()> onZoomIn;
 		std::function<void()> onZoomOut;
 		std::function<void()> onZoomReset;
-		ui::Ref<ZoomControl>  control;
+		sitka::Ref<ZoomControl>  control;
 	};
 
 } // namespace world_sim

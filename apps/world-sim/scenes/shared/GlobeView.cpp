@@ -1,8 +1,8 @@
 #include "GlobeView.h"
 
-#include <ui/Drag.h>
-#include <utils/Log.h>
-#include <utils/ResourcePath.h>
+#include <sitka/Drag.h>
+#include <cedar/utils/Log.h>
+#include <cedar/utils/ResourcePath.h>
 
 #include <algorithm>
 #include <string>
@@ -34,7 +34,7 @@ void GlobeView::setWorld(std::shared_ptr<const worldgen::GeneratedWorld> world) 
 		builtGrid = currentWorld->grid.get();
 
 		if (!renderer.isReady()) {
-			std::string shaderDir = Foundation::findResourceString("shaders");
+			std::string shaderDir = cedar::findResourceString("shaders");
 			if (shaderDir.empty()) shaderDir = "shaders";
 			if (!renderer.init(shaderDir.c_str(), 256, 256)) {
 				LOG_ERROR(Game, "GlobeView: planet renderer init failed");
@@ -68,7 +68,7 @@ bool GlobeView::isReady() const {
 	return builtGrid != nullptr && mesh.isBuilt() && renderer.isReady() && colorizer.isReady();
 }
 
-void GlobeView::render(const Foundation::Rect& rect, const Renderer::Viewport& window, float alpha) {
+void GlobeView::render(const cedar::Rect& rect, const cedar::Viewport& window, float alpha) {
 	if (!isReady()) {
 		return;
 	}
@@ -92,14 +92,14 @@ void GlobeView::render(const Foundation::Rect& rect, const Renderer::Viewport& w
 	                alpha);
 }
 
-bool GlobeView::handleInput(ui::PointerEvent& event, const Foundation::Rect& rect, bool cycleOnRightClick) {
+bool GlobeView::handleInput(sitka::PointerEvent& event, const cedar::Rect& rect, bool cycleOnRightClick) {
 	if (!isReady()) return false;
 
 	switch (event.type) {
-		case ui::PointerEvent::Type::Down:
+		case sitka::PointerEvent::Type::Down:
 			if (!contains(rect, event.screen))
 				break;
-			if (event.button == foundation::MouseButton::Left) {
+			if (event.button == sitka::MouseButton::Left) {
 				camera.hold();
 				pressPoint = event.screen;
 				pressed = true;
@@ -107,7 +107,7 @@ bool GlobeView::handleInput(ui::PointerEvent& event, const Foundation::Rect& rec
 				event.consume();
 				return true;
 			}
-			if (event.button == foundation::MouseButton::Right && cycleOnRightClick) {
+			if (event.button == sitka::MouseButton::Right && cycleOnRightClick) {
 				camera.markInteracted(); // a globe interaction: stop the reveal spin
 				cycleColorMode();
 				event.consume();
@@ -115,24 +115,24 @@ bool GlobeView::handleInput(ui::PointerEvent& event, const Foundation::Rect& rec
 			}
 			break;
 
-		case ui::PointerEvent::Type::Move:
+		case sitka::PointerEvent::Type::Move:
 			if (!pressed) {
 				break;
 			}
 			if (turned) {
 				camera.drag(event.screen.x, event.screen.y);
 			} else {
-				const Foundation::Vec2 travel = event.screen - pressPoint;
-				if (travel.x * travel.x + travel.y * travel.y > ui::kDragThreshold * ui::kDragThreshold) {
+				const cedar::Vec2 travel = event.screen - pressPoint;
+				if (travel.x * travel.x + travel.y * travel.y > sitka::kDragThreshold * sitka::kDragThreshold) {
 					camera.beginDrag(event.screen.x, event.screen.y);
 					turned = true;
 				}
 			}
 			return true;
 
-		case ui::PointerEvent::Type::Up:
-		case ui::PointerEvent::Type::Cancel:
-			if (pressed && (event.button == foundation::MouseButton::Left || event.type == ui::PointerEvent::Type::Cancel)) {
+		case sitka::PointerEvent::Type::Up:
+		case sitka::PointerEvent::Type::Cancel:
+			if (pressed && (event.button == sitka::MouseButton::Left || event.type == sitka::PointerEvent::Type::Cancel)) {
 				if (turned) {
 					camera.endDrag();
 				}
@@ -142,7 +142,7 @@ bool GlobeView::handleInput(ui::PointerEvent& event, const Foundation::Rect& rec
 			}
 			break;
 
-		case ui::PointerEvent::Type::Wheel:
+		case sitka::PointerEvent::Type::Wheel:
 			// ui's wheel is px of content, positive down; the camera's is notches, positive in.
 			if (contains(rect, event.screen)) {
 				camera.scroll(-event.wheel.y / 48.0F);
@@ -157,7 +157,7 @@ bool GlobeView::handleInput(ui::PointerEvent& event, const Foundation::Rect& rec
 	return false;
 }
 
-std::optional<planetview::LatLon> GlobeView::pick(Foundation::Vec2 pos, const Foundation::Rect& rect) const {
+std::optional<planetview::LatLon> GlobeView::pick(cedar::Vec2 pos, const cedar::Rect& rect) const {
 	if (!isReady() || !contains(rect, pos) || rect.width <= 0.0F || rect.height <= 0.0F) {
 		return std::nullopt;
 	}
@@ -167,7 +167,7 @@ std::optional<planetview::LatLon> GlobeView::pick(Foundation::Vec2 pos, const Fo
 	return planetview::pick(camera, aspect, ndcX, ndcY);
 }
 
-bool GlobeView::projectLatLon(planetview::LatLon site, const Foundation::Rect& rect,
+bool GlobeView::projectLatLon(planetview::LatLon site, const cedar::Rect& rect,
                               float& outX, float& outY) const {
 	if (!isReady() || rect.height <= 0.0F) return false;
 	float aspect = rect.width / rect.height;

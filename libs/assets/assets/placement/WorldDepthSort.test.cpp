@@ -13,7 +13,7 @@
 #include "assets/placement/FloraRouting.h"
 #include "assets/placement/RenderContext.h"
 
-#include <vector/Types.h>
+#include <cedar/vector/Types.h>
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -31,8 +31,8 @@ namespace assets {
 		// Build a template mesh whose local-Y spans [minLocalY, maxLocalY]. Under
 		// the art convention +local-Y is toward the ground (south), so maxLocalY is
 		// the ground-contact line (trunk base / feet).
-		renderer::TessellatedMesh makeMesh(float minLocalY, float maxLocalY) {
-			renderer::TessellatedMesh mesh;
+		cedar::TessellatedMesh makeMesh(float minLocalY, float maxLocalY) {
+			cedar::TessellatedMesh mesh;
 			mesh.vertices.emplace_back(-0.5F, minLocalY);
 			mesh.vertices.emplace_back(0.5F, minLocalY);
 			mesh.vertices.emplace_back(0.0F, maxLocalY);
@@ -42,7 +42,7 @@ namespace assets {
 	} // namespace
 
 	TEST(WorldDepthSort, MeshYExtentScansVertices) {
-		const renderer::TessellatedMesh mesh = makeMesh(-3.0F, 0.5F);
+		const cedar::TessellatedMesh mesh = makeMesh(-3.0F, 0.5F);
 		const MeshYExtent				ext = meshYExtent(&mesh);
 		EXPECT_FLOAT_EQ(ext.minY, -3.0F);
 		EXPECT_FLOAT_EQ(ext.maxY, 0.5F);
@@ -50,7 +50,7 @@ namespace assets {
 
 	TEST(WorldDepthSort, MeshYExtentNullOrEmptyIsZero) {
 		EXPECT_FLOAT_EQ(meshYExtent(nullptr).maxY, 0.0F);
-		const renderer::TessellatedMesh empty;
+		const cedar::TessellatedMesh empty;
 		EXPECT_FLOAT_EQ(meshYExtent(&empty).minY, 0.0F);
 		EXPECT_FLOAT_EQ(meshYExtent(&empty).maxY, 0.0F);
 	}
@@ -58,7 +58,7 @@ namespace assets {
 	// Static occluder: anchorY = position.y + templateMaxY * scale (the trunk base
 	// in world space, the bottom-most world-Y of the rendered mesh).
 	TEST(WorldDepthSort, StaticTreeAnchorIsTrunkBaseWorldY) {
-		const renderer::TessellatedMesh tree = makeMesh(-3.0F, 0.5F);
+		const cedar::TessellatedMesh tree = makeMesh(-3.0F, 0.5F);
 		const MeshYExtent				ext = meshYExtent(&tree);
 		const float						positionY = 10.0F;
 		const float						scale = 2.0F;
@@ -68,7 +68,7 @@ namespace assets {
 
 	// Dynamic colonist: anchorY = position.y + meshMaxY * scale (its feet).
 	TEST(WorldDepthSort, ColonistAnchorIsFeetWorldY) {
-		const renderer::TessellatedMesh body = makeMesh(-0.9F, 0.9F);
+		const cedar::TessellatedMesh body = makeMesh(-0.9F, 0.9F);
 		const MeshYExtent				ext = meshYExtent(&body);
 		const float						placedPositionY = 20.0F;
 		const float						scale = 1.0F;
@@ -128,11 +128,11 @@ namespace assets {
 	// Tall or short routing is one answer per def, from its mature variant 0 at its
 	// unscaled height (FloraRouting.h). These pin the rule the bake and the sort share.
 	TEST(WorldDepthSort, RoutesTallFromMatureHeight) {
-		const renderer::TessellatedMesh tree = makeMesh(-3.0F, 0.5F); // 3.5 m
+		const cedar::TessellatedMesh tree = makeMesh(-3.0F, 0.5F); // 3.5 m
 		const MeshYExtent				treeExt = meshYExtent(&tree);
 		EXPECT_TRUE(routesTall(treeExt.maxY - treeExt.minY, /*isGroundcover=*/false));
 
-		const renderer::TessellatedMesh flora = makeMesh(-0.3F, 0.1F); // 0.4 m
+		const cedar::TessellatedMesh flora = makeMesh(-0.3F, 0.1F); // 0.4 m
 		const MeshYExtent				floraExt = meshYExtent(&flora);
 		EXPECT_FALSE(routesTall(floraExt.maxY - floraExt.minY, /*isGroundcover=*/false));
 	}

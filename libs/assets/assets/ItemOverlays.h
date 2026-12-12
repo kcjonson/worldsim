@@ -8,7 +8,7 @@
 #include "assets/AssetDefinition.h"
 #include "assets/PartsAsset.h"
 
-#include <vector/Types.h>
+#include <cedar/vector/Types.h>
 
 #include <glm/vec2.hpp>
 
@@ -22,7 +22,7 @@ namespace assets {
 	struct OverlayArea {
 		std::string				  name; ///< empty for an unnamed area
 		std::vector<AreaPolygon>  polygons;
-		renderer::TessellatedMesh fill; ///< vertices only; the drawer colours them
+		cedar::TessellatedMesh fill; ///< vertices only; the drawer colours them
 		/// Strictly inside the largest polygon (pointInside).
 		glm::vec2 labelPoint{0.0F};
 	};

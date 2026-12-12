@@ -15,7 +15,7 @@
 
 #include <core/Vec2d.h>
 #include <core/Vec2i64.h>
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -48,7 +48,7 @@ namespace construction::snap_guides {
 
 	/// Integer millimeters as double meters, exactly.
 	[[nodiscard]] Vec2d meters(const geometry::Vec2i64& millimeters);
-	[[nodiscard]] Vec2d toVec2d(::Foundation::Vec2 point);
+	[[nodiscard]] Vec2d toVec2d(::cedar::Vec2 point);
 	[[nodiscard]] double dot(Vec2d first, Vec2d second);
 	[[nodiscard]] double distanceBetween(Vec2d first, Vec2d second);
 
@@ -69,7 +69,7 @@ namespace construction::snap_guides {
 	struct GuideContext {
 		const assets::SnappingConfig*		   snapping = nullptr;
 		const ConstructionWorld*			   world = nullptr;
-		const std::vector<::Foundation::Vec2>* points = nullptr;
+		const std::vector<::cedar::Vec2>* points = nullptr;
 		Vec2d								   cursor;
 		DrawingAids							   aids;
 		SnapTool							   tool = SnapTool::Foundation;

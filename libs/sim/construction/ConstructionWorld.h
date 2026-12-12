@@ -6,7 +6,7 @@
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
 
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 
 #include <cstdint>
 #include <string>
@@ -242,8 +242,8 @@ namespace construction {
 
 		// Convenience overload: ring in float world meters, quantized via
 		// geometry::quantize before the same commit path. The fully-qualified
-		// ::Foundation::Vec2 disambiguates the math namespace from this struct.
-		CommitResult commitFoundation(const std::vector<::Foundation::Vec2>& meters, std::string material);
+		// ::cedar::Vec2 disambiguates the math namespace from this struct.
+		CommitResult commitFoundation(const std::vector<::cedar::Vec2>& meters, std::string material);
 
 		// --- Editing (Modify / whole demolish) -----------------------------
 

@@ -8,7 +8,7 @@
 #include <boolean/RingBoolean.h>
 #include <core/Vec2i64.h>
 #include <silhouette/Silhouette.h>
-#include <vector/SVGLoader.h>
+#include <cedar/vector/SVGLoader.h>
 
 #include <algorithm>
 #include <array>
@@ -26,28 +26,28 @@ namespace assets {
 
 		constexpr float kInfinity = std::numeric_limits<float>::infinity();
 
-		Foundation::Color shaded(Foundation::Color color, float shade) {
+		cedar::Color shaded(cedar::Color color, float shade) {
 			return {std::min(color.r * shade, 1.0F), std::min(color.g * shade, 1.0F), std::min(color.b * shade, 1.0F), color.a};
 		}
 
 		/// Triangles with 32-bit indices while a view is put together; it becomes a 16-bit mesh at the end.
 		struct WorkMesh {
 			std::vector<glm::vec2>		   positions;
-			std::vector<Foundation::Color> colors;
+			std::vector<cedar::Color> colors;
 			std::vector<uint32_t>		   indices;
 			/// A shape of a drawing that came back from tessellation without its fill or stroke, as the refusal names it.
 			std::optional<std::string> lostShape;
 
-			uint32_t add(glm::vec2 position, Foundation::Color color) {
+			uint32_t add(glm::vec2 position, cedar::Color color) {
 				positions.push_back(position);
 				colors.push_back(color);
 				return static_cast<uint32_t>(positions.size() - 1);
 			}
 
-			void append(const renderer::TessellatedMesh& mesh) {
+			void append(const cedar::TessellatedMesh& mesh) {
 				const auto base = static_cast<uint32_t>(positions.size());
 				for (size_t i = 0; i < mesh.vertices.size(); ++i) {
-					add(mesh.vertices[i], mesh.hasColors() ? mesh.colors[i] : Foundation::Color::white());
+					add(mesh.vertices[i], mesh.hasColors() ? mesh.colors[i] : cedar::Color::white());
 				}
 				for (const uint16_t index : mesh.indices) {
 					indices.push_back(base + index);
@@ -72,13 +72,13 @@ namespace assets {
 
 		struct ClipVertex {
 			glm::vec2		  position{0.0F};
-			Foundation::Color color;
+			cedar::Color color;
 			uint32_t		  from = kNone;
 			uint32_t		  to = kNone;
 			Place			  place = Place::Source;
 		};
 
-		Foundation::Color mixed(const Foundation::Color& from, const Foundation::Color& to, float along) {
+		cedar::Color mixed(const cedar::Color& from, const cedar::Color& to, float along) {
 			const auto mix = [&](float first, float second) { return first + (second - first) * along; };
 			return {mix(from.r, to.r), mix(from.g, to.g), mix(from.b, to.b), mix(from.a, to.a)};
 		}
@@ -237,13 +237,13 @@ namespace assets {
 		}
 
 		/// A closed stroke round `ring`, built in screen space.
-		void appendClosedStroke(const std::vector<glm::vec2>& ring, Foundation::Color color, float width, WorkMesh& out) {
-			renderer::TessellatedMesh mesh;
+		void appendClosedStroke(const std::vector<glm::vec2>& ring, cedar::Color color, float width, WorkMesh& out) {
+			cedar::TessellatedMesh mesh;
 			assets::appendClosedStroke(ring, color, width, mesh);
 			out.append(mesh);
 		}
 
-		void appendConvexFill(const std::vector<glm::vec2>& ring, Foundation::Color color, WorkMesh& out) {
+		void appendConvexFill(const std::vector<glm::vec2>& ring, cedar::Color color, WorkMesh& out) {
 			if (ring.size() < 3) {
 				return;
 			}
@@ -258,13 +258,13 @@ namespace assets {
 
 		/// Whether a shape's fill has area to draw: a subpath of three or more points enclosing some. A fill along a line
 		/// (an open polyline filled by default) draws nothing, and that is no loss.
-		bool fillHasArea(const renderer::LoadedSVGShape& shape) {
+		bool fillHasArea(const cedar::LoadedSVGShape& shape) {
 			constexpr double kLeastArea = 1.0e-10; // square metres
-			return shape.hasFill && std::any_of(shape.paths.begin(), shape.paths.end(), [](const renderer::VectorPath& path) {
+			return shape.hasFill && std::any_of(shape.paths.begin(), shape.paths.end(), [](const cedar::VectorPath& path) {
 					   double doubled = 0.0;
 					   for (size_t i = 0; i < path.vertices.size(); ++i) {
-						   const Foundation::Vec2& from = path.vertices[i];
-						   const Foundation::Vec2& to = path.vertices[(i + 1) % path.vertices.size()];
+						   const cedar::Vec2& from = path.vertices[i];
+						   const cedar::Vec2& to = path.vertices[(i + 1) % path.vertices.size()];
 						   doubled += static_cast<double>(from.x) * to.y - static_cast<double>(to.x) * from.y;
 					   }
 					   return path.vertices.size() >= 3 && std::abs(doubled) * 0.5 > kLeastArea;
@@ -272,9 +272,9 @@ namespace assets {
 		}
 
 		/// Whether a shape's stroke has a segment to draw.
-		bool strokeHasLength(const renderer::LoadedSVGShape& shape) {
+		bool strokeHasLength(const cedar::LoadedSVGShape& shape) {
 			constexpr float kLeastLength = 1.0e-5F; // metres, well over salal's cutoff for a degenerate segment
-			return shape.hasStroke && shape.strokeWidth > 0.0F && std::any_of(shape.paths.begin(), shape.paths.end(), [](const renderer::VectorPath& path) {
+			return shape.hasStroke && shape.strokeWidth > 0.0F && std::any_of(shape.paths.begin(), shape.paths.end(), [](const cedar::VectorPath& path) {
 					   for (size_t i = 0; i + 1 < path.vertices.size(); ++i) {
 						   if (std::hypot(path.vertices[i + 1].x - path.vertices[i].x, path.vertices[i + 1].y - path.vertices[i].y) >= kLeastLength) {
 							   return true;
@@ -289,9 +289,9 @@ namespace assets {
 		/// A shape whose fill or stroke comes back empty (salal drops one it can't tessellate, or one past its index space,
 		/// with only a warning) is named in `art.lostShape`, and the view is refused rather than drawn without it. A shape
 		/// with both is tessellated as two, so each part's loss shows.
-		void appendDrawing(const ItemDrawing& drawing, float pixelsPerMeter, const renderer::ShapeMeshArgs& args, WorkMesh& art) {
+		void appendDrawing(const ItemDrawing& drawing, float pixelsPerMeter, const cedar::ShapeMeshArgs& args, WorkMesh& art) {
 			for (size_t index = 0; index < drawing.shapes.size(); ++index) {
-				const renderer::LoadedSVGShape& shape = drawing.shapes[index].shape;
+				const cedar::LoadedSVGShape& shape = drawing.shapes[index].shape;
 				if (drawing.shapes[index].minPixelsPerMeter > pixelsPerMeter) {
 					continue;
 				}
@@ -303,14 +303,14 @@ namespace assets {
 					}
 				};
 				if (fills && strokes) {
-					renderer::LoadedSVGShape fillOnly = shape;
+					cedar::LoadedSVGShape fillOnly = shape;
 					fillOnly.hasStroke = false;
-					renderer::LoadedSVGShape strokeOnly = shape;
+					cedar::LoadedSVGShape strokeOnly = shape;
 					strokeOnly.hasFill = false;
-					renderer::TessellatedMesh fill;
-					renderer::TessellatedMesh stroke;
-					renderer::appendShapeMesh(fillOnly, fill, args);
-					renderer::appendShapeMesh(strokeOnly, stroke, args);
+					cedar::TessellatedMesh fill;
+					cedar::TessellatedMesh stroke;
+					cedar::appendShapeMesh(fillOnly, fill, args);
+					cedar::appendShapeMesh(strokeOnly, stroke, args);
 					if (fill.vertices.empty()) {
 						lose("fill");
 					}
@@ -321,8 +321,8 @@ namespace assets {
 					art.append(stroke);
 					continue;
 				}
-				renderer::TessellatedMesh one;
-				renderer::appendShapeMesh(shape, one, args);
+				cedar::TessellatedMesh one;
+				cedar::appendShapeMesh(shape, one, args);
 				if (one.vertices.empty() && (fills || strokes)) {
 					lose(fills ? "fill" : "stroke");
 				}
@@ -346,7 +346,7 @@ namespace assets {
 					continue;
 				}
 				const PartFace&					   partFace = part.faces[face.face];
-				const Foundation::AffineTransform2D& matrix = face.matrix;
+				const cedar::AffineTransform2D& matrix = face.matrix;
 				const std::vector<glm::vec2>	   corners = {
 					  matrix.applyToPoint({0.0F, 0.0F}),
 					  matrix.applyToPoint({partFace.lengthMeters, 0.0F}),
@@ -355,14 +355,14 @@ namespace assets {
 				};
 				if (!face.drawsArt) {
 					// A face too narrow for its drawing takes the drawing's average colour, so it doesn't pop to another one.
-					const Foundation::Color plain = partFace.drawing.has_value() ? parts.drawings[*partFace.drawing].averageColor : part.sideColor;
+					const cedar::Color plain = partFace.drawing.has_value() ? parts.drawings[*partFace.drawing].averageColor : part.sideColor;
 					appendConvexFill(corners, shaded(plain, face.shade), out);
 					continue;
 				}
 				WorkMesh art;
 				appendDrawing(
 					parts.drawings[*partFace.drawing], pixelsPerMeter,
-					{.transform = matrix, .vectorEffect = renderer::VectorEffect::NonScalingStroke, .brightness = face.shade}, art
+					{.transform = matrix, .vectorEffect = cedar::VectorEffect::NonScalingStroke, .brightness = face.shade}, art
 				);
 				if (art.lostShape.has_value() && !out.lostShape.has_value()) {
 					out.lostShape = art.lostShape;
@@ -382,11 +382,11 @@ namespace assets {
 				const float		composed = turnRadians + placement.turnRadians;
 				const glm::vec2 origin =
 					turnedPoint(turnedPoint(part.boundsMin, placement.turnRadians) + placement.offsetMeters, turnRadians) + lift;
-				const Foundation::AffineTransform2D matrix{
+				const cedar::AffineTransform2D matrix{
 					.a = std::cos(composed), .b = std::sin(composed), .c = -std::sin(composed), .d = std::cos(composed), .e = origin.x, .f = origin.y
 				};
 				WorkMesh art;
-				appendDrawing(parts.drawings[*part.topDrawing], pixelsPerMeter, {.transform = matrix, .vectorEffect = renderer::VectorEffect::NonScalingStroke}, art);
+				appendDrawing(parts.drawings[*part.topDrawing], pixelsPerMeter, {.transform = matrix, .vectorEffect = cedar::VectorEffect::NonScalingStroke}, art);
 				if (art.lostShape.has_value() && !out.lostShape.has_value()) {
 					out.lostShape = art.lostShape;
 				}
@@ -919,8 +919,8 @@ namespace assets {
 				}
 				std::vector<Cut> pieces;
 				for (size_t i = 0; i < ring.size(); ++i) {
-					const Foundation::Vec2 fromMetres = geometry::dequantize(ring[i]);
-					const Foundation::Vec2 toMetres = geometry::dequantize(ring[(i + 1) % ring.size()]);
+					const cedar::Vec2 fromMetres = geometry::dequantize(ring[i]);
+					const cedar::Vec2 toMetres = geometry::dequantize(ring[(i + 1) % ring.size()]);
 					const glm::vec2		   from{fromMetres.x, fromMetres.y};
 					const glm::vec2		   to{toMetres.x, toMetres.y};
 					const float			   lowX = std::min(from.x, to.x);
@@ -1269,7 +1269,7 @@ namespace assets {
 		}
 
 		view.vertexCount = static_cast<uint32_t>(assembled.positions.size());
-		renderer::TessellatedMesh& mesh = view.mesh;
+		cedar::TessellatedMesh& mesh = view.mesh;
 		mesh.vertices = std::move(assembled.positions);
 		mesh.colors = std::move(assembled.colors);
 		mesh.indices.reserve(assembled.indices.size());
@@ -1288,7 +1288,7 @@ namespace assets {
 		const float		   turnRadians = turnRadiansFromQuanta(turnQuanta);
 		// A millimetre more for rounding the footprints to millimetres and another for the one union's simplification,
 		// either of which may cut that far inside, so the outline's stroke stays within the silhouette.
-		const std::int64_t pad = geometry::quantize(Foundation::Vec2{config.outlineHalfWidthMeters(), 0.0F}).x + 1 + geometry::kBooleanSimplifyEpsMm;
+		const std::int64_t pad = geometry::quantize(cedar::Vec2{config.outlineHalfWidthMeters(), 0.0F}).x + 1 + geometry::kBooleanSimplifyEpsMm;
 		std::vector<geometry::Ring> shapes;
 		for (uint32_t placement = 0; placement < parts.placements.size(); ++placement) {
 			const std::vector<glm::vec2> footprint = turnedFootprint(parts, placement, turnRadians);
@@ -1298,8 +1298,8 @@ namespace assets {
 			const PartDefinition&  part = parts.parts[parts.placements[placement].part];
 			std::vector<geometry::Vec2i64> lifted;
 			for (const glm::vec2& point : footprint) {
-				lifted.push_back(geometry::quantize(Foundation::Vec2{point.x, point.y - part.bottomMeters * config.heightRatio}));
-				lifted.push_back(geometry::quantize(Foundation::Vec2{point.x, point.y - part.topMeters * config.heightRatio}));
+				lifted.push_back(geometry::quantize(cedar::Vec2{point.x, point.y - part.bottomMeters * config.heightRatio}));
+				lifted.push_back(geometry::quantize(cedar::Vec2{point.x, point.y - part.topMeters * config.heightRatio}));
 			}
 			shapes.push_back(geometry::dilateConvex(geometry::convexHull(std::move(lifted)), pad));
 		}

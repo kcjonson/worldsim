@@ -1,5 +1,5 @@
 /*
- * Write the icon set (icons.json) as filled SVGs for salal's salal_icons(), into
+ * Write the icon set (icons.json) as filled SVGs for sitka's sitka_icons(), into
  * libs/theme/icons/: filled glyphs as they are, stroked ones outlined at the
  * set's stroke width with round caps and joins, each icon one traced shape.
  * plusBold is plus at stroke width 3. assets/ui/icons' ten go there too.

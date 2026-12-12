@@ -3,7 +3,7 @@
 // How things with height are drawn: assets/config/rendering/view.xml (docs/technical/rendering/
 // rotatable-placed-items.md, sections 2, 6, 7, 10, and 18). Every length is in metres.
 
-#include <graphics/Color.h>
+#include <cedar/graphics/Color.h>
 
 #include <atomic>
 #include <cstdint>
@@ -61,9 +61,9 @@ namespace assets {
 		std::vector<ToneAnchor> toneAnchors;
 
 		/// Part outlines (section 6.5).
-		Foundation::Color outlineColor;
+		cedar::Color outlineColor;
 		float			  outlineWidthMeters = 0.0F;
-		Foundation::Color outlineTopColor; ///< its alpha is topOpacity
+		cedar::Color outlineTopColor; ///< its alpha is topOpacity
 		float			  outlineTopWidthMeters = 0.0F;
 
 		/// Item drawings (sections 5 and 6).
