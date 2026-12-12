@@ -2,6 +2,7 @@
 
 #include "scenes/game/dev/DevJson.h"
 
+#include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionValidator.h>
 
 #include <cstdint>
@@ -67,8 +68,13 @@ namespace world_sim {
 		for (const auto& opening : world.openings()) {
 			out << (first ? "" : ",");
 			first = false;
+			// 0 for a preset the registry does not hold.
+			const assets::OpeningThickness* thickness = assets::ConstructionRegistry::Get().getOpeningThickness(opening.thicknessPreset);
+			const double					thicknessMeters = thickness != nullptr ? static_cast<double>(thickness->thicknessMeters) : 0.0;
 			out << "{\"id\":" << static_cast<unsigned long long>(opening.id) << ",\"type\":\"" << jsonEscape(opening.type) << "\",\"material\":\""
-				<< jsonEscape(opening.material) << "\",\"wall\":" << static_cast<unsigned long long>(opening.segment)
+				<< jsonEscape(opening.material) << "\",\"thicknessPreset\":\"" << jsonEscape(opening.thicknessPreset)
+				<< "\",\"thicknessMeters\":" << jsonNumber(thicknessMeters)
+				<< ",\"wall\":" << static_cast<unsigned long long>(opening.segment)
 				<< ",\"fractionAlongWall\":" << jsonNumber(static_cast<double>(opening.t)) << ",\"state\":\""
 				<< (opening.state == construction::FoundationState::Built ? "Built" : "Blueprint") << "\",\"entity\":"
 				<< static_cast<unsigned long long>(opening.entity);

@@ -619,8 +619,8 @@ TEST(ConstructionWorldWallTests, OpeningsReattachByParamRangeAcrossSplit) {
 	ASSERT_TRUE(base.ok());
 
 	// Two openings: one in each half once the segment is split at t=0.5.
-	cw::OpeningId low = world.addOpening(base.id, 0.25F, "door", "wood");
-	cw::OpeningId high = world.addOpening(base.id, 0.75F, "window", "glass");
+	cw::OpeningId low = world.addOpening(base.id, 0.25F, "door", "wood", "Regular");
+	cw::OpeningId high = world.addOpening(base.id, 0.75F, "window", "glass", "Regular");
 	ASSERT_NE(low, kInvalidOpening);
 	ASSERT_NE(high, kInvalidOpening);
 
@@ -645,6 +645,27 @@ TEST(ConstructionWorldWallTests, OpeningsReattachByParamRangeAcrossSplit) {
 	EXPECT_EQ(world.getVertex(highSeg->v0)->pos, Vec2i64(4000, 0));
 	EXPECT_EQ(world.getVertex(highSeg->v1)->pos, Vec2i64(8000, 0));
 	EXPECT_FLOAT_EQ(highAfter->t, 0.5F);
+}
+
+TEST(ConstructionWorldWallTests, SplitKeepsOpeningThickness) {
+	ConstructionWorld	   world;
+	const cw::FoundationId host = makeHost(world);
+
+	SegmentCommitResult base = world.commitSegment({0, 0}, {8000, 0}, "stone", "thick", host, world.version());
+	ASSERT_TRUE(base.ok());
+	const cw::OpeningId low = world.addOpening(base.id, 0.25F, "door", "wood", "Thin");
+	const cw::OpeningId high = world.addOpening(base.id, 0.75F, "window", "glass", "Thick");
+	ASSERT_EQ(world.getOpening(low)->thicknessPreset, "Thin");
+
+	ASSERT_TRUE(world.commitSegment({4000, 0}, {4000, 5000}, "wood", "thin", host, world.version()).ok());
+
+	// Each is on its own half of the split wall, with the thickness it was placed with.
+	ASSERT_NE(world.getOpening(low), nullptr);
+	ASSERT_NE(world.getOpening(high), nullptr);
+	EXPECT_NE(world.getOpening(low)->segment, world.getOpening(high)->segment);
+	EXPECT_NE(world.getOpening(low)->segment, base.id);
+	EXPECT_EQ(world.getOpening(low)->thicknessPreset, "Thin");
+	EXPECT_EQ(world.getOpening(high)->thicknessPreset, "Thick");
 }
 
 TEST(ConstructionWorldWallTests, SplitClearsOldSegmentEntity) {
@@ -738,7 +759,7 @@ TEST(ConstructionWorldWallTests, RemoveSegmentDropsItsOpenings) {
 
 	SegmentCommitResult seg = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", host, world.version());
 	ASSERT_TRUE(seg.ok());
-	cw::OpeningId opening = world.addOpening(seg.id, 0.5F, "door", "wood");
+	cw::OpeningId opening = world.addOpening(seg.id, 0.5F, "door", "wood", "Regular");
 	ASSERT_NE(opening, kInvalidOpening);
 	ASSERT_EQ(world.openings().size(), 1u);
 
@@ -753,8 +774,8 @@ TEST(ConstructionWorldWallTests, RemoveSegmentSurfacesOpeningEntitiesForDespawn)
 
 	SegmentCommitResult seg = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", host, world.version());
 	ASSERT_TRUE(seg.ok());
-	const cw::OpeningId linked = world.addOpening(seg.id, 0.4F, "door", "wood");
-	const cw::OpeningId unlinked = world.addOpening(seg.id, 0.7F, "window", "wood");
+	const cw::OpeningId linked = world.addOpening(seg.id, 0.4F, "door", "wood", "Regular");
+	const cw::OpeningId unlinked = world.addOpening(seg.id, 0.7F, "window", "wood", "Regular");
 	ASSERT_NE(linked, kInvalidOpening);
 	ASSERT_NE(unlinked, kInvalidOpening);
 	ASSERT_TRUE(world.setOpeningEntity(linked, ecs::EntityID{42}));
@@ -858,7 +879,7 @@ TEST(ConstructionWorldWallTests, VersionBumpsOnWallMutationNotOnQuery) {
 
 	// addOpening bumps; split (a real commit) bumps.
 	const std::uint64_t beforeOpening = world.version();
-	(void)world.addOpening(seg.id, 0.5F, "door", "wood");
+	(void)world.addOpening(seg.id, 0.5F, "door", "wood", "Regular");
 	EXPECT_GT(world.version(), beforeOpening);
 }
 

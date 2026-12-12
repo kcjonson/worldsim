@@ -190,9 +190,9 @@ TEST_F(OpeningRangeTest, DoorRangeOnAWallBesideASteppedJoinIsMeasuredFromTheStep
 
 	const auto&					registry = ConstructionRegistry::Get();
 	const ConstructionValidator validator(registry.constraints(), world);
-	EXPECT_TRUE(validator.validateOpening(heavy, 0.5F, "Door", "Wood").ok());
-	EXPECT_TRUE(validator.validateOpening(heavy, range->minT, "Door", "Wood").ok());
-	EXPECT_EQ(validator.validateOpening(heavy, range->minT - 0.002F, "Door", "Wood").code, ValidationCode::OpeningMarginTooSmall);
+	EXPECT_TRUE(validator.validateOpening(heavy, 0.5F, "Door", "Wood", "Regular").ok());
+	EXPECT_TRUE(validator.validateOpening(heavy, range->minT, "Door", "Wood", "Regular").ok());
+	EXPECT_EQ(validator.validateOpening(heavy, range->minT - 0.002F, "Door", "Wood", "Regular").code, ValidationCode::OpeningMarginTooSmall);
 
 	// The cursor just past the join: the snap stops where the validator does.
 	const SnapEngine  engine(registry.snapping(), world);
@@ -200,7 +200,7 @@ TEST_F(OpeningRangeTest, DoorRangeOnAWallBesideASteppedJoinIsMeasuredFromTheStep
 	ASSERT_TRUE(snap.valid);
 	EXPECT_EQ(snap.segment, heavy);
 	EXPECT_FLOAT_EQ(snap.t, range->minT);
-	EXPECT_TRUE(validator.validateOpening(heavy, snap.t, "Door", "Wood").ok());
+	EXPECT_TRUE(validator.validateOpening(heavy, snap.t, "Door", "Wood", "Regular").ok());
 }
 
 // A 1 m Light wall between two 2 m Heavy walls, each 8 degrees off straight. Both
@@ -300,7 +300,7 @@ TEST_F(OpeningRangeTest, OpeningOnTheRescuedShortWall) {
 	const double drawnLength = 1.0 - static_cast<double>(drawnV0 + drawnV1) / 1000.0;
 
 	const ConstructionValidator	   validator(ConstructionRegistry::Get().constraints(), world);
-	const ValidationResult door = validator.validateOpening(shortWall, 0.5F, "Door", "Wood");
+	const ValidationResult door = validator.validateOpening(shortWall, 0.5F, "Door", "Wood", "Regular");
 	EXPECT_EQ(door.code, ValidationCode::OpeningWallTooShort);
 	EXPECT_NEAR(door.measuredValue, drawnLength, 1e-6);
 
@@ -330,7 +330,7 @@ TEST_F(OpeningRangeTest, NoRangeOnAWallInARejectedGraph) {
 	EXPECT_FALSE(openingRange(world, longWall, kDoorWidthMeters, marginMeters()).has_value());
 	EXPECT_FALSE(openingRange(world, shortWall, kDoorWidthMeters, marginMeters()).has_value());
 	const ConstructionValidator validator(ConstructionRegistry::Get().constraints(), world);
-	EXPECT_EQ(validator.validateOpening(longWall, 0.5F, "Door", "Wood").code, ValidationCode::OpeningSegmentInvalid);
+	EXPECT_EQ(validator.validateOpening(longWall, 0.5F, "Door", "Wood", "Regular").code, ValidationCode::OpeningSegmentInvalid);
 }
 
 // A 0.15 m Light stub off a Standard wall at 60 degrees: the acute corner's trims overrun

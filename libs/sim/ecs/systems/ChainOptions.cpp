@@ -138,6 +138,41 @@ namespace ecs {
 		/// A slot claim, as a bit of assets::ClaimKind.
 		constexpr auto kSlotClaim = static_cast<uint8_t>(1U << static_cast<unsigned>(assets::ClaimKind::Slot));
 
+		/// A low-mood behavior's take on its drawn target, as its target's query sizes it: the amount of the first `do` with an
+		/// amount after a `go to="target"` in its effect chain or a chain it runs or fetches with, and for a take to full,
+		/// what it fills.
+		struct TakeOnTarget {
+			std::optional<assets::StepAmount> amountOnTarget;
+			std::optional<assets::StepFill>	  fill;
+		};
+		bool readTakeOnTarget(
+			const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> handle, std::size_t depth, TakeOnTarget& read
+		) {
+			const assets::ChainEntry& chain = library.chains[handle.index];
+			for (std::size_t index = 0; index < chain.steps.size(); ++index) {
+				const assets::ChainStep& step = chain.steps[index];
+				const auto*				 go = std::get_if<assets::GoStep>(&step.step);
+				const auto* acting = index + 1 < chain.steps.size() ? std::get_if<assets::DoStep>(&chain.steps[index + 1].step) : nullptr;
+				if (go != nullptr && go->to == assets::StepTarget::Target && acting != nullptr && !acting->on && acting->amount) {
+					read.amountOnTarget = acting->amount;
+					if (acting->amount == assets::StepAmount::Full) {
+						read.fill = assets::fillAfter(library, chain, index + 1);
+					}
+					return true;
+				}
+				const assets::EntryHandle<assets::ChainEntry> nested = assets::nestedChain(step);
+				if (nested.valid() && depth + 1 < ChainProgress::kMaxDepth && readTakeOnTarget(library, nested, depth + 1, read)) {
+					return true;
+				}
+			}
+			return false;
+		}
+		[[nodiscard]] TakeOnTarget takeOnTarget(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> effect) {
+			TakeOnTarget read;
+			readTakeOnTarget(library, effect, 0, read);
+			return read;
+		}
+
 		/// The claim kinds the steps acting on the option's target `which` name: the `do` after a `go to` it with no `on`,
 		/// or a `do on` it, in the chain and the chains it runs; for the source, a slot any `do` names too.
 		[[nodiscard]] uint8_t claimsOn(
@@ -671,7 +706,13 @@ namespace ecs {
 			for (const assets::EntryHandle<assets::BehaviorEntry> behavior : creature.behaviors) {
 				const assets::BehaviorEntry& entry = entries.behaviors[behavior.index];
 				if (entry.lowMood) {
-					chains.lowMood.push_back({.behavior = behavior, .claimsOnTarget = claimsOn(entries, entry.lowMood->effect.handle, assets::StepTarget::Target, 0)});
+					const TakeOnTarget take = takeOnTarget(entries, entry.lowMood->effect.handle);
+					chains.lowMood.push_back({
+						.behavior = behavior,
+						.claimsOnTarget = claimsOn(entries, entry.lowMood->effect.handle, assets::StepTarget::Target, 0),
+						.amountOnTarget = take.amountOnTarget,
+						.fill = take.fill,
+					});
 					rollsEpisodes = true;
 				}
 				for (std::size_t rowIndex = 0; rowIndex < entry.idle.size(); ++rowIndex) {
@@ -976,10 +1017,12 @@ namespace ecs {
 		NeedMask seekingNeeds = 0;
 		NeedMask offeredNeeds = 0;
 		// An action that consumes is offered only while the creature holds a unit it would use up, edible being the one
-		// capability a `<consume>` names.
-		const bool holdsFood = std::ranges::any_of(m_registry.edibleItemNames(), [&](const std::string& food) {
-			return decision.inventory.hasItem(food);
-		});
+		// capability a `<consume>` names. Food an episode he is in took to set down is not his to eat.
+		const auto* episode = world->getComponent<LowMoodEpisode>(decision.entity);
+		const bool	holdsFood = std::ranges::any_of(m_registry.edibleItemNames(), [&](const std::string& food) {
+			 const uint32_t held = decision.inventory.getQuantity(food);
+			 return held > 0 && (episode == nullptr || held > setAsideUnits(episode, m_registry.getDefNameId(food)));
+		 });
 		for (std::size_t index = 0; index < creature.needChains.size(); ++index) {
 			const CreatureChains::NeedChain& row = creature.needChains[index];
 			const uint8_t					 slot = needChainSlots[index];
@@ -1887,7 +1930,8 @@ namespace ecs {
 		const ChainStart start{.chain = offer.chain, .target = offer.target, .source = offer.source, .destination = offer.destination, .goal = offer.goal};
 		const ActionSystem::ReachedStep reached = decision.actions->firstReachedStep(decision.inventory, start);
 		offer.takes = reached.go != nullptr && reached.acting != nullptr && performs<assets::TakeEffect>(*library, reached.acting->action.handle);
-		offer.takesMealAmount = offer.takes && reached.acting->amount == assets::StepAmount::Meal;
+		offer.takesMealAmount =
+			offer.takes && (reached.acting->amount == assets::StepAmount::Meal || reached.acting->amount == assets::StepAmount::Full);
 		offer.consumesInPlace =
 			reached.go == nullptr && reached.firstDo != nullptr && performs<assets::ConsumeEffect>(*library, reached.firstDo->action.handle);
 		// A need's option asks a nearest-of round, widened by the query of the `go` it reaches (roundWideningOf).

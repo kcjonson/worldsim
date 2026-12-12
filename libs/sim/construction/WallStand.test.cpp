@@ -63,7 +63,7 @@ namespace {
 		}
 
 		void opening(SegmentId host, float fraction, const char* type, bool built = true) {
-			const OpeningId id = world.addOpening(host, fraction, type, "Wood");
+			const OpeningId id = world.addOpening(host, fraction, type, "Wood", "Regular");
 			ASSERT_NE(id, kInvalidOpening);
 			if (built) {
 				world.setOpeningState(id, FoundationState::Built);

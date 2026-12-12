@@ -409,7 +409,7 @@ namespace {
 		pixelsPerMeter = 16.0F;
 		const SegmentId light = wall({0, 0}, {2000, 0}, "Light");
 		wall({2000, 0}, {4000, 0}, "Heavy");
-		ASSERT_NE(world.addOpening(light, 0.5F, "Door", "Wood"), construction::kInvalidOpening);
+		ASSERT_NE(world.addOpening(light, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 		const worldview::WallView wallView = view();
 		ASSERT_TRUE(wallView.error.empty()) << wallView.error;
 		// Each wall's free end: the Light wall's west, the Heavy wall's east.
@@ -662,7 +662,7 @@ namespace {
 	// the whole cap as drawn; the cap under it stays whole. Everything else a built wall draws is opaque.
 	TEST_F(WallViewTest, UnbuiltOpeningOnBuiltWall) {
 		const SegmentId segment = wall({0, 0}, {4000, 0});
-		ASSERT_NE(world.addOpening(segment, 0.5F, "Door", "Wood"), construction::kInvalidOpening);
+		ASSERT_NE(world.addOpening(segment, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 		const worldview::WallView wallView = view();
 		ASSERT_TRUE(wallView.error.empty()) << wallView.error;
 		Box ghost;

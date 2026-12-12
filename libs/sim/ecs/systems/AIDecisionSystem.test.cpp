@@ -7240,7 +7240,7 @@ namespace ecs::test {
 			const std::vector<construction::SegmentId> walls = buildWalls(corners, true);
 			wallSegment										 = walls.back();
 			if (withDoor) {
-				door = construction.addOpening(wallSegment, 0.5F, "Door", "Wood");
+				door = construction.addOpening(wallSegment, 0.5F, "Door", "Wood", "Regular");
 				EXPECT_NE(door, construction::kInvalidOpening);
 				EXPECT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
 			}
@@ -7330,7 +7330,7 @@ namespace ecs::test {
 			wood.itemProperties->stackSize = 40;
 			wood.itemProperties->massKg	   = 1.0F;
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(wood));
-			const construction::OpeningId opening = construction.addOpening(segment, 0.5F, type, "Wood");
+			const construction::OpeningId opening = construction.addOpening(segment, 0.5F, type, "Wood", "Regular");
 			EXPECT_NE(opening, construction::kInvalidOpening);
 			const EntityID site = world->createEntity();
 			world->addComponent<Position>(site, Position{at});
@@ -7616,7 +7616,7 @@ namespace ecs::test {
 		wireShippedChains();
 		const std::array<geometry::Vec2i64, 2>	   ends{{{8000, -4000}, {8000, 4000}}};
 		const std::vector<construction::SegmentId> walls   = buildWalls(ends, false);
-		const construction::OpeningId			   opening = construction.addOpening(walls.front(), 0.5F, "Door", "Wood");
+		const construction::OpeningId			   opening = construction.addOpening(walls.front(), 0.5F, "Door", "Wood", "Regular");
 		ASSERT_NE(opening, construction::kInvalidOpening);
 		ASSERT_TRUE(construction.setOpeningState(opening, construction::FoundationState::Built));
 		const EntityID doorEntity = world->createEntity();
@@ -10377,6 +10377,34 @@ namespace ecs::test {
 		EXPECT_GE(local.y, 0.3F + 0.25F) << "not standing in the strip in front: (" << local.x << ", " << local.y << ")";
 		EXPECT_LE(local.y, 1.1F);
 		EXPECT_LE(std::abs(local.x), 0.6F);
+	}
+
+	// A bio pile left in the strip (Relieve self on a station leaves one at its foot) has no body, so the bench stays
+	// usable and its bills are worked from the strip around it.
+	TEST_F(AIDecisionUseAreaTest, ABioPileInTheStripLeavesTheBenchUsable) {
+		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
+		nav->finishPendingBuilds();
+		// As shipped: waste, and no collision.
+		assets::AssetDefinition bioPile;
+		bioPile.defName = "Misc_BioPile";
+		bioPile.capabilities.waste = assets::WasteCapability{};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(bioPile));
+		const EntityID station = addStation();
+		const EntityID pile = world->createEntity();
+		world->addComponent<Position>(pile, Position{kStationAt + glm::vec2{0.0F, 0.7F}});
+		world->addComponent<Appearance>(pile, Appearance{"Misc_BioPile"});
+		const EntityID colonist = createColonist(kStationAt + glm::vec2{0.0F, 3.0F});
+		world->addComponent<Action>(colonist, Action{});
+		satisfyAllNeeds(*getNeeds(colonist));
+		const auto completed = [&] {
+			const WorkQueue* queue = world->getComponent<WorkQueue>(station);
+			return queue->jobs.empty() ? 3U : queue->jobs.front().completed;
+		};
+		for (int i = 0; i < 2000 && completed() == 0U; ++i) {
+			world->update(kTick);
+			ASSERT_EQ(useOf(station), UseState::Usable) << "tick " << i;
+		}
+		EXPECT_GT(completed(), 0U) << "never crafted beside the pile";
 	}
 
 	// A station in its crate, its store holding every input (the recipe has none), is offered to no one: nothing is

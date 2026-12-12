@@ -903,7 +903,9 @@ namespace construction {
 		return false;
 	}
 
-	OpeningId ConstructionWorld::addOpening(SegmentId segment, float t, std::string type, std::string material) {
+	OpeningId ConstructionWorld::addOpening(
+		SegmentId segment, float t, std::string type, std::string material, std::string thicknessPreset
+	) {
 		if (getSegment(segment) == nullptr) {
 			return kInvalidOpening;
 		}
@@ -913,6 +915,7 @@ namespace construction {
 		opening.t = std::clamp(t, 0.0F, 1.0F);
 		opening.type = std::move(type);
 		opening.material = std::move(material);
+		opening.thicknessPreset = std::move(thicknessPreset);
 		opening.state = FoundationState::Blueprint;
 		opening.entity = ecs::kInvalidEntity;
 		const OpeningId id = opening.id;

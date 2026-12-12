@@ -38,6 +38,7 @@
 #include <ecs/systems/MoodSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <test-support/TempFolder.h>
 #include <theme/Theme.h>
 #include <sitka/components/Dialog.h>
 #include <sitka/components/DropdownButton.h>
@@ -55,8 +56,11 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -97,6 +101,9 @@ namespace world_sim::testing {
 
 		class HudScene final : public app::Scene {
 		  public:
+			static constexpr int   kToolViewportWidth = 1920;
+			static constexpr int   kToolViewportHeight = 1080;
+			static constexpr float kToolPixelsPerMeter = 8.0F; // the drawing tools' own scale
 			struct Entities {
 				ecs::EntityID colonist{0};
 				ecs::EntityID newcomer{0}; // empty-handed, remembering nothing: a shorter dossier
@@ -117,6 +124,11 @@ namespace world_sim::testing {
 			[[nodiscard]] ecs::World&			  ecsWorld() { return world; }
 			[[nodiscard]] ecs::ThoughtEventTypeId thoughtType(std::string_view name) const { return thoughtTypes.type(name); }
 			[[nodiscard]] DrawingSystem&		  drawing() { return *drawingSystem; }
+			// The drawing tool's pointer at a point of the world, in metres.
+			void pointToolAt(cedar::Vec2 meters) {
+				const auto screen = camera.worldToScreen(meters.x, meters.y, kToolViewportWidth, kToolViewportHeight, kToolPixelsPerMeter);
+				drawingSystem->handleMouseMove(screen.x, screen.y, kToolViewportWidth, kToolViewportHeight, false);
+			}
 			// What the strip's tool picker asked for, in order.
 			[[nodiscard]] const std::vector<assets::FoundationTool>& foundationToolPicks() const { return pickedFoundationTools; }
 
@@ -130,6 +142,7 @@ namespace world_sim::testing {
 							pickedFoundationTools.push_back(tool);
 							drawingSystem->pickFoundationTool(tool);
 						},
+					.onOpeningThicknessSelected = [this](const std::string& name) { drawingSystem->setActiveOpeningThickness(name); },
 					.onKeyGuideOpened = [this] { drawingSystem->toggleKeyGuide(); },
 				};
 				if (wireBarCallbacks) {
@@ -698,6 +711,84 @@ namespace world_sim::testing {
 			EXPECT_EQ(shown("config_strip_materials"), nullptr);
 			EXPECT_EQ(lintEverywhere(), "");
 		}
+	}
+
+	// A door or window preset thicker than the wall the tool is on is disabled while the pointer is on that wall. It is
+	// picked from the strip, where the tool still holds the wall, and is enabled with no wall under the tool. No shipped
+	// preset is over a shipped wall, so the config here has one more, 0.25 m, over the Standard wall's 0.20 m.
+	TEST_F(SceneLayout, AnOpeningThicknessTheWallCannotTakeIsDisabledOnThatWallAndPickedFromTheStrip) {
+		const std::filesystem::path folder = test_support::repoRoot() / "assets" / "config" / "construction";
+		struct ShippedConfigAgain {
+			std::filesystem::path folder;
+			~ShippedConfigAgain() {
+				assets::ConstructionRegistry::Get().clear();
+				assets::ConstructionRegistry::Get().load(folder.string());
+			}
+		};
+		const ShippedConfigAgain shippedAgain{folder};
+		std::ifstream			 shipped(folder / "materials.xml");
+		std::string				 materials((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+		const std::size_t		 firstType = materials.find("<Type");
+		ASSERT_NE(firstType, std::string::npos);
+		materials.insert(firstType, "<Thickness name=\"Vault\"><thicknessMeters>0.25</thicknessMeters></Thickness>");
+		const test_support::TempFolder temporary("strip-opening-thickness");
+		std::ofstream(temporary.path() / "materials.xml") << materials;
+		assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
+		registry.clear();
+		ASSERT_TRUE(registry.loadMaterials((temporary.path() / "materials.xml").string()));
+		ASSERT_TRUE(registry.loadConstraints((folder / "constraints.xml").string()));
+		ASSERT_TRUE(registry.loadSnapping((folder / "snapping.xml").string()));
+		registry.loadRendering((folder / "rendering.xml").string());
+
+		HudScene& scene = openHud([](HudScene& opened) {
+			construction::ConstructionWorld& built = opened.drawing().world();
+			const auto						 floor =
+				built.commitFoundation(std::vector<cedar::Vec2>{{-3.0F, -8.0F}, {3.0F, -8.0F}, {3.0F, -4.0F}, {-3.0F, -4.0F}}, "Wood");
+			ASSERT_TRUE(floor.ok());
+			built.setState(floor.id, construction::FoundationState::Built);
+			const auto wall = built.commitSegment({-2000, -6000}, {2000, -6000}, "Wood", "Standard", floor.id, built.version());
+			ASSERT_TRUE(wall.ok());
+			built.setSegmentState(wall.id, construction::FoundationState::Built);
+			opened.drawing().activateOpeningTool("Door");
+		});
+		const auto enabled = [this](std::string_view id) {
+			const sitka::Component* card = shown(id);
+			return card != nullptr && card->isEnabledInTree();
+		};
+		const auto movePointerTo = [this](glm::vec2 windowPoint) {
+			platform->push({.type = sitka::InputEvent::Type::PointerMove, .position = windowPoint});
+			frame();
+		};
+		const auto centreOf = [this](std::string_view id) {
+			const cedar::Rect bounds = shown(id)->screenBounds();
+			return glm::vec2{bounds.x + (bounds.width * 0.5F), bounds.y + (bounds.height * 0.5F)} * app->uiLayoutScale();
+		};
+		const glm::vec2 onTheWorld{10.0F, 10.0F};
+		movePointerTo(onTheWorld);
+		ASSERT_NE(shown("config_strip_preset_Vault"), nullptr);
+		EXPECT_TRUE(enabled("config_strip_preset_Vault")) << "the tool is on no wall yet";
+
+		scene.pointToolAt({0.0F, -6.0F});
+		frame();
+		ASSERT_EQ(scene.drawing().status().openingThicknessesRefused, std::vector<std::string>{"Vault"});
+		EXPECT_FALSE(enabled("config_strip_preset_Vault"));
+		EXPECT_TRUE(enabled("config_strip_preset_Thick"));
+
+		// The pointer goes to the strip and the tool is not moved: it holds the wall, and the card takes the click.
+		movePointerTo(centreOf("config_strip_preset_Vault"));
+		EXPECT_EQ(scene.drawing().status().openingThicknessesRefused, std::vector<std::string>{"Vault"});
+		EXPECT_TRUE(enabled("config_strip_preset_Vault"));
+		press("config_strip_preset_Vault");
+		EXPECT_EQ(scene.drawing().status().openingThickness, "Vault");
+		EXPECT_EQ(scene.drawing().status().message, "thicker than the wall");
+
+		movePointerTo(onTheWorld);
+		EXPECT_FALSE(enabled("config_strip_preset_Vault")) << "off the strip, the tool still on the wall";
+
+		scene.pointToolAt({-20.0F, -30.0F});
+		frame();
+		EXPECT_TRUE(scene.drawing().status().openingThicknessesRefused.empty());
+		EXPECT_TRUE(enabled("config_strip_preset_Vault"));
 	}
 
 	TEST_F(SceneLayout, TheHudHoldsTogetherWithTheWallToolOn) {

@@ -115,7 +115,7 @@ TEST_F(WallCollisionSystemTest, AgentInSolidWallIsPushedOut) {
 TEST_F(WallCollisionSystemTest, AgentInDoorGapIsNotPushed) {
 	ConstructionWorld cw;
 	SegmentId south = buildWall(cw, {0, 0}, {4000, 0});
-	OpeningId door	= cw.addOpening(south, 0.5F, "Door", "Wood"); // t=0.5 -> x=2.0
+	OpeningId door	= cw.addOpening(south, 0.5F, "Door", "Wood", "Regular"); // t=0.5 -> x=2.0
 	ASSERT_NE(door, kInvalidOpening);
 	ASSERT_TRUE(cw.setOpeningState(door, FoundationState::Built));
 
@@ -138,7 +138,7 @@ TEST_F(WallCollisionSystemTest, AgentInDoorGapIsNotPushed) {
 TEST_F(WallCollisionSystemTest, AgentAtWindowIsPushedOut) {
 	ConstructionWorld cw;
 	SegmentId south = buildWall(cw, {0, 0}, {4000, 0});
-	OpeningId win	= cw.addOpening(south, 0.5F, "Window", "Wood");
+	OpeningId win	= cw.addOpening(south, 0.5F, "Window", "Wood", "Regular");
 	ASSERT_NE(win, kInvalidOpening);
 	ASSERT_TRUE(cw.setOpeningState(win, FoundationState::Built));
 

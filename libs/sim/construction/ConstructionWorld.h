@@ -212,13 +212,16 @@ namespace construction {
 	// from the segment's v0 toward v1. Attachment is by id + parameter, not
 	// position, so it survives a T-junction split (the split re-maps t into the
 	// half it falls in). Full opening creation/validation is Epic F; this record
-	// plus the split re-attach are all that is built now.
+	// plus the split re-attach are all that is built now. `thicknessPreset` is the
+	// opening's own thickness, a config NAME resolved against the registry's opening
+	// thickness presets as a segment's is against its material's.
 	struct Opening {
 		OpeningId		id = kInvalidOpening;
 		SegmentId		segment = kInvalidSegment;
 		float			t = 0.0F;
 		std::string		type;
 		std::string		material;
+		std::string		thicknessPreset;
 		FoundationState state = FoundationState::Blueprint;
 		ecs::EntityID	entity = ecs::kInvalidEntity;
 	};
@@ -461,8 +464,9 @@ namespace construction {
 		// Attach an opening to a segment at parameter t in [0,1]; t is clamped.
 		// Minimal creation hook so the split re-attach path is testable now; the
 		// OpeningTool's placement validation (margins, overlap) is Epic F.
-		// Returns kInvalidOpening for an unknown segment.
-		OpeningId addOpening(SegmentId segment, float t, std::string type, std::string material);
+		// `thicknessPreset` names the opening's own thickness. Returns kInvalidOpening
+		// for an unknown segment.
+		OpeningId addOpening(SegmentId segment, float t, std::string type, std::string material, std::string thicknessPreset);
 
 		// Mirror mutators for the opening's ECS-backed gameplay state, parallel to the
 		// foundation/segment ones. Both bump the version. Return false on unknown id.

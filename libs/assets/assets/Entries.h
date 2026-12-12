@@ -281,7 +281,9 @@ namespace assets {
 	struct ChainEntry;
 
 	enum class StepTarget : uint8_t { Target, Source, Destination };
-	enum class StepAmount : uint8_t { ForGoal, Meal, Carried };
+	/// `full`: what takes the need the open-ended consume after the take eats toward to its bound, at the item's
+	/// nutrition, at least one unit; `pack`: what his pack has room for.
+	enum class StepAmount : uint8_t { ForGoal, Meal, Carried, Full, Pack };
 	enum class ThoughtRecipient : uint8_t { Self, Target, Witnesses };
 
 	/// The claim kinds a `do` step names, as bits.
@@ -302,6 +304,9 @@ namespace assets {
 		std::optional<StepTarget>	on;
 		uint8_t						claims = 0;
 		std::optional<StepAmount>	amount;
+		/// `every`: a packful taken from a storage container goes on to each other item of this capability it holds, best
+		/// first, while his pack has room for it; only with amount `pack`.
+		std::optional<CapabilityType> every;
 		/// `when`: a condition asked of the creature as the step is reached, once; false or Unknown skips the step (no
 		/// claims taken, no action started) and the chain goes on. Empty for a step that always runs.
 		std::string when;
@@ -324,7 +329,11 @@ namespace assets {
 		float  change = 0.0F;
 	};
 
-	struct DropStep {};
+	/// Sets down what the chain took: into a storage container within reach that takes it, else as a pile where he stands;
+	/// `to="ground"` passes the storage container over and always leaves a pile.
+	struct DropStep {
+		bool toGround = false;
+	};
 
 	struct RunStep {
 		EntryReference<ChainEntry> chain;
@@ -460,6 +469,9 @@ namespace assets {
 		Relief relief = Relief::None;
 		/// The thought type a finished run's relief is given as, its size and hours the relief table's; empty for none.
 		std::string reliefThought;
+		/// `<relief wanted>`: the thought type a finished run gives each colonist whose claim on its target, for a need,
+		/// its chain took (who wanted what he took), about him; empty for none.
+		std::string reliefWanted;
 		std::vector<AffinityShift> affinities;
 		/// `announce`: the thought type the colonist is given when the behavior is picked, about its target, with the mood
 		/// cause of the moment; it is the episode's entry in the Log.
@@ -650,5 +662,26 @@ namespace assets {
 			return found == index.end() ? EntryHandle<Entry>{} : EntryHandle<Entry>{found->second};
 		}
 	};
+
+	/// What a take of amount `full` fills: the need, and the bound, its eating eats toward.
+	struct StepFill {
+		NeedId need;
+		float  upTo = 0.0F;
+	};
+
+	/// The fill of the take at `step` of `chain`: the first open-ended `<consume>` of a later `do` in the chain (an action
+	/// it names, not a group's member); none when no later step eats one.
+	[[nodiscard]] std::optional<StepFill> fillAfter(const EntryLibrary& library, const ChainEntry& chain, std::size_t step);
+
+	/// The chain a step runs as part of its own: a `run`'s chain, or a `have`'s fetch; none for any other step.
+	[[nodiscard]] inline EntryHandle<ChainEntry> nestedChain(const ChainStep& step) {
+		if (const auto* run = std::get_if<RunStep>(&step.step)) {
+			return run->chain.handle;
+		}
+		if (const auto* have = std::get_if<HaveStep>(&step.step)) {
+			return have->fetch.handle;
+		}
+		return {};
+	}
 
 } // namespace assets
