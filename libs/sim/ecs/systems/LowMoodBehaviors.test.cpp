@@ -446,43 +446,62 @@ namespace ecs::test {
 		world.reset();
 	}
 
-	// Oversleep: with no bed he lies where he is, "Sleeping in", and sleeps the night's sleep through though he is rested,
-	// so its act begins; then he lies in 4 h more, and it is over with "Slept it off" (small: +3 for 6 h) and its day's
-	// cooldown.
-	TEST_F(LowMoodBehaviorsTest, OversleepSleepsThroughThenLiesIn) {
+	// Oversleep is "4 h past rested": a rested colonist only lies in, 4 game hours where he is, "Sleeping in", and it is
+	// over with "Slept it off" (small: +3 for 6 h) and its day's cooldown. A tired one sleeps until rested, then lies in.
+	TEST_F(LowMoodBehaviorsTest, OversleepIsFourHoursPastRested) {
 		load({"human/oversleep"});
 		EXPECT_EQ(entryOf("human/oversleep").toast, assets::ToastLevel::None);
-		const EntityID low = colonist(kLowMood);
+		EXPECT_FLOAT_EQ(entryOf("human/oversleep").cooldownHours, 24.0F);
+		const EntityID rested = colonist(kLowMood);
+		const EntityID tired = colonist(kLowMood, {20.0F, 0.0F});
+		needAt(tired, NeedType::Energy, 50.0F);
 		world->update(0.016F);
-		lookNow(low);
+		lookNow(rested);
+		lookNow(tired);
 		world->update(0.016F);
-		ASSERT_TRUE(inEpisode(low));
-		ASSERT_TRUE(running(low, "human/oversleep"));
-		EXPECT_EQ(labelOf(low), std::optional<std::string>("Sleeping in"));
-		EXPECT_EQ(thoughtsOf(low, "stayed_in_bed"), 1U);
-		world->update(0.016F);
-		ASSERT_TRUE(performing(low, "human/sleep")) << "rested, he sleeps all the same";
-		EXPECT_TRUE(world->getComponent<LowMoodEpisode>(low)->actStartedAt.has_value()) << "so its act begins";
-		bool layIn = false;
-		for (int second = 0; second < 500 && !layIn; ++second) {
-			world->update(1.0F);
-			layIn = performing(low, "human/lie_in");
+		for (const EntityID sleeper : {rested, tired}) {
+			ASSERT_TRUE(inEpisode(sleeper));
+			ASSERT_TRUE(running(sleeper, "human/oversleep"));
+			EXPECT_EQ(labelOf(sleeper), std::optional<std::string>("Sleeping in"));
+			EXPECT_EQ(thoughtsOf(sleeper, "stayed_in_bed"), 1U);
 		}
-		ASSERT_TRUE(layIn) << "the night's sleep, then the lie-in";
+		world->update(0.016F);
+		EXPECT_TRUE(performing(rested, "human/lie_in")) << "rested, he only lies in";
+		EXPECT_TRUE(world->getComponent<LowMoodEpisode>(rested)->actStartedAt.has_value()) << "the lie-in is the act";
+		EXPECT_TRUE(performing(tired, "human/sleep_until_rested"));
+
 		for (int second = 0; second < 230; ++second) {
 			world->update(1.0F);
 		}
-		EXPECT_TRUE(inEpisode(low)) << "inside its 4 hours of lying in";
-		for (int second = 0; second < 30 && inEpisode(low); ++second) {
+		EXPECT_TRUE(inEpisode(rested)) << "inside its 4 hours";
+		for (int second = 0; second < 20 && inEpisode(rested); ++second) {
 			world->update(1.0F);
 		}
-		EXPECT_FALSE(inEpisode(low));
-		const Thought* relief = heldThought(low, "slept_it_off");
+		EXPECT_FALSE(inEpisode(rested)) << "4 hours past rested";
+		const Thought* relief = heldThought(rested, "slept_it_off");
 		ASSERT_NE(relief, nullptr);
 		ASSERT_TRUE(relief->moodEffect.has_value());
 		EXPECT_FLOAT_EQ(relief->moodEffect->amount, 3.0F);
 		EXPECT_FLOAT_EQ(relief->moodEffect->durationGameHours, 6.0F);
-		expectCooldown(low, 24.0);
+		expectCooldown(rested, 24.0);
+
+		EXPECT_TRUE(performing(tired, "human/sleep_until_rested")) << "still sleeping off 50 energy";
+		bool layIn = false;
+		for (int second = 0; second < 1200 && !layIn; ++second) {
+			world->update(1.0F);
+			layIn = performing(tired, "human/lie_in");
+		}
+		ASSERT_TRUE(layIn) << "rested, he lies in";
+		EXPECT_GE(world->getComponent<NeedsComponent>(tired)->get(NeedType::Energy).value, 99.0F);
+		for (int second = 0; second < 230; ++second) {
+			world->update(1.0F);
+		}
+		EXPECT_TRUE(inEpisode(tired)) << "inside the 4 hours past rested";
+		for (int second = 0; second < 20 && inEpisode(tired); ++second) {
+			world->update(1.0F);
+		}
+		EXPECT_FALSE(inEpisode(tired));
+		EXPECT_NE(heldThought(tired, "slept_it_off"), nullptr);
 		world.reset();
 	}
 
@@ -496,7 +515,7 @@ namespace ecs::test {
 		lookNow(low);
 		world->update(0.016F);
 		world->update(0.016F);
-		ASSERT_TRUE(performing(low, "human/sleep"));
+		ASSERT_TRUE(performing(low, "human/sleep_until_rested"));
 		needAt(low, NeedType::Hunger, 5.0F);
 		for (int tick = 0; tick < 10 && inEpisode(low); ++tick) {
 			world->update(0.6F);
@@ -511,8 +530,12 @@ namespace ecs::test {
 	// His sleep spot is a bed he knows within 50 m, else where he stands; the bed is his through the lie-in, so nobody
 	// takes it from under him.
 	TEST_F(LowMoodBehaviorsTest, OversleepTakesABedWithinFiftyMetresAndKeepsItThroughTheLieIn) {
-		const uint16_t sleepable = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Sleepable));
-		assets::AssetRegistry::Get().registerSyntheticDefinition("Test_LowMoodBed", sleepable);
+		const uint16_t			sleepable = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Sleepable));
+		assets::AssetDefinition bedDefinition;
+		bedDefinition.defName = "Test_LowMoodBed";
+		bedDefinition.label = "Bed";
+		bedDefinition.capabilities.sleepable = assets::SleepableCapability{};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(bedDefinition));
 		const uint32_t bed = assets::AssetRegistry::Get().getDefNameId("Test_LowMoodBed");
 		load({"human/oversleep"});
 		const EntityID near = colonist(kLowMood);
@@ -538,16 +561,17 @@ namespace ecs::test {
 			);
 			return holder.has_value() ? holder->colonist : kInvalidEntity;
 		};
+		needAt(near, NeedType::Energy, 80.0F);
 		world->update(0.6F);
+		ASSERT_TRUE(performing(near, "human/sleep_until_rested"));
 		world->update(0.6F);
-		ASSERT_TRUE(performing(near, "human/sleep"));
 		EXPECT_EQ(bedHolder(), near) << "the bed is his while he sleeps";
 		bool layIn = false;
-		for (int second = 0; second < 500 && !layIn; ++second) {
+		for (int second = 0; second < 1500 && !layIn; ++second) {
 			world->update(1.0F);
 			layIn = performing(near, "human/lie_in");
 		}
-		ASSERT_TRUE(layIn) << "the sleep, then the lie-in on the bed";
+		ASSERT_TRUE(layIn) << "rested, he lies in on the bed";
 		world->update(0.6F);
 		EXPECT_EQ(bedHolder(), near) << "the bed is his while he lies in";
 		world.reset();

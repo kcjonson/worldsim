@@ -1163,7 +1163,7 @@ kinds provided in C++. A leg is a `go` step and the `do` step after it.
 | Step | Does |
 |---|---|
 | `<go query="..."/>` or `<go to="..."/>` | walks to the target a query picks, or to a target the option already has: `target` (an order's or a low-mood behavior's), `source` (the work option's source), `destination` (the goal's destination) |
-| `<do action="..."/>` | performs an action, or an action group's member for the target, where the creature stands; `on` names the thing it works on when that is not the step it walked to (`on="destination"`) |
+| `<do action="..."/>` | performs an action, or an action group's member for the target, where the creature stands; `on` names the thing it works on when that is not the step it walked to (`on="destination"`); `when` skips it when false as it is reached |
 | `<have item="..." fetch="..."/>` or `<have capability="...">` | a goal: met when the creature carries the option's planned amount of the item beyond the cargo it was handed, or for a packaged target, carries that one thing, or the packaged thing is already at its placement target; otherwise it runs the named chain, which gets it |
 | `<think thought="..." to="self"/>` | gives a thought to `self`, `target`, or `witnesses` (every other creature that has thoughts and sees the step) |
 | `<need id="..." change="..."/>` | moves one of the creature's needs by a signed amount |
@@ -1174,6 +1174,19 @@ kinds provided in C++. A leg is a `go` step and the `do` step after it.
 A `do` names an action entry or an action group; one that does not exist is a load error. Taking a
 thing and damaging one are actions, so they are `do` steps with the action's duration, hands, and
 arrival rules.
+
+A `do` may carry `when="<condition>"`, asked of the creature once, as the step is reached: false or
+Unknown skips the step, which starts no action and lets go of the claims it names (they are taken with
+the chain's, as any later step's are), and the chain goes on to its next step; a chain whose every step
+is skipped finishes. The condition is read at load as a row's is: one that does not parse, one naming
+`target` (a step's condition is asked of the creature alone), or one reading the query engine
+(`count_of`, a fact) is a load error, and `when` on any other kind of step is refused. Oversleep's sleep
+is one: `<do action="sleep_until_rested" when="need(energy) &lt; 100"/>`, so a rested colonist only
+lies in.
+
+A `do` that starts takes again the claims it names: two steps naming one claim on one target hold it as
+one claim, which the first lets go of as it ends, so the second holds what it names as it begins (a bed
+slept in, then lain in, stays the sleeper's).
 
 A take step that starts with the goods already held completes as having lifted what is carried, and
 the chain goes on to its deposit leg.

@@ -301,6 +301,9 @@ namespace assets {
 		std::optional<StepTarget>	on;
 		uint8_t						claims = 0;
 		std::optional<StepAmount>	amount;
+		/// `when`: a condition asked of the creature as the step is reached, once; false or Unknown skips the step (no
+		/// claims taken, no action started) and the chain goes on. Empty for a step that always runs.
+		std::string when;
 	};
 
 	struct HaveStep {

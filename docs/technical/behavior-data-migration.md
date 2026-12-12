@@ -2350,9 +2350,14 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            relief table being their one source; an episode shows no progress on the card or the panel; the additions to
            Mood's cells are recorded in its addendum as the orchestrator's rulings. Accepted as they stand: an urgent need
            that comes on Wander off's walk ends it, with its relief, once the act begins, which is the design's end.
-           Oversleep's "4 h past rested" stays a full night's sleep then the lie-in, so a rested colonist sleeps 8 h too:
-           no chain form skips a step whose need is met (an open-ended `<restore upTo>` already at its bound does not take,
-           and the chain fails), and the choice of form is open. The tendency names "Drags their feet", "Wanders off",
+           Oversleep is "4 h past rested" by a new step form, the orchestrator's ruling (2026-12-12, the owner may
+           change it): a `<do>` may carry `when`, asked once as the step is reached, false skipping the step (no action,
+           its claims let go) and the chain going on (`DoStep::when`, `RowConditions::ofChainStep`, the runner's `do`
+           branch); `do` alone takes it, and it names no `target` and reads no query engine. Oversleep sleeps until rested
+           (`sleep_until_rested`, an open-ended restore at the night's rate) only while `need(energy) < 100`, then lies in
+           4 h, so a rested colonist only lies in; no other shipped chain uses the form. The marker stays drawn over the
+           world, a tree's canopy included: it is the "where is he" sign (the orchestrator's
+           ruling, 2026-12-12). The tendency names "Drags their feet", "Wanders off",
            "Sleeps in", and "Goes wherever" are the builder's (only "Bottles things up" is the design's), to be shown to the
            owner with change 5, which shows tendencies.
         3. The one-sided social ones: Vent, Snipe, Argue, Spread gloom, with the episode toasts and `{target}` labels.

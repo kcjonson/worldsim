@@ -36,8 +36,11 @@ namespace assets::entry_loading {
 				}
 				step.step = std::move(go);
 			} else if (element == "do") {
-				attributesOnly(stepNode, {"action", "on", "claims", "amount"}, where);
-				DoStep doStep{.action = reference<ActionEntry>(stepNode, "action", where)};
+				attributesOnly(stepNode, {"action", "on", "claims", "amount", "when"}, where);
+				DoStep doStep{.action = reference<ActionEntry>(stepNode, "action", where), .when = stepNode.attribute("when").value()};
+				if (!stepNode.attribute("when").empty() && doStep.when.empty()) {
+					refuse(where, stepNode, "when", "a condition");
+				}
 				if (const std::optional<std::size_t> on = choice(stepNode, "on", where, kStepTargetNames, false)) {
 					doStep.on = static_cast<StepTarget>(*on);
 				}

@@ -75,7 +75,7 @@ Interface size back to 100%. `MARA` is Mara's id; `<x,y>` is where Bob stands. W
 40. `/api/dev/episode?colonist=ID&behavior=human/wander_off`: his card reads "Wandering off alone" with the badge; he walks 15 to 30 m off, the marker over him, and stands there.
 41. Once he stands there, `/api/dev/time?skip=3h`: the episode is over, the badge and marker gone; his Log has "Walked it off. Relieved. +3 mood, 6 hours" after a "Wandered off alone" block.
 42. `/api/dev/episode?colonist=ID&behavior=human/oversleep`: his card reads "Sleeping in" with the badge; he lies down where he is, or walks to a bed he knows within 50 m.
-43. `/api/dev/time?speed=3`, and watch `what=colonists`: his `"episode"` turns null after about 12 game hours (the night's sleep and 4 h more).
+43. `/api/dev/time?speed=3`, and watch `what=colonists`: rested, he only lies in, and his `"episode"` turns null after about 4 game hours; tired (energy 50 first), he sleeps until his energy is full, then lies in 4 h more.
 44. `/api/dev/time?speed=1`: his Log has "Slept it off" after a "Stayed in bed" block.
 45. `/api/dev/need?colonist=ID&need=bladder&value=50`.
 46. `/api/dev/episode?colonist=ID&behavior=human/go_anywhere`: his card reads "Going wherever"; he relieves himself where he stands for 5 game minutes (5 s at speed 1), and a bio pile is left there; the episode ends with the act; his Log has a "Went wherever" block.

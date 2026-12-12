@@ -6,6 +6,7 @@
 #include <cassert>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 namespace conditions {
 
@@ -148,6 +149,21 @@ namespace conditions {
 			const auto conditional = std::ranges::count_if(rows, [](const assets::FactRow& row) { return !row.when.empty(); });
 			if (!conditionsWhereWritten(queryRows[query], rows) || static_cast<std::size_t>(conditional) > kMaxConditionalQueryRows) {
 				return false;
+			}
+		}
+		if (chainStepRows.size() != library.chains.size()) {
+			return false;
+		}
+		for (std::size_t chain = 0; chain < library.chains.size(); ++chain) {
+			const std::vector<assets::ChainStep>& steps = library.chains[chain].steps;
+			if (chainStepRows[chain].size() != steps.size()) {
+				return false;
+			}
+			for (std::size_t step = 0; step < steps.size(); ++step) {
+				const auto* doStep = std::get_if<assets::DoStep>(&steps[step].step);
+				if (chainStepRows[chain][step].has_value() != (doStep != nullptr && !doStep->when.empty())) {
+					return false;
+				}
 			}
 		}
 		if (lowMoodWeightRows.size() != library.behaviors.size() || lowMoodPerTerms.size() != library.behaviors.size() ||
@@ -336,6 +352,24 @@ namespace conditions {
 				);
 			}
 			conditions.queryRows.push_back(std::move(rows));
+		}
+
+		// A step's condition is asked of the creature alone as the step is reached.
+		for (const assets::ChainEntry& chain : library.chains) {
+			const std::string	entry = chain.file + ": <chain id=\"" + std::string(shortOf(chain.id)) + "\">";
+			RowConditions::Rows rows;
+			for (std::size_t step = 0; step < chain.steps.size(); ++step) {
+				const auto* doStep = std::get_if<assets::DoStep>(&chain.steps[step].step);
+				const std::string label = entry + " step " + std::to_string(step + 1) + " <do> when";
+				const std::optional<uint32_t> compiled = doStep != nullptr ? compile(doStep->when, [&] { return label; }, false) : std::nullopt;
+				if (compiled.has_value() && std::ranges::any_of(conditions.compiled[*compiled].nodes, [](const ConditionNode& node) {
+						return node.kind == NodeKind::BoundTarget;
+					})) {
+					load.errors.push_back(label + " names target, which a step's condition is not asked with");
+				}
+				rows.push_back(compiled);
+			}
+			conditions.chainStepRows.push_back(std::move(rows));
 		}
 
 		for (const assets::BehaviorEntry& behavior : library.behaviors) {

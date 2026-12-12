@@ -36,6 +36,7 @@ namespace conditions {
 	/// answering a Number. A term reading the query engine
 	/// (ConditionVocabulary::queryUse: `count_of`, a fact) in any row outside a `<lowMood>` is an error, since only a
 	/// `<lowMood>`'s rows are asked with the engine, as is a fact applied to anything but `target` in a `<lowMood>`'s rows.
+	/// A `<do>` step's `when` is asked of the creature alone as the step is reached, so one naming `target` is an error.
 	[[nodiscard]] RowConditionsLoad compileRowConditions(const assets::EntryLibrary& library, const ConditionVocabulary& vocabulary);
 
 	/// Whether `first` and `second`, parsed by one vocabulary, are exact negations of each other: one is `not` of the
@@ -95,6 +96,9 @@ namespace conditions {
 			return found(lowMoodEndRows, behavior, row);
 		}
 
+		/// The `when` of step `step` of the chain at `chain` in the library, a `<do>` that has one; none for any other step.
+		[[nodiscard]] std::optional<uint32_t> ofChainStep(std::size_t chain, std::size_t step) const { return found(chainStepRows, chain, step); }
+
 		/// A condition these compiled, as parsed, for the load's checks that read what a row names.
 		[[nodiscard]] const Condition& condition(uint32_t compiledIndex) const { return compiled[compiledIndex]; }
 
@@ -124,6 +128,8 @@ namespace conditions {
 		std::vector<std::vector<Rows>> satisfiedByRows;
 		std::vector<std::vector<Rows>> rateRows;
 		std::vector<Rows>			   idleRows;
+		/// One entry per chain, a row per step.
+		std::vector<Rows> chainStepRows;
 
 		/// One entry per behavior; an entry is empty for a behavior with no `<lowMood>`. A `per` term is compiled beside
 		/// the conditions, its root a Number term.

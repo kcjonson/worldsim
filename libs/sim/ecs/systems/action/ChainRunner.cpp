@@ -510,6 +510,16 @@ namespace ecs {
 				return ChainRun::Running;
 			}
 			if (const auto* doStep = std::get_if<assets::DoStep>(&step.step)) {
+				// A step whose `when` is false as it is reached is skipped, asked once: it starts no action, the claims it
+				// names (taken with the chain's) go, and the chain goes on. A step after it that names them holds them again.
+				const conditions::RowConditions& stepConditions = chainWiring.evaluator->compiledConditions();
+				if (const std::optional<uint32_t> condition = stepConditions.ofChainStep(frame.chain.index, frame.step);
+					condition.has_value() && !stepConditions.holds(*condition, {.world = *world, .colonist = actor.entity})) {
+					releaseStepClaims(task, *doStep);
+					fileClaims(actor);
+					nextStep(task);
+					continue;
+				}
 				// Where the creature stands: nothing moves it while it acts.
 				task.state = TaskState::Arrived;
 				task.targetPosition = actor.position.value;

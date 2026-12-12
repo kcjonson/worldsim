@@ -90,6 +90,8 @@ namespace ecs::test {
   <action id="nibble" label="Nibble" seconds="30" interruptable="true"><consume capability="edible" count="1"/><restore need="hunger" from="nutrition" scale="100"/></action>
   <chain id="snack_watching"><do action="nibble"><ends on="held_gone"/></do></chain>
   <chain id="linger"><go to="target"/><do action="linger"/></chain>
+  <chain id="dawdle_if_hungry"><go to="target"/><do action="dawdle" claims="use" when="need(hunger) &lt; 50"/><do action="linger"/></chain>
+  <chain id="only_if_hungry"><do action="dawdle" when="need(hunger) &lt; 50"/></chain>
   <chain id="gather"><go query="bush"/><do action="take" claims="use source_quantity"/></chain>
   <chain id="take_target"><go to="target"/><do action="take" claims="use source_quantity"/></chain>
   <chain id="take_and_drop"><go to="target"/><do action="take" claims="use source_quantity"/><drop/></chain>
@@ -2604,6 +2606,65 @@ namespace ecs::test {
 			std::string::npos
 		) << all;
 		EXPECT_NE(all.find("<chain id=\\\"held_walk\\\"> step 1 <go> ends on held_gone"), std::string::npos) << all;
+	}
+
+	// A `<do>` whose `when` is false as it is reached is skipped: no action starts, the claims it names are not held, and
+	// the next step starts; true, it runs as any step. A chain whose every step is skipped finishes.
+	TEST_F(ChainsTest, ADoStepWhoseConditionIsFalseIsSkipped) {
+		const EntityID	  full = createColonist();
+		const ChainTarget rock = remember(full, {0.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
+		setNeed(full, NeedType::Hunger, 90.0F);
+		ASSERT_TRUE(startChainAt(full, "dawdle_if_hungry", 0, rock));
+		world->update(kTick);
+		EXPECT_EQ(startedCount("test/dawdle"), 0U) << "the skipped step starts nothing";
+		EXPECT_TRUE(ecs::testing::isPerforming(action(full), "test/linger")) << "the next step starts";
+		EXPECT_FALSE(std::ranges::any_of(task(full).claims, [&](const Claim& claim) {
+			return claim.kind() == ClaimKind::Use && claim.target() == rock.key;
+		})) << "the skipped step's use of the rock is not held";
+
+		const EntityID hungry = createColonist({5.0F, 0.0F});
+		const ChainTarget stone = remember(hungry, {5.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
+		setNeed(hungry, NeedType::Hunger, 40.0F);
+		ASSERT_TRUE(startChainAt(hungry, "dawdle_if_hungry", 0, stone));
+		world->update(kTick);
+		EXPECT_TRUE(ecs::testing::isPerforming(action(hungry), "test/dawdle")) << "true, the step runs";
+		EXPECT_TRUE(std::ranges::any_of(task(hungry).claims, [&](const Claim& claim) {
+			return claim.kind() == ClaimKind::Use && claim.target() == stone.key;
+		}));
+
+		const EntityID idle = createColonist({-5.0F, 0.0F});
+		setNeed(idle, NeedType::Hunger, 90.0F);
+		startChainAt(idle, "only_if_hungry", 0, {});
+		world->update(kTick);
+		EXPECT_FALSE(running(idle, "only_if_hungry")) << "every step skipped, the chain is over";
+		EXPECT_FALSE(action(idle).isActive());
+	}
+
+	// A step's `when` is read at load as every condition is: `when` on a step that takes none, an empty one, one that does
+	// not parse, one reading the query engine, and one naming `target` are each an error.
+	TEST_F(ChainsTest, TheLoadRefusesAStepConditionItCannotAsk) {
+		entries->write("behaviors/test/steps.xml", R"(<behavior id="steps">
+  <chain id="walk_if"><go to="target" when="need(hunger) &lt; 50"/></chain>
+  <chain id="blank"><do action="dawdle" when=""/></chain>
+</behavior>)");
+		const assets::EntryLoad refused = entries->load();
+		const std::string		read = ::testing::PrintToString(refused.errors);
+		EXPECT_NE(read.find("<chain id=\\\"walk_if\\\">"), std::string::npos) << read;
+		EXPECT_NE(read.find("<chain id=\\\"blank\\\">"), std::string::npos) << read;
+
+		entries->write("behaviors/test/steps.xml", R"(<behavior id="steps">
+  <chain id="garbled"><do action="dawdle" when="need(hunger) &lt;"/></chain>
+  <chain id="counting"><do action="dawdle" when="count_of(human/latrine_known) > 0"/></chain>
+  <chain id="aimed"><go to="target"/><do action="dawdle" when="target != self"/></chain>
+</behavior>)");
+		const assets::EntryLoad loaded = entries->load();
+		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+		const conditions::RowConditionsLoad compiled = conditions::compileRowConditions(loaded.library, thoughts->vocabulary);
+		const std::string					all = ::testing::PrintToString(compiled.errors);
+		EXPECT_NE(all.find("<chain id=\\\"garbled\\\"> step 1 <do> when"), std::string::npos) << all;
+		EXPECT_NE(all.find("<chain id=\\\"counting\\\"> step 1 <do> when reads count_of"), std::string::npos) << all;
+		EXPECT_NE(all.find("<chain id=\\\"aimed\\\"> step 2 <do> when names target"), std::string::npos) << all;
+		EXPECT_EQ(compiled.errors.size(), 3U) << all;
 	}
 
 	// A work entry whose <work> acts on no target its option names is refused, naming the entry and the action: the
