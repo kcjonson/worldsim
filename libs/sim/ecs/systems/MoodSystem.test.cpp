@@ -483,8 +483,10 @@ namespace ecs::test {
 		for (const std::string band : {R"(<Band name="Very low" from="12")", R"(<Band name="Collapsing" from="0")"}) {
 			xml.replace(xml.find(band), band.size(), band + R"( toast="warn")");
 		}
+		const std::string quietHours = R"(quietGameHours="6")";
+		xml.replace(xml.find(quietHours), quietHours.size(), R"(quietGameHours="12")");
 		ASSERT_TRUE(loadConfig(xml));
-		ASSERT_FLOAT_EQ(config.bandQuietGameHours(), 6.0F);
+		ASSERT_FLOAT_EQ(config.bandQuietGameHours(), 12.0F);
 		std::vector<std::string> told;
 		world.getSystem<MoodSystem>().setBandDropCallback([&told](EntityID, const assets::MoodBand& band) { told.push_back(band.name); });
 		joinColony(world, colonist);
@@ -506,13 +508,14 @@ namespace ecs::test {
 		const ThoughtHandle twelve = give("reeks_12");
 		advanceGameHours(3.0F);
 		ASSERT_EQ(config.bandFor(moodOf(colonist).value).name, "Collapsing");
-		EXPECT_EQ(told, (std::vector<std::string>{"Very low", "Collapsing"})) << "a worse band is news at once";
+		EXPECT_EQ(told, (std::vector<std::string>{"Very low", "Collapsing"})) << "a worse band is news at once, within the quiet hours";
 
 		// Up to Low and down again, the quiet hours long past.
 		thoughts->end(twelve);
 		thoughts->end(reeks);
 		advanceGameHours(10.0F);
 		ASSERT_EQ(config.bandFor(moodOf(colonist).value).name, "Low");
+		advanceGameHours(5.0F);
 		give("reeks_30");
 		advanceGameHours(10.0F);
 		EXPECT_EQ(told, (std::vector<std::string>{"Very low", "Collapsing", "Very low"}));

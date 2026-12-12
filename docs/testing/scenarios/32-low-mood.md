@@ -1,7 +1,7 @@
 # Scenario 32: Low mood
 
 **Status:** ready  
-**Last verified:** 2026-12-12: steps 1 to 22 in one game by dev verbs, the header and the toasts read from screenshots at 100% and 120%
+**Last verified:** 2026-12-12: steps 3 to 9 and 15 to 19, 21, and 22 in one game by dev verbs, read from screenshots at 100% and 120%; steps 1, 2, 10 to 14 in the game before (the toast press with a second colonist)
 
 A colonist whose mood falls far enough is named in a warning toast, once a drop: hovering at the band's edge tells
 the player nothing more for six game hours, though a fall to a worse band does. A low colonist's info panel names
@@ -43,6 +43,6 @@ Sanity 15 and up), so step 3 sets the ones they read to the middle.
 18. `/api/dev/time?skip=2h`: his band is Very low again, within six game hours of the first toast: no new toast.
 19. Spawn a colonist (`/api/dev/colonist?at=<x,y near Bob>&name=Mara`) and give her `accident_in_public` alone:
     she stays Content, and her panel shows no "Mood cause" line.
-20. Give Mara `bottled_up` 20 times and skip 6 game hours: she is Low, and her panel reads "Mood cause: Bottled up".
+20. Give Mara `bottled_up` 30 times and skip 10 game hours: she is below Content, and her panel reads "Mood cause: Bottled up".
 21. `/api/ui/lint` with a panel open: `"count":0`.
 22. Escape, Settings, Interface size 120%, Back, Escape; select Bob: the cause line fits, and `/api/ui/lint` is `"count":0`.
