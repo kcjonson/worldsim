@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 using namespace assets;
@@ -203,6 +204,30 @@ namespace {
 			const StripCut joined = cutDepthStrips(std::vector<Ring>{west, lapped}, stripConfig());
 			if (away <= 100.0) {
 				EXPECT_EQ(joined.strips.size(), 1U) << away << " m from the pivot";
+			}
+		}
+	}
+
+	// A coordinate that is not a finite number is nowhere on the plan: a collider with one, or an occupant with one,
+	// has no cut, and the cutter ends. The parts loader refuses such a number before it is a footprint (rule 13), and
+	// a wall's footprint is whole millimetres; the cutter does not count on either.
+	TEST(DepthStrips, ACoordinateThatIsNotFiniteHasNoCut) {
+		static constexpr float kNotANumber = std::numeric_limits<float>::quiet_NaN();
+		static constexpr float kInfinite = std::numeric_limits<float>::infinity();
+		const auto			   expectNoCut = [](const StripCut& cut) {
+			EXPECT_TRUE(cut.bands.empty());
+			EXPECT_TRUE(cut.strips.empty());
+		};
+		for (const float bad : {kNotANumber, kInfinite, -kInfinite}) {
+			SCOPED_TRACE(bad);
+			const Ring badY{{0.0F, bad}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 1.0F}};
+			const Ring badX{{0.0F, 0.0F}, {bad, 0.0F}, {1.0F, 1.0F}, {0.0F, 1.0F}};
+			for (const Ring& ring : {badY, badX}) {
+				expectNoCut(cutDepthStrips(std::vector<Ring>{box(2.0F, 0.0F, 3.0F, 1.0F), ring}, stripConfig()));
+				const std::vector<StripOccupant> standing{{.ring = box(0.2F, 0.2F, 0.8F, 0.8F), .liftMeters = 0.5F, .id = 0}};
+				expectNoCut(cutDepthStrips(std::vector<Ring>{ring}, standing, stripConfig()));
+				const std::vector<StripOccupant> broken{{.ring = ring, .liftMeters = 0.5F, .id = 0}};
+				expectNoCut(cutDepthStrips(std::vector<Ring>{box(0.0F, 0.0F, 1.0F, 1.0F)}, broken, stripConfig()));
 			}
 		}
 	}

@@ -78,7 +78,7 @@ namespace assets {
 	};
 
 	/// A collider cut into depth strips: its bands left to right, and its strips in ascending anchorLocalY, ties left
-	/// to right.
+	/// to right. A collider or an occupant with a coordinate that is not finite has no cut: no bands and no strips.
 	struct StripCut {
 		std::vector<StripBand>	bands;
 		std::vector<DepthStrip> strips;

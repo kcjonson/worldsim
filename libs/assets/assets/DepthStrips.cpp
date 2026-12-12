@@ -140,12 +140,13 @@ namespace assets {
 				// Edges that are one line across the band sort in no order that means anything (their keys tie, or differ
 				// by rounding), so they are taken together. A northern and a southern one cancel: the two sides of a spike
 				// or a slit of no thickness, or two solids touching, with no interval between them and whatever is open
-				// above them still open. What is left over is the line's one side.
+				// above them still open. What is left over is the line's one side. A group's first edge is in it whatever
+				// its numbers are, so every group takes an edge.
 				const StripEdge& line = crossing[first].second->edge;
 				const StripEdge* north = nullptr;
 				const StripEdge* south = nullptr;
 				int				 sides = 0;
-				for (; first < crossing.size() && coincide(line, crossing[first].second->edge, minX, maxX); ++first) {
+				do {
 					const ColliderEdge& entry = *crossing[first].second;
 					if (entry.south) {
 						south = south != nullptr ? south : &entry.edge;
@@ -154,7 +155,8 @@ namespace assets {
 						north = north != nullptr ? north : &entry.edge;
 						++sides;
 					}
-				}
+					++first;
+				} while (first < crossing.size() && coincide(line, crossing[first].second->edge, minX, maxX));
 				if (sides > 0) {
 					open = north;
 				} else if (sides < 0 && open != nullptr) {
@@ -444,9 +446,18 @@ namespace assets {
 			return strips;
 		}
 
+		bool everyPointFinite(const std::vector<glm::vec2>& ring) {
+			return std::all_of(ring.begin(), ring.end(), [](glm::vec2 point) { return std::isfinite(point.x) && std::isfinite(point.y); });
+		}
+
 		StripCut cut(std::span<const std::vector<glm::vec2>> colliderRings, const std::span<const StripOccupant>* occupants, const ViewConfig& config) {
-			StripCut						out;
-			std::vector<float>				vertexX;
+			StripCut out;
+			// A coordinate that is not finite has no band to be in and no order among the edges, so there is no cut.
+			if (!std::all_of(colliderRings.begin(), colliderRings.end(), everyPointFinite) ||
+				(occupants != nullptr && !std::all_of(occupants->begin(), occupants->end(), [](const StripOccupant& occupant) { return everyPointFinite(occupant.ring); }))) {
+				return out;
+			}
+			std::vector<float> vertexX;
 			const std::vector<ColliderEdge> edges = colliderEdges(colliderRings, occupants == nullptr, vertexX);
 			if (edges.empty()) {
 				return out;
