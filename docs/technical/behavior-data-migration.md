@@ -1801,6 +1801,564 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
             its behavior's cooldown (`LowMoodEpisode::cooldownHours`, taken at the pick); his roll's clock, his mood's
             record, and his cooldown stay; what he learned names the replaced library's behaviors by index and goes, so
             his affinities return to their baselines.
+    - Stage 3 design (2026-12-12): the shipped behaviors and what the player sees, against main at 24103ad6, where the
+      engine is whole and no `<lowMood>` ships. Each entry below is checked against the engine on main, row by row,
+      against [Mood](../design/game-systems/colonists/mood.md)'s tables; the forms the engine lacks are listed under
+      "Engine work", each with the behavior that needs it.
+      - The fifteen. Of Mood's 24, nine are held by the owner (questions 12, 13, and 30). Of the other fifteen:
+        - Ship whole, every row answered: Oversleep, Spread gloom, Binge eat, Skip hygiene / go anywhere.
+        - Ship with rows that wait on other systems (the row is written, reads Unknown, and does not apply; it takes
+          effect when its system lands, with no change to the entry): Hold it together (a liked colonist near:
+          relationships), Dawdle (overworked: workload), Wander off alone (crowded: crowding; a recent argument:
+          relationship events), Vent to someone (likes the target: relationships), Snipe / insult (dislikes the target:
+          relationships; crowded: crowding), Argue (dislikes the target: relationships), Eat the last of something
+          (scarcity; and the thought for whoever wanted it, which needs likes and desires and is left out, not written),
+          Hoard (scarcity), Scatter stockpile (scarcity). Each is still worth shipping: the rows that wait only lean the
+          pick, and every requirement and end of the nine is answered.
+        - Should wait after all: Abandon craft and Relieve self on a station or doorway. Abandon craft needs ticket 42:
+          `craft` is a fixed-duration action that cannot be interrupted, so the episode waits behind it for the start
+          limit's hour and is over with no relief, and `mid_craft` is also true while he hauls inputs for a craft goal,
+          where walking off from the station is not what he does. Relieve on a station leaves a bio pile beside the
+          workbench that no work removes (no cleaning job exists, and a bio pile is not carryable), so the player has a
+          lasting mess and no fix; `door` is a kind with no capability, so the doorway half has no candidates either. It
+          waits on cleaning (question 1 below asks the owner).
+        Thirteen ship.
+      - Checks on every entry. The act is the first `<do>` outside a `have`'s fetch; an entry with `<ends hours>` has
+        one. No `<ends when>` row can be true at the act's start: Dawdle's `mood >= 45` is false at any pick, since its
+        ramp is 0 at 40 and above; Wander off alone's `any_need_urgent` would be true at the start for a colonist the
+        roll catches with an urgent need, so the entry requires `not any_need_urgent`. No entry's every action can be
+        already met at the start: an open-ended consume at its bound pays nothing and finishes at once, so Binge eat and
+        Eat the last of something require `need(hunger) < 80`; a fixed-duration relief always runs, so Skip hygiene
+        requires a need to relieve (`need(bladder) < 80 or need(digestion) < 80`) rather than spawning a pile from
+        nothing; Hoard and Scatter require room in his pack (`pack_room > 0`, Engine work), since an option whose take
+        is zero is not offered, so the act would never begin and the start limit would end the episode an hour later,
+        with his orders refused the whole hour. These requirements are the builder's, each following from a trap and not from
+        a table cell. Vent and Argue are one-sided (question 16): no step touches the target but a `<think to="target">`,
+        and the target's task is untouched. Hoard's stash is his own pack (question 14): the take lands in his pack and
+        no `<drop>` follows.
+      - Shared forms. Every entry is one file, `assets/config/behaviors/human/<id>.xml`, included by the human
+        (`<behavior id="human/vent"/>` in Human.xml). `announce` is the thought given at the pick (question 8, Engine
+        work), `toast` the episode's toast level, `tendency` the Bio's name for an affinity of 2.0 or above (Engine
+        work). "High" and "low" for an attribute are the thought files' lines, `>= 14` and `<= 6`. The cause multiplier
+        is written where Mood names it (hunger, exhaustion) and, as the builder's reading of "matches the mood cause",
+        on Eat the last of something (hunger) and Skip hygiene (bladder, digestion). The affinity rows are the four Mood's
+        Affinity names, each +0.5 at the far end of its attribute (question 29); no trait names a shipped behavior.
+        ```xml
+        <!-- Withdrawal -->
+        <behavior id="hold_it_together" label="Holding it together">
+          <lowMood base="30" cooldownHours="1" announce="held_it_together" tendency="Bottles things up" toast="none">
+            <weight when="attribute(sanity) >= 14" multiply="2"/>                 <!-- high Sanity x2 -->
+            <weight when="observed" multiply="1.5"/>                               <!-- observed x1.5 -->
+            <weight when="count_of(human/liked_colonist_near) > 0" multiply="1.5"/><!-- waits: relationships -->
+            <weight per="in_a_row(human/hold_it_together)" multiply="0.8"/>        <!-- x0.8 per consecutive hold -->
+            <effect chain="hold"/>
+            <ends after="task"/>                                                   <!-- at once -->
+            <relief amount="none"/>
+          </lowMood>
+          <chain id="hold"><think thought="bottled_up" to="self"/></chain>
+          <query id="liked_colonist_near">
+            <from kind="colonist"/><exclude fact="distance" above="5"/><exclude fact="opinion" below="0.3"/>
+          </query>
+        </behavior>
+
+        <behavior id="dawdle" label="Dawdling">
+          <lowMood rampStart="40" rampFull="30" base="10" cooldownHours="12" announce="dawdled"
+                   tendency="Drags their feet" toast="none">
+            <requires when="current_task(work)"/>                                  <!-- has a work task -->
+            <weight when="hours_worked(24) > 10" multiply="2"/>                    <!-- overworked; waits: workload -->
+            <weight when="need(recreation) &lt; 30" multiply="2"/>                 <!-- no recreation x2 -->
+            <effect chain="dawdle"/>
+            <ends after="task"/>
+            <ends hours="6"/>                                                      <!-- 6 h -->
+            <ends when="mood >= 45"/>                                              <!-- mood recovers -->
+            <relief amount="none"/>
+            <affinity attribute="work_ethic" from="10" to="0" add="0.5"/>          <!-- low Work Ethic -->
+          </lowMood>
+          <chain id="dawdle"><do action="dawdle"/></chain>
+          <action id="dawdle" label="Dawdle" seconds="360" hands="any" interruptable="true"/>
+        </behavior>
+
+        <behavior id="wander_off" label="Wandering off alone">
+          <lowMood rampStart="40" rampFull="30" base="8" cooldownHours="12" announce="wandered_off"
+                   tendency="Wanders off" toast="none">
+            <requires when="not any_need_urgent"/>                                 <!-- builder's: the end below -->
+            <weight when="crowded" multiply="2"/>                                  <!-- waits: crowding -->
+            <weight when="recent_event(self, argued, 24)" multiply="2"/>           <!-- waits: relationship events -->
+            <weight when="attribute(social_need) &lt;= 6" multiply="2"/>           <!-- low Social Need x2 -->
+            <effect chain="wander_off"/>
+            <ends after="task"/>
+            <ends hours="3"/>                                                      <!-- 3 h -->
+            <ends when="any_need_urgent"/>                                         <!-- an urgent need -->
+            <relief amount="small" thought="walked_it_off"/>
+          </lowMood>
+          <chain id="wander_off"><go query="somewhere_away"/><do action="linger"/></chain>
+          <query id="somewhere_away" pick="weighted">
+            <from place="around" minRadius="15" radius="30" count="8"/>
+          </query>
+          <action id="linger" label="Linger" seconds="180" hands="any" interruptable="true"/>
+        </behavior>
+
+        <behavior id="oversleep" label="Sleeping in">
+          <lowMood rampStart="40" rampFull="30" base="8" cooldownHours="24" announce="stayed_in_bed"
+                   tendency="Sleeps in" toast="none">
+            <target query="sleep_spot"/>                                           <!-- a sleep spot -->
+            <weight when="need(energy) &lt; 30" multiply="2"/>                     <!-- low energy x2 -->
+            <weight when="is_night" multiply="1.5"/>                               <!-- night x1.5 -->
+            <weight when="mood_cause is energy" multiply="2"/>                     <!-- exhausted is the cause x2 -->
+            <effect chain="oversleep"/>
+            <ends after="task"/>                                                   <!-- 4 h past rested: the chain -->
+            <relief amount="small" thought="slept_it_off"/>
+          </lowMood>
+          <chain id="oversleep">
+            <go to="target"/>
+            <do action="human/sleep" claims="use"><ends on="target_gone"/></do>
+            <do action="lie_in"/>
+          </chain>
+          <query id="sleep_spot" pick="weighted">
+            <from capability="sleepable"/><from place="here"/>
+            <prefer fact="is_place"/><weigh fact="sleep_quality" by="100"/><weigh fact="distance" by="-1"/>
+          </query>
+          <action id="lie_in" label="Lie in" seconds="240" hands="any" interruptable="true" asleep="true"/>
+        </behavior>
+
+        <!-- Social: one-sided, the target keeps doing what he was doing -->
+        <behavior id="vent" label="Venting to {target}">
+          <lowMood rampStart="40" rampFull="30" base="6" cooldownHours="6" announce="needed_to_vent"
+                   tendency="Vents" toast="warn">
+            <target query="who_to_vent_to"/>                                       <!-- colonist within 5 m -->
+            <weight when="likes(target)" multiply="3"/>                            <!-- waits: relationships -->
+            <weight when="attribute(social_need) >= 14" multiply="2"/>             <!-- high Social Need x2 -->
+            <effect chain="vent"/>
+            <ends after="task"/>                                                   <!-- he has said his piece; 10 min -->
+            <relief amount="medium" thought="got_it_off_my_chest"/>
+            <affinity attribute="social_need" from="10" to="20" add="0.5"/>        <!-- high Social Need -->
+          </lowMood>
+          <chain id="vent">
+            <go to="target"/>
+            <do action="vent"><ends on="target_left"/></do>
+            <think thought="got_an_earful" to="target"/>                           <!-- small drain on the listener -->
+          </chain>
+          <query id="who_to_vent_to" pick="weighted">
+            <from kind="colonist"/><exclude fact="distance" above="5"/>
+            <weigh fact="distance" by="-0.2"/><weigh fact="opinion" by="5"/><weigh fact="mood_source" by="3"/>
+          </query>
+          <action id="vent" label="Vent" seconds="10" hands="any" interruptable="true"/>
+        </behavior>
+
+        <behavior id="snipe" label="Sniping at {target}">
+          <lowMood rampStart="40" rampFull="30" base="6" cooldownHours="3" announce="snapped_at"
+                   tendency="Snipes" toast="warn">
+            <target query="who_to_snipe_at"/>                                      <!-- colonist within 5 m -->
+            <weight when="dislikes(target)" multiply="3"/>                         <!-- waits: relationships -->
+            <weight when="crowded" multiply="1.5"/>                                <!-- waits: crowding -->
+            <weight when="attribute(civility) &lt;= 6" multiply="2"/>              <!-- low Civility x2 -->
+            <effect chain="snipe"/>
+            <ends after="task"/>                                                   <!-- exchange finishes; 2 min -->
+            <relief amount="none"/>
+            <affinity attribute="civility" from="10" to="0" add="0.5"/>
+          </lowMood>
+          <chain id="snipe">
+            <go to="target"/>
+            <do action="snipe"/>
+            <think thought="sniped_at" to="target"/>
+          </chain>
+          <query id="who_to_snipe_at" pick="weighted">                             <!-- queries-and-chains' -->
+            <from kind="colonist"/><exclude fact="distance" above="5"/>
+            <weigh fact="distance" by="-0.2"/><weigh fact="opinion" by="-5"/><weigh fact="mood_source" by="-6"/>
+          </query>
+          <action id="snipe" label="Snipe" seconds="2" hands="any" interruptable="true"/>
+        </behavior>
+
+        <behavior id="argue" label="Arguing with {target}">
+          <lowMood rampStart="25" rampFull="15" base="8" cooldownHours="12" announce="picked_an_argument"
+                   tendency="Argues" toast="warn">
+            <target query="who_to_argue_with"/>                                    <!-- colonist within 5 m -->
+            <weight when="dislikes(target)" multiply="3"/>                         <!-- waits: relationships -->
+            <weight when="human_mood(target) &lt; 0.3" multiply="2"/>             <!-- target also low x2 -->
+            <effect chain="argue"/>
+            <ends after="task"/>                                                   <!-- said his piece, or target leaves -->
+            <relief amount="small" thought="said_my_piece"/>
+            <affinity attribute="civility" from="10" to="0" add="0.5"/>
+          </lowMood>
+          <chain id="argue">
+            <go to="target"/>
+            <do action="argue"><ends on="target_left"/></do>                       <!-- out of earshot -->
+            <think thought="argued_at" to="target"/>
+          </chain>
+          <query id="who_to_argue_with" pick="weighted">
+            <from kind="colonist"/><exclude fact="distance" above="5"/>
+            <weigh fact="distance" by="-0.2"/><weigh fact="opinion" by="-5"/><weigh fact="mood_source" by="-6"/>
+          </query>
+          <action id="argue" label="Argue" seconds="15" hands="any" interruptable="true"/>
+        </behavior>
+
+        <behavior id="spread_gloom" label="Moping">
+          <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="6" announce="moped"
+                   tendency="Mopes" toast="warn">
+            <requires when="count_near(colonist, 5) >= 2"/>                        <!-- 2+ colonists nearby -->
+            <weight when="colony_mood &lt; 30" multiply="2"/>                      <!-- low colony mood x2 -->
+            <effect chain="mope"/>
+            <ends after="task"/>
+            <ends hours="1"/>                                                      <!-- 1 h -->
+            <relief amount="none"/>
+          </lowMood>
+          <chain id="mope">
+            <think thought="gloomy_company" to="witnesses"/>
+            <do action="mope"/>
+          </chain>
+          <action id="mope" label="Mope" seconds="60" hands="any" interruptable="true"/>
+        </behavior>
+
+        <!-- Consumption -->
+        <behavior id="binge_eat" label="Stress eating">
+          <lowMood rampStart="40" rampFull="30" base="5" cooldownHours="12" announce="stress_ate"
+                   tendency="Stress eats" toast="warn">
+            <target query="food_to_binge"/>                                        <!-- food within 15 m -->
+            <requires when="need(hunger) &lt; 80"/>                                <!-- builder's: room to eat -->
+            <weight when="mood_cause is hunger" multiply="2"/>                     <!-- hunger is the cause x2 -->
+            <weight when="trait(gourmand)" multiply="2"/>                          <!-- Gourmand x2 -->
+            <effect chain="binge"/>
+            <ends after="task"/>                                                   <!-- full, or food runs out -->
+            <ends hours="1"/>                                                      <!-- 1 h -->
+            <relief amount="small" thought="comfort_food"/>
+          </lowMood>
+          <chain id="binge">
+            <go to="target"/>
+            <do action="take" claims="use source_quantity" amount="full"/>
+            <do action="binge"><ends on="held_gone"/></do>
+          </chain>
+          <query id="food_to_binge" pick="weighted">
+            <from yields="edible"/><from pile="edible"/><from container="edible"/>
+            <exclude fact="distance" above="15"/>
+            <weigh fact="distance" by="-0.2"/><weigh fact="quality" by="3"/>
+          </query>
+          <action id="binge" label="Eat" hands="free" interruptable="true">
+            <consume capability="edible" count="1" seconds="2" upTo="100" need="hunger"/>
+          </action>
+        </behavior>
+
+        <behavior id="eat_the_last" label="Eating the last {target}">
+          <lowMood rampStart="40" rampFull="30" base="3" cooldownHours="12" announce="ate_the_last"
+                   tendency="Eats the last of everything" toast="warn">
+            <target query="last_of_a_food"/>                                       <!-- a food type with 1 or 2 left -->
+            <requires when="need(hunger) &lt; 80"/>                                <!-- builder's: room to eat -->
+            <weight when="scarcity(food) is short" multiply="2"/>                  <!-- waits: scarcity -->
+            <weight when="mood_cause is hunger" multiply="2"/>                     <!-- builder's: matches the cause -->
+            <effect chain="eat_the_last"/>
+            <ends after="task"/>                                                   <!-- eaten -->
+            <ends hours="0.25"/>                                                   <!-- 15 min -->
+            <relief amount="small" thought="had_the_last_of_it"/>
+          </lowMood>
+          <chain id="eat_the_last">
+            <go to="target"/>
+            <do action="withdraw" claims="source_quantity" amount="full"/>
+            <do action="human/binge"><ends on="held_gone"/></do>
+          </chain>
+          <query id="last_of_a_food" pick="weighted">
+            <from container="edible"/>
+            <exclude fact="colony_stock" above="2"/><exclude fact="colony_stock" below="1"/>
+            <exclude fact="distance" above="30"/><weigh fact="distance" by="-0.2"/>
+          </query>
+        </behavior>
+
+        <behavior id="hoard" label="Hoarding food">
+          <lowMood rampStart="25" rampFull="15" base="5" cooldownHours="24" announce="stashed_food"
+                   tendency="Hoards" toast="warn">
+            <target query="store_to_hoard_from"/>                                  <!-- storage within 15 m -->
+            <requires when="pack_room > 0"/>                                       <!-- builder's: a take of zero fails -->
+            <weight when="scarcity(food) is short" multiply="3"/>                  <!-- waits: scarcity -->
+            <effect chain="hoard"/>
+            <ends after="task"/>                                                   <!-- his pack is full -->
+            <ends hours="1"/>                                                      <!-- 1 h -->
+            <relief amount="small" thought="felt_prepared"/>
+          </lowMood>
+          <chain id="hoard">
+            <go to="target"/>
+            <do action="withdraw" claims="source_quantity" amount="pack"/>         <!-- into his own pack -->
+          </chain>
+          <query id="store_to_hoard_from" pick="weighted">
+            <from container="edible"/><exclude fact="distance" above="15"/>
+            <weigh fact="distance" by="-0.2"/><weigh fact="quality" by="3"/>
+          </query>
+        </behavior>
+
+        <!-- Property -->
+        <behavior id="scatter_stockpile" label="Making a mess of the stores">
+          <lowMood rampStart="12" rampFull="3" base="5" cooldownHours="48" announce="trashed_the_stores"
+                   tendency="Makes a mess" toast="warn">
+            <target query="store_to_scatter"/>                                     <!-- storage within 10 m -->
+            <requires when="pack_room > 0"/>
+            <weight when="scarcity(food) is short" multiply="0.5"/>                <!-- waits: scarcity -->
+            <weight when="affinity(human/hoard) >= 2" multiply="2"/>               <!-- hoard affinity x2 -->
+            <effect chain="scatter"/>
+            <ends after="task"/>                                                   <!-- one stockpile -->
+            <ends hours="0.5"/>                                                    <!-- 30 min -->
+            <relief amount="medium" thought="let_off_steam"/>
+          </lowMood>
+          <chain id="scatter">
+            <go to="target"/>
+            <do action="withdraw" claims="source_quantity" amount="pack"/>
+            <think thought="saw_the_stores_trashed" to="witnesses"/>
+            <go query="somewhere_to_fling"/>
+            <drop to="ground"/>
+          </chain>
+          <query id="store_to_scatter" pick="weighted">
+            <from container="carryable"/><exclude fact="distance" above="10"/><weigh fact="distance" by="-0.2"/>
+          </query>
+          <query id="somewhere_to_fling" pick="weighted">
+            <from place="around" minRadius="2" radius="6" count="6"/>
+          </query>
+        </behavior>
+
+        <!-- Spite -->
+        <behavior id="go_anywhere" label="Going wherever">
+          <lowMood rampStart="40" rampFull="30" base="4" cooldownHours="6" announce="went_wherever"
+                   tendency="Goes wherever" toast="none">
+            <requires when="need(bladder) &lt; 80 or need(digestion) &lt; 80"/>   <!-- builder's: something to relieve -->
+            <weight when="count_of(human/latrine_known) &lt; 1" multiply="2"/>     <!-- no latrine x2 -->
+            <weight when="mood_cause is bladder or mood_cause is digestion" multiply="2"/>
+            <effect chain="go_here"/>
+            <ends after="task"/>                                                   <!-- done; 5 min -->
+            <relief amount="none"/>
+          </lowMood>
+          <chain id="go_here"><do action="human/relieve_both"/></chain>
+          <query id="latrine_known"><from capability="toilet"/></query>
+        </behavior>
+        ```
+        What each entry needs that main lacks: the time-only actions (`dawdle`, `linger`, `lie_in`, `vent`, `snipe`,
+        `argue`, `mope`), `announce`, `tendency`, and `toast` on `<lowMood>`, `{target}` in a label, the amounts `full`
+        and `pack`, the term `pack_room`, the declared term `crowded`, and `<drop to="ground">`; each is under Engine
+        work. `recent_event(self, argued, 24)` names an event of the open set nothing answers, so it reads Unknown and
+        is logged once, as Mood says. `<from container="carryable">` is the builder's reading of "storage" for Scatter
+        stockpile (every stored good is carryable); Hoard's is food alone, which question 3 asks the owner. Vent's
+        `target_left` end is the builder's: Mood's "he has said his piece" with a listener who walked off is read as the
+        piece said, with its relief.
+      - What the player sees. Every action shows the colonist standing still: `biped.motion.xml` has one clip, `walk`,
+        and nothing picks a clip by action, so a sleeper, an eater, and a talker all stand. Missing for these behaviors:
+        a sit or slump (Dawdle, Moping, Wander off alone's linger), lying down (Oversleep, and every sleep), facing the
+        target with a talking gesture (Vent, Snipe, Argue), eating (Binge eat, Eat the last of something), and an
+        armful flung down (Scatter stockpile); with them, an action naming its clip (`<action clip="sit">`). They are
+        their own ticket and stage 3 does not wait on them: the card's label, the badge, and the marker say what he is
+        doing. What exists: walking, the take actions (harvest, pickup, withdraw), `human/sleep`, `human/eat`, the
+        relief actions with their bio pile, and `<drop/>`.
+
+        | Behavior | In the world, step by step | Card and task line | Thoughts (to whom: label, feeling, mood) | Toast |
+        |---|---|---|---|---|
+        | Hold it together | nothing; his task goes on (Engine work) | unchanged | self: "Bottled up" x N, resigned, -2 each, 1 day | none |
+        | Dawdle | stops where he is and stands for up to 6 h | "Dawdling" | announce only | none |
+        | Wander off alone | walks 15 to 30 m off, stands there up to 3 h | "Wandering off alone" | self: "Walked it off", relieved, +3, 6 h | none |
+        | Oversleep | walks to his bed or lies where he is, sleeps the night's 8 h, then 4 h more | "Sleeping in" | self: "Slept it off", relieved, +3, 6 h (and the sleep's own thoughts) | none |
+        | Vent | walks to a colonist within 5 m, talks at him 10 min, less if he walks off | "Venting to Rin" | self: "Got it off my chest", relieved, +8, 12 h; Rin: "Got an earful from Mara", weary, -2, 6 h | warn |
+        | Snipe | walks up to a colonist, 2 min, walks on | "Sniping at Rin" | Rin: "Sniped at by Mara", annoyed, -4, 12 h | warn |
+        | Argue | walks up, 15 min, less if Rin walks off | "Arguing with Rin" | self: "Said my piece", smug, +3, 6 h; Rin: "Argued at by Mara", annoyed, -6, 1 day | warn |
+        | Spread gloom | stands among the others for an hour | "Moping" | each colonist who sees him start: "Sat near a raincloud", uneasy, -2, 6 h | warn |
+        | Binge eat | walks to food within 15 m, takes what fills him, eats it there to full | "Stress eating" | self: "Comfort food", content, +3, 6 h | warn |
+        | Eat the last of something | walks to the storage container with the last one or two, eats them there | "Eating the last Berries" | self: "Had the last of it", smug, +3, 6 h | warn |
+        | Hoard | walks to a storage container within 15 m, fills his pack with its food | "Hoarding food" | self: "Felt prepared", relieved, +3, 6 h | warn |
+        | Scatter stockpile | takes a packful from a storage container within 10 m, walks a few metres, drops it in a pile | "Making a mess of the stores" | self: "Let off steam", relieved, +8, 12 h; each who sees: "Watched Mara trash the stores", annoyed, -4, 12 h | warn |
+        | Skip hygiene / go anywhere | relieves himself where he stands, leaving a bio pile | "Going wherever" | announce only | none |
+
+        A relief's mood and hours are the relief table's (`<Relief>` in `mood.xml`); the feeling's `mood` is written to
+        match. Every announce thought is `importance="major"` with no mood effect, so the Log's Notable view shows it,
+        save Hold it together's, which is trivial since the bottled-up stack already shows. The announce, target, and
+        witness thoughts, in `assets/config/thoughts/mood.xml`, in the thought files' form:
+        ```xml
+        <thought id="dawdled" label="Dragged my feet" importance="major">
+          <feeling is="bored"/>
+          <line>I'll get to it. Eventually.</line>
+          <line>This can wait. Everything can wait.</line>
+        </thought>
+        <thought id="got_an_earful" label="Got an earful from {subject}" importance="normal">
+          <feeling is="weary" mood="-2" hours="6"/>
+          <line>{subject} sure had a lot to say.</line>
+          <line>I nodded for ten minutes straight.</line>
+        </thought>
+        ```
+        | Thought | Label | Feeling | Lines |
+        |---|---|---|---|
+        | `held_it_together` (trivial) | Kept it together | resigned | "Deep breaths. Count to ten." |
+        | `wandered_off` | Wandered off alone | weary | "I just need some air." "Don't follow me." |
+        | `stayed_in_bed` | Stayed in bed | weary | "Five more minutes. Or hours." "The blanket understands me." |
+        | `needed_to_vent` | Vented to {subject} | annoyed | "Can I tell you something? It's long." |
+        | `snapped_at` | Snapped at {subject} | annoyed | "Oh, so that's how we fold blankets?" |
+        | `picked_an_argument` | Argued with {subject} | furious | "And ANOTHER thing." |
+        | `moped` | Moped | miserable | "What's even the point of soup." |
+        | `stress_ate` | Stress ate | desperate | "Regret later. Snacks first." |
+        | `ate_the_last` | Ate the last {subject} | smug | "Nobody was saving it. Probably." |
+        | `stashed_food` | Stashed food away | uneasy | "Mine. For emergencies. Like this one." |
+        | `trashed_the_stores` | Trashed the stores | furious | "Oops. All of it." |
+        | `went_wherever` | Went wherever | resigned | "Latrines are a social construct." |
+        | `walked_it_off` (relief) | Walked it off | relieved | "Okay. Better. Mostly." |
+        | `slept_it_off` (relief) | Slept it off | relieved | "I feel almost human." |
+        | `got_it_off_my_chest` (relief) | Got it off my chest | relieved | "{subject} is a good listener." |
+        | `said_my_piece` (relief) | Said my piece | smug | "That needed saying." |
+        | `comfort_food` (relief) | Comfort food | content | "That helped. Don't judge me." |
+        | `had_the_last_of_it` (relief) | Had the last of it | smug | "Finders keepers." |
+        | `felt_prepared` (relief) | Felt prepared | relieved | "Nobody's starving me." |
+        | `let_off_steam` (relief) | Let off steam | relieved | "That felt better than it should." |
+        | `sniped_at` (target) | Sniped at by {subject} | annoyed, -4, 12 h | "What did I ever do to {subject}?" |
+        | `argued_at` (target) | Argued at by {subject} | annoyed, -6, 1 day; furious, -8, when `attribute(civility) < 6` | "{subject} yelled at me. Rude." |
+        | `gloomy_company` (witnesses) | Sat near a raincloud | uneasy, -2, 6 h | "{subject} is a whole raincloud." |
+        | `saw_the_stores_trashed` (witnesses) | Watched {subject} trash the stores | annoyed, -4, 12 h | "Who's picking all that up? Not me." |
+
+        Every number in these thoughts is data the owner may change; the sizes are set below the relief they answer,
+        so a one-sided snipe costs the room less than an argue, and a vent's listener least.
+      - The UI, by Mood's "Where it shows in the UI". Severity is the kit's green, orange, red; in stage 3 every
+        episode is orange, since no shipped behavior is dangerous.
+        | Surface | On main | Stage 3 adds | Needed for stage 3 |
+        |---|---|---|---|
+        | World view: the colonist | seen walking and standing | the behaviors above, standing (no poses) | yes, by the entries |
+        | World view: marker | nothing above heads | a small orange marker above a colonist with an episode under way, drawn by world-view beside the colonist, none for Hold it together (it ends at once) | yes: the only sign in the world that a standing colonist is in a mood |
+        | Roster card (`ColonistListItem`) | mood-tinted avatar, mood %, the activity meter reading the behavior's label (`lowMoodLabelOf`) | a `ui::Badge`, warning tone, reading "Low mood", beside the name while an episode is held; the label with its target ("Venting to Rin") | badge yes; the pulse on a band drop follows |
+        | Info panel header (`EntityInfoView`) | the mood bar reads "34% Low"; the task line reads the label | the mood cause after the band, "34% Low · Hunger" (Mood's form); the label with its target | yes: the player can always see why |
+        | Info panel Needs tab | needs bars only | the mood block with the top three contributors | follows; the dossier's Needs tab has the whole breakdown |
+        | Log tab (`ThoughtLogList`, both) | thought blocks | the announce block, "Dragged my feet. Bored. Mood cause: Hunger", then the relief or the target's thoughts as ordinary blocks | yes |
+        | Dossier header | Mood stat "34%" | the band after it, "34% Low" | follows (one line) |
+        | Dossier Needs tab | the full breakdown, "Bottled up x3" | nothing; refusal rows belong to the refusal ticket | no |
+        | Dossier Bio tab (`BioTabView`) | background and traits | a Tendencies divider over one line each for an affinity of 2.0 or above, read whole with the baseline: "Hoards · 4 times this season" | its own PR, after question 2 |
+        | Dossier Social tab | placeholder | nothing; waits on relationships | no |
+        | Dossier Tasks tab | the rungs' options | the episode on the Low mood rung, by its label | comes with the episode option |
+        | Toasts (`GameUI::pushNotification`) | the refusal toast "Needs a moment before taking orders" | an episode's toast at its level, the colonist's name over the label ("Mara" / "Venting to Rin"), pressing it selecting him and moving the camera; a warning when a colonist drops to Very low or Collapsing ("Mara" / "Very low") | yes |
+        | Top bar alert count | critical toasts | nothing: it counts refusal states, a later ticket | no |
+        | Colony overview | no such surface | average mood, colonists per band, the commonest mood cause | follows, a surface of its own |
+      - Engine work stage 3 still needs, each with the behavior that needs it:
+        1. Time-only actions: an action with `seconds` and no effect row, which `FileReader` refuses ("has no effect"),
+           so the test library pays a dummy `restore`. Dawdle, Wander off alone, Oversleep's lie-in, Vent, Snipe, Argue,
+           and Spread gloom; no term or effect stands in. Small: the loader, `ActionSystem` finishing with no rows, one
+           loader row.
+        2. Think-only episodes without the switch: an episode whose chain has no `go` or `do` is given at the roll and
+           ends there, his task untouched, since otherwise each hold takes him off his work (a haul's goods suspended, a
+           sleep woken) for a thought. Hold it together. Small.
+        3. No roll while asleep: the hourly look records his mood and drifts his affinities and rolls nothing while his
+           action is an `asleep` one, so no episode wakes a sleeper to sulk. Every behavior, Oversleep first. Small.
+        4. `announce` on `<lowMood>` (question 8), required: the thought given at the pick, its subject the target, the
+           mood cause stamped on the held thought, and the Log block reading "Mood cause: Hunger" after its feeling.
+           Every behavior. Medium: the loader, the stamp on `Thought`, `ThoughtLogModel`.
+        5. `{target}` in a `<lowMood>` behavior's label (question 10): checked at load as work texts are, a mover read as
+           his name, a thing or a storage container's item as its label. Vent, Snipe, Argue, Eat the last of something.
+           Small.
+        6. `toast="none|warn|crit"` and `tendency` on `<lowMood>`, both required, and the scene's toast at the act's
+           start (not the pick, so a pick that never starts raises none). Every behavior. Small.
+        7. The episode badge and the marker: the badge on the card and the marker in world-view, from
+           `LowMoodEpisode`. Every visible behavior. Medium, most of it the marker.
+        8. Take amounts `full` (what takes the need to full at the item's nutrition, at least one unit) and `pack`
+           (what his pack has room for), beside `meal`. Binge eat and Eat the last of something; Hoard and Scatter
+           stockpile. Small.
+        9. The term `pack_room` (Number, the mass his pack can still take). Hoard, Scatter stockpile. Small.
+        10. `<drop to="ground"/>`: sets down what the chain took as a pile where he stands, passing over the storage
+            container within reach the drop path would choose. Scatter stockpile. Small.
+        11. The term `crowded` declared in `vocabulary.xml` and unanswered, as the other waiting terms are. Wander off
+            alone, Snipe. Data only.
+        12. The dev verb `episode` (`/api/dev/episode?colonist=<id>&behavior=human/vent&target=<id>`, a target only for
+            a behavior with one), starting it whatever its requirements, his roll, and his cooldown, and in
+            `what=colonists` each colonist's `episode` (behavior, target, act begun) and
+            `affinities` (whole, with the baseline). Testing every behavior. Small to medium.
+        13. Tendency counts: `MoodTendencies` counts each behavior's picks in the current season for the Bio line.
+            The Bio's tendencies. Small.
+        Not needed by stage 3: hours counted after a condition (Oversleep's "4 h past rested" is its chain, a full sleep
+        then a 4 h lie-in, with no `<ends hours>`; the form waits for Walk into the unknown's "1 day, or lost"), and the
+        fact cache for one drawn candidate (Argue reads one fact on its target, `human_mood`, once a roll; the cache
+        lands with the first behavior that reads two).
+        The two edge cases recorded for stage 3:
+        - A walk that finds no way, even a passing one (a target colonist stepping where the mesh is not built),
+          ends the episode as interrupted: no relief, his affinity risen, its cooldown started. Kept (the builder's):
+          the walking behaviors that meet it most, Vent, Snipe, and Argue, have short cooldowns, and a retry would hold
+          off his orders longer for a mood the player cannot see.
+        - Mood's episode cycle, step 3, says the episode "bumps another colonist's claim". Proposed sentence, in game
+          terms, for the owner's edit of Mood: "It may take the thing it is for from another colonist who is only on
+          his way to it, and that colonist does something else; nothing else in the game takes a thing someone is
+          heading for."
+      - The split into changes, each shippable alone, least risky visible change first:
+        1. Mood's signals and the test hooks: engine work 1, 3, 4, 5, 6 (the forms), 11, and 12, the band-drop
+           warning toast, and the mood cause in the info panel header. The player newly sees a warning when a colonist
+           drops to Very low or Collapsing, and why his mood is low beside the band. No `<lowMood>` ships. Its
+           scenario steps are 1 and 2 below; `/api/dev/episode` answers that no behavior is loaded.
+        2. The quiet ones: Hold it together, Dawdle, Wander off alone, Oversleep, Skip hygiene, with engine work 2
+           and 7 and the Log's announce block. The player newly sees a colonist in a bad mood stop work, walk off,
+           sleep in, or relieve himself where he stands, each with the card badge, the marker, and a Log entry, and no
+           toast. Nobody else is touched, which is why it goes first.
+        3. The one-sided social ones: Vent, Snipe, Argue, Spread gloom, with the episode toasts and `{target}` labels.
+           The player newly sees colonists take a mood out on each other, the targets' thoughts, and warning toasts.
+        4. The stores: Binge eat, Eat the last of something, Hoard, Scatter stockpile, with engine work 8, 9, and 10.
+           The player newly sees food eaten and stores emptied or strewn by a low colonist.
+        5. Tendencies in the Bio, with engine work 13 and the drift question 2 settles.
+        Each lands with the owner's sign-off (Design, 2026-12-05). Relieve on a station and Abandon craft follow
+        cleaning and ticket 42.
+        Scenario steps, in a new `docs/testing/scenarios/32-low-mood.md` (Quick Start, `--background --no-settings`,
+        paused; `ID` Bob's id, `RIN` another colonist's, standing within 5 m of Bob):
+        1. Give Bob `bottled_up` 30 times and `accident_in_public` once, then run at 10x for 15 game hours: his
+           mood eases down; at Very low a warning toast names him. (A need emptied to reach it would turn critical,
+           and a critical need ends any episode.)
+        2. Pause and click Bob's card: the header reads his band and "Bottled up" as the cause.
+        3. `/api/dev/episode?colonist=ID&behavior=human/dawdle`: Bob stops; his card reads "Dawdling" with the "Low mood"
+           badge, an orange marker shows over him, and no toast.
+        4. LOG tab: a "Dragged my feet" block with "Mood cause: Bottled up".
+        5. Right-click to order Bob somewhere: refused, "Needs a moment before taking orders" under his name.
+        6. Skip 6 game hours (`/api/dev/time?skip=360`): the episode is over, the badge and marker gone.
+        7. `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: Bob walks to Rin; card "Venting to Rin"; a
+           warning toast; pressing it selects Bob and moves the camera to him.
+        8. Rin keeps doing what he was doing; after 10 game minutes Rin's Log has "Got an earful from Bob" and Bob's
+           "Got it off my chest".
+        9. `/api/dev/episode?colonist=ID&behavior=human/hoard` beside a storage container holding food: Bob's pack
+           fills from it; the storage container's count falls by what he carries.
+        10. `/api/dev/episode?colonist=ID&behavior=human/scatter_stockpile`: a pile of goods lands a few metres from the
+            storage container; colonists who saw it get "Watched Bob trash the stores".
+        11. `what=colonists`: Bob's `affinities` list `human/scatter_stockpile` above its baseline by 0.15.
+        12. Give Bob seven Snipe episodes at Rin, each run to its end: the dossier's Bio shows "Snipes · 7 times this
+            season".
+        13. `/api/ui/lint` on the card, the panel, and the dossier: `"count":0`.
+        Unit tests: one flow test per shipped behavior running its chain to its relief on the shipped entry
+        (`LowMoodBehaviorsTest`), the trap requirements among them (a full colonist not stress-eating, an urgent need
+        keeping Wander off alone out, a full pack keeping Hoard out); loader rows of
+        `EachEntryMistakeIsOneErrorNamingTheEntryElementAndAttribute` for `announce`, `toast`, `tendency`, `{target}`,
+        the amounts, and `<drop to>`; a time-only action finishing; a think-only episode leaving his task as it was; no
+        roll while asleep; the season count. No golden numbers.
+      - Balance, with the shipped numbers (line 45, span 40, exponent 2, cap 30%, Mood's cooldowns and durations), for
+        a colonist of middle Sanity working in a camp with another colonist within 5 m, seen by someone, food and a
+        storage container within 15 m, hungry enough to eat, no food down to its last two, not mid-craft. A colonist
+        rolls once a game hour at the curve's chance, and an episode blocks rolls for its act and its cooldown, so
+        episodes a day are `24 / (1 / chance + mean hours blocked)`.
+        | Mood | Chance an hour | Episodes a game day | Visible a day | Warning toasts a day | Picks, most likely first |
+        |---|---|---|---|---|---|
+        | 40 | 0.5% | 0.11 | 0 | 0 | Hold it together alone (every other ramp is 0 at 40) |
+        | 30 | 4.2% | 0.75 | 0.38 | 0.14 | Hold 49%, Dawdle 11%, Wander off 9%, Oversleep 9%, Vent 7%, Snipe 7%, Binge 5%, Go anywhere 4% |
+        | 20 | 11.7% | 1.39 | 0.76 | 0.33 | Hold 46%, Dawdle 10%, Wander off 8%, Oversleep 8%, Vent 6%, Snipe 6%, Binge 5%, Argue 4%, Go anywhere 4%, Hoard 3% |
+        | 10 | 23.0% | 1.72 | 0.99 | 0.50 | Hold 42%, Dawdle 9%, Argue 8%, Wander off 8%, Oversleep 8%, Vent 6%, Snipe 6%, Binge 5%, Hoard 5%, Go anywhere 4%, Scatter 1% |
+        Hold's x0.8 a consecutive hold lowers its share after a run, and a colonist alone loses the social picks
+        (Hold near half of what is left, then Dawdle). Oversleep and Dawdle block longest (about 32 h and 18 h), so
+        they set the pace at every mood. Moping needs a second colonist near and appears below 25 in a crowd.
+        A Quick Start colony at 78 to 100 in the regression runs never rolls: the highest line, Sanity 0 with Volatile,
+        is 55. What lowers mood in play: the needs' costs (Temperature 60 at its worst, Hunger and Thirst 25 each,
+        Energy 20, Hygiene and Recreation 15, Bladder and Digestion 10), and the thoughts with mood effects, of which
+        play gives "Slept on the ground" (-10), and the lifts "Ate a good meal" and "Slept in a bed". A need costs
+        little above its warning level (30% of its cost at 30), so a colony reaches 45 only with needs left near empty:
+        a cold night with no shelter (Temperature alone takes 60), or food and water both run out with no sleep. In a
+        Quick Start by a river with berries none of these comes in a normal day, so the owner meets an episode in play
+        by starving a camp, leaving it out in the cold, or through the dev tools (`/api/dev/need`, then a skip of a few
+        game hours while mood eases 5 points an hour).
+        Tendencies: with the drift of 0.01 a game hour (question 5's recommendation), a learned rise of 0.15 fades in 15
+        game hours, and at mood 10 Hold it together, the likeliest pick, comes about every 33 hours; no behavior's
+        affinity climbs toward 2.0 and no tendency is ever named. At 0.002 an hour, Hold reaches 2.0 in about two weeks
+        at mood 10 and the rest stay out of reach unless their baseline or the situation favours them. Question 2.
+      - Questions for the owner (2026-12-12), in game terms:
+        1. A colonist in a foul mood relieves himself beside the workbench out of spite. Nobody can clean it up: piles
+           stay where they land, and no job removes them. Example: Mara, after a bad day, leaves a mess next to the
+           crafting bench, and it is still there a season later. Options: (a) ship it with the others; (b) hold it back
+           for a cleaning job, as the nine are held for their systems. Recommended: (b), since the player sees a lasting
+           mess with nothing to do about it.
+        2. How long should a habit take to fade? Example: Mara stress-eats five times in a bad week, and the bio says
+           "Stress eats". The colony recovers. Options: (a) about four days, as built, though at that speed a habit fades
+           faster than bad days build it, so almost no colonist ever earns a name; (b) about three weeks, so a week or two
+           of bad days names one and a good season clears it; (c) never on its own, only when a different habit takes
+           over. Recommended: (b).
+        3. When a low colonist hoards, what does he take? Example: Rin walks to the storage container and fills his
+           pack. Options: (a) food only, which he eats from his pack later; (b) anything that fits, planks and tools
+           included, held in his pack where nobody can use them. Recommended: (a), since it reads as stashing snacks
+           and the colony's work never stalls on a missing plank.
+        The rest is the builder's, marked in the entries above: the requirements that keep an episode from starting
+        with nothing to do, Vent ending with relief when the listener walks off, Scatter's goods, the cause multiplier
+        on Eat the last of something and Skip hygiene, the announce and thought texts, the tendency names, the marker's
+        single orange, and a passing no-route ending an episode.
 
 ### Phase 7
 
