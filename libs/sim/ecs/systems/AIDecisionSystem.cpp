@@ -729,12 +729,23 @@ namespace ecs {
 						// carries it in, which needs no free hands. The carry-in is one the selection could have taken, each
 						// still-wanted one in priority order checked as the selection checks a row; with none, he takes his
 						// pick as any interruption.
-						for (std::size_t at = 0; at < trace->options.size(); ++at) {
-							EvaluatedOption& option = trace->options[at];
-							if (option.status != OptionStatus::Available || !stillWantedCarryIn(option) ||
-								checkRow(decision, *trace, at) != RowCheck::Takeable) {
+						std::size_t at = 0;
+						while (at < trace->options.size()) {
+							if (trace->options[at].status != OptionStatus::Available || !stillWantedCarryIn(trace->options[at])) {
+								++at;
 								continue;
 							}
+							const RowCheck check = checkRow(decision, *trace, at);
+							if (check == RowCheck::Gone) {
+								// The row after it moved into its place, and the pick moved with the rows.
+								selected = trace->getSelected();
+								continue;
+							}
+							if (check == RowCheck::Passed) {
+								++at;
+								continue;
+							}
+							EvaluatedOption& option = trace->options[at];
 							for (EvaluatedOption& other : trace->options) {
 								other.status = other.status == OptionStatus::Selected ? OptionStatus::Available : other.status;
 							}
@@ -1087,10 +1098,11 @@ namespace ecs {
 		// settles the rest. With no mesh nothing is known unreachable.
 		if (option.targetPosition.has_value() && !option.targetReachable && *option.targetPosition != decision.position.value) {
 			const glm::vec2 target = *option.targetPosition;
-			const bool		verdict = decision.haveMesh && decision.sourceReach.hasVerdict(verdictKey(option.sourceKey, target));
-			const bool		reached =
-				 !decision.haveMesh || routeEndFor(decision.position.value, decision.hisLabel, decision.agentRadius, target).has_value();
-			if (verdict || !reached) {
+			// A verdict settles it before any route end is asked.
+			const bool takeable = !(decision.haveMesh && decision.sourceReach.hasVerdict(verdictKey(option.sourceKey, target))) &&
+								  (!decision.haveMesh ||
+								   routeEndFor(decision.position.value, decision.hisLabel, decision.agentRadius, target).has_value());
+			if (!takeable) {
 				option.status = OptionStatus::NoSource; // no known way: skip it rather than freeze on it
 				return RowCheck::Passed;
 			}
