@@ -60,6 +60,10 @@ namespace geometry {
 		bool clipped = false;
 		/// False when a loop inset away to fewer than three edges: the outline is a defect the caller reports.
 		bool simple = true;
+		/// Ring points handed to polygon booleans while clipping, 0 for an outline not clipped. A face nothing else
+		/// reaches is placed without one, so this grows with the outline's edges and not their square; a test holds
+		/// it there, where a clock would follow the machine.
+		std::uint64_t booleanPoints = 0;
 	};
 
 	/// Moves each loop's edges inward (to their left, toward the wall) by their inset, `insetsMm[loop][edge]`. Every

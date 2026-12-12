@@ -717,166 +717,33 @@ namespace {
 		EXPECT_EQ(piecesIn(wallView, topColor), 1U);
 	}
 
-} // namespace
-#include <boolean/RingBoolean.h>
-#include <polygon/Polygon.h>
-namespace worldview_old {
-	worldview::WallView buildWallView(const worldview::WallBuild& build);
-}
-namespace {
-	// SCRATCH: prints a signature of the highlight's coverage for many joins, to compare two builds.
-	TEST_F(WallViewTest, ScratchHighlightSignature) {
-		const Foundation::Color highlightColor = worldview::lighten(wallColor, config.walls.highlightLighten);
-		const auto				signature = [&](const std::string& name, float density) {
-			 const std::vector<construction::WallGraphShape> shapes = construction::wallGraphShapes(world, config.walls.taperFraction);
-			 if (shapes.empty() || !shapes.front().accepted()) {
-				 std::printf("SIG %s d%g rejected\n", name.c_str(), static_cast<double>(density));
-				 return;
-			 }
-			 worldview::WallBuild build;
-			 build.shape = shapes.front();
-			 std::vector<std::uint16_t> steps;
-			 for (const std::uint8_t built : build.shape.built) {
-				 steps.push_back(built != 0 ? 1 : 0);
-			 }
-			 build.regions = construction::wallRegions(build.shape, steps);
-			 build.config = config;
-			 build.wallLift = worldview::wallLiftFor(worldview::WallLook::ShortWalls, config);
-			 build.pixelsPerMeter = density;
-			 build.wallHeightMeters = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
-			 build.segmentColors.assign(build.shape.segments.size(), wallColor);
-			 build.openingStyle = assets::ConstructionRegistry::Get().rendering().opening;
-			 const worldview::WallView wallView = worldview::buildWallView(build);
-			 {
-				 const worldview::WallView oldView = worldview_old::buildWallView(build);
-				 const auto trianglesOf = [&](const worldview::WallView& of) {
-					 std::vector<geometry::Ring> rings;
-					 for (const worldview::WallViewChunk& chunk : of.chunks) {
-						 for (std::size_t corner = 0; corner + 2 < chunk.mesh.indices.size(); corner += 3) {
-							 if (!sameColor(chunk.mesh.colors[chunk.mesh.indices[corner]], highlightColor)) {
-								 continue;
-							 }
-							 geometry::Ring ring;
-							 for (std::size_t vertex = 0; vertex < 3; ++vertex) {
-								 const Foundation::Vec2 point = chunk.mesh.vertices[chunk.mesh.indices[corner + vertex]];
-								 ring.push_back({std::llround(static_cast<double>(point.x) * 1e6), std::llround(static_cast<double>(point.y) * 1e6)});
-							 }
-							 const int turn = geometry::signedAreaDoubled(ring).sign();
-							 if (turn == 0) {
-								 continue;
-							 }
-							 if (turn < 0) {
-								 std::reverse(ring.begin(), ring.end());
-							 }
-							 rings.push_back(std::move(ring));
-						 }
-					 }
-					 return rings;
-				 };
-				 const std::vector<geometry::Ring> oldRings = trianglesOf(oldView);
-				 const std::vector<geometry::Ring> newRings = trianglesOf(wallView);
-				 double symArea = 0.0;
-				 double thickest = 0.0;
-				 for (const auto& [within, without] : {std::pair{&oldRings, &newRings}, std::pair{&newRings, &oldRings}}) {
-					 if (within->empty()) {
-						 continue;
-					 }
-					 std::vector<std::vector<geometry::Ring>> outside;
-					 if (!without->empty()) {
-						 outside.push_back(*without);
-					 }
-					 for (const geometry::RegionPolygon& piece : geometry::regionOfFills({*within}, outside)) {
-						 double doubled = geometry::signedAreaDoubled(piece.outer).toDouble();
-						 double perimeter = 0.0;
-						 std::vector<const geometry::Ring*> all{&piece.outer};
-						 for (const geometry::Ring& hole : piece.holes) {
-							 doubled += geometry::signedAreaDoubled(hole).toDouble();
-							 all.push_back(&hole);
-						 }
-						 for (const geometry::Ring* ring : all) {
-							 for (std::size_t index = 0; index < ring->size(); ++index) {
-								 const Vec2i64 along = (*ring)[(index + 1) % ring->size()] - (*ring)[index];
-								 perimeter += std::hypot(static_cast<double>(along.x), static_cast<double>(along.y));
-							 }
-						 }
-						 symArea += doubled * 0.5;
-						 thickest = std::max(thickest, perimeter > 0.0 ? doubled / perimeter : 0.0);
-					 }
-				 }
-				 std::printf("CMP %s d%g symAreaSquareCm %.4f thickestMm %.4f old %zu new %zu\n", name.c_str(), static_cast<double>(density), symArea * 1e-8,
-							 thickest * 1e-3, oldRings.size(), newRings.size());
-			 }
-			 double					   area = 0.0;
-			 double					   centreX = 0.0;
-			 double					   centreY = 0.0;
-			 Box					   box;
-			 for (const worldview::WallViewChunk& chunk : wallView.chunks) {
-				 for (std::size_t corner = 0; corner + 2 < chunk.mesh.indices.size(); corner += 3) {
-					 if (!sameColor(chunk.mesh.colors[chunk.mesh.indices[corner]], highlightColor)) {
-						 continue;
-					 }
-					 std::array<glm::dvec2, 3> points{};
-					 for (std::size_t vertex = 0; vertex < 3; ++vertex) {
-						 const Foundation::Vec2 point = chunk.mesh.vertices[chunk.mesh.indices[corner + vertex]];
-						 points[vertex] = {point.x, point.y};
-						 box.minX = std::min(box.minX, point.x);
-						 box.minY = std::min(box.minY, point.y);
-						 box.maxX = std::max(box.maxX, point.x);
-						 box.maxY = std::max(box.maxY, point.y);
-					 }
-					 const glm::dvec2 first = points[1] - points[0];
-					 const glm::dvec2 second = points[2] - points[0];
-					 const double	  piece = std::abs(first.x * second.y - first.y * second.x) * 0.5;
-					 area += piece;
-					 centreX += piece * (points[0].x + points[1].x + points[2].x) / 3.0;
-					 centreY += piece * (points[0].y + points[1].y + points[2].y) / 3.0;
-				 }
-			 }
-			 std::printf("SIG %s d%g err%d area %.5f centre %.4f %.4f box %.3f %.3f %.3f %.3f\n", name.c_str(), static_cast<double>(density),
-						 wallView.error.empty() ? 0 : 1, area * 1e4, area > 0 ? centreX / area : 0.0, area > 0 ? centreY / area : 0.0,
-						 static_cast<double>(box.minX), static_cast<double>(box.minY), static_cast<double>(box.maxX), static_cast<double>(box.maxY));
-		};
-		const std::array<std::string, 3> presets{"Light", "Standard", "Heavy"};
-		const std::array<float, 2>		 densities{24.0F, 160.0F};
-		for (const float faceMinimum : {1.0F}) {
-			config.walls.faceMinimumPixels = faceMinimum;
-			for (const std::string& first : presets) {
-				for (const std::string& second : presets) {
-					for (const int degrees : {10, 15, 20, 25, 28, 30, 45, 90, 135, 170}) {
-						const double radians = degrees * std::numbers::pi / 180.0;
-						for (const float density : densities) {
-							world = construction::ConstructionWorld();
-							wall({0, 0}, {3000, 0}, first);
-							wall({0, 0}, {std::llround(3000.0 * std::cos(radians)), std::llround(3000.0 * std::sin(radians))}, second);
-							signature("corner-" + first + "-" + second + "-" + std::to_string(degrees) + "-f" + std::to_string(faceMinimum), density);
-							world = construction::ConstructionWorld();
-							wall({-3000, 0}, {0, 0}, first);
-							wall({0, 0}, {3000, 0}, first);
-							wall({0, 0}, {std::llround(2500.0 * std::cos(radians)), std::llround(2500.0 * std::sin(radians))}, second);
-							signature("stem-" + first + "-" + second + "-" + std::to_string(degrees) + "-f" + std::to_string(faceMinimum), density);
-						}
-					}
-				}
-			}
-		}
-		config.walls.faceMinimumPixels = 1.0F;
-		for (const float density : densities) {
-			world = construction::ConstructionWorld();
-			wall({0, 0}, {4000, 0});
-			wall({4000, 0}, {4000, 3000});
-			wall({4000, 3000}, {0, 3000});
-			wall({0, 3000}, {0, 0});
-			wall({2000, 0}, {2000, 3000}, "Heavy");
-			wall({0, 3000}, {1500, 1800}, "Light");
-			signature("room", density);
+	// A graph's build grows with its walls and not their square, held to counts where a clock would follow the machine.
+	// A staircase of 400 walls hands the polygon booleans and the highlight's clipping about four times what one of 100
+	// does; work that met the whole region for each band or face would hand them sixteen. The same with one more wall
+	// 20 degrees off the last, which puts the whole region on the clipped path (section 5.3 step 4).
+	TEST_F(WallViewTest, BuildWorkGrowsWithTheWalls) {
+		const auto workOf = [&](int walls, bool sharpEnd) {
 			world = construction::ConstructionWorld();
 			Vec2i64 at{0, 0};
-			for (int step = 0; step < 30; ++step) {
-				const Vec2i64 next = (step % 2 == 0) ? Vec2i64{at.x + 1500, at.y} : Vec2i64{at.x - 400, at.y + 1500};
-				wall(at, next, presets[static_cast<std::size_t>(step % 3)]);
+			for (int step = 0; step < walls; ++step) {
+				const Vec2i64 next = (step % 2 == 0) ? Vec2i64{at.x + 1500, at.y} : Vec2i64{at.x, at.y + 1500};
+				wall(at, next);
 				at = next;
 			}
-			signature("zigzag", density);
+			if (sharpEnd) {
+				wall(at, {at.x + 513, at.y - 1410});
+			}
+			const worldview::WallView wallView = view();
+			EXPECT_TRUE(wallView.error.empty()) << wallView.error;
+			return wallView.work;
+		};
+		for (const bool sharpEnd : {false, true}) {
+			const worldview::WallBuildWork small = workOf(100, sharpEnd);
+			const worldview::WallBuildWork large = workOf(400, sharpEnd);
+			EXPECT_GT(small.booleanPoints, 0U) << sharpEnd;
+			EXPECT_GT(small.highlightClips, 0U) << sharpEnd;
+			EXPECT_LT(large.booleanPoints, 5 * small.booleanPoints) << sharpEnd << ": " << small.booleanPoints << " then " << large.booleanPoints;
+			EXPECT_LT(large.highlightClips, 5 * small.highlightClips) << sharpEnd << ": " << small.highlightClips << " then " << large.highlightClips;
 		}
 	}
 

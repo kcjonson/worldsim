@@ -261,6 +261,7 @@ namespace worldview {
 				}
 				strokeMinimumMeters = static_cast<double>(build.config.walls.strokeMinimumPixels) / density;
 				prism = geometry::insetOutline(points, insetsMm);
+				work.booleanPoints += prism.booleanPoints;
 				if (!prism.simple) {
 					return false;
 				}
