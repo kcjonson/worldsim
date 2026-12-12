@@ -32,7 +32,7 @@ Stands, the weeds among them, and the state of the field's ground (tilled, sown)
 - Crops update once a game day (development, water, weed competition, condition), with a frost check against each night's minimum. The slow seasonal plant tick trees use is too coarse for them.
 - Colonist memory holds fields and plantings, never single stands. A colonist working a field reads the stands in front of them.
 - A stand or weed blocks movement only if its asset has a collision shape, as a berry bush does ([Wild plant spread](./wild-plant-spread.md)). Stands without one are walked through. Where stands do block, the layout leaves an aisle, so colonists walk between the rows either way.
-- A colony of 30 fed from its fields farms about 1 to 2 ha, fallow included. At the typical stand areas above (1 to 4 m2 of field per stand, aisle included) that is about 2,500 to 20,000 stands, and the weed cap (one weed entity per 4 m2 of field at most, [Wild plant spread](./wild-plant-spread.md)) adds at most 5,000 more: farming's entities stay in the low tens of thousands at most, since a stand is a whole patch of plants, not one plant. These figures assume the game's year of about 60 game days (a calendar ratio of about 6); a longer year makes the fields per colonist larger by the same factor.
+- A colony of 30 fed from its fields farms about 1 to 2 ha, fallow included. At the typical stand areas above (1 to 4 m2 of field per stand, aisle included) that is about 2,500 to 20,000 stands, and the weed cap (one weed entity per 4 m2 of field at most, [Wild plant spread](./wild-plant-spread.md)) adds at most 5,000 more: farming's entities stay in the low tens of thousands at most, since a stand is a whole patch of plants, not one plant. These figures assume a planet whose year is about 60 game days (a calendar ratio of about 6); the year is the planet's orbital period ([Game clock](../../features/game-clock.md)), and a longer year makes the fields per colonist larger by the same factor.
 
 ## Concepts
 
@@ -689,7 +689,7 @@ Default values, per working hour of one colonist of middling skill, in config:
 
 ### Area per colonist
 
-A colonist fed only from fields needs a few hundred square metres of mixed crops a year, more where the soil is poor and the crops are grain, less where it's rich and the crop is potatoes, so a colony of ten farms a few thousand square metres. These figures assume the game's year of about 60 game days (a calendar ratio of about 6); a longer year makes the area per colonist larger by the same factor. A first field of 50 to 150 m2 supplements foraging. This falls out of real yields per area and the food a colonist eats in the planet's year; the yields stay true, and the food side is tuned in [Needs](../colonists/needs.md).
+A colonist fed only from fields needs a few hundred square metres of mixed crops a year, more where the soil is poor and the crops are grain, less where it's rich and the crop is potatoes, so a colony of ten farms a few thousand square metres. These figures assume a planet whose year is about 60 game days (a calendar ratio of about 6); the year is the planet's orbital period ([Game clock](../../features/game-clock.md)), and a longer year makes the area per colonist larger by the same factor. A first field of 50 to 150 m2 supplements foraging. This falls out of real yields per area and the food a colonist eats in the planet's year; the yields stay true, and the food side is tuned in [Needs](../colonists/needs.md).
 
 ## Terrain dependence
 
