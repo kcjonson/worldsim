@@ -30,8 +30,13 @@
   <!-- Walls (docs/technical/rendering/walls-with-height.md, section 3.5). shortLift is the
        short-wall view's lift per metre of height, at most heightRatio; the full-height view uses
        heightRatio. taperFraction is per side, of the wall's thickness. The pixel values are screen
-       pixels; detailLevels are the screen densities, in px a metre, a wall is drawn for. -->
+       pixels; detailLevels are the screen densities, in px a metre, a wall is drawn for. A wall
+       narrower than two faces and a cap at their least widths is a line in its material's colour,
+       lineOutlineMix of the way to the outline colour. At a level under
+       strokeThinBelowPixelsPerMeter a standing wall's strokes are at most strokeWallFraction of
+       its width. -->
   <walls shortLift="0.08" taperFraction="0.2" faceMinimumPixels="1" capMinimumPixels="1" strokeMinimumPixels="1"
+         lineOutlineMix="0.45" strokeWallFraction="0.11" strokeThinBelowPixelsPerMeter="24"
          detailLevels="2, 4, 8, 16, 24, 48, 96, 160"/>
   <!-- Built floors (walls-with-height.md, section 17). A floor's joints draw at a detail level
        where its rows are at least this many screen pixels apart; farther out it is its flat

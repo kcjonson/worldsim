@@ -73,6 +73,9 @@ TEST(ViewConfigTest, ATestFileLoadsItsValues) {
 						  .faceMinimumPixels = 1.0F,
 						  .capMinimumPixels = 1.0F,
 						  .strokeMinimumPixels = 1.0F,
+						  .lineOutlineMix = 0.45F,
+						  .strokeWallFraction = 0.11F,
+						  .strokeThinBelowPixelsPerMeter = 24.0F,
 						  .detailLevels = {2.0F, 4.0F, 8.0F, 16.0F, 24.0F, 48.0F, 96.0F, 160.0F},
 						  .highlightWidthFraction = 0.25F,
 						  .highlightInsetFraction = 0.3F,
@@ -121,6 +124,9 @@ TEST(ViewConfigTest, AMissingKeyAnOutOfRangeValueAndAMalformedColourAreEachRepor
 		{"faceMinimumPixels=\"1\"", "faceMinimumPixels=\"0.5\"", "<walls> faceMinimumPixels must be from 1 to 16, got \"0.5\""},
 		{"capMinimumPixels=\"1\"", "capMinimumPixels=\"17\"", "<walls> capMinimumPixels must be from 1 to 16, got \"17\""},
 		{"strokeMinimumPixels=\"1\"", "strokeMinimumPixels=\"0.5\"", "<walls> strokeMinimumPixels must be from 1 to 16, got \"0.5\""},
+		{"lineOutlineMix=\"0.45\"", "lineOutlineMix=\"1.2\"", "<walls> lineOutlineMix must be from 0 to 1, got \"1.2\""},
+		{"strokeWallFraction=\"0.11\"", "strokeWallFraction=\"0\"", "<walls> strokeWallFraction must be above 0 and at most 0.5, got \"0\""},
+		{"strokeThinBelowPixelsPerMeter=\"24\"", "strokeThinBelowPixelsPerMeter=\"-1\"", "<walls> strokeThinBelowPixelsPerMeter must be from 0 to 1000, got \"-1\""},
 		{"detailLevels=\"2, 4, 8, 16, 24, 48, 96, 160\"", "", "<walls> detailLevels is missing"},
 		{"detailLevels=\"2, 4, 8, 16, 24, 48, 96, 160\"", "detailLevels=\"\"", kLevelsRule + ", got \"\""},
 		{"detailLevels=\"2, 4, 8, 16, 24, 48, 96, 160\"", "detailLevels=\"0, 24\"", kLevelsRule + ", got \"0, 24\""},
@@ -203,9 +209,12 @@ TEST(ViewConfigTest, AReloadRefusesABadFileAndKeepsTheRunningConfig) {
 	// Every wall key is taken live.
 	std::string wallText = viewXmlWith("taperFraction=\"0.2\"", "taperFraction=\"0.3\"");
 	wallText.replace(wallText.find("lighten=\"0.18\""), 14, "lighten=\"0.25\"");
+	wallText.replace(wallText.find("lineOutlineMix=\"0.45\""), 21, "lineOutlineMix=\"0.50\"");
+	wallText.replace(wallText.find("strokeWallFraction=\"0.11\""), 25, "strokeWallFraction=\"0.20\"");
+	wallText.replace(wallText.find("strokeThinBelowPixelsPerMeter=\"24\""), 34, "strokeThinBelowPixelsPerMeter=\"48\"");
 	const ViewConfigReload walls = reloadWith(wallText);
 	EXPECT_TRUE(walls.refusals.empty()) << ::testing::PrintToString(walls.refusals);
-	EXPECT_EQ(walls.changed, (std::vector<std::string>{"faceTone referenceAzimuthDegrees", "faceTone anchor", "walls taperFraction", "wallHighlight lighten"}));
+	EXPECT_EQ(walls.changed, (std::vector<std::string>{"faceTone referenceAzimuthDegrees", "faceTone anchor", "walls taperFraction", "walls lineOutlineMix", "walls strokeWallFraction", "walls strokeThinBelowPixelsPerMeter", "wallHighlight lighten"}));
 	EXPECT_FLOAT_EQ(GameViewConfig::Get().config().walls.taperFraction, 0.3F);
 	ASSERT_TRUE(loadTestViewConfig());
 }

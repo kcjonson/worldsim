@@ -1,11 +1,11 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 22 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20 and 21); steps 1, 3, 4, 6, 7, and 19 to 21 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 22 to 36 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 22 to 34 and 37 to 39 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; steps 40 to 52 in a fresh game after steps 1, 3, 4, 6, 7, and 29, the strip's cards read from `/api/ui/tree`, the placements from `what=construction`, and the refusal from a screenshot, with `/api/ui/lint` at 0 in the door, window, and wall tools
+**Last verified:** 2026-12-11: steps 1 to 24 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20, 22, and 23); steps 1, 3, 4, 6, 7, 19, 20, 22, and 23 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 24 to 30 and 32 to 39 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 24 to 30, 32 to 37, and 40 to 42 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; the same day, on the build where a far wall is a line and a far floor's edge is its own colour: steps 1 to 4, 6, 13, 14, step 19's zoom 1.5, 20 to 22, and 30 to 33 in a fresh game by dev verbs, step 13's edit made in the source file and restaged, the look read from screenshots at zooms 0.25, 1, 1.5, 2, and 3; and steps 1, 3, 4, 6, 20 to 22, 30, and 31 once more in a fresh game, on the build where two lines alone at a corner are one mitred stroke, the look read from screenshots at zooms 0.25, 1, 2, and 3; steps 43 to 55 in a fresh game after steps 1, 3, 4, 6, 7, and 32, the strip's cards read from `/api/ui/tree`, the placements from `what=construction`, and the refusal from a screenshot, with `/api/ui/lint` at 0 in the door, window, and wall tools
 
 Built walls stand as short prisms: a cap inset along each wall's sides and square at a free end,
 toned faces on the sides that face the viewer, mitres at corners and joins with no seam, a highlight
-along the lit cap edges, an outline, and doors and windows across the cap, every line of it smooth at any angle at every zoom. A wall is drawn from a view built for the camera's zoom: far out it is its cap and its outline, and no line of it thins away. Walls still being built stay flat. The look can be tuned while
+along the lit cap edges, an outline, and doors and windows across the cap, every line of it smooth at any angle at every zoom. A wall is drawn from a view built for the camera's zoom: far out it is a line in its own colour, a pixel wide at the least, and a floor's edge the same, with none of the near-black outline of the default zoom. Walls still being built stay flat. The look can be tuned while
 the game runs. A door or window has its own thickness, picked in its tool from Thin, Regular, and Thick and kept through a split of its wall; one thicker than its wall is refused. An item taller than a wall is refused inside a room and stands outdoors. A built foundation is a floor in its own colour, laid in boards along its longest edge, with a step's thin face below its south edges; an unbuilt one is the wireframe of that slab over its faint fill. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
 
 ---
@@ -20,9 +20,9 @@ server on 127.0.0.1:8081 (in a worktree, your own `--http-port`; `<PORT>` below)
 curl.exe "http://127.0.0.1:<PORT>/api/dev/foundation?pts=14,0;22,0;22,6;14,6&material=Wood&built=1"
 ```
 
-Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, and for steps 19 to 21 also the
+Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, and for steps 19 to 23 also the
 closest zoom, `zoom=20`, `zoom=1.5`, and the farthest, `zoom=0.25`; screenshots from `/api/ui/screenshot`.
-Steps 22 to 28 look at the floor, which the room's walls and step 15 to 17's boxes stand on; trees
+Steps 24 to 42 look at the floor, which the room's walls and step 15 to 17's boxes stand on; trees
 stand over parts of it.
 
 ---
@@ -61,9 +61,9 @@ stand over parts of it.
     did after step 10, and `viewBuilds` has not moved.
 12. Restore both files: the walls look as they did before step 9 (the shipped taper, blue-grey glass).
 13. In `view.xml` set `walls capMinimumPixels="2"`: `view-config` answers
-    `"changed":["walls capMinimumPixels"]`. At zoom 3 the Light wall has lost its taper and kept its
-    height: a box, its cap as wide as the wall, the same darker face below it. The Standard and Heavy
-    walls look as they did.
+    `"changed":["walls capMinimumPixels"]`. At zoom 3 the Light wall is a line: one band as wide as the
+    wall, a brown between its cap's and its outline's, with no cap, face, highlight, or outline, stopping
+    square at the room's corner and at its free end. The Standard and Heavy walls look as they did.
 14. Restore `view.xml`: at zoom 3 the Light wall has its narrow cap again, a thin darker strip along
     its south-east side.
 15. `spawn?def=TestOverWallBox&at=18,3&n=1&scatter=0&turn=0` (a plain box 1.2 m square and 3 m tall, half a
@@ -81,54 +81,60 @@ stand over parts of it.
 19. Look at the Light wall of step 3 with `camera&x=16&y=4.2` at `zoom=3`, `zoom=8`, and `zoom=20`: its
     outline, the edges of its cap and its face, and its highlight are smooth diagonal lines at each zoom,
     with no stair steps, and crisp at each, a line's soft edge a pixel or two wide and at none of them a
-    blur. At `zoom=1.5` the wall is a dark band two or three pixels across with no cap or face to tell
-    apart, its two edges smooth. After each zoom `what=walls` reads `level` 24, 48, 160, and 8, and once
-    `pending` is 0 the graph's `level` is the same.
-20. `camera&x=18&y=3&zoom=0.25`, the farthest zoom: the room is a dark rectangle of lines a pixel or
-    more wide on the lighter foundation, the Heavy wall a line across it and the Light wall a short
-    diagonal inside; no wall is missing, and no line runs off across the map. `what=walls` reads `level`
-    2. Back at `zoom=3` the walls look as they did after step 14 and `level` reads 24.
-21. At `zoom=20`, once `pending` is 0, read `what=walls` twice a few seconds apart: `level` 160, and
+    blur. At `zoom=1.5` the wall is a line a pixel or two across, the brown of step 13's line and not the
+    outline's near-black, with no cap, face, or outline to tell apart, its two edges smooth. After each
+    zoom `what=walls` reads `level` 24, 48, 160, and 8, and once `pending` is 0 the graph's `level` is the
+    same.
+20. `camera&x=18&y=3&zoom=0.25`, the farthest zoom: the room is a rectangle of brown lines a pixel wide
+    on the lighter floor, its corners closed, the Heavy wall a line across it and the Light wall a short
+    diagonal inside, and the floor's own edge a line of a darker shade of the floor; nothing is
+    near-black, no wall is missing, and no line runs off across the map. `what=walls` reads `level` 2.
+21. `zoom=2`: the Standard and Heavy walls stand, each a cap over a darker south face, with no dark rim
+    a pixel wide round them (their outline is under half a pixel, a trace at most), and the Light wall
+    is a line that stops at the corner it joins, nothing of it past the corner. `level` reads 16.
+22. `zoom=3`: the walls look as they did after step 14, their dark outline back, and `level` reads 24.
+23. At `zoom=20`, once `pending` is 0, read `what=walls` twice a few seconds apart: `level` 160, and
     `viewBuilds`, `levelBuilds`, and `viewKeys` hold still.
-22. `camera&x=18&y=6&zoom=3`: the floor is one flat brown, darker and redder than the wall caps.
-23. Same view: thin, smooth joint lines run east to west, each row's end joints off the next row's.
-24. Same view: a darker band about a pixel deep below the south edge; the other edges are outline alone.
-25. `what=floors`: one group of one foundation, `lift` 0.0525 (the unheld lift; the face draws 53 mm), `level` 24, `faceEdges` 1.
-26. `what=construction`: the foundation's `floorBearingDegrees` is 90.
-27. `camera&x=18&y=6&zoom=20`: the band is about 8 px deep, the rows about 40 px apart, `level` 160.
-28. `camera&x=18&y=3&zoom=1`: the floor is one flat colour with its outline, no joints and no band.
-29. `foundation?pts=22,0;25,0;25,6;22,6&material=Wood&built=1`, zoom 3: its joints run north to south.
-30. Same view: a hairline along x 22 between the two floors, the first as it was, the band below both.
-31. `what=floors`: one group of two foundations, `seams` 1; note `groupings` and `viewBuilds`.
-32. `what=construction`: the new foundation's `floorBearingDegrees` is 0.
-33. `foundation?pts=14,7;22,7;22,9;14,9&material=Wood&built=0`: a faint blueprint, blue outline, no joints.
-34. `what=floors`: `groupings` and `viewBuilds` are as step 31 noted.
-35. `camera&x=18&y=9&zoom=20`: a second blue line about 8 px below its south edge, closed at each end.
-36. `camera&x=18&y=9&zoom=1`: the second line is gone and the outline stays.
-37. Set the Wood `<Foundation>` palette colour to `#3060C0FF` in the source `materials.xml` and restage.
-38. `view-config`: `"patternsChanged":["Wood floor palette"]`; the floors turn blue, the walls do not.
-39. Restore the colour, restage, `view-config`: the floors are brown again.
-40. `walls?pts=23.5,0.5;23.5,5.5&material=Wood&thickness=Standard&host=<id of step 29's foundation>&built=1&close=0`,
+24. `camera&x=18&y=6&zoom=3`: the floor is one flat brown, darker and redder than the wall caps.
+25. Same view: thin, smooth joint lines run east to west, each row's end joints off the next row's.
+26. Same view: a darker band about a pixel deep below the south edge; the other edges are outline alone.
+27. `what=floors`: one group of one foundation, `lift` 0.0525 (the unheld lift; the face draws 53 mm), `level` 24, `faceEdges` 1.
+28. `what=construction`: the foundation's `floorBearingDegrees` is 90.
+29. `camera&x=18&y=6&zoom=20`: the band is about 8 px deep, the rows about 40 px apart, `level` 160.
+30. `camera&x=18&y=3&zoom=1`: the floor is one flat colour, no joints and no band, with a line a pixel wide round it in a darker shade of the floor, lighter than zoom 3's outline.
+31. `zoom=2`: the band below the south edge is a pixel of that darker shade, and no other edge has a dark rim (a trace under a pixel at most).
+32. `foundation?pts=22,0;25,0;25,6;22,6&material=Wood&built=1`, zoom 3: its joints run north to south.
+33. Same view: a hairline along x 22 between the two floors, the first as it was, the band below both.
+34. `what=floors`: one group of two foundations, `seams` 1; note `groupings` and `viewBuilds`.
+35. `what=construction`: the new foundation's `floorBearingDegrees` is 0.
+36. `foundation?pts=14,7;22,7;22,9;14,9&material=Wood&built=0`: a faint blueprint, blue outline, no joints.
+37. `what=floors`: `groupings` and `viewBuilds` are as step 34 noted.
+38. `camera&x=18&y=9&zoom=20`: a second blue line about 8 px below its south edge, closed at each end.
+39. `camera&x=18&y=9&zoom=1`: the second line is gone and the outline stays.
+40. Set the Wood `<Foundation>` palette colour to `#3060C0FF` in the source `materials.xml` and restage.
+41. `view-config`: `"patternsChanged":["Wood floor palette"]`; the floors turn blue, the walls do not.
+42. Restore the colour, restage, `view-config`: the floors are brown again.
+43. `walls?pts=23.5,0.5;23.5,5.5&material=Wood&thickness=Standard&host=<id of step 32's foundation>&built=1&close=0`,
     `camera&x=23.5&y=3&zoom=8`, then Build > Door: where the wall tool's thickness cards sit, the strip
     shows Thin 0.05 m, Regular 0.08 m, and Thick 0.12 m, Regular picked.
-41. Click Thin, then the wall at `23.5,1.5`: "Opening placed"; in `what=construction` that door's
+44. Click Thin, then the wall at `23.5,1.5`: "Opening placed"; in `what=construction` that door's
     `thicknessPreset` is `Thin` and its `thicknessMeters` 0.05.
-42. Build > Window: Thin is still picked. Click Thick, then the wall at `23.5,4.5`: that window's
+45. Build > Window: Thin is still picked. Click Thick, then the wall at `23.5,4.5`: that window's
     `thicknessPreset` is `Thick` and its `thicknessMeters` 0.12. Both draw across the wall's whole cap.
-43. `walls?pts=23.5,3;24.7,3&material=Wood&thickness=Standard&host=<the same>&built=1&close=0`: the wall
+46. `walls?pts=23.5,3;24.7,3&material=Wood&thickness=Standard&host=<the same>&built=1&close=0`: the wall
     splits at `23.5,3`; the door and the window are each on a new `wall` id, `Thin` and `Thick` as placed.
-44. `opening?type=Window&pt=15,3&built=1` (no `thickness`): its `thicknessPreset` is `Regular`.
-45. `opening?type=Window&pt=21,2&thickness=Huge`: a 400, "opening: unknown thickness 'Huge'".
-46. Set the Thick `<Thickness>` to `0.18` in the source `materials.xml`, restage, and
+47. `opening?type=Window&pt=15,3&built=1` (no `thickness`): its `thicknessPreset` is `Regular`.
+48. `opening?type=Window&pt=21,2&thickness=Huge`: a 400, "opening: unknown thickness 'Huge'".
+49. Set the Thick `<Thickness>` to `0.18` in the source `materials.xml`, restage, and
     `control?action=reload` (a game reads the presets as it loads). In the new game: `reveal?on=1`, the
     Preconditions' foundation, `walls?pts=15,2;21,2&material=Wood&thickness=Standard&host=1&built=1&close=0`,
     `walls?pts=15,4;21,4&material=Wood&thickness=Light&host=1&built=1&close=0`, `camera&x=18&y=3&zoom=8`.
-47. Build > Door, pointer on the Light wall at `18,4`: the Thick card, 0.18 m, is faded. On the Standard
+50. Build > Door, pointer on the Light wall at `18,4`: the Thick card, 0.18 m, is faded. On the Standard
     wall at `18,2` it is not.
-48. From the Light wall move onto the strip: there Thick is not faded. Click it and go back to `18,4`:
+51. From the Light wall move onto the strip: there Thick is not faded. Click it and go back to `18,4`:
     the preview is red and the strip reads "thicker than the wall"; a click places nothing and toasts
     "Invalid opening", "thicker than the wall".
-49. Click the Standard wall at `18,2`: a door is placed, its `thicknessPreset` `Thick`.
-50. `opening?type=Door&pt=16,4&thickness=Thick`: a 400, "opening: thicker than the wall".
-51. Restore `materials.xml` and restage.
-52. `control?action=exit`.
+52. Click the Standard wall at `18,2`: a door is placed, its `thicknessPreset` `Thick`.
+53. `opening?type=Door&pt=16,4&thickness=Thick`: a 400, "opening: thicker than the wall".
+54. Restore `materials.xml` and restage.
+55. `control?action=exit`.
