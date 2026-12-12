@@ -95,7 +95,8 @@ namespace world_sim {
 	struct DrawingStatus {
 		bool						  active = false;		  // tool is on (config strip visible)
 		bool						  wall = false;			  // true while the wall tool is active (config strip shows presets)
-		bool						  opening = false;		  // true while the opening tool is active (config strip shows the type and its thickness presets)
+		// True while the opening tool is active: the config strip shows the type and its thickness presets.
+		bool								  opening = false;
 		bool								  modify = false;		  // true while Modify is on (material locked to the target's)
 		bool								  modifySubtract = false; // Modify: the next commit cuts (Ctrl held, or the toggle on Subtract)
 		bool								  subtractToggle = false; // Modify: the strip's Add and Subtract toggle on Subtract

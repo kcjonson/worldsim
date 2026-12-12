@@ -448,8 +448,8 @@ bool ConfigValidator::validateConstruction() {
             addError("ConstructionOpenings",
                      "Opening thickness '" + thickness.name +
                          "' thicknessMeters must be above 0 and at most the thickest wall preset (" +
-                         std::to_string(thickestWall != nullptr ? thickestWall->thicknessMeters : 0.0F) + "), got " +
-                         std::to_string(thickness.thicknessMeters),
+                         std::to_string(thickestWall != nullptr ? thickestWall->thicknessMeters : 0.0F) + " m), got " +
+                         std::to_string(thickness.thicknessMeters) + " m",
                      "An opening is never thicker than its wall");
             valid = false;
         }
