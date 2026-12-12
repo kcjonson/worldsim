@@ -25,7 +25,7 @@ Supporting facts:
 - Static entities bake once per chunk in spatial-index insertion order, split into two height buckets (short <1m, tall >=1m) purely to drive a far-zoom impostor fade, not ordering (`BakedEntityMesh.cpp`).
 - `DynamicEntityRenderSystem` builds the per-frame render vector in raw ECS-view order; animated colonists accumulate into a CPU triangle batch flushed dead-last (`InstancedEntityRenderer.cpp`) "so limbs sit on top."
 - Anchor semantics are inconsistent: static/baked entities use `position` as the mesh origin (trunk base near origin), while `DynamicEntityRenderSystem` re-centers colonists to their mesh bbox center and treats packaged items as a bottom baseline.
-- Committed foundations and walls render in the construction pass **after** all entities (`GameScene.cpp:916`), so a floor paints over a colonist standing on it, and construction can appear over UI in some cases.
+- Foundations, flat walls, and their openings draw before the entity pass, in the ground sub-layer, and built walls inside it, in the sorted stream (Walls and foundations, below); only the drawing tools' preview draws after the entities.
 
 The only sort primitive in the codebase, `BatchRenderer`'s DrawGroup z-index stable-sort, lives in `libs/renderer` but is fed only by the UI component layer and is bypassed entirely by the raw-GL baked and instanced world paths.
 
@@ -33,7 +33,7 @@ The only sort primitive in the codebase, `BatchRenderer`'s DrawGroup z-index sta
 
 **Goals**
 - Correct north/south occlusion among upright world entities (trees, bushes, rocks/boulders, walls, colonists, dropped/packaged items), driven by a single ground-contact Y key.
-- Walls and foundations become ECS world entities in the game layer, at the back, instead of a post-entity construction overlay. Fixes the over-UI bug as a side effect.
+- Foundations and flat walls draw in a ground sub-layer below every upright, and built walls among the uprights, neither in a construction overlay after the entities. No world primitive sorts above the UI.
 - No framerate regression. Preserve GPU instancing and per-chunk baking for the geometry that does not need reordering.
 - No shader, camera, or depth-buffer changes.
 
@@ -47,7 +47,7 @@ Add `float anchorY` to `assets::PlacedEntity` = the bottom-most (max) world-Y of
 
 One rule, since every renderable's position is its def's pivot:
 - **Static occluders** (trees, bushes, rocks): `anchorY = position.y + anchorLocalY * scale`. `anchorLocalY` (`WorldDepthSort.h`) is the lower edge of the def's footprint for the instance's age class (`offsetMeters.y + halfExtentsMeters.y` of a rect, the lowest point of a polygon) when the def has one, so a tree sorts by its trunk foot and the contact shadow, root flare, and grass it draws below the foot do not pull it forward. A def without a footprint uses the bottom of its own (def, age class, variant) template mesh. The footprint and the mesh are both in the def's pivot frame, the one the entity's position stands for, and the footprint is turned by the entity's rotation first, so a rotated rock sorts by its turned lower edge. Computed once at placement and stored on the `PlacedEntity`, not baked into the frozen mesh. A def without a footprint uses its unrotated mesh bottom.
-- **Dynamic entities**: the same rule through `anchorLocalY`. Colonists have no footprint, so it is their feet, `anchorY = position.y + meshMaxY * scale`, reusing the mesh bbox min/max already scanned in `DynamicEntityRenderSystem`; a dev-spawned tree sorts by its trunk foot like a placed one.
+- **Dynamic entities**: the same rule through `anchorLocalY`. Colonists have no footprint, so it is their feet, `anchorY = position.y + meshMaxY * scale`, reusing the mesh bbox min/max already scanned in `DynamicEntityRenderSystem`. A colonist's drawing is centred on its position, so that is about half a metre south of where the colonist stands, and it is the drawn feet, not the position, that sort against a wall or a tree ([Walls with height](./walls-with-height.md), section 8.4); a dev-spawned tree sorts by its trunk foot like a placed one.
 - **Packaged furniture**: three sprites from `packagedLayout`, crate back, item (fitted inside), crate front, all with `anchorY` = the crate's bottom baseline. Equal keys + the stable sort keep that build order after the global sort, so the item draws inside the crate.
 - **Placed items** (`parts` defs): one upright per depth strip, each with its own anchor on the item's collider (one strip per band and per interval of the collider in it, so a notch's two sides sort apart), not one point anchor per item, drawn as index ranges of a GPU-resident view through `RunPlanner`; flat parts on the ground enter at the lowest anchor; see [Rotatable placed items, section 8](./rotatable-placed-items.md#8-sorting-against-colonists-and-other-items).
 - **Loose ground piles** (`ResourceStack`): each of the pile's 1-5 sprites (`pileLayout`) is its own renderable with the colonist rule applied at that sprite's offset center, so the back rows sort behind the front rows and the heap interleaves correctly with anything standing in it.
@@ -137,21 +137,22 @@ Benchmark methodology: capture frame time, draw calls, and entity/triangle count
 - **Foundations behind.** A colonist standing on a foundation draws over it, not under it.
 - **Dense-forest stress.** Zoom out over a dense forest with several colonists; confirm correct interleaving, no per-frame ordering flicker at rest, and no frame-time regression vs baseline.
 - **Fast-path regression.** Terrain, groundcover, and short-flora impostor fade render identically before/after (screenshot diff at multiple zooms).
-- **Nav/collision intact.** `ConstructionWorld`-driven navmesh and wall collision still behave after walls/foundations become entities.
+- **Nav/collision intact.** The navmesh and wall collision read `ConstructionWorld`, which the drawing reads and never writes: where walls and foundations draw changes neither.
 
 ## Phasing
 
-- **Phase 1.** `anchorY` field + producers, tall-occluder exclusion from the bake, merged gather/sort/submit in `EntityRenderer`, walls/foundations as ECS entities, tests + before/after benchmarks.
+- **Phase 1.** `anchorY` field + producers, tall-occluder exclusion from the bake, merged gather/sort/submit in `EntityRenderer`, foundations and flat walls in the ground sub-layer, built walls in the stream as depth strips, tests + before/after benchmarks.
 - **Phase 2 (only if a concrete need or perf regression appears).** Trunk/canopy split-sprite, multi-tile footprint occluders, zoom-scaled depth-band bucketing as the instancing-preserving perf fallback. No canopy-fade phase.
 
 ## Key files
 
-- `apps/world-sim/scenes/game/GameScene.cpp` — per-frame pass order; the construction/foundation draw to relocate.
+- `apps/world-sim/scenes/game/GameScene.cpp`: the per-frame pass order.
 - `libs/world-view/world/rendering/EntityRenderer.cpp` — the choke point where the sorted gather/emit lives.
 - `libs/world-view/world/rendering/InstancedEntityRenderer.cpp` — extract an "emit one entity" helper; fold animated colonists in at sorted position.
 - `libs/assets/assets/placement/BakedEntityMesh.cpp` / `BakedChunkRenderer.cpp` — expose template maxY, exclude tall occluders from the baked draw.
 - `libs/world-view/world/rendering/DynamicEntityRenderSystem.cpp` — dynamic `anchorY`.
 - `libs/assets/assets/placement/SpatialIndex.h` — `PlacedEntity.anchorY`, `templateId`, `queryRect`.
 - `libs/assets/assets/placement/FloraRouting.h` — `kShortFloraMaxHeight` and the per-def tall rule.
-- `scenes/game/world/construction/DrawingSystem.*`, `ConstructionWorld`, `ecs/systems/ConstructionSystem`, `NavigationSystem`, `WallCollisionSystem` — walls/foundations as entities while keeping topology as nav/collision truth.
+- `scenes/game/world/construction/DrawingSystem.*`: the ground sub-layer's committed pass and the preview. `ConstructionWorld` is the topology `ecs/systems/ConstructionSystem`, `NavigationSystem`, and `WallCollisionSystem` read.
+- `libs/world-view/world/rendering/WallViews.*`, `libs/assets/assets/DepthStrips.*`: built walls as depth strips in the stream.
 - `libs/renderer/primitives/ZSort.bench.cpp` — benchmark reference.

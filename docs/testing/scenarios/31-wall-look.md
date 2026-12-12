@@ -1,7 +1,7 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 22 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20 and 21); steps 1, 3, 4, 6, 7, and 19 to 21 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 22 to 36 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 22 to 34 and 37 to 39 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; steps 40 to 72 in a fresh game after steps 1 and 29, the strip's cards read from `/api/ui/tree`, the placements from `what=construction`, the refusal from `what=drawing` and a screenshot, with `/api/ui/lint` at 0 in the door and window tools
+**Last verified:** 2026-12-11: steps 1 to 22 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20 and 21); steps 1, 3, 4, 6, 7, and 19 to 21 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 22 to 36 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 22 to 34 and 37 to 39 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; steps 40 to 71 in a fresh game after steps 1 and 29, the strip's cards read from `/api/ui/tree`, the placements from `what=construction`, the refusal from `what=drawing` and a screenshot, with `/api/ui/lint` at 0 in the door and window tools; steps 72 to 87 in a fresh game by dev verbs, the look read from screenshots at zooms 3, 6, and 20 and the counts from `what=walls`
 
 Built walls stand as short prisms: a cap inset along each wall's sides and square at a free end,
 toned faces on the sides that face the viewer, mitres at corners and joins with no seam, a highlight
@@ -171,5 +171,5 @@ No shipped preset is thicker than a shipped wall, so steps 52 to 68 make one by 
     foot is hidden behind the room's north wall.
 85. `spawn?def=Flora_TreeMaple&at=16.5,5.3&n=1&scatter=0`: the maple's trunk and crown draw over the south wall.
 86. `camera&x=18&y=3&zoom=3`: the room and step 81's wall are whole in the frame.
-87. `what=walls`: two graphs, `chunksDrawn` 2, and `stripsDrawn` is the two graphs' `strips` added.
+87. `what=walls`: two graphs, `strips` 4 and 1, `stripsDrawn` 5, `chunksDrawn` 2.
 88. `control?action=exit`.
