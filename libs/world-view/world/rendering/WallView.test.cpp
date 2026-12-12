@@ -537,7 +537,8 @@ namespace {
 	//   and a depth strip keeps that order (section 8.2): the stem of a tee is in the strip of the band it meets the
 	//   run in, where a full-height stem is drawn after the half-raised run's cap, and a half-raised stem beside a
 	//   full-height run before it. A line that runs on east of a corner is in a band of its own and shares no strip
-	//   with the corner's cap; their strips' anchors sort those two.
+	//   with the corner's cap: the line's strip is anchored north of the cap's and draws first, whichever is taller,
+	//   so the corner's owner is never painted under the line.
 	TEST_F(WallViewTest, JunctionGoesToTheLineOrTheStandingWalls) {
 		pixelsPerMeter = 16.0F;
 		const cedar::Color line = lineColor();
@@ -618,6 +619,26 @@ namespace {
 			}
 			return shared;
 		};
+		// Whether every strip that draws `earlier` comes before every strip that draws `later` in the view's strips,
+		// which are in the stream's order, and is anchored north of it.
+		const auto stripsInOrder = [&](const worldview::WallView& wallView, const cedar::Color& earlier, const cedar::Color& later) {
+			std::size_t lastEarlier = wallView.strips.size();
+			std::size_t firstLater = wallView.strips.size();
+			for (std::size_t index = 0; index < wallView.strips.size(); ++index) {
+				const worldview::WallViewStrip& strip = wallView.strips[index];
+				const cedar::TessellatedMesh&	mesh = wallView.chunks[strip.chunk].mesh;
+				for (std::size_t corner = strip.range.firstIndex; corner < strip.range.firstIndex + strip.range.indexCount; ++corner) {
+					const cedar::Color& drawn = mesh.colors[mesh.indices[corner]];
+					if (sameTint(drawn, earlier)) {
+						lastEarlier = index;
+					} else if (sameTint(drawn, later) && firstLater == wallView.strips.size()) {
+						firstLater = index;
+					}
+				}
+			}
+			return lastEarlier < firstLater && firstLater < wallView.strips.size() &&
+				   wallView.strips[lastEarlier].range.anchorLocalY < wallView.strips[firstLater].range.anchorLocalY;
+		};
 		world = construction::ConstructionWorld();
 		fullHeightSteps = 2;
 		const SegmentId west = wall({-3000, 0}, {0, 0}, "Heavy");
@@ -638,12 +659,14 @@ namespace {
 		EXPECT_NEAR(tallLine.maxX, 3.0F, 0.0005F);
 		EXPECT_NEAR((tallLine.minY + tallLine.maxY) * 0.5F, -0.2F, 0.0005F);
 		EXPECT_EQ(drawnInOrder(lowCorner, wallColor, line).strips, 0U);
+		EXPECT_TRUE(stripsInOrder(lowCorner, line, wallColor));
 
 		heightStepsOf = {{east, 1}};
 		const worldview::WallView lowLine = view();
 		ASSERT_TRUE(lowLine.error.empty()) << lowLine.error;
 		EXPECT_EQ(piecesIn(lowLine, wallColor), 1U);
 		EXPECT_NEAR(reachOf(lowLine, line).minX, 0.15F, 0.0005F);
+		EXPECT_TRUE(stripsInOrder(lowLine, line, wallColor));
 
 		world = construction::ConstructionWorld();
 		const SegmentId runWest = wall({-3000, 0}, {0, 0}, "Heavy");

@@ -663,10 +663,10 @@ namespace worldview {
 				for (const Break& opening : breaks) {
 					piece(at, opening.from);
 					if (opening.to > std::max(at, opening.from)) {
-						const std::array<glm::vec2, 2> across{pointOn(member, std::max(at, opening.from)), pointOn(member, opening.to)};
+						const std::array<glm::vec2, 2> ends{pointOn(member, std::max(at, opening.from)), pointOn(member, opening.to)};
 						cedar::TessellatedMesh		   mesh;
-						assets::appendFeatheredLine(across[0], across[1], opening.color, width, featherMeters, mesh);
-						appendAlong(across, false, levelAt(liftMeters), mesh, out);
+						assets::appendFeatheredLine(ends[0], ends[1], opening.color, width, featherMeters, mesh);
+						appendAlong(ends, false, levelAt(liftMeters), mesh, out);
 					}
 					at = std::max(at, opening.to);
 				}
