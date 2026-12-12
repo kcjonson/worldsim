@@ -1,7 +1,7 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 8 by dev verbs at zooms 3 and 8 (steps 6 and 7 placed at 16.5,1, 17.5,5, and 21,3); steps 9 to 12 earlier the same day
+**Last verified:** 2026-12-11: steps 1 to 8 by dev verbs at zooms 3 and 8 (steps 6 and 7 placed at 16.5,1, 17.5,5, and 21,3); steps 9 to 12 earlier the same day; steps 3 and 13 at zooms 3, 8, and 20
 
 Built walls stand as short prisms: a cap inset on every side, toned faces on the sides that face the
 viewer, mitres at corners and joins with no seam, a highlight along the lit cap edges, an outline,
@@ -33,7 +33,8 @@ Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, screenshots 
    seam or gap.
 2. `what=walls`: one graph, `view` `short`, `lift` 0.08, `level` 24, `viewsResident` 1.
 3. `walls?pts=15,5;17,3.5&material=Wood&thickness=Light&host=1&built=1&close=0`: a Light wall from the
-   south-west corner, drawn as its cap and outline alone, joined to the corner with no seam.
+   south-west corner, standing as tall as the room's walls: a narrow cap, a darker face below it along
+   its south-east side, joined to the corner with no seam.
 4. `walls?pts=19.5,1;19.5,5&material=Wood&thickness=Heavy&host=1&built=1&close=0`: a Heavy wall
    meeting the north and south walls in two T joins, its side faces wider than a Standard wall's.
 5. At zoom 3, a Standard wall's east and west faces, its outline, and its highlight are each a pixel wide or more;
@@ -53,4 +54,8 @@ Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, screenshots 
     `taperFraction` and `glassColor`, saying each file kept its running config; the walls look as they
     did after step 10, and `viewBuilds` has not moved.
 12. Restore both files and run `view-config`: the walls look as they did before step 9 (the shipped taper, blue-grey glass).
-13. `control?action=exit`.
+13. Set `walls capMinimumPixels="2"` and run `view-config` (`"changed":["walls capMinimumPixels"]`): the
+    Light wall loses its taper and keeps its height, a box with a cap as wide as the wall and the same
+    darker face below it; the Standard and Heavy walls look as they did. Restore the file and run
+    `view-config`.
+14. `control?action=exit`.

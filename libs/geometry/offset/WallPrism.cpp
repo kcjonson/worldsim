@@ -1,6 +1,7 @@
 #include "WallPrism.h"
 
 #include "../boolean/RingBoolean.h"
+#include "../core/BoxTree.h"
 
 #include <algorithm>
 #include <cmath>
@@ -71,7 +72,11 @@ namespace geometry {
 			return std::abs(crossOf(along, minus(toPoint(point), toPoint(from)))) / length;
 		}
 
-		void dropRepeats(Ring& ring) {
+		// A stretch of an upright face (section 5.4) shorter than this along its edge is not made.
+		constexpr double kStretchMm = 0.5;
+
+		template <typename RingPoint>
+		void dropRepeats(std::vector<RingPoint>& ring) {
 			ring.erase(std::unique(ring.begin(), ring.end()), ring.end());
 			while (ring.size() > 1 && ring.front() == ring.back()) {
 				ring.pop_back();
@@ -201,13 +206,26 @@ namespace geometry {
 			caps.push_back(capRing(loop));
 		}
 		outline.faces.resize(outline.loops.size());
+		outline.upright.resize(outline.loops.size());
+		for (std::size_t loopIndex = 0; loopIndex < outline.loops.size(); ++loopIndex) {
+			outline.upright[loopIndex].resize(outline.loops[loopIndex].base.size());
+		}
 		if (!outline.clipped) {
 			outline.cap = std::move(caps);
 			for (std::size_t loopIndex = 0; loopIndex < outline.loops.size(); ++loopIndex) {
-				const InsetLoop& loop = outline.loops[loopIndex];
-				for (std::size_t edge = 0; edge < loop.base.size(); ++edge) {
+				const InsetLoop&  loop = outline.loops[loopIndex];
+				const std::size_t count = loop.base.size();
+				for (std::size_t edge = 0; edge < count; ++edge) {
 					Ring face = faceFootprint(loop, edge);
 					outline.faces[loopIndex].push_back(face.empty() ? std::vector<Ring>{} : std::vector<Ring>{std::move(face)});
+					if (insetsMm[loopIndex][edge] > 0) {
+						continue;
+					}
+					std::vector<RaisedPoint> ring{{loop.base[edge], 0.0}, {loop.base[(edge + 1) % count], 0.0}, {loop.capTo[edge], 1.0}, {loop.capFrom[edge], 1.0}};
+					dropRepeats(ring);
+					if (ring.size() >= 3) {
+						outline.upright[loopIndex][edge].push_back(std::move(ring));
+					}
 				}
 			}
 			return outline;
@@ -290,6 +308,143 @@ namespace geometry {
 			}
 			for (Ring& ring : rings) {
 				outline.cap.push_back(std::move(ring));
+			}
+		}
+
+		// An edge with no inset stands straight under whatever borders its line from the wall's side. The pieces tile
+		// the footprint, so those are the cap rings' and the face pieces' own edges on the line, running the way the
+		// edge does; a tree over every piece edge's box finds them without visiting the rest.
+		struct PieceEdge {
+			Vec2i64		from;
+			Vec2i64		to;
+			std::size_t loop = 0;
+			std::size_t edge = 0;
+			bool		cap = false;
+		};
+		std::vector<PieceEdge> pieceEdges;
+		std::vector<TreeBox>   pieceBoxes;
+		const auto			   addPiece = [&](Ring ring, std::size_t loop, std::size_t edge, bool cap) {
+			// A cut point rounded onto a long edge leaves a spike on a piece: its ring runs out along the edge and
+			// straight back. The spike borders nothing, so it is taken off first.
+			for (std::size_t index = 0; ring.size() > 3 && index < ring.size();) {
+				const Vec2i64& before = ring[(index + ring.size() - 1) % ring.size()];
+				const Vec2i64& tip = ring[index];
+				const Vec2i64& after = ring[(index + 1) % ring.size()];
+				const Point	   out = minus(toPoint(tip), toPoint(before));
+				const Point	   back = minus(toPoint(after), toPoint(tip));
+				// The shorter of the two edges is measured against the longer one's line, which the rounding turns less.
+				const bool outIsShorter = dotOf(out, out) <= dotOf(back, back);
+				const double offLine = outIsShorter ? distanceFromLine(tip, after, before) : distanceFromLine(before, tip, after);
+				if (dotOf(out, back) < 0.0 && offLine <= kOnLineMm) {
+					ring.erase(ring.begin() + static_cast<std::ptrdiff_t>(index));
+					index = index > 0 ? index - 1 : 0;
+				} else {
+					++index;
+				}
+			}
+			for (std::size_t index = 0; index < ring.size(); ++index) {
+				const Vec2i64& from = ring[index];
+				const Vec2i64& to = ring[(index + 1) % ring.size()];
+				if (from == to) {
+					continue;
+				}
+				pieceEdges.push_back({from, to, loop, edge, cap});
+				pieceBoxes.push_back({
+					static_cast<double>(std::min(from.x, to.x)),
+					static_cast<double>(std::min(from.y, to.y)),
+					static_cast<double>(std::max(from.x, to.x)),
+					static_cast<double>(std::max(from.y, to.y)),
+				});
+			}
+		};
+		for (const Ring& ring : outline.cap) {
+			addPiece(ring, 0, 0, true);
+		}
+		for (std::size_t loopIndex = 0; loopIndex < outline.loops.size(); ++loopIndex) {
+			for (std::size_t edge = 0; edge < outline.faces[loopIndex].size(); ++edge) {
+				for (const Ring& ring : outline.faces[loopIndex][edge]) {
+					addPiece(ring, loopIndex, edge, false);
+				}
+			}
+		}
+		const BoxTree tree(std::move(pieceBoxes));
+		// How far up edge `edge`'s face a ground point is: the fraction of the inset it lies in from the base edge.
+		const auto raiseUnder = [&](std::size_t loopIndex, std::size_t edge, const Vec2i64& point) {
+			const std::vector<Vec2i64>& base = outline.loops[loopIndex].base;
+			const Point					from = toPoint(base[edge]);
+			const Point					direction = unit(minus(toPoint(base[(edge + 1) % base.size()]), from));
+			const double				inward = crossOf(direction, minus(toPoint(point), from));
+			return std::clamp(inward / static_cast<double>(insetsMm[loopIndex][edge]), 0.0, 1.0);
+		};
+		for (std::size_t loopIndex = 0; loopIndex < outline.loops.size(); ++loopIndex) {
+			const std::vector<Vec2i64>& base = outline.loops[loopIndex].base;
+			const std::size_t			count = base.size();
+			for (std::size_t edge = 0; edge < count; ++edge) {
+				const Vec2i64& from = base[edge];
+				const Vec2i64& to = base[(edge + 1) % count];
+				if (insetsMm[loopIndex][edge] > 0 || from == to) {
+					continue;
+				}
+				const Point		  origin = toPoint(from);
+				const Point		  direction = unit(minus(toPoint(to), origin));
+				const double	  length = dotOf(minus(toPoint(to), origin), direction);
+				const std::size_t before = (edge + count - 1) % count;
+				const std::size_t after = (edge + 1) % count;
+				const TreeBox	  near{
+					static_cast<double>(std::min(from.x, to.x)) - kOnLineMm,
+					static_cast<double>(std::min(from.y, to.y)) - kOnLineMm,
+					static_cast<double>(std::max(from.x, to.x)) + kOnLineMm,
+					static_cast<double>(std::max(from.y, to.y)) + kOnLineMm,
+				};
+				tree.each(near, [&](std::size_t index) {
+					const PieceEdge& piece = pieceEdges[index];
+					if (distanceFromLine(from, to, piece.from) > kOnLineMm || distanceFromLine(from, to, piece.to) > kOnLineMm) {
+						return;
+					}
+					const double start = dotOf(minus(toPoint(piece.from), origin), direction);
+					const double end = dotOf(minus(toPoint(piece.to), origin), direction);
+					// A piece edge running against the edge has its piece on the far side of the line.
+					if (end <= start) {
+						return;
+					}
+					// The stretch of the piece edge between two distances along the line, from `low` up to `high`, each
+					// a height at a ground point.
+					const auto stretch = [&](double first, double last, const auto& low, const auto& high) {
+						if (last - first < kStretchMm) {
+							return;
+						}
+						// A stretch ends at the piece edge's own end or is cut at one of the edge's.
+						const auto pointAt = [&](double distance) {
+							if (distance == start) {
+								return piece.from;
+							}
+							if (distance == end) {
+								return piece.to;
+							}
+							return distance == 0.0 ? from : to;
+						};
+						const Vec2i64			 firstPoint = pointAt(first);
+						const Vec2i64			 lastPoint = pointAt(last);
+						std::vector<RaisedPoint> ring{{firstPoint, low(firstPoint)}, {lastPoint, low(lastPoint)}, {lastPoint, high(lastPoint)}, {firstPoint, high(firstPoint)}};
+						dropRepeats(ring);
+						if (ring.size() >= 3) {
+							outline.upright[loopIndex][edge].push_back(std::move(ring));
+						}
+					};
+					const auto ground = [](const Vec2i64&) { return 0.0; };
+					const auto capHeight = [](const Vec2i64&) { return 1.0; };
+					const auto pieceHeight = [&](const Vec2i64& point) { return piece.cap ? 1.0 : raiseUnder(piece.loop, piece.edge, point); };
+					stretch(std::max(start, 0.0), std::min(end, length), ground, pieceHeight);
+					if (!piece.cap) {
+						return;
+					}
+					if (insetsMm[loopIndex][before] > 0) {
+						stretch(start, std::min(end, 0.0), [&](const Vec2i64& point) { return raiseUnder(loopIndex, before, point); }, capHeight);
+					}
+					if (insetsMm[loopIndex][after] > 0) {
+						stretch(std::max(start, length), end, [&](const Vec2i64& point) { return raiseUnder(loopIndex, after, point); }, capHeight);
+					}
+				});
 			}
 		}
 		return outline;

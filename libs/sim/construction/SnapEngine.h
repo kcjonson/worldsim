@@ -213,15 +213,16 @@ namespace construction {
 	// the foundation never lips outside the building). Returns the centerline corner
 	// for `ring`'s vertex `vertexIndex`, offset INWARD to the mitered meeting point of
 	// the two incident edges' inset lines. Two perimeter walls that share this corner
-	// resolve to the identical point, so they join at one vertex on commit. World
-	// meters; the interior side is found exactly via point-in-polygon so the ring's
-	// winding doesn't matter. A small fixed safety bias (kept inside the offset, applied
-	// to every edge) absorbs the millimeter quantization that would otherwise push a
-	// diagonal edge's outer band corner just outside the ring; on axis-aligned edges,
-	// which have no rounding, it just seats the corner a flat ~2 mm inside. halfThicknessMm
-	// <= 0 or a degenerate ring returns the corner unchanged. Shared by the WallTool's
-	// foundation-vertex snap and the edge-fill path.
-	[[nodiscard]] ::Foundation::Vec2
+	// resolve to the identical point, so they join at one vertex on commit: this is the one
+	// computation of that point, in the integer millimetres a wall vertex is stored in, for
+	// the corner catch, the edge bands, the guides, the common lengths, and the edge fill.
+	// The interior side is found exactly via point-in-polygon so the ring's winding doesn't
+	// matter. A small fixed safety bias (kept inside the offset, applied to every edge)
+	// absorbs the millimeter rounding that would otherwise push a diagonal edge's outer band
+	// corner just outside the ring; on axis-aligned edges, which have no rounding, it just
+	// seats the corner a flat ~2 mm inside. halfThicknessMm <= 0 or a degenerate ring
+	// returns the corner unchanged.
+	[[nodiscard]] geometry::Vec2i64
 	outerFaceFlushCorner(const geometry::Ring& ring, std::size_t vertexIndex, std::int64_t halfThicknessMm);
 
 	/// An existing foundation corner near the cursor: the raw ring vertex, which
@@ -267,6 +268,13 @@ namespace construction {
 		// The constraints' point limit. A wall chain has no cap, so its guides use its first
 		// point and its most recent maxPoints - 1. Unused by snap().
 		int maxPoints = assets::ConstraintConfig{}.maxPoints;
+		// The constraints' shortest wall segment: a wall point moved off a foundation edge never
+		// comes nearer the previous point than this. Unused by snap().
+		std::int64_t minSegmentLengthMm = assets::ConstraintConfig{}.minSegmentLengthMm;
+		// The constraints' sharpest foundation corner and wall junction, the lesser of which bounds how
+		// far a wall point moves out of a foundation edge's band. Unused by snap().
+		float minCornerAngleDegrees = assets::ConstraintConfig{}.minCornerAngleDegrees;
+		float minWallJunctionAngleDegrees = assets::ConstraintConfig{}.minWallJunctionAngleDegrees;
 	};
 
 	class SnapEngine {
@@ -291,6 +299,24 @@ namespace construction {
 		// are inset by the input's half-thickness (see outerFaceFlushCorner), so a wall
 		// traced along the perimeter sits ON the foundation; wall-endpoint and
 		// T-junction hits snap to the existing wall graph exactly and are never inset.
+		// A point an edge hit, guide, angle step, or length step leaves in a foundation edge's
+		// band (nearer the edge than its inset line, or past it with the wall's band meeting a
+		// wall flush along that edge; on the edge hit's own foundation, else the one the point
+		// is on, else, for a point a helper carried just off it, the one under the pointer)
+		// moves along its own line onto that inset line, where a wall along the edge can start
+		// or end. An
+		// edge the line runs along doesn't count. A crossing whose first line can't take it
+		// tries its second; failing both, a point in the bands of two adjoining edges goes to
+		// their inset corner, reported as a corner catch. A move is made only when the new
+		// point is on the same foundation, in no band, within the reach the sharpest allowed
+		// corner or junction needs, and ahead of the previous point by a whole segment;
+		// otherwise the point stays and the validator judges it. Then an edge hit or a helper
+		// result within the flush safety of an inset corner becomes that corner, and one of
+		// these or a corner catch within the new wall's half thickness of an existing wall
+		// vertex (a free end, a room corner, a T's junction) on the same foundation, other than
+		// the previous point, becomes that vertex, as a wall endpoint. Never moved: wall
+		// endpoints, points on walls, the close onto the first point, and a raw pointer
+		// nothing snapped.
 		[[nodiscard]] SnapResult
 		snapWall(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 cursor, const SnapInput& input) const;
 

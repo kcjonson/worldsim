@@ -2201,11 +2201,11 @@ TEST_F(DrawingCutTest, EdgeFillKeepsOffAPartBeingRemovedAndAWallBeingDemolished)
 	const geometry::Ring& lRing = drawing->world().get(l.id)->ring;
 	const auto			  reflex = std::find(lRing.begin(), lRing.end(), geometry::Vec2i64{24000, 4000});
 	ASSERT_NE(reflex, lRing.end());
-	const Foundation::Vec2 fillEnd = construction::outerFaceFlushCorner(
+	const Foundation::Vec2 fillEnd = geometry::dequantize(construction::outerFaceFlushCorner(
 		lRing,
 		static_cast<std::size_t>(reflex - lRing.begin()),
 		assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm
-	);
+	));
 	ASSERT_EQ(drawing->devCommitWalls({{fillEnd.x, 1.0F}, {fillEnd.x, 8.0F}}, "Wood", "Standard", l.id, true).committed, 1);
 	const construction::SegmentId stem = drawing->world().segments().back().id;
 	seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(stem)->entity)->demolishing = true;
