@@ -2848,6 +2848,62 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            burst stinging at least 1, and every line.
         Open, from stage 3: reliefs from different listeners adding up (Vent's 6-hour cooldown against its 12-hour
         relief), above under Relief and interruption.
+      - Built (2026-12-12), change 1: the engine on test entries, pieces 1 to 4 and 6 to 9; no shipped behavior has
+        `<bursts>`, so nothing the player sees changes; change 2 gives the four theirs. Piece 9, the marker's
+        flash, moved into this change from change 2 by the orchestrator's brief; change 2 keeps the four entries, their
+        lines, their tests, and scenario 32's steps.
+        1. `LowMoodEntry::bursts`, read in `EntryBehaviorReading.cpp` (`<bursts count>`, a whole number from 1 to
+           `kMostBursts`, 100, at most one row, an `<ends hours>` row beside it) and checked in `EntryResolution.cpp` (the effect chain, or a
+           chain it runs, outside a fetch, has a `<think to="target">` or `to="witnesses"`). The restart is in
+           `ActionSystem::runSteps` (`ChainRunner.cpp`): where the outermost chain finishes, an episode that has
+           landed fewer than its count starts it again from its first step, in the same task and update.
+        2. `LowMoodEpisode::landed` and `receivers` (`BurstReceiver`, `heardBy`, `hear`), counted in the runner's
+           `think` step and `giveThought`, once a run (`run`, `runLanded`, `BurstReceiver::lastRun`), never under a
+           fetch (`ActionSystem::inFetch`).
+        3. `CreateThoughtArgs::burst` (`BurstShare`), `burstAmount` (`ThoughtSystem.h`), and the repeat path in
+           `ThoughtSystem::create`; `Thought::burstsHeard` is what the Log's "x4" reads (`thoughtEventText`).
+        4. `AIDecisionSystem::endEpisode` (`LowMoodEpisodes.cpp`) gives relief by `burstAmount` of the relief table's
+           mood for a behavior in bursts, however the episode ended; the finished-run rule is unchanged for the rest.
+        6. `GoStep::follow` (`follow="false"`, on any `go`), read in `EntryChainReading.cpp`; `runSteps` moves a
+           walk's creature target to where it stands as the walk sets off, whether or not it follows (a burst's walk
+           after its target moved), and `besideCreature` and `runChain` follow only a walk that follows. A `do`'s `<ends on="target_left">` after such a walk in the same chain is a load
+           error: the place is what he acts at.
+        7. The task line in `adaptColonistStatus` (`SelectionAdapter.cpp`).
+        8. `serializeEpisodes` (`DevCommandHandler.cpp`) through `episodeBurstsJson` (`EpisodeJson.cpp`): `bursts`
+           `{landed, count}` or null, and `receivers` `[{colonist, heard}]`; `docs/testing/README.md` names them.
+        9. `EpisodeMarker::flashing` (`EpisodeMarkers.cpp`): drawn 1.6 times larger for `kBurstFlashRealSeconds`
+           (0.4 real seconds) from the first frame that sees a new `LowMoodEpisode::burstBeganAt`, which
+           `markEpisodeAct` stamps at each run's first action; `EpisodeMarkers::frame` keeps what each frame saw,
+           one `EpisodeMarkers` held by the game scene.
+        Also: the query fact `bursts_heard` (`QueryEvaluator.cpp`), the share of the asker's bursts a colonist has
+        had, so change 2's Spread gloom can pass over whoever it has moped at.
+        The builder's rulings, following from the design, and the orchestrator's on the PR's review:
+        - The flash is from when each burst begins (its run's first action), not from the landed count piece 9 names:
+          Vent's thought lands at its burst's end, so a flash on landing would come after the talking, not with it.
+          It is timed in real seconds so it shows at every game speed and does not hold while paused.
+        - A burst's repeat of a stacking thought type adds nothing to its stack; the Log's number is the bursts of
+          the episode that gave the amount he holds, so a smaller share that leaves the amount leaves the number.
+        - The sting's least of 1 holds for any burst's thought with a mood effect, a lift as well as a sting.
+        - A run lands once however many of its steps give a thought and whatever they reach, and each receiver hears
+          a run once; it counts a thought given to the target or to at least one witness, in the effect chain or a
+          chain it runs, never a fetch's.
+        - A run that starts no action, or lands on nobody, ends the chain rather than start again; an action starts
+          at most once an update, so no two bursts share one, and the `<ends hours>` count from the first act.
+        - `follow="false"` is allowed on any `go`, not only a query's, since Vent's chase is a `go to="target"` too.
+        - The task line's count shows only while his task runs the episode's own chain and a burst has landed.
+        Tests: the `<bursts>` and `follow` loader rows and `ABehaviorInBurstsAndAWalkThatDoesNotFollowLoad`
+        (`BehaviorLoaderTest`); `ABurstsThoughtGrowsInPlaceAndIsNeverLowered` (`ThoughtSystemTest`); a walk that does
+        not follow in `AGoWhoseTargetIsGoneEndsTheChainAndAGoFollowsACreature` (`ChainsTest`);
+        `ABehaviorInBurstsRunsItsChainUntilItsCountHasLanded`, `AnEpisodeInBurstsGivesReliefForTheBurstsThatLanded`,
+        `ABurstToWitnessesLandsOnceAndCountsEachReceiver`, `ARunLandsOnceAndEachReceiverHearsItOnce`,
+        `BurstsLandAtMostOneAnUpdateAndARunWithNoActEndsTheChain`, `TheTimeLimitCountsFromTheFirstBurst`,
+        `AnEpisodeInBurstsLeftOrEndedEarlyGivesReliefForWhatLanded`, `ABurstFollowsATargetWhoMovedAndLandsWhereSheStands`,
+        `ABurstThatLandsOnNobodyEndsTheChain`, and a relief of no mood in
+        `AFinishedEpisodeGivesItsReliefAndEndsTheBottledUpStack` (`LowMoodTest`);
+        `BurstsHeardReadsTheShareOfTheAskersBurstsACandidateHasHad` (`QueriesTest`);
+        `TheTaskLineCountsTheBurstsLanded` (`SelectionAdapterTest`); `TheMarkerFlashesAsABurstBegins`
+        (`EpisodeMarkersTest`); `AnEpisodeInBurstsListsItsCountAndReceivers` (`EpisodeJson`); the bursts' "x4" in
+        `AMergedEntryShowsItsCountAndDateRange` (`ThoughtLogModelTest`).
 
 ### Phase 7
 

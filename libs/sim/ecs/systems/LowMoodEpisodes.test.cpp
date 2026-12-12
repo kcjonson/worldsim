@@ -10,6 +10,7 @@
 #include "ShippedPriorityConfig.test.h"
 #include "ThoughtSystem.h"
 #include "TimeSystem.h"
+#include "VisionSystem.h"
 
 #include "../ActionEntries.h"
 #include "../ColonyMembership.h"
@@ -72,10 +73,27 @@ namespace ecs::test {
   <thought id="test_sighed" label="Sighed" importance="normal"><feeling is="content"/></thought>
   <thought id="test_out" label="Never picked" importance="normal"><feeling is="content"/></thought>
   <thought id="test_announced" label="Had a moment" importance="major"><feeling is="annoyed"/></thought>
+  <thought id="test_ranted_at" label="Ranted at" importance="normal"><feeling is="annoyed" mood="-6" hours="3"/></thought>
 )";
 
 		/// What every test behavior's `<lowMood>` says of itself: its announcement, its toast, and its tendency's name.
 		const std::string kSpoken = R"(announce="test_announced" toast="none" tendency="Has moments" card="Having a moment")";
+
+		/// A burst of ranting: a walk to him, a 2 s rant, and "Ranted at" (-6 for 3 h) given to him.
+		const std::string kRantAt = R"(<go to="target"/><do action="rant"/><think thought="test_ranted_at" to="target"/>)";
+
+		/// Ranting at a colonist 20 m or less away in `count` bursts, each `steps` (by default kRantAt), for at most `hours`,
+		/// with medium relief; `chains` beside the burst's own.
+		std::pair<std::string, std::string>
+		ranter(const std::string& count, const std::string& steps = kRantAt, const std::string& hours = "1", const std::string& chains = "") {
+			return {"rant", R"(<behavior id="rant" label="Ranting at {target}"><lowMood )" + kSpoken + R"( base="10" cooldownHours="4"><target query="someone"/>
+  <effect chain="rant_at"/><bursts count=")" + count + R"("/><ends hours=")" + hours + R"("/><relief amount="medium" thought="test_relieved"/></lowMood>
+  <chain id="rant_at">)" + steps + "</chain>" + chains + R"(
+  <query id="someone" pick="weighted"><from kind="colonist"/><exclude fact="distance" above="20"/></query></behavior>)"};
+		}
+
+		/// kRantAt with "Ranted at" given to each colonist who sees the rant.
+		const std::string kRantToWitnesses = R"(<go to="target"/><do action="rant"/><think thought="test_ranted_at" to="witnesses"/>)";
 
 		/// A think-only behavior `id` of `base`, giving `thought`, with `rows` inside its `<lowMood>`, `ramp` as its ramp
 		/// attributes, `entries` (its queries) beside its chain, and `cooldownHours` its cooldown: by default less than the
@@ -153,6 +171,8 @@ namespace ecs::test {
   <action id="slumber" label="Slumber" seconds="100000" hands="any" interruptable="false"/>
   <action id="nap" label="Nap" seconds="5" hands="any" interruptable="false"/>
   <action id="doze" label="Doze" seconds="20" hands="any" interruptable="true" asleep="true"/>
+  <action id="rant" label="Rant" seconds="2" hands="any" interruptable="true"/>
+  <action id="blurt" label="Blurt" seconds="0.01" hands="any" interruptable="true"/>
 </actions>)";
 
 		constexpr const char* kOrders = R"(<orders>
@@ -205,9 +225,9 @@ namespace ecs::test {
 			rngSeed = seed;
 		}
 
-		/// The shipped episode tuning with the roll's most chance, the affinity's rise, and the roll's line and span
-		/// replaced.
-		void useEpisodes(float maxChance, float rise = 0.15F, int below = 45, int span = 40) {
+		/// The shipped episode tuning with the roll's most chance, the affinity's rise, the roll's line and span, and the
+		/// small relief's mood replaced.
+		void useEpisodes(float maxChance, float rise = 0.15F, int below = 45, int span = 40, const std::string& smallReliefMood = "3") {
 			std::ifstream			  shipped(testing::repoHuman() / "mood.xml");
 			std::string				  text((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
 			const auto				  replace = [&text](const std::string& from, const std::string& to) {
@@ -218,6 +238,7 @@ namespace ecs::test {
 			replace("maxChance=\"0.3\"", "maxChance=\"" + std::to_string(maxChance) + "\"");
 			replace("rise=\"0.15\"", "rise=\"" + std::to_string(rise) + "\"");
 			replace("below=\"45\" span=\"40\"", "below=\"" + std::to_string(below) + "\" span=\"" + std::to_string(span) + "\"");
+			replace("<Small mood=\"3\"", "<Small mood=\"" + smallReliefMood + "\"");
 			std::ofstream(moodFolder.path() / "mood.xml") << text;
 			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(moodFolder.path(), "mood.xml")) << ::testing::PrintToString(assets::MoodConfig::Get().problems());
 		}
@@ -411,6 +432,24 @@ namespace ecs::test {
 			return place;
 		}
 
+		/// A content colonist named `name` at `at`, appearing as a human so a colonist query draws him, whom `knownBy` remembers.
+		EntityID listener(const std::string& name, glm::vec2 at, EntityID knownBy) {
+			const EntityID entity = colonist(80.0F, at);
+			world->addComponent<Colonist>(entity, Colonist{.name = name});
+			world->getComponent<Appearance>(entity)->defName = std::string(kHumanDefinition);
+			const uint32_t human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
+			world->getComponent<Memory>(knownBy)->rememberDynamicEntity(entity, human, at, time->simulationSeconds());
+			return entity;
+		}
+
+		/// Updates of `seconds` while he holds an episode, at most `most`; at each, `each` with the episode he holds.
+		template <typename Each> void throughEpisode(EntityID entity, Each&& each, float seconds = 0.5F, int most = 400) {
+			for (int update = 0; update < most && world->getComponent<LowMoodEpisode>(entity) != nullptr; ++update) {
+				each(*world->getComponent<LowMoodEpisode>(entity));
+				world->update(seconds);
+			}
+		}
+
 		std::unique_ptr<World>						world;
 		TimeSystem*									time = nullptr;
 		uint32_t									rngSeed = kSeed;
@@ -588,6 +627,22 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(relief->moodEffect->durationGameHours, 6.0F);
 		EXPECT_EQ(heldThought(low, "bottled_up"), nullptr) << "relief ends the stack";
 		EXPECT_NEAR(world->getComponent<MoodTendencies>(low)->cooldownEndsAt, time->simulationSeconds() + (4.0 * kSimulationSecondsPerGameHour), 2.0);
+
+		// A relief size tuned to no mood still gives its thought and ends the stack for a behavior without bursts.
+		start(kSeed);
+		useEpisodes(1.0F, 0.15F, 45, 40, "0");
+		load({kSulk});
+		const EntityID calm = colonist(0.0F);
+		world->update(0.016F);
+		world->getSystem<ThoughtSystem>().create({.colonist = calm, .eventType = thoughtTypes->type("bottled_up")});
+		lookNow(calm);
+		world->update(0.016F);
+		ASSERT_TRUE(running(calm, "test/sulk_here"));
+		for (int second = 0; second < 40 && world->getComponent<LowMoodEpisode>(calm) != nullptr; ++second) {
+			world->update(1.0F);
+		}
+		EXPECT_EQ(thoughtsOf(calm, "test_relieved"), 1U) << "a relief of no mood is still given";
+		EXPECT_EQ(heldThought(calm, "bottled_up"), nullptr);
 		world.reset();
 	}
 
@@ -1804,6 +1859,355 @@ namespace ecs::test {
 		ASSERT_NE(held, nullptr);
 		ASSERT_NE(held->targetName, nullptr);
 		EXPECT_EQ(*held->targetName, "Rin") << "read at the pick, not looked up again";
+		world.reset();
+	}
+
+	// A behavior in bursts runs its chain again in the one task while fewer than its count have landed: the thought it gives grows in
+	// place by each burst's share (-6 over 6 bursts, -1 a burst), held as one Log entry that counts the bursts behind it, and
+	// its whole relief (medium, +8) comes with the last. Each burst begins at its act, the time the marker flashes from;
+	// the episode's toast is raised once, at the first.
+	TEST_F(LowMoodTest, ABehaviorInBurstsRunsItsChainUntilItsCountHasLanded) {
+		useEpisodes(1.0F);
+		load({ranter("6")});
+		const EntityID low = colonist(0.0F);
+		const EntityID rin = listener("Rin", {0.5F, 0.0F}, low);
+		int			   toasts = 0;
+		world->getSystem<ActionSystem>().setEpisodeActCallback([&toasts](EntityID) { ++toasts; });
+		world->update(0.016F);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/rant", rin), AIDecisionSystem::EpisodeRefusal::None);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/rant_at"));
+		const uint64_t		instance = world->getComponent<Task>(low)->instanceId;
+		std::vector<float>	stings;
+		std::vector<double> burstsBegan;
+		throughEpisode(low, [&](const LowMoodEpisode& episode) {
+			if (episode.landed > stings.size()) {
+				const Thought* ranted = heldThought(rin, "test_ranted_at");
+				stings.push_back(ranted != nullptr ? ranted->moodEffect->amount : 0.0F);
+				if (episode.landed < episode.bursts) {
+					EXPECT_EQ(world->getComponent<Task>(low)->instanceId, instance) << "one task, its chain run again";
+				}
+			}
+			if (episode.burstBeganAt.has_value() && (burstsBegan.empty() || burstsBegan.back() != *episode.burstBeganAt)) {
+				burstsBegan.push_back(*episode.burstBeganAt);
+			}
+		});
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr);
+		EXPECT_EQ(stings, (std::vector<float>{-1.0F, -2.0F, -3.0F, -4.0F, -5.0F, -6.0F}));
+		EXPECT_EQ(burstsBegan.size(), 6U) << "each burst begins once, at its act";
+		EXPECT_EQ(toasts, 1) << "one toast across the bursts";
+		EXPECT_EQ(thoughtsOf(rin, "test_ranted_at"), 1U) << "one Log entry";
+		const Thought* ranted = heldThought(rin, "test_ranted_at");
+		ASSERT_NE(ranted, nullptr);
+		EXPECT_EQ(ranted->burstsHeard, 6U);
+		EXPECT_EQ(ranted->count, 1U);
+		const Thought* relief = heldThought(low, "test_relieved");
+		ASSERT_NE(relief, nullptr);
+		EXPECT_FLOAT_EQ(relief->moodEffect->amount, 8.0F);
+		world.reset();
+	}
+
+	// An episode in bursts gives relief for the bursts that landed however it ended: three of six landed before his listener
+	// died gives half the medium relief, +4; five of six rounds +6.7 to +7, one of six +1.3 to +1; none landed gives none.
+	TEST_F(LowMoodTest, AnEpisodeInBurstsGivesReliefForTheBurstsThatLanded) {
+		useEpisodes(1.0F);
+		const auto reliefAfter = [&](uint32_t landedBeforeDeath) -> std::optional<float> {
+			start(kSeed);
+			load({ranter("6")});
+			const EntityID low = colonist(0.0F);
+			const EntityID rin = listener("Rin", {0.5F, 0.0F}, low);
+			world->update(0.016F);
+			EXPECT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/rant", rin), AIDecisionSystem::EpisodeRefusal::None);
+			for (int update = 0; update < 400; ++update) {
+				const auto* episode = world->getComponent<LowMoodEpisode>(low);
+				if (episode == nullptr) {
+					break;
+				}
+				const bool dies = episode->landed == landedBeforeDeath && world->isAlive(rin);
+				if (dies) {
+					world->destroyEntity(rin);
+				}
+				world->update(0.5F);
+			}
+			EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr);
+			const Thought* relief = heldThought(low, "test_relieved");
+			return relief != nullptr ? std::optional<float>(relief->moodEffect->amount) : std::nullopt;
+		};
+		EXPECT_EQ(reliefAfter(3), std::optional<float>(4.0F)) << "half the bursts, half the relief";
+		EXPECT_EQ(reliefAfter(5), std::optional<float>(7.0F)) << "40 / 6 rounds to 7";
+		EXPECT_EQ(reliefAfter(1), std::optional<float>(1.0F)) << "8 / 6 rounds to 1";
+		EXPECT_EQ(reliefAfter(0), std::nullopt) << "nothing landed, no relief";
+		world.reset();
+	}
+
+	// Witnesses each receive a burst's thought as they see it: the episode counts the burst once, and each receiver by how
+	// many he heard; a colonist who sees it from the second burst on holds two of the three bursts' share.
+	TEST_F(LowMoodTest, ABurstToWitnessesLandsOnceAndCountsEachReceiver) {
+		useEpisodes(1.0F);
+		load({ranter("3", kRantToWitnesses)});
+		VisionSystem& vision = world->registerSystem<VisionSystem>();
+		vision.setUpdateInterval(1);
+		const EntityID low = colonist(0.0F);
+		const EntityID rin = listener("Rin", {0.5F, 0.0F}, low);
+		const EntityID tom = listener("Tom", {0.0F, 3.0F}, low);
+		const EntityID late = listener("Ada", {400.0F, 0.0F}, low);
+		world->update(0.016F);
+		world->update(0.016F);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/rant", rin), AIDecisionSystem::EpisodeRefusal::None);
+		for (int update = 0; update < 400; ++update) {
+			const auto* episode = world->getComponent<LowMoodEpisode>(low);
+			if (episode == nullptr) {
+				break;
+			}
+			const bool arrives = episode->landed == 1 && world->getComponent<Position>(late)->value.x > 100.0F;
+			if (arrives) {
+				world->getComponent<Position>(late)->value = {-3.0F, 0.0F};
+			}
+			if (episode->landed == 3) {
+				EXPECT_EQ(episode->heardBy(rin), 3U);
+				EXPECT_EQ(episode->heardBy(tom), 3U);
+				EXPECT_EQ(episode->heardBy(late), 2U);
+				EXPECT_EQ(episode->receivers.size(), 3U) << "he is no receiver of his own";
+			}
+			world->update(0.5F);
+		}
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr);
+		ASSERT_NE(heldThought(tom, "test_ranted_at"), nullptr);
+		EXPECT_FLOAT_EQ(heldThought(tom, "test_ranted_at")->moodEffect->amount, -6.0F);
+		ASSERT_NE(heldThought(late, "test_ranted_at"), nullptr);
+		EXPECT_FLOAT_EQ(heldThought(late, "test_ranted_at")->moodEffect->amount, -4.0F) << "two of three bursts";
+		EXPECT_FLOAT_EQ(heldThought(low, "test_relieved")->moodEffect->amount, 8.0F) << "three bursts landed";
+		world.reset();
+	}
+
+	// A run lands once and each receiver hears it once, however many of its steps give a thought: here one to Rin as its
+	// target, one to each who sees it (Rin among them), and one through a chain it runs, so Rin's sting grows by one
+	// burst's share a run. A thought given under a fetch, which readies the act, lands nothing and counts nobody.
+	TEST_F(LowMoodTest, ARunLandsOnceAndEachReceiverHearsItOnce) {
+		useEpisodes(1.0F);
+		load({ranter(
+			"3",
+			R"(<have capability="edible" fetch="grumble_first"/><go to="target"/><do action="rant"/><think thought="test_ranted_at" to="target"/>)"
+			R"(<think thought="test_ranted_at" to="witnesses"/><run chain="rant_again"/>)",
+			"1",
+			R"(<chain id="grumble_first"><think thought="test_sighed" to="target"/><do action="nap"/></chain>)"
+			R"(<chain id="rant_again"><think thought="test_ranted_at" to="target"/></chain>)"
+		)});
+		VisionSystem& vision = world->registerSystem<VisionSystem>();
+		vision.setUpdateInterval(1);
+		const EntityID low = colonist(0.0F);
+		const EntityID rin = listener("Rin", {0.5F, 0.0F}, low);
+		world->update(0.016F);
+		world->update(0.016F);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/rant", rin), AIDecisionSystem::EpisodeRefusal::None);
+		bool			   sawFetch = false;
+		std::vector<float> stings;
+		throughEpisode(low, [&](const LowMoodEpisode& episode) {
+			if (!sawFetch && testing::isPerforming(*world->getComponent<Action>(low), "nap")) {
+				sawFetch = true;
+				EXPECT_EQ(thoughtsOf(rin, "test_sighed"), 1U) << "the fetch's thought was given";
+				EXPECT_EQ(episode.landed, 0U) << "a fetch's thought lands nothing";
+				EXPECT_TRUE(episode.receivers.empty());
+			}
+			if (episode.landed > stings.size()) {
+				EXPECT_EQ(episode.landed, stings.size() + 1) << "one landing a run";
+				EXPECT_EQ(episode.heardBy(rin), episode.landed) << "Rin hears each run once";
+				const Thought* ranted = heldThought(rin, "test_ranted_at");
+				stings.push_back(ranted != nullptr ? ranted->moodEffect->amount : 0.0F);
+			}
+		});
+		EXPECT_TRUE(sawFetch);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr);
+		EXPECT_EQ(stings, (std::vector<float>{-2.0F, -4.0F, -6.0F}));
+		world.reset();
+	}
+
+	// Bursts are bounded: an action starts at most once an update, so however short the act no two bursts land in one
+	// update; and a run whose every act is skipped by its `when` ends the chain once it has landed, with the relief for
+	// what landed, rather than land again with no act, no clock, and no end.
+	TEST_F(LowMoodTest, BurstsLandAtMostOneAnUpdateAndARunWithNoActEndsTheChain) {
+		useEpisodes(1.0F);
+		const auto run = [&](const std::string& steps, uint32_t& landed, uint32_t& mostInAnUpdate) -> std::optional<float> {
+			start(kSeed);
+			load({ranter("5", steps)});
+			const EntityID low = colonist(0.0F);
+			const EntityID rin = listener("Rin", {0.5F, 0.0F}, low);
+			world->update(0.016F);
+			EXPECT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/rant", rin), AIDecisionSystem::EpisodeRefusal::None);
+			landed = 0;
+			mostInAnUpdate = 0;
+			throughEpisode(low, [&](const LowMoodEpisode& episode) {
+				mostInAnUpdate = std::max(mostInAnUpdate, episode.landed - landed);
+				landed = episode.landed;
+			});
+			EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr);
+			const Thought* relief = heldThought(low, "test_relieved");
+			return relief != nullptr ? std::optional<float>(relief->moodEffect->amount) : std::nullopt;
+		};
+		uint32_t landed = 0;
+		uint32_t mostInAnUpdate = 0;
+		EXPECT_EQ(run(R"(<go to="target"/><do action="blurt"/><think thought="test_ranted_at" to="target"/>)", landed, mostInAnUpdate), std::optional<float>(8.0F));
+		EXPECT_EQ(landed, 5U);
+		EXPECT_EQ(mostInAnUpdate, 1U) << "instant bursts, one an update";
+		EXPECT_EQ(
+			run(R"(<go to="target"/><do action="rant" when="need(hunger) &lt; 0"/><think thought="test_ranted_at" to="target"/>)", landed, mostInAnUpdate),
+			std::optional<float>(2.0F)
+		) << "the run with no act lands once and ends: 8 / 5 rounds to 2";
+		world.reset();
+	}
+
+	// An episode in bursts is bounded by its hours from the first burst's act; a later burst starts no clock of its own.
+	// Ten 2 s rants outlast its six game minutes (6 s), so it ends with fewer landed, six game minutes after the first act.
+	TEST_F(LowMoodTest, TheTimeLimitCountsFromTheFirstBurst) {
+		useEpisodes(1.0F);
+		load({ranter("10", kRantAt, "0.1")});
+		const EntityID low = colonist(0.0F);
+		const EntityID rin = listener("Rin", {0.5F, 0.0F}, low);
+		world->update(0.016F);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/rant", rin), AIDecisionSystem::EpisodeRefusal::None);
+		std::optional<double> firstAct;
+		uint32_t			  landed = 0;
+		double				  lastHeld = 0.0;
+		throughEpisode(low, [&](const LowMoodEpisode& episode) {
+			if (!firstAct.has_value() && episode.actStartedAt.has_value()) {
+				firstAct = episode.actStartedAt;
+			}
+			if (episode.actStartedAt.has_value()) {
+				EXPECT_EQ(episode.actStartedAt, firstAct) << "a later burst does not start the clock again";
+			}
+			landed = episode.landed;
+			lastHeld = time->simulationSeconds();
+		});
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr);
+		ASSERT_TRUE(firstAct.has_value());
+		EXPECT_GE(landed, 2U) << "bursts ran again";
+		EXPECT_LT(landed, 10U) << "its hours ended it";
+		EXPECT_NEAR(lastHeld - *firstAct, 6.0, 1.0) << "six game minutes from the first act";
+		world.reset();
+	}
+
+	// An episode in bursts gives relief for the bursts that landed however it ends: left for a critical need, or ended
+	// as its receiver falls asleep (its walk ends on target_asleep). A behavior without bursts left for a critical need
+	// gives none.
+	TEST_F(LowMoodTest, AnEpisodeInBurstsLeftOrEndedEarlyGivesReliefForWhatLanded) {
+		useEpisodes(1.0F);
+		const auto reliefFor = [](uint32_t landed) { return std::round(8.0F * static_cast<float>(landed) / 6.0F); };
+		const auto ranUntil = [&](const std::string& steps, auto&& atTwo) {
+			start(kSeed);
+			load({ranter("6", steps)});
+			const EntityID low = colonist(0.0F);
+			const EntityID rin = listener("Rin", {0.5F, 0.0F}, low);
+			world->update(0.016F);
+			EXPECT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/rant", rin), AIDecisionSystem::EpisodeRefusal::None);
+			uint32_t landed = 0;
+			bool	 done = false;
+			throughEpisode(low, [&](const LowMoodEpisode& episode) {
+				landed = episode.landed;
+				if (landed == 2 && !done) {
+					done = true;
+					atTwo(low, rin);
+				}
+			});
+			EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr);
+			EXPECT_GE(landed, 2U);
+			EXPECT_LT(landed, 6U);
+			const Thought* relief = heldThought(low, "test_relieved");
+			EXPECT_NE(relief, nullptr);
+			if (relief != nullptr) {
+				EXPECT_FLOAT_EQ(relief->moodEffect->amount, reliefFor(landed)) << landed << " of 6 landed";
+			}
+		};
+		ranUntil(kRantAt, [&](EntityID low, EntityID) {
+			world->getComponent<Inventory>(low)->addItem("Berry", 3);
+			world->getComponent<NeedsComponent>(low)->get(NeedType::Hunger).value = 5.0F;
+		});
+		ranUntil(
+			R"(<go to="target"><ends on="target_asleep"/></go><do action="rant"/><think thought="test_ranted_at" to="target"/>)",
+			[&](EntityID, EntityID rin) {
+				const ChainTarget whereSheStands = placeAt(world->getComponent<Position>(rin)->value);
+				EXPECT_EQ(
+					world->getSystem<AIDecisionSystem>().issueOrder(rin, loaded.library.findOrder("doze_here"), whereSheStands), AIDecisionSystem::OrderRefusal::None
+				);
+			}
+		);
+
+		start(kSeed);
+		load({kSulk});
+		const EntityID sulker = colonist(0.0F);
+		world->update(0.016F);
+		lookNow(sulker);
+		world->update(0.016F);
+		ASSERT_TRUE(running(sulker, "test/sulk_here"));
+		world->getComponent<Inventory>(sulker)->addItem("Berry", 3);
+		world->getComponent<NeedsComponent>(sulker)->get(NeedType::Hunger).value = 5.0F;
+		world->update(0.016F);
+		world->update(0.6F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(sulker), nullptr);
+		EXPECT_EQ(heldThought(sulker, "test_relieved"), nullptr) << "without bursts, an episode left gives no relief";
+		world.reset();
+	}
+
+	// A burst's walk follows a target who has moved since the last: Rin walks off during the second burst, his third
+	// walk heads to where she stands, and the burst lands there.
+	TEST_F(LowMoodTest, ABurstFollowsATargetWhoMovedAndLandsWhereSheStands) {
+		useEpisodes(1.0F);
+		load({ranter("3")});
+		const EntityID low = colonist(0.0F);
+		const EntityID rin = listener("Rin", {0.5F, 0.0F}, low);
+		world->update(0.016F);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/rant", rin), AIDecisionSystem::EpisodeRefusal::None);
+		const glm::vec2 walkedTo{8.0F, 6.0F};
+		bool			moved = false;
+		bool			followed = false;
+		uint32_t		landed = 0;
+		throughEpisode(low, [&](const LowMoodEpisode& episode) {
+			landed = episode.landed;
+			if (episode.landed == 1 && !moved) {
+				moved = true;
+				world->getComponent<Position>(rin)->value = walkedTo;
+			}
+			const Task& task = *world->getComponent<Task>(low);
+			if (moved && episode.landed == 2 && task.state == TaskState::Moving) {
+				followed = followed || glm::distance(task.targetPosition, walkedTo) < 1.5F;
+				world->getComponent<Position>(low)->value = walkedTo - glm::vec2{0.9F, 0.0F};
+			}
+		});
+		EXPECT_TRUE(followed) << "the walk headed to where she stands";
+		EXPECT_EQ(landed, 3U) << "the burst after she moved landed";
+		ASSERT_NE(heldThought(rin, "test_ranted_at"), nullptr);
+		EXPECT_FLOAT_EQ(heldThought(rin, "test_ranted_at")->moodEffect->amount, -6.0F);
+		world.reset();
+	}
+
+	// A run whose witnesses' thought reaches nobody (the only other colonist asleep, who sees nothing) lands on nobody and
+	// ends the chain: the episode is over with nothing landed and no relief.
+	TEST_F(LowMoodTest, ABurstThatLandsOnNobodyEndsTheChain) {
+		useEpisodes(1.0F);
+		load({ranter("3", R"(<do action="rant"/><think thought="test_ranted_at" to="witnesses"/>)")});
+		VisionSystem& vision = world->registerSystem<VisionSystem>();
+		vision.setUpdateInterval(1);
+		const EntityID low = colonist(0.0F);
+		const EntityID rin = listener("Rin", {0.5F, 0.0F}, low);
+		world->update(0.016F);
+		ASSERT_EQ(
+			world->getSystem<AIDecisionSystem>().issueOrder(rin, loaded.library.findOrder("doze_here"), placeAt({0.5F, 0.0F})), AIDecisionSystem::OrderRefusal::None
+		);
+		for (int update = 0; update < 10 && !world->getComponent<Action>(rin)->asleep(); ++update) {
+			world->update(0.1F);
+		}
+		ASSERT_TRUE(world->getComponent<Action>(rin)->asleep());
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/rant", rin), AIDecisionSystem::EpisodeRefusal::None);
+		uint32_t landed = 0;
+		int		 updates = 0;
+		throughEpisode(low, [&](const LowMoodEpisode& episode) {
+			landed = episode.landed;
+			++updates;
+		});
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr);
+		EXPECT_EQ(landed, 0U);
+		EXPECT_LT(updates, 10) << "one rant, then over";
+		EXPECT_EQ(heldThought(rin, "test_ranted_at"), nullptr);
+		EXPECT_EQ(heldThought(low, "test_relieved"), nullptr);
 		world.reset();
 	}
 

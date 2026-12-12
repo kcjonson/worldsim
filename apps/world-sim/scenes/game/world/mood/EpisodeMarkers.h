@@ -3,7 +3,8 @@
 // The episode marker (mood.md, Where it shows in the UI, World view): over each colonist holding a mood episode, a
 // small round marker in the episode's severity, a constant size on the screen at any zoom, standing clear above his
 // head. A colonist doing nothing visible in a mood (dawdling, lingering, sleeping in) is told apart from one idling by
-// it. It reads LowMoodEpisode and decides nothing; it draws with the blocked markers, in the same batched pass.
+// it. In a behavior in bursts the marker flashes as each burst begins, so a burst reads with the other colonist standing
+// still. It reads LowMoodEpisode and decides nothing; it draws with the blocked markers, in the same batched pass.
 
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
@@ -13,6 +14,7 @@
 
 #include <glm/vec2.hpp>
 
+#include <optional>
 #include <vector>
 
 namespace world_sim {
@@ -21,9 +23,17 @@ namespace world_sim {
 		ecs::EntityID colonist{ecs::kInvalidEntity};
 		/// The top of his drawn figure, in world metres: the marker stands this far up the screen and a gap more.
 		glm::vec2 headTop{0.0F, 0.0F};
+		/// When his episode's latest burst began, on TimeSystem::simulationSeconds; none before the first or out of bursts.
+		std::optional<double> burstBeganAt;
+		/// The marker is drawn larger: a burst began within the flash's real time (EpisodeMarkers::frame).
+		bool flashing = false;
 	};
 
-	/// A marker for every colony member holding a mood episode, from its pick to its end.
+	/// How long the marker flashes as a burst begins, in real seconds from the frame that first sees it begun: the same
+	/// on screen at every game speed, and over while the game is paused.
+	inline constexpr double kBurstFlashRealSeconds = 0.4;
+
+	/// A marker for every colony member holding a mood episode, from its pick to its end, none flashing.
 	[[nodiscard]] std::vector<EpisodeMarker> episodeMarkers(ecs::World& world);
 
 	class EpisodeMarkers {
@@ -33,10 +43,24 @@ namespace world_sim {
 			cedar::Color rim;  ///< the ground it is cut out of (theme bgVoid)
 		};
 
+		/// The markers at `realSeconds`, any steady clock's seconds: each burst flashes from the first frame that sees it
+		/// begun for kBurstFlashRealSeconds.
+		[[nodiscard]] std::vector<EpisodeMarker> frame(ecs::World& world, double realSeconds);
+
 		/// Draws the markers within the view. `uiScale` is logical px per ui px.
-		static void render(
-			ecs::World& world, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale, const Look& look
+		void render(
+			ecs::World& world, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale, const Look& look,
+			double realSeconds
 		);
+
+	  private:
+		/// Each marker's latest burst, as the frames have seen it, and the real time they first did.
+		struct SeenBurst {
+			ecs::EntityID colonist{ecs::kInvalidEntity};
+			double		  burstBeganAt = 0.0;
+			double		  seenAt = 0.0;
+		};
+		std::vector<SeenBurst> seenBursts;
 	};
 
 } // namespace world_sim

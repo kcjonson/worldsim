@@ -108,6 +108,9 @@ namespace ecs {
 		/// Repeats of a stacking held thought, the first included; its mood effect counts this many times. A
 		/// merged entry's is the sum of its thoughts' counts.
 		uint32_t count = 1;
+		/// The bursts of an episode behind it, which the Log shows as "x4"; 0 for a thought no burst gave. Apart from count,
+		/// which multiplies a stack's mood.
+		uint32_t burstsHeard = 0;
 		/// Pruning collapsed repeats of this event, subject, and typeFeeling into this entry, which keeps the
 		/// earliest one's id, line, and mood effect. Never held.
 		bool merged = false;

@@ -20,6 +20,7 @@
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/MemoryQueries.h>
 #include <ecs/components/Mood.h>
@@ -2188,6 +2189,27 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run("awake_near")).entity, waking) << "the nearer one sleeps";
 		conditionWorld.getComponent<ecs::Action>(sleeper)->values = nullptr;
 		EXPECT_EQ(pickOf(run("awake_near")).entity, sleeper) << "awake, the nearer";
+	}
+
+	// bursts_heard: the share of the asker's episode in bursts a creature candidate has received, so a burst's walk can
+	// pass over whoever has had his last one, or anyone who has had one; 0 with no episode in bursts.
+	TEST_F(QueriesTest, BurstsHeardReadsTheShareOfTheAskersBurstsACandidateHasHad) {
+		load(R"(<query id="someone_new"><from kind="colonist"/><exclude fact="bursts_heard" above="0"/><weigh fact="distance" by="-1"/></query>)");
+		world.now = 105.0;
+		world.recentSightingGameMinutes = 30.0;
+		const ecs::EntityID visited = humanSeenAt({1.0F, 0.0F}, 100.0);
+		const ecs::EntityID fresh = humanSeenAt({3.0F, 0.0F}, 100.0);
+		const ecs::EntityID self = conditionWorld.createEntity();
+		QueryRequest		asked = request("someone_new");
+		asked.creature = self;
+		EXPECT_EQ(pickOf(run(asked)).entity, visited) << "no episode: nobody has heard anything";
+		conditionWorld.addComponent<ecs::LowMoodEpisode>(self, ecs::LowMoodEpisode{.bursts = 4});
+		conditionWorld.getComponent<ecs::LowMoodEpisode>(self)->hear(visited);
+		EXPECT_EQ(pickOf(run(asked)).entity, fresh) << "the nearer one has had a burst";
+		QueryCandidate visitedCandidate;
+		visitedCandidate.kind = CandidateKind::Mover;
+		visitedCandidate.entity = visited;
+		EXPECT_EQ(evaluator->factOf(asked, world, visitedCandidate, fact::kBurstsHeard), std::optional<double>(0.25)) << "one of four";
 	}
 
 	// mood_source: how much of what the creature feels is about a human candidate, and which way, so a snipe's query
