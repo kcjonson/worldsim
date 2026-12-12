@@ -197,6 +197,13 @@ namespace ecs {
 		/// blueprint foundation's cut cancels the walls it takes through here, so none outlives its ground.
 		void cancelBlueprint(EntityID blueprintEntity);
 
+		/// Withdraw the demolition order on `blueprintEntity` while no teardown work has gone into it: it is
+		/// left as it was before the order, with no order, no work undone, and nothing refunded, and its
+		/// Deconstruct goal goes, so a colonist on his way to it decides again (the deconstruct work's guards
+		/// refuse a structure not ordered down). False, with nothing changed, when it is not ordered down or
+		/// its teardown has started; started work finishes. A removal's cancel is its one caller.
+		bool withdrawDemolition(EntityID blueprintEntity);
+
 		/// Drop what `blueprintEntity` holds beyond its requirement at `at`, through the drop a cancelled
 		/// blueprint's deliveries take, and keep the rest. A blueprint foundation cut smaller drops its excess so.
 		void dropDeliveredBeyondRequired(EntityID blueprintEntity, glm::vec2 at);

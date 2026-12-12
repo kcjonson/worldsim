@@ -52,6 +52,7 @@
 #include <math/Types.h>
 #include <world/camera/WorldCamera.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -160,6 +161,12 @@ namespace world_sim {
 		Verdict											verdict;
 		DrawingStatus									status;
 	};
+
+	/// Whether the player may cancel removal `removal`: it exists, and no work has gone into taking its floor up.
+	/// The removal's panel offers Cancel by it and DrawingSystem::cancelRemovalForPlayer refuses by it.
+	[[nodiscard]] bool removalMayBeCancelled(
+		const ecs::World& world, const construction::ConstructionWorld& constructionWorld, construction::RemovalId removal
+	);
 
 	class DrawingSystem {
 	  public:
@@ -492,13 +499,42 @@ namespace world_sim {
 		/// work to do again; the caller then keeps the order.
 		std::optional<Manifest> completeRemoval(construction::RemovalId removal);
 
-		/// Cancel the removal pending on `target` outright, with its foundation left whole: the
+		/// Cancel the removal pending on `target` outright, with its foundation left whole: every
+		/// demolition order the removal put on a wall or opening that no teardown work has gone into is
+		/// withdrawn (ConstructionSystem::withdrawDemolition), and one being torn down finishes; the
 		/// record dropped and the order's goals with it, and the order emptied of its share and its
 		/// work so nothing finishes or salvages it before it is destroyed. Not a cancelled blueprint:
 		/// the order holds a share of the target's materials, not deliveries of its own, so nothing
 		/// drops and the target keeps its whole manifest. Returns the order's entity for the caller to
-		/// despawn (deferred), or kInvalidEntity when none is pending.
+		/// despawn (deferred), or kInvalidEntity when none is pending. The player's Cancel on the
+		/// removal (cancelRemovalForPlayer) and the foundation's own demolition both come here.
 		ecs::EntityID cancelRemoval(construction::FoundationId target);
+
+		/// The player's Cancel on a removal's panel: cancelRemoval, refused once colonists have started taking the
+		/// floor up (removalMayBeCancelled). Returns the order's entity to despawn, or kInvalidEntity when refused.
+		ecs::EntityID cancelRemovalForPlayer(construction::RemovalId removal);
+
+		/// What one of the player's demolition orders did: whether it was given, the order entity of a removal it
+		/// cancelled for the caller to despawn (deferred), and what it marked.
+		struct DemolitionOrder {
+			bool		  given = false;
+			bool		  wallsStand = false; ///< Demolish foundation refused: walls stand on it or its extension.
+			ecs::EntityID cancelledRemovalOrder = ecs::kInvalidEntity;
+			std::size_t	  walls = 0;
+			std::size_t	  openings = 0;
+		};
+
+		/// The player's Demolish on a wall: it and every opening on it are marked, and each is the player's own
+		/// order from then on, so a removal that also ordered it down no longer withdraws it when cancelled.
+		DemolitionOrder demolishWall(construction::SegmentId wall);
+		/// The player's Demolish on an opening, his own order from then on, as for a wall.
+		DemolitionOrder demolishOpening(construction::OpeningId opening);
+		/// The player's Demolish foundation, refused while a wall stands on it or its pending extension. A removal
+		/// pending on it is cancelled first, then the foundation and its extension are marked.
+		DemolitionOrder demolishFoundation(construction::FoundationId foundation);
+		/// The player's Demolish building: a removal pending on the foundation is cancelled first, so the marks that
+		/// follow on every opening, wall, the foundation, and its extension stand as the building's own.
+		DemolitionOrder demolishBuilding(construction::FoundationId foundation);
 
 		/// Foundation `id`'s ECS mirror blueprint (deliveries, work, demolish order),
 		/// or nullptr when it has no live entity. Modify's validator reads it.
@@ -742,6 +778,15 @@ namespace world_sim {
 		/// openings on it, through ConstructionSystem::cancelBlueprint: a construction tick later would
 		/// leave a wall outside its host until then.
 		void takeDownWalls(const construction::FoundationModifyResult& result);
+
+		/// Record on removal `removal` the built walls of `result` takeDownWalls is about to order down, and
+		/// the openings on them, leaving out any already ordered down: its cancel withdraws only these.
+		void recordRemovalOrders(construction::RemovalId removal, const construction::FoundationModifyResult& result);
+
+		/// Mark the structure at `entity` for demolition; false when it has no blueprint.
+		bool orderDown(ecs::EntityID entity);
+		/// `foundation` plus its pending extension, if any: what demolishing that foundation takes down.
+		[[nodiscard]] std::vector<construction::FoundationId> foundationWithExtension(construction::FoundationId foundation) const;
 
 		/// Spawn the entity of removal `removal` on its Built foundation: at a point inside the
 		/// part, demolishing, Complete, its work and materials the target's less what the outline the

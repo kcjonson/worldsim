@@ -150,6 +150,48 @@ TEST_F(SelectionVisibilityTest, PilePlacedThingAndFoundationAreSelectableOnlyWhe
 	EXPECT_TRUE(selected<world_sim::NoSelection>());
 }
 
+// The part of a built floor a removal is taking off is selected before the floor and after a wall over it; a click
+// again on the same spot goes down the stack, and round to the top.
+TEST_F(SelectionVisibilityTest, APendingRemovalIsPickedAfterAWallAndBeforeItsFloor) {
+	const auto floor =
+		construction.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+	ASSERT_TRUE(floor.ok());
+	ASSERT_TRUE(construction.setState(floor.id, construction::FoundationState::Built));
+	const auto wall = construction.commitSegment({5000, 1000}, {7000, 1000}, "Wood", "Standard", floor.id, construction.version());
+	ASSERT_TRUE(wall.ok());
+	const auto removal = construction.commitRemoval(
+		floor.id, geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}},
+		geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {8000, 4000}, {8000, 8000}, {0, 8000}}
+	);
+	ASSERT_TRUE(removal.ok());
+
+	const auto clickAgain = [&](glm::vec2 meters) {
+		const glm::vec2 screen = seen.screenOf(meters);
+		selection->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight);
+	};
+	clickAt({6.0F, 3.0F});
+	ASSERT_TRUE(selected<world_sim::FloorRemovalSelection>());
+	EXPECT_EQ(std::get<world_sim::FloorRemovalSelection>(selection->current()).id, removal.id);
+	clickAgain({6.0F, 3.0F});
+	EXPECT_TRUE(selected<world_sim::FoundationSelection>()) << "again: the floor under it";
+	clickAgain({6.0F, 3.0F});
+	EXPECT_TRUE(selected<world_sim::FloorRemovalSelection>()) << "and round to the top";
+
+	clickAt({6.0F, 1.0F});
+	EXPECT_TRUE(selected<world_sim::WallSegmentSelection>());
+	clickAgain({6.0F, 1.0F});
+	EXPECT_TRUE(selected<world_sim::FloorRemovalSelection>());
+	clickAgain({6.0F, 1.0F});
+	EXPECT_TRUE(selected<world_sim::FoundationSelection>());
+
+	clickAt({2.0F, 6.0F});
+	EXPECT_TRUE(selected<world_sim::FoundationSelection>()) << "the floor that stays is the floor";
+
+	ASSERT_TRUE(construction.removeRemoval(removal.id));
+	clickAt({6.0F, 3.0F});
+	EXPECT_TRUE(selected<world_sim::FoundationSelection>()) << "a cancelled removal is no longer there to pick";
+}
+
 // A drawn thing (position, rotation, appearance) whose def has a capability and which holds no stack is a ground thing.
 TEST_F(SelectionVisibilityTest, ThingWithCapabilityAndNoStackIsSelectableWhereSeen) {
 	const ecs::EntityID seenMarker = addMarker(kSeenPoint);
