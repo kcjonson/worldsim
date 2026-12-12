@@ -56,7 +56,6 @@ Three-column grid: `1fr auto 1fr`.
 
 The clock displays:
 - Day number: "Day 14" (Chakra Petch, 600, `--fs-md`, `--text-bright`)
-- Season badge: `Badge` tone `data`, label "Late Spring"
 - Time: "09:42" (mono, `--fs-md`, `--data-bright`)
 
 Below (or beside) the clock sits a speed control strip: four `<button>` elements inside an inset pill container. Speeds in order: pause, play, fast, very fast. The active speed button is amber-filled with amber glow; others are `--text-dim` on `--bg-inset`.

@@ -18,7 +18,7 @@ Growth is real game time with real lifespans, as it is for every aging plant. No
 
 ## What sets it
 
-- Seed rain from nearby parents, by species: each wild plant sheds seed in its own season, over a dispersal distance its def gives, more from a large stand than a small one.
+- Seed rain from nearby parents, by species: each wild plant sheds seed when the weather has ripened it, with enough warmth built up since its last seed and enough water ([Weather](./weather.md), [Groundwater](./groundwater.md)), so where the weather stays good it seeds and grows all year. The time of year plays no part. Seed falls over a dispersal distance its def gives, more from a large stand than a small one.
 - The seed bank: seed that lands and doesn't sprout lies in the soil for as many years as its species' seed lasts. Seed left to ripen in a field raises the bank; tilling turns weeds under before they seed and sprouts part of the bank, so working ground year after year lowers it.
 - Placement rules, below: where a plant may appear by spread is where chunk generation would place it.
 - Soil ([Soil](./soil.md)): ground high in Fertility takes seed more readily and grows it faster, and each species has its own range of Acidity and Grain.
@@ -38,9 +38,11 @@ The parameters spread reads come from the def, in a `<spread>` block. The names 
 
 ```xml
 <spread>
-  <seedSeason>Autumn</seedSeason>
+  <seedSet baseC="5" degreeDays="900">            <!-- warmth above baseC since its last seed, as crop stages count it -->
+    <groundwater min="0.2"/>
+  </seedSet>
   <seedRainDistance>2.0,12.0</seedRainDistance>   <!-- metres, typical to far -->
-  <seedPerStand>0.5,4.0</seedPerStand>            <!-- seeds shed per stand per season -->
+  <seedPerStand>0.5,4.0</seedPerStand>            <!-- seeds shed per stand per seed set -->
   <chancePerSeason>0.02</chancePerSeason>         <!-- a landed seed establishes -->
   <seedBankYears>3</seedBankYears>
   <establishment>

@@ -183,7 +183,8 @@ At n=1024 on a 32-core 3.4 GHz machine (Release):
 | starAge | double | Years |
 | planetRadius | double | Earth radii |
 | planetMass | double | Earth masses |
-| rotationRate | double | Earth days per rotation |
+| rotationRate | double | Sidereal rotation period at formation, Earth days; the actual spin after tides is `PlanetOrbit`'s ([Planet orbit and rotation](./planet-orbit-and-rotation.md#4-tidal-despinning)) |
+| axialTilt | double | Tilt at formation, degrees, 0..180, right-hand rule |
 | tectonicPlateCount | int | 2..30 |
 | waterAmount | double | 0..1, fraction of surface covered |
 | atmosphereStrength | double | Earth atmospheres |
@@ -205,8 +206,9 @@ Computed from PlanetParams by `derive()`:
 - `gravity` = G·M / r² (m/s²)
 - `solarConstant` = L_star / (4π d²) in W/m² (L_star from Stefan-Boltzmann)
 - `equilibriumTemperatureK` = (S·(1-0.3) / (4σ))^0.25
-- `rotationPeriodSeconds` = rotationRate × 86400 (rotationRate is in Earth days)
 - `lapseRateCPerKm` = 6.5 (fixed)
+
+The physical constants `derive()` uses live in `worldgen/data/PhysicalConstants.h`, shared with the orbit code. The year, the actual spin and tilt, the solar day and the season profiles are `PlanetOrbit`, built by `derivePlanetOrbit` ([Planet orbit and rotation](./planet-orbit-and-rotation.md#8-the-c-surface)).
 
 All transcendental math uses `foundation::det_math::*`. No `std::sin`, `cos`,
 `tan`, `exp`, or `pow` anywhere in worldgen code. `std::sqrt` is allowed because
@@ -255,6 +257,8 @@ one per field above). Stages OR their bit into `world.validFields` on completion
 struct GeneratedWorld {
     PlanetParams params;
     DerivedPlanetValues derived;
+    OrbitalAlignment orbitalAlignment; // drawn from the seed, stored
+    PlanetOrbit orbit;                 // derived, rebuilt on load
     shared_ptr<const SphereGrid> grid;
     WorldData data;
     float seaLevelMeters;
@@ -365,12 +369,13 @@ Benchmark files: `*.bench.cpp` (5 benchmarks).
 
 `libs/worldgen/worldgen/io/PlanetIO.h` — binary format "WSPL", little-endian.
 
-**Format version 2** (current). Version 1 is rejected at load time; the
-`GameLoadingScene` auto-regenerates on any load failure, so old quickstart caches
-silently rebuild. Bumped when the Goldberg conversion changed the TileId encoding
-and the neighbor-derived `downhill` field range.
-
-The format spec table in the header documents all field offsets and sizes.
+`kFormatVersion` in PlanetIO.cpp is the current version, and the layout comment in
+PlanetIO.h documents every field, its offset and size, and the version history.
+Any change to the layout, or to what is derived from stored data on load (the
+tidal spin model, for one), bumps it. A file of any other version is rejected at
+load time, and `GameLoadingScene` regenerates on any load failure, so old
+quickstart caches rebuild. Among the PlanetParams the file stores `axialTilt` right
+after `rotationRate`, and the orbital alignment right after `seaLevelMeters`.
 `downhill` range is 0..5 (neighbor index into the 6-offset fixed order) or 0xFF
 for a sink tile.
 
@@ -435,7 +440,7 @@ Two u16 fields added:
 
 ### PlanetIO format version 3
 
-`kFormatVersion = 3`. Version 2 (Goldberg, 26 B/tile) is rejected at load time with the existing `IOErrorCode::FormatVersionMismatch` path. `GameLoadingScene` auto-regenerates on any load failure, so old quickstart caches silently rebuild. Existing v1 files are also rejected (unchanged behavior).
+This amendment bumped `kFormatVersion` to 3. Version 2 (Goldberg, 26 B/tile) is rejected at load time with the existing `IOErrorCode::FormatVersionMismatch` path. `GameLoadingScene` auto-regenerates on any load failure, so old quickstart caches silently rebuild. Existing v1 files are also rejected (unchanged behavior).
 
 The on-disk layout is the same SoA format as v2, extended by the two new field arrays at the end of the tile data block.
 

@@ -6,7 +6,7 @@ The planet decides how long a day and a year are. The game decides only how fast
 
 ## The planet sets the day and the year
 
-Day length, year length, and whether there are seasons at all come from the planet's model, never from a constant in the game. The season model (epic WOR-50, season and day/night model; its task WOR-746, day length and season from orbit and latitude) will derive them from the generated planet's rotation, orbit, axial tilt and eccentricity. Rotation, orbit and eccentricity are [planet parameters](./world-generation/planet-parameters.md#rotation-rate) already; axial tilt is not, and WOR-746 adds it to the planet's parameters and its saved file. The [Season system](./season-system.md) is that model's spec.
+Day length, year length, and whether there are seasons at all come from the planet's model, never from a constant in the game. The model (epic WOR-50, season and day/night model; its task WOR-746, day length and season from orbit and latitude) derives them from the generated planet's rotation, axial tilt, orbit and eccentricity, all [planet parameters](./world-generation/planet-parameters.md#rotation-rate), after the star's tides have braked the spin; the year itself is derived from the orbit by Kepler's third law. [Planet orbit and rotation](../../technical/planet-orbit-and-rotation.md) is that model's spec, and the [Season system](./season-system.md) is the orbital position slider's.
 
 | Value | From | Used here for |
 |---|---|---|
@@ -14,15 +14,15 @@ Day length, year length, and whether there are seasons at all come from the plan
 | Year | orbital period, in solar days | the calendar |
 | Time of day, by place | the planet's rotation and the place's longitude | the clock, night, the day/night visuals |
 | Daylight and night, by date and place | tilt, orbital position, latitude | sunrise and sunset, how long night lasts |
-| Season, by date and place | tilt, eccentricity, latitude | the HUD's season and everything seasonal |
+| Season, by date and place | the place's own cycle of daily sunlight (tilt, eccentricity, latitude, orbital position): where it is between its yearly peak and low, and whether it swings enough to count | everything seasonal; the HUD shows no season |
 
-A planet with no axial tilt and a near-circular orbit has no seasons, and the game shows none. Its year still exists: year-based timers (the crop calendar ratio, anything counted in years) run on the orbital period as usual, and the seasonal temperature swing is zero. A day can be 10 hours or 100; at a high latitude a night can last weeks. A tidally locked planet has no solar day at all: the sun stands still over each place.
+A planet with little axial tilt and a near-circular orbit has no seasons, and the game shows none; [Planet orbit and rotation](../../technical/planet-orbit-and-rotation.md#when-there-are-no-seasons) sets the bar on how much each place's sunlight swings, to which tilt and eccentricity both add. Its year still exists: year-based timers (the crop calendar ratio, anything counted in years) run on the orbital period as usual, and the seasonal temperature swing is zero. A day can be 10 hours or 100; at a high latitude a night can last weeks. A planet whose spin the star's tides have matched to its orbit has a solar day without end: the sun stands still over each place, high over some and never risen over others. Nothing treats it as a special kind of planet; its solar rate is simply zero.
 
 The game takes those values as given and tunes nothing about them. The default planet's day is chosen in WOR-748 (the default world's day length) by picking planet parameters, not by overriding the clock.
 
 ### Time of day and season are local
 
-The planet has one time: game seconds since the first landing, the same everywhere, counted from the orbital position chosen at landing ([Starting time](#starting-time)). Everything the sun decides is local to a place on the globe, worked out from that one time and the place's latitude and longitude. There are no settlements to hang it on: a colonist can walk many kilometres from the others and sleep there for the night, and the sun and weather where he lies are his. Two colonists on opposite sides of the planet see noon and midnight at once; one in each hemisphere sees summer and winter at once; one on the equator sees little season at all.
+The planet has one time: game seconds since the first landing, the same everywhere, counted from the orbital position chosen at landing ([Starting time](#starting-time)). Everything the sun decides is local to a place on the globe, worked out from that one time and the place's latitude and longitude. There are no settlements to hang it on: a colonist can walk many kilometres from the others and sleep there for the night, and the sun and weather where he lies are his. Two colonists on opposite sides of the planet see noon and midnight at once; one in each hemisphere sees its yearly peak of sunlight while the other sees its low; one on the equator sees little season at all.
 
 Sun and weather are both functions of position and time, and nothing about them is held per chunk:
 
@@ -51,7 +51,7 @@ At the point at the centre of the view, as one value for the whole screen:
 - The light level: the darkness of night, the light of dawn and dusk.
 - The weather drawn over the view: rain, falling snow, cloud shade, fog, wind on the drawn weather.
 - Ambient sound: night, rain, wind.
-- The HUD's day dial and season, and the minimap ([The clock face](#the-clock-face)). The day number and the time are the planet's one clock and read no place.
+- The HUD's day dial and the minimap ([The clock face](#the-clock-face)). The day number and the time are the planet's one clock and read no place.
 
 The second list is presentation only: nothing in the simulation reads the centre of the view, and a plant there reads exactly what the screen shows because it asks the same function at the same place.
 
@@ -108,20 +108,19 @@ The light is one value for the whole screen, from that point. Even at the widest
 
 The colonists have no calendar, no local dates and no culture of timekeeping to inherit: all they know is how long it has been since they landed, and where the sun is. The HUD shows time their way:
 
-The planet has one time zone, set by the first landing the way Greenwich sets GMT: midnight is when the sun is lowest at the first landing site's longitude, and noon when it is highest. Day and time are counted in that zone everywhere, so a colonist far from the others reads the same day and time as they do, while the sun over him may be somewhere else entirely.
+The planet has one time zone, set by the first landing the way Greenwich sets GMT: midnight is when the mean sun is lowest at the first landing site's longitude, and noon when it is highest. The clock runs on that even mean time; the real sun drifts round it through the year (the equation of time), by minutes on an Earth-like planet and by hours on a tilted or eccentric one, and the dial shows the real sun. Day and time are counted in that zone everywhere, so a colonist far from the others reads the same day and time as they do, while the sun over him may be somewhere else entirely.
 
 - **Day N**: days since landing, Day 1 the landing day, Day 2 from the first midnight after it. A day is one full rotation of the planet against its sun, the solar day the planet model gives. "Sol" is not used; the top bar shows Day only.
-- **The time**: real hours and minutes since midnight in the planet's time zone, so a 40-hour day reads 00:00 to 39:59 and noon at the first landing site is 20:00, and a 10-hour day reads 00:00 to 09:59. An hour on the clock is an hour of sleep or work on every planet. Midnight, not dawn, is the zero: dawn moves through the year and doesn't happen at all in a polar summer, and a zero at midnight keeps noon at half the day.
-- **A day dial** beside it, showing where the sun is at the centre of the view: night, dawn, day, dusk, and in a polar summer or winter sun up all day or sun down all day. It reads the day at a glance on any planet, and on a long day it does what the hour number can't.
-- **The season**, only on a planet that has them, as the [Season system](./season-system.md) names it.
+- **The time**: real hours and minutes since midnight in the planet's time zone, so a 40-hour day reads 00:00 to 39:59 and noon at the first landing site is 20:00, and a 10-hour day reads 00:00 to 09:59. An hour on the clock is an hour of sleep or work on every planet. Midnight, not dawn, is the zero: dawn moves through the year and doesn't happen at all in a polar day, and a zero at midnight keeps noon at half the day.
+- **A day dial** beside it, showing where the sun is at the centre of the view: night, dawn, day, dusk, and through a polar day or night the sun up or down all day. It reads the day at a glance on any planet, and on a long day it does what the hour number can't.
 
-On a tidally locked planet the planet never turns against its sun, so there is no solar day and no midnight: Day N and the time count 24-hour days from the landing, and the dial shows the fixed sun, which differs by place.
+Day N always counts solar days, and there is no 24-hour fallback. On a planet with a very long solar day the day stays Day 1 for a long time and the hours since midnight count well past 24, into the hundreds or thousands. On a planet whose solar rate is zero there is no next midnight at all: it is Day 1 for good, and the hours count up from 06:00 at the landing without end ([Starting time](#starting-time)). The dial shows the sun where it stands, which differs by place.
 
 Durations shown to the player (a thought's time left, a craft's time left) are in game hours and minutes up to 48 hours, and in 24-hour days beyond, so they read the same wherever the thing is. The thought log stamps an event as "Day N, HH:MM" in the planet's time zone, so stamps from colonists anywhere read and order on one clock.
 
 ## Starting time
 
-The game's orbit starts where the player left the [orbital position slider](./season-system.md) on the landing screen: that position is the origin of the planet's time, and the starting season at every place is derived from it, as every later season is from the orbit's progress since. On the first day, the game starts at sunrise at the first landing site. Where there is no sunrise that day (a polar night or polar day), it starts at 06:00 local time; on a tidally locked planet, at 06:00 of the first 24-hour day. Ground a colonist walks to later is at whatever time and season the sun says there.
+The game's orbit starts where the player left the [orbital position slider](./season-system.md) on the landing screen, a fraction of the year from perihelion: that position is the origin of the planet's time, and the starting season at every place is derived from it, as every later season is from the orbit's progress since. On a planet that turns fast against its year, the start moves to the sunrise at the first landing site nearest the slider's position, at most half a solar day away. The move is silent: the slider stays where the player put it. Where there is no sunrise in that half day either side (a polar night or polar day), it moves instead to the nearest 06:00 local time. On a slower planet a move of half a day would shift the season visibly, so the game starts exactly at the slider's position, at whatever local time the sun gives there; where the solar rate is zero, and there is no local time to give, the clock starts at 06:00 on Day 1. Ground a colonist walks to later is at whatever time and season the sun says there. [Planet orbit and rotation](../../technical/planet-orbit-and-rotation.md#10-the-clock-and-the-first-landing) has the arithmetic.
 
 ## Tuning
 
@@ -142,15 +141,16 @@ For the build (WOR-749, time-of-day and season simulation and day/night visuals)
 - The time system's one multiplier splits in two: the player's speed (0, 1, 3, 10) and the clock rate. Movement and physics read the speed only, so walking keeps its on-screen pace; everything on game time reads speed times clock rate. Every reader of `effectiveTimeScale()` takes one or the other: `MovementSystem` (its fast-forward test), `PhysicsSystem`, `ActionSystem`, `NeedsDecaySystem`, and the vision and player-visibility code that turns a scaled interval into metres walked (`VisionSystem`'s pass interval and forest arrival, `PlayerVisibilitySystem`, `SightFeed`'s leg tolerance). Code and tests that treat a world without a time system as scale 1 are redefined against the split.
 - Need drains are already per game minute and keep their units; the Energy drain is retuned to about 0.073 % a game minute so a colonist is tired after about 16 waking hours rather than 23.
 - Everything fixed at a 24-hour day goes: `kSimulationSecondsPerGameHour` (60, read by mood, thoughts, low-mood episodes and chain options) becomes 3600; `ClockTime`'s last minute of the day comes from the solar day; the thought log, the top bar's time adapter, `GameTimeSnapshot`, and the dev `time` view and its `set` and `skip` verbs take the solar day and local hours.
-- The time system reads the solar day and the year from the planet model instead of a fixed 24 hours, 60 days and four 15-day seasons. Time of day, daylight and season become a query by position, not a global value. `daysPerSeason`, the hard-coded `Season` cycle and the unused `setBaseTimeScale` go.
+- The time system reads the solar day and the year from the planet model instead of a fixed 24 hours, 60 days and four 15-day seasons, and reads its day number and hours through `readClock` ([Planet orbit and rotation](../../technical/planet-orbit-and-rotation.md#8-the-c-surface)), with the landing's `ClockStart` in the save. Time of day, daylight and season become a query by position, not a global value. `daysPerSeason`, the hard-coded `Season` cycle and the unused `setBaseTimeScale` go.
 - The condition terms `hour` and `is_night`, which read the global time of day against a fixed night of 20:00 to 06:00, read the asking colonist's position instead, with night from the sun there.
-- The top bar drops "Sol N" and shows the local time, the dial and the season when there is one.
+- The top bar drops "Sol N" and shows the local time and the dial. It shows no season.
 - [Main loop timing](../../technical/main-loop-timing.md)'s clocks and worked examples are updated with the change.
 
 ## Related
 
 - [Season system](./season-system.md): the orbit, day length and season model this reads (WOR-50, season and day/night model; WOR-746, day length and season from orbit and latitude; WOR-138, the orbit and axial-tilt spec)
-- [Planet parameters](./world-generation/planet-parameters.md): rotation, orbit and eccentricity
+- [Planet orbit and rotation](../../technical/planet-orbit-and-rotation.md): the year, the solar day, the sun at a place, each place's season, and the clock's arithmetic
+- [Planet parameters](./world-generation/planet-parameters.md): rotation, axial tilt, orbit and eccentricity
 - [Weather](../game-systems/world/weather.md): weather by position and what it leaves on the ground
 - [Farming](../game-systems/world/farming.md): crops tick once a local day and scale by the calendar ratio, 365 over the planet's year in game days, so they follow whatever year the planet has
 - [Needs](../game-systems/colonists/needs.md): the need thresholds the drain targets above work with
