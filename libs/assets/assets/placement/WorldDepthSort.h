@@ -107,8 +107,8 @@ namespace assets {
 	// until the next gather.
 	class WorldDepthGather {
 	  public:
-		/// `wallStretches` holds one span a visible wall graph, its strips' uprights sorted by anchorY
-		/// already (walls do not move): each is merged as a chunk's statics are.
+		/// `wallStretches` holds one span a wall graph in view, its strips' uprights sorted by anchorY
+		/// already (walls do not move): they are merged with each other, then as one with the rest.
 		void gather(const RenderContext& ctx, std::span<const std::span<const Upright>> wallStretches, std::vector<DepthSortItem>& out);
 
 		/// How many of the last gather's uprights are depth strips, parts items' and walls': a bound on the

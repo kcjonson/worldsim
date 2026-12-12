@@ -37,6 +37,10 @@ namespace worldview {
 			return foundation::hashCombine(hash, bits);
 		}
 
+		/// Past a graph's reach, what the stream still takes of its strips: an anchor is the graph's origin plus the
+		/// cut's, rounded where the origin is far from the world's.
+		constexpr float kAnchorSlackMeters = 0.05F;
+
 		/// What a strip cut follows beside the footprint: the config keys the cutter reads.
 		std::uint64_t stripCutKey(std::uint64_t footprintHash, const assets::ViewConfig& config) {
 			std::uint64_t key = foundation::hashCombine(foundation::kFnvOffset, footprintHash);
@@ -259,6 +263,18 @@ namespace worldview {
 		graph.maxX = maxX + reach;
 		graph.minY = minY - reach - lift * wallHeightMeters;
 		graph.maxY = maxY + reach;
+
+		float north = 0.0F;
+		float south = 0.0F;
+		for (const assets::DepthStrip& strip : graph.cut->strips) {
+			north = std::max(north, strip.anchorLocalY - strip.minY);
+			south = std::max(south, strip.maxY - strip.anchorLocalY);
+		}
+		graph.depthNorth = north + lift * wallHeightMeters;
+		graph.depthSouth = south;
+		for (std::size_t level = 0; level < levels.size(); ++level) {
+			graph.strokeReach[level] = wallStrokeReachMeters(input.config, levels[level]);
+		}
 	}
 
 	void WallViews::collectFinished() {
@@ -393,7 +409,21 @@ namespace worldview {
 			}
 			graph.drawnLevel = assets::nearestReadyLevel(ready, cameraLevel).value_or(referenceLevel);
 			graph.levelViews[graph.drawnLevel].lastDrawnFrame = frame;
-			stretches.emplace_back(graph.uprights);
+			// A strip draws within the graph's depth and the drawn level's stroke reach of its anchor, and the uprights
+			// ascend by anchor, so the stream takes only the stretch of them whose anchors are within that of the view's
+			// rows (section 8.3).
+			const float reach = graph.strokeReach[graph.drawnLevel] + kAnchorSlackMeters;
+			const float northmost = visible.y - graph.depthSouth - reach;
+			const float southmost = visible.y + visible.height + graph.depthNorth + reach;
+			const auto	first = std::lower_bound(graph.uprights.begin(), graph.uprights.end(), northmost, [](const assets::Upright& upright, float y) {
+				 return upright.anchorY < y;
+			 });
+			const auto	last = std::upper_bound(first, graph.uprights.end(), southmost, [](float y, const assets::Upright& upright) {
+				 return y < upright.anchorY;
+			 });
+			if (first != last) {
+				stretches.emplace_back(first, last);
+			}
 		}
 		return stretches;
 	}
@@ -427,9 +457,11 @@ namespace worldview {
 		);
 		cedar::Primitives::drawInstanced(drawn.handles[from.chunk], &instance, 1, camera, {.first = from.range.firstIndex, .count = indices});
 		stripsDrawn += count;
-		if (drawing.chunkFrame != frame || drawing.chunkDrawn != from.chunk) {
-			drawing.chunkFrame = frame;
-			drawing.chunkDrawn = from.chunk;
+		if (drawing.chunkFrames.size() < drawn.handles.size()) {
+			drawing.chunkFrames.resize(drawn.handles.size(), 0);
+		}
+		if (drawing.chunkFrames[from.chunk] != frame) {
+			drawing.chunkFrames[from.chunk] = frame;
 			++chunksDrawn;
 		}
 		return indices / 3;

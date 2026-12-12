@@ -172,6 +172,10 @@ namespace {
 				.uploads = uploads,
 			});
 			graphsInView = stretches.size();
+			gathered.clear();
+			for (const std::span<const assets::Upright>& stretch : stretches) {
+				gathered.insert(gathered.end(), stretch.begin(), stretch.end());
+			}
 			// Every strip that draws something, one draw each, as the depth-sorted pass draws them.
 			const cedar::Primitives::WorldCamera drawCamera{
 				.position = {camera.position().x, camera.position().y}, .zoom = camera.zoom(), .pixelsPerMeter = kBasePixelsPerMeter
@@ -222,8 +226,9 @@ namespace {
 		/// The density of the reference level of the list in use.
 		float referenceDensity = 24.0F;
 		int	  viewportPixels = 4000;
-		/// Graphs the last frame's camera saw.
-		std::size_t graphsInView = 0;
+		/// Graphs the last frame's camera saw a strip of, and the strips the frame put in the stream.
+		std::size_t					 graphsInView = 0;
+		std::vector<assets::Upright> gathered;
 	};
 
 	TEST_F(WallViewsTest, UnchangedBaseRebuildsNothing) {
@@ -519,33 +524,90 @@ namespace {
 	// the flat pass; a graph beside it keeps its view. The limit is set under the staircase and over the others.
 	// A wall is drawn up the screen by its lift, so its graph is in view from as far south of the camera's view as that:
 	// 0.875 m at full height, 0.2 m as a short wall, past the footprint's 0.1 m and the strokes' reach.
-	TEST_F(WallLevelsTest, CullBoxReachesUpByTheLift) {
+	TEST_F(WallLevelsTest, AWallIsInTheStreamAsFarUpAsItsLiftReaches) {
 		wall({0, 0}, {4000, 0});
 		look = worldview::WallLook::FullHeight;
 		// 10 m of the world each way at 24 px a metre.
 		viewportPixels = 240;
-		const float reach = worldview::wallStrokeReachMeters(config, config.walls.detailLevels.front());
+		// A strip is in the stream within its depth, the lift, and its level's stroke reach of the view's rows.
+		const float reach = worldview::wallStrokeReachMeters(config, 24.0F);
 		const float tall = 0.1F + reach + config.heightRatio * assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 		const float shortWall = 0.1F + reach + config.walls.shortLift * assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 		ASSERT_GT(tall, shortWall + 0.2F);
 
-		// The view's southern edge 0.05 m inside the box of the full-height wall, north of the wall's ground.
-		camera.setPosition({2.0F, -tall + 0.05F - 5.0F});
+		// The view's southern edge 0.1 m inside the reach of the full-height wall, north of the wall's ground.
+		camera.setPosition({2.0F, -tall + 0.1F - 5.0F});
 		const worldview::WallViewsReport inside = frame(24.0F);
 		EXPECT_EQ(graphsInView, 1U);
 		EXPECT_GT(inside.stripsDrawn, 0U);
-		camera.setPosition({2.0F, -tall - 0.05F - 5.0F});
+		camera.setPosition({2.0F, -tall - 0.1F - 5.0F});
 		frame(24.0F);
 		EXPECT_EQ(graphsInView, 0U);
 
 		// As a short wall the same graph reaches less far up.
 		look = worldview::WallLook::ShortWalls;
-		camera.setPosition({2.0F, -tall + 0.05F - 5.0F});
+		camera.setPosition({2.0F, -tall + 0.1F - 5.0F});
 		frame(24.0F);
 		EXPECT_EQ(graphsInView, 0U);
-		camera.setPosition({2.0F, -shortWall + 0.05F - 5.0F});
+		camera.setPosition({2.0F, -shortWall + 0.1F - 5.0F});
 		frame(24.0F);
 		EXPECT_EQ(graphsInView, 1U);
+	}
+
+	// Section 8.3: of a graph in view the stream takes the strips whose anchors are within the graph's reach of the
+	// view's rows, not the graph's every strip, and every strip with something to draw in the view is among them.
+	TEST_F(WallLevelsTest, AGraphPartlyInViewGathersTheStripsInItsRows) {
+		wall({0, 0}, {20000, 40000});
+		// 10 m of the world each way at 24 px a metre.
+		viewportPixels = 240;
+		for (const float cameraY : {-5.1F, 0.0F, 20.0F, 40.0F, 45.0F}) {
+			camera.setPosition({cameraY * 0.5F, cameraY});
+			frame(24.0F);
+			const cedar::Rect  visible = camera.getVisibleRect(viewportPixels, viewportPixels, kBasePixelsPerMeter);
+			const std::uint32_t strips = views->stripCount(0);
+			ASSERT_GT(strips, 150U);
+			ASSERT_FALSE(gathered.empty()) << cameraY;
+			EXPECT_LT(gathered.size(), strips / 2U) << cameraY;
+			std::vector<bool> inStream(strips, false);
+			for (const assets::Upright& upright : gathered) {
+				ASSERT_EQ(upright.wallGraph, 0U);
+				inStream[upright.strip] = true;
+				EXPECT_GT(upright.anchorY, visible.y - 1.5F) << cameraY;
+				EXPECT_LT(upright.anchorY, visible.y + visible.height + 1.5F) << cameraY;
+			}
+			const glm::vec2 origin = gathered.front().position;
+			std::size_t		drawing = 0;
+			for (std::uint32_t strip = 0; strip < strips; ++strip) {
+				const worldview::WallViewStrip* held = views->strip(0, strip);
+				ASSERT_NE(held, nullptr) << strip;
+				if (origin.y + held->range.maxY >= visible.y && origin.y + held->range.minY <= visible.y + visible.height) {
+					++drawing;
+					EXPECT_TRUE(inStream[strip]) << "strip " << strip << " at camera y " << cameraY;
+				}
+			}
+			EXPECT_GT(drawing, 0U) << cameraY;
+		}
+	}
+
+	// Section 8.1: the cut follows the strip keys. A wall at an angle is a strip a band, the bands as narrow as the
+	// rise allows: a narrower band or a lower rise is more strips, and a merge distance past a band's rise fewer.
+	TEST_F(WallViewsTest, AStripKeyChangeRecutsTheGraph) {
+		wall({0, 0}, {4000, 2000});
+		sync();
+		const std::size_t shipped = views->report().graphs.front().strips;
+		ASSERT_GT(shipped, 10U);
+		const assets::ViewConfig before = config;
+		const auto				 stripsWith = [&](float assets::ViewConfig::* key, float value) {
+			  config = before;
+			  config.*key = value;
+			  ++viewRevision;
+			  sync();
+			  return views->report().graphs.front().strips;
+		};
+		EXPECT_GT(stripsWith(&assets::ViewConfig::depthStripWidthMeters, before.depthStripWidthMeters * 0.5F), shipped);
+		EXPECT_GT(stripsWith(&assets::ViewConfig::depthStripRiseMeters, before.depthStripRiseMeters * 0.5F), shipped);
+		EXPECT_LT(stripsWith(&assets::ViewConfig::depthStripMergeMeters, before.depthStripRiseMeters * 3.0F), shipped);
+		EXPECT_EQ(stripsWith(&assets::ViewConfig::depthStripMergeMeters, before.depthStripMergeMeters), shipped);
 	}
 
 	TEST_F(WallViewsTest, GraphWithoutAViewListsItsSegments) {

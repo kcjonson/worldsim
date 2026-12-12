@@ -130,8 +130,8 @@ namespace worldview {
 		/// Opens a frame: takes the builder's finished views and uploads those waiting within the budget; then, for
 		/// each graph whose box the camera sees, uploads its reference view if it is not resident, asks for the
 		/// camera's level if that is not, and settles the level it draws, the nearest resident. The answer is one
-		/// stretch a graph in view, its strips' uprights ascending by anchor, for WorldDepthGather::gather; they stay
-		/// valid until the next sync.
+		/// stretch a graph with strips in the view's rows, those strips' uprights ascending by anchor, for
+		/// WorldDepthGather::gather; they stay valid until the next sync.
 		[[nodiscard]] std::span<const std::span<const assets::Upright>> beginFrame(const WallViewsFrame& input);
 
 		/// How many strips the graph an upright names is cut into.
@@ -182,9 +182,8 @@ namespace worldview {
 			std::uint64_t							cutKey = 0;
 			/// One a strip of the cut, in its order: ascending anchor.
 			std::vector<assets::Upright> uprights;
-			/// The last chunk a strip drew from, and the frame: strips come in order, so a chunk's are together.
-			std::uint64_t chunkFrame = 0;
-			std::uint16_t chunkDrawn = 0;
+			/// Per chunk of the level it draws, the last frame a strip of it drew.
+			std::vector<std::uint64_t> chunkFrames;
 			/// Per level: what the view's geometry follows (shape, cut, steps, lift, wall height, density), and that
 			/// with both config revisions.
 			std::array<std::uint64_t, assets::kMaxDetailLevels> formKeys{};
@@ -201,6 +200,11 @@ namespace worldview {
 			float minY = 0.0F;
 			float maxX = 0.0F;
 			float maxY = 0.0F;
+			/// How far north and south of its anchor a strip of the graph draws at most, before its strokes: its
+			/// interval's depth, and to the north the lift. A level's strokes reach `strokeReach` further, both ways.
+			float									   depthNorth = 0.0F;
+			float									   depthSouth = 0.0F;
+			std::array<float, assets::kMaxDetailLevels> strokeReach{};
 		};
 
 		struct Waiting {

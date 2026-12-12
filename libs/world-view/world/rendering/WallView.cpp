@@ -1293,7 +1293,7 @@ namespace worldview {
 				}
 				view.strips.push_back({.chunk = static_cast<std::uint16_t>(view.chunks.size()), .range = range});
 			}
-			if (!held.positions.empty() || view.chunks.empty()) {
+			if (!held.positions.empty()) {
 				close();
 			}
 		}
