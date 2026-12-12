@@ -33,6 +33,8 @@
 
 #include "worldgen/stages/GlacierStage.h"
 
+#include "worldgen/data/PhysicalConstants.h"
+
 #include <math/DeterministicMath.h>
 
 #include <array>
@@ -51,7 +53,7 @@ constexpr float  kDDFsnow     = 3.0f;   // degree-day factor, mm w.e./(C*day) (s
 constexpr float  kSnowThreshC = 1.0f;   // rain/snow partition temperature, C
 constexpr float  kRhoWOverI   = 1.091f; // water/ice density ratio (1000/917)
 constexpr int    kMonths      = 12;
-constexpr double kDaysPerYear = 365.25;
+constexpr double kDaysPerYear = kSecondsPerYear / kSecondsPerEarthDay; // 365.25, the Julian year
 
 // --- Perfect-plastic (Nye) ice-sheet profile ---
 constexpr double kYieldStressPa    = 1.0e5;  // tau0 = 100 kPa, validated to Greenland

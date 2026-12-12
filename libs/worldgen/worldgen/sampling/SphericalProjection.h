@@ -6,8 +6,8 @@
 // latitude), so the mapping is exactly invertible but distorts with distance
 // from the landing site; it is intended for gameplay-scale extents.
 
+#include "worldgen/data/LatLon.h"
 #include "worldgen/grid/SphereGrid.h"
-#include "worldgen/sampling/LandingSite.h"
 
 namespace worldgen {
 
