@@ -354,6 +354,9 @@ namespace queries {
 
 		[[nodiscard]] QueryResult evaluate(const QueryRequest& request, const QueryWorld& world);
 
+		/// The library's compiled row conditions it was given, which the chain runner asks a step's `when` of.
+		[[nodiscard]] const conditions::RowConditions& compiledConditions() const { return rowConditions; }
+
 		/// How many candidates survive the query's exclusions, scoring and passing over none: `count_of`. A
 		/// fallback row's candidates count only when no other row's survives; `place="around"` rows draw
 		/// nothing here (the loader refuses them in a counted query).

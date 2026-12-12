@@ -227,7 +227,8 @@ namespace world_sim {
 		// most recent few, newest first, with the rendered line.
 		void serializeThoughts(std::ostringstream& out, const ecs::Thoughts& thoughts);
 		// A colonist's "episode" (its behavior, its target as an entity or a place, whether its act has begun; null with
-		// none) and "affinities" (each low-mood behavior he includes: the whole affinity and his baseline).
+		// none), "affinities" (each low-mood behavior he includes: the whole affinity and his baseline), and "lastRoll" (what his
+		// last roll that reached the pick weighed each behavior taking part).
 		void serializeEpisodes(std::ostringstream& out, ecs::EntityID colonist);
 		void serializeConstruction(std::ostringstream& out);
 		void serializeStations(std::ostringstream& out);

@@ -490,7 +490,7 @@ namespace {
 		ecs::ActionEntriesLoad actions = ecs::resolveActionEntries(loaded->library);
 		loaded->errors = std::move(actions.errors);
 		loaded->actions = std::move(actions.actions);
-		loaded->wired = ecs::testing::WiredChains::of(loaded->library, loaded->actions, nullptr, ecs::testing::shippedVocabulary());
+		loaded->wired = ecs::testing::WiredChains::of(loaded->library, loaded->actions, &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary());
 		loaded->errors.insert(loaded->errors.end(), loaded->wired.errors.begin(), loaded->wired.errors.end());
 		return loaded;
 	}

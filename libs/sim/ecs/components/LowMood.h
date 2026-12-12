@@ -53,6 +53,12 @@ namespace ecs {
 		float									   learned = 0.0F;
 	};
 
+	/// One behavior's weight in a colonist's roll.
+	struct BehaviorWeight {
+		assets::EntryHandle<assets::BehaviorEntry> behavior;
+		double									   weight = 0.0;
+	};
+
 	/// The whole values mood is recorded at, 0 to 100 (time_below).
 	inline constexpr std::size_t kMoodLevels = 101;
 
@@ -70,6 +76,8 @@ namespace ecs {
 		double cooldownEndsAt = 0.0;
 		/// When mood was last at or above each whole value, as of the roll's last look at him.
 		std::array<double, kMoodLevels> lastAtOrAbove{};
+		/// What his last roll that reached the pick weighed each behavior taking part, for the dev view.
+		std::vector<BehaviorWeight> lastRoll;
 
 		/// What he has learned of `behavior`; none for a behavior he has not picked.
 		[[nodiscard]] const BehaviorAffinity* affinityFor(assets::EntryHandle<assets::BehaviorEntry> behavior) const {

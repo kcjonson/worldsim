@@ -2328,6 +2328,44 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            and 7 and the Log's announce block. The player newly sees a colonist in a bad mood stop work, walk off,
            sleep in, or relieve himself where he stands, each with the card badge, the marker, and a Log entry, and no
            toast. Nobody else is touched, which is why it goes first.
+           Built (2026-12-12), change 2: the five entries as written above, each a file under
+           `assets/config/behaviors/human/` the human includes, their announcements and reliefs in
+           `assets/config/thoughts/mood.xml` with the table's words; Oversleep's `sleep_spot` excludes a distance above
+           50 m, since a weighted draw needs a bound (the builder's, a bed farther off is passed for where he lies). Engine
+           work 2: an episode whose chain is `<think>` steps alone (`onlyThinks`) is given at the pick, its thoughts given
+           as the runner would (`ActionSystem::giveThoughts`), and ended there as run its course, with no decision asked
+           and no control taken; the dev verb starts one on a sleeper, which it leaves asleep, and refuses a sleeper for
+           any other. Engine work 7: the card's `sitka::Badge` "Low mood" in warning tone beside the name while an
+           episode is held (`ColonistData::inEpisode`), the name row always the badge's height so nothing moves as it comes
+           and goes, and the meter reading the label with no percent so "Wandering off alone" fits the card at every
+           interface size; and the marker (`EpisodeMarkers`), a small orange disc over the
+           head of each colony member holding an episode, drawn in the blocked markers' batched pass. The Log's block for
+           an announcement ends with its cause, "Dragged my feet. Bored. Mood cause: Hunger" (`thoughtSummary`). The
+           affinity drift stays 0.01 a game hour, change 5's to set. Tests: `LowMoodBehaviorsTest`, one flow per
+           behavior on its shipped entry with the trap requirements; `EpisodeMarkersTest`; the Log block in
+           `ThoughtLogModelTest`. Scenario 32 gains the steps that start each of the five.
+           On its review (2026-12-12): Dawdle's end reads the term `roll_line`, his line as the roll slides it
+           (`episodeShift`), not a fixed 45; Wander off's place excludes `on_shore`, so a stream he could wade is never
+           where he lingers; the bed is his through the lie-in (a `<do>` holds the claims it names as it starts, since two
+           steps naming one claim share it and the first lets it go); the relief thoughts carry no mood of their own, the
+           relief table being their one source; an episode shows no progress on the card or the panel; the additions to
+           Mood's cells are recorded in its addendum as the orchestrator's rulings. Accepted as they stand: an urgent need
+           that comes on Wander off's walk ends it, with its relief, once the act begins, which is the design's end.
+           Oversleep is "4 h past rested" by a new step form, the orchestrator's ruling (2026-12-12, the owner may
+           change it): a `<do>` may carry `when`, asked once as the step is reached, false skipping the step (no action,
+           its claims let go) and the chain going on (`DoStep::when`, `RowConditions::ofChainStep`, the runner's `do`
+           branch); `do` alone takes it, and it names no `target` and reads no query engine. Oversleep sleeps until rested
+           (`sleep_until_rested`, an open-ended restore at the night's rate) only while `need(energy) < 100`, then lies in
+           4 h, so a rested colonist only lies in; no other shipped chain uses the form. His sleep is a sleep: "Slept on
+           the ground" and "Slept in a bed" take a second `<source>` row on `human/sleep_until_rested` with the same
+           conditions, so an oversleeper on the ground has the ground's thought once, and one who only lies in has
+           neither; on the ground he sleeps until rested, longer than the ordinary night at its low quality, which is
+           "past rested". A colonist's last roll's weights are kept on him (`MoodTendencies::lastRoll`) and shown in
+           `what=colonists` as `lastRoll`, for tuning. The marker stays drawn over the
+           world, a tree's canopy included: it is the "where is he" sign (the orchestrator's
+           ruling, 2026-12-12). The tendency names "Drags their feet", "Wanders off",
+           "Sleeps in", and "Goes wherever" are the builder's (only "Bottles things up" is the design's), to be shown to the
+           owner with change 5, which shows tendencies.
         3. The one-sided social ones: Vent, Snipe, Argue, Spread gloom, with the episode toasts and `{target}` labels.
            The player newly sees colonists take a mood out on each other, the targets' thoughts, and warning toasts.
         4. The stores and the stations: Binge eat, Eat the last of something, Hoard, Scatter stockpile, and Relieve on

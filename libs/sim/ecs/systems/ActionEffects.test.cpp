@@ -178,7 +178,7 @@ namespace ecs::test {
 			void start(EntityID colonist, const Action& action) {
 				if (chains.evaluator == nullptr) {
 					chains = ecs::testing::WiredChains::of(
-						ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+						ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 					);
 					ASSERT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
 					ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), chains);

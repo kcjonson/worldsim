@@ -63,6 +63,7 @@ add_library(world-sim-game STATIC
     # Game scene - world subsystems
     scenes/game/world/MoveOrderGoal.cpp
     scenes/game/world/WorldPointer.cpp
+    scenes/game/world/mood/EpisodeMarkers.cpp
     scenes/game/world/placement/BlockedMarkers.cpp
     scenes/game/world/placement/GhostRenderer.cpp
     scenes/game/world/placement/PlacementMode.cpp
@@ -186,6 +187,7 @@ if(BUILD_TESTING)
         scenes/game/world/construction/CommittedGeometryCache.test.cpp
         scenes/game/world/construction/DrawingFeedback.test.cpp
         scenes/game/world/construction/DrawingSystem.test.cpp
+        scenes/game/world/mood/EpisodeMarkers.test.cpp
         scenes/game/world/placement/GhostRenderer.test.cpp
         scenes/game/world/placement/PlacementSystem.test.cpp
         scenes/game/world/selection/SelectionSystem.test.cpp

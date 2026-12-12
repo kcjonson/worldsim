@@ -244,7 +244,7 @@ namespace world_sim::testing {
 				world.addComponent<ecs::Action>(spawned.colonist, ecs::Action{});
 				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
 				chains = ecs::testing::WiredChains::of(
-					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);
 				for (const std::string& error : chains.errors) {
 					ADD_FAILURE() << error;
