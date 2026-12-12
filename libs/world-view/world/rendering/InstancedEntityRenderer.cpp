@@ -181,7 +181,7 @@ namespace worldview {
 		}
 	}
 
-	void InstancedEntityRenderer::collectAndUpload() {
+	void InstancedEntityRenderer::collectAndUpload(UploadBudget& uploads) {
 		const uint64_t revision = runningRevision();
 		for (auto& done : levelBuilder.takeFinished()) {
 			const uint32_t index = slotIndex(done.key.templateId, done.key.level);
@@ -253,7 +253,6 @@ namespace worldview {
 			uploadQueue.push_back({.index = *slot, .kind = UploadKind::View});
 		}
 
-		uint32_t uploadedVertices = 0;
 		while (!uploadQueue.empty()) {
 			const Upload next = uploadQueue.front();
 			const bool	 gone = (next.kind == UploadKind::TemplateLevel && meshSlots[next.index].state != SlotState::Waiting) ||
@@ -275,11 +274,10 @@ namespace worldview {
 					vertices = viewSlots[next.index].replacementMesh.vertices.size();
 					break;
 			}
-			if (uploadedVertices > 0 && uploadedVertices + vertices > kUploadVertexBudget) {
+			if (!uploads.take(vertices)) {
 				break;
 			}
 			uploadQueue.pop_front();
-			uploadedVertices += static_cast<uint32_t>(vertices);
 			switch (next.kind) {
 				case UploadKind::TemplateLevel:
 					upload(next.index);
@@ -658,7 +656,11 @@ namespace worldview {
 	}
 
 	void InstancedEntityRenderer::emitSorted(
-		const std::vector<assets::DepthSortItem>& items, uint32_t stripUprights, const assets::RenderContext& ctx, RenderStats& stats
+		const std::vector<assets::DepthSortItem>& items,
+		uint32_t								   stripUprights,
+		const assets::RenderContext&			   ctx,
+		RenderStats&							   stats,
+		UploadBudget&							   uploads
 	) {
 		// GL state note: Primitives::drawInstanced() sets up its own GL state internally,
 		// so we don't need to carry state from the baked path here.
@@ -687,7 +689,7 @@ namespace worldview {
 		// frame's walk draws from a later frame, and its template draws the nearest ready level until
 		// then. A reference level uploads in the walk, the first time its template is drawn. A view's
 		// replacement after a view config change takes its place here, before anything draws it.
-		collectAndUpload();
+		collectAndUpload(uploads);
 		wantReplacements();
 		if (frameIndex == 1) {
 			prepareFirstViews(items, scale);
