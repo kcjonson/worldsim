@@ -53,6 +53,30 @@ namespace construction {
 			return std::acos(cosA) * (180.0 / std::numbers::pi);
 		}
 
+		// The smallest angle at `joint` between the wall from `start` to `end` and the wall from `otherStart` to
+		// `otherEnd`, which meet there: each wall reaches out of the joint toward each of its ends that is not
+		// the joint itself (one arm at an end, two where the joint splits it).
+		double joinAngleDegrees(
+			const geometry::Vec2i64& start,
+			const geometry::Vec2i64& end,
+			const geometry::Vec2i64& otherStart,
+			const geometry::Vec2i64& otherEnd,
+			const geometry::Vec2i64& joint
+		) {
+			double smallest = 180.0;
+			for (const geometry::Vec2i64& arm : {start, end}) {
+				if (arm == joint) {
+					continue;
+				}
+				for (const geometry::Vec2i64& otherArm : {otherStart, otherEnd}) {
+					if (otherArm != joint) {
+						smallest = std::min(smallest, cornerAngleDegrees(arm, joint, otherArm));
+					}
+				}
+			}
+			return smallest;
+		}
+
 		// True if the two bands' interiors intersect: a proper edge crossing /
 		// collinear overlap between them, or a corner of one strictly inside the
 		// other. Rings are CCW 4-corner bands (geometry::band output).
@@ -332,7 +356,7 @@ namespace construction {
 			const double halfThicknessesMeters =
 				static_cast<double>(stemHalfThicknessMm + hostHalfMm) / static_cast<double>(geometry::kMillimetersPerMeter);
 			const double trimBound = halfThicknessesMeters / sine + kFarExitSlackMeters;
-			return gapToOpening(world, opening, contact.at, halfWidthMeters) >= marginMeters + trimBound;
+			return gapToOpening(world, opening, contact.meetingPoint, halfWidthMeters) >= marginMeters + trimBound;
 		}
 
 	} // namespace
@@ -932,7 +956,7 @@ namespace construction {
 			const geometry::Vec2i64 e0 = geometry::quantize(points[i]);
 			const geometry::Vec2i64 e1 = geometry::quantize(points[i + 1]);
 			const WallContact		contact = meetWall(prev, cand, e0, e1);
-			if (closing && i == 0 && contact.meeting == WallMeeting::Joined && contact.at == e0) {
+			if (closing && i == 0 && contact.meeting == WallMeeting::Joined && contact.meetingPoint == e0) {
 				continue;
 			}
 			if (contact.meeting != WallMeeting::Apart) {
@@ -1011,22 +1035,39 @@ namespace construction {
 				return {ValidationCode::WallsOverlap, 0, 0, 0.0};
 			}
 
-			// Joined walls meet at a junction (a shared end, or a T-junction the
-			// commit splits into one) and are exempt from overlap and clearance:
-			// their bands touch there by design.
-			if (contacts[index].meeting == WallMeeting::Joined) {
-				continue;
-			}
-
-			// Build the existing wall's footprint. Its half-thickness lives only in
-			// config, so resolve it from the registry (the production source of
-			// truth); an unresolved preset degenerates to the centerline.
+			// The existing wall's half-thickness lives only in config, so resolve it
+			// from the registry (the production source of truth); an unresolved
+			// preset degenerates to the centerline.
 			std::int64_t						   otherHalf = 0;
 			const assets::ThicknessPreset* preset =
 				assets::ConstructionRegistry::Get().getThicknessPreset(s.material, s.thicknessPreset);
 			if (preset != nullptr) {
 				otherHalf = preset->halfThicknessMm;
 			}
+
+			// Joined walls meet at a junction (a shared end, or a T-junction the
+			// commit splits into one) and are exempt from overlap and clearance:
+			// their bands touch there by design. That holds only at the junction
+			// angle, as at a chain's own corners: a shallower join would run along
+			// the other wall's band. A split leaves both pieces of each wall inside
+			// its foundation, or none is placed.
+			if (contacts[index].meeting == WallMeeting::Joined) {
+				const geometry::Vec2i64& joint = contacts[index].meetingPoint;
+				if (const double angle = joinAngleDegrees(qa, qb, e0, e1, joint); angle < c.minWallJunctionAngleDegrees) {
+					return {ValidationCode::AngleTooSharp, 0, 0, angle};
+				}
+				if (joint != e0 && joint != e1 &&
+					(!bandContainedInFoundation(e0, joint, otherHalf, s.hostFoundation) ||
+					 !bandContainedInFoundation(joint, e1, otherHalf, s.hostFoundation))) {
+					return {ValidationCode::NotContainedInHostFoundation, 0, 0, 0.0};
+				}
+				if (joint != qa && joint != qb &&
+					(!bandContainedInFoundation(qa, joint, half, host) || !bandContainedInFoundation(joint, qb, half, host))) {
+					return {ValidationCode::NotContainedInHostFoundation, 0, 0, 0.0};
+				}
+				continue;
+			}
+
 			const geometry::Ring otherBand = otherHalf > 0 ? geometry::band(e0, e1, otherHalf) : geometry::Ring{e0, e1};
 
 			if (bandsOverlap(candBand, otherBand)) {
@@ -1087,9 +1128,9 @@ namespace construction {
 		if (!world_->openings().empty()) {
 			const std::vector<WallContact> contacts = meetWalls(*world_, spanStart, spanEnd);
 			for (const Opening& opening : world_->openings()) {
-				const auto contact =
-					std::ranges::find_if(contacts, [&opening](const WallContact& candidate) { return candidate.wall == opening.segment; });
-				if (contact == contacts.end() || contact->meeting == WallMeeting::Apart || contact->meeting == WallMeeting::Crossing) {
+				// Contacts are in segments() order, which is ascending id.
+				const auto contact = std::ranges::lower_bound(contacts, opening.segment, {}, &WallContact::wall);
+				if (contact == contacts.end() || contact->wall != opening.segment || contact->meeting == WallMeeting::Apart || contact->meeting == WallMeeting::Crossing) {
 					continue;
 				}
 				const assets::OpeningTypeDef* type = registry.getOpeningType(opening.type);

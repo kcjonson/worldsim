@@ -138,6 +138,21 @@ namespace construction {
 			return hit;
 		}
 
+		// The foot of `point` on the line `wall` was drawn as (WallSegment::lineStart, lineEnd). A piece of a
+		// wall that others have joined bends by up to the join tolerance at each split; a point put on the
+		// piece instead would carry that bend into the next junction, and the bends would add up.
+		Vec2d footOnDrawnLine(const WallSegment& wall, Vec2d point) {
+			const Vec2d	 start = meters(wall.lineStart);
+			const Vec2d	 run = meters(wall.lineEnd) - start;
+			const double lengthSquared = run.x * run.x + run.y * run.y;
+			if (lengthSquared <= 0.0) {
+				return start;
+			}
+			const Vec2d	 offset = point - start;
+			const double along = (offset.x * run.x + offset.y * run.y) / lengthSquared;
+			return start + run * along;
+		}
+
 		constexpr double kInteriorProbeMeters = 0.01;
 
 		// Unit interior normal (meters) of ring edge `edgeIndex` (ring[i] -> ring[i+1]),
@@ -701,7 +716,7 @@ namespace construction {
 			if (t <= 0.0F || t >= 1.0F) {
 				continue;
 			}
-			const ::cedar::Vec2 c = closestOnSegment(cursor, a, b);
+			const ::cedar::Vec2 c = toVec2(footOnDrawnLine(s, toVec2d(cursor)));
 			const float				 d = distanceMeters(cursor, c);
 			// Strict-< keeps the lowest-id segment on a tie; segments() is in
 			// ascending-id order. (segmentAt's stored tie-break is highest-id, but
@@ -1043,13 +1058,14 @@ namespace construction {
 				return r;
 			}
 			// Squared strictly inside the segment, so the point stays a T-junction.
+			// On the line the wall was drawn as, between the feet of this piece's ends.
 			const WallSegment* segment = world_->getSegment(wsId);
 			return squareEdgeHit(
 				r,
 				context,
 				study,
-				meters(world_->getVertex(segment->v0)->pos),
-				meters(world_->getVertex(segment->v1)->pos),
+				footOnDrawnLine(*segment, meters(world_->getVertex(segment->v0)->pos)),
+				footOnDrawnLine(*segment, meters(world_->getVertex(segment->v1)->pos)),
 				/*strictInterior=*/true
 			);
 		}

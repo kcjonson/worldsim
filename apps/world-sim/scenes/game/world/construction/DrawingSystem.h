@@ -846,7 +846,9 @@ namespace world_sim {
 		/// splits leave no segment entity-less and no entity leaked.
 		void reconcileSegmentEntities();
 
-		/// Give the pieces `pieces` of the wall whose orphaned mirror is `parent` their shares of its progress.
+		/// Give the pieces `pieces` of the wall whose orphaned mirror is `parent` their shares of what it needed, by
+		/// length in whole units that add up to it, and of what was delivered and done; a built wall's pieces hold
+		/// what they need.
 		void shareSplitWallProgress(ecs::EntityID parent, const std::vector<construction::SegmentId>& pieces);
 
 		// --- Opening tool ---

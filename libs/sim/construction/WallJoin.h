@@ -9,6 +9,10 @@
 // whose line passes that close to another wall's end meets it at that end. The meeting point is always one of
 // the four ends, a point that already exists; the wall it lands on is split there by the commit.
 //
+// A stored wall is measured against the line it was drawn as (WallSegment::lineStart, lineEnd), not against
+// the piece between its current vertices, so walls joining it one after another never walk its vertices off
+// that line.
+//
 // The validator, the commit, and the tools' pre-checks all read this file; nothing else decides it.
 
 #include "ConstructionWorld.h"
@@ -28,7 +32,7 @@ namespace construction {
 
 	enum class WallMeeting {
 		Apart,		 // no meeting point: bands and clearances decide
-		Joined,		 // one meeting point, `at`: a shared vertex, or a T-junction to split there
+		Joined,		 // one meeting point: a shared vertex, or a T-junction to split there
 		Crossing,	 // the centre lines cross each other's interiors by more than the tolerance
 		Overlapping, // they run along each other: collinear, or meeting within the tolerance at more than one point
 	};
@@ -36,7 +40,7 @@ namespace construction {
 	struct WallContact {
 		SegmentId		  wall = kInvalidSegment;
 		WallMeeting		  meeting = WallMeeting::Apart;
-		geometry::Vec2i64 at{}; // the meeting point, when Joined: an end of one of the two walls
+		geometry::Vec2i64 meetingPoint{}; // when Joined: an end of one of the two walls
 	};
 
 	// Whether `point` rests on the interior of the wall from `start` to `end`: its foot falls strictly between the
@@ -45,17 +49,21 @@ namespace construction {
 	// would leave a piece of wall no longer than the rounding.
 	bool restsOnWallInterior(const geometry::Vec2i64& point, const geometry::Vec2i64& start, const geometry::Vec2i64& end);
 
+	// The same for a stored wall, measured against the line it was drawn as.
+	bool restsOnWallInterior(const geometry::Vec2i64& point, const ConstructionWorld& world, const WallSegment& wall);
+
 	// The wall in `world` that a wall ending at `end` lands on the interior of, or kInvalidSegment: none when `end`
-	// is a vertex (it joins there), the wall it is exactly on, else the one wall it rests on. An end resting on two
-	// walls is near their meeting and joins neither, so the walls' bands decide.
+	// is a vertex (it joins there), the wall whose drawn line it is exactly on, else the one wall it rests on. An
+	// end resting on two walls is near their meeting and joins neither, so the walls' bands decide.
 	SegmentId wallUnderEnd(const ConstructionWorld& world, const geometry::Vec2i64& end);
 
 	// How the wall from `start` to `end` meets the wall from `otherStart` to `otherEnd`, the two alone.
 	WallContact
 	meetWall(const geometry::Vec2i64& start, const geometry::Vec2i64& end, const geometry::Vec2i64& otherStart, const geometry::Vec2i64& otherEnd);
 
-	// How a wall from `start` to `end`, not yet committed, meets each wall in `world`, in segments() order. An end
-	// joins only the wall wallUnderEnd names, or a wall it is an end of.
+	// How a wall from `start` to `end`, not yet committed, meets each wall in `world`, in segments() order (so the
+	// contact with the wall at segments()[i] is at index i). An end joins only the wall wallUnderEnd names, or a
+	// wall it is an end of.
 	std::vector<WallContact> meetWalls(const ConstructionWorld& world, const geometry::Vec2i64& start, const geometry::Vec2i64& end);
 
 } // namespace construction

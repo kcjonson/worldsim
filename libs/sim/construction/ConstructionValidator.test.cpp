@@ -4,6 +4,7 @@
 #include "OpeningGeometry.h"
 #include "SnapEngine.h"
 #include "WallHostInvariant.test.h"
+#include "WallJoin.h"
 
 #include "../ecs/components/StructureBlueprint.h"
 
@@ -631,24 +632,26 @@ TEST_F(WallVsExisting, ParallelOverlapStillFailsDespiteTouchingJunction) {
 	EXPECT_EQ(r.code, ValidationCode::WallsOverlap);
 }
 
-// A wall arriving at the wall (2,6)->(10,6) from above, at angles from 20 to 160 degrees, its end `offset`
-// mm off that wall's centre line (negative: short of it, positive: past it). Within sqrt(2) mm it joins; the
-// first whole millimetre refused is 2, past as a crossing and short as an overlap of the bands.
-TEST_F(WallVsExisting, AWallEndJoinsWithinTheRoundingAndIsRefusedBeyondIt) {
-	for (int degrees = 20; degrees <= 160; degrees += 7) {
-		for (const std::int64_t offset : {-50, -3, -2, -1, 0, 1, 2, 3, 50}) {
+// A wall arriving at the wall (2,6)->(10,6) from above at angles from 0.5 to 179.5 degrees, its end `offset` mm
+// off that wall's centre line (negative: short of it, positive: past it). Within sqrt(2) mm it joins when it
+// makes the junction angle with both halves of the wall, 30 to 150 degrees, and is refused as a tight corner
+// otherwise, exact touches included. The first whole millimetre beyond the rounding is refused, past as a
+// crossing and short as an overlap of the bands.
+TEST_F(WallVsExisting, AWallEndJoinsWithinTheRoundingAtTheJunctionAngle) {
+	for (const double degrees : {0.5, 1.0, 5.0, 10.0, 20.0, 29.9, 30.1, 45.0, 90.0, 120.0, 149.9, 150.1, 160.0, 175.0, 179.5}) {
+		for (const std::int64_t offset : {-50, -3, -2, -1, 0, 1, 2, 3}) {
 			ConstructionWorld world;
 			const FoundationId host = hostFoundation(world);
 			ASSERT_TRUE(world.commitSegment({2000, 6000}, {10000, 6000}, "Wood", "Standard", host, world.version()).ok());
 			const geometry::Vec2i64 end{6000, 6000 - offset};
-			const double			angle = static_cast<double>(degrees) * std::numbers::pi / 180.0;
+			const double			angle = degrees * std::numbers::pi / 180.0;
 			const geometry::Vec2i64 start{
-				end.x + static_cast<std::int64_t>(std::lround(2000.0 * std::cos(angle))), end.y + static_cast<std::int64_t>(std::lround(2000.0 * std::sin(angle)))
+				end.x + static_cast<std::int64_t>(std::lround(4000.0 * std::cos(angle))), end.y + static_cast<std::int64_t>(std::lround(4000.0 * std::sin(angle)))
 			};
 			const ValidationResult result =
 				ConstructionValidator(defaults(), world).validateWallSegment(geometry::dequantize(start), geometry::dequantize(end), standardWood(), host);
 			const std::string label = std::to_string(degrees) + " degrees, " + std::to_string(offset) + " mm";
-			if (std::abs(offset) <= 1) {
+			if (std::abs(offset) <= 1 && degrees >= 30.0 && degrees <= 150.0) {
 				EXPECT_TRUE(result.ok()) << label << ": code " << static_cast<int>(result.code);
 				const SegmentCommitResult commit = world.commitSegment(start, end, "Wood", "Standard", host, world.version());
 				ASSERT_TRUE(commit.ok()) << label;
@@ -656,15 +659,54 @@ TEST_F(WallVsExisting, AWallEndJoinsWithinTheRoundingAndIsRefusedBeyondIt) {
 				const VertexId joint = world.vertexAt(end);
 				ASSERT_NE(joint, kInvalidVertex) << label;
 				EXPECT_EQ(world.getVertex(joint)->segments.size(), 3U) << label;
+			} else if (std::abs(offset) <= 1) {
+				EXPECT_EQ(result.code, ValidationCode::AngleTooSharp) << label;
 			} else if (offset > 0) {
 				EXPECT_EQ(result.code, ValidationCode::XCrossing) << label;
 				EXPECT_EQ(world.commitSegment(start, end, "Wood", "Standard", host, world.version()).status, SegmentStatus::XCrossing) << label;
-			} else if (offset >= -50) {
+			} else {
 				EXPECT_EQ(result.code, ValidationCode::WallsOverlap) << label;
 			}
 		}
 	}
 }
+
+// Walls that rest an end on another within the rounding and then run along it: half a degree off a wall flush
+// at 28.7 degrees, its bands overlapping for metres; one a millimetre beside a wall for 7 m; one that starts a
+// millimetre beside a wall and crosses it 1.5 m on. Each joins at one point, at far less than the junction angle.
+TEST_F(WallVsExisting, AWallJoiningAtAShallowAngleIsATightCorner) {
+	ConstructionWorld  world;
+	const FoundationId host = hostFoundation(world);
+	ASSERT_TRUE(world.commitSegment({40, 138}, {3371, 1961}, "Wood", "Standard", host, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment({2000, 6000}, {10000, 6000}, "Wood", "Standard", host, world.version()).ok());
+	const ConstructionValidator validator(defaults(), world);
+	const auto					code = [&](geometry::Vec2i64 start, geometry::Vec2i64 end) {
+		 return validator.validateWallSegment(geometry::dequantize(start), geometry::dequantize(end), standardWood(), host).code;
+	};
+	EXPECT_EQ(code({706, 503}, {2888, 1722}), ValidationCode::AngleTooSharp);
+	EXPECT_EQ(code({3000, 6001}, {10000, 6001}), ValidationCode::AngleTooSharp);
+	EXPECT_EQ(code({3000, 6001}, {9000, 5997}), ValidationCode::AngleTooSharp);
+}
+
+// The join tolerance on a diagonal: (501, 499) and (502, 500) are sqrt(2) mm from the line from (0, 0) to
+// (1000, 1000), on it to within the rounding, and a wall ending there joins it; (502, 499) is not.
+TEST_F(WallVsExisting, TheJoinToleranceOnADiagonalIsTheRounding) {
+	EXPECT_TRUE(restsOnWallInterior({501, 499}, {0, 0}, {1000, 1000}));
+	EXPECT_TRUE(restsOnWallInterior({502, 500}, {0, 0}, {1000, 1000}));
+	EXPECT_FALSE(restsOnWallInterior({502, 499}, {0, 0}, {1000, 1000}));
+	EXPECT_FALSE(restsOnWallInterior({501, 498}, {0, 0}, {1000, 1000}));
+	for (const geometry::Vec2i64 end : {geometry::Vec2i64{501, 499}, geometry::Vec2i64{502, 500}}) {
+		ConstructionWorld  world;
+		const FoundationId host = hostFoundation(world);
+		ASSERT_TRUE(world.commitSegment({1000, 1000}, {2000, 2000}, "Wood", "Standard", host, world.version()).ok());
+		const geometry::Vec2i64 offset{1000, 1000};
+		ASSERT_TRUE(world.commitSegment(end + offset, end + offset + geometry::Vec2i64{1000, -1000}, "Wood", "Standard", host, world.version()).ok());
+		const VertexId joint = world.vertexAt(end + offset);
+		ASSERT_NE(joint, kInvalidVertex);
+		EXPECT_EQ(world.getVertex(joint)->segments.size(), 3U) << end.x << ", " << end.y;
+	}
+}
+
 
 // A wall along another to within the rounding at both ends overlaps it, and is refused as the exact one is. An
 // end a millimetre from another wall's end, not on it, joins neither wall: a junction there would leave a

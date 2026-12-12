@@ -182,6 +182,11 @@ namespace construction {
 		// shares of its progress; cleared when the caller sets this segment's own entity. Pieces of a piece
 		// split again in the same commit name the first segment's.
 		ecs::EntityID splitFrom = ecs::kInvalidEntity;
+		// The ends of the straight wall this segment was drawn as, copied to every piece a split cuts it into.
+		// A split point rests within the join tolerance of this line (WallJoin.h), so every vertex along a wall
+		// stays that close to the wall as drawn, however many walls join it.
+		geometry::Vec2i64 lineStart{};
+		geometry::Vec2i64 lineEnd{};
 	};
 
 	// A finished wall, the only kind nav cuts doors in and an opening is built on.

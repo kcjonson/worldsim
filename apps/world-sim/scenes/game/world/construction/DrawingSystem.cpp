@@ -178,6 +178,30 @@ namespace world_sim {
 			}
 		}
 
+		// `quantity` shared by `lengths`, whole units that add up to it exactly: each share rounded down, then
+		// the units left over to the largest remainders, earlier pieces first on a tie.
+		std::vector<uint32_t> shareByLength(uint32_t quantity, const std::vector<double>& lengths, double totalLength) {
+			std::vector<uint32_t> shares(lengths.size(), 0U);
+			std::vector<double>	  remainders(lengths.size(), 0.0);
+			uint32_t			  handed = 0;
+			for (std::size_t index = 0; index < lengths.size(); ++index) {
+				const double exact = static_cast<double>(quantity) * lengths[index] / totalLength;
+				shares[index] = static_cast<uint32_t>(std::floor(exact));
+				remainders[index] = exact - std::floor(exact);
+				handed += shares[index];
+			}
+			std::vector<std::size_t> order(lengths.size());
+			for (std::size_t index = 0; index < order.size(); ++index) {
+				order[index] = index;
+			}
+			std::ranges::stable_sort(order, [&remainders](std::size_t left, std::size_t right) { return remainders[left] > remainders[right]; });
+			for (std::size_t rank = 0; handed < quantity; rank = (rank + 1) % order.size()) {
+				++shares[order[rank]];
+				++handed;
+			}
+			return shares;
+		}
+
 	} // namespace
 
 	DrawingSystem::DrawingSystem(const Args& args)
@@ -2403,66 +2427,78 @@ namespace world_sim {
 
 	void DrawingSystem::shareSplitWallProgress(ecs::EntityID parent, const std::vector<ec::SegmentId>& pieces) {
 		const auto* parentBlueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(parent);
-		// A built wall's pieces spawn complete; a wall with nothing delivered or done has nothing to share.
-		if (parentBlueprint == nullptr || parentBlueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete ||
-			(parentBlueprint->delivered.empty() && parentBlueprint->workDone <= 0.0F)) {
+		if (parentBlueprint == nullptr || pieces.empty()) {
 			return;
 		}
-		std::vector<double> lengths;
-		double				totalLength = 0.0;
+		std::vector<double>					  lengths;
+		std::vector<ecs::StructureBlueprint*> blueprints;
+		double								  totalLength = 0.0;
 		for (const ec::SegmentId id : pieces) {
 			const ec::WallSegment*	segment = constructionWorld_.getSegment(id);
 			const geometry::Vec2i64 along = constructionWorld_.getVertex(segment->v1)->pos - constructionWorld_.getVertex(segment->v0)->pos;
 			lengths.push_back(std::sqrt(geometry::dot(along, along).toDouble()));
 			totalLength += lengths.back();
+			blueprints.push_back(ecsWorld_->getComponent<ecs::StructureBlueprint>(segment->entity));
+			if (blueprints.back() == nullptr) {
+				return;
+			}
 		}
 		if (totalLength <= 0.0) {
 			return;
 		}
 
-		// Work by length. Materials by length too, each piece's share rounded down and the remainder handed to
-		// the pieces with room, in order; the pieces' requirements cover the whole wall's, so all of it fits
-		// unless float rounding in a requirement leaves a unit over, which drops beside the last piece.
-		std::vector<ecs::StructureBlueprint*> blueprints;
-		for (std::size_t index = 0; index < pieces.size(); ++index) {
-			auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(constructionWorld_.getSegment(pieces[index])->entity);
-			blueprints.push_back(blueprint);
-			if (blueprint != nullptr) {
-				blueprint->workDone =
-					std::min(static_cast<float>(static_cast<double>(parentBlueprint->workDone) * lengths[index] / totalLength), blueprint->workTotal);
+		// The pieces need what the wall needed, shared by length in whole units that add up to it, rather than
+		// each priced on its own: rounding each piece up would make the wall cost more for being split.
+		for (ecs::StructureBlueprint* blueprint : blueprints) {
+			blueprint->required.clear();
+		}
+		for (const auto& [defName, quantity] : parentBlueprint->required) {
+			const std::vector<uint32_t> shares = shareByLength(quantity, lengths, totalLength);
+			for (std::size_t index = 0; index < pieces.size(); ++index) {
+				if (shares[index] > 0) {
+					blueprints[index]->required.emplace_back(defName, shares[index]);
+				}
 			}
 		}
+
+		// A built wall's pieces are built, holding what they need.
+		if (parentBlueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete) {
+			for (ecs::StructureBlueprint* blueprint : blueprints) {
+				blueprint->delivered = blueprint->required;
+			}
+			return;
+		}
+
+		// Work by length. Delivered materials by length too, each piece's share rounded down and capped at what it
+		// needs, the remainder handed to the pieces with room, in order; the pieces need what the wall needed, so
+		// all of it fits.
+		const auto requiredOf = [](const ecs::StructureBlueprint& blueprint, const std::string& defName) {
+			const auto entry = std::ranges::find_if(blueprint.required, [&defName](const auto& item) { return item.first == defName; });
+			return entry != blueprint.required.end() ? entry->second : 0U;
+		};
+		for (std::size_t index = 0; index < pieces.size(); ++index) {
+			blueprints[index]->delivered.clear();
+			blueprints[index]->workDone =
+				std::min(static_cast<float>(static_cast<double>(parentBlueprint->workDone) * lengths[index] / totalLength), blueprints[index]->workTotal);
+		}
 		for (const auto& [defName, quantity] : parentBlueprint->delivered) {
-			const auto requiredOf = [&defName](const ecs::StructureBlueprint& blueprint) {
-				const auto entry = std::ranges::find_if(blueprint.required, [&defName](const auto& item) { return item.first == defName; });
-				return entry != blueprint.required.end() ? entry->second : 0U;
-			};
 			std::vector<uint32_t> shares(pieces.size(), 0U);
 			uint32_t			  handed = 0;
 			for (std::size_t index = 0; index < pieces.size(); ++index) {
-				if (blueprints[index] != nullptr) {
-					shares[index] = std::min(
-						requiredOf(*blueprints[index]), static_cast<uint32_t>(std::floor(static_cast<double>(quantity) * lengths[index] / totalLength))
-					);
-					handed += shares[index];
-				}
+				shares[index] = std::min(
+					requiredOf(*blueprints[index], defName), static_cast<uint32_t>(std::floor(static_cast<double>(quantity) * lengths[index] / totalLength))
+				);
+				handed += shares[index];
 			}
 			for (std::size_t index = 0; index < pieces.size() && handed < quantity; ++index) {
-				if (blueprints[index] != nullptr) {
-					const uint32_t room = requiredOf(*blueprints[index]) - shares[index];
-					const uint32_t extra = std::min(room, quantity - handed);
-					shares[index] += extra;
-					handed += extra;
-				}
+				const uint32_t extra = std::min(requiredOf(*blueprints[index], defName) - shares[index], quantity - handed);
+				shares[index] += extra;
+				handed += extra;
 			}
-			for (std::size_t index = pieces.size(); index-- > 0;) {
-				if (blueprints[index] != nullptr) {
-					shares[index] += quantity - handed;
-					break;
-				}
-			}
+			// More delivered than the wall needed (none should be) goes to the last piece, which drops it below.
+			shares.back() += quantity - handed;
 			for (std::size_t index = 0; index < pieces.size(); ++index) {
-				if (blueprints[index] != nullptr && shares[index] > 0) {
+				if (shares[index] > 0) {
 					blueprints[index]->delivered.emplace_back(defName, shares[index]);
 				}
 			}
@@ -2470,7 +2506,7 @@ namespace world_sim {
 		auto* constructionSystem = ecsWorld_->tryGetSystem<ecs::ConstructionSystem>();
 		for (std::size_t index = 0; index < pieces.size() && constructionSystem != nullptr; ++index) {
 			const ecs::EntityID entity = constructionWorld_.getSegment(pieces[index])->entity;
-			if (const auto* position = ecsWorld_->getComponent<ecs::Position>(entity); blueprints[index] != nullptr && position != nullptr) {
+			if (const auto* position = ecsWorld_->getComponent<ecs::Position>(entity); position != nullptr) {
 				constructionSystem->dropDeliveredBeyondRequired(entity, position->value);
 			}
 		}

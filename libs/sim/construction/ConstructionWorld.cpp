@@ -415,6 +415,8 @@ namespace construction {
 		const FoundationState state = s->state;
 		const std::uint64_t	  placementOrder = s->placementOrder;
 		const ecs::EntityID	  splitFrom = s->entity != ecs::kInvalidEntity ? s->entity : s->splitFrom;
+		const geometry::Vec2i64 lineStart = s->lineStart;
+		const geometry::Vec2i64 lineEnd = s->lineEnd;
 
 		const Vertex* v0 = findVertex(oldV0);
 		const Vertex* v1 = findVertex(oldV1);
@@ -443,6 +445,8 @@ namespace construction {
 		first.entity = ecs::kInvalidEntity;
 		first.placementOrder = placementOrder;
 		first.splitFrom = splitFrom;
+		first.lineStart = lineStart;
+		first.lineEnd = lineEnd;
 
 		WallSegment second;
 		second.id = nextSegmentId_++;
@@ -455,6 +459,8 @@ namespace construction {
 		second.entity = ecs::kInvalidEntity;
 		second.placementOrder = placementOrder;
 		second.splitFrom = splitFrom;
+		second.lineStart = lineStart;
+		second.lineEnd = lineEnd;
 
 		const SegmentId firstId = first.id;
 		const SegmentId secondId = second.id;
@@ -699,6 +705,8 @@ namespace construction {
 			segment.state = FoundationState::Blueprint;
 			segment.entity = ecs::kInvalidEntity;
 			segment.placementOrder = placementOrder;
+			segment.lineStart = a;
+			segment.lineEnd = b;
 
 			const SegmentId id = segment.id;
 			assert((segments_.empty() || segments_.back().id < id) && "ConstructionWorld: segments_ must stay in ascending id order");
