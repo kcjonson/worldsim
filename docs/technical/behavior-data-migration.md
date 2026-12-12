@@ -2505,6 +2505,306 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         change 1, the change that teaches the loader `announce`; added before it, the test fails on main. The example
         then needs nothing more beside it: the test gives no thought names, so neither `got_even` nor the announce
         thought is checked against a thought type.
+    - Bursts design (2026-12-12): Vent, Snipe, Argue, and Spread gloom in short bursts, against main at 543b99e4,
+      where each ships as one long act (change 3 of the stage 3 split). A design, nothing built; every number below is
+      a proposal for the owner and marked so.
+      - The owner's change (2026-12-12): "I would imagine that vent or these are short bursts. so like 10 insults in
+        row, which gives the colonist time to travel/chase in between them. not one long event." His answers to the
+        follow-ups: all four work this way, Spread gloom as "he mopes in bursts and follows people around"; a behavior
+        is sized by a count of bursts and ends when he has delivered them all, or when its time limit runs out because
+        he could not keep up, Mood's minutes (Vent 10, Snipe 2, Argue 15, Spread gloom 1 h) becoming that limit; the
+        colonist on the receiving end gets one thought an episode, which grows with the bursts that landed (one insult
+        stings a little, ten sting more, up to the full amount), and his Log shows one entry, not ten; and the relief
+        of the colonist in the episode is by bursts delivered: the whole relief only if every burst landed, half the
+        bursts half the relief, none nothing, which replaces his earlier "Scale by time" for these four. Earlier
+        answers still bind: one-sided (the other colonist keeps doing what he was doing), a cooldown per behavior,
+        sleepers left alone, orders and direct control refused during an episode, no engine words in what the player
+        reads, a little wry and never cruel, inner life shown in the world and not in text, numbers visible.
+      - Time on screen. A game minute passes in one real second at normal speed (`kSimulationSecondsPerGameHour` is
+        60), and a colonist walks 2 m a game minute (`Movement::speed`). Vent's 10 minutes is ten seconds on screen,
+        and a burst of a game minute is one second. So no burst is shorter than a quarter of a game minute, below which
+        nothing reads; and a colonist walking away at the same pace is never caught. Bob catches up when the other
+        stops (working, eating, at a station), which colonists do most of the day; one who keeps walking is the "could
+        not keep up" the time limit ends.
+      - What the player sees, per behavior, with Bob in the episode and Rin the other colonist. Before the first burst
+        lands the panel's task line reads the label alone; from then on it reads the label and the bursts landed of
+        the count ("Venting to Rin, 2 of 6"), so the number is visible. The card keeps its short text ("Venting")
+        throughout. One toast an episode, as he starts the first burst, as on main; none per burst. Nothing about
+        Rin changes but his mood and his Log.
+        - Vent. Bob walks up beside Rin; the toast. A burst: Bob stands and talks for a game minute, and Rin carries on
+          with what he was doing. Bob pauses a beat (a quarter minute) and starts the next. When Rin has moved on, Bob
+          walks after him, the line unchanged, and starts the next burst as he comes beside him. Rin's Log holds one
+          "Got an earful from Bob", its line the one Rin heard last and its sting growing with each burst. It ends at
+          the sixth burst, with Bob's whole relief, or 10 minutes after the first burst began, with relief for what he
+          got out. Rin asleep when Bob reaches him, or gone, ends it with what had landed.
+        - Snipe. As Vent, each burst one quick remark (a quarter minute) and a beat. Bob follows Rin about making them:
+          ten in a row while Rin stands at his work, fewer as Rin walks off. Rin's one "Sniped at by Bob" grows. No
+          relief for Bob, as on main.
+        - Argue. As Vent, each burst a game minute of arguing, ten of them in 15 minutes. Rin's one "Argued at by Bob"
+          grows, toward -4, or -6 for Rin at Civility 6 or less. Bob's relief by bursts delivered.
+        - Spread gloom. No toast at the walk. Bob walks over to stand near the nearest awake colonist, mopes there five
+          game minutes (the toast at the first spell), then walks to whoever is nearest then and mopes again, six
+          spells in the hour, so he drifts round the camp from person to person. Each colonist who sees a spell begin
+          holds one "Sat near a raincloud", growing with the spells he saw. No relief, as on main. With nobody awake
+          within 15 m to walk to, it ends with what landed.
+        Who Spread gloom follows, the owner's pick saying only "in bursts and follows people around", the options:
+        (a) the nearest awake colonist each time: Bob walks to where that colonist stands as he sets off and mopes
+        there, and whoever sees him gets the gloom, so it spreads through whoever is about; (b) one colonist for the
+        whole hour: Bob shadows Rin and mopes beside him at each stop, the gloom landing mostly on Rin; (c) no walking:
+        Bob mopes in spells where he stands and whoever comes into sight gets it. Recommended (a): it is "follows people
+        around", it spreads gloom as Mood's How it spreads describes, and walking to where someone stands (not following
+        him as he moves) keeps Bob from trailing a walker for the whole hour.
+      - The numbers (proposals). A burst lands when the thought it gives is given: Vent's, Snipe's, and Argue's to the
+        one colonist, Spread gloom's to each who sees the spell begin. The receiver's sting and Bob's relief are the
+        full amount times the bursts landed over the count, rounded to the nearest whole number (a half away from
+        zero), each receiver's by the bursts he received. A sting is at least 1 once a burst has landed, since "one
+        insult stings a little"; a relief that rounds to 0 gives no thought. The hours are the full hours, starting
+        again at each burst that lands. Mood's full amounts are kept: no reason has come up to change them.
+
+        | Behavior | Bursts | A burst | Beat between | Time limit, from the first burst | Receiver, at full | Bob's relief, at full |
+        |---|---|---|---|---|---|---|
+        | Vent | 6 | 1 game min of talking | 0.25 min | 10 min | "Got an earful", -2 for 6 h | +8 for 12 h |
+        | Snipe | 10 | 0.25 min, one remark | 0.25 min | 10 min (Mood's 2 min stretched, question 1) | "Sniped at", -4 for 12 h | none |
+        | Argue | 10 | 1 min of arguing | 0.25 min | 15 min | "Argued at", -4 for 12 h; -6 at Civility 6 or less | +3 for 6 h |
+        | Spread gloom | 6 | 5 min of moping | the walk to the next colonist | 1 h | each who sees it: "Sat near a raincloud", -2 for 6 h | none |
+
+        With every burst back to back (the other standing still), each with its pause, Vent takes 7.5 minutes of its
+        10, Snipe 5 of 10, Argue 12.5 of 15, and Spread gloom 30 of its 60 plus its walks: room to chase, and a listener who keeps
+        walking uses it up. With Snipe kept at Mood's 2 minutes (question 1, option b), it is 3 remarks: -1, -3, -4.
+
+        | Bursts landed | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+        |---|---|---|---|---|---|---|---|---|---|---|
+        | Vent, Rin's sting | -1 | -1 | -1 | -1 | -2 | -2 | | | | |
+        | Vent, Bob's relief | +1 | +3 | +4 | +5 | +7 | +8 | | | | |
+        | Snipe, Rin's sting | -1 | -1 | -1 | -2 | -2 | -2 | -3 | -3 | -4 | -4 |
+        | Argue, Rin's sting | -1 | -1 | -1 | -2 | -2 | -2 | -3 | -3 | -4 | -4 |
+        | Argue, Rin's sting at Civility 6 or less | -1 | -1 | -2 | -2 | -3 | -4 | -4 | -5 | -5 | -6 |
+        | Argue, Bob's relief | none | +1 | +1 | +1 | +2 | +2 | +2 | +2 | +3 | +3 |
+        | Spread gloom, each witness's sting (by the spells he saw) | -1 | -1 | -1 | -1 | -2 | -2 | | | | |
+
+        Chasing and giving up (proposals). Earshot stays 5 m: Bob picks someone within 5 m, and a burst is said beside
+        him, as on main. A burst the listener walks out of earshot of while Bob is saying it still lands ("he heard
+        some of it", Mood's addendum 2026-12-12 14), and Bob follows him for the next; with a burst of a minute or less
+        a walker gets 2 m off at most, so it comes up only when Rin is moved. Bob gives up on Rin only by the time
+        limit: Vent's, Snipe's, and Argue's limits are short enough (ten to fifteen seconds on screen) that trailing a
+        walker to the end of them reads as "could not keep up", not as stalking, and a second limit per chase would add
+        a rule the player cannot see. All of an episode's bursts go to one colonist for Vent, Snipe, and Argue
+        (question 4); Spread gloom's go to whoever sees each spell. Every receiver's thought is his own, sized by the
+        bursts he received.
+        Rules the builder adds, each following from one thought an episode: a burst's thought never lowers the one the
+        receiver holds about Bob (Rin still holding -4 from this morning's sniping is not cut to -1 by the first remark
+        of the afternoon; he keeps -4, its hours starting again); and reliefs from different listeners still add up,
+        the question stage 3 left open with the owner.
+      - The lines. The rule is a movie, not a novel, so the smallest thing that reads: no words over his head (a
+        remark of a quarter minute is a quarter of a second on screen) and no Log entry per burst. Each burst gives
+        the receiver's thought again, and the thought's line is chosen again at each repeat, never the one he was given
+        last (`ThoughtSystem::chooseLine`, `Thoughts::lastLines`), so Rin's one Log entry reads the last remark he
+        heard and a player who keeps the panel open sees it change with each burst. The lines are the receiver's, in
+        his own voice, reporting what Bob said: petty and human, about chores, food, and habits; nothing about
+        appearance, identity, or worth; no threats. The lines on main are kept among them. Proposed (the owner may
+        change any):
+        - Snipe, "Sniped at by {subject}" (annoyed): "{subject} says I hold a shovel like it owes me money."
+          "Apparently I chew loudly. Thanks, {subject}." "{subject} asked if I planned to finish that this year." "{subject}
+          says my knots are more of a suggestion." "{subject} timed my break. Out loud." "{subject} says I stack wood
+          like it's a dare." "{subject} pointed out I missed a spot. Several spots." "{subject} asked who taught me to
+          fold. Nobody, apparently." "{subject} sighed at my stew. A long sigh." "What did I ever do to {subject}?"
+        - Argue, "Argued at by {subject}" (annoyed): "{subject} says it was my turn for water. It was not." "We went
+          three rounds over who left the gate open." "{subject} has opinions about the woodpile. Many." "{subject}
+          brought up the berries again." "Apparently I always do this. I don't. Mostly." "I said one thing. {subject}
+          said eleven." "{subject} yelled at me. Rude."; furious: "Fine. I have words for {subject} too." "Oh, I'll
+          remember this, {subject}." "Next time I'm getting the last word, {subject}." "{subject} does not get to be
+          right about the woodpile."
+        - Vent, "Got an earful from {subject}" (weary): "{subject} told me all about the soup. All of it." "Heard a lot
+          about {subject}'s back." "{subject} has feelings about the rain. Loud ones." "I said \"mm\" eleven times.
+          {subject} kept going." "{subject} needed someone to tell about the latrine. I was someone." "Apparently the
+          whole week has been against {subject}." "{subject} sure had a lot to say." "I just nodded. A lot."
+        - Spread gloom, "Sat near a raincloud" (uneasy): "{subject} is a whole raincloud." "{subject} sighed at a
+          perfectly good sunset." "{subject} stood next to me and sighed. Then did it again." "Hard to whistle with
+          {subject} moping right there." "{subject} asked what the point of soup is. I had no answer."
+          "{subject} looked at my work like it was sad. It is, a bit." "{subject} drifted by like a slow, damp cloud."
+        Beside the line, the Log block and the mood breakdown name the bursts heard, "Sniped at by Bob x4", as the
+        bottled-up stack reads "Bottled up x3": one entry, its number visible. Whether a burst also shows in the world
+        is question 5.
+      - Engine. What exists on main: a creature followed by a `go` and arrival beside it (`besideCreature`), the
+        earshot end (`<ends on="target_left" beyond>`), `target_asleep` on a `go`, an episode ended when its creature
+        target dies or is unloaded, the act stamp and its toast once an episode (`markEpisodeAct`), `<ends hours>`
+        counted from the act, relief at the episode's end, the witnesses as those whose sight holds him, and a held
+        thought given again with the same type and subject updated in place: its mood effect replaced (a caller may
+        give its own, `CreateThoughtArgs::moodEffect`), its hours started again, its line chosen again, and no new Log
+        entry (`ThoughtSystem::create`, the repeat path). What does not exist: any way to run steps more than once.
+        The data rule (Queries and chains, Data rule) is a straight list of steps, each performed once, no loops, and
+        `<run>` starts another chain once, nested at most `ChainProgress::kMaxDepth` (4) deep, a chain that runs
+        itself a load error; so neither a `<repeat>` block nor a chain running itself is the form. The count belongs
+        on the episode, as its hours do, and the chain stays one burst. The pieces:
+        1. `<bursts count="N"/>` on `<lowMood>`: the effect chain is one burst, and the chain runner, reaching the end
+           of a low-mood chain whose episode has landed fewer than N, starts it again from its first step with the
+           same target, in the same update, so no decision comes between bursts (a critical need still takes him at
+           his next decision, as from any step). The episode ends when N have landed, at the end of that run, or by
+           its `<ends>` rows. Load checks: N at least 1; `<bursts>` with `<ends hours>` (the time limit) beside it; a
+           chain with a `<think to="target">` or `<think to="witnesses">`, which is what lands. Small: the loader,
+           `LowMoodEntry::bursts`, the restart where `runSteps` finishes a chain, loader rows.
+        2. The bursts landed, on the episode: `LowMoodEpisode::landed` (the total) and the count per receiver (a short
+           list of colonist and count, a spell of gloom adding one to each witness), counted where the runner gives a
+           `think` to the target or the witnesses. Small.
+        3. The thought that grows: in a bursts episode, the runner gives the receiver's thought with a share (his
+           landed over the count), and `ThoughtSystem::create` sizes the feeling it chooses by it (a new
+           `CreateThoughtArgs` field beside `moodEffect`), rounded as above, at least 1 for a sting; through the repeat
+           path, so the held thought is raised in place, one Log entry, its hours started again, never lowered below
+           what he holds; and the count heard kept on the thought for the Log's "x4", apart from a stack's count, which
+           multiplies its mood. Medium: the create path, the runner's `giveThought`, the Log block and the breakdown's
+           label, tests.
+        4. Relief by bursts: `endEpisode` gives the relief table's mood times the share landed, rounded, none at 0, its
+           hours whole; for a bursts behavior whatever ended it, or only a run that ran its course (question 2). Small.
+        5. The time limit: `<ends hours>` counted from the act, as on main; Vent, Snipe, and Argue gain it (their
+           ends on main are the chain alone). Data only.
+        6. Spread gloom's walk to a colonist without following him: `<go query follow="false">`, the walk ending
+           beside where the creature stood as it set off, where a `go` to a creature otherwise follows it. Small: the
+           loader, `goTarget` and the follow in `runChain`, one chains test. Only option (a) needs it.
+        7. The count on the panel's task line ("Venting to Rin, 2 of 6"), read from the episode beside its label.
+           Small.
+        8. The dev state view: `what=colonists` gives an episode's `bursts` (landed and count) and its receivers with
+           their counts. The dev verb `episode` takes nothing new: it starts the episode, which runs its bursts.
+           `lastRoll` is the roll's weights and is untouched. Small.
+        9. A burst shown in the world, only if the owner picks it (question 5): the marker over Bob's head flashing as
+           each burst begins, drawn by `EpisodeMarkers` from the episode's landed count. Small.
+        The act for the toast and the clock is the first burst's action (the first `<do>`), so the toast stays once an
+        episode and the limit counts from the first burst; the beat is a time-only action after the `think`, so the
+        last run's beat is spent before the episode ends. A listener asleep, dead, or unloaded mid-episode ends it at
+        the next step the runner takes, as on main, with what had landed (question 2 for Bob's relief); with one
+        listener an episode there is no switch.
+      - The four entries, proposed, with the numbers above (their `<lowMood>` heads, queries, weights, and affinity
+        rows unchanged from main):
+        ```xml
+        <!-- human/vent -->
+          <effect chain="vent"/>
+          <bursts count="6"/>
+          <ends after="task"/>
+          <ends hours="0.1667"/>                                   <!-- 10 min from the first burst -->
+          <relief amount="medium" thought="got_it_off_my_chest"/>
+        <chain id="vent">
+          <go to="target"><ends on="target_asleep"/></go>
+          <do action="vent"><ends on="target_left" beyond="5"/></do>
+          <think thought="got_an_earful" to="target"/>
+          <do action="pause"/>
+        </chain>
+        <action id="vent" label="Vent" seconds="1" hands="any" interruptable="true"/>
+        <action id="pause" label="Pause" seconds="0.25" hands="any" interruptable="true"/>
+
+        <!-- human/snipe: the same chain with snipe, sniped_at, no earshot end on a quarter-minute remark -->
+          <bursts count="10"/>
+          <ends after="task"/>
+          <ends hours="0.1667"/>                                   <!-- 10 min; 0.0333 with Mood's 2 -->
+        <action id="snipe" label="Snipe" seconds="0.25" hands="any" interruptable="true"/>
+
+        <!-- human/argue: the same chain with argue, argued_at -->
+          <bursts count="10"/>
+          <ends after="task"/>
+          <ends hours="0.25"/>                                     <!-- 15 min -->
+        <action id="argue" label="Argue" seconds="1" hands="any" interruptable="true"/>
+
+        <!-- human/spread_gloom -->
+          <effect chain="mope"/>
+          <bursts count="6"/>
+          <ends after="task"/>
+          <ends hours="1"/>
+          <relief amount="none"/>
+        <chain id="mope">
+          <go query="someone_to_mope_near" follow="false"/>
+          <think thought="gloomy_company" to="witnesses"/>
+          <do action="mope"/>
+        </chain>
+        <query id="someone_to_mope_near">                          <!-- the nearest awake colonist within 15 m -->
+          <from kind="colonist"/>
+          <exclude fact="distance" above="15"/>
+          <exclude fact="sleeping"/>
+          <weigh fact="distance" by="-1"/>
+        </query>
+        <action id="mope" label="Mope" seconds="5" hands="any" interruptable="true"/>
+        ```
+        Spread gloom keeps its requirement of two awake colonists within 5 m at the pick. The receivers' thoughts in
+        `assets/config/thoughts/mood.xml` gain the lines above; their feelings, amounts, and hours are unchanged, since
+        they are the full amounts.
+      - Tests and the scenario. In `LowMoodBehaviors.test.cpp`, the four flows change:
+        `VentWalksUpToAListenerWhoKeepsWorkingAndTalksAtHimTenMinutes` (one 10-minute act, "9.5 of his 10 minutes", and
+        no thought before the end) becomes six bursts beside a listener at work, Rin's one thought growing -1 to -2
+        with one Log entry and changing lines, Bob's +8 at the sixth; `VentFollowsAListenerAndEndsWhenHeWalksOutOfEarshot`
+        (out of earshot ends the episode) becomes a burst landing as the listener walks off, Bob following him for the
+        next, and the time limit ending a chase with the relief for what landed; its dead-listener and leaving-colony
+        cases follow question 2; `SnipeIsAPettyRemarkAndAGoneTargetEndsItUnsaid` ("over at 2 minutes", Rin at -4 from
+        the one remark) becomes ten remarks, Rin at -4 at the tenth, its gone and asleep cases unchanged (nothing
+        landed, nothing given); `ArgueRunsFifteenMinutesAndTwoArguingAtEachOtherBothFinish` ("over at 15 minutes",
+        "said my piece" +3 from a cut argument) becomes ten bursts with relief by count, two arguing at each other each
+        finishing his own ten; `SpreadGloomMopesAnHourAndGloomsThoseWhoSeeHimStart` ("given as he starts, not again")
+        becomes six spells, Bob walking to the nearest awake colonist, each witness's thought sized by the spells he
+        saw. `TheRollWeighsTheSocialBehaviorsByBaseRampAndTheirRows` is unchanged. New: relief by count (three of six
+        vented, +4); a sting rounded and at least 1; a held thought never lowered; the loader rows for `<bursts>`; a
+        chain started again at its end (`ChainsTest`); `follow="false"`. Scenario 32's steps 52 to 63 change with
+        them: step 56 reads "Within 10 game minutes Bob has vented six times, pausing between; Rin's Log has one 'Got an
+        earful from Bob x6. Weary. -2 mood, 6 hours', its line changing as each burst lands; Bob's panel reads 'Venting
+        to Rin, 6 of 6' and then his 'Got it off my chest. Relieved. +8 mood, 12 hours'"; step 57 ten remarks and Rin
+        at -4 with x10; step 58 ten bursts, Clementine's sting by the bursts she heard; step 60 Bob walking from Rin to
+        Clementine between spells, each with "Sat near a raincloud" sized by the spells they saw; a new step releasing
+        Rin mid-vent and walking him away, Bob following and the episode ending at 10 minutes with the relief for what
+        landed.
+      - The same form elsewhere, a note and no redesign: Scatter stockpile could be several armfuls flung, each a
+        burst, its witnesses' thought growing; Fist fight, held, reads naturally as blows, each a burst. Binge eat and
+        Hoard do not need it: eating runs to full and a withdrawal fills his pack in one action.
+      - Mood's edits, proposed text for the owner's edit of [Mood](../design/game-systems/colonists/mood.md), not
+        applied here:
+        - Social, after "Vent and Argue are one-sided" paragraph, a new paragraph: "Vent, Snipe, Argue, and Spread gloom
+          come in short bursts: a few remarks, a minute of venting, a spell of moping, with time to follow the other
+          colonist between them. A behavior's bursts are a count, and it ends when he has delivered them all, or when
+          its time runs out because he could not keep up. Vent, Snipe, and Argue go to one colonist for the whole
+          episode; Spread gloom walks to whoever is nearest for each spell."
+        - The Social table's cells, Duration and Ends (the Relief cells gain "by bursts delivered"):
+          | Behavior | Duration | Ends | Relief |
+          |---|---|---|---|
+          | Vent to someone | 6 bursts, within 10 min | every burst delivered, or the 10 min are up | medium by bursts delivered; a small drain on the listener |
+          | Snipe / insult | 10 remarks, within 10 min | every remark made, or the 10 min are up | none |
+          | Argue | 10 bursts, within 15 min | every burst delivered, or the 15 min are up | small by bursts delivered |
+          | Spread gloom | 6 spells of moping, within 1 h | every spell done, or the hour is up | none |
+        - Ending and relief, after its second paragraph: "A behavior in bursts gives its relief by the bursts delivered:
+          all of them, the whole relief; half of them, half; none, nothing. Its time counts from the first burst."
+          (With question 2 (b), add: "An interrupted one gives none, however many were delivered.")
+        - How it spreads, a second paragraph: "A behavior in bursts gives each colonist on the receiving end one thought
+          an episode, which grows with each burst he hears or sees, from a small sting at the first to its full size at
+          the last; his Log shows it once, with how many."
+        - Addendum, under Kevin, 2026-12-12: "On the social behaviors: \"I would imagine that vent or these are short
+          bursts. so like 10 insults in row, which gives the colonist time to travel/chase in between them. not one long
+          event.\" All four work this way, Spread gloom as \"he mopes in bursts and follows people around\". A behavior
+          is sized by a count of bursts and ends when all are delivered or its time runs out; the colonist on the
+          receiving end gets one thought an episode that grows with the bursts that landed, one Log entry; relief is by
+          bursts delivered." The orchestrator's rulings 4 and 14 of 2026-12-12 change with it: out of earshot ends a
+          burst, not the episode, and Bob follows for the next.
+      - The split into changes:
+        1. The engine, on test library entries, no shipped behavior changes: pieces 1 to 4 and 6 to 8, with their
+           tests. Nothing the player sees changes.
+        2. The four entries in bursts, their lines, the tests above, scenario 32's steps, and Mood's edits by the owner:
+           the player sees the bursts. Piece 9 with it if the owner picks it.
+      - Questions for the owner, in game terms:
+        1. Snipe's time. A game minute passes in about a second at normal speed, so Snipe's 2 minutes is two seconds
+           on screen. Example: Bob snipes at Rin, who is chopping wood. (a) Stretch Snipe to 10 game minutes: ten quick
+           remarks, a pause between each, and time to follow Rin if he walks off. (b) Keep 2 minutes: three remarks,
+           back to back, and if Rin walks off he gets away. Recommended (a): it is "10 insults in a row".
+        2. When he is stopped partway. Example: Bob has argued 5 of his 10 at Rin when he gets so hungry he has to go
+           and eat (or Rin dies). (a) Bob gets half his relief, for the five he got out. (b) Bob gets none: only an
+           argument that runs to all ten, or to its time, pays. Rin keeps the sting for the five he heard either way.
+           Recommended (a): it is "half the bursts, half the relief".
+        3. Who Bob mopes at. Example: Bob is gloomy in a camp of four. (a) He walks over to whoever is nearest and mopes
+           there, then to whoever is nearest next, so the gloom spreads round the camp. (b) He picks one, Rin, and
+           shadows him for the hour. (c) He stays put and mopes in spells, and whoever wanders near gets it.
+           Recommended (a).
+        4. One colonist or several. Example: Bob is venting at Rin, Rin walks off and Bob cannot catch him, and Tom is
+           standing 3 m away. (a) Bob keeps after Rin to the end of his 10 minutes and leaves Tom alone. (b) Bob turns
+           on Tom for the rest, each getting his own thought for what he heard. Recommended (a): the toast and the panel
+           name one colonist, and "Venting to Rin" stays true.
+        5. What shows a burst in the world. Example: Bob snipes ten times at Rin, who is standing at his work.
+           (a) Nothing new: Bob stands, pauses, stands, follows Rin when he moves; the panel reads "Sniping at Rin, 4 of
+           10", and Rin's Log entry changes its line with each remark. (b) The same, and the orange marker over Bob's
+           head flashes with each remark. Recommended (b): with Rin standing still, (a) shows no difference from one
+           long act.
+        6. The numbers in the tables above: the bursts, their lengths, the pauses, and the stings and reliefs at each
+           count. Approve them, or name the ones to change.
 
 ### Phase 7
 
