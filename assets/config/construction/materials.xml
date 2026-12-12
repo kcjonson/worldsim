@@ -162,9 +162,9 @@
     at most the thickest wall preset, ascending.
 
     A type's sillMeters and headMeters are where it starts and ends up its wall, in metres
-    above the ground: a door's sill is the ground. The sill is 0 or more and under the head,
-    and the head is at most wallHeightMeters (constraints.xml). The wall is notched to the
-    opening's own thickness from the sill up.
+    above the ground: a door's sill is the ground. Every type states both, a door its 0 too.
+    The sill is 0 or more and under the head, and the head is at most wallHeightMeters
+    (constraints.xml). The wall is notched to the opening's own thickness from the sill up.
   -->
   <Opening defaultThickness="Regular">
 

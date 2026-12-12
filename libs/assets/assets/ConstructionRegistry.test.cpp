@@ -1282,9 +1282,9 @@ TEST_F(ConstructionRegistryTest, WallHeightUnderAHeadIsRefused) {
 		 std::ifstream shipped(folder / "materials.xml");
 		 std::string   xml((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
 		 if (!before.empty()) {
-			 const std::size_t at = xml.find(before);
-			 ASSERT_NE(at, std::string::npos) << before;
-			 xml.replace(at, before.size(), after);
+			 const std::size_t found = xml.find(before);
+			 ASSERT_NE(found, std::string::npos) << before;
+			 xml.replace(found, before.size(), after);
 		 }
 		 ConstructionRegistry::Get().clear();
 		 ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials(writeTempFile(xml, ".xml"))) << key;
@@ -1300,7 +1300,11 @@ TEST_F(ConstructionRegistryTest, WallHeightUnderAHeadIsRefused) {
 	refused("1.9", "", "", "'Window' headMeters must be at most wallHeightMeters");
 	refused("2.5", "<sillMeters>0.9</sillMeters>", "<sillMeters>-0.1</sillMeters>", "'Window' sillMeters must be 0 or more");
 	refused("2.5", "<sillMeters>0.9</sillMeters>", "<sillMeters>2.0</sillMeters>", "'Window' headMeters must be above its sillMeters");
-	refused("2.5", "<sillMeters>0</sillMeters>\n      <headMeters>2.0</headMeters>", "", "'Door' headMeters must be above its sillMeters");
+	refused("2.5", "<headMeters>2.0</headMeters>", "<headMeters>0</headMeters>", "'Door' headMeters must be above its sillMeters");
+	// A type that leaves one out is refused, a door's sill of 0 included: a window with no sill would stand on the ground.
+	refused("2.5", "<sillMeters>0.9</sillMeters>", "", "'Window' has no sillMeters");
+	refused("2.5", "<sillMeters>0</sillMeters>", "", "'Door' has no sillMeters");
+	refused("2.5", "<sillMeters>0</sillMeters>\n      <headMeters>2.0</headMeters>", "<sillMeters>0</sillMeters>", "'Door' has no headMeters");
 
 	// A wall exactly as tall as the heads takes them.
 	ConstructionRegistry::Get().clear();

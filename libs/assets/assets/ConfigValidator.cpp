@@ -384,14 +384,24 @@ bool ConfigValidator::validateConstruction() {
                      "Set <workUnits> to a positive value");
             valid = false;
         }
-        if (type.sillMeters < 0.0F) {
+        if (!type.statesSill) {
+            addError("ConstructionOpenings",
+                     "Opening type '" + type.name + "' has no sillMeters",
+                     "Add <sillMeters>, the height the opening starts at (a door's is 0)");
+            valid = false;
+        } else if (type.sillMeters < 0.0F) {
             addError("ConstructionOpenings",
                      "Opening type '" + type.name + "' sillMeters must be 0 or more, got " +
                          std::to_string(type.sillMeters) + " m",
                      "Set <sillMeters> to the height the opening starts at (a door's is 0)");
             valid = false;
         }
-        if (!(type.headMeters > type.sillMeters)) {
+        if (!type.statesHead) {
+            addError("ConstructionOpenings",
+                     "Opening type '" + type.name + "' has no headMeters",
+                     "Add <headMeters>, the height the opening ends at (suggested: 2.0)");
+            valid = false;
+        } else if (!(type.headMeters > type.sillMeters)) {
             addError("ConstructionOpenings",
                      "Opening type '" + type.name + "' headMeters must be above its sillMeters (" +
                          std::to_string(type.sillMeters) + " m), got " + std::to_string(type.headMeters) + " m",

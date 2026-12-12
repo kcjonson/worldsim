@@ -158,9 +158,12 @@ namespace assets {
 		/// Fixed work units to build the opening (constant per type, drives build time).
 		float workUnits = 0.0F;
 		/// Where the opening starts and ends up its wall, in metres above the ground: a door's sill is the ground.
-		/// The sill is 0 or more and under the head; the head is at most wallHeightMeters.
+		/// The sill is 0 or more and under the head; the head is at most wallHeightMeters. Every type states both,
+		/// a door its sill of 0 too: one left out is refused, not read as the ground.
 		float sillMeters = 0.0F;
 		float headMeters = 0.0F;
+		bool  statesSill = false;
+		bool  statesHead = false;
 		/// Pre-quantized: round(meters * 1000). Integer mm.
 		int64_t sillMm = 0;
 		int64_t headMm = 0;
