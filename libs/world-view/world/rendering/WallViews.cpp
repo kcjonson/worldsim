@@ -151,7 +151,7 @@ namespace worldview {
 			graph.handles.clear(); // nothing replaces the old view's meshes, so they go now
 		}
 
-		const float reach = input.config.outlineHalfWidthMeters();
+		const float reach = wallStrokeReachMeters(input.config, build.pixelsPerMeter);
 		float		minX = std::numeric_limits<float>::max();
 		float		minY = std::numeric_limits<float>::max();
 		float		maxX = std::numeric_limits<float>::lowest();
