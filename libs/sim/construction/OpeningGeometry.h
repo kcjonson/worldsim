@@ -22,12 +22,18 @@
 
 namespace assets {
 	struct OpeningTypeDef;
+	struct OpeningThickness;
 }
 
 namespace construction {
 
 	/// Half the segment's thickness preset in mm, or 0 when the preset is unknown.
 	[[nodiscard]] std::int64_t halfThicknessMm(const WallSegment& wall);
+
+	/// Whether a door or window of `thickness` may sit in `wall`: it is no thicker than the wall's
+	/// preset. The validator's rule and the one the door and window tools offer presets by. A wall
+	/// whose preset is unknown has no band, so nothing is thicker than it.
+	[[nodiscard]] bool openingFitsWall(const assets::OpeningThickness& thickness, const WallSegment& wall);
 
 	/// Where along a wall segment an opening of one width may have its centre: every
 	/// part of it at least the margin clear of each end of the segment's drawn band,

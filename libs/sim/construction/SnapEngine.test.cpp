@@ -1508,8 +1508,8 @@ TEST_F(WallRoomDrawing, APartitionAcrossARotatedRoomMakesTwoRoomsAndLeavesItsOpe
 		for (const auto& [edge, type, t] : {std::tuple{std::size_t{0}, "Door", 0.25F}, std::tuple{std::size_t{2}, "Window", 0.75F}}) {
 			const SegmentId wall = wallAlong(middleOf(edge));
 			ASSERT_NE(wall, kInvalidSegment) << name;
-			const OpeningId id = built.world.addOpening(wall, t, type, "Wood");
-			ASSERT_TRUE(ConstructionValidator(ConstructionRegistry::Get().constraints(), built.world).validateOpening(wall, t, type, "Wood", id).ok())
+			const OpeningId id = built.world.addOpening(wall, t, type, "Wood", "Regular");
+			ASSERT_TRUE(ConstructionValidator(ConstructionRegistry::Get().constraints(), built.world).validateOpening(wall, t, type, "Wood", "Regular", id).ok())
 				<< name << ": " << type;
 			openings.push_back({id, where(built.world, id)});
 		}
@@ -1530,7 +1530,7 @@ TEST_F(WallRoomDrawing, APartitionAcrossARotatedRoomMakesTwoRoomsAndLeavesItsOpe
 			const Opening* opening = built.world.getOpening(placed.id);
 			ASSERT_NE(opening, nullptr) << name;
 			EXPECT_LT(dist(where(built.world, placed.id), placed.at), 0.001F) << name << ": opening " << placed.id << " moved";
-			EXPECT_TRUE(validator.validateOpening(opening->segment, opening->t, opening->type, opening->material, opening->id).ok()) << name;
+			EXPECT_TRUE(validator.validateOpening(opening->segment, opening->t, opening->type, opening->material, opening->thicknessPreset, opening->id).ok()) << name;
 		}
 
 		std::vector<SegmentId> walls;
@@ -1816,7 +1816,7 @@ class OpeningSnapAtCorners : public ::testing::Test {
 			const OpeningSnap snap = engine.snapOpening({x0 + along, y - 0.1F}, 0.9F);
 			ASSERT_TRUE(snap.valid) << label << " at " << along;
 			ASSERT_EQ(snap.segment, segment) << label << " at " << along;
-			EXPECT_TRUE(validator.validateOpening(segment, snap.t, "Door", "Wood").ok()) << label << " at " << along;
+			EXPECT_TRUE(validator.validateOpening(segment, snap.t, "Door", "Wood", "Regular").ok()) << label << " at " << along;
 			const double centre = static_cast<double>(snap.t) * static_cast<double>(length);
 			EXPECT_GE(centre - half - trimV0, margin - 1e-4) << label << " at " << along;
 			EXPECT_GE(static_cast<double>(length) - centre - half - trimV1, margin - 1e-4) << label << " at " << along;
@@ -1826,7 +1826,7 @@ class OpeningSnapAtCorners : public ::testing::Test {
 		ASSERT_TRUE(nearest.valid) << label;
 		EXPECT_NEAR(static_cast<double>(nearest.t) * static_cast<double>(length) - half - trimV0, margin, 2e-3) << label;
 		const float closer = nearest.t - 0.002F / length;
-		EXPECT_EQ(validator.validateOpening(segment, closer, "Door", "Wood").code, ValidationCode::OpeningMarginTooSmall) << label;
+		EXPECT_EQ(validator.validateOpening(segment, closer, "Door", "Wood", "Regular").code, ValidationCode::OpeningMarginTooSmall) << label;
 	}
 
 	static FoundationId host(ConstructionWorld& world) {

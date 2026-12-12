@@ -477,10 +477,10 @@ namespace {
 		pixelsPerMeter = 16.0F;
 		const SegmentId light = wall({0, 0}, {4000, 0}, "Light");
 		wall({4000, 0}, {6000, 0}, "Heavy");
-		const construction::OpeningId door = world.addOpening(light, 0.25F, "Door", "Wood");
+		const construction::OpeningId door = world.addOpening(light, 0.25F, "Door", "Wood", "Regular");
 		ASSERT_NE(door, construction::kInvalidOpening);
 		ASSERT_TRUE(world.setOpeningState(door, FoundationState::Built));
-		ASSERT_NE(world.addOpening(light, 0.75F, "Window", "Wood"), construction::kInvalidOpening);
+		ASSERT_NE(world.addOpening(light, 0.75F, "Window", "Wood", "Regular"), construction::kInvalidOpening);
 		const worldview::WallView wallView = view();
 		ASSERT_TRUE(wallView.error.empty()) << wallView.error;
 
@@ -681,7 +681,7 @@ namespace {
 		wall({4000, 0}, {4000, 3000}, "Light");
 		wall({4000, 3000}, {0, 3000}, "Light");
 		wall({0, 3000}, {0, 0}, "Light");
-		const construction::OpeningId door = world.addOpening(north, 0.5F, "Door", "Wood");
+		const construction::OpeningId door = world.addOpening(north, 0.5F, "Door", "Wood", "Regular");
 		ASSERT_NE(door, construction::kInvalidOpening);
 		ASSERT_TRUE(world.setOpeningState(door, FoundationState::Built));
 		const worldview::WallView room = view();
@@ -863,7 +863,7 @@ namespace {
 	// the whole cap as drawn; the cap under it stays whole. Everything else a built wall draws is opaque.
 	TEST_F(WallViewTest, UnbuiltOpeningOnBuiltWall) {
 		const SegmentId segment = wall({0, 0}, {4000, 0});
-		ASSERT_NE(world.addOpening(segment, 0.5F, "Door", "Wood"), construction::kInvalidOpening);
+		ASSERT_NE(world.addOpening(segment, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 		const worldview::WallView wallView = view();
 		ASSERT_TRUE(wallView.error.empty()) << wallView.error;
 		Box ghost;

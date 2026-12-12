@@ -793,7 +793,7 @@ namespace {
 			EXPECT_TRUE(seg.ok());
 			hostFoundation = host.id;
 			hostSegment = seg.id;
-			return topology.addOpening(seg.id, 0.5F, "door", "wood");
+			return topology.addOpening(seg.id, 0.5F, "door", "wood", "Regular");
 		}
 
 		EntityID createOpeningBlueprint(uint64_t openingId, glm::vec2 pos = {1.0F, 1.0F}) {

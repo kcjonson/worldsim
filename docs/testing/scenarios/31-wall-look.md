@@ -1,12 +1,12 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 24 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20, 22, and 23); steps 1, 3, 4, 6, 7, 19, 20, 22, and 23 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 24 to 30 and 32 to 39 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 24 to 30, 32 to 37, and 40 to 42 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; the same day, on the build where a far wall is a line and a far floor's edge is its own colour: steps 1 to 4, 6, 13, 14, step 19's zoom 1.5, 20 to 22, and 30 to 33 in a fresh game by dev verbs, step 13's edit made in the source file and restaged, the look read from screenshots at zooms 0.25, 1, 1.5, 2, and 3; and steps 1, 3, 4, 6, 20 to 22, 30, and 31 once more in a fresh game, on the build where two lines alone at a corner are one mitred stroke, the look read from screenshots at zooms 0.25, 1, 2, and 3
+**Last verified:** 2026-12-11: steps 1 to 24 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20, 22, and 23); steps 1, 3, 4, 6, 7, 19, 20, 22, and 23 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 24 to 30 and 32 to 39 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 24 to 30, 32 to 37, and 40 to 42 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; the same day, on the build where a far wall is a line and a far floor's edge is its own colour: steps 1 to 4, 6, 13, 14, step 19's zoom 1.5, 20 to 22, and 30 to 33 in a fresh game by dev verbs, step 13's edit made in the source file and restaged, the look read from screenshots at zooms 0.25, 1, 1.5, 2, and 3; and steps 1, 3, 4, 6, 20 to 22, 30, and 31 once more in a fresh game, on the build where two lines alone at a corner are one mitred stroke, the look read from screenshots at zooms 0.25, 1, 2, and 3; steps 43 to 75 in a fresh game after steps 1 and 32, the strip's cards read from `/api/ui/tree`, the placements from `what=construction`, the refusal from `what=drawing` and a screenshot, with `/api/ui/lint` at 0 in the door and window tools
 
 Built walls stand as short prisms: a cap inset along each wall's sides and square at a free end,
 toned faces on the sides that face the viewer, mitres at corners and joins with no seam, a highlight
 along the lit cap edges, an outline, and doors and windows across the cap, every line of it smooth at any angle at every zoom. A wall is drawn from a view built for the camera's zoom: far out it is a line in its own colour, a pixel wide at the least, and a floor's edge the same, with none of the near-black outline of the default zoom. Walls still being built stay flat. The look can be tuned while
-the game runs. An item taller than a wall is refused inside a room and stands outdoors. A built foundation is a floor in its own colour, laid in boards along its longest edge, with a step's thin face below its south edges; an unbuilt one is the wireframe of that slab over its faint fill. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
+the game runs. A door or window has its own thickness, picked in its tool from Thin, Regular, and Thick and kept through a split of its wall; one thicker than its wall is refused. An item taller than a wall is refused inside a room and stands outdoors. A built foundation is a floor in its own colour, laid in boards along its longest edge, with a step's thin face below its south edges; an unbuilt one is the wireframe of that slab over its faint fill. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
 
 ---
 
@@ -114,4 +114,45 @@ stand over parts of it.
 40. Set the Wood `<Foundation>` palette colour to `#3060C0FF` in the source `materials.xml` and restage.
 41. `view-config`: `"patternsChanged":["Wood floor palette"]`; the floors turn blue, the walls do not.
 42. Restore the colour, restage, `view-config`: the floors are brown again.
-43. `control?action=exit`.
+43. `walls?pts=23.5,0.5;23.5,5.5&material=Wood&thickness=Standard&host=<id of step 32's foundation>&built=1&close=0`:
+    a Standard wall stands north to south on the second floor.
+44. `camera&x=23.5&y=3&zoom=8`: the wall runs down the middle of the frame.
+45. Build > Door: where the wall tool's thickness cards sit, the strip shows Thin 0.05 m, Regular 0.08 m,
+    and Thick 0.12 m, Regular picked.
+46. Click the Thin card: it is the picked one.
+47. Click the wall at `23.5,1.5`: "Opening placed"; in `what=construction` that door's `thicknessPreset`
+    is `Thin` and its `thicknessMeters` 0.05.
+48. Build > Window: Thin is still picked.
+49. Click the Thick card: it is the picked one.
+50. Click the wall at `23.5,4.5`: that window's `thicknessPreset` is `Thick` and its `thicknessMeters` 0.12.
+51. Same view: the door and the window each draw across the wall's whole cap.
+52. `walls?pts=23.5,3;24.7,3&material=Wood&thickness=Standard&host=<the same>&built=1&close=0`: the wall
+    splits at `23.5,3`; the door and the window are each on a new `wall` id, `Thin` and `Thick` as placed.
+53. `opening?type=Window&pt=15,3&built=1` (no `thickness`): its `thicknessPreset` is `Regular`.
+54. `opening?type=Window&pt=21,2&thickness=Huge`: a 400, "opening: unknown thickness 'Huge'".
+
+No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by an edit to
+`materials.xml`, and steps 72 to 74 put the file back.
+
+55. Set the Thick `<Thickness>` to `0.18` in the source `assets/config/construction/materials.xml` and
+    restage (build the `world-sim` target): the copy beside the exe reads `0.18`.
+56. `control?action=reload`: a new game loads, which reads the presets; `what=scene` names `game` again.
+57. `reveal?on=1`: the whole map shows.
+58. The Preconditions' foundation call: the floor is there again, its id 1.
+59. `walls?pts=15,2;21,2&material=Wood&thickness=Standard&host=1&built=1&close=0`: a Standard wall.
+60. `walls?pts=15,4;21,4&material=Wood&thickness=Light&host=1&built=1&close=0`: a Light wall south of it.
+61. `camera&x=18&y=3&zoom=8`: both walls cross the frame.
+62. Build > Door: the strip shows Thin 0.05 m, Regular 0.08 m, and Thick 0.18 m.
+63. Pointer on the Light wall at `18,4`: the Thick card is faded.
+64. Pointer on the Standard wall at `18,2`: the Thick card is not faded.
+65. Pointer on the Light wall at `18,4`: the Thick card is faded again.
+66. Pointer onto the strip: there the Thick card is not faded.
+67. Click the Thick card: it is the picked one.
+68. Pointer on the Light wall at `18,4`: the preview is red and the strip reads "thicker than the wall".
+69. Click there: nothing is placed, and a toast reads "Invalid opening", "thicker than the wall".
+70. Click the Standard wall at `18,2`: a door is placed, its `thicknessPreset` `Thick`.
+71. `opening?type=Door&pt=16,4&thickness=Thick`: a 400, "opening: thicker than the wall".
+72. `git restore assets/config/construction/materials.xml` and restage: the copy beside the exe reads `0.12`.
+73. `control?action=reload`: a new game loads.
+74. Build > Door: the strip shows Thick 0.12 m.
+75. `control?action=exit`.
