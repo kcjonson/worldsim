@@ -1212,8 +1212,14 @@ the two creatures' radii apart, since two creatures push each other apart and ne
 other's own spot. The distance is a straight line, so he may arrive beside a creature with a thin wall
 between them.
 
+`<go to="target" follow="false"/>` does not follow: the walk is to where the creature stands as the walk
+sets off, and arrives beside that spot whatever the creature does meanwhile (a burst that heads back
+toward someone who has wandered off). `follow` is `true` when left out; any value other than `true` or
+`false` is a load error.
+
 A low-mood episode whose drawn target is a creature that has died or been unloaded is over unfinished, at the runner's next tick, whatever step it is on: no further step runs, so no thought is
-given to nobody, and it gives no relief.
+given to nobody, and it gives no relief, but for a behavior in bursts, which gives its relief for the
+bursts that landed ([Bursts](#bursts)).
 
 ### Re-checked on arrival
 
@@ -2414,7 +2420,8 @@ A run that ends by `hours` or `when` ran its course: it gives its relief, as a c
 does, and his task leaves the chain at that decision. When an action that cannot be interrupted is
 running, the episode is over at once (its relief given), the action runs to its end, and no further step
 of the chain starts. Only an interruption gives no relief: a higher rung taking him, the chain failing,
-leaving the colony, or the start limit below.
+leaving the colony, or the start limit below. A behavior in bursts gives relief for the bursts that
+landed however it ends ([Bursts](#bursts)).
 
 The `low_mood` rung sits directly below critical needs and above the player's orders, because the
 player cannot draft, direct, or order a colonist during an episode. A critical need still interrupts a
@@ -2428,6 +2435,53 @@ A low-mood behavior may have a chain whose only step gives a thought, the log-on
 episode is announced and logged, and nothing in the world changes. A chain of `<think>` steps alone is given
 at the roll and the episode is over there, run its course: no option is offered, so his task, his sleep, and
 the player's control of him stay as they were, and its cooldown begins. Leaving the colony is a chain ending in `<leave_colony/>`.
+
+### Bursts
+
+A behavior that takes its mood out on someone over and over, rather than once, says so with
+`<bursts count="6"/>` in its `<lowMood>`: its `<effect>` chain is one burst, and the runner runs it
+again from its first step, in the one task, while fewer than `count` bursts have landed; the episode is
+over once `count` have, or at one of its `<ends>`. A burst lands when its run gives its thought to another: a `<think to="target">` given, or a
+`<think to="witnesses">` given to at least one colonist, in the effect chain or a chain it runs, never
+under a fetch. One run lands once, however many it reaches. At most one `<bursts>` row, `count` a whole
+number from 1, and the `<lowMood>` has an `<ends hours>` row beside it, since only its hours end a run
+of bursts that never land; each is a load error without, as is an effect chain that gives no such
+thought.
+
+```xml
+<lowMood rampStart="40" rampFull="30" base="6" cooldownHours="4" announce="vented" toast="none" tendency="Vents" card="Venting">
+  <target query="who_to_vent_at"/>
+  <effect chain="vent_at"/>
+  <bursts count="6"/>
+  <ends hours="1"/>
+  <relief amount="medium" thought="got_it_off_my_chest"/>
+</lowMood>
+
+<chain id="vent_at">
+  <go to="target" follow="false"/>
+  <do action="vent"/>
+  <think thought="vented_at" to="target"/>
+</chain>
+```
+
+The thought a burst gives grows with the bursts its receiver has had. Each is given at the share
+`heard / count` of its type's whole mood, rounded half away from zero and at least 1 either way: a -6
+thought over six bursts is -1, -2, up to -6. It is given through the repeat path, so it stays one held
+thought and one Log entry, raised in place, its hours started again and its line drawn again (never the
+last one it read); the Log reads the bursts behind it ("Vented at by Bob x4"). A smaller share never
+lowers it: a receiver who holds more from an earlier episode keeps what he holds. A burst's thought is
+no stack, so a stacking type counts the bursts, not its stack.
+
+The episode keeps the bursts landed and, for each colonist given a burst's thought, how many he has
+had. Its relief is given for the bursts that landed, however it ended: the relief table's mood times
+`landed / count`, rounded as a burst's share is, with the table's hours, and none at all (no thought,
+and no end of the stack it ends) when that rounds to 0. Three of six landed before the listener died
+gives half. A behavior without `<bursts>` keeps the finished-run rule above.
+
+The info panel's task line reads the label alone before the first burst lands, then the bursts landed of
+the count beside it ("Venting to Rin, 2 of 6"); the card keeps its `card` text. The marker over his
+head flashes, drawn larger, for a quarter of a game minute as each burst begins (its run's first action),
+so a burst reads as it starts. `what=colonists` reads them as the episode's `bursts` and `receivers`.
 
 ### The target need not be the source
 
@@ -2530,7 +2584,8 @@ The roll and its weights, the episode, relief, and affinity:
   hours) or a walk that neither arrives nor fails, past it the episode is over, with no relief. A walk that
   finds no way ends it at the decision its failure asks for, with no relief.
 - An episode whose chain runs to its last step, or that reaches one of its own `<ends>`, gives its relief: a timed thought of the `<relief thought>`
-  type, sized by the relief table, and it ends every held thought of the type `<Episodes>` names. A
+  type, sized by the relief table, and it ends every held thought of the type `<Episodes>` names. One in
+  bursts gives the table's mood times the bursts landed over its count, however it ends ([Bursts](#bursts)). A
   `<relief wanted>` thought goes, about him, to each colonist whose claim for a need on the target his chain took
   (Eat the last of something's "{subject} ate the last of it"), once he has eaten any of what his chain took, relief or
   not: an episode cut short after a bite tells them, one that ate nothing tells no one. `wanted` is a load error
@@ -3277,6 +3332,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-12: `card` on `<lowMood>`, required, the roster card's short text; the end event `target_asleep`, asked on a `go` as it begins too; an episode whose drawn creature has died or been unloaded is over unfinished at the runner's next tick (the orchestrator's rulings on PR 648's review).
 - 2026-12-12: The take amounts `full` and `pack`, sized where a low-mood behavior draws its target; the term `pack_room`; `<drop to="ground"/>`; `target_asleep` a load error on any step but a `go` (the builder's, for Binge eat, Eat the last of something, Hoard, and Scatter stockpile).
 - 2026-12-12: `full` and `pack` sized again at the take, an empty take ending before the act; `every` on a `pack` take; `<relief wanted>`; an episode's undropped goods set down where he stands as it ends, and never counted as his food meanwhile; `every` passes over an item gone by its turn; the wanted thought follows his eating, relief or not (the orchestrator's rulings on PR 651's review).
+- 2026-12-12: `<bursts count>`, the burst's thought grown through the repeat path and never lowered, and relief by the bursts landed however the episode ended (the owner's design); `follow="false"` on any `go`, one landing a run, a stacking type's repeat in bursts adding no stack, the least of 1 for a lift as for a sting, a run that lands nothing within one update ending the chain, and the marker's flash from when each burst begins (the builder's, following from it).
 
 Choices made in writing this document, not put to the owner:
 

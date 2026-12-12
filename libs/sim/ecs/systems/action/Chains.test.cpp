@@ -86,6 +86,7 @@ namespace ecs::test {
   <chain id="drink_and_rinse"><go query="water"/><do action="sip"/><do action="rinse"/></chain>
   <chain id="snack_then_settle"><do action="snack"/><need id="digestion" change="-10"/></chain>
   <chain id="dawdle"><go to="target"/><do action="dawdle"/></chain>
+  <chain id="dawdle_where_it_stood"><go to="target" follow="false"/><do action="dawdle"/></chain>
   <chain id="dawdle_watching"><go to="target"/><do action="dawdle"><ends on="target_gone"/><ends on="target_left"/></do><need id="hygiene" change="-7"/></chain>
   <chain id="dawdle_in_earshot"><go to="target"/><do action="dawdle"><ends on="target_left" beyond="5"/></do><need id="hygiene" change="-7"/></chain>
   <action id="nibble" label="Nibble" seconds="30" interruptable="true"><consume capability="edible" count="1"/><restore need="hunger" from="nutrition" scale="100"/></action>
@@ -3303,6 +3304,19 @@ namespace ecs::test {
 		world->getComponent<Position>(friendly)->value = {10.0F, 6.0F};
 		world->update(kTick);
 		EXPECT_EQ(task(colonist).targetPosition, glm::vec2(10.0F, 6.0F)) << "it walks on toward where the creature now stands";
+
+		// A walk that does not follow goes to where the creature stood as it set off, and ends there.
+		const EntityID walker = world->createEntity();
+		world->addComponent<Position>(walker, Position{{6.0F, 0.0F}});
+		ChainTarget stood = entityTarget(walker, {4.0F, 0.0F});
+		stood.kind = ChainTarget::Kind::Mover;
+		ASSERT_TRUE(startChainAt(colonist, "dawdle_where_it_stood", 0, stood));
+		world->update(kTick);
+		world->getComponent<Position>(walker)->value = {6.0F, 12.0F};
+		world->update(kTick);
+		EXPECT_EQ(task(colonist).targetPosition, glm::vec2(6.0F, 0.0F)) << "where it stood at set-off, not where the chain drew it";
+		ASSERT_TRUE(runUntil([&] { return startedCount("test/dawdle") > 0; }));
+		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, glm::vec2(6.0F, 0.0F)), 2.0F) << "beside where it stood";
 	}
 
 	TEST_F(ChainsTest, ADoOnAStorageContainerOrAnEntityEndsWhenItIsGoneOrMoved) {
