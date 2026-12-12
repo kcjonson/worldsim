@@ -310,9 +310,14 @@ namespace worldview {
 							standing.push_back(edge);
 						}
 					}
+					// The cap's width beside an edge: its wall's thickness less twice the edge's inset. A free end has no
+					// inset of its own (section 5.3) and the cap behind it is as wide as along the wall, so it takes its
+					// wall's inset and its band lies as far in as the bands on the wall's sides.
 					const auto capWidthMm = [&](std::size_t edge) {
-						const std::size_t segment = loops[loopIndex][edge].index;
-						return 2.0 * static_cast<double>(build.shape.geometrySegments[segment].halfThicknessMm) - 2.0 * static_cast<double>(insetsMm[loopIndex][edge]);
+						const std::size_t  segment = loops[loopIndex][edge].index;
+						const std::int64_t own = insetsMm[loopIndex][edge];
+						const std::int64_t inset = own > 0 ? own : segmentInsetMm[segment];
+						return 2.0 * static_cast<double>(build.shape.geometrySegments[segment].halfThicknessMm) - 2.0 * static_cast<double>(inset);
 					};
 					for (std::size_t place = 0; place < standing.size(); ++place) {
 						const std::size_t edge = standing[place];
@@ -351,8 +356,21 @@ namespace worldview {
 						const double centre = static_cast<double>(walls.highlightInsetFraction) * width;
 						const double nearOffset = std::max(centre - bandWidth / 2.0, 0.0);
 						const double farOffset = nearOffset + bandWidth;
-						const std::array<glm::dvec2, 4> band{end(nearOffset, previous, true), end(nearOffset, next, false), end(farOffset, next, false), end(farOffset, previous, true)};
-						geometry::Ring					bandRing;
+						std::vector<glm::dvec2> band{end(nearOffset, previous, true), end(nearOffset, next, false), end(farOffset, next, false), end(farOffset, previous, true)};
+						// Across a cap narrower than twice the band's reach (a thin wall's end) the two ends' mitres meet
+						// before the band's inner line does: the band stops at their meeting point, a triangle.
+						const glm::dvec2 along = toDouble(loop.capTo[edge]) - toDouble(loop.capFrom[edge]);
+						if (glm::dot(band[1] - band[0], along) <= 0.0) {
+							continue;
+						}
+						if (glm::dot(band[2] - band[3], along) < 0.0) {
+							const std::optional<glm::dvec2> apex = meet(band[0], band[3] - band[0], band[1], band[2] - band[1]);
+							if (!apex.has_value()) {
+								continue;
+							}
+							band = {band[0], band[1], *apex};
+						}
+						geometry::Ring bandRing;
 						for (const glm::dvec2 corner : band) {
 							bandRing.push_back({std::llround(corner.x), std::llround(corner.y)});
 						}

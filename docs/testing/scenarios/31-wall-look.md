@@ -1,11 +1,11 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** PENDING
+**Last verified:** 2026-12-11: steps 1 to 19 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 5, steps 9 to 14 with each edit made in the source file and restaged, and step 18) and zoom 8 (steps 3, 6, and 7)
 
-Built walls stand as short prisms: a cap inset on every side, toned faces on the sides that face the
-viewer, mitres at corners and joins with no seam, a highlight along the lit cap edges, an outline,
-and doors and windows across the cap. Walls still being built stay flat. The look can be tuned while
+Built walls stand as short prisms: a cap inset along each wall's sides and square at a free end,
+toned faces on the sides that face the viewer, mitres at corners and joins with no seam, a highlight
+along the lit cap edges, an outline, and doors and windows across the cap. Walls still being built stay flat. The look can be tuned while
 the game runs. An item taller than a wall is refused inside a room and stands outdoors. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
 
 ---
@@ -34,7 +34,8 @@ Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, screenshots 
 2. `what=walls`: one graph, `view` `short`, `lift` 0.08, `level` 24, `viewsResident` 1.
 3. `walls?pts=15,5;17,3.5&material=Wood&thickness=Light&host=1&built=1&close=0`: a Light wall from the
    south-west corner, standing as tall as the room's walls: a narrow cap, a darker face below it along
-   its south-east side, joined to the corner with no seam.
+   its south-east side, joined to the corner with no seam. Its free end inside the room is square: the
+   cap runs to the end at its full width, with no taper there.
 4. `walls?pts=19.5,1;19.5,5&material=Wood&thickness=Heavy&host=1&built=1&close=0`: a Heavy wall
    meeting the north and south walls in two T joins, its side faces wider than a Standard wall's.
 5. At zoom 3, a Standard wall's east and west faces, its outline, and its highlight are each a pixel wide or more;

@@ -442,6 +442,12 @@ TEST(InsetOutline, TwentyDegreeCornerAtAVertex) {
 		// Each wall's cap and nothing else: the cuts' rounding leaves no cap of its own.
 		ASSERT_EQ(capAreas.size(), 2U) << degrees;
 		EXPECT_GT(capAreas[1], 280000.0) << degrees;
+		// The new wall 0.7 m long, its inner side clear of the run for 0.12 m (the bands refuse one too short to clear
+		// it): its free end, which has no taper, lies within the clipped wedge's reach.
+		const Vec2i64 shortEnd{std::llround(700.0 * std::cos(2.0 * half)), std::llround(700.0 * std::sin(2.0 * half))};
+		const Prism	  shortWall = prismOf(turnedSegments({{{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, shortEnd, kStandardHalf}}, degrees));
+		expectSoundPrism(shortWall, labelOf("20, 0.7 m", degrees));
+		EXPECT_TRUE(shortWall.inset.clipped) << degrees;
 	}
 }
 

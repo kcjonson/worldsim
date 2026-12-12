@@ -508,17 +508,32 @@ namespace {
 		// Away from the north end, which is lit too.
 		const Box westBand = boxOf(northSouth, highlightColor);
 		ASSERT_FALSE(sideCap.empty());
-		bool westOnly = true;
-		bool anyAlongTheSide = false;
+		bool		westOnly = true;
+		bool		anyAlongTheSide = false;
+		const float capCentre = (sideCap.minX + sideCap.maxX) * 0.5F;
+		Box			alongTheSide;
+		Box			acrossTheEnd;
 		for (const DrawnVertex& vertex : verticesOf(northSouth, origin)) {
-			if (sameColor(vertex.color, highlightColor) && vertex.y > 1.0F) {
+			if (!sameColor(vertex.color, highlightColor)) {
+				continue;
+			}
+			if (vertex.y > 1.0F) {
 				anyAlongTheSide = true;
-				westOnly = westOnly && vertex.x < (sideCap.minX + sideCap.maxX) * 0.5F;
+				westOnly = westOnly && vertex.x < capCentre;
+				alongTheSide.minX = std::min(alongTheSide.minX, vertex.x);
+				alongTheSide.maxX = std::max(alongTheSide.maxX, vertex.x);
+			} else if (vertex.x > capCentre) {
+				acrossTheEnd.minY = std::min(acrossTheEnd.minY, vertex.y);
+				acrossTheEnd.maxY = std::max(acrossTheEnd.maxY, vertex.y);
 			}
 		}
 		EXPECT_FALSE(westBand.empty());
 		EXPECT_TRUE(anyAlongTheSide);
 		EXPECT_TRUE(westOnly);
+		// The north end is free, square, and lit: its band crosses the cap, as far in from the end as the west band
+		// lies in from the side.
+		EXPECT_NEAR(acrossTheEnd.minY - sideCap.minY, alongTheSide.minX - sideCap.minX, 0.002F);
+		EXPECT_NEAR(acrossTheEnd.maxY - sideCap.minY, alongTheSide.maxX - sideCap.minX, 0.002F);
 	}
 
 	// In a closed room the north wall's inner side faces south, toward the viewer, so the inner ring draws its face.
