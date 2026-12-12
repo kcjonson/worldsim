@@ -67,7 +67,7 @@ Every number and colour that shapes how a wall looks is a config key, and every 
      pixels; detailLevels are screen densities in px a metre. -->
 <walls shortLift="0.08" taperFraction="0.2" heightStepMeters="0.05"
        faceMinimumPixels="1" capMinimumPixels="1" strokeMinimumPixels="1" notchMinimumPixels="2"
-       lineOutlineMix="0.45" strokeWallFraction="0.11" strokeThinBelowPixelsPerMeter="24"
+       lineOutlineMix="0.60" strokeWallFraction="0.11" strokeThinBelowPixelsPerMeter="24"
        detailLevels="2, 4, 8, 16, 24, 48, 96, 160"/>
 <!-- Fractions of the cap's width: the line's width, and how far its centre is in from the edge. -->
 <wallHighlight widthFraction="0.25" insetFraction="0.3" lighten="0.18"/>
@@ -125,7 +125,7 @@ What can be changed when a wall looks wrong, roughly in the order a person reach
 | view.xml | `walls faceMinimumPixels` | 1 | screen px | 1 to 16 | The narrowest a face draws: a narrower face is widened to it, and a straight face under it is not drawn (7.5). With `capMinimumPixels` it sets the width under which a wall is a line | Live: wall views, floor views | 14.4 |
 | view.xml | `walls capMinimumPixels` | 1 | screen px | 1 to 16 | The narrowest cap kept beside held faces; a wall narrower than it and a held face each side is a line (7.5). At 1 every preset stands at the default zoom; at 2 a Light wall (3.6 px) is a line there | Live: wall views | 14.4 |
 | view.xml | `walls strokeMinimumPixels` | 1 | screen px | 1 to 16 | The thinnest a line wall or a highlight draws, and the thinnest a stroke draws at a level of `strokeThinBelowPixelsPerMeter` or more | Live: wall views, floor views | 14.4 |
-| view.xml | `walls lineOutlineMix` | 0.45 | fraction of the way to `partOutline color` | 0 to 1 | The colour of a line wall (7.5) and of a floor's edge at a level with no step face (17.8): the material's colour this far toward the outline's. 0 is the material's own colour, 1 the outline's | Live: wall views, floor views | 14.5 |
+| view.xml | `walls lineOutlineMix` | 0.60 | fraction of the way to `partOutline color` | 0 to 1 | The colour of a line wall (7.5) and of a floor's edge at a level with no step face (17.8): the material's colour this far toward the outline's. 0 is the material's own colour, 1 the outline's | Live: wall views, floor views | 14.5 |
 | view.xml | `walls strokeWallFraction` | 0.11 | fraction | above 0, at most 0.5 | At a level under `strokeThinBelowPixelsPerMeter`, the widest a standing wall's strokes draw, of the thinnest standing wall in its region (7.5), and the widest a floor's silhouette draws, of its step face's height (17.8) | Live: wall views, floor views | 14.5 |
 | view.xml | `walls strokeThinBelowPixelsPerMeter` | 24 | px a metre | 0 to 1000 | The detail levels under this density draw the far look: strokes thinned with what they outline and not held at a pixel (7.5, 17.8). At 24 the default zoom's level and every closer one keep the pixel hold; 0 gives every level the hold | Live: wall views, floor views | 14.5 |
 | view.xml | `walls detailLevels` | 2, 4, 8, 16, 24, 48, 96, 160 | px a metre | 1 to 8 values, each above 0, strictly ascending | The zooms at which faces, notches, and stroke widths step | Live: wall views | 14.5 |
@@ -336,7 +336,7 @@ Bearing is degrees clockwise from north, up the screen. With the default anchors
 
 Placed items: `visibleFaces` sets `face.shade = faceTone(normal, config)`, so plain sides and drawn face art both change. A workbench front at turn 0 (bearing 180) goes from 0.66 to 0.56; at turn 325 its left end (bearing 235) from 0.740 to 0.756.
 
-A line wall (7.5) has no face and takes no tone. Its colour, and the colour of a floor's edge at a level that draws no step face (17.8), is `worldview::mixed(color, outlineColor, lineOutlineMix)` (`ColorShades.h`): the material's colour `lineOutlineMix` of the way to `partOutline color`, each channel `c + (o - c) * mix`, alpha untouched. Wood's wall colour #C8915A at 0.45 is #85603D, between the cap and the dark stroke it stands for. At a level under `strokeThinBelowPixelsPerMeter` a floor's step face is no darker than that colour (17.6).
+A line wall (7.5) has no face and takes no tone. Its colour, and the colour of a floor's edge at a level that draws no step face (17.8), is `worldview::mixed(color, outlineColor, lineOutlineMix)` (`ColorShades.h`): the material's colour `lineOutlineMix` of the way to `partOutline color`, each channel `c + (o - c) * mix`, alpha untouched. Wood's wall colour #C8915A at 0.60 is #6F5034, between the cap and the dark stroke it stands for. At a level under `strokeThinBelowPixelsPerMeter` a floor's step face is no darker than that colour (17.6).
 
 ## 7. Building a wall view
 
