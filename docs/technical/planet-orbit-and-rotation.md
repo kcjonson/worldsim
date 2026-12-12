@@ -350,7 +350,7 @@ struct LatLon {
 // worldgen/data/PlanetParams.h
 struct PlanetParams {
     // ...
-    double rotationRate{1.0};   // sidereal rotation period at formation, Earth days, > 0
+    double rotationRate{0.946165}; // sidereal rotation period at formation, Earth days, > 0
     double axialTilt{23.4};     // tilt at formation, degrees, [0, 180], right-hand rule; > 90 spins backwards
     // ...
 };
