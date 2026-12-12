@@ -1,7 +1,7 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 22 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20 and 21); steps 1, 3, 4, 6, 7, and 19 to 21 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 22 to 36 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 22 to 34 and 37 to 39 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; steps 40 to 52 in a fresh game after steps 1, 3, 4, 6, 7, and 29, the strip's cards read from `/api/ui/tree`, the placements from `what=construction`, and the refusal from a screenshot, with `/api/ui/lint` at 0 in the door, window, and wall tools
+**Last verified:** 2026-12-11: steps 1 to 22 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20 and 21); steps 1, 3, 4, 6, 7, and 19 to 21 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 22 to 36 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 22 to 34 and 37 to 39 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; steps 40 to 63 in a fresh game after steps 1 and 29, the strip's cards read from `/api/ui/tree`, the placements from `what=construction`, the refusal from `what=drawing` and a screenshot, with `/api/ui/lint` at 0 in the door and window tools
 
 Built walls stand as short prisms: a cap inset along each wall's sides and square at a free end,
 toned faces on the sides that face the viewer, mitres at corners and joins with no seam, a highlight
@@ -108,27 +108,38 @@ stand over parts of it.
 37. Set the Wood `<Foundation>` palette colour to `#3060C0FF` in the source `materials.xml` and restage.
 38. `view-config`: `"patternsChanged":["Wood floor palette"]`; the floors turn blue, the walls do not.
 39. Restore the colour, restage, `view-config`: the floors are brown again.
-40. `walls?pts=23.5,0.5;23.5,5.5&material=Wood&thickness=Standard&host=<id of step 29's foundation>&built=1&close=0`,
-    `camera&x=23.5&y=3&zoom=8`, then Build > Door: where the wall tool's thickness cards sit, the strip
-    shows Thin 0.05 m, Regular 0.08 m, and Thick 0.12 m, Regular picked.
-41. Click Thin, then the wall at `23.5,1.5`: "Opening placed"; in `what=construction` that door's
+40. `walls?pts=23.5,0.5;23.5,5.5&material=Wood&thickness=Standard&host=<id of step 29's foundation>&built=1&close=0`:
+    a Standard wall stands north to south on the second floor.
+41. `camera&x=23.5&y=3&zoom=8`: the wall runs down the middle of the frame.
+42. Build > Door: where the wall tool's thickness cards sit, the strip shows Thin 0.05 m, Regular 0.08 m,
+    and Thick 0.12 m, Regular picked.
+43. Click Thin, then the wall at `23.5,1.5`: "Opening placed"; in `what=construction` that door's
     `thicknessPreset` is `Thin` and its `thicknessMeters` 0.05.
-42. Build > Window: Thin is still picked. Click Thick, then the wall at `23.5,4.5`: that window's
+44. Build > Window: Thin is still picked. Click Thick, then the wall at `23.5,4.5`: that window's
     `thicknessPreset` is `Thick` and its `thicknessMeters` 0.12. Both draw across the wall's whole cap.
-43. `walls?pts=23.5,3;24.7,3&material=Wood&thickness=Standard&host=<the same>&built=1&close=0`: the wall
+45. `walls?pts=23.5,3;24.7,3&material=Wood&thickness=Standard&host=<the same>&built=1&close=0`: the wall
     splits at `23.5,3`; the door and the window are each on a new `wall` id, `Thin` and `Thick` as placed.
-44. `opening?type=Window&pt=15,3&built=1` (no `thickness`): its `thicknessPreset` is `Regular`.
-45. `opening?type=Window&pt=21,2&thickness=Huge`: a 400, "opening: unknown thickness 'Huge'".
-46. Set the Thick `<Thickness>` to `0.18` in the source `materials.xml`, restage, and
-    `control?action=reload` (a game reads the presets as it loads). In the new game: `reveal?on=1`, the
-    Preconditions' foundation, `walls?pts=15,2;21,2&material=Wood&thickness=Standard&host=1&built=1&close=0`,
-    `walls?pts=15,4;21,4&material=Wood&thickness=Light&host=1&built=1&close=0`, `camera&x=18&y=3&zoom=8`.
-47. Build > Door, pointer on the Light wall at `18,4`: the Thick card, 0.18 m, is faded. On the Standard
-    wall at `18,2` it is not.
-48. From the Light wall move onto the strip: there Thick is not faded. Click it and go back to `18,4`:
-    the preview is red and the strip reads "thicker than the wall"; a click places nothing and toasts
-    "Invalid opening", "thicker than the wall".
-49. Click the Standard wall at `18,2`: a door is placed, its `thicknessPreset` `Thick`.
-50. `opening?type=Door&pt=16,4&thickness=Thick`: a 400, "opening: thicker than the wall".
-51. Restore `materials.xml` and restage.
-52. `control?action=exit`.
+46. `opening?type=Window&pt=15,3&built=1` (no `thickness`): its `thicknessPreset` is `Regular`.
+47. `opening?type=Window&pt=21,2&thickness=Huge`: a 400, "opening: unknown thickness 'Huge'".
+
+No shipped preset is thicker than a shipped wall, so steps 48 to 61 make one by an edit to
+`materials.xml`, and step 62 puts the file back.
+
+48. Set the Thick `<Thickness>` to `0.18` in the source `assets/config/construction/materials.xml` and
+    restage (build the `world-sim` target): the copy beside the exe reads `0.18`.
+49. `control?action=reload`: a new game loads, which reads the presets; `what=scene` names `game` again.
+50. `reveal?on=1`: the whole map shows.
+51. The Preconditions' foundation call: the floor is there again, its id 1.
+52. `walls?pts=15,2;21,2&material=Wood&thickness=Standard&host=1&built=1&close=0`: a Standard wall.
+53. `walls?pts=15,4;21,4&material=Wood&thickness=Light&host=1&built=1&close=0`: a Light wall south of it.
+54. `camera&x=18&y=3&zoom=8`: both walls cross the frame.
+55. Build > Door, pointer on the Light wall at `18,4`: the Thick card, 0.18 m, is faded.
+56. Pointer on the Standard wall at `18,2`: the Thick card is not faded.
+57. Pointer on the Light wall at `18,4` again, then onto the strip: there Thick is not faded.
+58. Click Thick and go back to `18,4`: the preview is red and the strip reads "thicker than the wall".
+59. Click there: nothing is placed, and a toast reads "Invalid opening", "thicker than the wall".
+60. Click the Standard wall at `18,2`: a door is placed, its `thicknessPreset` `Thick`.
+61. `opening?type=Door&pt=16,4&thickness=Thick`: a 400, "opening: thicker than the wall".
+62. `git restore assets/config/construction/materials.xml`, restage, and `control?action=reload`: in the
+    new game Build > Door shows Thick 0.12 m.
+63. `control?action=exit`.

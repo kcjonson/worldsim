@@ -1,7 +1,7 @@
 # Scenario 26: Colonists build openings
 
 **Status:** ready  
-**Last verified:** 2026-11-20
+**Last verified:** 2026-12-12: Setup and steps 1 to 3 by dev verbs, the openings read from `what=construction`. 2026-11-20: every step.
 
 A door or window not yet built sits inside its wall, where no route ends. The colonist carries its
 materials to beside the wall, on a side he can get to, delivers them there, builds it, and later
@@ -36,6 +36,7 @@ The site is the foundation of [scenario 04](./04-build-walls.md)'s corner, (14, 
    In `/api/state?what=construction` it is the wall with `x0` `FX+2`, `y0` `FY+10`; note its `id` as
    `<SEG_OPEN>`.
 5. Give the Wood, outside every room this scenario builds: `/api/dev/give?material=Wood&n=20&where=loose&at=<FX+7>,<FY+8>`.
+6. Put Bob on the site's bank of the river, which he cannot cross: `/api/dev/teleport?colonist=<BOB>&to=<FX+6>,<FY+8>`.
 
 ---
 
