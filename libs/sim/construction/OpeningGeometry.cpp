@@ -134,6 +134,11 @@ namespace construction {
 		return preset != nullptr ? preset->halfThicknessMm : 0;
 	}
 
+	bool openingFitsWall(const assets::OpeningThickness& thickness, const WallSegment& wall) {
+		const auto* preset = assets::ConstructionRegistry::Get().getThicknessPreset(wall.material, wall.thicknessPreset);
+		return preset == nullptr || thickness.thicknessMm <= preset->thicknessMm;
+	}
+
 	std::optional<OpeningRange>
 	openingRange(const ConstructionWorld& world, SegmentId segment, double widthMeters, double marginMeters) {
 		const WallIndex	   index(world);

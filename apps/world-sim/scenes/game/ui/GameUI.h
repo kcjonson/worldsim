@@ -90,6 +90,7 @@ namespace world_sim {
 				onFoundationToolSelected; ///< Called when the config strip's tool picker picks a foundation tool
 			std::function<void(const std::string&)> onConstructionMaterialSelected; ///< Called when a config-strip material card is clicked
 			std::function<void(const std::string&)> onConstructionThicknessSelected; ///< Called when a wall thickness preset is clicked
+			std::function<void(const std::string&)> onOpeningThicknessSelected;		 ///< Called when a door or window thickness preset is clicked
 			std::function<void(bool)>				onSubtractToggled; ///< Called when Modify's Add and Subtract toggle is clicked
 			std::function<void()>					onRoomsToggle; ///< Called when the GameplayBar Rooms toggle is clicked
 			std::function<void()>					onKeyGuideOpened; ///< Called when the collapsed key guide's chip is clicked
@@ -129,8 +130,8 @@ namespace world_sim {
 		void			   showBuildMenu(const std::vector<BuildMenuItem>& items);
 		void			   hideBuildMenu();
 		[[nodiscard]] bool isBuildMenuVisible() const;
-		// What the bottom dock offers: the stations the player places directly, the construction materials, and
-		// the wall thicknesses of `wallMaterial`.
+		// What the bottom dock offers: the stations the player places directly, the construction materials, the
+		// wall thicknesses of `wallMaterial`, and the door and window thicknesses.
 		void showCatalogue(
 			const assets::RecipeRegistry&		recipes,
 			const assets::ConstructionRegistry& construction,
@@ -138,6 +139,8 @@ namespace world_sim {
 		);
 		// The wall thickness cards for `material`, when the player picks another.
 		void			   showWallThicknesses(const assets::ConstructionRegistry& construction, const std::string& material);
+		// The door and window thickness cards, the same for every opening type and material.
+		void			   showOpeningThicknesses(const assets::ConstructionRegistry& construction);
 		void			   setConstructionStatus(const DrawingStatus& status);
 		// The key guide over the strip, for the drawing tool on (none while none is).
 		void			   setKeyGuide(std::optional<ToolKind> tool, bool placing, const DrawingSettings& settings, bool collapsed);

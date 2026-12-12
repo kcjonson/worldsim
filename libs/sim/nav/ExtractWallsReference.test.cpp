@@ -234,7 +234,7 @@ namespace {
 	}
 
 	void buildOpening(ConstructionWorld& world, SegmentId segment, float t, const std::string& type) {
-		const OpeningId opening = world.addOpening(segment, t, type, "Wood");
+		const OpeningId opening = world.addOpening(segment, t, type, "Wood", "Regular");
 		ASSERT_NE(opening, construction::kInvalidOpening);
 		world.setOpeningState(opening, FoundationState::Built);
 	}

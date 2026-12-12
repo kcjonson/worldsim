@@ -120,6 +120,17 @@ namespace assets {
 		std::vector<ThicknessPreset> wallThicknesses;
 	};
 
+	/// A door or window thickness option (e.g. Thin / Regular / Thick), shared by every opening type.
+	/// A placed opening stores the preset's name; it is centred in its wall and never thicker than it.
+	struct OpeningThickness {
+		/// Display name, e.g. "Regular". Unique, and never a wall preset's name.
+		std::string name;
+		/// Thickness in meters (floating-point, for UI display).
+		float thicknessMeters = 0.0F;
+		/// Pre-quantized thickness: round(thicknessMeters * 1000). Integer mm.
+		int64_t thicknessMm = 0;
+	};
+
 	/// An opening type (e.g. Door, Window). Cost and work are CONSTANTS per type,
 	/// not area-derived: the build effort of a door does not depend on the wall it
 	/// sits in. widthMeters is the clear width along the wall centerline; widthMm is
@@ -612,8 +623,8 @@ namespace assets {
 		/// @return true if all three loaded successfully
 		bool load(const std::string& folderPath);
 
-		/// Load materials.xml from path: every material's rates, presets, and opening types, then its pattern blocks
-		/// through loadPatterns.
+		/// Load materials.xml from path: every material's rates, presets, the opening types and their thickness
+		/// presets, then its pattern blocks through loadPatterns.
 		bool loadMaterials(const std::string& xmlPath);
 
 		/// Reads the pattern blocks of materials.xml into candidates, touching nothing running. A missing key, a
@@ -674,6 +685,17 @@ namespace assets {
 		/// Get all loaded opening types, in load order (stable for determinism).
 		[[nodiscard]] const std::vector<OpeningTypeDef>& openingTypes() const;
 
+		/// The door and window thickness presets, in file order (thinnest first).
+		[[nodiscard]] const std::vector<OpeningThickness>& openingThicknesses() const;
+
+		/// Get an opening thickness preset by name (e.g. "Regular").
+		/// @return pointer to OpeningThickness, or nullptr if not found
+		[[nodiscard]] const OpeningThickness* getOpeningThickness(const std::string& name) const;
+
+		/// The name of the preset the door and window tools and the dev verb start on
+		/// (<Opening defaultThickness>). ConfigValidator checks that it names a preset.
+		[[nodiscard]] const std::string& defaultOpeningThickness() const;
+
 		// --- Constraint / snapping queries ---
 
 		[[nodiscard]] const ConstraintConfig& constraints() const;
@@ -716,6 +738,8 @@ namespace assets {
 
 		std::unordered_map<std::string, MaterialDef> materials;
 		std::vector<OpeningTypeDef>					 openingTypeList; // load order, stable for determinism
+		std::vector<OpeningThickness>				 openingThicknessList; // file order
+		std::string									 openingDefaultThickness;
 		ConstraintConfig							 constraintConfig;
 		SnappingConfig								 snappingConfig;
 		RenderingConfig								 renderingConfig;
