@@ -120,6 +120,18 @@ namespace ecs {
 			return std::ranges::all_of(chain.steps, [](const assets::ChainStep& step) { return std::holds_alternative<assets::ThinkStep>(step.step); });
 		}
 
+		/// `chain`, or a chain it runs, sets down what it took.
+		[[nodiscard]] bool dropsTaken(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, std::size_t depth) {
+			for (const assets::ChainStep& step : library.chains[chain.index].steps) {
+				const auto* run = std::get_if<assets::RunStep>(&step.step);
+				if (std::holds_alternative<assets::DropStep>(step.step) ||
+					(run != nullptr && depth + 1 < ChainProgress::kMaxDepth && dropsTaken(library, run->chain.handle, depth + 1))) {
+					return true;
+				}
+			}
+			return false;
+		}
+
 		/// What a thought about a drawn target is about: the goods drawn from a storage container ("Ate the last Berry"),
 		/// else the entity it is, else its kind of thing, else nothing.
 		[[nodiscard]] ThoughtSubject subjectOf(const ChainTarget& target) {
@@ -714,6 +726,13 @@ namespace ecs {
 		if (auto* tendencies = world->getComponent<MoodTendencies>(colonist)) {
 			tendencies->cooldownEndsAt = now + (static_cast<double>(ended.cooldownHours) * kSimulationSecondsPerGameHour);
 		}
+		// Goods its chain took to set down, and had not when it ended, go down where he stands as its drop would have left
+		// them; what a chain keeps (a hoard) stays his.
+		if (ended.takenQuantity > 0 && dropsTaken(*library, entry.effect.handle, 0)) {
+			if (auto* actions = world->tryGetSystem<ActionSystem>()) {
+				actions->dropOnGround(colonist, ended.takenItem, ended.takenQuantity);
+			}
+		}
 		// Relief comes from a run that ran its course (its chain to its end, or one of its own ends), never an interruption,
 		// and any relief ends the stack holding it together builds.
 		auto* thoughts = world->tryGetSystem<ThoughtSystem>();
@@ -734,6 +753,19 @@ namespace ecs {
 			.subject = subjectOf(ended.target),
 			.moodEffect = MoodEffect::timed(size.mood, size.gameHours),
 		});
+		if (entry.reliefWanted.empty() || ended.wantedBy.empty()) {
+			return;
+		}
+		const std::optional<ThoughtEventTypeId> wanted = thoughts->types().findType(entry.reliefWanted);
+		if (!wanted.has_value()) {
+			LOG_ERROR(Engine, "[AI] Relief names a thought type the thought types lack (%s)", entry.reliefWanted.c_str());
+			return;
+		}
+		for (const EntityID other : ended.wantedBy) {
+			if (world->isAlive(other) && world->getComponent<Mood>(other) != nullptr) {
+				thoughts->create({.colonist = other, .eventType = *wanted, .subject = ThoughtSubject::aboutEntity(colonist)});
+			}
+		}
 	}
 
 } // namespace ecs

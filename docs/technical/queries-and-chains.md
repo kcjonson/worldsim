@@ -1632,7 +1632,15 @@ A `do` step that takes or puts has an amount, given by `amount`:
 - `full`: what takes the need the eating after it eats toward (the first open-ended `<consume>` of a later `do` in its
   chain; a `full` with none is a load error) to that eating's bound, at the item's nutrition, at least one unit; it
   makes room in a full pack as a meal does. A low-mood behavior's take sizes the share its drawn target claims by it.
-- `pack`: what the creature's pack has room for of the item, by weight and slots, as its target is drawn.
+- `pack`: what the creature's pack has room for of the item, by weight and slots, as its target is drawn. With
+  `every="<capability>"` (a take of `pack` from what its walk reached, with no `on`), the take goes on through every item
+  of that capability the storage container holds, the best first (an edible's quality, then its name), each to what his
+  pack has room for, and ends when his pack is full or none is left (Hoard's `every="edible"`).
+
+A `full` or `pack` take is sized again as it starts, bounded by the share its target claimed, and the surplus of that
+claim released: a need that moved on the walk takes what fills it then. One that would lift nothing ends the chain
+before its act, so a low-mood behavior's toast never comes and it is over with no relief. An episode that ends while he
+holds what a `<drop>` of its chain would have set down sets it down where he stands, as `to="ground"` does.
 
 A take asks for its amount and takes what is there up to it; the claims that follow the goods are
 rewritten to what it lifted, and a take that lifts nothing ends the task at the source unless it carries
@@ -2519,7 +2527,9 @@ The roll and its weights, the episode, relief, and affinity:
   hours) or a walk that neither arrives nor fails, past it the episode is over, with no relief. A walk that
   finds no way ends it at the decision its failure asks for, with no relief.
 - An episode whose chain runs to its last step, or that reaches one of its own `<ends>`, gives its relief: a timed thought of the `<relief thought>`
-  type, sized by the relief table, and it ends every held thought of the type `<Episodes>` names. The
+  type, sized by the relief table, and it ends every held thought of the type `<Episodes>` names. A
+  `<relief wanted>` thought goes, about him, to each colonist whose claim for a need on the target his chain took
+  (Eat the last of something's "{subject} ate the last of it"); `wanted` is a load error with amount `none`. The
   behavior's `cooldownHours` start when its episode ends, however it ends.
 - A colonist's affinity for a behavior is his baseline with what his episodes taught him. The baseline is
   the tuning's start with the behavior's `<affinity>` shifts his attributes and traits give, and lasts as
@@ -3261,6 +3271,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-12: An episode's toast is raised once, as its act begins; a `go` to a creature arrives beside it; a `do`'s `target_left` may carry `beyond`, the distance from him past which the creature has left (earshot); the fact `sleeping` reads a creature candidate asleep; a `think` gives to a target or a witness with a mood, whether or not it has had a thought before, and a sleeper witnesses nothing (the builder's, for Vent, Snipe, Argue, and Spread gloom).
 - 2026-12-12: `card` on `<lowMood>`, required, the roster card's short text; the end event `target_asleep`, asked on a `go` as it begins too; an episode whose drawn creature has died or been unloaded is over unfinished at the runner's next tick (the orchestrator's rulings on PR 648's review).
 - 2026-12-12: The take amounts `full` and `pack`, sized where a low-mood behavior draws its target; the term `pack_room`; `<drop to="ground"/>`; `target_asleep` a load error on any step but a `go` (the builder's, for Binge eat, Eat the last of something, Hoard, and Scatter stockpile).
+- 2026-12-12: `full` and `pack` sized again at the take, an empty take ending before the act; `every` on a `pack` take; `<relief wanted>`; an episode's undropped goods set down where he stands as it ends (the orchestrator's rulings on PR 651's review).
 
 Choices made in writing this document, not put to the owner:
 

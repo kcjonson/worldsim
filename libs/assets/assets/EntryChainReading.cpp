@@ -36,7 +36,7 @@ namespace assets::entry_loading {
 				}
 				step.step = std::move(go);
 			} else if (element == "do") {
-				attributesOnly(stepNode, {"action", "on", "claims", "amount", "when"}, where);
+				attributesOnly(stepNode, {"action", "on", "claims", "amount", "every", "when"}, where);
 				DoStep doStep{.action = reference<ActionEntry>(stepNode, "action", where), .when = stepNode.attribute("when").value()};
 				if (!stepNode.attribute("when").empty() && doStep.when.empty()) {
 					refuse(where, stepNode, "when", "a condition");
@@ -46,6 +46,13 @@ namespace assets::entry_loading {
 				}
 				if (const std::optional<std::size_t> amount = choice(stepNode, "amount", where, kStepAmountNames, false)) {
 					doStep.amount = static_cast<StepAmount>(*amount);
+				}
+				// The next item is found on the storage container the step's own walk reached, whose packful it goes on from.
+				if (!stepNode.attribute("every").empty()) {
+					doStep.every = capability(stepNode, "every", where, true);
+					if (doStep.amount != StepAmount::Pack || doStep.on.has_value()) {
+						fail(where, "every is for a take of amount \"pack\" from what its walk reached, with no on");
+					}
 				}
 				if (!stepNode.attribute("claims").empty()) {
 					const std::vector<std::string> claims = splitNames(stepNode.attribute("claims").value());

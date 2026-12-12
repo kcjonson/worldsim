@@ -10,14 +10,13 @@
     <requires when="need(hunger) &lt; 80"/>
     <!-- Scarcity x2: scarcity answers it. -->
     <weight when="scarcity(food) is short" multiply="2"/>
-    <!-- Hunger is the mood cause x2. -->
-    <weight when="mood_cause is hunger" multiply="2"/>
     <effect chain="eat_the_last"/>
     <!-- Ends when it is eaten. -->
     <ends after="task"/>
     <!-- Duration: 15 min. -->
     <ends hours="0.25"/>
-    <relief amount="small" thought="had_the_last_of_it"/>
+    <!-- Small; a thought for whoever wanted it: each colonist on his way to eat it whom the episode's claim bumped. -->
+    <relief amount="small" thought="had_the_last_of_it" wanted="beaten_to_the_last"/>
   </lowMood>
 
   <!-- He takes what fills him of the last, which is all of it when he is hungry enough, and eats it there. -->

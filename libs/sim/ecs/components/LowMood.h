@@ -43,6 +43,12 @@ namespace ecs {
 		bool started = false;
 		/// Its chain ran to its last step: the episode gives its relief as it ends.
 		bool chainFinished = false;
+		/// What its chain's last take lifted and no `<drop>` has set down since, which the chain runner keeps: an episode
+		/// that ends before a drop its chain names leaves it where he stands.
+		uint32_t takenItem = 0;
+		uint32_t takenQuantity = 0;
+		/// The colonists its chain's claims bumped off its target on their way to it for a need: who wanted what he took.
+		std::vector<EntityID> wantedBy;
 	};
 
 	/// What one colonist's episodes have taught him of one low-mood behavior: the part of his affinity for it above his

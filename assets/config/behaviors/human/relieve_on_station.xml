@@ -16,6 +16,8 @@
     <effect chain="foul_station"/>
     <!-- Ends when done. -->
     <ends after="task"/>
+    <!-- Duration: 5 min. -->
+    <ends hours="0.08333"/>
     <relief amount="small" thought="petty_revenge"/>
   </lowMood>
 

@@ -26,6 +26,7 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
+#include <limits>
 #include <random>
 #include <variant>
 
@@ -179,6 +180,26 @@ namespace ecs {
 		return DoStart::Started;
 	}
 
+	uint32_t ActionSystem::episodeTakeUnits(const ChainActor& actor, const assets::DoStep& step, uint32_t item, uint32_t available) const {
+		const auto& registry = assets::AssetRegistry::Get();
+		uint32_t	units = 0;
+		if (step.amount == assets::StepAmount::Pack) {
+			units = pickupUnitsThatFit(actor.inventory, registry, item, carriedCargoMassKg(actor.inventory, registry));
+		} else if (step.amount == assets::StepAmount::Full) {
+			const ChainFrame&					  frame = actor.task.chain.frame();
+			const std::optional<assets::StepFill> fill =
+				assets::fillAfter(*chainWiring.library, chainWiring.library->chains[frame.chain.index], frame.step);
+			const uint8_t slot = fill.has_value() ? chainNeedSlots.slotOf(actor.needs, fill->need) : kNoNeedSlot;
+			if (slot == kNoNeedSlot) {
+				return 0;
+			}
+			units = mealUnits(registry, item, std::max(fill->upTo - actor.needs.at(slot).value, 0.0F));
+		}
+		const ChainTarget& target = doTarget(actor.task, step);
+		const uint32_t	   claimed = target.claimQuantity > 0 ? target.claimQuantity : units;
+		return std::min({units, available, claimed});
+	}
+
 	ActionSystem::DoStart ActionSystem::buildTake(
 		const ChainActor&	  actor,
 		const assets::DoStep& step,
@@ -220,14 +241,41 @@ namespace ecs {
 			}
 			return std::max(progress.goal.quantity, 1U);
 		};
+		// A take to full or a packful is sized where he stands, as a meal's walk is at each decision: his hunger or his pack
+		// may have moved since its claim was sized, which bounds it, and the claim lets go of what it no longer takes. One
+		// that would lift nothing ends the task before the act begins.
+		const bool sizedHere = step.amount == assets::StepAmount::Full || step.amount == assets::StepAmount::Pack;
+		const auto sizeHere	 = [&](uint32_t item, uint32_t available) -> uint32_t {
+			 const uint32_t units = episodeTakeUnits(actor, step, item, available);
+			 if (units > 0 && !step.on && units < task.chain.stepTarget.claimQuantity) {
+				 task.chain.stepTarget.claimQuantity = units;
+				 for (Claim& claim : task.claims) {
+					 if (claim.kind() == ClaimKind::SourceQuantity && claim.itemDefNameId() == item && claim.quantity() > units) {
+						 claim.setQuantity(units);
+					 }
+				 }
+				 fileClaims(actor);
+			 }
+			 return units;
+		};
 
 		if (target.kind == ChainTarget::Kind::StorageContainer) {
 			if (world->getComponent<Inventory>(target.entity) == nullptr || world->hasComponent<Packaged>(target.entity)) {
 				LOG_DEBUG(Engine, "[Chain] Storage container %llu is gone or being moved", static_cast<unsigned long long>(target.entity));
 				return DoStart::Refused;
 			}
+			// An `every` take's first item is the best the storage container holds for him, whatever the draw named.
+			if (step.every.has_value() && progress.takenItem == 0 && !takeNextOfEvery(actor, step, 0)) {
+				LOG_DEBUG(Engine, "[Chain] Storage container %llu holds nothing of its kind his pack has room for", static_cast<unsigned long long>(target.entity));
+				return DoStart::Ended;
+			}
 			const std::string& item = registry.getDefName(target.item);
-			const uint32_t	   quantity = amountOf(target.item);
+			const uint32_t	   quantity =
+				sizedHere ? sizeHere(target.item, world->getComponent<Inventory>(target.entity)->getQuantity(item)) : amountOf(target.item);
+			if (sizedHere && quantity == 0) {
+				LOG_DEBUG(Engine, "[Chain] Its take would lift nothing from storage container %llu", static_cast<unsigned long long>(target.entity));
+				return DoStart::Ended;
+			}
 			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
 				makeRoomToEat(*world, actor.inventory, task, item, quantity, actor.position.value, m_onDropResource);
 			}
@@ -298,7 +346,14 @@ namespace ecs {
 				started.duration = harvestable.durability;
 			}
 		} else {
-			const uint32_t quantity = amountOf(known->defNameId);
+			// A pile of unknown count is bounded by him alone, and the collection lifts what it holds as it lands.
+			const uint32_t quantity =
+				sizedHere ? sizeHere(known->defNameId, takeableUnits(*world, m_loosePiles, registry, target, false).value_or(std::numeric_limits<uint32_t>::max()))
+						  : amountOf(known->defNameId);
+			if (sizedHere && quantity == 0) {
+				LOG_DEBUG(Engine, "[Chain] Its take would lift nothing from the pile");
+				return DoStart::Ended;
+			}
 			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
 				makeRoomToEat(*world, actor.inventory, task, def->defName, quantity, actor.position.value, m_onDropResource);
 			}

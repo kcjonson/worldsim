@@ -302,6 +302,10 @@ public:
 	/// stands. An episode whose chain only gives thoughts is given them at the roll, his task untouched.
 	void giveThoughts(EntityID entity, const ChainTarget& target, assets::EntryHandle<assets::ChainEntry> chain);
 
+	/// Up to `quantity` of `item` taken from `entity`'s inventory and left as a pile where he stands, by the drop
+	/// callback; what he holds of it bounds what goes. The units set down.
+	uint32_t dropOnGround(EntityID entity, uint32_t item, uint32_t quantity);
+
 private:
 	/// Within this of its task's target a colonist acts. Colonists bound for one point (a station, a shore point) push
 	/// one another apart, so no more than one could ever reach the point itself. Inside the haul and placement legs'
@@ -478,6 +482,19 @@ private:
 	/// what it was handed and has taken are carried already.
 	DoStart
 		 buildTake(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started, ChainLift& alreadyHeld);
+
+	/// What a take of amount `full` or `pack` lifts of `item` where he stands: what fills the need the eating after it eats
+	/// toward, or what his pack has room for, no more than `available` and the target's claim; 0 for any other amount.
+	[[nodiscard]] uint32_t episodeTakeUnits(const ChainActor& actor, const assets::DoStep& step, uint32_t item, uint32_t available) const;
+
+	/// The units of `item` in storage container `target` a take on the rung his task holds may have: what it holds, less
+	/// the shares claims his rung may not bump hold.
+	[[nodiscard]] uint32_t containerUnitsFor(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, uint32_t item);
+
+	/// `every`: the step's walked storage container target moves to the best item of the step's capability it holds that
+	/// his pack has room for and his rung may take, ranked after `taken` (0: from the best), with its claim; true when it
+	/// found one. Asked as the first take starts and after each take that lifted goods, so the step runs once an item.
+	bool takeNextOfEvery(const ChainActor& actor, const assets::DoStep& step, uint32_t taken);
 	bool buildPut(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started);
 	/// `<work>`: Started on a blueprint its guards let it start on, else Ended.
 	DoStart buildWork(const ChainActor& actor, const ChainTarget& target, Action& started);

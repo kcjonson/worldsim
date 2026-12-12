@@ -737,6 +737,9 @@ namespace assets {
 			if (!behavior.lowMood->reliefThought.empty() && !names.isThought(behavior.lowMood->reliefThought)) {
 				errors.push_back(label + "<relief> thought " + inQuotes(behavior.lowMood->reliefThought) + " names no thought type");
 			}
+			if (!behavior.lowMood->reliefWanted.empty() && !names.isThought(behavior.lowMood->reliefWanted)) {
+				errors.push_back(label + "<relief> wanted " + inQuotes(behavior.lowMood->reliefWanted) + " names no thought type");
+			}
 			if (!names.isThought(behavior.lowMood->announce)) {
 				errors.push_back(label + "announce " + inQuotes(behavior.lowMood->announce) + " names no thought type");
 			}

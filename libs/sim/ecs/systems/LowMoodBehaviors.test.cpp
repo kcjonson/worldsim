@@ -56,6 +56,7 @@
 #include <glm/vec2.hpp>
 
 #include <algorithm>
+#include <array>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -74,17 +75,15 @@ namespace ecs::test {
 		/// A mood the shipped curve, its most chance made 1, rolls at every look, and every shipped ramp is full at.
 		constexpr float kLowMood = 5.0F;
 
-		/// Chains named as the vocabulary's task groups name work's, which the groups need to read; a colonist ordered to
-		/// the carry-in has a work task as current_task(work) reads one. Its action outlasts every test.
+		/// The work-group chains the shipped gathering work leaves out, named as the vocabulary's task groups name them,
+		/// which the groups need to read; a colonist ordered to the carry runs one, a task current_task(work) reads as
+		/// work. Its action outlasts every test.
 		constexpr const char* kOrders = R"(<orders>
-  <order id="carry_here" label="Carry" on="ground" chain="carry_in"/>
-  <chain id="carry_in"><go to="target"/><do action="carry_goods"/></chain>
+  <order id="carry_here" label="Carry" on="ground" chain="build"/>
+  <chain id="build"><go to="target"/><do action="carry_goods"/></chain>
   <chain id="craft_at_station"><do action="carry_goods"/></chain>
-  <chain id="cut_and_carry_in"><do action="carry_goods"/></chain>
-  <chain id="haul_from_pile"><do action="carry_goods"/></chain>
   <chain id="haul_from_container"><do action="carry_goods"/></chain>
   <chain id="place_packaged"><do action="carry_goods"/></chain>
-  <chain id="build"><do action="carry_goods"/></chain>
   <chain id="deconstruct"><do action="carry_goods"/></chain>
   <chain id="clear_site"><do action="carry_goods"/></chain>
 </orders>)";
@@ -100,6 +99,7 @@ namespace ecs::test {
   <feeling id="smug" label="Smug"/>
   <feeling id="uneasy" label="Uneasy"/>
   <feeling id="desperate" label="Desperate"/>
+  <feeling id="amused" label="Amused"/>
 )";
 
 		/// The shipped mood thoughts, the body of their `<thoughts>` file.
@@ -167,8 +167,9 @@ namespace ecs::test {
 			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(moodFolder.path(), "mood.xml")) << ::testing::PrintToString(assets::MoodConfig::Get().problems());
 		}
 
-		/// The shipped behaviors and actions with the tests' order, and the creature Moody, who includes eating, sleeping, wandering,
-		/// and the shipped low-mood behaviors `behaviors`; wired into the world with the shipped mood thoughts.
+		/// The shipped behaviors, actions, and gathering work (hauling piles in) with the tests' order, and the creature
+		/// Moody, who includes eating, sleeping, wandering, and the shipped low-mood behaviors `behaviors`; wired into the
+		/// world with the shipped mood thoughts. Work is offered only for the goals a test makes.
 		void load(const std::vector<std::string>& behaviors) {
 			std::string included;
 			for (const std::string& behavior : behaviors) {
@@ -182,6 +183,12 @@ namespace ecs::test {
 			);
 			entries->write("actions/test.xml", kActions);
 			entries->write("orders/orders.xml", kOrders);
+			for (const char* work : {"categories.xml", "gathering.xml"}) {
+				std::ifstream	  shipped(testing::repoConfig() / "work" / work);
+				const std::string text((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+				ASSERT_FALSE(text.empty()) << work;
+				entries->write(std::string("work/") + work, text);
+			}
 			entries->write(
 				"creatures/Moody/Moody.xml",
 				R"(<AssetDefinitions><AssetDef><defName>Moody</defName><assetType>simple</assetType><creature mood="true">)"
@@ -331,7 +338,7 @@ namespace ecs::test {
 			here.goal = at;
 			ASSERT_EQ(ai.issueOrder(entity, loaded.library.findOrder("carry_here"), here), AIDecisionSystem::OrderRefusal::None);
 			world->update(0.016F);
-			ASSERT_TRUE(running(entity, "carry_in"));
+			ASSERT_TRUE(running(entity, "build"));
 			ASSERT_TRUE(testing::isPerforming(*world->getComponent<Action>(entity), "carry_goods"));
 		}
 
@@ -435,6 +442,50 @@ namespace ecs::test {
 			return store;
 		}
 
+		/// `store` takes `item`, keeping `minimum` of it for work.
+		void accepts(EntityID store, const char* item, uint32_t minimum = 0) {
+			const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(item);
+			ASSERT_NE(def, nullptr) << item;
+			world->getComponent<StorageConfiguration>(store)->addRule(StorageRule{.defName = item, .category = def->category, .minAmount = minimum});
+		}
+
+		/// The colony's haul goal stocking `store` with `items`, as StorageGoalSystem raises it.
+		void haulTo(EntityID store, std::initializer_list<const char*> items) {
+			GoalTask haul;
+			haul.type = GoalType::Haul;
+			haul.owner = GoalOwner::StorageGoalSystem;
+			haul.destinationEntity = store;
+			haul.destinationPosition = world->getComponent<Position>(store)->value;
+			for (const char* item : items) {
+				haul.acceptedDefNameIds.push_back(assets::AssetRegistry::Get().getDefNameId(item));
+			}
+			haul.status = GoalStatus::Available;
+			GoalTaskRegistry::Get().createGoal(std::move(haul));
+		}
+
+		/// A loose pile of `count` of `item` at `at`, which each of `knownBy` remembers.
+		EntityID pileAt(glm::vec2 at, const char* item, uint32_t count, std::initializer_list<EntityID> knownBy) {
+			const uint32_t defNameId = assets::AssetRegistry::Get().getDefNameId(item);
+			const EntityID pile = world->createEntity();
+			world->addComponent<Position>(pile, Position{at});
+			makeLoosePile(*world, pile, defNameId, at, count);
+			for (const EntityID entity : knownBy) {
+				world->getComponent<Memory>(entity)->rememberWorldEntity(
+					at, defNameId, static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Carryable))
+				);
+			}
+			return pile;
+		}
+
+		/// The units his task's claims hold of sources.
+		[[nodiscard]] uint32_t sourceClaimedBy(EntityID entity) const {
+			uint32_t held = 0;
+			for (const Claim& claim : world->getComponent<Task>(entity)->claims) {
+				held += claim.kind() == ClaimKind::SourceQuantity ? claim.quantity() : 0U;
+			}
+			return held;
+		}
+
 		[[nodiscard]] uint32_t stockOf(EntityID store, const char* item) const { return world->getComponent<Inventory>(store)->getQuantity(item); }
 
 		[[nodiscard]] uint32_t carriedOf(EntityID entity, const char* item) const {
@@ -526,7 +577,7 @@ namespace ecs::test {
 		ASSERT_NE(heldThought(worker, "bottled_up"), nullptr);
 		EXPECT_EQ(heldThought(worker, "bottled_up")->count, 1U);
 		EXPECT_EQ(world->getComponent<Task>(worker)->instanceId, workedUnder) << "his task untouched";
-		EXPECT_TRUE(running(worker, "carry_in"));
+		EXPECT_TRUE(running(worker, "build"));
 		EXPECT_TRUE(performing(worker, "carry_goods"));
 		EXPECT_GE(world->getComponent<Action>(worker)->elapsed, workDone) << "his action goes on, not started again";
 		EXPECT_EQ(world->getComponent<MoodTendencies>(worker)->inARow, 1U);
@@ -1398,6 +1449,24 @@ namespace ecs::test {
 		expectRelief(bob, "comfort_food", 3.0F, 6.0F);
 		expectCooldown(bob, 12.0);
 		EXPECT_EQ(toasts.size(), 1U);
+
+		// Tom's claim is sized at the roll, two berries from 40; on his walk his hunger is 75, and at the storage container
+		// he takes the one berry that fills him then, his claim cut to it.
+		const EntityID tom = colonist(kLowMood, {0.0F, 40.0F});
+		needAt(tom, NeedType::Hunger, 40.0F);
+		const EntityID farStore = storeAt({10.0F, 40.0F}, "Berry", 10, {tom});
+		world->update(0.016F);
+		lookNow(tom);
+		world->update(0.016F);
+		ASSERT_TRUE(inEpisode(tom));
+		EXPECT_EQ(sourceClaimedBy(tom), 2U) << "two berries fill him from 40";
+		needAt(tom, NeedType::Hunger, 75.0F);
+		updateUntil([&] { return world->getComponent<Action>(tom)->isActive(); }, 200, 0.1F);
+		ASSERT_TRUE(world->getComponent<Action>(tom)->isActive()) << "his take began";
+		EXPECT_EQ(sourceClaimedBy(tom), 1U) << "his claim holds the one he takes";
+		updateUntil([&] { return !inEpisode(tom); }, 100, 0.2F);
+		EXPECT_EQ(stockOf(farStore, "Berry"), 9U) << "one berry fills him from 75";
+		EXPECT_EQ(carriedOf(tom, "Berry"), 0U);
 		world.reset();
 	}
 
@@ -1423,9 +1492,11 @@ namespace ecs::test {
 		ASSERT_TRUE(entry.endsHours.has_value());
 		EXPECT_FLOAT_EQ(*entry.endsHours, 0.25F);
 		const EntityID bob = colonist(kLowMood);
+		const EntityID sated = colonist(kLowMood, {0.0F, 6.0F});
 		name(bob, "Bob");
 		needAt(bob, NeedType::Hunger, 55.0F);
-		const EntityID store = storeAt({3.0F, 0.0F}, "Berry", 3, {bob});
+		needAt(sated, NeedType::Hunger, 85.0F);
+		const EntityID store = storeAt({3.0F, 0.0F}, "Berry", 3, {bob, sated});
 		world->update(0.016F);
 		lookNow(bob);
 		world->update(0.016F);
@@ -1434,8 +1505,11 @@ namespace ecs::test {
 		world->getComponent<Inventory>(store)->removeItem("Berry", 1);
 		storageChanged(*world);
 		lookNow(bob);
+		lookNow(sated);
 		world->update(0.016F);
+		EXPECT_FALSE(inEpisode(sated)) << "full, the last two are nothing to him";
 		ASSERT_TRUE(inEpisode(bob));
+		EXPECT_TRUE(toasts.empty()) << "on his way, the act has not begun";
 		EXPECT_EQ(labelOf(bob), std::optional<std::string>("Eating the last Berry"));
 		EXPECT_EQ(cardOf(bob), "Eating the last");
 		EXPECT_EQ(labelOfLogged(bob, "ate_the_last"), "Ate the last Berry");
@@ -1468,23 +1542,18 @@ namespace ecs::test {
 	}
 
 	// Another colonist, hungry, on his way to the last two berries for a meal, when an episode of Eat the last draws them:
-	// the episode takes them, and he goes for other food he knows, never back to those two; nothing tells him why.
+	// the episode takes them, and he goes for the pile he knows, holding nothing on that storage container once it is
+	// over; then he is told who took them, "Bob ate the last of it" (-2 for 6 h).
 	TEST_F(LowMoodBehaviorsTest, AnEaterOnHisWayToTheLastOfAFoodGoesForOtherFood) {
 		load({"human/eat_the_last"});
 		walking();
 		const EntityID bob = colonist(kLowMood, {2.0F, 0.0F});
 		const EntityID rin = colonist(80.0F, {-10.0F, 0.0F});
+		name(bob, "Bob");
 		needAt(bob, NeedType::Hunger, 55.0F);
 		needAt(rin, NeedType::Hunger, 20.0F);
 		const EntityID store = storeAt({0.0F, 0.0F}, "Berry", 2, {bob, rin});
-		const uint32_t berry = assets::AssetRegistry::Get().getDefNameId("Berry");
-		const glm::vec2 elsewhere{-25.0F, 0.0F};
-		const EntityID pile = world->createEntity();
-		world->addComponent<Position>(pile, Position{elsewhere});
-		makeLoosePile(*world, pile, berry, elsewhere, 5);
-		world->getComponent<Memory>(rin)->rememberWorldEntity(
-			elsewhere, berry, static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Carryable))
-		);
+		const EntityID pile = pileAt({-25.0F, 0.0F}, "Berry", 5, {rin});
 		world->update(0.016F);
 		ASSERT_TRUE(running(rin, "human/fetch_food"));
 		ASSERT_EQ(world->getComponent<Task>(rin)->chain.stepTarget.entity, store) << "the nearer food, the last two berries";
@@ -1493,19 +1562,29 @@ namespace ecs::test {
 		world->update(0.6F);
 		ASSERT_TRUE(running(bob, "human/eat_the_last"));
 		const Task& rinsTask = *world->getComponent<Task>(rin);
+		const auto	onTheStore = [&](const Claim& claim) { return claim.target() == static_cast<uint64_t>(store); };
 		EXPECT_TRUE(running(rin, "human/fetch_food")) << "he goes for food all the same";
 		EXPECT_EQ(rinsTask.chain.stepTarget.kind, ChainTarget::Kind::Thing) << "the pile he knows, not the storage container";
-		EXPECT_TRUE(std::ranges::none_of(rinsTask.claims, [&](const Claim& claim) { return claim.target() == static_cast<uint64_t>(store); }));
+		EXPECT_EQ(rinsTask.chain.stepTarget.position, world->getComponent<Position>(pile)->value);
+		EXPECT_TRUE(std::ranges::none_of(rinsTask.claims, onTheStore));
 		updateUntil([&] { return !inEpisode(bob); }, 100, 0.2F);
 		EXPECT_EQ(stockOf(store, "Berry"), 0U) << "Bob ate both";
-		updateUntil([&] { return carriedOf(rin, "Berry") > 0 || world->getComponent<NeedsComponent>(rin)->get(NeedType::Hunger).value > 40.0F; }, 300, 0.2F);		EXPECT_LT(world->getComponent<ResourceStack>(pile)->quantity, 5U) << "he ate from the pile";
+		EXPECT_TRUE(std::ranges::none_of(world->getComponent<Task>(rin)->claims, onTheStore)) << "nothing of Rin's is on the store";
+		const Thought* beaten = heldThought(rin, "beaten_to_the_last");
+		ASSERT_NE(beaten, nullptr) << "Rin is told who took it";
+		EXPECT_FLOAT_EQ(beaten->moodEffect->amount, -2.0F);
+		EXPECT_FLOAT_EQ(beaten->moodEffect->durationGameHours, 6.0F);
+		EXPECT_EQ(labelOfThought(rin, "beaten_to_the_last"), "Bob ate the last of it");
+		updateUntil([&] { return world->getComponent<ResourceStack>(pile)->quantity < 5U; }, 300, 0.2F);
+		EXPECT_LT(world->getComponent<ResourceStack>(pile)->quantity, 5U) << "he ate from the pile";
 		world.reset();
 	}
 
 	// Hoard: he walks to a storage container of food within 15 m and fills his pack from it: 35 berries of a kilogram each
-	// fill his 35 kg, "Hoarding food" with its toast, and the stock falls by 35; it is over with "Felt prepared" (small: +3
-	// for 6 h) and its day's cooldown. The food is his own from then: hungry, he eats from his pack and fetches none. A
-	// pack already full keeps him out.
+	// fill his 35 kg, "Hoarding food" with its toast, and the stock falls by 35, past the 50 the storage container keeps
+	// for work, which holds back no episode; it is over with "Felt prepared" (small: +3 for 6 h) and its day's cooldown.
+	// The food is his own from then: hungry, he eats from his pack and fetches none. A pack already full keeps him out,
+	// and so does a storage container with no food in it.
 	TEST_F(LowMoodBehaviorsTest, HoardFillsHisPackWithStoredFoodThatIsHisFromThen) {
 		registerGoods("Test_LowMoodAnvil", 35.0F, 1);
 		load({"human/hoard"});
@@ -1518,22 +1597,28 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(*entry.endsHours, 1.0F);
 		const EntityID bob = colonist(kLowMood);
 		const EntityID laden = colonist(kLowMood, {0.0F, 40.0F});
+		const EntityID empty = colonist(kLowMood, {0.0F, 80.0F});
 		name(bob, "Bob");
 		world->getComponent<Inventory>(laden)->addItem("Test_LowMoodAnvil", 1);
 		const EntityID store = storeAt({3.0F, 0.0F}, "Berry", 60, {bob, laden});
+		accepts(store, "Berry", 50);
+		storeAt({3.0F, 80.0F}, "Berry", 0, {empty});
 		world->update(0.016F);
 		lookNow(bob);
 		lookNow(laden);
+		lookNow(empty);
 		world->update(0.016F);
 		EXPECT_FALSE(inEpisode(laden)) << "no room in his pack";
+		EXPECT_FALSE(inEpisode(empty)) << "no food to hoard";
 		ASSERT_TRUE(inEpisode(bob));
+		EXPECT_TRUE(toasts.empty()) << "on his way, the act has not begun";
 		EXPECT_EQ(labelOf(bob), std::optional<std::string>("Hoarding food"));
 		EXPECT_EQ(cardOf(bob), "Hoarding food");
 		EXPECT_EQ(thoughtsOf(bob, "stashed_food"), 1U);
 		updateUntil([&] { return !inEpisode(bob); }, 100, 0.2F);
 		EXPECT_FALSE(inEpisode(bob));
 		EXPECT_EQ(carriedOf(bob, "Berry"), 35U) << "his 35 kg, full";
-		EXPECT_EQ(stockOf(store, "Berry"), 25U);
+		EXPECT_EQ(stockOf(store, "Berry"), 25U) << "below the 50 kept for work";
 		ASSERT_EQ(toasts.size(), 1U);
 		EXPECT_EQ(toasts[0].second.text, "Hoarding food");
 		expectRelief(bob, "felt_prepared", 3.0F, 6.0F);
@@ -1545,6 +1630,62 @@ namespace ecs::test {
 		updateUntil([&] { return world->getComponent<NeedsComponent>(bob)->get(NeedType::Hunger).value >= 50.0F; }, 40, 0.6F);
 		EXPECT_EQ(stockOf(store, "Berry"), 25U) << "nothing more from the store";
 		EXPECT_LT(carriedOf(bob, "Berry"), 35U);
+		world.reset();
+	}
+
+	// Hoard goes through every food in the storage container, best first, on the shipped foods' masses: one stew (0.6 kg)
+	// and three hundred berries (0.15 kg); the stew first, then the 229 berries his 34.4 kg left hold. Berries first, he
+	// would have had 233 and no room for the stew. With room for all of a hundred berries, he takes them all and the
+	// stew, and stops at a storage container with no food left. What he hoards stays his while the colony stocks another
+	// storage container with both: nothing carries it there.
+	TEST_F(LowMoodBehaviorsTest, HoardTakesEveryFoodInTheStorageContainerBestFirst) {
+		const auto food = [](const char* defName, float mass, uint32_t stackSize, float nutrition, float quality) {
+			assets::AssetDefinition def;
+			def.defName = defName;
+			def.label = defName;
+			def.itemProperties = assets::ItemProperties{};
+			def.itemProperties->stackSize = stackSize;
+			def.itemProperties->massKg = mass;
+			def.itemProperties->edible = assets::EdibleCapability{nutrition, quality, true};
+			def.capabilities.carryable = assets::CarryableCapability{};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
+		};
+		food("Test_LowMoodStew", 0.6F, 10, 0.8F, 75.0F);
+		food("Test_LowMoodSmallBerry", 0.15F, 200, 0.3F, 50.0F);
+		load({"human/hoard"});
+		walking();
+		const EntityID bob = colonist(kLowMood);
+		const EntityID eve = colonist(kLowMood, {0.0F, 40.0F});
+		const EntityID plenty = storeAt({3.0F, 0.0F}, "Test_LowMoodSmallBerry", 300, {bob});
+		world->getComponent<Inventory>(plenty)->addItem("Test_LowMoodStew", 1);
+		const EntityID few = storeAt({3.0F, 40.0F}, "Test_LowMoodSmallBerry", 100, {eve});
+		world->getComponent<Inventory>(few)->addItem("Test_LowMoodStew", 1);
+		world->update(0.016F);
+		lookNow(bob);
+		lookNow(eve);
+		world->update(0.016F);
+		ASSERT_TRUE(inEpisode(bob));
+		ASSERT_TRUE(inEpisode(eve));
+		updateUntil([&] { return !inEpisode(bob) && !inEpisode(eve); }, 200, 0.2F);
+		EXPECT_EQ(carriedOf(bob, "Test_LowMoodStew"), 1U) << "the stew first";
+		EXPECT_EQ(carriedOf(bob, "Test_LowMoodSmallBerry"), 229U) << "then the berries his pack has room for";
+		EXPECT_EQ(stockOf(plenty, "Test_LowMoodSmallBerry"), 71U);
+		EXPECT_EQ(carriedOf(eve, "Test_LowMoodStew"), 1U);
+		EXPECT_EQ(carriedOf(eve, "Test_LowMoodSmallBerry"), 100U) << "every food the storage container held";
+		EXPECT_EQ(stockOf(few, "Test_LowMoodStew") + stockOf(few, "Test_LowMoodSmallBerry"), 0U);
+		expectRelief(bob, "felt_prepared", 3.0F, 6.0F);
+		expectRelief(eve, "felt_prepared", 3.0F, 6.0F);
+
+		const EntityID pantry = storeAt({-6.0F, 20.0F}, "Test_LowMoodStew", 0, {bob, eve});
+		accepts(pantry, "Test_LowMoodStew");
+		accepts(pantry, "Test_LowMoodSmallBerry");
+		haulTo(pantry, {"Test_LowMoodStew", "Test_LowMoodSmallBerry"});
+		pileAt({-3.0F, 30.0F}, "Test_LowMoodStew", 2, {bob, eve});
+		updateUntil([&] { return stockOf(pantry, "Test_LowMoodStew") >= 2U; }, 600, 0.2F);
+		EXPECT_EQ(stockOf(pantry, "Test_LowMoodStew"), 2U) << "the loose stew is hauled in, and none of either hoard";
+		EXPECT_EQ(carriedOf(bob, "Test_LowMoodStew"), 1U) << "his hoard is his";
+		EXPECT_EQ(carriedOf(eve, "Test_LowMoodStew"), 1U) << "her hoard is hers";
+		EXPECT_EQ(carriedOf(eve, "Test_LowMoodSmallBerry"), 100U);
 		world.reset();
 	}
 
@@ -1583,9 +1724,13 @@ namespace ecs::test {
 		EXPECT_FALSE(inEpisode(empty)) << "nothing in it to scatter";
 		EXPECT_FALSE(inEpisode(laden)) << "no room in his pack";
 		ASSERT_TRUE(inEpisode(bob));
+		EXPECT_TRUE(toasts.empty()) << "on his way, the act has not begun";
 		EXPECT_EQ(labelOf(bob), std::optional<std::string>("Making a mess of the stores"));
 		EXPECT_EQ(cardOf(bob), "Making a mess");
 		EXPECT_EQ(thoughtsOf(bob, "trashed_the_stores"), 1U);
+		updateUntil([&] { return carriedOf(bob, "Test_LowMoodStone") > 0; }, 200, 0.2F);
+		ASSERT_GT(carriedOf(bob, "Test_LowMoodStone"), 0U);
+		EXPECT_EQ(thoughtsOf(rin, "saw_the_stores_trashed"), 0U) << "a take is no mess yet";
 		updateUntil([&] { return !inEpisode(bob); }, 200, 0.2F);
 		EXPECT_FALSE(inEpisode(bob));
 		EXPECT_EQ(stockOf(store, "Test_LowMoodStone"), 25U) << "a packful gone from the store";
@@ -1599,11 +1744,50 @@ namespace ecs::test {
 		ASSERT_EQ(toasts.size(), 1U);
 		EXPECT_EQ(toasts[0].second.text, "Making a mess of the stores");
 		const Thought* watched = heldThought(rin, "saw_the_stores_trashed");
-		ASSERT_NE(watched, nullptr) << "Rin saw him take it";
+		ASSERT_NE(watched, nullptr) << "Rin saw him fling it";
 		EXPECT_FLOAT_EQ(watched->moodEffect->amount, -4.0F);
 		EXPECT_FLOAT_EQ(watched->moodEffect->durationGameHours, 12.0F);
 		EXPECT_EQ(labelOfThought(rin, "saw_the_stores_trashed"), "Watched Bob trash the stores");
 		expectRelief(bob, "let_off_steam", 8.0F, 12.0F);
+		expectCooldown(bob, 48.0);
+
+		// The pile he left lands as the game lands it, and it is hauling work: the stones go back in.
+		pileAt(drops[0].at, "Test_LowMoodStone", drops[0].quantity, {rin});
+		accepts(store, "Test_LowMoodStone");
+		haulTo(store, {"Test_LowMoodStone"});
+		updateUntil([&] { return stockOf(store, "Test_LowMoodStone") == 60U; }, 600, 0.2F);
+		EXPECT_EQ(stockOf(store, "Test_LowMoodStone"), 60U) << "hauled back in";
+		world.reset();
+	}
+
+	// A scatter cut short between his take and the fling, by a critical need, leaves the packful where he stands as the
+	// fling would have, with no relief, and nobody is stung by a mess that never happened; its cooldown still holds.
+	TEST_F(LowMoodBehaviorsTest, AScatterCutShortBeforeTheFlingSetsItsGoodsDownWhereHeStands) {
+		registerGoods("Test_LowMoodStone", 1.0F, 20);
+		load({"human/scatter_stockpile"});
+		walking();
+		hearDrops();
+		VisionSystem& vision = world->registerSystem<VisionSystem>();
+		vision.setUpdateInterval(1);
+		const EntityID bob = colonist(kLowMood);
+		const EntityID rin = colonist(80.0F, {4.0F, 1.0F});
+		world->getComponent<Appearance>(rin)->defName = std::string(kHumanDefinition);
+		const EntityID store = storeAt({3.0F, 0.0F}, "Test_LowMoodStone", 60, {bob});
+		world->update(0.016F);
+		lookNow(bob);
+		world->update(0.016F);
+		ASSERT_TRUE(inEpisode(bob));
+		updateUntil([&] { return world->getComponent<Action>(bob)->isActive(); }, 200, 0.05F);
+		ASSERT_TRUE(world->getComponent<Action>(bob)->isActive()) << "his take began";
+		needAt(bob, NeedType::Energy, 5.0F);
+		updateUntil([&] { return !inEpisode(bob); }, 200, 0.05F);
+		EXPECT_FALSE(inEpisode(bob));
+		EXPECT_EQ(carriedOf(bob, "Test_LowMoodStone"), 0U) << "nothing of it kept";
+		ASSERT_EQ(drops.size(), 1U) << "set down in one pile";
+		EXPECT_EQ(drops[0].quantity, 35U);
+		EXPECT_EQ(stockOf(store, "Test_LowMoodStone"), 25U);
+		EXPECT_EQ(thoughtsOf(rin, "saw_the_stores_trashed"), 0U) << "no fling, no sting";
+		EXPECT_EQ(heldThought(bob, "let_off_steam"), nullptr) << "cut short, no relief";
 		expectCooldown(bob, 48.0);
 		world.reset();
 	}
@@ -1618,6 +1802,8 @@ namespace ecs::test {
 		const assets::LowMoodEntry& entry = entryOf("human/relieve_on_station");
 		EXPECT_EQ(entry.toast, assets::ToastLevel::Warn);
 		EXPECT_FLOAT_EQ(entry.cooldownHours, 24.0F);
+		ASSERT_TRUE(entry.endsHours.has_value());
+		EXPECT_NEAR(*entry.endsHours * 60.0F, 5.0F, 0.001F) << "5 minutes";
 		const EntityID bob = colonist(kLowMood);
 		const EntityID empty = colonist(kLowMood, {0.0F, 40.0F});
 		name(bob, "Bob");
@@ -1631,6 +1817,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		EXPECT_FALSE(inEpisode(empty)) << "nothing to relieve";
 		ASSERT_TRUE(inEpisode(bob));
+		EXPECT_TRUE(toasts.empty()) << "on his way, the act has not begun";
 		EXPECT_EQ(labelOf(bob), std::optional<std::string>("Fouling the Workbench"));
 		EXPECT_EQ(cardOf(bob), "Fouling a station");
 		EXPECT_EQ(labelOfLogged(bob, "fouled_a_station"), "Left a present by the Workbench");
@@ -1643,6 +1830,108 @@ namespace ecs::test {
 		EXPECT_EQ(toasts[0].second.text, "Fouling the Workbench");
 		expectRelief(bob, "petty_revenge", 3.0F, 6.0F);
 		expectCooldown(bob, 24.0);
+		world.reset();
+	}
+
+	// Each taking behavior on a storage container emptied while he walks to it: his take would lift nothing, so it ends
+	// there with its act never begun, no toast and no relief, and the cooldown every ended episode leaves.
+	TEST_F(LowMoodBehaviorsTest, ATakingEpisodeWhoseStorageContainerIsEmptiedOnHisWayGivesNoToastOrRelief) {
+		registerGoods("Test_LowMoodStone", 1.0F, 20);
+		load({"human/binge_eat", "human/eat_the_last", "human/hoard", "human/scatter_stockpile"});
+		walking();
+		hearToasts();
+		struct Taking {
+			const char* behavior;
+			const char* goods;
+			const char* relief;
+			double		cooldownHours;
+		};
+		constexpr std::array<Taking, 4> kTakings{{
+			{.behavior = "human/binge_eat", .goods = "Berry", .relief = "comfort_food", .cooldownHours = 12.0},
+			{.behavior = "human/eat_the_last", .goods = "Berry", .relief = "had_the_last_of_it", .cooldownHours = 12.0},
+			{.behavior = "human/hoard", .goods = "Berry", .relief = "felt_prepared", .cooldownHours = 24.0},
+			{.behavior = "human/scatter_stockpile", .goods = "Test_LowMoodStone", .relief = "let_off_steam", .cooldownHours = 48.0},
+		}};
+		for (std::size_t index = 0; index < kTakings.size(); ++index) {
+			const Taking&	taking = kTakings[index];
+			const float		row = 40.0F * static_cast<float>(index);
+			const EntityID	taker = colonist(kLowMood, {0.0F, row});
+			needAt(taker, NeedType::Hunger, 40.0F);
+			const EntityID store = storeAt({8.0F, row}, taking.goods, 2, {taker});
+			world->update(0.016F);
+			ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(taker, taking.behavior, store), AIDecisionSystem::EpisodeRefusal::None)
+				<< taking.behavior;
+			world->update(0.016F);
+			world->getComponent<Inventory>(store)->removeItem(taking.goods, 2);
+			storageChanged(*world);
+			updateUntil([&] { return !inEpisode(taker); }, 200, 0.2F);
+			EXPECT_FALSE(inEpisode(taker)) << taking.behavior;
+			EXPECT_TRUE(std::ranges::none_of(toasts, [&](const auto& toast) { return toast.first == taker; })) << taking.behavior << ": no act, no toast";
+			EXPECT_EQ(heldThought(taker, taking.relief), nullptr) << taking.behavior << ": no relief";
+			EXPECT_EQ(carriedOf(taker, taking.goods), 0U) << taking.behavior;
+			expectCooldown(taker, taking.cooldownHours);
+		}
+		world.reset();
+	}
+
+	// A hauler on his way to a pile of berries for a storage container loses his share to a binge that draws the pile:
+	// the episode's claim takes it, his task ends at his next decision, and he plans again on the berry the binge leaves,
+	// never on the two it holds.
+	TEST_F(LowMoodBehaviorsTest, AHaulerWalkingToAPileLosesItToAnEpisodeAndPlansAgain) {
+		load({"human/binge_eat"});
+		walking();
+		const EntityID bob = colonist(kLowMood, {2.0F, 0.0F});
+		const EntityID hauler = colonist(80.0F, {-12.0F, 0.0F});
+		needAt(bob, NeedType::Hunger, 40.0F);
+		pileAt({0.0F, 0.0F}, "Berry", 3, {bob, hauler});
+		const EntityID store = storeAt({-30.0F, 0.0F}, "Berry", 0, {hauler});
+		accepts(store, "Berry");
+		haulTo(store, {"Berry"});
+		world->update(0.016F);
+		ASSERT_TRUE(running(hauler, "haul_from_pile"));
+		ASSERT_EQ(world->getComponent<Task>(hauler)->chain.source.position, glm::vec2(0.0F, 0.0F)) << "the pile";
+		ASSERT_GE(sourceClaimedBy(hauler), 2U) << "a load, more than the binge leaves";
+
+		lookNow(bob);
+		world->update(0.016F);
+		ASSERT_TRUE(running(bob, "human/binge"));
+		EXPECT_EQ(sourceClaimedBy(bob), 2U) << "two fill him from 40";
+		EXPECT_EQ(world->getComponent<Task>(hauler)->bumpedBy, kInvalidEntity) << "his decision acted on the bump";
+		EXPECT_TRUE(running(hauler, "haul_from_pile")) << "and planned the haul again";
+		EXPECT_LE(sourceClaimedBy(hauler), 1U) << "on at most the berry the binge leaves";
+		updateUntil([&] { return !inEpisode(bob); }, 200, 0.2F);
+		EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(bob)->get(NeedType::Hunger).value, 100.0F) << "the binge had its two";
+		updateUntil([&] { return stockOf(store, "Berry") > 0; }, 600, 0.2F);
+		EXPECT_EQ(stockOf(store, "Berry"), 1U) << "he hauled the one left";
+		world.reset();
+	}
+
+	// Ordinary eating on the shipped chains: with food in his pack he eats it there and fetches none; with none he fetches
+	// a meal, here the stored stew, and eats that.
+	TEST_F(LowMoodBehaviorsTest, AnOrdinaryEaterEatsFromHisPackAndFetchesOnlyWithNone) {
+		assets::AssetDefinition stew;
+		stew.defName = "Test_LowMoodStew";
+		stew.label = "Stew";
+		stew.itemProperties = assets::ItemProperties{};
+		stew.itemProperties->stackSize = 10;
+		stew.itemProperties->edible = assets::EdibleCapability{0.8F, 75.0F, true};
+		stew.capabilities.carryable = assets::CarryableCapability{};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(stew));
+		load({});
+		walking();
+		const EntityID packed = colonist(80.0F);
+		const EntityID empty = colonist(80.0F, {0.0F, 40.0F});
+		world->getComponent<Inventory>(packed)->addItem("Berry", 2);
+		const EntityID store = storeAt({4.0F, 0.0F}, "Test_LowMoodStew", 3, {packed});
+		const EntityID other = storeAt({4.0F, 40.0F}, "Test_LowMoodStew", 3, {empty});
+		needAt(packed, NeedType::Hunger, 40.0F);
+		needAt(empty, NeedType::Hunger, 40.0F);
+		updateUntil([&] { return carriedOf(packed, "Berry") < 2U && stockOf(other, "Test_LowMoodStew") < 3U; }, 200, 0.2F);
+		EXPECT_LT(carriedOf(packed, "Berry"), 2U) << "he ate his own";
+		EXPECT_EQ(stockOf(store, "Test_LowMoodStew"), 3U) << "and fetched nothing";
+		updateUntil([&] { return world->getComponent<NeedsComponent>(empty)->get(NeedType::Hunger).value >= 100.0F; }, 300, 0.2F);
+		EXPECT_EQ(stockOf(other, "Test_LowMoodStew"), 2U) << "one stew fetched";
+		EXPECT_EQ(carriedOf(empty, "Test_LowMoodStew"), 0U) << "and eaten";
 		world.reset();
 	}
 

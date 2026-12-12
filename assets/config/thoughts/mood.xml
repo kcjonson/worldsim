@@ -61,12 +61,12 @@
     <line>Mine. For emergencies. Like this one.</line>
   </thought>
   <thought id="trashed_the_stores" label="Trashed the stores" importance="major">
-    <feeling is="furious"/>
+    <feeling is="amused"/>
     <line>Oops. All of it.</line>
   </thought>
   <thought id="fouled_a_station" label="Left a present by the {subject}" importance="major">
-    <feeling is="smug"/>
-    <line>Let's see them craft around THAT.</line>
+    <feeling is="resigned"/>
+    <line>Not my finest hour. Top five, though.</line>
   </thought>
 
   <!-- Reliefs: the words only; the relief table in the creature's mood.xml gives each its size and hours. -->
@@ -132,5 +132,9 @@
   <thought id="saw_the_stores_trashed" label="Watched {subject} trash the stores" importance="normal">
     <feeling is="annoyed" mood="-4" hours="12"/>
     <line>Who's picking all that up? Not me.</line>
+  </thought>
+  <thought id="beaten_to_the_last" label="{subject} ate the last of it" importance="normal">
+    <feeling is="annoyed" mood="-2" hours="6"/>
+    <line>I was literally walking to it.</line>
   </thought>
 </thoughts>

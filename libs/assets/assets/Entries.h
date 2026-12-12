@@ -304,6 +304,9 @@ namespace assets {
 		std::optional<StepTarget>	on;
 		uint8_t						claims = 0;
 		std::optional<StepAmount>	amount;
+		/// `every`: a packful taken from a storage container goes on to each other item of this capability it holds, best
+		/// first, while his pack has room for it; only with amount `pack`.
+		std::optional<CapabilityType> every;
 		/// `when`: a condition asked of the creature as the step is reached, once; false or Unknown skips the step (no
 		/// claims taken, no action started) and the chain goes on. Empty for a step that always runs.
 		std::string when;
@@ -466,6 +469,9 @@ namespace assets {
 		Relief relief = Relief::None;
 		/// The thought type a finished run's relief is given as, its size and hours the relief table's; empty for none.
 		std::string reliefThought;
+		/// `<relief wanted>`: the thought type a finished run gives each colonist whose claim on its target, for a need,
+		/// its chain took (who wanted what he took), about him; empty for none.
+		std::string reliefWanted;
 		std::vector<AffinityShift> affinities;
 		/// `announce`: the thought type the colonist is given when the behavior is picked, about its target, with the mood
 		/// cause of the moment; it is the episode's entry in the Log.

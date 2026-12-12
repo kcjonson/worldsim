@@ -139,26 +139,40 @@ namespace ecs {
 		constexpr auto kSlotClaim = static_cast<uint8_t>(1U << static_cast<unsigned>(assets::ClaimKind::Slot));
 
 		/// A low-mood behavior's take on its drawn target, as its target's query sizes it: the amount of the first `do` with an
-		/// amount after a `go to="target"` in its effect chain, and for a take to full, what it fills.
+		/// amount after a `go to="target"` in its effect chain or a chain it runs or fetches with, and for a take to full,
+		/// what it fills.
 		struct TakeOnTarget {
 			std::optional<assets::StepAmount> amountOnTarget;
 			std::optional<assets::StepFill>	  fill;
 		};
-		[[nodiscard]] TakeOnTarget takeOnTarget(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> effect) {
-			TakeOnTarget			  read;
-			const assets::ChainEntry& chain = library.chains[effect.index];
-			for (std::size_t index = 1; index < chain.steps.size(); ++index) {
-				const auto* go = std::get_if<assets::GoStep>(&chain.steps[index - 1].step);
-				const auto* acting = std::get_if<assets::DoStep>(&chain.steps[index].step);
-				if (go == nullptr || go->to != assets::StepTarget::Target || acting == nullptr || acting->on || !acting->amount) {
-					continue;
+		bool readTakeOnTarget(
+			const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> handle, std::size_t depth, TakeOnTarget& read
+		) {
+			const assets::ChainEntry& chain = library.chains[handle.index];
+			for (std::size_t index = 0; index < chain.steps.size(); ++index) {
+				const assets::ChainStep& step = chain.steps[index];
+				const auto*				 go = std::get_if<assets::GoStep>(&step.step);
+				const auto* acting = index + 1 < chain.steps.size() ? std::get_if<assets::DoStep>(&chain.steps[index + 1].step) : nullptr;
+				if (go != nullptr && go->to == assets::StepTarget::Target && acting != nullptr && !acting->on && acting->amount) {
+					read.amountOnTarget = acting->amount;
+					if (acting->amount == assets::StepAmount::Full) {
+						read.fill = assets::fillAfter(library, chain, index + 1);
+					}
+					return true;
 				}
-				read.amountOnTarget = acting->amount;
-				if (acting->amount == assets::StepAmount::Full) {
-					read.fill = assets::fillAfter(library, chain, index);
+				const auto* run = std::get_if<assets::RunStep>(&step.step);
+				const auto* have = std::get_if<assets::HaveStep>(&step.step);
+				const assets::EntryHandle<assets::ChainEntry> nested =
+					run != nullptr ? run->chain.handle : have != nullptr ? have->fetch.handle : assets::EntryHandle<assets::ChainEntry>{};
+				if (nested.valid() && depth + 1 < ChainProgress::kMaxDepth && readTakeOnTarget(library, nested, depth + 1, read)) {
+					return true;
 				}
-				break;
 			}
+			return false;
+		}
+		[[nodiscard]] TakeOnTarget takeOnTarget(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> effect) {
+			TakeOnTarget read;
+			readTakeOnTarget(library, effect, 0, read);
 			return read;
 		}
 

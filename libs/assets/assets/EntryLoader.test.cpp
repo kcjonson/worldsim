@@ -558,6 +558,8 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<chain id=\"c\"> step 2 <drop> to must be one of ground, got \"floor\""},
 		{R"(<chain id="c"><do action="x" amount="handful"/></chain>)",
 		 "<chain id=\"c\"> step 1 <do> amount must be one of for_goal, meal, carried, full, pack, got \"handful\""},
+		{R"(<chain id="c"><do action="x" amount="full" every="edible"/></chain>)",
+		 "<chain id=\"c\"> step 1 <do> every is for a take of amount \"pack\" from what its walk reached, with no on"},
 		{R"(<chain id="c"><do action="x" claims="use use"/></chain>)", "<chain id=\"c\"> step 1 <do> claims names \"use\" twice"},
 		{R"(<chain id="c"><do action="x" claims="use grab"/></chain>)",
 		 "<chain id=\"c\"> step 1 <do> claims \"grab\" is not a claim kind (use, source_quantity, slot, inbound, in_flight)"},

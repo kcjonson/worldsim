@@ -30,8 +30,11 @@ namespace ecs {
 	}
 
 	const std::string* ActionSystem::heldEdibleUnit(const Inventory& inventory, uint32_t preferred) {
+		if (preferred == 0) {
+			return heldEdibleUnit(inventory);
+		}
 		const auto&		   registry = assets::AssetRegistry::Get();
-		const std::string& named = preferred != 0 ? registry.getDefName(preferred) : std::string();
+		const std::string& named = registry.getDefName(preferred);
 		if (!named.empty() && inventory.hasItem(named)) {
 			for (const std::string& food : registry.edibleItemNames()) {
 				if (food == named) {
