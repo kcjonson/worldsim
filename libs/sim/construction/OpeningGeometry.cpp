@@ -166,11 +166,11 @@ namespace construction {
 	}
 
 	geometry::Vec2i64 pointAlong(geometry::Vec2i64 from, geometry::Vec2i64 to, std::int64_t distanceMm) {
-		const double dx = static_cast<double>(to.x - from.x);
-		const double dy = static_cast<double>(to.y - from.y);
-		const double length = std::hypot(dx, dy);
+		const double runX = static_cast<double>(to.x - from.x);
+		const double runY = static_cast<double>(to.y - from.y);
+		const double length = std::hypot(runX, runY);
 		const double fraction = length > 0.0 ? static_cast<double>(distanceMm) / length : 0.0;
-		return {from.x + std::llround(dx * fraction), from.y + std::llround(dy * fraction)};
+		return {from.x + std::llround(runX * fraction), from.y + std::llround(runY * fraction)};
 	}
 
 	namespace {
