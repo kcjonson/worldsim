@@ -94,6 +94,14 @@ namespace geometry {
 		bool through = false;
 	};
 
+	/// How far from its wall's half thickness a point of the centreline may measure to a face edge's line and the
+	/// edge still be that wall's face there (section 5.2). The edge's ends are band corners: the wall's own, each
+	/// rounded twice from the centreline, or at a junction a neighbouring band's, set from a trim rounded to the
+	/// millimetre, which the offsetter holds within 3 mm of the face. A notch's points on the edge are rounded once
+	/// more, and so is the point of the centreline. An edge of the wall that passes both ends of an opening's width
+	/// this near lies within a degree of the face's direction, and nothing of a wall but its face does.
+	inline constexpr double kFaceWithinMm = 5.0;
+
 	struct NotchedOutline {
 		std::vector<std::vector<RegionEdge>> loops;
 		/// Per notch, whether the outline holds it.
@@ -105,7 +113,8 @@ namespace geometry {
 	/// the span's ends interpolated along the edge and the inner points `wallHalfMm - openingHalfMm` in from them,
 	/// all rounded. Each Jamb and Leaf edge names its notch by its place in `notches`. A notch 0 deep, one whose
 	/// span no single Wall edge of a face holds, and one that would leave a loop not simple are left out, and the
-	/// loops stay as they were without it.
+	/// loops stay as they were without it. A face is found on the line of the edge as `loops` gave it, whatever
+	/// notches it holds by then, so a wall's last opening is placed as its first is.
 	[[nodiscard]] NotchedOutline notchOutline(const std::vector<std::vector<RegionEdge>>& loops, std::span<const OutlineNotch> notches);
 
 	/// The points of a loop of region edges: edge k's start.

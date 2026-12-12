@@ -650,6 +650,19 @@ namespace geometry {
 		NotchedOutline out;
 		out.loops = loops;
 		out.placed.assign(notches.size(), 0);
+		// Per edge of out.loops, the edge of the outline as it was given that it is a piece of. A face is measured
+		// on that edge's line, the wall's own, and never on a piece's: a piece ends at a notch's rounded points, and
+		// a line through those would carry their rounding on to the next notch along the face.
+		struct FaceLine {
+			Vec2i64 from;
+			Vec2i64 to;
+		};
+		std::vector<std::vector<FaceLine>> faceLines(loops.size());
+		for (std::size_t loop = 0; loop < loops.size(); ++loop) {
+			for (const RegionEdge& edge : loops[loop]) {
+				faceLines[loop].push_back({edge.from, edge.to});
+			}
+		}
 
 		for (std::size_t notchIndex = 0; notchIndex < notches.size(); ++notchIndex) {
 			const OutlineNotch& notch = notches[notchIndex];
@@ -691,10 +704,11 @@ namespace geometry {
 				continue;
 			}
 			// On each face, the one Wall edge of the segment that holds the whole span. An edge is on the face when
-			// the span's two ends on the centreline are the wall's half thickness from the edge's own line, on the
-			// face's side: measured there, each end is off by its own rounding and the edge's and by no more, however
-			// long the wall. A line laid through the span itself would turn with the rounding of two points a door's
-			// width apart and leave a long wall's face by millimetres.
+			// the span's two ends on the centreline are the wall's half thickness from the face's line, on the face's
+			// side, within kFaceWithinMm: measured there, each end is off by its own rounding and by how far the
+			// line's two ends stand from the face, and by no more however long the wall and however many notches the
+			// face already holds. A line laid through the span itself would turn with the rounding of two points a
+			// door's width apart and leave a long wall's face by millimetres.
 			struct Cut {
 				std::size_t				  loop = 0;
 				std::size_t				  edge = 0;
@@ -707,9 +721,10 @@ namespace geometry {
 						if (edge.kind != RegionEdgeKind::Wall || edge.index != notch.segment) {
 							continue;
 						}
-						const Point	 start = toPoint(edge.from);
-						const Point	 run = minus(toPoint(edge.to), start);
-						const double lengthSquared = dotOf(run, run);
+						const FaceLine& line = faceLines[loop][edgeIndex];
+						const Point		start = toPoint(line.from);
+						const Point		run = minus(toPoint(line.to), start);
+						const double	lengthSquared = dotOf(run, run);
 						if (lengthSquared <= 0.0) {
 							continue;
 						}
@@ -720,22 +735,26 @@ namespace geometry {
 						const auto wallHalf = static_cast<double>(notch.wallHalfMm);
 						const auto passesAtTheFace = [&](Point centre) {
 							const Point toward = minus(plus(start, run, dotOf(minus(centre, start), run) / lengthSquared), centre);
-							return dotOf(toward, left) * side > 0.0 && std::abs(std::sqrt(dotOf(toward, toward)) - wallHalf) <= kOnLineMm;
+							return dotOf(toward, left) * side > 0.0 && std::abs(std::sqrt(dotOf(toward, toward)) - wallHalf) <= kFaceWithinMm;
 						};
 						if (!passesAtTheFace(from) || !passesAtTheFace(to)) {
 							continue;
 						}
-						double first = dotOf(minus(from, start), run) / lengthSquared;
-						double second = dotOf(minus(to, start), run) / lengthSquared;
+						// Along the face's line: the span, and the piece of the face this edge is, which runs the
+						// line's way and must hold the span clear of both its ends.
+						const auto alongLine = [&](Point point) { return dotOf(minus(point, start), run) / lengthSquared; };
+						double	   first = alongLine(from);
+						double	   second = alongLine(to);
 						if (first > second) {
 							std::swap(first, second);
 						}
 						const Vec2i64 spanFrom = rounded(plus(start, run, first));
 						const Vec2i64 spanTo = rounded(plus(start, run, second));
-						if (first <= 0.0 || second >= 1.0 || spanFrom == edge.from || spanTo == edge.to || spanFrom == spanTo) {
+						if (first <= alongLine(toPoint(edge.from)) || second >= alongLine(toPoint(edge.to)) || spanFrom == edge.from ||
+							spanTo == edge.to || spanFrom == spanTo) {
 							continue;
 						}
-						// Inward is toward the centreline, square to the edge's own line.
+						// Inward is toward the centreline, square to the face's line.
 						const Point	  acrossEdge{-run.y / length, run.x / length};
 						const double  inward = dotOf(acrossEdge, left) * side > 0.0 ? -1.0 : 1.0;
 						const Vec2i64 innerFrom = rounded(plus(toPoint(spanFrom), acrossEdge, inward * static_cast<double>(depthMm)));
@@ -774,6 +793,12 @@ namespace geometry {
 			if (simple) {
 				out.loops = std::move(notched);
 				out.placed[notchIndex] = 1;
+				// A cut's five pieces lie along the line its edge did, in the order the loops took them.
+				for (const Cut& cut : cuts) {
+					std::vector<FaceLine>& lines = faceLines[cut.loop];
+					const FaceLine		   line = lines[cut.edge];
+					lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(cut.edge) + 1, cut.pieces.size() - 1, line);
+				}
 			}
 		}
 		return out;
