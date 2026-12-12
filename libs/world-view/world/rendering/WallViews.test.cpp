@@ -431,26 +431,26 @@ namespace {
 	}
 
 	// A level whose build gives no view is not asked for again while its key stands, and the nearest level draws in its
-	// place. Here a config change makes the walls prisms at the 48 level alone, and the chunk limit is set so the
-	// room's prism is past it: the room's 48 view from before the change, which drew on while its replacement was
+	// place. Here a config change makes the walls prisms at the 48 level alone, lines as they were at the 24, and the
+	// chunk limit is set so the room's prism is past it: the room's 48 view from before the change, which drew on while its replacement was
 	// built, goes when that build fails, so the room draws its new reference view beside the lone wall's new 48 view
 	// and never the older config's.
 	TEST_F(WallLevelsTest, FailedLevelDrawsTheNearestAndKeepsNoOlderView) {
 		buildBase();
-		// A least face of 5 px: a Standard wall, 4.8 px at the 24 level and 9.6 at the 48, has no taper at either.
+		// A least face of 5 px: a Standard wall, 4.8 px at the 24 level and 9.6 at the 48, is a line at both.
 		config.walls.faceMinimumPixels = 5.0F;
 		// A least face of 3.5 px: a prism from 8 px wide, so at the 48 level and not at the 24.
 		assets::ViewConfig retuned = config;
 		retuned.walls.faceMinimumPixels = 3.5F;
 		const std::vector<std::uint32_t> prisms = vertexCountsAt(48.0F, retuned);
 		ASSERT_EQ(prisms.size(), 2U);
-		std::uint32_t limit = 0;
+		// The limit holds every view but the room's prism: each graph's lines, and the lone wall's prism.
+		std::uint32_t limit = prisms[1];
 		for (const std::vector<std::uint32_t>& counts :
 			 {vertexCountsAt(24.0F, config), vertexCountsAt(48.0F, config), vertexCountsAt(24.0F, retuned)}) {
 			limit = std::max({limit, counts[0], counts[1]});
 		}
 		ASSERT_GT(prisms[0], limit) << "the room's prism holds the most";
-		ASSERT_LE(prisms[1], limit);
 		views = std::make_unique<worldview::WallViews>(kUncut, limit);
 
 		frame(48.0F);

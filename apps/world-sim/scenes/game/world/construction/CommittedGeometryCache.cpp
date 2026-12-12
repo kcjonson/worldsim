@@ -294,8 +294,9 @@ namespace world_sim {
 			if (!anyFlat) {
 				continue;
 			}
-			const geometry::WallRegionOutlines outlines =
-				geometry::wallRegionOutlines(shape.geometrySegments, gaps, shape.bands, regionOf, rank);
+			const geometry::WallRegionOutlines outlines = geometry::wallRegionOutlines(
+				shape.geometrySegments, gaps, shape.bands, regionOf, geometry::junctionOwnersByRank(shape.bands, rank)
+			);
 
 			std::vector<std::vector<geometry::Ring>> rings(shape.segments.size());
 			for (std::size_t member = 0; member < shape.segments.size(); ++member) {

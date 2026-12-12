@@ -182,6 +182,18 @@ namespace {
 			return area;
 		}
 
+		/// The colour of a floor's edge at a level with no face (section 17.8): `color`, lineOutlineMix of the way to
+		/// the outline's.
+		cedar::Color lineColor(const cedar::Color& color) const {
+			const float mix = config.walls.lineOutlineMix;
+			return {
+				color.r + (config.outlineColor.r - color.r) * mix,
+				color.g + (config.outlineColor.g - color.g) * mix,
+				color.b + (config.outlineColor.b - color.b) * mix,
+				1.0F,
+			};
+		}
+
 		static constexpr glm::vec2 kSouth{0.0F, 1.0F};
 
 		construction::ConstructionWorld world;
@@ -350,8 +362,9 @@ namespace {
 		EXPECT_EQ(worldview::floorLiftMicrometers(0.25F, config), 87500);
 		EXPECT_EQ(worldview::floorFaceLiftMm(87500, config, 24.0F), 88);
 
+		// Under strokeThinBelowPixelsPerMeter a face is no darker than the floor's line (FarLevelsGiveUpTheDarkEdge).
 		place(box(0, 0, 9000, 7000));
-		EXPECT_NEAR(boxIn(viewAt(16.0F), faceColor(kSouth)).maxY, 7.063F, 1e-4F);
+		EXPECT_NEAR(boxIn(viewAt(16.0F), lineColor(floorColor)).maxY, 7.063F, 1e-4F);
 		const FloorView zoomedOut = viewAt(8.0F);
 		EXPECT_EQ(zoomedOut.faceEdges, 0U);
 		EXPECT_TRUE(boxIn(zoomedOut, faceColor(kSouth)).empty());
@@ -372,12 +385,60 @@ namespace {
 		EXPECT_GT(inkIn(viewAt(16.0F), jointColor), 27.0F * 9.0F / 16.0F);
 		EXPECT_EQ(areaIn(reference, jointColor), 0.0F) << "a joint a pixel wide is its centre line and a ramp either side";
 		EXPECT_GT(areaIn(viewAt(160.0F), jointColor), 0.0F) << "wider than a pixel, it is whole between its ramps";
-		// At 8 the floor is its flat fill and its silhouette.
+		// At 8 the floor is its flat fill and the line round it.
 		const FloorView zoomedOut = viewAt(8.0F);
 		EXPECT_EQ(zoomedOut.joints, 0U);
 		EXPECT_EQ(inkIn(zoomedOut, jointColor), 0.0F);
 		EXPECT_NEAR(areaIn(zoomedOut, floorColor), 63.0F, 1e-3F);
-		EXPECT_EQ(areaOfAnythingElse(zoomedOut, {}), 0.0F);
+		EXPECT_EQ(areaOfAnythingElse(zoomedOut, {lineColor(floorColor)}), 0.0F);
+	}
+
+	// Sections 17.7 and 17.8 under `walls strokeThinBelowPixelsPerMeter`, 24. A 9 by 7 m floor, 32 m round.
+	// - At the 8 level, which draws no face, its edge is one line a pixel wide (0.125 m) in the floor's colour
+	//   lineOutlineMix of the way to the outline's, and nothing is drawn in the outline's colour.
+	// - At the 16 level the south face, held at a pixel (63 mm), is that line colour, lighter than its 0.56 tone, and
+	//   the silhouette round the floor and the face, 32.126 m, is strokeWallFraction of the face's height, 6.9 mm, where
+	//   the hold would make it 62.5.
+	// - At the 24 level nothing changes: the face is toned and the silhouette is held at a pixel.
+	// A seam's top stroke, 3 m here at 0.8, is its own 0.025 m under the limit and held at a pixel from it. Two members
+	// in two colours each have their own line along their own edges, 17 m of the outline each.
+	TEST_F(FloorViewTest, FarLevelsGiveUpTheDarkEdge) {
+		const cedar::Color line = lineColor(floorColor);
+		place(box(0, 0, 9000, 7000));
+		const FloorView farOut = viewAt(8.0F);
+		EXPECT_NEAR(inkIn(farOut, line), 32.0F * 0.125F, 0.05F);
+		EXPECT_EQ(inkIn(farOut, config.outlineColor), 0.0F);
+
+		const FloorView nearer = viewAt(16.0F);
+		EXPECT_EQ(nearer.faceEdges, 1U);
+		EXPECT_NEAR(areaIn(nearer, line), 9.0F * 0.063F, 0.001F);
+		EXPECT_EQ(areaIn(nearer, faceColor(kSouth)), 0.0F);
+		EXPECT_NEAR(inkIn(nearer, config.outlineColor), 32.126F * config.walls.strokeWallFraction * 0.063F, 0.005F);
+
+		const FloorView reference = viewAt(24.0F);
+		EXPECT_NEAR(areaIn(reference, faceColor(kSouth)), 9.0F * 0.053F, 0.001F);
+		EXPECT_EQ(inkIn(reference, line), 0.0F);
+		EXPECT_NEAR(inkIn(reference, config.outlineColor), 32.106F / 24.0F, 0.02F);
+
+		// The shipped top stroke is the outline's colour at its own opacity; here it is told apart.
+		config.outlineTopColor = {1.0F, 0.0F, 1.0F, config.outlineTopColor.a};
+		world = construction::ConstructionWorld();
+		place(box(0, 0, 4000, 6000));
+		place(box(4000, 3000, 8000, 9000));
+		const float opacity = config.outlineTopColor.a;
+		EXPECT_NEAR(inkIn(viewAt(16.0F), config.outlineTopColor), 3.0F * config.outlineTopWidthMeters * opacity, 0.002F);
+		EXPECT_NEAR(inkIn(viewAt(24.0F), config.outlineTopColor), 3.0F / 24.0F * opacity, 0.002F);
+
+		const std::vector<FloorGroup> all = groups();
+		ASSERT_EQ(all.size(), 1U);
+		ASSERT_EQ(all[0].members.size(), 2U);
+		worldview::FloorBuild build = buildOf(all[0], 8.0F);
+		const cedar::Color	  other{0.2F, 0.4F, 0.8F, 1.0F};
+		build.colors[1] = other;
+		const FloorView twoColors = worldview::buildFloorView(build);
+		EXPECT_NEAR(inkIn(twoColors, line), 17.0F * 0.125F, 0.05F);
+		EXPECT_NEAR(inkIn(twoColors, lineColor(other)), 17.0F * 0.125F, 0.05F);
+		EXPECT_EQ(inkIn(twoColors, config.outlineColor), 0.0F);
 	}
 
 	TEST_F(FloorViewTest, SeamIsTheTopStroke) {

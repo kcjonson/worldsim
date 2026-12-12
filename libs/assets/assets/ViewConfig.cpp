@@ -122,6 +122,9 @@ namespace assets {
 		walls.faceMinimumPixels = attribute("walls", "faceMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.capMinimumPixels = attribute("walls", "capMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.strokeMinimumPixels = attribute("walls", "strokeMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
+		walls.lineOutlineMix = attribute("walls", "lineOutlineMix", 0.0F, true, 1.0F, "from 0 to 1");
+		walls.strokeWallFraction = attribute("walls", "strokeWallFraction", 0.0F, false, 0.5F, "above 0 and at most 0.5");
+		walls.strokeThinBelowPixelsPerMeter = attribute("walls", "strokeThinBelowPixelsPerMeter", 0.0F, true, 1000.0F, "from 0 to 1000");
 		{
 			const pugi::xml_node			  element = root.child("walls");
 			std::optional<std::vector<float>> levels = parseDetailLevels(element.attribute("detailLevels").as_string());
@@ -163,8 +166,18 @@ namespace assets {
 		);
 		onlyAttributes(
 			root.child("walls"),
-			{"shortLift", "taperFraction", "faceMinimumPixels", "capMinimumPixels", "strokeMinimumPixels", "detailLevels"},
-			"<walls>", source, out.problems
+			{"shortLift",
+			 "taperFraction",
+			 "faceMinimumPixels",
+			 "capMinimumPixels",
+			 "strokeMinimumPixels",
+			 "lineOutlineMix",
+			 "strokeWallFraction",
+			 "strokeThinBelowPixelsPerMeter",
+			 "detailLevels"},
+			"<walls>",
+			source,
+			out.problems
 		);
 		onlyAttributes(root.child("wallHighlight"), {"widthFraction", "insetFraction", "lighten"}, "<wallHighlight>", source, out.problems);
 		onlyAttributes(root.child("floors"), {"boardMinimumPixels"}, "<floors>", source, out.problems);
@@ -237,6 +250,9 @@ namespace assets {
 		wall("walls faceMinimumPixels", &WallViewConfig::faceMinimumPixels);
 		wall("walls capMinimumPixels", &WallViewConfig::capMinimumPixels);
 		wall("walls strokeMinimumPixels", &WallViewConfig::strokeMinimumPixels);
+		wall("walls lineOutlineMix", &WallViewConfig::lineOutlineMix);
+		wall("walls strokeWallFraction", &WallViewConfig::strokeWallFraction);
+		wall("walls strokeThinBelowPixelsPerMeter", &WallViewConfig::strokeThinBelowPixelsPerMeter);
 		if (from.walls.detailLevels != to.walls.detailLevels) {
 			found.push_back({.key = "walls detailLevels"});
 		}

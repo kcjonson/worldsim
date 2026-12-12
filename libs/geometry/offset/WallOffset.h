@@ -264,16 +264,27 @@ namespace geometry {
 		std::vector<std::vector<std::vector<RegionEdge>>> regions;
 	};
 
+	// Per junction of the bands, its incident segment of the greatest `rank`
+	// (one per segment), ties to the lowest index: the owner where the tallest
+	// wall takes its corner.
+	std::vector<std::size_t> junctionOwnersByRank(const WallBands& bands, std::span<const std::uint32_t> rank);
+
 	// The outlines of the regions `regionOf` (one region index per segment) cuts a
 	// graph into, from the rings wallPiecesAndOutline walks: an edge cancels only
 	// between two rings of one region, so each region's outline is closed and the
 	// edges between regions remain, as Seam edges, on both sides. It takes
 	// wallPiecesAndOutline's corner rule, so regions meet with no sliver. A
-	// junction goes to its incident segment of the greatest `rank`, ties to the
-	// lowest index. With every segment in one region the loops are the outline
-	// wallPiecesAndOutline gives, edge for edge, with no seams.
-	WallRegionOutlines wallRegionOutlines(const std::vector<WallSegment>& segments, const std::vector<std::vector<WallGap>>& gaps,
-										  const WallBands& bands, std::span<const std::size_t> regionOf, std::span<const std::uint32_t> rank);
+	// junction goes to the region of `junctionOwner`'s segment for it (one per
+	// junction of the bands, each incident to its junction). With every segment
+	// in one region the loops are the outline wallPiecesAndOutline gives, edge
+	// for edge, with no seams.
+	WallRegionOutlines wallRegionOutlines(
+		const std::vector<WallSegment>&			 segments,
+		const std::vector<std::vector<WallGap>>& gaps,
+		const WallBands&						 bands,
+		std::span<const std::size_t>			 regionOf,
+		std::span<const std::size_t>			 junctionOwner
+	);
 
 	// Simplification pass (Clipper2 concept, D2): drop collinear vertices and
 	// vertices within `epsilonMm` of the kept outline (sub-mm slivers from

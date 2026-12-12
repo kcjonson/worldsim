@@ -105,7 +105,11 @@ Every line and edge of a wall is smooth at any angle. A wall drawn on a diagonal
 
 ## Small sizes
 
-No stroke draws thinner than one screen pixel. A wall face narrower than one screen pixel draws one screen pixel wide, as long as the cap beside it keeps at least one screen pixel of width, so a wall three pixels wide or more is drawn whole: every wall is at the default zoom, the thinnest included. A wall narrower than that loses its taper and nothing else: it stands straight, a box with its cap at the footprint's full width, raised as every wall's is, and a face under the cap on each side that looks toward the viewer. A wall keeps its height this way until that height is itself under one screen pixel, which is far out, where the thinnest wall is under a pixel wide; from there a wall is its cap and its outline.
+A wall face narrower than one screen pixel draws one screen pixel wide, as long as the cap beside it keeps at least one screen pixel of width, so a wall three pixels wide or more is drawn whole: every wall is at the default zoom, the thinnest included. From the default zoom in, no stroke of a wall draws thinner than one screen pixel.
+
+A wall narrower than three pixels is a line: one band along its centre, as wide as the wall and never under a pixel, in a colour part way from the wall's own to the outline's (45% of the way: a Wood wall's line is #85603D). It has no cap, no faces, no highlight, and no outline, so far out a building reads as lines in the colour of its walls, not as a block of outline. A built door or window on such a wall is a break in the line in the door's or the glass's colour; one not yet built draws nothing. Where a line meets two or more walls that stand, it stops at their edge. Where one standing wall ends on a line, the line runs on through and the wall stands from the line's edge, so no stub of it shows past the line. Two lines at a corner close it square.
+
+Farther out than the default zoom, a wall that still stands draws its outline and its cap's top line thinner and fainter: at most 11% of the wall's width on the screen, so the outline never outweighs the wall it runs round. Walls joined in one standing stretch share the thinnest one's outline.
 
 The notch at an opening is detail for close views. It draws only while its depth is at least two screen pixels. Farther out the drawn outline is the footprint's outline, straight across the opening, and the opening draws across the wall's whole thickness.
 
@@ -235,7 +239,8 @@ The slab takes the placed-item part outline, as walls do: the silhouette stroke 
 - Close up (160 px a metre) the face is 8.48 px deep, the rows 40 px apart, and the joints 1.6 px.
 - The floor is drawn at the wall detail levels (2, 4, 8, 16, 24, 48, 96, and 160 px a metre), each zoom taking one of them, as walls do.
 - At the 16 px a metre level the face is held at one pixel (it would be 0.84 px) and the rows are 4 px apart, with one-pixel joints.
-- At the 8 px a metre level and every level farther out, the floor is its flat colour and its outline: no face (0.42 px and less) and no joints (rows 2 px apart and less).
+- At the 16 px a metre level the edge is lighter than at the default zoom, as a wall's is (Small sizes): the face is no darker than the floor's line colour (the floor's colour 45% of the way to the outline's), which is what a south face is drawn in, and the outline round the floor and its faces is a trace, 11% of the face's height. The seam between two built foundations is its own width, under half a pixel.
+- At the 8 px a metre level and every level farther out, the floor is its flat colour with one line round it: no face (0.42 px and less) and no joints (rows 2 px apart and less). The line is a pixel wide in the floor's line colour, in place of the outline. A seam between two built foundations fades out with distance, so a far floor of several foundations reads as one.
 
 ### Unbuilt foundations
 
