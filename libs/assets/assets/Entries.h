@@ -57,7 +57,7 @@ namespace assets {
 		std::string_view tuning;
 	};
 
-	inline constexpr std::array<FactDeclaration, 28> kFacts = {{
+	inline constexpr std::array<FactDeclaration, 29> kFacts = {{
 		{.name = "distance", .takesArgument = false, .tuning = {}},
 		{.name = "held", .takesArgument = false, .tuning = {}},
 		{.name = "on_shore", .takesArgument = false, .tuning = "within"},
@@ -86,6 +86,7 @@ namespace assets {
 		{.name = "flammable", .takesArgument = false, .tuning = {}},
 		{.name = "colony_stock", .takesArgument = false, .tuning = {}},
 		{.name = "destination_distance", .takesArgument = false, .tuning = {}},
+		{.name = "sleeping", .takesArgument = false, .tuning = {}},
 	}};
 
 	/// The providers the sim implements that set a need's level each tick (`<setBy provider>`).
@@ -288,8 +289,8 @@ namespace assets {
 	inline constexpr std::array<std::string_view, 5> kClaimKindNames = {"use", "source_quantity", "slot", "inbound", "in_flight"};
 
 	/// The events a step ends on (`<ends on>`), as bits.
-	enum class EndEvent : uint8_t { HeldGone, TargetGone, TargetLeft };
-	inline constexpr std::array<std::string_view, 3> kEndEventNames = {"held_gone", "target_gone", "target_left"};
+	enum class EndEvent : uint8_t { HeldGone, TargetGone, TargetLeft, TargetAsleep };
+	inline constexpr std::array<std::string_view, 4> kEndEventNames = {"held_gone", "target_gone", "target_left", "target_asleep"};
 
 	struct GoStep {
 		std::optional<EntryReference<QueryEntry>> query;
@@ -334,6 +335,9 @@ namespace assets {
 	struct ChainStep {
 		std::variant<GoStep, DoStep, HaveStep, ThinkStep, NeedStep, DropStep, RunStep, LeaveColonyStep> step;
 		uint8_t																							ends = 0;
+		/// `<ends on="target_left" beyond>`: the creature target has left once it is more than this many metres from him
+		/// (out of earshot), rather than once it moves from where it stood as the step began.
+		std::optional<float> leftBeyond;
 	};
 
 	struct ChainEntry {
@@ -464,6 +468,9 @@ namespace assets {
 		ToastLevel toast = ToastLevel::None;
 		/// `tendency`: what the player reads the behavior as once it is a tendency of his ("Hoards").
 		std::string tendency;
+		/// `card`: what the roster card's meter reads during the episode ("Venting"), short and naming no target; the
+		/// info panel, the toast, and the Log read the whole label.
+		std::string card;
 	};
 
 	struct BehaviorEntry {

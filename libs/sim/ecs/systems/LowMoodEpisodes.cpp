@@ -646,15 +646,28 @@ namespace ecs {
 		}
 	}
 
-	std::optional<std::string> AIDecisionSystem::lowMoodLabelOf(EntityID colonist, const Task& task) const {
+	const std::string* AIDecisionSystem::lowMoodCardOf(const Task& task) const {
 		const assets::EntryHandle<assets::BehaviorEntry> behavior = task.chain.lowMood;
 		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::LowMood || library == nullptr ||
 			!behavior.valid() || behavior.index >= library->behaviors.size()) {
+			return nullptr;
+		}
+		return &library->behaviors[behavior.index].lowMood->card;
+	}
+
+	std::optional<AIDecisionSystem::EpisodeToast> AIDecisionSystem::episodeToastOf(EntityID colonist) const {
+		const auto* held = world->getComponent<LowMoodEpisode>(colonist);
+		if (held == nullptr || library == nullptr || held->behavior.index >= library->behaviors.size()) {
 			return std::nullopt;
 		}
-		const assets::BehaviorEntry& entry = library->behaviors[behavior.index];
-		const auto*					 held = world->getComponent<LowMoodEpisode>(colonist);
-		return lowMoodLabelText(entry.label.empty() ? entry.id : entry.label, held != nullptr ? held->targetName : nullptr);
+		const assets::BehaviorEntry& behavior = library->behaviors[held->behavior.index];
+		if (behavior.lowMood->toast == assets::ToastLevel::None) {
+			return std::nullopt;
+		}
+		return EpisodeToast{
+			.level = behavior.lowMood->toast,
+			.text = lowMoodLabelText(behavior.label.empty() ? behavior.id : behavior.label, held->targetName),
+		};
 	}
 
 	const std::string* AIDecisionSystem::keepTargetName(std::string name) {

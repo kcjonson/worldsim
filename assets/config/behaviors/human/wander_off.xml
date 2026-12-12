@@ -3,7 +3,7 @@
      there. -->
 <behavior id="wander_off" label="Wandering off alone">
   <!-- Ramp 40 / 30, base 8, cooldown 12 h. -->
-  <lowMood rampStart="40" rampFull="30" base="8" cooldownHours="12" announce="wandered_off" tendency="Wanders off" toast="none">
+  <lowMood rampStart="40" rampFull="30" base="8" cooldownHours="12" announce="wandered_off" tendency="Wanders off" toast="none" card="Wandering off">
     <!-- Its end below would be true at the start for a colonist with an urgent need, ending it for nothing done. -->
     <requires when="not any_need_urgent"/>
     <!-- Crowded x2: crowding answers it. -->

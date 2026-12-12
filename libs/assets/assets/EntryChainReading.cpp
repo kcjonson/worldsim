@@ -112,13 +112,23 @@ namespace assets::entry_loading {
 			childrenOnly(stepNode, {"ends"}, where);
 			for (const pugi::xml_node ends : stepNode.children("ends")) {
 				const std::string endsLabel = where + " <ends>";
-				attributesOnly(ends, {"on"}, endsLabel);
-				if (const std::optional<std::size_t> event = choice(ends, "on", endsLabel, kEndEventNames, true)) {
+				attributesOnly(ends, {"on", "beyond"}, endsLabel);
+				const std::optional<std::size_t> event = choice(ends, "on", endsLabel, kEndEventNames, true);
+				if (event.has_value()) {
 					const auto bit = static_cast<uint8_t>(1U << *event);
 					if ((step.ends & bit) != 0) {
 						fail(endsLabel, "on " + inQuotes(kEndEventNames[*event]) + " is given twice");
 					}
 					step.ends |= bit;
+				}
+				// Only a creature target's leaving a `do` is measured from him: the other events are no distance, and a `go`
+				// follows the creature, so it never leaves one.
+				if (!ends.attribute("beyond").empty()) {
+					if ((event.has_value() && static_cast<EndEvent>(*event) != EndEvent::TargetLeft) || element != "do") {
+						fail(endsLabel, "beyond is for a do step's on=\"target_left\" alone");
+					} else {
+						step.leftBeyond = boundedNumber(ends, "beyond", endsLabel, 0.0F, std::numeric_limits<float>::max(), true);
+					}
 				}
 			}
 			entry.steps.push_back(std::move(step));

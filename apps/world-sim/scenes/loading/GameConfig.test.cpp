@@ -145,7 +145,7 @@ TEST_F(GameConfigNamesTest, AnUnknownKindInALowMoodTargetIsOneError) {
 	const auto lowMoodDrawing = [this](const std::string& kind, const std::string& trait) {
 		std::filesystem::create_directories(root / "config" / "behaviors" / "test");
 		std::ofstream(root / "config" / "behaviors" / "test" / "sulking.xml") << R"(<behavior id="sulking">
-  <lowMood base="6" cooldownHours="4" announce="idle_musing" toast="warn" tendency="Sulks"><target query="drawn"/><weight when="human_mood(target) &lt; 0.3" multiply="2"/>
+  <lowMood base="6" cooldownHours="4" announce="idle_musing" toast="warn" tendency="Sulks" card="Sulking"><target query="drawn"/><weight when="human_mood(target) &lt; 0.3" multiply="2"/>
     <effect chain="sulk"/><ends after="task"/><relief amount="none"/>
     <affinity attribute="civility" from="10" to="0" add="0.5"/><affinity trait=")"
 																		  << trait << R"("/></lowMood>

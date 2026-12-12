@@ -103,6 +103,7 @@ namespace queries {
 		 .describes = describes::kItems,
 		 .readsStorageContainers = true},
 		{.name = "destination_distance", .scope = FactScope::Item, .low = 0.0F, .high = kUnbounded, .answered = true, .readsGoal = true},
+		{.name = "sleeping", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kMover},
 	}};
 
 	/// The index of the fact named `name` in kFactSpecs (and assets::kFacts); kFactSpecs.size() for none.
@@ -129,6 +130,7 @@ namespace queries {
 		inline constexpr uint16_t kHumanMood = factIndex("human_mood");
 		inline constexpr uint16_t kColonyStock = factIndex("colony_stock");
 		inline constexpr uint16_t kDestinationDistance = factIndex("destination_distance");
+		inline constexpr uint16_t kSleeping = factIndex("sleeping");
 	} // namespace fact
 
 	/// `on_shore` at a measured distance to water: a place exactly the tuned distance away is on the shore, as

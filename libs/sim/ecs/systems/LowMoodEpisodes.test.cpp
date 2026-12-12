@@ -64,10 +64,9 @@ namespace ecs::test {
 
 		constexpr uint32_t kSeed = 20261205;
 
-		/// The thought types the tests' behaviors give: the stack holding it together builds, the relief's words, and a
-		/// momentary thought each think-only behavior gives, which the tests count its picks by.
+		/// The thought types the tests' behaviors give beside the shipped ones (holding it together's stack among them): the
+		/// relief's words, and a momentary thought each think-only behavior gives, which the tests count its picks by.
 		constexpr const char* kThoughts = R"(
-  <thought id="bottled_up" label="Bottled up" importance="normal" stacks="true"><feeling is="resigned" mood="-2" hours="24"/></thought>
   <thought id="test_relieved" label="Felt better" importance="normal"><feeling is="relieved" mood="+1" hours="1"/></thought>
   <thought id="test_held" label="Held it in" importance="normal"><feeling is="content"/></thought>
   <thought id="test_sighed" label="Sighed" importance="normal"><feeling is="content"/></thought>
@@ -76,7 +75,7 @@ namespace ecs::test {
 )";
 
 		/// What every test behavior's `<lowMood>` says of itself: its announcement, its toast, and its tendency's name.
-		const std::string kSpoken = R"(announce="test_announced" toast="none" tendency="Has moments")";
+		const std::string kSpoken = R"(announce="test_announced" toast="none" tendency="Has moments" card="Having a moment")";
 
 		/// A think-only behavior `id` of `base`, giving `thought`, with `rows` inside its `<lowMood>`, `ramp` as its ramp
 		/// attributes, `entries` (its queries) beside its chain, and `cooldownHours` its cooldown: by default less than the
@@ -142,7 +141,7 @@ namespace ecs::test {
 		/// Sulking where he stands for 30 s, an interruptable action, with small relief and a 4-hour cooldown.
 		const std::pair<std::string, std::string> kSulk = {
 			"sulk", R"(<behavior id="sulk" label="Sulking">
-  <lowMood announce="test_announced" toast="none" tendency="Sulks" rampStart="100" rampFull="0" base="10" cooldownHours="4"><effect chain="sulk_here"/><ends after="task"/><relief amount="small" thought="test_relieved"/></lowMood>
+  <lowMood announce="test_announced" toast="none" tendency="Sulks" card="Having a moment" rampStart="100" rampFull="0" base="10" cooldownHours="4"><effect chain="sulk_here"/><ends after="task"/><relief amount="small" thought="test_relieved"/></lowMood>
   <chain id="sulk_here"><do action="sulk"/></chain>
 </behavior>)"
 		};
@@ -251,7 +250,7 @@ namespace ecs::test {
 			actions = resolveActionEntries(loaded.library);
 			ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
 			world->registerSystem<ActionSystem>(actions.actions, rngSeed);
-			thoughtTypes = std::make_unique<testing::TestThoughtTypes>(kThoughts);
+			thoughtTypes = std::make_unique<testing::TestThoughtTypes>(std::string(kThoughts) + std::string(testing::kShippedThinkThoughts));
 			ASSERT_TRUE(thoughtTypes->errors.empty()) << ::testing::PrintToString(thoughtTypes->errors);
 			world->registerSystem<ThoughtSystem>(thoughtTypes->types, rngSeed);
 			testing::LibraryNames names = testing::LibraryNames::of(testing::shippedEntries());
@@ -776,9 +775,10 @@ namespace ecs::test {
 		EXPECT_EQ(decisions.enterControl(low), AIDecisionSystem::OrderRefusal::InEpisode);
 		EXPECT_EQ(world->getComponent<PlayerControlled>(low), nullptr);
 		EXPECT_TRUE(running(low, "test/sulk_here")) << "he goes on with the episode";
-		const std::optional<std::string> label = decisions.lowMoodLabelOf(low, *world->getComponent<Task>(low));
-		ASSERT_TRUE(label.has_value());
-		EXPECT_EQ(*label, "Sulking") << "his card reads the behavior's label";
+		EXPECT_EQ(world->getComponent<Task>(low)->reason, "Sulking") << "his task line reads the behavior's label";
+		const std::string* card = decisions.lowMoodCardOf(*world->getComponent<Task>(low));
+		ASSERT_NE(card, nullptr);
+		EXPECT_EQ(*card, "Having a moment") << "his card reads its card";
 		world.reset();
 	}
 
@@ -853,7 +853,7 @@ namespace ecs::test {
 	TEST_F(LowMoodTest, AnEpisodeWhoseChainFailsPartWayGivesNoRelief) {
 		useEpisodes(1.0F);
 		load({{"sulk_then_lie_down", R"(<behavior id="sulk_then_lie_down" label="Sulking">
-  <lowMood announce="test_announced" toast="none" tendency="Sulks" rampStart="100" rampFull="0" base="10" cooldownHours="4"><effect chain="sulk_then_bed"/><ends after="task"/><relief amount="small" thought="test_relieved"/></lowMood>
+  <lowMood announce="test_announced" toast="none" tendency="Sulks" card="Sulking" rampStart="100" rampFull="0" base="10" cooldownHours="4"><effect chain="sulk_then_bed"/><ends after="task"/><relief amount="small" thought="test_relieved"/></lowMood>
   <chain id="sulk_then_bed"><do action="sulk"/><go query="bed"/></chain>
   <query id="bed"><from capability="sleepable"/><weigh fact="distance" by="-1"/></query>
 </behavior>)"}});
@@ -1771,10 +1771,10 @@ namespace ecs::test {
 		ASSERT_TRUE(announced->moodCause.has_value());
 		EXPECT_EQ(thoughts.causeNames[*announced->moodCause], "Hunger") << "what set it off";
 
-		const std::optional<std::string> label = world->getSystem<AIDecisionSystem>().lowMoodLabelOf(low, *world->getComponent<Task>(low));
-		ASSERT_TRUE(label.has_value());
-		EXPECT_EQ(*label, "Brooding by the Berry") << "his card names the food the storage container holds";
-		EXPECT_EQ(world->getComponent<Task>(low)->reason, "Brooding by the Berry") << "and so does his task line";
+		EXPECT_EQ(world->getComponent<Task>(low)->reason, "Brooding by the Berry") << "his task line names the food the storage container holds";
+		const std::string* card = world->getSystem<AIDecisionSystem>().lowMoodCardOf(*world->getComponent<Task>(low));
+		ASSERT_NE(card, nullptr);
+		EXPECT_EQ(*card, "Having a moment") << "his card names none, whatever the target is called";
 
 		world.reset();
 	}
@@ -1796,14 +1796,13 @@ namespace ecs::test {
 		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/glare", rin), AIDecisionSystem::EpisodeRefusal::None);
 		world->update(0.016F);
 		ASSERT_TRUE(running(low, "test/glare_at"));
-		std::optional<std::string> label = world->getSystem<AIDecisionSystem>().lowMoodLabelOf(low, *world->getComponent<Task>(low));
-		ASSERT_TRUE(label.has_value());
-		EXPECT_EQ(*label, "Glaring at Rin");
+		EXPECT_EQ(world->getComponent<Task>(low)->reason, "Glaring at Rin");
 
 		world->destroyEntity(rin);
-		label = world->getSystem<AIDecisionSystem>().lowMoodLabelOf(low, *world->getComponent<Task>(low));
-		ASSERT_TRUE(label.has_value());
-		EXPECT_EQ(*label, "Glaring at Rin") << "read at the pick, not looked up again";
+		const LowMoodEpisode* held = world->getComponent<LowMoodEpisode>(low);
+		ASSERT_NE(held, nullptr);
+		ASSERT_NE(held->targetName, nullptr);
+		EXPECT_EQ(*held->targetName, "Rin") << "read at the pick, not looked up again";
 		world.reset();
 	}
 

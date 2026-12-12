@@ -32,6 +32,22 @@
     <feeling is="resigned"/>
     <line>Latrines are a social construct.</line>
   </thought>
+  <thought id="needed_to_vent" label="Vented to {subject}" importance="major">
+    <feeling is="annoyed"/>
+    <line>Can I tell you something? It's long.</line>
+  </thought>
+  <thought id="snapped_at" label="Snapped at {subject}" importance="major">
+    <feeling is="annoyed"/>
+    <line>Oh, so that's how we fold blankets?</line>
+  </thought>
+  <thought id="picked_an_argument" label="Argued with {subject}" importance="major">
+    <feeling is="furious"/>
+    <line>And ANOTHER thing.</line>
+  </thought>
+  <thought id="moped" label="Moped" importance="major">
+    <feeling is="miserable"/>
+    <line>What's even the point of soup.</line>
+  </thought>
 
   <!-- Reliefs: the words only; the relief table in the creature's mood.xml gives each its size and hours. -->
   <thought id="walked_it_off" label="Walked it off" importance="normal">
@@ -41,5 +57,36 @@
   <thought id="slept_it_off" label="Slept it off" importance="normal">
     <feeling is="relieved"/>
     <line>I feel almost human.</line>
+  </thought>
+  <thought id="got_it_off_my_chest" label="Got it off my chest" importance="normal">
+    <feeling is="relieved"/>
+    <line>{subject} is a good listener.</line>
+  </thought>
+  <thought id="said_my_piece" label="Said my piece" importance="normal">
+    <feeling is="smug"/>
+    <line>That needed saying.</line>
+  </thought>
+
+  <!-- What a low colonist's behavior leaves on the others: the one he vents, snipes, or argues at, and those who see him
+       mope. Small and short beside an ordinary need's thought: it stings a little and passes. -->
+  <thought id="got_an_earful" label="Got an earful from {subject}" importance="normal">
+    <feeling is="weary" mood="-2" hours="6"/>
+    <line>{subject} sure had a lot to say.</line>
+    <line>I just nodded. A lot.</line>
+  </thought>
+  <thought id="sniped_at" label="Sniped at by {subject}" importance="normal">
+    <feeling is="annoyed" mood="-4" hours="12"/>
+    <line>What did I ever do to {subject}?</line>
+  </thought>
+  <thought id="argued_at" label="Argued at by {subject}" importance="normal">
+    <feeling is="annoyed" mood="-4" hours="12"/>
+    <feeling is="furious" when="attribute(civility) &lt;= 6" mood="-6" hours="12"/>
+    <line>{subject} yelled at me. Rude.</line>
+    <line feeling="furious">Fine. I have words for {subject} too.</line>
+    <line feeling="furious">Oh, I'll remember this, {subject}.</line>
+  </thought>
+  <thought id="gloomy_company" label="Sat near a raincloud" importance="normal">
+    <feeling is="uneasy" mood="-2" hours="6"/>
+    <line>{subject} is a whole raincloud.</line>
   </thought>
 </thoughts>

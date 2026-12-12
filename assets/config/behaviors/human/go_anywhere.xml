@@ -3,7 +3,7 @@
      himself where he stands, leaving a bio pile. -->
 <behavior id="go_anywhere" label="Going wherever">
   <!-- Ramp 40 / 30, base 4, cooldown 6 h. -->
-  <lowMood rampStart="40" rampFull="30" base="4" cooldownHours="6" announce="went_wherever" tendency="Goes wherever" toast="none">
+  <lowMood rampStart="40" rampFull="30" base="4" cooldownHours="6" announce="went_wherever" tendency="Goes wherever" toast="none" card="Going wherever">
     <!-- Something to relieve, or the act would leave a pile from nothing. -->
     <requires when="need(bladder) &lt; 80 or need(digestion) &lt; 80"/>
     <!-- No latrine x2. -->

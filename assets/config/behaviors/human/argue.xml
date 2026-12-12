@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/argue: Argue. See /docs/design/game-systems/colonists/mood.md (Social). One-sided: he walks to a colonist and
+     argues at him, and the target gets a thought and keeps doing what he was doing. -->
+<behavior id="argue" label="Arguing with {target}">
+  <!-- Ramp 25 / 15, base 8, cooldown 12 h. -->
+  <lowMood rampStart="25" rampFull="15" base="8" cooldownHours="12" announce="picked_an_argument" tendency="Argues" toast="warn" card="Arguing">
+    <!-- A colonist within 5 m. -->
+    <target query="who_to_argue_with"/>
+    <!-- Dislikes the target x3: relationships answer it. -->
+    <weight when="dislikes(target)" multiply="3"/>
+    <!-- Target also low x2: his mood under 30. -->
+    <weight when="human_mood(target) &lt; 0.3" multiply="2"/>
+    <effect chain="argue"/>
+    <!-- Duration 15 min, the argument itself; it ends sooner when the target moves out of earshot, the piece said. -->
+    <ends after="task"/>
+    <relief amount="small" thought="said_my_piece"/>
+    <!-- Low Civility raises his baseline. -->
+    <affinity attribute="civility" from="10" to="0" add="0.5"/>
+  </lowMood>
+
+  <!-- The target's task is never touched, so nothing is claimed. A target who has fallen asleep by the time he gets
+       there hears nothing, and nothing is said. -->
+  <chain id="argue">
+    <go to="target">
+      <ends on="target_asleep"/>
+    </go>
+    <do action="argue">
+      <ends on="target_left" beyond="5"/>
+    </do>
+    <think thought="argued_at" to="target"/>
+  </chain>
+
+  <!-- A colony member he saw lately within 5 m, awake; disliked and nearer first, and one whose doings pull him down. -->
+  <query id="who_to_argue_with" pick="weighted">
+    <from kind="colonist"/>
+    <exclude fact="distance" above="5"/>
+    <exclude fact="sleeping"/>
+    <weigh fact="distance" by="-0.2"/>
+    <weigh fact="opinion" by="-5"/>
+    <weigh fact="mood_source" by="-6"/>
+  </query>
+
+  <action id="argue" label="Argue" seconds="15" hands="any" interruptable="true"/>
+</behavior>

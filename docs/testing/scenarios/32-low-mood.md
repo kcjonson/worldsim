@@ -1,13 +1,15 @@
 # Scenario 32: Low mood
 
 **Status:** ready  
-**Last verified:** 2026-12-12: steps 1 to 9 and 23 to 49 by dev verbs and screenshots at 100% and 120%; steps 10 to 22 in the game before
+**Last verified:** 2026-12-12: steps 1 to 9 and 23 to 49 by dev verbs and screenshots at 100% and 120%; steps 10 to 22 in the game before; steps 50 to 63 by dev verbs, state readbacks, and screenshots at 100% and 120%, with Clementine and Rosalind in Rin's place
 
 A colonist whose mood falls far enough is named in a warning toast, once a drop: hovering at the band's edge tells
 the player nothing more for six game hours, though a fall to a worse band does. A low colonist's info panel names
 what pulls his mood down under its band. Below his roll line he has episodes: the quiet ones hold it together, dawdle,
 wander off alone, sleep in, or go wherever, each with a "Low mood" badge on his card, an orange marker over his head,
-and a Log entry with what set it off, and none with a toast. Specs: [Mood](../../design/game-systems/colonists/mood.md)
+and a Log entry with what set it off, and none with a toast. The social ones vent to, snipe at, or argue with another
+colonist, or mope among them, each with a warning toast as it starts, and leave the others a thought while they keep
+doing what they were doing. Specs: [Mood](../../design/game-systems/colonists/mood.md)
 (Behaviors, Where it shows in the UI, Toasts and alerts) and
 [Behavior data migration](../../technical/behavior-data-migration.md) (ticket 43, stage 3 design).
 
@@ -26,9 +28,10 @@ episodes of his own between steps; that is the game, and `what=colonists` shows 
 
 ## Steps
 
-1. `/api/dev/episode?colonist=ID&behavior=human/vent`: a 400, `episode: "human/vent" is no low-mood behavior #ID has`.
+1. `/api/dev/episode?colonist=ID&behavior=human/binge_eat`: a 400, `episode: "human/binge_eat" is no low-mood behavior #ID has`.
 2. `/api/state?what=colonists`: Bob has `"episode":null`, and `affinities` lists `human/hold_it_together`,
-   `human/dawdle`, `human/wander_off`, `human/oversleep`, and `human/go_anywhere`.
+   `human/dawdle`, `human/wander_off`, `human/oversleep`, `human/go_anywhere`, `human/vent`, `human/snipe`,
+   `human/argue`, and `human/spread_gloom`.
 3. `/api/dev/attribute?colonist=ID&attribute=sanity&value=10`, and the same for `social_need` and `kindness`.
 4. Select Bob: his mood bar reads "100% Content" (or a little under) and there is no "Mood cause" line.
 5. `/api/dev/thought?colonist=ID&type=bottled_up` 30 times.
@@ -82,3 +85,22 @@ Interface size back to 100%. `MARA` is Mara's id; `<x,y>` is where Bob stands. W
 47. Where a tree's canopy covers Bob during an episode, the marker still shows over his head, above the canopy.
 48. Spawn Rin beside Bob (`/api/dev/colonist?at=<x+2>,<y>&name=Rin`), who stays Content.
 49. Lower Bob's mood under 30 (steps 5 and 6, then a skip) and set `/api/dev/time?speed=3`: within a few real minutes `what=colonists` shows an episode Bob rolled himself (at mood 20 the roll's chance is about 12% a game hour), its label on his card with the badge, while Rin's `episode` stays null; set `speed=1`.
+
+### The social episodes
+
+Wait out any episode Bob is in. `RIN` is Rin's id (step 48).
+
+50. Spawn Clementine 3 m from Bob (`/api/dev/colonist?at=<x>,<y+3>&name=Clementine`); `CLEM` is her id.
+51. Hold Rin still: select him and press Draft on his panel; he stands where he is until you release him (Draft again). Then `/api/dev/teleport?colonist=ID&to=<Rin's x - 2>,<Rin's y>`.
+52. `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: his card reads "Venting" with the badge; his panel's task line reads "Venting to Rin"; he walks to stand beside Rin.
+53. As he gets there: a warning toast, "Bob" over "Venting to Rin", once.
+54. Move the camera away (`/api/control?action=camera&x=100&y=100`), read `/api/state?what=camera`, and press the toast while it shows (8 s): Bob is selected and `/api/state?what=camera` reads his position.
+55. Rin stands where he was held; nothing about him changes but his mood.
+56. 10 game minutes after he got there the episode ends: Rin's Log has "Got an earful from Bob. Weary. -2 mood, 6 hours"; Bob's has "Got it off my chest. Relieved. +8 mood, 12 hours" after a "Vented to Rin" block.
+57. `/api/dev/episode?colonist=ID&behavior=human/snipe&target=RIN`: his card reads "Sniping", the toast "Bob" over "Sniping at Rin" as he reaches Rin; 2 game minutes later Rin's Log has "Sniped at by Bob. Annoyed. -4 mood, 12 hours", and Bob's a "Snapped at Rin" block and no relief.
+58. `/api/dev/episode?colonist=ID&behavior=human/argue&target=CLEM`: his card reads "Arguing"; his panel's task line and the toast read "Arguing with Clementine". Clementine is not held, so she may wander more than 5 m off and end it sooner; either way her Log gets "Argued at by Bob. Annoyed. -4 mood, 12 hours" (Furious, -6, at Civility 6 or less) and Bob's "Said my piece. Smug. +3 mood, 6 hours".
+59. While his card reads "Arguing" (step 58): `/api/ui/lint` gives `"count":0`; then at Interface size 120% (Escape, Settings, 120%, Back, Escape) and a fresh step 58, the same; back to 100%.
+60. Teleport Clementine within 3 m of Bob and Rin, with Rin still held: `/api/dev/episode?colonist=ID&behavior=human/spread_gloom`: his card reads "Moping", the toast "Bob" over "Moping"; Rin and Clementine have "Sat near a raincloud. Uneasy. -2 mood, 6 hours" with the line "Bob is a whole raincloud."; an hour later it is over, with no relief.
+61. Release Rin (Draft), let him fall asleep (`/api/dev/need?colonist=RIN&need=energy&value=25`), then `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: a 400, `episode: "human/vent" finds no target #RIN for #ID`.
+62. With Rin awake 4 m off, `/api/dev/need?colonist=RIN&need=energy&value=25` and at once `/api/dev/episode?colonist=ID&behavior=human/snipe&target=RIN`: Rin lies down before Bob gets there, and the episode ends with no toast, no relief, and no thought for Rin.
+63. Start a vent at Clementine and, once Bob is venting, `/api/dev/kill?colonist=CLEM`: the episode ends at once, with no relief and no thought.

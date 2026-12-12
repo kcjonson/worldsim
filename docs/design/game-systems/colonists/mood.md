@@ -341,7 +341,7 @@ The thoughts, the roll curve and personality's shift of it, relief sizes, the mo
 
 ```xml
 <behavior id="soil_bed" label="Soiling the {target}">
-  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="72" announce="soiling_a_bed" toast="warn" tendency="Soils beds">
+  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="72" announce="soiling_a_bed" toast="warn" tendency="Soils beds" card="Soiling a bed">
     <target query="bed_to_soil"/>
     <weight when="dislikes(owner(target))" multiply="4"/>
     <weight when="not observed" multiply="2"/>
@@ -369,7 +369,7 @@ The thoughts, the roll curve and personality's shift of it, relief sizes, the mo
 </behavior>
 ```
 
-A behavior that acts on something names it with `<target>`, a query that picks the target from what the colonist knows; the behavior takes part in the roll once, with the weights evaluated against that target. A behavior with no target uses `<requires>`. A behavior that leaves out both `rampStart` and `rampFull` is full at every mood, the tables' "any". Its `label` may name its target with `{target}` ("Arguing with {target}", the example's "Soiling the {target}"). Every `<lowMood>` names an `announce` thought type, the thought the colonist is given when the behavior is picked, which is its entry in the Log with the mood cause beside it (the example's is `soiling_a_bed`); its `toast`, the toast its act raises by the table above; and its `tendency`, the name the player reads once it is a tendency ("Soils beds").
+A behavior that acts on something names it with `<target>`, a query that picks the target from what the colonist knows; the behavior takes part in the roll once, with the weights evaluated against that target. A behavior with no target uses `<requires>`. A behavior that leaves out both `rampStart` and `rampFull` is full at every mood, the tables' "any". Its `label` may name its target with `{target}` ("Arguing with {target}", the example's "Soiling the {target}"). Every `<lowMood>` names an `announce` thought type, the thought the colonist is given when the behavior is picked, which is its entry in the Log with the mood cause beside it (the example's is `soiling_a_bed`); its `toast`, the toast its act raises by the table above; its `tendency`, the name the player reads once it is a tendency ("Soils beds"); and its `card`, the short text the colonist's roster card reads during it ("Soiling a bed"), naming no target, since the card is narrow and the info panel, the toast, and the Log read the whole label.
 
 `cooldownHours` is the behavior's own cooldown, the game hours after it ends before the colonist can have another episode, and an `<ends hours>` duration is counted from when the act begins. Each `<ends>` row is one way the run stops, and the first to come stops it: `after="task"`, the chain's last step; `hours`, the duration; `when`, a condition asked of the colonist, such as `any_need_urgent` for "an urgent need". A `<relief>` names the thought type that gives the relief its words; the relief table gives its size and how long it lasts.
 
@@ -484,6 +484,13 @@ Kevin, 2026-12-12, on the stage 3 design:
 10. Skip hygiene / go anywhere requires something to relieve (bladder or digestion under 80), so he does not leave a pile from nothing; and it is twice as likely when his bladder or digestion is his mood cause, the cause multiplier.
 11. Oversleep's sleep spot is a bed he knows within 50 m, else where he stands: a bed farther off is farther than he walks in a mood.
 12. Dawdle's "no recreation" is recreation under 30, the need's own seek level; Wander off alone's "recent argument" is an argument within the last 24 game hours.
+13. A behavior's toast comes as he starts it, once, not as he sets off toward it, so one that never gets started tells the player nothing.
+14. Vent, Snipe, and Argue: he walks up to stand beside the other colonist, following him if he walks on; if the other is gone, or asleep, by the time he gets there, the episode is over with nothing said, no toast, and no relief. If the other dies or is gone while he is at it, it is over the same way: nothing more is said and there is no relief. If the other walks out of earshot while he is at it, he has said his piece: his relief, and the other's thought, since he heard some of it.
+15. Out of earshot, for Vent and Argue, is farther than 5 m from him, the distance he picks someone within.
+16. A sleeping colonist is nobody to vent to, snipe at, or argue with, as he picks and as he arrives, and does not see someone mope. Spread gloom needs two colonists within 5 m who are awake, so he never mopes at sleepers alone; its witnesses are whoever sees him as he starts, by sight, however many.
+17. What the others feel, each small and short beside an ordinary need's thought ("Slept on the ground" is -10 for a day): the listener's "Got an earful from Bob", -2 for 6 h; "Sniped at by Bob", -4 for 12 h; "Argued at by Bob", -4 for 12 h, -6 for 12 h for one of Civility 6 or less; and each colonist who sees Bob start moping, "Sat near a raincloud", -2 for 6 h. These are tuning numbers.
+18. The roster card shows a short text for an episode ("Venting", "Sniping", "Arguing", "Moping", "Dawdling", "Wandering off", "Sleeping in", "Going wherever"), since a target's name may not fit it; the info panel, the toast, and the Log show the whole label ("Arguing with Rosalind").
+19. Vent, Snipe, and Argue choose among the colonists near him by how near they are, how he feels about them (which applies once relationships exist), and how much of his mood they are behind: the nearest to hand, and someone he blames. The design names only "a colonist within 5 m"; these weights are the orchestrator's.
 
 ## Addendum: superseded content
 

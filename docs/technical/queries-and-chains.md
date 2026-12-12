@@ -983,6 +983,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `opinion` | item | -1 to 1 | for a human candidate, the creature's opinion of them |
 | `mood_source` | item | -1 to 1 | for a human candidate, how much of how the creature feels right now is about them, and which way: the held mood effects whose thought has that human as its subject, as a share of all it holds, below 0 when they have lowered its mood and above 0 when they have lifted it |
 | `human_mood` | item | 0 to 1 | for a human candidate, their mood over its 100 points; 0 in a row for any other candidate or a human with no mood |
+| `sleeping` | item | 0 or 1 | for a creature candidate, 1 while its action is an `asleep` one (a sleep), so a social behavior's target query passes over a sleeper with `<exclude fact="sleeping"/>`; 0 awake, and for any other candidate |
 | `owner_opinion` | item | -1 to 1 | the creature's opinion of the thing's owner, 0 when unowned |
 | `has_owner` | item | 0 or 1 | the thing has an owner |
 | `owned_by_self` | item | 0 or 1 | the creature owns it |
@@ -1165,7 +1166,7 @@ kinds provided in C++. A leg is a `go` step and the `do` step after it.
 | `<go query="..."/>` or `<go to="..."/>` | walks to the target a query picks, or to a target the option already has: `target` (an order's or a low-mood behavior's), `source` (the work option's source), `destination` (the goal's destination) |
 | `<do action="..."/>` | performs an action, or an action group's member for the target, where the creature stands; `on` names the thing it works on when that is not the step it walked to (`on="destination"`); `when` skips it when false as it is reached |
 | `<have item="..." fetch="..."/>` or `<have capability="...">` | a goal: met when the creature carries the option's planned amount of the item beyond the cargo it was handed, or for a packaged target, carries that one thing, or the packaged thing is already at its placement target; otherwise it runs the named chain, which gets it |
-| `<think thought="..." to="self"/>` | gives a thought to `self`, `target`, or `witnesses` (every other creature that has thoughts and sees the step) |
+| `<think thought="..." to="self"/>` | gives a thought to `self`, `target` (a creature with a mood), or `witnesses` (every other creature with a mood that sees the step; a sleeper sees nothing) |
 | `<need id="..." change="..."/>` | moves one of the creature's needs by a signed amount |
 | `<drop/>` | sets down what the chain's steps took, by the drop path (a storage container within reach that takes it, else a pile) |
 | `<run chain="..."/>` | runs another chain as this step; chains nest |
@@ -1197,8 +1198,20 @@ A `go` ends on arrival, and a need's chain asks again there what started the tri
 starts ([Re-checked on arrival](#re-checked-on-arrival)). A `do` ends when its action completes, or, for an open-ended action, when the
 action's bound is reached. A step also ends on the events the engine reports for it, written as
 `<ends on="..."/>`: `held_gone` (what the creature holds for the step is used up), `target_gone` (the
-target no longer exists or is no longer where it was), or `target_left` (a creature target walked
-away). A step never ends on a condition.
+target no longer exists or is no longer where it was), `target_left` (a creature target walked
+away), or `target_asleep` (a creature target's action is an `asleep` one; on a `go` it is asked as the walk
+begins too, so a walk that would arrive at once ends as one on the way does). A `do`'s `target_left` may carry `beyond`, metres above 0: the creature has left once it is
+farther than that from him, out of earshot, rather than once it moves from where it stood as the step
+began (Vent's and Argue's `<ends on="target_left" beyond="5"/>`); `beyond` on any other event or step is
+a load error. A step never ends on a condition.
+
+A `go` to a creature target follows it, and arrives beside it: within `kActionReachMeters` of its edge,
+the two creatures' radii apart, since two creatures push each other apart and neither ever reaches the
+other's own spot. The distance is a straight line, so he may arrive beside a creature with a thin wall
+between them.
+
+A low-mood episode whose drawn target is a creature that has died or been unloaded is over unfinished, at the runner's next tick, whatever step it is on: no further step runs, so no thought is
+given to nobody, and it gives no relief.
 
 ### Re-checked on arrival
 
@@ -2299,7 +2312,7 @@ query and its effect is a chain, in the same behavior:
 ```xml
 <!-- assets/config/behaviors/human/soil_bed.xml: human/soil_bed -->
 <behavior id="soil_bed" label="Soiling the {target}">
-  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="12" announce="soiling_a_bed" toast="warn" tendency="Soils beds">
+  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="12" announce="soiling_a_bed" toast="warn" tendency="Soils beds" card="Soiling a bed">
     <target query="bed_to_soil"/>
     <weight when="dislikes(owner(target))" multiply="4"/>
     <weight when="not observed" multiply="2"/>
@@ -2334,20 +2347,29 @@ rows of the roll, each one test like a `<weight>` row: one that fails sets the b
 Leaving out both `rampStart` and `rampFull` makes a ramp full at every mood (Hold it together's "any");
 giving one without the other is a load error.
 
-Every `<lowMood>` says three things of itself, each required:
+Every `<lowMood>` says four things of itself, each required:
 
 - `announce`, a thought type, checked at load: the thought the colonist is given at the pick, its subject
   the drawn target, with his mood cause of that moment kept on it by its words ("Hunger"), so the Log shows
   what he did and what set it off. Announcements merged by pruning keep the newest cause one was given with.
-- `toast`, `none`, `warn`, or `crit`: the toast its act raises, by Mood's table (Toasts and alerts).
+- `toast`, `none`, `warn`, or `crit`: the toast its act raises, by Mood's table (Toasts and alerts). It is
+  raised once an episode, as the act begins (the runner tells the scene through
+  `ActionSystem::setEpisodeActCallback`, and the scene reads `AIDecisionSystem::episodeToastOf`): his
+  name over the label with its target named ("Bob" / "Venting to Rin"), pressing it selecting him and
+  moving the camera to him. An episode that never reaches its act raises none, and a band toast's quiet
+  hours hold none of these back.
 - `tendency`: what the player reads the behavior as once it is a tendency of his ("Soils beds").
+- `card`: what the colonist's roster card reads during the episode ("Soiling a bed"), with no placeholder, a
+  load error, as a work entry's `card`: the card's meter is narrow, and the label names the target, which may have
+  any name. The info panel's task line, the toast, and the Log read the whole label.
 
 The behavior's `label` may name its target with `{target}`, and only in a behavior with a `<target>`
 whose query draws things or movers, since a drawn place has no name (a goal's spots and destination are
 drawn only by work's queries); any other placeholder is a load error. A colonist reads as his name, a
 storage container as the label of the item it holds, any other thing as its definition's label ("Soiling
 the Bed", "Eating the last Berry"). The name is read once, at the pick, so the label holds for the whole
-episode whatever becomes of the target. The card and the task line read it so.
+episode whatever becomes of the target. The info panel's task line and the toast read it so; the card reads
+the behavior's `card`.
 No episode wakes a sleeper: while his action is an `asleep` one, his hourly look records his mood and
 drifts his affinities, and rolls nothing.
 
@@ -2444,7 +2466,7 @@ The terms a low-mood row reads of the query engine:
   query weighed it at the draw, one evaluation's setup and the fact, with what the fact reads (the
   colony's storage containers for `colony_stock`) listed for it whatever the target query reads. Each fact
   describes some kinds of candidate (things, storage containers, movers, places): `quality` and
-  `colony_stock` items, `mood_source` and `human_mood` movers, `on_shore` and the other place facts places,
+  `colony_stock` items, `mood_source`, `human_mood`, and `sleeping` movers, `on_shore` and the other place facts places,
   `distance` any. Read on a target of a kind it does not describe, it is Unknown, and one describing no
   kind the target query's `<from>` rows draw is a load error (a `<Kind>` mapped to a capability draws
   things, one mapped to a mover, or the colonist kind, movers). A fact reading a work option's goal
@@ -3231,6 +3253,8 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-11: Sleep pays as it goes, evenly, so a woken sleeper keeps what he slept: "Sleep should not pay when it finishes, that's not how humans work" (owner's answer, replacing both the payment at the end and WOR-1084's `curve="2"`).
 - 2026-12-11: A rate row's `multiply` is at most 100, so the rows multiplied together stay finite and a 0 among them still holds the need; the decay stops the game when it runs unwired or meets a creature or need its library lacks (the builder's, following the no-fallback rule).
 - 2026-12-11: A storage goal takes every category its storage container's category rules take, where it took the last rule's alone (WOR-1282), so a Storage Box's raw materials rule had no loose goods hauled to it.
+- 2026-12-12: An episode's toast is raised once, as its act begins; a `go` to a creature arrives beside it; a `do`'s `target_left` may carry `beyond`, the distance from him past which the creature has left (earshot); the fact `sleeping` reads a creature candidate asleep; a `think` gives to a target or a witness with a mood, whether or not it has had a thought before, and a sleeper witnesses nothing (the builder's, for Vent, Snipe, Argue, and Spread gloom).
+- 2026-12-12: `card` on `<lowMood>`, required, the roster card's short text; the end event `target_asleep`, asked on a `go` as it begins too; an episode whose drawn creature has died or been unloaded is over unfinished at the runner's next tick (the orchestrator's rulings on PR 648's review).
 
 Choices made in writing this document, not put to the owner:
 

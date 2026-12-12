@@ -8,6 +8,7 @@
 
 #include "../ActionEntries.h"
 #include "../ChainEntries.h"
+#include "../ShippedConfig.test.h"
 #include "../World.h"
 #include "../components/Action.h"
 #include "../components/Task.h"
@@ -39,13 +40,14 @@ namespace ecs::testing {
 
 		/// `library`'s chains resolved against `actions` (and `thoughts`, which a `<think>` step names), its row conditions
 		/// compiled against `vocabulary` and checked for the facts they read of a drawn target, and the query evaluator over
-		/// them with `kinds` as the vocabulary's `<Kind>` declarations; `errors` holds what refused to resolve.
+		/// them with `kinds` as the vocabulary's `<Kind>` declarations (the shipped ones unless given); `errors` holds what
+		/// refused to resolve.
 		[[nodiscard]] static WiredChains of(
 			const assets::EntryLibrary&				  library,
 			const ActionEntries&					  actions,
 			const ThoughtTypes*						  thoughts,
 			const conditions::ConditionVocabulary&	  vocabulary,
-			std::span<const assets::ConditionKindDef> kinds = {}
+			std::span<const assets::ConditionKindDef> kinds = shippedKinds()
 		) {
 			WiredChains		 wired;
 			ChainEntriesLoad chains = resolveChainEntries(library, actions, thoughts);

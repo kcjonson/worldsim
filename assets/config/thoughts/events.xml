@@ -3,7 +3,8 @@
   Thoughts about things that happen to a colonist or in front of them.
 
   <thought id label importance="trivial|normal|major" [stacks="true"]>
-                                                    label is the event as the colonist's log shows it
+                                                    label is the event as the colonist's log shows it;
+                                                    {subject} names who or what it is about
     <feeling is [when] [mood hours | mood while cause]/>
                                                     the most specific feeling whose when holds is the one
                                                     the colonist has; one with no when is the fallback;
