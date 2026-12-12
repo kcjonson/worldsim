@@ -2435,10 +2435,12 @@ namespace world_sim {
 		}
 		// Each piece's length is measured in whole millimetres along the axis its drawn line runs most along, so
 		// the pieces' lengths add up to the line's exactly and no float decides a share. The pieces are taken in
-		// order of their lower corner, so a tie goes the same way whichever end the wall was drawn from.
+		// order of their lower corner then their upper one, a key no two pieces share, so a tie goes the same way
+		// whichever end the wall was drawn from.
 		struct Piece {
 			ec::SegmentId			 id;
 			geometry::Vec2i64		 lowerCorner;
+			geometry::Vec2i64		 upperCorner;
 			std::int64_t			 length;
 			ecs::StructureBlueprint* blueprint;
 		};
@@ -2453,6 +2455,7 @@ namespace world_sim {
 			ordered.push_back(
 				{.id = id,
 				 .lowerCorner = fromLower ? from : to,
+				 .upperCorner = fromLower ? to : from,
 				 .length = alongX ? std::abs(to.x - from.x) : std::abs(to.y - from.y),
 				 .blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(segment->entity)}
 			);
@@ -2461,7 +2464,8 @@ namespace world_sim {
 			}
 		}
 		std::ranges::sort(ordered, [](const Piece& left, const Piece& right) {
-			return std::tie(left.lowerCorner.x, left.lowerCorner.y) < std::tie(right.lowerCorner.x, right.lowerCorner.y);
+			return std::tie(left.lowerCorner.x, left.lowerCorner.y, left.upperCorner.x, left.upperCorner.y) <
+				   std::tie(right.lowerCorner.x, right.lowerCorner.y, right.upperCorner.x, right.upperCorner.y);
 		});
 		std::vector<std::int64_t>			  lengths;
 		std::vector<ecs::StructureBlueprint*> blueprints;

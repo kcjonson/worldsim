@@ -2374,6 +2374,32 @@ TEST_F(DrawingWallSplitTest, AnEvenSplitSharesTheSameWayWhicheverEndTheWallWasDr
 			EXPECT_EQ(wood, lowerPiece ? 4U : 3U) << (reversed ? "drawn right to left" : "drawn left to right");
 		}
 	}
+	// A wall a millimetre off vertical, split half a millimetre off its line: both pieces have the same lower corner,
+	// so the upper corners decide, and the odd unit goes to the top piece whichever end the wall was drawn from.
+	for (const bool upward : {false, true}) {
+		const geometry::Vec2i64 bottom = upward ? geometry::Vec2i64{7701, 500} : geometry::Vec2i64{7201, 4500};
+		const geometry::Vec2i64 top = upward ? geometry::Vec2i64{7700, 3500} : geometry::Vec2i64{7200, 7500};
+		const geometry::Vec2i64 joint{top.x, (top.y + bottom.y) / 2};
+		const geometry::Vec2i64 from = upward ? bottom : top;
+		const geometry::Vec2i64 to = upward ? top : bottom;
+		ASSERT_EQ(drawing->devCommitWalls({geometry::dequantize(from), geometry::dequantize(to)}, "Wood", "Standard", target, false).committed, 1);
+		const construction::SegmentId bar = drawing->world().segments().back().id;
+		seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->required = {{"Wood", 7}};
+		const geometry::Vec2i64 partitionStart{joint.x - 1000, joint.y};
+		EXPECT_GT(drawing->devCommitWalls({geometry::dequantize(partitionStart), geometry::dequantize(joint)}, "Wood", "Standard", target, false).committed, 0);
+		ASSERT_EQ(drawing->world().getSegment(bar), nullptr) << "split";
+		int pieces = 0;
+		for (const construction::WallSegment& wall : drawing->world().segments()) {
+			if (wall.lineStart != from || wall.lineEnd != to) {
+				continue;
+			}
+			++pieces;
+			const bool	   topPiece = std::max(drawing->world().getVertex(wall.v0)->pos.y, drawing->world().getVertex(wall.v1)->pos.y) == top.y;
+			const uint32_t wood = amountOf(seen.world.getComponent<ecs::StructureBlueprint>(wall.entity)->required, "Wood");
+			EXPECT_EQ(wood, topPiece ? 4U : 3U) << (upward ? "drawn upward" : "drawn downward");
+		}
+		EXPECT_EQ(pieces, 2);
+	}
 }
 
 // A built wall splits into built pieces holding exactly what they need, which is what the wall needed.

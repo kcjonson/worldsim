@@ -709,6 +709,45 @@ TEST_F(WallVsExisting, TheJoinToleranceOnADiagonalIsTheRounding) {
 	}
 }
 
+// A wall from (0, 0) to (10000, 0) split at (5000, 1): (2500, -1) is a millimetre from the line the wall was drawn
+// as and rests on it, though it is 1.5 mm from the piece (0, 0) to (5000, 1) and would rest on nothing measured
+// against the piece.
+TEST(ConstructionValidator, AnEndRestsOnTheLineAWallWasDrawnAsNotOnThePieceASplitLeft) {
+	ConstructionWorld  world;
+	const FoundationId host = world.commitFoundation(geometry::Ring{{-1000, -5000}, {11000, -5000}, {11000, 5000}, {-1000, 5000}}, "Wood").id;
+	ASSERT_TRUE(world.commitSegment({0, 0}, {10000, 0}, "Wood", "Standard", host, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment({5000, 3000}, {5000, 1}, "Wood", "Standard", host, world.version()).ok());
+	const VertexId	   origin = world.vertexAt({0, 0});
+	const VertexId	   joint = world.vertexAt({5000, 1});
+	const WallSegment* piece = nullptr;
+	for (const WallSegment& wall : world.segments()) {
+		if ((wall.v0 == origin && wall.v1 == joint) || (wall.v0 == joint && wall.v1 == origin)) {
+			piece = &wall;
+		}
+	}
+	ASSERT_NE(piece, nullptr) << "the wall split at (5000, 1)";
+	EXPECT_FALSE(restsOnWallInterior({2500, -1}, {0, 0}, {5000, 1}));
+	EXPECT_TRUE(restsOnWallInterior({2500, -1}, world, *piece));
+}
+
+// The same end to end: a wall ending at (3500, 5999), on the line of a wall split at (6000, 6001) but off the
+// piece it lands on, validates and joins there.
+TEST_F(WallVsExisting, AWallEndingOnTheDrawnLineOfASplitWallJoinsIt) {
+	ConstructionWorld  world;
+	const FoundationId host = hostFoundation(world);
+	ASSERT_TRUE(world.commitSegment({1000, 6000}, {11000, 6000}, "Wood", "Standard", host, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment({6000, 9000}, {6000, 6001}, "Wood", "Standard", host, world.version()).ok());
+	ASSERT_NE(world.vertexAt({6000, 6001}), kInvalidVertex);
+	const geometry::Vec2i64 end{3500, 5999};
+	const ValidationResult	result =
+		ConstructionValidator(defaults(), world).validateWallSegment(geometry::dequantize({3500, 3000}), geometry::dequantize(end), standardWood(), host);
+	EXPECT_TRUE(result.ok()) << "code " << static_cast<int>(result.code);
+	ASSERT_TRUE(world.commitSegment({3500, 3000}, end, "Wood", "Standard", host, world.version()).ok());
+	const VertexId joined = world.vertexAt(end);
+	ASSERT_NE(joined, kInvalidVertex);
+	EXPECT_EQ(world.getVertex(joined)->segments.size(), 3U) << "the wall split where the new one ends";
+}
+
 // The allowance for rounding is what rounding can turn an angle by on the shortest wall: two walls' worth of
 // asin(sqrt(2) / (0.5 m - sqrt(2) mm)), a third of a degree.
 TEST(ConstructionValidator, TheJunctionAngleAllowsForRoundingOnTheShortestWall) {
