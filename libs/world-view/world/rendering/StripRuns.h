@@ -32,22 +32,24 @@ namespace worldview {
 	}
 
 	/// Splits a close's runs, in the order they draw, into draws. `RunType` has `view` (kNotAView for a template or a
-	/// wall), `wallGraph` (assets::kNotAWall for anything else) with `wallChunk`, `strip`, `instances`, and
-	/// `itemsApart` (no two of its view's items in the frame meet on the screen); `runs` is indexed by the planner's
-	/// draw index. A merged draw draws each instance's strips together, which reorders strips of different items
-	/// against each other, so runs of several instances merge only when their items are apart; one instance's strips
-	/// in stored order are its own depth order, and a wall graph is one instance.
+	/// wall), `wallGraph` (assets::kNotAWall for anything else) with `wallChunk` (read of a wall's run only: any other
+	/// run's slot holds whatever its last wall left there), `strip`, `instances`, and `itemsApart` (no two of its
+	/// view's items in the frame meet on the screen); `runs` is indexed by the planner's draw index. A merged draw
+	/// draws each instance's strips together, which reorders strips of different items against each other, so runs of
+	/// several instances merge only when their items are apart; one instance's strips in stored order are its own
+	/// depth order, and a wall graph is one instance.
 	template <typename RunType>
 	void spanRuns(const RunPlanner& planner, std::span<const uint32_t> closing, const std::vector<RunType>& runs, std::vector<RunSpan>& out) {
 		out.clear();
 		for (uint32_t i = 0; i < closing.size(); ++i) {
 			const RunType& run = runs[closing[i]];
-			const bool	   strips = run.view != kNotAView || run.wallGraph != assets::kNotAWall;
+			const bool	   wall = run.wallGraph != assets::kNotAWall;
+			const bool	   strips = run.view != kNotAView || wall;
 			if (!out.empty() && strips && (run.instances.size() == 1 || run.itemsApart)) {
 				RunSpan&	   last = out.back();
 				const uint32_t previousIndex = closing[last.first + last.count - 1];
 				const RunType& previous = runs[previousIndex];
-				if (previous.view == run.view && previous.wallGraph == run.wallGraph && previous.wallChunk == run.wallChunk &&
+				if (previous.view == run.view && previous.wallGraph == run.wallGraph && (!wall || previous.wallChunk == run.wallChunk) &&
 					run.strip == previous.strip + 1 && planner.neighbours(previousIndex, closing[i]) && sameInstances(previous.instances, run.instances)) {
 					++last.count;
 					continue;

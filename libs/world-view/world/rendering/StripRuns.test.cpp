@@ -109,8 +109,11 @@ namespace {
 
 	// Walks a stream as emitSorted does and returns the draws, in the order drawn. The planner is sized from the
 	// strips in the stream, and each layout and each wall graph numbers its strips' mesh ids from kTemplateSlots on at
-	// its first strip. `colonists` takes, per colonist in the order they sort, how many draws came before him.
-	std::vector<ItemDraw> drawStream(std::vector<Entry> entries, std::vector<size_t>* colonists = nullptr) {
+	// its first strip. `colonists` takes, per colonist in the order they sort, how many draws came before him. The run
+	// slots start as `slotsHeld` left them (the wall chunk each held the frame before), and a run that is not a wall's
+	// takes its slot as emitSorted does, leaving that chunk in it.
+	std::vector<ItemDraw>
+	drawStream(std::vector<Entry> entries, std::vector<size_t>* colonists = nullptr, const std::vector<uint16_t>& slotsHeld = {}) {
 		std::map<uint32_t, uint32_t> wallMeshes; // a graph's first mesh id
 		std::stable_sort(entries.begin(), entries.end(), [](const Entry& left, const Entry& right) { return left.anchorY < right.anchorY; });
 		worldview::RunPlanner planner;
@@ -119,6 +122,9 @@ namespace {
 		(void)views.follow(assets::AssetRegistry::Get().generation());
 		uint32_t						nextMesh = kTemplateSlots;
 		std::vector<Run>				runs;
+		for (const uint16_t chunk : slotsHeld) {
+			runs.push_back({.wallChunk = chunk});
+		}
 		uint32_t						runCount = 0;
 		std::vector<worldview::RunSpan> spans;
 		std::vector<ItemDraw>			draws;
@@ -152,8 +158,12 @@ namespace {
 				if (runCount == runs.size()) {
 					runs.emplace_back();
 				}
-				runs[runCount] = Run{.view = view, .layout = layout, .strip = strip};
-				++runCount;
+				Run& run = runs[runCount++];
+				run.view = view;
+				run.layout = layout;
+				run.strip = strip;
+				run.wallGraph = assets::kNotAWall;
+				run.itemsApart = false;
 			}
 		};
 
@@ -321,6 +331,18 @@ TEST_F(ItemStripDrawTest, OneItemOverlappingNothingIsOneDrawAtEveryTurn) {
 	const Item westward{.layout = layoutAt(315.0), .position = {40.0F, 40.0F}};
 	EXPECT_EQ(westward.layout->layout.strips.size(), 31U);
 	EXPECT_EQ(drawStream(stripsOf(westward)).size(), 1U) << "anchors falling to the right of the southern corner";
+}
+
+TEST_F(ItemStripDrawTest, AnItemOnRunSlotsThatHeldWallChunksIsStillOneDraw) {
+	const Item			  item{.layout = layoutAt(30.0), .position = {40.0F, 40.0F}};
+	std::vector<uint16_t> slotsHeld;
+	for (size_t slot = 0; slot < item.layout->layout.strips.size(); ++slot) {
+		slotsHeld.push_back(static_cast<uint16_t>(slot % 3));
+	}
+	ASSERT_GT(slotsHeld.size(), 3U);
+	const std::vector<ItemDraw> draws = drawStream(stripsOf(item), nullptr, slotsHeld);
+	ASSERT_EQ(draws.size(), 1U) << "a wall's chunk left in a slot splits no item";
+	EXPECT_EQ(draws.front().strips, item.layout->layout.strips.size());
 }
 
 TEST_F(ItemStripDrawTest, TenItemsOfOneDefAtOneTurnAreOneDraw) {
