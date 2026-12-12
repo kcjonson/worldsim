@@ -115,6 +115,12 @@ namespace assets {
 			return (edge.from.x - x) * (edge.to.x - x) < 0.0F;
 		}
 
+		/// Two edges are one line across a band, to rounding.
+		bool coincide(const StripEdge& left, const StripEdge& right, float minX, float maxX) {
+			return std::abs(left.yAt(minX) - right.yAt(minX)) <= roundingAt(left.yAt(minX)) &&
+				   std::abs(left.yAt(maxX) - right.yAt(maxX)) <= roundingAt(left.yAt(maxX));
+		}
+
 		/// The collider's intervals between two x values with no collider vertex between them, north to south.
 		std::vector<StripInterval> intervalsBetween(const std::vector<ColliderEdge>& edges, float minX, float maxX) {
 			const float										   middle = (minX + maxX) * 0.5F;
@@ -124,33 +130,41 @@ namespace assets {
 					crossing.emplace_back(entry.edge.yAt(middle), &entry);
 				}
 			}
-			std::sort(crossing.begin(), crossing.end(), [](const auto& left, const auto& right) { return left.first < right.first; });
+			// By y, then by the edge's place in the collider: equal keys have one order whatever the sort does with them.
+			std::sort(crossing.begin(), crossing.end(), [](const auto& left, const auto& right) {
+				return left.first != right.first ? left.first < right.first : left.second < right.second;
+			});
 			std::vector<StripInterval> intervals;
 			const StripEdge*		   open = nullptr;
-			const StripEdge*		   under = nullptr; // what was open when `open` opened
-			for (const auto& [y, entry] : crossing) {
-				if (!entry->south) {
-					under = open;
-					open = &entry->edge;
-				} else if (open != nullptr) {
-					const StripEdge& south = entry->edge;
-					// A spike or a slit of no thickness: its two sides are one line, met in either order. There is no
-					// interval between them, and what was open above them stays open.
-					const float atMin = south.yAt(minX) - open->yAt(minX);
-					const float atMax = south.yAt(maxX) - open->yAt(maxX);
-					if (atMin <= roundingAt(south.yAt(minX)) && atMax <= roundingAt(south.yAt(maxX))) {
-						open = under;
-						under = nullptr;
-						continue;
+			for (size_t first = 0; first < crossing.size();) {
+				// Edges that are one line across the band sort in no order that means anything (their keys tie, or differ
+				// by rounding), so they are taken together. A northern and a southern one cancel: the two sides of a spike
+				// or a slit of no thickness, or two solids touching, with no interval between them and whatever is open
+				// above them still open. What is left over is the line's one side.
+				const StripEdge& line = crossing[first].second->edge;
+				const StripEdge* north = nullptr;
+				const StripEdge* south = nullptr;
+				int				 sides = 0;
+				for (; first < crossing.size() && coincide(line, crossing[first].second->edge, minX, maxX); ++first) {
+					const ColliderEdge& entry = *crossing[first].second;
+					if (entry.south) {
+						south = south != nullptr ? south : &entry.edge;
+						--sides;
+					} else {
+						north = north != nullptr ? north : &entry.edge;
+						++sides;
 					}
+				}
+				if (sides > 0) {
+					open = north;
+				} else if (sides < 0 && open != nullptr) {
 					intervals.push_back(
 						{.north = *open,
-						 .south = south,
-						 .anchor = std::max(south.yAt(minX), south.yAt(maxX)),
-						 .rise = std::abs(south.yAt(maxX) - south.yAt(minX))}
+						 .south = *south,
+						 .anchor = std::max(south->yAt(minX), south->yAt(maxX)),
+						 .rise = std::abs(south->yAt(maxX) - south->yAt(minX))}
 					);
 					open = nullptr;
-					under = nullptr;
 				}
 			}
 			return intervals;

@@ -155,7 +155,8 @@ namespace {
 
 	// A spike, a loop running out along a line and back along it, has nothing between its two sides: its bands hold no
 	// interval and it adds no strip. A slit, the same into the shape, leaves the shape whole either side of it. Either
-	// winding, which swaps which side the cutter meets first.
+	// winding, which swaps which side the cutter meets first, and with no outline too: an outline's width joins two
+	// intervals that touch, and the slit's two sides are no interval's edge before any joining.
 	TEST(DepthStrips, ASpikeOrASlitOfNoThicknessAddsNoStrip) {
 		const Ring spiked{{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 0.5F}, {1.5F, 0.6F}, {1.0F, 0.5F}, {1.0F, 1.0F}, {0.0F, 1.0F}};
 		const Ring slit{{0.0F, 0.0F}, {2.0F, 0.0F}, {2.0F, 0.5F}, {1.0F, 0.4F}, {2.0F, 0.5F}, {2.0F, 1.0F}, {0.0F, 1.0F}};
@@ -166,13 +167,18 @@ namespace {
 				EXPECT_EQ(band.intervals.size(), band.maxX <= 1.0F ? 1U : 0U) << band.minX;
 			}
 		}
-		for (const Ring& ring : {slit, reversed(slit)}) {
-			const StripCut cut = cutDepthStrips(std::vector<Ring>{ring}, stripConfig());
-			EXPECT_EQ(cut.strips.size(), 1U);
-			for (const StripBand& band : cut.bands) {
-				ASSERT_EQ(band.intervals.size(), 1U) << band.minX;
-				EXPECT_FLOAT_EQ(band.intervals.front().north.yAt(band.minX), 0.0F) << band.minX;
-				EXPECT_FLOAT_EQ(band.intervals.front().south.yAt(band.minX), 1.0F) << band.minX;
+		ViewConfig noOutline = stripConfig();
+		noOutline.outlineWidthMeters = 0.0F;
+		noOutline.outlineTopWidthMeters = 0.0F;
+		for (const ViewConfig& config : {stripConfig(), noOutline}) {
+			for (const Ring& ring : {slit, reversed(slit)}) {
+				const StripCut cut = cutDepthStrips(std::vector<Ring>{ring}, config);
+				EXPECT_EQ(cut.strips.size(), 1U);
+				for (const StripBand& band : cut.bands) {
+					ASSERT_EQ(band.intervals.size(), 1U) << band.minX;
+					EXPECT_FLOAT_EQ(band.intervals.front().north.yAt(band.minX), 0.0F) << band.minX;
+					EXPECT_FLOAT_EQ(band.intervals.front().south.yAt(band.minX), 1.0F) << band.minX;
+				}
 			}
 		}
 	}
