@@ -347,6 +347,38 @@ TEST_F(OpeningRangeTest, LeafFootprintTakesItsOwnThickness) {
 	EXPECT_TRUE(openingLeafFootprint(world, unknown).empty());
 }
 
+// One span, kept on the wall, gives an opening its gap and both its footprints, so the three agree even where
+// the validator's margin does not hold it off the wall's end.
+TEST_F(OpeningRangeTest, FootprintsAndGapShareOneSpanAtAWallsEnd) {
+	ConstructionWorld world;
+	const SegmentId	  standard = addWall(world, {0, 0}, {4000, 0}, "Standard");
+	const OpeningId	  atTheStart = world.addOpening(standard, 0.05F, "Door", "Wood", "Regular");
+	const OpeningId	  atTheEnd = world.addOpening(standard, 0.95F, "Window", "Wood", "Regular");
+	ASSERT_NE(atTheStart, kInvalidOpening);
+	ASSERT_NE(atTheEnd, kInvalidOpening);
+
+	// The door's 0.9 m about 0.2 m would start 0.25 m before the wall; the window's 0.6 m about 3.8 m ends 0.1 m past it.
+	const OpeningGaps gaps = openingGaps(world, *world.getSegment(standard), {});
+	ASSERT_EQ(gaps.gaps.size(), 2U);
+	EXPECT_EQ(gaps.gaps[0].fromMm, 0);
+	EXPECT_EQ(gaps.gaps[0].toMm, 650);
+	EXPECT_EQ(gaps.gaps[1].fromMm, 3500);
+	EXPECT_EQ(gaps.gaps[1].toMm, 4000);
+	const auto alongOf = [](const geometry::Ring& ring) {
+		std::int64_t minX = ring.front().x;
+		std::int64_t maxX = ring.front().x;
+		for (const Vec2i64& point : ring) {
+			minX = std::min(minX, point.x);
+			maxX = std::max(maxX, point.x);
+		}
+		return std::array<std::int64_t, 2>{minX, maxX};
+	};
+	EXPECT_EQ(alongOf(openingFootprint(world, *world.getOpening(atTheStart))), (std::array<std::int64_t, 2>{0, 650}));
+	EXPECT_EQ(alongOf(openingLeafFootprint(world, *world.getOpening(atTheStart))), (std::array<std::int64_t, 2>{0, 650}));
+	EXPECT_EQ(alongOf(openingFootprint(world, *world.getOpening(atTheEnd))), (std::array<std::int64_t, 2>{3500, 4000}));
+	EXPECT_EQ(alongOf(openingLeafFootprint(world, *world.getOpening(atTheEnd))), (std::array<std::int64_t, 2>{3500, 4000}));
+}
+
 // The renderer draws a graph the offsetter rejects as bare centerlines, and nav keeps
 // every band in it whole, so no opening may go on any wall of it.
 TEST_F(OpeningRangeTest, NoRangeOnAWallInARejectedGraph) {

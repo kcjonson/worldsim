@@ -165,7 +165,23 @@ namespace construction {
 		return range;
 	}
 
+	geometry::Vec2i64 pointAlong(geometry::Vec2i64 from, geometry::Vec2i64 to, std::int64_t distanceMm) {
+		const double dx = static_cast<double>(to.x - from.x);
+		const double dy = static_cast<double>(to.y - from.y);
+		const double length = std::hypot(dx, dy);
+		const double fraction = length > 0.0 ? static_cast<double>(distanceMm) / length : 0.0;
+		return {from.x + std::llround(dx * fraction), from.y + std::llround(dy * fraction)};
+	}
+
 	namespace {
+
+		/// An opening's clear width along its wall `lengthMm` long, in whole millimetres from the wall's first end
+		/// and kept on the wall: the one span its gap, its notch, and both its footprints are cut from.
+		geometry::WallGap clearSpanMm(const Opening& opening, const assets::OpeningTypeDef& type, double lengthMm) {
+			const double centre = static_cast<double>(opening.t) * lengthMm;
+			const double half = static_cast<double>(type.widthMm) * 0.5;
+			return {std::llround(std::clamp(centre - half, 0.0, lengthMm)), std::llround(std::clamp(centre + half, 0.0, lengthMm))};
+		}
 
 		/// The opening's clear width along its wall, `halfThick` to each side of the centreline.
 		geometry::Ring footprintAcross(const ConstructionWorld& world, const Opening& opening, const WallSegment* wall, std::int64_t halfThick) {
@@ -189,22 +205,8 @@ namespace construction {
 				return {};
 			}
 
-			// Clear width maps to a centerline half-extent of (widthMm/2)/L; clamp the
-			// span to [0,1] so an opening near a vertex doesn't run off the segment.
-			const float half = static_cast<float>((static_cast<double>(type->widthMm) * 0.5) / lengthMm);
-			const float t0 = std::clamp(opening.t - half, 0.0F, 1.0F);
-			const float t1 = std::clamp(opening.t + half, 0.0F, 1.0F);
-			auto		lerpMm = [&](float t) -> geometry::Vec2i64 {
-				   const double ax = static_cast<double>(v0->pos.x);
-				   const double ay = static_cast<double>(v0->pos.y);
-				   const double bx = static_cast<double>(v1->pos.x);
-				   const double by = static_cast<double>(v1->pos.y);
-				   return {
-					   static_cast<std::int64_t>(std::llround(ax + (bx - ax) * t)),
-					   static_cast<std::int64_t>(std::llround(ay + (by - ay) * t)),
-				   };
-			};
-			return geometry::band(lerpMm(t0), lerpMm(t1), halfThick);
+			const geometry::WallGap span = clearSpanMm(opening, *type, lengthMm);
+			return geometry::band(pointAlong(v0->pos, v1->pos, span.fromMm), pointAlong(v0->pos, v1->pos, span.toMm), halfThick);
 		}
 
 	} // namespace
@@ -233,9 +235,7 @@ namespace construction {
 			if (type == nullptr || type->widthMm <= 0 || (filter.doorsOnly && !type->pathable)) {
 				return;
 			}
-			const double centre = static_cast<double>(opening.t) * lengthMm;
-			const double half	= static_cast<double>(type->widthMm) * 0.5;
-			gaps.gaps.push_back({std::llround(centre - half), std::llround(centre + half)});
+			gaps.gaps.push_back(clearSpanMm(opening, *type, lengthMm));
 			gaps.openings.push_back(opening.id);
 			gaps.types.push_back(type);
 		}
