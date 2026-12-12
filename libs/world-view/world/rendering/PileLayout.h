@@ -4,7 +4,7 @@
 #include "assets/placement/InstanceTransform.h"
 #include "assets/placement/SpatialIndex.h"	 // PlacedEntity
 #include "assets/placement/WorldDepthSort.h" // computeAnchorY
-#include "graphics/Rect.h"
+#include <cedar/graphics/Rect.h>
 
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
@@ -77,7 +77,7 @@ namespace worldview {
 		std::uint32_t			templateId,
 		float					scale,
 		glm::vec4				colorTint,
-		const Foundation::Rect& itemBounds,
+		const cedar::Rect& itemBounds,
 		const PileItem&			item,
 		std::uint32_t			quantity
 	) {
@@ -114,7 +114,7 @@ namespace worldview {
 	/// Radius of the circle around a pile's position that holds every sprite of the FULLEST pile
 	/// of this item (a full stack; one sprite for an unstackable item), so a pile that grows by
 	/// top-ups never outgrows the room a drop left it. The drop planner keeps footprints apart.
-	[[nodiscard]] inline float pileFootprintRadius(const Foundation::Rect& itemBounds, float scale, const PileItem& item) {
+	[[nodiscard]] inline float pileFootprintRadius(const cedar::Rect& itemBounds, float scale, const PileItem& item) {
 		const std::uint32_t fullStack =
 			(item.stackSize == 0 || item.stackSize == UINT32_MAX) ? static_cast<std::uint32_t>(kMaxPileSprites) : item.stackSize;
 		const PileLayout pile = pileLayout({0.0F, 0.0F}, std::string{}, 0, scale, {1.0F, 1.0F, 1.0F, 1.0F}, itemBounds, item, fullStack);

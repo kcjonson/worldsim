@@ -7,7 +7,7 @@
 // rings the builder produces.
 //
 // Mirrors NavOverlay: a plain class holding the WorldCamera* and the
-// ChunkManager*, calling Renderer::Primitives directly and projecting
+// ChunkManager*, calling cedar::Primitives directly and projecting
 // world->screen via camera->worldToScreen at kPixelsPerMeter. Off by default;
 // GameScene flips it with a hotkey.
 //

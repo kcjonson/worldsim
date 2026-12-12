@@ -30,7 +30,7 @@
 #include <string>
 #include <vector>
 
-namespace Renderer {
+namespace cedar {
 	class CoordinateSystem;
 }
 
@@ -47,7 +47,7 @@ namespace worldview {
 
 		struct Args {
 			/// The app's coordinate system, put back after each offscreen render.
-			Renderer::CoordinateSystem* restoreCoordinateSystem = nullptr;
+			cedar::CoordinateSystem* restoreCoordinateSystem = nullptr;
 			/// Where bakes are kept between runs, which the app makes in its per-user data directory
 			/// (GroundTileCache::inUserData); without one every def bakes from its generator.
 			const GroundTileCache* cache = nullptr;

@@ -29,17 +29,17 @@
 #include <application/App.h>
 #include <assets/AssetRegistry.h>
 #include <assets/placement/BiomeProvisions.h>
-#include <graphics/Color.h>
-#include <primitives/Primitives.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/primitives/Primitives.h>
 #include <theme/Keys.h>
 #include <theme/Panel.h>
-#include <ui/components/Button.h>
-#include <ui/components/Dialog.h>
-#include <ui/components/ProgressBar.h>
-#include <ui/components/SegmentedControl.h>
-#include <ui/shapes/Rectangle.h>
-#include <ui/shapes/Text.h>
-#include <utils/Log.h>
+#include <sitka/components/Button.h>
+#include <sitka/components/Dialog.h>
+#include <sitka/components/ProgressBar.h>
+#include <sitka/components/SegmentedControl.h>
+#include <sitka/shapes/Rectangle.h>
+#include <sitka/shapes/Text.h>
+#include <cedar/utils/Log.h>
 
 #include <algorithm>
 #include <array>
@@ -83,16 +83,16 @@ namespace {
 	};
 
 	namespace tokens = world_sim::tokens;
-	namespace family = ui::tokens::font::family;
+	namespace family = sitka::tokens::font::family;
 
 	// Shows or hides a component when that changes.
-	void show(ui::Component* component, bool visible) {
+	void show(sitka::Component* component, bool visible) {
 		if (component != nullptr && component->isVisible() != visible) {
 			component->setVisible(visible);
 		}
 	}
 
-	void enable(ui::Component* component, bool enabled) {
+	void enable(sitka::Component* component, bool enabled) {
 		if (component != nullptr && component->isEnabled() != enabled) {
 			component->setEnabled(enabled);
 		}
@@ -159,7 +159,7 @@ namespace {
 			// A dialog closed by this frame's Escape mustn't also back the scene out.
 			const bool dialogEscape = confirmDialog.get() != nullptr || dialogClosed;
 			dialogClosed = false;
-			if (theme::key(frame.input, foundation::Key::Escape).pressed() && !dialogEscape) {
+			if (theme::key(frame.input, sitka::Key::Escape).pressed() && !dialogEscape) {
 				// ESC backs out: Configuring returns to the crew step of the New
 				// Game flow; Generating/Reviewing keep bailing to the main menu.
 				if (model.getState() == world_sim::WorldCreatorState::Configuring) {
@@ -209,18 +209,18 @@ namespace {
 			show(stageHint.get(), ready);
 			show(vizDock.get(), ready);
 			// Right-click cycling reaches modes the dock hasn't got; it then shows none.
-			if (ui::SegmentedControl* viz = vizControl.get(); viz != nullptr && viz->getSelected() != vizIndex()) {
+			if (sitka::SegmentedControl* viz = vizControl.get(); viz != nullptr && viz->getSelected() != vizIndex()) {
 				viz->setSelected(vizIndex());
 			}
 		}
 
 		void render(float /*alpha*/) override {
-			const ui::Theme& theme = ui().getTheme();
-			Renderer::Primitives::clear(theme.get(tokens::color::bgVoid));
+			const sitka::Theme& theme = ui().getTheme();
+			cedar::Primitives::clear(theme.get(tokens::color::bgVoid));
 
 			int vpW = 0;
 			int vpH = 0;
-			Renderer::Primitives::getLogicalViewport(vpW, vpH);
+			cedar::Primitives::getLogicalViewport(vpW, vpH);
 
 			world_sim::renderStarfield(theme, vpW, vpH, 5U, true);
 
@@ -236,8 +236,8 @@ namespace {
 			// the starfield beneath the blit. The stage is laid out in ui px and
 			// the scene draws in the window's logical px.
 			const float			   scale = ui().getScale();
-			const Foundation::Rect rect = stageLogicalRect();
-			Renderer::Primitives::flush();
+			const cedar::Rect rect = stageLogicalRect();
+			cedar::Primitives::flush();
 			globe.render(rect, owner->viewport());
 			renderSuggestedSites(rect, scale, theme);
 			renderMarker(rect, scale, theme);
@@ -252,25 +252,25 @@ namespace {
 		world_sim::WorldSurveyPanel		   surveyPanel;
 		world_sim::LandingSiteDetailsPanel detailsPanel;
 
-		ui::Ref<ui::Component>		  stage;
-		ui::Ref<ui::Component>		  landingHost;
-		ui::Ref<ui::Button>			  generateButton; // bottom of the sidebar
-		ui::Ref<ui::Button>			  cancelButton;	  // bottom of the sidebar
-		ui::Ref<ui::Text>			  statusText;
-		ui::Ref<ui::Component>		  reviewActions; // Regenerate and Confirm, shown while reviewing
-		ui::Ref<ui::Button>			  regenerateButton;
-		ui::Ref<ui::Button>			  acceptButton;
-		ui::Ref<ui::Text>			  escHint;
-		ui::Ref<ui::Text>			  stageHint;
-		ui::Ref<ui::Text>			  pickHintText;
-		ui::Ref<ui::Text>			  errorText;
-		ui::Ref<ui::Component>		  vizDock;
-		ui::Ref<ui::SegmentedControl> vizControl;
-		ui::Ref<ui::Component>		  progressStrip;
-		ui::Ref<ui::Text>			  progressStage;
-		ui::Ref<ui::Text>			  progressPercent;
-		ui::Ref<ui::ProgressBar>	  progressBar;
-		ui::Ref<ui::Dialog>			  confirmDialog;
+		sitka::Ref<sitka::Component>		  stage;
+		sitka::Ref<sitka::Component>		  landingHost;
+		sitka::Ref<sitka::Button>			  generateButton; // bottom of the sidebar
+		sitka::Ref<sitka::Button>			  cancelButton;	  // bottom of the sidebar
+		sitka::Ref<sitka::Text>			  statusText;
+		sitka::Ref<sitka::Component>		  reviewActions; // Regenerate and Confirm, shown while reviewing
+		sitka::Ref<sitka::Button>			  regenerateButton;
+		sitka::Ref<sitka::Button>			  acceptButton;
+		sitka::Ref<sitka::Text>			  escHint;
+		sitka::Ref<sitka::Text>			  stageHint;
+		sitka::Ref<sitka::Text>			  pickHintText;
+		sitka::Ref<sitka::Text>			  errorText;
+		sitka::Ref<sitka::Component>		  vizDock;
+		sitka::Ref<sitka::SegmentedControl> vizControl;
+		sitka::Ref<sitka::Component>		  progressStrip;
+		sitka::Ref<sitka::Text>			  progressStage;
+		sitka::Ref<sitka::Text>			  progressPercent;
+		sitka::Ref<sitka::ProgressBar>	  progressBar;
+		sitka::Ref<sitka::Dialog>			  confirmDialog;
 		bool						  dialogClosed = false;
 
 		world_sim::GlobeView globe;
@@ -291,15 +291,15 @@ namespace {
 		app::DevServer::Registration landingSitesView;
 
 		// Stage (globe area) between the parameter sidebar and the right column, as the last layout put it.
-		Foundation::Rect stageRect() const {
-			const ui::Component* shown = stage.get();
-			return shown != nullptr ? shown->screenBounds() : Foundation::Rect{};
+		cedar::Rect stageRect() const {
+			const sitka::Component* shown = stage.get();
+			return shown != nullptr ? shown->screenBounds() : cedar::Rect{};
 		}
 
 		// The stage in the window's logical px, where the scene draws and /api/input points.
-		Foundation::Rect stageLogicalRect() {
+		cedar::Rect stageLogicalRect() {
 			const float			   scale = ui().getScale();
-			const Foundation::Rect bounds = stageRect();
+			const cedar::Rect bounds = stageRect();
 			return {bounds.x * scale, bounds.y * scale, bounds.width * scale, bounds.height * scale};
 		}
 
@@ -368,10 +368,10 @@ namespace {
 		}
 
 		void build() {
-			const ui::Theme& theme = ui().getTheme();
+			const sitka::Theme& theme = ui().getTheme();
 			const float		 space3 = theme.get(tokens::spacing::space3);
 			const float		 space4 = theme.get(tokens::spacing::space4);
-			const ui::Style	 mono = world_sim::text(
+			const sitka::Style	 mono = world_sim::text(
 				 theme,
 				 {.family = family::mono,
 				  .size = tokens::fontSize::fsXs,
@@ -379,28 +379,28 @@ namespace {
 				  .tracking = tokens::letterSpacing::lsWide}
 			 );
 
-			ui::Ref<ui::Component> screen = root().addChild<ui::Component>({
+			sitka::Ref<sitka::Component> screen = root().addChild<sitka::Component>({
 				.id = "world_creator",
-				.size = {ui::percent(100.0F), ui::percent(100.0F)},
+				.size = {sitka::percent(100.0F), sitka::percent(100.0F)},
 				.layout = {
-					.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .padding = {0.0F, kMarginX, 0.0F, kMarginX}
+					.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .padding = {0.0F, kMarginX, 0.0F, kMarginX}
 				},
 			});
 
 			// Header: kicker over the title, the ESC hint at the right.
-			ui::Ref<ui::Component> header = screen.addChild<ui::Component>({
-				.size = {ui::percent(100.0F), kContentTop},
+			sitka::Ref<sitka::Component> header = screen.addChild<sitka::Component>({
+				.size = {sitka::percent(100.0F), kContentTop},
 				.layout = {
-					.display = ui::Display::Flex,
+					.display = sitka::Display::Flex,
 					.padding = {20.0F, 0.0F, 0.0F, 0.0F},
-					.alignItems = ui::AlignItems::Start,
-					.justifyContent = ui::JustifyContent::SpaceBetween
+					.alignItems = sitka::AlignItems::Start,
+					.justifyContent = sitka::JustifyContent::SpaceBetween
 				},
 			});
-			ui::Ref<ui::Component> titles = header.addChild<ui::Component>({
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = 6.0F},
+			sitka::Ref<sitka::Component> titles = header.addChild<sitka::Component>({
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 6.0F},
 			});
-			titles.addChild<ui::Text>({
+			titles.addChild<sitka::Text>({
 				.id = "wc_kicker",
 				.style = world_sim::text(
 					theme,
@@ -411,7 +411,7 @@ namespace {
 				),
 				.text = "// NEW GAME    STEP 03 / 03",
 			});
-			titles.addChild<ui::Text>({
+			titles.addChild<sitka::Text>({
 				.id = "wc_title",
 				.style = world_sim::text(
 					theme,
@@ -422,139 +422,139 @@ namespace {
 				),
 				.text = "Generate Planet",
 			});
-			escHint = header.addChild<ui::Text>({
+			escHint = header.addChild<sitka::Text>({
 				.id = "wc_esc_hint",
 				.style = world_sim::text(theme, {.size = tokens::fontSize::fsBase, .color = tokens::color::textDim}),
 				.text = "ESC: Back to crew",
 			});
 
 			// The three columns.
-			ui::Ref<ui::Component> columns = screen.addChild<ui::Component>({
-				.size = {ui::percent(100.0F), 0.0F},
+			sitka::Ref<sitka::Component> columns = screen.addChild<sitka::Component>({
+				.size = {sitka::percent(100.0F), 0.0F},
 				.margin = {0.0F, 0.0F, kColumnGap, 0.0F},
-				.layout = {.display = ui::Display::Flex, .gap = kColumnGap, .flexGrow = 1.0F},
+				.layout = {.display = sitka::Display::Flex, .gap = kColumnGap, .flexGrow = 1.0F},
 			});
 
-			ui::Ref<::theme::Panel> sidebar = columns.addChild<::theme::Panel>({
+			sitka::Ref<::theme::Panel> sidebar = columns.addChild<::theme::Panel>({
 				.id = "wc_parameters",
-				.size = {world_sim::ParameterPanel::kPanelWidth, ui::kAuto},
+				.size = {world_sim::ParameterPanel::kPanelWidth, sitka::kAuto},
 				.title = "Parameters",
 				.kicker = "Survey Config",
 				.accent = ::theme::PanelAccent::Data,
 			});
 			if (const ::theme::Panel* shown = sidebar.get()) {
-				ui::Ref<ui::Component> body = shown->body();
+				sitka::Ref<sitka::Component> body = shown->body();
 				model.setGridSubdivision(kInitialSubdivision);
 				panel.build(body, theme);
 				// Generate / Cancel pinned full-width to the bottom of the sidebar.
-				generateButton = body.addChild<ui::Button>({
+				generateButton = body.addChild<sitka::Button>({
 					.id = "btn_wc_generate",
-					.size = {ui::percent(100.0F), 40.0F},
+					.size = {sitka::percent(100.0F), 40.0F},
 					.margin = {space3, 0.0F, 0.0F, 0.0F},
 					.label = "Generate",
 					.icon = "globe",
-					.variant = ui::ButtonVariant::Primary,
+					.variant = sitka::ButtonVariant::Primary,
 					.onPress = [this] { startGeneration(); },
 				});
-				cancelButton = body.addChild<ui::Button>({
+				cancelButton = body.addChild<sitka::Button>({
 					.id = "btn_wc_cancel",
 					.visible = false,
-					.size = {ui::percent(100.0F), 40.0F},
+					.size = {sitka::percent(100.0F), 40.0F},
 					.margin = {space3, 0.0F, 0.0F, 0.0F},
 					.label = "Cancel",
 					.onPress = [this] { model.cancelGeneration(); },
 				});
 			}
 
-			stage = columns.addChild<ui::Component>({
+			stage = columns.addChild<sitka::Component>({
 				.id = "wc_stage",
-				.size = {0.0F, ui::percent(100.0F)},
+				.size = {0.0F, sitka::percent(100.0F)},
 				.layout = {.flexGrow = 1.0F},
-				.pointerEvents = ui::PointerEvents::Auto,
-				.onClick = [this](ui::PointerEvent& event) { stageClick(event); },
-				.onPointerDown = [this](ui::PointerEvent& event) { stagePress(event); },
-				.onPointerUp = [this](ui::PointerEvent& event) { globe.handleInput(event, stageRect(), true); },
-				.onPointerMove = [this](ui::PointerEvent& event) { globe.handleInput(event, stageRect(), true); },
+				.pointerEvents = sitka::PointerEvents::Auto,
+				.onClick = [this](sitka::PointerEvent& event) { stageClick(event); },
+				.onPointerDown = [this](sitka::PointerEvent& event) { stagePress(event); },
+				.onPointerUp = [this](sitka::PointerEvent& event) { globe.handleInput(event, stageRect(), true); },
+				.onPointerMove = [this](sitka::PointerEvent& event) { globe.handleInput(event, stageRect(), true); },
 			});
-			if (ui::Component* shownStage = stage.get()) {
-				shownStage->setOnPointer(ui::PointerEvent::Type::Wheel, [this](ui::PointerEvent& event) {
+			if (sitka::Component* shownStage = stage.get()) {
+				shownStage->setOnPointer(sitka::PointerEvent::Type::Wheel, [this](sitka::PointerEvent& event) {
 					if (reviewing()) {
 						globe.handleInput(event, stageRect(), true);
 					}
 				});
-				shownStage->setOnPointer(ui::PointerEvent::Type::Cancel, [this](ui::PointerEvent& event) {
+				shownStage->setOnPointer(sitka::PointerEvent::Type::Cancel, [this](sitka::PointerEvent& event) {
 					globe.handleInput(event, stageRect(), true);
 				});
 			}
 			buildStage(theme, mono);
 
-			ui::Ref<ui::Component> right = columns.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> right = columns.addChild<sitka::Component>({
 				.id = "wc_right",
-				.size = {kRightColW, ui::kAuto},
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kColumnGap},
+				.size = {kRightColW, sitka::kAuto},
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kColumnGap},
 			});
 			surveyPanel.mount(
-				right.addChild<ui::Component>(
-					{.id = "wc_survey", .layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column}}
+				right.addChild<sitka::Component>(
+					{.id = "wc_survey", .layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column}}
 				),
 				theme
 			);
-			landingHost = right.addChild<ui::Component>({
+			landingHost = right.addChild<sitka::Component>({
 				.id = "wc_landing",
 				.visible = false,
-				.size = {ui::percent(100.0F), 0.0F},
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .flexGrow = 1.0F},
+				.size = {sitka::percent(100.0F), 0.0F},
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .flexGrow = 1.0F},
 			});
 			detailsPanel.mount(landingHost, theme);
 
 			// Footer: a hairline, then Back | status | actions.
-			ui::Ref<ui::Component> footer = screen.addChild<ui::Component>({
-				.size = {ui::percent(100.0F), kFooterHeight},
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = 15.0F},
+			sitka::Ref<sitka::Component> footer = screen.addChild<sitka::Component>({
+				.size = {sitka::percent(100.0F), kFooterHeight},
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 15.0F},
 			});
-			footer.addChild<ui::Rectangle>(
-				{.size = {ui::percent(100.0F), 1.0F}, .style = {.backgroundColor = theme.get(tokens::color::lineHairline)}}
+			footer.addChild<sitka::Rectangle>(
+				{.size = {sitka::percent(100.0F), 1.0F}, .style = {.backgroundColor = theme.get(tokens::color::lineHairline)}}
 			);
-			ui::Ref<ui::Component> bar = footer.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> bar = footer.addChild<sitka::Component>({
 				.id = "wc_footer",
-				.size = {ui::percent(100.0F), 40.0F},
-				.layout = {.display = ui::Display::Flex, .gap = space4, .alignItems = ui::AlignItems::Center},
+				.size = {sitka::percent(100.0F), 40.0F},
+				.layout = {.display = sitka::Display::Flex, .gap = space4, .alignItems = sitka::AlignItems::Center},
 			});
-			bar.addChild<ui::Button>({
+			bar.addChild<sitka::Button>({
 				.id = "btn_wc_back",
 				.size = {120.0F, 40.0F},
 				.label = "Back",
 				.icon = "chevronLeft",
 				.onPress = [this] { goBackToParty(); },
 			});
-			ui::Style status = mono;
-			status.textAlign = Foundation::HorizontalAlign::Center;
-			statusText = bar.addChild<ui::Text>({
+			sitka::Style status = mono;
+			status.textAlign = cedar::HorizontalAlign::Center;
+			statusText = bar.addChild<sitka::Text>({
 				.id = "wc_status",
-				.size = {0.0F, ui::kAuto},
+				.size = {0.0F, sitka::kAuto},
 				.layout = {.flexGrow = 1.0F},
 				.style = status,
 				.text = "Awaiting generation",
 			});
-			reviewActions = bar.addChild<ui::Component>({
+			reviewActions = bar.addChild<sitka::Component>({
 				.id = "wc_footer_actions",
 				.visible = false,
-				.layout = {.display = ui::Display::Flex, .gap = space3, .alignItems = ui::AlignItems::Center},
+				.layout = {.display = sitka::Display::Flex, .gap = space3, .alignItems = sitka::AlignItems::Center},
 			});
-			regenerateButton = reviewActions.addChild<ui::Button>({
+			regenerateButton = reviewActions.addChild<sitka::Button>({
 				.id = "btn_wc_regenerate",
 				.size = {150.0F, 40.0F},
 				.label = "Regenerate",
 				.icon = "refresh",
-				.variant = ui::ButtonVariant::Ghost,
+				.variant = sitka::ButtonVariant::Ghost,
 				.onPress = [this] { startGeneration(); },
 			});
-			acceptButton = reviewActions.addChild<ui::Button>({
+			acceptButton = reviewActions.addChild<sitka::Button>({
 				.id = "btn_wc_accept",
 				.size = {230.0F, 40.0F},
 				.label = "Confirm Landing Site",
 				.icon = "rocket",
-				.variant = ui::ButtonVariant::Primary,
+				.variant = sitka::ButtonVariant::Primary,
 				.onPress = [this] { openConfirmDialog(); },
 			});
 
@@ -563,45 +563,45 @@ namespace {
 
 		// What sits over the globe: the crosshair hint at the top, the viz dock, the pick hint and the
 		// progress strip at the foot, and a failed generation's error.
-		void buildStage(const ui::Theme& theme, const ui::Style& mono) {
+		void buildStage(const sitka::Theme& theme, const sitka::Style& mono) {
 			const float space4 = theme.get(tokens::spacing::space4);
-			ui::Style	hint = mono;
-			hint.textAlign = Foundation::HorizontalAlign::Center;
-			stageHint = stage.addChild<ui::Text>({
+			sitka::Style	hint = mono;
+			hint.textAlign = cedar::HorizontalAlign::Center;
+			stageHint = stage.addChild<sitka::Text>({
 				.id = "wc_stage_hint",
 				.visible = false,
-				.layout = {.position = ui::Position::Absolute, .inset = {.top = space4, .right = 0.0F, .left = 0.0F}},
+				.layout = {.position = sitka::Position::Absolute, .inset = {.top = space4, .right = 0.0F, .left = 0.0F}},
 				.style = hint,
 				.text = "Click the surface to set your descent vector",
 			});
 
-			ui::Style pick = world_sim::text(
-				theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::statusWarn, .align = Foundation::HorizontalAlign::Center}
+			sitka::Style pick = world_sim::text(
+				theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::statusWarn, .align = cedar::HorizontalAlign::Center}
 			);
-			pickHintText = stage.addChild<ui::Text>({
+			pickHintText = stage.addChild<sitka::Text>({
 				.id = "wc_pick_hint",
 				.visible = false,
-				.layout = {.position = ui::Position::Absolute, .inset = {.right = 0.0F, .bottom = 60.0F, .left = 0.0F}},
+				.layout = {.position = sitka::Position::Absolute, .inset = {.right = 0.0F, .bottom = 60.0F, .left = 0.0F}},
 				.style = pick,
 				.text = "Select a land tile to start the colony",
 			});
 
-			vizDock = stage.addChild<ui::Component>({
+			vizDock = stage.addChild<sitka::Component>({
 				.id = "wc_viz_dock",
 				.visible = false,
 				.layout = {
-					.display = ui::Display::Flex,
-					.justifyContent = ui::JustifyContent::Center,
-					.position = ui::Position::Absolute,
+					.display = sitka::Display::Flex,
+					.justifyContent = sitka::JustifyContent::Center,
+					.position = sitka::Position::Absolute,
 					.inset = {.right = 0.0F, .bottom = space4, .left = 0.0F}
 				},
 			});
-			vizControl = vizDock.addChild<ui::SegmentedControl>({
+			vizControl = vizDock.addChild<sitka::SegmentedControl>({
 				.id = "wc_viz",
 				.options = {"Terrain", "Biomes", "Temp", "Rain"},
 				.selected = 0,
-				.tone = ui::Tone::Info,
-				.controlSize = ui::ControlSize::Sm,
+				.tone = sitka::Tone::Info,
+				.controlSize = sitka::ControlSize::Sm,
 				.onChange = [this](int index) {
 					if (index >= 0 && static_cast<size_t>(index) < kVizModes.size()) {
 						globe.setColorMode(kVizModes[static_cast<size_t>(index)]);
@@ -610,40 +610,40 @@ namespace {
 			});
 
 			// Centered progress strip: teal stage label left, amber percent right.
-			progressStrip = stage.addChild<ui::Component>({
+			progressStrip = stage.addChild<sitka::Component>({
 				.id = "wc_progress",
 				.visible = false,
 				.layout = {
-					.display = ui::Display::Flex,
-					.flexDirection = ui::FlexDirection::Column,
+					.display = sitka::Display::Flex,
+					.flexDirection = sitka::FlexDirection::Column,
 					.gap = 6.0F,
-					.alignItems = ui::AlignItems::Center,
-					.position = ui::Position::Absolute,
+					.alignItems = sitka::AlignItems::Center,
+					.position = sitka::Position::Absolute,
 					.inset = {.right = 0.0F, .bottom = theme.get(tokens::spacing::space12) - 3.0F, .left = 0.0F}
 				},
 			});
-			ui::Ref<ui::Component> labels = progressStrip.addChild<ui::Component>({
-				.size = {420.0F, ui::kAuto},
-				.layout = {.display = ui::Display::Flex, .justifyContent = ui::JustifyContent::SpaceBetween},
+			sitka::Ref<sitka::Component> labels = progressStrip.addChild<sitka::Component>({
+				.size = {420.0F, sitka::kAuto},
+				.layout = {.display = sitka::Display::Flex, .justifyContent = sitka::JustifyContent::SpaceBetween},
 			});
-			ui::Style			   stageStyle = mono;
+			sitka::Style			   stageStyle = mono;
 			stageStyle.color = theme.get(tokens::color::dataBright);
-			progressStage = labels.addChild<ui::Text>({.id = "wc_progress_stage", .style = stageStyle, .text = "Starting..."});
-			ui::Style percent = mono;
+			progressStage = labels.addChild<sitka::Text>({.id = "wc_progress_stage", .style = stageStyle, .text = "Starting..."});
+			sitka::Style percent = mono;
 			percent.color = theme.get(tokens::color::accentBright);
-			progressPercent = labels.addChild<ui::Text>({.id = "wc_progress_percent", .style = percent, .text = "0%"});
-			progressBar = progressStrip.addChild<ui::ProgressBar>(
+			progressPercent = labels.addChild<sitka::Text>({.id = "wc_progress_percent", .style = percent, .text = "0%"});
+			progressBar = progressStrip.addChild<sitka::ProgressBar>(
 				{.id = "wc_progress_bar",
-				 .size = {420.0F, ui::kAuto},
+				 .size = {420.0F, sitka::kAuto},
 				 .value = 0.0F,
-				 .tone = ui::Tone::Info,
-				 .controlSize = ui::ControlSize::Sm}
+				 .tone = sitka::Tone::Info,
+				 .controlSize = sitka::ControlSize::Sm}
 			);
 
-			errorText = stage.addChild<ui::Text>({
+			errorText = stage.addChild<sitka::Text>({
 				.id = "wc_error",
 				.visible = false,
-				.layout = {.position = ui::Position::Absolute, .inset = {.bottom = 12.0F, .left = 0.0F}},
+				.layout = {.position = sitka::Position::Absolute, .inset = {.bottom = 12.0F, .left = 0.0F}},
 				.style = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::statusCrit}),
 			});
 		}
@@ -667,21 +667,21 @@ namespace {
 
 		// A press on the globe holds it, the stage holding the pointer until the release; it picks nothing. A press
 		// that bubbled up from an interactive child (the viz dock's segments) is that child's.
-		void stagePress(ui::PointerEvent& event) {
+		void stagePress(sitka::PointerEvent& event) {
 			if (!reviewing() || !pressedOnStage(event)) {
 				return;
 			}
 			if (globe.handleInput(event, stageRect(), true) && globe.isPressed()) {
-				if (ui::Component* shown = stage.get()) {
+				if (sitka::Component* shown = stage.get()) {
 					shown->capturePointer();
 				}
 			}
 		}
 
 		// The target of the press, or every component between it and the stage, answers no pointer of its own.
-		bool pressedOnStage(const ui::PointerEvent& event) const {
-			const ui::Component* shownStage = stage.get();
-			for (const ui::Component* component = event.target; component != nullptr && component != shownStage;
+		bool pressedOnStage(const sitka::PointerEvent& event) const {
+			const sitka::Component* shownStage = stage.get();
+			for (const sitka::Component* component = event.target; component != nullptr && component != shownStage;
 				 component = component->parent().get()) {
 				if (component->handlesPointer()) {
 					return false;
@@ -690,15 +690,15 @@ namespace {
 			return true;
 		}
 
-		// The ui's click: a left press released within ui::kDragThreshold of where it went down, inside the stage,
+		// The ui's click: a left press released within sitka::kDragThreshold of where it went down, inside the stage,
 		// with the globe unturned (GlobeView turns it only past the same threshold). Selects the shown marker under
 		// the press, else the tile there.
-		void stageClick(ui::PointerEvent& event) {
-			const Foundation::Rect rect = stageRect();
+		void stageClick(sitka::PointerEvent& event) {
+			const cedar::Rect rect = stageRect();
 			if (!reviewing() || globe.pressTurnedGlobe() || !rect.contains(event.screen) || !pressedOnStage(event)) {
 				return;
 			}
-			const Foundation::Vec2 pressPoint = globe.lastPressPoint();
+			const cedar::Vec2 pressPoint = globe.lastPressPoint();
 			if (const std::optional<std::size_t> marker = markerAt(pressPoint, rect)) {
 				selectSuggestion(*marker);
 				setPickHint(false);
@@ -708,7 +708,7 @@ namespace {
 		}
 
 		// The shown marker nearest `position` within the hit radius; `position` and `rect` in ui px.
-		std::optional<std::size_t> markerAt(Foundation::Vec2 position, const Foundation::Rect& rect) const {
+		std::optional<std::size_t> markerAt(cedar::Vec2 position, const cedar::Rect& rect) const {
 			if (!markersShown()) {
 				return std::nullopt;
 			}
@@ -736,7 +736,7 @@ namespace {
 			float x{};
 			float y{};
 		};
-		MarkerPlacement placeMarker(const worldgen::LandingSite& site, const Foundation::Rect& rect) const {
+		MarkerPlacement placeMarker(const worldgen::LandingSite& site, const cedar::Rect& rect) const {
 			MarkerPlacement placement;
 			placement.nearSide = globe.projectLatLon(siteLatLon(site), rect, placement.x, placement.y);
 			placement.onScreen = placement.nearSide && placement.x >= rect.x && placement.x <= rect.x + rect.width &&
@@ -749,19 +749,19 @@ namespace {
 		}
 
 		void setError(const std::string& message) {
-			if (ui::Text* error = errorText.get()) {
+			if (sitka::Text* error = errorText.get()) {
 				error->setText(message);
 			}
 		}
 
 		void showProgress(float fraction, const std::string& stageName) {
-			if (ui::Text* label = progressStage.get(); label != nullptr && label->getText() != stageName) {
+			if (sitka::Text* label = progressStage.get(); label != nullptr && label->getText() != stageName) {
 				label->setText(stageName);
 			}
-			if (ui::Text* percent = progressPercent.get()) {
+			if (sitka::Text* percent = progressPercent.get()) {
 				percent->setText(std::format("{}%", static_cast<int>(fraction * 100.0F)));
 			}
-			if (ui::ProgressBar* bar = progressBar.get()) {
+			if (sitka::ProgressBar* bar = progressBar.get()) {
 				bar->setValue(std::clamp(fraction, 0.0F, 1.0F));
 			}
 		}
@@ -779,16 +779,16 @@ namespace {
 			show(reviewActions.get(), review);
 			show(progressStrip.get(), generating);
 			show(landingHost.get(), review && pickMade);
-			if (ui::Text* error = errorText.get()) {
+			if (sitka::Text* error = errorText.get()) {
 				show(error, configuring && !error->getText().empty());
 			}
-			if (ui::Text* hint = escHint.get()) {
+			if (sitka::Text* hint = escHint.get()) {
 				hint->setText(configuring ? "ESC: Back to crew" : "ESC: Back to menu");
 			}
 
-			if (ui::Text* status = statusText.get()) {
-				const ui::Theme& theme = ui().getTheme();
-				ui::Style		 style = status->getDeclaredStyle();
+			if (sitka::Text* status = statusText.get()) {
+				const sitka::Theme& theme = ui().getTheme();
+				sitka::Style		 style = status->getDeclaredStyle();
 				const bool surveyed = review && !survey.surveying();
 				style.color = theme.get(
 					!surveyed				 ? tokens::color::textDim
@@ -878,22 +878,22 @@ namespace {
 		}
 
 		void openConfirmDialog() {
-			ui::Component* opener = acceptButton.get();
+			sitka::Component* opener = acceptButton.get();
 			if (!selectedLanding || opener == nullptr || confirmDialog.get() != nullptr)
 				return;
-			confirmDialog = ui::Dialog::open(
+			confirmDialog = sitka::Dialog::open(
 				*opener,
-				{.title = "Commit to Descent", .kicker = "Confirm", .panelSize = {440.0F, ui::kAuto}, .footer = true, .onClose = [this] {
+				{.title = "Commit to Descent", .kicker = "Confirm", .panelSize = {440.0F, sitka::kAuto}, .footer = true, .onClose = [this] {
 					 dialogClosed = true;
 				 }}
 			);
-			const ui::Dialog* dialog = confirmDialog.get();
+			const sitka::Dialog* dialog = confirmDialog.get();
 			if (dialog == nullptr) {
 				return;
 			}
-			dialog->content().addChild<ui::Text>({
+			dialog->content().addChild<sitka::Text>({
 				.id = "confirm_body",
-				.size = {ui::percent(100.0F), ui::kAuto},
+				.size = {sitka::percent(100.0F), sitka::kAuto},
 				.style = world_sim::text(ui().getTheme(), {.size = tokens::fontSize::fsMd}),
 				.text = std::format(
 					"Your colony will begin at {} - {}. Once you commit, there is no turning back.",
@@ -902,47 +902,47 @@ namespace {
 				),
 				.wrap = true,
 			});
-			ui::Ref<ui::Component> actions = dialog->footer();
-			actions.addChild<ui::Button>({
+			sitka::Ref<sitka::Component> actions = dialog->footer();
+			actions.addChild<sitka::Button>({
 				.id = "btn_descent_cancel",
 				.label = "Cancel",
 				.onPress = [this] {
-					if (ui::Dialog* shown = confirmDialog.get())
+					if (sitka::Dialog* shown = confirmDialog.get())
 						shown->close();
 				},
 			});
-			actions.addChild<ui::Button>({
+			actions.addChild<sitka::Button>({
 				.id = "btn_begin_descent",
 				.label = "Begin Descent",
 				.icon = "rocket",
-				.variant = ui::ButtonVariant::Primary,
+				.variant = sitka::ButtonVariant::Primary,
 				.onPress = [this] {
-					if (ui::Dialog* shown = confirmDialog.get())
+					if (sitka::Dialog* shown = confirmDialog.get())
 						shown->close();
 					land();
 				},
 			});
 		}
 
-		void handleCameraKeys(const foundation::InputSnapshot& input, float dt) {
+		void handleCameraKeys(const sitka::InputSnapshot& input, float dt) {
 			// While the seed field is focused, keys belong to it (text editing,
 			// cursor arrows), not the camera.
 			if (panel.isSeedFocused())
 				return;
 
-			const auto down = [&input](foundation::Key key) {
+			const auto down = [&input](sitka::Key key) {
 				return theme::key(input, key).down;
 			};
 			const float step = kKeyPanRate * dt;
 			float		dYaw = 0.0F;
 			float		dPitch = 0.0F;
-			if (down(foundation::Key::Left) || down(foundation::Key::A))
+			if (down(sitka::Key::Left) || down(sitka::Key::A))
 				dYaw += step;
-			if (down(foundation::Key::Right) || down(foundation::Key::D))
+			if (down(sitka::Key::Right) || down(sitka::Key::D))
 				dYaw -= step;
-			if (down(foundation::Key::Up) || down(foundation::Key::W))
+			if (down(sitka::Key::Up) || down(sitka::Key::W))
 				dPitch += step;
-			if (down(foundation::Key::Down) || down(foundation::Key::S))
+			if (down(sitka::Key::Down) || down(sitka::Key::S))
 				dPitch -= step;
 			if (dYaw != 0.0F || dPitch != 0.0F)
 				globe.panCamera(dYaw, dPitch);
@@ -1092,12 +1092,12 @@ namespace {
 
 		// Suggested site markers on screen, in logical px, sized in ui px by `scale`: a diamond for a
 		// river site, a circle for a lake site. Static; the pulse is the selection's.
-		void renderSuggestedSites(const Foundation::Rect& rect, float scale, const ui::Theme& theme) const {
+		void renderSuggestedSites(const cedar::Rect& rect, float scale, const sitka::Theme& theme) const {
 			if (!markersShown()) {
 				return;
 			}
-			const Foundation::Color outline = theme.get(tokens::color::data);
-			const Foundation::Color dot = theme.get(tokens::color::dataBright);
+			const cedar::Color outline = theme.get(tokens::color::data);
+			const cedar::Color dot = theme.get(tokens::color::dataBright);
 			const float				radius = kSuggestedMarkerRadius * scale;
 			const float				stroke = kSuggestedMarkerStroke * scale;
 			for (const worldgen::LandingSite& site : suggestedSites) {
@@ -1108,32 +1108,32 @@ namespace {
 				const float x = marker.x;
 				const float y = marker.y;
 				if (site.feature == worldgen::FreshWaterFeature::River) {
-					const std::array<Foundation::Vec2, 4> corners{{{x, y - radius}, {x + radius, y}, {x, y + radius}, {x - radius, y}}};
-					Renderer::Primitives::drawPolyline({
+					const std::array<cedar::Vec2, 4> corners{{{x, y - radius}, {x + radius, y}, {x, y + radius}, {x - radius, y}}};
+					cedar::Primitives::drawPolyline({
 						.points = corners,
 						.width = stroke,
 						.color = outline,
-						.join = Renderer::Primitives::LineJoin::Miter,
+						.join = cedar::Primitives::LineJoin::Miter,
 						.closed = true,
 					});
 				} else {
-					Renderer::Primitives::drawCircle({
+					cedar::Primitives::drawCircle({
 						.center = {x, y},
 						.radius = radius,
 						.style = {
-							.fill = Foundation::Color{0.0F, 0.0F, 0.0F, 0.0F},
-							.border = Foundation::BorderStyle{.color = outline, .width = stroke}
+							.fill = cedar::Color{0.0F, 0.0F, 0.0F, 0.0F},
+							.border = cedar::BorderStyle{.color = outline, .width = stroke}
 						},
 					});
 				}
-				Renderer::Primitives::drawCircle({.center = {x, y}, .radius = kSuggestedMarkerDotRadius * scale, .style = {.fill = dot}});
+				cedar::Primitives::drawCircle({.center = {x, y}, .radius = kSuggestedMarkerDotRadius * scale, .style = {.fill = dot}});
 			}
 		}
 
 		// /api/state?what=landingSites (landing-sites.md section 9). Marker positions are the window's logical px.
 		std::string landingSitesJson() {
 			const std::shared_ptr<const worldgen::GeneratedWorld> world = model.getResult();
-			const Foundation::Rect								  rect = stageLogicalRect();
+			const cedar::Rect								  rect = stageLogicalRect();
 			const bool											  globeShown = reviewing();
 
 			std::string sites;
@@ -1188,30 +1188,30 @@ namespace {
 		}
 
 		// Landing marker: pulsing crosshair ring on the selected site, in logical px, sized in ui px by `scale`.
-		void renderMarker(const Foundation::Rect& rect, float scale, const ui::Theme& theme) const {
+		void renderMarker(const cedar::Rect& rect, float scale, const sitka::Theme& theme) const {
 			float sx = 0.0F;
 			float sy = 0.0F;
 			if (!pickMade || !globe.projectLatLon(selectedPick, rect, sx, sy)) {
 				return;
 			}
-			const Foundation::Color accent = theme.get(tokens::color::accent);
-			Foundation::Color		ring = accent;
+			const cedar::Color accent = theme.get(tokens::color::accent);
+			cedar::Color		ring = accent;
 			const float				pulse = 0.5F + 0.5F * std::sin(markerPulse * 4.0F);
 			ring.a = 0.9F - pulse * 0.5F;
 			const float ringR = (9.0F + pulse * 4.0F) * scale;
-			Renderer::Primitives::drawCircle({
+			cedar::Primitives::drawCircle({
 				.center = {sx, sy},
 				.radius = ringR,
 				.style = {
-					.fill = Foundation::Color{0.0F, 0.0F, 0.0F, 0.0F}, .border = Foundation::BorderStyle{.color = ring, .width = 1.5F * scale}
+					.fill = cedar::Color{0.0F, 0.0F, 0.0F, 0.0F}, .border = cedar::BorderStyle{.color = ring, .width = 1.5F * scale}
 				},
 			});
-			Renderer::Primitives::drawCircle({.center = {sx, sy}, .radius = 2.5F * scale, .style = {.fill = accent}});
+			cedar::Primitives::drawCircle({.center = {sx, sy}, .radius = 2.5F * scale, .style = {.fill = accent}});
 			const float							  tickIn = 13.0F * scale;
 			const float							  tickLength = 6.0F * scale;
-			const std::array<Foundation::Vec2, 4> dirs{{{1.0F, 0.0F}, {-1.0F, 0.0F}, {0.0F, 1.0F}, {0.0F, -1.0F}}};
+			const std::array<cedar::Vec2, 4> dirs{{{1.0F, 0.0F}, {-1.0F, 0.0F}, {0.0F, 1.0F}, {0.0F, -1.0F}}};
 			for (const auto& d : dirs) {
-				Renderer::Primitives::drawLine(
+				cedar::Primitives::drawLine(
 					{.start = {sx + d.x * tickIn, sy + d.y * tickIn},
 					 .end = {sx + d.x * (tickIn + tickLength), sy + d.y * (tickIn + tickLength)},
 					 .style = {.color = accent, .width = 1.5F * scale}}

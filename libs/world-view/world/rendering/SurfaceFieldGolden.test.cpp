@@ -16,7 +16,7 @@
 #include "world/chunk/SurfaceField.h"
 #include "world/rendering/GlTest.test.h"
 
-#include <backend/gl/ShaderPreprocessor.h>
+#include <cedar/backend/gl/ShaderPreprocessor.h>
 #include <core/IntegerDivision.h>
 #include <random/HashNoise.h>
 
@@ -220,7 +220,7 @@ void main() {
 	  public:
 		explicit LandProgram(const char* main = kFragmentMain)
 			: params(defaultSurfaceFieldParams(kSeed)) {
-			const std::optional<std::string> land = Renderer::ShaderPreprocessor::process(landInclude());
+			const std::optional<std::string> land = cedar::ShaderPreprocessor::process(landInclude());
 			if (!land) {
 				error = "cannot read " + landInclude().string();
 				return;

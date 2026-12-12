@@ -9,7 +9,7 @@
 
 #include <worldgen/sampling/LandingSite.h>
 
-#include <graphics/Color.h>
+#include <cedar/graphics/Color.h>
 
 #include <string>
 #include <vector>
@@ -25,7 +25,7 @@ namespace world_sim {
 struct DetailRow {
 	std::string			label;
 	std::string			value;
-	Foundation::Color	accent;
+	cedar::Color	accent;
 };
 
 // A titled group of rows (Water / Provisions / Terrain / Climate).
@@ -43,10 +43,10 @@ struct LandingSiteDetails {
 	int							difficulty{0}; // 1..5 skulls, from habitability
 	bool						recommended{false};
 	std::string					verdict;    // one-line water verdict (the headline)
-	Foundation::Color			verdictColor;
+	cedar::Color			verdictColor;
 	worldgen::Habitability		habitability{worldgen::Habitability::Moderate};
 	std::string					habitabilityText;
-	Foundation::Color			habitabilityColor;
+	cedar::Color			habitabilityColor;
 	std::vector<DetailSection>	sections;
 };
 

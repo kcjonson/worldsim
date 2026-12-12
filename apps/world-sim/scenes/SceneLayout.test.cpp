@@ -39,13 +39,13 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <theme/Theme.h>
-#include <ui/components/Dialog.h>
-#include <ui/components/DropdownButton.h>
-#include <ui/components/TabBar.h>
-#include <ui/components/Toast.h>
-#include <ui/components/Toggle.h>
-#include <ui/shapes/Text.h>
-#include <utils/ResourcePath.h>
+#include <sitka/components/Dialog.h>
+#include <sitka/components/DropdownButton.h>
+#include <sitka/components/TabBar.h>
+#include <sitka/components/Toast.h>
+#include <sitka/components/Toggle.h>
+#include <sitka/shapes/Text.h>
+#include <cedar/utils/ResourcePath.h>
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
@@ -328,13 +328,13 @@ namespace world_sim::testing {
 					);
 				}
 				root()
-					.addChild<ui::Component>({
-						.size = {ui::percent(100.0F), ui::percent(100.0F)},
+					.addChild<sitka::Component>({
+						.size = {sitka::percent(100.0F), sitka::percent(100.0F)},
 						.layout =
-							{.display = ui::Display::Flex,
-							 .flexDirection = ui::FlexDirection::Column,
-							 .alignItems = ui::AlignItems::Center,
-							 .justifyContent = ui::JustifyContent::Center},
+							{.display = sitka::Display::Flex,
+							 .flexDirection = sitka::FlexDirection::Column,
+							 .alignItems = sitka::AlignItems::Center,
+							 .justifyContent = sitka::JustifyContent::Center},
 					})
 					.addChild<LoadFailureView>(
 						{.id = "load_failure", .messages = std::move(messages), .instruction = "Press Esc to return to the menu"}
@@ -347,7 +347,7 @@ namespace world_sim::testing {
 			void SetUp() override {
 				SceneTest::SetUp();
 				// The menu's backdrop and Quick Start read the shipped planet; here, as on CI, there is none.
-				ASSERT_FALSE(Foundation::findResource(kQuickstartPlanetResource).has_value());
+				ASSERT_FALSE(cedar::findResource(kQuickstartPlanetResource).has_value());
 				NewGameSetup::Reset();
 				playerDrawing = UserSettings::Get().drawing;
 			}
@@ -375,21 +375,21 @@ namespace world_sim::testing {
 			}
 
 			// The open dossier's panel.
-			[[nodiscard]] ui::Ref<ui::Rectangle> dossierPanel() const {
-				const auto* dossier = static_cast<const ui::Dialog*>(shown("colonist_dossier"));
-				return dossier != nullptr ? dossier->panel() : ui::Ref<ui::Rectangle>{};
+			[[nodiscard]] sitka::Ref<sitka::Rectangle> dossierPanel() const {
+				const auto* dossier = static_cast<const sitka::Dialog*>(shown("colonist_dossier"));
+				return dossier != nullptr ? dossier->panel() : sitka::Ref<sitka::Rectangle>{};
 			}
 
 			// The key guide as it shows: its panel, or its chip while collapsed.
-			[[nodiscard]] const ui::Component* keyGuideShown() const {
-				const ui::Component* panel = shown("key_guide_panel");
+			[[nodiscard]] const sitka::Component* keyGuideShown() const {
+				const sitka::Component* panel = shown("key_guide_panel");
 				return panel != nullptr ? panel : shown("key_guide_chip");
 			}
 
 			// `component`'s children, in order.
-			[[nodiscard]] std::vector<const ui::Component*> childrenOf(const ui::Component& component) const {
-				std::vector<const ui::Component*> children;
-				for (const ui::ComponentId id : component.getChildren()) {
+			[[nodiscard]] std::vector<const sitka::Component*> childrenOf(const sitka::Component& component) const {
+				std::vector<const sitka::Component*> children;
+				for (const sitka::ComponentId id : component.getChildren()) {
 					children.push_back(app->scenes().top()->ui().find(id));
 				}
 				return children;
@@ -401,14 +401,14 @@ namespace world_sim::testing {
 				return everywhere([this](const WindowSize& window) {
 					(void)app::lintAt(*app, *platform, window.width, window.height);
 					std::vector<std::string> found;
-					const ui::Component*	 guide = keyGuideShown();
+					const sitka::Component*	 guide = keyGuideShown();
 					if (guide == nullptr) {
 						found.emplace_back("no key guide");
 						return found;
 					}
-					const Foundation::Rect box = guide->screenBounds();
-					if (const ui::Component* strip = shown("construction_config_strip"); strip != nullptr) {
-						const Foundation::Rect stripBox = strip->screenBounds();
+					const cedar::Rect box = guide->screenBounds();
+					if (const sitka::Component* strip = shown("construction_config_strip"); strip != nullptr) {
+						const cedar::Rect stripBox = strip->screenBounds();
 						if (box.y + box.height > stripBox.y + kOverlapTolerance) {
 							found.push_back(
 								std::format("{} ends {:g} below the strip's top", guide->getId(), box.y + box.height - stripBox.y)
@@ -430,11 +430,11 @@ namespace world_sim::testing {
 						  "colonist_list",
 						  "right_stack",
 						  "top_bar"}) {
-						const ui::Component* other = shown(id);
+						const sitka::Component* other = shown(id);
 						if (other == nullptr) {
 							continue;
 						}
-						const Foundation::Rect near = other->screenBounds();
+						const cedar::Rect near = other->screenBounds();
 						const float			   across = std::min(box.x + box.width, near.x + near.width) - std::max(box.x, near.x);
 						const float			   down = std::min(box.y + box.height, near.y + near.height) - std::max(box.y, near.y);
 						if (across > kOverlapTolerance && down > kOverlapTolerance) {
@@ -484,7 +484,7 @@ namespace world_sim::testing {
 
 		construction::FoundationId commitFloor(DrawingSystem& drawing) {
 			const auto floor = drawing.world().commitFoundation(
-				std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}}, "Wood"
+				std::vector<cedar::Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}}, "Wood"
 			);
 			EXPECT_TRUE(floor.ok());
 			return floor.id;
@@ -516,7 +516,7 @@ namespace world_sim::testing {
 
 		// A preset shows on the switches at once, and names the foundation tool.
 		const auto switchedOn = [this](std::string_view id) {
-			const auto* toggle = static_cast<const ui::Toggle*>(shown(id));
+			const auto* toggle = static_cast<const sitka::Toggle*>(shown(id));
 			return toggle != nullptr && toggle->isOn();
 		};
 		press("drawing_preset_helpers");
@@ -563,11 +563,11 @@ namespace world_sim::testing {
 	// A dropdown added to the bar has to come through here, so one cannot arrive without something behind it.
 	TEST_F(SceneLayout, TheGameplayBarOffersOnlyBuildProductionZonesAndRooms) {
 		openHud();
-		const ui::Component* bar = shown("gameplay_bar");
+		const sitka::Component* bar = shown("gameplay_bar");
 		ASSERT_NE(bar, nullptr);
 		std::vector<std::string> ids;
 		for (const auto& child : bar->getChildren()) {
-			const ui::Component* made = app->scenes().top()->ui().find(child);
+			const sitka::Component* made = app->scenes().top()->ui().find(child);
 			ASSERT_NE(made, nullptr);
 			ids.emplace_back(made->getId());
 		}
@@ -577,15 +577,15 @@ namespace world_sim::testing {
 	// A tool nothing is wired to must not look like one that works: it is drawn disabled, and cannot be chosen.
 	TEST_F(SceneLayout, AGameplayBarToolWithNothingBehindItIsDisabled) {
 		const auto itemsOf = [this](const char* id) {
-			const auto* dropdown = static_cast<const ui::DropdownButton*>(shown(id));
+			const auto* dropdown = static_cast<const sitka::DropdownButton*>(shown(id));
 			EXPECT_NE(dropdown, nullptr) << id;
-			return dropdown != nullptr ? dropdown->getItems() : std::vector<ui::MenuItem>{};
+			return dropdown != nullptr ? dropdown->getItems() : std::vector<sitka::MenuItem>{};
 		};
-		const auto allEnabled = [](const std::vector<ui::MenuItem>& items) {
-			return std::ranges::all_of(items, [](const ui::MenuItem& item) { return item.enabled; });
+		const auto allEnabled = [](const std::vector<sitka::MenuItem>& items) {
+			return std::ranges::all_of(items, [](const sitka::MenuItem& item) { return item.enabled; });
 		};
-		const auto noneEnabled = [](const std::vector<ui::MenuItem>& items) {
-			return std::ranges::none_of(items, [](const ui::MenuItem& item) { return item.enabled; });
+		const auto noneEnabled = [](const std::vector<sitka::MenuItem>& items) {
+			return std::ranges::none_of(items, [](const sitka::MenuItem& item) { return item.enabled; });
 		};
 
 		openHud();
@@ -608,12 +608,12 @@ namespace world_sim::testing {
 	TEST_F(SceneLayout, TheHudHoldsTogetherWithItsPopupsOpen) {
 		HudScene& scene = openHud([](HudScene& opened) {
 			opened.openBuildMenu();
-			for (const ui::ToastSeverity severity :
-				 {ui::ToastSeverity::Critical,
-				  ui::ToastSeverity::Warning,
-				  ui::ToastSeverity::Info,
-				  ui::ToastSeverity::Warning,
-				  ui::ToastSeverity::Info}) {
+			for (const sitka::ToastSeverity severity :
+				 {sitka::ToastSeverity::Critical,
+				  sitka::ToastSeverity::Warning,
+				  sitka::ToastSeverity::Info,
+				  sitka::ToastSeverity::Warning,
+				  sitka::ToastSeverity::Info}) {
 				opened.hud().pushNotification(
 					"Ada Lovelace is starving", "She has nothing to eat within reach of the colony.", severity, 0.0F
 				);
@@ -623,14 +623,14 @@ namespace world_sim::testing {
 		scene.hud().toggleDecisionInspector();
 		frame();
 		ASSERT_TRUE(scene.hud().isBuildMenuVisible());
-		const ui::Component* globalTasks = shown("tasks_scroll");
+		const sitka::Component* globalTasks = shown("tasks_scroll");
 		ASSERT_NE(globalTasks, nullptr);
 		ASSERT_FALSE(globalTasks->getChildren().empty());
 		ASSERT_NE(shown("task_list"), nullptr);
-		const ui::Component* toasts = shown("toast_stack");
+		const sitka::Component* toasts = shown("toast_stack");
 		ASSERT_NE(toasts, nullptr);
 		ASSERT_EQ(toasts->getChildren().size(), 5U);
-		const ui::Component* queue = shown("task_list_content");
+		const sitka::Component* queue = shown("task_list_content");
 		ASSERT_NE(queue, nullptr);
 		ASSERT_FALSE(queue->getChildren().empty());
 		EXPECT_EQ(lintEverywhere(), "");
@@ -662,7 +662,7 @@ namespace world_sim::testing {
 	TEST_F(SceneLayout, ThePickerPicksItsToolAndMarksTheOneOn) {
 		HudScene&  scene = openHud([](HudScene& opened) { opened.drawing().activateRectangleTool(); });
 		const auto borderOf = [this](std::string_view id) {
-			const ui::Component* card = shown(id);
+			const sitka::Component* card = shown(id);
 			return card != nullptr ? card->getStyle().borderWidth.value_or(0.0F) : 0.0F;
 		};
 		frame();
@@ -682,7 +682,7 @@ namespace world_sim::testing {
 	TEST_F(SceneLayout, ModifyShowsItsToggleAndNoToolPickerOrMaterials) {
 		HudScene&  scene = openHud();
 		const auto floor = scene.drawing().world().commitFoundation(
-			std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}}, "Wood"
+			std::vector<cedar::Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}}, "Wood"
 		);
 		ASSERT_TRUE(floor.ok());
 		UserSettings::Get().drawing.foundationTool = assets::FoundationTool::Rectangle;
@@ -714,7 +714,7 @@ namespace world_sim::testing {
 	// that grow with the colonist, fill the tab area the others set.
 	TEST_F(SceneLayout, TheColonistDossierHoldsItsSizeOnEveryTabWithOnlyItsTabScrolling) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
-		const ui::Ref<ui::Rectangle> panel = dossierPanel();
+		const sitka::Ref<sitka::Rectangle> panel = dossierPanel();
 		ASSERT_NE(panel.get(), nullptr);
 		const float held = panel.get()->getSize().y;
 		EXPECT_LT(held, kDossierMaxHeightShare * app->scenes().top()->ui().getCanvas().y) << "pinned to the cap on the reference";
@@ -722,8 +722,8 @@ namespace world_sim::testing {
 		const auto				panelSizes = [this, &panel] {
 			 return everywhere([this, &panel](const WindowSize& window) {
 				 (void)app::lintAt(*app, *platform, window.width, window.height);
-				 const Foundation::Vec2	  canvas = app->scenes().top()->ui().getCanvas();
-				 const Foundation::Vec2	  size = panel.get()->getSize();
+				 const cedar::Vec2	  canvas = app->scenes().top()->ui().getCanvas();
+				 const cedar::Vec2	  size = panel.get()->getSize();
 				 std::vector<std::string> lines{std::format("{:g}x{:g}", size.x, size.y)};
 				 if (size.x > (kDossierMaxWidthShare * canvas.x) + 0.5F || size.y > (kDossierMaxHeightShare * canvas.y) + 0.5F) {
 					 lines.push_back(std::format("past the cap on a {:g}x{:g} canvas", canvas.x, canvas.y));
@@ -757,13 +757,13 @@ namespace world_sim::testing {
 		float tallestTab = 0.0F;
 		for (const char* tab : kTabs) {
 			press(std::string("tab_") + tab);
-			const auto* bar = static_cast<const ui::TabBar*>(shown("dossier_tabs"));
+			const auto* bar = static_cast<const sitka::TabBar*>(shown("dossier_tabs"));
 			ASSERT_NE(bar, nullptr);
 			ASSERT_EQ(bar->getSelectedId(), tab);
-			const ui::Component* area = shown("dossier_tab_area");
+			const sitka::Component* area = shown("dossier_tab_area");
 			ASSERT_NE(area, nullptr);
 			ASSERT_EQ(area->getChildren().size(), 1U);
-			const ui::Component* view = app->scenes().top()->ui().find(area->getChildren().front());
+			const sitka::Component* view = app->scenes().top()->ui().find(area->getChildren().front());
 			ASSERT_NE(view, nullptr);
 			areaInside = area->getSize().y - area->getLayout().padding.vertical();
 			if (std::ranges::find(kListTabs, std::string_view(tab)) == kListTabs.end()) {
@@ -794,16 +794,16 @@ namespace world_sim::testing {
 	// the top, the panel keeps the size it opened with. Closed through its own button and opened again, it measures afresh.
 	TEST_F(SceneLayout, TheColonistDossierHoldsItsSizeAsItsDataGrowsAndWhenOpenedAgainWhileOpen) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
-		const ui::Ref<ui::Rectangle> panel = dossierPanel();
+		const sitka::Ref<sitka::Rectangle> panel = dossierPanel();
 		ASSERT_NE(panel.get(), nullptr);
-		const Foundation::Vec2 opened = panel.get()->getSize();
+		const cedar::Vec2 opened = panel.get()->getSize();
 		const auto			   settle = [this] {
 			for (int tick = 0; tick < kModelFillFrames; ++tick) {
 				frame();
 			}
 		};
 		const auto title = [this] {
-			const auto* dossier = static_cast<const ui::Dialog*>(shown("colonist_dossier"));
+			const auto* dossier = static_cast<const sitka::Dialog*>(shown("colonist_dossier"));
 			return dossier != nullptr ? dossier->getTitle() : std::string{};
 		};
 
@@ -817,7 +817,7 @@ namespace world_sim::testing {
 		ASSERT_GT(shownCount("gear_pack_row"), rows) << "a fuller pack grows the Gear tab, so a re-measure would change the height";
 		EXPECT_EQ(panel.get()->getSize().x, opened.x);
 		EXPECT_EQ(panel.get()->getSize().y, opened.y) << "with a fuller pack";
-		ui::Component* area = shown("dossier_tab_area");
+		sitka::Component* area = shown("dossier_tab_area");
 		ASSERT_NE(area, nullptr);
 		area->scrollTo({0.0F, 1.0e6F});
 		ASSERT_GT(area->getScroll().y, 0.0F) << "the grown Gear tab scrolls in the held size";
@@ -826,7 +826,7 @@ namespace world_sim::testing {
 		settle();
 		EXPECT_EQ(panel.get()->getSize().x, opened.x);
 		EXPECT_EQ(panel.get()->getSize().y, opened.y) << "for the same colonist";
-		const auto* bar = static_cast<const ui::TabBar*>(shown("dossier_tabs"));
+		const auto* bar = static_cast<const sitka::TabBar*>(shown("dossier_tabs"));
 		ASSERT_NE(bar, nullptr);
 		EXPECT_EQ(bar->getSelectedId(), "dossier_bio");
 		area = shown("dossier_tab_area");
@@ -844,7 +844,7 @@ namespace world_sim::testing {
 		EXPECT_EQ(shown("colonist_dossier"), nullptr);
 		scene.hud().showColonistDetails(scene.entities().newcomer);
 		settle();
-		const ui::Ref<ui::Rectangle> reopened = dossierPanel();
+		const sitka::Ref<sitka::Rectangle> reopened = dossierPanel();
 		ASSERT_NE(reopened.get(), nullptr);
 		EXPECT_EQ(title(), "Grace Hopper");
 		EXPECT_LT(reopened.get()->getSize().y, opened.y) << "the newcomer's own, shorter dossier";
@@ -855,32 +855,32 @@ namespace world_sim::testing {
 	TEST_F(SceneLayout, TheWheelIsTheUisOverTheDossierAndTheTaskListAndTheWorldsBesideThem) {
 		openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
 		press("tasks_header");
-		const ui::Context& context = app->scenes().top()->ui();
+		const sitka::Context& context = app->scenes().top()->ui();
 		const float		   scale = app->uiLayoutScale();
 		// The ui reads the wheel at the pointer's last move, so the pointer goes there first.
-		const auto wheelTakenAt = [&](Foundation::Vec2 uiPoint) {
+		const auto wheelTakenAt = [&](cedar::Vec2 uiPoint) {
 			const glm::vec2 point{uiPoint.x * scale, uiPoint.y * scale};
-			ui::Context&	top = app->scenes().top()->ui();
-			(void)top.dispatch({.type = foundation::InputEvent::Type::PointerMove, .position = point});
-			return top.dispatch({.type = foundation::InputEvent::Type::Scroll, .position = point, .scroll = {0.0F, 1.0F}});
+			sitka::Context&	top = app->scenes().top()->ui();
+			(void)top.dispatch({.type = sitka::InputEvent::Type::PointerMove, .position = point});
+			return top.dispatch({.type = sitka::InputEvent::Type::Scroll, .position = point, .scroll = {0.0F, 1.0F}});
 		};
 		const auto centerOf = [this](std::string_view id) {
-			const ui::Component* component = shown(id);
+			const sitka::Component* component = shown(id);
 			EXPECT_NE(component, nullptr) << id;
-			const Foundation::Rect bounds = component != nullptr ? component->screenBounds() : Foundation::Rect{};
-			return Foundation::Vec2{bounds.x + (bounds.width * 0.5F), bounds.y + (bounds.height * 0.5F)};
+			const cedar::Rect bounds = component != nullptr ? component->screenBounds() : cedar::Rect{};
+			return cedar::Vec2{bounds.x + (bounds.width * 0.5F), bounds.y + (bounds.height * 0.5F)};
 		};
-		const ui::Ref<ui::Rectangle> panel = dossierPanel();
+		const sitka::Ref<sitka::Rectangle> panel = dossierPanel();
 		ASSERT_NE(panel.get(), nullptr);
-		const Foundation::Rect		 panelBounds = panel.get()->screenBounds();
+		const cedar::Rect		 panelBounds = panel.get()->screenBounds();
 		EXPECT_TRUE(wheelTakenAt({panelBounds.x + (panelBounds.width * 0.5F), panelBounds.y + (panelBounds.height * 0.5F)}));
 		EXPECT_TRUE(wheelTakenAt(centerOf("tasks_scroll")));
 
-		std::optional<Foundation::Vec2> bare;
+		std::optional<cedar::Vec2> bare;
 		for (float y = 0.0F; y < context.getCanvas().y && !bare; y += 8.0F) {
 			for (float x = 0.0F; x < context.getCanvas().x && !bare; x += 8.0F) {
 				if (!context.hitTest({x, y}).valid()) {
-					bare = Foundation::Vec2{x, y};
+					bare = cedar::Vec2{x, y};
 				}
 			}
 		}
@@ -892,9 +892,9 @@ namespace world_sim::testing {
 	// tab shows the newest page of notable thoughts until "Show older" adds the next.
 	TEST_F(SceneLayout, TheColonistDossierIsTheSameSizeWithALongLogAndPagesIt) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
-		const ui::Ref<ui::Rectangle> panel = dossierPanel();
+		const sitka::Ref<sitka::Rectangle> panel = dossierPanel();
 		ASSERT_NE(panel.get(), nullptr);
-		const Foundation::Vec2 shortLog = panel.get()->getSize();
+		const cedar::Vec2 shortLog = panel.get()->getSize();
 		press("dossier_close");
 
 		// Each one a thought of its own: a major one with no mood effect is never held, so nothing folds.
@@ -907,7 +907,7 @@ namespace world_sim::testing {
 		for (int tick = 0; tick < kModelFillFrames; ++tick) {
 			frame();
 		}
-		const ui::Ref<ui::Rectangle> reopened = dossierPanel();
+		const sitka::Ref<sitka::Rectangle> reopened = dossierPanel();
 		ASSERT_NE(reopened.get(), nullptr);
 		EXPECT_EQ(reopened.get()->getSize().x, shortLog.x);
 		EXPECT_EQ(reopened.get()->getSize().y, shortLog.y) << "with a long log";
@@ -915,7 +915,7 @@ namespace world_sim::testing {
 		press("tab_dossier_log");
 		EXPECT_EQ(reopened.get()->getSize().y, shortLog.y) << "on the Log tab";
 		EXPECT_EQ(shownCount("thought_log_block"), kThoughtLogPage);
-		ui::Component* area = shown("dossier_tab_area");
+		sitka::Component* area = shown("dossier_tab_area");
 		ASSERT_NE(area, nullptr);
 		area->scrollTo({0.0F, 1.0e6F});
 		press("thought_log_older");
@@ -946,10 +946,10 @@ namespace world_sim::testing {
 		app->scenes().add(kFailureScene, [] { return std::make_unique<FailureScene>(); });
 		go(kFailureScene);
 		EXPECT_EQ(shownCount("load_failure_message"), LoadFailureView::kShownMessages);
-		const auto* more = static_cast<const ui::Text*>(shown("load_failure_more"));
+		const auto* more = static_cast<const sitka::Text*>(shown("load_failure_more"));
 		ASSERT_NE(more, nullptr);
 		EXPECT_EQ(more->getText(), std::format("and {} more", kFailureMessageCount - LoadFailureView::kShownMessages));
-		const ui::Component* messages = shown("load_failure_messages");
+		const sitka::Component* messages = shown("load_failure_messages");
 		ASSERT_NE(messages, nullptr);
 		EXPECT_NEAR(messages->getSize().y, LoadFailureView::kMessagesMaxHeight, 0.01F);
 		EXPECT_EQ(lintEverywhere(), "");
@@ -996,12 +996,12 @@ namespace world_sim::testing {
 		scene.drawing().activateWallTool();
 		scene.drawing().toggleKeyGuide();
 		frame();
-		const ui::Component* chip = shown("key_guide_chip");
+		const sitka::Component* chip = shown("key_guide_chip");
 		ASSERT_NE(chip, nullptr);
-		const std::vector<const ui::Component*> chipText = childrenOf(*chip);
+		const std::vector<const sitka::Component*> chipText = childrenOf(*chip);
 		ASSERT_EQ(chipText.size(), 1U);
 		ASSERT_EQ(std::string_view(chipText[0]->typeName()), "Text");
-		EXPECT_EQ(static_cast<const ui::Text*>(chipText[0])->getText(), "Keys ?");
+		EXPECT_EQ(static_cast<const sitka::Text*>(chipText[0])->getText(), "Keys ?");
 		scene.drawingSettings.showKeyGuide = false;
 		frame();
 		EXPECT_EQ(shown("key_guide"), nullptr) << "collapsed, the setting off";
@@ -1017,29 +1017,29 @@ namespace world_sim::testing {
 		});
 		frame();
 		const auto expectBuiltFrom = [this](const KeyGuideContent& content, const std::string& when) {
-			const ui::Component* keys = shown("key_guide_keys");
+			const sitka::Component* keys = shown("key_guide_keys");
 			ASSERT_NE(keys, nullptr) << when;
-			const std::vector<const ui::Component*> keyCells = childrenOf(*keys);
+			const std::vector<const sitka::Component*> keyCells = childrenOf(*keys);
 			ASSERT_EQ(keyCells.size(), content.keyRows.size() * 2) << when;
 			for (std::size_t row = 0; row < content.keyRows.size(); ++row) {
-				const std::vector<const ui::Component*> parts = childrenOf(*keyCells[row * 2]);
+				const std::vector<const sitka::Component*> parts = childrenOf(*keyCells[row * 2]);
 				ASSERT_EQ(parts.size(), content.keyRows[row].keys.size()) << when << ", row " << row;
 				for (std::size_t index = 0; index < parts.size(); ++index) {
 					const KeyGuidePart& part = content.keyRows[row].keys[index];
 					EXPECT_EQ(std::string_view(parts[index]->typeName()), part.chip ? "KeyCap" : "Text") << when << ", " << part.text;
 				}
 				ASSERT_EQ(std::string_view(keyCells[(row * 2) + 1]->typeName()), "Text") << when << ", row " << row;
-				EXPECT_EQ(static_cast<const ui::Text*>(keyCells[(row * 2) + 1])->getText(), content.keyRows[row].action) << when;
+				EXPECT_EQ(static_cast<const sitka::Text*>(keyCells[(row * 2) + 1])->getText(), content.keyRows[row].action) << when;
 			}
-			const ui::Component* legend = shown("key_guide_legend");
+			const sitka::Component* legend = shown("key_guide_legend");
 			std::size_t			 glyphs = 0;
 			if (legend != nullptr) {
-				for (const ui::Component* child : childrenOf(*legend)) {
+				for (const sitka::Component* child : childrenOf(*legend)) {
 					glyphs += std::string_view(child->typeName()) == "LegendGlyphView" ? 1 : 0;
 				}
 			}
 			EXPECT_EQ(glyphs, content.legendRows.size()) << when;
-			const ui::Component* foot = shown("key_guide_foot");
+			const sitka::Component* foot = shown("key_guide_foot");
 			ASSERT_NE(foot, nullptr) << when;
 			EXPECT_EQ(childrenOf(*foot).size(), content.foot.size()) << when;
 		};
@@ -1103,12 +1103,12 @@ namespace world_sim::testing {
 	TEST_F(SceneLayout, AClickOnTheKeyGuideMissesTheToolAndOneJustAboveItPlacesAPoint) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.drawing().activateFoundationTool(); });
 		frame();
-		const ui::Component* panel = shown("key_guide_panel");
+		const sitka::Component* panel = shown("key_guide_panel");
 		ASSERT_NE(panel, nullptr);
-		const ui::Context&	   context = app->scenes().top()->ui();
+		const sitka::Context&	   context = app->scenes().top()->ui();
 		const float			   scale = app->uiLayoutScale();
-		const Foundation::Vec2 window = context.getCanvas() * scale;
-		const Foundation::Rect bounds = panel->screenBounds();
+		const cedar::Vec2 window = context.getCanvas() * scale;
+		const cedar::Rect bounds = panel->screenBounds();
 		const auto			   releaseAt = [&](glm::vec2 point) {
 			const PointerTarget target =
 				pointerTarget(point, static_cast<int>(window.x), static_cast<int>(window.y), scale, [&context](glm::vec2 uiPoint) {
@@ -1116,7 +1116,7 @@ namespace world_sim::testing {
 				});
 			return drawingPointerAction(
 				PointerInput::Release,
-				foundation::MouseButton::Left,
+				sitka::MouseButton::Left,
 				target,
 				true,
 				scene.drawing().activeTool(),

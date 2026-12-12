@@ -26,7 +26,7 @@
 
 #include <core/Vec2i64.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <glm/geometric.hpp>
 

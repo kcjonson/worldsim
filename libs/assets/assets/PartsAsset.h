@@ -10,8 +10,8 @@
 #include "assets/AssetDefinition.h"
 #include "assets/AssetValidator.h"
 
-#include <graphics/Color.h>
-#include <vector/SVGLoader.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/vector/SVGLoader.h>
 
 #include <glm/vec2.hpp>
 
@@ -120,9 +120,9 @@ namespace assets {
 		glm::vec2			   boundsMax{0.0F};
 		float				   bottomMeters = 0.0F;
 		float				   topMeters = 0.0F;
-		Foundation::Color	   topColor;
+		cedar::Color	   topColor;
 		std::optional<uint32_t> topDrawing; ///< covers the footprint's bounding box
-		Foundation::Color	   sideColor;
+		cedar::Color	   sideColor;
 		/// One a footprint edge, in winding order (a rect's back, right, front, left); none for a flat part.
 		std::vector<PartFace> faces;
 		/// <part outline="none">: the view draws no part outline round it.
@@ -139,7 +139,7 @@ namespace assets {
 	};
 
 	struct ItemDrawingShape {
-		renderer::LoadedSVGShape shape;					///< in metres over [0, size]
+		cedar::LoadedSVGShape shape;					///< in metres over [0, size]
 		float					 minPixelsPerMeter = 0.0F; ///< its effective data-lod
 	};
 
@@ -150,7 +150,7 @@ namespace assets {
 		glm::vec2					  sizeMeters{0.0F};
 		std::vector<ItemDrawingShape> shapes;
 		/// Its shapes' colours averaged by drawn area and alpha, opaque: what a face too narrow for its drawing shows.
-		Foundation::Color averageColor;
+		cedar::Color averageColor;
 	};
 
 	/// One use of a drawing file as loading checked it: what it maps onto and whether its viewBox has the
@@ -252,10 +252,10 @@ namespace assets {
 	inline constexpr std::array<const char*, 4> kRectFaceNames = {"back", "right", "front", "left"};
 
 	/// A colour written `#RRGGBB`, opaque; nothing when it is written any other way.
-	[[nodiscard]] std::optional<Foundation::Color> parseRgbHexColor(std::string_view text);
+	[[nodiscard]] std::optional<cedar::Color> parseRgbHexColor(std::string_view text);
 
 	/// A colour as parseRgbHexColor reads it: `#RRGGBB` in capitals, its alpha left out.
-	[[nodiscard]] std::string formatRgbHexColor(const Foundation::Color& color);
+	[[nodiscard]] std::string formatRgbHexColor(const cedar::Color& color);
 
 	/// The convex hull of points, vertex angle increasing from +X toward +Y (monotone chain).
 	[[nodiscard]] std::vector<glm::vec2> convexHull(std::vector<glm::vec2> points);

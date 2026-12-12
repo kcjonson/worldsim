@@ -32,7 +32,7 @@ TEST_F(HumanDirectionalAssets, AllDirectionTemplatesAndMotionsResolve) {
 
 	for (const char* name : {"Human_down", "Human_up", "Human_left", "Human_right"}) {
 		SCOPED_TRACE(name);
-		const renderer::TessellatedMesh* mesh = reg.getTemplate(name, TreeTraits{});
+		const cedar::TessellatedMesh* mesh = reg.getTemplate(name, TreeTraits{});
 		if (mesh == nullptr) {
 			ADD_FAILURE() << "getTemplate returned null";
 			continue;

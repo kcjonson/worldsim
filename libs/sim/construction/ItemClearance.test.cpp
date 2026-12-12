@@ -268,7 +268,7 @@ TEST_F(ItemClearanceTest, TheToleranceIsTheSameInEitherOrder) {
 // body would stand on the part reads "Being removed".
 TEST_F(ItemClearanceTest, AnItemOnTheCutRefusesItAndThePartBeingRemovedRefusesAnItem) {
 	const CommitResult floor =
-		walls.commitFoundation(std::vector<::Foundation::Vec2>{{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}}, "Wood");
+		walls.commitFoundation(std::vector<::cedar::Vec2>{{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}}, "Wood");
 	ASSERT_TRUE(floor.ok());
 	ASSERT_TRUE(walls.setState(floor.id, FoundationState::Built));
 	const geometry::Ring		cornerCut{millimeters(7.0F, 0.0F), millimeters(7.0F, 4.0F), millimeters(10.0F, 4.0F)};

@@ -27,11 +27,11 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <ecs/ColonistRules.h>
 #include <ecs/GoalTaskRegistry.h>
-#include <graphics/Color.h>
-#include <primitives/Primitives.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/primitives/Primitives.h>
 #include <theme/Keys.h>
-#include <utils/Log.h>
-#include <utils/ResourcePath.h>
+#include <cedar/utils/Log.h>
+#include <cedar/utils/ResourcePath.h>
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -45,8 +45,8 @@
 #include <worldgen/io/PlanetIO.h>
 #include <worldgen/sampling/LandingSite.h>
 
-#include <ui/components/ProgressBar.h>
-#include <ui/shapes/Text.h>
+#include <sitka/components/ProgressBar.h>
+#include <sitka/shapes/Text.h>
 
 #include <algorithm>
 #include <memory>
@@ -61,7 +61,7 @@ namespace {
 	constexpr int		  kTargetChunks = 9; // 3×3 grid (center + 8 adjacent)
 
 	namespace tokens = world_sim::tokens;
-	namespace family = ui::tokens::font::family;
+	namespace family = sitka::tokens::font::family;
 
 	/// Loading phases
 	enum class LoadingPhase { BakingGround, PreparingPlanet, ChoosingSite, Initializing, Failed, LoadingChunks, PlacingEntities, Complete, Cancelling };
@@ -96,7 +96,7 @@ namespace {
 
 		void update(const app::FrameContext& frame) override {
 			// Check for ESC to cancel loading or return from error
-			if (theme::key(frame.input, foundation::Key::Escape).pressed()) {
+			if (theme::key(frame.input, sitka::Key::Escape).pressed()) {
 				if (phase == LoadingPhase::Failed) {
 					LOG_INFO(Game, "GameLoadingScene - Returning to menu from a failed load");
 					owner->scenes().switchTo(world_sim::scenes::MainMenu.name);
@@ -149,10 +149,10 @@ namespace {
 		}
 
 		void render(float /*alpha*/) override {
-			const ui::Theme& theme = ui().getTheme();
-			Renderer::Primitives::clear(theme.get(tokens::color::bgVoid));
-			const float screenW = Renderer::Primitives::PercentWidth(100.0F);
-			const float screenH = Renderer::Primitives::PercentHeight(100.0F);
+			const sitka::Theme& theme = ui().getTheme();
+			cedar::Primitives::clear(theme.get(tokens::color::bgVoid));
+			const float screenW = cedar::Primitives::PercentWidth(100.0F);
+			const float screenH = cedar::Primitives::PercentHeight(100.0F);
 			world_sim::renderStarfield(theme, static_cast<int>(screenW), static_cast<int>(screenH), 5U, true);
 		}
 
@@ -178,27 +178,27 @@ namespace {
 		// In the splash's idiom, centred: a mono kicker over a display title, then the status line and
 		// its percentage over the bar, which a failed load replaces with the failure view.
 		void build() {
-			const ui::Theme& theme = ui().getTheme();
-			const ui::Style	 mono = world_sim::text(
+			const sitka::Theme& theme = ui().getTheme();
+			const sitka::Style	 mono = world_sim::text(
 				 theme,
 				 {.family = family::mono,
 				  .size = tokens::fontSize::fsXs,
 				  .color = tokens::color::text,
 				  .tracking = tokens::letterSpacing::lsWide,
-				  .transform = Foundation::TextTransform::Uppercase}
+				  .transform = cedar::TextTransform::Uppercase}
 			 );
-			column = root().addChild<ui::Component>({
+			column = root().addChild<sitka::Component>({
 				.id = "loading",
-				.size = {ui::percent(100.0F), ui::percent(100.0F)},
+				.size = {sitka::percent(100.0F), sitka::percent(100.0F)},
 				.layout = {
-					.display = ui::Display::Flex,
-					.flexDirection = ui::FlexDirection::Column,
+					.display = sitka::Display::Flex,
+					.flexDirection = sitka::FlexDirection::Column,
 					.gap = theme.get(tokens::spacing::space3),
-					.alignItems = ui::AlignItems::Center,
-					.justifyContent = ui::JustifyContent::Center
+					.alignItems = sitka::AlignItems::Center,
+					.justifyContent = sitka::JustifyContent::Center
 				},
 			});
-			column.addChild<ui::Text>({
+			column.addChild<sitka::Text>({
 				.id = "loading_kicker",
 				.style = world_sim::text(
 					theme,
@@ -209,7 +209,7 @@ namespace {
 				),
 				.text = "// EXPEDITION    DESCENT",
 			});
-			column.addChild<ui::Text>({
+			column.addChild<sitka::Text>({
 				.id = "loading_title",
 				.margin = {0.0F, 0.0F, theme.get(tokens::spacing::space6), 0.0F},
 				.style = world_sim::text(
@@ -221,31 +221,31 @@ namespace {
 				),
 				.text = "Making Planetfall",
 			});
-			status = column.addChild<ui::Component>({
+			status = column.addChild<sitka::Component>({
 				.id = "loading_status",
-				.size = {420.0F, ui::kAuto},
-				.layout = {.display = ui::Display::Flex, .justifyContent = ui::JustifyContent::SpaceBetween},
+				.size = {420.0F, sitka::kAuto},
+				.layout = {.display = sitka::Display::Flex, .justifyContent = sitka::JustifyContent::SpaceBetween},
 			});
-			statusText = status.addChild<ui::Text>({.id = "loading_message", .style = mono, .text = statusMessage});
-			ui::Style percent = mono;
+			statusText = status.addChild<sitka::Text>({.id = "loading_message", .style = mono, .text = statusMessage});
+			sitka::Style percent = mono;
 			percent.color = theme.get(tokens::color::accentBright);
-			percentText = status.addChild<ui::Text>({.id = "loading_percent", .style = percent, .text = "0%"});
-			bar = column.addChild<ui::ProgressBar>(
-				{.id = "loading_bar", .size = {420.0F, ui::kAuto}, .value = 0.0F, .tone = ui::Tone::Accent}
+			percentText = status.addChild<sitka::Text>({.id = "loading_percent", .style = percent, .text = "0%"});
+			bar = column.addChild<sitka::ProgressBar>(
+				{.id = "loading_bar", .size = {420.0F, sitka::kAuto}, .value = 0.0F, .tone = sitka::Tone::Accent}
 			);
 		}
 
 		// The status line, its percentage and the bar from the phase's progress.
 		void showProgress() {
-			if (ui::Text* line = statusText.get()) {
+			if (sitka::Text* line = statusText.get()) {
 				if (line->getText() != statusMessage) {
 					line->setText(statusMessage);
 				}
 			}
-			if (ui::Text* shown = percentText.get()) {
+			if (sitka::Text* shown = percentText.get()) {
 				shown->setText(std::to_string(static_cast<int>(progress * 100.0F)) + "%");
 			}
-			if (ui::ProgressBar* meter = bar.get()) {
+			if (sitka::ProgressBar* meter = bar.get()) {
 				meter->setValue(std::clamp(progress, 0.0F, 1.0F));
 			}
 		}
@@ -256,10 +256,10 @@ namespace {
 			world_sim::logLoadFailure("GameLoadingScene", messages);
 			failureMessages = std::move(messages);
 			phase = LoadingPhase::Failed;
-			if (ui::Component* row = status.get()) {
+			if (sitka::Component* row = status.get()) {
 				row->setVisible(false);
 			}
-			if (ui::ProgressBar* meter = bar.get()) {
+			if (sitka::ProgressBar* meter = bar.get()) {
 				meter->setVisible(false);
 			}
 			column.addChild<world_sim::LoadFailureView>(
@@ -302,11 +302,11 @@ namespace {
 			}
 
 			updateStatusText("Loading planet...");
-			auto resolved = Foundation::findResource(world_sim::kQuickstartPlanetResource);
+			auto resolved = cedar::findResource(world_sim::kQuickstartPlanetResource);
 			if (!resolved) {
 				// Best-effort: show the primary expected path (exe-relative) so the user
 				// knows exactly what's missing, even though findResource searched several roots.
-				const std::string expectedPath = (Foundation::getExecutableDir() / world_sim::kQuickstartPlanetResource).string();
+				const std::string expectedPath = (cedar::getExecutableDir() / world_sim::kQuickstartPlanetResource).string();
 				fail(
 					{"No pre-generated planet found at '" + expectedPath +
 					 "'. Bake it (target quickstart-planet) or junction planets/ from the main checkout."}
@@ -544,11 +544,11 @@ namespace {
 
 		// Loader status line, shown by the status text
 		std::string				 statusMessage;
-		ui::Ref<ui::Component>	 column;
-		ui::Ref<ui::Component>	 status;
-		ui::Ref<ui::Text>		 statusText;
-		ui::Ref<ui::Text>		 percentText;
-		ui::Ref<ui::ProgressBar> bar;
+		sitka::Ref<sitka::Component>	 column;
+		sitka::Ref<sitka::Component>	 status;
+		sitka::Ref<sitka::Text>		 statusText;
+		sitka::Ref<sitka::Text>		 percentText;
+		sitka::Ref<sitka::ProgressBar> bar;
 	};
 
 } // namespace

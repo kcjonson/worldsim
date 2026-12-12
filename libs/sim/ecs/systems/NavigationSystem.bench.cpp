@@ -66,7 +66,7 @@
 #include <nav/PathQuery.h>
 #include <predicates/Predicates.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <world/BiomeWeights.h>
 #include <world/chunk/Chunk.h>
@@ -221,7 +221,7 @@ namespace {
 			return at != nullptr ? std::atof(at + std::strlen(tag)) : 0.0;
 		}
 
-		static void sink(void* context, const foundation::LogRecord& record) {
+		static void sink(void* context, const cedar::LogRecord& record) {
 			auto*		self = static_cast<BuildLog*>(context);
 			const char* m	 = record.message;
 			if (std::strstr(m, "[NavBuild]") == nullptr) {
@@ -269,7 +269,7 @@ namespace {
 		std::vector<Obstacle>					 obstacles;
 
 		ObstacleField() {
-			foundation::Logger::initialize();
+			cedar::Logger::initialize();
 			assets::ConstructionRegistry::Get().clear();
 			assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string());
 
@@ -501,10 +501,10 @@ namespace {
 
 	void begin() {
 		buildLog().reset();
-		foundation::Logger::setSink(&BuildLog::sink, &buildLog());
+		cedar::Logger::setSink(&BuildLog::sink, &buildLog());
 	}
 
-	void end() { foundation::Logger::setSink(nullptr, nullptr); }
+	void end() { cedar::Logger::setSink(nullptr, nullptr); }
 
 	// The colony's mesh limits, ground and placed obstacles, from nothing.
 	void BM_ColdSettle(benchmark::State& state) {

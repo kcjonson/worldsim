@@ -17,8 +17,8 @@
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/UseRoom.h>
-#include <primitives/Primitives.h>
-#include <utils/Log.h>
+#include <cedar/primitives/Primitives.h>
+#include <cedar/utils/Log.h>
 #include <world/rendering/PackagedLayout.h>
 
 #include <glm/common.hpp>
@@ -63,7 +63,7 @@ namespace world_sim {
 		return wallRingsCache;
 	}
 
-	std::vector<std::vector<glm::vec2>> PlacementSystem::footprintAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const {
+	std::vector<std::vector<glm::vec2>> PlacementSystem::footprintAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const {
 		ecs::ItemOutlines					outlines = outlinesAt(defName, worldPos, turnQuanta);
 		std::vector<std::vector<glm::vec2>> rings = std::move(outlines.collider);
 		rings.insert(rings.end(), std::make_move_iterator(outlines.flat.begin()), std::make_move_iterator(outlines.flat.end()));
@@ -78,7 +78,7 @@ namespace world_sim {
 		  worldSeed(args.worldSeed),
 		  callbacks(args.callbacks),
 		  constructionSites(args.constructionSites) {
-		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) {
+		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) {
 			lastTurns[defName] = turnQuanta;
 			if (relocatingEntityId != ecs::EntityID{0}) {
 				// Set target position on packaged item - colonist will carry it there
@@ -301,11 +301,11 @@ namespace world_sim {
 		placementMode.updateGhost({position.x, position.y}, turnQuanta, !refusal.has_value());
 	}
 
-	bool PlacementSystem::insideConstructionSite(Foundation::Vec2 worldPos) const {
+	bool PlacementSystem::insideConstructionSite(cedar::Vec2 worldPos) const {
 		return constructionSites && ecs::anyFootprintContains(constructionSites(), {worldPos.x, worldPos.y});
 	}
 
-	bool PlacementSystem::footprintBuildableNow(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const {
+	bool PlacementSystem::footprintBuildableNow(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const {
 		if (navigation == nullptr || insideConstructionSite(worldPos)) {
 			return false;
 		}
@@ -427,7 +427,7 @@ namespace world_sim {
 		return entity;
 	}
 
-	ecs::ItemOutlines PlacementSystem::outlinesAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const {
+	ecs::ItemOutlines PlacementSystem::outlinesAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const {
 		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
 		const assets::AssetDefinition* def = registry.getDefinition(defName);
 		if (def == nullptr || def->parts == nullptr) {
@@ -440,13 +440,13 @@ namespace world_sim {
 	}
 
 	std::optional<construction::PlacementRefusal>
-	PlacementSystem::refusalAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
+	PlacementSystem::refusalAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
 		const std::optional<Refusal> refused = refusedAt(defName, worldPos, turnQuanta, ignore, rules);
 		return refused.has_value() ? std::optional<construction::PlacementRefusal>(refused->reason) : std::nullopt;
 	}
 
 	std::optional<PlacementSystem::Refusal>
-	PlacementSystem::refusedAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
+	PlacementSystem::refusedAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
 		if (!isPartsDef(defName)) {
 			return Refusal{.reason = construction::PlacementRefusal::NotPlaceable};
 		}
@@ -621,7 +621,7 @@ namespace world_sim {
 			}
 			if (refusal.has_value()) {
 				// East of the ghost's outlines and the blocked item's areas, so the label covers none of what it explains.
-				const Foundation::Vec2	pivot = placementMode.ghostPosition();
+				const cedar::Vec2	pivot = placementMode.ghostPosition();
 				const ecs::ItemOutlines held = outlinesAt(placementMode.selectedDefName(), pivot, placementMode.ghostTurnQuanta());
 				float					east = pivot.x;
 				const auto				reach = [&east](const std::vector<glm::vec2>& ring) {
@@ -669,7 +669,7 @@ namespace world_sim {
 		ghostRenderer.endFrame();
 	}
 
-	ecs::EntityID PlacementSystem::spawnEntity(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) {
+	ecs::EntityID PlacementSystem::spawnEntity(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) {
 		if (ecsWorld == nullptr) {
 			LOG_ERROR(Game, "PlacementSystem: no world set");
 			return ecs::EntityID{0};

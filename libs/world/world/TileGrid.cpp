@@ -40,7 +40,7 @@ const Tile* TileGrid::getTile(int32_t gridX, int32_t gridY) const {
 	return &m_tiles[static_cast<size_t>(gridY * m_config.width + gridX)];
 }
 
-Tile* TileGrid::getTileAtWorld(const Foundation::Vec2& worldPos) {
+Tile* TileGrid::getTileAtWorld(const cedar::Vec2& worldPos) {
 	// Calculate grid coordinates from world position
 	float relX = worldPos.x - m_config.origin.x;
 	float relY = worldPos.y - m_config.origin.y;
@@ -55,7 +55,7 @@ Tile* TileGrid::getTileAtWorld(const Foundation::Vec2& worldPos) {
 	return getTile(gridX, gridY);
 }
 
-const Tile* TileGrid::getTileAtWorld(const Foundation::Vec2& worldPos) const {
+const Tile* TileGrid::getTileAtWorld(const cedar::Vec2& worldPos) const {
 	float relX = worldPos.x - m_config.origin.x;
 	float relY = worldPos.y - m_config.origin.y;
 

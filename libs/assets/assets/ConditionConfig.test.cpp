@@ -2,7 +2,7 @@
 
 #include "assets/ConditionConfig.h"
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -219,8 +219,8 @@ namespace {
 
 	struct OverrideLog {
 		std::vector<std::string> messages;
-		static void				 sink(void* context, const foundation::LogRecord& record) {
-			 if (record.level == foundation::LogLevel::Info && std::strstr(record.message, "replaces") != nullptr) {
+		static void				 sink(void* context, const cedar::LogRecord& record) {
+			 if (record.level == cedar::LogLevel::Info && std::strstr(record.message, "replaces") != nullptr) {
 				 static_cast<OverrideLog*>(context)->messages.emplace_back(record.message);
 			 }
 		}
@@ -233,9 +233,9 @@ TEST_F(ConditionConfigTest, ALaterFileReplacesAKindMappingAndTheNightAndSaysSo) 
 	write("mods/fire/kinds.xml", R"(<Kind name="water" capability="edible"/><Kind name="fire" capability="craftable"/>
 		<Night start="22" end="4"/>)");
 	OverrideLog log;
-	foundation::Logger::setSink(&OverrideLog::sink, &log);
+	cedar::Logger::setSink(&OverrideLog::sink, &log);
 	const ConditionConfigLoad load = loadConditionConfig(folder);
-	foundation::Logger::setSink(nullptr, nullptr);
+	cedar::Logger::setSink(nullptr, nullptr);
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 	ASSERT_EQ(load.config.kinds.size(), 2U);
 	EXPECT_EQ(load.config.kinds[0].capability, CapabilityType::Edible);

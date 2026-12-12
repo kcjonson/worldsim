@@ -8,7 +8,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
-#include <utils/ResourcePath.h>
+#include <cedar/utils/ResourcePath.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -33,7 +33,7 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 		!std::filesystem::exists(test_support::repoRoot() / "assets" / "recipes")) {
 		GTEST_SKIP() << "assets/world or assets/recipes not found";
 	}
-	Foundation::setResourceRoots({test_support::repoRoot()});
+	cedar::setResourceRoots({test_support::repoRoot()});
 
 	EXPECT_FALSE(reg.loadProgress().started.load());
 	initializeAssetSystem(true, assets::AssetChecks::Game);
@@ -91,7 +91,7 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 		}
 	}
 
-	Foundation::setResourceRoots({});
+	cedar::setResourceRoots({});
 	recipes.clear();
 	// clear() joins the worker and resets progress.
 	reg.clear();

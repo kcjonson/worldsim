@@ -3,8 +3,8 @@
 #include "assets/RecipeRegistry.h"
 #include "assets/ViewConfig.h"
 
-#include <utils/Log.h>
-#include <utils/ResourcePath.h>
+#include <cedar/utils/Log.h>
+#include <cedar/utils/ResourcePath.h>
 
 namespace assets {
 
@@ -87,7 +87,7 @@ namespace assets {
 	void initializeAssetSystem(bool async, AssetChecks checks, const std::string& assetsRootPath) {
 		LOG_INFO(Engine, "Initializing asset system from %s", assetsRootPath.c_str());
 
-		const std::string definitionsPath = Foundation::findResourceString(assetsRootPath);
+		const std::string definitionsPath = cedar::findResourceString(assetsRootPath);
 		if (definitionsPath.empty()) {
 			LOG_WARNING(Engine, "Assets root not found: %s", assetsRootPath.c_str());
 			return;
@@ -95,8 +95,8 @@ namespace assets {
 
 		loadAssetSystem(
 			{.definitions = definitionsPath,
-			 .sharedScripts = Foundation::findResourceString("assets/shared/scripts"),
-			 .recipes = Foundation::findResourceString("assets/recipes")},
+			 .sharedScripts = cedar::findResourceString("assets/shared/scripts"),
+			 .recipes = cedar::findResourceString("assets/recipes")},
 			async,
 			checks
 		);

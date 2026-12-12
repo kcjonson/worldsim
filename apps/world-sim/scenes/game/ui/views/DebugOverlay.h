@@ -3,14 +3,14 @@
 // DebugOverlay - three development lines: chunks loaded, the camera's position and chunk, and that
 // chunk's biome. A column hugging its text, which the pointer passes through to the world.
 
-#include <ui/Component.h>
-#include <ui/shapes/Text.h>
+#include <sitka/Component.h>
+#include <sitka/shapes/Text.h>
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
 
 namespace world_sim {
 
-	class DebugOverlay : public ui::Component {
+	class DebugOverlay : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -22,12 +22,12 @@ namespace world_sim {
 
 	  protected:
 		void							onMount() override;
-		[[nodiscard]] ui::PointerEvents defaultPointerEvents() const override { return ui::PointerEvents::None; }
+		[[nodiscard]] sitka::PointerEvents defaultPointerEvents() const override { return sitka::PointerEvents::None; }
 
 	  private:
-		ui::Ref<ui::Text> chunks;
-		ui::Ref<ui::Text> cameraLine;
-		ui::Ref<ui::Text> biome;
+		sitka::Ref<sitka::Text> chunks;
+		sitka::Ref<sitka::Text> cameraLine;
+		sitka::Ref<sitka::Text> biome;
 	};
 
 } // namespace world_sim

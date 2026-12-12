@@ -6,7 +6,7 @@
 #include "assets/ConfigNumber.h"
 #include "assets/ConfigXml.h"
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <pugixml.hpp>
 

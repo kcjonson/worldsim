@@ -4,7 +4,7 @@
 // of one item view, holding the same instances, are drawn as one ranged draw, since consecutive strips are
 // contiguous index ranges of the view. GL-free; InstancedEntityRenderer issues the draws.
 
-#include "primitives/InstanceData.h"
+#include <cedar/primitives/InstanceData.h>
 #include "world/rendering/RunPlanner.h"
 
 #include <cstdint>
@@ -24,9 +24,9 @@ namespace worldview {
 		uint32_t count = 1;
 	};
 
-	[[nodiscard]] inline bool sameInstances(const std::vector<Renderer::InstanceData>& left, const std::vector<Renderer::InstanceData>& right) {
-		static_assert(sizeof(Renderer::InstanceData) == 32, "compared bytewise: no padding");
-		return left.size() == right.size() && (left.empty() || std::memcmp(left.data(), right.data(), left.size() * sizeof(Renderer::InstanceData)) == 0);
+	[[nodiscard]] inline bool sameInstances(const std::vector<cedar::InstanceData>& left, const std::vector<cedar::InstanceData>& right) {
+		static_assert(sizeof(cedar::InstanceData) == 32, "compared bytewise: no padding");
+		return left.size() == right.size() && (left.empty() || std::memcmp(left.data(), right.data(), left.size() * sizeof(cedar::InstanceData)) == 0);
 	}
 
 	/// Splits a close's runs, in the order they draw, into draws. `RunType` has `view` (kNotAView for a template),

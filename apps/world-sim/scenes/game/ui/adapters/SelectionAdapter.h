@@ -20,7 +20,7 @@
 namespace world_sim {
 
 /// Callback to query remaining resource count for a world entity
-using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::string& defName, Foundation::Vec2 position)>;
+using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::string& defName, cedar::Vec2 position)>;
 
 /// Convert a Selection variant into panel content.
 /// Returns std::nullopt for NoSelection (panel should hide).

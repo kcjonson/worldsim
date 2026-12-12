@@ -40,7 +40,7 @@ struct CachedSelection {
 	std::string		  worldEntityDef;	 // For WorldEntity selection
 	std::string		  stationDefName;	 // For CraftingStation selection
 	std::string		  furnitureDefName;	 // For Furniture selection
-	Foundation::Vec2 worldEntityPos;	 // For WorldEntity selection
+	cedar::Vec2 worldEntityPos;	 // For WorldEntity selection
 	bool			  furniturePackaged{false}; // For Furniture selection
 	construction::FoundationId foundationId{0};	 // For Foundation selection
 	construction::SegmentId	   wallSegmentId{0}; // For WallSegment selection
@@ -68,7 +68,7 @@ class EntityInfoModel {
 
 	/// Callback to query remaining resource count for a world entity
 	/// Returns std::nullopt if entity has no resource pool
-	using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::string& defName, Foundation::Vec2 position)>;
+	using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::string& defName, cedar::Vec2 position)>;
 
 	/// Callback to open crafting dialog for a station
 	using OpenCraftingDialogCallback = std::function<void(ecs::EntityID, const std::string&)>;

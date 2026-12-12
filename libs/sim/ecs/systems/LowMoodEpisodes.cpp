@@ -24,7 +24,7 @@
 #include <assets/MemoryConfig.h>
 #include <assets/MoodConfig.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <algorithm>
 #include <array>

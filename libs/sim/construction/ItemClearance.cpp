@@ -351,7 +351,7 @@ namespace construction {
 			std::vector<glm::vec2> piece;
 			piece.reserve(removal.piece.size());
 			for (const geometry::Vec2i64& point : removal.piece) {
-				const ::Foundation::Vec2 meters = geometry::dequantize(point);
+				const ::cedar::Vec2 meters = geometry::dequantize(point);
 				piece.emplace_back(meters.x, meters.y);
 			}
 			if (anyMeet({piece}, held.collider) || anyMeet({piece}, held.flat)) {

@@ -48,8 +48,8 @@
 
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
-#include <graphics/Color.h>
-#include <math/Types.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/math/Types.h>
 #include <world/camera/WorldCamera.h>
 
 #include <cstdint>
@@ -124,7 +124,7 @@ namespace world_sim {
 	struct DrawingSnapshot {
 		/// What the pointer proposed on its last move: the snapped point and what placed it.
 		struct Snap {
-			Foundation::Vec2					 point{0.0F, 0.0F};
+			cedar::Vec2					 point{0.0F, 0.0F};
 			construction::SnapKind				 kind = construction::SnapKind::None;
 			construction::RectangleSnapKind		 rectangleKind = construction::RectangleSnapKind::None; // the Rectangle tool's corner snap
 			std::vector<construction::SnapGuide> guides;
@@ -150,10 +150,10 @@ namespace world_sim {
 		std::string										openingType;								   // the opening tool only
 		construction::FoundationId						wallHost = construction::kInvalidFoundation;   // the wall tool only
 		bool											followingPointer = false;
-		std::optional<Foundation::Vec2>					pointer;			  // the pointer's world position before any snap, while following it
+		std::optional<cedar::Vec2>					pointer;			  // the pointer's world position before any snap, while following it
 		bool											pressPending = false; // the Rectangle tool saw a press and awaits its release
-		std::vector<Foundation::Vec2>					points;				  // placed, world meters (the Rectangle tool: its first corner)
-		std::vector<Foundation::Vec2>					rectangleCorners;	  // the pending rectangle, empty when none
+		std::vector<cedar::Vec2>					points;				  // placed, world meters (the Rectangle tool: its first corner)
+		std::vector<cedar::Vec2>					rectangleCorners;	  // the pending rectangle, empty when none
 		std::string										rectangleLabel;
 		std::optional<Snap>								snap;		 // none while paused, and for the opening tool
 		std::optional<construction::OpeningSnap>		openingSnap; // the opening tool, while following the pointer
@@ -191,9 +191,9 @@ namespace world_sim {
 			ecs::NavigationSystem*		navigation; // the ground gates (BuildableOnceCleared, foundations and walls); the dev verbs' too
 			// The preview's colors where a shape can and can't go, and a matched length's
 			// label, from the scene's theme.
-			Foundation::Color validColor{};
-			Foundation::Color invalidColor{};
-			Foundation::Color accentColor{};
+			cedar::Color validColor{};
+			cedar::Color invalidColor{};
+			cedar::Color accentColor{};
 			Callbacks		  callbacks;
 		};
 
@@ -339,11 +339,11 @@ namespace world_sim {
 	  private:
 		/// Draw the cached unbuilt walls that intersect `visibleWorld` flat, styled by build progress, and the
 		/// centrelines of rejected wall graphs. Built walls draw with height in the wall views.
-		void renderCommittedWalls(const Foundation::Rect& visibleWorld, int viewportW, int viewportH);
+		void renderCommittedWalls(const cedar::Rect& visibleWorld, int viewportW, int viewportH);
 
 		/// Draw each cached flat opening (on an unbuilt wall or a rejected graph) that intersects `visibleWorld`
 		/// as its plan drawing, styled by build progress.
-		void renderCommittedOpenings(const Foundation::Rect& visibleWorld, int viewportW, int viewportH);
+		void renderCommittedOpenings(const cedar::Rect& visibleWorld, int viewportW, int viewportH);
 
 		/// Build progress in [0,1] for a committed record: Built renders full, a
 		/// blueprint reads workDone/workTotal off its ECS mirror (0 when unspawned).
@@ -369,7 +369,7 @@ namespace world_sim {
 		/// A refused Modify commit's reason, drawn beside the cursor, where, and how large.
 		struct ModifyReason {
 			std::string		 text;
-			Foundation::Vec2 position;	// the text's top-left, screen pixels
+			cedar::Vec2 position;	// the text's top-left, screen pixels
 			float			 textScale; // the renderer's text scale
 			FeedbackBox		 box;		// the text and its shadow, screen pixels: the snap labels keep off it
 		};
@@ -443,7 +443,7 @@ namespace world_sim {
 		/// Precondition: callers must nav-validate the chain first (the dev verb does
 		/// via wallChainGroundRefusal); this bypasses the on-mesh check.
 		DevWallCommit devCommitWalls(
-			const std::vector<Foundation::Vec2>& pts,
+			const std::vector<cedar::Vec2>& pts,
 			const std::string&					 material,
 			const std::string&					 thicknessPreset,
 			construction::FoundationId			 host,
@@ -472,7 +472,7 @@ namespace world_sim {
 		/// wall blueprints it takes; an addition to a Built foundation commits an extension
 		/// blueprint that merges once built; a cut on a Built foundation places a pending
 		/// removal order (spawnRemovalOrder) and takes its walls down (takeDownWalls).
-		FoundationModifyOutcome applyModify(construction::FoundationId target, const std::vector<Foundation::Vec2>& chain, bool subtract);
+		FoundationModifyOutcome applyModify(construction::FoundationId target, const std::vector<cedar::Vec2>& chain, bool subtract);
 
 		/// Merge a just-Built extension into its target: the topology union, and the
 		/// target entity takes over the extension's manifest, work, and HP and
@@ -513,25 +513,25 @@ namespace world_sim {
 		/// owned by a nav mesh (no world/terrain/water reads). When no nav system is wired (headless/test)
 		/// validity is owned elsewhere; mirror the dev verbs' permissive fallback and treat the point as
 		/// placeable.
-		[[nodiscard]] bool pointOnBuildableGround(Foundation::Vec2 p) const;
+		[[nodiscard]] bool pointOnBuildableGround(cedar::Vec2 p) const;
 
 		/// True when the WHOLE `footprint` may be placed (placementRefusal is empty). On
 		/// failure toasts "Can't build here" and returns false so the caller commits NOTHING --
 		/// no partial structure.
-		[[nodiscard]] bool requirePlaceable(const std::vector<Foundation::Vec2>& footprint, const char* what);
+		[[nodiscard]] bool requirePlaceable(const std::vector<cedar::Vec2>& footprint, const char* what);
 
 		/// Why the WHOLE `footprint` may not be placed, or empty when it may. A FOUNDATION
 		/// validates its polygon area against footprintBuildable. A WALL validates its chain
 		/// centerline against isLineBuildableOnceCleared, the same terrain-only reading. The SAME shared
 		/// predicates the /api/dev verbs use.
-		[[nodiscard]] std::string placementRefusal(const std::vector<Foundation::Vec2>& footprint) const;
+		[[nodiscard]] std::string placementRefusal(const std::vector<cedar::Vec2>& footprint) const;
 
 		/// Player visibility (player-visibility.md 3.7): the tools build only on ground the colonists have
 		/// seen, and each of these is true when player visibility is off. A point; a closed shape's whole
 		/// area; an open chain's points and the strip along each segment; the snapped opening's span.
-		[[nodiscard]] bool pointSeen(Foundation::Vec2 p) const;
-		[[nodiscard]] bool areaSeen(const std::vector<Foundation::Vec2>& pts) const;
-		[[nodiscard]] bool chainSeen(const std::vector<Foundation::Vec2>& pts) const;
+		[[nodiscard]] bool pointSeen(cedar::Vec2 p) const;
+		[[nodiscard]] bool areaSeen(const std::vector<cedar::Vec2>& pts) const;
+		[[nodiscard]] bool chainSeen(const std::vector<cedar::Vec2>& pts) const;
 		[[nodiscard]] bool openingSeen(float widthMeters) const;
 		[[nodiscard]] const ecs::PlayerVisibilitySystem* visibilityGate() const;
 		/// "not on buildable ground", or "the area is unexplored" when the cursor is over ground nobody has seen.
@@ -541,7 +541,7 @@ namespace world_sim {
 		/// off-mesh gaps block but clearable entities (trees/rocks) do NOT (placing over them spawns
 		/// clear tasks and the build waits for the footprint to clear). Wall conflicts are the
 		/// validator's job. True when no nav system is wired (headless/test).
-		[[nodiscard]] bool footprintBuildable(const std::vector<Foundation::Vec2>& pts) const;
+		[[nodiscard]] bool footprintBuildable(const std::vector<cedar::Vec2>& pts) const;
 
 		// --- Foundation tool ---
 
@@ -551,7 +551,7 @@ namespace world_sim {
 
 		/// The closed shape the next closing click commits: the placed points, or in the
 		/// Rectangle tool the pending rectangle's corners (empty when the two corners make none).
-		[[nodiscard]] const std::vector<Foundation::Vec2>& closingShape() const;
+		[[nodiscard]] const std::vector<cedar::Vec2>& closingShape() const;
 
 		/// Enter Drawing with `tool` and nothing placed, and show the config strip.
 		void startTool(ToolKind tool);
@@ -563,7 +563,7 @@ namespace world_sim {
 
 		/// The corner snap (snapRectangleCorner) and, with a first corner placed, the rectangle the
 		/// two corners span, judged as the closing click would judge it. Level corners span none.
-		void handleRectangleMove(Foundation::Vec2 world, bool freeform);
+		void handleRectangleMove(cedar::Vec2 world, bool freeform);
 
 		/// The pending rectangle's fill and outline, the first corner, and planSnapFeedback's plan
 		/// (the size label, the existing corner's or edge's ring, and the snapped-point
@@ -610,7 +610,7 @@ namespace world_sim {
 		/// they also read is loaded once per game and never changes under the tool.
 		struct SnapMemoKey {
 			ToolKind							 tool = ToolKind::Foundation;
-			Foundation::Vec2					 cursorWorld{0.0F, 0.0F};
+			cedar::Vec2					 cursorWorld{0.0F, 0.0F};
 			construction::DrawingAids			 aids;
 			std::uint64_t						 worldVersion = 0;
 			bool								 freeform = false;
@@ -626,7 +626,7 @@ namespace world_sim {
 		/// The placed items' revision (PlacedItemIndex::revision), 0 with no placed item system.
 		[[nodiscard]] std::uint64_t placedItemsRevision() const;
 
-		[[nodiscard]] SnapMemoKey snapMemoKey(Foundation::Vec2 cursorWorld, bool freeform, const assets::ThicknessPreset* preset) const;
+		[[nodiscard]] SnapMemoKey snapMemoKey(cedar::Vec2 cursorWorld, bool freeform, const assets::ThicknessPreset* preset) const;
 
 		/// True when the last evaluation was for `key` and the current points, so its
 		/// results still hold. Otherwise records `key` and the points as the inputs about
@@ -677,7 +677,7 @@ namespace world_sim {
 			std::string lastRefusal;  // why the chain's last pair was skipped, empty when it was committed
 		};
 		[[nodiscard]] WallChainCommit
-		commitWallSegments(construction::ConstructionWorld& into, const std::vector<Foundation::Vec2>& chain, const assets::ThicknessPreset& preset) const;
+		commitWallSegments(construction::ConstructionWorld& into, const std::vector<cedar::Vec2>& chain, const assets::ThicknessPreset& preset) const;
 
 		/// Radius (world meters) around the start vertex within which a click that would
 		/// otherwise be rejected closes the shape instead (the "snap not block" rescue).
@@ -686,7 +686,7 @@ namespace world_sim {
 
 		/// Whether `p` (world meters) is within `radiusMeters` of the first placed point.
 		/// False when no points are placed.
-		[[nodiscard]] bool nearStartVertex(Foundation::Vec2 p, float radiusMeters) const;
+		[[nodiscard]] bool nearStartVertex(cedar::Vec2 p, float radiusMeters) const;
 
 		// --- Modify tool ---
 
@@ -698,7 +698,7 @@ namespace world_sim {
 		/// within the edge catch of its outline, on the corner nearest it within the vertex catch or the
 		/// minimum vertex spacing, whichever is larger, else on the edge. Nothing when it is off the outline.
 		[[nodiscard]] std::optional<geometry::Vec2i64>
-		landOnTarget(construction::FoundationId target, Foundation::Vec2 point, const assets::SnappingConfig& snapping) const;
+		landOnTarget(construction::FoundationId target, cedar::Vec2 point, const assets::SnappingConfig& snapping) const;
 
 		/// Land the snapped point on Modify's target (landOnTarget), moving it there, and return the
 		/// millimetre it landed on: the chain keeps that, and the float is for drawing.
@@ -716,7 +716,7 @@ namespace world_sim {
 		/// when modifyRefusal does. applyModify validates, then lands here.
 		FoundationModifyOutcome applyValidatedModify(
 			construction::FoundationId					target,
-			const std::vector<Foundation::Vec2>&		chain,
+			const std::vector<cedar::Vec2>&		chain,
 			const construction::FoundationModifyResult& result
 		);
 
@@ -752,14 +752,14 @@ namespace world_sim {
 		/// demolition, an end landing on its interior. The split halves would come back unmarked with
 		/// full work, so such a join is refused ("the wall is being demolished").
 		[[nodiscard]] bool
-		spanSplitsDemolishingWall(const construction::ConstructionWorld& world, Foundation::Vec2 start, Foundation::Vec2 end) const;
+		spanSplitsDemolishingWall(const construction::ConstructionWorld& world, cedar::Vec2 start, cedar::Vec2 end) const;
 
 		// --- Wall tool ---
 
 		/// Mouse-move / click handling specialized for the wall chain (snapWall +
 		/// validateWallPoint). Returns whether the click was consumed.
-		void handleWallMove(Foundation::Vec2 world, bool freeform);
-		bool handleWallClick(Foundation::Vec2 world, bool freeform, bool ctrl);
+		void handleWallMove(cedar::Vec2 world, bool freeform);
+		bool handleWallClick(cedar::Vec2 world, bool freeform, bool ctrl);
 
 		/// Resolve the active thickness preset for the active material, or nullptr if
 		/// the material has no wall presets (the wall tool can't commit then).
@@ -770,7 +770,7 @@ namespace world_sim {
 		/// or pending, anywhere in its outline as the offsetter resolves it among the walls of `world` and the chain's
 		/// earlier segments (construction::drawnWallOutline, rotatable-placed-items 13). False with no placed item index.
 		[[nodiscard]] bool wallMeetsItems(
-			const construction::ConstructionWorld& world, const std::vector<Foundation::Vec2>& chain, const assets::ThicknessPreset& preset
+			const construction::ConstructionWorld& world, const std::vector<cedar::Vec2>& chain, const assets::ThicknessPreset& preset
 		) const;
 
 		/// Commit every consecutive pair of the in-progress chain as a wall segment
@@ -780,7 +780,7 @@ namespace world_sim {
 
 		/// Ctrl+click edge fill: instantly commit a wall blueprint along the entire
 		/// foundation edge nearest `world`. Returns true if it placed a segment.
-		bool tryEdgeFill(Foundation::Vec2 world);
+		bool tryEdgeFill(cedar::Vec2 world);
 
 		/// Spawn the ECS mirror entity for a single wall segment, sized to THAT
 		/// segment's own length (its v0/v1 positions) x its thickness preset x its
@@ -804,7 +804,7 @@ namespace world_sim {
 		/// Mouse-move handling for the opening tool: snapOpening onto the nearest wall
 		/// (blueprint or built), store the snap, and (when the snap is valid) run
 		/// validateOpening for the live validity readout.
-		void handleOpeningMove(Foundation::Vec2 world);
+		void handleOpeningMove(cedar::Vec2 world);
 
 		/// Whether the wall segment's blueprint is marked for demolition (it takes no new opening).
 		[[nodiscard]] bool wallIsDemolishing(construction::SegmentId segment) const;
@@ -812,7 +812,7 @@ namespace world_sim {
 		/// Click handling for the opening tool: commit the opening at the current snap if
 		/// valid, spawn its blueprint entity, and stay in the tool. Returns whether the
 		/// click was consumed (always true while the tool is active).
-		bool handleOpeningClick(Foundation::Vec2 world);
+		bool handleOpeningClick(cedar::Vec2 world);
 
 		/// Resolve the active opening type's config def, or nullptr if the type name is
 		/// not a known opening type (the opening tool can't snap/commit then).
@@ -827,9 +827,9 @@ namespace world_sim {
 		ecs::EntityID spawnOpeningBlueprintEntity(construction::OpeningId openingId, bool built);
 
 		ecs::World*					ecsWorld_ = nullptr;
-		Foundation::Color			validColor_{};
-		Foundation::Color			invalidColor_{};
-		Foundation::Color			accentColor_{};
+		cedar::Color			validColor_{};
+		cedar::Color			invalidColor_{};
+		cedar::Color			accentColor_{};
 		world::WorldCamera*			camera_ = nullptr;
 		ecs::NavigationSystem*		navigation_ = nullptr;
 		Callbacks					callbacks_;
@@ -842,20 +842,20 @@ namespace world_sim {
 
 		DrawingState						   state_ = DrawingState::Idle;
 		ToolKind							   activeTool_ = ToolKind::Foundation;
-		std::vector<Foundation::Vec2>		   points_;				// placed vertices, world meters
-		Foundation::Vec2					   cursor_{0.0F, 0.0F}; // snapped cursor, read only while followingPointer_
+		std::vector<cedar::Vec2>		   points_;				// placed vertices, world meters
+		cedar::Vec2					   cursor_{0.0F, 0.0F}; // snapped cursor, read only while followingPointer_
 		construction::SnapResult			   lastSnap_;
 		// A move has proposed something since the tool started or last paused. It holds over the
 		// interface, where the preview stays at its last position on the world.
 		bool							followingPointer_ = false;
-		Foundation::Vec2				pointerWorld_{0.0F, 0.0F}; // the last move's pointer before any snap, read only while followingPointer_
+		cedar::Vec2				pointerWorld_{0.0F, 0.0F}; // the last move's pointer before any snap, read only while followingPointer_
 		construction::ValidationResult	lastValidation_;
 
 		// The last evaluated snap and point validation, and what they were evaluated
 		// for. Kept apart from lastSnap_ and lastValidation_, which other paths clear.
 		bool							snapMemoValid_ = false;
 		SnapMemoKey						snapMemoKey_;
-		std::vector<Foundation::Vec2>	snapMemoPoints_;
+		std::vector<cedar::Vec2>	snapMemoPoints_;
 		construction::SnapResult		snapMemoResult_;
 		construction::ValidationResult	snapMemoValidation_;
 		std::optional<CloseVerdict>		snapMemoClosedShape_; // closedShapeCheck(), filled when first needed
@@ -892,15 +892,15 @@ namespace world_sim {
 		// (points_) and the snapped cursor span, refreshed every move; empty when they make
 		// none. And the press handlePress saw, in screen pixels, until its release; whether it
 		// placed the first corner.
-		std::vector<Foundation::Vec2>  rectangleCorners_;
+		std::vector<cedar::Vec2>  rectangleCorners_;
 		std::string					   rectangleLabel_;
-		std::optional<Foundation::Vec2> rectanglePress_;
+		std::optional<cedar::Vec2> rectanglePress_;
 		bool							rectanglePressPlacedCorner_ = false;
 		// What placed the snapped corner (lastSnap_ holds the point), and the memo's copies of
 		// it and of the rectangle, built once for each snap the memo holds.
 		construction::RectangleSnapKind rectangleSnapKind_ = construction::RectangleSnapKind::None;
 		construction::RectangleSnapKind snapMemoRectangleSnapKind_ = construction::RectangleSnapKind::None;
-		std::vector<Foundation::Vec2>	snapMemoRectangleCorners_;
+		std::vector<cedar::Vec2>	snapMemoRectangleCorners_;
 		std::string						snapMemoRectangleLabel_;
 
 		// The last click with which a tool placed something (a point, or an opening): the tool, the
@@ -908,7 +908,7 @@ namespace world_sim {
 		// or is put away, by Backspace, and by the first move that leaves it (restsOnLastPlacement).
 		struct Placement {
 			ToolKind				tool = ToolKind::Foundation;
-			Foundation::Vec2		pointer{0.0F, 0.0F};
+			cedar::Vec2		pointer{0.0F, 0.0F};
 			std::size_t				pointCount = 0;
 			construction::OpeningId opening = construction::kInvalidOpening;
 		};

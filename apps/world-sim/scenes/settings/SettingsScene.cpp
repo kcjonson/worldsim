@@ -15,14 +15,14 @@
 #include <theme/Theme.h>
 
 #include <application/App.h>
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 #include <theme/InterfaceScale.h>
 #include <theme/Keys.h>
-#include <ui/components/Button.h>
-#include <ui/components/SegmentedControl.h>
-#include <ui/components/Toggle.h>
-#include <ui/shapes/Text.h>
-#include <utils/Log.h>
+#include <sitka/components/Button.h>
+#include <sitka/components/SegmentedControl.h>
+#include <sitka/components/Toggle.h>
+#include <sitka/shapes/Text.h>
+#include <cedar/utils/Log.h>
 
 #include <array>
 #include <cmath>
@@ -44,7 +44,7 @@ namespace {
 	bool pushQueued = false;
 
 	namespace tokens = world_sim::tokens;
-	namespace family = ui::tokens::font::family;
+	namespace family = sitka::tokens::font::family;
 
 	std::string formatNumber(float value) {
 		char text[32];
@@ -90,12 +90,12 @@ namespace {
 		}
 
 		void update(const app::FrameContext& frame) override {
-			if (theme::key(frame.input, foundation::Key::Escape).pressed()) {
+			if (theme::key(frame.input, sitka::Key::Escape).pressed()) {
 				back();
 			}
 		}
 
-		void render(float /*alpha*/) override { Renderer::Primitives::clear(ui().getTheme().get(tokens::color::bgVoid)); }
+		void render(float /*alpha*/) override { cedar::Primitives::clear(ui().getTheme().get(tokens::color::bgVoid)); }
 
 		void onExit() override { LOG_INFO(Game, "SettingsScene - Exiting"); }
 
@@ -117,7 +117,7 @@ namespace {
 			world_sim::DrawingSettings& drawing = world_sim::UserSettings::Get().drawing;
 			drawing = world_sim::withPreset(drawing, preset);
 			for (const auto& [field, toggle] : drawingToggles) {
-				if (ui::Toggle* shown = toggle.get()) {
+				if (sitka::Toggle* shown = toggle.get()) {
 					shown->setOn(*field);
 				}
 			}
@@ -128,9 +128,9 @@ namespace {
 		}
 
 		void build() {
-			const ui::Theme& theme = ui().getTheme();
-			const ui::Style	 description = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim});
-			const ui::Style	 kicker = world_sim::text(
+			const sitka::Theme& theme = ui().getTheme();
+			const sitka::Style	 description = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim});
+			const sitka::Style	 kicker = world_sim::text(
 				 theme,
 				 {.family = family::mono,
 				  .size = tokens::fontSize::fs2xs,
@@ -145,18 +145,18 @@ namespace {
 
 			// The title and Back stay put; the settings between them scroll on a canvas shorter than the
 			// reference. The bottom padding keeps Back clear of the ESC hint.
-			ui::Ref<ui::Component> column = root().addChild<ui::Component>({
+			sitka::Ref<sitka::Component> column = root().addChild<sitka::Component>({
 				.id = "settings",
-				.size = {ui::percent(100.0F), ui::percent(100.0F)},
+				.size = {sitka::percent(100.0F), sitka::percent(100.0F)},
 				.layout = {
-					.display = ui::Display::Flex,
-					.flexDirection = ui::FlexDirection::Column,
+					.display = sitka::Display::Flex,
+					.flexDirection = sitka::FlexDirection::Column,
 					.gap = space4,
 					.padding = {space6, 0.0F, space8, kColX},
-					.alignItems = ui::AlignItems::Start,
+					.alignItems = sitka::AlignItems::Start,
 				},
 			});
-			column.addChild<ui::Text>({
+			column.addChild<sitka::Text>({
 				.id = "settings_title",
 				.layout = {.flexShrink = 0.0F},
 				.style = world_sim::text(
@@ -169,51 +169,51 @@ namespace {
 				.text = "Settings",
 			});
 
-			ui::Ref<ui::Component> list = column.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> list = column.addChild<sitka::Component>({
 				.id = "settings_list",
-				.size = {kRowWidth + kScrollbarReserve, ui::kAuto},
+				.size = {kRowWidth + kScrollbarReserve, sitka::kAuto},
 				.layout =
-					{.display = ui::Display::Flex,
-					 .flexDirection = ui::FlexDirection::Column,
+					{.display = sitka::Display::Flex,
+					 .flexDirection = sitka::FlexDirection::Column,
 					 .gap = space4,
 					 .padding = {0.0F, kScrollbarReserve, 0.0F, 0.0F},
 					 .flexGrow = 1.0F},
-				.overflow = ui::Overflow::Scroll,
+				.overflow = sitka::Overflow::Scroll,
 			});
 
-			list.addChild<ui::Text>({.id = "settings_interface_kicker", .style = kicker, .text = "// INTERFACE"});
-			ui::Ref<ui::Component> size = list.addChild<ui::Component>({
+			list.addChild<sitka::Text>({.id = "settings_interface_kicker", .style = kicker, .text = "// INTERFACE"});
+			sitka::Ref<sitka::Component> size = list.addChild<sitka::Component>({
 				.id = "interface_size",
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = space2},
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = space2},
 			});
-			size.addChild<ui::Text>({
+			size.addChild<sitka::Text>({
 				.id = "interface_size_label",
 				.style = world_sim::text(theme, {.size = tokens::fontSize::fsBase, .color = tokens::color::text}),
 				.text = "Interface size",
 			});
-			ui::Ref<ui::Component> sizeControls = size.addChild<ui::Component>({
-				.layout = {.display = ui::Display::Flex, .gap = space4, .alignItems = ui::AlignItems::Center},
+			sitka::Ref<sitka::Component> sizeControls = size.addChild<sitka::Component>({
+				.layout = {.display = sitka::Display::Flex, .gap = space4, .alignItems = sitka::AlignItems::Center},
 			});
-			sizeChoice = sizeControls.addChild<ui::SegmentedControl>({
+			sizeChoice = sizeControls.addChild<sitka::SegmentedControl>({
 				.id = "interface_size_choice",
 				.options = interfaceSizeLabels(),
 				.selected = static_cast<int>(theme::nearestInterfaceSize(owner->uiScale())),
 				.onChange = [this](int index) { setInterfaceSize(theme::kInterfaceSizes.at(static_cast<std::size_t>(index))); },
 			});
-			sizeReset = sizeControls.addChild<ui::Button>({
+			sizeReset = sizeControls.addChild<sitka::Button>({
 				.id = "interface_size_reset",
 				.enabled = owner->uiScale() != theme::kDefaultInterfaceSize,
 				.label = "Reset",
-				.variant = ui::ButtonVariant::Ghost,
-				.controlSize = ui::ControlSize::Sm,
+				.variant = sitka::ButtonVariant::Ghost,
+				.controlSize = sitka::ControlSize::Sm,
 				.onPress = [this] {
-					if (ui::SegmentedControl* choice = sizeChoice.get()) {
+					if (sitka::SegmentedControl* choice = sizeChoice.get()) {
 						choice->setSelected(static_cast<int>(theme::nearestInterfaceSize(theme::kDefaultInterfaceSize)));
 					}
 					setInterfaceSize(theme::kDefaultInterfaceSize);
 				},
 			});
-			size.addChild<ui::Text>({
+			size.addChild<sitka::Text>({
 				.id = "interface_size_line",
 				.style = description,
 				.text = "Scales menus, panels, and text. The smaller sizes stop where text would get too small to read on this screen.",
@@ -221,13 +221,13 @@ namespace {
 			});
 
 			const auto addSwitch = [&](const char* id, const std::string& label, const std::string& line, bool& field) {
-				ui::Ref<ui::Component> row = list.addChild<ui::Component>({
+				sitka::Ref<sitka::Component> row = list.addChild<sitka::Component>({
 					.id = id,
-					.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = space2},
+					.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = space2},
 				});
-				ui::Ref<ui::Toggle>	   toggle = row.addChild<ui::Toggle>({
+				sitka::Ref<sitka::Toggle>	   toggle = row.addChild<sitka::Toggle>({
 					   .id = std::string(id) + "_toggle",
-					   .size = {kRowWidth, ui::kAuto},
+					   .size = {kRowWidth, sitka::kAuto},
 					   .label = label,
 					   .on = field,
 					   .onChange = [this, &field, label](bool on) {
@@ -236,7 +236,7 @@ namespace {
 						   saveSettings();
 					   },
 				   });
-				row.addChild<ui::Text>({
+				row.addChild<sitka::Text>({
 					.id = std::string(id) + "_line",
 					.style = description,
 					.text = line,
@@ -249,7 +249,7 @@ namespace {
 				drawingToggles.emplace_back(&field, addSwitch(id, label, line, field));
 			};
 
-			list.addChild<ui::Text>({.id = "settings_landing_kicker", .style = kicker, .text = "// LANDING"});
+			list.addChild<sitka::Text>({.id = "settings_landing_kicker", .style = kicker, .text = "// LANDING"});
 			addSwitch(
 				"landing_suggested_sites",
 				"Show suggested landing sites",
@@ -257,25 +257,25 @@ namespace {
 				world_sim::UserSettings::Get().landing.showSuggestedSites
 			);
 
-			list.addChild<ui::Text>({.id = "settings_drawing_kicker", .style = kicker, .text = "// DRAWING SETTINGS"});
+			list.addChild<sitka::Text>({.id = "settings_drawing_kicker", .style = kicker, .text = "// DRAWING SETTINGS"});
 
-			ui::Ref<ui::Component> presets = list.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> presets = list.addChild<sitka::Component>({
 				.id = "drawing_presets",
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = space2},
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = space2},
 			});
-			ui::Ref<ui::Component> presetRow = presets.addChild<ui::Component>({
-				.layout = {.display = ui::Display::Flex, .gap = space2, .alignItems = ui::AlignItems::Center},
+			sitka::Ref<sitka::Component> presetRow = presets.addChild<sitka::Component>({
+				.layout = {.display = sitka::Display::Flex, .gap = space2, .alignItems = sitka::AlignItems::Center},
 			});
 			for (const PresetButton& button : kPresets) {
-				presetRow.addChild<ui::Button>({
+				presetRow.addChild<sitka::Button>({
 					.id = button.id,
 					.label = button.label,
-					.variant = ui::ButtonVariant::Secondary,
-					.controlSize = ui::ControlSize::Sm,
+					.variant = sitka::ButtonVariant::Secondary,
+					.controlSize = sitka::ControlSize::Sm,
 					.onPress = [this, &button] { applyPreset(button.preset, button.label); },
 				});
 			}
-			presets.addChild<ui::Text>({
+			presets.addChild<sitka::Text>({
 				.id = "drawing_presets_line",
 				.style = description,
 				.text = "Basic: the rectangle tool, no helpers. Freeform: point by point, no helpers. Freeform with helpers: every helper "
@@ -336,19 +336,19 @@ namespace {
 				drawing.showKeyGuide
 			);
 
-			column.addChild<ui::Button>({
+			column.addChild<sitka::Button>({
 				.id = "settings_back",
 				.layout = {.flexShrink = 0.0F},
 				.label = "Back",
 				.icon = "chevronLeft",
-				.variant = ui::ButtonVariant::Ghost,
+				.variant = sitka::ButtonVariant::Ghost,
 				.onPress = [this] { back(); },
 			});
-			root().addChild<ui::Text>({
+			root().addChild<sitka::Text>({
 				.id = "settings_hint",
-				.layout = {.position = ui::Position::Absolute, .inset = {.bottom = 16.0F, .left = kColX}},
+				.layout = {.position = sitka::Position::Absolute, .inset = {.bottom = 16.0F, .left = kColX}},
 				.style = kicker,
-				.pointerEvents = ui::PointerEvents::None,
+				.pointerEvents = sitka::PointerEvents::None,
 				.text = "Press ESC to go back",
 			});
 		}
@@ -356,7 +356,7 @@ namespace {
 		void setInterfaceSize(float size) {
 			owner->setUiScale(size);
 			LOG_INFO(Game, "Setting: interface size -> %g", static_cast<double>(owner->uiScale()));
-			if (ui::Button* reset = sizeReset.get()) {
+			if (sitka::Button* reset = sizeReset.get()) {
 				reset->setEnabled(owner->uiScale() != theme::kDefaultInterfaceSize);
 			}
 			if (!owner->settings().save()) {
@@ -366,9 +366,9 @@ namespace {
 
 		bool											   overAnotherScene;
 		app::App*										   owner = nullptr;
-		ui::Ref<ui::SegmentedControl>					   sizeChoice;
-		ui::Ref<ui::Button>								   sizeReset;
-		std::vector<std::pair<bool*, ui::Ref<ui::Toggle>>> drawingToggles;
+		sitka::Ref<sitka::SegmentedControl>					   sizeChoice;
+		sitka::Ref<sitka::Button>								   sizeReset;
+		std::vector<std::pair<bool*, sitka::Ref<sitka::Toggle>>> drawingToggles;
 	};
 
 } // namespace

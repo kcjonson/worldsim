@@ -18,7 +18,7 @@
 #include <construction/ConstructionWorld.h>
 #include <construction/WallSides.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <algorithm>
 #include <memory>

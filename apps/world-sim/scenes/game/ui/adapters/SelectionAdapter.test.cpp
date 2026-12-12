@@ -86,7 +86,7 @@ namespace world_sim {
 	TEST_F(SelectionAdapterTest, TheFoundationPanelOffersModifyButNotWhileDemolishingOrOnAnExtension) {
 		construction::ConstructionWorld topology;
 		const auto						foundation =
-			topology.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+			topology.commitFoundation(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
 		ASSERT_TRUE(foundation.ok());
 		const ecs::EntityID entity = world.createEntity();
 		world.addComponent<ecs::StructureBlueprint>(entity, ecs::StructureBlueprint{});

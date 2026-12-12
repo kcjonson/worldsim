@@ -13,7 +13,7 @@
 
 #include "TileImageStrip.h"
 
-#include <ui/Component.h>
+#include <sitka/Component.h>
 #include <world/rendering/GroundTileBaker.h>
 
 #include <cstdint>
@@ -21,22 +21,22 @@
 #include <string>
 #include <vector>
 
-namespace Renderer {
+namespace cedar {
 	class CoordinateSystem;
 }
 
-namespace ui {
+namespace sitka {
 	class Text;
 }
 
 namespace asset_manager {
 
-	class GroundBakeView : public ui::Component {
+	class GroundBakeView : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
 			std::string					defName;
-			Renderer::CoordinateSystem* coordinateSystem = nullptr; // the app's, put back after each offscreen render
+			cedar::CoordinateSystem* coordinateSystem = nullptr; // the app's, put back after each offscreen render
 		};
 
 		explicit GroundBakeView(const Args& args);
@@ -58,17 +58,17 @@ namespace asset_manager {
 		void									 showReport();
 
 		std::string									 defName;
-		Renderer::CoordinateSystem*					 coordinateSystem;
+		cedar::CoordinateSystem*					 coordinateSystem;
 		std::shared_ptr<worldview::GroundTileBake>	 bake;	// the cached one when done, else the one being built
 		std::vector<worldview::GroundVariantPaths>	 paths; // every variant's, while their renders are pending
 		uint32_t									 variantCount = 0;
 		uint32_t									 shownVariant = 0;
 		bool										 baking = false;
-		ui::Ref<ui::Text>							 status;
-		ui::Ref<TileImageStrip>						 mips;
-		ui::Ref<TileImageStrip>						 heights;
-		ui::Ref<TileImageStrip>						 zoom;
-		ui::Ref<ui::Text>							 report;
+		sitka::Ref<sitka::Text>							 status;
+		sitka::Ref<TileImageStrip>						 mips;
+		sitka::Ref<TileImageStrip>						 heights;
+		sitka::Ref<TileImageStrip>						 zoom;
+		sitka::Ref<sitka::Text>							 report;
 	};
 
 } // namespace asset_manager

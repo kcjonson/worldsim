@@ -39,6 +39,7 @@ target_compile_features(worldgen PUBLIC cxx_std_20)
 target_link_libraries(worldgen
     PUBLIC
         salal::foundation
+        cedar::core
 )
 
 # Tests

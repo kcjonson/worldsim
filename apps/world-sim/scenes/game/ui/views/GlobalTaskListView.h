@@ -7,17 +7,17 @@
 
 #include "scenes/game/ui/adapters/GlobalTaskAdapter.h"
 
-#include <ui/Component.h>
-#include <ui/components/Button.h>
-#include <ui/shapes/Icon.h>
-#include <ui/shapes/Rectangle.h>
+#include <sitka/Component.h>
+#include <sitka/components/Button.h>
+#include <sitka/shapes/Icon.h>
+#include <sitka/shapes/Rectangle.h>
 
 #include <cstddef>
 #include <vector>
 
 namespace world_sim {
 
-	class GlobalTaskListView : public ui::Component {
+	class GlobalTaskListView : public sitka::Component {
 	  public:
 		static constexpr float kWidth = 232.0F;
 
@@ -43,10 +43,10 @@ namespace world_sim {
 
 		bool				   expanded = false;
 		std::size_t			   taskCount = 0;
-		ui::Ref<ui::Button>	   header;
-		ui::Ref<ui::Icon>	   chevron;
-		ui::Ref<ui::Rectangle> content;
-		ui::Ref<ui::Component> list;
+		sitka::Ref<sitka::Button>	   header;
+		sitka::Ref<sitka::Icon>	   chevron;
+		sitka::Ref<sitka::Rectangle> content;
+		sitka::Ref<sitka::Component> list;
 	};
 
 } // namespace world_sim

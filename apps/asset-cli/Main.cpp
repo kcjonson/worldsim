@@ -12,13 +12,13 @@
 #include "assets/AssetValidator.h"
 
 #include "BaseShader.h"
-#include "backend/gl/GLBackend.h"
-#include "graphics/Color.h"
-#include "PngEncoder.h"
-#include "primitives/Primitives.h"
-#include "utils/Log.h"
-#include "utils/ResourcePath.h"
-#include "vector/Types.h"
+#include <cedar/backend/gl/GLBackend.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/PngEncoder.h>
+#include <cedar/primitives/Primitives.h>
+#include <cedar/utils/Log.h>
+#include <cedar/utils/ResourcePath.h>
+#include <cedar/vector/Types.h>
 #include "world/rendering/GlVersion.h"
 #include "world/rendering/GroundTileBaker.h"
 
@@ -136,7 +136,7 @@ namespace {
 	// --- library loading (no GL) ---
 
 	bool loadLibrary() {
-		const std::string assetsRoot = Foundation::findResourceString("assets/world");
+		const std::string assetsRoot = cedar::findResourceString("assets/world");
 		if (assetsRoot.empty()) {
 			std::cerr << "error: could not locate assets/world (run from a directory with assets/, or next to the staged exe)\n";
 			return false;
@@ -144,7 +144,7 @@ namespace {
 		// The game's own load, so the view config parts defs are read with loads too and its problems are reported, with
 		// the authoring checks a game load leaves out.
 		assets::loadAssetSystem(
-			{.definitions = assetsRoot, .sharedScripts = Foundation::findResourceString("assets/shared/scripts"), .recipes = {}},
+			{.definitions = assetsRoot, .sharedScripts = cedar::findResourceString("assets/shared/scripts"), .recipes = {}},
 			false,
 			assets::AssetChecks::Authoring
 		);
@@ -269,20 +269,20 @@ namespace {
 		}
 		glfwMakeContextCurrent(g_window);
 		// The renderer's GL backend initializes GLEW on this context
-		std::unique_ptr<Renderer::backend::gl::GLBackend> backend = Renderer::backend::gl::GLBackend::create();
+		std::unique_ptr<cedar::backend::gl::GLBackend> backend = cedar::backend::gl::GLBackend::create();
 		if (backend == nullptr) {
 			glfwDestroyWindow(g_window);
 			glfwTerminate();
 			g_window = nullptr;
 			return false;
 		}
-		Renderer::Primitives::init(std::move(backend), base_shader::source());
+		cedar::Primitives::init(std::move(backend), base_shader::source());
 		return true;
 	}
 
 	void shutdownGl() {
 		if (g_window != nullptr) {
-			Renderer::Primitives::shutdown();
+			cedar::Primitives::shutdown();
 			glfwDestroyWindow(g_window);
 			glfwTerminate();
 			g_window = nullptr;
@@ -293,7 +293,7 @@ namespace {
 		return std::sscanf(s.c_str(), "%dx%d", &w, &h) == 2 && w > 0 && h > 0;
 	}
 
-	Foundation::Color parseColor(const std::optional<std::string>& s) {
+	cedar::Color parseColor(const std::optional<std::string>& s) {
 		float r = 0.0F;
 		float g = 0.0F;
 		float b = 0.0F;
@@ -321,7 +321,7 @@ namespace {
 		return def.role != assets::AssetRole::Ground && def.role != assets::AssetRole::Groundcover;
 	}
 
-	json meshCounts(const renderer::TessellatedMesh* mesh) {
+	json meshCounts(const cedar::TessellatedMesh* mesh) {
 		json counts{{"triangles", nullptr}, {"vertices", nullptr}};
 		if (mesh != nullptr) {
 			counts["triangles"] = mesh->getTriangleCount();
@@ -381,7 +381,7 @@ namespace {
 	// the ground tile baker's variantSeed for a ground def, the variant index for groundcover.
 	json variantCounts(const AssetDefinition& def, uint32_t variant) {
 		const uint32_t seed = def.role == assets::AssetRole::Ground ? worldview::GroundTileBaker::variantSeed(def, variant) : variant;
-		std::vector<renderer::TessellatedMesh> meshes;
+		std::vector<cedar::TessellatedMesh> meshes;
 		json								   row{{"seed", seed}, {"triangles", nullptr}, {"vertices", nullptr}};
 		if (AssetRegistry::Get().buildMeshes(def.defName, seed, meshes)) {
 			size_t triangles = 0;
@@ -605,7 +605,7 @@ namespace {
 		// missing SVGs, generator failures, and empty output). No GL required.
 		if (renderSmoke) {
 			for (const auto& name : sortedDefNames()) {
-				std::vector<renderer::TessellatedMesh> meshes;
+				std::vector<cedar::TessellatedMesh> meshes;
 				if (!AssetRegistry::Get().buildMeshes(name, 0, meshes)) {
 					report.add(Severity::Error, name, "render", "Asset produced no geometry (render smoke test)", "");
 				}
@@ -691,7 +691,7 @@ namespace {
 		}
 		const bool				silhouette = hasFlag(args, "--silhouette");
 		const auto				bgArg = flagValue(args, "--bg");
-		const Foundation::Color bg = (silhouette && !bgArg) ? Foundation::Color(1.0F, 1.0F, 1.0F, 1.0F) : parseColor(bgArg);
+		const cedar::Color bg = (silhouette && !bgArg) ? cedar::Color(1.0F, 1.0F, 1.0F, 1.0F) : parseColor(bgArg);
 		const auto				sets = paramSets(args);
 		if (!sets) {
 			return kUsage;
@@ -712,8 +712,8 @@ namespace {
 		}
 		applyParams(defName, *sets);
 
-		std::vector<std::vector<const renderer::TessellatedMesh*>> rows;
-		std::vector<std::unique_ptr<renderer::TessellatedMesh>>	   built;
+		std::vector<std::vector<const cedar::TessellatedMesh*>> rows;
+		std::vector<std::unique_ptr<cedar::TessellatedMesh>>	   built;
 		if (grid) {
 			const size_t classes = std::max<size_t>(def->ageClasses.size(), 1);
 			for (size_t a = 0; a < classes; ++a) {
@@ -730,7 +730,7 @@ namespace {
 						std::cerr << "error: " << levelMesh.error << "\n";
 						return kFailure;
 					}
-					row.push_back(built.emplace_back(std::make_unique<renderer::TessellatedMesh>(std::move(*levelMesh.mesh))).get());
+					row.push_back(built.emplace_back(std::make_unique<cedar::TessellatedMesh>(std::move(*levelMesh.mesh))).get());
 				}
 				std::cout << "  row " << (a + 1) << ": " << (def->ageClasses.empty() ? defName : def->ageClasses[a].name) << ", " << row.size()
 						  << " variants\n";
@@ -766,7 +766,7 @@ namespace {
 				auto& row = rows.back();
 				{
 					registry.overrideGeneratorParams(defName, {{"age", std::to_string(age)}});
-					auto mesh = std::make_unique<renderer::TessellatedMesh>();
+					auto mesh = std::make_unique<cedar::TessellatedMesh>();
 					if (!registry.buildMesh(defName, seed, *mesh, density)) {
 						std::cerr << "error: " << defName << " at age " << age << " seed " << seed << " drew nothing\n";
 						return kFailure;
@@ -784,7 +784,7 @@ namespace {
 		}
 		const assets::RenderedImage image = assets::renderMeshSheet(rows, ppm, bg, silhouette);
 		shutdownGl();
-		if (image.pixels.empty() || !Renderer::writePngToFile(image.pixels.data(), image.width, image.height, out)) {
+		if (image.pixels.empty() || !cedar::writePngToFile(image.pixels.data(), image.width, image.height, out)) {
 			std::cerr << "error: could not render " << defName << " to " << out << "\n";
 			return kFailure;
 		}
@@ -821,7 +821,7 @@ namespace {
 			std::cerr << "error: --size must be WxH, e.g. 256x256\n";
 			return kUsage;
 		}
-		const Foundation::Color bg = parseColor(flagValue(args, "--bg"));
+		const cedar::Color bg = parseColor(flagValue(args, "--bg"));
 
 		uint32_t seed = 0U;
 		if (const auto seedArg = flagValue(args, "--seed")) {
@@ -889,9 +889,9 @@ namespace {
 int main(int argc, char** argv) {
 	// Keep stdout clean for machine-readable output: route nothing below Error
 	// through the logger (it writes to stdout). Results go through std::cout.
-	foundation::Logger::initialize();
-	for (int c = 0; c < static_cast<int>(foundation::LogCategory::Count); ++c) {
-		foundation::Logger::setLevel(static_cast<foundation::LogCategory>(c), foundation::LogLevel::Error);
+	cedar::Logger::initialize();
+	for (int c = 0; c < static_cast<int>(cedar::LogCategory::Count); ++c) {
+		cedar::Logger::setLevel(static_cast<cedar::LogCategory>(c), cedar::LogLevel::Error);
 	}
 
 	const std::vector<std::string> all(argv + 1, argv + argc);

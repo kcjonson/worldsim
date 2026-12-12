@@ -2,11 +2,11 @@
 
 #include "scenes/shared/SalalUi.h"
 
-#include <primitives/Primitives.h>
-#include <ui/Context.h>
-#include <ui/shapes/Circle.h>
-#include <ui/shapes/Rectangle.h>
-#include <ui/shapes/Text.h>
+#include <cedar/primitives/Primitives.h>
+#include <sitka/Context.h>
+#include <sitka/shapes/Circle.h>
+#include <sitka/shapes/Rectangle.h>
+#include <sitka/shapes/Text.h>
 
 #include <algorithm>
 #include <cmath>
@@ -33,7 +33,7 @@ namespace world_sim {
 		constexpr float kMiddot = 2.8F;
 		constexpr float kCoordPad = 6.0F;
 
-		Foundation::Color faded(Foundation::Color color, float alpha) {
+		cedar::Color faded(cedar::Color color, float alpha) {
 			color.a *= alpha;
 			return color;
 		}
@@ -46,9 +46,9 @@ namespace world_sim {
 
 	// The map itself: the inset surface, and over it what has no component, the grid, the viewport, the
 	// marker, the dots and the chevrons, drawn at its key. The coordinate label is its children.
-	class RegionMinimapPanel::Map : public ui::Rectangle {
+	class RegionMinimapPanel::Map : public sitka::Rectangle {
 	  public:
-		void setContext(Foundation::Vec2 site, double latDeg, double lonDeg) {
+		void setContext(cedar::Vec2 site, double latDeg, double lonDeg) {
 			crashSite = site;
 			hasContext = true;
 			lat.get()->setText(degrees(latDeg));
@@ -58,7 +58,7 @@ namespace world_sim {
 			coords.get()->setVisible(true);
 		}
 
-		void setData(const Foundation::Rect& visibleRect, const std::vector<adapters::ColonistData>& colonists) {
+		void setData(const cedar::Rect& visibleRect, const std::vector<adapters::ColonistData>& colonists) {
 			viewRect = visibleRect;
 			dots.clear();
 			dots.reserve(colonists.size());
@@ -71,44 +71,44 @@ namespace world_sim {
 
 	  protected:
 		void onMount() override {
-			const ui::Theme& theme = getContext()->getTheme();
-			setStyle(ui::Style{.backgroundColor = theme.get(tokens::color::bgInset)}.extend(getDeclaredStyle()));
+			const sitka::Theme& theme = getContext()->getTheme();
+			setStyle(sitka::Style{.backgroundColor = theme.get(tokens::color::bgInset)}.extend(getDeclaredStyle()));
 			// "14.2°N · 9.8°W", the rings and the middot drawn: the font's symbols aren't the theme's
 			// iconography.
-			coords = addChild<ui::Component>({
+			coords = addChild<sitka::Component>({
 				.id = "minimap_coords",
 				.visible = false,
 				.layout = {
-					.display = ui::Display::Flex,
-					.alignItems = ui::AlignItems::Start,
-					.position = ui::Position::Absolute,
+					.display = sitka::Display::Flex,
+					.alignItems = sitka::AlignItems::Start,
+					.position = sitka::Position::Absolute,
 					.inset = {.bottom = kCoordPad - 2.0F, .left = kCoordPad}
 				},
 			});
-			const ui::Style run = world_sim::text(
-				theme, {.family = ui::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = tokens::color::dataBright}
+			const sitka::Style run = world_sim::text(
+				theme, {.family = sitka::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = tokens::color::dataBright}
 			);
-			const Foundation::Color ink = theme.get(tokens::color::dataBright);
+			const cedar::Color ink = theme.get(tokens::color::dataBright);
 			const auto				ring = [&]() {
-				 coords.addChild<ui::Circle>({
+				 coords.addChild<sitka::Circle>({
 								 .size = {kDegree, kDegree},
 								 .margin = {0.5F, 1.0F, 0.0F, 1.0F},
-								 .style = {.backgroundColor = Foundation::Color::transparent(), .borderColor = ink, .borderWidth = 1.0F},
+								 .style = {.backgroundColor = cedar::Color::transparent(), .borderColor = ink, .borderWidth = 1.0F},
 				 });
 			};
-			lat = coords.addChild<ui::Text>({.style = run});
+			lat = coords.addChild<sitka::Text>({.style = run});
 			ring();
-			latHemi = coords.addChild<ui::Text>({.style = run});
+			latHemi = coords.addChild<sitka::Text>({.style = run});
 			const float apart = theme.get(tokens::spacing::space15) - (kMiddot * 0.5F);
-			coords.addChild<ui::Circle>({
+			coords.addChild<sitka::Circle>({
 				.size = {kMiddot, kMiddot},
 				.margin = {0.0F, apart},
-				.layout = {.alignSelf = ui::AlignItems::Center},
+				.layout = {.alignSelf = sitka::AlignItems::Center},
 				.style = {.backgroundColor = ink},
 			});
-			lon = coords.addChild<ui::Text>({.style = run});
+			lon = coords.addChild<sitka::Text>({.style = run});
 			ring();
-			lonHemi = coords.addChild<ui::Text>({.style = run});
+			lonHemi = coords.addChild<sitka::Text>({.style = run});
 		}
 
 		void render() override {
@@ -116,52 +116,52 @@ namespace world_sim {
 			if (!hasContext) {
 				return;
 			}
-			const ui::Theme&	   theme = getContext()->getTheme();
+			const sitka::Theme&	   theme = getContext()->getTheme();
 			const float			   alpha = opacity();
 			const std::int32_t	   key = drawKey();
-			const Foundation::Rect window = windowRect();
+			const cedar::Rect window = windowRect();
 			const float			   scale = size.x / window.width;
 
-			const Foundation::Color hairline = faded(theme.get(tokens::color::lineHairline), alpha);
+			const cedar::Color hairline = faded(theme.get(tokens::color::lineHairline), alpha);
 			const float				step = kGridStepMeters * scale;
 			for (float x = step; x < size.x - 0.5F; x += step) {
-				Renderer::Primitives::drawLine(
+				cedar::Primitives::drawLine(
 					{.start = {x, 0.0F}, .end = {x, size.y}, .style = {.color = hairline, .width = 1.0F}, .key = key}
 				);
 			}
 			for (float y = step; y < size.y - 0.5F; y += step) {
-				Renderer::Primitives::drawLine(
+				cedar::Primitives::drawLine(
 					{.start = {0.0F, y}, .end = {size.x, y}, .style = {.color = hairline, .width = 1.0F}, .key = key}
 				);
 			}
 
 			// The world-projected marks stop at the map's edge.
-			Renderer::Primitives::pushClip({0.0F, 0.0F, size.x, size.y});
-			const Foundation::Color accent = faded(theme.get(tokens::color::accent), alpha);
-			const Foundation::Vec2	topLeft = toMap({viewRect.x, viewRect.y});
-			const Foundation::Vec2	bottomRight = toMap({viewRect.x + viewRect.width, viewRect.y + viewRect.height});
+			cedar::Primitives::pushClip({0.0F, 0.0F, size.x, size.y});
+			const cedar::Color accent = faded(theme.get(tokens::color::accent), alpha);
+			const cedar::Vec2	topLeft = toMap({viewRect.x, viewRect.y});
+			const cedar::Vec2	bottomRight = toMap({viewRect.x + viewRect.width, viewRect.y + viewRect.height});
 			if (bottomRight.x > topLeft.x && bottomRight.y > topLeft.y) {
-				Renderer::Primitives::drawRect({
+				cedar::Primitives::drawRect({
 					.bounds = {topLeft.x, topLeft.y, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y},
 					.style =
-						{.fill = Foundation::Color::transparent(),
+						{.fill = cedar::Color::transparent(),
 						 .border =
-							 Foundation::BorderStyle{
-								 .color = accent, .width = theme.get(tokens::border::bw), .position = Foundation::BorderPosition::Inside
+							 cedar::BorderStyle{
+								 .color = accent, .width = theme.get(tokens::border::bw), .position = cedar::BorderPosition::Inside
 							 }},
 					.id = "minimap_viewport",
 					.key = key,
 				});
 			}
-			const Foundation::Vec2 site = toMap(crashSite);
-			const Foundation::Vec2 marker[4] = {
+			const cedar::Vec2 site = toMap(crashSite);
+			const cedar::Vec2 marker[4] = {
 				{site.x, site.y - kMarkerHalf},
 				{site.x + kMarkerHalf, site.y},
 				{site.x, site.y + kMarkerHalf},
 				{site.x - kMarkerHalf, site.y}
 			};
 			const std::uint16_t markerIndices[6] = {0, 1, 2, 0, 2, 3};
-			Renderer::Primitives::drawTriangles({
+			cedar::Primitives::drawTriangles({
 				.vertices = marker,
 				.indices = markerIndices,
 				.vertexCount = 4,
@@ -170,19 +170,19 @@ namespace world_sim {
 				.id = "minimap_crash_marker",
 				.key = key,
 			});
-			const Foundation::Color dot = faded(theme.get(tokens::color::textBright), alpha);
-			for (const Foundation::Vec2& colonist : dots) {
+			const cedar::Color dot = faded(theme.get(tokens::color::textBright), alpha);
+			for (const cedar::Vec2& colonist : dots) {
 				if (inWindow(window, colonist)) {
-					Renderer::Primitives::drawCircle(
+					cedar::Primitives::drawCircle(
 						{.center = toMap(colonist), .radius = kDotRadius, .style = {.fill = dot}, .id = "minimap_colonist", .key = key}
 					);
 				}
 			}
-			Renderer::Primitives::popClip();
+			cedar::Primitives::popClip();
 
 			// A colonist outside the window: a chevron on the inset perimeter along its bearing.
-			const Foundation::Color bright = faded(theme.get(tokens::color::accentBright), alpha);
-			for (const Foundation::Vec2& colonist : dots) {
+			const cedar::Color bright = faded(theme.get(tokens::color::accentBright), alpha);
+			for (const cedar::Vec2& colonist : dots) {
 				if (!inWindow(window, colonist)) {
 					drawBearing(colonist, bright, key);
 				}
@@ -190,24 +190,24 @@ namespace world_sim {
 		}
 
 	  private:
-		static bool inWindow(const Foundation::Rect& window, Foundation::Vec2 point) {
+		static bool inWindow(const cedar::Rect& window, cedar::Vec2 point) {
 			return point.x >= window.x && point.x <= window.x + window.width && point.y >= window.y && point.y <= window.y + window.height;
 		}
 
 		// Its width fixed, its height the map's aspect, so the projection is uniform with no dead margins.
-		[[nodiscard]] Foundation::Rect windowRect() const {
+		[[nodiscard]] cedar::Rect windowRect() const {
 			const float height = kWindowMeters * (size.y / std::max(size.x, 1.0F));
 			return {crashSite.x - (kWindowMeters * 0.5F), crashSite.y - (height * 0.5F), kWindowMeters, height};
 		}
 
-		[[nodiscard]] Foundation::Vec2 toMap(Foundation::Vec2 world) const {
-			const Foundation::Rect window = windowRect();
+		[[nodiscard]] cedar::Vec2 toMap(cedar::Vec2 world) const {
+			const cedar::Rect window = windowRect();
 			const float			   scale = size.x / window.width;
 			return {(world.x - window.x) * scale, (world.y - window.y) * scale};
 		}
 
 		// The bearing projected onto the inset perimeter (the prototype's edgePoint()).
-		void drawBearing(Foundation::Vec2 colonist, Foundation::Color color, std::int32_t key) const {
+		void drawBearing(cedar::Vec2 colonist, cedar::Color color, std::int32_t key) const {
 			const float dx = colonist.x - crashSite.x;
 			const float dy = colonist.y - crashSite.y;
 			const float length = std::sqrt((dx * dx) + (dy * dy));
@@ -217,14 +217,14 @@ namespace world_sim {
 			const float			   nx = dx / length;
 			const float			   ny = dy / length;
 			const float			   reach = (0.5F - kEdgeInset) / std::max(std::abs(nx), std::abs(ny));
-			const Foundation::Vec2 anchor{(0.5F + nx * reach) * size.x, (0.5F + ny * reach) * size.y};
-			const Foundation::Vec2 points[3] = {
+			const cedar::Vec2 anchor{(0.5F + nx * reach) * size.x, (0.5F + ny * reach) * size.y};
+			const cedar::Vec2 points[3] = {
 				{anchor.x + nx * kChevronTip, anchor.y + ny * kChevronTip},
 				{anchor.x - nx * kChevronBase - ny * kChevronBase, anchor.y - ny * kChevronBase + nx * kChevronBase},
 				{anchor.x - nx * kChevronBase + ny * kChevronBase, anchor.y - ny * kChevronBase - nx * kChevronBase},
 			};
 			const std::uint16_t indices[3] = {0, 1, 2};
-			Renderer::Primitives::drawTriangles({
+			cedar::Primitives::drawTriangles({
 				.vertices = points,
 				.indices = indices,
 				.vertexCount = 3,
@@ -235,15 +235,15 @@ namespace world_sim {
 			});
 		}
 
-		Foundation::Vec2			  crashSite{0.0F, 0.0F};
-		Foundation::Rect			  viewRect{};
-		std::vector<Foundation::Vec2> dots;
+		cedar::Vec2			  crashSite{0.0F, 0.0F};
+		cedar::Rect			  viewRect{};
+		std::vector<cedar::Vec2> dots;
 		bool						  hasContext = false;
-		ui::Ref<ui::Component>		  coords;
-		ui::Ref<ui::Text>			  lat;
-		ui::Ref<ui::Text>			  latHemi;
-		ui::Ref<ui::Text>			  lon;
-		ui::Ref<ui::Text>			  lonHemi;
+		sitka::Ref<sitka::Component>		  coords;
+		sitka::Ref<sitka::Text>			  lat;
+		sitka::Ref<sitka::Text>			  latHemi;
+		sitka::Ref<sitka::Text>			  lon;
+		sitka::Ref<sitka::Text>			  lonHemi;
 	};
 
 	RegionMinimapPanel::RegionMinimapPanel()
@@ -261,16 +261,16 @@ namespace world_sim {
 			setSize({kWidth, getSizeSpec().height});
 		}
 		theme::Panel::onMount();
-		map = body().addChild<Map>({.id = "minimap_surface", .size = {ui::percent(100.0F), kBodyHeight}});
+		map = body().addChild<Map>({.id = "minimap_surface", .size = {sitka::percent(100.0F), kBodyHeight}});
 	}
 
-	void RegionMinimapPanel::setContext(Foundation::Vec2 crashSite, double latDeg, double lonDeg) {
+	void RegionMinimapPanel::setContext(cedar::Vec2 crashSite, double latDeg, double lonDeg) {
 		if (Map* shown = map.get()) {
 			shown->setContext(crashSite, latDeg, lonDeg);
 		}
 	}
 
-	void RegionMinimapPanel::updateData(const Foundation::Rect& visibleRect, const std::vector<adapters::ColonistData>& colonists) {
+	void RegionMinimapPanel::updateData(const cedar::Rect& visibleRect, const std::vector<adapters::ColonistData>& colonists) {
 		if (Map* shown = map.get()) {
 			shown->setData(visibleRect, colonists);
 		}

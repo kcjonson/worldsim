@@ -12,8 +12,8 @@
 
 #include "scenes/shared/SalalUi.h"
 
-#include "graphics/Color.h"
-#include "primitives/Primitives.h"
+#include <cedar/graphics/Color.h>
+#include <cedar/primitives/Primitives.h>
 
 #include <cmath>
 #include <cstdint>
@@ -24,23 +24,23 @@ namespace world_sim {
 
 		// Radial-gradient stand-in: a triangle fan whose center carries the
 		// tint at peakAlpha and whose rim is fully transparent.
-		inline void drawNebulaGlow(float cx, float cy, float radius, Foundation::Color tint, float peakAlpha) {
+		inline void drawNebulaGlow(float cx, float cy, float radius, cedar::Color tint, float peakAlpha) {
 			constexpr int	  kSegments = 48;
-			Foundation::Vec2  v[kSegments + 1];
+			cedar::Vec2  v[kSegments + 1];
 			uint16_t		  idx[kSegments * 3];
-			Foundation::Color colors[kSegments + 1];
+			cedar::Color colors[kSegments + 1];
 			v[0] = {cx, cy};
-			colors[0] = Foundation::Color{tint.r, tint.g, tint.b, peakAlpha};
+			colors[0] = cedar::Color{tint.r, tint.g, tint.b, peakAlpha};
 			for (int i = 0; i < kSegments; ++i) {
 				const float angle = static_cast<float>(i) * (6.2831853F / static_cast<float>(kSegments));
 				v[i + 1] = {cx + radius * std::cos(angle), cy + radius * std::sin(angle)};
-				colors[i + 1] = Foundation::Color{tint.r, tint.g, tint.b, 0.0F};
+				colors[i + 1] = cedar::Color{tint.r, tint.g, tint.b, 0.0F};
 				idx[i * 3] = 0;
 				idx[i * 3 + 1] = static_cast<uint16_t>(i + 1);
 				idx[i * 3 + 2] = static_cast<uint16_t>(1 + (i + 1) % kSegments);
 			}
-			Renderer::Primitives::drawTriangles(
-				Renderer::Primitives::TrianglesArgs{
+			cedar::Primitives::drawTriangles(
+				cedar::Primitives::TrianglesArgs{
 					.vertices = v, .indices = idx, .vertexCount = kSegments + 1, .indexCount = kSegments * 3, .colors = colors
 				}
 			);
@@ -49,20 +49,20 @@ namespace world_sim {
 		// One border of the vignette: a quad fading from `alpha` black at the
 		// screen edge (outerA->outerB) to transparent inward (innerB->innerA).
 		inline void
-		drawEdgeFade(Foundation::Vec2 outerA, Foundation::Vec2 outerB, Foundation::Vec2 innerB, Foundation::Vec2 innerA, float alpha) {
-			const Foundation::Vec2	v[4] = {outerA, outerB, innerB, innerA};
+		drawEdgeFade(cedar::Vec2 outerA, cedar::Vec2 outerB, cedar::Vec2 innerB, cedar::Vec2 innerA, float alpha) {
+			const cedar::Vec2	v[4] = {outerA, outerB, innerB, innerA};
 			const uint16_t			idx[6] = {0, 1, 2, 0, 2, 3};
-			const Foundation::Color edge{0.0F, 0.0F, 0.0F, alpha};
-			const Foundation::Color inner{0.0F, 0.0F, 0.0F, 0.0F};
-			const Foundation::Color colors[4] = {edge, edge, inner, inner};
-			Renderer::Primitives::drawTriangles(
-				Renderer::Primitives::TrianglesArgs{.vertices = v, .indices = idx, .vertexCount = 4, .indexCount = 6, .colors = colors}
+			const cedar::Color edge{0.0F, 0.0F, 0.0F, alpha};
+			const cedar::Color inner{0.0F, 0.0F, 0.0F, 0.0F};
+			const cedar::Color colors[4] = {edge, edge, inner, inner};
+			cedar::Primitives::drawTriangles(
+				cedar::Primitives::TrianglesArgs{.vertices = v, .indices = idx, .vertexCount = 4, .indexCount = 6, .colors = colors}
 			);
 		}
 
 	} // namespace starfield_detail
 
-	inline void renderStarfield(const ui::Theme& theme, int viewportW, int viewportH, uint32_t seed, bool dim = false) {
+	inline void renderStarfield(const sitka::Theme& theme, int viewportW, int viewportH, uint32_t seed, bool dim = false) {
 		const float w = static_cast<float>(viewportW);
 		const float h = static_cast<float>(viewportH);
 
@@ -84,8 +84,8 @@ namespace world_sim {
 		// warm accent bloom top-center, a cool data glow low-right, and the two
 		// blurred nebula patches.
 		using starfield_detail::drawNebulaGlow;
-		const Foundation::Color accent = theme.get(tokens::color::accent);
-		const Foundation::Color data = theme.get(tokens::color::data);
+		const cedar::Color accent = theme.get(tokens::color::accent);
+		const cedar::Color data = theme.get(tokens::color::data);
 		drawNebulaGlow(0.5F * w, -0.1F * h, 0.65F * w, accent, 0.05F * brightness);
 		drawNebulaGlow(0.8F * w, 1.1F * h, 0.7F * w, data, 0.06F * brightness);
 		drawNebulaGlow(0.24F * w, 0.3F * h, 0.4F * w, data, 0.07F * brightness);
@@ -97,7 +97,7 @@ namespace world_sim {
 			const float y = next() * h;
 			const float r = 0.5F + next() * 0.7F;
 			const float a = (0.25F + next() * 0.55F) * brightness;
-			Renderer::Primitives::drawCircle({.center = {x, y}, .radius = r, .style = {.fill = Foundation::Color{0.80F, 0.84F, 0.90F, a}}});
+			cedar::Primitives::drawCircle({.center = {x, y}, .radius = r, .style = {.fill = cedar::Color{0.80F, 0.84F, 0.90F, a}}});
 		}
 
 		// Near layer: ~55 brighter, slightly larger white dots.
@@ -106,7 +106,7 @@ namespace world_sim {
 			const float y = next() * h;
 			const float r = 0.8F + next() * 1.2F;
 			const float a = (0.40F + next() * 0.50F) * brightness;
-			Renderer::Primitives::drawCircle({.center = {x, y}, .radius = r, .style = {.fill = Foundation::Color{1.0F, 1.0F, 1.0F, a}}});
+			cedar::Primitives::drawCircle({.center = {x, y}, .radius = r, .style = {.fill = cedar::Color{1.0F, 1.0F, 1.0F, a}}});
 		}
 
 		// Vignette over the stars: the prototype's radial edge darkening,

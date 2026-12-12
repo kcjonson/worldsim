@@ -66,8 +66,8 @@ TEST_F(GroundRefusalTest, WallChainAcrossTheCreekIsRefused) {
 
 // A foundation is not built across the creek either, and is on dry ground beside it.
 TEST_F(GroundRefusalTest, FoundationAcrossTheCreekIsRefusedAndBesideItIsTaken) {
-	const std::vector<Foundation::Vec2> across{{8.0F, kCreekY - 2.0F}, {12.0F, kCreekY - 2.0F}, {12.0F, kCreekY + 2.0F}, {8.0F, kCreekY + 2.0F}};
-	const std::vector<Foundation::Vec2> beside{{8.0F, kCreekY - 6.0F}, {12.0F, kCreekY - 6.0F}, {12.0F, kCreekY - 2.0F}, {8.0F, kCreekY - 2.0F}};
+	const std::vector<cedar::Vec2> across{{8.0F, kCreekY - 2.0F}, {12.0F, kCreekY - 2.0F}, {12.0F, kCreekY + 2.0F}, {8.0F, kCreekY + 2.0F}};
+	const std::vector<cedar::Vec2> beside{{8.0F, kCreekY - 6.0F}, {12.0F, kCreekY - 6.0F}, {12.0F, kCreekY - 2.0F}, {8.0F, kCreekY - 2.0F}};
 	EXPECT_FALSE(world_sim::foundationGroundRefusal(&navigation, across).empty());
 	EXPECT_TRUE(world_sim::foundationGroundRefusal(&navigation, beside).empty());
 	EXPECT_TRUE(world_sim::foundationGroundRefusal(nullptr, across).empty()) << "headless takes anything";
@@ -101,7 +101,7 @@ TEST_F(GroundRefusalTest, SpawnRefusesFurnitureInsideAnUnbuiltFoundation) {
 TEST_F(GroundRefusalTest, SpawnRefusesAPartsItemIntoAnotherItem) {
 	constexpr const char* kPartsBox = "Test_GroundRefusalPartsBox";
 	assets::AssetRegistry::Get().registerTestDefinition(partsBox(kPartsBox));
-	const Foundation::Vec2 at{10.0F, kCreekY - 4.0F};
+	const cedar::Vec2 at{10.0F, kCreekY - 4.0F};
 	placement.spawnEntity(kPartsBox, at, 0);
 	world.update(0.016F);
 

@@ -1,7 +1,7 @@
 #include "BioTabView.h"
 #include "MeterDraw.h"
 
-#include <ui/Context.h>
+#include <sitka/Context.h>
 
 #include <string>
 
@@ -12,20 +12,20 @@ namespace world_sim {
 	} // namespace
 
 	void BioTabView::onMount() {
-		const ui::Theme& theme = getContext()->getTheme();
-		ui::Layout		 column = getLayout();
-		column.display = ui::Display::Flex;
-		column.flexDirection = ui::FlexDirection::Column;
+		const sitka::Theme& theme = getContext()->getTheme();
+		sitka::Layout		 column = getLayout();
+		column.display = sitka::Display::Flex;
+		column.flexDirection = sitka::FlexDirection::Column;
 		column.gap = kRowGap;
 		setLayout(column);
-		background = addChild<ui::Text>(
+		background = addChild<sitka::Text>(
 			{.style = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::text}), .wrap = true}
 		);
 		addChild<tabs::KickerDivider>({.label = "Traits"});
-		traits = addChild<ui::Text>(
+		traits = addChild<sitka::Text>(
 			{.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim}), .wrap = true}
 		);
-		currently = addChild<ui::Text>({.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::accent})});
+		currently = addChild<sitka::Text>({.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::accent})});
 		update({});
 	}
 

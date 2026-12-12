@@ -5,7 +5,7 @@
  * Run from docs/ui-prototype:  node scripts/extract-tokens.mjs
  *
  * Colors are emitted with both the authored CSS string and normalized rgba
- * floats [0..1] (the form the future C++ Foundation::Color seed needs).
+ * floats [0..1] (the form the future C++ cedar::Color seed needs).
  * Aliases are resolved. Tokens whose value is a non-static CSS effect
  * (gradient, cubic-bezier, multi-layer shadow, font stack, keyword) are kept
  * as css-only and carry no numeric form.

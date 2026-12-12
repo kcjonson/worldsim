@@ -5,7 +5,7 @@
 
 #include <ecs/World.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <gtest/gtest.h>
 
@@ -54,7 +54,7 @@ namespace {
 
 	struct UnprovidedLog {
 		int			count = 0;
-		static void sink(void* context, const foundation::LogRecord& record) {
+		static void sink(void* context, const cedar::LogRecord& record) {
 			if (std::strstr(record.message, "which nothing provides") != nullptr) {
 				++static_cast<UnprovidedLog*>(context)->count;
 			}
@@ -277,9 +277,9 @@ TEST_F(ConditionVocabularyTest, AnUnboundTargetIsUnknown) {
 
 TEST_F(ConditionVocabularyTest, ADeclaredUnprovidedTermIsUnknownAndLoggedOncePerCondition) {
 	UnprovidedLog log;
-	foundation::Logger::setSink(&UnprovidedLog::sink, &log);
+	cedar::Logger::setSink(&UnprovidedLog::sink, &log);
 	const ParseResult result = vocabulary.parse("observed and not observed and mood < 20");
-	foundation::Logger::setSink(nullptr, nullptr);
+	cedar::Logger::setSink(nullptr, nullptr);
 	ASSERT_TRUE(result.ok());
 #ifdef DEVELOPMENT_BUILD
 	EXPECT_EQ(log.count, 1);
@@ -397,7 +397,7 @@ TEST(ConditionVocabularyLifecycle, OwnedNamesAreAddedAndUnboundKindsAndUnlistedN
 	const ecs::EntityID colonist = world.createEntity();
 	struct Log {
 		int			count = 0;
-		static void sink(void* context, const foundation::LogRecord& record) {
+		static void sink(void* context, const cedar::LogRecord& record) {
 			if (std::strstr(record.message, "which nothing answers") != nullptr) {
 				++static_cast<Log*>(context)->count;
 			}
@@ -408,12 +408,12 @@ TEST(ConditionVocabularyLifecycle, OwnedNamesAreAddedAndUnboundKindsAndUnlistedN
 		EXPECT_TRUE(result.ok()) << text;
 		return result.ok() ? vocabulary.evaluate(result.condition, {.world = world, .colonist = colonist}) : Truth::Unknown;
 	};
-	foundation::Logger::setSink(&Log::sink, &log);
+	cedar::Logger::setSink(&Log::sink, &log);
 	EXPECT_EQ(evaluate("hungry(hunger) and near(bed) and craving is sweet"), Truth::True);
 	EXPECT_EQ(evaluate("near(fire) or near(fire)"), Truth::Unknown);
 	EXPECT_EQ(evaluate("craving is bitter"), Truth::Unknown);
 	EXPECT_EQ(evaluate("taste(bitter) or taste(bitter)"), Truth::Unknown);
-	foundation::Logger::setSink(nullptr, nullptr);
+	cedar::Logger::setSink(nullptr, nullptr);
 #ifdef DEVELOPMENT_BUILD
 	EXPECT_EQ(log.count, 3);
 #endif

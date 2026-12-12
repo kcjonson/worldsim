@@ -8,7 +8,7 @@
 // of one end of a turned item draws over that end's outline and under the other's (rotatable-placed-items 15).
 
 #include <assets/ItemView.h>
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
@@ -22,7 +22,7 @@ namespace worldview {
 
 	struct SelectionOutline {
 		struct Piece {
-			std::vector<std::vector<Foundation::Vec2>> lines; // world metres
+			std::vector<std::vector<cedar::Vec2>> lines; // world metres
 			bool									   closed = true;
 			float									   anchorY = 0.0F; // drawn just behind entities with a larger anchorY
 		};
@@ -43,8 +43,8 @@ namespace worldview {
 
 	/// A box on the screen, in pixels.
 	struct ScreenBox {
-		Foundation::Vec2 min{0.0F, 0.0F};
-		Foundation::Vec2 max{0.0F, 0.0F};
+		cedar::Vec2 min{0.0F, 0.0F};
+		cedar::Vec2 max{0.0F, 0.0F};
 
 		[[nodiscard]] bool meets(const ScreenBox& other) const {
 			return min.x <= other.max.x && other.min.x <= max.x && min.y <= other.max.y && other.min.y <= max.y;

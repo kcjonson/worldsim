@@ -40,8 +40,8 @@
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
 
-#include <ui/Component.h>
-#include <ui/components/Toast.h>
+#include <sitka/Component.h>
+#include <sitka/components/Toast.h>
 
 #include <functional>
 #include <memory>
@@ -49,12 +49,12 @@
 namespace world_sim {
 
 	/// Callback to query remaining resource count for a world entity
-	using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::string& defName, Foundation::Vec2 position)>;
+	using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::string& defName, cedar::Vec2 position)>;
 
 	class GameUI {
 	  public:
 		struct Args {
-			ui::Ref<ui::Component>					root; // the scene's root, which the views mount under
+			sitka::Ref<sitka::Component>					root; // the scene's root, which the views mount under
 			const assets::TraitRegistry&			traits; // the world's, for the colonist dossier's Bio tab
 			std::function<void()>					onZoomIn;
 			std::function<void()>					onZoomOut;
@@ -115,12 +115,12 @@ namespace world_sim {
 			const ecs::RoomDetectionSystem*		   roomDetection = nullptr
 		);
 
-		void setMinimapContext(Foundation::Vec2 crashSite, double latDeg, double lonDeg, float pixelsPerMeter);
+		void setMinimapContext(cedar::Vec2 crashSite, double latDeg, double lonDeg, float pixelsPerMeter);
 
 		void pushNotification(
 			const std::string&	  title,
 			const std::string&	  message,
-			ui::ToastSeverity	  severity = ui::ToastSeverity::Info,
+			sitka::ToastSeverity	  severity = sitka::ToastSeverity::Info,
 			float				  autoDismissTime = 5.0F, // seconds; 0 keeps it
 			std::function<void()> onClick = nullptr
 		);
@@ -157,25 +157,25 @@ namespace world_sim {
 	  private:
 		void toggleTaskList();
 		// What depends on the viewport's size: the task list's cap and the build menu's centring.
-		void			  fitViewport(Foundation::Vec2 viewport);
+		void			  fitViewport(cedar::Vec2 viewport);
 		[[nodiscard]] int criticalToastCount() const;
 
-		ui::Ref<ui::Component>				   root;
-		ui::Ref<TopBar>						   topBar;
-		ui::Ref<DebugOverlay>				   debugOverlay;
-		ui::Ref<ZoomControlPanel>			   zoomControlPanel;
-		ui::Ref<GameplayBar>				   gameplayBar;
-		ui::Ref<DrawingKeyGuide>			   keyGuide;
-		ui::Ref<ConstructionConfigStrip>	   configStrip;
-		ui::Ref<BuildMenu>					   buildMenu;
-		ui::Ref<ColonistListView>			   colonistList;
-		ui::Ref<ui::Component>				   bottomLeft;
-		ui::Ref<EntityInfoView>				   infoPanel;
-		ui::Ref<TaskListView>				   taskListPanel;
-		ui::Ref<RegionMinimapPanel>			   minimapPanel;
-		ui::Ref<ResourcesPanel>				   resourcesPanel;
-		ui::Ref<GlobalTaskListView>			   globalTaskList;
-		ui::Ref<ui::ToastStack>				   toastStack;
+		sitka::Ref<sitka::Component>				   root;
+		sitka::Ref<TopBar>						   topBar;
+		sitka::Ref<DebugOverlay>				   debugOverlay;
+		sitka::Ref<ZoomControlPanel>			   zoomControlPanel;
+		sitka::Ref<GameplayBar>				   gameplayBar;
+		sitka::Ref<DrawingKeyGuide>			   keyGuide;
+		sitka::Ref<ConstructionConfigStrip>	   configStrip;
+		sitka::Ref<BuildMenu>					   buildMenu;
+		sitka::Ref<ColonistListView>			   colonistList;
+		sitka::Ref<sitka::Component>				   bottomLeft;
+		sitka::Ref<EntityInfoView>				   infoPanel;
+		sitka::Ref<TaskListView>				   taskListPanel;
+		sitka::Ref<RegionMinimapPanel>			   minimapPanel;
+		sitka::Ref<ResourcesPanel>				   resourcesPanel;
+		sitka::Ref<GlobalTaskListView>			   globalTaskList;
+		sitka::Ref<sitka::ToastStack>				   toastStack;
 		std::unique_ptr<ColonistDetailsDialog> colonistDetailsDialog;
 		std::unique_ptr<CraftingDialog>		   craftingDialog;
 		std::unique_ptr<StorageConfigDialog>   storageConfigDialog;
@@ -189,7 +189,7 @@ namespace world_sim {
 		bool				  taskListExpanded = false;
 		ecs::EntityID		  selectedColonistId{0};
 		float				  worldPixelsPerMeter = 0.0F;
-		Foundation::Vec2	  fittedViewport{0.0F, 0.0F};
+		cedar::Vec2	  fittedViewport{0.0F, 0.0F};
 		std::function<void()> onSelectionCleared;
 	};
 

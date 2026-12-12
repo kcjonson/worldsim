@@ -18,7 +18,7 @@
 #include <ecs/components/ResourceStack.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/World.h>
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 #include <world/camera/WorldCamera.h>
 
 #include <glm/vec2.hpp>
@@ -153,27 +153,27 @@ class PlacementSystem {
 	/// Why the ghost can't go where it stands (rotatable-placed-items 14.2); nothing while it can.
 	[[nodiscard]] std::optional<construction::PlacementRefusal> ghostRefusal() const { return refusal; }
 	[[nodiscard]] const std::string& selectedDefName() const { return placementMode.selectedDefName(); }
-	[[nodiscard]] Foundation::Vec2 ghostPosition() const { return placementMode.ghostPosition(); }
+	[[nodiscard]] cedar::Vec2 ghostPosition() const { return placementMode.ghostPosition(); }
 	[[nodiscard]] uint32_t ghostTurnQuanta() const { return placementMode.ghostTurnQuanta(); }
 
 	// --- Entity Spawning (public for ActionSystem callback) ---
 
 	/// Spawn a placed entity with appropriate components, turned `turnQuanta` (rotatable-placed-items 3).
 	/// Used by the placement workflow, the dev verbs, and spawnCrate
-	ecs::EntityID spawnEntity(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta);
+	ecs::EntityID spawnEntity(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta);
 
 	/// Whether `worldPos` lies inside a construction site: a foundation that is not built yet (a blueprint
 	/// being cleared, awaiting materials, or under construction), or a part of a floor being removed.
 	/// Furniture is never set up there: the structure would be built around it, or the floor taken from
 	/// under it. A built foundation's floor is fine.
-	[[nodiscard]] bool insideConstructionSite(Foundation::Vec2 worldPos) const;
+	[[nodiscard]] bool insideConstructionSite(cedar::Vec2 worldPos) const;
 
 	/// Whether `defName` may be set up at `worldPos` turned `turnQuanta`: not on a construction site
 	/// (insideConstructionSite), and its footprint, taken in by the flush tolerance (construction::takenIn) so it may stand
 	/// flush against an obstacle or a wall, is clear ground out of any ford (NavigationSystem::isAreaBuildableNow).
 	/// The footprint is every footprint the item covers: its collider rings and its flat parts'. False with no nav system.
 	/// The ground rule of refusalAt.
-	[[nodiscard]] bool footprintBuildableNow(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const;
+	[[nodiscard]] bool footprintBuildableNow(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const;
 
 	/// Which of the placement rules a check applies: all of them, as the player's ghost does, or all but the explored
 	/// rule, as the dev verbs do (they put things on meshed ground no one has seen).
@@ -185,7 +185,7 @@ class PlacementSystem {
 	/// (construction::clearanceRefusal); room to use it, and room left for the items beside it (useRefusal). `ignore`
 	/// (the crate being moved) is left out. Nothing when it can. The ghost's and the dev spawn's.
 	[[nodiscard]] std::optional<construction::PlacementRefusal>
-	refusalAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
+	refusalAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
 
 	/// A refusal, and for BlocksAnotherItem the item it would block.
 	struct Refusal {
@@ -195,7 +195,7 @@ class PlacementSystem {
 
 	/// refusalAt with the item a BlocksAnotherItem refusal names.
 	[[nodiscard]] std::optional<Refusal>
-	refusedAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
+	refusedAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
 
 	/// Rules 7 and 8 of rotatable-placed-items 14.2 for an item whose outlines in the world are `held`, at `position` and
 	/// `turnRadians`: NoRoomToUse when no use area of its own has room with its collider and the walls counted,
@@ -288,10 +288,10 @@ class PlacementSystem {
 
 	/// `defName`'s outlines at `worldPos` turned `turnQuanta`: its collider, reserved region, and use areas; empty for a
 	/// def that is not a parts def.
-	[[nodiscard]] ecs::ItemOutlines outlinesAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const;
+	[[nodiscard]] ecs::ItemOutlines outlinesAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const;
 
 	/// `defName`'s footprints at `worldPos` turned `turnQuanta`: outlinesAt's collider rings and flat footprints.
-	[[nodiscard]] std::vector<std::vector<glm::vec2>> footprintAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const;
+	[[nodiscard]] std::vector<std::vector<glm::vec2>> footprintAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta) const;
 
 	/// The placed item index, from the world's PlacedItemSystem; null when it has none.
 	[[nodiscard]] const ecs::PlacedItemIndex* placedItems() const;

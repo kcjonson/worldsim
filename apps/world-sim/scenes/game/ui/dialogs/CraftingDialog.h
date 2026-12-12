@@ -1,6 +1,6 @@
 #pragma once
 
-// CraftingDialog - a crafting station's recipes and queue, a modal ui::Dialog in three columns: the
+// CraftingDialog - a crafting station's recipes and queue, a modal sitka::Dialog in three columns: the
 // recipe list (dimmed where the colony lacks an input), the selected recipe's details with a quantity
 // picker and Add to Queue, and the running job's progress over the queue with a Cancel for each job. It
 // stays open after adding, for batches. The game runs on while it is open, and update() feeds the queue
@@ -11,9 +11,9 @@
 
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
-#include <ui/components/Button.h>
-#include <ui/components/Dialog.h>
-#include <ui/shapes/Text.h>
+#include <sitka/components/Button.h>
+#include <sitka/components/Dialog.h>
+#include <sitka/shapes/Text.h>
 
 #include <functional>
 #include <string>
@@ -39,7 +39,7 @@ namespace world_sim {
 		~CraftingDialog() = default;
 
 		// Opens it from `opener` on a station; already open, it moves to that station.
-		void open(ui::Component& opener, ecs::EntityID stationId, const std::string& stationDefName, int player = 0);
+		void open(sitka::Component& opener, ecs::EntityID stationId, const std::string& stationDefName, int player = 0);
 		void close();
 
 		[[nodiscard]] bool			isOpen() const { return dialog.get() != nullptr; }
@@ -49,7 +49,7 @@ namespace world_sim {
 		void update(ecs::World& world, const assets::RecipeRegistry& registry);
 
 	  private:
-		void build(ui::Dialog& shown);
+		void build(sitka::Dialog& shown);
 		void showRecipes();
 		void showDetails();
 		void showQuantity();
@@ -69,24 +69,24 @@ namespace world_sim {
 		bool				detailsChanged = false; // a selection, shown after the next refresh
 		bool				stationBlocked = false; // its station has nowhere to stand: no new order
 
-		ui::Ref<ui::Dialog>	   dialog;
-		ui::Ref<ui::Component> recipeList;
-		ui::Ref<ui::Text>	   noSelection;
-		ui::Ref<ui::Component> details;
-		ui::Ref<ui::Text>	   recipeName;
-		ui::Ref<ui::Text>	   description;
-		ui::Ref<ui::Component> requiresSection;
-		ui::Ref<ui::Component> materials;
-		ui::Ref<ui::Component> producesSection;
-		ui::Ref<ui::Component> outputs;
-		ui::Ref<ui::Text>	   workTime;
-		ui::Ref<ui::Text>	   quantity;
-		ui::Ref<ui::Button>	   minusTen;
-		ui::Ref<ui::Button>	   minusOne;
-		ui::Ref<ui::Button>	   addButton;
-		ui::Ref<ui::Text>	   blockedNote;
-		ui::Ref<ui::Text>	   emptyQueue;
-		ui::Ref<ui::Component> queueList;
+		sitka::Ref<sitka::Dialog>	   dialog;
+		sitka::Ref<sitka::Component> recipeList;
+		sitka::Ref<sitka::Text>	   noSelection;
+		sitka::Ref<sitka::Component> details;
+		sitka::Ref<sitka::Text>	   recipeName;
+		sitka::Ref<sitka::Text>	   description;
+		sitka::Ref<sitka::Component> requiresSection;
+		sitka::Ref<sitka::Component> materials;
+		sitka::Ref<sitka::Component> producesSection;
+		sitka::Ref<sitka::Component> outputs;
+		sitka::Ref<sitka::Text>	   workTime;
+		sitka::Ref<sitka::Text>	   quantity;
+		sitka::Ref<sitka::Button>	   minusTen;
+		sitka::Ref<sitka::Button>	   minusOne;
+		sitka::Ref<sitka::Button>	   addButton;
+		sitka::Ref<sitka::Text>	   blockedNote;
+		sitka::Ref<sitka::Text>	   emptyQueue;
+		sitka::Ref<sitka::Component> queueList;
 	};
 
 } // namespace world_sim

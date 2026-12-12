@@ -11,7 +11,7 @@
 
 #include <assets/ConstructionRegistry.h>
 
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 
 #include <cstdint>
 #include <optional>
@@ -21,16 +21,16 @@ namespace construction {
 
 	/// A straight edge an item may slide flush against, with the unit normal pointing out of what it bounds.
 	struct FlushFace {
-		::Foundation::Vec2 start{0.0F, 0.0F};
-		::Foundation::Vec2 end{0.0F, 0.0F};
-		::Foundation::Vec2 outwardNormal{0.0F, 0.0F};
+		::cedar::Vec2 start{0.0F, 0.0F};
+		::cedar::Vec2 end{0.0F, 0.0F};
+		::cedar::Vec2 outwardNormal{0.0F, 0.0F};
 	};
 
 	/// The direction, in quanta, of the wall face or foundation edge (blueprint or built) nearest `pivot` within
 	/// itemAlignRangeMeters: the edge's run from its first point to its second, degrees clockwise from +X. Nothing
 	/// when none is in range.
 	[[nodiscard]] std::optional<uint32_t>
-	itemAlignmentQuanta(const ConstructionWorld& world, ::Foundation::Vec2 pivot, const assets::SnappingConfig& snapping);
+	itemAlignmentQuanta(const ConstructionWorld& world, ::cedar::Vec2 pivot, const assets::SnappingConfig& snapping);
 
 	/// A raw turn snapped: to the alignment direction or one of its quarter turns when within the angle catch
 	/// window of one, else to the nearest multiple of the angle step. Under `freeform` it is the raw turn, rounded
@@ -49,21 +49,21 @@ namespace construction {
 	);
 
 	/// The raw turn, in degrees, whose front points from `pivot` toward `pointer`: atan2(-dx, dy).
-	[[nodiscard]] double turnDegreesToward(::Foundation::Vec2 pivot, ::Foundation::Vec2 pointer);
+	[[nodiscard]] double turnDegreesToward(::cedar::Vec2 pivot, ::cedar::Vec2 pointer);
 
 	/// Both faces of every wall segment, blueprint or built, whose centreline passes within `rangeMeters` of
 	/// `point`, each at its half thickness off the centreline, facing away from it.
-	[[nodiscard]] std::vector<FlushFace> wallFaces(const ConstructionWorld& world, ::Foundation::Vec2 point, float rangeMeters);
+	[[nodiscard]] std::vector<FlushFace> wallFaces(const ConstructionWorld& world, ::cedar::Vec2 point, float rangeMeters);
 
 	/// The edges of a ring (either winding) as faces facing out of it.
-	void appendRingFaces(const std::vector<::Foundation::Vec2>& ring, std::vector<FlushFace>& faces);
+	void appendRingFaces(const std::vector<::cedar::Vec2>& ring, std::vector<FlushFace>& faces);
 
 	/// The flush slide: the move along a face's normal that puts the end of an edge of `reservedRings` (the item's
 	/// reserved region in the world, either winding) furthest toward the face's inside on that face, for an edge
 	/// parallel to the face within guideDirectionToleranceDegrees, facing it, overlapping it along its run, and with
 	/// that end within edgeSnapRadiusMeters of it. The smallest such move wins; zero when no edge qualifies.
-	[[nodiscard]] ::Foundation::Vec2 flushSlide(
-		const std::vector<std::vector<::Foundation::Vec2>>& reservedRings,
+	[[nodiscard]] ::cedar::Vec2 flushSlide(
+		const std::vector<std::vector<::cedar::Vec2>>& reservedRings,
 		const std::vector<FlushFace>&						faces,
 		const assets::SnappingConfig&						snapping
 	);

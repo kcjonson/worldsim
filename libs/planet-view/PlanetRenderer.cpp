@@ -4,9 +4,9 @@
 #include "PlanetColorizer.h"
 #include "PlanetMesh.h"
 
-#include <backend/gl/ShaderLoader.h>
-#include <primitives/Primitives.h>
-#include <utils/Log.h>
+#include <cedar/backend/gl/ShaderLoader.h>
+#include <cedar/primitives/Primitives.h>
+#include <cedar/utils/Log.h>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -32,13 +32,13 @@ bool PlanetRenderer::init(const char* shaderDir, int widthPx, int heightPx) {
     std::string bVert = dir + "blit.vert";
     std::string bFrag = dir + "blit.frag";
 
-    planetShader = Renderer::ShaderLoader::loadShaderProgram(pVert.c_str(), pFrag.c_str());
+    planetShader = cedar::ShaderLoader::loadShaderProgram(pVert.c_str(), pFrag.c_str());
     if (!planetShader) {
         LOG_ERROR(Renderer, "PlanetRenderer: failed to load planet shaders from %s", dir.c_str());
         return false;
     }
 
-    blitShader = Renderer::ShaderLoader::loadShaderProgram(bVert.c_str(), bFrag.c_str());
+    blitShader = cedar::ShaderLoader::loadShaderProgram(bVert.c_str(), bFrag.c_str());
     if (!blitShader) {
         LOG_ERROR(Renderer, "PlanetRenderer: failed to load blit shaders from %s", dir.c_str());
         return false;
@@ -123,7 +123,7 @@ void PlanetRenderer::render(const PlanetMesh& mesh, const PlanetColorizer& color
     resize(area.width, area.height);
     drawPlanet(mesh, colorizer, subdivision, camera);
     // Depth test and culling back off, as the renderer and the composite both draw.
-    Renderer::Primitives::invalidateState();
+    cedar::Primitives::invalidateState();
     composite(area, alpha);
 }
 

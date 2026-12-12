@@ -4,8 +4,8 @@
 #include <construction/OpeningGeometry.h>
 #include <construction/WallShape.h>
 #include <offset/WallOffset.h>
-#include <utils/Log.h>
-#include <vector/Tessellator.h>
+#include <cedar/utils/Log.h>
+#include <cedar/vector/Tessellator.h>
 
 #include <algorithm>
 #include <set>
@@ -22,12 +22,12 @@ namespace world_sim {
 		using assets::StyleColor;
 		namespace ec = construction;
 
-		Foundation::Color toColor(StyleColor c) {
+		cedar::Color toColor(StyleColor c) {
 			return {c.r, c.g, c.b, c.a};
 		}
 
 		// Material palette color (front entry) with a config fallback.
-		Foundation::Color materialColor(const std::string& name, StyleColor fallback) {
+		cedar::Color materialColor(const std::string& name, StyleColor fallback) {
 			const auto* m = ConstructionRegistry::Get().getMaterial(name);
 			if (m != nullptr && !m->pattern.palette.empty()) {
 				const auto& c = m->pattern.palette.front();
@@ -36,12 +36,12 @@ namespace world_sim {
 			return toColor(fallback);
 		}
 
-		Foundation::Vec2 toWorld(geometry::Vec2i64 mm) {
+		cedar::Vec2 toWorld(geometry::Vec2i64 mm) {
 			const auto w = geometry::dequantize(mm);
 			return {w.x, w.y};
 		}
 
-		Foundation::Rect boundsOf(std::span<const Foundation::Vec2> pts) {
+		cedar::Rect boundsOf(std::span<const cedar::Vec2> pts) {
 			if (pts.empty()) {
 				return {0.0F, 0.0F, 0.0F, 0.0F};
 			}
@@ -58,8 +58,8 @@ namespace world_sim {
 			return {minX, minY, maxX - minX, maxY - minY};
 		}
 
-		std::vector<Foundation::Vec2> dequantizeRing(const geometry::Ring& ring) {
-			std::vector<Foundation::Vec2> out;
+		std::vector<cedar::Vec2> dequantizeRing(const geometry::Ring& ring) {
+			std::vector<cedar::Vec2> out;
 			out.reserve(ring.size());
 			for (const auto& v : ring) {
 				out.push_back(toWorld(v));
@@ -91,8 +91,8 @@ namespace world_sim {
 		const auto& style = ConstructionRegistry::Get().rendering();
 
 		// --- Foundations: dequantized ring + tessellated fill ----------------
-		renderer::Tessellator	  tessellator;
-		renderer::TessellatedMesh mesh;
+		cedar::Tessellator	  tessellator;
+		cedar::TessellatedMesh mesh;
 		for (const auto& f : world.foundations()) {
 			if (f.ring.size() < 3) {
 				continue;
@@ -103,7 +103,7 @@ namespace world_sim {
 			// triangles stay valid once the vertices are projected each frame. A ring
 			// the tessellator refuses (past its 16-bit index range) is skipped, not
 			// drawn wrong.
-			if (!tessellator.Tessellate(renderer::VectorPath{g.ring, true}, mesh) || mesh.indices.size() < 3) {
+			if (!tessellator.Tessellate(cedar::VectorPath{g.ring, true}, mesh) || mesh.indices.size() < 3) {
 				LOG_WARNING(Game, "Foundation #%llu (%zu vertices) failed to tessellate, not rendered", static_cast<unsigned long long>(f.id), f.ring.size());
 				continue;
 			}
@@ -118,7 +118,7 @@ namespace world_sim {
 		for (const auto& removal : world.removals()) {
 			RemovalGeom part;
 			part.ring = dequantizeRing(removal.piece);
-			if (!tessellator.Tessellate(renderer::VectorPath{part.ring, true}, mesh) || mesh.indices.size() < 3) {
+			if (!tessellator.Tessellate(cedar::VectorPath{part.ring, true}, mesh) || mesh.indices.size() < 3) {
 				LOG_WARNING(Game, "Removal #%llu failed to tessellate, not rendered", static_cast<unsigned long long>(removal.id));
 				continue;
 			}
@@ -194,7 +194,7 @@ namespace world_sim {
 					rings[owner].push_back(shape.bands.junctions[junction]);
 				}
 			}
-			std::vector<std::vector<std::array<Foundation::Vec2, 2>>> outlineOf(shape.segments.size());
+			std::vector<std::vector<std::array<cedar::Vec2, 2>>> outlineOf(shape.segments.size());
 			for (const std::vector<geometry::RegionEdge>& loop : outlines.regions[0]) {
 				for (const geometry::RegionEdge& edge : loop) {
 					outlineOf[edge.index].push_back({toWorld(edge.from), toWorld(edge.to)});
@@ -211,7 +211,7 @@ namespace world_sim {
 				wall.entity = segment != nullptr ? segment->entity : ecs::kInvalidEntity;
 				// Its rings tile without overlap, so each is tessellated alone and appended.
 				for (const geometry::Ring& ring : rings[member]) {
-					if (!tessellator.Tessellate(renderer::VectorPath{dequantizeRing(ring), true}, mesh) || mesh.indices.size() < 3) {
+					if (!tessellator.Tessellate(cedar::VectorPath{dequantizeRing(ring), true}, mesh) || mesh.indices.size() < 3) {
 						continue;
 					}
 					const auto base = static_cast<std::uint16_t>(wall.fillVertices.size());
@@ -221,7 +221,7 @@ namespace world_sim {
 					}
 				}
 				wall.outline = std::move(outlineOf[member]);
-				std::vector<Foundation::Vec2> points = wall.fillVertices;
+				std::vector<cedar::Vec2> points = wall.fillVertices;
 				for (const auto& edge : wall.outline) {
 					points.insert(points.end(), edge.begin(), edge.end());
 				}

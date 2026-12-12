@@ -3,7 +3,7 @@
 #include <cmath>
 
 // Double-precision 2D point or vector for geometry built before quantization,
-// such as river centerlines in world meters. Foundation::Vec2 is float, whose
+// such as river centerlines in world meters. cedar::Vec2 is float, whose
 // spacing is already 3 cm a few hundred kilometers from the origin, too coarse
 // to quantize to the millimeter. Committed geometry is still Vec2i64.
 

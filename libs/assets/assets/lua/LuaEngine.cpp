@@ -3,10 +3,10 @@
 
 #include "assets/lua/LuaEngine.h"
 
-#include <graphics/Color.h>
-#include <math/Types.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/math/Types.h>
 #include <random/HashNoise.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #define SOL_ALL_SAFETIES_ON 1
 #include <sol/sol.hpp>
@@ -156,7 +156,7 @@ namespace assets {
 	}
 
 	void LuaEngine::registerBindings() {
-		using namespace Foundation;
+		using namespace cedar;
 
 		// Register Vec2 type
 		// NOTE: Using sol::property with lambdas instead of direct member pointers

@@ -3,7 +3,7 @@
 
 #include "world/rendering/LevelBuilder.h"
 
-#include <vector/Types.h>
+#include <cedar/vector/Types.h>
 
 #include <gtest/gtest.h>
 
@@ -28,7 +28,7 @@ namespace {
 			size_t operator()(const Key& key) const { return std::hash<uint64_t>{}((static_cast<uint64_t>(key.templateId) << 8U) | key.level); }
 		};
 	};
-	using Builder = LevelBuilder<Key, renderer::TessellatedMesh>;
+	using Builder = LevelBuilder<Key, cedar::TessellatedMesh>;
 
 	// Polls until the builder has nothing pending, collecting what it finished; false on timeout.
 	bool drain(Builder& builder, std::vector<Builder::Finished>& out) {
@@ -48,8 +48,8 @@ namespace {
 		return false;
 	}
 
-	renderer::TessellatedMesh meshOf(const Key& key) {
-		renderer::TessellatedMesh mesh;
+	cedar::TessellatedMesh meshOf(const Key& key) {
+		cedar::TessellatedMesh mesh;
 		mesh.vertices.emplace_back(static_cast<float>(key.templateId), static_cast<float>(key.level));
 		return mesh;
 	}
@@ -59,7 +59,7 @@ namespace {
 TEST(LevelBuilderTest, BuildsEachWantedKeyOnce) {
 	std::mutex								mutex;
 	std::multiset<std::pair<uint32_t, int>> builds;
-	Builder									builder([&](const Key& key) -> std::optional<renderer::TessellatedMesh> {
+	Builder									builder([&](const Key& key) -> std::optional<cedar::TessellatedMesh> {
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			builds.insert({key.templateId, key.level});
@@ -101,7 +101,7 @@ TEST(LevelBuilderTest, AResultIsHandedBackWithoutWaitingForASlowerOne) {
 	}
 	std::promise<void>		 releaseSlow;
 	std::shared_future<void> release = releaseSlow.get_future().share();
-	Builder					 builder([&](const Key& key) -> std::optional<renderer::TessellatedMesh> {
+	Builder					 builder([&](const Key& key) -> std::optional<cedar::TessellatedMesh> {
 		 if (key.templateId == 1) {
 			 release.wait();
 		 }
@@ -132,7 +132,7 @@ TEST(LevelBuilderTest, DropsARequestNoFrameWantsBeforeItStarts) {
 	std::promise<void>		 releaseFirst;
 	std::shared_future<void> release = releaseFirst.get_future().share();
 	std::atomic<int>		 builtSecond{0};
-	Builder					 builder([&](const Key& key) -> std::optional<renderer::TessellatedMesh> {
+	Builder					 builder([&](const Key& key) -> std::optional<cedar::TessellatedMesh> {
 		 if (key.templateId == 1) {
 			 firstStarted.set_value();
 			 release.wait();

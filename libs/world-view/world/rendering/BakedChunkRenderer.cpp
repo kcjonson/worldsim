@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 
 namespace worldview {
 
@@ -40,7 +40,7 @@ namespace worldview {
 	}
 
 	assets::TemplateLookup BakedChunkRenderer::templateLookup() {
-		return [this](const assets::PlacedEntity& entity) -> const renderer::TessellatedMesh* {
+		return [this](const assets::PlacedEntity& entity) -> const cedar::TessellatedMesh* {
 			if (assets::isGroundcoverDef(entity.defName)) {
 				return nullptr; // groundcover renders via the instanced path, not baking
 			}
@@ -98,10 +98,10 @@ namespace worldview {
 		}
 		gpuMesh.indexCount = static_cast<uint32_t>(cpuMesh.indices.size());
 
-		gpuMesh.vao = Renderer::GLVertexArray::create();
+		gpuMesh.vao = cedar::GLVertexArray::create();
 		gpuMesh.vao.bind();
 
-		gpuMesh.vertexVBO = Renderer::GLBuffer(
+		gpuMesh.vertexVBO = cedar::GLBuffer(
 			GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(cpuMesh.vertices.size() * sizeof(assets::BakedVertex)), cpuMesh.vertices.data(),
 			GL_STATIC_DRAW
 		);
@@ -111,12 +111,12 @@ namespace worldview {
 		glEnableVertexAttribArray(2);
 		glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(assets::BakedVertex), reinterpret_cast<void*>(offsetof(assets::BakedVertex, color)));
 
-		gpuMesh.indexIBO = Renderer::GLBuffer(
+		gpuMesh.indexIBO = cedar::GLBuffer(
 			GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(cpuMesh.indices.size() * sizeof(uint32_t)), cpuMesh.indices.data(),
 			GL_STATIC_DRAW
 		);
 
-		Renderer::GLVertexArray::unbind();
+		cedar::GLVertexArray::unbind();
 
 		bytesUploaded += cpuMesh.vertices.size() * sizeof(assets::BakedVertex) + cpuMesh.indices.size() * sizeof(uint32_t);
 
@@ -190,10 +190,10 @@ namespace worldview {
 
 	void BakedChunkRenderer::renderBakedChunks(const assets::RenderContext& ctx, RenderStats& stats) {
 		// Flush any pending batched geometry before drawing baked entities
-		Renderer::Primitives::flush();
+		cedar::Primitives::flush();
 
 		// The baked pass projects from the Primitives viewport
-		Renderer::Primitives::setViewport(ctx.viewportWidth, ctx.viewportHeight);
+		cedar::Primitives::setViewport(ctx.viewportWidth, ctx.viewportHeight);
 
 		// Calculate visible world bounds for sub-chunk culling
 		float zoom = ctx.camera.zoom();
@@ -203,7 +203,7 @@ namespace worldview {
 		const float			  reachMargin = assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters());
 
 		// The base shader in baked world-space mode, blending on; the VAO draws below are ours
-		Renderer::Primitives::beginBakedPass({.position = {camX, camY}, .zoom = zoom, .pixelsPerMeter = ctx.pixelsPerMeter});
+		cedar::Primitives::beginBakedPass({.position = {camX, camY}, .zoom = zoom, .pixelsPerMeter = ctx.pixelsPerMeter});
 
 		// Far-zoom impostor handoff: pixels of on-screen height per meter of
 		// entity height; short flora fades out below kImpostorCutoffPx because
@@ -245,7 +245,7 @@ namespace worldview {
 					continue;
 				}
 				if (alpha != currentAlpha) {
-					Renderer::Primitives::setBakedAlpha(alpha);
+					cedar::Primitives::setBakedAlpha(alpha);
 					currentAlpha = alpha;
 				}
 
@@ -259,7 +259,7 @@ namespace worldview {
 
 		// Alpha back to 1 for the dynamic instanced path (same shader branch), VAO
 		// unbound, blending off: the state every batch draw leaves behind
-		Renderer::Primitives::endBakedPass();
+		cedar::Primitives::endBakedPass();
 	}
 
 	void BakedChunkRenderer::evictLRU(const std::unordered_set<world::ChunkCoordinate>& processedChunks) {

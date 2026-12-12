@@ -7,7 +7,7 @@
 
 #include "scenes/shared/SalalUi.h"
 
-#include <ui/shapes/Text.h>
+#include <sitka/shapes/Text.h>
 
 #include <cstdint>
 #include <string>
@@ -22,13 +22,13 @@ namespace world_sim {
 		Available
 	};
 
-	class StatusTextLine : public ui::Text {
+	class StatusTextLine : public sitka::Text {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
 			std::string		   text;
 			LineStatus		   status = LineStatus::Available;
-			ui::DimensionToken fontSize = tokens::fontSize::fsXs;
+			sitka::DimensionToken fontSize = tokens::fontSize::fsXs;
 			bool			   wrap = false;
 		};
 
@@ -47,8 +47,8 @@ namespace world_sim {
 		void tint();
 
 		LineStatus		   status;
-		ui::DimensionToken fontSize;
-		ui::Style		   given;
+		sitka::DimensionToken fontSize;
+		sitka::Style		   given;
 	};
 
 } // namespace world_sim

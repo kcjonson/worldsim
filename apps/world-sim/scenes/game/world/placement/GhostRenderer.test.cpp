@@ -6,12 +6,12 @@
 #include "GhostRenderer.h"
 
 #include "BaseShader.h"
-#include "backend/NullBackend.h"
-#include "primitives/Primitives.h"
+#include <cedar/backend/NullBackend.h>
+#include <cedar/primitives/Primitives.h>
 
 #include <assets/PartsAsset.test.h>
 #include <assets/TurnQuanta.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 #include <world/camera/WorldCamera.h>
 #include <world/rendering/InstancedEntityRenderer.h>
 
@@ -30,13 +30,13 @@ namespace {
 	  protected:
 		void SetUp() override {
 			PartsTest::SetUp();
-			Renderer::Primitives::init(std::make_unique<Renderer::backend::NullBackend>(), base_shader::source());
-			Renderer::Primitives::setViewport(800, 600);
+			cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
+			cedar::Primitives::setViewport(800, 600);
 		}
 
 		void TearDown() override {
-			foundation::Logger::setSink(nullptr, nullptr);
-			Renderer::Primitives::shutdown();
+			cedar::Logger::setSink(nullptr, nullptr);
+			cedar::Primitives::shutdown();
 			PartsTest::TearDown();
 		}
 	};
@@ -50,8 +50,8 @@ TEST_F(GhostRendererTest, ARefusedViewIsBuiltAndLoggedOnceWhileTheGhostStaysAtIt
 		std::atomic<int> count{0};
 	};
 	Lines lines;
-	foundation::Logger::setSink(
-		[](void* context, const foundation::LogRecord& record) {
+	cedar::Logger::setSink(
+		[](void* context, const cedar::LogRecord& record) {
 			if (std::string_view(record.message).find("Overflowing: view at 135 degrees") != std::string_view::npos) {
 				++static_cast<Lines*>(context)->count;
 			}
@@ -71,12 +71,12 @@ TEST_F(GhostRendererTest, ARefusedViewIsBuiltAndLoggedOnceWhileTheGhostStaysAtIt
 
 	// Dragged back and forth through refused turns, letting each view go a frame later: each turn logs once.
 	lines.count = 0;
-	const auto counting = [](void* context, const foundation::LogRecord& record) {
+	const auto counting = [](void* context, const cedar::LogRecord& record) {
 		if (std::string_view(record.message).find("Overflowing: view at") != std::string_view::npos) {
 			++static_cast<Lines*>(context)->count;
 		}
 	};
-	foundation::Logger::setSink(counting, &lines);
+	cedar::Logger::setSink(counting, &lines);
 	for (int sweep = 0; sweep < 2; ++sweep) {
 		for (const double degrees : {120.0, 125.0, 130.0, 135.0}) {
 			ghost.beginFrame();
@@ -86,5 +86,5 @@ TEST_F(GhostRendererTest, ARefusedViewIsBuiltAndLoggedOnceWhileTheGhostStaysAtIt
 	}
 	EXPECT_EQ(lines.count.load(), 3) << "120, 125, and 130 once each; 135 was logged before";
 	views.reset(); // its meshes go while the backend is there
-	foundation::Logger::setSink(nullptr, nullptr);
+	cedar::Logger::setSink(nullptr, nullptr);
 }

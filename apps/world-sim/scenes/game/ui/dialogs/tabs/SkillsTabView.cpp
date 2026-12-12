@@ -4,9 +4,9 @@
 namespace world_sim {
 
 	void SkillsTabView::onMount() {
-		ui::Layout column = getLayout();
-		column.display = ui::Display::Flex;
-		column.flexDirection = ui::FlexDirection::Column;
+		sitka::Layout column = getLayout();
+		column.display = sitka::Display::Flex;
+		column.flexDirection = sitka::FlexDirection::Column;
 		setLayout(column);
 		addChild<tabs::EmptyState>(
 			{.title = "Skill tracking not yet simulated", .subtitle = "Proficiencies arrive with the skills update."}

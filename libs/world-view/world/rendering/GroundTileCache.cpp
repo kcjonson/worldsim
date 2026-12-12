@@ -2,12 +2,12 @@
 
 #include "world/rendering/Bc3.h"
 
-#include "SalalVersion.h"
+#include "EngineVersion.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/lua/LuaEngine.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 #include <utils/WorldHash.h>
 
 #include <algorithm>
@@ -207,7 +207,7 @@ namespace worldview {
 
 		mix(kFormatVersion);
 		mix(GroundTileBaker::kVersion);
-		mixText(kSalalVersion);
+		mixText(kEngineVersion);
 		mixText(def.defName);
 		mixText(def.ground.seedGroup);
 		mix(def.variantCount);
