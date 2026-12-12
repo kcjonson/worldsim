@@ -881,8 +881,8 @@ namespace {
 	// The cull box's reach (section 9): no vertex of a view lies further from its footprint's box than the reach, and
 	// up the screen the lift as well. With the shipped strokes, both held at a pixel, and with a top stroke far wider
 	// than the outline, which the reach follows: the top stroke runs round the cap, and a box's cap is the footprint.
-	// And at densities from 2 to 160 px a metre, on a room with a Light wall run into its corner at 37 degrees: at the
-	// low ones a stroke held at a pixel is wider than the walls and than every edge of the join.
+	// And at every level of `walls detailLevels`, on a room with a Light wall run into its corner at 37 degrees: far out
+	// a stroke held at a pixel is wider than the walls and than every edge of the join.
 	TEST_F(WallViewTest, StrokeReachHoldsEveryVertex) {
 		wall({0, 0}, {3000, 1500});
 		wall({3000, 1500}, {3400, 4000}, "Light");
@@ -936,7 +936,7 @@ namespace {
 			wall(corners[corner], corners[(corner + 1) % 4]);
 		}
 		wall({15000, 5000}, {17000, 3500}, "Light");
-		for (const float density : {2.0F, 4.0F, 8.0F, 16.0F, 24.0F, 48.0F, 96.0F, 160.0F}) {
+		for (const float density : config.walls.detailLevels) {
 			pixelsPerMeter = density;
 			const worldview::WallView wallView = view();
 			ASSERT_TRUE(wallView.error.empty()) << wallView.error;
