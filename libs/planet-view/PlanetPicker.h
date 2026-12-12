@@ -71,10 +71,10 @@ inline bool projectToScreen(const glm::vec3& unitPos, const OrbitCamera& cam,
 }
 
 // Convert a LatLon to a unit-sphere position.
-inline glm::vec3 latLonToUnitSphere(worldgen::LatLon site) {
+inline glm::vec3 latLonToUnitSphere(worldgen::LatLon position) {
     constexpr float kDeg2Rad = 0.01745329F;
-    float lat = static_cast<float>(site.latDeg) * kDeg2Rad;
-    float lon = static_cast<float>(site.lonDeg) * kDeg2Rad;
+    float lat = static_cast<float>(position.latDeg) * kDeg2Rad;
+    float lon = static_cast<float>(position.lonDeg) * kDeg2Rad;
     float cosLat = std::cos(lat);
     return { cosLat * std::cos(lon), cosLat * std::sin(lon), std::sin(lat) };
 }

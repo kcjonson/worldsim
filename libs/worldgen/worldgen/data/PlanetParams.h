@@ -1,5 +1,7 @@
 #pragma once
 
+#include "worldgen/data/PhysicalConstants.h"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -36,7 +38,7 @@ struct PlanetParams {
     // --- Star ---
     double starMass{1.0};          // solar masses
     double starRadius{1.0};        // solar radii
-    double starTemperature{5778.0};// Kelvin
+    double starTemperature{kSunTemperatureKelvin}; // Kelvin
     double starAge{4.6e9};         // years
 
     // --- Planet ---
@@ -71,7 +73,7 @@ struct PlanetParams {
 // come from the orbit model (docs/technical/planet-orbit-and-rotation.md).
 struct DerivedPlanetValues {
     double planetRadiusMeters{};     // planetRadius * kEarthRadiusMeters
-    double gravity{};                // m/s^2, g = (M/R^2) * 9.81
+    double gravity{};                // m/s^2, g = (M/R^2) * kEarthSurfaceGravity
     double solarConstant{};          // W/m^2 at the semi-major axis
     double equilibriumTemperatureK{};// assuming albedo = 0.3
     double lapseRateCPerKm{6.5};     // standard lapse rate (constant)

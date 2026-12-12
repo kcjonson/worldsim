@@ -8,6 +8,8 @@
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <optional>
+#include <string>
 #include <system_error>
 #include <type_traits>
 #include <vector>
@@ -246,12 +248,14 @@ std::shared_ptr<const GeneratedWorld> loadPlanet(const std::filesystem::path& pa
 		LOG_ERROR(World, "loadPlanet: %s truncated in header", path.string().c_str());
 		return nullptr;
 	}
-	const uint32_t n = p.gridSubdivision;
-	if (n < kMinGridSubdivision || n > kMaxGridSubdivision) {
-		LOG_ERROR(World, "loadPlanet: %s has invalid gridSubdivision %u",
-			path.string().c_str(), n);
+	// The same check generation makes, so a file can never hold a planet the
+	// creator couldn't have made (a NaN tilt, a gridSubdivision over the cap).
+	if (const std::optional<std::string> problem = p.validate()) {
+		LOG_ERROR(World, "loadPlanet: %s has invalid parameters: %s",
+			path.string().c_str(), problem->c_str());
 		return nullptr;
 	}
+	const uint32_t n = p.gridSubdivision;
 
 	r.scalar(world->seaLevelMeters);
 	r.scalar(world->orbitalAlignment.seasonAngleAtPerihelionDegrees);

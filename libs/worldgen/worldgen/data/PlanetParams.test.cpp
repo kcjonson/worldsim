@@ -7,6 +7,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 namespace worldgen {
@@ -65,7 +66,7 @@ TEST(PlanetParams, ValidateAxialTiltRange) {
         params.axialTilt = tilt;
         EXPECT_EQ(params.validate(), std::nullopt) << "tilt " << tilt;
     }
-    for (double tilt : {-1.0, 180.1}) {
+    for (double tilt : {-1.0, 180.1, std::numeric_limits<double>::quiet_NaN()}) {
         params.axialTilt = tilt;
         EXPECT_NE(params.validate(), std::nullopt) << "tilt " << tilt;
     }

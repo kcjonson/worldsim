@@ -1014,12 +1014,12 @@ namespace {
 		}
 
 		// A land-tile click moves the crosshair at once; its landing resolves on the survey's worker.
-		void trySelectSite(worldgen::LatLon pick) {
+		void trySelectSite(worldgen::LatLon picked) {
 			auto result = model.getResult();
 			if (!result || !result->grid)
 				return;
 
-			const worldgen::TileId tile = result->grid->fromLatLon(pick.latDeg, pick.lonDeg);
+			const worldgen::TileId tile = result->grid->fromLatLon(picked.latDeg, picked.lonDeg);
 
 			// Pick errors (clicking water) surface as a short hint at the bottom;
 			// selecting a valid tile clears it.
@@ -1028,11 +1028,11 @@ namespace {
 				return;
 			}
 
-			selectedPick = pick;
+			selectedPick = picked;
 			pickMade = true;
 			selectedLanding.reset();
 			selectedSuggestion.reset();
-			survey.resolve(pick);
+			survey.resolve(picked);
 			setPickHint(false);
 			refreshDetails();
 			refreshFooter();

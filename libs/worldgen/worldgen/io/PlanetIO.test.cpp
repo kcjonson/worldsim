@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <memory>
 
 namespace worldgen {
@@ -248,6 +249,29 @@ TEST_F(PlanetIOTest, UnsupportedVersionReturnsNull) {
 	ASSERT_TRUE(savePlanet(world, filePath));
 	flipByteAt(filePath, 4); // corrupts the low byte of the uint32 format version
 	EXPECT_EQ(loadPlanet(filePath), nullptr);
+}
+
+// A current-version file whose params fail validate() is rejected: here the
+// axialTilt (the float64 at offset 64, after magic, version, six doubles and
+// rotationRate) is overwritten with 200 and with NaN.
+TEST_F(PlanetIOTest, InvalidParamsReturnNull) {
+	GeneratedWorld world = makeTestWorld();
+	constexpr std::streamoff kAxialTiltOffset = 4 + 4 + 6 * 8 + 8;
+	for (double tilt : {200.0, std::numeric_limits<double>::quiet_NaN()}) {
+		ASSERT_TRUE(savePlanet(world, filePath));
+		std::fstream file(filePath, std::ios::binary | std::ios::in | std::ios::out);
+		ASSERT_TRUE(file.is_open());
+		file.seekg(kAxialTiltOffset);
+		double stored = 0.0;
+		file.read(reinterpret_cast<char*>(&stored), sizeof(stored));
+		ASSERT_EQ(stored, world.params.axialTilt) << "axialTilt is not at the expected offset";
+		file.seekp(kAxialTiltOffset);
+		file.write(reinterpret_cast<const char*>(&tilt), sizeof(tilt));
+		ASSERT_TRUE(file.good());
+		file.close();
+
+		EXPECT_EQ(loadPlanet(filePath), nullptr) << "tilt " << tilt;
+	}
 }
 
 // Every older version is rejected, with no migration: callers rely on the
