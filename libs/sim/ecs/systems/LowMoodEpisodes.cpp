@@ -120,8 +120,12 @@ namespace ecs {
 			return std::ranges::all_of(chain.steps, [](const assets::ChainStep& step) { return std::holds_alternative<assets::ThinkStep>(step.step); });
 		}
 
-		/// What a thought about a drawn target is about: the entity it is, else its kind of thing, else nothing.
+		/// What a thought about a drawn target is about: the goods drawn from a storage container ("Ate the last Berry"),
+		/// else the entity it is, else its kind of thing, else nothing.
 		[[nodiscard]] ThoughtSubject subjectOf(const ChainTarget& target) {
+			if (target.kind == ChainTarget::Kind::StorageContainer && target.item != 0) {
+				return ThoughtSubject::aboutKind(target.item);
+			}
 			if (target.entity != kInvalidEntity) {
 				return ThoughtSubject::aboutEntity(target.entity);
 			}

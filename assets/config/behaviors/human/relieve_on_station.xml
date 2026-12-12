@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/relieve_on_station: Relieve self on a station or doorway, its station half. See
+     /docs/design/game-systems/colonists/mood.md (Spite). He walks to a station within 5 m and relieves himself at its
+     foot; the bio pile stays there, and walks and the station's use go on around it. -->
+<behavior id="relieve_on_station" label="Fouling the {target}">
+  <!-- Ramp 40 / 30, base 3, cooldown 1 day. -->
+  <lowMood rampStart="40" rampFull="30" base="3" cooldownHours="24" announce="fouled_a_station" tendency="Leaves messes at work" toast="warn" card="Fouling a station">
+    <!-- A station within 5 m. -->
+    <target query="station_to_foul"/>
+    <!-- Something to relieve, or the act would leave a pile from nothing. -->
+    <requires when="need(bladder) &lt; 80 or need(digestion) &lt; 80"/>
+    <!-- Just had a craft interrupted x2: craft events answer it. -->
+    <weight when="recent_event(self, craft_interrupted, 2)" multiply="2"/>
+    <!-- Unobserved x2. -->
+    <weight when="not observed" multiply="2"/>
+    <effect chain="foul_station"/>
+    <!-- Ends when done. -->
+    <ends after="task"/>
+    <relief amount="small" thought="petty_revenge"/>
+  </lowMood>
+
+  <chain id="foul_station">
+    <go to="target"/>
+    <do action="human/relieve_both"/>
+  </chain>
+
+  <!-- Doors join the stations once a door is something a query can find. -->
+  <query id="station_to_foul" pick="weighted">
+    <from kind="station"/>
+    <exclude fact="distance" above="5"/>
+    <weigh fact="distance" by="-0.2"/>
+  </query>
+</behavior>

@@ -44,6 +44,7 @@ namespace ecs::testing {
   <thought id="sniped_at" label="Sniped at by {subject}" importance="normal"><feeling is="annoyed" mood="-4" hours="12"/></thought>
   <thought id="argued_at" label="Argued at by {subject}" importance="normal"><feeling is="annoyed" mood="-6" hours="24"/></thought>
   <thought id="gloomy_company" label="Sat near a raincloud" importance="normal"><feeling is="miserable" mood="-2" hours="6"/></thought>
+  <thought id="saw_the_stores_trashed" label="Watched {subject} trash the stores" importance="normal"><feeling is="annoyed" mood="-4" hours="12"/></thought>
 )";
 
 	class TestThoughtTypes {

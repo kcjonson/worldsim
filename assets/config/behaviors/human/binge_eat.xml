@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/binge_eat: Binge eat. See /docs/design/game-systems/colonists/mood.md (Consumption). He walks to food within
+     15 m, takes what fills him, and eats it there until he is full. -->
+<behavior id="binge_eat" label="Stress eating">
+  <!-- Ramp 40 / 30, base 5, cooldown 12 h. -->
+  <lowMood rampStart="40" rampFull="30" base="5" cooldownHours="12" announce="stress_ate" tendency="Stress eats" toast="warn" card="Stress eating">
+    <!-- Food within 15 m. -->
+    <target query="food_to_binge"/>
+    <!-- Room to eat: full already, his eating would end as it began. -->
+    <requires when="need(hunger) &lt; 80"/>
+    <!-- Hunger is the mood cause x2. -->
+    <weight when="mood_cause is hunger" multiply="2"/>
+    <!-- Gourmand x2. -->
+    <weight when="trait(gourmand)" multiply="2"/>
+    <effect chain="binge"/>
+    <!-- Ends when he is full, or the food he took runs out. -->
+    <ends after="task"/>
+    <!-- Duration: 1 h. -->
+    <ends hours="1"/>
+    <relief amount="small" thought="comfort_food"/>
+  </lowMood>
+
+  <!-- He takes what fills him, no more, and eats it where he took it. -->
+  <chain id="binge">
+    <go to="target"/>
+    <do action="take" claims="use source_quantity" amount="full"/>
+    <do action="binge">
+      <ends on="held_gone"/>
+    </do>
+  </chain>
+
+  <!-- Food he knows within 15 m: a bush, a pile, or a storage container; nearer and better first. -->
+  <query id="food_to_binge" pick="weighted">
+    <from yields="edible"/>
+    <from pile="edible"/>
+    <from container="edible"/>
+    <exclude fact="distance" above="15"/>
+    <weigh fact="distance" by="-0.2"/>
+    <weigh fact="quality" by="3"/>
+  </query>
+
+  <!-- A unit every 2 seconds until hunger is full, each eaten as a meal is. -->
+  <action id="binge" label="Eat" hands="free" interruptable="true">
+    <consume capability="edible" count="1" seconds="2" upTo="100" need="hunger"/>
+    <restore need="hunger" from="nutrition" scale="100"/>
+    <restore need="digestion" from="nutrition" scale="-100"/>
+  </action>
+</behavior>

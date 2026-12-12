@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/eat_the_last: Eat the last of something. See /docs/design/game-systems/colonists/mood.md (Consumption). He
+     walks to the storage container holding the last one or two of a food the colony stores, and eats them there. -->
+<behavior id="eat_the_last" label="Eating the last {target}">
+  <!-- Ramp 40 / 30, base 3, cooldown 12 h. -->
+  <lowMood rampStart="40" rampFull="30" base="3" cooldownHours="12" announce="ate_the_last" tendency="Eats the last of everything" toast="warn" card="Eating the last">
+    <!-- A food the colony has 1 or 2 of in its storage containers. -->
+    <target query="last_of_a_food"/>
+    <!-- Room to eat: full already, his eating would end as it began. -->
+    <requires when="need(hunger) &lt; 80"/>
+    <!-- Scarcity x2: scarcity answers it. -->
+    <weight when="scarcity(food) is short" multiply="2"/>
+    <!-- Hunger is the mood cause x2. -->
+    <weight when="mood_cause is hunger" multiply="2"/>
+    <effect chain="eat_the_last"/>
+    <!-- Ends when it is eaten. -->
+    <ends after="task"/>
+    <!-- Duration: 15 min. -->
+    <ends hours="0.25"/>
+    <relief amount="small" thought="had_the_last_of_it"/>
+  </lowMood>
+
+  <!-- He takes what fills him of the last, which is all of it when he is hungry enough, and eats it there. -->
+  <chain id="eat_the_last">
+    <go to="target"/>
+    <do action="withdraw" claims="source_quantity" amount="full"/>
+    <do action="human/binge">
+      <ends on="held_gone"/>
+    </do>
+  </chain>
+
+  <!-- A storage container he knows within 30 m holding a food of which the colony's storage containers hold 1 or 2. -->
+  <query id="last_of_a_food" pick="weighted">
+    <from container="edible"/>
+    <exclude fact="colony_stock" above="2"/>
+    <exclude fact="colony_stock" below="1"/>
+    <exclude fact="distance" above="30"/>
+    <weigh fact="distance" by="-0.2"/>
+  </query>
+</behavior>
