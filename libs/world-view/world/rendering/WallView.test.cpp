@@ -96,12 +96,15 @@ namespace {
 			worldview::WallBuild build;
 			build.shape = shapes.front();
 			std::vector<std::uint16_t> steps;
-			for (const std::uint8_t built : build.shape.built) {
-				steps.push_back(built != 0 ? 1 : 0);
+			for (std::size_t index = 0; index < build.shape.built.size(); ++index) {
+				const auto			raised = heightStepsOf.find(build.shape.segments[index]);
+				const std::uint16_t whenBuilt = raised != heightStepsOf.end() ? raised->second : fullHeightSteps;
+				steps.push_back(build.shape.built[index] != 0 ? whenBuilt : 0);
 			}
 			build.regions = construction::wallRegions(build.shape, steps);
 			build.config = config;
 			build.wallLift = lift >= 0.0F ? lift : worldview::wallLiftFor(worldview::WallLook::ShortWalls, config);
+			build.fullHeightSteps = fullHeightSteps;
 			build.chunkVertexBudget = chunkVertexBudget;
 			build.chunkVertexLimit = chunkVertexLimit;
 			build.pixelsPerMeter = pixelsPerMeter;
@@ -170,6 +173,9 @@ namespace {
 		cedar::Color				openingColor{0.2F, 0.3F, 0.9F, 1.0F};
 		/// The density the view is built at: the reference level's unless a test sets another.
 		float							pixelsPerMeter = 24.0F;
+		/// A built wall's height in steps of `fullHeightSteps` where it is not full.
+		std::map<SegmentId, std::uint16_t> heightStepsOf;
+		std::uint16_t					   fullHeightSteps = 1;
 		Vec2i64							origin;
 		construction::WallGraphShape	shape; // of the last view built
 	};
@@ -516,7 +522,11 @@ namespace {
 	//   edge and the Heavy wall stands from the line's near edge, so none of it shows past the line.
 	// - A tee of two standing walls with a line for its stem is theirs: their cap runs through it in one piece, and the
 	//   line stops at their near edge.
-	// - A corner of two lines: each runs on by half the other's width, so the corner is closed square.
+	// - A corner of two lines alone is one stroke, mitred at the point.
+	// - Two standing walls keep it whatever a line's height there: with the two Heavy walls of a corner half raised and
+	//   the line that ends on it at full height, the corner is still their cap's, in one piece to its outer edges, and
+	//   the line stops at their edge. The walls paint lowest first and a height's lines after its standing walls, so
+	//   that line is drawn after the cap, and a half-raised line beside full-height walls before it.
 	TEST_F(WallViewTest, JunctionGoesToTheLineOrTheStandingWalls) {
 		pixelsPerMeter = 16.0F;
 		const cedar::Color line = lineColor();
@@ -555,13 +565,106 @@ namespace {
 		const worldview::WallView lines = view();
 		ASSERT_TRUE(lines.error.empty()) << lines.error;
 		EXPECT_EQ(lines.vertexCount, static_cast<std::uint32_t>(verticesOf(lines, origin).size()));
-		// Each line whole to its square end, 0.075 m past the point.
+		// One stroke: the whole part's outer corner is the mitre of its two edges, half the width less a feather from
+		// each centreline, and the ramp's as far as half the width and a feather.
+		EXPECT_EQ(piecesIn(lines, line), 1U);
 		const Box both = boxOf(lines, line);
 		ASSERT_FALSE(both.empty());
-		EXPECT_NEAR(both.minX, -0.075F, 0.0005F);
-		EXPECT_NEAR(both.minY, -0.075F - 0.2F, 0.0005F);
+		EXPECT_NEAR(both.minX, -(0.15F - 1.0F / 16.0F) * 0.5F, 0.0005F);
+		EXPECT_NEAR(both.minY, -(0.15F - 1.0F / 16.0F) * 0.5F - 0.2F, 0.0005F);
 		EXPECT_NEAR(both.maxX, 3.0F, 0.0005F);
 		EXPECT_NEAR(both.maxY, 2.5F - 0.2F, 0.0005F);
+		const Box bothReach = reachOf(lines, line);
+		EXPECT_NEAR(bothReach.minX, -halfAcross, 0.0005F);
+		EXPECT_NEAR(bothReach.minY, -halfAcross - 0.2F, 0.0005F);
+
+		// Where in the view's triangles a colour is first and last drawn.
+		const auto drawnFromTo = [&](const worldview::WallView& wallView, const cedar::Color& color) {
+			std::pair<std::size_t, std::size_t> span{std::numeric_limits<std::size_t>::max(), 0};
+			EXPECT_EQ(wallView.chunks.size(), 1U);
+			const cedar::TessellatedMesh& mesh = wallView.chunks.front().mesh;
+			for (std::size_t corner = 0; corner < mesh.indices.size(); ++corner) {
+				if (sameTint(mesh.colors[mesh.indices[corner]], color)) {
+					span.first = std::min(span.first, corner);
+					span.second = std::max(span.second, corner);
+				}
+			}
+			return span;
+		};
+		world = construction::ConstructionWorld();
+		fullHeightSteps = 2;
+		const SegmentId west = wall({-3000, 0}, {0, 0}, "Heavy");
+		const SegmentId south = wall({0, 0}, {0, 3000}, "Heavy");
+		const SegmentId east = wall({0, 0}, {3000, 0}, "Light");
+		heightStepsOf = {{west, 1}, {south, 1}};
+		const worldview::WallView lowCorner = view();
+		ASSERT_TRUE(lowCorner.error.empty()) << lowCorner.error;
+		EXPECT_EQ(piecesIn(lowCorner, wallColor), 1U);
+		// The cap's east edge is the corner's own, 0.15 m out, where the line stops against it; its north edge is the
+		// corner's less a half-raised wall's taper, 0.03 m, raised 0.1 m.
+		const Box lowCap = boxOf(lowCorner, wallColor);
+		EXPECT_NEAR(lowCap.maxX, 0.15F, 0.0005F);
+		EXPECT_NEAR(lowCap.minY, -0.15F + 0.03F - 0.1F, 0.0005F);
+		const Box tallLine = reachOf(lowCorner, line);
+		ASSERT_FALSE(tallLine.empty());
+		EXPECT_NEAR(tallLine.minX, 0.15F, 0.0005F);
+		EXPECT_NEAR(tallLine.maxX, 3.0F, 0.0005F);
+		EXPECT_NEAR((tallLine.minY + tallLine.maxY) * 0.5F, -0.2F, 0.0005F);
+		EXPECT_GT(drawnFromTo(lowCorner, line).first, drawnFromTo(lowCorner, wallColor).second);
+
+		heightStepsOf = {{east, 1}};
+		const worldview::WallView lowLine = view();
+		ASSERT_TRUE(lowLine.error.empty()) << lowLine.error;
+		EXPECT_EQ(piecesIn(lowLine, wallColor), 1U);
+		EXPECT_NEAR(reachOf(lowLine, line).minX, 0.15F, 0.0005F);
+		EXPECT_LT(drawnFromTo(lowLine, line).second, drawnFromTo(lowLine, wallColor).first);
+	}
+
+	// Section 7.5's line ends, at 8 px a metre, where a Light wall is a line 0.15 m wide with a feather of 0.125 m.
+	// - Three lines round a triangle with a corner of 30 degrees are one closed stroke. Its ramp's outer line, 0.1375 m
+	//   from each centreline, reaches the mitre of that corner, 0.1375 / tan(15 degrees) past the point along the wall,
+	//   where square ends run on by the sine would stop 0.0375 m past it.
+	// - Three lines at one point are three bands with square ends. Each of the two in line runs on by the stem's half
+	//   width, 0.075 m, and the stem by theirs, to their far edge.
+	TEST_F(WallViewTest, LinesMitreWhereTwoMeetAndRunOnWhereMoreDo) {
+		pixelsPerMeter = 8.0F;
+		const cedar::Color	   line = lineColor();
+		static constexpr float kRampOffset = (0.15F + 0.125F) * 0.5F;
+
+		wall({0, 0}, {3000, 0}, "Light");
+		wall({3000, 0}, {3000, 1733}, "Light");
+		wall({3000, 1733}, {0, 0}, "Light");
+		const worldview::WallView triangle = view();
+		ASSERT_TRUE(triangle.error.empty()) << triangle.error;
+		for (const DrawnVertex& vertex : verticesOf(triangle, origin)) {
+			EXPECT_TRUE(sameTint(vertex.color, line));
+		}
+		EXPECT_EQ(piecesIn(triangle, line), 1U);
+		const float halfCorner = std::atan2(1733.0F, 3000.0F) * 0.5F;
+		const Box	triangleReach = reachOf(triangle, line);
+		EXPECT_NEAR(triangleReach.minX, -kRampOffset / std::tan(halfCorner), 0.001F);
+		EXPECT_NEAR(triangleReach.minY, -kRampOffset - 0.2F, 0.0005F);
+		EXPECT_NEAR(triangleReach.maxX, 3.0F + kRampOffset, 0.0005F);
+
+		world = construction::ConstructionWorld();
+		wall({-3000, 0}, {0, 0}, "Light");
+		wall({0, 0}, {3000, 0}, "Light");
+		wall({0, 0}, {0, 2500}, "Light");
+		const worldview::WallView tee = view();
+		ASSERT_TRUE(tee.error.empty()) << tee.error;
+		for (const DrawnVertex& vertex : verticesOf(tee, origin)) {
+			EXPECT_TRUE(sameTint(vertex.color, line));
+		}
+		// The stem's ramp lines are 0.1375 m either side of x 0; the two in line end 0.075 m either side of it.
+		const Box stem = reachOf(tee, line, 0.13F, 0.14F);
+		ASSERT_FALSE(stem.empty());
+		EXPECT_NEAR(stem.minY, -0.075F - 0.2F, 0.0005F);
+		EXPECT_NEAR(stem.maxY, 2.5F - 0.2F, 0.0005F);
+		const Box westEnd = reachOf(tee, line, 0.07F, 0.08F);
+		ASSERT_FALSE(westEnd.empty());
+		EXPECT_NEAR(westEnd.minY, -kRampOffset - 0.2F, 0.0005F);
+		EXPECT_NEAR(westEnd.maxY, kRampOffset - 0.2F, 0.0005F);
+		EXPECT_FALSE(reachOf(tee, line, -0.08F, -0.07F).empty());
 	}
 
 	// Section 7.5: at a level under strokeThinBelowPixelsPerMeter a standing wall's strokes are at most strokeWallFraction

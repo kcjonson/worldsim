@@ -362,9 +362,7 @@ namespace {
 		EXPECT_EQ(worldview::floorLiftMicrometers(0.25F, config), 87500);
 		EXPECT_EQ(worldview::floorFaceLiftMm(87500, config, 24.0F), 88);
 
-		// Under strokeThinBelowPixelsPerMeter a face is no darker than the floor's line (FarLevelsGiveUpTheDarkEdge).
 		place(box(0, 0, 9000, 7000));
-		EXPECT_NEAR(boxIn(viewAt(16.0F), lineColor(floorColor)).maxY, 7.063F, 1e-4F);
 		const FloorView zoomedOut = viewAt(8.0F);
 		EXPECT_EQ(zoomedOut.faceEdges, 0U);
 		EXPECT_TRUE(boxIn(zoomedOut, faceColor(kSouth)).empty());

@@ -206,6 +206,7 @@ namespace worldview {
 		struct WallForms {
 			std::vector<std::uint16_t> heightSteps; // per segment; 0 for a wall drawn flat by the committed pass
 			std::vector<char>		   line;		// per segment: built, and too narrow on screen to stand as a prism
+			std::vector<std::size_t>   region;		// per segment: its region in the build
 			/// Each end of each segment by its point, sorted: the walls that meet at a point are one run.
 			struct End {
 				Vec2i64		point;
@@ -239,12 +240,15 @@ namespace worldview {
 			WallForms							forms;
 			forms.heightSteps.assign(shape.segments.size(), 0);
 			forms.line.assign(shape.segments.size(), 0);
+			forms.region.assign(shape.segments.size(), build.regions.size());
 			// Decided on whole millimetres against the pixel keys, so a wall exactly a prism's least width stands
 			// whatever the density's bits.
 			const double prismPixels =
 				2.0 * static_cast<double>(build.config.walls.faceMinimumPixels) + static_cast<double>(build.config.walls.capMinimumPixels);
-			for (const construction::WallRegion& region : build.regions) {
+			for (std::size_t regionIndex = 0; regionIndex < build.regions.size(); ++regionIndex) {
+				const construction::WallRegion& region = build.regions[regionIndex];
 				for (const std::size_t member : region.members) {
+					forms.region[member] = regionIndex;
 					forms.heightSteps[member] = region.heightSteps;
 					const double widthMm = 2.0 * static_cast<double>(shape.geometrySegments[member].halfThicknessMm);
 					forms.line[member] =
@@ -265,63 +269,105 @@ namespace worldview {
 			return forms;
 		}
 
-		/// Section 5.1: the wall a junction is drawn with, of the walls `meeting` there. One of the tallest; among those
-		/// a wall that stands when two or more stand or none is a line, so their cap reaches its corner, and a line
-		/// otherwise, so a line runs through a junction one standing wall ends at. Ties go to the lowest index.
+		/// Section 5.1: the wall a junction is drawn with, of the walls `meeting` there. A wall stands when it is built
+		/// and not a line. Where two or more stand, the junction is the tallest's of those, whatever a line's height
+		/// there, so their caps reach its corner. Otherwise it is the tallest wall's, a line's before a standing wall's
+		/// as tall, so a line runs through a junction one standing wall ends at. Ties go to the lowest index.
 		std::size_t junctionOwner(std::span<const std::size_t> meeting, const WallForms& forms) {
-			std::uint16_t tallest = 0;
-			for (const std::size_t segment : meeting) {
-				tallest = std::max(tallest, forms.heightSteps[segment]);
-			}
 			static constexpr std::size_t kNone = std::numeric_limits<std::size_t>::max();
 			std::size_t					 standing = kNone;
 			std::size_t					 line = kNone;
+			std::size_t					 lowest = kNone;
 			std::size_t					 standingCount = 0;
+			const auto					 before = [&](std::size_t segment, std::size_t held) {
+				  return held == kNone || forms.heightSteps[segment] > forms.heightSteps[held] ||
+						 (forms.heightSteps[segment] == forms.heightSteps[held] && segment < held);
+			};
 			for (const std::size_t segment : meeting) {
-				if (forms.heightSteps[segment] != tallest) {
-					continue;
-				}
+				lowest = std::min(lowest, segment);
 				if (forms.line[segment] != 0) {
-					line = std::min(line, segment);
-				} else {
-					standing = std::min(standing, segment);
+					line = before(segment, line) ? segment : line;
+				} else if (forms.heightSteps[segment] > 0) {
+					standing = before(segment, standing) ? segment : standing;
 					++standingCount;
 				}
 			}
-			return line == kNone || standingCount >= 2 ? standing : line;
+			if (standing == kNone) {
+				return line == kNone ? lowest : line;
+			}
+			return line == kNone || standingCount >= 2 || forms.heightSteps[standing] > forms.heightSteps[line] ? standing : line;
 		}
 
-		/// Section 7.5: a region's line walls. Each is one band along its centreline at the region's lift, as wide as
+		/// Section 7.5: a region's line walls. Each is a band along its centreline at the region's lift, as wide as
 		/// lineWidthMm, in its material's colour lineOutlineMix of the way to the outline colour, its two long edges
-		/// feathered and its ends cut square. An end no other wall reaches is the wall's end. An end at a junction a
-		/// standing wall is drawn with stops where the wall's own band does, against that wall. At any other shared end
-		/// the band runs on past the point as far as the walls it meets reach across it (their half widths, by the sine
-		/// of the angle between), so a corner closes and a junction a standing wall ends at is covered. A built opening
-		/// is a break in the band, filled by a band as wide in the door's colour or the glass's; one not built draws
-		/// nothing.
-		void drawLines(const WallBuild& build, const WallForms& forms, const construction::WallRegion& region, WorkMesh& out) {
+		/// feathered. Where two of the region's lines meet with no other wall, as wide and of one colour, they are one
+		/// stroke, mitred at the point as a stroke is. Every other end is cut square. An end no other wall reaches is
+		/// the wall's end. An end at a junction a standing wall is drawn with stops where the wall's own band does,
+		/// against that wall. At any other shared end the band runs on past the point as far as the walls it meets reach
+		/// across it (their half widths, by the sine of the angle between), so a junction a standing wall ends at is
+		/// covered. A built opening is a break in the band, filled by a band as wide in the door's colour or the
+		/// glass's; one not built draws nothing.
+		void drawLines(const WallBuild& build, const WallForms& forms, std::size_t regionIndex, WorkMesh& out) {
+			static constexpr std::size_t		kNone = std::numeric_limits<std::size_t>::max();
 			const construction::WallGraphShape& shape = build.shape;
+			const construction::WallRegion&		region = build.regions[regionIndex];
 			const double heightFraction = static_cast<double>(region.heightSteps) / static_cast<double>(build.fullHeightSteps);
 			const double liftMeters = static_cast<double>(build.wallLift) * static_cast<double>(build.wallHeightMeters) * heightFraction;
 			const auto	 featherMeters = 1.0F / build.pixelsPerMeter;
+			const auto	 pointOn = [&](std::size_t member, double along) {
+				  const glm::dvec2 start = toDouble(shape.geometrySegments[member].a);
+				  const glm::dvec2 run = toDouble(shape.geometrySegments[member].b) - start;
+				  return onScreen(start + run * (along / glm::length(run)), shape.origin, liftMeters);
+			};
+
+			// The line `member` is mitred to at `point`: the one other wall there, a line of this region as wide and of
+			// the same colour.
+			const auto mitredTo = [&](std::size_t member, Vec2i64 point) {
+				const std::vector<std::size_t> meeting = forms.meetingAt(point);
+				if (meeting.size() != 2) {
+					return kNone;
+				}
+				const std::size_t	other = meeting[0] == member ? meeting[1] : meeting[0];
+				const cedar::Color& own = build.segmentColors[member];
+				const cedar::Color& its = build.segmentColors[other];
+				const bool			alike = forms.line[other] != 0 && forms.region[other] == regionIndex &&
+								   lineWidthMm(build, other) == lineWidthMm(build, member) && own.r == its.r && own.g == its.g &&
+								   own.b == its.b && own.a == its.a;
+				return alike ? other : kNone;
+			};
+
+			// A stretch of a line wall in its own colour, from an end or a break to the next.
+			struct Piece {
+				std::size_t member = 0;
+				double		from = 0.0; // along the wall from its first end, in millimetres
+				double		to = 0.0;
+				bool		drawn = false;
+			};
 			struct Break {
-				double		 from = 0.0; // along the wall from its first end, in millimetres
+				double		 from = 0.0;
 				double		 to = 0.0;
 				cedar::Color color;
 			};
+			std::vector<Piece> pieces;
 			std::vector<Break> breaks;
+			// Per segment and end, the line it is mitred to there and its piece that reaches the point.
+			struct Mitre {
+				std::size_t other = kNone;
+				std::size_t piece = kNone;
+			};
+			std::vector<std::array<Mitre, 2>> mitres(shape.segments.size());
+
 			for (const std::size_t member : region.members) {
 				if (forms.line[member] == 0) {
 					continue;
 				}
 				const geometry::WallSegment& segment = shape.geometrySegments[member];
-				const glm::dvec2			 start = toDouble(segment.a);
-				const double				 length = glm::length(toDouble(segment.b) - start);
+				const double				 length = glm::length(toDouble(segment.b) - toDouble(segment.a));
 				if (length <= 0.0) {
 					continue;
 				}
-				const glm::dvec2 along = (toDouble(segment.b) - start) / length;
-				// How far past its point an end runs: under zero where it stops short, at its band's end.
+				const glm::dvec2 along = (toDouble(segment.b) - toDouble(segment.a)) / length;
+				// How far past its point a square end runs: under zero where it stops short, at its band's end.
 				const auto reach = [&](Vec2i64 point, std::int64_t trimMm) {
 					const std::vector<std::size_t> meeting = forms.meetingAt(point);
 					if (meeting.size() < 2) {
@@ -347,37 +393,22 @@ namespace worldview {
 					}
 					return past;
 				};
-				const double first = -reach(segment.a, shape.bands.trimAtA[member]);
-				const double last = length + reach(segment.b, shape.bands.trimAtB[member]);
+				mitres[member][0].other = mitredTo(member, segment.a);
+				mitres[member][1].other = mitredTo(member, segment.b);
+				const double first = mitres[member][0].other != kNone ? 0.0 : -reach(segment.a, shape.bands.trimAtA[member]);
+				const double last = mitres[member][1].other != kNone ? length : length + reach(segment.b, shape.bands.trimAtB[member]);
 				if (last <= first) {
 					continue;
 				}
 
-				const cedar::Color color = mixed(build.segmentColors[member], build.config.outlineColor, build.config.walls.lineOutlineMix);
-				const auto width = static_cast<float>(lineWidthMm(build, member) * 0.001);
-				const auto band = [&](double from, double to, cedar::Color fill) {
-					if (to <= from) {
-						return;
-					}
-					cedar::TessellatedMesh mesh;
-					assets::appendFeatheredLine(
-						onScreen(start + along * from, shape.origin, liftMeters),
-						onScreen(start + along * to, shape.origin, liftMeters),
-						fill,
-						width,
-						featherMeters,
-						mesh
-					);
-					out.append(mesh, fill);
-				};
 				breaks.clear();
 				for (std::size_t notchIndex = 0; notchIndex < shape.notches.size(); ++notchIndex) {
 					const construction::WallNotchSpec& notch = shape.notches[notchIndex];
 					if (!notch.built || segmentIndexOf(shape, notch.segment) != member) {
 						continue;
 					}
-					const double			  from = glm::dot(toDouble(notch.from) - start, along);
-					const double			  to = glm::dot(toDouble(notch.to) - start, along);
+					const double			  from = glm::dot(toDouble(notch.from) - toDouble(segment.a), along);
+					const double			  to = glm::dot(toDouble(notch.to) - toDouble(segment.a), along);
 					const WallOpeningLook&	  look = build.openings[notchIndex];
 					const assets::StyleColor& glass = build.openingStyle.glassColor;
 					breaks.push_back({
@@ -387,13 +418,98 @@ namespace worldview {
 					});
 				}
 				std::sort(breaks.begin(), breaks.end(), [](const Break& left, const Break& right) { return left.from < right.from; });
+				const auto width = static_cast<float>(lineWidthMm(build, member) * 0.001);
+				const auto piece = [&](double from, double to) {
+					if (to <= from) {
+						return;
+					}
+					if (from == first) {
+						mitres[member][0].piece = pieces.size();
+					}
+					if (to == last) {
+						mitres[member][1].piece = pieces.size();
+					}
+					pieces.push_back({.member = member, .from = from, .to = to});
+				};
 				double at = first;
 				for (const Break& opening : breaks) {
-					band(at, opening.from, color);
-					band(std::max(at, opening.from), opening.to, opening.color);
+					piece(at, opening.from);
+					if (opening.to > std::max(at, opening.from)) {
+						cedar::TessellatedMesh mesh;
+						assets::appendFeatheredLine(
+							pointOn(member, std::max(at, opening.from)),
+							pointOn(member, opening.to),
+							opening.color,
+							width,
+							featherMeters,
+							mesh
+						);
+						out.append(mesh, opening.color);
+					}
 					at = std::max(at, opening.to);
 				}
-				band(at, last, color);
+				piece(at, last);
+			}
+
+			// The piece mitred to `piece` at its first end or its last, and which of that piece's ends it is.
+			struct Across {
+				std::size_t piece = kNone;
+				bool		atLast = false;
+			};
+			const auto across = [&](std::size_t piece, bool atLast) {
+				const std::size_t member = pieces[piece].member;
+				const Mitre&	  mitre = mitres[member][atLast ? 1 : 0];
+				if (mitre.other == kNone || mitre.piece != piece) {
+					return Across{};
+				}
+				const geometry::WallSegment& own = shape.geometrySegments[member];
+				const bool					 otherLast = shape.geometrySegments[mitre.other].b == (atLast ? own.b : own.a);
+				return Across{.piece = mitres[mitre.other][otherLast ? 1 : 0].piece, .atLast = otherLast};
+			};
+			// One stroke from `piece`, entered at its last end when `fromLast`, through every piece mitred on from it: to
+			// the far end, or round to where it began.
+			std::vector<glm::vec2> points;
+			const auto			   stroke = [&](std::size_t piece, bool fromLast) {
+				const std::size_t member = pieces[piece].member;
+				bool			  closed = false;
+				points.clear();
+				while (true) {
+					pieces[piece].drawn = true;
+					points.push_back(pointOn(pieces[piece].member, fromLast ? pieces[piece].to : pieces[piece].from));
+					const Across next = across(piece, !fromLast);
+					if (next.piece == kNone) {
+						points.push_back(pointOn(pieces[piece].member, fromLast ? pieces[piece].from : pieces[piece].to));
+						break;
+					}
+					if (pieces[next.piece].drawn) {
+						closed = true; // round to the piece the stroke began with
+						break;
+					}
+					piece = next.piece;
+					fromLast = next.atLast;
+				}
+				const cedar::Color color = mixed(build.segmentColors[member], build.config.outlineColor, build.config.walls.lineOutlineMix);
+				const auto		   width = static_cast<float>(lineWidthMm(build, member) * 0.001);
+				cedar::TessellatedMesh mesh;
+				if (closed) {
+					assets::appendFeatheredClosedStroke(points, color, width, featherMeters, mesh);
+				} else {
+					assets::appendOpenStroke(points, color, width, featherMeters, mesh);
+				}
+				out.append(mesh, color);
+			};
+			// Strokes with an end first, each from an end; what is left is closed loops.
+			for (std::size_t piece = 0; piece < pieces.size(); ++piece) {
+				const bool mitredAtFirst = across(piece, false).piece != kNone;
+				const bool mitredAtLast = across(piece, true).piece != kNone;
+				if (!pieces[piece].drawn && !(mitredAtFirst && mitredAtLast)) {
+					stroke(piece, mitredAtFirst);
+				}
+			}
+			for (std::size_t piece = 0; piece < pieces.size(); ++piece) {
+				if (!pieces[piece].drawn) {
+					stroke(piece, false);
+				}
 			}
 		}
 
@@ -1164,21 +1280,30 @@ namespace worldview {
 		const std::string graphName = "Wall graph from segment " + std::to_string(shape.segments.front());
 		std::vector<std::string> problems;
 		WorkMesh				 whole;
-		for (const std::size_t region : order) {
-			if (standing[region].empty()) {
-				continue;
+		// Height by height, lowest first, as the regions paint. A line is a wall's top, in front of any face as tall that
+		// it crosses, so a height's lines follow its standing walls; a taller wall paints over both.
+		for (std::size_t from = 0; from < order.size();) {
+			std::size_t to = from;
+			while (to < order.size() && build.regions[order[to]].heightSteps == build.regions[order[from]].heightSteps) {
+				++to;
 			}
-			RegionDrawer drawer(build, forms, outlines, region, standing[region], whole, view.work);
-			if (!drawer.draw()) {
-				problems.push_back(
-					"the region from segment " + std::to_string(shape.segments[standing[region].front()]) +
-					" insets away to fewer than three edges"
-				);
+			for (std::size_t index = from; index < to; ++index) {
+				const std::size_t region = order[index];
+				if (standing[region].empty()) {
+					continue;
+				}
+				RegionDrawer drawer(build, forms, outlines, region, standing[region], whole, view.work);
+				if (!drawer.draw()) {
+					problems.push_back(
+						"the region from segment " + std::to_string(shape.segments[standing[region].front()]) +
+						" insets away to fewer than three edges"
+					);
+				}
 			}
-		}
-		// A line is a wall's top, in front of any face it crosses.
-		for (const std::size_t region : order) {
-			drawLines(build, forms, build.regions[region], whole);
+			for (std::size_t index = from; index < to; ++index) {
+				drawLines(build, forms, order[index], whole);
+			}
+			from = to;
 		}
 		if (problems.empty()) {
 			view.chunks = cutChunks(std::move(whole), shape, build.chunkVertexBudget);
