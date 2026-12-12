@@ -88,13 +88,13 @@ The game's own libraries keep the simulation away from the screen: `world` and `
 - Exact 2D geometry on integer-millimeter coordinates (construction, navigation, vision substrate)
 - Exact predicates, polygon constraint primitives, planar arrangement + face extraction
 - Ring booleans, wall band offsetting with junction trimming
-- Depends on: `foundation`
+- Depends on: `foundation`, `core` (cedar)
 
 **test-support/**
 - What every test and benchmark executable shares, built only when tests are: where the checkout is, found from the running executable (`test_support::repoRoot()`, `<test-support/RepoRoot.h>`; [testing/README.md](../testing/README.md#where-tests-find-the-repo)), and a scratch folder of its own under the system's temp folder (`test_support::TempFolder`, `<test-support/TempFolder.h>`; [testing/README.md](../testing/README.md#temp-folders))
 - Only test and benchmark targets link it, never a library
 - Not `libs/assets/test-support/`, the `assets-test-support` target: that one belongs to `assets` and holds what tests of assets, sim, and the game read the shipped asset definitions with (`<assets-testing/...>`), while this one knows nothing about the game and sits below every library
-- Depends on: `foundation`
+- Depends on: `foundation`, `core` (cedar)
 
 **renderer/** (cedar)
 - Primitives over a batcher, behind a backend seam (OpenGL, or a null backend for headless tests)
@@ -111,11 +111,11 @@ The game's own libraries keep the simulation away from the screen: `world` and `
 **worldgen/**
 - The planet pipeline: plates, crust, terrain, erosion, climate, biomes (namespace `worldgen`)
 - 3D-to-2D sampling (converting the spherical world to flat tiles)
-- Depends on: `foundation`
+- Depends on: `foundation`, `core` (cedar)
 
 **planet-view/**
 - The planet globe: its mesh, colors, orbit camera and renderer (namespace `planetview`)
-- Depends on: `worldgen`, `renderer`, `foundation`
+- Depends on: `worldgen`, `renderer`, `foundation`, `core`
 
 **input/** (sitka)
 - Key, MouseButton, the gamepad enums, the input events, the per-tick snapshot, ActionMap. Plain data
@@ -132,20 +132,20 @@ The game's libraries each keep their include root at the library folder with one
 
 **world/**
 - Chunks and their streaming, tiles, terrain polygons and distance fields, biome generation, the world camera (namespace `world`)
-- Depends on: `worldgen`, `geometry`, `foundation`
+- Depends on: `worldgen`, `geometry`, `foundation`, `core`
 
 **assets/**
 - Asset definitions and registries, the Lua generators, config (work, recipes, task chains), placement (namespace `assets`)
 - `assets/placement/` also holds the CPU halves of the world view that placement needs at placement time: `BakedEntityMesh`, `WorldDepthSort` and `RenderContext`
-- Depends on: `world`, `geometry`, `renderer`, `foundation`
+- Depends on: `world`, `geometry`, `renderer`, `foundation`, `core`
 
 **sim/**
 - The ECS and its systems (`ecs`), navigation (`nav`), vision, construction (`construction`)
-- Depends on: `assets`, `world`, `geometry`, `foundation`
+- Depends on: `assets`, `world`, `geometry`, `foundation`, `core`
 
 **world-view/**
 - The world's rendering: the ground pass and its shaders, the entity renderers, the ECS system that draws dynamic entities, and cedar's base shader with the game's hooks (namespace `worldview`)
-- Depends on: `sim`, `assets`, `world`, `renderer`, `foundation`
+- Depends on: `sim`, `assets`, `world`, `renderer`, `foundation`, `core`
 
 ## Applications
 

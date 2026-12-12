@@ -4,17 +4,17 @@
  *
  * Each #include is resolved against the including file's directory (quoted
  * includes only) and then every library's include root, which approximates
- * the build's lookup with every library's root visible to every file. A salal
- * file sees only salal's roots, as salal's own build does, and a theme file
- * only those and its own, since theme links nothing else; so a header salal
- * generates (ui/theme/Tokens.h, theme/Tokens.h) counts as external. The
- * roots are the library directories under libs/, plus libs/ itself for
- * planet-view, which exports it; they are hardcoded here and match CMake as of
- * 2026-10-31. foundation, renderer, app and salal's ui are not in this repo:
- * they come from salal (github.com/kcjonson/salal) through FetchContent, so
- * their four roots, and their four rows, are read from a salal checkout,
- * --salal DIR, which defaults to the one FetchContent populates at
- * build/_deps/salal-src.
+ * the build's lookup with every library's root visible to every file. An
+ * engine file sees only the engine's roots, as the engine's own builds do, and
+ * a theme file only those and its own, since theme links nothing else; so a
+ * header the engine generates (sitka/theme/Tokens.h, theme/Tokens.h) counts as
+ * external. The roots are the library directories under libs/, plus libs/
+ * itself for planet-view, which exports it; they are hardcoded here and match
+ * CMake as of 2026-12-11. The engine's six libraries are not in this repo: they
+ * come through FetchContent from three repos, salal (foundation, app), cedar
+ * (core, renderer) and sitka (input, ui), so their roots, and their rows, are
+ * read from those checkouts, --salal, --cedar and --sitka, which default to the
+ * ones FetchContent populates at build/_deps/<repo>-src.
  * A directory under libs/ that LIBS does not list stops the script with exit 2,
  * so a new library cannot be silently ignored. The first hit decides which
  * library the include lands in; an include that resolves nowhere is counted as
@@ -30,71 +30,85 @@
  * that doc predates it. Violations are reported, not enforced: the exit code
  * is 0 either way.
  *
- * Usage: node tools/resolve-includes.mjs [--root ROOT] [--salal DIR]
+ * Usage: node tools/resolve-includes.mjs [--root ROOT] [--salal DIR] [--cedar DIR] [--sitka DIR]
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const LIBS = ["foundation", "geometry", "renderer", "ui", "theme", "worldgen", "planet-view", "app", "world", "assets", "sim", "world-view"];
-// salal's libraries: the name each goes by here, and its directory under the checkout's libs/.
-const SALAL_LIBS = new Map([
-	["foundation", "foundation"],
-	["renderer", "renderer"],
-	["ui", "ui"],
-	["app", "app"],
+const LIBS = [
+	"core",
+	"foundation",
+	"test-support",
+	"geometry",
+	"renderer",
+	"input",
+	"ui",
+	"theme",
+	"worldgen",
+	"planet-view",
+	"app",
+	"world",
+	"assets",
+	"sim",
+	"world-view",
+];
+const REPOS = ["salal", "cedar", "sitka"];
+// The engine's libraries: the name each goes by here, the repo it comes from, and its directory under that checkout's libs/.
+const ENGINE_LIBS = new Map([
+	["core", { repo: "cedar", dir: "core" }],
+	["renderer", { repo: "cedar", dir: "renderer" }],
+	["input", { repo: "sitka", dir: "input" }],
+	["ui", { repo: "sitka", dir: "ui" }],
+	["foundation", { repo: "salal", dir: "foundation" }],
+	["app", { repo: "salal", dir: "app" }],
 ]);
 const LIBS_ORDER = [...LIBS, "external"];
 const SOURCE_EXTS = [".h", ".hpp", ".cpp", ".cc", ".inl"];
 const INC = /^\s*#\s*include\s*([<"])([^>"]+)[>"]/;
 
 // What each library may include. world and sim are the simulation side: neither may include renderer or ui.
+// Any test or bench file may also include test-support, which is what test executables link and nothing else does.
 const ALLOWED = {
+	core: new Set(["core", "external"]),
 	foundation: new Set(["foundation", "external"]),
-	geometry: new Set(["geometry", "foundation", "external"]),
-	renderer: new Set(["renderer", "foundation", "external"]),
-	ui: new Set(["ui", "renderer", "foundation", "external"]),
-	theme: new Set(["theme", "ui", "renderer", "foundation", "external"]),
-	worldgen: new Set(["worldgen", "foundation", "external"]),
-	"planet-view": new Set(["planet-view", "worldgen", "renderer", "foundation", "external"]),
-	app: new Set(["app", "ui", "renderer", "foundation", "external"]),
-	world: new Set(["world", "worldgen", "geometry", "foundation", "external"]),
-	assets: new Set(["assets", "world", "worldgen", "geometry", "renderer", "foundation", "external"]),
-	sim: new Set(["sim", "assets", "world", "worldgen", "geometry", "foundation", "external"]),
-	"world-view": new Set(["world-view", "sim", "assets", "world", "worldgen", "geometry", "renderer", "foundation", "external"]),
+	"test-support": new Set(["test-support", "foundation", "core", "external"]),
+	geometry: new Set(["geometry", "foundation", "core", "external"]),
+	renderer: new Set(["renderer", "core", "external"]),
+	input: new Set(["input", "external"]),
+	ui: new Set(["ui", "input", "renderer", "core", "external"]),
+	theme: new Set(["theme", "app", "ui", "input", "renderer", "core", "foundation", "external"]),
+	worldgen: new Set(["worldgen", "foundation", "core", "external"]),
+	"planet-view": new Set(["planet-view", "worldgen", "renderer", "foundation", "core", "external"]),
+	app: new Set(["app", "ui", "input", "renderer", "foundation", "core", "external"]),
+	world: new Set(["world", "worldgen", "geometry", "foundation", "core", "external"]),
+	assets: new Set(["assets", "world", "worldgen", "geometry", "renderer", "foundation", "core", "external"]),
+	sim: new Set(["sim", "assets", "world", "worldgen", "geometry", "foundation", "core", "external"]),
+	"world-view": new Set(["world-view", "sim", "assets", "world", "worldgen", "geometry", "renderer", "foundation", "core", "external"]),
 };
 
-const USAGE = "usage: node tools/resolve-includes.mjs [-h] [--root ROOT] [--salal DIR]";
+const USAGE = "usage: node tools/resolve-includes.mjs [-h] [--root ROOT] [--salal DIR] [--cedar DIR] [--sitka DIR]";
 
 function defaultRoot() {
 	return dirname(dirname(fileURLToPath(import.meta.url)));
 }
 
-function defaultSalal(root) {
-	return join(root, "build", "_deps", "salal-src");
+function defaultCheckout(root, repo) {
+	return join(root, "build", "_deps", `${repo}-src`);
 }
 
-// Where each library's sources live: the salal checkout for salal's four, libs/ for the rest.
-function libDirs(root, salal) {
-	return new Map(LIBS.map((lib) => [lib, SALAL_LIBS.has(lib) ? join(salal, "libs", SALAL_LIBS.get(lib)) : join(root, "libs", lib)]));
+// Where each library's sources live: its repo's checkout for the engine's six, libs/ for the rest.
+function libDirs(root, checkouts) {
+	return new Map(
+		LIBS.map((lib) => {
+			const engine = ENGINE_LIBS.get(lib);
+			return [lib, engine ? join(checkouts[engine.repo], "libs", engine.dir) : join(root, "libs", lib)];
+		})
+	);
 }
 
 function includeRoots(dirs, root) {
-	return [
-		dirs.get("foundation"),
-		dirs.get("geometry"),
-		dirs.get("renderer"),
-		dirs.get("ui"),
-		dirs.get("theme"),
-		dirs.get("worldgen"),
-		dirs.get("planet-view"),
-		join(root, "libs"), // planet-view exports libs/ so "planet-view/X.h" works
-		dirs.get("app"),
-		dirs.get("world"),
-		dirs.get("assets"),
-		dirs.get("sim"),
-		dirs.get("world-view"),
-	];
+	return [...LIBS.map((lib) => dirs.get(lib)), join(root, "libs")]; // planet-view exports libs/ so "planet-view/X.h" works
 }
 
 function isFile(p) {
@@ -133,9 +147,12 @@ function libOf(dirs, p) {
 	return "external";
 }
 
-// Paths in the report: salal/-prefixed for salal's libraries (wherever that checkout is), repo-relative otherwise.
-function displayPath(root, salal, p) {
-	return isUnder(salal, p) ? "salal/" + slashes(relative(salal, p)) : slashes(relative(root, p));
+// Paths in the report: prefixed with the repo's name for the engine's libraries (wherever that checkout is), repo-relative otherwise.
+function displayPath(root, checkouts, p) {
+	for (const repo of REPOS) {
+		if (isUnder(checkouts[repo], p)) return `${repo}/` + slashes(relative(checkouts[repo], p));
+	}
+	return slashes(relative(root, p));
 }
 
 // Test and bench sources (*.test.cpp, *.test.h, *.bench.cpp) plus world's two test-support headers.
@@ -175,45 +192,47 @@ function* walk(dir) {
 }
 
 // A libs/ directory this script does not know would otherwise be silently left out of every matrix,
-// and a copy of a salal library under libs/ would be silently passed over in favour of salal's.
+// and a copy of an engine library under libs/ would be silently passed over in favour of the engine's.
 function checkLibs(root) {
-	const known = new Set(LIBS);
+	const known = new Set(LIBS.filter((lib) => !ENGINE_LIBS.has(lib)));
 	const dirs = readdirSync(join(root, "libs"), { withFileTypes: true })
 		.filter((e) => e.isDirectory())
 		.map((e) => e.name)
 		.sort(byName);
-	const unknown = dirs.filter((d) => !known.has(d));
+	const unknown = dirs.filter((d) => !known.has(d) && !ENGINE_LIBS.has(d));
 	if (unknown.length) {
 		console.error(`resolve-includes.mjs: error: unknown directories under libs/: ${unknown.join(", ")}`);
 		console.error("add each to LIBS, includeRoots and ALLOWED, then re-run");
 		process.exit(2);
 	}
-	const stale = dirs.filter((d) => SALAL_LIBS.has(d));
+	const stale = dirs.filter((d) => ENGINE_LIBS.has(d));
 	if (stale.length) {
-		console.error(`resolve-includes.mjs: error: libs/${stale.join(", libs/")} would be ignored: those libraries are read from the salal checkout (--salal)`);
+		console.error(`resolve-includes.mjs: error: libs/${stale.join(", libs/")} would be ignored: those libraries are read from the engine's checkouts (--salal, --cedar, --sitka)`);
 		process.exit(2);
 	}
 }
 
-function checkSalal(salal) {
-	const missing = [...SALAL_LIBS.values()].filter((dir) => !isDir(join(salal, "libs", dir)));
-	if (missing.length) {
-		console.error(`resolve-includes.mjs: error: no salal checkout at ${salal} (missing libs/${missing.join(", libs/")})`);
-		console.error("configure the build so FetchContent populates build/_deps/salal-src, or pass --salal DIR pointing at a salal checkout");
-		process.exit(2);
+function checkCheckouts(checkouts) {
+	for (const repo of REPOS) {
+		const missing = [...ENGINE_LIBS.values()].filter((lib) => lib.repo === repo && !isDir(join(checkouts[repo], "libs", lib.dir))).map((lib) => lib.dir);
+		if (missing.length) {
+			console.error(`resolve-includes.mjs: error: no ${repo} checkout at ${checkouts[repo]} (missing libs/${missing.join(", libs/")})`);
+			console.error(`configure the build so FetchContent populates build/_deps/${repo}-src, or pass --${repo} DIR pointing at a ${repo} checkout`);
+			process.exit(2);
+		}
 	}
 }
 
-function collectRows(root, salal) {
-	const dirs = libDirs(root, salal);
+function collectRows(root, checkouts) {
+	const dirs = libDirs(root, checkouts);
 	const roots = includeRoots(dirs, root);
-	const salalRoots = [...SALAL_LIBS.keys()].map((lib) => dirs.get(lib));
-	const themeRoots = [...salalRoots, dirs.get("theme")];
+	const engineRoots = [...ENGINE_LIBS.keys()].map((lib) => dirs.get(lib));
+	const themeRoots = [...engineRoots, dirs.get("theme")];
 	const rows = [];
 	for (const lib of LIBS) {
 		for (const full of walk(dirs.get(lib))) {
 			if (!SOURCE_EXTS.some((ext) => full.endsWith(ext))) continue;
-			const rel = displayPath(root, salal, full);
+			const rel = displayPath(root, checkouts, full);
 			const srclib = libOf(dirs, full);
 			const test = isTestFile(full);
 			let lines;
@@ -227,14 +246,14 @@ function collectRows(root, salal) {
 				const m = INC.exec(lines[i]);
 				if (!m) continue;
 				const [, form, target] = m;
-				const libRoots = SALAL_LIBS.has(lib) ? salalRoots : lib === "theme" ? themeRoots : roots;
+				const libRoots = ENGINE_LIBS.has(lib) ? engineRoots : lib === "theme" ? themeRoots : roots;
 				const cands = resolveInclude(libRoots, full, form, target);
 				let dst = "external";
 				let resolved = "";
 				let ambiguous = false;
 				if (cands.length) {
 					dst = libOf(dirs, cands[0]);
-					resolved = displayPath(root, salal, cands[0]);
+					resolved = displayPath(root, checkouts, cands[0]);
 					ambiguous = new Set(cands.map((c) => libOf(dirs, c))).size > 1;
 				}
 				rows.push({ srclib, rel, line: i + 1, form, target, dst, resolved, ambiguous, test });
@@ -282,40 +301,44 @@ function fail(msg) {
 
 function parseArgs(argv) {
 	let root = defaultRoot();
-	let salal;
+	const given = {};
 	for (let i = 0; i < argv.length; i++) {
 		const a = argv[i];
 		if (a === "-h" || a === "--help") {
 			console.log(USAGE);
 			console.log("\nResolve every #include under libs/ and print a per-library include matrix.");
 			console.log("\n  --root ROOT   repo root containing libs/ (default: the repo this script lives in)");
-			console.log("  --salal DIR   salal checkout holding libs/foundation, libs/renderer, libs/ui and libs/app (default: ROOT/build/_deps/salal-src)");
+			console.log("  --salal DIR   salal checkout holding libs/foundation and libs/app (default: ROOT/build/_deps/salal-src)");
+			console.log("  --cedar DIR   cedar checkout holding libs/core and libs/renderer (default: ROOT/build/_deps/cedar-src)");
+			console.log("  --sitka DIR   sitka checkout holding libs/input and libs/ui (default: ROOT/build/_deps/sitka-src)");
 			process.exit(0);
 		} else if (a === "--root") {
 			if (i + 1 >= argv.length) fail("argument --root: expected one argument");
 			root = argv[++i];
 		} else if (a.startsWith("--root=")) {
 			root = a.slice("--root=".length);
-		} else if (a === "--salal") {
-			if (i + 1 >= argv.length) fail("argument --salal: expected one argument");
-			salal = argv[++i];
-		} else if (a.startsWith("--salal=")) {
-			salal = a.slice("--salal=".length);
+		} else if (REPOS.some((repo) => a === `--${repo}`)) {
+			if (i + 1 >= argv.length) fail(`argument ${a}: expected one argument`);
+			given[a.slice(2)] = argv[++i];
+		} else if (REPOS.some((repo) => a.startsWith(`--${repo}=`))) {
+			const split = a.indexOf("=");
+			given[a.slice(2, split)] = a.slice(split + 1);
 		} else {
 			fail(`unrecognized arguments: ${a}`);
 		}
 	}
 	root = resolve(root);
-	return { root, salal: resolve(salal ?? defaultSalal(root)) };
+	const checkouts = Object.fromEntries(REPOS.map((repo) => [repo, resolve(given[repo] ?? defaultCheckout(root, repo))]));
+	return { root, checkouts };
 }
 
 function main() {
-	const { root, salal } = parseArgs(process.argv.slice(2));
+	const { root, checkouts } = parseArgs(process.argv.slice(2));
 	if (!isDir(join(root, "libs"))) fail(`no libs/ directory under ${root}`);
 	checkLibs(root);
-	checkSalal(salal);
+	checkCheckouts(checkouts);
 
-	const rows = collectRows(root, salal);
+	const rows = collectRows(root, checkouts);
 	const out = [];
 
 	const all = new Map();
@@ -334,7 +357,7 @@ function main() {
 
 	out.push("", "=== VIOLATIONS (includes that cross the documented layering; reported, not enforced) ===");
 	for (const [s, allowed] of Object.entries(ALLOWED)) {
-		const v = rows.filter((r) => r.srclib === s && !allowed.has(r.dst)).sort(byFileLine);
+		const v = rows.filter((r) => r.srclib === s && !allowed.has(r.dst) && !(r.test && r.dst === "test-support")).sort(byFileLine);
 		out.push("", `-- ${s}: ${v.length} violating include(s)`);
 		for (const r of v) out.push(`  ${r.rel}:${r.line}  ${spelled(r)}  -> ${r.resolved} [${r.dst}]`);
 	}
