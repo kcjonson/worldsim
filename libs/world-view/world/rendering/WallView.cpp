@@ -304,7 +304,6 @@ namespace worldview {
 			const double heightFraction = static_cast<double>(region.heightSteps) / static_cast<double>(build.fullHeightSteps);
 			const double liftMeters = static_cast<double>(build.wallLift) * static_cast<double>(build.wallHeightMeters) * heightFraction;
 			const auto	 featherMeters = 1.0F / build.pixelsPerMeter;
-			const auto	 mix = build.config.walls.lineOutlineMix;
 			struct Break {
 				double		 from = 0.0; // along the wall from its first end, in millimetres
 				double		 to = 0.0;
@@ -354,11 +353,7 @@ namespace worldview {
 					continue;
 				}
 
-				const cedar::Color own = build.segmentColors[member];
-				const cedar::Color outline = build.config.outlineColor;
-				const cedar::Color color{
-					own.r + (outline.r - own.r) * mix, own.g + (outline.g - own.g) * mix, own.b + (outline.b - own.b) * mix, own.a
-				};
+				const cedar::Color color = mixed(build.segmentColors[member], build.config.outlineColor, build.config.walls.lineOutlineMix);
 				const auto width = static_cast<float>(lineWidthMm(build, member) * 0.001);
 				const auto band = [&](double from, double to, cedar::Color fill) {
 					if (to <= from) {
