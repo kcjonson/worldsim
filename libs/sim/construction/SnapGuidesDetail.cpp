@@ -298,7 +298,7 @@ namespace construction::snap_guides {
 					if (distanceBetween(context.cursor, raw) - insetReach(previous, raw, next, insetMeters) > range) {
 						continue;
 					}
-					point = toVec2d(outerFaceFlushCorner(ring, index, context.wallHalfThicknessMm));
+					point = meters(outerFaceFlushCorner(ring, index, context.wallHalfThicknessMm));
 				}
 				const double distance = distanceBetween(context.cursor, point);
 				if (distance > range) {

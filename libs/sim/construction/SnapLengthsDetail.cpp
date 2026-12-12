@@ -101,8 +101,7 @@ namespace construction::snap_lengths {
 				// Only an owner in reach pays for its insets; the others are dropped whatever their length.
 				const bool reachable = everywhere || ownerMeters <= range;
 				const auto corner = [&](std::size_t index) {
-					return inset && reachable ? snap_guides::outerFaceFlushCornerDouble(ring, index, context.wallHalfThicknessMm)
-											  : meters(ring[index]);
+					return meters(inset && reachable ? outerFaceFlushCorner(ring, index, context.wallHalfThicknessMm) : ring[index]);
 				};
 				const Vec2d first = corner(0);
 				Vec2d		start = first;
