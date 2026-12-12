@@ -118,6 +118,8 @@ Every behavior has its own duration, the longest it runs, counted from when the 
 
 A behavior runs its course when its chain finishes, its duration is up, or one of its own end conditions comes, and then it gives its relief. An episode interrupted gives none: a critical need taking him, a route that fails, leaving the colony. An interrupted episode is over and never resumed, and it still raises the behavior's affinity. A behavior picked that cannot start within one game hour, because he is in the middle of an action that cannot be interrupted, is over, with no relief.
 
+A behavior that comes in bursts gives its relief by the bursts delivered, however it ended: all of them, the whole relief; half of them, half; none, nothing. A colonist who has argued five of his ten when hunger takes him has half his relief. An interrupted episode that does not come in bursts still gives none. The time of a behavior in bursts counts from the first burst.
+
 Every behavior has its own cooldown: once an episode ends, however it ends, the colonist has no other episode until that behavior's cooldown is up. Durations and cooldowns are set from how long the real act takes and how long before a person would do it again.
 
 Relief is a timed positive thought. Its size comes from the behavior that gave it, not from the colonist's feeling about it:
@@ -132,6 +134,8 @@ Relief is a timed positive thought. Its size comes from the behavior that gave i
 ### How it spreads
 
 A behavior aimed at someone, or seen or heard by someone, gives them a thought: insulted, argued with, saw a fight, found their bed soiled, watched the stockpile thrown about. Those thoughts lower the witnesses' mood, and they make their own rolls. One colonist breaking in a crowded room is how three do.
+
+A behavior in bursts gives each colonist on the receiving end one thought an episode, which grows with each burst he hears or sees, from a small sting at the first to its full size at the last; his Log shows it once, with how many ("Sniped at by Bob x4"). Each receiver's thought is sized by the bursts he received.
 
 ---
 
@@ -189,7 +193,7 @@ Screen layout is in [In-game](../../ui/screens/in-game.md). This is what mood pu
 
 ### World view
 
-A colonist in an episode is seen doing it: walking off, arguing face to face, sitting idle beside their work. A colonist in a refusal state, or with an episode under way, carries a small marker above their head, coloured by severity.
+A colonist in an episode is seen doing it: walking off, arguing face to face, sitting idle beside their work. A colonist in a refusal state, or with an episode under way, carries a small marker above their head, coloured by severity. In a behavior that comes in bursts (Vent, Snipe, Argue, Spread gloom), the marker flashes as each burst begins, so the bursts read even when the other colonist stands still.
 
 ### Colonist roster
 
@@ -253,12 +257,14 @@ Average mood, the number of colonists in each band, and the most common mood cau
 
 Vent and Argue are one-sided: the colonist walks to the other colonist and vents or argues at them. The target gets the thought and its mood effect and keeps doing what they were doing.
 
+Vent, Snipe, Argue, and Spread gloom come in short bursts: a quick remark, a minute of venting or arguing, a spell of moping, with a short pause between and time to follow the other colonist when he moves on. A behavior's bursts are a count, and it ends when he has delivered them all, or when its time runs out because he could not keep up. Vent, Snipe, and Argue go to one colonist for the whole episode: he keeps after that one and leaves the others alone. Spread gloom walks over to whoever is nearest, mopes there, then walks to whoever is nearest next.
+
 | Behavior | Ramp | Base | Requires | More likely when | Duration | Ends | Cooldown | Relief |
 |---|---|---|---|---|---|---|---|---|
-| Vent to someone | 40 / 30 | 6 | colonist within 5 m | likes target x3, high Social Need x2 | 10 min | he has said his piece, or the listener walks out of earshot | 6 h | medium; small drain on the listener |
-| Snipe / insult | 40 / 30 | 6 | colonist within 5 m | dislikes target x3, crowded x1.5, low Civility x2 | 2 min | exchange finishes | 3 h | none |
-| Argue | 25 / 15 | 8 | colonist within 5 m | dislikes target x3, target also low x2 | 15 min | he has said his piece, or the target moves out of earshot | 12 h | small |
-| Spread gloom | 25 / 15 | 4 | 2+ colonists within 5 m | low colony mood x2 | 1 h | | 6 h | none |
+| Vent to someone | 40 / 30 | 6 | colonist within 5 m | likes target x3, high Social Need x2 | 6 bursts of 1 min, within 10 min | every burst delivered, or the 10 min are up | 6 h | medium, by bursts delivered; a small drain on the listener |
+| Snipe / insult | 40 / 30 | 6 | colonist within 5 m | dislikes target x3, crowded x1.5, low Civility x2 | 10 quick remarks, within 10 min | every remark made, or the 10 min are up | 3 h | none |
+| Argue | 25 / 15 | 8 | colonist within 5 m | dislikes target x3, target also low x2 | 10 bursts of 1 min, within 15 min | every burst delivered, or the 15 min are up | 12 h | small, by bursts delivered |
+| Spread gloom | 25 / 15 | 4 | 2+ colonists within 5 m | low colony mood x2 | 6 spells of 5 min moping, within 1 h | every spell done, or the hour is up | 6 h | none |
 | Fist fight | 25 / 15 | 4 | colonist within 3 m | argued with target recently x4, dislikes x3 | 2 min | one side hurt or flees, or a third breaks it up | 2 days | medium for the winner |
 
 ### Consumption
@@ -475,7 +481,7 @@ Kevin, 2026-12-12, on the stage 3 design:
 1. Affinities drift back toward the baseline by 0.002 a game hour, so a tendency earned in a bad week or two clears over about three weeks of not doing it. It is tuning data.
 2. Dawdle's "mood recovers" is mood back up to the colonist's roll line.
 3. Spread gloom's "nearby" is within 5 m.
-4. Vent ends with its relief when the listener walks out of earshot.
+4. A listener walking out of earshot ends a burst, not the episode: the burst counts, and he follows for the next (amended with Kevin's bursts answers, 2026-12-12).
 5. Poses and other animations for the behaviors are work of their own; a colonist in an episode is told apart by his task line, the badge on his card, and the marker over his head.
 6. A walk to the target that finds no way ends the episode with no relief.
 7. The mood cause shows on its own line under the mood meter ("Mood cause: Hunger") rather than beside the band, so a long cause ("Had an accident in public") fits at every interface size. A layout choice Kevin may revisit.
@@ -485,9 +491,9 @@ Kevin, 2026-12-12, on the stage 3 design:
 11. Oversleep's sleep spot is a bed he knows within 50 m, else where he stands: a bed farther off is farther than he walks in a mood.
 12. Dawdle's "no recreation" is recreation under 30, the need's own seek level; Wander off alone's "recent argument" is an argument within the last 24 game hours.
 13. A behavior's toast comes as he starts it, once, not as he sets off toward it, so one that never gets started tells the player nothing.
-14. Vent, Snipe, and Argue: he walks up to stand beside the other colonist, following him if he walks on; if the other is gone, or asleep, by the time he gets there, the episode is over with nothing said, no toast, and no relief. If the other dies or is gone while he is at it, it is over the same way: nothing more is said and there is no relief. If the other walks out of earshot while he is at it, he has said his piece: his relief, and the other's thought, since he heard some of it.
+14. Vent, Snipe, and Argue: he walks up to stand beside the other colonist, following him if he walks on; if the other is gone, or asleep, by the time he gets there, the episode is over with nothing said, no toast, and no relief. If the other dies, is gone, or falls asleep partway, it is over: nothing more is said, and his relief is for the bursts he got out. If the other walks out of earshot during a burst, that burst counts, since he heard some of it, and he follows for the next (amended with Kevin's bursts answers, 2026-12-12).
 15. Out of earshot, for Vent and Argue, is farther than 5 m from him, the distance he picks someone within.
-16. A sleeping colonist is nobody to vent to, snipe at, or argue with, as he picks and as he arrives, and does not see someone mope. Spread gloom needs two colonists within 5 m who are awake, so he never mopes at sleepers alone; its witnesses are whoever sees him as he starts, by sight, however many.
+16. A sleeping colonist is nobody to vent to, snipe at, or argue with, as he picks and as he arrives, and does not see someone mope. Spread gloom needs two colonists within 5 m who are awake, so he never mopes at sleepers alone; its witnesses are whoever sees him as each spell of moping starts, by sight, however many.
 17. What the others feel, each small and short beside an ordinary need's thought ("Slept on the ground" is -10 for a day): the listener's "Got an earful from Bob", -2 for 6 h; "Sniped at by Bob", -4 for 12 h; "Argued at by Bob", -4 for 12 h, -6 for 12 h for one of Civility 6 or less; and each colonist who sees Bob start moping, "Sat near a raincloud", -2 for 6 h. These are tuning numbers.
 18. The roster card shows a short text for an episode ("Venting", "Sniping", "Arguing", "Moping", "Dawdling", "Wandering off", "Sleeping in", "Going wherever"), since a target's name may not fit it; the info panel, the toast, and the Log show the whole label ("Arguing with Rosalind").
 19. Vent, Snipe, and Argue choose among the colonists near him by how near they are, how he feels about them (which applies once relationships exist), and how much of his mood they are behind: the nearest to hand, and someone he blames. The design names only "a colonist within 5 m"; these weights are the orchestrator's.
@@ -497,6 +503,17 @@ Kevin, 2026-12-12, on the stage 3 design:
 23. An episode takes stored food or goods even when another colonist was on his way to them: a hungry colonist goes for other food he knows, or goes without, and never comes back for what was taken. Goods delivered to a build site or a crafting station are never taken: only loose piles and storage containers.
 24. The thought and the label for Eat the last of something name the food, "Eating the last Berry", "Ate the last Berry", in its own name.
 25. Relieve self on a station or doorway ships its station half; a doorway joins once doors are something a colonist can pick out.
+
+Kevin, 2026-12-12, on the social behaviors:
+
+1. "I would imagine that vent or these are short bursts. so like 10 insults in row, which gives the colonist time to travel/chase in between them. not one long event." All four work this way: Vent, Snipe, Argue, and Spread gloom, which he picked as he mopes in bursts and follows people around.
+2. A behavior is sized by a count of bursts and ends when he has delivered them all, or when its time runs out because he could not keep up; the tables' minutes are that time, Snipe's stretched to 10 minutes for ten quick remarks with a pause between each and time to follow.
+3. The colonist on the receiving end gets one thought an episode that grows with the bursts that landed, one insult stinging a little and the last bringing it to its full size; his Log shows one entry, not one per burst.
+4. Relief is by bursts delivered: all of them, the whole relief; half, half; none, nothing. It follows the bursts delivered however the episode ended: stopped by hunger after five of ten, he has half his relief. The colonist on the receiving end keeps the sting for what he heard.
+5. Spread gloom walks to whoever is nearest each time, mopes there, then walks to whoever is nearest next.
+6. Vent, Snipe, and Argue keep to one colonist for the whole episode: he keeps after that one and leaves the others alone.
+7. The marker over his head flashes with each burst: "yes".
+8. The numbers and the lines: "good". Vent is 6 bursts of a minute within 10 minutes, Snipe 10 remarks of a quarter minute within 10, Argue 10 bursts of a minute within 15, and Spread gloom 6 spells of 5 minutes within the hour, with a quarter-minute pause between bursts; the stings and reliefs grow evenly with the bursts, and the first burst always stings a little.
 
 ## Addendum: superseded content
 
