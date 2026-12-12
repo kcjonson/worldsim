@@ -75,7 +75,9 @@
 
   <!-- Minimum angle at a wall junction. Identical value to minCornerAngleDegrees (30°)
        and enforces the same no-knife-edge invariant. Stored separately so drawing-tool
-       callers can express wall-specific intent without coupling to the foundation field. -->
+       callers can express wall-specific intent without coupling to the foundation field.
+       Walls are held to it as drawn: what millimetre rounding can turn an angle by on the
+       shortest wall (0.33° at 0.5 m) is allowed for, so a wall drawn at 30° is never refused. -->
   <minWallJunctionAngleDegrees>30.0</minWallJunctionAngleDegrees>
 
   <!-- Minimum face-to-face clearance between parallel walls (thickness included).

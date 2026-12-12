@@ -1103,6 +1103,16 @@ namespace {
 				removalSel != nullptr && m_drawingSystem->world().getRemoval(removalSel->id) == nullptr) {
 				m_selectionSystem->clearSelection();
 			}
+			// A wall another wall joins is split into two pieces with new ids, and a demolished wall or opening is
+			// gone; a selection of one that no longer exists goes with it. An opening keeps its id across a split.
+			if (const auto* wallSel = std::get_if<world_sim::WallSegmentSelection>(&m_selectionSystem->current());
+				wallSel != nullptr && m_drawingSystem->world().getSegment(wallSel->id) == nullptr) {
+				m_selectionSystem->clearSelection();
+			}
+			if (const auto* openingSel = std::get_if<world_sim::OpeningSelection>(&m_selectionSystem->current());
+				openingSel != nullptr && m_drawingSystem->world().getOpening(openingSel->id) == nullptr) {
+				m_selectionSystem->clearSelection();
+			}
 
 			// Feed the current selection's room id to the overlay so it can draw the
 			// gold selected highlight; 0 (no room selected) clears it.
