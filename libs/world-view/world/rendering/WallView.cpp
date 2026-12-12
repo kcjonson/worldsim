@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -146,17 +147,20 @@ namespace worldview {
 				const double						heightFraction = static_cast<double>(wallRegion.heightSteps) / static_cast<double>(build.fullHeightSteps);
 				liftMeters = static_cast<double>(build.wallLift) * static_cast<double>(build.wallHeightMeters) * heightFraction;
 
-				// Section 7.5: a wall too thin for two held faces and the least cap has no taper. It stands straight, a box
-				// with a face on each edge its lift shows, while that lift is a face's least width on the screen; under
-				// that it is its cap and outline alone.
-				const double			  density = static_cast<double>(build.pixelsPerMeter);
-				const double			  faceMinimum = static_cast<double>(build.config.walls.faceMinimumPixels) / density;
-				const double			  capMinimum = static_cast<double>(build.config.walls.capMinimumPixels) / density;
-				straightFacesShow = liftMeters >= faceMinimum;
+				// Section 7.5's ranges are decided on whole millimetres against the pixel keys, so a wall exactly at a limit
+				// is on its upper side whatever the density's bits: a prism at the prism's least width, straight faces at a
+				// lift of a face's least width.
+				const double density = static_cast<double>(build.pixelsPerMeter);
+				const auto	 atLeastPixels = [density](std::int64_t millimetres, double pixels) {
+					  return static_cast<double>(millimetres) * density >= pixels * 1000.0;
+				};
+				const double			  facePixels = static_cast<double>(build.config.walls.faceMinimumPixels);
+				const double			  prismPixels = 2.0 * facePixels + static_cast<double>(build.config.walls.capMinimumPixels);
+				const double			  faceMinimum = facePixels / density;
+				straightFacesShow = atLeastPixels(std::llround(liftMeters * 1000.0), facePixels);
 				std::vector<std::int64_t> taperMm(shape.segments.size(), 0);
 				for (std::size_t segment = 0; segment < shape.segments.size(); ++segment) {
-					const double thickness = 2.0 * static_cast<double>(shape.geometrySegments[segment].halfThicknessMm) * 0.001;
-					if (thickness >= 2.0 * faceMinimum + capMinimum) {
+					if (atLeastPixels(2 * shape.geometrySegments[segment].halfThicknessMm, prismPixels)) {
 						taperMm[segment] = std::llround(static_cast<double>(shape.taperMm[segment]) * heightFraction);
 					}
 				}
@@ -611,6 +615,7 @@ namespace worldview {
 		if (!shape.accepted() || shape.footprint.empty()) {
 			return view;
 		}
+		assert(build.pixelsPerMeter > 0.0F && "a wall view is built at a level's density, and every level is over zero");
 
 		std::vector<std::size_t>   regionOf(shape.segments.size(), 0);
 		std::vector<std::uint32_t> rank(shape.segments.size(), 0);
