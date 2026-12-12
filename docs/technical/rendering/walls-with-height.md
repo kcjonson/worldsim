@@ -791,7 +791,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings -
 14. `control?action=exit`.
 ```
 
-The floor's unit tests and its scenario steps are in section 17.13. Opening thickness (14.9) is the scenario's steps 43 to 65: each preset placed from the strip and read back from `what=construction`, a split that keeps them, the dev verb's default and its unknown preset, and, with the Thick preset set to 0.18 m in `materials.xml` and the game reloaded, the faded card and the refusal on a Light wall.
+The floor's unit tests and its scenario steps are in section 17.13. Opening thickness (14.9) is the scenario's steps 43 to 74: each preset placed from the strip and read back from `what=construction`, a split that keeps them, the dev verb's default and its unknown preset, and, with the Thick preset set to 0.18 m in `materials.xml` and the game reloaded, the faded card and the refusal on a Light wall.
 
 ## 16. Docs that change when it is built
 
