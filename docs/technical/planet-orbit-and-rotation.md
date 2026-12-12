@@ -126,6 +126,8 @@ meanAnomaly      = eccentricAnomaly - eccentricity sin(eccentricAnomaly)
 orbitFraction    = frac(meanAnomaly / (2 pi))
 ```
 
+The round trip from season angle to orbit fraction and back holds to about 5e-9 rad, the accuracy of `det_math`'s atan2 (section 11).
+
 Seasons are unequal in length on an eccentric orbit (Kepler's second law), so samples evenly spaced in season angle are not evenly spaced in time; averages over them weight each by its duration.
 
 ## 4. Tidal despinning
@@ -227,7 +229,7 @@ noonLongitude  = wrap( noonLongitudeAtPerihelion
 hourAngle      = wrap(longitude - noonLongitude)          0 at true noon, > 0 afternoon
 ```
 
-`orbitCycles` is used as it is, never reduced first: both cycle counts are counted from the perihelion of the landing year, the one the orbital alignment refers to (section 10), and `startOrbitFraction` can be slightly negative after the landing's sunrise snap. Only `frac` of each count reaches trig. `noonLongitude` is the longitude where the true sun is on the meridian; the subsolar point is (declination, noonLongitude). A settled synchronous planet has `rotationCycles == orbitCycles`, so its noon longitude stays put but for the equation of time: on an eccentric orbit it rocks east and west once a year by the equation of the centre, about +-2 eccentricity rad (libration in longitude). Nothing special-cases it.
+`orbitCycles` is used as it is, never reduced first: both cycle counts are counted from the reference perihelion, the one the orbital alignment refers to and the slider's 0 marks (section 10), and `startOrbitFraction` can fall slightly below 0 or reach 1 or more after the landing's sunrise snap. Only `frac` of each count reaches trig. `noonLongitude` is the longitude where the true sun is on the meridian; the subsolar point is (declination, noonLongitude). A settled synchronous planet has `rotationCycles == orbitCycles`, so its noon longitude stays put but for the equation of time: on an eccentric orbit it rocks east and west once a year by the equation of the centre, about +-2 eccentricity rad (libration in longitude). Nothing special-cases it.
 
 Precision: after 1000 years an Earth's `rotationCycles` is about 3.7e5, whose spacing in a double is 6e-11 of a turn (5 microseconds); its `orbitCycles` is about 1000, spaced 1e-13 of a year apart. Centuries of play cost nothing visible.
 
@@ -285,12 +287,18 @@ Twilight is the same routine at a lower threshold (civil -6, nautical -12, astro
 `nextSunEvent` finds the next sunrise or sunset at a place, and `startClock` uses the same routine (section 10). Over a search window:
 
 ```
-step = min(windowSeconds, solarDaySeconds, orbitalPeriod) / 96          solarDaySeconds is skipped when infinite
-sampleCount = min(ceil(windowSeconds / step), kMaxSunEventSamples)       kMaxSunEventSamples 6144; step widened to fit
 eventValue(time) = sin(elevation(time)) - sin(thresholdElevation(time))  the disk-top threshold
+step = min(solarDaySeconds, orbitalPeriod) / 96                          orbitalPeriod / 96 when solarDaysPerOrbit == 0
+solarRate = 2 pi solarDaysPerOrbit / orbitalPeriod                       only when solarDaysPerOrbit != 0
+samples: every step across the window, plus every true noon and true midnight at the place inside it
+true noon:     start at the mean noon (meanHourAngle 0, exact from the mean rate), then 3 secant steps
+               time -= wrap(hourAngle(time)) / solarRate
+true midnight: the same from the mean midnight, with wrap(hourAngle(time) - pi)
 ```
 
-A sunrise is a step where `eventValue` goes from below zero to zero or above, a sunset the reverse. Each bracketed crossing is refined by 50 bisection steps, which puts it within a microsecond on any planet in range. The samples and the bisection are fixed in count, so the answer is deterministic.
+The samples are taken in time order; a sunrise is a pair of neighbours where `eventValue` goes from below zero to zero or above, a sunset the reverse, and each bracketed crossing is refined by 50 bisection steps, which puts it within a microsecond on any planet in range. Counts are fixed by the window, so the answer is deterministic.
+
+The noons and midnights are there because they are the day's elevation extremes: with the declination barely moving over a day, a day with any sunlight is above the threshold at its true noon and below it at the midnights either side, so every sunrise and sunset pair is bracketed, even a polar-edge day or night shorter than one step (a step is 15 minutes on Earth). There is no cap on the sample count; the cost is 96 samples per solar day or year in the window plus two per solar day, and 50 per event found, so a caller asking across a long window pays for it (`startClock` asks across one solar day). The secant steps converge where the equation of time changes slower than half the solar rate, which holds on every planet where `dailyMeanIsLocal`; on a slow rotator whose libration is as fast as its day it may not, and there the finest event the routine is sure to resolve is one step long.
 
 ## 7. Sunlight at the top of the atmosphere
 
@@ -346,7 +354,7 @@ struct PlanetParams {
 // worldgen/data/GeneratedWorld.h
 struct OrbitalAlignment {
     double seasonAngleAtPerihelionDegrees{};   // [0, 360)
-    double noonLongitudeAtPerihelionDegrees{}; // [0, 360), at the perihelion of the landing year
+    double noonLongitudeAtPerihelionDegrees{}; // [0, 360), at the reference perihelion (orbitCycles 0)
 };
 
 struct GeneratedWorld {
@@ -388,8 +396,8 @@ struct PlanetOrbit {
     double tidalSettlingTimeYears{};            // how long the tides need; settled when <= planetAge
     bool dailyMeanIsLocal{};                    // section 7
     bool hasSeasons{};                          // some place's swing reaches kSeasonSwingThreshold
-    std::array<SeasonRange, kLatitudeProfileCount> latitudeSeasonProfile{}; // read when dailyMeanIsLocal
-    std::vector<SeasonRange> placeSeasonProfile;  // latitude-major, 37 x 72; read when !dailyMeanIsLocal, else empty
+    std::array<SeasonRange, kLatitudeProfileCount> latitudeSeasonProfile{}; // section 9: the full-day and slow cases
+    std::vector<SeasonRange> placeSeasonProfile;  // latitude-major, 37 x 72; the resonant case only, else empty
 };
 
 PlanetOrbit derivePlanetOrbit(const PlanetParams& params, const DerivedPlanetValues& derived,
@@ -397,8 +405,9 @@ PlanetOrbit derivePlanetOrbit(const PlanetParams& params, const DerivedPlanetVal
 
 // worldgen/orbit/SunPosition.h
 struct PlanetTime {
-    double startOrbitFraction{};  // orbit fraction at planet time 0; [0, 1) from the slider, may fall
-                                  // just below 0 after the sunrise snap; never wrapped
+    double startOrbitFraction{};  // orbit cycles from the reference perihelion at planet time 0; [0, 1)
+                                  // from the slider, may fall just below 0 or reach 1 or more after the
+                                  // sunrise snap; never wrapped
     double secondsSinceStart{};   // planet time, game seconds
 };
 
@@ -485,17 +494,37 @@ A place's season is where it is in its own cycle of sunlight: summer when its su
 - A backward-spinning planet: the same as its mirror below 90 deg.
 - A slow rotator: each longitude has its own cycle, its long days and nights included.
 
-The season signal depends on the planet:
+The season signal is a direct function of time and place, the place's sunlight averaged over a window centred on the instant:
 
-- `dailyMeanIsLocal`: the zonal daily mean (section 7). Sunlight is the same along a circle of latitude, so the signal and its profile are per latitude and exact.
-- Otherwise: the place's own sunlight averaged over a window centred on the instant, `seasonWindow = min(solarDaySeconds, orbitalPeriod / 12)` (the year over 12 when the solar rate is 0), taken as the trapezoid of 9 instantaneous samples `seasonWindow / 8` apart. A window of one solar day makes it the place's own daily mean; the cap of a twelfth of the year keeps an eccentric year's swing visible on a planet whose day is longer than that.
+```
+seasonWindow   = (solarDaysPerOrbit == 0) ? orbitalPeriod / 12 : min(solarDaySeconds, orbitalPeriod / 12)
+arcHalfWidth   = pi * min(1, |solarDaysPerOrbit| / 12)        the half-width of the hour angles the window sweeps
+sunHeight      = sin(latitude) sin(declination)               declination and flux taken at the window's centre
+sunSwing       = cos(latitude) cos(declination)
+seasonSignal   = flux * arcAverage(sunHeight, sunSwing, hourAngle, arcHalfWidth)
 
-`derivePlanetOrbit` builds the matching profile, the least and greatest of the signal:
+arcAverage(sunHeight, sunSwing, centre, halfWidth):
+    if halfWidth == 0: return max(0, sunHeight + sunSwing cos(centre))
+    daylight = geometricSunriseHourAngle                       0 in polar night, pi in polar day
+    total = 0
+    for turn in -1, 0, 1:
+        from = max(centre - halfWidth, -daylight + 2 pi turn)
+        to   = min(centre + halfWidth,  daylight + 2 pi turn)
+        if to > from: total += sunHeight (to - from) + sunSwing (sin(to) - sin(from))
+    return total / (2 halfWidth)
+```
 
-- `latitudeSeasonProfile`: each whole degree of latitude from -90 to 90, over 360 even orbit fractions of the year (one Kepler solve per sample, shared by every latitude).
-- `placeSeasonProfile`: every 5 deg of latitude and longitude (37 by 72), over a span of `min(max(orbitalPeriod, solarDaySeconds), 4 orbitalPeriod)` from the landing year's perihelion, sampled every `seasonWindow / 8`. Each sample time works out the sun's declination, noon longitude and flux once and then takes one cosine per grid place; each place's window signal is a running trapezoid over its last 9 samples. That is at most about 400 sample times by 2664 places, a few milliseconds on load. A planet whose day and year never line up has no exact repeat; four years is a long enough look to set the range, and the profile only normalizes the phase.
+The average over an arc of hour angles is exact in closed form, so there is no quadrature and no ripple from sampling; a full-turn arc gives exactly `dailyMeanInsolation`. The one approximation is holding the declination and the distance at the window's centre, the same one the zonal daily mean makes. A window of one solar day makes the signal the place's own daily mean; the cap of a twelfth of the year keeps an eccentric year's swing visible on a planet whose day is longer than that, and makes the arc a part of the day, so each longitude sees its own long day and night. The signal keeps no state, so it needs no warm-up.
 
-`seasonAt` interpolates the range at the place (linearly between whole degrees of latitude, or bilinearly on the 5 deg grid with longitude wrapping), computes the signal now and `seasonWindow / 8` later (`orbitalPeriod / 720` later for the zonal signal), and reads where it sits:
+`derivePlanetOrbit` builds the profile, the least and greatest of the signal, in one of three ways, each fixed in cost:
+
+- Full-day arc (`|solarDaysPerOrbit| >= 12`, every planet where `dailyMeanIsLocal` among them): the signal is the same along a circle of latitude, so `latitudeSeasonProfile` holds each whole degree of latitude over 360 even orbit fractions of the year. 65,160 evaluations and 360 Kepler solves.
+- Resonant (`2 solarDaysPerOrbit` an exact integer, which every settled planet is): day and year repeat together every year (integer) or every two years (half-integer), and each longitude has its own cycle. `placeSeasonProfile` holds every 5 deg of latitude and longitude (37 by 72) over that repeat, sampled at 720 even times. 1,918,080 evaluations and 720 Kepler solves.
+- Any other slow rotator: day and year never repeat together, so over the planet's time every longitude meets every hour angle at every point of the orbit. `latitudeSeasonProfile` holds each whole degree of latitude over a 96 by 96 grid of orbit fraction and window-centre hour angle. 1,668,096 evaluations and 96 Kepler solves.
+
+The worst case is under 2 million closed-form evaluations on load, whatever the eccentricity or the day. A slow rotator just off a resonance takes the third way and gets the range it reaches over a very long time, wider than one colony sees; the profile only normalizes the phase, so that is acceptable.
+
+`seasonAt` interpolates the range at the place (linearly between whole degrees of latitude, or bilinearly on the 5 deg grid with longitude wrapping), computes the signal now and `orbitalPeriod / 720` later, and reads where it sits:
 
 ```
 range           = greatestSunlight - leastSunlight
@@ -532,14 +561,14 @@ Daily sunlight swing is a proxy: how much temperature swings also depends on oce
 
 The orbital position slider (world generation and landing) is an orbit fraction: linear in time, 0 at perihelion. At the first landing its position becomes planet time 0, and `startClock` turns it into the stored start:
 
-1. Snap to sunrise. When `dailyMeanIsLocal`, the start moves to the sunrise at the landing site nearest the slider's position, searched over half a solar day either side with the sun event routine (section 6). A snap moves the orbit by at most half a solar day, no more than 1/60 of the year. The snapped `startOrbitFraction` is not wrapped: a sunrise just before perihelion gives a value just below 0.
-2. No sunrise in that window (polar day or night): the start moves to the nearest moment within half a solar day when the zone's clock reads `kMorningClockSeconds` (21600, 06:00), or a quarter of the solar day on a planet whose day is shorter than 6 hours. That moment needs no search: the mean time advances at exactly the solar rate.
+1. Snap to sunrise. When `dailyMeanIsLocal`, the start moves to the sunrise at the landing site nearest the slider's position, searched over half a solar day either side with the sun event routine (section 6). A snap moves the orbit by at most half a solar day, no more than 1/60 of the year. The snapped `startOrbitFraction` is not wrapped: a sunrise just before the reference perihelion gives a value just below 0, and a slider near 1 whose sunrise falls after the next perihelion gives 1 or more.
+2. No sunrise in that window (polar day or night): the start moves to the nearest moment within half a solar day when the zone's clock reads `morningClockSeconds = min(kMorningClockSeconds, solarDaySeconds / 4)`, with `kMorningClockSeconds` 21600 (06:00). On a day of 24 hours or more that is 06:00; on a shorter one it is a quarter of the day, so the start is always before noon (06:00 would come after noon on a day under 12 hours). That moment needs no search: the mean time advances at exactly the solar rate.
 3. When `dailyMeanIsLocal` is false the start doesn't snap. Half a solar day is then more than 1/60 of the year, and a snap would move the season visibly. The start is the slider's position.
-4. The time zone is the first landing site's longitude. When `solarDaysPerOrbit == 0`, `clockSecondsAtStart = kMorningClockSeconds`. Otherwise `clockSecondsAtStart = sunAt(orbit, planetTimeOrigin, landingSite).localMeanTimeFraction * solarDaySeconds`; the landing site is on the zone's longitude, so its local mean time is the zone's.
+4. The time zone is the first landing site's longitude. When `solarDaysPerOrbit == 0`, `clockSecondsAtStart = kMorningClockSeconds` (21600, with no division by the infinite day). Otherwise `clockSecondsAtStart = sunAt(orbit, planetTimeOrigin, landingSite).localMeanTimeFraction * solarDaySeconds`; the landing site is on the zone's longitude, so its local mean time is the zone's.
 
 An hour on the clock is 3600 game seconds. `ClockStart` is saved with the game, not the planet: the same planet can be landed on at any orbital position.
 
-The orbital alignment refers to the perihelion of the landing year, the year planet time 0 falls in, and worldgen's samples and the globe's slider use that same year (orbit fractions 0 to 1 from that perihelion). On a fast-rotating or settled planet every year is the same, and on a slow one the landing year is the one worldgen sampled.
+The orbital alignment refers to the reference perihelion, `orbitCycles` 0, the one the slider's 0 marks. Worldgen's samples and the globe's slider use the year that starts there (orbit fractions 0 to 1), and planet time 0 lies in it or within half a solar day of it. On a fast-rotating or settled planet every year is the same, and on a slow one the year after the reference perihelion is the one worldgen sampled.
 
 ### Reading the clock
 
@@ -556,18 +585,18 @@ else:
 
 ## 11. Worked checks
 
-Test expectations for the implementation. Inputs are PlanetParams unless noted; "spin given" tests set the actual spin and tilt on `PlanetOrbit` directly, bypassing section 4. The solar constant is 1361 W/m^2 where a value is quoted.
+Test expectations for the implementation. Angle tolerances are bounded by `det_math`'s accuracy: its atan2 and asin are good to about 1e-9 relative (`DeterministicMath.h`), and measured errors reach about 4.9e-10 rad, so a value that passes through them can't be held tighter than about 1e-9 rad (6e-8 deg). Inputs are PlanetParams unless noted; "spin given" tests set the actual spin and tilt on `PlanetOrbit` directly, bypassing section 4. The solar constant is 1361 W/m^2 where a value is quoted.
 
 | Case | Inputs | Expect |
 |---|---|---|
 | Earth year | starMass 1, semiMajorAxis 1, planetMass 1 | 365.2563 d (+-0.001) |
 | Earth day (spin given) | sidereal 86164.0905 s, tilt 23.44, eccentricity 0.0167 | solar day 86400.0 s (+-0.1) |
-| Earth declination | season angle 90 deg | 23.44 deg (+-1e-9) |
+| Earth declination | season angle 90 deg | 23.44 deg (+-1e-7 deg) |
 | Earth day length | latitude 40, season angle 90, eccentricity 0 | geometric 14.84 h; to the disk top (Sun's radius at 1 AU) 14.90 h (+-0.02) |
 | Earth daily sunlight | eccentricity 0: equator at an equinox; north pole at season angle 90 | 433.2 W/m^2; 541.4 W/m^2 (+-0.1) |
-| Earth seasons | eccentricity 0.0167, tilt 23.44, seasonAngleAtPerihelion 283 | swing 0.157 at the equator (None), 0.200 at 8 deg, 0.237 at 10 deg (named) (+-0.003); planet has seasons |
+| Earth seasons | eccentricity 0.0167, tilt 23.44, seasonAngleAtPerihelion 283 | swing 0.157 at the equator (None), 0.209 at 8.5 deg, 0.237 at 10 deg (both named) (+-0.003); planet has seasons |
 | No tilt, no eccentricity | tilt 0, eccentricity 0 | every place: phase 0, None, swing 0; planet has no seasons |
-| Azimuth and the sun vector | Earth, eccentricity 0, season angle 0 | equator at noon: sunUp 1, sunEast 0, sunNorth 0 (+-1e-12); latitude 40 at noon: elevation 50 deg, azimuth 180 deg (+-1e-9); latitude 40 at hour angle +90 deg: elevation 0, azimuth 270 deg (+-1e-9) |
+| Azimuth and the sun vector | Earth, eccentricity 0, season angle 0 | equator at noon: sunUp 1, sunEast 0, sunNorth 0 (+-1e-12); latitude 40 at noon: elevation 50 deg (+-1e-7 deg), azimuth 180 deg (+-1e-9 deg); latitude 40 at hour angle +90 deg: elevation 0, azimuth 270 deg (+-1e-7 deg) |
 | Mars (spin given) | semiMajorAxis 1.523679, planetMass 0.107, sidereal 88642.66 s, tilt 25.19 | year 686.97 d; solar day 88775.2 s (+-0.5) |
 | Venus (spin given) | semiMajorAxis 0.723332, planetMass 0.815, sidereal 243.0185 d, tilt 177.36 | year 224.70 d; solarDaysPerOrbit 1.9246 (+-1e-4), positive, so the sun rises in the local east under the right-hand rule; solar day 116.75 d; declinations identical to a tilt of 2.64 (+-1e-12) |
 | No tilt, eccentric | tilt 0, eccentricity 0.1, semiMajorAxis 1 | declination always 0; equator daily mean 534.8 W/m^2 at perihelion, 358.0 at aphelion; summer at every place round perihelion, winter round aphelion; equation of time peaks at +-11.47 deg of hour angle (+-0.01) |
@@ -580,12 +609,17 @@ Test expectations for the implementation. Inputs are PlanetParams unless noted; 
 | Tilt crossover | eccentricity 0 | annual mean at the pole below the equator's at tilt 53.5, above at 54.5 |
 | Equation of time, tilt only | eccentricity 0, tilt 23.44 | peak 2.467 deg of hour angle (+-0.001) |
 | Kepler | eccentricity 0.95, mean anomaly across (-pi, pi] | residual of `meanAnomaly - (eccentricAnomaly - eccentricity sin(eccentricAnomaly))` under 1e-12 |
-| Season angle round trip | eccentricity 0, 0.5, 0.95; 360 season angles each | the season angle at `orbitFractionAtSeasonAngle(angle)` equals the angle (+-1e-9 rad) |
+| Season angle round trip | eccentricity 0, 0.5, 0.95; 360 season angles each | the season angle at `orbitFractionAtSeasonAngle(angle)` equals the angle (+-5e-9 rad) |
 | Daily mean against the integral | eccentricity 0, 0.3, 0.6, 0.9, each at perihelionSolarDaysPerYear exactly 30; tilt 23.44, latitude 40, longitudes every 30 deg, orbit fractions 0, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 0.9, 0.95, 0.98 | `dailyMeanIsLocal` true; mean of `insolation` over one solar day centred on the instant (2000 trapezoid steps) differs from `dailyMeanInsolation` by at most 0.025 times the current flux |
+| Season signal, full arc | any planet, arcHalfWidth pi | `seasonSignal` equals `dailyMeanInsolation` (+-1e-9 relative) at every latitude, polar day and night included |
+| Season profile cost | eccentricity 0.95 with 1308 solar days per orbit; a settled 3:2 planet; solarDaysPerOrbit 0.37 | profiles built by the full-day, resonant and third ways, with 65,160, 1,918,080 and 1,668,096 signal evaluations |
+| Sun events | Earth-like planet, latitude 66.4, the days round the solstice when the sun just grazes the horizon | every sunrise and sunset is found, each sunrise paired with the sunset after it, even where the day is shorter than one step |
+| Morning start | solar day 10 h, polar night at the landing | clockSecondsAtStart 9000 (a quarter of the day), before noon |
 | Clock rollover | solar day 86400 s, clockSecondsAtStart 0 | at 86399.9 s: Day 1, 86399.9 s; at 86400 s: Day 2, 0 s |
 | Backward sun | tilt 0, 0.5 rotations per orbit (solarDaysPerOrbit -0.5) | solar day two years; the day number rolls over every two years; localMeanTimeFraction increases with time |
 | Landing snap | Earth-like planet, slider 0.25, landing at latitude 40 | the start is within half a solar day of the slider; the sun's elevation there equals the disk-top threshold within 1e-6 rad and is rising |
 | Snap before perihelion | Earth-like planet, slider 0.0005, landing longitude chosen so the nearest sunrise comes before perihelion | `startOrbitFraction` below 0, not wrapped to near 1; `sunAt` continuous across planet time 0 |
+| Snap past perihelion | Earth-like planet, slider 0.9995, landing longitude chosen so the nearest sunrise comes after the next perihelion | `startOrbitFraction` 1 or more, not wrapped to near 0; `sunAt` continuous across planet time 0 |
 | Alignment stored | any planet | save and load give bit-equal `seasonAngleAtPerihelionDegrees` and `noonLongitudeAtPerihelionDegrees` |
 | Bit identity | a fixed grid of times and places on the Earth, Venus, slow-rotator and synchronous planets above | an FNV-1a hash over the bits of every `SunState` and `SeasonState` field equals its golden value on every CI compiler |
 
