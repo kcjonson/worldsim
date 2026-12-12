@@ -58,7 +58,7 @@ A persistent thin bar on the **left side** providing game state and controls.
 ### 1.1 Date/Time Display (Left)
 
 ```
-Day 15, Summer | 14:32
+Day 15 | 14:32
 ```
 
 - **Day number** — Days since landing, a day being one rotation of the planet against its sun

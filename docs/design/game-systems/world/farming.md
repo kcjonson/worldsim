@@ -458,7 +458,7 @@ Seed keeps for a while. Each seed item gives how many real years it keeps (scale
 
 Discovery gates seed as it gates everything: colonists never go looking for plants they haven't seen, so seed comes from plants and stores the colony remembers.
 
-- Wild plants. Gather seed is its own action, separate from harvesting a plant's food, and its own piece of knowledge (below). A wild plant gives seed only when its own phenology has it in seed, which is its season: wild barley in late summer, a wild turnip early in the summer of its second year. Wild plants give little seed each.
+- Wild plants. Gather seed is its own action, separate from harvesting a plant's food, and its own piece of knowledge (below). A wild plant gives seed only when its own phenology has it in seed, which is its season: wild barley as its seed ripens, after the place's sunlight peaks, and a wild turnip in its second year, as the place's sunlight nears its peak. Wild plants give little seed each.
 - The colony's own plantings. A crop whose seed is its food brings its seed in with the harvest, since the grain, beans, or tubers harvested are the seed item, and a biennial leaves part of its planting in the ground to flower the next year ([Biennials kept for seed](#biennials-kept-for-seed)).
 - Items found at the start. A start may scatter items around where the colony begins, or none, as its scenario sets ([Scenario select](../../ui/screens/scenario-select.md)), and seed may be among them like any other item.
 - Other sources: wreckage and salvage, trade and other survivors, and discoveries. Seed turns up as an item like any other, and for a crop with no wild form these are the only way to start it. Seeing the seed teaches the colony the plant, as any found item does ([Technology discovery](../colonists/technology-discovery.md)).
@@ -582,7 +582,7 @@ Copy schedule on a field, then Paste schedule on one or more selected fields, co
 A field warns before it goes wrong, in the scheduler and on its panel, one line each, in the severity colours (green, orange, red):
 
 - `Won't ripen before frost in most years here`.
-- `Seed: needs 52 kg, 6 kg in storage, no known source` (or `wild barley sets seed late summer`).
+- `Seed: needs 52 kg, 6 kg in storage, no known source` (or `wild barley sets seed after the sunlight peaks`).
 - `Barley: seed covers about 45 of 120 m2`.
 - `Harvest needs about 60 colonist-hours, the window here is usually 3 days`: the field is bigger than its farmers.
 - `Fertility falls about 8% each rotation. Add a legume or fallow year, or fertilize`. The Fertility effect of each entry is shown beside it as a signed number, with the total per rotation.
@@ -600,7 +600,7 @@ Where the normals at a field never bring the night minimum below the kill temper
 ### Layout of the dialog
 
 - A list of the rotation's entries down the left, year by year, each with its crop, its Fertility effect, and its predicted harvest in kg. Add, remove, and reorder entries there; the picker opens from each.
-- A timeline across the year on the right, the planet's seasons as bands across the top, the frost-risk bands shaded at the ends, and a line for now. Each crop entry is a bar divided into its stages, with its steps and its latest-sow date as markers on it. All years of the rotation stack, so a winter crop's bar wraps visibly from one year into the next.
+- A timeline across the year on the right, the field's season phase as a band across the top ([Planet orbit and rotation](../../../technical/planet-orbit-and-rotation.md#9-seasons)), the frost-risk bands shaded at the ends, and a line for now. Each crop entry is a bar divided into its stages, with its steps and its latest-sow date as markers on it. All years of the rotation stack, so a winter crop's bar wraps visibly from one year into the next.
 - Clicking a step opens its settings beside the timeline: its trigger, thresholds, and options (fertilizer and rate, a biennial's seed share).
 - A foot with the totals: predicted harvest per product in kg, seed needed and in storage, work estimated against the window, Fertility per rotation, and the warnings.
 
