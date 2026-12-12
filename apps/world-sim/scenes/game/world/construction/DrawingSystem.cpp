@@ -4,6 +4,8 @@
 #include "UserSettings.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <assets/DetailLevels.h>
+#include <assets/ViewConfig.h>
 #include <construction/ItemClearance.h>
 #include <construction/OpeningGeometry.h>
 #include <construction/RectangleSnap.h>
@@ -21,7 +23,6 @@
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
 #include <cedar/vector/Tessellator.h>
-#include <world/rendering/ColorShades.h>
 #include <world/rendering/OpeningDrawing.h>
 
 #include <glm/geometric.hpp>
@@ -2758,7 +2759,18 @@ namespace world_sim {
 
 		// Geometry + state-derived styling come from the version-keyed cache;
 		// only build progress (ECS blueprint workDone/workTotal) is read per frame.
-		committedCache_.refresh(constructionWorld_, drawnFlat);
+		// A blueprint foundation's step lines follow the detail level the camera's
+		// density picks, as a built floor's faces do.
+		const assets::GameViewConfig& viewConfig = assets::GameViewConfig::Get();
+		committedCache_.refresh(
+			constructionWorld_,
+			drawnFlat,
+			{
+				.detailLevel = assets::detailLevelFor(viewConfig.config().walls.detailLevels, kPixelsPerMeter * camera_->zoom()),
+				.viewRevision = viewConfig.revision(),
+				.foundationHeightMeters = ConstructionRegistry::Get().constraints().foundationHeightMeters,
+			}
+		);
 
 		// Cull to the viewport. The margin covers outline widths and the band
 		// half-thickness so edge geometry doesn't pop at the screen border.
@@ -2775,20 +2787,19 @@ namespace world_sim {
 			return camera_->worldToScreen(w.x, w.y, viewportW, viewportH, kPixelsPerMeter);
 		};
 
-		// --- Committed foundations: build-progress visualization (D8) ----------
-		// Each foundation renders in three layers: a faint translucent "blueprint" base
-		// fill always, then a material-colored fill whose alpha ramps with build progress
-		// (workDone/workTotal from the blueprint entity), then an outline whose weight/
-		// brightness firms up as the structure approaches Built. A proportional opacity
-		// ramp is the slice's progress viz; the baked element-emitter index-prefix (a
-		// deterministic per-element reveal) is the later optimization noted in D8.
+		// --- Unbuilt foundations: the wireframe of the slab, with a fill (D8) ----------
+		// Each renders in three layers over its floor: a faint translucent "blueprint"
+		// base fill always, then a fill in the floor's colour whose alpha ramps with
+		// build progress (workDone/workTotal from the blueprint entity), then its outline
+		// and the lines of the step it will have when built, which firm up as it
+		// approaches Built. A built foundation is drawn by the floor views.
 		std::vector<cedar::Vec2> screen;
 		std::vector<cedar::Vec2> fill;
 		for (const auto& g : committedCache_.foundations()) {
 			if (!g.aabb.intersects(visibleWorld)) {
 				continue;
 			}
-			const float progress = blueprintProgress(g.built, g.entity);
+			const float progress = blueprintProgress(false, g.entity);
 
 			screen.clear();
 			screen.reserve(g.ring.size());
@@ -2813,10 +2824,9 @@ namespace world_sim {
 			});
 
 			// Layer 2: progress fill, alpha proportional to workDone/workTotal. Ramps from a
-			// barely-there tint at 0% to a solid floor at 100% / Built.
+			// barely-there tint at 0% to nearly the floor's own colour at 100%.
 			if (progress > 0.0F) {
-				const float fillAlpha =
-					g.built ? fs.progressAlphaMax : (fs.progressAlphaMin + (fs.progressAlphaMax - fs.progressAlphaMin) * progress);
+				const float fillAlpha = fs.progressAlphaMin + (fs.progressAlphaMax - fs.progressAlphaMin) * progress;
 				cedar::Primitives::drawTriangles({
 					.vertices = fill.data(),
 					.indices = g.fillIndices.data(),
@@ -2828,16 +2838,25 @@ namespace world_sim {
 				});
 			}
 
-			// Layer 3: outline. A Built foundation wears a darker shade of its own
-			// material; a blueprint keeps the cool outline, firming up toward Built.
+			// Layer 3: the cool outline, and the step's lines in the same line, firming up
+			// toward Built. The fills cover the floor and never the step's face.
 			const float				outlineAlpha = fs.outlineAlphaMin + (fs.outlineAlphaMax - fs.outlineAlphaMin) * progress;
-			const cedar::Color outline = g.built ? worldview::darken(g.matColor, fs.builtEdgeDarken) : toColor(fs.outlineColor, outlineAlpha);
+			const cedar::Color outline = toColor(fs.outlineColor, outlineAlpha);
 			for (std::size_t i = 0; i < screen.size(); ++i) {
 				cedar::Primitives::drawLine({
 					.start = screen[i],
 					.end = screen[(i + 1) % screen.size()],
-					.style = {.color = outline, .width = g.built ? fs.outlineWidthBuilt : fs.outlineWidthBlueprint},
+					.style = {.color = outline, .width = fs.outlineWidthBlueprint},
 					.id = "committed_foundation_edge",
+					.key = 52,
+				});
+			}
+			for (const auto& line : g.stepLines) {
+				cedar::Primitives::drawLine({
+					.start = toScreen(line[0]),
+					.end = toScreen(line[1]),
+					.style = {.color = outline, .width = fs.outlineWidthBlueprint},
+					.id = "committed_foundation_step",
 					.key = 52,
 				});
 			}

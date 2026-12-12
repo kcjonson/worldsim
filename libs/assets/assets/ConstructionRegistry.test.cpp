@@ -99,6 +99,38 @@ class ConstructionRegistryTest : public ::testing::Test {
 		ConfigValidator::clearErrors();
 	}
 
+	// The shipped Wood floor pattern's children, but for its palette.
+	static constexpr const char* kWoodFloor =
+		"<emitter>Floorboards</emitter><seed>1001</seed><jointColor>#7A5536FF</jointColor><boardWidthMeters>0.25</boardWidthMeters>"
+		"<boardLengthMeters>1.8</boardLengthMeters><jointWidthMeters>0.01</jointWidthMeters><rowStaggerFraction>0.4</rowStaggerFraction>"
+		"<rowJitterFraction>0.1</rowJitterFraction>";
+
+	// A materials file of one Wood floor and one Wood wall, with the floor pattern's children, the floor palette's
+	// colour, and the wall palette's (none when empty) as given.
+	static std::string woodPatterns(const std::string& floorChildren, const std::string& floorColor = "#A8764BFF", const std::string& wallColor = "#C8915AFF") {
+		const std::string wallPalette = wallColor.empty() ? std::string() : "<palette><color>" + wallColor + "</color></palette>";
+		return "<?xml version=\"1.0\"?>\n<ConstructionMaterials><Foundation><Material name=\"Wood\"><pattern>" + floorChildren +
+			   "<palette><color>" + floorColor + "</color></palette></pattern></Material></Foundation><Wall><Material name=\"Wood\"><pattern>" +
+			   wallPalette + "</pattern></Material></Wall></ConstructionMaterials>";
+	}
+
+	// Loads the real files, then the pattern blocks of `xml`, which must be refused naming `key` with the running
+	// patterns kept.
+	void expectPatternRejected(const std::string& xml, const std::string& key) {
+		ConstructionRegistry::Get().clear();
+		ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
+		const std::uint64_t		   revision = ConstructionRegistry::Get().renderingRevision();
+		const assets::PatternsLoad load = ConstructionRegistry::Get().loadPatterns(writeTempFile(xml, ".xml"));
+		EXPECT_FALSE(load.applied()) << key;
+		bool named = false;
+		for (const assets::ConfigParseError& problem : load.problems) {
+			named = named || problem.message.find(key) != std::string::npos;
+		}
+		EXPECT_TRUE(named) << "no problem names " << key;
+		EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), revision) << key;
+		EXPECT_EQ(ConstructionRegistry::Get().getMaterial("Wood")->floorPattern.palette.front().r, 0xA8) << key;
+	}
+
 	test_support::TempFolder temporary{"construction-registry"};
 	int						 filesWritten = 0;
 };
@@ -128,8 +160,6 @@ TEST_F(ConstructionRegistryTest, Rendering_RealFileValues) {
 	const auto& r = ConstructionRegistry::Get().rendering();
 	EXPECT_FLOAT_EQ(r.foundation.progressAlphaMin, 0.4F);
 	EXPECT_FLOAT_EQ(r.foundation.progressAlphaMax, 0.9F);
-	EXPECT_FLOAT_EQ(r.foundation.outlineWidthBuilt, 2.0F);
-	EXPECT_FLOAT_EQ(r.foundation.builtEdgeDarken, 0.55F);
 	EXPECT_FLOAT_EQ(r.wall.progressAlphaMax, 0.97F);
 	EXPECT_FLOAT_EQ(r.opening.jambWidth, 0.11F);
 	EXPECT_FLOAT_EQ(r.opening.mullionSpacingMeters, 0.7F);
@@ -182,8 +212,7 @@ TEST_F(ConstructionRegistryTest, Rendering_ParsesOverridesKeepsOtherDefaults) {
 							"<ConstructionRendering>\n"
 							"  <Foundation>\n"
 							"    <outlineColor>#FF0000FF</outlineColor>\n"
-							"    <outlineWidthBuilt>3.5</outlineWidthBuilt>\n"
-							"    <builtEdgeDarken>0.33</builtEdgeDarken>\n"
+							"    <outlineWidthBlueprint>3.5</outlineWidthBlueprint>\n"
 							"  </Foundation>\n"
 							"  <Opening>\n"
 							"    <jambWidth>0.20</jambWidth>\n"
@@ -194,8 +223,7 @@ TEST_F(ConstructionRegistryTest, Rendering_ParsesOverridesKeepsOtherDefaults) {
 
 	const auto& r = ConstructionRegistry::Get().rendering();
 	// Overridden fields take the file's values.
-	EXPECT_FLOAT_EQ(r.foundation.outlineWidthBuilt, 3.5F);
-	EXPECT_FLOAT_EQ(r.foundation.builtEdgeDarken, 0.33F);
+	EXPECT_FLOAT_EQ(r.foundation.outlineWidthBlueprint, 3.5F);
 	EXPECT_NEAR(r.foundation.outlineColor.r, 1.0F, 0.01F);
 	EXPECT_NEAR(r.foundation.outlineColor.g, 0.0F, 0.01F);
 	EXPECT_FLOAT_EQ(r.opening.jambWidth, 0.20F);
@@ -265,8 +293,103 @@ TEST_F(ConstructionRegistryTest, Materials_SaneValues) {
 	EXPECT_GE(wood->flammability, 0.0F);
 	EXPECT_LE(wood->flammability, 1.0F);
 	EXPECT_GT(wood->speedModifier, 0.0F);
-	EXPECT_FALSE(wood->pattern.emitter.empty());
-	EXPECT_FALSE(wood->pattern.palette.empty());
+}
+
+TEST_F(ConstructionRegistryTest, FloorAndWallPatternsAreSeparate) {
+	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
+
+	const auto* wood = ConstructionRegistry::Get().getMaterial("Wood");
+	ASSERT_NE(wood, nullptr);
+	EXPECT_EQ(wood->floorPattern.emitter, assets::kFloorboardsEmitter);
+	EXPECT_EQ(wood->floorPattern.seed, 1001U);
+	ASSERT_EQ(wood->floorPattern.palette.size(), 1U);
+	EXPECT_EQ(wood->floorPattern.palette.front().r, 0xA8);
+	EXPECT_EQ(wood->floorPattern.palette.front().g, 0x76);
+	EXPECT_EQ(wood->floorPattern.palette.front().b, 0x4B);
+	ASSERT_TRUE(wood->floorPattern.floorboards.has_value());
+	EXPECT_EQ(wood->floorPattern.floorboards->boardWidthMm, 250);
+	EXPECT_EQ(wood->floorPattern.floorboards->boardLengthMm, 1800);
+	EXPECT_FLOAT_EQ(wood->floorPattern.floorboards->jointWidthMeters, 0.01F);
+
+	EXPECT_TRUE(wood->wallPattern.emitter.empty());
+	EXPECT_FALSE(wood->wallPattern.floorboards.has_value());
+	ASSERT_FALSE(wood->wallPattern.palette.empty());
+	EXPECT_EQ(wood->wallPattern.palette.front().r, 0xC8);
+	EXPECT_EQ(wood->wallPattern.palette.front().g, 0x91);
+	EXPECT_EQ(wood->wallPattern.palette.front().b, 0x5A);
+}
+
+TEST_F(ConstructionRegistryTest, PatternsReloadMovesTheRevisionOnlyWhenAValueChanges) {
+	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
+	const std::string	shipped = (constructionConfigFolder() / "materials.xml").string();
+	const std::uint64_t revision = ConstructionRegistry::Get().renderingRevision();
+
+	const assets::PatternsLoad same = ConstructionRegistry::Get().loadPatterns(shipped);
+	EXPECT_TRUE(same.applied());
+	EXPECT_TRUE(same.changed.empty());
+	EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), revision);
+
+	const assets::PatternsLoad blue = ConstructionRegistry::Get().loadPatterns(writeTempFile(woodPatterns(kWoodFloor, "#3060C0FF"), ".xml"));
+	ASSERT_TRUE(blue.applied());
+	EXPECT_EQ(blue.changed, std::vector<std::string>{"Wood floor palette"});
+	EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), revision + 1);
+	EXPECT_EQ(ConstructionRegistry::Get().getMaterial("Wood")->floorPattern.palette.front().b, 0xC0);
+	EXPECT_EQ(ConstructionRegistry::Get().getMaterial("Wood")->wallPattern.palette.front().r, 0xC8);
+}
+
+TEST_F(ConstructionRegistryTest, UnknownEmitterIsRefused) {
+	expectPatternRejected(woodPatterns("<emitter>Pattern1</emitter>"), "Wood floor emitter must be empty or Floorboards, got 'Pattern1'");
+}
+
+TEST_F(ConstructionRegistryTest, PatternRejectionRows) {
+	const auto boards = [](const std::string& key, const std::string& value) {
+		std::string pattern = kWoodFloor;
+		const std::string open = "<" + key + ">";
+		const std::size_t from = pattern.find(open) + open.size();
+		pattern.replace(from, pattern.find("</" + key + ">") - from, value);
+		return pattern;
+	};
+	const auto both = [&](const std::string& stagger, const std::string& jitter) {
+		std::string pattern = boards("rowStaggerFraction", stagger);
+		const std::string open = "<rowJitterFraction>";
+		const std::size_t from = pattern.find(open) + open.size();
+		pattern.replace(from, pattern.find("</rowJitterFraction>") - from, jitter);
+		return pattern;
+	};
+	// A floor palette of two colours, and a wall material with no palette.
+	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF</color><color>#B07E52FF"), "Wood floor palette must hold exactly one colour");
+	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF", ""), "Wood wall palette must hold one or more colours");
+	expectPatternRejected(woodPatterns(boards("seed", "-1")), "Wood floor seed");
+	expectPatternRejected(woodPatterns(boards("seed", "abc")), "Wood floor seed");
+	expectPatternRejected(woodPatterns(boards("jointColor", "#7A55")), "Wood floor jointColor");
+	expectPatternRejected(woodPatterns(both("0.2", "0.15")), "Wood floor rowJitterFraction");
+	expectPatternRejected(woodPatterns(both("0.8", "0.15")), "Wood floor rowJitterFraction");
+	expectPatternRejected(woodPatterns(boards("boardWidthMeters", "0.04")), "Wood floor boardWidthMeters");
+	expectPatternRejected(woodPatterns(boards("boardLengthMeters", "0.4")), "Wood floor boardLengthMeters");
+	expectPatternRejected(woodPatterns(boards("jointWidthMeters", "0.07")), "Wood floor jointWidthMeters");
+	expectPatternRejected(woodPatterns(boards("rowStaggerFraction", "0.9")), "Wood floor rowStaggerFraction");
+	expectPatternRejected(woodPatterns(boards("rowJitterFraction", "0.35")), "Wood floor rowJitterFraction");
+}
+
+TEST_F(ConstructionRegistryTest, Validation_RejectsFloorConstraintsOutOfRange) {
+	const std::pair<const char*, const char*> rows[] = {
+		{"foundationHeightMeters", "0"},
+		{"foundationHeightMeters", "0.31"},
+		{"floorDirectionToleranceMeters", "1.1"},
+		{"floorDirectionMinimumRunMeters", "-1"},
+	};
+	for (const auto& [key, value] : rows) {
+		ConstructionRegistry::Get().clear();
+		const std::string xml =
+			std::string("<?xml version=\"1.0\"?>\n<ConstructionConstraints><") + key + ">" + value + "</" + key + "></ConstructionConstraints>";
+		ASSERT_TRUE(ConstructionRegistry::Get().loadConstraints(writeTempFile(xml, ".xml")));
+		const std::filesystem::path folder = constructionConfigFolder();
+		ConstructionRegistry::Get().loadMaterials((folder / "materials.xml").string());
+		ConstructionRegistry::Get().loadSnapping((folder / "snapping.xml").string());
+		EXPECT_FALSE(ConfigValidator::validateConstruction()) << key << " " << value;
+		EXPECT_TRUE(errorMentions(key)) << key << " " << value;
+		ConfigValidator::clearErrors();
+	}
 }
 
 TEST_F(ConstructionRegistryTest, Constraints_Parsed) {
@@ -613,7 +736,6 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsMaterialWithEmptyPalette) {
       <beauty>1.0</beauty>
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
         <seed>999</seed>
         <!-- palette intentionally omitted -->
       </pattern>
@@ -624,18 +746,13 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsMaterialWithEmptyPalette) {
 	std::string path = writeTempFile(xml, ".xml");
 	ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials(path));
 
-	// Load valid constraints and snapping so they don't interfere
-	ASSERT_TRUE(
-		ConstructionRegistry::Get().load(constructionConfigFolder().string()) ||
-		(ConstructionRegistry::Get().constraintsLoaded() && ConstructionRegistry::Get().snappingLoaded())
-	);
-	// Force reload constraints/snapping only (materials already loaded above)
+	// Valid constraints and snapping, so the palette is the one problem.
 	std::string folder = constructionConfigFolder().string();
 	ConstructionRegistry::Get().loadConstraints((std::filesystem::path(folder) / "constraints.xml").string());
 	ConstructionRegistry::Get().loadSnapping((std::filesystem::path(folder) / "snapping.xml").string());
 
 	EXPECT_FALSE(ConfigValidator::validateConstruction());
-	EXPECT_GT(ConfigValidator::getErrorCount(), 0);
+	EXPECT_TRUE(errorMentions("BadWood floor palette must hold exactly one colour"));
 }
 
 TEST_F(ConstructionRegistryTest, Validation_RejectsZeroWorkRate) {
@@ -652,7 +769,6 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsZeroWorkRate) {
       <beauty>1.0</beauty>
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
         <seed>999</seed>
         <palette>
           <color>#C8915AFF</color>
@@ -1016,7 +1132,6 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsWallPresetWithZeroThickness) 
       <beauty>1.0</beauty>
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
         <seed>1001</seed>
         <palette>
           <color>#C8915AFF</color>
@@ -1026,6 +1141,7 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsWallPresetWithZeroThickness) 
   </Foundation>
   <Wall>
     <Material name="Wood">
+      <pattern><palette><color>#C8915AFF</color></palette></pattern>
       <Preset name="BadPreset">
         <!-- thicknessMeters intentionally zero → invalid -->
         <thicknessMeters>0.0</thicknessMeters>
@@ -1061,7 +1177,6 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsWallPresetWithNegativeMultipl
       <beauty>1.0</beauty>
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
         <seed>1001</seed>
         <palette>
           <color>#C8915AFF</color>
@@ -1071,6 +1186,7 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsWallPresetWithNegativeMultipl
   </Foundation>
   <Wall>
     <Material name="Wood">
+      <pattern><palette><color>#C8915AFF</color></palette></pattern>
       <Preset name="BadMultiplier">
         <thicknessMeters>0.2</thicknessMeters>
         <!-- negative workMultiplier → invalid -->
@@ -1156,7 +1272,6 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOpeningWithMissingMaterial) {
       <beauty>1.0</beauty>
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
         <seed>1001</seed>
         <palette>
           <color>#C8915AFF</color>
@@ -1199,7 +1314,6 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOpeningWithZeroWidth) {
       <beauty>1.0</beauty>
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
         <seed>1001</seed>
         <palette>
           <color>#C8915AFF</color>
@@ -1241,7 +1355,6 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsDuplicateWallPresetNames) {
       <beauty>1.0</beauty>
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
         <seed>1001</seed>
         <palette>
           <color>#C8915AFF</color>
@@ -1251,6 +1364,7 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsDuplicateWallPresetNames) {
   </Foundation>
   <Wall>
     <Material name="Wood">
+      <pattern><palette><color>#C8915AFF</color></palette></pattern>
       <Preset name="Standard">
         <thicknessMeters>0.2</thicknessMeters>
         <costMultiplier>1.0</costMultiplier>

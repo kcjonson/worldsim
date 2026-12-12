@@ -1,0 +1,348 @@
+#include "construction/FloorShape.h"
+
+#include <assets/ConstructionRegistry.h>
+#include <offset/WallPrism.h>
+#include <polygon/ChainSplice.h>
+#include <predicates/Predicates.h>
+#include <utils/WorldHash.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <limits>
+#include <numbers>
+#include <numeric>
+#include <utility>
+
+namespace construction {
+
+	namespace {
+
+		// Two rectangles of one area differ by rounding alone under this fraction, and the earlier hull edge keeps it.
+		constexpr double kSameAreaFraction = 1.0e-12;
+
+		std::uint64_t hashPoint(std::uint64_t hash, const geometry::Vec2i64& point) {
+			return foundation::hashCombine(foundation::hashCombine(hash, static_cast<std::uint64_t>(point.x)), static_cast<std::uint64_t>(point.y));
+		}
+
+		std::uint64_t hashRing(std::uint64_t hash, const geometry::Ring& ring) {
+			hash = foundation::hashCombine(hash, ring.size());
+			for (const geometry::Vec2i64& point : ring) {
+				hash = hashPoint(hash, point);
+			}
+			return hash;
+		}
+
+		geometry::Vec2i64 folded(const geometry::Vec2i64& direction) {
+			return direction.x < 0 || (direction.x == 0 && direction.y < 0) ? -direction : direction;
+		}
+
+		double lengthOf(const geometry::Vec2i64& vector) {
+			return std::hypot(static_cast<double>(vector.x), static_cast<double>(vector.y));
+		}
+
+		// Of two folded directions, whether `first` is the one the boards take: the nearer to east to west, and of
+		// two equally near, the one running from south-west to north-east.
+		bool preferred(const geometry::Vec2i64& first, const geometry::Vec2i64& second) {
+			const geometry::Vec2i64 firstRise{first.x, std::llabs(first.y)};
+			const geometry::Vec2i64 secondRise{second.x, std::llabs(second.y)};
+			const int				nearer = geometry::cross(firstRise, secondRise).sign();
+			if (nearer != 0) {
+				return nearer > 0;
+			}
+			return first.y < 0 && second.y > 0;
+		}
+
+		struct Box {
+			geometry::Vec2i64 low{std::numeric_limits<std::int64_t>::max(), std::numeric_limits<std::int64_t>::max()};
+			geometry::Vec2i64 high{std::numeric_limits<std::int64_t>::min(), std::numeric_limits<std::int64_t>::min()};
+
+			void take(const geometry::Ring& ring) {
+				for (const geometry::Vec2i64& point : ring) {
+					low = {std::min(low.x, point.x), std::min(low.y, point.y)};
+					high = {std::max(high.x, point.x), std::max(high.y, point.y)};
+				}
+			}
+
+			[[nodiscard]] bool within(const Box& other, std::int64_t reachMm) const {
+				return low.x <= other.high.x + reachMm && other.low.x <= high.x + reachMm && low.y <= other.high.y + reachMm &&
+					   other.low.y <= high.y + reachMm;
+			}
+		};
+
+		// Whether two rings with disjoint interiors come within `reachMm` of each other: their outlines do not cross,
+		// so the gap narrows to a corner of one, probed corner to edge both ways.
+		bool ringsWithin(const geometry::Ring& first, const geometry::Ring& second, std::int64_t reachMm) {
+			return std::any_of(first.begin(), first.end(), [&](const geometry::Vec2i64& point) { return geometry::vertexTouchesRing(point, second, reachMm); }) ||
+				   std::any_of(second.begin(), second.end(), [&](const geometry::Vec2i64& point) { return geometry::vertexTouchesRing(point, first, reachMm); });
+		}
+
+		// One stretch of a member's outline that lies along another member's.
+		struct SeamSpan {
+			geometry::Vec2i64 from;
+			geometry::Vec2i64 to;
+			std::size_t		  other = 0;
+			std::size_t		  edge = 0;
+		};
+
+		bool oneLine(const SeamSpan& first, const SeamSpan& second) {
+			return first.other == second.other && first.to == second.from &&
+				   geometry::dot(first.to - first.from, second.to - second.from).sign() > 0 &&
+				   geometry::withinDistanceOfSegment(first.to, first.from, second.to, kFoundationTouchToleranceMm);
+		}
+
+		// The stretches `ring` shares with each of `others` (a member's index and its ring), each stretch once and
+		// whole: consecutive edges along one other member, on one line, are one seam.
+		void appendSeams(
+			const geometry::Ring& ring, const std::vector<std::pair<std::size_t, const geometry::Ring*>>& others,
+			std::vector<std::array<geometry::Vec2i64, 2>>& seams
+		) {
+			const std::size_t	  count = ring.size();
+			std::vector<SeamSpan> spans;
+			for (std::size_t edge = 0; edge < count; ++edge) {
+				const geometry::Vec2i64& from = ring[edge];
+				const geometry::Vec2i64& to = ring[(edge + 1) % count];
+				if (from == to) {
+					continue;
+				}
+				// The middle is rounded to the millimetre, so it is allowed the millimetre the rounding can move it.
+				const geometry::Vec2i64 middle{from.x + (to.x - from.x) / 2, from.y + (to.y - from.y) / 2};
+				for (const auto& [other, otherRing] : others) {
+					if (geometry::vertexTouchesRing(from, *otherRing, kFoundationTouchToleranceMm) &&
+						geometry::vertexTouchesRing(to, *otherRing, kFoundationTouchToleranceMm) &&
+						geometry::vertexTouchesRing(middle, *otherRing, kFoundationTouchToleranceMm + 1)) {
+						spans.push_back({.from = from, .to = to, .other = other, .edge = edge});
+						break;
+					}
+				}
+			}
+			std::vector<SeamSpan> joined;
+			for (const SeamSpan& span : spans) {
+				if (!joined.empty() && joined.back().edge + 1 == span.edge && oneLine(joined.back(), span)) {
+					joined.back().to = span.to;
+					joined.back().edge = span.edge;
+				} else {
+					joined.push_back(span);
+				}
+			}
+			// A seam that runs through the ring's first corner.
+			if (joined.size() > 1 && joined.back().edge + 1 == count && spans.front().edge == 0 && oneLine(joined.back(), joined.front())) {
+				joined.front().from = joined.back().from;
+				joined.pop_back();
+			}
+			for (const SeamSpan& span : joined) {
+				seams.push_back({span.from, span.to});
+			}
+		}
+
+	} // namespace
+
+	FloorDirectionRule floorDirectionRule() {
+		const assets::ConstraintConfig& constraints = assets::ConstructionRegistry::Get().constraints();
+		return {.toleranceMm = constraints.floorDirectionToleranceMm, .minimumRunMm = constraints.floorDirectionMinimumRunMm};
+	}
+
+	MinimumAreaRectangle minimumAreaRectangle(const geometry::Ring& ring) {
+		const geometry::Ring hull = geometry::convexHull(ring);
+		MinimumAreaRectangle least;
+		if (hull.size() < 3) {
+			return least;
+		}
+		double leastArea = std::numeric_limits<double>::max();
+		for (std::size_t index = 0; index < hull.size(); ++index) {
+			const geometry::Vec2i64 edge = hull[(index + 1) % hull.size()] - hull[index];
+			const double			length = lengthOf(edge);
+			if (length <= 0.0) {
+				continue;
+			}
+			const double alongX = static_cast<double>(edge.x) / length;
+			const double alongY = static_cast<double>(edge.y) / length;
+			double		 lowAlong = 0.0;
+			double		 highAlong = 0.0;
+			double		 lowAcross = 0.0;
+			double		 highAcross = 0.0;
+			for (const geometry::Vec2i64& point : hull) {
+				const double offsetX = static_cast<double>(point.x - hull[index].x);
+				const double offsetY = static_cast<double>(point.y - hull[index].y);
+				const double along = offsetX * alongX + offsetY * alongY;
+				const double across = offsetY * alongX - offsetX * alongY;
+				lowAlong = std::min(lowAlong, along);
+				highAlong = std::max(highAlong, along);
+				lowAcross = std::min(lowAcross, across);
+				highAcross = std::max(highAcross, across);
+			}
+			const double area = (highAlong - lowAlong) * (highAcross - lowAcross);
+			if (area < leastArea * (1.0 - kSameAreaFraction)) {
+				leastArea = area;
+				least = {.direction = edge, .alongMm = highAlong - lowAlong, .acrossMm = highAcross - lowAcross};
+			}
+		}
+		return least;
+	}
+
+	geometry::Vec2i64 floorDirectionOf(const geometry::Ring& ring, const FloorDirectionRule& rule) {
+		const geometry::Vec2i64 eastToWest{1, 0};
+		if (ring.size() < 3) {
+			return eastToWest;
+		}
+		const geometry::Ring		   runs = geometry::joinCollinearEdges(ring);
+		std::vector<geometry::Vec2i64> candidates;
+		double						   longest = 0.0;
+		for (std::size_t index = 0; index < runs.size(); ++index) {
+			longest = std::max(longest, lengthOf(runs[(index + 1) % runs.size()] - runs[index]));
+		}
+		if (longest >= static_cast<double>(rule.minimumRunMm)) {
+			for (std::size_t index = 0; index < runs.size(); ++index) {
+				const geometry::Vec2i64 run = runs[(index + 1) % runs.size()] - runs[index];
+				if (lengthOf(run) >= longest - static_cast<double>(rule.toleranceMm) && run != geometry::Vec2i64{}) {
+					candidates.push_back(folded(run));
+				}
+			}
+		} else {
+			const MinimumAreaRectangle rectangle = minimumAreaRectangle(ring);
+			if (std::abs(rectangle.alongMm - rectangle.acrossMm) <= static_cast<double>(rule.toleranceMm)) {
+				return eastToWest;
+			}
+			const geometry::Vec2i64& side = rectangle.direction;
+			candidates.push_back(folded(rectangle.alongMm > rectangle.acrossMm ? side : geometry::Vec2i64{-side.y, side.x}));
+		}
+		if (candidates.empty()) {
+			return eastToWest;
+		}
+		geometry::Vec2i64 chosen = candidates.front();
+		for (const geometry::Vec2i64& candidate : candidates) {
+			if (preferred(candidate, chosen)) {
+				chosen = candidate;
+			}
+		}
+		return chosen;
+	}
+
+	double floorBearingDegrees(const geometry::Vec2i64& direction) {
+		const geometry::Vec2i64 along = folded(direction);
+		const double			bearing = std::atan2(static_cast<double>(along.x), -static_cast<double>(along.y)) * 180.0 / std::numbers::pi;
+		return bearing >= 180.0 ? bearing - 180.0 : bearing;
+	}
+
+	std::vector<FloorGroup> floorGroups(const ConstructionWorld& world, std::int64_t faceReachMm) {
+		std::vector<const Foundation*> built;
+		for (const Foundation& record : world.foundations()) {
+			if (record.state == FoundationState::Built) {
+				built.push_back(&record);
+			}
+		}
+		std::sort(built.begin(), built.end(), [](const Foundation* first, const Foundation* second) { return first->id < second->id; });
+		const std::size_t count = built.size();
+		std::vector<Box>  boxes(count);
+		for (std::size_t index = 0; index < count; ++index) {
+			boxes[index].take(built[index]->ring);
+		}
+
+		// Which touch, and the groups that makes.
+		std::vector<std::size_t> parent(count);
+		std::iota(parent.begin(), parent.end(), std::size_t{0});
+		const auto rootOf = [&parent](std::size_t index) {
+			while (parent[index] != index) {
+				parent[index] = parent[parent[index]];
+				index = parent[index];
+			}
+			return index;
+		};
+		std::vector<std::vector<std::size_t>> touching(count);
+		for (std::size_t first = 0; first < count; ++first) {
+			for (std::size_t second = first + 1; second < count; ++second) {
+				if (boxes[first].within(boxes[second], kFoundationTouchToleranceMm) &&
+					geometry::ringsTouch(built[first]->ring, built[second]->ring, kFoundationTouchToleranceMm)) {
+					touching[first].push_back(second);
+					touching[second].push_back(first);
+					const std::size_t firstRoot = rootOf(first);
+					const std::size_t secondRoot = rootOf(second);
+					// The least index stays the root, so groups come in the order of their least id.
+					parent[std::max(firstRoot, secondRoot)] = std::min(firstRoot, secondRoot);
+				}
+			}
+		}
+
+		// Each foundation's ring with its touching members' corners on it.
+		std::vector<geometry::Ring> rings(count);
+		for (std::size_t index = 0; index < count; ++index) {
+			rings[index] = built[index]->ring;
+			for (const std::size_t other : touching[index]) {
+				rings[index] = geometry::withPointsOnOutline(rings[index], built[other]->ring);
+			}
+		}
+
+		std::vector<FloorGroup>	 groups;
+		std::vector<std::size_t> groupOf(count, 0);
+		std::vector<Box>		 groupBoxes;
+		for (std::size_t index = 0; index < count; ++index) {
+			const std::size_t root = rootOf(index);
+			if (root == index) {
+				groupOf[index] = groups.size();
+				groups.emplace_back();
+				groupBoxes.emplace_back();
+			} else {
+				groupOf[index] = groupOf[root];
+			}
+			groups[groupOf[index]].members.push_back(
+				{.id = built[index]->id, .ring = rings[index], .material = built[index]->material, .floorDirection = built[index]->floorDirection}
+			);
+			groupBoxes[groupOf[index]].take(rings[index]);
+		}
+
+		for (std::size_t index = 0; index < count; ++index) {
+			std::vector<std::pair<std::size_t, const geometry::Ring*>> later;
+			for (const std::size_t other : touching[index]) {
+				if (other > index) {
+					later.emplace_back(other, &rings[other]);
+				}
+			}
+			if (!later.empty()) {
+				appendSeams(rings[index], later, groups[groupOf[index]].seams);
+			}
+		}
+
+		for (std::size_t which = 0; which < groups.size(); ++which) {
+			FloorGroup&								group = groups[which];
+			std::vector<std::vector<geometry::Ring>> fills;
+			fills.reserve(group.members.size());
+			for (const FloorMember& member : group.members) {
+				fills.push_back({member.ring});
+			}
+			group.floor = geometry::unionOfFills(fills);
+			group.origin = group.members.front().ring.front();
+			for (const geometry::RegionPolygon& piece : group.floor) {
+				for (const geometry::Vec2i64& point : piece.outer) {
+					group.origin = std::min(group.origin, point);
+				}
+			}
+			for (std::size_t index = 0; index < count; ++index) {
+				if (groupOf[index] == which || !groupBoxes[which].within(boxes[index], faceReachMm)) {
+					continue;
+				}
+				const bool inReach = std::any_of(group.members.begin(), group.members.end(), [&](const FloorMember& member) {
+					return ringsWithin(member.ring, built[index]->ring, faceReachMm);
+				});
+				if (inReach) {
+					group.neighbours.push_back(built[index]->ring);
+				}
+			}
+
+			std::uint64_t shapeHash = foundation::kFnvOffset;
+			shapeHash = foundation::hashCombine(shapeHash, group.members.size());
+			for (const FloorMember& member : group.members) {
+				shapeHash = foundation::hashCombine(shapeHash, member.id);
+				shapeHash = hashRing(shapeHash, member.ring);
+				shapeHash = foundation::hashCombine(shapeHash, foundation::hashBytes(member.material.data(), member.material.size()));
+				shapeHash = hashPoint(shapeHash, member.floorDirection);
+			}
+			shapeHash = foundation::hashCombine(shapeHash, group.neighbours.size());
+			for (const geometry::Ring& neighbour : group.neighbours) {
+				shapeHash = hashRing(shapeHash, neighbour);
+			}
+			group.shapeHash = shapeHash;
+		}
+		return groups;
+	}
+
+} // namespace construction

@@ -109,10 +109,6 @@ namespace construction {
 			return false;
 		}
 
-		// A snapped edge on a diagonal lands up to ~1 mm off the exact line after
-		// quantization; that still counts as touching (the zero-gap case).
-		constexpr std::int64_t kFoundationTouchToleranceMm = 2;
-
 		// Two foundations with disjoint interiors must, everywhere, either touch
 		// (snapped edge-to-edge) or keep at least `clearanceMm` apart; anything in
 		// between is a sliver no colonist can path through. Their boundaries don't
@@ -126,16 +122,13 @@ namespace construction {
 			auto sliverFrom = [clearanceMm](const geometry::Ring& points, const geometry::Ring& edges) {
 				const std::size_t n = edges.size();
 				for (const auto& p : points) {
-					bool touching = false;
-					bool close = false;
-					for (std::size_t i = 0; i < n && !touching; ++i) {
-						const auto& e0 = edges[i];
-						const auto& e1 = edges[(i + 1) % n];
-						touching = geometry::withinDistanceOfSegment(p, e0, e1, kFoundationTouchToleranceMm);
-						close = close || geometry::closerThanToSegment(p, e0, e1, clearanceMm);
+					if (geometry::vertexTouchesRing(p, edges, kFoundationTouchToleranceMm)) {
+						continue;
 					}
-					if (close && !touching) {
-						return true;
+					for (std::size_t i = 0; i < n; ++i) {
+						if (geometry::closerThanToSegment(p, edges[i], edges[(i + 1) % n], clearanceMm)) {
+							return true;
+						}
 					}
 				}
 				return false;

@@ -803,4 +803,20 @@ namespace geometry {
 		perEdge.erase(perEdge.begin(), perEdge.begin() + static_cast<std::ptrdiff_t>(first));
 	}
 
+	Ring joinCollinearEdges(const Ring& ring) {
+		const std::size_t		  count = ring.size();
+		std::vector<RegionEdge>	  loop(count);
+		std::vector<std::int64_t> perEdge(count, 0);
+		for (std::size_t index = 0; index < count; ++index) {
+			loop[index] = {.from = ring[index], .to = ring[(index + 1) % count]};
+		}
+		joinCollinearEdges(loop, perEdge);
+		Ring joined;
+		joined.reserve(loop.size());
+		for (const RegionEdge& edge : loop) {
+			joined.push_back(edge.from);
+		}
+		return joined;
+	}
+
 } // namespace geometry

@@ -365,4 +365,72 @@ namespace geometry {
 		hull.resize(count);
 		return hull;
 	}
+
+	bool vertexTouchesRing(const Vec2i64& point, const Ring& ring, std::int64_t toleranceMm) {
+		const std::size_t count = ring.size();
+		for (std::size_t index = 0; index < count; ++index) {
+			if (withinDistanceOfSegment(point, ring[index], ring[(index + 1) % count], toleranceMm)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	namespace {
+
+		// A point between lattice points lies on a ring's outline within the tolerance, to a millionth of a millimetre.
+		bool nearOutline(const Vec2d& point, const Ring& ring, double toleranceMm) {
+			const std::size_t count = ring.size();
+			for (std::size_t index = 0; index < count; ++index) {
+				if (closestOnSegment(point, ring[index], ring[(index + 1) % count]).distanceMm <= toleranceMm + 1.0e-6) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		bool hasStretchAlong(const Ring& ring, const Ring& other, std::int64_t toleranceMm) {
+			const double		tolerance = static_cast<double>(toleranceMm);
+			const std::size_t	count = ring.size();
+			std::vector<double> cuts;
+			for (std::size_t index = 0; index < count; ++index) {
+				const Vec2i64& from = ring[index];
+				const Vec2i64& to = ring[(index + 1) % count];
+				const double   alongX = static_cast<double>(to.x - from.x);
+				const double   alongY = static_cast<double>(to.y - from.y);
+				const double   length = std::sqrt(alongX * alongX + alongY * alongY);
+				if (length <= 2.0 * tolerance) {
+					continue;
+				}
+				cuts.assign({0.0, 1.0});
+				for (const Vec2i64& corner : other) {
+					if (withinDistanceOfSegment(corner, from, to, toleranceMm)) {
+						cuts.push_back(closestOnSegment(corner, from, to).t);
+					}
+				}
+				std::sort(cuts.begin(), cuts.end());
+				const auto at = [&](double along) {
+					return Vec2d{static_cast<double>(from.x) + alongX * along, static_cast<double>(from.y) + alongY * along};
+				};
+				for (std::size_t cut = 0; cut + 1 < cuts.size(); ++cut) {
+					if ((cuts[cut + 1] - cuts[cut]) * length <= 2.0 * tolerance) {
+						continue;
+					}
+					if (nearOutline(at(cuts[cut]), other, tolerance) && nearOutline(at(cuts[cut + 1]), other, tolerance) &&
+						nearOutline(at((cuts[cut] + cuts[cut + 1]) * 0.5), other, tolerance)) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+	} // namespace
+
+	bool ringsTouch(const Ring& first, const Ring& second, std::int64_t toleranceMm) {
+		if (first.size() < 3 || second.size() < 3) {
+			return false;
+		}
+		return hasStretchAlong(first, second, toleranceMm) || hasStretchAlong(second, first, toleranceMm);
+	}
 } // namespace geometry

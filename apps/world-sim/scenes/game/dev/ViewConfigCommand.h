@@ -1,7 +1,7 @@
 #pragma once
 
-// /api/dev/view-config (walls-with-height 3.6): reads view.xml and construction/rendering.xml again and runs each, whole
-// or not at all, view.xml first.
+// /api/dev/view-config (walls-with-height 3.6, 17.2): reads view.xml, construction/rendering.xml, and the pattern
+// blocks of construction/materials.xml again and runs each, whole or not at all, in that order.
 
 #include <filesystem>
 #include <string>
@@ -9,14 +9,15 @@
 namespace world_sim {
 
 	struct ViewConfigAnswer {
-		/// Each problem of each file refused, which file kept its running config, and what the other file changed;
-		/// empty when both were taken.
+		/// Each problem of each file refused, which file kept its running config, and what the other files changed;
+		/// empty when all three were taken.
 		std::string refusal;
-		/// The answer's fields when both were taken: each file's changed keys and its revision.
+		/// The answer's fields when all three were taken: each file's changed keys and its revision.
 		std::string fields;
 	};
 
-	/// Reloads `configRoot / rendering/view.xml` and `configRoot / construction/rendering.xml`.
+	/// Reloads `configRoot / rendering/view.xml`, `configRoot / construction/rendering.xml`, and the pattern blocks of
+	/// `configRoot / construction/materials.xml`.
 	[[nodiscard]] ViewConfigAnswer reloadViewConfigs(const std::filesystem::path& configRoot);
 
 } // namespace world_sim

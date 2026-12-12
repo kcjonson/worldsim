@@ -93,6 +93,26 @@ namespace worldview {
 		});
 	}
 
+	void EntityRenderer::syncFloors(const construction::ConstructionWorld& world) {
+		const assets::GameViewConfig& viewConfig = assets::GameViewConfig::Get();
+		floors.sync({
+			.world = world,
+			.config = viewConfig.config(),
+			.viewRevision = viewConfig.revision(),
+			.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
+		});
+	}
+
+	void EntityRenderer::drawFloors(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight) {
+		floors.draw({
+			.camera = camera,
+			.viewportWidth = viewportWidth,
+			.viewportHeight = viewportHeight,
+			.pixelsPerMeter = m_pixelsPerMeter,
+			.uploads = uploads,
+		});
+	}
+
 	// A worker bake arrives with each placement of a chunk, the first and every reload: the baked
 	// mesh is replaced by it, and the groundcover built from the index before it is dropped.
 	void EntityRenderer::uploadBakedChunk(const world::ChunkCoordinate& coord, assets::BakedChunkCPUData&& cpuData) {

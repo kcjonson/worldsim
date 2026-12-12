@@ -31,6 +31,7 @@
 
 #include <construction/ConstructionValidator.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/FloorShape.h>
 #include <construction/SnapEngine.h>
 
 #include <debug/Tunables.h>
@@ -1963,7 +1964,8 @@ namespace world_sim {
 				<< "\",\"state\":\"" << (foundation.state == construction::FoundationState::Built ? "Built" : "Blueprint")
 				<< "\",\"entity\":" << static_cast<unsigned long long>(foundation.entity) << ",\"area\":" << cworld.areaSquareMeters(foundation.id);
 
-			out << ",\"corners\":" << cornersJson(foundation.ring) << ",\"pendingRemoval\":" << cworld.pendingRemovalOf(foundation.id);
+			out << ",\"corners\":" << cornersJson(foundation.ring) << ",\"pendingRemoval\":" << cworld.pendingRemovalOf(foundation.id)
+				<< ",\"floorBearingDegrees\":" << construction::floorBearingDegrees(foundation.floorDirection);
 
 			// Include material progress from the ECS mirror entity's StructureBlueprint
 			if (foundation.entity != ecs::kInvalidEntity) {

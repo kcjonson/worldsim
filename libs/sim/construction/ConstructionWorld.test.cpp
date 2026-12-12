@@ -1,5 +1,7 @@
 #include "ConstructionWorld.h"
 
+#include "FloorShape.h"
+
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
 
@@ -1102,4 +1104,77 @@ TEST(ConstructionWorldRemovalTests, RemovingTheTargetOrTheOrderLeavesNoRemoval) 
 	ASSERT_TRUE(world.commitRemoval(target, kCornerPiece, kCornerOutline).ok());
 	ASSERT_TRUE(world.removeFoundation(target));
 	EXPECT_TRUE(world.removals().empty()) << "the removal goes with its foundation";
+}
+
+// ============================================================================
+// The board direction a foundation stores (walls-with-height 17.3)
+// ============================================================================
+
+namespace {
+
+	// The bearing a foundation's boards run on: 90 east to west, 0 north to south.
+	double bearingOf(const ConstructionWorld& world, cw::FoundationId id) {
+		return cw::floorBearingDegrees(world.get(id)->floorDirection);
+	}
+
+} // namespace
+
+TEST(ConstructionWorldFloorDirectionTests, FloorDirectionSetAtCommit) {
+	ConstructionWorld  world;
+	const CommitResult wide = world.commitFoundation(box(0, 0, 9000, 7000), "wood");
+	const CommitResult tall = world.commitFoundation(box(20000, 0, 24000, 6000), "wood");
+	ASSERT_TRUE(wide.ok() && tall.ok());
+	EXPECT_DOUBLE_EQ(bearingOf(world, wide.id), 90.0);
+	EXPECT_DOUBLE_EQ(bearingOf(world, tall.id), 0.0);
+}
+
+TEST(ConstructionWorldFloorDirectionTests, BlueprintReshapeRetakesIt) {
+	ConstructionWorld  world;
+	const CommitResult blueprint = world.commitFoundation(box(0, 0, 9000, 7000), "wood");
+	ASSERT_TRUE(blueprint.ok());
+	ASSERT_EQ(world.reshapeFoundation(blueprint.id, box(0, 0, 5000, 7000)), CommitStatus::Ok);
+	EXPECT_DOUBLE_EQ(bearingOf(world, blueprint.id), 0.0);
+}
+
+TEST(ConstructionWorldFloorDirectionTests, BuiltCutKeepsIt) {
+	// A cut that leaves the 7 m sides longest: the boards already laid keep running east to west.
+	ConstructionWorld			  world;
+	const cw::FoundationId		  target = builtBox(world, 0, 0, 9000, 7000);
+	const cw::RemovalCommitResult removal = world.commitRemoval(target, box(5000, 0, 9000, 7000), box(0, 0, 5000, 7000));
+	ASSERT_TRUE(removal.ok());
+	ASSERT_EQ(world.completeRemoval(removal.id), CommitStatus::Ok);
+	EXPECT_FLOAT_EQ(world.areaSquareMeters(target), 35.0F);
+	EXPECT_DOUBLE_EQ(bearingOf(world, target), 90.0);
+}
+
+TEST(ConstructionWorldFloorDirectionTests, ExtensionTakesItsTargetsDirection) {
+	// Alone, the 4 by 6 m extension would run north to south.
+	ConstructionWorld	   world;
+	const cw::FoundationId target = builtBox(world, 0, 0, 9000, 7000);
+	const CommitResult	   extension = world.commitExtension(target, box(0, 7000, 4000, 13000));
+	ASSERT_TRUE(extension.ok());
+	EXPECT_EQ(world.get(extension.id)->floorDirection, world.get(target)->floorDirection);
+	EXPECT_DOUBLE_EQ(bearingOf(world, extension.id), 90.0);
+}
+
+TEST(ConstructionWorldFloorDirectionTests, ExtensionReshapeKeepsItsDirection) {
+	// reshapeFoundation called on the pending extension itself, with no validator before it.
+	ConstructionWorld	   world;
+	const cw::FoundationId target = builtBox(world, 0, 0, 9000, 7000);
+	const CommitResult	   extension = world.commitExtension(target, box(0, 7000, 4000, 13000));
+	ASSERT_TRUE(extension.ok());
+	ASSERT_EQ(world.reshapeFoundation(extension.id, box(0, 7000, 4000, 14000)), CommitStatus::Ok);
+	EXPECT_DOUBLE_EQ(bearingOf(world, extension.id), 90.0);
+}
+
+TEST(ConstructionWorldFloorDirectionTests, MergeKeepsIt) {
+	// The merged outline's longest run is its 13 m west side, north to south.
+	ConstructionWorld	   world;
+	const cw::FoundationId target = builtBox(world, 0, 0, 9000, 7000);
+	const CommitResult	   extension = world.commitExtension(target, box(0, 7000, 4000, 13000));
+	ASSERT_TRUE(extension.ok());
+	ASSERT_TRUE(world.setState(extension.id, FoundationState::Built));
+	ASSERT_EQ(world.mergeExtension(extension.id), CommitStatus::Ok);
+	EXPECT_FLOAT_EQ(world.areaSquareMeters(target), 87.0F);
+	EXPECT_DOUBLE_EQ(bearingOf(world, target), 90.0);
 }
