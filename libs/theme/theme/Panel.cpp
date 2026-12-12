@@ -2,9 +2,9 @@
 
 #include <theme/Tokens.h>
 
-#include <ui/Context.h>
-#include <ui/shapes/Text.h>
-#include <ui/theme/Tokens.h>
+#include <sitka/Context.h>
+#include <sitka/shapes/Text.h>
+#include <sitka/theme/Tokens.h>
 
 namespace theme {
 
@@ -12,7 +12,7 @@ namespace theme {
 
 		namespace t = tokens::theme;
 
-		Foundation::Color accentColor(const ui::Theme& theme, PanelAccent accent) {
+		cedar::Color accentColor(const sitka::Theme& theme, PanelAccent accent) {
 			switch (accent) {
 				case PanelAccent::Data:
 					return theme.get(t::color::data);
@@ -36,70 +36,70 @@ namespace theme {
 		  flush(args.flush),
 		  glow(args.glow) {}
 
-	ui::StyleId Panel::themeStyle() const {
-		return ui::styles::pane.theme;
+	sitka::StyleId Panel::themeStyle() const {
+		return sitka::styles::pane.theme;
 	}
 
 	void Panel::onMount() {
-		const ui::Theme&		theme = getContext()->getTheme();
-		const Foundation::Color highlight = accentColor(theme, accent);
+		const sitka::Theme&		theme = getContext()->getTheme();
+		const cedar::Color highlight = accentColor(theme, accent);
 		const float				padX = theme.get(compact ? t::spacing::space3 : t::spacing::space4);
 		const float				padY = theme.get(compact ? t::spacing::space15 : t::spacing::space3);
 
-		ui::Layout column = getLayout();
-		column.display = ui::Display::Flex;
-		column.flexDirection = ui::FlexDirection::Column;
+		sitka::Layout column = getLayout();
+		column.display = sitka::Display::Flex;
+		column.flexDirection = sitka::FlexDirection::Column;
 		setLayout(column);
 
 		if (!title.empty() || !kicker.empty()) {
-			ui::Ref<ui::Component> header = addChild<ui::Component>(
+			sitka::Ref<sitka::Component> header = addChild<sitka::Component>(
 				{.layout = {
-					 .display = ui::Display::Flex,
-					 .flexDirection = ui::FlexDirection::Column,
+					 .display = sitka::Display::Flex,
+					 .flexDirection = sitka::FlexDirection::Column,
 					 .gap = theme.get(t::spacing::space05),
 					 .padding = {padY, padX},
-					 .alignItems = ui::AlignItems::Start,
+					 .alignItems = sitka::AlignItems::Start,
 				 }}
 			);
 			if (!kicker.empty()) {
 				const float size = theme.get(t::fontSize::fs2xs);
-				header.addChild<ui::Text>(
+				header.addChild<sitka::Text>(
 					{.style =
 						 {.color = highlight,
-						  .fontFamily = theme.get(ui::tokens::font::family::mono),
+						  .fontFamily = theme.get(sitka::tokens::font::family::mono),
 						  .fontSize = size,
 						  .letterSpacing = size * theme.get(t::typography::labelSpacing),
-						  .textTransform = Foundation::TextTransform::Uppercase},
+						  .textTransform = cedar::TextTransform::Uppercase},
 					 .text = kicker}
 				);
 			}
 			if (!title.empty()) {
 				const float size = theme.get(t::fontSize::fsMd);
-				header.addChild<ui::Text>(
+				header.addChild<sitka::Text>(
 					{.style =
 						 {.color = theme.get(t::color::textBright),
-						  .fontFamily = theme.get(ui::tokens::font::family::display),
+						  .fontFamily = theme.get(sitka::tokens::font::family::display),
 						  .fontSize = size,
 						  .letterSpacing = size * theme.get(t::typography::titleSpacing),
-						  .textTransform = Foundation::TextTransform::Uppercase},
+						  .textTransform = cedar::TextTransform::Uppercase},
 					 .text = title}
 				);
 			}
-			addChild<ui::Rectangle>(
-				{.size = {ui::percent(100.0F), theme.get(t::border::bw)},
+			addChild<sitka::Rectangle>(
+				{.size = {sitka::percent(100.0F), theme.get(t::border::bw)},
 				 .style = {.backgroundColor = theme.get(t::color::lineHairline)},
-				 .pointerEvents = ui::PointerEvents::None}
+				 .pointerEvents = sitka::PointerEvents::None}
 			);
 		}
 
 		const float bodyPad = flush ? 0.0F : theme.get(compact ? t::spacing::space15 : t::spacing::space4);
-		bodySlot = addChild<ui::Component>({
+		bodySlot = addChild<sitka::Component>({
 			.layout = {
-				.display = ui::Display::Flex,
-				.flexDirection = ui::FlexDirection::Column,
+				.display = sitka::Display::Flex,
+				.flexDirection = sitka::FlexDirection::Column,
 				.gap = theme.get(t::spacing::space2),
 				.padding = bodyPad,
-				.alignItems = ui::AlignItems::Start,
+				.alignItems = sitka::AlignItems::Start,
 				.flexGrow = 1.0F
 			},
 		});
@@ -108,19 +108,19 @@ namespace theme {
 		if (corners) {
 			const float		leg = theme.get(t::spacing::space3);
 			const float		thick = theme.get(t::border::bwThick);
-			const ui::Style tick{.backgroundColor = highlight};
-			const auto		corner = [&](ui::Inset inset) {
-				 addChild<ui::Rectangle>(
+			const sitka::Style tick{.backgroundColor = highlight};
+			const auto		corner = [&](sitka::Inset inset) {
+				 addChild<sitka::Rectangle>(
 					 {.size = {leg, thick},
-						  .layout = {.position = ui::Position::Absolute, .inset = inset},
+						  .layout = {.position = sitka::Position::Absolute, .inset = inset},
 						  .style = tick,
-						  .pointerEvents = ui::PointerEvents::None}
+						  .pointerEvents = sitka::PointerEvents::None}
 				 );
-				 addChild<ui::Rectangle>(
+				 addChild<sitka::Rectangle>(
 					 {.size = {thick, leg},
-						  .layout = {.position = ui::Position::Absolute, .inset = inset},
+						  .layout = {.position = sitka::Position::Absolute, .inset = inset},
 						  .style = tick,
-						  .pointerEvents = ui::PointerEvents::None}
+						  .pointerEvents = sitka::PointerEvents::None}
 				 );
 			};
 			corner({.top = 0.0F, .left = 0.0F});
@@ -131,7 +131,7 @@ namespace theme {
 		tint();
 	}
 
-	void Panel::setStyle(const ui::Style& value) {
+	void Panel::setStyle(const sitka::Style& value) {
 		Rectangle::setStyle(value);
 		tint();
 	}
@@ -141,8 +141,8 @@ namespace theme {
 		if (getContext() == nullptr) {
 			return;
 		}
-		const ui::Theme& theme = getContext()->getTheme();
-		const ui::Style& declared = getDeclaredStyle();
+		const sitka::Theme& theme = getContext()->getTheme();
+		const sitka::Style& declared = getDeclaredStyle();
 		if (!declared.backgroundColor) {
 			style.backgroundColor = theme.get(
 				variant == PanelVariant::Raised	 ? t::color::bgPanelRaised
@@ -161,9 +161,9 @@ namespace theme {
 		}
 		if (!declared.boxShadow) {
 			if (glow.has_value()) {
-				style.boxShadow = Foundation::BoxShadow{.color = *glow, .blur = 24.0F, .spread = 2.0F};
+				style.boxShadow = cedar::BoxShadow{.color = *glow, .blur = 24.0F, .spread = 2.0F};
 			} else if (variant == PanelVariant::Raised) {
-				style.boxShadow = Foundation::BoxShadow{.color = {0.0F, 0.0F, 0.0F, 0.5F}, .blur = 24.0F, .offset = {0.0F, 8.0F}};
+				style.boxShadow = cedar::BoxShadow{.color = {0.0F, 0.0F, 0.0F, 0.5F}, .blur = 24.0F, .offset = {0.0F, 8.0F}};
 			} else {
 				style.boxShadow.reset();
 			}

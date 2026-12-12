@@ -13,16 +13,16 @@
 #include <theme/Theme.h>
 
 #include <application/App.h>
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 #include <theme/Keys.h>
-#include <ui/components/Badge.h>
-#include <ui/components/Button.h>
-#include <ui/components/Control.h>
-#include <ui/shapes/Circle.h>
-#include <ui/shapes/Icon.h>
-#include <ui/shapes/Rectangle.h>
-#include <ui/shapes/Text.h>
-#include <utils/Log.h>
+#include <sitka/components/Badge.h>
+#include <sitka/components/Button.h>
+#include <sitka/components/Control.h>
+#include <sitka/shapes/Circle.h>
+#include <sitka/shapes/Icon.h>
+#include <sitka/shapes/Rectangle.h>
+#include <sitka/shapes/Text.h>
+#include <cedar/utils/Log.h>
 
 #include <cstring>
 #include <format>
@@ -35,9 +35,9 @@ namespace {
 	constexpr const char* kSceneName = "scenario_select";
 
 	namespace tokens = world_sim::tokens;
-	namespace family = ui::tokens::font::family;
+	namespace family = sitka::tokens::font::family;
 
-	ui::ColorToken pipColor(int pip, int difficulty) {
+	sitka::ColorToken pipColor(int pip, int difficulty) {
 		if (pip > difficulty) {
 			return tokens::color::textFaint;
 		}
@@ -60,7 +60,7 @@ namespace {
 		}
 	}
 
-	class ScenarioCard : public ui::Control {
+	class ScenarioCard : public sitka::Control {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -82,66 +82,66 @@ namespace {
 	  protected:
 		void onMount() override {
 			Control::onMount();
-			const ui::Theme& theme = getContext()->getTheme();
+			const sitka::Theme& theme = getContext()->getTheme();
 			const float		 pad = theme.get(tokens::spacing::space5);
 			// A column inside its padding, keeping what its parent set (its grow).
-			ui::Layout layout = getLayout();
-			layout.display = ui::Display::Flex;
-			layout.flexDirection = ui::FlexDirection::Column;
+			sitka::Layout layout = getLayout();
+			layout.display = sitka::Display::Flex;
+			layout.flexDirection = sitka::FlexDirection::Column;
 			layout.gap = theme.get(tokens::spacing::space2);
 			layout.padding = pad;
-			layout.alignItems = ui::AlignItems::Start;
+			layout.alignItems = sitka::AlignItems::Start;
 			setLayout(layout);
 
-			check = addChild<ui::Circle>({
+			check = addChild<sitka::Circle>({
 				.visible = false,
 				.size = {20.0F, 20.0F},
 				.layout =
-					{.position = ui::Position::Absolute,
+					{.position = sitka::Position::Absolute,
 					 .inset = {.top = theme.get(tokens::spacing::space3), .right = theme.get(tokens::spacing::space3)}},
 				.style = {.backgroundColor = theme.get(tokens::color::accent)},
 			});
-			check.addChild<ui::Icon>(
+			check.addChild<sitka::Icon>(
 				{.position = {3.5F, 3.5F},
 				 .size = {13.0F, 13.0F},
 				 .style = {.color = theme.get(tokens::color::accentContrast)},
 				 .name = "check"}
 			);
 
-			icon = addChild<ui::Icon>({.size = {28.0F, 28.0F}, .margin = {0.0F, 0.0F, 12.0F, 0.0F}, .name = def->icon});
-			addChild<ui::Text>({
+			icon = addChild<sitka::Icon>({.size = {28.0F, 28.0F}, .margin = {0.0F, 0.0F, 12.0F, 0.0F}, .name = def->icon});
+			addChild<sitka::Text>({
 				.style = world_sim::text(
 					theme,
 					{.family = family::display,
 					 .size = tokens::fontSize::fsMd,
 					 .color = tokens::color::textBright,
 					 .tracking = tokens::letterSpacing::lsWide,
-					 .transform = Foundation::TextTransform::Uppercase}
+					 .transform = cedar::TextTransform::Uppercase}
 				),
 				.text = def->name,
 			});
-			addChild<ui::Text>({
-				.size = {ui::percent(100.0F), ui::kAuto},
+			addChild<sitka::Text>({
+				.size = {sitka::percent(100.0F), sitka::kAuto},
 				.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim}),
 				.text = def->blurb,
 				.wrap = true,
 			});
-			addChild<ui::Component>({.size = {ui::percent(100.0F), ui::kAuto}, .layout = {.flexGrow = 1.0F}});
+			addChild<sitka::Component>({.size = {sitka::percent(100.0F), sitka::kAuto}, .layout = {.flexGrow = 1.0F}});
 
 			// Difficulty pips at the left, the party at the right.
-			ui::Ref<ui::Component> meta = addChild<ui::Component>({
-				.size = {ui::percent(100.0F), ui::kAuto},
+			sitka::Ref<sitka::Component> meta = addChild<sitka::Component>({
+				.size = {sitka::percent(100.0F), sitka::kAuto},
 				.layout = {
-					.display = ui::Display::Flex, .alignItems = ui::AlignItems::Center, .justifyContent = ui::JustifyContent::SpaceBetween
+					.display = sitka::Display::Flex, .alignItems = sitka::AlignItems::Center, .justifyContent = sitka::JustifyContent::SpaceBetween
 				},
 			});
-			ui::Ref<ui::Component> pips = meta.addChild<ui::Component>({.layout = {.display = ui::Display::Flex, .gap = 3.0F}});
+			sitka::Ref<sitka::Component> pips = meta.addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = 3.0F}});
 			for (int pip = 1; pip <= 5; ++pip) {
-				pips.addChild<ui::Rectangle>(
+				pips.addChild<sitka::Rectangle>(
 					{.size = {14.0F, 4.0F}, .style = {.backgroundColor = theme.get(pipColor(pip, def->difficulty))}}
 				);
 			}
-			meta.addChild<ui::Text>({
+			meta.addChild<sitka::Text>({
 				.style = world_sim::text(
 					theme,
 					{.family = family::mono,
@@ -152,10 +152,10 @@ namespace {
 				.text = std::format("{} SURVIVOR{}", def->partyCount, def->partyCount == 1 ? "" : "S"),
 			});
 
-			ui::Ref<ui::Component> tags =
-				addChild<ui::Component>({.layout = {.display = ui::Display::Flex, .gap = theme.get(tokens::spacing::space1)}});
+			sitka::Ref<sitka::Component> tags =
+				addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = theme.get(tokens::spacing::space1)}});
 			for (const std::string& tag : splitTags(def->tags)) {
-				tags.addChild<ui::Badge>({.label = tag});
+				tags.addChild<sitka::Badge>({.label = tag});
 			}
 			restyle();
 		}
@@ -169,29 +169,29 @@ namespace {
 	  private:
 		// The panel and its edge, the accent's while selected; the icon brightens with them.
 		void restyle() {
-			const ui::Context* context = getContext();
+			const sitka::Context* context = getContext();
 			if (context == nullptr) {
 				return;
 			}
-			const ui::Theme& theme = context->getTheme();
+			const sitka::Theme& theme = context->getTheme();
 			const bool		 selected = isActive();
 			setStyle({
 				.backgroundColor = theme.get(selected ? tokens::color::bgActive : tokens::color::bgPanel),
 				.borderColor = theme.get(selected ? tokens::color::accent : tokens::color::lineEdge),
 				.borderWidth = theme.get(tokens::border::bw),
 			});
-			if (ui::Component* mark = check.get()) {
+			if (sitka::Component* mark = check.get()) {
 				mark->setVisible(selected);
 			}
-			if (ui::Icon* glyph = icon.get()) {
+			if (sitka::Icon* glyph = icon.get()) {
 				glyph->setStyle({.color = theme.get(selected ? tokens::color::accent : tokens::color::textDim)});
 			}
 		}
 
 		const world_sim::ScenarioDef* def;
 		std::function<void()>		  onPress;
-		ui::Ref<ui::Circle>			  check;
-		ui::Ref<ui::Icon>			  icon;
+		sitka::Ref<sitka::Circle>			  check;
+		sitka::Ref<sitka::Icon>			  icon;
 	};
 
 	class ScenarioSelectScene : public app::Scene {
@@ -216,16 +216,16 @@ namespace {
 		void onExit() override { LOG_INFO(Game, "ScenarioSelectScene - Exiting"); }
 
 		void update(const app::FrameContext& frame) override {
-			if (theme::key(frame.input, foundation::Key::Escape).pressed()) {
+			if (theme::key(frame.input, sitka::Key::Escape).pressed()) {
 				goBack();
 			}
 		}
 
 		void render(float /*alpha*/) override {
-			const ui::Theme& theme = ui().getTheme();
-			Renderer::Primitives::clear(theme.get(tokens::color::bgVoid));
-			const float screenW = Renderer::Primitives::PercentWidth(100.0F);
-			const float screenH = Renderer::Primitives::PercentHeight(100.0F);
+			const sitka::Theme& theme = ui().getTheme();
+			cedar::Primitives::clear(theme.get(tokens::color::bgVoid));
+			const float screenW = cedar::Primitives::PercentWidth(100.0F);
+			const float screenH = cedar::Primitives::PercentHeight(100.0F);
 			world_sim::renderStarfield(theme, static_cast<int>(screenW), static_cast<int>(screenH), 42U, true);
 		}
 
@@ -238,28 +238,28 @@ namespace {
 
 	  private:
 		void build() {
-			const ui::Theme& theme = ui().getTheme();
+			const sitka::Theme& theme = ui().getTheme();
 			const float		 space12 = theme.get(tokens::spacing::space12);
 			const float		 space16 = theme.get(tokens::spacing::space16);
 
-			ui::Ref<ui::Component> page = root().addChild<ui::Component>({
+			sitka::Ref<sitka::Component> page = root().addChild<sitka::Component>({
 				.id = "scenario_root",
-				.size = {ui::percent(100.0F), ui::percent(100.0F)},
+				.size = {sitka::percent(100.0F), sitka::percent(100.0F)},
 				.layout = {
-					.display = ui::Display::Flex,
-					.flexDirection = ui::FlexDirection::Column,
+					.display = sitka::Display::Flex,
+					.flexDirection = sitka::FlexDirection::Column,
 					.gap = theme.get(tokens::spacing::space8),
 					.padding = {space12, space16, space12, space16}
 				},
 			});
 
-			ui::Ref<ui::Component> header = page.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> header = page.addChild<sitka::Component>({
 				.id = "scenario_header",
 				.layout = {
-					.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = theme.get(tokens::spacing::space2)
+					.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = theme.get(tokens::spacing::space2)
 				},
 			});
-			header.addChild<ui::Text>({
+			header.addChild<sitka::Text>({
 				.id = "kicker",
 				.style = world_sim::text(
 					theme,
@@ -267,11 +267,11 @@ namespace {
 					 .size = tokens::fontSize::fs2xs,
 					 .color = tokens::color::accent,
 					 .tracking = tokens::letterSpacing::lsWider,
-					 .transform = Foundation::TextTransform::Uppercase}
+					 .transform = cedar::TextTransform::Uppercase}
 				),
 				.text = "// NEW GAME    STEP 01 / 03",
 			});
-			header.addChild<ui::Text>({
+			header.addChild<sitka::Text>({
 				.id = "title",
 				.style = world_sim::text(
 					theme,
@@ -282,57 +282,57 @@ namespace {
 				),
 				.text = "Select Scenario",
 			});
-			header.addChild<ui::Text>({
+			header.addChild<sitka::Text>({
 				.id = "subtitle",
 				.style = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::textDim}),
 				.text = "Each scenario reshapes your wreck site, salvage, and the world you'll fight to survive.",
 				.wrap = true,
 			});
 
-			ui::Ref<ui::Component> row = page.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> row = page.addChild<sitka::Component>({
 				.id = "scenario_cards",
-				.layout = {.display = ui::Display::Flex, .gap = theme.get(tokens::spacing::space4), .flexGrow = 1.0F},
+				.layout = {.display = sitka::Display::Flex, .gap = theme.get(tokens::spacing::space4), .flexGrow = 1.0F},
 			});
 			cards.clear();
 			for (size_t i = 0; i < world_sim::kScenarios.size(); ++i) {
 				const int index = static_cast<int>(i);
 				cards.push_back(row.addChild<ScenarioCard>({
 					.id = world_sim::kScenarios[i].id,
-					.size = {0.0F, ui::kAuto},
+					.size = {0.0F, sitka::kAuto},
 					.layout = {.flexGrow = 1.0F},
 					.def = &world_sim::kScenarios[i],
 					.onPress = [this, index] { select(index); },
 				}));
 			}
 
-			ui::Ref<ui::Component> footer = page.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> footer = page.addChild<sitka::Component>({
 				.id = "scenario_footer",
 				.layout = {
-					.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = theme.get(tokens::spacing::space4)
+					.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = theme.get(tokens::spacing::space4)
 				},
 			});
-			footer.addChild<ui::Rectangle>(
-				{.id = "footer_rule", .size = {ui::kAuto, 1.0F}, .style = {.backgroundColor = theme.get(tokens::color::lineHairline)}}
+			footer.addChild<sitka::Rectangle>(
+				{.id = "footer_rule", .size = {sitka::kAuto, 1.0F}, .style = {.backgroundColor = theme.get(tokens::color::lineHairline)}}
 			);
-			ui::Ref<ui::Component> footerRow = footer.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> footerRow = footer.addChild<sitka::Component>({
 				.id = "scenario_footer_row",
 				.layout = {
-					.display = ui::Display::Flex, .alignItems = ui::AlignItems::Center, .justifyContent = ui::JustifyContent::SpaceBetween
+					.display = sitka::Display::Flex, .alignItems = sitka::AlignItems::Center, .justifyContent = sitka::JustifyContent::SpaceBetween
 				},
 			});
-			footerRow.addChild<ui::Button>({
+			footerRow.addChild<sitka::Button>({
 				.id = "btn_scenario_back",
 				.size = {120.0F, 40.0F},
 				.label = "Back",
 				.icon = "chevronLeft",
 				.onPress = [this] { goBack(); },
 			});
-			footerRow.addChild<ui::Button>({
+			footerRow.addChild<sitka::Button>({
 				.id = "btn_scenario_confirm",
 				.size = {220.0F, 40.0F},
 				.label = "Confirm Scenario",
 				.icon = "arrowRight",
-				.variant = ui::ButtonVariant::Primary,
+				.variant = sitka::ButtonVariant::Primary,
 				.onPress = [this] { confirm(); },
 			});
 
@@ -356,7 +356,7 @@ namespace {
 		}
 
 		app::App*						   owner = nullptr;
-		std::vector<ui::Ref<ScenarioCard>> cards;
+		std::vector<sitka::Ref<ScenarioCard>> cards;
 		int								   selectedIndex = 0;
 	};
 

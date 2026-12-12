@@ -9,8 +9,8 @@
 #include "assets/placement/BakedEntityMesh.h"
 #include "assets/placement/PlacementExecutor.h"
 #include "assets/placement/RenderContext.h"
-#include "backend/gl/GLBuffer.h"
-#include "backend/gl/GLVertexArray.h"
+#include <cedar/backend/gl/GLBuffer.h>
+#include <cedar/backend/gl/GLVertexArray.h>
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/rendering/RenderStats.h"
 #include "world/rendering/TemplateMeshCache.h"
@@ -79,9 +79,9 @@ class BakedChunkRenderer {
 
 	/// GPU resources for one height bucket of one sub-region.
 	struct BakedMeshGPU {
-		Renderer::GLVertexArray vao;     // VAO with baked vertex data
-		Renderer::GLBuffer vertexVBO;    // Pre-transformed vertices (world-space)
-		Renderer::GLBuffer indexIBO;     // Combined indices
+		cedar::GLVertexArray vao;     // VAO with baked vertex data
+		cedar::GLBuffer vertexVBO;    // Pre-transformed vertices (world-space)
+		cedar::GLBuffer indexIBO;     // Combined indices
 		uint32_t indexCount = 0;         // Total indices in IBO
 		uint32_t entityCount = 0;        // For debugging/metrics
 		float maxEntityHeight = 0.0F;    // Drives the far-zoom short-flora cutoff

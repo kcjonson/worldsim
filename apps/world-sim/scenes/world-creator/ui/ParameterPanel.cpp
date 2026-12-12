@@ -2,7 +2,7 @@
 
 #include "scenes/shared/SalalUi.h"
 
-#include <ui/components/Button.h>
+#include <sitka/components/Button.h>
 
 #include <algorithm>
 #include <cctype>
@@ -15,7 +15,7 @@
 namespace world_sim {
 
 namespace {
-	namespace family = ui::tokens::font::family;
+	namespace family = sitka::tokens::font::family;
 
 	constexpr float kRowHeight = 28.0F;
 	constexpr float kItemSpacing = 6.0F;
@@ -23,7 +23,7 @@ namespace {
 }
 
 void ParameterPanel::ScaledSlider::set(double value) const {
-	if (ui::Slider* slider = ref.get()) {
+	if (sitka::Slider* slider = ref.get()) {
 		slider->setValue(static_cast<float>(log ? std::log10(value) : value));
 	}
 }
@@ -31,8 +31,8 @@ void ParameterPanel::ScaledSlider::set(double value) const {
 ParameterPanel::ParameterPanel(ParameterPanelCallbacks cbs)
 	: callbacks(std::move(cbs)) {}
 
-void ParameterPanel::addLabel(ui::Ref<ui::Component> parent, const std::string& text) const {
-	parent.addChild<ui::Text>({
+void ParameterPanel::addLabel(sitka::Ref<sitka::Component> parent, const std::string& text) const {
+	parent.addChild<sitka::Text>({
 		.margin = {kSectionGap, 0.0F, 0.0F, 0.0F},
 		.style = world_sim::text(
 			*theme,
@@ -40,14 +40,14 @@ void ParameterPanel::addLabel(ui::Ref<ui::Component> parent, const std::string& 
 			 .size = tokens::fontSize::fs2xs,
 			 .color = tokens::color::textDim,
 			 .tracking = tokens::letterSpacing::lsWider,
-			 .transform = Foundation::TextTransform::Uppercase}
+			 .transform = cedar::TextTransform::Uppercase}
 		),
 		.text = text,
 	});
 }
 
 ParameterPanel::ScaledSlider ParameterPanel::addSlider(
-	ui::Ref<ui::Component>			   parent,
+	sitka::Ref<sitka::Component>			   parent,
 	double							   min,
 	double							   max,
 	double							   step,
@@ -64,8 +64,8 @@ ParameterPanel::ScaledSlider ParameterPanel::addSlider(
 		return logScale ? std::pow(10.0, static_cast<double>(t)) : static_cast<double>(t);
 	};
 	ScaledSlider out{.log = logScale};
-	out.ref = parent.addChild<ui::Slider>({
-		.size = {ui::percent(100.0F), ui::kAuto},
+	out.ref = parent.addChild<sitka::Slider>({
+		.size = {sitka::percent(100.0F), sitka::kAuto},
 		.min = toTrack(min),
 		.max = toTrack(max),
 		.step = static_cast<float>(step),
@@ -83,29 +83,29 @@ ParameterPanel::ScaledSlider ParameterPanel::addSlider(
 	return out;
 }
 
-void ParameterPanel::build(ui::Ref<ui::Component> body, const ui::Theme& themeRef) {
+void ParameterPanel::build(sitka::Ref<sitka::Component> body, const sitka::Theme& themeRef) {
 	theme = &themeRef;
-	column = body.addChild<ui::Component>({
+	column = body.addChild<sitka::Component>({
 		.id = "parameters",
-		.size = {ui::percent(100.0F), 0.0F},
-		.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kItemSpacing, .flexGrow = 1.0F},
-		.overflow = ui::Overflow::Scroll,
+		.size = {sitka::percent(100.0F), 0.0F},
+		.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kItemSpacing, .flexGrow = 1.0F},
+		.overflow = sitka::Overflow::Scroll,
 	});
 
 	// Preset grid: 2 columns, the active preset selected.
 	addLabel(column, "Preset");
-	ui::Ref<ui::Component> row;
+	sitka::Ref<sitka::Component> row;
 	for (size_t i = 0; i < kPresets.size(); ++i) {
 		if (i % 2 == 0) {
-			row = column.addChild<ui::Component>({
-				.size = {ui::percent(100.0F), kRowHeight},
-				.layout = {.display = ui::Display::Flex, .gap = 8.0F},
+			row = column.addChild<sitka::Component>({
+				.size = {sitka::percent(100.0F), kRowHeight},
+				.layout = {.display = sitka::Display::Flex, .gap = 8.0F},
 			});
 		}
 		const std::string value = kPresets[i].value;
-		presetRows[i] = row.addChild<ui::ListRow>({
+		presetRows[i] = row.addChild<sitka::ListRow>({
 			.id = value,
-			.size = {0.0F, ui::percent(100.0F)},
+			.size = {0.0F, sitka::percent(100.0F)},
 			.layout = {.flexGrow = 1.0F},
 			.label = kPresets[i].label,
 			.selected = value == activePreset,
@@ -155,35 +155,35 @@ void ParameterPanel::build(ui::Ref<ui::Component> body, const ui::Theme& themeRe
 	// Prototype-only control: the generator has no mean-temp input yet.
 	const ScaledSlider meanTemp =
 		addSlider(column, -20.0, 40.0, 1.0, 14.0, false, "Mean Temp", [](double v) { return std::format("{:.0f} C", v); }, nullptr);
-	if (ui::Slider* slider = meanTemp.ref.get()) {
+	if (sitka::Slider* slider = meanTemp.ref.get()) {
 		slider->setEnabled(false);
 	}
 
 	// Seed row
-	ui::Ref<ui::Component> seedRow = column.addChild<ui::Component>({
-		.size = {ui::percent(100.0F), kRowHeight},
+	sitka::Ref<sitka::Component> seedRow = column.addChild<sitka::Component>({
+		.size = {sitka::percent(100.0F), kRowHeight},
 		.margin = {kSectionGap, 0.0F, 0.0F, 0.0F},
-		.layout = {.display = ui::Display::Flex, .gap = 8.0F},
+		.layout = {.display = sitka::Display::Flex, .gap = 8.0F},
 	});
-	seedInput = seedRow.addChild<ui::TextInput>({
+	seedInput = seedRow.addChild<sitka::TextInput>({
 		.id = "seed_input",
-		.size = {0.0F, ui::percent(100.0F)},
+		.size = {0.0F, sitka::percent(100.0F)},
 		.layout = {.flexGrow = 1.0F},
 		.placeholder = "Random seed...",
 		.onChange = [this](const std::string& text) { onSeedTextChanged(text); },
 	});
-	seedRow.addChild<ui::Button>({
+	seedRow.addChild<sitka::Button>({
 		.id = "btn_randomize",
-		.size = {90.0F, ui::percent(100.0F)},
+		.size = {90.0F, sitka::percent(100.0F)},
 		.label = "Random",
-		.controlSize = ui::ControlSize::Sm,
+		.controlSize = sitka::ControlSize::Sm,
 		.onPress = [this] {
 			if (callbacks.onRandomize) {
 				callbacks.onRandomize();
 			}
 		},
 	});
-	seedError = column.addChild<ui::Text>({
+	seedError = column.addChild<sitka::Text>({
 		.id = "seed_error",
 		.visible = false,
 		.style = world_sim::text(*theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::statusCrit}),
@@ -191,23 +191,23 @@ void ParameterPanel::build(ui::Ref<ui::Component> body, const ui::Theme& themeRe
 	});
 
 	// Advanced (collapsed): resolution + star/orbit sliders.
-	advancedToggle = column.addChild<ui::ListRow>({
+	advancedToggle = column.addChild<sitka::ListRow>({
 		.id = "advanced_toggle",
-		.size = {ui::percent(100.0F), kRowHeight},
+		.size = {sitka::percent(100.0F), kRowHeight},
 		.margin = {kSectionGap, 0.0F, 0.0F, 0.0F},
 		.label = "Advanced",
 		.trailing = "Show",
 		.dim = true,
 		.onPress = [this] { toggleAdvanced(); },
 	});
-	advanced = column.addChild<ui::Component>({
+	advanced = column.addChild<sitka::Component>({
 		.id = "advanced",
 		.visible = false,
-		.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kItemSpacing},
+		.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kItemSpacing},
 	});
-	resolutionSelect = advanced.addChild<ui::Select>({
+	resolutionSelect = advanced.addChild<sitka::Select>({
 		.id = "resolution_select",
-		.size = {ui::percent(100.0F), ui::kAuto},
+		.size = {sitka::percent(100.0F), sitka::kAuto},
 		.options =
 			{
 				{"Preview 256", "256"},
@@ -253,7 +253,7 @@ void ParameterPanel::build(ui::Ref<ui::Component> body, const ui::Theme& themeRe
 void ParameterPanel::applyPreset(const std::string& value) {
 	activePreset = value;
 	for (size_t i = 0; i < kPresets.size(); ++i) {
-		if (ui::ListRow* shown = presetRows[i].get()) {
+		if (sitka::ListRow* shown = presetRows[i].get()) {
 			shown->setSelected(kPresets[i].value == activePreset);
 		}
 	}
@@ -261,19 +261,19 @@ void ParameterPanel::applyPreset(const std::string& value) {
 }
 
 void ParameterPanel::toggleAdvanced() {
-	ui::Component* section = advanced.get();
+	sitka::Component* section = advanced.get();
 	if (section == nullptr) {
 		return;
 	}
 	const bool open = !section->isVisible();
 	section->setVisible(open);
-	if (ui::ListRow* toggle = advancedToggle.get()) {
+	if (sitka::ListRow* toggle = advancedToggle.get()) {
 		toggle->setTrailing(open ? "Hide" : "Show");
 	}
 }
 
 void ParameterPanel::setGenerating(bool gen) {
-	if (ui::Component* shown = column.get()) {
+	if (sitka::Component* shown = column.get()) {
 		shown->setEnabled(!gen);
 	}
 }
@@ -301,14 +301,14 @@ void ParameterPanel::syncValues(
 	eccentricitySlider.set(eccentricity);
 	// setText doesn't call onChange, so the seed's state follows by hand.
 	const std::string text = std::to_string(seed);
-	if (ui::TextInput* input = seedInput.get()) {
+	if (sitka::TextInput* input = seedInput.get()) {
 		input->setText(text);
 	}
 	onSeedTextChanged(text);
 }
 
 void ParameterPanel::setResolutionValue(const std::string& value) {
-	if (ui::Select* select = resolutionSelect.get()) {
+	if (sitka::Select* select = resolutionSelect.get()) {
 		select->setValue(value);
 	}
 }
@@ -318,7 +318,7 @@ bool ParameterPanel::seedIsEmpty() const {
 }
 
 bool ParameterPanel::isSeedFocused() const {
-	const ui::TextInput* input = seedInput.get();
+	const sitka::TextInput* input = seedInput.get();
 	return input != nullptr && input->isFocused();
 }
 
@@ -348,12 +348,12 @@ void ParameterPanel::onSeedTextChanged(const std::string& text) {
 	}
 
 	// Red border and the error line while invalid
-	if (ui::TextInput* input = seedInput.get()) {
-		ui::Style style = input->getDeclaredStyle();
+	if (sitka::TextInput* input = seedInput.get()) {
+		sitka::Style style = input->getDeclaredStyle();
 		style.borderColor = invalid ? std::optional(theme->get(tokens::color::statusCrit)) : std::nullopt;
 		input->setStyle(style);
 	}
-	if (ui::Text* error = seedError.get()) {
+	if (sitka::Text* error = seedError.get()) {
 		error->setVisible(invalid);
 	}
 }

@@ -252,18 +252,18 @@ TEST(Vec2i64, DotCross) {
 }
 
 TEST(Vec2i64, QuantizeRoundTrip) {
-	Foundation::Vec2 m{1.5F, -2.25F};
+	cedar::Vec2 m{1.5F, -2.25F};
 	Vec2i64			 q = quantize(m);
 	EXPECT_EQ(q.x, 1500);
 	EXPECT_EQ(q.y, -2250);
 
-	Foundation::Vec2 back = dequantize(q);
+	cedar::Vec2 back = dequantize(q);
 	EXPECT_FLOAT_EQ(back.x, 1.5F);
 	EXPECT_FLOAT_EQ(back.y, -2.25F);
 }
 
 TEST(Vec2i64, QuantizeRoundsToNearestMillimeter) {
 	// 1.23456 m -> 1234.56 mm -> rounds to 1235 mm.
-	Vec2i64 q = quantize(Foundation::Vec2{1.23456F, 0.0F});
+	Vec2i64 q = quantize(cedar::Vec2{1.23456F, 0.0F});
 	EXPECT_EQ(q.x, 1235);
 }

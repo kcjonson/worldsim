@@ -6,11 +6,11 @@
 #include <assets/AssetBatcher.h>
 #include <assets/AssetRegistry.h>
 #include <assets/IAssetGenerator.h>
-#include <graphics/Color.h>
-#include <primitives/Primitives.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/primitives/Primitives.h>
 #include <scene/Scene.h>
-#include <utils/Log.h>
-#include <vector/Tessellator.h>
+#include <cedar/utils/Log.h>
+#include <cedar/vector/Tessellator.h>
 
 #include <GL/glew.h>
 
@@ -39,7 +39,7 @@ namespace {
 			LOG_INFO(UI, "Found tree definition: %s", treeDef->defName.c_str());
 
 			// Generate 40 trees with unique seeds
-			renderer::Tessellator tessellator;
+			cedar::Tessellator tessellator;
 			for (int i = 0; i < kTreeCount; ++i) {
 				uint32_t seed = 1000 + i * 777; // Unique seed for each tree
 
@@ -58,11 +58,11 @@ namespace {
 						continue;
 					}
 
-					renderer::VectorPath vectorPath;
+					cedar::VectorPath vectorPath;
 					vectorPath.vertices = path.vertices;
 					vectorPath.isClosed = path.isClosed;
 
-					renderer::TessellatedMesh pathMesh;
+					cedar::TessellatedMesh pathMesh;
 					if (!tessellator.Tessellate(vectorPath, pathMesh)) {
 						continue;
 					}
@@ -84,8 +84,8 @@ namespace {
 			glClearColor(0.35F, 0.5F, 0.25F, 1.0F);
 			glClear(GL_COLOR_BUFFER_BIT);
 
-			float windowWidth = Renderer::Primitives::PercentWidth(100.0F);
-			float windowHeight = Renderer::Primitives::PercentHeight(100.0F);
+			float windowWidth = cedar::Primitives::PercentWidth(100.0F);
+			float windowHeight = cedar::Primitives::PercentHeight(100.0F);
 
 			// Calculate grid cell size
 			float cellWidth = windowWidth / static_cast<float>(kGridCols);
@@ -107,13 +107,13 @@ namespace {
 					}
 
 					// Transform vertices to screen position
-					std::vector<Foundation::Vec2> screenVerts;
+					std::vector<cedar::Vec2> screenVerts;
 					screenVerts.reserve(pathData.mesh.vertices.size());
 					for (const auto& v : pathData.mesh.vertices) {
 						screenVerts.push_back({treeX + v.x, treeY + v.y});
 					}
 
-					Renderer::Primitives::drawTriangles(
+					cedar::Primitives::drawTriangles(
 						{.vertices = screenVerts.data(),
 						 .indices = pathData.mesh.indices.data(),
 						 .vertexCount = screenVerts.size(),
@@ -134,8 +134,8 @@ namespace {
 
 	  private:
 		struct PathRenderData {
-			renderer::TessellatedMesh mesh;
-			Foundation::Color		  color;
+			cedar::TessellatedMesh mesh;
+			cedar::Color		  color;
 		};
 
 		struct TreeRenderData {

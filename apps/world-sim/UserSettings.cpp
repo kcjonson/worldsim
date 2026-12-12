@@ -1,7 +1,7 @@
 #include "UserSettings.h"
 
 #include <settings/Settings.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <array>
 #include <string>

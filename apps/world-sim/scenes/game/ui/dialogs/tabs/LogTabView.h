@@ -6,13 +6,13 @@
 
 #include "scenes/game/ui/components/ThoughtLogList.h"
 
-#include <ui/Component.h>
+#include <sitka/Component.h>
 
 #include <functional>
 
 namespace world_sim {
 
-	class LogTabView : public ui::Component {
+	class LogTabView : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -34,7 +34,7 @@ namespace world_sim {
 	  private:
 		std::function<void(ThoughtLogFilter)> onFilter;
 		std::function<void()>				  onShowOlder;
-		ui::Ref<ThoughtLogList>				  list;
+		sitka::Ref<ThoughtLogList>				  list;
 	};
 
 } // namespace world_sim

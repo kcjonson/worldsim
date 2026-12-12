@@ -1,6 +1,6 @@
 #include "assets/StrokeBands.h"
 
-#include <vector/SVGLoader.h>
+#include <cedar/vector/SVGLoader.h>
 
 #include <glm/geometric.hpp>
 
@@ -21,7 +21,7 @@ namespace assets {
 		// Ring points closer than this, in the ring's units, are one point.
 		constexpr float kSamePoint = 1.0e-6F;
 
-		Foundation::Color covered(Foundation::Color color, float coverage) {
+		cedar::Color covered(cedar::Color color, float coverage) {
 			return {color.r, color.g, color.b, color.a * coverage};
 		}
 
@@ -56,7 +56,7 @@ namespace assets {
 
 		/// The quads between each line of the profile and the next, between two cross-sections whose vertices are
 		/// `first + line` and `second + line`.
-		void appendSpan(std::size_t first, std::size_t second, std::size_t lines, renderer::TessellatedMesh& out) {
+		void appendSpan(std::size_t first, std::size_t second, std::size_t lines, cedar::TessellatedMesh& out) {
 			for (std::size_t line = 0; line + 1 < lines; ++line) {
 				const auto nearFirst = static_cast<std::uint16_t>(first + line);
 				const auto nearSecond = static_cast<std::uint16_t>(second + line);
@@ -68,14 +68,14 @@ namespace assets {
 
 	} // namespace
 
-	void appendClosedStroke(std::span<const glm::vec2> ring, Foundation::Color color, float width, renderer::TessellatedMesh& out) {
-		renderer::LoadedSVGShape shape;
+	void appendClosedStroke(std::span<const glm::vec2> ring, cedar::Color color, float width, cedar::TessellatedMesh& out) {
+		cedar::LoadedSVGShape shape;
 		shape.paths.emplace_back(std::vector<glm::vec2>(ring.begin(), ring.end()), true);
 		shape.hasFill = false;
 		shape.hasStroke = true;
 		shape.strokeColor = color;
 		shape.strokeWidth = width;
-		renderer::appendShapeMesh(shape, out);
+		cedar::appendShapeMesh(shape, out);
 		out.parts.clear();
 	}
 
@@ -117,10 +117,10 @@ namespace assets {
 
 	void appendFeatheredClosedStroke(
 		std::span<const glm::vec2> ring,
-		Foundation::Color		   color,
+		cedar::Color		   color,
 		float					   width,
 		float					   feather,
-		renderer::TessellatedMesh& out
+		cedar::TessellatedMesh& out
 	) {
 		assert(out.colors.size() == out.vertices.size() && "a feathered stroke is appended to a mesh with a colour a vertex");
 		std::vector<glm::vec2> points;
@@ -313,10 +313,10 @@ namespace assets {
 	void appendFeatheredLine(
 		glm::vec2				   start,
 		glm::vec2				   end,
-		Foundation::Color		   color,
+		cedar::Color		   color,
 		float					   width,
 		float					   feather,
-		renderer::TessellatedMesh& out
+		cedar::TessellatedMesh& out
 	) {
 		assert(out.colors.size() == out.vertices.size() && "a feathered line is appended to a mesh with a colour a vertex");
 		const glm::vec2 along = end - start;
@@ -341,9 +341,9 @@ namespace assets {
 		glm::vec2				   corner,
 		glm::vec2				   along,
 		glm::vec2				   across,
-		Foundation::Color		   color,
+		cedar::Color		   color,
 		float					   feather,
-		renderer::TessellatedMesh& out
+		cedar::TessellatedMesh& out
 	) {
 		assert(out.colors.size() == out.vertices.size() && "a feathered band is appended to a mesh with a colour a vertex");
 		const float width = glm::length(across);
@@ -366,9 +366,9 @@ namespace assets {
 		glm::vec2				   corner,
 		glm::vec2				   along,
 		glm::vec2				   across,
-		Foundation::Color		   color,
+		cedar::Color		   color,
 		float					   feather,
-		renderer::TessellatedMesh& out
+		cedar::TessellatedMesh& out
 	) {
 		assert(out.colors.size() == out.vertices.size() && "a feathered rectangle is appended to a mesh with a colour a vertex");
 		const float length = glm::length(along);

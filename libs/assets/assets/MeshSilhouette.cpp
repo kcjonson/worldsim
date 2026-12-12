@@ -41,7 +41,7 @@ namespace assets {
 
 	} // namespace
 
-	AssetSilhouette silhouetteOfMesh(const renderer::TessellatedMesh& mesh) {
+	AssetSilhouette silhouetteOfMesh(const cedar::TessellatedMesh& mesh) {
 		const bool hasColors = mesh.hasColors();
 		const auto faint = [&](uint16_t index) { return hasColors && mesh.colors[index].a < kSilhouetteMinAlpha; };
 		std::vector<geometry::Vec2i64> triangleVertices;
@@ -54,7 +54,7 @@ namespace assets {
 				continue;
 			}
 			for (const uint16_t index : {first, second, third}) {
-				const Foundation::Vec2& vertex = mesh.vertices[index];
+				const cedar::Vec2& vertex = mesh.vertices[index];
 				triangleVertices.push_back(geometry::quantize({vertex.x, vertex.y}));
 			}
 		}

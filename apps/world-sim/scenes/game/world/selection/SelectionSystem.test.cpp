@@ -143,11 +143,53 @@ TEST_F(SelectionVisibilityTest, PilePlacedThingAndFoundationAreSelectableOnlyWhe
 	clickAt({50.0F, 20.0F});
 	EXPECT_TRUE(selected<world_sim::NoSelection>());
 
-	construction.commitFoundation(std::vector<Foundation::Vec2>{{30.0F, -10.0F}, {60.0F, -10.0F}, {60.0F, 10.0F}, {30.0F, 10.0F}}, "Wood");
+	construction.commitFoundation(std::vector<cedar::Vec2>{{30.0F, -10.0F}, {60.0F, -10.0F}, {60.0F, 10.0F}, {30.0F, 10.0F}}, "Wood");
 	clickAt({35.0F, 0.0F});
 	EXPECT_TRUE(selected<world_sim::FoundationSelection>());
 	clickAt({50.0F, 0.0F});
 	EXPECT_TRUE(selected<world_sim::NoSelection>());
+}
+
+// The part of a built floor a removal is taking off is selected before the floor and after a wall over it; a click
+// again on the same spot goes down the stack, and round to the top.
+TEST_F(SelectionVisibilityTest, APendingRemovalIsPickedAfterAWallAndBeforeItsFloor) {
+	const auto floor =
+		construction.commitFoundation(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+	ASSERT_TRUE(floor.ok());
+	ASSERT_TRUE(construction.setState(floor.id, construction::FoundationState::Built));
+	const auto wall = construction.commitSegment({5000, 1000}, {7000, 1000}, "Wood", "Standard", floor.id, construction.version());
+	ASSERT_TRUE(wall.ok());
+	const auto removal = construction.commitRemoval(
+		floor.id, geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}},
+		geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {8000, 4000}, {8000, 8000}, {0, 8000}}
+	);
+	ASSERT_TRUE(removal.ok());
+
+	const auto clickAgain = [&](glm::vec2 meters) {
+		const glm::vec2 screen = seen.screenOf(meters);
+		selection->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight);
+	};
+	clickAt({6.0F, 3.0F});
+	ASSERT_TRUE(selected<world_sim::FloorRemovalSelection>());
+	EXPECT_EQ(std::get<world_sim::FloorRemovalSelection>(selection->current()).id, removal.id);
+	clickAgain({6.0F, 3.0F});
+	EXPECT_TRUE(selected<world_sim::FoundationSelection>()) << "again: the floor under it";
+	clickAgain({6.0F, 3.0F});
+	EXPECT_TRUE(selected<world_sim::FloorRemovalSelection>()) << "and round to the top";
+
+	clickAt({6.0F, 1.0F});
+	EXPECT_TRUE(selected<world_sim::WallSegmentSelection>());
+	clickAgain({6.0F, 1.0F});
+	EXPECT_TRUE(selected<world_sim::FloorRemovalSelection>());
+	clickAgain({6.0F, 1.0F});
+	EXPECT_TRUE(selected<world_sim::FoundationSelection>());
+
+	clickAt({2.0F, 6.0F});
+	EXPECT_TRUE(selected<world_sim::FoundationSelection>()) << "the floor that stays is the floor";
+
+	ASSERT_TRUE(construction.removeRemoval(removal.id));
+	clickAt({6.0F, 3.0F});
+	EXPECT_TRUE(selected<world_sim::FoundationSelection>()) << "a cancelled removal is no longer there to pick";
 }
 
 // A drawn thing (position, rotation, appearance) whose def has a capability and which holds no stack is a ground thing.
@@ -258,7 +300,7 @@ namespace {
 		static bool inHitRegion(glm::vec2 boxAt, double degrees, glm::vec2 point) {
 			assets::AssetRegistry&		  registry = assets::AssetRegistry::Get();
 			const assets::ItemSilhouette* item = registry.itemSilhouette(registry.templateId("Box", {}), assets::turnQuantaFromDegrees(degrees));
-			const geometry::Vec2i64		  local = geometry::quantize(Foundation::Vec2{point.x - boxAt.x, point.y - boxAt.y});
+			const geometry::Vec2i64		  local = geometry::quantize(cedar::Vec2{point.x - boxAt.x, point.y - boxAt.y});
 			return std::any_of(item->silhouette.hitRegion.begin(), item->silhouette.hitRegion.end(), [&](const geometry::Ring& ring) {
 				return geometry::pointInPolygon(local, ring) == geometry::PointInPolygon::Inside;
 			});
@@ -366,13 +408,13 @@ TEST_F(SelectionPartsTest, ACrateDrawnInFrontOfAPlacedItemIsPicked) {
 TEST_F(SelectionPartsTest, APackagedStationOutlinesAsItsCrate) {
 	const ecs::EntityID station = addBox({5.0F, 5.0F}, 35.0);
 	seen.world.addComponent<ecs::WorkQueue>(station, ecs::WorkQueue{});
-	selection->setSelection(world_sim::CraftingStationSelection{station, "Box", Foundation::Vec2{5.0F, 5.0F}});
+	selection->setSelection(world_sim::CraftingStationSelection{station, "Box", cedar::Vec2{5.0F, 5.0F}});
 	const worldview::SelectionOutline installed = selection->buildEntityOutline();
 	ASSERT_TRUE(installed.valid);
 	EXPECT_NE(installed.itemLayout, nullptr) << "installed: the turned item's strip pieces";
 
 	seen.world.addComponent<ecs::Packaged>(station, ecs::Packaged{});
-	selection->setSelection(world_sim::FurnitureSelection{station, "Box", Foundation::Vec2{5.0F, 5.0F}, true});
+	selection->setSelection(world_sim::FurnitureSelection{station, "Box", cedar::Vec2{5.0F, 5.0F}, true});
 	const worldview::SelectionOutline packaged = selection->buildEntityOutline();
 	ASSERT_TRUE(packaged.valid);
 	EXPECT_EQ(packaged.itemLayout, nullptr);

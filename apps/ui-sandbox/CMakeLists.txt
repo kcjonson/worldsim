@@ -28,7 +28,7 @@ target_link_libraries(ui-sandbox
         world-view
         theme
         salal::app
-        salal::renderer
+        cedar::renderer
         salal::foundation
         assets
         planet-view

@@ -357,7 +357,7 @@ TEST(CollisionShapeTest, OakGeneratorIsDeterministicPerVariant) {
 	const auto generate = [&](TreeTraits traits) {
 		GeneratedAsset asset;
 		EXPECT_TRUE(reg.generateAsset(def->defName, AssetRegistry::generationSeed(*def, traits), asset, traits));
-		std::vector<Foundation::Vec2> points;
+		std::vector<cedar::Vec2> points;
 		for (const auto& path : asset.paths) {
 			points.insert(points.end(), path.vertices.begin(), path.vertices.end());
 		}

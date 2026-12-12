@@ -325,7 +325,7 @@ Placed items: `visibleFaces` sets `face.shade = faceTone(normal, config)`, so pl
 
 ## 7. Building a wall view
 
-`libs/world-view/world/rendering/WallView.{h,cpp}`: `worldview::buildWallView(const WallBuild&) -> WallView`, a pure function, safe on any thread. `WallBuild` owns everything the build reads, as a snapshot: the shape, its regions, the drawn notches, the view config, `wallLift`, the level's density, `wallHeightMeters`, each segment's material colour (its palette's front entry), each opening's type, state, colours, and `OpeningStyle`. It calls `WallPrism` for outlines, caps, and faces, tessellates each cap, and returns per chunk (7.7) a `renderer::TessellatedMesh` in metres from the graph's origin with per-vertex colours and its strips as `assets::ViewStrip` index ranges in ascending anchor (section 8).
+`libs/world-view/world/rendering/WallView.{h,cpp}`: `worldview::buildWallView(const WallBuild&) -> WallView`, a pure function, safe on any thread. `WallBuild` owns everything the build reads, as a snapshot: the shape, its regions, the drawn notches, the view config, `wallLift`, the level's density, `wallHeightMeters`, each segment's material colour (its palette's front entry), each opening's type, state, colours, and `OpeningStyle`. It calls `WallPrism` for outlines, caps, and faces, tessellates each cap, and returns per chunk (7.7) a `cedar::TessellatedMesh` in metres from the graph's origin with per-vertex colours and its strips as `assets::ViewStrip` index ranges in ascending anchor (section 8).
 
 ### 7.1 Order within a strip
 
@@ -450,7 +450,7 @@ The lines of a blueprint wireframe (7.8) and the floor's strokes (17.8) are band
 
 **How soft, and where it steps.** A ramp is `f` in the view's metres, so on the screen it is `c / d` pixels wide at a camera density `c`: one pixel where the view is drawn at its own level's density, wider and softer zoomed in past it, and under a pixel zoomed out below it, where it smooths less the further out and an edge steps again as a hard one does. A level is drawn from its own density up to the next level's (7.5), at most twice its own, so with every level built (14.5) a ramp is from one to two pixels wide at every zoom. While the reference level is the only one built, a ramp is one pixel at the default zoom, 24 px a metre; closer in it is 2.7 px at 64 px a metre and 6.7 at the closest zoom, 160, soft enough there that a one-pixel stroke reads as a blurred line 13 px across; further out it is half a pixel at 12 px a metre and a twelfth at the farthest zoom, 2, where edges are stepped.
 
-**Where coverage is kept.** The build holds each vertex's coverage apart from its colour's alpha and multiplies the two only as the vertex is written (`FeatherLine::coverage`), and each ramp is its own strip of triangles reaching half a feather either side of the true edge. A renderer that took coverage as a vertex attribute could sharpen it about one half by its screen-space derivative, one device pixel wide at any zoom at or above the level's density, from this same mesh; that is salal's to add, and nothing here depends on it.
+**Where coverage is kept.** The build holds each vertex's coverage apart from its colour's alpha and multiplies the two only as the vertex is written (`FeatherLine::coverage`), and each ramp is its own strip of triangles reaching half a feather either side of the true edge. A renderer that took coverage as a vertex attribute could sharpen it about one half by its screen-space derivative, one device pixel wide at any zoom at or above the level's density, from this same mesh; that is cedar's to add, and nothing here depends on it.
 
 ## 8. Draw order: depth strips
 
@@ -537,7 +537,7 @@ Each slice's timing follows the machine-load rules in `CLAUDE.md`; nothing here 
 
 ### 10.2 The button
 
-A `wall_view_toggle` button in `GameplayBar` beside `rooms_toggle`, built as that one is (`ui::Button`, Secondary variant), with `onWallViewStep` in its `Args` and `setWallLook(look)` naming the state on its label ("Short walls", "Full walls"). `GameUI` passes it through like `onRoomsToggle`; `GameScene` binds it to `stepWallLook()`, which moves to the next state that exists, tells `WallViews`, and updates the label. There is no key for it.
+A `wall_view_toggle` button in `GameplayBar` beside `rooms_toggle`, built as that one is (`sitka::Button`, Secondary variant), with `onWallViewStep` in its `Args` and `setWallLook(look)` naming the state on its label ("Short walls", "Full walls"). `GameUI` passes it through like `onRoomsToggle`; `GameScene` binds it to `stepWallLook()`, which moves to the next state that exists, tells `WallViews`, and updates the label. There is no key for it.
 
 ### 10.3 Dev and state
 

@@ -3,14 +3,14 @@
 // Press 'C' to toggle clipping for performance comparison
 
 #include "SceneTypes.h"
-#include <graphics/Color.h>
-#include <graphics/Rect.h>
-#include <primitives/Primitives.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/graphics/Rect.h>
+#include <cedar/primitives/Primitives.h>
 #include <scene/Scene.h>
 #include <theme/Keys.h>
-#include <utils/Log.h>
-#include <vector/Tessellator.h>
-#include <vector/Types.h>
+#include <cedar/utils/Log.h>
+#include <cedar/vector/Tessellator.h>
+#include <cedar/vector/Types.h>
 
 #include <GL/glew.h>
 #include <chrono>
@@ -25,11 +25,11 @@ constexpr const char* kSceneName = "vector-perf";
 
 // Star instance data
 	struct Star {
-		Foundation::Vec2		  position{};
+		cedar::Vec2		  position{};
 		float					  outerRadius{};
 		float					  innerRadius{};
-		Foundation::Color		  color; // No {} - Color has default constructor
-		renderer::TessellatedMesh mesh;
+		cedar::Color		  color; // No {} - Color has default constructor
+		cedar::TessellatedMesh mesh;
 	};
 
 	class VectorPerfScene : public app::Scene {
@@ -48,7 +48,7 @@ constexpr const char* kSceneName = "vector-perf";
 		void update(const app::FrameContext& frame) override {
 			const auto dt = static_cast<float>(frame.dt);
 			// Toggle clipping with 'C' key
-			if (theme::key(frame.input, foundation::Key::C).pressed()) {
+			if (theme::key(frame.input, sitka::Key::C).pressed()) {
 				clippingEnabled = !clippingEnabled;
 				LOG_INFO(UI, "Clipping %s", clippingEnabled ? "ENABLED" : "DISABLED");
 			}
@@ -65,15 +65,15 @@ constexpr const char* kSceneName = "vector-perf";
 		}
 
 		void render(float /*alpha*/) override {
-			using namespace Foundation;
+			using namespace cedar;
 
 			// Clear background
 			glClearColor(0.05F, 0.05F, 0.1F, 1.0F);
 			glClear(GL_COLOR_BUFFER_BIT);
 
 			// Get logical window dimensions (not physical pixels) for UI layout
-			float windowWidth = Renderer::Primitives::PercentWidth(100.0F);
-			float windowHeight = Renderer::Primitives::PercentHeight(100.0F);
+			float windowWidth = cedar::Primitives::PercentWidth(100.0F);
+			float windowHeight = cedar::Primitives::PercentHeight(100.0F);
 
 			// Measure rendering time
 			auto renderStart = std::chrono::high_resolution_clock::now();
@@ -85,13 +85,13 @@ constexpr const char* kSceneName = "vector-perf";
 
 			// Apply clipping if enabled
 			if (clippingEnabled) {
-				Renderer::Primitives::pushClip(Rect{margin, margin, clipWidth, clipHeight});
+				cedar::Primitives::pushClip(Rect{margin, margin, clipWidth, clipHeight});
 			}
 
 			// Draw all 10,000 stars
 			for (const auto& star : stars) {
 				if (!star.mesh.vertices.empty()) {
-					Renderer::Primitives::drawTriangles(
+					cedar::Primitives::drawTriangles(
 						{.vertices = star.mesh.vertices.data(),
 						 .indices = star.mesh.indices.data(),
 						 .vertexCount = star.mesh.vertices.size(),
@@ -103,7 +103,7 @@ constexpr const char* kSceneName = "vector-perf";
 
 			// Pop clipping if it was enabled
 			if (clippingEnabled) {
-				Renderer::Primitives::popClip();
+				cedar::Primitives::popClip();
 			}
 
 			auto  renderEnd = std::chrono::high_resolution_clock::now();
@@ -114,7 +114,7 @@ constexpr const char* kSceneName = "vector-perf";
 			char fpsText[64];
 			snprintf(fpsText, sizeof(fpsText), "FPS: %.1F", fps);
 
-			Renderer::Primitives::drawRect({.bounds = {10, 10, 200, 30}, .style = {.fill = Color(0.0F, 0.0F, 0.0F, 0.7F)}});
+			cedar::Primitives::drawRect({.bounds = {10, 10, 200, 30}, .style = {.fill = Color(0.0F, 0.0F, 0.0F, 0.7F)}});
 
 			// Draw performance stats (top-left, below FPS)
 			char statsText[256];
@@ -127,14 +127,14 @@ constexpr const char* kSceneName = "vector-perf";
 				clippingEnabled ? "ON" : "OFF"
 			);
 
-			Renderer::Primitives::drawRect({.bounds = {10, 50, 350, 50}, .style = {.fill = Color(0.0F, 0.0F, 0.0F, 0.7F)}});
+			cedar::Primitives::drawRect({.bounds = {10, 50, 350, 50}, .style = {.fill = Color(0.0F, 0.0F, 0.0F, 0.7F)}});
 
 			// Draw instruction hint
-			Renderer::Primitives::drawRect({.bounds = {10, 110, 200, 25}, .style = {.fill = Color(0.0F, 0.0F, 0.5F, 0.5F)}});
+			cedar::Primitives::drawRect({.bounds = {10, 110, 200, 25}, .style = {.fill = Color(0.0F, 0.0F, 0.5F, 0.5F)}});
 
 			// Draw clip boundary indicator when clipping is enabled
 			if (clippingEnabled) {
-				Renderer::Primitives::drawRect(
+				cedar::Primitives::drawRect(
 					{.bounds = {margin, margin, clipWidth, clipHeight},
 					 .style = {.fill = Color(0.0F, 0.0F, 0.0F, 0.0F), .border = BorderStyle{.color = Color::cyan(), .width = 2.0F}}}
 				);
@@ -160,8 +160,8 @@ constexpr const char* kSceneName = "vector-perf";
 	  private:
 		void generateStars(size_t count) { // NOLINT(readability-convert-member-functions-to-static)
 			// Get logical window dimensions for star placement
-			float windowWidth = Renderer::Primitives::PercentWidth(100.0F);
-			float windowHeight = Renderer::Primitives::PercentHeight(100.0F);
+			float windowWidth = cedar::Primitives::PercentWidth(100.0F);
+			float windowHeight = cedar::Primitives::PercentHeight(100.0F);
 
 			// Fall back to reasonable defaults if coordinate system not yet initialized
 			if (windowWidth <= 0.0F || windowHeight <= 0.0F) {
@@ -180,20 +180,20 @@ constexpr const char* kSceneName = "vector-perf";
 			LOG_INFO(UI, "Generating %zu stars...", count);
 			auto genStart = std::chrono::high_resolution_clock::now();
 
-			renderer::Tessellator tessellator;
+			cedar::Tessellator tessellator;
 
 			for (size_t i = 0; i < count; ++i) {
 				Star star;
-				star.position = Foundation::Vec2(posXDist(gen), posYDist(gen));
+				star.position = cedar::Vec2(posXDist(gen), posYDist(gen));
 				star.outerRadius = outerRadiusDist(gen);
 				star.innerRadius = star.outerRadius * 0.4F; // Inner radius is 40% of outer
 
 				// Random color
 				float hue = colorDist(gen);
-				star.color = Foundation::Color(hue, (1.0F - (hue * 0.5F)), (0.3F + (hue * 0.4F)), 1.0F);
+				star.color = cedar::Color(hue, (1.0F - (hue * 0.5F)), (0.3F + (hue * 0.4F)), 1.0F);
 
 				// Create star path
-				renderer::VectorPath path = createStarPath(star.position, star.outerRadius, star.innerRadius);
+				cedar::VectorPath path = createStarPath(star.position, star.outerRadius, star.innerRadius);
 
 				// Tessellate
 				bool success = tessellator.Tessellate(path, star.mesh);
@@ -213,8 +213,8 @@ constexpr const char* kSceneName = "vector-perf";
 			LOG_INFO(UI, "Generated and tessellated %zu stars in %.2F ms (%.3F ms per star)", stars.size(), kGenMs, kMsPerStar);
 		}
 
-		static renderer::VectorPath createStarPath(const Foundation::Vec2& center, float outerRadius, float innerRadius) {
-			renderer::VectorPath path;
+		static cedar::VectorPath createStarPath(const cedar::Vec2& center, float outerRadius, float innerRadius) {
+			cedar::VectorPath path;
 			const int			 kNumPoints = 5;
 
 			for (int i = 0; i < kNumPoints * 2; ++i) {

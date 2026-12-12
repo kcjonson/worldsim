@@ -2,16 +2,16 @@
 // Demonstrates resource handle safety and validation
 
 #include "SceneTypes.h"
-#include <resources/ResourceHandle.h>
-#include <resources/ResourceManager.h>
+#include <cedar/resources/ResourceHandle.h>
+#include <cedar/resources/ResourceManager.h>
 #include <scene/Scene.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <GL/glew.h>
 #include <array>
 #include <vector>
 
-using namespace renderer;
+using namespace cedar::resources;
 
 namespace {
 

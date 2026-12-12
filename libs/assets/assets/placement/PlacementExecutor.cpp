@@ -6,7 +6,7 @@
 #include "assets/TreeTraits.h"
 
 #include <assets/placement/WorldDepthSort.h> // meshYExtent, computeAnchorY
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 #include <world/chunk/Chunk.h> // Surface, surfaceToString
 #include <world/chunk/ChunkCoordinate.h>
 
@@ -20,7 +20,7 @@ namespace assets {
 	namespace {
 
 		// Half the mesh's width across the view: for a tree, its crown's radius.
-		float crownRadius(const renderer::TessellatedMesh* mesh) {
+		float crownRadius(const cedar::TessellatedMesh* mesh) {
 			if (mesh == nullptr || mesh->vertices.empty()) {
 				return 0.0F;
 			}
@@ -168,7 +168,7 @@ namespace assets {
 			ResolvedTemplate& tmpl = templates[classFirstSlot[entity.traits.ageClass] + entity.traits.variant];
 			if (!tmpl.resolved) {
 				tmpl.id = registry.templateId(defName, entity.traits);
-				const renderer::TessellatedMesh* mesh = registry.getTemplate(tmpl.id);
+				const cedar::TessellatedMesh* mesh = registry.getTemplate(tmpl.id);
 				tmpl.extent = assets::meshYExtent(mesh);
 				tmpl.resolved = true;
 				if (def->placement.crownSpacing > 0.0F && tmpl.id != 0) {

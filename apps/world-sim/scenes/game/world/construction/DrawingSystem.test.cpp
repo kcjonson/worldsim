@@ -15,14 +15,22 @@
 #include <construction/SnapEngine.h>
 #include <construction/WallHostInvariant.test.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/ShippedConfig.test.h>
+#include <ecs/components/Action.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/components/Colonist.h>
+#include <ecs/components/Inventory.h>
+#include <ecs/components/Memory.h>
+#include <ecs/components/Needs.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Structure.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
+#include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/ActionSystem.h>
+#include <ecs/systems/ChainWiring.test.h>
 #include <ecs/systems/ConstructionSystem.h>
 
 #include <glm/geometric.hpp>
@@ -104,12 +112,12 @@ namespace {
 		// A 30 m by 20 m foundation across the edge of what is seen, and a built wall along its middle.
 		void buildAcrossTheEdge() {
 			construction::ConstructionWorld& built = drawing->world();
-			const auto foundation = built.commitFoundation(std::vector<Foundation::Vec2>{{30.0F, -10.0F}, {60.0F, -10.0F}, {60.0F, 10.0F}, {30.0F, 10.0F}}, "Wood");
+			const auto foundation = built.commitFoundation(std::vector<cedar::Vec2>{{30.0F, -10.0F}, {60.0F, -10.0F}, {60.0F, 10.0F}, {30.0F, 10.0F}}, "Wood");
 			ASSERT_TRUE(foundation.ok());
 			built.setState(foundation.id, construction::FoundationState::Built);
 			const auto wall = built.commitSegment(
-				geometry::quantize(Foundation::Vec2{32.0F, 0.0F}),
-				geometry::quantize(Foundation::Vec2{58.0F, 0.0F}),
+				geometry::quantize(cedar::Vec2{32.0F, 0.0F}),
+				geometry::quantize(cedar::Vec2{58.0F, 0.0F}),
 				"Wood",
 				"Standard",
 				foundation.id,
@@ -173,7 +181,7 @@ TEST_F(DrawingVisibilityTest, AClosePreviewReadsTheShapeTheClickCommits) {
 // the preview reads invalid.
 TEST_F(DrawingVisibilityTest, AClosePreviewTheClickRefusesDrawsNoHaloAndReadsInvalid) {
 	construction::ConstructionWorld& built = drawing->world();
-	const auto floor = built.commitFoundation(std::vector<Foundation::Vec2>{{8.0F, -2.0F}, {12.0F, -2.0F}, {12.0F, 2.0F}, {8.0F, 2.0F}}, "Wood");
+	const auto floor = built.commitFoundation(std::vector<cedar::Vec2>{{8.0F, -2.0F}, {12.0F, -2.0F}, {12.0F, 2.0F}, {8.0F, 2.0F}}, "Wood");
 	ASSERT_TRUE(floor.ok());
 	built.setState(floor.id, construction::FoundationState::Built);
 	drawing->activateFoundationTool();
@@ -316,7 +324,7 @@ TEST_F(DrawingSnapMemoTest, AConstructionWorldChangeRecomputes) {
 	hover(kSeenPoint);
 	const std::uint64_t before = drawing->snapEvaluationCount();
 	ASSERT_TRUE(drawing->world()
-					.commitFoundation(std::vector<Foundation::Vec2>{{-30.0F, -30.0F}, {-25.0F, -30.0F}, {-25.0F, -25.0F}, {-30.0F, -25.0F}}, "Wood")
+					.commitFoundation(std::vector<cedar::Vec2>{{-30.0F, -30.0F}, {-25.0F, -30.0F}, {-25.0F, -25.0F}, {-30.0F, -25.0F}}, "Wood")
 					.ok());
 	EXPECT_EQ(evaluationsAfterHoveringTwice(kSeenPoint), before + 1);
 }
@@ -369,7 +377,7 @@ namespace {
 
 		static construction::FoundationId hostFoundation(world_sim::DrawingSystem& tool) {
 			const auto foundation = tool.world().commitFoundation(
-				std::vector<Foundation::Vec2>{{-20.0F, -15.0F}, {20.0F, -15.0F}, {20.0F, 15.0F}, {-20.0F, 15.0F}}, "Wood"
+				std::vector<cedar::Vec2>{{-20.0F, -15.0F}, {20.0F, -15.0F}, {20.0F, 15.0F}, {-20.0F, 15.0F}}, "Wood"
 			);
 			EXPECT_TRUE(foundation.ok());
 			tool.world().setState(foundation.id, construction::FoundationState::Built);
@@ -581,8 +589,8 @@ namespace {
 			DrawingWallChainTest::SetUp();
 			const construction::FoundationId host = hostFoundation(*drawing);
 			const auto wall = drawing->world().commitSegment(
-				geometry::quantize(Foundation::Vec2{-1.0F, 0.0F}),
-				geometry::quantize(Foundation::Vec2{1.0F, 0.0F}),
+				geometry::quantize(cedar::Vec2{-1.0F, 0.0F}),
+				geometry::quantize(cedar::Vec2{1.0F, 0.0F}),
 				"Wood",
 				"Standard",
 				host,
@@ -659,7 +667,7 @@ TEST_F(DrawingWallCloseTest, ASegmentRefusedAtTheEndOfTheChainIsToldNotDropped) 
 	const construction::FoundationId host = drawing->world().foundations().front().id;
 	ASSERT_TRUE(drawing->world()
 					.commitSegment(
-						geometry::quantize(Foundation::Vec2{2.0F, -0.5F}), geometry::quantize(Foundation::Vec2{4.0F, -0.5F}), "Wood", "Standard", host,
+						geometry::quantize(cedar::Vec2{2.0F, -0.5F}), geometry::quantize(cedar::Vec2{4.0F, -0.5F}), "Wood", "Standard", host,
 						drawing->world().version()
 					)
 					.ok());
@@ -679,7 +687,7 @@ TEST_F(DrawingWallCloseTest, AClosedChainTellsTheSegmentAWallWasCommittedAcross)
 	const construction::FoundationId host = drawing->world().foundations().front().id;
 	ASSERT_TRUE(drawing->world()
 					.commitSegment(
-						geometry::quantize(Foundation::Vec2{2.0F, -0.5F}), geometry::quantize(Foundation::Vec2{4.0F, -0.5F}), "Wood", "Standard", host,
+						geometry::quantize(cedar::Vec2{2.0F, -0.5F}), geometry::quantize(cedar::Vec2{4.0F, -0.5F}), "Wood", "Standard", host,
 						drawing->world().version()
 					)
 					.ok());
@@ -716,8 +724,8 @@ TEST_F(DrawingWallCloseTest, AWallAddedBetweenHoversDropsTheHalo) {
 	ASSERT_TRUE(drawing->previewVerdict().closeHalo);
 	const construction::FoundationId host = drawing->world().foundations().front().id;
 	const auto wall = drawing->world().commitSegment(
-		geometry::quantize(Foundation::Vec2{4.5F, 1.0F}),
-		geometry::quantize(Foundation::Vec2{4.5F, -1.0F}),
+		geometry::quantize(cedar::Vec2{4.5F, 1.0F}),
+		geometry::quantize(cedar::Vec2{4.5F, -1.0F}),
 		"Wood",
 		"Standard",
 		host,
@@ -731,7 +739,7 @@ TEST_F(DrawingWallCloseTest, AWallAddedBetweenHoversDropsTheHalo) {
 
 TEST_F(DrawingWallChainTest, DevClosedLoopBuiltFormsARoom) {
 	const construction::FoundationId host = hostFoundation(*drawing);
-	std::vector<Foundation::Vec2> loop;
+	std::vector<cedar::Vec2> loop;
 	for (const glm::vec2 corner : kRoom) {
 		loop.push_back({corner.x, corner.y});
 	}
@@ -743,7 +751,7 @@ TEST_F(DrawingWallChainTest, DevClosedLoopBuiltFormsARoom) {
 
 TEST_F(DrawingWallChainTest, DevCommittedChainSharesOnePlacementOrderEqualToTheVersionBefore) {
 	const construction::FoundationId host = hostFoundation(*drawing);
-	std::vector<Foundation::Vec2>	 loop;
+	std::vector<cedar::Vec2>	 loop;
 	for (const glm::vec2 corner : kRoom) {
 		loop.push_back({corner.x, corner.y});
 	}
@@ -938,7 +946,7 @@ namespace {
 
 		void hostFoundation(float southY, float northY) {
 			const auto foundation =
-				drawing->world().commitFoundation(std::vector<Foundation::Vec2>{{4.0F, southY}, {16.0F, southY}, {16.0F, northY}, {4.0F, northY}}, "Wood");
+				drawing->world().commitFoundation(std::vector<cedar::Vec2>{{4.0F, southY}, {16.0F, southY}, {16.0F, northY}, {4.0F, northY}}, "Wood");
 			ASSERT_TRUE(foundation.ok());
 			drawing->world().setState(foundation.id, construction::FoundationState::Built);
 		}
@@ -1280,7 +1288,7 @@ namespace {
 			DrawingVisibilityTest::TearDown();
 		}
 
-		construction::FoundationId builtFloor(const std::vector<Foundation::Vec2>& ring) {
+		construction::FoundationId builtFloor(const std::vector<cedar::Vec2>& ring) {
 			const auto floor = drawing->world().commitFoundation(ring, "Wood");
 			EXPECT_TRUE(floor.ok());
 			drawing->world().setState(floor.id, construction::FoundationState::Built);
@@ -1435,7 +1443,7 @@ TEST_F(DrawingCloseTest, ModifyLeavesWhenItsTargetGoes) {
 TEST_F(DrawingCloseTest, AnAdditionInASliverOfAnotherFoundationIsRefused) {
 	const construction::FoundationId target = blueprintFloor();
 	ASSERT_TRUE(drawing->world()
-					.commitFoundation(std::vector<Foundation::Vec2>{{13.0F, 0.0F}, {17.0F, 0.0F}, {17.0F, 8.0F}, {13.0F, 8.0F}}, "Wood")
+					.commitFoundation(std::vector<cedar::Vec2>{{13.0F, 0.0F}, {17.0F, 0.0F}, {17.0F, 8.0F}, {13.0F, 8.0F}}, "Wood")
 					.ok());
 	drawing->activateModifyTool(target);
 	place({{8.0F, 2.0F}, {12.5F, 2.0F}, {12.5F, 6.0F}});
@@ -1495,7 +1503,7 @@ TEST_F(DrawingCloseTest, TheBoxTheLabelsKeepOffIsWhereTheReasonDrawsAtTheUiScale
 
 	constexpr float kUiScale = 2.0F;
 	const auto		measure = [](const std::string& text, float sizePx, world_sim::FeedbackTextWeight /*weight*/) {
-		 return Foundation::Vec2{0.5F * sizePx * static_cast<float>(text.size()), 1.25F * sizePx};
+		 return cedar::Vec2{0.5F * sizePx * static_cast<float>(text.size()), 1.25F * sizePx};
 	};
 	const std::optional<world_sim::DrawingSystem::ModifyReason> reason =
 		drawing->modifyReason(kViewportWidth, kViewportHeight, kUiScale, measure);
@@ -1510,7 +1518,7 @@ TEST_F(DrawingCloseTest, TheBoxTheLabelsKeepOffIsWhereTheReasonDrawsAtTheUiScale
 	);
 	EXPECT_FLOAT_EQ(input.uiScale, kUiScale);
 	ASSERT_TRUE(input.keepClear.has_value());
-	const Foundation::Vec2 drawnSize = measure(reason->text, reason->textScale * world_sim::kRendererFontBaseSizePx, world_sim::FeedbackTextWeight::Regular);
+	const cedar::Vec2 drawnSize = measure(reason->text, reason->textScale * world_sim::kRendererFontBaseSizePx, world_sim::FeedbackTextWeight::Regular);
 	constexpr float		   kShadowPx = 1.0F;
 	EXPECT_FLOAT_EQ(input.keepClear->left, reason->position.x);
 	EXPECT_FLOAT_EQ(input.keepClear->top, reason->position.y);
@@ -1786,7 +1794,7 @@ TEST_F(DrawingCloseTest, AFoundationAddedBetweenHoversDropsTheHalo) {
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
 	hover({0.0F, 0.0F});
 	ASSERT_TRUE(drawing->previewVerdict().closeHalo);
-	ASSERT_TRUE(drawing->world().commitFoundation(std::vector<Foundation::Vec2>{{2.0F, 2.0F}, {4.0F, 2.0F}, {4.0F, 4.0F}, {2.0F, 4.0F}}, "Wood").ok());
+	ASSERT_TRUE(drawing->world().commitFoundation(std::vector<cedar::Vec2>{{2.0F, 2.0F}, {4.0F, 2.0F}, {4.0F, 4.0F}, {2.0F, 4.0F}}, "Wood").ok());
 	hover({0.0F, 0.0F});
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
 	EXPECT_FALSE(drawing->status().valid);
@@ -1812,7 +1820,7 @@ TEST_F(DrawingCloseTest, TheFoundationRescueRefusesARingThatFailsItsCheck) {
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
 	hoverFreeform(firstCorner + kPastTheCatch);
 	ASSERT_TRUE(drawing->previewVerdict().closeHalo) << "the rescue reaches the pointer: " << drawing->status().message;
-	ASSERT_TRUE(drawing->world().commitFoundation(std::vector<Foundation::Vec2>{{2.0F, 2.0F}, {4.0F, 2.0F}, {4.0F, 4.0F}, {2.0F, 4.0F}}, "Wood").ok());
+	ASSERT_TRUE(drawing->world().commitFoundation(std::vector<cedar::Vec2>{{2.0F, 2.0F}, {4.0F, 2.0F}, {4.0F, 4.0F}, {2.0F, 4.0F}}, "Wood").ok());
 	hoverFreeform(firstCorner + kPastTheCatch);
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
 	place({firstCorner + kPastTheCatch});
@@ -2194,14 +2202,14 @@ TEST_F(DrawingCutTest, EdgeFillKeepsOffAPartBeingRemovedAndAWallBeingDemolished)
 
 	// An L whose reflex corner sits on the middle of a wall marked for demolition.
 	const auto l = drawing->world().commitFoundation(
-		std::vector<Foundation::Vec2>{{20.0F, 0.0F}, {30.0F, 0.0F}, {30.0F, 4.0F}, {24.0F, 4.0F}, {24.0F, 10.0F}, {20.0F, 10.0F}}, "Wood"
+		std::vector<cedar::Vec2>{{20.0F, 0.0F}, {30.0F, 0.0F}, {30.0F, 4.0F}, {24.0F, 4.0F}, {24.0F, 10.0F}, {20.0F, 10.0F}}, "Wood"
 	);
 	ASSERT_TRUE(l.ok());
 	ASSERT_TRUE(drawing->world().setState(l.id, construction::FoundationState::Built));
 	const geometry::Ring& lRing = drawing->world().get(l.id)->ring;
 	const auto			  reflex = std::find(lRing.begin(), lRing.end(), geometry::Vec2i64{24000, 4000});
 	ASSERT_NE(reflex, lRing.end());
-	const Foundation::Vec2 fillEnd = geometry::dequantize(construction::outerFaceFlushCorner(
+	const cedar::Vec2 fillEnd = geometry::dequantize(construction::outerFaceFlushCorner(
 		lRing,
 		static_cast<std::size_t>(reflex - lRing.begin()),
 		assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm
@@ -2241,6 +2249,355 @@ TEST_F(DrawingCutTest, CancellingARemovalLeavesTheWholeFloorToItsOwnTeardown) {
 		orders += structure.kind == ecs::StructureKind::FloorRemoval ? 1 : 0;
 	}
 	EXPECT_EQ(orders, 0U);
+}
+
+namespace {
+
+	// The 8 m built floor with two built walls the notch x 4..8, y 0..4 takes, one in it and one across its top edge with
+	// a built door, and a built wall the player ordered down before the cut; the cut placed, and a construction pass run,
+	// so the door on the wall coming down is marked too.
+	class DrawingRemovalCancelTest : public DrawingCutTest {
+	  protected:
+		void SetUp() override {
+			DrawingCutTest::SetUp();
+			target = builtSite();
+			inCut = builtWall({5.0F, 1.0F}, {7.0F, 1.0F});
+			straddling = builtWall({5.0F, 4.05F}, {7.5F, 4.05F});
+			door = drawing->devCommitOpening(straddling, 0.5F, "Door", true);
+			ASSERT_NE(door, construction::kInvalidOpening);
+			playerOrdered = builtWall({5.0F, 2.5F}, {7.0F, 2.5F});
+			blueprintOf(drawing->world().getSegment(playerOrdered)->entity).demolishing = true;
+
+			const auto outcome = drawing->applyModify(target, {{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}, true);
+			ASSERT_TRUE(outcome.ok) << outcome.reason;
+			removal = outcome.removal;
+			order = outcome.entity;
+			runConstruction(30);
+			ASSERT_TRUE(demolishing(wallEntity(inCut)));
+			ASSERT_TRUE(demolishing(wallEntity(straddling)));
+			ASSERT_TRUE(demolishing(openingEntity(door))) << "the door on a wall coming down follows it";
+		}
+
+		construction::SegmentId builtWall(glm::vec2 from, glm::vec2 to) {
+			EXPECT_EQ(drawing->devCommitWalls({{from.x, from.y}, {to.x, to.y}}, "Wood", "Standard", target, true).committed, 1);
+			return drawing->world().segments().back().id;
+		}
+
+		ecs::StructureBlueprint& blueprintOf(ecs::EntityID entity) { return *seen.world.getComponent<ecs::StructureBlueprint>(entity); }
+		[[nodiscard]] ecs::EntityID wallEntity(construction::SegmentId id) const { return drawing->world().getSegment(id)->entity; }
+		[[nodiscard]] ecs::EntityID openingEntity(construction::OpeningId id) const { return drawing->world().getOpening(id)->entity; }
+		bool demolishing(ecs::EntityID entity) { return blueprintOf(entity).demolishing; }
+		[[nodiscard]] static const ecs::GoalTask* goalOn(ecs::EntityID entity) {
+			return ecs::GoalTaskRegistry::Get().getGoalByDestination(entity);
+		}
+
+		// A colonist at `structure` taking it down on the shipped deconstruct chain, as his teardown option starts it.
+		// The action system's finish drops the salvage and removes the topology, as the scene's does.
+		ecs::ActionSystem& teardownBy(ecs::EntityID structure) {
+			auto& actions = seen.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
+			ecs::testing::wireChains(seen.world, ecs::testing::shippedEntries(), shippedChains());
+			actions.setStructureDeconstructedCallback([this](ecs::EntityID entity) {
+				const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
+				for (const auto& [defName, quantity] : seen.world.getComponent<ecs::StructureBlueprint>(entity)->salvage(refundPercent)) {
+					drops.push_back({defName, quantity, seen.world.getComponent<ecs::Position>(entity)->value});
+				}
+				const auto* structure = seen.world.getComponent<ecs::Structure>(entity);
+				if (structure->kind == ecs::StructureKind::Wall) {
+					drawing->world().removeSegment(structure->graphId);
+				} else if (structure->kind == ecs::StructureKind::Opening) {
+					drawing->world().removeOpening(structure->graphId);
+				}
+			});
+
+			const glm::vec2		at = seen.world.getComponent<ecs::Position>(structure)->value;
+			const ecs::EntityID colonist = seen.world.createEntity();
+			seen.world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = "Mara"});
+			seen.world.addComponent<ecs::Position>(colonist, ecs::Position{at});
+			seen.world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
+			seen.world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
+			seen.world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
+			seen.world.addComponent<ecs::Task>(colonist, ecs::Task{});
+			seen.world.addComponent<ecs::Action>(colonist, ecs::Action{});
+			ecs::ChainTarget destination;
+			destination.kind = ecs::ChainTarget::Kind::Entity;
+			destination.entity = structure;
+			destination.position = at;
+			destination.goal = at;
+			const ecs::GoalTask* goal = goalOn(structure);
+			EXPECT_EQ(
+				ecs::testing::startChainAt(
+					seen.world, ecs::testing::shippedEntries(), colonist, "deconstruct", 0,
+					{.destination = destination,
+					 .goal = {.goalId = goal != nullptr ? goal->id : 0U},
+					 .entryKind = ecs::ChainEntryKind::Work,
+					 .work = ecs::testing::shippedEntries().findWork("deconstruct")}
+				),
+				ecs::ChainRun::Running
+			);
+			seen.world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Arrived;
+			return actions;
+		}
+
+		// The shipped chains, wired once for every test: they outlive each test's world, whose actions read them.
+		static ecs::testing::WiredChains& shippedChains() {
+			static ecs::testing::WiredChains chains = ecs::testing::WiredChains::of(
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+			);
+			return chains;
+		}
+
+		construction::FoundationId target = construction::kInvalidFoundation;
+		construction::SegmentId	   inCut = construction::kInvalidSegment;
+		construction::SegmentId	   straddling = construction::kInvalidSegment;
+		construction::SegmentId	   playerOrdered = construction::kInvalidSegment;
+		construction::OpeningId	   door = construction::kInvalidOpening;
+		construction::RemovalId	   removal = construction::kInvalidRemoval;
+		ecs::EntityID			   order = ecs::kInvalidEntity;
+	};
+
+} // namespace
+
+// The removal records what it ordered down, and only that: the wall the player ordered down before the cut is not its.
+TEST_F(DrawingRemovalCancelTest, ARemovalRecordsTheOrdersItGaveAndNoOther) {
+	const construction::FloorRemoval* record = drawing->world().getRemoval(removal);
+	ASSERT_NE(record, nullptr);
+	EXPECT_EQ(record->wallsOrderedDown, (std::vector<construction::SegmentId>{inCut, straddling}));
+	EXPECT_EQ(record->openingsOrderedDown, (std::vector<construction::OpeningId>{door}));
+}
+
+// Cancelled before anyone started on a wall: every wall and opening it ordered down stays as it was, built with no
+// order and no goal, through later construction passes; the order and its record are gone with nothing dropped; the
+// floor takes a Modify again, and a wall on the part.
+TEST_F(DrawingRemovalCancelTest, CancelledBeforeAnyWallWorkEveryWallAndOpeningStaysAsItWas) {
+	const float wallWork = blueprintOf(wallEntity(inCut)).workTotal;
+	EXPECT_EQ(drawing->cancelRemovalForPlayer(removal), order);
+	runConstruction(60);
+
+	for (const ecs::EntityID entity : {wallEntity(inCut), wallEntity(straddling), openingEntity(door)}) {
+		const ecs::StructureBlueprint& kept = blueprintOf(entity);
+		EXPECT_FALSE(kept.demolishing);
+		EXPECT_FALSE(kept.teardownBegun);
+		EXPECT_EQ(kept.phase, ecs::StructureBlueprint::BuildPhase::Complete);
+		EXPECT_EQ(goalOn(entity), nullptr) << "no teardown offered";
+	}
+	EXPECT_EQ(blueprintOf(wallEntity(inCut)).workDone, wallWork) << "no work undone";
+	EXPECT_TRUE(construction::isBuilt(*drawing->world().getSegment(inCut)));
+	EXPECT_EQ(drawing->world().getOpening(door)->state, construction::FoundationState::Built);
+
+	EXPECT_EQ(drawing->world().getRemoval(removal), nullptr);
+	EXPECT_EQ(drawing->world().pendingRemovalOf(target), construction::kInvalidRemoval);
+	EXPECT_EQ(goalOn(order), nullptr);
+	EXPECT_TRUE(drops.empty()) << "nothing refunded, nothing dropped";
+	EXPECT_EQ(siteOf(target).required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", requiredFor(64.0F)}}));
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+
+	const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), drawing->world());
+	EXPECT_TRUE(validator.validateModifyTarget(target, true, drawing->foundationBlueprint(target)).ok()) << "Modify is offered again";
+	EXPECT_EQ(drawing->world().removalAt(geometry::quantize({6.0F, 3.5F})), construction::kInvalidRemoval)
+		<< "nothing reads the part as being removed: items stand on it again";
+	EXPECT_EQ(drawing->devCommitWalls({{5.0F, 3.3F}, {7.0F, 3.3F}}, "Wood", "Standard", target, false).committed, 1)
+		<< "a wall goes on the part again";
+}
+
+// The player's Cancel is refused once work has gone into the floor itself, its walls down: the removal stands.
+// Demolishing the foundation still takes it.
+TEST_F(DrawingRemovalCancelTest, ThePlayersCancelIsRefusedOnceTheFloorIsBeingTakenUp) {
+	ASSERT_TRUE(drawing->world().removeOpening(door));
+	for (const construction::SegmentId wall : {inCut, straddling, playerOrdered}) {
+		ASSERT_TRUE(drawing->world().removeSegment(wall));
+	}
+	EXPECT_TRUE(world_sim::removalMayBeCancelled(seen.world, drawing->world(), removal));
+	blueprintOf(order).workDone -= 1.0F;
+	blueprintOf(order).teardownBegun = true;
+	EXPECT_FALSE(world_sim::removalMayBeCancelled(seen.world, drawing->world(), removal));
+	EXPECT_EQ(drawing->cancelRemovalForPlayer(removal), ecs::kInvalidEntity);
+	EXPECT_NE(drawing->world().getRemoval(removal), nullptr);
+	EXPECT_TRUE(blueprintOf(order).demolishing);
+
+	EXPECT_EQ(drawing->demolishBuilding(target).cancelledRemovalOrder, order);
+	EXPECT_EQ(drawing->world().getRemoval(removal), nullptr);
+	EXPECT_FALSE(world_sim::removalMayBeCancelled(seen.world, drawing->world(), removal)) << "nothing left to cancel";
+	EXPECT_EQ(drawing->cancelRemovalForPlayer(removal), ecs::kInvalidEntity);
+}
+
+// The player's Demolish on a wall the removal ordered down, and on a door it ordered out, makes each his own order: the
+// removal's cancel leaves them ordered. The wall he ordered down before the cut stays ordered too.
+TEST_F(DrawingRemovalCancelTest, WhatThePlayerOrdersDownHimselfStaysOrdered) {
+	EXPECT_TRUE(drawing->demolishWall(straddling).given);
+	const construction::FloorRemoval* record = drawing->world().getRemoval(removal);
+	EXPECT_EQ(record->wallsOrderedDown, (std::vector<construction::SegmentId>{inCut}));
+	EXPECT_TRUE(record->openingsOrderedDown.empty()) << "the door on his wall is his too";
+
+	drawing->cancelRemovalForPlayer(removal);
+	runConstruction(30);
+	EXPECT_TRUE(demolishing(wallEntity(playerOrdered)));
+	EXPECT_NE(goalOn(wallEntity(playerOrdered)), nullptr);
+	EXPECT_TRUE(demolishing(wallEntity(straddling)));
+	EXPECT_TRUE(demolishing(openingEntity(door)));
+	EXPECT_FALSE(demolishing(wallEntity(inCut))) << "the one still the removal's is withdrawn";
+}
+
+TEST_F(DrawingRemovalCancelTest, ADoorThePlayerOrdersOutHimselfStaysOrdered) {
+	EXPECT_TRUE(drawing->demolishOpening(door).given);
+	EXPECT_TRUE(drawing->world().getRemoval(removal)->openingsOrderedDown.empty());
+	drawing->cancelRemovalForPlayer(removal);
+	runConstruction(30);
+	EXPECT_TRUE(demolishing(openingEntity(door)));
+	EXPECT_FALSE(demolishing(wallEntity(straddling)));
+}
+
+// Demolish building with a removal pending cancels the removal first, then orders the whole building down: every wall
+// and door the removal had ordered stays ordered, as the building's.
+TEST_F(DrawingRemovalCancelTest, DemolishBuildingCancelsTheRemovalThenOrdersEverythingDown) {
+	const world_sim::DrawingSystem::DemolitionOrder demolition = drawing->demolishBuilding(target);
+	EXPECT_TRUE(demolition.given);
+	EXPECT_EQ(demolition.cancelledRemovalOrder, order);
+	EXPECT_EQ(demolition.walls, 3U);
+	EXPECT_EQ(demolition.openings, 1U);
+	EXPECT_EQ(drawing->world().getRemoval(removal), nullptr);
+	const ecs::EntityID floor = drawing->world().get(target)->entity;
+	for (const ecs::EntityID entity : {wallEntity(inCut), wallEntity(straddling), wallEntity(playerOrdered), openingEntity(door), floor}) {
+		EXPECT_TRUE(demolishing(entity));
+	}
+}
+
+// Demolish foundation is refused while walls stand, the removal left pending; on a floor with none it cancels the
+// removal and orders the floor down.
+TEST_F(DrawingRemovalCancelTest, DemolishFoundationWaitsOnWallsThenTakesTheRemovalWithIt) {
+	const world_sim::DrawingSystem::DemolitionOrder refused = drawing->demolishFoundation(target);
+	EXPECT_FALSE(refused.given);
+	EXPECT_TRUE(refused.wallsStand);
+	EXPECT_NE(drawing->world().getRemoval(removal), nullptr);
+
+	for (const construction::SegmentId wall : {inCut, straddling, playerOrdered}) {
+		ASSERT_TRUE(drawing->world().removeSegment(wall));
+	}
+	const world_sim::DrawingSystem::DemolitionOrder demolition = drawing->demolishFoundation(target);
+	EXPECT_TRUE(demolition.given);
+	EXPECT_EQ(demolition.cancelledRemovalOrder, order);
+	EXPECT_EQ(drawing->world().getRemoval(removal), nullptr);
+	EXPECT_TRUE(siteOf(target).demolishing);
+}
+
+// Cancel, the same cut again at once, and cancel again: each removal records the orders it gave, and each cancel
+// withdraws them, leaving no record and no order behind.
+TEST_F(DrawingRemovalCancelTest, CancelledThenCutAgainThenCancelledAgainKeepsItsRecordsStraight) {
+	ASSERT_EQ(drawing->cancelRemovalForPlayer(removal), order);
+	const auto again = drawing->applyModify(target, {{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}, true);
+	ASSERT_TRUE(again.ok) << again.reason;
+	EXPECT_NE(again.removal, removal);
+	EXPECT_NE(again.entity, order);
+	ASSERT_EQ(drawing->world().removals().size(), 1U);
+	const construction::FloorRemoval* record = drawing->world().getRemoval(again.removal);
+	EXPECT_EQ(record->wallsOrderedDown, (std::vector<construction::SegmentId>{inCut, straddling}));
+	EXPECT_EQ(record->openingsOrderedDown, (std::vector<construction::OpeningId>{door}));
+	runConstruction(30);
+	EXPECT_TRUE(demolishing(wallEntity(inCut)));
+	EXPECT_TRUE(demolishing(openingEntity(door)));
+
+	ASSERT_EQ(drawing->cancelRemovalForPlayer(again.removal), again.entity);
+	runConstruction(30);
+	EXPECT_TRUE(drawing->world().removals().empty());
+	for (const ecs::EntityID entity : {wallEntity(inCut), wallEntity(straddling), openingEntity(door)}) {
+		EXPECT_FALSE(demolishing(entity));
+		EXPECT_EQ(goalOn(entity), nullptr);
+	}
+	EXPECT_TRUE(demolishing(wallEntity(playerOrdered)));
+	EXPECT_TRUE(drops.empty());
+}
+
+// A colonist starts a wall while the game is paused and the player cancels before time runs: nothing came off it, so
+// it and every other wall stay built with no order, and he lets it go.
+TEST_F(DrawingRemovalCancelTest, AWallStartedWhilePausedStaysWhenTheRemovalIsCancelled) {
+	const float wallWork = blueprintOf(wallEntity(inCut)).workTotal;
+	auto&		actions = teardownBy(wallEntity(inCut));
+	actions.update(0.0F);
+	ASSERT_FALSE(blueprintOf(wallEntity(inCut)).teardownBegun);
+
+	EXPECT_EQ(drawing->cancelRemovalForPlayer(removal), order);
+	for (int tick = 0; tick < 30; ++tick) {
+		actions.update(0.1F);
+	}
+	runConstruction(30);
+	for (const ecs::EntityID entity : {wallEntity(inCut), wallEntity(straddling), openingEntity(door)}) {
+		EXPECT_FALSE(demolishing(entity));
+		EXPECT_FALSE(blueprintOf(entity).teardownBegun);
+		EXPECT_EQ(goalOn(entity), nullptr);
+	}
+	EXPECT_EQ(blueprintOf(wallEntity(inCut)).workDone, wallWork);
+	EXPECT_NE(drawing->world().getSegment(inCut), nullptr);
+	EXPECT_TRUE(drops.empty());
+}
+
+// One wall a colonist has started taking down and one untouched: the begun wall keeps its order and finishes with one
+// drop, and the untouched wall stays with no order.
+TEST_F(DrawingRemovalCancelTest, AWallAlreadyComingDownFinishesAndAnUntouchedOneStays) {
+	const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
+	blueprintOf(wallEntity(inCut)).delivered = {{"Wood", 7}};
+	const auto salvage = blueprintOf(wallEntity(inCut)).salvage(refundPercent);
+	ASSERT_EQ(salvage.size(), 1U);
+	ASSERT_LT(salvage.front().second, 7U);
+	auto& actions = teardownBy(wallEntity(inCut));
+	actions.update(0.1F);
+	ASSERT_TRUE(blueprintOf(wallEntity(inCut)).teardownBegun);
+
+	EXPECT_EQ(drawing->cancelRemovalForPlayer(removal), order);
+	runConstruction(30);
+	EXPECT_TRUE(demolishing(wallEntity(inCut)));
+	EXPECT_FALSE(demolishing(wallEntity(straddling)));
+	EXPECT_FALSE(demolishing(openingEntity(door)));
+
+	for (int tick = 0; tick < 400 && drawing->world().getSegment(inCut) != nullptr; ++tick) {
+		actions.update(0.1F);
+	}
+	EXPECT_EQ(drawing->world().getSegment(inCut), nullptr);
+	ASSERT_EQ(drops.size(), 1U) << "once, and not the whole manifest";
+	EXPECT_EQ(drops[0].defName, salvage.front().first);
+	EXPECT_EQ(drops[0].quantity, salvage.front().second);
+	ASSERT_NE(drawing->world().getSegment(straddling), nullptr);
+	EXPECT_FALSE(demolishing(wallEntity(straddling)));
+	EXPECT_EQ(goalOn(wallEntity(straddling)), nullptr);
+}
+
+// A door already being taken out of a wall nobody has started on: the door finishes and the wall stays, whole where the
+// door was.
+TEST_F(DrawingRemovalCancelTest, ADoorAlreadyComingOutFinishesAndItsUntouchedWallStays) {
+	ecs::StructureBlueprint& doorway = blueprintOf(openingEntity(door));
+	doorway.workDone = doorway.workTotal / 2.0F;
+	doorway.teardownBegun = true;
+
+	drawing->cancelRemovalForPlayer(removal);
+	runConstruction(30);
+	EXPECT_TRUE(demolishing(openingEntity(door)));
+	ASSERT_NE(goalOn(openingEntity(door)), nullptr);
+	EXPECT_EQ(goalOn(openingEntity(door))->status, ecs::GoalStatus::Available);
+	EXPECT_FALSE(demolishing(wallEntity(straddling)));
+
+	blueprintOf(openingEntity(door)).workDone = 0.0F;
+	runConstruction(30);
+	EXPECT_EQ(drawing->world().getOpening(door), nullptr);
+	ASSERT_NE(drawing->world().getSegment(straddling), nullptr);
+	EXPECT_FALSE(demolishing(wallEntity(straddling)));
+	EXPECT_EQ(goalOn(wallEntity(straddling)), nullptr);
+}
+
+// With no construction callbacks wired the cancel still withdraws the orders and drops the record.
+TEST_F(DrawingCloseTest, ARemovalCancelsWithNoConstructionCallbacks) {
+	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
+	ASSERT_TRUE(drawing->world().setEntity(target, seen.world.createEntity()));
+	seen.world.addComponent<ecs::StructureBlueprint>(
+		drawing->world().get(target)->entity,
+		ecs::StructureBlueprint{
+			.phase = ecs::StructureBlueprint::BuildPhase::Complete, .required = {{"Wood", 40}}, .delivered = {{"Wood", 40}}
+		}
+	);
+	ASSERT_EQ(drawing->devCommitWalls({{5.0F, 1.0F}, {7.0F, 1.0F}}, "Wood", "Standard", target, true).committed, 1);
+	const construction::SegmentId wall = drawing->world().segments().back().id;
+	const auto					  outcome = drawing->applyModify(target, {{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}, true);
+	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	EXPECT_EQ(drawing->cancelRemovalForPlayer(outcome.removal), outcome.entity);
+	EXPECT_FALSE(seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(wall)->entity)->demolishing);
+	EXPECT_TRUE(drawing->world().removals().empty());
 }
 
 // A wall drawn to end on the interior of a wall marked for demolition would split it, and the halves would come back
@@ -2287,8 +2644,8 @@ TEST_F(DrawingCutTest, AnAdditionToASuppliedBlueprintIsStillRefused) {
 namespace {
 	// A wall segment of `world` joining exactly these two ends, whichever way round.
 	construction::SegmentId segmentBetween(const construction::ConstructionWorld& world, glm::vec2 from, glm::vec2 to) {
-		const geometry::Vec2i64 first = geometry::quantize(Foundation::Vec2{from.x, from.y});
-		const geometry::Vec2i64 second = geometry::quantize(Foundation::Vec2{to.x, to.y});
+		const geometry::Vec2i64 first = geometry::quantize(cedar::Vec2{from.x, from.y});
+		const geometry::Vec2i64 second = geometry::quantize(cedar::Vec2{to.x, to.y});
 		for (const construction::WallSegment& segment : world.segments()) {
 			const geometry::Vec2i64 start = world.getVertex(segment.v0)->pos;
 			const geometry::Vec2i64 end = world.getVertex(segment.v1)->pos;
@@ -2468,7 +2825,7 @@ TEST_F(DrawingCutTest, AnOrderOnTheBlueprintAfterAMoveRefusesTheCutOnTheNext) {
 TEST(DrawingCutText, CountsTheWallsAndTheOpeningsByType) {
 	construction::ConstructionWorld world;
 	const auto						host =
-		world.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}, "Wood");
+		world.commitFoundation(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}, "Wood");
 	ASSERT_TRUE(host.ok());
 	const auto wall = world.commitSegment({1000, 1000}, {9000, 1000}, "Wood", "Standard", host.id, world.version());
 	ASSERT_TRUE(wall.ok());
@@ -2498,7 +2855,7 @@ TEST(DrawingCutText, CountsTheWallsAndTheOpeningsByType) {
 TEST(DrawingCutText, ABuiltCutSaysWhatItDemolishesThenWhatItCancels) {
 	construction::ConstructionWorld world;
 	const auto						host =
-		world.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}, "Wood");
+		world.commitFoundation(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}, "Wood");
 	ASSERT_TRUE(host.ok());
 	const auto built = world.commitSegment({1000, 1000}, {9000, 1000}, "Wood", "Standard", host.id, world.version());
 	const auto alsoBuilt = world.commitSegment({1000, 4000}, {9000, 4000}, "Wood", "Standard", host.id, world.version());
@@ -2523,7 +2880,7 @@ TEST(DrawingCutText, ABuiltCutSaysWhatItDemolishesThenWhatItCancels) {
 // The preview's input carries the scene's accent, the registry's merge distance, Alt as the
 // snap had it, and the tool's own close, the near-start rescue included.
 TEST_F(DrawingCloseTest, TheFeedbackInputCarriesTheAccentTheMergeDistanceAltAndTheToolsClose) {
-	const Foundation::Color accent{0.25F, 0.5F, 0.75F, 1.0F};
+	const cedar::Color accent{0.25F, 0.5F, 0.75F, 1.0F};
 	drawing = std::make_unique<world_sim::DrawingSystem>(
 		world_sim::DrawingSystem::Args{.world = &seen.world, .camera = &seen.camera, .navigation = nullptr, .accentColor = accent}
 	);
@@ -2585,9 +2942,9 @@ namespace {
 			const auto& foundations = drawing->world().foundations();
 			return foundations.size() == 1 ? foundations.front().ring : std::vector<geometry::Vec2i64>{};
 		}
-		static std::vector<geometry::Vec2i64> ringOf(std::initializer_list<Foundation::Vec2> corners) {
+		static std::vector<geometry::Vec2i64> ringOf(std::initializer_list<cedar::Vec2> corners) {
 			std::vector<geometry::Vec2i64> ring;
-			for (const Foundation::Vec2 corner : corners) {
+			for (const cedar::Vec2 corner : corners) {
 				ring.push_back(geometry::quantize(corner));
 			}
 			return ring;
@@ -3766,11 +4123,11 @@ namespace {
 	// preview read.
 	class DrawingSnapshotTest : public DrawingRectangleTest {
 	  protected:
-		static void expectPoint(Foundation::Vec2 actual, Foundation::Vec2 expected) {
+		static void expectPoint(cedar::Vec2 actual, cedar::Vec2 expected) {
 			EXPECT_FLOAT_EQ(actual.x, expected.x);
 			EXPECT_FLOAT_EQ(actual.y, expected.y);
 		}
-		static void expectNearPoint(Foundation::Vec2 actual, Foundation::Vec2 expected) {
+		static void expectNearPoint(cedar::Vec2 actual, cedar::Vec2 expected) {
 			EXPECT_NEAR(actual.x, expected.x, 1e-4F);
 			EXPECT_NEAR(actual.y, expected.y, 1e-4F);
 		}
@@ -3966,7 +4323,7 @@ namespace {
 			host = builtFloor({{-10.0F, -30.0F}, {10.0F, -30.0F}, {10.0F, -20.0F}, {-10.0F, -20.0F}});
 			construction::ConstructionWorld& built = drawing->world();
 			const auto						 placed = built.commitSegment(
-				geometry::quantize(Foundation::Vec2{1.0F, -26.0F}), geometry::quantize(Foundation::Vec2{7.0F, -26.0F}), "Wood", "Standard", host, built.version()
+				geometry::quantize(cedar::Vec2{1.0F, -26.0F}), geometry::quantize(cedar::Vec2{7.0F, -26.0F}), "Wood", "Standard", host, built.version()
 			);
 			ASSERT_TRUE(placed.ok());
 			wall = placed.id;

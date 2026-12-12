@@ -5,7 +5,7 @@
 
 #include "assets/ConfigValidator.h"
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <pugixml.hpp>
 

@@ -1,6 +1,6 @@
 #include "worldgen/io/PlanetIO.h"
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 #include <utils/WorldHash.h>
 
 #include <bit>

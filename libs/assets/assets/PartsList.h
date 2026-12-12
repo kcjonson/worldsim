@@ -8,7 +8,7 @@
 
 #include "assets/PartsAsset.h"
 
-#include <graphics/Color.h>
+#include <cedar/graphics/Color.h>
 
 #include <glm/vec2.hpp>
 
@@ -36,7 +36,7 @@ namespace assets {
 		Art			art = Art::Plain;
 		std::string file; ///< empty when Plain
 		/// The top's colour or the sides': what a Plain surface is filled with.
-		Foundation::Color color;
+		cedar::Color color;
 	};
 
 	/// One <place> of a part.

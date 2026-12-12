@@ -22,7 +22,7 @@ namespace assets {
 
 		PartSurfaceRow surface(
 			const PartsAsset& asset, uint32_t part, std::optional<uint32_t> face, std::string name, glm::vec2 sizeMeters,
-			const std::optional<uint32_t>& drawing, const Foundation::Color& color
+			const std::optional<uint32_t>& drawing, const cedar::Color& color
 		) {
 			PartSurfaceRow row{.name = std::move(name), .sizeMeters = sizeMeters, .color = color};
 			if (drawing.has_value()) {

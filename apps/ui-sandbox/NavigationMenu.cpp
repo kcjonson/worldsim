@@ -1,8 +1,8 @@
 #include "NavigationMenu.h"
 
 #include <theme/Theme.h>
-#include <ui/shapes/Text.h>
-#include <ui/theme/Tokens.h>
+#include <sitka/shapes/Text.h>
+#include <sitka/theme/Tokens.h>
 
 #include <string_view>
 #include <utility>
@@ -16,7 +16,7 @@ namespace ui_sandbox {
 		constexpr float kPanelWidth = 200.0F;
 		constexpr float kInset = 4.0F;
 
-		Foundation::Vec2 logicalSize(const Renderer::Viewport& viewport) {
+		cedar::Vec2 logicalSize(const cedar::Viewport& viewport) {
 			return {static_cast<float>(viewport.logicalWidth), static_cast<float>(viewport.logicalHeight)};
 		}
 	} // namespace
@@ -27,45 +27,45 @@ namespace ui_sandbox {
 		  context(logicalSize(owningApp.viewport())) {
 		context.setScale(owningApp.uiLayoutScale());
 		theme::apply(context);
-		ui::Ref<ui::Component> root = context.root();
+		sitka::Ref<sitka::Component> root = context.root();
 		root.get()->setLayout({
-			.display = ui::Display::Flex,
-			.flexDirection = ui::FlexDirection::Column,
+			.display = sitka::Display::Flex,
+			.flexDirection = sitka::FlexDirection::Column,
 			.gap = kGap,
 			.padding = kMargin,
-			.alignItems = ui::AlignItems::End,
-			.justifyContent = ui::JustifyContent::End,
+			.alignItems = sitka::AlignItems::End,
+			.justifyContent = sitka::JustifyContent::End,
 		});
-		panel = root.addChild<ui::Rectangle>({
+		panel = root.addChild<sitka::Rectangle>({
 			.id = "menu_panel",
 			.visible = false,
-			.size = {kPanelWidth, ui::kAuto},
-			.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .padding = kInset},
-			.style = ui::styles::overlay,
-			.focusGroup = ui::FocusGroup{.orientation = ui::FocusGroup::Orientation::Vertical, .wrap = true},
+			.size = {kPanelWidth, sitka::kAuto},
+			.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .padding = kInset},
+			.style = sitka::styles::overlay,
+			.focusGroup = sitka::FocusGroup{.orientation = sitka::FocusGroup::Orientation::Vertical, .wrap = true},
 		});
-		panel.addChild<ui::Text>({.margin = {6.0F, 8.0F}, .style = ui::styles::label, .text = "SCENES"});
+		panel.addChild<sitka::Text>({.margin = {6.0F, 8.0F}, .style = sitka::styles::label, .text = "SCENES"});
 		for (std::size_t i = 0; i < scenes.size(); ++i) {
-			rows.push_back(panel.addChild<ui::ListRow>({
+			rows.push_back(panel.addChild<sitka::ListRow>({
 				.id = "menu_" + scenes[i],
 				.label = scenes[i],
 				.onPress = [this, i] { choose(i); },
 			}));
 		}
-		tab = root.addChild<ui::Button>({
+		tab = root.addChild<sitka::Button>({
 			.id = "menu_tab",
-			.size = {kTabWidth, ui::kAuto},
+			.size = {kTabWidth, sitka::kAuto},
 			.label = "F1 scenes",
-			.controlSize = ui::ControlSize::Sm,
+			.controlSize = sitka::ControlSize::Sm,
 			.onPress = [this] { setOpen(!open); },
 		});
 		setOpen(args.open);
 	}
 
-	bool NavigationMenu::handleEvent(const foundation::InputEvent& event) {
-		using Type = foundation::InputEvent::Type;
+	bool NavigationMenu::handleEvent(const sitka::InputEvent& event) {
+		using Type = sitka::InputEvent::Type;
 		const bool keyboard = event.type == Type::KeyDown || event.type == Type::KeyUp || event.type == Type::Char;
-		if (keyboard && event.key == foundation::Key::F1) {
+		if (keyboard && event.key == sitka::Key::F1) {
 			if (event.type == Type::KeyDown && !event.repeat) {
 				setOpen(!open);
 			}
@@ -75,7 +75,7 @@ namespace ui_sandbox {
 			if (!open) {
 				return false;
 			}
-			if (event.type == Type::KeyDown && event.key == foundation::Key::Escape) {
+			if (event.type == Type::KeyDown && event.key == sitka::Key::Escape) {
 				setOpen(false);
 			} else {
 				context.dispatch(event);
@@ -89,7 +89,7 @@ namespace ui_sandbox {
 	void NavigationMenu::update(const app::FrameContext& frame) {
 		const std::size_t running = current();
 		for (std::size_t i = 0; i < rows.size(); ++i) {
-			if (ui::ListRow* row = rows[i].get()) {
+			if (sitka::ListRow* row = rows[i].get()) {
 				row->setSelected(i == running);
 			}
 		}
@@ -101,7 +101,7 @@ namespace ui_sandbox {
 		context.render();
 	}
 
-	void NavigationMenu::onResize(const Renderer::Viewport& viewport) {
+	void NavigationMenu::onResize(const cedar::Viewport& viewport) {
 		context.setViewport(logicalSize(viewport), owner.uiLayoutScale());
 	}
 

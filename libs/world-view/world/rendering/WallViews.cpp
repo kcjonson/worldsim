@@ -2,9 +2,9 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/DetailLevels.h>
-#include <graphics/Rect.h>
-#include <primitives/Primitives.h>
-#include <utils/Log.h>
+#include <cedar/graphics/Rect.h>
+#include <cedar/primitives/Primitives.h>
+#include <cedar/utils/Log.h>
 #include <utils/WorldHash.h>
 
 #include <algorithm>
@@ -18,12 +18,12 @@ namespace worldview {
 
 	namespace {
 
-		Foundation::Color colorOf(const assets::StyleColor& color) {
+		cedar::Color colorOf(const assets::StyleColor& color) {
 			return {color.r, color.g, color.b, color.a};
 		}
 
 		/// A material's colour, its palette's front entry, or `fallback` without one.
-		Foundation::Color materialColor(const std::string& name, const assets::StyleColor& fallback) {
+		cedar::Color materialColor(const std::string& name, const assets::StyleColor& fallback) {
 			const assets::MaterialDef* material = assets::ConstructionRegistry::Get().getMaterial(name);
 			if (material != nullptr && !material->pattern.palette.empty()) {
 				const auto& color = material->pattern.palette.front();
@@ -172,8 +172,8 @@ namespace worldview {
 
 	void WallViews::draw(const WallViewsDraw& input) {
 		chunksDrawn = 0;
-		const Foundation::Rect visible = input.camera.getVisibleRect(input.viewportWidth, input.viewportHeight, input.pixelsPerMeter);
-		const Renderer::Primitives::WorldCamera camera{
+		const cedar::Rect visible = input.camera.getVisibleRect(input.viewportWidth, input.viewportHeight, input.pixelsPerMeter);
+		const cedar::Primitives::WorldCamera camera{
 			.position = {input.camera.position().x, input.camera.position().y},
 			.zoom = input.camera.zoom(),
 			.pixelsPerMeter = input.pixelsPerMeter,
@@ -186,22 +186,22 @@ namespace worldview {
 				continue;
 			}
 			if (!graph.resident) {
-				std::vector<Renderer::InstancedMeshHandle> handles;
+				std::vector<cedar::InstancedMeshHandle> handles;
 				for (const WallViewChunk& chunk : graph.view.chunks) {
-					handles.push_back(Renderer::Primitives::uploadInstancedMesh(chunk.mesh, 1));
+					handles.push_back(cedar::Primitives::uploadInstancedMesh(chunk.mesh, 1));
 				}
 				graph.handles = std::move(handles); // the old view's meshes are released as the new one takes their place
 				graph.resident = true;
 			}
-			const Renderer::InstanceData instance(
+			const cedar::InstanceData instance(
 				{static_cast<float>(static_cast<double>(graph.shape.origin.x) * 0.001), static_cast<float>(static_cast<double>(graph.shape.origin.y) * 0.001)},
 				0.0F,
 				1.0F,
-				Foundation::Color{1.0F, 1.0F, 1.0F, 1.0F}
+				cedar::Color{1.0F, 1.0F, 1.0F, 1.0F}
 			);
-			for (const Renderer::InstancedMeshHandle& handle : graph.handles) {
+			for (const cedar::InstancedMeshHandle& handle : graph.handles) {
 				if (handle.isValid()) {
-					Renderer::Primitives::drawInstanced(handle, &instance, 1, camera);
+					cedar::Primitives::drawInstanced(handle, &instance, 1, camera);
 					++chunksDrawn;
 				}
 			}

@@ -2,7 +2,7 @@
 
 #include "scenes/shared/SalalUi.h"
 
-#include <ui/Context.h>
+#include <sitka/Context.h>
 
 #include <string>
 #include <vector>
@@ -17,12 +17,12 @@ namespace world_sim {
 		if (getSizeSpec().width.isAuto()) {
 			setSize({kWidth, getSizeSpec().height});
 		}
-		ui::Layout column = getLayout();
-		column.display = ui::Display::Flex;
-		column.flexDirection = ui::FlexDirection::Column;
+		sitka::Layout column = getLayout();
+		column.display = sitka::Display::Flex;
+		column.flexDirection = sitka::FlexDirection::Column;
 		column.gap = getContext()->getTheme().get(tokens::spacing::space2);
 		setLayout(column);
-		setPointerEvents(ui::PointerEvents::Auto);
+		setPointerEvents(sitka::PointerEvents::Auto);
 	}
 
 	void ColonistListView::update(ColonistListModel& model, ecs::World& world) {
@@ -39,18 +39,18 @@ namespace world_sim {
 		reconcileChildren(
 			*shown,
 			[](const adapters::ColonistData& colonist) { return std::to_string(colonist.id); },
-			[&](const adapters::ColonistData& colonist) -> ui::Ref<ui::Component> {
+			[&](const adapters::ColonistData& colonist) -> sitka::Ref<sitka::Component> {
 				const ecs::EntityID id = colonist.id;
 				return addChild<ColonistListItem>({
 					.id = "colonist_" + std::to_string(id),
-					.size = {ui::percent(100.0F), ui::kAuto},
-					.onClick = [this, id](ui::PointerEvent& event) { clicked(id, event.time); },
+					.size = {sitka::percent(100.0F), sitka::kAuto},
+					.onClick = [this, id](sitka::PointerEvent& event) { clicked(id, event.time); },
 					.colonist = colonist,
 					.isSelected = colonist.id == selectedId,
 					.onSelect = onColonistSelected,
 				});
 			},
-			[selectedId](ui::Component& card, const adapters::ColonistData& colonist) {
+			[selectedId](sitka::Component& card, const adapters::ColonistData& colonist) {
 				auto& item = static_cast<ColonistListItem&>(card);
 				item.setColonistData(colonist);
 				item.setSelected(colonist.id == selectedId);

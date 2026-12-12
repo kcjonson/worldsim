@@ -40,6 +40,7 @@ target_compile_features(geometry PUBLIC cxx_std_20)
 target_link_libraries(geometry
     PUBLIC
         salal::foundation
+        cedar::core
 )
 
 # Tests

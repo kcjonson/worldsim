@@ -6,11 +6,11 @@
 #include <assets/AssetRegistry.h>
 #include <assets/PartsList.h>
 #include <theme/Tokens.h>
-#include <ui/Context.h>
-#include <ui/shapes/Rectangle.h>
-#include <ui/shapes/Text.h>
-#include <ui/theme/Tokens.h>
-#include <ui/theme/Variants.h>
+#include <sitka/Context.h>
+#include <sitka/shapes/Rectangle.h>
+#include <sitka/shapes/Text.h>
+#include <sitka/theme/Tokens.h>
+#include <sitka/theme/Variants.h>
 
 #include <cmath>
 #include <format>
@@ -29,22 +29,22 @@ namespace asset_manager {
 		// Room between one part's rows and the next part's.
 		constexpr float kBetweenParts = 10.0F;
 
-		ui::Layout rowLayout(float padY = 0.0F) {
+		sitka::Layout rowLayout(float padY = 0.0F) {
 			return {
-				.display = ui::Display::Flex,
-				.flexDirection = ui::FlexDirection::Row,
+				.display = sitka::Display::Flex,
+				.flexDirection = sitka::FlexDirection::Row,
 				.gap = kPaneKeyGap,
 				.padding = {padY, 0.0F, padY, kRowInset},
-				.alignItems = ui::AlignItems::Center,
+				.alignItems = sitka::AlignItems::Center,
 				.flexShrink = 0.0F,
 			};
 		}
 
-		ui::Text::Args keyText(const std::string& key) {
-			return {.size = {kPaneKeyWidth - kRowInset, ui::kAuto}, .layout = {.flexShrink = 0.0F}, .style = ui::styles::text::secondary, .text = key};
+		sitka::Text::Args keyText(const std::string& key) {
+			return {.size = {kPaneKeyWidth - kRowInset, sitka::kAuto}, .layout = {.flexShrink = 0.0F}, .style = sitka::styles::text::secondary, .text = key};
 		}
 
-		ui::Text::Args valueText(const std::string& value, const ui::Style& style = ui::styles::text::body) {
+		sitka::Text::Args valueText(const std::string& value, const sitka::Style& style = sitka::styles::text::body) {
 			return {.layout = {.flexShrink = 1.0F}, .style = style, .text = value, .wrap = true};
 		}
 
@@ -101,30 +101,30 @@ namespace asset_manager {
 		  selectedAtStart(args.selected),
 		  onPress(args.onPress) {}
 
-	ui::StyleId PartsListRow::themeStyle() const {
-		return ui::styles::listRow.theme;
+	sitka::StyleId PartsListRow::themeStyle() const {
+		return sitka::styles::listRow.theme;
 	}
 
 	void PartsListRow::onMount() {
 		Control::onMount();
-		const ui::Theme& theme = getContext()->getTheme();
+		const sitka::Theme& theme = getContext()->getTheme();
 		setLayout(rowLayout(kPressRowPadY));
 		// A list row's height for one line of value, and taller for a value that wraps.
-		setMinSize({ui::kAuto, ui::sizeMetrics(theme, ui::ControlSize::Sm).controlHeight});
-		bar = addChild<ui::Rectangle>({
-			.size = {theme.get(ui::tokens::lineWidth::thick), ui::kAuto},
-			.layout = {.position = ui::Position::Absolute, .inset = {.top = 0.0F, .bottom = 0.0F, .left = 0.0F}},
-			.style = {.backgroundColor = theme.get(ui::tokens::tone::accent::color)},
-			.pointerEvents = ui::PointerEvents::None,
+		setMinSize({sitka::kAuto, sitka::sizeMetrics(theme, sitka::ControlSize::Sm).controlHeight});
+		bar = addChild<sitka::Rectangle>({
+			.size = {theme.get(sitka::tokens::lineWidth::thick), sitka::kAuto},
+			.layout = {.position = sitka::Position::Absolute, .inset = {.top = 0.0F, .bottom = 0.0F, .left = 0.0F}},
+			.style = {.backgroundColor = theme.get(sitka::tokens::tone::accent::color)},
+			.pointerEvents = sitka::PointerEvents::None,
 		});
-		addChild<ui::Text>(keyText(key));
-		addChild<ui::Text>(valueText(value));
+		addChild<sitka::Text>(keyText(key));
+		addChild<sitka::Text>(valueText(value));
 		setSelected(selectedAtStart);
 	}
 
 	void PartsListRow::setSelected(bool selected) {
 		setActive(selected);
-		if (ui::Rectangle* shown = bar.get()) {
+		if (sitka::Rectangle* shown = bar.get()) {
 			shown->setVisible(selected);
 		}
 	}
@@ -145,18 +145,18 @@ namespace asset_manager {
 		if (def == nullptr || def->parts == nullptr) {
 			return;
 		}
-		const ui::Theme& palette = getContext()->getTheme();
-		const ui::Style	 crit = ui::styles::text::body.extend({.color = palette.get(theme::tokens::theme::color::statusCrit)});
-		setLayout({.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kBetweenParts, .flexShrink = 0.0F});
+		const sitka::Theme& palette = getContext()->getTheme();
+		const sitka::Style	 crit = sitka::styles::text::body.extend({.color = palette.get(theme::tokens::theme::color::statusCrit)});
+		setLayout({.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kBetweenParts, .flexShrink = 0.0F});
 
 		for (const assets::PartRow& part : assets::partsList(*def->parts)) {
-			ui::Ref<ui::Component> block = addChild<ui::Component>(
-				{.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kPartGap, .flexShrink = 0.0F}}
+			sitka::Ref<sitka::Component> block = addChild<sitka::Component>(
+				{.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kPartGap, .flexShrink = 0.0F}}
 			);
-			const auto fact = [&](const std::string& key, const std::string& value, const ui::Style& style = ui::styles::text::body) {
-				ui::Ref<ui::Component> line = block.addChild<ui::Component>({.layout = rowLayout()});
-				line.addChild<ui::Text>(keyText(key));
-				line.addChild<ui::Text>(valueText(value, style));
+			const auto fact = [&](const std::string& key, const std::string& value, const sitka::Style& style = sitka::styles::text::body) {
+				sitka::Ref<sitka::Component> line = block.addChild<sitka::Component>({.layout = rowLayout()});
+				line.addChild<sitka::Text>(keyText(key));
+				line.addChild<sitka::Text>(valueText(value, style));
 			};
 			// A row that can be pressed where pressing it marks something, and a plain one where it would mark nothing.
 			const auto pressable = [&](bool marks, const std::string& id, const std::string& key, const std::string& value, const assets::PartsListPick& row) {
@@ -189,13 +189,13 @@ namespace asset_manager {
 						break;
 				}
 				// The swatch follows the text, so every value in the list starts at one x.
-				ui::Ref<ui::Component> line = block.addChild<ui::Component>({.layout = rowLayout()});
-				line.addChild<ui::Text>(keyText(row.name));
-				ui::Ref<ui::Component> value = line.addChild<ui::Component>({
-					.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Row, .gap = kSwatchGap, .alignItems = ui::AlignItems::Center, .flexShrink = 1.0F},
+				sitka::Ref<sitka::Component> line = block.addChild<sitka::Component>({.layout = rowLayout()});
+				line.addChild<sitka::Text>(keyText(row.name));
+				sitka::Ref<sitka::Component> value = line.addChild<sitka::Component>({
+					.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Row, .gap = kSwatchGap, .alignItems = sitka::AlignItems::Center, .flexShrink = 1.0F},
 				});
-				value.addChild<ui::Text>(valueText("plain " + assets::formatRgbHexColor(row.color) + covers));
-				value.addChild<ui::Rectangle>({.size = {kSwatch, kSwatch}, .layout = {.flexShrink = 0.0F}, .style = {.backgroundColor = row.color}});
+				value.addChild<sitka::Text>(valueText("plain " + assets::formatRgbHexColor(row.color) + covers));
+				value.addChild<sitka::Rectangle>({.size = {kSwatch, kSwatch}, .layout = {.flexShrink = 0.0F}, .style = {.backgroundColor = row.color}});
 			};
 
 			pressable(part.canBePicked(), std::format("am_part_{}", part.part), "part", part.name, {.part = part.part});

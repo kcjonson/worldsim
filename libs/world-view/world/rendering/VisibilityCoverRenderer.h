@@ -21,11 +21,11 @@
 
 #include <core/Vec2i64.h>
 
-#include <graphics/Color.h>
-#include <graphics/Rect.h>
-#include <math/Types.h>
-#include <primitives/InstanceData.h>
-#include <vector/Types.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/graphics/Rect.h>
+#include <cedar/math/Types.h>
+#include <cedar/primitives/InstanceData.h>
+#include <cedar/vector/Types.h>
 
 #include <array>
 #include <cstddef>
@@ -44,7 +44,7 @@ namespace ecs {
 namespace worldview {
 
 	// The colour of unseen ground.
-	constexpr Foundation::Color kUnseenColor{0.0F, 0.0F, 0.0F, 1.0F};
+	constexpr cedar::Color kUnseenColor{0.0F, 0.0F, 0.0F, 1.0F};
 
 	// The most vertices one uploaded mesh holds: its indices are 16-bit.
 	constexpr std::size_t kSeenMeshVertexLimit = 65535;
@@ -60,7 +60,7 @@ namespace worldview {
 	constexpr float kDrawBoundMarginPixels = 2.0F;
 
 	// The committed record's triangles as meshes in world meters, each within kSeenMeshVertexLimit.
-	std::vector<renderer::TessellatedMesh> seenMeshes(const std::vector<vision::SeenArea::Triangle>& triangles);
+	std::vector<cedar::TessellatedMesh> seenMeshes(const std::vector<vision::SeenArea::Triangle>& triangles);
 
 	// What this frame can show, for drawing to cull against: with the cover drawn, the seen boxes in
 	// view (PlayerVisibilitySystem::appendSeenBoxes), each grown by kDrawBoundMarginPixels, since
@@ -109,8 +109,8 @@ namespace worldview {
 			const std::vector<ValueTriangle>*	 feather = nullptr;
 			const DrawnShadows*					 shadows = nullptr;
 			// The feather and bands, about featherAnchor, and the soft triangles, a mesh set a ring, each about its anchor, as uploaded.
-			const std::vector<Renderer::InstancedMeshHandle>* followMeshes = nullptr;
-			const std::array<std::vector<Renderer::InstancedMeshHandle>, DrawnShadows::kSoftRings>* softMeshes  = nullptr;
+			const std::vector<cedar::InstancedMeshHandle>* followMeshes = nullptr;
+			const std::array<std::vector<cedar::InstancedMeshHandle>, DrawnShadows::kSoftRings>* softMeshes  = nullptr;
 			const std::array<geometry::Vec2i64, DrawnShadows::kSoftRings>*						  softAnchors = nullptr;
 			std::int64_t									 rimMovedMm = 0; // the most any side of the eased rim moved since the last frame
 		};
@@ -182,8 +182,8 @@ namespace worldview {
 			std::vector<geometry::Vec2i64>			   featherShape; // the bright outline less where he stands
 			std::vector<bool>						   featherRim;
 			std::vector<ValueTriangle>				   featherPieces;
-			std::vector<Renderer::InstancedMeshHandle> followMeshes; // his feather and bands, about where he stands
-			std::array<std::vector<Renderer::InstancedMeshHandle>, DrawnShadows::kSoftRings> softMeshes;
+			std::vector<cedar::InstancedMeshHandle> followMeshes; // his feather and bands, about where he stands
+			std::array<std::vector<cedar::InstancedMeshHandle>, DrawnShadows::kSoftRings> softMeshes;
 			std::array<geometry::Vec2i64, DrawnShadows::kSoftRings>						  softAnchors{};
 		};
 		// One colonist in view, between the frame's passes.
@@ -200,8 +200,8 @@ namespace worldview {
 		};
 
 		void upload(const vision::SeenArea& seen);
-		void retire(std::vector<Renderer::InstancedMeshHandle>& uploaded);
-		void uploadPieces(std::span<const ValueTriangle> pieces, glm::dvec2 anchorMm, std::vector<Renderer::InstancedMeshHandle>& into);
+		void retire(std::vector<cedar::InstancedMeshHandle>& uploaded);
+		void uploadPieces(std::span<const ValueTriangle> pieces, glm::dvec2 anchorMm, std::vector<cedar::InstancedMeshHandle>& into);
 		void gather(
 			ecs::World&						   world,
 			ecs::PlayerVisibilitySystem&	   visibility,
@@ -212,7 +212,7 @@ namespace worldview {
 			float							   frameSeconds
 		);
 
-		std::vector<Renderer::InstancedMeshHandle>		   meshes;
+		std::vector<cedar::InstancedMeshHandle>		   meshes;
 		std::optional<std::uint64_t>					   uploadedEpoch;
 		std::uint64_t									   uploadCount = 0;
 		std::uint64_t									   frameNumber = 0;
@@ -225,7 +225,7 @@ namespace worldview {
 		std::vector<vision::SeenArea::Triangle>			   triangles;
 		std::vector<vision::SeenArea::Box>				   changed;
 		// Replaced meshes, by the frame they were replaced, until the GPU is surely done with them.
-		std::deque<std::pair<std::uint64_t, std::vector<Renderer::InstancedMeshHandle>>> retired;
+		std::deque<std::pair<std::uint64_t, std::vector<cedar::InstancedMeshHandle>>> retired;
 		// Reused each frame.
 		std::vector<InView>					inView;
 		std::vector<DrawnShadows::Due>		dueOfOne;
@@ -233,7 +233,7 @@ namespace worldview {
 		std::vector<ValueTriangle>			pieceScratch;
 		std::vector<geometry::Vec2i64>		shapeScratch;
 		std::vector<DirectedEdge>			edgeScratch;
-		std::vector<Foundation::Vec2>		screenPoints;
+		std::vector<cedar::Vec2>		screenPoints;
 	};
 
 } // namespace worldview

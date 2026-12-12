@@ -31,7 +31,7 @@ namespace {
 		return sum;
 	}
 
-	double signedArea(const renderer::TessellatedMesh& mesh, std::size_t corner) {
+	double signedArea(const cedar::TessellatedMesh& mesh, std::size_t corner) {
 		const glm::dvec2 first = mesh.vertices[mesh.indices[corner]];
 		const glm::dvec2 second = mesh.vertices[mesh.indices[corner + 1]];
 		const glm::dvec2 third = mesh.vertices[mesh.indices[corner + 2]];
@@ -39,7 +39,7 @@ namespace {
 	}
 
 	// The area inside a ring of the mesh's first `count` vertices: every `stride`th from `first`.
-	double ringArea(const renderer::TessellatedMesh& mesh, std::size_t first, std::size_t stride, std::size_t count) {
+	double ringArea(const cedar::TessellatedMesh& mesh, std::size_t first, std::size_t stride, std::size_t count) {
 		double doubled = 0.0;
 		for (std::size_t index = first; index < count; index += stride) {
 			const std::size_t next = index + stride < count ? index + stride : first;
@@ -58,7 +58,7 @@ namespace {
 		double		least = 1.0e9;
 	};
 
-	Drawn drawnOf(const renderer::TessellatedMesh& mesh) {
+	Drawn drawnOf(const cedar::TessellatedMesh& mesh) {
 		Drawn drawn;
 		for (std::size_t corner = 0; corner < mesh.indices.size(); corner += 3) {
 			const double area = signedArea(mesh, corner);
@@ -130,10 +130,10 @@ namespace {
 	// the outermost and the innermost line once, none of them turned over.
 	TEST(StrokeBands, AClosedStrokeIsClearAtItsEdgesAndDrawnOnce) {
 		const std::vector<glm::vec2> ring{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 2.0F}, {2.0F, 2.0F}, {2.0F, 4.0F}, {0.0F, 4.0F}};
-		const Foundation::Color		 color{0.2F, 0.4F, 0.6F, 0.8F};
+		const cedar::Color		 color{0.2F, 0.4F, 0.6F, 0.8F};
 		for (const float width : {0.3F, 0.1F, 0.04F}) {
 			constexpr float			  kFeather = 0.1F;
-			renderer::TessellatedMesh mesh;
+			cedar::TessellatedMesh mesh;
 			appendFeatheredClosedStroke(ring, color, width, kFeather, mesh);
 			const std::size_t lines = featherProfile(-width * 0.5F, width * 0.5F, kFeather).count;
 			ASSERT_EQ(mesh.vertices.size(), ring.size() * lines) << width;
@@ -173,7 +173,7 @@ namespace {
 			}
 			// The colour is the stroke's at every vertex, its alpha the stroke's times the coverage, whole on the ring.
 			float peak = 0.0F;
-			for (const Foundation::Color& vertex : mesh.colors) {
+			for (const cedar::Color& vertex : mesh.colors) {
 				EXPECT_FLOAT_EQ(vertex.r, color.r);
 				EXPECT_FLOAT_EQ(vertex.b, color.b);
 				peak = std::max(peak, vertex.a);
@@ -184,7 +184,7 @@ namespace {
 		// A corner sharper than the mitre limit's is cut short: no vertex further from its ring point than the limit
 		// times its line's offset.
 		const std::vector<glm::vec2> spike{{0.0F, 0.0F}, {10.0F, 0.0F}, {0.0F, 0.5F}};
-		renderer::TessellatedMesh	 mesh;
+		cedar::TessellatedMesh	 mesh;
 		appendFeatheredClosedStroke(spike, color, 0.2F, 0.1F, mesh);
 		ASSERT_EQ(mesh.vertices.size(), 12U);
 		for (std::size_t point = 0; point < spike.size(); ++point) {
@@ -197,14 +197,14 @@ namespace {
 	// An edge shorter than its two mitres reach along it would turn a line of the stroke back on itself, and its
 	// triangles over. Three rings where that happens, and no triangle is turned over in any.
 	TEST(StrokeBands, AShortEdgeOrANarrowRingTurnsNothingOver) {
-		const Foundation::Color color{0.2F, 0.4F, 0.6F, 0.8F};
+		const cedar::Color color{0.2F, 0.4F, 0.6F, 0.8F};
 
 		// A chamfer 0.07 long across the corner of a square, under a stroke 0.3 wide: the chamfer has gone from the
 		// stroke's two inner lines, 0.1 and 0.2 in, so its neighbours' lines meet each other, at (3.9, 3.9) and
 		// (3.8, 3.8). The band between the outermost and innermost lines is drawn once.
 		{
 			const std::vector<glm::vec2> chamfered{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 3.95F}, {3.95F, 4.0F}, {0.0F, 4.0F}};
-			renderer::TessellatedMesh	 mesh;
+			cedar::TessellatedMesh	 mesh;
 			appendFeatheredClosedStroke(chamfered, color, 0.3F, 0.1F, mesh);
 			ASSERT_EQ(mesh.vertices.size(), chamfered.size() * 4);
 			const Drawn drawn = drawnOf(mesh);
@@ -224,7 +224,7 @@ namespace {
 		// cover the outermost line's rectangle exactly once.
 		{
 			const std::vector<glm::vec2> sliver{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 0.05F}, {0.0F, 0.05F}};
-			renderer::TessellatedMesh	 mesh;
+			cedar::TessellatedMesh	 mesh;
 			appendFeatheredClosedStroke(sliver, color, 0.2F, 0.1F, mesh);
 			ASSERT_EQ(mesh.vertices.size(), sliver.size() * 4);
 			const Drawn drawn = drawnOf(mesh);
@@ -248,7 +248,7 @@ namespace {
 		{
 			constexpr float				 kPixel = 1.0F / 24.0F;
 			const std::vector<glm::vec2> cap{{0.0F, 0.0F}, {3.0F, 0.0F}, {3.0F, 0.066F}, {0.0F, 0.066F}};
-			renderer::TessellatedMesh	 mesh;
+			cedar::TessellatedMesh	 mesh;
 			appendFeatheredClosedStroke(cap, color, kPixel, kPixel, mesh);
 			ASSERT_EQ(mesh.vertices.size(), cap.size() * 3 + 2);
 			EXPECT_EQ(mesh.indices.size(), (2U * 4U + 2U * 3U) * 3U);
@@ -267,7 +267,7 @@ namespace {
 
 	// A band against an edge something else draws: hard on that edge and at its two ends, its far edge a ramp.
 	TEST(StrokeBands, ASideBandRampsOnItsFarEdgeOnly) {
-		renderer::TessellatedMesh mesh;
+		cedar::TessellatedMesh mesh;
 		appendFeatheredSideBand({1.0F, 1.0F}, {0.0F, 2.0F}, {0.5F, 0.0F}, {1.0F, 0.0F, 0.0F, 0.5F}, 0.2F, mesh);
 		ASSERT_EQ(mesh.vertices.size(), 6U);
 		ASSERT_EQ(mesh.indices.size(), 12U);
@@ -284,7 +284,7 @@ namespace {
 	// A rectangle feathered on all four edges: whole from half a feather inside, clear half a feather outside, the
 	// corners' coverage the product of the two sides'.
 	TEST(StrokeBands, AFeatheredRectangleRampsOnEveryEdge) {
-		renderer::TessellatedMesh mesh;
+		cedar::TessellatedMesh mesh;
 		appendFeatheredRectangle({1.0F, 1.0F}, {2.0F, 0.0F}, {0.0F, 1.0F}, {1.0F, 0.0F, 0.0F, 0.5F}, 0.2F, mesh);
 		ASSERT_EQ(mesh.vertices.size(), 16U);
 		ASSERT_EQ(mesh.indices.size(), 54U);
@@ -296,7 +296,7 @@ namespace {
 			EXPECT_NEAR(std::min(std::abs(vertex.y - 1.0F), std::abs(vertex.y - 2.0F)), 0.1F, kTolerance);
 		}
 		// A straight line's two ends are cut square at its whole alpha.
-		renderer::TessellatedMesh line;
+		cedar::TessellatedMesh line;
 		appendFeatheredLine({0.0F, 0.0F}, {0.0F, 3.0F}, {1.0F, 0.0F, 0.0F, 1.0F}, 0.2F, 0.2F, line);
 		ASSERT_EQ(line.vertices.size(), 6U);
 		EXPECT_FLOAT_EQ(line.vertices[1].y, 0.0F);

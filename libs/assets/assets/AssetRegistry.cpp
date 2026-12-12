@@ -17,9 +17,9 @@
 #include <polygon/Polygon.h>
 #include <silhouette/Silhouette.h>
 #include <threading/TaskPool.h>
-#include <utils/Log.h>
-#include <vector/MeshBounds.h>
-#include <vector/SVGLoader.h>
+#include <cedar/utils/Log.h>
+#include <cedar/vector/MeshBounds.h>
+#include <cedar/vector/SVGLoader.h>
 #include <world/chunk/Chunk.h>
 
 #include <pugixml.hpp>
@@ -404,7 +404,7 @@ namespace assets {
 
 		/// The one mesh in `meshes`, for callers that can only draw one. Logs and returns false when
 		/// the asset needed several.
-		bool takeSingleMesh(const std::string& defName, std::vector<renderer::TessellatedMesh>& meshes, renderer::TessellatedMesh& out) {
+		bool takeSingleMesh(const std::string& defName, std::vector<cedar::TessellatedMesh>& meshes, cedar::TessellatedMesh& out) {
 			if (meshes.size() != 1) {
 				LOG_ERROR(
 					Engine,
@@ -452,9 +452,9 @@ namespace assets {
 			wrapped.reserve(asset.paths.size() + (asset.paths.size() / 4));
 			std::vector<GeneratedPath> copies;
 			for (GeneratedPath& path : asset.paths) {
-				Foundation::Vec2 lo{std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
-				Foundation::Vec2 hi{std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
-				for (const Foundation::Vec2& v : path.vertices) {
+				cedar::Vec2 lo{std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
+				cedar::Vec2 hi{std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
+				for (const cedar::Vec2& v : path.vertices) {
 					lo = {std::min(lo.x, v.x), std::min(lo.y, v.y)};
 					hi = {std::max(hi.x, v.x), std::max(hi.y, v.y)};
 				}
@@ -470,7 +470,7 @@ namespace assets {
 							continue;
 						}
 						GeneratedPath& copy = copies.emplace_back(path);
-						for (Foundation::Vec2& v : copy.vertices) {
+						for (cedar::Vec2& v : copy.vertices) {
 							v = {v.x + dx[ix], v.y + dy[iy]};
 						}
 					}
@@ -526,7 +526,7 @@ namespace assets {
 			[[nodiscard]] glm::vec2 toPivotMeters(glm::vec2 svgPoint) const { return (svgPoint - center) * scaleFactor; }
 		};
 
-		SvgMeterFrame computeSvgMeterFrame(const std::vector<renderer::LoadedSVGShape>& shapes, float worldHeight) {
+		SvgMeterFrame computeSvgMeterFrame(const std::vector<cedar::LoadedSVGShape>& shapes, float worldHeight) {
 			float minX = std::numeric_limits<float>::max();
 			float maxX = std::numeric_limits<float>::lowest();
 			float minY = std::numeric_limits<float>::max();
@@ -666,8 +666,8 @@ namespace assets {
 
 		// Metadata is present: now load the SVG to derive the same vertex bbox the
 		// render path uses, so SVG user units convert to meters identically.
-		std::vector<renderer::LoadedSVGShape> shapes;
-		if (!renderer::loadSVG(absoluteSvgPath, kSvgCurveTolerance, shapes)) {
+		std::vector<cedar::LoadedSVGShape> shapes;
+		if (!cedar::loadSVG(absoluteSvgPath, kSvgCurveTolerance, shapes)) {
 			LOG_WARNING(Engine, "SVG collision metadata present but loadSVG failed for '%s'; ignoring", absoluteSvgPath.c_str());
 			return std::nullopt;
 		}
@@ -1609,7 +1609,7 @@ namespace assets {
 		}
 
 		/// Farthest vertex from the template origin, in meters.
-		float meshReach(const renderer::TessellatedMesh& mesh) {
+		float meshReach(const cedar::TessellatedMesh& mesh) {
 			float reachSq = 0.0F;
 			for (const auto& v : mesh.vertices) {
 				reachSq = std::max(reachSq, (v.x * v.x) + (v.y * v.y));
@@ -1617,7 +1617,7 @@ namespace assets {
 			return std::sqrt(reachSq);
 		}
 
-		float meshHeight(const renderer::TessellatedMesh& mesh) {
+		float meshHeight(const cedar::TessellatedMesh& mesh) {
 			if (mesh.vertices.empty()) {
 				return 0.0F;
 			}
@@ -1752,7 +1752,7 @@ namespace assets {
 
 	AssetRegistry::BuiltTemplate AssetRegistry::buildTemplate(const AssetDefinition& def, TreeTraits traits, uint8_t level) {
 		BuiltTemplate			  out;
-		renderer::TessellatedMesh mesh;
+		cedar::TessellatedMesh mesh;
 
 		// A parts def's template is its item view at turn 0, its strips joined (rotatable-placed-items 6.9).
 		if (def.assetType == AssetType::Parts) {
@@ -1779,8 +1779,8 @@ namespace assets {
 			std::string		   resolvedSvgPath = def.resolvePath(svgPath).string();
 			LOG_DEBUG(Engine, "Resolved SVG path: %s -> %s", svgPath.c_str(), resolvedSvgPath.c_str());
 
-			std::vector<renderer::LoadedSVGShape> shapes;
-			if (!renderer::loadSVG(resolvedSvgPath, kSvgCurveTolerance, shapes)) {
+			std::vector<cedar::LoadedSVGShape> shapes;
+			if (!cedar::loadSVG(resolvedSvgPath, kSvgCurveTolerance, shapes)) {
 				LOG_ERROR(Engine, "Failed to load SVG: %s (resolved from %s)", resolvedSvgPath.c_str(), svgPath.c_str());
 				return out;
 			}
@@ -1791,7 +1791,7 @@ namespace assets {
 			// Tessellate each shape (baking solid/gradient per-vertex colors) in SVG space, then
 			// move the whole mesh into the def's pivot frame.
 			for (const auto& shape : shapes) {
-				renderer::appendShapeMesh(shape, mesh);
+				cedar::appendShapeMesh(shape, mesh);
 			}
 			for (auto& v : mesh.vertices) {
 				const glm::vec2 local = frame.toPivotMeters({v.x, v.y});
@@ -1814,7 +1814,7 @@ namespace assets {
 
 			TessellatedPaths paths;
 			paths.tessellate(asset, kFullDetail);
-			std::vector<renderer::TessellatedMesh> meshes;
+			std::vector<cedar::TessellatedMesh> meshes;
 			const bool							   drawn = paths.meshesAt(kFullDetail, meshes);
 			if (meshes.size() > 1 || paths.oversizeVertices > 0) {
 				out.error = describeTemplate(def, traits, level) + " tessellates to " + std::to_string(paths.vertices.size() + paths.oversizeVertices) +
@@ -1857,7 +1857,7 @@ namespace assets {
 				TemplateEntry{
 					.def = &def,
 					.traits = traits,
-					.mesh = built.mesh.has_value() ? std::make_unique<const renderer::TessellatedMesh>(std::move(*built.mesh)) : nullptr,
+					.mesh = built.mesh.has_value() ? std::make_unique<const cedar::TessellatedMesh>(std::move(*built.mesh)) : nullptr,
 					.defTall = defTall,
 				}
 			));
@@ -1924,7 +1924,7 @@ namespace assets {
 		return buildTemplate(*def, traits, level);
 	}
 
-	const renderer::TessellatedMesh* AssetRegistry::getTemplate(uint32_t templateId) const {
+	const cedar::TessellatedMesh* AssetRegistry::getTemplate(uint32_t templateId) const {
 		if (templateId == 0) {
 			return nullptr;
 		}
@@ -1940,7 +1940,7 @@ namespace assets {
 		return static_cast<uint32_t>(m_templates.size());
 	}
 
-	const renderer::TessellatedMesh* AssetRegistry::getTemplate(const std::string& defName, TreeTraits traits) {
+	const cedar::TessellatedMesh* AssetRegistry::getTemplate(const std::string& defName, TreeTraits traits) {
 		return getTemplate(templateId(defName, traits));
 	}
 
@@ -2082,11 +2082,11 @@ namespace assets {
 				reach = std::max(reach, itemReachMeters(*parts.def->parts, config));
 			}
 			std::lock_guard<std::mutex> lock(templateCacheMutex);
-			std::unique_ptr<const renderer::TessellatedMesh>& mesh = m_templates[parts.id - 1]->mesh;
+			std::unique_ptr<const cedar::TessellatedMesh>& mesh = m_templates[parts.id - 1]->mesh;
 			if (mesh != nullptr) {
 				retiredTemplateMeshes.push_back(std::move(mesh));
 			}
-			mesh = built.mesh.has_value() ? std::make_unique<const renderer::TessellatedMesh>(std::move(*built.mesh)) : nullptr;
+			mesh = built.mesh.has_value() ? std::make_unique<const cedar::TessellatedMesh>(std::move(*built.mesh)) : nullptr;
 		}
 		partsReach.store(reach, std::memory_order_relaxed);
 		{
@@ -2637,10 +2637,10 @@ namespace assets {
 			} else {
 				// Load the SVG for the meter frame (scaleFactor) and the authored node coordinates.
 				const std::string					  svgFile = def->resolvePath(def->svgPaths.front()).string();
-				std::vector<renderer::LoadedSVGShape> shapes;
+				std::vector<cedar::LoadedSVGShape> shapes;
 				pugi::xml_document					  svgDoc;
 				const bool							  svgOk =
-					renderer::loadSVG(svgFile, kSvgCurveTolerance, shapes) && svgDoc.load_file(svgFile.c_str());
+					cedar::loadSVG(svgFile, kSvgCurveTolerance, shapes) && svgDoc.load_file(svgFile.c_str());
 				const SvgMeterFrame frame = svgOk ? computeSvgMeterFrame(shapes, def->worldHeight) : SvgMeterFrame{};
 				if (!svgOk || !frame.valid) {
 					LOG_WARNING(Engine, "[Motion] %s: SVG load/frame failed; motion unresolved", defName.c_str());
@@ -2824,7 +2824,7 @@ namespace assets {
 	}
 
 	bool AssetRegistry::buildMeshes(
-		const std::string& defName, uint32_t seed, std::vector<renderer::TessellatedMesh>& outMeshes, float pixelsPerMeter
+		const std::string& defName, uint32_t seed, std::vector<cedar::TessellatedMesh>& outMeshes, float pixelsPerMeter
 	) {
 		outMeshes.clear();
 
@@ -2836,7 +2836,7 @@ namespace assets {
 
 		// A simple asset other than a ground tile, or a parts item, is one drawing; reuse the cached, normalized template.
 		if (def->assetType != AssetType::Procedural && def->role != AssetRole::Ground) {
-			const renderer::TessellatedMesh* tmpl = getTemplate(defName, TreeTraits{});
+			const cedar::TessellatedMesh* tmpl = getTemplate(defName, TreeTraits{});
 			if (tmpl == nullptr || tmpl->vertices.empty()) {
 				return false;
 			}
@@ -2849,10 +2849,10 @@ namespace assets {
 		return buildPaths(defName, seed, paths, pixelsPerMeter) && paths.meshesAt(pixelsPerMeter, outMeshes);
 	}
 
-	bool AssetRegistry::buildMesh(const std::string& defName, uint32_t seed, renderer::TessellatedMesh& outMesh, float pixelsPerMeter) {
+	bool AssetRegistry::buildMesh(const std::string& defName, uint32_t seed, cedar::TessellatedMesh& outMesh, float pixelsPerMeter) {
 		outMesh.clear();
 
-		std::vector<renderer::TessellatedMesh> meshes;
+		std::vector<cedar::TessellatedMesh> meshes;
 		if (!buildMeshes(defName, seed, meshes, pixelsPerMeter)) {
 			return false;
 		}

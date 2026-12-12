@@ -3,8 +3,8 @@
 // BioTabView - the dossier's Bio tab: the background paragraph, a Traits divider over the traits, and
 // what the colonist is doing now, in the accent.
 
-#include <ui/Component.h>
-#include <ui/shapes/Text.h>
+#include <sitka/Component.h>
+#include <sitka/shapes/Text.h>
 
 #include <string>
 #include <vector>
@@ -21,7 +21,7 @@ namespace world_sim {
 		std::string				 currentTask;	// "Going to food", "Re-routing"
 	};
 
-	class BioTabView : public ui::Component {
+	class BioTabView : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -35,9 +35,9 @@ namespace world_sim {
 		void onMount() override;
 
 	  private:
-		ui::Ref<ui::Text> background;
-		ui::Ref<ui::Text> traits;
-		ui::Ref<ui::Text> currently;
+		sitka::Ref<sitka::Text> background;
+		sitka::Ref<sitka::Text> traits;
+		sitka::Ref<sitka::Text> currently;
 	};
 
 } // namespace world_sim

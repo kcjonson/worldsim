@@ -1,5 +1,5 @@
-// groundcover.vert.glsl - the groundcover deform, a hook in salal's base shader (salal's
-// docs/shader-hooks.md; the engine assembles it in through salal_base_shader()).
+// groundcover.vert.glsl - the groundcover deform, a hook in cedar's base shader (cedar's
+// docs/shader-hooks.md; the engine assembles it in through cedar_base_shader()).
 //
 // A clump rests compact, scaled by `openness` so top-down it reads small, and within
 // `cursorRadius` of `cursorWorld` it opens toward full size and bends away, like

@@ -13,12 +13,12 @@
 #include "SceneTypes.h"
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
-#include <input/InputTypes.h>
-#include <primitives/InstanceData.h>
-#include <primitives/Primitives.h>
+#include <sitka/input/InputTypes.h>
+#include <cedar/primitives/InstanceData.h>
+#include <cedar/primitives/Primitives.h>
 #include <scene/Scene.h>
-#include <utils/Log.h>
-#include <vector/Types.h>
+#include <cedar/utils/Log.h>
+#include <cedar/vector/Types.h>
 #include <world/rendering/GroundcoverUniforms.h>
 
 #include <GL/glew.h>
@@ -35,10 +35,10 @@ namespace {
 	// --- Palette: harmonized with the game's grass tile (#4a7040 base / Surface::Grass
 	// 0.29,0.49,0.25). Muted greens so grass reads as a texture extending the ground, not
 	// lime dots, at the zoomed-out game view. Tune freely. ---
-	const Foundation::Color kGrassDark(0.21F, 0.33F, 0.16F, 1.0F); // shadow base (darker than ground)
-	const Foundation::Color kGrassMid(0.31F, 0.47F, 0.24F, 1.0F);  // body ≈ ground green
-	const Foundation::Color kGrassTip(0.46F, 0.63F, 0.33F, 1.0F);  // soft lit tip (lighter, still muted)
-	const Foundation::Color kGround(0.29F, 0.44F, 0.25F, 1.0F);    // = game grass tile #4a7040
+	const cedar::Color kGrassDark(0.21F, 0.33F, 0.16F, 1.0F); // shadow base (darker than ground)
+	const cedar::Color kGrassMid(0.31F, 0.47F, 0.24F, 1.0F);  // body ≈ ground green
+	const cedar::Color kGrassTip(0.46F, 0.63F, 0.33F, 1.0F);  // soft lit tip (lighter, still muted)
+	const cedar::Color kGround(0.29F, 0.44F, 0.25F, 1.0F);    // = game grass tile #4a7040
 
 	// --- Tuning ---
 	constexpr int	kVariantCount = 24;       // distinct tuft meshes (variety, no stamp)
@@ -52,35 +52,35 @@ namespace {
 	constexpr float kCursorStrengthM = 0.6F;  // tip push at the cursor (world m)
 	constexpr const char* kTuneBiome = "TemperateGrassland"; // which placement config to drive the field
 
-	Foundation::Color lerpColor(const Foundation::Color& a, const Foundation::Color& b, float t) {
+	cedar::Color lerpColor(const cedar::Color& a, const cedar::Color& b, float t) {
 		return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t};
 	}
 
 	// One hair-fine, gently curved blade appended to the tuft mesh. Base near the tuft origin
 	// (0,0); fans upward (-Y) along `angle`, tapering to a point.
 	void buildBlade(
-		renderer::TessellatedMesh& m,
-		Foundation::Vec2		   base,
+		cedar::TessellatedMesh& m,
+		cedar::Vec2		   base,
 		float					   angle,
 		float					   length,
 		float					   curve,
 		float					   halfWidth,
-		const Foundation::Color&   colBase,
-		const Foundation::Color&   colTip
+		const cedar::Color&   colBase,
+		const cedar::Color&   colTip
 	) {
 		constexpr int	 kSeg = 4;
-		Foundation::Vec2 dir(std::sin(angle), -std::cos(angle));	 // up = -Y
-		Foundation::Vec2 perp(std::cos(angle), std::sin(angle)); // blade right
+		cedar::Vec2 dir(std::sin(angle), -std::cos(angle));	 // up = -Y
+		cedar::Vec2 perp(std::cos(angle), std::sin(angle)); // blade right
 		auto			 start = static_cast<uint16_t>(m.vertices.size());
 
 		for (int i = 0; i <= kSeg; ++i) {
 			float			 t = static_cast<float>(i) / kSeg;
-			Foundation::Vec2 p(
+			cedar::Vec2 p(
 				base.x + dir.x * length * t + perp.x * curve * t * t,
 				base.y + dir.y * length * t + perp.y * curve * t * t
 			);
 			float			  hw = halfWidth * (1.0F - t);
-			Foundation::Color col = lerpColor(colBase, colTip, t);
+			cedar::Color col = lerpColor(colBase, colTip, t);
 			m.vertices.push_back({p.x + perp.x * hw, p.y + perp.y * hw});
 			m.colors.push_back(col);
 			m.vertices.push_back({p.x - perp.x * hw, p.y - perp.y * hw});
@@ -96,8 +96,8 @@ namespace {
 		}
 	}
 
-	renderer::TessellatedMesh buildTuftMesh(std::mt19937& rng) {
-		renderer::TessellatedMesh m;
+	cedar::TessellatedMesh buildTuftMesh(std::mt19937& rng) {
+		cedar::TessellatedMesh m;
 		std::uniform_int_distribution<int>	  nBladesD(8, 12);
 		std::uniform_real_distribution<float> angleD(-0.5F, 0.5F);
 		std::uniform_real_distribution<float> lenD(0.28F, 0.50F);
@@ -108,9 +108,9 @@ namespace {
 
 		int nBlades = nBladesD(rng);
 		for (int i = 0; i < nBlades; ++i) {
-			Foundation::Vec2  base(jitterD(rng), jitterD(rng) * 0.4F);
-			Foundation::Color cBase = lerpColor(kGrassDark, kGrassMid, tone(rng));
-			Foundation::Color cTip = lerpColor(kGrassMid, kGrassTip, 0.4F + 0.6F * tone(rng));
+			cedar::Vec2  base(jitterD(rng), jitterD(rng) * 0.4F);
+			cedar::Color cBase = lerpColor(kGrassDark, kGrassMid, tone(rng));
+			cedar::Color cTip = lerpColor(kGrassMid, kGrassTip, 0.4F + 0.6F * tone(rng));
 			buildBlade(m, base, angleD(rng), lenD(rng), curveD(rng), hwD(rng), cBase, cTip);
 		}
 		return m;
@@ -122,11 +122,11 @@ namespace {
 			LOG_INFO(UI, "Grass Scene - placement-driven hair clumps");
 
 			std::mt19937						   meshRng(1234);
-			std::vector<renderer::TessellatedMesh> meshes;
+			std::vector<cedar::TessellatedMesh> meshes;
 			meshes.reserve(kVariantCount);
 			m_variantTris.reserve(kVariantCount);
 			for (int v = 0; v < kVariantCount; ++v) {
-				renderer::TessellatedMesh mesh = buildTuftMesh(meshRng);
+				cedar::TessellatedMesh mesh = buildTuftMesh(meshRng);
 				m_variantTris.push_back(mesh.getTriangleCount());
 				meshes.push_back(std::move(mesh));
 			}
@@ -144,7 +144,7 @@ namespace {
 			for (int v = 0; v < kVariantCount; ++v) {
 				m_totalTufts += static_cast<uint32_t>(m_instancesByVariant[v].size());
 				auto maxInst = static_cast<uint32_t>(std::max<size_t>(1, m_instancesByVariant[v].size()));
-				m_handles[v] = Renderer::Primitives::uploadInstancedMesh(meshes[v], maxInst);
+				m_handles[v] = cedar::Primitives::uploadInstancedMesh(meshes[v], maxInst);
 				if (!m_instancesByVariant[v].empty()) {
 					m_drawCalls++;
 					m_totalTris += m_variantTris[v] * m_instancesByVariant[v].size();
@@ -166,19 +166,19 @@ namespace {
 
 			int logW = 0;
 			int logH = 0;
-			Renderer::Primitives::getLogicalViewport(logW, logH);
+			cedar::Primitives::getLogicalViewport(logW, logH);
 
-			const Foundation::Vec2 cameraPos(kFieldWidthM * 0.5F, kFieldHeightM * 0.5F);
+			const cedar::Vec2 cameraPos(kFieldWidthM * 0.5F, kFieldHeightM * 0.5F);
 			const float			   viewScale = kPixelsPerMeter * kCameraZoom;
 
 			// Parked far off-screen until a real pointer move, so we evaluate resting grass.
-			const Foundation::Vec2 cursorScreen = m_haveMouse ? m_mouse : Foundation::Vec2(-1.0e5F, -1.0e5F);
-			const Foundation::Vec2 cursorWorld(
+			const cedar::Vec2 cursorScreen = m_haveMouse ? m_mouse : cedar::Vec2(-1.0e5F, -1.0e5F);
+			const cedar::Vec2 cursorWorld(
 				(cursorScreen.x - static_cast<float>(logW) * 0.5F) / viewScale + cameraPos.x,
 				(cursorScreen.y - static_cast<float>(logH) * 0.5F) / viewScale + cameraPos.y
 			);
 
-			Renderer::Primitives::setBakedAlpha(1.0F);
+			cedar::Primitives::setBakedAlpha(1.0F);
 			worldview::setGroundcoverUniforms(
 				{.cursorWorld = cursorWorld,
 				 .enabled = 1,
@@ -188,23 +188,23 @@ namespace {
 				 .cursorStrength = kCursorStrengthM}
 			);
 
-			const Renderer::Primitives::WorldCamera camera{.position = cameraPos, .zoom = kCameraZoom, .pixelsPerMeter = kPixelsPerMeter};
+			const cedar::Primitives::WorldCamera camera{.position = cameraPos, .zoom = kCameraZoom, .pixelsPerMeter = kPixelsPerMeter};
 			for (int v = 0; v < kVariantCount; ++v) {
 				auto& inst = m_instancesByVariant[v];
 				if (inst.empty() || !m_handles[v].isValid()) {
 					continue;
 				}
-				Renderer::Primitives::drawInstanced(m_handles[v], inst.data(), static_cast<uint32_t>(inst.size()), camera);
+				cedar::Primitives::drawInstanced(m_handles[v], inst.data(), static_cast<uint32_t>(inst.size()), camera);
 			}
 
 			worldview::setGroundcoverUniforms({});
 
 			if (m_haveMouse) {
-				Renderer::Primitives::drawCircle(
+				cedar::Primitives::drawCircle(
 					{.center = {cursorScreen.x, cursorScreen.y},
 					 .radius = kCursorRadiusM * viewScale,
-					 .style = {.fill = Foundation::Color(0.0F, 0.0F, 0.0F, 0.0F),
-							   .border = Foundation::BorderStyle{.color = Foundation::Color(1.0F, 1.0F, 1.0F, 0.5F), .width = 2.0F}}}
+					 .style = {.fill = cedar::Color(0.0F, 0.0F, 0.0F, 0.0F),
+							   .border = cedar::BorderStyle{.color = cedar::Color(1.0F, 1.0F, 1.0F, 0.5F), .width = 2.0F}}}
 				);
 			}
 
@@ -215,8 +215,8 @@ namespace {
 				"Groundcover_Grass tufts: %u   variants: %d   draw calls: %u   triangles: %zu   %.2f ms (%.0f fps)",
 				m_totalTufts, kVariantCount, m_drawCalls, m_totalTris, m_frameMs, fps
 			);
-			Renderer::Primitives::drawText(
-				{.text = buf, .position = {16.0F, 16.0F}, .scale = 1.0F, .color = Foundation::Color(1.0F, 1.0F, 1.0F, 1.0F)}
+			cedar::Primitives::drawText(
+				{.text = buf, .position = {16.0F, 16.0F}, .scale = 1.0F, .color = cedar::Color(1.0F, 1.0F, 1.0F, 1.0F)}
 			);
 		}
 
@@ -229,8 +229,8 @@ namespace {
 
 		const char* name() const override { return kSceneName; }
 
-		bool handleEvent(const foundation::InputEvent& event) override {
-			if (event.type == foundation::InputEvent::Type::PointerMove) {
+		bool handleEvent(const sitka::InputEvent& event) override {
+			if (event.type == sitka::InputEvent::Type::PointerMove) {
 				m_mouse = event.position;
 				m_haveMouse = true;
 			}
@@ -260,28 +260,28 @@ namespace {
 					if (chanceDist(rng) >= bp.spawnChance) {
 						continue;
 					}
-					Foundation::Vec2 center(static_cast<float>(tx) + offsetDist(rng), static_cast<float>(ty) + offsetDist(rng));
+					cedar::Vec2 center(static_cast<float>(tx) + offsetDist(rng), static_cast<float>(ty) + offsetDist(rng));
 					int				 clumpSize = sizeD(rng);
 					float			 clumpRadius = radD(rng);
 					std::uniform_real_distribution<float> offD(-clumpRadius, clumpRadius);
 					for (int i = 0; i < clumpSize; ++i) {
-						Foundation::Vec2 pos(center.x + offD(rng), center.y + offD(rng));
+						cedar::Vec2 pos(center.x + offD(rng), center.y + offD(rng));
 						float			 b = 0.9F + brightD(rng);
 						int				 v = varD(rng);
-						m_instancesByVariant[v].emplace_back(pos, rotD(rng), sclD(rng), Foundation::Color(b, b, b, 1.0F));
+						m_instancesByVariant[v].emplace_back(pos, rotD(rng), sclD(rng), cedar::Color(b, b, b, 1.0F));
 					}
 				}
 			}
 		}
 
-		std::vector<Renderer::InstancedMeshHandle>		 m_handles;
-		std::vector<std::vector<Renderer::InstanceData>> m_instancesByVariant;
+		std::vector<cedar::InstancedMeshHandle>		 m_handles;
+		std::vector<std::vector<cedar::InstanceData>> m_instancesByVariant;
 		std::vector<size_t>								 m_variantTris;
 		size_t											 m_totalTris = 0;
 		uint32_t										 m_totalTufts = 0;
 		uint32_t										 m_drawCalls = 0;
 		float											 m_frameMs = 0.0F;
-		Foundation::Vec2								 m_mouse{0.0F, 0.0F};
+		cedar::Vec2								 m_mouse{0.0F, 0.0F};
 		bool											 m_haveMouse = false;
 	};
 

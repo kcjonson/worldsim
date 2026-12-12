@@ -6,7 +6,7 @@
 #include "TimeSystem.h"
 
 #include <conditions/RowConditions.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <algorithm>
 #include <cstddef>

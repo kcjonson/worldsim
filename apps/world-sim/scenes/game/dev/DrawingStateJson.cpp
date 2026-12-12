@@ -77,11 +77,11 @@ namespace world_sim {
 			return "None";
 		}
 
-		std::string pointJson(Foundation::Vec2 point) {
+		std::string pointJson(cedar::Vec2 point) {
 			return "{\"x\":" + jsonNumber(static_cast<double>(point.x)) + ",\"y\":" + jsonNumber(static_cast<double>(point.y)) + "}";
 		}
 
-		std::string pointListJson(const std::vector<Foundation::Vec2>& points) {
+		std::string pointListJson(const std::vector<cedar::Vec2>& points) {
 			std::string out = "[";
 			for (std::size_t index = 0; index < points.size(); ++index) {
 				out += (index == 0 ? "" : ",") + pointJson(points[index]);

@@ -1,8 +1,8 @@
 #include "TileImageStrip.h"
 
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 #include <theme/Tokens.h>
-#include <ui/Context.h>
+#include <sitka/Context.h>
 
 #include <algorithm>
 #include <sstream>
@@ -39,10 +39,10 @@ namespace asset_manager {
 				}
 			}
 			Shown entry;
-			entry.texture = Renderer::Primitives::createTexture(
+			entry.texture = cedar::Primitives::createTexture(
 				{.width = image.width,
 				 .height = image.height,
-				 .format = Renderer::TextureFormat::Rgba8,
+				 .format = cedar::TextureFormat::Rgba8,
 				 .linear = false,
 				 .pixels = image.rgba.data()}
 			);
@@ -58,28 +58,28 @@ namespace asset_manager {
 		}
 		const float width = shown.empty() ? 0.0F : x - kGap;
 		const float height = tallest + (captionLines > 0 ? kCaptionGap + (kCaptionLine * static_cast<float>(captionLines)) : 0.0F);
-		setSize(Foundation::Vec2{width, height});
+		setSize(cedar::Vec2{width, height});
 	}
 
 	void TileImageStrip::render() {
-		const Foundation::Color caption = getContext()->getTheme().get(theme::tokens::theme::color::textDim);
+		const cedar::Color caption = getContext()->getTheme().get(theme::tokens::theme::color::textDim);
 		float					tallest = 0.0F;
 		for (const Shown& entry : shown) {
 			tallest = std::max(tallest, entry.bounds.height);
 		}
 		for (const Shown& entry : shown) {
-			Renderer::Primitives::drawImage({
+			cedar::Primitives::drawImage({
 				.texture = entry.texture.handle(),
 				.bounds = entry.bounds,
-				.tint = Foundation::Color(1.0F, 1.0F, 1.0F, opacity()),
+				.tint = cedar::Color(1.0F, 1.0F, 1.0F, opacity()),
 				.key = drawKey(),
 			});
 			for (size_t i = 0; i < entry.captionLines.size(); ++i) {
-				Renderer::Primitives::drawText({
+				cedar::Primitives::drawText({
 					.text = entry.captionLines[i],
 					.position = {entry.bounds.x, tallest + kCaptionGap + (kCaptionLine * static_cast<float>(i))},
 					.scale = kCaptionScale,
-					.color = Foundation::Color(caption.r, caption.g, caption.b, caption.a * opacity()),
+					.color = cedar::Color(caption.r, caption.g, caption.b, caption.a * opacity()),
 					.key = drawKey(),
 				});
 			}

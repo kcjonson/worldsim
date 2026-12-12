@@ -5,9 +5,9 @@
 #include <assets/AssetValidator.h>
 #include <storage/UserDirectories.h>
 #include <threading/TaskPool.h>
-#include <ui/components/Button.h>
-#include <ui/shapes/Text.h>
-#include <ui/theme/Tokens.h>
+#include <sitka/components/Button.h>
+#include <sitka/shapes/Text.h>
+#include <sitka/theme/Tokens.h>
 #include <world/AppIdentity.h>
 #include <world/rendering/GroundTileBaker.h>
 #include <world/rendering/GroundTileCache.h>
@@ -33,8 +33,8 @@ namespace asset_manager {
 		// A panel shows the 2x2 of variants, two periods a side (8 m at the default 4), clipped to this.
 		constexpr float kMaxPanel = 256.0F;
 
-		const ui::Layout kKeepHeight{.flexShrink = 0.0F};
-		const ui::Layout kHug{.flexShrink = 0.0F, .alignSelf = ui::AlignItems::Start};
+		const sitka::Layout kKeepHeight{.flexShrink = 0.0F};
+		const sitka::Layout kHug{.flexShrink = 0.0F, .alignSelf = sitka::AlignItems::Start};
 
 		std::unordered_map<std::string, std::shared_ptr<worldview::GroundTileBake>>& cache() {
 			static std::unordered_map<std::string, std::shared_ptr<worldview::GroundTileBake>> bakes;
@@ -84,19 +84,19 @@ namespace asset_manager {
 	}
 
 	void GroundBakeView::onMount() {
-		ui::Ref<ui::Component> header = addChild<ui::Component>({
+		sitka::Ref<sitka::Component> header = addChild<sitka::Component>({
 			.layout = {
-				.display = ui::Display::Flex,
-				.flexDirection = ui::FlexDirection::Row,
+				.display = sitka::Display::Flex,
+				.flexDirection = sitka::FlexDirection::Row,
 				.gap = 12.0F,
-				.alignItems = ui::AlignItems::Center,
+				.alignItems = sitka::AlignItems::Center,
 				.flexShrink = 0.0F
 			},
 		});
-		header.addChild<ui::Button>({
+		header.addChild<sitka::Button>({
 			.id = "am_bake_next_variant",
 			.label = "Next variant",
-			.controlSize = ui::ControlSize::Sm,
+			.controlSize = sitka::ControlSize::Sm,
 			.onPress = [this] {
 				if (!baking && variantCount > 0) {
 					shownVariant = (shownVariant + 1) % variantCount;
@@ -104,22 +104,22 @@ namespace asset_manager {
 				}
 			},
 		});
-		status = header.addChild<ui::Text>({.id = "am_bake_status", .style = ui::styles::text::secondary});
+		status = header.addChild<sitka::Text>({.id = "am_bake_status", .style = sitka::styles::text::secondary});
 
-		addChild<ui::Text>({.layout = kKeepHeight, .style = ui::styles::label, .text = "MIPS, ONE TEXEL A PIXEL"});
+		addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::label, .text = "MIPS, ONE TEXEL A PIXEL"});
 		mips = addChild<TileImageStrip>({.id = "am_bake_mips", .layout = kHug});
-		addChild<ui::Text>(
-			{.layout = kKeepHeight, .style = ui::styles::label, .text = "HEIGHTS (ALPHA), BLACK LOW, WHITE HIGH, ONE TEXEL A PIXEL"}
+		addChild<sitka::Text>(
+			{.layout = kKeepHeight, .style = sitka::styles::label, .text = "HEIGHTS (ALPHA), BLACK LOW, WHITE HIGH, ONE TEXEL A PIXEL"}
 		);
 		heights = addChild<TileImageStrip>({.id = "am_bake_heights", .layout = kHug});
-		addChild<ui::Text>(
+		addChild<sitka::Text>(
 			{.layout = kKeepHeight,
-			 .style = ui::styles::label,
+			 .style = sitka::styles::label,
 			 .text = "WHAT THE GAME SHOWS  -  VARIANTS 0 TO 3 IN A 2X2, LOD BIAS +0.25, TRILINEAR"}
 		);
 		zoom = addChild<TileImageStrip>({.id = "am_bake_zoom", .layout = kHug});
-		addChild<ui::Text>({.layout = kKeepHeight, .style = ui::styles::label, .text = "METRICS"});
-		report = addChild<ui::Text>({.id = "am_bake_report", .layout = kHug, .style = ui::styles::text::mono});
+		addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::label, .text = "METRICS"});
+		report = addChild<sitka::Text>({.id = "am_bake_report", .layout = kHug, .style = sitka::styles::text::mono});
 
 		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
 		if (def == nullptr || def->role != assets::AssetRole::Ground) {

@@ -4,8 +4,8 @@
 // they are given, never skewed afterwards. A wall's are feathered (walls-with-height 7.9): each of the band's two edges
 // is a ramp of alpha baked into the mesh, since an instanced mesh is drawn with no coverage of its own.
 
-#include <graphics/Color.h>
-#include <vector/Types.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/vector/Types.h>
 
 #include <glm/vec2.hpp>
 
@@ -16,7 +16,7 @@
 namespace assets {
 
 	/// Appends a closed stroke of `width` centred on `ring` to `out`, bevelled at its joins.
-	void appendClosedStroke(std::span<const glm::vec2> ring, Foundation::Color color, float width, renderer::TessellatedMesh& out);
+	void appendClosedStroke(std::span<const glm::vec2> ring, cedar::Color color, float width, cedar::TessellatedMesh& out);
 
 	/// One line along a feathered band: how far it lies from the line the band is measured from, and how much of the
 	/// band covers a point on it, 0 to 1.
@@ -57,10 +57,10 @@ namespace assets {
 	/// meet. No triangle is turned over.
 	void appendFeatheredClosedStroke(
 		std::span<const glm::vec2> ring,
-		Foundation::Color		   color,
+		cedar::Color		   color,
 		float					   width,
 		float					   feather,
-		renderer::TessellatedMesh& out
+		cedar::TessellatedMesh& out
 	);
 
 	/// Appends the straight band `width` wide centred on the line from `start` to `end` with its two long edges
@@ -68,10 +68,10 @@ namespace assets {
 	void appendFeatheredLine(
 		glm::vec2				   start,
 		glm::vec2				   end,
-		Foundation::Color		   color,
+		cedar::Color		   color,
 		float					   width,
 		float					   feather,
-		renderer::TessellatedMesh& out
+		cedar::TessellatedMesh& out
 	);
 
 	/// Appends the band from `corner` along `along`, as wide as `across` is long (at right angles): cut hard on the
@@ -81,9 +81,9 @@ namespace assets {
 		glm::vec2				   corner,
 		glm::vec2				   along,
 		glm::vec2				   across,
-		Foundation::Color		   color,
+		cedar::Color		   color,
 		float					   feather,
-		renderer::TessellatedMesh& out
+		cedar::TessellatedMesh& out
 	);
 
 	/// Appends the filled rectangle from `corner` along `along` and `across` (at right angles) with all four edges
@@ -93,9 +93,9 @@ namespace assets {
 		glm::vec2				   corner,
 		glm::vec2				   along,
 		glm::vec2				   across,
-		Foundation::Color		   color,
+		cedar::Color		   color,
 		float					   feather,
-		renderer::TessellatedMesh& out
+		cedar::TessellatedMesh& out
 	);
 
 } // namespace assets

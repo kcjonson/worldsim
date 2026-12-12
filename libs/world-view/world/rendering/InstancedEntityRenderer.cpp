@@ -2,10 +2,10 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/placement/InstanceTransform.h>
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 #include <threading/TaskPool.h>
-#include <utils/Log.h>
-#include <vector/Types.h>
+#include <cedar/utils/Log.h>
+#include <cedar/vector/Types.h>
 
 #include <algorithm>
 #include <cmath>
@@ -15,9 +15,9 @@
 namespace worldview {
 
 	namespace {
-		size_t meshBytes(const renderer::TessellatedMesh& mesh, uint32_t capacity) {
-			return (mesh.vertices.size() * (sizeof(Foundation::Vec2) + sizeof(Foundation::Color))) + (mesh.indices.size() * sizeof(uint16_t)) +
-				   (static_cast<size_t>(capacity) * sizeof(Renderer::InstanceData));
+		size_t meshBytes(const cedar::TessellatedMesh& mesh, uint32_t capacity) {
+			return (mesh.vertices.size() * (sizeof(cedar::Vec2) + sizeof(cedar::Color))) + (mesh.indices.size() * sizeof(uint16_t)) +
+				   (static_cast<size_t>(capacity) * sizeof(cedar::InstanceData));
 		}
 
 		uint32_t useOf(std::vector<InstancedEntityRenderer::LevelStats::Use>& uses, float density) {
@@ -296,10 +296,10 @@ namespace worldview {
 
 	void InstancedEntityRenderer::upload(uint32_t index) {
 		MeshSlot&						 slot = meshSlots[index];
-		const renderer::TessellatedMesh& mesh = *slot.mesh();
+		const cedar::TessellatedMesh& mesh = *slot.mesh();
 		const uint32_t					 templateId = index / static_cast<uint32_t>(assets::kMaxDetailLevels);
 		const auto						 level = static_cast<uint8_t>(index % assets::kMaxDetailLevels);
-		slot.handle = Renderer::Primitives::uploadInstancedMesh(mesh, kInitialInstanceCapacity);
+		slot.handle = cedar::Primitives::uploadInstancedMesh(mesh, kInitialInstanceCapacity);
 		if (!slot.handle.isValid()) {
 			LOG_ERROR(Engine, "Template %u failed to upload at detail level %u", templateId, static_cast<unsigned>(level));
 			release(index, SlotState::Failed);
@@ -388,7 +388,7 @@ namespace worldview {
 
 	void InstancedEntityRenderer::uploadView(uint32_t slot) {
 		ViewSlot& view = viewSlots[slot];
-		view.handle = Renderer::Primitives::uploadInstancedMesh(view.mesh, kInitialViewInstanceCapacity);
+		view.handle = cedar::Primitives::uploadInstancedMesh(view.mesh, kInitialViewInstanceCapacity);
 		if (!view.handle.isValid()) {
 			const ViewRecord& record = itemViews.view(slot);
 			LOG_ERROR(Engine, "The view of template %u at %u quanta, detail level %u, failed to upload", record.templateId, record.turnQuanta, static_cast<unsigned>(record.level));
@@ -407,7 +407,7 @@ namespace worldview {
 		record.replacement = ViewState::Absent;
 		// The room the old view grew to, so a view drawn many times a frame isn't uploaded twice.
 		const uint32_t				  capacity = std::max(view.capacity, kInitialViewInstanceCapacity);
-		Renderer::InstancedMeshHandle handle = Renderer::Primitives::uploadInstancedMesh(view.replacementMesh, capacity);
+		cedar::InstancedMeshHandle handle = cedar::Primitives::uploadInstancedMesh(view.replacementMesh, capacity);
 		if (!handle.isValid()) {
 			LOG_ERROR(
 				Engine, "The rebuilt view of template %u at %u quanta, detail level %u, failed to upload", record.templateId, record.turnQuanta,
@@ -475,7 +475,7 @@ namespace worldview {
 		return slot;
 	}
 
-	const renderer::TessellatedMesh* InstancedEntityRenderer::ghostView(uint32_t templateId, uint32_t turnQuanta, float screenPixelsPerMeter) {
+	const cedar::TessellatedMesh* InstancedEntityRenderer::ghostView(uint32_t templateId, uint32_t turnQuanta, float screenPixelsPerMeter) {
 		followSources();
 		const TemplateLevels& levels = levelsOf(templateId);
 		const uint8_t		  wanted = assets::detailLevelFor(levels.densities, screenPixelsPerMeter);
@@ -565,7 +565,7 @@ namespace worldview {
 
 	void InstancedEntityRenderer::emitAnimated(
 		const assets::PlacedEntity&		 entity,
-		const renderer::TessellatedMesh* mesh,
+		const cedar::TessellatedMesh* mesh,
 		float camX, float camY, float scale, float halfViewW, float halfViewH,
 		uint32_t& animVertexBase
 	) {
@@ -573,7 +573,7 @@ namespace worldview {
 		const bool	hasMeshColors = mesh->hasColors();
 
 		// Copy the template verts, then deform each part's range by its transform.
-		thread_local std::vector<Foundation::Vec2> animVerts;
+		thread_local std::vector<cedar::Vec2> animVerts;
 		animVerts.assign(mesh->vertices.begin(), mesh->vertices.end());
 		for (size_t k = 0; k < mesh->parts.size() && k < xforms.size(); ++k) {
 			const auto&	   part = mesh->parts[k];
@@ -627,34 +627,34 @@ namespace worldview {
 
 	void InstancedEntityRenderer::drawOutlinePieces(size_t first, size_t count, const assets::RenderContext& ctx) {
 		const SelectionOutline& outline = selectionOutline;
-		const Foundation::Color color{outline.rgba.r, outline.rgba.g, outline.rgba.b, outline.rgba.a};
-		const auto				toScreen = [&](Foundation::Vec2 point) {
+		const cedar::Color color{outline.rgba.r, outline.rgba.g, outline.rgba.b, outline.rgba.a};
+		const auto				toScreen = [&](cedar::Vec2 point) {
 			 return ctx.camera.worldToScreen(point.x, point.y, ctx.viewportWidth, ctx.viewportHeight, ctx.pixelsPerMeter);
 		};
 		for (size_t index = first; index < first + count; ++index) {
 			const SelectionOutline::Piece& piece = outline.pieces[index];
-			for (const std::vector<Foundation::Vec2>& line : piece.lines) {
+			for (const std::vector<cedar::Vec2>& line : piece.lines) {
 				const size_t points = line.size();
 				if (points < 2) {
 					continue;
 				}
 				const size_t segments = piece.closed ? points : points - 1;
 				for (size_t i = 0; i < segments; ++i) {
-					const Foundation::Vec2 from = toScreen(line[i]);
-					const Foundation::Vec2 to = toScreen(line[(i + 1) % points]);
-					Renderer::Primitives::drawLine(Renderer::Primitives::LineArgs{
+					const cedar::Vec2 from = toScreen(line[i]);
+					const cedar::Vec2 to = toScreen(line[(i + 1) % points]);
+					cedar::Primitives::drawLine(cedar::Primitives::LineArgs{
 						.start = from, .end = to, .style = {.color = color, .width = outline.widthPx}, .id = "sel-outline", .key = 0
 					});
 				}
 				// Filled dot per vertex for round joins (drawLine has butt caps); an open line's last end too.
 				for (size_t i = 0; i < points; ++i) {
-					Renderer::Primitives::drawCircle(Renderer::Primitives::CircleArgs{
+					cedar::Primitives::drawCircle(cedar::Primitives::CircleArgs{
 						.center = toScreen(line[i]), .radius = outline.widthPx * 0.5F, .style = {.fill = color}, .id = "sel-join", .key = 0
 					});
 				}
 			}
 		}
-		Renderer::Primitives::flush(); // draw at this sorted position
+		cedar::Primitives::flush(); // draw at this sorted position
 	}
 
 	void InstancedEntityRenderer::emitSorted(
@@ -672,7 +672,7 @@ namespace worldview {
 		const float			   scale = ctx.pixelsPerMeter * zoom;
 		const float			   halfViewW = static_cast<float>(ctx.viewportWidth) * 0.5F;
 		const float			   halfViewH = static_cast<float>(ctx.viewportHeight) * 0.5F;
-		const Renderer::Primitives::WorldCamera camera{.position = {camX, camY}, .zoom = zoom, .pixelsPerMeter = ctx.pixelsPerMeter};
+		const cedar::Primitives::WorldCamera camera{.position = {camX, camY}, .zoom = zoom, .pixelsPerMeter = ctx.pixelsPerMeter};
 
 		++frameIndex;
 		animVertices.clear();
@@ -697,7 +697,7 @@ namespace worldview {
 		// has handed out, and every slot the walk can draw is below this bound.
 		const uint32_t		   slotBound = (assets::AssetRegistry::Get().templateCount() + 1) * static_cast<uint32_t>(assets::kMaxDetailLevels);
 		LevelStats			   levelStats{.screenPixelsPerMeter = scale};
-		const Foundation::Vec2 screenOffset{halfViewW - (camX * scale), halfViewH - (camY * scale)};
+		const cedar::Vec2 screenOffset{halfViewW - (camX * scale), halfViewH - (camY * scale)};
 		// Each parts item's layout in the stream numbers its strips' planner mesh ids on from the template slots at
 		// its first strip, so the bound grows only with the strips in view (rotatable-placed-items 9.2).
 		planner.beginFrame(ctx.viewportWidth, ctx.viewportHeight, slotBound + stripUprights);
@@ -712,9 +712,9 @@ namespace worldview {
 			for (const SelectionOutline::Piece& piece : selectionOutline.pieces) {
 				ScreenBox box{.min = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max()},
 							  .max = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()}};
-				for (const std::vector<Foundation::Vec2>& line : piece.lines) {
-					for (const Foundation::Vec2& point : line) {
-						const Foundation::Vec2 pixel = (point * scale) + screenOffset;
+				for (const std::vector<cedar::Vec2>& line : piece.lines) {
+					for (const cedar::Vec2& point : line) {
+						const cedar::Vec2 pixel = (point * scale) + screenOffset;
 						box.min = {std::min(box.min.x, pixel.x - pad), std::min(box.min.y, pixel.y - pad)};
 						box.max = {std::max(box.max.x, pixel.x + pad), std::max(box.max.y, pixel.y + pad)};
 					}
@@ -734,7 +734,7 @@ namespace worldview {
 				while (capacity < count) {
 					capacity *= 2;
 				}
-				view.handle = Renderer::Primitives::uploadInstancedMesh(view.mesh, capacity);
+				view.handle = cedar::Primitives::uploadInstancedMesh(view.mesh, capacity);
 				view.capacity = capacity;
 				if (!view.handle.isValid()) {
 					LOG_ERROR(Engine, "Item view %u failed to grow to %u instances; it is dropped", run.view, capacity);
@@ -748,7 +748,7 @@ namespace worldview {
 			const assets::ViewStrip& first = view.strips[run.strip];
 			const assets::ViewStrip& last = view.strips[run.strip + strips - 1];
 			const uint32_t			 indices = last.firstIndex + last.indexCount - first.firstIndex;
-			Renderer::Primitives::drawInstanced(view.handle, run.instances.data(), count, camera, {.first = first.firstIndex, .count = indices});
+			cedar::Primitives::drawInstanced(view.handle, run.instances.data(), count, camera, {.first = first.firstIndex, .count = indices});
 			stats.uprightDrawCalls++;
 			stats.itemDrawCalls++;
 			stats.uprightTriangles += count * (indices / 3);
@@ -784,7 +784,7 @@ namespace worldview {
 					while (capacity < count) {
 						capacity *= 2;
 					}
-					slot.handle = Renderer::Primitives::uploadInstancedMesh(*slot.mesh(), capacity);
+					slot.handle = cedar::Primitives::uploadInstancedMesh(*slot.mesh(), capacity);
 					slot.capacity = capacity;
 					if (!slot.handle.isValid()) {
 						// Its template settles on another ready level from the next frame.
@@ -793,7 +793,7 @@ namespace worldview {
 					}
 				}
 				if (slot.state == SlotState::Ready) {
-					Renderer::Primitives::drawInstanced(slot.handle, run.instances.data(), count, camera);
+					cedar::Primitives::drawInstanced(slot.handle, run.instances.data(), count, camera);
 					stats.uprightDrawCalls++;
 					stats.uprightTriangles += count * slot.triangles;
 				}
@@ -809,14 +809,14 @@ namespace worldview {
 			// The batch renderer draws each submitted triangle as two (a quad with a repeated
 			// corner) and counts it so; match that or this undercounts against the total.
 			stats.uprightTriangles += static_cast<uint32_t>(animIndices.size() / 3) * 2;
-			Renderer::Primitives::drawTriangles(Renderer::Primitives::TrianglesArgs{
+			cedar::Primitives::drawTriangles(cedar::Primitives::TrianglesArgs{
 				.vertices = animVertices.data(),
 				.indices = animIndices.data(),
 				.vertexCount = animVertices.size(),
 				.indexCount = animIndices.size(),
 				.colors = animColors.data()
 			});
-			Renderer::Primitives::flush(); // draw now, at this sorted position
+			cedar::Primitives::flush(); // draw now, at this sorted position
 			animVertices.clear();
 			animColors.clear();
 			animIndices.clear();
@@ -876,9 +876,9 @@ namespace worldview {
 				}
 				// The drawn view's own box: after a view config change the old view draws until its replacement is up.
 				const assets::ViewStrip& box = viewSlots[settled->view].strips[upright.strip];
-				const Foundation::Vec2	 position{upright.position.x, upright.position.y};
-				const Foundation::Vec2	 pixelMin = ((position + Foundation::Vec2{box.minX, box.minY}) * scale) + screenOffset;
-				const Foundation::Vec2	 pixelMax = ((position + Foundation::Vec2{box.maxX, box.maxY}) * scale) + screenOffset;
+				const cedar::Vec2	 position{upright.position.x, upright.position.y};
+				const cedar::Vec2	 pixelMin = ((position + cedar::Vec2{box.minX, box.minY}) * scale) + screenOffset;
+				const cedar::Vec2	 pixelMax = ((position + cedar::Vec2{box.maxX, box.maxY}) * scale) + screenOffset;
 				const bool				 small = std::max(pixelMax.x - pixelMin.x, pixelMax.y - pixelMin.y) <= kUnorderedFootprintPixels;
 				injectOutline(
 					item.anchorY, ScreenBox{.min = pixelMin, .max = pixelMax},
@@ -904,7 +904,7 @@ namespace worldview {
 			const uint32_t		   templateId = upright.templateId;
 			TemplateLevels&		   levels =
 				  templateId < templateLevels.size() && templateLevels[templateId].resolved ? templateLevels[templateId] : levelsOf(templateId);
-			const renderer::TessellatedMesh* templateMesh = levels.mesh;
+			const cedar::TessellatedMesh* templateMesh = levels.mesh;
 			if (templateMesh == nullptr) {
 				continue;
 			}
@@ -934,21 +934,21 @@ namespace worldview {
 
 			// The shader places a vertex at position + rotate(vertex * scale), and the camera
 			// maps world to screen by scale and offset alone.
-			const Foundation::Vec2 position{upright.position.x, upright.position.y};
-			Foundation::Vec2	   worldMin;
-			Foundation::Vec2	   worldMax;
+			const cedar::Vec2 position{upright.position.x, upright.position.y};
+			cedar::Vec2	   worldMin;
+			cedar::Vec2	   worldMax;
 			if (upright.rotation == 0.0F) {
-				const Foundation::Vec2 a = levels.boundsMin * upright.scale;
-				const Foundation::Vec2 b = levels.boundsMax * upright.scale;
-				worldMin = position + Foundation::Vec2{std::min(a.x, b.x), std::min(a.y, b.y)};
-				worldMax = position + Foundation::Vec2{std::max(a.x, b.x), std::max(a.y, b.y)};
+				const cedar::Vec2 a = levels.boundsMin * upright.scale;
+				const cedar::Vec2 b = levels.boundsMax * upright.scale;
+				worldMin = position + cedar::Vec2{std::min(a.x, b.x), std::min(a.y, b.y)};
+				worldMax = position + cedar::Vec2{std::max(a.x, b.x), std::max(a.y, b.y)};
 			} else {
 				const float r = levels.radius * std::abs(upright.scale);
-				worldMin = position - Foundation::Vec2{r, r};
-				worldMax = position + Foundation::Vec2{r, r};
+				worldMin = position - cedar::Vec2{r, r};
+				worldMax = position + cedar::Vec2{r, r};
 			}
-			const Foundation::Vec2 pixelMin = (worldMin * scale) + screenOffset;
-			const Foundation::Vec2 pixelMax = (worldMax * scale) + screenOffset;
+			const cedar::Vec2 pixelMin = (worldMin * scale) + screenOffset;
+			const cedar::Vec2 pixelMax = (worldMax * scale) + screenOffset;
 			const bool			   small = std::max(pixelMax.x - pixelMin.x, pixelMax.y - pixelMin.y) <= kUnorderedFootprintPixels;
 			injectOutline(item.anchorY, ScreenBox{.min = pixelMin, .max = pixelMax}, false);
 

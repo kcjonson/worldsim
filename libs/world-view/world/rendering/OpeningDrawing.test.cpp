@@ -28,7 +28,7 @@ namespace {
 		float maxY = std::numeric_limits<float>::lowest();
 		int	  vertices = 0;
 
-		void take(Foundation::Vec2 vertex) {
+		void take(cedar::Vec2 vertex) {
 			minX = std::min(minX, vertex.x);
 			minY = std::min(minY, vertex.y);
 			maxX = std::max(maxX, vertex.x);
@@ -37,17 +37,17 @@ namespace {
 		}
 	};
 
-	bool sameTint(const Foundation::Color& first, const Foundation::Color& second) {
+	bool sameTint(const cedar::Color& first, const cedar::Color& second) {
 		return std::abs(first.r - second.r) < kTolerance && std::abs(first.g - second.g) < kTolerance &&
 			   std::abs(first.b - second.b) < kTolerance;
 	}
 
-	bool sameColor(const Foundation::Color& first, const Foundation::Color& second) {
+	bool sameColor(const cedar::Color& first, const cedar::Color& second) {
 		return sameTint(first, second) && std::abs(first.a - second.a) < kTolerance;
 	}
 
 	// The vertices drawn in exactly this colour: the leaf or frame, the one part cut hard.
-	Bounds boundsOf(const renderer::TessellatedMesh& mesh, const Foundation::Color& color) {
+	Bounds boundsOf(const cedar::TessellatedMesh& mesh, const cedar::Color& color) {
 		Bounds bounds;
 		for (std::size_t index = 0; index < mesh.vertices.size(); ++index) {
 			if (sameColor(mesh.colors[index], color)) {
@@ -66,7 +66,7 @@ namespace {
 	// Every part drawn in this colour, a part being the triangles that share vertices, west to east. A side whose
 	// outermost vertices are all clear is a ramp centred on the part's edge, which is half a pixel in from them; a side
 	// that ends at the part's own alpha is cut square on the edge.
-	std::vector<Part> partsOf(const renderer::TessellatedMesh& mesh, const Foundation::Color& color, float pixelsPerMeter = 24.0F) {
+	std::vector<Part> partsOf(const cedar::TessellatedMesh& mesh, const cedar::Color& color, float pixelsPerMeter = 24.0F) {
 		std::vector<std::size_t> group(mesh.vertices.size());
 		std::iota(group.begin(), group.end(), std::size_t{0});
 		const auto groupOf = [&group](std::size_t vertex) {
@@ -108,7 +108,7 @@ namespace {
 				if (groupOf(index) != root) {
 					continue;
 				}
-				const Foundation::Vec2 vertex = mesh.vertices[index];
+				const cedar::Vec2 vertex = mesh.vertices[index];
 				const bool			   clear = mesh.colors[index].a < kTolerance;
 				clearWest = clearWest && (clear || vertex.x > outer.minX + kTolerance);
 				clearEast = clearEast && (clear || vertex.x < outer.maxX - kTolerance);
@@ -144,17 +144,17 @@ namespace {
 		return style;
 	}
 
-	const Foundation::Color kMaterial{0.8F, 0.4F, 0.2F, 1.0F};
+	const cedar::Color kMaterial{0.8F, 0.4F, 0.2F, 1.0F};
 
 	struct PlanRequest {
 		OpeningKind					  kind = OpeningKind::Door;
-		std::vector<Foundation::Vec2> footprint;
+		std::vector<cedar::Vec2> footprint;
 		float						  outlineWidthPixels = 2.0F;
 		float						  pixelsPerMeter = 24.0F;
 		float						  alpha = 1.0F;
 	};
 
-	void appendPlan(const PlanRequest& request, renderer::TessellatedMesh& mesh) {
+	void appendPlan(const PlanRequest& request, cedar::TessellatedMesh& mesh) {
 		worldview::appendOpeningPlan(
 			{
 				.footprint = request.footprint,
@@ -168,13 +168,13 @@ namespace {
 	}
 
 	// An opening along the x axis from the origin, the wall's thickness down y.
-	std::vector<Foundation::Vec2> alongX(float widthMeters) {
+	std::vector<cedar::Vec2> alongX(float widthMeters) {
 		return {{0.0F, 0.0F}, {widthMeters, 0.0F}, {widthMeters, kThicknessMeters}, {0.0F, kThicknessMeters}};
 	}
 
-	renderer::TessellatedMesh
+	cedar::TessellatedMesh
 	planOf(OpeningKind kind, float widthMeters, float outlineWidthPixels, float pixelsPerMeter, float alpha = 1.0F) {
-		renderer::TessellatedMesh mesh;
+		cedar::TessellatedMesh mesh;
 		appendPlan(
 			{.kind = kind,
 			 .footprint = alongX(widthMeters),
@@ -188,17 +188,17 @@ namespace {
 
 	TEST(OpeningDrawing, DoorAndWindowShapes) {
 		const assets::OpeningStyle style = testStyle();
-		const Foundation::Color	   fill{kMaterial.r, kMaterial.g, kMaterial.b, style.fillAlpha};
-		const Foundation::Color	   jamb{kMaterial.r * 0.25F, kMaterial.g * 0.25F, kMaterial.b * 0.25F, style.jambAlpha};
-		const Foundation::Color	   glass{0.1F, 0.2F, 0.3F, 0.7F};
-		const Foundation::Color	   mullion{kMaterial.r, kMaterial.g, kMaterial.b, style.mullionAlpha};
-		const Foundation::Color	   outline{kMaterial.r * 0.5F, kMaterial.g * 0.5F, kMaterial.b * 0.5F, style.outlineAlpha};
+		const cedar::Color	   fill{kMaterial.r, kMaterial.g, kMaterial.b, style.fillAlpha};
+		const cedar::Color	   jamb{kMaterial.r * 0.25F, kMaterial.g * 0.25F, kMaterial.b * 0.25F, style.jambAlpha};
+		const cedar::Color	   glass{0.1F, 0.2F, 0.3F, 0.7F};
+		const cedar::Color	   mullion{kMaterial.r, kMaterial.g, kMaterial.b, style.mullionAlpha};
+		const cedar::Color	   outline{kMaterial.r * 0.5F, kMaterial.g * 0.5F, kMaterial.b * 0.5F, style.outlineAlpha};
 		constexpr float			   kPixel = 1.0F / 24.0F;
 
 		// A 0.9 m door: the leaf over the whole footprint, one outline round it centred on its edge (two pixels wide,
 		// so a pixel either side), a jamb at each end over the whole thickness, and the seam across the middle, in the
 		// jamb's colour.
-		const renderer::TessellatedMesh door = planOf(OpeningKind::Door, 0.9F, 2.0F, 24.0F);
+		const cedar::TessellatedMesh door = planOf(OpeningKind::Door, 0.9F, 2.0F, 24.0F);
 		ASSERT_EQ(door.colors.size(), door.vertices.size());
 		const Bounds leaf = boundsOf(door, fill);
 		EXPECT_EQ(leaf.vertices, 4);
@@ -239,7 +239,7 @@ namespace {
 
 		// A 0.6 m window: the frame over the whole footprint, the glass in from the jambs and by glassInset across the
 		// thickness, one mullion.
-		const renderer::TessellatedMesh window = planOf(OpeningKind::Window, 0.6F, 2.0F, 24.0F);
+		const cedar::TessellatedMesh window = planOf(OpeningKind::Window, 0.6F, 2.0F, 24.0F);
 		const Bounds					frame = boundsOf(window, fill);
 		EXPECT_NEAR(frame.minX, 0.0F, kTolerance);
 		EXPECT_NEAR(frame.maxX, 0.6F, kTolerance);
@@ -271,8 +271,8 @@ namespace {
 
 		// The look's alpha scales every part: at 0.5 each vertex is where it was at half its alpha.
 		for (const OpeningKind kind : {OpeningKind::Door, OpeningKind::Window}) {
-			const renderer::TessellatedMesh whole = planOf(kind, 0.9F, 2.0F, 24.0F);
-			const renderer::TessellatedMesh faint = planOf(kind, 0.9F, 2.0F, 24.0F, 0.5F);
+			const cedar::TessellatedMesh whole = planOf(kind, 0.9F, 2.0F, 24.0F);
+			const cedar::TessellatedMesh faint = planOf(kind, 0.9F, 2.0F, 24.0F, 0.5F);
 			ASSERT_EQ(faint.vertices.size(), whole.vertices.size());
 			for (std::size_t index = 0; index < whole.vertices.size(); ++index) {
 				EXPECT_EQ(faint.vertices[index], whole.vertices[index]);
@@ -282,7 +282,7 @@ namespace {
 
 		// Whole triangles, each index naming a vertex of the mesh; a second drawing appended to the same mesh indexes
 		// only its own vertices.
-		renderer::TessellatedMesh both;
+		cedar::TessellatedMesh both;
 		appendPlan({.kind = OpeningKind::Door, .footprint = alongX(0.9F)}, both);
 		const std::size_t firstVertices = both.vertices.size();
 		const std::size_t firstIndices = both.indices.size();
@@ -300,7 +300,7 @@ namespace {
 
 		// Turned 90 degrees and starting at a corner of a short side: the jambs and the seam land at the same places
 		// along the opening, now down y.
-		renderer::TessellatedMesh turned;
+		cedar::TessellatedMesh turned;
 		appendPlan(
 			{.kind = OpeningKind::Door,
 			 .footprint = {{0.0F, 0.0F}, {kThicknessMeters, 0.0F}, {kThicknessMeters, 0.9F}, {0.0F, 0.9F}}},
@@ -321,8 +321,8 @@ namespace {
 
 	TEST(OpeningDrawing, LineWidthsFollowTheDensity) {
 		const assets::OpeningStyle style = testStyle();
-		const Foundation::Color	   jamb{kMaterial.r * 0.25F, kMaterial.g * 0.25F, kMaterial.b * 0.25F, style.jambAlpha};
-		const Foundation::Color	   mullion{kMaterial.r, kMaterial.g, kMaterial.b, style.mullionAlpha};
+		const cedar::Color	   jamb{kMaterial.r * 0.25F, kMaterial.g * 0.25F, kMaterial.b * 0.25F, style.jambAlpha};
+		const cedar::Color	   mullion{kMaterial.r, kMaterial.g, kMaterial.b, style.mullionAlpha};
 
 		const auto seamWidth = [&](float outlineWidthPixels, float pixelsPerMeter) {
 			const std::vector<Part> parts =
@@ -338,7 +338,7 @@ namespace {
 		// line thinner than a pixel peaks at its width in pixels of its alpha, its ramps the same pixel wide.
 		const auto edgeWidth = [&](float outlineWidthPixels, float pixelsPerMeter) {
 			const float				peak = std::min(1.0F, outlineWidthPixels);
-			const Foundation::Color outline{kMaterial.r * 0.5F, kMaterial.g * 0.5F, kMaterial.b * 0.5F, style.outlineAlpha * peak};
+			const cedar::Color outline{kMaterial.r * 0.5F, kMaterial.g * 0.5F, kMaterial.b * 0.5F, style.outlineAlpha * peak};
 			const std::vector<Part> parts =
 				partsOf(planOf(OpeningKind::Door, 0.9F, outlineWidthPixels, pixelsPerMeter), outline, pixelsPerMeter);
 			return parts.size() == 1 ? parts[0].edges.maxY - parts[0].edges.minY - kThicknessMeters : -1.0F;

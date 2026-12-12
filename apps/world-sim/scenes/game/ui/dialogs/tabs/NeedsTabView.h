@@ -7,9 +7,9 @@
 
 #include "scenes/game/ui/models/ThoughtLogModel.h"
 
-#include <ui/Component.h>
-#include <ui/components/ProgressBar.h>
-#include <ui/shapes/Text.h>
+#include <sitka/Component.h>
+#include <sitka/components/ProgressBar.h>
+#include <sitka/shapes/Text.h>
 
 #include <optional>
 #include <string>
@@ -39,7 +39,7 @@ namespace world_sim {
 		MoodBreakdown moodBreakdown;
 	};
 
-	class NeedsTabView : public ui::Component {
+	class NeedsTabView : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -59,17 +59,17 @@ namespace world_sim {
 		void showNeedGroups(const std::vector<NeedRow>& needs);
 		void showBreakdown(const MoodBreakdown& breakdown);
 
-		ui::Ref<ui::ProgressBar>			  moodMeter;
-		ui::Ref<ui::Component>				  needColumn;
-		ui::Ref<ui::Component>				  needList;
+		sitka::Ref<sitka::ProgressBar>			  moodMeter;
+		sitka::Ref<sitka::Component>				  needColumn;
+		sitka::Ref<sitka::Component>				  needList;
 		std::optional<NeedGroups>			  shownGroups;
-		std::vector<ui::Ref<ui::ProgressBar>> needMeters;
-		ui::Ref<ui::Component>				  needRows;
-		ui::Ref<ui::Text>					  needsFloor;
-		ui::Ref<ui::Component>				  thoughtRows;
-		ui::Ref<ui::Text>					  noThoughts;
-		ui::Ref<ui::Text>					  moodTarget;
-		ui::Ref<ui::Text>					  clampedNote;
+		std::vector<sitka::Ref<sitka::ProgressBar>> needMeters;
+		sitka::Ref<sitka::Component>				  needRows;
+		sitka::Ref<sitka::Text>					  needsFloor;
+		sitka::Ref<sitka::Component>				  thoughtRows;
+		sitka::Ref<sitka::Text>					  noThoughts;
+		sitka::Ref<sitka::Text>					  moodTarget;
+		sitka::Ref<sitka::Text>					  clampedNote;
 		MoodBreakdown						  shownBreakdown;
 		bool								  breakdownShown = false;
 	};

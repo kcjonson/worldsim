@@ -2,7 +2,7 @@
 
 #include "Int128.h"
 
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 
 #include <cmath>
 #include <cstdint>
@@ -49,14 +49,14 @@ namespace geometry {
 		return Int128::product(a.x, b.y) - Int128::product(a.y, b.x);
 	}
 
-	inline Vec2i64 quantize(const Foundation::Vec2& meters) {
+	inline Vec2i64 quantize(const cedar::Vec2& meters) {
 		return {
 			std::llround(static_cast<double>(meters.x) * static_cast<double>(kMillimetersPerMeter)),
 			std::llround(static_cast<double>(meters.y) * static_cast<double>(kMillimetersPerMeter)),
 		};
 	}
 
-	inline Foundation::Vec2 dequantize(const Vec2i64& mm) {
+	inline cedar::Vec2 dequantize(const Vec2i64& mm) {
 		return {
 			static_cast<float>(static_cast<double>(mm.x) / static_cast<double>(kMillimetersPerMeter)),
 			static_cast<float>(static_cast<double>(mm.y) / static_cast<double>(kMillimetersPerMeter)),

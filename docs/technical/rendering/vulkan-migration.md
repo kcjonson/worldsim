@@ -78,7 +78,7 @@ layer, and that's the shape Vulkan wants; it translates to Rust as plain algorit
 
 ### The partial seam
 
-`Renderer::Primitives` over `BatchRenderer` is the closest thing to a backend boundary, and it
+`cedar::Primitives` over `BatchRenderer` is the closest thing to a backend boundary, and it
 leaks: `GLuint` in public headers (`BatchRenderer.h:120,126,183,223`) and `getShaderProgram()`
 hands the raw uber-shader program to engine code, which then sets uniforms on it directly.
 

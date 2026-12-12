@@ -1,9 +1,9 @@
 #include "ChunkRenderer.h"
 
 #include <debug/Tunables.h>
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 #include <random/HashNoise.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <GL/glew.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -175,8 +175,8 @@ namespace worldview {
 			ShaderTunable{"terrain/color/foam", "u_foam", {0.92F, 0.95F, 0.95F}, 3},
 		};
 
-		Renderer::GLTexture makeTexture(int width, int height, GLenum internalFormat, GLenum format, GLenum type, const void* data, GLint filter) {
-			Renderer::GLTexture texture(width, height, internalFormat, format, type, data);
+		cedar::GLTexture makeTexture(int width, int height, GLenum internalFormat, GLenum format, GLenum type, const void* data, GLint filter) {
+			cedar::GLTexture texture(width, height, internalFormat, format, type, data);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
 			return texture;
@@ -247,7 +247,7 @@ namespace worldview {
 		loc.landWarpFineOctaves = glGetUniformLocation(program, "u_landWarpFineOctaves");
 		loc.landPair = glGetUniformLocation(program, "u_landPair");
 
-		Foundation::Tunables& tunables = Foundation::Tunables::instance();
+		cedar::Tunables& tunables = cedar::Tunables::instance();
 		world::SurfaceFieldTunables::get();
 		auto addLook = [&tunables](const std::string& name, const float& value) {
 			return tunables.add(name, std::span<const float>(&value, 1));
@@ -271,14 +271,14 @@ namespace worldview {
 
 		// Unit quad as triangle strip: (0,0) (1,0) (0,1) (1,1)
 		constexpr float kQuad[] = {0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 1.0F, 1.0F, 1.0F};
-		quadVAO = Renderer::GLVertexArray::create();
-		quadVBO = Renderer::GLBuffer::create(GL_ARRAY_BUFFER);
+		quadVAO = cedar::GLVertexArray::create();
+		quadVBO = cedar::GLBuffer::create(GL_ARRAY_BUFFER);
 		quadVAO.bind();
 		quadVBO.bind();
 		glBufferData(GL_ARRAY_BUFFER, sizeof(kQuad), kQuad, GL_STATIC_DRAW);
 		glEnableVertexAttribArray(0);
 		glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
-		Renderer::GLVertexArray::unbind();
+		cedar::GLVertexArray::unbind();
 
 		GLint previousAlignment = 4;
 		glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment);
@@ -432,7 +432,7 @@ namespace worldview {
 		if (!entry.hasWater) {
 			return;
 		}
-		auto pick = [](const Renderer::GLTexture& texture, const Renderer::GLTexture& fallback) {
+		auto pick = [](const cedar::GLTexture& texture, const cedar::GLTexture& fallback) {
 			return texture.isValid() ? texture.handle() : fallback.handle();
 		};
 		bindUnit(kUnitSdfTileMap, pick(entry.sdfTileMap, defaultTileMap));
@@ -576,7 +576,7 @@ namespace worldview {
 		staleBytesThisFrame = 0;
 		frameCounter++;
 
-		Foundation::Rect visibleRect = camera.getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeterValue);
+		cedar::Rect visibleRect = camera.getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeterValue);
 		auto [minCorner, maxCorner] = camera.getVisibleCorners(viewportWidth, viewportHeight, pixelsPerMeterValue);
 		std::vector<const world::Chunk*> visibleChunks = chunkManager.getVisibleChunks(minCorner, maxCorner);
 		if (visibleChunks.empty()) {
@@ -595,7 +595,7 @@ namespace worldview {
 		}
 
 		// Flush any pending batched geometry so draw order stays correct
-		Renderer::Primitives::flush();
+		cedar::Primitives::flush();
 
 		// Tiles are opaque and fill their quad. Blend is set per draw, not fixed state, so a flush that
 		// submitted nothing leaves it as the last GL left it; depth test and culling are the renderer's
@@ -621,7 +621,7 @@ namespace worldview {
 		// display has more of than the logical viewport the camera works in.
 		int framebufferWidth = 0;
 		int framebufferHeight = 0;
-		Renderer::Primitives::getViewport(framebufferWidth, framebufferHeight);
+		cedar::Primitives::getViewport(framebufferWidth, framebufferHeight);
 		const float pixelScale =
 			viewportWidth > 0 && framebufferWidth > 0 ? std::clamp(static_cast<float>(framebufferWidth) / static_cast<float>(viewportWidth), 1.0F, 4.0F) : 1.0F;
 		applyGroundUniforms(visibleChunks.front()->worldSeed(), pixelScale / metersPerPixel);
@@ -689,7 +689,7 @@ namespace worldview {
 		}
 		glDisable(GL_SCISSOR_TEST);
 
-		Renderer::GLVertexArray::unbind();
+		cedar::GLVertexArray::unbind();
 		glActiveTexture(GL_TEXTURE0);
 
 		evictStaleTextures();

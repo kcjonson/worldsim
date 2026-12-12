@@ -11,7 +11,7 @@
 // counts this work. Off until the dev server's gpuhold control turns it on, so a build without the
 // server never runs it; GL objects are made on first use.
 
-#include <metrics/GPUTimer.h>
+#include <cedar/metrics/GPUTimer.h>
 
 #include <chrono>
 #include <map>
@@ -62,7 +62,7 @@ namespace world_sim {
 		float												 lastSceneGpuMs = 0.0F;
 
 		std::unique_ptr<Gl> gl;
-		Renderer::GPUTimer	timer;
+		cedar::GPUTimer	timer;
 	};
 
 } // namespace world_sim

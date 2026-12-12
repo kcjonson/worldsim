@@ -715,7 +715,7 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	executor.storeChunkResult(std::move(chunk));
 	EXPECT_EQ(executor.staticRemovals(coord), nullptr) << "a chunk as stored is level with its bake";
 
-	renderer::TessellatedMesh triangle;
+	cedar::TessellatedMesh triangle;
 	triangle.vertices = {{0.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 1.0F}};
 	triangle.indices = {0, 1, 2};
 	const TemplateLookup lookup = [&](const PlacedEntity&) { return &triangle; };
