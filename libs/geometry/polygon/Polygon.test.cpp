@@ -195,6 +195,32 @@ TEST(MinEdgeClearance, BoundaryAtThreshold) {
 	EXPECT_FALSE(minEdgeClearance(squareCcw(), 1001).pass);
 }
 
+TEST(VertexTouchesRing, WithinTheToleranceOfTheOutline) {
+	const Ring ring = squareCcw();
+	EXPECT_TRUE(vertexTouchesRing({500, 0}, ring, 2));
+	EXPECT_TRUE(vertexTouchesRing({500, -2}, ring, 2));
+	EXPECT_TRUE(vertexTouchesRing({500, 2}, ring, 2)) << "from inside the ring too";
+	EXPECT_FALSE(vertexTouchesRing({500, -3}, ring, 2));
+	EXPECT_FALSE(vertexTouchesRing({500, 500}, ring, 2)) << "inside the ring is not on its outline";
+	// Past a corner the distance is to the corner.
+	EXPECT_TRUE(vertexTouchesRing({1001, 1001}, ring, 2));
+	EXPECT_FALSE(vertexTouchesRing({1002, 1002}, ring, 2));
+}
+
+TEST(RingsTouch, AtTheToleranceAndTheShortestStretch) {
+	const Ring first{{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}};
+	const auto beside = [](std::int64_t gap, std::int64_t top) {
+		return Ring{{4000 + gap, top}, {8000, top}, {8000, 8000}, {4000 + gap, 8000}};
+	};
+	// Edges 2 mm apart are the zero gap of a snapped diagonal; 3 mm is a gap.
+	EXPECT_TRUE(ringsTouch(first, beside(2, 0), 2));
+	EXPECT_FALSE(ringsTouch(first, beside(3, 0), 2));
+	// A shared stretch counts when it is longer than twice the tolerance: 5 mm does, 4 mm does not.
+	EXPECT_TRUE(ringsTouch(first, beside(0, 3995), 2));
+	EXPECT_FALSE(ringsTouch(first, beside(0, 3996), 2));
+	EXPECT_FALSE(ringsTouch(beside(0, 3996), first, 2));
+}
+
 namespace {
 
 	Vec2i64 roundMm(Vec2d p) {

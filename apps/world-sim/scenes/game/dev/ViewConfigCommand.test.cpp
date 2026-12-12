@@ -32,6 +32,10 @@ namespace {
 			std::filesystem::copy_file(
 				shippedConfig() / "rendering" / "view.xml", temporary.path() / "rendering" / "view.xml", std::filesystem::copy_options::overwrite_existing
 			);
+			std::filesystem::copy_file(
+				shippedConfig() / "construction" / "materials.xml", temporary.path() / "construction" / "materials.xml",
+				std::filesystem::copy_options::overwrite_existing
+			);
 			ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(shippedConfig(), "rendering/view.xml"));
 			assets::ConstructionRegistry::Get().clear();
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((shippedConfig() / "construction").string()));
@@ -51,6 +55,16 @@ namespace {
 			std::ofstream(temporary.path() / "construction" / "rendering.xml") << text;
 		}
 
+		/// The shipped materials.xml with Wood's floor colour replaced, as the copy the reload reads.
+		void writeMaterials(const std::string& floorColor) {
+			std::string		  text = readFile(shippedConfig() / "construction" / "materials.xml");
+			const std::string shipped = "<color>#A8764BFF</color>";
+			const std::size_t at = text.find(shipped);
+			ASSERT_NE(at, std::string::npos);
+			text.replace(at, shipped.size(), "<color>" + floorColor + "</color>");
+			std::ofstream(temporary.path() / "construction" / "materials.xml") << text;
+		}
+
 		test_support::TempFolder temporary{"view-config-command"};
 	};
 
@@ -62,6 +76,7 @@ namespace {
 		EXPECT_TRUE(taken.refusal.empty()) << taken.refusal;
 		EXPECT_NE(taken.fields.find("\"renderingChanged\":[\"Opening glassColor\"]"), std::string::npos) << taken.fields;
 		EXPECT_NE(taken.fields.find("\"changed\":[]"), std::string::npos) << taken.fields;
+		EXPECT_NE(taken.fields.find("\"patternsChanged\":[]"), std::string::npos) << taken.fields;
 		EXPECT_EQ(assets::ConstructionRegistry::Get().renderingRevision(), revision + 1);
 		EXPECT_FLOAT_EQ(assets::ConstructionRegistry::Get().rendering().opening.glassColor.r, 1.0F);
 
@@ -85,6 +100,33 @@ namespace {
 		EXPECT_NE(mixed.refusal.find("construction/rendering.xml kept its running config"), std::string::npos) << mixed.refusal;
 		EXPECT_FLOAT_EQ(assets::GameViewConfig::Get().config().walls.taperFraction, 0.3F);
 		EXPECT_EQ(assets::ConstructionRegistry::Get().renderingRevision(), revision + 1);
+	}
+
+	TEST_F(DevCommandHandler, ViewConfigReloadsPatterns) {
+		const std::uint64_t revision = assets::ConstructionRegistry::Get().renderingRevision();
+		const std::uint64_t floorRevision = assets::ConstructionRegistry::Get().floorPatternRevision();
+		const auto			wood = []() { return assets::ConstructionRegistry::Get().getMaterial("Wood"); };
+		writeRendering("#8FCCF2B8");
+
+		// The floor's colour changes and the wall's does not.
+		writeMaterials("#3060C0FF");
+		const world_sim::ViewConfigAnswer taken = world_sim::reloadViewConfigs(temporary.path());
+		EXPECT_TRUE(taken.refusal.empty()) << taken.refusal;
+		EXPECT_NE(taken.fields.find("\"patternsChanged\":[\"Wood floor palette\"]"), std::string::npos) << taken.fields;
+		EXPECT_NE(taken.fields.find("\"renderingChanged\":[]"), std::string::npos) << taken.fields;
+		EXPECT_NE(taken.fields.find("\"floorPatternRevision\":" + std::to_string(floorRevision + 1)), std::string::npos) << taken.fields;
+		EXPECT_EQ(assets::ConstructionRegistry::Get().renderingRevision(), revision) << "a floor's colour is no wall's";
+		EXPECT_EQ(assets::ConstructionRegistry::Get().floorPatternRevision(), floorRevision + 1);
+		EXPECT_EQ(wood()->floorPattern.palette.front().b, 0xC0);
+		EXPECT_EQ(wood()->wallPattern.palette.front().r, 0xC8);
+
+		// A bad colour is refused by name and the running patterns stay.
+		writeMaterials("#3060");
+		const world_sim::ViewConfigAnswer refused = world_sim::reloadViewConfigs(temporary.path());
+		EXPECT_NE(refused.refusal.find("Wood floor palette"), std::string::npos) << refused.refusal;
+		EXPECT_NE(refused.refusal.find("construction/materials.xml kept its running patterns"), std::string::npos) << refused.refusal;
+		EXPECT_EQ(assets::ConstructionRegistry::Get().floorPatternRevision(), floorRevision + 1);
+		EXPECT_EQ(wood()->floorPattern.palette.front().b, 0xC0);
 	}
 
 } // namespace

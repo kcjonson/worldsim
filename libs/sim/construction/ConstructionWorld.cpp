@@ -1,5 +1,6 @@
 #include "ConstructionWorld.h"
 
+#include "FloorShape.h"
 #include "WallJoin.h"
 
 #include <polygon/ChainSplice.h>
@@ -93,6 +94,7 @@ namespace construction {
 		foundation.material = std::move(material);
 		foundation.state = FoundationState::Blueprint;
 		foundation.entity = ecs::kInvalidEntity;
+		foundation.floorDirection = floorDirectionOf(foundation.ring, floorDirectionRule());
 		foundation.placementOrder = version_;
 
 		const FoundationId id = foundation.id;
@@ -120,6 +122,11 @@ namespace construction {
 			return status;
 		}
 		foundation->ring = std::move(ring);
+		// A blueprint's boards follow its shape until it is built. A built floor's, and a pending extension's
+		// (its target's), stay as they are.
+		if (foundation->state == FoundationState::Blueprint && foundation->mergeTarget == kInvalidFoundation) {
+			foundation->floorDirection = floorDirectionOf(foundation->ring, floorDirectionRule());
+		}
 		++version_;
 		return CommitStatus::Ok;
 	}
@@ -154,6 +161,7 @@ namespace construction {
 		extension.material = host->material;
 		extension.state = FoundationState::Blueprint;
 		extension.mergeTarget = target;
+		extension.floorDirection = host->floorDirection;
 		extension.placementOrder = version_;
 
 		const FoundationId id = extension.id;
@@ -224,7 +232,9 @@ namespace construction {
 		foundations_.erase(it);
 		for (Foundation& f : foundations_) {
 			if (f.mergeTarget == id) {
+				// An extension whose target has gone is a blueprint of its own, and its boards run by its own outline.
 				f.mergeTarget = kInvalidFoundation;
+				f.floorDirection = floorDirectionOf(f.ring, floorDirectionRule());
 			}
 		}
 		std::erase_if(removals_, [id](const FloorRemoval& removal) { return removal.target == id; });

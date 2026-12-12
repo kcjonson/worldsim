@@ -88,4 +88,19 @@
   <!-- Every wall's height: how far it rises on the screen in each wall view. Above 0, at most 10. -->
   <wallHeightMeters>2.5</wallHeightMeters>
 
+  <!-- Every built foundation's step: how far its face hangs below its south edges, times the
+       view's heightRatio. Drawn only; nothing standing on a foundation is lifted, and the
+       sim reads no height. Above 0, at most 0.3. -->
+  <foundationHeightMeters>0.15</foundationHeightMeters>
+
+  <!-- Which way a newly placed foundation's boards run: along its longest straight run.
+       Runs within the tolerance of the longest count as tied, and of tied runs the one
+       nearest east to west wins. From 0 to 1. A placed foundation keeps its direction. -->
+  <floorDirectionToleranceMeters>0.25</floorDirectionToleranceMeters>
+
+  <!-- A longest straight run under this (a curved or freeform outline) does not set the
+       direction: the long side of the outline's smallest enclosing rectangle does, or east
+       to west when that rectangle's sides are within the tolerance. From 0 to 10. -->
+  <floorDirectionMinimumRunMeters>1.8</floorDirectionMinimumRunMeters>
+
 </ConstructionConstraints>

@@ -33,6 +33,11 @@
        pixels; detailLevels are the screen densities, in px a metre, a wall is drawn for. -->
   <walls shortLift="0.08" taperFraction="0.2" faceMinimumPixels="1" capMinimumPixels="1" strokeMinimumPixels="1"
          detailLevels="2, 4, 8, 16, 24, 48, 96, 160"/>
+  <!-- Built floors (walls-with-height.md, section 17). A floor's joints draw at a detail level
+       where its rows are at least this many screen pixels apart; farther out it is its flat
+       colour. At least twice the walls' strokeMinimumPixels, at most 32. Every other pixel
+       rule is the walls'. -->
+  <floors boardMinimumPixels="4"/>
   <!-- Fractions of the cap's width: the line's width, and how far its centre is in from the lit
        edge; lighten is the fraction toward white. -->
   <wallHighlight widthFraction="0.25" insetFraction="0.3" lighten="0.18"/>

@@ -370,4 +370,47 @@ namespace {
 		EXPECT_FLOAT_EQ(line.colors[0].a, 0.0F);
 	}
 
+	// An open stroke: through two points it is appendFeatheredLine's band; a turn is mitred, its vertices shared by
+	// the segments either side; the two ends are cut square; and one distinct point draws nothing.
+	TEST(StrokeBands, AnOpenStrokeIsCutSquareAndMitred) {
+		const cedar::Color	   color{1.0F, 0.0F, 0.0F, 1.0F};
+		cedar::TessellatedMesh line;
+		appendFeatheredLine({0.0F, 0.0F}, {0.0F, 3.0F}, color, 0.2F, 0.2F, line);
+		cedar::TessellatedMesh		   straight;
+		const std::array<glm::vec2, 2> twoPoints{glm::vec2{0.0F, 0.0F}, glm::vec2{0.0F, 3.0F}};
+		appendOpenStroke(twoPoints, color, 0.2F, 0.2F, straight);
+		ASSERT_EQ(straight.vertices.size(), line.vertices.size());
+		EXPECT_EQ(straight.indices, line.indices);
+		for (std::size_t index = 0; index < line.vertices.size(); ++index) {
+			EXPECT_NEAR(straight.vertices[index].x, line.vertices[index].x, kTolerance);
+			EXPECT_NEAR(straight.vertices[index].y, line.vertices[index].y, kTolerance);
+			EXPECT_FLOAT_EQ(straight.colors[index].a, line.colors[index].a);
+		}
+
+		// East 4, then south 3, the corner given twice.
+		cedar::TessellatedMesh		   turn;
+		const std::array<glm::vec2, 4> corner{glm::vec2{0.0F, 0.0F}, glm::vec2{4.0F, 0.0F}, glm::vec2{4.0F, 0.0F}, glm::vec2{4.0F, 3.0F}};
+		appendOpenStroke(corner, color, 0.2F, 0.2F, turn);
+		const std::size_t across = line.vertices.size() / 2;
+		ASSERT_EQ(turn.vertices.size(), across * 3) << "one row of vertices a point, the corner's shared";
+		float furthest = 0.0F;
+		for (const glm::vec2 vertex : turn.vertices) {
+			const bool atStart = std::abs(vertex.x) < kTolerance;
+			const bool atEnd = std::abs(vertex.y - 3.0F) < kTolerance;
+			const bool onMitre = std::abs((vertex.x - 4.0F) + vertex.y) < kTolerance;
+			EXPECT_TRUE(atStart || atEnd || onMitre) << vertex.x << "," << vertex.y;
+			EXPECT_GE(vertex.x, -kTolerance);
+			EXPECT_LE(vertex.y, 3.0F + kTolerance);
+			if (onMitre) {
+				furthest = std::max(furthest, vertex.x - 4.0F);
+			}
+		}
+		EXPECT_NEAR(furthest, 0.2F, kTolerance) << "the outer line's mitre, its offset along each axis";
+
+		cedar::TessellatedMesh		   nothing;
+		const std::array<glm::vec2, 2> onePoint{glm::vec2{1.0F, 1.0F}, glm::vec2{1.0F, 1.0F}};
+		appendOpenStroke(onePoint, color, 0.2F, 0.2F, nothing);
+		EXPECT_TRUE(nothing.vertices.empty());
+	}
+
 } // namespace

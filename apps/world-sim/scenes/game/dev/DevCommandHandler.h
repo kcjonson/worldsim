@@ -144,8 +144,10 @@ namespace world_sim {
 		DevRefusal devPackage(const app::DevRequest& cmd);
 		// view-config: reads the view config (rendering/view.xml, the copy the game loaded beside the exe) again and runs
 		// it (assets::reloadViewConfig): placed items, their ghosts, and crated items follow, each view drawing until its
-		// rebuild is up. Answers ok with the keys changed and the config's revision; a file that can't be read, has a bad
-		// value, or changes a key a running game takes only at an asset load is a 400 naming why, the running config kept.
+		// rebuild is up. Then construction/rendering.xml and the pattern blocks of construction/materials.xml, the same
+		// way (reloadViewConfigs). Answers ok with each file's changed keys and revision; a file that can't be read, has
+		// a bad value, or changes a key a running game takes only at an asset load is a 400 naming why, its running
+		// config kept.
 		DevRefusal devViewConfig(const app::DevRequest& cmd);
 		void devKill(const app::DevRequest& cmd);
 		// leave-colony?colonist=<id>: ends his colony membership through the path a <leave_colony/> step runs. Refused
