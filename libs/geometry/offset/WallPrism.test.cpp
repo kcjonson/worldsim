@@ -51,13 +51,13 @@ namespace {
 		return segments;
 	}
 
-	// With `lightIsABox`, a Light wall takes no taper, as the view draws a wall too thin at its level for two held faces
-	// and the least cap (walls-with-height 7.5).
-	std::vector<std::int64_t> tapersOf(const std::vector<WallSegment>& segments, bool lightIsABox = false) {
+	// With `lightUntapered`, a Light wall's edges take no taper, as a seam's, a free end's, and a line wall's edge at a
+	// standing wall's junction do in the view (walls-with-height 5.3 and 7.5): straight faces beside sloped ones.
+	std::vector<std::int64_t> tapersOf(const std::vector<WallSegment>& segments, bool lightUntapered = false) {
 		std::vector<std::int64_t> tapers;
 		for (const WallSegment& segment : segments) {
-			const bool box = lightIsABox && segment.halfThicknessMm == kLightHalf;
-			tapers.push_back(box ? 0 : std::llround(kTaperFraction * static_cast<double>(2 * segment.halfThicknessMm)));
+			const bool untapered = lightUntapered && segment.halfThicknessMm == kLightHalf;
+			tapers.push_back(untapered ? 0 : std::llround(kTaperFraction * static_cast<double>(2 * segment.halfThicknessMm)));
 		}
 		return tapers;
 	}
@@ -70,7 +70,7 @@ namespace {
 		InsetOutline						   inset;
 	};
 
-	Prism prismOf(const std::vector<WallSegment>& segments, bool join = true, bool lightIsABox = false) {
+	Prism prismOf(const std::vector<WallSegment>& segments, bool join = true, bool lightUntapered = false) {
 		Prism prism;
 		prism.bands = resolveWallBands(segments, kDefaultMiterLimit);
 		EXPECT_TRUE(bandsAccepted(prism.bands));
@@ -79,8 +79,8 @@ namespace {
 		}
 		const std::vector<std::size_t>	 regionOf(segments.size(), 0);
 		const std::vector<std::uint32_t> rank(segments.size(), 1);
-		prism.loops = wallRegionOutlines(segments, {}, prism.bands, regionOf, rank).regions.front();
-		const std::vector<std::int64_t> tapers = tapersOf(segments, lightIsABox);
+		prism.loops = wallRegionOutlines(segments, {}, prism.bands, regionOf, junctionOwnersByRank(prism.bands, rank)).regions.front();
+		const std::vector<std::int64_t> tapers = tapersOf(segments, lightUntapered);
 		prism.tapers = edgeTapersMm(segments, prism.bands, prism.loops, tapers);
 		if (join) {
 			for (std::size_t loop = 0; loop < prism.loops.size(); ++loop) {
@@ -451,8 +451,8 @@ TEST(InsetOutline, TwentyDegreeCornerAtAVertex) {
 	}
 }
 
-TEST(InsetOutline, LightBoxAtTwentyDegreesToHeavy) {
-	// A Light wall started at a Heavy run's end at 20 degrees, drawn as a box: its edges take no inset and no ground, so
+TEST(InsetOutline, UntaperedLightAtTwentyDegreesToHeavy) {
+	// A Light wall started at a Heavy run's end at 20 degrees, with no taper: its edges take no inset and no ground, so
 	// the clipped cap covers everything of the Light wall the Heavy faces do not, and each of its two long sides stands
 	// straight under that cap along all but the join's last 0.3 m.
 	const double radians = 20.0 * std::numbers::pi / 180.0;
@@ -461,7 +461,7 @@ TEST(InsetOutline, LightBoxAtTwentyDegreesToHeavy) {
 		const std::vector<WallSegment> segments = turnedSegments({{{0, 0}, {3000, 0}, kHeavyHalf}, {{0, 0}, light, kLightHalf}}, degrees);
 		const Prism					   prism = prismOf(segments, true, true);
 		EXPECT_TRUE(prism.inset.clipped) << degrees;
-		expectSoundPrism(prism, labelOf("Light box at 20 to Heavy", degrees));
+		expectSoundPrism(prism, labelOf("untapered Light at 20 to Heavy", degrees));
 		// Its zero-inset edges' slivers fall to the cap, so nothing is left bare but the rounding along the clip's cuts.
 		EXPECT_LT(uncoveredSquareMm(prism), 50.0) << degrees;
 		std::size_t longSides = 0;
@@ -640,7 +640,8 @@ TEST(InsetOutline, EveryJoinTheToolMakesDraws) {
 					expectSoundPrism(prismOf(turnedSegments({{{0, 0}, {3000, 0}, first}, {{0, 0}, second, other}}, degrees)), "corner" + label);
 					if (first == kLightHalf || other == kLightHalf) {
 						expectSoundPrism(
-							prismOf(turnedSegments({{{0, 0}, {3000, 0}, first}, {{0, 0}, second, other}}, degrees), true, true), "corner, Light box," + label
+							prismOf(turnedSegments({{{0, 0}, {3000, 0}, first}, {{0, 0}, second, other}}, degrees), true, true),
+							"corner, untapered Light," + label
 						);
 					}
 					// A stem past 170 degrees makes under 10 with the run's other half, a corner swept from the other side.
@@ -766,7 +767,7 @@ TEST(WallRegions, SeamsWithoutSlivers) {
 		ASSERT_TRUE(bandsAccepted(bands));
 		const std::vector<std::size_t>	 regionOf{0, 1, 1};
 		const std::vector<std::uint32_t> rank{2, 1, 1};
-		const WallRegionOutlines		 regions = wallRegionOutlines(segments, {}, bands, regionOf, rank);
+		const WallRegionOutlines		 regions = wallRegionOutlines(segments, {}, bands, regionOf, junctionOwnersByRank(bands, rank));
 		ASSERT_EQ(regions.regions.size(), 2U);
 
 		std::vector<RegionEdge> seams[2];
@@ -811,10 +812,11 @@ TEST(WallRegions, JunctionGoesToTheGreatestProgress) {
 	ASSERT_EQ(bands.junctions.size(), 1U);
 	const std::vector<std::size_t> regionOf{0, 1};
 	// The taller wall owns its corner, so its cap reaches it.
-	EXPECT_EQ(wallRegionOutlines(segments, {}, bands, regionOf, std::vector<std::uint32_t>{3, 7}).junctionOwner.front(), 1U);
-	EXPECT_EQ(wallRegionOutlines(segments, {}, bands, regionOf, std::vector<std::uint32_t>{7, 3}).junctionOwner.front(), 0U);
+	EXPECT_EQ(junctionOwnersByRank(bands, std::vector<std::uint32_t>{3, 7}).front(), 1U);
+	EXPECT_EQ(junctionOwnersByRank(bands, std::vector<std::uint32_t>{7, 3}).front(), 0U);
 	// Tied, the lowest index.
-	const WallRegionOutlines tied = wallRegionOutlines(segments, {}, bands, regionOf, std::vector<std::uint32_t>{5, 5});
+	const WallRegionOutlines tied =
+		wallRegionOutlines(segments, {}, bands, regionOf, junctionOwnersByRank(bands, std::vector<std::uint32_t>{5, 5}));
 	EXPECT_EQ(tied.junctionOwner.front(), 0U);
 	double ownerArea = 0.0;
 	for (const std::vector<RegionEdge>& loop : tied.regions[0]) {

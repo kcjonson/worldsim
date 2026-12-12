@@ -1573,15 +1573,9 @@ namespace geometry {
 		return result;
 	}
 
-	WallRegionOutlines wallRegionOutlines(const std::vector<WallSegment>& segments, const std::vector<std::vector<WallGap>>& gaps,
-										  const WallBands& bands, std::span<const std::size_t> regionOf, std::span<const std::uint32_t> rank) {
-		assert(regionOf.size() == segments.size() && rank.size() == segments.size());
-		OutlineTiles	   built = buildOutlineTiles(segments, gaps, bands);
-		WallRegionOutlines result;
-
-		// A junction is drawn with its incident segment of the greatest rank, ties
-		// to the lowest index, so a taller wall's cap reaches its corner.
-		result.junctionOwner.reserve(bands.junctions.size());
+	std::vector<std::size_t> junctionOwnersByRank(const WallBands& bands, std::span<const std::uint32_t> rank) {
+		std::vector<std::size_t> owners;
+		owners.reserve(bands.junctions.size());
 		for (const std::vector<std::size_t>& incident : bands.junctionSegments) {
 			std::size_t owner = incident.front();
 			for (const std::size_t segment : incident) {
@@ -1589,8 +1583,22 @@ namespace geometry {
 					owner = segment;
 				}
 			}
-			result.junctionOwner.push_back(owner);
+			owners.push_back(owner);
 		}
+		return owners;
+	}
+
+	WallRegionOutlines wallRegionOutlines(
+		const std::vector<WallSegment>&			 segments,
+		const std::vector<std::vector<WallGap>>& gaps,
+		const WallBands&						 bands,
+		std::span<const std::size_t>			 regionOf,
+		std::span<const std::size_t>			 junctionOwner
+	) {
+		assert(regionOf.size() == segments.size() && junctionOwner.size() == bands.junctions.size());
+		OutlineTiles	   built = buildOutlineTiles(segments, gaps, bands);
+		WallRegionOutlines result;
+		result.junctionOwner.assign(junctionOwner.begin(), junctionOwner.end());
 
 		std::size_t				 regionCount = 0;
 		std::vector<std::size_t> tileRegion;

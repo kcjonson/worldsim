@@ -165,6 +165,7 @@ namespace assets {
   <depthStripRiseMeters>0.1</depthStripRiseMeters>
   <depthStripMergeMeters>0.02</depthStripMergeMeters>
   <walls shortLift="0.08" taperFraction="0.2" faceMinimumPixels="1" capMinimumPixels="1" strokeMinimumPixels="1"
+         lineOutlineMix="0.45" strokeWallFraction="0.11" strokeThinBelowPixelsPerMeter="24"
          detailLevels="2, 4, 8, 16, 24, 48, 96, 160"/>
   <wallHighlight widthFraction="0.25" insetFraction="0.3" lighten="0.18"/>
 </WorldView>
