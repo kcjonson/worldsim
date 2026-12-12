@@ -1,13 +1,15 @@
 # Scenario 32: Low mood
 
 **Status:** ready  
-**Last verified:** 2026-12-12: steps 1 to 9 and 23 to 49 by dev verbs and screenshots at 100% and 120%; steps 10 to 22 in the game before
+**Last verified:** 2026-12-12: steps 1 to 9 and 23 to 49 by dev verbs and screenshots at 100% and 120%; steps 10 to 22 in the game before; steps 50 to 60 by dev verbs and screenshots at 100% and 120%, with other colonists in Rin's place
 
 A colonist whose mood falls far enough is named in a warning toast, once a drop: hovering at the band's edge tells
 the player nothing more for six game hours, though a fall to a worse band does. A low colonist's info panel names
 what pulls his mood down under its band. Below his roll line he has episodes: the quiet ones hold it together, dawdle,
 wander off alone, sleep in, or go wherever, each with a "Low mood" badge on his card, an orange marker over his head,
-and a Log entry with what set it off, and none with a toast. Specs: [Mood](../../design/game-systems/colonists/mood.md)
+and a Log entry with what set it off, and none with a toast. The social ones vent to, snipe at, or argue with another
+colonist, or mope among them, each with a warning toast as it starts, and leave the others a thought while they keep
+doing what they were doing. Specs: [Mood](../../design/game-systems/colonists/mood.md)
 (Behaviors, Where it shows in the UI, Toasts and alerts) and
 [Behavior data migration](../../technical/behavior-data-migration.md) (ticket 43, stage 3 design).
 
@@ -26,9 +28,10 @@ episodes of his own between steps; that is the game, and `what=colonists` shows 
 
 ## Steps
 
-1. `/api/dev/episode?colonist=ID&behavior=human/vent`: a 400, `episode: "human/vent" is no low-mood behavior #ID has`.
+1. `/api/dev/episode?colonist=ID&behavior=human/binge_eat`: a 400, `episode: "human/binge_eat" is no low-mood behavior #ID has`.
 2. `/api/state?what=colonists`: Bob has `"episode":null`, and `affinities` lists `human/hold_it_together`,
-   `human/dawdle`, `human/wander_off`, `human/oversleep`, and `human/go_anywhere`.
+   `human/dawdle`, `human/wander_off`, `human/oversleep`, `human/go_anywhere`, `human/vent`, `human/snipe`,
+   `human/argue`, and `human/spread_gloom`.
 3. `/api/dev/attribute?colonist=ID&attribute=sanity&value=10`, and the same for `social_need` and `kindness`.
 4. Select Bob: his mood bar reads "100% Content" (or a little under) and there is no "Mood cause" line.
 5. `/api/dev/thought?colonist=ID&type=bottled_up` 30 times.
@@ -82,3 +85,21 @@ Interface size back to 100%. `MARA` is Mara's id; `<x,y>` is where Bob stands. W
 47. Where a tree's canopy covers Bob during an episode, the marker still shows over his head, above the canopy.
 48. Spawn Rin beside Bob (`/api/dev/colonist?at=<x+2>,<y>&name=Rin`), who stays Content.
 49. Lower Bob's mood under 30 (steps 5 and 6, then a skip) and set `/api/dev/time?speed=3`: within a few real minutes `what=colonists` shows an episode Bob rolled himself (at mood 20 the roll's chance is about 12% a game hour), its label on his card with the badge, while Rin's `episode` stays null; set `speed=1`.
+
+### The social episodes
+
+Wait out any episode Bob is in. `RIN` is Rin's id. Idle colonists wander, so before each step that names Rin, put
+them 2 m apart: `/api/dev/teleport?colonist=ID&to=<x>,<y>` and `/api/dev/teleport?colonist=RIN&to=<x+2>,<y>`. Each
+act is short at speed 1 (a game minute a second), so read the card and the toast as it starts.
+
+50. `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: his card reads "Venting to Rin" with the badge; he walks to stand beside Rin, following him if he walks on.
+51. As he gets there: a warning toast, "Bob" over "Venting to Rin", once.
+52. Move the camera away (`/api/control?action=camera&x=100&y=100`) and press the toast while it shows: Bob is selected and the camera is centred on him.
+53. Rin's card keeps reading what Rin was doing; nothing about Rin changes but his mood.
+54. Within 10 game minutes (sooner if Rin walks more than 5 m off) the episode ends: Rin's Log has "Got an earful from Bob. Weary. -2 mood, 6 hours"; Bob's has "Got it off my chest. Relieved. +8 mood, 12 hours" after a "Vented to Rin" block.
+55. `/api/dev/episode?colonist=ID&behavior=human/snipe&target=RIN`: "Sniping at Rin" on his card, the toast "Bob" over "Sniping at Rin" as he reaches Rin; 2 game minutes later Rin's Log has "Sniped at by Bob. Annoyed. -4 mood, 12 hours", and Bob's a "Snapped at Rin" block and no relief.
+56. `/api/dev/episode?colonist=ID&behavior=human/argue&target=RIN`: "Arguing with Rin" and its toast; within 15 game minutes Rin's Log has "Argued at by Bob. Annoyed. -6 mood, 1 day" (Furious, -8, for a Rin of Civility under 6), and Bob's "Said my piece. Smug. +3 mood, 6 hours".
+57. Put Bob, Rin, and a third colonist within 5 m of each other; `/api/dev/episode?colonist=ID&behavior=human/spread_gloom`: his card reads "Moping", the toast "Bob" over "Moping"; each colonist who sees him start, and is awake, has "Sat near a raincloud. Uneasy. -2 mood, 6 hours" with the line "Bob is a whole raincloud."; an hour later it is over, with no relief.
+58. Let Rin fall asleep (`/api/dev/need?colonist=RIN&need=energy&value=25`), then `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: a 400, `episode: "human/vent" finds no target #RIN for #ID`.
+59. Start any of the four at Rin and `/api/dev/kill?colonist=RIN` before Bob gets there: the episode ends, with no toast, no relief, and no thought.
+60. `/api/ui/lint` while his card reads "Arguing with Rin": `"count":0`; then at Interface size 120%, the same.

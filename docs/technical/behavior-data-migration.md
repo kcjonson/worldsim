@@ -2367,6 +2367,30 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            owner with change 5, which shows tendencies.
         3. The one-sided social ones: Vent, Snipe, Argue, Spread gloom, with the episode toasts and `{target}` labels.
            The player newly sees colonists take a mood out on each other, the targets' thoughts, and warning toasts.
+           Built (2026-12-12), change 3: the four entries as written above, each a file under
+           `assets/config/behaviors/human/` the human includes, their announcements, reliefs, and the others' thoughts
+           in `assets/config/thoughts/mood.xml` with the table's words ("I nodded for ten minutes straight." became "I
+           just nodded. A lot.", since a vent may end sooner). Their target queries exclude a sleeper (the fact
+           `sleeping`), and Vent's, Snipe's, and Argue's `do` also ends on `target_gone`, so a target that is gone
+           mid-act ends the act and the chain goes on. The toast (`ActionSystem::setEpisodeActCallback`, fired where
+           `markEpisodeAct` stamps the act, once an episode; `AIDecisionSystem::episodeToastOf`, the level and the label
+           with its target), the scene raising it with the band toast's `toastColonist`, so pressing it selects him and
+           moves the camera to him, and a band toast's quiet hours never hold it back. A `go` to a creature arrives
+           beside it (`ActionSystem::besideCreature`: within `kActionReachMeters` of its edge), since two colonists push
+           each other apart and the walker never reached the other's own spot. Earshot: `<ends on="target_left"
+           beyond="5"/>` (`ChainStep::leftBeyond`), the creature farther than that from him, where `target_left` alone
+           is a move from where it stood, which a listener at work makes at his first step. A `think` gives to a target
+           or a witness with a mood (it gave none to a colonist who had had no thought yet), and a sleeper witnesses
+           nothing. `{subject}` in a thought type's label (`renderThoughtLabel`, the Log's blocks, the mood breakdown, and
+           the cause line), "someone" for a subject with no name. Tests: `LowMoodBehaviorsTest`, a flow per behavior
+           through the real roll, decision, chain runner, and action system with walking and collision registered, the
+           roll's weights per behavior, two arguers at each other, the listener followed and the listener out of
+           earshot, a target gone on the way; `ChainsTest.ADoEndsWhenItsCreatureTargetIsFartherThanItsBeyond`,
+           `ChainsTest.AGoToACreatureEndsBesideIt`, `QueriesTest.SleepingReadsACreatureCandidateAsleep`, the label in
+           `ThoughtLines.SubjectIsRenderedByNameAndALineNamingNoOneIsSkipped`, and three loader rows for `beyond`. The test
+           wiring takes the shipped `<Kind>` declarations unless given others (`shippedKinds`), so a shipped fact on a
+           colonist target loads in every suite that wires the shipped library. Scenario 32 gains the steps that start
+           each of the four. The additions to Mood's cells are in its addendum as the orchestrator's rulings.
         4. The stores and the stations: Binge eat, Eat the last of something, Hoard, Scatter stockpile, and Relieve on
            a station, with engine work 8, 9, and 10. The player newly sees food eaten and stores emptied or strewn by a
            low colonist, and a bio pile left at the foot of a station.

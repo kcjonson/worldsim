@@ -87,6 +87,7 @@ namespace ecs::test {
   <chain id="snack_then_settle"><do action="snack"/><need id="digestion" change="-10"/></chain>
   <chain id="dawdle"><go to="target"/><do action="dawdle"/></chain>
   <chain id="dawdle_watching"><go to="target"/><do action="dawdle"><ends on="target_gone"/><ends on="target_left"/></do><need id="hygiene" change="-7"/></chain>
+  <chain id="dawdle_in_earshot"><go to="target"/><do action="dawdle"><ends on="target_left" beyond="5"/></do><need id="hygiene" change="-7"/></chain>
   <action id="nibble" label="Nibble" seconds="30" interruptable="true"><consume capability="edible" count="1"/><restore need="hunger" from="nutrition" scale="100"/></action>
   <chain id="snack_watching"><do action="nibble"><ends on="held_gone"/></do></chain>
   <chain id="linger"><go to="target"/><do action="linger"/></chain>
@@ -383,7 +384,6 @@ namespace ecs::test {
 		/// The tests' thought, and the one the shipped hold it together's chain gives, which the shipped behaviors bring.
 		constexpr std::string_view kThoughts = R"(
   <thought id="sipped" label="Sipped" importance="trivial"><feeling is="content"/></thought>
-  <thought id="bottled_up" label="Bottled up" importance="normal" stacks="true"><feeling is="resigned" mood="-2" hours="24"/></thought>
 )";
 
 		constexpr float kTick = 0.1F;
@@ -442,7 +442,7 @@ namespace ecs::test {
 				ActionEntriesLoad actions = resolveActionEntries(library);
 				ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
 				actionEntries = std::move(actions.actions);
-				thoughts = std::make_unique<ecs::testing::TestThoughtTypes>(kThoughts);
+				thoughts = std::make_unique<ecs::testing::TestThoughtTypes>(std::string(kThoughts) + std::string(ecs::testing::kShippedThinkThoughts));
 				ASSERT_TRUE(thoughts->errors.empty()) << ::testing::PrintToString(thoughts->errors);
 				wired = ecs::testing::WiredChains::of(library, actionEntries, &thoughts->types, thoughts->vocabulary);
 				ASSERT_TRUE(wired.errors.empty()) << ::testing::PrintToString(wired.errors);
@@ -2748,6 +2748,44 @@ namespace ecs::test {
 		run(0.3F);
 		EXPECT_FALSE(running(colonist, "dawdle_watching"));
 		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hygiene), 43.0F);
+	}
+
+	// With `beyond`, a creature target has left only once it is farther than that from him: out of earshot, not a step
+	// from where it stood.
+	TEST_F(ChainsTest, ADoEndsWhenItsCreatureTargetIsFartherThanItsBeyond) {
+		const EntityID colonist = createColonist();
+		const EntityID listener = world->createEntity();
+		world->addComponent<Position>(listener, Position{{0.2F, 0.0F}});
+		ChainTarget target = entityTarget(listener, {0.2F, 0.0F});
+		target.kind = ChainTarget::Kind::Mover;
+		target.goal = {0.0F, 0.0F};
+		setNeed(colonist, NeedType::Hygiene, 50.0F);
+		ASSERT_TRUE(startChainAt(colonist, "dawdle_in_earshot", 0, target));
+		run(0.5F);
+		world->getComponent<Position>(listener)->value = {4.5F, 0.0F};
+		run(0.3F);
+		EXPECT_TRUE(running(colonist, "dawdle_in_earshot")) << "4.5 m off, still in earshot";
+		world->getComponent<Position>(listener)->value = {5.5F, 0.0F};
+		run(0.3F);
+		EXPECT_FALSE(running(colonist, "dawdle_in_earshot"));
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hygiene), 43.0F) << "the step after it ran";
+	}
+
+	// A walk to a creature ends beside it, the two discs a reach apart: neither ever stands on the other's spot.
+	TEST_F(ChainsTest, AGoToACreatureEndsBesideIt) {
+		const EntityID colonist = createColonist();
+		const EntityID other = createColonist({10.0F, 0.0F});
+		ChainTarget	   target = entityTarget(other, {10.0F, 0.0F});
+		target.kind = ChainTarget::Kind::Mover;
+		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, target));
+		// Each tick he walks 0.2 m on before the runner looks.
+		world->getComponent<Position>(colonist)->value = {8.5F, 0.0F};
+		world->update(kTick);
+		EXPECT_FALSE(action(colonist).isActive()) << "1.3 m off, past two radii and a reach";
+		world->getComponent<Position>(colonist)->value = {9.05F, 0.0F};
+		world->update(kTick);
+		EXPECT_TRUE(ecs::testing::isPerforming(action(colonist), "test/dawdle")) << "0.75 m off, beside him, though not within a reach of his spot";
+		EXPECT_FALSE(world->getComponent<MovementTarget>(colonist)->active) << "he stops there";
 	}
 
 	TEST_F(ChainsTest, ADoEndsWhenWhatItHeldIsUsedUp) {

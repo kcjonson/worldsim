@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/vent: Vent to someone. See /docs/design/game-systems/colonists/mood.md (Social). One-sided: he walks to a
+     colonist and vents at him, and the listener gets a thought and keeps doing what he was doing. -->
+<behavior id="vent" label="Venting to {target}">
+  <!-- Ramp 40 / 30, base 6, cooldown 6 h. -->
+  <lowMood rampStart="40" rampFull="30" base="6" cooldownHours="6" announce="needed_to_vent" tendency="Vents" toast="warn">
+    <!-- A colonist within 5 m. -->
+    <target query="who_to_vent_to"/>
+    <!-- Likes the target x3: relationships answer it. -->
+    <weight when="likes(target)" multiply="3"/>
+    <!-- High Social Need x2. -->
+    <weight when="attribute(social_need) >= 14" multiply="2"/>
+    <effect chain="vent"/>
+    <!-- Duration 10 min, the vent itself; it ends sooner when the listener walks out of earshot, the piece said. -->
+    <ends after="task"/>
+    <!-- Medium relief; the listener's small drain is his thought. -->
+    <relief amount="medium" thought="got_it_off_my_chest"/>
+    <!-- High Social Need raises his baseline. -->
+    <affinity attribute="social_need" from="10" to="20" add="0.5"/>
+  </lowMood>
+
+  <!-- He walks up beside the listener and talks at him; the listener's task is never touched, so nothing is claimed. -->
+  <chain id="vent">
+    <go to="target"/>
+    <do action="vent">
+      <ends on="target_left" beyond="5"/>
+      <ends on="target_gone"/>
+    </do>
+    <think thought="got_an_earful" to="target"/>
+  </chain>
+
+  <!-- A colony member he saw lately within 5 m, awake: a sleeper is no listener. Liked and nearer first, and one whose
+       doings lift him. -->
+  <query id="who_to_vent_to" pick="weighted">
+    <from kind="colonist"/>
+    <exclude fact="distance" above="5"/>
+    <exclude fact="sleeping"/>
+    <weigh fact="distance" by="-0.2"/>
+    <weigh fact="opinion" by="5"/>
+    <weigh fact="mood_source" by="3"/>
+  </query>
+
+  <action id="vent" label="Vent" seconds="10" hands="any" interruptable="true"/>
+</behavior>

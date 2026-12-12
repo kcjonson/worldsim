@@ -99,13 +99,13 @@ namespace world_sim {
 		return gameDateText(thought.lastRepeatedClock);
 	}
 
-	std::string thoughtEventText(const ecs::ThoughtTypes& types, const ecs::Thought& thought) {
-		const std::string& label = types.type(thought.eventType).label;
+	std::string thoughtEventText(const ecs::ThoughtTypes& types, const ecs::Thoughts& record, const ecs::Thought& thought) {
+		const std::string label = ecs::renderThoughtLabel(types, record, thought);
 		return thought.count > 1 ? std::format("{} x{}", label, thought.count) : label;
 	}
 
 	std::string thoughtSummary(const ecs::ThoughtTypes& types, const ecs::Thoughts& record, const ecs::Thought& thought) {
-		std::string text = thoughtEventText(types, thought) + ". " + types.feeling(thought.feeling).label + ".";
+		std::string text = thoughtEventText(types, record, thought) + ". " + types.feeling(thought.feeling).label + ".";
 		if (thought.moodEffect.has_value()) {
 			if (thought.merged) {
 				text += " " + moodAmountText(thought.moodEffect->amount) + " mood each, " + effectLength(types, thought);
@@ -184,7 +184,7 @@ namespace world_sim {
 			const bool			timed = thought.moodEffect->lasts == ecs::MoodEffectLasts::ForDuration;
 			breakdown.thoughts.push_back({
 				.id = thought.id,
-				.label = thoughtEventText(types, thought),
+				.label = thoughtEventText(types, *thoughts, thought),
 				.amount = moodAmountText(row.amount),
 				.left = timed ? timeLeftText((thought.expiresAt - simulationSeconds) / ecs::kSimulationSecondsPerGameHour)
 							  : effectLength(types, thought),

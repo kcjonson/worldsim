@@ -397,6 +397,16 @@ public:
 	/// naming the target his episode drew; none for any other task.
 	[[nodiscard]] std::optional<std::string> lowMoodLabelOf(EntityID colonist, const Task& task) const;
 
+	/// The toast an episode's act raises: its behavior's level, and its label with `{target}` named ("Venting to Rin"),
+	/// which the player reads under the colonist's name (mood.md, Toasts and alerts).
+	struct EpisodeToast {
+		assets::ToastLevel level = assets::ToastLevel::None;
+		std::string		   text;
+	};
+
+	/// The toast of the episode `colonist` holds; none with no episode, or for a behavior whose level is none.
+	[[nodiscard]] std::optional<EpisodeToast> episodeToastOf(EntityID colonist) const;
+
 	/// Why the dev verb `episode` started none.
 	enum class EpisodeRefusal : uint8_t {
 		None,

@@ -6,6 +6,9 @@
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
+#include "CollisionSystem.h"
+#include "MovementSystem.h"
+#include "PhysicsSystem.h"
 #include "ShippedPriorityConfig.test.h"
 #include "ThoughtSourceSystem.h"
 #include "ThoughtSystem.h"
@@ -88,6 +91,8 @@ namespace ecs::test {
 		constexpr const char* kFeelings = R"(
   <feeling id="bored" label="Bored"/>
   <feeling id="weary" label="Weary"/>
+  <feeling id="smug" label="Smug"/>
+  <feeling id="uneasy" label="Uneasy"/>
 )";
 
 		/// The shipped mood thoughts, the body of their `<thoughts>` file.
@@ -222,6 +227,44 @@ namespace ecs::test {
 			return entity;
 		}
 
+		/// Colonists walk, push each other apart, and stop beside what they walk to, as in the game.
+		void walking() {
+			world->registerSystem<MovementSystem>();
+			world->registerSystem<PhysicsSystem>();
+			world->registerSystem<CollisionSystem>();
+		}
+
+		/// Each episode toast as its act raises it, with who it names.
+		void hearToasts() {
+			world->getSystem<ActionSystem>().setEpisodeActCallback([this](EntityID raisedFor) {
+				const std::optional<AIDecisionSystem::EpisodeToast> toast = world->getSystem<AIDecisionSystem>().episodeToastOf(raisedFor);
+				ASSERT_TRUE(toast.has_value()) << "every social behavior raises a toast";
+				toasts.emplace_back(raisedFor, *toast);
+			});
+		}
+
+		void name(EntityID entity, const char* called) { world->addComponent<Colonist>(entity, Colonist{.name = called}); }
+
+		/// `who` saw `other` where he stands, just now.
+		void knows(EntityID who, EntityID other) {
+			const uint32_t	human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
+			const glm::vec2 at = world->getComponent<Position>(other)->value;
+			world->getComponent<Memory>(who)->rememberDynamicEntity(other, human, at, time->simulationSeconds());
+		}
+
+		/// His thought `thought`'s label as the Log shows it, {subject} named.
+		[[nodiscard]] std::string labelOfThought(EntityID entity, const char* thought) const {
+			const Thought* held = heldThought(entity, thought);
+			return held == nullptr ? std::string() : renderThoughtLabel(thoughtTypes->types, *world->getComponent<Thoughts>(entity), *held);
+		}
+
+		/// Updates of `seconds` each, until `done` or `most` of them.
+		template <typename Until> void updateUntil(Until done, int most, float seconds) {
+			for (int tick = 0; tick < most && !done(); ++tick) {
+				world->update(seconds);
+			}
+		}
+
 		/// The thought sources hear the actions, as the game's do, so a finished sleep gives its thought.
 		void hearActions() {
 			VisionSystem& vision = world->registerSystem<VisionSystem>();
@@ -309,6 +352,7 @@ namespace ecs::test {
 		std::unique_ptr<testing::TestThoughtTypes>		 thoughtTypes;
 		std::unique_ptr<conditions::ConditionVocabulary> vocabulary;
 		testing::WiredChains							 wired;
+		std::vector<std::pair<EntityID, AIDecisionSystem::EpisodeToast>> toasts;
 	};
 
 	// Hold it together is given at the roll and over there: "Kept it together" and one more "Bottled up", his task as it
@@ -719,6 +763,344 @@ namespace ecs::test {
 		}
 		EXPECT_EQ(piles, 1U) << "a bio pile where he stood";
 		expectCooldown(low, 6.0);
+		world.reset();
+	}
+
+	// Vent to someone: he walks up beside a colonist he saw within 5 m, "Venting to Rin", and the warning toast "Venting to
+	// Rin" comes once, as he starts; he vents 10 game minutes and it is over with "Got it off my chest" (medium: +8 for
+	// 12 h) and its 6-hour cooldown. Rin gets "Got an earful from Bob" (-2 for 6 h) and keeps working: his task, action,
+	// and claims as they were, and nothing on him claimed.
+	TEST_F(LowMoodBehaviorsTest, VentWalksUpToAListenerWhoKeepsWorkingAndTalksAtHimTenMinutes) {
+		load({"human/vent"});
+		walking();
+		hearToasts();
+		EXPECT_EQ(entryOf("human/vent").toast, assets::ToastLevel::Warn);
+		EXPECT_FLOAT_EQ(entryOf("human/vent").cooldownHours, 6.0F);
+		const EntityID bob = colonist(kLowMood);
+		const EntityID rin = colonist(80.0F, {3.0F, 0.0F});
+		name(bob, "Bob");
+		name(rin, "Rin");
+		world->update(0.016F);
+		atWork(rin);
+		knows(bob, rin);
+		const uint64_t rinsTask = world->getComponent<Task>(rin)->instanceId;
+		const float	   rinsWork = world->getComponent<Action>(rin)->elapsed;
+		const auto	   rinsClaims = world->getComponent<Task>(rin)->claims.size();
+		lookNow(bob);
+		world->update(0.016F);
+		ASSERT_TRUE(inEpisode(bob));
+		ASSERT_TRUE(running(bob, "human/vent"));
+		EXPECT_EQ(labelOf(bob), std::optional<std::string>("Venting to Rin"));
+		EXPECT_EQ(thoughtsOf(bob, "needed_to_vent"), 1U);
+		EXPECT_TRUE(toasts.empty()) << "on his way, the act has not begun";
+
+		updateUntil([&] { return performing(bob, "human/vent"); }, 60, 0.1F);
+		ASSERT_TRUE(performing(bob, "human/vent")) << "he reached Rin";
+		const float apart = glm::distance(world->getComponent<Position>(bob)->value, world->getComponent<Position>(rin)->value);
+		EXPECT_LE(apart, 1.0F + 0.05F) << "beside him";
+		EXPECT_GE(apart, 0.6F - 0.05F) << "not on top of him";
+		ASSERT_EQ(toasts.size(), 1U);
+		EXPECT_EQ(toasts[0].first, bob);
+		EXPECT_EQ(toasts[0].second.level, assets::ToastLevel::Warn);
+		EXPECT_EQ(toasts[0].second.text, "Venting to Rin");
+		EXPECT_EQ(world->getComponent<Task>(bob)->claims.size(), 0U) << "nothing of Rin's is his";
+		EXPECT_FALSE(world->getSystem<AIDecisionSystem>().claimIndex().useHolder({.kind = TargetKind::Entity, .key = rin}, {}).has_value());
+
+		updateUntil([] { return false; }, 9, 1.0F);
+		EXPECT_TRUE(inEpisode(bob)) << "inside his 10 minutes";
+		EXPECT_EQ(thoughtsOf(rin, "got_an_earful"), 0U) << "he has not said his piece";
+		updateUntil([&] { return !inEpisode(bob); }, 5, 1.0F);
+		EXPECT_FALSE(inEpisode(bob));
+		const Thought* relief = heldThought(bob, "got_it_off_my_chest");
+		ASSERT_NE(relief, nullptr);
+		ASSERT_TRUE(relief->moodEffect.has_value());
+		EXPECT_FLOAT_EQ(relief->moodEffect->amount, 8.0F);
+		EXPECT_FLOAT_EQ(relief->moodEffect->durationGameHours, 12.0F);
+		expectCooldown(bob, 6.0);
+
+		const Thought* earful = heldThought(rin, "got_an_earful");
+		ASSERT_NE(earful, nullptr);
+		ASSERT_TRUE(earful->moodEffect.has_value());
+		EXPECT_FLOAT_EQ(earful->moodEffect->amount, -2.0F);
+		EXPECT_FLOAT_EQ(earful->moodEffect->durationGameHours, 6.0F);
+		EXPECT_EQ(labelOfThought(rin, "got_an_earful"), "Got an earful from Bob");
+		EXPECT_EQ(world->getComponent<Task>(rin)->instanceId, rinsTask) << "Rin's task untouched";
+		EXPECT_TRUE(running(rin, "carry_in"));
+		EXPECT_TRUE(performing(rin, "carry_goods"));
+		EXPECT_GE(world->getComponent<Action>(rin)->elapsed, rinsWork) << "his action goes on, not started again";
+		EXPECT_EQ(world->getComponent<Task>(rin)->claims.size(), rinsClaims);
+		EXPECT_FALSE(inEpisode(rin));
+		EXPECT_EQ(toasts.size(), 1U) << "one toast an episode";
+		world.reset();
+	}
+
+	// A listener who walks on as Bob comes is followed; one who walks out of earshot (5 m) mid-vent ends it, the piece
+	// said: the listener's thought and Bob's relief, well inside the 10 minutes. One asleep is nobody to vent to.
+	TEST_F(LowMoodBehaviorsTest, VentFollowsAListenerAndEndsWhenHeWalksOutOfEarshot) {
+		load({"human/vent"});
+		walking();
+		hearToasts();
+		const EntityID bob = colonist(kLowMood);
+		const EntityID rin = colonist(80.0F, {3.0F, 0.0F});
+		const EntityID zed = colonist(80.0F, {0.0F, 30.0F});
+		name(bob, "Bob");
+		name(rin, "Rin");
+		name(zed, "Zed");
+		world->update(0.016F);
+		atWork(rin);
+		knows(bob, rin);
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		ASSERT_EQ(decisions.startEpisode(bob, "human/vent", rin), AIDecisionSystem::EpisodeRefusal::None);
+		world->update(0.1F);
+		world->getComponent<Position>(rin)->value = {4.5F, 1.0F};
+		world->update(0.1F);
+		EXPECT_EQ(world->getComponent<Task>(bob)->targetPosition, glm::vec2(4.5F, 1.0F)) << "he walks on toward where Rin stands";
+		updateUntil([&] { return performing(bob, "human/vent"); }, 60, 0.1F);
+		ASSERT_TRUE(performing(bob, "human/vent"));
+		EXPECT_LE(glm::distance(world->getComponent<Position>(bob)->value, glm::vec2(4.5F, 1.0F)), 1.05F);
+		world->update(1.0F);
+		world->getComponent<Position>(rin)->value += glm::vec2(3.0F, 0.0F);
+		world->update(0.1F);
+		EXPECT_TRUE(performing(bob, "human/vent")) << "about 4 m off, still in earshot";
+		world->getComponent<Position>(rin)->value += glm::vec2(3.0F, 0.0F);
+		updateUntil([&] { return !inEpisode(bob); }, 3, 0.6F);
+		EXPECT_FALSE(inEpisode(bob)) << "out of earshot, his piece said";
+		EXPECT_NE(heldThought(bob, "got_it_off_my_chest"), nullptr);
+		EXPECT_NE(heldThought(rin, "got_an_earful"), nullptr);
+		EXPECT_EQ(toasts.size(), 1U);
+
+		// Zed sleeps 2 m from Cal, who knows nobody else, so there is nobody to vent to.
+		const EntityID cal = colonist(kLowMood, {0.0F, 32.0F});
+		needAt(zed, NeedType::Energy, 25.0F);
+		world->update(0.016F);
+		world->update(0.016F);
+		ASSERT_TRUE(performing(zed, "human/sleep"));
+		world->getComponent<Position>(zed)->value = {0.0F, 30.0F};
+		knows(cal, zed);
+		EXPECT_EQ(decisions.startEpisode(cal, "human/vent", zed), AIDecisionSystem::EpisodeRefusal::NoTarget) << "a sleeper is no listener";
+		world.reset();
+	}
+
+	// Snipe / insult: he walks up, a 2-minute remark, "Sniping at Rin" with its toast, and walks on: Rin's "Sniped at by
+	// Bob" (-4 for 12 h), no relief, its 3-hour cooldown. A target gone on the way ends it with nothing said and no toast.
+	TEST_F(LowMoodBehaviorsTest, SnipeIsAPettyRemarkAndAGoneTargetEndsItUnsaid) {
+		load({"human/snipe"});
+		walking();
+		hearToasts();
+		EXPECT_EQ(entryOf("human/snipe").toast, assets::ToastLevel::Warn);
+		const EntityID bob = colonist(kLowMood);
+		const EntityID rin = colonist(80.0F, {2.0F, 0.0F});
+		name(bob, "Bob");
+		name(rin, "Rin");
+		world->update(0.016F);
+		atWork(rin);
+		knows(bob, rin);
+		const uint64_t rinsTask = world->getComponent<Task>(rin)->instanceId;
+		lookNow(bob);
+		world->update(0.016F);
+		ASSERT_TRUE(inEpisode(bob));
+		EXPECT_EQ(labelOf(bob), std::optional<std::string>("Sniping at Rin"));
+		EXPECT_EQ(thoughtsOf(bob, "snapped_at"), 1U);
+		updateUntil([&] { return performing(bob, "human/snipe"); }, 60, 0.1F);
+		ASSERT_TRUE(performing(bob, "human/snipe"));
+		ASSERT_EQ(toasts.size(), 1U);
+		EXPECT_EQ(toasts[0].second.text, "Sniping at Rin");
+		world->update(1.0F);
+		EXPECT_TRUE(inEpisode(bob)) << "inside his 2 minutes";
+		updateUntil([&] { return !inEpisode(bob); }, 4, 1.0F);
+		EXPECT_FALSE(inEpisode(bob));
+		const Thought* sniped = heldThought(rin, "sniped_at");
+		ASSERT_NE(sniped, nullptr);
+		ASSERT_TRUE(sniped->moodEffect.has_value());
+		EXPECT_FLOAT_EQ(sniped->moodEffect->amount, -4.0F);
+		EXPECT_FLOAT_EQ(sniped->moodEffect->durationGameHours, 12.0F);
+		EXPECT_EQ(labelOfThought(rin, "sniped_at"), "Sniped at by Bob");
+		EXPECT_EQ(world->getComponent<Task>(rin)->instanceId, rinsTask) << "Rin's task untouched";
+		EXPECT_TRUE(performing(rin, "carry_goods"));
+		EXPECT_EQ(world->getComponent<Thoughts>(bob)->heldIds.size(), 0U) << "no relief";
+		expectCooldown(bob, 3.0);
+
+		// Mara starts for Tom, who is gone before she reaches him.
+		const EntityID mara = colonist(kLowMood, {0.0F, 40.0F});
+		const EntityID tom = colonist(80.0F, {4.0F, 40.0F});
+		world->update(0.016F);
+		knows(mara, tom);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(mara, "human/snipe", tom), AIDecisionSystem::EpisodeRefusal::None);
+		world->update(0.1F);
+		world->destroyEntity(tom);
+		updateUntil([&] { return !inEpisode(mara); }, 5, 0.6F);
+		EXPECT_FALSE(inEpisode(mara)) << "nobody to snipe at";
+		expectCooldown(mara, 3.0);
+		EXPECT_EQ(toasts.size(), 1U) << "no act, no toast";
+		world.reset();
+	}
+
+	// Argue: he walks up and argues at Rin 15 game minutes, "Arguing with Rin" with its toast: "Said my piece" (small: +3
+	// for 6 h) and its 12-hour cooldown; Rin's "Argued at by Bob", -6 for a day, -8 for one of low Civility. Two who pick
+	// each other at once meet between them, both argue, and both finish: neither waits on the other.
+	TEST_F(LowMoodBehaviorsTest, ArgueRunsFifteenMinutesAndTwoArguingAtEachOtherBothFinish) {
+		load({"human/argue"});
+		walking();
+		hearToasts();
+		EXPECT_EQ(entryOf("human/argue").toast, assets::ToastLevel::Warn);
+		const EntityID bob = colonist(kLowMood);
+		const EntityID rin = colonist(80.0F, {3.0F, 0.0F});
+		name(bob, "Bob");
+		name(rin, "Rin");
+		world->addComponent<Attributes>(rin, testing::attributesAt(10.0F, {{&Attributes::civility, 4.0F}}));
+		world->update(0.016F);
+		atWork(rin);
+		knows(bob, rin);
+		lookNow(bob);
+		world->update(0.016F);
+		ASSERT_TRUE(inEpisode(bob));
+		EXPECT_EQ(labelOf(bob), std::optional<std::string>("Arguing with Rin"));
+		EXPECT_EQ(thoughtsOf(bob, "picked_an_argument"), 1U);
+		updateUntil([&] { return performing(bob, "human/argue"); }, 60, 0.1F);
+		ASSERT_TRUE(performing(bob, "human/argue"));
+		ASSERT_EQ(toasts.size(), 1U);
+		EXPECT_EQ(toasts[0].second.text, "Arguing with Rin");
+		updateUntil([] { return false; }, 14, 1.0F);
+		EXPECT_TRUE(inEpisode(bob)) << "inside his 15 minutes";
+		updateUntil([&] { return !inEpisode(bob); }, 5, 1.0F);
+		EXPECT_FALSE(inEpisode(bob));
+		const Thought* relief = heldThought(bob, "said_my_piece");
+		ASSERT_NE(relief, nullptr);
+		EXPECT_FLOAT_EQ(relief->moodEffect->amount, 3.0F);
+		EXPECT_FLOAT_EQ(relief->moodEffect->durationGameHours, 6.0F);
+		expectCooldown(bob, 12.0);
+		const Thought* argued = heldThought(rin, "argued_at");
+		ASSERT_NE(argued, nullptr);
+		EXPECT_FLOAT_EQ(argued->moodEffect->amount, -8.0F) << "Civility 4, furious";
+		EXPECT_FLOAT_EQ(argued->moodEffect->durationGameHours, 24.0F);
+		EXPECT_EQ(labelOfThought(rin, "argued_at"), "Argued at by Bob");
+		EXPECT_TRUE(performing(rin, "carry_goods")) << "Rin works on";
+
+		const EntityID mara = colonist(kLowMood, {0.0F, 40.0F});
+		const EntityID tom = colonist(kLowMood, {4.0F, 40.0F});
+		name(mara, "Mara");
+		name(tom, "Tom");
+		world->update(0.016F);
+		knows(mara, tom);
+		knows(tom, mara);
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		ASSERT_EQ(decisions.startEpisode(mara, "human/argue", tom), AIDecisionSystem::EpisodeRefusal::None);
+		ASSERT_EQ(decisions.startEpisode(tom, "human/argue", mara), AIDecisionSystem::EpisodeRefusal::None);
+		updateUntil([&] { return performing(mara, "human/argue") && performing(tom, "human/argue"); }, 60, 0.1F);
+		ASSERT_TRUE(performing(mara, "human/argue"));
+		ASSERT_TRUE(performing(tom, "human/argue"));
+		EXPECT_LE(glm::distance(world->getComponent<Position>(mara)->value, world->getComponent<Position>(tom)->value), 1.05F);
+		updateUntil([&] { return !inEpisode(mara) && !inEpisode(tom); }, 20, 1.0F);
+		EXPECT_FALSE(inEpisode(mara));
+		EXPECT_FALSE(inEpisode(tom));
+		EXPECT_EQ(labelOfThought(mara, "argued_at"), "Argued at by Tom");
+		EXPECT_EQ(labelOfThought(tom, "argued_at"), "Argued at by Mara");
+		EXPECT_NE(heldThought(mara, "said_my_piece"), nullptr);
+		EXPECT_NE(heldThought(tom, "said_my_piece"), nullptr);
+		EXPECT_EQ(toasts.size(), 3U);
+		world.reset();
+	}
+
+	// Spread gloom: with two colonists within 5 m, he mopes where he stands for an hour, "Moping" with its toast; each
+	// colonist who sees him start has "Sat near a raincloud" (-2 for 6 h), none asleep or out of sight; no relief, and its
+	// 6-hour cooldown. With one colonist near he does not mope.
+	TEST_F(LowMoodBehaviorsTest, SpreadGloomMopesAnHourAndGloomsThoseWhoSeeHimStart) {
+		load({"human/spread_gloom"});
+		hearToasts();
+		EXPECT_EQ(entryOf("human/spread_gloom").toast, assets::ToastLevel::Warn);
+		VisionSystem& vision = world->registerSystem<VisionSystem>();
+		vision.setUpdateInterval(1);
+		const EntityID bob = colonist(kLowMood);
+		const EntityID rin = colonist(80.0F, {3.0F, 0.0F});
+		const EntityID tom = colonist(80.0F, {0.0F, 3.0F});
+		const EntityID sleeper = colonist(80.0F, {-3.0F, 0.0F});
+		const EntityID far = colonist(80.0F, {200.0F, 0.0F});
+		const EntityID alone = colonist(kLowMood, {0.0F, -200.0F});
+		const EntityID other = colonist(80.0F, {3.0F, -200.0F});
+		name(bob, "Bob");
+		// The onlookers appear as humans, so sight records them as colonists, and stand still with no behaviors of their
+		// own. The sleeper sleeps by his. None has had a thought yet.
+		for (const EntityID entity : {rin, tom, far, other}) {
+			world->getComponent<Appearance>(entity)->defName = std::string(kHumanDefinition);
+		}
+		needAt(sleeper, NeedType::Energy, 25.0F);
+		world->update(0.016F);
+		world->update(0.016F);
+		ASSERT_TRUE(performing(sleeper, "human/sleep"));
+		lookNow(bob);
+		lookNow(alone);
+		world->update(0.016F);
+		EXPECT_FALSE(inEpisode(alone)) << "one colonist near is no crowd to mope in";
+		ASSERT_TRUE(inEpisode(bob));
+		EXPECT_EQ(labelOf(bob), std::optional<std::string>("Moping"));
+		EXPECT_EQ(thoughtsOf(bob, "moped"), 1U);
+		world->update(0.016F);
+		ASSERT_TRUE(performing(bob, "human/mope"));
+		ASSERT_EQ(toasts.size(), 1U);
+		EXPECT_EQ(toasts[0].second.text, "Moping");
+		for (const EntityID witness : {rin, tom}) {
+			const Thought* gloom = heldThought(witness, "gloomy_company");
+			ASSERT_NE(gloom, nullptr);
+			EXPECT_FLOAT_EQ(gloom->moodEffect->amount, -2.0F);
+			EXPECT_FLOAT_EQ(gloom->moodEffect->durationGameHours, 6.0F);
+		}
+		EXPECT_EQ(thoughtsOf(sleeper, "gloomy_company"), 0U) << "a sleeper sees nothing";
+		EXPECT_EQ(thoughtsOf(far, "gloomy_company"), 0U) << "out of sight";
+		EXPECT_EQ(thoughtsOf(bob, "gloomy_company"), 0U) << "not his own";
+
+		minutes(58.0F);
+		EXPECT_TRUE(inEpisode(bob)) << "inside the hour";
+		updateUntil([&] { return !inEpisode(bob); }, 5, 1.0F);
+		EXPECT_FALSE(inEpisode(bob));
+		EXPECT_EQ(thoughtsOf(rin, "gloomy_company"), 1U) << "given as he starts, not again";
+		expectCooldown(bob, 6.0);
+		world.reset();
+	}
+
+	// The four's base and ramp as the real roll weighed them, and the rows that read his attributes and his target: at
+	// mood 15 every ramp is full (Vent 6, Snipe 6, Argue 8, Spread gloom 4); at 20 Argue's and Spread gloom's 25 / 15 are
+	// half. Low Civility and high Social Need double their rows and lift the baseline to 1.5; a target also low doubles
+	// Argue. Likes, dislikes, and crowded wait on their systems and apply nothing.
+	TEST_F(LowMoodBehaviorsTest, TheRollWeighsTheSocialBehaviorsByBaseRampAndTheirRows) {
+		useTuning({{"maxChance=\"0.3\"", "maxChance=\"1\""}, {"below=\"45\" span=\"40\"", "below=\"100\" span=\"1\""}});
+		load({"human/vent", "human/snipe", "human/argue", "human/spread_gloom"});
+		const EntityID bob = colonist(15.0F);
+		const EntityID ann = colonist(20.0F, {0.0F, 1.0F});
+		const EntityID cal = colonist(15.0F, {100.0F, 0.0F});
+		const EntityID rin = colonist(80.0F, {3.0F, 0.0F});
+		const EntityID tom = colonist(80.0F, {0.0F, 4.0F});
+		const EntityID low = colonist(15.0F, {103.0F, 0.0F});
+		world->addComponent<Attributes>(bob, testing::attributesAt(10.0F));
+		world->addComponent<Attributes>(cal, testing::attributesAt(10.0F));
+		world->addComponent<Attributes>(ann, testing::attributesAt(10.0F, {{&Attributes::civility, 0.0F}, {&Attributes::socialNeed, 20.0F}}));
+		world->update(0.016F);
+		for (const EntityID asker : {bob, ann}) {
+			knows(asker, rin);
+			knows(asker, tom);
+		}
+		knows(cal, low);
+		const auto weighed = [&](EntityID entity) {
+			lookNow(entity);
+			world->update(0.016F);
+			std::unordered_map<std::string, double> weights;
+			for (const AIDecisionSystem::RollWeight& weight : world->getSystem<AIDecisionSystem>().lastRollOf(entity)) {
+				weights[*weight.behavior] = weight.weight;
+			}
+			return weights;
+		};
+		const std::unordered_map<std::string, double> atFull = weighed(bob);
+		EXPECT_DOUBLE_EQ(atFull.at("human/vent"), 6.0);
+		EXPECT_DOUBLE_EQ(atFull.at("human/snipe"), 6.0);
+		EXPECT_DOUBLE_EQ(atFull.at("human/argue"), 8.0);
+		EXPECT_DOUBLE_EQ(atFull.at("human/spread_gloom"), 4.0);
+		const std::unordered_map<std::string, double> leaning = weighed(ann);
+		EXPECT_DOUBLE_EQ(leaning.at("human/vent"), 18.0) << "6, x2 for Social Need 20, x1.5 his baseline";
+		EXPECT_DOUBLE_EQ(leaning.at("human/snipe"), 18.0) << "6, x2 for Civility 0, x1.5 his baseline";
+		EXPECT_DOUBLE_EQ(leaning.at("human/argue"), 6.0) << "8 half-ramped at 20, x1.5 his baseline";
+		EXPECT_DOUBLE_EQ(leaning.at("human/spread_gloom"), 2.0) << "4 half-ramped at 20";
+		const std::unordered_map<std::string, double> atLow = weighed(cal);
+		EXPECT_DOUBLE_EQ(atLow.at("human/argue"), 16.0) << "8, x2 with the one he would argue with also low";
+		EXPECT_FALSE(atLow.contains("human/spread_gloom")) << "one colonist near";
 		world.reset();
 	}
 

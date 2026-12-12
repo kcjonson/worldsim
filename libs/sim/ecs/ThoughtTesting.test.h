@@ -36,6 +36,16 @@ namespace ecs::testing {
   <feeling id="relieved" label="Relieved"/>
 )";
 
+	/// Stand-ins for the thought types the shipped behaviors' `<think>` steps give, for a test whose own thought types
+	/// resolve a library that holds the shipped behaviors.
+	inline constexpr std::string_view kShippedThinkThoughts = R"(
+  <thought id="bottled_up" label="Bottled up" importance="normal" stacks="true"><feeling is="resigned" mood="-2" hours="24"/></thought>
+  <thought id="got_an_earful" label="Got an earful from {subject}" importance="normal"><feeling is="annoyed" mood="-2" hours="6"/></thought>
+  <thought id="sniped_at" label="Sniped at by {subject}" importance="normal"><feeling is="annoyed" mood="-4" hours="12"/></thought>
+  <thought id="argued_at" label="Argued at by {subject}" importance="normal"><feeling is="annoyed" mood="-6" hours="24"/></thought>
+  <thought id="gloomy_company" label="Sat near a raincloud" importance="normal"><feeling is="miserable" mood="-2" hours="6"/></thought>
+)";
+
 	class TestThoughtTypes {
 	  public:
 		/// Loads kTestPreamble and `body` as the base file, then `laterBody`, when given, as a later file that

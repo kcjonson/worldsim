@@ -18,6 +18,9 @@ namespace ecs {
 	namespace {
 
 		constexpr std::string_view kSubjectPlaceholder = "{subject}";
+		/// What a label names a subject with no name by; a label always reads whole, where a line naming the subject is
+		/// left unchosen.
+		constexpr std::string_view kNamelessSubject = "someone";
 		constexpr double		   kGameMinutesPerHour = 60.0;
 
 		bool startsCharacter(char byte) {
@@ -331,22 +334,36 @@ namespace ecs {
 		return std::string(shortened);
 	}
 
+	namespace {
+
+		/// `text` with each {subject} filled in by the name the thought was given, shortened to the tuning's
+		/// maxSubjectNameLength, or by `nameless` when it was given none.
+		std::string withSubject(std::string text, const ThoughtTypes& types, const Thoughts& thoughts, const Thought& thought, std::string_view nameless) {
+			if (text.find(kSubjectPlaceholder) == std::string::npos) {
+				return text;
+			}
+			const std::string name = thought.subjectName.has_value()
+										 ? shortenSubjectName(thoughts.subjectNames[*thought.subjectName], types.maxSubjectNameLength())
+										 : std::string(nameless);
+			for (std::size_t at = text.find(kSubjectPlaceholder); at != std::string::npos;
+				 at = text.find(kSubjectPlaceholder, at + name.size())) {
+				text.replace(at, kSubjectPlaceholder.size(), name);
+			}
+			return text;
+		}
+
+	} // namespace
+
 	std::string renderThoughtLine(const ThoughtTypes& types, const Thoughts& thoughts, const Thought& thought) {
 		if (!thought.line.has_value()) {
 			return {};
 		}
-		std::string text = types.type(thought.eventType).lines[*thought.line].text;
-		if (text.find(kSubjectPlaceholder) == std::string::npos) {
-			return text;
-		}
-		const std::string name = thought.subjectName.has_value()
-									 ? shortenSubjectName(thoughts.subjectNames[*thought.subjectName], types.maxSubjectNameLength())
-									 : std::string{};
-		for (std::size_t at = text.find(kSubjectPlaceholder); at != std::string::npos;
-			 at = text.find(kSubjectPlaceholder, at + name.size())) {
-			text.replace(at, kSubjectPlaceholder.size(), name);
-		}
-		return text;
+		// A line naming the subject is chosen only for a subject with a name.
+		return withSubject(types.type(thought.eventType).lines[*thought.line].text, types, thoughts, thought, {});
+	}
+
+	std::string renderThoughtLabel(const ThoughtTypes& types, const Thoughts& thoughts, const Thought& thought) {
+		return withSubject(types.type(thought.eventType).label, types, thoughts, thought, kNamelessSubject);
 	}
 
 	std::string moodCauseLabel(const Mood& mood, const NeedsComponent& needs, const Thoughts* thoughts, const ThoughtTypes& types) {
@@ -357,7 +374,7 @@ namespace ecs {
 				return needs.labelOf(mood.cause.needSlot);
 			case MoodCauseKind::Thought: {
 				const Thought* thought = thoughts != nullptr ? findThought(*thoughts, mood.cause.thought) : nullptr;
-				return thought != nullptr ? types.type(thought->eventType).label : std::string{};
+				return thought != nullptr ? renderThoughtLabel(types, *thoughts, *thought) : std::string{};
 			}
 		}
 		return {};

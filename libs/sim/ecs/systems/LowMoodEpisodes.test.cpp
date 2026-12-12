@@ -64,10 +64,9 @@ namespace ecs::test {
 
 		constexpr uint32_t kSeed = 20261205;
 
-		/// The thought types the tests' behaviors give: the stack holding it together builds, the relief's words, and a
-		/// momentary thought each think-only behavior gives, which the tests count its picks by.
+		/// The thought types the tests' behaviors give beside the shipped ones (holding it together's stack among them): the
+		/// relief's words, and a momentary thought each think-only behavior gives, which the tests count its picks by.
 		constexpr const char* kThoughts = R"(
-  <thought id="bottled_up" label="Bottled up" importance="normal" stacks="true"><feeling is="resigned" mood="-2" hours="24"/></thought>
   <thought id="test_relieved" label="Felt better" importance="normal"><feeling is="relieved" mood="+1" hours="1"/></thought>
   <thought id="test_held" label="Held it in" importance="normal"><feeling is="content"/></thought>
   <thought id="test_sighed" label="Sighed" importance="normal"><feeling is="content"/></thought>
@@ -251,7 +250,7 @@ namespace ecs::test {
 			actions = resolveActionEntries(loaded.library);
 			ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
 			world->registerSystem<ActionSystem>(actions.actions, rngSeed);
-			thoughtTypes = std::make_unique<testing::TestThoughtTypes>(kThoughts);
+			thoughtTypes = std::make_unique<testing::TestThoughtTypes>(std::string(kThoughts) + std::string(testing::kShippedThinkThoughts));
 			ASSERT_TRUE(thoughtTypes->errors.empty()) << ::testing::PrintToString(thoughtTypes->errors);
 			world->registerSystem<ThoughtSystem>(thoughtTypes->types, rngSeed);
 			testing::LibraryNames names = testing::LibraryNames::of(testing::shippedEntries());

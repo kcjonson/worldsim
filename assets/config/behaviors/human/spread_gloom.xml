@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/spread_gloom: Spread gloom. See /docs/design/game-systems/colonists/mood.md (Social, How it spreads). He
+     mopes where he stands among the others, and each colonist who sees him start gets a thought. -->
+<behavior id="spread_gloom" label="Moping">
+  <!-- Ramp 25 / 15, base 4, cooldown 6 h. -->
+  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="6" announce="moped" tendency="Mopes" toast="warn">
+    <!-- 2+ colonists within 5 m. -->
+    <requires when="count_near(colonist, 5) >= 2"/>
+    <!-- Low colony mood x2. -->
+    <weight when="colony_mood &lt; 30" multiply="2"/>
+    <effect chain="mope"/>
+    <ends after="task"/>
+    <!-- Duration: 1 h. -->
+    <ends hours="1"/>
+    <relief amount="none"/>
+  </lowMood>
+
+  <chain id="mope">
+    <think thought="gloomy_company" to="witnesses"/>
+    <do action="mope"/>
+  </chain>
+
+  <action id="mope" label="Mope" seconds="60" hands="any" interruptable="true"/>
+</behavior>

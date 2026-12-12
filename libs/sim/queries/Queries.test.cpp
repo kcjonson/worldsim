@@ -16,7 +16,9 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/ShippedConfig.test.h>
+#include <ecs/ActionEntries.h>
 #include <ecs/World.h>
+#include <ecs/components/Action.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/MemoryQueries.h>
@@ -2167,6 +2169,25 @@ namespace queries::test {
 		const ecs::EntityID moodless = humanSeenAt({2.0F, 0.0F}, 100.0);
 		EXPECT_EQ(evaluator->factOf(asked, world, candidateOf(CandidateKind::Mover, moodless), fact::kHumanMood), std::nullopt)
 			<< "a human with no mood";
+	}
+
+	// sleeping: 1 for a creature candidate whose action is an asleep one, so a query passes over a sleeper; 0 awake or
+	// doing nothing.
+	TEST_F(QueriesTest, SleepingReadsACreatureCandidateAsleep) {
+		load(R"(<query id="awake_near"><from kind="colonist"/><exclude fact="distance" above="10"/><exclude fact="sleeping"/><weigh fact="distance" by="-1"/></query>)");
+		world.now = 105.0;
+		world.recentSightingGameMinutes = 30.0;
+		const ecs::EntityID sleeper = humanSeenAt({1.0F, 0.0F}, 100.0);
+		const ecs::EntityID waking = humanSeenAt({3.0F, 0.0F}, 100.0);
+		ecs::ActionValues asleep;
+		asleep.asleep = true;
+		ecs::Action sleeping;
+		sleeping.values = &asleep;
+		conditionWorld.addComponent<ecs::Action>(sleeper, sleeping);
+		conditionWorld.addComponent<ecs::Action>(waking, ecs::Action{});
+		EXPECT_EQ(pickOf(run("awake_near")).entity, waking) << "the nearer one sleeps";
+		conditionWorld.getComponent<ecs::Action>(sleeper)->values = nullptr;
+		EXPECT_EQ(pickOf(run("awake_near")).entity, sleeper) << "awake, the nearer";
 	}
 
 	// mood_source: how much of what the creature feels is about a human candidate, and which way, so a snipe's query

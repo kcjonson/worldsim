@@ -161,6 +161,11 @@ public:
 	/// stowed-tool drop).
 	void setDropResourceCallback(DropResourceCallback callback) { m_onDropResource = std::move(callback); }
 
+	/// Told with the colonist as his episode's act begins, once an episode, so a behavior that never reaches its act is
+	/// never announced to the player: the scene raises the behavior's toast. Fires from inside the system's update.
+	using EpisodeActCallback = std::function<void(EntityID colonist)>;
+	void setEpisodeActCallback(EpisodeActCallback callback) { m_onEpisodeAct = std::move(callback); }
+
 	/// What a harvest or pickup found its source to be at the moment it completed.
 	enum class SourceState : uint8_t {
 		Gone,		// already removed (another colonist's cut or clear, a fell): yields nothing
@@ -449,6 +454,9 @@ private:
 	void headToTarget(EntityID entity, struct Task& task, const ChainTarget& target);
 	/// Whether `target` is an item used from its use areas, whose stand point a creature must reach, not just come near.
 	[[nodiscard]] bool usedFromUseArea(const ChainTarget& target) const;
+	/// He is beside the creature `target` names: within kActionReachMeters of its edge. Two creatures push each other
+	/// apart, so neither ever reaches the other's own spot.
+	[[nodiscard]] bool besideCreature(const ChainActor& actor, const ChainTarget& target) const;
 
 	/// The `do` step after the current `go`, which acts on what it walks to; null when the next step is anything else.
 	[[nodiscard]] const assets::DoStep* doStepAfterGo(const struct Task& task) const;
@@ -734,6 +742,8 @@ private:
 
 	/// Callback for dropping loose units as a ground pile
 	DropResourceCallback m_onDropResource = nullptr;
+
+	EpisodeActCallback m_onEpisodeAct = nullptr;
 
 	/// Callback taking a harvested or picked-up source from the world
 	TakeSourceCallback m_onTakeSource = nullptr;

@@ -6,6 +6,7 @@
 #include <ecs/LoosePileIndex.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/World.h>
+#include <ecs/components/Action.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/ResourceStack.h>
@@ -868,6 +869,11 @@ namespace queries {
 			}
 			if (factIndex == fact::kHumanMood) {
 				return humanMood(candidate).value_or(0.0F);
+			}
+			if (factIndex == fact::kSleeping) {
+				const ecs::Action* action =
+					candidate.kind == CandidateKind::Mover && world.world != nullptr ? world.world->getComponent<ecs::Action>(candidate.entity) : nullptr;
+				return action != nullptr && action->asleep() ? 1.0F : 0.0F;
 			}
 			return 0.0F;
 		}

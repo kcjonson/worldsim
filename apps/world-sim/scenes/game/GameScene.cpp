@@ -1568,6 +1568,13 @@ namespace {
 			ecsWorld->getSystem<ecs::MoodSystem>().setBandDropCallback([this](ecs::EntityID colonist, const assets::MoodBand& band) {
 				toastColonist(colonist, band.name, band.toast);
 			});
+			// An episode's toast comes as its act begins, so one that never gets that far tells the player nothing; a band's
+			// quiet hours are the band toast's own and hold none of these back.
+			actionSystem.setEpisodeActCallback([this, &decisions = aiDecisionSystem](ecs::EntityID colonist) {
+				if (const std::optional<ecs::AIDecisionSystem::EpisodeToast> toast = decisions.episodeToastOf(colonist)) {
+					toastColonist(colonist, toast->text, toast->level);
+				}
+			});
 
 			// The chains of the behavior library: the decision offers them and the runner runs them, over one query
 			// evaluator, which forgets a creature once it is destroyed.

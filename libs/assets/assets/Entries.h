@@ -57,7 +57,7 @@ namespace assets {
 		std::string_view tuning;
 	};
 
-	inline constexpr std::array<FactDeclaration, 28> kFacts = {{
+	inline constexpr std::array<FactDeclaration, 29> kFacts = {{
 		{.name = "distance", .takesArgument = false, .tuning = {}},
 		{.name = "held", .takesArgument = false, .tuning = {}},
 		{.name = "on_shore", .takesArgument = false, .tuning = "within"},
@@ -86,6 +86,7 @@ namespace assets {
 		{.name = "flammable", .takesArgument = false, .tuning = {}},
 		{.name = "colony_stock", .takesArgument = false, .tuning = {}},
 		{.name = "destination_distance", .takesArgument = false, .tuning = {}},
+		{.name = "sleeping", .takesArgument = false, .tuning = {}},
 	}};
 
 	/// The providers the sim implements that set a need's level each tick (`<setBy provider>`).
@@ -334,6 +335,9 @@ namespace assets {
 	struct ChainStep {
 		std::variant<GoStep, DoStep, HaveStep, ThinkStep, NeedStep, DropStep, RunStep, LeaveColonyStep> step;
 		uint8_t																							ends = 0;
+		/// `<ends on="target_left" beyond>`: the creature target has left once it is more than this many metres from him
+		/// (out of earshot), rather than once it moves from where it stood as the step began.
+		std::optional<float> leftBeyond;
 	};
 
 	struct ChainEntry {

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/snipe: Snipe / insult. See /docs/design/game-systems/colonists/mood.md (Social). He walks up to a colonist, gets
+     a petty remark in, and walks on; the target gets a thought and keeps doing what he was doing. -->
+<behavior id="snipe" label="Sniping at {target}">
+  <!-- Ramp 40 / 30, base 6, cooldown 3 h. -->
+  <lowMood rampStart="40" rampFull="30" base="6" cooldownHours="3" announce="snapped_at" tendency="Snipes" toast="warn">
+    <!-- A colonist within 5 m. -->
+    <target query="who_to_snipe_at"/>
+    <!-- Dislikes the target x3: relationships answer it. -->
+    <weight when="dislikes(target)" multiply="3"/>
+    <!-- Crowded x1.5: crowding answers it. -->
+    <weight when="crowded" multiply="1.5"/>
+    <!-- Low Civility x2. -->
+    <weight when="attribute(civility) &lt;= 6" multiply="2"/>
+    <effect chain="snipe"/>
+    <!-- Duration 2 min: the exchange finishes with the remark. -->
+    <ends after="task"/>
+    <relief amount="none"/>
+    <!-- Low Civility raises his baseline. -->
+    <affinity attribute="civility" from="10" to="0" add="0.5"/>
+  </lowMood>
+
+  <!-- The target's task is never touched, so nothing is claimed. -->
+  <chain id="snipe">
+    <go to="target"/>
+    <do action="snipe">
+      <ends on="target_gone"/>
+    </do>
+    <think thought="sniped_at" to="target"/>
+  </chain>
+
+  <!-- A colony member he saw lately within 5 m, awake; disliked and nearer first, and one whose doings pull him down. -->
+  <query id="who_to_snipe_at" pick="weighted">
+    <from kind="colonist"/>
+    <exclude fact="distance" above="5"/>
+    <exclude fact="sleeping"/>
+    <weigh fact="distance" by="-0.2"/>
+    <weigh fact="opinion" by="-5"/>
+    <weigh fact="mood_source" by="-6"/>
+  </query>
+
+  <action id="snipe" label="Snipe" seconds="2" hands="any" interruptable="true"/>
+</behavior>

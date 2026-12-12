@@ -693,9 +693,10 @@ namespace ecs::test {
 		EXPECT_NE(pickLines(kSeed + 1), lines);
 	}
 
+	// A label names its subject as a line does, and reads "someone" for a subject with no name, since a label always shows.
 	TEST(ThoughtLines, SubjectIsRenderedByNameAndALineNamingNoOneIsSkipped) {
 		testing::TestThoughtTypes rules(R"(
-  <thought id="talked" label="Talked" importance="normal">
+  <thought id="talked" label="Talked with {subject}" importance="normal">
     <feeling is="content"/>
     <line>{subject} gets me.</line>
   </thought>
@@ -720,8 +721,15 @@ namespace ecs::test {
 			const ThoughtHandle handle = thoughts.create({.colonist = ada, .eventType = rules.type(type), .subject = subject});
 			return renderThoughtLine(rules.types, *world.getComponent<Thoughts>(ada), *findThought(*world.getComponent<Thoughts>(ada), handle.thought));
 		};
+		const auto labelOf = [&](std::string_view type, ThoughtSubject subject) {
+			const ThoughtHandle handle = thoughts.create({.colonist = ada, .eventType = rules.type(type), .subject = subject});
+			return renderThoughtLabel(rules.types, *world.getComponent<Thoughts>(ada), *findThought(*world.getComponent<Thoughts>(ada), handle.thought));
+		};
 		EXPECT_EQ(lineOf("talked", ThoughtSubject::aboutColonist(idris)), "Idris gets me.");
 		EXPECT_EQ(lineOf("talked", ThoughtSubject::aboutNothing()), "") << "the only line names a subject there is none of";
+		EXPECT_EQ(labelOf("talked", ThoughtSubject::aboutColonist(idris)), "Talked with Idris");
+		EXPECT_EQ(labelOf("talked", ThoughtSubject::aboutNothing()), "Talked with someone");
+		EXPECT_EQ(labelOf("admired", ThoughtSubject::aboutColonist(idris)), "Admired");
 
 		std::set<std::string> aboutStatue;
 		for (int pick = 0; pick < 2; ++pick) {

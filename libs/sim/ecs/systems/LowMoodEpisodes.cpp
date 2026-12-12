@@ -657,6 +657,21 @@ namespace ecs {
 		return lowMoodLabelText(entry.label.empty() ? entry.id : entry.label, held != nullptr ? held->targetName : nullptr);
 	}
 
+	std::optional<AIDecisionSystem::EpisodeToast> AIDecisionSystem::episodeToastOf(EntityID colonist) const {
+		const auto* held = world->getComponent<LowMoodEpisode>(colonist);
+		if (held == nullptr || library == nullptr || held->behavior.index >= library->behaviors.size()) {
+			return std::nullopt;
+		}
+		const assets::BehaviorEntry& behavior = library->behaviors[held->behavior.index];
+		if (behavior.lowMood->toast == assets::ToastLevel::None) {
+			return std::nullopt;
+		}
+		return EpisodeToast{
+			.level = behavior.lowMood->toast,
+			.text = lowMoodLabelText(behavior.label.empty() ? behavior.id : behavior.label, held->targetName),
+		};
+	}
+
 	const std::string* AIDecisionSystem::keepTargetName(std::string name) {
 		const auto kept = std::ranges::find(episodeTargetNames, name);
 		if (kept != episodeTargetNames.end()) {

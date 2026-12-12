@@ -484,6 +484,11 @@ Kevin, 2026-12-12, on the stage 3 design:
 10. Skip hygiene / go anywhere requires something to relieve (bladder or digestion under 80), so he does not leave a pile from nothing; and it is twice as likely when his bladder or digestion is his mood cause, the cause multiplier.
 11. Oversleep's sleep spot is a bed he knows within 50 m, else where he stands: a bed farther off is farther than he walks in a mood.
 12. Dawdle's "no recreation" is recreation under 30, the need's own seek level; Wander off alone's "recent argument" is an argument within the last 24 game hours.
+13. A behavior's toast comes as he starts it, once, not as he sets off toward it, so one that never gets started tells the player nothing.
+14. Vent, Snipe, and Argue: he walks up to stand beside the other colonist, following him if he walks on; if the other is gone before he gets there, the episode is over with nothing said and no relief.
+15. Out of earshot, for Vent and Argue, is farther than 5 m from him, the distance he picks someone within.
+16. A sleeping colonist is nobody to vent to, snipe at, or argue with, and does not see someone mope.
+17. What the others feel, each small and short, below the relief it answers: the listener's "Got an earful from Bob", -2 for 6 h; "Sniped at by Bob", -4 for 12 h; "Argued at by Bob", -6 for a day, -8 for one of low Civility; and each colonist who sees Bob start moping, "Sat near a raincloud", -2 for 6 h.
 
 ## Addendum: superseded content
 

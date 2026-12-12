@@ -17,6 +17,7 @@
 #include "../../components/Inventory.h"
 #include "../../components/LowMood.h"
 #include "../../components/Memory.h"
+#include "../../components/Mood.h"
 #include "../../components/Movement.h"
 #include "../../components/NavPath.h"
 #include "../../components/Needs.h"
@@ -143,6 +144,9 @@ namespace ecs {
 			}
 		}
 		episode->actStartedAt = clockSeconds();
+		if (m_onEpisodeAct) {
+			m_onEpisodeAct(entity);
+		}
 	}
 
 	void ActionSystem::retireHanded(EntityID entity, const ChainStart& start) const {
@@ -440,6 +444,17 @@ namespace ecs {
 		return item != nullptr && !item->world.useAreas.empty();
 	}
 
+	bool ActionSystem::besideCreature(const ChainActor& actor, const ChainTarget& target) const {
+		const auto* at = target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity) ? world->getComponent<Position>(target.entity) : nullptr;
+		if (at == nullptr) {
+			return false;
+		}
+		const auto* own = world->getComponent<AgentRadius>(actor.entity);
+		const auto* theirs = world->getComponent<AgentRadius>(target.entity);
+		const float apart = (own != nullptr ? own->radiusMeters : 0.0F) + (theirs != nullptr ? theirs->radiusMeters : 0.0F);
+		return glm::distance(actor.position.value, at->value) <= apart + kActionReachMeters;
+	}
+
 	bool ActionSystem::claimForGo(const ChainActor& actor, const ChainTarget& target) {
 		const assets::DoStep* next = doStepAfterGo(actor.task);
 		return next == nullptr || next->claims == 0 || takeStepClaims(actor, *next, target);
@@ -502,7 +517,7 @@ namespace ecs {
 				// At a stand point in an item's use area only standing on it counts, not coming within reach of it; a walk
 				// the chain ends with is done only within the movement's arrival, as on the way.
 				const float done = walkEndsChain(task) ? MovementSystem::kArrivalMeters : usedFromUseArea(target) ? 0.0F : kActionReachMeters;
-				if (glm::distance(actor.position.value, target.goal) <= done) {
+				if ((!walkEndsChain(task) && besideCreature(actor, target)) || glm::distance(actor.position.value, target.goal) <= done) {
 					nextStep(task);
 					continue;
 				}
@@ -682,8 +697,11 @@ namespace ecs {
 					}
 				}
 				// A walk something is done at after ends within reach of its target, as creatures bound for one point push
-				// each other apart; a walk the chain ends with (a wander) ends where the movement does.
-				if (!walkEndsChain(task) && !task.standsInUseArea && glm::distance(actor.position.value, task.targetPosition) <= kActionReachMeters) {
+				// each other apart, and beside a creature it walks to; a walk the chain ends with (a wander) ends where the
+				// movement does.
+				const bool inReach = besideCreature(actor, target) ||
+									 (!task.standsInUseArea && glm::distance(actor.position.value, task.targetPosition) <= kActionReachMeters);
+				if (!walkEndsChain(task) && inReach) {
 					task.state = TaskState::Arrived;
 				}
 			}
@@ -1244,9 +1262,13 @@ namespace ecs {
 					break;
 			}
 		}
-		// A creature followed by a `go` has not left; one a `do` acts on has when it is no longer where the step began.
-		return names(ends, assets::EndEvent::TargetLeft) && doStep != nullptr && target.kind == ChainTarget::Kind::Mover &&
-			   live != nullptr && glm::distance(live->value, progress.targetAtStepStart) > kSameSpotMeters;
+		// A creature followed by a `go` has not left; one a `do` acts on has when it is no longer where the step began, or,
+		// with `beyond`, once it is farther than that from him.
+		if (!names(ends, assets::EndEvent::TargetLeft) || doStep == nullptr || target.kind != ChainTarget::Kind::Mover || live == nullptr) {
+			return false;
+		}
+		return step.leftBeyond.has_value() ? glm::distance(live->value, actor.position.value) > *step.leftBeyond
+										   : glm::distance(live->value, progress.targetAtStepStart) > kSameSpotMeters;
 	}
 
 	uint32_t ActionSystem::heldUnits(const ChainActor& actor, uint32_t item) {
@@ -1330,9 +1352,10 @@ namespace ecs {
 				thoughts->create({.colonist = entity, .eventType = thought, .subject = subject});
 				return;
 			}
+			// A creature has thoughts when it has a mood, which they feed: one who has had none yet has them all the same.
 			case assets::ThoughtRecipient::Target:
-				if (target.entity == kInvalidEntity || world->getComponent<Thoughts>(target.entity) == nullptr) {
-					LOG_WARNING(Engine, "[Chain] A <think to=\"target\"> step whose target has no thoughts gives none");
+				if (target.entity == kInvalidEntity || !world->isAlive(target.entity) || world->getComponent<Mood>(target.entity) == nullptr) {
+					LOG_WARNING(Engine, "[Chain] A <think to=\"target\"> step whose target has no mood gives no thought");
 					return;
 				}
 				thoughts->create({.colonist = target.entity, .eventType = thought, .subject = ThoughtSubject::aboutEntity(entity)});
@@ -1343,12 +1366,21 @@ namespace ecs {
 					LOG_WARNING(Engine, "[Chain] A <think to=\"witnesses\"> step with no VisionSystem has no witnesses");
 					return;
 				}
-				for (auto [witness, witnessAt, held] : world->view<Position, Thoughts>()) {
-					(void)held;
+				// Gathered before any is given, since a first thought adds its holder's record.
+				std::vector<EntityID> witnesses;
+				for (auto [witness, witnessAt, mood] : world->view<Position, Mood>()) {
+					(void)mood;
+					// A sleeper sees nothing.
+					if (const auto* doing = world->getComponent<Action>(witness); doing != nullptr && doing->asleep()) {
+						continue;
+					}
 					const auto sight = witness != entity ? vision->sightShape(witness) : std::nullopt;
 					if (sight.has_value() && sight->holds(witnessAt.value, standing)) {
-						thoughts->create({.colonist = witness, .eventType = thought, .subject = ThoughtSubject::aboutEntity(entity)});
+						witnesses.push_back(witness);
 					}
+				}
+				for (const EntityID witness : witnesses) {
+					thoughts->create({.colonist = witness, .eventType = thought, .subject = ThoughtSubject::aboutEntity(entity)});
 				}
 				return;
 			}

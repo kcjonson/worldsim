@@ -160,6 +160,10 @@ namespace ecs {
 	/// tuning's maxSubjectNameLength; empty when it has no line.
 	[[nodiscard]] std::string renderThoughtLine(const ThoughtTypes& types, const Thoughts& thoughts, const Thought& thought);
 
+	/// The thought's label with {subject} filled in as a line's is ("Got an earful from Bob"), "someone" for a subject
+	/// with no name.
+	[[nodiscard]] std::string renderThoughtLabel(const ThoughtTypes& types, const Thoughts& thoughts, const Thought& thought);
+
 	/// His mood cause by its words, as the player reads it: a need by its label ("Hunger"), a thought by its type's label
 	/// ("Bottled up"); empty when nothing pulls his mood down.
 	[[nodiscard]] std::string moodCauseLabel(const Mood& mood, const NeedsComponent& needs, const Thoughts* thoughts, const ThoughtTypes& types);

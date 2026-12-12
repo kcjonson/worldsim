@@ -88,8 +88,8 @@ namespace world_sim {
 	/// ("Day 3, 08:10 to Day 9, 17:42").
 	[[nodiscard]] std::string thoughtWhenText(const ecs::Thought& thought);
 
-	/// The event's label, with " x<count>" for a stack or a merged entry of more than one.
-	[[nodiscard]] std::string thoughtEventText(const ecs::ThoughtTypes& types, const ecs::Thought& thought);
+	/// The event's label, its {subject} named from `record`, with " x<count>" for a stack or a merged entry of more than one.
+	[[nodiscard]] std::string thoughtEventText(const ecs::ThoughtTypes& types, const ecs::Thoughts& record, const ecs::Thought& thought);
 
 	/// "Slept on the ground. Miserable. -10 mood, 1 day", "... -6 mood, while soaked", or with no mood
 	/// effect just "Very hungry. Annoyed.". A stack's amount is its whole effect; a merged entry's is one

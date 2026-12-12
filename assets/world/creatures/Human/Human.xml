@@ -25,6 +25,10 @@
       <behavior id="human/wander_off"/>
       <behavior id="human/oversleep"/>
       <behavior id="human/go_anywhere"/>
+      <behavior id="human/vent"/>
+      <behavior id="human/snipe"/>
+      <behavior id="human/argue"/>
+      <behavior id="human/spread_gloom"/>
       <moodCost need="hunger" cost="25"/>
       <moodCost need="thirst" cost="25"/>
       <moodCost need="energy" cost="20"/>
