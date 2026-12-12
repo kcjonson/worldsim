@@ -103,7 +103,9 @@ namespace {
 			}
 			build.regions = construction::wallRegions(build.shape, steps);
 			build.config = config;
-			build.wallLift = lift >= 0.0F ? lift : worldview::wallLiftFor(worldview::WallLook::ShortWalls, config);
+			build.look = look;
+			build.wallLift = lift >= 0.0F ? lift : worldview::wallLiftFor(look, config);
+			build.blueprintLineColor = blueprintLineColor;
 			build.fullHeightSteps = fullHeightSteps;
 			build.chunkVertexBudget = chunkVertexBudget;
 			build.chunkVertexLimit = chunkVertexLimit;
@@ -171,6 +173,8 @@ namespace {
 		assets::ViewConfig				config;
 		cedar::Color				wallColor{0.6F, 0.45F, 0.3F, 1.0F};
 		cedar::Color				openingColor{0.2F, 0.3F, 0.9F, 1.0F};
+		cedar::Color				blueprintLineColor{0.9F, 0.1F, 0.8F, 0.65F};
+		worldview::WallLook				look = worldview::WallLook::ShortWalls;
 		/// The density the view is built at: the reference level's unless a test sets another.
 		float							pixelsPerMeter = 24.0F;
 		/// A built wall's height in steps of `fullHeightSteps` where it is not full.
@@ -859,37 +863,185 @@ namespace {
 		EXPECT_TRUE(innerFace);
 	}
 
-	// An unbuilt door on a built wall draws over the cap as a ghost, see-through at the opening style's ghostAlpha, across
-	// the whole cap as drawn; the cap under it stays whole. Everything else a built wall draws is opaque.
-	TEST_F(WallViewTest, UnbuiltOpeningOnBuiltWall) {
+	// An unbuilt door on a built wall is lines over the wall drawn whole (section 7.8): nothing of it is filled, and the
+	// cap under it is one piece. Where its notch does not draw, the outline of its whole width on the cap; where it
+	// does, the notch's edges, leaning back as the jambs will. At both, the outline of its elevation on the south face.
+	TEST_F(WallViewTest, BlueprintOpeningIsItsOutline) {
 		const SegmentId segment = wall({0, 0}, {4000, 0});
 		ASSERT_NE(world.addOpening(segment, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
-		const worldview::WallView wallView = view();
-		ASSERT_TRUE(wallView.error.empty()) << wallView.error;
-		Box ghost;
-		for (const DrawnVertex& vertex : verticesOf(wallView, origin)) {
-			if (vertex.color.a < 0.99F && vertex.x > 1.0F && vertex.x < 3.0F) {
-				ghost.minY = std::min(ghost.minY, vertex.y);
-				ghost.maxY = std::max(ghost.maxY, vertex.y);
-				ghost.minX = std::min(ghost.minX, vertex.x);
-				ghost.maxX = std::max(ghost.maxX, vertex.x);
+		const auto capIsWhole = [&](const worldview::WallView& wallView) {
+			std::size_t capVertices = 0;
+			for (const DrawnVertex& vertex : verticesOf(wallView, origin)) {
+				capVertices += sameColor(vertex.color, wallColor) ? 1 : 0;
+			}
+			return capVertices <= 8U;
+		};
+
+		// At 24 px a metre the 0.06 m notch is under two pixels. The cap runs from -0.26 to -0.14 on the screen
+		// (FaceWidths) and the south face from there down to the ground at 0.1.
+		const worldview::WallView far = view();
+		ASSERT_TRUE(far.error.empty()) << far.error;
+		EXPECT_TRUE(reachOf(far, openingColor).empty());
+		EXPECT_TRUE(capIsWhole(far));
+		// A line a pixel wide reaches half of it and half a pixel of feather from its centre.
+		const float farReach = 1.0F / pixelsPerMeter;
+		const Box	farLines = reachOf(far, blueprintLineColor);
+		ASSERT_FALSE(farLines.empty());
+		EXPECT_NEAR(farLines.minX, 1.55F - farReach, 0.002F);
+		EXPECT_NEAR(farLines.maxX, 2.45F + farReach, 0.002F);
+		EXPECT_NEAR(farLines.minY, -0.26F - farReach, 0.002F);
+		EXPECT_NEAR(farLines.maxY, 0.1F + farReach, 0.002F);
+		// The cap's outline crosses the cap at the door's two ends.
+		EXPECT_FALSE(reachOf(far, blueprintLineColor, 1.54F, 1.56F).empty());
+
+		pixelsPerMeter = 48.0F;
+		const worldview::WallView near = view();
+		ASSERT_TRUE(near.error.empty()) << near.error;
+		EXPECT_TRUE(reachOf(near, openingColor).empty());
+		EXPECT_TRUE(capIsWhole(near));
+		const float nearHalf = 1.0F / pixelsPerMeter;
+		const Box	nearLines = reachOf(near, blueprintLineColor);
+		// The notch's edges reach 0.04 m past the clear width at each end, under the leaning jambs.
+		EXPECT_NEAR(nearLines.minX, 1.51F - nearHalf, 0.002F);
+		EXPECT_NEAR(nearLines.maxX, 2.49F + nearHalf, 0.002F);
+		// They step in from the cap's edges to the leaf, 0.02 m, and nothing of them crosses the leaf's own top
+		// between: the lines there are the notch's two backs, at -0.24 and -0.16.
+		for (const DrawnVertex& vertex : verticesOf(near, origin)) {
+			if (sameTint(vertex.color, blueprintLineColor) && vertex.x > 1.6F && vertex.x < 2.4F && vertex.y < -0.15F) {
+				EXPECT_TRUE(std::abs(vertex.y + 0.24F) <= nearHalf + 0.001F || std::abs(vertex.y + 0.16F) <= nearHalf + 0.001F) << vertex.y;
 			}
 		}
-		ASSERT_FALSE(ghost.empty());
-		// The cap runs from -0.26 to -0.14 on the screen (FaceWidths); the ghost spans it, its outline reaching a little
-		// past.
-		EXPECT_LE(ghost.minY, -0.26F + 0.002F);
-		EXPECT_GE(ghost.maxY, -0.14F - 0.002F);
-		// The cap is one piece from end to end, under the door too.
-		const Box cap = boxOf(wallView, wallColor);
-		// A free end has no taper, so the cap runs the wall's whole length.
-		EXPECT_NEAR(cap.minX, 0.0F, 0.002F);
-		EXPECT_NEAR(cap.maxX, 4.0F, 0.002F);
-		std::size_t capVertices = 0;
-		for (const DrawnVertex& vertex : verticesOf(wallView, origin)) {
-			capVertices += sameColor(vertex.color, wallColor) ? 1 : 0;
+		// The elevation's outline runs down the south face to the ground.
+		EXPECT_NEAR(nearLines.maxY, 0.1F + nearHalf, 0.002F);
+	}
+
+	// Section 7.5: an opening's notch draws from the level where it is notchMinimumPixels deep.
+	TEST_F(WallViewTest, NotchByLevel) {
+		const float		   southTone = assets::faceTone({0.0F, 1.0F}, config);
+		const cedar::Color leafFace{openingColor.r * southTone, openingColor.g * southTone, openingColor.b * southTone, 1.0F};
+		const auto		   count = [&](const worldview::WallView& wallView, const cedar::Color& color, float x, float y) {
+			std::size_t found = 0;
+			for (const DrawnVertex& vertex : verticesOf(wallView, origin)) {
+				found += sameColor(vertex.color, color) && std::abs(vertex.x - x) < 0.0015F && std::abs(vertex.y - y) < 0.0015F ? 1 : 0;
+			}
+			return found;
+		};
+		const auto builtOpening = [&](const char* type, const char* thickness, const char* wallThickness) {
+			world = construction::ConstructionWorld();
+			const SegmentId				  segment = wall({0, 0}, {4000, 0}, wallThickness);
+			const construction::OpeningId opening = world.addOpening(segment, 0.5F, type, "Wood", thickness);
+			EXPECT_NE(opening, construction::kInvalidOpening);
+			EXPECT_TRUE(world.setOpeningState(opening, FoundationState::Built));
+		};
+
+		// A Regular door in a Standard wall: 0.06 m deep, 1.4 px at 24 px a metre and 2.9 px at 48.
+		builtOpening("Door", "Regular", "Standard");
+		const worldview::WallView far = view();
+		ASSERT_TRUE(far.error.empty()) << far.error;
+		// No notch: the cap is one rectangle, the door's plan drawing lies across it, and its elevation is flush on
+		// the south face from the ground up to the cap.
+		EXPECT_TRUE(boxOf(far, wallColor, 1.0F, 3.0F).empty());
+		EXPECT_TRUE(boxOf(far, leafFace).empty());
+		const Box flush = reachOf(far, leafFace);
+		ASSERT_FALSE(flush.empty());
+		EXPECT_NEAR(flush.minX, 1.55F, 0.002F);
+		EXPECT_NEAR(flush.maxX, 2.45F, 0.002F);
+		EXPECT_NEAR(flush.maxY, 0.1F, 0.002F);
+		EXPECT_NEAR(flush.minY, -0.14F, 0.002F);
+		const Box across = reachOf(far, openingColor);
+		EXPECT_LE(across.minY, -0.26F + 0.002F);
+		EXPECT_GE(across.maxY, -0.14F - 0.002F);
+
+		pixelsPerMeter = 48.0F;
+		const worldview::WallView near = view();
+		ASSERT_TRUE(near.error.empty()) << near.error;
+		EXPECT_TRUE(near.warning.empty()) << near.warning;
+		// The cap steps in 0.02 m on both sides, from its edges at -0.26 and -0.14 to the leaf at -0.24 and -0.16,
+		// 0.04 m past the clear width at each end where the jambs lean back.
+		for (const float x : {1.51F, 2.49F}) {
+			for (const float y : {-0.26F, -0.24F, -0.16F, -0.14F}) {
+				EXPECT_GE(count(near, wallColor, x, y), 1U) << x << ", " << y;
+			}
 		}
-		EXPECT_LE(capVertices, 8U) << "a cap cut at the door would have more corners";
+		// The leaf's own face stands straight at the notch's back, from the ground 0.06 m in from the wall's base
+		// up to the cap.
+		const Box leaf = boxOf(near, leafFace);
+		ASSERT_FALSE(leaf.empty());
+		EXPECT_NEAR(leaf.maxY, 0.04F, 0.0015F);
+		EXPECT_NEAR(leaf.minY, -0.16F, 0.0015F);
+		EXPECT_NEAR(leaf.minX, 1.51F, 0.0015F);
+		EXPECT_NEAR(leaf.maxX, 2.49F, 0.0015F);
+		// Its top is its plan drawing at its own thickness, on the cap between the two notches.
+		const Box top = boxOf(near, {openingColor.r, openingColor.g, openingColor.b, assets::ConstructionRegistry::Get().rendering().opening.fillAlpha});
+		ASSERT_FALSE(top.empty());
+		EXPECT_NEAR(top.minY, -0.24F, 0.0015F);
+		EXPECT_NEAR(top.maxY, -0.16F, 0.0015F);
+		// A jamb stands at each end of the notch toward the viewer: the west one looks east.
+		const Box westJamb = boxOf(near, faceColor(1.0F, 0.0F));
+		ASSERT_FALSE(westJamb.empty());
+		EXPECT_NEAR(westJamb.minX, 1.51F, 0.0015F);
+		EXPECT_NEAR(westJamb.maxX, 1.55F, 0.0015F);
+		EXPECT_NEAR(westJamb.maxY, 0.1F, 0.0015F);
+
+		// A window's notch runs from the cap down to its sill, 0.9 m of the wall's 2.5 m, and the wall's top shows
+		// there: the glass from -0.16 down to 0.04 - 0.36 * 0.2, then the sill out to the face's own line at that
+		// height, 0.0144 m in from the base, then the wall below.
+		builtOpening("Window", "Regular", "Standard");
+		const worldview::WallView window = view();
+		ASSERT_TRUE(window.error.empty()) << window.error;
+		const Box glass = boxOf(window, leafFace);
+		ASSERT_FALSE(glass.empty());
+		EXPECT_NEAR(glass.minY, -0.16F, 0.0015F);
+		EXPECT_NEAR(glass.maxY, 0.04F - 0.072F, 0.0015F);
+		// The sill's top is the wall's own colour, as its cap is. It widens by the jambs' lean at that height, 0.0144 m
+		// at each end. The far side's sill is drawn too, behind the glass.
+		for (const float x : {1.7F - 0.0144F, 2.3F + 0.0144F}) {
+			EXPECT_GE(count(window, wallColor, x, 0.04F - 0.072F), 1U) << x;
+			EXPECT_GE(count(window, wallColor, x, 0.1F - 0.0144F - 0.072F), 1U) << x;
+		}
+		const Box sills = boxOf(window, wallColor, 1.68F, 1.69F);
+		EXPECT_NEAR(sills.minY, -0.1F + 0.0144F - 0.072F, 0.0015F);
+		EXPECT_NEAR(sills.maxY, 0.1F - 0.0144F - 0.072F, 0.0015F);
+		const Box below = boxOf(window, faceColor(0.0F, 1.0F), 1.68F, 2.32F);
+		ASSERT_FALSE(below.empty());
+		EXPECT_NEAR(below.maxY, 0.1F, 0.0015F);
+		EXPECT_NEAR(below.minY, 0.1F - 0.0144F - 0.072F, 0.0015F);
+
+		// A Thick opening in a Light wall is 0.015 m in from the base, 2.4 px at the 160 level, and wider than the
+		// cap: the cap is cut at the jambs, 0.03 m back from the clear width, and the leaf's top stands 0.015 m proud
+		// of it on each side.
+		pixelsPerMeter = 160.0F;
+		builtOpening("Door", "Thick", "Light");
+		const worldview::WallView thick = view();
+		ASSERT_TRUE(thick.error.empty()) << thick.error;
+		EXPECT_TRUE(thick.warning.empty()) << thick.warning;
+		EXPECT_TRUE(boxOf(thick, wallColor, 1.525F, 2.475F).empty());
+		EXPECT_GE(count(thick, wallColor, 1.52F, -0.245F), 1U);
+		EXPECT_GE(count(thick, wallColor, 2.48F, -0.155F), 1U);
+		const Box proud = boxOf(thick, openingColor);
+		ASSERT_FALSE(proud.empty());
+		EXPECT_NEAR(proud.minY, -0.26F, 0.0015F);
+		EXPECT_NEAR(proud.maxY, -0.14F, 0.0015F);
+
+		// At full height a door's notch stops at its head, 2.0 m of 2.5 m: a recess in the face under a whole cap,
+		// the leaf set back in it from the ground to the head.
+		pixelsPerMeter = 48.0F;
+		look = worldview::WallLook::FullHeight;
+		builtOpening("Door", "Regular", "Standard");
+		const worldview::WallView full = view();
+		ASSERT_TRUE(full.error.empty()) << full.error;
+		const float fullLift = worldview::wallLiftFor(look, config) * assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		EXPECT_TRUE(boxOf(full, wallColor, 1.0F, 3.0F).empty());
+		EXPECT_TRUE(reachOf(full, openingColor).empty());
+		const Box recess = boxOf(full, leafFace);
+		ASSERT_FALSE(recess.empty());
+		EXPECT_NEAR(recess.maxY, 0.04F, 0.0015F);
+		EXPECT_NEAR(recess.minY, 0.04F - 0.8F * fullLift, 0.0015F);
+		// The face over the head runs on above it, up to the cap.
+		const Box lintel = boxOf(full, faceColor(0.0F, 1.0F), 1.6F, 2.4F);
+		EXPECT_TRUE(lintel.empty());
+		EXPECT_GE(count(full, faceColor(0.0F, 1.0F), 1.55F - 0.04F * 0.8F, 0.1F - 0.04F * 0.8F - 0.8F * fullLift), 1U);
+		EXPECT_GE(count(full, faceColor(0.0F, 1.0F), 1.51F, 0.06F - fullLift), 1U);
 	}
 
 	/// Triangles over every chunk of a view, checking each index lies in its chunk, and per colour (at any coverage,
