@@ -631,6 +631,56 @@ TEST_F(WallVsExisting, ParallelOverlapStillFailsDespiteTouchingJunction) {
 	EXPECT_EQ(r.code, ValidationCode::WallsOverlap);
 }
 
+// A wall arriving at the wall (2,6)->(10,6) from above, at angles from 20 to 160 degrees, its end `offset`
+// mm off that wall's centre line (negative: short of it, positive: past it). Within sqrt(2) mm it joins; the
+// first whole millimetre refused is 2, past as a crossing and short as an overlap of the bands.
+TEST_F(WallVsExisting, AWallEndJoinsWithinTheRoundingAndIsRefusedBeyondIt) {
+	for (int degrees = 20; degrees <= 160; degrees += 7) {
+		for (const std::int64_t offset : {-50, -3, -2, -1, 0, 1, 2, 3, 50}) {
+			ConstructionWorld world;
+			const FoundationId host = hostFoundation(world);
+			ASSERT_TRUE(world.commitSegment({2000, 6000}, {10000, 6000}, "Wood", "Standard", host, world.version()).ok());
+			const geometry::Vec2i64 end{6000, 6000 - offset};
+			const double			angle = static_cast<double>(degrees) * std::numbers::pi / 180.0;
+			const geometry::Vec2i64 start{
+				end.x + static_cast<std::int64_t>(std::lround(2000.0 * std::cos(angle))), end.y + static_cast<std::int64_t>(std::lround(2000.0 * std::sin(angle)))
+			};
+			const ValidationResult result =
+				ConstructionValidator(defaults(), world).validateWallSegment(geometry::dequantize(start), geometry::dequantize(end), standardWood(), host);
+			const std::string label = std::to_string(degrees) + " degrees, " + std::to_string(offset) + " mm";
+			if (std::abs(offset) <= 1) {
+				EXPECT_TRUE(result.ok()) << label << ": code " << static_cast<int>(result.code);
+				const SegmentCommitResult commit = world.commitSegment(start, end, "Wood", "Standard", host, world.version());
+				ASSERT_TRUE(commit.ok()) << label;
+				EXPECT_EQ(commit.createdSegments.size(), 3U) << label << ": the wall split at the end";
+				const VertexId joint = world.vertexAt(end);
+				ASSERT_NE(joint, kInvalidVertex) << label;
+				EXPECT_EQ(world.getVertex(joint)->segments.size(), 3U) << label;
+			} else if (offset > 0) {
+				EXPECT_EQ(result.code, ValidationCode::XCrossing) << label;
+				EXPECT_EQ(world.commitSegment(start, end, "Wood", "Standard", host, world.version()).status, SegmentStatus::XCrossing) << label;
+			} else if (offset >= -50) {
+				EXPECT_EQ(result.code, ValidationCode::WallsOverlap) << label;
+			}
+		}
+	}
+}
+
+// A wall along another to within the rounding at both ends overlaps it, and is refused as the exact one is. An
+// end a millimetre from another wall's end, not on it, joins neither wall: a junction there would leave a
+// millimetre of wall, so the two overlap. A continuation from the end itself joins.
+TEST_F(WallVsExisting, AWallAlongAnotherWithinTheRoundingOverlapsIt) {
+	ConstructionWorld  world;
+	const FoundationId host = hostFoundation(world);
+	ASSERT_TRUE(world.commitSegment({2000, 6000}, {10000, 6000}, "Wood", "Standard", host, world.version()).ok());
+	const ConstructionValidator validator(defaults(), world);
+	EXPECT_EQ(validator.validateWallSegment({3.0F, 6.001F}, {9.0F, 6.0F}, standardWood(), host).code, ValidationCode::WallsOverlap);
+	EXPECT_EQ(validator.validateWallSegment({1.0F, 6.001F}, {6.0F, 5.999F}, standardWood(), host).code, ValidationCode::WallsOverlap);
+	EXPECT_EQ(validator.validateWallSegment({10.0F, 6.001F}, {11.5F, 6.0F}, standardWood(), host).code, ValidationCode::WallsOverlap);
+	EXPECT_EQ(validator.validateWallSegment({10.001F, 6.0F}, {10.0F, 9.0F}, standardWood(), host).code, ValidationCode::WallsOverlap);
+	EXPECT_EQ(validator.validateWallSegment({10.0F, 6.0F}, {11.5F, 6.001F}, standardWood(), host).code, ValidationCode::Ok);
+}
+
 TEST_F(WallVsExisting, DistantParallelWallOk) {
 	ConstraintConfig  cfg = defaults();
 	ConstructionWorld world;

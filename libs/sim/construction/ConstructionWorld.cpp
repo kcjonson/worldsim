@@ -1,5 +1,7 @@
 #include "ConstructionWorld.h"
 
+#include "WallJoin.h"
+
 #include <polygon/ChainSplice.h>
 #include <predicates/Predicates.h>
 
@@ -26,20 +28,6 @@ namespace construction {
 					return CommitStatus::BooleanResultHasHole;
 			}
 			return CommitStatus::BooleanInvalidInput;
-		}
-
-		// Exact test: does `p` lie strictly on the interior of segment [s0,s1]?
-		// Collinear and inside the bounding box, but not coincident with either
-		// endpoint. The not-equal-to-endpoint guard is what distinguishes a
-		// T-junction (split the host) from a shared-vertex join (no split).
-		bool pointOnSegmentInterior(const geometry::Vec2i64& p, const geometry::Vec2i64& s0, const geometry::Vec2i64& s1) {
-			if (p == s0 || p == s1) {
-				return false;
-			}
-			if (geometry::orientation(s0, s1, p) != geometry::Orientation::Collinear) {
-				return false;
-			}
-			return p.x >= std::min(s0.x, s1.x) && p.x <= std::max(s0.x, s1.x) && p.y >= std::min(s0.y, s1.y) && p.y <= std::max(s0.y, s1.y);
 		}
 
 		// Parameter of a point along a->b as the exact integer dot(p-a, b-a).
@@ -426,6 +414,7 @@ namespace construction {
 		const FoundationId	  hostFnd = s->hostFoundation;
 		const FoundationState state = s->state;
 		const std::uint64_t	  placementOrder = s->placementOrder;
+		const ecs::EntityID	  splitFrom = s->entity != ecs::kInvalidEntity ? s->entity : s->splitFrom;
 
 		const Vertex* v0 = findVertex(oldV0);
 		const Vertex* v1 = findVertex(oldV1);
@@ -453,6 +442,7 @@ namespace construction {
 		first.state = state;
 		first.entity = ecs::kInvalidEntity;
 		first.placementOrder = placementOrder;
+		first.splitFrom = splitFrom;
 
 		WallSegment second;
 		second.id = nextSegmentId_++;
@@ -464,16 +454,17 @@ namespace construction {
 		second.state = state;
 		second.entity = ecs::kInvalidEntity;
 		second.placementOrder = placementOrder;
+		second.splitFrom = splitFrom;
 
 		const SegmentId firstId = first.id;
 		const SegmentId secondId = second.id;
 
 		// Re-attach openings. The old segment's ECS entity is intentionally NOT
 		// carried to either half: the topology piece it mirrored no longer
-		// exists, so the entity is dropped from the graph here and the caller
-		// (ConstructionSystem) is responsible for despawning or re-mapping it
-		// against the two new SegmentIds. Openings keep their own entities; only
-		// their host segment + parameter change.
+		// exists, so the entity is dropped from the graph here, named only as
+		// each half's splitFrom, and the caller (DrawingSystem's reconcile)
+		// shares its progress between the halves and despawns it. Openings keep
+		// their own entities; only their host segment + parameter change.
 		for (Opening& opening : openings_) {
 			if (opening.segment != host) {
 				continue;
@@ -529,34 +520,27 @@ namespace construction {
 			return {SegmentStatus::UnknownHost, kInvalidSegment};
 		}
 
-		// X-crossing rejection. A new segment whose interior properly crosses an
-		// existing segment's interior is forbidden (D4: no X-crossings in v1;
-		// draw across a wall and you make two T-junctions, not a cross). The
-		// exact predicate reports ProperCrossing only when each segment strictly
-		// straddles the other's supporting line, i.e. an interior-interior
-		// crossing; an endpoint landing on a segment is EndpointTouch (a
-		// T-junction, handled by splitting) and a shared vertex is also
-		// EndpointTouch, so neither trips this gate.
-		for (const WallSegment& s : segments_) {
-			const Vertex* sv0 = findVertex(s.v0);
-			const Vertex* sv1 = findVertex(s.v1);
-			if (sv0 == nullptr || sv1 == nullptr) {
-				continue;
-			}
-			if (geometry::intersectSegments(a, b, sv0->pos, sv1->pos).relation == geometry::SegmentRelation::ProperCrossing) {
+		// X-crossing rejection (D4: no X-crossings in v1; draw across a wall and
+		// you make two T-junctions, not a cross). A wall end resting on another
+		// wall within the join tolerance meets it there (WallJoin.h), even when
+		// the rounding leaves it a hair past the line, so only a crossing by more
+		// than the tolerance trips this gate.
+		for (const WallContact& contact : meetWalls(*this, a, b)) {
+			if (contact.meeting == WallMeeting::Crossing) {
 				return {SegmentStatus::XCrossing, kInvalidSegment};
 			}
 		}
 
-		// Break the new segment at every existing vertex lying strictly in its
-		// interior (a wall drawn through a junction splits there). Endpoints a/b
-		// coinciding with existing vertices are ordinary joins, handled in the
-		// mutation phase by findOrCreateVertex, not added as interior breaks.
+		// Break the new segment at every existing vertex resting on its interior
+		// (a wall drawn through a junction or past a wall's end joins there).
+		// Endpoints a/b coinciding with existing vertices are ordinary joins,
+		// handled in the mutation phase by findOrCreateVertex, not added as
+		// interior breaks.
 		std::vector<geometry::Vec2i64> breakPoints;
 		breakPoints.push_back(a);
 		breakPoints.push_back(b);
 		for (const Vertex& v : vertices_) {
-			if (pointOnSegmentInterior(v.pos, a, b)) {
+			if (restsOnWallInterior(v.pos, a, b)) {
 				breakPoints.push_back(v.pos);
 			}
 		}
@@ -578,6 +562,14 @@ namespace construction {
 		// the position pair is already connected by an existing segment OR by one of
 		// the halves an existing segment would split into at a break point on its
 		// interior. Build that post-split adjacency set from positions alone.
+		// The wall each break point lands on the interior of, which the mutation
+		// phase splits there (WallJoin.h's wallUnderEnd; none for a vertex).
+		std::vector<SegmentId> landsOn;
+		landsOn.reserve(breakPoints.size());
+		for (const geometry::Vec2i64& p : breakPoints) {
+			landsOn.push_back(wallUnderEnd(*this, p));
+		}
+
 		std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>> connectedPairs;
 		for (const WallSegment& s : segments_) {
 			const Vertex* sv0 = findVertex(s.v0);
@@ -591,9 +583,9 @@ namespace construction {
 			// Collect this segment's interior split points (break points landing on
 			// its interior), ordered along s0->s1, then emit the resulting halves.
 			std::vector<geometry::Vec2i64> cuts;
-			for (const geometry::Vec2i64& p : breakPoints) {
-				if (pointOnSegmentInterior(p, s0, s1)) {
-					cuts.push_back(p);
+			for (std::size_t index = 0; index < breakPoints.size(); ++index) {
+				if (landsOn[index] == s.id) {
+					cuts.push_back(breakPoints[index]);
 				}
 			}
 			std::vector<geometry::Vec2i64> nodes;
@@ -662,18 +654,9 @@ namespace construction {
 				chainVertices.push_back(existing);
 				continue;
 			}
-			SegmentId hostSegment = kInvalidSegment;
-			for (const WallSegment& s : segments_) {
-				const Vertex* sv0 = findVertex(s.v0);
-				const Vertex* sv1 = findVertex(s.v1);
-				if (sv0 == nullptr || sv1 == nullptr) {
-					continue;
-				}
-				if (pointOnSegmentInterior(p, sv0->pos, sv1->pos)) {
-					hostSegment = s.id;
-					break;
-				}
-			}
+			// Asked again of the graph as it is now: a host split at an earlier
+			// break point has been replaced by its halves.
+			const SegmentId hostSegment = wallUnderEnd(*this, p);
 			if (hostSegment != kInvalidSegment) {
 				chainVertices.push_back(splitSegmentAt(hostSegment, p, created));
 			} else {
@@ -857,6 +840,7 @@ namespace construction {
 			return false;
 		}
 		s->entity = entity;
+		s->splitFrom = ecs::kInvalidEntity;
 		++version_;
 		return true;
 	}

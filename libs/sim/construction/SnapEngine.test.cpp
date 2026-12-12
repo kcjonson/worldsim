@@ -2,7 +2,9 @@
 
 #include "ConstructionValidator.h"
 #include "ConstructionWorld.h"
+#include "RoomDetection.h"
 #include "SnapTestFixtures.h"
+#include "WallHostInvariant.test.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
@@ -18,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <test-support/RepoRoot.h>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1087,6 +1090,28 @@ class WallRoomDrawing : public ::testing::Test {
 		}
 		return corners;
 	}
+
+	// Why the stored graph does not join at `point` as a junction of `degree` walls, or nothing.
+	static std::optional<std::string> notJoinedAt(const ConstructionWorld& world, const geometry::Vec2i64& point, std::size_t degree) {
+		const VertexId vertex = world.vertexAt(point);
+		if (vertex == kInvalidVertex) {
+			return "no vertex at (" + std::to_string(point.x) + ", " + std::to_string(point.y) + ")";
+		}
+		const std::size_t walls = world.getVertex(vertex)->segments.size();
+		if (walls != degree) {
+			return std::to_string(walls) + " walls meet at (" + std::to_string(point.x) + ", " + std::to_string(point.y) + ")";
+		}
+		return std::nullopt;
+	}
+
+	// A wall flush along each edge of `outline`, corner to corner, each placed.
+	static void wallTheRoom(ConstructionWorld& world, FoundationId host) {
+		const std::vector<Vec2> corners = insetCorners(world, host);
+		for (std::size_t index = 0; index < corners.size(); ++index) {
+			const auto refused = refusal(world, {corners[index]}, corners[(index + 1) % corners.size()], host, true);
+			ASSERT_FALSE(refused) << "outer wall " << index << ": " << *refused;
+		}
+	}
 };
 
 // A rectangle at any rotation, its corners placed to the millimetre as a click places them, with a
@@ -1295,6 +1320,223 @@ TEST_F(WallRoomDrawing, ClosingWallIsPlacedWhereverThePointerMeetsTheLastCorner)
 		}
 	}
 	EXPECT_EQ(refused, 0);
+}
+
+// A walled room at every rotation through 90 degrees in steps of 1.7, and the 4 by 3 m room at 28.7: a
+// partition from inside, square to a wall or leaning 35 degrees off square, with the pointer on that
+// wall's centre line at six places along its middle third. The end lands on the wall to the millimetre, almost never
+// exactly on the line between its rounded ends, and the partition joins it: the wall is split there.
+TEST_F(WallRoomDrawing, PartitionsJoinTheMiddleOfEveryWallOfARotatedRoom) {
+	const SnapInput aids = aidsFor(snap_test::everyAidOn());
+
+	std::vector<std::pair<geometry::Ring, std::string>> rooms;
+	rooms.emplace_back(geometry::Ring{{0, 0}, {3509, 1921}, {2068, 4552}, {-1441, 2631}}, "28.7 degrees");
+	for (double degrees = 0.0; degrees <= 90.0; degrees += 1.7) {
+		rooms.emplace_back(snap_test::rectangle(-30.0, -20.0, degrees, 4.0, 3.0), std::to_string(degrees) + " degrees");
+	}
+
+	int tried = 0;
+	int refused = 0;
+	for (const auto& [outline, name] : rooms) {
+		snap_test::SnapWorld walled;
+		const FoundationId	 host = walled.addFoundation(outline);
+		wallTheRoom(walled.world, host);
+		const std::vector<Vec2> corners = insetCorners(walled.world, host);
+		const SnapEngine		engine(assets::snappingAtScale(defaults(), 96.0F), walled.world);
+		for (std::size_t edge = 0; edge < corners.size(); ++edge) {
+			const Vec2	from = corners[edge];
+			const Vec2	to = corners[(edge + 1) % corners.size()];
+			const float span = dist(from, to);
+			const Vec2	along{(to.x - from.x) / span, (to.y - from.y) / span};
+			const Vec2	inward{-along.y, along.x}; // the ring is counter-clockwise
+			// Far enough from the corners that a square partition keeps its parallel clearance from the side walls.
+			for (const float fraction : {0.37F, 0.42F, 0.47F, 0.53F, 0.58F, 0.63F}) {
+				const Vec2 onWall{from.x + along.x * span * fraction, from.y + along.y * span * fraction};
+				// Leaning with its start toward the middle of the wall, away from the nearer corner.
+				const float toMiddle = fraction < 0.5F ? 1.0F : -1.0F;
+				for (const double leanDegrees : {0.0, 35.0}) {
+					const auto lean = static_cast<float>(leanDegrees * snap_test::kRadiansPerDegree);
+					const Vec2 out{
+						inward.x * std::cos(lean) + along.x * toMiddle * std::sin(lean),
+						inward.y * std::cos(lean) + along.y * toMiddle * std::sin(lean)
+					};
+					const Vec2		 start = snap_test::placed({onWall.x + out.x * 0.9F, onWall.y + out.y * 0.9F});
+					const SnapResult end = engine.snapWall({start}, onWall, aids);
+					ConstructionWorld world = walled.world;
+					++tried;
+					std::optional<std::string> why;
+					if (end.kind != SnapKind::WallSegment) {
+						why = "snapped as kind " + std::to_string(static_cast<int>(end.kind));
+					} else if (auto refusedWhy = refusal(world, {start}, end.point, host, true)) {
+						why = std::move(refusedWhy);
+					} else {
+						why = notJoinedAt(world, geometry::quantize(end.point), 3);
+					}
+					if (!why && !wall_host_test::wallsInsideHostsAndOpeningsOnWalls(world)) {
+						why = "a split wall reaches outside the foundation";
+					}
+					if (why && refused++ < 8) {
+						ADD_FAILURE() << name << ", wall " << edge << " at " << fraction << ", leaning " << leanDegrees << ": from (" << start.x
+									  << ", " << start.y << ") to (" << end.point.x << ", " << end.point.y << ") " << *why;
+					}
+				}
+			}
+		}
+	}
+	EXPECT_EQ(refused, 0) << "of " << tried;
+}
+
+// Partitions drawn out to an edge's flush line first, to every millimetre point within rounding of it,
+// then the wall flush along that edge corner to corner: it runs past the partition's end, which sits up to
+// a rounding off its line, and joins the partition there. On the 4 by 3 m room at 28.7 degrees and at 30.
+TEST_F(WallRoomDrawing, FlushWallJoinsEveryPartitionDrawnOutToItsLine) {
+	const std::int64_t insetMm = standard().halfThicknessMm + snap_guides::kFlushInsetSafetyMm;
+
+	int tried = 0;
+	int refused = 0;
+	for (const auto& [outline, name] : std::vector<std::pair<geometry::Ring, std::string>>{
+			 {{{0, 0}, {3509, 1921}, {2068, 4552}, {-1441, 2631}}, "28.7 degrees"},
+			 {snap_test::rectangle(-30.0, -20.0, 30.0, 4.0, 3.0), "30 degrees"},
+		 }) {
+		snap_test::SnapWorld bare;
+		const FoundationId	 host = bare.addFoundation(outline);
+		const std::vector<Vec2> corners = insetCorners(bare.world, host);
+		for (std::size_t edge = 0; edge < outline.size(); ++edge) {
+			// The flush line, exactly: the ring edge moved in by the inset.
+			const geometry::Vec2i64& edgeStart = outline[edge];
+			const geometry::Vec2i64& edgeEnd = outline[(edge + 1) % outline.size()];
+			const double			 alongX = static_cast<double>(edgeEnd.x - edgeStart.x);
+			const double			 alongY = static_cast<double>(edgeEnd.y - edgeStart.y);
+			const double			 length = std::hypot(alongX, alongY);
+			const double			 normalX = -alongY / length;
+			const double			 normalY = alongX / length;
+			const double			 lineX = static_cast<double>(edgeStart.x) + normalX * static_cast<double>(insetMm);
+			const double			 lineY = static_cast<double>(edgeStart.y) + normalY * static_cast<double>(insetMm);
+			const auto				 offLine = [&](double x, double y) { return std::abs((x - lineX) * normalX + (y - lineY) * normalY); };
+
+			std::vector<geometry::Vec2i64> ends;
+			for (double along = 0.2 * length; along <= 0.8 * length; along += 50.0) {
+				const double x = lineX + alongX / length * along;
+				const double y = lineY + alongY / length * along;
+				for (const double cornerX : {std::floor(x), std::ceil(x)}) {
+					for (const double cornerY : {std::floor(y), std::ceil(y)}) {
+						const geometry::Vec2i64 lattice{static_cast<std::int64_t>(cornerX), static_cast<std::int64_t>(cornerY)};
+						if (offLine(cornerX, cornerY) <= 0.71 && std::find(ends.begin(), ends.end(), lattice) == ends.end()) {
+							ends.push_back(lattice);
+						}
+					}
+				}
+			}
+			for (const geometry::Vec2i64& end : ends) {
+				ConstructionWorld world = bare.world;
+				++tried;
+				const Vec2 start = geometry::dequantize(
+					{end.x + static_cast<std::int64_t>(std::lround(normalX * 900.0)), end.y + static_cast<std::int64_t>(std::lround(normalY * 900.0))}
+				);
+				std::optional<std::string> why = refusal(world, {start}, geometry::dequantize(end), host, true);
+				if (why) {
+					why = "partition " + *why;
+				} else if (auto outer = refusal(world, {corners[edge]}, corners[(edge + 1) % corners.size()], host, true)) {
+					why = "flush wall " + *outer;
+				} else {
+					why = notJoinedAt(world, end, 3);
+				}
+				if (!why && !wall_host_test::wallsInsideHostsAndOpeningsOnWalls(world)) {
+					why = "the flush wall reaches outside the foundation";
+				}
+				if (why && refused++ < 8) {
+					ADD_FAILURE() << name << ", edge " << edge << ": partition to (" << end.x << ", " << end.y << ") " << *why;
+				}
+			}
+		}
+	}
+	EXPECT_EQ(refused, 0) << "of " << tried;
+}
+
+// A walled room at every rotation through 90 degrees in steps of 1.7, and the 4 by 3 m room at 28.7, with a door
+// on one long wall and a window on the other: a partition from the middle of one long wall to the middle of the
+// other, both ends snapped onto the walls. Once built it makes two rooms, and the door and window stay where
+// they were, on a piece of the wall they were on, still valid.
+TEST_F(WallRoomDrawing, APartitionAcrossARotatedRoomMakesTwoRoomsAndLeavesItsOpeningsInPlace) {
+	const SnapInput aids = aidsFor(snap_test::everyAidOn());
+	struct Placed {
+		OpeningId id = kInvalidOpening;
+		Vec2	  at{};
+	};
+	const auto where = [](const ConstructionWorld& world, OpeningId id) {
+		const Opening*	   opening = world.getOpening(id);
+		const WallSegment* wall = world.getSegment(opening->segment);
+		const Vec2		   from = geometry::dequantize(world.getVertex(wall->v0)->pos);
+		const Vec2		   to = geometry::dequantize(world.getVertex(wall->v1)->pos);
+		return Vec2{from.x + (to.x - from.x) * opening->t, from.y + (to.y - from.y) * opening->t};
+	};
+
+	std::vector<std::pair<geometry::Ring, std::string>> rooms;
+	rooms.emplace_back(geometry::Ring{{0, 0}, {3509, 1921}, {2068, 4552}, {-1441, 2631}}, "28.7 degrees");
+	for (double degrees = 0.0; degrees <= 90.0; degrees += 1.7) {
+		rooms.emplace_back(snap_test::rectangle(-30.0, -20.0, degrees, 4.0, 3.0), std::to_string(degrees) + " degrees");
+	}
+	for (const auto& [outline, name] : rooms) {
+		snap_test::SnapWorld built;
+		const FoundationId	 host = built.addFoundation(outline);
+		wallTheRoom(built.world, host);
+		const std::vector<Vec2> corners = insetCorners(built.world, host);
+		const auto				middleOf = [&corners](std::size_t edge) {
+			 const Vec2 from = corners[edge];
+			 const Vec2 to = corners[(edge + 1) % corners.size()];
+			 return Vec2{(from.x + to.x) / 2.0F, (from.y + to.y) / 2.0F};
+		};
+		const auto wallAlong = [&built](Vec2 point) { return built.world.segmentAt(geometry::quantize(point), 2); };
+		std::vector<Placed> openings;
+		for (const auto& [edge, type, t] : {std::tuple{std::size_t{0}, "Door", 0.25F}, std::tuple{std::size_t{2}, "Window", 0.75F}}) {
+			const SegmentId wall = wallAlong(middleOf(edge));
+			ASSERT_NE(wall, kInvalidSegment) << name;
+			const OpeningId id = built.world.addOpening(wall, t, type, "Wood");
+			ASSERT_TRUE(ConstructionValidator(ConstructionRegistry::Get().constraints(), built.world).validateOpening(wall, t, type, "Wood", id).ok())
+				<< name << ": " << type;
+			openings.push_back({id, where(built.world, id)});
+		}
+
+		const SnapEngine engine(assets::snappingAtScale(defaults(), 96.0F), built.world);
+		const SnapResult start = engine.snapWall({}, middleOf(0), aids);
+		const SnapResult end = engine.snapWall({start.point}, middleOf(2), aids);
+		ASSERT_EQ(start.kind, SnapKind::WallSegment) << name;
+		ASSERT_EQ(end.kind, SnapKind::WallSegment) << name;
+		const auto refused = refusal(built.world, {start.point}, end.point, host, true);
+		ASSERT_FALSE(refused) << name << ": " << *refused;
+		EXPECT_FALSE(notJoinedAt(built.world, geometry::quantize(start.point), 3)) << name;
+		EXPECT_FALSE(notJoinedAt(built.world, geometry::quantize(end.point), 3)) << name;
+		EXPECT_TRUE(wall_host_test::wallsInsideHostsAndOpeningsOnWalls(built.world)) << name;
+
+		const ConstructionValidator validator(ConstructionRegistry::Get().constraints(), built.world);
+		for (const Placed& placed : openings) {
+			const Opening* opening = built.world.getOpening(placed.id);
+			ASSERT_NE(opening, nullptr) << name;
+			EXPECT_LT(dist(where(built.world, placed.id), placed.at), 0.001F) << name << ": opening " << placed.id << " moved";
+			EXPECT_TRUE(validator.validateOpening(opening->segment, opening->t, opening->type, opening->material, opening->id).ok()) << name;
+		}
+
+		std::vector<SegmentId> walls;
+		for (const WallSegment& wall : built.world.segments()) {
+			walls.push_back(wall.id);
+		}
+		for (const SegmentId wall : walls) {
+			built.world.setSegmentState(wall, FoundationState::Built);
+		}
+		EXPECT_EQ(detectRooms(built.world).size(), 2U) << name;
+	}
+}
+
+// An axis-aligned edge: a partition ending 1 mm inward of the flush line on x = 102, then the flush wall.
+TEST_F(WallRoomDrawing, FlushWallJoinsAPartitionEndingAMillimetreInsideItsLine) {
+	snap_test::SnapWorld built;
+	const FoundationId	 host = built.addFoundation(geometry::Ring{{0, -2000}, {4000, -2000}, {4000, 2000}, {0, 2000}});
+	const std::vector<Vec2> corners = insetCorners(built.world, host);
+	ASSERT_EQ(geometry::quantize(corners[3]).x, 102);
+	ASSERT_FALSE(refusal(built.world, {geometry::dequantize({1000, -161})}, geometry::dequantize({103, -161}), host, true));
+	const auto refused = refusal(built.world, {corners[3]}, corners[0], host, true);
+	ASSERT_FALSE(refused) << *refused;
+	EXPECT_FALSE(notJoinedAt(built.world, {103, -161}, 3));
 }
 
 // --- Opening snapping ------------------------------------------------------

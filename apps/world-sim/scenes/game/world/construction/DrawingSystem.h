@@ -840,9 +840,14 @@ namespace world_sim {
 		/// Idempotently make the ECS mirror match the wall topology: spawn an entity
 		/// for every segment that lacks one (sized to itself), and destroy any wall
 		/// entity whose segment id no longer exists (orphaned by a T-junction split).
+		/// The pieces of a split blueprint wall take shares of its delivered materials
+		/// and work done by length, so the split loses and adds nothing.
 		/// Called after every wall commit / edge fill so multi-segment commits and
 		/// splits leave no segment entity-less and no entity leaked.
 		void reconcileSegmentEntities();
+
+		/// Give the pieces `pieces` of the wall whose orphaned mirror is `parent` their shares of its progress.
+		void shareSplitWallProgress(ecs::EntityID parent, const std::vector<construction::SegmentId>& pieces);
 
 		// --- Opening tool ---
 

@@ -271,7 +271,8 @@ namespace construction {
 		// hangs over the edge or leaves a stub the flush wall crosses. Past the line, if the wall's band
 		// meets the flush wall's band without the end being on its centre line, the validator refuses
 		// whichever comes second as overlapping. Either is the edge's band. On the inset line, the end is
-		// where a wall along that edge can start or end.
+		// where a wall along that edge can start or end, and a wall along the whole edge passing it joins it
+		// there: it is within the rounding of that wall's centre line (WallJoin.h).
 		struct EdgeBands {
 			const geometry::Ring* ring = nullptr;
 			std::int64_t		  halfThicknessMm = 0;
