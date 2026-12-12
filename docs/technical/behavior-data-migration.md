@@ -1813,29 +1813,31 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
           relationship events), Vent to someone (likes the target: relationships), Snipe / insult (dislikes the target:
           relationships; crowded: crowding), Argue (dislikes the target: relationships), Eat the last of something
           (scarcity; and the thought for whoever wanted it, which needs likes and desires and is left out, not written),
-          Hoard (scarcity), Scatter stockpile (scarcity). Each is still worth shipping: the rows that wait only lean the
-          pick, and every requirement and end of the nine is answered.
-        - Should wait after all: Abandon craft and Relieve self on a station or doorway. Abandon craft needs ticket 42:
-          `craft` is a fixed-duration action that cannot be interrupted, so the episode waits behind it for the start
-          limit's hour and is over with no relief, and `mid_craft` is also true while he hauls inputs for a craft goal,
-          where walking off from the station is not what he does. Relieve on a station leaves a bio pile beside the
-          workbench that no work removes (no cleaning job exists, and a bio pile is not carryable), so the player has a
-          lasting mess and no fix; `door` is a kind with no capability, so the doorway half has no candidates either. It
-          waits on cleaning (question 1 below asks the owner).
-        Thirteen ship.
+          Hoard (scarcity), Scatter stockpile (scarcity), Relieve self on a station or doorway (a craft just
+          interrupted: craft events; and its doorway half, which waits on doors being targets, since `door` is a kind
+          with no capability and draws no candidates, so the station half ships alone). Each is still worth shipping:
+          the rows that wait only lean the pick, and every requirement and end of the ten is answered. Relieve on a
+          station ships by the owner's answer (question 1 below): its bio pile stays beside the station, since no work
+          removes one and cleaning is later work; a bio pile has no collision, so it blocks neither the station's use
+          nor walking.
+        - Should wait after all: Abandon craft, on ticket 42 (interruptable crafts): `craft` is a fixed-duration action
+          that cannot be interrupted, so the episode waits behind it for the start limit's hour and is over with no
+          relief, and `mid_craft` is also true while he hauls inputs for a craft goal, where walking off from the
+          station is not what he does.
+        Fourteen ship.
       - Checks on every entry. The act is the first `<do>` outside a `have`'s fetch; an entry with `<ends hours>` has
         one. No `<ends when>` row can be true at the act's start: Dawdle's `mood >= 45` is false at any pick, since its
         ramp is 0 at 40 and above; Wander off alone's `any_need_urgent` would be true at the start for a colonist the
         roll catches with an urgent need, so the entry requires `not any_need_urgent`. No entry's every action can be
         already met at the start: an open-ended consume at its bound pays nothing and finishes at once, so Binge eat and
         Eat the last of something require `need(hunger) < 80`; a fixed-duration relief always runs, so Skip hygiene
-        requires a need to relieve (`need(bladder) < 80 or need(digestion) < 80`) rather than spawning a pile from
+        and Relieve on a station require a need to relieve (`need(bladder) < 80 or need(digestion) < 80`) rather than spawning a pile from
         nothing; Hoard and Scatter require room in his pack (`pack_room > 0`, Engine work), since an option whose take
         is zero is not offered, so the act would never begin and the start limit would end the episode an hour later,
         with his orders refused the whole hour. These requirements are the builder's, each following from a trap and not from
         a table cell. Vent and Argue are one-sided (question 16): no step touches the target but a `<think to="target">`,
-        and the target's task is untouched. Hoard's stash is his own pack (question 14): the take lands in his pack and
-        no `<drop>` follows.
+        and the target's task is untouched. Hoard's stash is his own pack (question 14), and what he hoards is food
+        (question 3 below): the take of stored food lands in his pack and no `<drop>` follows.
       - Shared forms. Every entry is one file, `assets/config/behaviors/human/<id>.xml`, included by the human
         (`<behavior id="human/vent"/>` in Human.xml). `announce` is the thought given at the pick (question 8, Engine
         work), `toast` the episode's toast level, `tendency` the Bio's name for an affinity of 2.0 or above (Engine
@@ -2124,15 +2126,33 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
           <chain id="go_here"><do action="human/relieve_both"/></chain>
           <query id="latrine_known"><from capability="toilet"/></query>
         </behavior>
+
+        <behavior id="relieve_on_station" label="Fouling the {target}">
+          <lowMood rampStart="40" rampFull="30" base="3" cooldownHours="24" announce="fouled_a_station"
+                   tendency="Leaves messes at work" toast="warn">
+            <target query="station_to_foul"/>                                      <!-- station or door within 5 m -->
+            <requires when="need(bladder) &lt; 80 or need(digestion) &lt; 80"/>   <!-- builder's: something to relieve -->
+            <weight when="recent_event(self, craft_interrupted, 2)" multiply="2"/> <!-- waits: craft events -->
+            <weight when="not observed" multiply="2"/>                             <!-- unobserved x2 -->
+            <effect chain="foul_station"/>
+            <ends after="task"/>                                                   <!-- done; 5 min -->
+            <relief amount="small" thought="petty_revenge"/>
+          </lowMood>
+          <chain id="foul_station"><go to="target"/><do action="human/relieve_both"/></chain>
+          <query id="station_to_foul" pick="weighted">                             <!-- doors join when they are targets -->
+            <from kind="station"/><exclude fact="distance" above="5"/><weigh fact="distance" by="-0.2"/>
+          </query>
+        </behavior>
         ```
         What each entry needs that main lacks: the time-only actions (`dawdle`, `linger`, `lie_in`, `vent`, `snipe`,
         `argue`, `mope`), `announce`, `tendency`, and `toast` on `<lowMood>`, `{target}` in a label, the amounts `full`
         and `pack`, the term `pack_room`, the declared term `crowded`, and `<drop to="ground">`; each is under Engine
         work. `recent_event(self, argued, 24)` names an event of the open set nothing answers, so it reads Unknown and
         is logged once, as Mood says. `<from container="carryable">` is the builder's reading of "storage" for Scatter
-        stockpile (every stored good is carryable); Hoard's is food alone, which question 3 asks the owner. Vent's
-        `target_left` end is the builder's: Mood's "he has said his piece" with a listener who walked off is read as the
-        piece said, with its relief.
+        stockpile (every stored good is carryable); Hoard's is food alone (question 3). Vent's `target_left` end
+        reads Mood's "he has said his piece" with a listener who walked out of earshot as the piece said, with its
+        relief (the orchestrator's ruling, 2026-12-12). Relieve on a station's label names the station ("Fouling the
+        Crafting Bench").
       - What the player sees. Every action shows the colonist standing still: `biped.motion.xml` has one clip, `walk`,
         and nothing picks a clip by action, so a sleeper, an eater, and a talker all stand. Missing for these behaviors:
         a sit or slump (Dawdle, Moping, Wander off alone's linger), lying down (Oversleep, and every sleep), facing the
@@ -2157,6 +2177,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         | Hoard | walks to a storage container within 15 m, fills his pack with its food | "Hoarding food" | self: "Felt prepared", relieved, +3, 6 h | warn |
         | Scatter stockpile | takes a packful from a storage container within 10 m, walks a few metres, drops it in a pile | "Making a mess of the stores" | self: "Let off steam", relieved, +8, 12 h; each who sees: "Watched Mara trash the stores", annoyed, -4, 12 h | warn |
         | Skip hygiene / go anywhere | relieves himself where he stands, leaving a bio pile | "Going wherever" | announce only | none |
+        | Relieve on a station | walks to a station within 5 m, relieves himself at its foot, leaving a bio pile that stays | "Fouling the Crafting Bench" | self: "Petty revenge", smug, +3, 6 h | warn |
 
         A relief's mood and hours are the relief table's (`<Relief>` in `mood.xml`); the feeling's `mood` is written to
         match. Every announce thought is `importance="major"` with no mood effect, so the Log's Notable view shows it,
@@ -2188,6 +2209,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         | `stashed_food` | Stashed food away | uneasy | "Mine. For emergencies. Like this one." |
         | `trashed_the_stores` | Trashed the stores | furious | "Oops. All of it." |
         | `went_wherever` | Went wherever | resigned | "Latrines are a social construct." |
+        | `fouled_a_station` | Left a present by the {subject} | smug | "Let's see them craft around THAT." |
+        | `petty_revenge` (relief) | Petty revenge | smug | "Small. Petty. Deeply satisfying." |
         | `walked_it_off` (relief) | Walked it off | relieved | "Okay. Better. Mostly." |
         | `slept_it_off` (relief) | Slept it off | relieved | "I feel almost human." |
         | `got_it_off_my_chest` (relief) | Got it off my chest | relieved | "{subject} is a good listener." |
@@ -2235,8 +2258,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            mood cause stamped on the held thought, and the Log block reading "Mood cause: Hunger" after its feeling.
            Every behavior. Medium: the loader, the stamp on `Thought`, `ThoughtLogModel`.
         5. `{target}` in a `<lowMood>` behavior's label (question 10): checked at load as work texts are, a mover read as
-           his name, a thing or a storage container's item as its label. Vent, Snipe, Argue, Eat the last of something.
-           Small.
+           his name, a thing or a storage container's item as its label. Vent, Snipe, Argue, Eat the last of something,
+           Relieve on a station. Small.
         6. `toast="none|warn|crit"` and `tendency` on `<lowMood>`, both required, and the scene's toast at the act's
            start (not the pick, so a pick that never starts raises none). Every behavior. Small.
         7. The episode badge and the marker: the badge on the card and the marker in world-view, from
@@ -2279,11 +2302,13 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            toast. Nobody else is touched, which is why it goes first.
         3. The one-sided social ones: Vent, Snipe, Argue, Spread gloom, with the episode toasts and `{target}` labels.
            The player newly sees colonists take a mood out on each other, the targets' thoughts, and warning toasts.
-        4. The stores: Binge eat, Eat the last of something, Hoard, Scatter stockpile, with engine work 8, 9, and 10.
-           The player newly sees food eaten and stores emptied or strewn by a low colonist.
-        5. Tendencies in the Bio, with engine work 13 and the drift question 2 settles.
-        Each lands with the owner's sign-off (Design, 2026-12-05). Relieve on a station and Abandon craft follow
-        cleaning and ticket 42.
+        4. The stores and the stations: Binge eat, Eat the last of something, Hoard, Scatter stockpile, and Relieve on
+           a station, with engine work 8, 9, and 10. The player newly sees food eaten and stores emptied or strewn by a
+           low colonist, and a bio pile left at the foot of a station.
+        5. Tendencies in the Bio, with engine work 13 and the drift of question 2, `driftPerGameHour="0.002"` in
+           `<Episodes>` `<Affinity>`.
+        The order is the owner's to leave to the builder ("you choose", 2026-12-12), and stands as written. Each lands
+        with the owner's sign-off (Design, 2026-12-05). Abandon craft follows ticket 42.
         Scenario steps, in a new `docs/testing/scenarios/32-low-mood.md` (Quick Start, `--background --no-settings`,
         paused; `ID` Bob's id, `RIN` another colonist's, standing within 5 m of Bob):
         1. Give Bob `bottled_up` 30 times and `accident_in_public` once, then run at 10x for 15 game hours: his
@@ -2327,38 +2352,47 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         Hold's x0.8 a consecutive hold lowers its share after a run, and a colonist alone loses the social picks
         (Hold near half of what is left, then Dawdle). Oversleep and Dawdle block longest (about 32 h and 18 h), so
         they set the pace at every mood. Moping needs a second colonist near and appears below 25 in a crowd.
-        A Quick Start colony at 78 to 100 in the regression runs never rolls: the highest line, Sanity 0 with Volatile,
-        is 55. What lowers mood in play: the needs' costs (Temperature 60 at its worst, Hunger and Thirst 25 each,
-        Energy 20, Hygiene and Recreation 15, Bladder and Digestion 10), and the thoughts with mood effects, of which
-        play gives "Slept on the ground" (-10), and the lifts "Ate a good meal" and "Slept in a bed". A need costs
-        little above its warning level (30% of its cost at 30), so a colony reaches 45 only with needs left near empty:
-        a cold night with no shelter (Temperature alone takes 60), or food and water both run out with no sleep. In a
-        Quick Start by a river with berries none of these comes in a normal day, so the owner meets an episode in play
-        by starving a camp, leaving it out in the cold, or through the dev tools (`/api/dev/need`, then a skip of a few
-        game hours while mood eases 5 points an hour).
-        Tendencies: with the drift of 0.01 a game hour (question 5's recommendation), a learned rise of 0.15 fades in 15
-        game hours, and at mood 10 Hold it together, the likeliest pick, comes about every 33 hours; no behavior's
-        affinity climbs toward 2.0 and no tendency is ever named. At 0.002 an hour, Hold reaches 2.0 in about two weeks
-        at mood 10 and the rest stay out of reach unless their baseline or the situation favours them. Question 2.
-      - Questions for the owner (2026-12-12), in game terms:
-        1. A colonist in a foul mood relieves himself beside the workbench out of spite. Nobody can clean it up: piles
-           stay where they land, and no job removes them. Example: Mara, after a bad day, leaves a mess next to the
-           crafting bench, and it is still there a season later. Options: (a) ship it with the others; (b) hold it back
-           for a cleaning job, as the nine are held for their systems. Recommended: (b), since the player sees a lasting
-           mess with nothing to do about it.
-        2. How long should a habit take to fade? Example: Mara stress-eats five times in a bad week, and the bio says
-           "Stress eats". The colony recovers. Options: (a) about four days, as built, though at that speed a habit fades
-           faster than bad days build it, so almost no colonist ever earns a name; (b) about three weeks, so a week or two
-           of bad days names one and a good season clears it; (c) never on its own, only when a different habit takes
-           over. Recommended: (b).
-        3. When a low colonist hoards, what does he take? Example: Rin walks to the storage container and fills his
-           pack. Options: (a) food only, which he eats from his pack later; (b) anything that fits, planks and tools
-           included, held in his pack where nobody can use them. Recommended: (a), since it reads as stashing snacks
-           and the colony's work never stalls on a missing plank.
+        A station within 5 m adds Relieve on a station at a weight of 3 (6 unobserved) from mood 40 down, about 3% of
+        the picks.
+        The table checks the design's own numbers; it says nothing of how often a colony comes to be that low. A tester
+        brings an episode on with the dev verb `episode`, whatever the colonist's mood, or lowers the mood itself with
+        thoughts (`bottled_up` and `accident_in_public` through `/api/dev/thought`, then a run of game hours while mood
+        eases 5 points an hour), never by emptying needs, since a critical need ends any episode.
+        Tendencies, with the drift of 0.002 a game hour (question 2): a learned rise of 0.15 fades in 75 game hours, and
+        an affinity at 2.05 returns to a baseline of 1.0 in about 22 game days. At mood 10, Hold it together, the likeliest
+        pick, comes about every 33 hours and nets about +0.11 a pick after drift, so it is named ("Bottles things up")
+        after about two weeks that low. A rarer pick is named only when it comes close together: a baseline raised by
+        an attribute (a low Work Ethic's Dawdle, a high Social Need's Vent), or a situation that keeps favouring it (an
+        exhausted colonist's Oversleep at night, x3 with its cause and the hour). The dev verb names any of them in a
+        few episodes (1.0 to 2.05 in seven).
+      - Questions for the owner (2026-12-12), asked in game terms, and how they settled:
+        1. A colonist in a foul mood relieves himself beside the workbench out of spite, and no job cleans it up.
+           Settled (2026-12-12, the owner): "ship it, cleaning can come later". Relieve on a station ships, its station
+           half; its doorway half waits on doors being targets.
+        2. How fast an affinity drifts back to its baseline, so how long a tendency lasts once earned. Settled
+           (2026-12-12, the owner: "pick a number we can tune it later"; the number is the orchestrator's): 0.002 a game
+           hour, so a tendency earned in a bad week or two clears over about three weeks of not doing it. Tunable data,
+           `driftPerGameHour` in `<Episodes>` `<Affinity>`.
+        3. What a hoarder takes. Settled (2026-12-12, the owner): "hoard food for now is fine". Hoard takes stored food
+           into his own pack. He sees other kinds of hoarding later, stealing things of value among them, perhaps as a
+           behavior of its own: "in the future we should have other types of hoarding. this could include stealing
+           things of value. or maybe thats a different behavior but similar".
+        4. The order of the five changes. Settled (2026-12-12, the owner): "you choose"; the order above stands.
+        The orchestrator's rulings (2026-12-12, the owner may change them): poses and an action naming its animation
+        clip are their own ticket, not stage 3's, the label, badge, and marker carrying it; the thirteen engine items
+        stand, split across the changes as placed; a passing no-route ends an episode with no relief; Dawdle's "mood
+        recovers" is his roll line, 45; Spread gloom's "nearby" is 5 m; Vent ends with its relief when the listener walks
+        out of earshot.
         The rest is the builder's, marked in the entries above: the requirements that keep an episode from starting
-        with nothing to do, Vent ending with relief when the listener walks off, Scatter's goods, the cause multiplier
-        on Eat the last of something and Skip hygiene, the announce and thought texts, the tendency names, the marker's
-        single orange, and a passing no-route ending an episode.
+        with nothing to do, Scatter's goods, the cause multiplier on Eat the last of something and Skip hygiene, the
+        announce and thought texts, the tendency names, and the marker's single orange.
+        Mood's own text follows these (2026-12-12): step 3 of the episode cycle in game terms, the Data example's
+        `announce` (below), Hoard's food, Dawdle's line, Spread gloom's 5 m, Vent's end, the drift, and the owner's answers
+        in its addendum. Its Data example is read and loaded by `BehaviorLoaderTest.TheMoodDesignsDataExampleLoads`, and
+        `FileReader::lowMood` refuses an attribute it does not know, so the example gains `announce="soiling_a_bed"` in
+        change 1, the change that teaches the loader `announce`; added before it, the test fails on main. The example
+        then needs nothing more beside it: the test gives no thought names, so neither `got_even` nor the announce
+        thought is checked against a thought type.
 
 ### Phase 7
 

@@ -51,7 +51,7 @@ Bands name a range for the player. They gate nothing; the curves below do the wo
 
 1. **Roll.** Each game hour a colonist below his roll line (mood 45 before personality moves it) may roll, with a chance that rises steeply as mood falls. A colonist the player is directly controlling rolls too, and an episode takes him from the player: direct control ends and he does the behavior.
 2. **Pick.** Every behavior the situation allows takes part, weighted. One is picked. Often it is Hold it together and nothing visible happens.
-3. **Act.** The behavior becomes what the colonist is doing, on the `low_mood` rung of the ladder. It outranks work, ordinary and urgent needs, and the player's orders: a colonist in an episode cannot be drafted, directed, or taken under direct control until it ends, and an order or an attempt to take control is refused with a toast under his name, "Needs a moment before taking orders". A critical need interrupts it. It bumps another colonist's claim on its target when a lower rung holds it ([Task claims](../../../technical/task-claims.md#bumping)); no behavior with a target is played without bumping.
+3. **Act.** The behavior becomes what the colonist is doing, on the `low_mood` rung of the ladder. It outranks work, ordinary and urgent needs, and the player's orders: a colonist in an episode cannot be drafted, directed, or taken under direct control until it ends, and an order or an attempt to take control is refused with a toast under his name, "Needs a moment before taking orders". A critical need interrupts it. It may take the thing it is for from another colonist who is only on his way to it, and that colonist does something else; nothing else in the game takes a thing someone is heading for ([Task claims](../../../technical/task-claims.md#bumping)).
 4. **End.** The behavior stops when its duration is up or on the first of its own end conditions, whichever comes first.
 5. **Relief.** If the behavior ran its course and gives relief, the colonist gets a positive thought.
 6. **Develop.** The behavior's affinity rises for that colonist, and the behavior's own cooldown begins before the next roll.
@@ -243,7 +243,7 @@ Average mood, the number of colonists in each band, and the most common mood cau
 | Behavior | Ramp | Base | Requires | More likely when | Duration | Ends | Cooldown | Relief |
 |---|---|---|---|---|---|---|---|---|
 | Hold it together | any | 30 | none | high Sanity x2, observed x1.5, liked colonist near x1.5; x0.8 per consecutive hold | at once | | 1 h | none, adds "bottled up" |
-| Dawdle | 40 / 30 | 10 | has a work task | overworked x2, no recreation x2 | 6 h | mood recovers | 12 h | none |
+| Dawdle | 40 / 30 | 10 | has a work task | overworked x2, no recreation x2 | 6 h | mood back up to his roll line | 12 h | none |
 | Wander off alone | 40 / 30 | 8 | none | crowded x2, recent argument x2, low Social Need x2 | 3 h | an urgent need | 12 h | small |
 | Oversleep | 40 / 30 | 8 | a sleep spot | low energy x2, night x1.5 | 4 h past rested | | 1 day | small |
 | Walk into the unknown | 12 / 3 | 5 | unexplored ground in sight range | alone x2, low Social Need x2 | 1 day | a critical need, or lost | 3 days | none |
@@ -255,15 +255,15 @@ Vent and Argue are one-sided: the colonist walks to the other colonist and vents
 
 | Behavior | Ramp | Base | Requires | More likely when | Duration | Ends | Cooldown | Relief |
 |---|---|---|---|---|---|---|---|---|
-| Vent to someone | 40 / 30 | 6 | colonist within 5 m | likes target x3, high Social Need x2 | 10 min | he has said his piece | 6 h | medium; small drain on the listener |
+| Vent to someone | 40 / 30 | 6 | colonist within 5 m | likes target x3, high Social Need x2 | 10 min | he has said his piece, or the listener walks out of earshot | 6 h | medium; small drain on the listener |
 | Snipe / insult | 40 / 30 | 6 | colonist within 5 m | dislikes target x3, crowded x1.5, low Civility x2 | 2 min | exchange finishes | 3 h | none |
 | Argue | 25 / 15 | 8 | colonist within 5 m | dislikes target x3, target also low x2 | 15 min | he has said his piece, or the target moves out of earshot | 12 h | small |
-| Spread gloom | 25 / 15 | 4 | 2+ colonists nearby | low colony mood x2 | 1 h | | 6 h | none |
+| Spread gloom | 25 / 15 | 4 | 2+ colonists within 5 m | low colony mood x2 | 1 h | | 6 h | none |
 | Fist fight | 25 / 15 | 4 | colonist within 3 m | argued with target recently x4, dislikes x3 | 2 min | one side hurt or flees, or a third breaks it up | 2 days | medium for the winner |
 
 ### Consumption
 
-Hoard's stash is the colonist's own pack: he takes goods from colony storage and keeps them on him, and they count as his.
+Hoard's stash is the colonist's own pack: he takes food from colony storage and keeps it on him, and it counts as his.
 
 | Behavior | Ramp | Base | Requires | More likely when | Duration | Ends | Cooldown | Relief |
 |---|---|---|---|---|---|---|---|---|
@@ -290,6 +290,8 @@ Hoard's stash is the colonist's own pack: he takes goods from colony storage and
 | Hide someone's tool | 40 / 30 | 3 | another colonist's tool within 5 m | dislikes owner x3, unobserved x2 | 10 min | done | 1 day | small |
 | Soil someone's bed | 25 / 15 | 4 | someone else's bed within 15 m, owner not present | dislikes owner x4, unobserved x2 | 15 min | done | 3 days | medium; strong hit to the owner on discovery |
 | Dirty hands in the food | 25 / 15 | 4 | prepared food or food storage within 5 m, low hygiene | unobserved x2 | 5 min | done | 1 day | small |
+
+What a colonist leaves on the ground (a bio pile at a station, in the open) stays where it is; cleaning is not part of this design.
 
 ### Behaviors that need other systems
 
@@ -367,7 +369,7 @@ The thoughts, the roll curve and personality's shift of it, relief sizes, the mo
 </behavior>
 ```
 
-A behavior that acts on something names it with `<target>`, a query that picks the target from what the colonist knows; the behavior takes part in the roll once, with the weights evaluated against that target. A behavior with no target uses `<requires>`. A behavior that leaves out both `rampStart` and `rampFull` is full at every mood, the tables' "any". Its `label` may name its target with `{target}` ("Arguing with {target}").
+A behavior that acts on something names it with `<target>`, a query that picks the target from what the colonist knows; the behavior takes part in the roll once, with the weights evaluated against that target. A behavior with no target uses `<requires>`. A behavior that leaves out both `rampStart` and `rampFull` is full at every mood, the tables' "any". Its `label` may name its target with `{target}` ("Arguing with {target}"). Every `<lowMood>` names an `announce` thought type, the thought the colonist is given when the behavior is picked, which is its entry in the Log with the mood cause beside it; the example gains its `announce` with the loader that reads it.
 
 `cooldownHours` is the behavior's own cooldown, the game hours after it ends before the colonist can have another episode, and an `<ends hours>` duration is counted from when the act begins. Each `<ends>` row is one way the run stops, and the first to come stops it: `after="task"`, the chain's last step; `hours`, the duration; `when`, a condition asked of the colonist, such as `any_need_urgent` for "an urgent need". A `<relief>` names the thought type that gives the relief its words; the relief table gives its size and how long it lasts.
 
@@ -461,6 +463,21 @@ Kevin, 2026-12-11:
 4. Refusing work and refusing food stay as written.
 
 2026-12-11, the orchestrator's note on the condition forms: the consecutive-pick term is `in_a_row(behavior)` and takes any behavior; a relief names its thought, `<relief amount thought>`; behaviors, mood causes, and queries are owned sets filled from the loaded definitions, so a misspelled name is a load error; a ramp of "any" leaves out both ramp attributes; ends are `<ends after>`, `<ends hours>`, and `<ends when>`; a behavior or query is named by its full id; a label may name its target with `{target}`.
+
+Kevin, 2026-12-12, on the stage 3 design:
+
+1. Relieving on a station or doorway, with no cleaning in the game: "ship it, cleaning can come later".
+2. How fast a learned affinity returns to the colonist's baseline: "pick a number we can tune it later".
+3. What a hoarder takes: "hoard food for now is fine. in the future we should have other types of hoarding. this could include stealing things of value. or maybe thats a different behavior but similar".
+
+2026-12-12, the orchestrator's rulings, which Kevin may change:
+
+1. Affinities drift back toward the baseline by 0.002 a game hour, so a tendency earned in a bad week or two clears over about three weeks of not doing it. It is tuning data.
+2. Dawdle's "mood recovers" is mood back up to the colonist's roll line.
+3. Spread gloom's "nearby" is within 5 m.
+4. Vent ends with its relief when the listener walks out of earshot.
+5. Poses and other animations for the behaviors are work of their own; a colonist in an episode is told apart by his task line, the badge on his card, and the marker over his head.
+6. A walk to the target that finds no way ends the episode with no relief.
 
 ## Addendum: superseded content
 
