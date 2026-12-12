@@ -705,6 +705,19 @@ namespace ecs {
 		};
 	}
 
+	std::optional<std::string> AIDecisionSystem::renameEpisodeTarget(EntityID colonist, const ChainTarget& target) {
+		auto* held = world->getComponent<LowMoodEpisode>(colonist);
+		if (held == nullptr || held->bursts == 0 || library == nullptr || held->behavior.index >= library->behaviors.size()) {
+			return std::nullopt;
+		}
+		const assets::BehaviorEntry& behavior = library->behaviors[held->behavior.index];
+		if (!behavior.lowMood->target.has_value()) {
+			return std::nullopt;
+		}
+		held->targetName = keepTargetName(lowMoodTargetName(*world, target));
+		return lowMoodLabelText(behavior.label.empty() ? behavior.id : behavior.label, held->targetName);
+	}
+
 	const std::string* AIDecisionSystem::keepTargetName(std::string name) {
 		const auto kept = std::ranges::find(episodeTargetNames, name);
 		if (kept != episodeTargetNames.end()) {

@@ -547,6 +547,7 @@ namespace ecs {
 					target.goal += at->value - target.position;
 					target.position = at->value;
 				}
+				nameEpisodeTarget(actor, progress.stepTarget, target);
 				progress.stepTarget = target;
 				progress.targetAtStepStart = standingAt(target);
 				if (!claimForGo(actor, target)) {
@@ -699,10 +700,13 @@ namespace ecs {
 		}
 
 		// An episode about a creature that has died or been unloaded has nobody left to do it to: it is over unfinished, with
-		// nothing more said or given.
+		// nothing more said or given. In bursts it is about the creature the latest burst's walk was drawn to.
 		if (task.chain.entryKind == ChainEntryKind::LowMood) {
-			const auto* episode = world->getComponent<LowMoodEpisode>(actor.entity);
-			if (episode != nullptr && episode->target.kind == ChainTarget::Kind::Mover && !world->isAlive(episode->target.entity)) {
+			const auto*		   episode = world->getComponent<LowMoodEpisode>(actor.entity);
+			const ChainTarget* about = episode == nullptr ? nullptr
+									   : episode->bursts > 0 && task.chain.stepTarget.resolved() ? &task.chain.stepTarget
+																								  : &episode->target;
+			if (about != nullptr && about->kind == ChainTarget::Kind::Mover && !world->isAlive(about->entity)) {
 				endChain(actor, "the creature its episode is about is gone");
 				return;
 			}
@@ -1031,6 +1035,19 @@ namespace ecs {
 		return takeStepClaims(actor, step, walked);
 	}
 
+	void ActionSystem::nameEpisodeTarget(const ChainActor& actor, const ChainTarget& walked, const ChainTarget& drawn) {
+		// The first walk goes to the creature the pick named; a later one drawn to another names him from then on.
+		if (actor.task.chain.entryKind != ChainEntryKind::LowMood || drawn.kind != ChainTarget::Kind::Mover || !walked.resolved() ||
+			walked.entity == drawn.entity) {
+			return;
+		}
+		if (AIDecisionSystem* decisions = decisionSystem()) {
+			if (std::optional<std::string> label = decisions->renameEpisodeTarget(actor.entity, drawn)) {
+				actor.task.reason = std::move(*label);
+			}
+		}
+	}
+
 	bool ActionSystem::requeryGo(const ChainActor& actor, const assets::GoStep& go, const char* why) {
 		Task&		 task = actor.task;
 		ChainTarget& walked = task.chain.stepTarget;
@@ -1048,6 +1065,7 @@ namespace ecs {
 			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == oldKey;
 		});
 		fileClaims(actor);
+		nameEpisodeTarget(actor, walked, again);
 		walked = again;
 		task.chain.targetAtStepStart = standingAt(again);
 		if (!claimForGo(actor, again)) {

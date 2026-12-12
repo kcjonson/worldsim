@@ -102,9 +102,9 @@ namespace ecs::test {
   <feeling id="amused" label="Amused"/>
 )";
 
-		/// The shipped mood thoughts, the body of their `<thoughts>` file.
-		std::string shippedMoodThoughts() {
-			std::ifstream	  file(testing::repoConfig() / "thoughts" / "mood.xml");
+		/// The body of the shipped thought config's `<thoughts>` file `name`.
+		std::string shippedThoughtsFile(const char* name) {
+			std::ifstream	  file(testing::repoConfig() / "thoughts" / name);
 			const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 			const std::size_t open = text.find("<thoughts>");
 			const std::size_t close = text.rfind("</thoughts>");
@@ -200,8 +200,10 @@ namespace ecs::test {
 			actions = resolveActionEntries(loaded.library);
 			ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
 			world->registerSystem<ActionSystem>(actions.actions, kSeed);
+			// The shipped tuning replaces the tests' own, so the shipped lines are held to the game's line length.
 			thoughtTypes = std::make_unique<testing::TestThoughtTypes>(
-				kFeelings + shippedMoodThoughts() + shippedThought("events.xml", "slept_on_ground") + shippedThought("events.xml", "slept_in_bed")
+				kFeelings + shippedThoughtsFile("mood.xml") + shippedThought("events.xml", "slept_on_ground") + shippedThought("events.xml", "slept_in_bed"),
+				shippedThoughtsFile("tuning.xml")
 			);
 			ASSERT_TRUE(thoughtTypes->errors.empty()) << ::testing::PrintToString(thoughtTypes->errors);
 			world->registerSystem<ThoughtSystem>(thoughtTypes->types, kSeed);

@@ -551,6 +551,10 @@ private:
 	/// and the walk pointed there. False, with the chain ended for `why`, when the go names no query or finds nothing.
 	bool requeryGo(const ChainActor& actor, const assets::GoStep& go, const char* why);
 
+	/// An episode in bursts whose walk, last to `walked`, is drawn to another creature `drawn`: its label names him from
+	/// then on, on his task line too.
+	void nameEpisodeTarget(const ChainActor& actor, const ChainTarget& walked, const ChainTarget& drawn);
+
 	/// Whether another creature's claim takes the current `go`'s target from this one, as its query reads claims.
 	[[nodiscard]] bool goTargetTaken(const ChainActor& actor, const ChainTarget& target);
 

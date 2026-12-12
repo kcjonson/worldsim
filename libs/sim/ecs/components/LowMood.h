@@ -32,10 +32,10 @@ namespace ecs {
 	/// resumed.
 	struct LowMoodEpisode {
 		assets::EntryHandle<assets::BehaviorEntry> behavior;
-		/// What its `<target>` drew; none for a behavior without one.
+		/// What its `<target>` drew, which its toast and relief name; none for a behavior without one.
 		ChainTarget target;
-		/// The target's name as its label reads it, read at the pick so it holds for the whole episode, the target gone or
-		/// not; kept by the decision. None for a behavior without a target.
+		/// The target's name as its label reads it, read at the pick so it holds whatever becomes of the target, and read
+		/// again when a burst's walk is drawn to another creature; kept by the decision. None for a behavior without a target.
 		const std::string* targetName = nullptr;
 		/// When the roll picked it, and when its act began (the first action its chain starts outside a `have`'s fetch,
 		/// which the chain runner stamps), on TimeSystem::simulationSeconds. Its `<ends>` rows count from the act, so a

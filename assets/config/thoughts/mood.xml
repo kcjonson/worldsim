@@ -108,26 +108,56 @@
   </thought>
 
   <!-- What a low colonist's behavior leaves on the others: the one he vents, snipes, or argues at, and those who see him
-       mope. Small and short beside an ordinary need's thought: it stings a little and passes. -->
+       mope. Small and short beside an ordinary need's thought: it stings a little and passes. Each comes in bursts, so
+       the receiver holds one that grows to the amount here, and each burst reads a new line, in his own voice. -->
   <thought id="got_an_earful" label="Got an earful from {subject}" importance="normal">
     <feeling is="weary" mood="-2" hours="6"/>
+    <line>{subject} explained the soup. All of it.</line>
+    <line>Heard a lot about {subject}'s back.</line>
+    <line>{subject} has rain feelings. Loud ones.</line>
+    <line>Eleven "mm"s. {subject} kept going.</line>
+    <line>{subject} needed someone. I was someone.</line>
+    <line>Apparently the week hates {subject}.</line>
     <line>{subject} sure had a lot to say.</line>
     <line>I just nodded. A lot.</line>
   </thought>
   <thought id="sniped_at" label="Sniped at by {subject}" importance="normal">
     <feeling is="annoyed" mood="-4" hours="12"/>
+    <line>{subject} says my shovel owes me money.</line>
+    <line>I chew loudly. Thanks, {subject}.</line>
+    <line>{subject} asked if I'd finish this year.</line>
+    <line>{subject} says my knots are a suggestion.</line>
+    <line>{subject} timed my break. Out loud.</line>
+    <line>{subject} says my woodpile is a dare.</line>
+    <line>{subject} says I missed a spot. Several.</line>
+    <line>{subject} asked who taught me to fold.</line>
+    <line>{subject} sighed at my stew. A long sigh.</line>
     <line>What did I ever do to {subject}?</line>
   </thought>
   <thought id="argued_at" label="Argued at by {subject}" importance="normal">
     <feeling is="annoyed" mood="-4" hours="12"/>
     <feeling is="furious" when="attribute(civility) &lt;= 6" mood="-6" hours="12"/>
+    <line>{subject} claims my water turn. It's not.</line>
+    <line>Three rounds over who left the gate open.</line>
+    <line>{subject} has woodpile opinions. Many.</line>
+    <line>{subject} brought up the berries again.</line>
+    <line>Apparently I always do this. I don't. Mostly.</line>
+    <line>I said one thing. {subject} said eleven.</line>
     <line>{subject} yelled at me. Rude.</line>
     <line feeling="furious">Fine. I have words for {subject} too.</line>
     <line feeling="furious">Oh, I'll remember this, {subject}.</line>
+    <line feeling="furious">Last word's mine next time, {subject}.</line>
+    <line feeling="furious">{subject} isn't right about the woodpile.</line>
   </thought>
   <thought id="gloomy_company" label="Sat near a raincloud" importance="normal">
     <feeling is="uneasy" mood="-2" hours="6"/>
     <line>{subject} is a whole raincloud.</line>
+    <line>{subject} sighed at a perfect sunset.</line>
+    <line>{subject} sighed next to me. Twice.</line>
+    <line>Hard to whistle with {subject} moping.</line>
+    <line>{subject} asked why soup. I had nothing.</line>
+    <line>{subject} pitied my work. Fair enough.</line>
+    <line>{subject} drifted by like a damp cloud.</line>
   </thought>
   <thought id="saw_the_stores_trashed" label="Watched {subject} trash the stores" importance="normal">
     <feeling is="annoyed" mood="-4" hours="12"/>
