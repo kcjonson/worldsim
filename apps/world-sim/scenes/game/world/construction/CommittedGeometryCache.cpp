@@ -1,17 +1,24 @@
 #include "CommittedGeometryCache.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <assets/ViewConfig.h>
+#include <boolean/RingBoolean.h>
 #include <construction/OpeningGeometry.h>
 #include <construction/WallShape.h>
 #include <offset/WallOffset.h>
+#include <world/rendering/FloorView.h>
 #include <cedar/utils/Log.h>
 #include <cedar/vector/Tessellator.h>
+#include <utils/WorldHash.h>
 
 #include <algorithm>
+#include <cassert>
+#include <cmath>
 #include <set>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace world_sim {
@@ -26,14 +33,25 @@ namespace world_sim {
 			return {c.r, c.g, c.b, c.a};
 		}
 
-		// Material palette color (front entry) with a config fallback.
-		cedar::Color materialColor(const std::string& name, StyleColor fallback) {
-			const auto* m = ConstructionRegistry::Get().getMaterial(name);
-			if (m != nullptr && !m->pattern.palette.empty()) {
-				const auto& c = m->pattern.palette.front();
-				return {c.r / 255.0F, c.g / 255.0F, c.b / 255.0F, 1.0F};
+		cedar::Color toColor(const assets::PatternColor& c) {
+			return {static_cast<float>(c.r) / 255.0F, static_cast<float>(c.g) / 255.0F, static_cast<float>(c.b) / 255.0F, 1.0F};
+		}
+
+		// A material's wall colour, the front of its wall palette, with a config fallback.
+		cedar::Color wallColor(const std::string& name, StyleColor fallback) {
+			const auto* material = ConstructionRegistry::Get().getMaterial(name);
+			if (material != nullptr && !material->wallPattern.palette.empty()) {
+				return toColor(material->wallPattern.palette.front());
 			}
 			return toColor(fallback);
+		}
+
+		// A foundation's floor colour, the one colour of its material's floor palette. A foundation is committed
+		// only in a material the registry holds (foundationMaterialRefusal), and every material has that colour.
+		cedar::Color floorColor(const std::string& name) {
+			const auto* material = ConstructionRegistry::Get().getMaterial(name);
+			assert(material != nullptr && !material->floorPattern.palette.empty());
+			return toColor(material->floorPattern.palette.front());
 		}
 
 		cedar::Vec2 toWorld(geometry::Vec2i64 mm) {
@@ -69,16 +87,113 @@ namespace world_sim {
 
 	} // namespace
 
-	void CommittedGeometryCache::refresh(const construction::ConstructionWorld& world, std::span<const construction::SegmentId> undrawable) {
-		const std::uint64_t renderingRevision = ConstructionRegistry::Get().renderingRevision();
-		if (world.version() == builtVersion_ && renderingRevision == builtRenderingRevision_ &&
-			std::equal(undrawable.begin(), undrawable.end(), builtUndrawable_.begin(), builtUndrawable_.end())) {
+	void CommittedGeometryCache::refresh(
+		const construction::ConstructionWorld& world, std::span<const construction::SegmentId> undrawable, const FoundationStepInputs& step
+	) {
+		// Walls and openings take their colours under the rendering revision, unbuilt foundations theirs under the
+		// floor patterns'.
+		const std::uint64_t renderingRevision =
+			foundation::hashCombine(ConstructionRegistry::Get().renderingRevision(), ConstructionRegistry::Get().floorPatternRevision());
+		const bool			geometryStands = world.version() == builtVersion_ && renderingRevision == builtRenderingRevision_ &&
+											 std::equal(undrawable.begin(), undrawable.end(), builtUndrawable_.begin(), builtUndrawable_.end());
+		if (!geometryStands) {
+			builtUndrawable_.assign(undrawable.begin(), undrawable.end());
+			rebuild(world, undrawable);
+			builtVersion_ = world.version();
+			builtRenderingRevision_ = renderingRevision;
+		}
+		if (!geometryStands || !stepLinesBuilt_ || !(step == builtStep_)) {
+			rebuildStepLines(world, step);
+			builtStep_ = step;
+			stepLinesBuilt_ = true;
+		}
+	}
+
+	void CommittedGeometryCache::rebuildStepLines(const construction::ConstructionWorld& world, const FoundationStepInputs& step) {
+		++stepLineBuilds_;
+		for (FoundationGeom& geom : foundations_) {
+			geom.stepLines.clear();
+		}
+		const assets::ViewConfig& config = assets::GameViewConfig::Get().config();
+		if (foundations_.empty() || step.detailLevel >= config.walls.detailLevels.size()) {
 			return;
 		}
-		builtUndrawable_.assign(undrawable.begin(), undrawable.end());
-		rebuild(world, undrawable);
-		builtVersion_ = world.version();
-		builtRenderingRevision_ = renderingRevision;
+		const std::int64_t liftMm = worldview::floorFaceLiftMm(
+			worldview::floorLiftMicrometers(step.foundationHeightMeters, config), config, config.walls.detailLevels[step.detailLevel]
+		);
+		if (liftMm <= 0) {
+			return;
+		}
+		// An edge a built floor covers has no face, as it would have none once built. Only a built floor whose box
+		// comes within the lift of a blueprint's can cover any of its faces.
+		struct BuiltFloor {
+			const geometry::Ring* ring = nullptr;
+			geometry::Vec2i64	  least;
+			geometry::Vec2i64	  most;
+		};
+		const auto boxOf = [](const geometry::Ring& ring) {
+			std::pair<geometry::Vec2i64, geometry::Vec2i64> box{ring.front(), ring.front()};
+			for (const geometry::Vec2i64& point : ring) {
+				box.first = {std::min(box.first.x, point.x), std::min(box.first.y, point.y)};
+				box.second = {std::max(box.second.x, point.x), std::max(box.second.y, point.y)};
+			}
+			return box;
+		};
+		std::vector<BuiltFloor> builtFloors;
+		for (const auto& f : world.foundations()) {
+			if (f.state == ec::FoundationState::Built && !f.ring.empty()) {
+				const auto [least, most] = boxOf(f.ring);
+				builtFloors.push_back({.ring = &f.ring, .least = least, .most = most});
+			}
+		}
+		const std::int64_t reach = liftMm + ec::kFoundationTouchToleranceMm;
+		for (FoundationGeom& geom : foundations_) {
+			const ec::Foundation* record = world.get(geom.id);
+			if (record == nullptr || record->ring.empty()) {
+				continue;
+			}
+			const geometry::Ring& ring = record->ring;
+			const auto [least, most] = boxOf(ring);
+			std::vector<geometry::Ring> builtRings;
+			for (const BuiltFloor& built : builtFloors) {
+				if (built.most.x >= least.x - reach && built.least.x <= most.x + reach && built.most.y >= least.y - reach &&
+					built.least.y <= most.y + reach) {
+					builtRings.push_back(*built.ring);
+				}
+			}
+			const auto			  onRing = [&ring](const geometry::Vec2i64& point) {
+				   return geometry::vertexTouchesRing(point, ring, ec::kFoundationTouchToleranceMm);
+			};
+			std::vector<std::array<geometry::Vec2i64, 2>> lines;
+			for (const worldview::FloorFace& face : worldview::floorFaces({{.outer = ring, .holes = {}}}, liftMm, builtRings)) {
+				for (const geometry::RegionPolygon& piece : face.pieces) {
+					std::vector<const geometry::Ring*> loops{&piece.outer};
+					for (const geometry::Ring& hole : piece.holes) {
+						loops.push_back(&hole);
+					}
+					for (const geometry::Ring* loop : loops) {
+						for (std::size_t index = 0; index < loop->size(); ++index) {
+							const geometry::Vec2i64& from = (*loop)[index];
+							const geometry::Vec2i64& to = (*loop)[(index + 1) % loop->size()];
+							const geometry::Vec2i64	 middle{from.x + (to.x - from.x) / 2, from.y + (to.y - from.y) / 2};
+							// The outline already draws the part on the ring. Two faces that meet below a corner share
+							// the line down from it, drawn once.
+							const bool onOutline = onRing(from) && onRing(to) && onRing(middle);
+							const bool drawn = std::any_of(lines.begin(), lines.end(), [&](const std::array<geometry::Vec2i64, 2>& line) {
+								return (line[0] == from && line[1] == to) || (line[0] == to && line[1] == from);
+							});
+							if (!onOutline && !drawn) {
+								lines.push_back({from, to});
+							}
+						}
+					}
+				}
+			}
+			geom.stepLines.reserve(lines.size());
+			for (const std::array<geometry::Vec2i64, 2>& line : lines) {
+				geom.stepLines.push_back({toWorld(line[0]), toWorld(line[1])});
+			}
+		}
 	}
 
 	void CommittedGeometryCache::rebuild(const construction::ConstructionWorld& world, std::span<const construction::SegmentId> undrawable) {
@@ -90,14 +205,15 @@ namespace world_sim {
 
 		const auto& style = ConstructionRegistry::Get().rendering();
 
-		// --- Foundations: dequantized ring + tessellated fill ----------------
+		// --- Unbuilt foundations: dequantized ring + tessellated fill, over the floor only ----------------
 		cedar::Tessellator	  tessellator;
 		cedar::TessellatedMesh mesh;
 		for (const auto& f : world.foundations()) {
-			if (f.ring.size() < 3) {
-				continue;
+			if (f.ring.size() < 3 || f.state == ec::FoundationState::Built) {
+				continue; // a built one is the floor views'
 			}
 			FoundationGeom g;
+			g.id = f.id;
 			g.ring = dequantizeRing(f.ring);
 			// Triangulated in world space: the camera transform is affine, so the
 			// triangles stay valid once the vertices are projected each frame. A ring
@@ -110,8 +226,7 @@ namespace world_sim {
 			g.fillVertices = std::move(mesh.vertices);
 			g.fillIndices = std::move(mesh.indices);
 			g.aabb = boundsOf(g.ring);
-			g.matColor = materialColor(f.material, style.foundation.fallbackColor);
-			g.built = (f.state == ec::FoundationState::Built);
+			g.matColor = floorColor(f.material);
 			g.entity = f.entity;
 			foundations_.push_back(std::move(g));
 		}
@@ -208,7 +323,8 @@ namespace world_sim {
 				}
 				const ec::WallSegment* segment = world.getSegment(shape.segments[member]);
 				FlatWallGeom		   wall;
-				wall.matColor = materialColor(segment != nullptr ? segment->material : std::string(), style.wall.fallbackColor);
+				wall.matColor =
+					wallColor(segment != nullptr ? segment->material : std::string(), style.wall.fallbackColor);
 				wall.entity = segment != nullptr ? segment->entity : ecs::kInvalidEntity;
 				// Its rings tile without overlap, so each is tessellated alone and appended.
 				for (const geometry::Ring& ring : rings[member]) {
@@ -248,7 +364,7 @@ namespace world_sim {
 			OpeningGeom g;
 			g.footprint = dequantizeRing(footprint);
 			g.aabb = boundsOf(g.footprint);
-			g.matColor = materialColor(type->material, style.opening.doorFallbackColor);
+			g.matColor = wallColor(type->material, style.opening.doorFallbackColor);
 			g.window = !type->pathable; // windows are not pathable; doors are
 			g.built = (op.state == ec::FoundationState::Built);
 			g.entity = op.entity;

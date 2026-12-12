@@ -42,6 +42,12 @@ namespace construction {
 
 	constexpr FoundationId kInvalidFoundation = 0;
 
+	// How far off another foundation's outline a vertex still touches it: a snapped
+	// edge on a diagonal lands up to about 1 mm off the exact line after quantising,
+	// and that is the zero-gap case. One number for the placement validator and the
+	// floor groups (walls-with-height 17.4).
+	constexpr std::int64_t kFoundationTouchToleranceMm = 2;
+
 	// Lifecycle state kept minimal on purpose. The intermediate gameplay states
 	// from the design spec (clearing footprint, delivering materials, under
 	// construction) are progress on the ECS mirror entity, not topology, so they
@@ -59,13 +65,21 @@ namespace construction {
 	// entity is spawned; kInvalidEntity until then. `mergeTarget` marks a pending
 	// extension (an Add drawn onto a Built foundation): the built foundation it
 	// merges into once it is itself Built. kInvalidFoundation for an ordinary one.
+	// `floorDirection` is the way its boards run (walls-with-height 17.3), in
+	// millimetres, folded so that x > 0, or x == 0 and y > 0. Stored because a merge
+	// and a cut leave no trace of the outline it was taken from: commitFoundation
+	// takes it from the ring, reshapeFoundation retakes it on a Blueprint that is
+	// not a pending extension, commitExtension copies the target's, and removeFoundation
+	// retakes it for an extension left without its target. floorGroups copies it for the
+	// drawing; nothing else reads it.
 	struct Foundation {
-		FoundationId	id = kInvalidFoundation;
-		geometry::Ring	ring;
-		std::string		material;
-		FoundationState state = FoundationState::Blueprint;
-		ecs::EntityID	entity = ecs::kInvalidEntity;
-		FoundationId	mergeTarget = kInvalidFoundation;
+		FoundationId	  id = kInvalidFoundation;
+		geometry::Ring	  ring;
+		std::string		  material;
+		FoundationState	  state = FoundationState::Blueprint;
+		ecs::EntityID	  entity = ecs::kInvalidEntity;
+		FoundationId	  mergeTarget = kInvalidFoundation;
+		geometry::Vec2i64 floorDirection{1, 0};
 		// version() when it was committed, so newer placements rank first for common
 		// lengths (D12). Edits in place and a merge keep it; an extension gets its own.
 		std::uint64_t placementOrder = 0;
@@ -281,8 +295,9 @@ namespace construction {
 
 		// Whole-foundation demolish. Returns false if the id is unknown. An extension
 		// still attached to the removed foundation keeps its record as an ordinary
-		// foundation (mergeTarget cleared) so no id dangles; gameplay never gets here,
-		// since the demolish cascade tears a pending extension down before its target.
+		// foundation (mergeTarget cleared, its board direction its own ring's) so no id
+		// dangles; gameplay never gets here, since the demolish cascade tears a pending
+		// extension down before its target.
 		// A removal pending on it is dropped with it.
 		bool removeFoundation(FoundationId id);
 

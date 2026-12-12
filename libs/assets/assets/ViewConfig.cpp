@@ -145,6 +145,15 @@ namespace assets {
 		}
 		walls.highlightLighten = attribute("wallHighlight", "lighten", 0.0F, true, 1.0F, "from 0 to 1");
 
+		// A joint held at the stroke minimum takes at most half a board.
+		constexpr const char* kBoardMinimumRule = "at least twice walls strokeMinimumPixels and at most 32";
+		read.floors.boardMinimumPixels = attribute("floors", "boardMinimumPixels", 0.0F, false, 32.0F, kBoardMinimumRule);
+		if (!std::isnan(read.floors.boardMinimumPixels) && !std::isnan(walls.strokeMinimumPixels) &&
+			read.floors.boardMinimumPixels < 2.0F * walls.strokeMinimumPixels) {
+			const pugi::xml_node element = root.child("floors");
+			reader.refuseAttribute(ConfigReader::describe(element, "floors"), element, "boardMinimumPixels", kBoardMinimumRule);
+		}
+
 		out.problems = reader.takeProblems();
 		out.problems.insert(out.problems.end(), anchorProblems.begin(), anchorProblems.end());
 		// A misspelt key would otherwise be read as missing at best, or pass unread beside a valid one.
@@ -152,7 +161,7 @@ namespace assets {
 		onlyChildren(
 			root,
 			{"heightRatio", "light", "faceTone", "partOutline", "drawings", "depthStripWidthMeters", "depthStripRiseMeters", "depthStripMergeMeters",
-			 "walls", "wallHighlight"},
+			 "walls", "wallHighlight", "floors"},
 			"<WorldView>", source, out.problems
 		);
 		onlyAttributes(
@@ -171,6 +180,7 @@ namespace assets {
 			out.problems
 		);
 		onlyAttributes(root.child("wallHighlight"), {"widthFraction", "insetFraction", "lighten"}, "<wallHighlight>", source, out.problems);
+		onlyAttributes(root.child("floors"), {"boardMinimumPixels"}, "<floors>", source, out.problems);
 		onlyAttributes(root.child("light"), {"azimuthDegrees"}, "<light>", source, out.problems);
 		onlyAttributes(faceTone, {"referenceAzimuthDegrees"}, "<faceTone>", source, out.problems);
 		onlyChildren(faceTone, {"anchor"}, "<faceTone>", source, out.problems);
@@ -249,6 +259,9 @@ namespace assets {
 		wall("wallHighlight widthFraction", &WallViewConfig::highlightWidthFraction);
 		wall("wallHighlight insetFraction", &WallViewConfig::highlightInsetFraction);
 		wall("wallHighlight lighten", &WallViewConfig::highlightLighten);
+		if (from.floors.boardMinimumPixels != to.floors.boardMinimumPixels) {
+			found.push_back({.key = "floors boardMinimumPixels"});
+		}
 		return found;
 	}
 

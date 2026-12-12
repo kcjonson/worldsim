@@ -13,6 +13,7 @@ namespace assets {
 
 class MemoryConfig;
 class MoodConfig;
+struct PatternsRead;
 struct RenderingConfig;
 
 /// Validation error information
@@ -42,6 +43,12 @@ class ConfigValidator {
     /// registry runs the candidate only when this and its read find nothing, and validateConstruction reports what
     /// they found through renderingProblems().
     [[nodiscard]] static std::vector<ValidationError> validateRendering(const RenderingConfig& rendering);
+
+    /// Each value of materials.xml's candidate pattern blocks out of its range, naming the material, the structure
+    /// kind, and the key, "Wood floor boardWidthMeters" (walls-with-height 3.5, 17.2). Pure, and used as
+    /// validateRendering is: the registry runs the candidates only when this and their read find nothing, and
+    /// validateConstruction reports what they found through patternProblems().
+    [[nodiscard]] static std::vector<ValidationError> validatePatterns(const PatternsRead& patterns);
 
     /// Validate PriorityConfig - its load problems and a positive distance bound
     /// @return true if valid

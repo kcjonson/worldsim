@@ -58,6 +58,14 @@ namespace assets {
 		bool operator==(const WallViewConfig&) const = default;
 	};
 
+	/// How built floors are drawn (walls-with-height 17.2): `<floors>`. Every other pixel rule is the walls'.
+	struct FloorLook {
+		/// Screen pixels: a floor's joints draw at a detail level where its rows are at least this far apart.
+		float boardMinimumPixels = 0.0F;
+
+		bool operator==(const FloorLook&) const = default;
+	};
+
 	struct ViewConfig {
 		/// Screen metres a metre of height rises: screenY = y - z * heightRatio.
 		float heightRatio = 0.0F;
@@ -88,6 +96,7 @@ namespace assets {
 		float depthStripMergeMeters = 0.0F;
 
 		WallViewConfig walls;
+		FloorLook	   floors;
 
 		/// Half the wider of the two outline strokes: how far a part's drawing reaches past its footprint.
 		[[nodiscard]] float outlineHalfWidthMeters() const;

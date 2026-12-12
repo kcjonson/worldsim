@@ -755,6 +755,10 @@ TEST(JoinCollinearEdges, JoinsUntilNoTwoNeighboursJoin) {
 	std::vector<std::int64_t> triangleInsets(3, 40);
 	joinCollinearEdges(triangle, triangleInsets);
 	EXPECT_EQ(triangle.size(), 3U);
+
+	// The same join on a ring of plan corners, as a floor's outline has them.
+	const Ring joined = joinCollinearEdges(Ring{{0, 0}, {10000, 0}, {12000, 3}, {13000, 2}, {13000, 5000}, {0, 5000}});
+	EXPECT_EQ(joined, (Ring{{0, 0}, {13000, 2}, {13000, 5000}, {0, 5000}}));
 }
 
 TEST(WallRegions, SeamsWithoutSlivers) {

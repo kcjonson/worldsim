@@ -168,6 +168,7 @@ namespace assets {
          lineOutlineMix="0.45" strokeWallFraction="0.11" strokeThinBelowPixelsPerMeter="24"
          detailLevels="2, 4, 8, 16, 24, 48, 96, 160"/>
   <wallHighlight widthFraction="0.25" insetFraction="0.3" lighten="0.18"/>
+  <floors boardMinimumPixels="4"/>
 </WorldView>
 )";
 
