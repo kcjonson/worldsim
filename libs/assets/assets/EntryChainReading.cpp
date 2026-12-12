@@ -20,8 +20,8 @@ namespace assets::entry_loading {
 			const std::string	   where = label + " " + stepLabel(index++, element);
 			ChainStep			   step;
 			if (element == "go") {
-				attributesOnly(stepNode, {"query", "to"}, where);
-				GoStep	   go;
+				attributesOnly(stepNode, {"query", "to", "follow"}, where);
+				GoStep	   go{.follow = boolean(stepNode, "follow", where).value_or(true)};
 				const bool hasQuery = !stepNode.attribute("query").empty();
 				const bool hasTo = !stepNode.attribute("to").empty();
 				if (hasQuery == hasTo) {

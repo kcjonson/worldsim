@@ -101,7 +101,9 @@ namespace world_sim {
 
 	std::string thoughtEventText(const ecs::ThoughtTypes& types, const ecs::Thoughts& record, const ecs::Thought& thought) {
 		const std::string label = ecs::renderThoughtLabel(types, record, thought);
-		return thought.count > 1 ? std::format("{} x{}", label, thought.count) : label;
+		// A burst's thought reads the bursts behind it, a stack or a merged entry how many it holds.
+		const uint32_t times = thought.burstsHeard > 0 && !thought.merged ? thought.burstsHeard : thought.count;
+		return times > 1 ? std::format("{} x{}", label, times) : label;
 	}
 
 	std::string thoughtSummary(const ecs::ThoughtTypes& types, const ecs::Thoughts& record, const ecs::Thought& thought) {

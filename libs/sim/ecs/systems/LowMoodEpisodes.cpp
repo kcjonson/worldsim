@@ -354,6 +354,7 @@ namespace ecs {
 				.pickedAt = now,
 				.cooldownHours = behavior.lowMood->cooldownHours,
 				.setsDownTaken = dropsTaken(*library, behavior.lowMood->effect.handle, 0),
+				.bursts = behavior.lowMood->bursts,
 			}
 		);
 		// The announcement is the episode's entry in his Log: what he does, about whom, and what set it off.
@@ -754,9 +755,16 @@ namespace ecs {
 				LOG_ERROR(Engine, "[AI] Relief names a thought type the thought types lack (%s)", entry.reliefWanted.c_str());
 			}
 		}
-		// Relief comes from a run that ran its course (its chain to its end, or one of its own ends), never an interruption,
-		// and any relief ends the stack holding it together builds.
-		if (!(ended.chainFinished || ranItsCourse) || entry.relief == assets::Relief::None) {
+		// Relief comes from a run that ran its course (its chain to its end, or one of its own ends), never an interruption;
+		// an episode in bursts gives its share for the bursts that landed however it ended, none when that rounds to 0. Any
+		// relief ends the stack holding it together builds.
+		const bool inBursts = ended.bursts > 0;
+		if ((!inBursts && !(ended.chainFinished || ranItsCourse)) || entry.relief == assets::Relief::None) {
+			return;
+		}
+		const assets::ReliefSize& size = episodes.relief[static_cast<std::size_t>(entry.relief)];
+		const float				  mood = inBursts ? burstAmount(size.mood, ended.landed, ended.bursts) : size.mood;
+		if (mood == 0.0F) {
 			return;
 		}
 		const std::optional<ThoughtEventTypeId> relief = thoughts->types().findType(entry.reliefThought);
@@ -766,12 +774,11 @@ namespace ecs {
 			return;
 		}
 		thoughts->endEveryHeld(colonist, *stack);
-		const assets::ReliefSize& size = episodes.relief[static_cast<std::size_t>(entry.relief)];
 		thoughts->create({
 			.colonist = colonist,
 			.eventType = *relief,
 			.subject = subjectOf(ended.target),
-			.moodEffect = MoodEffect::timed(size.mood, size.gameHours),
+			.moodEffect = MoodEffect::timed(mood, size.gameHours),
 		});
 	}
 

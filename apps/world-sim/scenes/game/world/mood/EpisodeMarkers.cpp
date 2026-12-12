@@ -6,6 +6,7 @@
 #include <ecs/components/FacingDirection.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Transform.h>
+#include <ecs/systems/TimeSystem.h>
 #include <world/rendering/TemplateBounds.h>
 
 #include <cedar/primitives/Primitives.h>
@@ -18,6 +19,8 @@ namespace world_sim {
 		// With the blocked markers: over the entities and the visibility cover, under the selection indicator and the ui.
 		constexpr int32_t kMarkerKey = 96;
 		constexpr float	  kRadiusUiPx = 5.0F;
+		// A flashing marker is drawn this much larger, its lower edge where it was, so the flash reads at any zoom.
+		constexpr float kFlashGrowth = 1.6F;
 		// Between the top of his head and the marker's lower edge, clear of the selection outline drawn around him.
 		constexpr float kGapUiPx = 6.0F;
 	} // namespace
@@ -25,8 +28,9 @@ namespace world_sim {
 	std::vector<EpisodeMarker> episodeMarkers(ecs::World& world) {
 		std::vector<EpisodeMarker> markers;
 		assets::AssetRegistry&	   registry = assets::AssetRegistry::Get();
+		const auto*				   time = world.tryGetSystem<ecs::TimeSystem>();
+		const double			   now = time != nullptr ? time->simulationSeconds() : 0.0;
 		for (auto [entity, episode, position] : world.view<ecs::LowMoodEpisode, ecs::Position>()) {
-			(void)episode;
 			if (!ecs::isColonyMember(world, entity)) {
 				continue;
 			}
@@ -40,7 +44,8 @@ namespace world_sim {
 				const cedar::Rect bounds = worldview::templateBounds(registry.templateRecord(registry.templateId(drawn, appearance->traits)).mesh);
 				top += bounds.y * appearance->scale;
 			}
-			markers.push_back({.colonist = entity, .headTop = {position.value.x, top}});
+			const bool flashing = episode.burstBeganAt.has_value() && now >= *episode.burstBeganAt && now - *episode.burstBeganAt < kBurstFlashSeconds;
+			markers.push_back({.colonist = entity, .headTop = {position.value.x, top}, .flashing = flashing});
 		}
 		return markers;
 	}
@@ -48,8 +53,8 @@ namespace world_sim {
 	void EpisodeMarkers::render(
 		ecs::World& world, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale, const Look& look
 	) {
-		const float radius = kRadiusUiPx * uiScale;
 		for (const EpisodeMarker& marker : episodeMarkers(world)) {
+			const float radius = kRadiusUiPx * (marker.flashing ? kFlashGrowth : 1.0F) * uiScale;
 			cedar::Vec2 screen = camera.worldToScreen(marker.headTop.x, marker.headTop.y, viewportW, viewportH, pixelsPerMeter);
 			screen.y -= radius + kGapUiPx * uiScale;
 			if (screen.x < -radius || screen.y < -radius || screen.x > static_cast<float>(viewportW) + radius ||

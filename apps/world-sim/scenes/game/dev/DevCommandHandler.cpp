@@ -1794,7 +1794,18 @@ namespace world_sim {
 			} else {
 				out << "null";
 			}
-			out << ",\"actBegun\":" << (episode->actStartedAt.has_value() ? "true" : "false") << "}";
+			out << ",\"actBegun\":" << (episode->actStartedAt.has_value() ? "true" : "false") << ",\"bursts\":";
+			if (episode->bursts > 0) {
+				out << "{\"landed\":" << episode->landed << ",\"count\":" << episode->bursts << "}";
+			} else {
+				out << "null";
+			}
+			out << ",\"receivers\":[";
+			for (std::size_t index = 0; index < episode->receivers.size(); ++index) {
+				out << (index > 0 ? "," : "") << "{\"colonist\":" << static_cast<unsigned long long>(episode->receivers[index].colonist)
+					<< ",\"heard\":" << episode->receivers[index].heard << "}";
+			}
+			out << "]}";
 		} else {
 			out << "null";
 		}

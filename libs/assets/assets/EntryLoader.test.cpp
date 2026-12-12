@@ -524,6 +524,10 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 	const std::string open = R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4")" + spoken + ">";
 	const std::string targeted = R"(<target query="q"/><effect chain="c"/><ends after="task"/><relief amount="none"/></lowMood>)" + lowMood;
 	const std::string mopeHere = R"(<chain id="mope_here"><do action="mope"/></chain><action id="mope" seconds="1" hands="any" interruptable="true"/>)";
+	// One burst of a behavior in bursts: a walk to its drawn target, a mope, and its thought to the target.
+	const std::string burst =
+		R"(<chain id="burst"><go to="target"/><do action="mope"/><think thought="moped" to="target"/></chain>)"
+		R"(<action id="mope" seconds="1" hands="any" interruptable="true"/><query id="q" pick="weighted"><from kind="bed"/><exclude fact="distance" above="5"/></query>)";
 	const std::vector<Case> cases = {
 		{std::string(kIdleSample) + "<task/>", "<behavior id=\"sample\">: unknown element <task>"},
 		{R"(<idle chain="go_there"/><chain id="go_there" loop="true"><go query="spot"/></chain>)" + spot,
@@ -738,6 +742,19 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		// An episode's hours count from its act, its chain's first <do>.
 		{open + R"(<target query="q"/><effect chain="c"/><ends hours="2"/><relief amount="none"/></lowMood>)" + lowMood,
 		 "<behavior id=\"sample\"> <lowMood> <ends> hours count from the act, the first <do> of its <effect> chain \"c\" outside a fetch, which has none"},
+		// A behavior in bursts counts at least one, is bounded by its hours, and its chain gives another a thought, which is
+		// what lands.
+		{open + R"(<target query="q"/><effect chain="burst"/><bursts count="0"/><ends hours="1"/><relief amount="none"/></lowMood>)" + burst,
+		 "<behavior id=\"sample\"> <lowMood> <bursts> count must be a whole number from 1 to 2147483647, got \"0\""},
+		{open + R"(<target query="q"/><effect chain="burst"/><bursts count="3"/><bursts count="3"/><ends hours="1"/><relief amount="none"/></lowMood>)" + burst,
+		 "<behavior id=\"sample\"> <lowMood> has 2 <bursts> rows; it takes at most one"},
+		{open + R"(<target query="q"/><effect chain="burst"/><bursts count="3"/><ends after="task"/><relief amount="none"/></lowMood>)" + burst,
+		 "<behavior id=\"sample\"> <lowMood> <bursts> is bounded by a time limit; give an <ends hours> row beside it"},
+		{open + R"(<target query="q"/><effect chain="burst_alone"/><bursts count="3"/><ends hours="1"/><relief amount="none"/></lowMood>)" + burst +
+			 R"(<chain id="burst_alone"><go to="target"/><do action="mope"/><think thought="moped" to="self"/></chain>)",
+		 "<behavior id=\"sample\"> <lowMood> <bursts> count the thoughts its <effect> chain \"burst_alone\" gives another, and it has no "
+		 "<think> to=\"target\" or to=\"witnesses\" outside a fetch"},
+		{R"(<chain id="c"><go to="target" follow="no"/></chain>)", "<chain id=\"c\"> step 1 <go> follow must be true or false, got \"no\""},
 		// A weight's multiplier is bounded, so a per row raised to its term's value stays a number a draw is made over.
 		{open + R"(<weight when="x" multiply="101"/><effect chain="c"/><ends after="task"/><relief amount="none"/></lowMood>)" + lowMood,
 		 "<behavior id=\"sample\"> <lowMood> row 1 <weight> multiply must be a number from 0 to 100, got \"101\""},
@@ -827,6 +844,25 @@ TEST_F(BehaviorLoaderTest, TheMoodDesignsDataExampleLoads) {
 	EXPECT_TRUE(soil.lowMood->endsHours.has_value());
 	EXPECT_FALSE(soil.lowMood->announce.empty());
 	EXPECT_FALSE(soil.lowMood->tendency.empty());
+	EXPECT_EQ(soil.lowMood->bursts, 0U) << "not in bursts";
+}
+
+// A behavior in bursts keeps its count, a walk may end beside where its creature stood rather than follow it, and a walk
+// that says nothing follows.
+TEST_F(BehaviorLoaderTest, ABehaviorInBurstsAndAWalkThatDoesNotFollowLoad) {
+	sample(
+		R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" toast="none" tendency="Mopes" card="Moping"><target query="q"/><effect chain="burst"/><bursts count="6"/><ends after="task"/><ends hours="0.1667"/><relief amount="none"/></lowMood>)"
+		R"(<chain id="burst"><go to="target" follow="false"/><do action="mope"/><go to="target"/><think thought="moped" to="target"/></chain>)"
+		R"(<action id="mope" seconds="1" hands="any" interruptable="true"/><query id="q" pick="weighted"><from kind="bed"/><exclude fact="distance" above="5"/></query>)"
+	);
+	const EntryLoad loaded = load();
+	ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+	const BehaviorEntry& sampled = loaded.library.behaviors[loaded.library.findBehavior("test/sample").index];
+	ASSERT_TRUE(sampled.lowMood.has_value());
+	EXPECT_EQ(sampled.lowMood->bursts, 6U);
+	const ChainEntry& burst = loaded.library.chains[loaded.library.findChain("test/burst").index];
+	EXPECT_FALSE(std::get<GoStep>(burst.steps[0].step).follow);
+	EXPECT_TRUE(std::get<GoStep>(burst.steps[2].step).follow);
 }
 
 // A query no go step, work source, or low-mood target names can only be counted (count_of), which ranks

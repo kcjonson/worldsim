@@ -132,7 +132,7 @@ namespace ecs {
 	void ActionSystem::markEpisodeAct(EntityID entity, const Task& task) const {
 		const ChainProgress& progress = task.chain;
 		auto*				 episode = progress.entryKind == ChainEntryKind::LowMood ? world->getComponent<LowMoodEpisode>(entity) : nullptr;
-		if (episode == nullptr || episode->behavior != progress.lowMood || episode->actStartedAt.has_value()) {
+		if (episode == nullptr || episode->behavior != progress.lowMood || (episode->actStartedAt.has_value() && (episode->bursts == 0 || episode->runActed))) {
 			return;
 		}
 		// A fetch readies the act and is no part of it, so an action under a `have` starts no clock; under a `<run>` it is the
@@ -142,6 +142,13 @@ namespace ecs {
 			if (std::holds_alternative<assets::HaveStep>(chainWiring.library->chains[frame.chain.index].steps[frame.step].step)) {
 				return;
 			}
+		}
+		if (episode->bursts > 0 && !episode->runActed) {
+			episode->runActed = true;
+			episode->burstBeganAt = clockSeconds();
+		}
+		if (episode->actStartedAt.has_value()) {
+			return;
 		}
 		episode->actStartedAt = clockSeconds();
 		if (m_onEpisodeAct) {
@@ -444,7 +451,7 @@ namespace ecs {
 		return item != nullptr && !item->world.useAreas.empty();
 	}
 
-	bool ActionSystem::besideCreature(const ChainActor& actor, const ChainTarget& target) const {
+	bool ActionSystem::besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const {
 		const auto* at = target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity) ? world->getComponent<Position>(target.entity) : nullptr;
 		if (at == nullptr) {
 			return false;
@@ -452,7 +459,7 @@ namespace ecs {
 		const auto* own = world->getComponent<AgentRadius>(actor.entity);
 		const auto* theirs = world->getComponent<AgentRadius>(target.entity);
 		const float apart = (own != nullptr ? own->radiusMeters : 0.0F) + (theirs != nullptr ? theirs->radiusMeters : 0.0F);
-		return glm::distance(actor.position.value, at->value) <= apart + kActionReachMeters;
+		return glm::distance(actor.position.value, follows ? at->value : target.position) <= apart + kActionReachMeters;
 	}
 
 	bool ActionSystem::claimForGo(const ChainActor& actor, const ChainTarget& target) {
@@ -471,6 +478,8 @@ namespace ecs {
 				return ChainRun::Failed;
 			}
 		}
+		// The bursts landed when this call last started a burst's run again; none started yet.
+		std::optional<uint32_t> landedAtRestart;
 		for (;;) {
 			ChainFrame& frame = progress.frame();
 			if (frame.chain.index >= chainWiring.library->chains.size()) {
@@ -483,11 +492,27 @@ namespace ecs {
 			const assets::ChainEntry& chain = chainWiring.library->chains[frame.chain.index];
 			if (frame.step >= chain.steps.size()) {
 				if (--progress.depth == 0) {
-					// Only an episode's chain that runs to its end gives relief, so the decision is told which way it ended.
-					if (progress.entryKind == ChainEntryKind::LowMood) {
-						if (auto* episode = world->getComponent<LowMoodEpisode>(actor.entity); episode != nullptr && episode->behavior == progress.lowMood) {
-							episode->chainFinished = true;
+					auto* episode = progress.entryKind == ChainEntryKind::LowMood ? world->getComponent<LowMoodEpisode>(actor.entity) : nullptr;
+					if (episode != nullptr && episode->behavior != progress.lowMood) {
+						episode = nullptr;
+					}
+					// An episode in bursts runs its chain again from its first step, with the same target and in this update, so
+					// no decision comes between bursts, until its count has landed. A run that passed whole within this call and
+					// landed nothing would pass so again without end, so it ends the chain.
+					if (episode != nullptr && episode->landed < episode->bursts) {
+						if (landedAtRestart.has_value() && *landedAtRestart == episode->landed) {
+							endChain(actor, "a burst ran whole and landed nothing");
+							return ChainRun::Failed;
 						}
+						landedAtRestart = episode->landed;
+						episode->runActed = false;
+						progress.depth = 1;
+						progress.frames[0].step = 0;
+						continue;
+					}
+					// Only an episode's chain that runs to its end gives relief, so the decision is told which way it ended.
+					if (episode != nullptr) {
+						episode->chainFinished = true;
 					}
 					endChain(actor, "finished");
 					return ChainRun::Finished;
@@ -502,11 +527,18 @@ namespace ecs {
 			if (const auto* go = std::get_if<assets::GoStep>(&step.step)) {
 				// The option's target is for the first `go` reached, the one inside an unmet `have`'s fetch included; a
 				// `go` naming an option target walks to that.
-				const ChainTarget target = given != nullptr && !go->to ? *given : goTarget(actor, *go);
+				ChainTarget target = given != nullptr && !go->to ? *given : goTarget(actor, *go);
 				given = nullptr;
 				if (!target.resolved()) {
 					endChain(actor, "its go step found no target");
 					return ChainRun::Failed;
+				}
+				// A walk that does not follow its creature ends beside where it stands as the walk sets off.
+				if (const auto* at = !go->follow && target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity)
+										 ? world->getComponent<Position>(target.entity)
+										 : nullptr) {
+					target.goal += at->value - target.position;
+					target.position = at->value;
 				}
 				progress.stepTarget = target;
 				progress.targetAtStepStart = standingAt(target);
@@ -523,7 +555,7 @@ namespace ecs {
 				// At a stand point in an item's use area only standing on it counts, not coming within reach of it; a walk
 				// the chain ends with is done only within the movement's arrival, as on the way.
 				const float done = walkEndsChain(task) ? MovementSystem::kArrivalMeters : usedFromUseArea(target) ? 0.0F : kActionReachMeters;
-				if ((!walkEndsChain(task) && besideCreature(actor, target)) || glm::distance(actor.position.value, target.goal) <= done) {
+				if ((!walkEndsChain(task) && besideCreature(actor, target, go->follow)) || glm::distance(actor.position.value, target.goal) <= done) {
 					nextStep(task);
 					continue;
 				}
@@ -603,7 +635,15 @@ namespace ecs {
 			}
 			if (const auto* think = std::get_if<assets::ThinkStep>(&step.step)) {
 				const ChainTarget& about = task.chain.stepTarget.resolved() ? task.chain.stepTarget : task.chain.target;
-				giveThought(actor.entity, actor.position.value, about, think->to, stepValues.thought);
+				const auto* episode = progress.entryKind == ChainEntryKind::LowMood ? world->getComponent<LowMoodEpisode>(actor.entity) : nullptr;
+				const bool	inBursts = episode != nullptr && episode->behavior == progress.lowMood && episode->bursts > 0;
+				// A burst lands when its thought is given to another; the episode is looked up again, as the thought may add a
+				// record to its receiver.
+				if (giveThought(actor.entity, actor.position.value, about, think->to, stepValues.thought, inBursts) && inBursts) {
+					if (auto* landing = world->getComponent<LowMoodEpisode>(actor.entity)) {
+						++landing->landed;
+					}
+				}
 				nextStep(task);
 				continue;
 			}
@@ -703,8 +743,8 @@ namespace ecs {
 				if (why != nullptr && !requeryGo(actor, *go, why)) {
 					return;
 				}
-				// A creature target is followed: walking on toward where it now stands.
-				if (target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity)) {
+				// A creature target is followed, walking on toward where it now stands, unless its walk ends where it stood.
+				if (go->follow && target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity)) {
 					if (const auto* at = world->getComponent<Position>(target.entity);
 						at != nullptr && glm::distance(at->value, target.position) > kSameSpotMeters) {
 						target.goal += at->value - target.position;
@@ -715,7 +755,7 @@ namespace ecs {
 				// A walk something is done at after ends within reach of its target, as creatures bound for one point push
 				// each other apart, and beside a creature it walks to; a walk the chain ends with (a wander) ends where the
 				// movement does.
-				const bool inReach = besideCreature(actor, target) ||
+				const bool inReach = besideCreature(actor, target, go->follow) ||
 									 (!task.standsInUseArea && glm::distance(actor.position.value, task.targetPosition) <= kActionReachMeters);
 				if (!walkEndsChain(task) && inReach) {
 					task.state = TaskState::Arrived;
@@ -1429,38 +1469,55 @@ namespace ecs {
 		const assets::ChainEntry& entry = chainWiring.library->chains[chain.index];
 		for (std::size_t step = 0; step < entry.steps.size(); ++step) {
 			if (const auto* think = std::get_if<assets::ThinkStep>(&entry.steps[step].step)) {
-				giveThought(entity, position->value, target, think->to, chainWiring.chains->of(chain, static_cast<uint8_t>(step)).thought);
+				giveThought(entity, position->value, target, think->to, chainWiring.chains->of(chain, static_cast<uint8_t>(step)).thought, false);
 			}
 		}
 	}
 
-	void ActionSystem::giveThought(EntityID entity, glm::vec2 standing, const ChainTarget& target, assets::ThoughtRecipient to, ThoughtEventTypeId thought) {
+	bool ActionSystem::giveThought(
+		EntityID entity, glm::vec2 standing, const ChainTarget& target, assets::ThoughtRecipient to, ThoughtEventTypeId thought, bool bursts
+	) {
 		auto* thoughts = world->tryGetSystem<ThoughtSystem>();
 		if (thoughts == nullptr) {
 			LOG_WARNING(Engine, "[Chain] A <think> step with no ThoughtSystem in the world gives no thought");
-			return;
+			return false;
 		}
+		// A thought given to another about him; a burst's sized by the bursts its receiver has heard, this one counted, which
+		// count only once it is given.
+		const auto giveAbout = [&](EntityID receiver) {
+			CreateThoughtArgs args{.colonist = receiver, .eventType = thought, .subject = ThoughtSubject::aboutEntity(entity)};
+			const auto*		  episode = bursts ? world->getComponent<LowMoodEpisode>(entity) : nullptr;
+			if (episode != nullptr) {
+				args.burst = BurstShare{.heard = episode->heardBy(receiver) + 1, .count = episode->bursts};
+			}
+			if (thoughts->create(args).thought == 0) {
+				return false;
+			}
+			if (auto* heard = episode != nullptr ? world->getComponent<LowMoodEpisode>(entity) : nullptr) {
+				heard->hear(receiver);
+			}
+			return true;
+		};
 		switch (to) {
 			case assets::ThoughtRecipient::Self: {
 				const ThoughtSubject subject = target.entity != kInvalidEntity ? ThoughtSubject::aboutEntity(target.entity)
 											   : target.defNameId != 0		   ? ThoughtSubject::aboutKind(target.defNameId)
 																			   : ThoughtSubject::aboutNothing();
 				thoughts->create({.colonist = entity, .eventType = thought, .subject = subject});
-				return;
+				return false;
 			}
 			// A creature has thoughts when it has a mood, which they feed, whether or not it has had one before.
 			case assets::ThoughtRecipient::Target:
 				if (target.entity == kInvalidEntity || !world->isAlive(target.entity) || world->getComponent<Mood>(target.entity) == nullptr) {
 					LOG_WARNING(Engine, "[Chain] A <think to=\"target\"> step whose target has no mood gives no thought");
-					return;
+					return false;
 				}
-				thoughts->create({.colonist = target.entity, .eventType = thought, .subject = ThoughtSubject::aboutEntity(entity)});
-				return;
+				return giveAbout(target.entity);
 			case assets::ThoughtRecipient::Witnesses: {
 				const auto* vision = world->tryGetSystem<VisionSystem>();
 				if (vision == nullptr) {
 					LOG_WARNING(Engine, "[Chain] A <think to=\"witnesses\"> step with no VisionSystem has no witnesses");
-					return;
+					return false;
 				}
 				// Gathered before any is given, since a first thought adds its holder's record.
 				std::vector<EntityID> witnesses;
@@ -1475,12 +1532,14 @@ namespace ecs {
 						witnesses.push_back(witness);
 					}
 				}
+				bool given = false;
 				for (const EntityID witness : witnesses) {
-					thoughts->create({.colonist = witness, .eventType = thought, .subject = ThoughtSubject::aboutEntity(entity)});
+					given = giveAbout(witness) || given;
 				}
-				return;
+				return given;
 			}
 		}
+		return false;
 	}
 
 	void ActionSystem::dropTaken(const ChainActor& actor, bool toGround) {

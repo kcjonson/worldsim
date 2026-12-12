@@ -297,6 +297,9 @@ namespace assets {
 	struct GoStep {
 		std::optional<EntryReference<QueryEntry>> query;
 		std::optional<StepTarget>				  to;
+		/// `follow`: a walk to a creature follows it and ends beside it; `follow="false"` ends beside where it stood as the
+		/// walk set off.
+		bool follow = true;
 	};
 
 	struct DoStep {
@@ -464,6 +467,9 @@ namespace assets {
 		bool endsAfterTask = false;
 		/// `<ends hours>`: the run ends this many game hours after its chain starts.
 		std::optional<float> endsHours;
+		/// `<bursts count>`: its effect chain is one burst, run again until this many have landed (a thought given to its
+		/// target or its witnesses); 0 for a behavior not in bursts.
+		uint32_t bursts = 0;
 		/// The `<ends when>` rows, each a condition as written, asked at each of the colonist's decisions.
 		std::vector<std::string> endsWhen;
 		Relief relief = Relief::None;

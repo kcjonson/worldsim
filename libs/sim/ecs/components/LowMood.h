@@ -1,7 +1,8 @@
 #pragma once
 
 // A colonist's mood episodes: the one he is in, and what his episodes have made of him with the roll's clock. The
-// decision is their only writer, but for the chain runner marking an episode's chain finished.
+// decision is their only writer, but for the chain runner marking an episode's chain finished, what it took, and its
+// bursts as they begin and land.
 // See /docs/design/game-systems/colonists/mood.md (The episode cycle, Affinity) and
 // /docs/technical/queries-and-chains.md (Low-mood behaviors).
 
@@ -17,6 +18,12 @@
 #include <vector>
 
 namespace ecs {
+
+	/// A colonist an episode in bursts gave its thought to, and how many of its bursts he received.
+	struct BurstReceiver {
+		EntityID colonist = kInvalidEntity;
+		uint32_t heard = 0;
+	};
 
 	/// The episode a colonist is in, held from the roll's pick until it ends: offered on the low_mood rung at each of his
 	/// decisions meanwhile, as an order is (PlayerOrder). It ends when its chain does, finished or taken over by a
@@ -54,6 +61,38 @@ namespace ecs {
 		bool ateTaken = false;
 		/// The colonists its chain's claims bumped off its target on their way to it for a need: who wanted what he took.
 		std::vector<EntityID> wantedBy;
+		/// Its behavior's `<bursts>` count, taken at the pick; 0 for a behavior not in bursts. Its chain is one burst, which
+		/// the chain runner runs again until this many have landed.
+		uint32_t bursts = 0;
+		/// The bursts that landed: a run whose thought was given to its target, or to at least one witness.
+		uint32_t landed = 0;
+		/// Each colonist a burst's thought was given to, with how many he received.
+		std::vector<BurstReceiver> receivers;
+		/// The run under way has started an action: the burst has begun.
+		bool runActed = false;
+		/// When the latest burst began, its run's first action, on TimeSystem::simulationSeconds; none before the first.
+		std::optional<double> burstBeganAt;
+
+		/// The bursts `colonist` has received.
+		[[nodiscard]] uint32_t heardBy(EntityID colonist) const {
+			for (const BurstReceiver& receiver : receivers) {
+				if (receiver.colonist == colonist) {
+					return receiver.heard;
+				}
+			}
+			return 0;
+		}
+
+		/// `colonist` received one more burst.
+		void hear(EntityID colonist) {
+			for (BurstReceiver& receiver : receivers) {
+				if (receiver.colonist == colonist) {
+					++receiver.heard;
+					return;
+				}
+			}
+			receivers.push_back({.colonist = colonist, .heard = 1});
+		}
 	};
 
 	/// The units of `defNameId` he holds that `episode` took to set down: the episode's, not his to eat or use. None when
