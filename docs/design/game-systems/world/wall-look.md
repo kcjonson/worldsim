@@ -111,7 +111,7 @@ A wall narrower than three pixels is a line: one band along its centre, as wide 
 
 Farther out than the default zoom, a wall that still stands draws its outline and its cap's top line thinner and fainter: at most 11% of the wall's width on the screen, so the outline never outweighs the wall it runs round. Walls joined in one standing stretch share the thinnest one's outline. The three pixels, the 45%, the 11%, and the zoom the thinning starts under (24 px a metre, the default zoom's level) are the config's defaults, as every number here is; with the default zoom levels a Light wall is a line from the 16 px a metre level out and every wall from the 8.
 
-The notch at an opening is detail for close views. It draws only while its depth is at least two screen pixels. Farther out the drawn outline is the footprint's outline, straight across the opening, and the opening draws across the wall's whole thickness.
+The notch at an opening is detail for close views. It draws only while its depth is at least one screen pixel, which at the default zoom is every Thin or Regular opening in a Standard or Heavy wall. Farther out the drawn outline is the footprint's outline, straight across the opening, and the opening draws across the wall's whole thickness.
 
 ## Doors and windows
 
