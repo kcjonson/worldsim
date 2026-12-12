@@ -48,6 +48,26 @@
     <feeling is="miserable"/>
     <line>What's even the point of soup.</line>
   </thought>
+  <thought id="stress_ate" label="Stress ate" importance="major">
+    <feeling is="desperate"/>
+    <line>Regret later. Snacks first.</line>
+  </thought>
+  <thought id="ate_the_last" label="Ate the last {subject}" importance="major">
+    <feeling is="smug"/>
+    <line>Nobody was saving it. Probably.</line>
+  </thought>
+  <thought id="stashed_food" label="Stashed food away" importance="major">
+    <feeling is="uneasy"/>
+    <line>Mine. For emergencies. Like this one.</line>
+  </thought>
+  <thought id="trashed_the_stores" label="Trashed the stores" importance="major">
+    <feeling is="furious"/>
+    <line>Oops. All of it.</line>
+  </thought>
+  <thought id="fouled_a_station" label="Left a present by the {subject}" importance="major">
+    <feeling is="smug"/>
+    <line>Let's see them craft around THAT.</line>
+  </thought>
 
   <!-- Reliefs: the words only; the relief table in the creature's mood.xml gives each its size and hours. -->
   <thought id="walked_it_off" label="Walked it off" importance="normal">
@@ -65,6 +85,26 @@
   <thought id="said_my_piece" label="Said my piece" importance="normal">
     <feeling is="smug"/>
     <line>That needed saying.</line>
+  </thought>
+  <thought id="comfort_food" label="Comfort food" importance="normal">
+    <feeling is="content"/>
+    <line>That helped. Don't judge me.</line>
+  </thought>
+  <thought id="had_the_last_of_it" label="Had the last of it" importance="normal">
+    <feeling is="smug"/>
+    <line>Finders keepers.</line>
+  </thought>
+  <thought id="felt_prepared" label="Felt prepared" importance="normal">
+    <feeling is="relieved"/>
+    <line>Nobody's starving me.</line>
+  </thought>
+  <thought id="let_off_steam" label="Let off steam" importance="normal">
+    <feeling is="relieved"/>
+    <line>That felt better than it should.</line>
+  </thought>
+  <thought id="petty_revenge" label="Petty revenge" importance="normal">
+    <feeling is="smug"/>
+    <line>Small. Petty. Deeply satisfying.</line>
   </thought>
 
   <!-- What a low colonist's behavior leaves on the others: the one he vents, snipes, or argues at, and those who see him
@@ -88,5 +128,9 @@
   <thought id="gloomy_company" label="Sat near a raincloud" importance="normal">
     <feeling is="uneasy" mood="-2" hours="6"/>
     <line>{subject} is a whole raincloud.</line>
+  </thought>
+  <thought id="saw_the_stores_trashed" label="Watched {subject} trash the stores" importance="normal">
+    <feeling is="annoyed" mood="-4" hours="12"/>
+    <line>Who's picking all that up? Not me.</line>
   </thought>
 </thoughts>

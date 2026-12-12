@@ -2414,9 +2414,41 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            Rin and then at Tom inside 12 hours gives +8 twice), since each names its own listener.
            Names to show the owner with change 5, which shows tendencies, beside Dawdle's, Wander off's, Oversleep's, and
            Go anywhere's: "Vents", "Snipes", "Argues", and "Mopes", the builder's. The design's example tendency "Picks
-           fights" may suit Snipe or Argue better than its own name; his choice. Binge eat, Eat the last of something, Hoard, Scatter stockpile, and Relieve on
-           a station, with engine work 8, 9, and 10. The player newly sees food eaten and stores emptied or strewn by a
-           low colonist, and a bio pile left at the foot of a station.
+           fights" may suit Snipe or Argue better than its own name; his choice.
+        4. Binge eat, Eat the last of something, Hoard, Scatter stockpile, and Relieve on a station, with engine work 8,
+           9, and 10. The player newly sees food eaten and stores emptied or strewn by a low colonist, and a bio pile left
+           at the foot of a station.
+           Built (2026-12-12), change 4: the five entries as written above, each a file under
+           `assets/config/behaviors/human/` the human includes, their announcements, reliefs, and the witnesses' thought
+           in `assets/config/thoughts/mood.xml` with the table's words; the card texts "Stress eating", "Eating the last",
+           "Hoarding food", "Making a mess", and "Fouling a station", and the tendency names, are the builder's. Engine
+           work 8: the amounts `full` and `pack` (`StepAmount::Full`, `Pack`). A take to full is sized by the eating after
+           it: the first open-ended `<consume>` of a later `do` in its chain (`assets::fillAfter`; a `full` with none is a
+           load error), its need and its bound, at the item's nutrition, at least one unit (`ecs::mealUnits`); its take
+           makes room to eat as a meal's does. A packful is what his pack has room for of the item
+           (`ecs::pickupUnitsThatFit`). Both are sized where the episode draws its target
+           (`AIDecisionSystem::lowMoodTargetRequest`, `queries::ClaimReading::mealShortfall` and `packOf`), so the share
+           it claims of a pile or a storage container is what it takes. Engine work 9: the term `pack_room`, the kilograms
+           he can still carry. Engine work 10: `<drop to="ground"/>` (`DropStep::toGround`, `dropTaken`), the drop callback
+           alone, no storage container within reach taking the goods. Binge's eating action is the human's eat made
+           open-ended: a unit every 2 s to hunger 100, each restoring hunger and costing digestion as a meal does, so the
+           design's `<consume>` row gains the two `<restore>` rows the eat has. A `<consume>` eats what it set out to eat
+           while he holds it, and an eating after a chain's take sets out to eat what the take lifted
+           (`ActionSystem::heldEdibleUnit(inventory, preferred)`), so a colonist with berries of his own who takes the last
+           stew eats the stew, and `held_gone` watches it. A thought about a target drawn from a
+           storage container is about the goods drawn from it, as the label names them ("Ate the last Berry"), not the
+           storage container. An episode's withdraw is no pull: the minimum a storage container's rules keep holds back
+           only work, so what limits a hoard or a scatter is his pack and what the storage container holds less what other
+           colonists' claims on the same rung or higher hold. Scattered goods are loose piles, which the haulers stock
+           back as any loose goods: hauling work the episode makes, as intended. Hoarded food is his provisions under the
+           rule of [Provisions and equipment](./task-claims.md#provisions-and-equipment): he eats from it and no carry-in
+           offers it. Also from the last review: `<ends on="target_asleep">` is a load error on any step but a `go`.
+           Tests: `LowMoodBehaviorsTest`, a flow per behavior on its shipped entry through the real roll, the stock before
+           and after, the traps (full or nearly, three left, a full pack, an empty storage container, nothing to relieve),
+           and an eater on his way to the last two berries going for other food; the five's roll weights; a drop to the
+           ground beside a storage container within reach (`ChainsTest`); loader rows for `target_asleep`, `<drop to>`,
+           the amounts, and `full` with no eating after it. Scenario 32 gains steps 64 to 78. The additions to Mood's cells
+           are in its addendum as the orchestrator's rulings.
         5. Tendencies in the Bio, with engine work 13 and the drift of question 2, `driftPerGameHour="0.002"` in
            `<Episodes>` `<Affinity>`.
         The order is the owner's to leave to the builder ("you choose", 2026-12-12), and stands as written. Each lands

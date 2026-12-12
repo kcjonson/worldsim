@@ -96,6 +96,7 @@ namespace ecs::test {
   <chain id="gather"><go query="bush"/><do action="take" claims="use source_quantity"/></chain>
   <chain id="take_target"><go to="target"/><do action="take" claims="use source_quantity"/></chain>
   <chain id="take_and_drop"><go to="target"/><do action="take" claims="use source_quantity"/><drop/></chain>
+  <chain id="take_and_fling"><go to="target"/><do action="take" claims="use source_quantity"/><drop to="ground"/></chain>
   <chain id="relieve"><go query="toilet_or_here"/><do action="mark"/></chain>
   <chain id="sleep"><go query="toilet_or_here"/><do action="snooze"/></chain>
   <chain id="wander"><go query="ring"/></chain>
@@ -2502,6 +2503,35 @@ namespace ecs::test {
 		ASSERT_EQ(dropped.size(), 1U);
 		EXPECT_EQ(dropped[0], std::make_pair(std::string("Stick"), 1U));
 		EXPECT_EQ(world->getComponent<ResourceStack>(heap)->quantity, 3U);
+	}
+
+	// A storage container within reach that takes the goods: a drop puts them in it, a drop to the ground passes it over
+	// and leaves them as a pile where he stands.
+	TEST_F(ChainsTest, ADropToTheGroundPassesOverAStorageContainerWithinReach) {
+		const auto containerBeside = [&](glm::vec2 at) {
+			const EntityID container = world->createEntity();
+			world->addComponent<Position>(container, Position{at});
+			world->addComponent<Appearance>(container, Appearance{"StorageContainer"});
+			world->addComponent<Inventory>(container, Inventory::createForStorage());
+			StorageConfiguration config;
+			config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::None});
+			world->addComponent<StorageConfiguration>(container, std::move(config));
+			return container;
+		};
+		const EntityID	  dropper = createColonist({0.0F, 0.0F});
+		const EntityID	  flinger = createColonist({0.0F, 40.0F});
+		const ChainTarget kept = pileAt(dropper, {1.0F, 0.0F}, "Stick", 4, 1);
+		const ChainTarget flung = pileAt(flinger, {1.0F, 40.0F}, "Stick", 4, 1);
+		const EntityID	  keptIn = containerBeside({1.0F, 0.5F});
+		const EntityID	  passedOver = containerBeside({1.0F, 40.5F});
+		ASSERT_TRUE(startChainAt(dropper, "take_and_drop", 0, kept));
+		ASSERT_TRUE(startChainAt(flinger, "take_and_fling", 0, flung));
+		ASSERT_TRUE(runUntil([&] { return !running(dropper, "take_and_drop") && !running(flinger, "take_and_fling"); }));
+		EXPECT_EQ(world->getComponent<Inventory>(keptIn)->getQuantity("Stick"), 1U) << "put away within reach";
+		EXPECT_EQ(world->getComponent<Inventory>(passedOver)->getQuantity("Stick"), 0U) << "passed over";
+		ASSERT_EQ(dropped.size(), 1U) << "only the flung stick lands on the ground";
+		EXPECT_EQ(dropped[0], std::make_pair(std::string("Stick"), 1U));
+		EXPECT_EQ(inventory(flinger).getQuantity("Stick"), 0U);
 	}
 
 	TEST_F(ChainsTest, ARunStepRunsItsChainThenTheNextStep) {

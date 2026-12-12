@@ -29,6 +29,11 @@
       <behavior id="human/snipe"/>
       <behavior id="human/argue"/>
       <behavior id="human/spread_gloom"/>
+      <behavior id="human/binge_eat"/>
+      <behavior id="human/eat_the_last"/>
+      <behavior id="human/hoard"/>
+      <behavior id="human/scatter_stockpile"/>
+      <behavior id="human/relieve_on_station"/>
       <moodCost need="hunger" cost="25"/>
       <moodCost need="thirst" cost="25"/>
       <moodCost need="energy" cost="20"/>

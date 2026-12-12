@@ -29,8 +29,22 @@ namespace ecs {
 		return nullptr;
 	}
 
+	const std::string* ActionSystem::heldEdibleUnit(const Inventory& inventory, uint32_t preferred) {
+		const auto&		   registry = assets::AssetRegistry::Get();
+		const std::string& named = preferred != 0 ? registry.getDefName(preferred) : std::string();
+		if (!named.empty() && inventory.hasItem(named)) {
+			for (const std::string& food : registry.edibleItemNames()) {
+				if (food == named) {
+					return &food;
+				}
+			}
+		}
+		return heldEdibleUnit(inventory);
+	}
+
 	bool ActionSystem::applyConsume(const ConsumeRow& row, Action& action, Inventory& inventory) {
-		const std::string* unit = heldEdibleUnit(inventory);
+		// What it set out to eat while he holds it, so an eating that follows a take eats what was taken.
+		const std::string* unit = heldEdibleUnit(inventory, action.context.consumedDefNameId);
 		if (unit == nullptr) {
 			LOG_WARNING(Engine, "[Action] Failed to consume: no %s unit held", assets::capabilityName(row.capability));
 			return false;

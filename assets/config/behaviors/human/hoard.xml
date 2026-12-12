@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/hoard: Hoard. See /docs/design/game-systems/colonists/mood.md (Consumption). He fills his pack with food from
+     a storage container within 15 m. What he takes is his own food from then on: he eats from it, and nothing carries it
+     back to storage. -->
+<behavior id="hoard" label="Hoarding food">
+  <!-- Ramp 25 / 15, base 5, cooldown 1 day. -->
+  <lowMood rampStart="25" rampFull="15" base="5" cooldownHours="24" announce="stashed_food" tendency="Hoards" toast="warn" card="Hoarding food">
+    <!-- A storage container with food within 15 m. -->
+    <target query="store_to_hoard_from"/>
+    <!-- Room in his pack: with none, his take would lift nothing and the act never begin. -->
+    <requires when="pack_room > 0"/>
+    <!-- Scarcity x3: scarcity answers it. -->
+    <weight when="scarcity(food) is short" multiply="3"/>
+    <effect chain="hoard"/>
+    <!-- Ends when his pack is full: his take fills it. -->
+    <ends after="task"/>
+    <!-- Duration: 1 h. -->
+    <ends hours="1"/>
+    <relief amount="small" thought="felt_prepared"/>
+  </lowMood>
+
+  <chain id="hoard">
+    <go to="target"/>
+    <do action="withdraw" claims="source_quantity" amount="pack"/>
+  </chain>
+
+  <query id="store_to_hoard_from" pick="weighted">
+    <from container="edible"/>
+    <exclude fact="distance" above="15"/>
+    <weigh fact="distance" by="-0.2"/>
+    <weigh fact="quality" by="3"/>
+  </query>
+</behavior>

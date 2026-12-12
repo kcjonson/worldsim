@@ -550,8 +550,9 @@ private:
 	/// `<think>`: the thought to its recipients, as `entity`, standing at `standing`, gives it about `target`.
 	void giveThought(EntityID entity, glm::vec2 standing, const ChainTarget& target, assets::ThoughtRecipient to, ThoughtEventTypeId thought);
 
-	/// `<drop>`: what the chain's takes lifted set down by the drop path, and the claims that followed it released.
-	void dropTaken(const ChainActor& actor);
+	/// `<drop>`: what the chain's takes lifted set down by the drop path, or `toGround` as a pile where he stands whatever
+	/// storage container is within reach, and the claims that followed it released.
+	void dropTaken(const ChainActor& actor, bool toGround);
 
 	/// The world a runner's query reads, the colony's storage containers listed only when `readsStorageContainers`: for
 	/// `work`, a work chain's, each above the minimum its own rules keep (AIDecisionSystem::storageContainersAboveMinimum).
@@ -590,6 +591,10 @@ private:
 	/// The held unit a `<consume>` row uses up, edible being the one capability the resolver lets it name: the first,
 	/// by name, of the pack's edible units; null when it holds none.
 	[[nodiscard]] static const std::string* heldEdibleUnit(const struct Inventory& inventory);
+
+	/// The held edible unit of `preferred` when he holds one, else heldEdibleUnit's: a `<consume>` goes on eating what it
+	/// set out to eat, and an eating after a chain's take sets out to eat what the take lifted.
+	[[nodiscard]] static const std::string* heldEdibleUnit(const struct Inventory& inventory, uint32_t preferred);
 
 	/// The action is missing the target data a primitive acts on (one started without the factory that supplies it):
 	/// a warning naming the action, and the row takes nothing.

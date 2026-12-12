@@ -552,6 +552,12 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<chain id=\"c\"> step 1 <go> <ends> beyond is for a do step's on=\"target_left\" alone"},
 		{R"(<chain id="c"><do action="x"><ends on="target_left" beyond="0"/></do></chain>)",
 		 "<chain id=\"c\"> step 1 <do> <ends> beyond must be a number above 0, got \"0\""},
+		{R"(<chain id="c"><do action="x"><ends on="target_asleep"/></do></chain>)",
+		 "<chain id=\"c\"> step 1 <do> <ends> on \"target_asleep\" is for a go step alone, which walks to the creature"},
+		{R"(<chain id="c"><do action="x"/><drop to="floor"/></chain>)",
+		 "<chain id=\"c\"> step 2 <drop> to must be one of ground, got \"floor\""},
+		{R"(<chain id="c"><do action="x" amount="handful"/></chain>)",
+		 "<chain id=\"c\"> step 1 <do> amount must be one of for_goal, meal, carried, full, pack, got \"handful\""},
 		{R"(<chain id="c"><do action="x" claims="use use"/></chain>)", "<chain id=\"c\"> step 1 <do> claims names \"use\" twice"},
 		{R"(<chain id="c"><do action="x" claims="use grab"/></chain>)",
 		 "<chain id=\"c\"> step 1 <do> claims \"grab\" is not a claim kind (use, source_quantity, slot, inbound, in_flight)"},
@@ -862,6 +868,9 @@ TEST_F(BehaviorLoaderTest, ChainRulesNameTheChainAndTheStep) {
 		 "<chain id=\"b\"> runs itself: \"test/b\" -> \"test/b\""},
 		{R"(<chain id="a"><do action="drink" amount="meal"/></chain>)",
 		 "<chain id=\"a\"> step 1 <do> amount is for a step whose action takes or puts; \"drink\" does neither"},
+		{R"(<chain id="a"><do action="pickup" amount="full"/><do action="drink"/></chain>)",
+		 "<chain id=\"a\"> step 1 <do> amount \"full\" fills the need an open-ended <consume> after it eats toward, and no step after it "
+		 "eats one"},
 		{R"(<chain id="a"><go query="food"/><do action="take"/></chain>
   <query id="food"><from yields="edible"/><from pile="edible"/><from container="edible"/><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)",
 		 "<chain id=\"a\"> step 2 <do> action group \"take\" has no member for drinkable, which query \"food\" can return"},

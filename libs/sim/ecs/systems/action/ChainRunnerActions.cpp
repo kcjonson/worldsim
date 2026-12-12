@@ -123,10 +123,10 @@ namespace ecs {
 			}
 		}
 
-		// An action that consumes starts only while the creature holds a unit; the one it sets out to use is what it
-		// reports being about until its `<consume>` chooses.
+		// An action that consumes starts only while the creature holds a unit; the one it sets out to use, what the chain
+		// took when it holds that, is what it eats first.
 		if (consumes) {
-			const std::string* food = heldEdibleUnit(actor.inventory);
+			const std::string* food = heldEdibleUnit(actor.inventory, actor.task.chain.takenItem);
 			if (food == nullptr) {
 				LOG_DEBUG(Engine, "[Chain] %s consumes, and nothing it could consume is held", values.id.c_str());
 				return DoStart::Refused;
@@ -228,7 +228,7 @@ namespace ecs {
 			}
 			const std::string& item = registry.getDefName(target.item);
 			const uint32_t	   quantity = amountOf(target.item);
-			if (step.amount == assets::StepAmount::Meal) {
+			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
 				makeRoomToEat(*world, actor.inventory, task, item, quantity, actor.position.value, m_onDropResource);
 			}
 			CollectionEffect withdraw;
@@ -268,7 +268,7 @@ namespace ecs {
 				std::uniform_int_distribution<uint32_t> roll(harvestable.amountMin, harvestable.amountMax);
 				yield = roll(m_rng);
 			}
-			if (step.amount == assets::StepAmount::Meal) {
+			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
 				makeRoomToEat(
 					*world,
 					actor.inventory,
@@ -299,7 +299,7 @@ namespace ecs {
 			}
 		} else {
 			const uint32_t quantity = amountOf(known->defNameId);
-			if (step.amount == assets::StepAmount::Meal) {
+			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
 				makeRoomToEat(*world, actor.inventory, task, def->defName, quantity, actor.position.value, m_onDropResource);
 			}
 			collection.itemDefName = def->defName;

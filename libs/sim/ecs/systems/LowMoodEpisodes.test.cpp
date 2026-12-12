@@ -1750,7 +1750,7 @@ namespace ecs::test {
 		useEpisodes(1.0F);
 		load({storeBrooder("Brooding by the {target}")});
 		const EntityID low = colonist(0.0F);
-		const EntityID store = berryStore({6.0F, 0.0F}, 5, {low});
+		berryStore({6.0F, 0.0F}, 5, {low});
 		const NeedsComponent& needs = *world->getComponent<NeedsComponent>(low);
 		uint8_t				  hunger = 0;
 		while (hunger < needs.all().size() && needs.nameOf(hunger) != "hunger") {
@@ -1767,7 +1767,8 @@ namespace ecs::test {
 		const Thoughts& thoughts = *world->getComponent<Thoughts>(low);
 		const auto		announced = std::ranges::find(thoughts.record, thoughtTypes->type("test_announced"), &Thought::eventType);
 		ASSERT_NE(announced, thoughts.record.end());
-		EXPECT_EQ(announced->subject, ThoughtSubject::aboutEntity(store)) << "about the target his episode drew";
+		EXPECT_EQ(announced->subject, ThoughtSubject::aboutKind(assets::AssetRegistry::Get().getDefNameId("Berry")))
+			<< "about the target his episode drew: the food the storage container holds, as his label names it";
 		ASSERT_TRUE(announced->moodCause.has_value());
 		EXPECT_EQ(thoughts.causeNames[*announced->moodCause], "Hunger") << "what set it off";
 

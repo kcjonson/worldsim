@@ -5,6 +5,7 @@
 
 #include <ecs/ActionEntries.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/InventoryMass.h>
 #include <ecs/NeedLevels.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
@@ -235,6 +236,19 @@ namespace conditions {
 			}));
 		}
 
+		/// The mass of cargo, in kilograms, he can still carry: his carry capacity less what he carries, tools aside
+		/// (ecs::carriedCargoMassKg).
+		void providePackRoom(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
+			record(errors, vocabulary.provide("pack_room", ValueType::Number, {}, [](const TermCall& call) {
+				const ecs::Inventory* inventory = call.context.world.getComponent<ecs::Inventory>(call.context.colonist);
+				if (inventory == nullptr) {
+					return TermValue::unknown();
+				}
+				const float carried = ecs::carriedCargoMassKg(*inventory, assets::AssetRegistry::Get());
+				return TermValue::fromNumber(std::max(inventory->carryCapacityKg - carried, 0.0F));
+			}));
+		}
+
 		/// How the colonist feels, 0 to 100 (ecs::Mood::value); Unknown for a creature with no mood.
 		void provideMood(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
 			record(errors, vocabulary.provide("mood", ValueType::Number, {}, [](const TermCall& call) {
@@ -260,6 +274,7 @@ namespace conditions {
 		provideMidCraft(vocabulary, errors);
 		provideAsleep(vocabulary, errors);
 		provideCarriedFood(vocabulary, errors);
+		providePackRoom(vocabulary, errors);
 		provideMood(vocabulary, errors);
 	}
 

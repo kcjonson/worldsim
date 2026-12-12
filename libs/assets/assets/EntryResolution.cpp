@@ -7,6 +7,26 @@
 #include <bit>
 #include <type_traits>
 
+namespace assets {
+
+	std::optional<StepFill> fillAfter(const EntryLibrary& library, const ChainEntry& chain, std::size_t step) {
+		for (std::size_t later = step + 1; later < chain.steps.size(); ++later) {
+			const auto* doStep = std::get_if<DoStep>(&chain.steps[later].step);
+			if (doStep == nullptr || !doStep->action.handle.valid()) {
+				continue;
+			}
+			for (const EffectRow& row : library.actions[doStep->action.handle.index].effects) {
+				const auto* consume = std::get_if<ConsumeEffect>(&row);
+				if (consume != nullptr && consume->upTo.has_value() && consume->need.has_value()) {
+					return StepFill{.need = *consume->need, .upTo = *consume->upTo};
+				}
+			}
+		}
+		return std::nullopt;
+	}
+
+} // namespace assets
+
 namespace assets::entry_loading {
 
 	// --- Ids -------------------------------------------------------------------------------------------------
@@ -373,6 +393,10 @@ namespace assets::entry_loading {
 							" does neither"
 						);
 					}
+				}
+				// `full` fills the need the eating after it eats toward, so that eating is what sizes it.
+				if (doStep->amount == StepAmount::Full && !fillAfter(library, entry, index).has_value()) {
+					fail(where + " amount \"full\" fills the need an open-ended <consume> after it eats toward, and no step after it eats one");
 				}
 				if (!action.group || index == 0) {
 					continue;

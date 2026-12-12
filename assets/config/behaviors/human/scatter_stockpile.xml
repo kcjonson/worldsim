@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/scatter_stockpile: Scatter stockpile. See /docs/design/game-systems/colonists/mood.md (Property). He takes a
+     packful of one kind of goods from a storage container within 10 m, walks a few metres, and flings it down in a pile,
+     which is loose goods for the haulers to put back. -->
+<behavior id="scatter_stockpile" label="Making a mess of the stores">
+  <!-- Ramp 12 / 3, base 5, cooldown 2 days. -->
+  <lowMood rampStart="12" rampFull="3" base="5" cooldownHours="48" announce="trashed_the_stores" tendency="Makes a mess" toast="warn" card="Making a mess">
+    <!-- A storage container with goods in it within 10 m. -->
+    <target query="store_to_scatter"/>
+    <!-- Room in his pack: with none, his take would lift nothing and the act never begin. -->
+    <requires when="pack_room > 0"/>
+    <!-- Scarcity x0.5: scarcity answers it. -->
+    <weight when="scarcity(food) is short" multiply="0.5"/>
+    <!-- A tendency to hoard x2. -->
+    <weight when="affinity(human/hoard) >= 2" multiply="2"/>
+    <effect chain="scatter"/>
+    <!-- Ends at one stockpile: his chain. -->
+    <ends after="task"/>
+    <!-- Duration: 30 min. -->
+    <ends hours="0.5"/>
+    <relief amount="medium" thought="let_off_steam"/>
+  </lowMood>
+
+  <!-- Whoever sees him take it gets a thought; he flings it down a few metres off, where no storage container takes it. -->
+  <chain id="scatter">
+    <go to="target"/>
+    <do action="withdraw" claims="source_quantity" amount="pack"/>
+    <think thought="saw_the_stores_trashed" to="witnesses"/>
+    <go query="somewhere_to_fling"/>
+    <drop to="ground"/>
+  </chain>
+
+  <!-- Every stored good is carryable, so this is any storage container with goods in it. -->
+  <query id="store_to_scatter" pick="weighted">
+    <from container="carryable"/>
+    <exclude fact="distance" above="10"/>
+    <weigh fact="distance" by="-0.2"/>
+  </query>
+
+  <query id="somewhere_to_fling" pick="weighted">
+    <from place="around" minRadius="2" radius="6" count="6"/>
+    <exclude fact="on_shore"/>
+  </query>
+</behavior>
