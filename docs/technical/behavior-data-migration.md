@@ -2432,7 +2432,10 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            he can still carry. Engine work 10: `<drop to="ground"/>` (`DropStep::toGround`, `dropTaken`), the drop callback
            alone, no storage container within reach taking the goods. Binge's eating action is the human's eat made
            open-ended: a unit every 2 s to hunger 100, each restoring hunger and costing digestion as a meal does, so the
-           design's `<consume>` row gains the two `<restore>` rows the eat has. A thought about a target drawn from a
+           design's `<consume>` row gains the two `<restore>` rows the eat has. A `<consume>` eats what it set out to eat
+           while he holds it, and an eating after a chain's take sets out to eat what the take lifted
+           (`ActionSystem::heldEdibleUnit(inventory, preferred)`), so a colonist with berries of his own who takes the last
+           stew eats the stew, and `held_gone` watches it. A thought about a target drawn from a
            storage container is about the goods drawn from it, as the label names them ("Ate the last Berry"), not the
            storage container. An episode's withdraw is no pull: the minimum a storage container's rules keep holds back
            only work, so what limits a hoard or a scatter is his pack and what the storage container holds less what other
