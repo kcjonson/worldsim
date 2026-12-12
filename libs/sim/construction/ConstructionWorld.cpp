@@ -956,6 +956,14 @@ namespace construction {
 		return static_cast<float>(geometry::signedAreaSquareMeters(foundation->ring));
 	}
 
+	float ConstructionWorld::removalAreaSquareMeters(RemovalId id) const {
+		const FloorRemoval* removal = getRemoval(id);
+		if (removal == nullptr) {
+			return 0.0F;
+		}
+		return static_cast<float>(std::abs(geometry::signedAreaSquareMeters(removal->piece)));
+	}
+
 	bool ConstructionWorld::setState(FoundationId id, FoundationState state) {
 		Foundation* foundation = find(id);
 		if (foundation == nullptr) {

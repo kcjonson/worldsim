@@ -790,16 +790,16 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 		if (ring.size() < 3) {
 			return;
 		}
-		const std::size_t n = ring.size();
-		for (std::size_t i = 0; i < n; ++i) {
-			auto a = geometry::dequantize(ring[i]);
-			auto b = geometry::dequantize(ring[(i + 1) % n]);
-			auto sa = camera->worldToScreen(a.x, a.y, viewportW, viewportH, kPixelsPerMeter);
-			auto sb = camera->worldToScreen(b.x, b.y, viewportW, viewportH, kPixelsPerMeter);
+		const std::size_t corners = ring.size();
+		for (std::size_t i = 0; i < corners; ++i) {
+			const auto from = geometry::dequantize(ring[i]);
+			const auto to = geometry::dequantize(ring[(i + 1) % corners]);
+			const auto fromOnScreen = camera->worldToScreen(from.x, from.y, viewportW, viewportH, kPixelsPerMeter);
+			const auto toOnScreen = camera->worldToScreen(to.x, to.y, viewportW, viewportH, kPixelsPerMeter);
 			Renderer::Primitives::drawLine(
 				Renderer::Primitives::LineArgs{
-					.start = Foundation::Vec2{sa.x, sa.y},
-					.end = Foundation::Vec2{sb.x, sb.y},
+					.start = Foundation::Vec2{fromOnScreen.x, fromOnScreen.y},
+					.end = Foundation::Vec2{toOnScreen.x, toOnScreen.y},
 					.style =
 						Foundation::LineStyle{
 							.color = Foundation::Color(1.0F, 0.85F, 0.0F, 0.9F), // Gold, matches entity indicator

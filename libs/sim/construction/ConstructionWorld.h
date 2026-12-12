@@ -330,6 +330,8 @@ namespace construction {
 		// Foundation area in square meters (geometry::signedAreaDoubled / 2,
 		// scaled out of mm^2). Zero for an unknown id.
 		float areaSquareMeters(FoundationId id) const;
+		// The area of the part a removal takes off, in square meters. Zero for an unknown id.
+		float removalAreaSquareMeters(RemovalId id) const;
 
 		// --- Walls: commit ---------------------------------------------------
 

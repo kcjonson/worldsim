@@ -36,6 +36,17 @@
 
 namespace ecs {
 
+	/// Take `from`'s quantities out of `into`, per defName, none below zero; an entry left at zero goes.
+	inline void subtractManifest(std::vector<std::pair<std::string, uint32_t>>& into, const std::vector<std::pair<std::string, uint32_t>>& from) {
+		for (const auto& [defName, qty] : from) {
+			auto entry = std::find_if(into.begin(), into.end(), [&defName](const auto& held) { return held.first == defName; });
+			if (entry != into.end()) {
+				entry->second -= std::min(entry->second, qty);
+			}
+		}
+		std::erase_if(into, [](const auto& held) { return held.second == 0; });
+	}
+
 	struct StructureBlueprint {
 		// =========================================================================
 		// Lifecycle phase
@@ -165,22 +176,9 @@ namespace ecs {
 		[[nodiscard]] std::vector<std::pair<std::string, uint32_t>> salvageOfPart(const StructureBlueprint& part, float refundPercent) const {
 			StructureBlueprint rest;
 			rest.delivered = delivered;
-			for (auto& [defName, qty] : rest.delivered) {
-				for (const auto& [partName, partQty] : part.required) {
-					if (partName == defName) {
-						qty -= std::min(qty, partQty);
-					}
-				}
-			}
+			subtractManifest(rest.delivered, part.required);
 			std::vector<std::pair<std::string, uint32_t>> returned = salvage(refundPercent);
-			for (const auto& [defName, restQty] : rest.salvage(refundPercent)) {
-				for (auto& [name, qty] : returned) {
-					if (name == defName) {
-						qty -= std::min(qty, restQty);
-					}
-				}
-			}
-			std::erase_if(returned, [](const auto& entry) { return entry.second == 0; });
+			subtractManifest(returned, rest.salvage(refundPercent));
 			return returned;
 		}
 

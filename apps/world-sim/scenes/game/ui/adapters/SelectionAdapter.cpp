@@ -2,12 +2,12 @@
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
+#include "scenes/game/world/construction/DrawingSystem.h"
 
 #include <assets/ConstructionRegistry.h>
-#include <construction/ConstructionValidator.h>
-#include <polygon/Polygon.h>
 #include <assets/MoodConfig.h>
 #include <cassert>
+#include <construction/ConstructionValidator.h>
 #include <core/Vec2i64.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/components/Colonist.h>
@@ -396,10 +396,6 @@ namespace world_sim {
 			return text.str();
 		}
 
-		double removalArea(const construction::FloorRemoval& removal) {
-			return std::abs(geometry::signedAreaSquareMeters(removal.piece));
-		}
-
 		// The walls that still reach over the part a removal takes off: what its floor work waits on.
 		std::vector<construction::SegmentId>
 		wallsOverPart(const construction::ConstructionWorld& constructionWorld, const construction::FloorRemoval& removal) {
@@ -433,7 +429,7 @@ namespace world_sim {
 		if (removalPending) {
 			const bool waiting = !wallsOverPart(constructionWorld, *removal).empty();
 			content.slots.push_back(
-				TextSlot{"Removal", areaText(removalArea(*removal)) + (waiting ? " (waiting on walls)" : " (removing floor)")}
+				TextSlot{"Removal", areaText(constructionWorld.removalAreaSquareMeters(removal->id)) + (waiting ? " (waiting on walls)" : " (removing floor)")}
 			);
 		}
 
@@ -632,7 +628,7 @@ namespace world_sim {
 			return content;
 		}
 
-		content.slots.push_back(TextSlot{"Area", areaText(removalArea(*removal))});
+		content.slots.push_back(TextSlot{"Area", areaText(constructionWorld.removalAreaSquareMeters(removal->id))});
 		content.slots.push_back(TextSlot{"From", "Foundation #" + std::to_string(removal->target)});
 
 		const std::vector<construction::SegmentId> standing = wallsOverPart(constructionWorld, *removal);
@@ -655,8 +651,7 @@ namespace world_sim {
 		}
 		content.slots.push_back(TextSlot{"Returns", returns.empty() ? std::string{"nothing"} : returns});
 
-		// Once colonists have started taking the floor up, it finishes.
-		if (onCancel && order != nullptr && !order->teardownBegun) {
+		if (onCancel && removalMayBeCancelled(world, constructionWorld, removal->id)) {
 			content.slots.push_back(ActionButtonSlot{.label = "Cancel", .onClick = onCancel});
 		}
 		return content;

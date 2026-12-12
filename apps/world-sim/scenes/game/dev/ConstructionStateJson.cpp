@@ -4,8 +4,10 @@
 
 #include <construction/ConstructionValidator.h>
 
-#include <cmath>
+#include <cstdint>
 #include <sstream>
+#include <string>
+#include <vector>
 
 namespace world_sim {
 
@@ -44,7 +46,7 @@ namespace world_sim {
 			const std::size_t wallsLeft = construction::wallsOutsideOutline(world, removal.target, removal.outline).size();
 			out << (first ? "" : ",") << "{\"id\":" << removal.id << ",\"target\":" << removal.target
 				<< ",\"entity\":" << static_cast<unsigned long long>(removal.entity)
-				<< ",\"area\":" << jsonNumber(std::abs(geometry::signedAreaSquareMeters(removal.piece))) << ",\"wallsLeft\":" << wallsLeft
+				<< ",\"area\":" << jsonNumber(world.removalAreaSquareMeters(removal.id)) << ",\"wallsLeft\":" << wallsLeft
 				<< ",\"state\":\"" << (wallsLeft > 0 ? "waitingOnWalls" : "removing") << "\",\"corners\":" << cornersJson(removal.piece)
 				<< ",\"outline\":" << cornersJson(removal.outline) << ",\"wallsOrderedDown\":" << idsJson(removal.wallsOrderedDown)
 				<< ",\"openingsOrderedDown\":" << idsJson(removal.openingsOrderedDown);
