@@ -5,7 +5,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/GroundLayer.h>
 #include <threading/TaskPool.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <GL/glew.h>
 

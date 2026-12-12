@@ -1285,7 +1285,7 @@ TEST_F(VisionSystemTest, ShorePointsInSightAreRemembered) {
 	const world::TerrainPolygonQuery water(chunk->terrainPolygons());
 	int										 inSight = 0;
 	for (const Vec2i64& p : shore) {
-		const Foundation::Vec2 meters = geometry::dequantize(p);
+		const cedar::Vec2 meters = geometry::dequantize(p);
 		const glm::vec2		   at{meters.x, meters.y};
 		const float			   dx	= at.x - eye.x;
 		const float			   dy	= at.y - eye.y;

@@ -3,9 +3,9 @@
 #include "scenes/shared/SalalUi.h"
 
 #include <ecs/systems/PlacedItemSystem.h>
-#include <ui/Context.h>
-#include <ui/components/ListRow.h>
-#include <ui/components/ProgressBar.h>
+#include <sitka/Context.h>
+#include <sitka/components/ListRow.h>
+#include <sitka/components/ProgressBar.h>
 
 #include <cstdint>
 #include <string>
@@ -25,23 +25,23 @@ namespace world_sim {
 		constexpr float kSectionGap = 6.0F;
 		constexpr float kPickerGap = 8.0F;
 
-		ui::Style heading(const ui::Theme& theme) {
+		sitka::Style heading(const sitka::Theme& theme) {
 			return world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textDim});
 		}
 
-		ui::Style body(const ui::Theme& theme, ui::ColorToken color = tokens::color::text) {
+		sitka::Style body(const sitka::Theme& theme, sitka::ColorToken color = tokens::color::text) {
 			return world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = color});
 		}
 
-		ui::Ref<ui::Component> column(const ui::Ref<ui::Component>& parent, float gap, ui::Edges margin = {}) {
-			return parent.addChild<ui::Component>(
-				{.margin = margin, .layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = gap}}
+		sitka::Ref<sitka::Component> column(const sitka::Ref<sitka::Component>& parent, float gap, sitka::Edges margin = {}) {
+			return parent.addChild<sitka::Component>(
+				{.margin = margin, .layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = gap}}
 			);
 		}
 
 		// A job in the queue: its label and remaining count, over its progress while it runs or a Cancel
 		// while it waits its turn. The current job blocked on a material shows neither: no work is under way.
-		class QueueEntry : public ui::Component {
+		class QueueEntry : public sitka::Component {
 		  public:
 			struct Args {
 				UI_COMMON_ARGS
@@ -62,23 +62,23 @@ namespace world_sim {
 
 		  protected:
 			void onMount() override {
-				const ui::Theme& theme = getContext()->getTheme();
-				ui::Layout		 layout = getLayout();
-				layout.display = ui::Display::Flex;
-				layout.flexDirection = ui::FlexDirection::Column;
+				const sitka::Theme& theme = getContext()->getTheme();
+				sitka::Layout		 layout = getLayout();
+				layout.display = sitka::Display::Flex;
+				layout.flexDirection = sitka::FlexDirection::Column;
 				layout.gap = 2.0F;
 				setLayout(layout);
-				label = addChild<ui::Text>({.style = body(theme)});
+				label = addChild<sitka::Text>({.style = body(theme)});
 				if (job.isInProgress) {
 					// Blocked, its heading says why it waits and there is no work to show.
 					if (job.blockedReason.empty()) {
-						progress = addChild<ui::ProgressBar>({.tone = ui::Tone::Info, .controlSize = ui::ControlSize::Sm});
+						progress = addChild<sitka::ProgressBar>({.tone = sitka::Tone::Info, .controlSize = sitka::ControlSize::Sm});
 					}
 				} else {
-					addChild<ui::Button>({
-						.layout = {.alignSelf = ui::AlignItems::Start},
+					addChild<sitka::Button>({
+						.layout = {.alignSelf = sitka::AlignItems::Start},
 						.label = "Cancel",
-						.controlSize = ui::ControlSize::Sm,
+						.controlSize = sitka::ControlSize::Sm,
 						.onPress = [this] {
 							if (onCancel) {
 								onCancel(job.recipeDefName);
@@ -96,15 +96,15 @@ namespace world_sim {
 				}
 				const uint32_t remaining = job.quantity - job.completed;
 				label.get()->setText(remaining > 1 ? job.label + " x" + std::to_string(remaining) : job.label);
-				if (ui::ProgressBar* bar = progress.get()) {
+				if (sitka::ProgressBar* bar = progress.get()) {
 					bar->setValue(job.progress);
 				}
 			}
 
 			QueuedJobItem							job;
 			std::function<void(const std::string&)> onCancel;
-			ui::Ref<ui::Text>						label;
-			ui::Ref<ui::ProgressBar>				progress;
+			sitka::Ref<sitka::Text>						label;
+			sitka::Ref<sitka::ProgressBar>				progress;
 		};
 
 		// A line of the queue column: a section heading, or a job.
@@ -121,15 +121,15 @@ namespace world_sim {
 		  onQueueRecipe(args.onQueueRecipe),
 		  onCancelJob(args.onCancelJob) {}
 
-	void CraftingDialog::open(ui::Component& opener, ecs::EntityID stationId, const std::string& stationDefName, int player) {
+	void CraftingDialog::open(sitka::Component& opener, ecs::EntityID stationId, const std::string& stationDefName, int player) {
 		model.setStation(stationId, stationDefName);
 		fresh = true;
 		const std::string title = "Crafting - " + model.stationName();
-		if (ui::Dialog* shown = dialog.get()) {
+		if (sitka::Dialog* shown = dialog.get()) {
 			shown->setTitle(title);
 			return;
 		}
-		dialog = ui::Dialog::open(
+		dialog = sitka::Dialog::open(
 			opener,
 			{
 				.title = title,
@@ -144,15 +144,15 @@ namespace world_sim {
 			},
 			player
 		);
-		if (ui::Dialog* shown = dialog.get()) {
+		if (sitka::Dialog* shown = dialog.get()) {
 			build(*shown);
 		}
 	}
 
 	void CraftingDialog::close() {
-		if (ui::Dialog* shown = dialog.get()) {
-			ui::Context&			  context = *shown->getContext();
-			const ui::Ref<ui::Dialog> entry = dialog;
+		if (sitka::Dialog* shown = dialog.get()) {
+			sitka::Context&			  context = *shown->getContext();
+			const sitka::Ref<sitka::Dialog> entry = dialog;
 			closed();
 			context.closeOverlay(entry);
 		}
@@ -163,81 +163,81 @@ namespace world_sim {
 		model.clear();
 	}
 
-	void CraftingDialog::build(ui::Dialog& shown) {
-		const ui::Theme&			 theme = shown.getContext()->getTheme();
-		const ui::Ref<ui::Component> columns = shown.content().addChild<ui::Component>({
-			.size = {ui::kAuto, 0.0F},
-			.layout = {.display = ui::Display::Flex, .gap = kColumnGap, .flexGrow = 1.0F},
+	void CraftingDialog::build(sitka::Dialog& shown) {
+		const sitka::Theme&			 theme = shown.getContext()->getTheme();
+		const sitka::Ref<sitka::Component> columns = shown.content().addChild<sitka::Component>({
+			.size = {sitka::kAuto, 0.0F},
+			.layout = {.display = sitka::Display::Flex, .gap = kColumnGap, .flexGrow = 1.0F},
 		});
-		const ui::Layout			 scrolling{.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = 4.0F};
+		const sitka::Layout			 scrolling{.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 4.0F};
 
 		// The recipes.
-		const ui::Ref<ui::Component> left =
-			columns.addChild<ui::Component>({.size = {kLeftColumnWidth, ui::kAuto}, .layout = scrolling, .overflow = ui::Overflow::Scroll});
-		left.addChild<ui::Text>({.style = heading(theme), .text = "RECIPES"});
+		const sitka::Ref<sitka::Component> left =
+			columns.addChild<sitka::Component>({.size = {kLeftColumnWidth, sitka::kAuto}, .layout = scrolling, .overflow = sitka::Overflow::Scroll});
+		left.addChild<sitka::Text>({.style = heading(theme), .text = "RECIPES"});
 		recipeList = column(left, 0.0F);
 
 		// The selected recipe.
-		ui::Layout centreLayout = scrolling;
+		sitka::Layout centreLayout = scrolling;
 		centreLayout.flexGrow = 1.0F;
-		const ui::Ref<ui::Component> centre =
-			columns.addChild<ui::Component>({.size = {0.0F, ui::kAuto}, .layout = centreLayout, .overflow = ui::Overflow::Scroll});
-		noSelection = centre.addChild<ui::Text>(
+		const sitka::Ref<sitka::Component> centre =
+			columns.addChild<sitka::Component>({.size = {0.0F, sitka::kAuto}, .layout = centreLayout, .overflow = sitka::Overflow::Scroll});
+		noSelection = centre.addChild<sitka::Text>(
 			{.style = world_sim::text(theme, {.size = tokens::fontSize::fsBase, .color = tokens::color::textDim}),
 			 .text = "Select a recipe"}
 		);
 		details = column(centre, 2.0F);
-		recipeName = details.addChild<ui::Text>(
+		recipeName = details.addChild<sitka::Text>(
 			{.style = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::textBright}), .wrap = true}
 		);
-		description = details.addChild<ui::Text>({.style = body(theme), .wrap = true});
+		description = details.addChild<sitka::Text>({.style = body(theme), .wrap = true});
 		requiresSection = column(details, 1.0F, {kSectionGap, 0.0F, 0.0F, 0.0F});
-		requiresSection.addChild<ui::Text>({.style = heading(theme), .text = "REQUIRES"});
+		requiresSection.addChild<sitka::Text>({.style = heading(theme), .text = "REQUIRES"});
 		materials = column(requiresSection, 1.0F);
 		producesSection = column(details, 1.0F, {kSectionGap, 0.0F, 0.0F, 0.0F});
-		producesSection.addChild<ui::Text>({.style = heading(theme), .text = "PRODUCES"});
+		producesSection.addChild<sitka::Text>({.style = heading(theme), .text = "PRODUCES"});
 		outputs = column(producesSection, 1.0F);
-		details.addChild<ui::Text>({.margin = {kSectionGap, 0.0F, 0.0F, 0.0F}, .style = heading(theme), .text = "WORK TIME"});
-		workTime = details.addChild<ui::Text>({.style = body(theme)});
+		details.addChild<sitka::Text>({.margin = {kSectionGap, 0.0F, 0.0F, 0.0F}, .style = heading(theme), .text = "WORK TIME"});
+		workTime = details.addChild<sitka::Text>({.style = body(theme)});
 
-		const ui::Ref<ui::Component> picker = details.addChild<ui::Component>({
+		const sitka::Ref<sitka::Component> picker = details.addChild<sitka::Component>({
 			.margin = {kPickerGap, 0.0F, 0.0F, 0.0F},
-			.layout = {.display = ui::Display::Flex, .gap = 4.0F, .alignItems = ui::AlignItems::Center},
+			.layout = {.display = sitka::Display::Flex, .gap = 4.0F, .alignItems = sitka::AlignItems::Center},
 		});
 		const auto					 step = [&](const char* label, int delta) {
-			  return picker.addChild<ui::Button>({.label = label, .controlSize = ui::ControlSize::Sm, .onPress = [this, delta] {
+			  return picker.addChild<sitka::Button>({.label = label, .controlSize = sitka::ControlSize::Sm, .onPress = [this, delta] {
 													  changeQuantity(delta);
 												  }});
 		};
 		minusTen = step("-10", -10);
 		minusOne = step("-1", -1);
-		quantity = picker.addChild<ui::Text>({
-			.size = {kQuantityWidth, ui::kAuto},
+		quantity = picker.addChild<sitka::Text>({
+			.size = {kQuantityWidth, sitka::kAuto},
 			.style = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::text})
-						 .extend({.textAlign = Foundation::HorizontalAlign::Center}),
+						 .extend({.textAlign = cedar::HorizontalAlign::Center}),
 		});
 		step("+1", 1);
 		step("+10", 10);
-		const ui::Ref<ui::Component> adding = details.addChild<ui::Component>({
+		const sitka::Ref<sitka::Component> adding = details.addChild<sitka::Component>({
 			.margin = {kPickerGap, 0.0F, 0.0F, 0.0F},
-			.layout = {.display = ui::Display::Flex, .flexWrap = ui::FlexWrap::Wrap, .gap = 8.0F, .alignItems = ui::AlignItems::Center},
+			.layout = {.display = sitka::Display::Flex, .flexWrap = sitka::FlexWrap::Wrap, .gap = 8.0F, .alignItems = sitka::AlignItems::Center},
 		});
-		addButton = adding.addChild<ui::Button>({
+		addButton = adding.addChild<sitka::Button>({
 			.layout = {.flexShrink = 0.0F},
 			.label = "Add to Queue",
-			.variant = ui::ButtonVariant::Primary,
+			.variant = sitka::ButtonVariant::Primary,
 			.onPress = [this] { addToQueue(); },
 		});
 		// A station with nowhere to stand takes no new order (rotatable-placed-items 12): said where the order is given.
-		blockedNote = adding.addChild<ui::Text>({.style = body(theme, tokens::color::statusWarn), .text = "Blocked: nowhere to stand"});
+		blockedNote = adding.addChild<sitka::Text>({.style = body(theme, tokens::color::statusWarn), .text = "Blocked: nowhere to stand"});
 		blockedNote.get()->setVisible(false);
 
 		// The queue.
-		const ui::Ref<ui::Component> right = columns.addChild<ui::Component>(
-			{.size = {kRightColumnWidth, ui::kAuto}, .layout = scrolling, .overflow = ui::Overflow::Scroll}
+		const sitka::Ref<sitka::Component> right = columns.addChild<sitka::Component>(
+			{.size = {kRightColumnWidth, sitka::kAuto}, .layout = scrolling, .overflow = sitka::Overflow::Scroll}
 		);
-		right.addChild<ui::Text>({.style = heading(theme), .text = "QUEUE"});
-		emptyQueue = right.addChild<ui::Text>({.style = body(theme, tokens::color::textDim), .text = "No items queued"});
+		right.addChild<sitka::Text>({.style = heading(theme), .text = "QUEUE"});
+		emptyQueue = right.addChild<sitka::Text>({.style = body(theme, tokens::color::textDim), .text = "No items queued"});
 		queueList = column(right, 2.0F);
 
 		details.get()->setVisible(false);
@@ -273,7 +273,7 @@ namespace world_sim {
 	}
 
 	void CraftingDialog::showRecipes() {
-		ui::Component* list = recipeList.get();
+		sitka::Component* list = recipeList.get();
 		if (list == nullptr) {
 			return;
 		}
@@ -281,16 +281,16 @@ namespace world_sim {
 		list->reconcileChildren(
 			model.recipes(),
 			[](const RecipeListItem& recipe) { return recipe.defName; },
-			[&](const RecipeListItem& recipe) -> ui::Ref<ui::Component> {
-				return list->addChild<ui::ListRow>({
+			[&](const RecipeListItem& recipe) -> sitka::Ref<sitka::Component> {
+				return list->addChild<sitka::ListRow>({
 					.label = recipe.label,
 					.selected = recipe.defName == selected,
 					.dim = !recipe.canCraft,
 					.onPress = [this, defName = recipe.defName] { selectRecipe(defName); },
 				});
 			},
-			[&](ui::Component& child, const RecipeListItem& recipe) {
-				auto& row = static_cast<ui::ListRow&>(child);
+			[&](sitka::Component& child, const RecipeListItem& recipe) {
+				auto& row = static_cast<sitka::ListRow&>(child);
 				row.setLabel(recipe.label);
 				row.setSelected(recipe.defName == selected);
 				row.setDim(!recipe.canCraft);
@@ -309,43 +309,43 @@ namespace world_sim {
 		if (!chosen) {
 			return;
 		}
-		const ui::Theme& theme = details.get()->getContext()->getTheme();
+		const sitka::Theme& theme = details.get()->getContext()->getTheme();
 		recipeName.get()->setText(recipe.name);
 		description.get()->setText(recipe.description);
 		description.get()->setVisible(!recipe.description.empty());
 
 		requiresSection.get()->setVisible(!recipe.materials.empty());
-		ui::Component& materialList = *materials.get();
+		sitka::Component& materialList = *materials.get();
 		const auto	   material = [&](const MaterialRequirement& need) {
 			return std::pair{materialLineText(need), body(theme, need.obtainable ? tokens::color::statusOk : tokens::color::statusCrit)};
 		};
 		materialList.reconcileChildren(
 			recipe.materials,
 			[](const MaterialRequirement& need) { return need.defName; },
-			[&](const MaterialRequirement& need) -> ui::Ref<ui::Component> {
+			[&](const MaterialRequirement& need) -> sitka::Ref<sitka::Component> {
 				const auto [line, style] = material(need);
-				return materialList.addChild<ui::Text>({.style = style, .text = line});
+				return materialList.addChild<sitka::Text>({.style = style, .text = line});
 			},
-			[&](ui::Component& child, const MaterialRequirement& need) {
+			[&](sitka::Component& child, const MaterialRequirement& need) {
 				const auto [line, style] = material(need);
-				auto& text = static_cast<ui::Text&>(child);
+				auto& text = static_cast<sitka::Text&>(child);
 				text.setText(line);
 				text.setStyle(style);
 			}
 		);
 
 		producesSection.get()->setVisible(!recipe.outputs.empty());
-		ui::Component& outputList = *outputs.get();
+		sitka::Component& outputList = *outputs.get();
 		const auto	   produced = [](const RecipeOutputItem& output) {
 			return std::to_string(output.count) + "x " + output.label;
 		};
 		outputList.reconcileChildren(
 			recipe.outputs,
 			[](const RecipeOutputItem& output) { return output.label; },
-			[&](const RecipeOutputItem& output) -> ui::Ref<ui::Component> {
-				return outputList.addChild<ui::Text>({.style = body(theme), .text = produced(output)});
+			[&](const RecipeOutputItem& output) -> sitka::Ref<sitka::Component> {
+				return outputList.addChild<sitka::Text>({.style = body(theme), .text = produced(output)});
 			},
-			[&](ui::Component& child, const RecipeOutputItem& output) { static_cast<ui::Text&>(child).setText(produced(output)); }
+			[&](sitka::Component& child, const RecipeOutputItem& output) { static_cast<sitka::Text&>(child).setText(produced(output)); }
 		);
 
 		workTime.get()->setText(workTimeText(recipe.workSeconds));
@@ -361,7 +361,7 @@ namespace world_sim {
 	}
 
 	void CraftingDialog::showQueue() {
-		ui::Component* list = queueList.get();
+		sitka::Component* list = queueList.get();
 		if (list == nullptr) {
 			return;
 		}
@@ -387,13 +387,13 @@ namespace world_sim {
 			}
 		}
 
-		const ui::Theme& theme = list->getContext()->getTheme();
+		const sitka::Theme& theme = list->getContext()->getTheme();
 		list->reconcileChildren(
 			lines,
 			[](const QueueLine& line) { return line.key; },
-			[&](const QueueLine& line) -> ui::Ref<ui::Component> {
+			[&](const QueueLine& line) -> sitka::Ref<sitka::Component> {
 				if (line.job == nullptr) {
-					return list->addChild<ui::Text>(
+					return list->addChild<sitka::Text>(
 						{.style = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textDim}),
 						 .text = line.heading}
 					);
@@ -408,7 +408,7 @@ namespace world_sim {
 				});
 			},
 			// A key names a heading or a job, never one then the other.
-			[](ui::Component& child, const QueueLine& line) {
+			[](sitka::Component& child, const QueueLine& line) {
 				if (line.job != nullptr) {
 					static_cast<QueueEntry&>(child).setJob(*line.job);
 				}

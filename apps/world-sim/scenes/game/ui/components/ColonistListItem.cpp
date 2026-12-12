@@ -2,8 +2,8 @@
 
 #include "scenes/shared/SalalUi.h"
 
-#include <ui/Context.h>
-#include <ui/theme/Variants.h>
+#include <sitka/Context.h>
+#include <sitka/theme/Variants.h>
 
 #include <algorithm>
 #include <string>
@@ -32,51 +32,51 @@ namespace world_sim {
 
 	void ColonistListItem::onMount() {
 		Control::onMount();
-		const ui::Theme& theme = getContext()->getTheme();
-		const ui::Size	 spec = getSizeSpec();
-		setSize({spec.width.isAuto() ? ui::Length(kWidth) : spec.width, spec.height.isAuto() ? ui::Length(kHeight) : spec.height});
+		const sitka::Theme& theme = getContext()->getTheme();
+		const sitka::Size	 spec = getSizeSpec();
+		setSize({spec.width.isAuto() ? sitka::Length(kWidth) : spec.width, spec.height.isAuto() ? sitka::Length(kHeight) : spec.height});
 		setLayout({
-			.display = ui::Display::Flex,
+			.display = sitka::Display::Flex,
 			.gap = theme.get(tokens::spacing::space2),
 			.padding = {0.0F, kPad},
-			.alignItems = ui::AlignItems::Center,
+			.alignItems = sitka::AlignItems::Center,
 		});
-		const ui::Style edge{.backgroundColor = theme.get(tokens::color::accent)};
-		selectedEdge = addChild<ui::Rectangle>({
-			.size = {kEdge, ui::kAuto},
-			.layout = {.position = ui::Position::Absolute, .inset = {.top = kEdge, .bottom = kEdge, .left = 0.0F}},
+		const sitka::Style edge{.backgroundColor = theme.get(tokens::color::accent)};
+		selectedEdge = addChild<sitka::Rectangle>({
+			.size = {kEdge, sitka::kAuto},
+			.layout = {.position = sitka::Position::Absolute, .inset = {.top = kEdge, .bottom = kEdge, .left = 0.0F}},
 			.style = edge,
 		});
-		controlledEdge = addChild<ui::Rectangle>({
-			.size = {kEdge, ui::kAuto},
-			.layout = {.position = ui::Position::Absolute, .inset = {.top = kEdge, .right = 0.0F, .bottom = kEdge}},
+		controlledEdge = addChild<sitka::Rectangle>({
+			.size = {kEdge, sitka::kAuto},
+			.layout = {.position = sitka::Position::Absolute, .inset = {.top = kEdge, .right = 0.0F, .bottom = kEdge}},
 			.style = {.backgroundColor = theme.get(tokens::color::data)},
 		});
 		avatar = addChild<theme::Avatar>({.size = {kAvatar, kAvatar}, .seed = data.name});
-		ui::Ref<ui::Component> info = addChild<ui::Component>({
-			.size = {ui::kAuto, kAvatar},
+		sitka::Ref<sitka::Component> info = addChild<sitka::Component>({
+			.size = {sitka::kAuto, kAvatar},
 			.layout = {
-				.display = ui::Display::Flex,
-				.flexDirection = ui::FlexDirection::Column,
-				.justifyContent = ui::JustifyContent::SpaceBetween,
+				.display = sitka::Display::Flex,
+				.flexDirection = sitka::FlexDirection::Column,
+				.justifyContent = sitka::JustifyContent::SpaceBetween,
 				.flexGrow = 1.0F
 			},
 		});
-		ui::Ref<ui::Component> top = info.addChild<ui::Component>(
-			{.layout = {.display = ui::Display::Flex, .alignItems = ui::AlignItems::Start, .flexShrink = 0.0F}}
+		sitka::Ref<sitka::Component> top = info.addChild<sitka::Component>(
+			{.layout = {.display = sitka::Display::Flex, .alignItems = sitka::AlignItems::Start, .flexShrink = 0.0F}}
 		);
-		name = top.addChild<ui::Text>(
+		name = top.addChild<sitka::Text>(
 			{.layout = {.flexGrow = 1.0F},
 			 .style = world_sim::text(
-				 theme, {.family = ui::tokens::font::family::display, .size = tokens::fontSize::fsSm, .color = tokens::color::textBright}
+				 theme, {.family = sitka::tokens::font::family::display, .size = tokens::fontSize::fsSm, .color = tokens::color::textBright}
 			 )}
 		);
-		mood = top.addChild<ui::Text>(
+		mood = top.addChild<sitka::Text>(
 			{.style = world_sim::text(
-				 theme, {.family = ui::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = tokens::color::text}
+				 theme, {.family = sitka::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = tokens::color::text}
 			 )}
 		);
-		activity = info.addChild<ui::ProgressBar>({.controlSize = ui::ControlSize::Sm, .inlineLabel = true});
+		activity = info.addChild<sitka::ProgressBar>({.controlSize = sitka::ControlSize::Sm, .inlineLabel = true});
 		show();
 	}
 
@@ -103,7 +103,7 @@ namespace world_sim {
 		if (getContext() == nullptr || activity.get() == nullptr) {
 			return;
 		}
-		const ui::Theme& theme = getContext()->getTheme();
+		const sitka::Theme& theme = getContext()->getTheme();
 		const bool		 controlled = data.playerControlled;
 		const float		 moodRatio = std::clamp(data.mood / 100.0F, 0.0F, 1.0F);
 		setStyle({
@@ -117,16 +117,16 @@ namespace world_sim {
 		avatar.get()->setMood(moodRatio);
 		avatar.get()->setSelected(selected);
 		name.get()->setText(firstNameOf(data.name));
-		ui::Style moodStyle = mood.get()->getDeclaredStyle();
-		moodStyle.color = ui::toneColors(theme, ui::Tone::Auto, moodRatio).color;
+		sitka::Style moodStyle = mood.get()->getDeclaredStyle();
+		moodStyle.color = sitka::toneColors(theme, sitka::Tone::Auto, moodRatio).color;
 		mood.get()->setStyle(moodStyle);
 		mood.get()->setText(std::to_string(static_cast<int>(moodRatio * 100.0F)) + "%");
 		// The task meter: an empty track while idle or still walking to the work.
 		const bool		 idle = data.activity.empty();
 		const bool		 acting = data.activityProgress >= 0.0F;
-		ui::ProgressBar& meter = *activity.get();
+		sitka::ProgressBar& meter = *activity.get();
 		meter.setValue(acting ? data.activityProgress : 0.0F);
-		meter.setTone(idle ? ui::Tone::Default : ui::Tone::Accent);
+		meter.setTone(idle ? sitka::Tone::Default : sitka::Tone::Accent);
 		meter.setLabel(idle ? "Idle" : data.activity);
 		meter.setValueText(acting ? std::to_string(static_cast<int>(data.activityProgress * 100.0F)) + "%" : std::string());
 	}

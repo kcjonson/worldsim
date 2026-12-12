@@ -11,7 +11,7 @@
 #include "assets/AssetRegistry.h"
 #include "assets/ItemProperties.h"
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 namespace ecs {
 

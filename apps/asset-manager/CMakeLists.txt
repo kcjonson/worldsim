@@ -25,7 +25,7 @@ target_link_libraries(asset-manager
         world-view
         theme
         salal::app
-        salal::renderer
+        cedar::renderer
         salal::foundation
         assets
 )

@@ -15,11 +15,11 @@
 #include <planet-view/PlanetRenderer.h>
 #include <worldgen/data/GeneratedWorld.h>
 
-#include <CoordinateSystem/CoordinateSystem.h>
-#include <graphics/Rect.h>
-#include <math/Types.h>
+#include <cedar/CoordinateSystem/CoordinateSystem.h>
+#include <cedar/graphics/Rect.h>
+#include <cedar/math/Types.h>
 #include <threading/TaskPool.h>
-#include <ui/Input.h>
+#include <sitka/Input.h>
 
 #include <memory>
 #include <optional>
@@ -54,9 +54,9 @@ class GlobeView {
 
 	// Where the current or last left press went down, in the space of handleInput's events. A click picks
 	// here: what was under the pointer when it went down, on a globe that has not turned since.
-	Foundation::Vec2 lastPressPoint() const { return pressPoint; }
+	cedar::Vec2 lastPressPoint() const { return pressPoint; }
 
-	// True when the current or last left press travelled past ui::kDragThreshold and turned the globe. The ui
+	// True when the current or last left press travelled past sitka::kDragThreshold and turned the globe. The ui
 	// still calls a press a click when its release is back within the threshold, so a click after one picks
 	// nothing.
 	bool pressTurnedGlobe() const { return turned; }
@@ -75,21 +75,21 @@ class GlobeView {
 	// may extend past the viewport — the framebuffer clips) on the window
 	// `window`. `alpha` fades the disc; around it the blit is transparent, so
 	// the scene backdrop shows.
-	void render(const Foundation::Rect& rect, const Renderer::Viewport& window, float alpha = 1.0F);
+	void render(const cedar::Rect& rect, const cedar::Viewport& window, float alpha = 1.0F);
 
 	// Orbit drag / wheel zoom within rect, from a ui pointer event at its screen
 	// position. A left press holds the globe still; it turns only once the pointer
-	// has travelled past ui::kDragThreshold, the travel at which the ui stops
+	// has travelled past sitka::kDragThreshold, the travel at which the ui stops
 	// calling the press a click, and from that point, so it starts without a jump.
 	// Right-click cycles color mode when cycleOnRightClick. Returns true when the
 	// event was consumed.
-	bool handleInput(ui::PointerEvent& event, const Foundation::Rect& rect, bool cycleOnRightClick);
+	bool handleInput(sitka::PointerEvent& event, const cedar::Rect& rect, bool cycleOnRightClick);
 
 	// Ray-pick the lat/lon under a position inside rect, both in one space.
-	std::optional<planetview::LatLon> pick(Foundation::Vec2 pos, const Foundation::Rect& rect) const;
+	std::optional<planetview::LatLon> pick(cedar::Vec2 pos, const cedar::Rect& rect) const;
 
 	// Project a lat/lon to a position inside rect, in rect's space (false if behind globe).
-	bool projectLatLon(planetview::LatLon site, const Foundation::Rect& rect,
+	bool projectLatLon(planetview::LatLon site, const cedar::Rect& rect,
 	                   float& outX, float& outY) const;
 
 	const std::shared_ptr<const worldgen::GeneratedWorld>& world() const { return currentWorld; }
@@ -107,13 +107,13 @@ class GlobeView {
 	std::shared_ptr<const worldgen::GeneratedWorld> currentWorld;
 	const worldgen::SphereGrid* builtGrid{nullptr};
 	planetview::ColorMode       mode{planetview::ColorMode::Terrain};
-	Foundation::Vec2            pressPoint{};
+	cedar::Vec2            pressPoint{};
 	bool                        pressed{false};
 	bool                        turned{false}; // the press passed the threshold: the camera drags
 
 	void chooseMinDistance(uint32_t n);
 
-	static bool contains(const Foundation::Rect& r, Foundation::Vec2 p) {
+	static bool contains(const cedar::Rect& r, cedar::Vec2 p) {
 		return p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
 	}
 };

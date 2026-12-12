@@ -530,7 +530,7 @@ std::vector<MaskElement> tint = {{.points = viewCorners, .paint = MaskPaint::sol
 std::vector<std::array<MaskLayer, 1>> insideBrightShapes;
 insideBrightShapes.reserve(frameColonists.size());
 for (const ColonistCover& cover : frameColonists) {
-    const std::span<const Foundation::Vec2> bright = addOnScreen<geometry::Vec2i64>(screenPoints, *cover.bright, map);
+    const std::span<const cedar::Vec2> bright = addOnScreen<geometry::Vec2i64>(screenPoints, *cover.bright, map);
     insideBrightShapes.push_back({{{.image = MaskImage::polygon(bright)}}});
     MaskElement group{.blend = MixBlendMode::Darken};
     group.children.push_back({.points = bright, .paint = MaskPaint::solid(0.0F)});

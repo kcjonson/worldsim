@@ -9,7 +9,7 @@
 
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <gtest/gtest.h>
 
@@ -80,11 +80,11 @@ namespace {
 	}
 
 	// Pure red on a side, toned: the test config's darkest tone is 0.44.
-	bool isRed(const Foundation::Color& color) {
+	bool isRed(const cedar::Color& color) {
 		return color.r > 0.4F && color.g == 0.0F && color.b == 0.0F;
 	}
 
-	bool sameColor(const Foundation::Color& color, const Foundation::Color& wanted) {
+	bool sameColor(const cedar::Color& color, const cedar::Color& wanted) {
 		return color.r == wanted.r && color.g == wanted.g && color.b == wanted.b && color.a == wanted.a;
 	}
 
@@ -156,7 +156,7 @@ namespace {
 
 	// The perpendicular thickness on screen of the triangles of `color` lying along the line from `from` to `to`: those
 	// whose vertices are all within `reach` of it and that span part of the middle three fifths of its length.
-	float bandThickness(const renderer::TessellatedMesh& mesh, const Foundation::Color& color, glm::vec2 from, glm::vec2 to, float reach) {
+	float bandThickness(const cedar::TessellatedMesh& mesh, const cedar::Color& color, glm::vec2 from, glm::vec2 to, float reach) {
 		const float		length = std::hypot((to - from).x, (to - from).y);
 		const glm::vec2 along = (to - from) / length;
 		const glm::vec2 across{-along.y, along.x};
@@ -190,8 +190,8 @@ namespace {
 	void expectWellFormed(const AssetDefinition& def, const ItemView& view, uint8_t level) {
 		const auto finite = [](float value) { return std::isfinite(value); };
 		for (size_t i = 0; i < view.mesh.vertices.size(); ++i) {
-			const Foundation::Vec2&	 vertex = view.mesh.vertices[i];
-			const Foundation::Color& color = view.mesh.colors[i];
+			const cedar::Vec2&	 vertex = view.mesh.vertices[i];
+			const cedar::Color& color = view.mesh.colors[i];
 			if (!(finite(vertex.x) && finite(vertex.y) && finite(color.r) && finite(color.g) && finite(color.b) && finite(color.a))) {
 				ADD_FAILURE() << def.defName << " at turn " << view.turnQuanta << ", level " << int(level) << ": vertex " << i
 							  << " is not finite";
@@ -199,7 +199,7 @@ namespace {
 			}
 		}
 		for (size_t index = 0; index + 2 < view.mesh.indices.size(); index += 3) {
-			const Foundation::Vec2& first = view.mesh.vertices[view.mesh.indices[index]];
+			const cedar::Vec2& first = view.mesh.vertices[view.mesh.indices[index]];
 			if (first == view.mesh.vertices[view.mesh.indices[index + 1]] && first == view.mesh.vertices[view.mesh.indices[index + 2]]) {
 				ADD_FAILURE() << def.defName << " at turn " << view.turnQuanta << ", level " << int(level) << ": triangle " << index / 3
 							  << " is three copies of (" << first.x << ", " << first.y << ")";
@@ -657,7 +657,7 @@ TEST_F(ItemViewTest, AStrokeOnASkewedFaceKeepsItsWidth) {
 		float			high = -1.0e9F;
 		size_t			band = 0;
 		for (size_t i = 0; i < view.mesh.vertices.size(); ++i) {
-			const Foundation::Color& color = view.mesh.colors[i];
+			const cedar::Color& color = view.mesh.colors[i];
 			if (color.r != 0.0F || color.g != 0.0F || color.b != 0.0F) {
 				continue;
 			}
@@ -698,7 +698,7 @@ TEST_F(ItemViewTest, AFaceNarrowerThanTheMinimumWidthDrawsItsPlainColour) {
 	);
 	const AssetDefinition* def = load("Narrow");
 	ASSERT_NE(def, nullptr);
-	const Foundation::Color average = def->parts->drawings[*def->parts->parts[0].faces[2].drawing].averageColor;
+	const cedar::Color average = def->parts->drawings[*def->parts->parts[0].faces[2].drawing].averageColor;
 	EXPECT_NEAR(average.r, 0.5F, 1.0e-4F);
 	EXPECT_NEAR(average.g, 0.0F, 1.0e-6F);
 	EXPECT_NEAR(average.b, 0.5F, 1.0e-4F);
@@ -707,10 +707,10 @@ TEST_F(ItemViewTest, AFaceNarrowerThanTheMinimumWidthDrawsItsPlainColour) {
 		return std::count_if(view.mesh.colors.begin(), view.mesh.colors.end(), predicate);
 	};
 	const float shade = findFace(visibleFaces(*def->parts, radiansOf(88.0), viewConfig()), 0, 2)->shade;
-	const auto	averaged = [&](const Foundation::Color& color) {
+	const auto	averaged = [&](const cedar::Color& color) {
 		 return std::abs(color.r - 0.5F * shade) < 1.0e-4F && color.g == 0.0F && std::abs(color.b - 0.5F * shade) < 1.0e-4F;
 	};
-	const auto blue = [](const Foundation::Color& color) { return color.b > 0.5F && color.r == 0.0F && color.g == 0.0F; };
+	const auto blue = [](const cedar::Color& color) { return color.b > 0.5F && color.r == 0.0F && color.g == 0.0F; };
 	EXPECT_EQ(count(88.0, isRed), 0);
 	EXPECT_EQ(count(88.0, blue), 0);
 	EXPECT_GE(count(88.0, averaged), 3) << "the front's plain rectangle";
@@ -743,7 +743,7 @@ TEST_F(ItemViewTest, AGradientOnASideIsItsColourAtEachVertexShaded) {
 		ASSERT_TRUE(front.has_value());
 		size_t checked = 0;
 		for (size_t i = 0; i < view.mesh.vertices.size(); ++i) {
-			const Foundation::Color& color = view.mesh.colors[i];
+			const cedar::Color& color = view.mesh.colors[i];
 			if (color.b != 0.0F || !insideConvex(view.mesh.vertices[i], faceQuad(*front, 1.0F, 0.6F))) {
 				continue; // white sides and top, and the brown outline
 			}
@@ -988,7 +988,7 @@ TEST_F(ItemViewTest, TheOutlineIsCutAtTheBandEdgesAndEachSideOfANotchKeepsItsOwn
 		for (const geometry::Ring& ring : silhouette.silhouette.rings) {
 			std::vector<glm::vec2> points;
 			for (const geometry::Vec2i64& point : ring) {
-				const Foundation::Vec2 metres = geometry::dequantize(point);
+				const cedar::Vec2 metres = geometry::dequantize(point);
 				points.emplace_back(metres.x, metres.y);
 			}
 			ringLength += length(points, true);
@@ -1081,7 +1081,7 @@ TEST_F(ItemViewTest, TheFootprintSilhouetteHoldsTheViewAndBridgesANarrowGap) {
 			const ItemView		 view = checkedView(*def, quantaOf(degrees), referenceDetailLevel(def->detailLevels), viewConfig());
 			const ItemSilhouette silhouette = buildItemSilhouette(*def, quantaOf(degrees), viewConfig());
 			ASSERT_TRUE(silhouette.silhouette.valid) << name << " at " << degrees;
-			for (const Foundation::Vec2& vertex : view.mesh.vertices) {
+			for (const cedar::Vec2& vertex : view.mesh.vertices) {
 				ASSERT_TRUE(inside(silhouette.silhouette.rings, geometry::quantize(vertex)))
 					<< name << " at " << degrees << ": (" << vertex.x << ", " << vertex.y << ") is drawn outside the silhouette";
 			}
@@ -1185,14 +1185,14 @@ TEST_F(ItemViewTest, TheLayoutAgreesWithEveryLevelsViewWhoseStripsAreContiguousA
 					EXPECT_EQ(strip.minY, layout.strips[i].minY);
 					EXPECT_EQ(strip.maxY, layout.strips[i].maxY);
 					for (uint32_t index = strip.firstIndex; index < strip.firstIndex + strip.indexCount; ++index) {
-						const Foundation::Vec2& vertex = view.mesh.vertices[view.mesh.indices[index]];
+						const cedar::Vec2& vertex = view.mesh.vertices[view.mesh.indices[index]];
 						ASSERT_TRUE(
 							vertex.x >= strip.minX - kTolerance && vertex.x <= strip.maxX + kTolerance && vertex.y >= strip.minY - kTolerance &&
 							vertex.y <= strip.maxY + kTolerance
 						) << def->defName << " at " << degrees << " degrees, level " << int(level) << ", strip " << i << ": (" << vertex.x << ", " << vertex.y << ")";
 					}
 				}
-				for (const Foundation::Vec2& vertex : view.mesh.vertices) {
+				for (const cedar::Vec2& vertex : view.mesh.vertices) {
 					ASSERT_LE(std::hypot(vertex.x, vertex.y), reach + kTolerance) << def->defName << " at " << degrees << " degrees: past the cull reach";
 				}
 			}
@@ -1218,7 +1218,7 @@ TEST_F(ItemViewTest, ATopsArtStaysOnItsFootprint) {
 			size_t red = 0;
 			size_t grey = 0;
 			for (size_t i = 0; i < view.mesh.vertices.size(); ++i) {
-				const Foundation::Color& color = view.mesh.colors[i];
+				const cedar::Color& color = view.mesh.colors[i];
 				const bool				 topArt = sameColor(color, {1.0F, 0.0F, 0.0F, 1.0F}) || (color.r == color.g && color.g == color.b && color.r > 0.4F && color.r < 0.6F);
 				if (topArt) {
 					red += color.g == 0.0F ? 1 : 0;
@@ -1405,7 +1405,7 @@ TEST_F(ItemViewTest, NothingOfALowerPartShowsThroughThePartAboveIt) {
 	const AssetDefinition* def = load("Slab");
 	ASSERT_NE(def, nullptr);
 	const ViewConfig&		config = viewConfig();
-	const Foundation::Color slabTop(0.0F, 1.0F, 0.0F, 1.0F);
+	const cedar::Color slabTop(0.0F, 1.0F, 0.0F, 1.0F);
 	// The slab's top less the band its own outlines reach into.
 	const float inset = std::max(config.outlineWidthMeters, config.outlineTopWidthMeters);
 	size_t		views = 0;
@@ -1459,7 +1459,7 @@ TEST_F(ItemViewTest, WhereTwoPartsOverlapOnScreenThePartInFrontDrawsLater) {
 	const std::vector<std::string> items = writeNotchedAndStacked();
 	const ViewConfig&			   config = viewConfig();
 	// The part a colour is, by its one channel; none for the outline colour.
-	const auto partOf = [](const Foundation::Color& color) -> std::optional<size_t> {
+	const auto partOf = [](const cedar::Color& color) -> std::optional<size_t> {
 		const std::array<float, 3> channels = {color.r, color.g, color.b};
 		std::optional<size_t>	   found;
 		for (size_t i = 0; i < 3; ++i) {
@@ -1731,7 +1731,7 @@ TEST_F(ItemViewTest, ADrawingsAverageColourIsWhatShows) {
 	);
 	const AssetDefinition* def = load("Panel");
 	ASSERT_NE(def, nullptr);
-	const Foundation::Color average = def->parts->drawings[*def->parts->parts[0].faces[2].drawing].averageColor;
+	const cedar::Color average = def->parts->drawings[*def->parts->parts[0].faces[2].drawing].averageColor;
 	const float				grey = static_cast<float>(0x80) / 255.0F;
 	EXPECT_NEAR(average.r, (grey + 1.0F) / 2.0F, 1.0e-4F);
 	EXPECT_NEAR(average.g, grey / 2.0F, 1.0e-4F);
@@ -1807,7 +1807,7 @@ TEST_F(ItemViewTest, RandomArtSpillingEveryWayIsClippedToItsFaceAndItsTop) {
 		size_t frontArt = 0;
 		size_t topArt = 0;
 		for (size_t i = 0; i < view.mesh.vertices.size(); ++i) {
-			const Foundation::Color& color = view.mesh.colors[i];
+			const cedar::Color& color = view.mesh.colors[i];
 			if (color.r > 0.0F && color.g == 0.0F && color.b == 0.0F) {
 				++frontArt;
 				ASSERT_TRUE(insideConvex(view.mesh.vertices[i], face)) << degrees << " degrees, front vertex " << i;
@@ -1828,7 +1828,7 @@ TEST_F(ItemViewTest, DetailLevelsDropTaggedShapes) {
 	const AssetDefinition* def = load("Workbench");
 	ASSERT_NE(def, nullptr);
 	const auto black = [](const ItemView& view) {
-		return std::count_if(view.mesh.colors.begin(), view.mesh.colors.end(), [](const Foundation::Color& color) {
+		return std::count_if(view.mesh.colors.begin(), view.mesh.colors.end(), [](const cedar::Color& color) {
 			return color.r == 0.0F && color.g == 0.0F && color.b == 0.0F;
 		});
 	};
@@ -1847,7 +1847,7 @@ TEST_F(ItemViewTest, TheTemplateIsTheTurnZeroViewJoined) {
 	AssetRegistry& registry = AssetRegistry::Get();
 	const uint32_t id = registry.templateId("Workbench", {});
 	ASSERT_NE(id, 0U);
-	const renderer::TessellatedMesh* mesh = registry.getTemplate(id);
+	const cedar::TessellatedMesh* mesh = registry.getTemplate(id);
 	ASSERT_NE(mesh, nullptr);
 	const ItemView view = checkedView(*def, 0, referenceDetailLevel(def->detailLevels), viewConfig());
 	ASSERT_TRUE(view.error.empty()) << view.error;
@@ -1867,7 +1867,7 @@ TEST_F(ItemViewTest, TheTemplateIsTheTurnZeroViewJoined) {
 	const AssetRegistry::BuiltTemplate finest = registry.buildTemplateLevel(id, 2);
 	ASSERT_TRUE(finest.mesh.has_value()) << finest.error;
 	EXPECT_EQ(finest.mesh->vertices, checkedView(*def, 0, 2, viewConfig()).mesh.vertices);
-	std::vector<renderer::TessellatedMesh> meshes;
+	std::vector<cedar::TessellatedMesh> meshes;
 	EXPECT_TRUE(registry.buildMeshes("Workbench", 0, meshes));
 }
 
@@ -1943,8 +1943,8 @@ TEST_F(ItemViewTest, AGameLoadSkipsRule12AndAViewPastTheLimitFailsWhenBuilt) {
 		std::string		 last;
 	};
 	Lines lines;
-	foundation::Logger::setSink(
-		[](void* context, const foundation::LogRecord& record) {
+	cedar::Logger::setSink(
+		[](void* context, const cedar::LogRecord& record) {
 			if (std::string_view(record.message).find("view at 0 degrees") != std::string_view::npos) {
 				auto* counted = static_cast<Lines*>(context);
 				++counted->count;
@@ -1955,7 +1955,7 @@ TEST_F(ItemViewTest, AGameLoadSkipsRule12AndAViewPastTheLimitFailsWhenBuilt) {
 	);
 	const uint32_t id = AssetRegistry::Get().templateId(name, {});
 	EXPECT_EQ(AssetRegistry::Get().templateId(name, {}), id);
-	foundation::Logger::setSink(nullptr, nullptr);
+	cedar::Logger::setSink(nullptr, nullptr);
 	ASSERT_NE(id, 0U);
 	EXPECT_EQ(AssetRegistry::Get().getTemplate(id), nullptr) << "filed with no mesh";
 	EXPECT_EQ(lines.count.load(), 1) << "built and logged once";
@@ -2057,7 +2057,7 @@ TEST_F(ItemViewTest, TheCullReachHoldsEveryStripAtEveryTurn) {
 	const uint32_t id = registry.templateId("Bench", {});
 	ASSERT_NE(id, 0U);
 	const float						 reach = registry.maxReachMeters();
-	const renderer::TessellatedMesh* turnZero = registry.getTemplate(id);
+	const cedar::TessellatedMesh* turnZero = registry.getTemplate(id);
 	ASSERT_NE(turnZero, nullptr);
 	float templateReach = 0.0F;
 	for (const auto& vertex : turnZero->vertices) {

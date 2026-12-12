@@ -2,7 +2,7 @@
 
 #include <predicates/Predicates.h>
 
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 
 #include <glm/geometric.hpp>
 
@@ -422,8 +422,8 @@ namespace worldview {
 		appendFeather(edges, static_cast<double>(feather), cell.pieces);
 		cell.meshes.clear();
 		const glm::dvec2 anchor{static_cast<double>(cell.anchor.x), static_cast<double>(cell.anchor.y)};
-		for (const renderer::TessellatedMesh& mesh : valueMeshes(cell.pieces, anchor)) {
-			cell.meshes.push_back(Renderer::Primitives::uploadInstancedMesh(mesh, 1));
+		for (const cedar::TessellatedMesh& mesh : valueMeshes(cell.pieces, anchor)) {
+			cell.meshes.push_back(cedar::Primitives::uploadInstancedMesh(mesh, 1));
 		}
 		cell.built = true;
 		cell.stale = false;
@@ -655,8 +655,8 @@ namespace worldview {
 				appendFeather(cluster.boundary, static_cast<double>(feather), cluster.pieces);
 				cluster.meshes.clear();
 				const glm::dvec2 anchor{static_cast<double>(low.x), static_cast<double>(low.y)};
-				for (const renderer::TessellatedMesh& mesh : valueMeshes(cluster.pieces, anchor)) {
-					cluster.meshes.push_back(Renderer::Primitives::uploadInstancedMesh(mesh, 1));
+				for (const cedar::TessellatedMesh& mesh : valueMeshes(cluster.pieces, anchor)) {
+					cluster.meshes.push_back(cedar::Primitives::uploadInstancedMesh(mesh, 1));
 				}
 				++frameCounts.clustersCut;
 			}

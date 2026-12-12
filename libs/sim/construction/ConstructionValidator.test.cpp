@@ -26,7 +26,7 @@ using namespace construction;
 using assets::ConstraintConfig;
 using assets::ConstructionRegistry;
 using assets::ThicknessPreset;
-using ::Foundation::Vec2;
+using ::cedar::Vec2;
 
 namespace {
 

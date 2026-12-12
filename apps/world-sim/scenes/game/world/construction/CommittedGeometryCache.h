@@ -11,9 +11,9 @@
 #include <construction/ConstructionWorld.h>
 
 #include <ecs/EntityID.h>
-#include <graphics/Color.h>
-#include <graphics/Rect.h>
-#include <math/Types.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/graphics/Rect.h>
+#include <cedar/math/Types.h>
 #include <polygon/Polygon.h>
 
 #include <array>
@@ -25,41 +25,41 @@
 namespace world_sim {
 
 	struct FoundationGeom {
-		std::vector<Foundation::Vec2> ring; // world meters, CCW (the outline)
+		std::vector<cedar::Vec2> ring; // world meters, CCW (the outline)
 		// Tessellation of `ring` (world meters; may add vertices). Merges and notches
 		// make concave foundations the normal case, so a vertex fan won't do.
-		std::vector<Foundation::Vec2> fillVertices;
+		std::vector<cedar::Vec2> fillVertices;
 		std::vector<uint16_t>		  fillIndices;
-		Foundation::Rect			  aabb; // world meters
-		Foundation::Color			  matColor;
+		cedar::Rect			  aabb; // world meters
+		cedar::Color			  matColor;
 		bool						  built = false;
 		ecs::EntityID				  entity = ecs::kInvalidEntity; // per-frame progress source
 	};
 
 	/// The part a pending removal is taking off a built foundation, drawn over its floor.
 	struct RemovalGeom {
-		std::vector<Foundation::Vec2> ring; // world meters, CCW
-		std::vector<Foundation::Vec2> fillVertices;
+		std::vector<cedar::Vec2> ring; // world meters, CCW
+		std::vector<cedar::Vec2> fillVertices;
 		std::vector<uint16_t>		  fillIndices;
-		Foundation::Rect			  aabb;
+		cedar::Rect			  aabb;
 	};
 
 	/// An unbuilt wall drawn flat: its band cut at its openings and the junctions it owns, tessellated once, and its
 	/// share of its flat region's outline, the seams where it meets a built wall included.
 	struct FlatWallGeom {
-		std::vector<Foundation::Vec2>				 fillVertices; // world meters
+		std::vector<cedar::Vec2>				 fillVertices; // world meters
 		std::vector<uint16_t>						 fillIndices;
-		std::vector<std::array<Foundation::Vec2, 2>> outline;
-		Foundation::Rect							 aabb; // world meters, fill and outline together
-		Foundation::Color							 matColor;
+		std::vector<std::array<cedar::Vec2, 2>> outline;
+		cedar::Rect							 aabb; // world meters, fill and outline together
+		cedar::Color							 matColor;
 		ecs::EntityID								 entity = ecs::kInvalidEntity;
 	};
 
 	/// An opening drawn flat: one on an unbuilt wall, or on a wall of a rejected graph.
 	struct OpeningGeom {
-		std::vector<Foundation::Vec2> footprint; // oriented rect, 4 world corners
-		Foundation::Rect			  aabb;
-		Foundation::Color			  matColor;
+		std::vector<cedar::Vec2> footprint; // oriented rect, 4 world corners
+		cedar::Rect			  aabb;
+		cedar::Color			  matColor;
 		bool						  window = false;
 		bool						  built = false;
 		ecs::EntityID				  entity = ecs::kInvalidEntity;
@@ -80,7 +80,7 @@ namespace world_sim {
 
 		/// Centerlines of the wall graphs resolveWallBands rejected; the renderer
 		/// draws these instead (reject-don't-repair, no garbage bands).
-		[[nodiscard]] const std::vector<std::array<Foundation::Vec2, 2>>& fallbackCenterlines() const {
+		[[nodiscard]] const std::vector<std::array<cedar::Vec2, 2>>& fallbackCenterlines() const {
 			return fallbackCenterlines_;
 		}
 
@@ -91,7 +91,7 @@ namespace world_sim {
 		std::vector<RemovalGeom>					 removals_;
 		std::vector<FlatWallGeom>					 flatWalls_;
 		std::vector<OpeningGeom>					 openings_;
-		std::vector<std::array<Foundation::Vec2, 2>> fallbackCenterlines_;
+		std::vector<std::array<cedar::Vec2, 2>> fallbackCenterlines_;
 		// Each rejected graph (its segment ids, endpoints, and half thicknesses)
 		// as of the last rebuild, so its warning logs once until it changes.
 		std::set<std::vector<std::int64_t>> loggedRejectedGraphs_;

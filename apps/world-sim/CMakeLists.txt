@@ -133,7 +133,7 @@ target_link_libraries(world-sim-game
         theme
         planet-view
         salal::app
-        salal::renderer
+        cedar::renderer
         salal::foundation
         OpenGL::GL
         GLEW::GLEW
@@ -143,7 +143,7 @@ add_executable(world-sim Main.cpp)
 target_link_libraries(world-sim PRIVATE world-sim-game)
 salal_windows_manifest(world-sim)
 
-# The game's own passes' shaders (salal's base shader is compiled in) are staged into
+# The game's own passes' shaders (cedar's base shader is compiled in) are staged into
 # ${CMAKE_BINARY_DIR}/shaders by world-view-shaders and planet-view-shaders. findResource
 # reads the exe directory first, so mirror them beside the exe on every build; a
 # POST_BUILD step only runs on relink and goes stale on shader edits.

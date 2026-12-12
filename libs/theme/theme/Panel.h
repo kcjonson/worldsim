@@ -6,8 +6,8 @@
 // its title, so this one lays out its own header. It reads worldsim's tokens, so its scene's theme loads
 // theme::tokenTable().
 
-#include <graphics/Color.h>
-#include <ui/shapes/Rectangle.h>
+#include <cedar/graphics/Color.h>
+#include <sitka/shapes/Rectangle.h>
 
 #include <cstdint>
 #include <optional>
@@ -20,7 +20,7 @@ namespace theme {
 	// The ticks' and the kicker's colour.
 	enum class PanelAccent : std::uint8_t { Accent, Data, None };
 
-	class Panel : public ui::Rectangle {
+	class Panel : public sitka::Rectangle {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -31,19 +31,19 @@ namespace theme {
 			bool							 corners = true;
 			bool							 compact = false; // denser padding, for the HUD
 			bool							 flush = false;	  // a body with no padding
-			std::optional<Foundation::Color> glow;			  // a halo in this colour, instead of the raised drop shadow
+			std::optional<cedar::Color> glow;			  // a halo in this colour, instead of the raised drop shadow
 		};
 
 		explicit Panel(const Args& args);
 
 		// Where the content goes: a column inside the body's padding, grown to the panel's foot.
-		[[nodiscard]] ui::Ref<ui::Component> body() const { return bodySlot; }
+		[[nodiscard]] sitka::Ref<sitka::Component> body() const { return bodySlot; }
 
 		// Tints again, so a theme change reaches the variant.
-		void setStyle(const ui::Style& value) override;
+		void setStyle(const sitka::Style& value) override;
 
 		[[nodiscard]] const char* typeName() const override { return "theme::Panel"; }
-		[[nodiscard]] ui::StyleId themeStyle() const override;
+		[[nodiscard]] sitka::StyleId themeStyle() const override;
 
 	  protected:
 		void onMount() override;
@@ -58,8 +58,8 @@ namespace theme {
 		bool							 corners;
 		bool							 compact;
 		bool							 flush;
-		std::optional<Foundation::Color> glow;
-		ui::Ref<ui::Component>			 bodySlot;
+		std::optional<cedar::Color> glow;
+		sitka::Ref<sitka::Component>			 bodySlot;
 	};
 
 } // namespace theme

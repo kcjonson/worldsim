@@ -14,7 +14,7 @@
 
 #include <assets/placement/BakedEntityMesh.h>
 #include <core/Vec2i64.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/RenderTiles.h>
@@ -140,7 +140,7 @@ namespace assets {
 				}
 				result.bakedMesh = assets::bakeChunkEntities(
 					entityPtrs, chunkData.coord,
-					[](const PlacedEntity& entity) -> const renderer::TessellatedMesh* {
+					[](const PlacedEntity& entity) -> const cedar::TessellatedMesh* {
 						if (assets::isGroundcoverDef(entity.defName)) {
 							return nullptr; // groundcover renders via the instanced path, not baking
 						}

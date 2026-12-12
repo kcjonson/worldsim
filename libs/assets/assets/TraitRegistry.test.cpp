@@ -4,7 +4,7 @@
 #include "assets/ConfigFiles.h"
 #include "assets/CreatureConfigFiles.h"
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -52,7 +52,7 @@ namespace {
 
 	struct InfoLog {
 		std::vector<std::string> messages;
-		static void				 sink(void* context, const foundation::LogRecord& record) {
+		static void				 sink(void* context, const cedar::LogRecord& record) {
 			 static_cast<InfoLog*>(context)->messages.emplace_back(record.message);
 		}
 	};
@@ -97,9 +97,9 @@ TEST_F(TraitRegistryTest, ALaterFileReplacesATraitAndTheCountAndLogsIt) {
 	write("a_base.xml", R"(<Count min="1" max="3"/>)" + trait("brave", "Brave") + trait("calm"));
 	write("b_more.xml", R"(<Count min="2" max="2"/>)" + trait("brave", "Fearless") + trait("quick"));
 	InfoLog log;
-	foundation::Logger::setSink(&InfoLog::sink, &log);
+	cedar::Logger::setSink(&InfoLog::sink, &log);
 	const std::vector<std::string> errors = loadFolder();
-	foundation::Logger::setSink(nullptr, nullptr);
+	cedar::Logger::setSink(nullptr, nullptr);
 	ASSERT_TRUE(errors.empty()) << errors.front();
 	ASSERT_EQ(registry.traits().size(), 3U);
 	EXPECT_EQ(registry.traits()[0].id, "brave");

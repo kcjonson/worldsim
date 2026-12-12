@@ -34,7 +34,7 @@
 #include <assets/MemoryConfig.h>
 #include <assets/MoodConfig.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -97,7 +97,7 @@ namespace {
 
 	struct UnansweredLog {
 		std::vector<std::string> messages;
-		static void				 sink(void* context, const foundation::LogRecord& record) {
+		static void				 sink(void* context, const cedar::LogRecord& record) {
 			 if (std::strstr(record.message, "which nothing answers") != nullptr) {
 				 static_cast<UnansweredLog*>(context)->messages.emplace_back(record.message);
 			 }
@@ -438,13 +438,13 @@ TEST_F(SimTermsTest, NearCountsRememberedThingsWithinTheRadius) {
 
 TEST_F(SimTermsTest, KindsWithNoMappingAreUnknownAndLoggedOncePerCondition) {
 	UnansweredLog log;
-	foundation::Logger::setSink(&UnansweredLog::sink, &log);
+	cedar::Logger::setSink(&UnansweredLog::sink, &log);
 	EXPECT_EQ(evaluate("near(lit_fire, 5) and not near(lit_fire, 2)"), Truth::Unknown);
 	EXPECT_EQ(evaluate("count_near(structure, 5) > 0"), Truth::Unknown);
 	EXPECT_EQ(evaluate("near(door, 5) or near(tool, 5) or near(prepared_food, 5)"), Truth::Unknown);
 	EXPECT_EQ(evaluate("near(food, 5)"), Truth::False);
 	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::Unknown) << "mapped, but there is no clock to judge recency by";
-	foundation::Logger::setSink(nullptr, nullptr);
+	cedar::Logger::setSink(nullptr, nullptr);
 #ifdef DEVELOPMENT_BUILD
 	ASSERT_EQ(log.messages.size(), 3U);
 	EXPECT_NE(log.messages[0].find("'lit_fire'"), std::string::npos) << log.messages[0];

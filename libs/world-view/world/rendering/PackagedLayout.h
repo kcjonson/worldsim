@@ -3,7 +3,7 @@
 #include "assets/AssetRegistry.h"
 #include "assets/placement/InstanceTransform.h"
 #include "assets/placement/SpatialIndex.h" // PlacedEntity
-#include "graphics/Rect.h"
+#include <cedar/graphics/Rect.h>
 
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
@@ -43,7 +43,7 @@ namespace worldview {
 	/// the crate floor. All three sprites share the ground baseline as anchorY; equal keys + the
 	/// stable depth sort keep them in build order (back, item, front).
 	[[nodiscard]] inline PackagedLayout packagedLayout(
-		glm::vec2 posValue, const std::string& itemDefName, float itemScale, glm::vec4 itemColorTint, const Foundation::Rect& itemBounds
+		glm::vec2 posValue, const std::string& itemDefName, float itemScale, glm::vec4 itemColorTint, const cedar::Rect& itemBounds
 	) {
 		const float		bottomY = posValue.y;
 		const glm::vec2 crateTopLeft{posValue.x - kCrateWidth * 0.5F, bottomY - kCrateHeight};

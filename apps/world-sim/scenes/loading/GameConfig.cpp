@@ -13,7 +13,7 @@
 #include <ecs/ThoughtTypes.h>
 #include <ecs/components/Attributes.h>
 #include <queries/Facts.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <algorithm>
 #include <format>

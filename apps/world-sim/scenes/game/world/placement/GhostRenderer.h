@@ -7,7 +7,7 @@
 // drawn by worldview::drawItemOverlays).
 
 #include <assets/ItemOverlays.h>
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 #include <world/camera/WorldCamera.h>
 
 #include <cstdint>
@@ -45,7 +45,7 @@ class GhostRenderer {
 	/// @param uiScale The interface size: a logical pixel of the overlays' lines and labels is this many screen pixels
 	void render(worldview::InstancedEntityRenderer& itemViews,
 				const std::string& defName,
-				Foundation::Vec2 worldPos,
+				cedar::Vec2 worldPos,
 				uint32_t turnQuanta,
 				const world::WorldCamera& camera,
 				int viewportWidth,
@@ -56,12 +56,12 @@ class GhostRenderer {
 
 	/// The reason a ghost at `worldPos` can't go there (rotatable-placed-items 14.4), a short label beside it in the
 	/// invalid tint, sized by the interface scale.
-	void renderRefusal(std::string_view label, Foundation::Vec2 worldPos, const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float uiScale);
+	void renderRefusal(std::string_view label, cedar::Vec2 worldPos, const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float uiScale);
 
 	/// The use areas of the item a ghost would leave with nowhere to stand, at its own spot and turn, in the refused tint
 	/// (rotatable-placed-items 14.4, "Blocks another item").
 	void renderBlockedUseAreas(
-		const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, const world::WorldCamera& camera, int viewportWidth,
+		const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, const world::WorldCamera& camera, int viewportWidth,
 		int viewportHeight, float uiScale
 	);
 

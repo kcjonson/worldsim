@@ -41,7 +41,7 @@ The render path is shared at the lowest sensible layer. Both frontends turn an a
 
 ### Why the core is the `assets` lib, not a new lib
 
-`assets` already depends on `renderer` (it produces `renderer::TessellatedMesh` via the tessellator) and already owns everything about turning a definition into geometry (`getTemplate`, `generateAsset`, `tessellateAsset`). The render contract and the validator are the natural next members of that library. A separate lib would only add a layer to thread the same dependencies through. `renderer` cannot host the render contract (it would have to depend on `assets`, inverting the existing direction).
+`assets` already depends on `renderer` (it produces `cedar::TessellatedMesh` via the tessellator) and already owns everything about turning a definition into geometry (`getTemplate`, `generateAsset`, `tessellateAsset`). The render contract and the validator are the natural next members of that library. A separate lib would only add a layer to thread the same dependencies through. `renderer` cannot host the render contract (it would have to depend on `assets`, inverting the existing direction).
 
 ## The shared render path
 
@@ -54,7 +54,7 @@ A function in `assets` that takes a def name, an optional seed, and a target rec
 ```cpp
 // libs/assets/assets/AssetRenderer.h
 struct PreparedAsset {
-    renderer::TessellatedMesh mesh;   // vertices in target-rect pixel space
+    cedar::TessellatedMesh mesh;   // vertices in target-rect pixel space
     bool hasOutput = true;            // false if the generator produced no paths
 };
 
@@ -80,17 +80,17 @@ Empty output is not an error in the generator (a script that adds no paths logs 
 ```cpp
 // returns RGBA8, row-major, top-left origin (already flipped from GL's bottom-left)
 std::vector<uint8_t> renderToPixels(const std::string& defName, int w, int h,
-                                    Foundation::Color background, uint32_t seed);
+                                    cedar::Color background, uint32_t seed);
 bool renderToPng(const std::string& defName, const std::string& outPath, int w, int h,
-                 Foundation::Color background, uint32_t seed);
+                 cedar::Color background, uint32_t seed);
 ```
 
 The pieces all exist and this is assembly:
 
-- **Offscreen target:** `renderer::RenderToTexture` (an RGBA8 texture + framebuffer with `begin()`/`end()`). It exists and is tested but is wired into nothing in production; the Asset Manager is its first real consumer. It has no readback or PNG helper, so we add those.
+- **Offscreen target:** `cedar::RenderToTexture` (an RGBA8 texture + framebuffer with `begin()`/`end()`). It exists and is tested but is wired into nothing in production; the Asset Manager is its first real consumer. It has no readback or PNG helper, so we add those.
 - **Submission:** the same `BatchRenderer` path the game and the GUI use, pointed at the bound FBO.
 - **Projection caveat (must handle):** `BatchRenderer::flush()` builds its projection from either a `CoordinateSystem` (window and DPI based) or fallback `viewportWidth/viewportHeight` members (BatchRenderer.cpp:384-389). Window-based projection is wrong for an off-size FBO. The headless path must drive the projection to the FBO dimensions: either set the batcher's viewport members to `w,h` with no coordinate system, or configure a coordinate system describing the FBO. Geometry prep already places vertices in target-rect pixel space, so the projection is a plain `ortho(0, w, h, 0)`.
-- **Readback + encode:** `glReadPixels`/`glGetTexImage`, vertical flip (GL origin is bottom-left, PNG is top-left), then `stb_image_write`. The flip-and-encode logic is salal's `Renderer::flipRowsRGBA` and `writePngToFile` (`<PngEncoder.h>`), shared with the dev server's screenshot.
+- **Readback + encode:** `glReadPixels`/`glGetTexImage`, vertical flip (GL origin is bottom-left, PNG is top-left), then `stb_image_write`. The flip-and-encode logic is cedar's `cedar::flipRowsRGBA` and `writePngToFile` (`<cedar/PngEncoder.h>`), shared with the dev server's screenshot.
 
 ### Headless context and minimal init
 

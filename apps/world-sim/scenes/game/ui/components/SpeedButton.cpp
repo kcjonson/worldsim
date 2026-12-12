@@ -2,7 +2,7 @@
 
 #include "scenes/shared/SalalUi.h"
 
-#include <ui/Context.h>
+#include <sitka/Context.h>
 
 namespace world_sim {
 
@@ -18,8 +18,8 @@ namespace world_sim {
 	void SpeedButton::onMount() {
 		Control::onMount();
 		setSize({kButtonSize, kButtonSize});
-		setLayout({.display = ui::Display::Flex, .alignItems = ui::AlignItems::Center, .justifyContent = ui::JustifyContent::Center});
-		icon = addChild<ui::Icon>({.size = {kIconSize, kIconSize}, .name = iconName});
+		setLayout({.display = sitka::Display::Flex, .alignItems = sitka::AlignItems::Center, .justifyContent = sitka::JustifyContent::Center});
+		icon = addChild<sitka::Icon>({.size = {kIconSize, kIconSize}, .name = iconName});
 		tint();
 	}
 
@@ -40,14 +40,14 @@ namespace world_sim {
 		if (getContext() == nullptr) {
 			return;
 		}
-		const ui::Theme& theme = getContext()->getTheme();
+		const sitka::Theme& theme = getContext()->getTheme();
 		setStyle({
 			.backgroundColor = theme.get(current ? tokens::color::accent : tokens::color::bgInset),
 			.borderColor = theme.get(current ? tokens::color::accent : tokens::color::lineEdge),
 			.borderWidth = theme.get(tokens::border::bw),
 			.borderRadius = theme.get(tokens::radius::rMd),
 		});
-		if (ui::Icon* shown = icon.get()) {
+		if (sitka::Icon* shown = icon.get()) {
 			shown->setStyle({.color = theme.get(current ? tokens::color::accentContrast : tokens::color::textDim)});
 		}
 	}

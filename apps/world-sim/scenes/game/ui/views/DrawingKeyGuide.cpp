@@ -6,11 +6,11 @@
 
 #include <assets/ConstructionRegistry.h>
 
-#include <ui/Context.h>
-#include <ui/components/Control.h>
-#include <ui/components/KeyCap.h>
-#include <ui/shapes/Rectangle.h>
-#include <ui/shapes/Text.h>
+#include <sitka/Context.h>
+#include <sitka/components/Control.h>
+#include <sitka/components/KeyCap.h>
+#include <sitka/shapes/Rectangle.h>
+#include <sitka/shapes/Text.h>
 
 #include <utility>
 
@@ -124,7 +124,7 @@ namespace world_sim {
 		}
 
 		// A legend line's glyph: the plan of its mark, drawn in its box.
-		class LegendGlyphView : public ui::Component {
+		class LegendGlyphView : public sitka::Component {
 		  public:
 			struct Args {
 				UI_COMMON_ARGS
@@ -145,9 +145,9 @@ namespace world_sim {
 
 			void render() override { drawFeedbackPlan(plan, drawKey(), opacity()); }
 
-			[[nodiscard]] std::optional<Foundation::Vec2>
+			[[nodiscard]] std::optional<cedar::Vec2>
 			intrinsicSize(std::optional<float> /*width*/, float /*availableWidth*/) const override {
-				return Foundation::Vec2{kLegendGlyphWidth, kLegendGlyphHeight};
+				return cedar::Vec2{kLegendGlyphWidth, kLegendGlyphHeight};
 			}
 
 		  private:
@@ -156,7 +156,7 @@ namespace world_sim {
 		};
 
 		// The collapsed key guide: a press opens it.
-		class KeyGuideChip : public ui::Control {
+		class KeyGuideChip : public sitka::Control {
 		  public:
 			struct Args {
 				UI_COMMON_ARGS
@@ -171,10 +171,10 @@ namespace world_sim {
 		  protected:
 			void onMount() override {
 				Control::onMount();
-				const ui::Theme& theme = getContext()->getTheme();
-				ui::Layout		 box = getLayout();
-				box.display = ui::Display::Flex;
-				box.alignItems = ui::AlignItems::Center;
+				const sitka::Theme& theme = getContext()->getTheme();
+				sitka::Layout		 box = getLayout();
+				box.display = sitka::Display::Flex;
+				box.alignItems = sitka::AlignItems::Center;
 				box.padding = {theme.get(tokens::spacing::space05), theme.get(tokens::spacing::space2)};
 				setLayout(box);
 				setStyle({
@@ -183,7 +183,7 @@ namespace world_sim {
 					.borderWidth = theme.get(tokens::border::bw),
 					.borderRadius = theme.get(tokens::radius::radiusSm),
 				});
-				addChild<ui::Text>({
+				addChild<sitka::Text>({
 					.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textBright}),
 					.text = kChipText,
 				});
@@ -200,13 +200,13 @@ namespace world_sim {
 		};
 
 		// A row's keys: each chip a key cap, the words between them dim.
-		void addParts(ui::Component& into, const std::vector<KeyGuidePart>& parts, const ui::Theme& theme) {
-			const ui::Style dim = world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textDim});
+		void addParts(sitka::Component& into, const std::vector<KeyGuidePart>& parts, const sitka::Theme& theme) {
+			const sitka::Style dim = world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textDim});
 			for (const KeyGuidePart& part : parts) {
 				if (part.chip) {
-					into.addChild<ui::KeyCap>({.label = part.text});
+					into.addChild<sitka::KeyCap>({.label = part.text});
 				} else {
-					into.addChild<ui::Text>({.style = dim, .text = part.text});
+					into.addChild<sitka::Text>({.style = dim, .text = part.text});
 				}
 			}
 		}
@@ -235,16 +235,16 @@ namespace world_sim {
 		};
 	}
 
-	bool togglesKeyGuide(const foundation::InputEvent& event) {
-		using Type = foundation::InputEvent::Type;
+	bool togglesKeyGuide(const sitka::InputEvent& event) {
+		using Type = sitka::InputEvent::Type;
 		if (event.type == Type::Char) {
 			return event.codepoint == kToggleCharacter;
 		}
-		return event.type == Type::KeyDown && !event.repeat && event.key == foundation::Key::H;
+		return event.type == Type::KeyDown && !event.repeat && event.key == sitka::Key::H;
 	}
 
-	bool KeyGuideToggle::takes(const foundation::InputEvent& event, const State& state) {
-		using Type = foundation::InputEvent::Type;
+	bool KeyGuideToggle::takes(const sitka::InputEvent& event, const State& state) {
+		using Type = sitka::InputEvent::Type;
 		if (event.type == Type::KeyDown) {
 			lastKeyDownRepeated = event.repeat;
 		}
@@ -258,18 +258,18 @@ namespace world_sim {
 		: onOpen(args.onOpen) {}
 
 	void DrawingKeyGuide::onMount() {
-		const ui::Theme& theme = getContext()->getTheme();
+		const sitka::Theme& theme = getContext()->getTheme();
 		setVisible(false);
 		const float gap = theme.get(tokens::spacing::space1);
-		panel = addChild<ui::Rectangle>({
+		panel = addChild<sitka::Rectangle>({
 			.id = "key_guide_panel",
 			.layout =
 				{
-					.display = ui::Display::Flex,
-					.flexDirection = ui::FlexDirection::Column,
+					.display = sitka::Display::Flex,
+					.flexDirection = sitka::FlexDirection::Column,
 					.gap = gap,
 					.padding = {gap, theme.get(tokens::spacing::space2)},
-					.alignItems = ui::AlignItems::Start,
+					.alignItems = sitka::AlignItems::Start,
 				},
 			.style = {
 				.backgroundColor = theme.get(tokens::color::bgPanel),
@@ -298,52 +298,52 @@ namespace world_sim {
 	}
 
 	void DrawingKeyGuide::build() {
-		ui::Component* box = panel.get();
-		ui::Component* collapsedChip = chip.get();
+		sitka::Component* box = panel.get();
+		sitka::Component* collapsedChip = chip.get();
 		if (box == nullptr || collapsedChip == nullptr || !shown || (!shown->tool && !shown->placing)) {
 			return;
 		}
 		box->setVisible(!shown->collapsed);
 		collapsedChip->setVisible(shown->collapsed);
-		const std::vector<ui::ComponentId> old = box->getChildren();
-		for (const ui::ComponentId id : old) {
+		const std::vector<sitka::ComponentId> old = box->getChildren();
+		for (const sitka::ComponentId id : old) {
 			box->removeChild(getContext()->find(id)->self());
 		}
 		if (shown->collapsed) {
 			return;
 		}
 
-		const ui::Theme&	  theme = getContext()->getTheme();
+		const sitka::Theme&	  theme = getContext()->getTheme();
 		const KeyGuideContent content = shown->tool ? keyGuideContent(*shown->tool, shown->settings) : placingKeyGuideContent();
 		const float			  gap = theme.get(tokens::spacing::space1);
-		const ui::Layout	  grid{
-				 .display = ui::Display::Grid,
+		const sitka::Layout	  grid{
+				 .display = sitka::Display::Grid,
 				 .gap = gap,
-				 .alignItems = ui::AlignItems::Center,
-				 .gridTemplateColumns = {ui::kAuto, ui::kAuto},
+				 .alignItems = sitka::AlignItems::Center,
+				 .gridTemplateColumns = {sitka::kAuto, sitka::kAuto},
 		 };
-		const ui::Layout keyRun{
-			.display = ui::Display::Flex, .gap = theme.get(tokens::spacing::space05), .alignItems = ui::AlignItems::Center
+		const sitka::Layout keyRun{
+			.display = sitka::Display::Flex, .gap = theme.get(tokens::spacing::space05), .alignItems = sitka::AlignItems::Center
 		};
 		// The grid's one gap is too tight between the widest key group and its action; rows keep it.
-		ui::Layout keyCell = keyRun;
+		sitka::Layout keyCell = keyRun;
 		keyCell.padding = {0.0F, theme.get(tokens::spacing::space2), 0.0F, 0.0F};
-		const ui::Style action = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text});
+		const sitka::Style action = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text});
 
-		ui::Ref<ui::Component> keys = box->addChild<ui::Component>({.id = "key_guide_keys", .layout = grid});
+		sitka::Ref<sitka::Component> keys = box->addChild<sitka::Component>({.id = "key_guide_keys", .layout = grid});
 		for (const KeyGuideKeyRow& row : content.keyRows) {
-			ui::Ref<ui::Component> cell = keys.addChild<ui::Component>({.id = "key_guide_key_row", .layout = keyCell});
+			sitka::Ref<sitka::Component> cell = keys.addChild<sitka::Component>({.id = "key_guide_key_row", .layout = keyCell});
 			addParts(*cell.get(), row.keys, theme);
-			keys.addChild<ui::Text>({.style = action, .text = row.action});
+			keys.addChild<sitka::Text>({.style = action, .text = row.action});
 		}
 		if (!content.legendRows.empty()) {
-			ui::Ref<ui::Component> legend = box->addChild<ui::Component>({.id = "key_guide_legend", .layout = grid});
+			sitka::Ref<sitka::Component> legend = box->addChild<sitka::Component>({.id = "key_guide_legend", .layout = grid});
 			for (const KeyGuideLegendRow& row : content.legendRows) {
 				legend.addChild<LegendGlyphView>({.id = "key_guide_glyph", .glyph = row.glyph});
-				legend.addChild<ui::Text>({.style = action, .text = row.text});
+				legend.addChild<sitka::Text>({.style = action, .text = row.text});
 			}
 		}
-		ui::Ref<ui::Component> foot = box->addChild<ui::Component>({.id = "key_guide_foot", .layout = keyRun});
+		sitka::Ref<sitka::Component> foot = box->addChild<sitka::Component>({.id = "key_guide_foot", .layout = keyRun});
 		addParts(*foot.get(), content.foot, theme);
 	}
 

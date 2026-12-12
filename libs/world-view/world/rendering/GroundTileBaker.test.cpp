@@ -16,8 +16,8 @@
 #include <assets/AssetRegistry.h>
 #include <assets/IAssetGenerator.h>
 #include <assets/VariantSeed.h>
-#include <backend/gl/GLBackend.h>
-#include <primitives/Primitives.h>
+#include <cedar/backend/gl/GLBackend.h>
+#include <cedar/primitives/Primitives.h>
 #include <threading/TaskPool.h>
 
 #include <GL/glew.h>
@@ -56,20 +56,20 @@ namespace {
 				return;
 			}
 			glfwMakeContextCurrent(window);
-			std::unique_ptr<Renderer::backend::gl::GLBackend> backend = Renderer::backend::gl::GLBackend::create();
+			std::unique_ptr<cedar::backend::gl::GLBackend> backend = cedar::backend::gl::GLBackend::create();
 			if (backend == nullptr) {
 				failure = "GLBackend::create failed";
 				glfwDestroyWindow(window);
 				window = nullptr;
 				return;
 			}
-			Renderer::Primitives::init(std::move(backend), base_shader::source());
+			cedar::Primitives::init(std::move(backend), base_shader::source());
 			ok = true;
 		}
 
 		~GlFixture() {
 			if (ok) {
-				Renderer::Primitives::shutdown();
+				cedar::Primitives::shutdown();
 			}
 			if (window != nullptr) {
 				glfwDestroyWindow(window);

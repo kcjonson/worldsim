@@ -6,7 +6,7 @@
 // id, so each loaded shape knows the screen density it appears at. Ground tiles (GroundSvg.h) and
 // parts drawings (PartsAsset.h) read their SVGs through it.
 
-#include <vector/SVGLoader.h>
+#include <cedar/vector/SVGLoader.h>
 
 #include <array>
 #include <cstddef>
@@ -33,7 +33,7 @@ namespace assets {
 
 	/// A loaded shape and the index of the element it was drawn from.
 	struct LodSvgShape {
-		renderer::LoadedSVGShape shape;
+		cedar::LoadedSVGShape shape;
 		std::size_t				 element = 0;
 	};
 

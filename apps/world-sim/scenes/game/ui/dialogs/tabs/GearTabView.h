@@ -5,8 +5,8 @@
 // the Tool Belt's two quick-draw slots, and the total carry load. Built once on mount; update() sets the
 // kept children.
 
-#include <ui/Component.h>
-#include <ui/components/ProgressBar.h>
+#include <sitka/Component.h>
+#include <sitka/components/ProgressBar.h>
 
 #include <array>
 #include <cstdint>
@@ -53,7 +53,7 @@ namespace world_sim {
 		float beltKg = 0.0F;
 	};
 
-	class GearTabView : public ui::Component {
+	class GearTabView : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -69,20 +69,20 @@ namespace world_sim {
 	  private:
 		static constexpr size_t kPackRowPool = 7; // stack rows shown before "+N more"
 
-		ui::Ref<GearSlotBox> bothHandsBox;
-		ui::Ref<GearSlotBox> leftHandBox;
-		ui::Ref<GearSlotBox> rightHandBox;
+		sitka::Ref<GearSlotBox> bothHandsBox;
+		sitka::Ref<GearSlotBox> leftHandBox;
+		sitka::Ref<GearSlotBox> rightHandBox;
 
-		ui::Ref<GearTextRow>							packHeader;
-		ui::Ref<ui::ProgressBar>						packMeter;
-		std::array<ui::Ref<GearStackRow>, kPackRowPool> packRows;
-		ui::Ref<GearTextRow>							packMoreRow;
-		ui::Ref<GearTextRow>							packEmptyRow;
+		sitka::Ref<GearTextRow>							packHeader;
+		sitka::Ref<sitka::ProgressBar>						packMeter;
+		std::array<sitka::Ref<GearStackRow>, kPackRowPool> packRows;
+		sitka::Ref<GearTextRow>							packMoreRow;
+		sitka::Ref<GearTextRow>							packEmptyRow;
 
-		ui::Ref<GearTextRow>				 beltHeader;
-		std::array<ui::Ref<GearBeltCell>, 2> beltCells;
+		sitka::Ref<GearTextRow>				 beltHeader;
+		std::array<sitka::Ref<GearBeltCell>, 2> beltCells;
 
-		ui::Ref<ui::ProgressBar> totalMeter;
+		sitka::Ref<sitka::ProgressBar> totalMeter;
 	};
 
 } // namespace world_sim

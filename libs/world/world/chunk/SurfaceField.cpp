@@ -218,7 +218,7 @@ namespace world {
 	const SurfaceFieldTunables& SurfaceFieldTunables::get() {
 		static const SurfaceFieldTunables tunables = [] {
 			static constexpr float kNoWarp	= 0.0F;
-			Foundation::Tunables&  registry = Foundation::Tunables::instance();
+			cedar::Tunables&  registry = cedar::Tunables::instance();
 			auto				   add		= [&registry](const std::string& name, float value) {
 				  return registry.add(name, std::span<const float>(&value, 1));
 			};

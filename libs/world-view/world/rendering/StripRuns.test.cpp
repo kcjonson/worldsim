@@ -34,7 +34,7 @@ namespace {
 		uint32_t							layout = 0;
 		uint32_t							strip = 0;
 		bool								itemsApart = false;
-		std::vector<Renderer::InstanceData> instances;
+		std::vector<cedar::InstanceData> instances;
 	};
 
 	struct Item {
@@ -117,14 +117,14 @@ namespace {
 
 		for (const Entry& entry : entries) {
 			if (entry.templateMesh >= 0) {
-				const Foundation::Vec2 position{entry.position.x, entry.position.y};
+				const cedar::Vec2 position{entry.position.x, entry.position.y};
 				const uint32_t		   runIndex = planner.place(
 					  static_cast<uint32_t>(entry.templateMesh),
-					  planner.cellsOf((position - Foundation::Vec2{0.5F, 1.0F}) * kPixelsPerMeter, (position + Foundation::Vec2{0.5F, 0.0F}) * kPixelsPerMeter),
+					  planner.cellsOf((position - cedar::Vec2{0.5F, 1.0F}) * kPixelsPerMeter, (position + cedar::Vec2{0.5F, 0.0F}) * kPixelsPerMeter),
 					  false
 				  );
 				open(runIndex, worldview::kNotAView, 0, static_cast<uint32_t>(entry.templateMesh));
-				runs[runIndex].instances.emplace_back(position, 0.0F, 1.0F, Foundation::Vec4{1.0F, 1.0F, 1.0F, 1.0F});
+				runs[runIndex].instances.emplace_back(position, 0.0F, 1.0F, cedar::Vec4{1.0F, 1.0F, 1.0F, 1.0F});
 				continue;
 			}
 			if (entry.item == nullptr) {
@@ -147,12 +147,12 @@ namespace {
 				worldview::ItemViewIndex::noteItem(*settled, entry.item->position);
 			}
 			const assets::ItemStrip& box = layout.layout.strips[entry.strip];
-			const Foundation::Vec2	 position{entry.item->position.x, entry.item->position.y};
-			const Foundation::Vec2	 pixelMin = (position + Foundation::Vec2{box.minX, box.minY}) * kPixelsPerMeter;
-			const Foundation::Vec2	 pixelMax = (position + Foundation::Vec2{box.maxX, box.maxY}) * kPixelsPerMeter;
+			const cedar::Vec2	 position{entry.item->position.x, entry.item->position.y};
+			const cedar::Vec2	 pixelMin = (position + cedar::Vec2{box.minX, box.minY}) * kPixelsPerMeter;
+			const cedar::Vec2	 pixelMax = (position + cedar::Vec2{box.maxX, box.maxY}) * kPixelsPerMeter;
 			const uint32_t			 runIndex = planner.place(settled->firstMesh + entry.strip, planner.cellsOf(pixelMin, pixelMax), false);
 			open(runIndex, layout.id, layout.id, entry.strip);
-			runs[runIndex].instances.emplace_back(position, 0.0F, 1.0F, Foundation::Vec4{1.0F, 1.0F, 1.0F, 1.0F});
+			runs[runIndex].instances.emplace_back(position, 0.0F, 1.0F, cedar::Vec4{1.0F, 1.0F, 1.0F, 1.0F});
 		}
 		close();
 		return draws;
@@ -311,10 +311,10 @@ TEST_F(ItemStripDrawTest, AStreamWithoutItemsDrawsTheRunsThePlannerAloneGives) {
 			expected.insert(expected.end(), closing.begin(), closing.end());
 			continue;
 		}
-		const Foundation::Vec2 position{entry.position.x, entry.position.y};
+		const cedar::Vec2 position{entry.position.x, entry.position.y};
 		(void)planner.place(
 			static_cast<uint32_t>(entry.templateMesh),
-			planner.cellsOf((position - Foundation::Vec2{0.5F, 1.0F}) * kPixelsPerMeter, (position + Foundation::Vec2{0.5F, 0.0F}) * kPixelsPerMeter), false
+			planner.cellsOf((position - cedar::Vec2{0.5F, 1.0F}) * kPixelsPerMeter, (position + cedar::Vec2{0.5F, 0.0F}) * kPixelsPerMeter), false
 		);
 	}
 	const std::span<const uint32_t> closing = planner.close();
@@ -337,7 +337,7 @@ TEST_F(ItemStripDrawTest, ATurnedItemsOutlineIsOneDrawUnlessSomethingMeetingItSo
 	const assets::ItemSilhouette* silhouette = assets::AssetRegistry::Get().itemSilhouette(bench, layout->turnQuanta);
 	ASSERT_NE(silhouette, nullptr);
 	const glm::vec2 at{40.0F, 40.0F};
-	const auto		pixels = [](glm::vec2 point) { return Foundation::Vec2{point.x * kPixelsPerMeter, point.y * kPixelsPerMeter}; };
+	const auto		pixels = [](glm::vec2 point) { return cedar::Vec2{point.x * kPixelsPerMeter, point.y * kPixelsPerMeter}; };
 
 	std::vector<float>				  anchors;
 	std::vector<worldview::ScreenBox> boxes;
@@ -345,7 +345,7 @@ TEST_F(ItemStripDrawTest, ATurnedItemsOutlineIsOneDrawUnlessSomethingMeetingItSo
 		worldview::ScreenBox box{.min = {1.0e9F, 1.0e9F}, .max = {-1.0e9F, -1.0e9F}};
 		for (const std::vector<glm::vec2>& line : silhouette->stripLines[strip]) {
 			for (const glm::vec2& point : line) {
-				const Foundation::Vec2 pixel = pixels(at + point);
+				const cedar::Vec2 pixel = pixels(at + point);
 				box.min = {std::min(box.min.x, pixel.x), std::min(box.min.y, pixel.y)};
 				box.max = {std::max(box.max.x, pixel.x), std::max(box.max.y, pixel.y)};
 			}

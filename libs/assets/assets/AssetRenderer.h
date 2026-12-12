@@ -4,9 +4,9 @@
 // render pipeline (tessellation + BatchRenderer), with no world or camera inputs.
 // This is the shared render path used by the headless CLI and the GUI previews.
 
-#include "graphics/Color.h"
-#include "graphics/Rect.h"
-#include "vector/Types.h"
+#include <cedar/graphics/Color.h>
+#include <cedar/graphics/Rect.h>
+#include <cedar/vector/Types.h>
 
 #include <cstdint>
 #include <optional>
@@ -16,10 +16,10 @@
 namespace assets {
 
 	struct PreparedAsset {
-		std::vector<renderer::TessellatedMesh> meshes;								 // vertices in target-rect pixel space, drawn in order
-		Foundation::Rect					   sourceBounds{0.0F, 0.0F, 0.0F, 0.0F}; // framed region in asset-local space, before fit
-		Foundation::Rect					   targetRect{0.0F, 0.0F, 0.0F, 0.0F};	 // rect the mesh was fit into (pixel space)
-		std::optional<Foundation::Rect>		   clip;			 // a ground tile's square in pixel space; draw clipped to it
+		std::vector<cedar::TessellatedMesh> meshes;								 // vertices in target-rect pixel space, drawn in order
+		cedar::Rect					   sourceBounds{0.0F, 0.0F, 0.0F, 0.0F}; // framed region in asset-local space, before fit
+		cedar::Rect					   targetRect{0.0F, 0.0F, 0.0F, 0.0F};	 // rect the mesh was fit into (pixel space)
+		std::optional<cedar::Rect>		   clip;			 // a ground tile's square in pixel space; draw clipped to it
 		bool								   hasOutput = true; // false if the asset produced no geometry
 	};
 
@@ -28,18 +28,18 @@ namespace assets {
 	// ground tile frames its [0, period] square rather than its mesh bounds, and is built at
 	// the density that square lands at (`pixelScale` device pixels a target unit), so a path
 	// tagged finer than that (setLod) is neither tessellated nor drawn.
-	PreparedAsset prepareAsset(const std::string& defName, const Foundation::Rect& target, uint32_t seed, float pixelScale = 1.0F);
+	PreparedAsset prepareAsset(const std::string& defName, const cedar::Rect& target, uint32_t seed, float pixelScale = 1.0F);
 
 	// Prepare `count` procedural forms from seeds baseSeed .. baseSeed + count - 1.
-	std::vector<PreparedAsset> prepareSamples(const std::string& defName, const Foundation::Rect& target, int count, uint32_t baseSeed);
+	std::vector<PreparedAsset> prepareSamples(const std::string& defName, const cedar::Rect& target, int count, uint32_t baseSeed);
 
 	// Offscreen render of an asset to RGBA8 pixels (top-left origin, straight alpha)
 	// through the game's pipeline. Requires a current GL context with
-	// Renderer::Primitives initialized. Returns an empty vector on failure.
-	std::vector<uint8_t> renderToPixels(const std::string& defName, int width, int height, Foundation::Color background, uint32_t seed);
+	// cedar::Primitives initialized. Returns an empty vector on failure.
+	std::vector<uint8_t> renderToPixels(const std::string& defName, int width, int height, cedar::Color background, uint32_t seed);
 
 	// Render an asset to a PNG file. Returns false on failure.
-	bool renderToPng(const std::string& defName, const std::string& outPath, int width, int height, Foundation::Color background, uint32_t seed);
+	bool renderToPng(const std::string& defName, const std::string& outPath, int width, int height, cedar::Color background, uint32_t seed);
 
 	// RGBA8 pixels, top-left origin, straight alpha.
 	struct RenderedImage {
@@ -53,10 +53,10 @@ namespace assets {
 	// mesh's origin (a tree's trunk foot) sits at the same place in its cell. A row shorter than the
 	// longest leaves its last cells empty. `silhouette` fills every triangle the selection silhouette
 	// keeps (at least one vertex at kSilhouetteMinAlpha) in one flat dark grey and leaves
-	// out the rest. Requires a current GL context with Renderer::Primitives initialized. Empty pixels
+	// out the rest. Requires a current GL context with cedar::Primitives initialized. Empty pixels
 	// when a mesh is null or empty, or the sheet is over 16384 pixels a side.
 	RenderedImage renderMeshSheet(
-		const std::vector<std::vector<const renderer::TessellatedMesh*>>& rows, float pixelsPerMeter, Foundation::Color background, bool silhouette
+		const std::vector<std::vector<const cedar::TessellatedMesh*>>& rows, float pixelsPerMeter, cedar::Color background, bool silhouette
 	);
 
 } // namespace assets

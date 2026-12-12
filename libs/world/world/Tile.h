@@ -7,7 +7,7 @@
 #include "world/Biome.h"
 #include "world/BiomeWeights.h"
 
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 
 namespace world {
 
@@ -19,7 +19,7 @@ struct Tile {
 	int32_t gridY = 0;
 
 	/// World position of tile's bottom-left corner (in pixels/world units)
-	Foundation::Vec2 worldPos{0.0F, 0.0F};
+	cedar::Vec2 worldPos{0.0F, 0.0F};
 
 	/// Tile dimensions in world units
 	float width = 64.0F;
@@ -46,10 +46,10 @@ struct Tile {
 	// ─────────────────────────────────────────────────────────────────────────
 
 	/// Get the center position of this tile in world coordinates
-	[[nodiscard]] Foundation::Vec2 center() const { return {worldPos.x + width / 2.0F, worldPos.y + height / 2.0F}; }
+	[[nodiscard]] cedar::Vec2 center() const { return {worldPos.x + width / 2.0F, worldPos.y + height / 2.0F}; }
 
 	/// Check if a world position is within this tile
-	[[nodiscard]] bool contains(const Foundation::Vec2& pos) const {
+	[[nodiscard]] bool contains(const cedar::Vec2& pos) const {
 		return pos.x >= worldPos.x && pos.x < worldPos.x + width && pos.y >= worldPos.y && pos.y < worldPos.y + height;
 	}
 };

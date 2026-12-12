@@ -105,10 +105,11 @@ target_compile_features(sim PUBLIC cxx_std_20)
 
 # The simulation: the ECS and its systems, navigation, vision, construction, the conditions
 # behaviors and thoughts are written in, and the queries that pick their targets. It links
-# neither renderer nor ui itself; assets still brings salal::renderer (its vector module).
+# neither renderer nor ui itself; assets still brings cedar::renderer (its vector module).
 target_link_libraries(sim
     PUBLIC
         salal::foundation
+        cedar::core
         geometry
         world
         assets

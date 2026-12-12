@@ -4,8 +4,8 @@
 // two-column grid of what the colonist remembers by category, each a name and a count badge over a few
 // of its entities and their positions.
 
-#include <ui/Component.h>
-#include <ui/shapes/Text.h>
+#include <sitka/Component.h>
+#include <sitka/shapes/Text.h>
 
 #include <string>
 #include <vector>
@@ -30,7 +30,7 @@ namespace world_sim {
 		float						sightRadius = 30.0F;
 	};
 
-	class MemoryTabView : public ui::Component {
+	class MemoryTabView : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -44,10 +44,10 @@ namespace world_sim {
 		void onMount() override;
 
 	  private:
-		ui::Ref<ui::Text>	   knownValue;
-		ui::Ref<ui::Text>	   sightValue;
-		ui::Ref<ui::Component> leftColumn;
-		ui::Ref<ui::Component> rightColumn;
+		sitka::Ref<sitka::Text>	   knownValue;
+		sitka::Ref<sitka::Text>	   sightValue;
+		sitka::Ref<sitka::Component> leftColumn;
+		sitka::Ref<sitka::Component> rightColumn;
 	};
 
 } // namespace world_sim

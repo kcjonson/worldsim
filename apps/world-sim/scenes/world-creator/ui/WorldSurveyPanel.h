@@ -10,8 +10,8 @@
 
 #include <worldgen/data/GeneratedWorld.h>
 
-#include <ui/Component.h>
-#include <ui/theme/Theme.h>
+#include <sitka/Component.h>
+#include <sitka/theme/Theme.h>
 
 #include <memory>
 #include <string>
@@ -22,7 +22,7 @@ namespace world_sim {
 class WorldSurveyPanel {
   public:
 	// `host` is a flex column; the panel is its only child.
-	void mount(ui::Ref<ui::Component> host, const ui::Theme& theme);
+	void mount(sitka::Ref<sitka::Component> host, const sitka::Theme& theme);
 
 	// nullptr returns the panel to its empty (pending) state.
 	void setWorld(std::shared_ptr<const worldgen::GeneratedWorld> world);
@@ -45,9 +45,9 @@ class WorldSurveyPanel {
 
 	void rebuild();
 
-	ui::Ref<ui::Component> host;
-	ui::Ref<ui::Component> panel;
-	const ui::Theme*	   theme = nullptr;
+	sitka::Ref<sitka::Component> host;
+	sitka::Ref<sitka::Component> panel;
+	const sitka::Theme*	   theme = nullptr;
 
 	std::shared_ptr<const worldgen::GeneratedWorld> world;
 

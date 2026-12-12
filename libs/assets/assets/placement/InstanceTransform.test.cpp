@@ -89,7 +89,7 @@ TEST(InstanceTransform, BakedStaticsEmitIt) {
 	entity.position	  = {10.0F, 12.0F};
 	entity.rotation	  = 0.7F;
 	entity.scale	  = 1.3F;
-	const renderer::TessellatedMesh* mesh = registry.getTemplate(entity.templateId);
+	const cedar::TessellatedMesh* mesh = registry.getTemplate(entity.templateId);
 	ASSERT_NE(mesh, nullptr);
 	ASSERT_FALSE(mesh->vertices.empty());
 

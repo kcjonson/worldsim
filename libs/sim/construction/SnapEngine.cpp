@@ -25,7 +25,7 @@ namespace construction {
 
 	namespace {
 
-		float distanceMeters(::Foundation::Vec2 a, ::Foundation::Vec2 b) {
+		float distanceMeters(::cedar::Vec2 a, ::cedar::Vec2 b) {
 			const float dx = a.x - b.x;
 			const float dy = a.y - b.y;
 			return std::sqrt(dx * dx + dy * dy);
@@ -35,7 +35,7 @@ namespace construction {
 		// strictly in (0,1) means the foot of the perpendicular lands on the
 		// segment's interior; <=0 or >=1 means it clamps to an endpoint. Returns
 		// 0 for a degenerate (zero-length) segment.
-		float projectionParam(::Foundation::Vec2 p, ::Foundation::Vec2 a, ::Foundation::Vec2 b) {
+		float projectionParam(::cedar::Vec2 p, ::cedar::Vec2 a, ::cedar::Vec2 b) {
 			const float abx = b.x - a.x;
 			const float aby = b.y - a.y;
 			const float lenSq = abx * abx + aby * aby;
@@ -56,7 +56,7 @@ namespace construction {
 		// A foundation outline closes once it has this many points.
 		constexpr std::size_t kMinClosingShapePoints = 3;
 
-		::Foundation::Vec2 toVec2(Vec2d point) {
+		::cedar::Vec2 toVec2(Vec2d point) {
 			return {static_cast<float>(point.x), static_cast<float>(point.y)};
 		}
 
@@ -473,7 +473,7 @@ namespace construction {
 			EdgeBands		  bands;
 		};
 
-		std::optional<BandedFoundation> bandedFoundation(const ConstructionWorld& world, ::Foundation::Vec2 point, const BandLimits& limits) {
+		std::optional<BandedFoundation> bandedFoundation(const ConstructionWorld& world, ::cedar::Vec2 point, const BandLimits& limits) {
 			if (limits.halfThicknessMm <= 0) {
 				return std::nullopt;
 			}
@@ -623,12 +623,12 @@ namespace construction {
 	}
 
 	std::optional<FoundationCornerHit>
-	nearestFoundationCorner(const ConstructionWorld& world, ::Foundation::Vec2 cursor, float radiusMeters) {
+	nearestFoundationCorner(const ConstructionWorld& world, ::cedar::Vec2 cursor, float radiusMeters) {
 		std::optional<FoundationCornerHit> nearest;
 		float							   best = radiusMeters;
 		for (const Foundation& f : world.foundations()) {
 			for (std::size_t i = 0; i < f.ring.size(); ++i) {
-				const ::Foundation::Vec2 corner = geometry::dequantize(f.ring[i]);
+				const ::cedar::Vec2 corner = geometry::dequantize(f.ring[i]);
 				const float				 d = distanceMeters(cursor, corner);
 				if (d <= best) {
 					best = d;
@@ -639,15 +639,15 @@ namespace construction {
 		return nearest;
 	}
 
-	std::optional<FoundationEdgeHit> nearestFoundationEdge(const ConstructionWorld& world, ::Foundation::Vec2 cursor, float radiusMeters) {
+	std::optional<FoundationEdgeHit> nearestFoundationEdge(const ConstructionWorld& world, ::cedar::Vec2 cursor, float radiusMeters) {
 		std::optional<FoundationEdgeHit> nearest;
 		float							 best = radiusMeters;
 		for (const Foundation& f : world.foundations()) {
 			const std::size_t n = f.ring.size();
 			for (std::size_t i = 0; i < n; ++i) {
-				const ::Foundation::Vec2 a = geometry::dequantize(f.ring[i]);
-				const ::Foundation::Vec2 b = geometry::dequantize(f.ring[(i + 1) % n]);
-				const ::Foundation::Vec2 foot = closestOnSegment(cursor, a, b);
+				const ::cedar::Vec2 a = geometry::dequantize(f.ring[i]);
+				const ::cedar::Vec2 b = geometry::dequantize(f.ring[(i + 1) % n]);
+				const ::cedar::Vec2 foot = closestOnSegment(cursor, a, b);
 				const float				 d = distanceMeters(cursor, foot);
 				if (d <= best) {
 					best = d;
@@ -658,12 +658,12 @@ namespace construction {
 		return nearest;
 	}
 
-	bool SnapEngine::snapToWallVertex(::Foundation::Vec2 cursor, ::Foundation::Vec2& out, VertexId& outVertex) const {
+	bool SnapEngine::snapToWallVertex(::cedar::Vec2 cursor, ::cedar::Vec2& out, VertexId& outVertex) const {
 		const float radius = snapping_->vertexSnapRadiusMeters;
 		float		best = radius;
 		bool		found = false;
 		for (const Vertex& v : world_->vertices()) {
-			const ::Foundation::Vec2 vm = geometry::dequantize(v.pos);
+			const ::cedar::Vec2 vm = geometry::dequantize(v.pos);
 			const float				 d = distanceMeters(cursor, vm);
 			// Strict-< on a tie keeps the lowest-id vertex (vertices() is in
 			// ascending-id insertion order), so ties resolve deterministically.
@@ -677,7 +677,7 @@ namespace construction {
 		return found;
 	}
 
-	bool SnapEngine::snapToWallSegment(::Foundation::Vec2 cursor, ::Foundation::Vec2& out, SegmentId& outSegment) const {
+	bool SnapEngine::snapToWallSegment(::cedar::Vec2 cursor, ::cedar::Vec2& out, SegmentId& outSegment) const {
 		const float radius = snapping_->edgeSnapRadiusMeters;
 		float		best = radius;
 		bool		found = false;
@@ -687,8 +687,8 @@ namespace construction {
 			if (v0 == nullptr || v1 == nullptr) {
 				continue;
 			}
-			const ::Foundation::Vec2 a = geometry::dequantize(v0->pos);
-			const ::Foundation::Vec2 b = geometry::dequantize(v1->pos);
+			const ::cedar::Vec2 a = geometry::dequantize(v0->pos);
+			const ::cedar::Vec2 b = geometry::dequantize(v1->pos);
 			// Endpoints are explicitly NOT segment hits: a projection that clamps to
 			// either end is an endpoint join (the wall-vertex tier owns it), not a
 			// T-junction. Only a foot of perpendicular landing strictly inside the
@@ -700,7 +700,7 @@ namespace construction {
 			if (t <= 0.0F || t >= 1.0F) {
 				continue;
 			}
-			const ::Foundation::Vec2 c = closestOnSegment(cursor, a, b);
+			const ::cedar::Vec2 c = closestOnSegment(cursor, a, b);
 			const float				 d = distanceMeters(cursor, c);
 			// Strict-< keeps the lowest-id segment on a tie; segments() is in
 			// ascending-id order. (segmentAt's stored tie-break is highest-id, but
@@ -718,7 +718,7 @@ namespace construction {
 	}
 
 	std::optional<SnapResult>
-	SnapEngine::snapAngle(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 cursor, const LengthStep& lengths) const {
+	SnapEngine::snapAngle(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const LengthStep& lengths) const {
 		const Vec2d	 previous = toVec2d(points.back());
 		const Vec2d	 offset = toVec2d(cursor) - previous;
 		const double span = geometry::length(offset);
@@ -758,8 +758,8 @@ namespace construction {
 	}
 
 	GuideContext SnapEngine::guideContext(
-		const std::vector<::Foundation::Vec2>& points,
-		::Foundation::Vec2					   cursor,
+		const std::vector<::cedar::Vec2>& points,
+		::cedar::Vec2					   cursor,
 		const SnapInput&					   input,
 		bool								   wallTool
 	) const {
@@ -834,8 +834,8 @@ namespace construction {
 	}
 
 	SnapResult SnapEngine::snapToHelpers(
-		const std::vector<::Foundation::Vec2>& points,
-		::Foundation::Vec2					   cursor,
+		const std::vector<::cedar::Vec2>& points,
+		::cedar::Vec2					   cursor,
 		const SnapInput&					   input,
 		const GuideContext&					   context,
 		const GuideStudy&					   study,
@@ -868,8 +868,8 @@ namespace construction {
 	}
 
 	bool SnapEngine::snapToOrigin(
-		const std::vector<::Foundation::Vec2>& points,
-		::Foundation::Vec2					   cursor,
+		const std::vector<::cedar::Vec2>& points,
+		::cedar::Vec2					   cursor,
 		std::size_t							   minPoints,
 		float								   radiusMeters
 	) const {
@@ -880,7 +880,7 @@ namespace construction {
 		return distanceMeters(cursor, points.front()) <= radius;
 	}
 
-	SnapResult SnapEngine::snap(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 cursor, const SnapInput& input) const {
+	SnapResult SnapEngine::snap(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const SnapInput& input) const {
 		const GuideContext context = guideContext(points, cursor, input, /*wallTool=*/false);
 		const LengthStep   lengths = snap_lengths::prepareLengthStep(context, input.freeform, scratch().lengths);
 		SnapResult		   result = foundationRules(points, cursor, input, context, lengths);
@@ -889,8 +889,8 @@ namespace construction {
 	}
 
 	SnapResult SnapEngine::foundationRules(
-		const std::vector<::Foundation::Vec2>& points,
-		::Foundation::Vec2					   cursor,
+		const std::vector<::cedar::Vec2>& points,
+		::cedar::Vec2					   cursor,
 		const SnapInput&					   input,
 		const GuideContext&					   context,
 		const LengthStep&					   lengths
@@ -930,7 +930,7 @@ namespace construction {
 		return snapToHelpers(points, cursor, input, context, study, lengths, kMinClosingShapePoints);
 	}
 
-	OpeningSnap SnapEngine::snapOpening(::Foundation::Vec2 cursor, float openingWidthMeters) const {
+	OpeningSnap SnapEngine::snapOpening(::cedar::Vec2 cursor, float openingWidthMeters) const {
 		const float radius = snapping_->edgeSnapRadiusMeters;
 		// End margin is a construction CONSTRAINT, not a snapping one; read it from the
 		// registry (the production source of truth) the same way the validator resolves
@@ -946,9 +946,9 @@ namespace construction {
 			if (v0 == nullptr || v1 == nullptr) {
 				continue;
 			}
-			const ::Foundation::Vec2 a = geometry::dequantize(v0->pos);
-			const ::Foundation::Vec2 b = geometry::dequantize(v1->pos);
-			const ::Foundation::Vec2 c = closestOnSegment(cursor, a, b);
+			const ::cedar::Vec2 a = geometry::dequantize(v0->pos);
+			const ::cedar::Vec2 b = geometry::dequantize(v1->pos);
+			const ::cedar::Vec2 c = closestOnSegment(cursor, a, b);
 			const float				 d = distanceMeters(cursor, c);
 			// Strict-< keeps the lowest-id segment on a tie; segments() is in
 			// ascending-id insertion order (deterministic).
@@ -973,7 +973,7 @@ namespace construction {
 	}
 
 	SnapResult
-	SnapEngine::snapWall(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 cursor, const SnapInput& input) const {
+	SnapEngine::snapWall(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const SnapInput& input) const {
 		const GuideContext context = guideContext(points, cursor, input, /*wallTool=*/true);
 		const LengthStep   lengths = snap_lengths::prepareLengthStep(context, input.freeform, scratch().lengths);
 		SnapResult		   result = wallRules(points, cursor, input, context, lengths);
@@ -982,8 +982,8 @@ namespace construction {
 	}
 
 	SnapResult SnapEngine::wallRules(
-		const std::vector<::Foundation::Vec2>& points,
-		::Foundation::Vec2					   cursor,
+		const std::vector<::cedar::Vec2>& points,
+		::cedar::Vec2					   cursor,
 		const SnapInput&					   input,
 		const GuideContext&					   context,
 		const LengthStep&					   lengths
@@ -995,7 +995,7 @@ namespace construction {
 			return {points.front(), SnapKind::Origin};
 		}
 
-		::Foundation::Vec2 wv{};
+		::cedar::Vec2 wv{};
 		VertexId		   wvId = kInvalidVertex;
 		if (snapToWallVertex(cursor, wv, wvId)) {
 			SnapResult r;
@@ -1016,7 +1016,7 @@ namespace construction {
 			.halfThicknessMm = insetMm,
 		};
 		if (const auto corner = nearestFoundationCorner(*world_, cursor, snapping_->vertexSnapRadiusMeters)) {
-			const ::Foundation::Vec2 point = insetMm > 0
+			const ::cedar::Vec2 point = insetMm > 0
 				? geometry::dequantize(outerFaceFlushCorner(world_->get(corner->foundation)->ring, corner->vertexIndex, insetMm))
 				: corner->point;
 			SnapResult hit{point, SnapKind::Vertex};
@@ -1031,7 +1031,7 @@ namespace construction {
 			snap_guides::studyGuides(context, study);
 		}
 
-		::Foundation::Vec2 ws{};
+		::cedar::Vec2 ws{};
 		SegmentId		   wsId = kInvalidSegment;
 		if (snapToWallSegment(cursor, ws, wsId)) {
 			SnapResult r;

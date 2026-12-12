@@ -15,7 +15,7 @@ namespace world_sim {
 
 	struct FoundationModifyCommand {
 		construction::FoundationId	  target = construction::kInvalidFoundation;
-		std::vector<Foundation::Vec2> chain;
+		std::vector<cedar::Vec2> chain;
 		bool						  subtract = false;
 	};
 

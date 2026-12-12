@@ -5,8 +5,8 @@
 
 namespace world_sim {
 
-	std::vector<Foundation::Vec2> parsePointList(const std::string& spec) {
-		std::vector<Foundation::Vec2> pts;
+	std::vector<cedar::Vec2> parsePointList(const std::string& spec) {
+		std::vector<cedar::Vec2> pts;
 		std::stringstream			  ss(spec);
 		std::string					  pair;
 		while (std::getline(ss, pair, ';')) {
@@ -30,8 +30,8 @@ namespace world_sim {
 		return pts;
 	}
 
-	std::optional<Foundation::Vec2> parseOnePoint(const std::string& spec) {
-		const std::vector<Foundation::Vec2> points = parsePointList(spec);
+	std::optional<cedar::Vec2> parseOnePoint(const std::string& spec) {
+		const std::vector<cedar::Vec2> points = parsePointList(spec);
 		if (points.size() != 1 || spec.find(';') != std::string::npos) {
 			return std::nullopt;
 		}

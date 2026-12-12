@@ -119,7 +119,7 @@ TEST(GroundSvgTest, UserUnitsAreMetersWhateverThePreviewSize) {
 	ASSERT_EQ(out.paths.size(), 1U);
 	float minX = 99.0F;
 	float maxX = -99.0F;
-	for (const Foundation::Vec2& v : out.paths[0].vertices) {
+	for (const cedar::Vec2& v : out.paths[0].vertices) {
 		minX = std::min(minX, v.x);
 		maxX = std::max(maxX, v.x);
 		EXPECT_GE(v.y, 1.0F - 1e-5F);
@@ -183,11 +183,11 @@ TEST(GroundSvgTest, AMipKeepsTheShapesAtOrBelowItsDensityInDocumentOrder) {
 				expected.insert(expected.end(), path.vertexCount, paths.colors[path.firstVertex].r);
 			}
 		}
-		std::vector<renderer::TessellatedMesh> meshes;
+		std::vector<cedar::TessellatedMesh> meshes;
 		ASSERT_TRUE(paths.meshesAt(density, meshes)) << density;
 		std::vector<float> drawn;
-		for (const renderer::TessellatedMesh& mesh : meshes) {
-			for (const Foundation::Color& c : mesh.colors) {
+		for (const cedar::TessellatedMesh& mesh : meshes) {
+			for (const cedar::Color& c : mesh.colors) {
 				drawn.push_back(c.r);
 			}
 		}

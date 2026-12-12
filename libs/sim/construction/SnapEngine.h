@@ -58,7 +58,7 @@
 #include <assets/ConstructionRegistry.h>
 
 #include <core/Vec2i64.h>
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 
 #include <array>
 #include <cstddef>
@@ -106,12 +106,12 @@ namespace construction {
 
 	/// One guide the preview draws, from its node to the snapped point.
 	struct SnapGuide {
-		::Foundation::Vec2 from{0.0F, 0.0F}; // the guide's node; a right-angle marker sits here
-		::Foundation::Vec2 to{0.0F, 0.0F};	 // the snapped point
+		::cedar::Vec2 from{0.0F, 0.0F}; // the guide's node; a right-angle marker sits here
+		::cedar::Vec2 to{0.0F, 0.0F};	 // the snapped point
 		GuideSource		   source = GuideSource::DrawnShape;
 		GuideRelation	   relation = GuideRelation::Parallel;
 		bool			   rightAngle = false;
-		::Foundation::Vec2 rightAngleEdgeDirection{0.0F, 0.0F}; // unit, from `from` along the perpendicular edge
+		::cedar::Vec2 rightAngleEdgeDirection{0.0F, 0.0F}; // unit, from `from` along the perpendicular edge
 		// Measured from the guide's own node; it is the segment's length only when throughPreviousPoint.
 		// It is |to - from|, except after an angle step with a length snap, where it is the snapped length itself
 		// (the snapped point is stored as a float, so far from the origin the measured distance can differ
@@ -135,8 +135,8 @@ namespace construction {
 	/// An edge whose length a common length came from: an earlier edge of the shape, a
 	/// foundation ring edge (in the wall tool between inset corners), or a wall segment.
 	struct LengthEdge {
-		::Foundation::Vec2 start{0.0F, 0.0F};
-		::Foundation::Vec2 end{0.0F, 0.0F};
+		::cedar::Vec2 start{0.0F, 0.0F};
+		::cedar::Vec2 end{0.0F, 0.0F};
 	};
 
 	// The result's bounds, so a snap never allocates. Every kept length is reported: the
@@ -148,7 +148,7 @@ namespace construction {
 	inline constexpr std::size_t kMaxMatchedLengthEdges = 32;
 
 	struct SnapResult {
-		::Foundation::Vec2 point{0.0F, 0.0F};
+		::cedar::Vec2 point{0.0F, 0.0F};
 		SnapKind		   kind = SnapKind::None;
 
 		// The guides behind the snap: one for a GuideLine, an Angle snap, or an Edge or
@@ -173,15 +173,15 @@ namespace construction {
 		// What the preview marks beside the snapped point, read by no rule: for an Edge or WallSegment
 		// hit squared by a guide, the plain foot it moved from; for the wall tool's foundation-corner hit,
 		// the raw corner the inset point sits in from.
-		std::optional<::Foundation::Vec2> footPoint;
-		std::optional<::Foundation::Vec2> rawCorner;
+		std::optional<::cedar::Vec2> footPoint;
+		std::optional<::cedar::Vec2> rawCorner;
 
 		// The length step's report. Nothing on screen reads these fields yet (the look slice does).
 		// lengthMeters is the length it set, measured from lengthFrom:
 		// the previous point, or for RoundedAlongGuide the guide's node (guides[0].from).
 		LengthSnapKind	   lengthSnap = LengthSnapKind::None;
 		float			   lengthMeters = 0.0F;
-		::Foundation::Vec2 lengthFrom{0.0F, 0.0F};
+		::cedar::Vec2 lengthFrom{0.0F, 0.0F};
 		// With CommonLength, the matched group's edges, highest priority first, for the ticks.
 		std::array<LengthEdge, kMaxMatchedLengthEdges> matchedEdges{};
 		std::size_t									   matchedEdgeCount = 0;
@@ -204,7 +204,7 @@ namespace construction {
 	struct OpeningSnap {
 		SegmentId		   segment = kInvalidSegment;
 		float			   t = 0.0F;
-		::Foundation::Vec2 point{0.0F, 0.0F};
+		::cedar::Vec2 point{0.0F, 0.0F};
 		bool			   valid = false;
 	};
 
@@ -228,7 +228,7 @@ namespace construction {
 	/// An existing foundation corner near the cursor: the raw ring vertex, which
 	/// foundation and which vertex of its ring, and how far it is from the cursor.
 	struct FoundationCornerHit {
-		::Foundation::Vec2 point{0.0F, 0.0F};
+		::cedar::Vec2 point{0.0F, 0.0F};
 		FoundationId	   foundation = kInvalidFoundation;
 		std::size_t		   vertexIndex = 0;
 		float			   distanceMeters = 0.0F;
@@ -237,7 +237,7 @@ namespace construction {
 	/// An existing foundation edge near the cursor: the foot of the cursor on edge
 	/// `edgeIndex` (ring[edgeIndex] to the next vertex), clamped to the edge.
 	struct FoundationEdgeHit {
-		::Foundation::Vec2 point{0.0F, 0.0F};
+		::cedar::Vec2 point{0.0F, 0.0F};
 		FoundationId	   foundation = kInvalidFoundation;
 		std::size_t		   edgeIndex = 0;
 		float			   distanceMeters = 0.0F;
@@ -247,13 +247,13 @@ namespace construction {
 	/// included. Ties go to the later foundation in foundations() order, then the
 	/// later vertex. The snap engine's corner rule uses this.
 	[[nodiscard]] std::optional<FoundationCornerHit>
-	nearestFoundationCorner(const ConstructionWorld& world, ::Foundation::Vec2 cursor, float radiusMeters);
+	nearestFoundationCorner(const ConstructionWorld& world, ::cedar::Vec2 cursor, float radiusMeters);
 
 	/// The nearest point on any foundation ring edge within `radiusMeters` of `cursor`,
 	/// with the same tie rule as nearestFoundationCorner. The snap engine's edge rule
 	/// uses this.
 	[[nodiscard]] std::optional<FoundationEdgeHit>
-	nearestFoundationEdge(const ConstructionWorld& world, ::Foundation::Vec2 cursor, float radiusMeters);
+	nearestFoundationEdge(const ConstructionWorld& world, ::cedar::Vec2 cursor, float radiusMeters);
 
 	/// Everything a snap reads besides the placed points and the cursor.
 	struct SnapInput {
@@ -287,7 +287,7 @@ namespace construction {
 		// Priority: origin-close (3+ points, regardless of freeform) > foundation
 		// vertex > foundation edge (squared) > guides > angle step > raw.
 		[[nodiscard]] SnapResult
-		snap(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 cursor, const SnapInput& input) const;
+		snap(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const SnapInput& input) const;
 
 		// Wall-chain snap. `points` is the in-progress polyline (world meters).
 		// Priority: origin-close > wall endpoint > foundation vertex >
@@ -318,7 +318,7 @@ namespace construction {
 		// endpoints, points on walls, the close onto the first point, and a raw pointer
 		// nothing snapped.
 		[[nodiscard]] SnapResult
-		snapWall(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 cursor, const SnapInput& input) const;
+		snapWall(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const SnapInput& input) const;
 
 		// Opening snap (Epic F). Find the nearest wall segment, blueprint or built, whose centerline
 		// passes within edgeSnapRadius of `cursor`, project the cursor onto it, and
@@ -329,27 +329,27 @@ namespace construction {
 		// resolved) or too short to fit the opening is skipped, and a farther wall may
 		// win. Returns valid=false if no wall in range is left.
 		// Reads segments() in stable order; ties keep the lowest-id segment.
-		[[nodiscard]] OpeningSnap snapOpening(::Foundation::Vec2 cursor, float openingWidthMeters) const;
+		[[nodiscard]] OpeningSnap snapOpening(::cedar::Vec2 cursor, float openingWidthMeters) const;
 
 	  private:
 		// Whether `cursor` is within the origin-close radius of the first point, once
 		// `points` holds at least `minPoints`. A negative `radiusMeters` uses the config.
 		[[nodiscard]] bool snapToOrigin(
-			const std::vector<::Foundation::Vec2>& points,
-			::Foundation::Vec2					   cursor,
+			const std::vector<::cedar::Vec2>& points,
+			::cedar::Vec2					   cursor,
 			std::size_t							   minPoints,
 			float								   radiusMeters
 		) const;
 
 		// Nearest existing WALL vertex within vertexSnapRadius. On a hit, `out` is the
 		// snapped point and `outVertex` the vertex id (so the chain joins it exactly).
-		[[nodiscard]] bool snapToWallVertex(::Foundation::Vec2 cursor, ::Foundation::Vec2& out, VertexId& outVertex) const;
+		[[nodiscard]] bool snapToWallVertex(::cedar::Vec2 cursor, ::cedar::Vec2& out, VertexId& outVertex) const;
 
 		// Nearest point on any existing wall segment's interior within edgeSnapRadius.
 		// On a hit, `out` is the projected point and `outSegment` the segment id (so
 		// the tool knows the commit will split it into a T-junction). Endpoints are
 		// excluded: those are wall-vertex hits, which win on priority anyway.
-		[[nodiscard]] bool snapToWallSegment(::Foundation::Vec2 cursor, ::Foundation::Vec2& out, SegmentId& outSegment) const;
+		[[nodiscard]] bool snapToWallSegment(::cedar::Vec2 cursor, ::cedar::Vec2& out, SegmentId& outSegment) const;
 
 		// Angle-snap the segment (prev -> cursor) onto the nearest multiple of the
 		// configured increment, measured relative to the previous segment when one
@@ -357,8 +357,8 @@ namespace construction {
 		// kept, then the length step runs along it. None when the cursor is on the
 		// previous point or the increment is not positive.
 		[[nodiscard]] std::optional<SnapResult> snapAngle(
-			const std::vector<::Foundation::Vec2>& points,
-			::Foundation::Vec2					   cursor,
+			const std::vector<::cedar::Vec2>& points,
+			::cedar::Vec2					   cursor,
 			const snap_lengths::LengthStep&		   lengths
 		) const;
 
@@ -377,8 +377,8 @@ namespace construction {
 		// The rules shared by snap() and snapWall() after the geometry hits: the guides,
 		// then the angle step, then the raw cursor, each as the aids and freeform allow.
 		[[nodiscard]] SnapResult snapToHelpers(
-			const std::vector<::Foundation::Vec2>& points,
-			::Foundation::Vec2					   cursor,
+			const std::vector<::cedar::Vec2>& points,
+			::cedar::Vec2					   cursor,
 			const SnapInput&					   input,
 			const snap_guides::GuideContext&	   context,
 			const snap_guides::GuideStudy&		   study,
@@ -389,15 +389,15 @@ namespace construction {
 		// snap()'s and snapWall()'s rules, first that applies wins; the callers add the
 		// kept common lengths.
 		[[nodiscard]] SnapResult foundationRules(
-			const std::vector<::Foundation::Vec2>& points,
-			::Foundation::Vec2					   cursor,
+			const std::vector<::cedar::Vec2>& points,
+			::cedar::Vec2					   cursor,
 			const SnapInput&					   input,
 			const snap_guides::GuideContext&	   context,
 			const snap_lengths::LengthStep&		   lengths
 		) const;
 		[[nodiscard]] SnapResult wallRules(
-			const std::vector<::Foundation::Vec2>& points,
-			::Foundation::Vec2					   cursor,
+			const std::vector<::cedar::Vec2>& points,
+			::cedar::Vec2					   cursor,
 			const SnapInput&					   input,
 			const snap_guides::GuideContext&	   context,
 			const snap_lengths::LengthStep&		   lengths
@@ -405,7 +405,7 @@ namespace construction {
 
 		// What a guide study reads for this call.
 		[[nodiscard]] snap_guides::GuideContext
-		guideContext(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 cursor, const SnapInput& input, bool wallTool) const;
+		guideContext(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const SnapInput& input, bool wallTool) const;
 
 		const assets::SnappingConfig* snapping_;
 		const ConstructionWorld*	  world_;

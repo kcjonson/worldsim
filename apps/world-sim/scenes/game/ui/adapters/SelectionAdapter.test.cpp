@@ -89,7 +89,7 @@ namespace world_sim {
 	TEST_F(SelectionAdapterTest, TheFoundationPanelOffersModifyButNotWhileDemolishingOrOnAnExtension) {
 		construction::ConstructionWorld topology;
 		const auto						foundation =
-			topology.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+			topology.commitFoundation(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
 		ASSERT_TRUE(foundation.ok());
 		const ecs::EntityID entity = world.createEntity();
 		world.addComponent<ecs::StructureBlueprint>(entity, ecs::StructureBlueprint{});
@@ -140,7 +140,7 @@ namespace world_sim {
 	TEST_F(SelectionAdapterTest, TheRemovalPanelReadsItsStateWhatComesBackAndCancelUntilTheFloorIsBeingTakenUp) {
 		construction::ConstructionWorld topology;
 		const auto						floor =
-			topology.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+			topology.commitFoundation(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
 		ASSERT_TRUE(floor.ok());
 		ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
 		const ecs::EntityID floorEntity = world.createEntity();
@@ -211,7 +211,7 @@ namespace world_sim {
 	TEST_F(SelectionAdapterTest, TheModelShowsARemovalAndHidesItOnceItIsGone) {
 		construction::ConstructionWorld topology;
 		const auto						floor =
-			topology.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+			topology.commitFoundation(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
 		ASSERT_TRUE(floor.ok());
 		ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
 		const auto removal = topology.commitRemoval(
