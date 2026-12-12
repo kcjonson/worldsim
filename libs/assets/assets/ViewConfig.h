@@ -40,6 +40,9 @@ namespace assets {
 		float capMinimumPixels = 0.0F;
 		/// Screen pixels: the narrowest any wall stroke or highlight draws.
 		float strokeMinimumPixels = 0.0F;
+		/// Screen densities, pixels a metre, ascending: a wall view is built at each the camera reaches, with the pixel
+		/// rules above held at that density (walls-with-height 7.5).
+		std::vector<float> detailLevels;
 		/// Fractions of the cap's width: the highlight's width and how far its centre is in from the lit edge.
 		float highlightWidthFraction = 0.0F;
 		float highlightInsetFraction = 0.0F;

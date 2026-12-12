@@ -62,7 +62,9 @@ namespace assets {
 	/// no short edge where they close (a needle's) are not a turned-back line: their bands are drawn one over the
 	/// other.
 	///
-	/// In any ring, no vertex lies further from the ring than kFeatherMitreLimit times its line's offset.
+	/// In any ring, no vertex lies further from the ring than kFeatherMitreLimit times its line's offset. A meeting
+	/// point further off than that is not used, and its line falls to the next way or stays as it fell too; with
+	/// every turn under 180 degrees none is.
 	void appendFeatheredClosedStroke(
 		std::span<const glm::vec2> ring,
 		cedar::Color		   color,

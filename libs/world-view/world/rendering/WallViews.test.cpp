@@ -1,16 +1,23 @@
 #include "world/rendering/WallViews.h"
 
+#include "BaseShader.h"
+#include "world/rendering/RenderBudgets.h"
+
 #include <assets/ConstructionRegistry.h>
 #include <assets/FaceTone.h>
 #include <assets/ViewConfig.h>
+#include <cedar/backend/NullBackend.h>
+#include <cedar/primitives/Primitives.h>
 #include <construction/ConstructionWorld.h>
 #include <core/Vec2i64.h>
+#include <world/camera/WorldCamera.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -18,7 +25,9 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -62,17 +71,18 @@ namespace {
 		}
 
 		void sync() {
-			views.sync({
+			views->sync({
 				.world = world,
 				.config = config,
 				.viewRevision = viewRevision,
 				.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
+				.look = look,
 			});
 		}
 
 		/// Whether any view draws a vertex in `color`'s red, green, and blue.
 		bool drawsColor(const cedar::Color& color) const {
-			for (const worldview::WallView* view : views.views()) {
+			for (const worldview::WallView* view : views->views()) {
 				for (const worldview::WallViewChunk& chunk : view->chunks) {
 					for (const cedar::Color& drawn : chunk.mesh.colors) {
 						if (std::abs(drawn.r - color.r) < 1e-4F && std::abs(drawn.g - color.g) < 1e-4F && std::abs(drawn.b - color.b) < 1e-4F) {
@@ -87,7 +97,7 @@ namespace {
 		/// The x extent of the lone north-south wall's east face, the last view, drawn in its face tone.
 		float eastStripWidth() const {
 			const float				 tone = assets::faceTone({1.0F, 0.0F}, config);
-			const worldview::WallView* lone = views.views().back();
+			const worldview::WallView* lone = views->views().back();
 			float					 minX = std::numeric_limits<float>::max();
 			float					 maxX = std::numeric_limits<float>::lowest();
 			for (const worldview::WallViewChunk& chunk : lone->chunks) {
@@ -104,16 +114,106 @@ namespace {
 
 		static constexpr float kWallRed = 200.0F / 255.0F; // the front of Wood's palette, #C8915A
 
-		construction::ConstructionWorld world;
-		assets::ViewConfig				config;
-		std::uint64_t					viewRevision = 1;
-		worldview::WallViews			views;
+		/// Each graph's vertices in a view built at `density` under `with`, uncut, in shape order.
+		std::vector<std::uint32_t> vertexCountsAt(float density, assets::ViewConfig with) const {
+			with.walls.detailLevels = {density};
+			worldview::WallViews measured(kUncut, worldview::kWallChunkVertexLimit);
+			measured.sync({
+				.world = world,
+				.config = with,
+				.viewRevision = viewRevision,
+				.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
+			});
+			std::vector<std::uint32_t> counts;
+			for (const worldview::WallView* view : measured.views()) {
+				counts.push_back(view->vertexCount);
+			}
+			return counts;
+		}
+
+		static constexpr std::uint32_t kUncut = std::numeric_limits<std::uint32_t>::max();
+
+		construction::ConstructionWorld		  world;
+		assets::ViewConfig					  config;
+		std::uint64_t						  viewRevision = 1;
+		worldview::WallLook					  look = worldview::WallLook::ShortWalls;
+		std::unique_ptr<worldview::WallViews> views = std::make_unique<worldview::WallViews>();
+	};
+
+	/// Draws on a null backend, so the level builds, the upload budget, and the release run as they do in the game with
+	/// no GL context. The viewport holds the whole base at every density.
+	class WallLevelsTest : public WallViewsTest {
+	  protected:
+		void SetUp() override {
+			WallViewsTest::SetUp();
+			cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
+			camera.setPosition({4.0F, 2.0F});
+		}
+		void TearDown() override {
+			views.reset(); // its meshes go before the backend does
+			cedar::Primitives::shutdown();
+			WallViewsTest::TearDown();
+		}
+
+		/// One frame with the camera at `density` px a metre. `spent` is a frame in which another renderer took the
+		/// whole upload budget first.
+		worldview::WallViewsReport frame(float density, bool spent = false) {
+			sync();
+			camera.setZoom(density / kBasePixelsPerMeter);
+			worldview::UploadBudget uploads;
+			if (spent) {
+				EXPECT_TRUE(uploads.take(worldview::kUploadVertexBudget));
+			}
+			views->draw({
+				.camera = camera,
+				.viewportWidth = 4000,
+				.viewportHeight = 4000,
+				.pixelsPerMeter = kBasePixelsPerMeter,
+				.uploads = uploads,
+			});
+			return views->report();
+		}
+
+		/// Frames at `density` until `done` says so of a frame's report, each graph drawing one view in every frame on
+		/// the way: the reference level's or the camera's.
+		template <typename Done>
+		worldview::WallViewsReport framesUntil(float density, bool spent, Done done) {
+			worldview::WallViewsReport report;
+			for (int waited = 0; waited < 5000; ++waited) {
+				report = frame(density, spent);
+				EXPECT_EQ(report.chunksDrawn, report.graphs.size());
+				for (const worldview::WallGraphReport& graph : report.graphs) {
+					EXPECT_TRUE(graph.level == referenceDensity || graph.level == report.level) << graph.level;
+				}
+				if (done(report)) {
+					return report;
+				}
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			ADD_FAILURE() << "the level never arrived";
+			return report;
+		}
+
+		static std::size_t residentAt(const worldview::WallViewsReport& report, float density) {
+			for (const worldview::WallLevelReport& level : report.levels) {
+				if (level.pixelsPerMeter == density) {
+					return level.viewsResident;
+				}
+			}
+			return 0;
+		}
+
+		static constexpr float kBasePixelsPerMeter = 8.0F;
+
+		world::WorldCamera camera;
+		/// The density of the reference level of the list in use.
+		float referenceDensity = 24.0F;
 	};
 
 	TEST_F(WallViewsTest, UnchangedBaseRebuildsNothing) {
 		buildBase();
 		sync();
-		const worldview::WallViewsReport first = views.report();
+		const worldview::WallViewsReport first = views->report();
 		ASSERT_EQ(first.graphs.size(), 2U);
 		EXPECT_EQ(first.viewBuilds, 2U);
 		EXPECT_EQ(first.viewKeys, 2U);
@@ -121,8 +221,8 @@ namespace {
 			sync();
 		}
 		// At rest a frame computes nothing: no key, no build (section 9).
-		EXPECT_EQ(views.report().viewBuilds, 2U);
-		EXPECT_EQ(views.report().viewKeys, 2U);
+		EXPECT_EQ(views->report().viewBuilds, 2U);
+		EXPECT_EQ(views->report().viewKeys, 2U);
 	}
 
 	TEST_F(WallViewsTest, UnchangedGraphKeepsItsViewWhenAnotherChanges) {
@@ -130,8 +230,8 @@ namespace {
 		sync();
 		wall({12000, 0}, {12000, 4000});
 		sync();
-		EXPECT_EQ(views.report().graphs.size(), 3U);
-		EXPECT_EQ(views.report().viewBuilds, 3U);
+		EXPECT_EQ(views->report().graphs.size(), 3U);
+		EXPECT_EQ(views->report().viewBuilds, 3U);
 	}
 
 	// A taper change and a glass colour change each reach the views through one reload: every view is replaced, and none
@@ -155,8 +255,8 @@ namespace {
 
 		EXPECT_FALSE(drawsColor({1.0F, 0.0F, 0.0F, 1.0F}));
 		sync();
-		EXPECT_EQ(views.report().viewBuilds, 4U);
-		for (const auto& [view, rendering] : views.viewRevisions()) {
+		EXPECT_EQ(views->report().viewBuilds, 4U);
+		for (const auto& [view, rendering] : views->viewRevisions()) {
 			EXPECT_EQ(view, viewRevision);
 			EXPECT_EQ(rendering, assets::ConstructionRegistry::Get().renderingRevision());
 		}
@@ -167,6 +267,237 @@ namespace {
 		EXPECT_FALSE(drawsColor({0x8F / 255.0F, 0xCC / 255.0F, 0xF2 / 255.0F, 1.0F}));
 	}
 
+
+	// Section 9: the reference level builds on this thread in the frame a wall appears; another level is built off it
+	// the first time the camera's density picks it, and until it is uploaded each graph draws its reference view, once.
+	TEST_F(WallLevelsTest, FinerLevelBuildsOffThread) {
+		buildBase();
+		const worldview::WallViewsReport first = frame(24.0F);
+		ASSERT_EQ(first.graphs.size(), 2U);
+		EXPECT_EQ(first.viewBuilds, 2U);
+		EXPECT_EQ(first.level, 24.0F);
+		EXPECT_EQ(first.chunksDrawn, 2U);
+		EXPECT_EQ(first.pending, 0U);
+		EXPECT_EQ(residentAt(first, 24.0F), 2U);
+
+		// The frame that asks builds nothing here: both graphs are queued, and both draw their reference view.
+		const worldview::WallViewsReport asking = frame(160.0F);
+		EXPECT_EQ(asking.level, 160.0F);
+		EXPECT_EQ(asking.viewBuilds, 2U);
+		EXPECT_EQ(asking.pending, 2U);
+		EXPECT_EQ(asking.chunksDrawn, 2U);
+		for (const worldview::WallGraphReport& graph : asking.graphs) {
+			EXPECT_EQ(graph.level, 24.0F);
+			EXPECT_EQ(graph.viewsResident, 1U);
+		}
+
+		// Built views wait while the frame's budget is spent, and the reference level goes on drawing.
+		const worldview::WallViewsReport held =
+			framesUntil(160.0F, true, [](const worldview::WallViewsReport& report) { return report.levelBuilds == 2; });
+		EXPECT_EQ(residentAt(held, 160.0F), 0U);
+		EXPECT_EQ(held.pending, 2U);
+		for (int frames = 0; frames < 3; ++frames) {
+			EXPECT_EQ(residentAt(frame(160.0F, true), 160.0F), 0U);
+		}
+
+		// With room in the budget they upload, and each graph draws the camera's level from that frame.
+		const worldview::WallViewsReport arrived = frame(160.0F);
+		EXPECT_EQ(residentAt(arrived, 160.0F), 2U);
+		EXPECT_EQ(arrived.pending, 0U);
+		EXPECT_EQ(arrived.chunksDrawn, 2U);
+		for (const worldview::WallGraphReport& graph : arrived.graphs) {
+			EXPECT_EQ(graph.level, 160.0F);
+			EXPECT_EQ(graph.viewsResident, 2U);
+		}
+
+		// At rest at that level a frame builds nothing, keys nothing, and asks for nothing.
+		for (int frames = 0; frames < 3; ++frames) {
+			const worldview::WallViewsReport rest = frame(160.0F);
+			EXPECT_EQ(rest.viewBuilds, 2U);
+			EXPECT_EQ(rest.levelBuilds, 2U);
+			EXPECT_EQ(rest.viewKeys, arrived.viewKeys);
+			EXPECT_EQ(rest.pending, 0U);
+		}
+
+		// A level nothing draws for kEvictAfterFrames is released; the reference level stays. Wanted again, it is built
+		// again.
+		worldview::WallViewsReport away;
+		for (std::uint64_t frames = 0; frames <= worldview::kEvictAfterFrames; ++frames) {
+			EXPECT_EQ(residentAt(away, 160.0F), frames == 0 ? 0U : 2U) << frames;
+			away = frame(24.0F);
+		}
+		EXPECT_EQ(residentAt(away, 160.0F), 0U);
+		EXPECT_EQ(residentAt(away, 24.0F), 2U);
+		EXPECT_EQ(away.viewBuilds, 2U);
+		const worldview::WallViewsReport back =
+			framesUntil(160.0F, false, [](const worldview::WallViewsReport& report) { return report.levelBuilds == 4 && report.pending == 0; });
+		EXPECT_EQ(residentAt(back, 160.0F), 2U);
+	}
+
+	// A level's view follows its graph's keys. A config change keeps the old view drawing until its replacement is
+	// uploaded, the reference view rebuilt on this thread in the frame of the change. A change of lift makes the old
+	// view another wall's: it goes at once and the reference view, built that frame at the new lift, draws.
+	TEST_F(WallLevelsTest, LevelFollowsItsGraphsKeys) {
+		buildBase();
+		frame(48.0F);
+		const auto arrived = [](std::uint64_t builds) {
+			return [builds](const worldview::WallViewsReport& report) { return report.levelBuilds == builds && report.pending == 0; };
+		};
+		framesUntil(48.0F, false, arrived(2));
+
+		config.walls.highlightLighten += 0.05F;
+		++viewRevision;
+		const worldview::WallViewsReport retuned = frame(48.0F);
+		EXPECT_EQ(retuned.viewBuilds, 4U);
+		EXPECT_EQ(retuned.pending, 2U);
+		EXPECT_EQ(residentAt(retuned, 48.0F), 2U);
+		for (const worldview::WallGraphReport& graph : retuned.graphs) {
+			EXPECT_EQ(graph.level, 48.0F);
+		}
+		framesUntil(48.0F, false, arrived(4));
+
+		look = worldview::WallLook::FullHeight;
+		const worldview::WallViewsReport lifted = frame(48.0F);
+		EXPECT_EQ(lifted.viewBuilds, 6U);
+		EXPECT_EQ(residentAt(lifted, 48.0F), 0U);
+		EXPECT_EQ(lifted.chunksDrawn, 2U);
+		for (const worldview::WallGraphReport& graph : lifted.graphs) {
+			EXPECT_EQ(graph.level, 24.0F);
+		}
+		const worldview::WallViewsReport settled = framesUntil(48.0F, false, arrived(6));
+		EXPECT_EQ(residentAt(settled, 48.0F), 2U);
+	}
+
+	// The camera's density picks the highest level at or under it, and the lowest when it is under them all: between
+	// the 48 and 96 levels a graph draws its 48 view, far below the list its 2 view, far above it its 160 view.
+	TEST_F(WallLevelsTest, CameraDensityPicksTheLevelAtOrBelowIt) {
+		buildBase();
+		// Frames until the camera's level is up. On the way a graph draws the nearest level it has, which after the
+		// first of these is not always its reference view.
+		const auto arrivedAt = [&](float density) {
+			worldview::WallViewsReport report;
+			for (int waited = 0; waited < 5000; ++waited) {
+				report = frame(density);
+				EXPECT_EQ(report.chunksDrawn, report.graphs.size());
+				if (report.pending == 0) {
+					break;
+				}
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			return report;
+		};
+		const auto expectDrawnAt = [](const worldview::WallViewsReport& report, float level) {
+			EXPECT_EQ(report.level, level);
+			EXPECT_EQ(residentAt(report, level), 2U);
+			for (const worldview::WallGraphReport& graph : report.graphs) {
+				EXPECT_EQ(graph.level, level);
+			}
+		};
+		expectDrawnAt(arrivedAt(64.0F), 48.0F);
+		expectDrawnAt(arrivedAt(1.0F), 2.0F);
+		expectDrawnAt(arrivedAt(400.0F), 160.0F);
+	}
+
+	// A reload that changes `walls detailLevels` moves every level. The reference level is the new list's: its view is
+	// built on this thread in the frame of the change and draws in it, the views of the old list's levels go, and the
+	// camera's level in the new list arrives as any level does.
+	TEST_F(WallLevelsTest, LevelListChangeRebuildsAtTheNewLevels) {
+		buildBase();
+		frame(48.0F);
+		framesUntil(48.0F, false, [](const worldview::WallViewsReport& report) { return report.levelBuilds == 2 && report.pending == 0; });
+
+		config.walls.detailLevels = {8.0F, 32.0F, 64.0F};
+		++viewRevision;
+		referenceDensity = 8.0F;
+		const worldview::WallViewsReport changed = frame(48.0F);
+		ASSERT_EQ(changed.levels.size(), 3U);
+		EXPECT_EQ(changed.level, 32.0F);
+		EXPECT_EQ(changed.viewBuilds, 4U);
+		EXPECT_EQ(changed.chunksDrawn, 2U);
+		EXPECT_EQ(changed.pending, 2U);
+		EXPECT_EQ(residentAt(changed, 8.0F), 2U);
+		for (const worldview::WallGraphReport& graph : changed.graphs) {
+			EXPECT_EQ(graph.level, 8.0F);
+			EXPECT_EQ(graph.viewsResident, 1U);
+		}
+		const worldview::WallViewsReport settled = framesUntil(48.0F, false, [](const worldview::WallViewsReport& report) {
+			return report.levelBuilds == 4 && report.pending == 0;
+		});
+		EXPECT_EQ(residentAt(settled, 32.0F), 2U);
+		EXPECT_EQ(residentAt(settled, 8.0F), 2U);
+		for (const worldview::WallGraphReport& graph : settled.graphs) {
+			EXPECT_EQ(graph.level, 32.0F);
+		}
+	}
+
+	// A level whose build gives no view is not asked for again while its key stands, and the nearest level draws in its
+	// place. Here a config change makes the walls prisms at the 48 level alone, and the chunk limit is set so the
+	// room's prism is past it: the room's 48 view from before the change, which drew on while its replacement was
+	// built, goes when that build fails, so the room draws its new reference view beside the lone wall's new 48 view
+	// and never the older config's.
+	TEST_F(WallLevelsTest, FailedLevelDrawsTheNearestAndKeepsNoOlderView) {
+		buildBase();
+		// A least face of 5 px: a Standard wall, 4.8 px at the 24 level and 9.6 at the 48, has no taper at either.
+		config.walls.faceMinimumPixels = 5.0F;
+		// A least face of 3.5 px: a prism from 8 px wide, so at the 48 level and not at the 24.
+		assets::ViewConfig retuned = config;
+		retuned.walls.faceMinimumPixels = 3.5F;
+		const std::vector<std::uint32_t> prisms = vertexCountsAt(48.0F, retuned);
+		ASSERT_EQ(prisms.size(), 2U);
+		std::uint32_t limit = 0;
+		for (const std::vector<std::uint32_t>& counts :
+			 {vertexCountsAt(24.0F, config), vertexCountsAt(48.0F, config), vertexCountsAt(24.0F, retuned)}) {
+			limit = std::max({limit, counts[0], counts[1]});
+		}
+		ASSERT_GT(prisms[0], limit) << "the room's prism holds the most";
+		ASSERT_LE(prisms[1], limit);
+		views = std::make_unique<worldview::WallViews>(kUncut, limit);
+
+		frame(48.0F);
+		const worldview::WallViewsReport before = framesUntil(48.0F, false, [](const worldview::WallViewsReport& report) {
+			return report.levelBuilds == 2 && report.pending == 0;
+		});
+		EXPECT_EQ(residentAt(before, 48.0F), 2U);
+
+		config = retuned;
+		++viewRevision;
+		const worldview::WallViewsReport changed = frame(48.0F);
+		EXPECT_EQ(changed.viewBuilds, 4U);
+		EXPECT_EQ(residentAt(changed, 48.0F), 2U);
+		const worldview::WallViewsReport failed = framesUntil(48.0F, false, [](const worldview::WallViewsReport& report) {
+			return report.levelBuilds == 3 && residentAt(report, 48.0F) == 1;
+		});
+		for (int frames = 0; frames < 3; ++frames) {
+			const worldview::WallViewsReport rest = frame(48.0F);
+			EXPECT_EQ(rest.viewBuilds, 4U);
+			EXPECT_EQ(rest.levelBuilds, 3U);
+			EXPECT_EQ(rest.viewKeys, failed.viewKeys);
+			EXPECT_EQ(rest.pending, 0U);
+			EXPECT_EQ(rest.chunksDrawn, 2U);
+			ASSERT_EQ(rest.graphs.size(), 2U);
+			// The room, four walls, then the lone wall.
+			EXPECT_EQ(rest.graphs[0].segments, 4U);
+			EXPECT_EQ(rest.graphs[0].level, 24.0F);
+			EXPECT_EQ(rest.graphs[0].viewsResident, 1U);
+			EXPECT_EQ(rest.graphs[1].level, 48.0F);
+			EXPECT_EQ(rest.graphs[1].viewsResident, 2U);
+		}
+	}
+
+	// A frame's first upload goes whatever its size, so a view larger than the budget still arrives; after it, one goes
+	// only while the frame's total stays within the budget.
+	TEST(UploadBudgetTest, FirstGoesAndTheRestWithinTheBudget) {
+		worldview::UploadBudget oversized;
+		EXPECT_TRUE(oversized.take(std::size_t{3} * worldview::kUploadVertexBudget));
+		EXPECT_FALSE(oversized.take(1));
+
+		worldview::UploadBudget frame;
+		EXPECT_TRUE(frame.take(worldview::kUploadVertexBudget - 10));
+		EXPECT_FALSE(frame.take(11));
+		EXPECT_TRUE(frame.take(10));
+		EXPECT_FALSE(frame.take(1));
+		EXPECT_EQ(frame.spentVertices(), worldview::kUploadVertexBudget);
+	}
 
 	// A graph whose view cannot be built (here one chunk past the limit, with nothing cut) lists every segment it holds for
 	// the flat pass; a graph beside it keeps its view. The limit is set under the staircase and over the others.
@@ -179,26 +510,17 @@ namespace {
 			staircase.push_back(wall(at, next));
 			at = next;
 		}
-		constexpr std::uint32_t kUncut = std::numeric_limits<std::uint32_t>::max();
-		const worldview::WallViewsSync inputs{
-			.world = world,
-			.config = config,
-			.viewRevision = viewRevision,
-			.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
-		};
-		std::vector<std::uint32_t> vertexCounts;
-		{
-			worldview::WallViews measured(kUncut, kUncut);
-			measured.sync(inputs);
-			for (const worldview::WallView* view : measured.views()) {
-				vertexCounts.push_back(view->vertexCount);
-			}
-		}
+		std::vector<std::uint32_t> vertexCounts = vertexCountsAt(24.0F, config);
 		std::sort(vertexCounts.rbegin(), vertexCounts.rend());
 		ASSERT_EQ(vertexCounts.size(), 3U);
 		ASSERT_GT(vertexCounts[0], vertexCounts[1] + 1) << "the staircase holds the most";
 		worldview::WallViews uncut(kUncut, vertexCounts[0] - 1);
-		uncut.sync(inputs);
+		uncut.sync({
+			.world = world,
+			.config = config,
+			.viewRevision = viewRevision,
+			.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
+		});
 		std::sort(staircase.begin(), staircase.end());
 		EXPECT_EQ(uncut.undrawableSegments(), staircase);
 		std::size_t drawn = 0;

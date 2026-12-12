@@ -149,4 +149,41 @@ namespace {
 	}
 	BENCHMARK(oneRegionRebuild)->Unit(benchmark::kMicrosecond);
 
+	/// One connected graph: a staircase of `walls` walls 1.5 m long, each at a right angle to the last, an even count.
+	/// With `sharpEnd` one more wall leaves its last vertex 20 degrees off the last wall, so the whole region takes the
+	/// clipped path (section 5.3 step 4).
+	worldview::WallBuild staircaseBuild(std::int64_t walls, bool sharpEnd) {
+		construction::ConstructionWorld world;
+		Vec2i64							at{0, 0};
+		for (std::int64_t step = 0; step < walls; ++step) {
+			const Vec2i64 next = (step % 2 == 0) ? Vec2i64{at.x + 1500, at.y} : Vec2i64{at.x, at.y + 1500};
+			builtWall(world, at, next);
+			at = next;
+		}
+		if (sharpEnd) {
+			builtWall(world, at, {at.x + 513, at.y - 1410});
+		}
+		return buildOf(construction::wallGraphShapes(world, setup().config.walls.taperFraction).front());
+	}
+
+	/// A graph's build time should grow with its walls, not their square.
+	void oneConnectedGraph(benchmark::State& state) {
+		const worldview::WallBuild build = staircaseBuild(state.range(0), false);
+		for (auto _ : state) {
+			benchmark::DoNotOptimize(worldview::buildWallView(build));
+		}
+		state.SetComplexityN(state.range(0));
+	}
+	BENCHMARK(oneConnectedGraph)->Arg(100)->Arg(200)->Arg(400)->Arg(800)->Unit(benchmark::kMillisecond)->Complexity();
+
+	/// The same with one sharp join: clipping one join should not cost the rest of the graph its square either.
+	void oneConnectedGraphWithASharpJoin(benchmark::State& state) {
+		const worldview::WallBuild build = staircaseBuild(state.range(0), true);
+		for (auto _ : state) {
+			benchmark::DoNotOptimize(worldview::buildWallView(build));
+		}
+		state.SetComplexityN(state.range(0));
+	}
+	BENCHMARK(oneConnectedGraphWithASharpJoin)->Arg(100)->Arg(200)->Arg(400)->Arg(800)->Unit(benchmark::kMillisecond)->Complexity();
+
 } // namespace

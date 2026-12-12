@@ -698,12 +698,22 @@ namespace {
 					   ",\"residentLevelBytes\":" + std::to_string(levels.residentBytes) + "}";
 			}));
 
-			// The wall views (walls-with-height 10.3): what each graph holds, and the builds and draws, so a test sees
-			// that an unchanged base rebuilds nothing and computes no key.
+			// The wall views (walls-with-height 10.3): the level the camera picked, how many views each level holds on
+			// the GPU, what each graph holds and drew, and the builds and draws, so a test sees that an unchanged base
+			// rebuilds nothing and computes no key, and that a level asked for arrives.
 			m_devRegistrations.push_back(owner->devServer().stateProvider("walls", [this]() {
 				const worldview::WallViewsReport report = m_entityRenderer->wallReport();
 				char							 lift[32];
 				std::snprintf(lift, sizeof(lift), "%g", static_cast<double>(report.lift));
+				char cameraLevel[32];
+				std::snprintf(cameraLevel, sizeof(cameraLevel), "%g", static_cast<double>(report.level));
+				std::string levels;
+				for (const worldview::WallLevelReport& entry : report.levels) {
+					char density[32];
+					std::snprintf(density, sizeof(density), "%g", static_cast<double>(entry.pixelsPerMeter));
+					levels += std::string(levels.empty() ? "" : ",") + "{\"pixelsPerMeter\":" + density +
+							  ",\"viewsResident\":" + std::to_string(entry.viewsResident) + "}";
+				}
 				std::string graphs;
 				for (const worldview::WallGraphReport& graph : report.graphs) {
 					char level[32];
@@ -714,9 +724,10 @@ namespace {
 							  ",\"viewsResident\":" + std::to_string(graph.viewsResident) + "}";
 				}
 				return std::string("{\"view\":\"") + (report.look == worldview::WallLook::ShortWalls ? "short" : "full") + "\",\"lift\":" + lift +
+					   ",\"level\":" + cameraLevel + ",\"levels\":[" + levels + "],\"pending\":" + std::to_string(report.pending) +
 					   ",\"graphs\":[" + graphs + "],\"stripsDrawn\":" + std::to_string(report.stripsDrawn) +
 					   ",\"chunksDrawn\":" + std::to_string(report.chunksDrawn) + ",\"viewBuilds\":" + std::to_string(report.viewBuilds) +
-					   ",\"viewKeys\":" + std::to_string(report.viewKeys) + "}";
+					   ",\"levelBuilds\":" + std::to_string(report.levelBuilds) + ",\"viewKeys\":" + std::to_string(report.viewKeys) + "}";
 			}));
 
 			// Rooms overlay: scene-owned world-space layer that tints/outlines/labels

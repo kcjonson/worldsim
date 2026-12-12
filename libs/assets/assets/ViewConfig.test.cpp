@@ -73,6 +73,7 @@ TEST(ViewConfigTest, ATestFileLoadsItsValues) {
 						  .faceMinimumPixels = 1.0F,
 						  .capMinimumPixels = 1.0F,
 						  .strokeMinimumPixels = 1.0F,
+						  .detailLevels = {2.0F, 4.0F, 8.0F, 16.0F, 24.0F, 48.0F, 96.0F, 160.0F},
 						  .highlightWidthFraction = 0.25F,
 						  .highlightInsetFraction = 0.3F,
 						  .highlightLighten = 0.18F,
@@ -100,6 +101,8 @@ TEST(ViewConfigTest, AMissingKeyAnOutOfRangeValueAndAMalformedColourAreEachRepor
 		config.write(kViewConfigFile, viewXmlWith(from, to));
 		return viewProblems(config.root);
 	};
+	const std::string kLevelsRule =
+		"<walls> detailLevels must be 1 to 8 pixels-a-meter densities above 0, strictly ascending, comma separated";
 	// Each row: the text replaced, its replacement, and what the problem must say.
 	const std::vector<std::array<std::string, 3>> rows = {
 		{"<depthStripRiseMeters>0.1</depthStripRiseMeters>", "", "depthStripRiseMeters is missing"},
@@ -118,6 +121,13 @@ TEST(ViewConfigTest, AMissingKeyAnOutOfRangeValueAndAMalformedColourAreEachRepor
 		{"faceMinimumPixels=\"1\"", "faceMinimumPixels=\"0.5\"", "<walls> faceMinimumPixels must be from 1 to 16, got \"0.5\""},
 		{"capMinimumPixels=\"1\"", "capMinimumPixels=\"17\"", "<walls> capMinimumPixels must be from 1 to 16, got \"17\""},
 		{"strokeMinimumPixels=\"1\"", "strokeMinimumPixels=\"0.5\"", "<walls> strokeMinimumPixels must be from 1 to 16, got \"0.5\""},
+		{"detailLevels=\"2, 4, 8, 16, 24, 48, 96, 160\"", "", "<walls> detailLevels is missing"},
+		{"detailLevels=\"2, 4, 8, 16, 24, 48, 96, 160\"", "detailLevels=\"\"", kLevelsRule + ", got \"\""},
+		{"detailLevels=\"2, 4, 8, 16, 24, 48, 96, 160\"", "detailLevels=\"0, 24\"", kLevelsRule + ", got \"0, 24\""},
+		{"detailLevels=\"2, 4, 8, 16, 24, 48, 96, 160\"", "detailLevels=\"24, 24\"", kLevelsRule + ", got \"24, 24\""},
+		{"detailLevels=\"2, 4, 8, 16, 24, 48, 96, 160\"", "detailLevels=\"24, 16\"", kLevelsRule + ", got \"24, 16\""},
+		{"detailLevels=\"2, 4, 8, 16, 24, 48, 96, 160\"", "detailLevels=\"1, 2, 4, 8, 16, 24, 48, 96, 160\"", kLevelsRule + ", got \"1, 2, 4, 8, 16, 24, 48, 96, 160\""},
+		{"detailLevels=\"2, 4, 8, 16, 24, 48, 96, 160\"", "detailLevels=\"8, near, 48\"", kLevelsRule + ", got \"8, near, 48\""},
 		{"widthFraction=\"0.25\"", "widthFraction=\"0\"", "<wallHighlight> widthFraction must be above 0, with insetFraction + widthFraction / 2 at most 0.5, got \"0\""},
 		{"insetFraction=\"0.3\"", "insetFraction=\"0.4\"", "<wallHighlight> insetFraction must be above 0, with insetFraction + widthFraction / 2 at most 0.5, got \"0.4\""},
 		{"lighten=\"0.18\"", "lighten=\"1.5\"", "<wallHighlight> lighten must be from 0 to 1, got \"1.5\""},

@@ -715,6 +715,47 @@ TEST(InsetOutline, ShortEdgeDrops) {
 	EXPECT_EQ(capRing(loop).size(), 4U);
 }
 
+TEST(JoinCollinearEdges, JoinsUntilNoTwoNeighboursJoin) {
+	// Along the south side, the corner at 10 m is 2.5 mm off the line to the next point, so the first two edges are
+	// not one line. The second and third are (1.7 mm), and once they are joined the first is one line with the edge
+	// they make (1.5 mm): a pair that did not join is tried again when a join lengthens one of its edges.
+	std::vector<RegionEdge> loop{
+		{{0, 0}, {10000, 0}},
+		{{10000, 0}, {12000, 3}},
+		{{12000, 3}, {13000, 2}},
+		{{13000, 2}, {13000, 5000}},
+		{{13000, 5000}, {0, 5000}},
+		{{0, 5000}, {0, 0}},
+	};
+	std::vector<std::int64_t> insets(loop.size(), 40);
+	joinCollinearEdges(loop, insets);
+	ASSERT_EQ(loop.size(), 4U);
+	EXPECT_EQ(insets.size(), 4U);
+	EXPECT_EQ(loop.front().from, (Vec2i64{0, 0}));
+	EXPECT_EQ(loop.front().to, (Vec2i64{13000, 2}));
+
+	// The same loop started at its second edge: the run closes across the loop's start, and the last edge takes it.
+	std::vector<RegionEdge> turned{
+		{{12000, 3}, {13000, 2}},
+		{{13000, 2}, {13000, 5000}},
+		{{13000, 5000}, {0, 5000}},
+		{{0, 5000}, {0, 0}},
+		{{0, 0}, {10000, 0}},
+		{{10000, 0}, {12000, 3}},
+	};
+	std::vector<std::int64_t> turnedInsets(turned.size(), 40);
+	joinCollinearEdges(turned, turnedInsets);
+	ASSERT_EQ(turned.size(), 4U);
+	EXPECT_EQ(turned.back().from, (Vec2i64{0, 0}));
+	EXPECT_EQ(turned.back().to, (Vec2i64{13000, 2}));
+
+	// A triangle is left a triangle, however straight a corner.
+	std::vector<RegionEdge>	  triangle{{{0, 0}, {10000, 0}}, {{10000, 0}, {20000, 1}}, {{20000, 1}, {0, 0}}};
+	std::vector<std::int64_t> triangleInsets(3, 40);
+	joinCollinearEdges(triangle, triangleInsets);
+	EXPECT_EQ(triangle.size(), 3U);
+}
+
 TEST(WallRegions, SeamsWithoutSlivers) {
 	// Two walls in two regions at a corner turned so their rings round the shared corners apart: each region is
 	// closed, every seam has its reverse in the other region, and the two regions together are the footprint.

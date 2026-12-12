@@ -99,7 +99,9 @@ class EntityRenderer {
 	/// Every segment of a graph whose wall view could not be built, ascending, as of the last syncWalls.
 	[[nodiscard]] const std::vector<construction::SegmentId>& wallsDrawnFlat() const { return walls.undrawableSegments(); }
 
-	/// Built walls with height, drawn after the committed pass's flush (walls-with-height 14.4): each visible chunk.
+	/// Built walls with height, drawn after the committed pass's flush (walls-with-height 14.4): each visible graph at
+	/// the detail level the camera's density picks, or the nearest one resident. Before render() in a frame: the two
+	/// spend one upload budget, the walls first.
 	void drawWalls(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight);
 
 	/// What the wall views hold and last drew, for `what=walls`.
@@ -125,6 +127,8 @@ class EntityRenderer {
 	GroundcoverRenderer		 groundcover;
 	InstancedEntityRenderer	 instancedDynamic;
 	WallViews				 walls;
+	/// The frame's uploads of built detail levels, over the walls and the uprights; a new one after each render().
+	UploadBudget			 uploads;
 
 	// Gathers + sorts the visible upright stream (tall statics + dynamic ECS) each
 	// frame; m_sortedUprights is reused to keep its capacity across frames.

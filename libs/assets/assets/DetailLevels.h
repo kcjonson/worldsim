@@ -4,15 +4,49 @@
 // generator cuts a template for. The renderer draws each template at the level its camera's density
 // picks; everything that isn't drawing (silhouette, reach, routing, collision) reads one reference level.
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <limits>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace assets {
 
-	/// A def declares at most this many levels; a level index fits in 3 bits.
+	/// A list declares at most this many levels; a level index fits in 3 bits.
 	inline constexpr size_t kMaxDetailLevels = 8;
+
+	/// What a list of levels is, as a problem says it after "must list" or "must be".
+	inline constexpr const char* kDetailLevelsRule = "1 to 8 pixels-a-meter densities above 0, strictly ascending, comma separated";
+	static_assert(kMaxDetailLevels == 8, "kDetailLevelsRule names the most levels");
+
+	/// A list of levels as config text gives it ("2, 4, 8"): 1 to kMaxDetailLevels densities above 0, strictly
+	/// ascending, comma separated. Nothing for any other text.
+	[[nodiscard]] inline std::optional<std::vector<float>> parseDetailLevels(std::string_view text) {
+		static constexpr std::string_view kWhitespace = " \t\r\n";
+		std::vector<float>				  levels;
+		size_t							  start = 0;
+		while (start <= text.size()) {
+			const size_t	  comma = std::min(text.find(',', start), text.size());
+			const std::string item(text.substr(start, comma - start));
+			const size_t	  first = std::min(item.find_first_not_of(kWhitespace), item.size());
+			char*			  end = nullptr;
+			const double	  value = std::strtod(item.c_str() + first, &end);
+			const bool		  wholeItem = end != item.c_str() + first && std::string_view(end).find_first_not_of(kWhitespace) == std::string_view::npos;
+			if (!wholeItem || !std::isfinite(value) || value <= 0.0 || value > static_cast<double>(std::numeric_limits<float>::max()) ||
+				(!levels.empty() && static_cast<float>(value) <= levels.back()) || levels.size() == kMaxDetailLevels) {
+				return std::nullopt;
+			}
+			levels.push_back(static_cast<float>(value));
+			start = comma + 1;
+		}
+		return levels;
+	}
 
 	/// The density the non-drawing template data is taken at and the load prewarms: the game's default
 	/// view, 8 px/m at zoom 3 (GameScene asserts the two agree).

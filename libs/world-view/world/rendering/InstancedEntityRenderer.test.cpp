@@ -111,8 +111,9 @@ namespace {
 								.frameCounter = 0,
 								.drawBound = bound,
 			};
-			worldview::RenderStats stats;
-			renderer->emitSorted(items, static_cast<uint32_t>(items.size()), context, stats);
+			worldview::RenderStats	stats;
+			worldview::UploadBudget uploads;
+			renderer->emitSorted(items, static_cast<uint32_t>(items.size()), context, stats, uploads);
 			return stats;
 		}
 
