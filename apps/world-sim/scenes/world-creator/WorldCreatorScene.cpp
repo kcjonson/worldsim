@@ -283,7 +283,7 @@ namespace {
 		world_sim::LandingSiteSurvey		 survey;
 		std::vector<worldgen::LandingSite>	 suggestedSites;
 		bool								 pickMade{false};
-		planetview::LatLon					 selectedPick{};
+		worldgen::LatLon					 selectedPick{};
 		std::optional<worldgen::LandingSite> selectedLanding;
 		std::optional<std::size_t>			 selectedSuggestion;
 		world_sim::LandingSiteDetails		 details;
@@ -738,14 +738,10 @@ namespace {
 		};
 		MarkerPlacement placeMarker(const worldgen::LandingSite& site, const cedar::Rect& rect) const {
 			MarkerPlacement placement;
-			placement.nearSide = globe.projectLatLon(siteLatLon(site), rect, placement.x, placement.y);
+			placement.nearSide = globe.projectLatLon(site.origin, rect, placement.x, placement.y);
 			placement.onScreen = placement.nearSide && placement.x >= rect.x && placement.x <= rect.x + rect.width &&
 								 placement.y >= rect.y && placement.y <= rect.y + rect.height;
 			return placement;
-		}
-
-		static planetview::LatLon siteLatLon(const worldgen::LandingSite& site) {
-			return {static_cast<float>(site.origin.latDeg), static_cast<float>(site.origin.lonDeg)};
 		}
 
 		void setError(const std::string& message) {
@@ -978,7 +974,7 @@ namespace {
 		// A suggested site needs no resolution: its landing is already the survey's.
 		void selectSuggestion(std::size_t index) {
 			const worldgen::LandingSite& site = suggestedSites[index];
-			selectedPick = siteLatLon(site);
+			selectedPick = site.origin;
 			pickMade = true;
 			showLanding(site);
 		}
@@ -991,8 +987,8 @@ namespace {
 			LOG_INFO(
 				Game,
 				"WorldCreatorScene: pick lat=%.2f lon=%.2f lands on tile=%u feature=%d",
-				static_cast<double>(selectedPick.latDeg),
-				static_cast<double>(selectedPick.lonDeg),
+				selectedPick.latDeg,
+				selectedPick.lonDeg,
 				selectedLanding->tile,
 				static_cast<int>(selectedLanding->feature)
 			);
@@ -1014,12 +1010,11 @@ namespace {
 		}
 
 		// A land-tile click moves the crosshair at once; its landing resolves on the survey's worker.
-		void trySelectSite(planetview::LatLon picked) {
+		void trySelectSite(worldgen::LatLon pick) {
 			auto result = model.getResult();
 			if (!result || !result->grid)
 				return;
 
-			const worldgen::LatLon pick{picked.latDeg, picked.lonDeg};
 			const worldgen::TileId tile = result->grid->fromLatLon(pick.latDeg, pick.lonDeg);
 
 			// Pick errors (clicking water) surface as a short hint at the bottom;
@@ -1029,7 +1024,7 @@ namespace {
 				return;
 			}
 
-			selectedPick = picked;
+			selectedPick = pick;
 			pickMade = true;
 			selectedLanding.reset();
 			selectedSuggestion.reset();

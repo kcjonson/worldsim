@@ -1,17 +1,15 @@
 #pragma once
 
 #include "OrbitCamera.h"
+
+#include <worldgen/data/LatLon.h>
+
 #include <glm/glm.hpp>
 #include <algorithm>
 #include <cmath>
 #include <optional>
 
 namespace planetview {
-
-struct LatLon {
-    float latDeg{0.0F}; // -90 to 90
-    float lonDeg{0.0F}; // -180 to 180
-};
 
 // Ray-sphere intersect against the unit sphere; returns world-space hit position.
 inline std::optional<glm::vec3> raySphereHit(const glm::vec3& origin, const glm::vec3& dir) {
@@ -36,8 +34,8 @@ inline glm::vec3 ndcToRay(float ndcX, float ndcY,
     return glm::normalize(glm::vec3(worldDir));
 }
 
-// Try to pick a lat/lon from NDC coordinates.
-inline std::optional<LatLon> pick(const OrbitCamera& cam, float aspect, float ndcX, float ndcY) {
+// Try to pick a lat/lon from NDC coordinates: latitude -90 to 90, longitude -180 to 180.
+inline std::optional<worldgen::LatLon> pick(const OrbitCamera& cam, float aspect, float ndcX, float ndcY) {
     glm::mat4 view = cam.viewMatrix();
     glm::mat4 proj = cam.projMatrix(aspect);
     glm::mat4 invProj = glm::inverse(proj);
@@ -54,7 +52,7 @@ inline std::optional<LatLon> pick(const OrbitCamera& cam, float aspect, float nd
     float lon = std::atan2(p.y, p.x); // NOLINT
 
     constexpr float kRad2Deg = 57.2957795F;
-    return LatLon{ lat * kRad2Deg, lon * kRad2Deg };
+    return worldgen::LatLon{static_cast<double>(lat * kRad2Deg), static_cast<double>(lon * kRad2Deg)};
 }
 
 // Project a unit-sphere point to screen pixel coordinates.
@@ -73,10 +71,10 @@ inline bool projectToScreen(const glm::vec3& unitPos, const OrbitCamera& cam,
 }
 
 // Convert a LatLon to a unit-sphere position.
-inline glm::vec3 latLonToUnitSphere(float latDeg, float lonDeg) {
+inline glm::vec3 latLonToUnitSphere(worldgen::LatLon site) {
     constexpr float kDeg2Rad = 0.01745329F;
-    float lat = latDeg * kDeg2Rad;
-    float lon = lonDeg * kDeg2Rad;
+    float lat = static_cast<float>(site.latDeg) * kDeg2Rad;
+    float lon = static_cast<float>(site.lonDeg) * kDeg2Rad;
     float cosLat = std::cos(lat);
     return { cosLat * std::cos(lon), cosLat * std::sin(lon), std::sin(lat) };
 }
