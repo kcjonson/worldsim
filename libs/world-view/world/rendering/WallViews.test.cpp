@@ -555,25 +555,47 @@ namespace {
 	}
 
 	// Section 8.3: of a graph in view the stream takes the strips whose anchors are within the graph's reach of the
-	// view's rows, not the graph's every strip, and every strip with something to draw in the view is among them.
+	// view's rows, not the graph's every strip, and every strip with something to draw in the view is among them. The
+	// reach is its parts and no more: north of the rows the drawn level's stroke reach and the anchor slack, south of
+	// them those, a strip's depth, and the lift.
 	TEST_F(WallLevelsTest, AGraphPartlyInViewGathersTheStripsInItsRows) {
 		wall({0, 0}, {20000, 40000});
 		// 10 m of the world each way at 24 px a metre.
 		viewportPixels = 240;
+		// A strip's depth, from its anchor up to the north of its interval: the wall runs two south for one east, so
+		// across a band its width is the square root of five times as deep, and a band's southern edge rises by the
+		// strip rise at most. Nothing of a wall's strip lies south of its anchor.
+		const assets::ThicknessPreset* thickness = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
+		ASSERT_NE(thickness, nullptr);
+		const float depth = thickness->thicknessMeters * std::sqrt(5.0F) + config.depthStripRiseMeters;
+		const float lift = worldview::wallLiftFor(look, config) * assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		static constexpr float kAnchorSlack = 0.05F;
+		static constexpr float kRounding = 0.002F;
 		for (const float cameraY : {-5.1F, 0.0F, 20.0F, 40.0F, 45.0F}) {
 			camera.setPosition({cameraY * 0.5F, cameraY});
-			frame(24.0F);
+			const worldview::WallViewsReport report = frame(24.0F);
 			const cedar::Rect  visible = camera.getVisibleRect(viewportPixels, viewportPixels, kBasePixelsPerMeter);
 			const std::uint32_t strips = views->stripCount(0);
 			ASSERT_GT(strips, 150U);
 			ASSERT_FALSE(gathered.empty()) << cameraY;
 			EXPECT_LT(gathered.size(), strips / 2U) << cameraY;
+			ASSERT_EQ(report.graphs.size(), 1U);
+			const float reach = worldview::wallStrokeReachMeters(config, report.graphs.front().level) + kAnchorSlack;
+			const float northmost = visible.y - reach;
+			const float southmost = visible.y + visible.height + depth + lift + reach;
 			std::vector<bool> inStream(strips, false);
 			for (const assets::Upright& upright : gathered) {
 				ASSERT_EQ(upright.wallGraph, 0U);
 				inStream[upright.strip] = true;
-				EXPECT_GT(upright.anchorY, visible.y - 1.5F) << cameraY;
-				EXPECT_LT(upright.anchorY, visible.y + visible.height + 1.5F) << cameraY;
+				EXPECT_GE(upright.anchorY, northmost - kRounding) << cameraY;
+				EXPECT_LE(upright.anchorY, southmost + kRounding) << cameraY;
+			}
+			// Where the wall goes on past a bound the stretch comes up to it, to the step from one anchor to the next.
+			if (northmost > 1.0F) {
+				EXPECT_LT(gathered.front().anchorY - northmost, 2.0F * config.depthStripRiseMeters) << cameraY;
+			}
+			if (southmost < 39.0F) {
+				EXPECT_LT(southmost - gathered.back().anchorY, 2.0F * config.depthStripRiseMeters) << cameraY;
 			}
 			const glm::vec2 origin = gathered.front().position;
 			std::size_t		drawing = 0;
