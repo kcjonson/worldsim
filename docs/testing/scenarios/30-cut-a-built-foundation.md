@@ -1,7 +1,7 @@
 # Scenario 30: Cut a built foundation
 
 **Status:** ready  
-**Last verified:** 2026-12-04, a Debug build by injected input and dev verbs, in one fresh Quick Start game, with three colonists. Steps 7, 15, 19, 20, and 23 to 26 on 2026-12-11 in a Debug build, the cuts placed with `foundation-modify` rather than the tool, and step 7's cut cancelled before any wall work and, in a second fresh game, after wall 2 had begun.
+**Last verified:** 2026-12-04, a Debug build by injected input and dev verbs, in one fresh Quick Start game, with three colonists. Steps 7, 15, 19, 20, and 23 to 26 on 2026-12-11 in a Debug build, the cuts placed with `foundation-modify` rather than the tool, and step 7's cut cancelled before any wall work and, in a second fresh game, after wall 2 had begun. Steps 7 to 9, 16 to 18, 20, 22, 23, and 26 to 31 on 2026-12-11 after Cancel was changed to leave nothing selected, the cuts placed with `foundation-modify`; step 31 run six times.
 
 A cut on a built foundation places a removal order: the walls over the part come down first, then colonists take the floor
 off, and only then does the outline shrink. While the order is pending the part takes nothing new. Spec:
