@@ -458,9 +458,10 @@ private:
 	void headToTarget(EntityID entity, struct Task& task, const ChainTarget& target);
 	/// Whether `target` is an item used from its use areas, whose stand point a creature must reach, not just come near.
 	[[nodiscard]] bool usedFromUseArea(const ChainTarget& target) const;
-	/// He is beside the creature `target` names: within kActionReachMeters of its edge. Two creatures push each other
-	/// apart, so neither ever reaches the other's own spot.
-	[[nodiscard]] bool besideCreature(const ChainActor& actor, const ChainTarget& target) const;
+	/// He is beside the creature `target` names: within kActionReachMeters of its edge, where it stands when `follows`, else
+	/// where it stood as the walk set off (the target's position). Two creatures push each other apart, so neither ever
+	/// reaches the other's own spot.
+	[[nodiscard]] bool besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const;
 
 	/// The `do` step after the current `go`, which acts on what it walks to; null when the next step is anything else.
 	[[nodiscard]] const assets::DoStep* doStepAfterGo(const struct Task& task) const;
@@ -564,8 +565,12 @@ private:
 	/// target names, the needs the chain serves, and its rung.
 	[[nodiscard]] queries::ClaimReading claimReading(const ChainActor& actor, const assets::DoStep* acting) const;
 
-	/// `<think>`: the thought to its recipients, as `entity`, standing at `standing`, gives it about `target`.
-	void giveThought(EntityID entity, glm::vec2 standing, const ChainTarget& target, assets::ThoughtRecipient to, ThoughtEventTypeId thought);
+	/// `<think>`: the thought to its recipients, as `entity`, standing at `standing`, gives it about `target`. With `bursts`,
+	/// a burst of the episode `entity` holds: each thought given to another is sized by the bursts its receiver has heard,
+	/// this run's counted once however many of its thoughts reach him. Whether one was given to another.
+	bool giveThought(
+		EntityID entity, glm::vec2 standing, const ChainTarget& target, assets::ThoughtRecipient to, ThoughtEventTypeId thought, bool bursts
+	);
 
 	/// `<drop>`: what the chain's takes lifted set down by the drop path, or `toGround` as a pile where he stands whatever
 	/// storage container is within reach, and the claims that followed it released.
@@ -581,8 +586,11 @@ private:
 	[[nodiscard]] double clockSeconds() const;
 
 	/// The action `task` just started begins its episode's act, when the task runs the episode `entity` holds, no act has
-	/// begun, and the action is not a fetch's: the episode's `<ends>` count from now.
+	/// begun, and the action is not a fetch's: the episode's `<ends>` count from its start. An episode in bursts begins a burst
+	/// at each run's first such action.
 	void markEpisodeAct(EntityID entity, const Task& task) const;
+	/// The step `progress` is on is under a `have`'s fetch, which readies a chain's act and is no part of it.
+	[[nodiscard]] bool inFetch(const ChainProgress& progress) const;
 
 	/// A held food's nutrition (0-1 scale), 0.3 for one whose definition gives none.
 	[[nodiscard]] static float nutritionOf(const std::string& food);

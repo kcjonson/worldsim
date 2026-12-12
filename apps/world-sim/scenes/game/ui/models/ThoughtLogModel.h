@@ -148,6 +148,7 @@ namespace world_sim {
 		/// What an entry's text is made from; the same key, the same text.
 		struct EntryKey {
 			uint32_t				count = 0;
+			uint32_t				burstsHeard = 0;
 			bool					merged = false;
 			double					lastRepeatedAt = 0.0;
 			ecs::FeelingId			feeling = 0;

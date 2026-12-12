@@ -86,6 +86,7 @@ namespace ecs::test {
   <chain id="drink_and_rinse"><go query="water"/><do action="sip"/><do action="rinse"/></chain>
   <chain id="snack_then_settle"><do action="snack"/><need id="digestion" change="-10"/></chain>
   <chain id="dawdle"><go to="target"/><do action="dawdle"/></chain>
+  <chain id="dawdle_where_it_stood"><go to="target" follow="false"/><do action="dawdle"/></chain>
   <chain id="dawdle_watching"><go to="target"/><do action="dawdle"><ends on="target_gone"/><ends on="target_left"/></do><need id="hygiene" change="-7"/></chain>
   <chain id="dawdle_in_earshot"><go to="target"/><do action="dawdle"><ends on="target_left" beyond="5"/></do><need id="hygiene" change="-7"/></chain>
   <action id="nibble" label="Nibble" seconds="30" interruptable="true"><consume capability="edible" count="1"/><restore need="hunger" from="nutrition" scale="100"/></action>
@@ -3303,6 +3304,23 @@ namespace ecs::test {
 		world->getComponent<Position>(friendly)->value = {10.0F, 6.0F};
 		world->update(kTick);
 		EXPECT_EQ(task(colonist).targetPosition, glm::vec2(10.0F, 6.0F)) << "it walks on toward where the creature now stands";
+
+		// A walk that does not follow goes to where the creature stood as it set off, and ends there.
+		const EntityID walker = world->createEntity();
+		world->addComponent<Position>(walker, Position{{6.0F, 0.0F}});
+		ChainTarget stood = entityTarget(walker, {4.0F, 0.0F});
+		stood.kind = ChainTarget::Kind::Mover;
+		ASSERT_TRUE(startChainAt(colonist, "dawdle_where_it_stood", 0, stood));
+		world->update(kTick);
+		world->getComponent<Position>(walker)->value = {6.0F, 12.0F};
+		world->update(kTick);
+		EXPECT_EQ(task(colonist).targetPosition, glm::vec2(6.0F, 0.0F)) << "where it stood at set-off, not where the chain drew it";
+		const auto dawdles = startedCount("test/dawdle");
+		// 0.65 m from the spot, 0.45 m after this update's step: past the walk's own reach of it (0.4 m), within reach of
+		// the creature's edge as it stood (0.4 m and his 0.3 m), and 12 m from where it stands.
+		world->getComponent<Position>(colonist)->value = {6.65F, 0.0F};
+		world->update(kTick);
+		EXPECT_EQ(startedCount("test/dawdle"), dawdles + 1) << "beside where it stood, not where it stands";
 	}
 
 	TEST_F(ChainsTest, ADoOnAStorageContainerOrAnEntityEndsWhenItIsGoneOrMoved) {
