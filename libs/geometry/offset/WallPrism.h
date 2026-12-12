@@ -98,4 +98,8 @@ namespace geometry {
 	/// `perEdge` joined into one edge, which keeps its first edge's segment. `perEdge` is cut the same way.
 	void joinCollinearEdges(std::vector<RegionEdge>& loop, std::vector<std::int64_t>& perEdge);
 
+	/// A ring with each run of neighbouring edges that lie on one line (within 2 mm) joined into one edge: the same
+	/// join, on a loop of one kind. A floor's straight runs and its step's faces read it (walls-with-height 17).
+	[[nodiscard]] Ring joinCollinearEdges(const Ring& ring);
+
 } // namespace geometry

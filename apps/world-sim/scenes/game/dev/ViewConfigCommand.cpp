@@ -20,18 +20,35 @@ namespace world_sim {
 			return list + "]";
 		}
 
+		/// What a construction file's reload did, for a refusal: its problems, or how many keys it changed.
+		std::string fileOutcome(
+			const std::string& file, const std::string& kept, const std::vector<assets::ConfigParseError>& problems, std::size_t changed
+		) {
+			if (!problems.empty()) {
+				std::string outcome = " " + file + " kept its running " + kept + ":";
+				for (std::size_t index = 0; index < problems.size(); ++index) {
+					outcome += (index == 0 ? " " : "; ") + problems[index].message;
+				}
+				return outcome + ".";
+			}
+			return changed == 0 ? std::string() : " " + file + " was taken, changing " + std::to_string(changed) + " key(s).";
+		}
+
 	} // namespace
 
 	ViewConfigAnswer reloadViewConfigs(const std::filesystem::path& configRoot) {
 		const assets::ViewConfigReload view = assets::reloadViewConfig("restart the game to take it", configRoot);
 		const assets::RenderingLoad	   rendering =
 			assets::ConstructionRegistry::Get().loadRendering((configRoot / "construction" / "rendering.xml").string());
+		const assets::PatternsLoad patterns =
+			assets::ConstructionRegistry::Get().loadPatterns((configRoot / "construction" / "materials.xml").string());
 
 		ViewConfigAnswer answer;
-		if (view.refusals.empty() && rendering.applied()) {
+		if (view.refusals.empty() && rendering.applied() && patterns.applied()) {
 			answer.fields = ",\"changed\":" + keyList(view.changed) + ",\"revision\":" + std::to_string(assets::GameViewConfig::Get().revision()) +
-							",\"renderingChanged\":" + keyList(rendering.changed) +
-							",\"renderingRevision\":" + std::to_string(assets::ConstructionRegistry::Get().renderingRevision());
+							",\"renderingChanged\":" + keyList(rendering.changed) + ",\"patternsChanged\":" + keyList(patterns.changed) +
+							",\"renderingRevision\":" + std::to_string(assets::ConstructionRegistry::Get().renderingRevision()) +
+							",\"floorPatternRevision\":" + std::to_string(assets::ConstructionRegistry::Get().floorPatternRevision());
 			return answer;
 		}
 		answer.refusal = "view-config:";
@@ -44,15 +61,8 @@ namespace world_sim {
 		} else if (!view.changed.empty()) {
 			answer.refusal += " view.xml was taken, changing " + std::to_string(view.changed.size()) + " key(s).";
 		}
-		if (!rendering.applied()) {
-			answer.refusal += " construction/rendering.xml kept its running config:";
-			for (std::size_t index = 0; index < rendering.problems.size(); ++index) {
-				answer.refusal += (index == 0 ? " " : "; ") + rendering.problems[index].message;
-			}
-			answer.refusal += ".";
-		} else if (!rendering.changed.empty()) {
-			answer.refusal += " construction/rendering.xml was taken, changing " + std::to_string(rendering.changed.size()) + " key(s).";
-		}
+		answer.refusal += fileOutcome("construction/rendering.xml", "config", rendering.problems, rendering.changed.size());
+		answer.refusal += fileOutcome("construction/materials.xml", "patterns", patterns.problems, patterns.changed.size());
 		return answer;
 	}
 

@@ -1,12 +1,12 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 22 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20 and 21); steps 1, 3, 4, 6, 7, and 19 to 21 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight
+**Last verified:** 2026-12-11: steps 1 to 22 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20 and 21); steps 1, 3, 4, 6, 7, and 19 to 21 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 22 to 36 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 22 to 34 and 37 to 39 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file
 
 Built walls stand as short prisms: a cap inset along each wall's sides and square at a free end,
 toned faces on the sides that face the viewer, mitres at corners and joins with no seam, a highlight
 along the lit cap edges, an outline, and doors and windows across the cap, every line of it smooth at any angle at every zoom. A wall is drawn from a view built for the camera's zoom: far out it is its cap and its outline, and no line of it thins away. Walls still being built stay flat. The look can be tuned while
-the game runs. An item taller than a wall is refused inside a room and stands outdoors. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
+the game runs. An item taller than a wall is refused inside a room and stands outdoors. A built foundation is a floor in its own colour, laid in boards along its longest edge, with a step's thin face below its south edges; an unbuilt one is the wireframe of that slab over its faint fill. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
 
 ---
 
@@ -22,6 +22,8 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/foundation?pts=14,0;22,0;22,6;14,6&mat
 
 Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, and for steps 19 to 21 also the
 closest zoom, `zoom=20`, `zoom=1.5`, and the farthest, `zoom=0.25`; screenshots from `/api/ui/screenshot`.
+Steps 22 to 28 look at the floor, which the room's walls and step 15 to 17's boxes stand on; trees
+stand over parts of it.
 
 ---
 
@@ -88,4 +90,22 @@ closest zoom, `zoom=20`, `zoom=1.5`, and the farthest, `zoom=0.25`; screenshots 
     2. Back at `zoom=3` the walls look as they did after step 14 and `level` reads 24.
 21. At `zoom=20`, once `pending` is 0, read `what=walls` twice a few seconds apart: `level` 160, and
     `viewBuilds`, `levelBuilds`, and `viewKeys` hold still.
-22. `control?action=exit`.
+22. `camera&x=18&y=6&zoom=3`: the floor is one flat brown, darker and redder than the wall caps.
+23. Same view: thin, smooth joint lines run east to west, each row's end joints off the next row's.
+24. Same view: a darker band about a pixel deep below the south edge; the other edges are outline alone.
+25. `what=floors`: one group of one foundation, `lift` 0.0525 (the unheld lift; the face draws 53 mm), `level` 24, `faceEdges` 1.
+26. `what=construction`: the foundation's `floorBearingDegrees` is 90.
+27. `camera&x=18&y=6&zoom=20`: the band is about 8 px deep, the rows about 40 px apart, `level` 160.
+28. `camera&x=18&y=3&zoom=1`: the floor is one flat colour with its outline, no joints and no band.
+29. `foundation?pts=22,0;25,0;25,6;22,6&material=Wood&built=1`, zoom 3: its joints run north to south.
+30. Same view: a hairline along x 22 between the two floors, the first as it was, the band below both.
+31. `what=floors`: one group of two foundations, `seams` 1; note `groupings` and `viewBuilds`.
+32. `what=construction`: the new foundation's `floorBearingDegrees` is 0.
+33. `foundation?pts=14,7;22,7;22,9;14,9&material=Wood&built=0`: a faint blueprint, blue outline, no joints.
+34. `what=floors`: `groupings` and `viewBuilds` are as step 31 noted.
+35. `camera&x=18&y=9&zoom=20`: a second blue line about 8 px below its south edge, closed at each end.
+36. `camera&x=18&y=9&zoom=1`: the second line is gone and the outline stays.
+37. Set the Wood `<Foundation>` palette colour to `#3060C0FF` in the source `materials.xml` and restage.
+38. `view-config`: `"patternsChanged":["Wood floor palette"]`; the floors turn blue, the walls do not.
+39. Restore the colour, restage, `view-config`: the floors are brown again.
+40. `control?action=exit`.

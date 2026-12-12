@@ -730,6 +730,26 @@ namespace {
 					   ",\"levelBuilds\":" + std::to_string(report.levelBuilds) + ",\"viewKeys\":" + std::to_string(report.viewKeys) + "}";
 			}));
 
+			// The floor views (walls-with-height 17.10): the lift, and what each group of built foundations holds and
+			// drew, so a test sees a floor's joints, faces, and seams, that an unchanged base rebuilds nothing, and that
+			// a wall or a blueprint groups nothing again.
+			m_devRegistrations.push_back(owner->devServer().stateProvider("floors", [this]() {
+				const worldview::FloorViewsReport report = m_entityRenderer->floorReport();
+				char							  lift[32];
+				std::snprintf(lift, sizeof(lift), "%g", static_cast<double>(report.lift));
+				std::string groups;
+				for (const worldview::FloorGroupReport& group : report.groups) {
+					char level[32];
+					std::snprintf(level, sizeof(level), "%g", static_cast<double>(group.level));
+					groups += std::string(groups.empty() ? "" : ",") + "{\"foundations\":" + std::to_string(group.foundations) +
+							  ",\"chunks\":" + std::to_string(group.chunks) + ",\"level\":" + level + ",\"joints\":" + std::to_string(group.joints) +
+							  ",\"faceEdges\":" + std::to_string(group.faceEdges) + ",\"seams\":" + std::to_string(group.seams) +
+							  ",\"viewsResident\":" + std::to_string(group.viewsResident) + "}";
+				}
+				return std::string("{\"lift\":") + lift + ",\"groups\":[" + groups + "],\"viewBuilds\":" + std::to_string(report.viewBuilds) +
+					   ",\"levelBuilds\":" + std::to_string(report.levelBuilds) + ",\"groupings\":" + std::to_string(report.groupings) + "}";
+			}));
+
 			// Rooms overlay: scene-owned world-space layer that tints/outlines/labels
 			// detected rooms when toggled on (R). Reads the same RoomDetectionSystem
 			// records live; off by default.
@@ -1175,11 +1195,14 @@ namespace {
 			m_tileGpuTimer.end();
 			float tileMs = elapsedMs(tileStart, Clock::now());
 
-			// Flat construction (foundations, unbuilt walls and their openings) is the ground sub-layer of the
-			// world-depth-sorting layer model, flushed before the built walls: drawInstanced draws at once while
-			// batched primitives wait for a flush, so drawing the walls first would put them under the floors.
+			// Construction on the ground is the ground sub-layer of the world-depth-sorting layer model. Built floors
+			// draw first and at once, with nothing queued since the terrain; then the flat construction (unbuilt
+			// foundations, unbuilt walls and their openings), flushed before the built walls: drawInstanced draws at
+			// once while batched primitives wait for a flush, so drawing the walls first would put them under it.
 			// The wall views sync first: a graph whose view cannot be built draws flat, as a rejected graph.
 			m_entityRenderer->syncWalls(m_drawingSystem->world(), m_wallLook);
+			m_entityRenderer->syncFloors(m_drawingSystem->world());
+			m_entityRenderer->drawFloors(*m_camera, w, h);
 			m_drawingSystem->renderCommitted(w, h, m_entityRenderer->wallsDrawnFlat());
 			cedar::Primitives::flush();
 			m_entityRenderer->drawWalls(*m_camera, w, h);

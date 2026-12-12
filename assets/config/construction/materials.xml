@@ -11,10 +11,23 @@
     beauty                  - beauty contribution per m²
     speedModifier           - walking speed multiplier on the finished floor (1.0 = normal)
 
-  Pattern block:
-    emitter   - element emitter type name used by the renderer
-    seed      - base seed for deterministic pattern generation
-    color     - hex RGBA values for the material palette
+  Pattern block, one per structure kind: a material's <Foundation> block is its floor's
+  look and its <Wall> block is its wall's. Look only: /api/dev/view-config re-reads them
+  in a running game (docs/technical/rendering/walls-with-height.md, sections 3.5 and 17.2).
+    emitter   - what the surface is laid in: none (flat) or Floorboards
+    seed      - seeds the emitter with the material, never with a structure (0 to 4294967295)
+    palette   - hex RGBA colours: a floor's one colour; a wall's one or more, the cap reading the first
+  A Floorboards floor is drawn by its joints alone, the boards running the way each
+  foundation stores:
+    jointColor          - the joint lines between boards
+    boardWidthMeters    - how far apart the rows' joints are (0.05 to 1)
+    boardLengthMeters   - how far apart a row's end joints are (at least twice the width, at most 10)
+    jointWidthMeters    - the joint's width, where it is over the walls' stroke minimum
+                          (above 0, at most a quarter of the width)
+    rowStaggerFraction  - how far each row's end joints move along from the row before,
+                          as a fraction of a board's length (0.2 to 0.8)
+    rowJitterFraction   - how unevenly they move (0 to 0.2; the stagger less it at least 0.1,
+                          the stagger plus it at most 0.9)
 
   NOTE: All numeric values are starter estimates pending design tuning.
   Exact cost/work rates depend on the haul logistics decision (bulk containers,
@@ -36,14 +49,18 @@
       <!-- Planked floors are faster to walk on than bare ground -->
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
+        <emitter>Floorboards</emitter>
         <seed>1001</seed>
-        <!-- Warm pine tones: main plank body, highlight grain, shadow gap -->
+        <!-- The floor's colour: redder and darker than the wall's cap, so floor, wall, floor reads. -->
         <palette>
-          <color>#C8915AFF</color>
-          <color>#D9A870FF</color>
-          <color>#A06830FF</color>
+          <color>#A8764BFF</color>
         </palette>
+        <jointColor>#7A5536FF</jointColor>
+        <boardWidthMeters>0.25</boardWidthMeters>
+        <boardLengthMeters>1.8</boardLengthMeters>
+        <jointWidthMeters>0.01</jointWidthMeters>
+        <rowStaggerFraction>0.4</rowStaggerFraction>
+        <rowJitterFraction>0.1</rowJitterFraction>
       </pattern>
     </Material>
 
@@ -79,6 +96,12 @@
       add Stone here until a Stone item + harvestable rock source exist.
     -->
     <Material name="Wood">
+      <!-- The wall's own colour. No emitter, so the cap is flat. -->
+      <pattern>
+        <palette>
+          <color>#C8915AFF</color>
+        </palette>
+      </pattern>
       <!--
         Thickness presets — starter values pending design tuning.
         Light  (~single-stud frame):      0.15 m, lower HP, fastest to build

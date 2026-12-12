@@ -82,6 +82,16 @@ namespace geometry {
 	// The same, returning the hull.
 	Ring convexHull(std::vector<Vec2i64> points);
 
+	// Whether `point` lies within `toleranceMm` of `ring`'s outline. Exact.
+	bool vertexTouchesRing(const Vec2i64& point, const Ring& ring, std::int64_t toleranceMm);
+
+	// Whether two rings share a stretch of outline: some edge of one, cut at the other's corners that lie on
+	// it (within `toleranceMm`), has a piece longer than twice the tolerance whose two ends and middle all lie
+	// on the other's outline (within the tolerance), so the piece runs along the other ring. Rings that meet
+	// at one corner only do not touch, and neither does an edge that bridges a notch of the other with only
+	// its two ends on it. The same answer either way round.
+	bool ringsTouch(const Ring& first, const Ring& second, std::int64_t toleranceMm);
+
 	// Point-in-polygon is provided by Predicates.h (pointInPolygon), which takes
 	// the same std::vector<Vec2i64> a Ring aliases; included above.
 

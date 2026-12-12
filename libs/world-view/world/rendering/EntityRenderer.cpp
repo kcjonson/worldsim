@@ -58,6 +58,7 @@ namespace worldview {
 		uprightGather.gather(ctx, m_sortedUprights);
 		instancedDynamic.emitSorted(m_sortedUprights, uprightGather.stripUprightCount(), ctx, stats, uploads);
 		uploads = UploadBudget{};
+		floorsUploadFirst = !floorsUploadFirst;
 
 		// LRU cache eviction.
 		baked.evictLRU(processedChunks);
@@ -90,6 +91,30 @@ namespace worldview {
 			.viewportHeight = viewportHeight,
 			.pixelsPerMeter = m_pixelsPerMeter,
 			.uploads = uploads,
+		});
+		if (!floorsUploadFirst) {
+			floors.uploadBuilt(uploads);
+		}
+	}
+
+	void EntityRenderer::syncFloors(const construction::ConstructionWorld& world) {
+		const assets::GameViewConfig& viewConfig = assets::GameViewConfig::Get();
+		floors.sync({
+			.world = world,
+			.config = viewConfig.config(),
+			.viewRevision = viewConfig.revision(),
+			.patternRevision = assets::ConstructionRegistry::Get().floorPatternRevision(),
+		});
+	}
+
+	void EntityRenderer::drawFloors(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight) {
+		floors.draw({
+			.camera = camera,
+			.viewportWidth = viewportWidth,
+			.viewportHeight = viewportHeight,
+			.pixelsPerMeter = m_pixelsPerMeter,
+			.uploads = uploads,
+			.uploadsFirst = floorsUploadFirst,
 		});
 	}
 

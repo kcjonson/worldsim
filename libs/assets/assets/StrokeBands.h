@@ -84,6 +84,12 @@ namespace assets {
 		cedar::TessellatedMesh& out
 	);
 
+	/// Appends the open stroke `width` wide centred on the line through `points`, its two long edges feathered and
+	/// its two ends cut square (butt-ended), as appendFeatheredClosedStroke colours it. A point between two segments
+	/// is mitred, every vertex there shared by both, no further out than kFeatherMitreLimit offsets. Repeated points
+	/// are one; fewer than two distinct points draw nothing. Two points give appendFeatheredLine's band.
+	void appendOpenStroke(std::span<const glm::vec2> points, cedar::Color color, float width, float feather, cedar::TessellatedMesh& out);
+
 	/// Appends the band from `corner` along `along`, as wide as `across` is long (at right angles): cut hard on the
 	/// line it starts from and square at its two ends, its far edge feathered. For a part lying against edges something
 	/// else draws.
