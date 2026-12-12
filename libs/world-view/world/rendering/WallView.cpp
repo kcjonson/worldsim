@@ -1015,10 +1015,9 @@ namespace worldview {
 							const geometry::RegionEdge& candidate = loops[loopIndex][edge];
 							// Any wall edge of the region, not only one that names the notch's segment: the loops
 							// are joined, and a face that runs on along a wall in line carries the first wall's
-							// segment. No other edge can be taken for the face. One that passes both ends of the
-							// span at the wall's half thickness, faces the way this face does, and holds both feet
-							// lies on the face's own line over the opening, so what is drawn on it is drawn where the
-							// face is.
+							// segment. So another wall's face can be taken, and only when it lies within
+							// geometry::kFaceWithinMm of this wall's, faces the same way, and holds both feet: there
+							// the two draw as one face, and what is drawn on it is drawn where this wall's face is.
 							if (candidate.kind != geometry::RegionEdgeKind::Wall) {
 								continue;
 							}
