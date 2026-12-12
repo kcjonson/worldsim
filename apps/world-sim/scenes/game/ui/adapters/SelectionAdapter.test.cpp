@@ -10,6 +10,7 @@
 #include <ecs/ThoughtTesting.test.h>
 #include <ecs/World.h>
 #include <ecs/components/Needs.h>
+#include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/components/Colonist.h>
@@ -104,6 +105,8 @@ namespace world_sim {
 	// An episode in bursts reads its label alone until the first lands, then the bursts landed of its count beside it; an
 	// episode not in bursts reads its label alone.
 	TEST_F(SelectionAdapterTest, TheTaskLineCountsTheBurstsLanded) {
+		// The card's text is asked of the decision, which has no library here and so names none.
+		world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1U);
 		const ecs::EntityID colonist = world.createEntity();
 		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Bob"});
 		world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 20.0F});
