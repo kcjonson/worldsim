@@ -3,9 +3,9 @@
 **Created:** 2026-12-11
 **Companions:** [Game clock](../design/features/game-clock.md) (how the planet's day and year become time in the game), [Season system](../design/features/season-system.md) (the orbital position slider and the globe's seasonal snow), [Planet parameters](../design/features/world-generation/planet-parameters.md) (the creator's inputs), [World generation implementation](./world-generation-implementation.md) (PlanetParams, derive(), det_math)
 
-The math that turns a generated planet into its year, its day, and where its sun is: the orbit from Kepler, the spin after tides have worked on it, the sun's position and sunlight at any place and time, seasons named by each place's own sunlight, and the clock's day count. Worldgen calls it at generation time for seasonal climate samples and for the globe's orbital position slider; the game calls it whenever it asks about the sun. It is one set of pure functions of the stored planet data, a time, and a place, in `worldgen`, on `det_math`.
+The math that turns a generated planet into its year, its day, and where its sun is: the orbit from Kepler, the spin after tides have worked on it, the sun's position and sunlight at any place and time, seasons read from each place's own sunlight, and the clock's day count. Worldgen calls it at generation time for seasonal climate samples and for the globe's orbital position slider; the game calls it whenever it asks about the sun. It is one set of pure functions of the stored planet data, a time, and a place, in `worldgen`, on `det_math`.
 
-Terms: the **year** is the orbital period. A **solar day** is the time from one noon to the next at a place, as against the **sidereal day**, one turn of the planet against the stars. The **season angle** is the sun's longitude seen from the planet, measured round the orbit from the northern spring equinox (0 at the equinox, 90 deg at the northern summer solstice); astronomers call it L_s. **Perihelion** is the orbit's closest approach to the star. The **orbit fraction** is the fraction of the year since perihelion, linear in time. **North** is the pole the planet spins counterclockwise around seen from above it (the right-hand rule).
+Terms: the **year** is the orbital period. A **solar day** is the time from one noon to the next at a place, as against the **sidereal day**, one turn of the planet against the stars. The **season angle** is the sun's longitude seen from the planet, measured round the orbit from the equinox where the sun crosses the equator heading north (0 there, 90 deg where it stands furthest north); astronomers call it L_s. **Perihelion** is the orbit's closest approach to the star. The **orbit fraction** is the fraction of the year since perihelion, linear in time. **North** is the pole the planet spins counterclockwise around seen from above it (the right-hand rule).
 
 ---
 
@@ -19,7 +19,7 @@ Terms: the **year** is the orbital period. A **solar day** is the time from one 
 6. The axial tilt runs 0 to 180 deg under the right-hand rule. Above 90 the planet spins backwards against its orbit. The sidereal rotation is always positive; there is no negative rotation period.
 7. The year is derived from the orbit by Kepler's third law and is never an input.
 8. The game clock runs on even mean solar time; the sun's position comes from the real geometry, so solar noon drifts round the clock through the year (the equation of time). There is no separate equation-of-time feature.
-9. Seasons are named per place, by latitude and longitude, from that place's own sunlight cycle. The astronomical season angle is exposed beside it, never instead of it.
+9. Seasons are per place, by latitude and longitude, from that place's own sunlight cycle: a phase, a swing, and whether the swing is large enough to count. Seasons have no names. The astronomical season angle is exposed beside them, never instead of them.
 10. There is no tidally locked state or flag anywhere. A planet whose tides have settled its spin has a solar rate of zero, or of half an orbit, and that is all.
 11. Units: positions are `LatLon` in degrees, the one latitude and longitude type in worldgen, and so are the stored angles (`axialTilt`, the orbital alignment). Everything the functions compute and return is in radians, with names ending in `Radians`. A degree value is converted once, where a function reads it. There are no degree and radian overload pairs.
 
@@ -155,7 +155,9 @@ Gladman's time to lock is the initial spin over `spinChangeRate`.
 | `kTidalQualityFactor` | 100 | Gladman et al. 1996, the usual rocky-planet value |
 | `kMomentOfInertiaFactor` | 0.3308 | Earth's (Williams 1994, AJ 108, 711) |
 
-Every planet takes the same constants, whatever its size. The spin change over a planet's age scales as 1 / Q, and Q is the least certain of the three: Earth's present tidal dissipation, mostly in its oceans, is equivalent to a Q of about 12.
+Every planet takes the same constants, whatever its size. The spin change over a planet's age scales as 1 / Q, and Q is the least certain of the three: Earth's present tidal dissipation, mostly in its oceans, is equivalent to a Q of about 12, which would end the default planet near a 44 h solar day rather than the 25.45 h these constants give it.
+
+The constants stay as they are, and a planet's day is set through its starting spin: the default world's `rotationRate` is chosen so the actual day lands where the default world wants it. On the default planet (the Sun, 1 AU, an Earth's mass and size, 4.5e9 yr) a 24 h solar day takes a `rotationRate` of 0.946165 Earth days, a 22.708 h sidereal day at formation, which the Sun brakes to 23.934 h sidereal. Earth's real braking comes mostly from its Moon, which isn't modelled.
 
 ### The equilibrium spin
 
@@ -416,7 +418,7 @@ struct PlanetTime {
 
 struct SunState {
     double orbitFraction{};                 // [0, 1), 0 = perihelion
-    double seasonAngleRadians{};            // astronomical; 0 = northern spring equinox
+    double seasonAngleRadians{};            // astronomical; 0 = the sun crossing the equator heading north
     double declinationRadians{};
     double distanceRatio{};                 // r / semi-major axis
     double fluxWattsPerSquareMeter{};       // at the planet's current distance
@@ -445,12 +447,10 @@ std::optional<double> nextSunEvent(const PlanetOrbit& orbit, PlanetTime from, do
                                    LatLon place, SunEventKind kind);
 
 // worldgen/orbit/Season.h
-enum class SeasonName { None, Spring, Summer, Autumn, Winter };
-
 struct SeasonState {
-    SeasonName name{SeasonName::None};   // None where this place's swing is under the threshold
     double phaseRadians{};               // [0, 2 pi): pi/2 = this place's sunlight peak, 3 pi/2 its low
     double swingFraction{};              // (greatest - least) / planet annual mean, section 9
+    bool hasSeasonalSwing{};             // swingFraction reaches kSeasonSwingThreshold
 };
 
 SeasonState seasonAt(const PlanetOrbit& orbit, PlanetTime time, LatLon place);
@@ -471,7 +471,7 @@ ClockStart startClock(const PlanetOrbit& orbit, double sliderOrbitFraction, LatL
 ClockReading readClock(const PlanetOrbit& orbit, const ClockStart& clockStart, double secondsSinceStart);
 ```
 
-The world creator runs `derivePlanetOrbit` as the parameters change and shows the year, the solar day, and the actual spin and tilt next to the inputs. The worldgen stages that read `params.rotationRate` for circulation (AtmosphereStage, PrecipitationStage, ClimateField's cell edges) read the actual sidereal day instead, `orbit.siderealDaySeconds / kSecondsPerEarthDay`, since the planet's air turns with its actual spin; a sidereal day of infinity (no spin) clamps to the stages' slowest modelled rotation, 100 days.
+The world creator runs `derivePlanetOrbit` as the parameters change and shows the starting spin the player set beside the actual sidereal and solar day it ends at, with the year and the actual tilt. The worldgen stages that read `params.rotationRate` for circulation (AtmosphereStage, PrecipitationStage, ClimateField's cell edges) read the actual sidereal day instead, `orbit.siderealDaySeconds / kSecondsPerEarthDay`, since the planet's air turns with its actual spin; a sidereal day of infinity (no spin) clamps to the stages' slowest modelled rotation, 100 days.
 
 `PlanetTime::secondsSinceStart` is game seconds since the first landing, the planet time [Game clock](../design/features/game-clock.md#time-of-day-and-season-are-local) defines. A double holds whole seconds exactly to 2^53 (285 million years) and has a spacing of 4 microseconds at 1000 years; section 5's cycle counts are reduced before any trig; and summing frame deltas into it is not an error to correct, because that sum is planet time by definition and every reader takes the same number. IEEE addition is correctly rounded, so the same sequence of deltas gives the same time on every platform. Integer ticks would buy nothing the sim can use while its step is a real frame's delta.
 
@@ -485,15 +485,15 @@ The planet file stores `axialTilt` (float64) right after `rotationRate`, and the
 
 ### The astronomical season angle
 
-The season angle is in `SunState`. North of the equator its quarters are spring (0 to 90 deg, from the equinox), summer (90 to 180), autumn and winter; south of it, add 180 deg. It is exact and cheap, and it is what a calendar or a lore text would name. It is not what the HUD names, because it is blind to eccentric seasons, to the equator's two yearly peaks, and to slow rotators.
+The season angle is in `SunState`. It is exact and cheap, and a calendar or a lore text can count by it. It is not a place's season, because it is blind to eccentric seasons, to the equator's two yearly peaks, and to slow rotators.
 
 ### Seasons by a place's own sunlight
 
-A place's season is where it is in its own cycle of sunlight: summer when its sunlight peaks, winter at its low. That one rule covers every planet:
+A place's season is where it is in its own cycle of sunlight, from its peak to its low and back. That one rule covers every planet:
 
 - An Earth: the usual seasons, opposite in the two hemispheres.
-- No tilt, an eccentric orbit: a planet-wide summer round perihelion and winter round aphelion.
-- Any tilt: the equator's sunlight peaks twice a year, at the equinoxes; whether that reads as two summers depends on the swing (below).
+- No tilt, an eccentric orbit: one planet-wide cycle, peaking round perihelion and lowest round aphelion.
+- Any tilt: the equator's sunlight peaks twice a year, at the equinoxes; whether that reads as two cycles a year depends on the swing (below).
 - A backward-spinning planet: the same as its mirror below 90 deg.
 - A slow rotator: each longitude has its own cycle, its long days and nights included.
 
@@ -532,14 +532,14 @@ The worst case is under 2 million closed-form evaluations on load, whatever the 
 ```
 range           = greatestSunlight - leastSunlight
 if range < kSeasonFlatFraction * planetAnnualMean:     kSeasonFlatFraction 1e-9
-    phaseRadians = 0, name = None
+    phaseRadians = 0
 level           = clamp(2 (sunlightNow - leastSunlight) / range - 1, -1, 1)       1 at the peak, -1 at the low
 rising          = sunlightLater > sunlightNow
 phaseRadians    = rising ? wrap to [0, 2 pi) of (pi/2 - acos(level)) : pi/2 + acos(level)
-name:  Summer [pi/4, 3pi/4), Autumn [3pi/4, 5pi/4), Winter [5pi/4, 7pi/4), Spring [7pi/4, pi/4)
+hasSeasonalSwing = swingFraction >= kSeasonSwingThreshold
 ```
 
-The phase lines up with the season angle on an Earth-like planet (the northern summer solstice is season angle pi/2 and phase about pi/2 at northern places), and each season is a quarter of the cycle centred on the peak or the low. A cycle with two peaks a year runs through the phases twice.
+The phase lines up with the season angle on an Earth-like planet (the sun furthest north is season angle pi/2, and phase about pi/2 at northern places). A cycle with two peaks a year runs through the phases twice.
 
 ### When there are no seasons
 
@@ -548,9 +548,9 @@ planetAnnualMean = solarConstant / (4 sqrt(1 - eccentricity^2))
 swingFraction    = (greatestSunlight - leastSunlight) / planetAnnualMean
 ```
 
-The swing is measured against the planet's global annual mean rather than the place's own mean: at a pole any tilt at all gives polar night, so its swing against its own mean is always about pi, even where the summer sun is a sliver.
+The swing is measured against the planet's global annual mean rather than the place's own mean: at a pole any tilt at all gives polar night, so its swing against its own mean is always about pi, even where the sun at its highest is a sliver.
 
-`kSeasonSwingThreshold` is 0.2. A place below it has `SeasonName::None` (its phase is still computed), and the planet has seasons when any entry of its profile reaches it. Tilt and eccentricity both add to the swing, so the bar is on the swing, never on either alone. Why 0.2, with the other parameter at zero:
+`kSeasonSwingThreshold` is 0.2. A place below it has `hasSeasonalSwing` false (its phase is still computed), and the planet has seasons when any entry of its profile reaches it. Tilt and eccentricity both add to the swing, so the bar is on the swing, never on either alone. Why 0.2, with the other parameter at zero:
 
 - On Earth (seasonAngleAtPerihelion 283 deg) the swing is 0.16 at the equator, reaches 0.20 at 8 deg and is 0.24 at 10 deg. The deep tropics, with wet and dry seasons but no warm and cold ones, fall under the bar. Where that edge sits depends on the alignment, between about 2 and 9 deg over all alignments, but the equator stays under the bar at every alignment (at most 0.17).
 - A planet with no tilt has seasons from an eccentricity of about 0.04 (0.15 at 0.03, 0.20 at 0.04, 0.26 at 0.05). Earth's own 0.0167 gives 0.085, too little to feel.
@@ -569,6 +569,8 @@ The orbital position slider (world generation and landing) is an orbit fraction:
 3. When `dailyMeanIsLocal` is false the start doesn't snap. Half a solar day is then more than 1/60 of the year, and a snap would move the season visibly. The start is the slider's position.
 4. The time zone is the first landing site's longitude. When `solarDaysPerOrbit == 0`, `clockSecondsAtStart = kMorningClockSeconds` (21600, with no division by the infinite day). Otherwise `clockSecondsAtStart = sunAt(orbit, planetTimeOrigin, landingSite).localMeanTimeFraction * solarDaySeconds`; the landing site is on the zone's longitude, so its local mean time is the zone's.
 
+The snap is silent, as the landing pick is: the slider stays where the player put it, and nothing on screen shows the start moved.
+
 An hour on the clock is 3600 game seconds. `ClockStart` is saved with the game, not the planet: the same planet can be landed on at any orbital position.
 
 The orbital alignment refers to the reference perihelion, `orbitCycles` 0, the one the slider's 0 marks. Worldgen's samples and the globe's slider use the year that starts there (orbit fractions 0 to 1), and planet time 0 lies in it or within half a solar day of it. On a fast-rotating or settled planet every year is the same, and on a slow one the year after the reference perihelion is the one worldgen sampled.
@@ -584,7 +586,7 @@ else:
     dayNumber = 1 + round((clockSeconds - secondsSinceMidnight) / solarDaySeconds)
 ```
 
-`fmod` is exact, so the day boundary is the same bits everywhere. A negative `solarDaysPerOrbit` (a sun crossing backwards) counts days the same way: `solarDaySeconds` is positive and `localMeanTimeFraction` still increases with time. Midnight is the mean sun's lowest point at the zone's longitude; the true sun drifts round it by the equation of time. When the solar rate is zero there is no midnight: the day stays Day 1 and the clock counts up from 06:00 without end. When it is not zero but tiny, the clock starts from the zone's true mean time at landing, which can already be very large: the last midnight may have been years ago.
+`fmod` is exact, so the day boundary is the same bits everywhere. A negative `solarDaysPerOrbit` (a sun crossing backwards) counts days the same way: `solarDaySeconds` is positive and `localMeanTimeFraction` still increases with time. Midnight is the mean sun's lowest point at the zone's longitude; the true sun drifts round it by the equation of time. When the solar rate is zero there is no midnight: the day stays Day 1 and the clock counts up from 06:00 without end. When it is not zero but tiny, the clock starts from the zone's true mean time at landing, however many hours that reads: the last midnight may have been years ago. The physics stands here. Tides settle most slow planets to an exact resonance, so a planet this close to a match that hasn't settled is rare.
 
 ## 11. Worked checks
 
@@ -597,18 +599,19 @@ Test expectations for the implementation. Angle tolerances are bounded by `det_m
 | Earth declination | season angle 90 deg | 23.44 deg (+-1e-7 deg) |
 | Earth day length | latitude 40, season angle 90, eccentricity 0 | geometric 14.84 h; to the disk top (Sun's radius at 1 AU) 14.90 h (+-0.02) |
 | Earth daily sunlight | eccentricity 0: equator at an equinox; north pole at season angle 90 | 433.2 W/m^2; 541.4 W/m^2 (+-0.1) |
-| Earth seasons | eccentricity 0.0167, tilt 23.44, seasonAngleAtPerihelion 283 | swing 0.157 at the equator (None), 0.209 at 8.5 deg, 0.237 at 10 deg (both named) (+-0.003); planet has seasons |
-| No tilt, no eccentricity | tilt 0, eccentricity 0 | every place: phase 0, None, swing 0; planet has no seasons |
+| Earth seasons | eccentricity 0.0167, tilt 23.44, seasonAngleAtPerihelion 283 | swing 0.157 at the equator (hasSeasonalSwing false), 0.209 at 8.5 deg, 0.237 at 10 deg (both true) (+-0.003); planet has seasons |
+| No tilt, no eccentricity | tilt 0, eccentricity 0 | every place: phase 0, swing 0, hasSeasonalSwing false; planet has no seasons |
 | Azimuth and the sun vector | Earth, eccentricity 0, season angle 0 | equator at noon: sunUp 1, sunEast 0, sunNorth 0 (+-1e-12); latitude 40 at noon: elevation 50 deg (+-1e-7 deg), azimuth 180 deg (+-1e-9 deg); latitude 40 at hour angle +90 deg: elevation 0, azimuth 270 deg (+-1e-7 deg) |
 | Mars (spin given) | semiMajorAxis 1.523679, planetMass 0.107, sidereal 88642.66 s, tilt 25.19 | year 686.97 d; solar day 88775.2 s (+-0.5) |
 | Venus (spin given) | semiMajorAxis 0.723332, planetMass 0.815, sidereal 243.0185 d, tilt 177.36 | year 224.70 d; solarDaysPerOrbit 1.9246 (+-1e-4), positive, so the sun rises in the local east under the right-hand rule; solar day 116.75 d; declinations identical to a tilt of 2.64 (+-1e-12) |
-| No tilt, eccentric | tilt 0, eccentricity 0.1, semiMajorAxis 1 | declination always 0; equator daily mean 534.8 W/m^2 at perihelion, 358.0 at aphelion; summer at every place round perihelion, winter round aphelion; equation of time peaks at +-11.47 deg of hour angle (+-0.01) |
+| No tilt, eccentric | tilt 0, eccentricity 0.1, semiMajorAxis 1 | declination always 0; equator daily mean 534.8 W/m^2 at perihelion, 358.0 at aphelion; every place's phase pi/2 round perihelion and 3 pi/2 round aphelion; equation of time peaks at +-11.47 deg of hour angle (+-0.01) |
 | Slow rotator (spin given) | semiMajorAxis 0.387098, planetMass 0.0553, eccentricity 0.2056, tilt 0, 1.5 rotations per orbit | year 87.969 d; solarDaysPerOrbit 0.5 exactly; solar day 175.94 d, two years; dailyMeanIsLocal false; the noon longitude at each perihelion moves by 180 deg (+-1e-9) from one year to the next; seasons differ by longitude |
 | Synchronous by tides | starMass 0.3, starRadius 0.3, semiMajorAxis 0.1, rotationRate 1, axialTilt 23.4, eccentricity 0, planetAge 4.5e9 | year 21.09 d; settling 8.79e5 yr (+-1%); siderealRotationsPerOrbit exactly 1; tilt 0; solarDaysPerOrbit exactly 0; the hour angle at every place constant over time; clock Day 1 forever, from 06:00 |
 | Synchronous, eccentric | as above with eccentricity 0.1 | equilibrium 1.0 turns per orbit (pseudo-synchronous 1.060); noon longitude rocks +-11.47 deg once a year (+-0.01) |
 | Resonance rule | eccentricity 0.19; 0.21; 0.2056; 0.3; 0.5 | 1.0; 1.5; 1.5; 1.5; 3.0 turns per orbit |
 | Mercury-sized body settles | starMass 1, semiMajorAxis 0.387098, planetMass 0.0553, planetRadius 0.383, rotationRate 1, planetAge 4.5e9 | eccentricity 0: settles in 2.72e8 yr (+-1%) to 1.0 turns per orbit; eccentricity 0.2056: 2.70e8 yr (+-1%) to 1.5 turns per orbit, solarDaysPerOrbit exactly 0.5, tilt 0 |
-| Earth despinning | the default planet (rotationRate 1.0, a 24.000 h sidereal day), planetAge 4.5e9 | sidereal 25.374 h, solar 25.448 h (+-0.005); not settled; tilt unchanged |
+| Earth despinning | the default planet with rotationRate 1.0 (a 24.000 h sidereal day), planetAge 4.5e9 | sidereal 25.374 h, solar 25.448 h (+-0.005); not settled; tilt unchanged |
+| Default day | the default planet with rotationRate 0.946165 (a 22.708 h sidereal day), planetAge 4.5e9 | sidereal 23.934 h, solar 24.000 h (+-0.005) |
 | Tilt crossover | eccentricity 0 | annual mean at the pole below the equator's at tilt 53.5, above at 54.5 |
 | Equation of time, tilt only | eccentricity 0, tilt 23.44 | peak 2.467 deg of hour angle (+-0.001) |
 | Kepler | eccentricity 0.95, mean anomaly across (-pi, pi] | residual of `meanAnomaly - (eccentricAnomaly - eccentricity sin(eccentricAnomaly))` under 1e-12 |
@@ -616,7 +619,7 @@ Test expectations for the implementation. Angle tolerances are bounded by `det_m
 | Daily mean against the integral | eccentricity 0, 0.3, 0.6, 0.9, each at perihelionSolarDaysPerYear exactly 30; tilt 23.44, latitude 40, longitudes every 30 deg, orbit fractions 0, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 0.9, 0.95, 0.98 | `dailyMeanIsLocal` true; mean of `insolation` over one solar day centred on the instant (2000 trapezoid steps) differs from `dailyMeanInsolation` by at most 0.025 times the current flux |
 | Season signal, full arc | any planet, arcHalfWidth pi | `seasonSignal` equals `dailyMeanInsolation` (+-1e-9 relative) at every latitude, polar day and night included |
 | Season profile cost | eccentricity 0.95 with 1308 solar days per orbit; a settled 3:2 planet; solarDaysPerOrbit 0.37 | profiles built by the full-day, resonant and third ways, with 65,160, 1,918,080 and 1,668,096 signal evaluations |
-| Sun events | Earth-like planet, eccentricity 0; latitude 66.82 at the winter solstice (a day of about 11.4 min); latitude 66.29 at the summer solstice (a night of about 8 min) | both the short day's sunrise and sunset and the short night's sunset and sunrise are found, though each is shorter than one 15-minute step |
+| Sun events | Earth-like planet, eccentricity 0; latitude 66.82 at season angle 270 deg (a day of about 11.4 min); latitude 66.29 at season angle 90 deg (a night of about 8 min) | both the short day's sunrise and sunset and the short night's sunset and sunrise are found, though each is shorter than one 15-minute step |
 | Morning start | solar day 10 h, polar night at the landing | clockSecondsAtStart 9000 s (+-1e-3 s), a quarter of the day, before noon |
 | Clock rollover | solar day 86400 s, clockSecondsAtStart 0 | at 86399.9 s: Day 1, 86399.9 s; at 86400 s: Day 2, 0 s |
 | Backward sun | tilt 0, 0.5 rotations per orbit (solarDaysPerOrbit -0.5) | solar day two years; the day number rolls over every two years; localMeanTimeFraction increases with time |
@@ -651,13 +654,6 @@ Test expectations for the implementation. Angle tolerances are bounded by `det_m
 - AtmosphereStage, PrecipitationStage and ClimateField's cell edges read the actual sidereal day. Even the default planet's spin changes by 5% (section 11), so this changes all climate output: the worldgen goldens, the WorldHash goldens, and the heavy acceptance gates are rebaselined in the same change, and the Quick Start planet is regenerated.
 - The climate's seasonal cycle, `T(month) = T_mean + A cos(2 pi month / 12)` with `A` baked as `temperatureRange` in AtmosphereStage (eccentricity widens it, tilt plays no part), is replaced by the worldgen seasonal climate work with samples of `meanInsolation` at orbital positions, per latitude on a planet where `dailyMeanIsLocal` and per place otherwise. Its spec is its own; this one gives it the function.
 - The game clock builds on `PlanetClock.h`, as [Game clock](../design/features/game-clock.md#effect-on-the-code) lists. `PlanetTime::secondsSinceStart` is `TimeSystem::simulationSeconds` once that spec redefines it as game seconds; the `simulationSeconds` of the code it replaces counts game minutes (`kSimulationSecondsPerGameHour` 60), and is not passed in.
-
-## Open questions
-
-- The default planet's day (owner: the default world's day length). With these tidal constants the Sun alone slows the default planet from a 24 h sidereal day to a 25.37 h sidereal, 25.45 h solar day over its 4.5 Gyr. The spin change scales as 1 / Q: at Earth's present effective Q of about 12 the same planet would end near a 44 h solar day. The default `rotationRate` is picked knowing this, or the constants are revisited; Earth's real braking comes mostly from its Moon, which isn't modelled.
-- Whether a season's name follows sunlight or temperature (owner: worldgen seasonal climate, with Weather). Sunlight peaks about a month before the warmest weather on Earth's land, more over ocean. This spec names seasons by sunlight; if the names should follow the temperature lag, `seasonAt` takes the lag from the climate.
-- The landing snap near the bar (owner: the landing site screen). A planet just at 30 solar days a year at the perihelion pace can move up to 1/60 of its year when snapped; whether the slider shows the snapped position is a call for that screen.
-- The tiny but not zero solar rate (owner: time-of-day and season simulation). A planet whose solar day is years long starts its clock at its true mean time, which can read hundreds of thousands of hours; one whose rate is exactly zero starts at 06:00. The jump between the two is real but odd on screen.
 
 ## References
 

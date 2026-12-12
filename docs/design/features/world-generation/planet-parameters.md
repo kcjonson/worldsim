@@ -127,7 +127,7 @@ Physical characteristics that define the planet itself.
 ### Rotation Rate
 
 **Range**: 0.1 - 100 Earth days per rotation
-**Default**: 1.0 (24-hour day)
+**Default**: the starting spin that lands the default world's actual day where it wants it; 0.946165 (a 22.708 h sidereal day at formation) gives a 24 h solar day after tides
 
 The sidereal rotation period, one turn against the stars, always positive; a planet spinning backwards has an axial tilt above 90 degrees instead. It is the planet's spin when it formed: the star's tides brake it over the planet's age, and the spin the planet has now is derived ([Derived spin](#derived-spin-after-tides)). The solar day, noon to noon, comes from the actual spin and the year.
 
@@ -275,7 +275,7 @@ The planet's orbit around its star determines seasons, temperature variations, a
 
 **Gameplay Impact**:
 - 0.0 - 0.1: Minimal seasonal variation (circular orbit)
-- 0.3 - 0.5: Significant seasons (hot summers, cold winters)
+- 0.3 - 0.5: Significant seasons (a large swing between hot and cold)
 - 0.7 - 0.9: Extreme seasons (scorching vs. freezing)
 
 **Examples**:
@@ -313,7 +313,7 @@ The star's tides brake a planet's spin toward an equilibrium over its age, faste
 - Far from its star (an Earth at 1 AU from the Sun), the spin slows a little and the tilt stays.
 - Close to a dim star, the spin settles into a whole or half-whole number of turns per orbit and the tilt goes to 0. At one turn per orbit the same side always faces the star and the solar day has no end; a planet that settles at a different number has a very long solar day.
 
-`derivePlanetOrbit` works out the actual spin and tilt, in the creator as the parameters change and on every load, from the stored parameters; they are never stored themselves. The creator shows them, the solar day and the year beside the inputs. The model, its constants and what it leaves out are in [Planet orbit and rotation](../../../technical/planet-orbit-and-rotation.md#4-tidal-despinning).
+`derivePlanetOrbit` works out the actual spin and tilt, in the creator as the parameters change and on every load, from the stored parameters; they are never stored themselves. The creator shows the starting spin the player set beside the actual day it ends at, sidereal and solar, with the actual tilt and the year. The tidal constants are fixed; a planet gets the day it should have through its starting spin. The model, its constants and what it leaves out are in [Planet orbit and rotation](../../../technical/planet-orbit-and-rotation.md#4-tidal-despinning).
 
 ## 4. Generator Properties
 
