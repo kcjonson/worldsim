@@ -2,7 +2,7 @@
 
 #include "scenes/shared/SalalUi.h"
 
-#include <ui/Context.h>
+#include <sitka/Context.h>
 
 #include <format>
 #include <string>
@@ -16,7 +16,7 @@ namespace world_sim {
 		constexpr float kLine1Size = 12.0F;
 		constexpr float kLine2Size = 10.0F;
 
-		ui::ColorToken statusColor(const adapters::GlobalTaskDisplayData& task) {
+		sitka::ColorToken statusColor(const adapters::GlobalTaskDisplayData& task) {
 			return task.isBlocked ? tokens::color::textDim : tokens::color::statusOk;
 		}
 
@@ -26,15 +26,15 @@ namespace world_sim {
 		: task(args.task) {}
 
 	void GlobalTaskRow::onMount() {
-		const ui::Theme& theme = getContext()->getTheme();
-		setLayout({.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = 2.0F, .padding = kPadding});
+		const sitka::Theme& theme = getContext()->getTheme();
+		setLayout({.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 2.0F, .padding = kPadding});
 		setMargin(2.0F);
-		const ui::Style		   line1Style{.color = theme.get(tokens::color::text), .fontSize = kLine1Size};
-		ui::Ref<ui::Component> head =
-			addChild<ui::Component>({.layout = {.display = ui::Display::Flex, .gap = kGap, .alignItems = ui::AlignItems::Start}});
-		description = head.addChild<ui::Text>({.layout = {.flexGrow = 1.0F}, .style = line1Style, .wrap = true});
-		where = head.addChild<ui::Text>({.layout = {.flexShrink = 0.0F}, .style = line1Style});
-		line2 = addChild<ui::Text>({.style = {.fontSize = kLine2Size}, .wrap = true});
+		const sitka::Style		   line1Style{.color = theme.get(tokens::color::text), .fontSize = kLine1Size};
+		sitka::Ref<sitka::Component> head =
+			addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = kGap, .alignItems = sitka::AlignItems::Start}});
+		description = head.addChild<sitka::Text>({.layout = {.flexGrow = 1.0F}, .style = line1Style, .wrap = true});
+		where = head.addChild<sitka::Text>({.layout = {.flexShrink = 0.0F}, .style = line1Style});
+		line2 = addChild<sitka::Text>({.style = {.fontSize = kLine2Size}, .wrap = true});
 		show();
 	}
 
@@ -44,9 +44,9 @@ namespace world_sim {
 	}
 
 	void GlobalTaskRow::show() {
-		ui::Text* what = description.get();
-		ui::Text* at = where.get();
-		ui::Text* second = line2.get();
+		sitka::Text* what = description.get();
+		sitka::Text* at = where.get();
+		sitka::Text* second = line2.get();
 		if (what == nullptr || at == nullptr || second == nullptr) {
 			return;
 		}

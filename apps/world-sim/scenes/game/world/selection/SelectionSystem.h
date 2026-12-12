@@ -17,7 +17,7 @@
 #include "SelectionTypes.h"
 
 #include <ecs/World.h>
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 #include <polygon/Polygon.h> // geometry::Ring
 #include <world/camera/WorldCamera.h>
 #include <world/rendering/SelectionOutline.h>		 // entity outline injected into the depth-sort pass

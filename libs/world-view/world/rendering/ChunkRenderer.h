@@ -16,10 +16,10 @@
 #include "world/camera/WorldCamera.h"
 #include "world/rendering/GroundTileBank.h"
 
-#include <backend/gl/GLBuffer.h>
-#include <backend/gl/GLTexture.h>
-#include <backend/gl/GLVertexArray.h>
-#include <backend/gl/Shader.h>
+#include <cedar/backend/gl/GLBuffer.h>
+#include <cedar/backend/gl/GLTexture.h>
+#include <cedar/backend/gl/GLVertexArray.h>
+#include <cedar/backend/gl/Shader.h>
 
 #include <array>
 #include <chrono>
@@ -71,15 +71,15 @@ class ChunkRenderer {
 	/// distance field (keyed by terrainPolygons().version). A chunk with no water
 	/// in reach holds no distance-field textures and draws the no-water path.
 	struct ChunkTextures {
-		Renderer::GLTexture tileData;
-		Renderer::GLTexture groundMacro; ///< 257x257 RGBA8, same version as tileData
+		cedar::GLTexture tileData;
+		cedar::GLTexture groundMacro; ///< 257x257 RGBA8, same version as tileData
 		uint32_t tileVersion = 0;
 
-		Renderer::GLTexture sdfTileMap; ///< 32x32 R16UI atlas cell per 16 m tile; invalid when no near tiles
-		Renderer::GLTexture sdfNear;	///< near tiles in an atlas, nearColumns cells per row
-		Renderer::GLTexture sdfFar;
-		Renderer::GLTexture shoreProfile;
-		Renderer::GLTexture channelFrame;
+		cedar::GLTexture sdfTileMap; ///< 32x32 R16UI atlas cell per 16 m tile; invalid when no near tiles
+		cedar::GLTexture sdfNear;	///< near tiles in an atlas, nearColumns cells per row
+		cedar::GLTexture sdfFar;
+		cedar::GLTexture shoreProfile;
+		cedar::GLTexture channelFrame;
 		int nearColumns = 1;
 		bool hasWater = false;
 		bool waterUploaded = false;
@@ -145,15 +145,15 @@ class ChunkRenderer {
 	std::chrono::steady_clock::time_point startTime = std::chrono::steady_clock::now();
 
 	bool glInitAttempted = false;
-	Renderer::Shader shader;
-	Renderer::GLVertexArray quadVAO;
-	Renderer::GLBuffer quadVBO;
+	cedar::Shader shader;
+	cedar::GLVertexArray quadVAO;
+	cedar::GLBuffer quadVBO;
 
 	// 1x1 stand-ins bound for a water chunk's empty textures (clamped, so every lookup reads the default)
-	Renderer::GLTexture defaultTileMap;	 ///< kNoNearTile
-	Renderer::GLTexture defaultFar;		 ///< kLandSdfTexel
-	Renderer::GLTexture defaultProfile;	 ///< zero
-	Renderer::GLTexture defaultFrame;	 ///< zero
+	cedar::GLTexture defaultTileMap;	 ///< kNoNearTile
+	cedar::GLTexture defaultFar;		 ///< kLandSdfTexel
+	cedar::GLTexture defaultProfile;	 ///< zero
+	cedar::GLTexture defaultFrame;	 ///< zero
 
 	std::unordered_map<world::ChunkCoordinate, ChunkTextures> textureCache;
 

@@ -12,7 +12,7 @@
 #include "assets/AssetRegistry.h"
 
 #include <nav/NavCoords.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 #include <visibility/Visibility.h>
 
 #include <algorithm>

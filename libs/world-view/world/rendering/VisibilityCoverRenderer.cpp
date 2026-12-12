@@ -11,9 +11,9 @@
 #include <ecs/systems/VisionSystem.h>
 #include <nav/NavCoords.h>
 
-#include <primitives/MaskImage.h>
-#include <primitives/Primitives.h>
-#include <primitives/WorldCamera.h>
+#include <cedar/primitives/MaskImage.h>
+#include <cedar/primitives/Primitives.h>
+#include <cedar/primitives/WorldCamera.h>
 
 #include <GL/glew.h>
 #include <glm/geometric.hpp>
@@ -30,7 +30,7 @@ namespace worldview {
 
 	namespace {
 
-		namespace Primitives = Renderer::Primitives;
+		namespace Primitives = cedar::Primitives;
 
 		// The fills reach this far past the view, so their own anti-aliased edges fall outside it.
 		constexpr float kCoverOverhangPixels = 4.0F;
@@ -44,7 +44,7 @@ namespace worldview {
 		constexpr GLint kAlphaBitsNeeded = 8;
 		constexpr GLint kDepthBitsNeeded = 24;
 
-		Foundation::Vec2 toWorldMeters(const geometry::Vec2i64& millimetres) {
+		cedar::Vec2 toWorldMeters(const geometry::Vec2i64& millimetres) {
 			return {
 				static_cast<float>(static_cast<double>(millimetres.x) / static_cast<double>(geometry::kMillimetersPerMeter)),
 				static_cast<float>(static_cast<double>(millimetres.y) / static_cast<double>(geometry::kMillimetersPerMeter))
@@ -62,7 +62,7 @@ namespace worldview {
 			glm::dvec2 originMm{0.0};
 			double	   pixelsPerMm = 1.0;
 
-			[[nodiscard]] Foundation::Vec2 operator()(glm::dvec2 millimetres) const {
+			[[nodiscard]] cedar::Vec2 operator()(glm::dvec2 millimetres) const {
 				const glm::dvec2 pixel = (millimetres - originMm) * pixelsPerMm;
 				return {static_cast<float>(pixel.x), static_cast<float>(pixel.y)};
 			}
@@ -70,7 +70,7 @@ namespace worldview {
 
 		// The points appended to `screen`, which the caller reserved for every point of the frame, so the
 		// spans the mask elements hold stay put until the draws read them.
-		template <typename Point> std::span<const Foundation::Vec2> addOnScreen(std::vector<Foundation::Vec2>& screen, std::span<const Point> points, const ScreenMap& map) {
+		template <typename Point> std::span<const cedar::Vec2> addOnScreen(std::vector<cedar::Vec2>& screen, std::span<const Point> points, const ScreenMap& map) {
 			const std::size_t first = screen.size();
 			for (const Point& point : points) {
 				if constexpr (std::is_same_v<Point, geometry::Vec2i64>) {
@@ -113,13 +113,13 @@ namespace worldview {
 		return alpha >= kAlphaBitsNeeded && depth >= kDepthBitsNeeded;
 	}
 
-	std::vector<renderer::TessellatedMesh> seenMeshes(const std::vector<vision::SeenArea::Triangle>& triangles) {
+	std::vector<cedar::TessellatedMesh> seenMeshes(const std::vector<vision::SeenArea::Triangle>& triangles) {
 		constexpr std::size_t				   kTrianglesPerMesh = kSeenMeshVertexLimit / kTriangleVertices;
-		std::vector<renderer::TessellatedMesh> meshes;
+		std::vector<cedar::TessellatedMesh> meshes;
 		meshes.reserve((triangles.size() + kTrianglesPerMesh - 1) / kTrianglesPerMesh);
 		for (std::size_t first = 0; first < triangles.size(); first += kTrianglesPerMesh) {
 			const std::size_t		  count = std::min(kTrianglesPerMesh, triangles.size() - first);
-			renderer::TessellatedMesh mesh;
+			cedar::TessellatedMesh mesh;
 			mesh.vertices.reserve(count * kTriangleVertices);
 			mesh.indices.reserve(count * kTriangleVertices);
 			for (std::size_t triangle = first; triangle < first + count; ++triangle) {
@@ -128,7 +128,7 @@ namespace worldview {
 					mesh.vertices.push_back(toWorldMeters(corner));
 				}
 			}
-			mesh.colors.assign(mesh.vertices.size(), Foundation::Color::white());
+			mesh.colors.assign(mesh.vertices.size(), cedar::Color::white());
 			meshes.push_back(std::move(mesh));
 		}
 		return meshes;
@@ -169,7 +169,7 @@ namespace worldview {
 
 	// A mesh the GPU may still be drawing from is let go a few frames later: deleting its buffers at once
 	// can stall the frame until the GPU is done with them.
-	void VisibilityCoverRenderer::retire(std::vector<Renderer::InstancedMeshHandle>& uploaded) {
+	void VisibilityCoverRenderer::retire(std::vector<cedar::InstancedMeshHandle>& uploaded) {
 		if (!uploaded.empty()) {
 			retired.emplace_back(frameNumber, std::move(uploaded));
 		}
@@ -181,18 +181,18 @@ namespace worldview {
 		seen.appendTriangles(triangles);
 		// The old meshes are released here; one a pending draw still names waits for the flush (docs/masks.md).
 		meshes.clear();
-		for (const renderer::TessellatedMesh& mesh : seenMeshes(triangles)) {
-			meshes.push_back(Renderer::Primitives::uploadInstancedMesh(mesh, 1));
+		for (const cedar::TessellatedMesh& mesh : seenMeshes(triangles)) {
+			meshes.push_back(cedar::Primitives::uploadInstancedMesh(mesh, 1));
 		}
 		uploadedEpoch = seen.epoch();
 		++uploadCount;
 	}
 
-	void VisibilityCoverRenderer::uploadPieces(std::span<const ValueTriangle> pieces, glm::dvec2 anchorMm, std::vector<Renderer::InstancedMeshHandle>& into) {
+	void VisibilityCoverRenderer::uploadPieces(std::span<const ValueTriangle> pieces, glm::dvec2 anchorMm, std::vector<cedar::InstancedMeshHandle>& into) {
 		retire(into);
 		const auto start = std::chrono::steady_clock::now();
-		for (const renderer::TessellatedMesh& mesh : valueMeshes(pieces, anchorMm)) {
-			into.push_back(Renderer::Primitives::uploadInstancedMesh(mesh, 1));
+		for (const cedar::TessellatedMesh& mesh : valueMeshes(pieces, anchorMm)) {
+			into.push_back(cedar::Primitives::uploadInstancedMesh(mesh, 1));
 			++frameCounts.meshUploads;
 		}
 		frameCounts.uploadMicroseconds += microsecondsSince(start);
@@ -210,7 +210,7 @@ namespace worldview {
 		float						 pixelsPerMeter,
 		float						 frameSeconds
 	) {
-		const Foundation::Rect view{0.0F, 0.0F, static_cast<float>(viewportWidth), static_cast<float>(viewportHeight)};
+		const cedar::Rect view{0.0F, 0.0F, static_cast<float>(viewportWidth), static_cast<float>(viewportHeight)};
 		frameColonists.clear();
 		inView.clear();
 		const ecs::VisionSystem* vision = world.tryGetSystem<ecs::VisionSystem>();
@@ -223,9 +223,9 @@ namespace worldview {
 
 		for (auto [entity, position, member, memory] : world.view<ecs::Position, ecs::ColonyMember, ecs::Memory>()) {
 			// A colonist whose sight misses the view draws nothing in it.
-			const Foundation::Vec2 corner =
+			const cedar::Vec2 corner =
 				camera.worldToScreen(position.value.x - memory.sightRadius, position.value.y - memory.sightRadius, viewportWidth, viewportHeight, pixelsPerMeter);
-			const Foundation::Vec2 opposite =
+			const cedar::Vec2 opposite =
 				camera.worldToScreen(position.value.x + memory.sightRadius, position.value.y + memory.sightRadius, viewportWidth, viewportHeight, pixelsPerMeter);
 			if (std::max(corner.x, opposite.x) < view.x || std::max(corner.y, opposite.y) < view.y || std::min(corner.x, opposite.x) > view.x + view.width ||
 				std::min(corner.y, opposite.y) > view.y + view.height) {
@@ -391,7 +391,7 @@ namespace worldview {
 		for (auto it = states.begin(); it != states.end();) {
 			if (!ecs::isColonyMember(world, it->first)) {
 				retire(it->second.followMeshes);
-				for (std::vector<Renderer::InstancedMeshHandle>& ring : it->second.softMeshes) {
+				for (std::vector<cedar::InstancedMeshHandle>& ring : it->second.softMeshes) {
 					retire(ring);
 				}
 				it = states.erase(it);
@@ -429,7 +429,7 @@ namespace worldview {
 		const ecs::VisionSystem* vision = world.tryGetSystem<ecs::VisionSystem>();
 		const std::int64_t featherMm = vision != nullptr ? vision->sightTunables().sightFeatherMm : vision::SightTunables{}.sightFeatherMm;
 
-		const Foundation::Rect visibleRect = camera.getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeter);
+		const cedar::Rect visibleRect = camera.getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeter);
 		const ScreenMap		   map{
 			   .originMm	= {static_cast<double>(visibleRect.x) * 1000.0, static_cast<double>(visibleRect.y) * 1000.0},
 			   .pixelsPerMm = static_cast<double>(pixelsPerMeter) * static_cast<double>(camera.zoom()) / 1000.0
@@ -450,7 +450,7 @@ namespace worldview {
 		frameCounts.buildMicroseconds = microsecondsSince(buildStart);
 
 		const auto			   composeStart = std::chrono::steady_clock::now();
-		const Foundation::Rect view{
+		const cedar::Rect view{
 			-kCoverOverhangPixels,
 			-kCoverOverhangPixels,
 			static_cast<float>(viewportWidth) + 2.0F * kCoverOverhangPixels,
@@ -485,29 +485,29 @@ namespace worldview {
 
 		// The tint (7.5): the view at 1, then a group a colonist, darkened in, holding his bright shape at 0
 		// and over it his feather and drawn shadows, each clipped to his bright shape.
-		const std::array<Foundation::Vec2, 4> viewCorners = {
-			Foundation::Vec2{view.x, view.y}, Foundation::Vec2{view.x + view.width, view.y}, Foundation::Vec2{view.x + view.width, view.y + view.height},
-			Foundation::Vec2{view.x, view.y + view.height}
+		const std::array<cedar::Vec2, 4> viewCorners = {
+			cedar::Vec2{view.x, view.y}, cedar::Vec2{view.x + view.width, view.y}, cedar::Vec2{view.x + view.width, view.y + view.height},
+			cedar::Vec2{view.x, view.y + view.height}
 		};
 		const std::size_t viewFirst = screenPoints.size();
 		screenPoints.insert(screenPoints.end(), viewCorners.begin(), viewCorners.end());
 		std::vector<Primitives::MaskElement> tint = {
-			{.points = std::span<const Foundation::Vec2>(screenPoints.data() + viewFirst, viewCorners.size()), .paint = Primitives::MaskPaint::solid(1.0F)}
+			{.points = std::span<const cedar::Vec2>(screenPoints.data() + viewFirst, viewCorners.size()), .paint = Primitives::MaskPaint::solid(1.0F)}
 		};
 		std::vector<std::array<Primitives::MaskLayer, 1>> insideBrightShapes;
 		insideBrightShapes.reserve(frameColonists.size());
 		for (const ColonistCover& cover : frameColonists) {
-			const std::span<const Foundation::Vec2> bright = addOnScreen<geometry::Vec2i64>(screenPoints, *cover.bright, map);
+			const std::span<const cedar::Vec2> bright = addOnScreen<geometry::Vec2i64>(screenPoints, *cover.bright, map);
 			insideBrightShapes.push_back({{{.image = Primitives::MaskImage::polygon(bright)}}});
 			Primitives::MaskElement group{.blend = Primitives::MixBlendMode::Darken};
 			group.children.push_back({.points = bright, .paint = Primitives::MaskPaint::solid(0.0F)});
 			const Primitives::WorldCamera followCamera = cameraAbout(cover.featherAnchor);
-			for (const Renderer::InstancedMeshHandle& mesh : *cover.followMeshes) {
+			for (const cedar::InstancedMeshHandle& mesh : *cover.followMeshes) {
 				group.children.push_back({.mesh = {mesh, followCamera}, .mask = insideBrightShapes.back(), .blend = Primitives::MixBlendMode::Lighten});
 			}
 			for (std::size_t ring = 0; ring < DrawnShadows::kSoftRings; ++ring) {
 				const Primitives::WorldCamera softCamera = cameraAbout((*cover.softAnchors)[ring]);
-				for (const Renderer::InstancedMeshHandle& mesh : (*cover.softMeshes)[ring]) {
+				for (const cedar::InstancedMeshHandle& mesh : (*cover.softMeshes)[ring]) {
 					group.children.push_back({.mesh = {mesh, softCamera}, .mask = insideBrightShapes.back(), .blend = Primitives::MixBlendMode::Lighten});
 				}
 			}
@@ -528,7 +528,7 @@ namespace worldview {
 		// pending shapes grown by the feather: each cell is masked to outside those its pieces can reach,
 		// and a cell that reaches none draws whole.
 		struct GrownOnScreen {
-			std::span<const Foundation::Vec2> points;
+			std::span<const cedar::Vec2> points;
 			glm::dvec2						  low{0.0};
 			glm::dvec2						  high{0.0};
 		};
@@ -560,13 +560,13 @@ namespace worldview {
 				}
 			}
 			const Primitives::WorldCamera cellCamera = cameraAbout(cell->anchor);
-			for (const Renderer::InstancedMeshHandle& mesh : cell->meshes) {
+			for (const cedar::InstancedMeshHandle& mesh : cell->meshes) {
 				unseenFeather.push_back({.mesh = {mesh, cellCamera}, .mask = mask, .blend = Primitives::MixBlendMode::Lighten});
 			}
 		}
 		for (const SeenFeather::Cluster* cluster : feather.clustersInView()) {
 			const Primitives::WorldCamera clusterCamera = cameraAbout(cluster->anchor);
-			for (const Renderer::InstancedMeshHandle& mesh : cluster->meshes) {
+			for (const cedar::InstancedMeshHandle& mesh : cluster->meshes) {
 				unseenFeather.push_back({.mesh = {mesh, clusterCamera}, .blend = Primitives::MixBlendMode::Lighten});
 			}
 		}
@@ -577,7 +577,7 @@ namespace worldview {
 			unseenMask.push_back({.image = Primitives::MaskImage::svgMask(unseenFeather)});
 		}
 		unseenMask.push_back({.image = Primitives::MaskImage::rect(view), .composite = Primitives::MaskComposite::Subtract});
-		for (const Renderer::InstancedMeshHandle& mesh : meshes) {
+		for (const cedar::InstancedMeshHandle& mesh : meshes) {
 			unseenMask.push_back({.image = Primitives::MaskImage::mesh(mesh, meshCamera)});
 		}
 		for (const std::vector<geometry::Vec2i64>* shape : feather.pendingInView()) {

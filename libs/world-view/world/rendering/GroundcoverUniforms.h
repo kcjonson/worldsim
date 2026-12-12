@@ -7,8 +7,8 @@
 
 #include "BaseShader.h"
 
-#include <math/Types.h>
-#include <primitives/Primitives.h>
+#include <cedar/math/Types.h>
+#include <cedar/primitives/Primitives.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -18,7 +18,7 @@
 namespace worldview {
 
 	struct GroundcoverUniforms {
-		Foundation::Vec2 cursorWorld{0.0F, 0.0F}; // interaction centre, world space
+		cedar::Vec2 cursorWorld{0.0F, 0.0F}; // interaction centre, world space
 		int32_t			 enabled = 0;			  // 1 applies the deform
 		float			 openness = 1.0F;		  // resting clump scale 0..1 (1 = full size)
 		float			 reach = 0.0F;			  // max local vertex distance from a clump's base (meters)
@@ -43,7 +43,7 @@ namespace worldview {
 
 	// The deform for the instanced draws issued from here on; {} switches it off.
 	inline void setGroundcoverUniforms(const GroundcoverUniforms& uniforms) {
-		Renderer::Primitives::setHookUniforms(base_shader::kGroundcover, std::as_bytes(std::span(&uniforms, 1)));
+		cedar::Primitives::setHookUniforms(base_shader::kGroundcover, std::as_bytes(std::span(&uniforms, 1)));
 	}
 
 } // namespace worldview

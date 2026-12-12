@@ -88,9 +88,9 @@ namespace {
 		build.config = setup().config;
 		build.wallLift = worldview::wallLiftFor(worldview::WallLook::ShortWalls, setup().config);
 		build.wallHeightMeters = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
-		build.segmentColors.assign(shape.segments.size(), Foundation::Color{0.6F, 0.45F, 0.3F, 1.0F});
+		build.segmentColors.assign(shape.segments.size(), cedar::Color{0.6F, 0.45F, 0.3F, 1.0F});
 		for (const construction::WallNotchSpec& notch : shape.notches) {
-			build.openings.push_back({.window = !notch.door, .color = Foundation::Color{0.4F, 0.3F, 0.2F, 1.0F}});
+			build.openings.push_back({.window = !notch.door, .color = cedar::Color{0.4F, 0.3F, 0.2F, 1.0F}});
 		}
 		build.openingStyle = assets::ConstructionRegistry::Get().rendering().opening;
 		return build;

@@ -57,7 +57,7 @@ TEST(AssetRegistrySilhouette, EnclosesTessellatedFill) {
 		if (def == nullptr || def->assetType != AssetType::Simple) {
 			continue;
 		}
-		const renderer::TessellatedMesh* mesh = reg.getTemplate(name, TreeTraits{});
+		const cedar::TessellatedMesh* mesh = reg.getTemplate(name, TreeTraits{});
 		if (mesh == nullptr || mesh->getTriangleCount() < 20) {
 			continue;
 		}
@@ -69,7 +69,7 @@ TEST(AssetRegistrySilhouette, EnclosesTessellatedFill) {
 	}
 	ASSERT_FALSE(chosen.empty()) << "no Simple fill asset with a usable mesh + silhouette";
 
-	const renderer::TessellatedMesh* mesh = reg.getTemplate(chosen, TreeTraits{});
+	const cedar::TessellatedMesh* mesh = reg.getTemplate(chosen, TreeTraits{});
 	const AssetSilhouette*			 sil  = reg.getSilhouette(chosen, TreeTraits{});
 	ASSERT_NE(mesh, nullptr);
 	ASSERT_NE(sil, nullptr);
@@ -94,7 +94,7 @@ TEST(AssetRegistrySilhouette, EnclosesTessellatedFill) {
 		if (area2 < 1e-4F) {
 			continue; // sliver/degenerate; centroid ill-defined at millimetre precision
 		}
-		const Foundation::Vec2 centroid{(a.x + b.x + c.x) / 3.0F, (a.y + b.y + c.y) / 3.0F};
+		const cedar::Vec2 centroid{(a.x + b.x + c.x) / 3.0F, (a.y + b.y + c.y) / 3.0F};
 		++total;
 		if (insideAny(sil->rings, geometry::quantize(centroid))) {
 			++inside;
@@ -192,7 +192,7 @@ TEST(AssetRegistrySilhouette, OutlineHoldsWhatIsDrawnAndTheHitRegionHoldsTheOutl
 		{"Human_right", {}},
 	};
 	for (const auto& [name, traits] : templates) {
-		const renderer::TessellatedMesh* mesh = reg.getTemplate(name, traits);
+		const cedar::TessellatedMesh* mesh = reg.getTemplate(name, traits);
 		const AssetSilhouette*			 sil = reg.getSilhouette(name, traits);
 		ASSERT_NE(mesh, nullptr) << name;
 		ASSERT_NE(sil, nullptr) << name;
@@ -211,7 +211,7 @@ TEST(AssetRegistrySilhouette, OutlineHoldsWhatIsDrawnAndTheHitRegionHoldsTheOutl
 		}
 	}
 
-	const renderer::TessellatedMesh* mesh = reg.getTemplate("Flora_TreeOak", AssetRegistry::matureTraits(*oak));
+	const cedar::TessellatedMesh* mesh = reg.getTemplate("Flora_TreeOak", AssetRegistry::matureTraits(*oak));
 	const AssetSilhouette*			 sil = reg.getSilhouette("Flora_TreeOak", AssetRegistry::matureTraits(*oak));
 	size_t							 triangleCount = 0;
 	geometry::Vec2i64				 drawnRightmost = opaqueVertices(*mesh, triangleCount).front();

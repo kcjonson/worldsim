@@ -10,8 +10,8 @@
 #include <ecs/components/Task.h>
 
 #include <assets/PriorityConfig.h>
-#include <ui/Context.h>
-#include <ui/components/Button.h>
+#include <sitka/Context.h>
+#include <sitka/components/Button.h>
 
 #include <array>
 #include <cassert>
@@ -39,7 +39,7 @@ namespace world_sim {
 			std::string		   key;
 			std::string		   text;
 			LineStatus		   status = LineStatus::Available;
-			ui::DimensionToken fontSize = tokens::fontSize::fsXs;
+			sitka::DimensionToken fontSize = tokens::fontSize::fsXs;
 			float			   margin = kLineSpacing * 0.5F;
 			bool			   header = false;
 		};
@@ -184,21 +184,21 @@ namespace world_sim {
 		  givenMaxSize(args.maxSize) {}
 
 	void TaskListView::onMount() {
-		const ui::Theme& theme = getContext()->getTheme();
+		const sitka::Theme& theme = getContext()->getTheme();
 		if (getSizeSpec().width.isAuto()) {
 			setSize({kWidth, getSizeSpec().height});
 		}
 		if (givenMaxSize.height.isAuto()) {
 			setMaxSize({givenMaxSize.width, kMaxHeight});
 		}
-		ui::Layout column = getLayout();
-		column.display = ui::Display::Flex;
-		column.flexDirection = ui::FlexDirection::Column;
+		sitka::Layout column = getLayout();
+		column.display = sitka::Display::Flex;
+		column.flexDirection = sitka::FlexDirection::Column;
 		column.gap = kLineSpacing;
 		column.padding = kPadding;
 		setLayout(column);
 		setStyle(
-			ui::Style{
+			sitka::Style{
 				.backgroundColor = theme.get(tokens::color::bgPanelRaised),
 				.borderColor = theme.get(tokens::color::lineEdge),
 				.borderWidth = theme.get(tokens::border::bw),
@@ -207,13 +207,13 @@ namespace world_sim {
 				.extend(getDeclaredStyle())
 		);
 
-		ui::Ref<ui::Component> top = addChild<ui::Component>({
-			.layout = {.display = ui::Display::Flex, .gap = kPadding, .alignItems = ui::AlignItems::Center, .flexShrink = 0.0F},
+		sitka::Ref<sitka::Component> top = addChild<sitka::Component>({
+			.layout = {.display = sitka::Display::Flex, .gap = kPadding, .alignItems = sitka::AlignItems::Center, .flexShrink = 0.0F},
 		});
-		ui::Style			   titleStyle = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textBright});
+		sitka::Style			   titleStyle = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textBright});
 		titleStyle.fontSize = kTitleFontSize;
-		title = top.addChild<ui::Text>({.id = "task_list_title", .layout = {.flexGrow = 1.0F}, .style = titleStyle, .text = "Task Queue"});
-		top.addChild<ui::Button>({
+		title = top.addChild<sitka::Text>({.id = "task_list_title", .layout = {.flexGrow = 1.0F}, .style = titleStyle, .text = "Task Queue"});
+		top.addChild<sitka::Button>({
 			.id = "task_list_close",
 			.size = {kCloseButtonSize, kCloseButtonSize},
 			.style =
@@ -223,20 +223,20 @@ namespace world_sim {
 				 .borderRadius = theme.get(tokens::radius::rSm),
 				 .color = theme.get(tokens::color::textDim)},
 			.icon = "close",
-			.controlSize = ui::ControlSize::Sm,
+			.controlSize = sitka::ControlSize::Sm,
 			.onPress = [this]() {
 				if (onClose) {
 					onClose();
 				}
 			},
 		});
-		list = addChild<ui::Component>({
+		list = addChild<sitka::Component>({
 			.id = "task_list_content",
 			.layout =
-				{.display = ui::Display::Flex,
-				 .flexDirection = ui::FlexDirection::Column,
+				{.display = sitka::Display::Flex,
+				 .flexDirection = sitka::FlexDirection::Column,
 				 .padding = {0.0F, kScrollbarReserve, 0.0F, 0.0F}},
-			.overflow = ui::Overflow::Scroll,
+			.overflow = sitka::Overflow::Scroll,
 		});
 	}
 
@@ -255,7 +255,7 @@ namespace world_sim {
 	}
 
 	void TaskListView::rebuild(const ecs::World& world, ecs::EntityID colonistId) {
-		ui::Component* column = list.get();
+		sitka::Component* column = list.get();
 		if (column == nullptr) {
 			return;
 		}
@@ -264,7 +264,7 @@ namespace world_sim {
 		column->reconcileChildren(
 			linesOf(world, colonistId),
 			[](const Line& line) { return line.key; },
-			[column](const Line& line) -> ui::Ref<ui::Component> {
+			[column](const Line& line) -> sitka::Ref<sitka::Component> {
 				if (line.header) {
 					return column->addChild<SectionHeader>(
 						{.id = line.key, .margin = {line.margin, 0.0F}, .text = line.text, .fontSize = line.fontSize}
@@ -279,7 +279,7 @@ namespace world_sim {
 					.wrap = true,
 				});
 			},
-			[](ui::Component& shown, const Line& line) {
+			[](sitka::Component& shown, const Line& line) {
 				if (line.header) {
 					static_cast<SectionHeader&>(shown).setText(line.text);
 				} else {

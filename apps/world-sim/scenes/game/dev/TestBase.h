@@ -8,7 +8,7 @@
 // free angles. Every cell is checked against the ground gate and the foundation validator (so a cell over a standing foundation refuses) before anything is built; one refusal builds nothing.
 
 #include <construction/ConstructionWorld.h>
-#include <math/Types.h> // Foundation::Vec2
+#include <cedar/math/Types.h> // cedar::Vec2
 
 #include <functional>
 #include <string>
@@ -24,25 +24,25 @@ namespace world_sim {
 
 	struct TestBaseBuilding {
 		int							  rank = 0;
-		Foundation::Vec2			  centre;
+		cedar::Vec2			  centre;
 		float						  turnDegrees = 0.0F; // clockwise on screen; 0 is square to it
-		std::vector<Foundation::Vec2> footprint;		   // the foundation's ring
-		std::vector<Foundation::Vec2> room;				   // the walls' corners, in order
-		Foundation::Vec2			  doorAt;			   // the middle of the south wall
-		Foundation::Vec2			  doorstepOutside;	   // 1.5 m out from the door
-		Foundation::Vec2			  doorstepInside;	   // 1.5 m in
+		std::vector<cedar::Vec2> footprint;		   // the foundation's ring
+		std::vector<cedar::Vec2> room;				   // the walls' corners, in order
+		cedar::Vec2			  doorAt;			   // the middle of the south wall
+		cedar::Vec2			  doorstepOutside;	   // 1.5 m out from the door
+		cedar::Vec2			  doorstepInside;	   // 1.5 m in
 	};
 
 	/// The centres of the first `count` cells, rank 0 at `at`, then outward by distance with ties broken by row, then column.
-	std::vector<Foundation::Vec2> testBaseCells(Foundation::Vec2 at, int count);
+	std::vector<cedar::Vec2> testBaseCells(cedar::Vec2 at, int count);
 
 	/// The building of rank `rank` at `centre`.
-	TestBaseBuilding testBaseBuilding(Foundation::Vec2 centre, int rank);
+	TestBaseBuilding testBaseBuilding(cedar::Vec2 centre, int rank);
 
 	/// A cell the ground refused.
 	struct TestBaseRefusal {
 		int				 rank = 0;
-		Foundation::Vec2 centre;
+		cedar::Vec2 centre;
 		std::string		 reason;
 	};
 
@@ -60,7 +60,7 @@ namespace world_sim {
 	/// cell is refused nothing is built and `refused` names each. Otherwise every building is committed, and one that does
 	/// not get its foundation, its four walls, and its door stops the build with `error` naming it.
 	TestBaseResult buildTestBase(
-		DrawingSystem& drawing, ecs::World& world, Foundation::Vec2 at, int wanted, const std::function<std::string(const TestBaseBuilding&)>& groundRefusal
+		DrawingSystem& drawing, ecs::World& world, cedar::Vec2 at, int wanted, const std::function<std::string(const TestBaseBuilding&)>& groundRefusal
 	);
 
 	/// The message of a 400 for a result that built nothing or not all of it; empty for one that built everything.

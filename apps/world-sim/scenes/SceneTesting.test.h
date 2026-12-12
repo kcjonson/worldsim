@@ -14,14 +14,14 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
-#include <input/InputTypes.h>
+#include <sitka/input/InputTypes.h>
 #include <platform/HeadlessPlatform.h>
 #include <testing/HeadlessLayout.h>
 #include <theme/Fonts.h>
 #include <theme/InterfaceScale.h>
-#include <ui/Component.h>
-#include <ui/Context.h>
-#include <utils/ResourcePath.h>
+#include <sitka/Component.h>
+#include <sitka/Context.h>
+#include <cedar/utils/ResourcePath.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -71,7 +71,7 @@ namespace world_sim::testing {
 	class SceneTest : public ::testing::Test {
 	  protected:
 		static void SetUpTestSuite() {
-			Foundation::setResourceRoots({test_support::repoRoot()});
+			cedar::setResourceRoots({test_support::repoRoot()});
 			assets::initializeAssetSystem(false, assets::AssetChecks::Game);
 			ASSERT_NE(assets::AssetRegistry::Get().getDefinition("CraftingArea"), nullptr);
 			ASSERT_GT(assets::RecipeRegistry::Get().size(), 0U);
@@ -121,15 +121,15 @@ namespace world_sim::testing {
 		}
 
 		// The top scene's component with this id, if it and everything above it is shown.
-		[[nodiscard]] ui::Component* shown(std::string_view id) const {
+		[[nodiscard]] sitka::Component* shown(std::string_view id) const {
 			app::Scene* top = app->scenes().top();
 			if (top == nullptr || !top->hasUi()) {
 				return nullptr;
 			}
-			const ui::Context&			 context = top->ui();
-			std::vector<ui::ComponentId> pending = context.getRoots();
+			const sitka::Context&			 context = top->ui();
+			std::vector<sitka::ComponentId> pending = context.getRoots();
 			while (!pending.empty()) {
-				ui::Component* component = context.find(pending.back());
+				sitka::Component* component = context.find(pending.back());
 				pending.pop_back();
 				if (component == nullptr || !component->isShown()) {
 					continue;
@@ -148,11 +148,11 @@ namespace world_sim::testing {
 			if (top == nullptr || !top->hasUi()) {
 				return 0;
 			}
-			const ui::Context&			 context = top->ui();
-			std::vector<ui::ComponentId> pending = context.getRoots();
+			const sitka::Context&			 context = top->ui();
+			std::vector<sitka::ComponentId> pending = context.getRoots();
 			std::size_t					 count = 0;
 			while (!pending.empty()) {
-				const ui::Component* component = context.find(pending.back());
+				const sitka::Component* component = context.find(pending.back());
 				pending.pop_back();
 				if (component == nullptr || !component->isShown()) {
 					continue;
@@ -167,12 +167,12 @@ namespace world_sim::testing {
 		// layout is the one the current window and interface size give, whatever a lint left.
 		void press(std::string_view id) {
 			frame();
-			const ui::Component* target = shown(id);
+			const sitka::Component* target = shown(id);
 			ASSERT_NE(target, nullptr) << id << " isn't shown";
-			const Foundation::Rect bounds = target->screenBounds();
+			const cedar::Rect bounds = target->screenBounds();
 			const float			   scale = app->uiLayoutScale();
 			const glm::vec2		   point{(bounds.x + (bounds.width * 0.5F)) * scale, (bounds.y + (bounds.height * 0.5F)) * scale};
-			using Type = foundation::InputEvent::Type;
+			using Type = sitka::InputEvent::Type;
 			for (const Type type : {Type::PointerMove, Type::PointerDown, Type::PointerUp}) {
 				platform->push({.type = type, .position = point});
 			}

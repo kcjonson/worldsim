@@ -18,7 +18,7 @@ namespace construction {
 			double y = 0.0;
 		};
 
-		Point toPoint(::Foundation::Vec2 value) {
+		Point toPoint(::cedar::Vec2 value) {
 			return {static_cast<double>(value.x), static_cast<double>(value.y)};
 		}
 		Point operator-(Point lhs, Point rhs) {
@@ -34,7 +34,7 @@ namespace construction {
 			return std::hypot(value.x, value.y);
 		}
 
-		::Foundation::Vec2 unitVector(Point value) {
+		::cedar::Vec2 unitVector(Point value) {
 			const double size = length(value);
 			if (size <= 0.0) {
 				return {0.0F, 0.0F};
@@ -106,14 +106,14 @@ namespace construction {
 
 	CornerAngles cornerAngles(const CornerAngleInput& input) {
 		CornerAngles result;
-		const std::span<const ::Foundation::Vec2> points = input.points;
+		const std::span<const ::cedar::Vec2> points = input.points;
 		if (points.size() < 2) {
 			return result;
 		}
 
 		std::vector<Point> path;
 		path.reserve(points.size() + 1);
-		for (const ::Foundation::Vec2 point : points) {
+		for (const ::cedar::Vec2 point : points) {
 			path.push_back(toPoint(point));
 		}
 		if (!input.closes) {

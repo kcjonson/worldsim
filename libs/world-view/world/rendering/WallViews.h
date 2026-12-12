@@ -10,7 +10,7 @@
 #include <assets/ViewConfig.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallShape.h>
-#include <primitives/InstanceData.h>
+#include <cedar/primitives/InstanceData.h>
 #include <world/camera/WorldCamera.h>
 
 #include <cassert>
@@ -102,7 +102,7 @@ namespace worldview {
 			std::uint64_t						  viewRevision = 0;
 			std::uint64_t						  renderingRevision = 0;
 			WallView							  view;
-			std::vector<Renderer::InstancedMeshHandle> handles; // one a chunk once resident
+			std::vector<cedar::InstancedMeshHandle> handles; // one a chunk once resident
 			bool								  resident = false;
 			/// The plan box of the footprint in world metres, grown by the stroke half width and up by the lift.
 			float minX = 0.0F;

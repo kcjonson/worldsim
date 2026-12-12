@@ -3,14 +3,14 @@
 // ZoomControl - the vertical zoom column (+, reset, -) with a mono percent readout under it, docked
 // bottom right by ZoomControlPanel.
 
-#include <ui/Component.h>
-#include <ui/shapes/Text.h>
+#include <sitka/Component.h>
+#include <sitka/shapes/Text.h>
 
 #include <functional>
 
 namespace world_sim {
 
-	class ZoomControl : public ui::Component {
+	class ZoomControl : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -33,7 +33,7 @@ namespace world_sim {
 		std::function<void()> onZoomOut;
 		std::function<void()> onZoomReset;
 		int					  zoomPercent = 100;
-		ui::Ref<ui::Text>	  readout;
+		sitka::Ref<sitka::Text>	  readout;
 	};
 
 } // namespace world_sim

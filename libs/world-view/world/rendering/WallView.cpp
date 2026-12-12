@@ -8,7 +8,7 @@
 #include <boolean/RingBoolean.h>
 #include <core/BoxTree.h>
 #include <offset/WallPrism.h>
-#include <vector/Tessellator.h>
+#include <cedar/vector/Tessellator.h>
 
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
@@ -40,17 +40,17 @@ namespace worldview {
 		/// Triangles with 32-bit indices while a view is put together; chunks make them 16-bit at the end.
 		struct WorkMesh {
 			std::vector<glm::vec2>		   positions;
-			std::vector<Foundation::Color> colors;
+			std::vector<cedar::Color> colors;
 			std::vector<std::uint32_t>	   indices;
 
-			std::uint32_t add(glm::vec2 position, Foundation::Color color) {
+			std::uint32_t add(glm::vec2 position, cedar::Color color) {
 				positions.push_back(position);
 				colors.push_back(color);
 				return static_cast<std::uint32_t>(positions.size() - 1);
 			}
 
 			/// A mesh's triangles, coloured `color` where it has no colours of its own.
-			void append(const renderer::TessellatedMesh& mesh, Foundation::Color color) {
+			void append(const cedar::TessellatedMesh& mesh, cedar::Color color) {
 				const auto base = static_cast<std::uint32_t>(positions.size());
 				for (std::size_t index = 0; index < mesh.vertices.size(); ++index) {
 					add(mesh.vertices[index], mesh.hasColors() ? mesh.colors[index] : color);
@@ -73,35 +73,35 @@ namespace worldview {
 			};
 		}
 
-		Foundation::Color toned(Foundation::Color color, float tone) {
+		cedar::Color toned(cedar::Color color, float tone) {
 			return {std::min(color.r * tone, 1.0F), std::min(color.g * tone, 1.0F), std::min(color.b * tone, 1.0F), color.a};
 		}
 
-		bool sameColor(const Foundation::Color& first, const Foundation::Color& second) {
+		bool sameColor(const cedar::Color& first, const cedar::Color& second) {
 			return first.r == second.r && first.g == second.g && first.b == second.b && first.a == second.a;
 		}
 
 		/// Rings filled together by the nonzero rule, as triangles; empty when they fill nothing.
-		renderer::TessellatedMesh filled(std::span<const std::vector<glm::vec2>> rings) {
-			std::vector<renderer::VectorPath> contours;
+		cedar::TessellatedMesh filled(std::span<const std::vector<glm::vec2>> rings) {
+			std::vector<cedar::VectorPath> contours;
 			for (const std::vector<glm::vec2>& ring : rings) {
 				if (ring.size() >= 3) {
 					contours.emplace_back(ring, true);
 				}
 			}
-			renderer::TessellatedMesh mesh;
+			cedar::TessellatedMesh mesh;
 			if (contours.empty()) {
 				return mesh;
 			}
-			renderer::Tessellator tessellator;
-			if (!tessellator.Tessellate(std::span<const renderer::VectorPath>(contours), mesh, renderer::TessellatorOptions{.useNonZeroFillRule = true})) {
+			cedar::Tessellator tessellator;
+			if (!tessellator.Tessellate(std::span<const cedar::VectorPath>(contours), mesh, cedar::TessellatorOptions{.useNonZeroFillRule = true})) {
 				mesh.clear();
 			}
 			return mesh;
 		}
 
 		/// Fills rings together by the nonzero rule.
-		void appendFill(std::span<const std::vector<glm::vec2>> rings, Foundation::Color color, WorkMesh& out) {
+		void appendFill(std::span<const std::vector<glm::vec2>> rings, cedar::Color color, WorkMesh& out) {
 			out.append(filled(rings), color);
 		}
 
@@ -142,7 +142,7 @@ namespace worldview {
 			std::vector<std::array<glm::dvec2, 3>> triangles;
 			geometry::BoxTree					   tree;
 
-			explicit CapTriangles(const renderer::TessellatedMesh& mesh) {
+			explicit CapTriangles(const cedar::TessellatedMesh& mesh) {
 				std::vector<geometry::TreeBox> boxes;
 				triangles.reserve(mesh.indices.size() / 3);
 				boxes.reserve(mesh.indices.size() / 3);
@@ -168,8 +168,8 @@ namespace worldview {
 		};
 
 		/// A closed stroke with both its edges feathered (section 7.9).
-		void appendStroke(const std::vector<glm::vec2>& ring, Foundation::Color color, float width, float feather, WorkMesh& out) {
-			renderer::TessellatedMesh mesh;
+		void appendStroke(const std::vector<glm::vec2>& ring, cedar::Color color, float width, float feather, WorkMesh& out) {
+			cedar::TessellatedMesh mesh;
 			assets::appendFeatheredClosedStroke(ring, color, width, feather, mesh);
 			out.append(mesh, color);
 		}
@@ -203,7 +203,7 @@ namespace worldview {
 		struct FaceDraw {
 			double						   southMm = 0.0; // the base edge's largest plan y: southern faces paint later
 			std::vector<std::vector<geometry::RaisedPoint>> rings;		   // on the ground, each point with how far up it is
-			Foundation::Color			   color;
+			cedar::Color			   color;
 		};
 
 		/// One built region drawn: faces, cap, highlight, openings, top stroke, silhouette (section 7.1).
@@ -410,7 +410,7 @@ namespace worldview {
 			/// A ramp a feather wide from `seam` at `color` out to nothing over the face beside it, whose ring leaves the
 			/// seam's two ends toward `besideFrom` and `besideTo`: the ramp's ends run along those edges, so it stays on
 			/// that face.
-			void appendSeamRamp(const std::array<glm::vec2, 2>& seam, glm::vec2 besideFrom, glm::vec2 besideTo, Foundation::Color color) {
+			void appendSeamRamp(const std::array<glm::vec2, 2>& seam, glm::vec2 besideFrom, glm::vec2 besideTo, cedar::Color color) {
 				const glm::dvec2 from = seam[0];
 				const glm::dvec2 to = seam[1];
 				const double	 length = glm::length(to - from);
@@ -434,7 +434,7 @@ namespace worldview {
 				if (!farFrom.has_value() || !farTo.has_value() || glm::dot(*farTo - *farFrom, along) <= 0.0) {
 					return;
 				}
-				const Foundation::Color clear{color.r, color.g, color.b, 0.0F};
+				const cedar::Color clear{color.r, color.g, color.b, 0.0F};
 				const std::uint32_t		first = out.add(seam[0], color);
 				out.add(seam[1], color);
 				out.add(glm::vec2(*farTo), clear);
@@ -468,7 +468,7 @@ namespace worldview {
 				const assets::WallViewConfig& walls = build.config.walls;
 				const double				  azimuth = static_cast<double>(build.config.lightAzimuthDegrees) * std::numbers::pi / 180.0;
 				const glm::dvec2			  toLight{std::sin(azimuth), -std::cos(azimuth)};
-				const Foundation::Color		  color = lighten(capColor, walls.highlightLighten);
+				const cedar::Color		  color = lighten(capColor, walls.highlightLighten);
 				const CapTriangles			  cap(capMesh);
 				// One strip of a band's profile (section 7.9): the two lines it lies between, by how far in from the cap
 				// edge each is.
@@ -490,7 +490,7 @@ namespace worldview {
 					);
 					const double coverage =
 						static_cast<double>(strip.outer.coverage) + static_cast<double>(strip.inner.coverage - strip.outer.coverage) * across;
-					return Foundation::Color{color.r, color.g, color.b, color.a * static_cast<float>(coverage)};
+					return cedar::Color{color.r, color.g, color.b, color.a * static_cast<float>(coverage)};
 				};
 				// A convex piece of a strip, on the screen, drawn where the cap's triangles hold it.
 				const auto drawPiece = [&]() {
@@ -643,13 +643,13 @@ namespace worldview {
 					const glm::dvec2 across = glm::dvec2{-(to - from).y, (to - from).x} / length;
 					const double	 half = static_cast<double>(notch.wallHalfMm - segmentInsetMm[segment]);
 					const std::array<glm::dvec2, 4> corners{from - across * half, to - across * half, to + across * half, from + across * half};
-					std::array<Foundation::Vec2, 4> footprint{};
+					std::array<cedar::Vec2, 4> footprint{};
 					for (std::size_t corner = 0; corner < corners.size(); ++corner) {
 						footprint[corner] = onScreen(corners[corner], shape.origin, liftMeters);
 					}
 					const WallOpeningLook&	  look = build.openings[notchIndex];
 					const assets::OpeningStyle& style = build.openingStyle;
-					renderer::TessellatedMesh	mesh;
+					cedar::TessellatedMesh	mesh;
 					appendOpeningPlan(
 						{
 							.footprint = footprint,
@@ -747,16 +747,16 @@ namespace worldview {
 			std::vector<std::vector<geometry::RegionEdge>> loops;
 			std::vector<std::vector<std::int64_t>>	 insetsMm;
 			geometry::InsetOutline					 prism;
-			Foundation::Color						 capColor;
+			cedar::Color						 capColor;
 			std::vector<std::vector<glm::vec2>>		 capRings;
-			renderer::TessellatedMesh				 capMesh; // the cap as drawn
+			cedar::TessellatedMesh				 capMesh; // the cap as drawn
 			std::vector<std::vector<glm::vec2>>		 visibleFaces;
 		};
 
 		/// A triangle vertex being clipped to a chunk's x range.
 		struct ClipVertex {
 			glm::vec2		  position{0.0F};
-			Foundation::Color color;
+			cedar::Color color;
 		};
 
 		/// Appends the triangles of `source` clipped to minX <= x <= maxX (an infinite bound clips nothing).
@@ -832,8 +832,8 @@ namespace worldview {
 			}
 		}
 
-		renderer::TessellatedMesh toMesh(WorkMesh&& work) {
-			renderer::TessellatedMesh mesh;
+		cedar::TessellatedMesh toMesh(WorkMesh&& work) {
+			cedar::TessellatedMesh mesh;
 			mesh.vertices = std::move(work.positions);
 			mesh.colors = std::move(work.colors);
 			mesh.indices.reserve(work.indices.size());

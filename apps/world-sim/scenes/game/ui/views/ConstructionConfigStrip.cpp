@@ -3,8 +3,8 @@
 #include "scenes/game/world/construction/DrawingStatusHint.h"
 #include "scenes/shared/SalalUi.h"
 
-#include <ui/Context.h>
-#include <ui/components/Control.h>
+#include <sitka/Context.h>
+#include <sitka/components/Control.h>
 
 #include <array>
 #include <format>
@@ -23,7 +23,7 @@ namespace world_sim {
 		constexpr float kMessageOffset = 180.0F;
 		constexpr float kModifyMessageOffset = 280.0F;
 
-		bool sameColor(ui::ColorToken a, ui::ColorToken b) {
+		bool sameColor(sitka::ColorToken a, sitka::ColorToken b) {
 			return a.table == b.table && a.index == b.index;
 		}
 
@@ -68,7 +68,7 @@ namespace world_sim {
 
 		// A tool, material, or thickness card: its name over a detail line. Picked, it takes the active wash and
 		// a thick accent border. A press picks it.
-		class StripCard : public ui::Control {
+		class StripCard : public sitka::Control {
 		  public:
 			struct Args {
 				UI_COMMON_ARGS
@@ -86,7 +86,7 @@ namespace world_sim {
 
 			void show(std::string detailText, bool isPicked) {
 				detail = std::move(detailText);
-				if (ui::Text* shown = detailLine.get()) {
+				if (sitka::Text* shown = detailLine.get()) {
 					shown->setText(detail);
 				}
 				if (picked != isPicked) {
@@ -100,17 +100,17 @@ namespace world_sim {
 		  protected:
 			void onMount() override {
 				Control::onMount();
-				const ui::Theme& theme = getContext()->getTheme();
-				ui::Layout		 column = getLayout();
-				column.display = ui::Display::Flex;
-				column.flexDirection = ui::FlexDirection::Column;
+				const sitka::Theme& theme = getContext()->getTheme();
+				sitka::Layout		 column = getLayout();
+				column.display = sitka::Display::Flex;
+				column.flexDirection = sitka::FlexDirection::Column;
 				column.gap = theme.get(tokens::spacing::space05);
 				column.padding = {5.0F, 8.0F};
 				setLayout(column);
-				addChild<ui::Text>(
+				addChild<sitka::Text>(
 					{.style = world_sim::text(theme, {.size = tokens::fontSize::fsBase, .color = tokens::color::textBright}), .text = name}
 				);
-				detailLine = addChild<ui::Text>(
+				detailLine = addChild<sitka::Text>(
 					{.style = world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textDim}), .text = detail}
 				);
 				tint();
@@ -124,7 +124,7 @@ namespace world_sim {
 
 		  private:
 			void tint() {
-				const ui::Theme& theme = getContext()->getTheme();
+				const sitka::Theme& theme = getContext()->getTheme();
 				setStyle({
 					.backgroundColor = theme.get(picked ? tokens::color::bgActive : tokens::color::bgInset),
 					.borderColor = theme.get(picked ? tokens::color::accent : tokens::color::lineEdge),
@@ -136,7 +136,7 @@ namespace world_sim {
 			std::string								detail;
 			bool									picked;
 			std::function<void(const std::string&)> onPick;
-			ui::Ref<ui::Text>						detailLine;
+			sitka::Ref<sitka::Text>						detailLine;
 		};
 
 	} // namespace
@@ -148,18 +148,18 @@ namespace world_sim {
 		  onSubtractToggled(args.onSubtractToggled) {}
 
 	void ConstructionConfigStrip::onMount() {
-		const ui::Theme& theme = getContext()->getTheme();
-		const ui::Size	 spec = getSizeSpec();
-		setSize({spec.width.isAuto() ? ui::percent(60.0F) : spec.width, spec.height.isAuto() ? ui::Length(kHeight) : spec.height});
-		ui::Layout row = getLayout();
-		row.display = ui::Display::Flex;
-		row.flexDirection = ui::FlexDirection::Row;
+		const sitka::Theme& theme = getContext()->getTheme();
+		const sitka::Size	 spec = getSizeSpec();
+		setSize({spec.width.isAuto() ? sitka::percent(60.0F) : spec.width, spec.height.isAuto() ? sitka::Length(kHeight) : spec.height});
+		sitka::Layout row = getLayout();
+		row.display = sitka::Display::Flex;
+		row.flexDirection = sitka::FlexDirection::Row;
 		row.gap = kCardSpacing;
 		row.padding = {0.0F, kPadding};
-		row.alignItems = ui::AlignItems::Center;
+		row.alignItems = sitka::AlignItems::Center;
 		setLayout(row);
 		setStyle(
-			ui::Style{
+			sitka::Style{
 				.backgroundColor = theme.get(tokens::color::bgPanel),
 				.borderColor = theme.get(tokens::color::lineEdge),
 				.borderWidth = theme.get(tokens::border::bw),
@@ -168,15 +168,15 @@ namespace world_sim {
 		);
 		setVisible(status.active);
 
-		const ui::Layout cards{.display = ui::Display::Flex, .gap = kCardSpacing, .alignItems = ui::AlignItems::Center};
+		const sitka::Layout cards{.display = sitka::Display::Flex, .gap = kCardSpacing, .alignItems = sitka::AlignItems::Center};
 		toolPicker =
-			addChild<ui::Component>({.id = "config_strip_tools", .margin = {0.0F, kCardSpacing * 2.0F, 0.0F, 0.0F}, .layout = cards});
+			addChild<sitka::Component>({.id = "config_strip_tools", .margin = {0.0F, kCardSpacing * 2.0F, 0.0F, 0.0F}, .layout = cards});
 		toolCards.clear();
 		for (const FoundationToolCard& card : kFoundationToolCards) {
 			toolCards.push_back(toolPicker.addChild<StripCard>({
 				.id = std::string("config_strip_tool_") + card.name,
-				.size = {ui::kAuto, kCardHeight},
-				.minSize = {kPresetCardWidth, ui::kAuto},
+				.size = {sitka::kAuto, kCardHeight},
+				.minSize = {kPresetCardWidth, sitka::kAuto},
 				.name = card.name,
 				.detail = card.detail,
 				.picked = status.foundationTool == card.tool,
@@ -188,13 +188,13 @@ namespace world_sim {
 			}));
 		}
 		modifyToggle =
-			addChild<ui::Component>({.id = "config_strip_modify", .margin = {0.0F, kCardSpacing * 2.0F, 0.0F, 0.0F}, .layout = cards});
+			addChild<sitka::Component>({.id = "config_strip_modify", .margin = {0.0F, kCardSpacing * 2.0F, 0.0F, 0.0F}, .layout = cards});
 		modifyCards.clear();
 		for (const ModifyCard& card : kModifyCards) {
 			modifyCards.push_back(modifyToggle.addChild<StripCard>({
 				.id = std::string("config_strip_modify_") + card.name,
-				.size = {ui::kAuto, kCardHeight},
-				.minSize = {kPresetCardWidth, ui::kAuto},
+				.size = {sitka::kAuto, kCardHeight},
+				.minSize = {kPresetCardWidth, sitka::kAuto},
 				.name = card.name,
 				.detail = card.detail,
 				.picked = status.subtractToggle == card.subtract,
@@ -205,24 +205,24 @@ namespace world_sim {
 				},
 			}));
 		}
-		materialCards = addChild<ui::Component>({.id = "config_strip_materials", .layout = cards});
+		materialCards = addChild<sitka::Component>({.id = "config_strip_materials", .layout = cards});
 		presetCards =
-			addChild<ui::Component>({.id = "config_strip_presets", .margin = {0.0F, 0.0F, 0.0F, kCardSpacing * 2.0F}, .layout = cards});
-		readouts = addChild<ui::Component>({
+			addChild<sitka::Component>({.id = "config_strip_presets", .margin = {0.0F, 0.0F, 0.0F, kCardSpacing * 2.0F}, .layout = cards});
+		readouts = addChild<sitka::Component>({
 			.id = "config_strip_readouts",
 			.margin = {0.0F, 0.0F, 0.0F, kReadoutGap},
 			.layout = {
-				.display = ui::Display::Flex,
-				.flexDirection = ui::FlexDirection::Column,
+				.display = sitka::Display::Flex,
+				.flexDirection = sitka::FlexDirection::Column,
 				.gap = theme.get(tokens::spacing::space05),
-				.alignItems = ui::AlignItems::Start
+				.alignItems = sitka::AlignItems::Start
 			},
 		});
-		const ui::Style readout = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text});
-		readoutTop = readouts.addChild<ui::Text>({.id = "config_strip_readout_top", .style = readout});
-		readoutBottom = readouts.addChild<ui::Text>({.id = "config_strip_readout_bottom", .style = readout});
+		const sitka::Style readout = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text});
+		readoutTop = readouts.addChild<sitka::Text>({.id = "config_strip_readout_top", .style = readout});
+		readoutBottom = readouts.addChild<sitka::Text>({.id = "config_strip_readout_bottom", .style = readout});
 		messageColor = tokens::color::statusOk;
-		message = addChild<ui::Text>(
+		message = addChild<sitka::Text>(
 			{.id = "config_strip_message",
 			 .style = world_sim::text(theme, {.size = tokens::fontSize::fsBase, .color = messageColor}),
 			 .text = "Ready"}
@@ -254,10 +254,10 @@ namespace world_sim {
 	}
 
 	void ConstructionConfigStrip::showCards() {
-		ui::Component* toolRow = toolPicker.get();
-		ui::Component* materialRow = materialCards.get();
-		ui::Component* presetRow = presetCards.get();
-		ui::Component* modifyRow = modifyToggle.get();
+		sitka::Component* toolRow = toolPicker.get();
+		sitka::Component* materialRow = materialCards.get();
+		sitka::Component* presetRow = presetCards.get();
+		sitka::Component* modifyRow = modifyToggle.get();
 		if (toolRow == nullptr || materialRow == nullptr || presetRow == nullptr || modifyRow == nullptr) {
 			return;
 		}
@@ -278,18 +278,18 @@ namespace world_sim {
 		materialRow->reconcileChildren(
 			materials,
 			[](const std::pair<std::string, float>& material) { return material.first; },
-			[&](const std::pair<std::string, float>& material) -> ui::Ref<ui::Component> {
+			[&](const std::pair<std::string, float>& material) -> sitka::Ref<sitka::Component> {
 				return materialRow->addChild<StripCard>({
 					.id = "config_strip_card_" + material.first,
-					.size = {ui::kAuto, kCardHeight},
-					.minSize = {kCardWidth, ui::kAuto},
+					.size = {sitka::kAuto, kCardHeight},
+					.minSize = {kCardWidth, sitka::kAuto},
 					.name = material.first,
 					.detail = costText(material.second),
 					.picked = material.first == status.material,
 					.onPick = onMaterialSelected,
 				});
 			},
-			[&](ui::Component& card, const std::pair<std::string, float>& material) {
+			[&](sitka::Component& card, const std::pair<std::string, float>& material) {
 				static_cast<StripCard&>(card).show(costText(material.second), material.first == status.material);
 			}
 		);
@@ -297,36 +297,36 @@ namespace world_sim {
 		presetRow->reconcileChildren(
 			presets,
 			[](const ThicknessPresetInfo& preset) { return preset.name; },
-			[&](const ThicknessPresetInfo& preset) -> ui::Ref<ui::Component> {
+			[&](const ThicknessPresetInfo& preset) -> sitka::Ref<sitka::Component> {
 				return presetRow->addChild<StripCard>({
 					.id = "config_strip_preset_" + preset.name,
-					.size = {ui::kAuto, kCardHeight},
-					.minSize = {kPresetCardWidth, ui::kAuto},
+					.size = {sitka::kAuto, kCardHeight},
+					.minSize = {kPresetCardWidth, sitka::kAuto},
 					.name = preset.name,
 					.detail = thicknessText(preset.thicknessMeters),
 					.picked = preset.name == status.thicknessPreset,
 					.onPick = onThicknessSelected,
 				});
 			},
-			[&](ui::Component& card, const ThicknessPresetInfo& preset) {
+			[&](sitka::Component& card, const ThicknessPresetInfo& preset) {
 				static_cast<StripCard&>(card).show(thicknessText(preset.thicknessMeters), preset.name == status.thicknessPreset);
 			}
 		);
 	}
 
 	void ConstructionConfigStrip::showReadouts() {
-		ui::Text* top = readoutTop.get();
-		ui::Text* bottom = readoutBottom.get();
-		ui::Text* line = message.get();
+		sitka::Text* top = readoutTop.get();
+		sitka::Text* bottom = readoutBottom.get();
+		sitka::Text* line = message.get();
 		if (top == nullptr || bottom == nullptr || line == nullptr) {
 			return;
 		}
-		const ui::Theme& theme = getContext()->getTheme();
+		const sitka::Theme& theme = getContext()->getTheme();
 
 		const float offset = status.modify ? kModifyMessageOffset : kMessageOffset;
 		if (readouts.get()->getSizeSpec().width.resolve(0.0F) != offset - kCardSpacing) {
-			readouts.get()->setSize({offset - kCardSpacing, ui::kAuto});
-			ui::Style topStyle = top->getDeclaredStyle();
+			readouts.get()->setSize({offset - kCardSpacing, sitka::kAuto});
+			sitka::Style topStyle = top->getDeclaredStyle();
 			topStyle.color = theme.get(status.modify ? tokens::color::textBright : tokens::color::text);
 			top->setStyle(topStyle);
 		}
@@ -353,13 +353,13 @@ namespace world_sim {
 		}
 
 		StatusHint			 hint = statusHint(status);
-		const ui::ColorToken color = hint.tone == StatusHintTone::Crit	 ? tokens::color::statusCrit
+		const sitka::ColorToken color = hint.tone == StatusHintTone::Crit	 ? tokens::color::statusCrit
 									 : hint.tone == StatusHintTone::Warn ? tokens::color::statusWarn
 																		 : tokens::color::statusOk;
 		line->setText(std::move(hint.text));
 		if (!sameColor(color, messageColor)) {
 			messageColor = color;
-			ui::Style lineStyle = line->getDeclaredStyle();
+			sitka::Style lineStyle = line->getDeclaredStyle();
 			lineStyle.color = theme.get(color);
 			line->setStyle(lineStyle);
 		}

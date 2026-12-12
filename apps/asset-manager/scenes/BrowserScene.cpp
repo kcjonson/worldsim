@@ -10,18 +10,18 @@
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/RecipeRegistry.h>
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 #include <scene/Scene.h>
 #include <theme/Theme.h>
 #include <theme/Tokens.h>
-#include <ui/components/Button.h>
-#include <ui/components/SegmentedControl.h>
-#include <ui/components/TextInput.h>
-#include <ui/shapes/Rectangle.h>
-#include <ui/shapes/Text.h>
-#include <ui/theme/Tokens.h>
-#include <utils/Log.h>
-#include <utils/ResourcePath.h>
+#include <sitka/components/Button.h>
+#include <sitka/components/SegmentedControl.h>
+#include <sitka/components/TextInput.h>
+#include <sitka/shapes/Rectangle.h>
+#include <sitka/shapes/Text.h>
+#include <sitka/theme/Tokens.h>
+#include <cedar/utils/Log.h>
+#include <cedar/utils/ResourcePath.h>
 
 #include <algorithm>
 #include <cctype>
@@ -54,7 +54,7 @@ namespace {
 	std::filesystem::path findSourceAssetsRoot() {
 		namespace fs = std::filesystem;
 		std::vector<fs::path> starts;
-		if (auto exeDir = Foundation::getExecutableDir(); !exeDir.empty()) {
+		if (auto exeDir = cedar::getExecutableDir(); !exeDir.empty()) {
 			starts.push_back(std::move(exeDir));
 		}
 		try {
@@ -79,8 +79,8 @@ namespace {
 	}
 
 	// A hairline along one edge of its parent.
-	ui::Layout edge(ui::Inset inset) {
-		return {.position = ui::Position::Absolute, .inset = inset};
+	sitka::Layout edge(sitka::Inset inset) {
+		return {.position = sitka::Position::Absolute, .inset = inset};
 	}
 
 	class BrowserScene : public app::Scene {
@@ -97,82 +97,82 @@ namespace {
 				sharedScripts = (src / "shared" / "scripts").string();
 				renderingFile = (src / "config" / "construction" / "rendering.xml").string();
 				worldRecipes = std::filesystem::exists(src / "recipes") ? (src / "recipes").string()
-																		: Foundation::findResourceString("assets/recipes");
+																		: cedar::findResourceString("assets/recipes");
 				LOG_INFO(Engine, "AssetManager: live source assets at %s", worldRoot.c_str());
 			} else {
-				worldRoot = Foundation::findResourceString("assets/world");
-				sandboxRoot = Foundation::findResourceString("assets/sandbox/items");
-				sharedScripts = Foundation::findResourceString("assets/shared/scripts");
-				renderingFile = Foundation::findResourceString("assets/config/construction/rendering.xml");
-				worldRecipes = Foundation::findResourceString("assets/recipes");
+				worldRoot = cedar::findResourceString("assets/world");
+				sandboxRoot = cedar::findResourceString("assets/sandbox/items");
+				sharedScripts = cedar::findResourceString("assets/shared/scripts");
+				renderingFile = cedar::findResourceString("assets/config/construction/rendering.xml");
+				worldRecipes = cedar::findResourceString("assets/recipes");
 			}
 			// The parts overlays' look; a missing file keeps the built-in one.
 			assets::ConstructionRegistry::Get().loadRendering(renderingFile);
 			refreshNames();
 
 			theme::apply(ui());
-			const ui::Theme& palette = ui().getTheme();
+			const sitka::Theme& palette = ui().getTheme();
 			const float		 hairline = palette.get(t::border::bw);
-			const ui::Style	 surface{.backgroundColor = palette.get(t::color::bgPanel)};
-			root().get()->setLayout({.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column});
+			const sitka::Style	 surface{.backgroundColor = palette.get(t::color::bgPanel)};
+			root().get()->setLayout({.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column});
 
-			ui::Ref<ui::Rectangle> topBar = root().addChild<ui::Rectangle>({
+			sitka::Ref<sitka::Rectangle> topBar = root().addChild<sitka::Rectangle>({
 				.id = "am_top_bar",
-				.size = {ui::kAuto, kTopBar},
+				.size = {sitka::kAuto, kTopBar},
 				.layout =
-					{.display = ui::Display::Flex,
-					 .flexDirection = ui::FlexDirection::Row,
+					{.display = sitka::Display::Flex,
+					 .flexDirection = sitka::FlexDirection::Row,
 					 .gap = 12.0F,
 					 .padding = {0.0F, 12.0F},
-					 .alignItems = ui::AlignItems::Center,
+					 .alignItems = sitka::AlignItems::Center,
 					 .flexShrink = 0.0F},
 				.style = surface,
 			});
-			topBar.addChild<ui::Rectangle>(
-				{.size = {ui::kAuto, hairline}, .layout = edge({.right = 0.0F, .bottom = 0.0F, .left = 0.0F}), .style = ui::styles::divider}
+			topBar.addChild<sitka::Rectangle>(
+				{.size = {sitka::kAuto, hairline}, .layout = edge({.right = 0.0F, .bottom = 0.0F, .left = 0.0F}), .style = sitka::styles::divider}
 			);
-			topBar.addChild<ui::TextInput>({
+			topBar.addChild<sitka::TextInput>({
 				.id = "am_search",
-				.size = {kTreeWidth - 12.0F, ui::kAuto},
+				.size = {kTreeWidth - 12.0F, sitka::kAuto},
 				.placeholder = "Search assets...",
 				.onChange = [this](const std::string& text) {
 					searchText = text;
 					pendingRebuild = true;
 				},
 			});
-			topBar.addChild<ui::Button>({.id = "am_reload", .label = "Reload", .onPress = [this] { reload(); }});
+			topBar.addChild<sitka::Button>({.id = "am_reload", .label = "Reload", .onPress = [this] { reload(); }});
 			// The game's assets, or the ui-sandbox's demo items (the parts workbench), one set at a time.
-			topBar.addChild<ui::SegmentedControl>({
+			topBar.addChild<sitka::SegmentedControl>({
 				.id = "am_source",
 				.options = {"World", "Sandbox"},
 				.selected = sandbox ? 1 : 0,
-				.controlSize = ui::ControlSize::Sm,
+				.controlSize = sitka::ControlSize::Sm,
 				.onChange =
 					[this](int index) {
 						sandbox = index == 1;
 						reload();
 					},
 			});
-			summary = topBar.addChild<ui::Text>({.id = "am_summary", .style = ui::styles::text::secondary});
+			summary = topBar.addChild<sitka::Text>({.id = "am_summary", .style = sitka::styles::text::secondary});
 
 			// Free to be shorter than its content, so a long definition scrolls in its well instead of
 			// pushing the window's height.
-			ui::Ref<ui::Component> body = root().addChild<ui::Component>({
-				.minSize = {ui::kAuto, 0.0F},
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Row, .flexGrow = 1.0F},
+			sitka::Ref<sitka::Component> body = root().addChild<sitka::Component>({
+				.minSize = {sitka::kAuto, 0.0F},
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Row, .flexGrow = 1.0F},
 			});
-			ui::Ref<ui::Rectangle> sidebar = body.addChild<ui::Rectangle>({
-				.size = {kTreeWidth, ui::kAuto},
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .padding = 12.0F},
+			sitka::Ref<sitka::Rectangle> sidebar = body.addChild<sitka::Rectangle>({
+				.size = {kTreeWidth, sitka::kAuto},
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .padding = 12.0F},
 				.style = surface,
 			});
-			sidebar.addChild<ui::Rectangle>(
-				{.size = {hairline, ui::kAuto}, .layout = edge({.top = 0.0F, .right = 0.0F, .bottom = 0.0F}), .style = ui::styles::divider}
+			sidebar.addChild<sitka::Rectangle>(
+				{.size = {hairline, sitka::kAuto}, .layout = edge({.top = 0.0F, .right = 0.0F, .bottom = 0.0F}), .style = sitka::styles::divider}
 			);
-			tree = sidebar.addChild<ui::Component>({
+			tree = sidebar.addChild<sitka::Component>({
 				.id = "am_tree_scroll",
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .flexGrow = 1.0F},
-				.overflow = ui::Overflow::Scroll,
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .flexGrow = 1.0F},
+				.overflow = sitka::Overflow::Scroll,
 			});
 			detail = body.addChild<asset_manager::AssetDetailView>({.layout = {.flexGrow = 1.0F}, .coordinateSystem = coordinateSystem});
 
@@ -187,7 +187,7 @@ namespace {
 			}
 		}
 
-		void render(float /*alpha*/) override { Renderer::Primitives::clear(ui().getTheme().get(t::color::bgVoid)); }
+		void render(float /*alpha*/) override { cedar::Primitives::clear(ui().getTheme().get(t::color::bgVoid)); }
 
 		std::string exportState() const override {
 			return R"({"scene": "browser", "source": ")" + std::string(sandbox ? "sandbox" : "world") + R"(", "selected": ")" + selected +
@@ -205,14 +205,14 @@ namespace {
 		void updateSummary() {
 			const assets::ValidationReport& report = assets::AssetRegistry::Get().getValidationReport();
 			const int errors = report.errorCount() + static_cast<int>(assets::RecipeRegistry::Get().problems().size());
-			ui::Text* shown = summary.get();
+			sitka::Text* shown = summary.get();
 			const auto counted = [](size_t count, const char* noun) { return std::to_string(count) + " " + noun + (count == 1 ? "" : "s"); };
 			shown->setText(
 				counted(allNames.size(), "asset") + "    -    " + counted(static_cast<size_t>(errors), "error") + ", " +
 				counted(static_cast<size_t>(report.warningCount()), "warning")
 			);
 			shown->setStyle(
-				ui::styles::text::secondary.extend({.color = ui().getTheme().get(errors > 0 ? t::color::statusCrit : t::color::textDim)})
+				sitka::styles::text::secondary.extend({.color = ui().getTheme().get(errors > 0 ? t::color::statusCrit : t::color::textDim)})
 			);
 		}
 
@@ -266,8 +266,8 @@ namespace {
 			if (list.get() != nullptr) {
 				tree.get()->removeChild(list);
 			}
-			list = tree.addChild<ui::Component>(
-				{.id = "am_tree_layout", .layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column}}
+			list = tree.addChild<sitka::Component>(
+				{.id = "am_tree_layout", .layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column}}
 			);
 
 			addLibraryProblems();
@@ -316,11 +316,11 @@ namespace {
 			if (text.empty()) {
 				return;
 			}
-			list.addChild<ui::Text>({.layout = {.flexShrink = 0.0F}, .style = ui::styles::label, .text = "LIBRARY"});
-			list.addChild<ui::Text>({
+			list.addChild<sitka::Text>({.layout = {.flexShrink = 0.0F}, .style = sitka::styles::label, .text = "LIBRARY"});
+			list.addChild<sitka::Text>({
 				.id = "am_library_problems",
 				.layout = {.flexShrink = 0.0F},
-				.style = ui::styles::text::body.extend({.color = ui().getTheme().get(t::color::statusCrit)}),
+				.style = sitka::styles::text::body.extend({.color = ui().getTheme().get(t::color::statusCrit)}),
 				.text = text,
 				.wrap = true,
 			});
@@ -336,20 +336,20 @@ namespace {
 			for (const std::string& problem : problems) {
 				text += (text.empty() ? "[error] " : "\n[error] ") + problem;
 			}
-			list.addChild<ui::Text>({.layout = {.flexShrink = 0.0F}, .style = ui::styles::label, .text = "RECIPES"});
-			list.addChild<ui::Text>({
+			list.addChild<sitka::Text>({.layout = {.flexShrink = 0.0F}, .style = sitka::styles::label, .text = "RECIPES"});
+			list.addChild<sitka::Text>({
 				.id = "am_recipe_problems",
 				.layout = {.flexShrink = 0.0F},
-				.style = ui::styles::text::body.extend({.color = ui().getTheme().get(t::color::statusCrit)}),
+				.style = sitka::styles::text::body.extend({.color = ui().getTheme().get(t::color::statusCrit)}),
 				.text = text,
 				.wrap = true,
 			});
 		}
 
-		ui::Ref<ui::Text>						summary;
-		ui::Ref<ui::Component>					tree;
-		ui::Ref<ui::Component>					list;
-		ui::Ref<asset_manager::AssetDetailView> detail;
+		sitka::Ref<sitka::Text>						summary;
+		sitka::Ref<sitka::Component>					tree;
+		sitka::Ref<sitka::Component>					list;
+		sitka::Ref<asset_manager::AssetDetailView> detail;
 
 		std::string					worldRoot;
 		std::string					sandboxRoot;
@@ -362,7 +362,7 @@ namespace {
 		std::string					selected;
 		std::set<std::string>		collapsed;
 		bool						pendingRebuild = false;
-		Renderer::CoordinateSystem* coordinateSystem = nullptr; // the app's
+		cedar::CoordinateSystem* coordinateSystem = nullptr; // the app's
 	};
 
 } // namespace

@@ -9,14 +9,14 @@
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
 
-#include <ui/shapes/Rectangle.h>
-#include <ui/shapes/Text.h>
+#include <sitka/shapes/Rectangle.h>
+#include <sitka/shapes/Text.h>
 
 #include <functional>
 
 namespace world_sim {
 
-	class TaskListView : public ui::Rectangle {
+	class TaskListView : public sitka::Rectangle {
 	  public:
 		static constexpr float kWidth = 360.0F;
 		static constexpr float kMaxHeight = 400.0F;
@@ -40,12 +40,12 @@ namespace world_sim {
 		void rebuild(const ecs::World& world, ecs::EntityID colonistId);
 
 		std::function<void()>  onClose;
-		ui::Size			   givenMaxSize; // Component keeps no getter for it
+		sitka::Size			   givenMaxSize; // Component keeps no getter for it
 		ecs::EntityID		   lastColonistId{};
 		bool				   built = false;
 		float				   lastEvaluationTime = -1.0F;
-		ui::Ref<ui::Text>	   title;
-		ui::Ref<ui::Component> list;
+		sitka::Ref<sitka::Text>	   title;
+		sitka::Ref<sitka::Component> list;
 	};
 
 } // namespace world_sim

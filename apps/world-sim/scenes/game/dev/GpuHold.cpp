@@ -2,11 +2,11 @@
 
 #include "scenes/game/dev/GpuHoldCommand.h"
 
-#include <backend/gl/GLFramebuffer.h>
-#include <backend/gl/GLTexture.h>
-#include <backend/gl/GLVertexArray.h>
-#include <backend/gl/Shader.h>
-#include <utils/Log.h>
+#include <cedar/backend/gl/GLFramebuffer.h>
+#include <cedar/backend/gl/GLTexture.h>
+#include <cedar/backend/gl/GLVertexArray.h>
+#include <cedar/backend/gl/Shader.h>
+#include <cedar/utils/Log.h>
 
 #include <GL/glew.h>
 
@@ -58,11 +58,11 @@ void main() {
 	} // namespace
 
 	struct GpuHold::Gl {
-		Renderer::Shader		shader;
+		cedar::Shader		shader;
 		GLint					iterationsLocation = -1;
-		Renderer::GLTexture		colour;
-		Renderer::GLFramebuffer framebuffer;
-		Renderer::GLVertexArray vertexArray; // empty: the vertex shader makes the triangle
+		cedar::GLTexture		colour;
+		cedar::GLFramebuffer framebuffer;
+		cedar::GLVertexArray vertexArray; // empty: the vertex shader makes the triangle
 	};
 
 	GpuHold::GpuHold() = default;
@@ -90,7 +90,7 @@ void main() {
 		passCount = 1.0F;
 		passes = 0;
 		lastSceneGpuMs = 0.0F;
-		timer = Renderer::GPUTimer{}; // so a fresh run doesn't read the last one's result
+		timer = cedar::GPUTimer{}; // so a fresh run doesn't read the last one's result
 	}
 
 	bool GpuHold::createGl() {
@@ -101,12 +101,12 @@ void main() {
 		}
 		created->iterationsLocation = glGetUniformLocation(created->shader.getProgram(), "uIterations");
 
-		created->colour = Renderer::GLTexture(kTargetSize, kTargetSize, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-		Renderer::GLTexture::unbind(); // the constructor leaves it on the active unit
+		created->colour = cedar::GLTexture(kTargetSize, kTargetSize, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+		cedar::GLTexture::unbind(); // the constructor leaves it on the active unit
 
 		GLint previous = 0;
 		glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previous);
-		created->framebuffer = Renderer::GLFramebuffer::create();
+		created->framebuffer = cedar::GLFramebuffer::create();
 		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, created->framebuffer);
 		glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, created->colour, 0);
 		const GLenum status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
@@ -116,7 +116,7 @@ void main() {
 			return false;
 		}
 
-		created->vertexArray = Renderer::GLVertexArray::create();
+		created->vertexArray = cedar::GLVertexArray::create();
 		gl = std::move(created);
 		return true;
 	}
@@ -177,7 +177,7 @@ void main() {
 		}
 		timer.end();
 
-		Renderer::GLVertexArray::unbind();
+		cedar::GLVertexArray::unbind();
 		gl->shader.unbind();
 		if (blend) {
 			glEnable(GL_BLEND);

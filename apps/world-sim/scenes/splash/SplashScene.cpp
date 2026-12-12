@@ -11,11 +11,11 @@
 #include "scenes/shared/Starfield.h"
 #include <application/App.h>
 #include <assets/AssetRegistry.h>
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 #include <theme/Theme.h>
-#include <ui/components/Button.h>
-#include <ui/shapes/Text.h>
-#include <utils/Log.h>
+#include <sitka/components/Button.h>
+#include <sitka/shapes/Text.h>
+#include <cedar/utils/Log.h>
 #include <world/rendering/GroundTileBank.h>
 
 #include <algorithm>
@@ -37,7 +37,7 @@ namespace {
 	};
 
 	namespace tokens = world_sim::tokens;
-	namespace family = ui::tokens::font::family;
+	namespace family = sitka::tokens::font::family;
 
 	class SplashScene : public app::Scene {
 	  public:
@@ -95,10 +95,10 @@ namespace {
 		}
 
 		void render(float /*alpha*/) override {
-			const ui::Theme& theme = ui().getTheme();
-			Renderer::Primitives::clear(theme.get(tokens::color::bgVoid));
-			const float screenW = Renderer::Primitives::PercentWidth(100.0F);
-			const float screenH = Renderer::Primitives::PercentHeight(100.0F);
+			const sitka::Theme& theme = ui().getTheme();
+			cedar::Primitives::clear(theme.get(tokens::color::bgVoid));
+			const float screenW = cedar::Primitives::PercentWidth(100.0F);
+			const float screenH = cedar::Primitives::PercentHeight(100.0F);
 			world_sim::renderStarfield(theme, static_cast<int>(screenW), static_cast<int>(screenH), 3U);
 		}
 
@@ -115,7 +115,7 @@ namespace {
 	  private:
 		static constexpr float kMinSplashSeconds = 1.0F;
 
-		ui::Style mono(ui::DimensionToken size, ui::ColorToken color) {
+		sitka::Style mono(sitka::DimensionToken size, sitka::ColorToken color) {
 			return world_sim::text(ui().getTheme(), {.family = family::mono, .size = size, .color = color});
 		}
 
@@ -123,34 +123,34 @@ namespace {
 		// button in a column centred at the foot; the version at the bottom right. The centre and the version
 		// take no pointer, so the foot's button sits over the full-screen centre on purpose.
 		void build() {
-			const ui::Theme&	   theme = ui().getTheme();
-			ui::Ref<ui::Component> top = root();
+			const sitka::Theme&	   theme = ui().getTheme();
+			sitka::Ref<sitka::Component> top = root();
 			const float			   space2 = theme.get(tokens::spacing::space2);
 
-			centre = top.addChild<ui::Component>({
+			centre = top.addChild<sitka::Component>({
 				.id = "splash_centre",
-				.size = {ui::percent(100.0F), ui::percent(100.0F)},
+				.size = {sitka::percent(100.0F), sitka::percent(100.0F)},
 				.layout =
-					{.display = ui::Display::Flex,
-					 .flexDirection = ui::FlexDirection::Column,
+					{.display = sitka::Display::Flex,
+					 .flexDirection = sitka::FlexDirection::Column,
 					 .gap = theme.get(tokens::spacing::space8),
-					 .alignItems = ui::AlignItems::Center,
-					 .justifyContent = ui::JustifyContent::Center},
-				.pointerEvents = ui::PointerEvents::None,
+					 .alignItems = sitka::AlignItems::Center,
+					 .justifyContent = sitka::JustifyContent::Center},
+				.pointerEvents = sitka::PointerEvents::None,
 			});
-			ui::Ref<ui::Component> identity = centre.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> identity = centre.addChild<sitka::Component>({
 				.id = "splash_identity",
 				.layout = {
-					.display = ui::Display::Flex,
-					.flexDirection = ui::FlexDirection::Column,
+					.display = sitka::Display::Flex,
+					.flexDirection = sitka::FlexDirection::Column,
 					.gap = space2,
-					.alignItems = ui::AlignItems::Center
+					.alignItems = sitka::AlignItems::Center
 				},
 			});
 			identity.addChild<world_sim::Diamond>(
 				{.id = "splash_diamond", .margin = {0.0F, 0.0F, theme.get(tokens::spacing::space5), 0.0F}, .radius = 18.0F}
 			);
-			identity.addChild<ui::Text>({
+			identity.addChild<sitka::Text>({
 				.id = "splash_title",
 				.style = world_sim::text(
 					theme,
@@ -161,7 +161,7 @@ namespace {
 				),
 				.text = "WORLD-SIM",
 			});
-			identity.addChild<ui::Text>({
+			identity.addChild<sitka::Text>({
 				.id = "splash_tagline",
 				.style = world_sim::text(
 					theme,
@@ -172,58 +172,58 @@ namespace {
 				),
 				.text = "PROSPECTING EXPEDITION 28-B",
 			});
-			identity.addChild<ui::Text>({
+			identity.addChild<sitka::Text>({
 				.id = "splash_flavor",
 				.margin = space2,
 				.style = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::textDim}),
 				.text = "Everything you'll need is already here. It's just not yours yet.",
 			});
 
-			ui::Ref<ui::Component> foot = top.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> foot = top.addChild<sitka::Component>({
 				.id = "splash_foot",
-				.size = {ui::percent(100.0F), ui::kAuto},
+				.size = {sitka::percent(100.0F), sitka::kAuto},
 				.layout = {
-					.display = ui::Display::Flex,
-					.flexDirection = ui::FlexDirection::Column,
+					.display = sitka::Display::Flex,
+					.flexDirection = sitka::FlexDirection::Column,
 					.gap = theme.get(tokens::spacing::space5),
-					.alignItems = ui::AlignItems::Center,
-					.position = ui::Position::Absolute,
+					.alignItems = sitka::AlignItems::Center,
+					.position = sitka::Position::Absolute,
 					.inset = {.bottom = theme.get(tokens::spacing::space12)}
 				},
 			});
-			m_bootLog = foot.addChild<ui::Component>({
+			m_bootLog = foot.addChild<sitka::Component>({
 				.id = "splash_bootlog",
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = 3.0F},
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 3.0F},
 			});
 			// Always shown; disabled until the asset library loads cleanly. The boot log is the only
 			// progress indicator.
-			m_enterButton = foot.addChild<ui::Button>({
+			m_enterButton = foot.addChild<sitka::Button>({
 				.id = "btn_enter_expedition",
 				.enabled = false,
 				.size = {230.0F, 46.0F},
 				.label = "Enter Expedition",
 				.icon = "play",
-				.variant = ui::ButtonVariant::Primary,
-				.controlSize = ui::ControlSize::Lg,
+				.variant = sitka::ButtonVariant::Primary,
+				.controlSize = sitka::ControlSize::Lg,
 				.onPress = [this] { owner->scenes().switchTo(world_sim::scenes::MainMenu.name); },
 			});
 
-			top.addChild<ui::Text>({
+			top.addChild<sitka::Text>({
 				.id = "splash_version",
-				.layout = {.position = ui::Position::Absolute, .inset = {.right = 24.0F, .bottom = 16.0F}},
+				.layout = {.position = sitka::Position::Absolute, .inset = {.right = 24.0F, .bottom = 16.0F}},
 				.style = mono(tokens::fontSize::fs2xs, tokens::color::textFaint),
-				.pointerEvents = ui::PointerEvents::None,
+				.pointerEvents = sitka::PointerEvents::None,
 				.text = "v0.1.0-proto",
 			});
 		}
 
 		// One "[ OK ] <text>" line: a green stamp, then the faint body, in mono.
 		void addBootLine(const char* line) {
-			ui::Ref<ui::Component> row = m_bootLog.addChild<ui::Component>({.layout = {.display = ui::Display::Flex}});
-			row.addChild<ui::Text>(
-				{.size = {52.0F, ui::kAuto}, .style = mono(tokens::fontSize::fsXs, tokens::color::statusOk), .text = "[ OK ]"}
+			sitka::Ref<sitka::Component> row = m_bootLog.addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex}});
+			row.addChild<sitka::Text>(
+				{.size = {52.0F, sitka::kAuto}, .style = mono(tokens::fontSize::fsXs, tokens::color::statusOk), .text = "[ OK ]"}
 			);
-			row.addChild<ui::Text>({.style = mono(tokens::fontSize::fsXs, tokens::color::textFaint), .text = line});
+			row.addChild<sitka::Text>({.style = mono(tokens::fontSize::fsXs, tokens::color::textFaint), .text = line});
 		}
 
 		void revealBootLines() {
@@ -248,7 +248,7 @@ namespace {
 			const world_sim::GroundBakeStep step = world_sim::stepGroundBake();
 			if (!step.done) {
 				const worldview::GroundTileBank& bank = world_sim::groundTiles();
-				if (ui::Text* text = groundText.get()) {
+				if (sitka::Text* text = groundText.get()) {
 					text->setText(
 						"Baking ground tiles " + std::to_string(bank.bakedVariants()) + "/" + std::to_string(bank.totalVariants())
 					);
@@ -259,10 +259,10 @@ namespace {
 				fail(step.errors);
 				return false;
 			}
-			if (ui::Text* stamp = groundStamp.get()) {
+			if (sitka::Text* stamp = groundStamp.get()) {
 				stamp->setText("[ OK ]");
 			}
-			if (ui::Text* text = groundText.get()) {
+			if (sitka::Text* text = groundText.get()) {
 				text->setText("Ground tiles baked");
 			}
 			return true;
@@ -270,12 +270,12 @@ namespace {
 
 		// The boot log's last line, which the ground bake updates.
 		void addGroundLine() {
-			ui::Ref<ui::Component> row = m_bootLog.addChild<ui::Component>({.layout = {.display = ui::Display::Flex}});
-			groundStamp = row.addChild<ui::Text>(
-				{.size = {52.0F, ui::kAuto}, .style = mono(tokens::fontSize::fsXs, tokens::color::statusOk), .text = "[ .. ]"}
+			sitka::Ref<sitka::Component> row = m_bootLog.addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex}});
+			groundStamp = row.addChild<sitka::Text>(
+				{.size = {52.0F, sitka::kAuto}, .style = mono(tokens::fontSize::fsXs, tokens::color::statusOk), .text = "[ .. ]"}
 			);
 			groundText =
-				row.addChild<ui::Text>({.style = mono(tokens::fontSize::fsXs, tokens::color::textFaint), .text = "Baking ground tiles"});
+				row.addChild<sitka::Text>({.style = mono(tokens::fontSize::fsXs, tokens::color::textFaint), .text = "Baking ground tiles"});
 		}
 
 		void finishLoad() {
@@ -285,7 +285,7 @@ namespace {
 				++m_shownBootLines;
 			}
 			m_done = true;
-			if (ui::Button* button = m_enterButton.get()) {
+			if (sitka::Button* button = m_enterButton.get()) {
 				button->setEnabled(true);
 			}
 		}
@@ -296,7 +296,7 @@ namespace {
 			m_failed = true;
 			world_sim::logLoadFailure("SplashScene", messages);
 			failureMessages = messages;
-			if (ui::Component* bootLog = m_bootLog.get()) {
+			if (sitka::Component* bootLog = m_bootLog.get()) {
 				bootLog->setVisible(false);
 			}
 			centre.addChild<world_sim::LoadFailureView>(
@@ -312,11 +312,11 @@ namespace {
 		int						 m_shownBootLines = 0;
 		float					 m_progress = 0.0F;
 		std::vector<std::string> failureMessages; // why the load failed, once m_failed
-		ui::Ref<ui::Component>	 centre;
-		ui::Ref<ui::Component>	 m_bootLog;
-		ui::Ref<ui::Text>		 groundStamp;
-		ui::Ref<ui::Text>		 groundText;
-		ui::Ref<ui::Button>		 m_enterButton;
+		sitka::Ref<sitka::Component>	 centre;
+		sitka::Ref<sitka::Component>	 m_bootLog;
+		sitka::Ref<sitka::Text>		 groundStamp;
+		sitka::Ref<sitka::Text>		 groundText;
+		sitka::Ref<sitka::Button>		 m_enterButton;
 	};
 
 } // namespace

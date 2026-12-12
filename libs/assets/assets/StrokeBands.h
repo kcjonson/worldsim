@@ -4,8 +4,8 @@
 // they are given, never skewed afterwards. A wall's are feathered (walls-with-height 7.9): each of the band's two edges
 // is a ramp of alpha baked into the mesh, since an instanced mesh is drawn with no coverage of its own.
 
-#include <graphics/Color.h>
-#include <vector/Types.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/vector/Types.h>
 
 #include <glm/vec2.hpp>
 
@@ -16,7 +16,7 @@
 namespace assets {
 
 	/// Appends a closed stroke of `width` centred on `ring` to `out`, bevelled at its joins.
-	void appendClosedStroke(std::span<const glm::vec2> ring, Foundation::Color color, float width, renderer::TessellatedMesh& out);
+	void appendClosedStroke(std::span<const glm::vec2> ring, cedar::Color color, float width, cedar::TessellatedMesh& out);
 
 	/// One line along a feathered band: how far it lies from the line the band is measured from, and how much of the
 	/// band covers a point on it, 0 to 1.
@@ -53,14 +53,18 @@ namespace assets {
 	/// neighbours' lines meet instead, the line's two ends go there. Where they do not (the ring's two sides run
 	/// against each other, a ring narrower than the stroke reaches), a whole line's ends go where the mitres meet, so
 	/// the band's whole part is drawn once however narrow the ring; a ramp's line is left to the neighbours, whose
-	/// ramps cross as two sides' coverage adding up, and the short edge's own ramp is a triangle to where the mitres
-	/// meet. No triangle is turned over.
+	/// ramps cross and are blended one over the other, and the short edge's own ramp is a triangle to where the mitres
+	/// meet. Two ramps of coverage a and b blended so give the stroke's alpha times (a + b - a * b * alpha) where its
+	/// alpha times (a + b) was meant: short by at most a quarter of the alpha squared, on the line where each is half
+	/// (0.64 for 0.8 at an alpha of 0.8), over less than a feather's width. No triangle is turned over in a simple
+	/// ring. A ring that doubles straight back on itself at an end of the short edge (a turn of 180 degrees, which no
+	/// simple ring has) leaves the two mitres no meeting point on the line's side, and the line stays as it fell.
 	void appendFeatheredClosedStroke(
 		std::span<const glm::vec2> ring,
-		Foundation::Color		   color,
+		cedar::Color		   color,
 		float					   width,
 		float					   feather,
-		renderer::TessellatedMesh& out
+		cedar::TessellatedMesh& out
 	);
 
 	/// Appends the straight band `width` wide centred on the line from `start` to `end` with its two long edges
@@ -68,10 +72,10 @@ namespace assets {
 	void appendFeatheredLine(
 		glm::vec2				   start,
 		glm::vec2				   end,
-		Foundation::Color		   color,
+		cedar::Color		   color,
 		float					   width,
 		float					   feather,
-		renderer::TessellatedMesh& out
+		cedar::TessellatedMesh& out
 	);
 
 	/// Appends the band from `corner` along `along`, as wide as `across` is long (at right angles): cut hard on the
@@ -81,9 +85,9 @@ namespace assets {
 		glm::vec2				   corner,
 		glm::vec2				   along,
 		glm::vec2				   across,
-		Foundation::Color		   color,
+		cedar::Color		   color,
 		float					   feather,
-		renderer::TessellatedMesh& out
+		cedar::TessellatedMesh& out
 	);
 
 	/// Appends the filled rectangle from `corner` along `along` and `across` (at right angles) with all four edges
@@ -93,9 +97,9 @@ namespace assets {
 		glm::vec2				   corner,
 		glm::vec2				   along,
 		glm::vec2				   across,
-		Foundation::Color		   color,
+		cedar::Color		   color,
 		float					   feather,
-		renderer::TessellatedMesh& out
+		cedar::TessellatedMesh& out
 	);
 
 } // namespace assets

@@ -147,12 +147,12 @@ namespace worldview {
 
 	} // namespace
 
-	std::vector<renderer::TessellatedMesh> valueMeshes(std::span<const ValueTriangle> pieces, glm::dvec2 anchorMm) {
+	std::vector<cedar::TessellatedMesh> valueMeshes(std::span<const ValueTriangle> pieces, glm::dvec2 anchorMm) {
 		constexpr std::size_t				   kTrianglesPerMesh = 65535 / 3;
-		std::vector<renderer::TessellatedMesh> meshes;
+		std::vector<cedar::TessellatedMesh> meshes;
 		for (std::size_t first = 0; first < pieces.size(); first += kTrianglesPerMesh) {
 			const std::size_t		  count = std::min(kTrianglesPerMesh, pieces.size() - first);
-			renderer::TessellatedMesh mesh;
+			cedar::TessellatedMesh mesh;
 			mesh.vertices.reserve(3 * count);
 			mesh.indices.reserve(3 * count);
 			mesh.colors.reserve(3 * count);

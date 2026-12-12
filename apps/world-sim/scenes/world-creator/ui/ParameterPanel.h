@@ -1,12 +1,12 @@
 #pragma once
 
-#include <ui/Component.h>
-#include <ui/components/ListRow.h>
-#include <ui/components/Select.h>
-#include <ui/components/Slider.h>
-#include <ui/components/TextInput.h>
-#include <ui/shapes/Text.h>
-#include <ui/theme/Theme.h>
+#include <sitka/Component.h>
+#include <sitka/components/ListRow.h>
+#include <sitka/components/Select.h>
+#include <sitka/components/Slider.h>
+#include <sitka/components/TextInput.h>
+#include <sitka/shapes/Text.h>
+#include <sitka/theme/Theme.h>
 
 #include <array>
 #include <cstdint>
@@ -43,7 +43,7 @@ class ParameterPanel {
 	explicit ParameterPanel(ParameterPanelCallbacks callbacks);
 
 	// Fills `body`, a flex column, with the scrolling parameter column.
-	void build(ui::Ref<ui::Component> body, const ui::Theme& theme);
+	void build(sitka::Ref<sitka::Component> body, const sitka::Theme& theme);
 
 	void setGenerating(bool generating);
 
@@ -83,7 +83,7 @@ class ParameterPanel {
 
 	// A slider over log10 of its range when `log`, so the track reads as the old log-scale sliders did.
 	struct ScaledSlider {
-		ui::Ref<ui::Slider> ref;
+		sitka::Ref<sitka::Slider> ref;
 		bool				log = false;
 		void				set(double value) const;
 	};
@@ -102,23 +102,23 @@ class ParameterPanel {
 	}};
 
 	ParameterPanelCallbacks callbacks;
-	const ui::Theme*		theme = nullptr;
+	const sitka::Theme*		theme = nullptr;
 	SeedState				seedState{SeedState::Empty};
 	std::string				activePreset{"earth_like"};
 
-	ui::Ref<ui::Component>				column;
-	std::array<ui::Ref<ui::ListRow>, 6> presetRows;
+	sitka::Ref<sitka::Component>				column;
+	std::array<sitka::Ref<sitka::ListRow>, 6> presetRows;
 	ScaledSlider						waterSlider;
 	ScaledSlider						platesSlider;
 	ScaledSlider						radiusSlider;
 	ScaledSlider						rotationSlider;
 	ScaledSlider						ageSlider;
 	ScaledSlider						atmosphereSlider;
-	ui::Ref<ui::TextInput>				seedInput;
-	ui::Ref<ui::Text>					seedError;
-	ui::Ref<ui::ListRow>				advancedToggle;
-	ui::Ref<ui::Component>				advanced;
-	ui::Ref<ui::Select>					resolutionSelect;
+	sitka::Ref<sitka::TextInput>				seedInput;
+	sitka::Ref<sitka::Text>					seedError;
+	sitka::Ref<sitka::ListRow>				advancedToggle;
+	sitka::Ref<sitka::Component>				advanced;
+	sitka::Ref<sitka::Select>					resolutionSelect;
 	ScaledSlider						starTempSlider;
 	ScaledSlider						semiMajorSlider;
 	ScaledSlider						eccentricitySlider;
@@ -126,9 +126,9 @@ class ParameterPanel {
 	void		 applyPreset(const std::string& value);
 	void		 toggleAdvanced();
 	void		 onSeedTextChanged(const std::string& text);
-	void		 addLabel(ui::Ref<ui::Component> parent, const std::string& text) const;
+	void		 addLabel(sitka::Ref<sitka::Component> parent, const std::string& text) const;
 	ScaledSlider addSlider(
-		ui::Ref<ui::Component>			   parent,
+		sitka::Ref<sitka::Component>			   parent,
 		double							   min,
 		double							   max,
 		double							   step,

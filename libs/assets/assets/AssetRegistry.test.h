@@ -61,7 +61,7 @@ namespace assets {
 
 	/// The opaque vertices of a mesh in millimetres (those of triangles not wholly under kSilhouetteMinAlpha), and the
 	/// count of those triangles.
-	inline std::vector<geometry::Vec2i64> opaqueVertices(const renderer::TessellatedMesh& mesh, size_t& triangleCount) {
+	inline std::vector<geometry::Vec2i64> opaqueVertices(const cedar::TessellatedMesh& mesh, size_t& triangleCount) {
 		std::vector<geometry::Vec2i64> vertices;
 		triangleCount = 0;
 		const auto faint = [&](uint16_t index) { return mesh.hasColors() && mesh.colors[index].a < kSilhouetteMinAlpha; };
@@ -86,7 +86,7 @@ namespace assets {
 		double		 worstMm = 0.0;
 		std::int64_t boundMm = 0;
 	};
-	inline OutlineReach outlineReach(const renderer::TessellatedMesh& mesh, const AssetSilhouette& silhouette) {
+	inline OutlineReach outlineReach(const cedar::TessellatedMesh& mesh, const AssetSilhouette& silhouette) {
 		size_t									 triangleCount = 0;
 		const std::vector<geometry::Vec2i64> vertices = opaqueVertices(mesh, triangleCount);
 		geometry::Vec2i64						 low = vertices.front();

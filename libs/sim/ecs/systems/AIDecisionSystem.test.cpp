@@ -85,7 +85,7 @@
 
 #include <worldgen/sampling/PondNetwork2D.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -579,15 +579,15 @@ namespace ecs::test {
 	namespace {
 		struct MissingComponentWarnings {
 			int count = 0;
-			static void sink(void* context, const foundation::LogRecord& record) {
-				if (record.level == foundation::LogLevel::Warning && std::strstr(record.message, "never decides anything") != nullptr) {
+			static void sink(void* context, const cedar::LogRecord& record) {
+				if (record.level == cedar::LogLevel::Warning && std::strstr(record.message, "never decides anything") != nullptr) {
 					++static_cast<MissingComponentWarnings*>(context)->count;
 				}
 			}
 		};
 		struct SinkGuard {
-			explicit SinkGuard(MissingComponentWarnings& warnings) { foundation::Logger::setSink(&MissingComponentWarnings::sink, &warnings); }
-			~SinkGuard() { foundation::Logger::setSink(nullptr, nullptr); }
+			explicit SinkGuard(MissingComponentWarnings& warnings) { cedar::Logger::setSink(&MissingComponentWarnings::sink, &warnings); }
+			~SinkGuard() { cedar::Logger::setSink(nullptr, nullptr); }
 		};
 	} // namespace
 

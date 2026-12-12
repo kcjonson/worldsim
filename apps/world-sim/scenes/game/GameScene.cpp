@@ -33,15 +33,15 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <graphics/Rect.h>
+#include <cedar/graphics/Rect.h>
 #include <limits>
-#include <metrics/GPUTimer.h>
-#include <metrics/MetricsCollector.h>
-#include <metrics/PerformanceMetrics.h>
-#include <primitives/Primitives.h>
+#include <cedar/metrics/GPUTimer.h>
+#include <cedar/metrics/MetricsCollector.h>
+#include <cedar/metrics/PerformanceMetrics.h>
+#include <cedar/primitives/Primitives.h>
 #include <scene/Scene.h>
 #include <theme/Keys.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -273,7 +273,8 @@ namespace {
 				.onModifyFoundation = [this]() { handleModifyFoundation(); },
 				.onDemolishWallSegment = [this]() { handleDemolishWallSegment(); },
 				.onDemolishOpening = [this]() { handleDemolishOpening(); },
-				.queryResources = [this](const std::string& defName, Foundation::Vec2 position) -> std::optional<uint32_t> {
+				.onCancelRemoval = [this]() { handleCancelRemoval(); },
+				.queryResources = [this](const std::string& defName, cedar::Vec2 position) -> std::optional<uint32_t> {
 					return m_placementExecutor->getResourceCount({position.x, position.y}, defName);
 				},
 				.onStructureSelected =
@@ -341,7 +342,7 @@ namespace {
 			if (!worldview::coverTargetHoldsPartialMasks()) {
 				LOG_ERROR(Game, "The window has no 8-bit alpha or 24-bit depth: the player visibility cover cannot be drawn");
 				gameUI->pushNotification(
-					"Display", "This display can't draw the cover over unexplored areas, so the whole map shows.", ui::ToastSeverity::Critical
+					"Display", "This display can't draw the cover over unexplored areas, so the whole map shows.", sitka::ToastSeverity::Critical
 				);
 			}
 
@@ -380,7 +381,7 @@ namespace {
 					.onToolActive = [this](bool /*active*/) { wallDoubleClick.forget(); },
 					.onToast = [this](
 								   const std::string& title, const std::string& message
-							   ) { gameUI->pushNotification(title, message, ui::ToastSeverity::Warning); }
+							   ) { gameUI->pushNotification(title, message, sitka::ToastSeverity::Warning); }
 				}
 			});
 
@@ -419,7 +420,7 @@ namespace {
 				actionSys.setWallHeldCallback([this](ecs::EntityID /*blueprintEntity*/, ecs::EntityID colonist) {
 					const auto* person = ecsWorld->getComponent<ecs::Colonist>(colonist);
 					const std::string who = person != nullptr && !person->name.empty() ? person->name : "A colonist";
-					gameUI->pushNotification("Wall waiting", who + " is standing in it", ui::ToastSeverity::Info);
+					gameUI->pushNotification("Wall waiting", who + " is standing in it", sitka::ToastSeverity::Info);
 				});
 
 				// Build complete: flip the structure to Built (bumps ConstructionWorld version,
@@ -436,7 +437,7 @@ namespace {
 					}
 					if (structure->kind == ecs::StructureKind::Wall) {
 						m_drawingSystem->world().setSegmentState(structure->graphId, construction::FoundationState::Built);
-						gameUI->pushNotification("Construction complete", "Wall built", ui::ToastSeverity::Info);
+						gameUI->pushNotification("Construction complete", "Wall built", sitka::ToastSeverity::Info);
 						LOG_INFO(
 							Game,
 							"Wall segment #%llu built (entity %u)",
@@ -447,7 +448,7 @@ namespace {
 					}
 					if (structure->kind == ecs::StructureKind::Opening) {
 						m_drawingSystem->world().setOpeningState(structure->graphId, construction::FoundationState::Built);
-						gameUI->pushNotification("Construction complete", "Opening built", ui::ToastSeverity::Info);
+						gameUI->pushNotification("Construction complete", "Opening built", sitka::ToastSeverity::Info);
 						LOG_INFO(
 							Game,
 							"Opening #%llu built (entity %u)",
@@ -471,11 +472,11 @@ namespace {
 						const ecs::EntityID extensionEntity = m_drawingSystem->mergeExtension(structure->graphId);
 						if (extensionEntity != ecs::kInvalidEntity) {
 							m_pendingEntityRemoval.push_back(extensionEntity);
-							gameUI->pushNotification("Construction complete", "Foundation extended", ui::ToastSeverity::Info);
+							gameUI->pushNotification("Construction complete", "Foundation extended", sitka::ToastSeverity::Info);
 							return;
 						}
 					}
-					gameUI->pushNotification("Construction complete", "Foundation built", ui::ToastSeverity::Info);
+					gameUI->pushNotification("Construction complete", "Foundation built", sitka::ToastSeverity::Info);
 				};
 				actionSys.setStructureCompletedCallback(structureCompleted);
 				constructionSystem.setStructureCompletedCallback(structureCompleted);
@@ -508,7 +509,7 @@ namespace {
 						for (const auto& [defName, salvageQty] : *salvage) {
 							m_pendingSpawns.push_back({defName, dropPos.x, dropPos.y, salvageQty, /*packaged=*/false, dropPos});
 						}
-						gameUI->pushNotification("Demolition complete", "Part of the foundation removed", ui::ToastSeverity::Info);
+						gameUI->pushNotification("Demolition complete", "Part of the foundation removed", sitka::ToastSeverity::Info);
 						m_pendingEntityRemoval.push_back(blueprintEntity);
 						return;
 					}
@@ -584,7 +585,7 @@ namespace {
 				roomSystem.setConstructionWorld(&m_drawingSystem->world());
 				roomSystem.setRoomFormedCallback([this](ecs::EntityID room) {
 					const auto* roomComp = ecsWorld->getComponent<ecs::Room>(room);
-					gameUI->pushNotification("Room formed", roomComp != nullptr ? roomComp->name : "New room", ui::ToastSeverity::Info);
+					gameUI->pushNotification("Room formed", roomComp != nullptr ? roomComp->name : "New room", sitka::ToastSeverity::Info);
 					LOG_INFO(
 						Game, "Room formed: %s (entity %u)", roomComp != nullptr ? roomComp->name.c_str() : "?", static_cast<uint32_t>(room)
 					);
@@ -754,7 +755,7 @@ namespace {
 		world_sim::PointerTarget pointerTargetOf(glm::vec2 windowPointer) {
 			int logicalW = 0;
 			int logicalH = 0;
-			Renderer::Primitives::getLogicalViewport(logicalW, logicalH);
+			cedar::Primitives::getLogicalViewport(logicalW, logicalH);
 			return world_sim::pointerTarget(windowPointer, logicalW, logicalH, ui().getScale(), [this](glm::vec2 uiPoint) {
 				return ui().hitTest(uiPoint).valid();
 			});
@@ -762,7 +763,7 @@ namespace {
 
 		// A left release on the world, for the drawing tool on: a click, or the second click of a wall
 		// double-click, which places nothing and ends the chain.
-		void deliverClick(const foundation::InputEvent& event, int logicalWidth, int logicalHeight) {
+		void deliverClick(const sitka::InputEvent& event, int logicalWidth, int logicalHeight) {
 			const auto& snapping = assets::ConstructionRegistry::Get().snapping();
 			const world_sim::ReleaseAction action = wallDoubleClick.release(
 				{.timeSeconds = event.time, .position = event.position},
@@ -778,16 +779,16 @@ namespace {
 				event.position.y,
 				logicalWidth,
 				logicalHeight,
-				(event.mods & foundation::ModAlt) != 0,
-				(event.mods & foundation::ModControl) != 0
+				(event.mods & sitka::ModAlt) != 0,
+				(event.mods & sitka::ModControl) != 0
 			);
 		}
 
 		// What salal's ui didn't take: Escape, the world's hotkeys, the key guide's toggle, a press or release
 		// for the drawing tool, a release for placement or selection, and the scroll that zooms. The HUD takes
 		// no focus, so a key the ui took is a dialog's. The tools' previews follow the pointer in update().
-		bool handleEvent(const foundation::InputEvent& event) override {
-			using Type = foundation::InputEvent::Type;
+		bool handleEvent(const sitka::InputEvent& event) override {
+			using Type = sitka::InputEvent::Type;
 			windowPresence.observe(event.type);
 			const world_sim::KeyGuideToggle::State keyGuideState{
 				.toolActive = m_drawingSystem->isActive() || m_placementSystem->state() == world_sim::PlacementState::Placing,
@@ -799,7 +800,7 @@ namespace {
 				return true;
 			}
 			if (event.type == Type::KeyDown && !event.repeat) {
-				if (event.key == foundation::Key::Escape) {
+				if (event.key == sitka::Key::Escape) {
 					// The ui closes a dialog its focus is in; the dossier, opened from the world, has none. So
 					// the top menu, dialog or panel closes first, then the drawing tool or placement cancels,
 					// and with nothing left to close the pause menu opens.
@@ -817,7 +818,7 @@ namespace {
 					return true;
 				}
 				// Typing in a dialog's field sends its keys here too, so a modal dialog holds them off the world.
-				return !modalDialogOpen() && handleHotkey(event.key, (event.mods & foundation::ModAlt) != 0);
+				return !modalDialogOpen() && handleHotkey(event.key, (event.mods & sitka::ModAlt) != 0);
 			}
 			if (event.type == Type::Scroll) {
 				if (!modalDialogOpen()) {
@@ -827,16 +828,16 @@ namespace {
 			}
 			int logicalW = 0;
 			int logicalH = 0;
-			Renderer::Primitives::getLogicalViewport(logicalW, logicalH);
+			cedar::Primitives::getLogicalViewport(logicalW, logicalH);
 
 			if (event.type != Type::PointerDown && event.type != Type::PointerUp) {
 				return false;
 			}
 			// The drawing tool takes presses and releases before placement and selection while it's active.
-			const bool						freeform = (event.mods & foundation::ModAlt) != 0;
+			const bool						freeform = (event.mods & sitka::ModAlt) != 0;
 			const world_sim::PointerTarget target = pointerTargetOf(event.position);
 			// A press on the world while placing a turnable item holds it there for a drag that turns it.
-			if (event.type == Type::PointerDown && event.mouseButton == foundation::MouseButton::Left && target == world_sim::PointerTarget::World &&
+			if (event.type == Type::PointerDown && event.mouseButton == sitka::MouseButton::Left && target == world_sim::PointerTarget::World &&
 				m_placementSystem->handlePress(event.position.x, event.position.y, logicalW, logicalH)) {
 				return true;
 			}
@@ -867,7 +868,7 @@ namespace {
 					break;
 			}
 
-			const bool leftRelease = event.type == Type::PointerUp && event.mouseButton == foundation::MouseButton::Left;
+			const bool leftRelease = event.type == Type::PointerUp && event.mouseButton == sitka::MouseButton::Left;
 			// The release of a drag placement was cancelled under selects nothing.
 			if (leftRelease && m_placementSystem->takeReleaseOfCancelledPress()) {
 				return true;
@@ -875,7 +876,7 @@ namespace {
 			if (m_placementSystem->isActive()) {
 				// A right release leaves placement; a left one on the world places on a click, while the release of a turning
 				// drag only ends the drag; anywhere else (outside the window, over the ui) it only lets go of the drag.
-				if (event.mouseButton == foundation::MouseButton::Right) {
+				if (event.mouseButton == sitka::MouseButton::Right) {
 					m_placementSystem->cancel();
 					return true;
 				}
@@ -890,7 +891,7 @@ namespace {
 			// Right-click while a controlled colonist is selected: walk it to the clicked point
 			// (snapped to the nearest walkable spot inside issuePlayerMoveOrder). Return before the
 			// selection dispatch so right-click never changes the selection or falls through.
-			if (event.mouseButton == foundation::MouseButton::Right && m_controlledColonist != 0) {
+			if (event.mouseButton == sitka::MouseButton::Right && m_controlledColonist != 0) {
 				const auto worldPt = m_camera->screenToWorld(event.position.x, event.position.y, logicalW, logicalH, kPixelsPerMeter);
 				auto&	   ai = ecsWorld->getSystem<ecs::AIDecisionSystem>();
 				const auto ordered = world_sim::moveOrderGoal(*ecsWorld, m_controlledColonist, glm::vec2{worldPt.x, worldPt.y});
@@ -908,7 +909,7 @@ namespace {
 			// RoomSelection, miss -> deselect. It never falls through to structure
 			// selection (rooms aren't in the SelectionSystem ladder). Routed through
 			// setSelection so the result flows through the same sink (current()).
-			if (m_roomOverlay->isActive() && event.mouseButton == foundation::MouseButton::Left) {
+			if (m_roomOverlay->isActive() && event.mouseButton == sitka::MouseButton::Left) {
 				if (auto roomId = m_roomOverlay->handleClick(event.position.x, event.position.y, logicalW, logicalH)) {
 					m_selectionSystem->setSelection(world_sim::RoomSelection{*roomId});
 				} else {
@@ -927,7 +928,7 @@ namespace {
 			frameSeconds = dt;
 			// The camera's held keys are polled whatever the ui took, so a modal dialog holds them off the world.
 			const bool worldKeys = !modalDialogOpen();
-			const auto down = [&frame, worldKeys](foundation::Key key) {
+			const auto down = [&frame, worldKeys](sitka::Key key) {
 				return worldKeys && theme::key(frame.input, key).down;
 			};
 
@@ -936,10 +937,10 @@ namespace {
 			const world_sim::PointerTarget pointer = pointerTargetOf(frame.input.pointer);
 			const bool withTool =
 				world_sim::pointerWithTool(pointer, windowPresence.pointerInWindow, windowPresence.windowFocused, backgroundLaunch);
-			if (!frame.input.mouse[static_cast<std::size_t>(foundation::MouseButton::Left)].down &&
+			if (!frame.input.mouse[static_cast<std::size_t>(sitka::MouseButton::Left)].down &&
 				world_sim::drawingPointerAction(
 					world_sim::PointerInput::LeftButtonUpThisFrame,
-					foundation::MouseButton::Left,
+					sitka::MouseButton::Left,
 					pointer,
 					withTool,
 					m_drawingSystem->activeTool(),
@@ -948,7 +949,7 @@ namespace {
 				m_drawingSystem->cancelPress();
 			}
 			// Likewise a placement press whose release the interface took or the lost focus swallowed.
-			if (!frame.input.mouse[static_cast<std::size_t>(foundation::MouseButton::Left)].down) {
+			if (!frame.input.mouse[static_cast<std::size_t>(sitka::MouseButton::Left)].down) {
 				m_placementSystem->leftButtonUp();
 			}
 
@@ -966,7 +967,7 @@ namespace {
 			if (windowPresence.pointerInWindow && pointer == world_sim::PointerTarget::World) {
 				int logicalW = 0;
 				int logicalH = 0;
-				Renderer::Primitives::getLogicalViewport(logicalW, logicalH);
+				cedar::Primitives::getLogicalViewport(logicalW, logicalH);
 				const glm::vec2 at = frame.input.pointer;
 				if (m_drawingSystem->isActive()) {
 					if (withTool) {
@@ -977,12 +978,12 @@ namespace {
 							at.y,
 							logicalW,
 							logicalH,
-							(frame.input.mods & foundation::ModAlt) != 0,
-							(frame.input.mods & foundation::ModControl) != 0
+							(frame.input.mods & sitka::ModAlt) != 0,
+							(frame.input.mods & sitka::ModControl) != 0
 						);
 					}
 				} else if (m_placementSystem->isActive()) {
-					m_placementSystem->handleMouseMove(at.x, at.y, logicalW, logicalH, (frame.input.mods & foundation::ModAlt) != 0);
+					m_placementSystem->handleMouseMove(at.x, at.y, logicalW, logicalH, (frame.input.mods & sitka::ModAlt) != 0);
 				}
 			}
 
@@ -995,16 +996,16 @@ namespace {
 			float dx = 0.0F;
 			float dy = 0.0F;
 
-			if (down(foundation::Key::W) || down(foundation::Key::Up)) {
+			if (down(sitka::Key::W) || down(sitka::Key::Up)) {
 				dy -= 1.0F;
 			}
-			if (down(foundation::Key::S) || down(foundation::Key::Down)) {
+			if (down(sitka::Key::S) || down(sitka::Key::Down)) {
 				dy += 1.0F;
 			}
-			if (down(foundation::Key::A) || down(foundation::Key::Left)) {
+			if (down(sitka::Key::A) || down(sitka::Key::Left)) {
 				dx -= 1.0F;
 			}
-			if (down(foundation::Key::D) || down(foundation::Key::Right)) {
+			if (down(sitka::Key::D) || down(sitka::Key::Right)) {
 				dx += 1.0F;
 			}
 
@@ -1083,6 +1084,11 @@ namespace {
 				colonistSel != nullptr && !ecs::isColonyMember(*ecsWorld, colonistSel->entityId)) {
 				m_selectionSystem->clearSelection();
 			}
+			// A removal that finishes, or that a demolition of its foundation cancels, takes its selection with it.
+			if (const auto* removalSel = std::get_if<world_sim::FloorRemovalSelection>(&m_selectionSystem->current());
+				removalSel != nullptr && m_drawingSystem->world().getRemoval(removalSel->id) == nullptr) {
+				m_selectionSystem->clearSelection();
+			}
 
 			// Feed the current selection's room id to the overlay so it can draw the
 			// gold selected highlight; 0 (no room selected) clears it.
@@ -1133,7 +1139,7 @@ namespace {
 			int h = 0;
 			// Use logical viewport (DPI-independent) for consistent world-to-screen transforms
 			// Physical viewport is 2x on Retina displays, which causes coordinate mismatches
-			Renderer::Primitives::getLogicalViewport(w, h);
+			cedar::Primitives::getLogicalViewport(w, h);
 
 			// Everything outside it is under the cover's opaque fill, so the world culls to it as to the view.
 			const assets::DrawBound drawBound = worldview::coverDrawBound(*ecsWorld, *m_camera, w, h, kPixelsPerMeter);
@@ -1151,7 +1157,7 @@ namespace {
 			// The wall views sync first: a graph whose view cannot be built draws flat, as a rejected graph.
 			m_entityRenderer->syncWalls(m_drawingSystem->world(), m_wallLook);
 			m_drawingSystem->renderCommitted(w, h, m_entityRenderer->wallsDrawnFlat());
-			Renderer::Primitives::flush();
+			cedar::Primitives::flush();
 			m_entityRenderer->drawWalls(*m_camera, w, h);
 
 			// Time entity rendering (includes dynamic ECS entities)
@@ -1209,11 +1215,11 @@ namespace {
 			// via its TTL. Radius is in screen pixels so it stays a constant size across zoom.
 			if (m_moveMarkerTtl > 0.0F) {
 				const auto s = m_camera->worldToScreen(m_moveMarkerWorld.x, m_moveMarkerWorld.y, w, h, kPixelsPerMeter);
-				Renderer::Primitives::drawCircle(
-					Renderer::Primitives::CircleArgs{
-						.center = Foundation::Vec2{s.x, s.y},
+				cedar::Primitives::drawCircle(
+					cedar::Primitives::CircleArgs{
+						.center = cedar::Vec2{s.x, s.y},
 						.radius = 7.0F,
-						.style = Foundation::CircleStyle{.fill = Foundation::Color(1.0F, 0.85F, 0.0F, 0.85F)}, // Gold, matches selection
+						.style = cedar::CircleStyle{.fill = cedar::Color(1.0F, 0.85F, 0.0F, 0.85F)}, // Gold, matches selection
 						.id = "colonist-move-marker",
 						.key = 100,
 					}
@@ -1225,7 +1231,7 @@ namespace {
 
 			// Submit the world's batched draws now so the scene's GPU timer span ends after them;
 			// the ui's draw order comes from SceneStack's sort barrier, not from this flush.
-			Renderer::Primitives::flush();
+			cedar::Primitives::flush();
 
 			m_gpuTimer.end();
 
@@ -1314,61 +1320,61 @@ namespace {
 	  private:
 		// The world's one-press keys; false for a key that isn't one, or does nothing now. `freeform` is Alt held,
 		// which turns a placed item by a degree instead of to the next stop.
-		bool handleHotkey(foundation::Key key, bool freeform) {
+		bool handleHotkey(sitka::Key key, bool freeform) {
 			auto& timeSystem = ecsWorld->getSystem<ecs::TimeSystem>();
 			switch (key) {
-				case foundation::Key::Q: // turns the item being placed counter-clockwise
+				case sitka::Key::Q: // turns the item being placed counter-clockwise
 					return m_placementSystem->handleTurnKey(-1, freeform);
-				case foundation::Key::E: // and clockwise
+				case sitka::Key::E: // and clockwise
 					return m_placementSystem->handleTurnKey(1, freeform);
-				case foundation::Key::Backspace: // the last placed point, while drawing
+				case sitka::Key::Backspace: // the last placed point, while drawing
 					if (!m_drawingSystem->isActive()) {
 						return false;
 					}
 					wallDoubleClick.forget();
 					m_drawingSystem->removeLastPoint();
 					return true;
-				case foundation::Key::Enter: // finishes a wall chain; the foundation tool closes on its origin instead
+				case sitka::Key::Enter: // finishes a wall chain; the foundation tool closes on its origin instead
 					if (!m_drawingSystem->isActive()) {
 						return false;
 					}
 					wallDoubleClick.forget();
 					m_drawingSystem->finishChain();
 					return true;
-				case foundation::Key::B: // build mode, never while the drawing tool owns world input
+				case sitka::Key::B: // build mode, never while the drawing tool owns world input
 					if (m_drawingSystem->isActive()) {
 						return false;
 					}
 					m_placementSystem->toggleBuildMenu();
 					return true;
-				case foundation::Key::R: // the rooms overlay, through the method the GameplayBar's Rooms button uses
+				case sitka::Key::R: // the rooms overlay, through the method the GameplayBar's Rooms button uses
 					setRoomOverlayActive(!m_roomOverlay->isActive());
 					return true;
-				case foundation::Key::N: // the nav debug overlay: navmesh wireframe and agent routes
+				case sitka::Key::N: // the nav debug overlay: navmesh wireframe and agent routes
 					setNavOverlayActive(!m_navOverlay->isActive());
 					return true;
-				case foundation::Key::V: // the vision debug overlay: visibility polygons and occluders
+				case sitka::Key::V: // the vision debug overlay: visibility polygons and occluders
 					setVisionOverlayActive(!m_visionOverlay->isActive());
 					return true;
-				case foundation::Key::G: // the terrain polygon debug overlay: waterline rings and clipped navRings
+				case sitka::Key::G: // the terrain polygon debug overlay: waterline rings and clipped navRings
 					setTerrainPolygonOverlayActive(!m_terrainPolygonOverlay->isActive());
 					return true;
-				case foundation::Key::T: // the per-colonist decision inspector
+				case sitka::Key::T: // the per-colonist decision inspector
 					gameUI->toggleDecisionInspector();
 					return true;
-				case foundation::Key::Space:
+				case sitka::Key::Space:
 					timeSystem.togglePause();
 					return true;
-				case foundation::Key::Num1:
+				case sitka::Key::Num1:
 					timeSystem.setSpeed(ecs::GameSpeed::Normal);
 					return true;
-				case foundation::Key::Num2:
+				case sitka::Key::Num2:
 					timeSystem.setSpeed(ecs::GameSpeed::Fast);
 					return true;
-				case foundation::Key::Num3:
+				case sitka::Key::Num3:
 					timeSystem.setSpeed(ecs::GameSpeed::VeryFast);
 					return true;
-				case foundation::Key::Home:
+				case sitka::Key::Home:
 					m_camera->setZoomIndex(world::kDefaultZoomIndex);
 					return true;
 				default:
@@ -1378,9 +1384,9 @@ namespace {
 
 		// A modal dialog covers the world: the keys and the wheel the ui leaves aren't the world's.
 		bool modalDialogOpen() {
-			for (const ui::ComponentId id : ui().overlays()) {
-				const ui::Component* entry = ui().find(id);
-				if (entry != nullptr && entry->getOverlayKind() == ui::OverlayKind::Dialog) {
+			for (const sitka::ComponentId id : ui().overlays()) {
+				const sitka::Component* entry = ui().find(id);
+				if (entry != nullptr && entry->getOverlayKind() == sitka::OverlayKind::Dialog) {
 					return true;
 				}
 			}
@@ -1400,11 +1406,11 @@ namespace {
 
 		// The topmost menu, dialog or panel, closed as the stack closes it: false when there is none.
 		bool dismissTopOverlay() {
-			const std::vector<ui::ComponentId> open = ui().overlays();
+			const std::vector<sitka::ComponentId> open = ui().overlays();
 			for (auto it = open.rbegin(); it != open.rend(); ++it) {
-				ui::Component* entry = ui().find(*it);
-				if (entry == nullptr || entry->getOverlayKind() == ui::OverlayKind::Toast ||
-					entry->getOverlayKind() == ui::OverlayKind::Tooltip) {
+				sitka::Component* entry = ui().find(*it);
+				if (entry == nullptr || entry->getOverlayKind() == sitka::OverlayKind::Toast ||
+					entry->getOverlayKind() == sitka::OverlayKind::Tooltip) {
 					continue;
 				}
 				ui().dismissOverlay(entry->self());
@@ -1463,7 +1469,7 @@ namespace {
 				if (discovery.kind != ecs::VisionSystem::DiscoveryKind::Recipe) {
 					return;
 				}
-				gameUI->pushNotification("Aha!", "Discovered: " + discovery.recipeLabel, ui::ToastSeverity::Info);
+				gameUI->pushNotification("Aha!", "Discovered: " + discovery.recipeLabel, sitka::ToastSeverity::Info);
 				LOG_INFO(Game, "Recipe discovered: %s", discovery.recipeLabel.c_str());
 			});
 
@@ -1504,7 +1510,7 @@ namespace {
 			// Wire up ActionSystem for "item crafted" notifications
 			auto& actionSystem = ecsWorld->getSystem<ecs::ActionSystem>();
 			actionSystem.setItemCraftedCallback([this](const std::string& itemLabel, bool crated) {
-				gameUI->pushNotification("Crafted", crated ? itemLabel + " (crated, needs placing)" : itemLabel, ui::ToastSeverity::Info);
+				gameUI->pushNotification("Crafted", crated ? itemLabel + " (crated, needs placing)" : itemLabel, sitka::ToastSeverity::Info);
 				LOG_INFO(Game, "Item crafted notification: %s", itemLabel.c_str());
 			});
 
@@ -1891,7 +1897,7 @@ namespace {
 		void toastNowhereToStand(const std::string& defName) {
 			const std::string label = assets::AssetRegistry::Get().labelOf(defName);
 			gameUI->pushNotification(
-				label + " blocked", "Nowhere to stand.", ui::ToastSeverity::Warning
+				label + " blocked", "Nowhere to stand.", sitka::ToastSeverity::Warning
 			);
 		}
 
@@ -1901,7 +1907,7 @@ namespace {
 			const auto* person = ecsWorld->getComponent<ecs::Colonist>(colonist);
 			gameUI->pushNotification(
 				person != nullptr && !person->name.empty() ? person->name : "A colonist", assets::MoodConfig::Get().episodes().refusalText,
-				ui::ToastSeverity::Info
+				sitka::ToastSeverity::Info
 			);
 		}
 
@@ -1984,7 +1990,7 @@ namespace {
 			auto& registry = assets::AssetRegistry::Get();
 
 			// Computed at each pile's own scale, from the pile layout itself.
-			std::unordered_map<std::string, std::pair<Foundation::Rect, worldview::PileItem>> layoutInputsByDef;
+			std::unordered_map<std::string, std::pair<cedar::Rect, worldview::PileItem>> layoutInputsByDef;
 			auto pileRadius = [&](const std::string& pileDef, float scale) {
 				auto it = layoutInputsByDef.find(pileDef);
 				if (it == layoutInputsByDef.end()) {
@@ -2095,38 +2101,11 @@ namespace {
 		/// Where a packaged item a colonist sets down at his feet (`at`) goes (PlacementSystem::crateSetDownSpot).
 		glm::vec2 packageSetDownSpot(glm::vec2 at) { return m_placementSystem->crateSetDownSpot(at, surveyGround({}).occupants); }
 
-		/// Mark a structure's ECS blueprint for deconstruction. ConstructionSystem then emits a
-		/// Deconstruct goal a colonist works down (or, for a not-yet-built site, removes it
-		/// immediately and dumps its staged materials), and the deconstructed-completion callback
-		/// does the topology removal. Returns false if the entity has no blueprint.
-		bool markForDemolition(ecs::EntityID entity) {
-			if (entity == ecs::kInvalidEntity) {
-				return false;
-			}
-			auto* blueprint = ecsWorld->getComponent<ecs::StructureBlueprint>(entity);
-			if (blueprint == nullptr) {
-				return false;
-			}
-			blueprint->demolishing = true;
-			return true;
-		}
-
-		/// A foundation being demolished whole takes its pending removal with it: the order is dropped, its
-		/// entity queued for removal, and the foundation's own teardown refunds the whole floor once.
-		void cancelPendingRemoval(construction::FoundationId foundation) {
-			if (const ecs::EntityID order = m_drawingSystem->cancelRemoval(foundation); order != ecs::kInvalidEntity) {
+		/// A removal a demolition order or Cancel dropped: its order entity goes to the deferred destroy.
+		void despawnCancelledRemoval(ecs::EntityID order) {
+			if (order != ecs::kInvalidEntity) {
 				m_pendingEntityRemoval.push_back(order);
 			}
-		}
-
-		/// `id` plus its pending extension, if any: what demolishing that foundation takes down.
-		std::vector<construction::FoundationId> foundationWithExtension(construction::FoundationId id) const {
-			std::vector<construction::FoundationId>			group{id};
-			const auto										extension = m_drawingSystem->world().pendingExtensionOf(id);
-			if (extension != construction::kInvalidFoundation) {
-				group.push_back(extension);
-			}
-			return group;
 		}
 
 		/// Handle Modify from a foundation's info panel: switch world input to the Modify
@@ -2172,205 +2151,111 @@ namespace {
 			LOG_INFO(Game, "Terrain polygon overlay %s", active ? "ON" : "OFF");
 		}
 
-		/// Handle Demolish request from a foundation's info panel. Marks the foundation for
-		/// deconstruction; a colonist tears it down over time (work-driven), and the
-		/// deconstructed-completion callback removes the topology.
+		/// Handle Demolish from a foundation's info panel (DrawingSystem::demolishFoundation): a colonist tears it
+		/// down over time, and the deconstructed-completion callback removes the topology.
 		void handleDemolishFoundation() {
-			const auto& sel = m_selectionSystem->current();
-			auto*		foundationSel = std::get_if<world_sim::FoundationSelection>(&sel);
+			const auto* foundationSel = std::get_if<world_sim::FoundationSelection>(&m_selectionSystem->current());
 			if (foundationSel == nullptr) {
 				LOG_WARNING(Game, "Cannot demolish: no foundation selected");
 				return;
 			}
-
-			auto&		constructionWorld = m_drawingSystem->world();
-			const auto* foundation = constructionWorld.get(foundationSel->id);
-			if (foundation == nullptr) {
-				LOG_WARNING(Game, "Cannot demolish: foundation #%llu not found", static_cast<unsigned long long>(foundationSel->id));
+			const world_sim::DrawingSystem::DemolitionOrder order = m_drawingSystem->demolishFoundation(foundationSel->id);
+			despawnCancelledRemoval(order.cancelledRemovalOrder);
+			if (order.wallsStand) {
+				// The panel hides this button while walls stand and offers Demolish building instead.
+				gameUI->pushNotification("Walls still stand", "Use Demolish building", sitka::ToastSeverity::Warning);
+				return;
+			}
+			if (!order.given) {
+				LOG_WARNING(Game, "Cannot demolish foundation #%llu", static_cast<unsigned long long>(foundationSel->id));
 				m_selectionSystem->clearSelection();
 				return;
 			}
-
-			// Walls block plain foundation demolition: removing the foundation alone would
-			// orphan a hosted wall. The panel hides this button while walls stand and offers
-			// Demolish building instead; this is the defensive guard for any other caller.
-			// A pending extension is part of the foundation here: its walls count, and it is
-			// cancelled with it (the cascade gate holds the target until it is gone).
-			const auto group = foundationWithExtension(foundationSel->id);
-			for (const construction::FoundationId id : group) {
-				if (constructionWorld.foundationHasWalls(id)) {
-					LOG_WARNING(
-						Game, "Cannot demolish foundation #%llu: walls still stand", static_cast<unsigned long long>(foundationSel->id)
-					);
-					gameUI->pushNotification("Walls still stand", "Use Demolish building", ui::ToastSeverity::Warning);
-					return;
-				}
-			}
-
-			if (!markForDemolition(foundation->entity)) {
-				LOG_WARNING(Game, "Cannot demolish foundation #%llu: no blueprint", static_cast<unsigned long long>(foundationSel->id));
-				return;
-			}
-			for (const construction::FoundationId id : group) {
-				if (id != foundationSel->id && !markForDemolition(constructionWorld.get(id)->entity)) {
-					LOG_WARNING(Game, "Demolish foundation: extension #%llu has no blueprint", static_cast<unsigned long long>(id));
-				}
-			}
-			cancelPendingRemoval(foundationSel->id);
-
 			LOG_INFO(Game, "Marked foundation #%llu for demolition", static_cast<unsigned long long>(foundationSel->id));
-			gameUI->pushNotification("Marked for demolition", "Foundation", ui::ToastSeverity::Info);
+			gameUI->pushNotification("Marked for demolition", "Foundation", sitka::ToastSeverity::Info);
 			m_selectionSystem->clearSelection();
 		}
 
-		/// Handle Demolish building (the cascade) from a built foundation's panel: mark the
-		/// foundation, every wall hosted on it, and every opening on those walls for
-		/// deconstruction. ConstructionSystem's cascade gate then orders the actual teardown
-		/// (openings -> walls -> foundation): each tier's Deconstruct goal stays Blocked until the
-		/// tier it depends on is removed. No topology removal happens here; the
-		/// deconstructed-completion callback owns that (single removal path).
+		/// Handle Demolish building (the cascade) from a built foundation's panel (DrawingSystem::demolishBuilding).
+		/// ConstructionSystem's cascade gate orders the teardown (openings, then walls, then the foundation); the
+		/// deconstructed-completion callback owns the topology removal.
 		void handleDemolishBuilding() {
-			const auto& sel = m_selectionSystem->current();
-			auto*		foundationSel = std::get_if<world_sim::FoundationSelection>(&sel);
+			const auto* foundationSel = std::get_if<world_sim::FoundationSelection>(&m_selectionSystem->current());
 			if (foundationSel == nullptr) {
 				LOG_WARNING(Game, "Cannot demolish building: no foundation selected");
 				return;
 			}
-
-			auto&		constructionWorld = m_drawingSystem->world();
-			const auto* foundation = constructionWorld.get(foundationSel->id);
-			if (foundation == nullptr) {
+			const world_sim::DrawingSystem::DemolitionOrder order = m_drawingSystem->demolishBuilding(foundationSel->id);
+			despawnCancelledRemoval(order.cancelledRemovalOrder);
+			if (!order.given) {
 				LOG_WARNING(
 					Game, "Cannot demolish building: foundation #%llu not found", static_cast<unsigned long long>(foundationSel->id)
 				);
 				m_selectionSystem->clearSelection();
 				return;
 			}
-
-			// Mark every opening on every wall, then every wall, then the foundation (and its
-			// pending extension, part of the same building). Marking order is immaterial (the
-			// cascade gate orders the teardown). Build the set of hosted wall ids first, then walk
-			// the global openings list ONCE marking any opening whose host segment is in that set:
-			// O(walls + openings), not O(walls * openings).
-			const auto									 group = foundationWithExtension(foundationSel->id);
-			std::vector<construction::SegmentId>		 segIds;
-			for (const construction::FoundationId id : group) {
-				const auto hosted = constructionWorld.segmentsOnFoundation(id);
-				segIds.insert(segIds.end(), hosted.begin(), hosted.end());
-			}
-			std::unordered_set<construction::SegmentId> wallIds(segIds.begin(), segIds.end());
-
-			for (const construction::SegmentId segId : segIds) {
-				const auto* segment = constructionWorld.getSegment(segId);
-				if (segment != nullptr && !markForDemolition(segment->entity)) {
-					// A failed mark leaves the cascade gate blocked with no feedback; warn and keep
-					// going so the rest of the building still gets marked.
-					LOG_WARNING(Game, "Demolish building: wall segment #%llu has no blueprint", static_cast<unsigned long long>(segId));
-				}
-			}
-
-			size_t markedOpenings = 0;
-			for (const auto& opening : constructionWorld.openings()) {
-				if (wallIds.count(opening.segment) == 0) {
-					continue;
-				}
-				if (markForDemolition(opening.entity)) {
-					markedOpenings++;
-				} else {
-					// A failed opening mark leaves its wall's deconstruct gate blocked; warn so the
-					// stuck cascade is diagnosable instead of silently stalling.
-					LOG_WARNING(Game, "Demolish building: opening #%llu has no blueprint", static_cast<unsigned long long>(opening.id));
-				}
-			}
-
-			for (const construction::FoundationId id : group) {
-				if (!markForDemolition(constructionWorld.get(id)->entity)) {
-					LOG_WARNING(Game, "Demolish building: foundation #%llu has no blueprint", static_cast<unsigned long long>(id));
-				}
-			}
-			cancelPendingRemoval(foundationSel->id);
-
 			LOG_INFO(
 				Game,
 				"Marked building for demolition: foundation #%llu, %zu wall(s), %zu opening(s)",
 				static_cast<unsigned long long>(foundationSel->id),
-				segIds.size(),
-				markedOpenings
+				order.walls,
+				order.openings
 			);
-			gameUI->pushNotification("Building marked for demolition", "Foundation, walls, and openings", ui::ToastSeverity::Info);
+			gameUI->pushNotification("Building marked for demolition", "Foundation, walls, and openings", sitka::ToastSeverity::Info);
 			m_selectionSystem->clearSelection();
 		}
 
-		/// Handle Demolish request from a wall segment's info panel. The SEGMENT, not the chain,
-		/// is the demolition unit (design D6): a multi-segment wall keeps its other segments.
-		/// Marks the segment for deconstruction; ConstructionSystem gates it behind any openings
-		/// on it (those must deconstruct first), and the deconstructed-completion callback removes
-		/// the topology (surfacing any opening entities).
+		/// Handle Demolish from a wall segment's info panel (DrawingSystem::demolishWall). The segment, not the
+		/// chain, is the demolition unit (design D6): a multi-segment wall keeps its other segments.
 		void handleDemolishWallSegment() {
-			const auto& sel = m_selectionSystem->current();
-			auto*		wallSel = std::get_if<world_sim::WallSegmentSelection>(&sel);
+			const auto* wallSel = std::get_if<world_sim::WallSegmentSelection>(&m_selectionSystem->current());
 			if (wallSel == nullptr) {
 				LOG_WARNING(Game, "Cannot demolish: no wall segment selected");
 				return;
 			}
-
-			auto&		constructionWorld = m_drawingSystem->world();
-			const auto* segment = constructionWorld.getSegment(wallSel->id);
-			if (segment == nullptr) {
-				LOG_WARNING(Game, "Cannot demolish: wall segment #%llu not found", static_cast<unsigned long long>(wallSel->id));
+			if (!m_drawingSystem->demolishWall(wallSel->id).given) {
+				LOG_WARNING(Game, "Cannot demolish wall segment #%llu", static_cast<unsigned long long>(wallSel->id));
 				m_selectionSystem->clearSelection();
 				return;
 			}
-
-			// Mark this segment's openings too, so the cascade can tear them down first; a wall's
-			// Deconstruct goal stays Blocked while an opening sits on it. A failed opening mark would
-			// leave the wall's gate stuck forever, so warn (and keep going).
-			for (const auto& opening : constructionWorld.openings()) {
-				if (opening.segment == wallSel->id && !markForDemolition(opening.entity)) {
-					LOG_WARNING(
-						Game,
-						"Demolish wall segment #%llu: opening #%llu has no blueprint",
-						static_cast<unsigned long long>(wallSel->id),
-						static_cast<unsigned long long>(opening.id)
-					);
-				}
-			}
-			if (!markForDemolition(segment->entity)) {
-				LOG_WARNING(Game, "Cannot demolish wall segment #%llu: no blueprint", static_cast<unsigned long long>(wallSel->id));
-				return;
-			}
-
 			LOG_INFO(Game, "Marked wall segment #%llu for demolition", static_cast<unsigned long long>(wallSel->id));
-			gameUI->pushNotification("Marked for demolition", "Wall segment", ui::ToastSeverity::Info);
+			gameUI->pushNotification("Marked for demolition", "Wall segment", sitka::ToastSeverity::Info);
 			m_selectionSystem->clearSelection();
 		}
 
-		/// Handle Demolish request from an opening's info panel. The opening is its own demolition
-		/// unit (independent of the host wall). Marks it for deconstruction; the
-		/// deconstructed-completion callback removes the topology.
+		/// Handle Demolish from an opening's info panel (DrawingSystem::demolishOpening). The opening is its own
+		/// demolition unit, independent of the wall it sits on.
 		void handleDemolishOpening() {
-			const auto& sel = m_selectionSystem->current();
-			auto*		openingSel = std::get_if<world_sim::OpeningSelection>(&sel);
+			const auto* openingSel = std::get_if<world_sim::OpeningSelection>(&m_selectionSystem->current());
 			if (openingSel == nullptr) {
 				LOG_WARNING(Game, "Cannot demolish: no opening selected");
 				return;
 			}
-
-			auto&		constructionWorld = m_drawingSystem->world();
-			const auto* opening = constructionWorld.getOpening(openingSel->id);
-			if (opening == nullptr) {
-				LOG_WARNING(Game, "Cannot demolish: opening #%llu not found", static_cast<unsigned long long>(openingSel->id));
+			if (!m_drawingSystem->demolishOpening(openingSel->id).given) {
+				LOG_WARNING(Game, "Cannot demolish opening #%llu", static_cast<unsigned long long>(openingSel->id));
 				m_selectionSystem->clearSelection();
 				return;
 			}
+			LOG_INFO(Game, "Marked opening #%llu for demolition", static_cast<unsigned long long>(openingSel->id));
+			gameUI->pushNotification("Marked for demolition", "Opening", sitka::ToastSeverity::Info);
+			m_selectionSystem->clearSelection();
+		}
 
-			if (!markForDemolition(opening->entity)) {
-				LOG_WARNING(Game, "Cannot demolish opening #%llu: no blueprint", static_cast<unsigned long long>(openingSel->id));
+		/// Handle Cancel from a floor removal's panel (DrawingSystem::cancelRemovalForPlayer). Nothing is selected
+		/// after it, so a second click of a double-click lands on no panel: the foundation's Demolish building sits
+		/// where Cancel was.
+		void handleCancelRemoval() {
+			const auto* removalSel = std::get_if<world_sim::FloorRemovalSelection>(&m_selectionSystem->current());
+			if (removalSel == nullptr) {
+				LOG_WARNING(Game, "Cannot cancel: no floor removal selected");
 				return;
 			}
-
-			LOG_INFO(Game, "Marked opening #%llu for demolition", static_cast<unsigned long long>(openingSel->id));
-			gameUI->pushNotification("Marked for demolition", "Opening", ui::ToastSeverity::Info);
+			const ecs::EntityID order = m_drawingSystem->cancelRemovalForPlayer(removalSel->id);
+			if (order == ecs::kInvalidEntity) {
+				return;
+			}
+			despawnCancelledRemoval(order);
+			gameUI->pushNotification("Removal cancelled", "The floor stays", sitka::ToastSeverity::Info);
 			m_selectionSystem->clearSelection();
 		}
 
@@ -2456,9 +2341,9 @@ namespace {
 
 		// Timing for metrics (persistent vectors to avoid per-frame heap allocation)
 		float									 m_lastUpdateMs = 0.0F;
-		Renderer::GPUTimer						 m_gpuTimer;		// the whole scene render
-		Renderer::GPUTimer						 m_tileGpuTimer;	// the chunk ground and water pass
-		std::vector<Foundation::EcsSystemTiming> m_ecsTimingsCache; // Reused each frame
+		cedar::GPUTimer						 m_gpuTimer;		// the whole scene render
+		cedar::GPUTimer						 m_tileGpuTimer;	// the chunk ground and water pass
+		std::vector<cedar::EcsSystemTiming> m_ecsTimingsCache; // Reused each frame
 
 		// Scroll accumulator for smooth zoom on high-precision input devices (Magic Mouse, trackpad)
 		// Accumulates fractional scroll deltas and triggers zoom only when threshold is crossed

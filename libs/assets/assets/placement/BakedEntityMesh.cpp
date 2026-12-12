@@ -13,7 +13,7 @@ namespace assets {
 		/// Template Y extents (before entity scale), measured once per template over a bake
 		class TemplateHeights {
 		  public:
-			float of(const renderer::TessellatedMesh* mesh) {
+			float of(const cedar::TessellatedMesh* mesh) {
 				auto it = m_heights.find(mesh);
 				if (it != m_heights.end()) {
 					return it->second;
@@ -33,7 +33,7 @@ namespace assets {
 			}
 
 		  private:
-			std::unordered_map<const renderer::TessellatedMesh*, float> m_heights;
+			std::unordered_map<const cedar::TessellatedMesh*, float> m_heights;
 		};
 
 		/// A sub-region with its culling bounds set and nothing baked into it yet
@@ -82,14 +82,14 @@ namespace assets {
 
 					if (hasMeshColors) {
 						const auto& meshColor = templateMesh->colors[i];
-						baked.color = Foundation::Color(
+						baked.color = cedar::Color(
 							meshColor.r * entity->colorTint.r,
 							meshColor.g * entity->colorTint.g,
 							meshColor.b * entity->colorTint.b,
 							meshColor.a * entity->colorTint.a
 						);
 					} else {
-						baked.color = Foundation::Color(entity->colorTint);
+						baked.color = cedar::Color(entity->colorTint);
 					}
 
 					bucket.vertices.push_back(baked);

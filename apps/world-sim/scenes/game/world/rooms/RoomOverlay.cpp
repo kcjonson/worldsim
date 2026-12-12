@@ -2,9 +2,9 @@
 
 #include <construction/RoomHitTest.h>
 #include <core/Vec2i64.h>
-#include <primitives/Primitives.h>
-#include <utils/Log.h>
-#include <vector/Tessellator.h>
+#include <cedar/primitives/Primitives.h>
+#include <cedar/utils/Log.h>
+#include <cedar/vector/Tessellator.h>
 
 #include <cstdint>
 #include <string>
@@ -15,14 +15,14 @@ namespace world_sim {
 	namespace {
 		// Tint applied to a room's interior; deliberately faint so foundation/floor
 		// detail reads through.
-		constexpr Foundation::Color kTint{0.35F, 0.75F, 1.0F, 0.2F};
-		constexpr Foundation::Color kOutline{0.5F, 0.85F, 1.0F, 0.8F};
-		constexpr Foundation::Color kLabel{1.0F, 1.0F, 1.0F, 0.95F};
+		constexpr cedar::Color kTint{0.35F, 0.75F, 1.0F, 0.2F};
+		constexpr cedar::Color kOutline{0.5F, 0.85F, 1.0F, 0.8F};
+		constexpr cedar::Color kLabel{1.0F, 1.0F, 1.0F, 0.95F};
 
 		// Selected room: brighter fill + a gold outline (matches the gold the
 		// SelectionSystem indicators use for foundations/walls/openings).
-		constexpr Foundation::Color kSelectedTint{0.35F, 0.75F, 1.0F, 0.38F};
-		constexpr Foundation::Color kSelectedOutline{1.0F, 0.85F, 0.0F, 0.95F};
+		constexpr cedar::Color kSelectedTint{0.35F, 0.75F, 1.0F, 0.38F};
+		constexpr cedar::Color kSelectedOutline{1.0F, 0.85F, 0.0F, 0.95F};
 
 		// Overlays draw in the post-entity world pass, a separate flush domain
 		// from committed construction (which flushes before the entity pass), so
@@ -46,7 +46,7 @@ namespace world_sim {
 		// Same inversion the SelectionSystem uses: screen -> world meters, then
 		// quantize to the integer-mm grid the rings live on.
 		const auto world = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
-		const auto clickMm = geometry::quantize(Foundation::Vec2{world.x, world.y});
+		const auto clickMm = geometry::quantize(cedar::Vec2{world.x, world.y});
 
 		std::vector<construction::RoomHitCandidate> candidates;
 		candidates.reserve(roomDetection->rooms().size());
@@ -59,7 +59,7 @@ namespace world_sim {
 	void RoomOverlay::syncFills() {
 		const auto& rooms = roomDetection->rooms();
 		fills.resize(rooms.size());
-		renderer::Tessellator tessellator;
+		cedar::Tessellator tessellator;
 		for (std::size_t i = 0; i < rooms.size(); ++i) {
 			const auto& room = rooms[i];
 			RoomFill&	fill = fills[i];
@@ -81,14 +81,14 @@ namespace world_sim {
 			// is affine, so the triangles stay valid on screen.
 			fill.origin = room.ring.front();
 			const auto toPath = [&fill](const geometry::Ring& loop) {
-				renderer::VectorPath path;
+				cedar::VectorPath path;
 				path.vertices.reserve(loop.size());
 				for (const auto& vertex : loop) {
 					path.addVertex(geometry::dequantize(vertex - fill.origin));
 				}
 				return path;
 			};
-			std::vector<renderer::VectorPath> contours;
+			std::vector<cedar::VectorPath> contours;
 			contours.reserve(1 + room.holes.size());
 			contours.push_back(toPath(room.ring));
 			for (const auto& hole : room.holes) {
@@ -140,8 +140,8 @@ namespace world_sim {
 						camera->worldToScreen(originWorld.x + vertex.x, originWorld.y + vertex.y, viewportW, viewportH, kPixelsPerMeter)
 					);
 				}
-				Renderer::Primitives::drawTriangles(
-					Renderer::Primitives::TrianglesArgs{
+				cedar::Primitives::drawTriangles(
+					cedar::Primitives::TrianglesArgs{
 						.vertices = screenPoints.data(),
 						.indices = fill.mesh.indices.data(),
 						.vertexCount = screenPoints.size(),
@@ -155,18 +155,18 @@ namespace world_sim {
 
 			// Outline: the outer ring and every hole, per edge. Selected room uses the
 			// gold ring at z 100, mirroring the SelectionSystem indicators.
-			const Foundation::Color edgeColor = selected ? kSelectedOutline : kOutline;
+			const cedar::Color edgeColor = selected ? kSelectedOutline : kOutline;
 			const float				edgeWidth = selected ? 3.0F : 2.0F;
 			const int				edgeZ = selected ? kZSelected : kZOutline;
 			const auto				outline = [&](const geometry::Ring& loop) {
 				const std::size_t count = loop.size();
 				for (std::size_t i = 0; i < count; ++i) {
-					Renderer::Primitives::drawLine(
-						Renderer::Primitives::LineArgs{
+					cedar::Primitives::drawLine(
+						cedar::Primitives::LineArgs{
 							.start = project(loop[i]),
 							.end = project(loop[(i + 1) % count]),
 							.style =
-								Foundation::LineStyle{
+								cedar::LineStyle{
 									.color = edgeColor,
 									.width = edgeWidth,
 								},
@@ -184,8 +184,8 @@ namespace world_sim {
 			// Name label at the room's representative point, which lies outside every
 			// hole, so it never lands in a room inside this one.
 			if (!room.name.empty()) {
-				Renderer::Primitives::drawText(
-					Renderer::Primitives::TextArgs{
+				cedar::Primitives::drawText(
+					cedar::Primitives::TextArgs{
 						.text = room.name,
 						.position = project(room.rep),
 						.scale = uiScale,

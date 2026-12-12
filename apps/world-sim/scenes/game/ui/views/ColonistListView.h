@@ -11,14 +11,14 @@
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
 
-#include <ui/Component.h>
+#include <sitka/Component.h>
 
 #include <cstddef>
 #include <functional>
 
 namespace world_sim {
 
-	class ColonistListView : public ui::Component {
+	class ColonistListView : public sitka::Component {
 	  public:
 		// Room in a card's activity meter for the longest activity, DECONSTRUCTING 100%.
 		static constexpr float		 kWidth = 224.0F;

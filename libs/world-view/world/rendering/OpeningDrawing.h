@@ -7,9 +7,9 @@
 // coverage from the renderer.
 
 #include <assets/ConstructionRegistry.h>
-#include <graphics/Color.h>
-#include <math/Types.h>
-#include <vector/Types.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/math/Types.h>
+#include <cedar/vector/Types.h>
 
 #include <span>
 
@@ -19,13 +19,13 @@ namespace worldview {
 
 	struct OpeningLook {
 		OpeningKind		  kind = OpeningKind::Door;
-		Foundation::Color color;		   // the frame's: the material's, or the ghost's validity tint
+		cedar::Color color;		   // the frame's: the material's, or the ghost's validity tint
 		float			  alpha = 1.0F;	   // scales the whole drawing
 		float			  outlineWidthPixels = 0.0F;
 	};
 
 	struct OpeningPlanArgs {
-		std::span<const Foundation::Vec2> footprint; // four corners in metres, two along the wall and two across it
+		std::span<const cedar::Vec2> footprint; // four corners in metres, two along the wall and two across it
 		OpeningLook						  look;
 		assets::OpeningStyle			  style;
 		float							  pixelsPerMeter = 1.0F; // screen pixels a metre, which line widths are given in
@@ -33,6 +33,6 @@ namespace worldview {
 
 	/// Appends the plan drawing over the footprint: a door's leaf, jambs, and seam, or a window's frame, glass, and
 	/// mullions. A footprint without four corners appends nothing.
-	void appendOpeningPlan(const OpeningPlanArgs& args, renderer::TessellatedMesh& mesh);
+	void appendOpeningPlan(const OpeningPlanArgs& args, cedar::TessellatedMesh& mesh);
 
 } // namespace worldview

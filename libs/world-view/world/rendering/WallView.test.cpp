@@ -8,7 +8,7 @@
 #include <assets/FaceTone.h>
 #include <assets/StrokeBands.h>
 #include <assets/ViewConfig.h>
-#include <backend/gl/GLBackend.h>
+#include <cedar/backend/gl/GLBackend.h>
 #include <boolean/RingBoolean.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallShape.h>
@@ -16,8 +16,8 @@
 #include <offset/WallOffset.h>
 #include <offset/WallPrism.h>
 #include <polygon/Polygon.h>
-#include <primitives/Primitives.h>
-#include <resources/RenderTarget.h>
+#include <cedar/primitives/Primitives.h>
+#include <cedar/resources/RenderTarget.h>
 
 #include <glm/vec2.hpp>
 #include <gtest/gtest.h>
@@ -55,13 +55,13 @@ namespace {
 		bool  empty() const { return minX > maxX; }
 	};
 
-	bool sameColor(const Foundation::Color& left, const Foundation::Color& right, float kTolerance = 1e-4F) {
+	bool sameColor(const cedar::Color& left, const cedar::Color& right, float kTolerance = 1e-4F) {
 		return std::abs(left.r - right.r) < kTolerance && std::abs(left.g - right.g) < kTolerance && std::abs(left.b - right.b) < kTolerance &&
 			   std::abs(left.a - right.a) < kTolerance;
 	}
 
 	/// The colour at any coverage: a feathered edge's vertices keep their colour and ramp its alpha (walls-with-height 7.9).
-	bool sameTint(const Foundation::Color& left, const Foundation::Color& right, float kTolerance = 1e-4F) {
+	bool sameTint(const cedar::Color& left, const cedar::Color& right, float kTolerance = 1e-4F) {
 		return std::abs(left.r - right.r) < kTolerance && std::abs(left.g - right.g) < kTolerance &&
 			   std::abs(left.b - right.b) < kTolerance;
 	}
@@ -117,7 +117,7 @@ namespace {
 		}
 
 		/// The box of every vertex drawn in `color`, in plan metres (the view's metres plus the origin).
-		Box boxOf(const worldview::WallView& wallView, const Foundation::Color& color, float fromX = -1e9F, float toX = 1e9F, float tolerance = 1e-4F) const {
+		Box boxOf(const worldview::WallView& wallView, const cedar::Color& color, float fromX = -1e9F, float toX = 1e9F, float tolerance = 1e-4F) const {
 			Box box;
 			for (const worldview::WallViewChunk& chunk : wallView.chunks) {
 				for (std::size_t index = 0; index < chunk.mesh.vertices.size(); ++index) {
@@ -138,15 +138,15 @@ namespace {
 			return box;
 		}
 
-		Foundation::Color faceColor(float normalX, float normalY) const {
+		cedar::Color faceColor(float normalX, float normalY) const {
 			const float tone = assets::faceTone({normalX, normalY}, config);
 			return {std::min(wallColor.r * tone, 1.0F), std::min(wallColor.g * tone, 1.0F), std::min(wallColor.b * tone, 1.0F), wallColor.a};
 		}
 
 		construction::ConstructionWorld world;
 		assets::ViewConfig				config;
-		Foundation::Color				wallColor{0.6F, 0.45F, 0.3F, 1.0F};
-		Foundation::Color				openingColor{0.2F, 0.3F, 0.9F, 1.0F};
+		cedar::Color				wallColor{0.6F, 0.45F, 0.3F, 1.0F};
+		cedar::Color				openingColor{0.2F, 0.3F, 0.9F, 1.0F};
 		/// The density the view is built at: the reference level's unless a test sets another.
 		float							pixelsPerMeter = 24.0F;
 		Vec2i64							origin;
@@ -155,7 +155,7 @@ namespace {
 
 	/// Every vertex of the view, its colour, and its plan position (the view's metres plus the origin).
 	struct DrawnVertex {
-		Foundation::Color color;
+		cedar::Color color;
 		float			  x = 0.0F;
 		float			  y = 0.0F;
 	};
@@ -266,8 +266,8 @@ namespace {
 			wall({0, 0}, {4000, 0}, "Light");
 			return view();
 		};
-		const Foundation::Color eastColor = faceColor(1.0F, 0.0F);
-		const Foundation::Color southColor = faceColor(0.0F, 1.0F);
+		const cedar::Color eastColor = faceColor(1.0F, 0.0F);
+		const cedar::Color southColor = faceColor(0.0F, 1.0F);
 
 		// The reference level, 3.6 px: a prism as the thicker walls are. Its side strips are held at a pixel, 42 mm, and
 		// the cap is what is left, 1.6 px.
@@ -371,10 +371,10 @@ namespace {
 	// twice draws the same); this pins that the view draws them, at their raise, on either side.
 	TEST_F(WallViewTest, BoxJoinsDrawWhole) {
 		pixelsPerMeter = 16.0F;
-		const Foundation::Color strokeColor{0.0F, 1.0F, 0.0F, 1.0F};
+		const cedar::Color strokeColor{0.0F, 1.0F, 0.0F, 1.0F};
 		config.outlineColor = strokeColor;
 		config.outlineTopColor = strokeColor;
-		const Foundation::Color highlightColor = worldview::lighten(wallColor, config.walls.highlightLighten);
+		const cedar::Color highlightColor = worldview::lighten(wallColor, config.walls.highlightLighten);
 		static constexpr double kClippedBareSquareMm = 3000.0;
 		static constexpr double kThickMm = 2.0;
 		struct Largest {
@@ -438,7 +438,7 @@ namespace {
 			std::vector<geometry::Ring>									drawn;
 			for (const worldview::WallViewChunk& chunk : wallView.chunks) {
 				for (std::size_t corner = 0; corner + 2 < chunk.mesh.indices.size(); corner += 3) {
-					const Foundation::Color& color = chunk.mesh.colors[chunk.mesh.indices[corner]];
+					const cedar::Color& color = chunk.mesh.colors[chunk.mesh.indices[corner]];
 					if (sameTint(color, strokeColor)) {
 						continue;
 					}
@@ -450,7 +450,7 @@ namespace {
 					geometry::Ring triangle;
 					for (std::size_t vertex = 0; vertex < 3; ++vertex) {
 						const std::uint16_t	   index = chunk.mesh.indices[corner + vertex];
-						const Foundation::Vec2 point = chunk.mesh.vertices[index];
+						const cedar::Vec2 point = chunk.mesh.vertices[index];
 						ramp = ramp || chunk.mesh.colors[index].a < 1.0F;
 						triangle.push_back(
 							{std::llround(static_cast<double>(point.x) * 1000.0) + origin.x,
@@ -465,7 +465,7 @@ namespace {
 						std::reverse(triangle.begin(), triangle.end());
 					}
 					if (turn != 0) {
-						const Foundation::Color& group = sameTint(color, highlightColor) ? wallColor : color;
+						const cedar::Color& group = sameTint(color, highlightColor) ? wallColor : color;
 						drawnByColor[{group.r, group.g, group.b, group.a}].push_back(triangle);
 						drawn.push_back(std::move(triangle));
 					}
@@ -516,7 +516,7 @@ namespace {
 	// north-south wall the west is lit and the east is not. Each band's centre sits insetFraction of the cap's width in
 	// from its lit edge.
 	TEST_F(WallViewTest, HighlightOnLitEdgesOnly) {
-		const Foundation::Color highlightColor = worldview::lighten(wallColor, config.walls.highlightLighten);
+		const cedar::Color highlightColor = worldview::lighten(wallColor, config.walls.highlightLighten);
 		wall({0, 0}, {4000, 0});
 		const worldview::WallView eastWest = view();
 		const Box				  cap = boxOf(eastWest, wallColor);
@@ -624,7 +624,7 @@ namespace {
 		for (const worldview::WallViewChunk& chunk : wallView.chunks) {
 			for (std::size_t corner = 0; corner + 2 < chunk.mesh.indices.size(); corner += 3) {
 				std::array<glm::dvec2, 3> points{};
-				const Foundation::Color&  color = chunk.mesh.colors[chunk.mesh.indices[corner]];
+				const cedar::Color&  color = chunk.mesh.colors[chunk.mesh.indices[corner]];
 				double					  alpha = 0.0;
 				for (std::size_t vertex = 0; vertex < 3; ++vertex) {
 					const std::uint16_t index = chunk.mesh.indices[corner + vertex];
@@ -712,7 +712,7 @@ namespace {
 
 	/// How many separate pieces the triangles drawn in `color` make: triangles sharing a vertex, or a vertex position,
 	/// are one piece. Each stroked ring is one closed band.
-	std::size_t piecesIn(const worldview::WallView& wallView, const Foundation::Color& color) {
+	std::size_t piecesIn(const worldview::WallView& wallView, const cedar::Color& color) {
 		std::vector<std::size_t>									 parent;
 		std::map<std::pair<std::int64_t, std::int64_t>, std::size_t> atPosition;
 		const auto root = [&](std::size_t node) {
@@ -730,7 +730,7 @@ namespace {
 				const std::size_t triangle = parent.size();
 				parent.push_back(triangle);
 				for (std::size_t vertex = 0; vertex < 3; ++vertex) {
-					const Foundation::Vec2 point = chunk.mesh.vertices[chunk.mesh.indices[corner + vertex]];
+					const cedar::Vec2 point = chunk.mesh.vertices[chunk.mesh.indices[corner + vertex]];
 					const std::pair<std::int64_t, std::int64_t> key{std::llround(point.x * 1e5F), std::llround(point.y * 1e5F)};
 					const auto [found, added] = atPosition.try_emplace(key, triangle);
 					if (!added) {
@@ -749,7 +749,7 @@ namespace {
 	// Two Heavy walls from one vertex at a sharp angle clip into one cap a wall, and nothing else takes the top stroke: the
 	// cuts' rounding along the inner edges leaves no sliver of cap to stroke as a line or a dot.
 	TEST_F(WallViewTest, ClippedJoinStrokesOnlyItsCaps) {
-		const Foundation::Color topColor{0.0F, 1.0F, 0.0F, 1.0F};
+		const cedar::Color topColor{0.0F, 1.0F, 0.0F, 1.0F};
 		config.outlineTopColor = topColor;
 		// Nothing held, so the insets are the tapers themselves.
 		config.walls.faceMinimumPixels = 0.5F;
@@ -767,7 +767,7 @@ namespace {
 	// Whatever the tuning, an ordinary wall's cap keeps its top stroke: here a Standard wall at the widest taper, whose cap
 	// is 0.02 m wide, under a 0.2 m top stroke.
 	TEST_F(WallViewTest, CapKeepsItsTopStrokeAtAnyTuning) {
-		const Foundation::Color topColor{0.0F, 1.0F, 0.0F, 1.0F};
+		const cedar::Color topColor{0.0F, 1.0F, 0.0F, 1.0F};
 		config.outlineTopColor = topColor;
 		config.walls.taperFraction = 0.45F;
 		config.outlineTopWidthMeters = 0.2F;
@@ -834,7 +834,7 @@ namespace {
 							   assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 			float furthest = 0.0F;
 			for (const worldview::WallViewChunk& chunk : wallView.chunks) {
-				for (const Foundation::Vec2 vertex : chunk.mesh.vertices) {
+				for (const cedar::Vec2 vertex : chunk.mesh.vertices) {
 					furthest = std::max(
 						{furthest,
 						 footprint.minX - vertex.x,
@@ -859,7 +859,7 @@ namespace {
 	// (3.9, 0.1) up to the cap at (3.942, -0.14) on the screen, and its ramp ends a feather out from that seam along the
 	// south face's base and cap edges.
 	TEST_F(WallViewTest, StrokesAndFaceSeamsAreFeathered) {
-		const Foundation::Color strokeColor{0.0F, 1.0F, 0.0F, 1.0F};
+		const cedar::Color strokeColor{0.0F, 1.0F, 0.0F, 1.0F};
 		config.outlineColor = strokeColor;
 		config.outlineTopColor = strokeColor;
 		wall({0, 0}, {4000, 0});
@@ -867,7 +867,7 @@ namespace {
 		const worldview::WallView wallView = view();
 		ASSERT_TRUE(wallView.error.empty()) << wallView.error;
 		ASSERT_EQ(wallView.chunks.size(), 1U);
-		const renderer::TessellatedMesh& mesh = wallView.chunks.front().mesh;
+		const cedar::TessellatedMesh& mesh = wallView.chunks.front().mesh;
 
 		std::map<std::pair<std::uint16_t, std::uint16_t>, int> uses;
 		for (std::size_t corner = 0; corner + 2 < mesh.indices.size(); corner += 3) {
@@ -891,7 +891,7 @@ namespace {
 		}
 		EXPECT_GT(outerEdges, 0U);
 
-		const Foundation::Color west = faceColor(-1.0F, 0.0F);
+		const cedar::Color west = faceColor(-1.0F, 0.0F);
 		const double			feather = 1.0 / static_cast<double>(pixelsPerMeter);
 		// The seam leans 0.042 across in 0.24 up, so a feather square to it is 0.0423 m along the level edges beside it.
 		const double along = feather * std::hypot(0.042, 0.24) / 0.24;
@@ -910,7 +910,7 @@ namespace {
 
 	/// The highlight's triangles, each corner's colour and plan position.
 	std::vector<std::array<DrawnVertex, 3>>
-	trianglesIn(const worldview::WallView& wallView, Vec2i64 origin, const Foundation::Color& tint) {
+	trianglesIn(const worldview::WallView& wallView, Vec2i64 origin, const cedar::Color& tint) {
 		std::vector<std::array<DrawnVertex, 3>> triangles;
 		for (const worldview::WallViewChunk& chunk : wallView.chunks) {
 			for (std::size_t corner = 0; corner + 2 < chunk.mesh.indices.size(); corner += 3) {
@@ -944,7 +944,7 @@ namespace {
 	// way down the ramp. Any lit edge on a narrow cap is drawn by the same rule: at a corner where two Light walls join,
 	// each band's lines meet the other's on the corner's diagonal at their own offsets, so each strip runs whole to it.
 	TEST_F(WallViewTest, HighlightOnANarrowCap) {
-		const Foundation::Color highlightColor = worldview::lighten(wallColor, config.walls.highlightLighten);
+		const cedar::Color highlightColor = worldview::lighten(wallColor, config.walls.highlightLighten);
 		wall({0, 0}, {0, 3000}, "Light");
 		const worldview::WallView freeEnd = view();
 		ASSERT_TRUE(freeEnd.error.empty()) << freeEnd.error;
@@ -1030,20 +1030,20 @@ namespace {
 				return;
 			}
 			glfwMakeContextCurrent(window);
-			std::unique_ptr<Renderer::backend::gl::GLBackend> backend = Renderer::backend::gl::GLBackend::create();
+			std::unique_ptr<cedar::backend::gl::GLBackend> backend = cedar::backend::gl::GLBackend::create();
 			if (backend == nullptr) {
 				failure = "GLBackend::create failed";
 				glfwDestroyWindow(window);
 				window = nullptr;
 				return;
 			}
-			Renderer::Primitives::init(std::move(backend), base_shader::source());
+			cedar::Primitives::init(std::move(backend), base_shader::source());
 			ok = true;
 		}
 
 		~GlFixture() {
 			if (ok) {
-				Renderer::Primitives::shutdown();
+				cedar::Primitives::shutdown();
 			}
 			if (window != nullptr) {
 				glfwDestroyWindow(window);
@@ -1067,7 +1067,7 @@ namespace {
 		SKIP_OR_FAIL_WITHOUT_GL(gl);
 
 		static constexpr int	kSize = 144;
-		const Foundation::Color ground{0.2F, 0.5F, 1.0F, 1.0F};
+		const cedar::Color ground{0.2F, 0.5F, 1.0F, 1.0F};
 		wallColor = {0.8F, 0.5F, 0.0F, 1.0F};
 		config.outlineColor = {0.1F, 0.05F, 0.0F, 1.0F};
 		config.outlineTopColor = {0.2F, 0.1F, 0.0F, 0.8F};
@@ -1086,36 +1086,36 @@ namespace {
 			const worldview::WallView wallView = view();
 			ASSERT_TRUE(wallView.error.empty()) << wallView.error;
 
-			Renderer::RenderTarget target = Renderer::RenderTarget::create(kSize, kSize);
+			cedar::RenderTarget target = cedar::RenderTarget::create(kSize, kSize);
 			ASSERT_TRUE(target.isValid());
 			target.begin();
-			Renderer::Primitives::setCoordinateSystem(nullptr);
-			Renderer::Primitives::setViewport(kSize, kSize);
-			Renderer::Primitives::clear(ground);
-			Renderer::Primitives::beginFrame();
+			cedar::Primitives::setCoordinateSystem(nullptr);
+			cedar::Primitives::setViewport(kSize, kSize);
+			cedar::Primitives::clear(ground);
+			cedar::Primitives::beginFrame();
 			const glm::dvec2						cameraAt{0.0, -liftMeters * 0.5};
-			const Renderer::Primitives::WorldCamera camera{
+			const cedar::Primitives::WorldCamera camera{
 				.position = {static_cast<float>(cameraAt.x), static_cast<float>(cameraAt.y)}, .zoom = 1.0F, .pixelsPerMeter = pixelsPerMeter
 			};
-			const Renderer::InstanceData instance(
+			const cedar::InstanceData instance(
 				{static_cast<float>(origin.x) * kMillimetre, static_cast<float>(origin.y) * kMillimetre},
 				0.0F,
 				1.0F,
-				Foundation::Color{1.0F, 1.0F, 1.0F, 1.0F}
+				cedar::Color{1.0F, 1.0F, 1.0F, 1.0F}
 			);
-			std::vector<Renderer::InstancedMeshHandle> handles;
-			Foundation::Color						   least = ground;
-			Foundation::Color						   most = ground;
+			std::vector<cedar::InstancedMeshHandle> handles;
+			cedar::Color						   least = ground;
+			cedar::Color						   most = ground;
 			for (const worldview::WallViewChunk& chunk : wallView.chunks) {
-				handles.push_back(Renderer::Primitives::uploadInstancedMesh(chunk.mesh, 1));
+				handles.push_back(cedar::Primitives::uploadInstancedMesh(chunk.mesh, 1));
 				ASSERT_TRUE(handles.back().isValid());
-				Renderer::Primitives::drawInstanced(handles.back(), &instance, 1, camera);
-				for (const Foundation::Color& color : chunk.mesh.colors) {
+				cedar::Primitives::drawInstanced(handles.back(), &instance, 1, camera);
+				for (const cedar::Color& color : chunk.mesh.colors) {
 					least = {std::min(least.r, color.r), std::min(least.g, color.g), std::min(least.b, color.b), 1.0F};
 					most = {std::max(most.r, color.r), std::max(most.g, color.g), std::max(most.b, color.b), 1.0F};
 				}
 			}
-			Renderer::Primitives::endFrame();
+			cedar::Primitives::endFrame();
 			std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kSize) * kSize * 4);
 			target.readPixels(pixels);
 			target.end();

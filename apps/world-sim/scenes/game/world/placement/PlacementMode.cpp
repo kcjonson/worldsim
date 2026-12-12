@@ -1,6 +1,6 @@
 #include "PlacementMode.h"
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 namespace world_sim {
 
@@ -42,7 +42,7 @@ void PlacementMode::cancel() {
 	m_isValidPlacement = false;
 }
 
-void PlacementMode::updateGhost(Foundation::Vec2 worldPos, uint32_t turnQuanta, bool valid) {
+void PlacementMode::updateGhost(cedar::Vec2 worldPos, uint32_t turnQuanta, bool valid) {
 	m_ghostPosition = worldPos;
 	m_ghostTurnQuanta = turnQuanta;
 	m_isValidPlacement = valid;

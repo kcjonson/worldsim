@@ -9,16 +9,16 @@
 
 #include <theme/Avatar.h>
 
-#include <ui/components/Control.h>
-#include <ui/components/ProgressBar.h>
-#include <ui/shapes/Text.h>
+#include <sitka/components/Control.h>
+#include <sitka/components/ProgressBar.h>
+#include <sitka/shapes/Text.h>
 
 #include <functional>
 #include <string>
 
 namespace world_sim {
 
-	class ColonistListItem : public ui::Control {
+	class ColonistListItem : public sitka::Control {
 	  public:
 		using SelectCallback = std::function<void(ecs::EntityID)>;
 
@@ -49,12 +49,12 @@ namespace world_sim {
 		adapters::ColonistData	 data;
 		bool					 selected;
 		SelectCallback			 onSelect;
-		ui::Ref<theme::Avatar>	 avatar;
-		ui::Ref<ui::Text>		 name;
-		ui::Ref<ui::Text>		 mood;
-		ui::Ref<ui::ProgressBar> activity;
-		ui::Ref<ui::Rectangle>	 selectedEdge;
-		ui::Ref<ui::Rectangle>	 controlledEdge;
+		sitka::Ref<theme::Avatar>	 avatar;
+		sitka::Ref<sitka::Text>		 name;
+		sitka::Ref<sitka::Text>		 mood;
+		sitka::Ref<sitka::ProgressBar> activity;
+		sitka::Ref<sitka::Rectangle>	 selectedEdge;
+		sitka::Ref<sitka::Rectangle>	 controlledEdge;
 	};
 
 } // namespace world_sim

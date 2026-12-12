@@ -233,3 +233,33 @@ TEST(StructureBlueprintTests, ShapeNotEditableWhileDemolishingOrComplete) {
 	complete.phase = StructureBlueprint::BuildPhase::Complete;
 	EXPECT_FALSE(complete.shapeEditable());
 }
+
+// ============================================================================
+// salvageOfPart
+// ============================================================================
+
+// A part's salvage is the whole's less the rest's, material by material: rounding down lands on the part, so the part's
+// refund and the rest's sum to the whole's; a material that refunds nothing has no entry.
+TEST(StructureBlueprintTests, SalvageOfPartIsTheWholesLessTheRestsPerMaterial) {
+	StructureBlueprint whole;
+	whole.delivered = {{"Wood", 41}, {"Stone", 7}, {"Clay", 1}};
+	StructureBlueprint part;
+	part.required = {{"Wood", 9}, {"Stone", 7}, {"Clay", 1}};
+
+	const auto partSalvage = whole.salvageOfPart(part, 50.0F);
+	EXPECT_EQ(partSalvage, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", 4}, {"Stone", 3}}))
+		<< "Wood 20 less the rest's 16; Stone all the part's; Clay refunds nothing";
+
+	StructureBlueprint rest;
+	rest.delivered = {{"Wood", 32}};
+	EXPECT_EQ(partSalvage.front().second + rest.salvage(50.0F).front().second, whole.salvage(50.0F).front().second);
+
+	EXPECT_TRUE(whole.salvageOfPart(StructureBlueprint{}, 50.0F).empty()) << "no part, no salvage";
+}
+
+// Subtracting a manifest takes each quantity off its own material, never below zero, and drops what reaches zero.
+TEST(StructureBlueprintTests, SubtractManifestTakesPerMaterialAndDropsEmptyEntries) {
+	std::vector<std::pair<std::string, uint32_t>> held{{"Wood", 10}, {"Stone", 3}};
+	subtractManifest(held, {{"Stone", 5}, {"Wood", 4}, {"Clay", 2}});
+	EXPECT_EQ(held, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", 6}}));
+}

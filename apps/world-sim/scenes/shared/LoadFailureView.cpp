@@ -3,10 +3,10 @@
 #include "scenes/shared/SalalUi.h"
 
 #include <theme/Panel.h>
-#include <ui/Context.h>
-#include <ui/shapes/Text.h>
-#include <utils/Log.h>
-#include <utils/LogFile.h>
+#include <sitka/Context.h>
+#include <sitka/shapes/Text.h>
+#include <cedar/utils/Log.h>
+#include <cedar/utils/LogFile.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -15,7 +15,7 @@
 namespace world_sim {
 
 	namespace {
-		namespace family = ui::tokens::font::family;
+		namespace family = sitka::tokens::font::family;
 
 		// Wide enough that a message naming a file, its element, and its attribute takes a line or two; well inside
 		// the smallest canvas's 1481 ui px.
@@ -34,46 +34,46 @@ namespace world_sim {
 		  instruction(args.instruction) {}
 
 	void LoadFailureView::onMount() {
-		const ui::Theme& theme = getContext()->getTheme();
-		setSize({kWidth, ui::kAuto});
-		setLayout({.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column});
-		const ui::Ref<::theme::Panel> panel = addChild<::theme::Panel>({
+		const sitka::Theme& theme = getContext()->getTheme();
+		setSize({kWidth, sitka::kAuto});
+		setLayout({.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column});
+		const sitka::Ref<::theme::Panel> panel = addChild<::theme::Panel>({
 			.id = "load_failure_panel",
 			.title = "Loading failed",
 			.variant = ::theme::PanelVariant::Inset,
 			.accent = ::theme::PanelAccent::None,
 		});
-		ui::Ref<ui::Component>		  body = panel.get()->body();
-		const auto					  line = [&theme](ui::ColorToken color) {
+		sitka::Ref<sitka::Component>		  body = panel.get()->body();
+		const auto					  line = [&theme](sitka::ColorToken color) {
 			   return world_sim::text(theme, {.family = family::mono, .size = tokens::fontSize::fsXs, .color = color});
 		};
 
-		const ui::Ref<ui::Component> list = body.addChild<ui::Component>({
+		const sitka::Ref<sitka::Component> list = body.addChild<sitka::Component>({
 			.id = "load_failure_messages",
-			.maxSize = {ui::kAuto, kMessagesMaxHeight},
+			.maxSize = {sitka::kAuto, kMessagesMaxHeight},
 			.layout =
-				{.display = ui::Display::Flex,
-				 .flexDirection = ui::FlexDirection::Column,
+				{.display = sitka::Display::Flex,
+				 .flexDirection = sitka::FlexDirection::Column,
 				 .gap = theme.get(tokens::spacing::space2),
 				 .padding = {0.0F, kScrollbarReserve, 0.0F, 0.0F}},
-			.overflow = ui::Overflow::Scroll,
+			.overflow = sitka::Overflow::Scroll,
 		});
 		const std::size_t shown = std::min(messages.size(), kShownMessages);
 		for (std::size_t index = 0; index < shown; ++index) {
-			list.addChild<ui::Text>(
+			list.addChild<sitka::Text>(
 				{.id = "load_failure_message", .style = line(tokens::color::statusCrit), .text = messages[index], .wrap = true}
 			);
 		}
 		if (messages.size() > shown) {
-			body.addChild<ui::Text>(
+			body.addChild<sitka::Text>(
 				{.id = "load_failure_more",
 				 .style = line(tokens::color::textDim),
 				 .text = std::format("and {} more", messages.size() - shown)}
 			);
 		}
-		const std::filesystem::path logFile = foundation::logFilePath();
+		const std::filesystem::path logFile = cedar::logFilePath();
 		if (!logFile.empty()) {
-			body.addChild<ui::Text>(
+			body.addChild<sitka::Text>(
 				{.id = "load_failure_log",
 				 .margin = {theme.get(tokens::spacing::space2), 0.0F, 0.0F, 0.0F},
 				 .style = line(tokens::color::textFaint),
@@ -81,7 +81,7 @@ namespace world_sim {
 				 .wrap = true}
 			);
 		}
-		body.addChild<ui::Text>(
+		body.addChild<sitka::Text>(
 			{.id = "load_failure_instruction",
 			 .margin = {theme.get(tokens::spacing::space2), 0.0F, 0.0F, 0.0F},
 			 .style = world_sim::text(
@@ -90,7 +90,7 @@ namespace world_sim {
 				  .size = tokens::fontSize::fsXs,
 				  .color = tokens::color::text,
 				  .tracking = tokens::letterSpacing::lsWide,
-				  .transform = Foundation::TextTransform::Uppercase}
+				  .transform = cedar::TextTransform::Uppercase}
 			 ),
 			 .text = instruction}
 		);

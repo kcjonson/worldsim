@@ -7,9 +7,9 @@
 
 #include "assets/IAssetGenerator.h"
 
-#include <graphics/Color.h>
-#include <math/Types.h>
-#include <vector/Types.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/math/Types.h>
+#include <cedar/vector/Types.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -31,8 +31,8 @@ namespace assets {
 			float	 height = 0.0F;			   // the ground bake's height, 0 to 1 (GeneratedPath::height)
 		};
 
-		std::vector<Foundation::Vec2>  vertices;
-		std::vector<Foundation::Color> colors;			 // parallel to vertices, each its path's fill
+		std::vector<cedar::Vec2>  vertices;
+		std::vector<cedar::Color> colors;			 // parallel to vertices, each its path's fill
 		std::vector<uint16_t>		   indices;			 // each path's own, counted from its first vertex
 		std::vector<Path>			   paths;			 // paint order
 		double						   generateMs = 0.0; // the generator run that drew them
@@ -46,11 +46,11 @@ namespace assets {
 
 		/// The paths drawn at pixelsPerMeter, in order, packed into as many meshes as keep each within
 		/// kMaxMeshVertices. False when that's none.
-		bool meshesAt(float pixelsPerMeter, std::vector<renderer::TessellatedMesh>& outMeshes) const;
+		bool meshesAt(float pixelsPerMeter, std::vector<cedar::TessellatedMesh>& outMeshes) const;
 
 		/// meshesAt with each path in flat gray at its height, keeping its fill's alpha: what the ground
 		/// bake's height pass draws.
-		bool heightMeshesAt(float pixelsPerMeter, std::vector<renderer::TessellatedMesh>& outMeshes) const;
+		bool heightMeshesAt(float pixelsPerMeter, std::vector<cedar::TessellatedMesh>& outMeshes) const;
 	};
 
 } // namespace assets

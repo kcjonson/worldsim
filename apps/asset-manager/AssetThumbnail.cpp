@@ -1,15 +1,15 @@
 #include "AssetThumbnail.h"
 
-#include <CoordinateSystem/CoordinateSystem.h>
+#include <cedar/CoordinateSystem/CoordinateSystem.h>
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRenderer.h>
 #include <assets/MotionEval.h>
-#include <graphics/Color.h>
-#include <math/Types.h>
-#include <primitives/Primitives.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/math/Types.h>
+#include <cedar/primitives/Primitives.h>
 #include <theme/Tokens.h>
-#include <ui/Context.h>
-#include <utils/Log.h>
+#include <sitka/Context.h>
+#include <cedar/utils/Log.h>
 #include <world/rendering/ScreenStateGuard.h>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -30,9 +30,9 @@ namespace asset_manager {
 	// Meshes plus the raw (pre-fit) bounds they were built from, so the same fit
 	// transform can be replayed for overlays (e.g. collision outlines).
 	struct ThumbnailMesh {
-		std::vector<renderer::TessellatedMesh> meshes;
-		Foundation::Rect					   sourceBounds{0.0F, 0.0F, 0.0F, 0.0F};
-		std::optional<Foundation::Rect>		   clip;
+		std::vector<cedar::TessellatedMesh> meshes;
+		cedar::Rect					   sourceBounds{0.0F, 0.0F, 0.0F, 0.0F};
+		std::optional<cedar::Rect>		   clip;
 	};
 
 	namespace {
@@ -65,8 +65,8 @@ namespace asset_manager {
 
 		size_t meshBytes(const ThumbnailMesh& mesh) {
 			size_t bytes = 0;
-			for (const renderer::TessellatedMesh& m : mesh.meshes) {
-				bytes += (m.vertices.size() * sizeof(Foundation::Vec2)) + (m.colors.size() * sizeof(Foundation::Color)) +
+			for (const cedar::TessellatedMesh& m : mesh.meshes) {
+				bytes += (m.vertices.size() * sizeof(cedar::Vec2)) + (m.colors.size() * sizeof(cedar::Color)) +
 						 (m.indices.size() * sizeof(uint16_t));
 			}
 			return bytes;
@@ -99,10 +99,10 @@ namespace asset_manager {
 		// Draw one mesh, its parts posed by `xforms` (meter space) in the preview space that `src`
 		// was fit into `dst`, and faded by `fade`.
 		void drawMesh(
-			const renderer::TessellatedMesh&							  mesh,
+			const cedar::TessellatedMesh&							  mesh,
 			const std::unordered_map<std::string, assets::PartTransform>& xforms,
-			const Foundation::Rect&										  src,
-			const Foundation::Rect&										  dst,
+			const cedar::Rect&										  src,
+			const cedar::Rect&										  dst,
 			float														  fade,
 			int32_t														  key
 		) {
@@ -110,8 +110,8 @@ namespace asset_manager {
 				return;
 			}
 			// Reused across frames/instances so posing the verts doesn't allocate each frame.
-			thread_local std::vector<Foundation::Vec2> posed;
-			const Foundation::Vec2*					   verts = mesh.vertices.data();
+			thread_local std::vector<cedar::Vec2> posed;
+			const cedar::Vec2*					   verts = mesh.vertices.data();
 			if (!xforms.empty() && !mesh.parts.empty()) {
 				posed.assign(mesh.vertices.begin(), mesh.vertices.end());
 				const float		s = std::min(dst.width / src.width, dst.height / src.height);
@@ -139,21 +139,21 @@ namespace asset_manager {
 				verts = posed.data();
 			}
 
-			const Foundation::Color*					colors = mesh.hasColors() ? mesh.colors.data() : nullptr;
-			thread_local std::vector<Foundation::Color> faded;
+			const cedar::Color*					colors = mesh.hasColors() ? mesh.colors.data() : nullptr;
+			thread_local std::vector<cedar::Color> faded;
 			if (colors != nullptr && fade < 1.0F) {
 				faded.assign(mesh.colors.begin(), mesh.colors.end());
-				for (Foundation::Color& color : faded) {
+				for (cedar::Color& color : faded) {
 					color.a *= fade;
 				}
 				colors = faded.data();
 			}
-			Renderer::Primitives::drawTriangles({
+			cedar::Primitives::drawTriangles({
 				.vertices = verts,
 				.indices = mesh.indices.data(),
 				.vertexCount = mesh.vertices.size(),
 				.indexCount = mesh.indices.size(),
-				.color = Foundation::Color(0.7F, 0.7F, 0.7F, fade),
+				.color = cedar::Color(0.7F, 0.7F, 0.7F, fade),
 				.colors = colors,
 				.key = key,
 			});
@@ -170,7 +170,7 @@ namespace asset_manager {
 		  coordinateSystem(args.coordinateSystem) {
 		// A layout pass runs between the frame's update and its render, so a thumbnail the tree or the
 		// detail pane just built draws its picture before its first frame instead of a frame late.
-		setOnLayout([this](ui::Component&) { refreshPicture(); });
+		setOnLayout([this](sitka::Component&) { refreshPicture(); });
 	}
 
 	void AssetThumbnail::clearCache() {
@@ -197,7 +197,7 @@ namespace asset_manager {
 		// Refetch when dirty, resized, rescaled, or after a reload cleared the cache, which means the art may
 		// have changed. A rescale redraws the picture at the new density from the same mesh, unless the mesh is a
 		// ground tile's, which is built at the density it lands at.
-		const Foundation::Vec2 size = getSize();
+		const cedar::Vec2 size = getSize();
 		const float			   scale = pixelScale();
 		MeshCache&			   cache = meshCache();
 		if (!dirty && cacheGen == cache.generation && fetchedSize.x == size.x && fetchedSize.y == size.y && fetchedScale == scale) {
@@ -263,11 +263,11 @@ namespace asset_manager {
 		return chosen->drivers.empty() ? nullptr : chosen;
 	}
 
-	// Replays fitToRect (see renderer::fitToRect): scale to fit the source bounds into this box
+	// Replays fitToRect (see cedar::fitToRect): scale to fit the source bounds into this box
 	// preserving aspect, and centre.
-	Foundation::Vec2 AssetThumbnail::meshToLocal(const glm::vec2& point) const {
-		const Foundation::Rect& src = sourceBounds;
-		const Foundation::Rect& dst = targetRect;
+	cedar::Vec2 AssetThumbnail::meshToLocal(const glm::vec2& point) const {
+		const cedar::Rect& src = sourceBounds;
+		const cedar::Rect& dst = targetRect;
 		// Degenerate source: fitToRect leaves verts untransformed, so the overlay must too.
 		if (src.width <= 0.0F || src.height <= 0.0F) {
 			return {point.x, point.y};
@@ -320,11 +320,11 @@ namespace asset_manager {
 			return;
 		}
 		// A ground tile's copies are one clipped square, so the picture is that square; anything else is the box.
-		const Foundation::Rect region = clip.value_or(Foundation::Rect{0.0F, 0.0F, fetchedSize.x, fetchedSize.y});
+		const cedar::Rect region = clip.value_or(cedar::Rect{0.0F, 0.0F, fetchedSize.x, fetchedSize.y});
 		const int			   width = std::max(1, static_cast<int>(std::lround(region.width * fetchedScale)));
 		const int			   height = std::max(1, static_cast<int>(std::lround(region.height * fetchedScale)));
 		if (!picture.isValid() || picture.width() != width || picture.height() != height) {
-			picture = Renderer::RenderTarget::create(width, height);
+			picture = cedar::RenderTarget::create(width, height);
 			if (!picture.isValid()) {
 				LOG_ERROR(Engine, "AssetThumbnail: could not create a %dx%d render target for %s", width, height, defName.c_str());
 				return;
@@ -335,29 +335,29 @@ namespace asset_manager {
 		picture.begin();
 		// The screen-space fallback projection (no coordinate system) matches the target exactly. After
 		// begin(), so the size is the target's, not remembered as the backbuffer's.
-		Renderer::Primitives::setCoordinateSystem(nullptr);
-		Renderer::Primitives::setViewport(width, height);
-		Renderer::Primitives::clear(Foundation::Color(0.0F, 0.0F, 0.0F, 0.0F));
-		Renderer::Primitives::beginFrame();
-		Foundation::Mat4 toPixels = glm::scale(
-			Foundation::Mat4(1.0F), glm::vec3(static_cast<float>(width) / region.width, static_cast<float>(height) / region.height, 1.0F)
+		cedar::Primitives::setCoordinateSystem(nullptr);
+		cedar::Primitives::setViewport(width, height);
+		cedar::Primitives::clear(cedar::Color(0.0F, 0.0F, 0.0F, 0.0F));
+		cedar::Primitives::beginFrame();
+		cedar::Mat4 toPixels = glm::scale(
+			cedar::Mat4(1.0F), glm::vec3(static_cast<float>(width) / region.width, static_cast<float>(height) / region.height, 1.0F)
 		);
 		toPixels = glm::translate(toPixels, glm::vec3(-region.x, -region.y, 0.0F));
-		Renderer::Primitives::PushTransform(toPixels);
+		cedar::Primitives::PushTransform(toPixels);
 		if (clip.has_value()) {
-			Renderer::Primitives::pushClip(*clip); // the art crossing the square's edges shows only where the wrap put it
+			cedar::Primitives::pushClip(*clip); // the art crossing the square's edges shows only where the wrap put it
 		}
 		drawMeshes({}, 1.0F, 0);
 		if (clip.has_value()) {
-			Renderer::Primitives::popClip();
+			cedar::Primitives::popClip();
 		}
-		Renderer::Primitives::PopTransform();
-		Renderer::Primitives::endFrame();
+		cedar::Primitives::PopTransform();
+		cedar::Primitives::endFrame();
 		picture.end();
 	}
 
 	void AssetThumbnail::drawMeshes(const std::unordered_map<std::string, assets::PartTransform>& xforms, float fade, int32_t key) {
-		for (const renderer::TessellatedMesh& part : mesh->meshes) {
+		for (const cedar::TessellatedMesh& part : mesh->meshes) {
 			drawMesh(part, xforms, sourceBounds, targetRect, fade, key);
 		}
 	}
@@ -367,12 +367,12 @@ namespace asset_manager {
 		if (!picture.isValid()) {
 			return;
 		}
-		const Foundation::Rect region = clip.value_or(Foundation::Rect{0.0F, 0.0F, fetchedSize.x, fetchedSize.y});
+		const cedar::Rect region = clip.value_or(cedar::Rect{0.0F, 0.0F, fetchedSize.x, fetchedSize.y});
 		const int			   copies = clip.has_value() ? repeat : 1;
 		const int			   mid = copies / 2;
 		for (int row = 0; row < copies; ++row) {
 			for (int col = 0; col < copies; ++col) {
-				Renderer::Primitives::drawImage({
+				cedar::Primitives::drawImage({
 					.texture = picture.texture(),
 					.bounds =
 						{region.x + (static_cast<float>(col - mid) * region.width),
@@ -381,7 +381,7 @@ namespace asset_manager {
 						 region.height},
 					.uvMin = {0.0F, 1.0F}, // a target holds its bottom row at row 0
 					.uvMax = {1.0F, 0.0F},
-					.tint = Foundation::Color(1.0F, 1.0F, 1.0F, opacity()),
+					.tint = cedar::Color(1.0F, 1.0F, 1.0F, opacity()),
 					.id = "am_thumbnail",
 					.key = drawKey(),
 				});
@@ -398,9 +398,9 @@ namespace asset_manager {
 		}
 		const assets::CollisionShape& collision = def->collisionFor(0);
 		if (!collision.blocks()) {
-			Foundation::Color faint = getContext()->getTheme().get(theme::tokens::theme::color::textFaint);
+			cedar::Color faint = getContext()->getTheme().get(theme::tokens::theme::color::textFaint);
 			faint.a *= opacity();
-			Renderer::Primitives::drawText({
+			cedar::Primitives::drawText({
 				.text = "no collider",
 				.position = {8.0F, 8.0F},
 				.scale = 12.0F / 16.0F,
@@ -424,11 +424,11 @@ namespace asset_manager {
 		if (points.size() < 2) {
 			return;
 		}
-		const Foundation::Color outline{0.0F, 1.0F, 1.0F, opacity()}; // bright cyan, high contrast on art
+		const cedar::Color outline{0.0F, 1.0F, 1.0F, opacity()}; // bright cyan, high contrast on art
 		for (std::size_t i = 0; i < points.size(); ++i) {
 			const glm::vec2& a = points[i];
 			const glm::vec2& b = points[(i + 1) % points.size()];
-			Renderer::Primitives::drawLine({
+			cedar::Primitives::drawLine({
 				.start = meshToLocal(a),
 				.end = meshToLocal(b),
 				.style = {.color = outline, .width = 2.0F},

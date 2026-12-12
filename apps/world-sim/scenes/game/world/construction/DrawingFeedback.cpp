@@ -4,8 +4,8 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/CornerAngles.h>
-#include <graphics/Rect.h>
-#include <primitives/Primitives.h>
+#include <cedar/graphics/Rect.h>
+#include <cedar/primitives/Primitives.h>
 #include <theme/Fonts.h>
 #include <world/camera/WorldCamera.h>
 
@@ -99,10 +99,10 @@ namespace world_sim {
 		constexpr float kLabelPlatePaddingPx = 3.0F;
 		constexpr float kLabelPlateCornerPx = 3.0F;
 		// The prototype palette's dark.
-		const Foundation::Color kLabelPlateColor{10.0F / 255.0F, 12.0F / 255.0F, 16.0F / 255.0F, 0.7F};
-		const Foundation::Color kSegmentLabelColor{0xE3 / 255.0F, 0xE7 / 255.0F, 0xEE / 255.0F, 1.0F};
-		const Foundation::Color kCursorFillColor{1.0F, 1.0F, 1.0F, 1.0F};
-		const Foundation::Color kCursorOutlineColor{0.0F, 0.0F, 0.0F, 1.0F};
+		const cedar::Color kLabelPlateColor{10.0F / 255.0F, 12.0F / 255.0F, 16.0F / 255.0F, 0.7F};
+		const cedar::Color kSegmentLabelColor{0xE3 / 255.0F, 0xE7 / 255.0F, 0xEE / 255.0F, 1.0F};
+		const cedar::Color kCursorFillColor{1.0F, 1.0F, 1.0F, 1.0F};
+		const cedar::Color kCursorOutlineColor{0.0F, 0.0F, 0.0F, 1.0F};
 
 		// The operating system's pointer hangs down and right of its hot spot, about this far
 		// at the desktop's scaling. A segment label placed at the segment's middle has to stay
@@ -287,36 +287,36 @@ namespace world_sim {
 		// Where a label draws, and where the box its fit is judged by sits: the same, or a
 		// wider box holding the label, anchored the same way.
 		struct Placement {
-			Foundation::Vec2 topLeft;
-			Foundation::Vec2 judgedTopLeft;
+			cedar::Vec2 topLeft;
+			cedar::Vec2 judgedTopLeft;
 		};
 
 		// A ring's center and radius, screen pixels.
 		struct Circle {
-			Foundation::Vec2 center;
+			cedar::Vec2 center;
 			float			 radius = 0.0F;
 		};
 
 		// One guide in screen pixels. Its stroke ends at `strokeEnd` when it draws one, and
 		// its label draws only with the stroke.
 		struct GuideOnScreen {
-			Foundation::Vec2				from;
-			Foundation::Vec2				to;
+			cedar::Vec2				from;
+			cedar::Vec2				to;
 			bool							finite = false;
-			std::optional<Foundation::Vec2> strokeEnd;
+			std::optional<cedar::Vec2> strokeEnd;
 		};
 
 		bool overlaps(const FeedbackBox& first, const FeedbackBox& second) {
 			return first.left < second.right && second.left < first.right && first.top < second.bottom && second.top < first.bottom;
 		}
 
-		bool contains(const FeedbackBox& box, Foundation::Vec2 point) {
+		bool contains(const FeedbackBox& box, cedar::Vec2 point) {
 			return point.x >= box.left && point.x <= box.right && point.y >= box.top && point.y <= box.bottom;
 		}
 
 		// Whether any of the segment from `start` to `end` lies in `box`.
-		bool segmentMeetsBox(Foundation::Vec2 start, Foundation::Vec2 end, const FeedbackBox& box) {
-			const Foundation::Vec2 delta{end.x - start.x, end.y - start.y};
+		bool segmentMeetsBox(cedar::Vec2 start, cedar::Vec2 end, const FeedbackBox& box) {
+			const cedar::Vec2 delta{end.x - start.x, end.y - start.y};
 			float				   enter = 0.0F;
 			float				   leave = 1.0F;
 			// Keeps the t where `rate * t <= room`.
@@ -345,13 +345,13 @@ namespace world_sim {
 			};
 		}
 
-		float distanceToBox(Foundation::Vec2 point, const FeedbackBox& box) {
+		float distanceToBox(cedar::Vec2 point, const FeedbackBox& box) {
 			const float horizontal = std::max({box.left - point.x, 0.0F, point.x - box.right});
 			const float vertical = std::max({box.top - point.y, 0.0F, point.y - box.bottom});
 			return std::hypot(horizontal, vertical);
 		}
 
-		FeedbackBox boxAround(Foundation::Vec2 center, float halfSize) {
+		FeedbackBox boxAround(cedar::Vec2 center, float halfSize) {
 			return {center.x - halfSize, center.y - halfSize, center.x + halfSize, center.y + halfSize};
 		}
 
@@ -360,7 +360,7 @@ namespace world_sim {
 			return boxAround(circle.center, circle.radius + strokeWidth * 0.5F);
 		}
 
-		FeedbackBox plateBox(Foundation::Vec2 topLeft, Foundation::Vec2 size, float padding) {
+		FeedbackBox plateBox(cedar::Vec2 topLeft, cedar::Vec2 size, float padding) {
 			return {
 				topLeft.x - padding,
 				topLeft.y - padding,
@@ -371,7 +371,7 @@ namespace world_sim {
 
 		// Top-left of a label beside `anchor` on `side`: its near edge at the anchor along an
 		// axis `side` leans on, centered on the anchor along one it hardly leans on.
-		Foundation::Vec2 labelBeside(Foundation::Vec2 anchor, Foundation::Vec2 side, Foundation::Vec2 size) {
+		cedar::Vec2 labelBeside(cedar::Vec2 anchor, cedar::Vec2 side, cedar::Vec2 size) {
 			const auto place = [](float anchorCoordinate, float lean, float extent) {
 				if (lean > kLabelLeanMinimum) {
 					return anchorCoordinate;
@@ -384,26 +384,26 @@ namespace world_sim {
 			return {place(anchor.x, side.x, size.x), place(anchor.y, side.y, size.y)};
 		}
 
-		bool isFinite(Foundation::Vec2 point) {
+		bool isFinite(cedar::Vec2 point) {
 			return std::isfinite(point.x) && std::isfinite(point.y);
 		}
 
-		float length(Foundation::Vec2 vector) {
+		float length(cedar::Vec2 vector) {
 			return std::hypot(vector.x, vector.y);
 		}
 
-		float dot(Foundation::Vec2 first, Foundation::Vec2 second) {
+		float dot(cedar::Vec2 first, cedar::Vec2 second) {
 			return first.x * second.x + first.y * second.y;
 		}
 
-		bool closeTo(Foundation::Vec2 first, Foundation::Vec2 second, float within) {
+		bool closeTo(cedar::Vec2 first, cedar::Vec2 second, float within) {
 			return length({first.x - second.x, first.y - second.y}) <= within;
 		}
 
 		// `normal` or its reverse, whichever faces up the screen, or left when the line it is
 		// normal to is near vertical: the fixed side when nothing else picks one.
-		Foundation::Vec2 facingUpOrLeft(Foundation::Vec2 normal) {
-			const Foundation::Vec2 reversed{-normal.x, -normal.y};
+		cedar::Vec2 facingUpOrLeft(cedar::Vec2 normal) {
+			const cedar::Vec2 reversed{-normal.x, -normal.y};
 			if (std::abs(normal.y) > kFacingUpMinimumNormalY) {
 				return normal.y < 0.0F ? normal : reversed;
 			}
@@ -453,11 +453,11 @@ namespace world_sim {
 			return static_cast<float>(0.5 * std::pow(10.0, -clampedDecimals(decimals)));
 		}
 
-		Foundation::Color withOpacity(const assets::StyleColor& color, float opacity) {
+		cedar::Color withOpacity(const assets::StyleColor& color, float opacity) {
 			return {color.r, color.g, color.b, opacity};
 		}
 
-		Foundation::Color colorOf(const assets::StyleColor& color) {
+		cedar::Color colorOf(const assets::StyleColor& color) {
 			return {color.r, color.g, color.b, color.a};
 		}
 
@@ -481,19 +481,19 @@ namespace world_sim {
 			return style.guideColorMode == assets::GuideColorMode::One ? style.guideColor : style.guideColorLength;
 		}
 
-		std::optional<Foundation::DashPattern> alignmentDash(const assets::PreviewStyle& style, const Look& look) {
+		std::optional<cedar::DashPattern> alignmentDash(const assets::PreviewStyle& style, const Look& look) {
 			switch (style.guideLineStyle) {
 				case assets::GuideLineStyle::Solid:
 					return std::nullopt;
 				case assets::GuideLineStyle::Dashed:
-					return Foundation::DashPattern{.dash = look.guideDashPx, .gap = look.guideGapPx, .phase = 0.0F, .cap = Foundation::DashCap::Butt};
+					return cedar::DashPattern{.dash = look.guideDashPx, .gap = look.guideGapPx, .phase = 0.0F, .cap = cedar::DashCap::Butt};
 				case assets::GuideLineStyle::Dotted:
-					return Foundation::DashPattern{.dash = look.guideDashPx, .gap = look.guideGapPx, .phase = 0.0F, .cap = Foundation::DashCap::Round};
+					return cedar::DashPattern{.dash = look.guideDashPx, .gap = look.guideGapPx, .phase = 0.0F, .cap = cedar::DashCap::Round};
 			}
 			return std::nullopt;
 		}
 
-		FeedbackStroke segmentStroke(Foundation::Vec2 start, Foundation::Vec2 end, Foundation::Color color, float width, FeedbackLayer layer) {
+		FeedbackStroke segmentStroke(cedar::Vec2 start, cedar::Vec2 end, cedar::Color color, float width, FeedbackLayer layer) {
 			FeedbackStroke stroke{.color = color, .width = width, .layer = layer};
 			stroke.points[0] = start;
 			stroke.points[1] = end;
@@ -503,7 +503,7 @@ namespace world_sim {
 
 		// A guide's dotted stroke from its node `from`, where the dash starts, to `to`.
 		FeedbackStroke
-		guideStroke(Foundation::Vec2 from, Foundation::Vec2 to, GuideSource source, const assets::PreviewStyle& style, const Look& look) {
+		guideStroke(cedar::Vec2 from, cedar::Vec2 to, GuideSource source, const assets::PreviewStyle& style, const Look& look) {
 			FeedbackStroke stroke = segmentStroke(
 				from, to, withOpacity(guideColor(style, source), style.guideOpacity), look.guideWidthPx, FeedbackLayer::Alignment
 			);
@@ -514,15 +514,15 @@ namespace world_sim {
 		// The right-angle marker at `corner`: two legs `size` long along the unit directions `first`
 		// and `second`, joined by a line parallel to each.
 		FeedbackStroke rightAngleMarkerStroke(
-			Foundation::Vec2  corner,
-			Foundation::Vec2  first,
-			Foundation::Vec2  second,
+			cedar::Vec2  corner,
+			cedar::Vec2  first,
+			cedar::Vec2  second,
 			float			  size,
-			Foundation::Color color,
+			cedar::Color color,
 			const Look&		  look
 		) {
-			const Foundation::Vec2 firstLeg{first.x * size, first.y * size};
-			const Foundation::Vec2 secondLeg{second.x * size, second.y * size};
+			const cedar::Vec2 firstLeg{first.x * size, first.y * size};
+			const cedar::Vec2 secondLeg{second.x * size, second.y * size};
 			FeedbackStroke		   marker{.color = color, .width = look.markerLineWidthPx, .layer = FeedbackLayer::Marker};
 			marker.points[0] = {corner.x + firstLeg.x, corner.y + firstLeg.y};
 			marker.points[1] = {corner.x + firstLeg.x + secondLeg.x, corner.y + firstLeg.y + secondLeg.y};
@@ -532,8 +532,8 @@ namespace world_sim {
 		}
 
 		// A marker tick across the line running along the unit `along` at `center`, `halfLength` each side.
-		FeedbackStroke tickAcross(Foundation::Vec2 center, Foundation::Vec2 along, float halfLength, Foundation::Color color, float width) {
-			const Foundation::Vec2 across{-along.y * halfLength, along.x * halfLength};
+		FeedbackStroke tickAcross(cedar::Vec2 center, cedar::Vec2 along, float halfLength, cedar::Color color, float width) {
+			const cedar::Vec2 across{-along.y * halfLength, along.x * halfLength};
 			return segmentStroke(
 				{center.x - across.x, center.y - across.y}, {center.x + across.x, center.y + across.y}, color, width, FeedbackLayer::Marker
 			);
@@ -542,9 +542,9 @@ namespace world_sim {
 		// The drafting double tick at `middle` of an edge running along the unit `along`.
 		void appendDoubleTick(
 			std::vector<FeedbackStroke>& strokes,
-			Foundation::Vec2			 middle,
-			Foundation::Vec2			 along,
-			Foundation::Color			 color,
+			cedar::Vec2			 middle,
+			cedar::Vec2			 along,
+			cedar::Color			 color,
 			const Look&					 look
 		) {
 			for (const float side : {-0.5F, 0.5F}) {
@@ -560,7 +560,7 @@ namespace world_sim {
 		}
 
 		// A matched edge's faint band, the alignment layer's highlight.
-		FeedbackStroke matchedEdgeBand(Foundation::Vec2 start, Foundation::Vec2 end, const assets::PreviewStyle& style, const Look& look) {
+		FeedbackStroke matchedEdgeBand(cedar::Vec2 start, cedar::Vec2 end, const assets::PreviewStyle& style, const Look& look) {
 			return segmentStroke(
 				start,
 				end,
@@ -575,10 +575,10 @@ namespace world_sim {
 		struct SegmentLabelLayout {
 			std::string				 text;
 			FeedbackTextWeight		 weight = FeedbackTextWeight::Regular;
-			Foundation::Color		 color;
-			Foundation::Vec2		 last; // the previous point, screen pixels
-			Foundation::Vec2		 size;
-			Foundation::Vec2		 reserve;
+			cedar::Color		 color;
+			cedar::Vec2		 last; // the previous point, screen pixels
+			cedar::Vec2		 size;
+			cedar::Vec2		 reserve;
 			std::vector<FeedbackBox> obstacles;
 
 			bool clearOfObstacles(const FeedbackBox& plate) const {
@@ -651,16 +651,16 @@ namespace world_sim {
 		  private:
 			struct SnapTarget {
 				Circle			  circle;
-				Foundation::Color color;
+				cedar::Color color;
 				FeedbackLayer	  layer;
 			};
 
 			// A corner the angle readout marks with an arc and its degrees, on screen: its vertex,
 			// the path points either side of it, and the arc it draws.
 			struct CornerOnScreen {
-				Foundation::Vec2 vertex;
-				Foundation::Vec2 previous;
-				Foundation::Vec2 next;
+				cedar::Vec2 vertex;
+				cedar::Vec2 previous;
+				cedar::Vec2 next;
 				float			 bisectorRadians = 0.0F; // screen space, y down
 				float			 degrees = 0.0F;
 				FeedbackArc		 arc;
@@ -673,25 +673,25 @@ namespace world_sim {
 			float										 screenPixelsPerMeter;
 			float										 markerRadius;
 			float										 tickOuterRadius;
-			Foundation::Vec2							 snappedPoint; // screen pixels
+			cedar::Vec2							 snappedPoint; // screen pixels
 			std::optional<Circle>						 halo;
 			std::optional<SnapTarget>					 snapTarget;
-			std::optional<Foundation::Vec2>				 rawPointer; // screen pixels, while it is off the snapped point
+			std::optional<cedar::Vec2>				 rawPointer; // screen pixels, while it is off the snapped point
 			std::array<GuideOnScreen, kMaxSnapGuides>	 guides{};
-			std::array<Foundation::Vec2, kMaxSnapGuides> rightAngleMarkerCorners{}; // where the guides' right-angle markers drew
+			std::array<cedar::Vec2, kMaxSnapGuides> rightAngleMarkerCorners{}; // where the guides' right-angle markers drew
 			std::size_t									 rightAngleMarkerCount = 0;
 			DrawingFeedbackPlan							 result;
 			std::vector<FeedbackBox>					 placedLabels;
 
-			Foundation::Vec2 toScreen(Foundation::Vec2 world) const {
+			cedar::Vec2 toScreen(cedar::Vec2 world) const {
 				return input.camera.worldToScreen(world.x, world.y, input.viewportWidth, input.viewportHeight, input.pixelsPerMeter);
 			}
 
-			std::optional<Foundation::Vec2> firstPointOnScreen() const {
+			std::optional<cedar::Vec2> firstPointOnScreen() const {
 				if (input.points.empty()) {
 					return std::nullopt;
 				}
-				const Foundation::Vec2 first = toScreen(input.points.front());
+				const cedar::Vec2 first = toScreen(input.points.front());
 				if (!isFinite(first)) {
 					return std::nullopt;
 				}
@@ -705,7 +705,7 @@ namespace world_sim {
 				if (!input.willClose) {
 					return std::nullopt;
 				}
-				const std::optional<Foundation::Vec2> center = firstPointOnScreen();
+				const std::optional<cedar::Vec2> center = firstPointOnScreen();
 				const float radius = std::max(tickOuterRadius + look.closeHaloTickClearancePx, input.closeRadiusMeters * screenPixelsPerMeter * 0.5F);
 				if (!center || !std::isfinite(radius) || radius <= 0.0F) {
 					return std::nullopt;
@@ -742,11 +742,11 @@ namespace world_sim {
 			}
 
 			// The raw pointer on screen, while the snap moved the point off it.
-			std::optional<Foundation::Vec2> rawPointerOnScreen() const {
+			std::optional<cedar::Vec2> rawPointerOnScreen() const {
 				if (!input.pointer || !isFinite(snappedPoint)) {
 					return std::nullopt;
 				}
-				const Foundation::Vec2 raw = toScreen(*input.pointer);
+				const cedar::Vec2 raw = toScreen(*input.pointer);
 				if (!isFinite(raw)) {
 					return std::nullopt;
 				}
@@ -800,7 +800,7 @@ namespace world_sim {
 				if (!input.canClose || halo) {
 					return;
 				}
-				const std::optional<Foundation::Vec2> center = firstPointOnScreen();
+				const std::optional<cedar::Vec2> center = firstPointOnScreen();
 				const float							  radius = input.closeRadiusMeters * screenPixelsPerMeter;
 				if (!center || !std::isfinite(radius) || radius <= 0.0F) {
 					return;
@@ -818,33 +818,33 @@ namespace world_sim {
 			// Where the stroke of a guide from `from` to `to` ends, if it draws one: the whole guide, from its
 			// node to the snapped point, over the segment being drawn where it runs along it, as the
 			// prototype draws it. Nothing draws when it is shorter than half a pixel.
-			std::optional<Foundation::Vec2> visibleStrokeEnd(Foundation::Vec2 from, Foundation::Vec2 to) const {
+			std::optional<cedar::Vec2> visibleStrokeEnd(cedar::Vec2 from, cedar::Vec2 to) const {
 				if (length({to.x - from.x, to.y - from.y}) < look.minimumStrokePx) {
 					return std::nullopt;
 				}
 				return to;
 			}
 
-			void planGuideStroke(const SnapGuide& guide, Foundation::Vec2 from, Foundation::Vec2 strokeEnd) {
+			void planGuideStroke(const SnapGuide& guide, cedar::Vec2 from, cedar::Vec2 strokeEnd) {
 				result.strokes.push_back(guideStroke(from, strokeEnd, guide.source, style, look));
 			}
 
-			void planRightAngleMarker(const SnapGuide& guide, Foundation::Vec2 from, Foundation::Vec2 to) {
-				const Foundation::Vec2 along{to.x - from.x, to.y - from.y};
+			void planRightAngleMarker(const SnapGuide& guide, cedar::Vec2 from, cedar::Vec2 to) {
+				const cedar::Vec2 along{to.x - from.x, to.y - from.y};
 				const float			   alongLength = length(along);
 				if (alongLength < look.minimumStrokePx) {
 					return;
 				}
 				const assets::StyleColor& color = guideColor(style, guide.source);
-				const Foundation::Vec2	  edgeTip =
+				const cedar::Vec2	  edgeTip =
 					toScreen({guide.from.x + guide.rightAngleEdgeDirection.x, guide.from.y + guide.rightAngleEdgeDirection.y});
-				const Foundation::Vec2 edge{edgeTip.x - from.x, edgeTip.y - from.y};
+				const cedar::Vec2 edge{edgeTip.x - from.x, edgeTip.y - from.y};
 				const float			   edgeLength = length(edge);
 				if (!std::isfinite(edgeLength) || edgeLength <= 0.0F) {
 					return;
 				}
-				const Foundation::Vec2 edgeUnit{edge.x / edgeLength, edge.y / edgeLength};
-				const Foundation::Vec2 guideUnit{along.x / alongLength, along.y / alongLength};
+				const cedar::Vec2 edgeUnit{edge.x / edgeLength, edge.y / edgeLength};
+				const cedar::Vec2 guideUnit{along.x / alongLength, along.y / alongLength};
 				if (std::abs(edgeUnit.x * guideUnit.y - edgeUnit.y * guideUnit.x) < kRightAngleMinimumSine) {
 					return;
 				}
@@ -852,12 +852,12 @@ namespace world_sim {
 				rightAngleMarkerCorners[rightAngleMarkerCount++] = from;
 			}
 
-			FeedbackStroke rightAngleMarker(Foundation::Vec2 corner, Foundation::Vec2 first, Foundation::Vec2 second, Foundation::Color color) const {
+			FeedbackStroke rightAngleMarker(cedar::Vec2 corner, cedar::Vec2 first, cedar::Vec2 second, cedar::Color color) const {
 				return rightAngleMarkerStroke(corner, first, second, look.rightAngleMarkerPx, color, look);
 			}
 
-			bool guideMarksRightAngleAt(Foundation::Vec2 corner) const {
-				return std::any_of(rightAngleMarkerCorners.begin(), rightAngleMarkerCorners.begin() + static_cast<std::ptrdiff_t>(rightAngleMarkerCount), [&](Foundation::Vec2 marked) {
+			bool guideMarksRightAngleAt(cedar::Vec2 corner) const {
+				return std::any_of(rightAngleMarkerCorners.begin(), rightAngleMarkerCorners.begin() + static_cast<std::ptrdiff_t>(rightAngleMarkerCount), [&](cedar::Vec2 marked) {
 					return closeTo(marked, corner, look.duplicateGuidePx);
 				});
 			}
@@ -927,18 +927,18 @@ namespace world_sim {
 
 			// A matched edge on screen, with its direction there.
 			struct EdgeOnScreen {
-				Foundation::Vec2 start;
-				Foundation::Vec2 end;
-				Foundation::Vec2 along;
+				cedar::Vec2 start;
+				cedar::Vec2 end;
+				cedar::Vec2 along;
 			};
 
 			// The matched group's edge at `index` on screen, when it is long enough there to give a
 			// direction: a shorter one draws no marks.
 			std::optional<EdgeOnScreen> matchedEdgeOnScreen(std::size_t index) const {
 				const construction::LengthEdge&		  edge = input.snap.matchedEdges[index];
-				const Foundation::Vec2				  start = toScreen(edge.start);
-				const Foundation::Vec2				  end = toScreen(edge.end);
-				const std::optional<Foundation::Vec2> along = unitBetween(start, end);
+				const cedar::Vec2				  start = toScreen(edge.start);
+				const cedar::Vec2				  end = toScreen(edge.end);
+				const std::optional<cedar::Vec2> along = unitBetween(start, end);
 				if (!along) {
 					return std::nullopt;
 				}
@@ -966,19 +966,19 @@ namespace world_sim {
 				if (input.snap.lengthSnap != LengthSnapKind::CommonLength) {
 					return;
 				}
-				const Foundation::Color tickColor = withOpacity(lengthMarkColor(style), style.markerOpacity);
+				const cedar::Color tickColor = withOpacity(lengthMarkColor(style), style.markerOpacity);
 				for (std::size_t index = 0; index < matchedEdgeCount(); ++index) {
 					const std::optional<EdgeOnScreen> edge = matchedEdgeOnScreen(index);
 					if (!edge) {
 						continue;
 					}
-					const Foundation::Vec2 middle{(edge->start.x + edge->end.x) * 0.5F, (edge->start.y + edge->end.y) * 0.5F};
+					const cedar::Vec2 middle{(edge->start.x + edge->end.x) * 0.5F, (edge->start.y + edge->end.y) * 0.5F};
 					appendDoubleTick(result.strokes, middle, edge->along, tickColor, look);
 				}
 				if (input.points.empty()) {
 					return;
 				}
-				if (const std::optional<Foundation::Vec2> along = unitBetween(toScreen(input.points.back()), snappedPoint)) {
+				if (const std::optional<cedar::Vec2> along = unitBetween(toScreen(input.points.back()), snappedPoint)) {
 					result.strokes.push_back(
 						tickAcross(snappedPoint, *along, look.lengthEndTickHalfPx, tickColor, look.lengthEndTickWidthPx)
 					);
@@ -987,16 +987,16 @@ namespace world_sim {
 
 			// The unit vector from `start` to `end` on screen, when both are finite and they lie
 			// far enough apart to give one.
-			std::optional<Foundation::Vec2> unitBetween(Foundation::Vec2 start, Foundation::Vec2 end) const {
+			std::optional<cedar::Vec2> unitBetween(cedar::Vec2 start, cedar::Vec2 end) const {
 				if (!isFinite(start) || !isFinite(end)) {
 					return std::nullopt;
 				}
-				const Foundation::Vec2 delta{end.x - start.x, end.y - start.y};
+				const cedar::Vec2 delta{end.x - start.x, end.y - start.y};
 				const float			   deltaLength = length(delta);
 				if (deltaLength < look.minimumStrokePx) {
 					return std::nullopt;
 				}
-				return Foundation::Vec2{delta.x / deltaLength, delta.y / deltaLength};
+				return cedar::Vec2{delta.x / deltaLength, delta.y / deltaLength};
 			}
 
 			// The angle readout's tool, if the tool on reads corners: the Freeform tool reads a
@@ -1039,7 +1039,7 @@ namespace world_sim {
 			std::size_t readoutPathCount() const { return input.points.size() + (input.clickCloses ? 0U : 1U); }
 
 			// The readout path's point at `index`, round the path, on screen.
-			Foundation::Vec2 readoutPathPointOnScreen(std::size_t index) const {
+			cedar::Vec2 readoutPathPointOnScreen(std::size_t index) const {
 				const std::size_t wrapped = index % readoutPathCount();
 				return toScreen(wrapped < input.points.size() ? input.points[wrapped] : input.cursor);
 			}
@@ -1051,12 +1051,12 @@ namespace world_sim {
 			// which draws only with its degrees.
 			std::array<std::optional<CornerOnScreen>, kMaxReadCorners> planCornerMarks(const construction::CornerAngles& corners) {
 				std::array<std::optional<CornerOnScreen>, kMaxReadCorners> labeledCorners{};
-				const Foundation::Color color = withOpacity(guideColor(style, GuideSource::DrawnShape), style.markerOpacity);
+				const cedar::Color color = withOpacity(guideColor(style, GuideSource::DrawnShape), style.markerOpacity);
 				for (std::size_t index = 0; index < std::min(corners.count, corners.corners.size()); ++index) {
 					const construction::CornerAngle& corner = corners.corners[index];
-					const Foundation::Vec2			 vertex = toScreen(corner.vertex);
-					const std::optional<Foundation::Vec2> toPrevious = unitBetween(vertex, toScreen(corner.vertex + corner.toPrevious));
-					const std::optional<Foundation::Vec2> toNext = unitBetween(vertex, toScreen(corner.vertex + corner.toNext));
+					const cedar::Vec2			 vertex = toScreen(corner.vertex);
+					const std::optional<cedar::Vec2> toPrevious = unitBetween(vertex, toScreen(corner.vertex + corner.toPrevious));
+					const std::optional<cedar::Vec2> toNext = unitBetween(vertex, toScreen(corner.vertex + corner.toNext));
 					if (!toPrevious || !toNext) {
 						continue;
 					}
@@ -1066,8 +1066,8 @@ namespace world_sim {
 						}
 						continue;
 					}
-					const Foundation::Vec2 previous = readoutPathPointOnScreen(corner.vertexIndex + readoutPathCount() - 1);
-					const Foundation::Vec2 next = readoutPathPointOnScreen(corner.vertexIndex + 1);
+					const cedar::Vec2 previous = readoutPathPointOnScreen(corner.vertexIndex + readoutPathCount() - 1);
+					const cedar::Vec2 next = readoutPathPointOnScreen(corner.vertexIndex + 1);
 					const float			   shorterEdge = std::min(length({previous.x - vertex.x, previous.y - vertex.y}), length({next.x - vertex.x, next.y - vertex.y}));
 					if (!(shorterEdge >= look.angleArcRadiusPx)) {
 						continue;
@@ -1098,10 +1098,10 @@ namespace world_sim {
 
 			// 1 when the world's x and y axes keep their turn on screen, -1 when the screen
 			// mirrors them.
-			float screenHandedness(Foundation::Vec2 around) const {
-				const Foundation::Vec2 origin = toScreen(around);
-				const Foundation::Vec2 alongX = toScreen({around.x + 1.0F, around.y});
-				const Foundation::Vec2 alongY = toScreen({around.x, around.y + 1.0F});
+			float screenHandedness(cedar::Vec2 around) const {
+				const cedar::Vec2 origin = toScreen(around);
+				const cedar::Vec2 alongX = toScreen({around.x + 1.0F, around.y});
+				const cedar::Vec2 alongY = toScreen({around.x, around.y + 1.0F});
 				const float turn = (alongX.x - origin.x) * (alongY.y - origin.y) - (alongX.y - origin.y) * (alongY.x - origin.x);
 				return turn < 0.0F ? -1.0F : 1.0F;
 			}
@@ -1134,13 +1134,13 @@ namespace world_sim {
 				}
 				const std::string	   text = degreesText(corner.degrees, style.angleReadoutDecimals);
 				const float			   sizePx = look.guideLabelPx;
-				const Foundation::Vec2 size = measure(text, sizePx, FeedbackTextWeight::Regular);
-				const Foundation::Vec2 inside{std::cos(corner.bisectorRadians), std::sin(corner.bisectorRadians)};
-				const Foundation::Vec2 outside{-inside.x, -inside.y};
+				const cedar::Vec2 size = measure(text, sizePx, FeedbackTextWeight::Regular);
+				const cedar::Vec2 inside{std::cos(corner.bisectorRadians), std::sin(corner.bisectorRadians)};
+				const cedar::Vec2 outside{-inside.x, -inside.y};
 				const bool insideLeads = !onCornerLines(plateBox(degreesSpot(corner, inside, size, 0), size, look.labelPlatePaddingPx), corner);
-				for (const Foundation::Vec2 direction : insideLeads ? std::array{inside, outside} : std::array{outside, inside}) {
+				for (const cedar::Vec2 direction : insideLeads ? std::array{inside, outside} : std::array{outside, inside}) {
 					for (int step = 0; step <= kDegreesLabelShiftSteps; ++step) {
-						const Foundation::Vec2 topLeft = degreesSpot(corner, direction, size, step);
+						const cedar::Vec2 topLeft = degreesSpot(corner, direction, size, step);
 						if (degreesPlateClear(plateBox(topLeft, size, look.labelPlatePaddingPx), corner, labeledCorners)) {
 							addLabel(text, topLeft, sizePx, size, withOpacity(guideColor(style, GuideSource::DrawnShape), 1.0F), FeedbackTextWeight::Regular);
 							return true;
@@ -1155,11 +1155,11 @@ namespace world_sim {
 			// gap out along `direction` (the plate's support distance there), so no corner of the
 			// plate reaches the arc, each later one a shift step further, at most a bound beyond the
 			// first so the label still reads as its corner's; each moved just inside the screen.
-			Foundation::Vec2 degreesSpot(const CornerOnScreen& corner, Foundation::Vec2 direction, Foundation::Vec2 size, int step) const {
+			cedar::Vec2 degreesSpot(const CornerOnScreen& corner, cedar::Vec2 direction, cedar::Vec2 size, int step) const {
 				const float plateSupport = std::abs(direction.x) * (size.x * 0.5F + look.labelPlatePaddingPx) +
 										   std::abs(direction.y) * (size.y * 0.5F + look.labelPlatePaddingPx);
 				const float reach = look.angleArcRadiusPx + look.angleLabelGapPx + plateSupport + static_cast<float>(step) * look.degreesLabelShiftStepPx;
-				const Foundation::Vec2 center{corner.vertex.x + direction.x * reach, corner.vertex.y + direction.y * reach};
+				const cedar::Vec2 center{corner.vertex.x + direction.x * reach, corner.vertex.y + direction.y * reach};
 				return moveInside({center.x - size.x * 0.5F, center.y - size.y * 0.5F}, size);
 			}
 
@@ -1203,7 +1203,7 @@ namespace world_sim {
 			std::vector<FeedbackBox> segmentLabelObstacles() const {
 				const float				 reach = tickOuterRadius + look.cursorTickOutlineWidthPx * 0.5F;
 				const float				 halfWidth = look.cursorTickOutlineWidthPx * 0.5F;
-				const Foundation::Vec2	 center = snappedPoint;
+				const cedar::Vec2	 center = snappedPoint;
 				std::vector<FeedbackBox> obstacles{
 					{center.x - reach, center.y - halfWidth, center.x + reach, center.y + halfWidth},
 					{center.x - halfWidth, center.y - reach, center.x + halfWidth, center.y + reach},
@@ -1218,7 +1218,7 @@ namespace world_sim {
 					   box.bottom <= static_cast<float>(input.viewportHeight);
 			}
 
-			Foundation::Vec2 moveInside(Foundation::Vec2 topLeft, Foundation::Vec2 size) const {
+			cedar::Vec2 moveInside(cedar::Vec2 topLeft, cedar::Vec2 size) const {
 				const FeedbackBox box = plateBox(topLeft, size, look.labelPlatePaddingPx);
 				const auto		  shift = [](float low, float high, float limit) {
 					   if (high > limit) {
@@ -1234,7 +1234,7 @@ namespace world_sim {
 
 			// The label's top-left when its judged box moves from `placement.judgedTopLeft` to
 			// `judgedTopLeft`: the label moves with it.
-			static Foundation::Vec2 movedWith(const Placement& placement, Foundation::Vec2 judgedTopLeft) {
+			static cedar::Vec2 movedWith(const Placement& placement, cedar::Vec2 judgedTopLeft) {
 				return {
 					placement.topLeft.x + judgedTopLeft.x - placement.judgedTopLeft.x,
 					placement.topLeft.y + judgedTopLeft.y - placement.judgedTopLeft.y,
@@ -1243,7 +1243,7 @@ namespace world_sim {
 
 			// The first placement whose judged plate is inside the viewport, unmoved; failing
 			// all, the first one moved just inside.
-			Foundation::Vec2 firstOnScreen(std::span<const Placement> placements, Foundation::Vec2 judgedSize) const {
+			cedar::Vec2 firstOnScreen(std::span<const Placement> placements, cedar::Vec2 judgedSize) const {
 				for (const Placement& placement : placements) {
 					if (insideViewport(plateBox(placement.judgedTopLeft, judgedSize, look.labelPlatePaddingPx))) {
 						return placement.topLeft;
@@ -1257,8 +1257,8 @@ namespace world_sim {
 			// just inside, the label moving with it. The check comes after the move, so a move
 			// can't push a plate back onto what it keeps off. Returns the label's top-left.
 			template <typename Accept>
-			std::optional<Foundation::Vec2>
-			firstClear(std::span<const Placement> placements, Foundation::Vec2 judgedSize, const Accept& accept) const {
+			std::optional<cedar::Vec2>
+			firstClear(std::span<const Placement> placements, cedar::Vec2 judgedSize, const Accept& accept) const {
 				for (const Placement& placement : placements) {
 					const FeedbackBox judged = plateBox(placement.judgedTopLeft, judgedSize, look.labelPlatePaddingPx);
 					if (insideViewport(judged) && accept(judged)) {
@@ -1266,7 +1266,7 @@ namespace world_sim {
 					}
 				}
 				for (const Placement& placement : placements) {
-					const Foundation::Vec2 moved = moveInside(placement.judgedTopLeft, judgedSize);
+					const cedar::Vec2 moved = moveInside(placement.judgedTopLeft, judgedSize);
 					if (accept(plateBox(moved, judgedSize, look.labelPlatePaddingPx))) {
 						return movedWith(placement, moved);
 					}
@@ -1286,7 +1286,7 @@ namespace world_sim {
 				if (input.points.empty() || !isFinite(snappedPoint)) {
 					return;
 				}
-				const Foundation::Vec2 last = toScreen(input.points.back());
+				const cedar::Vec2 last = toScreen(input.points.back());
 				const float meters = std::hypot(input.cursor.x - input.points.back().x, input.cursor.y - input.points.back().y);
 				if (!isFinite(last) || !std::isfinite(meters) || roundsToZero(meters, clampedDecimals(style.guideDistanceDecimals))) {
 					return;
@@ -1308,12 +1308,12 @@ namespace world_sim {
 					layout.size.y,
 				};
 				if (input.display.commonLengths) {
-					const Foundation::Vec2 matchedReserve =
+					const cedar::Vec2 matchedReserve =
 						measure(lengthLabelText(kSegmentLabelReserveMeters, style.guideDistanceDecimals, true), look.segmentLabelPx, FeedbackTextWeight::Bold);
 					layout.reserve = {std::max(layout.reserve.x, matchedReserve.x), std::max(layout.reserve.y, matchedReserve.y)};
 				}
 
-				if (const std::optional<Foundation::Vec2> atMiddle = middlePlacement(layout)) {
+				if (const std::optional<cedar::Vec2> atMiddle = middlePlacement(layout)) {
 					addLabel(layout.text, *atMiddle, look.segmentLabelPx, layout.size, layout.color, layout.weight);
 					return;
 				}
@@ -1338,11 +1338,11 @@ namespace world_sim {
 				if (input.sizeLabel.empty() || !isFinite(snappedPoint)) {
 					return;
 				}
-				const Foundation::Vec2 size = measure(input.sizeLabel, look.segmentLabelPx, FeedbackTextWeight::Regular);
+				const cedar::Vec2 size = measure(input.sizeLabel, look.segmentLabelPx, FeedbackTextWeight::Regular);
 				const FeedbackBox	   anchor = endAnchorBox();
 				std::array<Placement, kEndPlacementCount> placements{};
 				for (std::size_t index = 0; index < kEndPlacementCount; ++index) {
-					const Foundation::Vec2 topLeft = inQuarter(anchor, kUpRightFirst[index], size);
+					const cedar::Vec2 topLeft = inQuarter(anchor, kUpRightFirst[index], size);
 					placements[index] = {topLeft, topLeft};
 				}
 				addLabel(input.sizeLabel, firstOnScreen(placements, size), look.segmentLabelPx, size, kSegmentLabelColor, FeedbackTextWeight::Regular);
@@ -1352,22 +1352,22 @@ namespace world_sim {
 			// the other side; only when the preferred side keeps it 40 px from the snapped
 			// point, where the pointer sits, and only a placement that is still that far once on
 			// the screen and keeps off its obstacles.
-			std::optional<Foundation::Vec2> middlePlacement(const SegmentLabelLayout& layout) const {
-				const Foundation::Vec2 tip = snappedPoint;
-				const Foundation::Vec2 segment{tip.x - layout.last.x, tip.y - layout.last.y};
+			std::optional<cedar::Vec2> middlePlacement(const SegmentLabelLayout& layout) const {
+				const cedar::Vec2 tip = snappedPoint;
+				const cedar::Vec2 segment{tip.x - layout.last.x, tip.y - layout.last.y};
 				const float			   segmentLength = length(segment);
 				if (!(segmentLength > 0.0F)) {
 					return std::nullopt;
 				}
-				const Foundation::Vec2 middle{(layout.last.x + tip.x) * 0.5F, (layout.last.y + tip.y) * 0.5F};
-				const Foundation::Vec2 side = awayFromShape({-segment.y / segmentLength, segment.x / segmentLength});
-				const Foundation::Vec2 anchor{middle.x + side.x * look.labelGapPx, middle.y + side.y * look.labelGapPx};
+				const cedar::Vec2 middle{(layout.last.x + tip.x) * 0.5F, (layout.last.y + tip.y) * 0.5F};
+				const cedar::Vec2 side = awayFromShape({-segment.y / segmentLength, segment.x / segmentLength});
+				const cedar::Vec2 anchor{middle.x + side.x * look.labelGapPx, middle.y + side.y * look.labelGapPx};
 				const FeedbackBox preferredPlate = plateBox(labelBeside(anchor, side, layout.reserve), layout.reserve, look.labelPlatePaddingPx);
 				if (distanceToBox(tip, preferredPlate) < look.segmentLabelCursorClearancePx) {
 					return std::nullopt;
 				}
-				const Foundation::Vec2		   otherSide{-side.x, -side.y};
-				const Foundation::Vec2		   otherAnchor{middle.x + otherSide.x * look.labelGapPx, middle.y + otherSide.y * look.labelGapPx};
+				const cedar::Vec2		   otherSide{-side.x, -side.y};
+				const cedar::Vec2		   otherAnchor{middle.x + otherSide.x * look.labelGapPx, middle.y + otherSide.y * look.labelGapPx};
 				const std::array<Placement, 2> placements{{
 					{labelBeside(anchor, side, layout.size), labelBeside(anchor, side, layout.reserve)},
 					{labelBeside(otherAnchor, otherSide, layout.size), labelBeside(otherAnchor, otherSide, layout.reserve)},
@@ -1379,17 +1379,17 @@ namespace world_sim {
 
 			// The quarters round the snapped point an end placement can take: up right, up left,
 			// and down left, never down right, where the pointer hangs.
-			static constexpr Foundation::Vec2 kUpRight{1.0F, -1.0F};
-			static constexpr Foundation::Vec2 kUpLeft{-1.0F, -1.0F};
-			static constexpr Foundation::Vec2 kDownLeft{-1.0F, 1.0F};
+			static constexpr cedar::Vec2 kUpRight{1.0F, -1.0F};
+			static constexpr cedar::Vec2 kUpLeft{-1.0F, -1.0F};
+			static constexpr cedar::Vec2 kDownLeft{-1.0F, 1.0F};
 
 			// The end placements starting up right; the size label always takes them in this order.
-			static constexpr std::array<Foundation::Vec2, kEndPlacementCount> kUpRightFirst{kUpRight, kUpLeft, kDownLeft};
+			static constexpr std::array<cedar::Vec2, kEndPlacementCount> kUpRightFirst{kUpRight, kUpLeft, kDownLeft};
 
 			// For each quarter, in kUpRight, kUpLeft, kDownLeft order, the end placements to try:
 			// that quarter, then it flipped left to right, then top to bottom, then both, leaving
 			// out whichever of those is down right.
-			static constexpr std::array<std::array<Foundation::Vec2, kEndPlacementCount>, 3> kEndPlacementOrders{{
+			static constexpr std::array<std::array<cedar::Vec2, kEndPlacementCount>, 3> kEndPlacementOrders{{
 				kUpRightFirst,
 				{kUpLeft, kUpRight, kDownLeft},
 				{kDownLeft, kUpLeft, kUpRight},
@@ -1397,8 +1397,8 @@ namespace world_sim {
 
 			// Of up right, up left, and down left, the index of the quarter that points most along
 			// the segment; near-ties go to the first in that order.
-			static std::size_t endQuarter(Foundation::Vec2 along) {
-				static constexpr std::array<Foundation::Vec2, 3> kQuarters{kUpRight, kUpLeft, kDownLeft};
+			static std::size_t endQuarter(cedar::Vec2 along) {
+				static constexpr std::array<cedar::Vec2, 3> kQuarters{kUpRight, kUpLeft, kDownLeft};
 				std::array<float, 3>							 scores{};
 				float											 best = -std::numeric_limits<float>::max();
 				for (std::size_t index = 0; index < kQuarters.size(); ++index) {
@@ -1432,12 +1432,12 @@ namespace world_sim {
 			// skipping the lower right. Each label is anchored at its near corner; its judged box,
 			// the reserved width, is anchored at the same corner.
 			std::array<Placement, kEndPlacementCount> endPlacements(const SegmentLabelLayout& layout) const {
-				const Foundation::Vec2 segment{snappedPoint.x - layout.last.x, snappedPoint.y - layout.last.y};
+				const cedar::Vec2 segment{snappedPoint.x - layout.last.x, snappedPoint.y - layout.last.y};
 				const float			   segmentLength = length(segment);
-				const Foundation::Vec2 along = segmentLength > 0.0F ? Foundation::Vec2{segment.x / segmentLength, segment.y / segmentLength}
-																	: Foundation::Vec2{0.0F, 0.0F};
+				const cedar::Vec2 along = segmentLength > 0.0F ? cedar::Vec2{segment.x / segmentLength, segment.y / segmentLength}
+																	: cedar::Vec2{0.0F, 0.0F};
 				const FeedbackBox	   end = endAnchorBox();
-				const std::array<Foundation::Vec2, kEndPlacementCount>& order = kEndPlacementOrders[endQuarter(along)];
+				const std::array<cedar::Vec2, kEndPlacementCount>& order = kEndPlacementOrders[endQuarter(along)];
 				std::array<Placement, kEndPlacementCount>				placements{};
 				for (std::size_t index = 0; index < kEndPlacementCount; ++index) {
 					placements[index] = {inQuarter(end, order[index], layout.size), inQuarter(end, order[index], layout.reserve)};
@@ -1447,7 +1447,7 @@ namespace world_sim {
 
 			// The top-left of a box `size` diagonally off `anchor` in the quarter `corner` points
 			// to, anchored by its corner nearest the anchor.
-			Foundation::Vec2 inQuarter(const FeedbackBox& anchor, Foundation::Vec2 corner, Foundation::Vec2 size) const {
+			cedar::Vec2 inQuarter(const FeedbackBox& anchor, cedar::Vec2 corner, cedar::Vec2 size) const {
 				return {
 					corner.x > 0.0F ? anchor.right + look.segmentLabelOffsetPx : anchor.left - look.segmentLabelOffsetPx - size.x,
 					corner.y < 0.0F ? anchor.top - look.segmentLabelOffsetPx - size.y : anchor.bottom + look.segmentLabelOffsetPx,
@@ -1463,13 +1463,13 @@ namespace world_sim {
 			// middle, it wandered by a ten-thousandth of a pixel from one centimeter to the next and
 			// flipped the label across the segment each time. The world to screen scale is
 			// positive on both axes, so the world normal points the same way as `normal`.
-			Foundation::Vec2 awayFromShape(Foundation::Vec2 normal) const {
+			cedar::Vec2 awayFromShape(cedar::Vec2 normal) const {
 				const std::size_t count = input.points.size();
 				if (count >= 2) {
-					const Foundation::Vec2 last = input.points.back();
+					const cedar::Vec2 last = input.points.back();
 					double				   offsetX = 0.0;
 					double				   offsetY = 0.0;
-					for (const Foundation::Vec2& point : input.points) {
+					for (const cedar::Vec2& point : input.points) {
 						offsetX += static_cast<double>(point.x) - last.x;
 						offsetY += static_cast<double>(point.y) - last.y;
 					}
@@ -1481,7 +1481,7 @@ namespace world_sim {
 					if (alongLength > 0.0) {
 						const double sidePx = (offsetY * alongX - offsetX * alongY) / alongLength * screenPixelsPerMeter;
 						if (std::abs(sidePx) > look.sideMinimumPx) {
-							return sidePx > 0.0 ? Foundation::Vec2{-normal.x, -normal.y} : normal;
+							return sidePx > 0.0 ? cedar::Vec2{-normal.x, -normal.y} : normal;
 						}
 					}
 				}
@@ -1489,8 +1489,8 @@ namespace world_sim {
 			}
 
 			// The part of the stroke from `from` to `to` inside the viewport, if any.
-			std::optional<std::pair<Foundation::Vec2, Foundation::Vec2>> onScreenPart(Foundation::Vec2 from, Foundation::Vec2 to) const {
-				const Foundation::Vec2 delta{to.x - from.x, to.y - from.y};
+			std::optional<std::pair<cedar::Vec2, cedar::Vec2>> onScreenPart(cedar::Vec2 from, cedar::Vec2 to) const {
+				const cedar::Vec2 delta{to.x - from.x, to.y - from.y};
 				float				   enter = 0.0F;
 				float				   leave = 1.0F;
 				// Keeps the t where `rate * t <= room`.
@@ -1512,8 +1512,8 @@ namespace world_sim {
 					return std::nullopt;
 				}
 				return std::pair{
-					Foundation::Vec2{from.x + delta.x * enter, from.y + delta.y * enter},
-					Foundation::Vec2{from.x + delta.x * leave, from.y + delta.y * leave},
+					cedar::Vec2{from.x + delta.x * enter, from.y + delta.y * enter},
+					cedar::Vec2{from.x + delta.x * leave, from.y + delta.y * leave},
 				};
 			}
 
@@ -1523,7 +1523,7 @@ namespace world_sim {
 			// marker, or another obstacle: first back toward the node, then forward, alternately,
 			// never past the part's ends. It draws only with the stroke, and is dropped when no
 			// spot along the part is clear.
-			void planGuideLabel(const SnapGuide& guide, Foundation::Vec2 from, Foundation::Vec2 strokeEnd) {
+			void planGuideLabel(const SnapGuide& guide, cedar::Vec2 from, cedar::Vec2 strokeEnd) {
 				if (guide.relation == GuideRelation::AngleStep || guide.throughPreviousPoint ||
 					!std::isfinite(guide.distanceFromNodeMeters)) {
 					return;
@@ -1537,16 +1537,16 @@ namespace world_sim {
 				if (partLength < look.guideLabelMinimumStrokePx) {
 					return;
 				}
-				const Foundation::Vec2 along{(end.x - start.x) / partLength, (end.y - start.y) / partLength};
-				const Foundation::Vec2 middle{(start.x + end.x) * 0.5F, (start.y + end.y) * 0.5F};
-				const Foundation::Vec2 side = awayFromSegment(middle, {-along.y, along.x});
+				const cedar::Vec2 along{(end.x - start.x) / partLength, (end.y - start.y) / partLength};
+				const cedar::Vec2 middle{(start.x + end.x) * 0.5F, (start.y + end.y) * 0.5F};
+				const cedar::Vec2 side = awayFromSegment(middle, {-along.y, along.x});
 
 				const bool				 matched = matchesKeptLength(guide.distanceFromNodeMeters);
 				const std::string		 text = lengthLabelText(guide.distanceFromNodeMeters, style.guideDistanceDecimals, matched);
 				const FeedbackTextWeight weight = matched ? FeedbackTextWeight::Bold : FeedbackTextWeight::Regular;
-				const Foundation::Color	 color = matched ? input.accentColor : withOpacity(guideColor(style, guide.source), 1.0F);
+				const cedar::Color	 color = matched ? input.accentColor : withOpacity(guideColor(style, guide.source), 1.0F);
 				const float				 sizePx = look.guideLabelPx;
-				const Foundation::Vec2	 size = measure(text, sizePx, weight);
+				const cedar::Vec2	 size = measure(text, sizePx, weight);
 				const float			   halfPart = partLength * 0.5F;
 				bool				   triedBackEnd = false;
 				bool				   triedForwardEnd = false;
@@ -1561,13 +1561,13 @@ namespace world_sim {
 						}
 						tried = true;
 					}
-					const Foundation::Vec2 onGuide{middle.x + along.x * shift, middle.y + along.y * shift};
-					const Foundation::Vec2 preferred =
+					const cedar::Vec2 onGuide{middle.x + along.x * shift, middle.y + along.y * shift};
+					const cedar::Vec2 preferred =
 						labelBeside({onGuide.x + side.x * look.labelGapPx, onGuide.y + side.y * look.labelGapPx}, side, size);
-					const Foundation::Vec2 opposite =
+					const cedar::Vec2 opposite =
 						labelBeside({onGuide.x - side.x * look.labelGapPx, onGuide.y - side.y * look.labelGapPx}, {-side.x, -side.y}, size);
 					const std::array<Placement, 2> candidates{{{preferred, preferred}, {opposite, opposite}}};
-					const Foundation::Vec2		   topLeft = firstOnScreen(candidates, size);
+					const cedar::Vec2		   topLeft = firstOnScreen(candidates, size);
 					const FeedbackBox			   box = plateBox(topLeft, size, look.labelPlatePaddingPx);
 					const bool covers = std::any_of(placedLabels.begin(), placedLabels.end(), [&](const FeedbackBox& other) { return overlaps(box, other); });
 					if (!covers) {
@@ -1579,14 +1579,14 @@ namespace world_sim {
 
 			// `normal` or its reverse, whichever points away from the segment's middle; when
 			// the middle is about on the line (a guide along the segment), the fixed side.
-			Foundation::Vec2 awayFromSegment(Foundation::Vec2 middle, Foundation::Vec2 normal) const {
+			cedar::Vec2 awayFromSegment(cedar::Vec2 middle, cedar::Vec2 normal) const {
 				if (!input.points.empty()) {
-					const Foundation::Vec2 last = toScreen(input.points.back());
+					const cedar::Vec2 last = toScreen(input.points.back());
 					if (isFinite(last)) {
-						const Foundation::Vec2 segmentMiddle{(last.x + snappedPoint.x) * 0.5F, (last.y + snappedPoint.y) * 0.5F};
+						const cedar::Vec2 segmentMiddle{(last.x + snappedPoint.x) * 0.5F, (last.y + snappedPoint.y) * 0.5F};
 						const float			   lean = dot({segmentMiddle.x - middle.x, segmentMiddle.y - middle.y}, normal);
 						if (std::abs(lean) > look.sideMinimumPx) {
-							return lean > 0.0F ? Foundation::Vec2{-normal.x, -normal.y} : normal;
+							return lean > 0.0F ? cedar::Vec2{-normal.x, -normal.y} : normal;
 						}
 					}
 				}
@@ -1594,7 +1594,7 @@ namespace world_sim {
 			}
 
 			void addLabel(
-				const std::string& text, Foundation::Vec2 topLeft, float sizePx, Foundation::Vec2 size, Foundation::Color color, FeedbackTextWeight weight
+				const std::string& text, cedar::Vec2 topLeft, float sizePx, cedar::Vec2 size, cedar::Color color, FeedbackTextWeight weight
 			) {
 				const FeedbackBox plate = plateBox(topLeft, size, look.labelPlatePaddingPx);
 				placedLabels.push_back(plate);
@@ -1614,14 +1614,14 @@ namespace world_sim {
 				if (!isFinite(snappedPoint)) {
 					return;
 				}
-				const Foundation::Vec2						 center = snappedPoint;
+				const cedar::Vec2						 center = snappedPoint;
 				const float									 inner = markerRadius + look.cursorTickGapPx;
-				static const std::array<Foundation::Vec2, 4> kTickDirections{{{-1.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, -1.0F}, {0.0F, 1.0F}}};
+				static const std::array<cedar::Vec2, 4> kTickDirections{{{-1.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, -1.0F}, {0.0F, 1.0F}}};
 				for (const auto& [layer, color, width] : {
 						 std::tuple{FeedbackLayer::CursorOutline, kCursorOutlineColor, look.cursorTickOutlineWidthPx},
 						 std::tuple{FeedbackLayer::Cursor, kCursorFillColor, look.cursorTickWidthPx},
 					 }) {
-					for (const Foundation::Vec2& direction : kTickDirections) {
+					for (const cedar::Vec2& direction : kTickDirections) {
 						result.strokes.push_back(segmentStroke(
 							{center.x + direction.x * inner, center.y + direction.y * inner},
 							{center.x + direction.x * tickOuterRadius, center.y + direction.y * tickOuterRadius},
@@ -1673,7 +1673,7 @@ namespace world_sim {
 				if (!input.snap.footPoint) {
 					return;
 				}
-				const Foundation::Vec2 foot = toScreen(*input.snap.footPoint);
+				const cedar::Vec2 foot = toScreen(*input.snap.footPoint);
 				if (!isFinite(foot)) {
 					return;
 				}
@@ -1691,14 +1691,14 @@ namespace world_sim {
 				if (input.tool != ToolKind::Wall || !input.snap.rawCorner || !isFinite(snappedPoint)) {
 					return;
 				}
-				const Foundation::Vec2 corner = toScreen(*input.snap.rawCorner);
+				const cedar::Vec2 corner = toScreen(*input.snap.rawCorner);
 				if (!isFinite(corner) || length({snappedPoint.x - corner.x, snappedPoint.y - corner.y}) < look.minimumStrokePx) {
 					return;
 				}
 				FeedbackStroke dash =
 					segmentStroke(corner, snappedPoint, colorOf(style.snapVertexColor), look.snapRingWidthPx, FeedbackLayer::Marker);
-				dash.dash = Foundation::DashPattern{
-					.dash = look.rawCornerDashPx, .gap = look.rawCornerDashPx, .phase = 0.0F, .cap = Foundation::DashCap::Butt
+				dash.dash = cedar::DashPattern{
+					.dash = look.rawCornerDashPx, .gap = look.rawCornerDashPx, .phase = 0.0F, .cap = cedar::DashCap::Butt
 				};
 				result.strokes.push_back(dash);
 			}
@@ -1714,7 +1714,7 @@ namespace world_sim {
 				if (pullMeters > kMinimumPullMeters) {
 					for (const auto& [color, width] : {
 							 std::pair{
-								 Foundation::Color{kCursorOutlineColor.r, kCursorOutlineColor.g, kCursorOutlineColor.b, style.guideOpacity},
+								 cedar::Color{kCursorOutlineColor.r, kCursorOutlineColor.g, kCursorOutlineColor.b, style.guideOpacity},
 								 look.guideWidthPx + kPullLineOutlineExtraWidthPx
 							 },
 							 std::pair{
@@ -1786,8 +1786,8 @@ namespace world_sim {
 
 		// The game's default face has no bold cut; bold text takes the theme's display face, a
 		// semibold.
-		Renderer::FontFamily fontOf(FeedbackTextWeight weight) {
-			return weight == FeedbackTextWeight::Bold ? theme::fontDisplay : Renderer::FontFamily::Default;
+		cedar::FontFamily fontOf(FeedbackTextWeight weight) {
+			return weight == FeedbackTextWeight::Bold ? theme::fontDisplay : cedar::FontFamily::Default;
 		}
 
 		// The key guide's glyphs draw in a ui component, every layer at its one draw key.
@@ -1802,7 +1802,7 @@ namespace world_sim {
 
 			[[nodiscard]] std::int32_t key(FeedbackLayer layer) const { return componentKey ? *componentKey : layerKey(layers, layer); }
 			[[nodiscard]] const char*  id(FeedbackLayer layer) const { return layerId(layers, layer); }
-			[[nodiscard]] Foundation::Color color(Foundation::Color value) const { return {value.r, value.g, value.b, value.a * opacity}; }
+			[[nodiscard]] cedar::Color color(cedar::Color value) const { return {value.r, value.g, value.b, value.a * opacity}; }
 		};
 
 		void drawRing(const FeedbackRing& ring, const PlanTarget& target) {
@@ -1810,12 +1810,12 @@ namespace world_sim {
 				return;
 			}
 			if (!ring.dash) {
-				Renderer::Primitives::drawCircle({
+				cedar::Primitives::drawCircle({
 					.center = ring.center,
 					.radius = ring.radius,
 					.style =
 						{.fill = {0.0F, 0.0F, 0.0F, 0.0F},
-						 .border = Foundation::BorderStyle{.color = target.color(ring.color), .width = ring.width}},
+						 .border = cedar::BorderStyle{.color = target.color(ring.color), .width = ring.width}},
 					.id = target.id(ring.layer),
 					.key = target.key(ring.layer),
 				});
@@ -1828,13 +1828,13 @@ namespace world_sim {
 				static_cast<float>(kRingMinimumSegments),
 				static_cast<float>(kRingMaximumSegments)
 			));
-			std::vector<Foundation::Vec2> outline;
+			std::vector<cedar::Vec2> outline;
 			outline.reserve(static_cast<std::size_t>(segments));
 			for (int i = 0; i < segments; ++i) {
 				const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / static_cast<float>(segments);
 				outline.push_back({ring.center.x + ring.radius * std::cos(angle), ring.center.y + ring.radius * std::sin(angle)});
 			}
-			Renderer::Primitives::drawPolyline({
+			cedar::Primitives::drawPolyline({
 				.points = outline,
 				.width = ring.width,
 				.color = target.color(ring.color),
@@ -1847,11 +1847,11 @@ namespace world_sim {
 
 		void drawPlan(const DrawingFeedbackPlan& plan, const PlanTarget& target) {
 			for (const FeedbackStroke& stroke : plan.strokes) {
-				Renderer::Primitives::drawPolyline({
-					.points = std::span<const Foundation::Vec2>(stroke.points.data(), stroke.pointCount),
+				cedar::Primitives::drawPolyline({
+					.points = std::span<const cedar::Vec2>(stroke.points.data(), stroke.pointCount),
 					.width = stroke.width,
 					.color = target.color(stroke.color),
-					.join = Renderer::Primitives::LineJoin::Miter,
+					.join = cedar::Primitives::LineJoin::Miter,
 					.dash = stroke.dash,
 					.id = target.id(stroke.layer),
 					.key = target.key(stroke.layer),
@@ -1861,7 +1861,7 @@ namespace world_sim {
 				drawRing(ring, target);
 			}
 			for (const FeedbackArc& arc : plan.arcs) {
-				Renderer::Primitives::drawArc({
+				cedar::Primitives::drawArc({
 					.center = arc.center,
 					.innerRadius = arc.radius - arc.width * 0.5F,
 					.outerRadius = arc.radius + arc.width * 0.5F,
@@ -1873,11 +1873,11 @@ namespace world_sim {
 				});
 			}
 			for (const FeedbackDot& dot : plan.dots) {
-				Foundation::CircleStyle style{.fill = target.color(dot.fill)};
+				cedar::CircleStyle style{.fill = target.color(dot.fill)};
 				if (dot.outlineWidth > 0.0F) {
-					style.border = Foundation::BorderStyle{.color = target.color(dot.outline), .width = dot.outlineWidth};
+					style.border = cedar::BorderStyle{.color = target.color(dot.outline), .width = dot.outlineWidth};
 				}
-				Renderer::Primitives::drawCircle({
+				cedar::Primitives::drawCircle({
 					.center = dot.center,
 					.radius = dot.radius,
 					.style = style,
@@ -1886,18 +1886,18 @@ namespace world_sim {
 				});
 			}
 			for (const FeedbackLabel& label : plan.labels) {
-				Renderer::Primitives::drawRect({
+				cedar::Primitives::drawRect({
 					.bounds =
-						Foundation::Rect{
+						cedar::Rect{
 							label.plate.left, label.plate.top, label.plate.right - label.plate.left, label.plate.bottom - label.plate.top
 						},
 					.style =
 						{.fill = target.color(kLabelPlateColor),
-						 .border = Foundation::BorderStyle{.width = 0.0F, .cornerRadius = label.plateCornerRadius}},
+						 .border = cedar::BorderStyle{.width = 0.0F, .cornerRadius = label.plateCornerRadius}},
 					.id = target.id(FeedbackLayer::LabelPlate),
 					.key = target.key(FeedbackLayer::LabelPlate),
 				});
-				Renderer::Primitives::drawText({
+				cedar::Primitives::drawText({
 					.text = label.text,
 					.position = label.position,
 					.scale = label.sizePx / kRendererFontBaseSizePx,
@@ -1935,8 +1935,8 @@ namespace world_sim {
 		return Planner(input, measure).plan();
 	}
 
-	Foundation::Vec2 measureFeedbackText(const std::string& text, float sizePx, FeedbackTextWeight weight) {
-		Renderer::FontRenderer* fontRenderer = Renderer::Primitives::getFontRenderer();
+	cedar::Vec2 measureFeedbackText(const std::string& text, float sizePx, FeedbackTextWeight weight) {
+		cedar::FontRenderer* fontRenderer = cedar::Primitives::getFontRenderer();
 		if (fontRenderer == nullptr) {
 			return {0.0F, 0.0F};
 		}
@@ -1948,14 +1948,14 @@ namespace world_sim {
 		drawPlan(planSnapFeedback(input, measureFeedbackText), {.layers = toolLayers(input.tool)});
 	}
 
-	DrawingFeedbackPlan planLegendGlyph(LegendGlyph glyph, const assets::PreviewStyle& style, Foundation::Color geometryColor) {
+	DrawingFeedbackPlan planLegendGlyph(LegendGlyph glyph, const assets::PreviewStyle& style, cedar::Color geometryColor) {
 		const Look				look = lookAt(style, 1.0F);
-		const Foundation::Color markerColor = withOpacity(guideColor(style, GuideSource::DrawnShape), style.markerOpacity);
-		const Foundation::Vec2	left{kGlyphSideInsetPx, kGlyphMiddleY};
-		const Foundation::Vec2	right{kLegendGlyphWidth - kGlyphSideInsetPx, kGlyphMiddleY};
-		const Foundation::Vec2	middle{kLegendGlyphWidth * 0.5F, kGlyphMiddleY};
+		const cedar::Color markerColor = withOpacity(guideColor(style, GuideSource::DrawnShape), style.markerOpacity);
+		const cedar::Vec2	left{kGlyphSideInsetPx, kGlyphMiddleY};
+		const cedar::Vec2	right{kLegendGlyphWidth - kGlyphSideInsetPx, kGlyphMiddleY};
+		const cedar::Vec2	middle{kLegendGlyphWidth * 0.5F, kGlyphMiddleY};
 		// The solid edges a mark sits on draw first, under it, as the preview's geometry does.
-		const auto edges = [&](Foundation::Vec2 first, Foundation::Vec2 corner, Foundation::Vec2 last) {
+		const auto edges = [&](cedar::Vec2 first, cedar::Vec2 corner, cedar::Vec2 last) {
 			FeedbackStroke path{.color = geometryColor, .width = style.lineWidth, .layer = FeedbackLayer::Alignment};
 			path.points = {first, corner, last};
 			path.pointCount = 3;
@@ -1967,7 +1967,7 @@ namespace world_sim {
 				plan.strokes.push_back(guideStroke(left, right, GuideSource::DrawnShape, style, look));
 				return plan;
 			case LegendGlyph::RightAngle: {
-				const Foundation::Vec2 corner{kGlyphSquareCornerX, kGlyphLowerEdgeY};
+				const cedar::Vec2 corner{kGlyphSquareCornerX, kGlyphLowerEdgeY};
 				plan.strokes.push_back(edges({corner.x, kGlyphSquareTopY}, corner, {right.x, corner.y}));
 				const float legs = std::min(look.rightAngleMarkerPx, kGlyphMarkerMaximumPx);
 				plan.strokes.push_back(rightAngleMarkerStroke(corner, {0.0F, -1.0F}, {1.0F, 0.0F}, legs, markerColor, look));
@@ -1975,8 +1975,8 @@ namespace world_sim {
 			}
 			case LegendGlyph::Crossing:
 				// Two guides through the crossing, each dotted out from it as from its node.
-				for (const Foundation::Vec2 end :
-					 {left, right, Foundation::Vec2{middle.x, 0.0F}, Foundation::Vec2{middle.x, kLegendGlyphHeight}}) {
+				for (const cedar::Vec2 end :
+					 {left, right, cedar::Vec2{middle.x, 0.0F}, cedar::Vec2{middle.x, kLegendGlyphHeight}}) {
 					plan.strokes.push_back(guideStroke(middle, end, GuideSource::DrawnShape, style, look));
 				}
 				plan.dots.push_back(
@@ -1992,8 +1992,8 @@ namespace world_sim {
 				appendDoubleTick(plan.strokes, middle, {1.0F, 0.0F}, withOpacity(lengthMarkColor(style), style.markerOpacity), look);
 				return plan;
 			case LegendGlyph::AngleArc: {
-				const Foundation::Vec2 vertex{kGlyphAngleVertexX, kGlyphLowerEdgeY};
-				const Foundation::Vec2 rayEnd{kGlyphAngleRayEndX, kGlyphAngleRayEndY};
+				const cedar::Vec2 vertex{kGlyphAngleVertexX, kGlyphLowerEdgeY};
+				const cedar::Vec2 rayEnd{kGlyphAngleRayEndX, kGlyphAngleRayEndY};
 				plan.strokes.push_back(edges(rayEnd, vertex, {right.x, vertex.y}));
 				const float rayRadians = std::atan2(rayEnd.y - vertex.y, rayEnd.x - vertex.x);
 				plan.arcs.push_back({

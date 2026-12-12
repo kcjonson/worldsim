@@ -343,7 +343,7 @@ namespace assets {
 	// Rendering style
 	// ---------------------------------------------------------------------------
 	// The construction draw layer (DrawingSystem) renders foundations, walls, and
-	// openings with Renderer::Primitives, NOT the SVG/vector asset pipeline. These
+	// openings with cedar::Primitives, NOT the SVG/vector asset pipeline. These
 	// structs make the whole committed look data-driven: every color, alpha ramp,
 	// outline weight, and door/window detail dimension comes from rendering.xml.
 	// Defaults below mirror the values the renderer shipped with, so a missing or

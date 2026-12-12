@@ -9,7 +9,7 @@
 
 namespace {
 
-	using Foundation::Vec2;
+	using cedar::Vec2;
 
 	bool contains(const std::string& json, const std::string& piece) {
 		return json.find(piece) != std::string::npos;

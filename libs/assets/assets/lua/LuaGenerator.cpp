@@ -3,7 +3,7 @@
 
 #include "assets/lua/LuaGenerator.h"
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <filesystem>
 

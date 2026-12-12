@@ -27,7 +27,7 @@
 #include <assets/placement/FloraMeasure.h>
 #include <assets/placement/PlacementExecutor.h>
 
-#include <ui/components/Toast.h>
+#include <sitka/components/Toast.h>
 
 #include <construction/ConstructionValidator.h>
 #include <construction/ConstructionWorld.h>
@@ -71,13 +71,13 @@
 
 #include <assets/RecipeRegistry.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/TerrainPolygonQuery.h>
 
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 
 #include <polygon/Polygon.h>
 #include <predicates/Predicates.h>
@@ -114,7 +114,7 @@ namespace world_sim {
 		}
 
 		// 'x,y' with two finite numbers and nothing else.
-		std::optional<Foundation::Vec2> parseStrictPoint(const std::string& text) {
+		std::optional<cedar::Vec2> parseStrictPoint(const std::string& text) {
 			const std::size_t comma = text.find(',');
 			if (comma == std::string::npos || text.find(',', comma + 1) != std::string::npos) {
 				return std::nullopt;
@@ -135,7 +135,7 @@ namespace world_sim {
 			if (!x.has_value() || !y.has_value()) {
 				return std::nullopt;
 			}
-			return Foundation::Vec2{*x, *y};
+			return cedar::Vec2{*x, *y};
 		}
 		constexpr std::size_t kFoundationLeastPoints = 3;
 		constexpr std::size_t kWallsLeastPoints = 2;
@@ -255,7 +255,7 @@ namespace world_sim {
 		registrations.push_back(server.stateProvider("camera", [this] {
 			int width = 0;
 			int height = 0;
-			Renderer::Primitives::getLogicalViewport(width, height);
+			cedar::Primitives::getLogicalViewport(width, height);
 			return cameraStateJson(*m_ctx.camera, m_ctx.pixelsPerMeter, width, height);
 		}));
 		view("placement", &DevCommandHandler::serializePlacement);
@@ -277,7 +277,7 @@ namespace world_sim {
 			return sightTunablesJson(m_ctx.world->getSystem<ecs::VisionSystem>().sightTunables());
 		}));
 		registrations.push_back(server.route("sight", [this](const app::DevRequest& cmd) { return devSight(cmd); }));
-		registrations.push_back(server.stateProvider("tunables", [] { return Foundation::Tunables::instance().toJson(); }));
+		registrations.push_back(server.stateProvider("tunables", [] { return cedar::Tunables::instance().toJson(); }));
 		return registrations;
 	}
 
@@ -293,7 +293,7 @@ namespace world_sim {
 	void DevCommandHandler::devTunable(const app::DevRequest& cmd) {
 		// tunable?name=terrain/shore/drySandW&value=1.6 (a color is value=r,g,b), or
 		// tunable?reset=terrain/shore/* (a trailing '*' resets the whole group).
-		Foundation::Tunables& tunables = Foundation::Tunables::instance();
+		cedar::Tunables& tunables = cedar::Tunables::instance();
 		if (hasParam(cmd, "reset")) {
 			const std::string name = param(cmd, "reset");
 			const size_t	  count = tunables.reset(name);
@@ -304,7 +304,7 @@ namespace world_sim {
 		const std::string  name = param(cmd, "name");
 		const std::string  spec = param(cmd, "value");
 		std::vector<float> values;
-		if (!Foundation::Tunables::parseValues(spec, values)) {
+		if (!cedar::Tunables::parseValues(spec, values)) {
 			LOG_WARNING(Game, "[DevAPI] tunable '%s' rejected value '%s' (malformed or non-finite)", name.c_str(), spec.c_str());
 			return;
 		}
@@ -373,7 +373,7 @@ namespace world_sim {
 		const bool	on = (value == "1" || value == "on" || value == "true" || value == "yes");
 		m_ctx.world->getSystem<ecs::ConstructionSystem>().setFreeBuild(on);
 		LOG_INFO(Game, "[DevAPI] free-build %s", on ? "ON" : "OFF");
-		m_ctx.ui->pushNotification("Dev", on ? "Free-build ON" : "Free-build OFF", ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", on ? "Free-build ON" : "Free-build OFF", sitka::ToastSeverity::Info);
 	}
 
 	void DevCommandHandler::devReveal(const app::DevRequest& cmd) {
@@ -381,7 +381,7 @@ namespace world_sim {
 		const bool		  on = (value == "1" || value == "on" || value == "true" || value == "yes");
 		m_ctx.world->getSystem<ecs::PlayerVisibilitySystem>().setRevealed(on);
 		LOG_INFO(Game, "[DevAPI] reveal %s", on ? "ON" : "OFF");
-		m_ctx.ui->pushNotification("Dev", on ? "Reveal ON" : "Reveal OFF", ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", on ? "Reveal ON" : "Reveal OFF", sitka::ToastSeverity::Info);
 	}
 
 	app::DevResponse DevCommandHandler::devGive(const app::DevRequest& cmd) {
@@ -409,7 +409,7 @@ namespace world_sim {
 				return reject("added " + count + " to " + target + ": " + shortfall);
 			}
 			LOG_INFO(Game, "[DevAPI] give: added %s to %s", count.c_str(), target.c_str());
-			m_ctx.ui->pushNotification("Dev", "Gave " + count + " to " + target, ui::ToastSeverity::Info);
+			m_ctx.ui->pushNotification("Dev", "Gave " + count + " to " + target, sitka::ToastSeverity::Info);
 			std::string body = "{\"status\":\"ok\",\"verb\":\"give\",\"added\":" + std::to_string(added) + ",\"asked\":" + std::to_string(n);
 			if (added < n) {
 				body += ",\"shortfall\":\"" + jsonEscape(shortfall) + "\"";
@@ -434,7 +434,7 @@ namespace world_sim {
 					" limit"
 				);
 			}
-			const Foundation::Vec2 at = parsePoint(param(cmd, "at"));
+			const cedar::Vec2 at = parsePoint(param(cmd, "at"));
 			if (const std::string refusal = putDownRefusal(m_ctx.navigation, at); !refusal.empty()) {
 				return reject(refusal);
 			}
@@ -443,7 +443,7 @@ namespace world_sim {
 		}
 
 		if (where == "colonist" || where == "storage") {
-			const Foundation::Vec2 at = parsePoint(param(cmd, "at"));
+			const cedar::Vec2 at = parsePoint(param(cmd, "at"));
 			const ecs::EntityID	   storage = where == "storage" ? nearestStorageEntity(at) : ecs::kInvalidEntity;
 			ecs::Inventory*		   inventory =
 				   where == "colonist" ? nearestColonistInventory(at)
@@ -519,7 +519,7 @@ namespace world_sim {
 			}
 			turn = assets::turnQuantaFromDegrees(degrees);
 		}
-		const Foundation::Vec2 at = parsePoint(param(cmd, "at"));
+		const cedar::Vec2 at = parsePoint(param(cmd, "at"));
 		if (const std::string refusal = spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, def, at, turn); !refusal.empty()) {
 			return reject(refusal);
 		}
@@ -533,7 +533,7 @@ namespace world_sim {
 		// near it.
 		std::vector<ecs::EntityID> spawned;
 		for (long i = 0; i < n; ++i) {
-			const Foundation::Vec2 off = spreadOffset(i, n, scatter);
+			const cedar::Vec2 off = spreadOffset(i, n, scatter);
 			const glm::vec2		   raw{at.x + off.x, at.y + off.y};
 			const std::optional<glm::vec2> placed = m_ctx.navigation->nearestPathablePoint(raw);
 			if (!placed.has_value() || !spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, def, {placed->x, placed->y}, turn).empty()) {
@@ -552,7 +552,7 @@ namespace world_sim {
 						  std::to_string(at.y) + ") takes " + def);
 		}
 		LOG_INFO(Game, "[DevAPI] spawn: %zu/%ld x '%s' near (%.1f, %.1f)", spawned.size(), n, def.c_str(), at.x, at.y);
-		m_ctx.ui->pushNotification("Dev", "Spawned " + std::to_string(spawned.size()) + " " + def, ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", "Spawned " + std::to_string(spawned.size()) + " " + def, sitka::ToastSeverity::Info);
 		std::string body = "{\"status\":\"ok\",\"verb\":\"spawn\",\"entities\":[";
 		for (std::size_t i = 0; i < spawned.size(); ++i) {
 			body += (i > 0 ? "," : "") + std::to_string(static_cast<unsigned long long>(spawned[i]));
@@ -561,7 +561,7 @@ namespace world_sim {
 	}
 
 	DevRefusal DevCommandHandler::devColonist(const app::DevRequest& cmd) {
-		const Foundation::Vec2 at = parsePoint(param(cmd, "at"));
+		const cedar::Vec2 at = parsePoint(param(cmd, "at"));
 		if (const std::string refusal = moverGroundRefusal(m_ctx.navigation, at); !refusal.empty()) {
 			return refuse("colonist: " + refusal);
 		}
@@ -570,24 +570,24 @@ namespace world_sim {
 		const std::string	   baseName = param(cmd, "name", "Dev");
 
 		for (long i = 0; i < n; ++i) {
-			const Foundation::Vec2 off = spreadOffset(i, n, n > 1 ? 1.0F : 0.0F);
+			const cedar::Vec2 off = spreadOffset(i, n, n > 1 ? 1.0F : 0.0F);
 			const std::string	   name = (n == 1) ? baseName : baseName + std::to_string(i + 1);
 			m_ctx.spawnColonist({at.x + off.x, at.y + off.y}, name);
 		}
 		LOG_INFO(Game, "[DevAPI] colonist: spawned %ld at (%.1f, %.1f)", n, at.x, at.y);
-		m_ctx.ui->pushNotification("Dev", "Spawned " + std::to_string(n) + " colonist(s)", ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", "Spawned " + std::to_string(n) + " colonist(s)", sitka::ToastSeverity::Info);
 		return {};
 	}
 
 	DevRefusal DevCommandHandler::refuse(const std::string& message) {
 		if (!message.empty()) {
 			LOG_WARNING(Game, "[DevAPI] %s, refused", message.c_str());
-			m_ctx.ui->pushNotification("Dev", "Refused: " + message, ui::ToastSeverity::Warning);
+			m_ctx.ui->pushNotification("Dev", "Refused: " + message, sitka::ToastSeverity::Warning);
 		}
 		return {message};
 	}
 
-	ecs::EntityID DevCommandHandler::nearestColonist(Foundation::Vec2 at) {
+	ecs::EntityID DevCommandHandler::nearestColonist(cedar::Vec2 at) {
 		ecs::EntityID best = ecs::kInvalidEntity;
 		float		  bestDistSq = 0.0F;
 		for (auto [entity, member, pos] : m_ctx.world->view<ecs::ColonyMember, ecs::Position>()) {
@@ -602,7 +602,7 @@ namespace world_sim {
 		return best;
 	}
 
-	ecs::Inventory* DevCommandHandler::nearestColonistInventory(Foundation::Vec2 at) {
+	ecs::Inventory* DevCommandHandler::nearestColonistInventory(cedar::Vec2 at) {
 		const ecs::EntityID id = nearestColonist(at);
 		return id == ecs::kInvalidEntity ? nullptr : m_ctx.world->getComponent<ecs::Inventory>(id);
 	}
@@ -612,7 +612,7 @@ namespace world_sim {
 		return appearance != nullptr ? assets::AssetRegistry::Get().getDefinition(appearance->defName) : nullptr;
 	}
 
-	ecs::EntityID DevCommandHandler::nearestStorageEntity(Foundation::Vec2 at) {
+	ecs::EntityID DevCommandHandler::nearestStorageEntity(cedar::Vec2 at) {
 		ecs::EntityID best = ecs::kInvalidEntity;
 		float		  bestDistSq = 0.0F;
 		for (auto [entity, storage, pos] : m_ctx.world->view<ecs::StorageConfiguration, ecs::Position>()) {
@@ -680,13 +680,13 @@ namespace world_sim {
 		auto*				needs = m_ctx.world->getComponent<ecs::NeedsComponent>(id);
 		if (needs == nullptr) {
 			LOG_WARNING(Game, "[DevAPI] need: no colonist #%llu", static_cast<unsigned long long>(id));
-			m_ctx.ui->pushNotification("Dev", "No such colonist", ui::ToastSeverity::Warning);
+			m_ctx.ui->pushNotification("Dev", "No such colonist", sitka::ToastSeverity::Warning);
 			return;
 		}
 		const std::optional<std::size_t> slot = parseNeed(*needs, param(cmd, "need"));
 		if (!slot) {
 			LOG_WARNING(Game, "[DevAPI] need: unknown need '%s'", param(cmd, "need").c_str());
-			m_ctx.ui->pushNotification("Dev", "Unknown need", ui::ToastSeverity::Warning);
+			m_ctx.ui->pushNotification("Dev", "Unknown need", sitka::ToastSeverity::Warning);
 			return;
 		}
 		float value = std::strtof(param(cmd, "value", "100").c_str(), nullptr);
@@ -694,7 +694,7 @@ namespace world_sim {
 		needs->at(*slot).value = value;
 		const std::string& label = needs->labelOf(*slot);
 		LOG_INFO(Game, "[DevAPI] need: %s=%.1f on #%llu", label.c_str(), static_cast<double>(value), static_cast<unsigned long long>(id));
-		m_ctx.ui->pushNotification("Dev", label + " set", ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", label + " set", sitka::ToastSeverity::Info);
 	}
 
 	DevRefusal DevCommandHandler::devAttribute(const app::DevRequest& cmd) {
@@ -718,7 +718,7 @@ namespace world_sim {
 		}
 		attributes->*(field->value) = value;
 		LOG_INFO(Game, "[DevAPI] attribute: %s=%.1f on #%llu", name.c_str(), static_cast<double>(value), static_cast<unsigned long long>(id));
-		m_ctx.ui->pushNotification("Dev", std::string(field->id) + " set", ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", std::string(field->id) + " set", sitka::ToastSeverity::Info);
 		return {};
 	}
 
@@ -746,7 +746,7 @@ namespace world_sim {
 
 		const auto snap = timeSystem.snapshot();
 		LOG_INFO(Game, "[DevAPI] time: day %d, %.2fh, speed %d", snap.day, static_cast<double>(snap.timeOfDay), static_cast<int>(snap.speed));
-		m_ctx.ui->pushNotification("Dev", acted ? "Time updated" : "time: speed|set|skip", acted ? ui::ToastSeverity::Info : ui::ToastSeverity::Warning);
+		m_ctx.ui->pushNotification("Dev", acted ? "Time updated" : "time: speed|set|skip", acted ? sitka::ToastSeverity::Info : sitka::ToastSeverity::Warning);
 	}
 
 	DevRefusal DevCommandHandler::devTeleport(const app::DevRequest& cmd) {
@@ -755,7 +755,7 @@ namespace world_sim {
 		if (pos == nullptr) {
 			return refuse("teleport: no entity #" + std::to_string(id));
 		}
-		const Foundation::Vec2 to = parsePoint(param(cmd, "to"));
+		const cedar::Vec2 to = parsePoint(param(cmd, "to"));
 		if (const std::string refusal = moverGroundRefusal(m_ctx.navigation, to); !refusal.empty()) {
 			return refuse("teleport: " + refusal);
 		}
@@ -781,7 +781,7 @@ namespace world_sim {
 			target->active = false;
 		}
 		LOG_INFO(Game, "[DevAPI] teleport: #%llu -> (%.1f, %.1f)", static_cast<unsigned long long>(id), to.x, to.y);
-		m_ctx.ui->pushNotification("Dev", "Teleported", ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", "Teleported", sitka::ToastSeverity::Info);
 		return {};
 	}
 
@@ -797,7 +797,7 @@ namespace world_sim {
 		}
 		if (id == ecs::kInvalidEntity || !m_ctx.world->isAlive(id)) {
 			LOG_WARNING(Game, "[DevAPI] select: no colonist to select");
-			m_ctx.ui->pushNotification("Dev", "No colonist to select", ui::ToastSeverity::Warning);
+			m_ctx.ui->pushNotification("Dev", "No colonist to select", sitka::ToastSeverity::Warning);
 			return {};
 		}
 		if (!ecs::isColonyMember(*m_ctx.world, id)) {
@@ -824,7 +824,7 @@ namespace world_sim {
 	}
 
 	DevRefusal DevCommandHandler::devViewConfig(const app::DevRequest& /*cmd*/) {
-		const ViewConfigAnswer answer = reloadViewConfigs(Foundation::findResourceString("assets/config"));
+		const ViewConfigAnswer answer = reloadViewConfigs(cedar::findResourceString("assets/config"));
 		if (!answer.refusal.empty()) {
 			return refuse(answer.refusal);
 		}
@@ -836,18 +836,18 @@ namespace world_sim {
 		if (!PlacementSystem::isPartsDef(def)) {
 			return refuse("package: '" + def + "' is not a parts def");
 		}
-		const std::optional<Foundation::Vec2> crateSpot = parseOnePoint(param(cmd, "at"));
+		const std::optional<cedar::Vec2> crateSpot = parseOnePoint(param(cmd, "at"));
 		if (!crateSpot.has_value()) {
 			return refuse("package: at='" + param(cmd, "at") + "' is not a point <x>,<y>");
 		}
-		const std::optional<Foundation::Vec2> targetSpot = parseOnePoint(param(cmd, "target"));
+		const std::optional<cedar::Vec2> targetSpot = parseOnePoint(param(cmd, "target"));
 		if (hasParam(cmd, "target") && !targetSpot.has_value()) {
 			return refuse("package: target='" + param(cmd, "target") + "' is not a point <x>,<y>");
 		}
 		if (!targetSpot.has_value() && hasParam(cmd, "turn")) {
 			return refuse("package: turn= is the target's turn, and there is no target=; a crate waiting to be placed is turned as it is placed");
 		}
-		const Foundation::Vec2 at = *crateSpot;
+		const cedar::Vec2 at = *crateSpot;
 		char*				   end = nullptr;
 		const std::string	   turnText = param(cmd, "turn", "0");
 		const double		   degrees = std::strtod(turnText.c_str(), &end);
@@ -885,7 +885,7 @@ namespace world_sim {
 																						 : "none";
 		out << "{\"state\":\"" << state << "\"";
 		if (placement.state() == PlacementState::Placing) {
-			const Foundation::Vec2 ghost = placement.ghostPosition();
+			const cedar::Vec2 ghost = placement.ghostPosition();
 			out << ",\"def\":\"" << jsonEscape(placement.selectedDefName()) << "\",\"x\":" << ghost.x << ",\"y\":" << ghost.y
 				<< ",\"turnDegrees\":" << degreesOfQuanta(placement.ghostTurnQuanta()) << ",\"valid\":" << (placement.ghostValid() ? "true" : "false");
 			if (const std::optional<construction::PlacementRefusal> refusal = placement.ghostRefusal()) {
@@ -937,7 +937,7 @@ namespace world_sim {
 		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
 		if (!m_ctx.world->isAlive(id)) {
 			LOG_WARNING(Game, "[DevAPI] kill: no entity #%llu", static_cast<unsigned long long>(id));
-			m_ctx.ui->pushNotification("Dev", "No such entity", ui::ToastSeverity::Warning);
+			m_ctx.ui->pushNotification("Dev", "No such entity", sitka::ToastSeverity::Warning);
 			return;
 		}
 		const auto* colonistSel = std::get_if<world_sim::ColonistSelection>(&m_ctx.selection->current());
@@ -953,7 +953,7 @@ namespace world_sim {
 		}
 		ecs::destroyWorldEntity(*m_ctx.world, id);
 		LOG_INFO(Game, "[DevAPI] kill: removed #%llu", static_cast<unsigned long long>(id));
-		m_ctx.ui->pushNotification("Dev", removed + " removed", ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", removed + " removed", sitka::ToastSeverity::Info);
 	}
 
 	DevRefusal DevCommandHandler::devLeaveColony(const app::DevRequest& cmd) {
@@ -963,7 +963,7 @@ namespace world_sim {
 		}
 		ecs::leaveColony(*m_ctx.world, id);
 		LOG_INFO(Game, "[DevAPI] leave-colony: #%llu", static_cast<unsigned long long>(id));
-		m_ctx.ui->pushNotification("Dev", "Left the colony", ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", "Left the colony", sitka::ToastSeverity::Info);
 		return {};
 	}
 
@@ -980,7 +980,7 @@ namespace world_sim {
 		}
 		glm::vec2 at = position->value;
 		if (hasParam(cmd, "at")) {
-			const std::vector<Foundation::Vec2> points = parsePointList(param(cmd, "at"));
+			const std::vector<cedar::Vec2> points = parsePointList(param(cmd, "at"));
 			if (points.size() != 1 || !std::isfinite(points.front().x) || !std::isfinite(points.front().y)) {
 				return refuse("order: at=x,y is one point");
 			}
@@ -1012,15 +1012,15 @@ namespace world_sim {
 		const ecs::EntityID id = parseEntity(param(cmd, "id"));
 		if (m_ctx.world->getSystem<ecs::ConstructionSystem>().forceCompleteBlueprint(id)) {
 			LOG_INFO(Game, "[DevAPI] complete: built blueprint #%llu", static_cast<unsigned long long>(id));
-			m_ctx.ui->pushNotification("Dev", "Blueprint built", ui::ToastSeverity::Info);
+			m_ctx.ui->pushNotification("Dev", "Blueprint built", sitka::ToastSeverity::Info);
 		} else {
 			LOG_WARNING(Game, "[DevAPI] complete: #%llu is not a buildable blueprint", static_cast<unsigned long long>(id));
-			m_ctx.ui->pushNotification("Dev", "Not a blueprint", ui::ToastSeverity::Warning);
+			m_ctx.ui->pushNotification("Dev", "Not a blueprint", sitka::ToastSeverity::Warning);
 		}
 	}
 
 	DevRefusal DevCommandHandler::devFoundation(const app::DevRequest& cmd) {
-		const std::vector<Foundation::Vec2> pts = parsePointList(param(cmd, "pts"));
+		const std::vector<cedar::Vec2> pts = parsePointList(param(cmd, "pts"));
 		// The WHOLE footprint must sit on buildable land (vertices, edges, AND interior).
 		// A footprint that spans water between on-land corners, or clips a water hole,
 		// refuses the whole placement (stamp nothing), matching the real build tool's gate.
@@ -1032,7 +1032,7 @@ namespace world_sim {
 		auto& constructionWorld = m_ctx.drawing->world();
 		// The one shape rule the verb keeps: nothing new flush against a part a removal is taking off, as the tools refuse.
 		geometry::Ring ring;
-		for (const Foundation::Vec2 point : pts) {
+		for (const cedar::Vec2 point : pts) {
 			ring.push_back(geometry::quantize(point));
 		}
 		geometry::ensureCounterClockwise(ring);
@@ -1066,7 +1066,7 @@ namespace world_sim {
 			built ? 1 : 0,
 			static_cast<uint32_t>(entity)
 		);
-		m_ctx.ui->pushNotification("Dev", built ? "Built foundation placed" : "Foundation blueprint placed", ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", built ? "Built foundation placed" : "Foundation blueprint placed", sitka::ToastSeverity::Info);
 		return {};
 	}
 
@@ -1127,11 +1127,11 @@ namespace world_sim {
 		if (m_ctx.navigation == nullptr || m_ctx.chunks == nullptr) {
 			return reject("no nav system or chunk manager is wired");
 		}
-		const std::vector<Foundation::Vec2> points = parsePointList(param(cmd, "pts"));
+		const std::vector<cedar::Vec2> points = parsePointList(param(cmd, "pts"));
 		if (points.empty()) {
 			return reject("pts needs at least one 'x,y' pair");
 		}
-		for (const Foundation::Vec2& point : points) {
+		for (const cedar::Vec2& point : points) {
 			if (!std::isfinite(point.x) || !std::isfinite(point.y) || std::abs(point.x) > kMaxCoordinateMeters ||
 				std::abs(point.y) > kMaxCoordinateMeters) {
 				return reject("a point is not finite or is out of range");
@@ -1141,7 +1141,7 @@ namespace world_sim {
 		std::ostringstream out;
 		out << std::setprecision(std::numeric_limits<float>::max_digits10) << "{\"points\":[";
 		bool first = true;
-		for (const Foundation::Vec2& point : points) {
+		for (const cedar::Vec2& point : points) {
 			const glm::vec2 meters{point.x, point.y};
 			out << (first ? "" : ",") << "{\"x\":" << point.x << ",\"y\":" << point.y << ",\"onMesh\":" << flag(m_ctx.navigation->isOnMesh(meters))
 				<< ",\"valid\":" << flag(m_ctx.navigation->isValidPosition(meters)) << ",\"buildable\":"
@@ -1275,8 +1275,8 @@ namespace world_sim {
 		} else {
 			int w = 0;
 			int h = 0;
-			Renderer::Primitives::getLogicalViewport(w, h);
-			const Foundation::Rect view = m_ctx.camera->getVisibleRect(w, h, m_ctx.pixelsPerMeter);
+			cedar::Primitives::getLogicalViewport(w, h);
+			const cedar::Rect view = m_ctx.camera->getVisibleRect(w, h, m_ctx.pixelsPerMeter);
 			rect = {view.x, view.y, view.x + view.width, view.y + view.height};
 		}
 		if (!assets::floraRectWithinLimits(rect)) {
@@ -1323,7 +1323,7 @@ namespace world_sim {
 	}
 
 	DevRefusal DevCommandHandler::devWalls(const app::DevRequest& cmd) {
-		std::vector<Foundation::Vec2> pts = parsePointList(param(cmd, "pts"));
+		std::vector<cedar::Vec2> pts = parsePointList(param(cmd, "pts"));
 		const std::string material = param(cmd, "material", "Wood");
 		const std::string thickness = param(cmd, "thickness", "Standard");
 		// strtoull, not strtoul: FoundationId is 64-bit, and unsigned long is only 32-bit on Windows.
@@ -1364,7 +1364,7 @@ namespace world_sim {
 				" were on a part being removed or split a wall being demolished)"
 			);
 		}
-		m_ctx.ui->pushNotification("Dev", std::to_string(n) + (built ? " built wall(s)" : " wall blueprint(s)"), ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", std::to_string(n) + (built ? " built wall(s)" : " wall blueprint(s)"), sitka::ToastSeverity::Info);
 		return {
 			.okFields = ",\"committed\":" + std::to_string(n) + ",\"skippedOnOpening\":" + std::to_string(outcome.skippedOnOpening) +
 						",\"skippedOnRemoval\":" + std::to_string(outcome.skippedOnRemoval)
@@ -1374,7 +1374,7 @@ namespace world_sim {
 	DevRefusal DevCommandHandler::devTestBase(const app::DevRequest& cmd) {
 		constexpr long kMostBuildings = 200;
 		constexpr long kBuildingsPerColonist = 4;
-		const std::optional<Foundation::Vec2> at = parseStrictPoint(param(cmd, "at"));
+		const std::optional<cedar::Vec2> at = parseStrictPoint(param(cmd, "at"));
 		if (!at.has_value()) {
 			return refuse("test-base: at must be 'x,y', two finite numbers in world meters");
 		}
@@ -1424,7 +1424,7 @@ namespace world_sim {
 			result.doors.size(),
 			spawned
 		);
-		m_ctx.ui->pushNotification("Dev", "Test base of " + std::to_string(result.buildings.size()) + " building(s)", ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", "Test base of " + std::to_string(result.buildings.size()) + " building(s)", sitka::ToastSeverity::Info);
 		return {.okFields = testBaseJson(result, spawned)};
 	}
 
@@ -1445,7 +1445,7 @@ namespace world_sim {
 		if (hasParam(cmd, "seg")) {
 			segment = static_cast<construction::SegmentId>(std::strtoull(param(cmd, "seg").c_str(), nullptr, 10));
 		} else if (hasParam(cmd, "pt")) {
-			const std::vector<Foundation::Vec2> pts = parsePointList(param(cmd, "pt"));
+			const std::vector<cedar::Vec2> pts = parsePointList(param(cmd, "pt"));
 			if (pts.empty()) {
 				return refuse("opening: pt must be 'x,y' world meters");
 			}
@@ -1499,7 +1499,7 @@ namespace world_sim {
 			static_cast<double>(t),
 			built ? 1 : 0
 		);
-		m_ctx.ui->pushNotification("Dev", built ? "Built opening placed" : "Opening blueprint placed", ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", built ? "Built opening placed" : "Opening blueprint placed", sitka::ToastSeverity::Info);
 		return {};
 	}
 
@@ -1518,7 +1518,7 @@ namespace world_sim {
 
 		// The nearest installed station of the kind the recipe names, whether or not it has room to stand: a blocked
 		// station keeps its orders, and the blocked-station checks queue at one.
-		const Foundation::Vec2 at = parsePoint(param(cmd, "at"));
+		const cedar::Vec2 at = parsePoint(param(cmd, "at"));
 		ecs::EntityID		   station = ecs::kInvalidEntity;
 		float				   stationDistanceSquared = 0.0F;
 		for (auto [entity, workQueue, position, appearance] : m_ctx.world->view<ecs::WorkQueue, ecs::Position, ecs::Appearance>()) {
@@ -1541,17 +1541,17 @@ namespace world_sim {
 		LOG_INFO(
 			Game, "[DevAPI] craft: queued %u x %s at station #%llu", quantity, recipeName.c_str(), static_cast<unsigned long long>(station)
 		);
-		m_ctx.ui->pushNotification("Dev", "Queued " + std::to_string(quantity) + " " + recipeName, ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", "Queued " + std::to_string(quantity) + " " + recipeName, sitka::ToastSeverity::Info);
 		return {};
 	}
 
 	app::DevResponse DevCommandHandler::devStorage(const app::DevRequest& cmd) {
 		const auto reject = [this](const std::string& message) {
 			LOG_WARNING(Game, "[DevAPI] storage: %s", message.c_str());
-			m_ctx.ui->pushNotification("Dev", "Storage: " + message, ui::ToastSeverity::Warning);
+			m_ctx.ui->pushNotification("Dev", "Storage: " + message, sitka::ToastSeverity::Warning);
 			return app::DevResponse{.status = 400, .body = "{\"error\":\"storage: " + jsonEscape(message) + "\"}"};
 		};
-		const Foundation::Vec2 at = parsePoint(param(cmd, "at"));
+		const cedar::Vec2 at = parsePoint(param(cmd, "at"));
 		const ecs::EntityID	   id = nearestStorageEntity(at);
 		if (id == ecs::kInvalidEntity) {
 			return reject("no storage entity near the point");
@@ -1626,7 +1626,7 @@ namespace world_sim {
 			maxAmount,
 			replaced
 		);
-		m_ctx.ui->pushNotification("Dev", "Set storage rule: " + defName, ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", "Set storage rule: " + defName, sitka::ToastSeverity::Info);
 		return app::DevResponse{.body = "{\"status\":\"ok\",\"verb\":\"storage\",\"replaced\":" + std::to_string(replaced) + "}"};
 	}
 
@@ -1675,12 +1675,12 @@ namespace world_sim {
 		return app::DevResponse{.body = out.str()};
 	}
 
-	Foundation::Vec2 DevCommandHandler::parsePoint(const std::string& spec) {
-		const std::vector<Foundation::Vec2> pts = parsePointList(spec);
-		return pts.empty() ? Foundation::Vec2{0.0F, 0.0F} : pts.front();
+	cedar::Vec2 DevCommandHandler::parsePoint(const std::string& spec) {
+		const std::vector<cedar::Vec2> pts = parsePointList(spec);
+		return pts.empty() ? cedar::Vec2{0.0F, 0.0F} : pts.front();
 	}
 
-	Foundation::Vec2 DevCommandHandler::spreadOffset(long i, long n, float radius) {
+	cedar::Vec2 DevCommandHandler::spreadOffset(long i, long n, float radius) {
 		if (radius <= 0.0F || n <= 1) {
 			return {0.0F, 0.0F};
 		}
@@ -1866,7 +1866,8 @@ namespace world_sim {
 				os << (firstDel ? "" : ",") << "\"" << jsonEscape(defName) << "\":" << qty;
 				firstDel = false;
 			}
-			os << "},\"progress\":" << bp.progress() << ",\"workDone\":" << bp.workDone << ",\"workTotal\":" << bp.workTotal;
+			os << "},\"progress\":" << bp.progress() << ",\"workDone\":" << bp.workDone << ",\"workTotal\":" << bp.workTotal
+			   << ",\"teardownBegun\":" << (bp.teardownBegun ? "true" : "false");
 		};
 
 		// The phase a blueprint is in, as the foundation and opening entries name it.

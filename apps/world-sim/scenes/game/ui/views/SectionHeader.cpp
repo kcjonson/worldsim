@@ -1,11 +1,11 @@
 #include "SectionHeader.h"
 
-#include <ui/Context.h>
+#include <sitka/Context.h>
 
 namespace world_sim {
 
 	SectionHeader::SectionHeader(const Args& args)
-		: ui::Text({.text = args.text}),
+		: sitka::Text({.text = args.text}),
 		  fontSize(args.fontSize),
 		  color(args.color) {}
 

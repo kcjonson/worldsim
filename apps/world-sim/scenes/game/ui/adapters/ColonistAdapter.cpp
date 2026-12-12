@@ -83,7 +83,7 @@ namespace world_sim::adapters {
 
 		// The colony's members; a human who left the colony is no colonist the player sees.
 		for (auto [entity, colonist, member, mood] : world.view<ecs::Colonist, ecs::ColonyMember, ecs::Mood>()) {
-			Foundation::Vec2 position{0.0F, 0.0F};
+			cedar::Vec2 position{0.0F, 0.0F};
 			if (const auto* pos = world.getComponent<ecs::Position>(entity)) {
 				position = {pos->value.x, pos->value.y};
 			}

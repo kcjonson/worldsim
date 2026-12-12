@@ -7,12 +7,12 @@
 
 #include "scenes/game/ui/adapters/GlobalTaskAdapter.h"
 
-#include <ui/Component.h>
-#include <ui/shapes/Text.h>
+#include <sitka/Component.h>
+#include <sitka/shapes/Text.h>
 
 namespace world_sim {
 
-	class GlobalTaskRow : public ui::Component {
+	class GlobalTaskRow : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -32,9 +32,9 @@ namespace world_sim {
 		void show();
 
 		adapters::GlobalTaskDisplayData task;
-		ui::Ref<ui::Text>				description;
-		ui::Ref<ui::Text>				where;
-		ui::Ref<ui::Text>				line2;
+		sitka::Ref<sitka::Text>				description;
+		sitka::Ref<sitka::Text>				where;
+		sitka::Ref<sitka::Text>				line2;
 	};
 
 } // namespace world_sim

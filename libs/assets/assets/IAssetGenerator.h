@@ -6,8 +6,8 @@
 
 #include "assets/AssetDefinition.h"
 
-#include <graphics/Color.h>
-#include <math/Types.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/math/Types.h>
 
 #include <cstdint>
 #include <functional>
@@ -30,8 +30,8 @@ struct GenerationContext {
 
 /// A single path (filled polygon) in a generated asset
 struct GeneratedPath {
-	std::vector<Foundation::Vec2> vertices;
-	Foundation::Color			  fillColor{0.3F, 0.6F, 0.2F, 1.0F};	 // Default grass green
+	std::vector<cedar::Vec2> vertices;
+	cedar::Color			  fillColor{0.3F, 0.6F, 0.2F, 1.0F};	 // Default grass green
 	bool						  isClosed = true;
 	// Drawn only where the screen shows at least this many pixels per meter (path:setLod in Lua).
 	// 0 = always drawn. The ground tile bake reads it to leave fine detail out of coarse mips.
@@ -42,7 +42,7 @@ struct GeneratedPath {
 
 	void clear() {
 		vertices.clear();
-		fillColor = Foundation::Color(0.3F, 0.6F, 0.2F, 1.0F);
+		fillColor = cedar::Color(0.3F, 0.6F, 0.2F, 1.0F);
 		isClosed = true;
 		minPixelsPerMeter = 0.0F;
 		height.reset();

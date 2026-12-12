@@ -67,7 +67,7 @@ namespace {
 	};
 
 	// The template mesh's vertex with the largest x + y: the drawing's outer corner.
-	glm::vec2 meshOuterCorner(const renderer::TessellatedMesh& mesh) {
+	glm::vec2 meshOuterCorner(const cedar::TessellatedMesh& mesh) {
 		glm::vec2 best{0.0F, 0.0F};
 		float	  bestSum = -std::numeric_limits<float>::max();
 		for (const auto& v : mesh.vertices) {
@@ -99,7 +99,7 @@ TEST(PlacedObstacle, ColliderCornerLandsOnTheDrawnCorner) {
 		entity.position	  = {40.0F, -12.0F};
 		entity.rotation	  = 0.7F;
 		entity.scale	  = 1.3F;
-		const renderer::TessellatedMesh* mesh = registry.getTemplate(entity.templateId);
+		const cedar::TessellatedMesh* mesh = registry.getTemplate(entity.templateId);
 		ASSERT_NE(mesh, nullptr);
 
 		// The ring's padded outer corner is the drawn corner moved out by the pad on both of the

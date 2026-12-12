@@ -1,8 +1,8 @@
 #include "AssetRow.h"
 
-#include <ui/Context.h>
-#include <ui/shapes/Text.h>
-#include <ui/theme/Tokens.h>
+#include <sitka/Context.h>
+#include <sitka/shapes/Text.h>
+#include <sitka/theme/Tokens.h>
 
 #include <cctype>
 #include <string>
@@ -23,13 +23,13 @@ namespace asset_manager {
 			return s;
 		}
 
-		ui::Layout row(float indent) {
+		sitka::Layout row(float indent) {
 			return {
-				.display = ui::Display::Flex,
-				.flexDirection = ui::FlexDirection::Row,
+				.display = sitka::Display::Flex,
+				.flexDirection = sitka::FlexDirection::Row,
 				.gap = kGap,
 				.padding = {0.0F, kGap, 0.0F, indent},
-				.alignItems = ui::AlignItems::Center,
+				.alignItems = sitka::AlignItems::Center,
 			};
 		}
 	} // namespace
@@ -40,30 +40,30 @@ namespace asset_manager {
 		  onSelect(args.onSelect),
 		  coordinateSystem(args.coordinateSystem) {}
 
-	ui::StyleId AssetRow::themeStyle() const {
-		return ui::styles::listRow.theme;
+	sitka::StyleId AssetRow::themeStyle() const {
+		return sitka::styles::listRow.theme;
 	}
 
 	void AssetRow::onMount() {
 		Control::onMount();
-		const ui::Theme& theme = getContext()->getTheme();
+		const sitka::Theme& theme = getContext()->getTheme();
 		setLayout(row(kIndent));
 		if (getSizeSpec().height.isAuto()) {
 			setSize({getSizeSpec().width, kRowHeight});
 		}
-		bar = addChild<ui::Rectangle>({
-			.size = {theme.get(ui::tokens::lineWidth::thick), ui::kAuto},
-			.layout = {.position = ui::Position::Absolute, .inset = {.top = 0.0F, .bottom = 0.0F, .left = 0.0F}},
-			.style = {.backgroundColor = theme.get(ui::tokens::tone::accent::color)},
+		bar = addChild<sitka::Rectangle>({
+			.size = {theme.get(sitka::tokens::lineWidth::thick), sitka::kAuto},
+			.layout = {.position = sitka::Position::Absolute, .inset = {.top = 0.0F, .bottom = 0.0F, .left = 0.0F}},
+			.style = {.backgroundColor = theme.get(sitka::tokens::tone::accent::color)},
 		});
 		addChild<AssetThumbnail>({.size = {kThumbSize, kThumbSize}, .defName = defName, .coordinateSystem = coordinateSystem});
-		addChild<ui::Text>({.layout = {.flexGrow = 1.0F}, .style = ui::styles::text::body, .text = defName});
+		addChild<sitka::Text>({.layout = {.flexGrow = 1.0F}, .style = sitka::styles::text::body, .text = defName});
 		setSelected(selectedAtStart);
 	}
 
 	void AssetRow::setSelected(bool value) {
 		setActive(value);
-		if (ui::Rectangle* shown = bar.get()) {
+		if (sitka::Rectangle* shown = bar.get()) {
 			shown->setVisible(value);
 		}
 	}
@@ -79,8 +79,8 @@ namespace asset_manager {
 		  expanded(args.expanded),
 		  onToggle(args.onToggle) {}
 
-	ui::StyleId GroupHeaderRow::themeStyle() const {
-		return ui::styles::listRow.theme;
+	sitka::StyleId GroupHeaderRow::themeStyle() const {
+		return sitka::styles::listRow.theme;
 	}
 
 	void GroupHeaderRow::onMount() {
@@ -89,10 +89,10 @@ namespace asset_manager {
 		if (getSizeSpec().height.isAuto()) {
 			setSize({getSizeSpec().width, kRowHeight});
 		}
-		addChild<ui::Icon>(
-			{.size = {kChevron, kChevron}, .style = ui::styles::text::secondary, .name = expanded ? "chevronDown" : "chevronRight"}
+		addChild<sitka::Icon>(
+			{.size = {kChevron, kChevron}, .style = sitka::styles::text::secondary, .name = expanded ? "chevronDown" : "chevronRight"}
 		);
-		addChild<ui::Text>({.style = ui::styles::label, .text = toUpper(label)});
+		addChild<sitka::Text>({.style = sitka::styles::label, .text = toUpper(label)});
 	}
 
 	void GroupHeaderRow::activate() {

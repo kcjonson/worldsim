@@ -13,7 +13,7 @@
 #include "worldgen/stages/TerrainStage.h"
 
 #include <random/SplitMix64.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 #include <utils/WorldHash.h>
 
 #include <bit>

@@ -2,9 +2,9 @@
 // Demonstrates memory arena performance and correctness
 
 #include "Demo.h"
-#include "math/Types.h"
+#include <cedar/math/Types.h>
 #include "memory/Arena.h"
-#include "utils/Log.h"
+#include <cedar/utils/Log.h>
 
 #include <GL/glew.h>
 #include <chrono>
@@ -64,7 +64,7 @@ namespace demo {
 		auto  arenaStart = std::chrono::high_resolution_clock::now();
 
 		for (int i = 0; i < kIterations; i++) {
-			auto* vec = arena.Allocate<Foundation::Vec2>();
+			auto* vec = arena.Allocate<cedar::Vec2>();
 			vec->x = static_cast<float>(i);
 			vec->y = static_cast<float>(i * 2);
 		}
@@ -79,13 +79,13 @@ namespace demo {
 		LOG_INFO(UI, "Arena: Reset to 0 bytes used (instant)");
 
 		// Test 2: Standard allocation (using unique_ptr for RAII)
-		std::vector<std::unique_ptr<Foundation::Vec2>> pointers;
+		std::vector<std::unique_ptr<cedar::Vec2>> pointers;
 		pointers.reserve(kIterations);
 
 		auto stdStart = std::chrono::high_resolution_clock::now();
 
 		for (int i = 0; i < kIterations; i++) {
-			auto vec = std::make_unique<Foundation::Vec2>();
+			auto vec = std::make_unique<cedar::Vec2>();
 			vec->x = static_cast<float>(i);
 			vec->y = static_cast<float>(i * 2);
 			pointers.push_back(std::move(vec));
@@ -205,7 +205,7 @@ namespace demo {
 
 			// Allocate within scope
 			for (int i = 0; i < 10; i++) {
-				scoped.Allocate<Foundation::Vec2>();
+				scoped.Allocate<cedar::Vec2>();
 			}
 
 			LOG_INFO(UI, "Arena used inside scope: %zu bytes", arena.GetUsed());

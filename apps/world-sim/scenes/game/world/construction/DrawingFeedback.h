@@ -19,9 +19,9 @@
 #include <construction/RectangleSnap.h>
 #include <construction/SnapEngine.h>
 
-#include <graphics/Color.h>
-#include <graphics/PrimitiveStyles.h>
-#include <math/Types.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/graphics/PrimitiveStyles.h>
+#include <cedar/math/Types.h>
 
 #include <array>
 #include <cstddef>
@@ -54,9 +54,9 @@ namespace world_sim {
 	struct DrawingFeedbackInput {
 		ToolKind							 tool;
 		const construction::SnapResult&		 snap;
-		const std::vector<Foundation::Vec2>& points; // placed points, world meters
-		Foundation::Vec2					 cursor; // the snapped cursor, world meters
-		std::optional<Foundation::Vec2>		 pointer;		   // the raw pointer, world meters, whenever one is followed: its ring always, the pull line while the snap moved the point
+		const std::vector<cedar::Vec2>& points; // placed points, world meters
+		cedar::Vec2					 cursor; // the snapped cursor, world meters
+		std::optional<cedar::Vec2>		 pointer;		   // the raw pointer, world meters, whenever one is followed: its ring always, the pull line while the snap moved the point
 		bool								 freeform = false; // Alt held for the snap: no angle readout
 		const DrawingSettings&				 display;
 		const assets::PreviewStyle&			 style;
@@ -70,8 +70,8 @@ namespace world_sim {
 		bool								 willClose;			// the next click closes the shape and commits it: the close halo draws
 		bool								 clickCloses = false; // the tool's close: the next click closes the shape, on the first point or by the near-start rescue; the angle readout reads the closed shape
 		bool								 snappedPointInvalid = false; // off buildable ground, or a refused close: the marker's dot takes invalidColor
-		Foundation::Color					 invalidColor{};
-		Foundation::Color					 accentColor{}; // a length label that matches a kept common length, from the UI theme
+		cedar::Color					 invalidColor{};
+		cedar::Color					 accentColor{}; // a length label that matches a kept common length, from the UI theme
 		float								 commonLengthMergeMeters = 0.0F; // a length this close to a kept common length matches it
 		std::optional<FeedbackBox>			 keepClear; // something else the preview draws there (a rejection reason): labels keep off it
 		construction::RectangleSnapKind		 rectangleSnap = construction::RectangleSnapKind::None; // the Rectangle tool: what placed the corner
@@ -96,42 +96,42 @@ namespace world_sim {
 	/// An open stroke in screen pixels: a guide, a tick, or a band (two points), or a
 	/// right-angle marker (three).
 	struct FeedbackStroke {
-		std::array<Foundation::Vec2, 3>		   points{};
+		std::array<cedar::Vec2, 3>		   points{};
 		std::size_t							   pointCount = 0;
-		Foundation::Color					   color;
+		cedar::Color					   color;
 		float								   width = 1.0F;
-		std::optional<Foundation::DashPattern> dash;
+		std::optional<cedar::DashPattern> dash;
 		FeedbackLayer						   layer = FeedbackLayer::Alignment;
 	};
 
 	/// A ring in screen pixels, dashed or solid.
 	struct FeedbackRing {
-		Foundation::Vec2					   center;
+		cedar::Vec2					   center;
 		float								   radius = 0.0F;
-		Foundation::Color					   color;
+		cedar::Color					   color;
 		float								   width = 1.0F;
-		std::optional<Foundation::DashPattern> dash;
+		std::optional<cedar::DashPattern> dash;
 		FeedbackLayer						   layer = FeedbackLayer::Alignment;
 	};
 
 	/// A stroked arc in screen pixels: `width` wide, centered on `radius`. Angles are radians
 	/// from +x in screen space (y down), a positive sweep turning clockwise on screen.
 	struct FeedbackArc {
-		Foundation::Vec2  center;
+		cedar::Vec2  center;
 		float			  radius = 0.0F;
 		float			  startRadians = 0.0F;
 		float			  sweepRadians = 0.0F;
-		Foundation::Color color;
+		cedar::Color color;
 		float			  width = 1.0F;
 		FeedbackLayer	  layer = FeedbackLayer::Marker;
 	};
 
 	/// A filled dot in screen pixels, with an optional outline.
 	struct FeedbackDot {
-		Foundation::Vec2  center;
+		cedar::Vec2  center;
 		float			  radius = 0.0F;
-		Foundation::Color fill;
-		Foundation::Color outline;
+		cedar::Color fill;
+		cedar::Color outline;
 		float			  outlineWidth = 0.0F;
 		FeedbackLayer	  layer = FeedbackLayer::Marker;
 	};
@@ -147,11 +147,11 @@ namespace world_sim {
 	/// which is also the box other labels keep clear of.
 	struct FeedbackLabel {
 		std::string		   text;
-		Foundation::Vec2   position;
+		cedar::Vec2   position;
 		float			   sizePx = 0.0F;
 		FeedbackBox		   plate;
 		float			   plateCornerRadius = 0.0F;
-		Foundation::Color  color;
+		cedar::Color  color;
 		FeedbackTextWeight weight = FeedbackTextWeight::Regular;
 	};
 
@@ -167,7 +167,7 @@ namespace world_sim {
 	inline constexpr float kRendererFontBaseSizePx = 16.0F;
 
 	/// Width and line height in pixels of `text` at a font size of `sizePx` and `weight`.
-	using MeasureTextSize = std::function<Foundation::Vec2(const std::string& text, float sizePx, FeedbackTextWeight weight)>;
+	using MeasureTextSize = std::function<cedar::Vec2(const std::string& text, float sizePx, FeedbackTextWeight weight)>;
 
 	/// Decide the feedback for one frame. No renderer calls: text is measured through
 	/// `measure`.
@@ -175,7 +175,7 @@ namespace world_sim {
 
 	/// The renderer's text measure, the one drawSnapFeedback plans with: width and line
 	/// height of `text` at `sizePx` in `weight`'s face.
-	[[nodiscard]] Foundation::Vec2 measureFeedbackText(const std::string& text, float sizePx, FeedbackTextWeight weight);
+	[[nodiscard]] cedar::Vec2 measureFeedbackText(const std::string& text, float sizePx, FeedbackTextWeight weight);
 
 	/// Plan the feedback and draw it with the renderer's primitives.
 	void drawSnapFeedback(const DrawingFeedbackInput& input);
@@ -197,7 +197,7 @@ namespace world_sim {
 	/// preview's own strokes, markers, and look keys. `geometryColor` is the solid edges', the
 	/// preview's valid color.
 	[[nodiscard]] DrawingFeedbackPlan
-	planLegendGlyph(LegendGlyph glyph, const assets::PreviewStyle& style, Foundation::Color geometryColor);
+	planLegendGlyph(LegendGlyph glyph, const assets::PreviewStyle& style, cedar::Color geometryColor);
 
 	/// Draw `plan` in a ui component's space: every layer at its draw key `key`, in the plan's
 	/// order, each color's alpha times `opacity`.

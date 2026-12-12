@@ -4,7 +4,7 @@
 
 #include <ecs/components/Needs.h>
 
-#include <ui/Context.h>
+#include <sitka/Context.h>
 
 #include <format>
 #include <string>
@@ -83,6 +83,7 @@ namespace world_sim {
 			  .onModifyFoundation = args.onModifyFoundation,
 			  .onDemolishWallSegment = args.onDemolishWallSegment,
 			  .onDemolishOpening = args.onDemolishOpening,
+			  .onCancelRemoval = args.onCancelRemoval,
 		  }),
 		  onClose(args.onClose),
 		  onDetails(args.onDetails),
@@ -97,79 +98,79 @@ namespace world_sim {
 		// Nothing is selected until the model says otherwise.
 		setVisible(false);
 
-		const ui::Theme& theme = getContext()->getTheme();
+		const sitka::Theme& theme = getContext()->getTheme();
 		const float		 gap = theme.get(tokens::spacing::space2);
 		const float		 tight = theme.get(tokens::spacing::space1);
-		const ui::Style	 bodyText = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text});
-		const ui::Style	 dimText = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim});
+		const sitka::Style	 bodyText = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text});
+		const sitka::Style	 dimText = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim});
 
 		const auto column = [](float spacing) {
-			return ui::Layout{.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = spacing};
+			return sitka::Layout{.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = spacing};
 		};
 
-		ui::Ref<ui::Component> root = body().addChild<ui::Component>({
+		sitka::Ref<sitka::Component> root = body().addChild<sitka::Component>({
 			.id = "entity_info_root",
-			.size = {ui::percent(100.0F), ui::kAuto},
+			.size = {sitka::percent(100.0F), sitka::kAuto},
 			.layout = {
-				.display = ui::Display::Flex,
-				.flexDirection = ui::FlexDirection::Column,
+				.display = sitka::Display::Flex,
+				.flexDirection = sitka::FlexDirection::Column,
 				.gap = gap,
 				.padding = theme.get(tokens::spacing::space3)
 			},
 		});
 
 		// The header: avatar, identity column, the eye and close buttons.
-		ui::Ref<ui::Component> header = root.addChild<ui::Component>({
+		sitka::Ref<sitka::Component> header = root.addChild<sitka::Component>({
 			.id = "entity_info_header",
-			.layout = {.display = ui::Display::Flex, .gap = gap, .alignItems = ui::AlignItems::Start},
+			.layout = {.display = sitka::Display::Flex, .gap = gap, .alignItems = sitka::AlignItems::Start},
 		});
-		avatarSlot = header.addChild<ui::Component>({.id = "entity_info_avatar", .size = {kAvatarSize, kAvatarSize}});
-		ui::Layout identityLayout = column(tight);
+		avatarSlot = header.addChild<sitka::Component>({.id = "entity_info_avatar", .size = {kAvatarSize, kAvatarSize}});
+		sitka::Layout identityLayout = column(tight);
 		identityLayout.flexGrow = 1.0F;
-		ui::Ref<ui::Component> identity =
-			header.addChild<ui::Component>({.id = "entity_info_identity", .size = {0.0F, ui::kAuto}, .layout = identityLayout});
-		nameText = identity.addChild<ui::Text>(
+		sitka::Ref<sitka::Component> identity =
+			header.addChild<sitka::Component>({.id = "entity_info_identity", .size = {0.0F, sitka::kAuto}, .layout = identityLayout});
+		nameText = identity.addChild<sitka::Text>(
 			{.id = "entity_info_name",
 			 .style = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::textBright}),
 			 .wrap = true}
 		);
-		subtitleText = identity.addChild<ui::Text>({
+		subtitleText = identity.addChild<sitka::Text>({
 			.id = "entity_info_subtitle",
 			.visible = false,
 			.style = world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textDim}),
 			.wrap = true,
 		});
-		moodBar = identity.addChild<ui::ProgressBar>({
+		moodBar = identity.addChild<sitka::ProgressBar>({
 			.id = "entity_info_mood",
 			.value = 1.0F,
-			.tone = ui::Tone::Auto,
+			.tone = sitka::Tone::Auto,
 			.label = "Mood",
-			.controlSize = ui::ControlSize::Sm,
+			.controlSize = sitka::ControlSize::Sm,
 			.inlineLabel = true,
 		});
 		// The current task over a thin bar: a task's name can be any length, so it wraps here where the
 		// inline label the mood bar uses couldn't.
-		taskRow = identity.addChild<ui::Component>({.id = "entity_info_task", .layout = column(tight)});
-		ui::Ref<ui::Component> taskHead =
-			taskRow.addChild<ui::Component>({.layout = {.display = ui::Display::Flex, .gap = gap, .alignItems = ui::AlignItems::Start}});
-		taskText = taskHead.addChild<ui::Text>(
+		taskRow = identity.addChild<sitka::Component>({.id = "entity_info_task", .layout = column(tight)});
+		sitka::Ref<sitka::Component> taskHead =
+			taskRow.addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = gap, .alignItems = sitka::AlignItems::Start}});
+		taskText = taskHead.addChild<sitka::Text>(
 			{.id = "entity_info_task_name", .layout = {.flexGrow = 1.0F}, .style = dimText, .wrap = true}
 		);
-		taskPercent = taskHead.addChild<ui::Text>({
+		taskPercent = taskHead.addChild<sitka::Text>({
 			.id = "entity_info_task_percent",
 			.layout = {.flexShrink = 0.0F},
 			.style = world_sim::text(
-				theme, {.family = ui::tokens::font::family::mono, .size = tokens::fontSize::fsSm, .color = tokens::color::accent}
+				theme, {.family = sitka::tokens::font::family::mono, .size = tokens::fontSize::fsSm, .color = tokens::color::accent}
 			),
 		});
-		taskBar = taskRow.addChild<ui::ProgressBar>({.value = 0.0F, .tone = ui::Tone::Accent, .controlSize = ui::ControlSize::Sm});
-		ui::Ref<ui::Component> buttons = header.addChild<ui::Component>({
+		taskBar = taskRow.addChild<sitka::ProgressBar>({.value = 0.0F, .tone = sitka::Tone::Accent, .controlSize = sitka::ControlSize::Sm});
+		sitka::Ref<sitka::Component> buttons = header.addChild<sitka::Component>({
 			.id = "entity_info_buttons",
-			.layout = {.display = ui::Display::Flex, .gap = tight, .flexShrink = 0.0F},
+			.layout = {.display = sitka::Display::Flex, .gap = tight, .flexShrink = 0.0F},
 		});
 
 		// Small inset squares; the state layers give them their hover.
-		const ui::Style glyph{
+		const sitka::Style glyph{
 			.backgroundColor = theme.get(tokens::color::bgInset),
 			.borderColor = theme.get(tokens::color::lineEdge),
 			.borderWidth = theme.get(tokens::border::bw),
@@ -177,12 +178,12 @@ namespace world_sim {
 			.color = theme.get(tokens::color::textDim),
 		};
 		const auto glyphButton = [&](const char* id, const char* icon, std::function<void()> press) {
-			return buttons.addChild<ui::Button>({
+			return buttons.addChild<sitka::Button>({
 				.id = id,
 				.size = {kIconButtonSize, kIconButtonSize},
 				.style = glyph,
 				.icon = icon,
-				.controlSize = ui::ControlSize::Sm,
+				.controlSize = sitka::ControlSize::Sm,
 				.onPress = std::move(press),
 			});
 		};
@@ -197,7 +198,7 @@ namespace world_sim {
 			}
 		});
 
-		tabBar = root.addChild<ui::TabBar>({
+		tabBar = root.addChild<sitka::TabBar>({
 			.id = "entity_info_tabs",
 			.tabs =
 				{{.id = "needs", .label = "Needs"},
@@ -209,55 +210,55 @@ namespace world_sim {
 		});
 
 		// Needs: a bar for each slot a creature's need list can hold, labelled and shown for the needs it has.
-		needsBody = root.addChild<ui::Component>({.id = "entity_info_needs", .layout = column(tight)});
+		needsBody = root.addChild<sitka::Component>({.id = "entity_info_needs", .layout = column(tight)});
 		needBars.clear();
 		for (std::size_t slot = 0; slot < ecs::kNeedCapacity; ++slot) {
 			needBars.push_back(needsBody.addChild<NeedBar>({.id = "entity_info_need_" + std::to_string(slot)}));
 		}
 
-		bioBody = root.addChild<ui::Component>({.id = "entity_info_bio", .visible = false, .layout = column(tight)});
-		bioAge = bioBody.addChild<ui::Text>({.id = "entity_info_bio_age", .style = bodyText, .wrap = true});
-		bioMood = bioBody.addChild<ui::Text>({.id = "entity_info_bio_mood", .style = bodyText, .wrap = true});
+		bioBody = root.addChild<sitka::Component>({.id = "entity_info_bio", .visible = false, .layout = column(tight)});
+		bioAge = bioBody.addChild<sitka::Text>({.id = "entity_info_bio_age", .style = bodyText, .wrap = true});
+		bioMood = bioBody.addChild<sitka::Text>({.id = "entity_info_bio_mood", .style = bodyText, .wrap = true});
 
 		// Gear: what's in hand, the belt's tools, the carry meter, the backpack.
-		gearBody = root.addChild<ui::Component>(
+		gearBody = root.addChild<sitka::Component>(
 			{.id = "entity_info_gear", .visible = false, .layout = column(theme.get(tokens::spacing::space15))}
 		);
 		gearHands =
-			gearBody.addChild<ui::Text>({.id = "entity_info_gear_hands", .style = bodyText, .text = "Armed: (empty)", .wrap = true});
-		ui::Ref<ui::Component> belt = gearBody.addChild<ui::Component>({
+			gearBody.addChild<sitka::Text>({.id = "entity_info_gear_hands", .style = bodyText, .text = "Armed: (empty)", .wrap = true});
+		sitka::Ref<sitka::Component> belt = gearBody.addChild<sitka::Component>({
 			.id = "entity_info_belt",
-			.layout = {.display = ui::Display::Flex, .gap = tight, .alignItems = ui::AlignItems::Center},
+			.layout = {.display = sitka::Display::Flex, .gap = tight, .alignItems = sitka::AlignItems::Center},
 		});
-		belt.addChild<ui::Text>({.id = "entity_info_belt_label", .style = dimText, .text = "Belt:"});
+		belt.addChild<sitka::Text>({.id = "entity_info_belt_label", .style = dimText, .text = "Belt:"});
 		beltChips.clear();
 		for (int i = 0; i < kBeltSlots; ++i) {
 			beltChips.push_back(
-				belt.addChild<ui::Badge>({.id = "entity_info_belt_chip_" + std::to_string(i), .visible = false, .tone = ui::Tone::Info})
+				belt.addChild<sitka::Badge>({.id = "entity_info_belt_chip_" + std::to_string(i), .visible = false, .tone = sitka::Tone::Info})
 			);
 		}
-		beltEmpty = belt.addChild<ui::Text>({.id = "entity_info_belt_empty", .style = dimText, .text = "(empty)"});
-		carryBar = gearBody.addChild<ui::ProgressBar>({
+		beltEmpty = belt.addChild<sitka::Text>({.id = "entity_info_belt_empty", .style = dimText, .text = "(empty)"});
+		carryBar = gearBody.addChild<sitka::ProgressBar>({
 			.id = "entity_info_carry",
 			.value = 0.0F,
-			.tone = ui::Tone::Info,
+			.tone = sitka::Tone::Info,
 			.label = "Carry",
-			.controlSize = ui::ControlSize::Sm,
+			.controlSize = sitka::ControlSize::Sm,
 			.inlineLabel = true,
 		});
 		gearPack =
-			gearBody.addChild<ui::Text>({.id = "entity_info_gear_pack", .style = dimText, .text = "Backpack: (empty)", .wrap = true});
+			gearBody.addChild<sitka::Text>({.id = "entity_info_gear_pack", .style = dimText, .text = "Backpack: (empty)", .wrap = true});
 
 		// Log: the colonist's thoughts, newest first, scrolling past kLogMaxHeight.
-		logBody = root.addChild<ui::Component>({
+		logBody = root.addChild<sitka::Component>({
 			.id = "entity_info_log",
 			.visible = false,
-			.maxSize = {ui::kAuto, kLogMaxHeight},
+			.maxSize = {sitka::kAuto, kLogMaxHeight},
 			.layout =
-				{.display = ui::Display::Flex,
-				 .flexDirection = ui::FlexDirection::Column,
+				{.display = sitka::Display::Flex,
+				 .flexDirection = sitka::FlexDirection::Column,
 				 .padding = {0.0F, kScrollbarReserve, 0.0F, 0.0F}},
-			.overflow = ui::Overflow::Scroll,
+			.overflow = sitka::Overflow::Scroll,
 		});
 		logList = logBody.addChild<ThoughtLogList>({
 			.id = "entity_info_log_list",
@@ -265,15 +266,15 @@ namespace world_sim {
 			.onShowOlder = [this] { thoughtLog.showOlder(); },
 		});
 
-		actionRow = root.addChild<ui::Component>({.id = "entity_info_actions", .layout = {.display = ui::Display::Flex, .gap = gap}});
+		actionRow = root.addChild<sitka::Component>({.id = "entity_info_actions", .layout = {.display = sitka::Display::Flex, .gap = gap}});
 		const auto actionButton = [&](const char* id, const char* label, bool enabled, std::function<void()> press) {
-			return actionRow.addChild<ui::Button>({
+			return actionRow.addChild<sitka::Button>({
 				.id = id,
 				.enabled = enabled,
-				.size = {ui::kAuto, kActionButtonHeight},
+				.size = {sitka::kAuto, kActionButtonHeight},
 				.layout = {.flexGrow = 1.0F},
 				.label = label,
-				.variant = ui::ButtonVariant::Secondary,
+				.variant = sitka::ButtonVariant::Secondary,
 				.onPress = std::move(press),
 			});
 		};
@@ -289,7 +290,7 @@ namespace world_sim {
 		});
 		actionButton("entity_info_priorities", "Priorities", false, {});
 
-		slotsBody = root.addChild<ui::Component>({.id = "entity_info_slots", .visible = false, .layout = column(gap)});
+		slotsBody = root.addChild<sitka::Component>({.id = "entity_info_slots", .visible = false, .layout = column(gap)});
 	}
 
 	void EntityInfoView::update(
@@ -355,7 +356,7 @@ namespace world_sim {
 		actionRow.get()->setVisible(true);
 		slotsBody.get()->setVisible(false);
 
-		ui::ProgressBar& mood = *moodBar.get();
+		sitka::ProgressBar& mood = *moodBar.get();
 		mood.setValue(data.moodValue / 100.0F);
 		mood.setValueText(std::format("{}% {}", static_cast<int>(data.moodValue), data.moodLabel));
 
@@ -382,7 +383,7 @@ namespace world_sim {
 
 		gearHands.get()->setText("Armed: " + data.hands);
 		for (std::size_t i = 0; i < beltChips.size(); ++i) {
-			ui::Badge* chip = beltChips[i].get();
+			sitka::Badge* chip = beltChips[i].get();
 			const bool has = i < data.belt.size();
 			chip->setVisible(has);
 			if (has) {
@@ -442,27 +443,27 @@ namespace world_sim {
 	// Keyed by the slot's place and the selection's generation: a values update keeps every row, a list
 	// that grows or shrinks gains or loses only its items, and a new selection builds them all.
 	void EntityInfoView::showSlots(const std::vector<InfoSlot>& slots) {
-		ui::Component* column = slotsBody.get();
+		sitka::Component* column = slotsBody.get();
 		if (column == nullptr) {
 			return;
 		}
-		const ui::Theme& theme = getContext()->getTheme();
+		const sitka::Theme& theme = getContext()->getTheme();
 		column->reconcileChildren(
 			rowsOf(slots, slotGeneration),
 			[](const SlotRow& row) { return row.key; },
-			[&](const SlotRow& row) -> ui::Ref<ui::Component> {
+			[&](const SlotRow& row) -> sitka::Ref<sitka::Component> {
 				switch (row.kind) {
 					case SlotRow::Kind::Bar:
 						return column->addChild<NeedBar>({.label = row.text, .percent = row.percent});
 					case SlotRow::Kind::Button:
-						return column->addChild<ui::Button>({
-							.size = {ui::percent(100.0F), kSlotButtonHeight},
+						return column->addChild<sitka::Button>({
+							.size = {sitka::percent(100.0F), kSlotButtonHeight},
 							.label = row.text,
-							.variant = ui::ButtonVariant::Secondary,
+							.variant = sitka::ButtonVariant::Secondary,
 							.onPress = row.onClick,
 						});
 					case SlotRow::Kind::ListHeader:
-						return column->addChild<ui::Text>(
+						return column->addChild<sitka::Text>(
 							{.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim}),
 							 .text = row.text,
 							 .wrap = true}
@@ -471,13 +472,13 @@ namespace world_sim {
 					case SlotRow::Kind::ListItem:
 						break;
 				}
-				return column->addChild<ui::Text>(
+				return column->addChild<sitka::Text>(
 					{.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text}),
 					 .text = row.text,
 					 .wrap = true}
 				);
 			},
-			[](ui::Component& shown, const SlotRow& row) {
+			[](sitka::Component& shown, const SlotRow& row) {
 				switch (row.kind) {
 					case SlotRow::Kind::Bar: {
 						auto& bar = static_cast<NeedBar&>(shown);
@@ -486,7 +487,7 @@ namespace world_sim {
 						return;
 					}
 					case SlotRow::Kind::Button: {
-						auto& button = static_cast<ui::Button&>(shown);
+						auto& button = static_cast<sitka::Button&>(shown);
 						button.setLabel(row.text);
 						button.setOnPress(row.onClick);
 						return;
@@ -496,7 +497,7 @@ namespace world_sim {
 					case SlotRow::Kind::ListItem:
 						break;
 				}
-				static_cast<ui::Text&>(shown).setText(row.text);
+				static_cast<sitka::Text&>(shown).setText(row.text);
 			}
 		);
 	}

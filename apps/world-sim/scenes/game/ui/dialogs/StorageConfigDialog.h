@@ -1,6 +1,6 @@
 #pragma once
 
-// StorageConfigDialog - a storage container's rules, a modal ui::Dialog in three columns: the items it
+// StorageConfigDialog - a storage container's rules, a modal sitka::Dialog in three columns: the items it
 // can hold, grouped by category (expand and collapse, with counts), a form for a new rule (priority, min
 // and max, and the add buttons), and the selected item's rules, each with a delete. A change takes
 // effect at once; there is no Apply. The game runs on while it is open, and update() feeds it from the
@@ -10,11 +10,11 @@
 
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
-#include <ui/components/Checkbox.h>
-#include <ui/components/Dialog.h>
-#include <ui/components/Select.h>
-#include <ui/components/TextInput.h>
-#include <ui/shapes/Text.h>
+#include <sitka/components/Checkbox.h>
+#include <sitka/components/Dialog.h>
+#include <sitka/components/Select.h>
+#include <sitka/components/TextInput.h>
+#include <sitka/shapes/Text.h>
 
 #include <functional>
 #include <string>
@@ -44,7 +44,7 @@ namespace world_sim {
 		~StorageConfigDialog() = default;
 
 		// Opens it from `opener` on a container; already open, it moves to that container.
-		void open(ui::Component& opener, ecs::EntityID containerId, const std::string& containerDefName, int player = 0);
+		void open(sitka::Component& opener, ecs::EntityID containerId, const std::string& containerDefName, int player = 0);
 		void close();
 
 		[[nodiscard]] bool			isOpen() const { return dialog.get() != nullptr; }
@@ -54,7 +54,7 @@ namespace world_sim {
 		void update(ecs::World& world, const assets::AssetRegistry& registry);
 
 	  private:
-		void build(ui::Dialog& shown);
+		void build(sitka::Dialog& shown);
 		void showItems();
 		void showForm();
 		void showRules();
@@ -79,18 +79,18 @@ namespace world_sim {
 		// refresh, which reads them from the world.
 		bool stale = false;
 
-		ui::Ref<ui::Dialog>	   dialog;
-		ui::Ref<ui::Component> itemList;
-		ui::Ref<ui::Text>	   noSelection;
-		ui::Ref<ui::Component> form;
-		ui::Ref<ui::Text>	   itemName;
-		ui::Ref<ui::Select>	   priority;
-		ui::Ref<ui::TextInput> minAmount;
-		ui::Ref<ui::TextInput> maxAmount;
-		ui::Ref<ui::Checkbox>  unlimited;
-		ui::Ref<ui::Text>	   rulesHeader;
-		ui::Ref<ui::Text>	   rulesStatus;
-		ui::Ref<ui::Component> ruleList;
+		sitka::Ref<sitka::Dialog>	   dialog;
+		sitka::Ref<sitka::Component> itemList;
+		sitka::Ref<sitka::Text>	   noSelection;
+		sitka::Ref<sitka::Component> form;
+		sitka::Ref<sitka::Text>	   itemName;
+		sitka::Ref<sitka::Select>	   priority;
+		sitka::Ref<sitka::TextInput> minAmount;
+		sitka::Ref<sitka::TextInput> maxAmount;
+		sitka::Ref<sitka::Checkbox>  unlimited;
+		sitka::Ref<sitka::Text>	   rulesHeader;
+		sitka::Ref<sitka::Text>	   rulesStatus;
+		sitka::Ref<sitka::Component> ruleList;
 	};
 
 } // namespace world_sim

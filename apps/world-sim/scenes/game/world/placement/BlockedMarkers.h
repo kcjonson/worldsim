@@ -5,7 +5,7 @@
 // part. It reads PlacedItemIndex's use state and decides nothing.
 
 #include <ecs/World.h>
-#include <graphics/Color.h>
+#include <cedar/graphics/Color.h>
 #include <world/camera/WorldCamera.h>
 
 namespace world_sim {
@@ -13,9 +13,9 @@ namespace world_sim {
 	class BlockedMarkers {
 	  public:
 		struct Look {
-			Foundation::Color fill; ///< the warning colour (theme statusWarn)
-			Foundation::Color rim;	///< the ground it is cut out of (theme bgVoid)
-			Foundation::Color mark; ///< the exclamation mark (theme textBright)
+			cedar::Color fill; ///< the warning colour (theme statusWarn)
+			cedar::Color rim;	///< the ground it is cut out of (theme bgVoid)
+			cedar::Color mark; ///< the exclamation mark (theme textBright)
 		};
 
 		/// Draws a marker over every blocked item within the view. `uiScale` is logical px per ui px.

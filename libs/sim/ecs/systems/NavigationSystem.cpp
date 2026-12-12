@@ -22,7 +22,7 @@
 #include <predicates/Predicates.h>
 #include <vision/SightHeight.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkManager.h>

@@ -4,7 +4,7 @@
 
 namespace worldview {
 
-	const renderer::TessellatedMesh* TemplateMeshCache::get(uint32_t templateId) {
+	const cedar::TessellatedMesh* TemplateMeshCache::get(uint32_t templateId) {
 		if (templateId >= m_slots.size()) {
 			m_slots.resize(static_cast<size_t>(templateId) + 1);
 		}

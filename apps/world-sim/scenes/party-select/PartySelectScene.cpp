@@ -14,18 +14,18 @@
 #include <theme/Theme.h>
 
 #include <application/App.h>
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 #include <theme/Avatar.h>
 #include <theme/Keys.h>
 #include <theme/Panel.h>
-#include <ui/components/Button.h>
-#include <ui/components/Control.h>
-#include <ui/components/Divider.h>
-#include <ui/components/ProgressBar.h>
-#include <ui/components/Stat.h>
-#include <ui/shapes/Rectangle.h>
-#include <ui/shapes/Text.h>
-#include <utils/Log.h>
+#include <sitka/components/Button.h>
+#include <sitka/components/Control.h>
+#include <sitka/components/Divider.h>
+#include <sitka/components/ProgressBar.h>
+#include <sitka/components/Stat.h>
+#include <sitka/shapes/Rectangle.h>
+#include <sitka/shapes/Text.h>
+#include <cedar/utils/Log.h>
 
 #include <algorithm>
 #include <array>
@@ -42,7 +42,7 @@ namespace {
 	constexpr float		  kCardHeight = 64.0F;
 
 	namespace tokens = world_sim::tokens;
-	namespace family = ui::tokens::font::family;
+	namespace family = sitka::tokens::font::family;
 
 	size_t partySizeForScenario(const std::string& scenarioId) {
 		for (const world_sim::ScenarioDef& s : world_sim::kScenarios) {
@@ -69,11 +69,11 @@ namespace {
 		return mood < 0.75F ? "Stable" : "Content";
 	}
 
-	ui::Tone moodTone(float mood) {
+	sitka::Tone moodTone(float mood) {
 		if (mood < 0.3F) {
-			return ui::Tone::Danger;
+			return sitka::Tone::Danger;
 		}
-		return mood < 0.55F ? ui::Tone::Warning : ui::Tone::Positive;
+		return mood < 0.55F ? sitka::Tone::Warning : sitka::Tone::Positive;
 	}
 
 	struct RosterSlot {
@@ -85,20 +85,20 @@ namespace {
 	};
 
 	// Mono, small and tracked: the roles, the mood labels and the counts.
-	ui::Style label(const ui::Theme& theme, ui::ColorToken color, ui::DimensionToken size = tokens::fontSize::fs2xs) {
+	sitka::Style label(const sitka::Theme& theme, sitka::ColorToken color, sitka::DimensionToken size = tokens::fontSize::fs2xs) {
 		return world_sim::text(
 			theme,
 			{.family = family::mono,
 			 .size = size,
 			 .color = color,
 			 .tracking = tokens::letterSpacing::lsWide,
-			 .transform = Foundation::TextTransform::Uppercase}
+			 .transform = cedar::TextTransform::Uppercase}
 		);
 	}
 
 	// A crew member in the roster: the portrait, the name over the role, and the mood's meter over its
 	// label. A control, so a click or a player's activate selects it.
-	class RosterCard : public ui::Control {
+	class RosterCard : public sitka::Control {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -123,12 +123,12 @@ namespace {
 	  protected:
 		void onMount() override {
 			Control::onMount();
-			const ui::Theme& theme = getContext()->getTheme();
-			ui::Layout		 layout = getLayout();
-			layout.display = ui::Display::Flex;
+			const sitka::Theme& theme = getContext()->getTheme();
+			sitka::Layout		 layout = getLayout();
+			layout.display = sitka::Display::Flex;
 			layout.gap = theme.get(tokens::spacing::space3);
 			layout.padding = {0.0F, theme.get(tokens::spacing::space3)};
-			layout.alignItems = ui::AlignItems::Center;
+			layout.alignItems = sitka::AlignItems::Center;
 			setLayout(layout);
 			rebuild();
 		}
@@ -141,14 +141,14 @@ namespace {
 
 	  private:
 		void rebuild() {
-			const ui::Context* context = getContext();
+			const sitka::Context* context = getContext();
 			if (context == nullptr || slot.def == nullptr) {
 				return;
 			}
-			for (const ui::ComponentId child : std::vector(getChildren())) {
+			for (const sitka::ComponentId child : std::vector(getChildren())) {
 				removeChild(context->find(child)->self());
 			}
-			const ui::Theme& theme = context->getTheme();
+			const sitka::Theme& theme = context->getTheme();
 			const bool		 selected = isActive();
 			setStyle({
 				.backgroundColor = theme.get(selected ? tokens::color::bgActive : tokens::color::bgPanel),
@@ -156,25 +156,25 @@ namespace {
 				.borderWidth = theme.get(tokens::border::bw),
 			});
 			addChild<theme::Avatar>({.size = {40.0F, 40.0F}, .seed = slot.name, .mood = slot.mood, .selected = selected});
-			ui::Ref<ui::Component> names = addChild<ui::Component>({
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = 4.0F, .flexGrow = 1.0F},
+			sitka::Ref<sitka::Component> names = addChild<sitka::Component>({
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 4.0F, .flexGrow = 1.0F},
 			});
-			names.addChild<ui::Text>({
+			names.addChild<sitka::Text>({
 				.style =
 					world_sim::text(theme, {.family = family::display, .size = tokens::fontSize::fsMd, .color = tokens::color::textBright}),
 				.text = slot.name,
 			});
-			names.addChild<ui::Text>({.style = label(theme, tokens::color::textFaint), .text = slot.role});
-			ui::Ref<ui::Component> mood = addChild<ui::Component>({
-				.size = {56.0F, ui::kAuto},
+			names.addChild<sitka::Text>({.style = label(theme, tokens::color::textFaint), .text = slot.role});
+			sitka::Ref<sitka::Component> mood = addChild<sitka::Component>({
+				.size = {56.0F, sitka::kAuto},
 				.layout = {
-					.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = 4.0F, .alignItems = ui::AlignItems::End
+					.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 4.0F, .alignItems = sitka::AlignItems::End
 				},
 			});
-			mood.addChild<ui::ProgressBar>(
-				{.size = {ui::percent(100.0F), ui::kAuto}, .value = slot.mood, .controlSize = ui::ControlSize::Sm}
+			mood.addChild<sitka::ProgressBar>(
+				{.size = {sitka::percent(100.0F), sitka::kAuto}, .value = slot.mood, .controlSize = sitka::ControlSize::Sm}
 			);
-			mood.addChild<ui::Text>({.style = label(theme, tokens::color::textFaint), .text = moodLabel(slot.mood)});
+			mood.addChild<sitka::Text>({.style = label(theme, tokens::color::textFaint), .text = moodLabel(slot.mood)});
 		}
 
 		std::function<void()> onPress;
@@ -208,16 +208,16 @@ namespace {
 		}
 
 		void update(const app::FrameContext& frame) override {
-			if (theme::key(frame.input, foundation::Key::Escape).pressed()) {
+			if (theme::key(frame.input, sitka::Key::Escape).pressed()) {
 				goBack();
 			}
 		}
 
 		void render(float /*alpha*/) override {
-			const ui::Theme& theme = ui().getTheme();
-			Renderer::Primitives::clear(theme.get(tokens::color::bgVoid));
-			const float screenW = Renderer::Primitives::PercentWidth(100.0F);
-			const float screenH = Renderer::Primitives::PercentHeight(100.0F);
+			const sitka::Theme& theme = ui().getTheme();
+			cedar::Primitives::clear(theme.get(tokens::color::bgVoid));
+			const float screenW = cedar::Primitives::PercentWidth(100.0F);
+			const float screenH = cedar::Primitives::PercentHeight(100.0F);
 			world_sim::renderStarfield(theme, static_cast<int>(screenW), static_cast<int>(screenH), 57U, true);
 		}
 
@@ -234,28 +234,28 @@ namespace {
 
 	  private:
 		void build() {
-			const ui::Theme& theme = ui().getTheme();
+			const sitka::Theme& theme = ui().getTheme();
 			const float		 space2 = theme.get(tokens::spacing::space2);
 			const float		 space3 = theme.get(tokens::spacing::space3);
 			const float		 space5 = theme.get(tokens::spacing::space5);
-			const ui::Style	 rule{.backgroundColor = theme.get(tokens::color::lineHairline)};
+			const sitka::Style	 rule{.backgroundColor = theme.get(tokens::color::lineHairline)};
 			const auto		 column = [](float gap) {
-				  return ui::Layout{.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = gap};
+				  return sitka::Layout{.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = gap};
 			};
 
-			ui::Ref<ui::Component> page = root().addChild<ui::Component>({
+			sitka::Ref<sitka::Component> page = root().addChild<sitka::Component>({
 				.id = "party_root",
-				.size = {ui::percent(100.0F), ui::percent(100.0F)},
+				.size = {sitka::percent(100.0F), sitka::percent(100.0F)},
 				.layout = {
-					.display = ui::Display::Flex,
-					.flexDirection = ui::FlexDirection::Column,
+					.display = sitka::Display::Flex,
+					.flexDirection = sitka::FlexDirection::Column,
 					.gap = space5,
 					.padding = {theme.get(tokens::spacing::space8), theme.get(tokens::spacing::space10)}
 				},
 			});
 
-			ui::Ref<ui::Component> header = page.addChild<ui::Component>({.id = "party_header", .layout = column(space2)});
-			header.addChild<ui::Text>({
+			sitka::Ref<sitka::Component> header = page.addChild<sitka::Component>({.id = "party_header", .layout = column(space2)});
+			header.addChild<sitka::Text>({
 				.id = "kicker",
 				.style = world_sim::text(
 					theme,
@@ -263,18 +263,18 @@ namespace {
 					 .size = tokens::fontSize::fs2xs,
 					 .color = tokens::color::accent,
 					 .tracking = tokens::letterSpacing::lsWider,
-					 .transform = Foundation::TextTransform::Uppercase}
+					 .transform = cedar::TextTransform::Uppercase}
 				),
 				.text = "// NEW GAME    STEP 02 / 03",
 			});
-			header.addChild<ui::Text>({
+			header.addChild<sitka::Text>({
 				.id = "title",
 				.style = world_sim::text(
 					theme, {.family = family::display, .size = tokens::fontSize::fs3xl, .color = tokens::color::textBright}
 				),
 				.text = "Assemble the Crew",
 			});
-			header.addChild<ui::Text>({
+			header.addChild<sitka::Text>({
 				.id = "subtitle",
 				.style = world_sim::text(theme, {.size = tokens::fontSize::fsBase, .color = tokens::color::textDim}),
 				.text = survivorLine(partySize),
@@ -282,25 +282,25 @@ namespace {
 			});
 
 			// The two panes: the roster column at its width, the dossier taking the rest.
-			ui::Ref<ui::Component> main = page.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> main = page.addChild<sitka::Component>({
 				.id = "party_main",
-				.layout = {.display = ui::Display::Flex, .gap = space5, .flexGrow = 1.0F},
+				.layout = {.display = sitka::Display::Flex, .gap = space5, .flexGrow = 1.0F},
 			});
-			ui::Ref<ui::Component> rosterColumn = main.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> rosterColumn = main.addChild<sitka::Component>({
 				.id = "party_roster",
-				.size = {kRosterWidth, ui::kAuto},
+				.size = {kRosterWidth, sitka::kAuto},
 				.layout = column(space3),
 			});
-			ui::Ref<ui::Component> rosterList = rosterColumn.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> rosterList = rosterColumn.addChild<sitka::Component>({
 				.id = "roster_list",
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = space2, .flexGrow = 1.0F},
-				.overflow = ui::Overflow::Scroll,
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = space2, .flexGrow = 1.0F},
+				.overflow = sitka::Overflow::Scroll,
 			});
 			cards.clear();
 			for (size_t i = 0; i < roster.size(); ++i) {
 				const int			index = static_cast<int>(i);
-				ui::Ref<RosterCard> card = rosterList.addChild<RosterCard>({
-					.size = {ui::kAuto, kCardHeight},
+				sitka::Ref<RosterCard> card = rosterList.addChild<RosterCard>({
+					.size = {sitka::kAuto, kCardHeight},
 					.onPress = [this, index] { select(index); },
 				});
 				if (RosterCard* made = card.get()) {
@@ -309,66 +309,66 @@ namespace {
 				cards.push_back(card);
 			}
 
-			ui::Ref<ui::Component> actions = rosterColumn.addChild<ui::Component>({.id = "roster_actions", .layout = column(space2)});
-			actions.addChild<ui::Rectangle>({.size = {ui::kAuto, 1.0F}, .style = rule});
-			ui::Ref<ui::Component> actionsRow = actions.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> actions = rosterColumn.addChild<sitka::Component>({.id = "roster_actions", .layout = column(space2)});
+			actions.addChild<sitka::Rectangle>({.size = {sitka::kAuto, 1.0F}, .style = rule});
+			sitka::Ref<sitka::Component> actionsRow = actions.addChild<sitka::Component>({
 				.id = "roster_actions_row",
 				.layout = {
-					.display = ui::Display::Flex, .alignItems = ui::AlignItems::Center, .justifyContent = ui::JustifyContent::SpaceBetween
+					.display = sitka::Display::Flex, .alignItems = sitka::AlignItems::Center, .justifyContent = sitka::JustifyContent::SpaceBetween
 				},
 			});
-			actionsRow.addChild<ui::Button>({
+			actionsRow.addChild<sitka::Button>({
 				.id = "btn_party_randomize",
 				.size = {130.0F, 36.0F},
 				.label = "Randomize",
 				.icon = "dice",
 				.onPress = [this] { randomize(); },
 			});
-			actionsRow.addChild<ui::Text>({
+			actionsRow.addChild<sitka::Text>({
 				.id = "slots_label",
 				.style = label(theme, tokens::color::textFaint),
 				.text = std::format("{} / {} SLOTS", roster.size(), partySize),
 			});
 
-			ui::Ref<theme::Panel> dossierPanel = main.addChild<theme::Panel>({
+			sitka::Ref<theme::Panel> dossierPanel = main.addChild<theme::Panel>({
 				.id = "party_dossier",
 				.layout = {.flexGrow = 1.0F},
 				.variant = ::theme::PanelVariant::Raised,
 				.accent = ::theme::PanelAccent::Accent,
 			});
 			if (::theme::Panel* panel = dossierPanel.get()) {
-				dossier = panel->body().addChild<ui::Component>({
+				dossier = panel->body().addChild<sitka::Component>({
 					.id = "dossier_content",
 					.layout =
-						{.display = ui::Display::Flex,
-						 .flexDirection = ui::FlexDirection::Column,
+						{.display = sitka::Display::Flex,
+						 .flexDirection = sitka::FlexDirection::Column,
 						 .gap = theme.get(tokens::spacing::space4),
 						 .flexGrow = 1.0F},
-					.overflow = ui::Overflow::Scroll,
+					.overflow = sitka::Overflow::Scroll,
 				});
 			}
 
-			ui::Ref<ui::Component> footer = page.addChild<ui::Component>({.id = "party_footer", .layout = column(space3)});
-			footer.addChild<ui::Rectangle>({.id = "footer_rule", .size = {ui::kAuto, 1.0F}, .style = rule});
-			ui::Ref<ui::Component> footerRow = footer.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> footer = page.addChild<sitka::Component>({.id = "party_footer", .layout = column(space3)});
+			footer.addChild<sitka::Rectangle>({.id = "footer_rule", .size = {sitka::kAuto, 1.0F}, .style = rule});
+			sitka::Ref<sitka::Component> footerRow = footer.addChild<sitka::Component>({
 				.id = "party_footer_row",
 				.layout = {
-					.display = ui::Display::Flex, .alignItems = ui::AlignItems::Center, .justifyContent = ui::JustifyContent::SpaceBetween
+					.display = sitka::Display::Flex, .alignItems = sitka::AlignItems::Center, .justifyContent = sitka::JustifyContent::SpaceBetween
 				},
 			});
-			footerRow.addChild<ui::Button>({
+			footerRow.addChild<sitka::Button>({
 				.id = "btn_party_back",
 				.size = {120.0F, 40.0F},
 				.label = "Back",
 				.icon = "chevronLeft",
 				.onPress = [this] { goBack(); },
 			});
-			footerRow.addChild<ui::Button>({
+			footerRow.addChild<sitka::Button>({
 				.id = "btn_party_generate",
 				.size = {220.0F, 40.0F},
 				.label = "Generate Planet",
 				.icon = "arrowRight",
-				.variant = ui::ButtonVariant::Primary,
+				.variant = sitka::ButtonVariant::Primary,
 				.onPress = [this] { confirm(); },
 			});
 
@@ -377,77 +377,77 @@ namespace {
 
 		// The dossier for `slot`: the hero line, the stats, the backstory and the skills.
 		void showDossier(const RosterSlot& slot) {
-			ui::Component* content = dossier.get();
+			sitka::Component* content = dossier.get();
 			if (content == nullptr) {
 				return;
 			}
-			for (const ui::ComponentId child : std::vector(content->getChildren())) {
+			for (const sitka::ComponentId child : std::vector(content->getChildren())) {
 				content->removeChild(ui().find(child)->self());
 			}
 			content->scrollTo({0.0F, 0.0F});
-			const ui::Theme& theme = ui().getTheme();
+			const sitka::Theme& theme = ui().getTheme();
 
-			ui::Ref<ui::Component> hero = dossier.addChild<ui::Component>({
-				.layout = {.display = ui::Display::Flex, .gap = 16.0F, .alignItems = ui::AlignItems::Center},
+			sitka::Ref<sitka::Component> hero = dossier.addChild<sitka::Component>({
+				.layout = {.display = sitka::Display::Flex, .gap = 16.0F, .alignItems = sitka::AlignItems::Center},
 			});
 			hero.addChild<theme::Avatar>({.size = {72.0F, 72.0F}, .seed = slot.name, .mood = slot.mood});
-			ui::Ref<ui::Component> heroNames = hero.addChild<ui::Component>({
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = 8.0F},
+			sitka::Ref<sitka::Component> heroNames = hero.addChild<sitka::Component>({
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 8.0F},
 			});
-			heroNames.addChild<ui::Text>({
+			heroNames.addChild<sitka::Text>({
 				.style = world_sim::text(
 					theme, {.family = family::display, .size = tokens::fontSize::fs2xl, .color = tokens::color::textBright}
 				),
 				.text = slot.name,
 			});
-			heroNames.addChild<ui::Text>({.style = label(theme, tokens::color::accent, tokens::fontSize::fsXs), .text = slot.role});
-			dossier.addChild<ui::Rectangle>(
-				{.size = {ui::kAuto, 1.0F}, .style = {.backgroundColor = theme.get(tokens::color::lineHairline)}}
+			heroNames.addChild<sitka::Text>({.style = label(theme, tokens::color::accent, tokens::fontSize::fsXs), .text = slot.role});
+			dossier.addChild<sitka::Rectangle>(
+				{.size = {sitka::kAuto, 1.0F}, .style = {.backgroundColor = theme.get(tokens::color::lineHairline)}}
 			);
 
-			ui::Ref<ui::Component> stats = dossier.addChild<ui::Component>({.layout = {.display = ui::Display::Flex, .gap = 32.0F}});
-			stats.addChild<ui::Stat>({.label = "Origin", .value = slot.def->origin, .controlSize = ui::ControlSize::Sm});
-			stats.addChild<ui::Stat>(
-				{.label = "Age", .value = std::to_string(slot.age), .unit = " yrs", .controlSize = ui::ControlSize::Sm}
+			sitka::Ref<sitka::Component> stats = dossier.addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = 32.0F}});
+			stats.addChild<sitka::Stat>({.label = "Origin", .value = slot.def->origin, .controlSize = sitka::ControlSize::Sm});
+			stats.addChild<sitka::Stat>(
+				{.label = "Age", .value = std::to_string(slot.age), .unit = " yrs", .controlSize = sitka::ControlSize::Sm}
 			);
-			stats.addChild<ui::Stat>(
-				{.label = "Mood", .value = moodLabel(slot.mood), .tone = moodTone(slot.mood), .controlSize = ui::ControlSize::Sm}
+			stats.addChild<sitka::Stat>(
+				{.label = "Mood", .value = moodLabel(slot.mood), .tone = moodTone(slot.mood), .controlSize = sitka::ControlSize::Sm}
 			);
 
-			dossier.addChild<ui::Divider>({.label = "Background"});
-			dossier.addChild<ui::Text>({
+			dossier.addChild<sitka::Divider>({.label = "Background"});
+			dossier.addChild<sitka::Text>({
 				.id = "dossier_backstory",
-				.size = {ui::percent(100.0F), ui::kAuto},
+				.size = {sitka::percent(100.0F), sitka::kAuto},
 				.style = world_sim::text(theme, {.size = tokens::fontSize::fsBase, .color = tokens::color::text}),
 				.text = slot.def->backstory,
 				.wrap = true,
 			});
 
-			dossier.addChild<ui::Divider>({.label = "Skills"});
+			dossier.addChild<sitka::Divider>({.label = "Skills"});
 			for (const world_sim::CrewSkillDef& skill : slot.def->skills) {
-				ui::Ref<ui::Component> row = dossier.addChild<ui::Component>(
+				sitka::Ref<sitka::Component> row = dossier.addChild<sitka::Component>(
 					{.layout = {
-						 .display = ui::Display::Flex, .gap = theme.get(tokens::spacing::space2), .alignItems = ui::AlignItems::Center
+						 .display = sitka::Display::Flex, .gap = theme.get(tokens::spacing::space2), .alignItems = sitka::AlignItems::Center
 					 }}
 				);
-				row.addChild<ui::Text>(
-					{.size = {140.0F, ui::kAuto}, .style = label(theme, tokens::color::textDim, tokens::fontSize::fsXs), .text = skill.name}
+				row.addChild<sitka::Text>(
+					{.size = {140.0F, sitka::kAuto}, .style = label(theme, tokens::color::textDim, tokens::fontSize::fsXs), .text = skill.name}
 				);
-				row.addChild<ui::ProgressBar>({
-					.size = {0.0F, ui::kAuto},
+				row.addChild<sitka::ProgressBar>({
+					.size = {0.0F, sitka::kAuto},
 					.layout = {.flexGrow = 1.0F},
 					.value = skill.level / 20.0F,
-					.tone = ui::Tone::Accent,
-					.controlSize = ui::ControlSize::Sm,
+					.tone = sitka::Tone::Accent,
+					.controlSize = sitka::ControlSize::Sm,
 				});
-				ui::Style value = world_sim::text(
+				sitka::Style value = world_sim::text(
 					theme,
 					{.family = family::mono,
 					 .size = tokens::fontSize::fsXs,
 					 .color = tokens::color::accentBright,
-					 .align = Foundation::HorizontalAlign::Right}
+					 .align = cedar::HorizontalAlign::Right}
 				);
-				row.addChild<ui::Text>({.size = {32.0F, ui::kAuto}, .style = value, .text = std::format("{:.0f}", skill.level)});
+				row.addChild<sitka::Text>({.size = {32.0F, sitka::kAuto}, .style = value, .text = std::format("{:.0f}", skill.level)});
 			}
 
 		}
@@ -563,8 +563,8 @@ namespace {
 
 		app::App*						 owner = nullptr;
 		std::vector<RosterSlot>			 roster;
-		std::vector<ui::Ref<RosterCard>> cards;
-		ui::Ref<ui::Component>			 dossier;
+		std::vector<sitka::Ref<RosterCard>> cards;
+		sitka::Ref<sitka::Component>			 dossier;
 		std::mt19937					 rng{std::random_device{}()};
 		size_t							 partySize = 3;
 		int								 selectedIndex = 0;
