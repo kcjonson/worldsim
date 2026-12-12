@@ -520,6 +520,12 @@ namespace ecs {
 					navPath->valid = false;
 				}
 				const ChainTarget& target = doTarget(task, *doStep);
+				// Two steps naming one claim on one target hold it as one, which the first lets go of as it ends: the step that
+				// starts holds what it names again, so a bed slept in and then lain in stays his.
+				if (doStep->claims != 0 && target.resolved() && !takeStepClaims(actor, *doStep, target)) {
+					endChain(actor, "a claim its steps name cannot be taken");
+					return ChainRun::Failed;
+				}
 				progress.targetAtStepStart = standingAt(target);
 				progress.heldItem = 0;
 				progress.heldAtStart = 0;
@@ -1277,6 +1283,10 @@ namespace ecs {
 	void ActionSystem::giveThoughts(EntityID entity, const ChainTarget& target, assets::EntryHandle<assets::ChainEntry> chain) {
 		const auto* position = world->getComponent<Position>(entity);
 		if (chainWiring.library == nullptr || chainWiring.chains == nullptr || position == nullptr || !chain.valid()) {
+			LOG_ERROR(
+				Engine, "[Chain] Entity %llu: a chain's thoughts are not given: the chain runner is not wired, or he has no position",
+				static_cast<unsigned long long>(entity)
+			);
 			return;
 		}
 		const assets::ChainEntry& entry = chainWiring.library->chains[chain.index];

@@ -29,8 +29,8 @@ struct ColonistData {
 
 	// Current activity, for the roster tile's task meter. `activity` is a concise verb
 	// ("Harvesting"), empty when idle. `activityProgress` is 0..1 once the action is
-	// running, or <0 while the colonist is still traveling to it (tile shows an empty
-	// track in that case).
+	// running, or <0 while the colonist is still traveling to it or in a mood episode
+	// (tile shows an empty track in that case).
 	std::string activity;
 	float activityProgress = -1.0F;
 
@@ -38,14 +38,14 @@ struct ColonistData {
 	// controlled-state styling so the player can spot the driven colonist in the list).
 	bool playerControlled = false;
 
-	// True while the colonist holds a mood episode, from its pick until it ends: the roster tile's "Low mood" badge.
+	// True while the colonist holds a mood episode, from its pick to its end: the roster tile's "Low mood" badge.
 	bool inEpisode = false;
 };
 
 /// A colonist's current activity: a concise label and the running action's progress.
 struct ColonistActivity {
 	std::string label;	  // "" when idle
-	float		progress;  // 0..1 while the action runs; <0 before it starts / idle
+	float		progress;  // 0..1 while the action runs; <0 before it starts, idle, or in a mood episode
 };
 
 /// Current activity + action progress for one colonist. Shared by the roster tile and

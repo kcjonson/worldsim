@@ -26,8 +26,10 @@
     <do action="linger"/>
   </chain>
 
+  <!-- A dry place to stand: a stream he could wade is no place to linger. -->
   <query id="somewhere_away" pick="weighted">
     <from place="around" minRadius="15" radius="30" count="8"/>
+    <exclude fact="on_shore"/>
   </query>
 
   <action id="linger" label="Linger" seconds="180" hands="any" interruptable="true"/>

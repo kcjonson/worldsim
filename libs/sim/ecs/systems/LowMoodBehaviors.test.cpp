@@ -26,6 +26,8 @@
 #include "../components/Memory.h"
 #include "../components/Mood.h"
 #include "../components/Movement.h"
+#include "../components/PlayerControlled.h"
+#include "../components/Attributes.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/Task.h"
 #include "../components/Thoughts.h"
@@ -48,6 +50,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace ecs::test {
@@ -101,17 +104,18 @@ namespace ecs::test {
 			GoalTaskRegistry::Get().clear();
 			ASSERT_TRUE(loadShippedPriorityConfig());
 			// The shipped tuning with every look rolling, so a test reads the pick, not the curve.
-			std::ifstream shipped(testing::repoHuman() / "mood.xml");
-			std::string	  text((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
-			const std::size_t chance = text.find("maxChance=\"0.3\"");
-			ASSERT_NE(chance, std::string::npos);
-			text.replace(chance, 15, "maxChance=\"1\"");
-			std::ofstream(moodFolder.path() / "mood.xml") << text;
-			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(moodFolder.path(), "mood.xml")) << ::testing::PrintToString(assets::MoodConfig::Get().problems());
+			useTuning({{"maxChance=\"0.3\"", "maxChance=\"1\""}});
 			ASSERT_TRUE(assets::MemoryConfig::Get().loadFromFile(testing::repoHuman(), "memory.xml"));
 			assets::AssetRegistry::Get().clearDefinitions();
 			assets::AssetRegistry::Get().registerSyntheticDefinition("Test_LowMoodBehaviors_IdZeroReservation", 0);
 			assets::AssetRegistry::Get().registerSyntheticDefinition(std::string(kHumanDefinition), 0);
+			assets::AssetDefinition berry;
+			berry.defName = "Berry";
+			berry.label = "Berry";
+			berry.itemProperties = assets::ItemProperties{};
+			berry.itemProperties->stackSize = 20;
+			berry.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(berry));
 			world = std::make_unique<World>();
 			time = &world->registerSystem<TimeSystem>();
 			world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), kSeed);
@@ -125,9 +129,26 @@ namespace ecs::test {
 			GoalTaskRegistry::Get().clear();
 		}
 
+		/// The shipped mood tuning with each (from, to) of `replaced` replaced.
+		void useTuning(const std::vector<std::pair<std::string, std::string>>& replaced) {
+			std::ifstream shipped(testing::repoHuman() / "mood.xml");
+			std::string	  text((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+			for (const auto& [from, to] : replaced) {
+				const std::size_t at = text.find(from);
+				ASSERT_NE(at, std::string::npos) << from;
+				text.replace(at, from.size(), to);
+			}
+			std::ofstream(moodFolder.path() / "mood.xml") << text;
+			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(moodFolder.path(), "mood.xml")) << ::testing::PrintToString(assets::MoodConfig::Get().problems());
+		}
+
 		/// The shipped behaviors and actions with the tests' order, and the creature Moody, who includes eating, sleeping, wandering,
-		/// and the shipped low-mood behavior `behavior`; wired into the world with the shipped mood thoughts.
-		void load(const std::string& behavior) {
+		/// and the shipped low-mood behaviors `behaviors`; wired into the world with the shipped mood thoughts.
+		void load(const std::vector<std::string>& behaviors) {
+			std::string included;
+			for (const std::string& behavior : behaviors) {
+				included += R"(<behavior id=")" + behavior + R"("/>)";
+			}
 			entries = std::make_unique<testing::SyntheticEntries>(
 				"low-mood-behaviors",
 				testing::SyntheticEntryOptions{
@@ -139,8 +160,8 @@ namespace ecs::test {
 			entries->write(
 				"creatures/Moody/Moody.xml",
 				R"(<AssetDefinitions><AssetDef><defName>Moody</defName><assetType>simple</assetType><creature mood="true">)"
-				R"(<behavior id="human/eating"/><behavior id="human/sleeping"/><behavior id="common/wandering"/><behavior id=")" +
-					behavior + R"("/><moodCost need="hunger" cost="25"/><moodCost need="energy" cost="20"/></creature></AssetDef></AssetDefinitions>)"
+				R"(<behavior id="human/eating"/><behavior id="human/sleeping"/><behavior id="common/wandering"/>)" + included +
+					R"(<moodCost need="hunger" cost="25"/><moodCost need="energy" cost="20"/></creature></AssetDef></AssetDefinitions>)"
 			);
 			loaded = entries->load();
 			ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
@@ -247,7 +268,7 @@ namespace ecs::test {
 			return world->getSystem<AIDecisionSystem>().lowMoodLabelOf(entity, *world->getComponent<Task>(entity));
 		}
 
-		/// His cooldown ends `hours` game hours from now.
+		/// His cooldown ends `hours` game hours after the clock's present reading.
 		void expectCooldown(EntityID entity, double hours) const {
 			EXPECT_NEAR(
 				world->getComponent<MoodTendencies>(entity)->cooldownEndsAt, time->simulationSeconds() + (hours * kSimulationSecondsPerGameHour), 2.0
@@ -273,10 +294,18 @@ namespace ecs::test {
 	// Hold it together is given at the roll and over there: "Kept it together" and one more "Bottled up", his task as it
 	// was, at work or asleep, no relief, and its hour's cooldown. Nothing in the world changes, so nothing shows it.
 	TEST_F(LowMoodBehaviorsTest, HoldItTogetherLeavesAWorkerAtWorkAndASleeperAsleep) {
-		load("human/hold_it_together");
+		load({"human/hold_it_together"});
 		EXPECT_EQ(entryOf("human/hold_it_together").toast, assets::ToastLevel::None);
 		const EntityID worker = colonist(kLowMood);
+		const EntityID driven = colonist(kLowMood, {-10.0F, 0.0F});
 		world->update(0.016F);
+		// One the player is directly controlling rolls as any other, and a thought takes him from nobody.
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		ASSERT_EQ(decisions.enterControl(driven), AIDecisionSystem::OrderRefusal::None);
+		lookNow(driven);
+		world->update(0.016F);
+		EXPECT_EQ(thoughtsOf(driven, "held_it_together"), 1U);
+		EXPECT_NE(world->getComponent<PlayerControlled>(driven), nullptr) << "he stays the player's";
 		atWork(worker);
 		const uint64_t workedUnder = world->getComponent<Task>(worker)->instanceId;
 		const float	   workDone = world->getComponent<Action>(worker)->elapsed;
@@ -312,21 +341,28 @@ namespace ecs::test {
 	// line is false at any pick, so it does not end at its first asking; it ends once his mood is up, or at 6 h, with no
 	// relief and his 12-hour cooldown begun.
 	TEST_F(LowMoodBehaviorsTest, DawdleStopsAWorkerUntilHisMoodIsUpOrSixHoursPass) {
-		load("human/dawdle");
+		// A narrower curve, so his look rolls at 5 though his line is 35; the line itself is the shipped one.
+		useTuning({{"maxChance=\"0.3\"", "maxChance=\"1\""}, {"span=\"40\"", "span=\"20\""}});
+		load({"human/dawdle"});
 		EXPECT_EQ(entryOf("human/dawdle").toast, assets::ToastLevel::None);
 		const EntityID worker = colonist(kLowMood);
 		const EntityID idle = colonist(kLowMood, {20.0F, 0.0F});
 		const EntityID slower = colonist(kLowMood, {40.0F, 0.0F});
+		// Sanity 20 slides his roll line from 45 down to 35.
+		const EntityID steady = colonist(kLowMood, {60.0F, 0.0F});
+		world->addComponent<Attributes>(steady, testing::attributesAt(10.0F, {{&Attributes::sanity, 20.0F}}));
 		world->update(0.016F);
 		atWork(worker);
 		atWork(slower);
+		atWork(steady);
 		lookNow(worker);
 		lookNow(idle);
 		lookNow(slower);
+		lookNow(steady);
 		world->update(0.016F);
 		EXPECT_FALSE(inEpisode(idle)) << "no work, no dawdling";
 		EXPECT_EQ(thoughtsOf(idle, "dawdled"), 0U);
-		for (const EntityID dawdler : {worker, slower}) {
+		for (const EntityID dawdler : {worker, slower, steady}) {
 			ASSERT_TRUE(inEpisode(dawdler));
 			EXPECT_TRUE(running(dawdler, "human/dawdle"));
 			EXPECT_TRUE(performing(dawdler, "human/dawdle")) << "where he stands";
@@ -336,14 +372,21 @@ namespace ecs::test {
 
 		minutes(2.0F);
 		ASSERT_TRUE(inEpisode(worker)) << "its end was not true at the pick";
-		world->getComponent<Mood>(worker)->value = 50.0F;
-		minutes(1.0F);
-		EXPECT_FALSE(inEpisode(worker)) << "his mood is back up";
+		world->getComponent<Mood>(worker)->value = 44.0F;
+		world->getComponent<Mood>(steady)->value = 34.0F;
+		minutes(2.0F);
+		EXPECT_TRUE(inEpisode(worker)) << "44 is under his line of 45";
+		EXPECT_TRUE(inEpisode(steady)) << "34 is under his line of 35";
+		world->getComponent<Mood>(worker)->value = 45.0F;
+		world->getComponent<Mood>(steady)->value = 35.0F;
+		minutes(2.0F);
+		EXPECT_FALSE(inEpisode(worker)) << "his mood is back at his roll line, 45";
+		EXPECT_FALSE(inEpisode(steady)) << "and his at 35";
 		expectCooldown(worker, 12.0);
 		EXPECT_TRUE(inEpisode(slower));
-		minutes(355.0F);
+		minutes(350.0F);
 		EXPECT_TRUE(inEpisode(slower)) << "inside its 6 hours";
-		minutes(3.0F);
+		minutes(5.0F);
 		EXPECT_FALSE(inEpisode(slower)) << "6 hours from the act";
 		expectCooldown(slower, 12.0);
 		world.reset();
@@ -353,7 +396,7 @@ namespace ecs::test {
 	// "Walked it off" (small: +3 for 6 h) and its 12-hour cooldown. A colonist the roll catches with an urgent need does
 	// not wander off, since its end would be true at once.
 	TEST_F(LowMoodBehaviorsTest, WanderOffWalksOffAndLingersUntilThreeHoursOrAnUrgentNeed) {
-		load("human/wander_off");
+		load({"human/wander_off"});
 		EXPECT_EQ(entryOf("human/wander_off").toast, assets::ToastLevel::None);
 		const EntityID low = colonist(kLowMood);
 		const EntityID hungry = colonist(kLowMood, {0.0F, 80.0F});
@@ -404,9 +447,10 @@ namespace ecs::test {
 	}
 
 	// Oversleep: with no bed he lies where he is, "Sleeping in", and sleeps the night's sleep through though he is rested,
-	// so its act begins; then he lies in 4 h more, and it is over with "Slept it off" and its day's cooldown.
+	// so its act begins; then he lies in 4 h more, and it is over with "Slept it off" (small: +3 for 6 h) and its day's
+	// cooldown.
 	TEST_F(LowMoodBehaviorsTest, OversleepSleepsThroughThenLiesIn) {
-		load("human/oversleep");
+		load({"human/oversleep"});
 		EXPECT_EQ(entryOf("human/oversleep").toast, assets::ToastLevel::None);
 		const EntityID low = colonist(kLowMood);
 		world->update(0.016F);
@@ -425,30 +469,148 @@ namespace ecs::test {
 			layIn = performing(low, "human/lie_in");
 		}
 		ASSERT_TRUE(layIn) << "the night's sleep, then the lie-in";
-		EXPECT_TRUE(inEpisode(low));
-		for (int second = 0; second < 260 && inEpisode(low); ++second) {
+		for (int second = 0; second < 230; ++second) {
+			world->update(1.0F);
+		}
+		EXPECT_TRUE(inEpisode(low)) << "inside its 4 hours of lying in";
+		for (int second = 0; second < 30 && inEpisode(low); ++second) {
 			world->update(1.0F);
 		}
 		EXPECT_FALSE(inEpisode(low));
-		EXPECT_NE(heldThought(low, "slept_it_off"), nullptr);
+		const Thought* relief = heldThought(low, "slept_it_off");
+		ASSERT_NE(relief, nullptr);
+		ASSERT_TRUE(relief->moodEffect.has_value());
+		EXPECT_FLOAT_EQ(relief->moodEffect->amount, 3.0F);
+		EXPECT_FLOAT_EQ(relief->moodEffect->durationGameHours, 6.0F);
 		expectCooldown(low, 24.0);
+		world.reset();
+	}
+
+	// A critical need takes him out of bed: the episode is over with no relief, and its cooldown begins.
+	TEST_F(LowMoodBehaviorsTest, ACriticalNeedEndsOversleepWithNoRelief) {
+		load({"human/oversleep"});
+		const EntityID low = colonist(kLowMood);
+		needAt(low, NeedType::Energy, 50.0F);
+		world->getComponent<Inventory>(low)->addItem("Berry", 3);
+		world->update(0.016F);
+		lookNow(low);
+		world->update(0.016F);
+		world->update(0.016F);
+		ASSERT_TRUE(performing(low, "human/sleep"));
+		needAt(low, NeedType::Hunger, 5.0F);
+		for (int tick = 0; tick < 10 && inEpisode(low); ++tick) {
+			world->update(0.6F);
+		}
+		EXPECT_FALSE(inEpisode(low)) << "starving, he gets up to eat";
+		EXPECT_TRUE(running(low, "human/eat_from_pack"));
+		EXPECT_EQ(heldThought(low, "slept_it_off"), nullptr) << "interrupted, no relief";
+		expectCooldown(low, 24.0);
+		world.reset();
+	}
+
+	// His sleep spot is a bed he knows within 50 m, else where he stands; the bed is his through the lie-in, so nobody
+	// takes it from under him.
+	TEST_F(LowMoodBehaviorsTest, OversleepTakesABedWithinFiftyMetresAndKeepsItThroughTheLieIn) {
+		const uint16_t sleepable = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Sleepable));
+		assets::AssetRegistry::Get().registerSyntheticDefinition("Test_LowMoodBed", sleepable);
+		const uint32_t bed = assets::AssetRegistry::Get().getDefNameId("Test_LowMoodBed");
+		load({"human/oversleep"});
+		const EntityID near = colonist(kLowMood);
+		const EntityID far = colonist(kLowMood, {0.0F, 200.0F});
+		const glm::vec2 nearBed{40.0F, 0.0F};
+		world->getComponent<Memory>(near)->rememberWorldEntity(nearBed, bed, sleepable);
+		world->getComponent<Memory>(far)->rememberWorldEntity({60.0F, 200.0F}, bed, sleepable);
+		world->update(0.016F);
+		lookNow(near);
+		lookNow(far);
+		world->update(0.016F);
+		ASSERT_TRUE(inEpisode(near));
+		ASSERT_TRUE(inEpisode(far));
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(near)->target.kind, ChainTarget::Kind::Thing) << "the bed at 40 m";
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(far)->target.kind, ChainTarget::Kind::Place) << "not the bed at 60 m";
+
+		Task& task = *world->getComponent<Task>(near);
+		world->getComponent<Position>(near)->value = task.targetPosition;
+		task.state = TaskState::Arrived;
+		const auto bedHolder = [&] {
+			const auto holder = world->getSystem<AIDecisionSystem>().claimIndex().useHolder(
+				{.kind = TargetKind::WorldKey, .key = hashWorldEntity(nearBed, bed)}, {}
+			);
+			return holder.has_value() ? holder->colonist : kInvalidEntity;
+		};
+		world->update(0.6F);
+		world->update(0.6F);
+		ASSERT_TRUE(performing(near, "human/sleep"));
+		EXPECT_EQ(bedHolder(), near) << "the bed is his while he sleeps";
+		bool layIn = false;
+		for (int second = 0; second < 500 && !layIn; ++second) {
+			world->update(1.0F);
+			layIn = performing(near, "human/lie_in");
+		}
+		ASSERT_TRUE(layIn) << "the sleep, then the lie-in on the bed";
+		world->update(0.6F);
+		EXPECT_EQ(bedHolder(), near) << "the bed is his while he lies in";
+		world.reset();
+	}
+
+	// Each shipped behavior's base and ramp, read from what the real roll weighed: at mood 25 every ramp of 40 / 30 is
+	// full and the weight is the base (go anywhere doubled with no latrine known); at 35 such a ramp is half. Hold it
+	// together's ramp is any: 30 at both. Noon, nobody near, every attribute at its middle, so no other row applies.
+	TEST_F(LowMoodBehaviorsTest, TheRollWeighsEachBehaviorByItsBaseAndRamp) {
+		useTuning({{"maxChance=\"0.3\"", "maxChance=\"1\""}, {"below=\"45\" span=\"40\"", "below=\"100\" span=\"1\""}});
+		load({"human/hold_it_together", "human/dawdle", "human/wander_off", "human/oversleep", "human/go_anywhere"});
+		time->setTimeOfDay(12.0F);
+		const EntityID full = colonist(25.0F);
+		const EntityID half = colonist(35.0F, {30.0F, 0.0F});
+		for (const EntityID entity : {full, half}) {
+			world->addComponent<Attributes>(entity, testing::attributesAt(10.0F));
+			needAt(entity, NeedType::Bladder, 70.0F);
+		}
+		world->update(0.016F);
+		atWork(full);
+		atWork(half);
+		const auto weighed = [&](EntityID entity) {
+			lookNow(entity);
+			world->update(0.016F);
+			std::unordered_map<std::string, double> weights;
+			for (const AIDecisionSystem::LowMoodCandidate& candidate : world->getSystem<AIDecisionSystem>().lastRollWeights()) {
+				weights[loaded.library.behaviors[candidate.behavior.index].id] = candidate.weight;
+			}
+			return weights;
+		};
+		const std::unordered_map<std::string, double> atFull = weighed(full);
+		EXPECT_DOUBLE_EQ(atFull.at("human/hold_it_together"), 30.0);
+		EXPECT_DOUBLE_EQ(atFull.at("human/dawdle"), 10.0);
+		EXPECT_DOUBLE_EQ(atFull.at("human/wander_off"), 8.0);
+		EXPECT_DOUBLE_EQ(atFull.at("human/oversleep"), 8.0);
+		EXPECT_DOUBLE_EQ(atFull.at("human/go_anywhere"), 8.0) << "4, doubled with no latrine known";
+		const std::unordered_map<std::string, double> atHalf = weighed(half);
+		EXPECT_DOUBLE_EQ(atHalf.at("human/hold_it_together"), 30.0);
+		EXPECT_DOUBLE_EQ(atHalf.at("human/dawdle"), 5.0);
+		EXPECT_DOUBLE_EQ(atHalf.at("human/wander_off"), 4.0);
+		EXPECT_DOUBLE_EQ(atHalf.at("human/oversleep"), 4.0);
+		EXPECT_DOUBLE_EQ(atHalf.at("human/go_anywhere"), 4.0);
 		world.reset();
 	}
 
 	// Skip hygiene / go anywhere: with something to relieve, he relieves himself where he stands, "Going wherever", and it
 	// is over when done, with no relief and its 6-hour cooldown. A colonist with nothing to relieve never does it.
 	TEST_F(LowMoodBehaviorsTest, GoAnywhereRelievesWhereHeStandsOnlyWithSomethingToRelieve) {
-		load("human/go_anywhere");
+		load({"human/go_anywhere"});
 		EXPECT_EQ(entryOf("human/go_anywhere").toast, assets::ToastLevel::None);
 		const EntityID low = colonist(kLowMood);
 		const EntityID empty = colonist(kLowMood, {20.0F, 0.0F});
+		const EntityID bowels = colonist(kLowMood, {40.0F, 0.0F});
 		needAt(low, NeedType::Bladder, 60.0F);
+		needAt(bowels, NeedType::Digestion, 60.0F);
 		world->update(0.016F);
 		lookNow(low);
 		lookNow(empty);
+		lookNow(bowels);
 		world->update(0.016F);
 		EXPECT_FALSE(inEpisode(empty)) << "nothing to relieve";
 		EXPECT_EQ(thoughtsOf(empty, "went_wherever"), 0U);
+		EXPECT_TRUE(inEpisode(bowels)) << "his digestion is something to relieve";
 		ASSERT_TRUE(inEpisode(low));
 		EXPECT_TRUE(running(low, "human/go_here"));
 		EXPECT_TRUE(performing(low, "human/relieve_both"));
@@ -459,6 +621,13 @@ namespace ecs::test {
 		}
 		EXPECT_FALSE(inEpisode(low));
 		EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(low)->get(NeedType::Bladder).value, 100.0F);
+		const glm::vec2 here = world->getComponent<Position>(low)->value;
+		std::size_t		piles = 0;
+		for (auto [entity, appearance, position] : world->view<Appearance, Position>()) {
+			(void)entity;
+			piles += appearance.defName == "Misc_BioPile" && glm::distance(position.value, here) < 1.0F ? 1U : 0U;
+		}
+		EXPECT_EQ(piles, 1U) << "a bio pile where he stood";
 		expectCooldown(low, 6.0);
 		world.reset();
 	}

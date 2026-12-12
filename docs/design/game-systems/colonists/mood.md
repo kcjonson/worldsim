@@ -49,9 +49,9 @@ Bands name a range for the player. They gate nothing; the curves below do the wo
 
 ### The episode cycle
 
-1. **Roll.** Each game hour a colonist below his roll line (mood 45 before personality moves it) may roll, with a chance that rises steeply as mood falls. A colonist the player is directly controlling rolls too, and an episode takes him from the player: direct control ends and he does the behavior.
+1. **Roll.** Each game hour a colonist below his roll line (mood 45 before personality moves it) may roll, with a chance that rises steeply as mood falls. A colonist the player is directly controlling rolls too, and an episode that makes him act takes him from the player: direct control ends and he does the behavior.
 2. **Pick.** Every behavior the situation allows takes part, weighted. One is picked. Often it is Hold it together and nothing visible happens.
-3. **Act.** The behavior becomes what the colonist is doing, on the `low_mood` rung of the ladder. It outranks work, ordinary and urgent needs, and the player's orders: a colonist in an episode cannot be drafted, directed, or taken under direct control until it ends, and an order or an attempt to take control is refused with a toast under his name, "Needs a moment before taking orders". A critical need interrupts it. A behavior that only gives a thought (Hold it together) is given and over at once: he goes on with what he was doing, and one the player is directly controlling stays his. It may take the thing it is for from another colonist who is only on his way to it, and that colonist does something else; nothing else in the game takes a thing someone is heading for ([Task claims](../../../technical/task-claims.md#bumping)).
+3. **Act.** The behavior becomes what the colonist is doing, on the `low_mood` rung of the ladder. It outranks work, ordinary and urgent needs, and the player's orders: a colonist in an episode cannot be drafted, directed, or taken under direct control while it lasts, and an order or an attempt to take control is refused with a toast under his name, "Needs a moment before taking orders". A critical need interrupts it. A behavior that only gives a thought (Hold it together) is given and over at once: he goes on with what he was doing, and one the player is directly controlling stays his. It may take the thing it is for from another colonist who is only on his way to it, and that colonist does something else; nothing else in the game takes a thing someone is heading for ([Task claims](../../../technical/task-claims.md#bumping)).
 4. **End.** The behavior stops when its duration is up or on the first of its own end conditions, whichever comes first.
 5. **Relief.** If the behavior ran its course and gives relief, the colonist gets a positive thought.
 6. **Develop.** The behavior's affinity rises for that colonist, and the behavior's own cooldown begins before the next roll.
@@ -244,8 +244,8 @@ Average mood, the number of colonists in each band, and the most common mood cau
 |---|---|---|---|---|---|---|---|---|
 | Hold it together | any | 30 | none | high Sanity x2, observed x1.5, liked colonist near x1.5; x0.8 per consecutive hold | at once | | 1 h | none, adds "bottled up" |
 | Dawdle | 40 / 30 | 10 | has a work task | overworked x2, no recreation x2 | 6 h | mood back up to his roll line | 12 h | none |
-| Wander off alone | 40 / 30 | 8 | none | crowded x2, recent argument x2, low Social Need x2 | 3 h | an urgent need | 12 h | small |
-| Oversleep | 40 / 30 | 8 | a sleep spot | low energy x2, night x1.5 | 4 h past rested | | 1 day | small |
+| Wander off alone | 40 / 30 | 8 | no urgent need | crowded x2, recent argument x2, low Social Need x2 | 3 h | an urgent need | 12 h | small |
+| Oversleep | 40 / 30 | 8 | a sleep spot: a bed within 50 m, else where he stands | low energy x2, night x1.5 | 4 h past rested | | 1 day | small |
 | Walk into the unknown | 12 / 3 | 5 | unexplored ground in sight range | alone x2, low Social Need x2 | 1 day | a critical need, or lost | 3 days | none |
 | Leave the colony | 12 / 3 | 2 | mood under 12 for 2+ days | no liked colonists x3, no bed x2 | never ends | | n/a | n/a |
 
@@ -285,7 +285,7 @@ Hoard's stash is the colonist's own pack: he takes food from colony storage and 
 
 | Behavior | Ramp | Base | Requires | More likely when | Duration | Ends | Cooldown | Relief |
 |---|---|---|---|---|---|---|---|---|
-| Skip hygiene / go anywhere | 40 / 30 | 4 | none | no latrine x2 | 5 min | done | 6 h | none |
+| Skip hygiene / go anywhere | 40 / 30 | 4 | something to relieve | no latrine x2 | 5 min | done | 6 h | none |
 | Relieve self on a station or doorway | 40 / 30 | 3 | station or door within 5 m | just had a craft interrupted x2, unobserved x2 | 5 min | done | 1 day | small |
 | Hide someone's tool | 40 / 30 | 3 | another colonist's tool within 5 m | dislikes owner x3, unobserved x2 | 10 min | done | 1 day | small |
 | Soil someone's bed | 25 / 15 | 4 | someone else's bed within 15 m, owner not present | dislikes owner x4, unobserved x2 | 15 min | done | 3 days | medium; strong hit to the owner on discovery |
@@ -479,6 +479,11 @@ Kevin, 2026-12-12, on the stage 3 design:
 5. Poses and other animations for the behaviors are work of their own; a colonist in an episode is told apart by his task line, the badge on his card, and the marker over his head.
 6. A walk to the target that finds no way ends the episode with no relief.
 7. The mood cause shows on its own line under the mood meter ("Mood cause: Hunger") rather than beside the band, so a long cause ("Had an accident in public") fits at every interface size. A layout choice Kevin may revisit.
+8. An episode that only gives a thought (Hold it together) does not take a colonist from the player's direct control; one that makes him act does, as Kevin's 2026-12-11 answer says.
+9. Wander off alone requires that no need of his is urgent, so its own end, an urgent need, is not already true when it starts.
+10. Skip hygiene / go anywhere requires something to relieve (bladder or digestion under 80), so he does not leave a pile from nothing; and it is twice as likely when his bladder or digestion is his mood cause, the cause multiplier.
+11. Oversleep's sleep spot is a bed he knows within 50 m, else where he stands: a bed farther off is farther than he walks in a mood.
+12. Dawdle's "no recreation" is recreation under 30, the need's own seek level; Wander off alone's "recent argument" is an argument within the last 24 game hours.
 
 ## Addendum: superseded content
 

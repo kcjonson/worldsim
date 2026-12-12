@@ -23,7 +23,7 @@ namespace world_sim {
 		glm::vec2 headTop{0.0F, 0.0F};
 	};
 
-	/// A marker for every colony member holding a mood episode, from its pick until it ends.
+	/// A marker for every colony member holding a mood episode, from its pick to its end.
 	[[nodiscard]] std::vector<EpisodeMarker> episodeMarkers(ecs::World& world);
 
 	class EpisodeMarkers {

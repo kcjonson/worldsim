@@ -2343,6 +2343,18 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            affinity drift stays 0.01 a game hour, change 5's to set. Tests: `LowMoodBehaviorsTest`, one flow per
            behavior on its shipped entry with the trap requirements; `EpisodeMarkersTest`; the Log block in
            `ThoughtLogModelTest`. Scenario 32 gains the steps that start each of the five.
+           On its review (2026-12-12): Dawdle's end reads the term `roll_line`, his line as the roll slides it
+           (`episodeShift`), not a fixed 45; Wander off's place excludes `on_shore`, so a stream he could wade is never
+           where he lingers; the bed is his through the lie-in (a `<do>` holds the claims it names as it starts, since two
+           steps naming one claim share it and the first lets it go); the relief thoughts carry no mood of their own, the
+           relief table being their one source; an episode shows no progress on the card or the panel; the additions to
+           Mood's cells are recorded in its addendum as the orchestrator's rulings. Accepted as they stand: an urgent need
+           that comes on Wander off's walk ends it, with its relief, once the act begins, which is the design's end.
+           Oversleep's "4 h past rested" stays a full night's sleep then the lie-in, so a rested colonist sleeps 8 h too:
+           no chain form skips a step whose need is met (an open-ended `<restore upTo>` already at its bound does not take,
+           and the chain fails), and the choice of form is open. The tendency names "Drags their feet", "Wanders off",
+           "Sleeps in", and "Goes wherever" are the builder's (only "Bottles things up" is the design's), to be shown to the
+           owner with change 5, which shows tendencies.
         3. The one-sided social ones: Vent, Snipe, Argue, Spread gloom, with the episode toasts and `{target}` labels.
            The player newly sees colonists take a mood out on each other, the targets' thoughts, and warning toasts.
         4. The stores and the stations: Binge eat, Eat the last of something, Hoard, Scatter stockpile, and Relieve on

@@ -137,10 +137,7 @@ namespace world_sim {
 		meter.setValue(acting ? data.activityProgress : 0.0F);
 		meter.setTone(idle ? sitka::Tone::Default : sitka::Tone::Accent);
 		meter.setLabel(idle ? "Idle" : data.activity);
-		// An episode's label is long ("Wandering off alone") and its percent says little of a mood that lasts hours, so the
-		// meter gives the label the whole track while the badge shows.
-		const bool percent = acting && !data.inEpisode;
-		meter.setValueText(percent ? std::to_string(static_cast<int>(data.activityProgress * 100.0F)) + "%" : std::string());
+		meter.setValueText(acting ? std::to_string(static_cast<int>(data.activityProgress * 100.0F)) + "%" : std::string());
 	}
 
 } // namespace world_sim

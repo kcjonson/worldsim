@@ -33,13 +33,13 @@
     <line>Latrines are a social construct.</line>
   </thought>
 
-  <!-- Reliefs: the relief table gives the size and hours; the feeling's mood is written to match. -->
+  <!-- Reliefs: the words only; the relief table in the creature's mood.xml gives each its size and hours. -->
   <thought id="walked_it_off" label="Walked it off" importance="normal">
-    <feeling is="relieved" mood="+3" hours="6"/>
+    <feeling is="relieved"/>
     <line>Okay. Better. Mostly.</line>
   </thought>
   <thought id="slept_it_off" label="Slept it off" importance="normal">
-    <feeling is="relieved" mood="+3" hours="6"/>
+    <feeling is="relieved"/>
     <line>I feel almost human.</line>
   </thought>
 </thoughts>

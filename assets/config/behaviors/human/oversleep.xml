@@ -13,15 +13,16 @@
     <!-- Exhausted is the mood cause x2. -->
     <weight when="mood_cause is energy" multiply="2"/>
     <effect chain="oversleep"/>
-    <!-- Duration: 4 h past rested, which is its chain: a full sleep, then the lie-in. -->
+    <!-- Duration: 4 h past rested, which is its chain: the night's sleep, then the lie-in. -->
     <ends after="task"/>
     <relief amount="small" thought="slept_it_off"/>
   </lowMood>
 
+  <!-- The bed is his through both steps, so nobody takes it while he lies in. -->
   <chain id="oversleep">
     <go to="target"/>
     <do action="human/sleep" claims="use"><ends on="target_gone"/></do>
-    <do action="lie_in"/>
+    <do action="lie_in" claims="use"><ends on="target_gone"/></do>
   </chain>
 
   <!-- The place he would sleep, drawn: a bed before the ground, a better bed before a nearer one. A drawn target is

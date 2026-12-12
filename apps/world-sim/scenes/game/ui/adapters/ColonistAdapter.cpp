@@ -65,8 +65,10 @@ namespace world_sim::adapters {
 		// Progress comes from the running action, if it has started. Before that (still
 		// walking over) the colonist has a task but no live action, so progress stays <0
 		// and the tile shows the labelled-but-empty track.
+		// A mood episode lasts hours and its label is the news, not how far along an action is: no progress shows.
 		float progress = -1.0F;
-		if (const auto* action = world.getComponent<ecs::Action>(colonist); action != nullptr && action->isActive()) {
+		if (const auto* action = world.getComponent<ecs::Action>(colonist);
+			action != nullptr && action->isActive() && world.getComponent<ecs::LowMoodEpisode>(colonist) == nullptr) {
 			if (action->hasProgressEffect()) {
 				// A `<work>` advances its blueprint's workDone, not the action clock. Work counting
 				// down (a teardown) shows the complement (StructureBlueprint::displayProgress), or

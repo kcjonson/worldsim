@@ -13,8 +13,8 @@
     <ends after="task"/>
     <!-- Duration: 6 h. -->
     <ends hours="6"/>
-    <!-- Ends when mood is back up to his roll line. Never true at a roll's pick: the ramp is 0 at 40 and above. -->
-    <ends when="mood >= 45"/>
+    <!-- Ends when mood is back up to his roll line. Never true at a roll's pick: he rolls only under it. -->
+    <ends when="mood >= roll_line"/>
     <relief amount="none"/>
     <!-- Low Work Ethic raises it. -->
     <affinity attribute="work_ethic" from="10" to="0" add="0.5"/>

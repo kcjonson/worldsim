@@ -8,7 +8,9 @@
 
 #include <ecs/ColonyMembership.h>
 #include <ecs/World.h>
+#include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/Task.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Transform.h>
@@ -68,6 +70,25 @@ namespace world_sim {
 		EXPECT_FALSE(badgeOf(content));
 		world.removeComponent<ecs::LowMoodEpisode>(sulking);
 		EXPECT_FALSE(badgeOf(sulking));
+	}
+
+	// An episode's action shows no progress on the card or the panel, which read it alike: an hours-long mood is no meter
+	// filling. The same action out of an episode shows how far along it is.
+	TEST(EpisodeMarkersTest, AnEpisodeShowsNoProgress) {
+		ecs::World			world;
+		const ecs::EntityID sulking = colonistAt(world, "Bob", {0.0F, 0.0F});
+		ecs::Task			task;
+		task.type = ecs::TaskType::Chain;
+		task.chain.entryKind = ecs::ChainEntryKind::Need;
+		world.addComponent<ecs::Task>(sulking, task);
+		ecs::Action action;
+		action.type = ecs::ActionType::Chain;
+		action.duration = 10.0F;
+		action.elapsed = 5.0F;
+		world.addComponent<ecs::Action>(sulking, action);
+		EXPECT_FLOAT_EQ(adapters::getColonistActivity(world, sulking).progress, 0.5F);
+		world.addComponent<ecs::LowMoodEpisode>(sulking, ecs::LowMoodEpisode{});
+		EXPECT_LT(adapters::getColonistActivity(world, sulking).progress, 0.0F);
 	}
 
 } // namespace world_sim

@@ -355,6 +355,8 @@ namespace ecs {
 		if (thoughtsOnly) {
 			if (auto* actions = world->tryGetSystem<ActionSystem>()) {
 				actions->giveThoughts(entity, drawn, effect);
+			} else {
+				LOG_ERROR(Engine, "[AI] Entity %llu: episode %s gives no thoughts: no ActionSystem", static_cast<unsigned long long>(entity), behavior.id.c_str());
 			}
 			endEpisode(entity, "it only gives thoughts", true);
 			return;
