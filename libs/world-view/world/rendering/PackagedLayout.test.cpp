@@ -23,7 +23,7 @@ namespace {
 	struct Box {
 		float minX, minY, maxX, maxY;
 	};
-	Box itemBox(const assets::PlacedEntity& item, const Foundation::Rect& b) {
+	Box itemBox(const assets::PlacedEntity& item, const cedar::Rect& b) {
 		return {
 			item.position.x + b.x * item.scale,
 			item.position.y + b.y * item.scale,
@@ -36,7 +36,7 @@ namespace {
 
 // Draw order is back crate, item, front crate, all on one ground baseline.
 TEST(PackagedLayout, BackItemFrontShareBaseline) {
-	const auto pl = packagedLayout({3.0F, 7.0F}, "StorageBox", 1.0F, {1, 1, 1, 1}, Foundation::Rect{0.0F, 0.0F, 0.857F, 0.6F});
+	const auto pl = packagedLayout({3.0F, 7.0F}, "StorageBox", 1.0F, {1, 1, 1, 1}, cedar::Rect{0.0F, 0.0F, 0.857F, 0.6F});
 	EXPECT_EQ(pl.crateBack.defName, "PackagingCrate");
 	EXPECT_EQ(pl.crateFront.defName, "PackagingCrateFront");
 	EXPECT_FLOAT_EQ(pl.crateBack.anchorY, 7.0F);
@@ -48,7 +48,7 @@ TEST(PackagedLayout, BackItemFrontShareBaseline) {
 
 // A wide item is shrunk uniformly to fit inside the posts, centered, bottom on the crate floor.
 TEST(PackagedLayout, WideItemFitsInsideCrate) {
-	const Foundation::Rect bounds{-0.6F, -1.0F, 1.6F, 0.5F}; // off-origin template bbox
+	const cedar::Rect bounds{-0.6F, -1.0F, 1.6F, 0.5F}; // off-origin template bbox
 	const auto			   pl = packagedLayout({0.0F, 0.0F}, "Bench", 1.0F, {1, 1, 1, 1}, bounds);
 	const Box			   box = itemBox(pl.item, bounds);
 	const float			   crateLeft = -kCrateWidth * 0.5F;
@@ -65,16 +65,16 @@ TEST(PackagedLayout, WideItemFitsInsideCrate) {
 
 // A small item is never blown up to fill the crate.
 TEST(PackagedLayout, SmallItemKeepsItsSize) {
-	const auto pl = packagedLayout({0.0F, 0.0F}, "Stool", 1.0F, {1, 1, 1, 1}, Foundation::Rect{0.0F, 0.0F, 0.3F, 0.3F});
+	const auto pl = packagedLayout({0.0F, 0.0F}, "Stool", 1.0F, {1, 1, 1, 1}, cedar::Rect{0.0F, 0.0F, 0.3F, 0.3F});
 	EXPECT_FLOAT_EQ(pl.item.scale, 1.0F);
-	const auto half = packagedLayout({0.0F, 0.0F}, "Stool", 0.5F, {1, 1, 1, 1}, Foundation::Rect{0.0F, 0.0F, 0.3F, 0.3F});
+	const auto half = packagedLayout({0.0F, 0.0F}, "Stool", 0.5F, {1, 1, 1, 1}, cedar::Rect{0.0F, 0.0F, 0.3F, 0.3F});
 	EXPECT_FLOAT_EQ(half.item.scale, 0.5F) << "drawn at its placed size, not the crate's";
 }
 
 // The layout's three sprites go through the real depth sort with an unrelated entity on the
 // same baseline ahead of them, and still come out back, item, front.
 TEST(PackagedLayout, LayersStayOrderedThroughDepthSort) {
-	const auto			 pl = packagedLayout({2.0F, 5.0F}, "StorageBox", 1.0F, {1, 1, 1, 1}, Foundation::Rect{0.0F, 0.0F, 0.857F, 0.6F});
+	const auto			 pl = packagedLayout({2.0F, 5.0F}, "StorageBox", 1.0F, {1, 1, 1, 1}, cedar::Rect{0.0F, 0.0F, 0.857F, 0.6F});
 	assets::PlacedEntity other;
 	other.defName = "Rock";
 	other.position = {2.0F, 4.0F};
@@ -115,7 +115,7 @@ TEST(PackagedLayout, CrateLayersShareTheCrateBox) {
 
 	for (const char* layer : {"PackagingCrate", "PackagingCrateFront"}) {
 		SCOPED_TRACE(layer);
-		const Foundation::Rect bounds = templateBounds(registry.getTemplate(layer, {}));
+		const cedar::Rect bounds = templateBounds(registry.getTemplate(layer, {}));
 		EXPECT_NEAR(bounds.x, -kCrateWidth * 0.5F, 1e-4F);
 		EXPECT_NEAR(bounds.y, -kCrateHeight * 0.5F, 1e-4F);
 		EXPECT_NEAR(bounds.width, kCrateWidth, 1e-4F);

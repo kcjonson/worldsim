@@ -5,19 +5,19 @@
 
 #include "scenes/shared/SalalUi.h"
 
-#include <ui/shapes/Text.h>
+#include <sitka/shapes/Text.h>
 
 #include <string>
 
 namespace world_sim {
 
-	class SectionHeader : public ui::Text {
+	class SectionHeader : public sitka::Text {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
 			std::string		   text;
-			ui::DimensionToken fontSize = tokens::fontSize::fsSm;
-			ui::ColorToken	   color = tokens::color::textDim;
+			sitka::DimensionToken fontSize = tokens::fontSize::fsSm;
+			sitka::ColorToken	   color = tokens::color::textDim;
 		};
 
 		explicit SectionHeader(const Args& args);
@@ -28,8 +28,8 @@ namespace world_sim {
 		void onMount() override;
 
 	  private:
-		ui::DimensionToken fontSize;
-		ui::ColorToken	   color;
+		sitka::DimensionToken fontSize;
+		sitka::ColorToken	   color;
 	};
 
 } // namespace world_sim

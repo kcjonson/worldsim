@@ -4,8 +4,10 @@
 
 #include <construction/ConstructionValidator.h>
 
-#include <cmath>
+#include <cstdint>
 #include <sstream>
+#include <string>
+#include <vector>
 
 namespace world_sim {
 
@@ -13,6 +15,14 @@ namespace world_sim {
 
 		double toMeters(double millimeters) {
 			return millimeters / static_cast<double>(geometry::kMillimetersPerMeter);
+		}
+
+		std::string idsJson(const std::vector<std::uint64_t>& ids) {
+			std::string out = "[";
+			for (std::size_t index = 0; index < ids.size(); ++index) {
+				out += (index == 0 ? "" : ",") + std::to_string(ids[index]);
+			}
+			return out + "]";
 		}
 
 	} // namespace
@@ -36,9 +46,10 @@ namespace world_sim {
 			const std::size_t wallsLeft = construction::wallsOutsideOutline(world, removal.target, removal.outline).size();
 			out << (first ? "" : ",") << "{\"id\":" << removal.id << ",\"target\":" << removal.target
 				<< ",\"entity\":" << static_cast<unsigned long long>(removal.entity)
-				<< ",\"area\":" << jsonNumber(std::abs(geometry::signedAreaSquareMeters(removal.piece))) << ",\"wallsLeft\":" << wallsLeft
+				<< ",\"area\":" << jsonNumber(world.removalAreaSquareMeters(removal.id)) << ",\"wallsLeft\":" << wallsLeft
 				<< ",\"state\":\"" << (wallsLeft > 0 ? "waitingOnWalls" : "removing") << "\",\"corners\":" << cornersJson(removal.piece)
-				<< ",\"outline\":" << cornersJson(removal.outline);
+				<< ",\"outline\":" << cornersJson(removal.outline) << ",\"wallsOrderedDown\":" << idsJson(removal.wallsOrderedDown)
+				<< ",\"openingsOrderedDown\":" << idsJson(removal.openingsOrderedDown);
 			if (removal.entity != ecs::kInvalidEntity) {
 				out << blueprintFragment(removal.entity);
 			}

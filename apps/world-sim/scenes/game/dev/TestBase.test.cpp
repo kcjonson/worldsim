@@ -80,7 +80,7 @@ namespace {
 
 	bool sameFootprint(const world_sim::TestBaseBuilding& first, const world_sim::TestBaseBuilding& second) {
 		return first.footprint.size() == second.footprint.size() &&
-			   std::equal(first.footprint.begin(), first.footprint.end(), second.footprint.begin(), [](Foundation::Vec2 a, Foundation::Vec2 b) {
+			   std::equal(first.footprint.begin(), first.footprint.end(), second.footprint.begin(), [](cedar::Vec2 a, cedar::Vec2 b) {
 				   return a.x == b.x && a.y == b.y;
 			   });
 	}

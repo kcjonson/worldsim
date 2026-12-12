@@ -9,8 +9,8 @@
 #include "UserSettings.h"
 #include "scenes/game/world/construction/DrawingFeedback.h"
 
-#include <input/InputTypes.h>
-#include <ui/Component.h>
+#include <sitka/input/InputTypes.h>
+#include <sitka/Component.h>
 
 #include <functional>
 #include <optional>
@@ -62,7 +62,7 @@ namespace world_sim {
 
 	/// Whether `event` collapses or opens the key guide: the `?` character, whatever keys typed it,
 	/// or a press of H that is not a repeat.
-	[[nodiscard]] bool togglesKeyGuide(const foundation::InputEvent& event);
+	[[nodiscard]] bool togglesKeyGuide(const sitka::InputEvent& event);
 
 	/// Whether the game takes an event as the key guide's toggle. It is fed every event the ui left, so
 	/// it knows whether the last key-down was a repeat: the `?` character carries no repeat flag, and a
@@ -77,13 +77,13 @@ namespace world_sim {
 
 		/// True when `event` toggles the key guide: `togglesKeyGuide`, while a drawing tool is active,
 		/// no modal dialog is open and the setting shows the guide, and not typed by a held key.
-		[[nodiscard]] bool takes(const foundation::InputEvent& event, const State& state);
+		[[nodiscard]] bool takes(const sitka::InputEvent& event, const State& state);
 
 	  private:
 		bool lastKeyDownRepeated = false;
 	};
 
-	class DrawingKeyGuide : public ui::Component {
+	class DrawingKeyGuide : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -115,8 +115,8 @@ namespace world_sim {
 
 		std::function<void()>  onOpen;
 		std::optional<Shown>   shown;
-		ui::Ref<ui::Component> panel;
-		ui::Ref<ui::Component> chip;
+		sitka::Ref<sitka::Component> panel;
+		sitka::Ref<sitka::Component> chip;
 	};
 
 } // namespace world_sim

@@ -106,7 +106,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         // The mesh is about the def's pivot, which the entity's position is: drawn at it, as
         // the outline and hit-test place it.
         const auto*            mesh   = templateRecord.mesh;
-        const Foundation::Rect bounds = worldview::templateBounds(mesh);
+        const cedar::Rect bounds = worldview::templateBounds(mesh);
 
         // Loose ground pile: a heap of sprites sized by its count, laid out by the shared pile
         // layout so the hit-test and outline match what's drawn.

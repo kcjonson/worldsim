@@ -7,10 +7,10 @@
 #include <theme/Theme.h>
 #include <theme/Tokens.h>
 
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 #include <scene/Scene.h>
-#include <ui/components/Dialog.h>
-#include <ui/components/ListRow.h>
+#include <sitka/components/Dialog.h>
+#include <sitka/components/ListRow.h>
 
 #include <array>
 #include <cstddef>
@@ -37,14 +37,14 @@ namespace {
 				 .accent = theme::PanelAccent::Data}
 			);
 
-			ui::Ref<ui::Dialog> dialog = ui::Dialog::open(*root().get(), {.title = "MARA VANCE", .panelSize = {760.0F, 420.0F}});
+			sitka::Ref<sitka::Dialog> dialog = sitka::Dialog::open(*root().get(), {.title = "MARA VANCE", .panelSize = {760.0F, 420.0F}});
 			constexpr std::array<const char*, 6> kItems{
 				"Wooden Wall", "Stone Wall", "Campfire", "Crafting Area", "Wooden Door", "Shelf"
 			};
 			for (std::size_t i = 0; i < kItems.size(); ++i) {
-				dialog.get()->content().addChild<ui::ListRow>({
+				dialog.get()->content().addChild<sitka::ListRow>({
 					.id = "demo_row_" + std::to_string(i),
-					.size = {340.0F, ui::kAuto},
+					.size = {340.0F, sitka::kAuto},
 					.label = kItems[i],
 					.trailing = i == 0 ? "x4" : "",
 					.selected = i == 1,
@@ -54,7 +54,7 @@ namespace {
 			}
 		}
 
-		void render(float /*alpha*/) override { Renderer::Primitives::clear(ui().getTheme().get(theme::tokens::theme::color::bgVoid)); }
+		void render(float /*alpha*/) override { cedar::Primitives::clear(ui().getTheme().get(theme::tokens::theme::color::bgVoid)); }
 	};
 
 } // namespace

@@ -1,17 +1,17 @@
 #include "world/rendering/ScreenStateGuard.h"
 
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 
 namespace worldview {
 
-	ScreenStateGuard::ScreenStateGuard(Renderer::CoordinateSystem* restore)
+	ScreenStateGuard::ScreenStateGuard(cedar::CoordinateSystem* restore)
 		: coordinateSystem(restore) {
-		Renderer::Primitives::getViewport(width, height);
+		cedar::Primitives::getViewport(width, height);
 	}
 
 	ScreenStateGuard::~ScreenStateGuard() {
-		Renderer::Primitives::setCoordinateSystem(coordinateSystem);
-		Renderer::Primitives::setViewport(width, height);
+		cedar::Primitives::setCoordinateSystem(coordinateSystem);
+		cedar::Primitives::setViewport(width, height);
 	}
 
 } // namespace worldview

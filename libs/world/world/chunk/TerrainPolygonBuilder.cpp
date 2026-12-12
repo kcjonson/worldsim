@@ -13,7 +13,7 @@
 #include <core/Vec2i64.h>
 #include <offset/WallOffset.h>
 #include <polygon/Polygon.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <algorithm>
 #include <array>

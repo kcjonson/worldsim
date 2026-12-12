@@ -2,7 +2,7 @@
 
 // SocialTabView - the dossier's Social tab, a placeholder until relationships are tracked.
 
-#include <ui/Component.h>
+#include <sitka/Component.h>
 
 #include <string>
 
@@ -12,7 +12,7 @@ namespace world_sim {
 		std::string placeholder = "Relationships not yet tracked";
 	};
 
-	class SocialTabView : public ui::Component {
+	class SocialTabView : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS

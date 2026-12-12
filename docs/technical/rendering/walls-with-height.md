@@ -325,7 +325,7 @@ Placed items: `visibleFaces` sets `face.shade = faceTone(normal, config)`, so pl
 
 ## 7. Building a wall view
 
-`libs/world-view/world/rendering/WallView.{h,cpp}`: `worldview::buildWallView(const WallBuild&) -> WallView`, a pure function, safe on any thread. `WallBuild` owns everything the build reads, as a snapshot: the shape, its regions, the drawn notches, the view config, `wallLift`, the level's density, `wallHeightMeters`, each segment's material colour (its palette's front entry), each opening's type, state, colours, and `OpeningStyle`. It calls `WallPrism` for outlines, caps, and faces, tessellates each cap, and returns per chunk (7.7) a `renderer::TessellatedMesh` in metres from the graph's origin with per-vertex colours and its strips as `assets::ViewStrip` index ranges in ascending anchor (section 8).
+`libs/world-view/world/rendering/WallView.{h,cpp}`: `worldview::buildWallView(const WallBuild&) -> WallView`, a pure function, safe on any thread. `WallBuild` owns everything the build reads, as a snapshot: the shape, its regions, the drawn notches, the view config, `wallLift`, the level's density, `wallHeightMeters`, each segment's material colour (its palette's front entry), each opening's type, state, colours, and `OpeningStyle`. It calls `WallPrism` for outlines, caps, and faces, tessellates each cap, and returns per chunk (7.7) a `cedar::TessellatedMesh` in metres from the graph's origin with per-vertex colours and its strips as `assets::ViewStrip` index ranges in ascending anchor (section 8).
 
 ### 7.1 Order within a strip
 
@@ -497,7 +497,7 @@ Each slice's timing follows the machine-load rules in `CLAUDE.md`; nothing here 
 
 ### 10.2 The button
 
-A `wall_view_toggle` button in `GameplayBar` beside `rooms_toggle`, built as that one is (`ui::Button`, Secondary variant), with `onWallViewStep` in its `Args` and `setWallLook(look)` naming the state on its label ("Short walls", "Full walls"). `GameUI` passes it through like `onRoomsToggle`; `GameScene` binds it to `stepWallLook()`, which moves to the next state that exists, tells `WallViews`, and updates the label. There is no key for it.
+A `wall_view_toggle` button in `GameplayBar` beside `rooms_toggle`, built as that one is (`sitka::Button`, Secondary variant), with `onWallViewStep` in its `Args` and `setWallLook(look)` naming the state on its label ("Short walls", "Full walls"). `GameUI` passes it through like `onRoomsToggle`; `GameScene` binds it to `stepWallLook()`, which moves to the next state that exists, tells `WallViews`, and updates the label. There is no key for it.
 
 ### 10.3 Dev and state
 

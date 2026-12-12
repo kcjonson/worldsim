@@ -6,12 +6,12 @@
 #include <worldgen/data/WorldData.h>
 
 #include <theme/Panel.h>
-#include <ui/components/Badge.h>
-#include <ui/components/ProgressBar.h>
-#include <ui/components/Stat.h>
-#include <ui/shapes/Icon.h>
-#include <ui/shapes/Rectangle.h>
-#include <ui/shapes/Text.h>
+#include <sitka/components/Badge.h>
+#include <sitka/components/ProgressBar.h>
+#include <sitka/components/Stat.h>
+#include <sitka/shapes/Icon.h>
+#include <sitka/shapes/Rectangle.h>
+#include <sitka/shapes/Text.h>
 
 #include <algorithm>
 #include <array>
@@ -22,7 +22,7 @@ namespace world_sim {
 
 namespace {
 
-	namespace family = ui::tokens::font::family;
+	namespace family = sitka::tokens::font::family;
 
 	bool hasField(const worldgen::GeneratedWorld& w, worldgen::WorldField f) {
 		return (w.validFields & static_cast<uint32_t>(f)) != 0;
@@ -61,17 +61,17 @@ namespace {
 		return Band::None;
 	}
 
-	ui::Tone badgeTone(int tone) {
+	sitka::Tone badgeTone(int tone) {
 		if (tone == 0)
-			return ui::Tone::Positive;
+			return sitka::Tone::Positive;
 		if (tone == 1)
-			return ui::Tone::Warning;
-		return ui::Tone::Danger;
+			return sitka::Tone::Warning;
+		return sitka::Tone::Danger;
 	}
 
 } // namespace
 
-void WorldSurveyPanel::mount(ui::Ref<ui::Component> hostRef, const ui::Theme& themeRef) {
+void WorldSurveyPanel::mount(sitka::Ref<sitka::Component> hostRef, const sitka::Theme& themeRef) {
 	host = hostRef;
 	theme = &themeRef;
 	rebuild();
@@ -137,7 +137,7 @@ void WorldSurveyPanel::setWorld(std::shared_ptr<const worldgen::GeneratedWorld> 
 }
 
 void WorldSurveyPanel::rebuild() {
-	ui::Component* shownHost = host.get();
+	sitka::Component* shownHost = host.get();
 	if (shownHost == nullptr || theme == nullptr) {
 		return;
 	}
@@ -146,13 +146,13 @@ void WorldSurveyPanel::rebuild() {
 	}
 	// Pending, the panel fills the column; complete, it takes its content's height and the Landing
 	// Zone pane takes the rest.
-	ui::Layout hostLayout = shownHost->getLayout();
+	sitka::Layout hostLayout = shownHost->getLayout();
 	hostLayout.flexGrow = world ? 0.0F : 1.0F;
 	shownHost->setLayout(hostLayout);
 
-	ui::Ref<::theme::Panel> frame = host.addChild<::theme::Panel>({
+	sitka::Ref<::theme::Panel> frame = host.addChild<::theme::Panel>({
 		.id = "world_survey",
-		.size = {ui::percent(100.0F), ui::kAuto},
+		.size = {sitka::percent(100.0F), sitka::kAuto},
 		.layout = {.flexGrow = 1.0F},
 		.title = "World Survey",
 		.kicker = world ? "Complete" : "Pending",
@@ -162,34 +162,34 @@ void WorldSurveyPanel::rebuild() {
 	if (shownFrame == nullptr) {
 		return;
 	}
-	ui::Ref<ui::Component> body = shownFrame->body();
+	sitka::Ref<sitka::Component> body = shownFrame->body();
 	const float			   space2 = theme->get(tokens::spacing::space2);
-	const ui::Style		   label = world_sim::text(
+	const sitka::Style		   label = world_sim::text(
 		   *theme,
 		   {.family = family::mono,
 				.size = tokens::fontSize::fs2xs,
 				.color = tokens::color::textDim,
 				.tracking = tokens::letterSpacing::lsWider,
-				.transform = Foundation::TextTransform::Uppercase}
+				.transform = cedar::TextTransform::Uppercase}
 	   );
 
 	if (!world) {
-		ui::Ref<ui::Component> empty = body.addChild<ui::Component>({
-			.size = {ui::percent(100.0F), 0.0F},
+		sitka::Ref<sitka::Component> empty = body.addChild<sitka::Component>({
+			.size = {sitka::percent(100.0F), 0.0F},
 			.layout = {
-				.display = ui::Display::Flex,
-				.flexDirection = ui::FlexDirection::Column,
+				.display = sitka::Display::Flex,
+				.flexDirection = sitka::FlexDirection::Column,
 				.gap = theme->get(tokens::spacing::space4),
-				.alignItems = ui::AlignItems::Center,
-				.justifyContent = ui::JustifyContent::Center,
+				.alignItems = sitka::AlignItems::Center,
+				.justifyContent = sitka::JustifyContent::Center,
 				.flexGrow = 1.0F
 			},
 		});
-		empty.addChild<ui::Icon>({.size = {32.0F, 32.0F}, .style = {.color = theme->get(tokens::color::textFaint)}, .name = "globe"});
-		empty.addChild<ui::Text>({
-			.size = {220.0F, ui::kAuto},
+		empty.addChild<sitka::Icon>({.size = {32.0F, 32.0F}, .style = {.color = theme->get(tokens::color::textFaint)}, .name = "globe"});
+		empty.addChild<sitka::Text>({
+			.size = {220.0F, sitka::kAuto},
 			.style = world_sim::text(
-				*theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textFaint, .align = Foundation::HorizontalAlign::Center}
+				*theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textFaint, .align = cedar::HorizontalAlign::Center}
 			),
 			.text = "Survey data resolves as the world is generated.",
 			.wrap = true,
@@ -197,37 +197,37 @@ void WorldSurveyPanel::rebuild() {
 		return;
 	}
 
-	ui::Ref<ui::Component> content = body.addChild<ui::Component>({
-		.size = {ui::percent(100.0F), ui::kAuto},
-		.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = space2},
+	sitka::Ref<sitka::Component> content = body.addChild<sitka::Component>({
+		.size = {sitka::percent(100.0F), sitka::kAuto},
+		.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = space2},
 	});
 
 	// Stat grid, two columns.
-	ui::Ref<ui::Component> statRow;
+	sitka::Ref<sitka::Component> statRow;
 	for (size_t i = 0; i < stats.size(); ++i) {
 		if (i % 2 == 0) {
-			statRow = content.addChild<ui::Component>({.size = {ui::percent(100.0F), ui::kAuto}, .layout = {.display = ui::Display::Flex}});
+			statRow = content.addChild<sitka::Component>({.size = {sitka::percent(100.0F), sitka::kAuto}, .layout = {.display = sitka::Display::Flex}});
 		}
 		const StatEntry& s = stats[i];
-		statRow.addChild<ui::Stat>({
-			.size = {ui::percent(50.0F), ui::kAuto},
+		statRow.addChild<sitka::Stat>({
+			.size = {sitka::percent(50.0F), sitka::kAuto},
 			.label = s.label,
 			.value = s.value,
 			.unit = s.unit,
-			.tone = s.dataTone ? ui::Tone::Info : ui::Tone::Default,
-			.controlSize = ui::ControlSize::Sm,
+			.tone = s.dataTone ? sitka::Tone::Info : sitka::Tone::Default,
+			.controlSize = sitka::ControlSize::Sm,
 		});
 	}
 
 	// Habitability: inset row with five accent pips.
 	if (habitability >= 0.0F) {
-		ui::Ref<ui::Rectangle> row = content.addChild<ui::Rectangle>({
-			.size = {ui::percent(100.0F), 36.0F},
+		sitka::Ref<sitka::Rectangle> row = content.addChild<sitka::Rectangle>({
+			.size = {sitka::percent(100.0F), 36.0F},
 			.layout =
-				{.display = ui::Display::Flex,
+				{.display = sitka::Display::Flex,
 				 .padding = {0.0F, theme->get(tokens::spacing::space3), 0.0F, theme->get(tokens::spacing::space3)},
-				 .alignItems = ui::AlignItems::Center,
-				 .justifyContent = ui::JustifyContent::SpaceBetween},
+				 .alignItems = sitka::AlignItems::Center,
+				 .justifyContent = sitka::JustifyContent::SpaceBetween},
 			.style = {
 				.backgroundColor = theme->get(tokens::color::bgInset),
 				.borderColor = theme->get(tokens::color::lineHairline),
@@ -235,11 +235,11 @@ void WorldSurveyPanel::rebuild() {
 				.borderRadius = theme->get(tokens::radius::rSm)
 			},
 		});
-		row.addChild<ui::Text>({.style = label, .text = "Habitability"});
-		ui::Ref<ui::Component> pips = row.addChild<ui::Component>({.layout = {.display = ui::Display::Flex, .gap = 3.0F}});
+		row.addChild<sitka::Text>({.style = label, .text = "Habitability"});
+		sitka::Ref<sitka::Component> pips = row.addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = 3.0F}});
 		const int filled = static_cast<int>(std::lround(habitability * 5.0F));
 		for (int i = 0; i < 5; ++i) {
-			pips.addChild<ui::Icon>({
+			pips.addChild<sitka::Icon>({
 				.size = {16.0F, 16.0F},
 				.style = {.color = theme->get(i < filled ? tokens::color::accent : tokens::color::textFaint)},
 				.name = "star",
@@ -249,27 +249,27 @@ void WorldSurveyPanel::rebuild() {
 
 	// Climate distribution meters.
 	if (!climate.empty()) {
-		content.addChild<ui::Text>({.margin = {space2, 0.0F, 0.0F, 0.0F}, .style = label, .text = "Climate Distribution"});
+		content.addChild<sitka::Text>({.margin = {space2, 0.0F, 0.0F, 0.0F}, .style = label, .text = "Climate Distribution"});
 		for (const MeterEntry& m : climate) {
-			content.addChild<ui::ProgressBar>({
-				.size = {ui::percent(100.0F), ui::kAuto},
+			content.addChild<sitka::ProgressBar>({
+				.size = {sitka::percent(100.0F), sitka::kAuto},
 				.value = m.fraction,
-				.tone = ui::Tone::Info,
+				.tone = sitka::Tone::Info,
 				.label = m.label,
 				.valueText = std::format("{:.0f}%", m.fraction * 100.0F),
-				.controlSize = ui::ControlSize::Sm,
+				.controlSize = sitka::ControlSize::Sm,
 			});
 		}
 	}
 
 	// Hazard/report badges.
 	if (!badges.empty()) {
-		ui::Ref<ui::Component> row = content.addChild<ui::Component>({
+		sitka::Ref<sitka::Component> row = content.addChild<sitka::Component>({
 			.margin = {space2, 0.0F, 0.0F, 0.0F},
-			.layout = {.display = ui::Display::Flex, .gap = space2},
+			.layout = {.display = sitka::Display::Flex, .gap = space2},
 		});
 		for (const BadgeEntry& b : badges) {
-			row.addChild<ui::Badge>({.label = b.label, .tone = badgeTone(b.tone)});
+			row.addChild<sitka::Badge>({.label = b.label, .tone = badgeTone(b.tone)});
 		}
 	}
 }

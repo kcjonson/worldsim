@@ -3,9 +3,9 @@
 // A row of images drawn one texel to one pixel, each over its caption: the ground bake view's mip chain
 // and zoom strip. Sizes itself to the row. The images are textures it owns, sampled nearest.
 
-#include <Texture.h>
-#include <graphics/Rect.h>
-#include <ui/Component.h>
+#include <cedar/Texture.h>
+#include <cedar/graphics/Rect.h>
+#include <sitka/Component.h>
 
 #include <cstdint>
 #include <string>
@@ -13,7 +13,7 @@
 
 namespace asset_manager {
 
-	class TileImageStrip : public ui::Component {
+	class TileImageStrip : public sitka::Component {
 	  public:
 		struct Image {
 			int					 width = 0;
@@ -37,8 +37,8 @@ namespace asset_manager {
 
 	  private:
 		struct Shown {
-			Renderer::Texture		 texture;
-			Foundation::Rect		 bounds;
+			cedar::Texture		 texture;
+			cedar::Rect		 bounds;
 			std::vector<std::string> captionLines;
 		};
 

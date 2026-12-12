@@ -68,6 +68,8 @@ bool CachedSelection::matches(const Selection& selection) const {
 				return type == Type::Opening && openingId == sel.id;
 			} else if constexpr (std::is_same_v<T, FoundationSelection>) {
 				return type == Type::Foundation && foundationId == sel.id;
+			} else if constexpr (std::is_same_v<T, FloorRemovalSelection>) {
+				return type == Type::FloorRemoval && removalId == sel.id;
 			} else if constexpr (std::is_same_v<T, RoomSelection>) {
 				return type == Type::Room && roomId == sel.roomId;
 			}
@@ -95,6 +97,7 @@ void CachedSelection::update(const Selection& selection) {
 			foundationId = construction::kInvalidFoundation;
 			wallSegmentId = construction::kInvalidSegment;
 			openingId = construction::kInvalidOpening;
+			removalId = construction::kInvalidRemoval;
 			roomId = 0;
 
 			if constexpr (std::is_same_v<T, NoSelection>) {
@@ -130,6 +133,9 @@ void CachedSelection::update(const Selection& selection) {
 			} else if constexpr (std::is_same_v<T, FoundationSelection>) {
 				type = Type::Foundation;
 				foundationId = sel.id;
+			} else if constexpr (std::is_same_v<T, FloorRemovalSelection>) {
+				type = Type::FloorRemoval;
+				removalId = sel.id;
 			} else if constexpr (std::is_same_v<T, RoomSelection>) {
 				type = Type::Room;
 				roomId = sel.roomId;
@@ -161,6 +167,7 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	bool		  isWallSegment = std::holds_alternative<WallSegmentSelection>(selection);
 	bool		  isOpening = std::holds_alternative<OpeningSelection>(selection);
 	bool		  isFoundation = std::holds_alternative<FoundationSelection>(selection);
+	bool		  isRemoval = std::holds_alternative<FloorRemovalSelection>(selection);
 	bool		  isRoom = std::holds_alternative<RoomSelection>(selection);
 	ecs::EntityID colonistId{0};
 	ecs::EntityID stationId{0};
@@ -219,6 +226,10 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 			isFoundation = false;
 		}
 	}
+	if (isRemoval &&
+		(constructionWorld == nullptr || constructionWorld->getRemoval(std::get<FloorRemovalSelection>(selection).id) == nullptr)) {
+		isRemoval = false;
+	}
 	if (isRoom) {
 		const auto& roomSel = std::get<RoomSelection>(selection);
 		if (roomDetection != nullptr) {
@@ -246,6 +257,7 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 						  (std::holds_alternative<WallSegmentSelection>(selection) && !isWallSegment) ||
 						  (std::holds_alternative<OpeningSelection>(selection) && !isOpening) ||
 						  (std::holds_alternative<FoundationSelection>(selection) && !isFoundation) ||
+						  (std::holds_alternative<FloorRemovalSelection>(selection) && !isRemoval) ||
 						  (std::holds_alternative<RoomSelection>(selection) && !isRoom);
 	if (std::holds_alternative<NoSelection>(selection) || vanished) {
 		if (visible) {
@@ -323,6 +335,8 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 			 .onDemolishBuilding = callbacks.onDemolishBuilding,
 			 .onModify = callbacks.onModifyFoundation}
 		);
+	} else if (isRemoval && constructionWorld != nullptr) {
+		contentData = adaptFloorRemoval(world, *constructionWorld, std::get<FloorRemovalSelection>(selection), callbacks.onCancelRemoval);
 	} else if (isRoom && roomRecord != nullptr) {
 		contentData = adaptRoom(world, *roomRecord);
 	} else {

@@ -11,10 +11,10 @@
 
 #include <application/App.h>
 #include <scene/DebugLayer.h>
-#include <ui/Context.h>
-#include <ui/components/Button.h>
-#include <ui/components/ListRow.h>
-#include <ui/shapes/Rectangle.h>
+#include <sitka/Context.h>
+#include <sitka/components/Button.h>
+#include <sitka/components/ListRow.h>
+#include <sitka/shapes/Rectangle.h>
 
 #include <cstddef>
 #include <string>
@@ -31,10 +31,10 @@ namespace ui_sandbox {
 
 		NavigationMenu(app::App& owningApp, Args args);
 
-		bool handleEvent(const foundation::InputEvent& event) override;
+		bool handleEvent(const sitka::InputEvent& event) override;
 		void update(const app::FrameContext& frame) override;
 		void render() override;
-		void onResize(const Renderer::Viewport& viewport) override;
+		void onResize(const cedar::Viewport& viewport) override;
 
 	  private:
 		void		setOpen(bool value);
@@ -44,10 +44,10 @@ namespace ui_sandbox {
 		app::App&						  owner;
 		std::vector<std::string>		  scenes;
 		bool							  open = false;
-		ui::Context						  context;
-		ui::Ref<ui::Rectangle>			  panel;
-		ui::Ref<ui::Button>				  tab;
-		std::vector<ui::Ref<ui::ListRow>> rows;
+		sitka::Context						  context;
+		sitka::Ref<sitka::Rectangle>			  panel;
+		sitka::Ref<sitka::Button>				  tab;
+		std::vector<sitka::Ref<sitka::ListRow>> rows;
 	};
 
 } // namespace ui_sandbox

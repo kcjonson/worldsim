@@ -18,7 +18,7 @@ target_compile_features(planet-view PUBLIC cxx_std_20)
 target_link_libraries(planet-view
     PUBLIC
         salal::foundation
-        salal::renderer
+        cedar::renderer
         worldgen
         OpenGL::GL
         GLEW::GLEW

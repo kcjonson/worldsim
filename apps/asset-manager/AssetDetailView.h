@@ -19,7 +19,7 @@
 #include "PartsListView.h"
 #include "PartsPreview.h"
 
-#include <ui/Component.h>
+#include <sitka/Component.h>
 
 #include <array>
 #include <cstdint>
@@ -27,21 +27,21 @@
 #include <string>
 #include <vector>
 
-namespace Renderer {
+namespace cedar {
 	class CoordinateSystem;
 }
 
-namespace ui {
+namespace sitka {
 	class TextInput;
 }
 
 namespace asset_manager {
 
-	class AssetDetailView : public ui::Component {
+	class AssetDetailView : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
-			Renderer::CoordinateSystem* coordinateSystem = nullptr; // the app's, for the ground bake's offscreen renders
+			cedar::CoordinateSystem* coordinateSystem = nullptr; // the app's, for the ground bake's offscreen renders
 		};
 
 		explicit AssetDetailView(const Args& args);
@@ -60,11 +60,11 @@ namespace asset_manager {
 
 	  private:
 		void build();
-		void preview(ui::Ref<ui::Component> column);
-		void info(ui::Ref<ui::Component> column);
-		void partsPreview(ui::Ref<ui::Component> column);
-		void partsInfo(ui::Ref<ui::Component> column);
-		void definitionWell(ui::Ref<ui::Component> column, bool fill);
+		void preview(sitka::Ref<sitka::Component> column);
+		void info(sitka::Ref<sitka::Component> column);
+		void partsPreview(sitka::Ref<sitka::Component> column);
+		void partsInfo(sitka::Ref<sitka::Component> column);
+		void definitionWell(sitka::Ref<sitka::Component> column, bool fill);
 		void applyOverlays();
 		void applyMarked();
 		/// The pick as a row of the list as the def stands now; nothing when there is no pick or the def no longer has it.
@@ -75,25 +75,25 @@ namespace asset_manager {
 		static constexpr int kVariants = 6;
 
 		std::string									   defName;
-		Renderer::CoordinateSystem*					   coordinateSystem;
+		cedar::CoordinateSystem*					   coordinateSystem;
 		bool										   procedural = false;
 		bool										   parts = false;
 		bool										   ground = false;
 		bool										   bakeMode = false; // kept across selections
 		uint32_t									   variantBase = 1U;
-		ui::Ref<ui::Component>						   content;
-		std::array<ui::Ref<AssetThumbnail>, kVariants> variants;
-		ui::Ref<AssetThumbnail>						   tiling; // a ground tile's first variant, 3x3
+		sitka::Ref<sitka::Component>						   content;
+		std::array<sitka::Ref<AssetThumbnail>, kVariants> variants;
+		sitka::Ref<AssetThumbnail>						   tiling; // a ground tile's first variant, 3x3
 
 		// A parts def's preview; the turn, the overlays, and the level are kept across selections.
 		uint32_t						 partsTurnQuanta = 0;
 		PartsOverlays					 partsOverlays;
 		std::optional<uint8_t>			 partsLevel; // unset: the finest
 		bool							 pendingBuild = false; // a level picked: rebuilt after the event that picked it
-		ui::Ref<PartsPreview>			 largePreview;
-		std::vector<ui::Ref<PartsPreview>> sheetPreviews;
-		ui::Ref<PartsListView>			 partsList;
-		ui::Ref<ui::TextInput>			 turnEntry;
+		sitka::Ref<PartsPreview>			 largePreview;
+		std::vector<sitka::Ref<PartsPreview>> sheetPreviews;
+		sitka::Ref<PartsListView>			 partsList;
+		sitka::Ref<sitka::TextInput>			 turnEntry;
 		// The parts list's pick, held here alone, since a rebuild replaces the list. Held by the part's name and the
 		// placement's offset and turn, not by index, so a level change keeps it and a reload finds the same part or
 		// placement wherever the def now has it, or clears the pick when it is gone.

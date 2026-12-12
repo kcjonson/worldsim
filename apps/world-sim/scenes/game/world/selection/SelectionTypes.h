@@ -11,10 +11,11 @@
 // - GroundThingSelection: A loose ECS thing that is not a pile, furniture or station (a bio pile)
 // - WallSegmentSelection: A construction wall segment (ConstructionWorld topology)
 // - FoundationSelection: A construction foundation (ConstructionWorld topology)
+// - FloorRemovalSelection: A pending floor removal on a built foundation (ConstructionWorld topology)
 
 #include <construction/ConstructionWorld.h>
 #include <ecs/EntityID.h>
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 
 #include <cstdint>
 #include <string>
@@ -33,14 +34,14 @@ struct ColonistSelection {
 /// A world entity (placed asset) is selected
 struct WorldEntitySelection {
 	std::string		 defName;  // Asset definition name
-	Foundation::Vec2 position; // World position
+	cedar::Vec2 position; // World position
 };
 
 /// A crafting station (ECS entity with WorkQueue) is selected
 struct CraftingStationSelection {
 	ecs::EntityID	 entityId; // ECS entity ID
 	std::string		 defName;  // Asset definition name (e.g., "CraftingArea")
-	Foundation::Vec2 position; // World position
+	cedar::Vec2 position; // World position
 };
 
 /// A furniture item (a storage container, a station, etc.) is selected
@@ -48,7 +49,7 @@ struct CraftingStationSelection {
 struct FurnitureSelection {
 	ecs::EntityID	 entityId;	  // ECS entity ID
 	std::string		 defName;	  // Asset definition name (e.g., "Shelf")
-	Foundation::Vec2 position;	  // World position
+	cedar::Vec2 position;	  // World position
 	bool			 isPackaged;  // True if has Packaged component
 };
 
@@ -57,7 +58,7 @@ struct FurnitureSelection {
 struct ResourcePileSelection {
 	ecs::EntityID	 entityId; // ECS entity ID
 	std::string		 defName;  // Item definition name (e.g., "Wood")
-	Foundation::Vec2 position; // World position
+	cedar::Vec2 position; // World position
 };
 
 /// A loose ECS thing with a capability and no ResourceStack (a bio pile) is selected. Selectable for the
@@ -65,7 +66,7 @@ struct ResourcePileSelection {
 struct GroundThingSelection {
 	ecs::EntityID	 entityId; // ECS entity ID
 	std::string		 defName;  // Asset definition name (e.g., "Misc_BioPile")
-	Foundation::Vec2 position; // World position
+	cedar::Vec2 position; // World position
 };
 
 /// A construction foundation is selected. Geometry, material, and state are
@@ -94,6 +95,13 @@ struct OpeningSelection {
 	construction::OpeningId id = construction::kInvalidOpening;
 };
 
+/// A pending floor removal is selected: the part of a built foundation a cut is taking off. Its part,
+/// target, and recorded orders are queried from the ConstructionWorld by id; the order entity (via the
+/// record's `entity`) carries its share and its work.
+struct FloorRemovalSelection {
+	construction::RemovalId id = construction::kInvalidRemoval;
+};
+
 /// A detected room is selected. Overlay-gated: only reachable while the room
 /// overlay owns the click (rooms are not in SelectionSystem's normal ladder).
 /// Geometry/name/area are queried from RoomDetectionSystem by roomId (its records
@@ -115,6 +123,7 @@ using Selection = std::variant<
 	WallSegmentSelection,
 	OpeningSelection,
 	FoundationSelection,
+	FloorRemovalSelection,
 	RoomSelection>;
 
 /// Helper to check if selection is empty

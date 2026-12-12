@@ -1,6 +1,6 @@
 #pragma once
 
-// ColonistDetailsDialog - a colonist's dossier, a non-modal ui::Dialog: a header band (the Avatar and a
+// ColonistDetailsDialog - a colonist's dossier, a non-modal sitka::Dialog: a header band (the Avatar and a
 // 2x2 Stat grid) over eight tabs, Bio, Needs, Skills, Social, Gear, Memory, Tasks and Log, and a footer
 // of Close, Work Priorities and Draft. Only the selected tab's view is mounted. It is 760 wide and as tall
 // as its tallest tab needs, measured when it opens and held until it closes, whatever tab or colonist it then
@@ -21,9 +21,9 @@
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
 #include <theme/Avatar.h>
-#include <ui/components/Dialog.h>
-#include <ui/components/Stat.h>
-#include <ui/components/TabBar.h>
+#include <sitka/components/Dialog.h>
+#include <sitka/components/Stat.h>
+#include <sitka/components/TabBar.h>
 
 #include <functional>
 #include <string>
@@ -49,7 +49,7 @@ namespace world_sim {
 		~ColonistDetailsDialog() = default;
 
 		// Opens it from `opener` on a colonist's Bio tab; already open, it moves to that colonist at the size it has.
-		void open(ui::Component& opener, ecs::EntityID colonistId, int player = 0);
+		void open(sitka::Component& opener, ecs::EntityID colonistId, int player = 0);
 		void close();
 
 		[[nodiscard]] bool			isOpen() const { return dialog.get() != nullptr; }
@@ -59,7 +59,7 @@ namespace world_sim {
 		void update(ecs::World& world, float deltaTime);
 
 	  private:
-		void build(ui::Dialog& shown);
+		void build(sitka::Dialog& shown);
 		void showTab(const std::string& tabId);
 		void mountTab(const std::string& tabId);
 		void sizeToContent();
@@ -77,23 +77,23 @@ namespace world_sim {
 		// Built only while the Log tab is shown.
 		ThoughtLogModel thoughtLog;
 
-		ui::Ref<ui::Dialog>	   dialog;
-		ui::Ref<ui::Component> avatarSlot;
-		ui::Ref<theme::Avatar> avatar;
-		ui::Ref<ui::Stat>	   ageStat;
-		ui::Ref<ui::Stat>	   moodStat;
-		ui::Ref<ui::TabBar>	   tabBar;
-		ui::Ref<ui::Component> tabArea;
-		ui::Ref<ui::Component> tabView;
+		sitka::Ref<sitka::Dialog>	   dialog;
+		sitka::Ref<sitka::Component> avatarSlot;
+		sitka::Ref<theme::Avatar> avatar;
+		sitka::Ref<sitka::Stat>	   ageStat;
+		sitka::Ref<sitka::Stat>	   moodStat;
+		sitka::Ref<sitka::TabBar>	   tabBar;
+		sitka::Ref<sitka::Component> tabArea;
+		sitka::Ref<sitka::Component> tabView;
 
-		ui::Ref<BioTabView>	   bioTab;
-		ui::Ref<NeedsTabView>  needsTab;
-		ui::Ref<SkillsTabView> skillsTab;
-		ui::Ref<SocialTabView> socialTab;
-		ui::Ref<GearTabView>   gearTab;
-		ui::Ref<MemoryTabView> memoryTab;
-		ui::Ref<TasksTabView>  tasksTab;
-		ui::Ref<LogTabView>	   logTab;
+		sitka::Ref<BioTabView>	   bioTab;
+		sitka::Ref<NeedsTabView>  needsTab;
+		sitka::Ref<SkillsTabView> skillsTab;
+		sitka::Ref<SocialTabView> socialTab;
+		sitka::Ref<GearTabView>   gearTab;
+		sitka::Ref<MemoryTabView> memoryTab;
+		sitka::Ref<TasksTabView>  tasksTab;
+		sitka::Ref<LogTabView>	   logTab;
 	};
 
 } // namespace world_sim

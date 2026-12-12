@@ -7,7 +7,7 @@
 #include <assets/ConditionConfig.h>
 #include <assets/ThoughtConfig.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <algorithm>
 #include <cassert>

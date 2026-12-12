@@ -187,28 +187,28 @@ namespace world_sim {
 	}
 
 	TEST(KeyGuideToggleTest, TheQuestionMarkCharacterAndAPressOfHToggleIt) {
-		using Type = foundation::InputEvent::Type;
+		using Type = sitka::InputEvent::Type;
 		EXPECT_TRUE(togglesKeyGuide({.type = Type::Char, .codepoint = U'?'}));
-		EXPECT_TRUE(togglesKeyGuide({.type = Type::KeyDown, .key = foundation::Key::H}));
-		EXPECT_TRUE(togglesKeyGuide({.type = Type::KeyDown, .mods = foundation::ModShift, .key = foundation::Key::H}));
+		EXPECT_TRUE(togglesKeyGuide({.type = Type::KeyDown, .key = sitka::Key::H}));
+		EXPECT_TRUE(togglesKeyGuide({.type = Type::KeyDown, .mods = sitka::ModShift, .key = sitka::Key::H}));
 	}
 
 	TEST(KeyGuideToggleTest, NothingElseTogglesIt) {
-		using Type = foundation::InputEvent::Type;
+		using Type = sitka::InputEvent::Type;
 		EXPECT_FALSE(togglesKeyGuide({.type = Type::Char, .codepoint = U'h'}));
 		EXPECT_FALSE(togglesKeyGuide({.type = Type::Char, .codepoint = U'H'}));
 		EXPECT_FALSE(togglesKeyGuide({.type = Type::Char, .codepoint = U'/'}));
-		EXPECT_FALSE(togglesKeyGuide({.type = Type::KeyDown, .repeat = true, .key = foundation::Key::H}));
-		EXPECT_FALSE(togglesKeyGuide({.type = Type::KeyUp, .key = foundation::Key::H}));
-		EXPECT_FALSE(togglesKeyGuide({.type = Type::KeyDown, .key = foundation::Key::Slash}));
-		EXPECT_FALSE(togglesKeyGuide({.type = Type::KeyDown, .key = foundation::Key::J}));
+		EXPECT_FALSE(togglesKeyGuide({.type = Type::KeyDown, .repeat = true, .key = sitka::Key::H}));
+		EXPECT_FALSE(togglesKeyGuide({.type = Type::KeyUp, .key = sitka::Key::H}));
+		EXPECT_FALSE(togglesKeyGuide({.type = Type::KeyDown, .key = sitka::Key::Slash}));
+		EXPECT_FALSE(togglesKeyGuide({.type = Type::KeyDown, .key = sitka::Key::J}));
 	}
 
 	// The game takes the toggle only while a drawing tool is active, no modal dialog is open, and Show key guide is on.
 	TEST(KeyGuideToggleTest, TheGameTakesItOnlyWhileAToolIsOnNoDialogIsOpenAndTheSettingIs) {
-		using Type = foundation::InputEvent::Type;
-		const foundation::InputEvent							  question{.type = Type::Char, .codepoint = U'?'};
-		const foundation::InputEvent							  pressH{.type = Type::KeyDown, .key = foundation::Key::H};
+		using Type = sitka::InputEvent::Type;
+		const sitka::InputEvent							  question{.type = Type::Char, .codepoint = U'?'};
+		const sitka::InputEvent							  pressH{.type = Type::KeyDown, .key = sitka::Key::H};
 		const KeyGuideToggle::State								  on{.toolActive = true, .modalDialogOpen = false, .showKeyGuide = true};
 		const std::vector<std::pair<KeyGuideToggle::State, bool>> cases{
 			{on, true},
@@ -228,17 +228,17 @@ namespace world_sim {
 	// A held `?` is a key-down, its `?`, then repeated key-downs each with a `?`: it toggles once, and a fresh press after
 	// the release toggles again.
 	TEST(KeyGuideToggleTest, AHeldQuestionMarkTogglesOnce) {
-		using Type = foundation::InputEvent::Type;
+		using Type = sitka::InputEvent::Type;
 		const KeyGuideToggle::State	 on{.toolActive = true, .modalDialogOpen = false, .showKeyGuide = true};
-		const foundation::InputEvent press{.type = Type::KeyDown, .mods = foundation::ModShift, .key = foundation::Key::Slash};
-		const foundation::InputEvent repeat{
-			.type = Type::KeyDown, .mods = foundation::ModShift, .repeat = true, .key = foundation::Key::Slash
+		const sitka::InputEvent press{.type = Type::KeyDown, .mods = sitka::ModShift, .key = sitka::Key::Slash};
+		const sitka::InputEvent repeat{
+			.type = Type::KeyDown, .mods = sitka::ModShift, .repeat = true, .key = sitka::Key::Slash
 		};
-		const foundation::InputEvent release{.type = Type::KeyUp, .mods = foundation::ModShift, .key = foundation::Key::Slash};
-		const foundation::InputEvent question{.type = Type::Char, .codepoint = U'?'};
+		const sitka::InputEvent release{.type = Type::KeyUp, .mods = sitka::ModShift, .key = sitka::Key::Slash};
+		const sitka::InputEvent question{.type = Type::Char, .codepoint = U'?'};
 		KeyGuideToggle				 toggle;
 		int							 toggles = 0;
-		const auto					 feed = [&](const foundation::InputEvent& event) {
+		const auto					 feed = [&](const sitka::InputEvent& event) {
 			  if (toggle.takes(event, on)) {
 				  ++toggles;
 			  }
@@ -262,7 +262,7 @@ namespace world_sim {
 		assets::PreviewStyle large;
 		large.rightAngleMarkerPx = 40.0F;
 		large.guideCrossingDotPx = 30.0F;
-		const auto inside = [](Foundation::Vec2 point, float reach) {
+		const auto inside = [](cedar::Vec2 point, float reach) {
 			return point.x - reach >= 0.0F && point.y - reach >= 0.0F && point.x + reach <= kLegendGlyphWidth &&
 				   point.y + reach <= kLegendGlyphHeight;
 		};
@@ -284,7 +284,7 @@ namespace world_sim {
 					for (int sample = 0; sample <= kArcSamples; ++sample) {
 						const float angle = arc.startRadians + (arc.sweepRadians * static_cast<float>(sample) / kArcSamples);
 						for (const float radius : {arc.radius - (arc.width * 0.5F), arc.radius + (arc.width * 0.5F)}) {
-							const Foundation::Vec2 point{
+							const cedar::Vec2 point{
 								arc.center.x + (radius * std::cos(angle)), arc.center.y + (radius * std::sin(angle))
 							};
 							EXPECT_TRUE(inside(point, 0.0F))
@@ -320,9 +320,9 @@ namespace world_sim {
 	TEST(LegendGlyphTest, EdgesTakeTheGeometryColourAndMarksTheMarkerLook) {
 		assets::PreviewStyle style;
 		style.markerOpacity = 0.7F;
-		const Foundation::Color geometry{0.25F, 0.5F, 0.75F, 1.0F};
-		const Foundation::Color marker{style.guideColor.r, style.guideColor.g, style.guideColor.b, 0.7F};
-		const auto				same = [](Foundation::Color left, Foundation::Color right) {
+		const cedar::Color geometry{0.25F, 0.5F, 0.75F, 1.0F};
+		const cedar::Color marker{style.guideColor.r, style.guideColor.g, style.guideColor.b, 0.7F};
+		const auto				same = [](cedar::Color left, cedar::Color right) {
 			 return left.r == right.r && left.g == right.g && left.b == right.b && left.a == right.a;
 		};
 

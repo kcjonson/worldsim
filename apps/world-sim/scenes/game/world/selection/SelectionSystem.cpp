@@ -23,8 +23,8 @@
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <offset/WallOffset.h>
 #include <predicates/Predicates.h>
-#include <primitives/Primitives.h>
-#include <utils/Log.h>
+#include <cedar/primitives/Primitives.h>
+#include <cedar/utils/Log.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/rendering/PackagedLayout.h> // shared crate+item placement (no drift)
 #include <world/rendering/PileLayout.h>	   // shared loose-pile placement (no drift)
@@ -84,7 +84,7 @@ namespace {
 		const assets::AssetSilhouette& sil, const assets::InstanceTransform& t, glm::vec2 worldPos
 	) {
 		const glm::vec2			local = t.toLocal(worldPos);
-		const geometry::Vec2i64 localMm = geometry::quantize(Foundation::Vec2{local.x, local.y});
+		const geometry::Vec2i64 localMm = geometry::quantize(cedar::Vec2{local.x, local.y});
 		// Hit-test against the closed hitRegion (whole-clump: gaps between disjoint
 		// blobs are clickable), not the crisp outline rings.
 		for (const auto& ring : sil.hitRegion) {
@@ -245,6 +245,8 @@ namespace {
 					return {type, static_cast<std::uint64_t>(s.id)};
 				} else if constexpr (std::is_same_v<T, FoundationSelection>) {
 					return {type, static_cast<std::uint64_t>(s.id)};
+				} else if constexpr (std::is_same_v<T, FloorRemovalSelection>) {
+					return {type, static_cast<std::uint64_t>(s.id)};
 				} else if constexpr (std::is_same_v<T, WorldEntitySelection>) {
 					// Positional, no integer id: fold the quantized position (low 32 bits
 					// of each mm axis) with a hash of the defName so two different-defName
@@ -270,18 +272,18 @@ namespace {
 	void appendWorldRings(
 		const std::vector<geometry::Ring>&			 rings,
 		const assets::InstanceTransform& t,
-		std::vector<std::vector<Foundation::Vec2>>&	 out
+		std::vector<std::vector<cedar::Vec2>>&	 out
 	) {
 		for (const auto& ring : rings) {
 			if (ring.size() < 2) {
 				continue;
 			}
-			std::vector<Foundation::Vec2> worldRing;
+			std::vector<cedar::Vec2> worldRing;
 			worldRing.reserve(ring.size());
 			for (const geometry::Vec2i64& mm : ring) {
-				const Foundation::Vec2 dq = geometry::dequantize(mm);
+				const cedar::Vec2 dq = geometry::dequantize(mm);
 				const glm::vec2		   w = t.toWorld({dq.x, dq.y});
-				worldRing.push_back(Foundation::Vec2{w.x, w.y});
+				worldRing.push_back(cedar::Vec2{w.x, w.y});
 			}
 			out.push_back(std::move(worldRing));
 		}
@@ -298,9 +300,9 @@ namespace {
 			geometry::Ring worldRing;
 			worldRing.reserve(ring.size());
 			for (const geometry::Vec2i64& mm : ring) {
-				const Foundation::Vec2 dq = geometry::dequantize(mm);
+				const cedar::Vec2 dq = geometry::dequantize(mm);
 				const glm::vec2		   w = t.toWorld({dq.x, dq.y});
-				worldRing.push_back(geometry::quantize(Foundation::Vec2{w.x, w.y}));
+				worldRing.push_back(geometry::quantize(cedar::Vec2{w.x, w.y}));
 			}
 			out.push_back(std::move(worldRing));
 		}
@@ -434,7 +436,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		auto* appearance = ecsWorld->getComponent<ecs::Appearance>(closestStation);
 		if (pos != nullptr && appearance != nullptr) {
 			candidates.emplace_back(
-				CraftingStationSelection{closestStation, appearance->defName, Foundation::Vec2{pos->value.x, pos->value.y}}
+				CraftingStationSelection{closestStation, appearance->defName, cedar::Vec2{pos->value.x, pos->value.y}}
 			);
 		}
 	}
@@ -503,7 +505,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		if (pos != nullptr && appearance != nullptr) {
 			bool isPackaged = ecsWorld->getComponent<ecs::Packaged>(closestStorage) != nullptr;
 			candidates.emplace_back(
-				FurnitureSelection{closestStorage, appearance->defName, Foundation::Vec2{pos->value.x, pos->value.y}, isPackaged}
+				FurnitureSelection{closestStorage, appearance->defName, cedar::Vec2{pos->value.x, pos->value.y}, isPackaged}
 			);
 		}
 	}
@@ -548,7 +550,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		auto* appearance = ecsWorld->getComponent<ecs::Appearance>(closestPile);
 		if (pos != nullptr && appearance != nullptr) {
 			candidates.emplace_back(
-				ResourcePileSelection{closestPile, appearance->defName, Foundation::Vec2{pos->value.x, pos->value.y}}
+				ResourcePileSelection{closestPile, appearance->defName, cedar::Vec2{pos->value.x, pos->value.y}}
 			);
 		}
 	}
@@ -559,7 +561,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		const auto* appearance = ecsWorld->getComponent<ecs::Appearance>(closestGround);
 		if (pos != nullptr && appearance != nullptr) {
 			candidates.emplace_back(
-				GroundThingSelection{closestGround, appearance->defName, Foundation::Vec2{pos->value.x, pos->value.y}}
+				GroundThingSelection{closestGround, appearance->defName, cedar::Vec2{pos->value.x, pos->value.y}}
 			);
 		}
 	}
@@ -623,7 +625,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 	// resolves uniquely except on a shared boundary, which the id tie-break settles.
 	const bool clickSeen = visibility == nullptr || visibility->isSeen(worldPos);
 	if (constructionWorld != nullptr && clickSeen) {
-		const auto						clickMm = geometry::quantize(Foundation::Vec2{worldPos.x, worldPos.y});
+		const auto						clickMm = geometry::quantize(cedar::Vec2{worldPos.x, worldPos.y});
 		construction::OpeningId hitOpening = construction::kInvalidOpening;
 		for (const auto& opening : constructionWorld->openings()) {
 			const geometry::Ring footprint = construction::openingFootprint(*constructionWorld, opening);
@@ -651,7 +653,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 	// config-agnostic), so query with the widest needed radius, then confirm the hit
 	// lies within its OWN segment's radius.
 	if (constructionWorld != nullptr && clickSeen) {
-		const auto clickMm = geometry::quantize(Foundation::Vec2{worldPos.x, worldPos.y});
+		const auto clickMm = geometry::quantize(cedar::Vec2{worldPos.x, worldPos.y});
 
 		const std::int64_t queryRadiusMm = std::max(kWallPickSlopMm, maxWallHalfThicknessMm());
 
@@ -669,11 +671,21 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		}
 	}
 
+	// Priority 2.8: a pending floor removal, the part of a floor a cut is taking off. It lies over the
+	// foundation it comes off, so it comes before it, and a click again on the spot reaches the foundation.
+	if (constructionWorld != nullptr && clickSeen) {
+		const construction::RemovalId removalId =
+			constructionWorld->removalAt(geometry::quantize(cedar::Vec2{worldPos.x, worldPos.y}));
+		if (removalId != construction::kInvalidRemoval) {
+			candidates.emplace_back(FloorRemovalSelection{removalId});
+		}
+	}
+
 	// Priority 3: Foundations (lowest). Quantize the click to integer mm and ask
 	// the ConstructionWorld for the topmost foundation containing it. A colonist or
 	// item sitting on the foundation outranks it via its earlier candidate slot.
 	if (constructionWorld != nullptr && clickSeen) {
-		auto foundationId = constructionWorld->foundationAt(geometry::quantize(Foundation::Vec2{worldPos.x, worldPos.y}));
+		auto foundationId = constructionWorld->foundationAt(geometry::quantize(cedar::Vec2{worldPos.x, worldPos.y}));
 		if (foundationId != construction::kInvalidFoundation) {
 			candidates.emplace_back(FoundationSelection{foundationId});
 		}
@@ -774,32 +786,48 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 		return;
 	}
 
-	// Foundations: outline the selected ring (no single point), reusing the ring
-	// stored in the ConstructionWorld. Drawn above the interim foundation render.
+	// A ring stored in the ConstructionWorld, outlined in gold above the interim foundation render.
+	const auto outlineRing = [&](const geometry::Ring& ring, const char* id) {
+		if (ring.size() < 3) {
+			return;
+		}
+		const std::size_t corners = ring.size();
+		for (std::size_t i = 0; i < corners; ++i) {
+			const auto from = geometry::dequantize(ring[i]);
+			const auto to = geometry::dequantize(ring[(i + 1) % corners]);
+			const auto fromOnScreen = camera->worldToScreen(from.x, from.y, viewportW, viewportH, kPixelsPerMeter);
+			const auto toOnScreen = camera->worldToScreen(to.x, to.y, viewportW, viewportH, kPixelsPerMeter);
+			cedar::Primitives::drawLine(
+				cedar::Primitives::LineArgs{
+					.start = cedar::Vec2{fromOnScreen.x, fromOnScreen.y},
+					.end = cedar::Vec2{toOnScreen.x, toOnScreen.y},
+					.style =
+						cedar::LineStyle{
+							.color = cedar::Color(1.0F, 0.85F, 0.0F, 0.9F), // Gold, matches entity indicator
+							.width = 3.0F,
+						},
+					.id = id,
+					.key = 100,
+				}
+			);
+		}
+	};
+
+	// Foundations: outline the selected ring (no single point).
 	if (auto* foundationSel = std::get_if<FoundationSelection>(&selection)) {
 		const construction::Foundation* foundation =
 			(constructionWorld != nullptr) ? constructionWorld->get(foundationSel->id) : nullptr;
-		if (foundation != nullptr && foundation->ring.size() >= 3) {
-			const std::size_t n = foundation->ring.size();
-			for (std::size_t i = 0; i < n; ++i) {
-				auto a = geometry::dequantize(foundation->ring[i]);
-				auto b = geometry::dequantize(foundation->ring[(i + 1) % n]);
-				auto sa = camera->worldToScreen(a.x, a.y, viewportW, viewportH, kPixelsPerMeter);
-				auto sb = camera->worldToScreen(b.x, b.y, viewportW, viewportH, kPixelsPerMeter);
-				Renderer::Primitives::drawLine(
-					Renderer::Primitives::LineArgs{
-						.start = Foundation::Vec2{sa.x, sa.y},
-						.end = Foundation::Vec2{sb.x, sb.y},
-						.style =
-							Foundation::LineStyle{
-								.color = Foundation::Color(1.0F, 0.85F, 0.0F, 0.9F), // Gold, matches entity indicator
-								.width = 3.0F,
-							},
-						.id = "foundation-selection-indicator",
-						.key = 100,
-					}
-				);
-			}
+		if (foundation != nullptr) {
+			outlineRing(foundation->ring, "foundation-selection-indicator");
+		}
+		return;
+	}
+
+	// A floor removal: outline the part it takes off.
+	if (auto* removalSel = std::get_if<FloorRemovalSelection>(&selection)) {
+		const construction::FloorRemoval* removal = constructionWorld != nullptr ? constructionWorld->getRemoval(removalSel->id) : nullptr;
+		if (removal != nullptr) {
+			outlineRing(removal->piece, "removal-selection-indicator");
 		}
 		return;
 	}
@@ -818,13 +846,13 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 				auto b = geometry::dequantize(footprint[(i + 1) % n]);
 				auto sa = camera->worldToScreen(a.x, a.y, viewportW, viewportH, kPixelsPerMeter);
 				auto sb = camera->worldToScreen(b.x, b.y, viewportW, viewportH, kPixelsPerMeter);
-				Renderer::Primitives::drawLine(
-					Renderer::Primitives::LineArgs{
-						.start = Foundation::Vec2{sa.x, sa.y},
-						.end = Foundation::Vec2{sb.x, sb.y},
+				cedar::Primitives::drawLine(
+					cedar::Primitives::LineArgs{
+						.start = cedar::Vec2{sa.x, sa.y},
+						.end = cedar::Vec2{sb.x, sb.y},
 						.style =
-							Foundation::LineStyle{
-								.color = Foundation::Color(1.0F, 0.85F, 0.0F, 0.9F), // Gold, matches wall/foundation indicator
+							cedar::LineStyle{
+								.color = cedar::Color(1.0F, 0.85F, 0.0F, 0.9F), // Gold, matches wall/foundation indicator
 								.width = 3.0F,
 							},
 						.id = "opening-selection-indicator",
@@ -855,13 +883,13 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 				auto b = geometry::dequantize(band[(i + 1) % n]);
 				auto sa = camera->worldToScreen(a.x, a.y, viewportW, viewportH, kPixelsPerMeter);
 				auto sb = camera->worldToScreen(b.x, b.y, viewportW, viewportH, kPixelsPerMeter);
-				Renderer::Primitives::drawLine(
-					Renderer::Primitives::LineArgs{
-						.start = Foundation::Vec2{sa.x, sa.y},
-						.end = Foundation::Vec2{sb.x, sb.y},
+				cedar::Primitives::drawLine(
+					cedar::Primitives::LineArgs{
+						.start = cedar::Vec2{sa.x, sa.y},
+						.end = cedar::Vec2{sb.x, sb.y},
 						.style =
-							Foundation::LineStyle{
-								.color = Foundation::Color(1.0F, 0.85F, 0.0F, 0.9F), // Gold, matches foundation indicator
+							cedar::LineStyle{
+								.color = cedar::Color(1.0F, 0.85F, 0.0F, 0.9F), // Gold, matches foundation indicator
 								.width = 3.0F,
 							},
 						.id = "wall-segment-selection-indicator",
@@ -892,7 +920,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 	// Composite selections (packaged furniture, piles) collect world-mm rings here to union.
 	std::vector<geometry::Ring> compositeMm;
 	// Everything but a parts item is one piece of closed rings.
-	std::vector<std::vector<Foundation::Vec2>> worldRings;
+	std::vector<std::vector<cedar::Vec2>> worldRings;
 
 	// World entities: re-resolve the live PlacedEntity by defName + position and
 	// build its silhouette at the static/baked transform. A felled or unloaded
@@ -979,10 +1007,10 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 				piece.closed = false;
 				piece.anchorY = assets::computeAnchorY(pos->value.y, layout->layout.strips[strip].anchorLocalY, 1.0F);
 				for (const std::vector<glm::vec2>& line : item->stripLines[strip]) {
-					std::vector<Foundation::Vec2>& worldLine = piece.lines.emplace_back();
+					std::vector<cedar::Vec2>& worldLine = piece.lines.emplace_back();
 					worldLine.reserve(line.size());
 					for (const glm::vec2& point : line) {
-						worldLine.push_back(Foundation::Vec2{pos->value.x + point.x, pos->value.y + point.y});
+						worldLine.push_back(cedar::Vec2{pos->value.x + point.x, pos->value.y + point.y});
 					}
 				}
 			}
@@ -1012,10 +1040,10 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 
 	if (!compositeMm.empty()) {
 		for (const geometry::Ring& ring : unionCompositeRings(std::move(compositeMm))) {
-			std::vector<Foundation::Vec2> worldRing;
+			std::vector<cedar::Vec2> worldRing;
 			worldRing.reserve(ring.size());
 			for (const geometry::Vec2i64& mm : ring) {
-				const Foundation::Vec2 w = geometry::dequantize(mm);
+				const cedar::Vec2 w = geometry::dequantize(mm);
 				worldRing.push_back(w);
 			}
 			worldRings.push_back(std::move(worldRing));

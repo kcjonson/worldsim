@@ -29,7 +29,7 @@
 #include <string>
 #include <vector>
 
-namespace Renderer {
+namespace cedar {
 	class CoordinateSystem;
 }
 
@@ -37,7 +37,7 @@ namespace assets {
 	struct AssetDefinition;
 }
 
-namespace renderer {
+namespace cedar {
 	struct TessellatedMesh;
 }
 
@@ -153,7 +153,7 @@ namespace worldview {
 		struct Args {
 			/// The coordinate system to put back after each render. salal's Primitives takes one but has no
 			/// getter, so the caller says which: the app's, or null where there is none (tests, tools).
-			Renderer::CoordinateSystem* restoreCoordinateSystem = nullptr;
+			cedar::CoordinateSystem* restoreCoordinateSystem = nullptr;
 			/// Largest render target edge; a supersampled mip bigger than this renders in tiles.
 			int maxRenderSize = 4096;
 			/// Builds the variants' paths, and runs the filters' rows, in parallel when given. A pool runs
@@ -223,7 +223,7 @@ namespace worldview {
 		// The meshes drawn once into a renderSize square covering one period: premultiplied 8-bit sRGB,
 		// rows top to bottom. Empty when a render target couldn't be made.
 		[[nodiscard]] std::vector<uint8_t>
-		render(std::span<const renderer::TessellatedMesh> meshes, float periodMeters, int renderSize) const;
+		render(std::span<const cedar::TessellatedMesh> meshes, float periodMeters, int renderSize) const;
 
 		Args args;
 	};

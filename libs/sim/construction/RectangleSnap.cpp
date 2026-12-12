@@ -48,8 +48,8 @@ namespace construction {
 		const ConstructionWorld&		  world,
 		const assets::SnappingConfig&	  snapping,
 		const DrawingAids&				  aids,
-		::Foundation::Vec2				  cursor,
-		std::optional<::Foundation::Vec2> firstCorner,
+		::cedar::Vec2				  cursor,
+		std::optional<::cedar::Vec2> firstCorner,
 		bool							  freeform
 	) {
 		if (freeform) {
@@ -76,7 +76,7 @@ namespace construction {
 		};
 	}
 
-	std::optional<RectangleShape> rectangleFromCorners(::Foundation::Vec2 firstCorner, ::Foundation::Vec2 secondCorner) {
+	std::optional<RectangleShape> rectangleFromCorners(::cedar::Vec2 firstCorner, ::cedar::Vec2 secondCorner) {
 		const double width = std::abs(static_cast<double>(secondCorner.x) - static_cast<double>(firstCorner.x));
 		const double depth = std::abs(static_cast<double>(secondCorner.y) - static_cast<double>(firstCorner.y));
 		if (!(width > kMinimumSideMeters && depth > kMinimumSideMeters)) {

@@ -1,6 +1,6 @@
 #include "test-support/RepoRoot.h"
 
-#include <utils/ResourcePath.h>
+#include <cedar/utils/ResourcePath.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -16,7 +16,7 @@ namespace test_support {
 	namespace {
 
 		std::filesystem::path findRepoRoot() {
-			const std::filesystem::path executableFolder = Foundation::getExecutableDir();
+			const std::filesystem::path executableFolder = cedar::getExecutableDir();
 			std::filesystem::path		folder = executableFolder;
 			while (!folder.empty()) {
 				std::error_code ignored;

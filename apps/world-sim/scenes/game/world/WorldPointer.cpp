@@ -20,8 +20,8 @@ namespace world_sim {
 		return interfaceHit(windowPointer / uiScale) ? PointerTarget::Interface : PointerTarget::World;
 	}
 
-	void WindowPresence::observe(foundation::InputEvent::Type type) {
-		using Type = foundation::InputEvent::Type;
+	void WindowPresence::observe(sitka::InputEvent::Type type) {
+		using Type = sitka::InputEvent::Type;
 		switch (type) {
 			case Type::PointerEnter:
 				pointerInWindow = true;
@@ -53,7 +53,7 @@ namespace world_sim {
 
 	PointerAction drawingPointerAction(
 		PointerInput			input,
-		foundation::MouseButton button,
+		sitka::MouseButton button,
 		PointerTarget			target,
 		bool					withTool,
 		std::optional<ToolKind> activeTool,
@@ -63,17 +63,17 @@ namespace world_sim {
 		const bool onWorld = withTool && target == PointerTarget::World;
 		switch (input) {
 			case PointerInput::Press:
-				return rectangleTool && button == foundation::MouseButton::Left && onWorld ? PointerAction::DeliverPress : PointerAction::Ignore;
+				return rectangleTool && button == sitka::MouseButton::Left && onWorld ? PointerAction::DeliverPress : PointerAction::Ignore;
 			case PointerInput::LeftButtonUpThisFrame:
 				return pressPending ? PointerAction::CancelPress : PointerAction::Ignore;
 			case PointerInput::Release:
 				if (!activeTool) {
 					return PointerAction::PassOn;
 				}
-				if (button == foundation::MouseButton::Right) {
+				if (button == sitka::MouseButton::Right) {
 					return PointerAction::RightClick;
 				}
-				if (button != foundation::MouseButton::Left) {
+				if (button != sitka::MouseButton::Left) {
 					return PointerAction::Ignore;
 				}
 				if (onWorld) {

@@ -5,8 +5,8 @@
 
 #include "world/chunk/ChunkCoordinate.h"
 
-#include <graphics/Rect.h>
-#include <math/Types.h>
+#include <cedar/graphics/Rect.h>
+#include <cedar/math/Types.h>
 
 #include <array>
 #include <cstddef>
@@ -98,11 +98,11 @@ class WorldCamera {
 	/// @param viewportWidth Viewport width in pixels
 	/// @param viewportHeight Viewport height in pixels
 	/// @param pixelsPerMeter Scale factor (pixels per world unit)
-	[[nodiscard]] Foundation::Rect getVisibleRect(int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
+	[[nodiscard]] cedar::Rect getVisibleRect(int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
 		float worldWidth = static_cast<float>(viewportWidth) / (pixelsPerMeter * m_zoom);
 		float worldHeight = static_cast<float>(viewportHeight) / (pixelsPerMeter * m_zoom);
 
-		return Foundation::Rect{
+		return cedar::Rect{
 			m_position.x - worldWidth * 0.5F,
 			m_position.y - worldHeight * 0.5F,
 			worldWidth,
@@ -113,7 +113,7 @@ class WorldCamera {
 	/// Get corners of visible world rectangle
 	[[nodiscard]] std::pair<WorldPosition, WorldPosition>
 	getVisibleCorners(int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
-		Foundation::Rect rect = getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeter);
+		cedar::Rect rect = getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeter);
 		return {
 			WorldPosition{rect.x, rect.y},
 			WorldPosition{rect.x + rect.width, rect.y + rect.height}
@@ -127,7 +127,7 @@ class WorldCamera {
 	/// @param viewportHeight Viewport height in pixels
 	/// @param pixelsPerMeter Scale factor (pixels per world unit)
 	[[nodiscard]] WorldPosition screenToWorld(float screenX, float screenY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
-		Foundation::Rect rect = getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeter);
+		cedar::Rect rect = getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeter);
 		float normalizedX = screenX / static_cast<float>(viewportWidth);
 		float normalizedY = screenY / static_cast<float>(viewportHeight);
 		return WorldPosition{
@@ -142,11 +142,11 @@ class WorldCamera {
 	/// @param viewportWidth Viewport width in pixels
 	/// @param viewportHeight Viewport height in pixels
 	/// @param pixelsPerMeter Scale factor (pixels per world unit)
-	[[nodiscard]] Foundation::Vec2 worldToScreen(float worldX, float worldY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
-		Foundation::Rect rect = getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeter);
+	[[nodiscard]] cedar::Vec2 worldToScreen(float worldX, float worldY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
+		cedar::Rect rect = getVisibleRect(viewportWidth, viewportHeight, pixelsPerMeter);
 		float normalizedX = (worldX - rect.x) / rect.width;
 		float normalizedY = (worldY - rect.y) / rect.height;
-		return Foundation::Vec2{
+		return cedar::Vec2{
 			normalizedX * static_cast<float>(viewportWidth),
 			normalizedY * static_cast<float>(viewportHeight)
 		};

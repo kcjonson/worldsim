@@ -1,7 +1,7 @@
 #include "PauseMenuDialog.h"
 
-#include <ui/Context.h>
-#include <ui/components/ListRow.h>
+#include <sitka/Context.h>
+#include <sitka/components/ListRow.h>
 
 #include <string>
 #include <utility>
@@ -21,18 +21,18 @@ namespace world_sim {
 		  onMainMenu(args.onMainMenu),
 		  onQuitGame(args.onQuitGame) {}
 
-	void PauseMenuDialog::open(ui::Component& opener, int player) {
+	void PauseMenuDialog::open(sitka::Component& opener, int player) {
 		if (isOpen()) {
 			return;
 		}
 		this->player = player;
-		dialog = ui::Dialog::open(
+		dialog = sitka::Dialog::open(
 			opener,
 			{
 				.id = "pause_menu",
 				.title = "Menu",
 				.kicker = "Paused",
-				.panelSize = {kDialogWidth, ui::kAuto},
+				.panelSize = {kDialogWidth, sitka::kAuto},
 				.onClose =
 					[this] {
 						dialog = {};
@@ -43,31 +43,31 @@ namespace world_sim {
 			},
 			player
 		);
-		if (ui::Dialog* shown = dialog.get()) {
+		if (sitka::Dialog* shown = dialog.get()) {
 			build(*shown);
 		}
 	}
 
 	void PauseMenuDialog::close() {
-		if (ui::Dialog* shown = dialog.get()) {
-			ui::Context&			  context = *shown->getContext();
-			const ui::Ref<ui::Dialog> entry = dialog;
+		if (sitka::Dialog* shown = dialog.get()) {
+			sitka::Context&			  context = *shown->getContext();
+			const sitka::Ref<sitka::Dialog> entry = dialog;
 			dialog = {};
 			context.closeOverlay(entry);
 		}
 	}
 
-	void PauseMenuDialog::build(ui::Dialog& shown) {
-		const ui::Ref<ui::Component> rows = shown.content().addChild<ui::Component>({
-			.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = 2.0F},
+	void PauseMenuDialog::build(sitka::Dialog& shown) {
+		const sitka::Ref<sitka::Component> rows = shown.content().addChild<sitka::Component>({
+			.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 2.0F},
 		});
 		// A row with no action is disabled, and dimmed, since ListRow draws disabled the same as enabled.
 		const auto row = [&rows](const char* id, const char* label, const char* hint, const char* icon, std::function<void()> action) {
 			const bool available = action != nullptr;
-			return rows.addChild<ui::ListRow>({
+			return rows.addChild<sitka::ListRow>({
 				.id = id,
 				.enabled = available,
-				.size = {ui::percent(100.0F), kRowHeight},
+				.size = {sitka::percent(100.0F), kRowHeight},
 				.label = label,
 				.trailing = hint,
 				.icon = icon,
@@ -77,8 +77,8 @@ namespace world_sim {
 		};
 		// First, so the focus the dialog moves in lands here: Space, the pause key, resumes rather than
 		// pressing Main Menu.
-		const ui::Ref<ui::ListRow> resume = row("pause_menu_resume", "Resume", "Back to the colony", "play", [this] {
-			if (ui::Dialog* shown = dialog.get()) {
+		const sitka::Ref<sitka::ListRow> resume = row("pause_menu_resume", "Resume", "Back to the colony", "play", [this] {
+			if (sitka::Dialog* shown = dialog.get()) {
 				shown->close();
 			}
 		});
@@ -86,7 +86,7 @@ namespace world_sim {
 		row("pause_menu_load", "Load", "Not available yet", "list", nullptr);
 		// Focus goes back to Resume first, so the menu Settings returns to resumes on Space as it did when it opened.
 		row("pause_menu_settings", "Settings", "Interface and drawing", "gear", [this, resume] {
-			if (ui::Dialog* shown = dialog.get()) {
+			if (sitka::Dialog* shown = dialog.get()) {
 				shown->getContext()->focus(resume, player);
 			}
 			if (onSettings) {

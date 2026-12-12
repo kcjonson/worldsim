@@ -11,17 +11,17 @@
 #include <assets/PartsList.h>
 #include <assets/TurnQuanta.h>
 #include <assets/ViewConfig.h>
-#include <input/InputTypes.h>
+#include <sitka/input/InputTypes.h>
 #include <theme/Tokens.h>
-#include <ui/Context.h>
-#include <ui/components/Badge.h>
-#include <ui/components/Button.h>
-#include <ui/components/Checkbox.h>
-#include <ui/components/SegmentedControl.h>
-#include <ui/components/TextInput.h>
-#include <ui/shapes/Rectangle.h>
-#include <ui/shapes/Text.h>
-#include <ui/theme/Tokens.h>
+#include <sitka/Context.h>
+#include <sitka/components/Badge.h>
+#include <sitka/components/Button.h>
+#include <sitka/components/Checkbox.h>
+#include <sitka/components/SegmentedControl.h>
+#include <sitka/components/TextInput.h>
+#include <sitka/shapes/Rectangle.h>
+#include <sitka/shapes/Text.h>
+#include <sitka/theme/Tokens.h>
 #include <world/rendering/ItemViewDrawing.h>
 
 #include <algorithm>
@@ -77,8 +77,8 @@ namespace asset_manager {
 			return {};
 		}
 
-		ui::Layout row(float gap) {
-			return {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Row, .gap = gap, .alignItems = ui::AlignItems::Center, .flexShrink = 0.0F};
+		sitka::Layout row(float gap) {
+			return {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Row, .gap = gap, .alignItems = sitka::AlignItems::Center, .flexShrink = 0.0F};
 		}
 
 		std::string readFile(const std::filesystem::path& path) {
@@ -106,14 +106,14 @@ namespace asset_manager {
 			return s;
 		}
 
-		ui::Layout flex(ui::FlexDirection direction, float gap, float grow = 0.0F) {
-			return {.display = ui::Display::Flex, .flexDirection = direction, .gap = gap, .flexGrow = grow};
+		sitka::Layout flex(sitka::FlexDirection direction, float gap, float grow = 0.0F) {
+			return {.display = sitka::Display::Flex, .flexDirection = direction, .gap = gap, .flexGrow = grow};
 		}
 
 		// A column shrinks its children down to nothing, text included, so what must keep its height
 		// doesn't shrink, and the part that scrolls or stretches takes up the difference.
-		const ui::Layout kKeepHeight{.flexShrink = 0.0F};
-		const ui::Layout kHug{.flexShrink = 0.0F, .alignSelf = ui::AlignItems::Start};
+		const sitka::Layout kKeepHeight{.flexShrink = 0.0F};
+		const sitka::Layout kHug{.flexShrink = 0.0F, .alignSelf = sitka::AlignItems::Start};
 
 	} // namespace
 
@@ -150,25 +150,25 @@ namespace asset_manager {
 		sheetPreviews.clear();
 		partsList = {};
 		turnEntry = {};
-		content = addChild<ui::Component>({
-			.size = {ui::percent(100.0F), ui::percent(100.0F)},
-			.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kGap, .padding = kPad},
+		content = addChild<sitka::Component>({
+			.size = {sitka::percent(100.0F), sitka::percent(100.0F)},
+			.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kGap, .padding = kPad},
 		});
 		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
 		if (def == nullptr) {
-			content.addChild<ui::Text>(
-				{.layout = kKeepHeight, .style = ui::styles::text::secondary, .text = "Select an asset from the tree"}
+			content.addChild<sitka::Text>(
+				{.layout = kKeepHeight, .style = sitka::styles::text::secondary, .text = "Select an asset from the tree"}
 			);
 			return;
 		}
 
 		const std::string category = def->baseFolder.empty() ? "asset" : def->baseFolder.parent_path().filename().string();
-		content.addChild<ui::Text>({.layout = kKeepHeight, .style = ui::styles::label, .text = toUpper(category)});
-		content.addChild<ui::Text>({.layout = kKeepHeight, .style = ui::styles::text::title, .text = defName});
-		content.addChild<ui::Badge>({
+		content.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::label, .text = toUpper(category)});
+		content.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::text::title, .text = defName});
+		content.addChild<sitka::Badge>({
 			.layout = kHug,
 			.label = parts ? "PARTS" : procedural ? "PROCEDURAL" : "SIMPLE",
-			.tone = parts ? ui::Tone::Default : procedural ? ui::Tone::Accent : ui::Tone::Info,
+			.tone = parts ? sitka::Tone::Default : procedural ? sitka::Tone::Accent : sitka::Tone::Info,
 		});
 
 		if (parts) {
@@ -177,25 +177,25 @@ namespace asset_manager {
 			if (!pickedRow().has_value()) {
 				partsPick.reset();
 			}
-			ui::Ref<ui::Component> columns = content.addChild<ui::Component>({.minSize = {ui::kAuto, 0.0F}, .layout = flex(ui::FlexDirection::Row, 20.0F, 1.0F)});
-			partsPreview(columns.addChild<ui::Component>({.layout = flex(ui::FlexDirection::Column, kGap, 1.0F)}));
-			partsInfo(columns.addChild<ui::Component>({
+			sitka::Ref<sitka::Component> columns = content.addChild<sitka::Component>({.minSize = {sitka::kAuto, 0.0F}, .layout = flex(sitka::FlexDirection::Row, 20.0F, 1.0F)});
+			partsPreview(columns.addChild<sitka::Component>({.layout = flex(sitka::FlexDirection::Column, kGap, 1.0F)}));
+			partsInfo(columns.addChild<sitka::Component>({
 				.id = "am_parts_info",
-				.size = {kInfoWidth, ui::kAuto},
+				.size = {kInfoWidth, sitka::kAuto},
 				// Room on the right for the scrollbar, so wrapped text never runs under it.
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kGap, .padding = {0.0F, kGap, 0.0F, 0.0F}},
-				.overflow = ui::Overflow::Scroll,
+				.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kGap, .padding = {0.0F, kGap, 0.0F, 0.0F}},
+				.overflow = sitka::Overflow::Scroll,
 			}));
 			return;
 		}
 
 		if (ground) {
-			content.addChild<ui::SegmentedControl>({
+			content.addChild<sitka::SegmentedControl>({
 				.id = "am_ground_mode",
 				.layout = kHug,
 				.options = {"Vectors", "Bake"},
 				.selected = bakeMode ? 1 : 0,
-				.controlSize = ui::ControlSize::Sm,
+				.controlSize = sitka::ControlSize::Sm,
 				.onChange =
 					[this](int index) {
 						bakeMode = index == 1;
@@ -205,8 +205,8 @@ namespace asset_manager {
 			if (bakeMode) {
 				content.addChild<GroundBakeView>({
 					.id = "am_ground_bake",
-					.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kGap, .flexGrow = 1.0F},
-					.overflow = ui::Overflow::Scroll,
+					.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = kGap, .flexGrow = 1.0F},
+					.overflow = sitka::Overflow::Scroll,
 					.defName = defName,
 					.coordinateSystem = coordinateSystem,
 				});
@@ -214,19 +214,19 @@ namespace asset_manager {
 			}
 		}
 
-		ui::Ref<ui::Component> columns = content.addChild<ui::Component>({.layout = flex(ui::FlexDirection::Row, 20.0F, 1.0F)});
-		preview(columns.addChild<ui::Component>({.layout = flex(ui::FlexDirection::Column, kGap, 1.0F)}));
-		info(columns.addChild<ui::Component>({.size = {kInfoWidth, ui::kAuto}, .layout = flex(ui::FlexDirection::Column, kGap)}));
+		sitka::Ref<sitka::Component> columns = content.addChild<sitka::Component>({.layout = flex(sitka::FlexDirection::Row, 20.0F, 1.0F)});
+		preview(columns.addChild<sitka::Component>({.layout = flex(sitka::FlexDirection::Column, kGap, 1.0F)}));
+		info(columns.addChild<sitka::Component>({.size = {kInfoWidth, sitka::kAuto}, .layout = flex(sitka::FlexDirection::Column, kGap)}));
 	}
 
 	// One framed thumbnail, or six in a 2x3 grid under Randomize; the collider over the first. A ground
 	// tile, procedural or SVG, puts the first variant, tiled 3x3, to the left of the grid.
-	void AssetDetailView::preview(ui::Ref<ui::Component> column) {
-		const auto cell = [this](ui::Ref<ui::Component> parent, int index) {
-			ui::Ref<ui::Rectangle> frame =
-				parent.addChild<ui::Rectangle>({.layout = {.padding = 8.0F, .flexGrow = 1.0F}, .style = ui::styles::inset});
+	void AssetDetailView::preview(sitka::Ref<sitka::Component> column) {
+		const auto cell = [this](sitka::Ref<sitka::Component> parent, int index) {
+			sitka::Ref<sitka::Rectangle> frame =
+				parent.addChild<sitka::Rectangle>({.layout = {.padding = 8.0F, .flexGrow = 1.0F}, .style = sitka::styles::inset});
 			variants[static_cast<std::size_t>(index)] = frame.addChild<AssetThumbnail>({
-				.size = {ui::percent(100.0F), ui::percent(100.0F)},
+				.size = {sitka::percent(100.0F), sitka::percent(100.0F)},
 				.animated = true,
 				.collider = index == 0 && !ground,
 				.coordinateSystem = coordinateSystem,
@@ -235,21 +235,21 @@ namespace asset_manager {
 		if (!procedural && !ground) {
 			cell(column, 0);
 		} else {
-			column.addChild<ui::Button>({.layout = kHug, .label = "Randomize", .controlSize = ui::ControlSize::Sm, .onPress = [this] {
+			column.addChild<sitka::Button>({.layout = kHug, .label = "Randomize", .controlSize = sitka::ControlSize::Sm, .onPress = [this] {
 											 randomize();
 										 }});
-			ui::Ref<ui::Component> grid = column;
+			sitka::Ref<sitka::Component> grid = column;
 			if (ground) {
-				ui::Ref<ui::Component> row = column.addChild<ui::Component>({.layout = flex(ui::FlexDirection::Row, kGap, 1.0F)});
-				ui::Ref<ui::Rectangle> frame =
-					row.addChild<ui::Rectangle>({.layout = {.padding = 8.0F, .flexGrow = 2.0F}, .style = ui::styles::inset});
+				sitka::Ref<sitka::Component> row = column.addChild<sitka::Component>({.layout = flex(sitka::FlexDirection::Row, kGap, 1.0F)});
+				sitka::Ref<sitka::Rectangle> frame =
+					row.addChild<sitka::Rectangle>({.layout = {.padding = 8.0F, .flexGrow = 2.0F}, .style = sitka::styles::inset});
 				tiling = frame.addChild<AssetThumbnail>(
-					{.size = {ui::percent(100.0F), ui::percent(100.0F)}, .tiles = 3, .coordinateSystem = coordinateSystem}
+					{.size = {sitka::percent(100.0F), sitka::percent(100.0F)}, .tiles = 3, .coordinateSystem = coordinateSystem}
 				);
-				grid = row.addChild<ui::Component>({.layout = flex(ui::FlexDirection::Column, kGap, 1.0F)});
+				grid = row.addChild<sitka::Component>({.layout = flex(sitka::FlexDirection::Column, kGap, 1.0F)});
 			}
 			for (int row = 0; row < 3; ++row) {
-				ui::Ref<ui::Component> pair = grid.addChild<ui::Component>({.layout = flex(ui::FlexDirection::Row, kGap, 1.0F)});
+				sitka::Ref<sitka::Component> pair = grid.addChild<sitka::Component>({.layout = flex(sitka::FlexDirection::Row, kGap, 1.0F)});
 				cell(pair, row * 2);
 				cell(pair, (row * 2) + 1);
 			}
@@ -258,9 +258,9 @@ namespace asset_manager {
 	}
 
 	// The asset's facts, its validation issues, and its source XML.
-	void AssetDetailView::info(ui::Ref<ui::Component> column) {
+	void AssetDetailView::info(sitka::Ref<sitka::Component> column) {
 		const assets::AssetDefinition&		   def = *assets::AssetRegistry::Get().getDefinition(defName);
-		const ui::Theme&					   palette = getContext()->getTheme();
+		const sitka::Theme&					   palette = getContext()->getTheme();
 
 		std::string meta;
 		if (!def.label.empty()) {
@@ -284,7 +284,7 @@ namespace asset_manager {
 			}
 			meta += "\ngroups  " + groups;
 		}
-		column.addChild<ui::Text>({.layout = kKeepHeight, .style = ui::styles::text::secondary, .text = meta, .wrap = true});
+		column.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::text::secondary, .text = meta, .wrap = true});
 
 		std::string warnings;
 		bool		anyError = false;
@@ -301,10 +301,10 @@ namespace asset_manager {
 			warnings += issue.message;
 		}
 		if (!warnings.empty()) {
-			const ui::ColorToken tone = anyError ? theme::tokens::theme::color::statusCrit : theme::tokens::theme::color::statusWarn;
-			column.addChild<ui::Text>(
+			const sitka::ColorToken tone = anyError ? theme::tokens::theme::color::statusCrit : theme::tokens::theme::color::statusWarn;
+			column.addChild<sitka::Text>(
 				{.layout = kKeepHeight,
-				 .style = ui::styles::text::body.extend({.color = palette.get(tone)}),
+				 .style = sitka::styles::text::body.extend({.color = palette.get(tone)}),
 				 .text = warnings,
 				 .wrap = true}
 			);
@@ -314,44 +314,44 @@ namespace asset_manager {
 
 	// The def's source XML in a well that scrolls, filling the column's height, or at its full height in a
 	// column that scrolls itself.
-	void AssetDetailView::definitionWell(ui::Ref<ui::Component> column, bool fill) {
+	void AssetDetailView::definitionWell(sitka::Ref<sitka::Component> column, bool fill) {
 		const assets::AssetDefinition&		  def = *assets::AssetRegistry::Get().getDefinition(defName);
 		const std::filesystem::path xmlPath = def.baseFolder / (def.baseFolder.filename().string() + ".xml");
-		column.addChild<ui::Text>(
-			{.layout = kKeepHeight, .style = ui::styles::label, .text = toUpper("Definition  -  " + xmlPath.filename().string())}
+		column.addChild<sitka::Text>(
+			{.layout = kKeepHeight, .style = sitka::styles::label, .text = toUpper("Definition  -  " + xmlPath.filename().string())}
 		);
-		ui::Ref<ui::Rectangle> well = column.addChild<ui::Rectangle>({
+		sitka::Ref<sitka::Rectangle> well = column.addChild<sitka::Rectangle>({
 			.layout =
-				{.display = ui::Display::Flex,
-				 .flexDirection = ui::FlexDirection::Column,
+				{.display = sitka::Display::Flex,
+				 .flexDirection = sitka::FlexDirection::Column,
 				 .padding = kGap,
 				 .flexGrow = fill ? 1.0F : 0.0F,
 				 .flexShrink = fill ? 1.0F : 0.0F},
-			.style = ui::styles::inset,
-			.overflow = ui::Overflow::Scroll,
+			.style = sitka::styles::inset,
+			.overflow = sitka::Overflow::Scroll,
 		});
 		// Unwrapped, as the file reads: a long path has nowhere to break, so the well scrolls sideways.
-		well.addChild<ui::Text>(
-			{.layout = {.alignSelf = ui::AlignItems::Start}, .style = ui::styles::text::mono, .text = readFile(xmlPath)}
+		well.addChild<sitka::Text>(
+			{.layout = {.alignSelf = sitka::AlignItems::Start}, .style = sitka::styles::text::mono, .text = readFile(xmlPath)}
 		);
 	}
 
 	// The item view at the pane's turn, its controls and overlay toggles above it, the sheet of turns below.
-	void AssetDetailView::partsPreview(ui::Ref<ui::Component> column) {
+	void AssetDetailView::partsPreview(sitka::Ref<sitka::Component> column) {
 		const assets::AssetDefinition&	def = *assets::AssetRegistry::Get().getDefinition(defName);
 		const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;
 		const std::vector<uint32_t>		marked = pickedPlacements(*def.parts, pickedRow());
 
-		ui::Ref<ui::Component> controls = column.addChild<ui::Component>({.layout = row(kGap)});
-		controls.addChild<ui::Button>({
+		sitka::Ref<sitka::Component> controls = column.addChild<sitka::Component>({.layout = row(kGap)});
+		controls.addChild<sitka::Button>({
 			.id = "am_turn_back",
 			.label = std::format("-{}", kStepDegrees),
-			.controlSize = ui::ControlSize::Sm,
+			.controlSize = sitka::ControlSize::Sm,
 			.onPress = [this] { setPartsTurn((partsTurnQuanta + assets::kTurnQuantaPerTurn - kStepDegrees * kQuantaPerDegree) % assets::kTurnQuantaPerTurn); },
 		});
-		turnEntry = controls.addChild<ui::TextInput>({
+		turnEntry = controls.addChild<sitka::TextInput>({
 			.id = "am_turn",
-			.size = {88.0F, ui::kAuto},
+			.size = {88.0F, sitka::kAuto},
 			.text = degreesText(partsTurnQuanta),
 			.onSubmit =
 				[this](const std::string& text) {
@@ -363,13 +363,13 @@ namespace asset_manager {
 					setPartsTurn(whole ? assets::turnQuantaFromDegrees(std::fmod(degrees, 360.0)) : partsTurnQuanta);
 				},
 		});
-		controls.addChild<ui::Button>({
+		controls.addChild<sitka::Button>({
 			.id = "am_turn_forward",
 			.label = std::format("+{}", kStepDegrees),
-			.controlSize = ui::ControlSize::Sm,
+			.controlSize = sitka::ControlSize::Sm,
 			.onPress = [this] { setPartsTurn((partsTurnQuanta + kStepDegrees * kQuantaPerDegree) % assets::kTurnQuantaPerTurn); },
 		});
-		controls.addChild<ui::Text>({.style = ui::styles::text::secondary, .text = "degrees    click the view, then Left / Right turn it, Alt 1 degree"});
+		controls.addChild<sitka::Text>({.style = sitka::styles::text::secondary, .text = "degrees    click the view, then Left / Right turn it, Alt 1 degree"});
 
 		// The detail level, the finest unless one is picked; the counts follow it, so a pick rebuilds the pane.
 		std::vector<std::string> levels;
@@ -377,12 +377,12 @@ namespace asset_manager {
 			levels.push_back(std::format("{:g} px/m", density));
 		}
 		if (levels.size() > 1) {
-			column.addChild<ui::SegmentedControl>({
+			column.addChild<sitka::SegmentedControl>({
 				.id = "am_level",
 				.layout = kHug,
 				.options = levels,
 				.selected = partsPreviewLevel(def, partsLevel),
-				.controlSize = ui::ControlSize::Sm,
+				.controlSize = sitka::ControlSize::Sm,
 				.onChange =
 					[this](int index) {
 						partsLevel = static_cast<uint8_t>(index);
@@ -393,11 +393,11 @@ namespace asset_manager {
 		}
 
 		// The toggles are the legend: each overlay's swatch beside its name.
-		ui::Ref<ui::Component> legend = column.addChild<ui::Component>({.id = "am_overlays", .layout = row(16.0F)});
+		sitka::Ref<sitka::Component> legend = column.addChild<sitka::Component>({.id = "am_overlays", .layout = row(16.0F)});
 		const auto			   toggle = [&](const char* id, const char* label, const assets::StyleColor& color, bool PartsOverlays::*flag) {
-			  ui::Ref<ui::Component> entry = legend.addChild<ui::Component>({.layout = row(6.0F)});
-			  entry.addChild<ui::Rectangle>({.size = {12.0F, 12.0F}, .layout = kKeepHeight, .style = {.backgroundColor = worldview::colorOf(color)}});
-			  entry.addChild<ui::Checkbox>({
+			  sitka::Ref<sitka::Component> entry = legend.addChild<sitka::Component>({.layout = row(6.0F)});
+			  entry.addChild<sitka::Rectangle>({.size = {12.0F, 12.0F}, .layout = kKeepHeight, .style = {.backgroundColor = worldview::colorOf(color)}});
+			  entry.addChild<sitka::Checkbox>({
 				  .id = id,
 				  .label = label,
 				  .checked = partsOverlays.*flag,
@@ -415,26 +415,26 @@ namespace asset_manager {
 		toggle("am_overlay_strips", "Depth strips", look.stripColor, &PartsOverlays::strips);
 
 		// Focusable, so a click on it takes Left and Right; the arrows move focus as usual everywhere else.
-		ui::Ref<ui::Rectangle> frame = column.addChild<ui::Rectangle>({
+		sitka::Ref<sitka::Rectangle> frame = column.addChild<sitka::Rectangle>({
 			.id = "am_parts_large",
-			.minSize = {ui::kAuto, 0.0F},
+			.minSize = {sitka::kAuto, 0.0F},
 			.layout = {.padding = 8.0F, .flexGrow = 3.0F},
-			.style = ui::styles::inset,
+			.style = sitka::styles::inset,
 			.focusable = true,
 			.onKeyDown =
-				[this](ui::KeyEvent& event) {
-					if (event.consumed || event.type != ui::KeyEvent::Type::Down ||
-						(event.key != foundation::Key::Left && event.key != foundation::Key::Right)) {
+				[this](sitka::KeyEvent& event) {
+					if (event.consumed || event.type != sitka::KeyEvent::Type::Down ||
+						(event.key != sitka::Key::Left && event.key != sitka::Key::Right)) {
 						return;
 					}
-					const uint32_t step = (event.mods & foundation::ModAlt) != 0 ? kQuantaPerDegree : kStepDegrees * kQuantaPerDegree;
-					const uint32_t forward = event.key == foundation::Key::Right ? step : assets::kTurnQuantaPerTurn - step;
+					const uint32_t step = (event.mods & sitka::ModAlt) != 0 ? kQuantaPerDegree : kStepDegrees * kQuantaPerDegree;
+					const uint32_t forward = event.key == sitka::Key::Right ? step : assets::kTurnQuantaPerTurn - step;
 					setPartsTurn((partsTurnQuanta + forward) % assets::kTurnQuantaPerTurn);
 					event.consume();
 				},
 		});
 		largePreview = frame.addChild<PartsPreview>({
-			.size = {ui::percent(100.0F), ui::percent(100.0F)},
+			.size = {sitka::percent(100.0F), sitka::percent(100.0F)},
 			.defName = defName,
 			.turnQuanta = partsTurnQuanta,
 			.overlays = partsOverlays,
@@ -442,25 +442,25 @@ namespace asset_manager {
 			.marked = marked,
 		});
 
-		ui::Ref<ui::Component> sheet = column.addChild<ui::Component>(
-			{.id = "am_parts_sheet", .minSize = {ui::kAuto, 0.0F}, .layout = flex(ui::FlexDirection::Column, 6.0F, 2.0F)}
+		sitka::Ref<sitka::Component> sheet = column.addChild<sitka::Component>(
+			{.id = "am_parts_sheet", .minSize = {sitka::kAuto, 0.0F}, .layout = flex(sitka::FlexDirection::Column, 6.0F, 2.0F)}
 		);
 		for (uint32_t sheetRow = 0; sheetRow < kSheetCount / kSheetColumns; ++sheetRow) {
-			ui::Ref<ui::Component> cells =
-				sheet.addChild<ui::Component>({.minSize = {ui::kAuto, 0.0F}, .layout = flex(ui::FlexDirection::Row, 6.0F, 1.0F)});
+			sitka::Ref<sitka::Component> cells =
+				sheet.addChild<sitka::Component>({.minSize = {sitka::kAuto, 0.0F}, .layout = flex(sitka::FlexDirection::Row, 6.0F, 1.0F)});
 			for (uint32_t cellIndex = 0; cellIndex < kSheetColumns; ++cellIndex) {
 				const uint32_t quanta = (sheetRow * kSheetColumns + cellIndex) * kStepDegrees * kQuantaPerDegree;
-				ui::Ref<ui::Rectangle> cell = cells.addChild<ui::Rectangle>({
+				sitka::Ref<sitka::Rectangle> cell = cells.addChild<sitka::Rectangle>({
 					.id = std::format("am_sheet_{}", quanta / kQuantaPerDegree),
 					// A token width that the row's grow shares out evenly, whatever each label's width.
-					.size = {1.0F, ui::kAuto},
+					.size = {1.0F, sitka::kAuto},
 					.minSize = {0.0F, 0.0F},
-					.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .padding = 4.0F, .flexGrow = 1.0F},
-					.style = ui::styles::inset,
-					.pointerEvents = ui::PointerEvents::Unit,
-					.onClick = [this, quanta](ui::PointerEvent&) { setPartsTurn(quanta); },
+					.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .padding = 4.0F, .flexGrow = 1.0F},
+					.style = sitka::styles::inset,
+					.pointerEvents = sitka::PointerEvents::Unit,
+					.onClick = [this, quanta](sitka::PointerEvent&) { setPartsTurn(quanta); },
 				});
-				cell.addChild<ui::Text>({.layout = kKeepHeight, .style = ui::styles::label, .text = std::to_string(quanta / kQuantaPerDegree)});
+				cell.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::label, .text = std::to_string(quanta / kQuantaPerDegree)});
 				sheetPreviews.push_back(cell.addChild<PartsPreview>({
 					.minSize = {0.0F, 0.0F},
 					.layout = {.flexGrow = 1.0F},
@@ -477,22 +477,22 @@ namespace asset_manager {
 
 	// Counts, the parts list, the use areas and clearance with each shape's source, the drawings with their proportion
 	// checks, and the validation issues by part.
-	void AssetDetailView::partsInfo(ui::Ref<ui::Component> column) {
+	void AssetDetailView::partsInfo(sitka::Ref<sitka::Component> column) {
 		const assets::AssetDefinition& def = *assets::AssetRegistry::Get().getDefinition(defName);
 		const assets::PartsAsset&	   item = *def.parts;
-		const ui::Theme&			   palette = getContext()->getTheme();
-		const auto toned = [&palette](ui::ColorToken token) { return ui::styles::text::body.extend({.color = palette.get(token)}); };
-		const ui::Style ok = toned(theme::tokens::theme::color::statusOk);
-		const ui::Style warn = toned(theme::tokens::theme::color::statusWarn);
-		const ui::Style crit = toned(theme::tokens::theme::color::statusCrit);
+		const sitka::Theme&			   palette = getContext()->getTheme();
+		const auto toned = [&palette](sitka::ColorToken token) { return sitka::styles::text::body.extend({.color = palette.get(token)}); };
+		const sitka::Style ok = toned(theme::tokens::theme::color::statusOk);
+		const sitka::Style warn = toned(theme::tokens::theme::color::statusWarn);
+		const sitka::Style crit = toned(theme::tokens::theme::color::statusCrit);
 
-		const auto keyValue = [&column](const std::string& key, const std::string& value, const ui::Style& valueStyle = ui::styles::text::body) {
-			ui::Ref<ui::Component> line = column.addChild<ui::Component>({.layout = row(kPaneKeyGap)});
-			line.addChild<ui::Text>({.size = {kPaneKeyWidth, ui::kAuto}, .layout = kKeepHeight, .style = ui::styles::text::secondary, .text = key});
-			line.addChild<ui::Text>({.layout = {.flexShrink = 1.0F}, .style = valueStyle, .text = value, .wrap = true});
+		const auto keyValue = [&column](const std::string& key, const std::string& value, const sitka::Style& valueStyle = sitka::styles::text::body) {
+			sitka::Ref<sitka::Component> line = column.addChild<sitka::Component>({.layout = row(kPaneKeyGap)});
+			line.addChild<sitka::Text>({.size = {kPaneKeyWidth, sitka::kAuto}, .layout = kKeepHeight, .style = sitka::styles::text::secondary, .text = key});
+			line.addChild<sitka::Text>({.layout = {.flexShrink = 1.0F}, .style = valueStyle, .text = value, .wrap = true});
 		};
 		const auto heading = [&column](const std::string& text) {
-			column.addChild<ui::Text>({.layout = kKeepHeight, .style = ui::styles::label, .text = text});
+			column.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::label, .text = text});
 		};
 
 		if (!def.label.empty()) {
@@ -577,14 +577,14 @@ namespace asset_manager {
 		const float tolerance = assets::GameViewConfig::Get().config().aspectToleranceRelative;
 		heading(std::format("DRAWINGS  -  PROPORTIONS WITHIN {:g}%", static_cast<double>(tolerance) * 100.0));
 		if (item.drawingChecks.empty()) {
-			column.addChild<ui::Text>({.layout = kKeepHeight, .style = ui::styles::text::secondary, .text = "No drawings: every face and top is plain"});
+			column.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::text::secondary, .text = "No drawings: every face and top is plain"});
 		}
 		for (const assets::DrawingUseCheck& check : item.drawingChecks) {
-			ui::Ref<ui::Component> entry = column.addChild<ui::Component>({.layout = flex(ui::FlexDirection::Column, 2.0F)});
-			entry.addChild<ui::Text>({.layout = kKeepHeight, .style = ui::styles::text::mono, .text = check.file});
-			entry.addChild<ui::Text>({
+			sitka::Ref<sitka::Component> entry = column.addChild<sitka::Component>({.layout = flex(sitka::FlexDirection::Column, 2.0F)});
+			entry.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::text::mono, .text = check.file});
+			entry.addChild<sitka::Text>({
 				.layout = kKeepHeight,
-				.style = ui::styles::text::secondary,
+				.style = sitka::styles::text::secondary,
 				.text = std::format("{}  -  {} m", check.covers, sizeText(check.coversMeters.x, check.coversMeters.y)),
 				.wrap = true,
 			});
@@ -598,7 +598,7 @@ namespace asset_manager {
 				);
 			};
 			std::string		 verdict;
-			const ui::Style* style = &crit;
+			const sitka::Style* style = &crit;
 			switch (check.verdict) {
 				case assets::DrawingUseCheck::Verdict::Unread:
 					verdict = "not read: see the validation issues";
@@ -617,7 +617,7 @@ namespace asset_manager {
 					verdict = "refused by rule 13: " + check.limitProblem;
 					break;
 			}
-			entry.addChild<ui::Text>({.layout = kKeepHeight, .style = *style, .text = verdict, .wrap = true});
+			entry.addChild<sitka::Text>({.layout = kKeepHeight, .style = *style, .text = verdict, .wrap = true});
 		}
 
 		// Every issue of the def: under each part the loader named on it, the rest under the item.
@@ -648,7 +648,7 @@ namespace asset_manager {
 		if (PartsPreview* shown = largePreview.get()) {
 			shown->setTurn(partsTurnQuanta);
 		}
-		if (ui::TextInput* entry = turnEntry.get()) {
+		if (sitka::TextInput* entry = turnEntry.get()) {
 			entry->setText(degreesText(partsTurnQuanta));
 		}
 	}
@@ -657,7 +657,7 @@ namespace asset_manager {
 		if (PartsPreview* shown = largePreview.get()) {
 			shown->setOverlays(partsOverlays);
 		}
-		for (const ui::Ref<PartsPreview>& cell : sheetPreviews) {
+		for (const sitka::Ref<PartsPreview>& cell : sheetPreviews) {
 			if (PartsPreview* shown = cell.get()) {
 				shown->setOverlays(partsOverlays);
 			}
@@ -685,7 +685,7 @@ namespace asset_manager {
 		if (PartsPreview* shown = largePreview.get()) {
 			shown->setMarked(marked);
 		}
-		for (const ui::Ref<PartsPreview>& cell : sheetPreviews) {
+		for (const sitka::Ref<PartsPreview>& cell : sheetPreviews) {
 			if (PartsPreview* shown = cell.get()) {
 				shown->setMarked(marked);
 			}

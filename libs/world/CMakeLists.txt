@@ -31,6 +31,7 @@ target_compile_features(world PUBLIC cxx_std_20)
 target_link_libraries(world
     PUBLIC
         salal::foundation
+        cedar::core
         geometry
         worldgen
 )

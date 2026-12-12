@@ -10,9 +10,9 @@
 #include <assets/ItemOverlays.h>
 #include <assets/ItemView.h>
 
-#include <graphics/Color.h>
-#include <math/Types.h>
-#include <vector/Types.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/math/Types.h>
+#include <cedar/vector/Types.h>
 
 #include <glm/vec2.hpp>
 
@@ -22,10 +22,10 @@ namespace worldview {
 
 	/// Where pivot-relative metres land in the caller's drawing space: pivot + point * pixelsPerMeter.
 	struct ItemScreenFrame {
-		Foundation::Vec2 pivot{0.0F, 0.0F};
+		cedar::Vec2 pivot{0.0F, 0.0F};
 		float			 pixelsPerMeter = 1.0F;
 
-		[[nodiscard]] Foundation::Vec2 toScreen(glm::vec2 point) const {
+		[[nodiscard]] cedar::Vec2 toScreen(glm::vec2 point) const {
 			return {pivot.x + point.x * pixelsPerMeter, pivot.y + point.y * pixelsPerMeter};
 		}
 	};
@@ -49,12 +49,12 @@ namespace worldview {
 	};
 
 	/// The look's colour as the renderer takes it.
-	[[nodiscard]] Foundation::Color colorOf(const assets::StyleColor& color);
+	[[nodiscard]] cedar::Color colorOf(const assets::StyleColor& color);
 
 	/// A view's triangles, or any mesh about the pivot (a template), in its stored order, on the batch: each colour's
 	/// alpha times the opacity, and its colour times the refused tint where refused. A mesh with no colours is white.
 	void drawItemView(
-		const renderer::TessellatedMesh& mesh, const ItemScreenFrame& frame, const assets::ItemOverlayStyle& look, const ItemDrawStyle& style
+		const cedar::TessellatedMesh& mesh, const ItemScreenFrame& frame, const assets::ItemOverlayStyle& look, const ItemDrawStyle& style
 	);
 
 	/// Use areas filled with a solid edge and their names, the clearance hatched with a dashed edge, each placed part's

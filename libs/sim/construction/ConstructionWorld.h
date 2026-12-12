@@ -6,7 +6,7 @@
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
 
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 
 #include <cstdint>
 #include <string>
@@ -102,31 +102,6 @@ namespace construction {
 		bool ok() const { return status == CommitStatus::Ok; }
 	};
 
-	// --- Floor removal (a cut on a built foundation) -------------------------
-	//
-	// A pending order to take a part of a built foundation's floor off. The foundation keeps its
-	// whole outline, and hosts its walls, until the order's work is done; then its outline becomes
-	// `outline`. Its own id space, so it is never a second foundation over the target's ground.
-
-	using RemovalId = std::uint64_t;
-
-	constexpr RemovalId kInvalidRemoval = 0;
-
-	struct FloorRemoval {
-		RemovalId	   id = kInvalidRemoval;
-		FoundationId   target = kInvalidFoundation;
-		geometry::Ring piece;	// the part taken off, CCW integer mm
-		geometry::Ring outline; // the target's outline once it is gone, CCW integer mm
-		ecs::EntityID  entity = ecs::kInvalidEntity;
-	};
-
-	struct RemovalCommitResult {
-		CommitStatus status = CommitStatus::UnknownFoundation;
-		RemovalId	 id = kInvalidRemoval; // valid only when status == Ok
-
-		bool ok() const { return status == CommitStatus::Ok; }
-	};
-
 	// --- Wall topology (D4) -------------------------------------------------
 	//
 	// The wall graph: vertices (junctions and endpoints), segments (the unit of
@@ -144,6 +119,35 @@ namespace construction {
 	constexpr VertexId	kInvalidVertex = 0;
 	constexpr SegmentId kInvalidSegment = 0;
 	constexpr OpeningId kInvalidOpening = 0;
+
+	// --- Floor removal (a cut on a built foundation) -------------------------
+	//
+	// A pending order to take a part of a built foundation's floor off. The foundation keeps its
+	// whole outline, and hosts its walls, until the order's work is done; then its outline becomes
+	// `outline`. Its own id space, so it is never a second foundation over the target's ground.
+
+	using RemovalId = std::uint64_t;
+
+	constexpr RemovalId kInvalidRemoval = 0;
+
+	struct FloorRemoval {
+		RemovalId	   id = kInvalidRemoval;
+		FoundationId   target = kInvalidFoundation;
+		geometry::Ring piece;	// the part taken off, CCW integer mm
+		geometry::Ring outline; // the target's outline once it is gone, CCW integer mm
+		ecs::EntityID  entity = ecs::kInvalidEntity;
+		// The built walls and openings this order put a demolition order on, and only those: cancelling it
+		// withdraws their orders where no work has started, and leaves one the player gave alone.
+		std::vector<SegmentId> wallsOrderedDown;
+		std::vector<OpeningId> openingsOrderedDown;
+	};
+
+	struct RemovalCommitResult {
+		CommitStatus status = CommitStatus::UnknownFoundation;
+		RemovalId	 id = kInvalidRemoval; // valid only when status == Ok
+
+		bool ok() const { return status == CommitStatus::Ok; }
+	};
 
 	// A graph node. `segments` is the adjacency list (every segment incident to
 	// this vertex); its size is the vertex degree. Vertices are merged by exact
@@ -234,8 +238,8 @@ namespace construction {
 
 		// Convenience overload: ring in float world meters, quantized via
 		// geometry::quantize before the same commit path. The fully-qualified
-		// ::Foundation::Vec2 disambiguates the math namespace from this struct.
-		CommitResult commitFoundation(const std::vector<::Foundation::Vec2>& meters, std::string material);
+		// ::cedar::Vec2 disambiguates the math namespace from this struct.
+		CommitResult commitFoundation(const std::vector<::cedar::Vec2>& meters, std::string material);
 
 		// --- Editing (Modify / whole demolish) -----------------------------
 
@@ -296,6 +300,13 @@ namespace construction {
 		const std::vector<FloorRemoval>& removals() const { return removals_; }
 		bool							 setRemovalEntity(RemovalId id, ecs::EntityID entity);
 
+		// Record the walls and openings removal `id` put a demolition order on. False for an unknown id.
+		bool recordRemovalOrders(RemovalId id, std::vector<SegmentId> walls, std::vector<OpeningId> openings);
+
+		// The player ordered wall `segment`, or opening `opening`, down himself: no removal's cancel withdraws that order.
+		void releaseWallFromRemovalOrders(SegmentId segment);
+		void releaseOpeningFromRemovalOrders(OpeningId opening);
+
 		// The removal whose piece holds `point` strictly inside, or kInvalidRemoval.
 		RemovalId removalAt(const geometry::Vec2i64& point) const;
 
@@ -319,6 +330,8 @@ namespace construction {
 		// Foundation area in square meters (geometry::signedAreaDoubled / 2,
 		// scaled out of mm^2). Zero for an unknown id.
 		float areaSquareMeters(FoundationId id) const;
+		// The area of the part a removal takes off, in square meters. Zero for an unknown id.
+		float removalAreaSquareMeters(RemovalId id) const;
 
 		// --- Walls: commit ---------------------------------------------------
 

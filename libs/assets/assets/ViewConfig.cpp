@@ -4,7 +4,7 @@
 #include "assets/ConfigXml.h"
 #include "assets/PartsAsset.h"
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <pugixml.hpp>
 
@@ -61,10 +61,10 @@ namespace assets {
 		};
 		const auto color = [&](const char* elementName, const char* name) {
 			const pugi::xml_node				   element = root.child(elementName);
-			const std::optional<Foundation::Color> parsed = parseRgbHexColor(element.attribute(name).as_string());
+			const std::optional<cedar::Color> parsed = parseRgbHexColor(element.attribute(name).as_string());
 			if (!parsed.has_value()) {
 				reader.refuseAttribute(ConfigReader::describe(element, elementName), element, name, "a colour, #RRGGBB");
-				return Foundation::Color{};
+				return cedar::Color{};
 			}
 			return *parsed;
 		};
@@ -174,9 +174,9 @@ namespace assets {
 				 found.push_back({.key = key, .atLoadReason = atLoadReason});
 			 }
 		};
-		const auto rgb = [&](const char* key, Foundation::Color ViewConfig::* field) {
-			const Foundation::Color& left = from.*field;
-			const Foundation::Color& right = to.*field;
+		const auto rgb = [&](const char* key, cedar::Color ViewConfig::* field) {
+			const cedar::Color& left = from.*field;
+			const cedar::Color& right = to.*field;
 			if (left.r != right.r || left.g != right.g || left.b != right.b) {
 				found.push_back({.key = key});
 			}

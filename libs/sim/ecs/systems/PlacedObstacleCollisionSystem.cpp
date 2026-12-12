@@ -18,7 +18,7 @@
 #include <core/Vec2d.h>
 #include <predicates/Predicates.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <world/chunk/ChunkCoordinate.h>
 

@@ -7,7 +7,7 @@
 // - MenuOpen: Build menu is displayed, awaiting item selection
 // - Placing: Item selected, ghost preview follows cursor, awaiting click to place
 
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 
 #include <cstdint>
 #include <functional>
@@ -27,7 +27,7 @@ enum class PlacementState {
 class PlacementMode {
   public:
 	/// Called to place `defName` at `worldPos`, turned `turnQuanta` (rotatable-placed-items 3).
-	using PlaceCallback = std::function<void(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta)>;
+	using PlaceCallback = std::function<void(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta)>;
 
 	struct Args {
 		PlaceCallback onPlace;
@@ -46,7 +46,7 @@ class PlacementMode {
 	[[nodiscard]] const std::string& selectedDefName() const { return m_selectedDefName; }
 
 	/// Get current ghost position in world coordinates
-	[[nodiscard]] Foundation::Vec2 ghostPosition() const { return m_ghostPosition; }
+	[[nodiscard]] cedar::Vec2 ghostPosition() const { return m_ghostPosition; }
 
 	/// The ghost's turn in quanta: the turn the item is placed at.
 	[[nodiscard]] uint32_t ghostTurnQuanta() const { return m_ghostTurnQuanta; }
@@ -69,7 +69,7 @@ class PlacementMode {
 	/// PlacementSystem's checks (its ground, the footprint seen, and other items' bodies and clearance and the
 	/// walls, rotatable-placed-items 14.2); PlacementMode itself owns no terrain knowledge. Called each frame while
 	/// Placing.
-	void updateGhost(Foundation::Vec2 worldPos, uint32_t turnQuanta, bool valid);
+	void updateGhost(cedar::Vec2 worldPos, uint32_t turnQuanta, bool valid);
 
 	/// Attempt to place at current ghost position
 	/// Returns true if placement succeeded (transitions Placing -> None)
@@ -78,7 +78,7 @@ class PlacementMode {
   private:
 	PlacementState	 m_state = PlacementState::None;
 	std::string		 m_selectedDefName;
-	Foundation::Vec2 m_ghostPosition{0.0F, 0.0F};
+	cedar::Vec2 m_ghostPosition{0.0F, 0.0F};
 	uint32_t		 m_ghostTurnQuanta = 0;
 	bool			 m_isValidPlacement = false; // set each frame from the nav-mesh validity gate
 

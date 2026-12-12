@@ -1,7 +1,7 @@
 #include "assets/TessellatedPaths.h"
 
-#include <utils/Log.h>
-#include <vector/Tessellator.h>
+#include <cedar/utils/Log.h>
+#include <cedar/vector/Tessellator.h>
 
 #include <chrono>
 
@@ -12,7 +12,7 @@ namespace assets {
 		// The paths drawn at pixelsPerMeter packed into meshes, each vertex colored colorOf(path, vertex).
 		template <typename ColorOf>
 		bool packMeshes(
-			const TessellatedPaths& source, float pixelsPerMeter, std::vector<renderer::TessellatedMesh>& outMeshes, const ColorOf& colorOf
+			const TessellatedPaths& source, float pixelsPerMeter, std::vector<cedar::TessellatedMesh>& outMeshes, const ColorOf& colorOf
 		) {
 			outMeshes.clear();
 			for (const TessellatedPaths::Path& path : source.paths) {
@@ -23,7 +23,7 @@ namespace assets {
 				if (outMeshes.empty() || outMeshes.back().vertices.size() + path.vertexCount > TessellatedPaths::kMaxMeshVertices) {
 					outMeshes.emplace_back();
 				}
-				renderer::TessellatedMesh& mesh = outMeshes.back();
+				cedar::TessellatedMesh& mesh = outMeshes.back();
 				const auto				   base = static_cast<uint16_t>(mesh.vertices.size());
 				const auto				   firstVertex = static_cast<std::ptrdiff_t>(path.firstVertex);
 				const auto				   lastVertex = firstVertex + static_cast<std::ptrdiff_t>(path.vertexCount);
@@ -48,9 +48,9 @@ namespace assets {
 		paths.clear();
 		oversizeVertices = 0;
 
-		renderer::Tessellator	  tessellator;
-		renderer::VectorPath	  vectorPath;
-		renderer::TessellatedMesh pathMesh;
+		cedar::Tessellator	  tessellator;
+		cedar::VectorPath	  vectorPath;
+		cedar::TessellatedMesh pathMesh;
 		for (const GeneratedPath& path : asset.paths) {
 			if (path.vertices.size() < 3 || path.minPixelsPerMeter > maxPixelsPerMeter) {
 				continue;
@@ -82,13 +82,13 @@ namespace assets {
 		tessellateMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 	}
 
-	bool TessellatedPaths::meshesAt(float pixelsPerMeter, std::vector<renderer::TessellatedMesh>& outMeshes) const {
+	bool TessellatedPaths::meshesAt(float pixelsPerMeter, std::vector<cedar::TessellatedMesh>& outMeshes) const {
 		return packMeshes(*this, pixelsPerMeter, outMeshes, [this](const Path& /*path*/, uint32_t v) { return colors[v]; });
 	}
 
-	bool TessellatedPaths::heightMeshesAt(float pixelsPerMeter, std::vector<renderer::TessellatedMesh>& outMeshes) const {
+	bool TessellatedPaths::heightMeshesAt(float pixelsPerMeter, std::vector<cedar::TessellatedMesh>& outMeshes) const {
 		return packMeshes(*this, pixelsPerMeter, outMeshes, [this](const Path& path, uint32_t v) {
-			return Foundation::Color(path.height, path.height, path.height, colors[v].a);
+			return cedar::Color(path.height, path.height, path.height, colors[v].a);
 		});
 	}
 

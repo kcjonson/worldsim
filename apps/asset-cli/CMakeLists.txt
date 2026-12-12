@@ -17,7 +17,7 @@ target_link_libraries(asset-cli
     PRIVATE
         assets
         world-view
-        salal::renderer
+        cedar::renderer
         salal::foundation
         OpenGL::GL
         GLEW::GLEW

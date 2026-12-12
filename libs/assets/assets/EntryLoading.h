@@ -9,7 +9,7 @@
 #include "assets/ConfigXml.h"
 #include "assets/EntryLoader.h"
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <pugixml.hpp>
 

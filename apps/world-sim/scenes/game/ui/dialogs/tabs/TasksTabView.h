@@ -6,9 +6,9 @@
 
 #include "scenes/game/ui/adapters/GlobalTaskAdapter.h"
 
-#include <ui/Component.h>
-#include <ui/components/ProgressBar.h>
-#include <ui/shapes/Text.h>
+#include <sitka/Component.h>
+#include <sitka/components/ProgressBar.h>
+#include <sitka/shapes/Text.h>
 
 #include <string>
 #include <vector>
@@ -25,7 +25,7 @@ namespace world_sim {
 		float currentProgress = -1.0F;
 	};
 
-	class TasksTabView : public ui::Component {
+	class TasksTabView : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -39,11 +39,11 @@ namespace world_sim {
 		void onMount() override;
 
 	  private:
-		ui::Ref<ui::Text>		 current;
-		ui::Ref<ui::ProgressBar> progress;
-		ui::Ref<ui::Text>		 noWork;
-		ui::Ref<ui::Component>	 taskList;
-		ui::Ref<ui::Text>		 more;
+		sitka::Ref<sitka::Text>		 current;
+		sitka::Ref<sitka::ProgressBar> progress;
+		sitka::Ref<sitka::Text>		 noWork;
+		sitka::Ref<sitka::Component>	 taskList;
+		sitka::Ref<sitka::Text>		 more;
 	};
 
 } // namespace world_sim

@@ -8,7 +8,7 @@
 // them on the GL thread.
 
 #include <threading/TaskPool.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <algorithm>
 #include <condition_variable>

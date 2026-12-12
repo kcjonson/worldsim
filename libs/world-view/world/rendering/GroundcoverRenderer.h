@@ -10,7 +10,7 @@
 
 #include "assets/placement/PlacementExecutor.h"
 #include "assets/placement/RenderContext.h"
-#include "primitives/InstanceData.h"
+#include <cedar/primitives/InstanceData.h>
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/rendering/RenderStats.h"
 
@@ -43,7 +43,7 @@ class GroundcoverRenderer {
 	/// Per-chunk groundcover instances: defName -> per-variant instance buckets. Built lazily
 	/// from the placement spatial index the first time a chunk is drawn.
 	struct GroundcoverChunkCache {
-		std::unordered_map<std::string, std::vector<std::vector<Renderer::InstanceData>>> byDef;
+		std::unordered_map<std::string, std::vector<std::vector<cedar::InstanceData>>> byDef;
 		float	 minX = 0, minY = 0, maxX = 0, maxY = 0; // world bounds for culling
 		uint64_t lastAccessFrame = 0;
 		bool	 built = false;
@@ -55,10 +55,10 @@ class GroundcoverRenderer {
 	/// Per-defName uploaded variant mesh handles, generated lazily from the asset
 	/// (AssetRegistry::buildMesh per seed) so all look/feel stays in the asset, not engine C++.
 	/// Each handle releases its buffers when the map is destroyed.
-	std::unordered_map<std::string, std::vector<Renderer::InstancedMeshHandle>> m_groundcoverHandles;
+	std::unordered_map<std::string, std::vector<cedar::InstancedMeshHandle>> m_groundcoverHandles;
 
 	/// Generate (once, lazily) and return a groundcover asset's variant mesh handles.
-	const std::vector<Renderer::InstancedMeshHandle>& ensureGroundcoverVariants(const std::string& defName);
+	const std::vector<cedar::InstancedMeshHandle>& ensureGroundcoverVariants(const std::string& defName);
 
 	/// Build one chunk's groundcover instance buckets from the spatial index.
 	void buildGroundcoverChunk(const assets::PlacementExecutor& executor, const world::ChunkCoordinate& coord, GroundcoverChunkCache& cache);

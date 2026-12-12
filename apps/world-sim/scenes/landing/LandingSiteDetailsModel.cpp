@@ -12,16 +12,16 @@ namespace world_sim {
 
 namespace {
 
-const Foundation::Color kFresh{0.45F, 0.78F, 1.0F, 1.0F};  // drinkable blue
-const Foundation::Color kSalt{0.55F, 0.75F, 0.7F, 1.0F};   // teal saltwater
-const Foundation::Color kDry{0.85F, 0.7F, 0.4F, 1.0F};     // sandy rain-fed
-const Foundation::Color kNeutral{0.82F, 0.82F, 0.85F, 1.0F};
+const cedar::Color kFresh{0.45F, 0.78F, 1.0F, 1.0F};  // drinkable blue
+const cedar::Color kSalt{0.55F, 0.75F, 0.7F, 1.0F};   // teal saltwater
+const cedar::Color kDry{0.85F, 0.7F, 0.4F, 1.0F};     // sandy rain-fed
+const cedar::Color kNeutral{0.82F, 0.82F, 0.85F, 1.0F};
 
 bool hasField(const worldgen::GeneratedWorld& world, worldgen::WorldField f) {
 	return (world.validFields & static_cast<uint32_t>(f)) != 0;
 }
 
-Foundation::Color habitabilityColor(worldgen::Habitability h) {
+cedar::Color habitabilityColor(worldgen::Habitability h) {
 	switch (h) {
 		case worldgen::Habitability::Easy:     return {0.4F, 0.85F, 0.45F, 1.0F};
 		case worldgen::Habitability::Moderate: return {0.7F, 0.85F, 0.4F, 1.0F};
@@ -34,7 +34,7 @@ Foundation::Color habitabilityColor(worldgen::Habitability h) {
 // The headline sentence + accent for each water class. Coast is explicitly
 // flagged saltwater so the player doesn't mistake it for a drinking source.
 void waterVerdict(worldgen::WaterClass w, uint16_t rainMm,
-                  std::string& verdict, Foundation::Color& color) {
+                  std::string& verdict, cedar::Color& color) {
 	switch (w) {
 		case worldgen::WaterClass::River:
 			verdict = "Fresh water: a river runs through this site";
@@ -181,7 +181,7 @@ LandingSiteDetails buildLandingSiteDetails(
 		const bool hasThick = hasField(world, worldgen::WorldField::IceThickness) &&
 		                      tile < world.data.iceThickness.size();
 		const uint16_t thickM = hasThick ? world.data.iceThickness[tile] : uint16_t{0};
-		const Foundation::Color kIce{0.72F, 0.85F, 0.95F, 1.0F};
+		const cedar::Color kIce{0.72F, 0.85F, 0.95F, 1.0F};
 
 		DetailSection s;
 		s.header = "Ice & snow";

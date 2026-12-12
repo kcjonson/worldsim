@@ -6,7 +6,7 @@
 // `uiScale` logical pixels (the Interface size), so its hit test takes the pointer divided by
 // the scale. The one place that division happens for world input.
 
-#include <input/InputTypes.h>
+#include <sitka/input/InputTypes.h>
 
 #include <glm/vec2.hpp>
 
@@ -42,7 +42,7 @@ namespace world_sim {
 		bool pointerInWindow = false;
 		bool windowFocused = true; // no event comes when the window opens
 
-		void observe(foundation::InputEvent::Type type);
+		void observe(sitka::InputEvent::Type type);
 
 		/// Each frame starts from the frame's snapshot, which is the window system's word at the frame's
 		/// end; it recovers an enter or a leave that was never dispatched because the app was paused.
@@ -81,7 +81,7 @@ namespace world_sim {
 	/// tool (pointerWithTool) places nothing. `activeTool` is the drawing tool on, if any.
 	[[nodiscard]] PointerAction drawingPointerAction(
 		PointerInput			input,
-		foundation::MouseButton button,
+		sitka::MouseButton button,
 		PointerTarget			target,
 		bool					withTool,
 		std::optional<ToolKind> activeTool,

@@ -4,9 +4,9 @@
 
 #include <worldgen/io/PlanetIO.h>
 
-#include <primitives/Primitives.h>
-#include <utils/Log.h>
-#include <utils/ResourcePath.h>
+#include <cedar/primitives/Primitives.h>
+#include <cedar/utils/Log.h>
+#include <cedar/utils/ResourcePath.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -40,7 +40,7 @@ namespace {
 	void startSessionLoad() {
 		loadTask = std::async(std::launch::async, []() {
 			std::shared_ptr<const worldgen::GeneratedWorld> planet;
-			if (auto path = Foundation::findResource(kQuickstartPlanetResource)) {
+			if (auto path = cedar::findResource(kQuickstartPlanetResource)) {
 				planet = worldgen::loadPlanet(*path);
 				if (planet) {
 					LOG_INFO(Game, "DecorativePlanet: quickstart planet loaded (n=%u)",
@@ -82,13 +82,13 @@ void DecorativePlanet::update(float dt) {
 	}
 }
 
-void DecorativePlanet::render(const Foundation::Rect& rect, const Renderer::Viewport& window, Foundation::Color backdrop) {
+void DecorativePlanet::render(const cedar::Rect& rect, const cedar::Viewport& window, cedar::Color backdrop) {
 	if (!worldSet || !globe.isReady()) return;
 
 	// Paint the backdrop primitives (starfield) beneath the blitted globe; the
 	// scrim and all foreground UI batch after it and composite on top. Render
 	// even at fade 0 so the colorizer's async uploads keep pumping.
-	Renderer::Primitives::flush();
+	cedar::Primitives::flush();
 	globe.render(rect, window, fade * kDiscOpacity);
 
 	if (fade <= 0.0F) return;
@@ -101,16 +101,16 @@ void DecorativePlanet::render(const Foundation::Rect& rect, const Renderer::View
 	const float				solidX = logicalW * kScrimSolidFrac;
 	const float				clearX = logicalW * kScrimFadeFrac;
 	const float				alpha = kScrimAlpha * fade;
-	const Foundation::Color scrimEdge{backdrop.r, backdrop.g, backdrop.b, alpha};
-	const Foundation::Color scrimClear{backdrop.r, backdrop.g, backdrop.b, 0.0F};
-	Renderer::Primitives::drawRect(Renderer::Primitives::RectArgs{
+	const cedar::Color scrimEdge{backdrop.r, backdrop.g, backdrop.b, alpha};
+	const cedar::Color scrimClear{backdrop.r, backdrop.g, backdrop.b, 0.0F};
+	cedar::Primitives::drawRect(cedar::Primitives::RectArgs{
 		.bounds = {0.0F, 0.0F, solidX, logicalH},
 		.style = {.fill = scrimEdge}});
-	const Foundation::Vec2	v[4] = {
+	const cedar::Vec2	v[4] = {
 		 {solidX, 0.0F}, {clearX, 0.0F}, {clearX, logicalH}, {solidX, logicalH}};
 	const uint16_t			idx[6] = {0, 1, 2, 0, 2, 3};
-	const Foundation::Color colors[4] = {scrimEdge, scrimClear, scrimClear, scrimEdge};
-	Renderer::Primitives::drawTriangles(Renderer::Primitives::TrianglesArgs{
+	const cedar::Color colors[4] = {scrimEdge, scrimClear, scrimClear, scrimEdge};
+	cedar::Primitives::drawTriangles(cedar::Primitives::TrianglesArgs{
 		.vertices = v, .indices = idx, .vertexCount = 4, .indexCount = 6, .colors = colors});
 }
 
