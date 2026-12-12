@@ -1176,7 +1176,7 @@ thing and damaging one are actions, so they are `do` steps with the action's dur
 arrival rules.
 
 A `do` may carry `when="<condition>"`, asked of the creature once, as the step is reached: false or
-Unknown skips the step, which starts no action and lets go of the claims it names (they are taken with
+Unknown skips the step (Unknown with a logged warning naming the chain, the step, and the condition), which starts no action and lets go of the claims it names (they are taken with
 the chain's, as any later step's are), and the chain goes on to its next step; a chain whose every step
 is skipped finishes. The condition is read at load as a row's is: one that does not parse, one naming
 `target` (a step's condition is asked of the creature alone), or one reading the query engine

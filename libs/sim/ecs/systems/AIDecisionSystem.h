@@ -433,14 +433,14 @@ public:
 	/// mood tuning loaded.
 	[[nodiscard]] std::vector<AffinityReading> affinitiesOf(EntityID colonist) const;
 
-	/// One behavior that took part in a roll: its drawn target and its weight.
-	struct LowMoodCandidate {
-		assets::EntryHandle<assets::BehaviorEntry> behavior;
-		ChainTarget								   target;
-		double									   weight = 0.0;
+	/// One behavior's weight in a roll.
+	struct RollWeight {
+		const std::string* behavior = nullptr;
+		double			   weight = 0.0;
 	};
-	/// What the last roll that reached the pick weighed, in the creature's order: every behavior with a weight above 0.
-	[[nodiscard]] std::span<const LowMoodCandidate> lastRollWeights() const { return lowMoodCandidates; }
+	/// What `colonist`'s last roll that reached the pick weighed each behavior taking part, in his creature's order: every
+	/// one with a weight above 0. Empty before such a roll. The dev view `what=colonists` shows it, for tuning.
+	[[nodiscard]] std::vector<RollWeight> lastRollOf(EntityID colonist) const;
 
 	/// The card text of the idle row whose chain `task` runs; none for any other task, or a row that gives none.
 	[[nodiscard]] const std::string* idleCardOf(const Task& task) const;
@@ -1053,7 +1053,12 @@ private:
 	bool offersChains = false;
 	/// Some creature includes a low-mood behavior, so the roll runs; with none it costs an update this one test.
 	bool rollsEpisodes = false;
-	/// What the last roll weighed; reused across colonists.
+	/// What a roll weighed: each behavior that took part with its drawn target and weight; reused across colonists.
+	struct LowMoodCandidate {
+		assets::EntryHandle<assets::BehaviorEntry> behavior;
+		ChainTarget								   target;
+		double									   weight = 0.0;
+	};
 	std::vector<LowMoodCandidate> lowMoodCandidates;
 	/// A holder one claim of a bumping selection may bump, and the units his claim holds there; reused across selections.
 	struct BumpCandidate {

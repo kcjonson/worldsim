@@ -129,8 +129,12 @@ namespace conditions {
 	}
 
 	bool RowConditions::holds(uint32_t condition, const ConditionContext& context) const {
+		return truthOf(condition, context) == Truth::True;
+	}
+
+	Truth RowConditions::truthOf(uint32_t condition, const ConditionContext& context) const {
 		assert(vocabulary != nullptr && condition < compiled.size() && "a condition these row conditions compiled");
-		return vocabulary->evaluate(compiled[condition], context) == Truth::True;
+		return vocabulary->evaluate(compiled[condition], context);
 	}
 
 	std::optional<double> RowConditions::number(uint32_t per, const ConditionContext& context) const {

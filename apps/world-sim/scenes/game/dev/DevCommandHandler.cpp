@@ -1792,6 +1792,12 @@ namespace world_sim {
 				<< ",\"baseline\":" << reading.baseline << "}";
 			first = false;
 		}
+		out << "],\"lastRoll\":[";
+		first = true;
+		for (const ecs::AIDecisionSystem::RollWeight& weighed : m_ctx.world->getSystem<ecs::AIDecisionSystem>().lastRollOf(colonist)) {
+			out << (first ? "" : ",") << "{\"behavior\":\"" << jsonEscape(*weighed.behavior) << "\",\"weight\":" << weighed.weight << "}";
+			first = false;
+		}
 		out << "]";
 	}
 

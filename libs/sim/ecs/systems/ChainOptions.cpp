@@ -636,6 +636,7 @@ namespace ecs {
 			}
 			for (auto [entity, tendencies] : world->view<MoodTendencies>()) {
 				tendencies.affinities.clear();
+				tendencies.lastRoll.clear();
 				tendencies.lastPicked = {};
 				tendencies.inARow = 0;
 			}

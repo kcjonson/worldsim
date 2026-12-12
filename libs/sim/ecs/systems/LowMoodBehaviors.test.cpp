@@ -7,8 +7,10 @@
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
 #include "ShippedPriorityConfig.test.h"
+#include "ThoughtSourceSystem.h"
 #include "ThoughtSystem.h"
 #include "TimeSystem.h"
+#include "VisionSystem.h"
 
 #include "../ActionEntries.h"
 #include "../ColonyMembership.h"
@@ -19,6 +21,7 @@
 #include "../World.h"
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
+#include "../components/Colonist.h"
 #include "../components/Appearance.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
@@ -96,6 +99,15 @@ namespace ecs::test {
 			return open == std::string::npos || close == std::string::npos ? std::string() : text.substr(open + 10, close - open - 10);
 		}
 
+		/// The shipped thought `id` of `file` in the thought config, as written.
+		std::string shippedThought(const char* file, const std::string& id) {
+			std::ifstream	  read(testing::repoConfig() / "thoughts" / file);
+			const std::string text((std::istreambuf_iterator<char>(read)), std::istreambuf_iterator<char>());
+			const std::size_t open = text.find("<thought id=\"" + id + "\"");
+			const std::size_t close = open == std::string::npos ? std::string::npos : text.find("</thought>", open);
+			return close == std::string::npos ? std::string() : text.substr(open, close + 10 - open);
+		}
+
 	} // namespace
 
 	class LowMoodBehaviorsTest : public ::testing::Test {
@@ -168,7 +180,9 @@ namespace ecs::test {
 			actions = resolveActionEntries(loaded.library);
 			ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
 			world->registerSystem<ActionSystem>(actions.actions, kSeed);
-			thoughtTypes = std::make_unique<testing::TestThoughtTypes>(kFeelings + shippedMoodThoughts());
+			thoughtTypes = std::make_unique<testing::TestThoughtTypes>(
+				kFeelings + shippedMoodThoughts() + shippedThought("events.xml", "slept_on_ground") + shippedThought("events.xml", "slept_in_bed")
+			);
 			ASSERT_TRUE(thoughtTypes->errors.empty()) << ::testing::PrintToString(thoughtTypes->errors);
 			world->registerSystem<ThoughtSystem>(thoughtTypes->types, kSeed);
 			testing::LibraryNames names = testing::LibraryNames::of(testing::shippedEntries());
@@ -206,6 +220,12 @@ namespace ecs::test {
 				need.value = 100.0F;
 			}
 			return entity;
+		}
+
+		/// The thought sources hear the actions, as the game's do, so a finished sleep gives its thought.
+		void hearActions() {
+			VisionSystem& vision = world->registerSystem<VisionSystem>();
+			world->registerSystem<ThoughtSourceSystem>(thoughtTypes->types, kSeed).listenTo(world->getSystem<ActionSystem>(), vision);
 		}
 
 		void needAt(EntityID entity, NeedType need, float value) { world->getComponent<NeedsComponent>(entity)->get(need).value = value; }
@@ -577,6 +597,52 @@ namespace ecs::test {
 		world.reset();
 	}
 
+	// An oversleeper's sleep is a sleep: tired on the ground he has "Slept on the ground" once, tired in a good bed "Slept
+	// in a bed"; rested, he skips the sleep and only lies in, and has neither.
+	TEST_F(LowMoodBehaviorsTest, AnOversleepersSleepGivesTheSleepThoughts) {
+		const uint16_t			sleepable = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Sleepable));
+		assets::AssetDefinition bedDefinition;
+		bedDefinition.defName = "Test_LowMoodGoodBed";
+		bedDefinition.label = "Bed";
+		bedDefinition.capabilities.sleepable = assets::SleepableCapability{.quality = 80.0F};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(bedDefinition));
+		const uint32_t bed = assets::AssetRegistry::Get().getDefNameId("Test_LowMoodGoodBed");
+		load({"human/oversleep"});
+		hearActions();
+		const EntityID ground = colonist(kLowMood);
+		const EntityID bedded = colonist(kLowMood, {0.0F, 100.0F});
+		const EntityID rested = colonist(kLowMood, {100.0F, 0.0F});
+		// The thought sources hear colonists.
+		for (const EntityID sleeper : {ground, bedded, rested}) {
+			world->addComponent<Colonist>(sleeper, Colonist{.name = "Sleeper"});
+		}
+		needAt(ground, NeedType::Energy, 80.0F);
+		needAt(bedded, NeedType::Energy, 80.0F);
+		const glm::vec2 bedAt{0.0F, 100.0F};
+		world->getComponent<Memory>(bedded)->rememberWorldEntity(bedAt, bed, sleepable);
+		world->update(0.016F);
+		lookNow(ground);
+		lookNow(bedded);
+		lookNow(rested);
+		world->update(0.016F);
+		ASSERT_TRUE(inEpisode(ground));
+		ASSERT_TRUE(inEpisode(bedded));
+		ASSERT_TRUE(inEpisode(rested));
+		ASSERT_EQ(world->getComponent<LowMoodEpisode>(bedded)->target.kind, ChainTarget::Kind::Thing) << "his bed, where he stands";
+		for (int second = 0; second < 1500 && (inEpisode(ground) || inEpisode(bedded) || inEpisode(rested)); ++second) {
+			world->update(1.0F);
+		}
+		EXPECT_FALSE(inEpisode(ground));
+		EXPECT_FALSE(inEpisode(bedded));
+		EXPECT_EQ(thoughtsOf(ground, "slept_on_ground"), 1U);
+		EXPECT_EQ(thoughtsOf(ground, "slept_in_bed"), 0U);
+		EXPECT_EQ(thoughtsOf(bedded, "slept_in_bed"), 1U);
+		EXPECT_EQ(thoughtsOf(bedded, "slept_on_ground"), 0U);
+		EXPECT_EQ(thoughtsOf(rested, "slept_on_ground"), 0U) << "a lie-in is no sleep";
+		EXPECT_EQ(thoughtsOf(rested, "slept_in_bed"), 0U);
+		world.reset();
+	}
+
 	// Each shipped behavior's base and ramp, read from what the real roll weighed: at mood 25 every ramp of 40 / 30 is
 	// full and the weight is the base (go anywhere doubled with no latrine known); at 35 such a ramp is half. Hold it
 	// together's ramp is any: 30 at both. Noon, nobody near, every attribute at its middle, so no other row applies.
@@ -597,8 +663,8 @@ namespace ecs::test {
 			lookNow(entity);
 			world->update(0.016F);
 			std::unordered_map<std::string, double> weights;
-			for (const AIDecisionSystem::LowMoodCandidate& candidate : world->getSystem<AIDecisionSystem>().lastRollWeights()) {
-				weights[loaded.library.behaviors[candidate.behavior.index].id] = candidate.weight;
+			for (const AIDecisionSystem::RollWeight& weighed : world->getSystem<AIDecisionSystem>().lastRollOf(entity)) {
+				weights[*weighed.behavior] = weighed.weight;
 			}
 			return weights;
 		};

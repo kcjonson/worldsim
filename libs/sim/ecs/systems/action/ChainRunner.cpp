@@ -513,8 +513,17 @@ namespace ecs {
 				// A step whose `when` is false as it is reached is skipped, asked once: it starts no action, the claims it
 				// names (taken with the chain's) go, and the chain goes on. A step after it that names them holds them again.
 				const conditions::RowConditions& stepConditions = chainWiring.evaluator->compiledConditions();
-				if (const std::optional<uint32_t> condition = stepConditions.ofChainStep(frame.chain.index, frame.step);
-					condition.has_value() && !stepConditions.holds(*condition, {.world = *world, .colonist = actor.entity})) {
+				const std::optional<uint32_t>	 condition = stepConditions.ofChainStep(frame.chain.index, frame.step);
+				const conditions::Truth			 asked =
+					condition.has_value() ? stepConditions.truthOf(*condition, {.world = *world, .colonist = actor.entity}) : conditions::Truth::True;
+				if (asked != conditions::Truth::True) {
+					// Unknown skips as false does, and says so: what the condition reads is missing for him.
+					if (asked == conditions::Truth::Unknown) {
+						LOG_WARNING(
+							Engine, "[Chain] Entity %llu: %s step %u is skipped, its when (%s) Unknown", static_cast<unsigned long long>(actor.entity),
+							chain.id.c_str(), static_cast<unsigned>(frame.step) + 1U, stepConditions.condition(*condition).text.c_str()
+						);
+					}
 					releaseStepClaims(task, *doStep);
 					fileClaims(actor);
 					nextStep(task);

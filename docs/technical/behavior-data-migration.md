@@ -2355,7 +2355,12 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            its claims let go) and the chain going on (`DoStep::when`, `RowConditions::ofChainStep`, the runner's `do`
            branch); `do` alone takes it, and it names no `target` and reads no query engine. Oversleep sleeps until rested
            (`sleep_until_rested`, an open-ended restore at the night's rate) only while `need(energy) < 100`, then lies in
-           4 h, so a rested colonist only lies in; no other shipped chain uses the form. The marker stays drawn over the
+           4 h, so a rested colonist only lies in; no other shipped chain uses the form. His sleep is a sleep: "Slept on
+           the ground" and "Slept in a bed" take a second `<source>` row on `human/sleep_until_rested` with the same
+           conditions, so an oversleeper on the ground has the ground's thought once, and one who only lies in has
+           neither; on the ground he sleeps until rested, longer than the ordinary night at its low quality, which is
+           "past rested". A colonist's last roll's weights are kept on him (`MoodTendencies::lastRoll`) and shown in
+           `what=colonists` as `lastRoll`, for tuning. The marker stays drawn over the
            world, a tree's canopy included: it is the "where is he" sign (the orchestrator's
            ruling, 2026-12-12). The tendency names "Drags their feet", "Wanders off",
            "Sleeps in", and "Goes wherever" are the builder's (only "Bottles things up" is the design's), to be shown to the

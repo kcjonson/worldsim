@@ -107,6 +107,9 @@ namespace conditions {
 		/// Unknown is not applied. Does not allocate.
 		[[nodiscard]] bool holds(uint32_t condition, const ConditionContext& context) const;
 
+		/// The condition's value for the context's creature, Unknown told apart from false. Does not allocate.
+		[[nodiscard]] Truth truthOf(uint32_t condition, const ConditionContext& context) const;
+
 		/// The value of a `per` row's term (perOfLowMoodWeight) for the context's creature; none when it is Unknown. Does
 		/// not allocate.
 		[[nodiscard]] std::optional<double> number(uint32_t per, const ConditionContext& context) const;

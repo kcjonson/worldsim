@@ -461,6 +461,20 @@ namespace ecs {
 		return readings;
 	}
 
+	std::vector<AIDecisionSystem::RollWeight> AIDecisionSystem::lastRollOf(EntityID colonist) const {
+		std::vector<RollWeight> weights;
+		const auto*				tendencies = world->getComponent<MoodTendencies>(colonist);
+		if (tendencies == nullptr || library == nullptr) {
+			return weights;
+		}
+		for (const BehaviorWeight& held : tendencies->lastRoll) {
+			if (held.behavior.valid() && held.behavior.index < library->behaviors.size()) {
+				weights.push_back({.behavior = &library->behaviors[held.behavior.index].id, .weight = held.weight});
+			}
+		}
+		return weights;
+	}
+
 	std::optional<assets::EntryHandle<assets::BehaviorEntry>> AIDecisionSystem::pickLowMood(
 		EntityID entity, const CreatureChains& creature, const Position& position, const Memory& memory, const Task& task, float mood, double now,
 		ChainTarget& drawn
@@ -518,6 +532,12 @@ namespace ecs {
 			if (weight > 0.0) {
 				candidate.weight = std::min(weight, kMostEpisodeWeight);
 				lowMoodCandidates.push_back(candidate);
+			}
+		}
+		if (auto* held = world->getComponent<MoodTendencies>(entity)) {
+			held->lastRoll.clear();
+			for (const LowMoodCandidate& candidate : lowMoodCandidates) {
+				held->lastRoll.push_back({.behavior = candidate.behavior, .weight = candidate.weight});
 			}
 		}
 		if (lowMoodCandidates.empty()) {
