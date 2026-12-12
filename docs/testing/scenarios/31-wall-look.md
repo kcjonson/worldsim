@@ -1,7 +1,7 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 8 by dev verbs at zooms 3 and 8 (steps 6 and 7 placed at 16.5,1, 17.5,5, and 21,3); steps 9 to 12 earlier the same day; steps 3 and 13 at zooms 3, 8, and 20
+**Last verified:** 2026-12-11: steps 1 to 8 by dev verbs at zooms 3 and 8 (steps 6 and 7 placed at 16.5,1, 17.5,5, and 21,3); steps 9 to 14 at zoom 3, each edit made in the source file and restaged
 
 Built walls stand as short prisms: a cap inset on every side, toned faces on the sides that face the
 viewer, mitres at corners and joins with no seam, a highlight along the lit cap edges, an outline,
@@ -45,17 +45,20 @@ Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, screenshots 
 7. `opening?type=Door&seg=2&t=0.5&built=0` (segment 2 is the east wall, which step 4 left whole): an
    unbuilt door on the built east wall draws see-through over the cap.
 8. Read `what=walls` twice a few seconds apart: `viewBuilds` holds still.
-9. Edit the staged `assets/config/rendering/view.xml` beside the executable (or the source, then build
-   the `world-sim` target): `walls taperFraction="0.35"`. `view-config` answers
-   `"changed":["walls taperFraction"]`; the faces widen and the caps narrow.
-10. Set `<glassColor>#FF2020FF</glassColor>` in the staged `construction/rendering.xml`. `view-config`
-    answers `"renderingChanged":["Opening glassColor"]`; the window's glass turns red.
-11. Set `taperFraction="0.9"` and `<glassColor>#FF20</glassColor>`. `view-config` is a 400 naming
+9. In the source `assets/config/rendering/view.xml` set `walls taperFraction="0.35"`, restage it
+   (`cmake --build build --config RelWithDebInfo --target world-sim`, which compiles nothing), and run
+   `view-config`: it answers `"changed":["walls taperFraction"]`; the faces widen and the caps narrow.
+   Steps 10 to 14 edit, restage, and run `view-config` the same way.
+10. In the source `assets/config/construction/rendering.xml` set `<glassColor>#FF2020FF</glassColor>`:
+    `view-config` answers `"renderingChanged":["Opening glassColor"]`; the window's glass turns red.
+11. Set `taperFraction="0.9"` and `<glassColor>#FF20</glassColor>`: `view-config` is a 400 naming
     `taperFraction` and `glassColor`, saying each file kept its running config; the walls look as they
     did after step 10, and `viewBuilds` has not moved.
-12. Restore both files and run `view-config`: the walls look as they did before step 9 (the shipped taper, blue-grey glass).
-13. Set `walls capMinimumPixels="2"` and run `view-config` (`"changed":["walls capMinimumPixels"]`): the
-    Light wall loses its taper and keeps its height, a box with a cap as wide as the wall and the same
-    darker face below it; the Standard and Heavy walls look as they did. Restore the file and run
-    `view-config`.
-14. `control?action=exit`.
+12. Restore both files: the walls look as they did before step 9 (the shipped taper, blue-grey glass).
+13. In `view.xml` set `walls capMinimumPixels="2"`: `view-config` answers
+    `"changed":["walls capMinimumPixels"]`. At zoom 3 the Light wall has lost its taper and kept its
+    height: a box, its cap as wide as the wall, the same darker face below it. The Standard and Heavy
+    walls look as they did.
+14. Restore `view.xml`: at zoom 3 the Light wall has its narrow cap again, a thin darker strip along
+    its south-east side.
+15. `control?action=exit`.
