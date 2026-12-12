@@ -7240,7 +7240,7 @@ namespace ecs::test {
 			const std::vector<construction::SegmentId> walls = buildWalls(corners, true);
 			wallSegment										 = walls.back();
 			if (withDoor) {
-				door = construction.addOpening(wallSegment, 0.5F, "Door", "Wood");
+				door = construction.addOpening(wallSegment, 0.5F, "Door", "Wood", "Regular");
 				EXPECT_NE(door, construction::kInvalidOpening);
 				EXPECT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
 			}
@@ -7330,7 +7330,7 @@ namespace ecs::test {
 			wood.itemProperties->stackSize = 40;
 			wood.itemProperties->massKg	   = 1.0F;
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(wood));
-			const construction::OpeningId opening = construction.addOpening(segment, 0.5F, type, "Wood");
+			const construction::OpeningId opening = construction.addOpening(segment, 0.5F, type, "Wood", "Regular");
 			EXPECT_NE(opening, construction::kInvalidOpening);
 			const EntityID site = world->createEntity();
 			world->addComponent<Position>(site, Position{at});
@@ -7616,7 +7616,7 @@ namespace ecs::test {
 		wireShippedChains();
 		const std::array<geometry::Vec2i64, 2>	   ends{{{8000, -4000}, {8000, 4000}}};
 		const std::vector<construction::SegmentId> walls   = buildWalls(ends, false);
-		const construction::OpeningId			   opening = construction.addOpening(walls.front(), 0.5F, "Door", "Wood");
+		const construction::OpeningId			   opening = construction.addOpening(walls.front(), 0.5F, "Door", "Wood", "Regular");
 		ASSERT_NE(opening, construction::kInvalidOpening);
 		ASSERT_TRUE(construction.setOpeningState(opening, construction::FoundationState::Built));
 		const EntityID doorEntity = world->createEntity();

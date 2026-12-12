@@ -56,7 +56,7 @@ namespace {
 			for (std::size_t corner = 0; corner < 4; ++corner) {
 				room.push_back(wall(corners[corner], corners[(corner + 1) % 4]));
 			}
-			const construction::OpeningId window = world.addOpening(room[2], 0.5F, "Window", "Wood");
+			const construction::OpeningId window = world.addOpening(room[2], 0.5F, "Window", "Wood", "Regular");
 			ASSERT_NE(window, construction::kInvalidOpening);
 			world.setOpeningState(window, construction::FoundationState::Built);
 			wall({8000, 0}, {8000, 4000});

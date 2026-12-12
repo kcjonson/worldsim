@@ -75,7 +75,7 @@ namespace {
 				const construction::SegmentId segment = builtWall(world, corners[corner], corners[(corner + 1) % 4]);
 				south = corner == 2 ? segment : south;
 			}
-			const construction::OpeningId door = world.addOpening(south, 0.5F, "Door", "Wood");
+			const construction::OpeningId door = world.addOpening(south, 0.5F, "Door", "Wood", "Regular");
 			world.setOpeningState(door, construction::FoundationState::Built);
 		}
 	}

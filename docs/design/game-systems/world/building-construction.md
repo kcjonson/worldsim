@@ -287,6 +287,7 @@ Double doors and other widths can be added later as new types, not as stretchabl
 | Distance from wall end / corner / junction | Openings keep clear of structural points, measured from where the wall's band ends: the vertex at a free end or a straight join, the edge of the corner or junction piece otherwise (that piece reaches further along the wall the sharper the corner) | 0.3 m |
 | Distance from other openings | Openings can't touch | 0.3 m |
 | Wall length | The segment must be long enough to honor the margins | derived |
+| Thickness | A door or window is centred in its wall and never thicker than it: a thickness preset over the wall's is refused, "thicker than the wall" | derived |
 
 ### Materials and Properties
 
@@ -358,10 +359,10 @@ The [Drawing system's config strip](./drawing-system.md#config-strip) while a st
 
 - **Material cards:** icon, name, per-unit cost (per m² or per m). One selected at a time; each tool keeps its own selection for the session. Modify shows none, since it keeps the foundation's material.
 - **Thickness presets** (Wall tool): the selected material's presets, each its name over its thickness in meters, with their stat summary (HP, insulation, cost) on hover.
-- **Type picker** (Door/Window tool): the opening types and their thickness presets.
+- **Thickness presets** (Door and Window tools): the same row of cards as the Wall tool's, holding the door and window thicknesses (Thin 0.05 m, Regular 0.08 m, Thick 0.12 m; Regular to start), each its name over its thickness in meters. The Build menu picks the type; one thickness pick serves both tools and is kept for the game. With the pointer on a wall, a preset thicker than that wall is faded and cannot be picked; at these sizes every preset fits every wall.
 - **Live readouts:** running area or length, total material cost, work estimate, updated as the cursor moves. Modify leads with the edit and the foundation's material ("Modify foundation (wood)") and reads the area of the outline the edit would leave and how much it changes by. The wall tool's length is the chain's with the segment being drawn, beside that segment's own length (`Len: 7.5 m  (seg 2.5 m)`). The door and window tools show the type and its width.
 
-Changing material or thickness mid-session applies to the next shape, not shapes already drawn.
+Changing material or thickness mid-session applies to the next shape, not shapes already drawn. A placed door or window keeps the thickness it was placed with, through any split of its wall.
 
 ### Drawing Settings and key guide
 

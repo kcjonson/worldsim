@@ -1,12 +1,12 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 22 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20 and 21); steps 1, 3, 4, 6, 7, and 19 to 21 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 22 to 36 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 22 to 34 and 37 to 39 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; steps 1, 3, 4, 6, 7, 16, 17, 29, 33, and 40 to 46 in a fresh game by dev verbs, the look read from screenshots at zooms 3, 6, and 20
+**Last verified:** 2026-12-11: steps 1 to 22 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20 and 21); steps 1, 3, 4, 6, 7, and 19 to 21 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 22 to 36 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 22 to 34 and 37 to 39 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; steps 40 to 72 in a fresh game after steps 1 and 29, the strip's cards read from `/api/ui/tree`, the placements from `what=construction`, the refusal from `what=drawing` and a screenshot, with `/api/ui/lint` at 0 in the door and window tools
 
 Built walls stand as short prisms: a cap inset along each wall's sides and square at a free end,
 toned faces on the sides that face the viewer, mitres at corners and joins with no seam, a highlight
 along the lit cap edges, an outline, and doors and windows across the cap, every line of it smooth at any angle at every zoom. A wall is drawn from a view built for the camera's zoom: far out it is its cap and its outline, and no line of it thins away. A wall draws in front of a colonist, a placed item, or a tree standing north of it and behind one standing south of it, and over the grass. Walls still being built stay flat. The look can be tuned while
-the game runs. An item taller than a wall is refused inside a room and stands outdoors. A built foundation is a floor in its own colour, laid in boards along its longest edge, with a step's thin face below its south edges; an unbuilt one is the wireframe of that slab over its faint fill. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
+the game runs. A door or window has its own thickness, picked in its tool from Thin, Regular, and Thick and kept through a split of its wall; one thicker than its wall is refused. An item taller than a wall is refused inside a room and stands outdoors. A built foundation is a floor in its own colour, laid in boards along its longest edge, with a step's thin face below its south edges; an unbuilt one is the wireframe of that slab over its faint fill. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
 
 ---
 
@@ -23,8 +23,11 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/foundation?pts=14,0;22,0;22,6;14,6&mat
 Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, and for steps 19 to 21 also the
 closest zoom, `zoom=20`, `zoom=1.5`, and the farthest, `zoom=0.25`; screenshots from `/api/ui/screenshot`.
 Steps 22 to 28 look at the floor, which the room's walls and step 15 to 17's boxes stand on; trees
-stand over parts of it. Steps 40 to 42 move Bob (`<BOB_ID>`, his `id` in `what=colonists`). A colonist's
-feet are drawn half a metre south of the point he is sent to, and it is his feet a wall sorts him by.
+stand over parts of it. Steps 77 to 79 move Bob (`<BOB_ID>`, his `id` in `what=colonists`, read after step 70). A colonist
+is drawn centred on the point he is sent to, so his feet are about half a metre south of it, and it is
+his feet a wall sorts him by: at `20.3,4.4` they are just north of the south wall's inner face (y 4.9),
+at `20.3,4.8` south of its outer face (y 5.1). Step 80's storage container is 0.54 m deep, its body
+flush with that inner face.
 
 ---
 
@@ -109,17 +112,64 @@ feet are drawn half a metre south of the point he is sent to, and it is his feet
 37. Set the Wood `<Foundation>` palette colour to `#3060C0FF` in the source `materials.xml` and restage.
 38. `view-config`: `"patternsChanged":["Wood floor palette"]`; the floors turn blue, the walls do not.
 39. Restore the colour, restage, `view-config`: the floors are brown again.
-40. `time?speed=0`, `camera&x=20.3&y=4&zoom=6`, `teleport?colonist=<BOB_ID>&to=20.3,4.4` (his feet just inside the
-    south wall's inner face at y 4.9): the south wall's cap hides Bob's feet.
-41. `teleport?colonist=<BOB_ID>&to=20.3,4.8` (his feet south of the wall's outer face at y 5.1): Bob draws over
-    the south wall, feet and all.
-42. `teleport?colonist=<BOB_ID>&to=20.3,1.4`: Bob stands inside by the north wall, his head drawn over it.
-43. `spawn?def=StorageBox&at=20.3,4.63&n=1&scatter=0&turn=0` (its 0.54 m deep body flush with the south wall's
-    inner face): the south wall's cap hides the lower front of the storage container.
-44. `walls?pts=15,0.1;19,0.1&material=Wood&thickness=Standard&host=1&built=1&close=0` and
-    `camera&x=17&y=0&zoom=20`: the wall's cap is drawn over the grass north of the foundation, no grass over it.
-45. `spawn?def=Flora_TreeOak&at=18.5,0.8&n=1&scatter=0`, `spawn?def=Flora_TreeMaple&at=16.5,5.3&n=1&scatter=0`,
-    `camera&x=17.5&y=3&zoom=6`: the oak's trunk draws over step 44's wall and its foot is hidden behind the
-    room's north wall; the maple's trunk and crown draw over the south wall.
-46. `camera&x=18&y=3&zoom=3`, `what=walls`: two graphs, `strips` 22 and 1, `stripsDrawn` 23, `chunksDrawn` 2.
-47. `control?action=exit`.
+40. `walls?pts=23.5,0.5;23.5,5.5&material=Wood&thickness=Standard&host=<id of step 29's foundation>&built=1&close=0`:
+    a Standard wall stands north to south on the second floor.
+41. `camera&x=23.5&y=3&zoom=8`: the wall runs down the middle of the frame.
+42. Build > Door: where the wall tool's thickness cards sit, the strip shows Thin 0.05 m, Regular 0.08 m,
+    and Thick 0.12 m, Regular picked.
+43. Click the Thin card: it is the picked one.
+44. Click the wall at `23.5,1.5`: "Opening placed"; in `what=construction` that door's `thicknessPreset`
+    is `Thin` and its `thicknessMeters` 0.05.
+45. Build > Window: Thin is still picked.
+46. Click the Thick card: it is the picked one.
+47. Click the wall at `23.5,4.5`: that window's `thicknessPreset` is `Thick` and its `thicknessMeters` 0.12.
+48. Same view: the door and the window each draw across the wall's whole cap.
+49. `walls?pts=23.5,3;24.7,3&material=Wood&thickness=Standard&host=<the same>&built=1&close=0`: the wall
+    splits at `23.5,3`; the door and the window are each on a new `wall` id, `Thin` and `Thick` as placed.
+50. `opening?type=Window&pt=15,3&built=1` (no `thickness`): its `thicknessPreset` is `Regular`.
+51. `opening?type=Window&pt=21,2&thickness=Huge`: a 400, "opening: unknown thickness 'Huge'".
+
+No shipped preset is thicker than a shipped wall, so steps 52 to 68 make one by an edit to
+`materials.xml`, and steps 69 to 71 put the file back.
+
+52. Set the Thick `<Thickness>` to `0.18` in the source `assets/config/construction/materials.xml` and
+    restage (build the `world-sim` target): the copy beside the exe reads `0.18`.
+53. `control?action=reload`: a new game loads, which reads the presets; `what=scene` names `game` again.
+54. `reveal?on=1`: the whole map shows.
+55. The Preconditions' foundation call: the floor is there again, its id 1.
+56. `walls?pts=15,2;21,2&material=Wood&thickness=Standard&host=1&built=1&close=0`: a Standard wall.
+57. `walls?pts=15,4;21,4&material=Wood&thickness=Light&host=1&built=1&close=0`: a Light wall south of it.
+58. `camera&x=18&y=3&zoom=8`: both walls cross the frame.
+59. Build > Door: the strip shows Thin 0.05 m, Regular 0.08 m, and Thick 0.18 m.
+60. Pointer on the Light wall at `18,4`: the Thick card is faded.
+61. Pointer on the Standard wall at `18,2`: the Thick card is not faded.
+62. Pointer on the Light wall at `18,4`: the Thick card is faded again.
+63. Pointer onto the strip: there the Thick card is not faded.
+64. Click the Thick card: it is the picked one.
+65. Pointer on the Light wall at `18,4`: the preview is red and the strip reads "thicker than the wall".
+66. Click there: nothing is placed, and a toast reads "Invalid opening", "thicker than the wall".
+67. Click the Standard wall at `18,2`: a door is placed, its `thicknessPreset` `Thick`.
+68. `opening?type=Door&pt=16,4&thickness=Thick`: a 400, "opening: thicker than the wall".
+69. `git restore assets/config/construction/materials.xml` and restage: the copy beside the exe reads `0.12`.
+70. `control?action=reload`: a new game loads.
+71. Build > Door: the strip shows Thick 0.12 m.
+72. `reveal?on=1`: the whole map shows.
+73. The Preconditions' foundation call: the floor is there again.
+74. Step 1's `walls` call: the closed room stands on it.
+75. `time?speed=0`: the colonists stand still.
+76. `camera&x=20.3&y=4&zoom=6`: the room's south wall crosses the frame.
+77. `teleport?colonist=<BOB_ID>&to=20.3,4.4`: the south wall's cap hides Bob's feet.
+78. `teleport?colonist=<BOB_ID>&to=20.3,4.8`: Bob draws over the south wall, feet and all.
+79. `teleport?colonist=<BOB_ID>&to=20.3,1.4`: Bob stands inside by the north wall, his head drawn over it.
+80. `spawn?def=StorageBox&at=20.3,4.63&n=1&scatter=0&turn=0`: the south wall's cap hides the lower front of
+    the storage container.
+81. `walls?pts=15,0.1;19,0.1&material=Wood&thickness=Standard&host=1&built=1&close=0`: a wall stands along
+    the floor's north edge.
+82. `camera&x=17&y=0&zoom=20`: that wall's cap is drawn over the grass north of the floor, no grass over it.
+83. `camera&x=17.5&y=3&zoom=6`: the room and that wall are in the frame.
+84. `spawn?def=Flora_TreeOak&at=18.5,0.8&n=1&scatter=0`: the oak's trunk draws over step 81's wall, and its
+    foot is hidden behind the room's north wall.
+85. `spawn?def=Flora_TreeMaple&at=16.5,5.3&n=1&scatter=0`: the maple's trunk and crown draw over the south wall.
+86. `camera&x=18&y=3&zoom=3`: the room and step 81's wall are whole in the frame.
+87. `what=walls`: two graphs, `chunksDrawn` 2, and `stripsDrawn` is the two graphs' `strips` added.
+88. `control?action=exit`.

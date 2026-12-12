@@ -128,7 +128,12 @@ namespace world_sim {
 			}
 			if (status.opening) {
 				out << ",\"openingType\":\"" << jsonEscape(status.openingType)
-					<< "\",\"openingWidthMeters\":" << jsonNumber(static_cast<double>(status.openingWidthMeters));
+					<< "\",\"openingWidthMeters\":" << jsonNumber(static_cast<double>(status.openingWidthMeters))
+					<< ",\"openingThickness\":\"" << jsonEscape(status.openingThickness) << "\",\"openingThicknessesRefused\":[";
+				for (std::size_t index = 0; index < status.openingThicknessesRefused.size(); ++index) {
+					out << (index == 0 ? "" : ",") << "\"" << jsonEscape(status.openingThicknessesRefused[index]) << "\"";
+				}
+				out << "]";
 			}
 			out << "}";
 			return out.str();

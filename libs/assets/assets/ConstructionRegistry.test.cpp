@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <utility>
@@ -129,6 +130,27 @@ class ConstructionRegistryTest : public ::testing::Test {
 		EXPECT_TRUE(named) << "no problem names " << key;
 		EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), revision) << key;
 		EXPECT_EQ(ConstructionRegistry::Get().getMaterial("Wood")->floorPattern.palette.front().r, 0xA8) << key;
+	}
+
+	// Loads the real files but for the door and window thickness presets, which are `thicknesses` (the
+	// <Thickness> children) under an <Opening> with `defaultThickness`. It must be refused naming `key`.
+	void expectOpeningThicknessRejected(const std::string& defaultThickness, const std::string& thicknesses, const std::string& key) {
+		const std::filesystem::path folder = constructionConfigFolder();
+		std::ifstream				shipped(folder / "materials.xml");
+		std::string					xml((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+		const std::size_t			opening = xml.find("<Opening");
+		const std::size_t			firstType = xml.find("<Type", opening);
+		ASSERT_NE(opening, std::string::npos) << key;
+		ASSERT_NE(firstType, std::string::npos) << key;
+		xml.replace(opening, firstType - opening, "<Opening defaultThickness=\"" + defaultThickness + "\">" + thicknesses);
+
+		ConstructionRegistry::Get().clear();
+		ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials(writeTempFile(xml, ".xml"))) << key;
+		ConstructionRegistry::Get().loadConstraints((folder / "constraints.xml").string());
+		ConstructionRegistry::Get().loadSnapping((folder / "snapping.xml").string());
+		EXPECT_FALSE(ConfigValidator::validateConstruction()) << key;
+		EXPECT_TRUE(errorMentions(key)) << "no validation error names " << key;
+		ConfigValidator::clearErrors();
 	}
 
 	test_support::TempFolder temporary{"construction-registry"};
@@ -1258,6 +1280,46 @@ TEST_F(ConstructionRegistryTest, Openings_ListHasTwoTypesInOrder) {
 TEST_F(ConstructionRegistryTest, Openings_UnknownTypeIsNull) {
 	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
 	EXPECT_EQ(ConstructionRegistry::Get().getOpeningType("Skylight"), nullptr);
+}
+
+// The shipped door and window thicknesses: thinnest first, each no thicker than the thinnest wall, so
+// every one of them fits every wall.
+TEST_F(ConstructionRegistryTest, DefaultThicknessNamesAPreset) {
+	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
+	const ConstructionRegistry& registry = ConstructionRegistry::Get();
+
+	const auto& thicknesses = registry.openingThicknesses();
+	ASSERT_EQ(thicknesses.size(), 3u);
+	EXPECT_EQ(thicknesses[0].name, "Thin");
+	EXPECT_EQ(thicknesses[0].thicknessMm, 50);
+	EXPECT_EQ(thicknesses[1].name, "Regular");
+	EXPECT_FLOAT_EQ(thicknesses[1].thicknessMeters, 0.08F);
+	EXPECT_EQ(thicknesses[1].thicknessMm, 80);
+	EXPECT_EQ(thicknesses[2].name, "Thick");
+	EXPECT_EQ(thicknesses[2].thicknessMm, 120);
+
+	EXPECT_EQ(registry.defaultOpeningThickness(), "Regular");
+	ASSERT_NE(registry.getOpeningThickness(registry.defaultOpeningThickness()), nullptr);
+	EXPECT_EQ(registry.getOpeningThickness(registry.defaultOpeningThickness())->thicknessMm, 80);
+	EXPECT_EQ(registry.getOpeningThickness("Standard"), nullptr);
+
+	EXPECT_TRUE(ConfigValidator::validateConstruction());
+	EXPECT_LE(thicknesses.back().thicknessMm, registry.getThicknessPreset("Wood", "Light")->thicknessMm);
+}
+
+TEST_F(ConstructionRegistryTest, OpeningThicknessRejectionRows) {
+	const auto thickness = [](const std::string& name, const std::string& meters) {
+		return "<Thickness name=\"" + name + "\"><thicknessMeters>" + meters + "</thicknessMeters></Thickness>";
+	};
+	expectOpeningThicknessRejected("Regular", "", "Opening has no <Thickness> preset");
+	expectOpeningThicknessRejected("Thin", thickness("Thin", "0.05") + thickness("Thin", "0.08"), "'Thin' is used more than once");
+	expectOpeningThicknessRejected("Thin", thickness("Thin", "0.05") + thickness("Standard", "0.08"), "'Standard' is also a wall preset of material 'Wood'");
+	expectOpeningThicknessRejected("Thin", thickness("Thin", "0"), "'Thin' thicknessMeters must be above 0 and at most the thickest wall preset");
+	// The thickest shipped wall is Heavy, 0.30 m: a thicker door fits no wall.
+	expectOpeningThicknessRejected("Thin", thickness("Thin", "0.05") + thickness("Vault", "0.31"), "'Vault' thicknessMeters must be above 0 and at most the thickest wall preset");
+	expectOpeningThicknessRejected("Thin", thickness("Regular", "0.08") + thickness("Thin", "0.05"), "'Thin' thicknessMeters must be above the preset before it");
+	expectOpeningThicknessRejected("Medium", thickness("Thin", "0.05"), "Opening defaultThickness 'Medium' names no <Thickness> preset");
+	expectOpeningThicknessRejected("", thickness("Thin", "0.05"), "Opening defaultThickness '' names no <Thickness> preset");
 }
 
 TEST_F(ConstructionRegistryTest, Openings_ClearedOnClear) {

@@ -95,7 +95,8 @@ namespace world_sim {
 	struct DrawingStatus {
 		bool						  active = false;		  // tool is on (config strip visible)
 		bool						  wall = false;			  // true while the wall tool is active (config strip shows presets)
-		bool						  opening = false;		  // true while the opening tool is active (config strip shows the opening type)
+		// True while the opening tool is active: the config strip shows the type and its thickness presets.
+		bool								  opening = false;
 		bool								  modify = false;		  // true while Modify is on (material locked to the target's)
 		bool								  modifySubtract = false; // Modify: the next commit cuts (Ctrl held, or the toggle on Subtract)
 		bool								  subtractToggle = false; // Modify: the strip's Add and Subtract toggle on Subtract
@@ -118,6 +119,10 @@ namespace world_sim {
 		// Opening readouts (meaningful only when opening == true).
 		std::string openingType;			   // active opening type name (Door/Window)
 		float		openingWidthMeters = 0.0F; // clear width of the active opening type
+		std::string openingThickness;		   // active opening thickness preset name (Thin/Regular/Thick)
+		// The thickness presets the wall under the pointer cannot take (construction::openingFitsWall);
+		// empty off a wall. The strip offers the rest.
+		std::vector<std::string> openingThicknessesRefused;
 	};
 
 	/// What the tool holds right now, as plain data for the dev state view (`what=drawing`). Built on
@@ -278,6 +283,11 @@ namespace world_sim {
 		/// sets it while the wall tool is active.
 		void							 setActiveThicknessPreset(const std::string& preset) { activeThicknessPreset_ = preset; }
 		[[nodiscard]] const std::string& activeThicknessPreset() const { return activeThicknessPreset_; }
+
+		/// Active door and window thickness preset (Thin/Regular/Thick): the config strip's pick, kept for
+		/// the game whichever type the Build menu opens, and the registry's default until there is one.
+		void							 setActiveOpeningThickness(const std::string& preset);
+		[[nodiscard]] const std::string& activeOpeningThickness() const;
 
 		// --- Input ---
 
@@ -465,11 +475,13 @@ namespace world_sim {
 		/// Commit an opening straight to the topology and spawn its mirror entity,
 		/// bypassing the draw tool and the soft validator (the opening analogue of the
 		/// /api/dev/foundation path). Places `openingType` on `segment` at parameter t
-		/// (clamped in addOpening). When `built`, the spawned entity mirrors a complete
+		/// (clamped in addOpening) with the opening thickness `thicknessPreset`. When `built`, the spawned entity mirrors a complete
 		/// opening (full work, manifest delivered) and the topology flips to Built.
 		/// Returns the created opening id, or kInvalidOpening on failure (unknown
 		/// segment / type).
-		construction::OpeningId devCommitOpening(construction::SegmentId segment, float t, const std::string& openingType, bool built);
+		construction::OpeningId devCommitOpening(
+			construction::SegmentId segment, float t, const std::string& openingType, const std::string& thicknessPreset, bool built
+		);
 
 		// --- Foundation lifecycle (shared with GameScene and the dev verbs) ---
 
@@ -986,6 +998,7 @@ namespace world_sim {
 		// Opening tool: the active opening type (config name) plus the latest snap +
 		// validity, refreshed on every move and read on click / by status().
 		std::string							   activeOpeningType_ = "Door";
+		std::optional<std::string>			   pickedOpeningThickness_; // none until the strip picks one
 		construction::OpeningSnap			   openingSnap_;
 		construction::ValidationResult		   openingValidation_;
 
