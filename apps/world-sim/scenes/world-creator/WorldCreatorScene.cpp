@@ -22,8 +22,10 @@
 #include "ui/WorldSurveyPanel.h"
 #include <theme/Theme.h>
 
+#include <worldgen/data/PlanetParams.h>
 #include <worldgen/data/WorldData.h>
 #include <worldgen/io/PlanetIO.h>
+#include <worldgen/orbit/PlanetOrbit.h>
 #include <worldgen/sampling/LandingSite.h>
 
 #include <application/App.h>
@@ -43,7 +45,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <format>
 #include <memory>
 #include <optional>
@@ -156,6 +160,11 @@ namespace {
 		void update(const app::FrameContext& frame) override {
 			const auto dt = static_cast<float>(frame.dt);
 
+			if (const worldgen::PlanetParams& params = model.getParams(); actualSpinShownFor != spinInputs(params)) {
+				actualSpinShownFor = spinInputs(params);
+				panel.showActualSpin(worldgen::settleSpin(params));
+			}
+
 			// A dialog closed by this frame's Escape mustn't also back the scene out.
 			const bool dialogEscape = confirmDialog.get() != nullptr || dialogClosed;
 			dialogClosed = false;
@@ -247,6 +256,15 @@ namespace {
 		app::App* owner = nullptr;
 
 		world_sim::WorldCreatorModel model;
+		// The bits of the parameters the spin is settled from, so a NaN compares equal to itself.
+		using SpinInputs = std::array<uint64_t, 8>;
+		static SpinInputs spinInputs(const worldgen::PlanetParams& params) {
+			return {std::bit_cast<uint64_t>(params.starMass),	   std::bit_cast<uint64_t>(params.planetMass),
+					std::bit_cast<uint64_t>(params.planetRadius),  std::bit_cast<uint64_t>(params.semiMajorAxis),
+					std::bit_cast<uint64_t>(params.eccentricity),  std::bit_cast<uint64_t>(params.rotationRate),
+					std::bit_cast<uint64_t>(params.axialTilt),	   std::bit_cast<uint64_t>(params.planetAge)};
+		}
+		std::optional<SpinInputs> actualSpinShownFor; // what the panel's actual-day readout is for
 
 		world_sim::ParameterPanel		   panel{callbacks()};
 		world_sim::WorldSurveyPanel		   surveyPanel;

@@ -22,6 +22,10 @@ add_library(worldgen
     worldgen/sampling/PondNetwork2D.cpp
     worldgen/sampling/SpawnSite.cpp
     worldgen/sampling/LandingSite.cpp
+    worldgen/orbit/PlanetOrbit.cpp
+    worldgen/orbit/SunPosition.cpp
+    worldgen/orbit/Season.cpp
+    worldgen/orbit/PlanetClock.cpp
     worldgen/io/PlanetIO.cpp
     worldgen/debug/DebugImageExporter.cpp
     worldgen/debug/WorldStats.cpp
@@ -81,15 +85,15 @@ if(BUILD_TESTING)
         # suite at the resolutions used (coarseN ~32-256); cheap tests (tiny n,
         # single-stage, or pure-logic) stay in the fast bucket.
         #
-        # Fast-bucket TIMEOUT calibration (2026-10-30, Debug):
-        #   local wall time: ~20-25s
-        #   Linux CI has run it at 3.6-4.5x local -> ~70-115s on CI
-        #   300s gives >2.5x margin over a slow runner.
+        # Fast-bucket TIMEOUT calibration (2026-12-12, Debug):
+        #   local wall time: ~53s, ~3s of it the orbit tests
+        #   CI ran the bucket without the orbit tests in 38s (Linux) and 49s (Windows)
+        #   300s gives >5x margin over the slowest CI run.
         # It crept past 300s on Linux CI when each fast test generated its own planet.
         # A fast test that needs a generated world reads its file's shared run
         # (observedRun, sharedStats) instead of running the pipeline itself.
         # If the fast wall time grows, remeasure and keep TIMEOUT at least 2.5x the
-        # slow-runner estimate (local * 4.5).
+        # slowest CI run.
         worldsim_add_test(worldgen-tests worldgen-tests --gtest_filter=-*Heavy.*)
         # PROCESSORS: even fast-bucket tests run PlanetGenerator pipelines whose
         # internal pool is hardware_concurrency - 1; declaring the footprint keeps

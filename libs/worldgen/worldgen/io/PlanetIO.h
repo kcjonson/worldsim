@@ -74,6 +74,7 @@
 //
 // Not serialized, rebuilt on load:
 //   DerivedPlanetValues  — recomputed via derive(params)
+//   PlanetOrbit          — recomputed via derivePlanetOrbit(params, derived, orbitalAlignment)
 //   SphereGrid           — reconstructed from gridSubdivision
 //
 // Integrity: loadPlanet recomputes the FNV-1a hash over the loaded valid
