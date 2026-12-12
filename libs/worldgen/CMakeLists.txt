@@ -22,6 +22,10 @@ add_library(worldgen
     worldgen/sampling/PondNetwork2D.cpp
     worldgen/sampling/SpawnSite.cpp
     worldgen/sampling/LandingSite.cpp
+    worldgen/orbit/PlanetOrbit.cpp
+    worldgen/orbit/SunPosition.cpp
+    worldgen/orbit/Season.cpp
+    worldgen/orbit/PlanetClock.cpp
     worldgen/io/PlanetIO.cpp
     worldgen/debug/DebugImageExporter.cpp
     worldgen/debug/WorldStats.cpp
