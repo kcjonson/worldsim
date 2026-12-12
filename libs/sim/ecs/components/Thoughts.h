@@ -85,7 +85,9 @@ namespace ecs {
 		std::optional<uint16_t> line{};
 		/// The subject's name when the thought arrived, an index into Thoughts::subjectNames; none when the
 		/// subject had no name. Kept so a line still names a subject that is gone.
-		std::optional<uint32_t>	  subjectName{};
+		std::optional<uint32_t> subjectName{};
+		/// The mood cause it was given with, an index into Thoughts::causeNames; none for a thought given without one.
+		std::optional<uint32_t>	  moodCause{};
 		std::optional<MoodEffect> moodEffect{};
 		ThoughtImportance		  importance = ThoughtImportance::Normal;
 		/// The first arrival: a merged entry's earliest thought.
@@ -124,6 +126,8 @@ namespace ecs {
 		std::unordered_map<ThoughtEventTypeId, uint16_t> lastLines;
 		/// Each subject name this colonist's thoughts have given, once: a thought holds an index, not a copy.
 		std::vector<std::string> subjectNames;
+		/// Each mood cause his thoughts were given with, by its words, once.
+		std::vector<std::string> causeNames;
 	};
 
 	[[nodiscard]] const Thought* findThought(const Thoughts& thoughts, ThoughtId id);

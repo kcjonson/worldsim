@@ -148,6 +148,8 @@ namespace world_sim {
 			.controlSize = sitka::ControlSize::Sm,
 			.inlineLabel = true,
 		});
+		// Its own line, wrapping: a cause's name can be any length, which the bar's inline text cannot hold.
+		moodCauseText = identity.addChild<sitka::Text>({.id = "entity_info_mood_cause", .visible = false, .style = dimText, .wrap = true});
 		// The current task over a thin bar: a task's name can be any length, so it wraps here where the
 		// inline label the mood bar uses couldn't.
 		taskRow = identity.addChild<sitka::Component>({.id = "entity_info_task", .layout = column(tight)});
@@ -359,6 +361,9 @@ namespace world_sim {
 		sitka::ProgressBar& mood = *moodBar.get();
 		mood.setValue(data.moodValue / 100.0F);
 		mood.setValueText(std::format("{}% {}", static_cast<int>(data.moodValue), data.moodLabel));
+		// The player can always see what pulls his mood down.
+		moodCauseText.get()->setVisible(!data.moodCause.empty());
+		moodCauseText.get()->setText("Mood cause: " + data.moodCause);
 
 		const bool acting = data.taskProgress >= 0.0F;
 		taskText.get()->setText(data.currentTask);
@@ -421,6 +426,7 @@ namespace world_sim {
 
 		avatarSlot.get()->setVisible(false);
 		moodBar.get()->setVisible(false);
+		moodCauseText.get()->setVisible(false);
 		taskRow.get()->setVisible(false);
 		eyeButton.get()->setVisible(false);
 		tabBar.get()->setVisible(false);

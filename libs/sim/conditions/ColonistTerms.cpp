@@ -213,11 +213,10 @@ namespace conditions {
 			}));
 		}
 
-		/// Asleep while the action he is doing is an asleep one; a creature doing nothing is awake.
 		void provideAsleep(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
 			record(errors, vocabulary.provide("asleep", ValueType::Truth, {}, [](const TermCall& call) {
 				const ecs::Action* action = call.context.world.getComponent<ecs::Action>(call.context.colonist);
-				return TermValue::fromTruth(action != nullptr && action->values != nullptr && action->values->asleep);
+				return TermValue::fromTruth(action != nullptr && action->asleep());
 			}));
 		}
 

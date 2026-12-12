@@ -1964,7 +1964,7 @@ namespace queries::test {
 		/// target when `targeted`.
 		[[nodiscard]] std::string lowMoodBehavior(const std::string& rows, bool targeted) {
 			const std::string target = targeted ? R"(<target query="someone"/>)" : "";
-			return R"(<lowMood rampStart="40" rampFull="30" base="6" cooldownHours="4">)" + target + rows +
+			return R"(<lowMood rampStart="40" rampFull="30" base="6" cooldownHours="4" announce="sulked" toast="none" tendency="Sulks">)" + target + rows +
 				   R"(<effect chain="sulk"/><ends after="task"/><relief amount="none"/></lowMood>
 				<query id="someone" pick="weighted"><from kind="colonist"/><exclude fact="distance" above="5"/></query>
 				<chain id="sulk"><leave_colony/></chain>)";
@@ -1976,7 +1976,7 @@ namespace queries::test {
 	TEST_F(QueriesTest, LowMoodRowsParseWithTheTargetBound) {
 		load(lowMoodBehavior(
 			R"xml(<weight when="need(hunger) &lt; 30" multiply="2"/><weight per="carried_food" multiply="0.8"/><requires when="target != self"/>
-			<weight per="hours_worked(24)" multiply="0.8"/>)xml",
+			<weight per="hours_worked(24)" multiply="0.8"/><weight when="crowded" multiply="2"/>)xml",
 			true
 		));
 		ASSERT_TRUE(rowConditions.compiledFrom(library));
@@ -1989,6 +1989,8 @@ namespace queries::test {
 		// A declared term nothing answers loads: it reads Unknown, so its weight does not apply.
 		const std::optional<uint32_t> worked = rowConditions.perOfLowMoodWeight(behavior, 2);
 		ASSERT_TRUE(worked.has_value());
+		const std::optional<uint32_t> crowded = rowConditions.ofLowMoodWeight(behavior, 3);
+		ASSERT_TRUE(crowded.has_value()) << "crowded is declared, waiting on crowding";
 		const std::optional<uint32_t> requirement = rowConditions.ofLowMoodRequirement(behavior, 0);
 		ASSERT_TRUE(requirement.has_value());
 
@@ -1998,6 +2000,7 @@ namespace queries::test {
 		EXPECT_EQ(rowConditions.number(*carried, {.world = conditionWorld, .colonist = colonist}), std::optional<double>(2.0))
 			<< "the per row reads carried_food: the edible units in his pack";
 		EXPECT_EQ(rowConditions.number(*worked, {.world = conditionWorld, .colonist = colonist}), std::nullopt);
+		EXPECT_FALSE(rowConditions.holds(*crowded, {.world = conditionWorld, .colonist = colonist})) << "nothing answers it: Unknown, not applied";
 		const ecs::EntityID other = conditionWorld.createEntity();
 		EXPECT_TRUE(rowConditions.holds(*requirement, {.world = conditionWorld, .colonist = colonist, .target = other}));
 		EXPECT_FALSE(rowConditions.holds(*requirement, {.world = conditionWorld, .colonist = colonist, .target = colonist}));
@@ -2051,7 +2054,7 @@ namespace queries::test {
 	TEST_F(QueriesTest, TheTermsThatReadTheQueryEngineAreCheckedAtLoad) {
 		const auto errorsOf = [this](const std::string& rows, const std::string& from, bool targeted = true, const std::string& beside = "") {
 			const assets::EntryLibrary written = test_entries::loadQueryEntries(
-				std::string(R"(<lowMood base="6" cooldownHours="4">)") + (targeted ? R"(<target query="drawn"/>)" : "") + rows +
+				std::string(R"(<lowMood base="6" cooldownHours="4" announce="sulked" toast="none" tendency="Sulks">)") + (targeted ? R"(<target query="drawn"/>)" : "") + rows +
 				R"(<effect chain="sulk"/><ends after="task"/><relief amount="none"/></lowMood>
 				<query id="drawn" pick="weighted">)" +
 				from + R"(<exclude fact="distance" above="5"/></query><chain id="sulk"><leave_colony/></chain>)" + beside

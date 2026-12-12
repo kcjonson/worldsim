@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ecs {
@@ -32,6 +33,14 @@ namespace ecs {
 	};
 
 	class World;
+
+	/// What a low-mood behavior's label names its drawn target with `{target}`: a colonist by his name, a storage container
+	/// by the item it holds, any other thing by its definition's label. Read once, at the pick.
+	[[nodiscard]] std::string lowMoodTargetName(const World& world, const ChainTarget& target);
+
+	/// A low-mood behavior's label as the player reads it, `{target}` naming `targetName` (none for a behavior with no
+	/// target, whose label names none).
+	[[nodiscard]] std::string lowMoodLabelText(std::string_view label, const std::string* targetName);
 
 	/// A single evaluated task option in the decision trace
 	struct EvaluatedOption {
@@ -131,6 +140,10 @@ namespace ecs {
 		// A work entry's `{}` names the option's source (its target), as the entry's source query picked it (a blocker it
 		// clears), and not the thing its goal works on.
 		bool namesSource = false;
+		// An episode's option: the reason is its behavior's label, read whole, its `{target}` naming labelTarget, the name
+		// its episode drew (AIDecisionSystem keeps it for as long as the system lives).
+		bool			   lowMoodLabel = false;
+		const std::string* labelTarget = nullptr;
 
 		// Reserved: the highest-ranked other colonist whose claim holds the target.
 		EntityID reservedBy = kInvalidEntity;

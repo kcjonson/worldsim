@@ -219,6 +219,25 @@ namespace ecs::test {
 		EXPECT_DOUBLE_EQ(*recordOf(colonist).record[0].endedAt, repeatedAt + 24.0 * kSimulationSecondsPerGameHour);
 	}
 
+	// A thought given with a mood cause keeps it by its words; a repeat folded into it takes the newest cause given, and a
+	// repeat given with none leaves the one it has.
+	TEST_F(ThoughtSystemTest, ARepeatKeepsTheNewestMoodCauseGiven) {
+		const auto giveWith = [this](const char* cause) {
+			return thoughts->create({.colonist = colonist, .eventType = rules.type("slept_on_ground"), .moodCause = cause});
+		};
+		const auto causeOf = [this](ThoughtHandle handle) {
+			const Thought& thought = thoughtOf(handle);
+			return thought.moodCause.has_value() ? recordOf(colonist).causeNames[*thought.moodCause] : std::string("(none)");
+		};
+		const ThoughtHandle first = giveWith("Hunger");
+		EXPECT_EQ(causeOf(first), "Hunger");
+		giveWith("Bottled up");
+		EXPECT_EQ(causeOf(first), "Bottled up") << "the newest cause given";
+		giveWith("");
+		EXPECT_EQ(causeOf(first), "Bottled up") << "a repeat with none leaves it";
+		EXPECT_EQ(recordOf(colonist).causeNames, (std::vector<std::string>{"Hunger", "Bottled up"})) << "each kept once";
+	}
+
 	TEST_F(ThoughtSystemTest, StacksShareOneTimerAndEndAsAWhole) {
 		const ThoughtHandle first = give("bottled_up");
 		advanceGameHours(4.0F);

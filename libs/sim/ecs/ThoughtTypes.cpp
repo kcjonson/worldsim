@@ -349,4 +349,18 @@ namespace ecs {
 		return text;
 	}
 
+	std::string moodCauseLabel(const Mood& mood, const NeedsComponent& needs, const Thoughts* thoughts, const ThoughtTypes& types) {
+		switch (mood.cause.kind) {
+			case MoodCauseKind::None:
+				return {};
+			case MoodCauseKind::Need:
+				return needs.labelOf(mood.cause.needSlot);
+			case MoodCauseKind::Thought: {
+				const Thought* thought = thoughts != nullptr ? findThought(*thoughts, mood.cause.thought) : nullptr;
+				return thought != nullptr ? types.type(thought->eventType).label : std::string{};
+			}
+		}
+		return {};
+	}
+
 } // namespace ecs

@@ -1656,7 +1656,7 @@ namespace ecs::test {
   <chain id="dawdle_at_target"><go to="target"/><do action="dawdle"/></chain>
 </orders>)";
 		constexpr const char* kDawdleAction = R"(<actions>
-  <action id="dawdle" label="Dawdle" seconds="30" hands="any" interruptable="true"><restore need="energy" amount="1"/></action>
+  <action id="dawdle" label="Dawdle" seconds="30" hands="any" interruptable="true"/>
 </actions>)";
 
 		/// A synthetic library, its actions, and its chains, wired into a test world; they outlive the world they are in.

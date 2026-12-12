@@ -39,6 +39,7 @@
 #include <queries/QueryEvaluator.h>
 
 #include <array>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <glm/vec2.hpp>
@@ -46,6 +47,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -391,8 +393,45 @@ public:
 	/// The label of the order whose chain `task` runs; none for any other task.
 	[[nodiscard]] const std::string* orderLabelOf(const Task& task) const;
 
-	/// The label of the low-mood behavior whose episode `task` runs (its id when it gives none); none for any other task.
-	[[nodiscard]] const std::string* lowMoodLabelOf(const Task& task) const;
+	/// The label of the low-mood behavior whose episode `colonist`'s `task` runs (its id when it gives none), its `{target}`
+	/// naming the target his episode drew; none for any other task.
+	[[nodiscard]] std::optional<std::string> lowMoodLabelOf(EntityID colonist, const Task& task) const;
+
+	/// Why the dev verb `episode` started none.
+	enum class EpisodeRefusal : uint8_t {
+		None,
+		/// Only a colony member with a mood has episodes.
+		NotAMember,
+		/// His creature includes no low-mood behavior: none is loaded.
+		NoLowMoodBehavior,
+		/// The behavior is none of the low-mood behaviors his creature includes.
+		NoSuchBehavior,
+		/// He is in an episode already.
+		InEpisode,
+		/// He is asleep, which no episode wakes him from.
+		Asleep,
+		/// A target was given for a behavior with no `<target>`.
+		TakesNoTarget,
+		/// Its target query finds nothing for him, or not the target given.
+		NoTarget,
+	};
+
+	/// Start the low-mood behavior `behavior` (a full id) as `colonist`'s episode whatever its requirements, his roll, and
+	/// his cooldown: the dev verb `episode`, for testing. A behavior with a `<target>` takes `target` when it is given and
+	/// its query finds it for him, else what its query draws, as the roll draws it; one without takes none. It begins as a
+	/// roll's pick does: his affinity for it rises, he is given its announcement, and he decides at once.
+	[[nodiscard]] EpisodeRefusal startEpisode(EntityID colonist, std::string_view behavior, std::optional<EntityID> target);
+
+	/// A colonist's affinity for one low-mood behavior his creature includes: the whole, his baseline with what he learned,
+	/// and the baseline alone.
+	struct AffinityReading {
+		const std::string* behavior = nullptr;
+		float			   affinity = 0.0F;
+		float			   baseline = 0.0F;
+	};
+	/// His affinity for each low-mood behavior his creature includes, in its order; none for a creature with none or no
+	/// mood tuning loaded.
+	[[nodiscard]] std::vector<AffinityReading> affinitiesOf(EntityID colonist) const;
 
 	/// The card text of the idle row whose chain `task` runs; none for any other task, or a row that gives none.
 	[[nodiscard]] const std::string* idleCardOf(const Task& task) const;
@@ -833,6 +872,24 @@ private:
 	/// picked for him takes him from the player (releaseControl), which onControlTaken is told of.
 	void rollLowMood(EntityID entity, const struct Position& position, const struct Memory& memory, struct Task& task, double now);
 
+	/// Give a colonist the roll has not seen his tendencies, his first look a drawn fraction of an hour away.
+	struct MoodTendencies& startTendencies(EntityID entity, double now);
+
+	/// Hold `picked` as `entity`'s episode on `drawn`: his affinity for it rises and his run of it counts, an episode takes
+	/// him from the player's direct control, he is given its announcement about its target with his mood cause, and he
+	/// decides at once.
+	void beginEpisode(EntityID entity, assets::EntryHandle<assets::BehaviorEntry> picked, const ChainTarget& drawn, struct Task& task, double now);
+
+	/// `name` kept for as long as the system lives, once however often it is given: an episode's target name, which its
+	/// label and the options and tasks made from it point at.
+	const std::string* keepTargetName(std::string name);
+
+	/// What `behavior`'s target query is asked with for `asker`: its claims read on the low_mood rung, his own task's
+	/// excepted.
+	[[nodiscard]] queries::QueryRequest lowMoodTargetRequest(
+		const queries::QueryRequest& asker, const CreatureChains::LowMoodBehavior& behavior, const struct Task& task
+	) const;
+
 	/// The episode `colonist` holds and has not started, whose option in `trace` was not selected: a higher rung took the
 	/// decision, or it could not be had, so it is over. A selected one a non-interruptable action holds off waits.
 	void settleUnstartedEpisode(EntityID colonist, const struct DecisionTrace& trace);
@@ -1167,6 +1224,8 @@ private:
 	/// The episode roll's own generator, seeded from the sim's seed: the roll, its target draws, and its pick draw only
 	/// from this, so an episode leaves every draw of the decision as it was and the same game rolls the same episodes.
 	std::mt19937 m_rollRng;
+	/// The episodes' target names (keepTargetName): a deque, so a name never moves once kept.
+	std::deque<std::string> episodeTargetNames;
 
 	/// Callback for dropping items on the ground (when chain is interrupted)
 	DropResourceCallback onDropResource = nullptr;

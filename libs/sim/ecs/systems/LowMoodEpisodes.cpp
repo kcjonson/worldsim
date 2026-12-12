@@ -5,13 +5,16 @@
 #include "AIDecisionSystem.h"
 
 #include "../ColonyMembership.h"
+#include "../ThoughtTypes.h"
 #include "../World.h"
+#include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Attributes.h"
 #include "../components/LowMood.h"
 #include "../components/Mood.h"
 #include "../components/PlayerControlled.h"
 #include "../components/SourceReachMemo.h"
+#include "../components/Thoughts.h"
 #include "../components/Traits.h"
 #include "../components/Transform.h"
 #include "ActionSystem.h"
@@ -94,6 +97,9 @@ namespace ecs {
 
 		/// The most weight one behavior takes part in a roll with, so the weights' sum stays finite.
 		constexpr double kMostEpisodeWeight = 1.0e12;
+
+		/// The most candidates of a target query the dev verb `episode` looks through for the target it is given.
+		constexpr std::size_t kMostNamedTargetCandidates = 64;
 
 		/// A behavior's ramp at `mood`: 0 above its start, 1 at or below its full, linear between; 1 at every mood with no
 		/// ramp.
@@ -243,12 +249,7 @@ namespace ecs {
 		}
 		const assets::MoodEpisodes& episodes = config.episodes();
 		if (tendencies == nullptr) {
-			// He has learned nothing yet: each affinity is his baseline.
-			MoodTendencies started;
-			started.lastAtOrAbove.fill(now);
-			const double firstHourIn = std::uniform_real_distribution<double>(0.0, kSimulationSecondsPerGameHour)(m_rollRng);
-			started.lookedAt = now - kSimulationSecondsPerGameHour + firstHourIn;
-			world->addComponent<MoodTendencies>(entity, std::move(started));
+			startTendencies(entity, now);
 			return;
 		}
 		const double sinceLook = now - tendencies->lookedAt;
@@ -268,6 +269,10 @@ namespace ecs {
 		if (world->hasComponent<LowMoodEpisode>(entity) || now < tendencies->cooldownEndsAt) {
 			return;
 		}
+		// No episode wakes a sleeper: he is looked at while he sleeps, and rolls once he is up.
+		if (const auto* action = world->getComponent<Action>(entity); action != nullptr && action->asleep()) {
+			return;
+		}
 		const double chance = episodeChance(episodes.roll, mood->value, episodeShift(*world, entity, episodes.shift));
 		if (chance <= 0.0 || std::uniform_real_distribution<double>(0.0, 1.0)(m_rollRng) >= chance) {
 			return;
@@ -275,37 +280,166 @@ namespace ecs {
 		ChainTarget													  drawn;
 		const std::optional<assets::EntryHandle<assets::BehaviorEntry>> picked =
 			pickLowMood(entity, *creature, position, memory, task, mood->value, now, drawn);
-		if (!picked.has_value()) {
-			return;
+		if (picked.has_value()) {
+			beginEpisode(entity, *picked, drawn, task, now);
 		}
+	}
+
+	MoodTendencies& AIDecisionSystem::startTendencies(EntityID entity, double now) {
+		// He has learned nothing yet: each affinity is his baseline.
+		MoodTendencies started;
+		started.lastAtOrAbove.fill(now);
+		const double firstHourIn = std::uniform_real_distribution<double>(0.0, kSimulationSecondsPerGameHour)(m_rollRng);
+		started.lookedAt = now - kSimulationSecondsPerGameHour + firstHourIn;
+		return world->addComponent<MoodTendencies>(entity, std::move(started));
+	}
+
+	void AIDecisionSystem::beginEpisode(
+		EntityID entity, assets::EntryHandle<assets::BehaviorEntry> picked, const ChainTarget& drawn, Task& task, double now
+	) {
+		const assets::MoodEpisodes& episodes = assets::MoodConfig::Get().episodes();
+		const assets::BehaviorEntry& behavior = library->behaviors[picked.index];
 		// The picked behavior grows on him, to the cap in all, and a run of the same behavior counts on whatever rolls
 		// missed between.
-		const std::vector<assets::AffinityShift>& shifts = library->behaviors[picked->index].lowMood->affinities;
-		auto learned = std::ranges::find(tendencies->affinities, *picked, &BehaviorAffinity::behavior);
-		if (learned == tendencies->affinities.end()) {
-			learned = tendencies->affinities.insert(learned, BehaviorAffinity{.behavior = *picked});
+		if (auto* tendencies = world->getComponent<MoodTendencies>(entity)) {
+			auto learned = std::ranges::find(tendencies->affinities, picked, &BehaviorAffinity::behavior);
+			if (learned == tendencies->affinities.end()) {
+				learned = tendencies->affinities.insert(learned, BehaviorAffinity{.behavior = picked});
+			}
+			const float room = episodes.affinity.most - affinityBaseline(*world, entity, behavior.lowMood->affinities, episodes.affinity);
+			learned->learned = std::min(learned->learned + episodes.affinity.rise, room);
+			tendencies->inARow = tendencies->lastPicked == picked ? tendencies->inARow + 1 : 1;
+			tendencies->lastPicked = picked;
 		}
-		const float room = episodes.affinity.most - affinityBaseline(*world, entity, shifts, episodes.affinity);
-		learned->learned = std::min(learned->learned + episodes.affinity.rise, room);
-		tendencies->inARow = tendencies->lastPicked == *picked ? tendencies->inARow + 1 : 1;
-		tendencies->lastPicked = *picked;
 		// An episode takes him from the player, by the release the player's own uses, before it is held.
 		const bool takenFromControl = world->hasComponent<PlayerControlled>(entity);
 		if (takenFromControl) {
 			releaseControl(entity);
 		}
+		// The target's name is read now, so his label holds for the episode whatever becomes of the target.
+		const std::string* targetName = behavior.lowMood->target.has_value() ? keepTargetName(lowMoodTargetName(*world, drawn)) : nullptr;
 		world->addComponent<LowMoodEpisode>(
 			entity,
-			LowMoodEpisode{.behavior = *picked, .target = drawn, .pickedAt = now, .cooldownHours = library->behaviors[picked->index].lowMood->cooldownHours}
+			LowMoodEpisode{
+				.behavior = picked, .target = drawn, .targetName = targetName, .pickedAt = now, .cooldownHours = behavior.lowMood->cooldownHours
+			}
 		);
+		// The announcement is the episode's entry in his Log: what he does, about whom, and what set it off.
+		if (auto* thoughts = world->tryGetSystem<ThoughtSystem>()) {
+			const std::optional<ThoughtEventTypeId> announce = thoughts->types().findType(behavior.lowMood->announce);
+			const auto*								mood = world->getComponent<Mood>(entity);
+			const auto*								needs = world->getComponent<NeedsComponent>(entity);
+			if (!announce.has_value()) {
+				LOG_ERROR(Engine, "[AI] An episode announces a thought type the thought types lack (%s)", behavior.lowMood->announce.c_str());
+			} else {
+				thoughts->create({
+					.colonist = entity,
+					.eventType = *announce,
+					.subject = subjectOf(drawn),
+					.moodCause = mood != nullptr && needs != nullptr
+									 ? moodCauseLabel(*mood, *needs, world->getComponent<Thoughts>(entity), thoughts->types())
+									 : std::string{},
+				});
+			}
+		}
 		requestDecision(task);
-		LOG_INFO(
-			Engine, "[AI] Entity %llu: episode %s begins at mood %.0f", static_cast<unsigned long long>(entity),
-			library->behaviors[picked->index].id.c_str(), mood->value
-		);
+		LOG_INFO(Engine, "[AI] Entity %llu: episode %s begins", static_cast<unsigned long long>(entity), behavior.id.c_str());
 		if (takenFromControl && onControlTaken) {
 			onControlTaken(entity);
 		}
+	}
+
+	queries::QueryRequest AIDecisionSystem::lowMoodTargetRequest(
+		const queries::QueryRequest& asker, const CreatureChains::LowMoodBehavior& behavior, const Task& task
+	) const {
+		queries::QueryRequest request = asker;
+		request.query = library->behaviors[behavior.behavior.index].lowMood->target->handle;
+		request.claims = {
+			.kinds = behavior.claimsOnTarget,
+			.tier = m_rungs.lowMood,
+			.bumps = assets::PriorityConfig::Get().bumps(m_rungs.lowMood),
+			.self = ClaimExclusion::of(task),
+		};
+		return request;
+	}
+
+	AIDecisionSystem::EpisodeRefusal AIDecisionSystem::startEpisode(EntityID colonist, std::string_view behavior, std::optional<EntityID> target) {
+		if (!world->isAlive(colonist)) {
+			return EpisodeRefusal::NotAMember;
+		}
+		const CreatureChains* creature = creatureOf(colonist);
+		auto*				  task = world->getComponent<Task>(colonist);
+		const auto*			  position = world->getComponent<Position>(colonist);
+		const auto*			  memory = world->getComponent<Memory>(colonist);
+		if (!isColonyMember(*world, colonist) || world->getComponent<Mood>(colonist) == nullptr || task == nullptr || position == nullptr ||
+			memory == nullptr) {
+			return EpisodeRefusal::NotAMember;
+		}
+		if (creature == nullptr || creature->lowMood.empty() || !assets::MoodConfig::Get().loaded()) {
+			return EpisodeRefusal::NoLowMoodBehavior;
+		}
+		const assets::EntryHandle<assets::BehaviorEntry> handle = library->findBehavior(behavior);
+		const auto included = std::ranges::find(creature->lowMood, handle, &CreatureChains::LowMoodBehavior::behavior);
+		if (!handle.valid() || included == creature->lowMood.end()) {
+			return EpisodeRefusal::NoSuchBehavior;
+		}
+		if (world->hasComponent<LowMoodEpisode>(colonist)) {
+			return EpisodeRefusal::InEpisode;
+		}
+		// As the roll never wakes a sleeper, neither does the dev verb.
+		if (const auto* action = world->getComponent<Action>(colonist); action != nullptr && action->asleep()) {
+			return EpisodeRefusal::Asleep;
+		}
+		const assets::LowMoodEntry& entry = *library->behaviors[handle.index].lowMood;
+		if (!entry.target.has_value() && target.has_value()) {
+			return EpisodeRefusal::TakesNoTarget;
+		}
+		const double now = world->getSystem<TimeSystem>().simulationSeconds();
+		ChainTarget	 drawn;
+		if (entry.target.has_value()) {
+			ensureClaimIndex();
+			evaluator->beginDecision();
+			queries::QueryRequest request = lowMoodTargetRequest(askerOf(colonist, *position, *memory), *included, *task);
+			// A target named is looked for among every candidate the query keeps for him, not only the one it draws.
+			if (target.has_value()) {
+				request.alternates = kMostNamedTargetCandidates;
+			}
+			const queries::QueryResult result =
+				evaluator->evaluate(request, lowMoodQueryWorld(evaluator->readsStorageContainers(request.query), now, &m_rollRng));
+			const auto found = std::ranges::find_if(result.ranked, [&](const queries::QueryCandidate& candidate) {
+				return !target.has_value() || candidate.entity == *target ||
+					   (candidate.kind == queries::CandidateKind::Mover && candidate.key == static_cast<uint64_t>(*target));
+			});
+			if (found == result.ranked.end()) {
+				return EpisodeRefusal::NoTarget;
+			}
+			drawn = chainTargetOf(*found);
+		}
+		if (world->getComponent<MoodTendencies>(colonist) == nullptr) {
+			startTendencies(colonist, now);
+		}
+		beginEpisode(colonist, handle, drawn, *task, now);
+		return EpisodeRefusal::None;
+	}
+
+	std::vector<AIDecisionSystem::AffinityReading> AIDecisionSystem::affinitiesOf(EntityID colonist) const {
+		std::vector<AffinityReading> readings;
+		const CreatureChains*		 creature = creatureOf(colonist);
+		if (creature == nullptr || !assets::MoodConfig::Get().loaded()) {
+			return readings;
+		}
+		const assets::EpisodeAffinity& tuning = assets::MoodConfig::Get().episodes().affinity;
+		const auto*					   tendencies = world->getComponent<MoodTendencies>(colonist);
+		for (const CreatureChains::LowMoodBehavior& behavior : creature->lowMood) {
+			const assets::BehaviorEntry& entry = library->behaviors[behavior.behavior.index];
+			const BehaviorAffinity*		 learned = tendencies != nullptr ? tendencies->affinityFor(behavior.behavior) : nullptr;
+			readings.push_back({
+				.behavior = &entry.id,
+				.affinity = affinityOf(*world, colonist, entry.lowMood->affinities, learned != nullptr ? learned->learned : 0.0F, tuning),
+				.baseline = affinityBaseline(*world, colonist, entry.lowMood->affinities, tuning),
+			});
+		}
+		return readings;
 	}
 
 	std::optional<assets::EntryHandle<assets::BehaviorEntry>> AIDecisionSystem::pickLowMood(
@@ -328,14 +462,7 @@ namespace ecs {
 			engine.forgetDrawn();
 			// A behavior that acts on something takes part once, with the target its query draws; with none drawn it is out.
 			if (entry.target.has_value()) {
-				drawnBy = asker;
-				drawnBy.query = entry.target->handle;
-				drawnBy.claims = {
-					.kinds = behavior.claimsOnTarget,
-					.tier = m_rungs.lowMood,
-					.bumps = assets::PriorityConfig::Get().bumps(m_rungs.lowMood),
-					.self = ClaimExclusion::of(task),
-				};
+				drawnBy = lowMoodTargetRequest(asker, behavior, task);
 				const queries::QueryResult result =
 					evaluator->evaluate(drawnBy, lowMoodQueryWorld(evaluator->readsStorageContainers(drawnBy.query), now, &m_rollRng));
 				if (result.target() == nullptr) {
@@ -448,6 +575,8 @@ namespace ecs {
 		EvaluatedOption option;
 		option.tier = m_rungs.lowMood;
 		option.reason = behavior.label.empty() ? behavior.id.c_str() : behavior.label.c_str();
+		option.lowMoodLabel = true;
+		option.labelTarget = held->targetName;
 		const assets::EntryHandle<assets::ChainEntry> effect = behavior.lowMood->effect.handle;
 		offerChain(decision, {.chain = effect, .kind = ChainEntryKind::LowMood, .lowMood = held->behavior, .target = held->target}, option, effect.index, trace);
 		if (trace.options.back().status != OptionStatus::Available) {
@@ -478,14 +607,23 @@ namespace ecs {
 		}
 	}
 
-	const std::string* AIDecisionSystem::lowMoodLabelOf(const Task& task) const {
+	std::optional<std::string> AIDecisionSystem::lowMoodLabelOf(EntityID colonist, const Task& task) const {
 		const assets::EntryHandle<assets::BehaviorEntry> behavior = task.chain.lowMood;
 		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::LowMood || library == nullptr ||
 			!behavior.valid() || behavior.index >= library->behaviors.size()) {
-			return nullptr;
+			return std::nullopt;
 		}
 		const assets::BehaviorEntry& entry = library->behaviors[behavior.index];
-		return entry.label.empty() ? &entry.id : &entry.label;
+		const auto*					 held = world->getComponent<LowMoodEpisode>(colonist);
+		return lowMoodLabelText(entry.label.empty() ? entry.id : entry.label, held != nullptr ? held->targetName : nullptr);
+	}
+
+	const std::string* AIDecisionSystem::keepTargetName(std::string name) {
+		const auto kept = std::ranges::find(episodeTargetNames, name);
+		if (kept != episodeTargetNames.end()) {
+			return &*kept;
+		}
+		return &episodeTargetNames.emplace_back(std::move(name));
 	}
 
 	void AIDecisionSystem::endEpisode(EntityID colonist, const char* why, bool ranItsCourse) {
