@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -18,10 +20,6 @@ namespace worldview {
 	namespace {
 
 		using geometry::Vec2i64;
-
-		/// A ring edge runs along a joint's centre line when its two ends are this near one line parallel to it: what a
-		/// corner rounded to the millimetre can be off by.
-		constexpr double kAlongEdgeMm = 2.0;
 
 		/// A stretch of a joint under this long is not drawn.
 		constexpr double kNoLengthMm = 1.0;
@@ -129,6 +127,34 @@ namespace worldview {
 				return spans;
 			}
 
+			/// How far along the rows the ring reaches between the lines `t = low` and `t = high`: the least and most
+			/// `s` of its corners in the band and of its edges' crossings of the two lines. None when the ring has no
+			/// part in the band.
+			[[nodiscard]] std::optional<std::pair<double, double>> reachIn(double low, double high) const {
+				double			  least = std::numeric_limits<double>::max();
+				double			  most = std::numeric_limits<double>::lowest();
+				const std::size_t count = corners.size();
+				for (std::size_t index = 0; index < count; ++index) {
+					const glm::dvec2 first = corners[index];
+					const glm::dvec2 second = corners[(index + 1) % count];
+					if (first.y >= low && first.y <= high) {
+						least = std::min(least, first.x);
+						most = std::max(most, first.x);
+					}
+					for (const double line : {low, high}) {
+						if ((first.y > line) != (second.y > line)) {
+							const double along = first.x + (line - first.y) * (second.x - first.x) / (second.y - first.y);
+							least = std::min(least, along);
+							most = std::max(most, along);
+						}
+					}
+				}
+				if (least > most) {
+					return std::nullopt;
+				}
+				return std::pair{least, most};
+			}
+
 		  private:
 			/// Where the line crosses the ring, ascending along it: the line is inside the ring between each odd
 			/// crossing and the next. An edge counts when its two ends are on different sides, an end on the line
@@ -162,7 +188,10 @@ namespace worldview {
 					const glm::dvec2 second = corners[(index + 1) % count];
 					const double	 firstOff = (rowJoint ? first.y : first.x) - fixed;
 					const double	 secondOff = (rowJoint ? second.y : second.x) - fixed;
-					if (std::abs(firstOff) <= jointMm * 0.5 && std::abs(secondOff) <= jointMm * 0.5 && std::abs(firstOff - secondOff) <= kAlongEdgeMm) {
+					// Along the line: its two ends as near one line parallel to it as corners rounded to the millimetre
+					// can be.
+					const bool alongLine = std::abs(firstOff - secondOff) <= static_cast<double>(construction::kFoundationTouchToleranceMm);
+					if (std::abs(firstOff) <= jointMm * 0.5 && std::abs(secondOff) <= jointMm * 0.5 && alongLine) {
 						const double firstRun = rowJoint ? first.x : first.y;
 						const double secondRun = rowJoint ? second.x : second.y;
 						covered.emplace_back(std::min(firstRun, secondRun), std::max(firstRun, secondRun));
@@ -258,14 +287,23 @@ namespace worldview {
 			if (boardHigh <= low.y || boardLow >= high.y) {
 				continue;
 			}
+			// Only the stretch of the row the ring reaches is tried, so the work follows the joints there are and not
+			// the box round the ring.
+			const std::optional<std::pair<double, double>> reach = cutter.reachIn(boardLow, boardHigh);
+			if (!reach.has_value()) {
+				continue;
+			}
 			const double offset = floorboardRowOffsetMm(look, seed, row);
-			const auto	 firstJoint = static_cast<std::int64_t>(std::floor((low.x - jointMm * 0.5 - offset) / lengthMm));
-			const auto	 lastJoint = static_cast<std::int64_t>(std::ceil((high.x + jointMm * 0.5 - offset) / lengthMm));
+			const auto	 firstJoint = static_cast<std::int64_t>(std::floor((reach->first - jointMm * 0.5 - offset) / lengthMm));
+			const auto	 lastJoint = static_cast<std::int64_t>(std::ceil((reach->second + jointMm * 0.5 - offset) / lengthMm));
 			for (std::int64_t joint = firstJoint; joint <= lastJoint; ++joint) {
 				std::vector<std::array<glm::dvec2, 2>> spans = cutter.cut(false, offset + static_cast<double>(joint) * lengthMm, boardLow, boardHigh);
 				if (!spans.empty()) {
 					joints.push_back({.row = row, .endJoint = true, .spans = std::move(spans)});
 				}
+			}
+			if (joints.size() > kMaxFloorJoints) {
+				return {};
 			}
 		}
 		return joints;

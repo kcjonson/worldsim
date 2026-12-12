@@ -2740,10 +2740,7 @@ namespace world_sim {
 		return shot;
 	}
 
-	float DrawingSystem::blueprintProgress(bool built, ecs::EntityID entity) const {
-		if (built) {
-			return 1.0F;
-		}
+	float DrawingSystem::blueprintProgress(ecs::EntityID entity) const {
 		if (ecsWorld_ != nullptr) {
 			if (const auto* bp = ecsWorld_->getComponent<ecs::StructureBlueprint>(entity)) {
 				return bp->progress();
@@ -2799,7 +2796,7 @@ namespace world_sim {
 			if (!g.aabb.intersects(visibleWorld)) {
 				continue;
 			}
-			const float progress = blueprintProgress(false, g.entity);
+			const float progress = blueprintProgress(g.entity);
 
 			screen.clear();
 			screen.reserve(g.ring.size());
@@ -3119,7 +3116,7 @@ namespace world_sim {
 			if (!wall.aabb.intersects(visibleWorld)) {
 				continue;
 			}
-			const float progress = blueprintProgress(false, wall.entity);
+			const float progress = blueprintProgress(wall.entity);
 			const float fillAlpha = ws.progressAlphaMin + (ws.progressAlphaMax - ws.progressAlphaMin) * progress;
 			const cedar::Color outline = toColor(ws.outlineColor, ws.outlineAlphaMin + (ws.outlineAlphaMax - ws.outlineAlphaMin) * progress);
 
@@ -3200,7 +3197,7 @@ namespace world_sim {
 			}
 			// Progress styling mirrors walls: a Built opening renders solid, a blueprint
 			// dims with workDone/workTotal from its ECS mirror.
-			const float progress = blueprintProgress(g.built, g.entity);
+			const float progress = g.built ? 1.0F : blueprintProgress(g.entity);
 			const float alpha = g.built ? 1.0F : (os.progressAlphaMin + (os.progressAlphaMax - os.progressAlphaMin) * progress);
 			drawOpeningPlan(
 				{

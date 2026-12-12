@@ -258,14 +258,15 @@ namespace worldview {
 
 	FloorView buildFloorView(const FloorBuild& build) {
 		FloorView						view;
-		const construction::FloorGroup& group = build.group;
+		const construction::FloorGroup& group = *build.group;
+		const assets::ViewConfig&		config = *build.config;
 		if (group.members.empty() || group.floor.empty()) {
 			return view;
 		}
 		assert(build.pixelsPerMeter > 0.0F && "a floor view is built at a level's density, and every level is over zero");
 		assert(build.patterns.size() == group.members.size() && build.colors.size() == group.members.size());
 		const float feather = 1.0F / build.pixelsPerMeter;
-		const float strokeMinimum = build.config.walls.strokeMinimumPixels / build.pixelsPerMeter;
+		const float strokeMinimum = config.walls.strokeMinimumPixels / build.pixelsPerMeter;
 
 		// Whole foundations in ascending x, so a group past one chunk is cut between them.
 		std::vector<std::size_t>  order(group.members.size());
@@ -285,7 +286,7 @@ namespace worldview {
 		for (const std::size_t member : order) {
 			startUnit();
 			const assets::PatternDef& pattern = build.patterns[member];
-			const float jointMeters = pattern.floorboards.has_value() ? floorJointMeters(*pattern.floorboards, build.config, build.pixelsPerMeter) : 0.0F;
+			const float jointMeters = pattern.floorboards.has_value() ? floorJointMeters(*pattern.floorboards, config, build.pixelsPerMeter) : 0.0F;
 			const FloorboardCounts counts =
 				appendFloorboards(
 					group.members[member], pattern, build.colors[member], static_cast<double>(jointMeters), static_cast<double>(feather), group.origin,
@@ -308,10 +309,10 @@ namespace worldview {
 		}
 		const std::vector<geometry::Ring>		 floorLoops = loopsOf(group.floor);
 		std::vector<std::vector<geometry::Ring>> outline{floorLoops};
-		const float								 liftMeters = floorFaceLiftMeters(build.floorLift, build.config, build.pixelsPerMeter);
+		const float								 liftMeters = floorFaceLiftMeters(build.floorLift, config, build.pixelsPerMeter);
 		for (const FloorFace& face : floorFaces(group.floor, std::llround(static_cast<double>(liftMeters) * 1000.0), group.neighbours, colorCuts)) {
 			const glm::vec2	   outward{static_cast<float>(face.outward.x), static_cast<float>(face.outward.y)};
-			const cedar::Color color = toned(build.colors[memberOf(group, face)], assets::faceTone(outward, build.config));
+			const cedar::Color color = toned(build.colors[memberOf(group, face)], assets::faceTone(outward, config));
 			for (const geometry::RegionPolygon& piece : face.pieces) {
 				std::vector<geometry::Ring> rings{piece.outer};
 				rings.insert(rings.end(), piece.holes.begin(), piece.holes.end());
@@ -322,18 +323,18 @@ namespace worldview {
 			++view.faceEdges;
 		}
 
-		const float topWidth = std::max(build.config.outlineTopWidthMeters, strokeMinimum);
+		const float topWidth = std::max(config.outlineTopWidthMeters, strokeMinimum);
 		for (const std::array<Vec2i64, 2>& seam : group.seams) {
 			const std::array<glm::vec2, 2> points{fromOrigin(seam[0], group.origin), fromOrigin(seam[1], group.origin)};
 			cedar::TessellatedMesh		   stroke;
-			assets::appendOpenStroke(points, build.config.outlineTopColor, topWidth, feather, stroke);
+			assets::appendOpenStroke(points, config.outlineTopColor, topWidth, feather, stroke);
 			appendMesh(stroke, whole);
 			++view.seams;
 		}
 
 		// The silhouette runs round the floor and its faces together, so there is no stroke between a floor and its
 		// own faces.
-		const float width = std::max(build.config.outlineWidthMeters, strokeMinimum);
+		const float width = std::max(config.outlineWidthMeters, strokeMinimum);
 		for (const geometry::RegionPolygon& piece : geometry::unionOfFills(outline)) {
 			std::vector<geometry::Ring> rings{piece.outer};
 			rings.insert(rings.end(), piece.holes.begin(), piece.holes.end());
@@ -344,7 +345,7 @@ namespace worldview {
 					points.push_back(fromOrigin(point, group.origin));
 				}
 				cedar::TessellatedMesh stroke;
-				assets::appendFeatheredClosedStroke(points, build.config.outlineColor, width, feather, stroke);
+				assets::appendFeatheredClosedStroke(points, config.outlineColor, width, feather, stroke);
 				appendMesh(stroke, whole);
 			}
 		}

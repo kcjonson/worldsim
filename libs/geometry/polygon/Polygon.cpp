@@ -413,7 +413,8 @@ namespace geometry {
 					return Vec2d{static_cast<double>(from.x) + alongX * along, static_cast<double>(from.y) + alongY * along};
 				};
 				for (std::size_t cut = 0; cut + 1 < cuts.size(); ++cut) {
-					if ((cuts[cut + 1] - cuts[cut]) * length <= 2.0 * tolerance) {
+					// A piece exactly twice the tolerance long is not longer than it, whatever the cut left in its last bits.
+					if ((cuts[cut + 1] - cuts[cut]) * length <= 2.0 * tolerance + 1.0e-6) {
 						continue;
 					}
 					if (nearOutline(at(cuts[cut]), other, tolerance) && nearOutline(at(cuts[cut + 1]), other, tolerance) &&

@@ -689,6 +689,10 @@ namespace assets {
 		/// Moves each time the running rendering config or a material's pattern changes, clear() included.
 		[[nodiscard]] std::uint64_t renderingRevision() const { return renderingRevisionNumber; }
 
+		/// Moves when a reload changes a value of any material's floor pattern. A wall pattern's values move
+		/// renderingRevision(), so a floor edit rebuilds no wall view and a wall edit no floor view.
+		[[nodiscard]] std::uint64_t floorPatternRevision() const { return floorPatternRevisionNumber; }
+
 		// --- Load state ---
 
 		[[nodiscard]] bool materialsLoaded() const;
@@ -715,6 +719,7 @@ namespace assets {
 		RenderingConfig								 renderingConfig;
 		std::vector<std::pair<std::string, std::string>> renderingValues; // the running config's, as RenderingRead's
 		std::uint64_t									 renderingRevisionNumber = 0;
+		std::uint64_t									 floorPatternRevisionNumber = 0;
 		std::vector<ConfigParseError>				 snappingErrors;
 		std::vector<ConfigParseError>				 renderingErrors;
 		std::vector<std::pair<std::string, std::string>> patternValues; // the running patterns', as PatternsRead's

@@ -730,7 +730,8 @@ namespace {
 			}));
 
 			// The floor views (walls-with-height 17.10): the lift, and what each group of built foundations holds and
-			// drew, so a test sees a floor's joints, faces, and seams, and that an unchanged base rebuilds nothing.
+			// drew, so a test sees a floor's joints, faces, and seams, that an unchanged base rebuilds nothing, and that
+			// a wall or a blueprint groups nothing again.
 			m_devRegistrations.push_back(owner->devServer().stateProvider("floors", [this]() {
 				const worldview::FloorViewsReport report = m_entityRenderer->floorReport();
 				char							  lift[32];
@@ -744,7 +745,8 @@ namespace {
 							  ",\"faceEdges\":" + std::to_string(group.faceEdges) + ",\"seams\":" + std::to_string(group.seams) +
 							  ",\"viewsResident\":" + std::to_string(group.viewsResident) + "}";
 				}
-				return std::string("{\"lift\":") + lift + ",\"groups\":[" + groups + "],\"viewBuilds\":" + std::to_string(report.viewBuilds) + "}";
+				return std::string("{\"lift\":") + lift + ",\"groups\":[" + groups + "],\"viewBuilds\":" + std::to_string(report.viewBuilds) +
+					   ",\"levelBuilds\":" + std::to_string(report.levelBuilds) + ",\"groupings\":" + std::to_string(report.groupings) + "}";
 			}));
 
 			// Rooms overlay: scene-owned world-space layer that tints/outlines/labels

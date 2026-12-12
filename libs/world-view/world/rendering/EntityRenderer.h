@@ -144,6 +144,9 @@ class EntityRenderer {
 	/// The frame's uploads of built detail levels, over the floors, the walls, and the uprights; a new one after each
 	/// render().
 	UploadBudget			 uploads;
+	/// Floors draw before walls, and would spend the frame's upload budget first every frame: they spend it first
+	/// one frame and after the walls the next, so neither waits on the other frame after frame.
+	bool floorsUploadFirst = true;
 
 	// Gathers + sorts the visible upright stream (tall statics + dynamic ECS) each
 	// frame; m_sortedUprights is reused to keep its capacity across frames.

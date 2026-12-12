@@ -9,6 +9,7 @@
 #include <world/rendering/FloorView.h>
 #include <cedar/utils/Log.h>
 #include <cedar/vector/Tessellator.h>
+#include <utils/WorldHash.h>
 
 #include <algorithm>
 #include <cmath>
@@ -16,6 +17,7 @@
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace world_sim {
@@ -76,7 +78,10 @@ namespace world_sim {
 	void CommittedGeometryCache::refresh(
 		const construction::ConstructionWorld& world, std::span<const construction::SegmentId> undrawable, const FoundationStepInputs& step
 	) {
-		const std::uint64_t renderingRevision = ConstructionRegistry::Get().renderingRevision();
+		// Walls and openings take their colours under the rendering revision, unbuilt foundations theirs under the
+		// floor patterns'.
+		const std::uint64_t renderingRevision =
+			foundation::hashCombine(ConstructionRegistry::Get().renderingRevision(), ConstructionRegistry::Get().floorPatternRevision());
 		const bool			geometryStands = world.version() == builtVersion_ && renderingRevision == builtRenderingRevision_ &&
 											 std::equal(undrawable.begin(), undrawable.end(), builtUndrawable_.begin(), builtUndrawable_.end());
 		if (!geometryStands) {
@@ -108,19 +113,43 @@ namespace world_sim {
 		if (liftMm <= 0) {
 			return;
 		}
-		// An edge a built floor covers has no face, as it would have none once built.
-		std::vector<geometry::Ring> builtRings;
+		// An edge a built floor covers has no face, as it would have none once built. Only a built floor whose box
+		// comes within the lift of a blueprint's can cover any of its faces.
+		struct BuiltFloor {
+			const geometry::Ring* ring = nullptr;
+			geometry::Vec2i64	  least;
+			geometry::Vec2i64	  most;
+		};
+		const auto boxOf = [](const geometry::Ring& ring) {
+			std::pair<geometry::Vec2i64, geometry::Vec2i64> box{ring.front(), ring.front()};
+			for (const geometry::Vec2i64& point : ring) {
+				box.first = {std::min(box.first.x, point.x), std::min(box.first.y, point.y)};
+				box.second = {std::max(box.second.x, point.x), std::max(box.second.y, point.y)};
+			}
+			return box;
+		};
+		std::vector<BuiltFloor> builtFloors;
 		for (const auto& f : world.foundations()) {
-			if (f.state == ec::FoundationState::Built) {
-				builtRings.push_back(f.ring);
+			if (f.state == ec::FoundationState::Built && !f.ring.empty()) {
+				const auto [least, most] = boxOf(f.ring);
+				builtFloors.push_back({.ring = &f.ring, .least = least, .most = most});
 			}
 		}
+		const std::int64_t reach = liftMm + ec::kFoundationTouchToleranceMm;
 		for (FoundationGeom& geom : foundations_) {
 			const ec::Foundation* record = world.get(geom.id);
-			if (record == nullptr) {
+			if (record == nullptr || record->ring.empty()) {
 				continue;
 			}
 			const geometry::Ring& ring = record->ring;
+			const auto [least, most] = boxOf(ring);
+			std::vector<geometry::Ring> builtRings;
+			for (const BuiltFloor& built : builtFloors) {
+				if (built.most.x >= least.x - reach && built.least.x <= most.x + reach && built.most.y >= least.y - reach &&
+					built.least.y <= most.y + reach) {
+					builtRings.push_back(*built.ring);
+				}
+			}
 			const auto			  onRing = [&ring](const geometry::Vec2i64& point) {
 				   return geometry::vertexTouchesRing(point, ring, ec::kFoundationTouchToleranceMm);
 			};

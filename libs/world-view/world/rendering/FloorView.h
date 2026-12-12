@@ -21,6 +21,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <vector>
 
 namespace worldview {
@@ -72,11 +73,12 @@ namespace worldview {
 
 	/// Everything a view build reads, as a snapshot.
 	struct FloorBuild {
-		construction::FloorGroup group;
-		/// Per member: its material's floor pattern, and its floor colour (the palette's, or the fallback's without one).
-		std::vector<assets::PatternDef> patterns;
-		std::vector<cedar::Color>		colors;
-		assets::ViewConfig				config;
+		/// Shared with whoever keeps the groups, and never written.
+		std::shared_ptr<const construction::FloorGroup> group;
+		/// Per member: its material's floor pattern, and its floor colour, the pattern's palette colour.
+		std::vector<assets::PatternDef>			  patterns;
+		std::vector<cedar::Color>				  colors;
+		std::shared_ptr<const assets::ViewConfig> config;
 		/// floorLiftFor.
 		float floorLift = 0.0F;
 		/// The level's density, screen pixels a metre.

@@ -319,22 +319,33 @@ TEST_F(ConstructionRegistryTest, FloorAndWallPatternsAreSeparate) {
 	EXPECT_EQ(wood->wallPattern.palette.front().b, 0x5A);
 }
 
+// A floor pattern's value moves the floors' revision and a wall pattern's the walls', each alone.
 TEST_F(ConstructionRegistryTest, PatternsReloadMovesTheRevisionOnlyWhenAValueChanges) {
 	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
 	const std::string	shipped = (constructionConfigFolder() / "materials.xml").string();
 	const std::uint64_t revision = ConstructionRegistry::Get().renderingRevision();
+	const std::uint64_t floorRevision = ConstructionRegistry::Get().floorPatternRevision();
 
 	const assets::PatternsLoad same = ConstructionRegistry::Get().loadPatterns(shipped);
 	EXPECT_TRUE(same.applied());
 	EXPECT_TRUE(same.changed.empty());
 	EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), revision);
+	EXPECT_EQ(ConstructionRegistry::Get().floorPatternRevision(), floorRevision);
 
 	const assets::PatternsLoad blue = ConstructionRegistry::Get().loadPatterns(writeTempFile(woodPatterns(kWoodFloor, "#3060C0FF"), ".xml"));
 	ASSERT_TRUE(blue.applied());
 	EXPECT_EQ(blue.changed, std::vector<std::string>{"Wood floor palette"});
-	EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), revision + 1);
+	EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), revision);
+	EXPECT_EQ(ConstructionRegistry::Get().floorPatternRevision(), floorRevision + 1);
 	EXPECT_EQ(ConstructionRegistry::Get().getMaterial("Wood")->floorPattern.palette.front().b, 0xC0);
 	EXPECT_EQ(ConstructionRegistry::Get().getMaterial("Wood")->wallPattern.palette.front().r, 0xC8);
+
+	const assets::PatternsLoad wall =
+		ConstructionRegistry::Get().loadPatterns(writeTempFile(woodPatterns(kWoodFloor, "#3060C0FF", "#404040FF"), ".xml"));
+	ASSERT_TRUE(wall.applied());
+	EXPECT_EQ(wall.changed, std::vector<std::string>{"Wood wall palette"});
+	EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), revision + 1);
+	EXPECT_EQ(ConstructionRegistry::Get().floorPatternRevision(), floorRevision + 1);
 }
 
 TEST_F(ConstructionRegistryTest, UnknownEmitterIsRefused) {

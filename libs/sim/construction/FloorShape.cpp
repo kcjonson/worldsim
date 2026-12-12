@@ -224,6 +224,20 @@ namespace construction {
 		return bearing >= 180.0 ? bearing - 180.0 : bearing;
 	}
 
+	std::uint64_t builtFloorsHash(const ConstructionWorld& world) {
+		std::uint64_t hash = foundation::kFnvOffset;
+		for (const Foundation& record : world.foundations()) {
+			if (record.state != FoundationState::Built) {
+				continue;
+			}
+			hash = foundation::hashCombine(hash, record.id);
+			hash = hashRing(hash, record.ring);
+			hash = foundation::hashCombine(hash, foundation::hashBytes(record.material.data(), record.material.size()));
+			hash = hashPoint(hash, record.floorDirection);
+		}
+		return hash;
+	}
+
 	std::vector<FloorGroup> floorGroups(const ConstructionWorld& world, std::int64_t faceReachMm) {
 		std::vector<const Foundation*> built;
 		for (const Foundation& record : world.foundations()) {

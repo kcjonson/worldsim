@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <vector>
 
 namespace {
@@ -84,8 +85,8 @@ namespace {
 
 		worldview::FloorBuild buildOf(const FloorGroup& group, float density) const {
 			worldview::FloorBuild build;
-			build.group = group;
-			build.config = config;
+			build.group = std::make_shared<const FloorGroup>(group);
+			build.config = std::make_shared<const assets::ViewConfig>(config);
 			build.floorLift = floorLift;
 			build.pixelsPerMeter = density;
 			const assets::PatternDef& pattern = assets::ConstructionRegistry::Get().getMaterial("Wood")->floorPattern;
@@ -196,9 +197,9 @@ namespace {
 		EXPECT_FLOAT_EQ(floorLift, 0.0525F);
 		EXPECT_NEAR(assets::faceTone(kSouth, config), 0.56F, 1e-4F);
 		EXPECT_EQ(view.faceEdges, 1U);
-		// 9 m by the lift, to the millimetre the plan is held in.
-		EXPECT_NEAR(areaIn(view, faceColor(kSouth)), 9.0F * 0.0525F, 0.006F);
-		EXPECT_NEAR(inkIn(view, faceColor(kSouth)), 9.0F * 0.0525F + 9.0F / 24.0F * 0.5F, 0.006F)
+		// 9 m by the lift as the plan holds it, 53 mm.
+		EXPECT_NEAR(areaIn(view, faceColor(kSouth)), 0.477F, 0.001F);
+		EXPECT_NEAR(inkIn(view, faceColor(kSouth)), 0.477F + 9.0F / 24.0F * 0.5F, 0.001F)
 			<< "and its ramp over the floor, a pixel wide along the edge they share";
 		const Box face = boxIn(view, faceColor(kSouth));
 		EXPECT_NEAR(face.minX, 0.0F, 1e-4F);
@@ -207,6 +208,30 @@ namespace {
 		EXPECT_NEAR(face.maxY, 7.0525F, 0.001F);
 		EXPECT_NEAR(areaIn(view, floorColor), 63.0F, 1e-3F);
 		EXPECT_EQ(areaOfAnythingElse(view, {faceColor(kSouth)}), 0.0F) << "no face on the north, east, or west edge";
+	}
+
+	// Two members on one line in two floor colours: the face below them is cut where the colour changes.
+	TEST_F(FloorViewTest, FaceCutWhereTheColourChanges) {
+		place(box(0, 0, 4000, 4000));
+		place(box(4000, 0, 8000, 4000));
+		const std::vector<FloorGroup> all = groups();
+		ASSERT_EQ(all.size(), 1U);
+		ASSERT_EQ(all[0].members.size(), 2U);
+		worldview::FloorBuild build = buildOf(all[0], 24.0F);
+		const cedar::Color	  other{0.2F, 0.4F, 0.8F, 1.0F};
+		build.colors[1] = other;
+		const FloorView	   view = worldview::buildFloorView(build);
+		const float		   tone = assets::faceTone(kSouth, config);
+		const cedar::Color otherFace{other.r * tone, other.g * tone, other.b * tone, 1.0F};
+		EXPECT_EQ(view.faceEdges, 2U);
+		const Box west = boxIn(view, faceColor(kSouth));
+		const Box east = boxIn(view, otherFace);
+		EXPECT_NEAR(west.minX, 0.0F, 1e-4F);
+		EXPECT_NEAR(west.maxX, 4.0F, 1e-4F);
+		EXPECT_NEAR(east.minX, 4.0F, 1e-4F);
+		EXPECT_NEAR(east.maxX, 8.0F, 1e-4F);
+		EXPECT_NEAR(areaIn(view, faceColor(kSouth)), 4.0F * 0.053F, 0.001F);
+		EXPECT_NEAR(areaIn(view, otherFace), 4.0F * 0.053F, 0.001F);
 	}
 
 	TEST_F(FloorViewTest, AngledEdgesShowLess) {

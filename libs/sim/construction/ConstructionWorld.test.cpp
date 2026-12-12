@@ -1155,6 +1155,10 @@ TEST(ConstructionWorldFloorDirectionTests, ExtensionTakesItsTargetsDirection) {
 	ASSERT_TRUE(extension.ok());
 	EXPECT_EQ(world.get(extension.id)->floorDirection, world.get(target)->floorDirection);
 	EXPECT_DOUBLE_EQ(bearingOf(world, extension.id), 90.0);
+	// Its target gone, it is a blueprint of its own, and its boards run by its own outline.
+	ASSERT_TRUE(world.removeFoundation(target));
+	EXPECT_EQ(world.get(extension.id)->mergeTarget, cw::kInvalidFoundation);
+	EXPECT_DOUBLE_EQ(bearingOf(world, extension.id), 0.0);
 }
 
 TEST(ConstructionWorldFloorDirectionTests, ExtensionReshapeKeepsItsDirection) {

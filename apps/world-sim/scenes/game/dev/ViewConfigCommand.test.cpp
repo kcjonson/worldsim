@@ -104,6 +104,7 @@ namespace {
 
 	TEST_F(DevCommandHandler, ViewConfigReloadsPatterns) {
 		const std::uint64_t revision = assets::ConstructionRegistry::Get().renderingRevision();
+		const std::uint64_t floorRevision = assets::ConstructionRegistry::Get().floorPatternRevision();
 		const auto			wood = []() { return assets::ConstructionRegistry::Get().getMaterial("Wood"); };
 		writeRendering("#8FCCF2B8");
 
@@ -113,7 +114,9 @@ namespace {
 		EXPECT_TRUE(taken.refusal.empty()) << taken.refusal;
 		EXPECT_NE(taken.fields.find("\"patternsChanged\":[\"Wood floor palette\"]"), std::string::npos) << taken.fields;
 		EXPECT_NE(taken.fields.find("\"renderingChanged\":[]"), std::string::npos) << taken.fields;
-		EXPECT_EQ(assets::ConstructionRegistry::Get().renderingRevision(), revision + 1);
+		EXPECT_NE(taken.fields.find("\"floorPatternRevision\":" + std::to_string(floorRevision + 1)), std::string::npos) << taken.fields;
+		EXPECT_EQ(assets::ConstructionRegistry::Get().renderingRevision(), revision) << "a floor's colour is no wall's";
+		EXPECT_EQ(assets::ConstructionRegistry::Get().floorPatternRevision(), floorRevision + 1);
 		EXPECT_EQ(wood()->floorPattern.palette.front().b, 0xC0);
 		EXPECT_EQ(wood()->wallPattern.palette.front().r, 0xC8);
 
@@ -122,7 +125,7 @@ namespace {
 		const world_sim::ViewConfigAnswer refused = world_sim::reloadViewConfigs(temporary.path());
 		EXPECT_NE(refused.refusal.find("Wood floor palette"), std::string::npos) << refused.refusal;
 		EXPECT_NE(refused.refusal.find("construction/materials.xml kept its running patterns"), std::string::npos) << refused.refusal;
-		EXPECT_EQ(assets::ConstructionRegistry::Get().renderingRevision(), revision + 1);
+		EXPECT_EQ(assets::ConstructionRegistry::Get().floorPatternRevision(), floorRevision + 1);
 		EXPECT_EQ(wood()->floorPattern.palette.front().b, 0xC0);
 	}
 

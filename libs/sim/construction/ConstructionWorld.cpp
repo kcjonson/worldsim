@@ -245,7 +245,9 @@ namespace construction {
 		foundations_.erase(it);
 		for (Foundation& f : foundations_) {
 			if (f.mergeTarget == id) {
+				// An extension whose target has gone is a blueprint of its own, and its boards run by its own outline.
 				f.mergeTarget = kInvalidFoundation;
+				f.floorDirection = floorDirectionOf(f.ring, floorDirectionRule());
 			}
 		}
 		std::erase_if(removals_, [id](const FloorRemoval& removal) { return removal.target == id; });

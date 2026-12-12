@@ -18,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -411,7 +412,18 @@ namespace assets {
 				found->second.wallPattern = std::move(entry.wall);
 			}
 		}
-		if (!load.changed.empty()) {
+		// A key is "<material> floor <key>" or "<material> wall <key>": each kind moves its own readers' revision.
+		const auto changedKind = [&load](std::string_view kind) {
+			return std::any_of(load.changed.begin(), load.changed.end(), [kind](const std::string& key) {
+				const std::size_t last = key.rfind(' ');
+				const std::size_t before = last == std::string::npos || last == 0 ? std::string::npos : key.rfind(' ', last - 1);
+				return before != std::string::npos && std::string_view(key).substr(before + 1, last - before - 1) == kind;
+			});
+		};
+		if (changedKind("floor")) {
+			++floorPatternRevisionNumber;
+		}
+		if (changedKind("wall")) {
 			++renderingRevisionNumber;
 		}
 		patternValues = std::move(read.values);
@@ -819,6 +831,7 @@ namespace assets {
 		renderingValues.clear();
 		patternValues.clear();
 		++renderingRevisionNumber;
+		++floorPatternRevisionNumber;
 		snappingErrors.clear();
 		renderingErrors.clear();
 		patternErrors.clear();

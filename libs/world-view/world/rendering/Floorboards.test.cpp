@@ -176,6 +176,46 @@ namespace {
 		}
 	}
 
+	// A notch whose edge runs a millimetre off a row's joint: the joint is left out for the notch's 2 m, where the
+	// outline draws, and runs on either side of it.
+	TEST(Floorboards, JointLeftOutAlongAnEdgeOnly) {
+		const Ring					  notched{{0, 0}, {6000, 0}, {6000, 3000}, {4000, 3000}, {4000, 1501}, {2000, 1501}, {2000, 3000}, {0, 3000}};
+		const std::vector<FloorJoint> joints = jointsOf(memberOf(notched));
+		const auto					  rowAt = [&](std::int64_t y) -> const FloorJoint* {
+			   for (const FloorJoint& joint : joints) {
+				   if (!joint.endJoint && !joint.spans.empty() && rounded(joint.spans.front()[0]).y == y) {
+					   return &joint;
+				   }
+			   }
+			   return nullptr;
+		};
+		const FloorJoint* beside = rowAt(1500);
+		ASSERT_NE(beside, nullptr);
+		EXPECT_EQ(endsOf(*beside), (std::set<std::vector<std::pair<std::int64_t, std::int64_t>>>{{{0, 1500}, {2000, 1500}}, {{4000, 1500}, {6000, 1500}}}));
+		const FloorJoint* above = rowAt(1250);
+		ASSERT_NE(above, nullptr);
+		EXPECT_EQ(endsOf(*above), (std::set<std::vector<std::pair<std::int64_t, std::int64_t>>>{{{0, 1250}, {6000, 1250}}}));
+	}
+
+	// Boards far too small for the floor: past kMaxFloorJoints the member has no joints, and is its flat colour.
+	TEST(Floorboards, TooManyJointsAreNone) {
+		assets::FloorboardsLook tiny = woodBoards();
+		tiny.boardWidthMeters = 0.02F;
+		tiny.boardLengthMeters = 0.05F;
+		tiny.boardWidthMm = 20;
+		tiny.boardLengthMm = 50;
+		const FloorMember small = memberOf(box(0, 0, 3000, 2000));
+		const FloorMember large = memberOf(box(0, 0, 9000, 7000));
+		const std::size_t fits = worldview::floorboardJoints(small, tiny, kSeed, 0.002, 0.002).size();
+		EXPECT_GT(fits, 5000U);
+		EXPECT_LE(fits, worldview::kMaxFloorJoints);
+		EXPECT_TRUE(worldview::floorboardJoints(large, tiny, kSeed, 0.002, 0.002).empty());
+		// The largest foundation the game takes, in Wood's boards, is well inside it.
+		const std::size_t widest = jointsOf(memberOf(box(0, 0, 50000, 50000))).size();
+		EXPECT_GT(widest, 5000U);
+		EXPECT_LT(widest, worldview::kMaxFloorJoints / 2);
+	}
+
 	TEST(Floorboards, ConcaveRingClips) {
 		const Ring corner{{0, 0}, {6000, 0}, {6000, 2000}, {2000, 2000}, {2000, 6000}, {0, 6000}};
 		for (const double degrees : {0.0, 37.0}) {

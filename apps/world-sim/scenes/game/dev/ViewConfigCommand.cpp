@@ -47,7 +47,8 @@ namespace world_sim {
 		if (view.refusals.empty() && rendering.applied() && patterns.applied()) {
 			answer.fields = ",\"changed\":" + keyList(view.changed) + ",\"revision\":" + std::to_string(assets::GameViewConfig::Get().revision()) +
 							",\"renderingChanged\":" + keyList(rendering.changed) + ",\"patternsChanged\":" + keyList(patterns.changed) +
-							",\"renderingRevision\":" + std::to_string(assets::ConstructionRegistry::Get().renderingRevision());
+							",\"renderingRevision\":" + std::to_string(assets::ConstructionRegistry::Get().renderingRevision()) +
+							",\"floorPatternRevision\":" + std::to_string(assets::ConstructionRegistry::Get().floorPatternRevision());
 			return answer;
 		}
 		answer.refusal = "view-config:";

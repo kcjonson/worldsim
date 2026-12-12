@@ -82,4 +82,9 @@ namespace construction {
 	/// over every detail level: another group's ring within it is the group's neighbour.
 	[[nodiscard]] std::vector<FloorGroup> floorGroups(const ConstructionWorld& world, std::int64_t faceReachMm);
 
+	/// A hash of everything floorGroups reads of the world: each Built foundation's id, ring, material, and board
+	/// direction. A wall, an opening, or a blueprint foundation moves ConstructionWorld::version() and leaves this
+	/// as it was, so a reader that keeps the groups asks for them again only when it moves.
+	[[nodiscard]] std::uint64_t builtFloorsHash(const ConstructionWorld& world);
+
 } // namespace construction

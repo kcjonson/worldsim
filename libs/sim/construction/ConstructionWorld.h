@@ -69,8 +69,9 @@ namespace construction {
 	// millimetres, folded so that x > 0, or x == 0 and y > 0. Stored because a merge
 	// and a cut leave no trace of the outline it was taken from: commitFoundation
 	// takes it from the ring, reshapeFoundation retakes it on a Blueprint that is
-	// not a pending extension, and commitExtension copies the target's. The sim
-	// stores it and never reads it.
+	// not a pending extension, commitExtension copies the target's, and removeFoundation
+	// retakes it for an extension left without its target. floorGroups copies it for the
+	// drawing; nothing else reads it.
 	struct Foundation {
 		FoundationId	  id = kInvalidFoundation;
 		geometry::Ring	  ring;
@@ -285,8 +286,9 @@ namespace construction {
 
 		// Whole-foundation demolish. Returns false if the id is unknown. An extension
 		// still attached to the removed foundation keeps its record as an ordinary
-		// foundation (mergeTarget cleared) so no id dangles; gameplay never gets here,
-		// since the demolish cascade tears a pending extension down before its target.
+		// foundation (mergeTarget cleared, its board direction its own ring's) so no id
+		// dangles; gameplay never gets here, since the demolish cascade tears a pending
+		// extension down before its target.
 		// A removal pending on it is dropped with it.
 		bool removeFoundation(FoundationId id);
 

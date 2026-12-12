@@ -354,7 +354,7 @@ namespace world_sim {
 
 		/// Build progress in [0,1] for a committed record: Built renders full, a
 		/// blueprint reads workDone/workTotal off its ECS mirror (0 when unspawned).
-		[[nodiscard]] float blueprintProgress(bool built, ecs::EntityID entity) const;
+		[[nodiscard]] float blueprintProgress(ecs::EntityID entity) const;
 
 		/// Render the opening tool's ghost at the snapped position, colorized for
 		/// validity. INTERIM.

@@ -64,116 +64,125 @@ namespace worldview {
 	void FloorViews::sync(const FloorViewsSync& input) {
 		const float heightMeters = assets::ConstructionRegistry::Get().constraints().foundationHeightMeters;
 		// At rest nothing here runs.
-		if (input.world.version() == groupsVersion && input.viewRevision == groupsViewRevision && input.renderingRevision == keysRenderingRevision &&
-			heightMeters == keysHeightMeters) {
+		if (grouped && input.world.version() == seenVersion && input.viewRevision == groupsViewRevision &&
+			input.patternRevision == keysPatternRevision && heightMeters == keysHeightMeters) {
 			return;
 		}
-		const bool regroup = input.world.version() != groupsVersion || input.viewRevision != groupsViewRevision || heightMeters != keysHeightMeters;
-		lift = floorLiftFor(heightMeters, input.config);
-		keysRenderingRevision = input.renderingRevision;
+		// The world's version moves for walls, openings, and blueprints too: the groups follow the built floors alone.
+		std::uint64_t floorsHash = groupsFloorsHash;
+		if (!grouped || input.world.version() != seenVersion) {
+			floorsHash = construction::builtFloorsHash(input.world);
+			seenVersion = input.world.version();
+		}
+		const bool regroup = !grouped || floorsHash != groupsFloorsHash || input.viewRevision != groupsViewRevision || heightMeters != keysHeightMeters;
+		if (!regroup && input.patternRevision == keysPatternRevision) {
+			return;
+		}
+		if (config == nullptr || input.viewRevision != groupsViewRevision) {
+			config = std::make_shared<const assets::ViewConfig>(input.config);
+		}
+		lift = floorLiftFor(heightMeters, *config);
+		keysPatternRevision = input.patternRevision;
 		keysHeightMeters = heightMeters;
 		// The level list may have moved, and with it which level is the reference: the next draw walks them all.
 		nextReleaseFrame = 0;
 
 		if (regroup) {
-			levels = input.config.walls.detailLevels;
+			const bool floorsChanged = grouped && floorsHash != groupsFloorsHash;
+			levels = config->walls.detailLevels;
 			assert(!levels.empty() && levels.size() <= assets::kMaxDetailLevels);
 			referenceLevel = assets::referenceDetailLevel(levels);
-			std::vector<construction::FloorGroup> shapes = construction::floorGroups(input.world, floorFaceReachMm(lift, input.config));
+			std::vector<construction::FloorGroup> shapes = construction::floorGroups(input.world, floorFaceReachMm(lift, *config));
+			++groupings;
 			std::unordered_multimap<std::uint64_t, std::size_t> previous;
 			for (std::size_t index = 0; index < groups.size(); ++index) {
-				previous.emplace(groups[index].shape.shapeHash, index);
+				previous.emplace(groups[index].shape->shapeHash, index);
 			}
 			std::vector<Group> next;
 			next.reserve(shapes.size());
 			for (construction::FloorGroup& shape : shapes) {
 				const auto found = previous.find(shape.shapeHash);
 				if (found != previous.end()) {
-					next.push_back(std::move(groups[found->second]));
+					next.push_back(std::move(groups[found->second])); // with its shape, which is this one
 					previous.erase(found);
 				} else {
 					next.emplace_back();
 					next.back().serial = nextSerial++;
+					next.back().dueFrame = floorsChanged ? frame + 1 : 0;
+					next.back().shape = std::make_shared<const construction::FloorGroup>(std::move(shape));
 				}
-				next.back().shape = std::move(shape);
 			}
 			groups = std::move(next); // a group gone releases its meshes here
 			groupBySerial.clear();
 			for (std::size_t index = 0; index < groups.size(); ++index) {
 				groupBySerial.emplace(groups[index].serial, index);
 			}
-			groupsVersion = input.world.version();
+			groupsFloorsHash = floorsHash;
 			groupsViewRevision = input.viewRevision;
+			grouped = true;
 		}
 
 		for (Group& group : groups) {
-			const std::uint64_t base = hashFloat(foundation::hashCombine(foundation::kFnvOffset, group.shape.shapeHash), lift);
+			const std::uint64_t base = hashFloat(foundation::hashCombine(foundation::kFnvOffset, group.shape->shapeHash), lift);
 			bool				moved = false;
 			for (std::size_t level = 0; level < assets::kMaxDetailLevels; ++level) {
 				const bool			listed = level < levels.size();
 				const std::uint64_t form = listed ? hashFloat(base, levels[level]) : 0;
-				const std::uint64_t key =
-					listed ? foundation::hashCombine(foundation::hashCombine(form, input.viewRevision), input.renderingRevision) : 0;
+				const std::uint64_t key = listed ? foundation::hashCombine(foundation::hashCombine(form, input.viewRevision), input.patternRevision) : 0;
 				if (form != group.formKeys[level]) {
-					// Its meshes are another floor's shape. The reference level's stay until the view built below takes
-					// their place at the next draw; another level's go, and the reference level draws.
+					// Its meshes are another shape's, lift's, or density's. The reference level's draw on until the view
+					// the builder makes takes their place; another level's go, and the reference level draws.
 					LevelView&								levelView = group.levelViews[level];
 					std::vector<cedar::InstancedMeshHandle> kept;
+					Counts									keptCounts;
 					if (level == referenceLevel) {
 						kept = std::move(levelView.handles);
+						keptCounts = levelView.counts;
 					}
 					levelView = LevelView{};
 					levelView.handles = std::move(kept);
+					levelView.counts = keptCounts;
 				}
 				moved = moved || key != group.viewKeys[level];
 				group.formKeys[level] = form;
 				group.viewKeys[level] = key;
 			}
 			if (moved) {
-				buildView(group, input);
+				takeSnapshot(group);
 			}
 		}
 	}
 
-	void FloorViews::buildView(Group& group, const FloorViewsSync& input) {
+	void FloorViews::takeSnapshot(Group& group) {
 		const assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
-		const assets::StyleColor&			fallback = registry.rendering().foundation.fallbackColor;
-
-		FloorBuild build;
+		FloorBuild							build;
 		build.group = group.shape;
-		build.config = input.config;
+		build.config = config;
 		build.floorLift = lift;
 		build.pixelsPerMeter = levels[referenceLevel];
 		build.chunkVertexBudget = chunkVertexBudget;
 		build.chunkVertexLimit = chunkVertexLimit;
-		for (const construction::FloorMember& member : group.shape.members) {
+		for (const construction::FloorMember& member : group.shape->members) {
+			// A foundation is committed in a material the registry holds, and every material's floor palette is one
+			// colour (validatePatterns), at load and at each reload.
 			const assets::MaterialDef* material = registry.getMaterial(member.material);
-			build.patterns.push_back(material != nullptr ? material->floorPattern : assets::PatternDef{});
-			const std::vector<assets::PatternColor>& palette = build.patterns.back().palette;
+			assert(material != nullptr && !material->floorPattern.palette.empty());
+			const assets::PatternColor& color = material->floorPattern.palette.front();
+			build.patterns.push_back(material->floorPattern);
 			build.colors.push_back(
-				palette.empty()
-					? cedar::Color{fallback.r, fallback.g, fallback.b, 1.0F}
-					: cedar::Color{
-						  static_cast<float>(palette.front().r) / 255.0F,
-						  static_cast<float>(palette.front().g) / 255.0F,
-						  static_cast<float>(palette.front().b) / 255.0F,
-						  1.0F,
-					  }
+				{static_cast<float>(color.r) / 255.0F, static_cast<float>(color.g) / 255.0F, static_cast<float>(color.b) / 255.0F, 1.0F}
 			);
 		}
-
-		group.view = buildFloorView(build);
-		++builds;
 		group.snapshot = std::make_shared<const FloorBuild>(std::move(build));
 
 		// Strokes are widest in metres at the coarsest level, and the box holds every level's view.
-		const float reach = wallStrokeReachMeters(input.config, levels.front());
-		const float deepest = static_cast<float>(static_cast<double>(floorFaceReachMm(lift, input.config)) * 0.001);
+		const float reach = wallStrokeReachMeters(*config, levels.front());
+		const float deepest = static_cast<float>(static_cast<double>(floorFaceReachMm(lift, *config)) * 0.001);
 		float		minX = std::numeric_limits<float>::max();
 		float		minY = std::numeric_limits<float>::max();
 		float		maxX = std::numeric_limits<float>::lowest();
 		float		maxY = std::numeric_limits<float>::lowest();
-		for (const geometry::RegionPolygon& piece : group.shape.floor) {
+		for (const geometry::RegionPolygon& piece : group.shape->floor) {
 			for (const geometry::Vec2i64& point : piece.outer) {
 				const auto x = static_cast<float>(static_cast<double>(point.x) * 0.001);
 				const auto y = static_cast<float>(static_cast<double>(point.y) * 0.001);
@@ -204,14 +213,18 @@ namespace worldview {
 				levelView.residentKey = 0;
 				continue;
 			}
-			++levelBuilds;
+			if (done.key.level == referenceLevel) {
+				++builds;
+			} else {
+				++levelBuilds;
+			}
 			levelView.built = std::move(done.result);
 			levelView.builtKey = done.key.viewKey;
 			uploadQueue.push_back({.group = done.key.group, .level = done.key.level});
 		}
 	}
 
-	void FloorViews::uploadWaiting(UploadBudget& uploads) {
+	void FloorViews::uploadBuilt(UploadBudget& uploads) {
 		while (!uploadQueue.empty()) {
 			const Waiting next = uploadQueue.front();
 			Group*		  group = groupOf(next.group);
@@ -271,9 +284,12 @@ namespace worldview {
 	void FloorViews::draw(const FloorViewsDraw& input) {
 		++frame;
 		chunksDrawn = 0;
+		builtThisFrame = 0;
 		// What the builder finished goes up first, so a level ready by this frame draws in it.
 		collectFinished();
-		uploadWaiting(input.uploads);
+		if (input.uploadsFirst) {
+			uploadBuilt(input.uploads);
+		}
 		if (groups.empty()) {
 			builder.endFrame();
 			return;
@@ -287,33 +303,47 @@ namespace worldview {
 			.pixelsPerMeter = input.pixelsPerMeter,
 		};
 		for (Group& group : groups) {
-			if (group.view.chunks.empty()) {
-				continue;
-			}
 			if (group.maxX < visible.x || group.minX > visible.x + visible.width || group.maxY < visible.y || group.minY > visible.y + visible.height) {
 				continue;
 			}
-			// The reference level is on the GPU before anything of the group draws, outside the budget, so a floor is in
-			// every frame from the one its foundation is built in.
-			LevelView& reference = group.levelViews[referenceLevel];
-			if (reference.residentKey != group.viewKeys[referenceLevel]) {
-				reference.handles = upload(group.view); // the old view's meshes are released as the new one takes their place
-				reference.residentKey = group.viewKeys[referenceLevel];
-				reference.counts = {.joints = group.view.joints, .faceEdges = group.view.faceEdges, .seams = group.view.seams};
+			std::uint8_t ready = 0;
+			for (std::size_t level = 0; level < levels.size(); ++level) {
+				ready = static_cast<std::uint8_t>(ready | (group.levelViews[level].handles.empty() ? 0U : 1U << level));
+			}
+			LevelView&			reference = group.levelViews[referenceLevel];
+			const std::uint64_t referenceKey = group.viewKeys[referenceLevel];
+			if (reference.residentKey != referenceKey) {
+				if (ready != 0) {
+					// Something of the group draws: its reference view comes from the builder as any level does.
+					wantLevel(group, referenceLevel);
+				} else if (reference.failedKey != referenceKey && (builtThisFrame < kFloorBuildVertexBudget || group.dueFrame == frame)) {
+					// Nothing of it is on the GPU: it is built and uploaded here, so a floor is in the frame its
+					// foundation is built. Past the frame's allowance a group no change made this frame waits.
+					const FloorView view = buildFloorView(*group.snapshot);
+					++builds;
+					builtThisFrame += std::max<std::uint32_t>(view.vertexCount, 1);
+					if (view.chunks.empty()) {
+						reference.failedKey = referenceKey;
+					} else {
+						reference.handles = upload(view);
+						reference.residentKey = referenceKey;
+						reference.counts = {.joints = view.joints, .faceEdges = view.faceEdges, .seams = view.seams};
+						ready = static_cast<std::uint8_t>(ready | (1U << referenceLevel));
+					}
+				}
+			}
+			if (ready == 0) {
+				continue;
 			}
 			if (cameraLevel != referenceLevel) {
 				wantLevel(group, cameraLevel);
 			}
 			// One level draws: the camera's, or until that is uploaded the nearest that is, the finer of two as near.
-			std::uint8_t ready = 0;
-			for (std::size_t level = 0; level < levels.size(); ++level) {
-				ready = static_cast<std::uint8_t>(ready | (group.levelViews[level].handles.empty() ? 0U : 1U << level));
-			}
 			group.drawnLevel = assets::nearestReadyLevel(ready, cameraLevel).value_or(referenceLevel);
 			LevelView& drawn = group.levelViews[group.drawnLevel];
 			drawn.lastDrawnFrame = frame;
 			const cedar::InstanceData instance(
-				{static_cast<float>(static_cast<double>(group.shape.origin.x) * 0.001), static_cast<float>(static_cast<double>(group.shape.origin.y) * 0.001)},
+				{static_cast<float>(static_cast<double>(group.shape->origin.x) * 0.001), static_cast<float>(static_cast<double>(group.shape->origin.y) * 0.001)},
 				0.0F,
 				1.0F,
 				cedar::Color{1.0F, 1.0F, 1.0F, 1.0F}
@@ -335,6 +365,7 @@ namespace worldview {
 		report.chunksDrawn = chunksDrawn;
 		report.viewBuilds = builds;
 		report.levelBuilds = levelBuilds;
+		report.groupings = groupings;
 		for (const Group& group : groups) {
 			std::size_t resident = 0;
 			for (std::size_t level = 0; level < levels.size(); ++level) {
@@ -343,27 +374,25 @@ namespace worldview {
 			const bool		   drawn = !group.levelViews[group.drawnLevel].handles.empty();
 			const std::uint8_t level = drawn ? group.drawnLevel : referenceLevel;
 			const LevelView&   levelView = group.levelViews[level];
-			// The reference view stays on the CPU; another level's counts were kept when it was uploaded.
-			const bool reference = level == referenceLevel;
 			report.groups.push_back({
-				.foundations = group.shape.members.size(),
-				.chunks = reference ? group.view.chunks.size() : levelView.handles.size(),
+				.foundations = group.shape->members.size(),
+				.chunks = levelView.handles.size(),
 				.level = level < levels.size() ? levels[level] : 0.0F,
-				.joints = reference ? group.view.joints : levelView.counts.joints,
-				.faceEdges = reference ? group.view.faceEdges : levelView.counts.faceEdges,
-				.seams = reference ? group.view.seams : levelView.counts.seams,
+				.joints = levelView.counts.joints,
+				.faceEdges = levelView.counts.faceEdges,
+				.seams = levelView.counts.seams,
 				.viewsResident = resident,
 			});
 		}
 		return report;
 	}
 
-	std::vector<const FloorView*> FloorViews::views() const {
-		std::vector<const FloorView*> out;
+	std::vector<std::vector<cedar::Color>> FloorViews::memberColors() const {
+		std::vector<std::vector<cedar::Color>> colors;
 		for (const Group& group : groups) {
-			out.push_back(&group.view);
+			colors.push_back(group.snapshot != nullptr ? group.snapshot->colors : std::vector<cedar::Color>{});
 		}
-		return out;
+		return colors;
 	}
 
 } // namespace worldview

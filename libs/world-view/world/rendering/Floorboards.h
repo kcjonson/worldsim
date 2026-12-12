@@ -17,6 +17,7 @@
 #include <glm/vec2.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -57,10 +58,17 @@ namespace worldview {
 	/// centre line inside the ring. An end joint runs between its row's two row joints, to where each is whole: their
 	/// centre lines when a joint is no wider than `featherMeters`. A joint whose centre line runs along an edge of the
 	/// ring (the edge within 2 mm of parallel over its length, and within half a joint of the line) is left out for as
-	/// far as the edge runs: the outline draws there. Joints outside the ring are not in the list.
+	/// far as the edge runs: the outline draws there. Joints outside the ring are not in the list. A member with more
+	/// than kMaxFloorJoints has none: the list is empty.
 	[[nodiscard]] std::vector<FloorJoint> floorboardJoints(
 		const construction::FloorMember& member, const assets::FloorboardsLook& look, std::uint32_t seed, double jointMeters, double featherMeters
 	);
+
+	/// The most joints one member has at one level. The largest foundation the game takes, 2,500 m² of Wood's
+	/// boards, has about 5,800; a pattern of very small boards on a very large floor passes this, and that member
+	/// is then its flat colour at that level, as every floor is from far out. It bounds a view's build and its
+	/// mesh (at most 8 vertices a joint).
+	inline constexpr std::size_t kMaxFloorJoints = 16384;
 
 	/// What appendFloorboards drew, by count of joints with a stretch inside the ring.
 	struct FloorboardCounts {
