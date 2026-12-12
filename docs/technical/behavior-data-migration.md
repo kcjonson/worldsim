@@ -977,8 +977,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         and item; the two-hand guard's `rootStillWants` and the idle hands rule read chain carry-ins (`carriesIn`).
       - A storage root's category: an entry for a storage goal is offered per item the goal accepts
         (`acceptedDefNameIds`) and never for its category's other carryables, which the hand-written builder takes
-        from the colonist's memory; a storage container with several category rules (WOR-1282) is not reproduced and
-        not baked in.
+        from the colonist's memory; a storage container with several category rules took its last rule's category
+        alone, the builder's and the entries' alike; WOR-1282 gave a storage goal every category its rules take
+        (queries-and-chains.md, A work entry).
       - The claims, as the hand-written legs size them, for a gathering's chain: a fresh cut handed nothing claims the
         goods he holds toward the root (his own food and tools aside) as its cargo, capped at what the root wants
         (`recordChainClaims`' Harvest rule); a landed cut commits the smaller of what it carries (handed and taken, no

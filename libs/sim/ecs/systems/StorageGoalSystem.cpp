@@ -71,11 +71,14 @@ namespace ecs {
 			// toward it and a suspended record of them stays adoptable. How much of each item it wants is
 			// its remaining need (GoalTaskRegistry::remainingNeed), counted in items against its rules and
 			// its room, so a full storage container simply wants nothing.
-			std::vector<uint32_t> acceptedDefNameIds;
-			assets::ItemCategory  primaryCategory = assets::ItemCategory::None;
+			// The goal accepts what every rule accepts: each item a rule names and each category a category rule takes.
+			std::vector<uint32_t>			  acceptedDefNameIds;
+			std::vector<assets::ItemCategory> acceptedCategories;
 			for (const auto& rule : config.rules) {
 				if (rule.isWildcard()) {
-					primaryCategory = rule.category;
+					if (std::ranges::find(acceptedCategories, rule.category) == acceptedCategories.end()) {
+						acceptedCategories.push_back(rule.category);
+					}
 				} else if (const uint32_t defNameId = assetRegistry.getDefNameId(rule.defName); defNameId != 0) {
 					acceptedDefNameIds.push_back(defNameId);
 				}
@@ -86,7 +89,7 @@ namespace ecs {
 				umbrellaId = existingGoal->id;
 				registry.updateGoal(existingGoal->id, [&](GoalTask& goal) {
 					goal.acceptedDefNameIds = acceptedDefNameIds;
-					goal.acceptedCategory = primaryCategory;
+					goal.acceptedCategories = acceptedCategories;
 				});
 			} else {
 				GoalTask goal;
@@ -95,7 +98,7 @@ namespace ecs {
 				goal.destinationEntity = entity;
 				goal.destinationPosition = position.value;
 				goal.acceptedDefNameIds = acceptedDefNameIds;
-				goal.acceptedCategory = primaryCategory;
+				goal.acceptedCategories = acceptedCategories;
 				umbrellaId = registry.createGoal(std::move(goal));
 			}
 

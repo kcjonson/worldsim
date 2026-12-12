@@ -1409,21 +1409,17 @@ namespace ecs {
 		for (const uint32_t item : goal.acceptedDefNameIds) {
 			take(item);
 		}
-		// A storage container's category rule takes any item of the category: a pickup fetches each remembered item of it, in
-		// item id order. A withdraw from another storage container fetches the items its rules name alone.
-		if (goal.owner != GoalOwner::StorageGoalSystem || goal.acceptedCategory == assets::ItemCategory::None || resolved.withdraws) {
+		// A storage container's category rules take any item of their categories: a pickup fetches each item he remembers
+		// loose of any of them, in item id order, so the walk is over what he knows lies about, never every item a category
+		// could hold. A withdraw from another storage container fetches the items its rules name alone.
+		if (goal.owner != GoalOwner::StorageGoalSystem || goal.acceptedCategories.empty() || resolved.withdraws || !resolved.fetches) {
 			return;
 		}
 		const std::size_t named = workItems.size();
-		const auto		  ofCategory = [&](uint32_t item) {
-			   const assets::AssetDefinition* definition = m_registry.getDefinitionById(item);
-			   return definition != nullptr && definition->category == goal.acceptedCategory;
-		};
-		if (resolved.fetches) {
-			for (const uint32_t item : decision.memory.definitionsWith(assets::CapabilityType::Carryable)) {
-				if (ofCategory(item)) {
-					take(item);
-				}
+		for (const uint32_t item : decision.memory.definitionsWith(assets::CapabilityType::Carryable)) {
+			const assets::AssetDefinition* definition = m_registry.getDefinitionById(item);
+			if (definition != nullptr && std::ranges::find(goal.acceptedCategories, definition->category) != goal.acceptedCategories.end()) {
+				take(item);
 			}
 		}
 		std::sort(workItems.begin() + static_cast<std::ptrdiff_t>(named), workItems.end());
