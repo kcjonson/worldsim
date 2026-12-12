@@ -128,11 +128,11 @@ namespace {
 			return south;
 		}
 
-		// The indoor height rule for an item `heightMm` tall, against the rooms the built walls enclose and the shipped
+		// The indoor height rule for an item `heightMeters` tall, against the rooms the built walls enclose and the shipped
 		// wall height.
-		[[nodiscard]] std::optional<PlacementRefusal> indoors(const ecs::ItemOutlines& outlines, std::int64_t heightMm) const {
+		[[nodiscard]] std::optional<PlacementRefusal> indoors(const ecs::ItemOutlines& outlines, float heightMeters) const {
 			const std::vector<RoomFace> rooms = detectRooms(walls);
-			return indoorHeightRefusal(outlines, heightMm, rooms, assets::ConstructionRegistry::Get().constraints().wallHeightMm);
+			return indoorHeightRefusal(outlines, heightMeters, rooms, assets::ConstructionRegistry::Get().constraints().wallHeightMm);
 		}
 
 		ecs::World				 world;
@@ -339,53 +339,58 @@ TEST_F(ItemClearanceTest, AnItemOnTheCutRefusesItAndThePartBeingRemovedRefusesAn
 // fills).
 TEST_F(ItemClearanceTest, TallItemRefusedIndoors) {
 	builtRoom({0.0F, 0.0F}, {8.0F, 6.0F});
-	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 3000), PlacementRefusal::TooTallIndoors);
-	EXPECT_EQ(indoors(held(kBox, {0.4F, 0.4F}), 3000), PlacementRefusal::TooTallIndoors) << "flush in a corner, against two inner faces";
+	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 3.0F), PlacementRefusal::TooTallIndoors);
+	EXPECT_EQ(indoors(held(kBox, {0.4F, 0.4F}), 3.0F), PlacementRefusal::TooTallIndoors) << "flush in a corner, against two inner faces";
 	EXPECT_EQ(bodyRefusal(items, wallOutlines(walls), held(kBox, {0.4F, 0.4F}), ecs::kInvalidEntity), std::nullopt)
 		<< "which no wall refuses";
 	ecs::ItemOutlines mat;
 	mat.flat.push_back(rect(3.0F, 2.0F, 4.0F, 3.0F));
-	EXPECT_EQ(indoors(mat, 3000), PlacementRefusal::TooTallIndoors) << "a flat footprint is ground the item covers";
+	EXPECT_EQ(indoors(mat, 3.0F), PlacementRefusal::TooTallIndoors) << "a flat footprint is ground the item covers";
 	EXPECT_EQ(placementRefusalLabel(PlacementRefusal::TooTallIndoors), "Too tall for indoors");
 
 	builtWall({1.0F, 3.0F}, {2.5F, 3.0F});
 	builtWall({0.0F, 6.0F}, {2.0F, 4.5F});
 	builtRoom({5.0F, 2.0F}, {7.0F, 4.0F});
 	ASSERT_EQ(detectRooms(walls).size(), 2U);
-	EXPECT_EQ(indoors(held(kBox, {6.0F, 3.0F}), 3000), PlacementRefusal::TooTallIndoors) << "in the inner room";
-	EXPECT_EQ(indoors(held(kBox, {3.5F, 5.0F}), 3000), PlacementRefusal::TooTallIndoors)
+	EXPECT_EQ(indoors(held(kBox, {6.0F, 3.0F}), 3.0F), PlacementRefusal::TooTallIndoors) << "in the inner room";
+	EXPECT_EQ(indoors(held(kBox, {3.5F, 5.0F}), 3.0F), PlacementRefusal::TooTallIndoors)
 		<< "in the outer room, round its holes and the wall that runs into it from a corner";
 }
 
-// The rule is over the wall height, not at it: an item exactly as tall as the shipped 2.5 m wall stands indoors, and one
-// a millimetre taller does not.
+// The rule is over the wall height, not at it, and both heights are whole millimetres: an item exactly as tall as the
+// shipped 2.5 m wall stands indoors, and one a millimetre taller does not. The item's height rounds to the nearest
+// millimetre as the wall's does, so 2.5004 m is the wall's height and 2.5006 m is over it.
 TEST_F(ItemClearanceTest, ItemAsTallAsTheWallStandsIndoors) {
 	ASSERT_EQ(assets::ConstructionRegistry::Get().constraints().wallHeightMm, 2500);
 	builtRoom({0.0F, 0.0F}, {8.0F, 6.0F});
-	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 2500), std::nullopt);
-	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 2501), PlacementRefusal::TooTallIndoors);
-	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 2000), std::nullopt);
+	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 2.5F), std::nullopt);
+	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 2.501F), PlacementRefusal::TooTallIndoors);
+	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 2.0F), std::nullopt);
+	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 2.5004F), std::nullopt) << "under half a millimetre over rounds to the wall's height";
+	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 2.5006F), PlacementRefusal::TooTallIndoors);
+	EXPECT_FALSE(isOverWallHeight(2.5004F, 2500));
+	EXPECT_TRUE(isOverWallHeight(2.5006F, 2500));
 }
 
 // Outdoors is everywhere no built walls enclose: open ground, the ground against a room's outer face, the inside of
 // walls still planned, and the inside of built walls that leave a side open.
 TEST_F(ItemClearanceTest, TallItemStandsOutdoors) {
-	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 3000), std::nullopt) << "no walls at all";
+	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 3.0F), std::nullopt) << "no walls at all";
 	builtRoom({0.0F, 0.0F}, {8.0F, 6.0F});
-	EXPECT_EQ(indoors(held(kBox, {12.0F, 3.0F}), 3000), std::nullopt);
+	EXPECT_EQ(indoors(held(kBox, {12.0F, 3.0F}), 3.0F), std::nullopt);
 	// The east wall's centreline is x = 8 and its outer face x = 8.1; the box's edge is 0.3 m from its centre.
-	EXPECT_EQ(indoors(held(kBox, {8.4F, 3.0F}), 3000), std::nullopt) << "flush against the room's outer face";
+	EXPECT_EQ(indoors(held(kBox, {8.4F, 3.0F}), 3.0F), std::nullopt) << "flush against the room's outer face";
 
 	wall({20.0F, 0.0F}, {24.0F, 0.0F});
 	wall({24.0F, 0.0F}, {24.0F, 4.0F});
 	wall({24.0F, 4.0F}, {20.0F, 4.0F});
 	wall({20.0F, 4.0F}, {20.0F, 0.0F});
-	EXPECT_EQ(indoors(held(kBox, {22.0F, 2.0F}), 3000), std::nullopt) << "planned walls enclose nothing";
+	EXPECT_EQ(indoors(held(kBox, {22.0F, 2.0F}), 3.0F), std::nullopt) << "planned walls enclose nothing";
 
 	builtWall({30.0F, 0.0F}, {34.0F, 0.0F});
 	builtWall({34.0F, 0.0F}, {34.0F, 4.0F});
 	builtWall({34.0F, 4.0F}, {30.0F, 4.0F});
-	EXPECT_EQ(indoors(held(kBox, {32.0F, 2.0F}), 3000), std::nullopt) << "three built walls with the fourth side open";
+	EXPECT_EQ(indoors(held(kBox, {32.0F, 2.0F}), 3.0F), std::nullopt) << "three built walls with the fourth side open";
 }
 
 // A door or a window in a wall leaves the room a room, built or still planned.
@@ -395,8 +400,41 @@ TEST_F(ItemClearanceTest, RoomWithADoorIsIndoors) {
 	ASSERT_NE(door, kInvalidOpening);
 	ASSERT_TRUE(walls.setOpeningState(door, FoundationState::Built));
 	ASSERT_NE(walls.addOpening(south, 0.2F, "Window", "Wood"), kInvalidOpening);
-	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 3000), PlacementRefusal::TooTallIndoors);
-	EXPECT_EQ(indoors(held(kBox, {4.0F, 5.5F}), 3000), PlacementRefusal::TooTallIndoors) << "just inside the door";
+	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 3.0F), PlacementRefusal::TooTallIndoors);
+	EXPECT_EQ(indoors(held(kBox, {4.0F, 5.5F}), 3.0F), PlacementRefusal::TooTallIndoors) << "just inside the door";
+}
+
+// A doorway is wall to an item: a wall's band runs whole across its openings, so the wall rule refuses an item standing
+// in one whatever its height, before the indoor rule is asked. Read alone, the room's face follows the wall's centreline
+// through the door, so the inner half of the doorway is the room and the outer half is not.
+TEST_F(ItemClearanceTest, AnItemInADoorwayMeetsTheWall) {
+	constexpr const char* kSlat = "Test_ClearanceSlat";
+	registerParts(kSlat, rect(-0.3F, -0.03F, 0.3F, 0.03F), {});
+	const SegmentId south = builtRoom({0.0F, 0.0F}, {8.0F, 6.0F});
+	const OpeningId door = walls.addOpening(south, 0.5F, "Door", "Wood");
+	ASSERT_NE(door, kInvalidOpening);
+	ASSERT_TRUE(walls.setOpeningState(door, FoundationState::Built));
+	// The door is at (4, 6) on the centreline y = 6, the wall's faces at 5.9 and 6.1; the slat is 0.6 m by 0.06 m.
+	for (const float y : {5.95F, 6.0F, 6.05F}) {
+		EXPECT_EQ(refusal(kSlat, {4.0F, y}), PlacementRefusal::WallInTheWay) << y;
+	}
+	EXPECT_EQ(indoors(held(kSlat, {4.0F, 5.95F}), 3.0F), PlacementRefusal::TooTallIndoors) << "inside the centreline";
+	EXPECT_EQ(indoors(held(kSlat, {4.0F, 6.0F}), 3.0F), PlacementRefusal::TooTallIndoors) << "across it";
+	EXPECT_EQ(indoors(held(kSlat, {4.0F, 6.05F}), 3.0F), std::nullopt) << "outside it";
+}
+
+// The rule reads the footprint at the item's turn. A box turned 45 degrees in a room is indoors; a bench lying along a
+// room's outer face stands outdoors, and turned a quarter its end reaches through the wall into the room, where it is too
+// tall (the wall rule names the wall first).
+TEST_F(ItemClearanceTest, TurnedTallItemReachingIntoARoomIsRefused) {
+	builtRoom({0.0F, 0.0F}, {8.0F, 6.0F});
+	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}, kPi / 4.0F), 3.0F), PlacementRefusal::TooTallIndoors);
+	// The bench's body runs from y = -0.85 to -0.35 as it lies, clear of the wall's outer face at -0.1, and from -1.4 to
+	// 0.2 turned a quarter.
+	const glm::vec2 beside{4.0F, -0.6F};
+	EXPECT_EQ(indoors(held(kBench, beside), 3.0F), std::nullopt);
+	EXPECT_EQ(indoors(held(kBench, beside, kPi / 2.0F), 3.0F), PlacementRefusal::TooTallIndoors);
+	EXPECT_EQ(refusal(kBench, beside, kPi / 2.0F), PlacementRefusal::WallInTheWay);
 }
 
 // The rule is the placement check's alone. Walls drawn and built round a tall item already standing are not refused for
@@ -404,7 +442,7 @@ TEST_F(ItemClearanceTest, RoomWithADoorIsIndoors) {
 TEST_F(ItemClearanceTest, WallRoundATallItemIsNotRefused) {
 	const glm::vec2		standing{4.0F, 3.0F};
 	const ecs::EntityID item = install(kBox, standing);
-	ASSERT_EQ(indoors(held(kBox, standing), 3000), std::nullopt) << "it was set up outdoors";
+	ASSERT_EQ(indoors(held(kBox, standing), 3.0F), std::nullopt) << "it was set up outdoors";
 
 	const std::vector<glm::vec2> corners{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 6.0F}, {0.0F, 6.0F}};
 	for (std::size_t index = 0; index < corners.size(); ++index) {
@@ -415,6 +453,6 @@ TEST_F(ItemClearanceTest, WallRoundATallItemIsNotRefused) {
 	}
 	ASSERT_EQ(detectRooms(walls).size(), 1U);
 	ASSERT_NE(items.find(item), nullptr) << "the item stands where it stood";
-	EXPECT_EQ(indoors(held(kBox, {5.0F, 3.0F}), 3000), PlacementRefusal::TooTallIndoors) << "a second one beside it";
-	EXPECT_EQ(indoors(held(kBox, standing), 3000), PlacementRefusal::TooTallIndoors) << "its own spot, picked again";
+	EXPECT_EQ(indoors(held(kBox, {5.0F, 3.0F}), 3.0F), PlacementRefusal::TooTallIndoors) << "a second one beside it";
+	EXPECT_EQ(indoors(held(kBox, standing), 3.0F), PlacementRefusal::TooTallIndoors) << "its own spot, picked again";
 }

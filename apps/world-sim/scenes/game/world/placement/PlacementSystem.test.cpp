@@ -655,7 +655,7 @@ namespace {
 
 } // namespace
 
-// A flat item's ground is its flat footprint (rotatable-placed-items 14.2 rule 4): half in the creek it is refused,
+// A flat item's ground is its flat footprint (rotatable-placed-items 14.2 rule 5): half in the creek it is refused,
 // beside it taken; over a world obstacle's collider (a trunk) it is refused as not buildable ground.
 TEST_F(PlacementFordTest, AFlatFootprintIsTestedForGroundLikeABody) {
 	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
@@ -866,7 +866,7 @@ namespace {
 
 } // namespace
 
-// Rules 7 and 8 (rotatable-placed-items 14.2): a station whose strip a box already fills has no room to use it, and a box
+// Rules 8 and 9 (rotatable-placed-items 14.2): a station whose strip a box already fills has no room to use it, and a box
 // set down in an installed station's strip would block it. Beside it, each is placeable.
 TEST_F(PlacementFordTest, NoRoomToUseItAndBlocksAnotherItem) {
 	loadTestPartsBox();
@@ -1210,7 +1210,8 @@ namespace {
 
 // The indoor height rule (walls-with-height 12) through each way an item is set up: the ghost of an item taller than a
 // wall is refused in a built room with its reason and placed outside it, the dev verbs' rules refuse the same spot, and a
-// crate being moved takes no target in the room. An item as tall as the wall goes in.
+// crate being moved takes no target in the room. An item as tall as the wall goes in, and ground inside walls still
+// planned is outdoors.
 TEST_F(CrateInARoomTest, AnItemTallerThanAWallIsRefusedInARoomEachWayItIsSetUp) {
 	constexpr const char* kOverWall = "Test_PlacementOverWall";
 	constexpr const char* kWallHigh = "Test_PlacementWallHigh";
@@ -1228,6 +1229,30 @@ TEST_F(CrateInARoomTest, AnItemTallerThanAWallIsRefusedInARoomEachWayItIsSetUp) 
 	constexpr auto kDev = world_sim::PlacementSystem::PlacementRules::Dev;
 	ASSERT_EQ(placement->refusalAt(kWallHigh, {inside.x, inside.y}, 0, ecs::kInvalidEntity, kPlayer), std::nullopt)
 		<< "the room's floor takes an item as tall as the wall";
+
+	// Walls still planned enclose nothing: the ground inside a ring of blueprints round `outside` stays outdoors.
+	const std::vector<glm::vec2> planned{
+		{outside.x - 2.0F, outside.y - 2.0F},
+		{outside.x + 2.0F, outside.y - 2.0F},
+		{outside.x + 2.0F, outside.y + 2.0F},
+		{outside.x - 2.0F, outside.y + 2.0F}
+	};
+	for (std::size_t corner = 0; corner < planned.size(); ++corner) {
+		const glm::vec2 start = planned[corner];
+		const glm::vec2 end = planned[(corner + 1) % planned.size()];
+		ASSERT_TRUE(walls
+						.commitSegment(
+							geometry::quantize(start),
+							geometry::quantize(end),
+							"Wood",
+							"Standard",
+							construction::kInvalidFoundation,
+							walls.version()
+						)
+						.ok());
+	}
+	EXPECT_EQ(placement->refusalAt(kOverWall, {outside.x, outside.y}, 0, ecs::kInvalidEntity, kPlayer), std::nullopt)
+		<< "inside planned walls";
 
 	placement->cancel();
 	placement->selectBuildItem(kOverWall);
@@ -1254,14 +1279,14 @@ TEST_F(CrateInARoomTest, AnItemTallerThanAWallIsRefusedInARoomEachWayItIsSetUp) 
 	EXPECT_FALSE(seen.world.getComponent<ecs::Packaged>(crate)->targetPosition.has_value());
 }
 
-// A flat item half on unseen ground reads "Unexplored" (14.2 rule 5), not "Use area unexplored".
+// A flat item half on unseen ground reads "Unexplored" (14.2 rule 6), not "Use area unexplored".
 TEST_F(PlacementVisibilityTest, AFlatFootprintHalfOnUnseenGroundIsUnexplored) {
 	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
 	const Foundation::Vec2 edge{world_sim::testing::kSeenRadiusMeters - 0.2F, 0.0F};
 	EXPECT_EQ(placement->refusalAt(kPatch, edge, 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::Unexplored);
 }
 
-// Rule 7 on the edge of what is seen: a station on seen ground whose strip lies on unseen ground reads "Use area
+// Rule 8 on the edge of what is seen: a station on seen ground whose strip lies on unseen ground reads "Use area
 // unexplored"; the dev verbs' rules take it.
 TEST_F(PlacementVisibilityTest, AUseAreaOnUnseenGroundIsUnexplored) {
 	loadTestPartsStation();
@@ -1333,7 +1358,7 @@ TEST_F(PlacementVisibilityTest, AUseAreaAcrossTheSeenEdgeStandsOnlyOnSeenGround)
 }
 
 // An item moved a short way reads the ground under its own old body as open: a station slid back so its strip lies where
-// its body stood has room (rule 7), and the same spot is refused to any other item.
+// its body stood has room (rule 8), and the same spot is refused to any other item.
 TEST_F(PlacementFordTest, AStationMovedBackOverItsOwnSpotHasRoom) {
 	loadTestPartsStation();
 	placement->cancel();

@@ -339,13 +339,13 @@ namespace construction {
 		return std::nullopt;
 	}
 
-	std::optional<PlacementRefusal> indoorHeightRefusal(
-		const ecs::ItemOutlines&  held,
-		std::int64_t			  itemHeightMm,
-		std::span<const RoomFace> rooms,
-		std::int64_t			  wallHeightMm
-	) {
-		if (itemHeightMm <= wallHeightMm || rooms.empty()) {
+	bool isOverWallHeight(float itemHeightMeters, std::int64_t wallHeightMm) {
+		return std::llround(static_cast<double>(itemHeightMeters) * static_cast<double>(geometry::kMillimetersPerMeter)) > wallHeightMm;
+	}
+
+	std::optional<PlacementRefusal>
+	indoorHeightRefusal(const ecs::ItemOutlines& held, float itemHeightMeters, std::span<const RoomFace> rooms, std::int64_t wallHeightMm) {
+		if (!isOverWallHeight(itemHeightMeters, wallHeightMm) || rooms.empty()) {
 			return std::nullopt;
 		}
 		// Every footprint the item covers, taken in by the tolerance so one flush against a wall's face stands outside the

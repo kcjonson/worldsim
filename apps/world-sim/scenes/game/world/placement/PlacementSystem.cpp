@@ -2,6 +2,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
+#include <assets/PartsAsset.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/TreeTraits.h>
 #include <assets/TurnQuanta.h>
@@ -29,7 +30,6 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <cmath>
 #include <iterator>
 #include <random>
 #include <utility>
@@ -83,13 +83,12 @@ namespace world_sim {
 			return std::nullopt;
 		}
 		const std::int64_t wallHeightMm = assets::ConstructionRegistry::Get().constraints().wallHeightMm;
-		const std::int64_t heightMm =
-			std::llround(static_cast<double>(assets::partsHeightMeters(*def->parts)) * static_cast<double>(geometry::kMillimetersPerMeter));
+		const float		   heightMeters = assets::partsHeightMeters(*def->parts);
 		// Only an item over the wall height reads the rooms, so nothing shorter pays for finding them.
-		if (heightMm <= wallHeightMm) {
+		if (!construction::isOverWallHeight(heightMeters, wallHeightMm)) {
 			return std::nullopt;
 		}
-		return construction::indoorHeightRefusal(held, heightMm, rooms(), wallHeightMm);
+		return construction::indoorHeightRefusal(held, heightMeters, rooms(), wallHeightMm);
 	}
 
 	std::vector<std::vector<glm::vec2>> PlacementSystem::footprintAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const {
@@ -518,7 +517,7 @@ namespace world_sim {
 		if (navigation == nullptr) {
 			return std::nullopt;
 		}
-		// Rule 7: some use area of its own has room, with its collider and the walls, blueprints among them, counted.
+		// Rule 8: some use area of its own has room, with its collider and the walls, blueprints among them, counted.
 		const ecs::UseInputs own{.navigation = *navigation, .items = items, .visibility = visibility, .extraObstacles = wallRings(), .self = ignore, .ignore = ignore};
 		switch (ecs::judgeUse(own, held, position, turnRadians).use) {
 			case ecs::UseState::Blocked:
@@ -528,7 +527,7 @@ namespace world_sim {
 			case ecs::UseState::Usable:
 				break;
 		}
-		// Rule 8: no other item that has room now is left with none once this collider stands here.
+		// Rule 9: no other item that has room now is left with none once this collider stands here.
 		if (held.collider.empty()) {
 			return std::nullopt;
 		}

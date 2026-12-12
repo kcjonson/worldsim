@@ -86,20 +86,20 @@ namespace construction {
 		const ecs::PlacedItemIndex& items, const std::vector<std::vector<glm::vec2>>& wallRings, const ecs::ItemOutlines& held, ecs::EntityID ignore
 	);
 
-	/// The indoor height rule (walls-with-height.md 12): TooTallIndoors when the item is over `wallHeightMm` tall and
-	/// stands indoors, that is, when a ring of `held`'s collider or a flat footprint of it, taken in by
-	/// kFlushToleranceMm, shares ground with one of `rooms` (detectRooms: the rooms built walls enclose, each its ring
-	/// less its holes, a door or a window in a wall leaving it a room). An item exactly `wallHeightMm` tall stands
-	/// indoors. `itemHeightMm` is the item's height (assets::partsHeightMeters) in whole millimetres. A footprint
-	/// degenerate once rounded to the micrometre stands in every room its box meets.
-	[[nodiscard]] std::optional<PlacementRefusal> indoorHeightRefusal(
-		const ecs::ItemOutlines&  held,
-		std::int64_t			  itemHeightMm,
-		std::span<const RoomFace> rooms,
-		std::int64_t			  wallHeightMm
-	);
+	/// Whether an item `itemHeightMeters` tall (assets::partsHeightMeters) is over a wall `wallHeightMm` tall. Both are
+	/// whole millimetres, the item's rounded to the nearest as the wall's is when its config is read, so an item
+	/// authored at the wall's height is never over it whatever the two floats hold: 2.5004 m is 2.5 m, 2.5006 m is over.
+	[[nodiscard]] bool isOverWallHeight(float itemHeightMeters, std::int64_t wallHeightMm);
 
-	/// Rule 6: TooClose when another item's collider meets `held`'s reserved region, `held`'s collider meets another's
+	/// Rule 3 of 14.2, the indoor height rule (walls-with-height.md 12): TooTallIndoors when the item is over the wall
+	/// height (isOverWallHeight) and stands indoors, that is, when a ring of `held`'s collider or a flat footprint of
+	/// it, taken in by kFlushToleranceMm, shares ground with one of `rooms` (detectRooms: the rooms built walls enclose,
+	/// each its ring less its holes, a door or a window in a wall leaving it a room). An item exactly as tall as the wall
+	/// stands indoors. A footprint degenerate once rounded to the micrometre stands in every room its box meets.
+	[[nodiscard]] std::optional<PlacementRefusal>
+	indoorHeightRefusal(const ecs::ItemOutlines& held, float itemHeightMeters, std::span<const RoomFace> rooms, std::int64_t wallHeightMm);
+
+	/// Rule 7: TooClose when another item's collider meets `held`'s reserved region, `held`'s collider meets another's
 	/// reserved region, or a wall meets `held`'s reserved region.
 	[[nodiscard]] std::optional<PlacementRefusal> clearanceRefusal(
 		const ecs::PlacedItemIndex& items, const std::vector<std::vector<glm::vec2>>& wallRings, const ecs::ItemOutlines& held, ecs::EntityID ignore

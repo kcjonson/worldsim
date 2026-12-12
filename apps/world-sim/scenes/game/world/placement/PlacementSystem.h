@@ -200,7 +200,7 @@ class PlacementSystem {
 	[[nodiscard]] std::optional<Refusal>
 	refusedAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
 
-	/// Rules 7 and 8 of rotatable-placed-items 14.2 for an item whose outlines in the world are `held`, at `position` and
+	/// Rules 8 and 9 of rotatable-placed-items 14.2 for an item whose outlines in the world are `held`, at `position` and
 	/// `turnRadians`: NoRoomToUse when no use area of its own has room with its collider and the walls counted,
 	/// UseAreaUnexplored when it would have some were the unseen and unmeshed ground open, and BlocksAnotherItem when an
 	/// item, installed or pending, that has room now would have none with `held`'s collider standing here
@@ -311,7 +311,7 @@ class PlacementSystem {
 	mutable std::uint64_t									 roomsVersion = UINT64_MAX;
 
 	/// The indoor height rule for `defName` standing at `held` (construction::indoorHeightRefusal), its height the
-	/// greatest top of its parts (assets::partsHeightMeters) against `wallHeightMeters`.
+	/// greatest top of its parts (assets::partsHeightMeters) against the wall height (construction::isOverWallHeight).
 	[[nodiscard]] std::optional<construction::PlacementRefusal>
 	indoorRefusal(const std::string& defName, const ecs::ItemOutlines& held) const;
 

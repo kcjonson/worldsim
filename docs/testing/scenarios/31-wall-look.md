@@ -1,7 +1,7 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 8 by dev verbs at zooms 3 and 8 (steps 6 and 7 placed at 16.5,1, 17.5,5, and 21,3); steps 9 to 12 earlier the same day; steps 13 to 16 the same day in a room of step 1's four walls alone, step 15 with a box 2.5 m tall
+**Last verified:** 2026-12-11: steps 1 to 17 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 and 5) and zoom 8 (steps 7 to 12 and 16)
 
 Built walls stand as short prisms: a cap inset on every side, toned faces on the sides that face the
 viewer, mitres at corners and joins with no seam, a highlight along the lit cap edges, an outline,
@@ -54,11 +54,15 @@ Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, screenshots 
     did after step 10, and `viewBuilds` has not moved.
 12. Restore both files and run `view-config`: the walls look as they did before step 9 (the shipped taper, blue-grey glass).
 13. `spawn?def=TestOverWallBox&at=18,3&n=1&scatter=0&turn=0` (a plain box 1.2 m square and 3 m tall, half a
-    metre over the walls' 2.5 m), in the west room: a 400 naming "Too tall for indoors".
-14. `spawn?def=TestOverWallBox&at=25,3&n=1&scatter=0&turn=0`: placed, outdoors east of the foundation (a
-    400 naming "Not buildable ground" means a tree stands there: move it a metre).
-15. `spawn?def=TestTallBox&at=18,3&n=1&scatter=0&turn=0` (2 m tall): placed in the room.
-16. `place?def=TestOverWallBox` and move the pointer into the room at `16.3,3`: the ghost is red with
-    "Too tall for indoors" beside it, and `what=placement` reads `valid` false with that `reason`. Move it
-    onto open ground east of the foundation: the ghost is valid. Right-click to leave.
+    metre over the walls' 2.5 m), in the larger room west of step 4's Heavy wall: a 400 naming "Too tall
+    for indoors".
+14. `spawn?def=TestOverWallBox&at=25,3&n=1&scatter=0&turn=0`: placed, outdoors east of the foundation.
+15. `spawn?def=TestTallBox&at=18,3&n=1&scatter=0&turn=0` (the same footprint, 2 m tall): placed where
+    step 13 was refused, so an item no taller than a wall stands indoors.
+16. `place?def=TestOverWallBox` and move the pointer to the world point `16.3,2` in the same room, clear
+    of its walls and of step 15's box (world points here are turned into the window pixels `ev=move` takes
+    with `what=camera`, [the camera view](../README.md#the-camera-view)): the ghost is red with "Too tall
+    for indoors" beside it, and `what=placement` reads `valid` false with that `reason`. Move it to
+    `23.5,5.2`, open ground east of the foundation and clear of step 14's box: `valid` is true and no
+    `reason` is given. Right-click to leave: `what=placement` reads `state` `none`.
 17. `control?action=exit`.
