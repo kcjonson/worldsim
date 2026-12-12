@@ -2,6 +2,7 @@
 
 #include "assets/ConfigNumber.h"
 #include "assets/ConfigXml.h"
+#include "assets/DetailLevels.h"
 #include "assets/PartsAsset.h"
 
 #include <utils/Log.h>
@@ -121,6 +122,15 @@ namespace assets {
 		walls.faceMinimumPixels = attribute("walls", "faceMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.capMinimumPixels = attribute("walls", "capMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.strokeMinimumPixels = attribute("walls", "strokeMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
+		{
+			const pugi::xml_node			  element = root.child("walls");
+			std::optional<std::vector<float>> levels = parseDetailLevels(element.attribute("detailLevels").as_string());
+			if (levels.has_value()) {
+				walls.detailLevels = std::move(*levels);
+			} else {
+				reader.refuseAttribute(ConfigReader::describe(element, "walls"), element, "detailLevels", kDetailLevelsRule);
+			}
+		}
 		walls.highlightWidthFraction = attribute("wallHighlight", "widthFraction", 0.0F, false, 1.0F, "above 0, with insetFraction + widthFraction / 2 at most 0.5");
 		walls.highlightInsetFraction = attribute("wallHighlight", "insetFraction", 0.0F, false, 0.5F, "above 0, with insetFraction + widthFraction / 2 at most 0.5");
 		if (!std::isnan(walls.highlightWidthFraction) && !std::isnan(walls.highlightInsetFraction) &&
@@ -142,7 +152,11 @@ namespace assets {
 			 "walls", "wallHighlight"},
 			"<WorldView>", source, out.problems
 		);
-		onlyAttributes(root.child("walls"), {"shortLift", "taperFraction", "faceMinimumPixels", "capMinimumPixels", "strokeMinimumPixels"}, "<walls>", source, out.problems);
+		onlyAttributes(
+			root.child("walls"),
+			{"shortLift", "taperFraction", "faceMinimumPixels", "capMinimumPixels", "strokeMinimumPixels", "detailLevels"},
+			"<walls>", source, out.problems
+		);
 		onlyAttributes(root.child("wallHighlight"), {"widthFraction", "insetFraction", "lighten"}, "<wallHighlight>", source, out.problems);
 		onlyAttributes(root.child("light"), {"azimuthDegrees"}, "<light>", source, out.problems);
 		onlyAttributes(faceTone, {"referenceAzimuthDegrees"}, "<faceTone>", source, out.problems);
@@ -213,6 +227,9 @@ namespace assets {
 		wall("walls faceMinimumPixels", &WallViewConfig::faceMinimumPixels);
 		wall("walls capMinimumPixels", &WallViewConfig::capMinimumPixels);
 		wall("walls strokeMinimumPixels", &WallViewConfig::strokeMinimumPixels);
+		if (from.walls.detailLevels != to.walls.detailLevels) {
+			found.push_back({.key = "walls detailLevels"});
+		}
 		wall("wallHighlight widthFraction", &WallViewConfig::highlightWidthFraction);
 		wall("wallHighlight insetFraction", &WallViewConfig::highlightInsetFraction);
 		wall("wallHighlight lighten", &WallViewConfig::highlightLighten);
