@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <optional>
 #include <utility>
 
@@ -485,8 +486,9 @@ namespace geometry {
 		const std::vector<WallSegment>& segments, const WallBands& bands, const std::vector<std::vector<RegionEdge>>& loops,
 		std::span<const std::int64_t> taperMm
 	) {
-		// Whether the edge lies on the line of one of the segment's band edges, a face (along the segment) or an end.
-		const auto onBandEdge = [&](std::size_t segment, const RegionEdge& edge, bool face) {
+		// The middle of the segment's band edge whose line the edge lies on, a face (along the segment) or an end; none
+		// where it lies on neither.
+		const auto bandEdgeUnder = [&](std::size_t segment, const RegionEdge& edge, bool face) -> std::optional<Point> {
 			const WallSegment& wall = segments[segment];
 			const Ring&		   band = bands.bands[segment];
 			const Point		   direction = unit(minus(toPoint(wall.b), toPoint(wall.a)));
@@ -498,13 +500,31 @@ namespace geometry {
 				}
 				const bool alongTheWall = std::abs(crossOf(direction, minus(toPoint(to), toPoint(from)))) <= kOnLineMm;
 				if (alongTheWall == face && distanceFromLine(from, to, edge.from) <= kOnLineMm && distanceFromLine(from, to, edge.to) <= kOnLineMm) {
-					return true;
+					return Point{(static_cast<double>(from.x) + static_cast<double>(to.x)) * 0.5, (static_cast<double>(from.y) + static_cast<double>(to.y)) * 0.5};
 				}
 			}
-			return false;
+			return std::nullopt;
 		};
-		const auto onFace = [&](std::size_t segment, const RegionEdge& edge) { return onBandEdge(segment, edge, true); };
-		const auto onEnd = [&](std::size_t segment, const RegionEdge& edge) { return onBandEdge(segment, edge, false); };
+		const auto onFace = [&](std::size_t segment, const RegionEdge& edge) { return bandEdgeUnder(segment, edge, true).has_value(); };
+		// A wall tapers across its thickness and not along its length. A band's end where the wall stops in the open, at
+		// a vertex no other segment of the graph reaches, has no taper and stands straight (section 5.3). The graph's
+		// segments count built or not: a wall a blueprint continues is joined there, and its end is the seam's.
+		std::map<Vec2i64, std::size_t> endsAt;
+		for (const WallSegment& wall : segments) {
+			++endsAt[wall.a];
+			++endsAt[wall.b];
+		}
+		const auto endTaper = [&](std::size_t segment, const RegionEdge& edge) -> std::optional<std::int64_t> {
+			const std::optional<Point> middle = bandEdgeUnder(segment, edge, false);
+			if (!middle.has_value()) {
+				return std::nullopt;
+			}
+			const WallSegment& wall = segments[segment];
+			const Point		   toA = minus(toPoint(wall.a), *middle);
+			const Point		   toB = minus(toPoint(wall.b), *middle);
+			const Vec2i64&	   vertex = dotOf(toA, toA) <= dotOf(toB, toB) ? wall.a : wall.b;
+			return endsAt.at(vertex) == 1 ? 0 : taperMm[segment];
+		};
 
 		std::vector<std::vector<std::int64_t>> tapers;
 		tapers.reserve(loops.size());
@@ -531,8 +551,8 @@ namespace geometry {
 					}
 				}
 				for (const std::size_t candidate : candidates) {
-					if (!taper.has_value() && onEnd(candidate, edge)) {
-						taper = taperMm[candidate];
+					if (!taper.has_value()) {
+						taper = endTaper(candidate, edge);
 					}
 				}
 				if (!taper.has_value()) {

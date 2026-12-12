@@ -214,7 +214,9 @@ namespace {
 	}
 
 	// A wall running north-south shows its east face 0.04 m wide by its taper, under one pixel at 24 px a metre
-	// (0.0417 m), so the hold raises it to 1/24 m and the cap is what is left: 0.2 - 2/24 = 0.1167 m, 2.8 px.
+	// (0.0417 m), so the hold raises it to 1/24 m and the cap is what is left: 0.2 - 2/24 = 0.1167 m, 2.8 px. Its ends
+	// are free and have no taper: the cap runs the wall's whole length, raised by the lift, and the south end's face
+	// stands straight on the end's own line, the wall's full width at its foot and the lift tall.
 	TEST_F(WallViewTest, StandardStripsHeldAtOnePixel) {
 		wall({0, 0}, {0, 4000});
 		const worldview::WallView wallView = view();
@@ -227,6 +229,13 @@ namespace {
 		ASSERT_FALSE(cap.empty());
 		// Each held inset rounds to the millimetre, 42 mm.
 		EXPECT_NEAR(cap.maxX - cap.minX, 0.2F - 2.0F / 24.0F, 0.0011F);
+		EXPECT_NEAR(cap.minY, -0.2F, 0.0005F);
+		EXPECT_NEAR(cap.maxY, 3.8F, 0.0005F);
+		const Box southEnd = boxOf(wallView, faceColor(0.0F, 1.0F));
+		ASSERT_FALSE(southEnd.empty());
+		EXPECT_NEAR(southEnd.minY, 3.8F, 0.0005F);
+		EXPECT_NEAR(southEnd.maxY, 4.0F, 0.0005F);
+		EXPECT_NEAR(southEnd.maxX - southEnd.minX, 0.2F, 0.0005F);
 	}
 
 	// Section 7.5's three ranges on a Light wall, 0.15 m thick with a 0.03 m taper and a 0.2 m lift. It fits two held
@@ -550,9 +559,9 @@ namespace {
 		EXPECT_GE(ghost.maxY, -0.14F - 0.002F);
 		// The cap is one piece from end to end, under the door too.
 		const Box cap = boxOf(wallView, wallColor);
-		// Its free ends are faces held at a pixel, 42 mm.
-		EXPECT_NEAR(cap.minX, 0.042F, 0.002F);
-		EXPECT_NEAR(cap.maxX, 3.958F, 0.002F);
+		// A free end has no taper, so the cap runs the wall's whole length.
+		EXPECT_NEAR(cap.minX, 0.0F, 0.002F);
+		EXPECT_NEAR(cap.maxX, 4.0F, 0.002F);
 		std::size_t capVertices = 0;
 		for (const DrawnVertex& vertex : verticesOf(wallView, origin)) {
 			capVertices += sameColor(vertex.color, wallColor) ? 1 : 0;
