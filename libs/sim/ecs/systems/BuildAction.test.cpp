@@ -4,6 +4,7 @@
 
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
+#include "ConstructionSystem.h"
 
 #include "../ColonyMembership.h"
 #include "../ShippedConfig.test.h"
@@ -209,21 +210,37 @@ namespace ecs::test {
 		EXPECT_TRUE(std::get<WorkRow>(action.values->effects[action.values->boundRow]).down);
 	}
 
-	// An order withdrawn after the teardown started and before its first work tick: the action clears, and the structure
-	// keeps every bit of its work.
-	TEST_F(BuildActionSystemTest, ATeardownWhoseOrderIsWithdrawnBeforeItsFirstTickTakesNothingDown) {
+	// A teardown started in a paused game has taken nothing off: it has not begun, its order can still be withdrawn, and
+	// the next tick clears the action with the structure keeping every bit of its work.
+	TEST_F(BuildActionSystemTest, ATeardownStartedWhilePausedCanBeWithdrawnAndTakesNothingDown) {
+		auto& construction = world->registerSystem<ConstructionSystem>();
+		auto  builder = createBuilder(5.0F);
+		auto  blueprint = createBlueprint(100.0F);
+		world->getComponent<StructureBlueprint>(blueprint)->phase = StructureBlueprint::BuildPhase::Complete;
+		world->getComponent<StructureBlueprint>(blueprint)->workDone = 100.0F;
+		startDeconstruct(builder, blueprint);
+		world->update(0.0F);
+		ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(builder), "deconstruct"));
+		EXPECT_FALSE(world->getComponent<StructureBlueprint>(blueprint)->teardownBegun);
+
+		ASSERT_TRUE(construction.withdrawDemolition(blueprint));
+		world->update(1.0F);
+		EXPECT_FALSE(ecs::testing::isPerforming(*world->getComponent<Action>(builder), "deconstruct"));
+		EXPECT_FLOAT_EQ(world->getComponent<StructureBlueprint>(blueprint)->workDone, 100.0F);
+		EXPECT_FALSE(world->getComponent<StructureBlueprint>(blueprint)->teardownBegun);
+	}
+
+	// Begun means work came off: the first tick with time in it.
+	TEST_F(BuildActionSystemTest, ATeardownBeginsAtItsFirstWork) {
 		auto builder = createBuilder(5.0F);
 		auto blueprint = createBlueprint(100.0F);
 		world->getComponent<StructureBlueprint>(blueprint)->workDone = 100.0F;
 		startDeconstruct(builder, blueprint);
 		world->update(0.0F);
-		ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(builder), "deconstruct"));
-		ASSERT_FLOAT_EQ(world->getComponent<StructureBlueprint>(blueprint)->workDone, 100.0F);
-
-		world->getComponent<StructureBlueprint>(blueprint)->demolishing = false;
-		world->update(1.0F);
-		EXPECT_FALSE(ecs::testing::isPerforming(*world->getComponent<Action>(builder), "deconstruct"));
-		EXPECT_FLOAT_EQ(world->getComponent<StructureBlueprint>(blueprint)->workDone, 100.0F);
+		EXPECT_FALSE(world->getComponent<StructureBlueprint>(blueprint)->teardownBegun);
+		world->update(0.1F);
+		EXPECT_LT(world->getComponent<StructureBlueprint>(blueprint)->workDone, 100.0F);
+		EXPECT_TRUE(world->getComponent<StructureBlueprint>(blueprint)->teardownBegun);
 	}
 
 	TEST_F(BuildActionSystemTest, StartsBuildActionOnArrival) {

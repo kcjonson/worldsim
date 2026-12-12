@@ -674,7 +674,8 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 	// Priority 2.8: a pending floor removal, the part of a floor a cut is taking off. It lies over the
 	// foundation it comes off, so it comes before it, and a click again on the spot reaches the foundation.
 	if (constructionWorld != nullptr && clickSeen) {
-		const construction::RemovalId removalId = constructionWorld->removalAt(geometry::quantize(Foundation::Vec2{worldPos.x, worldPos.y}));
+		const construction::RemovalId removalId =
+			constructionWorld->removalAt(geometry::quantize(Foundation::Vec2{worldPos.x, worldPos.y}));
 		if (removalId != construction::kInvalidRemoval) {
 			candidates.emplace_back(FloorRemovalSelection{removalId});
 		}

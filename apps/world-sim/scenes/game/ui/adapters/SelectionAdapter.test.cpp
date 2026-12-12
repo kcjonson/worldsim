@@ -139,13 +139,16 @@ namespace world_sim {
 	// floor's teardown begins. The foundation's own panel reads the removal the way it reads an extension, with no Modify.
 	TEST_F(SelectionAdapterTest, TheRemovalPanelReadsItsStateWhatComesBackAndCancelUntilTheFloorIsBeingTakenUp) {
 		construction::ConstructionWorld topology;
-		const auto floor = topology.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+		const auto						floor =
+			topology.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
 		ASSERT_TRUE(floor.ok());
 		ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
 		const ecs::EntityID floorEntity = world.createEntity();
 		world.addComponent<ecs::StructureBlueprint>(
 			floorEntity,
-			ecs::StructureBlueprint{.phase = ecs::StructureBlueprint::BuildPhase::Complete, .required = {{"Wood", 40}}, .delivered = {{"Wood", 40}}}
+			ecs::StructureBlueprint{
+				.phase = ecs::StructureBlueprint::BuildPhase::Complete, .required = {{"Wood", 40}}, .delivered = {{"Wood", 40}}
+			}
 		);
 		topology.setEntity(floor.id, floorEntity);
 		const auto inPart = topology.commitSegment({5000, 1000}, {7000, 1000}, "Wood", "Standard", floor.id, topology.version());
@@ -207,7 +210,8 @@ namespace world_sim {
 	// The model shows the removal's panel for its selection and hides it once the removal is gone.
 	TEST_F(SelectionAdapterTest, TheModelShowsARemovalAndHidesItOnceItIsGone) {
 		construction::ConstructionWorld topology;
-		const auto floor = topology.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+		const auto						floor =
+			topology.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
 		ASSERT_TRUE(floor.ok());
 		ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
 		const auto removal = topology.commitRemoval(

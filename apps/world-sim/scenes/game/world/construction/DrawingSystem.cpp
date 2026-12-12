@@ -1208,7 +1208,8 @@ namespace world_sim {
 		std::vector<ec::OpeningId> openings;
 		for (const ec::OpeningId id : result.takenOpenings) {
 			const ec::Opening* opening = constructionWorld_.getOpening(id);
-			if (opening != nullptr && std::find(walls.begin(), walls.end(), opening->segment) != walls.end() && notYetOrdered(opening->entity)) {
+			if (opening != nullptr && std::find(walls.begin(), walls.end(), opening->segment) != walls.end() &&
+				notYetOrdered(opening->entity)) {
 				openings.push_back(id);
 			}
 		}
@@ -1363,7 +1364,9 @@ namespace world_sim {
 
 	ecs::EntityID DrawingSystem::cancelRemovalForPlayer(ec::RemovalId removal) {
 		if (ecsWorld_ == nullptr || !removalMayBeCancelled(*ecsWorld_, constructionWorld_, removal)) {
-			LOG_WARNING(Game, "Removal #%llu not cancelled: it is gone or its floor is being taken up", static_cast<unsigned long long>(removal));
+			LOG_WARNING(
+				Game, "Removal #%llu not cancelled: it is gone or its floor is being taken up", static_cast<unsigned long long>(removal)
+			);
 			return ecs::kInvalidEntity;
 		}
 		return cancelRemoval(constructionWorld_.getRemoval(removal)->target);
@@ -1404,7 +1407,12 @@ namespace world_sim {
 				++order.openings;
 			} else {
 				// A failed mark would hold the wall's teardown for ever.
-				LOG_WARNING(Game, "Demolish wall #%llu: opening #%llu has no blueprint", static_cast<unsigned long long>(wall), static_cast<unsigned long long>(opening.id));
+				LOG_WARNING(
+					Game,
+					"Demolish wall #%llu: opening #%llu has no blueprint",
+					static_cast<unsigned long long>(wall),
+					static_cast<unsigned long long>(opening.id)
+				);
 			}
 		}
 		if (!orderDown(segment->entity)) {

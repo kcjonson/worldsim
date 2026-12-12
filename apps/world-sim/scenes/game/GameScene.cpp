@@ -2188,7 +2188,9 @@ namespace {
 			const world_sim::DrawingSystem::DemolitionOrder order = m_drawingSystem->demolishBuilding(foundationSel->id);
 			despawnCancelledRemoval(order.cancelledRemovalOrder);
 			if (!order.given) {
-				LOG_WARNING(Game, "Cannot demolish building: foundation #%llu not found", static_cast<unsigned long long>(foundationSel->id));
+				LOG_WARNING(
+					Game, "Cannot demolish building: foundation #%llu not found", static_cast<unsigned long long>(foundationSel->id)
+				);
 				m_selectionSystem->clearSelection();
 				return;
 			}

@@ -37,7 +37,8 @@
 namespace ecs {
 
 	/// Take `from`'s quantities out of `into`, per defName, none below zero; an entry left at zero goes.
-	inline void subtractManifest(std::vector<std::pair<std::string, uint32_t>>& into, const std::vector<std::pair<std::string, uint32_t>>& from) {
+	inline void
+	subtractManifest(std::vector<std::pair<std::string, uint32_t>>& into, const std::vector<std::pair<std::string, uint32_t>>& from) {
 		for (const auto& [defName, qty] : from) {
 			auto entry = std::find_if(into.begin(), into.end(), [&defName](const auto& held) { return held.first == defName; });
 			if (entry != into.end()) {
@@ -173,7 +174,8 @@ namespace ecs {
 		/// What tearing down `part`, a share of this structure's materials, returns: this structure's salvage
 		/// less the salvage of what is left once `part.required` goes, so the two refunds sum to the whole's and
 		/// rounding never loses a unit across them.
-		[[nodiscard]] std::vector<std::pair<std::string, uint32_t>> salvageOfPart(const StructureBlueprint& part, float refundPercent) const {
+		[[nodiscard]] std::vector<std::pair<std::string, uint32_t>>
+		salvageOfPart(const StructureBlueprint& part, float refundPercent) const {
 			StructureBlueprint rest;
 			rest.delivered = delivered;
 			subtractManifest(rest.delivered, part.required);

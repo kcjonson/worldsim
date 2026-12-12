@@ -153,7 +153,8 @@ TEST_F(SelectionVisibilityTest, PilePlacedThingAndFoundationAreSelectableOnlyWhe
 // The part of a built floor a removal is taking off is selected before the floor and after a wall over it; a click
 // again on the same spot goes down the stack, and round to the top.
 TEST_F(SelectionVisibilityTest, APendingRemovalIsPickedAfterAWallAndBeforeItsFloor) {
-	const auto floor = construction.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+	const auto floor =
+		construction.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
 	ASSERT_TRUE(floor.ok());
 	ASSERT_TRUE(construction.setState(floor.id, construction::FoundationState::Built));
 	const auto wall = construction.commitSegment({5000, 1000}, {7000, 1000}, "Wood", "Standard", floor.id, construction.version());

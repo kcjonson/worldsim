@@ -226,7 +226,8 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 			isFoundation = false;
 		}
 	}
-	if (isRemoval && (constructionWorld == nullptr || constructionWorld->getRemoval(std::get<FloorRemovalSelection>(selection).id) == nullptr)) {
+	if (isRemoval &&
+		(constructionWorld == nullptr || constructionWorld->getRemoval(std::get<FloorRemovalSelection>(selection).id) == nullptr)) {
 		isRemoval = false;
 	}
 	if (isRoom) {

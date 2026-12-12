@@ -429,7 +429,11 @@ namespace world_sim {
 		if (removalPending) {
 			const bool waiting = !wallsOverPart(constructionWorld, *removal).empty();
 			content.slots.push_back(
-				TextSlot{"Removal", areaText(constructionWorld.removalAreaSquareMeters(removal->id)) + (waiting ? " (waiting on walls)" : " (removing floor)")}
+				TextSlot{
+					"Removal",
+					areaText(constructionWorld.removalAreaSquareMeters(removal->id)) +
+						(waiting ? " (waiting on walls)" : " (removing floor)")
+				}
 			);
 		}
 
@@ -548,9 +552,8 @@ namespace world_sim {
 			content.slots.push_back(ProgressBarSlot{.label = "Work", .value = blueprint->displayProgress(blueprint->demolishing) * 100.0F});
 		}
 
-		// Demolish action. Per-segment removal is the design's wall demolition unit;
-		// GameScene's handler removes only this segment. Immediate, mirroring the
-		// foundation precedent (see GameScene::handleDemolishWallSegment).
+		// Demolish action. Per-segment removal is the design's wall demolition unit: DrawingSystem::demolishWall
+		// orders down only this segment and the openings on it.
 		content.slots.push_back(
 			ActionButtonSlot{
 				.label = "Demolish",
@@ -601,9 +604,8 @@ namespace world_sim {
 			content.slots.push_back(ProgressBarSlot{.label = "Work", .value = blueprint->displayProgress(blueprint->demolishing) * 100.0F});
 		}
 
-		// Demolish action. The opening is its own demolition unit (independent of the
-		// wall it sits on); GameScene's handler removes just this opening. Immediate,
-		// mirroring the wall precedent (see GameScene::handleDemolishOpening).
+		// Demolish action. The opening is its own demolition unit, independent of the wall it sits on:
+		// DrawingSystem::demolishOpening orders down just this opening.
 		content.slots.push_back(
 			ActionButtonSlot{
 				.label = "Demolish",
@@ -645,7 +647,8 @@ namespace world_sim {
 		const ecs::StructureBlueprint* floor = target != nullptr ? world.getComponent<ecs::StructureBlueprint>(target->entity) : nullptr;
 		std::string					   returns;
 		if (order != nullptr && floor != nullptr) {
-			for (const auto& [defName, quantity] : floor->salvageOfPart(*order, assets::ConstructionRegistry::Get().constraints().refundPercent)) {
+			for (const auto& [defName, quantity] :
+				 floor->salvageOfPart(*order, assets::ConstructionRegistry::Get().constraints().refundPercent)) {
 				returns += (returns.empty() ? "" : ", ") + std::to_string(quantity) + " " + assets::AssetRegistry::Get().labelOf(defName);
 			}
 		}

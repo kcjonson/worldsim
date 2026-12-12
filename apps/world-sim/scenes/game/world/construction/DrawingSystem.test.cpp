@@ -2399,15 +2399,20 @@ TEST_F(DrawingRemovalCancelTest, CancelledBeforeAnyWallWorkEveryWallAndOpeningSt
 		<< "a wall goes on the part again";
 }
 
-// The player's Cancel is refused once work has gone into the floor itself, whatever asks: the removal stands with its
-// orders. Demolishing the foundation still takes it.
+// The player's Cancel is refused once work has gone into the floor itself, its walls down: the removal stands.
+// Demolishing the foundation still takes it.
 TEST_F(DrawingRemovalCancelTest, ThePlayersCancelIsRefusedOnceTheFloorIsBeingTakenUp) {
+	ASSERT_TRUE(drawing->world().removeOpening(door));
+	for (const construction::SegmentId wall : {inCut, straddling, playerOrdered}) {
+		ASSERT_TRUE(drawing->world().removeSegment(wall));
+	}
 	EXPECT_TRUE(world_sim::removalMayBeCancelled(seen.world, drawing->world(), removal));
+	blueprintOf(order).workDone -= 1.0F;
 	blueprintOf(order).teardownBegun = true;
 	EXPECT_FALSE(world_sim::removalMayBeCancelled(seen.world, drawing->world(), removal));
 	EXPECT_EQ(drawing->cancelRemovalForPlayer(removal), ecs::kInvalidEntity);
 	EXPECT_NE(drawing->world().getRemoval(removal), nullptr);
-	EXPECT_TRUE(demolishing(wallEntity(inCut)));
+	EXPECT_TRUE(blueprintOf(order).demolishing);
 
 	EXPECT_EQ(drawing->demolishBuilding(target).cancelledRemovalOrder, order);
 	EXPECT_EQ(drawing->world().getRemoval(removal), nullptr);
@@ -2450,8 +2455,8 @@ TEST_F(DrawingRemovalCancelTest, DemolishBuildingCancelsTheRemovalThenOrdersEver
 	EXPECT_EQ(demolition.walls, 3U);
 	EXPECT_EQ(demolition.openings, 1U);
 	EXPECT_EQ(drawing->world().getRemoval(removal), nullptr);
-	for (const ecs::EntityID entity :
-		 {wallEntity(inCut), wallEntity(straddling), wallEntity(playerOrdered), openingEntity(door), drawing->world().get(target)->entity}) {
+	const ecs::EntityID floor = drawing->world().get(target)->entity;
+	for (const ecs::EntityID entity : {wallEntity(inCut), wallEntity(straddling), wallEntity(playerOrdered), openingEntity(door), floor}) {
 		EXPECT_TRUE(demolishing(entity));
 	}
 }
@@ -2501,8 +2506,31 @@ TEST_F(DrawingRemovalCancelTest, CancelledThenCutAgainThenCancelledAgainKeepsIts
 	EXPECT_TRUE(drops.empty());
 }
 
-// One wall a colonist has started taking down and one untouched: the first keeps its order, he finishes it, and its
-// salvage drops once at the refund share; the second stays built with no order.
+// A colonist starts a wall while the game is paused and the player cancels before time runs: nothing came off it, so
+// it and every other wall stay built with no order, and he lets it go.
+TEST_F(DrawingRemovalCancelTest, AWallStartedWhilePausedStaysWhenTheRemovalIsCancelled) {
+	const float wallWork = blueprintOf(wallEntity(inCut)).workTotal;
+	auto&		actions = teardownBy(wallEntity(inCut));
+	actions.update(0.0F);
+	ASSERT_FALSE(blueprintOf(wallEntity(inCut)).teardownBegun);
+
+	EXPECT_EQ(drawing->cancelRemovalForPlayer(removal), order);
+	for (int tick = 0; tick < 30; ++tick) {
+		actions.update(0.1F);
+	}
+	runConstruction(30);
+	for (const ecs::EntityID entity : {wallEntity(inCut), wallEntity(straddling), openingEntity(door)}) {
+		EXPECT_FALSE(demolishing(entity));
+		EXPECT_FALSE(blueprintOf(entity).teardownBegun);
+		EXPECT_EQ(goalOn(entity), nullptr);
+	}
+	EXPECT_EQ(blueprintOf(wallEntity(inCut)).workDone, wallWork);
+	EXPECT_NE(drawing->world().getSegment(inCut), nullptr);
+	EXPECT_TRUE(drops.empty());
+}
+
+// One wall a colonist has started taking down and one untouched: the begun wall keeps its order and finishes with one
+// drop, and the untouched wall stays with no order.
 TEST_F(DrawingRemovalCancelTest, AWallAlreadyComingDownFinishesAndAnUntouchedOneStays) {
 	const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
 	blueprintOf(wallEntity(inCut)).delivered = {{"Wood", 7}};
@@ -2559,7 +2587,9 @@ TEST_F(DrawingCloseTest, ARemovalCancelsWithNoConstructionCallbacks) {
 	ASSERT_TRUE(drawing->world().setEntity(target, seen.world.createEntity()));
 	seen.world.addComponent<ecs::StructureBlueprint>(
 		drawing->world().get(target)->entity,
-		ecs::StructureBlueprint{.phase = ecs::StructureBlueprint::BuildPhase::Complete, .required = {{"Wood", 40}}, .delivered = {{"Wood", 40}}}
+		ecs::StructureBlueprint{
+			.phase = ecs::StructureBlueprint::BuildPhase::Complete, .required = {{"Wood", 40}}, .delivered = {{"Wood", 40}}
+		}
 	);
 	ASSERT_EQ(drawing->devCommitWalls({{5.0F, 1.0F}, {7.0F, 1.0F}}, "Wood", "Standard", target, true).committed, 1);
 	const construction::SegmentId wall = drawing->world().segments().back().id;

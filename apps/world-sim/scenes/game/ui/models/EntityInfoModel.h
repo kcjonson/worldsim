@@ -29,7 +29,20 @@ namespace world_sim {
 
 /// Cached selection identity for detecting structural vs value-only updates
 struct CachedSelection {
-	enum class Type { None, Colonist, WorldEntity, CraftingStation, Furniture, ResourcePile, GroundThing, WallSegment, Opening, Foundation, FloorRemoval, Room };
+	enum class Type {
+		None,
+		Colonist,
+		WorldEntity,
+		CraftingStation,
+		Furniture,
+		ResourcePile,
+		GroundThing,
+		WallSegment,
+		Opening,
+		Foundation,
+		FloorRemoval,
+		Room
+	};
 
 	Type			  type = Type::None;
 	ecs::EntityID	  colonistId{0};	 // For Colonist selection

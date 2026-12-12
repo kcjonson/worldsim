@@ -145,7 +145,10 @@ namespace ecs {
 
 		if (row.down) {
 			blueprint->workDone -= delta;
-			blueprint->teardownBegun = true;
+			// Begun means work came off: a tick in a paused game starts the action but takes nothing down.
+			if (delta > 0.0F) {
+				blueprint->teardownBegun = true;
+			}
 			if (blueprint->workDone <= 0.0F) {
 				blueprint->workDone = 0.0F;
 				action.state = ActionState::Complete;
