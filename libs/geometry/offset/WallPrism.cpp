@@ -21,6 +21,13 @@ namespace geometry {
 		// millimetre and a half off it.
 		constexpr double kOnLineMm = 2.0;
 
+		// How far along its wall a jamb of a wall cut through may be from the end of its opening's span
+		// (walls-with-height 5.2). The gap is cut at a whole millimetre from the segment's first end by the
+		// offsetter's order, the jamb's corners and the span's end are each rounded to the millimetre, and the
+		// view measures the gap back from the rounded span: about three millimetres at the most. No other edge of
+		// a wall lies across it this near an opening, which sits its margin from the wall's ends.
+		constexpr double kJambOverEndMm = 4.0;
+
 		// Below this the sine between two moved lines' directions counts as parallel.
 		constexpr double kParallelSine = 1.0e-9;
 
@@ -650,14 +657,15 @@ namespace geometry {
 			const Point			to = toPoint(notch.to);
 			const Point			along = unit(minus(to, from));
 			const Point			left{-along.y, along.x};
-			if (along.x == 0.0 && along.y == 0.0) {
+			// An opening with no thickness (a preset the registry does not hold) has no notch.
+			if ((along.x == 0.0 && along.y == 0.0) || notch.openingHalfMm <= 0) {
 				continue;
 			}
 
 			if (notch.through) {
 				// The two edges across the wall at the span's ends: each has both its points over one end.
 				const auto overEnd = [&](const Vec2i64& point, Point end) {
-					return std::abs(dotOf(minus(toPoint(point), end), along)) <= kOnLineMm;
+					return std::abs(dotOf(minus(toPoint(point), end), along)) <= kJambOverEndMm;
 				};
 				std::vector<RegionEdge*> jambs;
 				for (std::vector<RegionEdge>& loop : out.loops) {
@@ -682,27 +690,39 @@ namespace geometry {
 			if (depthMm <= 0) {
 				continue;
 			}
-			// On each face, the one Wall edge of the segment on the face's line that holds the whole span.
+			// On each face, the one Wall edge of the segment that holds the whole span. An edge is on the face when
+			// the span's two ends on the centreline are the wall's half thickness from the edge's own line, on the
+			// face's side: measured there, each end is off by its own rounding and the edge's and by no more, however
+			// long the wall. A line laid through the span itself would turn with the rounding of two points a door's
+			// width apart and leave a long wall's face by millimetres.
 			struct Cut {
 				std::size_t				  loop = 0;
 				std::size_t				  edge = 0;
 				std::array<RegionEdge, 5> pieces;
 			};
 			const auto cutOn = [&](double side) -> std::optional<Cut> {
-				const Point	  onFace = plus(from, left, side * static_cast<double>(notch.wallHalfMm));
-				const Vec2i64 faceFrom = rounded(onFace);
-				const Vec2i64 faceTo = rounded(plus(onFace, along, 1000.0));
 				for (std::size_t loop = 0; loop < out.loops.size(); ++loop) {
 					for (std::size_t edgeIndex = 0; edgeIndex < out.loops[loop].size(); ++edgeIndex) {
 						const RegionEdge& edge = out.loops[loop][edgeIndex];
-						if (edge.kind != RegionEdgeKind::Wall || edge.index != notch.segment ||
-							distanceFromLine(faceFrom, faceTo, edge.from) > kOnLineMm || distanceFromLine(faceFrom, faceTo, edge.to) > kOnLineMm) {
+						if (edge.kind != RegionEdgeKind::Wall || edge.index != notch.segment) {
 							continue;
 						}
 						const Point	 start = toPoint(edge.from);
 						const Point	 run = minus(toPoint(edge.to), start);
 						const double lengthSquared = dotOf(run, run);
 						if (lengthSquared <= 0.0) {
+							continue;
+						}
+						const double length = std::sqrt(lengthSquared);
+						// The distance is the whole one to the line, not its part across the wall: the wall's end is
+						// square to the face and far from both points, and only a line along the wall passes both at
+						// the half thickness on one side.
+						const auto wallHalf = static_cast<double>(notch.wallHalfMm);
+						const auto passesAtTheFace = [&](Point centre) {
+							const Point toward = minus(plus(start, run, dotOf(minus(centre, start), run) / lengthSquared), centre);
+							return dotOf(toward, left) * side > 0.0 && std::abs(std::sqrt(dotOf(toward, toward)) - wallHalf) <= kOnLineMm;
+						};
+						if (!passesAtTheFace(from) || !passesAtTheFace(to)) {
 							continue;
 						}
 						double first = dotOf(minus(from, start), run) / lengthSquared;
@@ -715,9 +735,11 @@ namespace geometry {
 						if (first <= 0.0 || second >= 1.0 || spanFrom == edge.from || spanTo == edge.to || spanFrom == spanTo) {
 							continue;
 						}
-						// Inward is toward the centreline: against the side the face is on.
-						const Vec2i64 innerFrom = rounded(plus(toPoint(spanFrom), left, -side * static_cast<double>(depthMm)));
-						const Vec2i64 innerTo = rounded(plus(toPoint(spanTo), left, -side * static_cast<double>(depthMm)));
+						// Inward is toward the centreline, square to the edge's own line.
+						const Point	  acrossEdge{-run.y / length, run.x / length};
+						const double  inward = dotOf(acrossEdge, left) * side > 0.0 ? -1.0 : 1.0;
+						const Vec2i64 innerFrom = rounded(plus(toPoint(spanFrom), acrossEdge, inward * static_cast<double>(depthMm)));
+						const Vec2i64 innerTo = rounded(plus(toPoint(spanTo), acrossEdge, inward * static_cast<double>(depthMm)));
 						Cut			  cut{.loop = loop, .edge = edgeIndex, .pieces = {}};
 						cut.pieces[0] = {.from = edge.from, .to = spanFrom, .index = edge.index};
 						cut.pieces[1] = {.from = spanFrom, .to = innerFrom, .index = edge.index, .kind = RegionEdgeKind::Jamb, .notch = notchIndex};
@@ -740,17 +762,15 @@ namespace geometry {
 				std::swap(cuts[0], cuts[1]);
 			}
 			std::vector<std::vector<RegionEdge>> notched = out.loops;
-			bool								 simple = true;
 			for (const Cut& cut : cuts) {
 				std::vector<RegionEdge>& loop = notched[cut.loop];
 				loop[cut.edge] = cut.pieces[0];
 				loop.insert(loop.begin() + static_cast<std::ptrdiff_t>(cut.edge) + 1, cut.pieces.begin() + 1, cut.pieces.end());
 			}
-			for (std::size_t cut = 0; cut < cuts.size() && simple; ++cut) {
-				if (cut == 0 || cuts[cut].loop != cuts[0].loop) {
-					simple = isSimple(loopPoints(notched[cuts[cut].loop])).pass;
-				}
-			}
+			// Each loop a cut went into is checked once: the two faces of a wall in the open are one loop.
+			const bool bothInOneLoop = cuts[0].loop == cuts[1].loop;
+			const bool simple = isSimple(loopPoints(notched[cuts[0].loop])).pass &&
+								(bothInOneLoop || isSimple(loopPoints(notched[cuts[1].loop])).pass);
 			if (simple) {
 				out.loops = std::move(notched);
 				out.placed[notchIndex] = 1;

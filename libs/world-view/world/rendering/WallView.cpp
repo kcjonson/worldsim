@@ -219,8 +219,8 @@ namespace worldview {
 			std::vector<End> ends;
 
 			[[nodiscard]] std::vector<std::size_t> meetingAt(Vec2i64 point) const {
-				const auto before = [](const End& end, Vec2i64 at) {
-					return end.point.x != at.x ? end.point.x < at.x : end.point.y < at.y;
+				const auto before = [](const End& end, Vec2i64 other) {
+					return end.point.x != other.x ? end.point.x < other.x : end.point.y < other.y;
 				};
 				std::vector<std::size_t> segments;
 				for (auto end = std::lower_bound(ends.begin(), ends.end(), point, before); end != ends.end() && end->point == point;
@@ -444,13 +444,13 @@ namespace worldview {
 					}
 					pieces.push_back({.member = member, .from = from, .to = to});
 				};
-				double at = first;
+				double reached = first;
 				for (const Break& opening : breaks) {
-					piece(at, opening.from);
-					if (opening.to > std::max(at, opening.from)) {
+					piece(reached, opening.from);
+					if (opening.to > std::max(reached, opening.from)) {
 						cedar::TessellatedMesh mesh;
 						assets::appendFeatheredLine(
-							pointOn(member, std::max(at, opening.from)),
+							pointOn(member, std::max(reached, opening.from)),
 							pointOn(member, opening.to),
 							opening.color,
 							width,
@@ -459,9 +459,9 @@ namespace worldview {
 						);
 						out.append(mesh, opening.color);
 					}
-					at = std::max(at, opening.to);
+					reached = std::max(reached, opening.to);
 				}
-				piece(at, last);
+				piece(reached, last);
 			}
 
 			// The piece mitred to `piece` at its first end or its last, and which of that piece's ends it is.
@@ -584,9 +584,11 @@ namespace worldview {
 				plan.from = sillMm / heightMm;
 				plan.to = headMm / heightMm;
 				plan.form = NotchForm::Flush;
-				// Decided on whole millimetres against the pixel key, as the other least sizes are.
+				// An opening with no thickness (a preset the registry does not hold) has no notch at any level. The
+				// depth is decided on whole millimetres against the pixel key, as the other least sizes are.
 				const std::int64_t depthMm = notch.wallHalfMm - notch.openingHalfMm;
-				if (depthMm <= 0 || static_cast<double>(depthMm) * density < static_cast<double>(build.config.walls.notchMinimumPixels) * 1000.0) {
+				if (notch.openingHalfMm <= 0 || depthMm <= 0 ||
+					static_cast<double>(depthMm) * density < static_cast<double>(build.config.walls.notchMinimumPixels) * 1000.0) {
 					continue;
 				}
 				// The inset its wall's two faces are drawn with: a cap as narrow as the opening has no notch to step into.
@@ -705,6 +707,11 @@ namespace worldview {
 				geometry::NotchedOutline notched = geometry::notchOutline(outlines.regions[region], cuts);
 				// The cap is whole over a notch that stops under a head (section 5.5).
 				std::vector<geometry::OutlineNotch> capCuts;
+				// A notch the outline could not hold draws flat. The plans are this drawer's own copy, and changing
+				// one here reaches everything that reads it: a notch is on one segment, a segment stands in one
+				// region, and only that region's drawer draws the notch. The gaps the outlines were cut with came
+				// from the plans before any drawer ran, so a wall cut through keeps its gap whatever its notch's
+				// form becomes here.
 				for (std::size_t cut = 0; cut < cuts.size(); ++cut) {
 					if (notched.placed[cut] == 0) {
 						plans[cutNotches[cut]].form = NotchForm::Flush;
@@ -801,9 +808,6 @@ namespace worldview {
 						const glm::dvec2				   run = toDouble(notch.to) - centre;
 						const glm::dvec2				   left = glm::dvec2{-run.y, run.x} / glm::length(run);
 						const auto						   acrossOf = [&](Vec2i64 point) { return glm::dot(toDouble(point) - centre, left); };
-						const auto						   onAFace = [&](Vec2i64 point) {
-							  return std::abs(std::abs(acrossOf(point)) - static_cast<double>(notch.wallHalfMm)) <= kOnFaceMm;
-						};
 						const auto sideAt = [&](Vec2i64 point) -> NotchSide& {
 							const bool onLeft = acrossOf(point) > 0.0;
 							NotchSide& side = found[{loop[edge].notch, onLeft}];
@@ -821,8 +825,10 @@ namespace worldview {
 							leaf = {std::llround(back.x), std::llround(back.y)};
 							leafCap = {std::llround(top.x), std::llround(top.y)};
 						};
-						const bool leaves = onAFace(loop[edge].from);
-						const bool returns = onAFace(loop[edge].to);
+						// A jamb's end is on a face where the edge beside it there is the wall's and not the leaf's: read
+						// from the outline's order, which no rounding moves.
+						const bool leaves = loop[(edge + loop.size() - 1) % loop.size()].kind != geometry::RegionEdgeKind::Leaf;
+						const bool returns = loop[(edge + 1) % loop.size()].kind != geometry::RegionEdgeKind::Leaf;
 						if (leaves) {
 							NotchSide& side = sideAt(loop[edge].from);
 							side.from = loop[edge].from;
@@ -999,13 +1005,14 @@ namespace worldview {
 			/// The faces of its wall that an opening with no cut notch lies on, those that show.
 			[[nodiscard]] std::vector<FaceUnder> facesUnder(const construction::WallNotchSpec& notch) const {
 				std::vector<FaceUnder> under;
-				const glm::dvec2	   run = toDouble(notch.to) - toDouble(notch.from);
+				const glm::dvec2	   spanFrom = toDouble(notch.from);
+				const glm::dvec2	   spanTo = toDouble(notch.to);
+				const glm::dvec2	   run = spanTo - spanFrom;
 				const glm::dvec2	   left = glm::dvec2{-run.y, run.x} / glm::length(run);
+				const auto			   wallHalf = static_cast<double>(notch.wallHalfMm);
 				for (const double sign : {1.0, -1.0}) {
 					FaceUnder face;
 					face.outward = left * sign;
-					face.from = toDouble(notch.from) + face.outward * static_cast<double>(notch.wallHalfMm);
-					face.to = toDouble(notch.to) + face.outward * static_cast<double>(notch.wallHalfMm);
 					bool found = false;
 					for (std::size_t loopIndex = 0; loopIndex < loops.size() && !found; ++loopIndex) {
 						for (std::size_t edge = 0; edge < loops[loopIndex].size() && !found; ++edge) {
@@ -1019,11 +1026,23 @@ namespace worldview {
 							if (length <= 0.0) {
 								continue;
 							}
-							const auto on = [&](glm::dvec2 point) {
-								const double along = glm::dot(point - start, reach) / length;
-								return std::abs(crossOf(reach, point - start)) / length <= kOnFaceMm && along >= -kOnFaceMm && along <= length + kOnFaceMm;
+							// The span's end on the edge's own line, where the edge is this face: its line passes the
+							// centreline point at the wall's half thickness on this side, within the edge's length.
+							// Measured as the notch's own search measures it (geometry::notchOutline): the whole
+							// distance to the edge's line, so a long wall's face is found as a short one's is and the
+							// wall's end, square to the face, never is.
+							const auto footOnTheFace = [&](glm::dvec2 centre) -> std::optional<glm::dvec2> {
+								const double	 along = glm::dot(centre - start, reach) / length;
+								const glm::dvec2 foot = start + reach * (along / length);
+								const bool		 onThisFace =
+									  glm::dot(foot - centre, face.outward) > 0.0 && std::abs(glm::length(foot - centre) - wallHalf) <= kOnFaceMm;
+								return onThisFace && along >= -kOnFaceMm && along <= length + kOnFaceMm ? std::optional<glm::dvec2>(foot) : std::nullopt;
 							};
-							if (on(face.from) && on(face.to) && glm::dot(outwardNormal(candidate.from, candidate.to), face.outward) > 0.0) {
+							const std::optional<glm::dvec2> footFrom = footOnTheFace(spanFrom);
+							const std::optional<glm::dvec2> footTo = footOnTheFace(spanTo);
+							if (footFrom.has_value() && footTo.has_value() && glm::dot(outwardNormal(candidate.from, candidate.to), face.outward) > 0.0) {
+								face.from = *footFrom;
+								face.to = *footTo;
 								face.insetMm = static_cast<double>(insetsMm[loopIndex][edge]);
 								face.southMm = static_cast<double>(std::max(candidate.from.y, candidate.to.y));
 								found = true;

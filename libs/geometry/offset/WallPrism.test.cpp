@@ -10,7 +10,9 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <iostream>
 #include <numbers>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -930,6 +932,165 @@ TEST(WallNotch, OpeningWiderThanTheCapCutsIt) {
 				EXPECT_TRUE(back.x <= 1471.0 || back.x >= 2429.0) << degrees;
 			}
 		}
+	}
+}
+
+TEST(WallNotch, OpeningWithNoThicknessIsNotNotched) {
+	// An opening whose thickness preset the registry does not hold has a half thickness of 0: nothing is cut.
+	const std::vector<WallSegment> segments{{{0, 0}, {4000, 0}, kStandardHalf}};
+	for (const bool through : {false, true}) {
+		const NotchedPrism notched = notchedPrismOf(segments, {{.segment = 0, .fromMm = 1500, .toMm = 2400, .openingHalfMm = 0, .through = through}});
+		EXPECT_EQ(notched.placed, (std::vector<std::uint8_t>{0})) << through;
+		EXPECT_TRUE(notchEdges(notched.prism, RegionEdgeKind::Jamb, 0).empty()) << through;
+		EXPECT_TRUE(notchEdges(notched.prism, RegionEdgeKind::Leaf, 0).empty()) << through;
+	}
+}
+
+TEST(WallNotch, TwoWithNoWallBetweenThemKeepTheFirst) {
+	// The validator keeps a margin of wall between two openings. Without one, the second finds no edge of the face
+	// that holds its whole span past the first's jamb, so it is not placed and its view draws it flat.
+	const std::vector<WallSegment> segments{{{0, 0}, {4000, 0}, kStandardHalf}};
+	const NotchedPrism			   notched = notchedPrismOf(
+		segments, {{.segment = 0, .fromMm = 1000, .toMm = 1900, .openingHalfMm = 40}, {.segment = 0, .fromMm = 1900, .toMm = 2800, .openingHalfMm = 40}}
+	);
+	EXPECT_EQ(notched.placed, (std::vector<std::uint8_t>{1, 0}));
+	expectSoundPrism(notched.prism, "two openings with no wall between them");
+	EXPECT_EQ(notchEdges(notched.prism, RegionEdgeKind::Jamb, 0).size(), 4U);
+	EXPECT_TRUE(notchEdges(notched.prism, RegionEdgeKind::Jamb, 1).empty());
+}
+
+TEST(WallNotch, AnyAngleLengthAndPlaceOnThePlanet) {
+	// Every wall a player can draw takes its openings' notches: the face is found from each edge's own line, so
+	// nothing grows with the wall's length or its distance from the world's origin (section 5.2). Openings are placed
+	// as the sim places them: whole millimetres along the wall, the validator's margin from its ends.
+	constexpr std::int64_t kMarginMm = 300;
+	constexpr std::int64_t kDoorMm = 900;
+	constexpr std::int64_t kWindowMm = 600;
+	// A notch's points are each rounded to the millimetre from a span that is itself rounded, and a wall cut through
+	// is cut at whole millimetres from its smaller end.
+	constexpr double kPlacedWithinMm = 4.0;
+	std::vector<double> angles{0.0,	  0.5,	 1.0,	7.0,   15.0,  22.62, 29.9,	37.0,  45.0,  60.0,	 73.3,	89.5, 90.0,
+							   90.5,  123.4, 135.0, 179.5, 180.0, 211.7, 225.0, 269.5, 270.0, 301.3, 315.0, 359.5};
+	std::mt19937		engine(20261212U);
+	for (int extra = 0; extra < 15; ++extra) {
+		angles.push_back(static_cast<double>(engine() % 360000U) / 1000.0);
+	}
+	const std::array<double, 13>	   lengthsMeters{1.0, 1.25, 1.6, 2.0, 3.3, 4.0, 8.0, 12.0, 20.0, 30.0, 57.3, 100.0, 200.0};
+	const std::array<Vec2i64, 3>	   origins{Vec2i64{0, 0}, Vec2i64{4'000'000, -1'333'333}, Vec2i64{1'000'000'000, 700'000'000}};
+	const std::array<std::int64_t, 3> wallHalves{kLightHalf, kStandardHalf, kHeavyHalf};
+	const std::array<std::int64_t, 3> openingHalves{25, 40, 60};
+
+	std::size_t				 walls = 0;
+	std::size_t				 openings = 0;
+	std::size_t				 failed = 0;
+	std::vector<std::string> firstFailures;
+	for (const double degrees : angles) {
+		const double radians = degrees * std::numbers::pi / 180.0;
+		for (const double lengthMeters : lengthsMeters) {
+			for (const Vec2i64& origin : origins) {
+				const Vec2i64 end{
+					origin.x + std::llround(lengthMeters * 1000.0 * std::cos(radians)), origin.y + std::llround(lengthMeters * 1000.0 * std::sin(radians))
+				};
+				const double lengthMm = std::hypot(static_cast<double>(end.x - origin.x), static_cast<double>(end.y - origin.y));
+				// A door by the first end, a window by the last, a door in the middle, and the first two together.
+				const std::int64_t					   middle = std::llround(lengthMm * 0.5);
+				const std::int64_t					   last = std::llround(lengthMm) - kMarginMm;
+				const std::array<std::int64_t, 2>	   doorByTheStart{kMarginMm, kMarginMm + kDoorMm};
+				const std::array<std::int64_t, 2>	   windowByTheEnd{last - kWindowMm, last};
+				const std::array<std::int64_t, 2>	   doorInTheMiddle{middle - kDoorMm / 2, middle + kDoorMm / 2};
+				std::vector<std::vector<std::array<std::int64_t, 2>>> layouts;
+				if (lengthMm >= static_cast<double>(kDoorMm + 2 * kMarginMm)) {
+					layouts.push_back({doorByTheStart});
+					layouts.push_back({doorInTheMiddle});
+				}
+				if (lengthMm >= static_cast<double>(kWindowMm + 2 * kMarginMm)) {
+					layouts.push_back({windowByTheEnd});
+				}
+				if (lengthMm >= static_cast<double>(kDoorMm + kWindowMm + 3 * kMarginMm)) {
+					layouts.push_back({doorByTheStart, windowByTheEnd});
+				}
+				for (const std::int64_t wallHalf : wallHalves) {
+					const std::vector<WallSegment> segments{{origin, end, wallHalf}};
+					const std::int64_t			   capHalf = wallHalf - tapersOf(segments).front();
+					for (const std::int64_t openingHalf : openingHalves) {
+						const bool through = openingHalf >= capHalf;
+						for (const std::vector<std::array<std::int64_t, 2>>& layout : layouts) {
+							std::vector<TestOpening> placedOpenings;
+							for (const std::array<std::int64_t, 2>& span : layout) {
+								placedOpenings.push_back(
+									{.segment = 0, .fromMm = span[0], .toMm = span[1], .openingHalfMm = openingHalf, .through = through}
+								);
+							}
+							const NotchedPrism notched = notchedPrismOf(segments, placedOpenings);
+							++walls;
+							bool sound = notched.prism.inset.simple && !notched.prism.inset.cap.empty();
+							for (const std::vector<RegionEdge>& loop : notched.prism.loops) {
+								sound = sound && isSimple(loopPoints(loop)).pass;
+							}
+							for (const Ring& cap : notched.prism.inset.cap) {
+								sound = sound && isSimple(cap).pass;
+							}
+							for (std::size_t opening = 0; opening < placedOpenings.size(); ++opening) {
+								++openings;
+								// Each notch is where its opening is: a leaf edge on each side of the centreline at the
+								// opening's half thickness over the clear width, and every jamb at an end of that width.
+								const std::vector<RegionEdge> jambs = notchEdges(notched.prism, RegionEdgeKind::Jamb, opening);
+								const std::vector<RegionEdge> leaves = notchEdges(notched.prism, RegionEdgeKind::Leaf, opening);
+								const auto					  fromMm = static_cast<double>(placedOpenings[opening].fromMm);
+								const auto					  toMm = static_cast<double>(placedOpenings[opening].toMm);
+								const auto					  alongOf = [&](const Vec2i64& point) {
+									   return (static_cast<double>(point.x - origin.x) * static_cast<double>(end.x - origin.x) +
+											   static_cast<double>(point.y - origin.y) * static_cast<double>(end.y - origin.y)) /
+											  lengthMm;
+								};
+								const auto acrossOf = [&](const Vec2i64& point) {
+									return (static_cast<double>(end.x - origin.x) * static_cast<double>(point.y - origin.y) -
+											static_cast<double>(end.y - origin.y) * static_cast<double>(point.x - origin.x)) /
+										   lengthMm;
+								};
+								const auto atAnEnd = [&](const Vec2i64& point) {
+									return std::min(std::abs(alongOf(point) - fromMm), std::abs(alongOf(point) - toMm)) <= kPlacedWithinMm;
+								};
+								bool   inPlace = true;
+								double leafSides = 0.0;
+								for (const RegionEdge& leaf : leaves) {
+									inPlace = inPlace && atAnEnd(leaf.from) && atAnEnd(leaf.to) &&
+											  std::abs(std::abs(alongOf(leaf.to) - alongOf(leaf.from)) - (toMm - fromMm)) <= kPlacedWithinMm &&
+											  std::abs(std::abs(acrossOf(leaf.from)) - static_cast<double>(openingHalf)) <= kPlacedWithinMm &&
+											  std::abs(acrossOf(leaf.to) - acrossOf(leaf.from)) <= kPlacedWithinMm;
+									leafSides += acrossOf(leaf.from) > 0.0 ? 1.0 : -1.0;
+								}
+								for (const RegionEdge& jamb : jambs) {
+									inPlace = inPlace && atAnEnd(jamb.from) && atAnEnd(jamb.to) &&
+											  std::abs(alongOf(jamb.to) - alongOf(jamb.from)) <= kPlacedWithinMm &&
+											  std::abs(acrossOf(jamb.from)) <= static_cast<double>(wallHalf) + kPlacedWithinMm &&
+											  std::abs(acrossOf(jamb.to)) <= static_cast<double>(wallHalf) + kPlacedWithinMm;
+								}
+								const bool held = sound && inPlace && leafSides == 0.0 && notched.placed.size() == placedOpenings.size() &&
+												  notched.placed[opening] == 1 && jambs.size() == (through ? 2U : 4U) &&
+												  leaves.size() == (through ? 0U : 2U);
+								if (!held) {
+									++failed;
+									if (firstFailures.size() < 8) {
+										firstFailures.push_back(
+											std::to_string(degrees) + " degrees, " + std::to_string(lengthMeters) + " m, origin " + std::to_string(origin.x) +
+											", wall half " + std::to_string(wallHalf) + ", opening half " + std::to_string(openingHalf) + ", opening " +
+											std::to_string(opening) + " of " + std::to_string(placedOpenings.size())
+										);
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	std::cout << "[  SWEEP   ] " << openings << " openings on " << walls << " walls, " << failed << " not held\n";
+	EXPECT_GT(openings, 50000U);
+	EXPECT_EQ(failed, 0U);
+	for (const std::string& failure : firstFailures) {
+		ADD_FAILURE() << failure;
 	}
 }
 

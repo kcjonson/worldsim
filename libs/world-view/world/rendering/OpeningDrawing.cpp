@@ -51,8 +51,8 @@ namespace worldview {
 			assets::appendFeatheredLine(start, end, color, widthMeters, 1.0F / pixelsPerMeter, mesh);
 		}
 
-		// One opening drawing over a parallelogram: u runs along the wall from `corner`, v across the wall (the plan
-		// drawing) or up its face (the elevation), both 0 to 1.
+		// One opening drawing over a parallelogram, each point of it a fraction along the wall from `corner` and a
+		// fraction across the wall (the plan drawing) or up its face (the elevation), both 0 to 1.
 		struct Layout {
 			/// The parallelogram's four corners in order round it, the first the frame's corner.
 			std::array<cedar::Vec2, 4> whole{};
@@ -76,8 +76,8 @@ namespace worldview {
 		if (args.footprint.size() != 4 || !(args.pixelsPerMeter > 0.0F)) {
 			return;
 		}
-		// u runs along the wall (the footprint's longer side), so every part is laid out the same whichever way the
-		// wall runs.
+		// Along the wall is the footprint's longer side, so every part is laid out the same whichever way the wall
+		// runs.
 		const cedar::Vec2 corner = args.footprint[0];
 		const cedar::Vec2 firstSide = args.footprint[1] - corner;
 		const cedar::Vec2 lastSide = args.footprint[3] - corner;
@@ -122,8 +122,8 @@ namespace worldview {
 			const cedar::Vec2		along = layout.along;
 			const cedar::Vec2		across = layout.across;
 			const cedar::Color		frameColor = darken(look.color, layout.tone);
-			const auto				point = [&](float u, float v) -> cedar::Vec2 {
-				 return corner + along * u + across * v;
+			const auto				point = [&](float alongFraction, float acrossFraction) -> cedar::Vec2 {
+				 return corner + along * alongFraction + across * acrossFraction;
 			};
 
 			const std::array<cedar::Vec2, 4>& whole = layout.whole;
@@ -166,8 +166,10 @@ namespace worldview {
 				const int	mullions = std::max(1, static_cast<int>(widthMeters / style.mullionSpacingMeters + 0.5F));
 				const cedar::Color mullionColor = withAlpha(frameColor, style.mullionAlpha * look.alpha);
 				for (int mullion = 1; mullion <= mullions; ++mullion) {
-					const float u = jamb + (1.0F - 2.0F * jamb) * static_cast<float>(mullion) / static_cast<float>(mullions + 1);
-					appendLine(point(u, glassInset), point(u, 1.0F - glassInset), detailLineWidthMeters, pixelsPerMeter, mullionColor, mesh);
+					const float alongFraction = jamb + (1.0F - 2.0F * jamb) * static_cast<float>(mullion) / static_cast<float>(mullions + 1);
+					appendLine(
+						point(alongFraction, glassInset), point(alongFraction, 1.0F - glassInset), detailLineWidthMeters, pixelsPerMeter, mullionColor, mesh
+					);
 				}
 				return;
 			}
