@@ -612,23 +612,31 @@ namespace worldview {
 			cedar::Color			   color;
 			/// Drawn over the rings: an opening's elevation (section 7.4).
 			cedar::TessellatedMesh overlay;
-			/// Whether it ramps out over the faces it shares an edge with (section 7.9); a notch's own pieces do not.
-			bool ramps = true;
 		};
 
-		/// One face of a wall where an opening's notch is cut into it: the clear width's two ends on the face's line
-		/// in the outline's walking order, and what leans how far there.
+		/// One face of a wall where an opening's notch is cut into it, as the outline and its prism hold it, so what is
+		/// drawn in the notch meets the wall's own faces point for point.
 		struct NotchSide {
 			std::size_t notch = 0; ///< index into the shape's notches
-			glm::dvec2	from{0.0};
-			glm::dvec2	to{0.0};
-			glm::dvec2	inward{0.0}; ///< unit, from the face toward the wall's centreline
-			double		depthMm = 0.0;
-			double		wallInsetMm = 0.0;
-			double		jambInsetFromMm = 0.0;
-			double		jambInsetToMm = 0.0;
-			bool		hasFrom = false;
-			bool		hasTo = false;
+			/// The clear width's two ends on the face's line, in the outline's walking order, and the cap's points
+			/// over them: the wall's face leans from each end to its cap point.
+			Vec2i64 from;
+			Vec2i64 to;
+			Vec2i64 capFrom;
+			Vec2i64 capTo;
+			/// The leaf's or glass's two ends at the notch's back, and where the back ends at the cap's height, past
+			/// the clear width under the leaning jambs.
+			Vec2i64	   leafFrom;
+			Vec2i64	   leafTo;
+			Vec2i64	   leafCapFrom;
+			Vec2i64	   leafCapTo;
+			glm::dvec2 inward{0.0}; ///< unit, from the face toward the wall's centreline
+			double	   depthMm = 0.0;
+			double	   wallInsetMm = 0.0;
+			double	   jambInsetFromMm = 0.0;
+			double	   jambInsetToMm = 0.0;
+			bool	   hasFrom = false;
+			bool	   hasTo = false;
 		};
 
 		/// One built region's standing walls drawn: faces, cap, highlight, openings, top stroke, silhouette (section 7.1).
@@ -776,12 +784,14 @@ namespace worldview {
 			}
 
 			/// Each cut notch's two faces, read from the jambs the outline holds: a jamb leaves a face's line at the
-			/// clear width's first end on that face and comes back to it at the last.
+			/// clear width's first end on that face and comes back to it at the last. A jamb of a wall cut through
+			/// runs from one face to the other and is an end of both.
 			void collectNotchSides() {
 				const construction::WallGraphShape& shape = build.shape;
 				std::map<std::pair<std::size_t, bool>, NotchSide> found;
 				for (std::size_t loopIndex = 0; loopIndex < loops.size(); ++loopIndex) {
 					const std::vector<geometry::RegionEdge>& loop = loops[loopIndex];
+					const geometry::InsetLoop&				 capOf = prism.loops[loopIndex];
 					for (std::size_t edge = 0; edge < loop.size(); ++edge) {
 						if (loop[edge].kind != geometry::RegionEdgeKind::Jamb) {
 							continue;
@@ -790,27 +800,55 @@ namespace worldview {
 						const glm::dvec2				   centre = toDouble(notch.from);
 						const glm::dvec2				   run = toDouble(notch.to) - centre;
 						const glm::dvec2				   left = glm::dvec2{-run.y, run.x} / glm::length(run);
-						const auto						   sideAt = [&](Vec2i64 point) -> NotchSide* {
-							  const double across = glm::dot(toDouble(point) - centre, left);
-							  if (std::abs(std::abs(across) - static_cast<double>(notch.wallHalfMm)) > kOnFaceMm) {
-								  return nullptr;
-							  }
-							  NotchSide& side = found[{loop[edge].notch, across > 0.0}];
-							  side.notch = loop[edge].notch;
-							  side.inward = across > 0.0 ? -left : left;
-							  side.depthMm = static_cast<double>(notch.wallHalfMm - notch.openingHalfMm);
-							  return &side;
+						const auto						   acrossOf = [&](Vec2i64 point) { return glm::dot(toDouble(point) - centre, left); };
+						const auto						   onAFace = [&](Vec2i64 point) {
+							  return std::abs(std::abs(acrossOf(point)) - static_cast<double>(notch.wallHalfMm)) <= kOnFaceMm;
 						};
-						if (NotchSide* side = sideAt(loop[edge].from)) {
-							side->from = toDouble(loop[edge].from);
-							side->jambInsetFromMm = static_cast<double>(insetsMm[loopIndex][edge]);
-							side->wallInsetMm = static_cast<double>(insetsMm[loopIndex][(edge + loop.size() - 1) % loop.size()]);
-							side->hasFrom = true;
+						const auto sideAt = [&](Vec2i64 point) -> NotchSide& {
+							const bool onLeft = acrossOf(point) > 0.0;
+							NotchSide& side = found[{loop[edge].notch, onLeft}];
+							side.notch = loop[edge].notch;
+							side.inward = onLeft ? -left : left;
+							side.depthMm = static_cast<double>(notch.wallHalfMm - notch.openingHalfMm);
+							return side;
+						};
+						// Where the leaf meets a jamb that crosses the whole wall: the notch's depth in from the face, and
+						// at the cap's height as far along the wall as the jamb has leant.
+						const auto leafOn = [](const NotchSide& side, Vec2i64 end, Vec2i64 capEnd, Vec2i64& leaf, Vec2i64& leafCap) {
+							const glm::dvec2 back = toDouble(end) + side.inward * side.depthMm;
+							const glm::dvec2 lean = toDouble(capEnd) - toDouble(end);
+							const glm::dvec2 top = back + lean - side.inward * glm::dot(lean, side.inward);
+							leaf = {std::llround(back.x), std::llround(back.y)};
+							leafCap = {std::llround(top.x), std::llround(top.y)};
+						};
+						const bool leaves = onAFace(loop[edge].from);
+						const bool returns = onAFace(loop[edge].to);
+						if (leaves) {
+							NotchSide& side = sideAt(loop[edge].from);
+							side.from = loop[edge].from;
+							side.capFrom = capOf.capFrom[edge];
+							side.jambInsetFromMm = static_cast<double>(insetsMm[loopIndex][edge]);
+							side.wallInsetMm = static_cast<double>(insetsMm[loopIndex][(edge + loop.size() - 1) % loop.size()]);
+							side.hasFrom = true;
+							if (returns) {
+								leafOn(side, side.from, side.capFrom, side.leafFrom, side.leafCapFrom);
+							} else {
+								side.leafFrom = loop[edge].to;
+								side.leafCapFrom = capOf.capTo[edge];
+							}
 						}
-						if (NotchSide* side = sideAt(loop[edge].to)) {
-							side->to = toDouble(loop[edge].to);
-							side->jambInsetToMm = static_cast<double>(insetsMm[loopIndex][edge]);
-							side->hasTo = true;
+						if (returns) {
+							NotchSide& side = sideAt(loop[edge].to);
+							side.to = loop[edge].to;
+							side.capTo = capOf.capTo[edge];
+							side.jambInsetToMm = static_cast<double>(insetsMm[loopIndex][edge]);
+							side.hasTo = true;
+							if (leaves) {
+								leafOn(side, side.to, side.capTo, side.leafTo, side.leafCapTo);
+							} else {
+								side.leafTo = loop[edge].from;
+								side.leafCapTo = capOf.capFrom[edge];
+							}
 						}
 					}
 				}
@@ -839,55 +877,52 @@ namespace worldview {
 				};
 			}
 
+			/// A point of a notch at a height: on the line from its place on the ground to its place at the cap.
+			[[nodiscard]] static geometry::RaisedPoint notchPoint(Vec2i64 base, Vec2i64 cap, double raise) {
+				const glm::dvec2 point = toDouble(base) + (toDouble(cap) - toDouble(base)) * raise;
+				return {.point = {std::llround(point.x), std::llround(point.y)}, .raise = raise};
+			}
+
 			/// Sections 5.4 and 5.5: what stands in each cut notch between its sill and its head. The leaf or glass at
 			/// its back with its elevation, the wall's top under a sill, a jamb at each end, and the wall's own face
 			/// under the sill and over the head.
 			void appendNotchFaces(std::vector<FaceDraw>& faces) {
+				const std::size_t wallFaces = faces.size();
 				for (const NotchSide& side : sides) {
-					const NotchPlan&	   plan = plans[side.notch];
+					const NotchPlan&   plan = plans[side.notch];
 					const cedar::Color wallColor = build.segmentColors[plan.segment];
-					const glm::dvec2	   along = glm::normalize(side.to - side.from);
-					const glm::dvec2	   outward = -side.inward;
-					// A point of the notch at a height: its place on the ground moved by what leans there.
-					const auto at = [](glm::dvec2 base, glm::dvec2 lean, double raise) {
-						const glm::dvec2 point = base + lean * raise;
-						return geometry::RaisedPoint{.point = {std::llround(point.x), std::llround(point.y)}, .raise = raise};
-					};
-					const auto push = [&](std::vector<geometry::RaisedPoint> ring, cedar::Color color) -> FaceDraw& {
+					const glm::dvec2   along = glm::normalize(toDouble(side.to) - toDouble(side.from));
+					const glm::dvec2   outward = -side.inward;
+					const double	   low = plan.from;
+					const double	   high = plan.to;
+					const auto		   push = [&](std::vector<geometry::RaisedPoint> ring, cedar::Color color) -> FaceDraw& {
 						FaceDraw face;
 						face.southMm = static_cast<double>(std::numeric_limits<std::int64_t>::lowest());
 						for (const geometry::RaisedPoint& point : ring) {
 							face.southMm = std::max(face.southMm, static_cast<double>(point.point.y));
 						}
 						face.color = color;
-						face.ramps = false;
 						face.rings.push_back(std::move(ring));
 						faces.push_back(std::move(face));
 						return faces.back();
 					};
-					// The wall's face leans in by its inset and, at each end of the notch, back with the jamb there; the
-					// leaf stands straight, and the notch's back widens under the leaning jambs.
-					const glm::dvec2 wallLeanFrom = side.inward * side.wallInsetMm - along * side.jambInsetFromMm;
-					const glm::dvec2 wallLeanTo = side.inward * side.wallInsetMm + along * side.jambInsetToMm;
-					const glm::dvec2 leafFrom = side.from + side.inward * side.depthMm;
-					const glm::dvec2 leafTo = side.to + side.inward * side.depthMm;
-					const glm::dvec2 leafLeanFrom = -along * side.jambInsetFromMm;
-					const glm::dvec2 leafLeanTo = along * side.jambInsetToMm;
-					const double	 low = plan.from;
-					const double	 high = plan.to;
+					// The wall's face leans from each end of the clear width to the cap's point over it, in with the
+					// wall's inset and back with the jamb's; the notch's back widens under the leaning jambs.
+					const auto wallFrom = [&](double raise) { return notchPoint(side.from, side.capFrom, raise); };
+					const auto wallTo = [&](double raise) { return notchPoint(side.to, side.capTo, raise); };
+					const auto backFrom = [&](double raise) { return notchPoint(side.leafFrom, side.leafCapFrom, raise); };
+					const auto backTo = [&](double raise) { return notchPoint(side.leafTo, side.leafCapTo, raise); };
 
 					if (faceShows(outward, 0.0)) {
 						const float tone = toneOf(outward);
-						FaceDraw&	leaf = push(
-							  {at(leafFrom, leafLeanFrom, low), at(leafTo, leafLeanTo, low), at(leafTo, leafLeanTo, high), at(leafFrom, leafLeanFrom, high)},
-							  toned(build.openings[side.notch].color, tone)
-						  );
+						FaceDraw&	leaf = push({backFrom(low), backTo(low), backTo(high), backFrom(high)}, toned(build.openings[side.notch].color, tone));
+						// The leaf or glass itself stands straight over the clear width.
 						appendOpeningElevation(
 							{.face =
-								 {onScreen(leafFrom, build.shape.origin, liftMeters * low),
-								  onScreen(leafTo, build.shape.origin, liftMeters * low),
-								  onScreen(leafTo, build.shape.origin, liftMeters * high),
-								  onScreen(leafFrom, build.shape.origin, liftMeters * high)},
+								 {onScreen(toDouble(side.leafFrom), build.shape.origin, liftMeters * low),
+								  onScreen(toDouble(side.leafTo), build.shape.origin, liftMeters * low),
+								  onScreen(toDouble(side.leafTo), build.shape.origin, liftMeters * high),
+								  onScreen(toDouble(side.leafFrom), build.shape.origin, liftMeters * high)},
 							 .look = openingLookOf(side.notch),
 							 .style = build.openingStyle,
 							 .tone = tone,
@@ -896,27 +931,56 @@ namespace worldview {
 						);
 					}
 					if (low > 0.0 && side.depthMm > side.wallInsetMm * low) {
-						push({at(side.from, wallLeanFrom, low), at(side.to, wallLeanTo, low), at(leafTo, leafLeanTo, low), at(leafFrom, leafLeanFrom, low)}, wallColor);
+						push({wallFrom(low), wallTo(low), backTo(low), backFrom(low)}, wallColor);
 					}
 					if (faceShows(along, side.jambInsetFromMm)) {
-						push(
-							{at(side.from, wallLeanFrom, low), at(leafFrom, leafLeanFrom, low), at(leafFrom, leafLeanFrom, high), at(side.from, wallLeanFrom, high)},
-							toned(wallColor, toneOf(along))
-						);
+						push({wallFrom(low), backFrom(low), backFrom(high), wallFrom(high)}, toned(wallColor, toneOf(along)));
 					}
 					if (faceShows(-along, side.jambInsetToMm)) {
-						push(
-							{at(leafTo, leafLeanTo, low), at(side.to, wallLeanTo, low), at(side.to, wallLeanTo, high), at(leafTo, leafLeanTo, high)},
-							toned(wallColor, toneOf(-along))
-						);
+						push({backTo(low), wallTo(low), wallTo(high), backTo(high)}, toned(wallColor, toneOf(-along)));
 					}
 					if (faceShows(outward, side.wallInsetMm)) {
 						const cedar::Color faceColor = toned(wallColor, toneOf(outward));
 						if (low > 0.0) {
-							push({at(side.from, wallLeanFrom, 0.0), at(side.to, wallLeanTo, 0.0), at(side.to, wallLeanTo, low), at(side.from, wallLeanFrom, low)}, faceColor);
+							push({wallFrom(0.0), wallTo(0.0), wallTo(low), wallFrom(low)}, faceColor);
 						}
 						if (high < 1.0) {
-							push({at(side.from, wallLeanFrom, high), at(side.to, wallLeanTo, high), at(side.to, wallLeanTo, 1.0), at(side.from, wallLeanFrom, 1.0)}, faceColor);
+							push({wallFrom(high), wallTo(high), wallTo(1.0), wallFrom(1.0)}, faceColor);
+						}
+					}
+					// The wall's faces either side of the notch take the points a sill or a head puts on the lines they
+					// share with it, so the silhouette's union finds no sliver between them.
+					std::vector<double> between;
+					for (const double raise : {low, high}) {
+						if (raise > 0.0 && raise < 1.0) {
+							between.push_back(raise);
+						}
+					}
+					if (between.empty()) {
+						continue;
+					}
+					for (const auto& [base, cap] : {std::pair{side.from, side.capFrom}, std::pair{side.to, side.capTo}}) {
+						for (std::size_t face = 0; face < wallFaces; ++face) {
+							for (std::vector<geometry::RaisedPoint>& ring : faces[face].rings) {
+								for (std::size_t index = 0; index < ring.size(); ++index) {
+									const geometry::RaisedPoint& first = ring[index];
+									const geometry::RaisedPoint& second = ring[(index + 1) % ring.size()];
+									const bool up = first.point == base && first.raise <= 0.0 && second.point == cap && second.raise >= 1.0;
+									const bool down = first.point == cap && first.raise >= 1.0 && second.point == base && second.raise <= 0.0;
+									if (!up && !down) {
+										continue;
+									}
+									std::vector<geometry::RaisedPoint> added;
+									for (const double raise : between) {
+										added.push_back(notchPoint(base, cap, raise));
+									}
+									if (down) {
+										std::reverse(added.begin(), added.end());
+									}
+									ring.insert(ring.begin() + static_cast<std::ptrdiff_t>(index) + 1, added.begin(), added.end());
+									break;
+								}
+							}
 						}
 					}
 				}
@@ -995,7 +1059,6 @@ namespace worldview {
 					for (const FaceUnder& under : facesUnder(shape.notches[index])) {
 						FaceDraw face;
 						face.southMm = under.southMm;
-						face.ramps = false;
 						appendOpeningElevation(
 							{.face = onFace(under, plan.from, plan.to),
 							 .look = openingLookOf(index),
@@ -1088,9 +1151,6 @@ namespace worldview {
 				};
 				std::map<SeamKey, SeamSide> sides;
 				for (std::size_t face = 0; face < faces.size(); ++face) {
-					if (!faces[face].ramps) {
-						continue;
-					}
 					for (std::size_t ring = 0; ring < faces[face].rings.size(); ++ring) {
 						const std::vector<geometry::RaisedPoint>& points = faces[face].rings[ring];
 						for (std::size_t edge = 0; edge < points.size(); ++edge) {
@@ -1108,9 +1168,6 @@ namespace worldview {
 						visibleFaces.push_back(std::move(ring));
 					}
 					out.append(faces[face].overlay, faces[face].color);
-					if (!faces[face].ramps) {
-						continue;
-					}
 					for (const std::vector<geometry::RaisedPoint>& points : faces[face].rings) {
 						for (std::size_t edge = 0; edge < points.size(); ++edge) {
 							const geometry::RaisedPoint& from = points[edge];
@@ -1384,9 +1441,8 @@ namespace worldview {
 						std::vector<glm::vec2> top;
 						for (const NotchSide& side : sides) {
 							if (side.notch == notchIndex) {
-								const glm::dvec2 along = glm::normalize(side.to - side.from);
-								top.push_back(onScreen(side.from + side.inward * side.depthMm - along * side.jambInsetFromMm, shape.origin, liftMeters));
-								top.push_back(onScreen(side.to + side.inward * side.depthMm + along * side.jambInsetToMm, shape.origin, liftMeters));
+								top.push_back(onScreen(toDouble(side.leafCapFrom), shape.origin, liftMeters));
+								top.push_back(onScreen(toDouble(side.leafCapTo), shape.origin, liftMeters));
 							}
 						}
 						appendFill(std::span<const std::vector<glm::vec2>>(&top, 1), look.color, out);

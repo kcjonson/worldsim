@@ -63,6 +63,9 @@ namespace worldview {
 			float glassInset = 0.0F;
 			/// Every colour is multiplied by it: a face's tone, 1 on a top.
 			float tone = 1.0F;
+			/// The outline lies wholly inside the parallelogram, its outer edge on it, where what is round the
+			/// drawing is not its own: on a face. Centred on the edge otherwise.
+			bool outlineInside = false;
 		};
 
 		void appendParts(const Layout& layout, const OpeningLook& look, const assets::OpeningStyle& style, float pixelsPerMeter, cedar::TessellatedMesh& mesh);
@@ -103,7 +106,7 @@ namespace worldview {
 		// A window's frame is as wide above and below its glass as at its sides.
 		const float frame = std::min(args.style.jambWidth * width / height, kWidestFrame);
 		appendParts(
-			{.whole = args.face, .corner = args.face[0], .along = along, .across = up, .glassInset = frame, .tone = args.tone},
+			{.whole = args.face, .corner = args.face[0], .along = along, .across = up, .glassInset = frame, .tone = args.tone, .outlineInside = true},
 			args.look,
 			args.style,
 			args.pixelsPerMeter,
@@ -127,6 +130,17 @@ namespace worldview {
 			const cedar::Color				  outline = withAlpha(darken(frameColor, style.outlineDarken), style.outlineAlpha * look.alpha);
 			const float							  outlineWidthMeters = look.outlineWidthPixels * metersPerPixel;
 			const float							  detailLineWidthMeters = std::max(1.0F, look.outlineWidthPixels) * metersPerPixel;
+			std::array<cedar::Vec2, 4>			  outlineRing = whole;
+			if (layout.outlineInside) {
+				const float alongInset = std::min(0.5F * outlineWidthMeters / glm::length(along), 0.5F);
+				const float acrossInset = std::min(0.5F * outlineWidthMeters / glm::length(across), 0.5F);
+				outlineRing = {
+					point(alongInset, acrossInset),
+					point(1.0F - alongInset, acrossInset),
+					point(1.0F - alongInset, 1.0F - acrossInset),
+					point(alongInset, 1.0F - acrossInset),
+				};
+			}
 
 			// The leaf or frame is cut hard on the footprint, under the outline's centre: the outline's own ramps are the
 			// edge the eye sees (walls-with-height 7.9). It is appended after every part that ends on the footprint's edge.
@@ -134,7 +148,7 @@ namespace worldview {
 
 			const float jamb = style.jambWidth;
 			if (look.kind == OpeningKind::Window) {
-				assets::appendFeatheredClosedStroke(whole, outline, outlineWidthMeters, metersPerPixel, mesh);
+				assets::appendFeatheredClosedStroke(outlineRing, outline, outlineWidthMeters, metersPerPixel, mesh);
 				const float glassInset = layout.glassInset;
 				const cedar::Color glass = darken(cedar::Color{style.glassColor.r, style.glassColor.g, style.glassColor.b, style.glassColor.a}, layout.tone);
 				// The glass lies inside the frame on every side, so each of its edges is a ramp over the frame, and over the
@@ -165,7 +179,7 @@ namespace worldview {
 			assets::appendFeatheredSideBand(point(0.0F, 0.0F), across, along * jamb, jambColor, metersPerPixel, mesh);
 			assets::appendFeatheredSideBand(point(1.0F, 0.0F), across, along * -jamb, jambColor, metersPerPixel, mesh);
 			appendLine(point(0.5F, 0.0F), point(0.5F, 1.0F), detailLineWidthMeters, pixelsPerMeter, jambColor, mesh);
-			assets::appendFeatheredClosedStroke(whole, outline, outlineWidthMeters, metersPerPixel, mesh);
+			assets::appendFeatheredClosedStroke(outlineRing, outline, outlineWidthMeters, metersPerPixel, mesh);
 		}
 
 	} // namespace

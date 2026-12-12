@@ -867,6 +867,7 @@ namespace {
 	// cap under it is one piece. Where its notch does not draw, the outline of its whole width on the cap; where it
 	// does, the notch's edges, leaning back as the jambs will. At both, the outline of its elevation on the south face.
 	TEST_F(WallViewTest, BlueprintOpeningIsItsOutline) {
+		config.walls.notchMinimumPixels = 2.0F;
 		const SegmentId segment = wall({0, 0}, {4000, 0});
 		ASSERT_NE(world.addOpening(segment, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 		const auto capIsWhole = [&](const worldview::WallView& wallView) {
@@ -934,7 +935,9 @@ namespace {
 			EXPECT_TRUE(world.setOpeningState(opening, FoundationState::Built));
 		};
 
-		// A Regular door in a Standard wall: 0.06 m deep, 1.4 px at 24 px a metre and 2.9 px at 48.
+		// A Regular door in a Standard wall: 0.06 m deep, 1.4 px at 24 px a metre and 2.9 px at 48, either side of a
+		// two pixel threshold.
+		config.walls.notchMinimumPixels = 2.0F;
 		builtOpening("Door", "Regular", "Standard");
 		const worldview::WallView far = view();
 		ASSERT_TRUE(far.error.empty()) << far.error;
