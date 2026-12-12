@@ -191,7 +191,8 @@ namespace world_sim {
 		// most a quarter of the buildings built by default and fewer where a doorstep is blocked. Any cell the ground refuses, a number
 		// with trailing characters, or a base that cannot be completed is a 400 (the last leaves it partly built).
 		DevRefusal devTestBase(const app::DevRequest& cmd);
-		// opening?seg=<id>&t= | pt=x,y&type=&built=: refused unless validateOpening accepts the placement.
+		// opening?seg=<id>&t= | pt=x,y&type=&thickness=&built=: refused unless validateOpening accepts the placement.
+		// thickness is an opening thickness preset, the registry's default when left out.
 		DevRefusal	devOpening(const app::DevRequest& cmd);
 		// craft?recipe=<def>&n=&at=x,y: queues at the nearest installed station the recipe names, blocked or not; none is
 		// a 400.

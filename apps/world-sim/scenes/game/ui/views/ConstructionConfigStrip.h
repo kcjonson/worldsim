@@ -2,8 +2,9 @@
 
 // ConstructionConfigStrip - the strip docked above the GameplayBar while a structure tool is active
 // (building-construction D11), hidden otherwise. For the foundation tools, the tool picker (Rectangle,
-// Freeform); then material cards (click to pick), in wall mode the active material's thickness
-// presets, the tool's readouts, and a validity line in a status color.
+// Freeform); then material cards (click to pick), one row of thickness cards (in wall mode the active
+// material's presets, in door and window mode the openings' own, a preset thicker than the wall under
+// the pointer disabled), the tool's readouts, and a validity line in a status color.
 // Modify shows its Add and Subtract toggle and no material cards (the foundation's material is
 // locked), leads with "Modify foundation (wood)", and reads the area of the outline the commit would
 // leave with its change. 60% of its parent's width and kHeight tall unless its size says otherwise.
@@ -33,8 +34,9 @@ namespace world_sim {
 			UI_COMMON_ARGS
 			std::function<void(assets::FoundationTool)> onFoundationToolSelected; // a tool picker card
 			std::function<void(const std::string&)>		onMaterialSelected;
-			std::function<void(const std::string&)>		onThicknessSelected; // wall mode
-			std::function<void(bool subtract)>			onSubtractToggled;	 // Modify's Add and Subtract toggle
+			std::function<void(const std::string&)>		onThicknessSelected;		// wall mode
+			std::function<void(const std::string&)>		onOpeningThicknessSelected; // door and window mode
+			std::function<void(bool subtract)>			onSubtractToggled;			// Modify's Add and Subtract toggle
 		};
 
 		explicit ConstructionConfigStrip(const Args& args);
@@ -43,6 +45,8 @@ namespace world_sim {
 		void setMaterials(std::vector<std::pair<std::string, float>> materials);
 		// The active material's wall thickness presets.
 		void setThicknessPresets(std::vector<ThicknessPresetInfo> presets);
+		// The door and window thickness presets, thinnest first.
+		void setOpeningThicknesses(std::vector<ThicknessPresetInfo> thicknesses);
 		// The tool's latest status: its readouts, the validity line, the picked cards, and whether the
 		// strip shows at all.
 		void setStatus(const DrawingStatus& status);
@@ -55,13 +59,18 @@ namespace world_sim {
 	  private:
 		void showCards();
 		void showReadouts();
+		// A thickness card was pressed: the wall tool's pick, or the door and window tools'.
+		void pickThickness(const std::string& name);
 
 		std::function<void(assets::FoundationTool)> onFoundationToolSelected;
 		std::function<void(const std::string&)>		onMaterialSelected;
 		std::function<void(const std::string&)>		onThicknessSelected;
+		std::function<void(const std::string&)>		onOpeningThicknessSelected;
 		std::function<void(bool subtract)>			onSubtractToggled;
 		std::vector<std::pair<std::string, float>>	materials;
 		std::vector<ThicknessPresetInfo>			presets;
+		std::vector<ThicknessPresetInfo>			openingThicknesses;
+		bool										pointerOnStrip = false; // as of the last status
 		DrawingStatus								status;
 		sitka::ColorToken								messageColor{};
 		sitka::Ref<sitka::Component>						toolPicker;

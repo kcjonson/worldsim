@@ -224,7 +224,7 @@ TEST(RoomDetection, OpeningOnWallStillEncloses) {
 	buildWall(world, {0, 2000}, {0, 0});
 
 	// A door on a wall does not split its centerline; the loop still encloses.
-	world.addOpening(withDoor, 0.5f, "door", "wood");
+	world.addOpening(withDoor, 0.5f, "door", "wood", "Regular");
 
 	std::vector<RoomFace> rooms = detectRooms(world);
 	ASSERT_EQ(rooms.size(), 1u);

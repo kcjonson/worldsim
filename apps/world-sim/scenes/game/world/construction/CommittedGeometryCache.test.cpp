@@ -122,7 +122,7 @@ namespace {
 		// and goes back to the views once they can draw it.
 		const SegmentId north = wall({0, 0}, {4000, 0}, FoundationState::Built);
 		const SegmentId east = wall({4000, 0}, {4000, 3000}, FoundationState::Built);
-		const construction::OpeningId door = world.addOpening(north, 0.5F, "Door", "Wood");
+		const construction::OpeningId door = world.addOpening(north, 0.5F, "Door", "Wood", "Regular");
 		ASSERT_NE(door, construction::kInvalidOpening);
 		world.setOpeningState(door, FoundationState::Built);
 

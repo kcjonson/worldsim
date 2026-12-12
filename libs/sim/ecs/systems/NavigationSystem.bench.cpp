@@ -481,7 +481,7 @@ namespace {
 				construction.setSegmentState(id, construction::FoundationState::Built);
 			}
 			if (door) {
-				const auto op = construction.addOpening(commit.createdSegments.front(), 0.5F, "Door", "Wood");
+				const auto op = construction.addOpening(commit.createdSegments.front(), 0.5F, "Door", "Wood", "Regular");
 				construction.setOpeningState(op, construction::FoundationState::Built);
 			}
 		}

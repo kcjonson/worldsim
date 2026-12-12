@@ -115,7 +115,7 @@ namespace {
 
 	// Add a BUILT opening at parameter t.
 	OpeningId addBuiltOpening(ConstructionWorld& cw, SegmentId seg, float t, const std::string& type) {
-		OpeningId op = cw.addOpening(seg, t, type, "Wood");
+		OpeningId op = cw.addOpening(seg, t, type, "Wood", "Regular");
 		EXPECT_NE(op, kInvalidOpening);
 		EXPECT_TRUE(cw.setOpeningState(op, FoundationState::Built));
 		return op;

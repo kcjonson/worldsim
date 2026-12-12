@@ -228,6 +228,21 @@ namespace assets {
 		// config name validated by ConfigValidator against the materials map above.
 		pugi::xml_node openingNode = root.child("Opening");
 		if (openingNode) {
+			// Door and window thickness presets, kept in file order. ConfigValidator checks their names,
+			// range, and order, and that defaultThickness names one.
+			openingDefaultThickness = openingNode.attribute("defaultThickness").as_string();
+			for (pugi::xml_node thicknessNode : openingNode.children("Thickness")) {
+				OpeningThickness thickness;
+				thickness.name = thicknessNode.attribute("name").as_string();
+				if (thickness.name.empty()) {
+					LOG_WARNING(Engine, "Opening thickness missing name attribute, skipping");
+					continue;
+				}
+				thickness.thicknessMeters = thicknessNode.child("thicknessMeters").text().as_float(0.0F);
+				thickness.thicknessMm = toMm(thickness.thicknessMeters);
+				openingThicknessList.push_back(std::move(thickness));
+			}
+
 			for (pugi::xml_node typeNode : openingNode.children("Type")) {
 				OpeningTypeDef type;
 				type.name = typeNode.attribute("name").as_string();
@@ -825,6 +840,8 @@ namespace assets {
 	void ConstructionRegistry::clear() {
 		materials.clear();
 		openingTypeList.clear();
+		openingThicknessList.clear();
+		openingDefaultThickness.clear();
 		constraintConfig = ConstraintConfig{};
 		snappingConfig = SnappingConfig{};
 		renderingConfig = RenderingConfig{};
@@ -885,6 +902,23 @@ namespace assets {
 
 	const std::vector<OpeningTypeDef>& ConstructionRegistry::openingTypes() const {
 		return openingTypeList;
+	}
+
+	const std::vector<OpeningThickness>& ConstructionRegistry::openingThicknesses() const {
+		return openingThicknessList;
+	}
+
+	const OpeningThickness* ConstructionRegistry::getOpeningThickness(const std::string& name) const {
+		for (const auto& thickness : openingThicknessList) {
+			if (thickness.name == name) {
+				return &thickness;
+			}
+		}
+		return nullptr;
+	}
+
+	const std::string& ConstructionRegistry::defaultOpeningThickness() const {
+		return openingDefaultThickness;
 	}
 
 	const ConstraintConfig& ConstructionRegistry::constraints() const {

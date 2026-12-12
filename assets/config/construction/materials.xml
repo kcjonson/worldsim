@@ -153,8 +153,19 @@
       widthMeters - clear width of the opening along the wall centerline
       costItems   - fixed material items consumed to build the opening
       workUnits   - fixed work units to build (drives build time), per type
+
+    Thickness presets, shared by doors and windows, thinnest first. A door or window has
+    its own thickness, picked in its tool as a wall's is, and stores the preset's name.
+    It is centred in its wall and never thicker than it: a preset thicker than a wall is
+    refused on that wall. defaultThickness is the tools' and the dev verb's starting
+    preset. One or more presets, names unique and none a wall preset's, each above 0 and
+    at most the thickest wall preset, ascending.
   -->
-  <Opening>
+  <Opening defaultThickness="Regular">
+
+    <Thickness name="Thin"><thicknessMeters>0.05</thicknessMeters></Thickness>
+    <Thickness name="Regular"><thicknessMeters>0.08</thicknessMeters></Thickness>
+    <Thickness name="Thick"><thicknessMeters>0.12</thicknessMeters></Thickness>
 
     <Type name="Door">
       <material>Wood</material>

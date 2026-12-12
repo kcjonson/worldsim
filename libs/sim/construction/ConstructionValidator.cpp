@@ -448,6 +448,10 @@ namespace construction {
 				return "unknown opening type";
 			case ValidationCode::OpeningMaterialInvalid:
 				return "unknown material";
+			case ValidationCode::OpeningThicknessInvalid:
+				return "unknown thickness";
+			case ValidationCode::OpeningThickerThanWall:
+				return "thicker than the wall";
 			case ValidationCode::OpeningParamOutOfRange:
 				return "off the wall";
 			case ValidationCode::OpeningMarginTooSmall:
@@ -1189,11 +1193,14 @@ namespace construction {
 			// The check after the split first: it is the one that usually passes, and the one before does not depend on the span.
 			// An OpeningSegmentInvalid here (the offsetter rejects the trial graph) reads as "in the way" for a door that
 			// is near the contact; a far door never gets this far (the wall would be drawn as bare centerlines either way).
-			const ValidationResult result = after.validateOpening(rehosted->segment, rehosted->t, rehosted->type, rehosted->material, id);
+			const ValidationResult result =
+				after.validateOpening(rehosted->segment, rehosted->t, rehosted->type, rehosted->material, rehosted->thicknessPreset, id);
 			if (withinTolerance(result)) {
 				continue;
 			}
-			if (withinTolerance(before.validateOpening(standing->segment, standing->t, standing->type, standing->material, id))) {
+			if (withinTolerance(before.validateOpening(
+					standing->segment, standing->t, standing->type, standing->material, standing->thicknessPreset, id
+				))) {
 				return {ValidationCode::WallEndsOnOpening, 0, 0, result.measuredValue};
 			}
 			// Already wrong where it stands, so not this wall's doing; but the new junction must not take any more of
@@ -1238,7 +1245,12 @@ namespace construction {
 
 	ValidationResult
 	ConstructionValidator::validateOpening(
-		SegmentId segment, float t, const std::string& type, const std::string& material, OpeningId ignore
+		SegmentId		   segment,
+		float			   t,
+		const std::string& type,
+		const std::string& material,
+		const std::string& thicknessPreset,
+		OpeningId		   ignore
 	) const {
 		// 1. Segment exists and is a wall in this world.
 		const WallSegment* wall = world_->getSegment(segment);
@@ -1254,6 +1266,17 @@ namespace construction {
 		}
 		if (reg.getMaterial(material) == nullptr) {
 			return {ValidationCode::OpeningMaterialInvalid, 0, 0, 0.0};
+		}
+
+		// The opening's own thickness is a known preset and no thicker than the wall. It is the wall's
+		// answer, the same along its whole length, so it comes before where on the wall the opening sits.
+		// Measured: the opening's thickness in meters.
+		const assets::OpeningThickness* thickness = reg.getOpeningThickness(thicknessPreset);
+		if (thickness == nullptr) {
+			return {ValidationCode::OpeningThicknessInvalid, 0, 0, 0.0};
+		}
+		if (!openingFitsWall(*thickness, *wall)) {
+			return {ValidationCode::OpeningThickerThanWall, 0, 0, static_cast<double>(thickness->thicknessMeters)};
 		}
 
 		// 3. t in [0,1].
