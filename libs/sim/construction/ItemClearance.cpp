@@ -155,6 +155,33 @@ namespace construction {
 			return toMeters(ring, static_cast<double>(geometry::kMillimetersPerMeter));
 		}
 
+		// A ring in millimetres, as it is wound, in the lattice's micrometres.
+		geometry::Ring latticeOfMillimeters(std::span<const geometry::Vec2i64> ring) {
+			const auto	   unitsPerMillimeter = static_cast<std::int64_t>(kUnitsPerMillimeter);
+			geometry::Ring out;
+			out.reserve(ring.size());
+			for (const geometry::Vec2i64& point : ring) {
+				out.push_back({point.x * unitsPerMillimeter, point.y * unitsPerMillimeter});
+			}
+			return out;
+		}
+
+		// The box, in metres, of a ring in millimetres that has a point.
+		Box boxOfMillimeters(std::span<const geometry::Vec2i64> ring) {
+			const auto meters = [](const geometry::Vec2i64& point) {
+				const double perMeter = static_cast<double>(geometry::kMillimetersPerMeter);
+				return glm::vec2{
+					static_cast<float>(static_cast<double>(point.x) / perMeter), static_cast<float>(static_cast<double>(point.y) / perMeter)
+				};
+			};
+			Box box{meters(ring.front()), meters(ring.front())};
+			for (const geometry::Vec2i64& point : ring) {
+				box.lower = glm::min(box.lower, meters(point));
+				box.upper = glm::max(box.upper, meters(point));
+			}
+			return box;
+		}
+
 		bool anyMeet(const std::vector<std::vector<glm::vec2>>& first, const std::vector<std::vector<glm::vec2>>& second) {
 			return std::ranges::any_of(first, [&second](const std::vector<glm::vec2>& ring) {
 				return std::ranges::any_of(second, [&ring](const std::vector<glm::vec2>& other) { return ringsMeet(ring, other); });
@@ -192,6 +219,8 @@ namespace construction {
 				return "Overlaps an item";
 			case PlacementRefusal::WallInTheWay:
 				return "A wall is in the way";
+			case PlacementRefusal::TooTallIndoors:
+				return "Too tall for indoors";
 			case PlacementRefusal::BeingRemoved:
 				return "Being removed";
 			case PlacementRefusal::NotBuildableGround:
@@ -306,6 +335,62 @@ namespace construction {
 		}
 		if (wallsMeet(wallRings, held.collider) || wallsMeet(wallRings, held.flat)) {
 			return PlacementRefusal::WallInTheWay;
+		}
+		return std::nullopt;
+	}
+
+	bool isOverWallHeight(float itemHeightMeters, std::int64_t wallHeightMm) {
+		return std::llround(static_cast<double>(itemHeightMeters) * static_cast<double>(geometry::kMillimetersPerMeter)) > wallHeightMm;
+	}
+
+	std::optional<PlacementRefusal>
+	indoorHeightRefusal(const ecs::ItemOutlines& held, float itemHeightMeters, std::span<const RoomFace> rooms, std::int64_t wallHeightMm) {
+		if (!isOverWallHeight(itemHeightMeters, wallHeightMm) || rooms.empty()) {
+			return std::nullopt;
+		}
+		// Every footprint the item covers, taken in by the tolerance so one flush against a wall's face stands outside the
+		// room behind it; nothing for a degenerate one, which stands in every room its box meets.
+		struct Footprint {
+			Box							  box;
+			std::optional<geometry::Ring> lattice;
+		};
+		std::vector<Footprint> footprints;
+		for (const std::vector<std::vector<glm::vec2>>* rings : {&held.collider, &held.flat}) {
+			for (const std::vector<glm::vec2>& ring : *rings) {
+				if (ring.empty()) {
+					continue;
+				}
+				std::optional<geometry::Ring> lattice = toLattice(ring);
+				if (lattice.has_value()) {
+					lattice = takenInLattice(*lattice, static_cast<double>(kFlushToleranceMm));
+				}
+				footprints.push_back({.box = boxOf(ring), .lattice = std::move(lattice)});
+			}
+		}
+		for (const RoomFace& room : rooms) {
+			if (room.ring.size() < 3) {
+				continue;
+			}
+			const Box roomBox = boxOfMillimeters(room.ring);
+			// The room's fill, built for the first footprint near it: its ring with its holes wound against it.
+			std::vector<geometry::Ring> fill;
+			for (const Footprint& footprint : footprints) {
+				if (!footprint.box.meets(roomBox)) {
+					continue;
+				}
+				if (!footprint.lattice.has_value()) {
+					return PlacementRefusal::TooTallIndoors;
+				}
+				if (fill.empty()) {
+					fill.push_back(latticeOfMillimeters(room.ring));
+					for (const geometry::Ring& hole : room.holes) {
+						fill.push_back(latticeOfMillimeters(hole));
+					}
+				}
+				if (!geometry::regionOfFills({{*footprint.lattice}, fill}, {}).empty()) {
+					return PlacementRefusal::TooTallIndoors;
+				}
+			}
 		}
 		return std::nullopt;
 	}

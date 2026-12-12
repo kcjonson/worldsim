@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Test Over Wall Box - a do-nothing box 1.2 m square and 3 m tall, half a metre taller than a wall
+     (wallHeightMeters, 2.5 m), to drop with the dev tools
+     (/api/dev/spawn?def=TestOverWallBox, /api/dev/place?def=TestOverWallBox) when working on the indoor
+     height rule: inside a room it is refused with "Too tall for indoors", and outdoors it stands.
+     Nothing in it says so; the rule reads its height, the top of its one part. Plain colours, no
+     drawings. Its square footprint is centred on the spawn point. It has no capabilities, no item, no
+     recipe and no placement, so nothing spawns it but a dev command. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>TestOverWallBox</defName>
+    <label>Test Over Wall Box</label>
+    <assetType>parts</assetType>
+
+    <parts>
+      <part name="box">
+        <footprint><rect minX="-0.6" minY="-0.6" maxX="0.6" maxY="0.6"/></footprint>
+        <height bottom="0" top="3.0"/>
+        <top color="#9FB0BC"/>
+        <sides color="#6E8494"/>
+      </part>
+    </parts>
+
+    <placements>
+      <place part="box"/>
+    </placements>
+  </AssetDef>
+</AssetDefinitions>

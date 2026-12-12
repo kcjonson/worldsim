@@ -89,6 +89,7 @@ class PlacementSystem {
 	void setConstructionWorld(const construction::ConstructionWorld* world) {
 		constructionWorld = world;
 		wallRingsVersion = UINT64_MAX;
+		roomsVersion = UINT64_MAX;
 	}
 
 	// --- Build Menu Flow ---
@@ -181,9 +182,11 @@ class PlacementSystem {
 
 	/// Why `defName` can't be set up at `worldPos` turned `turnQuanta` (rotatable-placed-items 14.2), the checks in order:
 	/// its body against other items' bodies, installed and pending, then against the walls (construction::bodyRefusal);
-	/// its ground (footprintBuildableNow); its footprint seen, when player visibility is on and `rules` is Player; its clearance
-	/// (construction::clearanceRefusal); room to use it, and room left for the items beside it (useRefusal). `ignore`
-	/// (the crate being moved) is left out. Nothing when it can. The ghost's and the dev spawn's.
+	/// its height indoors (construction::indoorHeightRefusal: an item taller than a wall stands in no room, walls-with-height
+	/// 12); the part of a floor being removed (construction::bodyMeetsRemoval); its ground (footprintBuildableNow); its
+	/// footprint seen, when player visibility is on and `rules` is Player; its clearance (construction::clearanceRefusal);
+	/// room to use it, and room left for the items beside it (useRefusal). `ignore` (the crate being moved) is left out.
+	/// Nothing when it can. The ghost's and the dev spawn's.
 	[[nodiscard]] std::optional<construction::PlacementRefusal>
 	refusalAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
 
@@ -197,7 +200,7 @@ class PlacementSystem {
 	[[nodiscard]] std::optional<Refusal>
 	refusedAt(const std::string& defName, cedar::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
 
-	/// Rules 7 and 8 of rotatable-placed-items 14.2 for an item whose outlines in the world are `held`, at `position` and
+	/// Rules 8 and 9 of rotatable-placed-items 14.2 for an item whose outlines in the world are `held`, at `position` and
 	/// `turnRadians`: NoRoomToUse when no use area of its own has room with its collider and the walls counted,
 	/// UseAreaUnexplored when it would have some were the unseen and unmeshed ground open, and BlocksAnotherItem when an
 	/// item, installed or pending, that has room now would have none with `held`'s collider standing here
@@ -300,6 +303,18 @@ class PlacementSystem {
 	[[nodiscard]] const std::vector<std::vector<glm::vec2>>& wallRings() const;
 	mutable std::vector<std::vector<glm::vec2>> wallRingsCache;
 	mutable std::uint64_t						wallRingsVersion = UINT64_MAX;
+
+	/// The rooms the built walls enclose (construction::detectRooms), kept until the construction world's version moves,
+	/// so the ghost reads the rooms of the walls it reads. Found only when an item over the wall height asks.
+	[[nodiscard]] const std::vector<construction::RoomFace>& rooms() const;
+	mutable std::vector<construction::RoomFace>				 roomsCache;
+	mutable std::uint64_t									 roomsVersion = UINT64_MAX;
+
+	/// The indoor height rule for `defName` standing at `held` (construction::indoorHeightRefusal), its height the
+	/// greatest top of its parts (assets::partsHeightMeters) against the wall height (construction::isOverWallHeight).
+	[[nodiscard]] std::optional<construction::PlacementRefusal>
+	indoorRefusal(const std::string& defName, const ecs::ItemOutlines& held) const;
+
 	/// The snapping config at the camera's zoom (assets::snappingAtScale): the flush slide's edge catch and the turn's
 	/// alignment range are screen pixels, the same on screen at every zoom.
 	[[nodiscard]] assets::SnappingConfig snappingAtZoom() const;
