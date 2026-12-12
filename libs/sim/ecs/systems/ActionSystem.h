@@ -592,6 +592,10 @@ private:
 	/// by name, of the pack's edible units; null when it holds none.
 	[[nodiscard]] static const std::string* heldEdibleUnit(const struct Inventory& inventory);
 
+	/// The held edible unit of `preferred` when he holds one, else heldEdibleUnit's: a `<consume>` goes on eating what it
+	/// set out to eat, and an eating after a chain's take sets out to eat what the take lifted.
+	[[nodiscard]] static const std::string* heldEdibleUnit(const struct Inventory& inventory, uint32_t preferred);
+
 	/// The action is missing the target data a primitive acts on (one started without the factory that supplies it):
 	/// a warning naming the action, and the row takes nothing.
 	bool refuseWithoutTarget(const struct Action& action, const char* element);

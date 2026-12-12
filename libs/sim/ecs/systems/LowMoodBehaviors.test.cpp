@@ -1406,6 +1406,14 @@ namespace ecs::test {
 	// the last of it" (small: +3 for 6 h) and its 12-hour cooldown. Three in store is no last of anything. One who is
 	// hungry for one berry takes one of the last two and leaves the other.
 	TEST_F(LowMoodBehaviorsTest, EatTheLastEatsTheLastOneOrTwoOfAFood) {
+		assets::AssetDefinition stew;
+		stew.defName = "Test_LowMoodStew";
+		stew.label = "Stew";
+		stew.itemProperties = assets::ItemProperties{};
+		stew.itemProperties->stackSize = 20;
+		stew.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
+		stew.capabilities.carryable = assets::CarryableCapability{};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(stew));
 		load({"human/eat_the_last"});
 		walking();
 		hearToasts();
@@ -1441,16 +1449,21 @@ namespace ecs::test {
 		expectRelief(bob, "had_the_last_of_it", 3.0F, 6.0F);
 		expectCooldown(bob, 12.0);
 
+		// Eve carries berries of her own; the last two are stew, and it is the stew she eats.
 		const EntityID eve = colonist(kLowMood, {0.0F, 40.0F});
 		needAt(eve, NeedType::Hunger, 70.0F);
-		const EntityID last = storeAt({3.0F, 40.0F}, "Berry", 2, {eve});
+		world->getComponent<Inventory>(eve)->addItem("Berry", 3);
+		const EntityID last = storeAt({3.0F, 40.0F}, "Test_LowMoodStew", 2, {eve});
 		world->update(0.016F);
 		lookNow(eve);
 		world->update(0.016F);
 		ASSERT_TRUE(inEpisode(eve));
+		EXPECT_EQ(labelOf(eve), std::optional<std::string>("Eating the last Stew"));
 		updateUntil([&] { return !inEpisode(eve); }, 100, 0.2F);
 		EXPECT_FALSE(inEpisode(eve));
-		EXPECT_EQ(stockOf(last, "Berry"), 1U) << "one berry fills him from 70; the other stays";
+		EXPECT_EQ(stockOf(last, "Test_LowMoodStew"), 1U) << "one stew fills her from 70; the other stays";
+		EXPECT_EQ(carriedOf(eve, "Test_LowMoodStew"), 0U) << "she ate the stew she took";
+		EXPECT_EQ(carriedOf(eve, "Berry"), 3U) << "and none of her own berries";
 		world.reset();
 	}
 

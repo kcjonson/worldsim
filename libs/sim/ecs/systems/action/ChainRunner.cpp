@@ -578,7 +578,7 @@ namespace ecs {
 						performed.valid() && std::ranges::any_of(actionEntries.of(performed).effects, [](const EffectRow& row) {
 							return std::holds_alternative<ConsumeRow>(row);
 						});
-					const std::string* food = consumes ? heldEdibleUnit(actor.inventory) : nullptr;
+					const std::string* food = consumes ? heldEdibleUnit(actor.inventory, progress.takenItem) : nullptr;
 					progress.heldItem = food != nullptr			  ? assets::AssetRegistry::Get().getDefNameId(*food)
 										: progress.takenItem != 0 ? progress.takenItem
 																  : progress.goal.item;
