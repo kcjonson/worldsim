@@ -273,6 +273,7 @@ namespace {
 				.onModifyFoundation = [this]() { handleModifyFoundation(); },
 				.onDemolishWallSegment = [this]() { handleDemolishWallSegment(); },
 				.onDemolishOpening = [this]() { handleDemolishOpening(); },
+				.onCancelRemoval = [this]() { handleCancelRemoval(); },
 				.queryResources = [this](const std::string& defName, cedar::Vec2 position) -> std::optional<uint32_t> {
 					return m_placementExecutor->getResourceCount({position.x, position.y}, defName);
 				},
@@ -1081,6 +1082,11 @@ namespace {
 			// A colonist who leaves the colony is no longer one the player selects, or controls.
 			if (const auto* colonistSel = std::get_if<world_sim::ColonistSelection>(&m_selectionSystem->current());
 				colonistSel != nullptr && !ecs::isColonyMember(*ecsWorld, colonistSel->entityId)) {
+				m_selectionSystem->clearSelection();
+			}
+			// A removal that finishes, or that a demolition of its foundation cancels, takes its selection with it.
+			if (const auto* removalSel = std::get_if<world_sim::FloorRemovalSelection>(&m_selectionSystem->current());
+				removalSel != nullptr && m_drawingSystem->world().getRemoval(removalSel->id) == nullptr) {
 				m_selectionSystem->clearSelection();
 			}
 
@@ -2095,38 +2101,11 @@ namespace {
 		/// Where a packaged item a colonist sets down at his feet (`at`) goes (PlacementSystem::crateSetDownSpot).
 		glm::vec2 packageSetDownSpot(glm::vec2 at) { return m_placementSystem->crateSetDownSpot(at, surveyGround({}).occupants); }
 
-		/// Mark a structure's ECS blueprint for deconstruction. ConstructionSystem then emits a
-		/// Deconstruct goal a colonist works down (or, for a not-yet-built site, removes it
-		/// immediately and dumps its staged materials), and the deconstructed-completion callback
-		/// does the topology removal. Returns false if the entity has no blueprint.
-		bool markForDemolition(ecs::EntityID entity) {
-			if (entity == ecs::kInvalidEntity) {
-				return false;
-			}
-			auto* blueprint = ecsWorld->getComponent<ecs::StructureBlueprint>(entity);
-			if (blueprint == nullptr) {
-				return false;
-			}
-			blueprint->demolishing = true;
-			return true;
-		}
-
-		/// A foundation being demolished whole takes its pending removal with it: the order is dropped, its
-		/// entity queued for removal, and the foundation's own teardown refunds the whole floor once.
-		void cancelPendingRemoval(construction::FoundationId foundation) {
-			if (const ecs::EntityID order = m_drawingSystem->cancelRemoval(foundation); order != ecs::kInvalidEntity) {
+		/// A removal a demolition order or Cancel dropped: its order entity goes to the deferred destroy.
+		void despawnCancelledRemoval(ecs::EntityID order) {
+			if (order != ecs::kInvalidEntity) {
 				m_pendingEntityRemoval.push_back(order);
 			}
-		}
-
-		/// `id` plus its pending extension, if any: what demolishing that foundation takes down.
-		std::vector<construction::FoundationId> foundationWithExtension(construction::FoundationId id) const {
-			std::vector<construction::FoundationId>			group{id};
-			const auto										extension = m_drawingSystem->world().pendingExtensionOf(id);
-			if (extension != construction::kInvalidFoundation) {
-				group.push_back(extension);
-			}
-			return group;
 		}
 
 		/// Handle Modify from a foundation's info panel: switch world input to the Modify
@@ -2172,205 +2151,111 @@ namespace {
 			LOG_INFO(Game, "Terrain polygon overlay %s", active ? "ON" : "OFF");
 		}
 
-		/// Handle Demolish request from a foundation's info panel. Marks the foundation for
-		/// deconstruction; a colonist tears it down over time (work-driven), and the
-		/// deconstructed-completion callback removes the topology.
+		/// Handle Demolish from a foundation's info panel (DrawingSystem::demolishFoundation): a colonist tears it
+		/// down over time, and the deconstructed-completion callback removes the topology.
 		void handleDemolishFoundation() {
-			const auto& sel = m_selectionSystem->current();
-			auto*		foundationSel = std::get_if<world_sim::FoundationSelection>(&sel);
+			const auto* foundationSel = std::get_if<world_sim::FoundationSelection>(&m_selectionSystem->current());
 			if (foundationSel == nullptr) {
 				LOG_WARNING(Game, "Cannot demolish: no foundation selected");
 				return;
 			}
-
-			auto&		constructionWorld = m_drawingSystem->world();
-			const auto* foundation = constructionWorld.get(foundationSel->id);
-			if (foundation == nullptr) {
-				LOG_WARNING(Game, "Cannot demolish: foundation #%llu not found", static_cast<unsigned long long>(foundationSel->id));
+			const world_sim::DrawingSystem::DemolitionOrder order = m_drawingSystem->demolishFoundation(foundationSel->id);
+			despawnCancelledRemoval(order.cancelledRemovalOrder);
+			if (order.wallsStand) {
+				// The panel hides this button while walls stand and offers Demolish building instead.
+				gameUI->pushNotification("Walls still stand", "Use Demolish building", sitka::ToastSeverity::Warning);
+				return;
+			}
+			if (!order.given) {
+				LOG_WARNING(Game, "Cannot demolish foundation #%llu", static_cast<unsigned long long>(foundationSel->id));
 				m_selectionSystem->clearSelection();
 				return;
 			}
-
-			// Walls block plain foundation demolition: removing the foundation alone would
-			// orphan a hosted wall. The panel hides this button while walls stand and offers
-			// Demolish building instead; this is the defensive guard for any other caller.
-			// A pending extension is part of the foundation here: its walls count, and it is
-			// cancelled with it (the cascade gate holds the target until it is gone).
-			const auto group = foundationWithExtension(foundationSel->id);
-			for (const construction::FoundationId id : group) {
-				if (constructionWorld.foundationHasWalls(id)) {
-					LOG_WARNING(
-						Game, "Cannot demolish foundation #%llu: walls still stand", static_cast<unsigned long long>(foundationSel->id)
-					);
-					gameUI->pushNotification("Walls still stand", "Use Demolish building", sitka::ToastSeverity::Warning);
-					return;
-				}
-			}
-
-			if (!markForDemolition(foundation->entity)) {
-				LOG_WARNING(Game, "Cannot demolish foundation #%llu: no blueprint", static_cast<unsigned long long>(foundationSel->id));
-				return;
-			}
-			for (const construction::FoundationId id : group) {
-				if (id != foundationSel->id && !markForDemolition(constructionWorld.get(id)->entity)) {
-					LOG_WARNING(Game, "Demolish foundation: extension #%llu has no blueprint", static_cast<unsigned long long>(id));
-				}
-			}
-			cancelPendingRemoval(foundationSel->id);
-
 			LOG_INFO(Game, "Marked foundation #%llu for demolition", static_cast<unsigned long long>(foundationSel->id));
 			gameUI->pushNotification("Marked for demolition", "Foundation", sitka::ToastSeverity::Info);
 			m_selectionSystem->clearSelection();
 		}
 
-		/// Handle Demolish building (the cascade) from a built foundation's panel: mark the
-		/// foundation, every wall hosted on it, and every opening on those walls for
-		/// deconstruction. ConstructionSystem's cascade gate then orders the actual teardown
-		/// (openings -> walls -> foundation): each tier's Deconstruct goal stays Blocked until the
-		/// tier it depends on is removed. No topology removal happens here; the
-		/// deconstructed-completion callback owns that (single removal path).
+		/// Handle Demolish building (the cascade) from a built foundation's panel (DrawingSystem::demolishBuilding).
+		/// ConstructionSystem's cascade gate orders the teardown (openings, then walls, then the foundation); the
+		/// deconstructed-completion callback owns the topology removal.
 		void handleDemolishBuilding() {
-			const auto& sel = m_selectionSystem->current();
-			auto*		foundationSel = std::get_if<world_sim::FoundationSelection>(&sel);
+			const auto* foundationSel = std::get_if<world_sim::FoundationSelection>(&m_selectionSystem->current());
 			if (foundationSel == nullptr) {
 				LOG_WARNING(Game, "Cannot demolish building: no foundation selected");
 				return;
 			}
-
-			auto&		constructionWorld = m_drawingSystem->world();
-			const auto* foundation = constructionWorld.get(foundationSel->id);
-			if (foundation == nullptr) {
+			const world_sim::DrawingSystem::DemolitionOrder order = m_drawingSystem->demolishBuilding(foundationSel->id);
+			despawnCancelledRemoval(order.cancelledRemovalOrder);
+			if (!order.given) {
 				LOG_WARNING(
 					Game, "Cannot demolish building: foundation #%llu not found", static_cast<unsigned long long>(foundationSel->id)
 				);
 				m_selectionSystem->clearSelection();
 				return;
 			}
-
-			// Mark every opening on every wall, then every wall, then the foundation (and its
-			// pending extension, part of the same building). Marking order is immaterial (the
-			// cascade gate orders the teardown). Build the set of hosted wall ids first, then walk
-			// the global openings list ONCE marking any opening whose host segment is in that set:
-			// O(walls + openings), not O(walls * openings).
-			const auto									 group = foundationWithExtension(foundationSel->id);
-			std::vector<construction::SegmentId>		 segIds;
-			for (const construction::FoundationId id : group) {
-				const auto hosted = constructionWorld.segmentsOnFoundation(id);
-				segIds.insert(segIds.end(), hosted.begin(), hosted.end());
-			}
-			std::unordered_set<construction::SegmentId> wallIds(segIds.begin(), segIds.end());
-
-			for (const construction::SegmentId segId : segIds) {
-				const auto* segment = constructionWorld.getSegment(segId);
-				if (segment != nullptr && !markForDemolition(segment->entity)) {
-					// A failed mark leaves the cascade gate blocked with no feedback; warn and keep
-					// going so the rest of the building still gets marked.
-					LOG_WARNING(Game, "Demolish building: wall segment #%llu has no blueprint", static_cast<unsigned long long>(segId));
-				}
-			}
-
-			size_t markedOpenings = 0;
-			for (const auto& opening : constructionWorld.openings()) {
-				if (wallIds.count(opening.segment) == 0) {
-					continue;
-				}
-				if (markForDemolition(opening.entity)) {
-					markedOpenings++;
-				} else {
-					// A failed opening mark leaves its wall's deconstruct gate blocked; warn so the
-					// stuck cascade is diagnosable instead of silently stalling.
-					LOG_WARNING(Game, "Demolish building: opening #%llu has no blueprint", static_cast<unsigned long long>(opening.id));
-				}
-			}
-
-			for (const construction::FoundationId id : group) {
-				if (!markForDemolition(constructionWorld.get(id)->entity)) {
-					LOG_WARNING(Game, "Demolish building: foundation #%llu has no blueprint", static_cast<unsigned long long>(id));
-				}
-			}
-			cancelPendingRemoval(foundationSel->id);
-
 			LOG_INFO(
 				Game,
 				"Marked building for demolition: foundation #%llu, %zu wall(s), %zu opening(s)",
 				static_cast<unsigned long long>(foundationSel->id),
-				segIds.size(),
-				markedOpenings
+				order.walls,
+				order.openings
 			);
 			gameUI->pushNotification("Building marked for demolition", "Foundation, walls, and openings", sitka::ToastSeverity::Info);
 			m_selectionSystem->clearSelection();
 		}
 
-		/// Handle Demolish request from a wall segment's info panel. The SEGMENT, not the chain,
-		/// is the demolition unit (design D6): a multi-segment wall keeps its other segments.
-		/// Marks the segment for deconstruction; ConstructionSystem gates it behind any openings
-		/// on it (those must deconstruct first), and the deconstructed-completion callback removes
-		/// the topology (surfacing any opening entities).
+		/// Handle Demolish from a wall segment's info panel (DrawingSystem::demolishWall). The segment, not the
+		/// chain, is the demolition unit (design D6): a multi-segment wall keeps its other segments.
 		void handleDemolishWallSegment() {
-			const auto& sel = m_selectionSystem->current();
-			auto*		wallSel = std::get_if<world_sim::WallSegmentSelection>(&sel);
+			const auto* wallSel = std::get_if<world_sim::WallSegmentSelection>(&m_selectionSystem->current());
 			if (wallSel == nullptr) {
 				LOG_WARNING(Game, "Cannot demolish: no wall segment selected");
 				return;
 			}
-
-			auto&		constructionWorld = m_drawingSystem->world();
-			const auto* segment = constructionWorld.getSegment(wallSel->id);
-			if (segment == nullptr) {
-				LOG_WARNING(Game, "Cannot demolish: wall segment #%llu not found", static_cast<unsigned long long>(wallSel->id));
+			if (!m_drawingSystem->demolishWall(wallSel->id).given) {
+				LOG_WARNING(Game, "Cannot demolish wall segment #%llu", static_cast<unsigned long long>(wallSel->id));
 				m_selectionSystem->clearSelection();
 				return;
 			}
-
-			// Mark this segment's openings too, so the cascade can tear them down first; a wall's
-			// Deconstruct goal stays Blocked while an opening sits on it. A failed opening mark would
-			// leave the wall's gate stuck forever, so warn (and keep going).
-			for (const auto& opening : constructionWorld.openings()) {
-				if (opening.segment == wallSel->id && !markForDemolition(opening.entity)) {
-					LOG_WARNING(
-						Game,
-						"Demolish wall segment #%llu: opening #%llu has no blueprint",
-						static_cast<unsigned long long>(wallSel->id),
-						static_cast<unsigned long long>(opening.id)
-					);
-				}
-			}
-			if (!markForDemolition(segment->entity)) {
-				LOG_WARNING(Game, "Cannot demolish wall segment #%llu: no blueprint", static_cast<unsigned long long>(wallSel->id));
-				return;
-			}
-
 			LOG_INFO(Game, "Marked wall segment #%llu for demolition", static_cast<unsigned long long>(wallSel->id));
 			gameUI->pushNotification("Marked for demolition", "Wall segment", sitka::ToastSeverity::Info);
 			m_selectionSystem->clearSelection();
 		}
 
-		/// Handle Demolish request from an opening's info panel. The opening is its own demolition
-		/// unit (independent of the host wall). Marks it for deconstruction; the
-		/// deconstructed-completion callback removes the topology.
+		/// Handle Demolish from an opening's info panel (DrawingSystem::demolishOpening). The opening is its own
+		/// demolition unit, independent of the wall it sits on.
 		void handleDemolishOpening() {
-			const auto& sel = m_selectionSystem->current();
-			auto*		openingSel = std::get_if<world_sim::OpeningSelection>(&sel);
+			const auto* openingSel = std::get_if<world_sim::OpeningSelection>(&m_selectionSystem->current());
 			if (openingSel == nullptr) {
 				LOG_WARNING(Game, "Cannot demolish: no opening selected");
 				return;
 			}
-
-			auto&		constructionWorld = m_drawingSystem->world();
-			const auto* opening = constructionWorld.getOpening(openingSel->id);
-			if (opening == nullptr) {
-				LOG_WARNING(Game, "Cannot demolish: opening #%llu not found", static_cast<unsigned long long>(openingSel->id));
+			if (!m_drawingSystem->demolishOpening(openingSel->id).given) {
+				LOG_WARNING(Game, "Cannot demolish opening #%llu", static_cast<unsigned long long>(openingSel->id));
 				m_selectionSystem->clearSelection();
 				return;
 			}
-
-			if (!markForDemolition(opening->entity)) {
-				LOG_WARNING(Game, "Cannot demolish opening #%llu: no blueprint", static_cast<unsigned long long>(openingSel->id));
-				return;
-			}
-
 			LOG_INFO(Game, "Marked opening #%llu for demolition", static_cast<unsigned long long>(openingSel->id));
 			gameUI->pushNotification("Marked for demolition", "Opening", sitka::ToastSeverity::Info);
+			m_selectionSystem->clearSelection();
+		}
+
+		/// Handle Cancel from a floor removal's panel (DrawingSystem::cancelRemovalForPlayer). Nothing is selected
+		/// after it, so a second click of a double-click lands on no panel: the foundation's Demolish building sits
+		/// where Cancel was.
+		void handleCancelRemoval() {
+			const auto* removalSel = std::get_if<world_sim::FloorRemovalSelection>(&m_selectionSystem->current());
+			if (removalSel == nullptr) {
+				LOG_WARNING(Game, "Cannot cancel: no floor removal selected");
+				return;
+			}
+			const ecs::EntityID order = m_drawingSystem->cancelRemovalForPlayer(removalSel->id);
+			if (order == ecs::kInvalidEntity) {
+				return;
+			}
+			despawnCancelledRemoval(order);
+			gameUI->pushNotification("Removal cancelled", "The floor stays", sitka::ToastSeverity::Info);
 			m_selectionSystem->clearSelection();
 		}
 

@@ -84,7 +84,7 @@ namespace ecs {
 
 	bool ActionSystem::workMayStart(const WorkRow& row, const StructureBlueprint& blueprint) {
 		if (row.down) {
-			return blueprint.workDone > 0.0F;
+			return blueprint.demolishing && blueprint.workDone > 0.0F;
 		}
 		return blueprint.phase == StructureBlueprint::BuildPhase::UnderConstruction && !blueprint.demolishing;
 	}
@@ -123,7 +123,8 @@ namespace ecs {
 		// builder as redundant: clear its action and return without firing. A site ordered
 		// demolished takes no more build work from that tick on, and never completes.
 		if (row.down) {
-			if (blueprint->workDone <= 0.0F) {
+			// An order withdrawn before its teardown started leaves nothing to take down.
+			if (blueprint->workDone <= 0.0F || !blueprint->demolishing) {
 				action.clear();
 				return false;
 			}
@@ -144,7 +145,10 @@ namespace ecs {
 
 		if (row.down) {
 			blueprint->workDone -= delta;
-			blueprint->teardownBegun = true;
+			// Begun means work came off: a tick in a paused game starts the action but takes nothing down.
+			if (delta > 0.0F) {
+				blueprint->teardownBegun = true;
+			}
 			if (blueprint->workDone <= 0.0F) {
 				blueprint->workDone = 0.0F;
 				action.state = ActionState::Complete;

@@ -844,6 +844,16 @@ namespace ecs {
 		removeCancelled(blueprintEntity, *structure, *blueprint);
 	}
 
+	bool ConstructionSystem::withdrawDemolition(EntityID blueprintEntity) {
+		auto* blueprint = world->getComponent<StructureBlueprint>(blueprintEntity);
+		if (blueprint == nullptr || !blueprint->demolishing || blueprint->teardownBegun) {
+			return false;
+		}
+		blueprint->demolishing = false;
+		resetBlueprintGoals(blueprintEntity);
+		return true;
+	}
+
 	bool ConstructionSystem::hasTopologyRecord(const Structure& structure) const {
 		if (m_constructionWorld == nullptr) {
 			return true;

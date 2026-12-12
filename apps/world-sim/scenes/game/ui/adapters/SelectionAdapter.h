@@ -141,6 +141,21 @@ struct FoundationActions {
 	const std::function<void()>&				   onDemolish = {}
 );
 
+/// Convert a selected floor removal into panel content: the area it takes off, the foundation it comes
+/// off, its state (waiting on the walls and openings still over the part, or removing the floor with its
+/// work bar), what comes back when it finishes (the part's share of the floor's salvage), and Cancel while
+/// no teardown work has gone into the floor.
+/// @param world ECS world (for the order's blueprint and the floor's).
+/// @param constructionWorld Topology store (the removal record, its target, the walls over the part).
+/// @param selection The selected removal.
+/// @param onCancel Callback for the Cancel button (nullable: no button).
+[[nodiscard]] PanelContent adaptFloorRemoval(
+	const ecs::World&					   world,
+	const construction::ConstructionWorld& constructionWorld,
+	const FloorRemovalSelection&		   selection,
+	const std::function<void()>&		   onCancel = {}
+);
+
 /// Convert a selected room into read-only panel content. Name + area come from the
 /// RoomDetectionSystem record (the source of truth for room geometry; the Room ECS
 /// component carries no polygon); the enclosing-wall count comes from the Room

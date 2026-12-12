@@ -29,7 +29,20 @@ namespace world_sim {
 
 /// Cached selection identity for detecting structural vs value-only updates
 struct CachedSelection {
-	enum class Type { None, Colonist, WorldEntity, CraftingStation, Furniture, ResourcePile, GroundThing, WallSegment, Opening, Foundation, Room };
+	enum class Type {
+		None,
+		Colonist,
+		WorldEntity,
+		CraftingStation,
+		Furniture,
+		ResourcePile,
+		GroundThing,
+		WallSegment,
+		Opening,
+		Foundation,
+		FloorRemoval,
+		Room
+	};
 
 	Type			  type = Type::None;
 	ecs::EntityID	  colonistId{0};	 // For Colonist selection
@@ -45,6 +58,7 @@ struct CachedSelection {
 	construction::FoundationId foundationId{0};	 // For Foundation selection
 	construction::SegmentId	   wallSegmentId{0}; // For WallSegment selection
 	construction::OpeningId	   openingId{0};	 // For Opening selection
+	construction::RemovalId	   removalId{0};	 // For FloorRemoval selection
 	std::uint64_t					   roomId{0};		 // For Room selection
 
 	/// Check if this cache matches the given selection
@@ -89,6 +103,7 @@ class EntityInfoModel {
 		std::function<void()>	   onModifyFoundation;	  // Activate Modify on the selected foundation
 		std::function<void()> onDemolishWallSegment; // Demolish the selected wall segment
 		std::function<void()>	   onDemolishOpening;	  // Demolish the selected opening
+		std::function<void()>	   onCancelRemoval;	  // Cancel the selected floor removal
 	};
 
 	/// Refresh model with current selection state

@@ -2844,6 +2844,7 @@ namespace ecs::test {
 		EXPECT_EQ(built, 1);
 		EXPECT_FLOAT_EQ(world->getComponent<StructureBlueprint>(site)->workDone, 10.0F);
 
+		world->getComponent<StructureBlueprint>(site)->demolishing = true;
 		ASSERT_TRUE(startChainAt(colonist, "tear_down", 0, {}, {.destination = entityTarget(site, {2.0F, 0.0F})}));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "tear_down"); }));
 		EXPECT_EQ(razed, 1);

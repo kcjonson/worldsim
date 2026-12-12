@@ -58,6 +58,7 @@ namespace world_sim {
 			std::function<void()>				   onModifyFoundation;
 			std::function<void()>				   onDemolishWallSegment;
 			std::function<void()>				   onDemolishOpening;
+			std::function<void()>				   onCancelRemoval;
 		};
 
 		explicit EntityInfoView(const Args& args);

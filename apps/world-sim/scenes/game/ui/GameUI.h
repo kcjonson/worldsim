@@ -83,6 +83,7 @@ namespace world_sim {
 			std::function<void()> onModifyFoundation;		///< Called when a foundation panel's Modify clicked
 			std::function<void()> onDemolishWallSegment;	///< Called when Demolish button clicked for a wall segment
 			std::function<void()> onDemolishOpening;		///< Called when Demolish button clicked for an opening
+			std::function<void()> onCancelRemoval;			///< Called when a floor removal panel's Cancel clicked
 			ResourceQueryCallback queryResources;			///< Query remaining resource count for harvestable entities
 			std::function<void(const std::string&)> onStructureSelected; ///< Called when a structure tool (e.g. "foundation") is chosen
 			std::function<void(assets::FoundationTool)>

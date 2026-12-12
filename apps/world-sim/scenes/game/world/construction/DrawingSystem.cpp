@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <limits>
 #include <span>
+#include <unordered_set>
 
 namespace world_sim {
 
@@ -183,18 +184,6 @@ namespace world_sim {
 				default:
 					return "not a valid shape";
 			}
-		}
-
-		// Take `from`'s quantities out of `into`, per defName, none below zero; an entry left at zero goes.
-		void
-		subtractManifest(std::vector<std::pair<std::string, uint32_t>>& into, const std::vector<std::pair<std::string, uint32_t>>& from) {
-			for (const auto& [defName, qty] : from) {
-				auto it = std::find_if(into.begin(), into.end(), [&defName](const auto& entry) { return entry.first == defName; });
-				if (it != into.end()) {
-					it->second -= std::min(it->second, qty);
-				}
-			}
-			std::erase_if(into, [](const auto& entry) { return entry.second == 0; });
 		}
 
 	} // namespace
@@ -1201,6 +1190,32 @@ namespace world_sim {
 		}
 	}
 
+	void DrawingSystem::recordRemovalOrders(ec::RemovalId removalId, const construction::FoundationModifyResult& result) {
+		if (ecsWorld_ == nullptr) {
+			return;
+		}
+		const auto notYetOrdered = [this](ecs::EntityID entity) {
+			const auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(entity);
+			return blueprint != nullptr && !blueprint->demolishing;
+		};
+		std::vector<ec::SegmentId> walls;
+		for (const ec::SegmentId wall : result.takenWalls) {
+			const ec::WallSegment* segment = constructionWorld_.getSegment(wall);
+			if (segment != nullptr && ec::isBuilt(*segment) && notYetOrdered(segment->entity)) {
+				walls.push_back(wall);
+			}
+		}
+		std::vector<ec::OpeningId> openings;
+		for (const ec::OpeningId id : result.takenOpenings) {
+			const ec::Opening* opening = constructionWorld_.getOpening(id);
+			if (opening != nullptr && std::find(walls.begin(), walls.end(), opening->segment) != walls.end() &&
+				notYetOrdered(opening->entity)) {
+				openings.push_back(id);
+			}
+		}
+		constructionWorld_.recordRemovalOrders(removalId, std::move(walls), std::move(openings));
+	}
+
 	ecs::EntityID DrawingSystem::spawnRemovalOrder(ec::RemovalId removalId) {
 		const ec::FloorRemoval* removal = constructionWorld_.getRemoval(removalId);
 		const ec::Foundation*	target = removal != nullptr ? constructionWorld_.get(removal->target) : nullptr;
@@ -1270,11 +1285,9 @@ namespace world_sim {
 			auto* targetBlueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(target->entity);
 			if (targetBlueprint != nullptr && order != nullptr) {
 				// The part's salvage is the whole floor's less what is left's, so the two refunds sum to the whole's.
-				const float refundPercent = ConstructionRegistry::Get().constraints().refundPercent;
-				salvage = targetBlueprint->salvage(refundPercent);
-				subtractManifest(targetBlueprint->required, order->required);
-				subtractManifest(targetBlueprint->delivered, order->required);
-				subtractManifest(salvage, targetBlueprint->salvage(refundPercent));
+				salvage = targetBlueprint->salvageOfPart(*order, ConstructionRegistry::Get().constraints().refundPercent);
+				ecs::subtractManifest(targetBlueprint->required, order->required);
+				ecs::subtractManifest(targetBlueprint->delivered, order->required);
 				targetBlueprint->workTotal = std::max(targetBlueprint->workTotal - order->workTotal, 0.0F);
 				targetBlueprint->workDone = std::min(targetBlueprint->workDone, targetBlueprint->workTotal);
 			}
@@ -1303,7 +1316,22 @@ namespace world_sim {
 		if (removalId == ec::kInvalidRemoval) {
 			return ecs::kInvalidEntity;
 		}
-		const ecs::EntityID entity = constructionWorld_.getRemoval(removalId)->entity;
+		const ec::FloorRemoval* removal = constructionWorld_.getRemoval(removalId);
+		const ecs::EntityID		entity = removal->entity;
+		// Read only by the log line, which a Release build drops.
+		[[maybe_unused]] std::size_t withdrawn = 0;
+		if (ecsWorld_ != nullptr) {
+			// What the order put down and nobody has started on stays as it was; what is coming down finishes.
+			auto& constructionSystem = ecsWorld_->getSystem<ecs::ConstructionSystem>();
+			for (const ec::OpeningId id : removal->openingsOrderedDown) {
+				const ec::Opening* opening = constructionWorld_.getOpening(id);
+				withdrawn += opening != nullptr && constructionSystem.withdrawDemolition(opening->entity) ? 1 : 0;
+			}
+			for (const ec::SegmentId id : removal->wallsOrderedDown) {
+				const ec::WallSegment* segment = constructionWorld_.getSegment(id);
+				withdrawn += segment != nullptr && constructionSystem.withdrawDemolition(segment->entity) ? 1 : 0;
+			}
+		}
 		if (ecsWorld_ != nullptr && entity != ecs::kInvalidEntity) {
 			ecsWorld_->getSystem<ecs::ConstructionSystem>().resetBlueprintGoals(entity);
 			// Until the deferred destroy, a colonist mid-action on it must have nothing to finish and nothing to salvage.
@@ -1317,11 +1345,171 @@ namespace world_sim {
 		constructionWorld_.removeRemoval(removalId);
 		LOG_INFO(
 			Game,
-			"Removal #%llu on foundation #%llu cancelled",
+			"Removal #%llu on foundation #%llu cancelled, %zu demolition orders withdrawn",
 			static_cast<unsigned long long>(removalId),
-			static_cast<unsigned long long>(target)
+			static_cast<unsigned long long>(target),
+			withdrawn
 		);
 		return entity;
+	}
+
+	bool removalMayBeCancelled(const ecs::World& world, const ec::ConstructionWorld& constructionWorld, ec::RemovalId removal) {
+		const ec::FloorRemoval* record = constructionWorld.getRemoval(removal);
+		if (record == nullptr) {
+			return false;
+		}
+		const auto* order = world.getComponent<ecs::StructureBlueprint>(record->entity);
+		return order == nullptr || !order->teardownBegun;
+	}
+
+	ecs::EntityID DrawingSystem::cancelRemovalForPlayer(ec::RemovalId removal) {
+		if (ecsWorld_ == nullptr || !removalMayBeCancelled(*ecsWorld_, constructionWorld_, removal)) {
+			LOG_WARNING(
+				Game, "Removal #%llu not cancelled: it is gone or its floor is being taken up", static_cast<unsigned long long>(removal)
+			);
+			return ecs::kInvalidEntity;
+		}
+		return cancelRemoval(constructionWorld_.getRemoval(removal)->target);
+	}
+
+	bool DrawingSystem::orderDown(ecs::EntityID entity) {
+		auto* blueprint = ecsWorld_ != nullptr && entity != ecs::kInvalidEntity ? ecsWorld_->getComponent<ecs::StructureBlueprint>(entity)
+																				 : nullptr;
+		if (blueprint == nullptr) {
+			return false;
+		}
+		blueprint->demolishing = true;
+		return true;
+	}
+
+	std::vector<ec::FoundationId> DrawingSystem::foundationWithExtension(ec::FoundationId foundation) const {
+		std::vector<ec::FoundationId> group{foundation};
+		if (const ec::FoundationId extension = constructionWorld_.pendingExtensionOf(foundation); extension != ec::kInvalidFoundation) {
+			group.push_back(extension);
+		}
+		return group;
+	}
+
+	DrawingSystem::DemolitionOrder DrawingSystem::demolishWall(ec::SegmentId wall) {
+		DemolitionOrder			order;
+		const ec::WallSegment* segment = constructionWorld_.getSegment(wall);
+		if (segment == nullptr) {
+			return order;
+		}
+		// Its openings too, so the cascade can take them out first; a wall's teardown waits while one stays on it.
+		std::vector<ec::OpeningId> openingsOnWall;
+		for (const ec::Opening& opening : constructionWorld_.openings()) {
+			if (opening.segment != wall) {
+				continue;
+			}
+			openingsOnWall.push_back(opening.id);
+			if (orderDown(opening.entity)) {
+				++order.openings;
+			} else {
+				// A failed mark would hold the wall's teardown for ever.
+				LOG_WARNING(
+					Game,
+					"Demolish wall #%llu: opening #%llu has no blueprint",
+					static_cast<unsigned long long>(wall),
+					static_cast<unsigned long long>(opening.id)
+				);
+			}
+		}
+		if (!orderDown(segment->entity)) {
+			LOG_WARNING(Game, "Cannot demolish wall #%llu: no blueprint", static_cast<unsigned long long>(wall));
+			return order;
+		}
+		order.given = true;
+		order.walls = 1;
+		constructionWorld_.releaseWallFromRemovalOrders(wall);
+		for (const ec::OpeningId id : openingsOnWall) {
+			constructionWorld_.releaseOpeningFromRemovalOrders(id);
+		}
+		return order;
+	}
+
+	DrawingSystem::DemolitionOrder DrawingSystem::demolishOpening(ec::OpeningId opening) {
+		DemolitionOrder	   order;
+		const ec::Opening* record = constructionWorld_.getOpening(opening);
+		if (record == nullptr || !orderDown(record->entity)) {
+			return order;
+		}
+		order.given = true;
+		order.openings = 1;
+		constructionWorld_.releaseOpeningFromRemovalOrders(opening);
+		return order;
+	}
+
+	DrawingSystem::DemolitionOrder DrawingSystem::demolishFoundation(ec::FoundationId foundation) {
+		DemolitionOrder		  order;
+		const ec::Foundation* record = constructionWorld_.get(foundation);
+		if (record == nullptr || foundationBlueprint(foundation) == nullptr) {
+			return order;
+		}
+		// Removing the foundation alone would leave a wall on nothing; Demolish building takes those.
+		const std::vector<ec::FoundationId> group = foundationWithExtension(foundation);
+		for (const ec::FoundationId id : group) {
+			if (constructionWorld_.foundationHasWalls(id)) {
+				order.wallsStand = true;
+				return order;
+			}
+		}
+		order.cancelledRemovalOrder = cancelRemoval(foundation);
+		for (const ec::FoundationId id : group) {
+			if (!orderDown(constructionWorld_.get(id)->entity)) {
+				LOG_WARNING(Game, "Demolish foundation: #%llu has no blueprint", static_cast<unsigned long long>(id));
+			}
+		}
+		order.given = true;
+		return order;
+	}
+
+	DrawingSystem::DemolitionOrder DrawingSystem::demolishBuilding(ec::FoundationId foundation) {
+		DemolitionOrder order;
+		if (constructionWorld_.get(foundation) == nullptr) {
+			return order;
+		}
+		// The pending removal goes first: its cancel withdraws the orders it gave, which the marks below give again
+		// as the building's own.
+		order.cancelledRemovalOrder = cancelRemoval(foundation);
+
+		// Marking order is immaterial: the cascade gate orders the teardown, openings, then walls, then the floor.
+		const std::vector<ec::FoundationId> group = foundationWithExtension(foundation);
+		std::vector<ec::SegmentId>			walls;
+		for (const ec::FoundationId id : group) {
+			const std::vector<ec::SegmentId> hosted = constructionWorld_.segmentsOnFoundation(id);
+			walls.insert(walls.end(), hosted.begin(), hosted.end());
+		}
+		const std::unordered_set<ec::SegmentId> wallIds(walls.begin(), walls.end());
+		for (const ec::SegmentId id : walls) {
+			const ec::WallSegment* segment = constructionWorld_.getSegment(id);
+			if (segment == nullptr) {
+				continue;
+			}
+			if (orderDown(segment->entity)) {
+				++order.walls;
+			} else {
+				// A failed mark leaves the cascade gate blocked with no feedback.
+				LOG_WARNING(Game, "Demolish building: wall #%llu has no blueprint", static_cast<unsigned long long>(id));
+			}
+		}
+		for (const ec::Opening& opening : constructionWorld_.openings()) {
+			if (wallIds.count(opening.segment) == 0) {
+				continue;
+			}
+			if (orderDown(opening.entity)) {
+				++order.openings;
+			} else {
+				LOG_WARNING(Game, "Demolish building: opening #%llu has no blueprint", static_cast<unsigned long long>(opening.id));
+			}
+		}
+		for (const ec::FoundationId id : group) {
+			if (!orderDown(constructionWorld_.get(id)->entity)) {
+				LOG_WARNING(Game, "Demolish building: foundation #%llu has no blueprint", static_cast<unsigned long long>(id));
+			}
+		}
+		order.given = true;
+		return order;
 	}
 
 	const ecs::StructureBlueprint* DrawingSystem::foundationBlueprint(ec::FoundationId id) const {
@@ -1372,6 +1560,7 @@ namespace world_sim {
 				return outcome;
 			}
 			outcome.removal = removal.id;
+			recordRemovalOrders(removal.id, result);
 			takeDownWalls(result);
 		} else if (foundation->state == ec::FoundationState::Built) {
 			// The built outline stays as it is; the merge finds the stretch the piece shares with it.
