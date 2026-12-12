@@ -1,11 +1,11 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 20 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), and zooms 3, 8, and 20 (step 19)
+**Last verified:** 2026-12-11: steps 1 to 20 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), and zooms 1.5, 3, 8, and 20 (step 19)
 
 Built walls stand as short prisms: a cap inset along each wall's sides and square at a free end,
 toned faces on the sides that face the viewer, mitres at corners and joins with no seam, a highlight
-along the lit cap edges, an outline, and doors and windows across the cap, every line of it smooth at any angle. Walls still being built stay flat. The look can be tuned while
+along the lit cap edges, an outline, and doors and windows across the cap, every line of it smooth at any angle from the default zoom in. Walls still being built stay flat. The look can be tuned while
 the game runs. An item taller than a wall is refused inside a room and stands outdoors. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
 
 ---
@@ -20,8 +20,8 @@ server on 127.0.0.1:8081 (in a worktree, your own `--http-port`; `<PORT>` below)
 curl.exe "http://127.0.0.1:<PORT>/api/dev/foundation?pts=14,0;22,0;22,6;14,6&material=Wood&built=1"
 ```
 
-Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, screenshots from
-`/api/ui/screenshot`.
+Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, and for step 19 also the closest
+zoom, `zoom=20`, and `zoom=1.5`; screenshots from `/api/ui/screenshot`.
 
 ---
 
@@ -77,5 +77,6 @@ Look with `camera&x=18&y=3&zoom=3` (the default zoom) and `zoom=8`, screenshots 
 19. Look at the Light wall of step 3 with `camera&x=16&y=4.2` at `zoom=3`, `zoom=8`, and `zoom=20`: its
     outline, the edges of its cap and its face, and its highlight are smooth diagonal lines at each zoom,
     with no stair steps. At zoom 3 they are crisp; at 8 and 20 they are soft, a blurred line rather than a
-    stepped one.
+    stepped one. At `zoom=1.5`, further out than the default, the same edges show stair steps again: the
+    wall is drawn from the view built for the default zoom, whose smoothing is under a pixel there.
 20. `control?action=exit`.
