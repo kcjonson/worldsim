@@ -112,12 +112,12 @@ namespace {
 		// A 30 m by 20 m foundation across the edge of what is seen, and a built wall along its middle.
 		void buildAcrossTheEdge() {
 			construction::ConstructionWorld& built = drawing->world();
-			const auto foundation = built.commitFoundation(std::vector<Foundation::Vec2>{{30.0F, -10.0F}, {60.0F, -10.0F}, {60.0F, 10.0F}, {30.0F, 10.0F}}, "Wood");
+			const auto foundation = built.commitFoundation(std::vector<cedar::Vec2>{{30.0F, -10.0F}, {60.0F, -10.0F}, {60.0F, 10.0F}, {30.0F, 10.0F}}, "Wood");
 			ASSERT_TRUE(foundation.ok());
 			built.setState(foundation.id, construction::FoundationState::Built);
 			const auto wall = built.commitSegment(
-				geometry::quantize(Foundation::Vec2{32.0F, 0.0F}),
-				geometry::quantize(Foundation::Vec2{58.0F, 0.0F}),
+				geometry::quantize(cedar::Vec2{32.0F, 0.0F}),
+				geometry::quantize(cedar::Vec2{58.0F, 0.0F}),
 				"Wood",
 				"Standard",
 				foundation.id,
@@ -181,7 +181,7 @@ TEST_F(DrawingVisibilityTest, AClosePreviewReadsTheShapeTheClickCommits) {
 // the preview reads invalid.
 TEST_F(DrawingVisibilityTest, AClosePreviewTheClickRefusesDrawsNoHaloAndReadsInvalid) {
 	construction::ConstructionWorld& built = drawing->world();
-	const auto floor = built.commitFoundation(std::vector<Foundation::Vec2>{{8.0F, -2.0F}, {12.0F, -2.0F}, {12.0F, 2.0F}, {8.0F, 2.0F}}, "Wood");
+	const auto floor = built.commitFoundation(std::vector<cedar::Vec2>{{8.0F, -2.0F}, {12.0F, -2.0F}, {12.0F, 2.0F}, {8.0F, 2.0F}}, "Wood");
 	ASSERT_TRUE(floor.ok());
 	built.setState(floor.id, construction::FoundationState::Built);
 	drawing->activateFoundationTool();
@@ -324,7 +324,7 @@ TEST_F(DrawingSnapMemoTest, AConstructionWorldChangeRecomputes) {
 	hover(kSeenPoint);
 	const std::uint64_t before = drawing->snapEvaluationCount();
 	ASSERT_TRUE(drawing->world()
-					.commitFoundation(std::vector<Foundation::Vec2>{{-30.0F, -30.0F}, {-25.0F, -30.0F}, {-25.0F, -25.0F}, {-30.0F, -25.0F}}, "Wood")
+					.commitFoundation(std::vector<cedar::Vec2>{{-30.0F, -30.0F}, {-25.0F, -30.0F}, {-25.0F, -25.0F}, {-30.0F, -25.0F}}, "Wood")
 					.ok());
 	EXPECT_EQ(evaluationsAfterHoveringTwice(kSeenPoint), before + 1);
 }
@@ -377,7 +377,7 @@ namespace {
 
 		static construction::FoundationId hostFoundation(world_sim::DrawingSystem& tool) {
 			const auto foundation = tool.world().commitFoundation(
-				std::vector<Foundation::Vec2>{{-20.0F, -15.0F}, {20.0F, -15.0F}, {20.0F, 15.0F}, {-20.0F, 15.0F}}, "Wood"
+				std::vector<cedar::Vec2>{{-20.0F, -15.0F}, {20.0F, -15.0F}, {20.0F, 15.0F}, {-20.0F, 15.0F}}, "Wood"
 			);
 			EXPECT_TRUE(foundation.ok());
 			tool.world().setState(foundation.id, construction::FoundationState::Built);
@@ -589,8 +589,8 @@ namespace {
 			DrawingWallChainTest::SetUp();
 			const construction::FoundationId host = hostFoundation(*drawing);
 			const auto wall = drawing->world().commitSegment(
-				geometry::quantize(Foundation::Vec2{-1.0F, 0.0F}),
-				geometry::quantize(Foundation::Vec2{1.0F, 0.0F}),
+				geometry::quantize(cedar::Vec2{-1.0F, 0.0F}),
+				geometry::quantize(cedar::Vec2{1.0F, 0.0F}),
 				"Wood",
 				"Standard",
 				host,
@@ -667,7 +667,7 @@ TEST_F(DrawingWallCloseTest, ASegmentRefusedAtTheEndOfTheChainIsToldNotDropped) 
 	const construction::FoundationId host = drawing->world().foundations().front().id;
 	ASSERT_TRUE(drawing->world()
 					.commitSegment(
-						geometry::quantize(Foundation::Vec2{2.0F, -0.5F}), geometry::quantize(Foundation::Vec2{4.0F, -0.5F}), "Wood", "Standard", host,
+						geometry::quantize(cedar::Vec2{2.0F, -0.5F}), geometry::quantize(cedar::Vec2{4.0F, -0.5F}), "Wood", "Standard", host,
 						drawing->world().version()
 					)
 					.ok());
@@ -687,7 +687,7 @@ TEST_F(DrawingWallCloseTest, AClosedChainTellsTheSegmentAWallWasCommittedAcross)
 	const construction::FoundationId host = drawing->world().foundations().front().id;
 	ASSERT_TRUE(drawing->world()
 					.commitSegment(
-						geometry::quantize(Foundation::Vec2{2.0F, -0.5F}), geometry::quantize(Foundation::Vec2{4.0F, -0.5F}), "Wood", "Standard", host,
+						geometry::quantize(cedar::Vec2{2.0F, -0.5F}), geometry::quantize(cedar::Vec2{4.0F, -0.5F}), "Wood", "Standard", host,
 						drawing->world().version()
 					)
 					.ok());
@@ -724,8 +724,8 @@ TEST_F(DrawingWallCloseTest, AWallAddedBetweenHoversDropsTheHalo) {
 	ASSERT_TRUE(drawing->previewVerdict().closeHalo);
 	const construction::FoundationId host = drawing->world().foundations().front().id;
 	const auto wall = drawing->world().commitSegment(
-		geometry::quantize(Foundation::Vec2{4.5F, 1.0F}),
-		geometry::quantize(Foundation::Vec2{4.5F, -1.0F}),
+		geometry::quantize(cedar::Vec2{4.5F, 1.0F}),
+		geometry::quantize(cedar::Vec2{4.5F, -1.0F}),
 		"Wood",
 		"Standard",
 		host,
@@ -739,7 +739,7 @@ TEST_F(DrawingWallCloseTest, AWallAddedBetweenHoversDropsTheHalo) {
 
 TEST_F(DrawingWallChainTest, DevClosedLoopBuiltFormsARoom) {
 	const construction::FoundationId host = hostFoundation(*drawing);
-	std::vector<Foundation::Vec2> loop;
+	std::vector<cedar::Vec2> loop;
 	for (const glm::vec2 corner : kRoom) {
 		loop.push_back({corner.x, corner.y});
 	}
@@ -751,7 +751,7 @@ TEST_F(DrawingWallChainTest, DevClosedLoopBuiltFormsARoom) {
 
 TEST_F(DrawingWallChainTest, DevCommittedChainSharesOnePlacementOrderEqualToTheVersionBefore) {
 	const construction::FoundationId host = hostFoundation(*drawing);
-	std::vector<Foundation::Vec2>	 loop;
+	std::vector<cedar::Vec2>	 loop;
 	for (const glm::vec2 corner : kRoom) {
 		loop.push_back({corner.x, corner.y});
 	}
@@ -946,7 +946,7 @@ namespace {
 
 		void hostFoundation(float southY, float northY) {
 			const auto foundation =
-				drawing->world().commitFoundation(std::vector<Foundation::Vec2>{{4.0F, southY}, {16.0F, southY}, {16.0F, northY}, {4.0F, northY}}, "Wood");
+				drawing->world().commitFoundation(std::vector<cedar::Vec2>{{4.0F, southY}, {16.0F, southY}, {16.0F, northY}, {4.0F, northY}}, "Wood");
 			ASSERT_TRUE(foundation.ok());
 			drawing->world().setState(foundation.id, construction::FoundationState::Built);
 		}
@@ -1288,7 +1288,7 @@ namespace {
 			DrawingVisibilityTest::TearDown();
 		}
 
-		construction::FoundationId builtFloor(const std::vector<Foundation::Vec2>& ring) {
+		construction::FoundationId builtFloor(const std::vector<cedar::Vec2>& ring) {
 			const auto floor = drawing->world().commitFoundation(ring, "Wood");
 			EXPECT_TRUE(floor.ok());
 			drawing->world().setState(floor.id, construction::FoundationState::Built);
@@ -1443,7 +1443,7 @@ TEST_F(DrawingCloseTest, ModifyLeavesWhenItsTargetGoes) {
 TEST_F(DrawingCloseTest, AnAdditionInASliverOfAnotherFoundationIsRefused) {
 	const construction::FoundationId target = blueprintFloor();
 	ASSERT_TRUE(drawing->world()
-					.commitFoundation(std::vector<Foundation::Vec2>{{13.0F, 0.0F}, {17.0F, 0.0F}, {17.0F, 8.0F}, {13.0F, 8.0F}}, "Wood")
+					.commitFoundation(std::vector<cedar::Vec2>{{13.0F, 0.0F}, {17.0F, 0.0F}, {17.0F, 8.0F}, {13.0F, 8.0F}}, "Wood")
 					.ok());
 	drawing->activateModifyTool(target);
 	place({{8.0F, 2.0F}, {12.5F, 2.0F}, {12.5F, 6.0F}});
@@ -1503,7 +1503,7 @@ TEST_F(DrawingCloseTest, TheBoxTheLabelsKeepOffIsWhereTheReasonDrawsAtTheUiScale
 
 	constexpr float kUiScale = 2.0F;
 	const auto		measure = [](const std::string& text, float sizePx, world_sim::FeedbackTextWeight /*weight*/) {
-		 return Foundation::Vec2{0.5F * sizePx * static_cast<float>(text.size()), 1.25F * sizePx};
+		 return cedar::Vec2{0.5F * sizePx * static_cast<float>(text.size()), 1.25F * sizePx};
 	};
 	const std::optional<world_sim::DrawingSystem::ModifyReason> reason =
 		drawing->modifyReason(kViewportWidth, kViewportHeight, kUiScale, measure);
@@ -1518,7 +1518,7 @@ TEST_F(DrawingCloseTest, TheBoxTheLabelsKeepOffIsWhereTheReasonDrawsAtTheUiScale
 	);
 	EXPECT_FLOAT_EQ(input.uiScale, kUiScale);
 	ASSERT_TRUE(input.keepClear.has_value());
-	const Foundation::Vec2 drawnSize = measure(reason->text, reason->textScale * world_sim::kRendererFontBaseSizePx, world_sim::FeedbackTextWeight::Regular);
+	const cedar::Vec2 drawnSize = measure(reason->text, reason->textScale * world_sim::kRendererFontBaseSizePx, world_sim::FeedbackTextWeight::Regular);
 	constexpr float		   kShadowPx = 1.0F;
 	EXPECT_FLOAT_EQ(input.keepClear->left, reason->position.x);
 	EXPECT_FLOAT_EQ(input.keepClear->top, reason->position.y);
@@ -1794,7 +1794,7 @@ TEST_F(DrawingCloseTest, AFoundationAddedBetweenHoversDropsTheHalo) {
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
 	hover({0.0F, 0.0F});
 	ASSERT_TRUE(drawing->previewVerdict().closeHalo);
-	ASSERT_TRUE(drawing->world().commitFoundation(std::vector<Foundation::Vec2>{{2.0F, 2.0F}, {4.0F, 2.0F}, {4.0F, 4.0F}, {2.0F, 4.0F}}, "Wood").ok());
+	ASSERT_TRUE(drawing->world().commitFoundation(std::vector<cedar::Vec2>{{2.0F, 2.0F}, {4.0F, 2.0F}, {4.0F, 4.0F}, {2.0F, 4.0F}}, "Wood").ok());
 	hover({0.0F, 0.0F});
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
 	EXPECT_FALSE(drawing->status().valid);
@@ -1820,7 +1820,7 @@ TEST_F(DrawingCloseTest, TheFoundationRescueRefusesARingThatFailsItsCheck) {
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
 	hoverFreeform(firstCorner + kPastTheCatch);
 	ASSERT_TRUE(drawing->previewVerdict().closeHalo) << "the rescue reaches the pointer: " << drawing->status().message;
-	ASSERT_TRUE(drawing->world().commitFoundation(std::vector<Foundation::Vec2>{{2.0F, 2.0F}, {4.0F, 2.0F}, {4.0F, 4.0F}, {2.0F, 4.0F}}, "Wood").ok());
+	ASSERT_TRUE(drawing->world().commitFoundation(std::vector<cedar::Vec2>{{2.0F, 2.0F}, {4.0F, 2.0F}, {4.0F, 4.0F}, {2.0F, 4.0F}}, "Wood").ok());
 	hoverFreeform(firstCorner + kPastTheCatch);
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
 	place({firstCorner + kPastTheCatch});
@@ -2202,14 +2202,14 @@ TEST_F(DrawingCutTest, EdgeFillKeepsOffAPartBeingRemovedAndAWallBeingDemolished)
 
 	// An L whose reflex corner sits on the middle of a wall marked for demolition.
 	const auto l = drawing->world().commitFoundation(
-		std::vector<Foundation::Vec2>{{20.0F, 0.0F}, {30.0F, 0.0F}, {30.0F, 4.0F}, {24.0F, 4.0F}, {24.0F, 10.0F}, {20.0F, 10.0F}}, "Wood"
+		std::vector<cedar::Vec2>{{20.0F, 0.0F}, {30.0F, 0.0F}, {30.0F, 4.0F}, {24.0F, 4.0F}, {24.0F, 10.0F}, {20.0F, 10.0F}}, "Wood"
 	);
 	ASSERT_TRUE(l.ok());
 	ASSERT_TRUE(drawing->world().setState(l.id, construction::FoundationState::Built));
 	const geometry::Ring& lRing = drawing->world().get(l.id)->ring;
 	const auto			  reflex = std::find(lRing.begin(), lRing.end(), geometry::Vec2i64{24000, 4000});
 	ASSERT_NE(reflex, lRing.end());
-	const Foundation::Vec2 fillEnd = geometry::dequantize(construction::outerFaceFlushCorner(
+	const cedar::Vec2 fillEnd = geometry::dequantize(construction::outerFaceFlushCorner(
 		lRing,
 		static_cast<std::size_t>(reflex - lRing.begin()),
 		assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm
@@ -2644,8 +2644,8 @@ TEST_F(DrawingCutTest, AnAdditionToASuppliedBlueprintIsStillRefused) {
 namespace {
 	// A wall segment of `world` joining exactly these two ends, whichever way round.
 	construction::SegmentId segmentBetween(const construction::ConstructionWorld& world, glm::vec2 from, glm::vec2 to) {
-		const geometry::Vec2i64 first = geometry::quantize(Foundation::Vec2{from.x, from.y});
-		const geometry::Vec2i64 second = geometry::quantize(Foundation::Vec2{to.x, to.y});
+		const geometry::Vec2i64 first = geometry::quantize(cedar::Vec2{from.x, from.y});
+		const geometry::Vec2i64 second = geometry::quantize(cedar::Vec2{to.x, to.y});
 		for (const construction::WallSegment& segment : world.segments()) {
 			const geometry::Vec2i64 start = world.getVertex(segment.v0)->pos;
 			const geometry::Vec2i64 end = world.getVertex(segment.v1)->pos;
@@ -2825,7 +2825,7 @@ TEST_F(DrawingCutTest, AnOrderOnTheBlueprintAfterAMoveRefusesTheCutOnTheNext) {
 TEST(DrawingCutText, CountsTheWallsAndTheOpeningsByType) {
 	construction::ConstructionWorld world;
 	const auto						host =
-		world.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}, "Wood");
+		world.commitFoundation(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}, "Wood");
 	ASSERT_TRUE(host.ok());
 	const auto wall = world.commitSegment({1000, 1000}, {9000, 1000}, "Wood", "Standard", host.id, world.version());
 	ASSERT_TRUE(wall.ok());
@@ -2855,7 +2855,7 @@ TEST(DrawingCutText, CountsTheWallsAndTheOpeningsByType) {
 TEST(DrawingCutText, ABuiltCutSaysWhatItDemolishesThenWhatItCancels) {
 	construction::ConstructionWorld world;
 	const auto						host =
-		world.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}, "Wood");
+		world.commitFoundation(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}, "Wood");
 	ASSERT_TRUE(host.ok());
 	const auto built = world.commitSegment({1000, 1000}, {9000, 1000}, "Wood", "Standard", host.id, world.version());
 	const auto alsoBuilt = world.commitSegment({1000, 4000}, {9000, 4000}, "Wood", "Standard", host.id, world.version());
@@ -2880,7 +2880,7 @@ TEST(DrawingCutText, ABuiltCutSaysWhatItDemolishesThenWhatItCancels) {
 // The preview's input carries the scene's accent, the registry's merge distance, Alt as the
 // snap had it, and the tool's own close, the near-start rescue included.
 TEST_F(DrawingCloseTest, TheFeedbackInputCarriesTheAccentTheMergeDistanceAltAndTheToolsClose) {
-	const Foundation::Color accent{0.25F, 0.5F, 0.75F, 1.0F};
+	const cedar::Color accent{0.25F, 0.5F, 0.75F, 1.0F};
 	drawing = std::make_unique<world_sim::DrawingSystem>(
 		world_sim::DrawingSystem::Args{.world = &seen.world, .camera = &seen.camera, .navigation = nullptr, .accentColor = accent}
 	);
@@ -2942,9 +2942,9 @@ namespace {
 			const auto& foundations = drawing->world().foundations();
 			return foundations.size() == 1 ? foundations.front().ring : std::vector<geometry::Vec2i64>{};
 		}
-		static std::vector<geometry::Vec2i64> ringOf(std::initializer_list<Foundation::Vec2> corners) {
+		static std::vector<geometry::Vec2i64> ringOf(std::initializer_list<cedar::Vec2> corners) {
 			std::vector<geometry::Vec2i64> ring;
-			for (const Foundation::Vec2 corner : corners) {
+			for (const cedar::Vec2 corner : corners) {
 				ring.push_back(geometry::quantize(corner));
 			}
 			return ring;
@@ -4123,11 +4123,11 @@ namespace {
 	// preview read.
 	class DrawingSnapshotTest : public DrawingRectangleTest {
 	  protected:
-		static void expectPoint(Foundation::Vec2 actual, Foundation::Vec2 expected) {
+		static void expectPoint(cedar::Vec2 actual, cedar::Vec2 expected) {
 			EXPECT_FLOAT_EQ(actual.x, expected.x);
 			EXPECT_FLOAT_EQ(actual.y, expected.y);
 		}
-		static void expectNearPoint(Foundation::Vec2 actual, Foundation::Vec2 expected) {
+		static void expectNearPoint(cedar::Vec2 actual, cedar::Vec2 expected) {
 			EXPECT_NEAR(actual.x, expected.x, 1e-4F);
 			EXPECT_NEAR(actual.y, expected.y, 1e-4F);
 		}
@@ -4323,7 +4323,7 @@ namespace {
 			host = builtFloor({{-10.0F, -30.0F}, {10.0F, -30.0F}, {10.0F, -20.0F}, {-10.0F, -20.0F}});
 			construction::ConstructionWorld& built = drawing->world();
 			const auto						 placed = built.commitSegment(
-				geometry::quantize(Foundation::Vec2{1.0F, -26.0F}), geometry::quantize(Foundation::Vec2{7.0F, -26.0F}), "Wood", "Standard", host, built.version()
+				geometry::quantize(cedar::Vec2{1.0F, -26.0F}), geometry::quantize(cedar::Vec2{7.0F, -26.0F}), "Wood", "Standard", host, built.version()
 			);
 			ASSERT_TRUE(placed.ok());
 			wall = placed.id;

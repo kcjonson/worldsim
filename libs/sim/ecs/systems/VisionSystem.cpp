@@ -27,7 +27,7 @@
 #include <visibility/SightClip.h>
 #include <visibility/SightPolygon.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <algorithm>
 #include <cmath>
@@ -858,7 +858,7 @@ namespace ecs {
 					}
 
 					for (const geometry::Vec2i64& shorePoint : chunk->terrainPolygons().shorePoints) {
-						const Foundation::Vec2 meters = geometry::dequantize(shorePoint);
+						const cedar::Vec2 meters = geometry::dequantize(shorePoint);
 						const glm::vec2		   shoreWorldPos{meters.x, meters.y};
 
 						// Check if within sight radius

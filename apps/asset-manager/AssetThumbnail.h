@@ -13,10 +13,10 @@
 // thousands of triangles, and a ground def's detail shows it fifteen times. Only an animated preview of
 // an asset whose motion clip drives a part draws its meshes every frame.
 
-#include <graphics/Rect.h>
-#include <resources/RenderTarget.h>
-#include <ui/Component.h>
-#include <vector/Types.h>
+#include <cedar/graphics/Rect.h>
+#include <cedar/resources/RenderTarget.h>
+#include <sitka/Component.h>
+#include <cedar/vector/Types.h>
 
 #include <glm/vec2.hpp>
 
@@ -27,7 +27,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace Renderer {
+namespace cedar {
 	class CoordinateSystem;
 }
 
@@ -40,7 +40,7 @@ namespace asset_manager {
 
 	struct ThumbnailMesh; // one asset's meshes at one size and seed, as the cache keeps them (AssetThumbnail.cpp)
 
-	class AssetThumbnail : public ui::Component {
+	class AssetThumbnail : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -51,7 +51,7 @@ namespace asset_manager {
 			int			tiles = 1; // a ground tile repeated tiles x tiles; other assets ignore it
 			/// The app's, required: its pixel ratio says how many device pixels the picture needs, and it is
 			/// put back after the picture is drawn offscreen (there's no picture without it, logged).
-			Renderer::CoordinateSystem* coordinateSystem = nullptr;
+			cedar::CoordinateSystem* coordinateSystem = nullptr;
 		};
 
 		explicit AssetThumbnail(const Args& args);
@@ -82,24 +82,24 @@ namespace asset_manager {
 		void			   drawCollider();
 		// A point in the asset's pivot frame (its mesh's) in this box, by the fitToRect math the
 		// preview applied to the mesh.
-		[[nodiscard]] Foundation::Vec2 meshToLocal(const glm::vec2& point) const;
+		[[nodiscard]] cedar::Vec2 meshToLocal(const glm::vec2& point) const;
 
 		std::string							 defName;
 		uint32_t							 seed;
 		bool								 animated;
 		bool								 collider;
 		int									 tiles;
-		Renderer::CoordinateSystem*			 coordinateSystem;
-		Renderer::RenderTarget				 picture; // the still art at fetchedSize, in device pixels
+		cedar::CoordinateSystem*			 coordinateSystem;
+		cedar::RenderTarget				 picture; // the still art at fetchedSize, in device pixels
 		bool								 pictureStale = true;
 		int									 repeat = 1;						   // tiles, once the asset turns out to be a ground tile
 		std::shared_ptr<const ThumbnailMesh> mesh;								   // shared with the cache, which may drop it first
-		Foundation::Rect					 sourceBounds{0.0F, 0.0F, 0.0F, 0.0F}; // framed region of the current asset
-		Foundation::Rect					 targetRect{0.0F, 0.0F, 0.0F, 0.0F};   // the fit's target: this box, or one tile of it
-		std::optional<Foundation::Rect>		 clip;								   // a ground tile's square in targetRect
+		cedar::Rect					 sourceBounds{0.0F, 0.0F, 0.0F, 0.0F}; // framed region of the current asset
+		cedar::Rect					 targetRect{0.0F, 0.0F, 0.0F, 0.0F};   // the fit's target: this box, or one tile of it
+		std::optional<cedar::Rect>		 clip;								   // a ground tile's square in targetRect
 		bool								 dirty = true;
 		uint64_t							 cacheGen = 0; // the cache's generation when mesh was fetched; a reload since => refetch
-		Foundation::Vec2					 fetchedSize{0.0F, 0.0F};
+		cedar::Vec2					 fetchedSize{0.0F, 0.0F};
 		float								 fetchedScale = 0.0F;
 	};
 

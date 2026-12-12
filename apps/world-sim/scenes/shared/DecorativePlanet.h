@@ -13,7 +13,7 @@
 
 #include "GlobeView.h"
 
-#include <graphics/Color.h>
+#include <cedar/graphics/Color.h>
 
 namespace world_sim {
 
@@ -21,7 +21,7 @@ class DecorativePlanet {
   public:
 	void update(float dt);
 	// `backdrop` is the scrim's colour, the scene's clear colour.
-	void render(const Foundation::Rect& rect, const Renderer::Viewport& window, Foundation::Color backdrop);
+	void render(const cedar::Rect& rect, const cedar::Viewport& window, cedar::Color backdrop);
 
   private:
 	GlobeView globe;

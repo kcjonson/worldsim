@@ -18,7 +18,7 @@ namespace {
 	  protected:
 		void SetUp() override {
 			const auto foundation = topology.commitFoundation(
-				std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}}, "Wood"
+				std::vector<cedar::Vec2>{{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}}, "Wood"
 			);
 			ASSERT_TRUE(foundation.ok());
 			foundationId = foundation.id;

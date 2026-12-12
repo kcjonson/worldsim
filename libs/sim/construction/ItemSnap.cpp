@@ -41,7 +41,7 @@ namespace construction {
 			return std::llround(degrees / assets::kTurnQuantumDegrees);
 		}
 
-		uint32_t directionQuanta(::Foundation::Vec2 start, ::Foundation::Vec2 end) {
+		uint32_t directionQuanta(::cedar::Vec2 start, ::cedar::Vec2 end) {
 			const double degrees =
 				std::atan2(static_cast<double>(end.y - start.y), static_cast<double>(end.x - start.x)) * 180.0 / std::numbers::pi;
 			return assets::turnQuantaFromDegrees(degrees);
@@ -50,7 +50,7 @@ namespace construction {
 	} // namespace
 
 	std::optional<uint32_t>
-	itemAlignmentQuanta(const ConstructionWorld& world, ::Foundation::Vec2 pivot, const assets::SnappingConfig& snapping) {
+	itemAlignmentQuanta(const ConstructionWorld& world, ::cedar::Vec2 pivot, const assets::SnappingConfig& snapping) {
 		const float				range = snapping.itemAlignRangeMeters;
 		std::optional<uint32_t> direction;
 		float					best = std::numeric_limits<float>::infinity();
@@ -140,13 +140,13 @@ namespace construction {
 		return wrapQuanta(static_cast<int64_t>(turnQuanta) + (direction > 0 ? *nearest : -*nearest));
 	}
 
-	double turnDegreesToward(::Foundation::Vec2 pivot, ::Foundation::Vec2 pointer) {
+	double turnDegreesToward(::cedar::Vec2 pivot, ::cedar::Vec2 pointer) {
 		const double across = static_cast<double>(pointer.x) - static_cast<double>(pivot.x);
 		const double down = static_cast<double>(pointer.y) - static_cast<double>(pivot.y);
 		return std::atan2(-across, down) * 180.0 / std::numbers::pi;
 	}
 
-	std::vector<FlushFace> wallFaces(const ConstructionWorld& world, ::Foundation::Vec2 point, float rangeMeters) {
+	std::vector<FlushFace> wallFaces(const ConstructionWorld& world, ::cedar::Vec2 point, float rangeMeters) {
 		std::vector<FlushFace> faces;
 		for (const WallSegment& wall : world.segments()) {
 			const std::optional<WallBand> band = wallBand(world, wall);
@@ -157,8 +157,8 @@ namespace construction {
 			if (length <= 0.0F || glm::distance(point, band->closestPoint(point)) > rangeMeters) {
 				continue;
 			}
-			const ::Foundation::Vec2 along = (band->end - band->start) / length;
-			const ::Foundation::Vec2 left{-along.y, along.x};
+			const ::cedar::Vec2 along = (band->end - band->start) / length;
+			const ::cedar::Vec2 left{-along.y, along.x};
 			const float				 half = band->halfThicknessMeters;
 			faces.push_back({.start = band->start + left * half, .end = band->end + left * half, .outwardNormal = left});
 			faces.push_back({.start = band->start - left * half, .end = band->end - left * half, .outwardNormal = -left});
@@ -166,49 +166,49 @@ namespace construction {
 		return faces;
 	}
 
-	void appendRingFaces(const std::vector<::Foundation::Vec2>& ring, std::vector<FlushFace>& faces) {
+	void appendRingFaces(const std::vector<::cedar::Vec2>& ring, std::vector<FlushFace>& faces) {
 		double doubledArea = 0.0;
 		for (std::size_t i = 0; i < ring.size(); ++i) {
-			const ::Foundation::Vec2& from = ring[i];
-			const ::Foundation::Vec2& to = ring[(i + 1) % ring.size()];
+			const ::cedar::Vec2& from = ring[i];
+			const ::cedar::Vec2& to = ring[(i + 1) % ring.size()];
 			doubledArea += (static_cast<double>(from.x) * to.y) - (static_cast<double>(to.x) * from.y);
 		}
 		// A ring of positive area runs counter-clockwise in the maths' frame (clockwise on the screen, +y down), so
 		// its outside is on the right of each edge: (dy, -dx).
 		const float outside = doubledArea > 0.0 ? 1.0F : -1.0F;
 		for (std::size_t i = 0; i < ring.size(); ++i) {
-			const ::Foundation::Vec2 start = ring[i];
-			const ::Foundation::Vec2 end = ring[(i + 1) % ring.size()];
+			const ::cedar::Vec2 start = ring[i];
+			const ::cedar::Vec2 end = ring[(i + 1) % ring.size()];
 			const float				 length = glm::distance(start, end);
 			if (length <= 0.0F) {
 				continue;
 			}
-			const ::Foundation::Vec2 along = (end - start) / length;
-			faces.push_back({.start = start, .end = end, .outwardNormal = ::Foundation::Vec2{along.y, -along.x} * outside});
+			const ::cedar::Vec2 along = (end - start) / length;
+			faces.push_back({.start = start, .end = end, .outwardNormal = ::cedar::Vec2{along.y, -along.x} * outside});
 		}
 	}
 
-	::Foundation::Vec2 flushSlide(
-		const std::vector<std::vector<::Foundation::Vec2>>& reservedRings,
+	::cedar::Vec2 flushSlide(
+		const std::vector<std::vector<::cedar::Vec2>>& reservedRings,
 		const std::vector<FlushFace>&						faces,
 		const assets::SnappingConfig&						snapping
 	) {
 		const float			   parallelSine = std::sin(snapping.guideDirectionToleranceDegrees * std::numbers::pi_v<float> / 180.0F);
 		const float			   radius = snapping.edgeSnapRadiusMeters;
 		std::vector<FlushFace> edges;
-		for (const std::vector<::Foundation::Vec2>& ring : reservedRings) {
+		for (const std::vector<::cedar::Vec2>& ring : reservedRings) {
 			appendRingFaces(ring, edges);
 		}
-		::Foundation::Vec2 best{0.0F, 0.0F};
+		::cedar::Vec2 best{0.0F, 0.0F};
 		float			   bestDistance = std::numeric_limits<float>::infinity();
 		for (const FlushFace& face : faces) {
 			const float faceLength = glm::distance(face.start, face.end);
 			if (faceLength <= 0.0F) {
 				continue;
 			}
-			const ::Foundation::Vec2 faceAlong = (face.end - face.start) / faceLength;
+			const ::cedar::Vec2 faceAlong = (face.end - face.start) / faceLength;
 			for (const FlushFace& edge : edges) {
-				const ::Foundation::Vec2 edgeAlong = glm::normalize(edge.end - edge.start);
+				const ::cedar::Vec2 edgeAlong = glm::normalize(edge.end - edge.start);
 				const bool				 parallel = std::abs((edgeAlong.x * faceAlong.y) - (edgeAlong.y * faceAlong.x)) <= parallelSine;
 				if (!parallel || glm::dot(edge.outwardNormal, face.outwardNormal) >= 0.0F) {
 					continue;

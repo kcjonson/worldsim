@@ -1,14 +1,14 @@
 #pragma once
 
-// One key of an InputSnapshot: theme::key(frame.input, foundation::Key::Escape).pressed().
+// One key of an InputSnapshot: theme::key(frame.input, sitka::Key::Escape).pressed().
 
-#include <input/InputTypes.h>
+#include <sitka/input/InputTypes.h>
 
 #include <cstddef>
 
 namespace theme {
 
-	inline const foundation::ButtonState& key(const foundation::InputSnapshot& input, foundation::Key which) {
+	inline const sitka::ButtonState& key(const sitka::InputSnapshot& input, sitka::Key which) {
 		return input.keys.at(static_cast<std::size_t>(which));
 	}
 

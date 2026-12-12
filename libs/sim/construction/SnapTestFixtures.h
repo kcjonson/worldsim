@@ -23,7 +23,7 @@
 
 namespace construction::snap_test {
 
-	using ::Foundation::Vec2;
+	using ::cedar::Vec2;
 
 	inline constexpr double		  kRadiansPerDegree = std::numbers::pi / 180.0;
 	inline constexpr std::int64_t kWallHalfThicknessMm = 100; // a 0.2 m wall

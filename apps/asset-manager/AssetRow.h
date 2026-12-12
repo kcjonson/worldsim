@@ -6,22 +6,22 @@
 
 #include "AssetThumbnail.h"
 
-#include <ui/components/Control.h>
-#include <ui/shapes/Icon.h>
+#include <sitka/components/Control.h>
+#include <sitka/shapes/Icon.h>
 
 #include <functional>
 #include <string>
 
 namespace asset_manager {
 
-	class AssetRow : public ui::Control {
+	class AssetRow : public sitka::Control {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
 			std::string								defName;
 			bool									selected = false;
 			std::function<void(const std::string&)> onSelect;
-			Renderer::CoordinateSystem*				coordinateSystem = nullptr; // the app's, for the thumbnail's detail
+			cedar::CoordinateSystem*				coordinateSystem = nullptr; // the app's, for the thumbnail's detail
 		};
 
 		explicit AssetRow(const Args& args);
@@ -29,7 +29,7 @@ namespace asset_manager {
 		void setSelected(bool value);
 
 		[[nodiscard]] const char* typeName() const override { return "AssetRow"; }
-		[[nodiscard]] ui::StyleId themeStyle() const override;
+		[[nodiscard]] sitka::StyleId themeStyle() const override;
 
 	  protected:
 		void onMount() override;
@@ -39,11 +39,11 @@ namespace asset_manager {
 		std::string								defName;
 		bool									selectedAtStart;
 		std::function<void(const std::string&)> onSelect;
-		Renderer::CoordinateSystem*				coordinateSystem;
-		ui::Ref<ui::Rectangle>					bar;
+		cedar::CoordinateSystem*				coordinateSystem;
+		sitka::Ref<sitka::Rectangle>					bar;
 	};
 
-	class GroupHeaderRow : public ui::Control {
+	class GroupHeaderRow : public sitka::Control {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -55,7 +55,7 @@ namespace asset_manager {
 		explicit GroupHeaderRow(const Args& args);
 
 		[[nodiscard]] const char* typeName() const override { return "GroupHeaderRow"; }
-		[[nodiscard]] ui::StyleId themeStyle() const override;
+		[[nodiscard]] sitka::StyleId themeStyle() const override;
 
 	  protected:
 		void onMount() override;

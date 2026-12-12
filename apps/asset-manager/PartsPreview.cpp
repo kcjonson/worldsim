@@ -4,9 +4,9 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/TurnQuanta.h>
 #include <assets/ViewConfig.h>
-#include <font/FontRenderer.h>
-#include <primitives/Primitives.h>
-#include <utils/Log.h>
+#include <cedar/font/FontRenderer.h>
+#include <cedar/primitives/Primitives.h>
+#include <cedar/utils/Log.h>
 
 #include <algorithm>
 #include <cmath>
@@ -119,7 +119,7 @@ namespace asset_manager {
 	}
 
 	void PartsPreview::render() {
-		const Foundation::Vec2 size = getSize();
+		const cedar::Vec2 size = getSize();
 		if (size.x <= 0.0F || size.y <= 0.0F || refresh() == nullptr) {
 			return;
 		}
@@ -149,12 +149,12 @@ namespace asset_manager {
 		}
 		// The footprint overlay's colour: a mark is a footprint, lifted to where its part draws. The theme's accent, which
 		// picks the row out in the list, is an amber that is lost on wood.
-		Foundation::Color edge = worldview::colorOf(look().footprintColor);
+		cedar::Color edge = worldview::colorOf(look().footprintColor);
 		edge.a = opacity();
-		Foundation::Color wash = edge;
+		cedar::Color wash = edge;
 		wash.a *= kMarkedWashAlpha;
 		const float					  width = look().footprintWidth * (kind == Kind::Large ? kMarkedEdgeLarge : kMarkedEdgeSheetCell);
-		std::vector<Foundation::Vec2> points;
+		std::vector<cedar::Vec2> points;
 		std::vector<uint16_t>		  fan;
 		for (const std::vector<glm::vec2>& region : markedRegions) {
 			points.clear();
@@ -166,7 +166,7 @@ namespace asset_manager {
 			for (size_t corner = 1; corner + 1 < points.size(); ++corner) {
 				fan.insert(fan.end(), {uint16_t{0}, static_cast<uint16_t>(corner), static_cast<uint16_t>(corner + 1)});
 			}
-			Renderer::Primitives::drawTriangles({
+			cedar::Primitives::drawTriangles({
 				.vertices = points.data(),
 				.indices = fan.data(),
 				.vertexCount = points.size(),
@@ -175,23 +175,23 @@ namespace asset_manager {
 				.id = "parts_preview_marked",
 				.key = drawKey(),
 			});
-			Renderer::Primitives::drawPolyline(
+			cedar::Primitives::drawPolyline(
 				{.points = points, .width = width, .color = edge, .closed = true, .id = "parts_preview_marked", .key = drawKey()}
 			);
 		}
 	}
 
-	void PartsPreview::drawRefusedNote(Foundation::Vec2 size) {
+	void PartsPreview::drawRefusedNote(cedar::Vec2 size) {
 		// The full reason is the validation list's and the log's; the preview says only why it is blank, shorter in a sheet cell.
 		const std::string text = size.x >= kFullNoteWidth ? "No view at this turn: over " + std::to_string(assets::kMaxViewVertices) + " vertices" : "No view";
 		const float		  scale = size.x >= kFullNoteWidth ? 1.0F : kCellNoteScale;
 		glm::vec2		  measured{0.0F};
-		if (const Renderer::FontRenderer* fonts = Renderer::Primitives::getFontRenderer()) {
+		if (const cedar::FontRenderer* fonts = cedar::Primitives::getFontRenderer()) {
 			measured = fonts->MeasureText(text, scale);
 		}
-		Foundation::Color color = worldview::colorOf(look().refusedTint);
+		cedar::Color color = worldview::colorOf(look().refusedTint);
 		color.a = opacity();
-		Renderer::Primitives::drawText({
+		cedar::Primitives::drawText({
 			.text = text,
 			.position = {(size.x - measured.x) * 0.5F, (size.y - measured.y) * 0.5F},
 			.scale = scale,

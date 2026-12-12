@@ -81,7 +81,7 @@
 #include <assets/RecipeRegistry.h>
 #include <assets/ShippedEntries.test.h>
 #include <test-support/TempFolder.h>
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <benchmark/benchmark.h>
 
@@ -106,22 +106,22 @@ namespace {
 	class QuietLogs {
 	  public:
 		QuietLogs() {
-			foundation::Logger::initialize();
+			cedar::Logger::initialize();
 			for (std::size_t category = 0; category < saved.size(); ++category) {
-				saved[category] = foundation::Logger::getLevel(static_cast<foundation::LogCategory>(category));
-				foundation::Logger::setLevel(static_cast<foundation::LogCategory>(category), foundation::LogLevel::Warning);
+				saved[category] = cedar::Logger::getLevel(static_cast<cedar::LogCategory>(category));
+				cedar::Logger::setLevel(static_cast<cedar::LogCategory>(category), cedar::LogLevel::Warning);
 			}
 		}
 		~QuietLogs() {
 			for (std::size_t category = 0; category < saved.size(); ++category) {
-				foundation::Logger::setLevel(static_cast<foundation::LogCategory>(category), saved[category]);
+				cedar::Logger::setLevel(static_cast<cedar::LogCategory>(category), saved[category]);
 			}
 		}
 		QuietLogs(const QuietLogs&) = delete;
 		QuietLogs& operator=(const QuietLogs&) = delete;
 
 	  private:
-		std::array<foundation::LogLevel, static_cast<std::size_t>(foundation::LogCategory::Count)> saved{};
+		std::array<cedar::LogLevel, static_cast<std::size_t>(cedar::LogCategory::Count)> saved{};
 	};
 
 #ifdef DEVELOPMENT_BUILD

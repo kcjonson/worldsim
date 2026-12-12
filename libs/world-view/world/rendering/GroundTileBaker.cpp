@@ -8,12 +8,12 @@
 #include <assets/AssetRegistry.h>
 #include <assets/GroundLayer.h>
 #include <assets/VariantSeed.h>
-#include <graphics/Color.h>
-#include <primitives/Primitives.h>
-#include <resources/RenderTarget.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/primitives/Primitives.h>
+#include <cedar/resources/RenderTarget.h>
 #include <threading/TaskPool.h>
-#include <utils/Log.h>
-#include <vector/Types.h>
+#include <cedar/utils/Log.h>
+#include <cedar/vector/Types.h>
 
 #include <algorithm>
 #include <chrono>
@@ -49,18 +49,18 @@ namespace worldview {
 		// that miss the target dropped. buildPaths has already put every path that crosses the tile edge
 		// back in at the opposite one, right after the original, so the target's clip is the whole wrap.
 		struct Triangles {
-			std::vector<Foundation::Vec2>  positions; // 3 a triangle
-			std::vector<Foundation::Color> colors;
+			std::vector<cedar::Vec2>  positions; // 3 a triangle
+			std::vector<cedar::Color> colors;
 		};
 
-		Triangles scaleTriangles(std::span<const renderer::TessellatedMesh> meshes, float scale, float renderSize) {
+		Triangles scaleTriangles(std::span<const cedar::TessellatedMesh> meshes, float scale, float renderSize) {
 			Triangles				out;
-			const Foundation::Color fallback(0.7F, 0.7F, 0.7F, 1.0F);
-			for (const renderer::TessellatedMesh& mesh : meshes) {
+			const cedar::Color fallback(0.7F, 0.7F, 0.7F, 1.0F);
+			for (const cedar::TessellatedMesh& mesh : meshes) {
 				const bool hasColors = mesh.hasColors();
 				for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
-					Foundation::Vec2  p[3];
-					Foundation::Color c[3];
+					cedar::Vec2  p[3];
+					cedar::Color c[3];
 					float			  minX = std::numeric_limits<float>::max();
 					float			  minY = minX;
 					float			  maxX = -minX;
@@ -159,7 +159,7 @@ namespace worldview {
 	}
 
 	std::vector<uint8_t>
-	GroundTileBaker::render(std::span<const renderer::TessellatedMesh> meshes, float periodMeters, int renderSize) const {
+	GroundTileBaker::render(std::span<const cedar::TessellatedMesh> meshes, float periodMeters, int renderSize) const {
 		const float		size = static_cast<float>(renderSize);
 		const Triangles triangles = scaleTriangles(meshes, size / periodMeters, size);
 		const size_t	triangleCount = triangles.positions.size() / 3;
@@ -167,8 +167,8 @@ namespace worldview {
 		const bool		tiled = tileSize < renderSize;
 
 		const std::vector<uint16_t>&   indices = sequentialIndices();
-		std::vector<Foundation::Vec2>  chunkPositions;
-		std::vector<Foundation::Color> chunkColors;
+		std::vector<cedar::Vec2>  chunkPositions;
+		std::vector<cedar::Color> chunkColors;
 		chunkPositions.reserve(kTrianglesPerDraw * 3);
 		chunkColors.reserve(kTrianglesPerDraw * 3);
 
@@ -180,7 +180,7 @@ namespace worldview {
 			const int height = std::min(tileSize, renderSize - y0);
 			for (int x0 = 0; x0 < renderSize; x0 += tileSize) {
 				const int			   width = std::min(tileSize, renderSize - x0);
-				Renderer::RenderTarget target = Renderer::RenderTarget::create(width, height);
+				cedar::RenderTarget target = cedar::RenderTarget::create(width, height);
 				if (!target.isValid()) {
 					LOG_ERROR(Engine, "GroundTileBaker: could not create a %dx%d render target", width, height);
 					return {};
@@ -188,30 +188,30 @@ namespace worldview {
 				target.begin();
 				// The screen-space fallback projection (no coordinate system) matches the target exactly.
 				// After begin(), so the size is the target's, not remembered as the backbuffer's.
-				Renderer::Primitives::setCoordinateSystem(nullptr);
-				Renderer::Primitives::setViewport(width, height);
-				Renderer::Primitives::clear(Foundation::Color(0.0F, 0.0F, 0.0F, 0.0F));
-				Renderer::Primitives::beginFrame();
+				cedar::Primitives::setCoordinateSystem(nullptr);
+				cedar::Primitives::setViewport(width, height);
+				cedar::Primitives::clear(cedar::Color(0.0F, 0.0F, 0.0F, 0.0F));
+				cedar::Primitives::beginFrame();
 
 				// Each draw is flushed on its own, so the batch never holds more than one draw's triangles.
 				const auto drawChunk = [&] {
 					if (chunkPositions.empty()) {
 						return;
 					}
-					Renderer::Primitives::drawTriangles({
+					cedar::Primitives::drawTriangles({
 						.vertices = chunkPositions.data(),
 						.indices = indices.data(),
 						.vertexCount = chunkPositions.size(),
 						.indexCount = chunkPositions.size(),
 						.colors = chunkColors.data(),
 					});
-					Renderer::Primitives::flush();
+					cedar::Primitives::flush();
 					chunkPositions.clear();
 					chunkColors.clear();
 				};
-				const Foundation::Vec2 origin(static_cast<float>(x0), static_cast<float>(y0));
+				const cedar::Vec2 origin(static_cast<float>(x0), static_cast<float>(y0));
 				for (size_t t = 0; t < triangleCount; ++t) {
-					const Foundation::Vec2* p = &triangles.positions[t * 3];
+					const cedar::Vec2* p = &triangles.positions[t * 3];
 					if (tiled) {
 						const float minX = std::min({p[0].x, p[1].x, p[2].x}) - origin.x;
 						const float maxX = std::max({p[0].x, p[1].x, p[2].x}) - origin.x;
@@ -230,7 +230,7 @@ namespace worldview {
 					}
 				}
 				drawChunk();
-				Renderer::Primitives::endFrame();
+				cedar::Primitives::endFrame();
 
 				tilePixels.resize(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
 				target.readPixels(tilePixels);
@@ -341,7 +341,7 @@ namespace worldview {
 
 		// The renders one after another on this thread, then the filters side by side on the pool.
 		std::vector<std::vector<uint8_t>>	   drawn(variants.size());
-		std::vector<renderer::TessellatedMesh> meshes;
+		std::vector<cedar::TessellatedMesh> meshes;
 		for (size_t v = 0; v < variants.size(); ++v) {
 			if (!variants[v].paths.heightMeshesAt(static_cast<float>(bake.pixelsPerMeter), meshes)) {
 				LOG_ERROR(Engine, "GroundTileBaker: '%s' variant %u has no heights to draw", bake.defName.c_str(), variants[v].variant);
@@ -392,7 +392,7 @@ namespace worldview {
 
 		const int							   levels = mipCount(bake.layerSize);
 		ground::LinearImage					   mip0;
-		std::vector<renderer::TessellatedMesh> meshes;
+		std::vector<cedar::TessellatedMesh> meshes;
 		for (int level = 0; level < levels; ++level) {
 			const int	size = std::max(1, bake.layerSize >> level);
 			const int	supersample = supersampleFor(level);
@@ -411,7 +411,7 @@ namespace worldview {
 			sample.renderSize = renderSize;
 			sample.supersample = supersample;
 			sample.meshCount = meshes.size();
-			for (const renderer::TessellatedMesh& mesh : meshes) {
+			for (const cedar::TessellatedMesh& mesh : meshes) {
 				sample.vertexCount += mesh.vertices.size();
 			}
 

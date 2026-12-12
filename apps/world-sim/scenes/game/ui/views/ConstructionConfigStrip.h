@@ -10,8 +10,8 @@
 
 #include "scenes/game/world/construction/DrawingSystem.h"
 
-#include <ui/shapes/Rectangle.h>
-#include <ui/shapes/Text.h>
+#include <sitka/shapes/Rectangle.h>
+#include <sitka/shapes/Text.h>
 
 #include <functional>
 #include <string>
@@ -20,7 +20,7 @@
 
 namespace world_sim {
 
-	class ConstructionConfigStrip : public ui::Rectangle {
+	class ConstructionConfigStrip : public sitka::Rectangle {
 	  public:
 		static constexpr float kHeight = 56.0F;
 
@@ -63,17 +63,17 @@ namespace world_sim {
 		std::vector<std::pair<std::string, float>>	materials;
 		std::vector<ThicknessPresetInfo>			presets;
 		DrawingStatus								status;
-		ui::ColorToken								messageColor{};
-		ui::Ref<ui::Component>						toolPicker;
-		std::vector<ui::Ref<ui::Component>>			toolCards;
-		ui::Ref<ui::Component>						modifyToggle;
-		std::vector<ui::Ref<ui::Component>>			modifyCards;
-		ui::Ref<ui::Component>						materialCards;
-		ui::Ref<ui::Component>						presetCards;
-		ui::Ref<ui::Component>						readouts;
-		ui::Ref<ui::Text>							readoutTop;
-		ui::Ref<ui::Text>							readoutBottom;
-		ui::Ref<ui::Text>							message;
+		sitka::ColorToken								messageColor{};
+		sitka::Ref<sitka::Component>						toolPicker;
+		std::vector<sitka::Ref<sitka::Component>>			toolCards;
+		sitka::Ref<sitka::Component>						modifyToggle;
+		std::vector<sitka::Ref<sitka::Component>>			modifyCards;
+		sitka::Ref<sitka::Component>						materialCards;
+		sitka::Ref<sitka::Component>						presetCards;
+		sitka::Ref<sitka::Component>						readouts;
+		sitka::Ref<sitka::Text>							readoutTop;
+		sitka::Ref<sitka::Text>							readoutBottom;
+		sitka::Ref<sitka::Text>							message;
 	};
 
 } // namespace world_sim

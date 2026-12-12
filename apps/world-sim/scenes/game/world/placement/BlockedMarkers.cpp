@@ -4,7 +4,7 @@
 #include <assets/PartsAsset.h>
 #include <assets/ViewConfig.h>
 #include <ecs/systems/PlacedItemSystem.h>
-#include <primitives/Primitives.h>
+#include <cedar/primitives/Primitives.h>
 
 #include <algorithm>
 #include <string>
@@ -43,27 +43,27 @@ namespace world_sim {
 				}
 			}
 			const glm::vec2 north{entry.position.x, northmost - top * heightRatio};
-			Foundation::Vec2			   screen = camera.worldToScreen(north.x, north.y, viewportW, viewportH, pixelsPerMeter);
+			cedar::Vec2			   screen = camera.worldToScreen(north.x, north.y, viewportW, viewportH, pixelsPerMeter);
 			screen.y -= radius + kGapUiPx * uiScale;
 			if (screen.x < -radius || screen.y < -radius || screen.x > static_cast<float>(viewportW) + radius ||
 				screen.y > static_cast<float>(viewportH) + radius) {
 				return;
 			}
 			const std::string id = "blocked-marker-" + std::to_string(entry.entity);
-			Renderer::Primitives::drawCircle(Renderer::Primitives::CircleArgs{
-				.center = Foundation::Vec2{screen.x, screen.y},
+			cedar::Primitives::drawCircle(cedar::Primitives::CircleArgs{
+				.center = cedar::Vec2{screen.x, screen.y},
 				.radius = radius,
-				.style = Foundation::CircleStyle{.fill = look.fill, .border = Foundation::BorderStyle{.color = look.rim, .width = 1.5F * uiScale}},
+				.style = cedar::CircleStyle{.fill = look.fill, .border = cedar::BorderStyle{.color = look.rim, .width = 1.5F * uiScale}},
 				.id = id.c_str(),
 				.key = kMarkerKey,
 			});
-			Renderer::Primitives::drawText(Renderer::Primitives::TextArgs{
+			cedar::Primitives::drawText(cedar::Primitives::TextArgs{
 				.text = "!",
-				.position = Foundation::Vec2{screen.x - radius, screen.y - radius},
+				.position = cedar::Vec2{screen.x - radius, screen.y - radius},
 				.scale = uiScale,
 				.color = look.mark,
-				.hAlign = Foundation::HorizontalAlign::Center,
-				.vAlign = Foundation::VerticalAlign::Middle,
+				.hAlign = cedar::HorizontalAlign::Center,
+				.vAlign = cedar::VerticalAlign::Middle,
 				.boxWidth = radius * 2.0F,
 				.boxHeight = radius * 2.0F,
 				.id = id.c_str(),

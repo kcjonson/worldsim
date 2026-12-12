@@ -3,24 +3,24 @@
 #include "scenes/shared/SalalUi.h"
 
 #include <theme/Panel.h>
-#include <ui/components/Badge.h>
-#include <ui/components/Divider.h>
-#include <ui/components/Stat.h>
-#include <ui/shapes/Icon.h>
-#include <ui/shapes/Rectangle.h>
-#include <ui/shapes/Text.h>
+#include <sitka/components/Badge.h>
+#include <sitka/components/Divider.h>
+#include <sitka/components/Stat.h>
+#include <sitka/shapes/Icon.h>
+#include <sitka/shapes/Rectangle.h>
+#include <sitka/shapes/Text.h>
 
 namespace world_sim {
 
 	namespace {
-		namespace family = ui::tokens::font::family;
+		namespace family = sitka::tokens::font::family;
 	}
 
-	void LandingSiteDetailsPanel::mount(ui::Ref<ui::Component> host, const ui::Theme& themeRef) {
+	void LandingSiteDetailsPanel::mount(sitka::Ref<sitka::Component> host, const sitka::Theme& themeRef) {
 		theme = &themeRef;
-		ui::Ref<::theme::Panel> frame = host.addChild<::theme::Panel>({
+		sitka::Ref<::theme::Panel> frame = host.addChild<::theme::Panel>({
 			.id = "landing_zone",
-			.size = {ui::percent(100.0F), 0.0F},
+			.size = {sitka::percent(100.0F), 0.0F},
 			.layout = {.flexGrow = 1.0F},
 			.title = "Landing Zone",
 			.kicker = "Site Analysis",
@@ -31,31 +31,31 @@ namespace world_sim {
 	}
 
 	void LandingSiteDetailsPanel::resetContent() {
-		ui::Component* shownBody = body.get();
+		sitka::Component* shownBody = body.get();
 		if (shownBody == nullptr) {
 			return;
 		}
 		if (content.get() != nullptr) {
 			shownBody->removeChild(content);
 		}
-		content = body.addChild<ui::Component>({
+		content = body.addChild<sitka::Component>({
 			.id = "landing_details",
-			.size = {ui::percent(100.0F), 0.0F},
+			.size = {sitka::percent(100.0F), 0.0F},
 			.layout =
-				{.display = ui::Display::Flex,
-				 .flexDirection = ui::FlexDirection::Column,
+				{.display = sitka::Display::Flex,
+				 .flexDirection = sitka::FlexDirection::Column,
 				 .gap = theme->get(tokens::spacing::space2),
 				 .flexGrow = 1.0F},
-			.overflow = ui::Overflow::Scroll,
+			.overflow = sitka::Overflow::Scroll,
 		});
 	}
 
 	// Coordinates: crosshair + teal mono readout.
 	void LandingSiteDetailsPanel::addCoordinates(const std::string& coords) {
-		ui::Ref<ui::Component> row =
-			content.addChild<ui::Component>({.layout = {.display = ui::Display::Flex, .gap = 6.0F, .alignItems = ui::AlignItems::Center}});
-		row.addChild<ui::Icon>({.size = {14.0F, 14.0F}, .style = {.color = theme->get(tokens::color::dataBright)}, .name = "crosshair"});
-		row.addChild<ui::Text>({
+		sitka::Ref<sitka::Component> row =
+			content.addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = 6.0F, .alignItems = sitka::AlignItems::Center}});
+		row.addChild<sitka::Icon>({.size = {14.0F, 14.0F}, .style = {.color = theme->get(tokens::color::dataBright)}, .name = "crosshair"});
+		row.addChild<sitka::Text>({
 			.style = world_sim::text(*theme, {.family = family::mono, .size = tokens::fontSize::fsSm, .color = tokens::color::dataBright}),
 			.text = coords,
 		});
@@ -67,7 +67,7 @@ namespace world_sim {
 			return;
 		}
 		addCoordinates(coords);
-		content.addChild<ui::Text>({
+		content.addChild<sitka::Text>({
 			.id = "landing_surveying",
 			.style = world_sim::text(*theme, {.family = family::mono, .size = tokens::fontSize::fsSm, .color = tokens::color::textDim}),
 			.text = "Surveying...",
@@ -80,21 +80,21 @@ namespace world_sim {
 			return;
 		}
 		const float		space2 = theme->get(tokens::spacing::space2);
-		const ui::Style label = world_sim::text(
+		const sitka::Style label = world_sim::text(
 			*theme,
 			{.family = family::mono,
 			 .size = tokens::fontSize::fs2xs,
 			 .color = tokens::color::textDim,
 			 .tracking = tokens::letterSpacing::lsWider,
-			 .transform = Foundation::TextTransform::Uppercase}
+			 .transform = cedar::TextTransform::Uppercase}
 		);
 
 		addCoordinates(details.coords);
 
 		// Biome-name header.
 		if (!details.biomeName.empty()) {
-			content.addChild<ui::Text>({
-				.size = {ui::percent(100.0F), ui::kAuto},
+			content.addChild<sitka::Text>({
+				.size = {sitka::percent(100.0F), sitka::kAuto},
 				.style = world_sim::text(
 					*theme, {.family = family::display, .size = tokens::fontSize::fsXl, .color = tokens::color::textBright}
 				),
@@ -104,37 +104,37 @@ namespace world_sim {
 		}
 
 		if (details.recommended) {
-			content.addChild<ui::Badge>({.label = "Recommended", .tone = ui::Tone::Positive, .dot = true});
+			content.addChild<sitka::Badge>({.label = "Recommended", .tone = sitka::Tone::Positive, .dot = true});
 		}
 
 		// Stat row: temp range / rainfall.
 		if (!details.tempRange.empty() || !details.rainfall.empty()) {
-			ui::Ref<ui::Component> row =
-				content.addChild<ui::Component>({.size = {ui::percent(100.0F), ui::kAuto}, .layout = {.display = ui::Display::Flex}});
+			sitka::Ref<sitka::Component> row =
+				content.addChild<sitka::Component>({.size = {sitka::percent(100.0F), sitka::kAuto}, .layout = {.display = sitka::Display::Flex}});
 			if (!details.tempRange.empty()) {
-				row.addChild<ui::Stat>(
-					{.size = {ui::percent(55.0F), ui::kAuto},
+				row.addChild<sitka::Stat>(
+					{.size = {sitka::percent(55.0F), sitka::kAuto},
 					 .label = "Temp Range",
 					 .value = details.tempRange,
-					 .controlSize = ui::ControlSize::Sm}
+					 .controlSize = sitka::ControlSize::Sm}
 				);
 			}
 			if (!details.rainfall.empty()) {
-				row.addChild<ui::Stat>(
-					{.label = "Rainfall", .value = details.rainfall, .tone = ui::Tone::Info, .controlSize = ui::ControlSize::Sm}
+				row.addChild<sitka::Stat>(
+					{.label = "Rainfall", .value = details.rainfall, .tone = sitka::Tone::Info, .controlSize = sitka::ControlSize::Sm}
 				);
 			}
 		}
 
 		// Difficulty inset with skull pips.
 		if (details.difficulty > 0) {
-			ui::Ref<ui::Rectangle> row = content.addChild<ui::Rectangle>({
-				.size = {ui::percent(100.0F), 36.0F},
+			sitka::Ref<sitka::Rectangle> row = content.addChild<sitka::Rectangle>({
+				.size = {sitka::percent(100.0F), 36.0F},
 				.layout =
-					{.display = ui::Display::Flex,
+					{.display = sitka::Display::Flex,
 					 .padding = {0.0F, theme->get(tokens::spacing::space3), 0.0F, theme->get(tokens::spacing::space3)},
-					 .alignItems = ui::AlignItems::Center,
-					 .justifyContent = ui::JustifyContent::SpaceBetween},
+					 .alignItems = sitka::AlignItems::Center,
+					 .justifyContent = sitka::JustifyContent::SpaceBetween},
 				.style = {
 					.backgroundColor = theme->get(tokens::color::bgInset),
 					.borderColor = theme->get(tokens::color::lineHairline),
@@ -142,10 +142,10 @@ namespace world_sim {
 					.borderRadius = theme->get(tokens::radius::rSm)
 				},
 			});
-			row.addChild<ui::Text>({.style = label, .text = "Difficulty"});
-			ui::Ref<ui::Component> pips = row.addChild<ui::Component>({.layout = {.display = ui::Display::Flex, .gap = 3.0F}});
+			row.addChild<sitka::Text>({.style = label, .text = "Difficulty"});
+			sitka::Ref<sitka::Component> pips = row.addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = 3.0F}});
 			for (int i = 0; i < 5; ++i) {
-				pips.addChild<ui::Icon>({
+				pips.addChild<sitka::Icon>({
 					.size = {15.0F, 15.0F},
 					.style = {.color = theme->get(i < details.difficulty ? tokens::color::statusWarn : tokens::color::textFaint)},
 					.name = "skull",
@@ -154,23 +154,23 @@ namespace world_sim {
 		}
 
 		// Field report: the water verdict headline plus the survey sections.
-		content.addChild<ui::Divider>({.size = {ui::percent(100.0F), ui::kAuto}, .label = "Field Report"});
-		ui::Style verdict = world_sim::text(*theme, {.size = tokens::fontSize::fsSm});
+		content.addChild<sitka::Divider>({.size = {sitka::percent(100.0F), sitka::kAuto}, .label = "Field Report"});
+		sitka::Style verdict = world_sim::text(*theme, {.size = tokens::fontSize::fsSm});
 		verdict.color = details.verdictColor;
-		content.addChild<ui::Text>({.size = {ui::percent(100.0F), ui::kAuto}, .style = verdict, .text = details.verdict, .wrap = true});
+		content.addChild<sitka::Text>({.size = {sitka::percent(100.0F), sitka::kAuto}, .style = verdict, .text = details.verdict, .wrap = true});
 
-		const ui::Style rowLabel = world_sim::text(*theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim});
+		const sitka::Style rowLabel = world_sim::text(*theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim});
 		for (const auto& section : details.sections) {
-			content.addChild<ui::Text>({.margin = {space2, 0.0F, 0.0F, 0.0F}, .style = label, .text = section.header});
+			content.addChild<sitka::Text>({.margin = {space2, 0.0F, 0.0F, 0.0F}, .style = label, .text = section.header});
 			for (const auto& row : section.rows) {
-				ui::Ref<ui::Component> line = content.addChild<ui::Component>({
-					.size = {ui::percent(100.0F), ui::kAuto},
-					.layout = {.display = ui::Display::Flex, .justifyContent = ui::JustifyContent::SpaceBetween},
+				sitka::Ref<sitka::Component> line = content.addChild<sitka::Component>({
+					.size = {sitka::percent(100.0F), sitka::kAuto},
+					.layout = {.display = sitka::Display::Flex, .justifyContent = sitka::JustifyContent::SpaceBetween},
 				});
-				line.addChild<ui::Text>({.style = rowLabel, .text = row.label});
-				ui::Style value = world_sim::text(*theme, {.family = family::mono, .size = tokens::fontSize::fsSm});
+				line.addChild<sitka::Text>({.style = rowLabel, .text = row.label});
+				sitka::Style value = world_sim::text(*theme, {.family = family::mono, .size = tokens::fontSize::fsSm});
 				value.color = row.accent;
-				line.addChild<ui::Text>({.style = value, .text = row.value});
+				line.addChild<sitka::Text>({.style = value, .text = row.value});
 			}
 		}
 	}

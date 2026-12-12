@@ -11,8 +11,8 @@
 
 #include <theme/Panel.h>
 
-#include <graphics/Rect.h>
-#include <math/Types.h>
+#include <cedar/graphics/Rect.h>
+#include <cedar/math/Types.h>
 
 #include <vector>
 
@@ -29,9 +29,9 @@ namespace world_sim {
 		RegionMinimapPanel();
 
 		// Once: the map window's centre, and the landing coordinates its label shows.
-		void setContext(Foundation::Vec2 crashSite, double latDeg, double lonDeg);
+		void setContext(cedar::Vec2 crashSite, double latDeg, double lonDeg);
 		// Each frame: the camera's visible rect and the colonists, in world metres.
-		void updateData(const Foundation::Rect& visibleRect, const std::vector<adapters::ColonistData>& colonists);
+		void updateData(const cedar::Rect& visibleRect, const std::vector<adapters::ColonistData>& colonists);
 
 		[[nodiscard]] const char* typeName() const override { return "RegionMinimapPanel"; }
 
@@ -41,7 +41,7 @@ namespace world_sim {
 	  private:
 		class Map;
 
-		ui::Ref<Map> map;
+		sitka::Ref<Map> map;
 	};
 
 } // namespace world_sim

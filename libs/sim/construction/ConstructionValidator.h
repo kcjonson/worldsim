@@ -34,7 +34,7 @@
 #include "ConstructionWorld.h"
 
 #include <core/Vec2i64.h>
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 
 #include <cstddef>
 #include <optional>
@@ -171,7 +171,7 @@ namespace construction {
 	// Whether `candidate` closes the wall chain `points`: it lands on the chain's
 	// first point (equal in integer mm) and the chain has at least
 	// kMinClosingWallChainPoints points. The wall tool ends the chain there.
-	[[nodiscard]] bool closesWallChain(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 candidate);
+	[[nodiscard]] bool closesWallChain(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 candidate);
 
 	class ConstructionValidator {
 	  public:
@@ -192,11 +192,11 @@ namespace construction {
 		// self-intersection of the open chain, edge clearance, point cap). Area is
 		// not checked here (the shape isn't closed yet). `points` may be empty (the
 		// first click is always allowed) or hold the already-committed vertices.
-		[[nodiscard]] ValidationResult validatePoint(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 candidate) const;
+		[[nodiscard]] ValidationResult validatePoint(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 candidate) const;
 
 		// Validate the closed polygon `ring` (>= 3 points, closing edge implicit)
 		// against every constraint including area and overlap. Used to gate commit.
-		[[nodiscard]] ValidationResult validateRing(const std::vector<::Foundation::Vec2>& ring) const;
+		[[nodiscard]] ValidationResult validateRing(const std::vector<::cedar::Vec2>& ring) const;
 
 		// --- Foundation Modify -----------------------------------------------
 
@@ -261,8 +261,8 @@ namespace construction {
 		// check, for the freestanding-wall future). `vertexIndex` in a failure
 		// indexes into `points`+candidate (candidate is the last index).
 		[[nodiscard]] ValidationResult validateWallPoint(
-			const std::vector<::Foundation::Vec2>& points,
-			::Foundation::Vec2					   candidate,
+			const std::vector<::cedar::Vec2>& points,
+			::cedar::Vec2					   candidate,
 			const assets::ThicknessPreset&		   thickness,
 			FoundationId						   host
 		) const;
@@ -274,13 +274,13 @@ namespace construction {
 		// overlap/clearance check (they meet at a junction). Used as the per-segment
 		// commit gate and the colorizing feedback source.
 		[[nodiscard]] ValidationResult
-		validateWallSegment(::Foundation::Vec2 a, ::Foundation::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
+		validateWallSegment(::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
 
 		// Cheap lower bound for a wall point that has no direction yet (a chain's first point): refuses a
 		// point landing on the interior of a wall within an opening's half width plus openingMargin of
 		// the opening's centre, since no trim can be less than none. `measuredValue` is the gap in meters
 		// from the opening's edge to the point.
-		[[nodiscard]] ValidationResult checkPointClearOfOpenings(::Foundation::Vec2 point) const;
+		[[nodiscard]] ValidationResult checkPointClearOfOpenings(::cedar::Vec2 point) const;
 
 		// The full rule for a span a->b (world meters) with `thickness`'s material and preset: an opening
 		// keeps its clearance from a wall junction whichever is placed first. When the span touches a wall
@@ -295,7 +295,7 @@ namespace construction {
 		// carries validateOpening's `measuredValue`. Called by both wall validators with the span's ends known, so a
 		// split's real band trim at the junction is the one the opening tool uses.
 		[[nodiscard]] ValidationResult checkSpanClearOfOpenings(
-			::Foundation::Vec2 a, ::Foundation::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host
+			::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host
 		) const;
 
 		// --- Openings -------------------------------------------------------

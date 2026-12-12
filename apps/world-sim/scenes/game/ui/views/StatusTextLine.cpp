@@ -1,6 +1,6 @@
 #include "StatusTextLine.h"
 
-#include <ui/Context.h>
+#include <sitka/Context.h>
 
 namespace world_sim {
 
@@ -20,7 +20,7 @@ namespace world_sim {
 			return "  ";
 		}
 
-		ui::ColorToken colorOf(LineStatus status) {
+		sitka::ColorToken colorOf(LineStatus status) {
 			switch (status) {
 				case LineStatus::Active:
 					return tokens::color::statusOk;
@@ -39,7 +39,7 @@ namespace world_sim {
 	} // namespace
 
 	StatusTextLine::StatusTextLine(const Args& args)
-		: ui::Text({.text = prefixOf(args.status) + args.text, .wrap = args.wrap}),
+		: sitka::Text({.text = prefixOf(args.status) + args.text, .wrap = args.wrap}),
 		  status(args.status),
 		  fontSize(args.fontSize) {}
 

@@ -4,7 +4,7 @@
 #include "assets/placement/InstanceTransform.h"
 #include "assets/placement/RenderContext.h"
 
-#include <vector/Types.h>
+#include <cedar/vector/Types.h>
 
 #include <glm/common.hpp>
 
@@ -15,7 +15,7 @@
 
 namespace assets {
 
-	MeshYExtent meshYExtent(const renderer::TessellatedMesh* mesh) {
+	MeshYExtent meshYExtent(const cedar::TessellatedMesh* mesh) {
 		MeshYExtent ext;
 		if (mesh == nullptr || mesh->vertices.empty()) {
 			return ext;

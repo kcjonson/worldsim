@@ -15,14 +15,14 @@
 #include <threading/TaskPool.h>
 
 #include <application/App.h>
-#include <graphics/Color.h>
-#include <primitives/Primitives.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/primitives/Primitives.h>
 #include <scene/Scene.h>
-#include <utils/Log.h>
-#include <utils/ResourcePath.h>
+#include <cedar/utils/Log.h>
+#include <cedar/utils/ResourcePath.h>
 
 #include <GL/glew.h>
-#include <input/InputTypes.h>
+#include <sitka/input/InputTypes.h>
 
 #include <cstdio>
 #include <memory>
@@ -99,13 +99,13 @@ namespace {
 
 		void render(float /*alpha*/) override {
 			int vpW = 0, vpH = 0;
-			Renderer::Primitives::getLogicalViewport(vpW, vpH);
+			cedar::Primitives::getLogicalViewport(vpW, vpH);
 
 			glClearColor(0.0F, 0.0F, 0.02F, 1.0F);
 			glClear(GL_COLOR_BUFFER_BIT);
 
 			if (meshBuilt && renderer.isReady() && colorizer.isReady()) {
-				const Renderer::Viewport& window = owner->viewport();
+				const cedar::Viewport& window = owner->viewport();
 
 				colorizer.uploadPending();
 				renderer.render(
@@ -123,12 +123,12 @@ namespace {
 					float aspect = (vpH > 0) ? (static_cast<float>(vpW) / static_cast<float>(vpH)) : 1.0F;
 					float sx = 0.0F, sy = 0.0F;
 					if (planetview::projectToScreen(markerPos, camera, aspect, vpW, vpH, sx, sy)) {
-						Renderer::Primitives::drawCircle(
+						cedar::Primitives::drawCircle(
 							{.center = {sx, sy},
 							 .radius = 6.0F,
 							 .style = {
-								 .fill = Foundation::Color(1.0F, 1.0F, 0.0F, 0.8F),
-								 .border = Foundation::BorderStyle{.color = Foundation::Color(0.0F, 0.0F, 0.0F, 1.0F), .width = 2.0F}
+								 .fill = cedar::Color(1.0F, 1.0F, 0.0F, 0.8F),
+								 .border = cedar::BorderStyle{.color = cedar::Color(0.0F, 0.0F, 0.0F, 1.0F), .width = 2.0F}
 							 }}
 						);
 					}
@@ -136,16 +136,16 @@ namespace {
 			}
 
 			if (!statusText.empty()) {
-				Renderer::Primitives::drawText(
-					{.text = statusText, .position = {20.0F, 20.0F}, .scale = 1.0F, .color = Foundation::Color(1.0F, 1.0F, 1.0F, 1.0F)}
+				cedar::Primitives::drawText(
+					{.text = statusText, .position = {20.0F, 20.0F}, .scale = 1.0F, .color = cedar::Color(1.0F, 1.0F, 1.0F, 1.0F)}
 				);
 			}
 
 			if (meshBuilt) {
 				std::string modeLabel = std::string("Mode: ") + planetview::colorModeName(static_cast<planetview::ColorMode>(colorModeIdx));
 				modeLabel += "  [right-click to cycle]";
-				Renderer::Primitives::drawText(
-					{.text = modeLabel, .position = {20.0F, 48.0F}, .scale = 0.8F, .color = Foundation::Color(0.9F, 0.9F, 0.9F, 0.9F)}
+				cedar::Primitives::drawText(
+					{.text = modeLabel, .position = {20.0F, 48.0F}, .scale = 0.8F, .color = cedar::Color(0.9F, 0.9F, 0.9F, 0.9F)}
 				);
 			}
 		}
@@ -157,8 +157,8 @@ namespace {
 			}
 		}
 
-		bool handleEvent(const foundation::InputEvent& event) override {
-			using Type = foundation::InputEvent::Type;
+		bool handleEvent(const sitka::InputEvent& event) override {
+			using Type = sitka::InputEvent::Type;
 			// Ignore all mouse input for the first 0.25s after scene activation.
 			// Synthetic/buffered mouse events from scene switching can otherwise
 			// fire spurious right-clicks that cycle the color mode at startup.
@@ -167,11 +167,11 @@ namespace {
 				return false;
 			}
 
-			if (event.type == Type::PointerDown && event.mouseButton == foundation::MouseButton::Left) {
+			if (event.type == Type::PointerDown && event.mouseButton == sitka::MouseButton::Left) {
 
 				if (meshBuilt && lastSnapshot) {
 					int vpW = 0, vpH = 0;
-					Renderer::Primitives::getLogicalViewport(vpW, vpH);
+					cedar::Primitives::getLogicalViewport(vpW, vpH);
 					float aspect = (vpH > 0) ? (static_cast<float>(vpW) / static_cast<float>(vpH)) : 1.0F;
 
 					float ndcX = (event.position.x / static_cast<float>(vpW)) * 2.0F - 1.0F;
@@ -204,7 +204,7 @@ namespace {
 				return true;
 			}
 
-			if (event.type == Type::PointerUp && event.mouseButton == foundation::MouseButton::Left) {
+			if (event.type == Type::PointerUp && event.mouseButton == sitka::MouseButton::Left) {
 				camera.endDrag();
 				draggingLeft = false;
 			}
@@ -215,7 +215,7 @@ namespace {
 			}
 
 			// Right-click cycles color mode.
-			if (event.type == Type::PointerDown && event.mouseButton == foundation::MouseButton::Right) {
+			if (event.type == Type::PointerDown && event.mouseButton == sitka::MouseButton::Right) {
 				switchMode((colorModeIdx + 1) % static_cast<int>(planetview::ColorMode::Count));
 				return true;
 			}
@@ -272,12 +272,12 @@ namespace {
 
 				colorizer.init(kSubdivision);
 
-				std::string shaderDir = Foundation::findResourceString("shaders");
+				std::string shaderDir = cedar::findResourceString("shaders");
 				if (shaderDir.empty())
 					shaderDir = "shaders";
 
 				int vpW = 0, vpH = 0;
-				Renderer::Primitives::getLogicalViewport(vpW, vpH);
+				cedar::Primitives::getLogicalViewport(vpW, vpH);
 				if (vpW <= 0)
 					vpW = 1280;
 				if (vpH <= 0)

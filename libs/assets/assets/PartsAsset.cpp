@@ -6,7 +6,7 @@
 
 #include <boolean/RingBoolean.h>
 #include <polygon/Polygon.h>
-#include <vector/ArtBuild.h>
+#include <cedar/vector/ArtBuild.h>
 
 #include <glm/common.hpp>
 #include <glm/vec3.hpp>
@@ -473,9 +473,9 @@ namespace assets {
 		/// The shape moved from viewBox units onto [0, size] metres: vertices scaled, stroke width by the mean
 		/// scale, and the gradient's transform composed with the inverse, so each vertex keeps its colour. NanoSVG has
 		/// already moved the viewBox's origin to 0, the vertices and the gradient alike.
-		renderer::LoadedSVGShape mapped(renderer::LoadedSVGShape shape, glm::vec2 scale, glm::vec2 sizeMeters) {
-			for (renderer::VectorPath& path : shape.paths) {
-				for (Foundation::Vec2& vertex : path.vertices) {
+		cedar::LoadedSVGShape mapped(cedar::LoadedSVGShape shape, glm::vec2 scale, glm::vec2 sizeMeters) {
+			for (cedar::VectorPath& path : shape.paths) {
+				for (cedar::Vec2& vertex : path.vertices) {
 					vertex.x *= scale.x;
 					vertex.y *= scale.y;
 				}
@@ -494,13 +494,13 @@ namespace assets {
 		/// What a drawing shows, averaged: its shapes painted in order onto a 32 x 32 lattice of points over its size (a
 		/// later shape over an earlier one, each by its alpha, as SVG paints them), then the painted points' colours
 		/// averaged by their coverage. Opaque. Detail finer than a lattice cell may fall between the points.
-		Foundation::Color averageColorOf(const std::vector<ItemDrawingShape>& shapes, glm::vec2 size) {
+		cedar::Color averageColorOf(const std::vector<ItemDrawingShape>& shapes, glm::vec2 size) {
 			constexpr int					  kLattice = 32;
 			std::array<glm::dvec4, kLattice * kLattice> painted{}; // premultiplied colour and coverage
 			const glm::vec2					  cell = size / static_cast<float>(kLattice);
 			for (const ItemDrawingShape& item : shapes) {
-				renderer::TessellatedMesh mesh;
-				renderer::appendShapeMesh(item.shape, mesh);
+				cedar::TessellatedMesh mesh;
+				cedar::appendShapeMesh(item.shape, mesh);
 				for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
 					const std::array<uint16_t, 3> corners = {mesh.indices[t], mesh.indices[t + 1], mesh.indices[t + 2]};
 					const glm::vec2				  first = mesh.vertices[corners[0]];
@@ -543,7 +543,7 @@ namespace assets {
 							const float weightThird = 1.0F - weightFirst - weightSecond;
 							glm::dvec4 color{0.0};
 							for (size_t corner = 0; corner < 3; ++corner) {
-								const Foundation::Color& vertex = mesh.colors[corners[corner]];
+								const cedar::Color& vertex = mesh.colors[corners[corner]];
 								const double			 weight = corner == 0 ? weightFirst : corner == 1 ? weightSecond : weightThird;
 								color += weight * glm::dvec4(vertex.r, vertex.g, vertex.b, vertex.a);
 							}
@@ -566,8 +566,8 @@ namespace assets {
 		/// Rule 13 on a mapped shape's gradient, whose numbers no other check bounds: its transform (metres to the
 		/// gradient's coordinate) finite, and no point within `reachMeters` of the drawing's corner on either axis mapped
 		/// past kLargestGradientCoordinate. As the error words it, naming `element`, the one that paints with it.
-		std::optional<std::string> gradientProblem(const renderer::LoadedSVGShape& shape, double reachMeters, const std::string& element) {
-			if (shape.gradient.type == renderer::GradientFill::Type::None) {
+		std::optional<std::string> gradientProblem(const cedar::LoadedSVGShape& shape, double reachMeters, const std::string& element) {
+			if (shape.gradient.type == cedar::GradientFill::Type::None) {
 				return std::nullopt;
 			}
 			const float(&xform)[6] = shape.gradient.xform;
@@ -724,9 +724,9 @@ namespace assets {
 						limits.widestStroke = std::min(limits.widestStroke, kLargestPartsLengthMeters / std::sqrt(scale.x * scale.y));
 					}
 					// Rule 6: the engine's art check, what loadSVG would drop or draw as plain geometry.
-					std::vector<renderer::svg::Problem> problems;
-					renderer::svg::checkArt(file, bytes, problems);
-					for (const renderer::svg::Problem& problem : problems) {
+					std::vector<cedar::svg::Problem> problems;
+					cedar::svg::checkArt(file, bytes, problems);
+					for (const cedar::svg::Problem& problem : problems) {
 						error("drawing", "drawing " + problem.text(), resolved.string(), fileParts);
 					}
 
@@ -747,7 +747,7 @@ namespace assets {
 						 .limits = limits},
 						issues
 					);
-					const bool artSaysNothing = std::any_of(problems.begin(), problems.end(), [](const renderer::svg::Problem& problem) {
+					const bool artSaysNothing = std::any_of(problems.begin(), problems.end(), [](const cedar::svg::Problem& problem) {
 						return problem.message.starts_with("draws nothing");
 					});
 					for (const std::string& issue : issues) {
@@ -786,7 +786,7 @@ namespace assets {
 					// A shape that fills but has no subpath of three points cannot be filled (a line, or a stroke-only element left on
 					// the default fill), and the mesh builder logs a tessellation failure for it each time the view is built.
 					for (const LodSvgShape& loaded : svg.shapes) {
-						const bool fillable = std::any_of(loaded.shape.paths.begin(), loaded.shape.paths.end(), [](const renderer::VectorPath& path) {
+						const bool fillable = std::any_of(loaded.shape.paths.begin(), loaded.shape.paths.end(), [](const cedar::VectorPath& path) {
 							return path.vertices.size() >= 3;
 						});
 						if (loaded.shape.hasFill && !fillable) {
@@ -835,9 +835,9 @@ namespace assets {
 									continue;
 								}
 								std::vector<Ring2>& group = use->fillGroups->emplace_back();
-								for (const renderer::VectorPath& path : mapped(loaded.shape, scale, use->coversMeters).paths) {
+								for (const cedar::VectorPath& path : mapped(loaded.shape, scale, use->coversMeters).paths) {
 									Ring2& ring = group.emplace_back();
-									for (const Foundation::Vec2& vertex : path.vertices) {
+									for (const cedar::Vec2& vertex : path.vertices) {
 										ring.push_back(use->originMeters + glm::vec2{vertex.x, vertex.y});
 									}
 								}
@@ -902,8 +902,8 @@ namespace assets {
 				const float limit = config.overflowMeters;
 				for (const ItemDrawingShape& item : drawing.shapes) {
 					const float halfStroke = item.shape.hasStroke ? item.shape.strokeWidth * 0.5F : 0.0F;
-					for (const renderer::VectorPath& path : item.shape.paths) {
-						for (const Foundation::Vec2& vertex : path.vertices) {
+					for (const cedar::VectorPath& path : item.shape.paths) {
+						for (const cedar::Vec2& vertex : path.vertices) {
 							if (vertex.x - halfStroke < -limit || vertex.y - halfStroke < -limit ||
 								vertex.x + halfStroke > drawing.sizeMeters.x + limit || vertex.y + halfStroke > drawing.sizeMeters.y + limit) {
 								report.add(
@@ -1021,7 +1021,7 @@ namespace assets {
 
 	} // namespace
 
-	std::optional<Foundation::Color> parseRgbHexColor(std::string_view text) {
+	std::optional<cedar::Color> parseRgbHexColor(std::string_view text) {
 		if (text.size() != 7 || text[0] != '#') {
 			return std::nullopt;
 		}
@@ -1040,10 +1040,10 @@ namespace assets {
 			}
 			channels[i] = static_cast<float>(value) / 255.0F;
 		}
-		return Foundation::Color{channels[0], channels[1], channels[2], 1.0F};
+		return cedar::Color{channels[0], channels[1], channels[2], 1.0F};
 	}
 
-	std::string formatRgbHexColor(const Foundation::Color& color) {
+	std::string formatRgbHexColor(const cedar::Color& color) {
 		const auto channel = [](float value) { return static_cast<int>(std::lround(std::clamp(value, 0.0F, 1.0F) * 255.0F)); };
 		return formatted("#%02X%02X%02X", channel(color.r), channel(color.g), channel(color.b));
 	}
@@ -1358,7 +1358,7 @@ namespace assets {
 				}
 			}
 
-			if (const std::optional<Foundation::Color> color = parseRgbHexColor(written.topColor); color.has_value()) {
+			if (const std::optional<cedar::Color> color = parseRgbHexColor(written.topColor); color.has_value()) {
 				part.topColor = *color;
 			} else if (!written.topColor.empty()) {
 				partError("parts", where + "'s top color " + inQuotes(written.topColor) + " is not #RRGGBB", where);
@@ -1413,7 +1413,7 @@ namespace assets {
 				}
 			}
 			if (!flat && !part.footprint.empty()) {
-				const std::optional<Foundation::Color> sideColor = parseRgbHexColor(written.sideColor);
+				const std::optional<cedar::Color> sideColor = parseRgbHexColor(written.sideColor);
 				if (sideColor.has_value()) {
 					part.sideColor = *sideColor;
 				} else if (!written.sideColor.empty()) {

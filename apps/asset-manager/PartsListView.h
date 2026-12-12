@@ -9,8 +9,8 @@
 
 #include <assets/PartsAsset.h>
 #include <assets/PartsList.h>
-#include <ui/Component.h>
-#include <ui/components/Control.h>
+#include <sitka/Component.h>
+#include <sitka/components/Control.h>
 
 #include <cstdint>
 #include <functional>
@@ -26,7 +26,7 @@ namespace asset_manager {
 
 	/// A key and its value that can be pressed: selected, it takes the list row's active wash and accent bar, as an
 	/// asset's row in the tree does. Its value wraps, and the row grows with it.
-	class PartsListRow : public ui::Control {
+	class PartsListRow : public sitka::Control {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -41,7 +41,7 @@ namespace asset_manager {
 		void setSelected(bool value);
 
 		[[nodiscard]] const char* typeName() const override { return "PartsListRow"; }
-		[[nodiscard]] ui::StyleId themeStyle() const override;
+		[[nodiscard]] sitka::StyleId themeStyle() const override;
 
 	  protected:
 		void onMount() override;
@@ -52,10 +52,10 @@ namespace asset_manager {
 		std::string			   value;
 		bool				   selectedAtStart;
 		std::function<void()>  onPress;
-		ui::Ref<ui::Rectangle> bar;
+		sitka::Ref<sitka::Rectangle> bar;
 	};
 
-	class PartsListView : public ui::Component {
+	class PartsListView : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -78,7 +78,7 @@ namespace asset_manager {
 		std::string															 defName;
 		std::optional<assets::PartsListPick>								 pickedAtStart;
 		std::function<void(assets::PartsListPick)>							 onPress;
-		std::vector<std::pair<assets::PartsListPick, ui::Ref<PartsListRow>>> rows;
+		std::vector<std::pair<assets::PartsListPick, sitka::Ref<PartsListRow>>> rows;
 	};
 
 } // namespace asset_manager

@@ -16,7 +16,7 @@
 namespace world_sim {
 
 // The prebuilt Quick Start planet, resolved next to the executable via
-// Foundation::findResource. Generated at build time by the `quickstart-planet`
+// cedar::findResource. Generated at build time by the `quickstart-planet`
 // CMake target (n=2048, seed 424242) and shipped in the package — players never
 // generate it. The main menu disables Quick Start when this file is absent;
 // GameLoadingScene loads it (no in-game generation fallback).

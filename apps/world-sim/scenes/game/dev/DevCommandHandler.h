@@ -10,7 +10,7 @@
 
 #include <DevServer/DevServer.h>
 #include <ecs/EntityID.h>
-#include <math/Types.h> // Foundation::Vec2
+#include <cedar/math/Types.h> // cedar::Vec2
 
 #include <glm/vec2.hpp>
 
@@ -215,9 +215,9 @@ namespace world_sim {
 		DevRefusal refuse(const std::string& message);
 
 		// --- entity lookup helpers ---
-		ecs::EntityID	nearestColonist(Foundation::Vec2 at);
-		ecs::Inventory* nearestColonistInventory(Foundation::Vec2 at);
-		ecs::EntityID	nearestStorageEntity(Foundation::Vec2 at);
+		ecs::EntityID	nearestColonist(cedar::Vec2 at);
+		ecs::Inventory* nearestColonistInventory(cedar::Vec2 at);
+		ecs::EntityID	nearestStorageEntity(cedar::Vec2 at);
 		/// The definition a storage entity was placed from; null when it has none.
 		const assets::AssetDefinition* storageDefinition(ecs::EntityID storage) const;
 
@@ -252,8 +252,8 @@ namespace world_sim {
 		static bool							 equalsIgnoreCase(const std::string& a, const char* b);
 		static float						 parseClock(const std::string& spec);
 		static float						 parseDuration(const std::string& spec);
-		static Foundation::Vec2				 parsePoint(const std::string& spec);
-		static Foundation::Vec2				 spreadOffset(long i, long n, float radius);
+		static cedar::Vec2				 parsePoint(const std::string& spec);
+		static cedar::Vec2				 spreadOffset(long i, long n, float radius);
 
 		DevCommandContext m_ctx;
 	};

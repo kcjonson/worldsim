@@ -3,15 +3,15 @@
 // SpeedButton - one of the TopBar's pause, 1x, 3x and 10x buttons: an icon on the inset surface, filled
 // with the accent while it's the current speed.
 
-#include <ui/components/Control.h>
-#include <ui/shapes/Icon.h>
+#include <sitka/components/Control.h>
+#include <sitka/shapes/Icon.h>
 
 #include <functional>
 #include <string>
 
 namespace world_sim {
 
-	class SpeedButton : public ui::Control {
+	class SpeedButton : public sitka::Control {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -37,7 +37,7 @@ namespace world_sim {
 		std::string			  iconName;
 		std::function<void()> onPress;
 		bool				  current = false;
-		ui::Ref<ui::Icon>	  icon;
+		sitka::Ref<sitka::Icon>	  icon;
 	};
 
 } // namespace world_sim

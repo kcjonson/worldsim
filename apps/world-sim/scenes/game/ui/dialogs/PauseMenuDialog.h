@@ -1,11 +1,11 @@
 #pragma once
 
-// PauseMenuDialog - the game's menu, a modal ui::Dialog opened from the top bar's Menu button or Escape:
+// PauseMenuDialog - the game's menu, a modal sitka::Dialog opened from the top bar's Menu button or Escape:
 // Resume, Save, Load, Settings, Main Menu and Quit Game, one row each. Save and Load stay disabled until
 // saving exists. The scene holds the world still while it is open, Settings included: it opens over the
 // game and returns to this menu.
 
-#include <ui/components/Dialog.h>
+#include <sitka/components/Dialog.h>
 
 #include <functional>
 
@@ -32,20 +32,20 @@ namespace world_sim {
 		~PauseMenuDialog() = default;
 
 		// Opens it from `opener`; already open, it stays as it is.
-		void open(ui::Component& opener, int player = 0);
+		void open(sitka::Component& opener, int player = 0);
 		void close();
 
 		[[nodiscard]] bool isOpen() const { return dialog.get() != nullptr; }
 
 	  private:
-		void build(ui::Dialog& shown);
+		void build(sitka::Dialog& shown);
 
 		std::function<void()> onClose;
 		std::function<void()> onSettings;
 		std::function<void()> onMainMenu;
 		std::function<void()> onQuitGame;
 
-		ui::Ref<ui::Dialog> dialog;
+		sitka::Ref<sitka::Dialog> dialog;
 		int					player = 0;
 	};
 

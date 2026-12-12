@@ -72,7 +72,7 @@ jobs:
     - name: Save vcpkg cache
       uses: ./.github/actions/save-vcpkg-cache
 
-    # salal_base_shader() generates world-view's BaseShader.h at build time, and the
+    # cedar_base_shader() generates world-view's BaseShader.h at build time, and the
     # files that start the renderer or fill a hook block include it.
     - name: Generate the base shader
       run: cmake --build build --target world-view_base_shader

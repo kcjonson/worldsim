@@ -4,9 +4,9 @@
 // Transforms template meshes using instance data, manages batch size limits.
 // Produces GeometryBatch data ready for drawTriangles().
 
-#include <graphics/Color.h>
-#include <math/Types.h>
-#include <vector/Tessellator.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/math/Types.h>
+#include <cedar/vector/Tessellator.h>
 
 #include <vector>
 
@@ -14,16 +14,16 @@ namespace assets {
 
 /// Instance data for spawning an asset at a specific location with transform
 struct SpawnedInstance {
-	Foundation::Vec2  position;               // World position
+	cedar::Vec2  position;               // World position
 	float             rotation = 0.0F;        // Rotation in radians
 	float             scale = 1.0F;           // Uniform scale
-	Foundation::Color colorTint{1.0F, 1.0F, 1.0F, 1.0F}; // Per-instance color tint
+	cedar::Color colorTint{1.0F, 1.0F, 1.0F, 1.0F}; // Per-instance color tint
 };
 
 /// A batch of geometry that fits in one draw call (uint16_t indices max ~65535)
 struct GeometryBatch {
-	std::vector<Foundation::Vec2>  vertices;
-	std::vector<Foundation::Color> colors;
+	std::vector<cedar::Vec2>  vertices;
+	std::vector<cedar::Color> colors;
 	std::vector<uint16_t>		   indices;
 
 	void clear() {
@@ -41,7 +41,7 @@ class AssetBatcher {
 	/// Add instances using a mesh template.
 	/// Transforms each instance and adds to batches.
 	void addInstances(
-		const renderer::TessellatedMesh&	 templateMesh,
+		const cedar::TessellatedMesh&	 templateMesh,
 		const std::vector<SpawnedInstance>&	 instances
 	);
 
@@ -64,7 +64,7 @@ class AssetBatcher {
 
 	/// Add a single transformed instance to current batch
 	void addTransformedInstance(
-		const renderer::TessellatedMesh& mesh,
+		const cedar::TessellatedMesh& mesh,
 		const SpawnedInstance&			 instance
 	);
 };

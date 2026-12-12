@@ -6,7 +6,7 @@
 
 #include "scenes/game/world/placement/PlacementTypes.h"
 
-#include <ui/shapes/Rectangle.h>
+#include <sitka/shapes/Rectangle.h>
 
 #include <functional>
 #include <string>
@@ -14,7 +14,7 @@
 
 namespace world_sim {
 
-	class BuildMenu : public ui::Rectangle {
+	class BuildMenu : public sitka::Rectangle {
 	  public:
 		static constexpr float kWidth = 180.0F;
 
@@ -41,7 +41,7 @@ namespace world_sim {
 		SelectCallback			   onSelect;
 		std::function<void()>	   onClose;
 		std::vector<BuildMenuItem> items;
-		ui::Ref<ui::Component>	   list;
+		sitka::Ref<sitka::Component>	   list;
 	};
 
 } // namespace world_sim

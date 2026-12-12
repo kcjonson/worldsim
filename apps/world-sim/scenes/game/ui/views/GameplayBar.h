@@ -4,9 +4,9 @@
 // Zones dropdowns, each opening its menu upward, then the Rooms overlay toggle. A
 // panel-surface row hugging its buttons, kHeight tall.
 
-#include <ui/components/Button.h>
-#include <ui/components/DropdownButton.h>
-#include <ui/shapes/Rectangle.h>
+#include <sitka/components/Button.h>
+#include <sitka/components/DropdownButton.h>
+#include <sitka/shapes/Rectangle.h>
 
 #include <functional>
 #include <string>
@@ -15,7 +15,7 @@
 
 namespace world_sim {
 
-	class GameplayBar : public ui::Rectangle {
+	class GameplayBar : public sitka::Rectangle {
 	  public:
 		static constexpr float kHeight = 48.0F;
 
@@ -46,9 +46,9 @@ namespace world_sim {
 		std::function<void(const std::string&)>	 onStructureSelected;
 		std::function<void()>					 onRoomsToggle;
 		bool									 roomsActive = false;
-		std::vector<ui::Ref<ui::DropdownButton>> dropdowns;
-		ui::Ref<ui::DropdownButton>				 production;
-		ui::Ref<ui::Button>						 rooms;
+		std::vector<sitka::Ref<sitka::DropdownButton>> dropdowns;
+		sitka::Ref<sitka::DropdownButton>				 production;
+		sitka::Ref<sitka::Button>						 rooms;
 	};
 
 } // namespace world_sim

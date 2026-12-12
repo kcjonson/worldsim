@@ -15,7 +15,7 @@
 
 #include <construction/ConstructionWorld.h>
 #include <ecs/EntityID.h>
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 
 #include <cstdint>
 #include <string>
@@ -34,14 +34,14 @@ struct ColonistSelection {
 /// A world entity (placed asset) is selected
 struct WorldEntitySelection {
 	std::string		 defName;  // Asset definition name
-	Foundation::Vec2 position; // World position
+	cedar::Vec2 position; // World position
 };
 
 /// A crafting station (ECS entity with WorkQueue) is selected
 struct CraftingStationSelection {
 	ecs::EntityID	 entityId; // ECS entity ID
 	std::string		 defName;  // Asset definition name (e.g., "CraftingArea")
-	Foundation::Vec2 position; // World position
+	cedar::Vec2 position; // World position
 };
 
 /// A furniture item (a storage container, a station, etc.) is selected
@@ -49,7 +49,7 @@ struct CraftingStationSelection {
 struct FurnitureSelection {
 	ecs::EntityID	 entityId;	  // ECS entity ID
 	std::string		 defName;	  // Asset definition name (e.g., "Shelf")
-	Foundation::Vec2 position;	  // World position
+	cedar::Vec2 position;	  // World position
 	bool			 isPackaged;  // True if has Packaged component
 };
 
@@ -58,7 +58,7 @@ struct FurnitureSelection {
 struct ResourcePileSelection {
 	ecs::EntityID	 entityId; // ECS entity ID
 	std::string		 defName;  // Item definition name (e.g., "Wood")
-	Foundation::Vec2 position; // World position
+	cedar::Vec2 position; // World position
 };
 
 /// A loose ECS thing with a capability and no ResourceStack (a bio pile) is selected. Selectable for the
@@ -66,7 +66,7 @@ struct ResourcePileSelection {
 struct GroundThingSelection {
 	ecs::EntityID	 entityId; // ECS entity ID
 	std::string		 defName;  // Asset definition name (e.g., "Misc_BioPile")
-	Foundation::Vec2 position; // World position
+	cedar::Vec2 position; // World position
 };
 
 /// A construction foundation is selected. Geometry, material, and state are

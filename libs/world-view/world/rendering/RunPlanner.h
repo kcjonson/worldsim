@@ -24,7 +24,7 @@ class RunPlanner {
 	void beginFrame(int viewportWidth, int viewportHeight, uint32_t meshCount);
 
 	/// The screen cells a footprint covers (OverlapGrid::cellsOf).
-	[[nodiscard]] OverlapGrid::Cells cellsOf(Foundation::Vec2 minPixels, Foundation::Vec2 maxPixels) const { return all.cellsOf(minPixels, maxPixels); }
+	[[nodiscard]] OverlapGrid::Cells cellsOf(cedar::Vec2 minPixels, cedar::Vec2 maxPixels) const { return all.cellsOf(minPixels, maxPixels); }
 
 	/// The draw (an index from 0, the order draws were opened in) an entity of `mesh` over `cells`
 	/// joins. Called in depth order. A small entity is ordered against large ones only.

@@ -7,9 +7,9 @@
 // engine lays out by code point, and a glyph the atlas lacks draws as "??".
 
 #include "BaseShader.h"
-#include "backend/NullBackend.h"
-#include "font/FontRenderer.h"
-#include "primitives/Primitives.h"
+#include <cedar/backend/NullBackend.h>
+#include <cedar/font/FontRenderer.h>
+#include <cedar/primitives/Primitives.h>
 #include "theme/Fonts.h"
 
 #include <gtest/gtest.h>
@@ -26,23 +26,23 @@ namespace {
 	class FontAtlasesTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
-			Renderer::Primitives::init(std::make_unique<Renderer::backend::NullBackend>(), base_shader::source());
-			fonts = std::make_unique<Renderer::FontRenderer>();
+			cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
+			fonts = std::make_unique<cedar::FontRenderer>();
 		}
 
 		void TearDown() override {
 			fonts.reset(); // Its atlas textures go while the backend is there
-			Renderer::Primitives::shutdown();
+			cedar::Primitives::shutdown();
 		}
 
-		std::unique_ptr<Renderer::FontRenderer> fonts;
+		std::unique_ptr<cedar::FontRenderer> fonts;
 	};
 
 } // namespace
 
 TEST_F(FontAtlasesTest, EveryFamilyLoadsItsOwnAtlasWithRoomAroundEveryGlyph) {
-	std::vector<Renderer::FontAtlasSource> sources;
-	for (const Renderer::FontAtlasSource& atlas : theme::kFontAtlases) {
+	std::vector<cedar::FontAtlasSource> sources;
+	for (const cedar::FontAtlasSource& atlas : theme::kFontAtlases) {
 		sources.push_back(
 			{.family = atlas.family,
 			 .pngPath = (test_support::repoRoot() / atlas.pngPath).string(),
@@ -51,8 +51,8 @@ TEST_F(FontAtlasesTest, EveryFamilyLoadsItsOwnAtlasWithRoomAroundEveryGlyph) {
 	}
 	ASSERT_TRUE(fonts->Initialize(sources, theme::fontDefault));
 
-	const Renderer::TextureHandle defaultAtlas = fonts->getAtlasTexture(theme::fontDefault);
-	for (const Renderer::FontAtlasSource& atlas : theme::kFontAtlases) {
+	const cedar::TextureHandle defaultAtlas = fonts->getAtlasTexture(theme::fontDefault);
+	for (const cedar::FontAtlasSource& atlas : theme::kFontAtlases) {
 		if (atlas.family != theme::fontDefault) {
 			EXPECT_NE(fonts->getAtlasTexture(atlas.family), defaultAtlas)
 				<< atlas.jsonPath << " didn't load; its family draws with the default";

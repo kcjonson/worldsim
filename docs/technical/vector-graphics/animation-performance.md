@@ -96,7 +96,7 @@ Only retessellate blades when their deformation changes significantly.
 // Store previous frame's state
 struct BladeCache {
     float lastBendAmount;
-    renderer::TessellatedMesh mesh;
+    cedar::TessellatedMesh mesh;
     bool dirty;
 };
 

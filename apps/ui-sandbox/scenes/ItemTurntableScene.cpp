@@ -26,15 +26,15 @@
 #include <world/rendering/ItemViewDrawing.h>
 
 #include <application/App.h>
-#include <graphics/Color.h>
-#include <graphics/Rect.h>
-#include <input/InputTypes.h>
-#include <primitives/Primitives.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/graphics/Rect.h>
+#include <sitka/input/InputTypes.h>
+#include <cedar/primitives/Primitives.h>
 #include <scene/Scene.h>
-#include <ui/shapes/Text.h>
-#include <ui/theme/Tokens.h>
-#include <utils/Log.h>
-#include <utils/ResourcePath.h>
+#include <sitka/shapes/Text.h>
+#include <sitka/theme/Tokens.h>
+#include <cedar/utils/Log.h>
+#include <cedar/utils/ResourcePath.h>
 
 #include <glm/vec2.hpp>
 
@@ -73,7 +73,7 @@ namespace {
 	// Room round the farthest thing drawn, so nothing touches a cell's edge.
 	constexpr float kFitMargin = 1.08F;
 
-	const Foundation::Color kFloor(0.557F, 0.541F, 0.514F, 1.0F); // #8E8A83
+	const cedar::Color kFloor(0.557F, 0.541F, 0.514F, 1.0F); // #8E8A83
 
 	struct Overlays {
 		bool collider = false;
@@ -91,11 +91,11 @@ namespace {
 
 	// Where everything goes, in ui px.
 	struct SceneLayout {
-		Foundation::Rect						  largeBox;
-		Foundation::Vec2						  largeCenter{0.0F, 0.0F};
+		cedar::Rect						  largeBox;
+		cedar::Vec2						  largeCenter{0.0F, 0.0F};
 		float									  largePixelsPerMeter = 0.0F;
-		std::array<Foundation::Rect, kSheetCount> cellBoxes{};
-		std::array<Foundation::Vec2, kSheetCount> cellCenters{};
+		std::array<cedar::Rect, kSheetCount> cellBoxes{};
+		std::array<cedar::Vec2, kSheetCount> cellCenters{};
 		float									  sheetPixelsPerMeter = 0.0F;
 	};
 
@@ -179,13 +179,13 @@ namespace {
 
 		void render(float /*alpha*/) override {
 			const float scale = ui().getScale();
-			Renderer::Primitives::drawRect({.bounds = logical(layout.largeBox, scale), .style = {.fill = kFloor}, .id = "turntable_floor"});
+			cedar::Primitives::drawRect({.bounds = logical(layout.largeBox, scale), .style = {.fill = kFloor}, .id = "turntable_floor"});
 			for (size_t index = 0; index < kSheetCount; ++index) {
 				// The label sits on the background above its floor.
-				Foundation::Rect floor = layout.cellBoxes[index];
+				cedar::Rect floor = layout.cellBoxes[index];
 				floor.y += kLabelHeight;
 				floor.height -= kLabelHeight;
-				Renderer::Primitives::drawRect({.bounds = logical(floor, scale), .style = {.fill = kFloor}, .id = "sheet_floor"});
+				cedar::Primitives::drawRect({.bounds = logical(floor, scale), .style = {.fill = kFloor}, .id = "sheet_floor"});
 			}
 			const worldview::ItemScreenFrame largeFrame{.pivot = layout.largeCenter * scale, .pixelsPerMeter = layout.largePixelsPerMeter * scale};
 			drawTurned(large, largeFrame, scale, true);
@@ -240,7 +240,7 @@ namespace {
 
 	  private:
 		void loadDemoAsset() {
-			const std::string folder = Foundation::findResourceString(kItemsFolder);
+			const std::string folder = cedar::findResourceString(kItemsFolder);
 			if (folder.empty()) {
 				LOG_ERROR(UI, "Item turntable: %s not found", kItemsFolder);
 				return;
@@ -258,11 +258,11 @@ namespace {
 			viewConfig = assets::GameViewConfig::Get().config();
 
 			assets::ConstructionRegistry& construction = assets::ConstructionRegistry::Get();
-			if (!construction.loadSnapping(Foundation::findResourceString(kSnappingFile))) {
+			if (!construction.loadSnapping(cedar::findResourceString(kSnappingFile))) {
 				LOG_WARNING(UI, "Item turntable: %s didn't load; stepping by its default", kSnappingFile);
 			}
 			// The overlays' look; a missing file keeps the built-in one.
-			construction.loadRendering(Foundation::findResourceString(kRenderingFile));
+			construction.loadRendering(cedar::findResourceString(kRenderingFile));
 			stepQuanta = assets::turnQuantaFromDegrees(construction.snapping().angleIncrementDegrees);
 
 			definition = assets::AssetRegistry::Get().getDefinition(kDefName);
@@ -288,23 +288,23 @@ namespace {
 
 		void buildInterface() {
 			theme::apply(ui());
-			title = root().addChild<ui::Text>({.position = {kMargin, kMargin}, .style = ui::styles::text::title, .text = "Workbench"});
-			root().addChild<ui::Text>(
+			title = root().addChild<sitka::Text>({.position = {kMargin, kMargin}, .style = sitka::styles::text::title, .text = "Workbench"});
+			root().addChild<sitka::Text>(
 				{.position = {kMargin, kMargin + 30.0F},
-				 .style = ui::styles::text::secondary,
+				 .style = sitka::styles::text::secondary,
 				 .text =
 					 "Left / Right: turn a step    Alt + Left / Right: 1 degree    1 collider    2 use areas    3 clearance    4 strips    "
 					 "5 footprints"}
 			);
-			status = root().addChild<ui::Text>({.position = {kMargin, kMargin + 52.0F}, .style = ui::styles::text::secondary, .text = ""});
+			status = root().addChild<sitka::Text>({.position = {kMargin, kMargin + 52.0F}, .style = sitka::styles::text::secondary, .text = ""});
 			for (size_t index = 0; index < kSheetCount; ++index) {
 				sheetLabels[index] =
-					root().addChild<ui::Text>({.style = ui::styles::label, .text = std::to_string(index * kSheetStepDegrees) + " deg"});
+					root().addChild<sitka::Text>({.style = sitka::styles::label, .text = std::to_string(index * kSheetStepDegrees) + " deg"});
 			}
 		}
 
-		void readKeys(const foundation::InputSnapshot& input) {
-			using foundation::Key;
+		void readKeys(const sitka::InputSnapshot& input) {
+			using sitka::Key;
 			const bool	   fine = theme::key(input, Key::LeftAlt).down || theme::key(input, Key::RightAlt).down;
 			const uint32_t step = (fine ? kQuantaPerDegree : stepQuanta) % assets::kTurnQuantaPerTurn;
 			if (theme::key(input, Key::Right).pressed()) {
@@ -321,7 +321,7 @@ namespace {
 		}
 
 		SceneLayout computeLayout() {
-			const Foundation::Vec2 canvas = ui().getCanvas();
+			const cedar::Vec2 canvas = ui().getCanvas();
 			const float			   contentTop = kMargin + kHeaderHeight;
 			const float			   contentHeight = std::max(1.0F, canvas.y - contentTop - kMargin);
 			const float			   largeWidth = std::max(1.0F, (canvas.x - 3.0F * kMargin) * kLargeShare);
@@ -416,7 +416,7 @@ namespace {
 			);
 		}
 
-		static Foundation::Rect logical(const Foundation::Rect& box, float scale) {
+		static cedar::Rect logical(const cedar::Rect& box, float scale) {
 			return {box.x * scale, box.y * scale, box.width * scale, box.height * scale};
 		}
 
@@ -430,9 +430,9 @@ namespace {
 		DrawnView						   large;
 		std::array<DrawnView, kSheetCount> sheet;
 
-		ui::Ref<ui::Text>						   title;
-		ui::Ref<ui::Text>						   status;
-		std::array<ui::Ref<ui::Text>, kSheetCount> sheetLabels;
+		sitka::Ref<sitka::Text>						   title;
+		sitka::Ref<sitka::Text>						   status;
+		std::array<sitka::Ref<sitka::Text>, kSheetCount> sheetLabels;
 
 		std::vector<app::DevServer::Registration> devRegistrations;
 	};

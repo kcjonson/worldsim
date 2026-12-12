@@ -2,9 +2,9 @@
 
 #include "scenes/shared/SalalUi.h"
 
-#include <ui/Context.h>
-#include <ui/components/Button.h>
-#include <ui/components/ListRow.h>
+#include <sitka/Context.h>
+#include <sitka/components/Button.h>
+#include <sitka/components/ListRow.h>
 
 #include <string>
 
@@ -23,37 +23,37 @@ namespace world_sim {
 		: onToggle(args.onToggle) {}
 
 	void ResourcesPanel::onMount() {
-		const ui::Theme& theme = getContext()->getTheme();
+		const sitka::Theme& theme = getContext()->getTheme();
 		const float		 inset = theme.get(tokens::spacing::space2);
 		if (getSizeSpec().width.isAuto()) {
 			setSize({kWidth, getSizeSpec().height});
 		}
-		ui::Layout column = getLayout();
-		column.display = ui::Display::Flex;
-		column.flexDirection = ui::FlexDirection::Column;
+		sitka::Layout column = getLayout();
+		column.display = sitka::Display::Flex;
+		column.flexDirection = sitka::FlexDirection::Column;
 		setLayout(column);
 
-		ui::Ref<ui::Button> header = addChild<ui::Button>({
+		sitka::Ref<sitka::Button> header = addChild<sitka::Button>({
 			.id = "resources_header",
-			.size = {ui::percent(100.0F), kHeaderHeight},
+			.size = {sitka::percent(100.0F), kHeaderHeight},
 			.label = "Storage",
-			.variant = ui::ButtonVariant::Secondary,
+			.variant = sitka::ButtonVariant::Secondary,
 			.onPress = [this]() { toggle(); },
 		});
-		chevron = header.addChild<ui::Icon>({
+		chevron = header.addChild<sitka::Icon>({
 			.id = "resources_chevron",
 			.size = {kChevronSize, kChevronSize},
 			.layout =
-				{.position = ui::Position::Absolute,
+				{.position = sitka::Position::Absolute,
 				 .inset = {.top = (kHeaderHeight - kChevronSize) * 0.5F, .right = kChevronRightPadding}},
 			.style = {.color = theme.get(tokens::color::textBright)},
 			.name = "chevron_down",
 		});
 
-		content = addChild<ui::Rectangle>({
+		content = addChild<sitka::Rectangle>({
 			.id = "resources_content",
 			.visible = false,
-			.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .padding = inset},
+			.layout = {.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .padding = inset},
 			.style = {
 				.backgroundColor = theme.get(tokens::color::bgPanel),
 				.borderColor = theme.get(tokens::color::lineEdge),
@@ -61,21 +61,21 @@ namespace world_sim {
 				.borderRadius = theme.get(tokens::radius::rMd)
 			},
 		});
-		emptyMessage = content.addChild<ui::Text>({
+		emptyMessage = content.addChild<sitka::Text>({
 			.id = "resources_empty_msg",
-			.size = {ui::percent(100.0F), ui::kAuto},
+			.size = {sitka::percent(100.0F), sitka::kAuto},
 			.style = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textDim}),
 			.text = "No stockpiles built. Create one to track colony resources.",
 			.wrap = true,
 		});
-		list = content.addChild<ui::Component>({
+		list = content.addChild<sitka::Component>({
 			.id = "resources_scroll",
-			.maxSize = {ui::kAuto, kMaxExpandedHeight - kHeaderHeight - (inset * 2.0F)},
+			.maxSize = {sitka::kAuto, kMaxExpandedHeight - kHeaderHeight - (inset * 2.0F)},
 			.layout =
-				{.display = ui::Display::Flex,
-				 .flexDirection = ui::FlexDirection::Column,
+				{.display = sitka::Display::Flex,
+				 .flexDirection = sitka::FlexDirection::Column,
 				 .padding = {0.0F, kScrollbarReserve, 0.0F, 0.0F}},
-			.overflow = ui::Overflow::Scroll,
+			.overflow = sitka::Overflow::Scroll,
 		});
 		show();
 	}
@@ -83,20 +83,20 @@ namespace world_sim {
 	void ResourcesPanel::setResources(const std::vector<adapters::ResourceRowData>& value, std::size_t containers) {
 		rows = value;
 		containerCount = containers;
-		if (ui::Component* column = list.get()) {
+		if (sitka::Component* column = list.get()) {
 			column->reconcileChildren(
 				rows,
 				[](const adapters::ResourceRowData& row) { return row.defName; },
-				[&](const adapters::ResourceRowData& row) -> ui::Ref<ui::Component> {
-					return column->addChild<ui::ListRow>({
+				[&](const adapters::ResourceRowData& row) -> sitka::Ref<sitka::Component> {
+					return column->addChild<sitka::ListRow>({
 						.id = "resource_row_" + row.defName,
-						.size = {ui::kAuto, kRowHeight},
+						.size = {sitka::kAuto, kRowHeight},
 						.label = row.displayName,
 						.trailing = std::to_string(row.count),
 					});
 				},
-				[](ui::Component& shown, const adapters::ResourceRowData& row) {
-					auto& listRow = static_cast<ui::ListRow&>(shown);
+				[](sitka::Component& shown, const adapters::ResourceRowData& row) {
+					auto& listRow = static_cast<sitka::ListRow&>(shown);
 					listRow.setLabel(row.displayName);
 					listRow.setTrailing(std::to_string(row.count));
 				}

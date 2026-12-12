@@ -9,17 +9,17 @@ namespace world_sim {
 	} // namespace
 
 	NeedBar::NeedBar(const Args& args)
-		: ui::ProgressBar(
+		: sitka::ProgressBar(
 			  {.value = std::clamp(args.percent, 0.0F, 100.0F) / 100.0F,
-			   .tone = ui::Tone::Auto,
+			   .tone = sitka::Tone::Auto,
 			   .label = args.label,
-			   .controlSize = ui::ControlSize::Sm,
+			   .controlSize = sitka::ControlSize::Sm,
 			   .inlineLabel = true}
 		  ),
 		  barSize(args.barSize) {}
 
 	void NeedBar::onMount() {
-		ui::ProgressBar::onMount();
+		sitka::ProgressBar::onMount();
 		if (barSize == NeedBarSize::Compact && getSizeSpec().height.isAuto()) {
 			setSize({getSizeSpec().width, kCompactHeight});
 		}

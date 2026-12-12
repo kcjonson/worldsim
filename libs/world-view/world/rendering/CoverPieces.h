@@ -11,7 +11,7 @@
 
 #include <core/Vec2i64.h>
 
-#include <vector/Types.h>
+#include <cedar/vector/Types.h>
 
 #include <glm/vec2.hpp>
 
@@ -53,7 +53,7 @@ namespace worldview {
 	// The pieces as meshes in world meters less `anchorMm`, each vertex's value its colour's alpha, split
 	// so no mesh passes 65,535 vertices. A mesh drawn under a camera moved by the anchor lies where its
 	// pieces do, so pieces that keep their shape about a moving point need no rebuild.
-	std::vector<renderer::TessellatedMesh> valueMeshes(std::span<const ValueTriangle> pieces, glm::dvec2 anchorMm = {0.0, 0.0});
+	std::vector<cedar::TessellatedMesh> valueMeshes(std::span<const ValueTriangle> pieces, glm::dvec2 anchorMm = {0.0, 0.0});
 
 	// The feather of an area on one side of its boundary (7.2): for each edge, its area on the left, the
 	// rectangle `featherMm` into the area, 1 on the edge and 0 on its far side; and where an edge ending

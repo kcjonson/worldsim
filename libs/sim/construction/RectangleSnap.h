@@ -13,7 +13,7 @@
 #include "ConstructionWorld.h"
 #include "DrawingAids.h"
 
-#include <math/Types.h>
+#include <cedar/math/Types.h>
 #include <polygon/Polygon.h>
 
 #include <optional>
@@ -33,7 +33,7 @@ namespace construction {
 	};
 
 	struct RectangleCornerSnap {
-		::Foundation::Vec2 point{0.0F, 0.0F};
+		::cedar::Vec2 point{0.0F, 0.0F};
 		RectangleSnapKind  kind = RectangleSnapKind::None;
 	};
 
@@ -44,8 +44,8 @@ namespace construction {
 		const ConstructionWorld&		  world,
 		const assets::SnappingConfig&	  snapping,
 		const DrawingAids&				  aids,
-		::Foundation::Vec2				  cursor,
-		std::optional<::Foundation::Vec2> firstCorner,
+		::cedar::Vec2				  cursor,
+		std::optional<::cedar::Vec2> firstCorner,
 		bool							  freeform
 	);
 
@@ -60,6 +60,6 @@ namespace construction {
 	/// either side is not longer than 1 mm. The label rounds each side to the millimetre
 	/// and prints it without trailing zeros.
 	[[nodiscard]] std::optional<RectangleShape>
-	rectangleFromCorners(::Foundation::Vec2 firstCorner, ::Foundation::Vec2 secondCorner);
+	rectangleFromCorners(::cedar::Vec2 firstCorner, ::cedar::Vec2 secondCorner);
 
 } // namespace construction

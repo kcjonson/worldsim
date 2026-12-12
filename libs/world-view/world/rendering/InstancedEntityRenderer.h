@@ -9,7 +9,7 @@
 #include "assets/placement/PlacementExecutor.h"
 #include "assets/placement/RenderContext.h"
 #include "assets/placement/WorldDepthSort.h"
-#include "primitives/InstanceData.h"
+#include <cedar/primitives/InstanceData.h>
 #include "world/rendering/ItemViewIndex.h"
 #include "world/rendering/LevelBuilder.h"
 #include "world/rendering/RenderStats.h"
@@ -18,9 +18,9 @@
 #include "world/rendering/StripRuns.h"
 
 #include <assets/ItemView.h>
-#include <graphics/Color.h>
-#include <math/Types.h>
-#include <vector/Types.h>
+#include <cedar/graphics/Color.h>
+#include <cedar/math/Types.h>
+#include <cedar/vector/Types.h>
 
 #include <atomic>
 #include <cstdint>
@@ -77,7 +77,7 @@ class InstancedEntityRenderer {
 	/// reference, never another level; null while neither is (a refused view). So a pending install's ghost and the item
 	/// a colonist installs there draw from one view. Called on the GL thread after the frame's emitSorted; the pointer is
 	/// valid until the next call.
-	[[nodiscard]] const renderer::TessellatedMesh* ghostView(uint32_t templateId, uint32_t turnQuanta, float screenPixelsPerMeter);
+	[[nodiscard]] const cedar::TessellatedMesh* ghostView(uint32_t templateId, uint32_t turnQuanta, float screenPixelsPerMeter);
 
 	/// Item views built so far, on any path (this thread, the first frame's task pool, the view builder), replacements
 	/// for a view config change included.
@@ -88,7 +88,7 @@ class InstancedEntityRenderer {
 	struct CachedView {
 		ViewState						 state = ViewState::Absent;
 		uint64_t						 revision = 0;
-		const renderer::TessellatedMesh* mesh = nullptr;
+		const cedar::TessellatedMesh* mesh = nullptr;
 	};
 	[[nodiscard]] std::optional<CachedView> cachedView(uint32_t templateId, uint32_t turnQuanta, uint8_t level) const;
 
@@ -136,19 +136,19 @@ class InstancedEntityRenderer {
 	// draws, the room in its instance buffer, and the mesh's local bounds. Each handle
 	// releases its buffers when its slot is released or the vector is destroyed.
 	struct MeshSlot {
-		Renderer::InstancedMeshHandle			 handle;
-		const renderer::TessellatedMesh*		 registryMesh = nullptr; // the reference level's, which the registry keeps
-		std::optional<renderer::TessellatedMesh> builtMesh;				 // any other level's, built for this renderer
+		cedar::InstancedMeshHandle			 handle;
+		const cedar::TessellatedMesh*		 registryMesh = nullptr; // the reference level's, which the registry keeps
+		std::optional<cedar::TessellatedMesh> builtMesh;				 // any other level's, built for this renderer
 		uint32_t								 capacity = 0;
 		uint32_t								 triangles = 0;
-		Foundation::Vec2						 boundsMin{0.0F, 0.0F};
-		Foundation::Vec2						 boundsMax{0.0F, 0.0F};
+		cedar::Vec2						 boundsMin{0.0F, 0.0F};
+		cedar::Vec2						 boundsMax{0.0F, 0.0F};
 		float									 radius = 0.0F; // furthest vertex from the origin, for a rotated instance
 		uint64_t								 lastDrawnFrame = 0;
 		uint64_t								 wantedFrame = 0;
 		SlotState								 state = SlotState::Absent;
 
-		[[nodiscard]] const renderer::TessellatedMesh* mesh() const { return builtMesh.has_value() ? &*builtMesh : registryMesh; }
+		[[nodiscard]] const cedar::TessellatedMesh* mesh() const { return builtMesh.has_value() ? &*builtMesh : registryMesh; }
 	};
 	std::vector<MeshSlot> meshSlots;
 
@@ -163,7 +163,7 @@ class InstancedEntityRenderer {
 	// levels are on the GPU, and what this frame settled for it once, at its first instanced
 	// entity: the slot it draws, that mesh's bounds, and its LevelStats::uses entry.
 	struct TemplateLevels {
-		const renderer::TessellatedMesh* mesh = nullptr; // the registry's; null: nothing to draw
+		const cedar::TessellatedMesh* mesh = nullptr; // the registry's; null: nothing to draw
 		std::span<const float>			 densities;		 // empty: one level, 0
 		uint8_t							 reference = 0;
 		uint8_t							 readyMask = 0; // bit i: level i is Ready
@@ -171,8 +171,8 @@ class InstancedEntityRenderer {
 		bool							 parts = false; // a parts def's: its mesh is built from the view config
 		uint64_t						 frame = 0;
 		uint32_t						 drawSlot = kNoSlot; // kNoSlot: no level is ready
-		Foundation::Vec2				 boundsMin{0.0F, 0.0F};
-		Foundation::Vec2				 boundsMax{0.0F, 0.0F};
+		cedar::Vec2				 boundsMin{0.0F, 0.0F};
+		cedar::Vec2				 boundsMax{0.0F, 0.0F};
 		float							 radius = 0.0F;
 		uint32_t						 use = kNoUse;
 	};
@@ -209,7 +209,7 @@ class InstancedEntityRenderer {
 	// Counted by every path that builds an item view; the view builder's workers add to it.
 	std::atomic<uint64_t> viewBuildCount{0};
 
-	LevelBuilder<TemplateLevelKey, renderer::TessellatedMesh> levelBuilder;
+	LevelBuilder<TemplateLevelKey, cedar::TessellatedMesh> levelBuilder;
 	LevelBuilder<ItemViewKey, assets::ItemView>				  viewBuilder;
 
 	// A mesh waiting for its upload, oldest first: a template level's slot, an item view's, or a view's replacement.
@@ -227,11 +227,11 @@ class InstancedEntityRenderer {
 	// strip's index range and box, in the layout's order. After a view config change, its rebuild waits beside it
 	// until uploaded, then takes its place. Its state and when it was wanted and drawn are in itemViews.
 	struct ViewSlot {
-		Renderer::InstancedMeshHandle  handle;
-		renderer::TessellatedMesh	   mesh;
+		cedar::InstancedMeshHandle  handle;
+		cedar::TessellatedMesh	   mesh;
 		std::vector<assets::ViewStrip> strips;
 		uint32_t					   capacity = 0;
-		renderer::TessellatedMesh	   replacementMesh;
+		cedar::TessellatedMesh	   replacementMesh;
 		std::vector<assets::ViewStrip> replacementStrips;
 	};
 	std::vector<ViewSlot> viewSlots; // by ItemViewIndex::viewSlot
@@ -247,7 +247,7 @@ class InstancedEntityRenderer {
 		uint32_t							layout = 0;
 		uint32_t							strip = 0;
 		bool								itemsApart = false;
-		std::vector<Renderer::InstanceData> instances;
+		std::vector<cedar::InstanceData> instances;
 	};
 	std::vector<Run>	 runs;
 	uint32_t			 runCount = 0;
@@ -256,8 +256,8 @@ class InstancedEntityRenderer {
 
 	// Per-frame CPU geometry for animated entities (per-part deformed, so not GPU-instanceable):
 	// their parts are transformed on the CPU and flushed at their sorted position.
-	std::vector<Foundation::Vec2>  animVertices;
-	std::vector<Foundation::Color> animColors;
+	std::vector<cedar::Vec2>  animVertices;
+	std::vector<cedar::Color> animColors;
 	std::vector<uint16_t>		   animIndices;
 
 	// The selected entity's outline for this frame (valid=false when nothing
@@ -335,7 +335,7 @@ class InstancedEntityRenderer {
 	/// the CPU batch (anim*). animVertexBase tracks the batch's 16-bit index base.
 	void emitAnimated(
 		const assets::PlacedEntity&		 entity,
-		const renderer::TessellatedMesh* mesh,
+		const cedar::TessellatedMesh* mesh,
 		float camX, float camY, float scale, float halfViewW, float halfViewH,
 		uint32_t& animVertexBase
 	);

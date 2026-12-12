@@ -4,7 +4,7 @@
 // first kShownMessages messages in full, wrapped to its width and scrolling past kMessagesMaxHeight, "and N more"
 // when there are more, where the run's log file is, and what the player can do next. Display only.
 
-#include <ui/Component.h>
+#include <sitka/Component.h>
 
 #include <cstddef>
 #include <string>
@@ -16,7 +16,7 @@ namespace world_sim {
 	// Logs every message at error level under the scene's name, so the log the view points at holds them all.
 	void logLoadFailure(std::string_view scene, const std::vector<std::string>& messages);
 
-	class LoadFailureView : public ui::Component {
+	class LoadFailureView : public sitka::Component {
 	  public:
 		// The most messages listed; the rest are counted.
 		static constexpr std::size_t kShownMessages = 5;

@@ -71,10 +71,10 @@ namespace {
 		}
 
 		/// Whether any view draws a vertex in `color`'s red, green, and blue.
-		bool drawsColor(const Foundation::Color& color) const {
+		bool drawsColor(const cedar::Color& color) const {
 			for (const worldview::WallView* view : views.views()) {
 				for (const worldview::WallViewChunk& chunk : view->chunks) {
-					for (const Foundation::Color& drawn : chunk.mesh.colors) {
+					for (const cedar::Color& drawn : chunk.mesh.colors) {
 						if (std::abs(drawn.r - color.r) < 1e-4F && std::abs(drawn.g - color.g) < 1e-4F && std::abs(drawn.b - color.b) < 1e-4F) {
 							return true;
 						}
@@ -92,7 +92,7 @@ namespace {
 			float					 maxX = std::numeric_limits<float>::lowest();
 			for (const worldview::WallViewChunk& chunk : lone->chunks) {
 				for (std::size_t index = 0; index < chunk.mesh.vertices.size(); ++index) {
-					const Foundation::Color& color = chunk.mesh.colors[index];
+					const cedar::Color& color = chunk.mesh.colors[index];
 					if (std::abs(color.r - kWallRed * tone) < 1e-4F) {
 						minX = std::min(minX, chunk.mesh.vertices[index].x);
 						maxX = std::max(maxX, chunk.mesh.vertices[index].x);

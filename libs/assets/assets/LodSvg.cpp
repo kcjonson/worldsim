@@ -357,12 +357,12 @@ namespace assets {
 				return out;
 			}
 		}
-		std::vector<renderer::LoadedSVGShape> shapes;
-		if (!renderer::loadSVG(std::as_bytes(std::span(written.text)), args.curveTolerance, shapes, args.name)) {
+		std::vector<cedar::LoadedSVGShape> shapes;
+		if (!cedar::loadSVG(std::as_bytes(std::span(written.text)), args.curveTolerance, shapes, args.name)) {
 			issues.emplace_back("draws no shapes");
 			return out;
 		}
-		for (renderer::LoadedSVGShape& shape : shapes) {
+		for (cedar::LoadedSVGShape& shape : shapes) {
 			const std::string& id = shape.id;
 			size_t			   index = 0;
 			const auto [end, error] = std::from_chars(id.data(), id.data() + id.size(), index);

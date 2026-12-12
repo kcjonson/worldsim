@@ -27,7 +27,7 @@ TEST(PointList, TooFewPointsAreRefusedWithTheCountTheVerbNeeds) {
 // A point parameter (the package verb's at= and target=) is one pair of numbers or nothing: never (0, 0) for a
 // missing or broken one.
 TEST(PointList, APointParameterIsOnePairOrNothing) {
-	const std::optional<Foundation::Vec2> point = world_sim::parseOnePoint("37,31.5");
+	const std::optional<cedar::Vec2> point = world_sim::parseOnePoint("37,31.5");
 	ASSERT_TRUE(point.has_value());
 	EXPECT_FLOAT_EQ(point->x, 37.0F);
 	EXPECT_FLOAT_EQ(point->y, 31.5F);

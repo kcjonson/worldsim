@@ -1,6 +1,6 @@
 #include "assets/SilhouettePrewarm.h"
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <chrono>
 #include <exception>

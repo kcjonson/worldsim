@@ -115,7 +115,7 @@ inline constexpr float kLandLodMinWavelengthPx = 4.0F;
 [[nodiscard]] int landWarpFineOctaves(float metersPerPixel, int32_t fineWavelengthM);
 
 /// The field's live tunables (terrain/land/*), registered with their defaults on
-/// first use. Game thread only, like Foundation::Tunables.
+/// first use. Game thread only, like cedar::Tunables.
 struct SurfaceFieldTunables {
 	std::array<const float*, kSurfaceCount> warpFineM{};
 	std::array<const float*, kSurfaceCount> warpLowM{};

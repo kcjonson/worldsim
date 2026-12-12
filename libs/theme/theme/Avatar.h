@@ -6,7 +6,7 @@
 // colour and glows in it. Square, at its width (44 when auto). It reads worldsim's tokens, so its
 // scene's theme loads theme::tokenTable().
 
-#include <ui/shapes/Rectangle.h>
+#include <sitka/shapes/Rectangle.h>
 
 #include <cstdint>
 #include <optional>
@@ -14,7 +14,7 @@
 
 namespace theme {
 
-	class Avatar : public ui::Rectangle {
+	class Avatar : public sitka::Rectangle {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
@@ -26,7 +26,7 @@ namespace theme {
 		explicit Avatar(const Args& args);
 
 		// Tints again, so a theme change reaches the ring.
-		void setStyle(const ui::Style& value) override;
+		void setStyle(const sitka::Style& value) override;
 		void setMood(std::optional<float> value);
 		void setSelected(bool value);
 
@@ -46,7 +46,7 @@ namespace theme {
 		std::string			   seed;
 		std::optional<float>   mood;
 		bool				   selected;
-		ui::Ref<ui::Rectangle> outline;
+		sitka::Ref<sitka::Rectangle> outline;
 	};
 
 } // namespace theme

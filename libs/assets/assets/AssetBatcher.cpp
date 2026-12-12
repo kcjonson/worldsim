@@ -8,7 +8,7 @@
 
 namespace assets {
 
-	void AssetBatcher::addInstances(const renderer::TessellatedMesh& templateMesh, const std::vector<SpawnedInstance>& instances) {
+	void AssetBatcher::addInstances(const cedar::TessellatedMesh& templateMesh, const std::vector<SpawnedInstance>& instances) {
 		if (instances.empty()) {
 			return;
 		}
@@ -31,7 +31,7 @@ namespace assets {
 		}
 	}
 
-	void AssetBatcher::addTransformedInstance(const renderer::TessellatedMesh& mesh, const SpawnedInstance& instance) {
+	void AssetBatcher::addTransformedInstance(const cedar::TessellatedMesh& mesh, const SpawnedInstance& instance) {
 		size_t vertsPerInstance = mesh.vertices.size();
 
 		// Ensure we have a batch, or create new one if current is full

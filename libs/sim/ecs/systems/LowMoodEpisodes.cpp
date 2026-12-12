@@ -28,7 +28,7 @@
 #include <assets/MoodConfig.h>
 #include <assets/PriorityConfig.h>
 
-#include <utils/Log.h>
+#include <cedar/utils/Log.h>
 
 #include <algorithm>
 #include <array>
