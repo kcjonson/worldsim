@@ -323,7 +323,8 @@ namespace {
 	// Section 7.5's table, level by level of the shipped `walls detailLevels`, in the short-wall view (a 0.2 m lift): a
 	// wall running north to south shows its east strip and its cap at the widths the table gives, in pixels at the
 	// level's own density, and the same wall running east to west shows a south face at every level but the flat ones.
-	// A strip of 0 is a wall with no taper: a box from the 8 level, where its lift is 1.6 px, and flat under it.
+	// A strip of 0 is a wall with no taper: a box from the 8 level, where its lift is 1.6 px, and flat under it. A cap
+	// has its highlight from a pixel wide, the least a band is held at, and none under it.
 	TEST_F(WallViewTest, SmallSizes) {
 		ASSERT_EQ(config.walls.detailLevels, (std::vector<float>{2.0F, 4.0F, 8.0F, 16.0F, 24.0F, 48.0F, 96.0F, 160.0F}));
 		struct Preset {
@@ -338,6 +339,13 @@ namespace {
 		}};
 		const cedar::Color eastColor = faceColor(1.0F, 0.0F);
 		const cedar::Color southColor = faceColor(0.0F, 1.0F);
+		const cedar::Color			highlightColor = worldview::lighten(wallColor, config.walls.highlightLighten);
+		const auto					highlighted = [&](const worldview::WallView& wallView) {
+			 const std::vector<DrawnVertex> vertices = verticesOf(wallView, origin);
+			 return std::any_of(vertices.begin(), vertices.end(), [&](const DrawnVertex& vertex) {
+				 return sameTint(vertex.color, highlightColor);
+			 });
+		};
 		for (const Preset& preset : presets) {
 			for (std::size_t level = 0; level < config.walls.detailLevels.size(); ++level) {
 				const float density = config.walls.detailLevels[level];
@@ -357,12 +365,14 @@ namespace {
 				const Box cap = boxOf(northSouth, wallColor);
 				ASSERT_FALSE(cap.empty());
 				EXPECT_NEAR((cap.maxX - cap.minX) * density, preset.capPixels[level], tolerance);
+				EXPECT_EQ(highlighted(northSouth), preset.capPixels[level] >= config.walls.strokeMinimumPixels);
 
 				world = construction::ConstructionWorld();
 				wall({0, 0}, {4000, 0}, preset.thickness);
 				const worldview::WallView eastWest = view();
 				ASSERT_TRUE(eastWest.error.empty()) << eastWest.error;
 				EXPECT_EQ(boxOf(eastWest, southColor).empty(), density < 5.0F) << "flat under a pixel of lift";
+				EXPECT_EQ(highlighted(eastWest), preset.capPixels[level] >= config.walls.strokeMinimumPixels);
 			}
 		}
 
@@ -851,9 +861,19 @@ namespace {
 	// A graph's build grows with its walls and not their square, held to counts where a clock would follow the machine.
 	// A staircase of 400 walls hands the polygon booleans and the highlight's clipping about four times what one of 100
 	// does; work that met the whole region for each band or face would hand them sixteen. The same with one more wall
-	// 20 degrees off the last, which puts the whole region on the clipped path (section 5.3 step 4).
+	// 20 degrees off the last, which puts the whole region on the clipped path (section 5.3 step 4), and the same of a
+	// staircase closed into a ring, whose footprint has a hole.
+	//
+	// The clipped path itself is not held so: a face another piece reaches is cut by a boolean against the whole
+	// footprint and cap. In a zigzag whose walls all meet at 20 degrees every face is such a face, and four times the
+	// walls hand the booleans about sixteen times the points, the highlight still four.
 	TEST_F(WallViewTest, BuildWorkGrowsWithTheWalls) {
-		const auto workOf = [&](int walls, bool sharpEnd) {
+		const auto built = [&]() {
+			const worldview::WallView wallView = view();
+			EXPECT_TRUE(wallView.error.empty()) << wallView.error;
+			return wallView.work;
+		};
+		const auto staircase = [&](int walls, bool sharpEnd) {
 			world = construction::ConstructionWorld();
 			Vec2i64 at{0, 0};
 			for (int step = 0; step < walls; ++step) {
@@ -864,18 +884,124 @@ namespace {
 			if (sharpEnd) {
 				wall(at, {at.x + 513, at.y - 1410});
 			}
-			const worldview::WallView wallView = view();
-			EXPECT_TRUE(wallView.error.empty()) << wallView.error;
-			return wallView.work;
+			return built();
 		};
-		for (const bool sharpEnd : {false, true}) {
-			const worldview::WallBuildWork small = workOf(100, sharpEnd);
-			const worldview::WallBuildWork large = workOf(400, sharpEnd);
-			EXPECT_GT(small.booleanPoints, 0U) << sharpEnd;
-			EXPECT_GT(small.highlightClips, 0U) << sharpEnd;
-			EXPECT_LT(large.booleanPoints, 5 * small.booleanPoints) << sharpEnd << ": " << small.booleanPoints << " then " << large.booleanPoints;
-			EXPECT_LT(large.highlightClips, 5 * small.highlightClips) << sharpEnd << ": " << small.highlightClips << " then " << large.highlightClips;
-		}
+		// East and north, west and north, west and south, east and south: a diamond that ends where it began.
+		const auto ring = [&](int walls) {
+			world = construction::ConstructionWorld();
+			static constexpr std::array<std::array<Vec2i64, 2>, 4> kQuarters{{
+				{{{1500, 0}, {0, -1500}}},
+				{{{-1500, 0}, {0, -1500}}},
+				{{{-1500, 0}, {0, 1500}}},
+				{{{1500, 0}, {0, 1500}}},
+			}};
+			Vec2i64												   at{0, 0};
+			for (const std::array<Vec2i64, 2>& quarter : kQuarters) {
+				for (int step = 0; step < walls / 4; ++step) {
+					const Vec2i64 next = at + quarter[static_cast<std::size_t>(step % 2)];
+					wall(at, next);
+					at = next;
+				}
+			}
+			EXPECT_EQ(at, (Vec2i64{0, 0}));
+			const worldview::WallBuildWork work = built();
+			EXPECT_EQ(
+				geometry::wallRegionOutlines(
+					shape.geometrySegments,
+					{},
+					shape.bands,
+					std::vector<std::size_t>(shape.segments.size(), 0),
+					std::vector<std::uint32_t>(shape.segments.size(), 1)
+				)
+					.regions.front()
+					.size(),
+				2U
+			) << "an outer loop and a hole";
+			return work;
+		};
+		// Each wall 80 degrees off the east, up then down, so each meets the last at 20.
+		const auto zigzag = [&](int walls) {
+			world = construction::ConstructionWorld();
+			Vec2i64 at{0, 0};
+			for (int step = 0; step < walls; ++step) {
+				const Vec2i64 next{at.x + 260, at.y + (step % 2 == 0 ? 1477 : -1477)};
+				wall(at, next);
+				at = next;
+			}
+			return built();
+		};
+		const auto expectLinear = [](const worldview::WallBuildWork& small, const worldview::WallBuildWork& large, const char* what) {
+			EXPECT_GT(small.booleanPoints, 0U) << what;
+			EXPECT_GT(small.highlightClips, 0U) << what;
+			EXPECT_LT(large.booleanPoints, 5 * small.booleanPoints)
+				<< what << ": " << small.booleanPoints << " then " << large.booleanPoints;
+			EXPECT_LT(large.highlightClips, 5 * small.highlightClips)
+				<< what << ": " << small.highlightClips << " then " << large.highlightClips;
+		};
+		expectLinear(staircase(100, false), staircase(400, false), "a staircase");
+		expectLinear(staircase(100, true), staircase(400, true), "a staircase with a sharp end");
+		expectLinear(ring(104), ring(416), "a ring");
+
+		const worldview::WallBuildWork smallZigzag = zigzag(25);
+		const worldview::WallBuildWork largeZigzag = zigzag(100);
+		EXPECT_GT(largeZigzag.booleanPoints, 10 * smallZigzag.booleanPoints)
+			<< smallZigzag.booleanPoints << " then " << largeZigzag.booleanPoints;
+		EXPECT_LT(largeZigzag.booleanPoints, 17 * smallZigzag.booleanPoints)
+			<< smallZigzag.booleanPoints << " then " << largeZigzag.booleanPoints;
+		EXPECT_GT(smallZigzag.highlightClips, 0U);
+		EXPECT_LT(largeZigzag.highlightClips, 5 * smallZigzag.highlightClips)
+			<< smallZigzag.highlightClips << " then " << largeZigzag.highlightClips;
+	}
+
+	// Section 7.3's bands by their area, on caps the cut against the cap's triangles has to get right: an L, whose cap
+	// is concave; a room, whose cap has a hole; and a T. Standard walls at 100 px a metre with nothing held: a cap is
+	// 0.12 m wide, its band 0.03 m with its centre 0.036 m in, and a feather is 0.01 m, so a band's lines lie 0.016,
+	// 0.026, 0.046, and 0.056 m in, clear, whole, whole, clear. A band ends on its neighbours' lines at the same
+	// offsets, the corner's diagonal where they meet square: at 0.036 m in it is that much shorter than its cap edge
+	// at a corner the cap turns out at, and that much longer at one it turns in at. Its profile is even about that
+	// line, so the band's triangles cover 0.04 m times its length there, and their coverage sums to 0.03 m times it.
+	// The light is from the north-west: edges facing north or west are lit.
+	TEST_F(WallViewTest, HighlightAreaOnAConcaveCapAHoleAndATee) {
+		pixelsPerMeter = 100.0F;
+		ASSERT_FLOAT_EQ(config.walls.highlightWidthFraction, 0.25F);
+		ASSERT_FLOAT_EQ(config.walls.highlightInsetFraction, 0.3F);
+		ASSERT_FLOAT_EQ(config.lightAzimuthDegrees, 315.0F);
+		const cedar::Color highlightColor = worldview::lighten(wallColor, config.walls.highlightLighten);
+		const auto		   expectLit = [&](double litMeters, const char* what) {
+			const worldview::WallView wallView = view();
+			ASSERT_TRUE(wallView.error.empty()) << what << ": " << wallView.error;
+			const ChunkTally tally = tallyOf(wallView);
+			const auto		 band = tally.areaByColor.find({highlightColor.r, highlightColor.g, highlightColor.b});
+			ASSERT_NE(band, tally.areaByColor.end()) << what;
+			// A square centimetre in a fifth of a square metre and more: a strip lost, or drawn twice, is tens.
+			EXPECT_NEAR(band->second, 0.04 * litMeters, 1.0e-4) << what;
+			EXPECT_NEAR(tally.alphaByColor.at(band->first), 0.03 * litMeters, 1.0e-4) << what;
+		};
+
+		// An L, the corner to the north-east. Lit: the north side, cap edge 4.06 m between two corners turned out, 3.988;
+		// the west end, 0.12 m, 0.048; and the east wall's west side, 2.94 m from the south end, turned out, to the
+		// inner corner, turned in, 2.94.
+		wall({0, 0}, {4000, 0});
+		wall({4000, 0}, {4000, 3000});
+		expectLit(3.988 + 0.048 + 2.94, "an L");
+
+		// A 4 by 3 m room. Lit: the outer ring's north and west sides, 4.12 and 3.12 m between corners turned out, 4.048
+		// and 3.048; and round the hole the south wall's north side and the east wall's west side, 3.88 and 2.88 m
+		// between corners turned in, 3.952 and 2.952.
+		world = construction::ConstructionWorld();
+		wall({0, 0}, {4000, 0});
+		wall({4000, 0}, {4000, 3000});
+		wall({4000, 3000}, {0, 3000});
+		wall({0, 3000}, {0, 0});
+		expectLit(4.048 + 3.048 + 3.952 + 2.952, "a room");
+
+		// A T, the stem to the south. Lit: the run's north side, 6 m between its two free ends, 5.928; its west end,
+		// 0.048; and the stem's west side, 2.94 m from the south end, turned out, to the run, turned in, 2.94.
+		world = construction::ConstructionWorld();
+		wall({-3000, 0}, {0, 0});
+		wall({0, 0}, {3000, 0});
+		wall({0, 0}, {0, 3000});
+		expectLit(5.928 + 0.048 + 2.94, "a T");
 	}
 
 	// The cull box's reach (section 9): no vertex of a view lies further from its footprint's box than the reach, and
@@ -1046,9 +1172,9 @@ namespace {
 		const float capCentre = (cap.minX + cap.maxX) * 0.5F;
 		const float halfWidth = (cap.maxX - cap.minX) * 0.5F;
 		const float pixel = 1.0F / pixelsPerMeter;
-		// The band is cut against the cap's own triangles, which leaves slivers; one under a thousandth of a square
-		// millimetre is not drawn.
-		constexpr double kNoArea = 1.0e-9;
+		// The band is cut against the cap's own triangles, which leaves slivers; one under a tenth of a square
+		// millimetre is not drawn (section 7.3), so no triangle drawn is under half that.
+		constexpr double kNoArea = 1.0e-7;
 
 		// The end's band: the west side's triangles all reach down the wall.
 		std::size_t endTriangles = 0;

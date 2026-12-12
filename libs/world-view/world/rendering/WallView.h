@@ -76,6 +76,7 @@ namespace worldview {
 	/// follow the machine.
 	struct WallBuildWork {
 		/// Ring points handed to polygon booleans: the silhouette's union, and a clipped join's pieces (section 5.3).
+		/// The points given, not the crossings the booleans find among them.
 		std::uint64_t booleanPoints = 0;
 		/// Highlight band pieces cut against a cap triangle (section 7.3).
 		std::uint64_t highlightClips = 0;

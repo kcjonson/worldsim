@@ -34,8 +34,10 @@ namespace worldview {
 		/// A face narrower than this, in metres on the screen, does not show.
 		constexpr double kNoWidthMeters = 1.0e-6;
 
-		/// A piece of highlight under this much doubled area, a thousandth of a square millimetre, is not drawn.
-		constexpr double kNoAreaSquareMeters = 2.0e-9;
+		/// A piece of highlight under this much doubled area, a tenth of a square millimetre, is not drawn: cutting a
+		/// band against the cap's triangles leaves such slivers along their edges, and at the finest level a pixel is 39
+		/// square millimetres.
+		constexpr double kNoAreaSquareMeters = 2.0e-7;
 
 		/// Triangles with 32-bit indices while a view is put together; chunks make them 16-bit at the end.
 		struct WorkMesh {
@@ -548,7 +550,10 @@ namespace worldview {
 						const std::size_t previous = standing[(place + standing.size() - 1) % standing.size()];
 						const std::size_t next = standing[(place + 1) % standing.size()];
 						const double	  width = capWidthMm(edge);
-						if (width <= 0.0) {
+						// A cap narrower than the least band has no line on it to draw: the band would be the whole cap
+						// (section 7.5). Tested on whole millimetres against the pixel key, as the ranges are.
+						if (width <= 0.0 ||
+							width * static_cast<double>(build.pixelsPerMeter) < static_cast<double>(walls.strokeMinimumPixels) * 1000.0) {
 							continue;
 						}
 						const auto bandLine = [&](std::size_t of, double offset) {

@@ -390,17 +390,27 @@ namespace geometry {
 		};
 		for (std::size_t face = 0; face < rawFaces.size(); ++face) {
 			RawFace& rawFace = rawFaces[face];
-			if (!convexAndWound(rawFace.ring)) {
-				rawFace.clipped = true;
-				continue;
-			}
-			const TreeBox near{
+			const TreeBox faceBox{
 				static_cast<double>(rawFace.box.low.x),
 				static_cast<double>(rawFace.box.low.y),
 				static_cast<double>(rawFace.box.high.x),
 				static_cast<double>(rawFace.box.high.y),
 			};
-			ringEdgeTree.each(near, [&](std::size_t index) {
+			if (!convexAndWound(rawFace.ring)) {
+				// What such a ring reaches is not tested for, so every face with an edge in its box is clipped with it:
+				// one lying whole inside it has no edge of it passing through. A standing edge's face is a trapezoid,
+				// its cap edge on a line parallel to its base and running the same way, and a dropped edge's a triangle
+				// to one point, so the rings that come here are a dropped edge's between two parallel standing ones,
+				// which can cross itself, one wound the other way, and one a millimetre's rounding dents.
+				rawFace.clipped = true;
+				ringEdgeTree.each(faceBox, [&](std::size_t index) {
+					if (ringEdges[index].face != kNoFace) {
+						rawFaces[ringEdges[index].face].clipped = true;
+					}
+				});
+				continue;
+			}
+			ringEdgeTree.each(faceBox, [&](std::size_t index) {
 				const RingEdge& ringEdge = ringEdges[index];
 				if (ringEdge.face == face || !mayPassThrough(rawFace.ring, ringEdge.from, ringEdge.to)) {
 					return;
@@ -751,28 +761,46 @@ namespace geometry {
 			return first.kind == second.kind && firstValue == secondValue && dotOf(firstAlong, secondAlong) > 0.0 &&
 				   distanceFromLine(first.from, second.to, first.to) <= kOnLineMm;
 		};
-		// One pass, each edge joined onto the run before it and the kept edges moved down in place, so a loop of many
-		// joins costs its edges once. `standing` counts the loop's edges as they stand, the kept and those to come.
+		// Joined until no two neighbours are one line, at the cost of the loop's edges once. Each edge is put after the
+		// kept ones, moved down in place, and the last two kept are joined while they are one line: a join lengthens
+		// an edge, so the pair it makes with the one before it is tried again, and a pair that did not join is left
+		// only while neither of its edges changes. `standing` counts the loop's edges as they stand, the kept and
+		// those to come.
+		std::size_t first = 0;
 		std::size_t kept = 0;
 		std::size_t standing = loop.size();
+		const auto	joinLastTwo = [&]() {
+			 bool joined = false;
+			 while (kept - first >= 2 && standing > 3 && continues(loop[kept - 2], perEdge[kept - 2], loop[kept - 1], perEdge[kept - 1])) {
+				 loop[kept - 2].to = loop[kept - 1].to;
+				 --kept;
+				 --standing;
+				 joined = true;
+			 }
+			 return joined;
+		};
 		for (std::size_t edge = 0; edge < loop.size(); ++edge) {
-			if (kept > 0 && standing > 3 && continues(loop[kept - 1], perEdge[kept - 1], loop[edge], perEdge[edge])) {
-				loop[kept - 1].to = loop[edge].to;
-				--standing;
-				continue;
-			}
 			loop[kept] = loop[edge];
 			perEdge[kept] = perEdge[edge];
 			++kept;
+			joinLastTwo();
 		}
-		loop.resize(kept);
-		perEdge.resize(kept);
-		// Round the loop's start: the last run takes the first where they are one line.
-		while (loop.size() > 3 && continues(loop.back(), perEdge.back(), loop.front(), perEdge.front())) {
-			loop.back().to = loop.front().to;
-			loop.erase(loop.begin());
-			perEdge.erase(perEdge.begin());
+		// Round the loop's start the same way: the last edge takes the first while they are one line, and each time it
+		// does, the pair it makes with the one before it is tried again.
+		for (bool joined = true; joined;) {
+			joined = false;
+			if (standing > 3 && continues(loop[kept - 1], perEdge[kept - 1], loop[first], perEdge[first])) {
+				loop[kept - 1].to = loop[first].to;
+				++first;
+				--standing;
+				joined = true;
+			}
+			joined = joinLastTwo() || joined;
 		}
+		loop.erase(loop.begin() + static_cast<std::ptrdiff_t>(kept), loop.end());
+		loop.erase(loop.begin(), loop.begin() + static_cast<std::ptrdiff_t>(first));
+		perEdge.erase(perEdge.begin() + static_cast<std::ptrdiff_t>(kept), perEdge.end());
+		perEdge.erase(perEdge.begin(), perEdge.begin() + static_cast<std::ptrdiff_t>(first));
 	}
 
 } // namespace geometry

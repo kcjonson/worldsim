@@ -60,9 +60,11 @@ namespace geometry {
 		bool clipped = false;
 		/// False when a loop inset away to fewer than three edges: the outline is a defect the caller reports.
 		bool simple = true;
-		/// Ring points handed to polygon booleans while clipping, 0 for an outline not clipped. A face nothing else
-		/// reaches is placed without one, so this grows with the outline's edges and not their square; a test holds
-		/// it there, where a clock would follow the machine.
+		/// Ring points handed to polygon booleans while clipping, 0 for an outline not clipped: the points given, a
+		/// measure of the booleans' input and not of the crossings they find. A face nothing else reaches is placed
+		/// without one, so where few faces are reached this grows with the outline's edges and not their square; a
+		/// face that is reached is cut against the whole footprint and cap, and an outline of such faces grows with
+		/// the square. A test holds both, where a clock would follow the machine.
 		std::uint64_t booleanPoints = 0;
 	};
 

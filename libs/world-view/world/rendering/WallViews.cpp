@@ -76,6 +76,8 @@ namespace worldview {
 		lift = nextLift;
 		keysRenderingRevision = input.renderingRevision;
 		keysHeightMeters = heightMeters;
+		// The level list may have moved, and with it which level is the reference: the next draw walks them all.
+		nextReleaseFrame = 0;
 
 		if (input.world.version() != shapesVersion || input.viewRevision != shapesViewRevision) {
 			levels = input.config.walls.detailLevels;
@@ -232,11 +234,14 @@ namespace worldview {
 			}
 			LevelView& levelView = graph->levelViews[done.key.level];
 			if (!done.result.has_value() || !done.result->error.empty() || done.result->chunks.empty()) {
-				// A build that threw, the builder logged. The nearest level draws while this key stands.
+				// A build that threw, the builder logged. The nearest level draws while this key stands, and a view the
+				// level kept from an older config goes: nothing will take its place.
 				if (done.result.has_value() && !done.result->error.empty()) {
 					LOG_WARNING(Engine, "At %g px a metre: %s", static_cast<double>(done.key.pixelsPerMeter), done.result->error.c_str());
 				}
 				levelView.failedKey = done.key.viewKey;
+				levelView.handles.clear();
+				levelView.residentKey = 0;
 				continue;
 			}
 			++levelBuilds;
@@ -271,6 +276,7 @@ namespace worldview {
 			levelView->residentKey = levelView->builtKey;
 			levelView->lastDrawnFrame = frame;
 			levelView->built.reset();
+			nextReleaseFrame = std::min(nextReleaseFrame, frame + kEvictAfterFrames + 1);
 		}
 	}
 
@@ -284,12 +290,22 @@ namespace worldview {
 	}
 
 	void WallViews::releaseUndrawn() {
+		// Nothing can be due before the frame the last walk, or an upload since, set.
+		if (frame < nextReleaseFrame) {
+			return;
+		}
+		nextReleaseFrame = std::numeric_limits<std::uint64_t>::max();
 		for (Graph& graph : graphs) {
 			for (std::size_t level = 0; level < levels.size(); ++level) {
 				LevelView& levelView = graph.levelViews[level];
-				if (level != referenceLevel && !levelView.handles.empty() && frame - levelView.lastDrawnFrame > kEvictAfterFrames) {
+				if (level == referenceLevel || levelView.handles.empty()) {
+					continue;
+				}
+				if (frame - levelView.lastDrawnFrame > kEvictAfterFrames) {
 					levelView.handles.clear();
 					levelView.residentKey = 0;
+				} else {
+					nextReleaseFrame = std::min(nextReleaseFrame, levelView.lastDrawnFrame + kEvictAfterFrames + 1);
 				}
 			}
 		}

@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -124,8 +125,8 @@ namespace worldview {
 
 		/// Takes the builder's finished views and uploads those waiting within the budget; then, for each graph whose
 		/// box the camera sees, uploads its reference view if it is not resident, asks for the camera's level if that
-		/// is not, and draws each chunk of the nearest resident level. Last, releases the levels nothing has drawn for
-		/// kEvictAfterFrames.
+		/// is not, and draws each chunk of the nearest resident level. Last, in the frame one falls due, releases the
+		/// levels nothing has drawn for kEvictAfterFrames.
 		void draw(const WallViewsDraw& input);
 
 		[[nodiscard]] WallViewsReport report() const;
@@ -194,6 +195,8 @@ namespace worldview {
 		std::uint8_t								   cameraLevel = 0;
 		std::deque<Waiting>							   uploadQueue; // built views, oldest first
 		std::uint64_t								   frame = 0;
+		/// The first frame a level could be due for release: releaseUndrawn walks the graphs then and not before.
+		std::uint64_t								   nextReleaseFrame = std::numeric_limits<std::uint64_t>::max();
 		std::uint64_t								   shapesVersion = ~0ULL;
 		std::uint64_t								   shapesViewRevision = ~0ULL;
 		std::uint64_t								   builds = 0;
