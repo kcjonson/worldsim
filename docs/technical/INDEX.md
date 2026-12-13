@@ -142,7 +142,7 @@ Applications:
 | [Worldgen Lakes and Rivers](./worldgen-lakes-and-rivers.md) | Spec: lakes that must be filled by their inflow, real hollows, sill-to-strait opening, discharge-scaled channel width, river directness |
 | [Worldgen Geology and Deposits](./worldgen-geology-deposits.md) | Spec: per-tile rock type and process-class deposit richness from the tectonic history; materials mapped in data |
 | [Plate Driving Forces](./plate-driving-forces.md) | Spec: plate angular velocity from a torque balance (slab pull, ridge push, mantle drag, basal drag, collision lock) scaled by planet params; replaces sampled Earth speed bands |
-| [Chunk Height Map](./chunk-height-map.md) | Spec: a real per-chunk height map built from point-function layers (planet surface interpolated between hex centres, structure, river valleys, erosion texture), with every terrain feature decided by the world (per point, or planned on world cells built on demand) and only read by chunks; replaces TileData::elevation |
+| [Chunk Height Map](./chunk-height-map.md) | Spec: a real per-chunk height map built from point-function layers (planet surface interpolated between hex centres, a planet ridge network, rock, erosion texture, river valleys, shores), with every terrain feature decided by the world (per point, or planned on world cells built on demand) and only read by chunks; replaces TileData::elevation |
 | [Sub-Tile Relief](./sub-tile-relief.md) | Spec: detail below tile resolution that follows structure: strike-aligned ridges, massif masks, downhill erosion filter |
 | [Chunk Management System](./chunk-management-system.md) | Infinite 2D world from 3D sphere |
 | [3D to 2D Sampling](./3d-to-2d-sampling.md) | Converting spherical world to tiles (locateHex) |
