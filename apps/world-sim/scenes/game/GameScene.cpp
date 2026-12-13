@@ -339,6 +339,7 @@ namespace {
 							setRoomOverlayActive(!m_roomOverlay->isActive());
 						}
 					},
+				.onWallViewStep = [this]() { stepWallLook(); },
 				.onKeyGuideOpened =
 					[this]() {
 						if (m_drawingSystem) {
@@ -647,6 +648,7 @@ namespace {
 				.dropLoose = [this](const std::string& defName, float x, float y, uint32_t quantity) {
 					dropResourcePiles(defName, {x, y}, {x, y}, quantity);
 				},
+				.setWallLook = [this](worldview::WallLook look) { setWallLook(look); },
 			});
 			m_devRegistrations = m_devHandler->registerWith(owner->devServer());
 
@@ -729,7 +731,7 @@ namespace {
 							  ",\"regions\":" + std::to_string(graph.regions) + ",\"level\":" + level +
 							  ",\"viewsResident\":" + std::to_string(graph.viewsResident) + "}";
 				}
-				return std::string("{\"view\":\"") + (report.look == worldview::WallLook::ShortWalls ? "short" : "full") + "\",\"lift\":" + lift +
+				return std::string("{\"view\":\"") + worldview::wallViewName(report.look) + "\",\"lift\":" + lift +
 					   ",\"level\":" + cameraLevel + ",\"levels\":[" + levels + "],\"pending\":" + std::to_string(report.pending) +
 					   ",\"graphs\":[" + graphs + "],\"stripsDrawn\":" + std::to_string(report.stripsDrawn) +
 					   ",\"chunksDrawn\":" + std::to_string(report.chunksDrawn) + ",\"viewBuilds\":" + std::to_string(report.viewBuilds) +
@@ -1203,15 +1205,15 @@ namespace {
 
 			// Construction on the ground is the ground sub-layer of the world-depth-sorting layer model. Built floors
 			// draw first and at once, with nothing queued since the terrain; then the flat construction (unbuilt
-			// foundations, unbuilt walls and their openings), flushed before the built walls: drawInstanced draws at
-			// once while batched primitives wait for a flush, so drawing the walls first would put them under it.
-			// The wall views sync first: a graph whose view cannot be built draws flat, as a rejected graph.
+			// foundations, unbuilt walls and their openings), flushed before the entity pass: drawInstanced draws at
+			// once while batched primitives wait for a flush, so anything it drew first would lie under this. Built
+			// walls draw in the entity pass, strip by strip among the uprights. The wall views sync first: a graph
+			// whose view cannot be built draws flat, as a rejected graph.
 			m_entityRenderer->syncWalls(m_drawingSystem->world(), m_wallLook);
 			m_entityRenderer->syncFloors(m_drawingSystem->world());
 			m_entityRenderer->drawFloors(*m_camera, w, h);
 			m_drawingSystem->renderCommitted(w, h, m_entityRenderer->wallsDrawnFlat());
 			cedar::Primitives::flush();
-			m_entityRenderer->drawWalls(*m_camera, w, h);
 
 			// Time entity rendering (includes dynamic ECS entities)
 			auto		entityStart = Clock::now();
@@ -2224,6 +2226,21 @@ namespace {
 				gameUI->setRoomsOverlayActive(active);
 			}
 			LOG_INFO(Game, "Rooms overlay %s", active ? "ON" : "OFF");
+		}
+
+		/// Sets how walls are drawn (walls-with-height 10.1) and names it on the GameplayBar's button. The wall views
+		/// read it at the next frame's sync; nothing else reads it.
+		void setWallLook(worldview::WallLook look) {
+			m_wallLook = look;
+			if (gameUI) {
+				gameUI->setWallLook(look);
+			}
+			LOG_INFO(Game, "Wall view: %s", worldview::wallViewName(look));
+		}
+
+		/// The GameplayBar's wall view button: on to the next view, and from the last back to the first.
+		void stepWallLook() {
+			setWallLook(worldview::nextWallLook(m_wallLook));
 		}
 
 		/// Set the nav debug overlay active state. Plain hotkey toggle (N); no

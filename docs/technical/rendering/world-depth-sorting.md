@@ -1,39 +1,24 @@
 # World-space depth sorting (2.5D layering)
 
-**Status:** implemented — Story A (entity Y-sort) landed in PR #248; Story B (committed construction to the ground sub-layer + world/UI flush split) landed 2026-07-03. Walls were cut from the Y-sorted stream (angled walls need per-segment anchoring, not one anchorY); committed walls draw in the ground sub-layer instead, below all uprights.
+**Status:** implemented. Upright entities sort by one ground-contact key. Built walls sort among them as depth strips ([Walls with height](./walls-with-height.md), section 8). Foundations, flat walls, and their openings draw in the ground sub-layer, below every upright.
 **Epic:** Handle Visual Layering in the game world (Specboard, Worldsim)
 **Type:** technical
 
 ## Context & Problem
 
-The world camera is a slightly-off-axis 2.5D view. The tilt is faked entirely in the art: an asset draws its canopy/top up at -Y and its ground contact (trunk base, feet) down at +Y. The camera itself is a pure scaled top-down orthographic projection with no tilt, rotation, or Z axis (`WorldCamera::worldToScreen`, `libs/world/world/camera/WorldCamera.h:145` computes `normalizedY = (worldY - rect.y) / rect.height` then scales to the viewport). So screen-Y is already a linear function of world-Y, and a larger world-Y draws lower on screen, toward the viewer.
+The world camera is a slightly-off-axis 2.5D view, and the tilt is all in the art: an asset draws its canopy or top up at -Y and its ground contact (trunk base, feet) down at +Y. The camera itself is a scaled top-down orthographic projection with no tilt, rotation, or Z axis (`WorldCamera::worldToScreen`, `libs/world/world/camera/WorldCamera.h`), so screen-Y is a linear function of world-Y, and a larger world-Y draws lower on screen, toward the viewer.
 
-Today entities are not depth-ordered by position, so occlusion is wrong. The canonical failure: a colonist standing north of a tree's base (behind it) still paints over the tree's canopy instead of being hidden by it. Desired behavior: for any two upright renderables, the one whose ground-contact point is further south (larger world-Y, nearer the viewer) draws in front. A colonist walks behind a tree when its feet are north of the trunk base, and in front when south of it.
+There is no depth buffer: `GL_DEPTH_TEST` is off in every world pass, so whatever is drawn later covers what was drawn before it, and occlusion among things that stand up is right only when they are drawn in depth order. A fixed order of passes cannot give that: with trees in one pass and colonists in a later one, a colonist standing north of a tree's base, behind it, would paint over the canopy that should hide them.
 
-This is world-space 2.5D depth sorting keyed on each entity's ground-contact Y. It is distinct from the UI panel z-index that floats popups over siblings; that machinery is not reused here.
+So the upright renderables are drawn in the order of one key, each one's ground-contact Y. Of any two, the one whose ground contact is further south (larger world-Y, nearer the viewer) draws in front: a colonist walks behind a tree when their feet are north of the trunk base, and in front of it when south. The key is defined below, then the layers a frame draws in and where the sorted stream sits among them.
 
-## Current state
-
-Draw order is decided purely by a fixed pass sequence, not by any per-entity key, and there is no depth buffer (`GL_DEPTH_TEST` is disabled in every world pass, so it is pure painter's algorithm, last draw wins).
-
-Per frame, `GameScene::render()` (`apps/world-sim/scenes/game/GameScene.cpp:888`) runs, in order: terrain tiles (`ChunkRenderer`, :903), one monolithic `EntityRenderer` pass (:910), then committed foundations + in-progress construction preview (`m_drawingSystem->render`, :916), room/nav/vision overlays, selection indicator, placement ghost, and finally `gameUI->render()` (:936).
-
-Inside `EntityRenderer::renderFrame` (`libs/world-view/world/rendering/EntityRenderer.cpp`) the entity sub-passes are hardcoded: baked static flora/rocks via one `glDrawElements` per chunk, then GPU-instanced groundcover grass, then dynamic ECS entities. Because dynamic entities are a strictly later pass than static flora, a colonist always paints over any tree regardless of north/south position. That is the root defect.
-
-Supporting facts:
-- `assets::PlacedEntity` (`libs/assets/assets/placement/SpatialIndex.h`) carries only `defName`, `position`, `rotation`, `scale`, `colorTint`, and an optional `partTransforms` pointer. No depth/anchor field.
-- Static entities bake once per chunk in spatial-index insertion order, split into two height buckets (short <1m, tall >=1m) purely to drive a far-zoom impostor fade, not ordering (`BakedEntityMesh.cpp`).
-- `DynamicEntityRenderSystem` builds the per-frame render vector in raw ECS-view order; animated colonists accumulate into a CPU triangle batch flushed dead-last (`InstancedEntityRenderer.cpp`) "so limbs sit on top."
-- Anchor semantics are inconsistent: static/baked entities use `position` as the mesh origin (trunk base near origin), while `DynamicEntityRenderSystem` re-centers colonists to their mesh bbox center and treats packaged items as a bottom baseline.
-- Committed foundations and walls render in the construction pass **after** all entities (`GameScene.cpp:916`), so a floor paints over a colonist standing on it, and construction can appear over UI in some cases.
-
-The only sort primitive in the codebase, `BatchRenderer`'s DrawGroup z-index stable-sort, lives in `libs/renderer` but is fed only by the UI component layer and is bypassed entirely by the raw-GL baked and instanced world paths.
+This is world-space 2.5D depth sorting. It is distinct from the UI panel z-index that floats popups over siblings; that machinery is not reused here.
 
 ## Goals & non-goals
 
 **Goals**
 - Correct north/south occlusion among upright world entities (trees, bushes, rocks/boulders, walls, colonists, dropped/packaged items), driven by a single ground-contact Y key.
-- Walls and foundations become ECS world entities in the game layer, at the back, instead of a post-entity construction overlay. Fixes the over-UI bug as a side effect.
+- Foundations and flat walls draw in a ground sub-layer below every upright, and built walls among the uprights, neither in a construction overlay after the entities. No world primitive sorts above the UI.
 - No framerate regression. Preserve GPU instancing and per-chunk baking for the geometry that does not need reordering.
 - No shader, camera, or depth-buffer changes.
 
@@ -47,7 +32,7 @@ Add `float anchorY` to `assets::PlacedEntity` = the bottom-most (max) world-Y of
 
 One rule, since every renderable's position is its def's pivot:
 - **Static occluders** (trees, bushes, rocks): `anchorY = position.y + anchorLocalY * scale`. `anchorLocalY` (`WorldDepthSort.h`) is the lower edge of the def's footprint for the instance's age class (`offsetMeters.y + halfExtentsMeters.y` of a rect, the lowest point of a polygon) when the def has one, so a tree sorts by its trunk foot and the contact shadow, root flare, and grass it draws below the foot do not pull it forward. A def without a footprint uses the bottom of its own (def, age class, variant) template mesh. The footprint and the mesh are both in the def's pivot frame, the one the entity's position stands for, and the footprint is turned by the entity's rotation first, so a rotated rock sorts by its turned lower edge. Computed once at placement and stored on the `PlacedEntity`, not baked into the frozen mesh. A def without a footprint uses its unrotated mesh bottom.
-- **Dynamic entities**: the same rule through `anchorLocalY`. Colonists have no footprint, so it is their feet, `anchorY = position.y + meshMaxY * scale`, reusing the mesh bbox min/max already scanned in `DynamicEntityRenderSystem`; a dev-spawned tree sorts by its trunk foot like a placed one.
+- **Dynamic entities**: the same rule through `anchorLocalY`. Colonists have no footprint, so it is their feet, `anchorY = position.y + meshMaxY * scale`, reusing the mesh bbox min/max already scanned in `DynamicEntityRenderSystem`. A colonist's drawing is centred on its position, so that is about half a metre south of where the colonist stands, and it is the drawn feet, not the position, that sort against a wall or a tree ([Walls with height](./walls-with-height.md), section 8.4); a dev-spawned tree sorts by its trunk foot like a placed one.
 - **Packaged furniture**: three sprites from `packagedLayout`, crate back, item (fitted inside), crate front, all with `anchorY` = the crate's bottom baseline. Equal keys + the stable sort keep that build order after the global sort, so the item draws inside the crate.
 - **Placed items** (`parts` defs): one upright per depth strip, each with its own anchor on the item's collider (one strip per band and per interval of the collider in it, so a notch's two sides sort apart), not one point anchor per item, drawn as index ranges of a GPU-resident view through `RunPlanner`; flat parts on the ground enter at the lowest anchor; see [Rotatable placed items, section 8](./rotatable-placed-items.md#8-sorting-against-colonists-and-other-items).
 - **Loose ground piles** (`ResourceStack`): each of the pile's 1-5 sprites (`pileLayout`) is its own renderable with the colonist rule applied at that sprite's offset center, so the back rows sort behind the front rows and the heap interleaves correctly with anything standing in it.
@@ -59,9 +44,9 @@ Ties break by stable sort (prior order preserved); add a deterministic secondary
 From back to front:
 
 1. Terrain tiles (`ChunkRenderer`), unchanged, never sorted.
-2. Foundations, a flat ground sub-layer above terrain and below all uprights: built floors first (`EntityRenderer::drawFloors`, the floor views of [Walls with height](./walls-with-height.md), section 17, with their joints and step faces), then the committed pass (`DrawingSystem::renderCommitted`: unbuilt foundations with their step lines, flat walls, and their openings).
+2. Foundations, a flat ground sub-layer above terrain and below all uprights: built floors first (`EntityRenderer::drawFloors`, the floor views of [Walls with height](./walls-with-height.md), section 17, with their joints and step faces), then the committed pass (`DrawingSystem::renderCommitted`: unbuilt foundations with their step lines, flat walls, their openings, and the centrelines of a wall graph with no view).
 3. Groundcover grass + baked short flora (<1m), single unsorted passes on their existing fast paths.
-4. The Y-sorted upright stream: tall flora, rocks, walls, colonists, dropped/packaged items, merged and drawn in ascending `anchorY`.
+4. The Y-sorted upright stream: tall flora, rocks, built walls and placed items as depth strips, colonists, dropped/packaged items, merged and drawn in ascending `anchorY`.
 5. In-progress construction preview, placement ghost, selection indicator.
 6. UI.
 
@@ -94,21 +79,16 @@ Tall or short is decided per def, not per instance: `AssetRegistry::isTallDef` m
 
 The visible-rect gather is padded by `entityCullMarginMeters(AssetRegistry::maxReachMeters())` (`RenderContext.h`): the farthest any non-groundcover template draws from its origin times its def's largest placement scale, never under 2 m (a def with detail levels is measured at its reference level and widened by `kLevelReachMargin`). Statics and dynamic entities are culled by origin against it, so a wide crown whose trunk is outside the view is still gathered.
 
-## Walls & foundations as ECS entities
+## Walls and foundations
 
-Committed foundations and walls are "essentially just dynamically drawn entities." Represent them as ECS world entities drawn through the standard entity path (`DynamicEntityRenderSystem`), not the `DrawingSystem` overlay. Once they are entities they inherit `anchorY` and the sort:
-- Foundations carry a floor/ground render role and draw in the ground sub-layer (layer 2 above), above terrain and below uprights.
-- Walls carry an upright-occluder role with an `anchorY` at their base and join the Y-sorted stream, so a colonist sorts behind or in front of a wall by base-Y.
+`ConstructionWorld` is the topology store `ConstructionSystem`, `NavigationSystem`, and `WallCollisionSystem` read, and what the drawing reads too. Walls and foundations are not ECS entities.
 
-`ConstructionWorld` (the topology store that `ConstructionSystem`, `NavigationSystem`, and `WallCollisionSystem` read, wired at `GameScene.cpp:335-340`) stays the gameplay/nav/collision source of truth. Two candidate mechanisms for the render representation, to decide during implementation:
-- Mirror committed segments as ECS render entities, spawned on commit and synced on demolish/edit.
-- A thin adapter that emits committed segments as dynamic `PlacedEntity` records each frame.
+- Foundations draw in the ground sub-layer (layer 2), above terrain and below every upright: built floors from the floor views, then `DrawingSystem::renderCommitted` (unbuilt foundations, flat walls, their openings), flushed at once.
+- Built walls are in the Y-sorted stream. One `anchorY` a wall is wrong for a wall at an angle, as it is for a long placed item, so a wall graph's footprint is cut into depth strips by the cutter placed items use (`assets::cutDepthStrips`), each strip an upright anchored at its own southern edge. A colonist north of a wall is covered by its cap and face and one south of it draws over it; inside a room a colonist sorts after the north wall and before the south wall. [Walls with height](./walls-with-height.md), section 8, has the cut, what each strip draws, and how the strips enter the stream.
 
-Either way, removing the committed-construction draw from the post-entity overlay pass fixes the bug where construction paints over UI, because it is no longer a late pass. The in-progress preview/ghost stays near the top (below UI). Document what `DrawingSystem::render` draws today and exactly what moves.
+`DrawingSystem::renderPreview` draws the in-progress feedback after the entities, with the other ghosts. A `Primitives::flush()` before `gameUI->render()` separates the world and UI z-sort domains, so no world primitive sorts above UI whatever its zIndex.
 
-**Implementation decision (Story B, 2026-07-03):** neither candidate mechanism. With walls cut from the Y-sorted stream, nothing in committed construction needs an `anchorY`, so the layer outcome is achieved by pass order alone: `DrawingSystem::render` split into `renderCommitted` (foundations, walls, openings — called between the terrain and entity passes and flushed immediately, forming the ground sub-layer) and `renderPreview` (in-progress feedback, after entities with the other ghosts). A `Primitives::flush()` before `gameUI->render()` separates the world and UI z-sort domains, so no world primitive can sort above UI regardless of zIndex — the over-UI bug is closed structurally, not by z-value bookkeeping. Consequence of the walls cut: a colonist never hides behind a wall (construction is always behind entities); revisit if/when walls get per-segment anchoring. The ECS-entity render representation is deferred to C6 (baked element-emitter), which replaces this interim `DrawingSystem` render path wholesale.
-
-**City-scale follow-up (2026-07-03):** the interim path no longer re-triangulates per frame. Committed geometry (foundation rings, wall bands/junctions, opening footprints) is cached in world space against `ConstructionWorld::version()` and culled per item to the viewport (`CommittedGeometryCache`, app construction folder), so steady-state cost scales with visible construction, not total built. Measured at 90 buildings: scene render 3.11 -> 1.93 ms on-screen, 0.71 ms off-screen. resolveWallBands now runs once per construction change. Build progress stays a per-frame ECS read; C6 still supersedes this path eventually.
+The ground sub-layer's committed geometry (foundation rings, flat wall bands and junctions, opening footprints) is cached in world space against `ConstructionWorld::version()` and culled per item to the viewport (`CommittedGeometryCache`, app construction folder), so its cost at rest scales with the construction in view, not with all that is built. `resolveWallBands` runs once per construction change. Build progress is a per-frame ECS read.
 
 ## Edge cases
 
@@ -138,25 +118,26 @@ Benchmark methodology: capture frame time, draw calls, and entity/triangle count
 
 - **Unit tests.** `anchorY` derivation for a static tree, a colonist, and a packaged item matches the canonical bottom-most-world-Y rule; given a set of `anchorY`s, the emitted order is ascending, stable, and deterministic.
 - **Walk past a tree.** In world-sim, script a colonist walking a straight north->south line through a single tree; confirm it is occluded by the canopy while its feet are north of the trunk base, and renders in front once south. Before/after screenshots are the primary proof.
-- **Walk past a wall.** Same check against a committed wall.
+- **Walk past a wall.** The same check against a built wall: a colonist is covered by the wall while their feet are north of its southern edge and draws over it once south. Scenario 31 (`docs/testing/scenarios/31-wall-look.md`) has the steps.
 - **Foundations behind.** A colonist standing on a foundation draws over it, not under it.
 - **Dense-forest stress.** Zoom out over a dense forest with several colonists; confirm correct interleaving, no per-frame ordering flicker at rest, and no frame-time regression vs baseline.
 - **Fast-path regression.** Terrain, groundcover, and short-flora impostor fade render identically before/after (screenshot diff at multiple zooms).
-- **Nav/collision intact.** `ConstructionWorld`-driven navmesh and wall collision still behave after walls/foundations become entities.
+- **Nav/collision intact.** The navmesh and wall collision read `ConstructionWorld`, which the drawing reads and never writes: where walls and foundations draw changes neither.
 
 ## Phasing
 
-- **Phase 1.** `anchorY` field + producers, tall-occluder exclusion from the bake, merged gather/sort/submit in `EntityRenderer`, walls/foundations as ECS entities, tests + before/after benchmarks.
+- **Phase 1.** `anchorY` field + producers, tall-occluder exclusion from the bake, merged gather/sort/submit in `EntityRenderer`, foundations and flat walls in the ground sub-layer, built walls in the stream as depth strips, tests + before/after benchmarks.
 - **Phase 2 (only if a concrete need or perf regression appears).** Trunk/canopy split-sprite, multi-tile footprint occluders, zoom-scaled depth-band bucketing as the instancing-preserving perf fallback. No canopy-fade phase.
 
 ## Key files
 
-- `apps/world-sim/scenes/game/GameScene.cpp` — per-frame pass order; the construction/foundation draw to relocate.
+- `apps/world-sim/scenes/game/GameScene.cpp`: the per-frame pass order.
 - `libs/world-view/world/rendering/EntityRenderer.cpp` — the choke point where the sorted gather/emit lives.
 - `libs/world-view/world/rendering/InstancedEntityRenderer.cpp` — extract an "emit one entity" helper; fold animated colonists in at sorted position.
 - `libs/assets/assets/placement/BakedEntityMesh.cpp` / `BakedChunkRenderer.cpp` — expose template maxY, exclude tall occluders from the baked draw.
 - `libs/world-view/world/rendering/DynamicEntityRenderSystem.cpp` — dynamic `anchorY`.
 - `libs/assets/assets/placement/SpatialIndex.h` — `PlacedEntity.anchorY`, `templateId`, `queryRect`.
 - `libs/assets/assets/placement/FloraRouting.h` — `kShortFloraMaxHeight` and the per-def tall rule.
-- `scenes/game/world/construction/DrawingSystem.*`, `ConstructionWorld`, `ecs/systems/ConstructionSystem`, `NavigationSystem`, `WallCollisionSystem` — walls/foundations as entities while keeping topology as nav/collision truth.
+- `scenes/game/world/construction/DrawingSystem.*`: the ground sub-layer's committed pass and the preview. `ConstructionWorld` is the topology `ecs/systems/ConstructionSystem`, `NavigationSystem`, and `WallCollisionSystem` read.
+- `libs/world-view/world/rendering/WallViews.*`, `libs/assets/assets/DepthStrips.*`: built walls as depth strips in the stream.
 - `libs/renderer/primitives/ZSort.bench.cpp` — benchmark reference.

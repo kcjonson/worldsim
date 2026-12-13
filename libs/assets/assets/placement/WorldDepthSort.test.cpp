@@ -248,38 +248,93 @@ namespace assets {
 
 		WorldDepthGather gather;
 		std::vector<DepthSortItem> out;
-		gather.gather(ctx, out);
+		gather.gather(ctx, {}, out);
 		EXPECT_EQ(out.size(), 12U); // the far static at x -900 is culled
 		EXPECT_EQ(entitiesOf(out), expected());
 
 		ASSERT_TRUE(executor.removeEntity({0, 0}, {9.0F, 1.0F}, "Tree"));
-		gather.gather(ctx, out);
+		gather.gather(ctx, {}, out);
 		EXPECT_EQ(out.size(), 11U);
 		EXPECT_EQ(entitiesOf(out), expected());
 
 		// A chunk that unloads leaves the stream, and comes back with the index it reloads with.
 		processed.erase({-1, 0});
-		gather.gather(ctx, out);
+		gather.gather(ctx, {}, out);
 		EXPECT_EQ(out.size(), 9U);
 		EXPECT_EQ(entitiesOf(out), expected());
 		addChunk({-1, 0}, {{{-4.0F, 3.0F}, 7.0F}});
-		gather.gather(ctx, out);
+		gather.gather(ctx, {}, out);
 		EXPECT_EQ(out.size(), 10U);
 		EXPECT_EQ(entitiesOf(out), expected());
 
 		// Moving the camera culls the same statics differently, then changes which chunks reach the view.
 		camera.setPosition({10.0F, 0.0F});
-		gather.gather(ctx, out);
+		gather.gather(ctx, {}, out);
 		EXPECT_EQ(entitiesOf(out), expected());
 		camera.setPosition({-890.0F, 0.0F});
 		processed.erase({-1, 0});
 		addChunk({-1, 0}, {{{-4.0F, 3.0F}, 7.0F}, {{-900.0F, 3.0F}, 2.0F}});
-		gather.gather(ctx, out);
+		gather.gather(ctx, {}, out);
 		EXPECT_EQ(out.size(), 1U);
 		EXPECT_EQ(entitiesOf(out), expected());
 		camera.setPosition({0.0F, 0.0F});
-		gather.gather(ctx, out);
+		gather.gather(ctx, {}, out);
 		EXPECT_EQ(entitiesOf(out), expected());
+	}
+
+	// A wall graph's stretch of strips, sorted already, is merged with the statics and the actors by
+	// anchor; on one anchor a static draws first, then the wall's strip, then an actor
+	// (walls-with-height 8.3).
+	TEST(WorldDepthSort, GatherMergesWallStretches) {
+		PlacementExecutor executor(AssetRegistry::Get());
+		SpatialIndex	  index;
+		for (const float anchorY : {1.0F, 2.0F, 5.0F}) {
+			PlacedEntity entity;
+			entity.defName = "Tree";
+			entity.position = {1.0F, anchorY};
+			entity.anchorY = anchorY;
+			entity.isTallOccluder = true;
+			index.insert(entity);
+		}
+		AsyncChunkPlacementResult result;
+		result.coord = {0, 0};
+		result.spatialIndex = std::move(index);
+		executor.storeChunkResult(std::move(result));
+		const std::unordered_set<world::ChunkCoordinate> processed{{0, 0}};
+
+		std::vector<PlacedEntity> actors(2);
+		actors[0].position = {3.0F, 2.0F};
+		actors[0].anchorY = 2.0F;
+		actors[1].position = {3.0F, 4.0F};
+		actors[1].anchorY = 4.0F;
+
+		std::vector<Upright> wall(3);
+		for (uint32_t strip = 0; strip < 3; ++strip) {
+			wall[strip].anchorY = 2.0F + static_cast<float>(strip);
+			wall[strip].position = {2.0F, 0.0F};
+			wall[strip].strip = strip;
+			wall[strip].wallGraph = 7;
+		}
+		const std::vector<std::span<const Upright>> stretches{std::span<const Upright>(wall), std::span<const Upright>()};
+
+		world::WorldCamera camera;
+		camera.setPosition({0.0F, 0.0F});
+		const DrawBound		everywhere = DrawBound::everywhere();
+		const RenderContext ctx{executor, processed, &actors, camera, 8000, 6000, 16.0F, 1, everywhere};
+		WorldDepthGather	gather;
+		std::vector<DepthSortItem> out;
+		gather.gather(ctx, stretches, out);
+		EXPECT_EQ(gather.stripUprightCount(), 3U);
+		// Per upright: its anchor, and the wall strip it is, or -1 for a tree or an actor.
+		std::vector<std::pair<float, int>> order;
+		for (const DepthSortItem& item : out) {
+			order.emplace_back(item.anchorY, item.upright->wallGraph == 7 ? static_cast<int>(item.upright->strip) : -1);
+		}
+		const std::vector<std::pair<float, int>> expected{{1.0F, -1}, {2.0F, -1}, {2.0F, 0}, {2.0F, -1}, {3.0F, 1}, {4.0F, 2}, {4.0F, -1}, {5.0F, -1}};
+		EXPECT_EQ(order, expected);
+		ASSERT_EQ(out.size(), 8U);
+		EXPECT_EQ(out[1].upright->position, glm::vec2(1.0F, 2.0F)) << "the tree before the wall's strip";
+		EXPECT_EQ(out[3].upright->position, glm::vec2(3.0F, 2.0F)) << "the actor after it";
 	}
 
 	// Under the cover only uprights within reach of what the bound holds are gathered, statics and
@@ -315,7 +370,7 @@ namespace assets {
 		const RenderContext ctx{executor, processed, &actors, camera, 8000, 6000, 16.0F, 1, seen};
 		WorldDepthGather	gather;
 		std::vector<DepthSortItem> out;
-		gather.gather(ctx, out);
+		gather.gather(ctx, {}, out);
 		std::vector<glm::vec2> positions;
 		for (const DepthSortItem& item : out) {
 			positions.push_back(item.upright->position);
@@ -328,19 +383,19 @@ namespace assets {
 		DrawBound near;
 		near.add({20.0F - reach + 0.01F, 30.0F, 0.0F, 5.0F});
 		const RenderContext nearCtx{executor, processed, &actors, camera, 8000, 6000, 16.0F, 1, near};
-		gather.gather(nearCtx, out);
+		gather.gather(nearCtx, {}, out);
 		ASSERT_EQ(out.size(), 1U);
 		EXPECT_EQ(out.front().upright->position, glm::vec2(20.0F, 2.0F));
 
 		// The view alone holds all five, so the culls above are the bound's.
 		const DrawBound		everywhere = DrawBound::everywhere();
 		const RenderContext wholeCtx{executor, processed, &actors, camera, 8000, 6000, 16.0F, 1, everywhere};
-		gather.gather(wholeCtx, out);
+		gather.gather(wholeCtx, {}, out);
 		EXPECT_EQ(out.size(), 5U);
 
 		const DrawBound		nothing;
 		const RenderContext emptyCtx{executor, processed, &actors, camera, 8000, 6000, 16.0F, 1, nothing};
-		gather.gather(emptyCtx, out);
+		gather.gather(emptyCtx, {}, out);
 		EXPECT_TRUE(out.empty());
 	}
 
@@ -385,7 +440,7 @@ namespace assets {
 				const std::unordered_set<world::ChunkCoordinate> processed;
 				const RenderContext ctx{executor, processed, &actors, camera, 800, 600, 16.0F, 1, DrawBound::everywhere()};
 				std::vector<DepthSortItem> out;
-				gather.gather(ctx, out);
+				gather.gather(ctx, {}, out);
 				EXPECT_EQ(gather.stripUprightCount(), out.size()) << "every upright here is a strip";
 				return gather.stripUprightCount();
 			}

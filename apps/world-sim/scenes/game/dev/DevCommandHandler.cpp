@@ -11,6 +11,7 @@
 #include "scenes/game/dev/PointList.h"
 #include "scenes/game/dev/EpisodeJson.h"
 #include "scenes/game/dev/SightJson.h"
+#include "scenes/game/dev/WallViewCommand.h"
 #include "scenes/game/dev/TestBase.h"
 #include "scenes/game/dev/ViewConfigCommand.h"
 #include "scenes/game/ui/GameUI.h"
@@ -79,6 +80,7 @@
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/TerrainPolygonQuery.h>
+#include <world/rendering/WallView.h>
 
 #include <cedar/primitives/Primitives.h>
 
@@ -217,6 +219,7 @@ namespace world_sim {
 		verb("place", &DevCommandHandler::devPlace);
 		verb("package", &DevCommandHandler::devPackage);
 		verb("view-config", &DevCommandHandler::devViewConfig);
+		verb("wall-view", &DevCommandHandler::devWallView);
 		verb("kill", &DevCommandHandler::devKill);
 		verb("leave-colony", &DevCommandHandler::devLeaveColony);
 		verb("episode", &DevCommandHandler::devEpisode);
@@ -832,6 +835,16 @@ namespace world_sim {
 		if (!answer.refusal.empty()) {
 			return refuse(answer.refusal);
 		}
+		return {.okFields = answer.fields};
+	}
+
+	DevRefusal DevCommandHandler::devWallView(const app::DevRequest& cmd) {
+		const WallViewAnswer answer = parseWallViewCommand(param(cmd, "view"));
+		if (!answer.look.has_value()) {
+			return refuse(answer.refusal);
+		}
+		m_ctx.setWallLook(*answer.look);
+		LOG_INFO(Game, "[DevAPI] wall-view: %s", worldview::wallViewName(*answer.look));
 		return {.okFields = answer.fields};
 	}
 

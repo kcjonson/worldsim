@@ -88,7 +88,7 @@ TEST(PackagedLayout, LayersStayOrderedThroughDepthSort) {
 	const assets::RenderContext						ctx{executor, noChunks, &dynamics, camera, 800, 600, 16.0F, 1, everywhere};
 	assets::WorldDepthGather						gather;
 	std::vector<assets::DepthSortItem>				items;
-	gather.gather(ctx, items);
+	gather.gather(ctx, {}, items);
 
 	ASSERT_EQ(items.size(), 4U);
 	auto indexOf = [&](const assets::PlacedEntity* e) {
