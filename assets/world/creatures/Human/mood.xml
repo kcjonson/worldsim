@@ -49,8 +49,9 @@
     <!-- A colonist's baseline affinity for a behavior is start with the behavior's own <affinity> shifts, read from his
          attributes and traits: an attribute row its own add, a trait row traitShift. The shifts add, and a baseline
          is held at baselineMost. An affinity rises by rise when its behavior is picked, to at most most, and every
-         other drifts back toward its baseline by driftPerGameHour. -->
-    <Affinity start="1" rise="0.15" most="3" driftPerGameHour="0.01" traitShift="0.5" baselineMost="1.5"/>
+         other drifts back toward its baseline by driftPerGameHour. An affinity at tendencyAt or above is a tendency, shown
+         in his Bio by its behavior's tendency name. -->
+    <Affinity start="1" rise="0.15" most="3" driftPerGameHour="0.002" traitShift="0.5" baselineMost="1.5" tendencyAt="2"/>
     <!-- What the player is told, beside the colonist's name, when he would take direct control of one in an episode. -->
     <Refusal text="Needs a moment before taking orders"/>
   </Episodes>

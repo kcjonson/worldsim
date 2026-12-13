@@ -89,7 +89,7 @@ Each colonist holds an affinity per behavior, and a baseline it returns to. The 
 
 When a behavior fires its affinity rises by 0.15, capped at 3.0. The others drift slowly back toward the colonist's baseline; the behavior most recently picked does not drift. Over a few bad weeks a colonist becomes the one who picks fights, or the one who hides in bed.
 
-An affinity at 2.0 or above is a **tendency**, and is shown to the player by name ("Picks fights", "Hoards", "Bottles things up").
+An affinity at 2.0 or above is a **tendency**, and is shown to the player by name ("Snipes", "Hoards", "Bottles things up").
 
 A behavior that gives relief is one the colonist comes back to, so a player who keeps healthy outlets within reach (a friend nearby, somewhere to walk) shapes who the colonist turns into.
 
@@ -211,7 +211,7 @@ A colonist in an episode is seen doing it: walking off, arguing face to face, si
 
 - **Header.** Mood in the stat grid, with the band.
 - **Needs tab.** The full mood breakdown: the meter with target mood marked on it, then every contributor as a row with its name, signed amount, and time left. Needs and thoughts share the list, largest first. "Bottled up" shows its stack count. Refusal states are listed with how far mood must climb to clear them.
-- **Bio tab.** Tendencies, by name, with a line on how each was earned ("Picks fights · 4 times this season").
+- **Bio tab.** Tendencies, by name, each with how often he picked it this season beside it ("Hoards", with "4 times this season").
 - **Social tab.** Each relationship row shows the opinion score and the last few events that moved it ("Argued · 2 days ago").
 - **Log tab.** As in the info panel, with the full history.
 
@@ -530,7 +530,7 @@ Kevin, 2026-12-12, on the stage 3 design:
     | Vent | both 4 m off, the other lifted him | stays 7 times in 8 |
     | Snipe, Argue | both 4 m off, the other brought him down | stays 4 times in 5 |
     | Vent | the colonist he is on lifted him, 15 m off, another 2 m off | turns to the other 2 times in 3 |
-    | Snipe, Argue | the colonist he is on brought him down, 15 m off, another 2 m off | turns to the other 1 time in 4 |
+    | Snipe, Argue | the colonist he is on brought him down, 15 m off, another 2 m off | turns to the other 1 time in 4 (confirmed by Kevin, 2026-12-12) |
 
 35. Giving up on a walker, a starting value for Kevin to confirm: on his way to a colonist he looks again each game minute. If she has walked out of range he picks again. If he has not got a metre closer to her in that minute he gives up on her and picks again. A colonist given up on counts as 20 m farther (40 m for Spread gloom) in every pick before a burst lands, and a landed burst clears it, so a talker turns to someone standing nearby rather than trail a walker.
 36. A spell of moping nobody sees begin is not had: he gives up on the colonist he walked to and picks again at once, spending no time moping for nobody. When a few picks in a row find nobody who sees him, he stands where he is for a game minute and then picks afresh, the colonists he gave up on for not seeing him counted as any others. It ends when nobody is in range, or when his first spell cannot begin in time (an hour, as any behavior's start).
@@ -539,6 +539,10 @@ Kevin, 2026-12-12, on the stage 3 design:
 39. "Leans toward someone he blames or dislikes": he leans toward someone he blames as ruling 19 says, and toward someone he dislikes by his opinion of her; a colonist he holds no opinion of is leaned toward by blame and distance alone.
 40. A burst's relief that names someone names the colonist who heard the most of them, the latest of them on a tie. The shipped reliefs, "Got it off my chest" and "Said my piece", name nobody.
 41. The longest a thought's line may be is 73 characters, a colonist's name counted as 16, long enough to carry Kevin's approved lines word for word; the longest, "{subject} needed someone to tell about the latrine. I was someone.", is 73. For Kevin to confirm.
+42. A tendency's line in the Bio tab is how often he picked it this season, beside its name: "Hoards" with "4 times this season", "once this season" for one, and the name alone when he has not picked it this season, since a tendency outlasts the season it was earned in. The game's font has no middle dot, so the name and the count sit apart in one row rather than joined by one. This season is the calendar's (15 days), and every pick counts, his own rolls and a tester's starts alike, whether or not the episode ran its course. For Kevin to confirm.
+43. The Bio tab lists his tendencies strongest first under a Tendencies divider, below his traits, equal ones in the order of the behavior list; a colonist with none reads "None" there, as a colonist with no traits does. For Kevin to confirm.
+44. Where a tendency begins, 2.0, is tuning data beside the drift, so it can be tuned with it. For Kevin to confirm.
+45. The tendency names, one a behavior, for Kevin to read and confirm: Hold it together "Bottles things up" (the design's), Dawdle "Drags their feet", Wander off alone "Wanders off", Oversleep "Sleeps in", Skip hygiene / go anywhere "Goes wherever", Vent "Vents", Snipe "Snipes", Argue "Argues", Spread gloom "Mopes", Binge eat "Stress eats", Eat the last of something "Eats the last of everything", Hoard "Hoards", Scatter stockpile "Makes a mess", and Relieve self on a station or doorway "Leaves messes at work". The design's example "Picks fights" may suit Snipe or Argue better than its own name; his choice.
 
 Kevin, 2026-12-12, on the social behaviors:
 
@@ -567,6 +571,10 @@ Asked whether four of the orchestrator's rulings stand, "They stand".
 2. Every colonist who sees a scatter gets "Watched {subject} trash the stores", -4 for 12 h.
 3. Relieve self on a station's line is "Not my finest hour. Top five, though."
 4. A colonist stress eats (Binge eat, Eat the last of something) only when his hunger is under 80.
+
+Kevin, 2026-12-12, on Snipe and Argue staying with whoever brought his mood down:
+
+"Current behavior is fine." Asked whether Snipe and Argue should keep to the colonist who brought his mood down even when that colonist is 15 m off and another is 2 m away, where he turns to the other 1 time in 4: they stay as they are, and that row of ruling 34 is confirmed.
 
 ## Addendum: superseded content
 
