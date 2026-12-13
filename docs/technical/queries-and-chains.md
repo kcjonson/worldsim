@@ -38,8 +38,9 @@ The code that hard-wires what a creature can do and how each thing is done:
   station options, the wander and gather-food options, and the per-type rules in `classifyTier`.
 - The per-type start routines and effect variants in `ActionSystem` and `action/*.cpp`
   (`startNeedAction`, `startHarvestAction`, `startHaulAction`, `startCraftAction`, `startBuildAction`,
-  `startPlacePackagedAction`), the `Action` factories, and the `ActionEffect` variant of per-type
-  effect structs.
+  `startPlacePackagedAction`) and the `Action` factories. The `ActionEffect` variant stays, with one
+  struct per target kind: it holds the target of the one row of a `do`'s action that acts on one
+  (`take`, `put`, `work`, `craft`, or `install`), which the `do` fills.
 - The hand-written leg sequencing: `Task::chainStep`, `ActionSystem::headToDeposit`,
   `ActionSystem::carryHarvestIn`, and the PlacePackaged legs.
 - The per-type fields on `Task` (`needToFulfill`, `harvestTargetKey`, `craftRecipeDefName`,

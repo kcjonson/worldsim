@@ -231,7 +231,7 @@ The chain structure below, from 2026-01-02, is superseded by [Queries and chains
 ```cpp
 struct ChainStep {
     uint8_t order;
-    std::string actionDefName;  // References ActionTypes config
+    std::string actionDefName;  // An action entry's id
     std::string target;         // "source", "destination", etc.
     bool optional;
     bool requiresPreviousStep;

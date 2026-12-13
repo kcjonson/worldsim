@@ -146,7 +146,7 @@ TEST_F(WorkServicesTest, CarriedTowardCountsHisOwnToolsOnlyAsClaimed) {
 // item, and destination.
 TEST_F(WorkServicesTest, AChainChoosesItsDeliveryAsAHaulDoes) {
 	Task task = carrying(woodId, 4);
-	task.type = TaskType::Chain;
+	task.chain.depth = 1;
 	task.chain.goal = {.rootGoalId = rootId, .item = woodId};
 	task.chain.destination.entity = static_cast<EntityID>(kDestination);
 	EXPECT_FALSE(gathersFor(task, rootId, axeId)) << "another item";
@@ -166,7 +166,7 @@ TEST_F(WorkServicesTest, AChainChoosesItsDeliveryAsAHaulDoes) {
 // destination.
 TEST_F(WorkServicesTest, AChainsCargoIsTakenOnOnlyForItsRootItemAndDestination) {
 	Task chain = carrying(woodId, 4);
-	chain.type = TaskType::Chain;
+	chain.chain.depth = 1;
 	chain.instanceId = 6;
 	const std::optional<SuspendedWork> chained = handOverCargo(chain, rootId, woodId);
 	ASSERT_TRUE(chained.has_value());

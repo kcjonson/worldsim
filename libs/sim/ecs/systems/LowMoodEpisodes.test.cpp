@@ -2377,7 +2377,7 @@ namespace ecs::test {
 		const EntityID gone = colonist(80.0F, {-10.0F, 0.0F});
 		world->destroyEntity(gone);
 		EXPECT_EQ(decisions->startEpisode(gone, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::NotAMember) << "a dead colonist";
-		*world->getComponent<Action>(content) = Action::fromEntry(ActionType::Chain, actions.actions.of(loaded.library.findAction("doze")));
+		*world->getComponent<Action>(content) = Action::fromEntry(actions.actions.of(loaded.library.findAction("doze")));
 		EXPECT_EQ(decisions->startEpisode(content, "test/by_store", std::nullopt), AIDecisionSystem::EpisodeRefusal::Asleep)
 			<< "no episode that would wake a sleeper starts";
 

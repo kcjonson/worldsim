@@ -1,4 +1,4 @@
-// The primitive effects run from action entries no factory reads: synthetic entries loaded through the real loader,
+// The primitive effects run from action entries no shipped chain runs: synthetic entries loaded through the real loader,
 // resolved by resolveAction, and run by the ActionSystem. Each effect row kind, the order rows are written in, pays end
 // against along with a curve, and the open-ended upTo forms. See /docs/technical/queries-and-chains.md (Actions).
 
@@ -319,14 +319,14 @@ namespace ecs::test {
 		};
 
 		inventory(bob).addItem("Berry", 3);
-		start(bob, Action::fromEntry(ActionType::Chain, values("savor")));
+		start(bob, Action::fromEntry(values("savor")));
 		world->update(2.0F);
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 3U) << "nothing to consume toward, so no round";
 		EXPECT_FALSE(action(bob).isActive()) << "it ends at once";
 		EXPECT_EQ(finished[bob], 0) << "having eaten nothing, as one already at its bound";
 		othersUnmoved(std::nullopt);
 
-		start(bob, Action::fromEntry(ActionType::Chain, values("warm")));
+		start(bob, Action::fromEntry(values("warm")));
 		world->update(2.0F);
 		EXPECT_EQ(finished[bob], 1) << "the restore of a need it lacks ends the action like any other";
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hygiene), 60.0F) << "the need it has, by its id, moves";
@@ -340,7 +340,7 @@ namespace ecs::test {
 		// A plain amount: a rise stops at 100, a fall at 0.
 		setNeed(bob, NeedType::Hygiene, 30.0F);
 		setNeed(bob, NeedType::Thirst, 5.0F);
-		start(bob, Action::fromEntry(ActionType::Chain, values("soak")));
+		start(bob, Action::fromEntry(values("soak")));
 		world->update(2.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hygiene), 70.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Thirst), 0.0F);
@@ -348,13 +348,13 @@ namespace ecs::test {
 		// From what the action consumes: the unit's nutrition times the scale.
 		setNeed(bob, NeedType::Hunger, 20.0F);
 		inventory(bob).addItem("Berry", 3);
-		start(bob, Action::fromEntry(ActionType::Chain, values("snack")));
+		start(bob, Action::fromEntry(values("snack")));
 		world->update(1.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hunger), 35.0F);
 
 		// Scaled by the target's sleep quality.
 		setNeed(bob, NeedType::Energy, 10.0F);
-		Action snooze = Action::fromEntry(ActionType::Chain, values("snooze"));
+		Action snooze = Action::fromEntry(values("snooze"));
 		snooze.context.sleepQuality = 0.5F;
 		start(bob, snooze);
 		world->update(4.0F);
@@ -364,7 +364,7 @@ namespace ecs::test {
 		const EntityID eve = createColonist({1.0F, 0.0F});
 		setNeed(eve, NeedType::Hygiene, 50.0F);
 		setNeed(bob, NeedType::Hygiene, 50.0F);
-		Action soothe = Action::fromEntry(ActionType::Chain, values("soothe"));
+		Action soothe = Action::fromEntry(values("soothe"));
 		soothe.context.targetCreature = eve;
 		start(bob, soothe);
 		world->update(1.0F);
@@ -377,7 +377,7 @@ namespace ecs::test {
 		const EntityID bob = createColonist();
 		inventory(bob).addItem("Berry", 3);
 		setNeed(bob, NeedType::Hunger, 20.0F);
-		start(bob, Action::fromEntry(ActionType::Chain, values("snack")));
+		start(bob, Action::fromEntry(values("snack")));
 		world->update(1.0F);
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 2U);
 		EXPECT_EQ(finished[bob], 1);
@@ -386,13 +386,13 @@ namespace ecs::test {
 		// the action does not finish.
 		inventory(bob).removeItem("Berry", 2);
 		setNeed(bob, NeedType::Hygiene, 50.0F);
-		start(bob, Action::fromEntry(ActionType::Chain, values("tidy")));
+		start(bob, Action::fromEntry(values("tidy")));
 		world->update(1.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hygiene), 50.0F);
 		EXPECT_EQ(finished[bob], 1);
 
 		inventory(bob).addItem("Berry", 1);
-		start(bob, Action::fromEntry(ActionType::Chain, values("tidy")));
+		start(bob, Action::fromEntry(values("tidy")));
 		world->update(1.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hygiene), 60.0F);
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 0U);
@@ -408,7 +408,7 @@ namespace ecs::test {
 		store.addItem("Berry", 5);
 		world->addComponent<Inventory>(container, std::move(store));
 
-		Action			 lift = Action::fromEntry(ActionType::Chain, values("lift"));
+		Action			 lift = Action::fromEntry(values("lift"));
 		CollectionEffect take;
 		take.itemDefName = "Berry";
 		take.quantity = 2;
@@ -419,7 +419,7 @@ namespace ecs::test {
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 2U);
 		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Berry"), 3U);
 
-		Action		  stow = Action::fromEntry(ActionType::Chain, values("stow"));
+		Action		  stow = Action::fromEntry(values("stow"));
 		DepositEffect put;
 		put.itemDefName = "Berry";
 		put.quantity = 2;
@@ -437,13 +437,13 @@ namespace ecs::test {
 		const EntityID bob = createColonist();
 		for (const char* id : {"lift", "stow", "make", "settle"}) {
 			SCOPED_TRACE(id);
-			Action untargeted = Action::fromEntry(ActionType::Chain, values(id));
+			Action untargeted = Action::fromEntry(values(id));
 			untargeted.duration = 1.0F;
 			start(bob, untargeted);
 			world->update(1.0F);
 			EXPECT_FALSE(action(bob).isActive());
 		}
-		start(bob, Action::fromEntry(ActionType::Chain, values("raise")));
+		start(bob, Action::fromEntry(values("raise")));
 		world->update(1.0F);
 		EXPECT_FALSE(action(bob).isActive()) << "work with no blueprint ends";
 		EXPECT_EQ(finished[bob], 0);
@@ -465,7 +465,7 @@ namespace ecs::test {
 			return entity;
 		};
 		const auto working = [](const ActionValues& values, EntityID blueprint) {
-			Action		   action = Action::fromEntry(ActionType::Chain, values);
+			Action		   action = Action::fromEntry(values);
 			ProgressEffect progress;
 			progress.targetEntityId = blueprint;
 			action.effect = progress;
@@ -527,7 +527,7 @@ namespace ecs::test {
 		world->addComponent<Inventory>(station, std::move(store));
 
 		const auto crafting = [&](const ActionValues& values) {
-			Action action = Action::fromEntry(ActionType::Chain, values);
+			Action action = Action::fromEntry(values);
 			action.duration = 1.0F;
 			CraftingEffect craft;
 			craft.recipeDefName = "Recipe_Test";
@@ -563,7 +563,7 @@ namespace ecs::test {
 	TEST_F(ActionEffectsTest, SpawnMakesItsDefinitionWhereTheCreatureStandsOrInItsHands) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist({3.0F, 4.0F});
-		start(bob, Action::fromEntry(ActionType::Chain, values("leave_mark")));
+		start(bob, Action::fromEntry(values("leave_mark")));
 		world->update(1.0F);
 		int piles = 0;
 		for (auto [entity, position, appearance] : world->view<Position, Appearance>()) {
@@ -575,7 +575,7 @@ namespace ecs::test {
 		}
 		EXPECT_EQ(piles, 1);
 
-		start(bob, Action::fromEntry(ActionType::Chain, values("pick_berry")));
+		start(bob, Action::fromEntry(values("pick_berry")));
 		world->update(1.0F);
 		ASSERT_TRUE(inventory(bob).rightHand.has_value());
 		EXPECT_EQ(inventory(bob).rightHand->defName, "Berry");
@@ -583,7 +583,7 @@ namespace ecs::test {
 		// With both hands full it goes where a crafted output does: belt, pack, then stored or dropped.
 		inventory(bob).leftHand = ItemStack{"Stick", 1};
 		inventory(bob).rightHand = ItemStack{"Stick", 1};
-		start(bob, Action::fromEntry(ActionType::Chain, values("pick_berry")));
+		start(bob, Action::fromEntry(values("pick_berry")));
 		world->update(1.0F);
 		ASSERT_TRUE(inventory(bob).rightHand.has_value());
 		EXPECT_EQ(inventory(bob).rightHand->defName, "Stick");
@@ -594,7 +594,7 @@ namespace ecs::test {
 	TEST_F(ActionEffectsTest, ASpawnLandsWhereTheCreatureStoodWhenTheActionStarted) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist({3.0F, 4.0F});
-		start(bob, Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("human/defecate"))));
+		start(bob, Action::fromEntry(ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("human/defecate"))));
 		world->update(1.0F);
 		// Something moves him mid-action without clearing it (a wall finishing over him steps him out).
 		world->getComponent<Position>(bob)->value = {6.0F, 4.0F};
@@ -620,7 +620,7 @@ namespace ecs::test {
 		inventory(bob).leftHand = ItemStack{"Shelf", 1};
 		inventory(bob).rightHand = ItemStack{"Shelf", 1};
 
-		Action				settle = Action::fromEntry(ActionType::Chain, values("settle"));
+		Action				settle = Action::fromEntry(values("settle"));
 		PlacePackagedEffect place;
 		place.packagedEntityId = shelf;
 		place.targetPosition = {5.0F, 5.0F};
@@ -643,9 +643,9 @@ namespace ecs::test {
 		for (const EntityID colonist : {nap, rest, doze}) {
 			setNeed(colonist, NeedType::Energy, 10.0F);
 		}
-		start(nap, Action::fromEntry(ActionType::Chain, values("nap")));
-		start(rest, Action::fromEntry(ActionType::Chain, values("rest")));
-		start(doze, Action::fromEntry(ActionType::Chain, values("doze")));
+		start(nap, Action::fromEntry(values("nap")));
+		start(rest, Action::fromEntry(values("rest")));
+		start(doze, Action::fromEntry(values("doze")));
 
 		world->update(2.0F);
 		EXPECT_FLOAT_EQ(need(nap, NeedType::Energy), 10.0F) << "paying at its end, nothing yet";
@@ -661,8 +661,8 @@ namespace ecs::test {
 		for (const EntityID colonist : {nap, doze}) {
 			setNeed(colonist, NeedType::Energy, 10.0F);
 		}
-		start(nap, Action::fromEntry(ActionType::Chain, values("nap")));
-		start(doze, Action::fromEntry(ActionType::Chain, values("doze")));
+		start(nap, Action::fromEntry(values("nap")));
+		start(doze, Action::fromEntry(values("doze")));
 		world->update(2.0F);
 		const int finishedBefore = finished[nap] + finished[doze];
 		takeControl(nap);
@@ -679,7 +679,7 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID idler = createColonist();
 		const NeedsComponent before = *world->getComponent<NeedsComponent>(idler);
-		start(idler, Action::fromEntry(ActionType::Chain, values("linger")));
+		start(idler, Action::fromEntry(values("linger")));
 		world->update(3.0F);
 		EXPECT_TRUE(action(idler).isActive()) << "three of its four seconds";
 		EXPECT_EQ(finished[idler], 0);
@@ -695,7 +695,7 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist({3.0F, 4.0F});
 		setNeed(bob, NeedType::Energy, 10.0F);
-		start(bob, Action::fromEntry(ActionType::Chain, values("glow")));
+		start(bob, Action::fromEntry(values("glow")));
 		const auto piles = [this] {
 			int count = 0;
 			for (auto [entity, appearance] : world->view<Appearance>()) {
@@ -717,7 +717,7 @@ namespace ecs::test {
 		const EntityID bob = createColonist();
 		setNeed(bob, NeedType::Recreation, 80.0F);
 		setNeed(bob, NeedType::Hygiene, 50.0F);
-		start(bob, Action::fromEntry(ActionType::Chain, values("unwind")));
+		start(bob, Action::fromEntry(values("unwind")));
 		world->update(60.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Recreation), 82.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hygiene), 50.0F) << "the row beside the bound waits for the end";
@@ -730,7 +730,7 @@ namespace ecs::test {
 
 		// Already at its bound: nothing happens and nothing finishes.
 		setNeed(bob, NeedType::Recreation, 95.0F);
-		start(bob, Action::fromEntry(ActionType::Chain, values("unwind")));
+		start(bob, Action::fromEntry(values("unwind")));
 		world->update(1.0F);
 		EXPECT_FALSE(action(bob).isActive());
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Recreation), 95.0F);
@@ -743,7 +743,7 @@ namespace ecs::test {
 		const EntityID bob = createColonist();
 		inventory(bob).addItem("Berry", 3);
 		setNeed(bob, NeedType::Hunger, 60.0F);
-		start(bob, Action::fromEntry(ActionType::Chain, values("feast")));
+		start(bob, Action::fromEntry(values("feast")));
 		world->update(1.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hunger), 60.0F) << "a round pays at the end of its seconds";
 		world->update(1.0F);
@@ -757,7 +757,7 @@ namespace ecs::test {
 
 		// Out of food after a round: it ends, finished, with what it ate.
 		setNeed(bob, NeedType::Hunger, 60.0F);
-		start(bob, Action::fromEntry(ActionType::Chain, values("feast")));
+		start(bob, Action::fromEntry(values("feast")));
 		world->update(4.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hunger), 90.0F);
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 0U);
@@ -767,7 +767,7 @@ namespace ecs::test {
 		// Already there: it ends at once and finishes nothing.
 		inventory(bob).addItem("Berry", 1);
 		setNeed(bob, NeedType::Hunger, 96.0F);
-		start(bob, Action::fromEntry(ActionType::Chain, values("feast")));
+		start(bob, Action::fromEntry(values("feast")));
 		world->update(2.0F);
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 1U);
 		EXPECT_FALSE(action(bob).isActive());
@@ -780,7 +780,7 @@ namespace ecs::test {
 		inventory(bob).addItem("Bread", 2);
 		inventory(bob).addItem("Berry", 1);
 		setNeed(bob, NeedType::Hunger, 10.0F);
-		start(bob, Action::fromEntry(ActionType::Chain, values("feast")));
+		start(bob, Action::fromEntry(values("feast")));
 		world->update(2.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hunger), 40.0F) << "the berry first, by name, at its 0.3";
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 0U);
@@ -796,7 +796,7 @@ namespace ecs::test {
 		const EntityID bob = createColonist();
 		inventory(bob).addItem("Berry", 3);
 		setNeed(bob, NeedType::Hunger, 10.0F);
-		start(bob, Action::fromEntry(ActionType::Chain, values("feast")));
+		start(bob, Action::fromEntry(values("feast")));
 		world->update(4.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hunger), 70.0F);
 		takeControl(bob);

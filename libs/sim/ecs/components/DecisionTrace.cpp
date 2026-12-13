@@ -113,7 +113,7 @@ namespace ecs {
 			if (option.lowMoodLabel) {
 				return lowMoodLabelText(option.reason, option.labelTarget);
 			}
-			return option.taskType == TaskType::Chain ? describeChain(world, assets::AssetRegistry::Get(), option) : std::string(option.reason);
+			return describeChain(world, assets::AssetRegistry::Get(), option);
 		}
 
 	} // namespace
@@ -193,8 +193,7 @@ namespace ecs {
 	std::string describeOption(const World& world, const EvaluatedOption& option) {
 		std::string text = describeBase(world, option);
 		// A need names its holder in place of where its source is; everything else adds it.
-		const bool needNamesHolder = option.taskType == TaskType::Chain && option.needsServed > 0;
-		if (option.status == OptionStatus::Reserved && !needNamesHolder) {
+		if (option.status == OptionStatus::Reserved && option.needsServed == 0) {
 			const std::string holder = holderName(world, option);
 			text += option.stationInUse ? std::format(" (station in use by {})", holder) : std::format(" (reserved by {})", holder);
 		}

@@ -62,7 +62,7 @@ namespace ecs {
 
 	bool ActionSystem::builderSpotLeft(World& world, const construction::ConstructionWorld* topology, const Task& task) {
 		const ChainTarget& spot = task.chain.source;
-		if (task.type != TaskType::Chain || !task.chain.active() || spot.kind != ChainTarget::Kind::Place ||
+		if (!task.chain.active() || spot.kind != ChainTarget::Kind::Place ||
 			spot.claimKind != assets::ClaimKind::Slot) {
 			return false;
 		}
@@ -187,7 +187,7 @@ namespace ecs {
 			if (!closure.shutsIn(task.targetPosition)) {
 				return true;
 			}
-			if (task.type != TaskType::Chain || task.chain.entryKind != ChainEntryKind::Work || !task.chain.destination.resolved()) {
+			if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || !task.chain.destination.resolved()) {
 				return false;
 			}
 			// A delivery of goods: a pickup, a pull, or a carry-in, whose deposit is a later leg, or a cut once its goods
@@ -204,7 +204,7 @@ namespace ecs {
 	EntityID ActionSystem::raisedBy(const Task& task) const {
 		const assets::EntryLibrary* library = chainWiring.library;
 		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
-		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || library == nullptr ||
+		if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || library == nullptr ||
 			!work.valid() || work.index >= library->work.size()) {
 			return kInvalidEntity;
 		}

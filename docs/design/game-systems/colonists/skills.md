@@ -161,7 +161,8 @@ The bonus is `min(skillLevel * 10, 100)`, fixed in AIDecisionSystem.
 
 ### Skill Requirements for Work Types
 
-Defined in `assets/config/legacy/work-types.xml`:
+A shipped `<work>` entry in `assets/config/work/` names the skill it uses (`skill="Crafting"`). The required level
+below is this design's, which no entry carries:
 
 ```xml
 <WorkType defName="Work_Doctoring">

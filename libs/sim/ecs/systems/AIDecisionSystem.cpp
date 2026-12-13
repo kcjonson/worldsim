@@ -65,13 +65,13 @@ namespace ecs {
 
 		/// Whether `task` is colony work: a work chain.
 		[[nodiscard]] bool isColonyWork(const Task& task) {
-			return task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work;
+			return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work;
 		}
 
 		/// Whether `task` is a chain serving a goal that is, or whose root is, NowhereToStand, or working at an item with
 		/// nowhere to stand.
 		[[nodiscard]] bool servesNowhereToStand(World& world, const Task& task) {
-			if (task.type != TaskType::Chain) {
+			if (!task.chain.active()) {
 				return false;
 			}
 			const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
@@ -84,7 +84,7 @@ namespace ecs {
 		/// the spot the chain took: gone, installed, its spot taken away by the player, or given another spot. No work is
 		/// left to hold the chain to.
 		[[nodiscard]] bool placementWithdrawn(World& world, const Task& task, bool installs) {
-			if (!installs || task.type != TaskType::Chain || task.chain.entryKind != ChainEntryKind::Work) {
+			if (!installs || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Work) {
 				return false;
 			}
 			const EntityID thing = task.chain.target.entity;
@@ -121,26 +121,13 @@ namespace ecs {
 
 		/// The verdict key of what a task is heading for.
 		[[nodiscard]] std::uint64_t verdictKeyOf(const Task& task) {
-			if (task.type == TaskType::Chain) {
+			if (task.chain.active()) {
 				// As a query reads its candidates' verdicts: a thing's memory key, a storage container's world key, else the point.
 				const ChainTarget& target = task.chain.stepTarget;
 				const bool		   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::StorageContainer;
 				return verdictKey(keyed ? target.key : 0U, target.resolved() ? target.position : task.workTarget());
 			}
 			return verdictKey(0U, task.workTarget());
-		}
-
-		/// Classify an option's rung, as its ladder position (the option's tier; a lower one outranks a higher): a chain
-		/// option carries the rung it was offered on.
-		[[nodiscard]] uint8_t classifyTier(const EvaluatedOption& option, const assets::DecisionRungs& rungs) {
-			switch (option.taskType) {
-				case TaskType::None:
-					return rungs.idle;
-				case TaskType::Chain:
-					// Ranked when offered (addChainOptions): its need's rung, its work entry's, or idle.
-					return option.tier;
-			}
-			return rungs.idle;
 		}
 
 		/// Check if an option matches the current task (for the hysteresis margin)
@@ -156,30 +143,24 @@ namespace ecs {
 			return isOptionCurrentTask(option, currentTask, offers) ? assets::PriorityConfig::Get().getInProgressBonus() : int16_t{0};
 		}
 
-		/// Populate the (tier, score) arbitration key for an evaluated option.
-		/// Sets option.tier (classifyTier) and the within-tier score breakdown (distanceFactor,
-		/// taskAgeBonus, hysteresisBonus), then composes option.score. skillBonus is set by the
-		/// evaluators.
+		/// Populate the within-tier score of an evaluated option, whose tier (its rung's ladder position) was set when it
+		/// was offered: the score breakdown (distanceFactor, taskAgeBonus, hysteresisBonus), then option.score.
+		/// skillBonus is set by the evaluators.
 		/// @param world ECS world (to read a stocking option's destination storage container priority)
 		/// @param containers This update's storage container cache, holding each (container, item)'s priority
 		/// @param option The option to populate (skillBonus already set by its evaluator)
 		/// @param currentTask Current colonist task (for the hysteresis margin)
 		/// @param currentTime Current game time (for task age calculation)
-		/// @param rungs The ladder positions of the rungs options are ranked on
 		void populatePriorityBonuses(
 			World&						 world,
-			StorageContainerRoomCache&				 containers,
+			StorageContainerRoomCache&	 containers,
 			const assets::AssetRegistry& registry,
 			EvaluatedOption&			 option,
 			const Task&					 currentTask,
 			float						 currentTime,
-			const assets::DecisionRungs& rungs,
 			std::span<const ChainOffer>	 offers
 		) {
 			const auto& priorityConfig = assets::PriorityConfig::Get();
-
-			// Categorical tier first: it is compared before any score term.
-			option.tier = classifyTier(option, rungs);
 
 			// A wander (an idle row walking to a drawn place) is the idle floor: the draw, not its distance, chose the
 			// point, so no nearest preference applies. Its whole within-tier score is 0 (no distance, skill, age, or
@@ -219,7 +200,7 @@ namespace ecs {
 			// Task age bonus: old unclaimed goals rise within their tier. A chain option of work ages by the goal it serves,
 			// unless its entry says it does not age.
 			const bool ages = option.chainOffer < offers.size() && offers[option.chainOffer].ages;
-			if (option.taskType == TaskType::Chain && option.status == OptionStatus::Available && option.chainGoalId != 0 && ages) {
+			if (option.status == OptionStatus::Available && option.chainGoalId != 0 && ages) {
 				if (const auto* goal = GoalTaskRegistry::Get().getGoal(option.chainGoalId)) {
 					option.taskAgeBonus = priorityConfig.calculateTaskAgeBonus(currentTime - goal->createdAt);
 				}
@@ -236,12 +217,11 @@ namespace ecs {
 			const assets::AssetRegistry&	   registry;
 			const Task&						   currentTask;
 			float							   currentTime = 0.0F;
-			const assets::DecisionRungs&	   rungs;
 			/// The decision's chain offers, read as they stand when an option is ranked.
 			const std::vector<ChainOffer>& offers;
 
 			void operator()(EvaluatedOption& option) const {
-				populatePriorityBonuses(world, containers, registry, option, currentTask, currentTime, rungs, offers);
+				populatePriorityBonuses(world, containers, registry, option, currentTask, currentTime, offers);
 			}
 		};
 
@@ -633,7 +613,7 @@ namespace ecs {
 
 				// Check if the new task is actually different from current task
 				bool isSameTask = false;
-				if (selected != nullptr && task.type == TaskType::Chain) {
+				if (selected != nullptr && task.chain.active()) {
 					// A running chain is the offered option it matches by identity, unless its route failed: a fresh pick. So is
 					// a wander waiting on ground still to be meshed, which takes the fresh point its option drew.
 					const bool wanderAwaitsGround = task.navState == NavState::AwaitingMesh && walksToADrawnPlace(task);
@@ -653,13 +633,13 @@ namespace ecs {
 				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
 				// keeps it and no action, however uninterruptable, finishes it.
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
-				const bool rootGone = task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId != 0 &&
+				const bool rootGone = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId != 0 &&
 									  GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId) == nullptr;
 				// A craft no option of this decision names holds nothing: its next decision picks freely, on any rung.
-				const bool crafts = task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
+				const bool crafts = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
 				const bool unofferedChainHolds =
-					!leftColonyWork && !rootGone && !crafts && task.bumpedBy == kInvalidEntity && task.type == TaskType::Chain &&
+					!leftColonyWork && !rootGone && !crafts && task.bumpedBy == kInvalidEntity && task.chain.active() &&
 					task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
 					!runsAnOrderOrEpisodeNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) && !blockerGone(task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
@@ -772,7 +752,7 @@ namespace ecs {
 					task.priority = newScore;
 					// A meal is sized to the hunger at each decision: one who turns critical on the way takes
 					// the larger meal, and the source share it claims follows.
-					if (task.type == TaskType::Chain) {
+					if (task.chain.active()) {
 						resizeMeal(entity, task, chainOffers[selected->chainOffer]);
 					}
 				}
@@ -935,7 +915,7 @@ namespace ecs {
 			const NeedMask critical = criticalNeedMask(needs, chainedNeedsOf(needs));
 			const auto	   newlyCritical = static_cast<NeedMask>(critical & ~task.criticalNeedsAtDecision);
 			if (newlyCritical != 0) {
-				const bool servingCriticalNeed = task.type == TaskType::Chain && (task.chain.needs & critical) != 0;
+				const bool servingCriticalNeed = task.chain.active() && (task.chain.needs & critical) != 0;
 				if (!servingCriticalNeed) {
 					return true;
 				}
@@ -955,7 +935,7 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::walksToADrawnPlace(const Task& task) const {
-		return library != nullptr && task.type == TaskType::Chain && task.chain.depth == 1 && task.chain.frames[0].step == 0 &&
+		return library != nullptr && task.chain.depth == 1 && task.chain.frames[0].step == 0 &&
 			   task.chain.entryKind == ChainEntryKind::Idle && firstGoDrawsAPlace(*library, task.chain.frames[0].chain);
 	}
 
@@ -1002,7 +982,6 @@ namespace ecs {
 			.registry = m_registry,
 			.currentTask = currentTask,
 			.currentTime = m_elapsedTime,
-			.rungs = m_rungs,
 			.offers = chainOffers,
 		};
 		chainOffers.clear();
@@ -1077,7 +1056,6 @@ namespace ecs {
 			.registry = m_registry,
 			.currentTask = decision.currentTask,
 			.currentTime = m_elapsedTime,
-			.rungs = m_rungs,
 			.offers = chainOffers,
 		};
 		// An idle row's chain gets its target only once reached here; its row's order, not its score, places it.
@@ -1334,7 +1312,7 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::sourceHeldAgainst(EntityID entity, const Task& task, const SourceChoice& choice) {
-		if (task.type != TaskType::Chain || task.chain.needs == 0) {
+		if (!task.chain.active() || task.chain.needs == 0) {
 			return false;
 		}
 		// A chain whose step names no claim on its target is held by nobody.
@@ -1452,7 +1430,7 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::rankChainOption(EvaluatedOption& option, const Task& currentTask) {
-		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, m_elapsedTime, m_rungs, chainOffers);
+		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, m_elapsedTime, chainOffers);
 	}
 
 	bool AIDecisionSystem::needsFreeHands(EntityID entity, const EvaluatedOption& option) {
@@ -1508,7 +1486,7 @@ namespace ecs {
 		const auto entityId = static_cast<unsigned long long>(entity);
 
 		// The goods may be in hands
-		if (task.type == TaskType::Chain && !item.empty()) {
+		if (task.chain.active() && !item.empty()) {
 			// Verify item is actually in hands before operating
 			if (!inventory.isHolding(item)) {
 				keepGoods(); // goods in the pack ride along
@@ -1756,11 +1734,10 @@ namespace ecs {
 		}
 
 		// Express the walk as an ordinary Moving task so the existing repath-on-discovery and
-		// arrival hand-off carry it. type=None means ActionSystem does nothing on arrival -- the
+		// arrival hand-off carry it. With no chain ActionSystem does nothing on arrival: the
 		// colonist just stands at the destination. Leave movementTarget.speed alone (spawn-owned).
 		dropRoute(*task);
 		task->clear();
-		task->type = TaskType::None;
 		task->state = TaskState::Moving;
 		task->navState = NavState::Traveling;
 		task->targetPosition = goal;

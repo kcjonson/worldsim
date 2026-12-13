@@ -103,7 +103,7 @@ namespace ecs {
 		task->bumpedBy = bumper;
 		// One walking to it for a need wanted what an episode took, and its relief may tell him who took it.
 		if (auto* episode = world->getComponent<LowMoodEpisode>(bumper);
-			episode != nullptr && task->type == TaskType::Chain && task->chain.entryKind == ChainEntryKind::Need &&
+			episode != nullptr && task->chain.active() && task->chain.entryKind == ChainEntryKind::Need &&
 			std::ranges::find(episode->wantedBy, holder.colonist) == episode->wantedBy.end()) {
 			episode->wantedBy.push_back(holder.colonist);
 		}

@@ -42,9 +42,8 @@ namespace ecs {
 	/// target, whose label names none).
 	[[nodiscard]] std::string lowMoodLabelText(std::string_view label, const std::string* targetName);
 
-	/// A single evaluated task option in the decision trace
+	/// A single evaluated chain option in the decision trace
 	struct EvaluatedOption {
-		TaskType taskType = TaskType::None;
 		NeedType needType = NeedType::Count; // A need option's need, the one it is shown by
 
 		// Need state at evaluation time
@@ -97,7 +96,7 @@ namespace ecs {
 
 		// --- (tier, score) arbitration key ---
 		// tier: the position of the option's rung in the ladder, compared FIRST. Lower number = higher
-		// priority. Set by AIDecisionSystem's classifyTier() before the option is ranked; an option still at
+		// priority. Set when the option is offered, its rung's position; an option still at
 		// kUnrankedTier is never compared (higherPriority asserts it), and would rank below every rung.
 		// score: orders options WITHIN one tier only; never crosses a tier boundary.
 		uint8_t tier = kUnrankedTier;

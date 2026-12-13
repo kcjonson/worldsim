@@ -100,7 +100,7 @@ namespace ecs {
 			return DoStart::Refused;
 		}
 		const ActionValues& values = actionEntries.of(handle);
-		Action				started = Action::fromEntry(ActionType::Chain, values);
+		Action				started = Action::fromEntry(values);
 		started.targetPosition = target.resolved() ? target.position : actor.position.value;
 
 		bool takes = false;

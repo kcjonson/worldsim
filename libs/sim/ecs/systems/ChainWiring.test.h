@@ -96,9 +96,21 @@ namespace ecs::testing {
 		return world.getSystem<ActionSystem>().startChain(creature, option);
 	}
 
+	/// `task` holding the chain `chain` (its id in `library`) at its first step, with nothing run: for a test of a system
+	/// that reads a task's chain without running it. A chain the library lacks leaves the task with none.
+	[[nodiscard]] inline bool holdChain(Task& task, const assets::EntryLibrary& library, std::string_view chain) {
+		const assets::EntryHandle<assets::ChainEntry> handle = library.findChain(std::string(chain));
+		if (handle.index >= library.chains.size()) {
+			return false;
+		}
+		task.chain.depth = 1;
+		task.chain.frames[0] = {.chain = handle, .step = 0};
+		return true;
+	}
+
 	/// The task runs the chain `chain` (its id in `library`) as its outermost chain.
 	[[nodiscard]] inline bool isRunning(const assets::EntryLibrary& library, const Task& task, std::string_view chain) {
-		return task.type == TaskType::Chain && task.chain.active() && library.chains[task.chain.frames[0].chain.index].id == chain;
+		return task.chain.active() && library.chains[task.chain.frames[0].chain.index].id == chain;
 	}
 
 	/// The action performing is the action entry `action`.
