@@ -1,8 +1,8 @@
 #pragma once
 
 // A wall graph's plan shape as the wall views draw it (docs/technical/rendering/walls-with-height.md, section 4):
-// its segments, bands, uncut footprint, tapers, and the openings on its built walls, in integer millimetres, with
-// no renderer and no ECS read.
+// its segments, bands, uncut footprint, tapers, and the openings on its walls, in integer millimetres, with no
+// renderer and no ECS read.
 
 #include "construction/ConstructionWorld.h"
 
@@ -16,8 +16,8 @@
 
 namespace construction {
 
-	/// An opening on a built wall, drawn over its wall: where its clear width runs on the centreline, how far its
-	/// leaf or glass stands from that line on each side, and where it starts and ends up the wall.
+	/// An opening on a wall, drawn over its wall: where its clear width runs on the centreline, how far its leaf or
+	/// glass stands from that line on each side, and where it starts and ends up the wall.
 	struct WallNotchSpec {
 		OpeningId		  opening = kInvalidOpening;
 		SegmentId		  segment = kInvalidSegment;
@@ -37,7 +37,7 @@ namespace construction {
 		geometry::WallBands					 bands;
 		std::vector<geometry::OutlineEdge>	 footprint; // uncut outline loops; empty when the bands are rejected
 		std::vector<std::int64_t>			 taperMm;	// per segment, taperFraction * thickness
-		std::vector<WallNotchSpec>			 notches;	// openings on built segments, in the world's opening order
+		std::vector<WallNotchSpec>			 notches;	// its openings, by segment and then in the world's opening order
 		std::vector<std::uint8_t>			 built;		// per segment
 		geometry::Vec2i64					 origin;	// the footprint's lexicographically smallest vertex
 		std::uint64_t						 footprintHash = 0;
@@ -51,13 +51,26 @@ namespace construction {
 	/// A segment with a missing vertex or an unknown thickness preset is left out.
 	[[nodiscard]] std::vector<WallGraphShape> wallGraphShapes(const ConstructionWorld& world, double taperFraction);
 
-	/// Segments of one graph at one drawn height, connected through shared vertices.
+	/// Segments of one graph at one drawn height, all built or all blueprints, connected through shared vertices.
 	struct WallRegion {
 		std::vector<std::size_t> members; // indices into the shape's segments, ascending
 		std::uint16_t			 heightSteps = 0;
+		bool					 blueprint = false; // its walls are not built: it draws their wireframe (section 7.8)
 	};
 
-	/// The shape's regions, by each segment's height in steps, ordered by their lowest member.
+	/// The shape's regions, by each segment's height in steps and by whether it is built, ordered by their lowest
+	/// member. A blueprint is never in a built wall's region, whatever its step.
 	[[nodiscard]] std::vector<WallRegion> wallRegions(const WallGraphShape& shape, std::span<const std::uint16_t> heightSteps);
+
+	/// The most steps a wall's height is drawn in: the view config's range of heightStepMeters and the
+	/// constraints' of wallHeightMeters allow no more.
+	inline constexpr std::uint16_t kMaxWallHeightSteps = 1000;
+
+	/// A full wall's height in steps of `heightStepMeters` (section 5.6): their ratio rounded, from 1 to
+	/// kMaxWallHeightSteps.
+	[[nodiscard]] std::uint16_t wallFullHeightSteps(float wallHeightMeters, float heightStepMeters);
+
+	/// The step a wall is drawn at with `progress` (0 to 1) of its work done: that share of `fullSteps`, rounded.
+	[[nodiscard]] std::uint16_t wallHeightSteps(float progress, std::uint16_t fullSteps);
 
 } // namespace construction
