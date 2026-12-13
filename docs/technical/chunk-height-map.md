@@ -95,7 +95,15 @@ For features that need a plan: a creek that starts at a spring and keeps running
 - **Inside the cell,** the plan links its springs and inbound crossings to its outbound crossings, ponds and the nearest planet river, always downhill on the planet surface. Ponds get a position, outline and water level in the plan.
 - **Ground carved to fit.** Placed features are carved into the height map as a layer (creek channels with non-increasing bed level downstream, pond basins below their water level), the same way river valleys are cut for planet rivers. The carve is a function of a point that reads the plans of the cells near that point, so it is seam-free like everything else.
 
-A chunk overlapping one to four cells of a tier builds only those cells.
+**Features cross cell edges.** A cell plans a feature; the feature is not confined to it.
+
+- **Lines** (creeks, seep lines) cross at the shared-edge crossings above. Each cell plans its own stretch and the stretches meet, so a creek runs through any number of cells.
+- **Areas** (ponds, small lakes, large swamp patches, boulder fields) are anchored in one cell and may extend past its edges, up to a maximum radius no larger than the cell. Reading a point checks the plans of its own cell and the eight around it, the only cells whose features can reach it. Each plan is still built alone. Where features from different cells overlap, a fixed rule applied at read time decides (for ponds, the lower water level wins and the other is clipped to it), so no plan reads another.
+- **Larger than a cell:** the feature belongs to the tier above. A lake too large for a large cell is a planet lake.
+
+The one limit: a plan cannot react to features inside a neighbouring cell (a creek cannot route around a neighbour's pond). Plans agree by reading the same per-point inputs, chiefly the planet surface, not each other.
+
+A chunk overlapping one to four cells of a tier builds those cells and the ring around them that its points read.
 
 Used for: creeks, ponds, springs, seeps, large swamps, rock outcrops, boulder fields, landslide scars.
 
