@@ -69,13 +69,13 @@ namespace world_sim::adapters {
 		float progress = -1.0F;
 		if (const auto* action = world.getComponent<ecs::Action>(colonist);
 			action != nullptr && action->isActive() && world.getComponent<ecs::LowMoodEpisode>(colonist) == nullptr) {
-			if (action->hasProgressEffect()) {
+			if (action->hasWorkedBlueprint()) {
 				// A `<work>` advances its blueprint's workDone, not the action clock. Work counting
 				// down (a teardown) shows the complement (StructureBlueprint::displayProgress), or
 				// raw progress() would run backwards.
 				const auto& work = std::get<ecs::WorkRow>(action->values->effects[action->values->boundRow]);
-				if (const auto* bp = world.getComponent<ecs::StructureBlueprint>(static_cast<ecs::EntityID>(action->progressEffect().targetEntityId))) {
-					progress = bp->displayProgress(work.down);
+				if (const auto* blueprint = world.getComponent<ecs::StructureBlueprint>(static_cast<ecs::EntityID>(action->workedBlueprint().targetEntityId))) {
+					progress = blueprint->displayProgress(work.down);
 				}
 			} else {
 				progress = action->progress();
