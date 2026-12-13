@@ -18,6 +18,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -483,6 +484,20 @@ namespace worldview {
 			return line == kNone || standingCount >= 2 || forms.heightSteps[standing] > forms.heightSteps[line] ? standing : line;
 		}
 
+		/// The stretch of `line`, of its first `stretches`, that `point` lies nearest, the first of two as near.
+		std::size_t nearestStretch(std::span<const glm::vec2> line, std::size_t stretches, glm::dvec2 point) {
+			std::size_t nearest = 0;
+			double		least = std::numeric_limits<double>::infinity();
+			for (std::size_t stretch = 0; stretch < stretches; ++stretch) {
+				const double distance = distanceToEdge(point, {.from = line[stretch], .to = line[(stretch + 1) % line.size()]});
+				if (distance < least) {
+					least = distance;
+					nearest = stretch;
+				}
+			}
+			return nearest;
+		}
+
 		/// Appends a line wall's stroke along `line` on the screen, closed back to its first point or not. Section 8.2: a
 		/// line is a stroke along its wall's centreline, as wide as it is held and feathered past its wall's footprint,
 		/// so each of its triangles is sorted by the stretch of the centreline it lies nearest, as a silhouette's is by
@@ -501,18 +516,133 @@ namespace worldview {
 				for (std::size_t corner = 0; corner < 3; ++corner) {
 					middle += glm::dvec2(mesh.vertices[mesh.indices[triangle + corner]]) / 3.0;
 				}
-				std::size_t nearest = 0;
-				double		least = std::numeric_limits<double>::infinity();
-				for (std::size_t stretch = 0; stretch < stretches; ++stretch) {
-					const double distance = distanceToEdge(middle, {.from = line[stretch], .to = line[(stretch + 1) % line.size()]});
-					if (distance < least) {
-						least = distance;
-						nearest = stretch;
-					}
-				}
+				const std::size_t nearest = nearestStretch(line, stretches, middle);
 				out.useEdge(plane, line[nearest], line[(nearest + 1) % line.size()]);
 				for (std::size_t corner = 0; corner < 3; ++corner) {
 					out.indices.push_back(base + mesh.indices[triangle + corner]);
+				}
+			}
+		}
+
+		/// The slab of its wall an opening takes, in millimetres up the wall.
+		struct OpeningSlab {
+			double fromMm = 0.0;
+			double toMm = 0.0;
+		};
+
+		/// Section 5.5: an opening's slab of a wall drawn `heightMm` tall. The short-wall view cuts every wall off low, so
+		/// an opening runs from its sill up to the wall's top; at full height it stops at its head, or at the top of a
+		/// wall still under it. None for an opening wholly above what is drawn of its wall, its sill at or over that top,
+		/// and for a wall with no height.
+		std::optional<OpeningSlab> openingSlab(const construction::WallNotchSpec& notch, WallLook look, double heightMm) {
+			const double sillMm = static_cast<double>(notch.sillMm);
+			const double headMm = look == WallLook::FullHeight ? std::min(static_cast<double>(notch.headMm), heightMm) : heightMm;
+			if (!(heightMm > 0.0) || sillMm >= headMm) {
+				return std::nullopt;
+			}
+			return OpeningSlab{.fromMm = sillMm, .toMm = headMm};
+		}
+
+		/// Section 7.5: a face of a line wall in the full-height view, on the screen: what the edge of the wall's band on
+		/// the ground from `from` to `to` passes over as it rises `topLift`, between the lines of `profile`. The
+		/// profile's offsets are measured down the face from its top, at right angles to the edge; a line past the
+		/// ground edge lies beside it on the ground. The face's two ends are cut hard along the lift, as a band's are cut
+		/// square. Section 8.2: its triangles lie on the face's own plane.
+		void appendLineFace(glm::dvec2 from, glm::dvec2 to, double topLift, const assets::FeatherProfile& profile, cedar::Color color, WorkMesh& out) {
+			const glm::dvec2 edge = to - from;
+			const double	 length = glm::length(edge);
+			if (length <= 0.0 || profile.count < 2) {
+				return;
+			}
+			glm::dvec2 outward{-edge.y / length, edge.x / length};
+			if (outward.y < 0.0) {
+				outward = -outward;
+			}
+			// How much of a lift lies at right angles to the edge.
+			const double across = outward.y;
+			if (across <= 0.0) {
+				return;
+			}
+			const double				   width = topLift * across;
+			const std::array<glm::vec2, 4> ring{
+				glm::vec2(from), glm::vec2(to), glm::vec2(glm::dvec2{to.x, to.y - topLift}), glm::vec2(glm::dvec2{from.x, from.y - topLift})
+			};
+			const std::array<double, 4> lifts{0.0, 0.0, topLift, topLift};
+			out.use(planeThrough(ring, lifts));
+			const auto base = static_cast<std::uint32_t>(out.positions.size());
+			for (std::size_t line = 0; line < profile.count; ++line) {
+				const auto		 offset = static_cast<double>(profile.lines[line].offset);
+				const glm::dvec2 shift = offset <= width ? glm::dvec2{0.0, offset / across - topLift} : outward * (offset - width);
+				cedar::Color	 shade = color;
+				shade.a *= profile.lines[line].coverage;
+				out.add(glm::vec2(from + shift), shade);
+				out.add(glm::vec2(to + shift), shade);
+			}
+			for (std::uint32_t line = 0; line + 1 < profile.count; ++line) {
+				const std::uint32_t corner = base + line * 2;
+				out.indices.insert(out.indices.end(), {corner, corner + 1, corner + 3, corner, corner + 3, corner + 2});
+			}
+		}
+
+		/// Section 7.5: what a line wall's band lies over in the full-height view between its centreline and the edge
+		/// that faces the viewer, where the band is a ramp and the long face stops under it: the triangles of `band`
+		/// (the stroke along `line`) on that side, in the face colour of the stretch each lies along (`faceColors`, one a
+		/// stretch, none for a stretch with no long face), whole from the centreline out and nothing across it.
+		/// Section 8.2: each is the very triangle of the band drawn over it, so the cut gives the two the same pieces in
+		/// the same strips, this one first. A shape of its own would be cut and sorted by its own pieces, and where it
+		/// fell in a later strip than the band the face's colour would cover the line.
+		void appendUnderBand(
+			std::span<const glm::vec2>					 line,
+			bool										 closed,
+			std::span<const std::optional<cedar::Color>> faceColors,
+			const cedar::TessellatedMesh&				 band,
+			cedar::TessellatedMesh&						 under
+		) {
+			// Wider than a float's error in a vertex laid on the centreline, far under any band's half width.
+			constexpr double kOnTheCentreline = 1.0e-4;
+			if (line.size() < 2) {
+				return;
+			}
+			const std::size_t stretches = closed ? line.size() : line.size() - 1;
+			assert(
+				under.vertices.size() + band.indices.size() <= std::numeric_limits<std::uint16_t>::max() && "a mesh is indexed in 16 bits"
+			);
+			for (std::size_t triangle = 0; triangle + 2 < band.indices.size(); triangle += 3) {
+				std::array<glm::dvec2, 3> corners{};
+				glm::dvec2				  middle{0.0};
+				for (std::size_t corner = 0; corner < 3; ++corner) {
+					corners[corner] = glm::dvec2(band.vertices[band.indices[triangle + corner]]);
+					middle += corners[corner] / 3.0;
+				}
+				const std::size_t stretch = nearestStretch(line, stretches, middle);
+				if (!faceColors[stretch].has_value()) {
+					continue;
+				}
+				const glm::dvec2 from = glm::dvec2(line[stretch]);
+				const glm::dvec2 run = glm::dvec2(line[(stretch + 1) % line.size()]) - from;
+				const double	 length = glm::length(run);
+				if (length <= 0.0) {
+					continue;
+				}
+				glm::dvec2 side{-run.y / length, run.x / length};
+				if (side.y < 0.0) {
+					side = -side;
+				}
+				std::array<double, 3> offsets{};
+				for (std::size_t corner = 0; corner < 3; ++corner) {
+					offsets[corner] = glm::dot(corners[corner] - from, side);
+				}
+				if (std::ranges::max(offsets) <= kOnTheCentreline) {
+					continue;
+				}
+				for (std::size_t corner = 0; corner < 3; ++corner) {
+					cedar::Color color = *faceColors[stretch];
+					if (offsets[corner] < -kOnTheCentreline) {
+						color.a = 0.0F;
+					}
+					under.indices.push_back(static_cast<std::uint16_t>(under.vertices.size()));
+					under.vertices.push_back(band.vertices[band.indices[triangle + corner]]);
+					under.colors.push_back(color);
 				}
 			}
 		}
@@ -526,17 +656,52 @@ namespace worldview {
 		/// the point as far as the walls it meets reach across it (their half widths, by the sine of the angle
 		/// between), so a junction a standing wall ends at is covered. A built opening is a break in the band, filled
 		/// by a band as wide in the door's colour or the glass's; one not built draws nothing.
+		///
+		/// In the full-height view the band is the wall's top and the wall stands under it: each side of the band on the
+		/// ground that faces the viewer, a long side or a square end, has a face from the ground up to the band, flat in
+		/// the material's colour at the side's tone, where the face is faceMinimumPixels wide or more. An end against a
+		/// standing wall has none, and a mitred corner's faces start at the mitre. Under the band's half on that side the
+		/// band's own triangles are drawn first in the face's colour (appendUnderBand). A built opening is on the long
+		/// face from its sill to its head, glass in its colour at the face's tone and a door's leaf in its own
+		/// lineOutlineMix of the way from there to the outline colour. It breaks the band only where its head reaches
+		/// the top of what stands of its wall, as every built opening does in the short-wall view; under that top the
+		/// band runs whole over it. One wholly above what stands draws nothing (openingSlab).
 		void drawLines(const WallBuild& build, const WallForms& forms, std::size_t regionIndex, WorkMesh& out) {
 			static constexpr std::size_t		kNone = std::numeric_limits<std::size_t>::max();
 			const construction::WallGraphShape& shape = build.shape;
 			const construction::WallRegion&		region = build.regions[regionIndex];
 			const double heightFraction = static_cast<double>(region.heightSteps) / static_cast<double>(build.fullHeightSteps);
 			const double liftMeters = static_cast<double>(build.wallLift) * static_cast<double>(build.wallHeightMeters) * heightFraction;
+			const double heightMm = static_cast<double>(build.wallHeightMeters) * 1000.0 * heightFraction;
 			const auto	 featherMeters = 1.0F / build.pixelsPerMeter;
+			const double faceMinimum = static_cast<double>(build.config.walls.faceMinimumPixels) / static_cast<double>(build.pixelsPerMeter);
+			const bool	 faces = build.look == WallLook::FullHeight && heightMm > 0.0;
 			const auto	 pointOn = [&](std::size_t member, double along) {
 				  const glm::dvec2 start = toDouble(shape.geometrySegments[member].a);
 				  const glm::dvec2 run = toDouble(shape.geometrySegments[member].b) - start;
 				  return onScreen(start + run * (along / glm::length(run)), shape.origin, liftMeters);
+			};
+
+			// Section 7.5: the colour of a line's long face, on the side of its band that faces the viewer, in the
+			// full-height view; none where the face would be under faceMinimumPixels wide, and none in the short view.
+			const auto longFaceColor = [&](std::size_t member) -> std::optional<cedar::Color> {
+				if (!faces) {
+					return std::nullopt;
+				}
+				const geometry::WallSegment& segment = shape.geometrySegments[member];
+				const glm::dvec2			 run = toDouble(segment.b) - toDouble(segment.a);
+				const double				 length = glm::length(run);
+				if (length <= 0.0) {
+					return std::nullopt;
+				}
+				glm::dvec2 side{-run.y / length, run.x / length};
+				if (side.y < 0.0) {
+					side = -side;
+				}
+				if (liftMeters * side.y < faceMinimum) {
+					return std::nullopt;
+				}
+				return toned(build.segmentColors[member], assets::faceTone({static_cast<float>(side.x), static_cast<float>(side.y)}, build.config));
 			};
 
 			// A wall's unit direction away from the end of it at `point`.
@@ -575,9 +740,14 @@ namespace worldview {
 				double		 from = 0.0;
 				double		 to = 0.0;
 				cedar::Color color;
+				bool		 window = false;
+				// How far up the wall the opening starts and stops, in metres of lift.
+				double sillLift = 0.0;
+				double headLift = 0.0;
 			};
 			std::vector<Piece> pieces;
 			std::vector<Break> breaks;
+			std::vector<Break> onFace; // the wall's built openings, for its long face
 			// Per segment and end, the line it is mitred to there and its piece that reaches the point.
 			struct Mitre {
 				std::size_t other = kNone;
@@ -630,6 +800,7 @@ namespace worldview {
 				}
 
 				breaks.clear();
+				onFace.clear();
 				for (std::size_t notchIndex = 0; notchIndex < shape.notches.size(); ++notchIndex) {
 					const construction::WallNotchSpec& notch = shape.notches[notchIndex];
 					if (!notch.built || segmentIndexOf(shape, notch.segment) != member) {
@@ -639,14 +810,97 @@ namespace worldview {
 					const double			  to = glm::dot(toDouble(notch.to) - toDouble(segment.a), along);
 					const WallOpeningLook&	  look = build.openings[notchIndex];
 					const assets::StyleColor& glass = build.openingStyle.glassColor;
-					breaks.push_back({
+					Break					  opening{
 						.from = std::clamp(std::min(from, to), first, last),
 						.to = std::clamp(std::max(from, to), first, last),
 						.color = look.window ? cedar::Color{glass.r, glass.g, glass.b, glass.a} : look.color,
-					});
+						.window = look.window,
+					};
+					if (!faces) {
+						breaks.push_back(opening);
+						continue;
+					}
+					// An opening wholly above what stands of its wall draws nothing, as on a standing wall.
+					const std::optional<OpeningSlab> slab = openingSlab(notch, build.look, heightMm);
+					if (!slab.has_value()) {
+						continue;
+					}
+					opening.sillLift = liftMeters * slab->fromMm / heightMm;
+					opening.headLift = liftMeters * slab->toMm / heightMm;
+					if (slab->toMm >= heightMm) {
+						breaks.push_back(opening);
+					}
+					if (opening.to > opening.from) {
+						onFace.push_back(opening);
+					}
 				}
 				std::sort(breaks.begin(), breaks.end(), [](const Break& left, const Break& right) { return left.from < right.from; });
 				const auto width = static_cast<float>(lineWidthMm(build, member) * 0.001);
+				if (faces) {
+					const glm::dvec2 start = toDouble(segment.a);
+					const double	 half = lineWidthMm(build, member) * 0.5;
+					const auto		 ground = [&](glm::dvec2 planMm) { return glm::dvec2(onScreen(planMm, shape.origin, 0.0)); };
+					const auto		 toneOf = [&](glm::dvec2 normal) {
+						  return assets::faceTone({static_cast<float>(normal.x), static_cast<float>(normal.y)}, build.config);
+					};
+					// The face on the ground edge from `from` to `to`, whose outward normal is `normal`: hard under the
+					// band, feathered along the ground.
+					const auto faceOf = [&](glm::dvec2 from, glm::dvec2 to, glm::dvec2 normal) {
+						const auto profile = assets::featherProfile(0.0F, static_cast<float>(liftMeters * normal.y), featherMeters, false);
+						appendLineFace(ground(from), ground(to), liftMeters, profile, toned(build.segmentColors[member], toneOf(normal)), out);
+					};
+					// The side of the band that faces the viewer, and which hand of the wall's run it is on.
+					glm::dvec2 side{-along.y, along.x};
+					double	   hand = 1.0;
+					if (side.y < 0.0) {
+						side = -side;
+						hand = -1.0;
+					}
+					const std::array<glm::dvec2, 2> centres{start + along * first, start + along * last};
+					if (liftMeters * side.y >= faceMinimum) {
+						// Each end of the side: square, or at a mitred corner the point the two walls' sides meet at.
+						std::array<glm::dvec2, 2> corners{centres[0] + side * half, centres[1] + side * half};
+						for (std::size_t end = 0; end < 2; ++end) {
+							if (mitres[member][end].other == kNone) {
+								continue;
+							}
+							const Vec2i64	 point = end == 0 ? segment.a : segment.b;
+							const glm::dvec2 away = awayFrom(mitres[member][end].other, point);
+							const glm::dvec2 its = glm::dvec2{-away.y, away.x} * (end == 0 ? -hand : hand);
+							corners[end] = toDouble(point) + (side + its) * (half / (1.0 + glm::dot(side, its)));
+						}
+						faceOf(corners[0], corners[1], side);
+						for (const Break& opening : onFace) {
+							// A leaf may be the colour of the face it stands in, and no stroke is drawn round it here: it takes the
+							// outline's share into its colour as the wall's line does.
+							const cedar::Color onTheFace = toned(opening.color, toneOf(side));
+							const auto		   profile = assets::featherProfile(
+								static_cast<float>((liftMeters - opening.headLift) * side.y),
+								static_cast<float>((liftMeters - opening.sillLift) * side.y),
+								featherMeters
+							);
+							appendLineFace(
+								ground(start + along * opening.from + side * half),
+								ground(start + along * opening.to + side * half),
+								liftMeters,
+								profile,
+								opening.window ? onTheFace : mixed(onTheFace, build.config.outlineColor, build.config.walls.lineOutlineMix),
+								out
+							);
+						}
+					}
+					for (std::size_t end = 0; end < 2; ++end) {
+						const glm::dvec2 outward = end == 0 ? -along : along;
+						if (mitres[member][end].other != kNone || liftMeters * outward.y < faceMinimum) {
+							continue;
+						}
+						const std::vector<std::size_t> meeting = forms.meetingAt(end == 0 ? segment.a : segment.b);
+						if (meeting.size() >= 2 && forms.line[junctionOwner(meeting, forms)] == 0) {
+							continue; // against a standing wall, whose own faces stand there
+						}
+						faceOf(centres[end] - side * half, centres[end] + side * half, outward);
+					}
+				}
 				const auto piece = [&](double from, double to) {
 					if (to <= from) {
 						return;
@@ -666,6 +920,10 @@ namespace worldview {
 						const std::array<glm::vec2, 2> ends{pointOn(member, std::max(reached, opening.from)), pointOn(member, opening.to)};
 						cedar::TessellatedMesh		   mesh;
 						assets::appendFeatheredLine(ends[0], ends[1], opening.color, width, featherMeters, mesh);
+						const std::array<std::optional<cedar::Color>, 1> faceColor{longFaceColor(member)};
+						cedar::TessellatedMesh							 under;
+						appendUnderBand(ends, false, faceColor, mesh, under);
+						appendAlong(ends, false, levelAt(liftMeters), under, out);
 						appendAlong(ends, false, levelAt(liftMeters), mesh, out);
 					}
 					reached = std::max(reached, opening.to);
@@ -690,13 +948,16 @@ namespace worldview {
 			};
 			// One stroke from `piece`, entered at its last end when `fromLast`, through every piece mitred on from it: to
 			// the far end, or round to where it began.
-			std::vector<glm::vec2> points;
-			const auto			   stroke = [&](std::size_t piece, bool fromLast) {
+			std::vector<glm::vec2>					 points;
+			std::vector<std::optional<cedar::Color>> faceColors; // one a stretch of `points`
+			const auto								 stroke = [&](std::size_t piece, bool fromLast) {
 				const std::size_t member = pieces[piece].member;
 				bool			  closed = false;
 				points.clear();
+				faceColors.clear();
 				while (true) {
 					pieces[piece].drawn = true;
+					faceColors.push_back(longFaceColor(pieces[piece].member));
 					points.push_back(pointOn(pieces[piece].member, fromLast ? pieces[piece].to : pieces[piece].from));
 					const Across next = across(piece, !fromLast);
 					if (next.piece == kNone) {
@@ -718,6 +979,9 @@ namespace worldview {
 				} else {
 					assets::appendOpenStroke(points, color, width, featherMeters, mesh);
 				}
+				cedar::TessellatedMesh under;
+				appendUnderBand(points, closed, faceColors, mesh, under);
+				appendAlong(points, closed, levelAt(liftMeters), under, out);
 				appendAlong(points, closed, levelAt(liftMeters), mesh, out);
 			};
 			// Strokes with an end first, each from an end; what is left is closed loops.
@@ -783,15 +1047,12 @@ namespace worldview {
 				}
 				const double heightFraction = static_cast<double>(forms.heightSteps[plan.segment]) / static_cast<double>(build.fullHeightSteps);
 				const double heightMm = static_cast<double>(build.wallHeightMeters) * 1000.0 * heightFraction;
-				const double sillMm = static_cast<double>(notch.sillMm);
-				// The short-wall view cuts every wall off low, so an opening runs up to the cap; at full height it stops
-				// at its head, or at the top of a wall still under it.
-				const double headMm = build.look == WallLook::FullHeight ? std::min(static_cast<double>(notch.headMm), heightMm) : heightMm;
-				if (!(heightMm > 0.0) || sillMm >= headMm) {
+				const std::optional<OpeningSlab> slab = openingSlab(notch, build.look, heightMm);
+				if (!slab.has_value()) {
 					continue;
 				}
-				plan.from = sillMm / heightMm;
-				plan.to = headMm / heightMm;
+				plan.from = slab->fromMm / heightMm;
+				plan.to = slab->toMm / heightMm;
 				plan.form = NotchForm::Flush;
 				// An opening with no thickness (a preset the registry does not hold) has no notch at any level. The
 				// depth is decided on whole millimetres against the pixel key, as the other least sizes are.
@@ -2224,6 +2485,21 @@ namespace worldview {
 		}
 
 	} // namespace
+
+	WallLook nextWallLook(WallLook look) {
+		const auto shown = std::find(kWallLooks.begin(), kWallLooks.end(), look);
+		return shown == kWallLooks.end() || std::next(shown) == kWallLooks.end() ? kWallLooks.front() : *std::next(shown);
+	}
+
+	const char* wallViewName(WallLook look) {
+		switch (look) {
+			case WallLook::ShortWalls:
+				return "short";
+			case WallLook::FullHeight:
+				return "full";
+		}
+		return "";
+	}
 
 	float wallLiftFor(WallLook look, const assets::ViewConfig& config) {
 		return look == WallLook::ShortWalls ? config.walls.shortLift : config.heightRatio;

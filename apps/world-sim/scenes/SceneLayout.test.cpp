@@ -50,6 +50,7 @@
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
+#include <world/rendering/WallView.h>
 
 #include <algorithm>
 #include <array>
@@ -149,6 +150,12 @@ namespace world_sim::testing {
 					args.onStructureSelected = [](const std::string& /*structure*/) {};
 					args.onProductionSelected = [](const std::string& /*defName*/) {};
 					args.onRoomsToggle = [] {};
+					// GameScene's stepWallLook and setWallLook: the scene holds the view, steps it with the step the game
+					// uses, and names it on the bar's button.
+					args.onWallViewStep = [this] {
+						wallLook = worldview::nextWallLook(wallLook);
+						gameUI->setWallLook(wallLook);
+					};
 				}
 				gameUI = std::make_unique<GameUI>(args);
 				drawingSystem =
@@ -311,6 +318,7 @@ namespace world_sim::testing {
 			world::WorldCamera				 camera;
 			world::ChunkManager				 chunks{std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{})};
 			Entities						 spawned;
+			worldview::WallLook				 wallLook = worldview::WallLook::ShortWalls;
 			std::unique_ptr<GameUI>			 gameUI;
 			std::unique_ptr<DrawingSystem>	 drawingSystem;
 			std::unique_ptr<PlacementSystem> placement;
@@ -574,7 +582,7 @@ namespace world_sim::testing {
 	}
 
 	// A dropdown added to the bar has to come through here, so one cannot arrive without something behind it.
-	TEST_F(SceneLayout, TheGameplayBarOffersOnlyBuildProductionZonesAndRooms) {
+	TEST_F(SceneLayout, TheGameplayBarOffersOnlyBuildProductionZonesRoomsAndTheWallView) {
 		openHud();
 		const sitka::Component* bar = shown("gameplay_bar");
 		ASSERT_NE(bar, nullptr);
@@ -584,7 +592,114 @@ namespace world_sim::testing {
 			ASSERT_NE(made, nullptr);
 			ids.emplace_back(made->getId());
 		}
-		EXPECT_EQ(ids, (std::vector<std::string>{"build_dropdown", "production_dropdown", "zones_dropdown", "rooms_toggle"}));
+		EXPECT_EQ(
+			ids,
+			(std::vector<std::string>{"build_dropdown", "production_dropdown", "zones_dropdown", "rooms_toggle", "wall_view"})
+		);
+		// The wall view's cell: a button for each view's label, which only size it, and the button itself.
+		const sitka::Component* cell = shown("wall_view");
+		ASSERT_NE(cell, nullptr);
+		ids.clear();
+		for (const auto& child : cell->getChildren()) {
+			const sitka::Component* made = app->scenes().top()->ui().find(child);
+			ASSERT_NE(made, nullptr);
+			ids.emplace_back(made->getId());
+		}
+		std::vector<std::string> expected;
+		for (const worldview::WallLook look : worldview::kWallLooks) {
+			expected.push_back(std::string("wall_view_width_") + worldview::wallViewName(look));
+		}
+		expected.emplace_back("wall_view_toggle");
+		EXPECT_EQ(ids, expected);
+	}
+
+	// Walls-with-height 10.2: the button names the wall view shown, under every view a press steps to, and it is as wide
+	// as its widest label needs, so the bar and every tool in it keep their boxes under each.
+	TEST_F(SceneLayout, TheWallViewButtonNamesTheViewShown) {
+		const auto labelOf = [this] {
+			const auto* button = static_cast<const sitka::Button*>(shown("wall_view_toggle"));
+			return button != nullptr ? button->getLabel() : std::string{};
+		};
+		const auto boundsOf = [this](const char* id) {
+			const sitka::Component* component = shown(id);
+			return component != nullptr ? component->screenBounds() : cedar::Rect{};
+		};
+		const auto sameBox = [](const cedar::Rect& first, const cedar::Rect& second) {
+			return first.x == second.x && first.y == second.y && first.width == second.width && first.height == second.height;
+		};
+
+		openHud({}, true);
+		EXPECT_EQ(labelOf(), "Short walls");
+		const cedar::Rect rooms = boundsOf("rooms_toggle");
+		const cedar::Rect shortButton = boundsOf("wall_view_toggle");
+		const cedar::Rect bar = boundsOf("gameplay_bar");
+		EXPECT_EQ(shortButton.height, rooms.height);
+		EXPECT_EQ(shortButton.y, rooms.y);
+
+		// Each view's label has a button of its own in the cell, sized by the layout and never drawn or pressed: the
+		// button is as wide as the widest of them, and one of them is that wide with nothing to spare.
+		const sitka::Component* cell = shown("wall_view");
+		ASSERT_NE(cell, nullptr);
+		std::vector<std::string> labels;
+		float					 widest = 0.0F;
+		float					 narrowest = shortButton.width;
+		for (const auto& child : cell->getChildren()) {
+			const sitka::Component* made = app->scenes().top()->ui().find(child);
+			ASSERT_NE(made, nullptr);
+			if (!made->getId().starts_with("wall_view_width_")) {
+				continue;
+			}
+			labels.push_back(static_cast<const sitka::Button*>(made)->getLabel());
+			widest = std::max(widest, made->screenBounds().width);
+			narrowest = std::min(narrowest, made->screenBounds().width);
+			// Nothing of it is drawn, and neither the pointer nor the keyboard reaches it.
+			EXPECT_EQ(made->getStyle().opacity, std::optional<float>(0.0F)) << made->getId();
+			EXPECT_FALSE(made->isFocusable()) << made->getId();
+			EXPECT_EQ(made->getPointerEvents(), sitka::PointerEvents::None) << made->getId();
+			EXPECT_FALSE(made->isEnabledInTree()) << made->getId();
+		}
+		EXPECT_EQ(labels, (std::vector<std::string>{"Short walls", "Full walls"}));
+		EXPECT_EQ(shortButton.width, widest);
+		EXPECT_LT(narrowest, widest) << "the two labels are not one width, so a button hugging its label would move the bar";
+
+		press("wall_view_toggle");
+		EXPECT_EQ(labelOf(), "Full walls");
+		EXPECT_TRUE(sameBox(boundsOf("rooms_toggle"), rooms));
+		EXPECT_TRUE(sameBox(boundsOf("wall_view_toggle"), shortButton));
+		EXPECT_TRUE(sameBox(boundsOf("gameplay_bar"), bar));
+
+		press("wall_view_toggle");
+		EXPECT_EQ(labelOf(), "Short walls");
+
+		// The same at every window size and interface size: a press moves nothing in the bar.
+		EXPECT_EQ(
+			everywhere([&](const testing::WindowSize& window) {
+				(void)app::lintAt(*app, *platform, window.width, window.height);
+				const std::array<const char*, 3> ids{"gameplay_bar", "rooms_toggle", "wall_view_toggle"};
+				std::array<cedar::Rect, 3>		 before{};
+				std::ranges::transform(ids, before.begin(), boundsOf);
+				const std::string		 was = labelOf();
+				std::vector<std::string> found;
+				press("wall_view_toggle");
+				if (labelOf() == was) {
+					found.emplace_back("a press left the label at " + was);
+				}
+				for (std::size_t index = 0; index < ids.size(); ++index) {
+					if (!sameBox(boundsOf(ids[index]), before[index])) {
+						found.emplace_back(std::string(ids[index]) + " moved under " + labelOf());
+					}
+				}
+				return found;
+			}),
+			""
+		);
+
+		// TheHudHoldsTogether lints the bar as a game starts; this is it naming the other view.
+		if (labelOf() != "Full walls") {
+			press("wall_view_toggle");
+		}
+		EXPECT_EQ(labelOf(), "Full walls");
+		EXPECT_EQ(lintEverywhere(), "");
 	}
 
 	// A tool nothing is wired to must not look like one that works: it is drawn disabled, and cannot be chosen.
@@ -608,6 +723,7 @@ namespace world_sim::testing {
 		EXPECT_TRUE(noneEnabled(itemsOf("production_dropdown")));
 		EXPECT_TRUE(noneEnabled(itemsOf("zones_dropdown")));
 		EXPECT_FALSE(shown("rooms_toggle")->isEnabledInTree());
+		EXPECT_FALSE(shown("wall_view_toggle")->isEnabledInTree());
 
 		openHud({}, true);
 		EXPECT_TRUE(allEnabled(itemsOf("build_dropdown")));
@@ -615,6 +731,7 @@ namespace world_sim::testing {
 		EXPECT_TRUE(allEnabled(itemsOf("production_dropdown")));
 		EXPECT_TRUE(noneEnabled(itemsOf("zones_dropdown")));
 		EXPECT_TRUE(shown("rooms_toggle")->isEnabledInTree());
+		EXPECT_TRUE(shown("wall_view_toggle")->isEnabledInTree());
 	}
 
 	// The build menu, both task lists and a stack of toasts, everything that grows over the play area at once.
