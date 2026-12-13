@@ -103,6 +103,12 @@ namespace ecs {
 		/// The most candidates of a target query the dev verb `episode` looks through for the target it is given.
 		constexpr std::size_t kMostNamedTargetCandidates = 64;
 
+		/// The season the clock is in; the first, with no clock, as the roll reads the time 0 with none.
+		[[nodiscard]] int seasonOf(const World& world) {
+			const auto* clock = world.tryGetSystem<TimeSystem>();
+			return clock != nullptr ? clock->seasonNumber() : 0;
+		}
+
 		/// A behavior's ramp at `mood`: 0 above its start, 1 at or below its full, linear between; 1 at every mood with no
 		/// ramp.
 		[[nodiscard]] double rampAt(const assets::LowMoodEntry& entry, float mood) {
@@ -348,6 +354,9 @@ namespace ecs {
 			}
 			const float room = episodes.affinity.most - affinityBaseline(*world, entity, behavior.lowMood->affinities, episodes.affinity);
 			learned->learned = std::min(learned->learned + episodes.affinity.rise, room);
+			const int season = seasonOf(*world);
+			learned->picksInSeason = learned->picksIn(season) + 1;
+			learned->pickedInSeason = season;
 			tendencies->inARow = tendencies->lastPicked == picked ? tendencies->inARow + 1 : 1;
 			tendencies->lastPicked = picked;
 		}
@@ -501,13 +510,17 @@ namespace ecs {
 		}
 		const assets::EpisodeAffinity& tuning = assets::MoodConfig::Get().episodes().affinity;
 		const auto*					   tendencies = world->getComponent<MoodTendencies>(colonist);
+		const int					   season = seasonOf(*world);
 		for (const CreatureChains::LowMoodBehavior& behavior : creature->lowMood) {
 			const assets::BehaviorEntry& entry = library->behaviors[behavior.behavior.index];
 			const BehaviorAffinity*		 learned = tendencies != nullptr ? tendencies->affinityFor(behavior.behavior) : nullptr;
+			const float affinity = affinityOf(*world, colonist, entry.lowMood->affinities, learned != nullptr ? learned->learned : 0.0F, tuning);
 			readings.push_back({
 				.behavior = &entry.id,
-				.affinity = affinityOf(*world, colonist, entry.lowMood->affinities, learned != nullptr ? learned->learned : 0.0F, tuning),
+				.affinity = affinity,
 				.baseline = affinityBaseline(*world, colonist, entry.lowMood->affinities, tuning),
+				.tendency = affinity >= tuning.tendencyAt ? &entry.lowMood->tendency : nullptr,
+				.picksThisSeason = learned != nullptr ? learned->picksIn(season) : 0U,
 			});
 		}
 		return readings;

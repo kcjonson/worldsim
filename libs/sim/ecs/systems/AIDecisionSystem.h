@@ -437,11 +437,14 @@ public:
 	[[nodiscard]] EpisodeRefusal startEpisode(EntityID colonist, std::string_view behavior, std::optional<EntityID> target);
 
 	/// A colonist's affinity for one low-mood behavior his creature includes: the whole, his baseline with what he learned,
-	/// and the baseline alone.
+	/// and the baseline alone; the behavior's tendency name when the whole is a tendency (at the tuning's `tendencyAt`),
+	/// else none; and his picks of it in the current season.
 	struct AffinityReading {
 		const std::string* behavior = nullptr;
 		float			   affinity = 0.0F;
 		float			   baseline = 0.0F;
+		const std::string* tendency = nullptr;
+		uint32_t		   picksThisSeason = 0;
 	};
 	/// His affinity for each low-mood behavior his creature includes, in its order; none for a creature with none or no
 	/// mood tuning loaded.

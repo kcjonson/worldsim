@@ -20,6 +20,7 @@
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
 #include <ecs/components/Task.h>
+#include <ecs/systems/AIDecisionSystem.h>
 
 #include <vector>
 
@@ -60,6 +61,10 @@ namespace world_sim {
 		[[nodiscard]] const GearData&	 gear() const { return gearData; }
 		[[nodiscard]] const MemoryData&  memory() const { return memoryData; }
 		[[nodiscard]] const TasksTabData& tasks() const { return tasksData; }
+
+		/// The Bio's tendency rows from his affinity readings: the named ones alone, higher affinity first (equal ones in
+		/// the readings' order), each with how often he picked it this season ("2 times this season", "once this season").
+		[[nodiscard]] static std::vector<TendencyLine> tendencyLinesOf(std::vector<ecs::AIDecisionSystem::AffinityReading> readings);
 
 	  private:
 		/// Extract Bio tab data
@@ -105,6 +110,7 @@ namespace world_sim {
 		// The bio "Current:" line is derived from task type + state + navState + labels;
 		// diffing the rendered string catches every change to it without enumerating inputs.
 		std::string			 prevBioTask;
+		std::vector<TendencyLine> prevTendencies;
 		float				 prevCurrentProgress = -1.0F;
 		float				 timeSinceTasksRefresh = 0.0F;
 		bool				 tasksStale = true;
