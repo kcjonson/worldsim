@@ -345,8 +345,7 @@ std::shared_ptr<const GeneratedWorld> loadPlanet(const std::filesystem::path& pa
 		return nullptr;
 	}
 
-	world->derived = derive(p);
-	world->orbit = derivePlanetOrbit(p, world->derived, world->orbitalAlignment);
+	setPlanet(*world, p, world->orbitalAlignment);
 	world->grid = std::make_shared<const SphereGrid>(n);
 
 	LOG_INFO(World, "loadPlanet: loaded %s (%u tiles, %u plates, fields 0x%x)",

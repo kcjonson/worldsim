@@ -4,7 +4,10 @@
 // PrecipitationStage. Nothing here is persisted to WorldData, so there is no
 // PlanetIO format bump.
 
+#include "worldgen/data/PhysicalConstants.h"
 #include "worldgen/grid/SphereGrid.h"
+#include "worldgen/orbit/PlanetOrbit.h"
+#include "worldgen/pipeline/GenerationError.h"
 
 #include <array>
 #include <cstdint>
@@ -12,15 +15,32 @@
 
 namespace worldgen {
 
-// Hadley and Ferrel cell boundary latitudes derived from sqrtRot = sqrt(rotationRate).
+// The slowest spin the circulation model covers, in Earth days, the creator's slowest starting spin.
+inline constexpr double kSlowestModelledRotationDays = 100.0;
+
+// The planet's actual sidereal day in Earth days, which its air turns with
+// (planet-orbit-and-rotation.md section 8). No spin (a day of infinity) clamps to the
+// slowest modelled rotation. A spin is never zero-length, so a zero day is an orbit
+// nobody derived, and that fails generation rather than build a climate on it.
+inline double circulationRotationDays(const PlanetOrbit& orbit) {
+    if (!(orbit.siderealDaySeconds > 0.0)) {
+        throw GenerationError("climate needs the planet's orbit, and its sidereal day is not positive");
+    }
+    if (orbit.siderealDaySeconds >= kSlowestModelledRotationDays * kSecondsPerEarthDay) {
+        return kSlowestModelledRotationDays;
+    }
+    return orbit.siderealDaySeconds / kSecondsPerEarthDay;
+}
+
+// Hadley and Ferrel cell boundary latitudes derived from sqrtRot = sqrt(circulationRotationDays).
 // Both AtmosphereStage (wind model) and PrecipitationStage (precip bands) use this
 // formula; centralizing it here ensures they can never silently drift apart.
 //   hadleyEdge = clamp(30 + 5*(sqrtRot - 1), 25, 35) degrees
 //   ferrelEdge = hadleyEdge + 30 degrees
-// Earth (rot=1, sqrtRot=1): hadleyEdge=30, ferrelEdge=60. Fast rotation (sqrtRot>1)
-// narrows the cells; slow rotation (sqrtRot<1) widens them.
+// Earth (about a 1-day spin, 0.997, sqrtRot ~1): hadleyEdge ~30, ferrelEdge ~60. Fast rotation
+// (sqrtRot<1) narrows the cells; slow rotation (sqrtRot>1) widens them.
 //
-// Callers must pass sqrtRot computed from det_math::sqrt(rotationRate) to preserve
+// Callers must pass sqrtRot computed with det_math::sqrt to preserve
 // determinism; this function is pure arithmetic with no transcendentals.
 struct CirculationCellEdges {
     double hadleyEdge; // subtropical cell boundary (deg)

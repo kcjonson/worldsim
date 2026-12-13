@@ -184,8 +184,7 @@ void PrecipitationStage::run(StageContext& ctx) {
 
     // Circulation cell boundaries — shared formula via ClimateField.h so that
     // precipitation bands stay physically coupled to wind cells and can't drift.
-    const double rot     = ctx.params.rotationRate;
-    const double sqrtRot = foundation::det_math::sqrt(rot < 0.0 ? 0.0 : rot);
+    const double sqrtRot = foundation::det_math::sqrt(circulationRotationDays(ctx.world.orbit));
     const CirculationCellEdges cellEdges = circulationCellEdges(sqrtRot);
     const double hadleyEdge = cellEdges.hadleyEdge;
     const double ferrelEdge = cellEdges.ferrelEdge;

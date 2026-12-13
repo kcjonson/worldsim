@@ -40,8 +40,7 @@ struct TestWorld {
     explicit TestWorld(uint32_t n = 24, unsigned threads = 3)
         : params(PlanetParams::preset(Preset::EarthLike)), grid(n), pool(threads) {
         params.gridSubdivision = n;
-        world.params  = params;
-        world.derived = derive(params);
+        setPlanet(world, params);
         world.data.allocate(grid.tileCount());
         world.seaLevelMeters = 0.0f;
     }
@@ -74,8 +73,7 @@ struct TestWorld {
         const uint32_t n = params.gridSubdivision;
         params = PlanetParams::preset(p);
         params.gridSubdivision = n;
-        world.params  = params;
-        world.derived = derive(params);
+        setPlanet(world, params);
     }
 };
 

@@ -31,7 +31,7 @@ inline std::shared_ptr<GeneratedWorld> grasslandWorld(const GrasslandBlock& bloc
     auto world = std::make_shared<GeneratedWorld>();
     world->params.gridSubdivision = block.subdivision;
     world->params.seed = block.seed;
-    world->derived = derive(world->params);
+    setPlanet(*world, world->params);
     world->grid = std::make_shared<SphereGrid>(block.subdivision);
     world->data.allocate(world->grid->tileCount());
     world->seaLevelMeters = 0.0F;
