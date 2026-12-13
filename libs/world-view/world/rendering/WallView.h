@@ -33,6 +33,9 @@ namespace worldview {
 	/// The look a step of that button goes to: the next of kWallLooks, and from the last back to the first.
 	[[nodiscard]] WallLook nextWallLook(WallLook look);
 
+	/// A look's name, "short" or "full": what the dev API calls it and what an id made for it ends in.
+	[[nodiscard]] const char* wallViewName(WallLook look);
+
 	/// Screen metres a metre of wall height rises in a look: walls shortLift or heightRatio, the one place either is
 	/// read for walls.
 	[[nodiscard]] float wallLiftFor(WallLook look, const assets::ViewConfig& config);

@@ -1,7 +1,8 @@
 #pragma once
 
 // /api/dev/wall-view (walls-with-height 10.3): view=short|full shows built walls short or at full height, as the
-// gameplay bar's wall view button does. The same names read the view back in /api/state?what=walls.
+// gameplay bar's wall view button does. The names are worldview::wallViewName's, which /api/state?what=walls reads
+// the view back by.
 
 #include <world/rendering/WallView.h>
 
@@ -9,9 +10,6 @@
 #include <string>
 
 namespace world_sim {
-
-	/// A wall view's name in the dev API.
-	[[nodiscard]] const char* wallViewName(worldview::WallLook look);
 
 	struct WallViewAnswer {
 		/// The view named; none when the request names no view there is.

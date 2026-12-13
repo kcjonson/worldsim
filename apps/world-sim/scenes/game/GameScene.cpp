@@ -9,7 +9,6 @@
 #include "scenes/game/dev/CameraCommand.h"
 #include "scenes/game/dev/DevCommandHandler.h"
 #include "scenes/game/dev/GpuHold.h"
-#include "scenes/game/dev/WallViewCommand.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/DeferredEditsSystem.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
@@ -732,7 +731,7 @@ namespace {
 							  ",\"regions\":" + std::to_string(graph.regions) + ",\"level\":" + level +
 							  ",\"viewsResident\":" + std::to_string(graph.viewsResident) + "}";
 				}
-				return std::string("{\"view\":\"") + world_sim::wallViewName(report.look) + "\",\"lift\":" + lift +
+				return std::string("{\"view\":\"") + worldview::wallViewName(report.look) + "\",\"lift\":" + lift +
 					   ",\"level\":" + cameraLevel + ",\"levels\":[" + levels + "],\"pending\":" + std::to_string(report.pending) +
 					   ",\"graphs\":[" + graphs + "],\"stripsDrawn\":" + std::to_string(report.stripsDrawn) +
 					   ",\"chunksDrawn\":" + std::to_string(report.chunksDrawn) + ",\"viewBuilds\":" + std::to_string(report.viewBuilds) +
@@ -2236,7 +2235,7 @@ namespace {
 			if (gameUI) {
 				gameUI->setWallLook(look);
 			}
-			LOG_INFO(Game, "Wall view: %s", world_sim::wallViewName(look));
+			LOG_INFO(Game, "Wall view: %s", worldview::wallViewName(look));
 		}
 
 		/// The GameplayBar's wall view button: on to the next view, and from the last back to the first.

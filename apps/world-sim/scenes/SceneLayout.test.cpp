@@ -8,7 +8,6 @@
 #include "NewGameSetup.h"
 #include "SceneTesting.test.h"
 #include "UserSettings.h"
-#include "scenes/game/dev/WallViewCommand.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/WorldPointer.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
@@ -608,7 +607,7 @@ namespace world_sim::testing {
 		}
 		std::vector<std::string> expected;
 		for (const worldview::WallLook look : worldview::kWallLooks) {
-			expected.push_back(std::string("wall_view_width_") + wallViewName(look));
+			expected.push_back(std::string("wall_view_width_") + worldview::wallViewName(look));
 		}
 		expected.emplace_back("wall_view_toggle");
 		EXPECT_EQ(ids, expected);

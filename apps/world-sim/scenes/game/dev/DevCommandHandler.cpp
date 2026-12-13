@@ -844,7 +844,7 @@ namespace world_sim {
 			return refuse(answer.refusal);
 		}
 		m_ctx.setWallLook(*answer.look);
-		LOG_INFO(Game, "[DevAPI] wall-view: %s", wallViewName(*answer.look));
+		LOG_INFO(Game, "[DevAPI] wall-view: %s", worldview::wallViewName(*answer.look));
 		return {.okFields = answer.fields};
 	}
 

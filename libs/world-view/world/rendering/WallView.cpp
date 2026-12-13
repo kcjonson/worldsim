@@ -2491,6 +2491,16 @@ namespace worldview {
 		return shown == kWallLooks.end() || std::next(shown) == kWallLooks.end() ? kWallLooks.front() : *std::next(shown);
 	}
 
+	const char* wallViewName(WallLook look) {
+		switch (look) {
+			case WallLook::ShortWalls:
+				return "short";
+			case WallLook::FullHeight:
+				return "full";
+		}
+		return "";
+	}
+
 	float wallLiftFor(WallLook look, const assets::ViewConfig& config) {
 		return look == WallLook::ShortWalls ? config.walls.shortLift : config.heightRatio;
 	}

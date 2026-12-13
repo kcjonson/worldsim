@@ -10,7 +10,7 @@
 TEST(WallViewCommand, EveryViewIsTakenByItsName) {
 	std::set<std::string> names;
 	for (const worldview::WallLook look : worldview::kWallLooks) {
-		const std::string name = world_sim::wallViewName(look);
+		const std::string name = worldview::wallViewName(look);
 		ASSERT_FALSE(name.empty());
 		EXPECT_TRUE(names.insert(name).second) << name;
 		const world_sim::WallViewAnswer answer = world_sim::parseWallViewCommand(name);
@@ -19,8 +19,8 @@ TEST(WallViewCommand, EveryViewIsTakenByItsName) {
 		EXPECT_EQ(answer.fields, ",\"view\":\"" + name + "\"");
 		EXPECT_TRUE(answer.refusal.empty());
 	}
-	EXPECT_EQ(world_sim::wallViewName(worldview::WallLook::ShortWalls), std::string("short"));
-	EXPECT_EQ(world_sim::wallViewName(worldview::WallLook::FullHeight), std::string("full"));
+	EXPECT_EQ(worldview::wallViewName(worldview::WallLook::ShortWalls), std::string("short"));
+	EXPECT_EQ(worldview::wallViewName(worldview::WallLook::FullHeight), std::string("full"));
 }
 
 TEST(WallViewCommand, AnythingElseIsRefusedNamingTheViews) {
