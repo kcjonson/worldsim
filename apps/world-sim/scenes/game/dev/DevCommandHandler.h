@@ -169,6 +169,12 @@ namespace world_sim {
 		// control, an order the library lacks, and an order given on a thing.
 		DevRefusal devOrder(const app::DevRequest& cmd);
 		void devComplete(const app::DevRequest& cmd);
+		// work?id=<wall entity>&done=<share>: sets the work done on a wall to that share of its total, from 0 to under
+		// 1. A blueprint takes it as its build so far. A built wall takes it as a teardown that far along: it is
+		// ordered demolished as its info panel orders it, and its teardown marked begun. With down=1 a blueprint is
+		// ordered taken down again the same way, from the share given. Refused for an entity that is no wall, a share
+		// outside the range, and a wall no demolition order can be given on.
+		DevRefusal devWork(const app::DevRequest& cmd);
 		DevRefusal devFoundation(const app::DevRequest& cmd);
 		// foundation-modify?id=<foundationId>&pts=x0,y0;x1,y1;...&subtract=0|1 runs the Modify
 		// tool's own validate + apply path on a finished chain (FoundationModifyCommand.h);

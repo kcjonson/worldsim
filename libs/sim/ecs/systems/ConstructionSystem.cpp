@@ -329,7 +329,7 @@ namespace ecs {
 		for (auto [colonist, task] : world->view<Task>()) {
 			(void)colonist;
 			// A placement: work on a packaged thing (the loop below reads only packaged things).
-			if (task.type == TaskType::Chain && task.chain.active() && task.chain.entryKind == ChainEntryKind::Work &&
+			if (task.chain.active() && task.chain.entryKind == ChainEntryKind::Work &&
 				task.chain.target.entity != kInvalidEntity) {
 				fetched.insert(static_cast<uint64_t>(task.chain.target.entity));
 			}
@@ -643,6 +643,14 @@ namespace ecs {
 		return construction::wallStands(*m_constructionWorld, structure.graphId);
 	}
 
+	std::vector<construction::WallStand>
+	ConstructionSystem::wallStandsFor(const Structure& structure, const construction::BuiltSeamClosures& builtClosures) const {
+		if (structure.kind != StructureKind::Wall || m_constructionWorld == nullptr) {
+			return {};
+		}
+		return construction::wallStands(*m_constructionWorld, structure.graphId, builtClosures);
+	}
+
 	std::uint64_t ConstructionSystem::wallSidesInputs() const {
 		std::uint64_t hash = 14695981039346656037ULL;
 		const auto	  mix = [&hash](std::uint64_t value) {
@@ -671,11 +679,12 @@ namespace ecs {
 		wallSidesHash = inputs;
 		auto&																	registry = GoalTaskRegistry::Get();
 		std::vector<std::pair<uint64_t, std::vector<construction::WallStand>>> refreshed;
+		const construction::BuiltSeamClosures									builtClosures(*m_constructionWorld);
 		registry.forEachGoalOfType(GoalType::Build, [&](const GoalTask& goal) {
 			const auto* structure = world->getComponent<Structure>(goal.destinationEntity);
 			if (goal.owner == GoalOwner::ConstructionGoalSystem && goal.status == GoalStatus::Available && structure != nullptr &&
 				structure->kind == StructureKind::Wall) {
-				refreshed.emplace_back(goal.id, wallStandsFor(*structure));
+				refreshed.emplace_back(goal.id, wallStandsFor(*structure, builtClosures));
 			}
 		});
 		for (auto& [goalId, stands] : refreshed) {

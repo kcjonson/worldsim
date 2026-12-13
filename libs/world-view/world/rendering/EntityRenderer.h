@@ -93,9 +93,10 @@ class EntityRenderer {
 	/// several chunk bakes complete at once while scrolling.
 	void queueBakedChunk(const world::ChunkCoordinate& coord, assets::BakedChunkCPUData&& cpuData);
 
-	/// Follows the world, the look, and the running configs with the wall views, before the committed pass, which
-	/// draws flat every graph whose view could not be built (wallsDrawnFlat).
-	void syncWalls(const construction::ConstructionWorld& world, WallLook look);
+	/// Follows the world, the work done on its walls (read from `entities`), the look, and the running configs with
+	/// the wall views, before the committed pass, which draws flat every graph whose view could not be built
+	/// (wallsDrawnFlat).
+	void syncWalls(const construction::ConstructionWorld& world, const ecs::World& entities, WallLook look);
 
 	/// Every segment of a graph whose wall view could not be built, ascending, as of the last syncWalls.
 	[[nodiscard]] const std::vector<construction::SegmentId>& wallsDrawnFlat() const { return walls.undrawableSegments(); }

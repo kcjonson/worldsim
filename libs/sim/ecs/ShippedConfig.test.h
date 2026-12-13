@@ -208,7 +208,7 @@ namespace ecs::testing {
 		return NeedsComponent(shippedNeedLevels());
 	}
 
-	/// The shipped action entries the factories and the hands rule read, resolved once.
+	/// The shipped action entries the chains' `do` steps and the hands rule read, resolved once.
 	inline const ActionEntries& shippedActions() {
 		static const ActionEntries actions = [] {
 			ActionEntriesLoad load = resolveActionEntries(shippedEntries());

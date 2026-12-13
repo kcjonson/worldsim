@@ -316,7 +316,7 @@ namespace ecs::test {
 		EXPECT_TRUE(needs.at(last).isCritical()) << "written through the need type, read through the slot";
 
 		Task& relieving = world.addComponent<Task>(beast);
-		relieving.type = TaskType::Chain;
+		relieving.chain.depth = 1;
 		relieving.chain.needs = needs.bitOf(NeedType::Digestion);
 		relieving.instanceId = 1;
 		const uint8_t idle = assets::PriorityConfig::Get().decisionRungs().idle;

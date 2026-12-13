@@ -39,7 +39,7 @@ The global task list shows tasks ordered by:
 ```cpp
 // UI ordering - simple, colonist-agnostic
 float getDisplayPriority(const GlobalTask& task, glm::vec2 referencePoint) {
-    float basePriority = getWorkTypeTierPriority(task.type);  // 1000-7000
+    float basePriority = getWorkTypeTierPriority(task.work);  // 1000-7000, from the work entry's rung
     float distance = glm::distance(referencePoint, task.position);
     float distancePenalty = distance * 10.0f;  // Further = lower display priority
     return basePriority - distancePenalty;
@@ -361,15 +361,17 @@ Configs must load in dependency order. Each stage validates references to previo
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│ 1. legacy/work-types.xml                                        │
-│    └─► Validate: triggerCapability is valid CapabilityType      │
-│    └─► Validate: skillRequired exists (if specified)            │
-│    └─► WorkTypeRegistry populated                               │
-├─────────────────────────────────────────────────────────────────┤
-│ 2. arbitration/priority-tuning.xml                              │
-│    └─► Validate: WorkCategoryOrder categories exist             │
+│ 1. arbitration/priority-tuning.xml                              │
+│    └─► Validate: every decision rung is on the ladder           │
 │    └─► PriorityConfig populated (the ladder and the bonuses)    │
+├─────────────────────────────────────────────────────────────────┤
+│ 2. construction/, the human's mood and memory files             │
+├─────────────────────────────────────────────────────────────────┤
+│ 3. ConfigValidator: the cross-references                        │
 └─────────────────────────────────────────────────────────────────┘
+
+The work categories and work entries (`work/`) load with the rest of the behavior
+entries, not here.
 ```
 
 ### Validation Errors
@@ -387,7 +389,7 @@ Every error is fatal: the load fails and the message reaches the loading scene.
 
 ### Implementation
 
-`assets::loadWorkConfig(configRoot, human)` (libs/assets/assets/WorkConfig.h) is the one entry point. It clears the registries, loads each file in the order above (`WorkTypeRegistry::loadFromFile(configRoot, "legacy/work-types.xml")`, then `PriorityConfig::loadFromFile(configRoot / "arbitration", "priority-tuning.xml")`), stops at the first file with problems and returns that registry's `problems()`, and ends with `ConfigValidator::validateAll()` for the cross-references. An empty list means the config is loaded. [Config Loading](./config-loading.md) lists the values a file may leave out and the shape of each message.
+`assets::loadWorkConfig(configRoot, human)` (libs/assets/assets/WorkConfig.h) is the one entry point. It clears the registries, loads each file in the order above (`PriorityConfig::loadFromFile(configRoot / "arbitration", "priority-tuning.xml")` first), stops at the first file with problems and returns that registry's `problems()`, and ends with `ConfigValidator::validateAll()` for the cross-references. An empty list means the config is loaded. [Config Loading](./config-loading.md) lists the values a file may leave out and the shape of each message.
 
 ### Error Message Format
 

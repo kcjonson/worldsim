@@ -35,7 +35,7 @@ namespace world_sim {
 		/// The label of the first need a need chain serves; none for any other task.
 		std::optional<std::string> servedNeedLabel(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task) {
 			const auto* needs = world.getComponent<ecs::NeedsComponent>(colonist);
-			if (needs == nullptr || task.type != ecs::TaskType::Chain || task.chain.needs == 0) {
+			if (needs == nullptr || !task.chain.active() || task.chain.needs == 0) {
 				return std::nullopt;
 			}
 			const auto slot = static_cast<std::size_t>(std::countr_zero(task.chain.needs));
@@ -143,7 +143,7 @@ namespace world_sim {
 			valuesChanged = true;
 		}
 
-		// Check the rendered bio task line (driven by task type/state/navState + labels).
+		// Check the rendered bio task line (driven by the chain, state, navState, and labels).
 		// extractBioData ran above, so bioData.currentTask reflects this frame's task.
 		if (bioData.currentTask != prevBioTask) {
 			valuesChanged = true;
@@ -233,45 +233,25 @@ namespace world_sim {
 							bioData.currentTask = *order;
 							break;
 						}
-						// Build a destination label from the task type
-						std::string dest;
-						std::string wholeText;
-						switch (task->type) {
-							case ecs::TaskType::Chain:
-								// A chain serving no need reads as the decision named it, as it does at its spot.
-								if (const std::optional<std::string> need = servedNeedLabel(world, colonistId, *task)) {
-									dest = *need;
-								} else if (!task->reason.empty()) {
-									wholeText = task->reason;
-								} else {
-									dest = "target";
-								}
-								break;
-							default:
-								dest = "target";
-								break;
+						// A chain serving a need goes to it; one serving none reads as the decision named it, as it does
+						// at its spot.
+						if (const std::optional<std::string> need = servedNeedLabel(world, colonistId, *task)) {
+							bioData.currentTask = "Going to " + *need;
+						} else {
+							bioData.currentTask = task->reason.empty() ? std::string("Going to target") : task->reason;
 						}
-						bioData.currentTask = wholeText.empty() ? "Going to " + dest : wholeText;
 						break;
 					}
 				}
 			} else {
-				// Not moving (Pending/Arrived or non-nav tasks)
-				switch (task->type) {
-					case ecs::TaskType::Chain:
-						// A need chain by the need it serves, an order by its label; any other, the option it was started
-						// from, as the decision named it.
-						if (const std::optional<std::string> need = servedNeedLabel(world, colonistId, *task)) {
-							bioData.currentTask = "Fulfilling " + *need;
-						} else if (order != nullptr) {
-							bioData.currentTask = *order;
-						} else {
-							bioData.currentTask = task->reason.empty() ? std::string(ecs::kRunningChainLabel) : task->reason;
-						}
-						break;
-					default:
-						bioData.currentTask = "Idle";
-						break;
+				// Not moving (Pending/Arrived): a need chain by the need it serves, an order by its label; any other, the
+				// option it was started from, as the decision named it.
+				if (const std::optional<std::string> need = servedNeedLabel(world, colonistId, *task)) {
+					bioData.currentTask = "Fulfilling " + *need;
+				} else if (order != nullptr) {
+					bioData.currentTask = *order;
+				} else {
+					bioData.currentTask = task->reason.empty() ? std::string(ecs::kRunningChainLabel) : task->reason;
 				}
 			}
 		} else {

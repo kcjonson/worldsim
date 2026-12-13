@@ -145,19 +145,19 @@ namespace ecs::test {
 
 		// The Hunger option the eating chains are offered by, not the gather-food row.
 		[[nodiscard]] bool isHungerNeedOption(const EvaluatedOption& option) {
-			return option.taskType == TaskType::Chain && option.needType == NeedType::Hunger;
+			return option.needType == NeedType::Hunger;
 		}
 
 		// The gather-food option: the eating behavior's idle row, by its chain.
 		[[nodiscard]] bool isGatherFoodOption(const EvaluatedOption& option) {
 			const assets::EntryLibrary& library = ecs::testing::shippedEntries();
-			return option.taskType == TaskType::Chain && option.chain.valid() && option.chain.index < library.chains.size() &&
+			return option.chain.valid() && option.chain.index < library.chains.size() &&
 				   library.chains[option.chain.index].id == "human/gather_food";
 		}
 
 		// The option is one of the shipped chain `chain`.
 		[[nodiscard]] bool onChain(const EvaluatedOption& option, std::string_view chain) {
-			return option.taskType == TaskType::Chain && option.chain == ecs::testing::shippedEntries().findChain(std::string(chain));
+			return option.chain == ecs::testing::shippedEntries().findChain(std::string(chain));
 		}
 
 		// The trace's option on the shipped pull chain, or nullptr.
@@ -178,7 +178,7 @@ namespace ecs::test {
 			// can't leak into another.
 			GoalTaskRegistry::Get().clear();
 
-			// PriorityConfig is a singleton too: load the shipped tuning so classifyTier sees the real
+			// PriorityConfig is a singleton too: load the shipped tuning so the offers rank on the real
 			// ladder regardless of what an earlier suite left in it.
 			ASSERT_TRUE(loadShippedPriorityConfig());
 
@@ -311,7 +311,6 @@ namespace ecs::test {
 				{.chain = entries.work[entry.index].chain.handle, .kind = ChainEntryKind::Work, .work = entry, .destination = destination}
 			);
 			EvaluatedOption selected;
-			selected.taskType = TaskType::Chain;
 			selected.chainOffer = 0;
 			ai.handleChainInterruption(entity, task, inventory, position, selected);
 		}
@@ -502,7 +501,7 @@ namespace ecs::test {
 		/// The wander option of a trace, by its chain.
 		[[nodiscard]] static bool isWanderOption(const EvaluatedOption& option) {
 			const assets::EntryLibrary& library = ecs::testing::shippedEntries();
-			return option.taskType == TaskType::Chain && option.chain.valid() && option.chain.index < library.chains.size() &&
+			return option.chain.valid() && option.chain.index < library.chains.size() &&
 				   library.chains[option.chain.index].id == "common/wander";
 		}
 
@@ -639,7 +638,7 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(task->chain.active());
 		EXPECT_TRUE(running(colonist, "human/eat_from_pack")); // Should prioritize critical hunger
 		EXPECT_TRUE(task->reason.find("critical") != std::string::npos);
 	}
@@ -661,7 +660,7 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(task->chain.active());
 		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
 		EXPECT_EQ(task->state, TaskState::Moving);
 
@@ -687,7 +686,7 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(task->chain.active());
 		EXPECT_TRUE(running(colonist, "common/drink_at_water")); // Should select most urgent
 	}
 
@@ -709,7 +708,7 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(task->chain.active());
 		EXPECT_TRUE(running(colonist, "human/sleep"));
 
 		// Target should be current position (ground fallback)
@@ -734,7 +733,7 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(task->chain.active());
 		EXPECT_TRUE(running(colonist, "human/relieve_bladder"));
 
 		// Target should be current position (ground fallback)
@@ -773,7 +772,7 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(task->chain.active());
 		EXPECT_TRUE(running(colonist, "human/sleep"));
 		EXPECT_TRUE(task->reason.find("critical") != std::string::npos);
 	}
@@ -868,7 +867,7 @@ namespace ecs::test {
 		// Next update should interrupt wander for critical need
 		world->update(0.016F);
 
-		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(task->chain.active());
 		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
 		EXPECT_TRUE(task->reason.find("critical") != std::string::npos);
 	}
@@ -912,7 +911,7 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(task->chain.active());
 
 		// The need being fulfilled
 		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
@@ -943,7 +942,7 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		ASSERT_EQ(task->type, TaskType::Chain) << "a real need task, not wander";
+		ASSERT_TRUE(task->chain.active()) << "a real need task, not wander";
 		EXPECT_EQ(task->timeSinceEvaluation, 0.0F); // Just evaluated
 
 		// Multiple updates while moving (not arrived)
@@ -977,7 +976,7 @@ namespace ecs::test {
 		setNeedValue(colonist, NeedType::Thirst, 40.0F);
 
 		world->update(0.016F);
-		EXPECT_EQ(task->type, TaskType::Chain) << "wander yields immediately to the actionable need";
+		EXPECT_TRUE(task->chain.active()) << "wander yields immediately to the actionable need";
 		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
 	}
 
@@ -1024,7 +1023,7 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(task->chain.active());
 
 		// Should target the nearest water source
 		EXPECT_FLOAT_EQ(task->targetPosition.x, nearWater.x);
@@ -1424,7 +1423,7 @@ namespace ecs::test {
 		// Should have found an entity and created task
 		auto* task = getTask(full);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(task->chain.active());
 
 		// The first to decide fetches a pile before it cuts; its fetch covers the storage container's minimum, so the
 		// second is offered no cut. One haul option stands for the three piles and one cut option for both
@@ -1489,7 +1488,7 @@ namespace ecs::test {
 		for (const auto& option : trace->options) {
 			if (isWanderOption(option)) {
 				hasWander = true;
-			} else if (option.taskType == TaskType::Chain) {
+			} else {
 				switch (option.needType) {
 					case NeedType::Hunger:
 						hasHunger = true;
@@ -1541,7 +1540,7 @@ namespace ecs::test {
 		EXPECT_TRUE(wandering(colonist)) << "a colonist with nowhere to wash is not stuck";
 		const auto& options = getTrace(colonist)->options;
 		const auto	hygiene = std::ranges::find_if(options, [](const EvaluatedOption& option) {
-			 return option.taskType == TaskType::Chain && option.needType == NeedType::Hygiene;
+			 return option.needType == NeedType::Hygiene;
 		 });
 		ASSERT_NE(hygiene, options.end());
 		EXPECT_EQ(hygiene->status, OptionStatus::NoSource) << "drinkable-only water is no place to wash";
@@ -1589,10 +1588,10 @@ namespace ecs::test {
 		EXPECT_TRUE(ecs::testing::isRunning(loaded.library, *getTask(colonist), "common/drink_at_water")) << "the tied wash took the shore";
 		const auto& options = getTrace(colonist)->options;
 		const auto	wash = std::ranges::find_if(options, [](const EvaluatedOption& option) {
-			 return option.taskType == TaskType::Chain && option.needType == NeedType::Hygiene;
+			 return option.needType == NeedType::Hygiene;
 		 });
 		const auto drink = std::ranges::find_if(options, [](const EvaluatedOption& option) {
-			return option.taskType == TaskType::Chain && option.needType == NeedType::Thirst;
+			return option.needType == NeedType::Thirst;
 		});
 		ASSERT_NE(wash, options.end());
 		ASSERT_NE(drink, options.end());
@@ -1882,7 +1881,7 @@ namespace ecs::test {
 
 		// All need options should be Satisfied
 		for (const auto& option : trace->options) {
-			if (option.taskType == TaskType::Chain && option.needType != NeedType::Count) {
+			if (option.needType != NeedType::Count) {
 				EXPECT_EQ(option.status, OptionStatus::Satisfied)
 					<< "Need type " << static_cast<int>(option.needType) << " should be Satisfied";
 			}
@@ -1908,9 +1907,9 @@ namespace ecs::test {
 		const EvaluatedOption* energyOption = nullptr;
 		const EvaluatedOption* bladderOption = nullptr;
 		for (const auto& option : trace->options) {
-			if (option.taskType == TaskType::Chain && option.needType == NeedType::Energy) {
+			if (option.needType == NeedType::Energy) {
 				energyOption = &option;
-			} else if (option.taskType == TaskType::Chain && option.needType == NeedType::Bladder) {
+			} else if (option.needType == NeedType::Bladder) {
 				bladderOption = &option;
 			}
 		}
@@ -1967,7 +1966,9 @@ namespace ecs::test {
 		ASSERT_NE(selected, nullptr);
 
 		// Task should match selected option
-		EXPECT_EQ(task->type, selected->taskType);
+		ASSERT_TRUE(task->chain.active());
+		EXPECT_EQ(task->chain.frames[0].chain, selected->chain) << "the task runs the selected option's chain";
+		EXPECT_EQ(task->chain.entryKind, ChainEntryKind::Need) << "a need's chain, as the Hunger option is";
 		EXPECT_EQ(task->reason, describeOption(*world, *selected));
 		EXPECT_NE(task->chain.needs & getNeeds(colonist)->bitOf(NeedType::Hunger), 0) << "the task serves Hunger";
 		if (selected->targetPosition.has_value()) {
@@ -2020,8 +2021,8 @@ namespace ecs::test {
 	// =============================================================================
 	// (tier, score) arbitration key tests
 	//
-	// These pin the KEY semantics on bare EvaluatedOptions: tier is set directly (the system's
-	// classifyTier() is .cpp-private). Classification itself is exercised end-to-end by the
+	// These pin the KEY semantics on bare EvaluatedOptions: tier is set directly, as an offer sets
+	// it. The rung each offer takes is exercised end-to-end by the
 	// "...Classifies..." integration tests further down, which build a real DecisionTrace through
 	// world->update() and assert the tier the system stamped on the resulting option.
 	// Each tier is a rung of the shipped ladder, by name (rungNamed). score = distanceFactor + skill +
@@ -2049,7 +2050,6 @@ namespace ecs::test {
 	// compared first, with no floor constant.
 	TEST_F(AIDecisionSystemTest, TierDominanceWorkOrderBeatsNearerNeed) {
 		EvaluatedOption farWorkOrder;
-		farWorkOrder.taskType = TaskType::Chain;
 		farWorkOrder.status = OptionStatus::Available;
 		farWorkOrder.tier = rungNamed("committed_work");
 		farWorkOrder.distanceFactor = distanceFactorAt(59.0F); // ~5: nearly out of range
@@ -2057,7 +2057,6 @@ namespace ecs::test {
 		farWorkOrder.score = farWorkOrder.computeScore();
 
 		EvaluatedOption nearNeed;
-		nearNeed.taskType = TaskType::Chain;
 		nearNeed.needType = NeedType::Hunger;
 		nearNeed.needsServed = 1;
 		nearNeed.status = OptionStatus::Available;
@@ -2076,7 +2075,6 @@ namespace ecs::test {
 	// cannot outrank any committed_work option, even a far/zero-skill one.
 	TEST_F(AIDecisionSystemTest, OpportunisticCannotPreemptWorkOrder) {
 		EvaluatedOption opportunisticHaul;
-		opportunisticHaul.taskType = TaskType::Chain;
 		opportunisticHaul.status = OptionStatus::Available;
 		opportunisticHaul.tier = rungNamed("opportunistic_work");
 		opportunisticHaul.distanceFactor = distanceFactorAt(0.0F); // right here
@@ -2085,7 +2083,6 @@ namespace ecs::test {
 		opportunisticHaul.score = opportunisticHaul.computeScore();
 
 		EvaluatedOption farWorkOrder;
-		farWorkOrder.taskType = TaskType::Chain;
 		farWorkOrder.status = OptionStatus::Available;
 		farWorkOrder.tier = rungNamed("committed_work");
 		farWorkOrder.distanceFactor = distanceFactorAt(55.0F); // far
@@ -2101,7 +2098,6 @@ namespace ecs::test {
 	// dominates skill across the working range.
 	TEST_F(AIDecisionSystemTest, WithinTierNearestDominatesSkill) {
 		EvaluatedOption nearHarvest;
-		nearHarvest.taskType = TaskType::Chain;
 		nearHarvest.status = OptionStatus::Available;
 		nearHarvest.tier = rungNamed("opportunistic_work");
 		nearHarvest.distanceToTarget = 3.0F;
@@ -2110,7 +2106,6 @@ namespace ecs::test {
 		nearHarvest.score = nearHarvest.computeScore();
 
 		EvaluatedOption farSkilledHarvest;
-		farSkilledHarvest.taskType = TaskType::Chain;
 		farSkilledHarvest.status = OptionStatus::Available;
 		farSkilledHarvest.tier = rungNamed("opportunistic_work");
 		farSkilledHarvest.distanceToTarget = 70.0F; // out of range -> factor 0
@@ -2133,7 +2128,6 @@ namespace ecs::test {
 		// 5 score/m (300 over 60 m), so the 50 margin equals ~10 m of distance: a challenger must be
 		// at least ~10 m closer than the in-progress target to overcome it.
 		EvaluatedOption inProgress;
-		inProgress.taskType = TaskType::Chain;
 		inProgress.status = OptionStatus::Available;
 		inProgress.tier = rungNamed("opportunistic_work");
 		inProgress.distanceFactor = distanceFactorAt(30.0F); // 150
@@ -2143,7 +2137,6 @@ namespace ecs::test {
 		// A marginally closer challenger (29 m, ~5 score gain) with NO stickiness: the gain is far
 		// below the 50 margin, so it must NOT win.
 		EvaluatedOption tinyBetter;
-		tinyBetter.taskType = TaskType::Chain;
 		tinyBetter.status = OptionStatus::Available;
 		tinyBetter.tier = rungNamed("opportunistic_work");
 		tinyBetter.distanceFactor = distanceFactorAt(29.0F); // 155
@@ -2156,7 +2149,6 @@ namespace ecs::test {
 		// A clearly closer challenger (right here, 0 m, factor 300): 30 m closer, a gain (150) well
 		// past the 50 margin, so the colonist DOES switch within a re-eval.
 		EvaluatedOption clearlyCloser;
-		clearlyCloser.taskType = TaskType::Chain;
 		clearlyCloser.status = OptionStatus::Available;
 		clearlyCloser.tier = rungNamed("opportunistic_work");
 		clearlyCloser.distanceFactor = distanceFactorAt(0.0F); // 300
@@ -2173,7 +2165,6 @@ namespace ecs::test {
 	// desync guard), never on container order.
 	TEST_F(AIDecisionSystemTest, EqualKeyBreaksTiesOnTiebreakId) {
 		EvaluatedOption a;
-		a.taskType = TaskType::Chain;
 		a.tier = rungNamed("opportunistic_work");
 		a.distanceFactor = distanceFactorAt(5.0F);
 		a.score = a.computeScore();
@@ -2210,17 +2201,16 @@ namespace ecs::test {
 
 		// First option (highest priority) should be the critical hunger, classified on critical_need.
 		const auto& first = trace->options[0];
-		EXPECT_EQ(first.taskType, TaskType::Chain);
 		EXPECT_EQ(first.needType, NeedType::Hunger);
 		EXPECT_EQ(first.status, OptionStatus::Selected);
 		EXPECT_EQ(first.tier, rungNamed("critical_need")) << "a critical need is on critical_need";
 	}
 
 	// =============================================================================
-	// classifyTier() integration tests
+	// Rung integration tests
 	//
-	// These build a REAL DecisionTrace through world->update() (the only path that calls the
-	// .cpp-private classifyTier on every option) and assert the tier the system stamped onto the
+	// These build a REAL DecisionTrace through world->update() (the path that offers every
+	// option on its rung) and assert the tier the system stamped onto the
 	// resulting option. They cover each runtime classification rule from the spec Model table:
 	// work-order Haul/Harvest -> committed_work, stocking Haul/Harvest -> opportunistic_work, gather
 	// food -> idle (above wander), critical need -> critical_need, actionable need -> ordinary_need.
@@ -2822,7 +2812,7 @@ namespace ecs::test {
 		auto* trace = getTrace(colonist);
 		ASSERT_NE(trace, nullptr);
 		const auto* thirst = findOption(*trace, [](const EvaluatedOption& o) {
-			return o.taskType == TaskType::Chain && o.needType == NeedType::Thirst;
+			return o.needType == NeedType::Thirst;
 		});
 		ASSERT_NE(thirst, nullptr);
 		EXPECT_EQ(thirst->status, OptionStatus::Selected) << "the actionable thirst is the chosen task";
@@ -3254,9 +3244,7 @@ namespace ecs::test {
 		// We'll update in small increments to observe behavior
 
 		// Store initial state
-		float	   initialElapsed = action->elapsed;
-		TaskType   initialTaskType = task->type;
-		ActionType initialActionType = action->type;
+		const ActionValues* initialEntry = action->values;
 
 		// Run several frames to complete the action
 		// Eat action is 2.0s, so 4s ensures completion
@@ -3266,7 +3254,7 @@ namespace ecs::test {
 			// BUG CHECK: If the task was re-evaluated and cleared while action in progress,
 			// the action would stop progressing or be replaced
 			if (action->isActive()) {
-				EXPECT_EQ(action->type, initialActionType) << "Action type changed mid-execution at frame " << i;
+				EXPECT_EQ(action->values, initialEntry) << "Action entry changed mid-execution at frame " << i;
 			}
 		}
 
@@ -3406,7 +3394,7 @@ namespace ecs::test {
 		auto* task = getTask(colonist);
 		auto* action = getAction(colonist);
 
-		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(task->chain.active());
 		EXPECT_TRUE(ecs::testing::isRunning(ecs::testing::shippedEntries(), *task, "human/sleep"));
 		EXPECT_EQ(task->state, TaskState::Arrived);
 		EXPECT_TRUE(action->isActive());
@@ -3437,7 +3425,6 @@ namespace ecs::test {
 		// score is composed ONLY of distanceFactor + skill + age + hysteresis, with no hidden +2000 chain term, so a far
 		// provisioning haul cannot swamp a near one inside committed_work.
 		EvaluatedOption provisioningHaul;
-		provisioningHaul.taskType = TaskType::Chain;
 		provisioningHaul.status = OptionStatus::Available;
 		provisioningHaul.tier = rungNamed("committed_work");
 		provisioningHaul.distanceFactor = distanceFactorAt(20.0F);
@@ -3502,7 +3489,7 @@ namespace ecs::test {
 		// Put the colonist on a work chain carrying the Axe in, holding it in one hand.
 		Task* armMidHaulCarryingAxe(EntityID colonist) {
 			auto* task = getTask(colonist);
-			task->type = TaskType::Chain;
+			EXPECT_TRUE(ecs::testing::holdChain(*task, ecs::testing::shippedEntries(), "carry_in"));
 			task->chain.entryKind = ChainEntryKind::Work;
 			task->chain.goal.item = assets::AssetRegistry::Get().getDefNameId("Axe");
 			task->state = TaskState::Moving;
@@ -3849,7 +3836,7 @@ namespace ecs::test {
 		const auto offersChain = [&](EntityID colonist, std::string_view id) {
 			const auto chain = ecs::testing::shippedEntries().findChain(std::string(id));
 			return std::ranges::any_of(getTrace(colonist)->options, [chain](const EvaluatedOption& option) {
-				return option.taskType == TaskType::Chain && option.chain == chain;
+				return option.chain == chain;
 			});
 		};
 		EXPECT_TRUE(offersChain(member, "deconstruct")) << "the member is offered the teardown";
@@ -4628,7 +4615,7 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::None); // selection suppressed: colonist stands and waits
+		EXPECT_FALSE(task->isActive()); // selection suppressed: colonist stands and waits
 
 		// Release: the AI resumes and selects the thirst task on the next tick.
 		world->getSystem<AIDecisionSystem>().releaseControl(colonist);
@@ -4637,7 +4624,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(task->chain.active());
 		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
 	}
 
@@ -4658,7 +4645,7 @@ namespace ecs::test {
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
 		EXPECT_EQ(task->state, TaskState::Moving);
-		EXPECT_EQ(task->type, TaskType::None);
+		EXPECT_FALSE(task->isActive());
 		EXPECT_FLOAT_EQ(task->targetPosition.x, goal.x);
 		EXPECT_FLOAT_EQ(task->targetPosition.y, goal.y);
 
@@ -5191,7 +5178,7 @@ namespace ecs::test {
 
 		world->update(kTick);
 		const Task* task = getTask(colonist);
-		ASSERT_EQ(task->type, TaskType::Chain);
+		ASSERT_TRUE(task->chain.active());
 		ASSERT_EQ(task->navState, NavState::AwaitingRoute);
 		EXPECT_NE(task->routeTicket, 0U);
 		EXPECT_FALSE(getMovementTarget(colonist)->active);
@@ -5231,7 +5218,7 @@ namespace ecs::test {
 
 		setNeedValue(colonist, NeedType::Thirst, 5.0F);
 		world->update(kTick);
-		ASSERT_EQ(task->type, TaskType::Chain) << "the critical need wasn't decided";
+		ASSERT_TRUE(task->chain.active()) << "the critical need wasn't decided";
 		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
 		EXPECT_NE(task->routeTicket, wanderTicket);
 
@@ -5613,9 +5600,9 @@ namespace ecs::test {
 		const EvaluatedOption* thirst = nullptr;
 		const EvaluatedOption* hygiene = nullptr;
 		for (const EvaluatedOption& option : getTrace(colonist)->options) {
-			if (option.taskType == TaskType::Chain && option.needType == NeedType::Thirst) {
+			if (option.needType == NeedType::Thirst) {
 				thirst = &option;
-			} else if (option.taskType == TaskType::Chain && option.needType == NeedType::Hygiene) {
+			} else if (option.needType == NeedType::Hygiene) {
 				hygiene = &option;
 			}
 		}
@@ -5719,7 +5706,7 @@ namespace ecs::test {
 		}
 		const auto& options = getTrace(colonist)->options;
 		const auto	wash = std::ranges::find_if(options, [](const EvaluatedOption& option) {
-			 return option.taskType == TaskType::Chain && option.needType == NeedType::Hygiene;
+			 return option.needType == NeedType::Hygiene;
 		 });
 		ASSERT_NE(wash, options.end());
 		EXPECT_NE(wash->status, OptionStatus::NoSource) << "the refused shore he heads to held the option to nothing";
@@ -5825,7 +5812,7 @@ namespace ecs::test {
 		EXPECT_EQ(order->status, OptionStatus::Selected);
 		const auto& options = getTrace(colonist)->options;
 		const auto	sleep = std::ranges::find_if(options, [](const EvaluatedOption& option) {
-			 return option.taskType == TaskType::Chain && option.needType == NeedType::Energy;
+			 return option.needType == NeedType::Energy;
 		 });
 		ASSERT_NE(sleep, options.end());
 		EXPECT_EQ(sleep->tier, rungs().ordinaryNeed);
@@ -6486,7 +6473,7 @@ namespace ecs::test {
 		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
 		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
 		world->update(kTick);
-		EXPECT_EQ(getTask(colonist)->type, TaskType::Chain);
+		EXPECT_TRUE(getTask(colonist)->chain.active());
 		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
 		EXPECT_TRUE(performing(colonist, "human/eat"));
 	}
@@ -6588,7 +6575,7 @@ namespace ecs::test {
 			world->update(kTick);
 			const Task* task = getTask(colonist);
 			ASSERT_NE(task, nullptr);
-			EXPECT_EQ(task->type, TaskType::Chain) << static_cast<int>(need);
+			EXPECT_TRUE(task->chain.active()) << static_cast<int>(need);
 			EXPECT_TRUE(running(
 				colonist,
 				need == NeedType::Energy	  ? "human/sleep"
@@ -6633,7 +6620,7 @@ namespace ecs::test {
 		auto* trace = getTrace(colonist);
 		ASSERT_NE(trace, nullptr);
 		const auto* thirst = findOption(*trace, [](const EvaluatedOption& o) {
-			return o.taskType == TaskType::Chain && o.needType == NeedType::Thirst;
+			return o.needType == NeedType::Thirst;
 		});
 		ASSERT_NE(thirst, nullptr);
 		EXPECT_EQ(thirst->status, OptionStatus::Selected);
@@ -6671,7 +6658,7 @@ namespace ecs::test {
 		ASSERT_NE(shoreId, 0U);
 		ASSERT_TRUE(chosen.has_value()) << "thirst never chose water: "
 										<< static_cast<int>(findOption(*getTrace(colonist), [](const EvaluatedOption& o) {
-											   return o.taskType == TaskType::Chain && o.needType == NeedType::Thirst;
+											   return o.needType == NeedType::Thirst;
 										   })->status);
 		EXPECT_TRUE(world->getComponent<Memory>(colonist)->knowsWorldEntity(*chosen, shoreId)) << "the target is a shore point";
 		EXPECT_NEAR(std::abs(chosen->y), kRiverY - kRiverHalfWidth, 1.0F) << "on the bank";
@@ -6699,7 +6686,7 @@ namespace ecs::test {
 		for (const NeedType need : {NeedType::Energy, NeedType::Bladder}) {
 			// Energy is the sleeping chain's, Bladder the relief chains'.
 			const auto* option =
-				findOption(*trace, [need](const EvaluatedOption& o) { return o.taskType == TaskType::Chain && o.needType == need; });
+				findOption(*trace, [need](const EvaluatedOption& o) { return o.needType == need; });
 			ASSERT_NE(option, nullptr);
 			EXPECT_NE(option->status, OptionStatus::NoSource) << static_cast<int>(need);
 			ASSERT_TRUE(option->targetPosition.has_value());
@@ -7027,7 +7014,7 @@ namespace ecs::test {
 		ClaimIndex claims;
 		const EntityID eaterEntity = claimWorld.createEntity();
 		Task& eater = claimWorld.addComponent<Task>(eaterEntity);
-		eater.type = TaskType::Chain;
+		eater.chain.depth = 1;
 		eater.chain.needs = testing::shippedNeeds().bitOf(NeedType::Thirst);
 		eater.instanceId = 1;
 		eater.priorityTier = rungNamed("critical_need");
@@ -7406,7 +7393,7 @@ namespace ecs::test {
 		/// He walks goods he carries in: a work chain's carry-in.
 		bool carryingIn(EntityID colonist) {
 			const Task& task = *getTask(colonist);
-			return task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.carried;
+			return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.carried;
 		}
 
 		// A door not yet built across x = 8 m, a colonist west of it carrying its Wood and heading for the
@@ -7676,7 +7663,7 @@ namespace ecs::test {
 		world->update(kTick);
 
 		const auto* thirst = findOption(*getTrace(colonist), [](const EvaluatedOption& o) {
-			return o.taskType == TaskType::Chain && o.needType == NeedType::Thirst;
+			return o.needType == NeedType::Thirst;
 		});
 		ASSERT_NE(thirst, nullptr);
 		EXPECT_EQ(thirst->status, OptionStatus::Selected);
@@ -8019,7 +8006,7 @@ namespace ecs::test {
 		[[nodiscard]] const EvaluatedOption* buildOption(EntityID colonist) {
 			const auto build = ecs::testing::shippedEntries().findChain("build");
 			return findOption(*getTrace(colonist), [build](const EvaluatedOption& option) {
-				return option.taskType == TaskType::Chain && option.chain == build;
+				return option.chain == build;
 			});
 		}
 
@@ -8175,7 +8162,7 @@ namespace ecs::test {
 			world->update(kTick);
 			left = running(builder, "human/fetch_food");
 		}
-		EXPECT_TRUE(left) << "still on " << static_cast<int>(getTask(builder)->type);
+		EXPECT_TRUE(left) << "still on " << getTask(builder)->reason;
 		EXPECT_FALSE(built(wallEntity));
 	}
 
@@ -8247,6 +8234,255 @@ namespace ecs::test {
 			EXPECT_FALSE(at.x > 2.0F && at.x < 10.0F && at.y > 2.0F && at.y < 6.0F) << "shut in at (" << at.x << ", " << at.y << ")";
 		}
 	}
+
+	// Two doorless 4 m squares on foundations that meet, A (2, 2) to (6, 6) and B (6, 2) to (10, 6), each walled
+	// flush on its four sides, so the two seam walls stand back to back. A crew raises the walls left as
+	// blueprints, each builder by his own decisions, which the work totals and where they start steer; when every
+	// wall is built, nobody is inside either room. `lone` lays A alone, with no foundation beside it.
+	struct SeamCrewRun {
+		const char*			   name; // the test's name
+		const char*			   what;
+		std::vector<int>	   blueprints;		// A's walls 0 to 3, then B's 4 to 7: south, east, north, west each
+		std::vector<float>	   workTotals;		// per blueprint
+		std::vector<glm::vec2> crew;			// where each builder starts
+		int					   firstBuilt = -1; // the wall that completes first, when the run is about that order
+		bool				   lone = false;
+	};
+
+	class AIDecisionSeamCrewTest : public AIDecisionWallBuildTest, public ::testing::WithParamInterface<SeamCrewRun> {
+	  protected:
+		void runCrew(const SeamCrewRun& run) {
+			runConstruction();
+			const auto square = [this](std::int64_t left) {
+				const geometry::Ring ring{{left, 2000}, {left + 4000, 2000}, {left + 4000, 6000}, {left, 6000}};
+				const auto			 commit = construction.commitFoundation(ring, "Wood");
+				EXPECT_TRUE(commit.ok());
+				construction.setState(commit.id, construction::FoundationState::Built);
+				return commit.id;
+			};
+			std::vector<construction::FoundationId> hosts{square(2000)};
+			if (!run.lone) {
+				hosts.push_back(square(6000));
+			}
+			const std::int64_t inset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm + 2;
+			struct Planned {
+				int						index;
+				construction::SegmentId segment;
+				glm::vec2				middle;
+			};
+			std::vector<Planned> planned;
+			for (std::size_t host = 0; host < hosts.size(); ++host) {
+				const std::int64_t					   left = 2000 + 4000 * static_cast<std::int64_t>(host) + inset;
+				const std::int64_t					   right = left + 4000 - 2 * inset;
+				const std::int64_t					   bottom = 2000 + inset;
+				const std::int64_t					   top = 6000 - inset;
+				const std::array<geometry::Vec2i64, 4> corners{{{left, bottom}, {right, bottom}, {right, top}, {left, top}}};
+				for (std::size_t edge = 0; edge < 4; ++edge) {
+					const int	index = static_cast<int>(host * 4 + edge);
+					const auto& from = corners[edge];
+					const auto& to = corners[(edge + 1) % 4];
+					const auto	commit = construction.commitSegment(from, to, "Wood", "Standard", hosts[host], construction.version());
+					ASSERT_TRUE(commit.ok()) << run.what << ": wall " << index;
+					if (std::ranges::find(run.blueprints, index) == run.blueprints.end()) {
+						construction.setSegmentState(commit.id, construction::FoundationState::Built);
+					} else {
+						planned.push_back(
+							{index, commit.id, {static_cast<float>(from.x + to.x) / 2000.0F, static_cast<float>(from.y + to.y) / 2000.0F}}
+						);
+					}
+				}
+			}
+			std::vector<std::pair<int, EntityID>> sites;
+			for (const Planned& wall : planned) {
+				const auto work =
+					run.workTotals[static_cast<std::size_t>(std::ranges::find(run.blueprints, wall.index) - run.blueprints.begin())];
+				sites.emplace_back(wall.index, wallSite(wall.segment, wall.middle, work));
+			}
+			// Each builder has seen every wall, built or planned, so he walks round the built ones.
+			std::vector<EntityID> builders;
+			for (const glm::vec2 start : run.crew) {
+				const EntityID builder = idleColonist(start);
+				for (const construction::WallSegment& segment : construction.segments()) {
+					world->getComponent<Memory>(builder)->rememberSegment(static_cast<std::uint64_t>(segment.id));
+				}
+				builders.push_back(builder);
+			}
+			nav->finishPendingBuilds();
+
+			int		   first = -1;
+			const auto allBuilt = [&] {
+				return std::ranges::all_of(sites, [this](const auto& site) { return built(site.second); });
+			};
+			for (int tick = 0; tick < 6000 && !allBuilt(); ++tick) {
+				world->update(kTick);
+				for (const auto& [index, site] : sites) {
+					if (first < 0 && built(site)) {
+						first = index;
+					}
+				}
+			}
+			ASSERT_TRUE(allBuilt()) << run.what << ": the walls never all completed";
+			if (run.firstBuilt >= 0) {
+				EXPECT_EQ(first, run.firstBuilt) << run.what;
+			}
+			const std::vector<construction::RoomFace> rooms = construction::detectRooms(construction);
+			ASSERT_EQ(rooms.size(), hosts.size()) << run.what;
+			for (const EntityID builder : builders) {
+				const glm::vec2			standing = world->getComponent<Position>(builder)->value;
+				const geometry::Vec2i64 point{std::llround(standing.x * 1000.0F), std::llround(standing.y * 1000.0F)};
+				for (const construction::RoomFace& room : rooms) {
+					EXPECT_NE(construction::pointInRoom(point, room.ring, room.holes), geometry::PointInPolygon::Inside)
+						<< run.what << ": a builder shut in at (" << standing.x << ", " << standing.y << ")";
+				}
+			}
+		}
+	};
+
+	TEST_P(AIDecisionSeamCrewTest, NoBuilderEndsInsideASealedRoom) {
+		runCrew(GetParam());
+	}
+
+	constexpr glm::vec2		 kInsideA{4.0F, 4.0F};
+	constexpr glm::vec2		 kInsideB{8.0F, 4.0F};
+	constexpr glm::vec2		 kBelowTheSeam{6.0F, 0.5F};
+	constexpr glm::vec2		 kAboveTheSeam{6.0F, 7.5F};
+	constexpr glm::vec2		 kStep{0.5F, 0.5F};
+	const std::vector<int>	 kEveryWall{0, 1, 2, 3, 4, 5, 6, 7};
+	const std::vector<float> kEvenWork(8, 20.0F);
+
+	// Every wall a blueprint, in a spread of crews and work; then A's seam wall built from B's ground while B is
+	// open along its north, and B's from A's, the open side closed after it by another builder; then A alone,
+	// the same guard with no seam. Both seam walls left after every outer wall is no order here: then the walls'
+	// ends meet across the seam and close both squares into one room, so a seam wall left then is inside a
+	// closed room from the start, and a builder there was shut in before it.
+	INSTANTIATE_TEST_SUITE_P(
+		Orders,
+		AIDecisionSeamCrewTest,
+		::testing::Values(
+			SeamCrewRun{"TwoBuilders", "even work, a builder in A and one outside", kEveryWall, kEvenWork, {kInsideA, kBelowTheSeam}},
+			SeamCrewRun{
+				"ThreeBuilders",
+				"even work, a builder in each room and one outside",
+				kEveryWall,
+				kEvenWork,
+				{kInsideA, kInsideB, kBelowTheSeam}
+			},
+			SeamCrewRun{
+				"SeamWallsSlowestAsMost",
+				"the seam walls the most work, A's more",
+				kEveryWall,
+				{20, 80, 20, 20, 20, 20, 20, 60},
+				{kInsideA, kInsideB, kBelowTheSeam}
+			},
+			SeamCrewRun{
+				"SeamWallsSlowestBsMost",
+				"the seam walls the most work, B's more",
+				kEveryWall,
+				{20, 60, 20, 20, 20, 20, 20, 80},
+				{kInsideA, kInsideB, kBelowTheSeam}
+			},
+			SeamCrewRun{
+				"SeamWallsSlowestFourBuilders",
+				"the seam walls the most work, four builders",
+				kEveryWall,
+				{20, 60, 20, 20, 20, 20, 20, 60},
+				{kInsideA, kInsideB, kBelowTheSeam, kAboveTheSeam}
+			},
+			SeamCrewRun{
+				"SeamWallsQuickest",
+				"the seam walls the least work",
+				kEveryWall,
+				{60, 10, 60, 60, 60, 60, 60, 10},
+				{kInsideA, kInsideB, kBelowTheSeam}
+			},
+			SeamCrewRun{
+				"BOuterWallsSlowest",
+				"B's outer walls the most work",
+				kEveryWall,
+				{20, 20, 20, 20, 60, 80, 60, 20},
+				{kInsideA, kInsideB, kAboveTheSeam}
+			},
+			SeamCrewRun{
+				"AOuterWallsSlowest",
+				"A's outer walls the most work",
+				kEveryWall,
+				{60, 20, 60, 80, 20, 20, 20, 20},
+				{kInsideA, kInsideB, kAboveTheSeam}
+			},
+			SeamCrewRun{
+				"FiveBuildersInside",
+				"five builders starting inside",
+				kEveryWall,
+				{30, 20, 30, 30, 30, 30, 30, 20},
+				{kInsideA, kInsideB, kInsideA + kStep, kInsideB + kStep, kInsideB - kStep}
+			},
+			SeamCrewRun{
+				"SeamWallsThenANorthAsFirst",
+				"A's north and both seam walls left, A's seam wall first",
+				{1, 2, 7},
+				{10, 40, 20},
+				{kAboveTheSeam, kBelowTheSeam, kInsideA}
+			},
+			SeamCrewRun{
+				"SeamWallsThenANorthBsFirst",
+				"A's north and both seam walls left, B's seam wall first",
+				{1, 2, 7},
+				{20, 40, 10},
+				{kAboveTheSeam, kBelowTheSeam, kInsideA}
+			},
+			SeamCrewRun{
+				"AsSeamWallFromBThenBNorth",
+				"A's seam wall from B's ground, then B's north",
+				{1, 6},
+				{20, 200},
+				{{6.7F, 4.0F}, kAboveTheSeam},
+				1
+			},
+			SeamCrewRun{
+				"AsSeamWallFromBThenBNorthThreeBuilders",
+				"A's seam wall from B's ground, then B's north, three builders",
+				{1, 6},
+				{20, 200},
+				{{6.7F, 4.0F}, {6.7F, 3.0F}, kAboveTheSeam},
+				1
+			},
+			SeamCrewRun{
+				"BsSeamWallFromAThenANorth",
+				"B's seam wall from A's ground, then A's north",
+				{2, 7},
+				{200, 20},
+				{{5.3F, 4.0F}, kAboveTheSeam},
+				7
+			},
+			SeamCrewRun{
+				"BsSeamWallFromAThenANorthThreeBuilders",
+				"B's seam wall from A's ground, then A's north, three builders",
+				{2, 7},
+				{200, 20},
+				{{5.3F, 4.0F}, {5.3F, 3.0F}, kAboveTheSeam},
+				7
+			},
+			SeamCrewRun{
+				"LoneRoomThreeBuilders",
+				"A alone, three builders inside",
+				{0, 1, 2, 3},
+				{20, 20, 20, 20},
+				{kInsideA, kInsideA + kStep, kInsideA - kStep},
+				-1,
+				true
+			},
+			SeamCrewRun{
+				"LoneRoomFourBuilders",
+				"A alone, four builders, its east wall the most work",
+				{0, 1, 2, 3},
+				{20, 60, 20, 20},
+				{kInsideA, kInsideA + kStep, kBelowTheSeam, kAboveTheSeam},
+				-1,
+				true
+			}
+		),
+		[](const ::testing::TestParamInfo<SeamCrewRun>& info) { return std::string(info.param.name); }
+	);
 
 	// A boulder outside the middle of a wall: the ground at its middle stand point is taken, so the
 	// builder stands farther along the same side, and the wall can be built.
@@ -9098,7 +9334,7 @@ namespace ecs::test {
 					 widened.push_back(memo->queryWidening(water));
 				 }
 				 const Task& task = *getTask(colonist);
-				 if (task.routeTicket != 0 && task.routeTicket != ticket && task.type == TaskType::Chain) {
+				 if (task.routeTicket != 0 && task.routeTicket != ticket && task.chain.active()) {
 					 named.push_back(task.sourceChoices.empty() ? 1U : task.sourceChoices.size());
 				 }
 				 ticket = task.routeTicket;
@@ -9312,7 +9548,7 @@ namespace ecs::test {
 		/// The decision's option for his Recreation, from the last decision's trace.
 		[[nodiscard]] const EvaluatedOption* recreationOption(EntityID colonist) {
 			for (const EvaluatedOption& option : getTrace(colonist)->options) {
-				if (option.taskType == TaskType::Chain && option.needType == NeedType::Recreation) {
+				if (option.needType == NeedType::Recreation) {
 					return &option;
 				}
 			}
@@ -9421,7 +9657,7 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		EXPECT_FALSE(enjoyingNature(colonist)) << "above seek, hunger never took him";
-		EXPECT_EQ(getTask(colonist)->type, TaskType::Chain);
+		EXPECT_TRUE(getTask(colonist)->chain.active());
 		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "human/fetch_food"));
 	}
 
@@ -9443,7 +9679,7 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		ASSERT_FALSE(enjoyingNature(colonist)) << "hunger never pulled him away";
-		EXPECT_EQ(getTask(colonist)->type, TaskType::Chain);
+		EXPECT_TRUE(getTask(colonist)->chain.active());
 		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "human/eat_from_pack"));
 		EXPECT_GE(recreation(colonist), gained - 0.05F) << "lost the Recreation he gained";
 		EXPECT_LE(recreation(colonist), gained + 0.01F) << "went on gaining once pulled away";
@@ -9580,7 +9816,7 @@ namespace ecs::test {
 		nav->finishPendingBuilds();
 		const auto onSecondLeg = [&] {
 			const Task& task = *getTask(colonist);
-			return task.type == TaskType::Chain && task.chain.active() && task.chain.depth == 1 && task.chain.frames[0].step >= 2;
+			return task.chain.depth == 1 && task.chain.frames[0].step >= 2;
 		};
 		for (int i = 0; i < 600 && !onSecondLeg(); ++i) {
 			world->update(kTick);
@@ -10081,7 +10317,7 @@ namespace ecs::test {
 		constexpr glm::vec2 kWater{130.0F, 100.0F};
 		const auto			colonist = thirstyColonistHeldBySnap(boulder, kRock, kWater);
 		const Task&			task	 = *getTask(colonist);
-		ASSERT_EQ(task.type, TaskType::Chain);
+		ASSERT_TRUE(task.chain.active());
 		ASSERT_TRUE(nav->snapHolds(colonist)) << "the snap freed him";
 		ASSERT_TRUE(task.awaitingSnap);
 		const std::uint64_t asked = nav->routeStats().requests;
@@ -10090,7 +10326,7 @@ namespace ecs::test {
 			ASSERT_TRUE(nav->snapHolds(colonist));
 		}
 		EXPECT_EQ(nav->routeStats().requests, asked) << "he asked while held";
-		EXPECT_EQ(task.type, TaskType::Chain);
+		EXPECT_TRUE(task.chain.active());
 
 		world->getComponent<Position>(colonist)->value = kRock + glm::vec2{10.0F, 0.0F};
 		world->update(kTick);
@@ -10694,7 +10930,7 @@ namespace ecs::test {
 		}
 		// The shipped deposit and withdraw, each run as its chain's `do` runs it.
 		const auto shippedAction = [](const char* id) {
-			return Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
+			return Action::fromEntry(ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
 		};
 		const auto atItsDo = [&](std::string_view chain) {
 			ASSERT_EQ(ecs::testing::startChainAt(*world, ecs::testing::shippedEntries(), knower, chain, 1), ChainRun::Running);
@@ -10762,7 +10998,7 @@ namespace ecs::test {
 		Inventory& inventory = *world->getComponent<Inventory>(knower);
 		ASSERT_EQ(addArmful(inventory, assets::AssetRegistry::Get(), kLog, 4), 4U);
 		Task& task = *getTask(knower);
-		task.type = TaskType::Chain;
+		ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "carry_in"));
 		task.chain.entryKind = ChainEntryKind::Work;
 		task.chain.goal.item = assets::AssetRegistry::Get().getDefNameId(kLog);
 		task.state = TaskState::Moving;
@@ -10789,7 +11025,8 @@ namespace ecs::test {
 			const EntityID colonist = createColonist({0.0F, 0.0F});
 			satisfyAllNeeds(*getNeeds(colonist));
 			Task& task = *getTask(colonist);
-			task.type = TaskType::Chain;
+			EXPECT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "craft_at_station"));
+			task.chain.entryKind = ChainEntryKind::Work;
 			task.state = TaskState::Moving;
 			task.priorityTier = rungNamed("committed_work");
 			task.chain.goal.goalId = craftId;
@@ -10800,12 +11037,12 @@ namespace ecs::test {
 
 		const EntityID working = chainingColonist();
 		world->update(0.016F);
-		EXPECT_EQ(getTask(working)->type, TaskType::Chain) << "a workable chain holds";
+		EXPECT_TRUE(getTask(working)->chain.active()) << "a workable chain holds";
 
 		GoalTaskRegistry::Get().updateGoal(craftId, [](GoalTask& goal) { goal.status = GoalStatus::NowhereToStand; });
 		const EntityID blocked = chainingColonist();
 		world->update(0.016F);
-		EXPECT_NE(getTask(blocked)->type, TaskType::Chain) << "its item has nowhere to stand";
+		EXPECT_FALSE(getTask(blocked)->chain.active()) << "its item has nowhere to stand";
 	}
 
 	// A table's install target holding the whole strip, no edge of it near, blocks the bench; installed, its body reaches
@@ -11318,7 +11555,7 @@ namespace ecs::test {
 		/// He runs work bringing goods to `to`: a work chain toward it that is not the craft made there.
 		[[nodiscard]] bool delivering(EntityID to) {
 			const Task& task = *getTask(colonist);
-			return task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.destination.entity == to &&
+			return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.destination.entity == to &&
 				   !running(colonist, "craft_at_station");
 		}
 
@@ -11368,7 +11605,7 @@ namespace ecs::test {
 		addKnownEntity(colonist, {40.0F, 0.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
 		nav->finishPendingBuilds();
 		world->update(kShortTick);
-		ASSERT_EQ(getTask(colonist)->type, TaskType::Chain);
+		ASSERT_TRUE(getTask(colonist)->chain.active());
 		ASSERT_EQ(getTask(colonist)->state, TaskState::Moving);
 
 		const float decided = getTrace(colonist)->lastEvaluationTime;
@@ -11433,7 +11670,7 @@ namespace ecs::test {
 
 		const auto thirstTarget = [&]() -> std::optional<glm::vec2> {
 			const auto* thirst = findOption(*getTrace(colonist), [](const EvaluatedOption& o) {
-				return o.taskType == TaskType::Chain && o.needType == NeedType::Thirst;
+				return o.needType == NeedType::Thirst;
 			});
 			return thirst != nullptr && thirst->status == OptionStatus::Selected ? thirst->targetPosition : std::nullopt;
 		};
@@ -11503,7 +11740,7 @@ namespace ecs::test {
 
 		world->update(kTick);
 		const auto* thirst = findOption(*getTrace(colonist), [](const EvaluatedOption& o) {
-			return o.taskType == TaskType::Chain && o.needType == NeedType::Thirst;
+			return o.needType == NeedType::Thirst;
 		});
 		ASSERT_NE(thirst, nullptr);
 		EXPECT_EQ(thirst->status, OptionStatus::Selected);
@@ -11629,7 +11866,7 @@ namespace ecs::test {
 
 		const auto thirstTarget = [&]() -> std::optional<glm::vec2> {
 			const auto* thirst = findOption(*getTrace(colonist), [](const EvaluatedOption& o) {
-				return o.taskType == TaskType::Chain && o.needType == NeedType::Thirst;
+				return o.needType == NeedType::Thirst;
 			});
 			return thirst != nullptr && thirst->status == OptionStatus::Selected ? thirst->targetPosition : std::nullopt;
 		};
@@ -12060,7 +12297,7 @@ namespace ecs::test {
 
 			const uint64_t before = registry.nameLookups();
 			world->update(0.016F);
-			EXPECT_NE(getTask(colonist)->type, TaskType::None);
+			EXPECT_TRUE(getTask(colonist)->isActive());
 			return registry.nameLookups() - before;
 		};
 

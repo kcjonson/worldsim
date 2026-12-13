@@ -4853,7 +4853,7 @@ TEST_F(NavigationSystemTest, FarColonistDoesNotHoldForWaterNobodyWalkedTo) {
 	ASSERT_FALSE(rig.nav.inSimArea(water));
 	const EvaluatedOption* thirst = nullptr;
 	for (const EvaluatedOption& option : rig.world.getComponent<DecisionTrace>(colonist)->options) {
-		if (option.taskType == TaskType::Chain && option.needType == NeedType::Thirst) {
+		if (option.needType == NeedType::Thirst) {
 			thirst = &option;
 		}
 	}
@@ -4938,7 +4938,7 @@ TEST_F(NavigationSystemTest, WalkingRouteIsNotAskedAgainAsLimitsLand) {
 namespace {
 	const EvaluatedOption* thirstOption(World& world, EntityID colonist) {
 		for (const EvaluatedOption& option : world.getComponent<DecisionTrace>(colonist)->options) {
-			if (option.taskType == TaskType::Chain && option.needType == NeedType::Thirst) {
+			if (option.needType == NeedType::Thirst) {
 				return &option;
 			}
 		}

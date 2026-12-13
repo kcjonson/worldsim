@@ -9,7 +9,12 @@
 //
 // Provenance ids tag each obstacle's origin so a triangle edge can be attributed to its
 // source: negative sentinels for the engine-synthesized obstacles (water/placed obstacle/border),
-// positive +segmentId for wall bands and junctionTag for wall junctions.
+// positive +segmentId for wall bands, junctionTag for wall junctions, and seamEndTag,
+// seamBackToBackTag or seamCornerTag for the seam closures between walls on two foundations.
+//
+// The mesh does not keep every gap between walls wide enough to walk: construction keeps parallel walls
+// on one foundation the parallel clearance apart and closes a gap across a seam between two foundations
+// with a blocked fill (appendSeamClosures), but two walls meeting at an angle may leave a narrower gap.
 
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/chunk/TerrainPolygons.h"
@@ -24,8 +29,8 @@
 
 #include "PlacedObstacle.h"
 
-#include <cassert>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -42,12 +47,31 @@ namespace nav {
 	// movement, and a face's cover says the ground there is a stream bed, which building refuses.
 	constexpr std::int64_t kProvenanceFord	   = -5;
 
+	// The blocker group tags are split into ranges, one per kind of ring that carries a group (junctions, and seam
+	// closures from an end, back to back, and corner to corner), each this wide.
+	constexpr std::int64_t kBlockerGroupTagRange = std::int64_t{1} << 60;
+	constexpr std::int64_t kBlockerGroupTagRanges = 4;
+	static_assert(
+		kBlockerGroupTagRanges <=
+			(std::numeric_limits<std::int64_t>::max() - geometry::nav::kBlockerGroupTagBase) / kBlockerGroupTagRange + 1,
+		"every blocker group tag range ends at or below 2^63"
+	);
+	// The widest id a seam closure's tag packs, two to a tag. An id past it stops the game: two closures
+	// sharing a tag would share a blocker group.
+	constexpr int kPackedIdBits = 30;
+
 	// A wall junction's provenance: the construction vertex its walls meet at, as a blocker group
 	// tag. Its ring's blocker group lists those walls, so belief sees it with any of them.
-	[[nodiscard]] constexpr std::int64_t junctionTag(construction::VertexId vertex) {
-		assert(vertex < static_cast<construction::VertexId>(geometry::nav::kBlockerGroupTagBase));
-		return geometry::nav::kBlockerGroupTagBase + static_cast<std::int64_t>(vertex);
-	}
+	[[nodiscard]] std::int64_t junctionTag(construction::VertexId vertex);
+
+	// A seam closure from a free wall end: keyed by that end's vertex, in the range after the junctions'.
+	[[nodiscard]] std::int64_t seamEndTag(construction::VertexId end);
+
+	// A seam closure between two walls back to back: keyed by the pair, lower id first, in the range after that.
+	[[nodiscard]] std::int64_t seamBackToBackTag(construction::SegmentId lower, construction::SegmentId higher);
+
+	// A seam closure between two junctions at a corner: keyed by the two vertices, lower first, in the range after that.
+	[[nodiscard]] std::int64_t seamCornerTag(construction::VertexId lower, construction::VertexId higher);
 
 	// --- Ground ------------------------------------------------------------------
 	//
@@ -123,6 +147,14 @@ namespace nav {
 	void extractWalls(const construction::ConstructionWorld& world, const assets::ConstructionRegistry& registry,
 					  std::vector<geometry::nav::NavInputPolygon>& outPolys, std::vector<geometry::nav::DoorPortal>& outDoors,
 					  std::vector<WallJunction>* outJunctions = nullptr);
+
+	// Over the BUILT walls, one blocked ring per seam closure (construction::seamClosures): where two
+	// foundations meet, the ground between two wall ends facing each other across the seam, between a
+	// wall end and the side of the neighbour's wall, between two walls back to back, or between two
+	// junctions at a corner. Each carries a blocker group of its two walls, so a belief knowing either
+	// sees it, tagged seamEndTag of the free end, seamBackToBackTag of the pair, or seamCornerTag of the
+	// junctions. Called after extractWalls; the fills overlap the bands they join.
+	void appendSeamClosures(const construction::ConstructionWorld& world, std::vector<geometry::nav::NavInputPolygon>& outPolys);
 
 	// --- Border ------------------------------------------------------------------
 

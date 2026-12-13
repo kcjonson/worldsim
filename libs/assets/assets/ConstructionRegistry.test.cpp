@@ -182,7 +182,8 @@ TEST_F(ConstructionRegistryTest, Rendering_RealFileValues) {
 	const auto& r = ConstructionRegistry::Get().rendering();
 	EXPECT_FLOAT_EQ(r.foundation.progressAlphaMin, 0.4F);
 	EXPECT_FLOAT_EQ(r.foundation.progressAlphaMax, 0.9F);
-	EXPECT_FLOAT_EQ(r.wall.progressAlphaMax, 0.97F);
+	EXPECT_FLOAT_EQ(r.wall.outlineAlpha, 0.65F);
+	EXPECT_FLOAT_EQ(r.wall.outlineWidthBlueprint, 1.5F);
 	EXPECT_FLOAT_EQ(r.opening.jambWidth, 0.11F);
 	EXPECT_FLOAT_EQ(r.opening.mullionSpacingMeters, 0.7F);
 	EXPECT_FLOAT_EQ(r.preview.vertexRadiusPx, 4.0F);
@@ -251,7 +252,7 @@ TEST_F(ConstructionRegistryTest, Rendering_ParsesOverridesKeepsOtherDefaults) {
 	EXPECT_FLOAT_EQ(r.opening.jambWidth, 0.20F);
 	// Unspecified fields keep their built-in defaults.
 	EXPECT_FLOAT_EQ(r.foundation.progressAlphaMax, 0.85F);
-	EXPECT_FLOAT_EQ(r.wall.progressAlphaMax, 0.97F);
+	EXPECT_FLOAT_EQ(r.wall.outlineAlpha, 0.65F);
 	EXPECT_FLOAT_EQ(r.preview.vertexRadiusPx, 4.0F);
 }
 
@@ -992,15 +993,11 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeLookKeys) {
 
 	expectLookRejected("<outlineWidthBuilt>0</outlineWidthBuilt>", "Wall outlineWidthBuilt", "Wall");
 	expectLookRejected("<outlineWidthBlueprint>17</outlineWidthBlueprint>", "Wall outlineWidthBlueprint", "Wall");
-	expectLookRejected("<progressAlphaMin>-0.1</progressAlphaMin>", "Wall progressAlphaMin", "Wall");
-	expectLookRejected("<progressAlphaMax>1.2</progressAlphaMax>", "Wall progressAlphaMax", "Wall");
-	expectLookRejected("<progressAlphaMin>0.99</progressAlphaMin>", "Wall progressAlphaMin must be at most its maximum", "Wall");
-	expectLookRejected("<outlineAlphaMax>2</outlineAlphaMax>", "Wall outlineAlphaMax", "Wall");
+	expectLookRejected("<outlineAlpha>-0.1</outlineAlpha>", "Wall outlineAlpha", "Wall");
+	expectLookRejected("<outlineAlpha>1.2</outlineAlpha>", "Wall outlineAlpha", "Wall");
 	expectLookRejected("<fallbackColor>#12345</fallbackColor>", "fallbackColor must be a colour", "Wall");
 
 	expectLookRejected("<outlineWidthBuilt>0</outlineWidthBuilt>", "Opening outlineWidthBuilt", "Opening");
-	expectLookRejected("<outlineWidthBlueprint>20</outlineWidthBlueprint>", "Opening outlineWidthBlueprint", "Opening");
-	expectLookRejected("<progressAlphaMax>1.5</progressAlphaMax>", "Opening progressAlphaMax", "Opening");
 	expectLookRejected("<fillAlpha>1.5</fillAlpha>", "Opening fillAlpha", "Opening");
 	expectLookRejected("<outlineAlpha>-1</outlineAlpha>", "Opening outlineAlpha", "Opening");
 	expectLookRejected("<outlineDarken>1.5</outlineDarken>", "Opening outlineDarken", "Opening");

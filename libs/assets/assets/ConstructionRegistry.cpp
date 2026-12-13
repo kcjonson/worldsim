@@ -699,13 +699,9 @@ namespace assets {
 		section = "Wall";
 		{
 			const pugi::xml_node w = root.child("Wall");
-			cfg.wall.blueprintFill = color(w, "blueprintFill", cfg.wall.blueprintFill);
 			cfg.wall.fallbackColor = color(w, "fallbackColor", cfg.wall.fallbackColor);
 			cfg.wall.outlineColor = color(w, "outlineColor", cfg.wall.outlineColor);
-			cfg.wall.progressAlphaMin = number(w, "progressAlphaMin", cfg.wall.progressAlphaMin);
-			cfg.wall.progressAlphaMax = number(w, "progressAlphaMax", cfg.wall.progressAlphaMax);
-			cfg.wall.outlineAlphaMin = number(w, "outlineAlphaMin", cfg.wall.outlineAlphaMin);
-			cfg.wall.outlineAlphaMax = number(w, "outlineAlphaMax", cfg.wall.outlineAlphaMax);
+			cfg.wall.outlineAlpha = number(w, "outlineAlpha", cfg.wall.outlineAlpha);
 			cfg.wall.outlineWidthBlueprint = number(w, "outlineWidthBlueprint", cfg.wall.outlineWidthBlueprint);
 			cfg.wall.outlineWidthBuilt = number(w, "outlineWidthBuilt", cfg.wall.outlineWidthBuilt);
 		}
@@ -718,15 +714,12 @@ namespace assets {
 			cfg.opening.outlineAlpha = number(o, "outlineAlpha", cfg.opening.outlineAlpha);
 			cfg.opening.outlineDarken = number(o, "outlineDarken", cfg.opening.outlineDarken);
 			cfg.opening.outlineWidthBuilt = number(o, "outlineWidthBuilt", cfg.opening.outlineWidthBuilt);
-			cfg.opening.outlineWidthBlueprint = number(o, "outlineWidthBlueprint", cfg.opening.outlineWidthBlueprint);
 			cfg.opening.jambWidth = number(o, "jambWidth", cfg.opening.jambWidth);
 			cfg.opening.jambDarken = number(o, "jambDarken", cfg.opening.jambDarken);
 			cfg.opening.jambAlpha = number(o, "jambAlpha", cfg.opening.jambAlpha);
 			cfg.opening.glassInset = number(o, "glassInset", cfg.opening.glassInset);
 			cfg.opening.mullionSpacingMeters = number(o, "mullionSpacingMeters", cfg.opening.mullionSpacingMeters);
 			cfg.opening.mullionAlpha = number(o, "mullionAlpha", cfg.opening.mullionAlpha);
-			cfg.opening.progressAlphaMin = number(o, "progressAlphaMin", cfg.opening.progressAlphaMin);
-			cfg.opening.progressAlphaMax = number(o, "progressAlphaMax", cfg.opening.progressAlphaMax);
 			cfg.opening.ghostAlpha = number(o, "ghostAlpha", cfg.opening.ghostAlpha);
 		}
 		section = "Preview";

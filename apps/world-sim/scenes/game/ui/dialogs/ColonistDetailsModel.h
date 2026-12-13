@@ -107,7 +107,7 @@ namespace world_sim {
 		MoodBreakdown		 prevMoodBreakdown;
 		std::string			 prevGearSig;
 		size_t				 prevMemoryCount = 0;
-		// The bio "Current:" line is derived from task type + state + navState + labels;
+		// The bio "Current:" line is derived from the chain, state, navState, and labels;
 		// diffing the rendered string catches every change to it without enumerating inputs.
 		std::string			 prevBioTask;
 		std::vector<TendencyLine> prevTendencies;

@@ -1,7 +1,6 @@
 # World-space depth sorting (2.5D layering)
 
-**Status:** implemented. Upright entities sort by one ground-contact key. Built walls sort among them as depth strips ([Walls with height](./walls-with-height.md), section 8). Foundations, flat walls, and their openings draw in the ground sub-layer, below every upright.
-**Epic:** Handle Visual Layering in the game world (Specboard, Worldsim)
+**Status:** implemented. Upright entities sort by one ground-contact key. Walls sort among them as depth strips, a blueprint wall as the wireframe of the wall it will be ([Walls with height](./walls-with-height.md), section 8). Foundations draw in the ground sub-layer, below every upright.
 **Type:** technical
 
 ## Context & Problem
@@ -18,7 +17,7 @@ This is world-space 2.5D depth sorting. It is distinct from the UI panel z-index
 
 **Goals**
 - Correct north/south occlusion among upright world entities (trees, bushes, rocks/boulders, walls, colonists, dropped/packaged items), driven by a single ground-contact Y key.
-- Foundations and flat walls draw in a ground sub-layer below every upright, and built walls among the uprights, neither in a construction overlay after the entities. No world primitive sorts above the UI.
+- Foundations draw in a ground sub-layer below every upright, and walls among the uprights, neither in a construction overlay after the entities. No world primitive sorts above the UI.
 - No framerate regression. Preserve GPU instancing and per-chunk baking for the geometry that does not need reordering.
 - No shader, camera, or depth-buffer changes.
 
@@ -28,7 +27,7 @@ This is world-space 2.5D depth sorting. It is distinct from the UI panel z-index
 
 ## Sort key definition
 
-Add `float anchorY` to `assets::PlacedEntity` = the bottom-most (max) world-Y of the renderable's mesh, its ground-contact line. Invariant: larger `anchorY` draws later, so it appears in front.
+`assets::PlacedEntity` has a `float anchorY`, the bottom-most (max) world-Y of the renderable's mesh, its ground-contact line. Invariant: larger `anchorY` draws later, so it appears in front.
 
 One rule, since every renderable's position is its def's pivot:
 - **Static occluders** (trees, bushes, rocks): `anchorY = position.y + anchorLocalY * scale`. `anchorLocalY` (`WorldDepthSort.h`) is the lower edge of the def's footprint for the instance's age class (`offsetMeters.y + halfExtentsMeters.y` of a rect, the lowest point of a polygon) when the def has one, so a tree sorts by its trunk foot and the contact shadow, root flare, and grass it draws below the foot do not pull it forward. A def without a footprint uses the bottom of its own (def, age class, variant) template mesh. The footprint and the mesh are both in the def's pivot frame, the one the entity's position stands for, and the footprint is turned by the entity's rotation first, so a rotated rock sorts by its turned lower edge. Computed once at placement and stored on the `PlacedEntity`, not baked into the frozen mesh. A def without a footprint uses its unrotated mesh bottom.
@@ -37,24 +36,24 @@ One rule, since every renderable's position is its def's pivot:
 - **Placed items** (`parts` defs): one upright per depth strip, each with its own anchor on the item's collider (one strip per band and per interval of the collider in it, so a notch's two sides sort apart), not one point anchor per item, drawn as index ranges of a GPU-resident view through `RunPlanner`; flat parts on the ground enter at the lowest anchor; see [Rotatable placed items, section 8](./rotatable-placed-items.md#8-sorting-against-colonists-and-other-items).
 - **Loose ground piles** (`ResourceStack`): each of the pile's 1-5 sprites (`pileLayout`) is its own renderable with the colonist rule applied at that sprite's offset center, so the back rows sort behind the front rows and the heap interleaves correctly with anything standing in it.
 
-Ties break by stable sort (prior order preserved); add a deterministic secondary key (defName or entity id) if a stable order across frames is needed.
+The comparator is `anchorY` alone. Ties break by stable sort (prior order preserved), and chunks merge in a fixed (y, x) order, so a tie draws the same way frame to frame.
 
 ## Layer model
 
 From back to front:
 
 1. Terrain tiles (`ChunkRenderer`), unchanged, never sorted.
-2. Foundations, a flat ground sub-layer above terrain and below all uprights: built floors first (`EntityRenderer::drawFloors`, the floor views of [Walls with height](./walls-with-height.md), section 17, with their joints and step faces), then the committed pass (`DrawingSystem::renderCommitted`: unbuilt foundations with their step lines, flat walls, their openings, and the centrelines of a wall graph with no view).
+2. Foundations, a flat ground sub-layer above terrain and below all uprights: built floors first (`EntityRenderer::drawFloors`, the floor views of [Walls with height](./walls-with-height.md), section 17, with their joints and step faces), then the committed pass (`DrawingSystem::renderCommitted`: unbuilt foundations with their step lines, and the centrelines and openings of a wall graph with no view).
 3. Groundcover grass + baked short flora (<1m), single unsorted passes on their existing fast paths.
-4. The Y-sorted upright stream: tall flora, rocks, built walls and placed items as depth strips, colonists, dropped/packaged items, merged and drawn in ascending `anchorY`.
+4. The Y-sorted upright stream: tall flora, rocks, walls (blueprint walls' wireframes among them) and placed items as depth strips, colonists, dropped/packaged items, merged and drawn in ascending `anchorY`.
 5. In-progress construction preview, placement ghost, selection indicator.
 6. UI.
 
 Deliberate simplification: a colonist always covers sub-1m grass and short flora even when standing slightly south of it, because those stay on the fast background path. Acceptable, and consistent with the far-zoom impostor-cutoff rationale that already excludes dense cheap geometry from per-entity work.
 
-## Proposed approach
+## Approach
 
-Global painter's Y-sort of the "upright occluders + actors" subset only.
+The upright occluders and actors are sorted by one global painter's Y-sort; nothing else is.
 
 Each frame, in `EntityRenderer::renderFrame`, after drawing the background (terrain, foundations, groundcover, short flora):
 
@@ -64,12 +63,12 @@ Each frame, in `EntityRenderer::renderFrame`, after drawing the background (terr
 
 Overlapping pairs keep the painter's order, so the UI `BatchRenderer` DrawGroup z-sort is not reused for the world; it stays a clean UI-only primitive.
 
-To make trees interleavable, stop routing the tall bucket into the baked mesh (or skip `kTallFloraBucket` at draw in `BakedChunkRenderer`); short flora keeps its bake and impostor fade. Tall occluders are gathered live from the spatial index into the sorted stream.
+The tall bucket is not drawn from the baked mesh, so trees interleave; short flora keeps its bake and impostor fade. Tall occluders are gathered live from the spatial index into the sorted stream.
 
 Rejected alternatives, for the record:
 - **GL depth buffer.** Every world pass draws alpha-blended. An instanced mesh is drawn with no coverage of its own (nothing is multisampled, and its fragment's alpha is the vertex's), so its edges are hard triangle edges unless the mesh carries a ramp of alpha along them, as wall views do ([walls with height](./walls-with-height.md), section 7.9). `GL_DEPTH_TEST` hard-rejects fragments and tears translucent fills, those ramps, and overlapping canopies. The pure scaled-ortho camera makes a CPU painter sort exact anyway, so a depth buffer adds hazard with no benefit.
 - **Reuse the UI DrawGroup z-sort for the world.** The baked and instanced paths bypass `BatchRenderer` entirely; forcing all entities through per-`add*` groups defeats GPU instancing and, once any explicit z is set, pays a full `stable_sort` plus a complete emit-index-buffer rebuild every frame (measured in `libs/renderer/primitives/ZSort.bench.cpp`).
-- **Zoom-scaled depth bands.** More machinery for only approximate within-band ordering, plus band-boundary popping. Kept in reserve as a perf fallback (see Phasing).
+- **Zoom-scaled depth bands.** More machinery for only approximate within-band ordering, plus band-boundary popping. Not built; kept in reserve as a perf fallback (see Not built).
 
 ## Templates, routing, and the gather margin
 
@@ -83,61 +82,61 @@ The visible-rect gather is padded by `entityCullMarginMeters(AssetRegistry::maxR
 
 `ConstructionWorld` is the topology store `ConstructionSystem`, `NavigationSystem`, and `WallCollisionSystem` read, and what the drawing reads too. Walls and foundations are not ECS entities.
 
-- Foundations draw in the ground sub-layer (layer 2), above terrain and below every upright: built floors from the floor views, then `DrawingSystem::renderCommitted` (unbuilt foundations, flat walls, their openings), flushed at once.
-- Built walls are in the Y-sorted stream. One `anchorY` a wall is wrong for a wall at an angle, as it is for a long placed item, so a wall graph's footprint is cut into depth strips by the cutter placed items use (`assets::cutDepthStrips`), each strip an upright anchored at its own southern edge. A colonist north of a wall is covered by its cap and face and one south of it draws over it; inside a room a colonist sorts after the north wall and before the south wall. [Walls with height](./walls-with-height.md), section 8, has the cut, what each strip draws, and how the strips enter the stream.
+- Foundations draw in the ground sub-layer (layer 2), above terrain and below every upright: built floors from the floor views, then `DrawingSystem::renderCommitted` (unbuilt foundations, and the wall graphs with no view), flushed at once.
+- Walls are in the Y-sorted stream, built or not: a blueprint wall is a wireframe of the wall it will be, cut into the same strips, and a wall under work stands inside it. One `anchorY` a wall is wrong for a wall at an angle, as it is for a long placed item, so a wall graph's footprint is cut into depth strips by the cutter placed items use (`assets::cutDepthStrips`), each strip an upright anchored at its own southern edge. A colonist north of a wall is covered by its cap and face and one south of it draws over it; inside a room a colonist sorts after the north wall and before the south wall. [Walls with height](./walls-with-height.md), section 8, has the cut, what each strip draws, and how the strips enter the stream.
 
 `DrawingSystem::renderPreview` draws the in-progress feedback after the entities, with the other ghosts. A `Primitives::flush()` before `gameUI->render()` separates the world and UI z-sort domains, so no world primitive sorts above UI whatever its zIndex.
 
-The ground sub-layer's committed geometry (foundation rings, flat wall bands and junctions, opening footprints) is cached in world space against `ConstructionWorld::version()` and culled per item to the viewport (`CommittedGeometryCache`, app construction folder), so its cost at rest scales with the construction in view, not with all that is built. `resolveWallBands` runs once per construction change. Build progress is a per-frame ECS read.
+The ground sub-layer's committed geometry (foundation rings, and the centrelines and opening footprints of wall graphs with no view) is cached in world space against `ConstructionWorld::version()` and culled per item to the viewport (`CommittedGeometryCache`, app construction folder), so its cost at rest scales with the construction in view, not with all that is built. `resolveWallBands` runs once per construction change. A foundation's build progress is a per-frame ECS read, and so is the work done on each wall, which the wall views turn into its height.
 
 ## Edge cases
 
-- **Canopy vertical extent.** A single base-Y compare is an approximation. It resolves the target case correctly, but where two wide canopies overlap across a large base-Y gap there can be minor ordering artifacts. Accepted for Phase 1.
-- **Overlapping/identical bases.** Stable sort keeps deterministic order; define the secondary tie-break.
-- **Animated colonists.** Must fold into the ordered stream while preserving per-part deformation and the 16-bit index-overflow flush.
-- **Crate layers + item.** Preserve the back, item, front order after the global sort.
-- **Multi-tile objects.** Point-anchor only in Phase 1; footprint occluders deferred.
-- **Sort direction.** Confirm +Y is toward-viewer / lower-on-screen and that there is no GL row-flip on the on-screen world FBO path (the PNG readback path flips, the on-screen path must not), so the sort direction is correct.
+- **Canopy vertical extent.** A single base-Y compare is an approximation. It resolves the target case correctly, but where two wide canopies overlap across a large base-Y gap there can be minor ordering artifacts. Accepted.
+- **Overlapping/identical bases.** Stable sort keeps a deterministic order.
+- **Animated colonists.** They are in the ordered stream, with per-part deformation and the 16-bit index-overflow flush kept.
+- **Crate layers + item.** The back, item, front order holds after the global sort.
+- **Multi-tile objects.** A static has one anchor, the lower edge of its footprint; multi-tile footprint occluders are not built.
+- **Sort direction.** +Y is toward the viewer and lower on screen.
 
 ## Performance
 
-Framerate is a hard gate: no regression, benchmarked before and after.
+Framerate is a hard gate: a change to the sort is measured against main on the same machine.
 
 Two cost components:
-1. The sort itself is negligible. The sortable set is the frustum-culled visible occluders + actors, realistically hundreds to low thousands; a `std::stable_sort` of `{float, pointer}` is tens of microseconds.
-2. The real cost is pulling tall occluders off the baked/instanced fast path into the sorted stream, the same per-entity work any entity in the stream costs. Bounded by frustum culling and the far-zoom impostor cutoff.
+1. The sort is cheap. The sortable set is the frustum-culled visible occluders and actors, each chunk's stretch already in order and merged pairwise (0.8 ms on the river view at zoom 0.25, as recorded above).
+2. The other cost is the tall occluders being outside the baked fast path, the same per-entity work any entity in the stream costs. It is bounded by frustum culling and the far-zoom impostor cutoff.
 
 Levers to hold the budget:
 - Keep the un-reordered majority (groundcover ~486k tufts, short flora, terrain, foundations) on untouched fast paths.
 - Preserve instanced runs in the sorted stream.
-- If dense forests regress, pull only trees near an actor into the sorted stream while far trees stay baked (near-actor neighborhood via `queryRect` around each visible actor).
+- Not built: if dense forests regress, pull only trees near an actor into the sorted stream while far trees stay baked (near-actor neighborhood via `queryRect` around each visible actor).
 
-Benchmark methodology: capture frame time, draw calls, and entity/triangle counts at a representative scene and a zoomed-out dense forest before any change; compare after. Add a world-sort micro-bench mirroring `ZSort.bench.cpp` for the gather + sort + emit cost at representative visible-entity counts. Capture and report any incidental framerate wins found while restructuring.
+Method: frame time, draw calls, and entity and triangle counts at a representative scene and a zoomed-out dense forest, before and after a change. `WorldDepthSort.bench.cpp` times the gather, sort, and merge at 1,000, 10,000, and 34,000 entities.
 
 ## Testing & verification
 
 - **Unit tests.** `anchorY` derivation for a static tree, a colonist, and a packaged item matches the canonical bottom-most-world-Y rule; given a set of `anchorY`s, the emitted order is ascending, stable, and deterministic.
-- **Walk past a tree.** In world-sim, script a colonist walking a straight north->south line through a single tree; confirm it is occluded by the canopy while its feet are north of the trunk base, and renders in front once south. Before/after screenshots are the primary proof.
+- **Walk past a tree.** In world-sim, script a colonist walking a straight north->south line through a single tree; confirm it is occluded by the canopy while its feet are north of the trunk base, and renders in front once south. The check is a scripted walk read off the game, not a pixel comparison.
 - **Walk past a wall.** The same check against a built wall: a colonist is covered by the wall while their feet are north of its southern edge and draws over it once south. Scenario 31 (`docs/testing/scenarios/31-wall-look.md`) has the steps.
 - **Foundations behind.** A colonist standing on a foundation draws over it, not under it.
 - **Dense-forest stress.** Zoom out over a dense forest with several colonists; confirm correct interleaving, no per-frame ordering flicker at rest, and no frame-time regression vs baseline.
-- **Fast-path regression.** Terrain, groundcover, and short-flora impostor fade render identically before/after (screenshot diff at multiple zooms).
+- **Fast-path regression.** Terrain, groundcover, and short-flora impostor fade are unchanged by the sort; the regression pass looks at them at several zooms.
 - **Nav/collision intact.** The navmesh and wall collision read `ConstructionWorld`, which the drawing reads and never writes: where walls and foundations draw changes neither.
 
-## Phasing
+## Not built
 
-- **Phase 1.** `anchorY` field + producers, tall-occluder exclusion from the bake, merged gather/sort/submit in `EntityRenderer`, foundations and flat walls in the ground sub-layer, built walls in the stream as depth strips, tests + before/after benchmarks.
-- **Phase 2 (only if a concrete need or perf regression appears).** Trunk/canopy split-sprite, multi-tile footprint occluders, zoom-scaled depth-band bucketing as the instancing-preserving perf fallback. No canopy-fade phase.
+Trunk/canopy split sprites, multi-tile footprint occluders, and zoom-scaled depth-band bucketing as the instancing-preserving perf fallback. Each waits on a concrete need or a perf regression. Canopy fade is cut.
 
 ## Key files
 
 - `apps/world-sim/scenes/game/GameScene.cpp`: the per-frame pass order.
-- `libs/world-view/world/rendering/EntityRenderer.cpp` — the choke point where the sorted gather/emit lives.
-- `libs/world-view/world/rendering/InstancedEntityRenderer.cpp` — extract an "emit one entity" helper; fold animated colonists in at sorted position.
-- `libs/assets/assets/placement/BakedEntityMesh.cpp` / `BakedChunkRenderer.cpp` — expose template maxY, exclude tall occluders from the baked draw.
-- `libs/world-view/world/rendering/DynamicEntityRenderSystem.cpp` — dynamic `anchorY`.
-- `libs/assets/assets/placement/SpatialIndex.h` — `PlacedEntity.anchorY`, `templateId`, `queryRect`.
-- `libs/assets/assets/placement/FloraRouting.h` — `kShortFloraMaxHeight` and the per-def tall rule.
+- `libs/world-view/world/rendering/EntityRenderer.cpp`: where the sorted gather and emit happen.
+- `libs/world-view/world/rendering/InstancedEntityRenderer.cpp`: emits one entity, and folds animated colonists in at their sorted position.
+- `libs/assets/assets/placement/BakedEntityMesh.cpp` / `BakedChunkRenderer.cpp`: template maxY, and the baked draw that leaves tall occluders out.
+- `libs/world-view/world/rendering/DynamicEntityRenderSystem.cpp`: dynamic `anchorY`.
+- `libs/assets/assets/placement/SpatialIndex.h`: `PlacedEntity.anchorY`, `templateId`, `queryRect`.
+- `libs/assets/assets/placement/WorldDepthSort.*`: the gather and merge, with its bench.
+- `libs/assets/assets/placement/FloraRouting.h`: `kShortFloraMaxHeight` and the per-def tall rule.
 - `scenes/game/world/construction/DrawingSystem.*`: the ground sub-layer's committed pass and the preview. `ConstructionWorld` is the topology `ecs/systems/ConstructionSystem`, `NavigationSystem`, and `WallCollisionSystem` read.
-- `libs/world-view/world/rendering/WallViews.*`, `libs/assets/assets/DepthStrips.*`: built walls as depth strips in the stream.
-- `libs/renderer/primitives/ZSort.bench.cpp` — benchmark reference.
+- `libs/world-view/world/rendering/WallViews.*`, `libs/assets/assets/DepthStrips.*`: walls as depth strips in the stream.
+- `libs/renderer/primitives/ZSort.bench.cpp`: benchmark reference.

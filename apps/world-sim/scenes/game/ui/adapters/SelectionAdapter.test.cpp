@@ -112,7 +112,7 @@ namespace world_sim {
 		world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 20.0F});
 		const assets::EntryHandle<assets::BehaviorEntry> vent{.index = 3};
 		ecs::Task										 task;
-		task.type = ecs::TaskType::Chain;
+		task.chain.depth = 1;
 		task.chain.entryKind = ecs::ChainEntryKind::LowMood;
 		task.chain.lowMood = vent;
 		task.reason = "Venting to Rin";

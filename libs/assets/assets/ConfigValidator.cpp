@@ -1,5 +1,5 @@
 // Config Validator Implementation
-// Validates cross-registry references for work configuration.
+// Validates the construction, priority, mood, and memory configuration.
 
 #include "assets/ConfigValidator.h"
 #include "assets/ConstructionRegistry.h"
@@ -689,13 +689,10 @@ std::vector<ValidationError> ConfigValidator::validateRendering(const RenderingC
     const WallStyle& w = rendering.wall;
     requireWidth("Wall outlineWidthBuilt", w.outlineWidthBuilt);
     requireWidth("Wall outlineWidthBlueprint", w.outlineWidthBlueprint);
-    requireRamp("Wall progressAlphaMin", w.progressAlphaMin, "Wall progressAlphaMax", w.progressAlphaMax);
-    requireRamp("Wall outlineAlphaMin", w.outlineAlphaMin, "Wall outlineAlphaMax", w.outlineAlphaMax);
+    requireOpacity("Wall outlineAlpha", w.outlineAlpha);
 
     const OpeningStyle& o = rendering.opening;
     requireWidth("Opening outlineWidthBuilt", o.outlineWidthBuilt);
-    requireWidth("Opening outlineWidthBlueprint", o.outlineWidthBlueprint);
-    requireRamp("Opening progressAlphaMin", o.progressAlphaMin, "Opening progressAlphaMax", o.progressAlphaMax);
     requireOpacity("Opening fillAlpha", o.fillAlpha);
     requireOpacity("Opening outlineAlpha", o.outlineAlpha);
     requireOpacity("Opening outlineDarken", o.outlineDarken);

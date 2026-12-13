@@ -62,6 +62,11 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ### 2026
 
+#### December 2026
+
+- [2026-12-13 - Walls with height: the build](./entries/2026-12-13-walls-with-height-build.md)
+- [2026-12-11 - Game clock spec](./entries/2026-12-11-game-clock-spec.md)
+
 #### November 2026
 
 - [2026-11-30 - Wall look: walls with height](./entries/2026-11-30-wall-height-look.md)

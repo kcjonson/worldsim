@@ -126,11 +126,7 @@ namespace world_sim {
 					const int progress = static_cast<int>(action->progress() * 100.0F);
 					lines.push_back(status(
 						"current_action",
-						std::format(
-							"{} ({}%)",
-							action->type == ecs::ActionType::Chain ? action->values->label : std::string(ecs::actionTypeName(action->type)),
-							progress
-						),
+						std::format("{} ({}%)", action->values->label, progress),
 						LineStatus::Pending
 					));
 				} else {
@@ -147,9 +143,7 @@ namespace world_sim {
 					}
 					// The option's identity, so a row keeps its component while the queue reorders; a repeat
 					// takes its position too.
-					std::string key = std::format(
-						"queue_{}_{}_{}", static_cast<int>(option.taskType), static_cast<int>(option.needType), option.tiebreakId
-					);
+					std::string key = std::format("queue_{}_{}", static_cast<int>(option.needType), option.tiebreakId);
 					if (!seen.insert(key).second) {
 						key += std::format("_{}", lines.size());
 					}

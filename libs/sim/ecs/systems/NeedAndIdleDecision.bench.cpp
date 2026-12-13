@@ -361,7 +361,7 @@ namespace {
 			// Each colonist's task instance and the chain it runs after the last update: kept is the same instance,
 			// fresh a new one running the same chain.
 			const auto chainOf = [](const ecs::Task& task) {
-				return task.type == ecs::TaskType::Chain && task.chain.active() ? task.chain.frames[0].chain.index : UINT32_MAX;
+				return task.chain.active() ? task.chain.frames[0].chain.index : UINT32_MAX;
 			};
 			const uint32_t			   fetchFood = ecs::testing::shippedEntries().findChain("human/fetch_food").index;
 			std::vector<std::uint64_t> instances;

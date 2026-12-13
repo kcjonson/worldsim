@@ -77,6 +77,7 @@ add_library(sim
     construction/RectangleSnap.cpp
     construction/RoomDetection.cpp
     construction/RoomHitTest.cpp
+    construction/SeamClosure.cpp
     construction/SnapEngine.cpp
     construction/SnapGuidesDetail.cpp
     construction/SnapLengthsDetail.cpp

@@ -1,8 +1,8 @@
 #pragma once
 
 // Config Validator
-// Validates cross-registry references in work configuration files.
-// Follows fail-fast philosophy - any invalid reference is fatal.
+// Validates the construction, priority, mood, and memory configuration.
+// Follows fail-fast philosophy - any invalid value is fatal.
 //
 // See /docs/technical/task-generation-architecture.md#config-validation for details.
 
@@ -28,7 +28,7 @@ struct ValidationError {
     std::string context;
 };
 
-/// Validates work configuration files for referential integrity.
+/// Validates the loaded configuration's values and references.
 /// Call after loading each registry in dependency order.
 class ConfigValidator {
   public:

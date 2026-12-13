@@ -37,9 +37,7 @@ namespace ecs {
 		value = mix(value ^ holder.instanceId);
 		value = mix(value ^ holder.claimSeq);
 		value = mix(value ^ holder.colonist);
-		return mix(
-			value ^ ((uint64_t{holder.needs} << 9) | (uint64_t{static_cast<uint8_t>(holder.taskType)} << 1) | (holder.suspended ? 1U : 0U))
-		);
+		return mix(value ^ ((uint64_t{holder.needs} << 1) | (holder.suspended ? 1U : 0U)));
 	}
 
 	uint64_t ClaimIndex::bucketOf(const Key& key) {
@@ -112,8 +110,7 @@ namespace ecs {
 			.instanceId = task.instanceId,
 			.claimSeq = task.claimSeq,
 			.tier = tierOf(task),
-			.taskType = task.type,
-			.needs = task.type == TaskType::Chain ? task.chain.needs : NeedMask{0},
+			.needs = task.chain.active() ? task.chain.needs : NeedMask{0},
 		};
 		// A colonist whose route to its target failed may re-select the same stranded work at each decision,
 		// so while it stays failed it holds only the goods it carries (Inbound and InFlight up to its
@@ -156,7 +153,6 @@ namespace ecs {
 			.instanceId = task.suspended->instanceId,
 			.claimSeq = task.suspended->claimSeq,
 			.tier = tierOf(task),
-			.taskType = TaskType::Chain,
 			.suspended = true,
 		};
 		for (const Claim& claim : task.suspended->claims) {

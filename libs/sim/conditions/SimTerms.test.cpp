@@ -302,13 +302,12 @@ TEST_F(SimTermsTest, AttributeReadsTheAttributes) {
 	EXPECT_FALSE(vocabulary.parse("attribute(luck) > 1").ok());
 }
 
-TEST_F(SimTermsTest, CurrentTaskMatchesATypeOrATaskGroup) {
+TEST_F(SimTermsTest, CurrentTaskMatchesAChainIdOrATaskGroup) {
 	// The shipped `work` group names the craft's chain, and the `haul` group the pile haul's.
 	const std::vector<std::string> chainIds = ecs::testing::shippedChainIds();
 	const auto					   craftAtStation = std::ranges::find(chainIds, "craft_at_station");
 	const auto					   haulFromPile = std::ranges::find(chainIds, "haul_from_pile");
 	ASSERT_NE(craftAtStation, chainIds.end());
-	task().type = ecs::TaskType::Chain;
 	task().chain.frames[0] = {.chain = {static_cast<uint32_t>(craftAtStation - chainIds.begin())}, .step = 0};
 	task().chain.depth = 1;
 	EXPECT_EQ(evaluate("current_task(craft_at_station)"), Truth::True);
@@ -337,7 +336,6 @@ TEST(SimTermsData, CurrentTaskMatchesARunningChainByItsIdAndAGroupListingIt) {
 	ecs::World			world;
 	const ecs::EntityID colonist = world.createEntity();
 	ecs::Task&			task = world.addComponent<ecs::Task>(colonist, ecs::Task{});
-	task.type = ecs::TaskType::Chain;
 	task.chain.frames[0] = {.chain = {1}, .step = 0};
 	task.chain.depth = 1;
 	const auto evaluate = [&](std::string_view text) {
@@ -361,7 +359,6 @@ TEST_F(SimTermsTest, MidCraftIsACraftUnderWayIncludingFetchingItsInputs) {
 
 	// The craft at its station: the shipped craft's chain, for the craft goal.
 	const std::vector<std::string> chainIds = ecs::testing::shippedChainIds();
-	task().type = ecs::TaskType::Chain;
 	task().chain.frames[0] = {.chain = {static_cast<uint32_t>(std::ranges::find(chainIds, "craft_at_station") - chainIds.begin())}, .step = 0};
 	task().chain.depth = 1;
 	task().chain.goal = {.goalId = craftGoal, .rootGoalId = craftGoal};
@@ -374,7 +371,7 @@ TEST_F(SimTermsTest, MidCraftIsACraftUnderWayIncludingFetchingItsInputs) {
 
 	// A work chain fetching for the craft's input, toward the craft root, or stocking a storage container.
 	task().clear();
-	task().type = ecs::TaskType::Chain;
+	task().chain.depth = 1;
 	task().chain.goal = {.goalId = inputGoal, .rootGoalId = goals.rootOf(inputGoal)};
 	EXPECT_EQ(evaluate("mid_craft"), Truth::True);
 	task().chain.goal = {.goalId = craftGoal, .rootGoalId = craftGoal};
@@ -384,7 +381,7 @@ TEST_F(SimTermsTest, MidCraftIsACraftUnderWayIncludingFetchingItsInputs) {
 
 	// A work chain cutting for the craft's input.
 	task().clear();
-	task().type = ecs::TaskType::Chain;
+	task().chain.depth = 1;
 	task().chain.goal = {.goalId = inputGoal, .rootGoalId = goals.rootOf(inputGoal)};
 	EXPECT_EQ(evaluate("mid_craft"), Truth::True);
 }
@@ -504,7 +501,6 @@ TEST_F(SimTermsTest, EngineNamesComeFromTheEngine) {
 	EXPECT_EQ(evaluate("need(digestion) >= 0 and need(temperature) >= 0"), Truth::True);
 	EXPECT_EQ(evaluate("attribute(social_need) == 10 and attribute(strength) == 10"), Truth::True);
 	// Running the shipped placing chain, the work group's, as SimTermsData's chain test runs one.
-	task().type = ecs::TaskType::Chain;
 	task().chain.frames[0] = {.chain = ecs::testing::shippedEntries().findChain("place_packaged"), .step = 0};
 	task().chain.depth = 1;
 	EXPECT_EQ(evaluate("current_task(place_packaged) and current_task(work)"), Truth::True);

@@ -140,7 +140,13 @@ namespace geometry {
 					  const MovedLine&	before = lines[previous];
 					  const MovedLine&	after = lines[current];
 					  const double		sine = crossOf(before.direction, after.direction);
-					  if (std::abs(sine) < kParallelSine) {
+					  // An edge with no inset that carries on the line of the edge beside it, as a seam does the face it
+					  // continues: their corners are each rounded to the millimetre, so their directions differ by a
+					  // hair, and the face's line moved in would meet the seam's metres along it. They are parallel.
+					  const bool inLine = (before.inset == 0.0) != (after.inset == 0.0) && (previous + 1) % count == current &&
+										  dotOf(before.direction, after.direction) > 0.0 &&
+										  distanceFromLine(base[previous], base[(current + 1) % count], base[current]) <= kOnLineMm;
+					  if (std::abs(sine) < kParallelSine || inLine) {
 						  ends[(position + standing - 1) % standing] = plus(toPoint(base[(previous + 1) % count]), before.inward, before.inset);
 						  starts[position] = plus(toPoint(base[current]), after.inward, after.inset);
 						  continue;
@@ -929,7 +935,7 @@ namespace geometry {
 		const auto continues = [](const RegionEdge& first, std::int64_t firstValue, const RegionEdge& second, std::int64_t secondValue) {
 			const Point firstAlong = minus(toPoint(first.to), toPoint(first.from));
 			const Point secondAlong = minus(toPoint(second.to), toPoint(second.from));
-			return first.kind == second.kind && firstValue == secondValue && dotOf(firstAlong, secondAlong) > 0.0 &&
+			return first.kind == second.kind && first.across == second.across && firstValue == secondValue && dotOf(firstAlong, secondAlong) > 0.0 &&
 				   distanceFromLine(first.from, second.to, first.to) <= kOnLineMm;
 		};
 		// Joined until no two neighbours are one line, at the cost of the loop's edges once. Each edge is put after the

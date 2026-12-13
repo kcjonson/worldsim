@@ -12,6 +12,7 @@
 #include "scenes/game/dev/EpisodeJson.h"
 #include "scenes/game/dev/SightJson.h"
 #include "scenes/game/dev/WallViewCommand.h"
+#include "scenes/game/dev/WorkCommand.h"
 #include "scenes/game/dev/TestBase.h"
 #include "scenes/game/dev/ViewConfigCommand.h"
 #include "scenes/game/ui/GameUI.h"
@@ -225,6 +226,7 @@ namespace world_sim {
 		verb("episode", &DevCommandHandler::devEpisode);
 		verb("order", &DevCommandHandler::devOrder);
 		verb("complete", &DevCommandHandler::devComplete);
+		verb("work", &DevCommandHandler::devWork);
 		verb("foundation", &DevCommandHandler::devFoundation, kFoundationLeastPoints);
 		verb("walls", &DevCommandHandler::devWalls, kWallsLeastPoints);
 		verb("test-base", &DevCommandHandler::devTestBase);
@@ -1069,6 +1071,31 @@ namespace world_sim {
 		}
 	}
 
+	DevRefusal DevCommandHandler::devWork(const app::DevRequest& cmd) {
+		const ecs::EntityID id = parseEntity(param(cmd, "id"));
+		const auto*			structure = m_ctx.world->isAlive(id) ? m_ctx.world->getComponent<ecs::Structure>(id) : nullptr;
+		auto*				blueprint = structure != nullptr ? m_ctx.world->getComponent<ecs::StructureBlueprint>(id) : nullptr;
+		if (blueprint == nullptr || structure->kind != ecs::StructureKind::Wall) {
+			return refuse("work: #" + param(cmd, "id") + " is no wall");
+		}
+		const WorkAnswer answer = parseWorkCommand(param(cmd, "done"), param(cmd, "down"));
+		if (!answer.refusal.empty()) {
+			return refuse(answer.refusal);
+		}
+		// Work comes off a built wall only under a demolition order, given here as its info panel gives it. A
+		// blueprint takes the same order with down=1.
+		const bool built = blueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete;
+		if (built || answer.down) {
+			if (!blueprint->demolishing && !m_ctx.drawing->demolishWall(structure->graphId).given) {
+				return refuse("work: no demolition order could be given on #" + param(cmd, "id"));
+			}
+			blueprint->teardownBegun = blueprint->teardownBegun || built;
+		}
+		blueprint->workDone = answer.done * blueprint->workTotal;
+		LOG_INFO(Game, "[DevAPI] work: wall #%llu at %.2f of its work", static_cast<unsigned long long>(id), static_cast<double>(answer.done));
+		return {};
+	}
+
 	DevRefusal DevCommandHandler::devFoundation(const app::DevRequest& cmd) {
 		const std::vector<cedar::Vec2> pts = parsePointList(param(cmd, "pts"));
 		// The WHOLE footprint must sit on buildable land (vertices, edges, AND interior).
@@ -1882,7 +1909,7 @@ namespace world_sim {
 				const glm::vec2 workTarget = task->workTarget();
 				out << ",\"task\":{\"reason\":\"" << jsonEscape(task->reason) << "\",\"standPoint\":[" << task->targetPosition.x << ","
 					<< task->targetPosition.y << "],\"workTarget\":[" << workTarget.x << "," << workTarget.y << "]";
-				if (task->type == ecs::TaskType::Chain && task->chain.active() && m_ctx.entries != nullptr &&
+				if (task->chain.active() && m_ctx.entries != nullptr &&
 					task->chain.frames[0].chain.index < m_ctx.entries->chains.size()) {
 					out << ",\"chain\":\"" << jsonEscape(m_ctx.entries->chains[task->chain.frames[0].chain.index].id)
 						<< "\",\"step\":" << static_cast<int>(task->chain.frames[0].step);

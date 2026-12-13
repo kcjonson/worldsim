@@ -22,18 +22,18 @@ ECS components should be pure data (POD structs) for cache-friendly storage. But
 ```cpp
 // Don't do this - confusing which fields apply to which type
 struct Action {
-    ActionType type;
+    std::string kind;
 
-    // Need fulfillment (only used when type == Eat/Drink/Sleep/Toilet)
+    // Need fulfillment (only used when kind is eat, drink, sleep, or toilet)
     NeedMask needs;
     float restoreAmount;
     float sideEffectAmount;
 
-    // Production (only used when type == Harvest/Craft)
+    // Production (only used when kind is harvest or craft)
     std::string recipeId;
     uint64_t sourceEntityId;
 
-    // Progress (only used when type == Build/Repair)
+    // Progress (only used when kind is build or repair)
     uint64_t targetEntityId;
     float progressAmount;
 };
@@ -68,7 +68,6 @@ using ActionEffect =
     std::variant<std::monostate, CollectionEffect, ProgressEffect, CraftingEffect, DepositEffect, PlacePackagedEffect>;
 
 struct Action {
-    ActionType type;
     ActionState state;
     const ActionValues* values;  // the entry it runs: its effect rows, in the order written
     EffectContext context;       // what the rows read and do not carry (nutrition, sleep quality, ...)
@@ -152,7 +151,7 @@ An action starts from its entry resolved at load (`ecs::ActionEntries`), which g
 interruptability, and effect rows; the chain's `do` sets only the context and target the rows act on:
 
 ```cpp
-Action started = Action::fromEntry(ActionType::Chain, actionEntries.of(handle));
+Action started = Action::fromEntry(actionEntries.of(handle));
 started.targetPosition = target.position;
 started.effect = collection; // the target data its row acts on
 ```
