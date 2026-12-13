@@ -12,14 +12,17 @@
 #include <optional>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace construction {
 
 	namespace {
 
-		// The arrangement provenance of a seam link: not a wall, so no room names it among its walls.
+		// The arrangement provenance of a seam link from a free end, and of a cap across the slot between two walls
+		// back to back: not walls, so no room names them among its walls.
 		constexpr std::int64_t kSeamLinkProvenance = -1;
+		constexpr std::int64_t kSeamCapProvenance = -2;
 
 		geometry::Ring faceRing(const geometry::HalfEdgeMesh& mesh, const geometry::Face& face) {
 			geometry::Ring ring;
@@ -121,12 +124,12 @@ namespace construction {
 	}
 
 	std::vector<RoomFace> detectRooms(const ConstructionWorld& world, const std::vector<SeamClosure>& closures, SegmentId takenAsBuilt) {
-		// Where a wall end closes against the side of a neighbour's wall, the room's outline turns at the foot of
-		// the link on that wall's centre line, so the wall goes in split there.
+		// Where a seam link ends part way along a wall, the room's outline turns there, so the wall goes in split.
 		std::unordered_map<SegmentId, std::vector<geometry::Vec2i64>> feetOn;
 		for (const SeamClosure& closure : closures) {
-			if (closure.shape == SeamClosureShape::EndToWallSide) {
-				feetOn[closure.partner].push_back(closure.linkTo);
+			for (const SeamLink& link : closure.links) {
+				feetOn[link.fromWall].push_back(link.from);
+				feetOn[link.toWall].push_back(link.to);
 			}
 		}
 
@@ -169,9 +172,17 @@ namespace construction {
 			}
 			inputs.push_back({from, v1->pos, provenance});
 		}
+		std::unordered_set<std::int64_t> backToBack;
 		for (const SeamClosure& closure : closures) {
-			if (closure.hasLink() && closure.linkFrom != closure.linkTo) {
-				inputs.push_back({closure.linkFrom, closure.linkTo, kSeamLinkProvenance});
+			const bool cap = closure.shape == SeamClosureShape::BackToBack;
+			if (cap) {
+				backToBack.insert(static_cast<std::int64_t>(closure.wall));
+				backToBack.insert(static_cast<std::int64_t>(closure.partner));
+			}
+			for (const SeamLink& link : closure.links) {
+				if (link.from != link.to) {
+					inputs.push_back({link.from, link.to, cap ? kSeamCapProvenance : kSeamLinkProvenance});
+				}
 			}
 		}
 
@@ -187,8 +198,18 @@ namespace construction {
 			if (face.outer || !face.representativePoint.has_value()) {
 				continue; // skip outer boundary cycles and any degenerate bounded face
 			}
-			if (std::ranges::none_of(face.provenance, [](std::int64_t provenance) { return provenance != kSeamLinkProvenance; })) {
+			if (std::ranges::none_of(face.provenance, [](std::int64_t provenance) { return provenance >= 0; })) {
 				continue; // seam links alone enclose nothing
+			}
+			// The slot between walls back to back, capped at its ends, is solid ground, not a room, and so is the
+			// pocket where several slots meet at a point, crossed by the links between corners: a face with a cap and
+			// otherwise only seam links and walls back to back.
+			const bool capped = std::ranges::find(face.provenance, kSeamCapProvenance) != face.provenance.end();
+			const bool slot = capped && std::ranges::all_of(face.provenance, [&backToBack](std::int64_t provenance) {
+								  return provenance < 0 || backToBack.contains(provenance);
+							  });
+			if (slot) {
+				continue;
 			}
 
 			RoomFace room;
@@ -200,7 +221,7 @@ namespace construction {
 
 			room.boundingSegmentIds.reserve(face.provenance.size());
 			for (const std::int64_t provenance : face.provenance) {
-				if (provenance != kSeamLinkProvenance) {
+				if (provenance >= 0) {
 					room.boundingSegmentIds.push_back(static_cast<SegmentId>(provenance));
 				}
 			}

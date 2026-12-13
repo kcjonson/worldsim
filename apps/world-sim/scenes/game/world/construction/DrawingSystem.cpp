@@ -965,7 +965,7 @@ namespace world_sim {
 				std::vector<cedar::Vec2> chain = points_;
 				chain.push_back(cursor_);
 				construction::ConstructionWorld trial = constructionWorld_;
-				const WallChainCommit			attempt = commitWallSegments(trial, chain, *preset, wallHost_);
+				const WallChainCommit			attempt = commitWallSegments(trial, chain, *preset, wallHost_, true);
 				if (attempt.rejected > 0) {
 					snapMemoClosedShape_ = refusedClose("Wall rejected", "wall: " + attempt.firstRefusal);
 				}
@@ -1918,7 +1918,7 @@ namespace world_sim {
 			std::vector<cedar::Vec2> trialChain = chain;
 			trialChain.push_back(check.snap.point);
 			ec::ConstructionWorld trial = constructionWorld_;
-			check.commitRefusal = commitWallSegments(trial, trialChain, *preset, foundation).lastRefusal;
+			check.commitRefusal = commitWallSegments(trial, trialChain, *preset, foundation, false).lastRefusal;
 		}
 		return check;
 	}
@@ -2191,7 +2191,7 @@ namespace world_sim {
 			return;
 		}
 
-		const WallChainCommit commit = commitWallSegments(constructionWorld_, points_, *preset, wallHost_);
+		const WallChainCommit commit = commitWallSegments(constructionWorld_, points_, *preset, wallHost_, true);
 
 		// One reconcile after the whole chain: spawns a correctly-sized entity for
 		// every segment created/split above, and destroys any orphaned by a split.
@@ -2220,11 +2220,89 @@ namespace world_sim {
 		construction::ConstructionWorld&	 into,
 		const std::vector<cedar::Vec2>& chain,
 		const assets::ThicknessPreset&		 preset,
-		construction::FoundationId			 host
+		construction::FoundationId		 host,
+		bool							 chainEnds
+	) const {
+		const assets::ConstraintConfig&		 constraints = ConstructionRegistry::Get().constraints();
+		const std::size_t					 pairs = chain.size() < 2 ? 0 : chain.size() - 1;
+		std::vector<construction::AddedWall> spans;
+		for (std::size_t pair = 0; pair < pairs; ++pair) {
+			spans.push_back(
+				{.start = geometry::quantize(chain[pair]),
+				 .end = geometry::quantize(chain[pair + 1]),
+				 .halfThicknessMm = preset.halfThicknessMm,
+				 .host = host}
+			);
+		}
+		std::vector<std::string> seamRefusals(pairs);
+		if (!construction::ConstructionValidator(constraints, into).reachesAcrossASeam(spans)) {
+			return commitWallPairs(into, chain, preset, host, seamRefusals).chain;
+		}
+		const construction::ConstructionWorld	  before = into;
+		const construction::ConstructionValidator seamJudge(constraints, before);
+		const auto								  onSpan = [&spans](std::size_t pair, const geometry::Vec2i64& point) {
+			   return geometry::withinDistanceOfSegment(point, spans[pair].start, spans[pair].end, ec::kWallJoinToleranceMm);
+		};
+		const auto endsOn = [&spans](std::size_t pair, const geometry::Vec2i64& start, const geometry::Vec2i64& end) {
+			return geometry::withinDistanceOfSegment(spans[pair].start, start, end, ec::kWallJoinToleranceMm) ||
+				   geometry::withinDistanceOfSegment(spans[pair].end, start, end, ec::kWallJoinToleranceMm);
+		};
+		for (;;) {
+			const WallPairsCommit				 attempt = commitWallPairs(into, chain, preset, host, seamRefusals);
+			std::vector<construction::AddedWall> added;
+			for (const std::size_t pair : attempt.committedPairs) {
+				added.push_back(spans[pair]);
+			}
+			std::optional<construction::AddedWall> openEnd;
+			if (!chainEnds && !attempt.committedPairs.empty() && attempt.committedPairs.back() + 1 == pairs) {
+				openEnd = spans.back();
+			}
+			const construction::SeamVerdict verdict = seamJudge.checkSeamClosures(into, added, openEnd);
+			if (verdict.ok()) {
+				return attempt.chain;
+			}
+			// The pairs the gap runs along, else the pairs ending on one of its walls, else every pair committed.
+			std::vector<std::size_t> refused;
+			for (const bool alongTheGap : {true, false}) {
+				for (const std::size_t pair : attempt.committedPairs) {
+					for (const construction::SegmentId id : verdict.walls) {
+						const construction::WallSegment* wall = into.getSegment(id);
+						if (wall == nullptr) {
+							continue;
+						}
+						const geometry::Vec2i64 start = into.getVertex(wall->v0)->pos;
+						const geometry::Vec2i64 end = into.getVertex(wall->v1)->pos;
+						if (alongTheGap ? onSpan(pair, start) && onSpan(pair, end) : endsOn(pair, start, end)) {
+							refused.push_back(pair);
+							break;
+						}
+					}
+				}
+				if (!refused.empty()) {
+					break;
+				}
+			}
+			if (refused.empty()) {
+				refused = attempt.committedPairs;
+			}
+			for (const std::size_t pair : refused) {
+				seamRefusals[pair] = construction::validationReason(verdict.result.code);
+			}
+			into = before;
+		}
+	}
+
+	DrawingSystem::WallPairsCommit DrawingSystem::commitWallPairs(
+		construction::ConstructionWorld& into,
+		const std::vector<cedar::Vec2>&	 chain,
+		const assets::ThicknessPreset&	 preset,
+		construction::FoundationId		 host,
+		const std::vector<std::string>&	 seamRefusals
 	) const {
 		// The validator reads `into`, so each pair is checked against the ones committed before it.
 		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), into);
-		WallChainCommit							  commit;
+		WallPairsCommit							  pairsCommit;
+		WallChainCommit&						  commit = pairsCommit.chain;
 		std::size_t								  pair = 0;
 		const auto								  skip = [&commit, &pair, &chain](const std::string& reason) {
 			 ++commit.rejected;
@@ -2243,7 +2321,11 @@ namespace world_sim {
 			const cedar::Vec2 end = chain[pair + 1];
 
 			// Reject-don't-repair: skip the bad segment, keep the rest.
-			if (const construction::ValidationResult check = validator.validateWallSegment(start, end, preset, host); !check.ok()) {
+			if (!seamRefusals[pair].empty()) {
+				skip(seamRefusals[pair]);
+				continue;
+			}
+			if (const construction::ValidationResult check = validator.validateWallSpan(start, end, preset, host); !check.ok()) {
 				skip(construction::validationReason(check.code));
 				continue;
 			}
@@ -2266,8 +2348,9 @@ namespace world_sim {
 			// A single pair can create several segments (drawn through a junction,
 			// or a T-split of an existing wall); count them all as committed.
 			commit.committed += static_cast<int>(result.createdSegments.size());
+			pairsCommit.committedPairs.push_back(pair);
 		}
-		return commit;
+		return pairsCommit;
 	}
 
 	DrawingSystem::DevWallCommit DrawingSystem::devCommitWalls(

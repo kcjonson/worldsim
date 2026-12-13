@@ -39,6 +39,7 @@ namespace {
 	constexpr const char* kBench = "Test_ClearanceBench";
 	constexpr const char* kBox = "Test_ClearanceBox";
 	constexpr const char* kLetterL = "Test_ClearanceL";
+	constexpr const char* kPeg = "Test_ClearancePeg";
 	constexpr float		  kPi = std::numbers::pi_v<float>;
 
 	std::vector<glm::vec2> rect(float minX, float minY, float maxX, float maxY) {
@@ -66,6 +67,7 @@ namespace {
 		void SetUp() override {
 			registerParts(kBench, rect(-0.8F, -0.25F, 0.8F, 0.25F), rect(-0.8F, 0.25F, 0.8F, 0.85F));
 			registerParts(kBox, rect(-0.3F, -0.3F, 0.3F, 0.3F), {});
+			registerParts(kPeg, rect(-0.075F, -0.075F, 0.075F, 0.075F), {});
 			registerParts(kLetterL, {{-0.5F, -0.5F}, {0.5F, -0.5F}, {0.5F, -0.1F}, {-0.1F, -0.1F}, {-0.1F, 0.5F}, {-0.5F, 0.5F}}, {});
 			assets::ConstructionRegistry::Get().clear();
 			const std::filesystem::path folder = test_support::repoRoot() / "assets" / "config" / "construction";
@@ -240,6 +242,30 @@ TEST_F(ItemClearanceTest, AWallIsTestedByItsBandBothWays) {
 	EXPECT_EQ(refusal(kBench, {10.0F, 20.0F}), PlacementRefusal::TooClose) << "the bench placed after the wall, its clearance in the band";
 	EXPECT_EQ(refusal(kBench, {10.0F, 21.25F}), std::nullopt) << "backed onto the wall's face, its clearance away from it";
 	EXPECT_EQ(refusal(kBox, {10.0F, 20.9F}), PlacementRefusal::WallInTheWay) << "a body across the wall";
+}
+
+// Two foundations meeting along x = 4 m, three Standard walls on each, the top walls ending 0.204 m apart across the
+// seam: the gap between them is wall (SeamClosure.h's fill), so a peg 0.15 m square in it, clear of both bands, meets
+// the wall. With the east top wall gone nothing closes there and the peg stands.
+TEST_F(ItemClearanceTest, AnItemInTheGapAWallEndClosesAcrossASeamMeetsTheWall) {
+	for (const std::int64_t left : {std::int64_t{0}, std::int64_t{4000}}) {
+		const CommitResult foundation =
+			walls.commitFoundation(geometry::Ring{{left, 0}, {left + 4000, 0}, {left + 4000, 4000}, {left, 4000}}, "Wood");
+		ASSERT_TRUE(foundation.ok());
+		walls.setState(foundation.id, FoundationState::Built);
+		const std::int64_t inner = left == 0 ? 3898 : 4102;
+		const std::int64_t outer = left == 0 ? 102 : 7898;
+		for (const auto& [from, to] :
+			 {std::pair{geometry::Vec2i64{inner, 102}, geometry::Vec2i64{outer, 102}},
+			  std::pair{geometry::Vec2i64{outer, 102}, geometry::Vec2i64{outer, 3898}},
+			  std::pair{geometry::Vec2i64{outer, 3898}, geometry::Vec2i64{inner, 3898}}}) {
+			ASSERT_TRUE(walls.commitSegment(from, to, "Wood", "Standard", foundation.id, walls.version()).ok());
+		}
+	}
+	const glm::vec2 inTheGap{4.0F, 3.898F};
+	EXPECT_EQ(refusal(kPeg, inTheGap), PlacementRefusal::WallInTheWay);
+	walls.removeSegment(walls.segmentsOfVertex(walls.vertexAt({4102, 3898})).front());
+	EXPECT_EQ(refusal(kPeg, inTheGap), std::nullopt);
 }
 
 // At an L joint the junction fills the outer corner square: an item there meets the wall whichever came first, the

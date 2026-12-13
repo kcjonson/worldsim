@@ -190,6 +190,7 @@ if(BUILD_TESTING)
         scenes/game/world/WorldPointer.test.cpp
         scenes/game/world/construction/CommittedGeometryCache.test.cpp
         scenes/game/world/construction/DrawingFeedback.test.cpp
+        scenes/game/world/construction/DrawingSeams.test.cpp
         scenes/game/world/construction/DrawingSystem.test.cpp
         scenes/game/world/mood/EpisodeMarkers.test.cpp
         scenes/game/world/placement/GhostRenderer.test.cpp
@@ -222,8 +223,7 @@ if(BUILD_TESTING)
     )
     add_dependencies(world-sim-tests font-atlas)
     if(MSVC)
-        # /bigobj: DrawingSystem.test.cpp's fixtures and tests outgrow the default section count.
-        target_compile_options(world-sim-tests PRIVATE /Od /bigobj)
+        target_compile_options(world-sim-tests PRIVATE /Od)
     else()
         target_compile_options(world-sim-tests PRIVATE -O0 -g)
     endif()

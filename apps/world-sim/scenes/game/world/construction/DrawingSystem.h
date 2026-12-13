@@ -719,8 +719,13 @@ namespace world_sim {
 		[[nodiscard]] const CloseVerdict& closedShapeCheck();
 
 		/// The wall chain's segments, committed into `into` the way commitWallChain commits
-		/// them: each consecutive pair through validateWallSegment, then commitSegment,
-		/// skipping a pair that fails either. commitWallChain runs it on the construction
+		/// them: each consecutive pair through validateWallSpan, then commitSegment,
+		/// skipping a pair that fails either. Then the seam rule judges the chain whole, so its
+		/// verdict never hangs on the order the segments were drawn in: the pairs of any gap it
+		/// finds are skipped and the rest committed again into `into` as it was, so no chain is
+		/// committed with a gap. `chainEnds` false (a move, the chain still being drawn) leaves a
+		/// gap at the chain's last point unjudged while that point lies where a seam's wall would
+		/// stand, so the next segment can close it. commitWallChain runs it on the construction
 		/// world; the close verdict and each move run it on a copy, to learn whether all of it,
 		/// or the segment to the cursor, would build.
 		struct WallChainCommit {
@@ -733,7 +738,23 @@ namespace world_sim {
 			construction::ConstructionWorld&		into,
 			const std::vector<cedar::Vec2>&	chain,
 			const assets::ThicknessPreset&		preset,
-			construction::FoundationId				host
+			construction::FoundationId		 host,
+			bool							 chainEnds
+		) const;
+
+		/// commitWallSegments without the seam rule: each pair not named in `seamRefusals` through
+		/// validateWallSpan and commitSegment. A named pair is skipped with its refusal. Which
+		/// pairs were committed, by index.
+		struct WallPairsCommit {
+			WallChainCommit			 chain;
+			std::vector<std::size_t> committedPairs;
+		};
+		[[nodiscard]] WallPairsCommit commitWallPairs(
+			construction::ConstructionWorld& into,
+			const std::vector<cedar::Vec2>&	 chain,
+			const assets::ThicknessPreset&	 preset,
+			construction::FoundationId		 host,
+			const std::vector<std::string>&	 seamRefusals
 		) const;
 
 		/// Radius (world meters) around the start vertex within which a click that would

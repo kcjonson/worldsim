@@ -29,6 +29,8 @@ namespace construction {
 	// and the ends of the wall it arrives on (or, for a flush wall drawn later, the partition end and the flush
 	// wall's own rounded corners, each up to sqrt(2)/2 mm off the one flush line).
 	inline constexpr std::int64_t kWallJoinToleranceSquaredMillimeters = 2;
+	// The same tolerance as a whole distance, rounded up.
+	inline constexpr std::int64_t kWallJoinToleranceMm = 2;
 
 	// How far rounding to the millimetre can turn the angle between two walls, in degrees, when neither is shorter
 	// than `shortestWallMillimeters`. Each end lands up to sqrt(2)/2 mm from where it was drawn, so one end moves

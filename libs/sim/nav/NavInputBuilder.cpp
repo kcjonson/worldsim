@@ -6,6 +6,7 @@
 #include "construction/SeamClosure.h"
 
 #include <assets/placement/InstanceTransform.h>
+#include <cedar/utils/Log.h>
 #include <core/Vec2i64.h>
 #include <nav/LimitPolygon.h>
 #include <offset/WallOffset.h>
@@ -16,6 +17,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <iterator>
 #include <optional>
 #include <unordered_map>
@@ -29,7 +31,40 @@ namespace nav {
 
 		constexpr std::int64_t kTileMm = geometry::kMillimetersPerMeter; // 1 tile == 1 m == 1000 mm
 
+		// `key` as an offset into the tag range `range`, stopping the game when it does not fit.
+		std::int64_t tagInRange(std::int64_t range, std::uint64_t key) {
+			if (key >= static_cast<std::uint64_t>(kBlockerGroupTagRange)) {
+				LOG_ERROR(Engine, "[Nav] A blocker group key outgrew its tag range");
+				std::abort();
+			}
+			return geometry::nav::kBlockerGroupTagBase + range * kBlockerGroupTagRange + static_cast<std::int64_t>(key);
+		}
+
+		std::uint64_t packedPair(std::uint64_t lower, std::uint64_t higher) {
+			if (lower >= higher || higher >= (std::uint64_t{1} << kPackedIdBits)) {
+				LOG_ERROR(Engine, "[Nav] A seam closure's ids outgrew the bits its tag packs them in");
+				std::abort();
+			}
+			return (lower << kPackedIdBits) | higher;
+		}
+
 	} // namespace
+
+	std::int64_t junctionTag(construction::VertexId vertex) {
+		return tagInRange(0, vertex);
+	}
+
+	std::int64_t seamEndTag(construction::VertexId end) {
+		return tagInRange(1, end);
+	}
+
+	std::int64_t seamBackToBackTag(construction::SegmentId lower, construction::SegmentId higher) {
+		return tagInRange(2, packedPair(lower, higher));
+	}
+
+	std::int64_t seamCornerTag(construction::VertexId lower, construction::VertexId higher) {
+		return tagInRange(3, packedPair(lower, higher));
+	}
 
 	gnav::NavInputPolygon meshLimit(const geometry::Vec2i64& centreMm, std::int64_t rangeMm) {
 		return {gnav::limitPolygon(centreMm, rangeMm), false, kProvenanceBorder};
@@ -308,13 +343,38 @@ namespace nav {
 	}
 
 	void appendSeamClosures(const construction::ConstructionWorld& world, std::vector<gnav::NavInputPolygon>& outPolys) {
+		const auto doors = construction::openingGapsBySegment(world, {.doorsOnly = true, .builtOnly = true});
+		const auto reachesADoor = [&world, &doors](const construction::SeamClosure& closure) {
+			for (const auto& [wall, gaps] : doors) {
+				const std::optional<std::pair<double, double>> stretch = construction::seamClosureStretch(world, closure, wall);
+				if (!stretch) {
+					continue;
+				}
+				for (const geometry::WallGap& gap : gaps.gaps) {
+					if (static_cast<double>(gap.fromMm) < stretch->second && static_cast<double>(gap.toMm) > stretch->first) {
+						return true;
+					}
+				}
+			}
+			return false;
+		};
 		for (const construction::SeamClosure& closure : construction::seamClosures(world, construction::SeamWalls::Built)) {
-			if (closure.fill.size() < 3) {
+			if (closure.fill.size() < 3 || reachesADoor(closure)) {
 				continue;
 			}
-			const std::int64_t tag = closure.shape == construction::SeamClosureShape::BackToBack
-										 ? seamBackToBackTag(closure.wall, closure.partner)
-										 : seamEndTag(closure.end);
+			std::int64_t tag = 0;
+			switch (closure.shape) {
+				case construction::SeamClosureShape::EndToEnd:
+				case construction::SeamClosureShape::EndToWallSide:
+					tag = seamEndTag(closure.end);
+					break;
+				case construction::SeamClosureShape::BackToBack:
+					tag = seamBackToBackTag(closure.wall, closure.partner);
+					break;
+				case construction::SeamClosureShape::CornerToCorner:
+					tag = seamCornerTag(std::min(closure.end, closure.partnerEnd), std::max(closure.end, closure.partnerEnd));
+					break;
+			}
 			outPolys.push_back(
 				{.ring		   = closure.fill,
 				 .blocked	   = true,

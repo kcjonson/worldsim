@@ -10,6 +10,7 @@
 #include <glm/vec2.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -35,10 +36,10 @@ namespace {
 		}
 		void TearDown() override { ConstructionRegistry::Get().clear(); }
 
-		// A Standard Wood wall from `from` to `to` (mm), built unless asked for a blueprint. A wall split by it
-		// keeps its own state.
-		SegmentId wall(Vec2i64 from, Vec2i64 to, bool built = true) {
-			const SegmentCommitResult result = world.commitSegment(from, to, "Wood", "Standard", kInvalidFoundation, world.version());
+		// A Standard Wood wall from `from` to `to` (mm) on `host`, built unless asked for a blueprint. A wall split
+		// by it keeps its own state.
+		SegmentId wall(Vec2i64 from, Vec2i64 to, bool built = true, FoundationId host = kInvalidFoundation) {
+			const SegmentCommitResult result = world.commitSegment(from, to, "Wood", "Standard", host, world.version());
 			EXPECT_TRUE(result.ok());
 			if (built) {
 				for (const SegmentId id : result.createdSegments) {
@@ -77,6 +78,19 @@ namespace {
 			wall({right, bottom}, {right, top});
 			wall({right, top}, {left, top});
 			return wall({left, top}, {left, bottom}, false);
+		}
+
+		// Two built 4 m square foundations meeting along x = 4000: the west one first.
+		std::array<FoundationId, 2> foundationPair() {
+			std::array<FoundationId, 2> ids{};
+			for (const std::int64_t left : {std::int64_t{0}, std::int64_t{4000}}) {
+				const CommitResult result =
+					world.commitFoundation(geometry::Ring{{left, 0}, {left + 4000, 0}, {left + 4000, 4000}, {left, 4000}}, "Wood");
+				EXPECT_TRUE(result.ok());
+				world.setState(result.id, FoundationState::Built);
+				ids[left == 0 ? 0 : 1] = result.id;
+			}
+			return ids;
 		}
 
 		ConstructionWorld world;
@@ -250,6 +264,48 @@ namespace {
 		const WallClosure closure(world, squareClosedBy(0, 0, 4000, 4000));
 		EXPECT_TRUE(closure.shutsIn({2.0F, 2.0F}));
 		EXPECT_FALSE(closure.shutsIn({12.0F, 2.0F}));
+	}
+
+	// Three Standard walls on each of two foundations meeting at a seam, their top and bottom walls ending 0.204 m
+	// apart across it: the west top wall, a blueprint, closes the one room the six make, so it is built from outside
+	// and shuts in whoever is on either side of the seam.
+	TEST_F(WallStandTest, TheWallThatClosesARoomAcrossASeamIsBuiltFromOutside) {
+		const auto [west, east] = foundationPair();
+		wall({3898, 102}, {102, 102}, true, west);
+		wall({102, 102}, {102, 3898}, true, west);
+		wall({4102, 102}, {7898, 102}, true, east);
+		wall({7898, 102}, {7898, 3898}, true, east);
+		wall({7898, 3898}, {4102, 3898}, true, east);
+		const SegmentId	  closing = wall({102, 3898}, {3898, 3898}, false, west);
+		const WallClosure closure(world, closing);
+		expectOneStandToward(closure.stands(), {0.0F, 1.0F});
+		EXPECT_TRUE(closure.shutsIn({2.0F, 2.0F}));
+		EXPECT_TRUE(closure.shutsIn({6.0F, 2.0F})) << "across the seam, the same room";
+		EXPECT_FALSE(closure.shutsIn({4.0F, 5.0F}));
+	}
+
+	// Both foundations walled whole, the east one's seam wall a blueprint, back to back with the west's. Its west side
+	// opens past the slot onto the west room, whose built door leads out; its east side onto the east room it closes.
+	// Built from the west, and it shuts in only the east room.
+	TEST_F(WallStandTest, AWallBackToBackWithItsNeighbourOpensPastTheSlotOntoTheNeighboursRoom) {
+		const auto [west, east] = foundationPair();
+		const SegmentId westOuter = wall({102, 3898}, {102, 102}, true, west);
+		wall({102, 102}, {3898, 102}, true, west);
+		wall({3898, 102}, {3898, 3898}, true, west);
+		wall({3898, 3898}, {102, 3898}, true, west);
+		wall({4102, 102}, {7898, 102}, true, east);
+		wall({7898, 102}, {7898, 3898}, true, east);
+		wall({7898, 3898}, {4102, 3898}, true, east);
+		const SegmentId closing = wall({4102, 3898}, {4102, 102}, false, east);
+		{
+			const WallClosure sealedEitherWay(world, closing);
+			EXPECT_EQ(sealedEitherWay.stands().size(), 2U) << "both rooms sealed: no side is better";
+		}
+		opening(westOuter, 0.5F, "Door");
+		const WallClosure closure(world, closing);
+		expectOneStandToward(closure.stands(), {-1.0F, 0.0F});
+		EXPECT_TRUE(closure.shutsIn({6.0F, 2.0F}));
+		EXPECT_FALSE(closure.shutsIn({2.0F, 2.0F}));
 	}
 
 	TEST_F(WallStandTest, AnUnknownSegmentHasNoStand) {

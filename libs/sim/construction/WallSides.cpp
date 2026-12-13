@@ -39,7 +39,7 @@ namespace construction {
 			return preset != nullptr ? static_cast<float>(preset->halfThicknessMm) / kMillimetersPerMeter : 0.0F;
 		}
 
-		VertexId rootOf(std::unordered_map<VertexId, VertexId>& parent, VertexId vertex) {
+		VertexId vertexRoot(std::unordered_map<VertexId, VertexId>& parent, VertexId vertex) {
 			auto entry = parent.try_emplace(vertex, vertex).first;
 			while (entry->second != vertex) {
 				vertex = entry->second;
@@ -48,33 +48,50 @@ namespace construction {
 			return vertex;
 		}
 
-		// Whether completing the segment closes a loop: two of the places it touches the rest (its ends, and the free
-		// ends whose seam links land on its side) are joined through built walls other than itself and seam links.
+		// Whether completing the segment closes a loop: two of the places it touches the rest (its ends, and the walls
+		// whose seam links land part way along it) are joined through built walls other than itself and seam links.
 		bool closesALoop(const ConstructionWorld& world, const WallSegment& segment, const std::vector<SeamClosure>& closures) {
 			std::unordered_map<VertexId, VertexId> parent;
 			const auto							   join = [&parent](VertexId first, VertexId second) {
-				  parent[rootOf(parent, first)] = rootOf(parent, second);
+				parent[vertexRoot(parent, first)] = vertexRoot(parent, second);
 			};
 			for (const WallSegment& wall : world.segments()) {
 				if (wall.id != segment.id && isBuilt(wall)) {
 					join(wall.v0, wall.v1);
 				}
 			}
+			// The vertex a link end stands on: the wall's own vertex there, or for a point part way along a wall
+			// other than the segment, either of its ends, which that wall joins. None part way along the segment.
+			const auto anchor = [&world, &segment](SegmentId wallId, const geometry::Vec2i64& point) -> std::optional<VertexId> {
+				const WallSegment* wall = world.getSegment(wallId);
+				if (wall == nullptr) {
+					return std::nullopt;
+				}
+				for (const VertexId vertex : {wall->v0, wall->v1}) {
+					const Vertex* at = world.getVertex(vertex);
+					if (at != nullptr && at->pos == point) {
+						return vertex;
+					}
+				}
+				return wall->id == segment.id ? std::nullopt : std::optional<VertexId>{wall->v0};
+			};
 			std::vector<VertexId> touches{segment.v0, segment.v1};
 			for (const SeamClosure& closure : closures) {
-				if (closure.shape == SeamClosureShape::EndToEnd) {
-					join(closure.end, closure.partnerEnd);
-				} else if (closure.shape == SeamClosureShape::EndToWallSide && closure.partner == segment.id) {
-					touches.push_back(closure.end);
-				} else if (closure.shape == SeamClosureShape::EndToWallSide) {
-					const WallSegment* side = world.getSegment(closure.partner);
-					join(closure.end, side->v0);
-					join(closure.end, side->v1);
+				for (const SeamLink& link : closure.links) {
+					const std::optional<VertexId> from = anchor(link.fromWall, link.from);
+					const std::optional<VertexId> to = anchor(link.toWall, link.to);
+					if (from && to) {
+						join(*from, *to);
+					} else if (from && link.toWall == segment.id) {
+						touches.push_back(*from);
+					} else if (to && link.fromWall == segment.id) {
+						touches.push_back(*to);
+					}
 				}
 			}
 			std::vector<VertexId> roots;
 			for (const VertexId touch : touches) {
-				roots.push_back(rootOf(parent, touch));
+				roots.push_back(vertexRoot(parent, touch));
 			}
 			std::ranges::sort(roots);
 			return std::adjacent_find(roots.begin(), roots.end()) != roots.end();
@@ -107,7 +124,11 @@ namespace construction {
 					continue;
 				}
 				const WallSegment* behind = world.getSegment(closure.wall == segment.id ? closure.partner : closure.wall);
-				const double	   past = static_cast<double>(halfThicknessMeters(segment) + 2.0F * halfThicknessMeters(*behind)) * kMillimetersPerMeter +
+				if (behind == nullptr) {
+					continue;
+				}
+				const double past =
+					static_cast<double>(halfThicknessMeters(segment) + 2.0F * halfThicknessMeters(*behind)) * kMillimetersPerMeter +
 									static_cast<double>(2 * snap_guides::kFlushInsetSafetyMm) + kSideProbeMillimeters;
 				return sideProbe(from, to, fraction, left, past);
 			}

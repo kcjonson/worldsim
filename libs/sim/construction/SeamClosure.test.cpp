@@ -205,13 +205,14 @@ namespace {
 		ASSERT_EQ(closures.size(), 2U);
 		for (const SeamClosure& closure : closures) {
 			EXPECT_EQ(closure.shape, SeamClosureShape::EndToEnd);
-			EXPECT_EQ(std::abs(closure.linkTo.x - closure.linkFrom.x), 204);
+			ASSERT_EQ(closure.links.size(), 1U);
+			EXPECT_EQ(std::abs(closure.links.front().to.x - closure.links.front().from.x), 204);
 		}
 		const std::vector<RoomFace> rooms = detectRooms(world);
 		ASSERT_EQ(rooms.size(), 1U);
 		EXPECT_EQ(rooms.front().boundingSegmentIds.size(), 6U) << "the six walls, and no link";
 		expectFillsJoinTheirWalls();
-		EXPECT_TRUE(unclosedSeamPairs(world, closures, SeamWalls::Built, ConstructionRegistry::Get().constraints().minParallelClearanceMm).empty());
+		EXPECT_TRUE(seamState(world, SeamWalls::Built, ConstructionRegistry::Get().constraints().minParallelClearanceMm).unclosed.empty());
 	}
 
 	// A walled whole and B on three sides: B's ends close against the side of A's wall on the seam. Two rooms,
@@ -222,7 +223,7 @@ namespace {
 		const std::vector<SeamClosure> closures = seamClosures(world, SeamWalls::Built);
 		ASSERT_EQ(closures.size(), 2U);
 		for (const SeamClosure& closure : closures) {
-			EXPECT_TRUE(closure.hasLink());
+			EXPECT_EQ(closure.links.size(), 1U);
 		}
 		EXPECT_EQ(detectRooms(world).size(), 2U);
 		expectFillsJoinTheirWalls();
@@ -235,7 +236,7 @@ namespace {
 		const std::vector<SeamClosure> closures = seamClosures(world, SeamWalls::Built);
 		ASSERT_EQ(closures.size(), 1U);
 		EXPECT_EQ(closures.front().shape, SeamClosureShape::BackToBack);
-		EXPECT_FALSE(closures.front().hasLink());
+		EXPECT_EQ(closures.front().links.size(), 2U) << "a cap across each end of the slot";
 		EXPECT_EQ(detectRooms(world).size(), 2U);
 		expectFillsJoinTheirWalls();
 	}
@@ -263,23 +264,28 @@ namespace {
 		ASSERT_NE(world.addOpening(seamWall, 0.235F, "Door", "Wood", "Regular"), kInvalidOpening);
 		EXPECT_EQ(wall({rightCorner[2], rightCorner[3]}, "Heavy", second), ValidationCode::WallEndsOnOpening);
 	}
-	// Back to back, an opening anywhere on the stretch the two walls share is refused, in either order.
+	// Back to back, an opening anywhere on the stretch the two walls share is refused, in either order: a door or a
+	// window in one seam wall first refuses the other.
 	TEST_F(SeamClosureTest, NoOpeningInWallsBackToBack) {
+		for (const char* type : {"Door", "Window"}) {
+			SCOPED_TRACE(type);
+			world = ConstructionWorld{};
 		layPair({});
 		wallPair("Standard", Walled::FourSides, "Standard", Walled::FourSides, false);
 		const std::array<Vec2i64, 4> leftCorner = flushCorners(false, "Standard");
 		const std::array<Vec2i64, 4> rightCorner = flushCorners(true, "Standard");
+			{
 		const ConstructionValidator	 validator(ConstructionRegistry::Get().constraints(), world);
 		for (const SegmentId seamWall : {between(leftCorner[2], leftCorner[1]), between(rightCorner[3], rightCorner[0])}) {
-			for (const char* type : {"Door", "Window"}) {
 				EXPECT_EQ(validator.validateOpening(seamWall, 0.5F, type, "Wood", "Regular").code, ValidationCode::OpeningOntoWall);
 			}
 		}
-
-		const SegmentId rightSeamWall = between(rightCorner[3], rightCorner[0]);
-		world.removeSegment(rightSeamWall);
-		ASSERT_NE(world.addOpening(between(leftCorner[2], leftCorner[1]), 0.5F, "Window", "Wood", "Regular"), kInvalidOpening);
+			world.removeSegment(between(rightCorner[3], rightCorner[0]));
+			const OpeningId opening = world.addOpening(between(leftCorner[2], leftCorner[1]), 0.5F, type, "Wood", "Regular");
+			ASSERT_NE(opening, kInvalidOpening);
+			world.setOpeningState(opening, FoundationState::Built);
 		EXPECT_EQ(wall({rightCorner[3], rightCorner[0]}, "Standard", second), ValidationCode::WallEndsOnOpening);
+	}
 	}
 
 	// A wall ending near the neighbour's wall but not where a closure would close the gap is refused.
@@ -316,17 +322,91 @@ namespace {
 		EXPECT_TRUE(seamClosures(world, SeamWalls::Every).empty());
 	}
 
-	// Demolishing either wall of a closure in any order leaves the closures and rooms of the walls that remain:
-	// closures are worked out from what stands, never kept.
+	// Demolishing the two walls of a closure, in either order, leaves the closures and rooms of the walls that remain:
+	// closures are worked out from what stands, never kept. Building them back in either order restores the room.
 	TEST_F(SeamClosureTest, DemolishingAWallTakesItsClosuresWithIt) {
+		for (const bool rightFirst : {false, true}) {
+			SCOPED_TRACE(rightFirst ? "B's wall first" : "A's wall first");
+			world = ConstructionWorld{};
 		layPair({});
 		wallPair("Standard", Walled::ThreeSides, "Standard", Walled::ThreeSides, false);
 		const std::array<Vec2i64, 4> leftCorner = flushCorners(false, "Standard");
-		world.removeSegment(between(leftCorner[3], leftCorner[2]));
+			const std::array<Vec2i64, 4>				rightCorner = flushCorners(true, "Standard");
+			const std::array<Vec2i64, 2>				leftTop{leftCorner[3], leftCorner[2]};
+			const std::array<Vec2i64, 2>				rightTop{rightCorner[2], rightCorner[3]};
+			const std::array<std::array<Vec2i64, 2>, 2> order = rightFirst ? std::array{rightTop, leftTop} : std::array{leftTop, rightTop};
+			world.removeSegment(between(order[0][0], order[0][1]));
+			EXPECT_EQ(seamClosures(world, SeamWalls::Built).size(), 1U) << "the bottom closure alone";
+			EXPECT_TRUE(detectRooms(world).empty());
+			world.removeSegment(between(order[1][0], order[1][1]));
 		EXPECT_EQ(seamClosures(world, SeamWalls::Built).size(), 1U);
 		EXPECT_TRUE(detectRooms(world).empty());
-		ASSERT_EQ(wall({leftCorner[3], leftCorner[2]}, "Standard", first), ValidationCode::Ok);
+			ASSERT_EQ(wall(order[1], "Standard", rightFirst ? first : second), ValidationCode::Ok);
+			ASSERT_EQ(wall(order[0], "Standard", rightFirst ? second : first), ValidationCode::Ok);
+			EXPECT_EQ(seamClosures(world, SeamWalls::Built).size(), 2U);
 		EXPECT_EQ(detectRooms(world).size(), 1U);
+	}
+	}
+
+	// A pair already left unclosed (a wall committed short of the neighbour's, past the rule) does not refuse a later
+	// wall it has nothing to do with, even one that T-joins the short wall and splits it into new segments.
+	TEST_F(SeamClosureTest, AnUnclosedPairAlreadyStandingRefusesNoUnrelatedWall) {
+		layPair({});
+		wallPair("Standard", Walled::ThreeSides, "Standard", Walled::ThreeSides, false);
+		const std::array<Vec2i64, 4> rightCorner = flushCorners(true, "Standard");
+		world.removeSegment(between(rightCorner[2], rightCorner[3]));
+		const Vec2i64 shortEnd = pairFrame.at(kSide + 300.0, kSide - 102.0);
+		ASSERT_TRUE(world.commitSegment(rightCorner[2], shortEnd, "Wood", "Standard", second, world.version()).ok());
+		const std::int64_t clearance = ConstructionRegistry::Get().constraints().minParallelClearanceMm;
+		ASSERT_EQ(seamState(world, SeamWalls::Every, clearance).unclosed.size(), 1U);
+		EXPECT_EQ(
+			wall({pairFrame.at(kSide + 2000.0, 102.0), pairFrame.at(kSide + 2000.0, kSide - 102.0)}, "Standard", second), ValidationCode::Ok
+		) << "a partition from B's bottom wall to its short top wall";
+		EXPECT_EQ(seamState(world, SeamWalls::Every, clearance).unclosed.size(), 1U) << "the same pair, by its new segment";
+	}
+
+	// Cutting part of B's floor away keeps the closures while the two foundations still meet, and drops them once a
+	// cut along the seam parts them.
+	TEST_F(SeamClosureTest, ACutKeepsTheClosuresWhileTheFoundationsStillMeet) {
+		for (const bool alongTheSeam : {false, true}) {
+			SCOPED_TRACE(alongTheSeam ? "cut along the seam" : "cut away from the seam");
+			world = ConstructionWorld{};
+			const Frame		   frame;
+			const CommitResult left =
+				world.commitFoundation({frame.at(0, 0), frame.at(kSide, 0), frame.at(kSide, kSide), frame.at(0, kSide)}, "Wood");
+			const CommitResult right = world.commitFoundation(
+				{frame.at(kSide, 0), frame.at(3 * kSide, 0), frame.at(3 * kSide, kSide), frame.at(kSide, kSide)}, "Wood"
+			);
+			ASSERT_TRUE(left.ok() && right.ok());
+			first = left.id;
+			second = right.id;
+			pairFrame = frame;
+			world.setState(first, FoundationState::Built);
+			world.setState(second, FoundationState::Built);
+			for (const auto& ends : wallsOf(false, "Standard", Walled::FourSides)) {
+				ASSERT_EQ(wall(ends, "Standard", first), ValidationCode::Ok);
+			}
+			const std::array<std::array<Vec2i64, 2>, 3> uOpenToTheSeam{{
+				{frame.at(kSide + 102.0, 102.0), frame.at(kSide + 3898.0, 102.0)},
+				{frame.at(kSide + 3898.0, 102.0), frame.at(kSide + 3898.0, kSide - 102.0)},
+				{frame.at(kSide + 3898.0, kSide - 102.0), frame.at(kSide + 102.0, kSide - 102.0)},
+			}};
+			for (const auto& ends : uOpenToTheSeam) {
+				ASSERT_EQ(wall(ends, "Standard", second), ValidationCode::Ok);
+			}
+			ASSERT_EQ(seamClosures(world, SeamWalls::Built).size(), 2U);
+			const double		 from = alongTheSeam ? kSide : 2 * kSide;
+			const double		 to = alongTheSeam ? kSide + 50.0 : 3 * kSide;
+			const geometry::Ring piece{frame.at(from, 0), frame.at(to, 0), frame.at(to, kSide), frame.at(from, kSide)};
+			const geometry::Ring outline =
+				alongTheSeam ? geometry::Ring{frame.at(to, 0), frame.at(3 * kSide, 0), frame.at(3 * kSide, kSide), frame.at(to, kSide)}
+							 : geometry::Ring{frame.at(kSide, 0), frame.at(from, 0), frame.at(from, kSide), frame.at(kSide, kSide)};
+			const RemovalCommitResult removal = world.commitRemoval(second, piece, outline);
+			ASSERT_TRUE(removal.ok());
+			ASSERT_EQ(world.completeRemoval(removal.id), CommitStatus::Ok);
+			EXPECT_EQ(areSeamPartners(*world.get(first), *world.get(second)), !alongTheSeam);
+			EXPECT_EQ(seamClosures(world, SeamWalls::Built).size(), alongTheSeam ? 0U : 2U);
+		}
 	}
 
 	// A square filling the notch of an L meets it along two edges at the L's reflex corner. Walled whole, in either
@@ -393,10 +473,9 @@ namespace {
 						world = ConstructionWorld{};
 						layPair({.degrees = degrees});
 						wallPair(leftPreset, layout.left, rightPreset, layout.right, rightFirst);
-						const std::vector<SeamClosure> closures = seamClosures(world, SeamWalls::Built);
 						EXPECT_EQ(detectRooms(world).size(), layout.rooms);
-						EXPECT_TRUE(unclosedSeamPairs(world, closures, SeamWalls::Built, ConstructionRegistry::Get().constraints().minParallelClearanceMm)
-										.empty());
+						EXPECT_TRUE(seamState(world, SeamWalls::Built, ConstructionRegistry::Get().constraints().minParallelClearanceMm)
+										.unclosed.empty());
 						expectFillsJoinTheirWalls();
 					}
 				}
