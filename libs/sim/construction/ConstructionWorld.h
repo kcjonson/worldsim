@@ -358,6 +358,9 @@ namespace construction {
 		// meet the wall tool takes this one, the same tie as construction::pointedFoundation.
 		FoundationId lowestFoundationAt(const geometry::Vec2i64& point) const;
 
+		// Every foundation `point` is on, its outline included, in ascending id.
+		std::vector<FoundationId> foundationsAt(const geometry::Vec2i64& point) const;
+
 		// Whether a wall hosted on `foundation` ends at `vertex`.
 		bool vertexOnFoundation(const Vertex& vertex, FoundationId foundation) const;
 

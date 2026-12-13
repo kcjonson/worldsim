@@ -955,12 +955,18 @@ namespace construction {
 	}
 
 	FoundationId ConstructionWorld::lowestFoundationAt(const geometry::Vec2i64& point) const {
+		const std::vector<FoundationId> on = foundationsAt(point);
+		return on.empty() ? kInvalidFoundation : on.front();
+	}
+
+	std::vector<FoundationId> ConstructionWorld::foundationsAt(const geometry::Vec2i64& point) const {
+		std::vector<FoundationId> on;
 		for (const Foundation& foundation : foundations_) {
 			if (geometry::pointInPolygon(point, foundation.ring) != geometry::PointInPolygon::Outside) {
-				return foundation.id;
+				on.push_back(foundation.id);
 			}
 		}
-		return kInvalidFoundation;
+		return on;
 	}
 
 	bool ConstructionWorld::vertexOnFoundation(const Vertex& vertex, FoundationId foundation) const {

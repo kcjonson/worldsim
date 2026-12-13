@@ -1948,7 +1948,15 @@ namespace world_sim {
 			 }
 		};
 		if (wallHomes_.empty()) {
-			for (const ec::FoundationId foundation : ec::foundationsInReach(constructionWorld_, pointer, snappingAtZoom())) {
+			// The foundations in the pointer's reach, and those the placed point is on, for a point a wall end
+			// or a guide carried there from outside every catch.
+			std::vector<ec::FoundationId> open = ec::foundationsInReach(constructionWorld_, pointer, snappingAtZoom());
+			for (const ec::FoundationId foundation : constructionWorld_.foundationsAt(geometry::quantize(points_.back()))) {
+				if (std::ranges::find(open, foundation) == open.end()) {
+					open.push_back(foundation);
+				}
+			}
+			for (const ec::FoundationId foundation : open) {
 				if (foundation != wallHost_) {
 					addHome(WallHome{.foundation = foundation});
 				}
@@ -1990,9 +1998,9 @@ namespace world_sim {
 					order.push_back(&home);
 				}
 			}
-			// When none takes it, the chain stays where its point lands on the foundation: the one it shows on
-			// first, so the refusal reads against the foundation the player is going round, then the named one,
-			// then the rest. With the point on none of them, the named one.
+			// When none takes it, the chain goes where its point lands on the foundation: the named one first, so
+			// it stays on the pointer's side, then the one it shows on, then the rest. With the point on none of
+			// them, the named one.
 			std::vector<WallPointCheck> checks;
 			std::optional<std::size_t>	taker;
 			for (const WallHome* home : order) {
@@ -2005,7 +2013,9 @@ namespace world_sim {
 			if (!taker) {
 				std::vector<std::size_t> preference(order.size());
 				std::iota(preference.begin(), preference.end(), std::size_t{0});
-				std::ranges::stable_partition(preference, [&](std::size_t index) { return order[index]->foundation == wallHost_; });
+				std::ranges::stable_partition(preference.begin() + 1, preference.end(), [&](std::size_t index) {
+					return order[index]->foundation == wallHost_;
+				});
 				const auto landed = std::ranges::find_if(preference, [&](std::size_t index) { return checks[index].host == order[index]->foundation; });
 				taker = landed != preference.end() ? *landed : 0;
 			}

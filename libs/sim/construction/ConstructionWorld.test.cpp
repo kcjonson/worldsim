@@ -225,6 +225,9 @@ TEST(ConstructionWorldTests, APointOnASharedEdgeIsOnBothAndFoundationAtTieBreaks
 	EXPECT_TRUE(world.isOnFoundation(first.id, {4000, 2000}));
 	EXPECT_TRUE(world.isOnFoundation(second.id, {4000, 2000}));
 	EXPECT_FALSE(world.isOnFoundation(first.id, {4001, 2000}));
+	EXPECT_EQ(world.foundationsAt({4000, 2000}), (std::vector{first.id, second.id}));
+	EXPECT_EQ(world.foundationsAt({4001, 2000}), std::vector{second.id});
+	EXPECT_EQ(world.lowestFoundationAt({4000, 2000}), first.id);
 
 	// A wall vertex is on the foundation its walls are hosted on, wherever it lies.
 	const SegmentCommitResult wall = world.commitSegment({3900, 1000}, {3900, 3000}, "wood", "Standard", first.id, world.version());

@@ -947,14 +947,15 @@ namespace {
 			construction::FoundationId second = construction::kInvalidFoundation;
 		};
 
-		// A click the tool refused: its toast; whether the point it showed was one of the walled foundation's
-		// own inset corners, on a chain hosted there; the foundation the chain showed on; and the one it showed
-		// on before the pointer moved there.
+		// A click the tool refused, with a toast or silently (it proposed nothing): the toast, or "Silent: "
+		// and the verdict's reason; whether the point it showed was one of the walled foundation's own inset
+		// corners, on a chain hosted there; the foundation the chain showed on; and the foundation the pointer
+		// named (construction::pointedFoundation).
 		struct Refusal {
 			std::string				   text;
 			bool					   onOwnCorner = false;
 			construction::FoundationId shownHost = construction::kInvalidFoundation;
-			construction::FoundationId shownBefore = construction::kInvalidFoundation;
+			construction::FoundationId pointerNamed = construction::kInvalidFoundation;
 		};
 
 		// A foundation walled one edge at a time, each edge a chain of its own: which edges (ring edge i runs
@@ -1088,19 +1089,25 @@ namespace {
 
 		// Hovers and clicks `aimed`, adding the refusals it toasts to `refusals`.
 		void clickRecording(construction::FoundationId foundation, glm::vec2 aimed, std::vector<Refusal>& refusals) {
-			const construction::FoundationId shownBefore = drawing->snapshot().wallHost;
 			hover(aimed);
 			const world_sim::DrawingSnapshot shown = drawing->snapshot();
 			const std::size_t				 toastsBefore = toasts.size();
 			clickWith(*drawing, aimed);
+			const assets::SnappingConfig snapping =
+				assets::snappingAtScale(assets::ConstructionRegistry::Get().snapping(), world_sim::testing::kPixelsPerMeter * seen.camera.zoom());
+			const Refusal refused{
+				.onOwnCorner = shown.wallHost == foundation && onInsetCorner(foundation, geometry::quantize(shown.snap->point)),
+				.shownHost = shown.wallHost,
+				.pointerNamed = construction::pointedFoundation(drawing->world(), cedar::Vec2{aimed.x, aimed.y}, snapping, {}),
+			};
+			if (toasts.size() == toastsBefore && !shown.verdict.proposed) {
+				refusals.push_back(refused);
+				refusals.back().text = "Silent: " + shown.verdict.reason;
+			}
 			for (std::size_t index = toastsBefore; index < toasts.size(); ++index) {
 				if (toasts[index].first != "Wall placed") {
-					refusals.push_back(Refusal{
-						.text = toasts[index].first + ": " + toasts[index].second,
-						.onOwnCorner = shown.wallHost == foundation && onInsetCorner(foundation, geometry::quantize(shown.snap->point)),
-						.shownHost = shown.wallHost,
-						.shownBefore = shownBefore,
-					});
+					refusals.push_back(refused);
+					refusals.back().text = toasts[index].first + ": " + toasts[index].second;
 				}
 			}
 		}
@@ -1344,9 +1351,9 @@ TEST_F(DrawingWallNeighboursTest, AHelperOverTheNeighbourNeverSettlesOntoItsWall
 // Heavy), and 2 starts (corner 0 forward, corner 1 backward): 96 worlds, each one loop and four edges. The
 // aim moves round kAimPixels from click to click. A foundation walled alone takes every click and closes.
 // Its neighbour gets every edge that is neither beside the first's walls nor in line with one
-// (kAlwaysWalled); where the turn leaves no wall exactly parallel to another, every edge and no refusal.
-// The only refusals it may meet are main's: "walls too close" on its own corner, and "walls overlap" on a
-// chain already showing on the walled foundation, where the click lands on that foundation's wall.
+// (kAlwaysWalled). The only refusals it may meet are main's: "walls too close" on its own corner, and
+// "walls overlap" on a chain showing on the walled foundation the pointer names, where the click lands on
+// that foundation's wall. A click refused silently fails it.
 TEST_F(DrawingWallNeighboursTest, EachFoundationOfAPairIsWalledWholeAndItsNeighbourGetsWhatTheClearanceRuleLeaves) {
 	// Ring edges run south, east, north, west. The east foundation keeps its east edge in every meeting,
 	// and its south and north edges unless they continue the west one's (WholeEdge) or meet its walls end
@@ -1365,8 +1372,6 @@ TEST_F(DrawingWallNeighboursTest, EachFoundationOfAPairIsWalledWholeAndItsNeighb
 	int worlds = 0;
 	for (const AlwaysWalled& expected : kAlwaysWalled) {
 		for (const float degrees : {0.0F, 28.7F, 68.0F}) {
-			// At these turns the millimetre corners leave no wall of the pair exactly parallel to another.
-			const bool noParallelWalls = degrees != 0.0F && (expected.meeting == Meeting::PartOfAnEdge || expected.meeting == Meeting::OffsetEdges);
 			for (const auto& [pixelsPerMeter, thickness] : {std::pair{24.0F, "Light"}, std::pair{160.0F, "Heavy"}}) {
 				for (const auto& [start, step] : {std::pair{std::size_t{0}, 1}, std::pair{std::size_t{1}, -1}}) {
 					for (const bool secondWalledFirst : {false, true}) {
@@ -1390,17 +1395,16 @@ TEST_F(DrawingWallNeighboursTest, EachFoundationOfAPairIsWalledWholeAndItsNeighb
 
 						const EdgeWalls			   walledBeside = wallEachEdge(beside, start, step, aim);
 						const std::array<bool, 4>& always = secondWalledFirst ? expected.west : expected.east;
+						// The shared-edge wall is not asserted: main's clearance rule refuses it only when the millimetre
+						// corners leave it exactly parallel to the first's, which some turns do and some don't.
 						for (std::size_t edge = 0; edge < 4; ++edge) {
-							EXPECT_TRUE(walledBeside.built[edge] || !(always[edge] || noParallelWalls)) << "edge " << edge;
+							EXPECT_TRUE(walledBeside.built[edge] || !always[edge]) << "edge " << edge;
 						}
 						EXPECT_TRUE(walledBeside.onOwnCorners);
-						if (noParallelWalls) {
-							EXPECT_TRUE(walledBeside.refusals.empty()) << walledBeside.refusals.front().text;
-						}
 						for (const Refusal& refusal : walledBeside.refusals) {
 							const bool clearance = refusal.text == "Invalid point: walls too close" && refusal.onOwnCorner && refusal.shownHost == beside;
 							const bool onTheWalledOne =
-								refusal.text == "Invalid point: walls overlap" && refusal.shownHost == alone && refusal.shownBefore == alone;
+								refusal.text == "Invalid point: walls overlap" && refusal.shownHost == alone && refusal.pointerNamed == alone;
 							EXPECT_TRUE(clearance || onTheWalledOne) << refusal.text;
 						}
 						EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
@@ -1412,10 +1416,11 @@ TEST_F(DrawingWallNeighboursTest, EachFoundationOfAPairIsWalledWholeAndItsNeighb
 	EXPECT_EQ(worlds, 96);
 }
 
-// With the chain showing on the small foundation of a part-of-an-edge pair, a click along the shared edge
-// that neither foundation takes is refused against the small one, the one being walled; the chain does not
-// hop onto the big one beside it, though the pointer is a pixel over it.
-TEST_F(DrawingWallNeighboursTest, AClickNoFoundationTakesIsRefusedOnTheFoundationShown) {
+// With the chain on the small foundation of a part-of-an-edge pair, a click along the shared edge that
+// neither foundation takes is refused on the side the pointer is on: a pixel inside the small one, against
+// the small one, the chain staying put; a pixel over the big one, against the big one's wall, where the
+// chain shows while the pointer is there.
+TEST_F(DrawingWallNeighboursTest, AClickNoFoundationTakesIsRefusedOnThePointersSide) {
 	freshTool(96.0F);
 	const Pair pair = buildPair(Meeting::PartOfAnEdge, 0.0F);
 	ASSERT_TRUE(wallRound(pair.first, 0, 1, std::nullopt).closed);
@@ -1424,14 +1429,25 @@ TEST_F(DrawingWallNeighboursTest, AClickNoFoundationTakesIsRefusedOnTheFoundatio
 	clickWith(*drawing, {pixel, -1.0F + pixel}); // the small one's shared corner, a pixel inside it
 	ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
 	ASSERT_EQ(drawing->snapshot().wallHost, pair.second);
-	hover({-pixel, 1.0F - pixel}); // its other shared corner, a pixel over the big one
-	const world_sim::DrawingSnapshot shown = drawing->snapshot();
-	EXPECT_EQ(shown.wallHost, pair.second);
-	EXPECT_GT(shown.points.front().x, 0.0F);
-	EXPECT_EQ(shown.verdict.reason, "walls too close");
-	clickWith(*drawing, {-pixel, 1.0F - pixel});
+
+	hover({pixel, 1.0F - pixel}); // its other shared corner, a pixel inside it
+	EXPECT_EQ(drawing->snapshot().wallHost, pair.second);
+	EXPECT_GT(drawing->snapshot().points.front().x, 0.0F);
+	EXPECT_EQ(drawing->snapshot().verdict.reason, "walls too close");
+	clickWith(*drawing, {pixel, 1.0F - pixel});
 	EXPECT_EQ(drawing->status().pointCount, 1);
 	EXPECT_EQ(lastToast(), "Invalid point: walls too close");
+
+	hover({-pixel, 1.0F - pixel}); // the same corner, a pixel over the big one
+	EXPECT_EQ(drawing->snapshot().wallHost, pair.first);
+	EXPECT_EQ(drawing->snapshot().verdict.reason, "walls overlap");
+	clickWith(*drawing, {-pixel, 1.0F - pixel});
+	EXPECT_EQ(drawing->status().pointCount, 1);
+	EXPECT_EQ(lastToast(), "Invalid point: walls overlap");
+
+	hover({4.0F, 1.0F}); // the small one's far corner, which only it takes
+	EXPECT_EQ(drawing->snapshot().wallHost, pair.second);
+	EXPECT_TRUE(drawing->snapshot().verdict.valid) << drawing->snapshot().verdict.reason;
 }
 
 // Zoomed far out, a pointer just past a foundation's edge catch, over the end of a wall on that edge's
