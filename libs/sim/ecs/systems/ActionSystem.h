@@ -54,8 +54,7 @@ enum class ActionMoment : uint8_t { Started, Finished };
 /// cut short never finishes, and one taking up work already begun (a build on a site with build work on it,
 /// a teardown already under way, a craft batch with a unit made) does not start.
 struct ActionEvent {
-	EntityID	 colonist = kInvalidEntity;
-	ActionType	 type = ActionType::None;
+	EntityID colonist = kInvalidEntity;
 	/// The action entry the action was built from, which a thought source names.
 	assets::EntryHandle<assets::ActionEntry> action;
 	ActionMoment							 moment = ActionMoment::Started;
@@ -161,6 +160,11 @@ public:
 	/// stowed-tool drop).
 	void setDropResourceCallback(DropResourceCallback callback) { m_onDropResource = std::move(callback); }
 
+	/// Told with the colonist as his episode's act begins, once an episode, so a behavior that never reaches its act is
+	/// never announced to the player: the scene raises the behavior's toast. Fires from inside the system's update.
+	using EpisodeActCallback = std::function<void(EntityID colonist)>;
+	void setEpisodeActCallback(EpisodeActCallback callback) { m_onEpisodeAct = std::move(callback); }
+
 	/// What a harvest or pickup found its source to be at the moment it completed.
 	enum class SourceState : uint8_t {
 		Gone,		// already removed (another colonist's cut or clear, a fell): yields nothing
@@ -239,9 +243,9 @@ public:
 	using WallHeldCallback = std::function<void(EntityID blueprintEntity, EntityID colonist)>;
 	void setWallHeldCallback(WallHeldCallback callback) { onWallHeld = std::move(callback); }
 
-	/// Give the chain runner the library, its resolved chains, and the query evaluator. Unwired, a Chain task is an
-	/// error and ends at once. Every Chain task holds handles into `wiring.library`, so whoever reloads the library ends
-	/// every Chain task first.
+	/// Give the chain runner the library, its resolved chains, and the query evaluator. Unwired, a task running a chain
+	/// is an error and ends at once. Every running chain holds handles into `wiring.library`, so whoever reloads the
+	/// library ends every task first.
 	void setChains(ChainWiring wiring) {
 		chainWiring = std::move(wiring);
 		chainNeedSlots.wire(chainWiring.library != nullptr ? chainWiring.library->needIds : std::vector<std::string>{});
@@ -259,7 +263,7 @@ public:
 	/// chain that performs no action, or one the runner is not wired for.
 	[[nodiscard]] bool firstActionNeedsHands(EntityID entity, const ChainStart& start);
 
-	/// The `go` a Chain task walks moves to `target` (the source a nearest-of route reached): the claims the `do` after it
+	/// The `go` a task's chain walks moves to `target` (the source a nearest-of route reached): the claims the `do` after it
 	/// names move from the old target to it, filed with the claim index. The task's route and position are the caller's.
 	/// False (logged) when the claims cannot be taken.
 	bool moveGoTarget(EntityID entity, const ChainTarget& target);
@@ -293,6 +297,14 @@ public:
 	/// smaller: his work ends, the decision holds no walk to it, and he takes a spot on what is left.
 	[[nodiscard]] static bool builderSpotLeft(World& world, const construction::ConstructionWorld* topology, const struct Task& task);
 
+	/// Give the thoughts of every `<think>` step of `chain`, in order, as `entity` running it on `target` would where he
+	/// stands. An episode whose chain only gives thoughts is given them at the roll, his task untouched.
+	void giveThoughts(EntityID entity, const ChainTarget& target, assets::EntryHandle<assets::ChainEntry> chain);
+
+	/// Up to `quantity` of `item` taken from `entity`'s inventory and left as a pile where he stands, by the drop
+	/// callback; what he holds of it bounds what goes. The units set down.
+	uint32_t dropOnGround(EntityID entity, uint32_t item, uint32_t quantity);
+
 private:
 	/// Within this of its task's target a colonist acts. Colonists bound for one point (a station, a shore point) push
 	/// one another apart, so no more than one could ever reach the point itself. Inside the haul and placement legs'
@@ -309,7 +321,7 @@ private:
 	NeedSlots chainNeedSlots;
 
 	ChainWiring chainWiring;
-	/// A Chain task met with the runner unwired has been reported.
+	/// A chain met with the runner unwired has been reported.
 	bool reportedUnwiredChains = false;
 
 	/// Random number generator for yield calculations
@@ -374,7 +386,7 @@ private:
 		struct Memory&		   memory
 	);
 
-	// --- The chain runner: a Task of type Chain, its steps run in order (systems/action/ChainRunner.cpp). ---
+	// --- The chain runner: a Task's chain, its steps run in order (systems/action/ChainRunner.cpp). ---
 
 	/// How a `do` step's start went.
 	enum class DoStart : uint8_t {
@@ -405,7 +417,7 @@ private:
 		struct Inventory&	   inventory;
 	};
 
-	/// One tick of a Chain task: its step's end events, a `go` arriving, a `do` starting, advancing, and completing,
+	/// One tick of a task's chain: its step's end events, a `go` arriving, a `do` starting, advancing, and completing,
 	/// and the steps after them run up to the next that waits.
 	void runChain(float deltaTime, const ChainActor& actor);
 
@@ -445,6 +457,10 @@ private:
 	void headToTarget(EntityID entity, struct Task& task, const ChainTarget& target);
 	/// Whether `target` is an item used from its use areas, whose stand point a creature must reach, not just come near.
 	[[nodiscard]] bool usedFromUseArea(const ChainTarget& target) const;
+	/// He is beside the creature `target` names: within kActionReachMeters of its edge, where it stands when `follows`, else
+	/// where it stood as the walk set off (the target's position). Two creatures push each other apart, so neither ever
+	/// reaches the other's own spot.
+	[[nodiscard]] bool besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const;
 
 	/// The `do` step after the current `go`, which acts on what it walks to; null when the next step is anything else.
 	[[nodiscard]] const assets::DoStep* doStepAfterGo(const struct Task& task) const;
@@ -466,6 +482,19 @@ private:
 	/// what it was handed and has taken are carried already.
 	DoStart
 		 buildTake(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started, ChainLift& alreadyHeld);
+
+	/// What a take of amount `full` or `pack` lifts of `item` where he stands: what fills the need the eating after it eats
+	/// toward, or what his pack has room for, no more than `available` and the target's claim; 0 for any other amount.
+	[[nodiscard]] uint32_t episodeTakeUnits(const ChainActor& actor, const assets::DoStep& step, uint32_t item, uint32_t available) const;
+
+	/// The units of `item` in storage container `target` a take on the rung his task holds may have: what it holds, less
+	/// the shares claims his rung may not bump hold.
+	[[nodiscard]] uint32_t containerUnitsFor(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, uint32_t item);
+
+	/// `every`: the step's walked storage container target moves to the best item of the step's capability it holds that
+	/// his pack has room for and his rung may take, ranked after `taken` (0: from the best), with its claim; true when it
+	/// found one. Asked as the first take starts and after each take that lifted goods, so the step runs once an item.
+	bool takeNextOfEvery(const ChainActor& actor, const assets::DoStep& step, uint32_t taken);
 	bool buildPut(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started);
 	/// `<work>`: Started on a blueprint its guards let it start on, else Ended.
 	DoStart buildWork(const ChainActor& actor, const ChainTarget& target, Action& started);
@@ -521,6 +550,26 @@ private:
 	/// and the walk pointed there. False, with the chain ended for `why`, when the go names no query or finds nothing.
 	bool requeryGo(const ChainActor& actor, const assets::GoStep& go, const char* why);
 
+	/// An episode in bursts whose walk, last to `walked`, is drawn to another creature `drawn`: its label names him from
+	/// then on, on his task line too.
+	void nameEpisodeTarget(const ChainActor& actor, const ChainTarget& walked, const ChainTarget& drawn);
+
+	/// A burst's walk to a colonist sets off: how far off the colonist is, for the first look a game minute on.
+	void startBurstWalk(const ChainActor& actor, const assets::GoStep& go, const ChainTarget& walked);
+
+	/// A burst's walk looked at once a game minute: a colonist out of range, or one a minute's walking has not closed on
+	/// (given up on, less likely in the draw), is drawn again among who is in range now. False, with the chain ended,
+	/// when nobody is.
+	bool checkBurstWalk(const ChainActor& actor, const assets::GoStep& go);
+
+	/// How far off a burst's walk is from its colonist: where the colonist stands, or the spot a walk that does not follow
+	/// ends at.
+	[[nodiscard]] float burstWalkMeters(const ChainActor& actor, const assets::GoStep& go, const ChainTarget& walked) const;
+
+	/// An episode in bursts whose colonist died before the run under way landed: the run starts over, drawing among who is
+	/// left (the chain ends when nobody is). One who died after his burst landed leaves the run to finish.
+	void restartBurstRun(const ChainActor& actor);
+
 	/// Whether another creature's claim takes the current `go`'s target from this one, as its query reads claims.
 	[[nodiscard]] bool goTargetTaken(const ChainActor& actor, const ChainTarget& target);
 
@@ -535,11 +584,16 @@ private:
 	/// target names, the needs the chain serves, and its rung.
 	[[nodiscard]] queries::ClaimReading claimReading(const ChainActor& actor, const assets::DoStep* acting) const;
 
-	/// `<think>`: the thought to its recipients.
-	void giveThought(const ChainActor& actor, const assets::ThinkStep& step, ThoughtEventTypeId thought);
+	/// `<think>`: the thought to its recipients, as `entity`, standing at `standing`, gives it about `target`. With `bursts`,
+	/// a burst of the episode `entity` holds: each thought given to another is sized by the bursts its receiver has heard,
+	/// this run's counted once however many of its thoughts reach him. Whether one was given to another.
+	bool giveThought(
+		EntityID entity, glm::vec2 standing, const ChainTarget& target, assets::ThoughtRecipient to, ThoughtEventTypeId thought, bool bursts
+	);
 
-	/// `<drop>`: what the chain's takes lifted set down by the drop path, and the claims that followed it released.
-	void dropTaken(const ChainActor& actor);
+	/// `<drop>`: what the chain's takes lifted set down by the drop path, or `toGround` as a pile where he stands whatever
+	/// storage container is within reach, and the claims that followed it released.
+	void dropTaken(const ChainActor& actor, bool toGround);
 
 	/// The world a runner's query reads, the colony's storage containers listed only when `readsStorageContainers`: for
 	/// `work`, a work chain's, each above the minimum its own rules keep (AIDecisionSystem::storageContainersAboveMinimum).
@@ -551,8 +605,11 @@ private:
 	[[nodiscard]] double clockSeconds() const;
 
 	/// The action `task` just started begins its episode's act, when the task runs the episode `entity` holds, no act has
-	/// begun, and the action is not a fetch's: the episode's `<ends>` count from now.
+	/// begun, and the action is not a fetch's: the episode's `<ends>` count from its start. An episode in bursts begins a burst
+	/// at each run's first such action.
 	void markEpisodeAct(EntityID entity, const Task& task) const;
+	/// The step `progress` is on is under a `have`'s fetch, which readies a chain's act and is no part of it.
+	[[nodiscard]] bool inFetch(const ChainProgress& progress) const;
 
 	/// A held food's nutrition (0-1 scale), 0.3 for one whose definition gives none.
 	[[nodiscard]] static float nutritionOf(const std::string& food);
@@ -579,8 +636,12 @@ private:
 	/// by name, of the pack's edible units; null when it holds none.
 	[[nodiscard]] static const std::string* heldEdibleUnit(const struct Inventory& inventory);
 
-	/// The action is missing the target data a primitive acts on (one started without the factory that supplies it):
-	/// a warning naming the action, and the row takes nothing.
+	/// The held edible unit of `preferred` when he holds one, else heldEdibleUnit's: a `<consume>` goes on eating what it
+	/// set out to eat, and an eating after a chain's take sets out to eat what the take lifted.
+	[[nodiscard]] static const std::string* heldEdibleUnit(const struct Inventory& inventory, uint32_t preferred);
+
+	/// The action is missing the target data a primitive acts on (its `do` set none): a warning naming the action, and
+	/// the row takes nothing.
 	bool refuseWithoutTarget(const struct Action& action, const char* element);
 
 	/// `<take>`: take from the action's target into hands or pack. A harvestable, a loose pile, or a storage container (its
@@ -730,6 +791,8 @@ private:
 
 	/// Callback for dropping loose units as a ground pile
 	DropResourceCallback m_onDropResource = nullptr;
+
+	EpisodeActCallback m_onEpisodeAct = nullptr;
 
 	/// Callback taking a harvested or picked-up source from the world
 	TakeSourceCallback m_onTakeSource = nullptr;

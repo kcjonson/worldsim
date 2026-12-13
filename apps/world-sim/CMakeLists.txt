@@ -63,6 +63,7 @@ add_library(world-sim-game STATIC
     # Game scene - world subsystems
     scenes/game/world/MoveOrderGoal.cpp
     scenes/game/world/WorldPointer.cpp
+    scenes/game/world/mood/EpisodeMarkers.cpp
     scenes/game/world/placement/BlockedMarkers.cpp
     scenes/game/world/placement/GhostRenderer.cpp
     scenes/game/world/placement/PlacementMode.cpp
@@ -102,6 +103,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/ConstructionStateJson.cpp
     scenes/game/dev/DevCommandHandler.cpp
     scenes/game/dev/DevJson.cpp
+    scenes/game/dev/EpisodeJson.cpp
     scenes/game/dev/SightJson.cpp
     scenes/game/dev/DrawingStateJson.cpp
     scenes/game/dev/FoundationModifyCommand.cpp
@@ -112,6 +114,8 @@ add_library(world-sim-game STATIC
     scenes/game/dev/PointList.cpp
     scenes/game/dev/TestBase.cpp
     scenes/game/dev/ViewConfigCommand.cpp
+    scenes/game/dev/WallViewCommand.cpp
+    scenes/game/dev/WorkCommand.cpp
     scenes/game/GameScene.cpp
     scenes/settings/SettingsScene.cpp
 )
@@ -172,6 +176,7 @@ if(BUILD_TESTING)
         scenes/game/dev/ConstructionStateJson.test.cpp
         scenes/game/dev/DevJson.test.cpp
         scenes/game/dev/DrawingStateJson.test.cpp
+        scenes/game/dev/EpisodeJson.test.cpp
         scenes/game/dev/FoundationModifyCommand.test.cpp
         scenes/game/dev/GiveShortfall.test.cpp
         scenes/game/dev/GpuHoldCommand.test.cpp
@@ -180,18 +185,23 @@ if(BUILD_TESTING)
         scenes/game/dev/SightJson.test.cpp
         scenes/game/dev/TestBase.test.cpp
         scenes/game/dev/ViewConfigCommand.test.cpp
+        scenes/game/dev/WallViewCommand.test.cpp
+        scenes/game/dev/WorkCommand.test.cpp
         scenes/game/GameSceneEntry.test.cpp
         scenes/game/world/MoveOrderGoal.test.cpp
         scenes/game/world/WorldPointer.test.cpp
         scenes/game/world/construction/CommittedGeometryCache.test.cpp
         scenes/game/world/construction/DrawingFeedback.test.cpp
+        scenes/game/world/construction/DrawingSeams.test.cpp
         scenes/game/world/construction/DrawingSystem.test.cpp
+        scenes/game/world/mood/EpisodeMarkers.test.cpp
         scenes/game/world/placement/GhostRenderer.test.cpp
         scenes/game/world/placement/PlacementSystem.test.cpp
         scenes/game/world/selection/SelectionSystem.test.cpp
         scenes/game/ui/adapters/GlobalTaskAdapter.test.cpp
         scenes/game/ui/adapters/SelectionAdapter.test.cpp
         scenes/game/ui/adapters/TaskRowText.test.cpp
+        scenes/game/ui/dialogs/ColonistDetailsModel.test.cpp
         scenes/game/ui/dialogs/CraftingDialogModel.test.cpp
         scenes/game/ui/dialogs/StorageConfigDialogModel.test.cpp
         scenes/game/ui/models/EntityInfoModel.test.cpp

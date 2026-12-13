@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/argue: Argue. See /docs/design/game-systems/colonists/mood.md (Social). One-sided, in ten bursts: he walks to a
+     colonist and argues at him a minute at a time, and the target gets one thought that grows with what he heard and
+     keeps doing what he was doing. -->
+<behavior id="argue" label="Arguing with {target}">
+  <!-- Ramp 25 / 15, base 8, cooldown 12 h. -->
+  <lowMood rampStart="25" rampFull="15" base="8" cooldownHours="12" announce="picked_an_argument" tendency="Argues" toast="warn" card="Arguing">
+    <!-- An awake colonist within his range; with nobody in it he does not argue. -->
+    <target query="who_to_argue_with"/>
+    <!-- Dislikes the target x3: relationships answer it. -->
+    <weight when="dislikes(target)" multiply="3"/>
+    <!-- Target also low x2: his mood under 30. -->
+    <weight when="human_mood(target) &lt; 0.3" multiply="2"/>
+    <effect chain="argue"/>
+    <!-- Ten bursts of a minute, within 15 minutes of the first. -->
+    <bursts count="10"/>
+    <ends after="task"/>
+    <ends hours="0.25"/>
+    <!-- Small relief, by the bursts delivered. -->
+    <relief amount="small" thought="said_my_piece"/>
+    <!-- Low Civility raises his baseline. -->
+    <affinity attribute="civility" from="10" to="0" add="0.5"/>
+  </lowMood>
+
+  <!-- One burst. The target's task is never touched, so nothing is claimed. A target asleep by the time he gets there
+       hears nothing. One who walks out of earshot mid-burst still heard some of it, so the burst lands. -->
+  <chain id="argue">
+    <go query="who_to_argue_with">
+      <ends on="target_asleep"/>
+    </go>
+    <do action="argue">
+      <ends on="target_left" beyond="5"/>
+    </do>
+    <think thought="argued_at" to="target"/>
+    <do action="pause"/>
+  </chain>
+
+  <!-- Drawn at the pick, again before every burst, and on the way once a game minute. Range: 30 m, a starting value,
+       measured to where each stands now. An awake colony member he saw lately: nearer first; the one his latest burst
+       went to, worth 9 m nearer once a burst has landed; one he gave up walking after, 20 m farther; one whose doings
+       pull him down, up to 6 m nearer when that is the whole of what he feels. With neither the cause of his mood, he
+       stays with one beside him 10 times in 11 and turns to one 2 m off from one 15 m off 5 times in 6; with the other
+       the whole cause he stays 4 times in 5, and with the one he is on the whole cause he turns only 1 time in 4. -->
+  <query id="who_to_argue_with" pick="weighted">
+    <from kind="colonist"/>
+    <exclude fact="distance" above="30"/>
+    <exclude fact="sleeping"/>
+    <weigh fact="distance" by="-1"/>
+    <weigh fact="latest_target" by="9"/>
+    <weigh fact="gave_up_on" by="-20"/>
+    <weigh fact="mood_source" by="-6"/>
+  </query>
+
+  <!-- A minute of arguing. -->
+  <action id="argue" label="Argue" seconds="1" hands="any" interruptable="true"/>
+</behavior>

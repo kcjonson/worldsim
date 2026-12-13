@@ -172,7 +172,7 @@ namespace world_sim {
 			[[nodiscard]] ecs::Action startedCraft() {
 				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
 				chains = ecs::testing::WiredChains::of(
-					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);
 				ecs::testing::wireChains(world, ecs::testing::shippedEntries(), chains);
 				world.addComponent<ecs::Position>(station, ecs::Position{{0.0F, 0.0F}});

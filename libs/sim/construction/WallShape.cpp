@@ -24,15 +24,6 @@ namespace construction {
 			return foundation::hashCombine(hash, foundation::hashBytes(text.data(), text.size()));
 		}
 
-		// The point `distanceMm` along the segment from a toward b, to the nearest millimetre.
-		geometry::Vec2i64 along(const geometry::WallSegment& segment, std::int64_t distanceMm) {
-			const double dx = static_cast<double>(segment.b.x - segment.a.x);
-			const double dy = static_cast<double>(segment.b.y - segment.a.y);
-			const double length = std::hypot(dx, dy);
-			const double fraction = length > 0.0 ? static_cast<double>(distanceMm) / length : 0.0;
-			return {segment.a.x + std::llround(dx * fraction), segment.a.y + std::llround(dy * fraction)};
-		}
-
 	} // namespace
 
 	std::vector<WallGraphShape> wallGraphShapes(const ConstructionWorld& world, double taperFraction) {
@@ -93,7 +84,7 @@ namespace construction {
 				for (std::size_t member = 0; member < graph.size(); ++member) {
 					const WallSegment& record = records[usable[graph[member]]];
 					const auto		   gaps = gapsBySegment.find(record.id);
-					if (!isBuilt(record) || gaps == gapsBySegment.end()) {
+					if (gaps == gapsBySegment.end()) {
 						continue;
 					}
 					const OpeningGaps& openings = gaps->second;
@@ -102,15 +93,22 @@ namespace construction {
 						WallNotchSpec  notch;
 						notch.opening = openings.openings[index];
 						notch.segment = record.id;
-						notch.from = along(shape.geometrySegments[member], openings.gaps[index].fromMm);
-						notch.to = along(shape.geometrySegments[member], openings.gaps[index].toMm);
+						const geometry::WallSegment& wall = shape.geometrySegments[member];
+						notch.from = pointAlong(wall.a, wall.b, openings.gaps[index].fromMm);
+						notch.to = pointAlong(wall.a, wall.b, openings.gaps[index].toMm);
 						notch.wallHalfMm = shape.geometrySegments[member].halfThicknessMm;
+						notch.openingHalfMm = opening != nullptr ? openingHalfThicknessMm(*opening) : 0;
+						notch.sillMm = openings.types[index]->sillMm;
+						notch.headMm = openings.types[index]->headMm;
 						notch.door = openings.types[index]->pathable;
 						notch.built = opening != nullptr && opening->state == FoundationState::Built;
 						shape.notches.push_back(notch);
 						shapeHash = foundation::hashCombine(shapeHash, notch.opening);
 						shapeHash = hashPoint(hashPoint(shapeHash, notch.from), notch.to);
 						shapeHash = foundation::hashCombine(shapeHash, (notch.door ? 2U : 0U) | (notch.built ? 1U : 0U));
+						for (const std::int64_t value : {notch.openingHalfMm, notch.sillMm, notch.headMm}) {
+							shapeHash = foundation::hashCombine(shapeHash, static_cast<std::uint64_t>(value));
+						}
 						if (opening != nullptr) {
 							shapeHash = hashText(hashText(shapeHash, opening->type), opening->material);
 						}
@@ -126,8 +124,9 @@ namespace construction {
 		return shapes;
 	}
 
-	std::vector<WallRegion> wallRegions(const WallGraphShape& shape, std::span<const std::uint16_t> heightSteps) {
-		const std::size_t		 count = shape.geometrySegments.size();
+	std::vector<WallRegion> wallRegions(const WallGraphShape& shape, std::span<const std::uint16_t> heightSteps, std::span<const std::uint8_t> takenDown) {
+		const std::size_t count = shape.geometrySegments.size();
+		const auto		  goingDown = [&](std::size_t index) { return !takenDown.empty() && takenDown[index] != 0U; };
 		std::vector<std::size_t> parent(count);
 		std::iota(parent.begin(), parent.end(), std::size_t{0});
 		const auto root = [&](std::size_t index) {
@@ -141,7 +140,7 @@ namespace construction {
 			for (std::size_t second = first + 1; second < count; ++second) {
 				const geometry::WallSegment& other = shape.geometrySegments[second];
 				const bool					 touch = one.a == other.a || one.a == other.b || one.b == other.a || one.b == other.b;
-				if (touch && heightSteps[first] == heightSteps[second]) {
+				if (touch && heightSteps[first] == heightSteps[second] && shape.built[first] == shape.built[second] && goingDown(first) == goingDown(second)) {
 					parent[root(second)] = root(first);
 				}
 			}
@@ -152,11 +151,26 @@ namespace construction {
 			const std::size_t top = root(index);
 			if (regionOfRoot[top] == count) {
 				regionOfRoot[top] = regions.size();
-				regions.push_back({{}, heightSteps[index]});
+				regions.push_back(
+					{.members = {}, .heightSteps = heightSteps[index], .blueprint = shape.built[index] == 0U, .takenDown = goingDown(index)}
+				);
 			}
 			regions[regionOfRoot[top]].members.push_back(index);
 		}
 		return regions;
+	}
+
+	std::uint16_t wallFullHeightSteps(float wallHeightMeters, float heightStepMeters) {
+		const double steps = std::round(static_cast<double>(wallHeightMeters) / static_cast<double>(heightStepMeters));
+		return static_cast<std::uint16_t>(std::clamp(steps, 1.0, static_cast<double>(kMaxWallHeightSteps)));
+	}
+
+	std::uint16_t wallHeightSteps(float progress, std::uint16_t fullSteps) {
+		if (!(progress > 0.0F)) {
+			return 0; // none, and no number: lround of a NaN is undefined
+		}
+		const double share = std::clamp(static_cast<double>(progress), 0.0, 1.0);
+		return static_cast<std::uint16_t>(std::lround(share * static_cast<double>(fullSteps)));
 	}
 
 } // namespace construction

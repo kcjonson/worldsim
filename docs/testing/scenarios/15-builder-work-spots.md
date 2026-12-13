@@ -1,7 +1,7 @@
 # Scenario 15: Builder work spots
 
 **Status:** draft  
-**Last verified:** 2026-12-04, steps 1 to 3 on 4 m x 5 m footprints at the landing (-16, -24) to (-12, -19) and its neighbours in place of the Setup's, five colonists, game time stopped with `time?speed=0` in place of pausing (three built from three points just inside the edge, the others read the build Reserved; one removed, a waiting colonist took his spot). 2026-11-20
+**Last verified:** 2026-12-13: Setup and steps 1 to 3, in full, at these points (the foundation at -48,0 to -44,5, the colonists at x -50) on main, game time stopped and started with `time?speed=0` and `time?speed=1`. 2026-12-04, steps 1 to 3 on 4 m x 5 m footprints at the landing (-16, -24) to (-12, -19) and its neighbours in place of the Setup's, five colonists, game time stopped with `time?speed=0` in place of pausing (three built from three points just inside the edge, the others read the build Reserved; one removed, a waiting colonist took his spot). 2026-11-20
 
 A foundation has 1 builder spot plus 1 per 10 m2 of area; each builder stands at its own spot just
 inside the edge, and the colonists past the last spot do other work. When a builder is removed, a
@@ -17,25 +17,25 @@ Fresh launch (Quick Start). Full launch and environment setup in [../README.md](
 
 ## Setup
 
-Pause (`/api/control?action=pause`; dev verbs still run) so nobody wanders off while you set up, and
+Stop game time (`/api/dev/time?speed=0`; dev verbs still run) so nobody wanders off while you set up, and
 read every dev reply (a teleport or give that did nothing answers a 400 with the reason). Use the open ground near the landing, which the colonists have meshed (the
-foundation verb refuses ground they have not): corners `FX0,FY0` = 12,0 and `FX1,FY1` = 16,5, 4 x 5 m.
+foundation verb refuses ground they have not): corners `FX0,FY0` = -48,0 and `FX1,FY1` = -44,5, 4 x 5 m.
 
-Spawn four more colonists (`/api/dev/colonist?at=10,2&n=4`), then teleport the five onto the west
-side of the site, one each at `10,0` to `10,4` (`/api/dev/teleport?colonist=<id>&to=10,<y>`, ids from
+Spawn four more colonists (`/api/dev/colonist?at=-50,2&n=4`), then teleport the five onto the west
+side of the site, one each at `-50,0` to `-50,4` (`/api/dev/teleport?colonist=<id>&to=-50,<y>`, ids from
 `what=colonists`), and give each an axe at its own spot
-(`/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=hands&at=10,<y>`; clearing a site needs
+(`/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=hands&at=-50,<y>`; clearing a site needs
 one).
 
 ---
 
 ## Steps
 
-1. Blueprint the foundation (`/api/dev/foundation?pts=<FX0>,<FY0>;<FX1>,<FY0>;<FX1>,<FY1>;<FX0>,<FY1>&material=Wood&built=0`), give the site its wood (`/api/dev/give?material=Wood&n=40&where=site`), and resume (`/api/control?action=resume`): `what=construction` shows `phase` `Clearing` at first (for longer if a tree stands on the footprint), then `UnderConstruction`.
+1. Blueprint the foundation (`/api/dev/foundation?pts=<FX0>,<FY0>;<FX1>,<FY0>;<FX1>,<FY1>;<FX0>,<FY1>&material=Wood&built=0`), give the site its wood (`/api/dev/give?material=Wood&n=40&where=site`), and start time (`/api/dev/time?speed=1`): `what=construction` shows `phase` `Clearing` at first (for longer if a tree stands on the footprint), then `UnderConstruction`.
 
 2. Poll `what=colonists` about twice a second: three colonists reach `action` `build`, each at a different point just inside the foundation's edge (x, y); the other two are not building. A builder is any colonist whose `action` is `build`; note their ids.
 
-3. Within a few seconds of three building (the whole build takes about ten), pause, then remove one builder (`/api/dev/kill?colonist=<id>`) and resume: within a few seconds one of the waiting colonists shows `build` at a point just inside the edge, near the freed one and distinct from the other two, so there are three builders again, never four, until the foundation is `Complete`. If it completes before you can pause, start over.
+3. Within a few seconds of three building (the whole build takes about ten), stop time (`time?speed=0`), then remove one builder (`/api/dev/kill?colonist=<id>`) and start it again (`time?speed=1`): within a few seconds one of the waiting colonists shows `build` at a point just inside the edge, near the freed one and distinct from the other two, so there are three builders again, never four, until the foundation is `Complete`. If it completes before you can stop time, start over.
 
 ---
 

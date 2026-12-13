@@ -38,6 +38,7 @@
 #include <ecs/systems/MoodSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <test-support/TempFolder.h>
 #include <theme/Theme.h>
 #include <sitka/components/Dialog.h>
 #include <sitka/components/DropdownButton.h>
@@ -49,14 +50,18 @@
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
+#include <world/rendering/WallView.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -97,6 +102,9 @@ namespace world_sim::testing {
 
 		class HudScene final : public app::Scene {
 		  public:
+			static constexpr int   kToolViewportWidth = 1920;
+			static constexpr int   kToolViewportHeight = 1080;
+			static constexpr float kToolPixelsPerMeter = 8.0F; // the drawing tools' own scale
 			struct Entities {
 				ecs::EntityID colonist{0};
 				ecs::EntityID newcomer{0}; // empty-handed, remembering nothing: a shorter dossier
@@ -117,6 +125,11 @@ namespace world_sim::testing {
 			[[nodiscard]] ecs::World&			  ecsWorld() { return world; }
 			[[nodiscard]] ecs::ThoughtEventTypeId thoughtType(std::string_view name) const { return thoughtTypes.type(name); }
 			[[nodiscard]] DrawingSystem&		  drawing() { return *drawingSystem; }
+			// The drawing tool's pointer at a point of the world, in metres.
+			void pointToolAt(cedar::Vec2 meters) {
+				const auto screen = camera.worldToScreen(meters.x, meters.y, kToolViewportWidth, kToolViewportHeight, kToolPixelsPerMeter);
+				drawingSystem->handleMouseMove(screen.x, screen.y, kToolViewportWidth, kToolViewportHeight, false);
+			}
 			// What the strip's tool picker asked for, in order.
 			[[nodiscard]] const std::vector<assets::FoundationTool>& foundationToolPicks() const { return pickedFoundationTools; }
 
@@ -130,12 +143,19 @@ namespace world_sim::testing {
 							pickedFoundationTools.push_back(tool);
 							drawingSystem->pickFoundationTool(tool);
 						},
+					.onOpeningThicknessSelected = [this](const std::string& name) { drawingSystem->setActiveOpeningThickness(name); },
 					.onKeyGuideOpened = [this] { drawingSystem->toggleKeyGuide(); },
 				};
 				if (wireBarCallbacks) {
 					args.onStructureSelected = [](const std::string& /*structure*/) {};
 					args.onProductionSelected = [](const std::string& /*defName*/) {};
 					args.onRoomsToggle = [] {};
+					// GameScene's stepWallLook and setWallLook: the scene holds the view, steps it with the step the game
+					// uses, and names it on the bar's button.
+					args.onWallViewStep = [this] {
+						wallLook = worldview::nextWallLook(wallLook);
+						gameUI->setWallLook(wallLook);
+					};
 				}
 				gameUI = std::make_unique<GameUI>(args);
 				drawingSystem =
@@ -244,7 +264,7 @@ namespace world_sim::testing {
 				world.addComponent<ecs::Action>(spawned.colonist, ecs::Action{});
 				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
 				chains = ecs::testing::WiredChains::of(
-					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);
 				for (const std::string& error : chains.errors) {
 					ADD_FAILURE() << error;
@@ -298,6 +318,7 @@ namespace world_sim::testing {
 			world::WorldCamera				 camera;
 			world::ChunkManager				 chunks{std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{})};
 			Entities						 spawned;
+			worldview::WallLook				 wallLook = worldview::WallLook::ShortWalls;
 			std::unique_ptr<GameUI>			 gameUI;
 			std::unique_ptr<DrawingSystem>	 drawingSystem;
 			std::unique_ptr<PlacementSystem> placement;
@@ -561,7 +582,7 @@ namespace world_sim::testing {
 	}
 
 	// A dropdown added to the bar has to come through here, so one cannot arrive without something behind it.
-	TEST_F(SceneLayout, TheGameplayBarOffersOnlyBuildProductionZonesAndRooms) {
+	TEST_F(SceneLayout, TheGameplayBarOffersOnlyBuildProductionZonesRoomsAndTheWallView) {
 		openHud();
 		const sitka::Component* bar = shown("gameplay_bar");
 		ASSERT_NE(bar, nullptr);
@@ -571,7 +592,114 @@ namespace world_sim::testing {
 			ASSERT_NE(made, nullptr);
 			ids.emplace_back(made->getId());
 		}
-		EXPECT_EQ(ids, (std::vector<std::string>{"build_dropdown", "production_dropdown", "zones_dropdown", "rooms_toggle"}));
+		EXPECT_EQ(
+			ids,
+			(std::vector<std::string>{"build_dropdown", "production_dropdown", "zones_dropdown", "rooms_toggle", "wall_view"})
+		);
+		// The wall view's cell: a button for each view's label, which only size it, and the button itself.
+		const sitka::Component* cell = shown("wall_view");
+		ASSERT_NE(cell, nullptr);
+		ids.clear();
+		for (const auto& child : cell->getChildren()) {
+			const sitka::Component* made = app->scenes().top()->ui().find(child);
+			ASSERT_NE(made, nullptr);
+			ids.emplace_back(made->getId());
+		}
+		std::vector<std::string> expected;
+		for (const worldview::WallLook look : worldview::kWallLooks) {
+			expected.push_back(std::string("wall_view_width_") + worldview::wallViewName(look));
+		}
+		expected.emplace_back("wall_view_toggle");
+		EXPECT_EQ(ids, expected);
+	}
+
+	// Walls-with-height 10.2: the button names the wall view shown, under every view a press steps to, and it is as wide
+	// as its widest label needs, so the bar and every tool in it keep their boxes under each.
+	TEST_F(SceneLayout, TheWallViewButtonNamesTheViewShown) {
+		const auto labelOf = [this] {
+			const auto* button = static_cast<const sitka::Button*>(shown("wall_view_toggle"));
+			return button != nullptr ? button->getLabel() : std::string{};
+		};
+		const auto boundsOf = [this](const char* id) {
+			const sitka::Component* component = shown(id);
+			return component != nullptr ? component->screenBounds() : cedar::Rect{};
+		};
+		const auto sameBox = [](const cedar::Rect& first, const cedar::Rect& second) {
+			return first.x == second.x && first.y == second.y && first.width == second.width && first.height == second.height;
+		};
+
+		openHud({}, true);
+		EXPECT_EQ(labelOf(), "Short walls");
+		const cedar::Rect rooms = boundsOf("rooms_toggle");
+		const cedar::Rect shortButton = boundsOf("wall_view_toggle");
+		const cedar::Rect bar = boundsOf("gameplay_bar");
+		EXPECT_EQ(shortButton.height, rooms.height);
+		EXPECT_EQ(shortButton.y, rooms.y);
+
+		// Each view's label has a button of its own in the cell, sized by the layout and never drawn or pressed: the
+		// button is as wide as the widest of them, and one of them is that wide with nothing to spare.
+		const sitka::Component* cell = shown("wall_view");
+		ASSERT_NE(cell, nullptr);
+		std::vector<std::string> labels;
+		float					 widest = 0.0F;
+		float					 narrowest = shortButton.width;
+		for (const auto& child : cell->getChildren()) {
+			const sitka::Component* made = app->scenes().top()->ui().find(child);
+			ASSERT_NE(made, nullptr);
+			if (!made->getId().starts_with("wall_view_width_")) {
+				continue;
+			}
+			labels.push_back(static_cast<const sitka::Button*>(made)->getLabel());
+			widest = std::max(widest, made->screenBounds().width);
+			narrowest = std::min(narrowest, made->screenBounds().width);
+			// Nothing of it is drawn, and neither the pointer nor the keyboard reaches it.
+			EXPECT_EQ(made->getStyle().opacity, std::optional<float>(0.0F)) << made->getId();
+			EXPECT_FALSE(made->isFocusable()) << made->getId();
+			EXPECT_EQ(made->getPointerEvents(), sitka::PointerEvents::None) << made->getId();
+			EXPECT_FALSE(made->isEnabledInTree()) << made->getId();
+		}
+		EXPECT_EQ(labels, (std::vector<std::string>{"Short walls", "Full walls"}));
+		EXPECT_EQ(shortButton.width, widest);
+		EXPECT_LT(narrowest, widest) << "the two labels are not one width, so a button hugging its label would move the bar";
+
+		press("wall_view_toggle");
+		EXPECT_EQ(labelOf(), "Full walls");
+		EXPECT_TRUE(sameBox(boundsOf("rooms_toggle"), rooms));
+		EXPECT_TRUE(sameBox(boundsOf("wall_view_toggle"), shortButton));
+		EXPECT_TRUE(sameBox(boundsOf("gameplay_bar"), bar));
+
+		press("wall_view_toggle");
+		EXPECT_EQ(labelOf(), "Short walls");
+
+		// The same at every window size and interface size: a press moves nothing in the bar.
+		EXPECT_EQ(
+			everywhere([&](const testing::WindowSize& window) {
+				(void)app::lintAt(*app, *platform, window.width, window.height);
+				const std::array<const char*, 3> ids{"gameplay_bar", "rooms_toggle", "wall_view_toggle"};
+				std::array<cedar::Rect, 3>		 before{};
+				std::ranges::transform(ids, before.begin(), boundsOf);
+				const std::string		 was = labelOf();
+				std::vector<std::string> found;
+				press("wall_view_toggle");
+				if (labelOf() == was) {
+					found.emplace_back("a press left the label at " + was);
+				}
+				for (std::size_t index = 0; index < ids.size(); ++index) {
+					if (!sameBox(boundsOf(ids[index]), before[index])) {
+						found.emplace_back(std::string(ids[index]) + " moved under " + labelOf());
+					}
+				}
+				return found;
+			}),
+			""
+		);
+
+		// TheHudHoldsTogether lints the bar as a game starts; this is it naming the other view.
+		if (labelOf() != "Full walls") {
+			press("wall_view_toggle");
+		}
+		EXPECT_EQ(labelOf(), "Full walls");
+		EXPECT_EQ(lintEverywhere(), "");
 	}
 
 	// A tool nothing is wired to must not look like one that works: it is drawn disabled, and cannot be chosen.
@@ -595,6 +723,7 @@ namespace world_sim::testing {
 		EXPECT_TRUE(noneEnabled(itemsOf("production_dropdown")));
 		EXPECT_TRUE(noneEnabled(itemsOf("zones_dropdown")));
 		EXPECT_FALSE(shown("rooms_toggle")->isEnabledInTree());
+		EXPECT_FALSE(shown("wall_view_toggle")->isEnabledInTree());
 
 		openHud({}, true);
 		EXPECT_TRUE(allEnabled(itemsOf("build_dropdown")));
@@ -602,6 +731,7 @@ namespace world_sim::testing {
 		EXPECT_TRUE(allEnabled(itemsOf("production_dropdown")));
 		EXPECT_TRUE(noneEnabled(itemsOf("zones_dropdown")));
 		EXPECT_TRUE(shown("rooms_toggle")->isEnabledInTree());
+		EXPECT_TRUE(shown("wall_view_toggle")->isEnabledInTree());
 	}
 
 	// The build menu, both task lists and a stack of toasts, everything that grows over the play area at once.
@@ -698,6 +828,84 @@ namespace world_sim::testing {
 			EXPECT_EQ(shown("config_strip_materials"), nullptr);
 			EXPECT_EQ(lintEverywhere(), "");
 		}
+	}
+
+	// A door or window preset thicker than the wall the tool is on is disabled while the pointer is on that wall. It is
+	// picked from the strip, where the tool still holds the wall, and is enabled with no wall under the tool. No shipped
+	// preset is over a shipped wall, so the config here has one more, 0.25 m, over the Standard wall's 0.20 m.
+	TEST_F(SceneLayout, AnOpeningThicknessTheWallCannotTakeIsDisabledOnThatWallAndPickedFromTheStrip) {
+		const std::filesystem::path folder = test_support::repoRoot() / "assets" / "config" / "construction";
+		struct ShippedConfigAgain {
+			std::filesystem::path folder;
+			~ShippedConfigAgain() {
+				assets::ConstructionRegistry::Get().clear();
+				assets::ConstructionRegistry::Get().load(folder.string());
+			}
+		};
+		const ShippedConfigAgain shippedAgain{folder};
+		std::ifstream			 shipped(folder / "materials.xml");
+		std::string				 materials((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+		const std::size_t		 firstType = materials.find("<Type");
+		ASSERT_NE(firstType, std::string::npos);
+		materials.insert(firstType, "<Thickness name=\"Vault\"><thicknessMeters>0.25</thicknessMeters></Thickness>");
+		const test_support::TempFolder temporary("strip-opening-thickness");
+		std::ofstream(temporary.path() / "materials.xml") << materials;
+		assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
+		registry.clear();
+		ASSERT_TRUE(registry.loadMaterials((temporary.path() / "materials.xml").string()));
+		ASSERT_TRUE(registry.loadConstraints((folder / "constraints.xml").string()));
+		ASSERT_TRUE(registry.loadSnapping((folder / "snapping.xml").string()));
+		registry.loadRendering((folder / "rendering.xml").string());
+
+		HudScene& scene = openHud([](HudScene& opened) {
+			construction::ConstructionWorld& built = opened.drawing().world();
+			const auto						 floor =
+				built.commitFoundation(std::vector<cedar::Vec2>{{-3.0F, -8.0F}, {3.0F, -8.0F}, {3.0F, -4.0F}, {-3.0F, -4.0F}}, "Wood");
+			ASSERT_TRUE(floor.ok());
+			built.setState(floor.id, construction::FoundationState::Built);
+			const auto wall = built.commitSegment({-2000, -6000}, {2000, -6000}, "Wood", "Standard", floor.id, built.version());
+			ASSERT_TRUE(wall.ok());
+			built.setSegmentState(wall.id, construction::FoundationState::Built);
+			opened.drawing().activateOpeningTool("Door");
+		});
+		const auto enabled = [this](std::string_view id) {
+			const sitka::Component* card = shown(id);
+			return card != nullptr && card->isEnabledInTree();
+		};
+		const auto movePointerTo = [this](glm::vec2 windowPoint) {
+			platform->push({.type = sitka::InputEvent::Type::PointerMove, .position = windowPoint});
+			frame();
+		};
+		const auto centreOf = [this](std::string_view id) {
+			const cedar::Rect bounds = shown(id)->screenBounds();
+			return glm::vec2{bounds.x + (bounds.width * 0.5F), bounds.y + (bounds.height * 0.5F)} * app->uiLayoutScale();
+		};
+		const glm::vec2 onTheWorld{10.0F, 10.0F};
+		movePointerTo(onTheWorld);
+		ASSERT_NE(shown("config_strip_preset_Vault"), nullptr);
+		EXPECT_TRUE(enabled("config_strip_preset_Vault")) << "the tool is on no wall yet";
+
+		scene.pointToolAt({0.0F, -6.0F});
+		frame();
+		ASSERT_EQ(scene.drawing().status().openingThicknessesRefused, std::vector<std::string>{"Vault"});
+		EXPECT_FALSE(enabled("config_strip_preset_Vault"));
+		EXPECT_TRUE(enabled("config_strip_preset_Thick"));
+
+		// The pointer goes to the strip and the tool is not moved: it holds the wall, and the card takes the click.
+		movePointerTo(centreOf("config_strip_preset_Vault"));
+		EXPECT_EQ(scene.drawing().status().openingThicknessesRefused, std::vector<std::string>{"Vault"});
+		EXPECT_TRUE(enabled("config_strip_preset_Vault"));
+		press("config_strip_preset_Vault");
+		EXPECT_EQ(scene.drawing().status().openingThickness, "Vault");
+		EXPECT_EQ(scene.drawing().status().message, "thicker than the wall");
+
+		movePointerTo(onTheWorld);
+		EXPECT_FALSE(enabled("config_strip_preset_Vault")) << "off the strip, the tool still on the wall";
+
+		scene.pointToolAt({-20.0F, -30.0F});
+		frame();
+		EXPECT_TRUE(scene.drawing().status().openingThicknessesRefused.empty());
+		EXPECT_TRUE(enabled("config_strip_preset_Vault"));
 	}
 
 	TEST_F(SceneLayout, TheHudHoldsTogetherWithTheWallToolOn) {

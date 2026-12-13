@@ -12,6 +12,8 @@ namespace assets::entry_loading {
 		ChainEntry	entry{.id = fullId(shortId), .file = source};
 		std::size_t index = 0;
 		bool		unknownStep = false;
+		// The chain's latest walk ends where its creature stood (follow="false"): the place is what it acts at.
+		bool walkStays = false;
 		for (const pugi::xml_node stepNode : node.children()) {
 			if (stepNode.type() != pugi::node_element) {
 				continue;
@@ -20,8 +22,9 @@ namespace assets::entry_loading {
 			const std::string	   where = label + " " + stepLabel(index++, element);
 			ChainStep			   step;
 			if (element == "go") {
-				attributesOnly(stepNode, {"query", "to"}, where);
-				GoStep	   go;
+				attributesOnly(stepNode, {"query", "to", "follow"}, where);
+				GoStep	   go{.follow = boolean(stepNode, "follow", where).value_or(true)};
+				walkStays = !go.follow;
 				const bool hasQuery = !stepNode.attribute("query").empty();
 				const bool hasTo = !stepNode.attribute("to").empty();
 				if (hasQuery == hasTo) {
@@ -36,13 +39,23 @@ namespace assets::entry_loading {
 				}
 				step.step = std::move(go);
 			} else if (element == "do") {
-				attributesOnly(stepNode, {"action", "on", "claims", "amount"}, where);
-				DoStep doStep{.action = reference<ActionEntry>(stepNode, "action", where)};
+				attributesOnly(stepNode, {"action", "on", "claims", "amount", "every", "when"}, where);
+				DoStep doStep{.action = reference<ActionEntry>(stepNode, "action", where), .when = stepNode.attribute("when").value()};
+				if (!stepNode.attribute("when").empty() && doStep.when.empty()) {
+					refuse(where, stepNode, "when", "a condition");
+				}
 				if (const std::optional<std::size_t> on = choice(stepNode, "on", where, kStepTargetNames, false)) {
 					doStep.on = static_cast<StepTarget>(*on);
 				}
 				if (const std::optional<std::size_t> amount = choice(stepNode, "amount", where, kStepAmountNames, false)) {
 					doStep.amount = static_cast<StepAmount>(*amount);
+				}
+				// The next item is found on the storage container the step's own walk reached, whose packful it goes on from.
+				if (!stepNode.attribute("every").empty()) {
+					doStep.every = capability(stepNode, "every", where, true);
+					if (doStep.amount != StepAmount::Pack || doStep.on.has_value()) {
+						fail(where, "every is for a take of amount \"pack\" from what its walk reached, with no on");
+					}
 				}
 				if (!stepNode.attribute("claims").empty()) {
 					const std::vector<std::string> claims = splitNames(stepNode.attribute("claims").value());
@@ -95,9 +108,12 @@ namespace assets::entry_loading {
 				}
 				needStep.change = number(stepNode, "change", where);
 				step.step = needStep;
-			} else if (element == "drop" || element == "leave_colony") {
+			} else if (element == "drop") {
+				attributesOnly(stepNode, {"to"}, where);
+				step.step = DropStep{.toGround = choice(stepNode, "to", where, kDropToNames, false).has_value()};
+			} else if (element == "leave_colony") {
 				attributesOnly(stepNode, {}, where);
-				step.step = element == "drop" ? decltype(step.step)(DropStep{}) : decltype(step.step)(LeaveColonyStep{});
+				step.step = LeaveColonyStep{};
 			} else if (element == "run") {
 				attributesOnly(stepNode, {"chain"}, where);
 				step.step = RunStep{.chain = reference<ChainEntry>(stepNode, "chain", where)};
@@ -109,13 +125,32 @@ namespace assets::entry_loading {
 			childrenOnly(stepNode, {"ends"}, where);
 			for (const pugi::xml_node ends : stepNode.children("ends")) {
 				const std::string endsLabel = where + " <ends>";
-				attributesOnly(ends, {"on"}, endsLabel);
-				if (const std::optional<std::size_t> event = choice(ends, "on", endsLabel, kEndEventNames, true)) {
+				attributesOnly(ends, {"on", "beyond"}, endsLabel);
+				const std::optional<std::size_t> event = choice(ends, "on", endsLabel, kEndEventNames, true);
+				if (event.has_value()) {
 					const auto bit = static_cast<uint8_t>(1U << *event);
 					if ((step.ends & bit) != 0) {
 						fail(endsLabel, "on " + inQuotes(kEndEventNames[*event]) + " is given twice");
 					}
 					step.ends |= bit;
+					// A target asleep is asked as a walk to a creature begins and as it arrives; nothing else asks it.
+					if (static_cast<EndEvent>(*event) == EndEvent::TargetAsleep && element != "go") {
+						fail(endsLabel, "on \"target_asleep\" is for a go step alone, which walks to the creature");
+					}
+					// After a walk that ends where its creature stood, the place is what he acts at, and the creature walking
+					// on is no end of it.
+					if (static_cast<EndEvent>(*event) == EndEvent::TargetLeft && element == "do" && walkStays) {
+						fail(endsLabel, "on \"target_left\" follows a walk that ends where its creature stood (follow=\"false\"), so the creature leaving is no end");
+					}
+				}
+				// Only a creature target's leaving a `do` is measured from him: the other events are no distance, and a `go`
+				// follows the creature, so it never leaves one.
+				if (!ends.attribute("beyond").empty()) {
+					if ((event.has_value() && static_cast<EndEvent>(*event) != EndEvent::TargetLeft) || element != "do") {
+						fail(endsLabel, "beyond is for a do step's on=\"target_left\" alone");
+					} else {
+						step.leftBeyond = boundedNumber(ends, "beyond", endsLabel, 0.0F, std::numeric_limits<float>::max(), true);
+					}
 				}
 			}
 			entry.steps.push_back(std::move(step));

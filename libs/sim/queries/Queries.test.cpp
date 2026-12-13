@@ -16,8 +16,11 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/ShippedConfig.test.h>
+#include <ecs/ActionEntries.h>
 #include <ecs/World.h>
+#include <ecs/components/Action.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/MemoryQueries.h>
 #include <ecs/components/Mood.h>
@@ -26,6 +29,7 @@
 #include <ecs/components/SourceReachMemo.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Thoughts.h>
+#include <ecs/components/Transform.h>
 #include <ecs/systems/ShippedPriorityConfig.test.h>
 
 #include <assets/AssetRegistry.h>
@@ -201,7 +205,7 @@ namespace queries::test {
 		uint64_t holdClaim(const ecs::Claim& claim, Holding holding, std::string_view rung) {
 			const ecs::EntityID holder = claimWorld.createEntity();
 			ecs::Task&			task = claimWorld.addComponent<ecs::Task>(holder);
-			task.type = ecs::TaskType::Chain;
+			task.chain.depth = 1;
 			task.chain.needs = holding == Holding::Hunger ? ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Hunger) : ecs::NeedMask{0};
 			task.instanceId = ++instances;
 			task.claimSeq = instances;
@@ -802,7 +806,7 @@ namespace queries::test {
 		claimWorld.destroyEntity(holders.back());
 		const ecs::EntityID thirsty = claimWorld.createEntity();
 		ecs::Task&			drinking = claimWorld.addComponent<ecs::Task>(thirsty);
-		drinking.type = ecs::TaskType::Chain;
+		drinking.chain.depth = 1;
 		drinking.chain.needs = ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Thirst);
 		drinking.instanceId = 500;
 		drinking.claimSeq = 500;
@@ -825,7 +829,7 @@ namespace queries::test {
 		const auto chainHolding = [&](ecs::NeedType need) {
 			const ecs::EntityID holder = claimWorld.createEntity();
 			ecs::Task&			task = claimWorld.addComponent<ecs::Task>(holder);
-			task.type = ecs::TaskType::Chain;
+			task.chain.depth = 1;
 			task.chain.needs = ecs::testing::shippedNeeds().bitOf(need);
 			task.instanceId = ++instances;
 			task.claimSeq = instances;
@@ -1964,7 +1968,7 @@ namespace queries::test {
 		/// target when `targeted`.
 		[[nodiscard]] std::string lowMoodBehavior(const std::string& rows, bool targeted) {
 			const std::string target = targeted ? R"(<target query="someone"/>)" : "";
-			return R"(<lowMood rampStart="40" rampFull="30" base="6" cooldownHours="4" announce="sulked" toast="none" tendency="Sulks">)" + target + rows +
+			return R"(<lowMood rampStart="40" rampFull="30" base="6" cooldownHours="4" announce="sulked" toast="none" tendency="Sulks" card="Sulking">)" + target + rows +
 				   R"(<effect chain="sulk"/><ends after="task"/><relief amount="none"/></lowMood>
 				<query id="someone" pick="weighted"><from kind="colonist"/><exclude fact="distance" above="5"/></query>
 				<chain id="sulk"><leave_colony/></chain>)";
@@ -2054,7 +2058,7 @@ namespace queries::test {
 	TEST_F(QueriesTest, TheTermsThatReadTheQueryEngineAreCheckedAtLoad) {
 		const auto errorsOf = [this](const std::string& rows, const std::string& from, bool targeted = true, const std::string& beside = "") {
 			const assets::EntryLibrary written = test_entries::loadQueryEntries(
-				std::string(R"(<lowMood base="6" cooldownHours="4" announce="sulked" toast="none" tendency="Sulks">)") + (targeted ? R"(<target query="drawn"/>)" : "") + rows +
+				std::string(R"(<lowMood base="6" cooldownHours="4" announce="sulked" toast="none" tendency="Sulks" card="Sulking">)") + (targeted ? R"(<target query="drawn"/>)" : "") + rows +
 				R"(<effect chain="sulk"/><ends after="task"/><relief amount="none"/></lowMood>
 				<query id="drawn" pick="weighted">)" +
 				from + R"(<exclude fact="distance" above="5"/></query><chain id="sulk"><leave_colony/></chain>)" + beside
@@ -2167,6 +2171,73 @@ namespace queries::test {
 		const ecs::EntityID moodless = humanSeenAt({2.0F, 0.0F}, 100.0);
 		EXPECT_EQ(evaluator->factOf(asked, world, candidateOf(CandidateKind::Mover, moodless), fact::kHumanMood), std::nullopt)
 			<< "a human with no mood";
+	}
+
+	// sleeping: 1 for a creature candidate whose action is an asleep one, so a query passes over a sleeper; 0 awake or
+	// doing nothing.
+	TEST_F(QueriesTest, SleepingReadsACreatureCandidateAsleep) {
+		load(R"(<query id="awake_near"><from kind="colonist"/><exclude fact="distance" above="10"/><exclude fact="sleeping"/><weigh fact="distance" by="-1"/></query>)");
+		world.now = 105.0;
+		world.recentSightingGameMinutes = 30.0;
+		const ecs::EntityID sleeper = humanSeenAt({1.0F, 0.0F}, 100.0);
+		const ecs::EntityID waking = humanSeenAt({3.0F, 0.0F}, 100.0);
+		ecs::ActionValues asleep;
+		asleep.asleep = true;
+		ecs::Action sleeping;
+		sleeping.values = &asleep;
+		conditionWorld.addComponent<ecs::Action>(sleeper, sleeping);
+		conditionWorld.addComponent<ecs::Action>(waking, ecs::Action{});
+		EXPECT_EQ(pickOf(run("awake_near")).entity, waking) << "the nearer one sleeps";
+		conditionWorld.getComponent<ecs::Action>(sleeper)->values = nullptr;
+		EXPECT_EQ(pickOf(run("awake_near")).entity, sleeper) << "awake, the nearer";
+	}
+
+	// went_to, latest_target, and gave_up_on: whom the asker's episode in bursts walked to for its landed bursts, how many,
+	// the one the latest went to, and whom he gave up on since; all 0 with no episode in bursts.
+	TEST_F(QueriesTest, BurstFactsReadWhomHisBurstsWentToTheLatestAndWhomHeGaveUpOn) {
+		load(R"(<query id="someone_new"><from kind="colonist"/><exclude fact="went_to" above="0"/><weigh fact="distance" by="-1"/></query>)");
+		world.now = 105.0;
+		world.recentSightingGameMinutes = 30.0;
+		const ecs::EntityID visited = humanSeenAt({1.0F, 0.0F}, 100.0);
+		const ecs::EntityID fresh = humanSeenAt({3.0F, 0.0F}, 100.0);
+		const ecs::EntityID self = conditionWorld.createEntity();
+		QueryRequest		asked = request("someone_new");
+		asked.creature = self;
+		EXPECT_EQ(pickOf(run(asked)).entity, visited) << "no episode: he has gone to nobody";
+		conditionWorld.addComponent<ecs::LowMoodEpisode>(self, ecs::LowMoodEpisode{.bursts = 4});
+		auto* episode = conditionWorld.getComponent<ecs::LowMoodEpisode>(self);
+		episode->gaveUpOn.push_back(fresh);
+		episode->visit(visited);
+		episode->visit(visited);
+		EXPECT_EQ(pickOf(run(asked)).entity, fresh) << "the nearer one has had his bursts";
+		QueryCandidate visitedCandidate;
+		visitedCandidate.kind = CandidateKind::Mover;
+		visitedCandidate.entity = visited;
+		QueryCandidate freshCandidate = visitedCandidate;
+		freshCandidate.entity = fresh;
+		EXPECT_EQ(evaluator->factOf(asked, world, visitedCandidate, fact::kWentTo), std::optional<double>(2.0));
+		EXPECT_EQ(evaluator->factOf(asked, world, visitedCandidate, fact::kLatestTarget), std::optional<double>(1.0));
+		EXPECT_EQ(evaluator->factOf(asked, world, freshCandidate, fact::kLatestTarget), std::optional<double>(0.0));
+		EXPECT_EQ(evaluator->factOf(asked, world, freshCandidate, fact::kGaveUpOn), std::optional<double>(0.0))
+			<< "a landed burst clears whom he gave up on";
+		episode->gaveUpOn.push_back(fresh);
+		EXPECT_EQ(evaluator->factOf(asked, world, freshCandidate, fact::kGaveUpOn), std::optional<double>(1.0));
+		EXPECT_EQ(evaluator->factOf(asked, world, freshCandidate, fact::kWentTo), std::optional<double>(0.0));
+	}
+
+	// A colonist is a candidate where she stands now: memory says whom he knows of, and her distance is to where she is,
+	// so a range never reaches one who walked off after he saw her.
+	TEST_F(QueriesTest, AColonistIsMeasuredWhereSheStandsNotWhereHeLastSawHer) {
+		load(R"(<query id="near"><from kind="colonist"/><exclude fact="distance" above="30"/><weigh fact="distance" by="-1"/></query>)");
+		world.now = 105.0;
+		world.recentSightingGameMinutes = 30.0;
+		const ecs::EntityID walkedOff = humanSeenAt({10.0F, 0.0F}, 100.0);
+		conditionWorld.addComponent<ecs::Position>(walkedOff, ecs::Position{{100.0F, 0.0F}});
+		EXPECT_EQ(run("near").outcome, QueryOutcome::AllExcluded) << "seen 10 m off, 100 m off now";
+		conditionWorld.getComponent<ecs::Position>(walkedOff)->value = {29.0F, 0.0F};
+		const QueryResult inside = run("near");
+		ASSERT_EQ(inside.outcome, QueryOutcome::Found);
+		EXPECT_FLOAT_EQ(inside.target()->distance, 29.0F) << "measured to where she is";
 	}
 
 	// mood_source: how much of what the creature feels is about a human candidate, and which way, so a snipe's query

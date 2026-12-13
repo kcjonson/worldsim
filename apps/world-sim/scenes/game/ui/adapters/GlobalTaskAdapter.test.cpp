@@ -57,7 +57,7 @@ namespace world_sim::adapters {
 			if (world.tryGetSystem<ecs::ActionSystem>() == nullptr) {
 				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
 				chains = ecs::testing::WiredChains::of(
-					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);
 				EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
 				ecs::testing::wireChains(world, ecs::testing::shippedEntries(), chains);

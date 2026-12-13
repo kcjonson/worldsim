@@ -77,6 +77,7 @@ namespace world_sim {
 			.onFoundationToolSelected = args.onFoundationToolSelected,
 			.onMaterialSelected = args.onConstructionMaterialSelected,
 			.onThicknessSelected = args.onConstructionThicknessSelected,
+			.onOpeningThicknessSelected = args.onOpeningThicknessSelected,
 			.onSubtractToggled = args.onSubtractToggled,
 		});
 		gameplayBar = dock.addChild<GameplayBar>({
@@ -84,6 +85,7 @@ namespace world_sim {
 			.onProductionSelected = args.onProductionSelected,
 			.onStructureSelected = args.onStructureSelected,
 			.onRoomsToggle = args.onRoomsToggle,
+			.onWallViewStep = args.onWallViewStep,
 		});
 		buildMenu = root.addChild<BuildMenu>({
 			.id = "build_menu",
@@ -342,6 +344,7 @@ namespace world_sim {
 		configStrip.get()->setMaterials(materials);
 
 		showWallThicknesses(construction, wallMaterial);
+		showOpeningThicknesses(construction);
 	}
 
 	// A material with no wall presets clears the cards, and the wall tool refuses a commit with a toast.
@@ -355,6 +358,14 @@ namespace world_sim {
 		configStrip.get()->setThicknessPresets(presets);
 	}
 
+	void GameUI::showOpeningThicknesses(const assets::ConstructionRegistry& construction) {
+		std::vector<ConstructionConfigStrip::ThicknessPresetInfo> thicknesses;
+		for (const assets::OpeningThickness& thickness : construction.openingThicknesses()) {
+			thicknesses.push_back({thickness.name, thickness.thicknessMeters});
+		}
+		configStrip.get()->setOpeningThicknesses(thicknesses);
+	}
+
 	void GameUI::setConstructionStatus(const DrawingStatus& status) {
 		configStrip.get()->setStatus(status);
 	}
@@ -365,6 +376,10 @@ namespace world_sim {
 
 	void GameUI::setRoomsOverlayActive(bool active) {
 		gameplayBar.get()->setRoomsActive(active);
+	}
+
+	void GameUI::setWallLook(worldview::WallLook look) {
+		gameplayBar.get()->setWallLook(look);
 	}
 
 	void GameUI::showColonistDetails(ecs::EntityID colonistId) {

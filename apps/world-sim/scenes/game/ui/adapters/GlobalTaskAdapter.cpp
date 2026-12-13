@@ -101,34 +101,19 @@ namespace world_sim::adapters {
 				return prefix + context;
 			}
 
-			// For Haul goals, describe what's being hauled
+			// A Haul names what it takes: each item it names, then each category it takes by its label ("Haul Wood",
+			// "Haul Raw Materials, Food", "Haul Stone, Wood +1").
 			if (goal.type == ecs::GoalType::Haul) {
-				if (!goal.acceptedDefNameIds.empty()) {
-					// Specific item types (e.g., "Haul Wood")
-					return prefix + " " + getAssetLabel(goal.acceptedDefNameIds[0]) + context;
-				}
-				if (goal.acceptedCategory != assets::ItemCategory::None) {
-					// Category-based storage
-					std::string catName;
-					switch (goal.acceptedCategory) {
-						case assets::ItemCategory::Food:
-							catName = "Food";
-							break;
-						case assets::ItemCategory::RawMaterial:
-							catName = "Materials";
-							break;
-						case assets::ItemCategory::Tool:
-							catName = "Tools";
-							break;
-						case assets::ItemCategory::Furniture:
-							catName = "Furniture";
-							break;
-						default:
-							catName = "Items";
+				std::vector<std::string> accepted;
+				for (const uint32_t item : goal.acceptedDefNameIds) {
+					if (std::string label = getAssetLabel(item); std::ranges::find(accepted, label) == accepted.end()) {
+						accepted.push_back(std::move(label));
 					}
-					return prefix + " " + catName + context;
 				}
-				return prefix + context;
+				for (const assets::ItemCategory category : goal.acceptedCategories) {
+					accepted.emplace_back(assets::itemCategoryLabel(category));
+				}
+				return accepted.empty() ? prefix + context : prefix + " " + joinNames(accepted) + context;
 			}
 
 			// Build umbrella: the whole structure (its children are the Cut/Haul rows).

@@ -7,6 +7,26 @@
 #include <bit>
 #include <type_traits>
 
+namespace assets {
+
+	std::optional<StepFill> fillAfter(const EntryLibrary& library, const ChainEntry& chain, std::size_t step) {
+		for (std::size_t later = step + 1; later < chain.steps.size(); ++later) {
+			const auto* doStep = std::get_if<DoStep>(&chain.steps[later].step);
+			if (doStep == nullptr || !doStep->action.handle.valid()) {
+				continue;
+			}
+			for (const EffectRow& row : library.actions[doStep->action.handle.index].effects) {
+				const auto* consume = std::get_if<ConsumeEffect>(&row);
+				if (consume != nullptr && consume->upTo.has_value() && consume->need.has_value()) {
+					return StepFill{.need = *consume->need, .upTo = *consume->upTo};
+				}
+			}
+		}
+		return std::nullopt;
+	}
+
+} // namespace assets
+
 namespace assets::entry_loading {
 
 	// --- Ids -------------------------------------------------------------------------------------------------
@@ -374,6 +394,10 @@ namespace assets::entry_loading {
 						);
 					}
 				}
+				// `full` fills the need the eating after it eats toward, so that eating is what sizes it.
+				if (doStep->amount == StepAmount::Full && !fillAfter(library, entry, index).has_value()) {
+					fail(where + " amount \"full\" fills the need an open-ended <consume> after it eats toward, and no step after it eats one");
+				}
 				if (!action.group || index == 0) {
 					continue;
 				}
@@ -531,6 +555,16 @@ namespace assets::entry_loading {
 					   return std::holds_alternative<DoStep>(step.step);
 				   });
 		};
+		// Whether a chain gives a thought to another, in its own steps or a chain it runs.
+		const auto lands = [&](auto& self, EntryHandle<ChainEntry> chain) -> bool {
+			return chain.valid() && std::ranges::any_of(library.chains[chain.index].steps, [&](const ChainStep& step) {
+					   if (const auto* run = std::get_if<RunStep>(&step.step)) {
+						   return self(self, run->chain.handle);
+					   }
+					   const auto* think = std::get_if<ThinkStep>(&step.step);
+					   return think != nullptr && think->to != ThoughtRecipient::Self;
+				   });
+		};
 		for (const BehaviorEntry& behavior : library.behaviors) {
 			if (!behavior.lowMood) {
 				continue;
@@ -565,6 +599,13 @@ namespace assets::entry_loading {
 				fail(
 					label + " <ends> hours count from the act, the first <do> of its <effect> chain " + inQuotes(lowMood.effect.written) +
 					" outside a fetch, which has none"
+				);
+			}
+			// A burst lands when its thought is given to another, so a chain in bursts gives one every time it runs.
+			if (lowMood.bursts > 0 && !lands(lands, lowMood.effect.handle)) {
+				fail(
+					label + " <bursts> count the thoughts its <effect> chain " + inQuotes(lowMood.effect.written) +
+					" gives another, and it has no <think> to=\"target\" or to=\"witnesses\" outside a fetch"
 				);
 			}
 		}
@@ -712,6 +753,9 @@ namespace assets {
 			const std::string label = behavior.file + ": " + entryLabel("behavior", behavior.id) + " <lowMood> ";
 			if (!behavior.lowMood->reliefThought.empty() && !names.isThought(behavior.lowMood->reliefThought)) {
 				errors.push_back(label + "<relief> thought " + inQuotes(behavior.lowMood->reliefThought) + " names no thought type");
+			}
+			if (!behavior.lowMood->reliefWanted.empty() && !names.isThought(behavior.lowMood->reliefWanted)) {
+				errors.push_back(label + "<relief> wanted " + inQuotes(behavior.lowMood->reliefWanted) + " names no thought type");
 			}
 			if (!names.isThought(behavior.lowMood->announce)) {
 				errors.push_back(label + "announce " + inQuotes(behavior.lowMood->announce) + " names no thought type");

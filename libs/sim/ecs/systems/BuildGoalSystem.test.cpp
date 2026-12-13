@@ -105,7 +105,7 @@ namespace ecs {
 				ASSERT_EQ(goal.type, GoalType::PlacePackaged);
 				ASSERT_EQ(goal.owner, GoalOwner::BuildGoalSystem);
 				ASSERT_TRUE(goal.acceptedDefNameIds.empty()) << "frame " << frame;
-				ASSERT_EQ(goal.acceptedCategory, assets::ItemCategory::None) << "frame " << frame;
+				ASSERT_TRUE(goal.acceptedCategories.empty()) << "frame " << frame;
 			}
 		}
 

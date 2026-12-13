@@ -8,6 +8,7 @@
 
 #include "../ActionEntries.h"
 #include "../ChainEntries.h"
+#include "../ShippedConfig.test.h"
 #include "../World.h"
 #include "../components/Action.h"
 #include "../components/Task.h"
@@ -19,6 +20,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/Entries.h>
+#include <assets/MemoryConfig.h>
 
 #include <memory>
 #include <span>
@@ -39,13 +41,14 @@ namespace ecs::testing {
 
 		/// `library`'s chains resolved against `actions` (and `thoughts`, which a `<think>` step names), its row conditions
 		/// compiled against `vocabulary` and checked for the facts they read of a drawn target, and the query evaluator over
-		/// them with `kinds` as the vocabulary's `<Kind>` declarations; `errors` holds what refused to resolve.
+		/// them with `kinds` as the vocabulary's `<Kind>` declarations (the shipped ones unless given); `errors` holds what
+		/// refused to resolve.
 		[[nodiscard]] static WiredChains of(
 			const assets::EntryLibrary&				  library,
 			const ActionEntries&					  actions,
 			const ThoughtTypes*						  thoughts,
 			const conditions::ConditionVocabulary&	  vocabulary,
-			std::span<const assets::ConditionKindDef> kinds = {}
+			std::span<const assets::ConditionKindDef> kinds = shippedKinds()
 		) {
 			WiredChains		 wired;
 			ChainEntriesLoad chains = resolveChainEntries(library, actions, thoughts);
@@ -61,11 +64,18 @@ namespace ecs::testing {
 		}
 	};
 
-	/// `wired` into the world's AIDecisionSystem and its ActionSystem, each when one is registered.
+	/// `wired` into the world's AIDecisionSystem and its ActionSystem, each when one is registered, with the loaded memory
+	/// config's sighting window, as GameScene wires them.
 	inline void wireChains(World& world, const assets::EntryLibrary& library, WiredChains& wired, queries::RegrowthQuery regrowth = {}) {
 		auto* ai = world.tryGetSystem<AIDecisionSystem>();
 		if (auto* actions = world.tryGetSystem<ActionSystem>()) {
-			ChainWiring wiring{.library = &library, .chains = &wired.chains, .evaluator = wired.evaluator.get(), .regrowth = std::move(regrowth)};
+			ChainWiring wiring{
+				.library = &library,
+				.chains = &wired.chains,
+				.evaluator = wired.evaluator.get(),
+				.regrowth = std::move(regrowth),
+				.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
+			};
 			if (ai != nullptr) {
 				wiring.appendClaims = [ai](EntityID creature, const Task& task) { ai->appendClaims(creature, task); };
 			}
@@ -86,9 +96,21 @@ namespace ecs::testing {
 		return world.getSystem<ActionSystem>().startChain(creature, option);
 	}
 
+	/// `task` holding the chain `chain` (its id in `library`) at its first step, with nothing run: for a test of a system
+	/// that reads a task's chain without running it. A chain the library lacks leaves the task with none.
+	[[nodiscard]] inline bool holdChain(Task& task, const assets::EntryLibrary& library, std::string_view chain) {
+		const assets::EntryHandle<assets::ChainEntry> handle = library.findChain(std::string(chain));
+		if (handle.index >= library.chains.size()) {
+			return false;
+		}
+		task.chain.depth = 1;
+		task.chain.frames[0] = {.chain = handle, .step = 0};
+		return true;
+	}
+
 	/// The task runs the chain `chain` (its id in `library`) as its outermost chain.
 	[[nodiscard]] inline bool isRunning(const assets::EntryLibrary& library, const Task& task, std::string_view chain) {
-		return task.type == TaskType::Chain && task.chain.active() && library.chains[task.chain.frames[0].chain.index].id == chain;
+		return task.chain.active() && library.chains[task.chain.frames[0].chain.index].id == chain;
 	}
 
 	/// The action performing is the action entry `action`.

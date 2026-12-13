@@ -83,7 +83,7 @@ namespace ecs::test {
 		/// A work chain fetching `item` for `goal`, a root, with `inFlight` of it on its way.
 		static Task hauling(uint64_t goal, uint32_t item, uint32_t inFlight) {
 			Task task;
-			task.type = TaskType::Chain;
+			task.chain.depth = 1;
 			task.chain.entryKind = ChainEntryKind::Work;
 			task.chain.goal = {.goalId = goal, .rootGoalId = goal, .item = item};
 			EXPECT_TRUE(task.claims.push(Claim::inFlight(goal, item, inFlight)));
@@ -93,7 +93,7 @@ namespace ecs::test {
 		/// A work chain cutting for `goal`, a child of `root`, its expected yield on its way.
 		static Task cutting(uint64_t goal, uint64_t root, uint32_t item, uint32_t expectedYield) {
 			Task task;
-			task.type = TaskType::Chain;
+			task.chain.depth = 1;
 			task.chain.entryKind = ChainEntryKind::Work;
 			task.chain.goal = {.goalId = goal, .rootGoalId = root, .item = item, .expectedYield = expectedYield};
 			EXPECT_TRUE(task.claims.push(Claim::inFlight(root, item, expectedYield)));
@@ -103,7 +103,7 @@ namespace ecs::test {
 		/// Seeing to `need` on a need chain, with a record of goods toward `root` set aside.
 		static Task seeingTo(NeedType need, uint64_t root, uint32_t item, uint32_t carried) {
 			Task task;
-			task.type = TaskType::Chain;
+			task.chain.depth = 1;
 			task.chain.entryKind = ChainEntryKind::Need;
 			task.chain.needs = testing::shippedNeeds().bitOf(need);
 			task.suspended = SuspendedWork{.rootGoalId = root, .itemDefNameId = item};
@@ -127,7 +127,7 @@ namespace ecs::test {
 		EntityID working(std::string_view work, EntityID structure, uint64_t goal, std::vector<EvaluatedOption> options) {
 			if (world.tryGetSystem<ActionSystem>() == nullptr) {
 				world.registerSystem<ActionSystem>(testing::shippedActions(), 42);
-				chains = testing::WiredChains::of(testing::shippedEntries(), testing::shippedActions(), nullptr, testing::shippedVocabulary());
+				chains = testing::WiredChains::of(testing::shippedEntries(), testing::shippedActions(), &testing::shippedThoughtTypes(), testing::shippedVocabulary());
 				EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
 				testing::wireChains(world, testing::shippedEntries(), chains);
 			}
@@ -164,7 +164,6 @@ namespace ecs::test {
 		/// The option of the shipped work entry `work` (whose chain has its id), offered for `goal`.
 		static EvaluatedOption workOption(std::string_view work, uint64_t goal, OptionStatus status) {
 			EvaluatedOption option;
-			option.taskType = TaskType::Chain;
 			option.chain = testing::shippedEntries().findChain(std::string(work));
 			option.chainGoalId = goal;
 			option.status = status;
@@ -331,7 +330,7 @@ namespace ecs::test {
 
 	// A site ordered demolished swaps its Build goal for a Deconstruct one while a builder's task runs on:
 	// that builder is not a worker of the teardown, and a colonist tearing it down is.
-	TEST_F(ColonyGoalWorkTest, AWorkerServesOnlyTheGoalOfItsOwnTaskType) {
+	TEST_F(ColonyGoalWorkTest, AWorkerServesOnlyTheGoalOfItsOwnGoalType) {
 		auto&		   registry = GoalTaskRegistry::Get();
 		const EntityID structure = world.createEntity();
 		const uint64_t build = make(GoalType::Build, GoalOwner::ConstructionGoalSystem, structure);
@@ -352,7 +351,7 @@ namespace ecs::test {
 		const uint64_t cut = make(GoalType::Harvest, GoalOwner::StorageGoalSystem, registry.getGoal(root)->destinationEntity, root);
 		const auto	   chainCut = [&](bool landed) {
 			Task task;
-			task.type = TaskType::Chain;
+			task.chain.depth = 1;
 			task.chain.entryKind = ChainEntryKind::Work;
 			task.chain.goal = {.goalId = cut, .rootGoalId = root, .item = stone, .quantity = 3, .expectedYield = 3};
 			task.chain.goodsTaken = landed;
@@ -363,7 +362,7 @@ namespace ecs::test {
 		const EntityID handHauler = colonist(hauling(root, stone, 3), {});
 		const EntityID chainHauler = colonist(chainCut(true), {});
 		Task pickup;
-		pickup.type = TaskType::Chain;
+		pickup.chain.depth = 1;
 		pickup.chain.entryKind = ChainEntryKind::Work;
 		pickup.chain.goal = {.goalId = cut, .rootGoalId = root, .item = stone, .quantity = 3};
 		pickup.chain.goodsTaken = true;

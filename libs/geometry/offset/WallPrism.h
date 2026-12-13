@@ -60,6 +60,12 @@ namespace geometry {
 		bool clipped = false;
 		/// False when a loop inset away to fewer than three edges: the outline is a defect the caller reports.
 		bool simple = true;
+		/// Ring points handed to polygon booleans while clipping, 0 for an outline not clipped: the points given, a
+		/// measure of the booleans' input and not of the crossings they find. A face nothing else reaches is placed
+		/// without one, so where few faces are reached this grows with the outline's edges and not their square; a
+		/// face that is reached is cut against the whole footprint and cap, and an outline of such faces grows with
+		/// the square. A test holds both, where a clock would follow the machine.
+		std::uint64_t booleanPoints = 0;
 	};
 
 	/// Moves each loop's edges inward (to their left, toward the wall) by their inset, `insetsMm[loop][edge]`. Every
@@ -75,10 +81,46 @@ namespace geometry {
 	/// edge dropped, and empty where the inset is 0 at both ends. Counter-clockwise.
 	[[nodiscard]] Ring faceFootprint(const InsetLoop& loop, std::size_t edge);
 
+	/// An opening's notch in a drawn outline (section 5.2): the wall steps in from its face to the opening's own
+	/// thickness over the opening's clear width, on both faces.
+	struct OutlineNotch {
+		std::size_t	 segment = 0; ///< as RegionEdge::index
+		Vec2i64		 from;		  ///< the clear width's ends on the segment's centreline
+		Vec2i64		 to;
+		std::int64_t wallHalfMm = 0;
+		std::int64_t openingHalfMm = 0;
+		/// The outline came cut through over the clear width (wallRegionOutlines' gaps): the two edges across the
+		/// wall there are named its jambs and nothing is inserted.
+		bool through = false;
+	};
+
+	/// How far from its wall's half thickness a point of the centreline may measure to a face edge's line and the
+	/// edge still be that wall's face there (section 5.2). The edge's ends are band corners: the wall's own, each
+	/// rounded twice from the centreline, or at a junction a neighbouring band's, set from a trim rounded to the
+	/// millimetre, which the offsetter holds within 3 mm of the face. A notch's points on the edge are rounded once
+	/// more, and so is the point of the centreline. An edge of the wall that passes both ends of an opening's width
+	/// this near lies within a degree of the face's direction, and nothing of a wall but its face does.
+	inline constexpr double kFaceWithinMm = 5.0;
+
+	struct NotchedOutline {
+		std::vector<std::vector<RegionEdge>> loops;
+		/// Per notch, whether the outline holds it.
+		std::vector<std::uint8_t> placed;
+	};
+
+	/// The loops with each notch cut into the Wall edges on both faces of its segment: the edge `A -> B` on a
+	/// face's line becomes `A -> s0`, `s0 -> i0` (Jamb), `i0 -> i1` (Leaf), `i1 -> s1` (Jamb), `s1 -> B`,
+	/// the span's ends interpolated along the edge and the inner points `wallHalfMm - openingHalfMm` in from them,
+	/// all rounded. Each Jamb and Leaf edge names its notch by its place in `notches`. A notch 0 deep, one whose
+	/// span no single Wall edge of a face holds, and one that would leave a loop not simple are left out, and the
+	/// loops stay as they were without it. A face is found on the line of the edge as `loops` gave it, whatever
+	/// notches it holds by then, so a wall's last opening is placed as its first is.
+	[[nodiscard]] NotchedOutline notchOutline(const std::vector<std::vector<RegionEdge>>& loops, std::span<const OutlineNotch> notches);
+
 	/// The points of a loop of region edges: edge k's start.
 	[[nodiscard]] std::vector<Vec2i64> loopPoints(const std::vector<RegionEdge>& loop);
 
-	/// Each edge's taper (section 5.3): 0 for a seam; for a wall edge, the taper of the band whose face it lies
+	/// Each edge's taper (section 5.3): 0 for a seam and a leaf; its segment's for a jamb; for a wall edge, the taper of the band whose face it lies
 	/// along (on the line of the band ring's face edge within 2 mm), its own segment's first, else of the band whose
 	/// end it lies on, else (a junction's squared tip) the largest of the bands meeting at the junction. A band's end
 	/// at a vertex no other segment reaches, a wall's free end, is 0: a wall tapers across its thickness only.
@@ -91,5 +133,9 @@ namespace geometry {
 	/// A loop with each run of neighbouring edges that lie on one line (within 2 mm) and share a kind and a value of
 	/// `perEdge` joined into one edge, which keeps its first edge's segment. `perEdge` is cut the same way.
 	void joinCollinearEdges(std::vector<RegionEdge>& loop, std::vector<std::int64_t>& perEdge);
+
+	/// A ring with each run of neighbouring edges that lie on one line (within 2 mm) joined into one edge: the same
+	/// join, on a loop of one kind. A floor's straight runs and its step's faces read it (walls-with-height 17).
+	[[nodiscard]] Ring joinCollinearEdges(const Ring& ring);
 
 } // namespace geometry

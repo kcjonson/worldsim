@@ -20,7 +20,7 @@ namespace ecs {
 		for (auto [colonist, identity, task] : world.view<Colonist, Task>()) {
 			// A work chain works for the goal it was offered for, and a cut whose goods are lifted for its root, where it
 			// carries them.
-			if (task.type == TaskType::Chain && task.chain.goal.goalId != 0) {
+			if (task.chain.active() && task.chain.goal.goalId != 0) {
 				const ChainGoal& goal = task.chain.goal;
 				const bool		 delivering = goal.expectedYield > 0 && task.chain.goodsTaken && goal.rootGoalId != 0;
 				addWorker(workersByGoal, delivering ? goal.rootGoalId : goal.goalId, colonist);
@@ -74,7 +74,7 @@ namespace ecs {
 	}
 
 	std::optional<GoalItemCount> ColonyGoalWork::itemCount(World& world, const GoalTask& goal) const {
-		const bool oneItem = goal.acceptedDefNameIds.size() == 1 && goal.acceptedCategory == assets::ItemCategory::None;
+		const bool oneItem = goal.acceptedDefNameIds.size() == 1 && goal.acceptedCategories.empty();
 		if ((goal.type != GoalType::Harvest && goal.type != GoalType::Haul) || !oneItem) {
 			return std::nullopt;
 		}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A beat between one burst of a behavior and the next. See /docs/technical/queries-and-chains.md (The shared actions, Bursts). -->
+<actions>
+  <!-- A quarter of a game minute: the shortest stretch that reads on screen. -->
+  <action id="pause" label="Pause" seconds="0.25" hands="any" interruptable="true"/>
+</actions>

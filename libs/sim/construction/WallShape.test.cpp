@@ -63,7 +63,7 @@ namespace {
 	TEST_F(WallShapeTest, FootprintIgnoresOpenings) {
 		const SegmentId run = wall({0, 0}, {4000, 0}, FoundationState::Built);
 		const std::vector<geometry::OutlineEdge> before = wallGraphShapes(world, kTaperFraction).front().footprint;
-		const OpeningId door = world.addOpening(run, 0.5F, "Door", "Wood");
+		const OpeningId door = world.addOpening(run, 0.5F, "Door", "Wood", "Regular");
 		ASSERT_NE(door, kInvalidOpening);
 
 		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
@@ -87,11 +87,43 @@ namespace {
 		EXPECT_EQ(shape.origin, (Vec2i64{0, -100}));
 	}
 
-	TEST_F(WallShapeTest, OpeningsOnBlueprintWallsAreNotNotches) {
+	// A blueprint wall's wireframe draws its openings' lines, so the shape holds them as it holds a built wall's.
+	TEST_F(WallShapeTest, AnOpeningOnABlueprintWallIsAnUnbuiltNotch) {
 		const SegmentId run = wall({0, 0}, {4000, 0}, FoundationState::Blueprint);
-		ASSERT_NE(world.addOpening(run, 0.5F, "Window", "Wood"), kInvalidOpening);
+		const OpeningId window = world.addOpening(run, 0.5F, "Window", "Wood", "Regular");
+		ASSERT_NE(window, kInvalidOpening);
 		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
-		EXPECT_TRUE(shapes.front().notches.empty());
+		ASSERT_EQ(shapes.front().notches.size(), 1U);
+		EXPECT_EQ(shapes.front().notches.front().opening, window);
+		EXPECT_EQ(shapes.front().notches.front().segment, run);
+		EXPECT_FALSE(shapes.front().notches.front().built);
+	}
+
+	TEST_F(WallShapeTest, NotchCarriesItsOpeningsThicknessAndHeights) {
+		const SegmentId run = wall({0, 0}, {4000, 0}, FoundationState::Built, "Heavy");
+		const OpeningId window = world.addOpening(run, 0.25F, "Window", "Wood", "Thin");
+		const OpeningId door = world.addOpening(run, 0.75F, "Door", "Wood", "Thick");
+		ASSERT_NE(window, kInvalidOpening);
+		ASSERT_NE(door, kInvalidOpening);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+		ASSERT_EQ(shapes.front().notches.size(), 2U);
+		for (const WallNotchSpec& notch : shapes.front().notches) {
+			EXPECT_EQ(notch.wallHalfMm, 150);
+			EXPECT_EQ(notch.openingHalfMm, notch.door ? 60 : 25);
+			EXPECT_EQ(notch.sillMm, notch.door ? 0 : 900);
+			EXPECT_EQ(notch.headMm, 2000);
+		}
+
+		// The view is rebuilt when an opening's thickness changes: the shape's hash follows it.
+		ConstructionWorld other;
+		const SegmentCommitResult result = other.commitSegment({0, 0}, {4000, 0}, "Wood", "Heavy", kInvalidFoundation, other.version());
+		ASSERT_TRUE(result.ok());
+		other.setSegmentState(result.id, FoundationState::Built);
+		ASSERT_NE(other.addOpening(result.id, 0.25F, "Window", "Wood", "Regular"), kInvalidOpening);
+		ASSERT_NE(other.addOpening(result.id, 0.75F, "Door", "Wood", "Thick"), kInvalidOpening);
+		const std::vector<WallGraphShape> otherShapes = wallGraphShapes(other, kTaperFraction);
+		EXPECT_EQ(otherShapes.front().footprintHash, shapes.front().footprintHash);
+		EXPECT_NE(otherShapes.front().shapeHash, shapes.front().shapeHash);
 	}
 
 	TEST_F(WallShapeTest, BuiltGraphIsOneRegion) {
@@ -126,11 +158,86 @@ namespace {
 		EXPECT_EQ(regions[1].members, (std::vector<std::size_t>{1}));
 		EXPECT_EQ(regions[1].heightSteps, 1);
 		EXPECT_EQ(regions[2].members, (std::vector<std::size_t>{2}));
+		EXPECT_TRUE(regions[0].blueprint);
+		EXPECT_FALSE(regions[1].blueprint);
+		EXPECT_TRUE(regions[2].blueprint);
 
 		// Finishing a blueprint joins it to the built wall's region.
 		world.setSegmentState(first, FoundationState::Built);
 		const std::vector<WallGraphShape> after = wallGraphShapes(world, kTaperFraction);
 		EXPECT_EQ(wallRegions(after.front(), stepsOf(after.front())).size(), 2U);
+	}
+
+	// The spec's names for the region tests (walls-with-height 14.7).
+	class WallRegions : public WallShapeTest {};
+
+	TEST_F(WallRegions, WallUnderWorkIsItsOwnRegion) {
+		// Three built walls in a row, the middle one being torn down: it is a region of its own at its step, and the
+		// two beside it, which no longer touch at one height, are two more.
+		wall({0, 0}, {3000, 0}, FoundationState::Built);
+		wall({3000, 0}, {6000, 0}, FoundationState::Built);
+		wall({6000, 0}, {9000, 0}, FoundationState::Built);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+		ASSERT_EQ(shapes.size(), 1U);
+		const std::vector<WallRegion> regions = wallRegions(shapes.front(), std::vector<std::uint16_t>{50, 20, 50});
+		ASSERT_EQ(regions.size(), 3U);
+		EXPECT_EQ(regions[1].members, (std::vector<std::size_t>{1}));
+		EXPECT_EQ(regions[1].heightSteps, 20);
+		EXPECT_FALSE(regions[1].blueprint);
+		// Two walls under work at one step are one region.
+		const std::vector<WallRegion> together = wallRegions(shapes.front(), std::vector<std::uint16_t>{20, 20, 50});
+		ASSERT_EQ(together.size(), 2U);
+		EXPECT_EQ(together[0].members, (std::vector<std::size_t>{0, 1}));
+	}
+
+	TEST_F(WallRegions, BlueprintIsItsOwnRegion) {
+		// A blueprint beside a built wall being torn down, both at one step: two regions, since only the blueprint
+		// has a wireframe.
+		wall({0, 0}, {3000, 0}, FoundationState::Built);
+		wall({3000, 0}, {6000, 0}, FoundationState::Blueprint);
+		wall({6000, 0}, {9000, 0}, FoundationState::Blueprint);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+		ASSERT_EQ(shapes.size(), 1U);
+		const std::vector<WallRegion> regions = wallRegions(shapes.front(), std::vector<std::uint16_t>{20, 20, 20});
+		ASSERT_EQ(regions.size(), 2U);
+		EXPECT_EQ(regions[0].members, (std::vector<std::size_t>{0}));
+		EXPECT_FALSE(regions[0].blueprint);
+		EXPECT_EQ(regions[1].members, (std::vector<std::size_t>{1, 2}));
+		EXPECT_TRUE(regions[1].blueprint);
+		EXPECT_EQ(regions[1].heightSteps, 20);
+		EXPECT_FALSE(regions[1].takenDown);
+		// One of the two blueprints taken down again is a region of its own, since it has no wireframe.
+		const std::vector<WallRegion> cancelled = wallRegions(shapes.front(), std::vector<std::uint16_t>{20, 20, 20}, std::vector<std::uint8_t>{0, 0, 1});
+		ASSERT_EQ(cancelled.size(), 3U);
+		EXPECT_FALSE(cancelled[0].takenDown);
+		EXPECT_FALSE(cancelled[1].takenDown);
+		EXPECT_EQ(cancelled[2].members, (std::vector<std::size_t>{2}));
+		EXPECT_TRUE(cancelled[2].blueprint);
+		EXPECT_TRUE(cancelled[2].takenDown);
+	}
+
+	TEST_F(WallRegions, ProgressQuantisesToTheHeightStep) {
+		// A 2.5 m wall in 0.05 m steps is 50 steps, and progress goes to the nearest.
+		const std::uint16_t full = wallFullHeightSteps(2.5F, 0.05F);
+		EXPECT_EQ(full, 50);
+		EXPECT_EQ(wallHeightSteps(0.0F, full), 0);
+		EXPECT_EQ(wallHeightSteps(0.009F, full), 0);
+		EXPECT_EQ(wallHeightSteps(0.011F, full), 1);
+		EXPECT_EQ(wallHeightSteps(0.5F, full), 25);
+		EXPECT_EQ(wallHeightSteps(0.989F, full), 49);
+		EXPECT_EQ(wallHeightSteps(0.991F, full), 50);
+		EXPECT_EQ(wallHeightSteps(1.0F, full), 50);
+		// Progress outside its range is held to it.
+		EXPECT_EQ(wallHeightSteps(-0.5F, full), 0);
+		EXPECT_EQ(wallHeightSteps(1.5F, full), 50);
+		EXPECT_EQ(wallHeightSteps(std::numeric_limits<float>::infinity(), full), 50);
+		// Progress that is no number (no work to do, 0 of 0) is none.
+		EXPECT_EQ(wallHeightSteps(std::numeric_limits<float>::quiet_NaN(), full), 0);
+		// The ratio is rounded, a step taller than the wall is one step, and the config's ranges give 1000 at most.
+		EXPECT_EQ(wallFullHeightSteps(2.5F, 0.3F), 8);
+		EXPECT_EQ(wallFullHeightSteps(2.5F, 1.0F), 3);
+		EXPECT_EQ(wallFullHeightSteps(0.3F, 1.0F), 1);
+		EXPECT_EQ(wallFullHeightSteps(10.0F, 0.01F), kMaxWallHeightSteps);
 	}
 
 	TEST_F(WallShapeTest, HashIgnoresUnrelatedGraphs) {

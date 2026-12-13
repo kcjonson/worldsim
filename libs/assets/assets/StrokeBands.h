@@ -11,7 +11,9 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
+#include <vector>
 
 namespace assets {
 
@@ -62,13 +64,19 @@ namespace assets {
 	/// no short edge where they close (a needle's) are not a turned-back line: their bands are drawn one over the
 	/// other.
 	///
-	/// In any ring, no vertex lies further from the ring than kFeatherMitreLimit times its line's offset.
+	/// In any ring, no vertex lies further from the ring than kFeatherMitreLimit times its line's offset. A meeting
+	/// point further off than that is not used, and its line falls to the next way or stays as it fell too; with
+	/// every turn under 180 degrees none is.
+	///
+	/// With `edgeOfTriangle`, each triangle appended also appends the ring edge it runs along, by the index in `ring`
+	/// of the edge's first point: what a wall view sorts a silhouette's triangles by (walls-with-height 8.2).
 	void appendFeatheredClosedStroke(
 		std::span<const glm::vec2> ring,
 		cedar::Color		   color,
 		float					   width,
 		float					   feather,
-		cedar::TessellatedMesh& out
+		cedar::TessellatedMesh& out,
+		std::vector<std::uint32_t>* edgeOfTriangle = nullptr
 	);
 
 	/// Appends the straight band `width` wide centred on the line from `start` to `end` with its two long edges
@@ -81,6 +89,12 @@ namespace assets {
 		float					   feather,
 		cedar::TessellatedMesh& out
 	);
+
+	/// Appends the open stroke `width` wide centred on the line through `points`, its two long edges feathered and
+	/// its two ends cut square (butt-ended), as appendFeatheredClosedStroke colours it. A point between two segments
+	/// is mitred, every vertex there shared by both, no further out than kFeatherMitreLimit offsets. Repeated points
+	/// are one; fewer than two distinct points draw nothing. Two points give appendFeatheredLine's band.
+	void appendOpenStroke(std::span<const glm::vec2> points, cedar::Color color, float width, float feather, cedar::TessellatedMesh& out);
 
 	/// Appends the band from `corner` along `along`, as wide as `across` is long (at right angles): cut hard on the
 	/// line it starts from and square at its two ends, its far edge feathered. For a part lying against edges something

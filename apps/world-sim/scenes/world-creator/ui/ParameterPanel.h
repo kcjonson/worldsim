@@ -7,6 +7,7 @@
 #include <sitka/components/TextInput.h>
 #include <sitka/shapes/Text.h>
 #include <sitka/theme/Theme.h>
+#include <worldgen/orbit/PlanetOrbit.h>
 
 #include <array>
 #include <cstdint>
@@ -28,6 +29,7 @@ struct ParameterPanelCallbacks {
 	std::function<void(double)> onTectonicPlates;
 	std::function<void(double)> onPlanetRadius;
 	std::function<void(double)> onRotationRate;
+	std::function<void(double)> onAxialTilt;
 	std::function<void(double)> onPlanetAge;
 	std::function<void(double)> onAtmosphere;
 	std::function<void(double)> onStarTemperature;
@@ -54,6 +56,7 @@ class ParameterPanel {
 		int      tectonicPlates,
 		double   planetRadius,
 		double   rotationRate,
+		double   axialTilt,
 		double   planetAge,
 		double   atmosphere,
 		double   starTemperature,
@@ -61,6 +64,9 @@ class ParameterPanel {
 		double   eccentricity,
 		uint64_t seed
 	);
+
+	// Show the spin, tilt and year the planet ends at after tides, under the starting values set.
+	void showActualSpin(const worldgen::SettledSpin& spin);
 
 	// Sync the resolution select (value is the subdivision as a string,
 	// e.g. "256"); syncValues does not cover it
@@ -112,6 +118,9 @@ class ParameterPanel {
 	ScaledSlider						platesSlider;
 	ScaledSlider						radiusSlider;
 	ScaledSlider						rotationSlider;
+	sitka::Ref<sitka::Text>					actualDay;
+	ScaledSlider						axialTiltSlider;
+	sitka::Ref<sitka::Text>					actualTiltAndYear;
 	ScaledSlider						ageSlider;
 	ScaledSlider						atmosphereSlider;
 	sitka::Ref<sitka::TextInput>				seedInput;
@@ -127,6 +136,7 @@ class ParameterPanel {
 	void		 toggleAdvanced();
 	void		 onSeedTextChanged(const std::string& text);
 	void		 addLabel(sitka::Ref<sitka::Component> parent, const std::string& text) const;
+	sitka::Ref<sitka::Text> addReadout(sitka::Ref<sitka::Component> parent, const std::string& id) const;
 	ScaledSlider addSlider(
 		sitka::Ref<sitka::Component>			   parent,
 		double							   min,

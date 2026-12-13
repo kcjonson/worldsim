@@ -316,7 +316,7 @@ namespace ecs::test {
 		EXPECT_TRUE(needs.at(last).isCritical()) << "written through the need type, read through the slot";
 
 		Task& relieving = world.addComponent<Task>(beast);
-		relieving.type = TaskType::Chain;
+		relieving.chain.depth = 1;
 		relieving.chain.needs = needs.bitOf(NeedType::Digestion);
 		relieving.instanceId = 1;
 		const uint8_t idle = assets::PriorityConfig::Get().decisionRungs().idle;
@@ -383,7 +383,7 @@ namespace ecs::test {
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 		const ActionEntriesLoad actions = resolveActionEntries(loaded.library);
 		ASSERT_EQ(actions.errors, std::vector<std::string>{}) << "an action may restore a mod's need";
-		EXPECT_EQ(resolveChainEntries(loaded.library, actions.actions, nullptr).errors, std::vector<std::string>{});
+		EXPECT_EQ(resolveChainEntries(loaded.library, actions.actions, &testing::shippedThoughtTypes()).errors, std::vector<std::string>{});
 		const ActionValues& gaze = actions.actions.of(loaded.library.findAction("stargazers/gaze"));
 		ASSERT_EQ(gaze.effects.size(), 1U);
 		EXPECT_EQ(std::get<RestoreRow>(gaze.effects[0]).need, loaded.library.findNeed("wonder"));

@@ -21,11 +21,16 @@
 //
 // BM_ChainGatheringDecision: the work decision's colony with the shipped work entries (the gathering, the pull, and the
 // rest), each colonist a BenchChain with no chain of its own: what the colony's work costs a decision.
+//
+// BM_StorageGatheringDecision: the gathering's colony with range(2) Storage Boxes, each with the rules one starts with (a
+// raw materials rule and a food rule), and four loose piles of each of twelve items of both categories, which every
+// colonist remembers.
 
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
 #include "ShippedPriorityConfig.test.h"
+#include "StorageGoalSystem.h"
 
 #include "../ActionEntries.h"
 #include "../ClaimIndex.h"
@@ -33,6 +38,7 @@
 #include "../GoalTaskRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../World.h"
+#include "../WorldSource.h"
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
@@ -162,7 +168,7 @@ namespace {
 				const uint64_t		dest	 = kDestBase + goal;
 				task.instanceId				 = static_cast<uint64_t>(c) + 1;
 				task.claimSeq				 = static_cast<uint64_t>(c) + 1;
-				task.type					 = ecs::TaskType::Chain;
+				task.chain.depth			 = 1;
 				task.chain.entryKind		 = ecs::ChainEntryKind::Work;
 				if (c % 2 == 0) {
 					task.priorityTier = committedWork;
@@ -287,6 +293,59 @@ namespace {
 		}
 	}
 
+	constexpr int kLooseItems = 12;
+	constexpr int kPilesPerItem = 4;
+
+	// `count` Storage Boxes, their goals as StorageGoalSystem makes them, and the loose piles of kLooseItems items, every
+	// third a food and the rest raw materials, remembered in `memory`.
+	void stockAt(ecs::World& world, int count, ecs::Memory& memory) {
+		auto& registry = assets::AssetRegistry::Get();
+		static const bool registered = [&registry] {
+			for (int index = 0; index < kLooseItems; ++index) {
+				assets::AssetDefinition item;
+				item.defName = "BenchWork_Loose" + std::to_string(index);
+				item.label = item.defName;
+				item.handsRequired = 1;
+				item.category = index % 3 == 0 ? assets::ItemCategory::Food : assets::ItemCategory::RawMaterial;
+				item.capabilities.carryable = assets::CarryableCapability{1};
+				item.itemProperties = assets::ItemProperties{};
+				item.itemProperties->stackSize = 40;
+				item.itemProperties->massKg = 0.5F;
+				registry.registerTestDefinition(std::move(item));
+			}
+			return true;
+		}();
+		(void)registered;
+		const ecs::StorageConfiguration rules = ecs::StorageConfiguration::createDefault(
+			assets::StorageCapability{.acceptedCategories = {assets::ItemCategory::RawMaterial, assets::ItemCategory::Food}}
+		);
+		for (int index = 0; index < count; ++index) {
+			const glm::vec2		at{-20.0F + 4.0F * static_cast<float>(index), -20.0F};
+			const ecs::EntityID container = world.createEntity();
+			world.addComponent<ecs::Position>(container, ecs::Position{at});
+			world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainerDef, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
+			world.addComponent<ecs::StorageConfiguration>(container, rules);
+		}
+		auto& goals = world.registerSystem<ecs::StorageGoalSystem>();
+		// The system polls on a throttle: run it until its first poll has made the goals.
+		for (int frame = 0; goals.getActiveGoalCount() == 0 && frame < 1000; ++frame) {
+			goals.update(kTickSeconds);
+		}
+
+		const auto carryableMask = static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Carryable));
+		for (int item = 0; item < kLooseItems; ++item) {
+			const uint32_t itemId = registry.getDefNameId("BenchWork_Loose" + std::to_string(item));
+			for (int pile = 0; pile < kPilesPerItem; ++pile) {
+				const glm::vec2		at{-30.0F + 5.0F * static_cast<float>(item), 30.0F + 5.0F * static_cast<float>(pile)};
+				const ecs::EntityID entity = world.createEntity();
+				world.addComponent<ecs::Position>(entity, ecs::Position{at});
+				ecs::makeLoosePile(world, entity, itemId, at, 5);
+				memory.rememberWorldEntity(at, itemId, carryableMask);
+			}
+		}
+	}
+
 	// The three goals that want wood, each a root and the Harvest child that cuts for it.
 	void wantWood(ecs::World& world) {
 		auto&		   goals  = ecs::GoalTaskRegistry::Get();
@@ -380,7 +439,7 @@ namespace {
 		}
 		std::filesystem::copy(shipped / "facts", root / "facts", std::filesystem::copy_options::recursive);
 		std::filesystem::copy(shipped / "actions", root / "actions", std::filesystem::copy_options::recursive);
-		// The shipped behaviors hold the actions the sim's hand-written factories read.
+		// The shipped behaviors hold the actions the shipped chains run.
 		std::filesystem::copy(shipped / "behaviors", root / "behaviors", std::filesystem::copy_options::recursive);
 		std::ofstream(root / "behaviors" / "bench" / "resting.xml") << R"(<behavior id="resting" label="Resting">
   <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="rest"/></need>
@@ -431,7 +490,7 @@ namespace {
 		ecs::ActionEntriesLoad actions = ecs::resolveActionEntries(loaded->library);
 		loaded->errors = std::move(actions.errors);
 		loaded->actions = std::move(actions.actions);
-		loaded->wired = ecs::testing::WiredChains::of(loaded->library, loaded->actions, nullptr, ecs::testing::shippedVocabulary());
+		loaded->wired = ecs::testing::WiredChains::of(loaded->library, loaded->actions, &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary());
 		loaded->errors.insert(loaded->errors.end(), loaded->wired.errors.begin(), loaded->wired.errors.end());
 		return loaded;
 	}
@@ -439,7 +498,7 @@ namespace {
 	// The work decision's colony, each colonist a BenchChain: resting, its recreation low, so every decision also offers a
 	// need chain (its query over the trees) and a work option per harvest goal (a source query each); gathering, the
 	// shipped work entries' options.
-	void runWorkDecision(benchmark::State& state, BenchChains wiredChains, int craftStations = 0) {
+	void runWorkDecision(benchmark::State& state, BenchChains wiredChains, int craftStations = 0, int storageContainers = 0) {
 		const int colonistCount = static_cast<int>(state.range(0));
 		const int treeCount		= static_cast<int>(state.range(1));
 		registerWorkDefs();
@@ -480,6 +539,9 @@ namespace {
 			if (trees.worldEntityCount() != static_cast<std::size_t>(treeCount)) {
 				state.SkipWithError("could not place every tree in its own memory cell");
 				break;
+			}
+			if (storageContainers > 0) {
+				stockAt(world, storageContainers, trees);
 			}
 
 			std::vector<ecs::EntityID> colonists;
@@ -549,15 +611,10 @@ namespace {
 
 			const auto& options	 = world.getComponent<ecs::DecisionTrace>(colonists.front())->options;
 			double		optionsAll = 0.0;
-			double		chainOptions = 0.0;
 			for (const ecs::EntityID e : colonists) {
-				const auto& offered = world.getComponent<ecs::DecisionTrace>(e)->options;
-				optionsAll += static_cast<double>(offered.size());
-				chainOptions += static_cast<double>(std::count_if(offered.begin(), offered.end(), [](const ecs::EvaluatedOption& option) {
-					return option.taskType == ecs::TaskType::Chain;
-				}));
+				optionsAll += static_cast<double>(world.getComponent<ecs::DecisionTrace>(e)->options.size());
 			}
-			if (chainOptions == 0.0) {
+			if (optionsAll == 0.0) {
 				state.SkipWithError("the library offered no chain option, so nothing of chains was timed");
 				break;
 			}
@@ -568,7 +625,6 @@ namespace {
 			state.counters["queriesPerDecision"] = static_cast<double>(chains->wired.evaluator->evaluations - queriesBefore) / decisions;
 			state.counters["walksPerDecision"] = static_cast<double>(chains->wired.evaluator->memoryWalks - walksBefore) / decisions;
 #endif
-			state.counters["chainOptions"] = chainOptions;
 			state.counters["colonists"]			 = colonistCount;
 			state.counters["trees"]				 = treeCount;
 			state.counters["updateMeanUs"]		 = meanOf(updateUs);
@@ -594,6 +650,10 @@ namespace {
 		runWorkDecision(state, BenchChains::Gathering, 8);
 	}
 
+	void BM_StorageGatheringDecision(benchmark::State& state) {
+		runWorkDecision(state, BenchChains::Gathering, 0, static_cast<int>(state.range(2)));
+	}
+
 } // namespace
 
 BENCHMARK(BM_ClaimIndexRebuild)->Iterations(1)->Unit(benchmark::kMillisecond);
@@ -606,3 +666,4 @@ BENCHMARK(BM_ChainGatheringDecision)
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_CraftDecision)->Args({8, 1000})->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_StorageGatheringDecision)->Args({8, 1000, 6})->Iterations(1)->Unit(benchmark::kMillisecond);

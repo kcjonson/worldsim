@@ -11,10 +11,23 @@
     beauty                  - beauty contribution per m²
     speedModifier           - walking speed multiplier on the finished floor (1.0 = normal)
 
-  Pattern block:
-    emitter   - element emitter type name used by the renderer
-    seed      - base seed for deterministic pattern generation
-    color     - hex RGBA values for the material palette
+  Pattern block, one per structure kind: a material's <Foundation> block is its floor's
+  look and its <Wall> block is its wall's. Look only: /api/dev/view-config re-reads them
+  in a running game (docs/technical/rendering/walls-with-height.md, sections 3.5 and 17.2).
+    emitter   - what the surface is laid in: none (flat) or Floorboards
+    seed      - seeds the emitter with the material, never with a structure (0 to 4294967295)
+    palette   - hex RGBA colours: a floor's one colour; a wall's one or more, the cap reading the first
+  A Floorboards floor is drawn by its joints alone, the boards running the way each
+  foundation stores:
+    jointColor          - the joint lines between boards
+    boardWidthMeters    - how far apart the rows' joints are (0.05 to 1)
+    boardLengthMeters   - how far apart a row's end joints are (at least twice the width, at most 10)
+    jointWidthMeters    - the joint's width, where it is over the walls' stroke minimum
+                          (above 0, at most a quarter of the width)
+    rowStaggerFraction  - how far each row's end joints move along from the row before,
+                          as a fraction of a board's length (0.2 to 0.8)
+    rowJitterFraction   - how unevenly they move (0 to 0.2; the stagger less it at least 0.1,
+                          the stagger plus it at most 0.9)
 
   NOTE: All numeric values are starter estimates pending design tuning.
   Exact cost/work rates depend on the haul logistics decision (bulk containers,
@@ -36,14 +49,18 @@
       <!-- Planked floors are faster to walk on than bare ground -->
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
+        <emitter>Floorboards</emitter>
         <seed>1001</seed>
-        <!-- Warm pine tones: main plank body, highlight grain, shadow gap -->
+        <!-- The floor's colour: redder and darker than the wall's cap, so floor, wall, floor reads. -->
         <palette>
-          <color>#C8915AFF</color>
-          <color>#D9A870FF</color>
-          <color>#A06830FF</color>
+          <color>#A8764BFF</color>
         </palette>
+        <jointColor>#7A5536FF</jointColor>
+        <boardWidthMeters>0.25</boardWidthMeters>
+        <boardLengthMeters>1.8</boardLengthMeters>
+        <jointWidthMeters>0.01</jointWidthMeters>
+        <rowStaggerFraction>0.4</rowStaggerFraction>
+        <rowJitterFraction>0.1</rowJitterFraction>
       </pattern>
     </Material>
 
@@ -79,6 +96,12 @@
       add Stone here until a Stone item + harvestable rock source exist.
     -->
     <Material name="Wood">
+      <!-- The wall's own colour. No emitter, so the cap is flat. -->
+      <pattern>
+        <palette>
+          <color>#C8915AFF</color>
+        </palette>
+      </pattern>
       <!--
         Thickness presets — starter values pending design tuning.
         Light  (~single-stud frame):      0.15 m, lower HP, fastest to build
@@ -130,8 +153,24 @@
       widthMeters - clear width of the opening along the wall centerline
       costItems   - fixed material items consumed to build the opening
       workUnits   - fixed work units to build (drives build time), per type
+
+    Thickness presets, shared by doors and windows, thinnest first. A door or window has
+    its own thickness, picked in its tool as a wall's is, and stores the preset's name.
+    It is centred in its wall and never thicker than it: a preset thicker than a wall is
+    refused on that wall. defaultThickness is the tools' and the dev verb's starting
+    preset. One or more presets, names unique and none a wall preset's, each above 0 and
+    at most the thickest wall preset, ascending.
+
+    A type's sillMeters and headMeters are where it starts and ends up its wall, in metres
+    above the ground: a door's sill is the ground. Every type states both, a door its 0 too.
+    The sill is 0 or more and under the head, and the head is at most wallHeightMeters
+    (constraints.xml). The wall is notched to the opening's own thickness from the sill up.
   -->
-  <Opening>
+  <Opening defaultThickness="Regular">
+
+    <Thickness name="Thin"><thicknessMeters>0.05</thicknessMeters></Thickness>
+    <Thickness name="Regular"><thicknessMeters>0.08</thicknessMeters></Thickness>
+    <Thickness name="Thick"><thicknessMeters>0.12</thicknessMeters></Thickness>
 
     <Type name="Door">
       <material>Wood</material>
@@ -143,6 +182,8 @@
       <!-- A door leaf + frame: a few planks, a modest constant build. -->
       <costItems>3.0</costItems>
       <workUnits>60.0</workUnits>
+      <sillMeters>0</sillMeters>
+      <headMeters>2.0</headMeters>
     </Type>
 
     <Type name="Window">
@@ -155,6 +196,8 @@
       <!-- Cheaper and quicker than a door: a frame and sash, no leaf. -->
       <costItems>2.0</costItems>
       <workUnits>40.0</workUnits>
+      <sillMeters>0.9</sillMeters>
+      <headMeters>2.0</headMeters>
     </Type>
 
   </Opening>

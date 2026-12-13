@@ -21,7 +21,8 @@
 //     move already holds.
 //   Wall:       a polyline chain on a single host foundation
 //     (building-construction Walls). snapWall() / validateWallPoint /
-//     validateWallSegment / commitSegment per consecutive pair. The chain ends
+//     commitWallSegments: each consecutive pair's span checks and commit, then the
+//     seam rule on the whole chain. The chain ends
 //     on right-click / Esc / Enter, or on a point that lands on its first point
 //     (closesWallChain), which closes the loop. The host foundation is the
 //     one the FIRST point lands on; later points that leave it are rejected.
@@ -32,7 +33,7 @@
 //
 // Rendering here is INTERIM: it draws the in-progress preview AND committed
 // foundations, unbuilt walls, and their openings via Primitives so the tools are verifiable end to
-// end; built walls draw with height in the wall views (EntityRenderer::drawWalls). C6 replaces
+// end; built walls draw with height in the wall views, among the uprights (EntityRenderer::render). C6 replaces
 // committed-foundation rendering with the baked element-emitter + progress prefix. The two halves
 // draw in different world layers (see world-depth-sorting.md): renderCommitted
 // is the flat ground sub-layer between terrain and the entity pass, so every
@@ -95,7 +96,8 @@ namespace world_sim {
 	struct DrawingStatus {
 		bool						  active = false;		  // tool is on (config strip visible)
 		bool						  wall = false;			  // true while the wall tool is active (config strip shows presets)
-		bool						  opening = false;		  // true while the opening tool is active (config strip shows the opening type)
+		// True while the opening tool is active: the config strip shows the type and its thickness presets.
+		bool								  opening = false;
 		bool								  modify = false;		  // true while Modify is on (material locked to the target's)
 		bool								  modifySubtract = false; // Modify: the next commit cuts (Ctrl held, or the toggle on Subtract)
 		bool								  subtractToggle = false; // Modify: the strip's Add and Subtract toggle on Subtract
@@ -118,6 +120,10 @@ namespace world_sim {
 		// Opening readouts (meaningful only when opening == true).
 		std::string openingType;			   // active opening type name (Door/Window)
 		float		openingWidthMeters = 0.0F; // clear width of the active opening type
+		std::string openingThickness;		   // active opening thickness preset name (Thin/Regular/Thick)
+		// The thickness presets the wall under the pointer cannot take (construction::openingFitsWall);
+		// empty off a wall. The strip offers the rest.
+		std::vector<std::string> openingThicknessesRefused;
 	};
 
 	/// What the tool holds right now, as plain data for the dev state view (`what=drawing`). Built on
@@ -167,6 +173,11 @@ namespace world_sim {
 	[[nodiscard]] bool removalMayBeCancelled(
 		const ecs::World& world, const construction::ConstructionWorld& constructionWorld, construction::RemovalId removal
 	);
+
+	/// Why no foundation is placed in `material`: empty when the construction registry holds it. The foundation
+	/// tools, the dev foundation verb, and the dev test base all ask before they commit, so every foundation has a
+	/// material, and with it the floor pattern and the colour it is drawn in.
+	[[nodiscard]] std::string foundationMaterialRefusal(const std::string& material);
 
 	class DrawingSystem {
 	  public:
@@ -274,6 +285,11 @@ namespace world_sim {
 		void							 setActiveThicknessPreset(const std::string& preset) { activeThicknessPreset_ = preset; }
 		[[nodiscard]] const std::string& activeThicknessPreset() const { return activeThicknessPreset_; }
 
+		/// Active door and window thickness preset (Thin/Regular/Thick): the config strip's pick, kept for
+		/// the game whichever type the Build menu opens, and the registry's default until there is one.
+		void							 setActiveOpeningThickness(const std::string& preset);
+		[[nodiscard]] const std::string& activeOpeningThickness() const;
+
 		// --- Input ---
 
 		/// Update the snapped cursor + live validity from a mouse move. Resumes a paused tool.
@@ -344,17 +360,17 @@ namespace world_sim {
 		void renderPreview(int viewportWidth, int viewportHeight, float uiScale);
 
 	  private:
-		/// Draw the cached unbuilt walls that intersect `visibleWorld` flat, styled by build progress, and the
-		/// centrelines of rejected wall graphs. Built walls draw with height in the wall views.
-		void renderCommittedWalls(const cedar::Rect& visibleWorld, int viewportW, int viewportH);
+		/// Draw the centrelines of the wall graphs that have no wall view. Every other wall, built or blueprint,
+		/// draws in the wall views.
+		void renderCommittedWalls(int viewportW, int viewportH);
 
-		/// Draw each cached flat opening (on an unbuilt wall or a rejected graph) that intersects `visibleWorld`
-		/// as its plan drawing, styled by build progress.
+		/// Draw each cached opening (on a wall of a graph with no wall view) that intersects `visibleWorld`: a built
+		/// one as its plan drawing, a blueprint as the outline of its footprint in the blueprint's line.
 		void renderCommittedOpenings(const cedar::Rect& visibleWorld, int viewportW, int viewportH);
 
-		/// Build progress in [0,1] for a committed record: Built renders full, a
-		/// blueprint reads workDone/workTotal off its ECS mirror (0 when unspawned).
-		[[nodiscard]] float blueprintProgress(bool built, ecs::EntityID entity) const;
+		/// Build progress in [0,1] for a blueprint foundation: workDone/workTotal off its ECS mirror (0 when
+		/// unspawned).
+		[[nodiscard]] float blueprintProgress(ecs::EntityID entity) const;
 
 		/// Render the opening tool's ghost at the snapped position, colorized for
 		/// validity. INTERIM.
@@ -460,11 +476,13 @@ namespace world_sim {
 		/// Commit an opening straight to the topology and spawn its mirror entity,
 		/// bypassing the draw tool and the soft validator (the opening analogue of the
 		/// /api/dev/foundation path). Places `openingType` on `segment` at parameter t
-		/// (clamped in addOpening). When `built`, the spawned entity mirrors a complete
+		/// (clamped in addOpening) with the opening thickness `thicknessPreset`. When `built`, the spawned entity mirrors a complete
 		/// opening (full work, manifest delivered) and the topology flips to Built.
 		/// Returns the created opening id, or kInvalidOpening on failure (unknown
 		/// segment / type).
-		construction::OpeningId devCommitOpening(construction::SegmentId segment, float t, const std::string& openingType, bool built);
+		construction::OpeningId devCommitOpening(
+			construction::SegmentId segment, float t, const std::string& openingType, const std::string& thicknessPreset, bool built
+		);
 
 		// --- Foundation lifecycle (shared with GameScene and the dev verbs) ---
 
@@ -683,7 +701,7 @@ namespace world_sim {
 		/// refuses. Wall: the chain with the closing point added, accepted only when its ground
 		/// passes and every segment passes the check commitWallChain gives it, so a refusal
 		/// means not all of the chain would be built. The wall click does not run this: it
-		/// refuses a closing segment the commit would skip (wallCommitRefusal_), and builds the
+		/// refuses a point that would make the commit skip a pair (wallCommitRefusal_), and builds the
 		/// earlier segments that still pass. The preview, the marker, the status strip, and
 		/// Modify's outline and reason read it while the next click closes. Reads the move
 		/// that just ran (its snap, and for Modify modifyPreview_), so call it after one.
@@ -702,18 +720,45 @@ namespace world_sim {
 		[[nodiscard]] const CloseVerdict& closedShapeCheck();
 
 		/// The wall chain's segments, committed into `into` the way commitWallChain commits
-		/// them: each consecutive pair through validateWallSegment, then commitSegment,
-		/// skipping a pair that fails either. commitWallChain runs it on the construction
-		/// world; the close verdict and each move run it on a copy, to learn whether all of it,
-		/// or the segment to the cursor, would build.
+		/// them: each consecutive pair through validateWallSpan, then commitSegment,
+		/// skipping a pair that fails either. Then the seam rule judges the chain whole, so its
+		/// verdict never hangs on the order the segments were drawn in. Where it finds a gap, the
+		/// pairs its walls run along are skipped (the last pair committed when they are none of
+		/// the chain's) and the rest committed again into `into` as it was, until none is left,
+		/// so no chain is committed with a gap. `chainEnds` false (a move, the chain still being
+		/// drawn) leaves a gap at the chain's last point unjudged while the wall across it comes
+		/// within the clearance of that point, so the next segment can close it. commitWallChain
+		/// and edge fill run it on the construction world; the close verdict and each move run it
+		/// on a copy, to learn whether all of it, or the chain with the point added, would build.
 		struct WallChainCommit {
-			int			committed = 0;	 // segments created, a split counting each part
-			int			rejected = 0;	 // pairs skipped
-			std::string firstRefusal; // why the first skipped pair was, empty when none was
-			std::string lastRefusal;  // why the chain's last pair was skipped, empty when it was committed
+			int						 committed = 0; // segments created, a split counting each part
+			int						 rejected = 0;	// pairs skipped
+			std::string				 firstRefusal;	// why the first skipped pair was, empty when none was
+			std::vector<std::string> refusals;		// why each pair was skipped, by index, empty for one committed
+			bool					 seamSkipped = false; // whether the seam rule skipped any pair
 		};
-		[[nodiscard]] WallChainCommit
-		commitWallSegments(construction::ConstructionWorld& into, const std::vector<cedar::Vec2>& chain, const assets::ThicknessPreset& preset) const;
+		[[nodiscard]] WallChainCommit commitWallSegments(
+			construction::ConstructionWorld&		into,
+			const std::vector<cedar::Vec2>&	chain,
+			const assets::ThicknessPreset&		preset,
+			construction::FoundationId		 host,
+			bool							 chainEnds
+		) const;
+
+		/// commitWallSegments without the seam rule: each pair not named in `seamRefusals` through
+		/// validateWallSpan and commitSegment. A named pair is skipped with its refusal. Which
+		/// pairs were committed, by index.
+		struct WallPairsCommit {
+			WallChainCommit			 chain;
+			std::vector<std::size_t> committedPairs;
+		};
+		[[nodiscard]] WallPairsCommit commitWallPairs(
+			construction::ConstructionWorld& into,
+			const std::vector<cedar::Vec2>&	 chain,
+			const assets::ThicknessPreset&	 preset,
+			construction::FoundationId		 host,
+			const std::vector<std::string>&	 seamRefusals
+		) const;
 
 		/// Radius (world meters) around the start vertex within which a click that would
 		/// otherwise be rejected closes the shape instead (the "snap not block" rescue).
@@ -801,10 +846,53 @@ namespace world_sim {
 
 		// --- Wall tool ---
 
+		/// A wall chain as it lands on one foundation: the points each click put there.
+		struct WallHome {
+			construction::FoundationId foundation = construction::kInvalidFoundation;
+			std::vector<cedar::Vec2>   points;
+		};
+
 		/// Mouse-move / click handling specialized for the wall chain (snapWall +
 		/// validateWallPoint). Returns whether the click was consumed.
 		void handleWallMove(cedar::Vec2 world, bool freeform);
 		bool handleWallClick(cedar::Vec2 world, bool freeform, bool ctrl);
+
+		/// The wall snap of a pointer after a chain, kept to one foundation, and what a click there would meet.
+		struct WallPointCheck {
+			construction::SnapResult	   snap;
+			construction::FoundationId	   host = construction::kInvalidFoundation; // the foundation, when the point is on it
+			construction::ValidationResult validation;								 // validateWallPoint on the host; ok without a preset
+			// Why the chain with the point added skips a pair the chain without it builds, when the point is valid.
+			std::string commitRefusal;
+		};
+
+		/// The wall snap of `pointer` after `chain`, its foundation hits and the walls it joins kept to
+		/// `foundation` (any, when invalid), with the point's verdicts on that foundation.
+		[[nodiscard]] WallPointCheck checkWallPoint(
+			const std::vector<cedar::Vec2>& chain,
+			cedar::Vec2						pointer,
+			bool							freeform,
+			const assets::ThicknessPreset*	preset,
+			construction::FoundationId		foundation
+		) const;
+
+		/// Whether `home`'s chain takes the point `check` found for it: on its foundation, not closing,
+		/// passed by the validator, on buildable ground, and a segment the end of the chain would build.
+		[[nodiscard]] bool wallHomeTakes(const WallHome& home, const WallPointCheck& check, const assets::ThicknessPreset& preset) const;
+
+		/// The placed click's chain on every foundation it may still belong to, the shown one included.
+		[[nodiscard]] std::vector<WallHome>
+		wallHomesAfterClick(cedar::Vec2 pointer, bool freeform, const assets::ThicknessPreset& preset) const;
+
+		/// While the chain may still belong to more than one foundation, show it on the one the pointer
+		/// names among them (construction::pointedFoundation), or when the point would be refused there,
+		/// on the first of the others that takes it. When none takes it, on the first its point lands on
+		/// of the named one, the one already shown, and the rest; on the named one when it lands on none.
+		/// Its points and host become the chain's. Returns the shown foundation's check of the pointer,
+		/// or nothing while the chain has one foundation.
+		const WallPointCheck* showWallHomeForPointer(cedar::Vec2 pointer, bool freeform, const assets::ThicknessPreset* preset);
+
+		void clearWallChain();
 
 		/// Resolve the active thickness preset for the active material, or nullptr if
 		/// the material has no wall presets (the wall tool can't commit then).
@@ -840,9 +928,16 @@ namespace world_sim {
 		/// Idempotently make the ECS mirror match the wall topology: spawn an entity
 		/// for every segment that lacks one (sized to itself), and destroy any wall
 		/// entity whose segment id no longer exists (orphaned by a T-junction split).
+		/// The pieces of a split blueprint wall take shares of its delivered materials
+		/// and work done by length, so the split loses and adds nothing.
 		/// Called after every wall commit / edge fill so multi-segment commits and
 		/// splits leave no segment entity-less and no entity leaked.
 		void reconcileSegmentEntities();
+
+		/// Give the pieces `pieces` of the wall whose orphaned mirror is `parent` their shares of what it needed, by
+		/// length in whole units that add up to it, and of what was delivered and done; a built wall's pieces hold
+		/// what they need.
+		void shareSplitWallProgress(ecs::EntityID parent, const std::vector<construction::SegmentId>& pieces);
 
 		// --- Opening tool ---
 
@@ -905,6 +1000,7 @@ namespace world_sim {
 		construction::ValidationResult	snapMemoValidation_;
 		std::optional<CloseVerdict>		snapMemoClosedShape_; // closedShapeCheck(), filled when first needed
 		std::string						snapMemoWallCommitRefusal_; // wallCommitRefusal_ as the memo's snap found it
+		construction::FoundationId		snapMemoWallPointHost_ = construction::kInvalidFoundation; // wallPointHost_ as the memo's snap found it
 		std::uint64_t					snapEvaluationCount_ = 0;
 
 		// Foundation tool: true when the next click will CLOSE the shape rather than
@@ -932,6 +1028,9 @@ namespace world_sim {
 		// committing the chain with the cursor added into a copy of the world (commitWallSegments): a
 		// crossing, an overlap, a placed item. Empty when it would build, or with no point placed.
 		std::string wallCommitRefusal_;
+		// The wall tool: the foundation the snapped cursor is on, kept to the chain's foundation (before the first
+		// point, the one the pointer names); invalid when it is off it. The first click hosts the chain here.
+		construction::FoundationId wallPointHost_ = construction::kInvalidFoundation;
 
 		// Rectangle tool: the corners and the size label of the rectangle the first corner
 		// (points_) and the snapped cursor span, refreshed every move; empty when they make
@@ -967,13 +1066,27 @@ namespace world_sim {
 		// True when the opening tool's snapped wall is marked for demolition.
 		bool openingHostDemolishing_ = false;
 
-		// Wall chain host: the foundation the first chain point landed on. Every
-		// segment of the chain hosts here; a later point leaving it is rejected.
+		// Wall chain host: the foundation the chain belongs to. Every segment of the
+		// chain hosts here; a later point leaving it is rejected.
 		construction::FoundationId wallHost_ = construction::kInvalidFoundation;
+		// After each click of the wall chain, the chain on every foundation it may still belong to, in
+		// ascending foundation id: more than one while every point so far sits where foundations meet,
+		// where the pointer can't say which side it means. A later point off the others names the one,
+		// and points_ and wallHost_ are always one of these. Popped by Backspace.
+		std::vector<std::vector<WallHome>> wallHomes_;
+		// The home showWallHomeForPointer last chose and the inputs it chose for (the snap memo's, less the
+		// host it picks). Reset whenever wallHomes_ changes.
+		struct WallHomeChoice {
+			SnapMemoKey				   key;
+			construction::FoundationId foundation = construction::kInvalidFoundation;
+			WallPointCheck			   check;
+		};
+		std::optional<WallHomeChoice> wallHomeChoice_;
 
 		// Opening tool: the active opening type (config name) plus the latest snap +
 		// validity, refreshed on every move and read on click / by status().
 		std::string							   activeOpeningType_ = "Door";
+		std::optional<std::string>			   pickedOpeningThickness_; // none until the strip picks one
 		construction::OpeningSnap			   openingSnap_;
 		construction::ValidationResult		   openingValidation_;
 

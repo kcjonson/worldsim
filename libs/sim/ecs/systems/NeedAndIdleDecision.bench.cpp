@@ -248,7 +248,7 @@ namespace {
 	// The shipped chains resolved once, kept for every scenario's world.
 	ecs::testing::WiredChains& shippedChains() {
 		static ecs::testing::WiredChains chains = ecs::testing::WiredChains::of(
-			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 		);
 		return chains;
 	}
@@ -361,7 +361,7 @@ namespace {
 			// Each colonist's task instance and the chain it runs after the last update: kept is the same instance,
 			// fresh a new one running the same chain.
 			const auto chainOf = [](const ecs::Task& task) {
-				return task.type == ecs::TaskType::Chain && task.chain.active() ? task.chain.frames[0].chain.index : UINT32_MAX;
+				return task.chain.active() ? task.chain.frames[0].chain.index : UINT32_MAX;
 			};
 			const uint32_t			   fetchFood = ecs::testing::shippedEntries().findChain("human/fetch_food").index;
 			std::vector<std::uint64_t> instances;
@@ -508,11 +508,11 @@ namespace {
 		std::filesystem::copy(repo / "world" / "creatures" / "Human", root / "Human", std::filesystem::copy_options::recursive);
 		std::filesystem::create_directories(root / "config" / "behaviors" / "bench");
 		std::ofstream(root / "config" / "behaviors" / "bench" / "brood.xml") << R"(<behavior id="brood" label="Brooding">
-  <lowMood announce="idle_musing" toast="none" tendency="Broods" rampStart="100" rampFull="0" base="10" cooldownHours="0.5"><effect chain="brood_here"/><ends after="task"/><relief amount="none"/></lowMood>
+  <lowMood announce="idle_musing" toast="none" tendency="Broods" card="Brooding" rampStart="100" rampFull="0" base="10" cooldownHours="0.5"><effect chain="brood_here"/><ends after="task"/><relief amount="none"/></lowMood>
   <chain id="brood_here"><need id="recreation" change="1"/></chain>
 </behavior>)";
 		std::ofstream(root / "config" / "behaviors" / "bench" / "walk_off.xml") << R"(<behavior id="walk_off" label="Walking off">
-  <lowMood announce="idle_musing" toast="none" tendency="Walks off" rampStart="100" rampFull="0" base="10" cooldownHours="0.5"><target query="away"/><effect chain="walk_away"/><ends after="task"/><relief amount="none"/></lowMood>
+  <lowMood announce="idle_musing" toast="none" tendency="Walks off" card="Walking off" rampStart="100" rampFull="0" base="10" cooldownHours="0.5"><target query="away"/><effect chain="walk_away"/><ends after="task"/><relief amount="none"/></lowMood>
   <chain id="walk_away"><go to="target"/></chain>
   <query id="away" pick="weighted"><from place="around" minRadius="4" radius="12" count="8"/><exclude fact="distance" above="12"/></query>
 </behavior>)";
@@ -551,7 +551,7 @@ namespace {
 			return;
 		}
 		ecs::ActionEntriesLoad actions = ecs::resolveActionEntries(*library);
-		ecs::testing::WiredChains wired = ecs::testing::WiredChains::of(*library, actions.actions, nullptr, ecs::testing::shippedVocabulary());
+		ecs::testing::WiredChains wired = ecs::testing::WiredChains::of(*library, actions.actions, &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary());
 		if (!actions.errors.empty() || !wired.errors.empty()) {
 			state.SkipWithError("the bench's episode library did not resolve");
 			return;

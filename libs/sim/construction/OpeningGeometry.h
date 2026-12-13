@@ -22,12 +22,18 @@
 
 namespace assets {
 	struct OpeningTypeDef;
+	struct OpeningThickness;
 }
 
 namespace construction {
 
 	/// Half the segment's thickness preset in mm, or 0 when the preset is unknown.
 	[[nodiscard]] std::int64_t halfThicknessMm(const WallSegment& wall);
+
+	/// Whether a door or window of `thickness` may sit in `wall`: it is no thicker than the wall's
+	/// preset. The validator's rule and the one the door and window tools offer presets by. A wall
+	/// whose preset is unknown has no band, so nothing is thicker than it.
+	[[nodiscard]] bool openingFitsWall(const assets::OpeningThickness& thickness, const WallSegment& wall);
 
 	/// Where along a wall segment an opening of one width may have its centre: every
 	/// part of it at least the margin clear of each end of the segment's drawn band,
@@ -64,6 +70,17 @@ namespace construction {
 	/// width along the wall. Empty when geometry is missing or degenerate (unknown
 	/// segment/type, zero-length segment, zero half-thickness).
 	[[nodiscard]] geometry::Ring openingFootprint(const ConstructionWorld& world, const Opening& opening);
+
+	/// The point `distanceMm` along the line from `from` toward `to`, to the nearest millimetre: where the ends of
+	/// an opening's clear width lie on its wall's centreline, for its footprints and its notch alike.
+	[[nodiscard]] geometry::Vec2i64 pointAlong(geometry::Vec2i64 from, geometry::Vec2i64 to, std::int64_t distanceMm);
+
+	/// Half the opening's thickness preset in mm, or 0 when the preset is unknown.
+	[[nodiscard]] std::int64_t openingHalfThicknessMm(const Opening& opening);
+
+	/// The leaf's or glass's own footprint: openingFootprint's clear width at the opening's own thickness,
+	/// centred in the wall. Empty where openingFootprint is, and for an unknown thickness preset.
+	[[nodiscard]] geometry::Ring openingLeafFootprint(const ConstructionWorld& world, const Opening& opening);
 
 	/// Which of a segment's openings openingGaps reads.
 	struct OpeningGapFilter {

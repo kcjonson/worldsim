@@ -4,6 +4,9 @@
 #include "worldgen/data/PlanetParams.h"
 #include "worldgen/data/WorldData.h"
 #include "worldgen/grid/SphereGrid.h"
+#include "worldgen/orbit/PlanetOrbit.h"
+
+#include <random/SplitMix64.h>
 
 #include <array>
 #include <cstdint>
@@ -22,6 +25,30 @@ struct PlateInfo {
     float  angularSpeed{};    // radians per million years
     bool   isContinental{};
 };
+
+// Where the orbit's perihelion falls in the planet's seasons and its day, drawn
+// from the seed (docs/technical/planet-orbit-and-rotation.md#where-the-orbital-alignment-lives).
+// Generated data, stored in the planet file, so a later change to the draw never
+// moves an existing planet's seasons.
+struct OrbitalAlignment {
+    double seasonAngleAtPerihelionDegrees{};   // [0, 360)
+    double noonLongitudeAtPerihelionDegrees{}; // [0, 360), at the reference perihelion (orbitCycles 0)
+};
+
+inline constexpr uint64_t kOrbitalAlignmentStream = 0x4F52424954ULL; // "ORBIT", far above every stage index
+
+// The top 53 bits of each stream make the double exact, so the draw is the same
+// bits on every platform; the two values come from independent streams.
+inline OrbitalAlignment drawOrbitalAlignment(uint64_t planetSeed) {
+    constexpr double kTwoToMinus53 = 0x1.0p-53;
+    const auto turnFraction = [planetSeed](uint64_t stream) {
+        return static_cast<double>(foundation::deriveSeed(planetSeed, stream) >> 11) * kTwoToMinus53;
+    };
+    OrbitalAlignment alignment;
+    alignment.seasonAngleAtPerihelionDegrees   = turnFraction(kOrbitalAlignmentStream) * 360.0;
+    alignment.noonLongitudeAtPerihelionDegrees = turnFraction(kOrbitalAlignmentStream + 1) * 360.0;
+    return alignment;
+}
 
 // High-level statistics computed after all stages complete.
 struct WorldSummary {
@@ -54,6 +81,8 @@ struct WorldSummary {
 struct GeneratedWorld {
     PlanetParams         params;
     DerivedPlanetValues  derived;
+    OrbitalAlignment     orbitalAlignment; // drawn from the seed before any stage runs; stored
+    PlanetOrbit          orbit;            // built beside derived at generation and on load; not stored
     // Shared so snapshots share the immutable grid object.
     std::shared_ptr<const SphereGrid> grid;
     WorldData            data;
@@ -68,5 +97,20 @@ struct GeneratedWorld {
     // regenerates it on each run.
     std::shared_ptr<const tectonics::TectonicHistory> tectonicHistory;
 };
+
+// The one place a world's derived values and orbit are built from its params and
+// orbital alignment, so every world, generated, loaded or hand-built in a test, has
+// its orbit before any stage reads it (the climate stages read its spin).
+inline void setPlanet(GeneratedWorld& world, const PlanetParams& params, const OrbitalAlignment& alignment) {
+    world.params           = params;
+    world.derived          = derive(params);
+    world.orbitalAlignment = alignment;
+    world.orbit            = derivePlanetOrbit(params, world.derived, alignment);
+}
+
+// A new planet, its alignment drawn from its seed.
+inline void setPlanet(GeneratedWorld& world, const PlanetParams& params) {
+    setPlanet(world, params, drawOrbitalAlignment(params.seed));
+}
 
 } // namespace worldgen

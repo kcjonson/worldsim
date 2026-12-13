@@ -10,6 +10,7 @@
 #include "world/chunk/ChunkSampleResult.h"
 #include "world/chunk/GeneratedWorldSampler.h"
 #include "world/chunk/RiverTestWorld.h"
+#include "world/chunk/TerrainPolygonQuery.h"
 #include "world/chunk/TerrainPolygonTestSupport.h"
 
 #include <contour/ClipRing.h>
@@ -295,6 +296,44 @@ TEST(TerrainPolygonChannelsTest, ChannelsSeamAcrossABorder) {
 	EXPECT_TRUE(ringsOfKind(west, TerrainRingKind::Waterline).empty());
 }
 
+namespace {
+
+	// A river that comes west to a hairpin 212 m west of the border x = 512 m and
+	// runs back east across it: the west chunk keeps the fold, the east chunk's
+	// copy of the reach stops short of it.
+	std::vector<Segment> foldedRiverAcrossABorder(double offsetM) {
+		std::vector<RiverPoint> pts;
+		for (double x = 420.0; x > 300.0; x -= 20.0) {
+			pts.push_back({x, 256.0 + offsetM - 26.0 * (x - 300.0) / 120.0, 3.0F});
+		}
+		for (double x = 300.0; x <= 800.0; x += 20.0) {
+			pts.push_back({x, 256.0 + offsetM, 3.0F});
+		}
+		return segmentsOf(pts);
+	}
+
+} // namespace
+
+// The west chunk unions the folded stroke; the east strokes the same reach
+// without the fold. Both must pin the same border crossings. At this offset a
+// union that simplified its outline moved a bank vertex by the crossing edge, and
+// the two chunks' border vertices differed by a millimeter.
+TEST(TerrainPolygonChannelsTest, FoldSeenByOneChunkSeamsAcrossABorder) {
+	const std::vector<Segment> rivers = foldedRiverAcrossABorder(7.672);
+	const ChunkCoordinate	   westCoord{0, 0};
+	const ChunkCoordinate	   eastCoord{1, 0};
+	const ChunkTerrainPolygons west = buildChunk(westCoord, HandTiles(westCoord, Biome::TemperateGrassland), rivers);
+	const ChunkTerrainPolygons east = buildChunk(eastCoord, HandTiles(eastCoord, Biome::TemperateGrassland), rivers);
+	expectAllSimple(west, "west");
+	expectAllSimple(east, "east");
+	for (const TerrainRing* channel : ringsOfKind(east, TerrainRingKind::Channel)) {
+		for (const Vec2i64& v : channel->ring) {
+			EXPECT_GT(v.x, 330000) << "the east chunk's reach must stop short of the fold";
+		}
+	}
+	expectBorderVerticesMatch(seamSide(westCoord, west), seamSide(eastCoord, east), true);
+}
+
 TEST(TerrainPolygonChannelsTest, PondStraddlingABorderSeams) {
 	// The largest pond PondNetwork2D makes (radius 22 m, rim up to 1.34 x that).
 	const std::vector<Pond> ponds = {{512.4, 300.2, 22.0F, 0.9F, 2.3F, 200}};
@@ -467,8 +506,8 @@ TEST(TerrainPolygonChannelsTest, RoundCapsAtTrueEndsAndNoCapAtACut) {
 // 0.68 m of damped noise, past 0.9 R: without the clamp this bend folds for part
 // of the noise range. With it the inner bank never reaches past 0.9 R and the
 // ring stays simple. (A bend with hw well over R, or a hairpin whose legs come
-// back within the ribbon's width, cannot be saved by a local clamp; see the
-// builder's finishVectorRing.)
+// back within the ribbon's width, cannot be saved by a local clamp; the folded
+// reach tests below cover those.)
 TEST(TerrainPolygonChannelsTest, TightBendInnerBankStaysUnderTheRadius) {
 	constexpr double kSigmaM = 6.0;
 	constexpr double kTurn	 = 120.0 * std::numbers::pi / 180.0;
@@ -500,6 +539,137 @@ TEST(TerrainPolygonChannelsTest, TightBendInnerBankStaysUnderTheRadius) {
 	// 100 mm simplification tolerance and the resample chord).
 	ASSERT_TRUE(apex.has_value());
 	EXPECT_LT(distanceToRingMm(channels[0]->ring, *apex), 0.9 * 1000.0 / kappaMax + 200.0);
+}
+
+namespace {
+
+	Vec2i64 metersToMm(double x, double y) { return {std::llround(x * 1000.0), std::llround(y * 1000.0)}; }
+
+	// A folded reach's stroke crosses itself; its water is kept, as simple rings.
+	void expectFoldedReachKeepsItsWater(const std::vector<Segment>& segments, const std::vector<std::pair<double, double>>& waterM,
+										const std::vector<std::pair<double, double>>& landM, const std::string& label) {
+		const ChunkTerrainPolygons polys = buildChunk({0, 0}, HandTiles({0, 0}, Biome::TemperateGrassland), segments);
+		expectAllSimple(polys, label);
+		EXPECT_FALSE(ringsOfKind(polys, TerrainRingKind::Channel).empty()) << label;
+		const TerrainPolygonQuery query(polys);
+		for (const auto& [x, y] : waterM) {
+			EXPECT_TRUE(query.isInsideWater(metersToMm(x, y))) << label << " water at " << x << ", " << y;
+		}
+		for (const auto& [x, y] : landM) {
+			EXPECT_FALSE(query.isInsideWater(metersToMm(x, y))) << label << " land at " << x << ", " << y;
+		}
+	}
+
+	// A joint at (apexX, apexY) whose two legs, `arm` nodes 20 m apart each, leave
+	// it southward at halfAngleDeg either side of the bisector; the river comes in
+	// down the west leg and out the east one. hw(i) is node i's half-width, i
+	// counting from the west leg's far end.
+	std::vector<Segment> acuteJoint(double apexX, double apexY, double halfAngleDeg, int arm, const std::function<float(int)>& hw) {
+		const double			halfAngle = halfAngleDeg * std::numbers::pi / 180.0;
+		std::vector<RiverPoint> pts;
+		for (int i = arm; i >= -arm; --i) {
+			const double along = 20.0 * static_cast<double>(std::abs(i));
+			const double side  = i > 0 ? -1.0 : 1.0;
+			pts.push_back({apexX + side * along * std::sin(halfAngle), apexY + along * std::cos(halfAngle), hw(arm - i)});
+		}
+		return segmentsOf(pts);
+	}
+
+} // namespace
+
+// The Quick Start landing's joint (WOR-1349): a 20 m river leaves a tile centre
+// at 20 degrees to the way it came in, so the inner banks of the two legs cross
+// for some 57 m from the joint.
+TEST(TerrainPolygonChannelsTest, AcuteJointKeepsItsWater) {
+	constexpr double kApexX = 256.0;
+	constexpr double kApexY = 100.0;
+	auto			 onBisector = [&](double r) { return std::pair{kApexX, kApexY + r}; };
+	expectFoldedReachKeepsItsWater(
+		acuteJoint(kApexX, kApexY, 10.0, 12, [](int) { return 10.0F; }),
+		{{kApexX, kApexY}, onBisector(15.0), onBisector(30.0), onBisector(45.0)}, {onBisector(-25.0), onBisector(200.0)},
+		"acute joint"
+	);
+}
+
+// Legs 1.5 degrees apart run inside each other's ribbon for their whole 540 m: a
+// stroke of some 4400 vertices, past the Quick Start fold's largest (4308), whose
+// union crosses itself at nearly every bank vertex and still resolves.
+TEST(TerrainPolygonChannelsTest, NearlyParallelHairpinResolves) {
+	constexpr double kApexX	   = 256.0;
+	constexpr double kApexY	   = 20.0;
+	const auto		 start	   = std::chrono::steady_clock::now();
+	auto			 onBisector = [&](double r) { return std::pair{kApexX, kApexY + r}; };
+	expectFoldedReachKeepsItsWater(
+		acuteJoint(kApexX, kApexY, 0.75, 27, [](int) { return 10.0F; }),
+		{{kApexX, kApexY}, onBisector(100.0), onBisector(300.0), onBisector(470.0)},
+		{onBisector(-25.0), {kApexX - 30.0, 300.0}, {kApexX + 30.0, 300.0}}, "nearly parallel hairpin"
+	);
+	std::cout << "[ nearly parallel hairpin ] built in " << std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()
+			  << " s\n";
+}
+
+// The width crosses kFordableWidthM 2.2 m past an acute joint, inside the other
+// leg's ribbon, so the fold's union cuts across the fordable piece's butt edge.
+// Every vertex the union leaves on that edge, and the one the lattice line
+// x = 256 m pins on it, is a cut vertex: no shore runs across the ford.
+TEST(TerrainPolygonChannelsTest, FoldAtAFordKeepsTheCutInternal) {
+	const std::vector<Segment> segments = acuteJoint(256.0, 100.0, 10.0, 12, [](int i) {
+		return i < 12 ? 0.5F : (i == 12 ? 0.55F : 1.0F);
+	});
+	const ChunkTerrainPolygons polys	= buildChunk({0, 0}, HandTiles({0, 0}, Biome::TemperateGrassland), segments);
+	expectAllSimple(polys, "fold at a ford");
+	const std::vector<const TerrainRing*> channels = ringsOfKind(polys, TerrainRingKind::Channel);
+	ASSERT_EQ(std::count_if(channels.begin(), channels.end(), [](const TerrainRing* r) { return !r->blocksMovement; }), 1);
+	std::vector<Vec2i64> cuts;
+	for (const TerrainRing* channel : channels) {
+		for (const Vec2i64& v : flaggedVertices(*channel, ShoreProfile::kFlagFordableCut)) {
+			cuts.push_back(v);
+		}
+	}
+	ASSERT_GE(cuts.size(), 4U); // two on each piece
+	// The cut edge's ends are the two flagged vertices farthest apart.
+	std::pair<Vec2i64, Vec2i64> edge{cuts[0], cuts[0]};
+	double						longest = -1.0;
+	for (const Vec2i64& a : cuts) {
+		for (const Vec2i64& b : cuts) {
+			const double d = std::hypot(static_cast<double>(a.x - b.x), static_cast<double>(a.y - b.y));
+			if (d > longest) {
+				longest = d;
+				edge	= {a, b};
+			}
+		}
+	}
+	EXPECT_LT(longest, 2000.0); // a butt edge across a 1.2 m channel
+	for (const TerrainRing* channel : channels) {
+		for (size_t i = 0; i < channel->ring.size(); ++i) {
+			if (distanceToSegmentMm(channel->ring[i], edge.first, edge.second) <= 1.0) {
+				EXPECT_NE(channel->profiles[i].flags & ShoreProfile::kFlagFordableCut, 0) << "unflagged vertex on the ford's cut edge at " << channel->ring[i].x << ", " << channel->ring[i].y;
+			}
+		}
+	}
+}
+
+// A hairpin turning on a 5 m radius at hw 8 m: the legs run 10 m apart, inside
+// each other's ribbon.
+TEST(TerrainPolygonChannelsTest, HairpinKeepsItsWater) {
+	constexpr double kRadiusM = 5.0;
+	constexpr double kCenterX = 255.0;
+	constexpr double kTurnY	  = 150.0;
+	std::vector<RiverPoint> pts;
+	for (double y = 350.0; y > kTurnY; y -= 4.0) {
+		pts.push_back({kCenterX - kRadiusM, y, 8.0F});
+	}
+	for (int k = 0; k < 8; ++k) {
+		const double theta = std::numbers::pi * static_cast<double>(k) / 8.0;
+		pts.push_back({kCenterX - kRadiusM * std::cos(theta), kTurnY - kRadiusM * std::sin(theta), 8.0F});
+	}
+	for (double y = kTurnY; y <= 350.0; y += 4.0) {
+		pts.push_back({kCenterX + kRadiusM, y, 8.0F});
+	}
+	expectFoldedReachKeepsItsWater(
+		segmentsOf(pts), {{kCenterX, kTurnY - kRadiusM}, {kCenterX, 200.0}, {kCenterX - kRadiusM, 250.0}, {kCenterX + kRadiusM, 250.0}},
+		{{kCenterX, 125.0}, {kCenterX - 20.0, 250.0}, {kCenterX + 20.0, 250.0}}, "hairpin"
+	);
 }
 
 // ============================================================================

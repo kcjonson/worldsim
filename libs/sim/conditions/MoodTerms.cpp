@@ -68,6 +68,21 @@ namespace conditions {
 			}));
 		}
 
+		/// roll_line: the mood under which he may roll for an episode, the tuning's line slid by his personality as the roll
+		/// slides it (ecs::episodeShift); Unknown with no mood tuning loaded.
+		void provideRollLine(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
+			record(errors, vocabulary.provide("roll_line", ValueType::Number, {}, [](const TermCall& call) {
+				const assets::MoodConfig& config = assets::MoodConfig::Get();
+				if (!config.loaded()) {
+					return TermValue::unknown();
+				}
+				const assets::MoodEpisodes& episodes = config.episodes();
+				return TermValue::fromNumber(
+					static_cast<float>(episodes.roll.below) + ecs::episodeShift(call.context.world, call.context.colonist, episodes.shift)
+				);
+			}));
+		}
+
 		/// time_below(value, hours): mood is under `value` and has not been at or above it for `hours` game hours, as the
 		/// roll recorded it each game hour since it first saw him.
 		void provideTimeBelow(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
@@ -141,6 +156,7 @@ namespace conditions {
 		provideMoodCause(vocabulary, needIds, thoughtTypeIds, errors);
 		provideColonyMood(vocabulary, errors);
 		provideTimeBelow(vocabulary, errors);
+		provideRollLine(vocabulary, errors);
 		provideTendencies(vocabulary, lowMoodBehaviors, errors);
 	}
 

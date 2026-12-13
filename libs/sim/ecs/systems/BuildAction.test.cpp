@@ -112,7 +112,7 @@ namespace ecs::test {
 		void wireShippedChains() {
 			if (chains.evaluator == nullptr) {
 				chains = ecs::testing::WiredChains::of(
-					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);
 				ASSERT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
 				ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), chains);
@@ -729,7 +729,7 @@ namespace ecs::test {
 		world->addComponent<Task>(idle, Task{});
 		const EntityID eatingInside = colonistAt({3.0F, 3.0F}, false);
 		Task eat;
-		eat.type = TaskType::Chain;
+		ASSERT_TRUE(ecs::testing::holdChain(eat, ecs::testing::shippedEntries(), "human/eat_from_pack"));
 		eat.chain.entryKind = ChainEntryKind::Need;
 		eat.chain.needs = ecs::testing::shippedNeeds().bitOf(NeedType::Hunger);
 		eat.state = TaskState::Arrived;
@@ -737,7 +737,7 @@ namespace ecs::test {
 		world->addComponent<Task>(eatingInside, eat);
 		const EntityID leaving = colonistAt({2.0F, 1.0F}, false);
 		Task walkOut;
-		walkOut.type = TaskType::Chain;
+		ASSERT_TRUE(ecs::testing::holdChain(walkOut, ecs::testing::shippedEntries(), "common/wander"));
 		walkOut.chain.entryKind = ChainEntryKind::Idle;
 		walkOut.state = TaskState::Moving;
 		walkOut.targetPosition = {2.0F, -3.0F};
@@ -759,7 +759,7 @@ namespace ecs::test {
 		const EntityID blueprint = wallSite(closingWallOfASquare());
 		const EntityID stuck = colonistAt({1.0F, 2.0F}, false);
 		Task walkOut;
-		walkOut.type = TaskType::Chain;
+		ASSERT_TRUE(ecs::testing::holdChain(walkOut, ecs::testing::shippedEntries(), "common/wander"));
 		walkOut.chain.entryKind = ChainEntryKind::Idle;
 		walkOut.state = TaskState::Moving;
 		walkOut.navState = NavState::CantFindWayTo;

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <memory>
 
 namespace worldgen {
@@ -27,6 +28,7 @@ GeneratedWorld makeTestWorld() {
 	world.params.planetRadius = 0.9;
 	world.params.planetMass = 0.8;
 	world.params.rotationRate = 1.5;
+	world.params.axialTilt = 97.8;
 	world.params.tectonicPlateCount = 7;
 	world.params.waterAmount = 0.55;
 	world.params.atmosphereStrength = 1.2;
@@ -36,7 +38,7 @@ GeneratedWorld makeTestWorld() {
 	world.params.seed = 0xDEADBEEFCAFEF00DULL;
 	world.params.gridSubdivision = kTestSubdivision;
 
-	world.derived = derive(world.params);
+	setPlanet(world, world.params);
 	world.grid = std::make_shared<const SphereGrid>(kTestSubdivision);
 	world.seaLevelMeters = -123.5f;
 
@@ -115,6 +117,7 @@ TEST_F(PlanetIOTest, RoundtripPreservesAllFields) {
 	EXPECT_EQ(a.planetRadius, b.planetRadius);
 	EXPECT_EQ(a.planetMass, b.planetMass);
 	EXPECT_EQ(a.rotationRate, b.rotationRate);
+	EXPECT_EQ(a.axialTilt, b.axialTilt);
 	EXPECT_EQ(a.tectonicPlateCount, b.tectonicPlateCount);
 	EXPECT_EQ(a.waterAmount, b.waterAmount);
 	EXPECT_EQ(a.atmosphereStrength, b.atmosphereStrength);
@@ -125,7 +128,16 @@ TEST_F(PlanetIOTest, RoundtripPreservesAllFields) {
 	EXPECT_EQ(a.gridSubdivision, b.gridSubdivision);
 
 	EXPECT_EQ(world.seaLevelMeters, loaded->seaLevelMeters);
+	EXPECT_EQ(world.orbitalAlignment.seasonAngleAtPerihelionDegrees,
+		loaded->orbitalAlignment.seasonAngleAtPerihelionDegrees);
+	EXPECT_EQ(world.orbitalAlignment.noonLongitudeAtPerihelionDegrees,
+		loaded->orbitalAlignment.noonLongitudeAtPerihelionDegrees);
 	EXPECT_EQ(world.validFields, loaded->validFields);
+	// The orbit is not stored: the load derives it from the loaded data.
+	const PlanetOrbit expectedOrbit = derivePlanetOrbit(loaded->params, derive(loaded->params), loaded->orbitalAlignment);
+	EXPECT_EQ(expectedOrbit.orbitalPeriodSeconds, loaded->orbit.orbitalPeriodSeconds);
+	EXPECT_EQ(expectedOrbit.siderealDaySeconds, loaded->orbit.siderealDaySeconds);
+	EXPECT_GT(loaded->orbit.orbitalPeriodSeconds, 0.0);
 	EXPECT_EQ(world.worldHash, loaded->worldHash);
 
 	EXPECT_EQ(world.summary.landFraction, loaded->summary.landFraction);
@@ -172,7 +184,6 @@ TEST_F(PlanetIOTest, RoundtripPreservesAllFields) {
 	EXPECT_EQ(expectedDerived.gravity, loaded->derived.gravity);
 	EXPECT_EQ(expectedDerived.solarConstant, loaded->derived.solarConstant);
 	EXPECT_EQ(expectedDerived.equilibriumTemperatureK, loaded->derived.equilibriumTemperatureK);
-	EXPECT_EQ(expectedDerived.rotationPeriodSeconds, loaded->derived.rotationPeriodSeconds);
 	EXPECT_EQ(expectedDerived.lapseRateCPerKm, loaded->derived.lapseRateCPerKm);
 
 	ASSERT_NE(loaded->grid, nullptr);
@@ -240,62 +251,53 @@ TEST_F(PlanetIOTest, BadMagicReturnsNull) {
 TEST_F(PlanetIOTest, UnsupportedVersionReturnsNull) {
 	GeneratedWorld world = makeTestWorld();
 	ASSERT_TRUE(savePlanet(world, filePath));
-	flipByteAt(filePath, 4); // corrupts low byte of the uint32 format version to a non-4 value
+	flipByteAt(filePath, 4); // corrupts the low byte of the uint32 format version
 	EXPECT_EQ(loadPlanet(filePath), nullptr);
 }
 
-// Version 1 files (pre-hex-grid) must be rejected — downhill semantics and tile
-// count changed incompatibly when converting to the Goldberg hex grid.
-TEST_F(PlanetIOTest, VersionOneFileReturnsNull) {
+// A current-version file whose params fail validate() is rejected: here the
+// axialTilt (the float64 at offset 64, after magic, version, six doubles and
+// rotationRate) is overwritten with 200 and with NaN.
+TEST_F(PlanetIOTest, InvalidParamsReturnNull) {
 	GeneratedWorld world = makeTestWorld();
-	ASSERT_TRUE(savePlanet(world, filePath));
+	constexpr std::streamoff kAxialTiltOffset = 4 + 4 + 6 * 8 + 8;
+	for (double tilt : {200.0, std::numeric_limits<double>::quiet_NaN()}) {
+		ASSERT_TRUE(savePlanet(world, filePath));
+		std::fstream file(filePath, std::ios::binary | std::ios::in | std::ios::out);
+		ASSERT_TRUE(file.is_open());
+		file.seekg(kAxialTiltOffset);
+		double stored = 0.0;
+		file.read(reinterpret_cast<char*>(&stored), sizeof(stored));
+		ASSERT_EQ(stored, world.params.axialTilt) << "axialTilt is not at the expected offset";
+		file.seekp(kAxialTiltOffset);
+		file.write(reinterpret_cast<const char*>(&tilt), sizeof(tilt));
+		ASSERT_TRUE(file.good());
+		file.close();
 
-	// Overwrite the format version field (offset 4, uint32 LE) with 1.
-	std::fstream f(filePath, std::ios::binary | std::ios::in | std::ios::out);
-	ASSERT_TRUE(f.is_open());
-	f.seekp(4);
-	const uint8_t v1[4] = {1, 0, 0, 0};
-	f.write(reinterpret_cast<const char*>(v1), 4);
-	ASSERT_TRUE(f.good());
-	f.close();
-
-	EXPECT_EQ(loadPlanet(filePath), nullptr);
+		EXPECT_EQ(loadPlanet(filePath), nullptr) << "tilt " << tilt;
+	}
 }
 
-// Version 2 files (pre-crustAge/orogenyAge) must be rejected — callers rely on
-// the auto-regenerate path that fires when loadPlanet returns nullptr.
-TEST_F(PlanetIOTest, VersionTwoFileReturnsNull) {
+// Every older version is rejected, with no migration: callers rely on the
+// auto-regenerate path that fires when loadPlanet returns nullptr. 1 is the
+// quad grid, 2 predates crustAge/orogenyAge, 3 iceThickness/iceFlow, 4 axialTilt
+// and the orbital alignment.
+TEST_F(PlanetIOTest, OlderVersionFilesReturnNull) {
 	GeneratedWorld world = makeTestWorld();
-	ASSERT_TRUE(savePlanet(world, filePath));
+	for (uint8_t olderVersion = 1; olderVersion <= 4; ++olderVersion) {
+		ASSERT_TRUE(savePlanet(world, filePath));
 
-	// Overwrite the format version field (offset 4, uint32 LE) with 2.
-	std::fstream f(filePath, std::ios::binary | std::ios::in | std::ios::out);
-	ASSERT_TRUE(f.is_open());
-	f.seekp(4);
-	const uint8_t v2[4] = {2, 0, 0, 0};
-	f.write(reinterpret_cast<const char*>(v2), 4);
-	ASSERT_TRUE(f.good());
-	f.close();
+		// Overwrite the format version field (offset 4, uint32 LE).
+		std::fstream file(filePath, std::ios::binary | std::ios::in | std::ios::out);
+		ASSERT_TRUE(file.is_open());
+		file.seekp(4);
+		const uint8_t version[4] = {olderVersion, 0, 0, 0};
+		file.write(reinterpret_cast<const char*>(version), 4);
+		ASSERT_TRUE(file.good());
+		file.close();
 
-	EXPECT_EQ(loadPlanet(filePath), nullptr);
-}
-
-// Version 3 files (pre-iceThickness/iceFlow) must be rejected — callers rely on
-// the auto-regenerate path that fires when loadPlanet returns nullptr.
-TEST_F(PlanetIOTest, VersionThreeFileReturnsNull) {
-	GeneratedWorld world = makeTestWorld();
-	ASSERT_TRUE(savePlanet(world, filePath));
-
-	// Overwrite the format version field (offset 4, uint32 LE) with 3.
-	std::fstream f(filePath, std::ios::binary | std::ios::in | std::ios::out);
-	ASSERT_TRUE(f.is_open());
-	f.seekp(4);
-	const uint8_t v3[4] = {3, 0, 0, 0};
-	f.write(reinterpret_cast<const char*>(v3), 4);
-	ASSERT_TRUE(f.good());
-	f.close();
-
-	EXPECT_EQ(loadPlanet(filePath), nullptr);
+		EXPECT_EQ(loadPlanet(filePath), nullptr) << "version " << int{olderVersion};
+	}
 }
 
 } // namespace

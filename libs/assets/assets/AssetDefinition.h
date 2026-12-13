@@ -98,6 +98,16 @@ namespace assets {
 		return index >= 1 && index <= kItemCategoryNames.size() ? kItemCategoryNames[index - 1] : "None";
 	}
 
+	/// Each item category's label as the player reads it, by ItemCategory after None.
+	inline constexpr std::array<const char*, 4> kItemCategoryLabels = {"Raw Materials", "Food", "Tools", "Furniture"};
+	static_assert(kItemCategoryLabels.size() == kItemCategoryNames.size(), "a label for every ItemCategory but None");
+
+	/// The category's label as the player reads it; "Items" for None.
+	[[nodiscard]] constexpr const char* itemCategoryLabel(ItemCategory category) {
+		const std::size_t index = static_cast<std::size_t>(category);
+		return index >= 1 && index <= kItemCategoryLabels.size() ? kItemCategoryLabels[index - 1] : "Items";
+	}
+
 	/// The category a name names, as a definition writes it; none for a name that is no category.
 	[[nodiscard]] inline std::optional<ItemCategory> itemCategoryFromName(std::string_view name) {
 		const auto found = std::ranges::find(kItemCategoryNames, name, [](const char* category) { return std::string_view(category); });

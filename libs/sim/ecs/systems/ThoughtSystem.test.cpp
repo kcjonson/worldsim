@@ -49,6 +49,9 @@ namespace ecs::test {
   <thought id="napped" label="Napped" importance="trivial">
     <feeling is="delighted" mood="+2" hours="2"/>
   </thought>
+  <thought id="vented_at" label="Vented at" importance="normal">
+    <feeling is="annoyed" mood="-6" hours="3"/>
+  </thought>
 )";
 	} // namespace
 
@@ -217,6 +220,41 @@ namespace ecs::test {
 		advanceGameHours(1.0F);
 		EXPECT_TRUE(heldIdsOf(colonist).empty());
 		EXPECT_DOUBLE_EQ(*recordOf(colonist).record[0].endedAt, repeatedAt + 24.0 * kSimulationSecondsPerGameHour);
+	}
+
+	// A burst's thought is its effect's share of the bursts heard, rounded and at least 1, held as one thought that grows
+	// with each burst and is never lowered by a smaller one, a later episode's included; it counts the bursts that gave the
+	// amount held in place of a stack.
+	TEST_F(ThoughtSystemTest, ABurstsThoughtGrowsInPlaceAndIsNeverLowered) {
+		EXPECT_FLOAT_EQ(burstAmount(-6.0F, 1, 6), -1.0F);
+		EXPECT_FLOAT_EQ(burstAmount(-6.0F, 7, 6), -6.0F) << "a share is at most the whole";
+		EXPECT_FLOAT_EQ(burstAmount(8.0F, 3, 6), 4.0F);
+		EXPECT_FLOAT_EQ(burstAmount(3.0F, 1, 6), 1.0F) << "0.5 rounds away from zero";
+		EXPECT_FLOAT_EQ(burstAmount(3.0F, 0, 6), 0.0F);
+		const auto burst = [this](uint32_t heard, uint32_t count) {
+			return thoughts->create({.colonist = colonist, .eventType = rules.type("vented_at"), .burst = BurstShare{.heard = heard, .count = count}});
+		};
+		const ThoughtHandle first = burst(1, 12);
+		EXPECT_FLOAT_EQ(thoughtOf(first).moodEffect->amount, -1.0F) << "-0.5 rounds to -1, and a sting is at least 1";
+		const ThoughtHandle fourth = burst(4, 12);
+		EXPECT_EQ(fourth.thought, first.thought) << "raised in place, one Log entry";
+		EXPECT_FLOAT_EQ(thoughtOf(fourth).moodEffect->amount, -2.0F);
+		EXPECT_EQ(thoughtOf(fourth).count, 1U) << "a burst's repeat is no stack";
+		EXPECT_EQ(thoughtOf(fourth).burstsHeard, 4U);
+		const ThoughtHandle lesser = burst(2, 12);
+		EXPECT_FLOAT_EQ(thoughtOf(lesser).moodEffect->amount, -2.0F) << "never lowered";
+		EXPECT_EQ(thoughtOf(lesser).burstsHeard, 4U);
+		EXPECT_EQ(recordOf(colonist).record.size(), 1U);
+		advanceGameHours(2.5F);
+		burst(12, 12);
+		advanceGameHours(2.5F);
+		EXPECT_FLOAT_EQ(heldMoodTotal(recordOf(colonist)), -6.0F) << "each burst restarts its hours";
+		const ThoughtHandle nextEpisode = burst(1, 24);
+		EXPECT_FLOAT_EQ(thoughtOf(nextEpisode).moodEffect->amount, -6.0F) << "a new episode's first burst lowers nothing held";
+		EXPECT_EQ(thoughtOf(nextEpisode).burstsHeard, 12U) << "the count of the bursts that gave the amount held";
+		burst(20, 24);
+		EXPECT_EQ(thoughtOf(nextEpisode).burstsHeard, 12U) << "more bursts at a smaller share leave it";
+		EXPECT_EQ(thoughtOf(give("vented_at")).burstsHeard, 0U) << "a repeat given whole is no burst";
 	}
 
 	// A thought given with a mood cause keeps it by its words; a repeat folded into it takes the newest cause given, and a
@@ -693,9 +731,10 @@ namespace ecs::test {
 		EXPECT_NE(pickLines(kSeed + 1), lines);
 	}
 
+	// A label names its subject as a line does, and reads "someone" for a subject with no name, since a label always shows.
 	TEST(ThoughtLines, SubjectIsRenderedByNameAndALineNamingNoOneIsSkipped) {
 		testing::TestThoughtTypes rules(R"(
-  <thought id="talked" label="Talked" importance="normal">
+  <thought id="talked" label="Talked with {subject}" importance="normal">
     <feeling is="content"/>
     <line>{subject} gets me.</line>
   </thought>
@@ -720,8 +759,16 @@ namespace ecs::test {
 			const ThoughtHandle handle = thoughts.create({.colonist = ada, .eventType = rules.type(type), .subject = subject});
 			return renderThoughtLine(rules.types, *world.getComponent<Thoughts>(ada), *findThought(*world.getComponent<Thoughts>(ada), handle.thought));
 		};
+		const auto labelOf = [&](std::string_view type, ThoughtSubject subject) {
+			const ThoughtHandle handle = thoughts.create({.colonist = ada, .eventType = rules.type(type), .subject = subject});
+			return renderThoughtLabel(rules.types, *world.getComponent<Thoughts>(ada), *findThought(*world.getComponent<Thoughts>(ada), handle.thought));
+		};
 		EXPECT_EQ(lineOf("talked", ThoughtSubject::aboutColonist(idris)), "Idris gets me.");
 		EXPECT_EQ(lineOf("talked", ThoughtSubject::aboutNothing()), "") << "the only line names a subject there is none of";
+		EXPECT_EQ(labelOf("talked", ThoughtSubject::aboutColonist(idris)), "Talked with Idris");
+		EXPECT_EQ(labelOf("talked", ThoughtSubject::aboutNothing()), "Talked with someone");
+		EXPECT_EQ(labelOf("admired", ThoughtSubject::aboutColonist(idris)), "Admired");
+		EXPECT_EQ(thoughtTypeLabel(rules.types.type(rules.type("talked"))), "Talked with someone") << "a type listed with no thought behind it";
 
 		std::set<std::string> aboutStatue;
 		for (int pick = 0; pick < 2; ++pick) {

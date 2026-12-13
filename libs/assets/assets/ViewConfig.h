@@ -34,12 +34,26 @@ namespace assets {
 		float shortLift = 0.0F;
 		/// Per side, of the wall's thickness: how much narrower the cap is than the base.
 		float taperFraction = 0.0F;
+		/// Metres of height to a step of a wall under work: a wall rises and falls in these (walls-with-height 5.6).
+		float heightStepMeters = 0.0F;
 		/// Screen pixels: the narrowest a face draws, and the narrowest cap kept beside held faces. A wall too thin for
-		/// that cap and a held face each side has no taper (walls-with-height 7.5).
+		/// that cap and a held face each side is drawn as a line (walls-with-height 7.5).
 		float faceMinimumPixels = 0.0F;
 		float capMinimumPixels = 0.0F;
-		/// Screen pixels: the narrowest any wall stroke or highlight draws.
+		/// Screen pixels: the narrowest a line wall, a wall stroke, or a highlight draws.
 		float strokeMinimumPixels = 0.0F;
+		/// Screen pixels: an opening's notch draws where it is at least this deep at the wall's base
+		/// (walls-with-height 7.5).
+		float notchMinimumPixels = 0.0F;
+		/// A line wall's colour: its material's, this fraction of the way to the outline colour.
+		float lineOutlineMix = 0.0F;
+		/// At a level under strokeThinBelowPixelsPerMeter a standing wall's stroke is at most strokeWallFraction of the
+		/// wall's width, and is not held at strokeMinimumPixels.
+		float strokeWallFraction = 0.0F;
+		float strokeThinBelowPixelsPerMeter = 0.0F;
+		/// Screen densities, pixels a metre, ascending: a wall view is built at each the camera reaches, with the pixel
+		/// rules above held at that density (walls-with-height 7.5).
+		std::vector<float> detailLevels;
 		/// Fractions of the cap's width: the highlight's width and how far its centre is in from the lit edge.
 		float highlightWidthFraction = 0.0F;
 		float highlightInsetFraction = 0.0F;
@@ -47,6 +61,14 @@ namespace assets {
 		float highlightLighten = 0.0F;
 
 		bool operator==(const WallViewConfig&) const = default;
+	};
+
+	/// How built floors are drawn (walls-with-height 17.2): `<floors>`. Every other pixel rule is the walls'.
+	struct FloorLook {
+		/// Screen pixels: a floor's joints draw at a detail level where its rows are at least this far apart.
+		float boardMinimumPixels = 0.0F;
+
+		bool operator==(const FloorLook&) const = default;
 	};
 
 	struct ViewConfig {
@@ -79,6 +101,7 @@ namespace assets {
 		float depthStripMergeMeters = 0.0F;
 
 		WallViewConfig walls;
+		FloorLook	   floors;
 
 		/// Half the wider of the two outline strokes: how far a part's drawing reaches past its footprint.
 		[[nodiscard]] float outlineHalfWidthMeters() const;

@@ -49,6 +49,7 @@ namespace worldgen {
 }
 namespace worldview {
 	class VisibilityCoverRenderer;
+	enum class WallLook : std::uint8_t;
 }
 
 namespace world_sim {
@@ -85,6 +86,8 @@ namespace world_sim {
 		std::function<ecs::EntityID(glm::vec2, const std::string&)> spawnColonist;
 		// GameScene::dropResourcePiles: the one loose-ground drop path (merge, then stack-capped piles).
 		std::function<void(const std::string& defName, float x, float y, uint32_t quantity)> dropLoose;
+		// GameScene::setWallLook: the wall view, as the GameplayBar's button sets it.
+		std::function<void(worldview::WallLook)> setWallLook;
 	};
 
 	/// What a verb that can refuse returns: a message answers a 400 {"error":message}, and none
@@ -144,9 +147,14 @@ namespace world_sim {
 		DevRefusal devPackage(const app::DevRequest& cmd);
 		// view-config: reads the view config (rendering/view.xml, the copy the game loaded beside the exe) again and runs
 		// it (assets::reloadViewConfig): placed items, their ghosts, and crated items follow, each view drawing until its
-		// rebuild is up. Answers ok with the keys changed and the config's revision; a file that can't be read, has a bad
-		// value, or changes a key a running game takes only at an asset load is a 400 naming why, the running config kept.
+		// rebuild is up. Then construction/rendering.xml and the pattern blocks of construction/materials.xml, the same
+		// way (reloadViewConfigs). Answers ok with each file's changed keys and revision; a file that can't be read, has
+		// a bad value, or changes a key a running game takes only at an asset load is a 400 naming why, its running
+		// config kept.
 		DevRefusal devViewConfig(const app::DevRequest& cmd);
+		// wall-view?view=short|full: sets the wall view (walls-with-height 10.3), as the GameplayBar's button does. Any
+		// other view is a 400.
+		DevRefusal devWallView(const app::DevRequest& cmd);
 		void devKill(const app::DevRequest& cmd);
 		// leave-colony?colonist=<id>: ends his colony membership through the path a <leave_colony/> step runs. Refused
 		// for an entity that is no colony member.
@@ -161,6 +169,12 @@ namespace world_sim {
 		// control, an order the library lacks, and an order given on a thing.
 		DevRefusal devOrder(const app::DevRequest& cmd);
 		void devComplete(const app::DevRequest& cmd);
+		// work?id=<wall entity>&done=<share>: sets the work done on a wall to that share of its total, from 0 to under
+		// 1. A blueprint takes it as its build so far. A built wall takes it as a teardown that far along: it is
+		// ordered demolished as its info panel orders it, and its teardown marked begun. With down=1 a blueprint is
+		// ordered taken down again the same way, from the share given. Refused for an entity that is no wall, a share
+		// outside the range, and a wall no demolition order can be given on.
+		DevRefusal devWork(const app::DevRequest& cmd);
 		DevRefusal devFoundation(const app::DevRequest& cmd);
 		// foundation-modify?id=<foundationId>&pts=x0,y0;x1,y1;...&subtract=0|1 runs the Modify
 		// tool's own validate + apply path on a finished chain (FoundationModifyCommand.h);
@@ -189,7 +203,8 @@ namespace world_sim {
 		// most a quarter of the buildings built by default and fewer where a doorstep is blocked. Any cell the ground refuses, a number
 		// with trailing characters, or a base that cannot be completed is a 400 (the last leaves it partly built).
 		DevRefusal devTestBase(const app::DevRequest& cmd);
-		// opening?seg=<id>&t= | pt=x,y&type=&built=: refused unless validateOpening accepts the placement.
+		// opening?seg=<id>&t= | pt=x,y&type=&thickness=&built=: refused unless validateOpening accepts the placement.
+		// thickness is an opening thickness preset, the registry's default when left out.
 		DevRefusal	devOpening(const app::DevRequest& cmd);
 		// craft?recipe=<def>&n=&at=x,y: queues at the nearest installed station the recipe names, blocked or not; none is
 		// a 400.
@@ -227,7 +242,8 @@ namespace world_sim {
 		// most recent few, newest first, with the rendered line.
 		void serializeThoughts(std::ostringstream& out, const ecs::Thoughts& thoughts);
 		// A colonist's "episode" (its behavior, its target as an entity or a place, whether its act has begun; null with
-		// none) and "affinities" (each low-mood behavior he includes: the whole affinity and his baseline).
+		// none), "affinities" (each low-mood behavior he includes: the whole affinity and his baseline), and "lastRoll" (what his
+		// last roll that reached the pick weighed each behavior taking part).
 		void serializeEpisodes(std::ostringstream& out, ecs::EntityID colonist);
 		void serializeConstruction(std::ostringstream& out);
 		void serializeStations(std::ostringstream& out);

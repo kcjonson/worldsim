@@ -2,15 +2,19 @@
 
 #include <ecs/ColonyMembership.h>
 #include <ecs/FoodServices.h>
+#include <ecs/InventoryMass.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/World.h>
+#include <ecs/components/Action.h>
+#include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/SourceReachMemo.h>
 #include <ecs/components/Thoughts.h>
+#include <ecs/components/Transform.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/UseRoom.h>
 #include <ecs/systems/WallStandPoint.h>
@@ -751,9 +755,13 @@ namespace queries {
 			return false;
 		}
 
-		/// Units the step wants of `item`: a meal's size at the item's nutrition, or the request's units.
+		/// Units the step wants of `item`: a meal's size at the item's nutrition, his pack's room for it, or the request's
+		/// units.
 		[[nodiscard]] uint32_t wantedOf(uint32_t item) const {
 			const ClaimReading& reading = request.claims;
+			if (reading.packOf != nullptr) {
+				return ecs::pickupUnitsThatFit(*reading.packOf, evaluator.registry, item, ecs::carriedCargoMassKg(*reading.packOf, evaluator.registry));
+			}
 			if (!reading.mealShortfall.has_value()) {
 				return reading.wanted;
 			}
@@ -868,6 +876,25 @@ namespace queries {
 			}
 			if (factIndex == fact::kHumanMood) {
 				return humanMood(candidate).value_or(0.0F);
+			}
+			if (factIndex == fact::kSleeping) {
+				const ecs::Action* action =
+					candidate.kind == CandidateKind::Mover && world.world != nullptr ? world.world->getComponent<ecs::Action>(candidate.entity) : nullptr;
+				return action != nullptr && action->asleep() ? 1.0F : 0.0F;
+			}
+			if (factIndex == fact::kWentTo || factIndex == fact::kLatestTarget || factIndex == fact::kGaveUpOn) {
+				const ecs::LowMoodEpisode* episode = candidate.kind == CandidateKind::Mover && world.world != nullptr
+														 ? world.world->getComponent<ecs::LowMoodEpisode>(request.creature)
+														 : nullptr;
+				if (episode == nullptr || episode->bursts == 0) {
+					return 0.0F;
+				}
+				if (factIndex == fact::kWentTo) {
+					return static_cast<float>(episode->visitsTo(candidate.entity));
+				}
+				const bool holds = factIndex == fact::kLatestTarget ? episode->latestVisited == candidate.entity
+																	 : episode->gaveUpOnColonist(candidate.entity);
+				return holds ? 1.0F : 0.0F;
 			}
 			return 0.0F;
 		}
@@ -1937,8 +1964,12 @@ namespace queries {
 								if (source.members && (world.world == nullptr || !ecs::isColonyMember(*world.world, known.entityId))) {
 									return true;
 								}
-								QueryCandidate candidate =
-									directCandidate(CandidateKind::Mover, source, fallbackPhase, known.lastKnownPosition);
+								// Memory says whom he knows is about; where one stands is where it is now, so a range or a
+								// distance never reaches someone who has walked off since he saw them.
+								const ecs::Position* live = world.world != nullptr ? world.world->getComponent<ecs::Position>(known.entityId) : nullptr;
+								QueryCandidate		 candidate = directCandidate(
+									  CandidateKind::Mover, source, fallbackPhase, live != nullptr ? live->value : known.lastKnownPosition
+								  );
 								candidate.key = known.entityId;
 								candidate.entity = known.entityId;
 								candidate.defNameId = known.defNameId;

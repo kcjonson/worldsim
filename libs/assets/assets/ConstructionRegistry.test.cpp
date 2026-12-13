@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <utility>
@@ -99,6 +100,59 @@ class ConstructionRegistryTest : public ::testing::Test {
 		ConfigValidator::clearErrors();
 	}
 
+	// The shipped Wood floor pattern's children, but for its palette.
+	static constexpr const char* kWoodFloor =
+		"<emitter>Floorboards</emitter><seed>1001</seed><jointColor>#7A5536FF</jointColor><boardWidthMeters>0.25</boardWidthMeters>"
+		"<boardLengthMeters>1.8</boardLengthMeters><jointWidthMeters>0.01</jointWidthMeters><rowStaggerFraction>0.4</rowStaggerFraction>"
+		"<rowJitterFraction>0.1</rowJitterFraction>";
+
+	// A materials file of one Wood floor and one Wood wall, with the floor pattern's children, the floor palette's
+	// colour, and the wall palette's (none when empty) as given.
+	static std::string woodPatterns(const std::string& floorChildren, const std::string& floorColor = "#A8764BFF", const std::string& wallColor = "#C8915AFF") {
+		const std::string wallPalette = wallColor.empty() ? std::string() : "<palette><color>" + wallColor + "</color></palette>";
+		return "<?xml version=\"1.0\"?>\n<ConstructionMaterials><Foundation><Material name=\"Wood\"><pattern>" + floorChildren +
+			   "<palette><color>" + floorColor + "</color></palette></pattern></Material></Foundation><Wall><Material name=\"Wood\"><pattern>" +
+			   wallPalette + "</pattern></Material></Wall></ConstructionMaterials>";
+	}
+
+	// Loads the real files, then the pattern blocks of `xml`, which must be refused naming `key` with the running
+	// patterns kept.
+	void expectPatternRejected(const std::string& xml, const std::string& key) {
+		ConstructionRegistry::Get().clear();
+		ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
+		const std::uint64_t		   revision = ConstructionRegistry::Get().renderingRevision();
+		const assets::PatternsLoad load = ConstructionRegistry::Get().loadPatterns(writeTempFile(xml, ".xml"));
+		EXPECT_FALSE(load.applied()) << key;
+		bool named = false;
+		for (const assets::ConfigParseError& problem : load.problems) {
+			named = named || problem.message.find(key) != std::string::npos;
+		}
+		EXPECT_TRUE(named) << "no problem names " << key;
+		EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), revision) << key;
+		EXPECT_EQ(ConstructionRegistry::Get().getMaterial("Wood")->floorPattern.palette.front().r, 0xA8) << key;
+	}
+
+	// Loads the real files but for the door and window thickness presets, which are `thicknesses` (the
+	// <Thickness> children) under an <Opening> with `defaultThickness`. It must be refused naming `key`.
+	void expectOpeningThicknessRejected(const std::string& defaultThickness, const std::string& thicknesses, const std::string& key) {
+		const std::filesystem::path folder = constructionConfigFolder();
+		std::ifstream				shipped(folder / "materials.xml");
+		std::string					xml((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+		const std::size_t			opening = xml.find("<Opening");
+		const std::size_t			firstType = xml.find("<Type", opening);
+		ASSERT_NE(opening, std::string::npos) << key;
+		ASSERT_NE(firstType, std::string::npos) << key;
+		xml.replace(opening, firstType - opening, "<Opening defaultThickness=\"" + defaultThickness + "\">" + thicknesses);
+
+		ConstructionRegistry::Get().clear();
+		ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials(writeTempFile(xml, ".xml"))) << key;
+		ConstructionRegistry::Get().loadConstraints((folder / "constraints.xml").string());
+		ConstructionRegistry::Get().loadSnapping((folder / "snapping.xml").string());
+		EXPECT_FALSE(ConfigValidator::validateConstruction()) << key;
+		EXPECT_TRUE(errorMentions(key)) << "no validation error names " << key;
+		ConfigValidator::clearErrors();
+	}
+
 	test_support::TempFolder temporary{"construction-registry"};
 	int						 filesWritten = 0;
 };
@@ -128,9 +182,8 @@ TEST_F(ConstructionRegistryTest, Rendering_RealFileValues) {
 	const auto& r = ConstructionRegistry::Get().rendering();
 	EXPECT_FLOAT_EQ(r.foundation.progressAlphaMin, 0.4F);
 	EXPECT_FLOAT_EQ(r.foundation.progressAlphaMax, 0.9F);
-	EXPECT_FLOAT_EQ(r.foundation.outlineWidthBuilt, 2.0F);
-	EXPECT_FLOAT_EQ(r.foundation.builtEdgeDarken, 0.55F);
-	EXPECT_FLOAT_EQ(r.wall.progressAlphaMax, 0.97F);
+	EXPECT_FLOAT_EQ(r.wall.outlineAlpha, 0.65F);
+	EXPECT_FLOAT_EQ(r.wall.outlineWidthBlueprint, 1.5F);
 	EXPECT_FLOAT_EQ(r.opening.jambWidth, 0.11F);
 	EXPECT_FLOAT_EQ(r.opening.mullionSpacingMeters, 0.7F);
 	EXPECT_FLOAT_EQ(r.preview.vertexRadiusPx, 4.0F);
@@ -182,8 +235,7 @@ TEST_F(ConstructionRegistryTest, Rendering_ParsesOverridesKeepsOtherDefaults) {
 							"<ConstructionRendering>\n"
 							"  <Foundation>\n"
 							"    <outlineColor>#FF0000FF</outlineColor>\n"
-							"    <outlineWidthBuilt>3.5</outlineWidthBuilt>\n"
-							"    <builtEdgeDarken>0.33</builtEdgeDarken>\n"
+							"    <outlineWidthBlueprint>3.5</outlineWidthBlueprint>\n"
 							"  </Foundation>\n"
 							"  <Opening>\n"
 							"    <jambWidth>0.20</jambWidth>\n"
@@ -194,14 +246,13 @@ TEST_F(ConstructionRegistryTest, Rendering_ParsesOverridesKeepsOtherDefaults) {
 
 	const auto& r = ConstructionRegistry::Get().rendering();
 	// Overridden fields take the file's values.
-	EXPECT_FLOAT_EQ(r.foundation.outlineWidthBuilt, 3.5F);
-	EXPECT_FLOAT_EQ(r.foundation.builtEdgeDarken, 0.33F);
+	EXPECT_FLOAT_EQ(r.foundation.outlineWidthBlueprint, 3.5F);
 	EXPECT_NEAR(r.foundation.outlineColor.r, 1.0F, 0.01F);
 	EXPECT_NEAR(r.foundation.outlineColor.g, 0.0F, 0.01F);
 	EXPECT_FLOAT_EQ(r.opening.jambWidth, 0.20F);
 	// Unspecified fields keep their built-in defaults.
 	EXPECT_FLOAT_EQ(r.foundation.progressAlphaMax, 0.85F);
-	EXPECT_FLOAT_EQ(r.wall.progressAlphaMax, 0.97F);
+	EXPECT_FLOAT_EQ(r.wall.outlineAlpha, 0.65F);
 	EXPECT_FLOAT_EQ(r.preview.vertexRadiusPx, 4.0F);
 }
 
@@ -265,8 +316,114 @@ TEST_F(ConstructionRegistryTest, Materials_SaneValues) {
 	EXPECT_GE(wood->flammability, 0.0F);
 	EXPECT_LE(wood->flammability, 1.0F);
 	EXPECT_GT(wood->speedModifier, 0.0F);
-	EXPECT_FALSE(wood->pattern.emitter.empty());
-	EXPECT_FALSE(wood->pattern.palette.empty());
+}
+
+TEST_F(ConstructionRegistryTest, FloorAndWallPatternsAreSeparate) {
+	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
+
+	const auto* wood = ConstructionRegistry::Get().getMaterial("Wood");
+	ASSERT_NE(wood, nullptr);
+	EXPECT_EQ(wood->floorPattern.emitter, assets::kFloorboardsEmitter);
+	EXPECT_EQ(wood->floorPattern.seed, 1001U);
+	ASSERT_EQ(wood->floorPattern.palette.size(), 1U);
+	EXPECT_EQ(wood->floorPattern.palette.front().r, 0xA8);
+	EXPECT_EQ(wood->floorPattern.palette.front().g, 0x76);
+	EXPECT_EQ(wood->floorPattern.palette.front().b, 0x4B);
+	ASSERT_TRUE(wood->floorPattern.floorboards.has_value());
+	EXPECT_EQ(wood->floorPattern.floorboards->boardWidthMm, 250);
+	EXPECT_EQ(wood->floorPattern.floorboards->boardLengthMm, 1800);
+	EXPECT_FLOAT_EQ(wood->floorPattern.floorboards->jointWidthMeters, 0.01F);
+
+	EXPECT_TRUE(wood->wallPattern.emitter.empty());
+	EXPECT_FALSE(wood->wallPattern.floorboards.has_value());
+	ASSERT_FALSE(wood->wallPattern.palette.empty());
+	EXPECT_EQ(wood->wallPattern.palette.front().r, 0xC8);
+	EXPECT_EQ(wood->wallPattern.palette.front().g, 0x91);
+	EXPECT_EQ(wood->wallPattern.palette.front().b, 0x5A);
+}
+
+// A floor pattern's value moves the floors' revision and a wall pattern's the walls', each alone.
+TEST_F(ConstructionRegistryTest, PatternsReloadMovesTheRevisionOnlyWhenAValueChanges) {
+	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
+	const std::string	shipped = (constructionConfigFolder() / "materials.xml").string();
+	const std::uint64_t revision = ConstructionRegistry::Get().renderingRevision();
+	const std::uint64_t floorRevision = ConstructionRegistry::Get().floorPatternRevision();
+
+	const assets::PatternsLoad same = ConstructionRegistry::Get().loadPatterns(shipped);
+	EXPECT_TRUE(same.applied());
+	EXPECT_TRUE(same.changed.empty());
+	EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), revision);
+	EXPECT_EQ(ConstructionRegistry::Get().floorPatternRevision(), floorRevision);
+
+	const assets::PatternsLoad blue = ConstructionRegistry::Get().loadPatterns(writeTempFile(woodPatterns(kWoodFloor, "#3060C0FF"), ".xml"));
+	ASSERT_TRUE(blue.applied());
+	EXPECT_EQ(blue.changed, std::vector<std::string>{"Wood floor palette"});
+	EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), revision);
+	EXPECT_EQ(ConstructionRegistry::Get().floorPatternRevision(), floorRevision + 1);
+	EXPECT_EQ(ConstructionRegistry::Get().getMaterial("Wood")->floorPattern.palette.front().b, 0xC0);
+	EXPECT_EQ(ConstructionRegistry::Get().getMaterial("Wood")->wallPattern.palette.front().r, 0xC8);
+
+	const assets::PatternsLoad wall =
+		ConstructionRegistry::Get().loadPatterns(writeTempFile(woodPatterns(kWoodFloor, "#3060C0FF", "#404040FF"), ".xml"));
+	ASSERT_TRUE(wall.applied());
+	EXPECT_EQ(wall.changed, std::vector<std::string>{"Wood wall palette"});
+	EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), revision + 1);
+	EXPECT_EQ(ConstructionRegistry::Get().floorPatternRevision(), floorRevision + 1);
+}
+
+TEST_F(ConstructionRegistryTest, UnknownEmitterIsRefused) {
+	expectPatternRejected(woodPatterns("<emitter>Pattern1</emitter>"), "Wood floor emitter must be empty or Floorboards, got 'Pattern1'");
+}
+
+TEST_F(ConstructionRegistryTest, PatternRejectionRows) {
+	const auto boards = [](const std::string& key, const std::string& value) {
+		std::string pattern = kWoodFloor;
+		const std::string open = "<" + key + ">";
+		const std::size_t from = pattern.find(open) + open.size();
+		pattern.replace(from, pattern.find("</" + key + ">") - from, value);
+		return pattern;
+	};
+	const auto both = [&](const std::string& stagger, const std::string& jitter) {
+		std::string pattern = boards("rowStaggerFraction", stagger);
+		const std::string open = "<rowJitterFraction>";
+		const std::size_t from = pattern.find(open) + open.size();
+		pattern.replace(from, pattern.find("</rowJitterFraction>") - from, jitter);
+		return pattern;
+	};
+	// A floor palette of two colours, and a wall material with no palette.
+	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF</color><color>#B07E52FF"), "Wood floor palette must hold exactly one colour");
+	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF", ""), "Wood wall palette must hold one or more colours");
+	expectPatternRejected(woodPatterns(boards("seed", "-1")), "Wood floor seed");
+	expectPatternRejected(woodPatterns(boards("seed", "abc")), "Wood floor seed");
+	expectPatternRejected(woodPatterns(boards("jointColor", "#7A55")), "Wood floor jointColor");
+	expectPatternRejected(woodPatterns(both("0.2", "0.15")), "Wood floor rowJitterFraction");
+	expectPatternRejected(woodPatterns(both("0.8", "0.15")), "Wood floor rowJitterFraction");
+	expectPatternRejected(woodPatterns(boards("boardWidthMeters", "0.04")), "Wood floor boardWidthMeters");
+	expectPatternRejected(woodPatterns(boards("boardLengthMeters", "0.4")), "Wood floor boardLengthMeters");
+	expectPatternRejected(woodPatterns(boards("jointWidthMeters", "0.07")), "Wood floor jointWidthMeters");
+	expectPatternRejected(woodPatterns(boards("rowStaggerFraction", "0.9")), "Wood floor rowStaggerFraction");
+	expectPatternRejected(woodPatterns(boards("rowJitterFraction", "0.35")), "Wood floor rowJitterFraction");
+}
+
+TEST_F(ConstructionRegistryTest, Validation_RejectsFloorConstraintsOutOfRange) {
+	const std::pair<const char*, const char*> rows[] = {
+		{"foundationHeightMeters", "0"},
+		{"foundationHeightMeters", "0.31"},
+		{"floorDirectionToleranceMeters", "1.1"},
+		{"floorDirectionMinimumRunMeters", "-1"},
+	};
+	for (const auto& [key, value] : rows) {
+		ConstructionRegistry::Get().clear();
+		const std::string xml =
+			std::string("<?xml version=\"1.0\"?>\n<ConstructionConstraints><") + key + ">" + value + "</" + key + "></ConstructionConstraints>";
+		ASSERT_TRUE(ConstructionRegistry::Get().loadConstraints(writeTempFile(xml, ".xml")));
+		const std::filesystem::path folder = constructionConfigFolder();
+		ConstructionRegistry::Get().loadMaterials((folder / "materials.xml").string());
+		ConstructionRegistry::Get().loadSnapping((folder / "snapping.xml").string());
+		EXPECT_FALSE(ConfigValidator::validateConstruction()) << key << " " << value;
+		EXPECT_TRUE(errorMentions(key)) << key << " " << value;
+		ConfigValidator::clearErrors();
+	}
 }
 
 TEST_F(ConstructionRegistryTest, Constraints_Parsed) {
@@ -613,7 +770,6 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsMaterialWithEmptyPalette) {
       <beauty>1.0</beauty>
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
         <seed>999</seed>
         <!-- palette intentionally omitted -->
       </pattern>
@@ -624,18 +780,13 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsMaterialWithEmptyPalette) {
 	std::string path = writeTempFile(xml, ".xml");
 	ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials(path));
 
-	// Load valid constraints and snapping so they don't interfere
-	ASSERT_TRUE(
-		ConstructionRegistry::Get().load(constructionConfigFolder().string()) ||
-		(ConstructionRegistry::Get().constraintsLoaded() && ConstructionRegistry::Get().snappingLoaded())
-	);
-	// Force reload constraints/snapping only (materials already loaded above)
+	// Valid constraints and snapping, so the palette is the one problem.
 	std::string folder = constructionConfigFolder().string();
 	ConstructionRegistry::Get().loadConstraints((std::filesystem::path(folder) / "constraints.xml").string());
 	ConstructionRegistry::Get().loadSnapping((std::filesystem::path(folder) / "snapping.xml").string());
 
 	EXPECT_FALSE(ConfigValidator::validateConstruction());
-	EXPECT_GT(ConfigValidator::getErrorCount(), 0);
+	EXPECT_TRUE(errorMentions("BadWood floor palette must hold exactly one colour"));
 }
 
 TEST_F(ConstructionRegistryTest, Validation_RejectsZeroWorkRate) {
@@ -652,7 +803,6 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsZeroWorkRate) {
       <beauty>1.0</beauty>
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
         <seed>999</seed>
         <palette>
           <color>#C8915AFF</color>
@@ -843,15 +993,11 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeLookKeys) {
 
 	expectLookRejected("<outlineWidthBuilt>0</outlineWidthBuilt>", "Wall outlineWidthBuilt", "Wall");
 	expectLookRejected("<outlineWidthBlueprint>17</outlineWidthBlueprint>", "Wall outlineWidthBlueprint", "Wall");
-	expectLookRejected("<progressAlphaMin>-0.1</progressAlphaMin>", "Wall progressAlphaMin", "Wall");
-	expectLookRejected("<progressAlphaMax>1.2</progressAlphaMax>", "Wall progressAlphaMax", "Wall");
-	expectLookRejected("<progressAlphaMin>0.99</progressAlphaMin>", "Wall progressAlphaMin must be at most its maximum", "Wall");
-	expectLookRejected("<outlineAlphaMax>2</outlineAlphaMax>", "Wall outlineAlphaMax", "Wall");
+	expectLookRejected("<outlineAlpha>-0.1</outlineAlpha>", "Wall outlineAlpha", "Wall");
+	expectLookRejected("<outlineAlpha>1.2</outlineAlpha>", "Wall outlineAlpha", "Wall");
 	expectLookRejected("<fallbackColor>#12345</fallbackColor>", "fallbackColor must be a colour", "Wall");
 
 	expectLookRejected("<outlineWidthBuilt>0</outlineWidthBuilt>", "Opening outlineWidthBuilt", "Opening");
-	expectLookRejected("<outlineWidthBlueprint>20</outlineWidthBlueprint>", "Opening outlineWidthBlueprint", "Opening");
-	expectLookRejected("<progressAlphaMax>1.5</progressAlphaMax>", "Opening progressAlphaMax", "Opening");
 	expectLookRejected("<fillAlpha>1.5</fillAlpha>", "Opening fillAlpha", "Opening");
 	expectLookRejected("<outlineAlpha>-1</outlineAlpha>", "Opening outlineAlpha", "Opening");
 	expectLookRejected("<outlineDarken>1.5</outlineDarken>", "Opening outlineDarken", "Opening");
@@ -1016,7 +1162,6 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsWallPresetWithZeroThickness) 
       <beauty>1.0</beauty>
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
         <seed>1001</seed>
         <palette>
           <color>#C8915AFF</color>
@@ -1026,6 +1171,7 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsWallPresetWithZeroThickness) 
   </Foundation>
   <Wall>
     <Material name="Wood">
+      <pattern><palette><color>#C8915AFF</color></palette></pattern>
       <Preset name="BadPreset">
         <!-- thicknessMeters intentionally zero → invalid -->
         <thicknessMeters>0.0</thicknessMeters>
@@ -1061,7 +1207,6 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsWallPresetWithNegativeMultipl
       <beauty>1.0</beauty>
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
         <seed>1001</seed>
         <palette>
           <color>#C8915AFF</color>
@@ -1071,6 +1216,7 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsWallPresetWithNegativeMultipl
   </Foundation>
   <Wall>
     <Material name="Wood">
+      <pattern><palette><color>#C8915AFF</color></palette></pattern>
       <Preset name="BadMultiplier">
         <thicknessMeters>0.2</thicknessMeters>
         <!-- negative workMultiplier → invalid -->
@@ -1110,12 +1256,61 @@ TEST_F(ConstructionRegistryTest, Openings_DoorAndWindowLoad) {
 	EXPECT_TRUE(door->pathable);
 	EXPECT_GT(door->costItems, 0.0F);
 	EXPECT_GT(door->workUnits, 0.0F);
+	EXPECT_FLOAT_EQ(door->sillMeters, 0.0F);
+	EXPECT_EQ(door->sillMm, 0);
+	EXPECT_FLOAT_EQ(door->headMeters, 2.0F);
+	EXPECT_EQ(door->headMm, 2000);
 
 	const auto* window = ConstructionRegistry::Get().getOpeningType("Window");
 	ASSERT_NE(window, nullptr);
 	EXPECT_FLOAT_EQ(window->widthMeters, 0.6F);
 	EXPECT_EQ(window->widthMm, 600);
 	EXPECT_FALSE(window->pathable);
+	EXPECT_FLOAT_EQ(window->sillMeters, 0.9F);
+	EXPECT_EQ(window->sillMm, 900);
+	EXPECT_EQ(window->headMm, 2000);
+}
+
+// A head stands in its wall: a wall lower than a type's head is refused, as is a sill under the ground or a head not
+// above its sill.
+TEST_F(ConstructionRegistryTest, WallHeightUnderAHeadIsRefused) {
+	const std::filesystem::path folder = constructionConfigFolder();
+	const auto					refused = [&](const std::string& wallHeight, const std::string& before, const std::string& after, const std::string& key) {
+		 std::ifstream shipped(folder / "materials.xml");
+		 std::string   xml((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+		 if (!before.empty()) {
+			 const std::size_t found = xml.find(before);
+			 ASSERT_NE(found, std::string::npos) << before;
+			 xml.replace(found, before.size(), after);
+		 }
+		 ConstructionRegistry::Get().clear();
+		 ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials(writeTempFile(xml, ".xml"))) << key;
+		 ASSERT_TRUE(ConstructionRegistry::Get().loadConstraints(writeTempFile(
+			 "<?xml version=\"1.0\"?>\n<ConstructionConstraints><wallHeightMeters>" + wallHeight + "</wallHeightMeters></ConstructionConstraints>", ".xml"
+		 )));
+		 ConstructionRegistry::Get().loadSnapping((folder / "snapping.xml").string());
+		 EXPECT_FALSE(ConfigValidator::validateConstruction()) << key;
+		 EXPECT_TRUE(errorMentions(key)) << "no validation error names " << key;
+		 ConfigValidator::clearErrors();
+	};
+	refused("1.9", "", "", "'Door' headMeters must be at most wallHeightMeters");
+	refused("1.9", "", "", "'Window' headMeters must be at most wallHeightMeters");
+	refused("2.5", "<sillMeters>0.9</sillMeters>", "<sillMeters>-0.1</sillMeters>", "'Window' sillMeters must be 0 or more");
+	refused("2.5", "<sillMeters>0.9</sillMeters>", "<sillMeters>2.0</sillMeters>", "'Window' headMeters must be above its sillMeters");
+	refused("2.5", "<headMeters>2.0</headMeters>", "<headMeters>0</headMeters>", "'Door' headMeters must be above its sillMeters");
+	// A type that leaves one out is refused, a door's sill of 0 included: a window with no sill would stand on the ground.
+	refused("2.5", "<sillMeters>0.9</sillMeters>", "", "'Window' has no sillMeters");
+	refused("2.5", "<sillMeters>0</sillMeters>", "", "'Door' has no sillMeters");
+	refused("2.5", "<sillMeters>0</sillMeters>\n      <headMeters>2.0</headMeters>", "<sillMeters>0</sillMeters>", "'Door' has no headMeters");
+
+	// A wall exactly as tall as the heads takes them.
+	ConstructionRegistry::Get().clear();
+	ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials((folder / "materials.xml").string()));
+	ASSERT_TRUE(ConstructionRegistry::Get().loadConstraints(writeTempFile(
+		"<?xml version=\"1.0\"?>\n<ConstructionConstraints><wallHeightMeters>2.0</wallHeightMeters></ConstructionConstraints>", ".xml"
+	)));
+	ConstructionRegistry::Get().loadSnapping((folder / "snapping.xml").string());
+	EXPECT_TRUE(ConfigValidator::validateConstruction());
 }
 
 TEST_F(ConstructionRegistryTest, Openings_ListHasTwoTypesInOrder) {
@@ -1131,6 +1326,47 @@ TEST_F(ConstructionRegistryTest, Openings_ListHasTwoTypesInOrder) {
 TEST_F(ConstructionRegistryTest, Openings_UnknownTypeIsNull) {
 	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
 	EXPECT_EQ(ConstructionRegistry::Get().getOpeningType("Skylight"), nullptr);
+}
+
+// The shipped door and window thicknesses: thinnest first, each no thicker than the thinnest wall, so
+// every one of them fits every wall.
+TEST_F(ConstructionRegistryTest, DefaultThicknessNamesAPreset) {
+	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
+	const ConstructionRegistry& registry = ConstructionRegistry::Get();
+
+	const auto& thicknesses = registry.openingThicknesses();
+	ASSERT_EQ(thicknesses.size(), 3u);
+	EXPECT_EQ(thicknesses[0].name, "Thin");
+	EXPECT_EQ(thicknesses[0].thicknessMm, 50);
+	EXPECT_EQ(thicknesses[1].name, "Regular");
+	EXPECT_FLOAT_EQ(thicknesses[1].thicknessMeters, 0.08F);
+	EXPECT_EQ(thicknesses[1].thicknessMm, 80);
+	EXPECT_EQ(thicknesses[1].halfThicknessMm, 40);
+	EXPECT_EQ(thicknesses[2].name, "Thick");
+	EXPECT_EQ(thicknesses[2].thicknessMm, 120);
+
+	EXPECT_EQ(registry.defaultOpeningThickness(), "Regular");
+	ASSERT_NE(registry.getOpeningThickness(registry.defaultOpeningThickness()), nullptr);
+	EXPECT_EQ(registry.getOpeningThickness(registry.defaultOpeningThickness())->thicknessMm, 80);
+	EXPECT_EQ(registry.getOpeningThickness("Standard"), nullptr);
+
+	EXPECT_TRUE(ConfigValidator::validateConstruction());
+	EXPECT_LE(thicknesses.back().thicknessMm, registry.getThicknessPreset("Wood", "Light")->thicknessMm);
+}
+
+TEST_F(ConstructionRegistryTest, OpeningThicknessRejectionRows) {
+	const auto thickness = [](const std::string& name, const std::string& meters) {
+		return "<Thickness name=\"" + name + "\"><thicknessMeters>" + meters + "</thicknessMeters></Thickness>";
+	};
+	expectOpeningThicknessRejected("Regular", "", "Opening has no <Thickness> preset");
+	expectOpeningThicknessRejected("Thin", thickness("Thin", "0.05") + thickness("Thin", "0.08"), "'Thin' is used more than once");
+	expectOpeningThicknessRejected("Thin", thickness("Thin", "0.05") + thickness("Standard", "0.08"), "'Standard' is also a wall preset of material 'Wood'");
+	expectOpeningThicknessRejected("Thin", thickness("Thin", "0"), "'Thin' thicknessMeters must be above 0 and at most the thickest wall preset");
+	// The thickest shipped wall is Heavy, 0.30 m: a thicker door fits no wall.
+	expectOpeningThicknessRejected("Thin", thickness("Thin", "0.05") + thickness("Vault", "0.31"), "'Vault' thicknessMeters must be above 0 and at most the thickest wall preset");
+	expectOpeningThicknessRejected("Thin", thickness("Regular", "0.08") + thickness("Thin", "0.05"), "'Thin' thicknessMeters must be above the preset before it");
+	expectOpeningThicknessRejected("Medium", thickness("Thin", "0.05"), "Opening defaultThickness 'Medium' names no <Thickness> preset");
+	expectOpeningThicknessRejected("", thickness("Thin", "0.05"), "Opening defaultThickness '' names no <Thickness> preset");
 }
 
 TEST_F(ConstructionRegistryTest, Openings_ClearedOnClear) {
@@ -1156,7 +1392,6 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOpeningWithMissingMaterial) {
       <beauty>1.0</beauty>
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
         <seed>1001</seed>
         <palette>
           <color>#C8915AFF</color>
@@ -1199,7 +1434,6 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOpeningWithZeroWidth) {
       <beauty>1.0</beauty>
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
         <seed>1001</seed>
         <palette>
           <color>#C8915AFF</color>
@@ -1241,7 +1475,6 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsDuplicateWallPresetNames) {
       <beauty>1.0</beauty>
       <speedModifier>1.15</speedModifier>
       <pattern>
-        <emitter>planks</emitter>
         <seed>1001</seed>
         <palette>
           <color>#C8915AFF</color>
@@ -1251,6 +1484,7 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsDuplicateWallPresetNames) {
   </Foundation>
   <Wall>
     <Material name="Wood">
+      <pattern><palette><color>#C8915AFF</color></palette></pattern>
       <Preset name="Standard">
         <thicknessMeters>0.2</thicknessMeters>
         <costMultiplier>1.0</costMultiplier>

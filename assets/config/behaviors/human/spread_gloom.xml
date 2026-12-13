@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/spread_gloom: Spread gloom. See /docs/design/game-systems/colonists/mood.md (Social, How it spreads). Six spells
+     of moping: he walks over to a colonist, mopes there, then walks to another, and each colonist who sees a spell begin,
+     however many, gets one thought that grows with the spells he saw. -->
+<behavior id="spread_gloom" label="Moping">
+  <!-- Ramp 25 / 15, base 4, cooldown 6 h. -->
+  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="6" announce="moped" tendency="Mopes" toast="warn" card="Moping">
+    <!-- An awake colonist within his range to mope beside; with nobody in it he does not mope. -->
+    <target query="someone_to_mope_near"/>
+    <!-- Low colony mood x2. -->
+    <weight when="colony_mood &lt; 30" multiply="2"/>
+    <effect chain="mope"/>
+    <!-- Six spells of 5 minutes, within the hour from the first. -->
+    <bursts count="6"/>
+    <ends after="task"/>
+    <ends hours="1"/>
+    <relief amount="none"/>
+  </lowMood>
+
+  <!-- One spell. He walks to where the colonist stood as he set off, not after him as he moves, so he drifts round the
+       camp rather than trail one walker; whoever sees the spell begin gets the gloom. With nobody there to see it, he
+       draws again at once and mopes for nobody. -->
+  <chain id="mope">
+    <go query="someone_to_mope_near" follow="false"/>
+    <think thought="gloomy_company" to="witnesses"/>
+    <do action="mope"/>
+  </chain>
+
+  <!-- Drawn at the pick, again before every spell, and on the way once a game minute. Range: 30 m, a starting value, as
+       far as he sees, measured to where each stands now. An awake colony member he saw lately: nearer first; each spell
+       he has moped beside a colonist counts as 24 m farther, so an unvisited one 12 m off is picked over a visited one
+       2 m off 8 times in 9, and one 28 m off only 1 time in 3; one he gave up on, 40 m farther. -->
+  <query id="someone_to_mope_near" pick="weighted">
+    <from kind="colonist"/>
+    <exclude fact="distance" above="30"/>
+    <exclude fact="sleeping"/>
+    <weigh fact="distance" by="-0.5"/>
+    <weigh fact="went_to" by="-12"/>
+    <weigh fact="gave_up_on" by="-20"/>
+  </query>
+
+  <!-- A spell of moping, 5 game minutes. -->
+  <action id="mope" label="Mope" seconds="5" hands="any" interruptable="true"/>
+</behavior>

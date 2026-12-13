@@ -12,10 +12,12 @@
 #include <cedar/primitives/InstanceData.h>
 #include "world/rendering/ItemViewIndex.h"
 #include "world/rendering/LevelBuilder.h"
+#include "world/rendering/RenderBudgets.h"
 #include "world/rendering/RenderStats.h"
 #include "world/rendering/RunPlanner.h"
 #include "world/rendering/SelectionOutline.h"
 #include "world/rendering/StripRuns.h"
+#include "world/rendering/WallViews.h"
 
 #include <assets/ItemView.h>
 #include <cedar/graphics/Color.h>
@@ -44,7 +46,7 @@ namespace worldview {
 /// A template whose def declares <detailLevels> draws at the level the camera's density
 /// picks (assets::detailLevelFor). The registry holds the reference level's mesh, uploaded the
 /// first time its template is drawn; the others are built on request by a LevelBuilder
-/// off this thread, uploaded here within kUploadVertexBudget a frame, and until a level is
+/// off this thread, uploaded here within the frame's UploadBudget (RenderBudgets.h), and until a level is
 /// uploaded its template draws the nearest one that is. A level not drawn for kEvictAfterFrames is released.
 /// A parts item's views (template, turn, level) choose their level the same way (rotatable-placed-items 6.8, 10).
 class InstancedEntityRenderer {
@@ -67,8 +69,17 @@ class InstancedEntityRenderer {
 	};
 
 	/// Emit the pre-sorted upright stream in order (ascending anchorY). stripUprights is how many of the items are
-	/// parts items' depth strips (WorldDepthGather::stripUprightCount), which bounds the strips' planner mesh ids.
-	void emitSorted(const std::vector<assets::DepthSortItem>& items, uint32_t stripUprights, const assets::RenderContext& ctx, RenderStats& stats);
+	/// depth strips, parts items' and walls' (WorldDepthGather::stripUprightCount), which bounds the strips' planner
+	/// mesh ids. Built levels waiting to upload spend from `uploads`, the frame's budget over every renderer. A wall's
+	/// strip draws from `walls`, between WallViews::beginFrame and endFrame (walls-with-height 8.3).
+	void emitSorted(
+		const std::vector<assets::DepthSortItem>& items,
+		uint32_t								   stripUprights,
+		const assets::RenderContext&			   ctx,
+		RenderStats&							   stats,
+		UploadBudget&							   uploads,
+		WallViews&								   walls
+	);
 
 	/// The mesh of the view the placement ghost of (template, turn) draws at a screen density (rotatable-placed-items
 	/// 14.4), from the item view cache: the reference level built on this thread at its first want and left Built (on
@@ -116,13 +127,6 @@ class InstancedEntityRenderer {
 	// from 6,505 to 550. Trees grew 2.25x since, so the same trees at that zoom are about 5 to
 	// 8 px across now; the bound grew with them.
 	static constexpr float kUnorderedFootprintPixels = 8.0F;
-
-	// Non-reference level vertices uploaded a frame; the first waiting mesh always goes, however large.
-	// A level 80 tree is about 20,000, the reference level about 5,000.
-	static constexpr uint32_t kUploadVertexBudget = 131072;
-
-	// A non-reference level not drawn for this many frames (about 30 s at 60 fps) is released.
-	static constexpr uint64_t kEvictAfterFrames = 1800;
 
 	enum class SlotState : uint8_t {
 		Absent,	   // not built
@@ -240,15 +244,24 @@ class InstancedEntityRenderer {
 
 	// This frame's runs, by the index the planner gave them; the planner says the order they draw in. A run of a
 	// template draws its slot's mesh; a run of a depth strip (view != kNotAView) draws that strip of the view, and
-	// itemsApart, set as it closes, is whether its layout's items in the frame are apart on the screen.
+	// itemsApart, set as it closes, is whether its layout's items in the frame are apart on the screen; a run of a
+	// wall's depth strip (wallGraph != assets::kNotAWall) draws that strip of the graph, which lies in wallChunk.
 	struct Run {
 		uint32_t							slot = 0;
 		uint32_t							view = kNotAView;
 		uint32_t							layout = 0;
 		uint32_t							strip = 0;
+		uint32_t							wallGraph = assets::kNotAWall;
+		uint16_t							wallChunk = 0;
 		bool								itemsApart = false;
 		std::vector<cedar::InstanceData> instances;
 	};
+	// Per wall graph, the frame its strips were last given planner mesh ids and the first of them.
+	struct WallFrame {
+		uint64_t frame = 0;
+		uint32_t firstMesh = 0;
+	};
+	std::vector<WallFrame> wallFrames;
 	std::vector<Run>	 runs;
 	uint32_t			 runCount = 0;
 	RunPlanner			 planner;
@@ -288,7 +301,7 @@ class InstancedEntityRenderer {
 	void release(uint32_t index, SlotState state);
 
 	/// Takes the level builder's finished meshes, then uploads waiting meshes within the budget.
-	void collectAndUpload();
+	void collectAndUpload(UploadBudget& uploads);
 
 	/// Releases the non-reference levels not drawn for kEvictAfterFrames, and counts the rest.
 	void evictStale();

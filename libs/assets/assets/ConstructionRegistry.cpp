@@ -3,17 +3,22 @@
 
 #include "assets/ConstructionRegistry.h"
 
+#include "assets/ConfigNumber.h"
 #include "assets/ConfigValidator.h"
 
 #include <cedar/utils/Log.h>
 
 #include <pugixml.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <initializer_list>
+#include <limits>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -155,16 +160,6 @@ namespace assets {
 			mat.beauty = matNode.child("beauty").text().as_float(0.0F);
 			mat.speedModifier = matNode.child("speedModifier").text().as_float(1.0F);
 
-			// Pattern block
-			if (auto patNode = matNode.child("pattern")) {
-				mat.pattern.emitter = patNode.child("emitter").text().as_string();
-				mat.pattern.seed = static_cast<uint32_t>(patNode.child("seed").text().as_uint(0));
-
-				for (pugi::xml_node colorNode : patNode.child("palette").children("color")) {
-					mat.pattern.palette.push_back(parseColor(colorNode.text().as_string()));
-				}
-			}
-
 			auto [it, inserted] = materials.emplace(mat.name, std::move(mat));
 			if (!inserted) {
 				LOG_WARNING(Engine, "Duplicate construction material '%s' ignored", it->first.c_str());
@@ -199,14 +194,6 @@ namespace assets {
 					mat.flammability = matNode.child("flammability").text().as_float(0.0F);
 					mat.beauty = matNode.child("beauty").text().as_float(0.0F);
 					mat.speedModifier = matNode.child("speedModifier").text().as_float(1.0F);
-
-					if (auto patNode = matNode.child("pattern")) {
-						mat.pattern.emitter = patNode.child("emitter").text().as_string();
-						mat.pattern.seed = static_cast<uint32_t>(patNode.child("seed").text().as_uint(0));
-						for (pugi::xml_node colorNode : patNode.child("palette").children("color")) {
-							mat.pattern.palette.push_back(parseColor(colorNode.text().as_string()));
-						}
-					}
 					++loaded;
 				}
 
@@ -241,6 +228,22 @@ namespace assets {
 		// config name validated by ConfigValidator against the materials map above.
 		pugi::xml_node openingNode = root.child("Opening");
 		if (openingNode) {
+			// Door and window thickness presets, kept in file order. ConfigValidator checks their names,
+			// range, and order, and that defaultThickness names one.
+			openingDefaultThickness = openingNode.attribute("defaultThickness").as_string();
+			for (pugi::xml_node thicknessNode : openingNode.children("Thickness")) {
+				OpeningThickness thickness;
+				thickness.name = thicknessNode.attribute("name").as_string();
+				if (thickness.name.empty()) {
+					LOG_WARNING(Engine, "Opening thickness missing name attribute, skipping");
+					continue;
+				}
+				thickness.thicknessMeters = thicknessNode.child("thicknessMeters").text().as_float(0.0F);
+				thickness.thicknessMm = toMm(thickness.thicknessMeters);
+				thickness.halfThicknessMm = thickness.thicknessMm / 2;
+				openingThicknessList.push_back(std::move(thickness));
+			}
+
 			for (pugi::xml_node typeNode : openingNode.children("Type")) {
 				OpeningTypeDef type;
 				type.name = typeNode.attribute("name").as_string();
@@ -256,6 +259,12 @@ namespace assets {
 				type.transparentToSight = typeNode.child("transparentToSight").text().as_bool(false);
 				type.costItems = typeNode.child("costItems").text().as_float(0.0F);
 				type.workUnits = typeNode.child("workUnits").text().as_float(0.0F);
+				type.statesSill = !typeNode.child("sillMeters").empty();
+				type.statesHead = !typeNode.child("headMeters").empty();
+				type.sillMeters = typeNode.child("sillMeters").text().as_float(0.0F);
+				type.headMeters = typeNode.child("headMeters").text().as_float(0.0F);
+				type.sillMm = toMm(type.sillMeters);
+				type.headMm = toMm(type.headMeters);
 
 				openingTypeList.push_back(std::move(type));
 			}
@@ -263,8 +272,185 @@ namespace assets {
 		}
 
 		hasMaterials = (loaded > 0);
+		// Each material's look, one block a structure kind. A problem keeps the patterns out and is reported by
+		// validateConstruction.
+		loadPatterns(xmlPath);
 		LOG_INFO(Engine, "Loaded %zu construction materials from %s", loaded, xmlPath.c_str());
 		return hasMaterials;
+	}
+
+	PatternsRead ConstructionRegistry::readPatterns(const std::string& xmlPath) {
+		PatternsRead	   read;
+		pugi::xml_document doc;
+		if (const pugi::xml_parse_result result = doc.load_file(xmlPath.c_str()); !result) {
+			read.problems.push_back({.message = std::string("materials.xml could not be read: ") + result.description(), .context = xmlPath});
+			return read;
+		}
+		const pugi::xml_node root = doc.child("ConstructionMaterials");
+		if (!root) {
+			read.problems.push_back({.message = "materials.xml has no <ConstructionMaterials> root element", .context = xmlPath});
+			return read;
+		}
+
+		const auto patternsOf = [&read](const std::string& name) -> MaterialPatterns& {
+			for (MaterialPatterns& entry : read.materials) {
+				if (entry.name == name) {
+					return entry;
+				}
+			}
+			read.materials.push_back({.name = name});
+			return read.materials.back();
+		};
+		const auto wellFormedColor = [](const std::string& hex) {
+			return hex.size() == 9 && hex[0] == '#' && hex.find_first_not_of("0123456789abcdefABCDEF", 1) == std::string::npos;
+		};
+		// One <pattern> block: `label` is how its keys are named, "Wood floor".
+		const auto readPattern = [&](pugi::xml_node materialNode, const std::string& label, PatternDef& pattern) {
+			const pugi::xml_node node = materialNode.child("pattern");
+			const auto			 record = [&](const char* key, std::string value) { read.values.emplace_back(label + " " + key, std::move(value)); };
+			const auto			 refuse = [&](const char* key, const std::string& expected, const std::string& got) {
+				  read.problems.push_back({.message = label + " " + key + " must be " + expected + ", got '" + got + "'", .context = ""});
+			};
+			const auto color = [&](const char* key, const std::string& hex) {
+				if (!wellFormedColor(hex)) {
+					refuse(key, "a colour, #RRGGBBAA", hex);
+					return PatternColor{};
+				}
+				return ConstructionRegistry::parseColor(hex);
+			};
+			const auto number = [&](const char* key) {
+				const std::string			text = node.child(key).text().as_string();
+				const std::optional<float> value = parseConfigNumber(text);
+				record(key, text);
+				if (!value.has_value()) {
+					refuse(key, "a number", text);
+					return 0.0F;
+				}
+				return *value;
+			};
+
+			pattern.emitter = node.child("emitter").text().as_string();
+			record("emitter", pattern.emitter);
+
+			// A seed is optional and 0 without one.
+			if (const pugi::xml_node seedNode = node.child("seed")) {
+				const std::string text = seedNode.text().as_string();
+				const bool		  digits = !text.empty() && text.size() <= 10 && text.find_first_not_of("0123456789") == std::string::npos;
+				const std::uint64_t value = digits ? std::strtoull(text.c_str(), nullptr, 10) : 0;
+				if (!digits || value > std::numeric_limits<std::uint32_t>::max()) {
+					refuse("seed", "a whole number from 0 to 4294967295", text);
+				} else {
+					pattern.seed = static_cast<std::uint32_t>(value);
+				}
+				record("seed", text);
+			}
+
+			std::string palette;
+			for (const pugi::xml_node colorNode : node.child("palette").children("color")) {
+				const std::string hex = colorNode.text().as_string();
+				pattern.palette.push_back(color("palette", hex));
+				palette += (palette.empty() ? "" : " ") + hex;
+			}
+			record("palette", palette);
+
+			if (pattern.emitter == kFloorboardsEmitter) {
+				FloorboardsLook	  boards;
+				const std::string jointColor = node.child("jointColor").text().as_string();
+				record("jointColor", jointColor);
+				boards.jointColor = color("jointColor", jointColor);
+				boards.boardWidthMeters = number("boardWidthMeters");
+				boards.boardLengthMeters = number("boardLengthMeters");
+				boards.jointWidthMeters = number("jointWidthMeters");
+				boards.rowStaggerFraction = number("rowStaggerFraction");
+				boards.rowJitterFraction = number("rowJitterFraction");
+				boards.boardWidthMm = toMm(boards.boardWidthMeters);
+				boards.boardLengthMm = toMm(boards.boardLengthMeters);
+				pattern.floorboards = boards;
+			}
+		};
+
+		for (const pugi::xml_node materialNode : root.child("Foundation").children("Material")) {
+			const std::string name = materialNode.attribute("name").as_string();
+			if (name.empty()) {
+				continue; // loadMaterials skips it too
+			}
+			MaterialPatterns& entry = patternsOf(name);
+			if (entry.hasFloor) {
+				continue; // a duplicate, which loadMaterials ignores
+			}
+			entry.hasFloor = true;
+			readPattern(materialNode, name + " floor", entry.floor);
+		}
+		for (const pugi::xml_node materialNode : root.child("Wall").children("Material")) {
+			const std::string name = materialNode.attribute("name").as_string();
+			if (name.empty()) {
+				continue;
+			}
+			MaterialPatterns& entry = patternsOf(name);
+			if (entry.hasWall) {
+				continue;
+			}
+			entry.hasWall = true;
+			readPattern(materialNode, name + " wall", entry.wall);
+		}
+		return read;
+	}
+
+	PatternsLoad ConstructionRegistry::loadPatterns(const std::string& xmlPath) {
+		PatternsRead read = readPatterns(xmlPath);
+		PatternsLoad load;
+		load.problems = std::move(read.problems);
+		for (const ValidationError& error : ConfigValidator::validatePatterns(read)) {
+			load.problems.push_back({.message = error.message, .context = error.context});
+		}
+		patternErrors = load.problems;
+		if (!load.applied()) {
+			LOG_ERROR(Engine, "Construction material patterns in %s have %zu problem(s); the running patterns stay", xmlPath.c_str(), load.problems.size());
+			return load;
+		}
+		const auto valueIn = [](const std::vector<std::pair<std::string, std::string>>& values, const std::string& key) -> const std::string* {
+			for (const auto& [name, value] : values) {
+				if (name == key) {
+					return &value;
+				}
+			}
+			return nullptr;
+		};
+		for (const auto& [key, value] : read.values) {
+			const std::string* running = valueIn(patternValues, key);
+			if (running == nullptr || *running != value) {
+				load.changed.push_back(key);
+			}
+		}
+		for (const auto& [key, value] : patternValues) {
+			if (valueIn(read.values, key) == nullptr) {
+				load.changed.push_back(key);
+			}
+		}
+		// The patterns of the materials the game runs: a material the file has gained since is a new game's.
+		for (MaterialPatterns& entry : read.materials) {
+			const auto found = materials.find(entry.name);
+			if (found != materials.end()) {
+				found->second.floorPattern = std::move(entry.floor);
+				found->second.wallPattern = std::move(entry.wall);
+			}
+		}
+		// A key is "<material> floor <key>" or "<material> wall <key>": each kind moves its own readers' revision.
+		const auto changedKind = [&load](std::string_view kind) {
+			return std::any_of(load.changed.begin(), load.changed.end(), [kind](const std::string& key) {
+				const std::size_t last = key.rfind(' ');
+				const std::size_t before = last == std::string::npos || last == 0 ? std::string::npos : key.rfind(' ', last - 1);
+				return before != std::string::npos && std::string_view(key).substr(before + 1, last - before - 1) == kind;
+			});
+		};
+		if (changedKind("floor")) {
+			++floorPatternRevisionNumber;
+		}
+		if (changedKind("wall")) {
+			++renderingRevisionNumber;
+		}
+		patternValues = std::move(read.values);
+		return load;
 	}
 
 	bool ConstructionRegistry::loadConstraints(const std::string& xmlPath) {
@@ -320,6 +506,13 @@ namespace assets {
 
 		cfg.wallHeightMeters = root.child("wallHeightMeters").text().as_float(2.5F);
 		cfg.wallHeightMm = toMm(cfg.wallHeightMeters);
+
+		cfg.foundationHeightMeters = root.child("foundationHeightMeters").text().as_float(0.15F);
+
+		cfg.floorDirectionToleranceMeters = root.child("floorDirectionToleranceMeters").text().as_float(0.25F);
+		cfg.floorDirectionToleranceMm = toMm(cfg.floorDirectionToleranceMeters);
+		cfg.floorDirectionMinimumRunMeters = root.child("floorDirectionMinimumRunMeters").text().as_float(1.8F);
+		cfg.floorDirectionMinimumRunMm = toMm(cfg.floorDirectionMinimumRunMeters);
 
 		constraintConfig = cfg;
 		hasConstraints = true;
@@ -496,26 +689,19 @@ namespace assets {
 		{
 			const pugi::xml_node f = root.child("Foundation");
 			cfg.foundation.blueprintFill = color(f, "blueprintFill", cfg.foundation.blueprintFill);
-			cfg.foundation.fallbackColor = color(f, "fallbackColor", cfg.foundation.fallbackColor);
 			cfg.foundation.outlineColor = color(f, "outlineColor", cfg.foundation.outlineColor);
 			cfg.foundation.progressAlphaMin = number(f, "progressAlphaMin", cfg.foundation.progressAlphaMin);
 			cfg.foundation.progressAlphaMax = number(f, "progressAlphaMax", cfg.foundation.progressAlphaMax);
 			cfg.foundation.outlineAlphaMin = number(f, "outlineAlphaMin", cfg.foundation.outlineAlphaMin);
 			cfg.foundation.outlineAlphaMax = number(f, "outlineAlphaMax", cfg.foundation.outlineAlphaMax);
 			cfg.foundation.outlineWidthBlueprint = number(f, "outlineWidthBlueprint", cfg.foundation.outlineWidthBlueprint);
-			cfg.foundation.outlineWidthBuilt = number(f, "outlineWidthBuilt", cfg.foundation.outlineWidthBuilt);
-			cfg.foundation.builtEdgeDarken = number(f, "builtEdgeDarken", cfg.foundation.builtEdgeDarken);
 		}
 		section = "Wall";
 		{
 			const pugi::xml_node w = root.child("Wall");
-			cfg.wall.blueprintFill = color(w, "blueprintFill", cfg.wall.blueprintFill);
 			cfg.wall.fallbackColor = color(w, "fallbackColor", cfg.wall.fallbackColor);
 			cfg.wall.outlineColor = color(w, "outlineColor", cfg.wall.outlineColor);
-			cfg.wall.progressAlphaMin = number(w, "progressAlphaMin", cfg.wall.progressAlphaMin);
-			cfg.wall.progressAlphaMax = number(w, "progressAlphaMax", cfg.wall.progressAlphaMax);
-			cfg.wall.outlineAlphaMin = number(w, "outlineAlphaMin", cfg.wall.outlineAlphaMin);
-			cfg.wall.outlineAlphaMax = number(w, "outlineAlphaMax", cfg.wall.outlineAlphaMax);
+			cfg.wall.outlineAlpha = number(w, "outlineAlpha", cfg.wall.outlineAlpha);
 			cfg.wall.outlineWidthBlueprint = number(w, "outlineWidthBlueprint", cfg.wall.outlineWidthBlueprint);
 			cfg.wall.outlineWidthBuilt = number(w, "outlineWidthBuilt", cfg.wall.outlineWidthBuilt);
 		}
@@ -528,15 +714,12 @@ namespace assets {
 			cfg.opening.outlineAlpha = number(o, "outlineAlpha", cfg.opening.outlineAlpha);
 			cfg.opening.outlineDarken = number(o, "outlineDarken", cfg.opening.outlineDarken);
 			cfg.opening.outlineWidthBuilt = number(o, "outlineWidthBuilt", cfg.opening.outlineWidthBuilt);
-			cfg.opening.outlineWidthBlueprint = number(o, "outlineWidthBlueprint", cfg.opening.outlineWidthBlueprint);
 			cfg.opening.jambWidth = number(o, "jambWidth", cfg.opening.jambWidth);
 			cfg.opening.jambDarken = number(o, "jambDarken", cfg.opening.jambDarken);
 			cfg.opening.jambAlpha = number(o, "jambAlpha", cfg.opening.jambAlpha);
 			cfg.opening.glassInset = number(o, "glassInset", cfg.opening.glassInset);
 			cfg.opening.mullionSpacingMeters = number(o, "mullionSpacingMeters", cfg.opening.mullionSpacingMeters);
 			cfg.opening.mullionAlpha = number(o, "mullionAlpha", cfg.opening.mullionAlpha);
-			cfg.opening.progressAlphaMin = number(o, "progressAlphaMin", cfg.opening.progressAlphaMin);
-			cfg.opening.progressAlphaMax = number(o, "progressAlphaMax", cfg.opening.progressAlphaMax);
 			cfg.opening.ghostAlpha = number(o, "ghostAlpha", cfg.opening.ghostAlpha);
 		}
 		section = "Preview";
@@ -657,13 +840,18 @@ namespace assets {
 	void ConstructionRegistry::clear() {
 		materials.clear();
 		openingTypeList.clear();
+		openingThicknessList.clear();
+		openingDefaultThickness.clear();
 		constraintConfig = ConstraintConfig{};
 		snappingConfig = SnappingConfig{};
 		renderingConfig = RenderingConfig{};
 		renderingValues.clear();
+		patternValues.clear();
 		++renderingRevisionNumber;
+		++floorPatternRevisionNumber;
 		snappingErrors.clear();
 		renderingErrors.clear();
+		patternErrors.clear();
 		hasMaterials = false;
 		hasConstraints = false;
 		hasSnapping = false;
@@ -716,6 +904,23 @@ namespace assets {
 		return openingTypeList;
 	}
 
+	const std::vector<OpeningThickness>& ConstructionRegistry::openingThicknesses() const {
+		return openingThicknessList;
+	}
+
+	const OpeningThickness* ConstructionRegistry::getOpeningThickness(const std::string& name) const {
+		for (const auto& thickness : openingThicknessList) {
+			if (thickness.name == name) {
+				return &thickness;
+			}
+		}
+		return nullptr;
+	}
+
+	const std::string& ConstructionRegistry::defaultOpeningThickness() const {
+		return openingDefaultThickness;
+	}
+
 	const ConstraintConfig& ConstructionRegistry::constraints() const {
 		return constraintConfig;
 	}
@@ -734,6 +939,10 @@ namespace assets {
 
 	const std::vector<ConfigParseError>& ConstructionRegistry::renderingProblems() const {
 		return renderingErrors;
+	}
+
+	const std::vector<ConfigParseError>& ConstructionRegistry::patternProblems() const {
+		return patternErrors;
 	}
 
 	bool ConstructionRegistry::materialsLoaded() const {

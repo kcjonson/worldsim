@@ -39,6 +39,7 @@ namespace {
 	constexpr const char* kBench = "Test_ClearanceBench";
 	constexpr const char* kBox = "Test_ClearanceBox";
 	constexpr const char* kLetterL = "Test_ClearanceL";
+	constexpr const char* kPeg = "Test_ClearancePeg";
 	constexpr float		  kPi = std::numbers::pi_v<float>;
 
 	std::vector<glm::vec2> rect(float minX, float minY, float maxX, float maxY) {
@@ -66,6 +67,7 @@ namespace {
 		void SetUp() override {
 			registerParts(kBench, rect(-0.8F, -0.25F, 0.8F, 0.25F), rect(-0.8F, 0.25F, 0.8F, 0.85F));
 			registerParts(kBox, rect(-0.3F, -0.3F, 0.3F, 0.3F), {});
+			registerParts(kPeg, rect(-0.075F, -0.075F, 0.075F, 0.075F), {});
 			registerParts(kLetterL, {{-0.5F, -0.5F}, {0.5F, -0.5F}, {0.5F, -0.1F}, {-0.1F, -0.1F}, {-0.1F, 0.5F}, {-0.5F, 0.5F}}, {});
 			assets::ConstructionRegistry::Get().clear();
 			const std::filesystem::path folder = test_support::repoRoot() / "assets" / "config" / "construction";
@@ -242,6 +244,30 @@ TEST_F(ItemClearanceTest, AWallIsTestedByItsBandBothWays) {
 	EXPECT_EQ(refusal(kBox, {10.0F, 20.9F}), PlacementRefusal::WallInTheWay) << "a body across the wall";
 }
 
+// Two foundations meeting along x = 4 m, three Standard walls on each, the top walls ending 0.204 m apart across the
+// seam: the gap between them is wall (SeamClosure.h's fill), so a peg 0.15 m square in it, clear of both bands, meets
+// the wall. With the east top wall gone nothing closes there and the peg stands.
+TEST_F(ItemClearanceTest, AnItemInTheGapAWallEndClosesAcrossASeamMeetsTheWall) {
+	for (const std::int64_t left : {std::int64_t{0}, std::int64_t{4000}}) {
+		const CommitResult foundation =
+			walls.commitFoundation(geometry::Ring{{left, 0}, {left + 4000, 0}, {left + 4000, 4000}, {left, 4000}}, "Wood");
+		ASSERT_TRUE(foundation.ok());
+		walls.setState(foundation.id, FoundationState::Built);
+		const std::int64_t inner = left == 0 ? 3898 : 4102;
+		const std::int64_t outer = left == 0 ? 102 : 7898;
+		for (const auto& [from, to] :
+			 {std::pair{geometry::Vec2i64{inner, 102}, geometry::Vec2i64{outer, 102}},
+			  std::pair{geometry::Vec2i64{outer, 102}, geometry::Vec2i64{outer, 3898}},
+			  std::pair{geometry::Vec2i64{outer, 3898}, geometry::Vec2i64{inner, 3898}}}) {
+			ASSERT_TRUE(walls.commitSegment(from, to, "Wood", "Standard", foundation.id, walls.version()).ok());
+		}
+	}
+	const glm::vec2 inTheGap{4.0F, 3.898F};
+	EXPECT_EQ(refusal(kPeg, inTheGap), PlacementRefusal::WallInTheWay);
+	walls.removeSegment(walls.segmentsOfVertex(walls.vertexAt({4102, 3898})).front());
+	EXPECT_EQ(refusal(kPeg, inTheGap), std::nullopt);
+}
+
 // At an L joint the junction fills the outer corner square: an item there meets the wall whichever came first, the
 // wall drawn to the joint resolved with the junction it will have.
 TEST_F(ItemClearanceTest, AWallsOuterCornerIsWall) {
@@ -396,10 +422,10 @@ TEST_F(ItemClearanceTest, TallItemStandsOutdoors) {
 // A door or a window in a wall leaves the room a room, built or still planned.
 TEST_F(ItemClearanceTest, RoomWithADoorIsIndoors) {
 	const SegmentId south = builtRoom({0.0F, 0.0F}, {8.0F, 6.0F});
-	const OpeningId door = walls.addOpening(south, 0.5F, "Door", "Wood");
+	const OpeningId door = walls.addOpening(south, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(door, kInvalidOpening);
 	ASSERT_TRUE(walls.setOpeningState(door, FoundationState::Built));
-	ASSERT_NE(walls.addOpening(south, 0.2F, "Window", "Wood"), kInvalidOpening);
+	ASSERT_NE(walls.addOpening(south, 0.2F, "Window", "Wood", "Regular"), kInvalidOpening);
 	EXPECT_EQ(indoors(held(kBox, {4.0F, 3.0F}), 3.0F), PlacementRefusal::TooTallIndoors);
 	EXPECT_EQ(indoors(held(kBox, {4.0F, 5.5F}), 3.0F), PlacementRefusal::TooTallIndoors) << "just inside the door";
 }
@@ -411,7 +437,7 @@ TEST_F(ItemClearanceTest, AnItemInADoorwayMeetsTheWall) {
 	constexpr const char* kSlat = "Test_ClearanceSlat";
 	registerParts(kSlat, rect(-0.3F, -0.03F, 0.3F, 0.03F), {});
 	const SegmentId south = builtRoom({0.0F, 0.0F}, {8.0F, 6.0F});
-	const OpeningId door = walls.addOpening(south, 0.5F, "Door", "Wood");
+	const OpeningId door = walls.addOpening(south, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(door, kInvalidOpening);
 	ASSERT_TRUE(walls.setOpeningState(door, FoundationState::Built));
 	// The door is at (4, 6) on the centreline y = 6, the wall's faces at 5.9 and 6.1; the slat is 0.6 m by 0.06 m.

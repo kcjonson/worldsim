@@ -9,7 +9,10 @@
 #include "scenes/game/dev/GiveShortfall.h"
 #include "scenes/game/dev/GroundRefusal.h"
 #include "scenes/game/dev/PointList.h"
+#include "scenes/game/dev/EpisodeJson.h"
 #include "scenes/game/dev/SightJson.h"
+#include "scenes/game/dev/WallViewCommand.h"
+#include "scenes/game/dev/WorkCommand.h"
 #include "scenes/game/dev/TestBase.h"
 #include "scenes/game/dev/ViewConfigCommand.h"
 #include "scenes/game/ui/GameUI.h"
@@ -31,6 +34,7 @@
 
 #include <construction/ConstructionValidator.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/FloorShape.h>
 #include <construction/SnapEngine.h>
 
 #include <debug/Tunables.h>
@@ -77,6 +81,7 @@
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/TerrainPolygonQuery.h>
+#include <world/rendering/WallView.h>
 
 #include <cedar/primitives/Primitives.h>
 
@@ -215,11 +220,13 @@ namespace world_sim {
 		verb("place", &DevCommandHandler::devPlace);
 		verb("package", &DevCommandHandler::devPackage);
 		verb("view-config", &DevCommandHandler::devViewConfig);
+		verb("wall-view", &DevCommandHandler::devWallView);
 		verb("kill", &DevCommandHandler::devKill);
 		verb("leave-colony", &DevCommandHandler::devLeaveColony);
 		verb("episode", &DevCommandHandler::devEpisode);
 		verb("order", &DevCommandHandler::devOrder);
 		verb("complete", &DevCommandHandler::devComplete);
+		verb("work", &DevCommandHandler::devWork);
 		verb("foundation", &DevCommandHandler::devFoundation, kFoundationLeastPoints);
 		verb("walls", &DevCommandHandler::devWalls, kWallsLeastPoints);
 		verb("test-base", &DevCommandHandler::devTestBase);
@@ -833,6 +840,16 @@ namespace world_sim {
 		return {.okFields = answer.fields};
 	}
 
+	DevRefusal DevCommandHandler::devWallView(const app::DevRequest& cmd) {
+		const WallViewAnswer answer = parseWallViewCommand(param(cmd, "view"));
+		if (!answer.look.has_value()) {
+			return refuse(answer.refusal);
+		}
+		m_ctx.setWallLook(*answer.look);
+		LOG_INFO(Game, "[DevAPI] wall-view: %s", worldview::wallViewName(*answer.look));
+		return {.okFields = answer.fields};
+	}
+
 	DevRefusal DevCommandHandler::devPackage(const app::DevRequest& cmd) {
 		const std::string def = param(cmd, "def");
 		if (!PlacementSystem::isPartsDef(def)) {
@@ -989,7 +1006,7 @@ namespace world_sim {
 			case ecs::AIDecisionSystem::EpisodeRefusal::InEpisode:
 				return refuse(who + " is in an episode");
 			case ecs::AIDecisionSystem::EpisodeRefusal::Asleep:
-				return refuse(who + " is asleep, and no episode wakes a sleeper");
+				return refuse(who + " is asleep, and \"" + behavior + "\" would wake him");
 			case ecs::AIDecisionSystem::EpisodeRefusal::TakesNoTarget:
 				return refuse("episode: \"" + behavior + "\" takes no target");
 			case ecs::AIDecisionSystem::EpisodeRefusal::NoTarget:
@@ -1054,6 +1071,31 @@ namespace world_sim {
 		}
 	}
 
+	DevRefusal DevCommandHandler::devWork(const app::DevRequest& cmd) {
+		const ecs::EntityID id = parseEntity(param(cmd, "id"));
+		const auto*			structure = m_ctx.world->isAlive(id) ? m_ctx.world->getComponent<ecs::Structure>(id) : nullptr;
+		auto*				blueprint = structure != nullptr ? m_ctx.world->getComponent<ecs::StructureBlueprint>(id) : nullptr;
+		if (blueprint == nullptr || structure->kind != ecs::StructureKind::Wall) {
+			return refuse("work: #" + param(cmd, "id") + " is no wall");
+		}
+		const WorkAnswer answer = parseWorkCommand(param(cmd, "done"), param(cmd, "down"));
+		if (!answer.refusal.empty()) {
+			return refuse(answer.refusal);
+		}
+		// Work comes off a built wall only under a demolition order, given here as its info panel gives it. A
+		// blueprint takes the same order with down=1.
+		const bool built = blueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete;
+		if (built || answer.down) {
+			if (!blueprint->demolishing && !m_ctx.drawing->demolishWall(structure->graphId).given) {
+				return refuse("work: no demolition order could be given on #" + param(cmd, "id"));
+			}
+			blueprint->teardownBegun = blueprint->teardownBegun || built;
+		}
+		blueprint->workDone = answer.done * blueprint->workTotal;
+		LOG_INFO(Game, "[DevAPI] work: wall #%llu at %.2f of its work", static_cast<unsigned long long>(id), static_cast<double>(answer.done));
+		return {};
+	}
+
 	DevRefusal DevCommandHandler::devFoundation(const app::DevRequest& cmd) {
 		const std::vector<cedar::Vec2> pts = parsePointList(param(cmd, "pts"));
 		// The WHOLE footprint must sit on buildable land (vertices, edges, AND interior).
@@ -1062,7 +1104,11 @@ namespace world_sim {
 		if (DevRefusal refusal = refuse(foundationGroundRefusal(m_ctx.navigation, pts)); !refusal.message.empty()) {
 			return refusal;
 		}
+		// As the tools do, the verb places only a material the registry holds: a floor draws from its material's pattern.
 		const std::string material = param(cmd, "material", "Wood");
+		if (const std::string refusal = foundationMaterialRefusal(material); !refusal.empty()) {
+			return refuse("foundation: " + refusal);
+		}
 
 		auto& constructionWorld = m_ctx.drawing->world();
 		// The one shape rule the verb keeps: nothing new flush against a part a removal is taking off, as the tools refuse.
@@ -1470,6 +1516,12 @@ namespace world_sim {
 		if (typeDef == nullptr) {
 			return refuse("opening: unknown type '" + type + "'");
 		}
+		const std::string thickness = param(cmd, "thickness", registry.defaultOpeningThickness());
+		if (registry.getOpeningThickness(thickness) == nullptr) {
+			return refuse(
+				"opening: " + construction::validationReason(construction::ValidationCode::OpeningThicknessInvalid) + " '" + thickness + "'"
+			);
+		}
 
 		auto& constructionWorld = m_ctx.drawing->world();
 
@@ -1503,10 +1555,11 @@ namespace world_sim {
 			t = std::strtof(param(cmd, "t").c_str(), nullptr);
 		}
 
-		// The opening tool's own gate: end margins from the trimmed band ends, segment
-		// length, overlap with the segment's other openings.
+		// The opening tool's own gate: a thickness the wall can take, end margins from the
+		// trimmed band ends, segment length, overlap with the segment's other openings.
 		const construction::ConstructionValidator validator(registry.constraints(), constructionWorld);
-		const construction::ValidationResult	  validation = validator.validateOpening(segment, t, typeDef->name, typeDef->material);
+		const construction::ValidationResult	  validation =
+			validator.validateOpening(segment, t, typeDef->name, typeDef->material, thickness);
 		if (!validation.ok()) {
 			return refuse(
 				"opening: " + construction::validationReason(validation.code) + " (segment #" + std::to_string(segment) + ", t=" +
@@ -1517,7 +1570,7 @@ namespace world_sim {
 		const std::string builtStr = param(cmd, "built", "1");
 		const bool		  built = (builtStr == "1" || builtStr == "on" || builtStr == "true" || builtStr == "yes");
 
-		const construction::OpeningId id = m_ctx.drawing->devCommitOpening(segment, t, type, built);
+		const construction::OpeningId id = m_ctx.drawing->devCommitOpening(segment, t, type, thickness, built);
 		if (id == construction::kInvalidOpening) {
 			return refuse(
 				"opening: commit rejected (segment #" + std::to_string(segment) + ", type " + type +
@@ -1527,9 +1580,10 @@ namespace world_sim {
 
 		LOG_INFO(
 			Game,
-			"[DevAPI] opening #%llu spawned (%s on segment #%llu at t=%.2f, built=%d)",
+			"[DevAPI] opening #%llu spawned (%s, %s, on segment #%llu at t=%.2f, built=%d)",
 			static_cast<unsigned long long>(id),
 			type.c_str(),
+			thickness.c_str(),
 			static_cast<unsigned long long>(segment),
 			static_cast<double>(t),
 			built ? 1 : 0
@@ -1781,7 +1835,7 @@ namespace world_sim {
 			} else {
 				out << "null";
 			}
-			out << ",\"actBegun\":" << (episode->actStartedAt.has_value() ? "true" : "false") << "}";
+			out << ",\"actBegun\":" << (episode->actStartedAt.has_value() ? "true" : "false") << "," << episodeBurstsJson(*episode) << "}";
 		} else {
 			out << "null";
 		}
@@ -1789,7 +1843,15 @@ namespace world_sim {
 		bool first = true;
 		for (const ecs::AIDecisionSystem::AffinityReading& reading : m_ctx.world->getSystem<ecs::AIDecisionSystem>().affinitiesOf(colonist)) {
 			out << (first ? "" : ",") << "{\"behavior\":\"" << jsonEscape(*reading.behavior) << "\",\"affinity\":" << reading.affinity
-				<< ",\"baseline\":" << reading.baseline << "}";
+				<< ",\"baseline\":" << reading.baseline << ",\"tendency\":"
+				<< (reading.tendency != nullptr ? "\"" + jsonEscape(*reading.tendency) + "\"" : std::string("null"))
+				<< ",\"picksThisSeason\":" << reading.picksThisSeason << "}";
+			first = false;
+		}
+		out << "],\"lastRoll\":[";
+		first = true;
+		for (const ecs::AIDecisionSystem::RollWeight& weighed : m_ctx.world->getSystem<ecs::AIDecisionSystem>().lastRollOf(colonist)) {
+			out << (first ? "" : ",") << "{\"behavior\":\"" << jsonEscape(*weighed.behavior) << "\",\"weight\":" << weighed.weight << "}";
 			first = false;
 		}
 		out << "]";
@@ -1847,7 +1909,7 @@ namespace world_sim {
 				const glm::vec2 workTarget = task->workTarget();
 				out << ",\"task\":{\"reason\":\"" << jsonEscape(task->reason) << "\",\"standPoint\":[" << task->targetPosition.x << ","
 					<< task->targetPosition.y << "],\"workTarget\":[" << workTarget.x << "," << workTarget.y << "]";
-				if (task->type == ecs::TaskType::Chain && task->chain.active() && m_ctx.entries != nullptr &&
+				if (task->chain.active() && m_ctx.entries != nullptr &&
 					task->chain.frames[0].chain.index < m_ctx.entries->chains.size()) {
 					out << ",\"chain\":\"" << jsonEscape(m_ctx.entries->chains[task->chain.frames[0].chain.index].id)
 						<< "\",\"step\":" << static_cast<int>(task->chain.frames[0].step);
@@ -1963,7 +2025,8 @@ namespace world_sim {
 				<< "\",\"state\":\"" << (foundation.state == construction::FoundationState::Built ? "Built" : "Blueprint")
 				<< "\",\"entity\":" << static_cast<unsigned long long>(foundation.entity) << ",\"area\":" << cworld.areaSquareMeters(foundation.id);
 
-			out << ",\"corners\":" << cornersJson(foundation.ring) << ",\"pendingRemoval\":" << cworld.pendingRemovalOf(foundation.id);
+			out << ",\"corners\":" << cornersJson(foundation.ring) << ",\"pendingRemoval\":" << cworld.pendingRemovalOf(foundation.id)
+				<< ",\"floorBearingDegrees\":" << construction::floorBearingDegrees(foundation.floorDirection);
 
 			// Include material progress from the ECS mirror entity's StructureBlueprint
 			if (foundation.entity != ecs::kInvalidEntity) {
@@ -2172,7 +2235,7 @@ namespace world_sim {
 		out << "{\"types\":[";
 		for (std::size_t index = 0; index < types.typeCount(); ++index) {
 			const ecs::ThoughtType& type = types.type(static_cast<ecs::ThoughtEventTypeId>(index));
-			out << (index > 0 ? "," : "") << "{\"name\":\"" << jsonEscape(type.name) << "\",\"label\":\"" << jsonEscape(type.label) << "\"}";
+			out << (index > 0 ? "," : "") << "{\"name\":\"" << jsonEscape(type.name) << "\",\"label\":\"" << jsonEscape(ecs::thoughtTypeLabel(type)) << "\"}";
 		}
 		out << "]}";
 	}

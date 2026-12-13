@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <initializer_list>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -106,15 +107,31 @@ namespace ecs::testing {
 
 	/// The shipped condition vocabulary with the shipped library's names and no thought type as a mood cause, built once
 	/// for the binary.
-	inline const conditions::ConditionVocabulary& shippedVocabulary() {
-		static const std::unique_ptr<conditions::ConditionVocabulary> vocabulary = [] {
-			auto								  built = std::make_unique<conditions::ConditionVocabulary>();
-			std::vector<assets::ConditionKindDef> kinds;
-			const LibraryNames					  names = LibraryNames::of(shippedEntries());
-			stopOnErrors("condition vocabulary", loadConditionVocabulary(*built, kinds, repoConfig() / "conditions", shippedTraits(), names.names()));
+	/// The shipped vocabulary with its `<Kind>` declarations, loaded once for the binary.
+	struct ShippedVocabulary {
+		conditions::ConditionVocabulary		  vocabulary;
+		std::vector<assets::ConditionKindDef> kinds;
+	};
+
+	inline const ShippedVocabulary& shippedVocabularyAndKinds() {
+		static const std::unique_ptr<ShippedVocabulary> shipped = [] {
+			auto			   built = std::make_unique<ShippedVocabulary>();
+			const LibraryNames names = LibraryNames::of(shippedEntries());
+			stopOnErrors(
+				"condition vocabulary", loadConditionVocabulary(built->vocabulary, built->kinds, repoConfig() / "conditions", shippedTraits(), names.names())
+			);
 			return built;
 		}();
-		return *vocabulary;
+		return *shipped;
+	}
+
+	inline const conditions::ConditionVocabulary& shippedVocabulary() {
+		return shippedVocabularyAndKinds().vocabulary;
+	}
+
+	/// The kinds `<from kind>` and near() look for, as the shipped conditions files declare them.
+	inline std::span<const assets::ConditionKindDef> shippedKinds() {
+		return shippedVocabularyAndKinds().kinds;
 	}
 
 	/// `library`'s row conditions compiled against the shipped vocabulary; a condition that does not parse stops the run.
@@ -164,6 +181,17 @@ namespace ecs::testing {
 		return library;
 	}
 
+	/// The shipped thought types, read with the shipped vocabulary and library, loaded once for the binary: what the
+	/// `<think>` steps of a library holding the shipped behaviors resolve against.
+	inline const ThoughtTypes& shippedThoughtTypes() {
+		static const ColonistRules rules = [] {
+			ColonistRulesLoad load = loadColonistRules(repoConfig(), shippedHumanConfig(), &shippedEntries());
+			stopOnErrors("colonist rules", load.errors);
+			return std::move(load.rules);
+		}();
+		return *rules.thoughtTypes;
+	}
+
 	/// The shipped human's need levels, drains, and mood costs, loaded once, so a test's colonists drain and seek as
 	/// the game's do.
 	inline const NeedLevels& shippedNeedLevels() {
@@ -180,7 +208,7 @@ namespace ecs::testing {
 		return NeedsComponent(shippedNeedLevels());
 	}
 
-	/// The shipped action entries the factories and the hands rule read, resolved once.
+	/// The shipped action entries the chains' `do` steps and the hands rule read, resolved once.
 	inline const ActionEntries& shippedActions() {
 		static const ActionEntries actions = [] {
 			ActionEntriesLoad load = resolveActionEntries(shippedEntries());

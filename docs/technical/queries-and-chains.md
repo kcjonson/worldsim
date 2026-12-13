@@ -38,8 +38,9 @@ The code that hard-wires what a creature can do and how each thing is done:
   station options, the wander and gather-food options, and the per-type rules in `classifyTier`.
 - The per-type start routines and effect variants in `ActionSystem` and `action/*.cpp`
   (`startNeedAction`, `startHarvestAction`, `startHaulAction`, `startCraftAction`, `startBuildAction`,
-  `startPlacePackagedAction`), the `Action` factories, and the `ActionEffect` variant of per-type
-  effect structs.
+  `startPlacePackagedAction`) and the `Action` factories. The `ActionEffect` variant stays, with one
+  struct per target kind: it holds the target of the one row of a `do`'s action that acts on one
+  (`take`, `put`, `work`, `craft`, or `install`), which the `do` fills.
 - The hand-written leg sequencing: `Task::chainStep`, `ActionSystem::headToDeposit`,
   `ActionSystem::carryHarvestIn`, and the PlacePackaged legs.
 - The per-type fields on `Task` (`needToFulfill`, `harvestTargetKey`, `craftRecipeDefName`,
@@ -699,7 +700,8 @@ pack and ends the task; the next decision eats it from there. The meal is sized 
 need back to seek at the item's nutrition, at least one unit, capped by what a pile or storage container has left
 for the creature, so one who turns critical on the way takes the larger meal and the share of the source it claims
 follows; a cut makes room for the meal and takes the whole yield. `carried_food` is a condition term: the number of
-edible units in the creature's pack, what `<consume>` takes from. The `eat` action's Digestion effect is why
+edible units in the creature's pack, what `<consume>` takes from, less what a low-mood episode he is in took to set
+down (Scatter's packful is the episode's, never his meal); `eat_from_pack` is offered on the same count. The `eat` action's Digestion effect is why
 `human/relieving` brings Digestion.
 
 A need's option reads where its food comes from after the need's level: `(from inventory)` for the pack, `(harvest)`
@@ -854,8 +856,10 @@ clear's own action.
 | deconstruct | work, Construction, down | open-ended | free | no | along |
 | pickup_packaged (`on` packaged) | take | 1.5 s | free | no | end |
 | place_packaged | install | 2 s | free | no | end |
+| pause | none | 0.25 s | any | yes | end |
 
-Deposit keeps the hands as they are because a delivery carries its goods in them.
+Deposit keeps the hands as they are because a delivery carries its goods in them. Pause is the beat between two
+bursts of a low-mood behavior ([Bursts](#bursts)).
 
 ### Craft completion
 
@@ -983,6 +987,10 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `opinion` | item | -1 to 1 | for a human candidate, the creature's opinion of them |
 | `mood_source` | item | -1 to 1 | for a human candidate, how much of how the creature feels right now is about them, and which way: the held mood effects whose thought has that human as its subject, as a share of all it holds, below 0 when they have lowered its mood and above 0 when they have lifted it |
 | `human_mood` | item | 0 to 1 | for a human candidate, their mood over its 100 points; 0 in a row for any other candidate or a human with no mood |
+| `sleeping` | item | 0 or 1 | for a creature candidate, 1 while its action is an `asleep` one (a sleep), so a social behavior's target query passes over a sleeper with `<exclude fact="sleeping"/>`; 0 awake, and for any other candidate |
+| `went_to` | item | 0 or more | for a creature candidate, the landed bursts of the asker's episode in bursts whose walk went to it, so a burst's walk leans away from whoever has had most with a negative weigh; 0 with no episode in bursts, and for any other candidate |
+| `latest_target` | item | 0 or 1 | for a creature candidate, 1 when the latest landed burst of the asker's episode in bursts went to it, so a burst's walk stays with whoever he is on with a positive weigh; 0 otherwise |
+| `gave_up_on` | item | 0 or 1 | for a creature candidate, 1 when the asker's episode in bursts gave up on it since its latest burst landed (a walk after it that did not close, or a spell it did not see begin); 0 otherwise |
 | `owner_opinion` | item | -1 to 1 | the creature's opinion of the thing's owner, 0 when unowned |
 | `has_owner` | item | 0 or 1 | the thing has an owner |
 | `owned_by_self` | item | 0 or 1 | the creature owns it |
@@ -1163,17 +1171,30 @@ kinds provided in C++. A leg is a `go` step and the `do` step after it.
 | Step | Does |
 |---|---|
 | `<go query="..."/>` or `<go to="..."/>` | walks to the target a query picks, or to a target the option already has: `target` (an order's or a low-mood behavior's), `source` (the work option's source), `destination` (the goal's destination) |
-| `<do action="..."/>` | performs an action, or an action group's member for the target, where the creature stands; `on` names the thing it works on when that is not the step it walked to (`on="destination"`) |
+| `<do action="..."/>` | performs an action, or an action group's member for the target, where the creature stands; `on` names the thing it works on when that is not the step it walked to (`on="destination"`); `when` skips it when false as it is reached |
 | `<have item="..." fetch="..."/>` or `<have capability="...">` | a goal: met when the creature carries the option's planned amount of the item beyond the cargo it was handed, or for a packaged target, carries that one thing, or the packaged thing is already at its placement target; otherwise it runs the named chain, which gets it |
-| `<think thought="..." to="self"/>` | gives a thought to `self`, `target`, or `witnesses` (every other creature that has thoughts and sees the step) |
+| `<think thought="..." to="self"/>` | gives a thought to `self`, `target` (a creature with a mood), or `witnesses` (every other creature with a mood that sees the step; a sleeper sees nothing) |
 | `<need id="..." change="..."/>` | moves one of the creature's needs by a signed amount |
-| `<drop/>` | sets down what the chain's steps took, by the drop path (a storage container within reach that takes it, else a pile) |
+| `<drop/>` | sets down what the chain's steps took, by the drop path (a storage container within reach that takes it, else a pile); `to="ground"` leaves it a pile where the creature stands, whatever storage container is within reach |
 | `<run chain="..."/>` | runs another chain as this step; chains nest |
 | `<leave_colony/>` | ends the creature's colony membership; the engine walks it to the edge of the simulated area and unloads it there |
 
 A `do` names an action entry or an action group; one that does not exist is a load error. Taking a
 thing and damaging one are actions, so they are `do` steps with the action's duration, hands, and
 arrival rules.
+
+A `do` may carry `when="<condition>"`, asked of the creature once, as the step is reached: false or
+Unknown skips the step (Unknown with a logged warning naming the chain, the step, and the condition), which starts no action and lets go of the claims it names (they are taken with
+the chain's, as any later step's are), and the chain goes on to its next step; a chain whose every step
+is skipped finishes. The condition is read at load as a row's is: one that does not parse, one naming
+`target` (a step's condition is asked of the creature alone), or one reading the query engine
+(`count_of`, a fact) is a load error, and `when` on any other kind of step is refused. Oversleep's sleep
+is one: `<do action="sleep_until_rested" when="need(energy) &lt; 100"/>`, so a rested colonist only
+lies in.
+
+A `do` that starts takes again the claims it names: two steps naming one claim on one target hold it as
+one claim, which the first lets go of as it ends, so the second holds what it names as it begins (a bed
+slept in, then lain in, stays the sleeper's).
 
 A take step that starts with the goods already held completes as having lifted what is carried, and
 the chain goes on to its deposit leg.
@@ -1184,8 +1205,30 @@ A `go` ends on arrival, and a need's chain asks again there what started the tri
 starts ([Re-checked on arrival](#re-checked-on-arrival)). A `do` ends when its action completes, or, for an open-ended action, when the
 action's bound is reached. A step also ends on the events the engine reports for it, written as
 `<ends on="..."/>`: `held_gone` (what the creature holds for the step is used up), `target_gone` (the
-target no longer exists or is no longer where it was), or `target_left` (a creature target walked
-away). A step never ends on a condition.
+target no longer exists or is no longer where it was), `target_left` (a creature target walked
+away), or `target_asleep` (a creature target's action is an `asleep` one, asked of a `go` alone, as the walk
+begins and on the way, so a walk that would arrive at once ends as one on the way does; on any other step it is a
+load error). A `do`'s `target_left` may carry `beyond`, metres above 0: the creature has left once it is
+farther than that from him, out of earshot, rather than once it moves from where it stood as the step
+began (Vent's and Argue's `<ends on="target_left" beyond="5"/>`); `beyond` on any other event or step is
+a load error. A step never ends on a condition.
+
+A `go` to a creature target sets off toward where it stands, not where it was drawn (a burst's walk after
+its target has moved), follows it, and arrives beside it: within `kActionReachMeters` of its edge,
+the two creatures' radii apart, since two creatures push each other apart and neither ever reaches the
+other's own spot. The distance is a straight line, so he may arrive beside a creature with a thin wall
+between them.
+
+`<go to="target" follow="false"/>` (or `<go query="..." follow="false"/>`, its query drawing a creature) does not follow: the
+walk is to where the creature stands as the walk sets off, and arrives beside that spot whatever the
+creature does meanwhile. The place is then what the chain acts at, and the creature walking on is no end
+of it (Spread gloom mopes where he arrived, and whoever sees him there is gloomed), so a `do`'s
+`<ends on="target_left">` after such a walk in the same chain is a load error. `follow` is `true` when
+left out; any value other than `true` or `false` is a load error.
+
+A low-mood episode whose drawn target is a creature that has died or been unloaded is over unfinished, at the runner's next tick, whatever step it is on: no further step runs, so no thought is
+given to nobody, and it gives no relief, but for a behavior in bursts, which gives its relief for the
+bursts that landed ([Bursts](#bursts)).
 
 ### Re-checked on arrival
 
@@ -1513,9 +1556,13 @@ per goal, item, and work entry to every colony member.
   reads `card`.
 - A text naming a placeholder it cannot fill is a load error: `{source}` only in an entry with a source query, and none
   in a card. Each placeholder is filled once, left to right, so a name put in is never read as a placeholder.
-- Work for a storage container is offered for each item its rules name and, for a category rule, each item of the
-  category: a pickup for each remembered item of it and a carry-in for each item carried; a withdraw from another
-  storage container for the items it names alone.
+- Work for a storage container is offered for each item its rules name and, for each of its category rules, each item
+  of that category: a pickup for each item he remembers lying loose and a carry-in for each item carried; a withdraw
+  from another storage container for the items it names alone. A storage goal names every item its rules name and
+  every category its category rules take (`GoalTask::acceptedCategories`), so a Storage Box with the rules it starts
+  with, one for raw materials and one for food, has loose goods of both hauled to it. A category rule's minimum and
+  maximum hold for each item of the category on its own, as the storage container's rules read them for any item
+  (`StorageConfiguration::forEachGoverningRule`); a rule naming an item governs that item alone.
 
 The gathering and the pull, with their texts:
 
@@ -1598,6 +1645,20 @@ A `do` step that takes or puts has an amount, given by `amount`:
   capped by what a pile or storage container has left for the creature; a bush is cut whole
   ([Need chains' claims](./task-claims.md#need-chains-claims)). A take toward a meal makes room in a full pack first.
 - `carried`: what the creature carries toward the root.
+- `full`: what takes the need the eating after it eats toward (the first open-ended `<consume>` of a later `do` in its
+  chain; a `full` with none is a load error) to that eating's bound, at the item's nutrition, at least one unit; it
+  makes room in a full pack as a meal does. A low-mood behavior's take sizes the share its drawn target claims by it.
+- `pack`: what the creature's pack has room for of the item, by weight and slots, as its target is drawn. With
+  `every="<capability>"` (a take of `pack` from what its walk reached, with no `on`), the take goes on through every item
+  of that capability the storage container holds, the best first (an edible's quality, then its name), each to what his
+  pack has room for, and ends when his pack is full or none is left (Hoard's `every="edible"`). An item gone by its turn
+  (another colonist took it) is passed over for the next; with none left, what it took is the whole take and the step
+  is done, so a hoard that took anything runs its course.
+
+A `full` or `pack` take is sized again as it starts, bounded by the share its target claimed, and the surplus of that
+claim released: a need that moved on the walk takes what fills it then. One that would lift nothing ends the chain
+before its act, so a low-mood behavior's toast never comes and it is over with no relief. An episode that ends while he
+holds what a `<drop>` of its chain would have set down sets it down where he stands, as `to="ground"` does.
 
 A take asks for its amount and takes what is there up to it; the claims that follow the goods are
 rewritten to what it lifted, and a take that lifts nothing ends the task at the source unless it carries
@@ -2282,7 +2343,7 @@ query and its effect is a chain, in the same behavior:
 ```xml
 <!-- assets/config/behaviors/human/soil_bed.xml: human/soil_bed -->
 <behavior id="soil_bed" label="Soiling the {target}">
-  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="12" announce="soiling_a_bed" toast="warn" tendency="Soils beds">
+  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="12" announce="soiling_a_bed" toast="warn" tendency="Soils beds" card="Soiling a bed">
     <target query="bed_to_soil"/>
     <weight when="dislikes(owner(target))" multiply="4"/>
     <weight when="not observed" multiply="2"/>
@@ -2317,20 +2378,29 @@ rows of the roll, each one test like a `<weight>` row: one that fails sets the b
 Leaving out both `rampStart` and `rampFull` makes a ramp full at every mood (Hold it together's "any");
 giving one without the other is a load error.
 
-Every `<lowMood>` says three things of itself, each required:
+Every `<lowMood>` says four things of itself, each required:
 
 - `announce`, a thought type, checked at load: the thought the colonist is given at the pick, its subject
   the drawn target, with his mood cause of that moment kept on it by its words ("Hunger"), so the Log shows
   what he did and what set it off. Announcements merged by pruning keep the newest cause one was given with.
-- `toast`, `none`, `warn`, or `crit`: the toast its act raises, by Mood's table (Toasts and alerts).
+- `toast`, `none`, `warn`, or `crit`: the toast its act raises, by Mood's table (Toasts and alerts). It is
+  raised once an episode, as the act begins (the runner tells the scene through
+  `ActionSystem::setEpisodeActCallback`, and the scene reads `AIDecisionSystem::episodeToastOf`): his
+  name over the label with its target named ("Bob" / "Venting to Rin"), pressing it selecting him and
+  moving the camera to him. An episode that never reaches its act raises none, and a band toast's quiet
+  hours hold none of these back.
 - `tendency`: what the player reads the behavior as once it is a tendency of his ("Soils beds").
+- `card`: what the colonist's roster card reads during the episode ("Soiling a bed"), with no placeholder, a
+  load error, as a work entry's `card`: the card's meter is narrow, and the label names the target, which may have
+  any name. The info panel's task line, the toast, and the Log read the whole label.
 
 The behavior's `label` may name its target with `{target}`, and only in a behavior with a `<target>`
 whose query draws things or movers, since a drawn place has no name (a goal's spots and destination are
 drawn only by work's queries); any other placeholder is a load error. A colonist reads as his name, a
 storage container as the label of the item it holds, any other thing as its definition's label ("Soiling
 the Bed", "Eating the last Berry"). The name is read once, at the pick, so the label holds for the whole
-episode whatever becomes of the target. The card and the task line read it so.
+episode whatever becomes of the target. The info panel's task line and the toast read it so; the card reads
+the behavior's `card`.
 No episode wakes a sleeper: while his action is an `asleep` one, his hourly look records his mood and
 drifts his affinities, and rolls nothing.
 
@@ -2359,7 +2429,8 @@ A run that ends by `hours` or `when` ran its course: it gives its relief, as a c
 does, and his task leaves the chain at that decision. When an action that cannot be interrupted is
 running, the episode is over at once (its relief given), the action runs to its end, and no further step
 of the chain starts. Only an interruption gives no relief: a higher rung taking him, the chain failing,
-leaving the colony, or the start limit below.
+leaving the colony, or the start limit below. A behavior in bursts gives relief for the bursts that
+landed however it ends ([Bursts](#bursts)).
 
 The `low_mood` rung sits directly below critical needs and above the player's orders, because the
 player cannot draft, direct, or order a colonist during an episode. A critical need still interrupts a
@@ -2370,7 +2441,107 @@ reached it ([Task claims, Bumping](./task-claims.md#bumping)): the target query 
 and the episode's selection takes it as its chain's claims are taken.
 
 A low-mood behavior may have a chain whose only step gives a thought, the log-only rule in Mood: the
-episode is announced and logged, and nothing in the world changes. Leaving the colony is a chain ending in `<leave_colony/>`.
+episode is announced and logged, and nothing in the world changes. A chain of `<think>` steps alone is given
+at the roll and the episode is over there, run its course: no option is offered, so his task, his sleep, and
+the player's control of him stay as they were, and its cooldown begins. Leaving the colony is a chain ending in `<leave_colony/>`.
+
+### Bursts
+
+A behavior that takes its mood out on someone over and over, rather than once, says so with
+`<bursts count="6"/>` in its `<lowMood>`: its `<effect>` chain is one burst, and the runner runs it
+again from its first step, in the one task, while fewer than `count` bursts have landed; the episode is
+over once `count` have, or at one of its `<ends>`. A burst lands when its run gives its thought to another: a `<think to="target">` given, or a
+`<think to="witnesses">` given to at least one colonist, in the effect chain or a chain it runs, never
+under a fetch. One run lands once, however many of its steps give a thought and however many they reach,
+and each receiver hears a run once. At most one `<bursts>` row, `count` a whole number from 1 to 100,
+and the `<lowMood>` has an `<ends hours>` row beside it, since only its hours end a run of bursts that
+never land; each is a load error without, as is an effect chain that gives no such thought.
+
+A burst begins at its run's first action outside a fetch, which starts at most once an update, so no
+two bursts share an update; a run that starts no action (every `do` skipped by its `when`) ends the
+chain, as a burst with no act has no flash, no clock, and no end, and so does a run that acted and landed on
+nobody, as nobody is about to take the next; the episode ends with what landed. A run whose `<think
+to="witnesses">` comes before its first action and reaches nobody (a spell of moping nobody sees begin)
+is no burst: when the effect chain's first step is a `go` that asks a query, the runner gives up on the
+creature it walked to and runs the chain again at once, drawing again, with no time spent on the act. After
+three such draws in one update he stands where he is for a game minute, then draws afresh with those he gave
+up on for not seeing him counted as any others, so a creature in range who cannot see him costs a few draws a
+minute and holds him only until the episode's limit on an act's start. The `<ends hours>` count from the first burst's act and are not
+started again by a later run.
+
+```xml
+<lowMood rampStart="40" rampFull="30" base="6" cooldownHours="4" announce="vented" toast="none" tendency="Vents" card="Venting">
+  <target query="who_to_vent_at"/>
+  <effect chain="vent_at"/>
+  <bursts count="6"/>
+  <ends hours="1"/>
+  <relief amount="medium" thought="got_it_off_my_chest"/>
+</lowMood>
+
+<chain id="vent_at">
+  <go to="target"/>
+  <do action="vent"/>
+  <think thought="vented_at" to="target"/>
+</chain>
+```
+
+The thought a burst gives grows with the bursts its receiver has had. Each is given at the share
+`heard / count` of its type's whole mood, rounded half away from zero and at least 1 either way: a -6
+thought over six bursts is -1, -2, up to -6. It is given through the repeat path, so it stays one held
+thought and one Log entry, raised in place, its hours started again and its line drawn again (never the
+last one it read); the Log reads the bursts behind it ("Vented at by Bob x4"). A smaller share never
+lowers it: a receiver who holds more from an earlier episode keeps what he holds, its hours started
+again, and the Log's count stays the bursts of the episode that gave that amount, so Rin holding -6
+"x6" from the morning still reads -6 "x6" after the afternoon's first burst. A burst's thought is no
+stack, so a stacking type counts the bursts, not its stack.
+
+The episode keeps the bursts landed and, for each colonist given a burst's thought, how many he has
+had. Its relief is given for the bursts that landed, however it ended: the relief table's mood times
+`landed / count`, rounded as a burst's share is, with the table's hours, and none at all (no thought,
+and no end of the stack it ends) when that rounds to 0. Three of six landed before the listener died
+gives half. A behavior without `<bursts>` keeps the finished-run rule above.
+
+A burst may go to someone else. A burst's `go` that asks a query (`<go query="who_to_vent_to">`, no `to`)
+walks the first run to the target the pick drew, and each later run to the one its query draws then, from
+where he stands, so the query's rows decide who each burst goes to: a range as an `<exclude fact="distance"
+above>`, a lean as `latest_target`, `went_to`, and `gave_up_on` weights beside a distance weight. A creature
+candidate is measured where it stands at the draw, not where it was last seen; the sighting window only
+decides who is known. The weighted pick gives each candidate its score less the lowest, plus one, over
+the total, so two candidates whose scores differ by `d` are drawn `(1 + d) : 1`. The shipped four, with
+the odds for two colonists neither of whom is the cause of his mood (a whole cause moves Vent's by its
+`mood_source` +3, Snipe's and Argue's by -6, as [Mood](../design/game-systems/colonists/mood.md) ruling 34
+tables):
+
+| Behavior | Range | Distance | `latest_target` | `went_to` | `gave_up_on` | Effect |
+|---|---|---|---|---|---|---|
+| Vent | 30 m | -1 a metre | +9 | | -20 | stays with whom he is on 10 in 11 beside another as near, turns to one 13 m nearer 5 in 6 |
+| Snipe | 20 m | -1 a metre | +9 | | -20 | as Vent |
+| Argue | 30 m | -1 a metre | +9 | | -20 | as Vent |
+| Spread gloom | 30 m | -0.5 a metre | | -12 | -20 | each spell a colonist has had counts as 24 m farther: one with none 12 m off over one with a spell 2 m off 8 in 9 |
+
+The walk to a burst's creature is looked at once a game minute (`checkBurstWalk`). One standing out of the
+query's range then (its live position beyond the query's `<exclude fact="distance" above>`, however many
+others are in range) is drawn again; one in range whose distance has not closed by 1 m over that minute is given up
+on (`gave_up_on` for the rest of the walk and the draws until a burst lands) and drawn again, so a talker does
+not trail a walker round the map. A draw that keeps him on the same creature walks on; one that draws
+nobody ends the chain. A creature who dies or is unloaded before his burst lands sends the run back to its
+first step, so the next draw is among who is left; one who dies after it leaves the run's pause to finish.
+
+A query that draws nobody ends the chain with what landed, so with nobody in range before a later burst or
+on the walk to it the episode is over, with its relief by bursts landed; at the pick, a `<target>` query
+that draws nobody leaves the behavior out of the roll. While the episode runs, the decision offers its
+chain at the target the latest burst's walk was drawn to and asks no query of its own, which would draw
+another at each decision. A burst's walk drawn to another creature names him in the episode's label from
+then on (`AIDecisionSystem::renameEpisodeTarget`), so the task line names whoever he is on; the toast
+names whoever the first burst's act is on. Each receiver's thought is sized by the bursts he received,
+the relief by all that landed. A relief whose label or lines name `{subject}` names the colonist who
+received the most bursts, the one who received the latest of them on a tie; one that names nobody is
+about nobody.
+
+The info panel's task line reads the label alone before the first burst lands, then the bursts landed of
+the count beside it ("Venting to Rin, 2 of 6"); the card keeps its `card` text. The marker over his
+head flashes, drawn larger, for 0.4 real seconds from the first frame that draws each burst begun (its
+run's first action), the same at every game speed and over while paused, so a burst reads as it starts. `what=colonists` reads them as the episode's `bursts` and `receivers`.
 
 ### The target need not be the source
 
@@ -2381,16 +2552,18 @@ it:
 ```xml
 <query id="who_to_snipe_at" pick="weighted">
   <from kind="colonist"/>
-  <exclude fact="distance" above="5"/>
-  <weigh fact="distance" by="-0.2"/>
-  <weigh fact="opinion" by="-5"/>
+  <exclude fact="distance" above="20"/>
+  <exclude fact="sleeping"/>
+  <weigh fact="distance" by="-1"/>
+  <weigh fact="latest_target" by="9"/>
+  <weigh fact="gave_up_on" by="-20"/>
   <weigh fact="mood_source" by="-6"/>
 </query>
 ```
 
-The colonist who is the source of the mood is the likeliest target when they are near, and not the
-certain one: the pick is a weighted draw. When they are out of reach, or are someone the colonist likes
-too well to turn on, the weights pick whoever else is nearby and least liked.
+The colonist who is the source of the mood is likelier when they are near, and not the certain one: the
+pick is a weighted draw. When they are out of reach the weights pick whoever else is nearby. A lean
+toward someone he dislikes waits on the `opinion` fact being answered.
 
 The fact is the source of a feeling, not blame for it, so it reads both ways. A colonist lifted by
 seeing someone they love is inclined to be kind to someone, and generally to that person: a kind act's
@@ -2425,7 +2598,7 @@ The terms a low-mood row reads of the query engine:
   query weighed it at the draw, one evaluation's setup and the fact, with what the fact reads (the
   colony's storage containers for `colony_stock`) listed for it whatever the target query reads. Each fact
   describes some kinds of candidate (things, storage containers, movers, places): `quality` and
-  `colony_stock` items, `mood_source` and `human_mood` movers, `on_shore` and the other place facts places,
+  `colony_stock` items, `mood_source`, `human_mood`, `sleeping`, `went_to`, `latest_target`, and `gave_up_on` movers, `on_shore` and the other place facts places,
   `distance` any. Read on a target of a kind it does not describe, it is Unknown, and one describing no
   kind the target query's `<from>` rows draw is a load error (a `<Kind>` mapped to a capability draws
   things, one mapped to a mover, or the colonist kind, movers). A fact reading a work option's goal
@@ -2452,7 +2625,7 @@ The roll and its weights, the episode, relief, and affinity:
   `mood.xml`: the roll's line, span, exponent, and most chance; the longest a pick waits to start; the
   shift rows personality slides the curve by (an attribute's level against a point, a trait's points),
   held within a most; the relief sizes and the thought type any relief ends; the affinity's start, rise,
-  cap, drift, trait shift, and baseline cap; and what the player is told when he would take over a
+  cap, drift, trait shift, baseline cap, and where a tendency begins; and what the player is told when he would take over a
   colonist in an episode, or an episode takes one from him.
 - A colonist under the player's direct control rolls as any other. When his roll picks a behavior, the
   episode takes him from the player: direct control is released as the player's own release does (his
@@ -2473,7 +2646,12 @@ The roll and its weights, the episode, relief, and affinity:
   hours) or a walk that neither arrives nor fails, past it the episode is over, with no relief. A walk that
   finds no way ends it at the decision its failure asks for, with no relief.
 - An episode whose chain runs to its last step, or that reaches one of its own `<ends>`, gives its relief: a timed thought of the `<relief thought>`
-  type, sized by the relief table, and it ends every held thought of the type `<Episodes>` names. The
+  type, sized by the relief table, and it ends every held thought of the type `<Episodes>` names. One in
+  bursts gives the table's mood times the bursts landed over its count, however it ends ([Bursts](#bursts)). A
+  `<relief wanted>` thought goes, about him, to each colonist whose claim for a need on the target his chain took
+  (Eat the last of something's "{subject} ate the last of it"), once he has eaten any of what his chain took, relief or
+  not: an episode cut short after a bite tells them, one that ate nothing tells no one. `wanted` is a load error
+  with amount `none`. The
   behavior's `cooldownHours` start when its episode ends, however it ends.
 - A colonist's affinity for a behavior is his baseline with what his episodes taught him. The baseline is
   the tuning's start with the behavior's `<affinity>` shifts his attributes and traits give, and lasts as
@@ -2489,8 +2667,7 @@ The roll and its weights, the episode, relief, and affinity:
     a trait, never a condition, so nothing but the attributes and traits moves a baseline.
   The baseline is worked out whenever the affinity is read (the roll's weight and the `affinity(behavior)`
   term, which reads the baseline before the roll first sees him), never kept, so an attribute or trait
-  gained, lost, or changed after creation moves it at the next look with nothing to migrate; stage 3's
-  display of a tendency (2.0 or above) reads the same whole. `MoodTendencies` keeps the learned part alone,
+  gained, lost, or changed after creation moves it at the next look with nothing to migrate. `MoodTendencies` keeps the learned part alone,
   one record per behavior he has picked: it rises by the tuning's rise at a pick, to the cap on the whole
   affinity, and every behavior but the last picked drifts back toward 0 by the tuning's drift a game hour,
   so the affinity returns to the baseline, not to the start. The whole is held between 0 and the cap.
@@ -2498,6 +2675,13 @@ The roll and its weights, the episode, relief, and affinity:
   cooldown taken at the pick, and keeps his roll's clock, his mood's record, and his cooldown; the learned
   parts name the replaced library's behaviors by index, so they go. `in_a_row(behavior)` is how many
   episodes in a row picked it; a roll that misses does not break the run.
+- A whole affinity at the tuning's `tendencyAt` (2.0) or above is a tendency: above `baselineMost`, so it is
+  always learned, and below the cap, so an affinity can rise past it. The dossier's Bio tab lists each under a Tendencies divider by its
+  behavior's `tendency` name, strongest first (equal ones in the behavior list's order), with his picks of it in the current season beside it ("4
+  times this season", "once this season", nothing with none); a colonist with none reads "None". The
+  record counts a behavior's picks in the season of its latest pick (`TimeSystem::seasonNumber`, the seasons
+  since founding), the roll's and the dev verb's alike, and a pick in a later season starts the count again.
+  `what=colonists` shows each affinity's `tendency` (the name, or null) and `picksThisSeason`.
 
 ---
 
@@ -3197,8 +3381,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-04: A work chain's cut works for its root in the task panel once its take has lifted the goods.
 - 2026-12-04: A work entry whose take draws from its source (a cut, a pickup, a withdraw) and whose source query knows of nothing he could take leaves no row; a source known but passed over leaves its no-source row.
 - 2026-12-04: Work for a storage container with a category rule is offered for each item of the category as well as each item it names, once an item: a pickup for each remembered item of it, a carry-in for each carried; a withdraw for the items it names alone. No work is offered for no item.
-- 2026-12-04: Work for any root (`goal="root"`) serves a build site, a crafting station, or a storage container, and no other root.
-- 2026-12-04: A work or idle text naming a placeholder it cannot fill is a load error: an idle text names none, a card none, and `{source}` only an entry with a source query; a name put in is not read for a placeholder again.
+- 2026-12-04: Work for any root (`goal="root"`) serves a build site, a crafting station, or a storage container, and no other root.- 2026-12-04: A work or idle text naming a placeholder it cannot fill is a load error: an idle text names none, a card none, and `{source}` only an entry with a source query; a name put in is not read for a placeholder again.
 - 2026-12-05: The craft entry ships with its texts (`label`, `awaiting`, `unexplored`, `card`), `skill="Crafting"`, and `ages="false"`; work whose acting action crafts is offered for its goal waiting on materials or not, its row read from the station as it stands; `{}` in a craft's text names the station's current job by its recipe's label; a destination whose one slot a step holds is Reserved while another holds it, the holder read as "station in use by"; a craft whose station no longer holds its inputs at its start ends with no refusal.
 - 2026-12-11: The cooldown after an episode is each low-mood behavior's own `cooldownHours`, required and above 0, started when that behavior's episode ends by any path; the colony-wide `<Cooldown>` of `<Episodes>` is gone (owner's answer).
 - 2026-12-11: `<ends hours>` count from the act, the first action the chain starts outside a `have`'s fetch, not from the chain's start, so the walk to the target counts none (owner's answer); an `<effect>` chain with no such `<do>` beside `<ends hours>` is a load error (the builder's, following from it).
@@ -3212,6 +3395,13 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-11: While he sleeps thirst, hunger, bladder, digestion, and hygiene drain at half their rate and recreation not at all (owner's answer, replacing "his other needs drain on").
 - 2026-12-11: Sleep pays as it goes, evenly, so a woken sleeper keeps what he slept: "Sleep should not pay when it finishes, that's not how humans work" (owner's answer, replacing both the payment at the end and WOR-1084's `curve="2"`).
 - 2026-12-11: A rate row's `multiply` is at most 100, so the rows multiplied together stay finite and a 0 among them still holds the need; the decay stops the game when it runs unwired or meets a creature or need its library lacks (the builder's, following the no-fallback rule).
+- 2026-12-11: A storage goal takes every category its storage container's category rules take, where it took the last rule's alone (WOR-1282), so a Storage Box's raw materials rule had no loose goods hauled to it.
+- 2026-12-12: An episode's toast is raised once, as its act begins; a `go` to a creature arrives beside it; a `do`'s `target_left` may carry `beyond`, the distance from him past which the creature has left (earshot); the fact `sleeping` reads a creature candidate asleep; a `think` gives to a target or a witness with a mood, whether or not it has had a thought before, and a sleeper witnesses nothing (the builder's, for Vent, Snipe, Argue, and Spread gloom).
+- 2026-12-12: `card` on `<lowMood>`, required, the roster card's short text; the end event `target_asleep`, asked on a `go` as it begins too; an episode whose drawn creature has died or been unloaded is over unfinished at the runner's next tick (the orchestrator's rulings on PR 648's review).
+- 2026-12-12: The take amounts `full` and `pack`, sized where a low-mood behavior draws its target; the term `pack_room`; `<drop to="ground"/>`; `target_asleep` a load error on any step but a `go` (the builder's, for Binge eat, Eat the last of something, Hoard, and Scatter stockpile).
+- 2026-12-12: `full` and `pack` sized again at the take, an empty take ending before the act; `every` on a `pack` take; `<relief wanted>`; an episode's undropped goods set down where he stands as it ends, and never counted as his food meanwhile; `every` passes over an item gone by its turn; the wanted thought follows his eating, relief or not (the orchestrator's rulings on PR 651's review).
+- 2026-12-12: `<bursts count>`, the burst's thought grown through the repeat path and never lowered, and relief by the bursts landed however the episode ended (the owner's design); `follow="false"` on any `go`, one landing a run, a stacking type's repeat in bursts adding no stack, the least of 1 for a lift as for a sting, and the marker's flash from when each burst begins (the builder's, following from it). On PR 657's review (the orchestrator's): a run lands once and each receiver hears it once, a fetch's thought is no burst's, `count` at most 100, a run that starts no action or lands on nobody ending the chain, the flash 0.4 real seconds, the Log's count the bursts behind the amount held, and `target_left` refused after a walk that does not follow.
+- 2026-12-12: `tendencyAt` in `<Affinity>`, required, where a tendency begins (2.0); the drift 0.002 a game hour (the owner's question 2); each behavior's picks counted in the season of its latest; the Bio tab's Tendencies, strongest first with the season's picks beside each name (the builder's, for Mood's Bio tab).
 
 Choices made in writing this document, not put to the owner:
 

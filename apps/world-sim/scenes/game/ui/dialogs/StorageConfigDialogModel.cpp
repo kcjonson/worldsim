@@ -258,7 +258,7 @@ void StorageConfigDialogModel::extractAvailableItems(
 	for (auto category : containerCategories) {
 		ItemCategoryGroup group;
 		group.category = category;
-		group.label = getCategoryLabel(category);
+		group.label = assets::itemCategoryLabel(category);
 		group.expanded = true;
 		groups.push_back(group);
 	}
@@ -455,7 +455,7 @@ void StorageConfigDialogModel::updateSelectedItemRules(const ecs::World& world) 
 
 		// Create display label
 		if (display.isWildcard) {
-			display.label = "All " + getCategoryLabel(rule.category);
+			display.label = std::string("All ") + assets::itemCategoryLabel(rule.category);
 		} else {
 			// Find the item's label
 			for (const auto& item : items) {
@@ -470,21 +470,6 @@ void StorageConfigDialogModel::updateSelectedItemRules(const ecs::World& world) 
 		}
 
 		selectedItemRules.push_back(display);
-	}
-}
-
-std::string StorageConfigDialogModel::getCategoryLabel(assets::ItemCategory category) {
-	switch (category) {
-	case assets::ItemCategory::RawMaterial:
-		return "Raw Materials";
-	case assets::ItemCategory::Food:
-		return "Food";
-	case assets::ItemCategory::Tool:
-		return "Tools";
-	case assets::ItemCategory::Furniture:
-		return "Furniture";
-	default:
-		return "Unknown";
 	}
 }
 

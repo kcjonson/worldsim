@@ -4,6 +4,7 @@
 #include "OpeningGeometry.h"
 #include "SnapEngine.h"
 #include "WallHostInvariant.test.h"
+#include "WallJoin.h"
 
 #include "../ecs/components/StructureBlueprint.h"
 
@@ -12,13 +13,17 @@
 #include <offset/WallOffset.h>
 #include <polygon/ChainSplice.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <limits>
 #include <numbers>
 #include <string>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 #include <utility>
 #include <vector>
 
@@ -631,6 +636,281 @@ TEST_F(WallVsExisting, ParallelOverlapStillFailsDespiteTouchingJunction) {
 	EXPECT_EQ(r.code, ValidationCode::WallsOverlap);
 }
 
+// A wall arriving at the wall (2,6)->(10,6) from above at angles from 0.5 to 179.5 degrees, its end `offset` mm
+// off that wall's centre line (negative: short of it, positive: past it). Within sqrt(2) mm it joins when it
+// makes the junction angle with both halves of the wall, 30 to 150 degrees as drawn, and is refused as a tight
+// corner otherwise, exact touches included. The first whole millimetre beyond the rounding is refused, past as
+// a crossing and short as an overlap of the bands.
+TEST_F(WallVsExisting, AWallEndJoinsWithinTheRoundingAtTheJunctionAngle) {
+	for (const double degrees : {0.5, 1.0, 5.0, 10.0, 20.0, 29.0, 30.0, 45.0, 90.0, 120.0, 150.0, 151.0, 160.0, 175.0, 179.5}) {
+		for (const std::int64_t offset : {-50, -3, -2, -1, 0, 1, 2, 3}) {
+			ConstructionWorld world;
+			const FoundationId host = hostFoundation(world);
+			ASSERT_TRUE(world.commitSegment({2000, 6000}, {10000, 6000}, "Wood", "Standard", host, world.version()).ok());
+			const geometry::Vec2i64 end{6000, 6000 - offset};
+			const double			angle = degrees * std::numbers::pi / 180.0;
+			const geometry::Vec2i64 start{
+				end.x + static_cast<std::int64_t>(std::lround(4000.0 * std::cos(angle))), end.y + static_cast<std::int64_t>(std::lround(4000.0 * std::sin(angle)))
+			};
+			const ValidationResult result =
+				ConstructionValidator(defaults(), world).validateWallSegment(geometry::dequantize(start), geometry::dequantize(end), standardWood(), host);
+			const std::string label = std::to_string(degrees) + " degrees, " + std::to_string(offset) + " mm";
+			if (std::abs(offset) <= 1 && degrees >= 30.0 && degrees <= 150.0) {
+				EXPECT_TRUE(result.ok()) << label << ": code " << static_cast<int>(result.code);
+				const SegmentCommitResult commit = world.commitSegment(start, end, "Wood", "Standard", host, world.version());
+				ASSERT_TRUE(commit.ok()) << label;
+				EXPECT_EQ(commit.createdSegments.size(), 3U) << label << ": the wall split at the end";
+				const VertexId joint = world.vertexAt(end);
+				ASSERT_NE(joint, kInvalidVertex) << label;
+				EXPECT_EQ(world.getVertex(joint)->segments.size(), 3U) << label;
+			} else if (std::abs(offset) <= 1) {
+				EXPECT_EQ(result.code, ValidationCode::AngleTooSharp) << label;
+			} else if (offset > 0) {
+				EXPECT_EQ(result.code, ValidationCode::XCrossing) << label;
+				EXPECT_EQ(world.commitSegment(start, end, "Wood", "Standard", host, world.version()).status, SegmentStatus::XCrossing) << label;
+			} else {
+				EXPECT_EQ(result.code, ValidationCode::WallsOverlap) << label;
+			}
+		}
+	}
+}
+
+// Walls that rest an end on another within the rounding and then run along it: half a degree off a wall flush
+// at 28.7 degrees, its bands overlapping for metres; one a millimetre beside a wall for 7 m; one that starts a
+// millimetre beside a wall and crosses it 1.5 m on. Each joins at one point, at far less than the junction angle.
+TEST_F(WallVsExisting, AWallJoiningAtAShallowAngleIsATightCorner) {
+	ConstructionWorld  world;
+	const FoundationId host = hostFoundation(world);
+	ASSERT_TRUE(world.commitSegment({40, 138}, {3371, 1961}, "Wood", "Standard", host, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment({2000, 6000}, {10000, 6000}, "Wood", "Standard", host, world.version()).ok());
+	const ConstructionValidator validator(defaults(), world);
+	const auto					code = [&](geometry::Vec2i64 start, geometry::Vec2i64 end) {
+		 return validator.validateWallSegment(geometry::dequantize(start), geometry::dequantize(end), standardWood(), host).code;
+	};
+	EXPECT_EQ(code({706, 503}, {2888, 1722}), ValidationCode::AngleTooSharp);
+	EXPECT_EQ(code({3000, 6001}, {10000, 6001}), ValidationCode::AngleTooSharp);
+	EXPECT_EQ(code({3000, 6001}, {9000, 5997}), ValidationCode::AngleTooSharp);
+}
+
+// The join tolerance on a diagonal: (501, 499) and (502, 500) are sqrt(2) mm from the line from (0, 0) to
+// (1000, 1000), on it to within the rounding, and a wall ending there joins it; (502, 499) is not.
+TEST_F(WallVsExisting, TheJoinToleranceOnADiagonalIsTheRounding) {
+	EXPECT_TRUE(restsOnWallInterior({501, 499}, {0, 0}, {1000, 1000}));
+	EXPECT_TRUE(restsOnWallInterior({502, 500}, {0, 0}, {1000, 1000}));
+	EXPECT_FALSE(restsOnWallInterior({502, 499}, {0, 0}, {1000, 1000}));
+	EXPECT_FALSE(restsOnWallInterior({501, 498}, {0, 0}, {1000, 1000}));
+	for (const geometry::Vec2i64 end : {geometry::Vec2i64{501, 499}, geometry::Vec2i64{502, 500}}) {
+		ConstructionWorld  world;
+		const FoundationId host = hostFoundation(world);
+		ASSERT_TRUE(world.commitSegment({1000, 1000}, {2000, 2000}, "Wood", "Standard", host, world.version()).ok());
+		const geometry::Vec2i64 offset{1000, 1000};
+		ASSERT_TRUE(world.commitSegment(end + offset, end + offset + geometry::Vec2i64{1000, -1000}, "Wood", "Standard", host, world.version()).ok());
+		const VertexId joint = world.vertexAt(end + offset);
+		ASSERT_NE(joint, kInvalidVertex);
+		EXPECT_EQ(world.getVertex(joint)->segments.size(), 3U) << end.x << ", " << end.y;
+	}
+}
+
+// A wall from (0, 0) to (10000, 0) split at (5000, 1): (2500, -1) is a millimetre from the line the wall was drawn
+// as and rests on it, though it is 1.5 mm from the piece (0, 0) to (5000, 1) and would rest on nothing measured
+// against the piece.
+TEST(ConstructionValidator, AnEndRestsOnTheLineAWallWasDrawnAsNotOnThePieceASplitLeft) {
+	ConstructionWorld  world;
+	const FoundationId host = world.commitFoundation(geometry::Ring{{-1000, -5000}, {11000, -5000}, {11000, 5000}, {-1000, 5000}}, "Wood").id;
+	ASSERT_TRUE(world.commitSegment({0, 0}, {10000, 0}, "Wood", "Standard", host, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment({5000, 3000}, {5000, 1}, "Wood", "Standard", host, world.version()).ok());
+	const VertexId	   origin = world.vertexAt({0, 0});
+	const VertexId	   joint = world.vertexAt({5000, 1});
+	const WallSegment* piece = nullptr;
+	for (const WallSegment& wall : world.segments()) {
+		if ((wall.v0 == origin && wall.v1 == joint) || (wall.v0 == joint && wall.v1 == origin)) {
+			piece = &wall;
+		}
+	}
+	ASSERT_NE(piece, nullptr) << "the wall split at (5000, 1)";
+	EXPECT_FALSE(restsOnWallInterior({2500, -1}, {0, 0}, {5000, 1}));
+	EXPECT_TRUE(restsOnWallInterior({2500, -1}, world, *piece));
+}
+
+// The same end to end: a wall ending at (3500, 5999), on the line of a wall split at (6000, 6001) but off the
+// piece it lands on, validates and joins there.
+TEST_F(WallVsExisting, AWallEndingOnTheDrawnLineOfASplitWallJoinsIt) {
+	ConstructionWorld  world;
+	const FoundationId host = hostFoundation(world);
+	ASSERT_TRUE(world.commitSegment({1000, 6000}, {11000, 6000}, "Wood", "Standard", host, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment({6000, 9000}, {6000, 6001}, "Wood", "Standard", host, world.version()).ok());
+	ASSERT_NE(world.vertexAt({6000, 6001}), kInvalidVertex);
+	const geometry::Vec2i64 end{3500, 5999};
+	const ValidationResult	result =
+		ConstructionValidator(defaults(), world).validateWallSegment(geometry::dequantize({3500, 3000}), geometry::dequantize(end), standardWood(), host);
+	EXPECT_TRUE(result.ok()) << "code " << static_cast<int>(result.code);
+	ASSERT_TRUE(world.commitSegment({3500, 3000}, end, "Wood", "Standard", host, world.version()).ok());
+	const VertexId joined = world.vertexAt(end);
+	ASSERT_NE(joined, kInvalidVertex);
+	EXPECT_EQ(world.getVertex(joined)->segments.size(), 3U) << "the wall split where the new one ends";
+}
+
+// The allowance for rounding is what rounding can turn an angle by on the shortest wall: two walls' worth of
+// asin(sqrt(2) / (0.5 m - sqrt(2) mm)), a third of a degree.
+TEST(ConstructionValidator, TheJunctionAngleAllowsForRoundingOnTheShortestWall) {
+	EXPECT_NEAR(wallAngleRoundingDegrees(500), 0.325, 0.001);
+	EXPECT_LT(wallAngleRoundingDegrees(5000), wallAngleRoundingDegrees(500));
+}
+
+// Flush walls on a foundation whose corner the foundation check takes at 30.00 degrees: the walls' rounded inset
+// corners measure 29.997 there. A wall on the next edge, filled along it or drawn as a chain of its own ending on
+// the first wall's corner, joins it.
+TEST_F(WallVsExisting, FlushWallsOnAThirtyDegreeCornerJoin) {
+	const ThicknessPreset& heavy = *ConstructionRegistry::Get().getThicknessPreset("Wood", "Heavy");
+	ASSERT_EQ(heavy.halfThicknessMm, 150);
+	ConstructionWorld  world;
+	const FoundationId host = world.commitFoundation(geometry::Ring{{-52354, 14174}, {-61705, 14412}, {-56231, 12065}}, "Wood").id;
+	ASSERT_NE(host, kInvalidFoundation);
+	const geometry::Ring& ring = world.get(host)->ring;
+	std::vector<geometry::Vec2i64> corners;
+	for (std::size_t index = 0; index < ring.size(); ++index) {
+		corners.push_back(outerFaceFlushCorner(ring, index, heavy.halfThicknessMm));
+	}
+	const auto at = [&](geometry::Vec2i64 point) {
+		return static_cast<std::size_t>(std::ranges::find(corners, point) - corners.begin());
+	};
+	const std::size_t sharp = at({-52925, 14036});
+	const std::size_t next = at({-60918, 14240});
+	const std::size_t other = at({-56239, 12234});
+	ASSERT_LT(std::max({sharp, next, other}), corners.size()) << "the inset corners are the reviewer's";
+	ConstructionValidator validator(defaults(), world);
+	EXPECT_TRUE(validator.validateWallSegment(geometry::dequantize(corners[sharp]), geometry::dequantize(corners[next]), heavy, host).ok());
+
+	ASSERT_TRUE(world.commitSegment(corners[sharp], corners[next], "Wood", "Heavy", host, world.version()).ok());
+	const ValidationResult filled =
+		validator.validateWallSegment(geometry::dequantize(corners[other]), geometry::dequantize(corners[sharp]), heavy, host);
+	EXPECT_TRUE(filled.ok()) << "code " << static_cast<int>(filled.code) << ", " << filled.measuredValue << " degrees";
+	const std::vector<Vec2> chain{geometry::dequantize(corners[other])};
+	EXPECT_TRUE(validator.validateWallPoint(chain, geometry::dequantize(corners[sharp]), heavy, host).ok());
+}
+
+// A room's corner at every whole-degree rotation, 68 among them, and a wall leaving it at 30 degrees to one outer
+// wall as drawn (60 to the other): it joins, though at some rotations its rounded ends measure under 30. At 29
+// degrees it is a tight corner at every rotation.
+TEST_F(WallVsExisting, AWallLeavingARoomCornerAtTheJunctionAngleJoinsAtEveryRotation) {
+	int measuredUnder = 0;
+	for (int rotation = 0; rotation < 90; ++rotation) {
+		for (const double degrees : {30.0, 29.0}) {
+			for (const bool fromFirst : {true, false}) {
+				ConstructionWorld  world;
+				const FoundationId host = world.commitFoundation(std::vector<Vec2>{{0.0F, 0.0F}, {40.0F, 0.0F}, {40.0F, 40.0F}, {0.0F, 40.0F}}, "Wood").id;
+				const double	   turn = rotation * std::numbers::pi / 180.0;
+				const double	   ux = std::cos(turn);
+				const double	   uy = std::sin(turn);
+				const auto		   point = [&](double along, double across) {
+					  return geometry::Vec2i64{std::llround(20000.0 + ux * along - uy * across), std::llround(10000.0 + uy * along + ux * across)};
+				};
+				const std::array<geometry::Vec2i64, 4> room{point(0, 0), point(6000, 0), point(6000, 4000), point(0, 4000)};
+				for (std::size_t index = 0; index < room.size(); ++index) {
+					ASSERT_TRUE(world.commitSegment(room[index], room[(index + 1) % room.size()], "Wood", "Standard", host, world.version()).ok());
+				}
+				const double			 leave = (fromFirst ? degrees : 90.0 - degrees) * std::numbers::pi / 180.0;
+				const geometry::Vec2i64 end = point(3000.0 * std::cos(leave), 3000.0 * std::sin(leave));
+				const auto				 degreesFrom = [&](const geometry::Vec2i64& wallEnd) {
+					const geometry::Vec2i64 wall = wallEnd - room[0];
+					const geometry::Vec2i64 leaving = end - room[0];
+					return std::abs(std::atan2(geometry::cross(wall, leaving).toDouble(), geometry::dot(wall, leaving).toDouble())) * 180.0 / std::numbers::pi;
+				};
+				const double measured = std::min(degreesFrom(room[1]), degreesFrom(room[3]));
+				const ValidationResult result =
+					ConstructionValidator(defaults(), world).validateWallSegment(geometry::dequantize(room[0]), geometry::dequantize(end), standardWood(), host);
+				const std::string label = std::to_string(rotation) + " degree room, " + std::to_string(degrees) + " degrees, measured " + std::to_string(measured);
+				if (degrees == 30.0) {
+					measuredUnder += measured < 30.0 ? 1 : 0;
+					EXPECT_TRUE(result.ok()) << label << ": code " << static_cast<int>(result.code);
+				} else {
+					EXPECT_EQ(result.code, ValidationCode::AngleTooSharp) << label;
+				}
+			}
+		}
+	}
+	EXPECT_GT(measuredUnder, 0) << "some rotation rounds the wall under 30 degrees";
+}
+
+// A partition joined to a wall 75 mm from its end leaves a 75 mm piece leaning a degree off the wall's line. A
+// wall leaving that junction at 30.3 degrees to the wall makes 29.5 with the piece; it is judged on the line and
+// joins. At 29 degrees to the wall it is a tight corner.
+TEST_F(WallVsExisting, AJoinIsMeasuredOnTheLineAWallWasDrawnAsNotOnAShortPiece) {
+	for (const double degrees : {30.3, 29.0}) {
+		ConstructionWorld  world;
+		const FoundationId host = hostFoundation(world);
+		ASSERT_TRUE(world.commitSegment({2000, 6000}, {10000, 6000}, "Wood", "Standard", host, world.version()).ok());
+		const geometry::Vec2i64 joint{2075, 6001};
+		ASSERT_TRUE(world.commitSegment({2075, 9000}, joint, "Wood", "Standard", host, world.version()).ok());
+		ASSERT_NE(world.vertexAt(joint), kInvalidVertex) << "the partition split the wall";
+		const double			 angle = degrees * std::numbers::pi / 180.0;
+		const geometry::Vec2i64 end{joint.x - std::llround(1500.0 * std::cos(angle)), joint.y - std::llround(1500.0 * std::sin(angle))};
+		const ValidationResult	 result =
+			ConstructionValidator(defaults(), world).validateWallSegment(geometry::dequantize(joint), geometry::dequantize(end), standardWood(), host);
+		if (degrees > 30.0) {
+			EXPECT_TRUE(result.ok()) << "code " << static_cast<int>(result.code);
+		} else {
+			EXPECT_EQ(result.code, ValidationCode::AngleTooSharp);
+		}
+	}
+}
+
+// A third wall already at the corner a new wall leaves: under the junction angle with it is a tight corner, over
+// it joins, whatever the angle with the other wall there.
+TEST_F(WallVsExisting, AWallAtACornerMakesTheJunctionAngleWithEveryWallThere) {
+	ConstructionWorld  world;
+	const FoundationId host = hostFoundation(world);
+	ASSERT_TRUE(world.commitSegment({2000, 6000}, {6000, 6000}, "Wood", "Standard", host, world.version()).ok());
+	ASSERT_TRUE(world.commitSegment({6000, 6000}, {6000, 10000}, "Wood", "Standard", host, world.version()).ok());
+	const ConstructionValidator validator(defaults(), world);
+	const auto					leaving = [&](double degreesFromTheThirdWall) {
+		 const double angle = (90.0 - degreesFromTheThirdWall) * std::numbers::pi / 180.0;
+		 return validator.validateWallSegment({6.0F, 6.0F}, {6.0F + 3.0F * static_cast<float>(std::cos(angle)), 6.0F + 3.0F * static_cast<float>(std::sin(angle))}, standardWood(), host).code;
+	};
+	EXPECT_EQ(leaving(20.0), ValidationCode::AngleTooSharp);
+	EXPECT_EQ(leaving(40.0), ValidationCode::Ok);
+}
+
+// An existing wall ending on the new wall's interior at 20 degrees to it, from either side, is a tight corner.
+TEST_F(WallVsExisting, AWallEndingOnANewWallAtAShallowAngleIsATightCornerFromEitherSide) {
+	for (const int side : {-1, 1}) {
+		ConstructionWorld  world;
+		const FoundationId host = hostFoundation(world);
+		const double	   angle = 20.0 * std::numbers::pi / 180.0;
+		const geometry::Vec2i64 start{6000 + side * std::llround(3000.0 * std::cos(angle)), 6000 + std::llround(3000.0 * std::sin(angle))};
+		ASSERT_TRUE(world.commitSegment(start, {6000, 6000}, "Wood", "Standard", host, world.version()).ok());
+		EXPECT_EQ(ConstructionValidator(defaults(), world).validateWallSegment({2.0F, 6.0F}, {10.0F, 6.0F}, standardWood(), host).code, ValidationCode::AngleTooSharp)
+			<< "side " << side;
+	}
+}
+
+// A wall with its face on the foundation's edge, and a raw point a millimetre outside its line: joining there
+// would leave both pieces poking a millimetre off the foundation, so it is refused.
+TEST_F(WallVsExisting, AJoinThatWouldBendAWallOffItsFoundationIsRefused) {
+	ConstructionWorld  world;
+	const FoundationId host = hostFoundation(world);
+	ASSERT_TRUE(world.commitSegment({1000, 100}, {11000, 100}, "Wood", "Standard", host, world.version()).ok());
+	const ConstructionValidator validator(defaults(), world);
+	EXPECT_EQ(validator.validateWallSegment({6.0F, 4.0F}, geometry::dequantize({6000, 99}), standardWood(), host).code, ValidationCode::NotContainedInHostFoundation);
+	EXPECT_EQ(validator.validateWallSegment({6.0F, 4.0F}, geometry::dequantize({6000, 101}), standardWood(), host).code, ValidationCode::Ok);
+}
+
+
+// A wall along another to within the rounding at both ends overlaps it, and is refused as the exact one is. An
+// end a millimetre from another wall's end, not on it, joins neither wall: a junction there would leave a
+// millimetre of wall, so the two overlap. A continuation from the end itself joins.
+TEST_F(WallVsExisting, AWallAlongAnotherWithinTheRoundingOverlapsIt) {
+	ConstructionWorld  world;
+	const FoundationId host = hostFoundation(world);
+	ASSERT_TRUE(world.commitSegment({2000, 6000}, {10000, 6000}, "Wood", "Standard", host, world.version()).ok());
+	const ConstructionValidator validator(defaults(), world);
+	EXPECT_EQ(validator.validateWallSegment({3.0F, 6.001F}, {9.0F, 6.0F}, standardWood(), host).code, ValidationCode::WallsOverlap);
+	EXPECT_EQ(validator.validateWallSegment({1.0F, 6.001F}, {6.0F, 5.999F}, standardWood(), host).code, ValidationCode::WallsOverlap);
+	EXPECT_EQ(validator.validateWallSegment({10.0F, 6.001F}, {11.5F, 6.0F}, standardWood(), host).code, ValidationCode::WallsOverlap);
+	EXPECT_EQ(validator.validateWallSegment({10.001F, 6.0F}, {10.0F, 9.0F}, standardWood(), host).code, ValidationCode::WallsOverlap);
+	EXPECT_EQ(validator.validateWallSegment({10.0F, 6.0F}, {11.5F, 6.001F}, standardWood(), host).code, ValidationCode::Ok);
+}
+
 TEST_F(WallVsExisting, DistantParallelWallOk) {
 	ConstraintConfig  cfg = defaults();
 	ConstructionWorld world;
@@ -676,7 +956,7 @@ TEST_F(OpeningValidation, DoorAtMidpointValid) {
 	SegmentId		  seg = buildWall(world, 6.0F); // plenty long for a 0.9 m door
 
 	ConstructionValidator validator(cfg, world);
-	EXPECT_TRUE(validator.validateOpening(seg, 0.5F, "Door", "Wood").ok());
+	EXPECT_TRUE(validator.validateOpening(seg, 0.5F, "Door", "Wood", "Regular").ok());
 }
 
 // A wall ending on another wall splits it and re-hosts its openings by t. The door (0.9 m) is at x = 6
@@ -709,7 +989,7 @@ TEST_F(WallEndOnOpening, ASquareStemIsRefusedNearTheDoorAndAcceptedPastIt) {
 	ConstraintConfig  cfg = defaults();
 	ConstructionWorld world;
 	SegmentId		  seg = buildWall(world, 8.0F);
-	ASSERT_NE(world.addOpening(seg, 0.5F, "Door", "Wood"), kInvalidOpening);
+	ASSERT_NE(world.addOpening(seg, 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
 	const ConstructionValidator validator(cfg, world);
 
 	for (const float x : {6.0F, 6.8F, 5.2F}) {
@@ -731,7 +1011,7 @@ TEST_F(WallEndOnOpening, AFirstPointOnTheDoorsSpanIsRefused) {
 	ConstraintConfig  cfg = defaults();
 	ConstructionWorld world;
 	SegmentId		  seg = buildWall(world, 8.0F);
-	ASSERT_NE(world.addOpening(seg, 0.5F, "Door", "Wood"), kInvalidOpening);
+	ASSERT_NE(world.addOpening(seg, 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
 	const ConstructionValidator validator(cfg, world);
 
 	for (const float x : {6.0F, 6.7F, 5.3F}) {
@@ -750,7 +1030,7 @@ TEST_F(WallEndOnOpening, AnAngledStemNeedsMoreRoomThanASquareOneAndOneLeaningAwa
 	ConstraintConfig  cfg = defaults();
 	ConstructionWorld world;
 	SegmentId		  seg = buildWall(world, 8.0F);
-	ASSERT_NE(world.addOpening(seg, 0.5F, "Door", "Wood"), kInvalidOpening);
+	ASSERT_NE(world.addOpening(seg, 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
 	const ConstructionValidator validator(cfg, world);
 
 	EXPECT_FALSE(refused(validator, standardWood(), 6.9F, 90.0F));
@@ -765,9 +1045,9 @@ TEST_F(WallEndOnOpening, AnAngledStemNeedsMoreRoomThanASquareOneAndOneLeaningAwa
 TEST_F(WallEndOnOpening, TheHostsOwnThicknessCountsToo) {
 	ConstraintConfig  cfg = defaults();
 	ConstructionWorld standardHost;
-	ASSERT_NE(standardHost.addOpening(buildWall(standardHost, 8.0F, "Standard"), 0.5F, "Door", "Wood"), kInvalidOpening);
+	ASSERT_NE(standardHost.addOpening(buildWall(standardHost, 8.0F, "Standard"), 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
 	ConstructionWorld heavyHost;
-	ASSERT_NE(heavyHost.addOpening(buildWall(heavyHost, 8.0F, "Heavy"), 0.5F, "Door", "Wood"), kInvalidOpening);
+	ASSERT_NE(heavyHost.addOpening(buildWall(heavyHost, 8.0F, "Heavy"), 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
 
 	EXPECT_FALSE(refused(ConstructionValidator(cfg, standardHost), standardWood(), 7.17F, 30.0F));
 	EXPECT_TRUE(refused(ConstructionValidator(cfg, heavyHost), standardWood(), 7.17F, 30.0F));
@@ -777,7 +1057,7 @@ TEST_F(WallEndOnOpening, TheHostsOwnThicknessCountsToo) {
 TEST_F(WallEndOnOpening, AHeavyStemIsRefusedWhereALightOneIsAccepted) {
 	ConstraintConfig  cfg = defaults();
 	ConstructionWorld world;
-	ASSERT_NE(world.addOpening(buildWall(world, 8.0F), 0.5F, "Door", "Wood"), kInvalidOpening);
+	ASSERT_NE(world.addOpening(buildWall(world, 8.0F), 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
 	const ConstructionValidator validator(cfg, world);
 
 	EXPECT_FALSE(refused(validator, presetOf("Light"), 6.86F, 90.0F));
@@ -787,7 +1067,7 @@ TEST_F(WallEndOnOpening, AHeavyStemIsRefusedWhereALightOneIsAccepted) {
 TEST_F(WallEndOnOpening, AWindowHasItsOwnBoundary) {
 	ConstraintConfig  cfg = defaults();
 	ConstructionWorld world;
-	ASSERT_NE(world.addOpening(buildWall(world, 8.0F), 0.5F, "Window", "Wood"), kInvalidOpening);
+	ASSERT_NE(world.addOpening(buildWall(world, 8.0F), 0.5F, "Window", "Wood", "Regular"), kInvalidOpening);
 	const ConstructionValidator validator(cfg, world);
 
 	EXPECT_TRUE(refused(validator, standardWood(), 6.65F, 90.0F));
@@ -799,7 +1079,7 @@ TEST_F(WallEndOnOpening, AWindowHasItsOwnBoundary) {
 TEST_F(WallEndOnOpening, AWallJoiningAnEndOrACornerWithNoOpeningNearIsAccepted) {
 	ConstraintConfig  cfg = defaults();
 	ConstructionWorld world;
-	ASSERT_NE(world.addOpening(buildWall(world, 8.0F), 0.5F, "Door", "Wood"), kInvalidOpening);
+	ASSERT_NE(world.addOpening(buildWall(world, 8.0F), 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
 	const ConstructionValidator validator(cfg, world);
 
 	EXPECT_TRUE(validator.validateWallSegment({10.0F, 11.0F}, {10.0F, 6.0F}, standardWood(), kInvalidFoundation).ok());
@@ -819,7 +1099,7 @@ TEST_F(WallEndOnOpening, AStemEndingOnAnExistingJointNearADoorIsRefused) {
 	ASSERT_TRUE(world.commitSegment(mm(2.0F, 6.0F), mm(6.0F, 6.0F), "Wood", "Standard", foundation.id, world.version()).ok());
 	const auto second = world.commitSegment(mm(6.0F, 6.0F), mm(10.0F, 6.0F), "Wood", "Standard", foundation.id, world.version());
 	ASSERT_TRUE(second.ok());
-	ASSERT_NE(world.addOpening(second.id, 0.2F, "Door", "Wood"), kInvalidOpening); // centre x = 6.8
+	ASSERT_NE(world.addOpening(second.id, 0.2F, "Door", "Wood", "Regular"), kInvalidOpening); // centre x = 6.8
 	const ConstructionValidator validator(cfg, world);
 
 	EXPECT_EQ(
@@ -844,9 +1124,9 @@ TEST_F(WallEndOnOpening, ADoorSnappedToAWallEndSurvivesAWallSplittingItsOtherSid
 			const auto		  range = openingRange(world, seg, 0.9, margin);
 			ASSERT_TRUE(range.has_value());
 			const float t = atMin ? range->minT : range->maxT;
-			ASSERT_NE(world.addOpening(seg, t, "Door", "Wood"), kInvalidOpening);
+			ASSERT_NE(world.addOpening(seg, t, "Door", "Wood", "Regular"), kInvalidOpening);
 			const ConstructionValidator validator(cfg, world);
-			ASSERT_TRUE(validator.validateOpening(seg, t, "Door", "Wood", world.openings().front().id).ok());
+			ASSERT_TRUE(validator.validateOpening(seg, t, "Door", "Wood", "Regular", world.openings().front().id).ok());
 			const float centre = 2.0F + t * length;
 			for (const float pastTheEdge : {2.0F, 0.45F}) {
 				const float x = atMin ? centre + 0.45F + pastTheEdge : centre - 0.45F - pastTheEdge;
@@ -866,7 +1146,7 @@ TEST_F(WallEndOnOpening, ADoorAlreadyTooNearItsWallEndStillCannotHaveAWallEndOnI
 	ConstraintConfig  cfg = defaults();
 	ConstructionWorld world;
 	const SegmentId	  seg = buildWall(world, 8.0F);
-	ASSERT_NE(world.addOpening(seg, 0.02F, "Door", "Wood"), kInvalidOpening);
+	ASSERT_NE(world.addOpening(seg, 0.02F, "Door", "Wood", "Regular"), kInvalidOpening);
 	const ConstructionValidator validator(cfg, world);
 
 	EXPECT_TRUE(refused(validator, standardWood(), 2.5F, 90.0F)) << "on the door";
@@ -883,7 +1163,7 @@ TEST_F(WallEndOnOpening, AnLJoinAtTheEndOfAWallCannotCutIntoADoorAlreadyNearIt) 
 	ConstraintConfig  cfg = defaults();
 	ConstructionWorld world;
 	const SegmentId	  seg = buildWall(world, 8.0F);
-	ASSERT_NE(world.addOpening(seg, 0.06875F, "Door", "Wood"), kInvalidOpening); // centre 2.55, edge 2.10
+	ASSERT_NE(world.addOpening(seg, 0.06875F, "Door", "Wood", "Regular"), kInvalidOpening); // centre 2.55, edge 2.10
 	const ConstructionValidator validator(cfg, world);
 
 	EXPECT_EQ(
@@ -912,7 +1192,7 @@ TEST_F(WallEndOnOpening, EveryStemTheValidatorAcceptsLeavesTheRehostedDoorValid)
 					for (const bool rightOfDoor : {true, false}) {
 						ConstructionWorld world;
 						const SegmentId	  seg = buildWall(world, 12.0F, hostName); // (2,6)-(14,6), door centre 8
-						ASSERT_NE(world.addOpening(seg, 0.5F, "Door", "Wood"), kInvalidOpening);
+						ASSERT_NE(world.addOpening(seg, 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
 						const double reach = 0.45 + margin + halfThicknesses / sine + 0.005 + static_cast<double>(offset);
 						const float	 x = static_cast<float>(rightOfDoor ? 8.0 + reach : 8.0 - reach);
 						// Below 90 degrees the stem leans toward the door, the acute side, so the trim is the widest it can be;
@@ -933,7 +1213,7 @@ TEST_F(WallEndOnOpening, EveryStemTheValidatorAcceptsLeavesTheRehostedDoorValid)
 						);
 						const Opening& door = split.openings().front();
 						const ConstructionValidator tool(cfg, split);
-						const auto					after = tool.validateOpening(door.segment, door.t, door.type, door.material, door.id);
+						const auto					after = tool.validateOpening(door.segment, door.t, door.type, door.material, door.thicknessPreset, door.id);
 						const bool					measuredAgainstMargin =
 							after.code == ValidationCode::OpeningMarginTooSmall || after.code == ValidationCode::OpeningOverlap;
 						const bool roundOff = measuredAgainstMargin && margin - after.measuredValue <= kMarginToleranceMeters;
@@ -960,7 +1240,7 @@ TEST_F(WallEndOnOpening, AWallPassingThroughAHostVertexNearADoorIsRefused) {
 	ASSERT_TRUE(world.commitSegment(mm(2.0F, 6.0F), mm(6.0F, 6.0F), "Wood", "Standard", foundation.id, world.version()).ok());
 	const auto second = world.commitSegment(mm(6.0F, 6.0F), mm(10.0F, 6.0F), "Wood", "Standard", foundation.id, world.version());
 	ASSERT_TRUE(second.ok());
-	ASSERT_NE(world.addOpening(second.id, 0.2F, "Door", "Wood"), kInvalidOpening); // centre x = 6.8
+	ASSERT_NE(world.addOpening(second.id, 0.2F, "Door", "Wood", "Regular"), kInvalidOpening); // centre x = 6.8
 	const ConstructionValidator validator(cfg, world);
 
 	EXPECT_EQ(
@@ -973,7 +1253,7 @@ TEST_F(WallEndOnOpening, AnLJoinAtTheCornerOfAWallWithADoorNearThatCornerIsRefus
 	ConstraintConfig  cfg = defaults();
 	ConstructionWorld world;
 	const SegmentId	  seg = buildWall(world, 8.0F);
-	ASSERT_NE(world.addOpening(seg, 0.1F, "Door", "Wood"), kInvalidOpening); // centre x = 2.8, 0.35 m clear of the free end
+	ASSERT_NE(world.addOpening(seg, 0.1F, "Door", "Wood", "Regular"), kInvalidOpening); // centre x = 2.8, 0.35 m clear of the free end
 	const ConstructionValidator validator(cfg, world);
 
 	EXPECT_EQ(
@@ -988,7 +1268,7 @@ TEST_F(WallEndOnOpening, AnLJoinAtTheCornerOfAWallWithADoorNearThatCornerIsRefus
 TEST_F(WallEndOnOpening, AnAcceptedSplitLeavesTheRehostedOpeningValidAndWhereItWas) {
 	ConstraintConfig  cfg = defaults();
 	ConstructionWorld world;
-	ASSERT_NE(world.addOpening(buildWall(world, 8.0F, "Heavy"), 0.5F, "Door", "Wood"), kInvalidOpening);
+	ASSERT_NE(world.addOpening(buildWall(world, 8.0F, "Heavy"), 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
 	const ThicknessPreset stem = standardWood();
 	const Vec2			  start = stemStart(7.3F, 30.0F);
 	ASSERT_TRUE(ConstructionValidator(cfg, world).validateWallSegment(start, {7.3F, 6.0F}, stem, kInvalidFoundation).ok());
@@ -1001,7 +1281,7 @@ TEST_F(WallEndOnOpening, AnAcceptedSplitLeavesTheRehostedOpeningValidAndWhereItW
 	const double endX = static_cast<double>(world.getVertex(hosted->v1)->pos.x) / 1000.0;
 	EXPECT_NEAR(startX + (endX - startX) * static_cast<double>(door.t), 6.0, 1e-3) << "the door is still at x = 6 m";
 	EXPECT_NEAR(endX, 7.3, 1e-3) << "on the half that ends at the new junction";
-	EXPECT_TRUE(ConstructionValidator(cfg, world).validateOpening(door.segment, door.t, door.type, door.material, door.id).ok());
+	EXPECT_TRUE(ConstructionValidator(cfg, world).validateOpening(door.segment, door.t, door.type, door.material, door.thicknessPreset, door.id).ok());
 }
 
 TEST_F(OpeningValidation, UnknownSegmentRejected) {
@@ -1009,7 +1289,7 @@ TEST_F(OpeningValidation, UnknownSegmentRejected) {
 	ConstructionWorld	  world;
 	ConstructionValidator validator(cfg, world);
 	// No segment with id 999 exists.
-	EXPECT_EQ(validator.validateOpening(999, 0.5F, "Door", "Wood").code, ValidationCode::OpeningSegmentInvalid);
+	EXPECT_EQ(validator.validateOpening(999, 0.5F, "Door", "Wood", "Regular").code, ValidationCode::OpeningSegmentInvalid);
 }
 
 TEST_F(OpeningValidation, UnknownTypeRejected) {
@@ -1018,7 +1298,7 @@ TEST_F(OpeningValidation, UnknownTypeRejected) {
 	SegmentId		  seg = buildWall(world, 6.0F);
 
 	ConstructionValidator validator(cfg, world);
-	EXPECT_EQ(validator.validateOpening(seg, 0.5F, "Skylight", "Wood").code, ValidationCode::OpeningTypeInvalid);
+	EXPECT_EQ(validator.validateOpening(seg, 0.5F, "Skylight", "Wood", "Regular").code, ValidationCode::OpeningTypeInvalid);
 }
 
 TEST_F(OpeningValidation, UnknownMaterialRejected) {
@@ -1027,7 +1307,64 @@ TEST_F(OpeningValidation, UnknownMaterialRejected) {
 	SegmentId		  seg = buildWall(world, 6.0F);
 
 	ConstructionValidator validator(cfg, world);
-	EXPECT_EQ(validator.validateOpening(seg, 0.5F, "Door", "Adamantium").code, ValidationCode::OpeningMaterialInvalid);
+	EXPECT_EQ(validator.validateOpening(seg, 0.5F, "Door", "Adamantium", "Regular").code, ValidationCode::OpeningMaterialInvalid);
+}
+
+TEST_F(OpeningValidation, UnknownThicknessRejected) {
+	ConstraintConfig  cfg = defaults();
+	ConstructionWorld world;
+	SegmentId		  seg = buildWall(world, 6.0F);
+
+	ConstructionValidator validator(cfg, world);
+	EXPECT_EQ(validator.validateOpening(seg, 0.5F, "Door", "Wood", "Standard").code, ValidationCode::OpeningThicknessInvalid);
+}
+
+// A door or window is never thicker than its wall. The registry here is the test's own, with an opening
+// thickness the same as the Light wall's (0.15 m) and one over it (0.18 m), which the shipped presets
+// never are.
+TEST_F(OpeningValidation, OpeningThickerThanWallIsRefused) {
+	const test_support::TempFolder temporary("opening-thickness");
+	const std::filesystem::path	   materials = temporary.path() / "materials.xml";
+	std::ofstream(materials) << R"(<?xml version="1.0"?>
+<ConstructionMaterials>
+  <Foundation>
+    <Material name="Wood">
+      <costRatePerSquareMeter>2.0</costRatePerSquareMeter>
+      <workRatePerSquareMeter>12.0</workRatePerSquareMeter>
+      <hp>40.0</hp>
+    </Material>
+  </Foundation>
+  <Wall>
+    <Material name="Wood">
+      <Preset name="Light"><thicknessMeters>0.15</thicknessMeters></Preset>
+      <Preset name="Standard"><thicknessMeters>0.20</thicknessMeters></Preset>
+    </Material>
+  </Wall>
+  <Opening defaultThickness="Flush">
+    <Thickness name="Flush"><thicknessMeters>0.15</thicknessMeters></Thickness>
+    <Thickness name="Proud"><thicknessMeters>0.18</thicknessMeters></Thickness>
+    <Type name="Door"><material>Wood</material><widthMeters>0.9</widthMeters></Type>
+  </Opening>
+</ConstructionMaterials>)";
+	ConstructionRegistry::Get().clear();
+	ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials(materials.string()));
+
+	ConstraintConfig  cfg = defaults();
+	ConstructionWorld world;
+	const SegmentId	  light = buildWall(world, 6.0F, "Light");
+	const auto		  standard = world.commitSegment(mm(2.0F, 12.0F), mm(8.0F, 12.0F), "Wood", "Standard", world.foundations().front().id, world.version());
+	ASSERT_TRUE(standard.ok());
+
+	ConstructionValidator  validator(cfg, world);
+	const ValidationResult refused = validator.validateOpening(light, 0.5F, "Door", "Wood", "Proud");
+	EXPECT_EQ(refused.code, ValidationCode::OpeningThickerThanWall);
+	EXPECT_NEAR(refused.measuredValue, 0.18, 1e-6);
+	EXPECT_EQ(validationReason(refused.code), "thicker than the wall");
+	// It is the wall's answer, so it is the reason even where the spot is wrong too.
+	EXPECT_EQ(validator.validateOpening(light, 0.01F, "Door", "Wood", "Proud").code, ValidationCode::OpeningThickerThanWall);
+
+	EXPECT_TRUE(validator.validateOpening(light, 0.5F, "Door", "Wood", "Flush").ok());
+	EXPECT_TRUE(validator.validateOpening(standard.id, 0.5F, "Door", "Wood", "Proud").ok());
 }
 
 TEST_F(OpeningValidation, ParamOutOfRangeRejected) {
@@ -1036,8 +1373,8 @@ TEST_F(OpeningValidation, ParamOutOfRangeRejected) {
 	SegmentId		  seg = buildWall(world, 6.0F);
 
 	ConstructionValidator validator(cfg, world);
-	EXPECT_EQ(validator.validateOpening(seg, 1.5F, "Door", "Wood").code, ValidationCode::OpeningParamOutOfRange);
-	EXPECT_EQ(validator.validateOpening(seg, -0.1F, "Door", "Wood").code, ValidationCode::OpeningParamOutOfRange);
+	EXPECT_EQ(validator.validateOpening(seg, 1.5F, "Door", "Wood", "Regular").code, ValidationCode::OpeningParamOutOfRange);
+	EXPECT_EQ(validator.validateOpening(seg, -0.1F, "Door", "Wood", "Regular").code, ValidationCode::OpeningParamOutOfRange);
 }
 
 TEST_F(OpeningValidation, NonFiniteParamRejected) {
@@ -1048,7 +1385,7 @@ TEST_F(OpeningValidation, NonFiniteParamRejected) {
 	ConstructionValidator validator(cfg, world);
 	for (const float t : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
 						  -std::numeric_limits<float>::infinity()}) {
-		EXPECT_EQ(validator.validateOpening(seg, t, "Door", "Wood").code, ValidationCode::OpeningParamOutOfRange) << t;
+		EXPECT_EQ(validator.validateOpening(seg, t, "Door", "Wood", "Regular").code, ValidationCode::OpeningParamOutOfRange) << t;
 	}
 }
 
@@ -1067,10 +1404,10 @@ TEST_F(OpeningValidation, FreeEndAndStraightJoinMeasureFromTheVertex) {
 
 	ConstructionValidator validator(cfg, world);
 	for (const SegmentId segment : {first.id, second.id}) {
-		EXPECT_EQ(validator.validateOpening(segment, 0.745F / 4.0F, "Door", "Wood").code, ValidationCode::OpeningMarginTooSmall);
-		EXPECT_TRUE(validator.validateOpening(segment, 0.755F / 4.0F, "Door", "Wood").ok());
-		EXPECT_EQ(validator.validateOpening(segment, 1.0F - 0.745F / 4.0F, "Door", "Wood").code, ValidationCode::OpeningMarginTooSmall);
-		EXPECT_TRUE(validator.validateOpening(segment, 1.0F - 0.755F / 4.0F, "Door", "Wood").ok());
+		EXPECT_EQ(validator.validateOpening(segment, 0.745F / 4.0F, "Door", "Wood", "Regular").code, ValidationCode::OpeningMarginTooSmall);
+		EXPECT_TRUE(validator.validateOpening(segment, 0.755F / 4.0F, "Door", "Wood", "Regular").ok());
+		EXPECT_EQ(validator.validateOpening(segment, 1.0F - 0.745F / 4.0F, "Door", "Wood", "Regular").code, ValidationCode::OpeningMarginTooSmall);
+		EXPECT_TRUE(validator.validateOpening(segment, 1.0F - 0.755F / 4.0F, "Door", "Wood", "Regular").ok());
 	}
 }
 
@@ -1082,7 +1419,7 @@ TEST_F(OpeningValidation, TooCloseToEndRejected) {
 	SegmentId seg = buildWall(world, 6.0F);
 
 	ConstructionValidator validator(cfg, world);
-	auto				  r = validator.validateOpening(seg, 0.05F, "Door", "Wood");
+	auto				  r = validator.validateOpening(seg, 0.05F, "Door", "Wood", "Regular");
 	EXPECT_EQ(r.code, ValidationCode::OpeningMarginTooSmall);
 }
 
@@ -1093,7 +1430,7 @@ TEST_F(OpeningValidation, WallTooShortRejected) {
 	SegmentId seg = buildWall(world, 1.0F);
 
 	ConstructionValidator validator(cfg, world);
-	EXPECT_EQ(validator.validateOpening(seg, 0.5F, "Door", "Wood").code, ValidationCode::OpeningWallTooShort);
+	EXPECT_EQ(validator.validateOpening(seg, 0.5F, "Door", "Wood", "Regular").code, ValidationCode::OpeningWallTooShort);
 }
 
 TEST_F(OpeningValidation, SecondOpeningOverlappingFirstRejected) {
@@ -1101,13 +1438,13 @@ TEST_F(OpeningValidation, SecondOpeningOverlappingFirstRejected) {
 	ConstructionWorld world;
 	// 8 m wall: room for two doors if spaced apart. Place the first at t=0.4.
 	SegmentId seg = buildWall(world, 8.0F);
-	ASSERT_NE(world.addOpening(seg, 0.4F, "Door", "Wood"), kInvalidOpening);
+	ASSERT_NE(world.addOpening(seg, 0.4F, "Door", "Wood", "Regular"), kInvalidOpening);
 
 	ConstructionValidator validator(cfg, world);
 	// A second door at t=0.45 (0.4 m apart along an 8 m wall = 0.4 m between
 	// centers). Each half-width is 0.45 m, so the near edges already overlap; the
 	// inter-opening margin makes it worse. Must reject as OpeningOverlap.
-	auto r = validator.validateOpening(seg, 0.45F, "Door", "Wood");
+	auto r = validator.validateOpening(seg, 0.45F, "Door", "Wood", "Regular");
 	EXPECT_EQ(r.code, ValidationCode::OpeningOverlap);
 }
 
@@ -1116,10 +1453,10 @@ TEST_F(OpeningValidation, SecondOpeningClearOfFirstValid) {
 	ConstructionWorld world;
 	// 8 m wall. First door near the v0 end, second near the v1 end: well clear.
 	SegmentId seg = buildWall(world, 8.0F);
-	ASSERT_NE(world.addOpening(seg, 0.2F, "Door", "Wood"), kInvalidOpening);
+	ASSERT_NE(world.addOpening(seg, 0.2F, "Door", "Wood", "Regular"), kInvalidOpening);
 
 	ConstructionValidator validator(cfg, world);
-	EXPECT_TRUE(validator.validateOpening(seg, 0.8F, "Door", "Wood").ok());
+	EXPECT_TRUE(validator.validateOpening(seg, 0.8F, "Door", "Wood", "Regular").ok());
 }
 
 // --- Openings at corners (WOR-864) ------------------------------------------
@@ -1180,10 +1517,10 @@ TEST_F(OpeningValidation, DoorAtTheOldNearestSpotInAnAcuteHeavyCornerRefused) {
 	ConstructionValidator validator(cfg, world);
 	// 0.75 m from the vertex was the nearest the margin allowed from the vertex; the
 	// door's end would sit 0.18 m inside the corner piece.
-	EXPECT_EQ(validator.validateOpening(seg, 0.75F / 4.0F, "Door", "Wood").code, ValidationCode::OpeningMarginTooSmall);
+	EXPECT_EQ(validator.validateOpening(seg, 0.75F / 4.0F, "Door", "Wood", "Regular").code, ValidationCode::OpeningMarginTooSmall);
 	// The nearest now: trim + margin + half the door, about 1.226 m.
-	EXPECT_EQ(validator.validateOpening(seg, 1.22F / 4.0F, "Door", "Wood").code, ValidationCode::OpeningMarginTooSmall);
-	EXPECT_TRUE(validator.validateOpening(seg, 1.23F / 4.0F, "Door", "Wood").ok());
+	EXPECT_EQ(validator.validateOpening(seg, 1.22F / 4.0F, "Door", "Wood", "Regular").code, ValidationCode::OpeningMarginTooSmall);
+	EXPECT_TRUE(validator.validateOpening(seg, 1.23F / 4.0F, "Door", "Wood", "Regular").ok());
 }
 
 TEST_F(OpeningValidation, RightAngleCornerMeasuresFromTheCornerPiece) {
@@ -1195,8 +1532,8 @@ TEST_F(OpeningValidation, RightAngleCornerMeasuresFromTheCornerPiece) {
 	ConstructionValidator validator(cfg, world);
 	// The piece reaches the Heavy half-thickness along the wall: nearest centre
 	// 0.15 + 0.3 + 0.45 = 0.9 m, where from the vertex it was 0.75 m.
-	EXPECT_EQ(validator.validateOpening(seg, 0.895F / 4.0F, "Door", "Wood").code, ValidationCode::OpeningMarginTooSmall);
-	EXPECT_TRUE(validator.validateOpening(seg, 0.905F / 4.0F, "Door", "Wood").ok());
+	EXPECT_EQ(validator.validateOpening(seg, 0.895F / 4.0F, "Door", "Wood", "Regular").code, ValidationCode::OpeningMarginTooSmall);
+	EXPECT_TRUE(validator.validateOpening(seg, 0.905F / 4.0F, "Door", "Wood", "Regular").ok());
 }
 
 TEST_F(OpeningValidation, SegmentBetweenTwoAcuteCornersTooShortForAnOpening) {
@@ -1217,8 +1554,8 @@ TEST_F(OpeningValidation, SegmentBetweenTwoAcuteCornersTooShortForAnOpening) {
 	ASSERT_GT(trimV1, 0.55);
 
 	ConstructionValidator validator(cfg, world);
-	EXPECT_EQ(validator.validateOpening(seg.id, 0.5F, "Door", "Wood").code, ValidationCode::OpeningWallTooShort);
-	EXPECT_EQ(validator.validateOpening(seg.id, 0.5F, "Window", "Wood").code, ValidationCode::OpeningWallTooShort);
+	EXPECT_EQ(validator.validateOpening(seg.id, 0.5F, "Door", "Wood", "Regular").code, ValidationCode::OpeningWallTooShort);
+	EXPECT_EQ(validator.validateOpening(seg.id, 0.5F, "Window", "Wood", "Regular").code, ValidationCode::OpeningWallTooShort);
 }
 
 TEST(ConstructionValidator, FoundationValidationUnchangedWithWalls) {
@@ -1784,8 +2121,8 @@ TEST_F(FoundationModifyValidation, ACutTakesTheWallsItWouldLeaveOutsideWithTheir
 	const auto inNotch = world.commitSegment(mm(8.0F, 1.0F), mm(8.0F, 3.0F), "Wood", "Standard", target, world.version());
 	const auto kept = world.commitSegment(mm(1.0F, 8.0F), mm(5.0F, 8.0F), "Wood", "Standard", target, world.version());
 	ASSERT_TRUE(straddling.ok() && inNotch.ok() && kept.ok());
-	const OpeningId door = world.addOpening(straddling.id, 0.5F, "Door", "Wood");
-	ASSERT_NE(world.addOpening(kept.id, 0.5F, "Door", "Wood"), kInvalidOpening);
+	const OpeningId door = world.addOpening(straddling.id, 0.5F, "Door", "Wood", "Regular");
+	ASSERT_NE(world.addOpening(kept.id, 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
 
 	const auto shallow = modify({{7.0F, 0.0F}, {7.0F, 5.0F}, {10.0F, 5.0F}}, true);
 	ASSERT_TRUE(shallow.ok()) << validationReason(shallow.validation.code);

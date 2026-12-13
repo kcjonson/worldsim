@@ -88,13 +88,15 @@ namespace world_sim {
 	/// ("Day 3, 08:10 to Day 9, 17:42").
 	[[nodiscard]] std::string thoughtWhenText(const ecs::Thought& thought);
 
-	/// The event's label, with " x<count>" for a stack or a merged entry of more than one.
-	[[nodiscard]] std::string thoughtEventText(const ecs::ThoughtTypes& types, const ecs::Thought& thought);
+	/// The event's label, its {subject} named from `record`, with " x<count>" for a stack or a merged entry of more than one.
+	[[nodiscard]] std::string thoughtEventText(const ecs::ThoughtTypes& types, const ecs::Thoughts& record, const ecs::Thought& thought);
 
 	/// "Slept on the ground. Miserable. -10 mood, 1 day", "... -6 mood, while soaked", or with no mood
 	/// effect just "Very hungry. Annoyed.". A stack's amount is its whole effect; a merged entry's is one
-	/// thought's ("Slept on the ground x12. Miserable. -10 mood each, 1 day").
-	[[nodiscard]] std::string thoughtSummary(const ecs::ThoughtTypes& types, const ecs::Thought& thought);
+	/// thought's ("Slept on the ground x12. Miserable. -10 mood each, 1 day"). A thought given with a mood
+	/// cause, an episode's announcement, ends with it from `record`'s words: "Dragged my feet. Bored. Mood
+	/// cause: Hunger".
+	[[nodiscard]] std::string thoughtSummary(const ecs::ThoughtTypes& types, const ecs::Thoughts& record, const ecs::Thought& thought);
 
 	/// Major, or with a mood effect: what the log shows by default.
 	[[nodiscard]] bool isNotable(const ecs::Thought& thought);
@@ -146,12 +148,14 @@ namespace world_sim {
 		/// What an entry's text is made from; the same key, the same text.
 		struct EntryKey {
 			uint32_t				count = 0;
+			uint32_t				burstsHeard = 0;
 			bool					merged = false;
 			double					lastRepeatedAt = 0.0;
 			ecs::FeelingId			feeling = 0;
 			uint16_t				typeFeeling = 0;
 			std::optional<uint16_t> line;
 			std::optional<uint32_t> subjectName;
+			std::optional<uint32_t> moodCause;
 
 			bool operator==(const EntryKey& other) const = default;
 		};

@@ -15,6 +15,7 @@
 #include "scenes/game/world/nav/NavOverlay.h"
 #include "scenes/game/world/MoveOrderGoal.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
+#include "scenes/game/world/mood/EpisodeMarkers.h"
 #include "scenes/game/world/placement/BlockedMarkers.h"
 #include "scenes/game/world/rooms/RoomOverlay.h"
 #include "scenes/game/world/selection/SelectionSystem.h"
@@ -319,6 +320,12 @@ namespace {
 							m_drawingSystem->setActiveThicknessPreset(preset);
 						}
 					},
+				.onOpeningThicknessSelected =
+					[this](const std::string& preset) {
+						if (m_drawingSystem) {
+							m_drawingSystem->setActiveOpeningThickness(preset);
+						}
+					},
 				.onSubtractToggled =
 					[this](bool subtract) {
 						if (m_drawingSystem) {
@@ -332,6 +339,7 @@ namespace {
 							setRoomOverlayActive(!m_roomOverlay->isActive());
 						}
 					},
+				.onWallViewStep = [this]() { stepWallLook(); },
 				.onKeyGuideOpened =
 					[this]() {
 						if (m_drawingSystem) {
@@ -640,6 +648,7 @@ namespace {
 				.dropLoose = [this](const std::string& defName, float x, float y, uint32_t quantity) {
 					dropResourcePiles(defName, {x, y}, {x, y}, quantity);
 				},
+				.setWallLook = [this](worldview::WallLook look) { setWallLook(look); },
 			});
 			m_devRegistrations = m_devHandler->registerWith(owner->devServer());
 
@@ -697,12 +706,22 @@ namespace {
 					   ",\"residentLevelBytes\":" + std::to_string(levels.residentBytes) + "}";
 			}));
 
-			// The wall views (walls-with-height 10.3): what each graph holds, and the builds and draws, so a test sees
-			// that an unchanged base rebuilds nothing and computes no key.
+			// The wall views (walls-with-height 10.3): the level the camera picked, how many views each level holds on
+			// the GPU, what each graph holds and drew, and the builds and draws, so a test sees that an unchanged base
+			// rebuilds nothing and computes no key, and that a level asked for arrives.
 			m_devRegistrations.push_back(owner->devServer().stateProvider("walls", [this]() {
 				const worldview::WallViewsReport report = m_entityRenderer->wallReport();
 				char							 lift[32];
 				std::snprintf(lift, sizeof(lift), "%g", static_cast<double>(report.lift));
+				char cameraLevel[32];
+				std::snprintf(cameraLevel, sizeof(cameraLevel), "%g", static_cast<double>(report.level));
+				std::string levels;
+				for (const worldview::WallLevelReport& entry : report.levels) {
+					char density[32];
+					std::snprintf(density, sizeof(density), "%g", static_cast<double>(entry.pixelsPerMeter));
+					levels += std::string(levels.empty() ? "" : ",") + "{\"pixelsPerMeter\":" + density +
+							  ",\"viewsResident\":" + std::to_string(entry.viewsResident) + "}";
+				}
 				std::string graphs;
 				for (const worldview::WallGraphReport& graph : report.graphs) {
 					char level[32];
@@ -710,12 +729,39 @@ namespace {
 					graphs += std::string(graphs.empty() ? "" : ",") + "{\"segments\":" + std::to_string(graph.segments) +
 							  ",\"chunks\":" + std::to_string(graph.chunks) + ",\"strips\":" + std::to_string(graph.strips) +
 							  ",\"regions\":" + std::to_string(graph.regions) + ",\"level\":" + level +
-							  ",\"viewsResident\":" + std::to_string(graph.viewsResident) + "}";
+							  ",\"viewsResident\":" + std::to_string(graph.viewsResident) + ",\"heightSteps\":[";
+					for (std::size_t segment = 0; segment < graph.heightSteps.size(); ++segment) {
+						graphs += (segment == 0 ? "" : ",") + std::to_string(graph.heightSteps[segment]);
+					}
+					graphs += "]}";
 				}
-				return std::string("{\"view\":\"") + (report.look == worldview::WallLook::ShortWalls ? "short" : "full") + "\",\"lift\":" + lift +
+				return std::string("{\"view\":\"") + worldview::wallViewName(report.look) + "\",\"lift\":" + lift +
+					   ",\"level\":" + cameraLevel + ",\"levels\":[" + levels + "],\"pending\":" + std::to_string(report.pending) +
+					   ",\"stepsBehind\":" + std::to_string(report.stepsBehind) +
+					   ",\"fullHeightSteps\":" + std::to_string(report.fullHeightSteps) +
 					   ",\"graphs\":[" + graphs + "],\"stripsDrawn\":" + std::to_string(report.stripsDrawn) +
 					   ",\"chunksDrawn\":" + std::to_string(report.chunksDrawn) + ",\"viewBuilds\":" + std::to_string(report.viewBuilds) +
-					   ",\"viewKeys\":" + std::to_string(report.viewKeys) + "}";
+					   ",\"levelBuilds\":" + std::to_string(report.levelBuilds) + ",\"viewKeys\":" + std::to_string(report.viewKeys) + "}";
+			}));
+
+			// The floor views (walls-with-height 17.10): the lift, and what each group of built foundations holds and
+			// drew, so a test sees a floor's joints, faces, and seams, that an unchanged base rebuilds nothing, and that
+			// a wall or a blueprint groups nothing again.
+			m_devRegistrations.push_back(owner->devServer().stateProvider("floors", [this]() {
+				const worldview::FloorViewsReport report = m_entityRenderer->floorReport();
+				char							  lift[32];
+				std::snprintf(lift, sizeof(lift), "%g", static_cast<double>(report.lift));
+				std::string groups;
+				for (const worldview::FloorGroupReport& group : report.groups) {
+					char level[32];
+					std::snprintf(level, sizeof(level), "%g", static_cast<double>(group.level));
+					groups += std::string(groups.empty() ? "" : ",") + "{\"foundations\":" + std::to_string(group.foundations) +
+							  ",\"chunks\":" + std::to_string(group.chunks) + ",\"level\":" + level + ",\"joints\":" + std::to_string(group.joints) +
+							  ",\"faceEdges\":" + std::to_string(group.faceEdges) + ",\"seams\":" + std::to_string(group.seams) +
+							  ",\"viewsResident\":" + std::to_string(group.viewsResident) + "}";
+				}
+				return std::string("{\"lift\":") + lift + ",\"groups\":[" + groups + "],\"viewBuilds\":" + std::to_string(report.viewBuilds) +
+					   ",\"levelBuilds\":" + std::to_string(report.levelBuilds) + ",\"groupings\":" + std::to_string(report.groupings) + "}";
 			}));
 
 			// Rooms overlay: scene-owned world-space layer that tints/outlines/labels
@@ -1091,6 +1137,16 @@ namespace {
 				removalSel != nullptr && m_drawingSystem->world().getRemoval(removalSel->id) == nullptr) {
 				m_selectionSystem->clearSelection();
 			}
+			// A wall another wall joins is split into two pieces with new ids, and a demolished wall or opening is
+			// gone; a selection of one that no longer exists goes with it. An opening keeps its id across a split.
+			if (const auto* wallSel = std::get_if<world_sim::WallSegmentSelection>(&m_selectionSystem->current());
+				wallSel != nullptr && m_drawingSystem->world().getSegment(wallSel->id) == nullptr) {
+				m_selectionSystem->clearSelection();
+			}
+			if (const auto* openingSel = std::get_if<world_sim::OpeningSelection>(&m_selectionSystem->current());
+				openingSel != nullptr && m_drawingSystem->world().getOpening(openingSel->id) == nullptr) {
+				m_selectionSystem->clearSelection();
+			}
 
 			// Feed the current selection's room id to the overlay so it can draw the
 			// gold selected highlight; 0 (no room selected) clears it.
@@ -1153,14 +1209,17 @@ namespace {
 			m_tileGpuTimer.end();
 			float tileMs = elapsedMs(tileStart, Clock::now());
 
-			// Flat construction (foundations, unbuilt walls and their openings) is the ground sub-layer of the
-			// world-depth-sorting layer model, flushed before the built walls: drawInstanced draws at once while
-			// batched primitives wait for a flush, so drawing the walls first would put them under the floors.
-			// The wall views sync first: a graph whose view cannot be built draws flat, as a rejected graph.
-			m_entityRenderer->syncWalls(m_drawingSystem->world(), m_wallLook);
+			// Construction on the ground is the ground sub-layer of the world-depth-sorting layer model. Built floors
+			// draw first and at once, with nothing queued since the terrain; then the flat construction (unbuilt
+			// foundations, unbuilt walls and their openings), flushed before the entity pass: drawInstanced draws at
+			// once while batched primitives wait for a flush, so anything it drew first would lie under this. Built
+			// walls draw in the entity pass, strip by strip among the uprights. The wall views sync first: a graph
+			// whose view cannot be built draws flat, as a rejected graph.
+			m_entityRenderer->syncWalls(m_drawingSystem->world(), *ecsWorld, m_wallLook);
+			m_entityRenderer->syncFloors(m_drawingSystem->world());
+			m_entityRenderer->drawFloors(*m_camera, w, h);
 			m_drawingSystem->renderCommitted(w, h, m_entityRenderer->wallsDrawnFlat());
 			cedar::Primitives::flush();
-			m_entityRenderer->drawWalls(*m_camera, w, h);
 
 			// Time entity rendering (includes dynamic ECS entities)
 			auto		entityStart = Clock::now();
@@ -1207,6 +1266,13 @@ namespace {
 				{.fill = ui().getTheme().get(world_sim::tokens::color::statusWarn),
 				 .rim = ui().getTheme().get(world_sim::tokens::color::bgVoid),
 				 .mark = ui().getTheme().get(world_sim::tokens::color::textBright)}
+			);
+
+			// Colonists in a mood episode.
+			episodeMarkers.render(
+				*ecsWorld, *m_camera, w, h, kPixelsPerMeter, ui().getScale(),
+				{.fill = ui().getTheme().get(world_sim::tokens::color::statusWarn), .rim = ui().getTheme().get(world_sim::tokens::color::bgVoid)},
+				std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count()
 			);
 
 			// Render selection indicator in world-space (after entities, before UI)
@@ -1549,6 +1615,13 @@ namespace {
 			});
 			ecsWorld->getSystem<ecs::MoodSystem>().setBandDropCallback([this](ecs::EntityID colonist, const assets::MoodBand& band) {
 				toastColonist(colonist, band.name, band.toast);
+			});
+			// An episode's toast comes as its act begins, so one that never gets that far tells the player nothing; a band's
+			// quiet hours are the band toast's own and hold none of these back.
+			actionSystem.setEpisodeActCallback([this, &decisions = aiDecisionSystem](ecs::EntityID colonist) {
+				if (const std::optional<ecs::AIDecisionSystem::EpisodeToast> toast = decisions.episodeToastOf(colonist)) {
+					toastColonist(colonist, toast->text, toast->level);
+				}
 			});
 
 			// The chains of the behavior library: the decision offers them and the runner runs them, over one query
@@ -2161,6 +2234,21 @@ namespace {
 			LOG_INFO(Game, "Rooms overlay %s", active ? "ON" : "OFF");
 		}
 
+		/// Sets how walls are drawn (walls-with-height 10.1) and names it on the GameplayBar's button. The wall views
+		/// read it at the next frame's sync; nothing else reads it.
+		void setWallLook(worldview::WallLook look) {
+			m_wallLook = look;
+			if (gameUI) {
+				gameUI->setWallLook(look);
+			}
+			LOG_INFO(Game, "Wall view: %s", worldview::wallViewName(look));
+		}
+
+		/// The GameplayBar's wall view button: on to the next view, and from the last back to the first.
+		void stepWallLook() {
+			setWallLook(worldview::nextWallLook(m_wallLook));
+		}
+
 		/// Set the nav debug overlay active state. Plain hotkey toggle (N); no
 		/// GameplayBar button mirror.
 		void setNavOverlayActive(bool active) {
@@ -2294,6 +2382,8 @@ namespace {
 		// The movers handed to the chunk manager each frame; a member so the frame reuses its storage.
 		std::vector<world::ChunkAnchor> anchors;
 		std::vector<ecs::PlayerVisibilitySystem::SeenBox> seenBoxes;
+		// The mood episode markers, which keep when each burst was first drawn so its flash lasts in real time.
+		world_sim::EpisodeMarkers episodeMarkers;
 
 		// Direct player control of a colonist. m_controlledColonist is the entity currently driven
 		// by the player (0 = none); it is always the selected colonist (control is released when the

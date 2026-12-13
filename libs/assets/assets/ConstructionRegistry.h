@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -29,14 +30,37 @@ namespace assets {
 		uint8_t a = 255;
 	};
 
-	/// Visual pattern block shared by all structure materials.
+	/// A floor laid in boards, drawn by their joints alone (walls-with-height 17.5): the `Floorboards` emitter's keys.
+	struct FloorboardsLook {
+		PatternColor jointColor;
+		/// How far apart the rows' joints are, and a row's end joints.
+		float boardWidthMeters = 0.0F;
+		float boardLengthMeters = 0.0F;
+		/// The joint's width where it is over the stroke minimum.
+		float jointWidthMeters = 0.0F;
+		/// Fractions of a board's length: how far each row's end joints move along from the row before, and how
+		/// unevenly.
+		float rowStaggerFraction = 0.0F;
+		float rowJitterFraction = 0.0F;
+		/// The board's size in whole millimetres, for the lattice.
+		int64_t boardWidthMm = 0;
+		int64_t boardLengthMm = 0;
+	};
+
+	/// The emitter name of a floor laid in boards.
+	inline constexpr const char* kFloorboardsEmitter = "Floorboards";
+
+	/// A structure material's look, one block a structure kind: a floor's `<Foundation><Material><pattern>` and a
+	/// wall's `<Wall><Material><pattern>` (walls-with-height 17.2).
 	struct PatternDef {
-		/// Element emitter type name (e.g. "planks", "courses").
+		/// What the surface is laid in: empty (flat) or kFloorboardsEmitter.
 		std::string emitter;
-		/// Base seed for deterministic per-structure pattern generation.
+		/// Seeds the emitter with the material, never with a structure: where each row's end joints fall.
 		uint32_t seed = 0;
-		/// Colour palette fed to the emitter (at least one entry required).
+		/// A floor's one colour; a wall's colours, the cap reading the first.
 		std::vector<PatternColor> palette;
+		/// Set when `emitter` is kFloorboardsEmitter.
+		std::optional<FloorboardsLook> floorboards;
 	};
 
 	/// A discrete wall thickness option for a material (e.g. Light / Standard / Heavy).
@@ -87,11 +111,26 @@ namespace assets {
 		float beauty = 0.0F;
 		/// Walking speed multiplier on the finished floor (1.0 = no change).
 		float speedModifier = 1.0F;
-		/// Visual pattern used by the renderer.
-		PatternDef pattern;
+		/// The floor's look, from the material's <Foundation> block; no palette for a material without one.
+		PatternDef floorPattern;
+		/// The wall's look, from the material's <Wall> block; no palette for a material without one.
+		PatternDef wallPattern;
 		/// Wall thickness presets for this material. Empty if the material has no
 		/// wall configuration. Populated from the <Wall> section of materials.xml.
 		std::vector<ThicknessPreset> wallThicknesses;
+	};
+
+	/// A door or window thickness option (e.g. Thin / Regular / Thick), shared by every opening type.
+	/// A placed opening stores the preset's name; it is centred in its wall and never thicker than it.
+	struct OpeningThickness {
+		/// Display name, e.g. "Regular". Unique, and never a wall preset's name.
+		std::string name;
+		/// Thickness in meters (floating-point, for UI display).
+		float thicknessMeters = 0.0F;
+		/// Pre-quantized thickness: round(thicknessMeters * 1000). Integer mm.
+		int64_t thicknessMm = 0;
+		/// Half of thicknessMm: how far the leaf or glass stands from the wall's centreline on each side.
+		int64_t halfThicknessMm = 0;
 	};
 
 	/// An opening type (e.g. Door, Window). Cost and work are CONSTANTS per type,
@@ -118,6 +157,16 @@ namespace assets {
 		float costItems = 0.0F;
 		/// Fixed work units to build the opening (constant per type, drives build time).
 		float workUnits = 0.0F;
+		/// Where the opening starts and ends up its wall, in metres above the ground: a door's sill is the ground.
+		/// The sill is 0 or more and under the head; the head is at most wallHeightMeters. Every type states both,
+		/// a door its sill of 0 too: one left out is refused, not read as the ground.
+		float sillMeters = 0.0F;
+		float headMeters = 0.0F;
+		bool  statesSill = false;
+		bool  statesHead = false;
+		/// Pre-quantized: round(meters * 1000). Integer mm.
+		int64_t sillMm = 0;
+		int64_t headMm = 0;
 	};
 
 	/// A config value the loader could not use (an enum token naming no listed value).
@@ -170,6 +219,9 @@ namespace assets {
 		// minWallJunctionAngleDegrees is identical in value to minCornerAngleDegrees (both
 		// 30°) and enforces the same pathfinding invariant for wall junctions. Stored
 		// separately so callers can express intent clearly and the XML is self-documenting.
+		// A wall's corners and junctions are held to it as drawn: what millimetre rounding
+		// can turn an angle by is allowed for (construction::wallAngleRoundingDegrees, from
+		// minSegmentLengthMm), so a wall drawn at 30° is never refused for its rounding.
 		float	minSegmentLengthMeters = 0.5F;
 		int64_t minSegmentLengthMm = 500;
 
@@ -183,6 +235,17 @@ namespace assets {
 		// Every wall's height (walls-with-height 3.1).
 		float	wallHeightMeters = 2.5F;
 		int64_t wallHeightMm = 2500;
+
+		// Every built foundation's step (walls-with-height 17.2): drawn, and read by nothing in the sim.
+		float foundationHeightMeters = 0.15F;
+
+		// Which way a newly placed foundation's boards run (walls-with-height 17.3): straight runs within the
+		// tolerance of the longest count as tied, and a longest run under the minimum leaves the direction to the
+		// outline's smallest enclosing rectangle.
+		float	floorDirectionToleranceMeters = 0.25F;
+		int64_t floorDirectionToleranceMm = 250;
+		float	floorDirectionMinimumRunMeters = 1.8F;
+		int64_t floorDirectionMinimumRunMm = 1800;
 	};
 
 	/// What a guide through some other point than the previous one rounds when a
@@ -360,37 +423,29 @@ namespace assets {
 		float a = 1.0F;
 	};
 
-	/// Committed-foundation look. The fill is the material palette color; its alpha
-	/// ramps progressAlphaMin..Max with build progress (Built renders at Max). A
-	/// blueprint wears the cool outlineColor (alpha ramps outlineAlphaMin..Max); a
-	/// Built foundation wears a darker shade of its own material (builtEdgeDarken), so
-	/// finished structures read as solid material and blue stays the "planned" cue.
-	/// blueprintFill is the always-present faint base under the progress fill.
+	/// An unbuilt foundation's look (walls-with-height 17.9): blueprintFill is the faint base
+	/// over its floor, the floor colour over it ramps progressAlphaMin..Max with build
+	/// progress, and its outline and its step's lines wear outlineColor (alpha ramps
+	/// outlineAlphaMin..Max) at outlineWidthBlueprint. A built foundation is drawn by the
+	/// floor views.
 	struct FoundationStyle {
 		StyleColor blueprintFill{0.5F, 0.65F, 0.9F, 0.18F};
-		StyleColor fallbackColor{0.5F, 0.65F, 0.9F, 1.0F}; // used when the palette is empty
 		StyleColor outlineColor{0.55F, 0.72F, 1.0F, 1.0F}; // blueprint edge; rgb only, alpha ramps
 		float	   progressAlphaMin = 0.15F;
 		float	   progressAlphaMax = 0.85F;
 		float	   outlineAlphaMin = 0.6F;
 		float	   outlineAlphaMax = 1.0F;
 		float	   outlineWidthBlueprint = 1.5F;
-		float	   outlineWidthBuilt = 2.0F;
-		float	   builtEdgeDarken = 0.55F; // Built edge = material color * this
 	};
 
-	/// A flat (unbuilt) wall's look, the same ramp model as foundations: blueprintFill under
-	/// the material at its progress alpha, the cool outlineColor round it. A built wall is
-	/// drawn by the wall views; fallbackColor is its cap's colour when its material has no
+	/// A wall's look beside its material: a blueprint wall's or opening's wireframe is lines in
+	/// outlineColor at outlineAlpha, outlineWidthBlueprint wide (walls-with-height 7.8). Walls
+	/// are drawn by the wall views; fallbackColor is a cap's colour when its material has no
 	/// palette, and outlineWidthBuilt the rejected-graph drawing's centrelines.
 	struct WallStyle {
-		StyleColor blueprintFill{0.5F, 0.65F, 0.9F, 0.22F};
 		StyleColor fallbackColor{0.5F, 0.65F, 0.9F, 1.0F};
-		StyleColor outlineColor{0.6F, 0.78F, 1.0F, 1.0F}; // blueprint edge; rgb only, alpha ramps
-		float	   progressAlphaMin = 0.2F;
-		float	   progressAlphaMax = 0.97F;
-		float	   outlineAlphaMin = 0.65F;
-		float	   outlineAlphaMax = 1.0F;
+		StyleColor outlineColor{0.6F, 0.78F, 1.0F, 1.0F}; // wireframe line; rgb only, alpha is outlineAlpha
+		float	   outlineAlpha = 0.65F;
 		float	   outlineWidthBlueprint = 1.5F;
 		float	   outlineWidthBuilt = 2.0F;
 	};
@@ -401,8 +456,8 @@ namespace assets {
 	/// by outlineDarken at outlineAlpha. Doors get darkened jamb caps (jambWidth of the
 	/// clear width, jambDarken, jambAlpha) and a center seam; windows get an inset glass
 	/// pane (glassColor, glassInset across the thickness) crossed by mullion bars spaced
-	/// ~mullionSpacingMeters apart. The whole fill is scaled by the opening's build alpha
-	/// (progressAlphaMin..Max); the placement ghost draws at ghostAlpha.
+	/// ~mullionSpacingMeters apart. The placement ghost draws at ghostAlpha. An unbuilt
+	/// opening is lines in the wall's wireframe style (WallStyle).
 	struct OpeningStyle {
 		StyleColor doorFallbackColor{0.55F, 0.40F, 0.25F, 1.0F};
 		StyleColor glassColor{0.56F, 0.80F, 0.95F, 0.72F};
@@ -410,15 +465,12 @@ namespace assets {
 		float	   outlineAlpha = 0.95F;
 		float	   outlineDarken = 0.7F;
 		float	   outlineWidthBuilt = 2.0F;
-		float	   outlineWidthBlueprint = 1.0F;
 		float	   jambWidth = 0.11F;
 		float	   jambDarken = 0.5F;
 		float	   jambAlpha = 0.95F;
 		float	   glassInset = 0.18F;
 		float	   mullionSpacingMeters = 0.7F;
 		float	   mullionAlpha = 0.9F;
-		float	   progressAlphaMin = 0.25F; // blueprint ramp floor
-		float	   progressAlphaMax = 0.85F; // blueprint ramp cap (Built renders fully opaque)
 		float	   ghostAlpha = 0.5F;
 	};
 
@@ -531,6 +583,33 @@ namespace assets {
 		[[nodiscard]] bool applied() const { return problems.empty(); }
 	};
 
+	/// One material's pattern blocks as materials.xml gives them: which of the two structure kinds list it, and each
+	/// kind's look.
+	struct MaterialPatterns {
+		std::string name;
+		bool		hasFloor = false;
+		bool		hasWall = false;
+		PatternDef	floor;
+		PatternDef	wall;
+	};
+
+	/// What reading materials.xml's pattern blocks gave (walls-with-height 17.2): each material's candidate patterns
+	/// in file order, what in them could not be used, and every key's value as read, "Wood floor palette" to its
+	/// colours, for telling two reads apart.
+	struct PatternsRead {
+		std::vector<MaterialPatterns>					 materials;
+		std::vector<ConfigParseError>					 problems;
+		std::vector<std::pair<std::string, std::string>> values;
+	};
+
+	/// What loading the pattern blocks did, as RenderingLoad says it for rendering.xml.
+	struct PatternsLoad {
+		std::vector<ConfigParseError> problems;
+		std::vector<std::string>	  changed;
+
+		[[nodiscard]] bool applied() const { return problems.empty(); }
+	};
+
 	// ---------------------------------------------------------------------------
 	// Registry
 	// ---------------------------------------------------------------------------
@@ -549,8 +628,19 @@ namespace assets {
 		/// @return true if all three loaded successfully
 		bool load(const std::string& folderPath);
 
-		/// Load materials.xml from path.
+		/// Load materials.xml from path: every material's rates, presets, the opening types and their thickness
+		/// presets, then its pattern blocks through loadPatterns.
 		bool loadMaterials(const std::string& xmlPath);
+
+		/// Reads the pattern blocks of materials.xml into candidates, touching nothing running. A missing key, a
+		/// malformed colour or number, or a seed that is not a whole number from 0 to 4294967295 is a problem.
+		[[nodiscard]] static PatternsRead readPatterns(const std::string& xmlPath);
+
+		/// readPatterns, then ConfigValidator::validatePatterns on the candidates; they run only if both pass, on the
+		/// materials already loaded, moving renderingRevision() when a value changed. Otherwise the running patterns
+		/// stay and patternProblems() holds each problem, which validateConstruction reports. Look only: nothing in
+		/// the sim reads a pattern, so a running game takes them (walls-with-height 17.2).
+		PatternsLoad loadPatterns(const std::string& xmlPath);
 
 		/// Load constraints.xml from path.
 		bool loadConstraints(const std::string& xmlPath);
@@ -600,6 +690,17 @@ namespace assets {
 		/// Get all loaded opening types, in load order (stable for determinism).
 		[[nodiscard]] const std::vector<OpeningTypeDef>& openingTypes() const;
 
+		/// The door and window thickness presets, in file order (thinnest first).
+		[[nodiscard]] const std::vector<OpeningThickness>& openingThicknesses() const;
+
+		/// Get an opening thickness preset by name (e.g. "Regular").
+		/// @return pointer to OpeningThickness, or nullptr if not found
+		[[nodiscard]] const OpeningThickness* getOpeningThickness(const std::string& name) const;
+
+		/// The name of the preset the door and window tools and the dev verb start on
+		/// (<Opening defaultThickness>). ConfigValidator checks that it names a preset.
+		[[nodiscard]] const std::string& defaultOpeningThickness() const;
+
 		// --- Constraint / snapping queries ---
 
 		[[nodiscard]] const ConstraintConfig& constraints() const;
@@ -611,8 +712,15 @@ namespace assets {
 		/// What kept the last loadRendering's candidate out; empty when it ran.
 		[[nodiscard]] const std::vector<ConfigParseError>& renderingProblems() const;
 
-		/// Moves each time the running rendering config changes, clear() included.
+		/// What kept the last loadPatterns' candidates out; empty when they ran.
+		[[nodiscard]] const std::vector<ConfigParseError>& patternProblems() const;
+
+		/// Moves each time the running rendering config or a material's pattern changes, clear() included.
 		[[nodiscard]] std::uint64_t renderingRevision() const { return renderingRevisionNumber; }
+
+		/// Moves when a reload changes a value of any material's floor pattern. A wall pattern's values move
+		/// renderingRevision(), so a floor edit rebuilds no wall view and a wall edit no floor view.
+		[[nodiscard]] std::uint64_t floorPatternRevision() const { return floorPatternRevisionNumber; }
 
 		// --- Load state ---
 
@@ -635,13 +743,18 @@ namespace assets {
 
 		std::unordered_map<std::string, MaterialDef> materials;
 		std::vector<OpeningTypeDef>					 openingTypeList; // load order, stable for determinism
+		std::vector<OpeningThickness>				 openingThicknessList; // file order
+		std::string									 openingDefaultThickness;
 		ConstraintConfig							 constraintConfig;
 		SnappingConfig								 snappingConfig;
 		RenderingConfig								 renderingConfig;
 		std::vector<std::pair<std::string, std::string>> renderingValues; // the running config's, as RenderingRead's
 		std::uint64_t									 renderingRevisionNumber = 0;
+		std::uint64_t									 floorPatternRevisionNumber = 0;
 		std::vector<ConfigParseError>				 snappingErrors;
 		std::vector<ConfigParseError>				 renderingErrors;
+		std::vector<std::pair<std::string, std::string>> patternValues; // the running patterns', as PatternsRead's
+		std::vector<ConfigParseError>				 patternErrors;
 
 		bool hasMaterials = false;
 		bool hasConstraints = false;

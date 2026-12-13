@@ -57,6 +57,10 @@ namespace geometry {
 	// snapping. Returns false on invalid (non-simple) input.
 	bool ringsInteriorOverlap(const Ring& a, const Ring& b);
 
+	// Whether a boolean's result rings are simplified, or keep the input's own vertices so the outline matches one built
+	// from the same edges elsewhere (a river channel either side of a chunk border).
+	enum class OutlineDetail : std::uint8_t { Simplified, Exact };
+
 	// One piece of a region: a simple CCW outline and the simple CW outlines of its holes.
 	struct RegionPolygon {
 		Ring			  outer;
@@ -68,8 +72,10 @@ namespace geometry {
 	// cuts a hole), as disjoint simple polygons with their holes. Where the region touches itself at a
 	// single point the outline is split there, one ring each side, so every ring is simple on its own.
 	// Rings may overlap, touch, cross themselves, or nest; zero-length edges are ignored. The result is
-	// in the input's units, each ring simplified by kBooleanSimplifyEpsMm of them; empty for no area.
-	std::vector<RegionPolygon> unionOfFills(const std::vector<std::vector<Ring>>& groups);
+	// in the input's units, each ring simplified by kBooleanSimplifyEpsMm of them, or with Exact left as the arrangement
+	// gives it (every input vertex and crossing on the outline kept); empty for no area.
+	std::vector<RegionPolygon> unionOfFills(const std::vector<std::vector<Ring>>& groups,
+											OutlineDetail detail = OutlineDetail::Simplified);
 
 	// How a group of rings fills: where they wind round a point a nonzero number of times, or a positive one (so a
 	// part of a ring turned inside out, wound clockwise, is left out).

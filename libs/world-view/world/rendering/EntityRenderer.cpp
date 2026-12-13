@@ -52,11 +52,25 @@ namespace worldview {
 		groundcover.render(ctx, stats);
 
 		// Y-sorted upright stream: visible tall static occluders merged with the
-		// dynamic ECS entities, stable-sorted ascending by ground-contact anchorY,
-		// then emitted in that order so submission order == depth order (larger
-		// anchorY drawn later / in front).
-		uprightGather.gather(ctx, m_sortedUprights);
-		instancedDynamic.emitSorted(m_sortedUprights, uprightGather.stripUprightCount(), ctx, stats);
+		// built walls' depth strips and the dynamic ECS entities, stable-sorted
+		// ascending by ground-contact anchorY, then emitted in that order so
+		// submission order == depth order (larger anchorY drawn later / in front).
+		// The floors, the walls, and the uprights spend one upload budget.
+		const std::span<const std::span<const assets::Upright>> wallStrips = walls.beginFrame({
+			.camera = camera,
+			.viewportWidth = viewportWidth,
+			.viewportHeight = viewportHeight,
+			.pixelsPerMeter = m_pixelsPerMeter,
+			.uploads = uploads,
+		});
+		if (!floorsUploadFirst) {
+			floors.uploadBuilt(uploads);
+		}
+		uprightGather.gather(ctx, wallStrips, m_sortedUprights);
+		instancedDynamic.emitSorted(m_sortedUprights, uprightGather.stripUprightCount(), ctx, stats, uploads, walls);
+		walls.endFrame();
+		uploads = UploadBudget{};
+		floorsUploadFirst = !floorsUploadFirst;
 
 		// LRU cache eviction.
 		baked.evictLRU(processedChunks);
@@ -71,10 +85,11 @@ namespace worldview {
 		m_lastItemDrawCallCount = stats.itemDrawCalls;
 	}
 
-	void EntityRenderer::syncWalls(const construction::ConstructionWorld& world, WallLook look) {
+	void EntityRenderer::syncWalls(const construction::ConstructionWorld& world, const ecs::World& entities, WallLook look) {
 		const assets::GameViewConfig& viewConfig = assets::GameViewConfig::Get();
 		walls.sync({
 			.world = world,
+			.entities = &entities,
 			.config = viewConfig.config(),
 			.viewRevision = viewConfig.revision(),
 			.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
@@ -82,8 +97,25 @@ namespace worldview {
 		});
 	}
 
-	void EntityRenderer::drawWalls(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight) {
-		walls.draw({.camera = camera, .viewportWidth = viewportWidth, .viewportHeight = viewportHeight, .pixelsPerMeter = m_pixelsPerMeter});
+	void EntityRenderer::syncFloors(const construction::ConstructionWorld& world) {
+		const assets::GameViewConfig& viewConfig = assets::GameViewConfig::Get();
+		floors.sync({
+			.world = world,
+			.config = viewConfig.config(),
+			.viewRevision = viewConfig.revision(),
+			.patternRevision = assets::ConstructionRegistry::Get().floorPatternRevision(),
+		});
+	}
+
+	void EntityRenderer::drawFloors(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight) {
+		floors.draw({
+			.camera = camera,
+			.viewportWidth = viewportWidth,
+			.viewportHeight = viewportHeight,
+			.pixelsPerMeter = m_pixelsPerMeter,
+			.uploads = uploads,
+			.uploadsFirst = floorsUploadFirst,
+		});
 	}
 
 	// A worker bake arrives with each placement of a chunk, the first and every reload: the baked

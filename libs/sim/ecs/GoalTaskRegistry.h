@@ -121,9 +121,10 @@ namespace ecs {
 		glm::vec2 destinationPosition{0.0F, 0.0F};
 		uint32_t  destinationDefNameId = 0; // For display
 
-		// What this goal accepts (for Haul/Gather tasks)
-		std::vector<uint32_t>		 acceptedDefNameIds; // Specific items accepted
-		assets::ItemCategory acceptedCategory = assets::ItemCategory::None;
+		// What this goal accepts (for Haul/Gather tasks): the items it names, and every category a storage container's
+		// category rules take, each once, in rule order.
+		std::vector<uint32_t>			  acceptedDefNameIds;
+		std::vector<assets::ItemCategory> acceptedCategories;
 
 		// Metadata
 		float	  createdAt = 0.0F;
@@ -185,7 +186,7 @@ namespace ecs {
 		/// Update an existing goal in place (e.g., capacity changed).
 		///
 		/// CONTRACT: the updater may only mutate accepted-type and status fields
-		/// (acceptedDefNameIds, acceptedCategory, status, ...).
+		/// (acceptedDefNameIds, acceptedCategories, status, ...).
 		/// It must NOT change indexed identity fields (type, owner, destinationEntity,
 		/// parentGoalId); only the type index is reconciled here. To change
 		/// identity, remove and recreate the goal.

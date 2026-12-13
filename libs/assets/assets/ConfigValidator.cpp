@@ -1,5 +1,5 @@
 // Config Validator Implementation
-// Validates cross-registry references for work configuration.
+// Validates the construction, priority, mood, and memory configuration.
 
 #include "assets/ConfigValidator.h"
 #include "assets/ConstructionRegistry.h"
@@ -124,14 +124,13 @@ bool ConfigValidator::validateConstruction() {
         return false;
     }
 
-    for (const auto& [name, mat] : reg.getAllMaterials()) {
-        if (mat.pattern.palette.empty()) {
-            addError("ConstructionMaterials",
-                     "Material '" + name + "' has an empty pattern palette",
-                     "Add at least one <color> entry inside <palette>");
-            valid = false;
-        }
+    // Each material's pattern blocks: what kept them out when they were read.
+    for (const ConfigParseError& problem : reg.patternProblems()) {
+        addError("ConstructionMaterials", problem.message, problem.context);
+        valid = false;
+    }
 
+    for (const auto& [name, mat] : reg.getAllMaterials()) {
         // Numeric rates must be positive: a zero workRate yields workTotal 0 (a
         // free instant building) and a zero costRate yields no material
         // requirement at all. beauty is intentionally unchecked (may be 0 or
@@ -324,6 +323,27 @@ bool ConfigValidator::validateConstruction() {
         valid = false;
     }
 
+    if (!(c.foundationHeightMeters > 0.0F && c.foundationHeightMeters <= 0.3F)) {
+        addError("ConstructionConstraints",
+                 "foundationHeightMeters must be above 0 and at most 0.3, got " + std::to_string(c.foundationHeightMeters),
+                 "Set <foundationHeightMeters> to a foundation's step in metres (suggested: 0.15)");
+        valid = false;
+    }
+
+    if (!(c.floorDirectionToleranceMeters >= 0.0F && c.floorDirectionToleranceMeters <= 1.0F)) {
+        addError("ConstructionConstraints",
+                 "floorDirectionToleranceMeters must be from 0 to 1, got " + std::to_string(c.floorDirectionToleranceMeters),
+                 "Set <floorDirectionToleranceMeters> to how close two straight runs' lengths count as tied (suggested: 0.25)");
+        valid = false;
+    }
+
+    if (!(c.floorDirectionMinimumRunMeters >= 0.0F && c.floorDirectionMinimumRunMeters <= 10.0F)) {
+        addError("ConstructionConstraints",
+                 "floorDirectionMinimumRunMeters must be from 0 to 10, got " + std::to_string(c.floorDirectionMinimumRunMeters),
+                 "Set <floorDirectionMinimumRunMeters> to the shortest straight run that sets a floor's direction (suggested: 1.8)");
+        valid = false;
+    }
+
     if (c.openingMarginMeters < 0.0F) {
         addError("ConstructionConstraints",
                  "openingMarginMeters must be >= 0, got " + std::to_string(c.openingMarginMeters),
@@ -364,6 +384,36 @@ bool ConfigValidator::validateConstruction() {
                      "Set <workUnits> to a positive value");
             valid = false;
         }
+        if (!type.statesSill) {
+            addError("ConstructionOpenings",
+                     "Opening type '" + type.name + "' has no sillMeters",
+                     "Add <sillMeters>, the height the opening starts at (a door's is 0)");
+            valid = false;
+        } else if (type.sillMeters < 0.0F) {
+            addError("ConstructionOpenings",
+                     "Opening type '" + type.name + "' sillMeters must be 0 or more, got " +
+                         std::to_string(type.sillMeters) + " m",
+                     "Set <sillMeters> to the height the opening starts at (a door's is 0)");
+            valid = false;
+        }
+        if (!type.statesHead) {
+            addError("ConstructionOpenings",
+                     "Opening type '" + type.name + "' has no headMeters",
+                     "Add <headMeters>, the height the opening ends at (suggested: 2.0)");
+            valid = false;
+        } else if (!(type.headMeters > type.sillMeters)) {
+            addError("ConstructionOpenings",
+                     "Opening type '" + type.name + "' headMeters must be above its sillMeters (" +
+                         std::to_string(type.sillMeters) + " m), got " + std::to_string(type.headMeters) + " m",
+                     "Set <headMeters> to the height the opening ends at (suggested: 2.0)");
+            valid = false;
+        } else if (type.headMeters > c.wallHeightMeters) {
+            addError("ConstructionOpenings",
+                     "Opening type '" + type.name + "' headMeters must be at most wallHeightMeters (" +
+                         std::to_string(c.wallHeightMeters) + " m), got " + std::to_string(type.headMeters) + " m",
+                     "Lower <headMeters> or raise <wallHeightMeters> in constraints.xml");
+            valid = false;
+        }
         // Fit sanity: an opening needs width + 2*margin of wall to honor its end
         // margins. Reject a type only if that exceeds the LONGEST wall a tool could
         // draw -- a wall can't be longer than the largest foundation's diagonal, so
@@ -383,6 +433,72 @@ bool ConfigValidator::validateConstruction() {
                 valid = false;
             }
         }
+    }
+
+    // Opening thickness presets: one or more where there is an opening type to place, names unique
+    // and none a wall preset's (one strip shows either set), each above 0 and at most the thickest
+    // wall preset (a thicker one fits no wall), ascending; defaultThickness names one of them.
+    const auto& openingThicknesses = reg.openingThicknesses();
+    if (openingThicknesses.empty() && !reg.openingTypes().empty()) {
+        addError("ConstructionOpenings",
+                 "Opening has no <Thickness> preset; doors and windows need one or more",
+                 "Add <Thickness name=\"Regular\"><thicknessMeters>0.08</thicknessMeters></Thickness> under <Opening>");
+        valid = false;
+    }
+    const ThicknessPreset* thickestWall = nullptr;
+    for (const auto& [name, mat] : reg.getAllMaterials()) {
+        for (const auto& preset : mat.wallThicknesses) {
+            if (thickestWall == nullptr || preset.thicknessMm > thickestWall->thicknessMm) {
+                thickestWall = &preset;
+            }
+        }
+    }
+    for (size_t index = 0; index < openingThicknesses.size(); ++index) {
+        const OpeningThickness& thickness = openingThicknesses[index];
+        for (size_t earlier = 0; earlier < index; ++earlier) {
+            if (openingThicknesses[earlier].name == thickness.name) {
+                addError("ConstructionOpenings",
+                         "Opening <Thickness name> '" + thickness.name + "' is used more than once",
+                         "Each opening thickness preset needs its own name");
+                valid = false;
+                break;
+            }
+        }
+        for (const auto& [materialName, mat] : reg.getAllMaterials()) {
+            if (reg.getThicknessPreset(materialName, thickness.name) != nullptr) {
+                addError("ConstructionOpenings",
+                         "Opening <Thickness name> '" + thickness.name + "' is also a wall preset of material '" +
+                             materialName + "'",
+                         "Opening thickness presets and wall presets must not share a name");
+                valid = false;
+            }
+        }
+        const int64_t thickestWallMm = thickestWall != nullptr ? thickestWall->thicknessMm : 0;
+        if (thickness.thicknessMm <= 0 || thickness.thicknessMm > thickestWallMm) {
+            addError("ConstructionOpenings",
+                     "Opening thickness '" + thickness.name +
+                         "' thicknessMeters must be above 0 and at most the thickest wall preset (" +
+                         std::to_string(thickestWall != nullptr ? thickestWall->thicknessMeters : 0.0F) + " m), got " +
+                         std::to_string(thickness.thicknessMeters) + " m",
+                     "An opening is never thicker than its wall");
+            valid = false;
+        }
+        if (index > 0 && thickness.thicknessMm <= openingThicknesses[index - 1].thicknessMm) {
+            addError("ConstructionOpenings",
+                     "Opening thickness '" + thickness.name + "' thicknessMeters must be above the preset before it ('" +
+                         openingThicknesses[index - 1].name + "', " +
+                         std::to_string(openingThicknesses[index - 1].thicknessMeters) + "), got " +
+                         std::to_string(thickness.thicknessMeters),
+                     "List the <Thickness> presets thinnest first");
+            valid = false;
+        }
+    }
+    if ((!openingThicknesses.empty() || !reg.defaultOpeningThickness().empty()) &&
+        reg.getOpeningThickness(reg.defaultOpeningThickness()) == nullptr) {
+        addError("ConstructionOpenings",
+                 "Opening defaultThickness '" + reg.defaultOpeningThickness() + "' names no <Thickness> preset",
+                 "Set <Opening defaultThickness> to the name of one of its <Thickness> presets");
+        valid = false;
     }
 
     // Snapping must be loaded with positive radii.
@@ -476,6 +592,59 @@ bool ConfigValidator::validateConstruction() {
     return valid;
 }
 
+std::vector<ValidationError> ConfigValidator::validatePatterns(const PatternsRead& patterns) {
+    std::vector<ValidationError> found;
+    const char* const source = "ConstructionMaterials";
+    const auto refuse = [&](const std::string& message) { found.push_back({source, message, ""}); };
+    const auto require = [&](bool ok, const std::string& label, const char* key, float value, const char* bound) {
+        if (!ok) {
+            refuse(label + " " + key + " must be " + bound + ", got " + std::to_string(value));
+        }
+    };
+    const auto checkPattern = [&](const std::string& label, const PatternDef& pattern) {
+        if (!pattern.emitter.empty() && pattern.emitter != kFloorboardsEmitter) {
+            refuse(label + " emitter must be empty or " + kFloorboardsEmitter + ", got '" + pattern.emitter + "'");
+        }
+        if (!pattern.floorboards.has_value()) {
+            return;
+        }
+        const FloorboardsLook& boards = *pattern.floorboards;
+        const float width = boards.boardWidthMeters;
+        const float stagger = boards.rowStaggerFraction;
+        const float jitter = boards.rowJitterFraction;
+        // A value that did not parse is the reader's problem already, and reads here as 0.
+        require(width >= 0.05F && width <= 1.0F, label, "boardWidthMeters", width, "from 0.05 to 1");
+        require(boards.boardLengthMeters >= 2.0F * width && boards.boardLengthMeters <= 10.0F, label, "boardLengthMeters",
+                boards.boardLengthMeters, "at least twice boardWidthMeters and at most 10");
+        require(boards.jointWidthMeters > 0.0F && boards.jointWidthMeters <= 0.25F * width, label, "jointWidthMeters",
+                boards.jointWidthMeters, "above 0 and at most a quarter of boardWidthMeters");
+        require(stagger >= 0.2F && stagger <= 0.8F, label, "rowStaggerFraction", stagger, "from 0.2 to 0.8");
+        require(jitter >= 0.0F && jitter <= 0.2F, label, "rowJitterFraction", jitter, "from 0 to 0.2");
+        // Compared in whole thousandths, so 0.4 less 0.3 is not under 0.1 by a float's rounding.
+        const long staggerThousandths = std::lround(stagger * 1000.0F);
+        const long jitterThousandths = std::lround(jitter * 1000.0F);
+        require(staggerThousandths - jitterThousandths >= 100 && staggerThousandths + jitterThousandths <= 900, label,
+                "rowJitterFraction", jitter, "at most rowStaggerFraction less 0.1, and at most 0.9 less rowStaggerFraction");
+    };
+    for (const MaterialPatterns& material : patterns.materials) {
+        if (material.hasFloor) {
+            const std::string label = material.name + " floor";
+            if (material.floor.palette.size() != 1) {
+                refuse(label + " palette must hold exactly one colour, the floor's, got " + std::to_string(material.floor.palette.size()));
+            }
+            checkPattern(label, material.floor);
+        }
+        if (material.hasWall) {
+            const std::string label = material.name + " wall";
+            if (material.wall.palette.empty()) {
+                refuse(label + " palette must hold one or more colours, got 0");
+            }
+            checkPattern(label, material.wall);
+        }
+    }
+    return found;
+}
+
 std::vector<ValidationError> ConfigValidator::validateRendering(const RenderingConfig& rendering) {
     std::vector<ValidationError> found;
     const auto require = [&](bool ok, const char* name, float value, const char* bound) {
@@ -512,16 +681,18 @@ std::vector<ValidationError> ConfigValidator::validateRendering(const RenderingC
     // The preview draws it as given, so it carries no transparency of its own.
     require(p.subtractColor.a == 1.0F, "subtractColor", p.subtractColor.a, "opaque (alpha FF)");
 
+    const FoundationStyle& f = rendering.foundation;
+    requireWidth("Foundation outlineWidthBlueprint", f.outlineWidthBlueprint);
+    requireRamp("Foundation progressAlphaMin", f.progressAlphaMin, "Foundation progressAlphaMax", f.progressAlphaMax);
+    requireRamp("Foundation outlineAlphaMin", f.outlineAlphaMin, "Foundation outlineAlphaMax", f.outlineAlphaMax);
+
     const WallStyle& w = rendering.wall;
     requireWidth("Wall outlineWidthBuilt", w.outlineWidthBuilt);
     requireWidth("Wall outlineWidthBlueprint", w.outlineWidthBlueprint);
-    requireRamp("Wall progressAlphaMin", w.progressAlphaMin, "Wall progressAlphaMax", w.progressAlphaMax);
-    requireRamp("Wall outlineAlphaMin", w.outlineAlphaMin, "Wall outlineAlphaMax", w.outlineAlphaMax);
+    requireOpacity("Wall outlineAlpha", w.outlineAlpha);
 
     const OpeningStyle& o = rendering.opening;
     requireWidth("Opening outlineWidthBuilt", o.outlineWidthBuilt);
-    requireWidth("Opening outlineWidthBlueprint", o.outlineWidthBlueprint);
-    requireRamp("Opening progressAlphaMin", o.progressAlphaMin, "Opening progressAlphaMax", o.progressAlphaMax);
     requireOpacity("Opening fillAlpha", o.fillAlpha);
     requireOpacity("Opening outlineAlpha", o.outlineAlpha);
     requireOpacity("Opening outlineDarken", o.outlineDarken);

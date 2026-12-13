@@ -4,9 +4,12 @@
 #include "UserSettings.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <assets/DetailLevels.h>
+#include <assets/ViewConfig.h>
 #include <construction/ItemClearance.h>
 #include <construction/OpeningGeometry.h>
 #include <construction/RectangleSnap.h>
+#include <construction/WallJoin.h>
 #include <ecs/components/Structure.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
@@ -21,16 +24,19 @@
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
 #include <cedar/vector/Tessellator.h>
-#include <world/rendering/ColorShades.h>
 #include <world/rendering/OpeningDrawing.h>
 
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
+#include <numeric>
 #include <span>
+#include <tuple>
 #include <unordered_set>
 
 namespace world_sim {
@@ -52,15 +58,6 @@ namespace world_sim {
 		// progress ramp rather than the configured color's own alpha channel.
 		cedar::Color toColor(StyleColor c, float alpha) {
 			return {c.r, c.g, c.b, alpha};
-		}
-
-		// True if integer-mm point p lies on segment [a,b] (collinear and within the
-		// bounding box, endpoints inclusive).
-		bool pointOnSegment(const geometry::Vec2i64& a, const geometry::Vec2i64& b, const geometry::Vec2i64& p) {
-			if (geometry::orientation(a, b, p) != geometry::Orientation::Collinear) {
-				return false;
-			}
-			return p.x >= std::min(a.x, b.x) && p.x <= std::max(a.x, b.x) && p.y >= std::min(a.y, b.y) && p.y <= std::max(a.y, b.y);
 		}
 
 		std::vector<cedar::Vec2> dequantizeRing(const geometry::Ring& ring) {
@@ -184,6 +181,31 @@ namespace world_sim {
 				default:
 					return "not a valid shape";
 			}
+		}
+
+		// `quantity` shared by `lengths` (whole millimetres, adding up to `totalLength`), whole units that add up
+		// to it exactly: each share rounded down, then the units left over one each to the largest remainders,
+		// compared in whole numbers, the piece earlier in `lengths` first on a tie.
+		std::vector<uint32_t> shareByLength(uint32_t quantity, const std::vector<std::int64_t>& lengths, std::int64_t totalLength) {
+			std::vector<uint32_t>	  shares(lengths.size(), 0U);
+			std::vector<std::int64_t> remainders(lengths.size(), 0);
+			uint32_t				  handed = 0;
+			for (std::size_t index = 0; index < lengths.size(); ++index) {
+				const std::int64_t scaled = static_cast<std::int64_t>(quantity) * lengths[index];
+				shares[index] = static_cast<uint32_t>(scaled / totalLength);
+				remainders[index] = scaled % totalLength;
+				handed += shares[index];
+			}
+			std::vector<std::size_t> order(lengths.size());
+			for (std::size_t index = 0; index < order.size(); ++index) {
+				order[index] = index;
+			}
+			std::ranges::stable_sort(order, [&remainders](std::size_t left, std::size_t right) { return remainders[left] > remainders[right]; });
+			for (std::size_t rank = 0; handed < quantity; ++rank) {
+				++shares[order[rank]];
+				++handed;
+			}
+			return shares;
 		}
 
 	} // namespace
@@ -315,8 +337,7 @@ namespace world_sim {
 	void DrawingSystem::startTool(ToolKind tool) {
 		state_ = DrawingState::Drawing;
 		activeTool_ = tool;
-		points_.clear();
-		wallHost_ = ec::kInvalidFoundation;
+		clearWallChain();
 		lastPlacement_.reset();
 		cancelPress();
 		pause();
@@ -381,7 +402,19 @@ namespace world_sim {
 	void DrawingSystem::activateOpeningTool(const std::string& openingType) {
 		activeOpeningType_ = openingType;
 		startTool(ToolKind::Opening);
-		LOG_INFO(Game, "Opening tool activated (type=%s)", activeOpeningType_.c_str());
+		LOG_INFO(Game, "Opening tool activated (type=%s, thickness=%s)", activeOpeningType_.c_str(), activeOpeningThickness().c_str());
+	}
+
+	void DrawingSystem::setActiveOpeningThickness(const std::string& preset) {
+		pickedOpeningThickness_ = preset;
+		// The ghost on screen is the old pick's: judge the wall under the pointer again.
+		if (activeTool_ == ToolKind::Opening && followingPointer_) {
+			handleOpeningMove(pointerWorld_);
+		}
+	}
+
+	const std::string& DrawingSystem::activeOpeningThickness() const {
+		return pickedOpeningThickness_ ? *pickedOpeningThickness_ : ConstructionRegistry::Get().defaultOpeningThickness();
 	}
 
 	void DrawingSystem::setSubtractToggle(bool subtract) {
@@ -408,9 +441,8 @@ namespace world_sim {
 
 	void DrawingSystem::deactivate() {
 		state_ = DrawingState::Idle;
-		points_.clear();
+		clearWallChain();
 		cancelPress();
-		wallHost_ = construction::kInvalidFoundation;
 		modifyTarget_ = construction::kInvalidFoundation;
 		subtractHeld_ = false;
 		lastPlacement_.reset();
@@ -429,6 +461,7 @@ namespace world_sim {
 		cursorOffBuildableGround = false;
 		wallSegmentRefusal_.clear();
 		wallCommitRefusal_.clear();
+		wallPointHost_ = ec::kInvalidFoundation;
 		rectangleCorners_.clear();
 		rectangleLabel_.clear();
 		rectangleSnapKind_ = construction::RectangleSnapKind::None;
@@ -626,8 +659,7 @@ namespace world_sim {
 				return true;
 			}
 			if (!points_.empty()) {
-				points_.clear();
-				wallHost_ = ec::kInvalidFoundation;
+				clearWallChain();
 				lastValidation_ = {};
 				return true;
 			}
@@ -679,8 +711,7 @@ namespace world_sim {
 			return true;
 		}
 		// One or zero points: nothing to commit, just reset the chain.
-		points_.clear();
-		wallHost_ = ec::kInvalidFoundation;
+		clearWallChain();
 		lastValidation_ = {};
 		return true;
 	}
@@ -690,18 +721,24 @@ namespace world_sim {
 			return false;
 		}
 		points_.pop_back();
+		// wallHomes_ holds one entry per click, so the removed point's entry goes with it.
+		if (!wallHomes_.empty()) {
+			wallHomes_.pop_back();
+			wallHomeChoice_.reset();
+		}
 		lastPlacement_.reset();
 		lastValidation_ = {};
 		willClose_ = false;		// recomputed on the next move; don't leave a stale closing halo
 		cursorOffBuildableGround = false; // recomputed on the next move
 		wallSegmentRefusal_.clear();
 		wallCommitRefusal_.clear();
+		wallPointHost_ = ec::kInvalidFoundation;
 		modifyPreview_ = {};
 		pendingClose_ = {};
 		if (points_.empty()) {
-			// The chain's host is determined by its first point; once empty, the next
-			// first click re-picks it. A rectangle's first corner was its only point.
-			wallHost_ = ec::kInvalidFoundation;
+			// Once empty, the next first click re-picks the chain's host. A rectangle's first corner was its
+			// only point.
+			clearWallChain();
 			clearRectangle();
 		}
 		return true;
@@ -902,6 +939,9 @@ namespace world_sim {
 			}
 			return {};
 		}
+		if (const std::string refusal = foundationMaterialRefusal(activeMaterial_); !refusal.empty()) {
+			return refusedClose("Can't build here", "foundation: " + refusal);
+		}
 		if (const CloseVerdict& ring = closedShapeCheck(); !ring.accepted) {
 			return ring;
 		}
@@ -925,7 +965,7 @@ namespace world_sim {
 				std::vector<cedar::Vec2> chain = points_;
 				chain.push_back(cursor_);
 				construction::ConstructionWorld trial = constructionWorld_;
-				const WallChainCommit			attempt = commitWallSegments(trial, chain, *preset);
+				const WallChainCommit			attempt = commitWallSegments(trial, chain, *preset, wallHost_, true);
 				if (attempt.rejected > 0) {
 					snapMemoClosedShape_ = refusedClose("Wall rejected", "wall: " + attempt.firstRefusal);
 				}
@@ -986,7 +1026,7 @@ namespace world_sim {
 		}
 		// A wall chain starts on a foundation: off every one, the first click places nothing. The strip
 		// keeps its neutral hint, so this is not a refusal.
-		if (activeTool_ == ToolKind::Wall && points_.empty() && constructionWorld_.foundationAt(geometry::quantize(cursor_)) == ec::kInvalidFoundation) {
+		if (activeTool_ == ToolKind::Wall && points_.empty() && wallPointHost_ == ec::kInvalidFoundation) {
 			return {.proposed = false};
 		}
 		return {};
@@ -1351,6 +1391,10 @@ namespace world_sim {
 			withdrawn
 		);
 		return entity;
+	}
+
+	std::string foundationMaterialRefusal(const std::string& material) {
+		return ConstructionRegistry::Get().getMaterial(material) != nullptr ? std::string() : "unknown material '" + material + "'";
 	}
 
 	bool removalMayBeCancelled(const ecs::World& world, const ec::ConstructionWorld& constructionWorld, ec::RemovalId removal) {
@@ -1779,7 +1823,8 @@ namespace world_sim {
 
 	// =========================================================================
 	// Wall tool. Mirrors the foundation path: snapWall + validateWallPoint live,
-	// per-segment validateWallSegment + commitSegment on finish, one blueprint
+	// commitWallSegments (each pair's span checks and commit, then the seam rule on
+	// the whole chain) on finish, one blueprint
 	// entity per committed segment. The chain is hosted by one foundation, and a
 	// point on its first point closes and commits it.
 	// =========================================================================
@@ -1814,76 +1859,225 @@ namespace world_sim {
 			return false;
 		}
 		for (const geometry::Vec2i64& point : {geometry::quantize(start), geometry::quantize(end)}) {
-			if (world.vertexAt(point) != ec::kInvalidVertex) {
+			const ec::WallSegment* wall = world.getSegment(ec::wallUnderEnd(world, point));
+			if (wall == nullptr || wall->entity == ecs::kInvalidEntity) {
 				continue;
 			}
-			for (const ec::WallSegment& wall : world.segments()) {
-				const ec::Vertex* from = world.getVertex(wall.v0);
-				const ec::Vertex* to = world.getVertex(wall.v1);
-				if (from == nullptr || to == nullptr || wall.entity == ecs::kInvalidEntity || !pointOnSegment(from->pos, to->pos, point)) {
-					continue;
-				}
-				const auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(wall.entity);
-				if (blueprint != nullptr && blueprint->demolishing) {
-					return true;
-				}
+			const auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(wall->entity);
+			if (blueprint != nullptr && blueprint->demolishing) {
+				return true;
 			}
 		}
 		return false;
 	}
 
-	void DrawingSystem::handleWallMove(cedar::Vec2 world, bool freeform) {
-		auto& registry = ConstructionRegistry::Get();
+	DrawingSystem::WallPointCheck DrawingSystem::checkWallPoint(
+		const std::vector<cedar::Vec2>& chain,
+		cedar::Vec2						pointer,
+		bool							freeform,
+		const assets::ThicknessPreset*	preset,
+		ec::FoundationId				foundation
+	) const {
+		const auto&					 registry = ConstructionRegistry::Get();
+		const assets::SnappingConfig snapping = snappingAtZoom();
+		const ec::SnapEngine		 snap(snapping, constructionWorld_);
+		WallPointCheck				 check;
+		check.snap = snap.snapWall(
+			chain,
+			pointer,
+			ec::SnapInput{
+				.aids = UserSettings::Get().drawingAids(),
+				.freeform = freeform,
+				.originCloseRadiusMeters = effectiveOriginCloseRadiusMeters(),
+				.wallHalfThicknessMm = preset != nullptr ? preset->halfThicknessMm : 0,
+				.wallFoundation = foundation,
+				.maxPoints = registry.constraints().maxPoints,
+				.minSegmentLengthMm = registry.constraints().minSegmentLengthMm,
+				.minCornerAngleDegrees = registry.constraints().minCornerAngleDegrees,
+				.minWallJunctionAngleDegrees = registry.constraints().minWallJunctionAngleDegrees,
+			}
+		);
+		// With no foundation named (a first point whose pointer is off every foundation and out of their
+		// catch, carried onto one by a wall end or a guide), the point's own foundation hosts it.
+		const geometry::Vec2i64 snapped = geometry::quantize(check.snap.point);
+		if (foundation == ec::kInvalidFoundation) {
+			check.host = chain.empty() ? constructionWorld_.lowestFoundationAt(snapped) : ec::kInvalidFoundation;
+		} else if (constructionWorld_.isOnFoundation(foundation, snapped)) {
+			check.host = foundation;
+		}
+		if (preset == nullptr) {
+			return check;
+		}
+		// After the first point the chain's foundation hosts every point, on it or not, so the validator says
+		// why a point off it is refused.
+		const ec::FoundationId			host = chain.empty() ? check.host : foundation;
+		const ec::ConstructionValidator validator(registry.constraints(), constructionWorld_);
+		check.validation = validator.validateWallPoint(chain, check.snap.point, *preset, host);
+		// The chain with the point added goes through the chain's own commit, on a copy of the world, so a point drawn
+		// green is one that leaves every segment the chain builds without it still built, and builds its own.
+		if (check.validation.ok() && !chain.empty()) {
+			std::vector<cedar::Vec2> trialChain = chain;
+			trialChain.push_back(check.snap.point);
+			ec::ConstructionWorld trial = constructionWorld_;
+			const WallChainCommit attempt = commitWallSegments(trial, trialChain, *preset, foundation, false);
+			if (attempt.seamSkipped) {
+				// The seam rule judges the chain whole, so the pair the point costs is the first skipped with it and
+				// built without it.
+				std::vector<std::string> without(chain.size() - 1);
+				if (chain.size() >= 2) {
+					ec::ConstructionWorld untouched = constructionWorld_;
+					without = commitWallSegments(untouched, chain, *preset, foundation, false).refusals;
+				}
+				for (std::size_t pair = 0; pair < attempt.refusals.size(); ++pair) {
+					if (!attempt.refusals[pair].empty() && (pair >= without.size() || without[pair].empty())) {
+						check.commitRefusal = attempt.refusals[pair];
+						break;
+					}
+				}
+			} else if (!attempt.refusals.empty() && !attempt.refusals.back().empty()) {
+				// Pair by pair, each earlier pair is judged as it is without the point; only the point's own can differ.
+				check.commitRefusal = attempt.refusals.back();
+			}
+		}
+		return check;
+	}
 
+	bool DrawingSystem::wallHomeTakes(const WallHome& home, const WallPointCheck& check, const assets::ThicknessPreset& preset) const {
+		if (check.snap.closesShape() || check.host != home.foundation || !check.validation.ok() || !check.commitRefusal.empty() ||
+			!pointOnBuildableGround(check.snap.point)) {
+			return false;
+		}
+		if (home.points.empty()) {
+			return true;
+		}
+		std::vector<cedar::Vec2> chain = home.points;
+		chain.push_back(check.snap.point);
+		return placementRefusal({home.points.back(), check.snap.point}).empty() && !wallMeetsItems(constructionWorld_, chain, preset);
+	}
+
+	std::vector<DrawingSystem::WallHome>
+	DrawingSystem::wallHomesAfterClick(cedar::Vec2 pointer, bool freeform, const assets::ThicknessPreset& preset) const {
+		std::vector<WallHome> homes{WallHome{.foundation = wallHost_, .points = points_}};
+		const auto			  addHome = [&](const WallHome& earlier) {
+			 const WallPointCheck check = checkWallPoint(earlier.points, pointer, freeform, &preset, earlier.foundation);
+			 if (wallHomeTakes(earlier, check, preset)) {
+				 WallHome home = earlier;
+				 home.points.push_back(check.snap.point);
+				 homes.push_back(std::move(home));
+			 }
+		};
+		if (wallHomes_.empty()) {
+			// The foundations in the pointer's reach, and those the placed point is on, for a point a wall end
+			// or a guide carried there from outside every catch.
+			std::vector<ec::FoundationId> open = ec::foundationsInReach(constructionWorld_, pointer, snappingAtZoom());
+			for (const ec::FoundationId foundation : constructionWorld_.foundationsAt(geometry::quantize(points_.back()))) {
+				if (std::ranges::find(open, foundation) == open.end()) {
+					open.push_back(foundation);
+				}
+			}
+			for (const ec::FoundationId foundation : open) {
+				if (foundation != wallHost_) {
+					addHome(WallHome{.foundation = foundation});
+				}
+			}
+		} else {
+			for (const WallHome& earlier : wallHomes_.back()) {
+				if (earlier.foundation != wallHost_) {
+					addHome(earlier);
+				}
+			}
+		}
+		std::ranges::sort(homes, {}, &WallHome::foundation);
+		return homes;
+	}
+
+	const DrawingSystem::WallPointCheck*
+	DrawingSystem::showWallHomeForPointer(cedar::Vec2 pointer, bool freeform, const assets::ThicknessPreset* preset) {
+		if (wallHomes_.empty() || wallHomes_.back().size() < 2) {
+			return nullptr;
+		}
+		const std::vector<WallHome>& homes = wallHomes_.back();
+		SnapMemoKey					 key = snapMemoKey(pointer, freeform, preset);
+		key.wallHost = ec::kInvalidFoundation;
+		if (!wallHomeChoice_ || wallHomeChoice_->key != key) {
+			std::vector<ec::FoundationId> among;
+			for (const WallHome& home : homes) {
+				among.push_back(home.foundation);
+			}
+			ec::FoundationId named = ec::pointedFoundation(constructionWorld_, pointer, snappingAtZoom(), among);
+			if (named == ec::kInvalidFoundation) {
+				named = wallHost_;
+			}
+			const auto namedHome = std::ranges::find(homes, named, &WallHome::foundation);
+			assert(namedHome != homes.end() && "the pointer names one of the open homes, or the shown one, which is open");
+			// The named home first, then the rest in id order: the first that takes the point.
+			std::vector<const WallHome*> order{&*namedHome};
+			for (const WallHome& home : homes) {
+				if (home.foundation != named) {
+					order.push_back(&home);
+				}
+			}
+			// When none takes it, the chain goes where its point lands on the foundation: the named one first, so
+			// it stays on the pointer's side, then the one it shows on, then the rest. With the point on none of
+			// them, the named one.
+			std::vector<WallPointCheck> checks;
+			std::optional<std::size_t>	taker;
+			for (const WallHome* home : order) {
+				checks.push_back(checkWallPoint(home->points, pointer, freeform, preset, home->foundation));
+				if (preset != nullptr && wallHomeTakes(*home, checks.back(), *preset)) {
+					taker = checks.size() - 1;
+					break;
+				}
+			}
+			if (!taker) {
+				std::vector<std::size_t> preference(order.size());
+				std::iota(preference.begin(), preference.end(), std::size_t{0});
+				std::ranges::stable_partition(preference.begin() + 1, preference.end(), [&](std::size_t index) {
+					return order[index]->foundation == wallHost_;
+				});
+				const auto landed = std::ranges::find_if(preference, [&](std::size_t index) { return checks[index].host == order[index]->foundation; });
+				taker = landed != preference.end() ? *landed : 0;
+			}
+			wallHomeChoice_ = WallHomeChoice{.key = key, .foundation = order[*taker]->foundation, .check = std::move(checks[*taker])};
+		}
+		const auto home = std::ranges::find(homes, wallHomeChoice_->foundation, &WallHome::foundation);
+		wallHost_ = home->foundation;
+		points_ = home->points;
+		return &wallHomeChoice_->check;
+	}
+
+	void DrawingSystem::clearWallChain() {
+		points_.clear();
+		wallHost_ = ec::kInvalidFoundation;
+		wallHomes_.clear();
+		wallHomeChoice_.reset();
+	}
+
+	void DrawingSystem::handleWallMove(cedar::Vec2 world, bool freeform) {
 		// The snap insets foundation-edge/corner hits by the wall's half-thickness for
 		// outer-face-flush alignment, so resolve the preset first. Without a preset (a
 		// material with no wall config) there is no thickness to measure: snap with no
 		// inset and skip validation below.
-		const auto*		  preset = activePreset();
-		const SnapMemoKey key = snapMemoKey(world, freeform, preset);
+		const auto*					 preset = activePreset();
+		const WallPointCheck* const shownHomeCheck = showWallHomeForPointer(world, freeform, preset);
+		const SnapMemoKey			 key = snapMemoKey(world, freeform, preset);
 		if (!reuseSnapMemo(key)) {
-			const assets::SnappingConfig snapping = snappingAtZoom();
-			const ec::SnapEngine		 snap(snapping, constructionWorld_);
-			snapMemoResult_ = snap.snapWall(
-				points_,
-				world,
-				ec::SnapInput{
-					.aids = key.aids,
-					.freeform = freeform,
-					.originCloseRadiusMeters = effectiveOriginCloseRadiusMeters(),
-					.wallHalfThicknessMm = preset != nullptr ? preset->halfThicknessMm : 0,
-					.maxPoints = registry.constraints().maxPoints,
-					.minSegmentLengthMm = registry.constraints().minSegmentLengthMm,
-					.minCornerAngleDegrees = registry.constraints().minCornerAngleDegrees,
-					.minWallJunctionAngleDegrees = registry.constraints().minWallJunctionAngleDegrees,
-				}
-			);
-			snapMemoValidation_ = {};
-			if (preset != nullptr) {
-				// The host is the foundation the FIRST point landed on. For the live preview
-				// before the first click, probe the cursor's foundation so the colorize and
-				// readouts reflect where the chain would start.
-				ec::FoundationId host = wallHost_;
-				if (host == ec::kInvalidFoundation && points_.empty()) {
-					host = constructionWorld_.foundationAt(geometry::quantize(snapMemoResult_.point));
-				}
-				const ec::ConstructionValidator validator(registry.constraints(), constructionWorld_);
-				snapMemoValidation_ = validator.validateWallPoint(points_, snapMemoResult_.point, *preset, host);
-			}
-			// The segment to the cursor goes through the end of the chain's own commit, on a copy of the
-			// world, so a segment drawn green is one the end of the chain builds.
-			snapMemoWallCommitRefusal_.clear();
-			if (preset != nullptr && snapMemoValidation_.ok() && !points_.empty()) {
-				std::vector<cedar::Vec2> chain = points_;
-				chain.push_back(snapMemoResult_.point);
-				ec::ConstructionWorld trial = constructionWorld_;
-				snapMemoWallCommitRefusal_ = commitWallSegments(trial, chain, *preset).lastRefusal;
-			}
+			// Before the first point the pointer's side names the foundation; after it the chain's host does.
+			const WallPointCheck check = shownHomeCheck != nullptr
+				? *shownHomeCheck
+				: checkWallPoint(
+					  points_, world, freeform, preset, points_.empty() ? ec::pointedFoundation(constructionWorld_, world, snappingAtZoom(), {}) : wallHost_
+				  );
+			snapMemoResult_ = check.snap;
+			snapMemoValidation_ = check.validation;
+			snapMemoWallCommitRefusal_ = check.commitRefusal;
+			snapMemoWallPointHost_ = check.host;
 		}
 		lastSnap_ = snapMemoResult_;
 		cursor_ = lastSnap_.point;
 		lastValidation_ = snapMemoValidation_;
 		wallCommitRefusal_ = snapMemoWallCommitRefusal_;
+		wallPointHost_ = snapMemoWallPointHost_;
 		// Placed items move without the snap's inputs moving, so this is read on every move, outside the memo.
 		if (preset != nullptr && lastValidation_.ok() && !points_.empty()) {
 			std::vector<cedar::Vec2> chain = points_;
@@ -1937,7 +2131,7 @@ namespace world_sim {
 
 		// First point: it must land on a foundation; that foundation hosts the chain.
 		if (points_.empty()) {
-			const ec::FoundationId host = constructionWorld_.foundationAt(geometry::quantize(cursor_));
+			const ec::FoundationId host = wallPointHost_;
 			if (host == ec::kInvalidFoundation) {
 				if (callbacks_.onToast) {
 					callbacks_.onToast("No foundation", "walls must start on a foundation");
@@ -1952,6 +2146,8 @@ namespace world_sim {
 			}
 			wallHost_ = host;
 			points_.push_back(cursor_);
+			wallHomes_.push_back(wallHomesAfterClick(world, freeform, *preset));
+			wallHomeChoice_.reset();
 			recordPlacement();
 			return true;
 		}
@@ -1962,7 +2158,7 @@ namespace world_sim {
 
 		// Subsequent point: it must stay on the host foundation, and the new segment
 		// must pass validation (length, junction angle, containment, clearance).
-		if (constructionWorld_.foundationAt(geometry::quantize(cursor_)) != wallHost_) {
+		if (wallPointHost_ != wallHost_) {
 			if (callbacks_.onToast) {
 				callbacks_.onToast("Off host foundation", "the chain must stay on one foundation");
 			}
@@ -1987,15 +2183,17 @@ namespace world_sim {
 		recordPlacement();
 		if (closes) {
 			commitWallChain();
+			return true;
 		}
+		wallHomes_.push_back(wallHomesAfterClick(world, freeform, *preset));
+		wallHomeChoice_.reset();
 		return true;
 	}
 
 	void DrawingSystem::commitWallChain() {
 		const auto* preset = activePreset();
 		if (preset == nullptr || points_.size() < 2) {
-			points_.clear();
-			wallHost_ = ec::kInvalidFoundation;
+			clearWallChain();
 			lastValidation_ = {};
 			willClose_ = false;
 			pendingClose_ = {};
@@ -2005,15 +2203,14 @@ namespace world_sim {
 		// The whole chain centerline must sit on buildable ground. One off-mesh segment
 		// (e.g. one that bridges water) refuses the WHOLE chain so nothing is stamped.
 		if (!requirePlaceable(points_, "wall")) {
-			points_.clear();
-			wallHost_ = ec::kInvalidFoundation;
+			clearWallChain();
 			lastValidation_ = {};
 			willClose_ = false;
 			pendingClose_ = {};
 			return;
 		}
 
-		const WallChainCommit commit = commitWallSegments(constructionWorld_, points_, *preset);
+		const WallChainCommit commit = commitWallSegments(constructionWorld_, points_, *preset, wallHost_, true);
 
 		// One reconcile after the whole chain: spawns a correctly-sized entity for
 		// every segment created/split above, and destroys any orphaned by a split.
@@ -2032,8 +2229,7 @@ namespace world_sim {
 		}
 
 		// Stay in the tool, ready for the next chain.
-		points_.clear();
-		wallHost_ = ec::kInvalidFoundation;
+		clearWallChain();
 		lastValidation_ = {};
 		willClose_ = false;
 		pendingClose_ = {};
@@ -2042,20 +2238,91 @@ namespace world_sim {
 	DrawingSystem::WallChainCommit DrawingSystem::commitWallSegments(
 		construction::ConstructionWorld&	 into,
 		const std::vector<cedar::Vec2>& chain,
-		const assets::ThicknessPreset&		 preset
+		const assets::ThicknessPreset&		 preset,
+		construction::FoundationId		 host,
+		bool							 chainEnds
+	) const {
+		const assets::ConstraintConfig&		 constraints = ConstructionRegistry::Get().constraints();
+		const std::size_t					 pairs = chain.size() < 2 ? 0 : chain.size() - 1;
+		std::vector<construction::AddedWall> spans;
+		for (std::size_t pair = 0; pair < pairs; ++pair) {
+			spans.push_back(
+				{.start = geometry::quantize(chain[pair]),
+				 .end = geometry::quantize(chain[pair + 1]),
+				 .halfThicknessMm = preset.halfThicknessMm,
+				 .host = host}
+			);
+		}
+		std::vector<std::string> seamRefusals(pairs);
+		if (!construction::ConstructionValidator(constraints, into).reachesAcrossASeam(spans)) {
+			return commitWallPairs(into, chain, preset, host, seamRefusals).chain;
+		}
+		const construction::ConstructionWorld	  before = into;
+		const construction::ConstructionValidator seamJudge(constraints, before);
+		const auto alongSpan = [&spans](std::size_t pair, const geometry::Vec2i64& start, const geometry::Vec2i64& end) {
+			return geometry::withinDistanceOfSegment(start, spans[pair].start, spans[pair].end, ec::kWallJoinToleranceMm) &&
+				   geometry::withinDistanceOfSegment(end, spans[pair].start, spans[pair].end, ec::kWallJoinToleranceMm);
+		};
+		for (;;) {
+			const WallPairsCommit				 attempt = commitWallPairs(into, chain, preset, host, seamRefusals);
+			std::vector<construction::AddedWall> added;
+			for (const std::size_t pair : attempt.committedPairs) {
+				added.push_back(spans[pair]);
+			}
+			std::optional<construction::AddedWall> openEnd;
+			if (!chainEnds && !attempt.committedPairs.empty() && attempt.committedPairs.back() + 1 == pairs) {
+				openEnd = spans.back();
+			}
+			const construction::SeamVerdict verdict = seamJudge.checkSeamClosures(into, added, openEnd);
+			if (verdict.ok()) {
+				WallChainCommit committed = attempt.chain;
+				committed.seamSkipped = std::ranges::any_of(seamRefusals, [](const std::string& reason) { return !reason.empty(); });
+				return committed;
+			}
+			// The pairs a wall the verdict names runs along; when it names none of the chain's own, the last pair
+			// committed. The tool refuses the point that would make either (checkWallPoint), so only the chain's end
+			// (its last pair no longer open) or a world changed under the chain gets here.
+			std::vector<std::size_t> refused;
+			for (const std::size_t pair : attempt.committedPairs) {
+				const bool named = std::ranges::any_of(verdict.walls, [&](construction::SegmentId id) {
+					const construction::WallSegment* wall = into.getSegment(id);
+					const construction::Vertex*		 start = wall != nullptr ? into.getVertex(wall->v0) : nullptr;
+					const construction::Vertex*		 end = wall != nullptr ? into.getVertex(wall->v1) : nullptr;
+					return start != nullptr && end != nullptr && alongSpan(pair, start->pos, end->pos);
+				});
+				if (named) {
+					refused.push_back(pair);
+				}
+			}
+			if (refused.empty()) {
+				refused.push_back(attempt.committedPairs.back());
+			}
+			for (const std::size_t pair : refused) {
+				seamRefusals[pair] = construction::validationReason(verdict.result.code);
+			}
+			into = before;
+		}
+	}
+
+	DrawingSystem::WallPairsCommit DrawingSystem::commitWallPairs(
+		construction::ConstructionWorld& into,
+		const std::vector<cedar::Vec2>&	 chain,
+		const assets::ThicknessPreset&	 preset,
+		construction::FoundationId		 host,
+		const std::vector<std::string>&	 seamRefusals
 	) const {
 		// The validator reads `into`, so each pair is checked against the ones committed before it.
 		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), into);
-		WallChainCommit							  commit;
+		WallPairsCommit							  pairsCommit;
+		WallChainCommit&						  commit = pairsCommit.chain;
 		std::size_t								  pair = 0;
-		const auto								  skip = [&commit, &pair, &chain](const std::string& reason) {
-			 ++commit.rejected;
-			 if (commit.firstRefusal.empty()) {
-				 commit.firstRefusal = reason;
-			 }
-			 if (pair + 2 == chain.size()) {
-				 commit.lastRefusal = reason;
-			 }
+		commit.refusals.resize(chain.size() < 2 ? 0 : chain.size() - 1);
+		const auto skip = [&commit, &pair](const std::string& reason) {
+			++commit.rejected;
+			if (commit.firstRefusal.empty()) {
+				commit.firstRefusal = reason;
+			}
+			commit.refusals[pair] = reason;
 		};
 		// Read once, from the world committed into: every segment of the chain shares it, so the
 		// chain is one owner (D12). A trial on a copy reads the same value the real commit will.
@@ -2065,7 +2332,11 @@ namespace world_sim {
 			const cedar::Vec2 end = chain[pair + 1];
 
 			// Reject-don't-repair: skip the bad segment, keep the rest.
-			if (const construction::ValidationResult check = validator.validateWallSegment(start, end, preset, wallHost_); !check.ok()) {
+			if (!seamRefusals[pair].empty()) {
+				skip(seamRefusals[pair]);
+				continue;
+			}
+			if (const construction::ValidationResult check = validator.validateWallSpan(start, end, preset, host); !check.ok()) {
 				skip(construction::validationReason(check.code));
 				continue;
 			}
@@ -2079,7 +2350,7 @@ namespace world_sim {
 				continue;
 			}
 			const construction::SegmentCommitResult result = into.commitSegment(
-				geometry::quantize(start), geometry::quantize(end), activeMaterial_, activeThicknessPreset_, wallHost_, placementOrder
+				geometry::quantize(start), geometry::quantize(end), activeMaterial_, activeThicknessPreset_, host, placementOrder
 			);
 			if (!result.ok()) {
 				skip("segment rejected");
@@ -2088,8 +2359,9 @@ namespace world_sim {
 			// A single pair can create several segments (drawn through a junction,
 			// or a T-split of an existing wall); count them all as committed.
 			commit.committed += static_cast<int>(result.createdSegments.size());
+			pairsCommit.committedPairs.push_back(pair);
 		}
-		return commit;
+		return pairsCommit;
 	}
 
 	DrawingSystem::DevWallCommit DrawingSystem::devCommitWalls(
@@ -2135,7 +2407,11 @@ namespace world_sim {
 				// the spawned entity mirrors a complete wall and the version bump makes
 				// them enclose a room now). A pre-existing wall this edge T-splits yields
 				// halves that lie OFF [qa,qb]; they must keep their own (e.g. Blueprint)
-				// state rather than be force-completed by the dev call.
+				// state rather than be force-completed by the dev call. The edge's own
+				// pieces end at qa, qb, or a wall end it joins on its way.
+				const auto onEdge = [&qa, &qb](const geometry::Vec2i64& point) {
+					return point == qa || point == qb || ec::restsOnWallInterior(point, qa, qb);
+				};
 				for (const ec::SegmentId id : result.createdSegments) {
 					const ec::WallSegment* seg = constructionWorld_.getSegment(id);
 					if (seg == nullptr) {
@@ -2146,7 +2422,7 @@ namespace world_sim {
 					if (v0 == nullptr || v1 == nullptr) {
 						continue;
 					}
-					if (pointOnSegment(qa, qb, v0->pos) && pointOnSegment(qa, qb, v1->pos)) {
+					if (onEdge(v0->pos) && onEdge(v1->pos)) {
 						constructionWorld_.setSegmentState(id, ec::FoundationState::Built);
 					}
 				}
@@ -2163,7 +2439,7 @@ namespace world_sim {
 			return false;
 		}
 
-		const ec::FoundationId host = constructionWorld_.foundationAt(geometry::quantize(world));
+		const ec::FoundationId host = constructionWorld_.lowestFoundationAt(geometry::quantize(world));
 		if (host == ec::kInvalidFoundation) {
 			if (callbacks_.onToast) {
 				callbacks_.onToast("No foundation", "Ctrl+click an edge inside a foundation");
@@ -2178,7 +2454,7 @@ namespace world_sim {
 
 		// Nearest foundation edge to the click: place a segment along its full span.
 		// (v1 edge fill: the whole edge; gap-aware partial fill against existing walls
-		// is a follow-up. Segments still pass through validateWallSegment, which
+		// is a follow-up. It commits as a chain of one segment, whose span check
 		// rejects an edge already walled as WallsOverlap, so this never double-stacks.)
 		const auto&		  ring = foundation->ring;
 		const std::size_t n = ring.size();
@@ -2216,35 +2492,10 @@ namespace world_sim {
 			return false;
 		}
 
-		auto&					  registry = ConstructionRegistry::Get();
-		ec::ConstructionValidator validator(registry.constraints(), constructionWorld_);
-		construction::ValidationCode code = validator.validateWallSegment(bestA, bestB, *preset, host).code;
-		if (code == construction::ValidationCode::Ok &&
-			wallMeetsItems(constructionWorld_, {bestA, bestB}, *preset)) {
-			code = construction::ValidationCode::MeetsPlacedItem;
-		}
-		std::string refusal = code != construction::ValidationCode::Ok ? construction::validationReason(code) : std::string{};
-		if (refusal.empty() && spanSplitsDemolishingWall(constructionWorld_, bestA, bestB)) {
-			refusal = kWallBeingDemolished;
-		}
-		if (!refusal.empty()) {
+		if (const WallChainCommit commit = commitWallSegments(constructionWorld_, {bestA, bestB}, *preset, host, true);
+			commit.rejected > 0) {
 			if (callbacks_.onToast) {
-				callbacks_.onToast("Edge fill rejected", refusal);
-			}
-			return false;
-		}
-
-		const auto result = constructionWorld_.commitSegment(
-			geometry::quantize(bestA),
-			geometry::quantize(bestB),
-			activeMaterial_,
-			activeThicknessPreset_,
-			host,
-			constructionWorld_.version()
-		);
-		if (!result.ok()) {
-			if (callbacks_.onToast) {
-				callbacks_.onToast("Edge fill failed", "segment rejected");
+				callbacks_.onToast("Edge fill rejected", commit.firstRefusal);
 			}
 			return false;
 		}
@@ -2375,16 +2626,156 @@ namespace world_sim {
 				orphans.push_back(entity);
 			}
 		}
-		for (const ecs::EntityID orphan : orphans) {
-			ecsWorld_->destroyEntity(orphan);
-		}
 
 		// Spawn an entity for every segment that lacks one (newly created chain
 		// segments and the two halves of any split). spawnWallSegmentEntity no-ops
-		// on a segment that already has one, so this is idempotent.
+		// on a segment that already has one, so this is idempotent. The pieces of a
+		// split are grouped by the wall they came from first, since spawning clears it.
+		std::vector<std::pair<ecs::EntityID, std::vector<ec::SegmentId>>> splits;
+		std::vector<ec::SegmentId>										  unspawned;
 		for (const ec::WallSegment& segment : constructionWorld_.segments()) {
-			if (segment.entity == ecs::kInvalidEntity) {
-				spawnWallSegmentEntity(segment.id);
+			if (segment.entity != ecs::kInvalidEntity) {
+				continue;
+			}
+			unspawned.push_back(segment.id);
+			if (segment.splitFrom == ecs::kInvalidEntity) {
+				continue;
+			}
+			const auto group = std::ranges::find_if(splits, [&segment](const auto& split) { return split.first == segment.splitFrom; });
+			if (group != splits.end()) {
+				group->second.push_back(segment.id);
+			} else {
+				splits.push_back({segment.splitFrom, {segment.id}});
+			}
+		}
+		for (const ec::SegmentId id : unspawned) {
+			spawnWallSegmentEntity(id);
+		}
+		for (const auto& [parent, pieces] : splits) {
+			if (std::ranges::find(orphans, parent) != orphans.end()) {
+				shareSplitWallProgress(parent, pieces);
+			}
+		}
+
+		for (const ecs::EntityID orphan : orphans) {
+			ecsWorld_->destroyEntity(orphan);
+		}
+	}
+
+	void DrawingSystem::shareSplitWallProgress(ecs::EntityID parent, const std::vector<ec::SegmentId>& pieces) {
+		const auto* parentBlueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(parent);
+		if (parentBlueprint == nullptr || pieces.empty()) {
+			return;
+		}
+		// Each piece's length is measured in whole millimetres along the axis its drawn line runs most along, so
+		// the pieces' lengths add up to the line's exactly and no float decides a share. The pieces are taken in
+		// order of their lower corner then their upper one, a key no two pieces share, so a tie goes the same way
+		// whichever end the wall was drawn from.
+		struct Piece {
+			ec::SegmentId			 id;
+			geometry::Vec2i64		 lowerCorner;
+			geometry::Vec2i64		 upperCorner;
+			std::int64_t			 length;
+			ecs::StructureBlueprint* blueprint;
+		};
+		std::vector<Piece> ordered;
+		for (const ec::SegmentId id : pieces) {
+			const ec::WallSegment*	 segment = constructionWorld_.getSegment(id);
+			const geometry::Vec2i64& from = constructionWorld_.getVertex(segment->v0)->pos;
+			const geometry::Vec2i64& to = constructionWorld_.getVertex(segment->v1)->pos;
+			const geometry::Vec2i64	 line = segment->lineEnd - segment->lineStart;
+			const bool				 alongX = std::abs(line.x) >= std::abs(line.y);
+			const bool				 fromLower = std::tie(from.x, from.y) < std::tie(to.x, to.y);
+			ordered.push_back(
+				{.id = id,
+				 .lowerCorner = fromLower ? from : to,
+				 .upperCorner = fromLower ? to : from,
+				 .length = alongX ? std::abs(to.x - from.x) : std::abs(to.y - from.y),
+				 .blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(segment->entity)}
+			);
+			if (ordered.back().blueprint == nullptr) {
+				return;
+			}
+		}
+		std::ranges::sort(ordered, [](const Piece& left, const Piece& right) {
+			return std::tie(left.lowerCorner.x, left.lowerCorner.y, left.upperCorner.x, left.upperCorner.y) <
+				   std::tie(right.lowerCorner.x, right.lowerCorner.y, right.upperCorner.x, right.upperCorner.y);
+		});
+		std::vector<std::int64_t>			  lengths;
+		std::vector<ecs::StructureBlueprint*> blueprints;
+		std::int64_t						  totalLength = 0;
+		for (const Piece& piece : ordered) {
+			lengths.push_back(piece.length);
+			blueprints.push_back(piece.blueprint);
+			totalLength += piece.length;
+		}
+		if (totalLength <= 0) {
+			return;
+		}
+
+		// The pieces need what the wall needed, shared by length in whole units that add up to it, rather than
+		// each priced on its own: rounding each piece up would make the wall cost more for being split.
+		for (ecs::StructureBlueprint* blueprint : blueprints) {
+			blueprint->required.clear();
+		}
+		for (const auto& [defName, quantity] : parentBlueprint->required) {
+			const std::vector<uint32_t> shares = shareByLength(quantity, lengths, totalLength);
+			for (std::size_t index = 0; index < pieces.size(); ++index) {
+				if (shares[index] > 0) {
+					blueprints[index]->required.emplace_back(defName, shares[index]);
+				}
+			}
+		}
+
+		// A built wall's pieces are built, holding what they need.
+		if (parentBlueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete) {
+			for (ecs::StructureBlueprint* blueprint : blueprints) {
+				blueprint->delivered = blueprint->required;
+			}
+			return;
+		}
+
+		// Work by length. Delivered materials by length too, each piece's share rounded down and capped at what it
+		// needs, the remainder handed to the pieces with room, in order; the pieces need what the wall needed, so
+		// all of it fits.
+		const auto requiredOf = [](const ecs::StructureBlueprint& blueprint, const std::string& defName) {
+			const auto entry = std::ranges::find_if(blueprint.required, [&defName](const auto& item) { return item.first == defName; });
+			return entry != blueprint.required.end() ? entry->second : 0U;
+		};
+		for (std::size_t index = 0; index < pieces.size(); ++index) {
+			blueprints[index]->delivered.clear();
+			blueprints[index]->workDone = std::min(
+				static_cast<float>(static_cast<double>(parentBlueprint->workDone) * static_cast<double>(lengths[index]) / static_cast<double>(totalLength)),
+				blueprints[index]->workTotal
+			);
+		}
+		for (const auto& [defName, quantity] : parentBlueprint->delivered) {
+			std::vector<uint32_t> shares(pieces.size(), 0U);
+			uint32_t			  handed = 0;
+			for (std::size_t index = 0; index < pieces.size(); ++index) {
+				shares[index] = std::min(
+					requiredOf(*blueprints[index], defName), static_cast<uint32_t>(static_cast<std::int64_t>(quantity) * lengths[index] / totalLength)
+				);
+				handed += shares[index];
+			}
+			for (std::size_t index = 0; index < pieces.size() && handed < quantity; ++index) {
+				const uint32_t extra = std::min(requiredOf(*blueprints[index], defName) - shares[index], quantity - handed);
+				shares[index] += extra;
+				handed += extra;
+			}
+			// More delivered than the wall needed (none should be) goes to the last piece, which drops it below.
+			shares.back() += quantity - handed;
+			for (std::size_t index = 0; index < pieces.size(); ++index) {
+				if (shares[index] > 0) {
+					blueprints[index]->delivered.emplace_back(defName, shares[index]);
+				}
+			}
+		}
+		auto* constructionSystem = ecsWorld_->tryGetSystem<ecs::ConstructionSystem>();
+		for (std::size_t index = 0; index < ordered.size() && constructionSystem != nullptr; ++index) {
+			const ecs::EntityID entity = constructionWorld_.getSegment(ordered[index].id)->entity;
+			if (const auto* position = ecsWorld_->getComponent<ecs::Position>(entity); position != nullptr) {
+				constructionSystem->dropDeliveredBeyondRequired(entity, position->value);
 			}
 		}
 	}
@@ -2427,7 +2818,8 @@ namespace world_sim {
 
 		if (openingSnap_.valid) {
 			ec::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_);
-			openingValidation_ = validator.validateOpening(openingSnap_.segment, openingSnap_.t, type->name, type->material);
+			openingValidation_ =
+				validator.validateOpening(openingSnap_.segment, openingSnap_.t, type->name, type->material, activeOpeningThickness());
 		} else {
 			openingValidation_ = {};
 		}
@@ -2474,7 +2866,8 @@ namespace world_sim {
 			return true;
 		}
 
-		const ec::OpeningId id = constructionWorld_.addOpening(openingSnap_.segment, openingSnap_.t, type->name, type->material);
+		const ec::OpeningId id =
+			constructionWorld_.addOpening(openingSnap_.segment, openingSnap_.t, type->name, type->material, activeOpeningThickness());
 		if (id == ec::kInvalidOpening) {
 			if (callbacks_.onToast) {
 				callbacks_.onToast("Commit failed", "opening rejected");
@@ -2493,14 +2886,16 @@ namespace world_sim {
 		return true;
 	}
 
-	ec::OpeningId DrawingSystem::devCommitOpening(ec::SegmentId segment, float t, const std::string& openingType, bool built) {
+	ec::OpeningId DrawingSystem::devCommitOpening(
+		ec::SegmentId segment, float t, const std::string& openingType, const std::string& thicknessPreset, bool built
+	) {
 		const auto* type = ConstructionRegistry::Get().getOpeningType(openingType);
 		// As the opening tool refuses it: no new opening on a wall marked for demolition.
 		if (type == nullptr || constructionWorld_.getSegment(segment) == nullptr || wallIsDemolishing(segment)) {
 			return ec::kInvalidOpening;
 		}
 
-		const ec::OpeningId id = constructionWorld_.addOpening(segment, t, type->name, type->material);
+		const ec::OpeningId id = constructionWorld_.addOpening(segment, t, type->name, type->material, thicknessPreset);
 		if (id == ec::kInvalidOpening) {
 			return ec::kInvalidOpening;
 		}
@@ -2611,9 +3006,19 @@ namespace world_sim {
 
 		if (activeTool_ == ToolKind::Opening) {
 			s.openingType = activeOpeningType_;
+			s.openingThickness = activeOpeningThickness();
 			if (const auto* type = activeOpeningType()) {
 				s.openingWidthMeters = type->widthMeters;
 				s.material = type->material;
+			}
+			const ec::WallSegment* wall =
+				followingPointer_ && openingSnap_.valid ? constructionWorld_.getSegment(openingSnap_.segment) : nullptr;
+			if (wall != nullptr) {
+				for (const assets::OpeningThickness& thickness : ConstructionRegistry::Get().openingThicknesses()) {
+					if (!ec::openingFitsWall(thickness, *wall)) {
+						s.openingThicknessesRefused.push_back(thickness.name);
+					}
+				}
 			}
 			// Paused, the strip asks for a wall (statusHint's pending hint, no reason).
 			if (!followingPointer_) {
@@ -2739,10 +3144,7 @@ namespace world_sim {
 		return shot;
 	}
 
-	float DrawingSystem::blueprintProgress(bool built, ecs::EntityID entity) const {
-		if (built) {
-			return 1.0F;
-		}
+	float DrawingSystem::blueprintProgress(ecs::EntityID entity) const {
 		if (ecsWorld_ != nullptr) {
 			if (const auto* bp = ecsWorld_->getComponent<ecs::StructureBlueprint>(entity)) {
 				return bp->progress();
@@ -2758,7 +3160,18 @@ namespace world_sim {
 
 		// Geometry + state-derived styling come from the version-keyed cache;
 		// only build progress (ECS blueprint workDone/workTotal) is read per frame.
-		committedCache_.refresh(constructionWorld_, drawnFlat);
+		// A blueprint foundation's step lines follow the detail level the camera's
+		// density picks, as a built floor's faces do.
+		const assets::GameViewConfig& viewConfig = assets::GameViewConfig::Get();
+		committedCache_.refresh(
+			constructionWorld_,
+			drawnFlat,
+			{
+				.detailLevel = assets::detailLevelFor(viewConfig.config().walls.detailLevels, kPixelsPerMeter * camera_->zoom()),
+				.viewRevision = viewConfig.revision(),
+				.foundationHeightMeters = ConstructionRegistry::Get().constraints().foundationHeightMeters,
+			}
+		);
 
 		// Cull to the viewport. The margin covers outline widths and the band
 		// half-thickness so edge geometry doesn't pop at the screen border.
@@ -2775,20 +3188,19 @@ namespace world_sim {
 			return camera_->worldToScreen(w.x, w.y, viewportW, viewportH, kPixelsPerMeter);
 		};
 
-		// --- Committed foundations: build-progress visualization (D8) ----------
-		// Each foundation renders in three layers: a faint translucent "blueprint" base
-		// fill always, then a material-colored fill whose alpha ramps with build progress
-		// (workDone/workTotal from the blueprint entity), then an outline whose weight/
-		// brightness firms up as the structure approaches Built. A proportional opacity
-		// ramp is the slice's progress viz; the baked element-emitter index-prefix (a
-		// deterministic per-element reveal) is the later optimization noted in D8.
+		// --- Unbuilt foundations: the wireframe of the slab, with a fill (D8) ----------
+		// Each renders in three layers over its floor: a faint translucent "blueprint"
+		// base fill always, then a fill in the floor's colour whose alpha ramps with
+		// build progress (workDone/workTotal from the blueprint entity), then its outline
+		// and the lines of the step it will have when built, which firm up as it
+		// approaches Built. A built foundation is drawn by the floor views.
 		std::vector<cedar::Vec2> screen;
 		std::vector<cedar::Vec2> fill;
 		for (const auto& g : committedCache_.foundations()) {
 			if (!g.aabb.intersects(visibleWorld)) {
 				continue;
 			}
-			const float progress = blueprintProgress(g.built, g.entity);
+			const float progress = blueprintProgress(g.entity);
 
 			screen.clear();
 			screen.reserve(g.ring.size());
@@ -2813,10 +3225,9 @@ namespace world_sim {
 			});
 
 			// Layer 2: progress fill, alpha proportional to workDone/workTotal. Ramps from a
-			// barely-there tint at 0% to a solid floor at 100% / Built.
+			// barely-there tint at 0% to nearly the floor's own colour at 100%.
 			if (progress > 0.0F) {
-				const float fillAlpha =
-					g.built ? fs.progressAlphaMax : (fs.progressAlphaMin + (fs.progressAlphaMax - fs.progressAlphaMin) * progress);
+				const float fillAlpha = fs.progressAlphaMin + (fs.progressAlphaMax - fs.progressAlphaMin) * progress;
 				cedar::Primitives::drawTriangles({
 					.vertices = fill.data(),
 					.indices = g.fillIndices.data(),
@@ -2828,16 +3239,25 @@ namespace world_sim {
 				});
 			}
 
-			// Layer 3: outline. A Built foundation wears a darker shade of its own
-			// material; a blueprint keeps the cool outline, firming up toward Built.
+			// Layer 3: the cool outline, and the step's lines in the same line, firming up
+			// toward Built. The fills cover the floor and never the step's face.
 			const float				outlineAlpha = fs.outlineAlphaMin + (fs.outlineAlphaMax - fs.outlineAlphaMin) * progress;
-			const cedar::Color outline = g.built ? worldview::darken(g.matColor, fs.builtEdgeDarken) : toColor(fs.outlineColor, outlineAlpha);
+			const cedar::Color outline = toColor(fs.outlineColor, outlineAlpha);
 			for (std::size_t i = 0; i < screen.size(); ++i) {
 				cedar::Primitives::drawLine({
 					.start = screen[i],
 					.end = screen[(i + 1) % screen.size()],
-					.style = {.color = outline, .width = g.built ? fs.outlineWidthBuilt : fs.outlineWidthBlueprint},
+					.style = {.color = outline, .width = fs.outlineWidthBlueprint},
 					.id = "committed_foundation_edge",
+					.key = 52,
+				});
+			}
+			for (const auto& line : g.stepLines) {
+				cedar::Primitives::drawLine({
+					.start = toScreen(line[0]),
+					.end = toScreen(line[1]),
+					.style = {.color = outline, .width = fs.outlineWidthBlueprint},
+					.id = "committed_foundation_step",
 					.key = 52,
 				});
 			}
@@ -2875,11 +3295,10 @@ namespace world_sim {
 			}
 		}
 
-		// Walls (trimmed bands + junction polygons) and the opening fills in their
-		// gaps, all from the same cache. The z values (50-64) only order committed
-		// construction against itself: the caller flushes this pass before the
-		// entity pass, so they never compete with entity, preview, or UI order.
-		renderCommittedWalls(visibleWorld, viewportW, viewportH);
+		// The centrelines of the wall graphs with no wall view and the openings on them, from the same cache. The
+		// z values (50-64) only order committed construction against itself: the caller flushes this pass before
+		// the entity pass, so they never compete with entity, preview, or UI order.
+		renderCommittedWalls(viewportW, viewportH);
 		renderCommittedOpenings(visibleWorld, viewportW, viewportH);
 	}
 
@@ -3074,7 +3493,7 @@ namespace world_sim {
 
 	} // namespace
 
-	void DrawingSystem::renderCommittedWalls(const cedar::Rect& visibleWorld, int viewportW, int viewportH) {
+	void DrawingSystem::renderCommittedWalls(int viewportW, int viewportH) {
 		const auto& ws = ConstructionRegistry::Get().rendering().wall;
 
 		auto toScreen = [&](cedar::Vec2 w) -> cedar::Vec2 {
@@ -3091,52 +3510,6 @@ namespace world_sim {
 				.id = "committed_wall_fallback",
 				.key = 60,
 			});
-		}
-
-		// Unbuilt walls, flat (walls-with-height 7.6), over the foundations at 50-52: the blueprint base, the material
-		// at its progress alpha, and the cool outline firming up with progress, seams included.
-		std::vector<cedar::Vec2> fill;
-		for (const FlatWallGeom& wall : committedCache_.flatWalls()) {
-			if (!wall.aabb.intersects(visibleWorld)) {
-				continue;
-			}
-			const float progress = blueprintProgress(false, wall.entity);
-			const float fillAlpha = ws.progressAlphaMin + (ws.progressAlphaMax - ws.progressAlphaMin) * progress;
-			const cedar::Color outline = toColor(ws.outlineColor, ws.outlineAlphaMin + (ws.outlineAlphaMax - ws.outlineAlphaMin) * progress);
-
-			if (!wall.fillIndices.empty()) {
-				fill.clear();
-				for (const cedar::Vec2& vertex : wall.fillVertices) {
-					fill.push_back(toScreen(vertex));
-				}
-				cedar::Primitives::drawTriangles({
-					.vertices = fill.data(),
-					.indices = wall.fillIndices.data(),
-					.vertexCount = fill.size(),
-					.indexCount = wall.fillIndices.size(),
-					.color = toColor(ws.blueprintFill),
-					.id = "committed_wall_base",
-					.key = 60,
-				});
-				cedar::Primitives::drawTriangles({
-					.vertices = fill.data(),
-					.indices = wall.fillIndices.data(),
-					.vertexCount = fill.size(),
-					.indexCount = wall.fillIndices.size(),
-					.color = {wall.matColor.r, wall.matColor.g, wall.matColor.b, fillAlpha},
-					.id = "committed_wall_progress",
-					.key = 61,
-				});
-			}
-			for (const auto& edge : wall.outline) {
-				cedar::Primitives::drawLine({
-					.start = toScreen(edge[0]),
-					.end = toScreen(edge[1]),
-					.style = {.color = outline, .width = ws.outlineWidthBlueprint},
-					.id = "committed_wall_edge",
-					.key = 62,
-				});
-			}
 		}
 	}
 
@@ -3169,6 +3542,7 @@ namespace world_sim {
 
 	void DrawingSystem::renderCommittedOpenings(const cedar::Rect& visibleWorld, int viewportW, int viewportH) {
 		const auto& os = ConstructionRegistry::Get().rendering().opening;
+		const auto& ws = ConstructionRegistry::Get().rendering().wall;
 
 		auto toScreen = [&](cedar::Vec2 w) -> cedar::Vec2 {
 			return camera_->worldToScreen(w.x, w.y, viewportW, viewportH, kPixelsPerMeter);
@@ -3179,10 +3553,19 @@ namespace world_sim {
 			if (!g.aabb.intersects(visibleWorld)) {
 				continue;
 			}
-			// Progress styling mirrors walls: a Built opening renders solid, a blueprint
-			// dims with workDone/workTotal from its ECS mirror.
-			const float progress = blueprintProgress(g.built, g.entity);
-			const float alpha = g.built ? 1.0F : (os.progressAlphaMin + (os.progressAlphaMax - os.progressAlphaMin) * progress);
+			if (!g.built) {
+				// A blueprint is lines and no fill here as in a wall view (walls-with-height 7.8).
+				for (std::size_t corner = 0; corner < g.footprint.size(); ++corner) {
+					cedar::Primitives::drawLine({
+						.start = toScreen(g.footprint[corner]),
+						.end = toScreen(g.footprint[(corner + 1) % g.footprint.size()]),
+						.style = {.color = toColor(ws.outlineColor, ws.outlineAlpha), .width = ws.outlineWidthBlueprint},
+						.id = "committed_opening_blueprint",
+						.key = 63,
+					});
+				}
+				continue;
+			}
 			drawOpeningPlan(
 				{
 					.footprint = g.footprint,
@@ -3190,8 +3573,8 @@ namespace world_sim {
 						{
 							.kind = g.window ? worldview::OpeningKind::Window : worldview::OpeningKind::Door,
 							.color = g.matColor,
-							.alpha = alpha,
-							.outlineWidthPixels = g.built ? os.outlineWidthBuilt : os.outlineWidthBlueprint,
+							.alpha = 1.0F,
+							.outlineWidthPixels = os.outlineWidthBuilt,
 						},
 					.style = os,
 					.pixelsPerMeter = pixelsPerMeter,
@@ -3219,6 +3602,7 @@ namespace world_sim {
 		ghost.t = openingSnap_.t;
 		ghost.type = type->name;
 		ghost.material = type->material;
+		ghost.thicknessPreset = activeOpeningThickness();
 		const std::vector<cedar::Vec2> footprint = dequantizeRing(openingFootprint(constructionWorld_, ghost));
 
 		// The committed opening's shape in the green or red validity tint in place of the

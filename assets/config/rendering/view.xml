@@ -29,9 +29,22 @@
   <depthStripMergeMeters>0.02</depthStripMergeMeters>
   <!-- Walls (docs/technical/rendering/walls-with-height.md, section 3.5). shortLift is the
        short-wall view's lift per metre of height, at most heightRatio; the full-height view uses
-       heightRatio. taperFraction is per side, of the wall's thickness. The pixel values are screen
-       pixels. -->
-  <walls shortLift="0.08" taperFraction="0.2" faceMinimumPixels="1" capMinimumPixels="1" strokeMinimumPixels="1"/>
+       heightRatio. taperFraction is per side, of the wall's thickness. heightStepMeters is the
+       height a wall under work rises or falls by at a time. The pixel values are screen
+       pixels; detailLevels are the screen densities, in px a metre, a wall is drawn for. A wall
+       narrower than two faces and a cap at their least widths is a line in its material's colour,
+       lineOutlineMix of the way to the outline colour. At a level under
+       strokeThinBelowPixelsPerMeter a standing wall's strokes are at most strokeWallFraction of
+       its width. A door's or window's notch draws at the levels where it is at least
+       notchMinimumPixels deep at the wall's base. -->
+  <walls shortLift="0.08" taperFraction="0.2" heightStepMeters="0.05" faceMinimumPixels="1" capMinimumPixels="1" strokeMinimumPixels="1"
+         notchMinimumPixels="1" lineOutlineMix="0.60" strokeWallFraction="0.11" strokeThinBelowPixelsPerMeter="24"
+         detailLevels="2, 4, 8, 16, 24, 48, 96, 160"/>
+  <!-- Built floors (walls-with-height.md, section 17). A floor's joints draw at a detail level
+       where its rows are at least this many screen pixels apart; farther out it is its flat
+       colour. At least twice the walls' strokeMinimumPixels, at most 32. Every other pixel
+       rule is the walls'. -->
+  <floors boardMinimumPixels="4"/>
   <!-- Fractions of the cap's width: the line's width, and how far its centre is in from the lit
        edge; lighten is the fraction toward white. -->
   <wallHighlight widthFraction="0.25" insetFraction="0.3" lighten="0.18"/>

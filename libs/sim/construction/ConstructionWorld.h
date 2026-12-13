@@ -42,6 +42,12 @@ namespace construction {
 
 	constexpr FoundationId kInvalidFoundation = 0;
 
+	// How far off another foundation's outline a vertex still touches it: a snapped
+	// edge on a diagonal lands up to about 1 mm off the exact line after quantising,
+	// and that is the zero-gap case. One number for the placement validator and the
+	// floor groups (walls-with-height 17.4).
+	constexpr std::int64_t kFoundationTouchToleranceMm = 2;
+
 	// Lifecycle state kept minimal on purpose. The intermediate gameplay states
 	// from the design spec (clearing footprint, delivering materials, under
 	// construction) are progress on the ECS mirror entity, not topology, so they
@@ -59,13 +65,21 @@ namespace construction {
 	// entity is spawned; kInvalidEntity until then. `mergeTarget` marks a pending
 	// extension (an Add drawn onto a Built foundation): the built foundation it
 	// merges into once it is itself Built. kInvalidFoundation for an ordinary one.
+	// `floorDirection` is the way its boards run (walls-with-height 17.3), in
+	// millimetres, folded so that x > 0, or x == 0 and y > 0. Stored because a merge
+	// and a cut leave no trace of the outline it was taken from: commitFoundation
+	// takes it from the ring, reshapeFoundation retakes it on a Blueprint that is
+	// not a pending extension, commitExtension copies the target's, and removeFoundation
+	// retakes it for an extension left without its target. floorGroups copies it for the
+	// drawing; nothing else reads it.
 	struct Foundation {
-		FoundationId	id = kInvalidFoundation;
-		geometry::Ring	ring;
-		std::string		material;
-		FoundationState state = FoundationState::Blueprint;
-		ecs::EntityID	entity = ecs::kInvalidEntity;
-		FoundationId	mergeTarget = kInvalidFoundation;
+		FoundationId	  id = kInvalidFoundation;
+		geometry::Ring	  ring;
+		std::string		  material;
+		FoundationState	  state = FoundationState::Blueprint;
+		ecs::EntityID	  entity = ecs::kInvalidEntity;
+		FoundationId	  mergeTarget = kInvalidFoundation;
+		geometry::Vec2i64 floorDirection{1, 0};
 		// version() when it was committed, so newer placements rank first for common
 		// lengths (D12). Edits in place and a merge keep it; an extension gets its own.
 		std::uint64_t placementOrder = 0;
@@ -178,6 +192,15 @@ namespace construction {
 		// a drawn chain's first segment, so segments sharing a value are one chain for
 		// common lengths (D12). The halves of a T-junction split keep the split segment's.
 		std::uint64_t placementOrder = 0;
+		// The ECS mirror of the segment this one was split from, so the caller can give the pieces their
+		// shares of its progress; cleared when the caller sets this segment's own entity. Pieces of a piece
+		// split again in the same commit name the first segment's.
+		ecs::EntityID splitFrom = ecs::kInvalidEntity;
+		// The ends of the straight wall this segment was drawn as, copied to every piece a split cuts it into.
+		// A split point rests within the join tolerance of this line (WallJoin.h), so every vertex along a wall
+		// stays that close to the wall as drawn, however many walls join it.
+		geometry::Vec2i64 lineStart{};
+		geometry::Vec2i64 lineEnd{};
 	};
 
 	// A finished wall, the only kind nav cuts doors in and an opening is built on.
@@ -189,13 +212,16 @@ namespace construction {
 	// from the segment's v0 toward v1. Attachment is by id + parameter, not
 	// position, so it survives a T-junction split (the split re-maps t into the
 	// half it falls in). Full opening creation/validation is Epic F; this record
-	// plus the split re-attach are all that is built now.
+	// plus the split re-attach are all that is built now. `thicknessPreset` is the
+	// opening's own thickness, a config NAME resolved against the registry's opening
+	// thickness presets as a segment's is against its material's.
 	struct Opening {
 		OpeningId		id = kInvalidOpening;
 		SegmentId		segment = kInvalidSegment;
 		float			t = 0.0F;
 		std::string		type;
 		std::string		material;
+		std::string		thicknessPreset;
 		FoundationState state = FoundationState::Blueprint;
 		ecs::EntityID	entity = ecs::kInvalidEntity;
 	};
@@ -272,8 +298,9 @@ namespace construction {
 
 		// Whole-foundation demolish. Returns false if the id is unknown. An extension
 		// still attached to the removed foundation keeps its record as an ordinary
-		// foundation (mergeTarget cleared) so no id dangles; gameplay never gets here,
-		// since the demolish cascade tears a pending extension down before its target.
+		// foundation (mergeTarget cleared, its board direction its own ring's) so no id
+		// dangles; gameplay never gets here, since the demolish cascade tears a pending
+		// extension down before its target.
 		// A removal pending on it is dropped with it.
 		bool removeFoundation(FoundationId id);
 
@@ -323,6 +350,20 @@ namespace construction {
 		// committed foundation), which is deterministic and matches "topmost".
 		FoundationId foundationAt(const geometry::Vec2i64& point) const;
 
+		// Whether `point` is on foundation `id`, its outline included. Where foundations meet, a point on the
+		// shared edge is on both.
+		bool isOnFoundation(FoundationId id, const geometry::Vec2i64& point) const;
+
+		// The lowest-id foundation `point` is on, its outline included, or kInvalidFoundation. Where foundations
+		// meet the wall tool takes this one, the same tie as construction::pointedFoundation.
+		FoundationId lowestFoundationAt(const geometry::Vec2i64& point) const;
+
+		// Every foundation `point` is on, its outline included, in ascending id.
+		std::vector<FoundationId> foundationsAt(const geometry::Vec2i64& point) const;
+
+		// Whether a wall hosted on `foundation` ends at `vertex`.
+		bool vertexOnFoundation(const Vertex& vertex, FoundationId foundation) const;
+
 		const Foundation* get(FoundationId id) const;
 
 		const std::vector<Foundation>& foundations() const { return foundations_; }
@@ -345,16 +386,17 @@ namespace construction {
 		//   - UnknownHost if `host` is non-zero and not in the store (zero is the
 		//     unhosted/freestanding sentinel and is accepted; walls today always
 		//     pass a real host, freestanding walls are a future tool).
-		//   - XCrossing if the new segment's interior would properly cross any
-		//     existing segment's interior. T-junctions (an endpoint on a segment's
-		//     interior) are NOT crossings; they split (below). A duplicate of an
-		//     existing segment (same vertex pair) is rejected as Duplicate.
+		//   - XCrossing if the new segment would cross an existing one by more
+		//     than the join tolerance (WallJoin.h). T-junctions (an endpoint
+		//     resting on a segment's interior, to within the tolerance) are NOT
+		//     crossings; they split (below). A duplicate of an existing segment
+		//     (same vertex pair) is rejected as Duplicate.
 		//   - T-junction split: if endpoint a or b lands on the interior of an
-		//     existing segment S, S is split at that point into two new segments;
-		//     if the new segment passes through an existing vertex, the new
-		//     segment is itself split at that vertex. Both directions are handled,
-		//     so the committed graph never has a vertex sitting on a segment's
-		//     interior. See commitSegment in the .cpp for the split mechanics and
+		//     existing segment S (wallUnderEnd), S is split at that point into two
+		//     new segments; if the new segment passes within the tolerance of an
+		//     existing vertex, the new segment is itself split at that vertex.
+		//     Both directions are handled, so the committed graph has the shared
+		//     vertex. See commitSegment in the .cpp for the split mechanics and
 		//     opening re-attach.
 		//
 		// `placementOrder` (D12) is taken by the new segments of the chain; an existing segment split
@@ -427,6 +469,7 @@ namespace construction {
 
 		// Mirror mutators for the ECS-backed gameplay state, parallel to the
 		// foundation ones. Both bump the version. Return false on unknown id.
+		// Setting the entity clears the segment's splitFrom.
 		bool setSegmentState(SegmentId id, FoundationState state);
 		bool setSegmentEntity(SegmentId id, ecs::EntityID entity);
 
@@ -435,8 +478,9 @@ namespace construction {
 		// Attach an opening to a segment at parameter t in [0,1]; t is clamped.
 		// Minimal creation hook so the split re-attach path is testable now; the
 		// OpeningTool's placement validation (margins, overlap) is Epic F.
-		// Returns kInvalidOpening for an unknown segment.
-		OpeningId addOpening(SegmentId segment, float t, std::string type, std::string material);
+		// `thicknessPreset` names the opening's own thickness. Returns kInvalidOpening
+		// for an unknown segment.
+		OpeningId addOpening(SegmentId segment, float t, std::string type, std::string material, std::string thicknessPreset);
 
 		// Mirror mutators for the opening's ECS-backed gameplay state, parallel to the
 		// foundation/segment ones. Both bump the version. Return false on unknown id.

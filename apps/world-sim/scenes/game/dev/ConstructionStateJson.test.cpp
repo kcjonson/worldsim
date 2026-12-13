@@ -1,8 +1,10 @@
 #include "scenes/game/dev/ConstructionStateJson.h"
 
+#include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <string>
 #include <vector>
@@ -38,7 +40,7 @@ TEST(ConstructionStateJson, AFoundationsCornersKeepTheRingsOrderWithoutRepeating
 TEST(ConstructionStateJson, AnOpeningAtTheMiddleOfAWallIsOnTheWallsLine) {
 	construction::ConstructionWorld world;
 	const construction::SegmentId wall = commitWall(world, {13.0F, 0.5F}, {17.0F, 0.5F});
-	const construction::OpeningId door = world.addOpening(wall, 0.5F, "Door", "Wood");
+	const construction::OpeningId door = world.addOpening(wall, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(door, construction::kInvalidOpening);
 	const std::string json = world_sim::openingsJson(world, kNoBlueprint);
 	EXPECT_TRUE(contains(json, "\"wall\":" + std::to_string(wall) + ",\"fractionAlongWall\":0.500,")) << json;
@@ -46,10 +48,24 @@ TEST(ConstructionStateJson, AnOpeningAtTheMiddleOfAWallIsOnTheWallsLine) {
 	EXPECT_TRUE(contains(json, "\"type\":\"Door\"")) << json;
 }
 
+TEST(ConstructionStateJson, AnOpeningNamesItsOwnThicknessAndWhatTheRegistryMakesOfIt) {
+	construction::ConstructionWorld world;
+	const construction::SegmentId wall = commitWall(world, {13.0F, 0.5F}, {17.0F, 0.5F});
+	ASSERT_NE(world.addOpening(wall, 0.5F, "Door", "Wood", "Thick"), construction::kInvalidOpening);
+
+	assets::ConstructionRegistry::Get().clear();
+	EXPECT_TRUE(contains(world_sim::openingsJson(world, kNoBlueprint), "\"thicknessPreset\":\"Thick\",\"thicknessMeters\":0.000,"))
+		<< "a preset the registry does not hold";
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+	const std::string json = world_sim::openingsJson(world, kNoBlueprint);
+	assets::ConstructionRegistry::Get().clear();
+	EXPECT_TRUE(contains(json, "\"material\":\"Wood\",\"thicknessPreset\":\"Thick\",\"thicknessMeters\":0.120,\"wall\":")) << json;
+}
+
 TEST(ConstructionStateJson, ASplitWallKeepsItsOpeningOnAWallThatExists) {
 	construction::ConstructionWorld world;
 	const construction::SegmentId wall = commitWall(world, {0.0F, 0.0F}, {8.0F, 0.0F});
-	ASSERT_NE(world.addOpening(wall, 0.75F, "Door", "Wood"), construction::kInvalidOpening);
+	ASSERT_NE(world.addOpening(wall, 0.75F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 	commitWall(world, {4.0F, -4.0F}, {4.0F, 0.0F});
 	ASSERT_EQ(world.openings().size(), 1U);
 	const construction::SegmentId onWall = world.openings().front().segment;
@@ -62,7 +78,7 @@ TEST(ConstructionStateJson, ASplitWallKeepsItsOpeningOnAWallThatExists) {
 TEST(ConstructionStateJson, AnOpeningWithABlueprintEntityTakesTheFragment) {
 	construction::ConstructionWorld world;
 	const construction::SegmentId wall = commitWall(world, {0.0F, 0.0F}, {4.0F, 0.0F});
-	const construction::OpeningId door = world.addOpening(wall, 0.5F, "Door", "Wood");
+	const construction::OpeningId door = world.addOpening(wall, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(door, construction::kInvalidOpening);
 	const world_sim::BlueprintFragment fragment = [](ecs::EntityID) { return std::string(",\"phase\":\"Clearing\""); };
 	EXPECT_FALSE(contains(world_sim::openingsJson(world, fragment), "\"phase\"")) << "no entity yet";

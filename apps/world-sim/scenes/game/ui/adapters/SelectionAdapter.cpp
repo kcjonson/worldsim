@@ -12,6 +12,7 @@
 #include <ecs/InventoryMass.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
 #include <ecs/components/PlayerControlled.h>
@@ -23,6 +24,7 @@
 #include <ecs/components/Thoughts.h>
 #include <ecs/systems/ThoughtSystem.h>
 
+#include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <sstream>
@@ -36,18 +38,7 @@ namespace world_sim {
 			if (!task.reason.empty()) {
 				return task.reason;
 			}
-			if (!task.isActive()) {
-				return "No task";
-			}
-
-			// Fallback to task type name
-			switch (task.type) {
-				case ecs::TaskType::None:
-					return "None";
-				case ecs::TaskType::Chain:
-					return ecs::kRunningChainLabel;
-			}
-			return "Unknown";
+			return task.isActive() ? ecs::kRunningChainLabel : "No task";
 		}
 
 	} // namespace
@@ -162,6 +153,12 @@ namespace world_sim {
 			data.currentTask = "Controlled";
 		} else if (auto* task = world.getComponent<ecs::Task>(entityId)) {
 			data.currentTask = formatTask(*task);
+			// An episode in bursts reads how many have landed beside its label once the first has ("Venting to Rin, 2 of 6").
+			const auto* episode = world.getComponent<ecs::LowMoodEpisode>(entityId);
+			if (episode != nullptr && episode->bursts > 0 && episode->landed > 0 && task->chain.active() &&
+				task->chain.entryKind == ecs::ChainEntryKind::LowMood && task->chain.lowMood == episode->behavior) {
+				data.currentTask += ", " + std::to_string(std::min(episode->landed, episode->bursts)) + " of " + std::to_string(episode->bursts);
+			}
 		} else {
 			data.currentTask = "Idle";
 		}

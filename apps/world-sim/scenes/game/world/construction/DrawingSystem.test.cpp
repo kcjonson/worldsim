@@ -3,6 +3,7 @@
 
 #include "scenes/game/world/CreekWorldFixture.test.h"
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
+#include "scenes/game/world/construction/DrawingSystemFixture.test.h"
 #include "scenes/game/world/WorldPointer.h"
 #include "UserSettings.h"
 
@@ -12,8 +13,12 @@
 #include <construction/ConstructionValidator.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/RoomDetection.h>
+#include <construction/SeamClosure.h>
 #include <construction/SnapEngine.h>
 #include <construction/WallHostInvariant.test.h>
+#include <nav/NavInputBuilder.h>
+#include <nav/NavMesh.h>
+#include <nav/PathQuery.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/components/Action.h>
@@ -36,11 +41,15 @@
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -50,92 +59,15 @@
 #include <utility>
 #include <vector>
 
-namespace {
-
-	using world_sim::testing::kSeenPoint;
-	using world_sim::testing::kUnseenPoint;
-	using world_sim::testing::kViewportHeight;
-	using world_sim::testing::kViewportWidth;
-
-	std::string constructionConfigFolder() {
-		return (test_support::repoRoot() / "assets" / "config" / "construction").string();
-	}
-
-	// The zoom these cases draw at, 48 px per metre (kPixelsPerMeter 8 times 6): the closest band's, where Round
-	// lengths rounds to 0.1 m. The catch distances are their screen pixels there.
-	constexpr float kDrawingZoom = 6.0F;
-
-	// The drawing settings these cases are written against, set explicitly so they don't follow
-	// the player's defaults: angle steps, align to existing buildings, world-axis guides, and
-	// crossings on, lengths unrounded.
-	world_sim::DrawingSettings testedSettings() {
-		return world_sim::DrawingSettings{
-			.angleSteps = true,
-			.alignToExistingBuildings = true,
-			.guidesFromWorldAxes = true,
-			.guideCrossings = true,
-		};
-	}
-
-	class DrawingVisibilityTest : public ::testing::Test {
-	  protected:
-		void SetUp() override {
-			assets::ConstructionRegistry::Get().clear();
-			ASSERT_TRUE(assets::ConstructionRegistry::Get().load(constructionConfigFolder()));
-			playerSettings = world_sim::UserSettings::Get().drawing;
-			world_sim::UserSettings::Get().drawing = testedSettings();
-			seen.camera.setZoom(kDrawingZoom);
-			drawing = std::make_unique<world_sim::DrawingSystem>(world_sim::DrawingSystem::Args{
-				.world = &seen.world,
-				.camera = &seen.camera,
-				.navigation = nullptr,
-				.callbacks = {.onToast = [this](const std::string& title, const std::string& message) { toasts.emplace_back(title, message); }}
-			});
-		}
-		void TearDown() override {
-			world_sim::UserSettings::Get().drawing = playerSettings;
-			assets::ConstructionRegistry::Get().clear();
-		}
-
-		bool click(glm::vec2 meters) {
-			const glm::vec2 screen = seen.screenOf(meters);
-			return drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
-		}
-		void hover(glm::vec2 meters) {
-			const glm::vec2 screen = seen.screenOf(meters);
-			drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
-		}
-		[[nodiscard]] bool lastToastSaysUnexplored() const {
-			return !toasts.empty() && toasts.back().second.find("unexplored") != std::string::npos;
-		}
-
-		// A 30 m by 20 m foundation across the edge of what is seen, and a built wall along its middle.
-		void buildAcrossTheEdge() {
-			construction::ConstructionWorld& built = drawing->world();
-			const auto foundation = built.commitFoundation(std::vector<cedar::Vec2>{{30.0F, -10.0F}, {60.0F, -10.0F}, {60.0F, 10.0F}, {30.0F, 10.0F}}, "Wood");
-			ASSERT_TRUE(foundation.ok());
-			built.setState(foundation.id, construction::FoundationState::Built);
-			const auto wall = built.commitSegment(
-				geometry::quantize(cedar::Vec2{32.0F, 0.0F}),
-				geometry::quantize(cedar::Vec2{58.0F, 0.0F}),
-				"Wood",
-				"Standard",
-				foundation.id,
-				built.version()
-			);
-			ASSERT_TRUE(wall.ok());
-			for (const construction::SegmentId id : wall.createdSegments) {
-				built.setSegmentState(id, construction::FoundationState::Built);
-			}
-		}
-
-		world_sim::testing::SeenWorld							   seen;
-		world_sim::DrawingSettings								   playerSettings;
-		std::vector<std::pair<std::string, std::string>>		   toasts;
-		std::unique_ptr<world_sim::DrawingSystem> drawing;
-	};
-
-} // namespace
+using world_sim::testing::constructionConfigFolder;
+using world_sim::testing::DrawingVisibilityTest;
+using world_sim::testing::DrawingWallChainTest;
+using world_sim::testing::kDrawingZoom;
+using world_sim::testing::kSeenPoint;
+using world_sim::testing::kUnseenPoint;
+using world_sim::testing::kViewportHeight;
+using world_sim::testing::kViewportWidth;
+using world_sim::testing::testedSettings;
 
 TEST_F(DrawingVisibilityTest, FoundationPointOnUnseenGroundIsRefusedAsUnexplored) {
 	drawing->activateFoundationTool();
@@ -156,6 +88,23 @@ TEST_F(DrawingVisibilityTest, FoundationOnSeenGroundCommits) {
 	}
 	click({0.0F, 0.0F});
 	EXPECT_EQ(drawing->world().foundations().size(), 1U) << (toasts.empty() ? "no toast" : toasts.back().second);
+}
+
+// No foundation is placed in a material the registry does not hold: the dev foundation verb answers a 400 with
+// "foundation: " and this refusal, and the tool refuses the close with the same words.
+TEST_F(DrawingVisibilityTest, AFoundationInAnUnknownMaterialIsRefused) {
+	EXPECT_EQ(world_sim::foundationMaterialRefusal("Wood"), "");
+	EXPECT_EQ(world_sim::foundationMaterialRefusal("Driftglass"), "unknown material 'Driftglass'");
+
+	drawing->setActiveMaterial("Driftglass");
+	drawing->activateFoundationTool();
+	for (const glm::vec2 corner : {glm::vec2{0.0F, 0.0F}, glm::vec2{8.0F, 0.0F}, glm::vec2{8.0F, 8.0F}, glm::vec2{0.0F, 8.0F}}) {
+		click(corner);
+	}
+	click({0.0F, 0.0F});
+	EXPECT_TRUE(drawing->world().foundations().empty());
+	ASSERT_FALSE(toasts.empty());
+	EXPECT_EQ(toasts.back().first + ": " + toasts.back().second, "Can't build here: foundation: unknown material 'Driftglass'");
 }
 
 // The pointer on and near the first point: the click closes and commits a valid shape, so the
@@ -367,76 +316,6 @@ TEST_F(DrawingSnapMemoTest, SwitchingToolsRecomputesWhenNothingElseInTheKeyChang
 	EXPECT_EQ(evaluationsAfterHoveringTwice(kSeenPoint), before + 1);
 }
 
-namespace {
-
-	// The wall tool drawing a room inside a built foundation on seen ground, through mouse input
-	// with the ordinary snaps on.
-	class DrawingWallChainTest : public DrawingVisibilityTest {
-	  protected:
-		static constexpr glm::vec2 kRoom[] = {{-8.0F, -8.0F}, {8.0F, -8.0F}, {8.0F, 8.0F}, {-8.0F, 8.0F}};
-
-		static construction::FoundationId hostFoundation(world_sim::DrawingSystem& tool) {
-			const auto foundation = tool.world().commitFoundation(
-				std::vector<cedar::Vec2>{{-20.0F, -15.0F}, {20.0F, -15.0F}, {20.0F, 15.0F}, {-20.0F, 15.0F}}, "Wood"
-			);
-			EXPECT_TRUE(foundation.ok());
-			tool.world().setState(foundation.id, construction::FoundationState::Built);
-			return foundation.id;
-		}
-		bool clickWith(world_sim::DrawingSystem& tool, glm::vec2 meters) const {
-			const glm::vec2 screen = seen.screenOf(meters);
-			return tool.handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
-		}
-		void clickFreeform(glm::vec2 meters) const {
-			const glm::vec2 screen = seen.screenOf(meters);
-			drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
-		}
-		void hoverFreeform(glm::vec2 meters) const {
-			const glm::vec2 screen = seen.screenOf(meters);
-			drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
-		}
-		void clickRoomCorners(world_sim::DrawingSystem& tool) const {
-			for (const glm::vec2 corner : kRoom) {
-				clickWith(tool, corner);
-			}
-		}
-
-		// Vertex positions and segment end positions, each sorted, so two worlds compare by shape alone.
-		struct Topology {
-			std::vector<geometry::Vec2i64>									   vertices;
-			std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>> segments;
-			bool operator==(const Topology&) const = default;
-		};
-		static Topology topologyOf(const construction::ConstructionWorld& built) {
-			Topology topology;
-			for (const construction::Vertex& vertex : built.vertices()) {
-				topology.vertices.push_back(vertex.pos);
-			}
-			for (const construction::WallSegment& segment : built.segments()) {
-				const geometry::Vec2i64 a = built.getVertex(segment.v0)->pos;
-				const geometry::Vec2i64 b = built.getVertex(segment.v1)->pos;
-				topology.segments.emplace_back(std::min(a, b), std::max(a, b));
-			}
-			std::sort(topology.vertices.begin(), topology.vertices.end());
-			std::sort(topology.segments.begin(), topology.segments.end());
-			return topology;
-		}
-		static void buildEverySegment(construction::ConstructionWorld& built) {
-			std::vector<construction::SegmentId> ids;
-			for (const construction::WallSegment& segment : built.segments()) {
-				ids.push_back(segment.id);
-			}
-			for (const construction::SegmentId id : ids) {
-				built.setSegmentState(id, construction::FoundationState::Built);
-			}
-		}
-		[[nodiscard]] std::string lastToast() const {
-			return toasts.empty() ? "no toast" : toasts.back().first + ": " + toasts.back().second;
-		}
-	};
-
-} // namespace
-
 TEST_F(DrawingWallChainTest, ClickingTheFirstPointClosesAndCommitsTheLoop) {
 	hostFoundation(*drawing);
 	drawing->activateWallTool();
@@ -463,7 +342,7 @@ TEST_F(DrawingWallChainTest, AWallEndOnADoorsSpanIsRefusedEverywhereTheVerdictIs
 	clickWith(*drawing, kRoom[0]);
 	ASSERT_EQ(drawing->world().segments().size(), 4U) << lastToast();
 	const construction::SegmentId south = drawing->world().segments().front().id;
-	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood"), construction::kInvalidOpening);
+	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 
 	drawing->activateWallTool();
 	clickWith(*drawing, {0.0F, 4.0F});
@@ -491,7 +370,7 @@ TEST_F(DrawingWallChainTest, AFirstClickOnADoorsSpanIsRefusedAndPlacesNothing) {
 	clickRoomCorners(*drawing);
 	clickWith(*drawing, kRoom[0]);
 	const construction::SegmentId south = drawing->world().segments().front().id;
-	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood"), construction::kInvalidOpening);
+	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 
 	drawing->activateWallTool();
 	hover({0.0F, -8.0F});
@@ -512,7 +391,7 @@ TEST_F(DrawingWallChainTest, TheDevWallsVerbSkipsASpanThatEndsOnADoor) {
 	clickRoomCorners(*drawing);
 	clickWith(*drawing, kRoom[0]);
 	const construction::SegmentId south = drawing->world().segments().front().id;
-	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood"), construction::kInvalidOpening);
+	ASSERT_NE(drawing->world().addOpening(south, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 
 	const auto skipped = drawing->devCommitWalls({{0.0F, 4.0F}, {0.0F, -8.0F}}, "Wood", "Standard", host, false);
 	EXPECT_EQ(skipped.committed, 0);
@@ -1927,7 +1806,7 @@ TEST_F(DrawingCutTest, ACutOnASuppliedBlueprintCancelsTheWallsItTakesAndKeepsWha
 	const construction::SegmentId	 inCut = wallBlueprint(target, {5.0F, 1.0F}, {7.0F, 1.0F});
 	const construction::SegmentId	 straddling = wallBlueprint(target, {5.0F, 4.05F}, {7.5F, 4.05F});
 	const construction::SegmentId	 kept = wallBlueprint(target, {1.0F, 6.0F}, {4.0F, 6.0F});
-	ASSERT_NE(drawing->devCommitOpening(straddling, 0.5F, "Door", false), construction::kInvalidOpening);
+	ASSERT_NE(drawing->devCommitOpening(straddling, 0.5F, "Door", "Regular", false), construction::kInvalidOpening);
 
 	ecs::StructureBlueprint& site = siteOf(target);
 	ASSERT_EQ(site.required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", requiredFor(64.0F)}}));
@@ -1992,7 +1871,7 @@ TEST_F(DrawingCutTest, ABuiltCutPlacesARemovalThatTakesItsWallsDownThenTheFloor)
 	const construction::SegmentId inCut = drawing->world().segments().back().id;
 	ASSERT_EQ(drawing->devCommitWalls({{5.0F, 4.05F}, {7.5F, 4.05F}}, "Wood", "Standard", target, true).committed, 1);
 	const construction::SegmentId straddling = drawing->world().segments().back().id;
-	const construction::OpeningId door = drawing->devCommitOpening(straddling, 0.5F, "Door", true);
+	const construction::OpeningId door = drawing->devCommitOpening(straddling, 0.5F, "Door", "Regular", true);
 	ASSERT_NE(door, construction::kInvalidOpening);
 	const construction::SegmentId plan = wallBlueprint(target, {5.0F, 2.5F}, {7.0F, 2.5F});
 	ASSERT_EQ(drawing->devCommitWalls({{1.0F, 6.0F}, {4.0F, 6.0F}}, "Wood", "Standard", target, true).committed, 1);
@@ -2185,7 +2064,7 @@ TEST_F(DrawingCutTest, TheDevVerbsKeepOffAPartBeingRemoved) {
 	const auto join = drawing->devCommitWalls({{3.0F, 2.0F}, {3.0F, 6.0F}}, "Wood", "Standard", target, false);
 	EXPECT_EQ(join.committed, 0);
 	EXPECT_EQ(join.skippedOnRemoval, 1) << "it would split the wall being demolished";
-	EXPECT_EQ(drawing->devCommitOpening(bar, 0.5F, "Door", false), construction::kInvalidOpening);
+	EXPECT_EQ(drawing->devCommitOpening(bar, 0.5F, "Door", "Regular", false), construction::kInvalidOpening);
 	const auto kept = drawing->devCommitWalls({{1.0F, 2.0F}, {3.0F, 2.0F}}, "Wood", "Standard", target, false);
 	EXPECT_EQ(kept.committed, 1) << "the floor that stays takes a wall";
 }
@@ -2220,6 +2099,223 @@ TEST_F(DrawingCutTest, EdgeFillKeepsOffAPartBeingRemovedAndAWallBeingDemolished)
 	clickHolding({27.0F, 3.95F}, true);
 	EXPECT_EQ(lastToast(), "Edge fill rejected: the wall is being demolished");
 	ASSERT_NE(drawing->world().getSegment(stem), nullptr) << "not split";
+}
+
+namespace {
+
+	// A wall on the 8 m built floor at about 28 degrees, from (1, 1) to (6, 3.7), and a partition ending on it at
+	// (2.857, 2.003), a millimetre point 0.19 mm off the line between its ends.
+	constexpr glm::vec2 kSlantFrom{1.0F, 1.0F};
+	constexpr glm::vec2 kSlantTo{6.0F, 3.7F};
+	const std::vector<cedar::Vec2> kPartitionOntoSlant{{2.144F, 3.323F}, {2.857F, 2.003F}};
+	// A wall from the slant at three tenths along it, out and back to it at seven tenths: one commit landing on it twice.
+	const std::vector<cedar::Vec2> kVeeOntoSlant{{2.5F, 1.81F}, {3.5F, 4.5F}, {4.5F, 2.89F}};
+
+	using Manifest = std::vector<std::pair<std::string, uint32_t>>;
+
+	uint32_t amountOf(const Manifest& manifest, const std::string& defName) {
+		uint32_t amount = 0;
+		for (const auto& [name, quantity] : manifest) {
+			if (name == defName) {
+				amount += quantity;
+			}
+		}
+		return amount;
+	}
+
+	class DrawingWallSplitTest : public DrawingCutTest {
+	  protected:
+		void SetUp() override {
+			DrawingCutTest::SetUp();
+			target = builtSite();
+			slant = wallBlueprint(target, kSlantFrom, kSlantTo);
+		}
+
+		ecs::StructureBlueprint& slantSite() { return *seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(slant)->entity); }
+
+		void buildTheSlant() {
+			slantSite().phase = ecs::StructureBlueprint::BuildPhase::Complete;
+			slantSite().delivered = slantSite().required;
+			slantSite().workDone = slantSite().workTotal;
+			EXPECT_TRUE(drawing->world().setSegmentState(slant, construction::FoundationState::Built));
+		}
+
+		// Commit `chain`; the slant is gone, cut into pieces.
+		void split(const std::vector<cedar::Vec2>& chain) {
+			EXPECT_GT(drawing->devCommitWalls(chain, "Wood", "Standard", target, false).committed, 0);
+			EXPECT_EQ(drawing->world().getSegment(slant), nullptr);
+		}
+
+		// Every piece cut from the slant, by the line it was drawn as.
+		std::vector<const ecs::StructureBlueprint*> pieces() {
+			const geometry::Vec2i64						from = geometry::quantize(cedar::Vec2{kSlantFrom.x, kSlantFrom.y});
+			const geometry::Vec2i64						to = geometry::quantize(cedar::Vec2{kSlantTo.x, kSlantTo.y});
+			std::vector<const ecs::StructureBlueprint*> found;
+			for (const construction::WallSegment& wall : drawing->world().segments()) {
+				if (wall.lineStart == from && wall.lineEnd == to) {
+					found.push_back(seen.world.getComponent<ecs::StructureBlueprint>(wall.entity));
+				}
+			}
+			return found;
+		}
+
+		static uint32_t total(const std::vector<const ecs::StructureBlueprint*>& blueprints, const std::string& defName, bool delivered) {
+			uint32_t sum = 0;
+			for (const ecs::StructureBlueprint* blueprint : blueprints) {
+				sum += amountOf(delivered ? blueprint->delivered : blueprint->required, defName);
+			}
+			return sum;
+		}
+
+		construction::FoundationId target = construction::kInvalidFoundation;
+		construction::SegmentId	   slant = construction::kInvalidSegment;
+	};
+
+} // namespace
+
+// A partition joining a wall under construction splits it into two pieces that need, between them, what the wall
+// needed, and hold what was delivered to it and the work done on it; nothing drops and nothing is added.
+TEST_F(DrawingWallSplitTest, AWallUnderConstructionKeepsItsMaterialsAndWorkInItsPieces) {
+	const uint32_t required = amountOf(slantSite().required, "Wood");
+	slantSite().delivered = {{"Wood", required * 3 / 5}};
+	slantSite().workDone = slantSite().workTotal * 0.4F;
+	const float workDone = slantSite().workDone;
+	split(kPartitionOntoSlant);
+	const auto cut = pieces();
+	ASSERT_EQ(cut.size(), 2U);
+	EXPECT_EQ(total(cut, "Wood", false), required);
+	EXPECT_EQ(total(cut, "Wood", true), required * 3 / 5);
+	EXPECT_NEAR(cut[0]->workDone + cut[1]->workDone, workDone, 1e-3F);
+	EXPECT_TRUE(drops.empty());
+}
+
+// A wall with everything delivered splits into pieces with everything delivered: none waits for one more unit.
+TEST_F(DrawingWallSplitTest, AFullyDeliveredWallSplitsIntoFullyDeliveredPieces) {
+	const uint32_t required = amountOf(slantSite().required, "Wood");
+	slantSite().delivered = slantSite().required;
+	split(kPartitionOntoSlant);
+	const auto cut = pieces();
+	ASSERT_EQ(cut.size(), 2U);
+	EXPECT_EQ(total(cut, "Wood", false), required);
+	for (const ecs::StructureBlueprint* piece : cut) {
+		EXPECT_EQ(amountOf(piece->delivered, "Wood"), amountOf(piece->required, "Wood"));
+	}
+	EXPECT_TRUE(drops.empty());
+}
+
+// Each material is shared on its own: the pieces need what the wall needed of each, and hold what was delivered of each.
+TEST_F(DrawingWallSplitTest, AWallNeedingTwoMaterialsSharesEach) {
+	slantSite().required = {{"Wood", 7}, {"Rock", 5}};
+	slantSite().delivered = {{"Wood", 7}, {"Rock", 2}};
+	split(kPartitionOntoSlant);
+	const auto cut = pieces();
+	ASSERT_EQ(cut.size(), 2U);
+	EXPECT_EQ(total(cut, "Wood", false), 7U);
+	EXPECT_EQ(total(cut, "Rock", false), 5U);
+	EXPECT_EQ(total(cut, "Wood", true), 7U);
+	EXPECT_EQ(total(cut, "Rock", true), 2U);
+	for (const ecs::StructureBlueprint* piece : cut) {
+		EXPECT_EQ(amountOf(piece->delivered, "Wood"), amountOf(piece->required, "Wood"));
+		EXPECT_LE(amountOf(piece->delivered, "Rock"), amountOf(piece->required, "Rock"));
+	}
+	EXPECT_TRUE(drops.empty());
+}
+
+// One wall landing on the slant twice cuts it into three pieces, which need what it needed and hold what it held.
+TEST_F(DrawingWallSplitTest, AWallLandingOnAWallTwiceInOneCommitSplitsItIntoThree) {
+	const uint32_t required = amountOf(slantSite().required, "Wood");
+	slantSite().delivered = {{"Wood", required - 1}};
+	split(kVeeOntoSlant);
+	const auto cut = pieces();
+	ASSERT_EQ(cut.size(), 3U);
+	EXPECT_EQ(total(cut, "Wood", false), required);
+	EXPECT_EQ(total(cut, "Wood", true), required - 1);
+	EXPECT_TRUE(drops.empty());
+}
+
+// A wall split at its middle shares an odd amount the same way whichever end it was drawn from: the odd unit
+// goes to the piece with the lower corner.
+TEST_F(DrawingWallSplitTest, AnEvenSplitSharesTheSameWayWhicheverEndTheWallWasDrawnFrom) {
+	for (const bool reversed : {false, true}) {
+		const float			y = reversed ? 7.3F : 6.5F;
+		const glm::vec2		left{1.0F, y};
+		const glm::vec2		right{7.0F, y};
+		const construction::SegmentId bar = wallBlueprint(target, reversed ? right : left, reversed ? left : right);
+		seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->required = {{"Wood", 7}};
+		EXPECT_GT(drawing->devCommitWalls({{4.0F, y - 0.4F}, {4.0F, y}}, "Wood", "Standard", target, false).committed, 0);
+		ASSERT_EQ(drawing->world().getSegment(bar), nullptr) << "split";
+		for (const construction::WallSegment& wall : drawing->world().segments()) {
+			if (wall.lineStart.y != geometry::quantize(cedar::Vec2{0.0F, y}).y || wall.lineEnd.y != wall.lineStart.y) {
+				continue;
+			}
+			const bool	   lowerPiece = std::min(drawing->world().getVertex(wall.v0)->pos.x, drawing->world().getVertex(wall.v1)->pos.x) == 1000;
+			const uint32_t wood = amountOf(seen.world.getComponent<ecs::StructureBlueprint>(wall.entity)->required, "Wood");
+			EXPECT_EQ(wood, lowerPiece ? 4U : 3U) << (reversed ? "drawn right to left" : "drawn left to right");
+		}
+	}
+	// A wall a millimetre off vertical, split half a millimetre off its line: both pieces have the same lower corner,
+	// so the upper corners decide, and the odd unit goes to the top piece whichever end the wall was drawn from.
+	for (const bool upward : {false, true}) {
+		const geometry::Vec2i64 bottom = upward ? geometry::Vec2i64{7701, 500} : geometry::Vec2i64{7201, 4500};
+		const geometry::Vec2i64 top = upward ? geometry::Vec2i64{7700, 3500} : geometry::Vec2i64{7200, 7500};
+		const geometry::Vec2i64 joint{top.x, (top.y + bottom.y) / 2};
+		const geometry::Vec2i64 from = upward ? bottom : top;
+		const geometry::Vec2i64 to = upward ? top : bottom;
+		ASSERT_EQ(drawing->devCommitWalls({geometry::dequantize(from), geometry::dequantize(to)}, "Wood", "Standard", target, false).committed, 1);
+		const construction::SegmentId bar = drawing->world().segments().back().id;
+		seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->required = {{"Wood", 7}};
+		const geometry::Vec2i64 partitionStart{joint.x - 1000, joint.y};
+		EXPECT_GT(drawing->devCommitWalls({geometry::dequantize(partitionStart), geometry::dequantize(joint)}, "Wood", "Standard", target, false).committed, 0);
+		ASSERT_EQ(drawing->world().getSegment(bar), nullptr) << "split";
+		int pieces = 0;
+		for (const construction::WallSegment& wall : drawing->world().segments()) {
+			if (wall.lineStart != from || wall.lineEnd != to) {
+				continue;
+			}
+			++pieces;
+			const bool	   topPiece = std::max(drawing->world().getVertex(wall.v0)->pos.y, drawing->world().getVertex(wall.v1)->pos.y) == top.y;
+			const uint32_t wood = amountOf(seen.world.getComponent<ecs::StructureBlueprint>(wall.entity)->required, "Wood");
+			EXPECT_EQ(wood, topPiece ? 4U : 3U) << (upward ? "drawn upward" : "drawn downward");
+		}
+		EXPECT_EQ(pieces, 2);
+	}
+}
+
+// A built wall splits into built pieces holding exactly what they need, which is what the wall needed.
+TEST_F(DrawingWallSplitTest, ABuiltWallSplitsIntoTwoBuiltPieces) {
+	const uint32_t required = amountOf(slantSite().required, "Wood");
+	buildTheSlant();
+	split(kPartitionOntoSlant);
+	const auto cut = pieces();
+	ASSERT_EQ(cut.size(), 2U);
+	EXPECT_EQ(total(cut, "Wood", false), required);
+	for (const ecs::StructureBlueprint* piece : cut) {
+		EXPECT_EQ(piece->phase, ecs::StructureBlueprint::BuildPhase::Complete);
+		EXPECT_EQ(piece->delivered, piece->required);
+	}
+	EXPECT_TRUE(drops.empty());
+}
+
+// Taking down both pieces of a split built wall returns no more than taking down the wall would have.
+TEST_F(DrawingWallSplitTest, DemolishingThePiecesOfABuiltWallReturnsNoMoreThanTheWall) {
+	buildTheSlant();
+	const float	   refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
+	const uint32_t wholeWall = amountOf(slantSite().salvage(refundPercent), "Wood");
+	split(kPartitionOntoSlant);
+	uint32_t returned = 0;
+	for (const ecs::StructureBlueprint* piece : pieces()) {
+		returned += amountOf(piece->salvage(refundPercent), "Wood");
+	}
+	EXPECT_LE(returned, wholeWall);
+	std::vector<construction::SegmentId> ids;
+	for (const construction::WallSegment& wall : drawing->world().segments()) {
+		if (wall.lineStart == geometry::quantize(cedar::Vec2{kSlantFrom.x, kSlantFrom.y})) {
+			ids.push_back(wall.id);
+		}
+	}
+	for (const construction::SegmentId id : ids) {
+		EXPECT_TRUE(drawing->demolishWall(id).given);
+	}
 }
 
 // Demolishing the foundation, or the building, cancels its pending removal outright: the order is dropped with its goals
@@ -2263,7 +2359,7 @@ namespace {
 			target = builtSite();
 			inCut = builtWall({5.0F, 1.0F}, {7.0F, 1.0F});
 			straddling = builtWall({5.0F, 4.05F}, {7.5F, 4.05F});
-			door = drawing->devCommitOpening(straddling, 0.5F, "Door", true);
+			door = drawing->devCommitOpening(straddling, 0.5F, "Door", "Regular", true);
 			ASSERT_NE(door, construction::kInvalidOpening);
 			playerOrdered = builtWall({5.0F, 2.5F}, {7.0F, 2.5F});
 			blueprintOf(drawing->world().getSegment(playerOrdered)->entity).demolishing = true;
@@ -2341,7 +2437,7 @@ namespace {
 		// The shipped chains, wired once for every test: they outlive each test's world, whose actions read them.
 		static ecs::testing::WiredChains& shippedChains() {
 			static ecs::testing::WiredChains chains = ecs::testing::WiredChains::of(
-				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 			);
 			return chains;
 		}
@@ -2601,7 +2697,8 @@ TEST_F(DrawingCloseTest, ARemovalCancelsWithNoConstructionCallbacks) {
 }
 
 // A wall drawn to end on the interior of a wall marked for demolition would split it, and the halves would come back
-// unmarked with all their work: the join is refused in the preview and at the click.
+// unmarked with all their work: the join is refused in the preview and at the click, and at a slant for an end a
+// fraction of a millimetre off the wall as for one exactly on it.
 TEST_F(DrawingCutTest, AWallJoiningAWallBeingDemolishedIsRefused) {
 	const construction::FoundationId target = builtSite();
 	ASSERT_EQ(drawing->devCommitWalls({{1.0F, 6.0F}, {7.0F, 6.0F}}, "Wood", "Standard", target, true).committed, 1);
@@ -2624,6 +2721,14 @@ TEST_F(DrawingCutTest, AWallJoiningAWallBeingDemolishedIsRefused) {
 	hoverFreeform({4.0F, 6.05F});
 	hoverFreeform({4.0F, 6.0F});
 	EXPECT_TRUE(drawing->status().valid) << "a wall standing takes the join: " << drawing->status().message;
+	drawing->deactivate();
+
+	const construction::SegmentId slant = wallBlueprint(target, kSlantFrom, kSlantTo);
+	seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(slant)->entity)->demolishing = true;
+	const world_sim::DrawingSystem::DevWallCommit outcome = drawing->devCommitWalls(kPartitionOntoSlant, "Wood", "Standard", target, false);
+	EXPECT_EQ(outcome.committed, 0);
+	EXPECT_EQ(outcome.skippedOnRemoval, 1);
+	EXPECT_NE(drawing->world().getSegment(slant), nullptr) << "not split";
 }
 
 // An addition to a blueprint with materials delivered stays refused, from the first point.
@@ -2666,7 +2771,7 @@ TEST_F(DrawingCutTest, ACutTakesOneLegOfAnLAndKeepsTheOther) {
 	const construction::SegmentId longLeg = segmentBetween(drawing->world(), {3.0F, 2.0F}, {3.0F, 7.0F});
 	ASSERT_NE(shortLeg, construction::kInvalidSegment);
 	ASSERT_NE(longLeg, construction::kInvalidSegment);
-	const construction::OpeningId door = drawing->devCommitOpening(longLeg, 0.6F, "Door", false);
+	const construction::OpeningId door = drawing->devCommitOpening(longLeg, 0.6F, "Door", "Regular", false);
 	ASSERT_NE(door, construction::kInvalidOpening);
 	const float doorAlong = drawing->world().getOpening(door)->t;
 
@@ -2693,7 +2798,7 @@ TEST_F(DrawingCutTest, ACutTakesOneHalfOfATsBarAndKeepsTheRest) {
 	ASSERT_NE(westHalf, construction::kInvalidSegment) << "the bar is split at the stem";
 	ASSERT_NE(eastHalf, construction::kInvalidSegment);
 	ASSERT_NE(stem, construction::kInvalidSegment);
-	const construction::OpeningId window = drawing->devCommitOpening(eastHalf, 0.5F, "Window", false);
+	const construction::OpeningId window = drawing->devCommitOpening(eastHalf, 0.5F, "Window", "Regular", false);
 	ASSERT_NE(window, construction::kInvalidOpening);
 
 	const auto outcome = drawing->applyModify(target, {{0.0F, 4.0F}, {2.0F, 4.0F}, {2.0F, 6.0F}, {0.0F, 6.0F}}, true);
@@ -2835,15 +2940,15 @@ TEST(DrawingCutText, CountsTheWallsAndTheOpeningsByType) {
 	EXPECT_EQ(world_sim::cutTakesText(cut, world), "Cancels 1 wall blueprint");
 	cut.takenWalls = {wall.id, wall.id};
 	cut.takenOpenings = {
-		world.addOpening(wall.id, 0.2F, "Window", "Wood"),
-		world.addOpening(wall.id, 0.5F, "Door", "Wood"),
-		world.addOpening(wall.id, 0.8F, "Door", "Wood")
+		world.addOpening(wall.id, 0.2F, "Window", "Wood", "Regular"),
+		world.addOpening(wall.id, 0.5F, "Door", "Wood", "Regular"),
+		world.addOpening(wall.id, 0.8F, "Door", "Wood", "Regular")
 	};
 	EXPECT_EQ(world_sim::cutTakesText(cut, world), "Cancels 2 wall blueprints, 2 doors, 1 window");
-	cut.takenOpenings.push_back(world.addOpening(wall.id, 0.65F, "SlidingDoor", "Wood"));
+	cut.takenOpenings.push_back(world.addOpening(wall.id, 0.65F, "SlidingDoor", "Wood", "Regular"));
 	EXPECT_EQ(world_sim::cutTakesText(cut, world), "Cancels 2 wall blueprints, 2 doors, 1 sliding door, 1 window")
 		<< "a name of two words reads as two";
-	cut.takenOpenings.push_back(world.addOpening(wall.id, 0.35F, "XLDoor", "Wood"));
+	cut.takenOpenings.push_back(world.addOpening(wall.id, 0.35F, "XLDoor", "Wood", "Regular"));
 	EXPECT_EQ(world_sim::cutTakesText(cut, world), "Cancels 2 wall blueprints, 2 doors, 1 sliding door, 1 window, 1 xl door")
 		<< "a capital run reads as one word";
 	cut.subtract = false;
@@ -2863,9 +2968,9 @@ TEST(DrawingCutText, ABuiltCutSaysWhatItDemolishesThenWhatItCancels) {
 	ASSERT_TRUE(built.ok() && alsoBuilt.ok() && planned.ok());
 	ASSERT_TRUE(world.setSegmentState(built.id, construction::FoundationState::Built));
 	ASSERT_TRUE(world.setSegmentState(alsoBuilt.id, construction::FoundationState::Built));
-	const construction::OpeningId door = world.addOpening(built.id, 0.5F, "Door", "Wood");
+	const construction::OpeningId door = world.addOpening(built.id, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_TRUE(world.setOpeningState(door, construction::FoundationState::Built));
-	const construction::OpeningId plannedWindow = world.addOpening(alsoBuilt.id, 0.5F, "Window", "Wood");
+	const construction::OpeningId plannedWindow = world.addOpening(alsoBuilt.id, 0.5F, "Window", "Wood", "Regular");
 
 	construction::FoundationModifyResult cut;
 	cut.subtract = true;
@@ -4434,6 +4539,57 @@ TEST_F(DrawingOpeningSnapshotTest, ADoorClickOnABlueprintWallPlacesAnOpeningBlue
 	ASSERT_EQ(drawing->world().openings().size(), 2U) << lastToast();
 	EXPECT_EQ(drawing->world().openings().back().type, "Window");
 	EXPECT_EQ(drawing->world().openings().back().state, construction::FoundationState::Blueprint);
+}
+
+// One thickness pick serves the door and the window tools, and each places it. No shipped thickness is over a
+// shipped wall's, so the refusal is seen with one more preset, 0.25 m, over the Standard wall's 0.20 m.
+TEST_F(DrawingOpeningSnapshotTest, TheToolsPlaceThePickedThicknessAndRefuseOneThickerThanTheWall) {
+	const std::filesystem::path	   folder = constructionConfigFolder();
+	std::ifstream				   shipped(folder / "materials.xml");
+	std::string					   materials((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+	const std::size_t			   firstType = materials.find("<Type");
+	ASSERT_NE(firstType, std::string::npos);
+	materials.insert(firstType, "<Thickness name=\"Vault\"><thicknessMeters>0.25</thicknessMeters></Thickness>");
+	const test_support::TempFolder temporary("opening-thickness");
+	std::ofstream(temporary.path() / "materials.xml") << materials;
+	assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
+	registry.clear();
+	ASSERT_TRUE(registry.loadMaterials((temporary.path() / "materials.xml").string()));
+	ASSERT_TRUE(registry.loadConstraints((folder / "constraints.xml").string()));
+	ASSERT_TRUE(registry.loadSnapping((folder / "snapping.xml").string()));
+	registry.loadRendering((folder / "rendering.xml").string());
+
+	hover({4.0F, -26.0F});
+	EXPECT_EQ(drawing->status().openingThickness, "Regular") << "the registry's default until the strip picks";
+	EXPECT_EQ(drawing->status().openingThicknessesRefused, std::vector<std::string>{"Vault"});
+	EXPECT_TRUE(drawing->status().valid);
+
+	drawing->setActiveOpeningThickness("Thin");
+	click({4.0F, -26.0F});
+	ASSERT_EQ(drawing->world().openings().size(), 1U) << lastToast();
+	EXPECT_EQ(drawing->world().openings().front().thicknessPreset, "Thin");
+
+	drawing->activateOpeningTool("Window");
+	EXPECT_EQ(drawing->status().openingThickness, "Thin");
+	hover({2.4F, -26.0F});
+	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+
+	// The pick is judged against the wall under the pointer at once, with no move between.
+	drawing->setActiveOpeningThickness("Vault");
+	EXPECT_FALSE(drawing->status().valid);
+	EXPECT_EQ(drawing->status().message, "thicker than the wall");
+	click({2.4F, -26.0F});
+	EXPECT_EQ(drawing->world().openings().size(), 1U);
+	EXPECT_EQ(lastToast(), "Invalid opening: thicker than the wall");
+
+	hover({-8.0F, -22.0F});
+	EXPECT_TRUE(drawing->status().openingThicknessesRefused.empty()) << "off a wall every preset is offered";
+
+	drawing->setActiveOpeningThickness("Thick");
+	click({2.4F, -26.0F});
+	ASSERT_EQ(drawing->world().openings().size(), 2U) << lastToast();
+	EXPECT_EQ(drawing->world().openings().back().type, "Window");
+	EXPECT_EQ(drawing->world().openings().back().thicknessPreset, "Thick");
 }
 
 TEST_F(DrawingOpeningSnapshotTest, AWallMarkedForDemolitionTakesNoNewOpening) {

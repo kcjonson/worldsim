@@ -111,13 +111,15 @@ namespace {
 								.frameCounter = 0,
 								.drawBound = bound,
 			};
-			worldview::RenderStats stats;
-			renderer->emitSorted(items, static_cast<uint32_t>(items.size()), context, stats);
+			worldview::RenderStats	stats;
+			worldview::UploadBudget uploads;
+			renderer->emitSorted(items, static_cast<uint32_t>(items.size()), context, stats, uploads, walls);
 			return stats;
 		}
 
 		uint32_t							   box = 0;
 		std::unique_ptr<worldview::InstancedEntityRenderer> renderer;
+		worldview::WallViews				   walls; // none built: the stream here holds no wall
 		std::vector<assets::PlacedEntity>	   records;
 		std::vector<assets::Upright>		   uprights;
 	};

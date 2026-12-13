@@ -10,6 +10,8 @@
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Attributes.h"
+#include "../components/Inventory.h"
+#include "../components/Needs.h"
 #include "../components/LowMood.h"
 #include "../components/Mood.h"
 #include "../components/PlayerControlled.h"
@@ -101,6 +103,12 @@ namespace ecs {
 		/// The most candidates of a target query the dev verb `episode` looks through for the target it is given.
 		constexpr std::size_t kMostNamedTargetCandidates = 64;
 
+		/// The season the clock is in; the first, with no clock, as the roll reads the time 0 with none.
+		[[nodiscard]] int seasonOf(const World& world) {
+			const auto* clock = world.tryGetSystem<TimeSystem>();
+			return clock != nullptr ? clock->seasonNumber() : 0;
+		}
+
 		/// A behavior's ramp at `mood`: 0 above its start, 1 at or below its full, linear between; 1 at every mood with no
 		/// ramp.
 		[[nodiscard]] double rampAt(const assets::LowMoodEntry& entry, float mood) {
@@ -113,12 +121,50 @@ namespace ecs {
 			return static_cast<double>(entry.ramp->start - mood) / static_cast<double>(entry.ramp->start - entry.ramp->full);
 		}
 
-		/// What a thought about a drawn target is about: the entity it is, else its kind of thing, else nothing.
+		/// Every step of `chain` gives a thought.
+		[[nodiscard]] bool onlyThinks(const assets::ChainEntry& chain) {
+			return std::ranges::all_of(chain.steps, [](const assets::ChainStep& step) { return std::holds_alternative<assets::ThinkStep>(step.step); });
+		}
+
+		/// `chain`, or a chain it runs or fetches with, sets down what it took.
+		[[nodiscard]] bool dropsTaken(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, std::size_t depth) {
+			for (const assets::ChainStep& step : library.chains[chain.index].steps) {
+				const assets::EntryHandle<assets::ChainEntry> nested = assets::nestedChain(step);
+				if (std::holds_alternative<assets::DropStep>(step.step) ||
+					(nested.valid() && depth + 1 < ChainProgress::kMaxDepth && dropsTaken(library, nested, depth + 1))) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// What a thought about a drawn target is about: the goods drawn from a storage container ("Ate the last Berry"),
+		/// else the entity it is, else its kind of thing, else nothing.
 		[[nodiscard]] ThoughtSubject subjectOf(const ChainTarget& target) {
+			if (target.kind == ChainTarget::Kind::StorageContainer && target.item != 0) {
+				return ThoughtSubject::aboutKind(target.item);
+			}
 			if (target.entity != kInvalidEntity) {
 				return ThoughtSubject::aboutEntity(target.entity);
 			}
 			return target.defNameId != 0 ? ThoughtSubject::aboutKind(target.defNameId) : ThoughtSubject::aboutNothing();
+		}
+
+		/// A behavior's label as its card and toast read it, `{target}` unfilled: its id when it has none.
+		[[nodiscard]] const std::string& labelOf(const assets::BehaviorEntry& behavior) {
+			return behavior.label.empty() ? behavior.id : behavior.label;
+		}
+
+		/// Whom an episode in bursts got most off his chest to: the colonist who received the most of its bursts, the one
+		/// who received the latest of them on a tie.
+		[[nodiscard]] ThoughtSubject mostHeard(const LowMoodEpisode& episode) {
+			const BurstReceiver* most = nullptr;
+			for (const BurstReceiver& receiver : episode.receivers) {
+				if (most == nullptr || receiver.heard > most->heard || (receiver.heard == most->heard && receiver.lastRun > most->lastRun)) {
+					most = &receiver;
+				}
+			}
+			return most != nullptr ? ThoughtSubject::aboutEntity(most->colonist) : ThoughtSubject::aboutNothing();
 		}
 
 	} // namespace
@@ -308,11 +354,18 @@ namespace ecs {
 			}
 			const float room = episodes.affinity.most - affinityBaseline(*world, entity, behavior.lowMood->affinities, episodes.affinity);
 			learned->learned = std::min(learned->learned + episodes.affinity.rise, room);
+			const int season = seasonOf(*world);
+			learned->picksInSeason = learned->picksIn(season) + 1;
+			learned->pickedInSeason = season;
 			tendencies->inARow = tendencies->lastPicked == picked ? tendencies->inARow + 1 : 1;
 			tendencies->lastPicked = picked;
 		}
+		// An episode whose chain only gives thoughts changes nothing in the world, so it never takes him off what he is
+		// doing: no work suspended, no sleep woken, no control taken, for a thought.
+		const assets::EntryHandle<assets::ChainEntry> effect = behavior.lowMood->effect.handle;
+		const bool									  thoughtsOnly = onlyThinks(library->chains[effect.index]);
 		// An episode takes him from the player, by the release the player's own uses, before it is held.
-		const bool takenFromControl = world->hasComponent<PlayerControlled>(entity);
+		const bool takenFromControl = !thoughtsOnly && world->hasComponent<PlayerControlled>(entity);
 		if (takenFromControl) {
 			releaseControl(entity);
 		}
@@ -321,7 +374,13 @@ namespace ecs {
 		world->addComponent<LowMoodEpisode>(
 			entity,
 			LowMoodEpisode{
-				.behavior = picked, .target = drawn, .targetName = targetName, .pickedAt = now, .cooldownHours = behavior.lowMood->cooldownHours
+				.behavior = picked,
+				.target = drawn,
+				.targetName = targetName,
+				.pickedAt = now,
+				.cooldownHours = behavior.lowMood->cooldownHours,
+				.setsDownTaken = dropsTaken(*library, behavior.lowMood->effect.handle, 0),
+				.bursts = behavior.lowMood->bursts,
 			}
 		);
 		// The announcement is the episode's entry in his Log: what he does, about whom, and what set it off.
@@ -342,8 +401,17 @@ namespace ecs {
 				});
 			}
 		}
-		requestDecision(task);
 		LOG_INFO(Engine, "[AI] Entity %llu: episode %s begins", static_cast<unsigned long long>(entity), behavior.id.c_str());
+		if (thoughtsOnly) {
+			if (auto* actions = world->tryGetSystem<ActionSystem>()) {
+				actions->giveThoughts(entity, drawn, effect);
+			} else {
+				LOG_ERROR(Engine, "[AI] Entity %llu: episode %s gives no thoughts: no ActionSystem", static_cast<unsigned long long>(entity), behavior.id.c_str());
+			}
+			endEpisode(entity, "it only gives thoughts", true);
+			return;
+		}
+		requestDecision(task);
 		if (takenFromControl && onControlTaken) {
 			onControlTaken(entity);
 		}
@@ -360,6 +428,17 @@ namespace ecs {
 			.bumps = assets::PriorityConfig::Get().bumps(m_rungs.lowMood),
 			.self = ClaimExclusion::of(task),
 		};
+		// A take to full or a packful claims that share of its target: what fills him at its nutrition, or what his pack has
+		// room for of it.
+		if (behavior.amountOnTarget == assets::StepAmount::Pack) {
+			request.claims.packOf = world->getComponent<Inventory>(asker.creature);
+		} else if (behavior.fill.has_value()) {
+			const auto*	  needs = world->getComponent<NeedsComponent>(asker.creature);
+			const uint8_t slot = needs != nullptr ? chainNeedSlots.slotOf(*needs, behavior.fill->need) : kNoNeedSlot;
+			if (slot != kNoNeedSlot) {
+				request.claims.mealShortfall = std::max(behavior.fill->upTo - needs->at(slot).value, 0.0F);
+			}
+		}
 		return request;
 	}
 
@@ -386,11 +465,12 @@ namespace ecs {
 		if (world->hasComponent<LowMoodEpisode>(colonist)) {
 			return EpisodeRefusal::InEpisode;
 		}
-		// As the roll never wakes a sleeper, neither does the dev verb.
-		if (const auto* action = world->getComponent<Action>(colonist); action != nullptr && action->asleep()) {
+		const assets::LowMoodEntry& entry = *library->behaviors[handle.index].lowMood;
+		// As the roll never wakes a sleeper, neither does the dev verb; a behavior that only gives thoughts wakes nobody.
+		if (const auto* action = world->getComponent<Action>(colonist);
+			action != nullptr && action->asleep() && !onlyThinks(library->chains[entry.effect.handle.index])) {
 			return EpisodeRefusal::Asleep;
 		}
-		const assets::LowMoodEntry& entry = *library->behaviors[handle.index].lowMood;
 		if (!entry.target.has_value() && target.has_value()) {
 			return EpisodeRefusal::TakesNoTarget;
 		}
@@ -430,16 +510,34 @@ namespace ecs {
 		}
 		const assets::EpisodeAffinity& tuning = assets::MoodConfig::Get().episodes().affinity;
 		const auto*					   tendencies = world->getComponent<MoodTendencies>(colonist);
+		const int					   season = seasonOf(*world);
 		for (const CreatureChains::LowMoodBehavior& behavior : creature->lowMood) {
 			const assets::BehaviorEntry& entry = library->behaviors[behavior.behavior.index];
 			const BehaviorAffinity*		 learned = tendencies != nullptr ? tendencies->affinityFor(behavior.behavior) : nullptr;
+			const float affinity = affinityOf(*world, colonist, entry.lowMood->affinities, learned != nullptr ? learned->learned : 0.0F, tuning);
 			readings.push_back({
 				.behavior = &entry.id,
-				.affinity = affinityOf(*world, colonist, entry.lowMood->affinities, learned != nullptr ? learned->learned : 0.0F, tuning),
+				.affinity = affinity,
 				.baseline = affinityBaseline(*world, colonist, entry.lowMood->affinities, tuning),
+				.tendency = affinity >= tuning.tendencyAt ? &entry.lowMood->tendency : nullptr,
+				.picksThisSeason = learned != nullptr ? learned->picksIn(season) : 0U,
 			});
 		}
 		return readings;
+	}
+
+	std::vector<AIDecisionSystem::RollWeight> AIDecisionSystem::lastRollOf(EntityID colonist) const {
+		std::vector<RollWeight> weights;
+		const auto*				tendencies = world->getComponent<MoodTendencies>(colonist);
+		if (tendencies == nullptr || library == nullptr) {
+			return weights;
+		}
+		for (const BehaviorWeight& held : tendencies->lastRoll) {
+			if (held.behavior.valid() && held.behavior.index < library->behaviors.size()) {
+				weights.push_back({.behavior = &library->behaviors[held.behavior.index].id, .weight = held.weight});
+			}
+		}
+		return weights;
 	}
 
 	std::optional<assets::EntryHandle<assets::BehaviorEntry>> AIDecisionSystem::pickLowMood(
@@ -501,6 +599,12 @@ namespace ecs {
 				lowMoodCandidates.push_back(candidate);
 			}
 		}
+		if (auto* held = world->getComponent<MoodTendencies>(entity)) {
+			held->lastRoll.clear();
+			for (const LowMoodCandidate& candidate : lowMoodCandidates) {
+				held->lastRoll.push_back({.behavior = candidate.behavior, .weight = candidate.weight});
+			}
+		}
 		if (lowMoodCandidates.empty()) {
 			return std::nullopt;
 		}
@@ -526,7 +630,7 @@ namespace ecs {
 		}
 		const assets::BehaviorEntry& behavior = library->behaviors[held->behavior.index];
 		const Task&					 task = decision.currentTask;
-		const bool runs = task.type == TaskType::Chain && task.chain.active() && task.chain.entryKind == ChainEntryKind::LowMood &&
+		const bool runs = task.chain.active() && task.chain.entryKind == ChainEntryKind::LowMood &&
 						  task.chain.lowMood == held->behavior;
 		// An episode is never resumed: once its chain has run, it ends with it, finished or taken over by a critical need.
 		if (held->started && !runs) {
@@ -574,7 +678,7 @@ namespace ecs {
 		}
 		EvaluatedOption option;
 		option.tier = m_rungs.lowMood;
-		option.reason = behavior.label.empty() ? behavior.id.c_str() : behavior.label.c_str();
+		option.reason = labelOf(behavior).c_str();
 		option.lowMoodLabel = true;
 		option.labelTarget = held->targetName;
 		const assets::EntryHandle<assets::ChainEntry> effect = behavior.lowMood->effect.handle;
@@ -590,7 +694,7 @@ namespace ecs {
 			return;
 		}
 		const auto offered = std::ranges::find_if(trace.options, [this](const EvaluatedOption& option) {
-			return option.taskType == TaskType::Chain && option.chainOffer < chainOffers.size() &&
+			return option.chainOffer < chainOffers.size() &&
 				   chainOffers[option.chainOffer].kind == ChainEntryKind::LowMood;
 		});
 		// A pick waits for nothing but an action that cannot be interrupted: one a higher rung takes, or that cannot be had
@@ -607,15 +711,41 @@ namespace ecs {
 		}
 	}
 
-	std::optional<std::string> AIDecisionSystem::lowMoodLabelOf(EntityID colonist, const Task& task) const {
+	const std::string* AIDecisionSystem::lowMoodCardOf(const Task& task) const {
 		const assets::EntryHandle<assets::BehaviorEntry> behavior = task.chain.lowMood;
-		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::LowMood || library == nullptr ||
+		if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::LowMood || library == nullptr ||
 			!behavior.valid() || behavior.index >= library->behaviors.size()) {
+			return nullptr;
+		}
+		return &library->behaviors[behavior.index].lowMood->card;
+	}
+
+	std::optional<AIDecisionSystem::EpisodeToast> AIDecisionSystem::episodeToastOf(EntityID colonist) const {
+		const auto* held = world->getComponent<LowMoodEpisode>(colonist);
+		if (held == nullptr || library == nullptr || held->behavior.index >= library->behaviors.size()) {
 			return std::nullopt;
 		}
-		const assets::BehaviorEntry& entry = library->behaviors[behavior.index];
-		const auto*					 held = world->getComponent<LowMoodEpisode>(colonist);
-		return lowMoodLabelText(entry.label.empty() ? entry.id : entry.label, held != nullptr ? held->targetName : nullptr);
+		const assets::BehaviorEntry& behavior = library->behaviors[held->behavior.index];
+		if (behavior.lowMood->toast == assets::ToastLevel::None) {
+			return std::nullopt;
+		}
+		return EpisodeToast{
+			.level = behavior.lowMood->toast,
+			.text = lowMoodLabelText(labelOf(behavior), held->targetName),
+		};
+	}
+
+	std::optional<std::string> AIDecisionSystem::renameEpisodeTarget(EntityID colonist, const ChainTarget& target) {
+		auto* held = world->getComponent<LowMoodEpisode>(colonist);
+		if (held == nullptr || held->bursts == 0 || library == nullptr || held->behavior.index >= library->behaviors.size()) {
+			return std::nullopt;
+		}
+		const assets::BehaviorEntry& behavior = library->behaviors[held->behavior.index];
+		if (!behavior.lowMood->target.has_value()) {
+			return std::nullopt;
+		}
+		held->targetName = keepTargetName(lowMoodTargetName(*world, target));
+		return lowMoodLabelText(labelOf(behavior), held->targetName);
 	}
 
 	const std::string* AIDecisionSystem::keepTargetName(std::string name) {
@@ -645,10 +775,39 @@ namespace ecs {
 		if (auto* tendencies = world->getComponent<MoodTendencies>(colonist)) {
 			tendencies->cooldownEndsAt = now + (static_cast<double>(ended.cooldownHours) * kSimulationSecondsPerGameHour);
 		}
-		// Relief comes from a run that ran its course (its chain to its end, or one of its own ends), never an interruption,
-		// and any relief ends the stack holding it together builds.
+		// Goods its chain took to set down, and had not when it ended, go down where he stands as its drop would have left
+		// them; what a chain keeps (a hoard) stays his.
+		if (ended.takenQuantity > 0 && ended.setsDownTaken) {
+			if (auto* actions = world->tryGetSystem<ActionSystem>()) {
+				actions->dropOnGround(colonist, ended.takenItem, ended.takenQuantity);
+			}
+		}
 		auto* thoughts = world->tryGetSystem<ThoughtSystem>();
-		if (!(ended.chainFinished || ranItsCourse) || entry.relief == assets::Relief::None || thoughts == nullptr) {
+		if (thoughts == nullptr) {
+			return;
+		}
+		// Whoever was on his way to what he took is told who took it once he has eaten any of it, however it ended.
+		if (!entry.reliefWanted.empty() && ended.ateTaken) {
+			if (const std::optional<ThoughtEventTypeId> wanted = thoughts->types().findType(entry.reliefWanted)) {
+				for (const EntityID other : ended.wantedBy) {
+					if (world->isAlive(other) && world->getComponent<Mood>(other) != nullptr) {
+						thoughts->create({.colonist = other, .eventType = *wanted, .subject = ThoughtSubject::aboutEntity(colonist)});
+					}
+				}
+			} else {
+				LOG_ERROR(Engine, "[AI] Relief names a thought type the thought types lack (%s)", entry.reliefWanted.c_str());
+			}
+		}
+		// Relief comes from a run that ran its course (its chain to its end, or one of its own ends), never an interruption;
+		// an episode in bursts gives its share for the bursts that landed however it ended, none when that rounds to 0. Any
+		// relief ends the stack holding it together builds.
+		const bool inBursts = ended.bursts > 0;
+		if ((!inBursts && !(ended.chainFinished || ranItsCourse)) || entry.relief == assets::Relief::None) {
+			return;
+		}
+		const assets::ReliefSize& size = episodes.relief[static_cast<std::size_t>(entry.relief)];
+		const float				  mood = inBursts ? burstAmount(size.mood, ended.landed, ended.bursts) : size.mood;
+		if (inBursts && mood == 0.0F) {
 			return;
 		}
 		const std::optional<ThoughtEventTypeId> relief = thoughts->types().findType(entry.reliefThought);
@@ -657,13 +816,17 @@ namespace ecs {
 			LOG_ERROR(Engine, "[AI] Relief names a thought type the thought types lack (%s, %s)", entry.reliefThought.c_str(), episodes.reliefEnds.c_str());
 			return;
 		}
+		// After bursts, a relief whose words name somebody names whom he got most off his chest to, and one whose words
+		// name nobody is about nobody.
+		const ThoughtType& reliefType = thoughts->types().type(*relief);
+		const bool		   namesSubject = reliefType.label.find("{subject}") != std::string::npos ||
+								  std::ranges::any_of(reliefType.lines, &ThoughtLine::namesSubject);
 		thoughts->endEveryHeld(colonist, *stack);
-		const assets::ReliefSize& size = episodes.relief[static_cast<std::size_t>(entry.relief)];
 		thoughts->create({
 			.colonist = colonist,
 			.eventType = *relief,
-			.subject = subjectOf(ended.target),
-			.moodEffect = MoodEffect::timed(size.mood, size.gameHours),
+			.subject = !inBursts ? subjectOf(ended.target) : namesSubject ? mostHeard(ended) : ThoughtSubject::aboutNothing(),
+			.moodEffect = MoodEffect::timed(mood, size.gameHours),
 		});
 	}
 

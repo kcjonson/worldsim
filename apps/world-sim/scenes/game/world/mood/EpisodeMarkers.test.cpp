@@ -1,0 +1,118 @@
+// What tells the player a colonist is in a mood episode: the marker over his head in the world and the badge on his
+// roster card, both read from the episode he holds. See /docs/design/game-systems/colonists/mood.md (Where it shows in
+// the UI).
+
+#include "EpisodeMarkers.h"
+
+#include "scenes/game/ui/adapters/ColonistAdapter.h"
+
+#include <ecs/ColonyMembership.h>
+#include <ecs/World.h>
+#include <ecs/components/Action.h>
+#include <ecs/components/Colonist.h>
+#include <ecs/components/Task.h>
+#include <ecs/components/LowMood.h>
+#include <ecs/components/Mood.h>
+#include <ecs/components/Transform.h>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+
+namespace world_sim {
+
+	namespace {
+
+		ecs::EntityID colonistAt(ecs::World& world, const char* name, glm::vec2 at) {
+			const ecs::EntityID colonist = world.createEntity();
+			world.addComponent<ecs::Position>(colonist, ecs::Position{at});
+			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = name});
+			world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 20.0F});
+			ecs::joinColony(world, colonist);
+			return colonist;
+		}
+
+	} // namespace
+
+	// A marker stands over each colony member holding an episode, at his position, and over nobody else: not a colonist
+	// with no episode, and not one who has left the colony.
+	TEST(EpisodeMarkersTest, AMarkerStandsOverEachMemberHoldingAnEpisode) {
+		ecs::World			world;
+		const ecs::EntityID sulking = colonistAt(world, "Bob", {3.0F, 4.0F});
+		colonistAt(world, "Mara", {6.0F, 1.0F});
+		const ecs::EntityID gone = colonistAt(world, "Rin", {9.0F, 2.0F});
+		world.addComponent<ecs::LowMoodEpisode>(sulking, ecs::LowMoodEpisode{});
+		world.addComponent<ecs::LowMoodEpisode>(gone, ecs::LowMoodEpisode{});
+		ecs::leaveColony(world, gone);
+
+		const std::vector<EpisodeMarker> markers = episodeMarkers(world);
+		ASSERT_EQ(markers.size(), 1U);
+		EXPECT_EQ(markers.front().colonist, sulking);
+		EXPECT_FLOAT_EQ(markers.front().headTop.x, 3.0F);
+		EXPECT_LE(markers.front().headTop.y, 4.0F) << "at or above where he stands";
+
+		world.removeComponent<ecs::LowMoodEpisode>(sulking);
+		EXPECT_TRUE(episodeMarkers(world).empty()) << "the marker goes as the episode ends";
+	}
+
+	// The marker flashes as each burst of an episode in bursts begins, for a fixed real time from the frame that first
+	// sees it, whatever the game's speed: the game clock standing still (paused) does not hold it, and a burst that began
+	// long ago in game time (fast forward) still flashes its whole real time. An episode with no burst begun never flashes.
+	TEST(EpisodeMarkersTest, TheMarkerFlashesAsABurstBegins) {
+		ecs::World			world;
+		const ecs::EntityID venting = colonistAt(world, "Bob", {0.0F, 0.0F});
+		world.addComponent<ecs::LowMoodEpisode>(venting, ecs::LowMoodEpisode{.bursts = 6});
+		EpisodeMarkers markers;
+		const auto	   flashing = [&](double realSeconds) {
+			  const std::vector<EpisodeMarker> drawn = markers.frame(world, realSeconds);
+			  return drawn.size() == 1 && drawn.front().flashing;
+		};
+		EXPECT_FALSE(flashing(100.0)) << "no burst begun";
+		world.getComponent<ecs::LowMoodEpisode>(venting)->burstBeganAt = 30.0;
+		EXPECT_TRUE(flashing(101.0)) << "the first frame to see it";
+		EXPECT_TRUE(flashing(101.0 + (kBurstFlashRealSeconds * 0.5)));
+		EXPECT_FALSE(flashing(101.0 + kBurstFlashRealSeconds)) << "over in real time, though the game clock stood still";
+		EXPECT_FALSE(flashing(200.0));
+		world.getComponent<ecs::LowMoodEpisode>(venting)->burstBeganAt = 30.25;
+		EXPECT_TRUE(flashing(200.0)) << "again at the next burst";
+		EXPECT_TRUE(flashing(200.0 + (kBurstFlashRealSeconds * 0.9))) << "its whole real time at any speed";
+		EXPECT_EQ(episodeMarkers(world).front().flashing, false) << "the plain list flashes nothing";
+	}
+
+	// The roster card reads the episode as its badge: on while he holds one, off once it ends.
+	TEST(EpisodeMarkersTest, TheCardsBadgeFollowsTheEpisode) {
+		ecs::World			world;
+		const ecs::EntityID sulking = colonistAt(world, "Bob", {0.0F, 0.0F});
+		const ecs::EntityID content = colonistAt(world, "Mara", {2.0F, 0.0F});
+		world.addComponent<ecs::LowMoodEpisode>(sulking, ecs::LowMoodEpisode{});
+		const auto badgeOf = [&world](ecs::EntityID colonist) {
+			const std::vector<adapters::ColonistData> cards = adapters::getColonists(world);
+			const auto card = std::ranges::find(cards, colonist, &adapters::ColonistData::id);
+			return card != cards.end() && card->inEpisode;
+		};
+		EXPECT_TRUE(badgeOf(sulking));
+		EXPECT_FALSE(badgeOf(content));
+		world.removeComponent<ecs::LowMoodEpisode>(sulking);
+		EXPECT_FALSE(badgeOf(sulking));
+	}
+
+	// An episode's action shows no progress on the card or the panel, which read it alike: an hours-long mood is no meter
+	// filling. The same action out of an episode shows how far along it is.
+	TEST(EpisodeMarkersTest, AnEpisodeShowsNoProgress) {
+		ecs::World			world;
+		const ecs::EntityID sulking = colonistAt(world, "Bob", {0.0F, 0.0F});
+		ecs::Task			task;
+		task.chain.depth = 1;
+		task.chain.entryKind = ecs::ChainEntryKind::Need;
+		world.addComponent<ecs::Task>(sulking, task);
+		const ecs::ActionValues sulk{.id = "sulk", .label = "Sulk", .seconds = 10.0F};
+		ecs::Action				action = ecs::Action::fromEntry(sulk);
+		action.duration = 10.0F;
+		action.elapsed = 5.0F;
+		world.addComponent<ecs::Action>(sulking, action);
+		EXPECT_FLOAT_EQ(adapters::getColonistActivity(world, sulking).progress, 0.5F);
+		world.addComponent<ecs::LowMoodEpisode>(sulking, ecs::LowMoodEpisode{});
+		EXPECT_LT(adapters::getColonistActivity(world, sulking).progress, 0.0F);
+	}
+
+} // namespace world_sim

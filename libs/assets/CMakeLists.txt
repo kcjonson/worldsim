@@ -12,6 +12,7 @@ add_library(assets
     assets/PartsList.cpp
     assets/UseAreaRoom.cpp
     assets/FaceTone.cpp
+    assets/DepthStrips.cpp
     assets/ItemView.cpp
     assets/StrokeBands.cpp
     assets/ItemOverlays.cpp

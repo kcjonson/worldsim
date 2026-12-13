@@ -109,6 +109,8 @@
   <Term name="asleep" result="Truth"/>
   <!-- The edible units in the pack, which an action that consumes eats from. -->
   <Term name="carried_food" result="Number"/>
+  <!-- The mass in kilograms he can still carry: his carry capacity less what he carries, tools aside. -->
+  <Term name="pack_room" result="Number"/>
   <Term name="hours_worked" result="Number">
     <Parameter type="Number"/>
   </Term>
@@ -119,6 +121,8 @@
   <Term name="affinity" result="Number">
     <Parameter type="Symbol" symbols="behavior"/>
   </Term>
+  <!-- His roll line: the mood under which he may have episodes, the tuning's line slid by his personality. -->
+  <Term name="roll_line" result="Number"/>
   <!-- Mood has been under the first number for at least the second, in game hours. -->
   <Term name="time_below" result="Truth">
     <Parameter type="Number"/>

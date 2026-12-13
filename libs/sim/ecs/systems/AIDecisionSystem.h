@@ -200,7 +200,8 @@ struct ChainOffer {
 	const assets::IdleRow* idleRow = nullptr;
 	/// The step after its first `go` takes a meal, which its first target's claim quantity is sized to.
 	bool meal = false;
-	/// What the steps its resolution reached do: the step after its first `go` takes (sized as a meal or not), or it
+	/// What the steps its resolution reached do: the step after its first `go` takes (sized to eat, as a meal or to full,
+	/// or not), or it
 	/// consumes before it walks. All false for an offer not resolved.
 	bool takes = false;
 	bool takesMealAmount = false;
@@ -393,9 +394,22 @@ public:
 	/// The label of the order whose chain `task` runs; none for any other task.
 	[[nodiscard]] const std::string* orderLabelOf(const Task& task) const;
 
-	/// The label of the low-mood behavior whose episode `colonist`'s `task` runs (its id when it gives none), its `{target}`
-	/// naming the target his episode drew; none for any other task.
-	[[nodiscard]] std::optional<std::string> lowMoodLabelOf(EntityID colonist, const Task& task) const;
+	/// The roster card's text for the low-mood behavior whose episode `task` runs (its `card`); none for any other task.
+	[[nodiscard]] const std::string* lowMoodCardOf(const Task& task) const;
+
+	/// The toast an episode's act raises: its behavior's level, and its label with `{target}` named ("Venting to Rin"),
+	/// which the player reads under the colonist's name (mood.md, Toasts and alerts).
+	struct EpisodeToast {
+		assets::ToastLevel level = assets::ToastLevel::None;
+		std::string		   text;
+	};
+
+	/// The toast of the episode `colonist` holds; none with no episode, or for a behavior whose level is none.
+	[[nodiscard]] std::optional<EpisodeToast> episodeToastOf(EntityID colonist) const;
+
+	/// The episode `colonist` holds names `target` in its label from now on, the creature a burst's walk was drawn to;
+	/// the label as the player reads it, or none for no episode, one not in bursts, or a behavior with no target.
+	std::optional<std::string> renameEpisodeTarget(EntityID colonist, const ChainTarget& target);
 
 	/// Why the dev verb `episode` started none.
 	enum class EpisodeRefusal : uint8_t {
@@ -408,7 +422,7 @@ public:
 		NoSuchBehavior,
 		/// He is in an episode already.
 		InEpisode,
-		/// He is asleep, which no episode wakes him from.
+		/// He is asleep and the behavior would wake him: only one that only gives thoughts leaves a sleeper asleep.
 		Asleep,
 		/// A target was given for a behavior with no `<target>`.
 		TakesNoTarget,
@@ -423,15 +437,27 @@ public:
 	[[nodiscard]] EpisodeRefusal startEpisode(EntityID colonist, std::string_view behavior, std::optional<EntityID> target);
 
 	/// A colonist's affinity for one low-mood behavior his creature includes: the whole, his baseline with what he learned,
-	/// and the baseline alone.
+	/// and the baseline alone; the behavior's tendency name when the whole is a tendency (at the tuning's `tendencyAt`),
+	/// else none; and his picks of it in the current season.
 	struct AffinityReading {
 		const std::string* behavior = nullptr;
 		float			   affinity = 0.0F;
 		float			   baseline = 0.0F;
+		const std::string* tendency = nullptr;
+		uint32_t		   picksThisSeason = 0;
 	};
 	/// His affinity for each low-mood behavior his creature includes, in its order; none for a creature with none or no
 	/// mood tuning loaded.
 	[[nodiscard]] std::vector<AffinityReading> affinitiesOf(EntityID colonist) const;
+
+	/// One behavior's weight in a roll.
+	struct RollWeight {
+		const std::string* behavior = nullptr;
+		double			   weight = 0.0;
+	};
+	/// What `colonist`'s last roll that reached the pick weighed each behavior taking part, in his creature's order: every
+	/// one with a weight above 0. Empty before such a roll. The dev view `what=colonists` shows it, for tuning.
+	[[nodiscard]] std::vector<RollWeight> lastRollOf(EntityID colonist) const;
 
 	/// The card text of the idle row whose chain `task` runs; none for any other task, or a row that gives none.
 	[[nodiscard]] const std::string* idleCardOf(const Task& task) const;
@@ -718,10 +744,14 @@ private:
 		};
 		std::vector<IdleChain> idleChains;
 		/// The low-mood behaviors it includes, in its order, each with the claim kinds the steps acting on its target name,
-		/// which its target's query reads others' claims by.
+		/// which its target's query reads others' claims by, and the amount the take it walks to its target for asks, by
+		/// which its target's query sizes the share it claims.
 		struct LowMoodBehavior {
 			assets::EntryHandle<assets::BehaviorEntry> behavior;
 			uint8_t									   claimsOnTarget = 0;
+			std::optional<assets::StepAmount>		   amountOnTarget;
+			/// For a take to full, the need and bound its eating fills.
+			std::optional<assets::StepFill> fill;
 		};
 		std::vector<LowMoodBehavior> lowMood;
 	};
@@ -877,7 +907,8 @@ private:
 
 	/// Hold `picked` as `entity`'s episode on `drawn`: his affinity for it rises and his run of it counts, an episode takes
 	/// him from the player's direct control, he is given its announcement about its target with his mood cause, and he
-	/// decides at once.
+	/// decides at once. An episode whose chain only gives thoughts is given them and ends there, run its course, his task
+	/// and control untouched.
 	void beginEpisode(EntityID entity, assets::EntryHandle<assets::BehaviorEntry> picked, const ChainTarget& drawn, struct Task& task, double now);
 
 	/// `name` kept for as long as the system lives, once however often it is given: an episode's target name, which its

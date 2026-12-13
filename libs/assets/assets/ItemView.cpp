@@ -1,5 +1,6 @@
 #include "assets/ItemView.h"
 
+#include "assets/DepthStrips.h"
 #include "assets/DetailLevels.h"
 #include "assets/FaceTone.h"
 #include "assets/PointTurn.h"
@@ -15,7 +16,6 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
-#include <map>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -409,404 +409,8 @@ namespace assets {
 			return out;
 		}
 
-		// ─── The strip layout ───────────────────────────────────────────────────────────────────────────
-
-		struct Edge {
-			glm::vec2 from{0.0F};
-			glm::vec2 to{0.0F};
-
-			[[nodiscard]] float yAt(float x) const { return from.y + (to.y - from.y) * (x - from.x) / (to.x - from.x); }
-		};
-
-		/// A collider edge at the turn: southern when its ring lies north of it.
-		struct ColliderEdge {
-			Edge edge;
-			bool south = false;
-		};
-
-		/// One interval of the collider within a band: the trapezoid between a northern edge and the next southern one.
-		struct Interval {
-			Edge  north;
-			Edge  south;
-			float anchor = 0.0F;
-			float rise = 0.0F; ///< how far the southern edge rises across the band
-		};
-
-		struct Band {
-			float				  minX = 0.0F;
-			float				  maxX = 0.0F;
-			std::vector<Interval> intervals;
-		};
-
-		/// A part's piece in a band, in the interval holding the middle of the piece, with its y range.
-		struct Cell {
-			size_t	 band = 0;
-			size_t	 interval = 0;
-			uint32_t placement = 0;
-			float	 minY = 0.0F;
-			float	 maxY = 0.0F;
-		};
-
-		/// A strip while the layout is being made: a run of one interval in each of consecutive bands.
-		struct Run {
-			size_t									firstBand = 0;
-			size_t									lastBand = 0;
-			Interval								lastInterval;
-			float									leastAnchor = 0.0F;
-			float									greatestAnchor = 0.0F;
-			float									minY = kInfinity;
-			float									maxY = -kInfinity;
-			std::map<uint32_t, std::vector<size_t>> bandsByPlacement;
-		};
-
-		constexpr float kNoOverlap = 1.0e-6F;
-
-		/// The y range of a convex polygon between two x values.
-		std::pair<float, float> yRangeBetween(const std::vector<glm::vec2>& ring, float minX, float maxX) {
-			float	   low = kInfinity;
-			float	   high = -kInfinity;
-			const auto take = [&](float y) {
-				low = std::min(low, y);
-				high = std::max(high, y);
-			};
-			for (const glm::vec2& point : ring) {
-				if (point.x >= minX && point.x <= maxX) {
-					take(point.y);
-				}
-			}
-			for (const float x : {minX, maxX}) {
-				const auto [top, bottom] = ySpanAt(ring, x);
-				if (top <= bottom) {
-					take(top);
-					take(bottom);
-				}
-			}
-			return {low, high};
-		}
-
-		std::pair<float, float> xRangeOf(const std::vector<glm::vec2>& ring) {
-			const auto [lowest, highest] = std::minmax_element(ring.begin(), ring.end(), [](glm::vec2 left, glm::vec2 right) { return left.x < right.x; });
-			return {lowest->x, highest->x};
-		}
-
 		bool flatOnGround(const PartDefinition& part) {
 			return part.flat() && part.bottomMeters <= 0.0F;
-		}
-
-		/// The def's collider rings turned, as edges, and every ring vertex's x.
-		std::vector<ColliderEdge> colliderEdges(const AssetDefinition& def, float turnRadians, std::vector<float>& vertexX) {
-			std::vector<ColliderEdge> edges;
-			for (const CollisionShape& collider : def.partsColliders) {
-				std::vector<glm::vec2> ring;
-				float				   doubledArea = 0.0F;
-				for (const glm::vec2& point : collider.pointsMeters) {
-					ring.push_back(turnedPoint(point, turnRadians));
-					vertexX.push_back(ring.back().x);
-				}
-				for (size_t i = 0; i < ring.size(); ++i) {
-					doubledArea += ring[i].x * ring[(i + 1) % ring.size()].y - ring[(i + 1) % ring.size()].x * ring[i].y;
-				}
-				for (size_t i = 0; i < ring.size(); ++i) {
-					const Edge edge{ring[i], ring[(i + 1) % ring.size()]};
-					// The ring lies to the left of travel turned by +90 degrees, (-along.y, along.x), times the winding's sign.
-					const float along = edge.to.x - edge.from.x;
-					edges.push_back({edge, (doubledArea >= 0.0F ? along : -along) < 0.0F});
-				}
-			}
-			return edges;
-		}
-
-		bool crosses(const Edge& edge, float x) {
-			return (edge.from.x - x) * (edge.to.x - x) < 0.0F;
-		}
-
-		/// The collider's intervals between two x values with no collider vertex between them, north to south.
-		std::vector<Interval> intervalsBetween(const std::vector<ColliderEdge>& edges, float minX, float maxX) {
-			const float										   middle = (minX + maxX) * 0.5F;
-			std::vector<std::pair<float, const ColliderEdge*>> crossing;
-			for (const ColliderEdge& entry : edges) {
-				if (crosses(entry.edge, middle)) {
-					crossing.emplace_back(entry.edge.yAt(middle), &entry);
-				}
-			}
-			std::sort(crossing.begin(), crossing.end(), [](const auto& left, const auto& right) { return left.first < right.first; });
-			std::vector<Interval> intervals;
-			const Edge*			  open = nullptr;
-			for (const auto& [y, entry] : crossing) {
-				if (!entry->south) {
-					open = &entry->edge;
-				} else if (open != nullptr) {
-					const Edge& south = entry->edge;
-					intervals.push_back(
-						{.north = *open,
-						 .south = south,
-						 .anchor = std::max(south.yAt(minX), south.yAt(maxX)),
-						 .rise = std::abs(south.yAt(maxX) - south.yAt(minX))}
-					);
-					open = nullptr;
-				}
-			}
-			return intervals;
-		}
-
-		/// The gap between an interval and the next one south of it, at x.
-		float gapAt(const Interval& north, const Interval& south, float x) {
-			return south.north.yAt(x) - north.south.yAt(x);
-		}
-
-		/// How far in y an outline `halfWidth` either side of an edge reaches across it: the half width over the edge's
-		/// cosine. An edge spanning a band always runs some way in x; one so near vertical that its reach passes any
-		/// collider (its cosine under kNearVertical) reaches across everything, so a gap beside it is always joined,
-		/// which is right: the band it spans is then far narrower than the outline.
-		float reachAcross(const Edge& edge, float halfWidth) {
-			constexpr float kNearVertical = 1.0e-6F;
-			const glm::vec2 along = edge.to - edge.from;
-			const float		length = std::hypot(along.x, along.y);
-			const float		cosine = length > 0.0F ? std::abs(along.x) / length : 0.0F;
-			return cosine < kNearVertical ? kInfinity : halfWidth / cosine;
-		}
-
-		/// Two neighbouring intervals' facing edges are closer than the outline's whole width, measured across the gap,
-		/// while their vertical gap is under this: each edge's outline reaches its half width across it, which in y is
-		/// the more the steeper the edge. For parallel edges it is a perpendicular distance under twice the half width.
-		float joinGap(const Interval& north, const Interval& south, float halfWidth) {
-			return reachAcross(north.south, halfWidth) + reachAcross(south.north, halfWidth);
-		}
-
-		/// Bands: boundaries at every collider vertex x and wherever the gap between two intervals reaches their join gap,
-		/// each span split evenly into the fewest bands no wider than depthStripWidthMeters across which no southern edge
-		/// rises by more than depthStripRiseMeters; and each band's intervals, two neighbours whose gap is under their
-		/// join gap across the band taken as one with the southern one's anchor.
-		std::vector<Band>
-		bandsOf(const std::vector<ColliderEdge>& edges, std::vector<float> vertexX, float halfWidth, const ViewConfig& config) {
-			constexpr float kSameX = 1.0e-5F;
-			std::sort(vertexX.begin(), vertexX.end());
-			vertexX.erase(std::unique(vertexX.begin(), vertexX.end(), [](float left, float right) { return right - left < kSameX; }), vertexX.end());
-			std::vector<float> boundaries;
-			for (size_t span = 0; span + 1 < vertexX.size(); ++span) {
-				const float from = vertexX[span];
-				const float to = vertexX[span + 1];
-				boundaries.push_back(from);
-				const std::vector<Interval> intervals = intervalsBetween(edges, from, to);
-				std::vector<float>			cuts;
-				for (size_t i = 0; i + 1 < intervals.size(); ++i) {
-					const float join = joinGap(intervals[i], intervals[i + 1], halfWidth);
-					const float atFrom = gapAt(intervals[i], intervals[i + 1], from) - join;
-					const float atTo = gapAt(intervals[i], intervals[i + 1], to) - join;
-					// The gap is straight across the span, so it reaches the join gap at one x at most; with no crossing
-					// inside the span the whole span is joined or none of it.
-					if ((atFrom < 0.0F) != (atTo < 0.0F)) {
-						const float x = from + (to - from) * atFrom / (atFrom - atTo);
-						if (std::isfinite(x) && x - from > kSameX && to - x > kSameX) {
-							cuts.push_back(x);
-						}
-					}
-				}
-				std::sort(cuts.begin(), cuts.end());
-				boundaries.insert(boundaries.end(), cuts.begin(), cuts.end());
-			}
-			if (!vertexX.empty()) {
-				boundaries.push_back(vertexX.back());
-			}
-			std::vector<Band> bands;
-			for (size_t span = 0; span + 1 < boundaries.size(); ++span) {
-				const float from = boundaries[span];
-				const float to = boundaries[span + 1];
-				const float width = to - from;
-				const float middle = (from + to) * 0.5F;
-				float		steepest = 0.0F;
-				for (const ColliderEdge& entry : edges) {
-					if (entry.south && crosses(entry.edge, middle)) {
-						steepest = std::max(steepest, std::abs((entry.edge.to.y - entry.edge.from.y) / (entry.edge.to.x - entry.edge.from.x)));
-					}
-				}
-				// The slack keeps a span that is a whole number of bands (a 3 m bench, twelve 0.25 m bands) from taking one more.
-				constexpr double kSlack = 1.0e-4;
-				const double	 byWidth = std::ceil(static_cast<double>(width) / config.depthStripWidthMeters - kSlack);
-				const double	 byRise = std::ceil(static_cast<double>(width) * steepest / config.depthStripRiseMeters - kSlack);
-				const auto		 count = static_cast<size_t>(std::max({1.0, byWidth, byRise}));
-				for (size_t i = 0; i < count; ++i) {
-					Band band;
-					band.minX = from + width * static_cast<float>(i) / static_cast<float>(count);
-					band.maxX = i + 1 == count ? to : from + width * static_cast<float>(i + 1) / static_cast<float>(count);
-					band.intervals = intervalsBetween(edges, band.minX, band.maxX);
-					// Facing edges closer than the outline's whole width across the gap: their outlines can meet on the screen,
-					// and nothing can stand between them, so the two sides are one strip, sorted from the south. Between
-					// kept cuts the gap is on one side of the join gap throughout, so the band's middle decides, with no
-					// slack, and it agrees with the cuts even where a cut a hair from a span end was dropped.
-					const float middleX = (band.minX + band.maxX) * 0.5F;
-					for (size_t index = 0; index + 1 < band.intervals.size();) {
-						Interval&		north = band.intervals[index];
-						const Interval& south = band.intervals[index + 1];
-						if (gapAt(north, south, middleX) < joinGap(north, south, halfWidth)) {
-							north = {.north = north.north, .south = south.south, .anchor = south.anchor, .rise = south.rise};
-							band.intervals.erase(band.intervals.begin() + static_cast<std::ptrdiff_t>(index) + 1);
-						} else {
-							++index;
-						}
-					}
-					bands.push_back(std::move(band));
-				}
-			}
-			return bands;
-		}
-
-		/// Each part with height (or raised and flat) meets a band in one convex piece, which lies in one interval.
-		std::vector<Cell> cellsOf(
-			const PartsAsset& parts, const std::vector<std::vector<glm::vec2>>& footprints, const std::vector<Band>& bands, const ViewConfig& config
-		) {
-			const float		  pad = config.outlineHalfWidthMeters();
-			std::vector<Cell> cells;
-			for (uint32_t placement = 0; placement < parts.placements.size(); ++placement) {
-				const PartDefinition& part = parts.parts[parts.placements[placement].part];
-				if (footprints[placement].empty() || flatOnGround(part)) {
-					continue;
-				}
-				// The outline reaches pad past the footprint's x ends, and each band that reach meets takes the part's
-				// triangles there in its own strip, drawn in parts order with whatever covers that band.
-				const auto [lowest, highest] = xRangeOf(footprints[placement]);
-				for (size_t band = 0; band < bands.size(); ++band) {
-					const float from = band == 0 ? lowest - pad : std::max(bands[band].minX, lowest - pad);
-					const float to = band + 1 == bands.size() ? highest + pad : std::min(bands[band].maxX, highest + pad);
-					if (to - from <= kNoOverlap || bands[band].intervals.empty()) {
-						continue;
-					}
-					// Past the footprint's end, the interval its edge touches: the one nearest the middle of the footprint's
-					// y span at its end x, the northern of two equally near.
-					const float x = std::clamp((from + to) * 0.5F, lowest, highest);
-					const auto [top, bottom] = ySpanAt(footprints[placement], x);
-					const float y = (top + bottom) * 0.5F;
-					size_t		best = 0;
-					float		bestDistance = kInfinity;
-					for (size_t index = 0; index < bands[band].intervals.size(); ++index) {
-						const Interval& interval = bands[band].intervals[index];
-						const float		distance = std::max({interval.north.yAt(x) - y, y - interval.south.yAt(x), 0.0F});
-						if (distance < bestDistance) {
-							bestDistance = distance;
-							best = index;
-						}
-					}
-					// The outline reaches pad past the footprint in any direction, so across a steep edge it reaches further
-					// than pad in y: the footprint's y range is taken over the piece widened by pad, then padded.
-					const auto [minY, maxY] = yRangeBetween(footprints[placement], from - pad, to + pad);
-					cells.push_back({.band = band, .interval = best, .placement = placement, .minY = minY - part.topMeters * config.heightRatio - pad, .maxY = maxY + pad});
-				}
-			}
-			return cells;
-		}
-
-		/// Strips, merged left to right: a strip joins the run of the strip beside it in the band to its left when each
-		/// is the only strip of its band the other's interval touches, the southern edges of both rise by no more than
-		/// depthStripMergeMeters across their bands, and the run's anchors with its own spread by no more than
-		/// depthStripMergeMeters. Merging so happens only where the southern edge is near flat, never across a peak.
-		std::vector<Run> runsOf(const std::vector<Band>& bands, const std::vector<Cell>& cells, const ViewConfig& config) {
-			const float merge = config.depthStripMergeMeters;
-			const auto	touches = [](const Interval& left, const Interval& right, float x) {
-				 return std::min(left.south.yAt(x), right.south.yAt(x)) - std::max(left.north.yAt(x), right.north.yAt(x)) > kNoOverlap;
-			};
-			std::vector<Run>	runs;
-			std::vector<size_t> previousRuns; // the runs ending in the band before
-			for (size_t band = 0; band < bands.size(); ++band) {
-				std::vector<size_t> currentRuns;
-				std::vector<size_t> intervalRun(bands[band].intervals.size(), std::numeric_limits<size_t>::max());
-				const float			boundary = bands[band].minX;
-				for (size_t index = 0; index < bands[band].intervals.size(); ++index) {
-					if (std::none_of(cells.begin(), cells.end(), [&](const Cell& cell) { return cell.band == band && cell.interval == index; })) {
-						continue;
-					}
-					const Interval&		interval = bands[band].intervals[index];
-					std::vector<size_t> touching;
-					for (const size_t run : previousRuns) {
-						if (touches(runs[run].lastInterval, interval, boundary)) {
-							touching.push_back(run);
-						}
-					}
-					bool joined = false;
-					if (touching.size() == 1) {
-						Run&	   left = runs[touching.front()];
-						const auto alsoTouching = std::count_if(bands[band].intervals.begin(), bands[band].intervals.end(), [&](const Interval& other) {
-							return touches(left.lastInterval, other, boundary);
-						});
-						const float spread = std::max(left.greatestAnchor, interval.anchor) - std::min(left.leastAnchor, interval.anchor);
-						if (alsoTouching == 1 && interval.rise <= merge && left.lastInterval.rise <= merge && spread <= merge) {
-							left.lastBand = band;
-							left.lastInterval = interval;
-							left.leastAnchor = std::min(left.leastAnchor, interval.anchor);
-							left.greatestAnchor = std::max(left.greatestAnchor, interval.anchor);
-							intervalRun[index] = touching.front();
-							currentRuns.push_back(touching.front());
-							joined = true;
-						}
-					}
-					if (!joined) {
-						runs.push_back(
-							{.firstBand = band, .lastBand = band, .lastInterval = interval, .leastAnchor = interval.anchor, .greatestAnchor = interval.anchor}
-						);
-						intervalRun[index] = runs.size() - 1;
-						currentRuns.push_back(runs.size() - 1);
-					}
-				}
-				for (const Cell& cell : cells) {
-					if (cell.band == band) {
-						Run& run = runs[intervalRun[cell.interval]];
-						run.minY = std::min(run.minY, cell.minY);
-						run.maxY = std::max(run.maxY, cell.maxY);
-						run.bandsByPlacement[cell.placement].push_back(band);
-					}
-				}
-				previousRuns = std::move(currentRuns);
-			}
-			return runs;
-		}
-
-		/// Each run as a strip. A placement's consecutive bands in it are one piece, cut at the band edges; the first and
-		/// last band take everything beyond the collider.
-		std::vector<ItemStrip> stripsOf(
-			const std::vector<Run>& runs, const std::vector<Band>& bands, const std::vector<std::vector<glm::vec2>>& footprints, const ViewConfig& config
-		) {
-			const float			   pad = config.outlineHalfWidthMeters();
-			std::vector<ItemStrip> strips;
-			for (const Run& run : runs) {
-				ItemStrip strip;
-				strip.anchorLocalY = run.greatestAnchor;
-				strip.minX = bands[run.firstBand].minX - (run.firstBand == 0 ? pad : 0.0F);
-				strip.maxX = bands[run.lastBand].maxX + (run.lastBand + 1 == bands.size() ? pad : 0.0F);
-				strip.minY = run.minY;
-				strip.maxY = run.maxY;
-				strip.bandMinX = run.firstBand == 0 ? -kInfinity : bands[run.firstBand].minX;
-				strip.bandMaxX = run.lastBand + 1 == bands.size() ? kInfinity : bands[run.lastBand].maxX;
-				for (const auto& [placement, runBands] : run.bandsByPlacement) {
-					for (size_t i = 0; i < runBands.size();) {
-						size_t last = i;
-						while (last + 1 < runBands.size() && runBands[last + 1] == runBands[last] + 1) {
-							++last;
-						}
-						const size_t from = runBands[i];
-						const size_t to = runBands[last];
-						StripPiece	 piece{
-							  .placement = placement,
-							  .minX = from == 0 ? -kInfinity : bands[from].minX,
-							  .maxX = to + 1 == bands.size() ? kInfinity : bands[to].maxX
-						  };
-						// A band with no collider in it (a gap between two bodies) holds no strip, so the outline reaching
-						// into it stays with this piece: nothing but outlines reaching from either side is drawn there. Only
-						// the body on that side of the gap takes it; an outline that crossed a narrow gap is cut at its edge.
-						const auto [extentMin, extentMax] = xRangeOf(footprints[placement]);
-						if (from > 0 && bands[from - 1].intervals.empty() && extentMin >= bands[from - 1].minX) {
-							piece.minX = std::max(bands[from - 1].minX, extentMin - pad);
-							strip.minX = std::min(strip.minX, piece.minX);
-						}
-						if (to + 1 < bands.size() && bands[to + 1].intervals.empty() && extentMax <= bands[to + 1].maxX) {
-							piece.maxX = std::min(bands[to + 1].maxX, extentMax + pad);
-							strip.maxX = std::max(strip.maxX, piece.maxX);
-						}
-						strip.pieces.push_back(piece);
-						i = last + 1;
-					}
-				}
-				strips.push_back(std::move(strip));
-			}
-			return strips;
 		}
 
 		/// A polygon clipped to minX <= x <= maxX (Sutherland-Hodgman against the two lines).
@@ -1148,8 +752,15 @@ namespace assets {
 		for (size_t i = 0; i < parts.placements.size(); ++i) {
 			footprints[i] = turnedFootprint(parts, i, turnRadians);
 		}
-		std::vector<float>				vertexX;
-		const std::vector<ColliderEdge> edges = colliderEdges(def, turnRadians, vertexX);
+		std::vector<std::vector<glm::vec2>> colliderRings;
+		bool								bodied = false;
+		for (const CollisionShape& collider : def.partsColliders) {
+			std::vector<glm::vec2>& ring = colliderRings.emplace_back();
+			for (const glm::vec2& point : collider.pointsMeters) {
+				ring.push_back(turnedPoint(point, turnRadians));
+			}
+			bodied = bodied || !ring.empty();
+		}
 
 		// The flat strip: every flat part on the ground, or the whole item when it has no body.
 		ItemStrip flatStrip{
@@ -1157,7 +768,7 @@ namespace assets {
 		};
 		for (uint32_t i = 0; i < parts.placements.size(); ++i) {
 			const PartDefinition& part = parts.parts[parts.placements[i].part];
-			if (footprints[i].empty() || (!edges.empty() && !flatOnGround(part))) {
+			if (footprints[i].empty() || (bodied && !flatOnGround(part))) {
 				continue;
 			}
 			flatStrip.pieces.push_back({.placement = i, .minX = -kInfinity, .maxX = kInfinity});
@@ -1171,20 +782,31 @@ namespace assets {
 		if (!flatStrip.pieces.empty()) {
 			layout.strips.push_back(std::move(flatStrip));
 		}
-		if (edges.empty()) {
+		if (!bodied) {
 			return layout;
 		}
 
-		const std::vector<Band> bands = bandsOf(edges, std::move(vertexX), pad, config);
-		const std::vector<Cell> cells = cellsOf(parts, footprints, bands, config);
-		const std::vector<Run>	runs = runsOf(bands, cells, config);
-		const size_t			firstStrip = layout.strips.size();
-		for (ItemStrip& strip : stripsOf(runs, bands, footprints, config)) {
-			layout.strips.push_back(std::move(strip));
+		// Every part with height, or raised and flat, stands on the collider: its footprint, reaching up by its top.
+		std::vector<StripOccupant> occupants;
+		for (uint32_t i = 0; i < parts.placements.size(); ++i) {
+			const PartDefinition& part = parts.parts[parts.placements[i].part];
+			if (!footprints[i].empty() && !flatOnGround(part)) {
+				occupants.push_back({.ring = footprints[i], .liftMeters = part.topMeters * config.heightRatio, .id = i});
+			}
 		}
-		std::stable_sort(layout.strips.begin() + static_cast<std::ptrdiff_t>(firstStrip), layout.strips.end(), [](const ItemStrip& left, const ItemStrip& right) {
-			return left.anchorLocalY != right.anchorLocalY ? left.anchorLocalY < right.anchorLocalY : left.minX < right.minX;
-		});
+		for (DepthStrip& cut : cutDepthStrips(colliderRings, occupants, config).strips) {
+			ItemStrip& strip = layout.strips.emplace_back();
+			strip.anchorLocalY = cut.anchorLocalY;
+			strip.minX = cut.minX;
+			strip.maxX = cut.maxX;
+			strip.minY = cut.minY;
+			strip.maxY = cut.maxY;
+			strip.bandMinX = cut.bandMinX;
+			strip.bandMaxX = cut.bandMaxX;
+			for (const StripOccupantPiece& piece : cut.pieces) {
+				strip.pieces.push_back({.placement = piece.occupant, .minX = piece.minX, .maxX = piece.maxX});
+			}
+		}
 		return layout;
 	}
 

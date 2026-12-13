@@ -46,6 +46,7 @@ namespace ecs {
 	class PlacedItemIndex;
 	class World;
 	struct FootprintBounds;
+	struct Inventory;
 	struct Memory;
 	struct SourceReachMemo;
 } // namespace ecs
@@ -133,9 +134,13 @@ namespace queries {
 		bool bumps = false;
 		/// Units the step wants of any item, when it is not a meal.
 		uint32_t wanted = 1;
-		/// For a meal: the need points short of the need's seek level. The units wanted of an item are then
-		/// the meal amount (ecs::mealUnits).
+		/// For a meal, or a take to full: the need points the take makes up (short of the need's seek level for a meal,
+		/// of its eating's bound for a take to full). The units wanted of an item are then those that make them up at
+		/// its nutrition (ecs::mealUnits).
 		std::optional<float> mealShortfall;
+		/// For a take of what his pack has room for: his inventory, whose room for an item is the units wanted of it
+		/// (ecs::pickupUnitsThatFit).
+		const ecs::Inventory* packOf = nullptr;
 		ecs::ClaimExclusion	 self{};
 	};
 
@@ -353,6 +358,9 @@ namespace queries {
 		);
 
 		[[nodiscard]] QueryResult evaluate(const QueryRequest& request, const QueryWorld& world);
+
+		/// The library's compiled row conditions it was given, which the chain runner asks a step's `when` of.
+		[[nodiscard]] const conditions::RowConditions& compiledConditions() const { return rowConditions; }
 
 		/// How many candidates survive the query's exclusions, scoring and passing over none: `count_of`. A
 		/// fallback row's candidates count only when no other row's survives; `place="around"` rows draw

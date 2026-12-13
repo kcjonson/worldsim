@@ -80,7 +80,7 @@ All of it is on `main` and on this branch.
   walk ends where the movement does. With no option at all the colonist holds with no task, its reason "Waiting for the
   area to settle", and decides at the interval. `putDownUnwantedArmful` is the idle hands rule, run at any
   idle outcome (an idle row's chain or the hold).
-- Actions: `components/Action.h` (`ActionType`, `Action::fromEntry`, the `ActionEffect` variant),
+- Actions: `components/Action.h` (`Action::fromEntry`, the `ActionEffect` variant),
   `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
   (`headTo`, the `apply*Effect` functions, the craft's readiness, `craftReady` and `craftInputsHeld`); since ticket 41
   every action runs as a chain's `do`. Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
@@ -90,10 +90,9 @@ All of it is on `main` and on this branch.
   `ClaimIndex::addSuspended` reads), and since ticket 24 `human/eat` (labelled Eat) and the `take` group (`harvest`,
   `pickup` labelled Pickup, `withdraw`), runs only as a chain's
   `do`, with no
-  factory, `ActionType`, or factory row of its own, and an action a chain performs has a `label` (a load
-  error without one), which the task list's action line shows. The line shows a hand-written action by
-  `actionTypeName` and a chain-run action by its entry's label, so each path's move labels its entries with
-  the type name the line reads today, and the type names retire as the paths move.
+  factory or factory row of its own, and an action a chain performs has a `label` (a load
+  error without one), which the task list's action line shows. Since ticket 44 an action has no type: it runs
+  while it holds its entry's values, and the dev readback names it by its entry's id.
 - Food services: since ticket 23, `FoodServices.{h,cpp}` holds `mealUnits` (the meal amount),
   `sourceAvailability` (what a pile or storage container has left for one taker, and the free-before-held line), and
   `makeRoomToEat` (a free function taking the world, the pack, the task, and the drop callback). Since ticket 24 it
@@ -187,13 +186,9 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   Deconstruct goal the `deconstruct` entry's, since ticket 35 the Build goal the `build` entry's, since ticket 38
   the Clear goal the `clear_site` entry's, and since tickets 39 and 40 the Harvest and Haul goals the gathering's and
   the pull's entries', and since ticket 41 the Craft goal the `craft` entry's: no hand-written work is left.
-- Starts: `ActionSystem::update` sends a `TaskType::Chain` task to the chain runner, whose do steps start
-  through one start path; since ticket 41 a task of no type (a player's move order) only clears on arrival.
-- `TaskType::Chain` is the one task type every chain runs under until phase 7. Its consumers are
-  handled in the chains-in-the-decision ticket: `isOptionCurrentTask` (by the spec's identity rule),
-  `classifyTier`, `verdictKeyOf`, the trace names, the claim holder's task type, `current_task` and the
-  task groups (which list both task type names and chain ids while both exist, each path editing the
-  `work` group), the UI adapters, and the dev `what=colonists` JSON.
+- Starts: `ActionSystem::update` sends a task whose chain runs to the chain runner, whose do steps start
+  through one start path; a task with no chain (a player's move order) only clears on arrival. Since ticket 44 a
+  task has no type: it is active while its chain is (`ChainProgress::active`), and an option is always a chain's.
 - `NeedType` names the shipped needs, resolved at load to its slot in the creature's need list. Ticket 24's second
   change deleted `Task::need*` and `TaskType::FulfillNeed`; `NeedType` stays as the tie order of need options and the
   tests' handle on a need, until ticket 44 replaces the tie order with a stated rule and deletes it.
@@ -205,10 +200,8 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   `kActionableNeeds` went with `kActionableNeeds` in ticket 24. An action's `<restore>` and `<consume>`
   rows name any need the library loaded, by its interned id.
 - Action values: every action entry is resolved at load (`ecs::ActionEntries`, `resolveActionEntries`), and
-  every action applies its entry's resolved rows through the one primitive per effect kind. The
-  hand-written factories take their durations, interruptability, and hands from the entries, and supply
-  only the targets and context the rows act on. Each path's ticket deletes its factory; ticket 44 deletes
-  the rest with the factories.
+  every action applies its entry's resolved rows through the one primitive per effect kind. No factory is
+  left: a chain's `do` starts the action from its entry and supplies only the targets and context the rows act on.
 - No cargo handoff spans two runners: gather food moved with Eat, and the pull moved in the same change as the
   gathering's carry-in (tickets 39 and 40), so every cargo handoff is a chain's (`nextGatheringLeg`), and the craft
   carries none.
@@ -977,8 +970,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         and item; the two-hand guard's `rootStillWants` and the idle hands rule read chain carry-ins (`carriesIn`).
       - A storage root's category: an entry for a storage goal is offered per item the goal accepts
         (`acceptedDefNameIds`) and never for its category's other carryables, which the hand-written builder takes
-        from the colonist's memory; a storage container with several category rules (WOR-1282) is not reproduced and
-        not baked in.
+        from the colonist's memory; a storage container with several category rules took its last rule's category
+        alone, the builder's and the entries' alike; WOR-1282 gave a storage goal every category its rules take
+        (queries-and-chains.md, A work entry).
       - The claims, as the hand-written legs size them, for a gathering's chain: a fresh cut handed nothing claims the
         goods he holds toward the root (his own food and tools aside) as its cargo, capped at what the root wants
         (`recordChainClaims`' Harvest rule); a landed cut commits the smaller of what it carries (handed and taken, no
@@ -1812,7 +1806,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
           relationships), Dawdle (overworked: workload), Wander off alone (crowded: crowding; a recent argument:
           relationship events), Vent to someone (likes the target: relationships), Snipe / insult (dislikes the target:
           relationships; crowded: crowding), Argue (dislikes the target: relationships), Eat the last of something
-          (scarcity; and the thought for whoever wanted it, which needs likes and desires and is left out, not written),
+          (scarcity; the thought for whoever wanted it reaches those on their way to the food for a meal, and one who
+          wants it by liking it waits on likes and desires),
           Hoard (scarcity), Scatter stockpile (scarcity), Relieve self on a station or doorway (a craft just
           interrupted: craft events; and its doorway half, which waits on doors being targets, since `door` is a kind
           with no capability and draws no candidates, so the station half ships alone). Each is still worth shipping:
@@ -2170,7 +2165,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         | Oversleep | walks to his bed or lies where he is, sleeps the night's 8 h, then 4 h more | "Sleeping in" | self: "Slept it off", relieved, +3, 6 h (and the sleep's own thoughts) | none |
         | Vent | walks to a colonist within 5 m, talks at him 10 min, less if he walks off | "Venting to Rin" | self: "Got it off my chest", relieved, +8, 12 h; Rin: "Got an earful from Mara", weary, -2, 6 h | warn |
         | Snipe | walks up to a colonist, 2 min, walks on | "Sniping at Rin" | Rin: "Sniped at by Mara", annoyed, -4, 12 h | warn |
-        | Argue | walks up, 15 min, less if Rin walks off | "Arguing with Rin" | self: "Said my piece", smug, +3, 6 h; Rin: "Argued at by Mara", annoyed, -6, 1 day | warn |
+        | Argue | walks up, 15 min, less if Rin walks off | "Arguing with Rin" | self: "Said my piece", smug, +3, 6 h; Rin: "Argued at by Mara", annoyed, -4, 12 h | warn |
         | Spread gloom | stands among the others for an hour | "Moping" | each colonist who sees him start: "Sat near a raincloud", uneasy, -2, 6 h | warn |
         | Binge eat | walks to food within 15 m, takes what fills him, eats it there to full | "Stress eating" | self: "Comfort food", content, +3, 6 h | warn |
         | Eat the last of something | walks to the storage container with the last one or two, eats them there | "Eating the last Berries" | self: "Had the last of it", smug, +3, 6 h | warn |
@@ -2220,7 +2215,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         | `felt_prepared` (relief) | Felt prepared | relieved | "Nobody's starving me." |
         | `let_off_steam` (relief) | Let off steam | relieved | "That felt better than it should." |
         | `sniped_at` (target) | Sniped at by {subject} | annoyed, -4, 12 h | "What did I ever do to {subject}?" |
-        | `argued_at` (target) | Argued at by {subject} | annoyed, -6, 1 day; furious, -8, when `attribute(civility) < 6` | "{subject} yelled at me. Rude." |
+        | `argued_at` (target) | Argued at by {subject} | annoyed, -4, 12 h; furious, -6, 12 h, when `attribute(civility) <= 6` | "{subject} yelled at me. Rude."; furious: "Fine. I have words for {subject} too." "Oh, I'll remember this, {subject}." |
         | `gloomy_company` (witnesses) | Sat near a raincloud | uneasy, -2, 6 h | "{subject} is a whole raincloud." |
         | `saw_the_stores_trashed` (witnesses) | Watched {subject} trash the stores | annoyed, -4, 12 h | "Who's picking all that up? Not me." |
 
@@ -2327,13 +2322,170 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            and 7 and the Log's announce block. The player newly sees a colonist in a bad mood stop work, walk off,
            sleep in, or relieve himself where he stands, each with the card badge, the marker, and a Log entry, and no
            toast. Nobody else is touched, which is why it goes first.
+           Built (2026-12-12), change 2: the five entries as written above, each a file under
+           `assets/config/behaviors/human/` the human includes, their announcements and reliefs in
+           `assets/config/thoughts/mood.xml` with the table's words; Oversleep's `sleep_spot` excludes a distance above
+           50 m, since a weighted draw needs a bound (the builder's, a bed farther off is passed for where he lies). Engine
+           work 2: an episode whose chain is `<think>` steps alone (`onlyThinks`) is given at the pick, its thoughts given
+           as the runner would (`ActionSystem::giveThoughts`), and ended there as run its course, with no decision asked
+           and no control taken; the dev verb starts one on a sleeper, which it leaves asleep, and refuses a sleeper for
+           any other. Engine work 7: the card's `sitka::Badge` "Low mood" in warning tone beside the name while an
+           episode is held (`ColonistData::inEpisode`), the name row always the badge's height so nothing moves as it comes
+           and goes, and the meter reading the label with no percent so "Wandering off alone" fits the card at every
+           interface size; and the marker (`EpisodeMarkers`), a small orange disc over the
+           head of each colony member holding an episode, drawn in the blocked markers' batched pass. The Log's block for
+           an announcement ends with its cause, "Dragged my feet. Bored. Mood cause: Hunger" (`thoughtSummary`). The
+           affinity drift stays 0.01 a game hour, change 5's to set. Tests: `LowMoodBehaviorsTest`, one flow per
+           behavior on its shipped entry with the trap requirements; `EpisodeMarkersTest`; the Log block in
+           `ThoughtLogModelTest`. Scenario 32 gains the steps that start each of the five.
+           On its review (2026-12-12): Dawdle's end reads the term `roll_line`, his line as the roll slides it
+           (`episodeShift`), not a fixed 45; Wander off's place excludes `on_shore`, so a stream he could wade is never
+           where he lingers; the bed is his through the lie-in (a `<do>` holds the claims it names as it starts, since two
+           steps naming one claim share it and the first lets it go); the relief thoughts carry no mood of their own, the
+           relief table being their one source; an episode shows no progress on the card or the panel; the additions to
+           Mood's cells are recorded in its addendum as the orchestrator's rulings. Accepted as they stand: an urgent need
+           that comes on Wander off's walk ends it, with its relief, once the act begins, which is the design's end.
+           Oversleep is "4 h past rested" by a new step form, the orchestrator's ruling (2026-12-12, the owner may
+           change it): a `<do>` may carry `when`, asked once as the step is reached, false skipping the step (no action,
+           its claims let go) and the chain going on (`DoStep::when`, `RowConditions::ofChainStep`, the runner's `do`
+           branch); `do` alone takes it, and it names no `target` and reads no query engine. Oversleep sleeps until rested
+           (`sleep_until_rested`, an open-ended restore at the night's rate) only while `need(energy) < 100`, then lies in
+           4 h, so a rested colonist only lies in; no other shipped chain uses the form. His sleep is a sleep: "Slept on
+           the ground" and "Slept in a bed" take a second `<source>` row on `human/sleep_until_rested` with the same
+           conditions, so an oversleeper on the ground has the ground's thought once, and one who only lies in has
+           neither; on the ground he sleeps until rested, longer than the ordinary night at its low quality, which is
+           "past rested". A colonist's last roll's weights are kept on him (`MoodTendencies::lastRoll`) and shown in
+           `what=colonists` as `lastRoll`, for tuning. The marker stays drawn over the
+           world, a tree's canopy included: it is the "where is he" sign (the orchestrator's
+           ruling, 2026-12-12). The tendency names "Drags their feet", "Wanders off",
+           "Sleeps in", and "Goes wherever" are the builder's (only "Bottles things up" is the design's), to be shown to the
+           owner with change 5, which shows tendencies.
         3. The one-sided social ones: Vent, Snipe, Argue, Spread gloom, with the episode toasts and `{target}` labels.
            The player newly sees colonists take a mood out on each other, the targets' thoughts, and warning toasts.
-        4. The stores and the stations: Binge eat, Eat the last of something, Hoard, Scatter stockpile, and Relieve on
-           a station, with engine work 8, 9, and 10. The player newly sees food eaten and stores emptied or strewn by a
-           low colonist, and a bio pile left at the foot of a station.
+           Built (2026-12-12), change 3: the four entries as written above, each a file under
+           `assets/config/behaviors/human/` the human includes, their announcements, reliefs, and the others' thoughts
+           in `assets/config/thoughts/mood.xml` with the table's words ("I nodded for ten minutes straight." became "I
+           just nodded. A lot.", since a vent may end sooner). Their target queries exclude a sleeper (the fact
+           `sleeping`), and Vent's, Snipe's, and Argue's `go` ends on `target_asleep`, a new end event, so a target
+           asleep by the time he arrives ends the chain unfinished. The toast (`ActionSystem::setEpisodeActCallback`, fired where
+           `markEpisodeAct` stamps the act, once an episode; `AIDecisionSystem::episodeToastOf`, the level and the label
+           with its target), the scene raising it with the band toast's `toastColonist`, so pressing it selects him and
+           moves the camera to him, and a band toast's quiet hours never hold it back. A `go` to a creature arrives
+           beside it (`ActionSystem::besideCreature`: within `kActionReachMeters` of its edge), since two colonists push
+           each other apart and the walker never reached the other's own spot. Earshot: `<ends on="target_left"
+           beyond="5"/>` (`ChainStep::leftBeyond`), the creature farther than that from him, where `target_left` alone
+           is a move from where it stood, which a listener at work makes at his first step. A `think` gives to a target
+           or a witness with a mood, whether or not he has had a thought before (with a thought record required, a
+           colonist who had had none got nothing), and a sleeper witnesses nothing. `{subject}` in a thought type's label (`renderThoughtLabel`, the Log's blocks, the mood breakdown, and
+           the cause line), "someone" for a subject with no name. Tests: `LowMoodBehaviorsTest`, a flow per behavior
+           through the real roll, decision, chain runner, and action system with walking and collision registered, the
+           roll's weights per behavior, two arguers at each other, the listener followed and the listener out of
+           earshot, a target gone on the way; `ChainsTest.ADoEndsWhenItsCreatureTargetIsFartherThanItsBeyond`,
+           `ChainsTest.AGoToACreatureEndsBesideIt`, `QueriesTest.SleepingReadsACreatureCandidateAsleep`, the label in
+           `ThoughtLines.SubjectIsRenderedByNameAndALineNamingNoOneIsSkipped`, and three loader rows for `beyond`. The test
+           wiring takes the shipped `<Kind>` declarations unless given others (`shippedKinds`), so a shipped fact on a
+           colonist target loads in every suite that wires the shipped library. Scenario 32 gains the steps that start
+           each of the four. The additions to Mood's cells are in its addendum as the orchestrator's rulings.
+           On its review (2026-12-12, the orchestrator's rulings, the owner may change them, the numbers tunable):
+           `card` on `<lowMood>`, required and naming no target (checked as a work entry's `card`), is what the roster
+           card reads (`AIDecisionSystem::lowMoodCardOf`; "Venting", "Sniping", "Arguing", "Moping", and "Holding it
+           in", "Dawdling", "Wandering off", "Sleeping in", "Going wherever" for the earlier five), since "Arguing with
+           Rosalind" overran the card's meter at 100%; the info panel's task line, the toast, and the Log read the whole
+           label, and `lowMoodLabelOf`, which only the card read, is deleted. "Argued at" is -4 for 12 h, and -6 for 12 h
+           at Civility 6 or less (`<=`, as Snipe's row reads it), with lines of their own for the furious case, since -6 or
+           -8 for a day was out of proportion to the arguer's +3 for 6 h. A target asleep on arrival ends it as one gone
+           on the way (`target_asleep` on the `go`, asked as the walk begins too; a `do`'s `when` names no target, so
+           it could not). A target that dies or is unloaded during the act ends the episode unfinished, no relief and no
+           thought attempted (the runner, at each tick of a low-mood chain whose drawn creature is gone); one who walks
+           out of earshot during it leaves him his relief and gets his thought. Spread gloom requires two awake
+           colonists within 5 m (`count_of(human/awake_colonist_near) >= 2`, a query excluding `sleeping`) rather than
+           any two; its witnesses are whoever sees him start, by sight, not capped. The dev view's list of thought types
+           shows a `{subject}` label with "someone" (`thoughtTypeLabel`). Accepted as built: arrival beside a colonist
+           is by straight-line distance, so it can be across a thin wall; a target who is himself in an episode, or
+           under the player's direct control, can still be vented at, sniped at, or argued with.
+           Open with the owner, in game terms: a vent or an argument cut short by the listener walking off pays the
+           whole relief, though Bob said only part of his piece; and reliefs from different listeners add up (venting at
+           Rin and then at Tom inside 12 hours gives +8 twice), since each names its own listener.
+           Names to show the owner with change 5, which shows tendencies, beside Dawdle's, Wander off's, Oversleep's, and
+           Go anywhere's: "Vents", "Snipes", "Argues", and "Mopes", the builder's. The design's example tendency "Picks
+           fights" may suit Snipe or Argue better than its own name; his choice.
+        4. Binge eat, Eat the last of something, Hoard, Scatter stockpile, and Relieve on a station, with engine work 8,
+           9, and 10. The player newly sees food eaten and stores emptied or strewn by a low colonist, and a bio pile left
+           at the foot of a station.
+           Built (2026-12-12), change 4: the five entries as written above, each a file under
+           `assets/config/behaviors/human/` the human includes, their announcements, reliefs, and the witnesses' thought
+           in `assets/config/thoughts/mood.xml` with the table's words; the card texts "Stress eating", "Eating the last",
+           "Hoarding food", "Making a mess", and "Fouling a station", and the tendency names, are the builder's. Engine
+           work 8: the amounts `full` and `pack` (`StepAmount::Full`, `Pack`). A take to full is sized by the eating after
+           it: the first open-ended `<consume>` of a later `do` in its chain (`assets::fillAfter`; a `full` with none is a
+           load error), its need and its bound, at the item's nutrition, at least one unit (`ecs::mealUnits`); its take
+           makes room to eat as a meal's does. A packful is what his pack has room for of the item
+           (`ecs::pickupUnitsThatFit`). Both are sized where the episode draws its target
+           (`AIDecisionSystem::lowMoodTargetRequest`, `queries::ClaimReading::mealShortfall` and `packOf`), so the share
+           it claims of a pile or a storage container is what it takes, and sized again at the take
+           (`ActionSystem::episodeTakeUnits`), bounded by that claim, its surplus released: hunger lost on the walk takes
+           no more than he eats. A take that would lift nothing ends the chain before its act, so no toast and no relief,
+           with the cooldown every ended episode leaves. Hoard's take names `every="edible"`: after each take it takes
+           the next food the storage container holds, the best first (edible quality, then name), each sized to his pack
+           and to what claims his rung may not bump leave (`ActionSystem::takeNextOfEvery`), and ends when his pack is
+           full or no food is left. An episode that ends while he holds goods its chain would have dropped (a scatter cut
+           short between the take and the fling) sets them down where he stands (`LowMoodEpisodes` `endEpisode`,
+           `ActionSystem::dropOnGround`, which warns and keeps them when no drop callback is wired); a hoard keeps its
+           food. Scatter stockpile's witness thought comes at the drop. `<relief wanted>` names a thought each colonist
+           whose need claim on the target the episode bumped is given, about him, when it is over (Eat the last of
+           something's "{subject} ate the last of it"); the bump records them (`LowMoodEpisode::wantedBy`). A low-mood
+           behavior's take that runs inside a `run` or a `have` fetch chain is found there as at its top
+           (`ChainOptions` `readTakeOnTarget`). Engine work 9: the term `pack_room`, the kilograms
+           he can still carry. Engine work 10: `<drop to="ground"/>` (`DropStep::toGround`, `dropTaken`), the drop callback
+           alone, no storage container within reach taking the goods. Binge's eating action is the human's eat made
+           open-ended: a unit every 2 s to hunger 100, each restoring hunger and costing digestion as a meal does, so the
+           design's `<consume>` row gains the two `<restore>` rows the eat has. A `<consume>` eats what it set out to eat
+           while he holds it, and an eating after a chain's take sets out to eat what the take lifted
+           (`ActionSystem::heldEdibleUnit(inventory, preferred)`), so a colonist with berries of his own who takes the last
+           stew eats the stew, and `held_gone` watches it. This holds for ordinary eating too, and changes nothing there:
+           the shipped fetch takes food only when he carries none, and eating from his pack is a chain with no take. A thought about a target drawn from a
+           storage container is about the goods drawn from it, as the label names them ("Ate the last Berry"), not the
+           storage container. An episode's withdraw is no pull: the minimum a storage container's rules keep holds back
+           only work, so what limits a hoard or a scatter is his pack and what the storage container holds less what other
+           colonists' claims on the same rung or higher hold. Scattered goods are loose piles, which the haulers stock
+           back as any loose goods: hauling work the episode makes, as intended. Hoarded food is his provisions under the
+           rule of [Provisions and equipment](./task-claims.md#provisions-and-equipment): he eats from it and no carry-in
+           offers it. Also from the last review: `<ends on="target_asleep">` is a load error on any step but a `go`.
+           Tests: `LowMoodBehaviorsTest`, a flow per behavior on its shipped entry through the real roll, the stock before
+           and after, the toast at the act and not on the walk, the traps (full or nearly, three left, a full pack, an
+           empty storage container, nothing to relieve), a binge whose hunger drifts on the walk, a hoard of a mixed
+           storage container at the shipped masses past its minimum, hoards never hauled to another storage container,
+           a scatter's pile hauled back, a scatter cut short before the fling, each taking behavior on a storage container
+           emptied on the way, an eater on his way to the last two berries going for other food and told who took them,
+           a hauler losing his share of a pile to a binge and planning again, and an ordinary eater on the shipped
+           chains; the five's roll weights; a station with a bio pile in its strip still worked at
+           (`AIDecisionUseAreaTest`); a drop to the ground beside a storage container within reach (`ChainsTest`);
+           loader rows for `target_asleep`, `<drop to>`, the amounts, `every`, and `full` with no eating after it.
+           Scenario 32 gains steps 64 to 78. Mood's addendum records each addition to its cells as the orchestrator's
+           rulings, items 20 to 31, with the hunger weight on Eat the last of something removed.
         5. Tendencies in the Bio, with engine work 13 and the drift of question 2, `driftPerGameHour="0.002"` in
            `<Episodes>` `<Affinity>`.
+           Built (2026-12-12), change 5: the drift 0.002 a game hour in the human's `mood.xml`, and beside it
+           `tendencyAt="2"`, required, where a tendency begins (`EpisodeAffinity::tendencyAt`; above `baselineMost`, so
+           a tendency is always learned, and below `most`, so an affinity can rise past it; the loader refuses a
+           `tendencyAt` at or under `baselineMost` and a `most` at or under `tendencyAt`, each naming the attribute). Engine work 13: each
+           learned record counts his picks of its behavior in the season of the latest (`BehaviorAffinity::picksIn`,
+           `pickedInSeason`, `picksInSeason`, counted in `beginEpisode`, the roll's and the dev verb's one path), the
+           season the calendar's, counted from the founding (`TimeSystem::seasonNumber`); a pick in a later season
+           starts the count again. `affinitiesOf` reads each affinity's `tendency` name when the whole is at
+           `tendencyAt` or above and its `picksThisSeason`, and `what=colonists` shows both on each affinity. The Bio
+           tab (`BioTabView`) has a Tendencies divider under Traits, one row a tendency, strongest first: the name, and
+           at the right "4 times this season", "once this season", or nothing when he has not picked it this season;
+           "None" with none. The names are the `tendency` attributes the entries shipped with. Tests:
+           `LowMoodTest.ATendencyIsNamedAtTwoAndCountsThePicksOfTheSeason` (the season's turn from day 15 to day 16
+           included) and `LowMoodTest.AnAffinityOfExactlyTwoIsATendency`; the rows' wording and order in
+           `ColonistDetailsModelTest`; the drift's 0.002 in
+           `LowMoodTest.ThePickRisesByItsStepAndTheOthersDriftByTheHour` and
+           `LowMoodTest.TheBaselineFollowsHisAttributesAndTraitsAndDriftReturnsToIt`; `tendencyAt` in
+           `WorkConfigTest.MoodConfig_ShippedValuesArePinned` and three rows of
+           `WorkConfigTest.MoodConfig_EpisodeMistakesNameTheElementAndAttribute`. Scenario 32 gains steps 109 to 119.
+           Mood's addendum records the display's choices as the orchestrator's rulings 42 to 45, the tendency names
+           among them.
         The order is the owner's to leave to the builder ("you choose", 2026-12-12), and stands as written. Each lands
         with the owner's sign-off (Design, 2026-12-05). Abandon craft follows ticket 42.
         Scenario steps, in a new `docs/testing/scenarios/32-low-mood.md` (Quick Start, `--background --no-settings`,
@@ -2420,6 +2572,418 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         change 1, the change that teaches the loader `announce`; added before it, the test fails on main. The example
         then needs nothing more beside it: the test gives no thought names, so neither `got_even` nor the announce
         thought is checked against a thought type.
+    - Bursts design (2026-12-12): Vent, Snipe, Argue, and Spread gloom in short bursts, against main at 543b99e4,
+      where each ships as one long act (change 3 of the stage 3 split). Settled by the owner (2026-12-12): the model,
+      the numbers, and the lines below are his approved design, and Mood carries them. Built by the changes at the
+      end of this entry.
+      - The owner's change (2026-12-12): "I would imagine that vent or these are short bursts. so like 10 insults in
+        row, which gives the colonist time to travel/chase in between them. not one long event." His answers to the
+        follow-ups: all four work this way, Spread gloom as "he mopes in bursts and follows people around"; a behavior
+        is sized by a count of bursts and ends when he has delivered them all, or when its time limit runs out because
+        he could not keep up, Mood's minutes (Vent 10, Argue 15, Spread gloom 1 h; Snipe's 2 stretched to 10, question
+        1) becoming that limit; the
+        colonist on the receiving end gets one thought an episode, which grows with the bursts that landed (one insult
+        stings a little, ten sting more, up to the full amount), and his Log shows one entry, not ten; and the relief
+        of the colonist in the episode is by bursts delivered: the whole relief only if every burst landed, half the
+        bursts half the relief, none nothing, which replaces his earlier "Scale by time" for these four. Earlier
+        answers still bind: one-sided (the other colonist keeps doing what he was doing), a cooldown per behavior,
+        sleepers left alone, orders and direct control refused during an episode, no engine words in what the player
+        reads, a little wry and never cruel, inner life shown in the world and not in text, numbers visible.
+      - Time on screen. A game minute passes in one real second at normal speed (`kSimulationSecondsPerGameHour` is
+        60), and a colonist walks 2 m a game minute (`Movement::speed`). Vent's 10 minutes is ten seconds on screen,
+        and a burst of a game minute is one second. So no burst is shorter than a quarter of a game minute, below which
+        nothing reads; and a colonist walking away at the same pace is never caught. Bob catches up when the other
+        stops (working, eating, at a station), which colonists do most of the day; one who keeps walking is the "could
+        not keep up" the time limit ends.
+      - What the player sees, per behavior, with Bob in the episode and Rin the other colonist. Before the first burst
+        lands the panel's task line reads the label alone; from then on it reads the label and the bursts landed of
+        the count ("Venting to Rin, 2 of 6"), so the number is visible. The card keeps its short text ("Venting")
+        throughout. One toast an episode, as he starts the first burst, as on main; none per burst. The orange marker
+        over his head flashes as each burst begins (question 5). Nothing about Rin changes but his mood and his Log.
+        - Vent. Bob walks up beside Rin; the toast. A burst: Bob stands and talks for a game minute, and Rin carries on
+          with what he was doing. Bob pauses a beat (a quarter minute) and starts the next. When Rin has moved on, Bob
+          walks after him, the line unchanged, and starts the next burst as he comes beside him. Rin's Log holds one
+          "Got an earful from Bob", its line the one Rin heard last and its sting growing with each burst. It ends at
+          the sixth burst, with Bob's whole relief, or 10 minutes after the first burst began, with relief for what he
+          got out. Rin asleep when Bob reaches him, or gone, ends it with what had landed, and so does anything else
+          that stops Bob partway, a critical need among them: his relief is for the bursts he got out (question 2).
+        - Snipe. As Vent, each burst one quick remark (a quarter minute) and a beat. Bob follows Rin about making them:
+          ten in a row while Rin stands at his work, fewer as Rin walks off. Rin's one "Sniped at by Bob" grows. No
+          relief for Bob, as on main.
+        - Argue. As Vent, each burst a game minute of arguing, ten of them in 15 minutes. Rin's one "Argued at by Bob"
+          grows, toward -4, or -6 for Rin at Civility 6 or less. Bob's relief by bursts delivered.
+        - Spread gloom. No toast at the walk. Bob walks over to stand near the nearest awake colonist, mopes there five
+          game minutes (the toast at the first spell), then walks to whoever is nearest then and mopes again, six
+          spells in the hour, so he drifts round the camp from person to person. Each colonist who sees a spell begin
+          holds one "Sat near a raincloud", growing with the spells he saw. No relief, as on main. With nobody awake
+          within 15 m to walk to, it ends with what landed.
+        Who Spread gloom follows (question 3): the nearest awake colonist each time. Bob walks to where that colonist
+        stands as he sets off and mopes there, and whoever sees him gets the gloom, so it spreads through whoever is
+        about; walking to where someone stands, not following him as he moves, keeps Bob from trailing a walker for the
+        whole hour. The options not taken: one colonist shadowed for the hour, and no walking at all.
+      - The numbers (the owner's, question 6). A burst lands when the thought it gives is given: Vent's, Snipe's, and Argue's to the
+        one colonist, Spread gloom's to each who sees the spell begin. The receiver's sting and Bob's relief are the
+        full amount times the bursts landed over the count, rounded to the nearest whole number (a half away from
+        zero), each receiver's by the bursts he received. A sting is at least 1 once a burst has landed, since "one
+        insult stings a little"; a relief that rounds to 0 gives no thought. The hours are the full hours, starting
+        again at each burst that lands. Mood's full amounts are kept: no reason has come up to change them.
+
+        | Behavior | Bursts | A burst | Beat between | Time limit, from the first burst | Receiver, at full | Bob's relief, at full |
+        |---|---|---|---|---|---|---|
+        | Vent | 6 | 1 game min of talking | 0.25 min | 10 min | "Got an earful", -2 for 6 h | +8 for 12 h |
+        | Snipe | 10 | 0.25 min, one remark | 0.25 min | 10 min (Mood's 2 min stretched, question 1) | "Sniped at", -4 for 12 h | none |
+        | Argue | 10 | 1 min of arguing | 0.25 min | 15 min | "Argued at", -4 for 12 h; -6 at Civility 6 or less | +3 for 6 h |
+        | Spread gloom | 6 | 5 min of moping | the walk to the next colonist | 1 h | each who sees it: "Sat near a raincloud", -2 for 6 h | none |
+
+        With every burst back to back (the other standing still), each with its pause, Vent takes 7.5 minutes of its
+        10, Snipe 5 of 10, Argue 12.5 of 15, and Spread gloom 30 of its 60 plus its walks: room to chase, and a
+        listener who keeps walking uses it up.
+
+        | Bursts landed | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+        |---|---|---|---|---|---|---|---|---|---|---|
+        | Vent, Rin's sting | -1 | -1 | -1 | -1 | -2 | -2 | | | | |
+        | Vent, Bob's relief | +1 | +3 | +4 | +5 | +7 | +8 | | | | |
+        | Snipe, Rin's sting | -1 | -1 | -1 | -2 | -2 | -2 | -3 | -3 | -4 | -4 |
+        | Argue, Rin's sting | -1 | -1 | -1 | -2 | -2 | -2 | -3 | -3 | -4 | -4 |
+        | Argue, Rin's sting at Civility 6 or less | -1 | -1 | -2 | -2 | -3 | -4 | -4 | -5 | -5 | -6 |
+        | Argue, Bob's relief | none | +1 | +1 | +1 | +2 | +2 | +2 | +2 | +3 | +3 |
+        | Spread gloom, each witness's sting (by the spells he saw) | -1 | -1 | -1 | -1 | -2 | -2 | | | | |
+
+        Chasing and giving up. Earshot stays 5 m: Bob picks someone within 5 m, and a burst is said beside
+        him, as on main. A burst the listener walks out of earshot of while Bob is saying it still lands ("he heard
+        some of it", Mood's addendum, the orchestrator's 2026-12-12 ruling 14 as amended), and Bob follows him for the
+        next; with a burst of a minute or less
+        a walker gets 2 m off at most, so it comes up only when Rin is moved. Bob gives up on Rin only by the time
+        limit: Vent's, Snipe's, and Argue's limits are short enough (ten to fifteen seconds on screen) that trailing a
+        walker to the end of them reads as "could not keep up", not as stalking, and a second limit per chase would add
+        a rule the player cannot see. All of an episode's bursts go to one colonist for Vent, Snipe, and Argue
+        (question 4: he keeps after Rin to the end of his time and leaves Tom, standing near, alone); Spread gloom's go
+        to whoever sees each spell. Every receiver's thought is his own, sized by the bursts he received.
+        Relief and interruption (question 2). Relief always follows the bursts delivered, however the episode ended:
+        all of them, his time running out, the receiver asleep, gone, or dead, or a critical need taking him partway.
+        Bob stopped by hunger after five of Argue's ten has half his relief. The general rule stands for every other
+        behavior: an interrupted episode that is not in bursts gives no relief (Mood, Ending and relief). The receiver
+        keeps the sting for what he heard either way.
+        A rule the builder adds, following from one thought an episode: a burst's thought never lowers the one the
+        receiver holds about Bob (Rin still holding -4 from this morning's sniping is not cut to -1 by the first remark
+        of the afternoon; he keeps -4, its hours starting again).
+        Open with the owner, from stage 3: reliefs from different listeners add up, since each names its own listener.
+        Vent's cooldown is 6 h and its relief lasts 12 h, so Bob venting at Rin and, 6 hours later, at Tom holds +8
+        twice for the hours they overlap.
+      - The lines. The rule is a movie, not a novel, so the smallest thing that reads: no words over his head (a
+        remark of a quarter minute is a quarter of a second on screen) and no Log entry per burst. Each burst gives
+        the receiver's thought again, and the thought's line is chosen again at each repeat, never the one he was given
+        last (`ThoughtSystem::chooseLine`, `Thoughts::lastLines`), so Rin's one Log entry reads the last remark he
+        heard and a player who keeps the panel open sees it change with each burst. The lines are the receiver's, in
+        his own voice, reporting what Bob said: petty and human, about chores, food, and how someone does things; nothing about
+        appearance, identity, or worth; no threats. The lines on main are kept among them. Approved by the owner
+        (question 6):
+        - Snipe, "Sniped at by {subject}" (annoyed): "{subject} says I hold a shovel like it owes me money."
+          "Apparently I chew loudly. Thanks, {subject}." "{subject} asked if I planned to finish that this year." "{subject}
+          says my knots are more of a suggestion." "{subject} timed my break. Out loud." "{subject} says I stack wood
+          like it's a dare." "{subject} pointed out I missed a spot. Several spots." "{subject} asked who taught me to
+          fold. Nobody, apparently." "{subject} sighed at my stew. A long sigh." "What did I ever do to {subject}?"
+        - Argue, "Argued at by {subject}" (annoyed): "{subject} says it was my turn for water. It was not." "We went
+          three rounds over who left the gate open." "{subject} has opinions about the woodpile. Many." "{subject}
+          brought up the berries again." "Apparently I always do this. I don't. Mostly." "I said one thing. {subject}
+          said eleven." "{subject} yelled at me. Rude."; furious: "Fine. I have words for {subject} too." "Oh, I'll
+          remember this, {subject}." "Next time I'm getting the last word, {subject}." "{subject} does not get to be
+          right about the woodpile."
+        - Vent, "Got an earful from {subject}" (weary): "{subject} told me all about the soup. All of it." "Heard a lot
+          about {subject}'s back." "{subject} has feelings about the rain. Loud ones." "I said \"mm\" eleven times.
+          {subject} kept going." "{subject} needed someone to tell about the latrine. I was someone." "Apparently the
+          whole week has been against {subject}." "{subject} sure had a lot to say." "I just nodded. A lot."
+        - Spread gloom, "Sat near a raincloud" (uneasy): "{subject} is a whole raincloud." "{subject} sighed at a
+          perfectly good sunset." "{subject} stood next to me and sighed. Then did it again." "Hard to whistle with
+          {subject} moping right there." "{subject} asked what the point of soup is. I had no answer."
+          "{subject} looked at my work like it was sad. It is, a bit." "{subject} drifted by like a slow, damp cloud."
+        Beside the line, the Log block and the mood breakdown name the bursts heard, "Sniped at by Bob x4", as the
+        bottled-up stack reads "Bottled up x3": one entry, its number visible. In the world, the marker over Bob's head
+        flashes as each burst begins (question 5), so a burst reads even with Rin standing still.
+      - Engine. What exists on main: a creature followed by a `go` and arrival beside it (`besideCreature`), the
+        earshot end (`<ends on="target_left" beyond>`), `target_asleep` on a `go`, an episode ended when its creature
+        target dies or is unloaded, the act stamp and its toast once an episode (`markEpisodeAct`), `<ends hours>`
+        counted from the act, relief at the episode's end, the witnesses as those whose sight holds him, and a held
+        thought given again with the same type and subject updated in place: its mood effect replaced (a caller may
+        give its own, `CreateThoughtArgs::moodEffect`), its hours started again, its line chosen again, and no new Log
+        entry (`ThoughtSystem::create`, the repeat path). What does not exist: any way to run steps more than once.
+        The data rule (Queries and chains, Data rule) is a straight list of steps, each performed once, no loops, and
+        `<run>` starts another chain once, nested at most `ChainProgress::kMaxDepth` (4) deep, a chain that runs
+        itself a load error; so neither a `<repeat>` block nor a chain running itself is the form. The count belongs
+        on the episode, as its hours do, and the chain stays one burst. The pieces:
+        1. `<bursts count="N"/>` on `<lowMood>`: the effect chain is one burst, and the chain runner, reaching the end
+           of a low-mood chain whose episode has landed fewer than N, starts it again from its first step with the
+           same target, in the same update, so no decision comes between bursts (a critical need still takes him at
+           his next decision, as from any step). The episode ends when N have landed, at the end of that run, or by
+           its `<ends>` rows. Load checks: N at least 1; `<bursts>` with `<ends hours>` (the time limit) beside it; a
+           chain with a `<think to="target">` or `<think to="witnesses">`, which is what lands. Small: the loader,
+           `LowMoodEntry::bursts`, the restart where `runSteps` finishes a chain, loader rows.
+        2. The bursts landed, on the episode: `LowMoodEpisode::landed` (the total) and the count per receiver (a short
+           list of colonist and count, a spell of gloom adding one to each witness), counted where the runner gives a
+           `think` to the target or the witnesses. Small.
+        3. The thought that grows: in a bursts episode, the runner gives the receiver's thought with a share (his
+           landed over the count), and `ThoughtSystem::create` sizes the feeling it chooses by it (a new
+           `CreateThoughtArgs` field beside `moodEffect`), rounded as above, at least 1 for a sting; through the repeat
+           path, so the held thought is raised in place, one Log entry, its hours started again, never lowered below
+           what he holds; and the count heard kept on the thought for the Log's "x4", apart from a stack's count, which
+           multiplies its mood. Medium: the create path, the runner's `giveThought`, the Log block and the breakdown's
+           label, tests.
+        4. Relief by bursts: `endEpisode` gives the relief table's mood times the share landed, rounded, none at 0, its
+           hours whole, for a bursts behavior however it ended (question 2); `endEpisode`'s rule that only a run that
+           ran its course gives relief stays for every behavior without `<bursts>`. Small.
+        5. The time limit: `<ends hours>` counted from the act, as on main; Vent, Snipe, and Argue gain it (their
+           ends on main are the chain alone). Data only.
+        6. Spread gloom's walk to a colonist without following him: `<go query follow="false">`, the walk ending
+           beside where the creature stood as it set off, where a `go` to a creature otherwise follows it. Small: the
+           loader, `goTarget` and the follow in `runChain`, one chains test.
+        7. The count on the panel's task line ("Venting to Rin, 2 of 6"), read from the episode beside its label.
+           Small.
+        8. The dev state view: `what=colonists` gives an episode's `bursts` (landed and count) and its receivers with
+           their counts. The dev verb `episode` takes nothing new: it starts the episode, which runs its bursts.
+           `lastRoll` is the roll's weights and is untouched. Small.
+        9. A burst shown in the world (question 5): the marker over Bob's head flashing as each burst begins, drawn by
+           `EpisodeMarkers` from the episode's landed count. Small.
+        The act for the toast and the clock is the first burst's action (the first `<do>`), so the toast stays once an
+        episode and the limit counts from the first burst; the beat is a time-only action after the `think`, so the
+        last run's beat is spent before the episode ends. A listener asleep, dead, or unloaded mid-episode ends it at
+        the next step the runner takes, as on main, with what had landed and Bob's relief for it (question 2); with
+        one listener an episode there is no switch (question 4).
+      - The four entries, with the numbers above (their `<lowMood>` heads, queries, weights, and affinity
+        rows unchanged from main):
+        ```xml
+        <!-- human/vent -->
+          <effect chain="vent"/>
+          <bursts count="6"/>
+          <ends after="task"/>
+          <ends hours="0.1667"/>                                   <!-- 10 min from the first burst -->
+          <relief amount="medium" thought="got_it_off_my_chest"/>
+        <chain id="vent">
+          <go to="target"><ends on="target_asleep"/></go>
+          <do action="vent"><ends on="target_left" beyond="5"/></do>
+          <think thought="got_an_earful" to="target"/>
+          <do action="pause"/>
+        </chain>
+        <action id="vent" label="Vent" seconds="1" hands="any" interruptable="true"/>
+        <action id="pause" label="Pause" seconds="0.25" hands="any" interruptable="true"/>
+
+        <!-- human/snipe: the same chain with snipe, sniped_at, no earshot end on a quarter-minute remark -->
+          <bursts count="10"/>
+          <ends after="task"/>
+          <ends hours="0.1667"/>                                   <!-- 10 min from the first remark -->
+        <action id="snipe" label="Snipe" seconds="0.25" hands="any" interruptable="true"/>
+
+        <!-- human/argue: the same chain with argue, argued_at -->
+          <bursts count="10"/>
+          <ends after="task"/>
+          <ends hours="0.25"/>                                     <!-- 15 min -->
+        <action id="argue" label="Argue" seconds="1" hands="any" interruptable="true"/>
+
+        <!-- human/spread_gloom -->
+          <effect chain="mope"/>
+          <bursts count="6"/>
+          <ends after="task"/>
+          <ends hours="1"/>
+          <relief amount="none"/>
+        <chain id="mope">
+          <go query="someone_to_mope_near" follow="false"/>
+          <think thought="gloomy_company" to="witnesses"/>
+          <do action="mope"/>
+        </chain>
+        <query id="someone_to_mope_near">                          <!-- the nearest awake colonist within 15 m -->
+          <from kind="colonist"/>
+          <exclude fact="distance" above="15"/>
+          <exclude fact="sleeping"/>
+          <weigh fact="distance" by="-1"/>
+        </query>
+        <action id="mope" label="Mope" seconds="5" hands="any" interruptable="true"/>
+        ```
+        Spread gloom keeps its requirement of two awake colonists within 5 m at the pick. The receivers' thoughts in
+        `assets/config/thoughts/mood.xml` gain the lines above; their feelings, amounts, and hours are unchanged, since
+        they are the full amounts.
+      - Tests and the scenario. In `LowMoodBehaviors.test.cpp`, the four flows change:
+        `VentWalksUpToAListenerWhoKeepsWorkingAndTalksAtHimTenMinutes` (one 10-minute act, "9.5 of his 10 minutes", and
+        no thought before the end) becomes six bursts beside a listener at work, Rin's one thought growing -1 to -2
+        with one Log entry and changing lines, Bob's +8 at the sixth; `VentFollowsAListenerAndEndsWhenHeWalksOutOfEarshot`
+        (out of earshot ends the episode) becomes a burst landing as the listener walks off, Bob following him for the
+        next, and the time limit ending a chase with the relief for what landed; its dead-listener case gives the
+        relief for what landed (on main, none), its leaving-colony case unchanged; a critical need taking Bob after
+        three of six gives +4; `SnipeIsAPettyRemarkAndAGoneTargetEndsItUnsaid` ("over at 2 minutes", Rin at -4 from
+        the one remark) becomes ten remarks, Rin at -4 at the tenth, its gone and asleep cases unchanged (nothing
+        landed, nothing given); `ArgueRunsFifteenMinutesAndTwoArguingAtEachOtherBothFinish` ("over at 15 minutes",
+        "said my piece" +3 from a cut argument) becomes ten bursts with relief by count, two arguing at each other each
+        finishing his own ten; `SpreadGloomMopesAnHourAndGloomsThoseWhoSeeHimStart` ("given as he starts, not again")
+        becomes six spells, Bob walking to the nearest awake colonist, each witness's thought sized by the spells he
+        saw. `TheRollWeighsTheSocialBehaviorsByBaseRampAndTheirRows` is unchanged. New: relief by count (three of six
+        vented, +4); a sting rounded and at least 1; a held thought never lowered; the loader rows for `<bursts>`; a
+        chain started again at its end (`ChainsTest`); `follow="false"`; the marker's flash in `EpisodeMarkersTest`. Scenario 32's steps 52 to 63 change with
+        them: step 56 reads "Within 10 game minutes Bob has vented six times, pausing between; Rin's Log has one 'Got an
+        earful from Bob x6. Weary. -2 mood, 6 hours', its line changing as each burst lands; the marker over Bob's
+        head flashes at each; Bob's panel reads 'Venting to Rin, 6 of 6' and then his 'Got it off my chest. Relieved.
+        +8 mood, 12 hours'"; step 57 ten remarks and Rin at -4 with x10; step 58 ten bursts, Clementine's sting by the
+        bursts she heard; step 60 Bob walking from Rin to Clementine between spells, each with "Sat near a raincloud"
+        sized by the spells they saw; step 63 Bob's relief for the bursts he got out before Clementine died; a new step
+        releasing Rin mid-vent and walking him away, Bob following and the episode ending at 10 minutes with the relief
+        for what landed.
+      - The same form elsewhere, a note and no redesign: Scatter stockpile could be several armfuls flung, each a
+        burst, its witnesses' thought growing; Fist fight, held, reads naturally as blows, each a burst. Binge eat and
+        Hoard do not need it: eating runs to full and a withdrawal fills his pack in one action.
+      - Mood's text follows the settled design, in [Mood](../design/game-systems/colonists/mood.md), with this
+        design's change: a Social paragraph on bursts (a count, a time that runs out, one colonist for Vent, Snipe, and
+        Argue, the nearest each time for Spread gloom); the Social table's Duration, Ends, and Relief cells for the four
+        (Snipe's 10 quick remarks within 10 minutes); a paragraph in Ending and relief (relief by bursts delivered
+        however the episode ended, an interrupted episode not in bursts still giving none, the time from the first
+        burst); a paragraph in How it spreads (one thought a receiver, growing, one Log entry with how many); the
+        marker's flash in Where it shows in the UI, World view; and the addendum: the "Kevin, 2026-12-12, on the social
+        behaviors" entry with his words and answers, and the orchestrator's 2026-12-12 rulings 4, 14, and 16 amended
+        (out of earshot ends a burst, not the episode, and he follows for the next; a listener dying, gone, or asleep
+        partway leaves Bob the relief for what he got out; gloom's witnesses those who see each spell start). The Data
+        example's XML, which `BehaviorLoaderTest.TheMoodDesignsDataExampleLoads` loads, is unchanged: `<bursts>` is
+        this design's, not built, and Mood names bursts in prose only.
+      - The split into changes:
+        1. The engine, on test library entries, no shipped behavior changes: pieces 1 to 4 and 6 to 8, with their
+           tests. Nothing the player sees changes.
+        2. The four entries in bursts, their lines, the tests above, scenario 32's steps, and piece 9, the marker's
+           flash: the player sees the bursts.
+      - Questions for the owner (2026-12-12), asked in game terms, and how they settled:
+        1. Snipe's time, Mood's 2 minutes being two seconds on screen. Settled (the owner): 10 game minutes, ten quick
+           remarks with a pause between each and time to follow Rin if he walks off.
+        2. Bob stopped partway, five of his ten arguments out when hunger takes him. Settled (the owner): half his
+           relief, for the five he got out. Relief always follows the bursts delivered, however the episode ended,
+           and the receiver keeps the sting for what he heard. The rule that an interrupted episode gives no relief
+           holds for every behavior not in bursts.
+        3. Who Bob mopes at. Settled (the owner): he walks to whoever is nearest each time, mopes there, then to whoever
+           is nearest next.
+        4. One colonist or several, Rin out of reach and Tom standing near. Settled (the owner): one colonist for the
+           whole episode for Vent, Snipe, and Argue; he keeps after Rin and leaves Tom alone.
+        5. What shows a burst in the world. Settled (the owner): "yes", the marker over his head flashes with each
+           burst.
+        6. The numbers and the lines. Settled (the owner): "good", approved as written above: the bursts, their
+           lengths, the quarter-minute pause, the time limits, the stings and reliefs growing evenly with the first
+           burst stinging at least 1, and every line.
+        Open, from stage 3: reliefs from different listeners adding up (Vent's 6-hour cooldown against its 12-hour
+        relief), above under Relief and interruption.
+      - Built (2026-12-12), change 1: the engine on test entries, pieces 1 to 4 and 6 to 9; no shipped behavior has
+        `<bursts>`, so nothing the player sees changes; change 2 gives the four theirs. Piece 9, the marker's
+        flash, moved into this change from change 2 by the orchestrator's brief; change 2 keeps the four entries, their
+        lines, their tests, and scenario 32's steps.
+        1. `LowMoodEntry::bursts`, read in `EntryBehaviorReading.cpp` (`<bursts count>`, a whole number from 1 to
+           `kMostBursts`, 100, at most one row, an `<ends hours>` row beside it) and checked in `EntryResolution.cpp` (the effect chain, or a
+           chain it runs, outside a fetch, has a `<think to="target">` or `to="witnesses"`). The restart is in
+           `ActionSystem::runSteps` (`ChainRunner.cpp`): where the outermost chain finishes, an episode that has
+           landed fewer than its count starts it again from its first step, in the same task and update.
+        2. `LowMoodEpisode::landed` and `receivers` (`BurstReceiver`, `heardBy`, `hear`), counted in the runner's
+           `think` step and `giveThought`, once a run (`run`, `runLanded`, `BurstReceiver::lastRun`), never under a
+           fetch (`ActionSystem::inFetch`).
+        3. `CreateThoughtArgs::burst` (`BurstShare`), `burstAmount` (`ThoughtSystem.h`), and the repeat path in
+           `ThoughtSystem::create`; `Thought::burstsHeard` is what the Log's "x4" reads (`thoughtEventText`).
+        4. `AIDecisionSystem::endEpisode` (`LowMoodEpisodes.cpp`) gives relief by `burstAmount` of the relief table's
+           mood for a behavior in bursts, however the episode ended; the finished-run rule is unchanged for the rest.
+        6. `GoStep::follow` (`follow="false"`, on any `go`), read in `EntryChainReading.cpp`; `runSteps` moves a
+           walk's creature target to where it stands as the walk sets off, whether or not it follows (a burst's walk
+           after its target moved), and `besideCreature` and `runChain` follow only a walk that follows. A `do`'s `<ends on="target_left">` after such a walk in the same chain is a load
+           error: the place is what he acts at.
+        7. The task line in `adaptColonistStatus` (`SelectionAdapter.cpp`).
+        8. `serializeEpisodes` (`DevCommandHandler.cpp`) through `episodeBurstsJson` (`EpisodeJson.cpp`): `bursts`
+           `{landed, count}` or null, and `receivers` `[{colonist, heard}]`; `docs/testing/README.md` names them.
+        9. `EpisodeMarker::flashing` (`EpisodeMarkers.cpp`): drawn 1.6 times larger for `kBurstFlashRealSeconds`
+           (0.4 real seconds) from the first frame that sees a new `LowMoodEpisode::burstBeganAt`, which
+           `markEpisodeAct` stamps at each run's first action; `EpisodeMarkers::frame` keeps what each frame saw,
+           one `EpisodeMarkers` held by the game scene.
+        The builder's rulings, following from the design, and the orchestrator's on the PR's review:
+        - The flash is from when each burst begins (its run's first action), not from the landed count piece 9 names:
+          Vent's thought lands at its burst's end, so a flash on landing would come after the talking, not with it.
+          It is timed in real seconds so it shows at every game speed and does not hold while paused.
+        - A burst's repeat of a stacking thought type adds nothing to its stack; the Log's number is the bursts of
+          the episode that gave the amount he holds, so a smaller share that leaves the amount leaves the number.
+        - The sting's least of 1 holds for any burst's thought with a mood effect, a lift as well as a sting.
+        - A run lands once however many of its steps give a thought and whatever they reach, and each receiver hears
+          a run once; it counts a thought given to the target or to at least one witness, in the effect chain or a
+          chain it runs, never a fetch's.
+        - A run that starts no action, or lands on nobody, ends the chain rather than start again; an action starts
+          at most once an update, so no two bursts share one, and the `<ends hours>` count from the first act.
+        - `follow="false"` is allowed on any `go`, not only a query's, since Vent's chase is a `go to="target"` too.
+        - The task line's count shows only while his task runs the episode's own chain and a burst has landed.
+        Tests: the `<bursts>` and `follow` loader rows and `ABehaviorInBurstsAndAWalkThatDoesNotFollowLoad`
+        (`BehaviorLoaderTest`); `ABurstsThoughtGrowsInPlaceAndIsNeverLowered` (`ThoughtSystemTest`); a walk that does
+        not follow in `AGoWhoseTargetIsGoneEndsTheChainAndAGoFollowsACreature` (`ChainsTest`);
+        `ABehaviorInBurstsRunsItsChainUntilItsCountHasLanded`, `AnEpisodeInBurstsGivesReliefForTheBurstsThatLanded`,
+        `ABurstToWitnessesLandsOnceAndCountsEachReceiver`, `ARunLandsOnceAndEachReceiverHearsItOnce`,
+        `BurstsLandAtMostOneAnUpdateAndARunWithNoActEndsTheChain`, `TheTimeLimitCountsFromTheFirstBurst`,
+        `AnEpisodeInBurstsLeftOrEndedEarlyGivesReliefForWhatLanded`, `ABurstFollowsATargetWhoMovedAndLandsWhereSheStands`,
+        `ABurstThatLandsOnNobodyEndsTheChain`, and a relief of no mood in
+        `AFinishedEpisodeGivesItsReliefAndEndsTheBottledUpStack` (`LowMoodTest`);
+        `BurstsHeardReadsTheShareOfTheAskersBurstsACandidateHasHad` (`QueriesTest`, replaced in change 2);
+        `TheTaskLineCountsTheBurstsLanded` (`SelectionAdapterTest`); `TheMarkerFlashesAsABurstBegins`
+        (`EpisodeMarkersTest`); `AnEpisodeInBurstsListsItsCountAndReceivers` (`EpisodeJson`); the bursts' "x4" in
+        `AMergedEntryShowsItsCountAndDateRange` (`ThoughtLogModelTest`).
+      - Built (2026-12-12), change 2: the four shipped entries in bursts, with the owner's later answer on who he goes
+        to ([Mood](../design/game-systems/colonists/mood.md), "Kevin, 2026-12-12, on who he goes to") in place of
+        questions 3 and 4 above: before every burst he picks again, from the awake colonists within the behavior's
+        range of where he stands.
+        - `human/vent`, `human/snipe`, `human/argue`, and `human/spread_gloom` (`assets/config/behaviors/human/`):
+          `<bursts>` 6, 10, 10, and 6; `<ends hours>` 0.1667, 0.1667, 0.25, and 1; acts of 1, 0.25, 1, and 5 game
+          minutes. The chain of each is `<go query>` (the behavior's own `<target>` query, no `to`), the act, the
+          thought, and for the first three the shared `pause` (`assets/config/actions/pausing.xml`, 0.25 game
+          minutes); Spread gloom's go is `follow="false"` and its thought comes before the act, to whoever sees the
+          spell begin. Each query excludes a sleeper and anyone past its range (30, 20, 30, and 30 m, measured
+          where each stands) and weighs distance against `latest_target` (the first three), `went_to` (Spread
+          gloom), and `gave_up_on`, as [Bursts](./queries-and-chains.md#bursts) tables; Vent keeps its mood_source
+          weight, Snipe and Argue theirs. The opinion rows are out of all four: `opinion` has no answer, and the
+          opinion rows wait on opinions between colonists. Spread gloom's requirement of two
+          awake colonists within 5 m is gone: its `<target>` query takes its place.
+        - The receivers' thoughts in `assets/config/thoughts/mood.xml`: every approved line as approved. The thought
+          tuning's `maxLineLength` is 73 (from 48), the longest approved line with `{subject}` counted as 16.
+          "Argued at by {subject}" is -4 for 12 h, -6 for 12 h at Civility 6 or less, as the design's numbers say.
+        - The query facts `went_to`, `latest_target`, and `gave_up_on` (`Facts.h`, `QueryEvaluator.cpp`, declared in
+          `Entries.h`) read `LowMoodEpisode::visited`, `latestVisited`, and `gaveUpOn` (`LowMood.h`); a burst's landing
+          records its walk's creature (`LowMoodEpisode::visit`), which clears who he gave up on. A mover candidate's
+          position is where it stands (`Position`), not its last sighting.
+        - `ActionSystem::checkBurstWalk` (`ChainRunner.cpp`), once a game minute on a burst's walk: out of range, or in
+          range without closing 1 m, draws again; nobody ends it. In range is the walked creature's live `Position`
+          within the query's own distance exclusion (`rangeOf`), however many others are in range; the distance
+          closed is measured to that live position too. A witnesses thought before the act that reaches nobody gives
+          up on the creature (`LowMoodEpisode::unseenBy`) and runs the chain again at once; after three such in one
+          update he stands where he is for a game minute (`unseenWaitUntil`), then draws afresh with `unseenBy`
+          cleared, so an unseeing colonist in range costs a few draws a minute, not four every update. `restartBurstRun` sends a run whose creature died before
+          landing back to its first step. The relief after bursts names the colonist who received most (the latest
+          on a tie) when its words name `{subject}` (`mostHeard`, `LowMoodEpisodes.cpp`), and nobody otherwise; the
+          shipped reliefs, "Got it off my chest" and "Said my piece", name nobody. `labelOf` is the one reading of a
+          behavior's label for the option, the toast, and the rename.
+        - Engine: `AIDecisionSystem::renameEpisodeTarget` (`LowMoodEpisodes.cpp`) and `ActionSystem::nameEpisodeTarget`
+          (`ChainRunner.cpp`, called where a `go` sets off and where `requeryGo` redraws): a burst's walk drawn to
+          another creature names him in the episode's label and the task line. `runChain` reads the creature the
+          latest burst's walk was drawn to, not the pick's, for one who is gone. `resolveChainTarget`
+          (`ChainOptions.cpp`) offers an episode's chain whose first `go` has no `to` at the target its pick drew, or
+          the one the running burst walked to, asking no query of its own: a weighted query asked at each decision
+          drew another colonist each time and started the chain over. The test wiring (`wireChains`) passes the
+          memory config's sighting window as `GameScene` does.
+        Rulings: the ranges, the leans, giving up on a walker, and the line limit are the orchestrator's rulings in
+        Mood, starting values for the owner to confirm; Argue's Sam, who walks out of earshot mid-burst, is followed
+        for the next burst rather than ending it; a colonist who leaves the colony is nobody for the next burst. The
+        builder's: a walk is given up on when a game minute's walking has not closed 1 m, not when a minute passes
+        without arriving, which would give up on anyone standing more than 2 m off; a colonist walks 2 m a game
+        minute (`MovementTarget` speed 2 m a simulation second, a simulation second a game minute), so a straight
+        walk to one standing still closes 2 m a minute. The odds Mood ruling 34 tables are with neither colonist the
+        cause of his mood; a whole cause moves Vent's by 3 m and Snipe's and Argue's by 6 m, and the ruling tables
+        the furthest that goes.
+        Tests (`LowMoodBehaviorsTest`): `VentTalksAtAListenerInSixBurstsWhileHeKeepsWorking`,
+        `VentFollowsAListenerAndTurnsOnAnotherWhenSheWalksOutOfRange`,
+        `VentGivesUpOnAWalkerAndDrawsAgainWhenHisListenerLeavesOrDies`,
+        `ABurstsWalkKeepsItsColonistWithTwentyOthersInRange`,
+        `VentEndsWithReliefForWhatHeDeliveredWhenNobodyIsLeftInRange`, `SnipeIsTenPettyRemarksAndAGoneTargetEndsItUnsaid`,
+        `ArgueIsTenBurstsAndTwoArguingAtEachOtherBothFinish`,
+        `SpreadGloomMovesRoundTheColonistsAndGloomsThoseWhoSeeEachSpell`,
+        `SpreadGloomGoesRoundEveryoneBeforeAnyoneHasAThird`, `SpreadGloomDrawsAgainAtOnceWhenNobodySeesASpellBegin`,
+        `EachBurstIsDrawnWithinRangeNearerFirstLeaningAsTheBehaviorDoes` (the chances by the pick's own rule, with
+        and without a whole cause of his mood, and each range's edges), and the lone, out-of-range, and moved-off colonists in
+        `TheRollWeighsTheSocialBehaviorsByBaseRampAndTheirRows`; they load the shipped thoughts with the shipped
+        thought tuning, so a line too long for the game fails them. `LowMoodTest`:
+        `ABurstsReliefNamesWhoReceivedTheMostOfThemTheLatestOnATie`,
+        `AnEpisodeItsHoursEndGivesReliefForTheBurstsThatLanded`. `QueriesTest`:
+        `BurstFactsReadWhomHisBurstsWentToTheLatestAndWhomHeGaveUpOn`,
+        `AColonistIsMeasuredWhereSheStandsNotWhereHeLastSawHer`. Scenario 32: the social steps are 50 to 67, the
+        food and stores steps (64 to 94 before) are 68 to 98, and "Who he goes to", steps 99 to 107, has the chase,
+        the switch, nobody in range, and the lone colonist.
 
 ### Phase 7
 
@@ -2430,6 +2994,22 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       resolution stays), the claim holder's task type,
       `EvaluatedOption::taskType` and `needType`, the rest of `classifyTier`, `ConfigValidator`'s work
       checks, `assets/config/legacy/`. Tests asserting `ActionType::Chain` change here.
+      - Done in the first change: `TaskType` with `Task::type`, `ActionType` with `Action::type`, `kActionTypeNames` and
+        `actionTypeName`, `Action::fromEntry`'s type parameter, `ActionEvent::type`, `ClaimHolder::taskType` (the claim
+        fingerprint mixes the needs and the suspended flag alone), `EvaluatedOption::taskType`, and `classifyTier` with the
+        rung list `OptionPriority` carried for it: every option is a chain's and is filed on its rung when offered. A task
+        is active while its chain is, an action while it holds its entry's values. The dev `what=colonists` action is its
+        entry's id (or `None`), the task list's action line its entry's label, as they were. `FactoryAction`, the factory
+        shape layer, `kTaskTypeNames`, `ConfigValidator`'s work checks, and `assets/config/legacy/` had gone with earlier
+        tickets; their stale comments went here, as did the docs naming `legacy/work-types.xml` and `WorkTypeRegistry`.
+        A test of a system that reads a task's chain without running it gives the task a shipped chain
+        (`ecs::testing::holdChain`); a pure-data fake read only by the claim index, the services, or the panels may hold
+        `depth = 1` alone.
+      - Left: the effect variant (`ActionEffect` with `CollectionEffect`, `ProgressEffect`, `CraftingEffect`,
+        `DepositEffect`, `PlacePackagedEffect`). It holds the target data of the one target-acting row a `do` starts
+        (`take`, `put`, `work`, `craft`, or `install`); deleting it needs a stated home for each row's target, which this
+        plan does not give, so it is a design change, not a deletion. `EvaluatedOption::needType` stays with the `NeedType`
+        tie order below: it is that order's key in `higherPriority` and the need a chain is shown by.
     - Also: the `NeedType` enum, `trackedNeed`, `needIdOf`, `NeedsComponent::typeOf`, `NeedLevel::type`, the type
       slots, and the test-only accessors (`slotOf(NeedType)`, `bitOf`, `get`). First the `NeedType` tie order of need
       options and of the need a chain is shown by is replaced by a stated rule (the creature's need-list order, say);

@@ -1,7 +1,7 @@
 # Scenario 16: Rooms inside rooms
 
 **Status:** draft  
-**Last verified:** steps 1 to 6 on 2026-11-20 at 960fb407; steps 7 to 15 on 2026-11-20 at 5a44ce85
+**Last verified:** 2026-12-13: every step, in full, at these points on main. Before that, steps 1 to 6 on 2026-11-20 at 960fb407 and steps 7 to 15 on 2026-11-20 at 5a44ce85
 
 A closed wall loop standing free inside another is its own room. Each keeps its own name, floor
 tint, outline, label, and click target, whichever loop was built first. It also covers the builder of a
@@ -19,9 +19,9 @@ Fresh launch (Quick Start). Full launch and environment setup in [../README.md](
 
 Turn reveal on (`/api/dev/reveal?on=1`). The ground near the landing is dotted with trees, which a
 foundation clears, so stand the loops on a built foundation, 20 x 7 m
-(`/api/dev/foundation?pts=12,-7;32,-7;32,0;12,0&material=Wood&built=1`, no colonist needed), then wait
+(`/api/dev/foundation?pts=-48,-7;-28,-7;-28,0;-48,0&material=Wood&built=1`, no colonist needed), then wait
 two seconds, since a loop stamped the instant it is built is refused. Its inside has room for 5 x 5 m
-twice, 10 m or more apart: the first spot's corner is `X0,Y0` = 14,-6 and the second's `X1,Y1` = 26,-6.
+twice, 10 m or more apart: the first spot's corner is `X0,Y0` = -46,-6 and the second's `X1,Y1` = -34,-6.
 Frame the spot with `/api/control?action=camera&x=<X0+2.5>&y=<Y0+2.5>&zoom=3`. No state view lists
 rooms; everything is read off the toasts, the overlay, and the room panel.
 
@@ -43,15 +43,15 @@ rooms; everything is read off the toasts, the overlay, and the room panel.
 
 The builder of a closing wall. The colonist's id and position come from `?what=colonists`, the foundations' ids (FOUND_ID) and the walls from `?what=construction`.
 
-7. Stamp a second built foundation, north of Setup's, `foundation?pts=12,2;32,2;32,9;12,9&material=Wood&built=1`: it lists `Built`.
-8. Set `time?speed=0`, then stamp three built walls of a square on it, `walls?pts=14,8;14,3;19,3;19,8&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=0`: three walls list `Built`.
-9. Blueprint the fourth, `walls?pts=19,8;14,8&material=Wood&thickness=Standard&host=<FOUND_ID>&built=0&close=0`: it lists `Blueprint`.
-10. Teleport the colonist inside the square, `teleport?colonist=<ID>&to=16.5,5.5`: they read (16.5, 5.5).
+7. Stamp a second built foundation, north of Setup's, `foundation?pts=-48,2;-28,2;-28,9;-48,9&material=Wood&built=1`: it lists `Built`.
+8. Set `time?speed=0`, then stamp three built walls of a square on it, `walls?pts=-46,8;-46,3;-41,3;-41,8&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=0`: three walls list `Built`.
+9. Blueprint the fourth, `walls?pts=-41,8;-46,8&material=Wood&thickness=Standard&host=<FOUND_ID>&built=0&close=0`: it lists `Blueprint`.
+10. Teleport the colonist inside the square, `teleport?colonist=<ID>&to=-43.5,5.5`: they read (-43.5, 5.5).
 11. `give?material=Wood&n=2&where=site`, then `time?speed=1`: the colonist walks out of the square through the gap and builds the wall from its far side (y about 8.5).
-12. Poll until the fourth wall lists `Built`: the colonist stands outside the square (y above 8.4, or x below 13.6 or above 19.4), and a "Room formed" toast shows.
-13. Repeat steps 8 to 12 ten metres east (add 10 to every x) with a built door, `opening?type=Door&pt=26.5,3&built=1` after step 8: the colonist builds from the inside (y below 7.6, the side they are nearer), and once the wall lists `Built` they can leave through the door (y below 2.6 within a minute).
-14. Stamp a third built foundation, `foundation?pts=34,-7;54,-7;54,0;34,0&material=Wood&built=1`, spawn a second colonist, `colonist?at=44,-3`, set `time?speed=0`, top up both colonists' Hunger, Thirst, and Energy to 95 (`need?colonist=<ID>&need=<NEED>&value=95`; a colonist who stops inside to meet a need is not waited for), and on it stamp two built walls of a square, `walls?pts=36,-1;41,-1;41,-6&host=<FOUND_ID>&built=1&close=0`, and blueprint the other two, `walls?pts=41,-6;36,-6;36,-1&host=<FOUND_ID>&built=0&close=0` (both with `material=Wood&thickness=Standard`). Teleport the first colonist to (36.8, -3.5) and the second to (38.5, -5.2), both inside, then `give?material=Wood&n=4&where=site` and `time?speed=1`: both walls list `Built`, a "Room formed" toast shows, and neither colonist is inside the square (each has x below 35.6 or above 41.4, or y below -6.4 or above -0.6).
-15. Blueprint one wall that closes nothing, `walls?pts=46,-3;51,-3&host=<FOUND_ID>&built=0&close=0` (same material and thickness), select the second colonist (`select?colonist=<ID>`), press Draft in their panel, teleport them onto its line, `teleport?colonist=<ID>&to=48.5,-3`, and `give?material=Wood&n=2&where=site`: the first colonist builds it, its progress reaches 1 and it stays `Blueprint`, and one "Wall waiting" toast names the second colonist. Teleport the second colonist to (48.5, -1.5): the wall lists `Built`.
+12. Poll until the fourth wall lists `Built`: the colonist stands outside the square (y above 8.4, or x below -46.4 or above -40.6), and a "Room formed" toast shows.
+13. Repeat steps 8 to 12 ten metres east (add 10 to every x) with a built door, `opening?type=Door&pt=-33.5,3&built=1` after step 8: the colonist builds from the inside (y below 7.6, the side they are nearer), and once the wall lists `Built` they can leave through the door (y below 2.6 within a minute).
+14. Stamp a third built foundation, further west than the first two, on dry ground, `foundation?pts=-70,-7;-50,-7;-50,0;-70,0&material=Wood&built=1`, spawn a second colonist, `colonist?at=-60,-3`, set `time?speed=0`, top up both colonists' Hunger, Thirst, and Energy to 95 (`need?colonist=<ID>&need=<NEED>&value=95`; a colonist who stops inside to meet a need is not waited for), and on it stamp two built walls of a square, `walls?pts=-68,-1;-63,-1;-63,-6&host=<FOUND_ID>&built=1&close=0`, and blueprint the other two, `walls?pts=-63,-6;-68,-6;-68,-1&host=<FOUND_ID>&built=0&close=0` (both with `material=Wood&thickness=Standard`). Teleport the first colonist to (-67.2, -3.5) and the second to (-65.5, -5.2), both inside, then `give?material=Wood&n=4&where=site` and `time?speed=1`: both walls list `Built`, a "Room formed" toast shows, and neither colonist is inside the square (each has x below -68.4 or above -62.6, or y below -6.4 or above -0.6).
+15. Blueprint one wall that closes nothing, `walls?pts=-58,-3;-53,-3&host=<FOUND_ID>&built=0&close=0` (same material and thickness), select the second colonist (`select?colonist=<ID>`), press Draft in their panel, teleport them onto its line, `teleport?colonist=<ID>&to=-55.5,-3`, and `give?material=Wood&n=2&where=site`: the first colonist builds it, its progress reaches 1 and it stays `Blueprint`, and one "Wall waiting" toast names the second colonist. Teleport the second colonist to (-55.5, -1.5): the wall lists `Built`.
 
 ---
 

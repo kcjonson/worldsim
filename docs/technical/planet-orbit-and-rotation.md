@@ -13,7 +13,7 @@ Terms: the **year** is the orbital period. A **solar day** is the time from one 
 
 1. One set of functions answers every question about the sun: worldgen's seasonal samples, the globe's slider, the game clock, the light level, plants, colonists, the HUD. Nothing keeps a second model of the sun.
 2. Every function here is a pure function of stored planet data (PlanetParams and the planet's orbital alignment), a time, and a place. Nothing reads or keeps state.
-3. All transcendental math is `foundation::det_math` (sin, cos, atan2, asin, sqrt). No `std::sin`, `cos`, `tan`, `exp` or `pow`. `std::sqrt`, `std::floor` and `std::fmod` are allowed: IEEE 754 makes sqrt correctly rounded and fmod and floor exact, so they give the same bits on every platform. acos is built as `atan2(sqrt((1 - x)(1 + x)), x)`. Worldgen output feeds WorldHash and the sim reads the sun, so both need bit-identical answers.
+3. All transcendental math is `foundation::det_math` (sin, cos, atan2, asin, sqrt). No `std::sin`, `cos`, `tan`, `exp` or `pow`. `std::sqrt`, `std::floor`, `std::ceil`, `std::fmod`, `std::fabs`, `std::min`, `std::max`, `std::clamp` and `std::llround` are allowed: IEEE 754 makes sqrt correctly rounded and the rest exact, so they give the same bits on every platform. acos is built as `atan2(sqrt((1 - x)(1 + x)), x)`. Worldgen output feeds WorldHash and the sim reads the sun, so both need bit-identical answers.
 4. Angles reach sin and cos only after their cycle count is reduced to one turn. `det_math::sin` and `cos` are valid for |x| <= 2^20 rad, and an Earth's spin passes that in about 450 years.
 5. Every division by the solar rate or the solar day sits behind the `solarDaysPerOrbit == 0` branch. A solar rate of exactly zero (the sun standing still over each place) and any long solar day go through the same code as an Earth day.
 6. The axial tilt runs 0 to 180 deg under the right-hand rule. Above 90 the planet spins backwards against its orbit. The sidereal rotation is always positive; there is no negative rotation period.
@@ -26,11 +26,12 @@ Terms: the **year** is the orbital period. A **solar day** is the time from one 
 ### Definitions
 
 ```
-wrap(angle)    the angle moved by whole turns into (-pi, pi]
-wrap360(angle) the angle in degrees moved by whole turns into [0, 360)
-frac(value)    value - floor(value), in [0, 1) for any value, negative ones included
-sign(value)    +1 when value >= 0, -1 otherwise; sign(0) is +1
-clamp(value, low, high)
+wrap(angle)          radians, moved by whole turns into (-pi, pi]
+wrapPositive(angle)  radians, moved by whole turns into [0, 2 pi)
+frac(value)          value - floor(value), in [0, 1) for any value, negative ones included
+sign(value)          +1 when value >= 0, -1 otherwise; sign(0) is +1
+arcCosine(value)     atan2(sqrt((1 - x)(1 + x)), x), x clamped to [-1, 1]
+clamp(value, low, high)   std::clamp
 ```
 
 ### Constants
@@ -259,7 +260,7 @@ sunUp    =  sin(elevation)
 azimuth  = atan2(sunEast, sunNorth)                                   from north, clockwise, wrapped to [0, 2 pi)
 ```
 
-(Wikipedia "Solar zenith angle"; Meeus ch. 13.) A tilt above 90 has the same declinations as 180 minus it, so a backward-spinning planet has its mirror's seasons. The east-north-up vector is the unit vector the renderer lights and shadows with; azimuth is defined everywhere and meaningless only at a pole, where `atan2(0, 0)` returns 0 (`det_math::atan2` does).
+(Wikipedia "Solar zenith angle"; Meeus ch. 13.) A tilt above 90 has the same declinations as 180 minus it, so a backward-spinning planet has its mirror's seasons. The east-north-up vector is the unit vector the renderer lights and shadows with; azimuth follows the hour angle everywhere, at the poles too, and is undefined only when the declination is exactly +-90 deg, where the sun is at the zenith or nadir of a pole and `atan2(0, 0)` returns 0 (`det_math::atan2` does).
 
 ### Sunrise and sunset
 
@@ -350,7 +351,7 @@ struct LatLon {
 // worldgen/data/PlanetParams.h
 struct PlanetParams {
     // ...
-    double rotationRate{1.0};   // sidereal rotation period at formation, Earth days, > 0
+    double rotationRate{0.946165}; // sidereal rotation period at formation, Earth days, > 0
     double axialTilt{23.4};     // tilt at formation, degrees, [0, 180], right-hand rule; > 90 spins backwards
     // ...
 };
@@ -392,10 +393,10 @@ struct PlanetOrbit {
     double seasonAngleAtPerihelionRadians{};
     double noonLongitudeAtPerihelionRadians{};
     double axialTiltRadians{};                  // actual, after tides
-    double axialTiltDegrees{};                  // actual; spinSign is decided on this
+    double axialTiltDegrees{};                  // actual; the spin sign is decided on this
     double siderealRotationsPerOrbit{};         // actual, >= 0
     double solarDaysPerOrbit{};                 // signed; 0 means the sun stands still
-    double siderealDaySeconds{};                // +infinity when siderealRotationsPerOrbit == 0; display only
+    double siderealDaySeconds{};                // +infinity when siderealRotationsPerOrbit == 0; the climate clamps it
     double solarDaySeconds{};                   // +infinity when solarDaysPerOrbit == 0; display only
     double maxEquationOfTimeRadians{};          // largest |equation of time| over the year; brackets true noon
     double tidalSettlingTimeYears{};            // how long the tides need; settled when <= planetAge
@@ -405,8 +406,35 @@ struct PlanetOrbit {
     std::vector<SeasonRange> placeSeasonProfile;  // latitude-major, 37 x 72; the resonant case only, else empty
 };
 
+// A planet whose sun goes round the sky at least this many times a year at perihelion's pace has a
+// daily mean that stands for each place's own day (section 7).
+inline constexpr double kMinimumSolarDaysPerYearForDailyMean = 30.0;
+
+// The spin the tides leave and the days that follow from it (sections 3 to 5), without the sun's
+// geometry or the season profiles: cheap enough for the world creator to call as a slider moves.
+struct SettledSpin {
+    bool settled{};
+    double siderealRotationsPerOrbit{};
+    double axialTiltDegrees{};
+    double orbitalPeriodSeconds{};
+    double siderealDaySeconds{};        // +infinity when siderealRotationsPerOrbit == 0
+    double solarDaySeconds{};           // +infinity when solarDaysPerOrbit == 0
+    double solarDaysPerOrbit{};
+    double tidalSettlingTimeYears{};
+};
+
+SettledSpin settleSpin(const PlanetParams& params);
+
+// Everything: the orbit, settleSpin's spin, applyActualSpin's values, and the season profiles.
 PlanetOrbit derivePlanetOrbit(const PlanetParams& params, const DerivedPlanetValues& derived,
                               const OrbitalAlignment& alignment);
+
+// Sets the actual spin and tilt and what follows from them (the solar rate and day, dailyMeanIsLocal,
+// the largest equation of time); the season profiles are buildSeasonProfiles'.
+void applyActualSpin(PlanetOrbit& orbit, double siderealRotationsPerOrbit, double axialTiltDegrees);
+
+// +1 for a tilt of at most 90 degrees, -1 above; decided on degrees, never on cos(tilt).
+double spinSignForTilt(double axialTiltDegrees);
 
 // worldgen/orbit/SunPosition.h
 struct PlanetTime {
@@ -447,6 +475,8 @@ std::optional<double> nextSunEvent(const PlanetOrbit& orbit, PlanetTime from, do
                                    LatLon place, SunEventKind kind);
 
 // worldgen/orbit/Season.h
+inline constexpr double kSeasonSwingThreshold = 0.2;
+
 struct SeasonState {
     double phaseRadians{};               // [0, 2 pi): pi/2 = this place's sunlight peak, 3 pi/2 its low
     double swingFraction{};              // (greatest - least) / planet annual mean, section 9
@@ -455,7 +485,18 @@ struct SeasonState {
 
 SeasonState seasonAt(const PlanetOrbit& orbit, PlanetTime time, LatLon place);
 
+// The season signal of section 9, W/m^2.
+double seasonSignal(const PlanetOrbit& orbit, PlanetTime time, LatLon place);
+
+// The planet's whole-year annual mean sunlight, the measure a swing is taken against.
+double planetAnnualMeanInsolation(const PlanetOrbit& orbit);
+
+// Fills the season profile and hasSeasons; returns the signal evaluations it took (section 9's costs).
+int64_t buildSeasonProfiles(PlanetOrbit& orbit);
+
 // worldgen/orbit/PlanetClock.h
+inline constexpr double kMorningClockSeconds = 21600.0; // 06:00
+
 struct ClockStart {
     PlanetTime planetTimeOrigin;        // the orbital position at planet time 0, after the snap
     double clockSecondsAtStart{};       // game seconds since the time zone's mean midnight at planet time 0
@@ -471,7 +512,7 @@ ClockStart startClock(const PlanetOrbit& orbit, double sliderOrbitFraction, LatL
 ClockReading readClock(const PlanetOrbit& orbit, const ClockStart& clockStart, double secondsSinceStart);
 ```
 
-The world creator runs `derivePlanetOrbit` as the parameters change and shows the starting spin the player set beside the actual sidereal and solar day it ends at, with the year and the actual tilt. The worldgen stages that read `params.rotationRate` for circulation (AtmosphereStage, PrecipitationStage, ClimateField's cell edges) read the actual sidereal day instead, `orbit.siderealDaySeconds / kSecondsPerEarthDay`, since the planet's air turns with its actual spin; a sidereal day of infinity (no spin) clamps to the stages' slowest modelled rotation, 100 days.
+The world creator runs `settleSpin` as the parameters change and shows the starting spin the player set beside the actual sidereal and solar day it ends at, with the year and the actual tilt. The worldgen stages' circulation (AtmosphereStage, PrecipitationStage, ClimateField's cell edges) reads the actual sidereal day, `orbit.siderealDaySeconds / kSecondsPerEarthDay`, never `params.rotationRate`, since the planet's air turns with its actual spin. `circulationRotationDays` in ClimateField.h gives it: a day at or past the slowest modelled rotation, `kSlowestModelledRotationDays` 100 days (the creator's slowest starting spin), is 100 days, which takes in a sidereal day of infinity (no spin) without dividing it; a day that isn't positive is an orbit that was never derived, and generation fails with a `GenerationError` rather than build a climate on it. So `GeneratedWorld::orbit` is derived before the first stage runs, and past the planet file, only the creator and the orbit derivation read `rotationRate`.
 
 `PlanetTime::secondsSinceStart` is game seconds since the first landing, the planet time [Game clock](../design/features/game-clock.md#time-of-day-and-season-are-local) defines. A double holds whole seconds exactly to 2^53 (285 million years) and has a spacing of 4 microseconds at 1000 years; section 5's cycle counts are reduced before any trig; and summing frame deltas into it is not an error to correct, because that sum is planet time by definition and every reader takes the same number. IEEE addition is correctly rounded, so the same sequence of deltas gives the same time on every platform. Integer ticks would buy nothing the sim can use while its step is a real frame's delta.
 
@@ -500,7 +541,7 @@ A place's season is where it is in its own cycle of sunlight, from its peak to i
 The season signal is a direct function of time and place, the place's sunlight averaged over a window centred on the instant:
 
 ```
-seasonWindow   = (solarDaysPerOrbit == 0) ? orbitalPeriod / 12 : min(solarDaySeconds, orbitalPeriod / 12)
+seasonWindow   = (solarDaysPerOrbit == 0) ? orbitalPeriod / 12 : min(solarDaySeconds, orbitalPeriod / 12)   descriptive: the code uses only arcHalfWidth
 arcHalfWidth   = pi * min(1, |solarDaysPerOrbit| / 12)        the half-width of the hour angles the window sweeps
 sunHeight      = sin(latitude) sin(declination)               declination and flux taken at the window's centre
 sunSwing       = cos(latitude) cos(declination)
@@ -511,9 +552,9 @@ arcAverage(sunHeight, sunSwing, centre, halfWidth):
     daylight = geometricSunriseHourAngle                       0 in polar night, pi in polar day
     total = 0
     for turn in -1, 0, 1:
-        from = max(centre - halfWidth, -daylight + 2 pi turn)
-        to   = min(centre + halfWidth,  daylight + 2 pi turn)
-        if to > from: total += sunHeight (to - from) + sunSwing (sin(to) - sin(from))
+        arcStart = max(centre - halfWidth, -daylight + 2 pi turn)
+        arcEnd   = min(centre + halfWidth,  daylight + 2 pi turn)
+        if arcEnd > arcStart: total += sunHeight (arcEnd - arcStart) + sunSwing (sin(arcEnd) - sin(arcStart))
     return total / (2 halfWidth)
 ```
 
@@ -601,7 +642,7 @@ Test expectations for the implementation. Angle tolerances are bounded by `det_m
 | Earth daily sunlight | eccentricity 0: equator at an equinox; north pole at season angle 90 | 433.2 W/m^2; 541.4 W/m^2 (+-0.1) |
 | Earth seasons | eccentricity 0.0167, tilt 23.44, seasonAngleAtPerihelion 283 | swing 0.157 at the equator (hasSeasonalSwing false), 0.209 at 8.5 deg, 0.237 at 10 deg (both true) (+-0.003); planet has seasons |
 | No tilt, no eccentricity | tilt 0, eccentricity 0 | every place: phase 0, swing 0, hasSeasonalSwing false; planet has no seasons |
-| Azimuth and the sun vector | Earth, eccentricity 0, season angle 0 | equator at noon: sunUp 1, sunEast 0, sunNorth 0 (+-1e-12); latitude 40 at noon: elevation 50 deg (+-1e-7 deg), azimuth 180 deg (+-1e-9 deg); latitude 40 at hour angle +90 deg: elevation 0, azimuth 270 deg (+-1e-7 deg) |
+| Azimuth and the sun vector | Earth, eccentricity 0, season angle 0 | equator at noon: sunUp 1, sunEast 0, sunNorth 0 (+-1e-12); latitude 40 at noon: elevation 50 deg (+-1e-7 deg), azimuth 180 deg (+-1e-9 deg, which holds only because sunEast is 0 at noon and `atan2(0, -x)` is exactly pi); latitude 40 at hour angle +90 deg: elevation 0, azimuth 270 deg (+-1e-7 deg) |
 | Mars (spin given) | semiMajorAxis 1.523679, planetMass 0.107, sidereal 88642.66 s, tilt 25.19 | year 686.97 d; solar day 88775.2 s (+-0.5) |
 | Venus (spin given) | semiMajorAxis 0.723332, planetMass 0.815, sidereal 243.0185 d, tilt 177.36 | year 224.70 d; solarDaysPerOrbit 1.9246 (+-1e-4), positive, so the sun rises in the local east under the right-hand rule; solar day 116.75 d; declinations identical to a tilt of 2.64 (+-1e-12) |
 | No tilt, eccentric | tilt 0, eccentricity 0.1, semiMajorAxis 1 | declination always 0; equator daily mean 534.8 W/m^2 at perihelion, 358.0 at aphelion; every place's phase pi/2 round perihelion and 3 pi/2 round aphelion; equation of time peaks at +-11.47 deg of hour angle (+-0.01) |
@@ -632,12 +673,12 @@ Test expectations for the implementation. Angle tolerances are bounded by `det_m
 ### Edge cases each with a test
 
 - Zero tilt: declination 0, no polar day or night, the season angle still advances, seasons only from eccentricity.
-- Tilt exactly 90: declination reaches +-90 at the solstices; the sunrise routine and azimuth at the pole stay finite; spinSign +1.
+- Tilt exactly 90: declination reaches +-90 at the solstices; the sunrise routine and azimuth at the pole stay finite; spinSignForTilt +1.
 - Tilt above 90: the same declinations and seasons as 180 minus it; the solar rate per section 5.
 - Polar day and polar night: `sunriseHourAngleRadians` pi and 0; the daily mean gives `flux sin(latitude) sin(declination)` and 0.
 - Latitude exactly +-90: no division by cos(latitude); the elevation is the declination at the north pole and minus it at the south, whatever the hour angle.
 - Solar rate exactly 0: no division anywhere; the hour angle is fixed by longitude apart from libration; the clock stays on Day 1.
-- A solar day longer than the year: `dailyMeanIsLocal` false; sunlight by longitude through `meanInsolation`; seasons by place; no landing snap.
+- A solar day longer than the year: `dailyMeanIsLocal` false; sunlight by longitude through `meanInsolation`; seasons by place when resonant, otherwise by latitude over all hour angles; no landing snap.
 - Eccentricity up to 0.95: Kepler converges in 8 steps; the flux swings 1521 times from perihelion to aphelion and nothing overflows.
 - A spin braked through zero: `siderealRotationsPerOrbit` 0 gives `siderealDaySeconds` infinity and `solarDaysPerOrbit` -1; nothing divides by either.
 - `validate()` rejects an axialTilt of -1 and of 180.1, accepts 0 and 180, and rejects a semi-major axis whose closest approach is inside the star.
@@ -651,7 +692,7 @@ Test expectations for the implementation. Angle tolerances are bounded by `det_m
 - `GeneratedWorld` has `orbitalAlignment`, drawn at the start of generation, and `orbit`, built at generation and on load beside `derived`.
 - PlanetIO writes and reads `axialTilt` and the alignment where section 8 puts them, `kFormatVersion` is bumped, and the layout comment in PlanetIO.h lists them.
 - New sources `worldgen/orbit/PlanetOrbit.cpp`, `SunPosition.cpp`, `Season.cpp` and `PlanetClock.cpp` go in the explicit `add_library(worldgen ...)` list in `libs/worldgen/CMakeLists.txt`; their tests are `*.test.cpp` beside them, which the test glob picks up.
-- AtmosphereStage, PrecipitationStage and ClimateField's cell edges read the actual sidereal day. Even the default planet's spin changes by 5% (section 11), so this changes all climate output: the worldgen goldens, the WorldHash goldens, and the heavy acceptance gates are rebaselined in the same change, and the Quick Start planet is regenerated.
+- AtmosphereStage, PrecipitationStage and ClimateField's cell edges read the actual sidereal day through `circulationRotationDays` (section 8). Even the default planet's spin changes by 5% (section 11), so all climate output moves with it: the WorldHash golden is re-pinned, the heavy acceptance gates hold as they are, and the Quick Start planet is regenerated (its landing origin and drop stand).
 - The climate's seasonal cycle, `T(month) = T_mean + A cos(2 pi month / 12)` with `A` baked as `temperatureRange` in AtmosphereStage (eccentricity widens it, tilt plays no part), is replaced by the worldgen seasonal climate work with samples of `meanInsolation` at orbital positions, per latitude on a planet where `dailyMeanIsLocal` and per place otherwise. Its spec is its own; this one gives it the function.
 - The game clock builds on `PlanetClock.h`, as [Game clock](../design/features/game-clock.md#effect-on-the-code) lists. `PlanetTime::secondsSinceStart` is `TimeSystem::simulationSeconds` once that spec redefines it as game seconds; the `simulationSeconds` of the code it replaces counts game minutes (`kSimulationSecondsPerGameHour` 60), and is not passed in.
 

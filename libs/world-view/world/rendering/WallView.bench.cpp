@@ -1,5 +1,5 @@
-// Wall view builds at the reference level (walls-with-height 7.7): one wall, a base like the town perf view's, and one
-// room's rebuild.
+// Wall view builds at the reference level (walls-with-height 7.7): one wall, a base like the town perf view's, one
+// room's rebuild, one wall of a block of rooms coming to another height step, and that block's view.
 
 #include "world/rendering/WallView.h"
 #include "world/rendering/WallViews.h"
@@ -9,6 +9,8 @@
 #include <construction/ConstructionWorld.h>
 #include <construction/WallShape.h>
 #include <core/Vec2i64.h>
+#include <ecs/World.h>
+#include <ecs/components/StructureBlueprint.h>
 
 #include <benchmark/benchmark.h>
 #include <test-support/RepoRoot.h>
@@ -75,7 +77,7 @@ namespace {
 				const construction::SegmentId segment = builtWall(world, corners[corner], corners[(corner + 1) % 4]);
 				south = corner == 2 ? segment : south;
 			}
-			const construction::OpeningId door = world.addOpening(south, 0.5F, "Door", "Wood");
+			const construction::OpeningId door = world.addOpening(south, 0.5F, "Door", "Wood", "Regular");
 			world.setOpeningState(door, construction::FoundationState::Built);
 		}
 	}
@@ -93,6 +95,7 @@ namespace {
 			build.openings.push_back({.window = !notch.door, .color = cedar::Color{0.4F, 0.3F, 0.2F, 1.0F}});
 		}
 		build.openingStyle = assets::ConstructionRegistry::Get().rendering().opening;
+		build.strips = std::make_shared<const assets::StripCut>(worldview::wallStripCut(shape, setup().config));
 		return build;
 	}
 
@@ -148,5 +151,101 @@ namespace {
 		countViews(state, {build});
 	}
 	BENCHMARK(oneRegionRebuild)->Unit(benchmark::kMicrosecond);
+
+	/// A block of `across` by `down` rooms 4 m square that share their walls: one connected graph of
+	/// across * (down + 1) + down * (across + 1) walls, one of them a blueprint. Returns the blueprint.
+	construction::SegmentId buildBlock(construction::ConstructionWorld& world, std::int64_t across, std::int64_t down) {
+		construction::SegmentId worked = construction::kInvalidSegment;
+		for (std::int64_t row = 0; row <= down; ++row) {
+			for (std::int64_t column = 0; column < across; ++column) {
+				worked = builtWall(world, {column * 4000, row * 4000}, {(column + 1) * 4000, row * 4000});
+			}
+		}
+		for (std::int64_t column = 0; column <= across; ++column) {
+			for (std::int64_t row = 0; row < down; ++row) {
+				builtWall(world, {column * 4000, row * 4000}, {column * 4000, (row + 1) * 4000});
+			}
+		}
+		world.setSegmentState(worked, construction::FoundationState::Blueprint);
+		return worked;
+	}
+
+	/// Section 9: one wall of a block of rooms coming to another height step, as a frame takes it on the main thread:
+	/// the graph's steps read, its levels keyed, its regions cut, its reference view asked of the builder, and the
+	/// frame ended, which hands the request to the builder's thread. oneBlockView times the build itself.
+	void oneStepChange(benchmark::State& state) {
+		construction::ConstructionWorld world;
+		const construction::SegmentId	worked = buildBlock(world, state.range(0), state.range(1));
+		ecs::World				 entities;
+		const ecs::EntityID		 entity = entities.createEntity();
+		ecs::StructureBlueprint& work = entities.addComponent<ecs::StructureBlueprint>(entity);
+		work.phase = ecs::StructureBlueprint::BuildPhase::UnderConstruction;
+		work.workTotal = 100.0F;
+		world.setSegmentEntity(worked, entity);
+
+		worldview::WallViews		  views;
+		const worldview::WallViewsSync input{.world = world, .entities = &entities, .config = setup().config, .viewRevision = 1, .renderingRevision = 1};
+		views.sync(input);
+		bool higher = false;
+		for (auto _ : state) {
+			higher = !higher;
+			work.workDone = higher ? 60.0F : 40.0F;
+			views.sync(input);
+			views.endFrame();
+		}
+		const worldview::WallViewsReport report = views.report();
+		state.counters["walls"] = static_cast<double>(report.graphs.front().segments);
+		state.counters["graphs"] = static_cast<double>(report.graphs.size());
+	}
+	BENCHMARK(oneStepChange)->Args({4, 4})->Args({6, 18})->Unit(benchmark::kMillisecond);
+
+	/// The view of the same block, its blueprint a wireframe: what the builder's thread does for one step.
+	void oneBlockView(benchmark::State& state) {
+		construction::ConstructionWorld world;
+		buildBlock(world, state.range(0), state.range(1));
+		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, setup().config.walls.taperFraction).front());
+		for (auto _ : state) {
+			benchmark::DoNotOptimize(worldview::buildWallView(build));
+		}
+		state.counters["walls"] = static_cast<double>(build.shape.segments.size());
+	}
+	BENCHMARK(oneBlockView)->Args({4, 4})->Args({6, 18})->Unit(benchmark::kMillisecond);
+
+	/// One connected graph: a staircase of `walls` walls 1.5 m long, each at a right angle to the last, an even count.
+	/// With `sharpEnd` one more wall leaves its last vertex 20 degrees off the last wall, so the whole region takes the
+	/// clipped path (section 5.3 step 4).
+	worldview::WallBuild staircaseBuild(std::int64_t walls, bool sharpEnd) {
+		construction::ConstructionWorld world;
+		Vec2i64							at{0, 0};
+		for (std::int64_t step = 0; step < walls; ++step) {
+			const Vec2i64 next = (step % 2 == 0) ? Vec2i64{at.x + 1500, at.y} : Vec2i64{at.x, at.y + 1500};
+			builtWall(world, at, next);
+			at = next;
+		}
+		if (sharpEnd) {
+			builtWall(world, at, {at.x + 513, at.y - 1410});
+		}
+		return buildOf(construction::wallGraphShapes(world, setup().config.walls.taperFraction).front());
+	}
+
+	/// A graph's build time should grow with its walls, not their square.
+	void oneConnectedGraph(benchmark::State& state) {
+		const worldview::WallBuild build = staircaseBuild(state.range(0), false);
+		for (auto _ : state) {
+			benchmark::DoNotOptimize(worldview::buildWallView(build));
+		}
+		state.SetComplexityN(state.range(0));
+	}
+	BENCHMARK(oneConnectedGraph)->Arg(100)->Arg(200)->Arg(400)->Arg(800)->Unit(benchmark::kMillisecond)->Complexity();
+
+	/// The same with one sharp join: clipping one join should not cost the rest of the graph its square either.
+	void oneConnectedGraphWithASharpJoin(benchmark::State& state) {
+		const worldview::WallBuild build = staircaseBuild(state.range(0), true);
+		for (auto _ : state) {
+			benchmark::DoNotOptimize(worldview::buildWallView(build));
+		}
+		state.SetComplexityN(state.range(0));
+	}
+	BENCHMARK(oneConnectedGraphWithASharpJoin)->Arg(100)->Arg(200)->Arg(400)->Arg(800)->Unit(benchmark::kMillisecond)->Complexity();
 
 } // namespace

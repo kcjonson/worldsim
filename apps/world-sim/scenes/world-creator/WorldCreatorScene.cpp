@@ -22,8 +22,10 @@
 #include "ui/WorldSurveyPanel.h"
 #include <theme/Theme.h>
 
+#include <worldgen/data/PlanetParams.h>
 #include <worldgen/data/WorldData.h>
 #include <worldgen/io/PlanetIO.h>
+#include <worldgen/orbit/PlanetOrbit.h>
 #include <worldgen/sampling/LandingSite.h>
 
 #include <application/App.h>
@@ -43,7 +45,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <format>
 #include <memory>
 #include <optional>
@@ -156,6 +160,11 @@ namespace {
 		void update(const app::FrameContext& frame) override {
 			const auto dt = static_cast<float>(frame.dt);
 
+			if (const worldgen::PlanetParams& params = model.getParams(); actualSpinShownFor != spinInputs(params)) {
+				actualSpinShownFor = spinInputs(params);
+				panel.showActualSpin(worldgen::settleSpin(params));
+			}
+
 			// A dialog closed by this frame's Escape mustn't also back the scene out.
 			const bool dialogEscape = confirmDialog.get() != nullptr || dialogClosed;
 			dialogClosed = false;
@@ -247,6 +256,15 @@ namespace {
 		app::App* owner = nullptr;
 
 		world_sim::WorldCreatorModel model;
+		// The bits of the parameters the spin is settled from, so a NaN compares equal to itself.
+		using SpinInputs = std::array<uint64_t, 8>;
+		static SpinInputs spinInputs(const worldgen::PlanetParams& params) {
+			return {std::bit_cast<uint64_t>(params.starMass),	   std::bit_cast<uint64_t>(params.planetMass),
+					std::bit_cast<uint64_t>(params.planetRadius),  std::bit_cast<uint64_t>(params.semiMajorAxis),
+					std::bit_cast<uint64_t>(params.eccentricity),  std::bit_cast<uint64_t>(params.rotationRate),
+					std::bit_cast<uint64_t>(params.axialTilt),	   std::bit_cast<uint64_t>(params.planetAge)};
+		}
+		std::optional<SpinInputs> actualSpinShownFor; // what the panel's actual-day readout is for
 
 		world_sim::ParameterPanel		   panel{callbacks()};
 		world_sim::WorldSurveyPanel		   surveyPanel;
@@ -283,7 +301,7 @@ namespace {
 		world_sim::LandingSiteSurvey		 survey;
 		std::vector<worldgen::LandingSite>	 suggestedSites;
 		bool								 pickMade{false};
-		planetview::LatLon					 selectedPick{};
+		worldgen::LatLon					 selectedPick{};
 		std::optional<worldgen::LandingSite> selectedLanding;
 		std::optional<std::size_t>			 selectedSuggestion;
 		world_sim::LandingSiteDetails		 details;
@@ -334,6 +352,9 @@ namespace {
 			};
 			cbs.onRotationRate = [this](double v) {
 				model.setRotationRate(v);
+			};
+			cbs.onAxialTilt = [this](double degrees) {
+				model.setAxialTilt(degrees);
 			};
 			cbs.onPlanetAge = [this](double v) {
 				model.setPlanetAge(v);
@@ -738,14 +759,10 @@ namespace {
 		};
 		MarkerPlacement placeMarker(const worldgen::LandingSite& site, const cedar::Rect& rect) const {
 			MarkerPlacement placement;
-			placement.nearSide = globe.projectLatLon(siteLatLon(site), rect, placement.x, placement.y);
+			placement.nearSide = globe.projectLatLon(site.origin, rect, placement.x, placement.y);
 			placement.onScreen = placement.nearSide && placement.x >= rect.x && placement.x <= rect.x + rect.width &&
 								 placement.y >= rect.y && placement.y <= rect.y + rect.height;
 			return placement;
-		}
-
-		static planetview::LatLon siteLatLon(const worldgen::LandingSite& site) {
-			return {static_cast<float>(site.origin.latDeg), static_cast<float>(site.origin.lonDeg)};
 		}
 
 		void setError(const std::string& message) {
@@ -821,6 +838,7 @@ namespace {
 				p.tectonicPlateCount,
 				p.planetRadius,
 				p.rotationRate,
+				p.axialTilt,
 				p.planetAge,
 				p.atmosphereStrength,
 				p.starTemperature,
@@ -978,7 +996,7 @@ namespace {
 		// A suggested site needs no resolution: its landing is already the survey's.
 		void selectSuggestion(std::size_t index) {
 			const worldgen::LandingSite& site = suggestedSites[index];
-			selectedPick = siteLatLon(site);
+			selectedPick = site.origin;
 			pickMade = true;
 			showLanding(site);
 		}
@@ -991,8 +1009,8 @@ namespace {
 			LOG_INFO(
 				Game,
 				"WorldCreatorScene: pick lat=%.2f lon=%.2f lands on tile=%u feature=%d",
-				static_cast<double>(selectedPick.latDeg),
-				static_cast<double>(selectedPick.lonDeg),
+				selectedPick.latDeg,
+				selectedPick.lonDeg,
 				selectedLanding->tile,
 				static_cast<int>(selectedLanding->feature)
 			);
@@ -1014,13 +1032,12 @@ namespace {
 		}
 
 		// A land-tile click moves the crosshair at once; its landing resolves on the survey's worker.
-		void trySelectSite(planetview::LatLon picked) {
+		void trySelectSite(worldgen::LatLon picked) {
 			auto result = model.getResult();
 			if (!result || !result->grid)
 				return;
 
-			const worldgen::LatLon pick{picked.latDeg, picked.lonDeg};
-			const worldgen::TileId tile = result->grid->fromLatLon(pick.latDeg, pick.lonDeg);
+			const worldgen::TileId tile = result->grid->fromLatLon(picked.latDeg, picked.lonDeg);
 
 			// Pick errors (clicking water) surface as a short hint at the bottom;
 			// selecting a valid tile clears it.
@@ -1033,7 +1050,7 @@ namespace {
 			pickMade = true;
 			selectedLanding.reset();
 			selectedSuggestion.reset();
-			survey.resolve(pick);
+			survey.resolve(picked);
 			setPickHint(false);
 			refreshDetails();
 			refreshFooter();

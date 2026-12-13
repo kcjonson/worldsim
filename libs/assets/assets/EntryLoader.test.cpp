@@ -259,7 +259,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
   </query>
 </behavior>)");
 	write("config/behaviors/human/soil_bed.xml", R"xml(<behavior id="soil_bed" label="Soiling the {target}">
-  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="8" announce="soiling_a_bed" toast="warn" tendency="Soils beds">
+  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="8" announce="soiling_a_bed" toast="warn" tendency="Soils beds" card="Soiling a bed">
     <target query="bed_to_soil"/>
     <weight when="dislikes(owner(target))" multiply="4"/>
     <weight per="in_a_row(human/soil_bed)" multiply="0.8"/>
@@ -286,7 +286,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
 </behavior>)xml");
 	// Both ramp attributes left out: full at every mood.
 	write("config/behaviors/human/hold_it_together.xml", R"(<behavior id="hold_it_together" label="Holding it together">
-  <lowMood base="30" cooldownHours="2" announce="held_it_together" toast="none" tendency="Bottles things up"><effect chain="hold"/><ends after="task"/><relief amount="none"/></lowMood>
+  <lowMood base="30" cooldownHours="2" announce="held_it_together" toast="none" tendency="Bottles things up" card="Holding it in"><effect chain="hold"/><ends after="task"/><relief amount="none"/></lowMood>
   <chain id="hold"><think thought="bottled_up" to="self"/></chain>
   <action id="sigh" label="Sigh" seconds="60" hands="any" interruptable="true"/>
 </behavior>)");
@@ -393,6 +393,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
 	EXPECT_EQ(soil.lowMood->announce, "soiling_a_bed");
 	EXPECT_EQ(soil.lowMood->toast, ToastLevel::Warn);
 	EXPECT_EQ(soil.lowMood->tendency, "Soils beds");
+	EXPECT_EQ(soil.lowMood->card, "Soiling a bed");
 	EXPECT_EQ(hold.lowMood->toast, ToastLevel::None);
 	ASSERT_TRUE(library.findAction("human/sigh").valid());
 	const ActionEntry& sigh = library.actions[library.findAction("human/sigh").index];
@@ -519,10 +520,14 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 	const std::string lowMood =
 		R"(<chain id="c"><go to="target"/></chain><query id="q" pick="weighted"><from kind="bed"/><exclude fact="distance" above="5"/></query>)";
 	// What every <lowMood> says of itself; its opening tag; the rest of one drawing a bed as its target; and a time-alone act.
-	const std::string spoken = R"( announce="moped" toast="none" tendency="Mopes")";
+	const std::string spoken = R"( announce="moped" toast="none" tendency="Mopes" card="Moping")";
 	const std::string open = R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4")" + spoken + ">";
 	const std::string targeted = R"(<target query="q"/><effect chain="c"/><ends after="task"/><relief amount="none"/></lowMood>)" + lowMood;
 	const std::string mopeHere = R"(<chain id="mope_here"><do action="mope"/></chain><action id="mope" seconds="1" hands="any" interruptable="true"/>)";
+	// One burst of a behavior in bursts: a walk to its drawn target, a mope, and its thought to the target.
+	const std::string burst =
+		R"(<chain id="burst"><go to="target"/><do action="mope"/><think thought="moped" to="target"/></chain>)"
+		R"(<action id="mope" seconds="1" hands="any" interruptable="true"/><query id="q" pick="weighted"><from kind="bed"/><exclude fact="distance" above="5"/></query>)";
 	const std::vector<Case> cases = {
 		{std::string(kIdleSample) + "<task/>", "<behavior id=\"sample\">: unknown element <task>"},
 		{R"(<idle chain="go_there"/><chain id="go_there" loop="true"><go query="spot"/></chain>)" + spot,
@@ -545,6 +550,24 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		{R"(<chain id="c"><walk/></chain>)", "<chain id=\"c\">: unknown element <walk>"},
 		{R"(<chain id="c"><go to="target"><ends on="target_gone"/><ends on="target_gone"/></go></chain>)",
 		 "<chain id=\"c\"> step 1 <go> <ends> on \"target_gone\" is given twice"},
+		{R"(<chain id="c"><do action="x"><ends on="target_gone" beyond="5"/></do></chain>)",
+		 "<chain id=\"c\"> step 1 <do> <ends> beyond is for a do step's on=\"target_left\" alone"},
+		{R"(<chain id="c"><go to="target"><ends on="target_left" beyond="5"/></go></chain>)",
+		 "<chain id=\"c\"> step 1 <go> <ends> beyond is for a do step's on=\"target_left\" alone"},
+		{R"(<chain id="c"><do action="x"><ends on="target_left" beyond="0"/></do></chain>)",
+		 "<chain id=\"c\"> step 1 <do> <ends> beyond must be a number above 0, got \"0\""},
+		// After a walk that ends where its creature stood, the place is what he acts at; a walk that follows again clears it.
+		{R"(<chain id="c"><go to="target" follow="false"/><do action="x"><ends on="target_left"/></do></chain>)",
+		 "<chain id=\"c\"> step 2 <do> <ends> on \"target_left\" follows a walk that ends where its creature stood (follow=\"false\"), so the "
+		 "creature leaving is no end"},
+		{R"(<chain id="c"><do action="x"><ends on="target_asleep"/></do></chain>)",
+		 "<chain id=\"c\"> step 1 <do> <ends> on \"target_asleep\" is for a go step alone, which walks to the creature"},
+		{R"(<chain id="c"><do action="x"/><drop to="floor"/></chain>)",
+		 "<chain id=\"c\"> step 2 <drop> to must be one of ground, got \"floor\""},
+		{R"(<chain id="c"><do action="x" amount="handful"/></chain>)",
+		 "<chain id=\"c\"> step 1 <do> amount must be one of for_goal, meal, carried, full, pack, got \"handful\""},
+		{R"(<chain id="c"><do action="x" amount="full" every="edible"/></chain>)",
+		 "<chain id=\"c\"> step 1 <do> every is for a take of amount \"pack\" from what its walk reached, with no on"},
 		{R"(<chain id="c"><do action="x" claims="use use"/></chain>)", "<chain id=\"c\"> step 1 <do> claims names \"use\" twice"},
 		{R"(<chain id="c"><do action="x" claims="use grab"/></chain>)",
 		 "<chain id=\"c\"> step 1 <do> claims \"grab\" is not a claim kind (use, source_quantity, slot, inbound, in_flight)"},
@@ -678,15 +701,21 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 			 R"(><target query="q"/><effect chain="c"/><ends after="task"/><relief amount="none"/></lowMood>)" + lowMood,
 		 "<behavior id=\"sample\"> <lowMood> cooldownHours must be a number above 0, got \"0\""},
 		// Every behavior is announced in the Log, says how loudly its act is told, and is named once it is a tendency.
-		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" toast="none" tendency="Mopes">)" + targeted, "<behavior id=\"sample\"> <lowMood> announce is missing"},
-		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" toast="loud" tendency="Mopes">)" + targeted,
+		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" toast="none" tendency="Mopes" card="Moping">)" + targeted,
+		 "<behavior id=\"sample\"> <lowMood> announce is missing"},
+		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" toast="loud" tendency="Mopes" card="Moping">)" + targeted,
 		 "<behavior id=\"sample\"> <lowMood> toast must be one of none, warn, crit, got \"loud\""},
-		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" toast="none">)" + targeted,
+		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" toast="none" card="Moping">)" + targeted,
 		 "<behavior id=\"sample\"> <lowMood> tendency is missing"},
-		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" tendency="Mopes">)" + targeted,
+		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" tendency="Mopes" card="Moping">)" + targeted,
 		 "<behavior id=\"sample\"> <lowMood> toast is missing"},
-		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" toast="none" tendency="">)" + targeted,
+		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" toast="none" tendency="" card="Moping">)" + targeted,
 		 "<behavior id=\"sample\"> <lowMood> tendency must be a name, got \"\""},
+		// The card's short text is required and names no target: the card is too narrow for a name.
+		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" toast="none" tendency="Mopes">)" + targeted,
+		 "<behavior id=\"sample\"> <lowMood> card is missing"},
+		{R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" toast="none" tendency="Mopes" card="Moping at {target}">)" + targeted,
+		 "<behavior id=\"sample\"> <lowMood> card names \"{target}\", which is no placeholder: this text takes none"},
 		// A baseline shift reads an attribute's level between two points, or a trait at the tuning's one size.
 		{open + R"(<target query="q"/><effect chain="c"/><ends after="task"/><relief amount="none"/><affinity when="mood &lt; 9" trait="volatile"/></lowMood>)" + lowMood,
 		 "<behavior id=\"sample\"> <lowMood> row 1 <affinity>: unknown attribute 'when'"},
@@ -717,6 +746,26 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		// An episode's hours count from its act, its chain's first <do>.
 		{open + R"(<target query="q"/><effect chain="c"/><ends hours="2"/><relief amount="none"/></lowMood>)" + lowMood,
 		 "<behavior id=\"sample\"> <lowMood> <ends> hours count from the act, the first <do> of its <effect> chain \"c\" outside a fetch, which has none"},
+		// A behavior in bursts counts from one to a hundred, is bounded by its hours, and its chain gives another a thought
+		// outside a fetch, which is what lands.
+		{open + R"(<target query="q"/><effect chain="burst"/><bursts count="0"/><ends hours="1"/><relief amount="none"/></lowMood>)" + burst,
+		 "<behavior id=\"sample\"> <lowMood> <bursts> count must be a whole number from 1 to 100, got \"0\""},
+		{open + R"(<target query="q"/><effect chain="burst"/><bursts count="101"/><ends hours="1"/><relief amount="none"/></lowMood>)" + burst,
+		 "<behavior id=\"sample\"> <lowMood> <bursts> count must be a whole number from 1 to 100, got \"101\""},
+		{open + R"(<target query="q"/><effect chain="burst_fetched"/><bursts count="3"/><ends hours="1"/><relief amount="none"/></lowMood>)" + burst +
+			 R"(<chain id="burst_fetched"><have capability="edible" fetch="grumble"/><go to="target"/><do action="mope"/></chain>)"
+			 R"(<chain id="grumble"><think thought="moped" to="target"/></chain>)",
+		 "<behavior id=\"sample\"> <lowMood> <bursts> count the thoughts its <effect> chain \"burst_fetched\" gives another, and it has no "
+		 "<think> to=\"target\" or to=\"witnesses\" outside a fetch"},
+		{open + R"(<target query="q"/><effect chain="burst"/><bursts count="3"/><bursts count="3"/><ends hours="1"/><relief amount="none"/></lowMood>)" + burst,
+		 "<behavior id=\"sample\"> <lowMood> has 2 <bursts> rows; it takes at most one"},
+		{open + R"(<target query="q"/><effect chain="burst"/><bursts count="3"/><ends after="task"/><relief amount="none"/></lowMood>)" + burst,
+		 "<behavior id=\"sample\"> <lowMood> <bursts> is bounded by a time limit; give an <ends hours> row beside it"},
+		{open + R"(<target query="q"/><effect chain="burst_alone"/><bursts count="3"/><ends hours="1"/><relief amount="none"/></lowMood>)" + burst +
+			 R"(<chain id="burst_alone"><go to="target"/><do action="mope"/><think thought="moped" to="self"/></chain>)",
+		 "<behavior id=\"sample\"> <lowMood> <bursts> count the thoughts its <effect> chain \"burst_alone\" gives another, and it has no "
+		 "<think> to=\"target\" or to=\"witnesses\" outside a fetch"},
+		{R"(<chain id="c"><go to="target" follow="no"/></chain>)", "<chain id=\"c\"> step 1 <go> follow must be true or false, got \"no\""},
 		// A weight's multiplier is bounded, so a per row raised to its term's value stays a number a draw is made over.
 		{open + R"(<weight when="x" multiply="101"/><effect chain="c"/><ends after="task"/><relief amount="none"/></lowMood>)" + lowMood,
 		 "<behavior id=\"sample\"> <lowMood> row 1 <weight> multiply must be a number from 0 to 100, got \"101\""},
@@ -761,7 +810,7 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 // a behavior with no <target> may hold it.
 TEST_F(BehaviorLoaderTest, AThinkToTargetAfterTheRunnerWalkedNeedsNoDrawnTarget) {
 	sample(
-		R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="sneered" toast="warn" tendency="Sneers"><effect chain="outer"/><ends after="task"/><relief amount="none"/></lowMood>)"
+		R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="sneered" toast="warn" tendency="Sneers" card="Sneering"><effect chain="outer"/><ends after="task"/><relief amount="none"/></lowMood>)"
 		R"(<chain id="outer"><go query="spot"/><run chain="sneer"/></chain><chain id="sneer"><think thought="sneered_at" to="target"/></chain>)"
 		R"(<query id="spot" pick="weighted"><from place="around" radius="8" count="4"/><exclude fact="distance" above="8"/></query>)"
 	);
@@ -769,7 +818,7 @@ TEST_F(BehaviorLoaderTest, AThinkToTargetAfterTheRunnerWalkedNeedsNoDrawnTarget)
 	EXPECT_TRUE(walked.errors.empty()) << ::testing::PrintToString(walked.errors);
 
 	sample(
-		R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="sneered" toast="warn" tendency="Sneers"><effect chain="outer"/><ends after="task"/><relief amount="none"/></lowMood>)"
+		R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="sneered" toast="warn" tendency="Sneers" card="Sneering"><effect chain="outer"/><ends after="task"/><relief amount="none"/></lowMood>)"
 		R"(<chain id="outer"><run chain="sneer"/><go query="spot"/></chain><chain id="sneer"><think thought="sneered_at" to="target"/></chain>)"
 		R"(<query id="spot" pick="weighted"><from place="around" radius="8" count="4"/><exclude fact="distance" above="8"/></query>)"
 	);
@@ -806,6 +855,26 @@ TEST_F(BehaviorLoaderTest, TheMoodDesignsDataExampleLoads) {
 	EXPECT_TRUE(soil.lowMood->endsHours.has_value());
 	EXPECT_FALSE(soil.lowMood->announce.empty());
 	EXPECT_FALSE(soil.lowMood->tendency.empty());
+	EXPECT_EQ(soil.lowMood->bursts, 0U) << "not in bursts";
+}
+
+// A behavior in bursts keeps its count, its thought may be given in a chain it runs, a walk may end beside where its
+// creature stood rather than follow it, and a walk that says nothing follows, so a do after it may end as he leaves.
+TEST_F(BehaviorLoaderTest, ABehaviorInBurstsAndAWalkThatDoesNotFollowLoad) {
+	sample(
+		R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" toast="none" tendency="Mopes" card="Moping"><target query="q"/><effect chain="burst"/><bursts count="100"/><ends after="task"/><ends hours="0.1667"/><relief amount="none"/></lowMood>)"
+		R"(<chain id="burst"><go to="target" follow="false"/><do action="mope"/><go to="target"/><do action="mope"><ends on="target_left"/></do><run chain="tell"/></chain>)"
+		R"(<chain id="tell"><think thought="moped" to="target"/></chain>)"
+		R"(<action id="mope" seconds="1" hands="any" interruptable="true"/><query id="q" pick="weighted"><from kind="bed"/><exclude fact="distance" above="5"/></query>)"
+	);
+	const EntryLoad loaded = load();
+	ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+	const BehaviorEntry& sampled = loaded.library.behaviors[loaded.library.findBehavior("test/sample").index];
+	ASSERT_TRUE(sampled.lowMood.has_value());
+	EXPECT_EQ(sampled.lowMood->bursts, 100U);
+	const ChainEntry& burst = loaded.library.chains[loaded.library.findChain("test/burst").index];
+	EXPECT_FALSE(std::get<GoStep>(burst.steps[0].step).follow);
+	EXPECT_TRUE(std::get<GoStep>(burst.steps[2].step).follow);
 }
 
 // A query no go step, work source, or low-mood target names can only be counted (count_of), which ranks
@@ -819,7 +888,7 @@ TEST_F(BehaviorLoaderTest, OnlyARankedQueryMustBoundDistance) {
 	EXPECT_TRUE(loaded.library.findQuery("test/liked_near").valid());
 
 	sample(
-		R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" toast="none" tendency="Mopes"><target query="spot"/><effect chain="c"/><ends after="task"/><relief amount="none"/></lowMood><chain id="c"><go to="target"/></chain>)"
+		R"(<lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="moped" toast="none" tendency="Mopes" card="Moping"><target query="spot"/><effect chain="c"/><ends after="task"/><relief amount="none"/></lowMood><chain id="c"><go to="target"/></chain>)"
 		R"(<query id="spot" pick="weighted"><from place="around" radius="8" count="4"/></query>)"
 	);
 	const EntryLoad drawn = load();
@@ -849,6 +918,9 @@ TEST_F(BehaviorLoaderTest, ChainRulesNameTheChainAndTheStep) {
 		 "<chain id=\"b\"> runs itself: \"test/b\" -> \"test/b\""},
 		{R"(<chain id="a"><do action="drink" amount="meal"/></chain>)",
 		 "<chain id=\"a\"> step 1 <do> amount is for a step whose action takes or puts; \"drink\" does neither"},
+		{R"(<chain id="a"><do action="pickup" amount="full"/><do action="drink"/></chain>)",
+		 "<chain id=\"a\"> step 1 <do> amount \"full\" fills the need an open-ended <consume> after it eats toward, and no step after it "
+		 "eats one"},
 		{R"(<chain id="a"><go query="food"/><do action="take"/></chain>
   <query id="food"><from yields="edible"/><from pile="edible"/><from container="edible"/><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)",
 		 "<chain id=\"a\"> step 2 <do> action group \"take\" has no member for drinkable, which query \"food\" can return"},
@@ -1660,7 +1732,7 @@ TEST_F(CreatureLoaderTest, CreatureFilesAndTheBlocksPlaceAreChecked) {
 
 TEST_F(BehaviorLoaderTest, EachBorrowedNameIsCheckedOnceTheirConfigHasLoaded) {
 	sample(R"(<idle chain="soil"/>
-  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="soiling_a_bd" toast="warn" tendency="Soils beds"><effect chain="soil"/><ends after="task"/><relief amount="small" thought="got_evn"/>
+  <lowMood rampStart="25" rampFull="15" base="4" cooldownHours="4" announce="soiling_a_bd" toast="warn" tendency="Soils beds" card="Soiling a bed"><effect chain="soil"/><ends after="task"/><relief amount="small" thought="got_evn"/>
     <affinity attribute="civility" from="10" to="0" add="0.5"/><affinity attribute="civilty" from="10" to="0" add="0.5"/>
     <affinity trait="gourmand"/><affinity trait="gourmet"/></lowMood>
   <chain id="soil"><go query="bed"/><think thought="soiled_a_bed" to="self"/><think thought="soiled_bed" to="self"/></chain>

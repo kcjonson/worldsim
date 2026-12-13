@@ -23,8 +23,10 @@
 // boundary" comment. Two entry points mirror the foundation pair:
 //   - validateWallPoint: the in-progress chain with `candidate` appended, for the
 //     live rubber-band colorizing as each point is dragged.
-//   - validateWallSegment: a single a->b segment, for the per-segment commit gate
-//     and for the X-crossing / overlap / clearance feedback the tool colorizes.
+//   - validateWallSpan: a single a->b segment, for the per-segment commit gate
+//     and for the X-crossing / overlap / clearance feedback the tool colorizes;
+//     a chain then meets the seam rule whole (checkSeamClosures), and a segment
+//     placed alone meets both through validateWallSegment.
 // Thickness is resolved from a supplied ThicknessPreset (half-thickness mm) so
 // the validator measures the real footprint, not just the centerline.
 //
@@ -32,6 +34,7 @@
 // assets::ConstraintConfig so tuning lives in config (D10).
 
 #include "ConstructionWorld.h"
+#include "SeamClosure.h"
 
 #include <core/Vec2i64.h>
 #include <cedar/math/Types.h>
@@ -77,15 +80,21 @@ namespace construction {
 		XCrossing,					  // centerline would properly cross an existing wall centerline
 		WallEndsOnOpening,			  // the wall would leave an opening on a wall it touches without its clearance from the junction
 		MeetsPlacedItem,			  // the band meets a placed item's body or clearance, installed or pending (ItemClearance.h)
+		// Within the parallel clearance of a wall on a foundation it meets at a seam, with no seam closure between them
+		// (SeamClosure.h): only a closable meeting may come that near across a seam.
+		MissesNeighboursWall,
 		// Opening codes (Epic F). An opening is placed on a wall segment, blueprint or built, at a
 		// centerline parameter t; these are the opening-only reasons.
 		OpeningSegmentInvalid,	// target segment is missing, or its wall graph cannot be resolved (openingRange)
 		OpeningTypeInvalid,		// opening type name is not a known opening type
 		OpeningMaterialInvalid, // opening material name is not a known material
+		OpeningThicknessInvalid, // opening thickness preset name is not a known opening thickness
+		OpeningThickerThanWall, // the opening's thickness preset is thicker than the wall's
 		OpeningParamOutOfRange, // t outside [0,1]
 		OpeningMarginTooSmall,	// opening edge closer than openingMargin to an end of the segment's trimmed band
 		OpeningWallTooShort,	// trimmed band too short to host width + 2*openingMargin
 		OpeningOverlap,			// overlaps another opening already on the same segment
+		OpeningOntoWall,		// within the margin of where a seam closure meets its wall: a neighbour's wall end, or one back to back
 		// Foundation clearance: another foundation is closer than pathing clearance
 		// without touching it (snapped edge-to-edge is the only legal small gap).
 		TooCloseToFoundation,
@@ -164,6 +173,23 @@ namespace construction {
 	// world's order: what a cut leaving `outline` takes, and what a pending removal waits on.
 	[[nodiscard]] std::vector<SegmentId>
 	wallsOutsideOutline(const ConstructionWorld& world, FoundationId host, const geometry::Ring& outline);
+
+	// A wall the seam rule judges as added: its centre line in integer mm, half thickness, and host. As a chain's open
+	// end, `end` is the end still being drawn.
+	struct AddedWall {
+		geometry::Vec2i64 start;
+		geometry::Vec2i64 end;
+		std::int64_t	  halfThicknessMm = 0;
+		FoundationId	  host = kInvalidFoundation;
+	};
+
+	// The seam rule's answer, and when it refuses, the walls it names.
+	struct SeamVerdict {
+		ValidationResult	   result;
+		std::vector<SegmentId> walls;
+
+		[[nodiscard]] bool ok() const { return result.ok(); }
+	};
 
 	// Fewer points than this clicked back on the start is a back-track, not a loop.
 	inline constexpr std::size_t kMinClosingWallChainPoints = 3;
@@ -267,14 +293,19 @@ namespace construction {
 			FoundationId						   host
 		) const;
 
-		// Validate a single committed-segment a->b (world meters): length, host
-		// containment, off any part being removed, X-crossing against existing wall centerlines, and overlap /
-		// parallel-clearance against existing wall footprints. Two walls that join
-		// at a shared endpoint legitimately touch and are exempt from the
-		// overlap/clearance check (they meet at a junction). Used as the per-segment
-		// commit gate and the colorizing feedback source.
+		// Validate a single segment a->b (world meters) standing alone: validateWallSpan, then the seam rule
+		// (checkSeamClosures) with the segment committed. The gate for a wall placed by itself.
 		[[nodiscard]] ValidationResult
 		validateWallSegment(::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
+
+		// Every rule for a segment a->b (world meters) but the seam rule, which a chain takes whole: length, host
+		// containment, off any part being removed, X-crossing against existing wall centerlines, overlap /
+		// parallel-clearance against existing wall footprints, and the openings' clearance. Two walls that join
+		// at a shared endpoint legitimately touch and are exempt from the overlap/clearance check (they meet at a
+		// junction). Across a seam the parallel clearance gives way to the seam rule. The per-segment commit gate
+		// of a chain and the colorizing feedback source.
+		[[nodiscard]] ValidationResult
+		validateWallSpan(::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
 
 		// Cheap lower bound for a wall point that has no direction yet (a chain's first point): refuses a
 		// point landing on the interior of a wall within an opening's half width plus openingMargin of
@@ -294,10 +325,34 @@ namespace construction {
 		// miss it is not revalidated, and a span touching no opening costs only a scan of the openings. The result
 		// carries validateOpening's `measuredValue`. Called by both wall validators with the span's ends known, so a
 		// split's real band trim at the junction is the one the opening tool uses.
-		[[nodiscard]] ValidationResult checkSpanClearOfOpenings(
-			::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host
+		[[nodiscard]] ValidationResult
+		checkSpanClearOfOpenings(::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
+
+		// The seam rule for the walls `added` to this validator's world, `after` being that world with them committed,
+		// every wall counted as built (SeamClosure.h): every pair of walls across a seam that come within the parallel
+		// clearance with nothing closing the gap, and were not already so, refuses them (MissesNeighboursWall), and so
+		// does a closure newly meeting an opening within its margin (WallEndsOnOpening). Pairs are matched to the
+		// world's by their walls' lines, so a wall a commit split is the same wall. A gap at `openEnd`, the end of a
+		// chain still being drawn, is not yet refused while the chain may go on to close it: a pair with a wall ending
+		// there whose other wall comes within the clearance of that end, on a foundation whose outline the end is
+		// within a flush wall's reach of. The refusal names the walls of `after` it found. Walls near no wall across a
+		// seam cost only that scan.
+		[[nodiscard]] SeamVerdict checkSeamClosures(
+			const ConstructionWorld&	  after,
+			const std::vector<AddedWall>& added,
+			std::optional<AddedWall>	  openEnd = std::nullopt
 		) const;
 
+		// Whether any of `walls` comes within the parallel clearance of a wall across a seam: the walls the seam rule
+		// has anything to judge for.
+		[[nodiscard]] bool reachesAcrossASeam(const std::vector<AddedWall>& walls) const;
+
+	  private:
+		// checkSeamClosures once `added` is known to reach across a seam.
+		[[nodiscard]] SeamVerdict
+		judgeSeams(const ConstructionWorld& after, const std::vector<AddedWall>& added, std::optional<AddedWall> openEnd) const;
+
+	  public:
 		// --- Openings -------------------------------------------------------
 
 		// Validate placing an opening of `type` (material `material`) on wall
@@ -308,13 +363,21 @@ namespace construction {
 		// width + 2*margin, the opening's near edges must clear `openingMargin` from
 		// each end of that band, and the opening's [t-half/L, t+half/L] interval must
 		// not overlap (within the inter-opening margin) any opening already on the
-		// SAME segment. Width is resolved from the registry's OpeningTypeDef (passing
+		// SAME segment, nor come within the margin of where a seam closure meets the wall (OpeningOntoWall, every
+		// wall counted as built). Width is resolved from the registry's OpeningTypeDef (passing
 		// the type name keeps the validator reading config the same way
 		// validateWallSegment does for existing-wall thickness). First failure is reported with the measured
-		// value; the result's vertexIndex/otherIndex are unused for openings. `ignore` names an opening
+		// value; the result's vertexIndex/otherIndex are unused for openings. `thicknessPreset` is the
+		// opening's own thickness: it must name an opening thickness preset, and one no thicker than the
+		// wall's (openingFitsWall), checked before where on the wall the opening sits. `ignore` names an opening
 		// already in the world to leave out of the overlap check (revalidating it where it stands).
 		[[nodiscard]] ValidationResult validateOpening(
-			SegmentId segment, float t, const std::string& type, const std::string& material, OpeningId ignore = kInvalidOpening
+			SegmentId		   segment,
+			float			   t,
+			const std::string& type,
+			const std::string& material,
+			const std::string& thicknessPreset,
+			OpeningId		   ignore = kInvalidOpening
 		) const;
 
 		// --- Parts being removed ---------------------------------------------
@@ -366,6 +429,9 @@ namespace construction {
 		const assets::ConstraintConfig*			constraints_;
 		const ConstructionWorld*				world_;
 		const ecs::PlacedItemIndex*				items_;
+		// The world's own seams, every wall counted, worked out once for every judgement against it: the world must
+		// not change while the validator lives.
+		mutable std::optional<SeamState> seamsBefore_;
 	};
 
 } // namespace construction

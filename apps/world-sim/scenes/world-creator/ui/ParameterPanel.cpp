@@ -3,6 +3,7 @@
 #include "scenes/shared/SalalUi.h"
 
 #include <sitka/components/Button.h>
+#include <worldgen/data/PhysicalConstants.h>
 
 #include <algorithm>
 #include <cctype>
@@ -20,6 +21,14 @@ namespace {
 	constexpr float kRowHeight = 28.0F;
 	constexpr float kItemSpacing = 6.0F;
 	constexpr float kSectionGap = 6.0F; // on top of kItemSpacing, before a section
+
+	// Hours up to two days, Earth days beyond; a planet that doesn't turn has no day.
+	std::string formatDuration(double seconds) {
+		if (std::isinf(seconds)) return "no turn";
+		const double hours = seconds / 3600.0;
+		if (hours < 48.0) return std::format("{:.2f} h", hours);
+		return std::format("{:.1f} d", seconds / worldgen::kSecondsPerEarthDay);
+	}
 }
 
 void ParameterPanel::ScaledSlider::set(double value) const {
@@ -44,6 +53,25 @@ void ParameterPanel::addLabel(sitka::Ref<sitka::Component> parent, const std::st
 		),
 		.text = text,
 	});
+}
+
+sitka::Ref<sitka::Text> ParameterPanel::addReadout(sitka::Ref<sitka::Component> parent, const std::string& id) const {
+	return parent.addChild<sitka::Text>({
+		.id = id,
+		.style = world_sim::text(*theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textDim}),
+	});
+}
+
+void ParameterPanel::showActualSpin(const worldgen::SettledSpin& spin) {
+	if (sitka::Text* readout = actualDay.get()) {
+		const std::string solar = std::isinf(spin.solarDaySeconds) ? "the sun stands still"
+																	: formatDuration(spin.solarDaySeconds) + " solar";
+		readout->setText("Now " + formatDuration(spin.siderealDaySeconds) + " sidereal, " + solar);
+	}
+	if (sitka::Text* readout = actualTiltAndYear.get()) {
+		readout->setText(std::format("Now {:.1f} deg, year {:.1f} d", spin.axialTiltDegrees,
+									 spin.orbitalPeriodSeconds / worldgen::kSecondsPerEarthDay));
+	}
 }
 
 ParameterPanel::ScaledSlider ParameterPanel::addSlider(
@@ -131,9 +159,15 @@ void ParameterPanel::build(sitka::Ref<sitka::Component> body, const sitka::Theme
 	radiusSlider = addSlider(
 		column, 0.1, 10.0, 0.0, 1.0, true, "Radius (Re)", [](double v) { return std::format("{:.2f}", v); }, callbacks.onPlanetRadius
 	);
+	const worldgen::PlanetParams defaults;
 	rotationSlider = addSlider(
-		column, 0.1, 100.0, 0.0, 1.0, true, "Rotation (d)", [](double v) { return std::format("{:.2f}", v); }, callbacks.onRotationRate
+		column, 0.1, 100.0, 0.0, defaults.rotationRate, true, "Rotation (d)", [](double v) { return std::format("{:.2f}", v); }, callbacks.onRotationRate
 	);
+	actualDay = addReadout(column, "rotation_actual");
+	axialTiltSlider = addSlider(
+		column, 0.0, 180.0, 0.1, defaults.axialTilt, false, "Axial Tilt", [](double degrees) { return std::format("{:.1f} deg", degrees); }, callbacks.onAxialTilt
+	);
+	actualTiltAndYear = addReadout(column, "tilt_actual");
 	ageSlider = addSlider(
 		column,
 		1.0e7,
@@ -283,6 +317,7 @@ void ParameterPanel::syncValues(
 	int      tectonicPlates,
 	double   planetRadius,
 	double   rotationRate,
+	double   axialTilt,
 	double   planetAge,
 	double   atmosphere,
 	double   starTemperature,
@@ -294,6 +329,7 @@ void ParameterPanel::syncValues(
 	platesSlider.set(static_cast<double>(tectonicPlates));
 	radiusSlider.set(planetRadius);
 	rotationSlider.set(rotationRate);
+	axialTiltSlider.set(axialTilt);
 	ageSlider.set(planetAge);
 	atmosphereSlider.set(atmosphere);
 	starTempSlider.set(starTemperature);

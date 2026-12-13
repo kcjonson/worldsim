@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ConstructionWorld.h"
+#include "SeamClosure.h"
 
 #include <core/Int128.h>
 #include <core/Vec2i64.h>
@@ -13,8 +14,10 @@
 // Room detection (building-construction D6): derive the enclosed regions of the
 // BUILT wall graph. Pure geometry, no ECS dependency -- it reads the topology
 // store and returns faces, leaving entity spawning and identity persistence to
-// RoomDetectionSystem. Built wall centerlines are the only enclosure input;
-// foundations and blueprint walls play no part.
+// RoomDetectionSystem. Built wall centerlines enclose, joined across a seam where
+// two foundations meet by the links of their seam closures (SeamClosure.h); a wall
+// end closing against a neighbour's wall side splits that wall at the link's foot
+// for the arrangement only. Blueprint walls play no part.
 
 namespace construction {
 
@@ -39,6 +42,10 @@ namespace construction {
 	// `takenAsBuilt` counts as built whatever its state: the rooms there would be
 	// once that segment completes.
 	std::vector<RoomFace> detectRooms(const ConstructionWorld& world, SegmentId takenAsBuilt = kInvalidSegment);
+
+	// The same over seam closures already worked out for the built walls and `takenAsBuilt`
+	// (seamClosures(world, SeamWalls::Built, takenAsBuilt)).
+	std::vector<RoomFace> detectRooms(const ConstructionWorld& world, const std::vector<SeamClosure>& closures, SegmentId takenAsBuilt);
 
 	// Exact containment of `point` in a room: Inside when strictly inside `ring` and
 	// strictly outside every hole, OnBoundary when on the ring or on any hole's

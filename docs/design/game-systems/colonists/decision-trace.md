@@ -30,7 +30,6 @@ Added to colonists alongside Task component. Updated each time AIDecisionSystem 
 
 ```cpp
 struct EvaluatedOption {
-    TaskType taskType;
     NeedType needType;              // A need option's need, the one it is shown by
     float needValue;                // Current need value (0-100)
     float threshold;                // Seek threshold for this need
@@ -72,7 +71,7 @@ struct DecisionTrace {
 
 Options are sorted by a lexicographic key (see [Priority Config](./priority-config.md)), `EvaluatedOption::higherPriority`:
 
-1. `tier`, lower first: the position of the option's rung in the `<ladder>` of `priority-tuning.xml`. `classifyTier` puts a need below its critical threshold on `critical_need`, any other need below its seek threshold on `ordinary_need`, a craft, a build, a teardown, and provisioning that serves an active work order (or furniture already carried) on `committed_work`, other hauls, harvests, and placements on `opportunistic_work`, and the idle rows (gathering food, then wandering) and a satisfied need on `idle`.
+1. `tier`, lower first: the position of the option's rung in the `<ladder>` of `priority-tuning.xml`, set when the option is offered. A need below its critical threshold is on `critical_need`, any other need below its seek threshold on `ordinary_need`, a craft, a build, a teardown, and provisioning that serves an active work order (or furniture already carried) on `committed_work`, other hauls, harvests, and placements on `opportunistic_work`, and the idle rows (gathering food, then wandering) and a satisfied need on `idle`.
 2. `gatheringRank`, higher first (a cut that continues a gathering trip).
 3. `score`, higher first, compared only within a tier: `distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus + storagePriorityBias`.
 4. `tiebreakId`, lower first, so equal options resolve the same way on every machine.
@@ -267,7 +266,6 @@ The existing `Task.reason` field is populated from the trace:
 void selectTaskFromTrace(EntityID entity, Task& task, const DecisionTrace& trace) {
     for (const auto& option : trace.options) {
         if (option.status == EvaluatedOption::Status::Selected) {
-            task.type = option.taskType;
             task.targetPosition = option.targetPosition.value_or(glm::vec2{0, 0});
             task.reason = option.reason;  // Populated from trace
             return;

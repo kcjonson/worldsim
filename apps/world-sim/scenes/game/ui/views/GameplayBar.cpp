@@ -2,6 +2,8 @@
 
 #include "scenes/shared/SalalUi.h"
 
+#include <world/rendering/WallView.h>
+
 #include <sitka/Context.h>
 
 namespace world_sim {
@@ -20,12 +22,24 @@ namespace world_sim {
 			};
 		}
 
+		const char* wallViewLabel(worldview::WallLook look) {
+			switch (look) {
+				case worldview::WallLook::ShortWalls:
+					return "Short walls";
+				case worldview::WallLook::FullHeight:
+					return "Full walls";
+			}
+			return "";
+		}
+
 	} // namespace
 
 	GameplayBar::GameplayBar(const Args& args)
 		: onProductionSelected(args.onProductionSelected),
 		  onStructureSelected(args.onStructureSelected),
-		  onRoomsToggle(args.onRoomsToggle) {}
+		  onRoomsToggle(args.onRoomsToggle),
+		  onWallViewStep(args.onWallViewStep),
+		  wallLook(worldview::WallLook::ShortWalls) {}
 
 	void GameplayBar::onMount() {
 		const sitka::Theme& theme = getContext()->getTheme();
@@ -81,6 +95,37 @@ namespace world_sim {
 			.onPress = onRoomsToggle,
 		});
 		tintRooms();
+
+		// The wall view button is as wide as the widest label it can show, so a press that changes its label moves
+		// nothing else in the centred bar. A grid of one cell holds a button for each view's label, drawn at no opacity
+		// and taking neither the pointer nor focus, and the button itself: the cell is as wide as the widest of them,
+		// measured by the layout in the button's own font and padding, and the button stretches across it.
+		const sitka::Layout			 inTheCell{.gridColumn = sitka::line(1), .gridRow = sitka::line(1)};
+		sitka::Layout				 itsOwnWidth = inTheCell;
+		itsOwnWidth.justifySelf = sitka::AlignItems::Start;
+		sitka::Ref<sitka::Component> cell = addChild<sitka::Component>({.id = "wall_view", .layout = {.display = sitka::Display::Grid}});
+		for (const worldview::WallLook look : worldview::kWallLooks) {
+			sitka::Ref<sitka::Button> width = cell.addChild<sitka::Button>({
+				.id = std::string("wall_view_width_") + worldview::wallViewName(look),
+				.enabled = false,
+				.size = {sitka::kAuto, kButtonHeight},
+				.layout = itsOwnWidth,
+				.style = {.opacity = 0.0F},
+				.pointerEvents = sitka::PointerEvents::None,
+				.label = wallViewLabel(look),
+				.variant = sitka::ButtonVariant::Secondary,
+			});
+			width.get()->setFocusable(false); // a control makes itself focusable as it mounts
+		}
+		wallView = cell.addChild<sitka::Button>({
+			.id = "wall_view_toggle",
+			.enabled = static_cast<bool>(onWallViewStep),
+			.size = {sitka::kAuto, kButtonHeight},
+			.layout = inTheCell,
+			.label = wallViewLabel(wallLook),
+			.variant = sitka::ButtonVariant::Secondary,
+			.onPress = onWallViewStep,
+		});
 	}
 
 	void GameplayBar::closeAllDropdowns() {
@@ -108,6 +153,13 @@ namespace world_sim {
 		if (roomsActive != active) {
 			roomsActive = active;
 			tintRooms();
+		}
+	}
+
+	void GameplayBar::setWallLook(worldview::WallLook look) {
+		wallLook = look;
+		if (sitka::Button* button = wallView.get()) {
+			button->setLabel(wallViewLabel(look));
 		}
 	}
 

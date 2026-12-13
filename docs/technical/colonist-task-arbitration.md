@@ -191,8 +191,8 @@ failing, re-decides on the interval, not every frame. This section changes only 
 
 A task type's tier is a property of its definition or config, not an if-chain in C++. New
 task types opt in to the right tier at definition time. Designers can retune tiers without
-code changes. The ladder's order is config. Which rung each existing task type takes is
-`classifyTier`'s, by rung name; a work entry names its own rung
+code changes. The ladder's order is config. Each offer sets its option's rung, by rung
+name; a work entry names its own rung
 ([Behavior data migration](./behavior-data-migration.md)).
 
 ### 8. Pull model retained
@@ -453,13 +453,11 @@ craft completes all units without hanging after unit 1.
 
 ### 5. Tiers as task-type data
 
-- Add a `tier` field to the task-type definition / config schema (e.g. the action type
-  registry or a new `TaskTypeConfig` asset). Evaluators read tier from there rather than
-  hardcoding it per task type in C++.
-- Provide a validation check that every registered task type has an explicit tier assigned;
-  unassigned types fail startup.
+- A work entry names its rung in XML, and a need's chain takes the need's rung (critical or
+  ordinary). Evaluators read the rung from the entry rather than hardcoding it in C++.
+- A work entry naming no rung of the ladder fails the load.
 
-Acceptance: adding a new task type requires only a config entry to get correct ordering;
+Acceptance: adding a kind of work requires only its entry to get correct ordering;
 no C++ if-chain changes needed.
 
 ### 6. TaskListView inspector enhancement

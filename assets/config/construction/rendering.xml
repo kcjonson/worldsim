@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Construction rendering style. Drives the look of committed foundations and walls,
-  drawn by DrawingSystem via Renderer::Primitives, and of openings (doors/windows),
-  drawn by the opening drawer.
+  Construction rendering style. Drives the look of unbuilt foundations, drawn by
+  DrawingSystem via Renderer::Primitives, of blueprint walls' and openings' wireframes,
+  drawn by the wall views, and of openings (doors/windows), drawn by the opening drawer.
   This is NOT the SVG/vector asset pipeline; it is plain styling data.
 
   Colors are "#RRGGBBAA". Material FILL color comes from each material's palette in
@@ -16,33 +16,29 @@
 -->
 <ConstructionRendering>
 
-  <!-- Committed foundations. fill = material palette color. Blueprint wears the cool
-       outlineColor; a Built foundation wears its material darkened by builtEdgeDarken. -->
+  <!-- Unbuilt foundations: a wireframe of the built floor. The fill is the floor colour
+       (the material's <Foundation> palette) over blueprintFill, over the floor only; the
+       outline and the step's lines wear the cool outlineColor. A built foundation is drawn
+       by the floor views (rendering/view.xml <floors>, the material's pattern block). -->
   <Foundation>
     <blueprintFill>#80A6E62E</blueprintFill>   <!-- faint always-on base under the progress fill -->
-    <fallbackColor>#80A6E6FF</fallbackColor>   <!-- fill when the material palette is empty -->
-    <outlineColor>#8CB8FFFF</outlineColor>     <!-- blueprint edge; rgb only, alpha from the ramp -->
+    <outlineColor>#8CB8FFFF</outlineColor>     <!-- blueprint edge and step lines; rgb only, alpha from the ramp -->
     <progressAlphaMin>0.4</progressAlphaMin>   <!-- floor raised so an early build reads on-map, not invisible -->
     <progressAlphaMax>0.9</progressAlphaMax>
     <outlineAlphaMin>0.6</outlineAlphaMin>
     <outlineAlphaMax>1.0</outlineAlphaMax>
     <outlineWidthBlueprint>1.5</outlineWidthBlueprint>
-    <outlineWidthBuilt>2.0</outlineWidthBuilt>
-    <builtEdgeDarken>0.55</builtEdgeDarken>    <!-- Built edge = material color * this -->
   </Foundation>
 
-  <!-- Walls. A built wall is drawn with height by the wall views (rendering/view.xml
-       <walls>); the rest here is a flat (unbuilt) wall's look, which keeps the cool
-       outline, and its material over blueprintFill at its progress alpha. -->
+  <!-- Walls. A wall is drawn with height by the wall views (rendering/view.xml <walls>).
+       A blueprint wall, and a blueprint door or window on any wall, is a wireframe of the
+       finished thing: lines in outlineColor at outlineAlpha, outlineWidthBlueprint wide,
+       with no fill. The wall rises inside its wireframe as it is built. -->
   <Wall>
-    <blueprintFill>#80A6E638</blueprintFill>
     <fallbackColor>#80A6E6FF</fallbackColor>   <!-- a wall's colour when its material has no palette -->
-    <outlineColor>#99C7FFFF</outlineColor>     <!-- blueprint edge; rgb only, alpha from the ramp -->
-    <progressAlphaMin>0.2</progressAlphaMin>
-    <progressAlphaMax>0.97</progressAlphaMax>
-    <outlineAlphaMin>0.65</outlineAlphaMin>
-    <outlineAlphaMax>1.0</outlineAlphaMax>
-    <outlineWidthBlueprint>1.5</outlineWidthBlueprint>
+    <outlineColor>#99C7FFFF</outlineColor>     <!-- wireframe line; rgb only, alpha is outlineAlpha -->
+    <outlineAlpha>0.65</outlineAlpha>
+    <outlineWidthBlueprint>1.5</outlineWidthBlueprint> <!-- wireframe line, logical pixels -->
     <outlineWidthBuilt>2.0</outlineWidthBuilt> <!-- a wall graph the offsetter refuses, drawn as centrelines -->
   </Wall>
 
@@ -54,15 +50,12 @@
     <outlineAlpha>0.95</outlineAlpha>                 <!-- leaf/frame outline -->
     <outlineDarken>0.7</outlineDarken>                <!-- outline = material color * this -->
     <outlineWidthBuilt>2.0</outlineWidthBuilt>        <!-- leaf/frame outline weight, built -->
-    <outlineWidthBlueprint>1.0</outlineWidthBlueprint><!-- leaf/frame outline weight, blueprint -->
     <jambWidth>0.11</jambWidth>                       <!-- door jamb cap / window side frame, fraction of clear width -->
     <jambDarken>0.5</jambDarken>                       <!-- darker jambs read as defined door frame -->
     <jambAlpha>0.95</jambAlpha>
     <glassInset>0.18</glassInset>                     <!-- smaller inset = larger glass pane -->
     <mullionSpacingMeters>0.7</mullionSpacingMeters>  <!-- ~one mullion bar per this many meters -->
     <mullionAlpha>0.9</mullionAlpha>
-    <progressAlphaMin>0.25</progressAlphaMin>         <!-- blueprint ramp floor -->
-    <progressAlphaMax>0.85</progressAlphaMax>         <!-- blueprint ramp cap; Built renders fully opaque -->
     <ghostAlpha>0.5</ghostAlpha>                      <!-- placement-preview dimming -->
   </Opening>
 

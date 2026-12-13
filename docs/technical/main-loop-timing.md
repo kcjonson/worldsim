@@ -118,7 +118,7 @@ Clocks: **F** frame count; **R** real seconds (the frame delta, unscaled, still 
 | Placement and bake | `AsyncChunkProcessor::launchTask` | per loaded chunk not yet placed | none | W | runs |
 | Ground tiles | `ChunkRenderer::render` | every frame | `kStaleReuploadBudgetBytes` 4 MiB | F | runs |
 | Entity bake upload | `BakedChunkRenderer::processPendingUploads` | every frame | `kUploadBudgetBytesPerFrame` 2 MiB | F | runs |
-| Template levels and item views | `LevelBuilder` (one each) | when the view wants a level or view it lacks; uploads capped at `kUploadVertexBudget` (131072 vertices, `InstancedEntityRenderer.h`) a frame | none | W | runs |
+| Template levels, item views, and wall level views | `LevelBuilder` (one each) | when the view wants a level or view it lacks; uploads capped at `kUploadVertexBudget` (131072 vertices, `RenderBudgets.h`) a frame, one budget across the three | none | W | runs |
 | Colonist list, time, top bar, minimap, info panel, open dialogs | `GameUI::update` | every frame | none | F | runs |
 | Resources panel | `ResourcesModel::refresh` | every 0.5 s | `kRefreshInterval` 0.5 (`ResourcesModel.h`) | R | runs |
 | Global task list | `GlobalTaskListModel::refresh` | every 0.2 s | `kRefreshInterval` 0.2 (`GlobalTaskListModel.h`) | R | runs |

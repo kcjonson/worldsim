@@ -67,6 +67,8 @@ class TimeSystem : public ISystem {
 	// --- Time Queries ---
 	[[nodiscard]] int day() const { return dayCount; }
 	[[nodiscard]] Season season() const { return currentSeason; }
+	/// The seasons since the colony's founding, its first season 0: tells one year's Spring from the next.
+	[[nodiscard]] int seasonNumber() const { return (dayCount - 1) / daysPerSeason; }
 	[[nodiscard]] float timeOfDay() const { return currentTimeOfDay; }
 	[[nodiscard]] GameTimeSnapshot snapshot() const;
 	/// Now on the day clock. setTimeOfDay moves the day clock without moving simulationSeconds(), so an

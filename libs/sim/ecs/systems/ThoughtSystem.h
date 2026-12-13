@@ -10,7 +10,8 @@
 // A thought with a mood effect is held while the effect lasts. A new thought with a mood effect whose
 // event type and subject match one the colonist already holds, and whose timer has not run out, is
 // folded into it rather than held twice. The held thought takes the repeat's feeling, line, and effect,
-// a timed effect restarts its duration from the repeat, and a stacking one counts up. A thought without
+// a timed effect restarts its duration from the repeat, and a stacking one counts up; a burst's repeat (an episode's
+// bursts) takes its effect only where it is the larger, and counts the bursts behind it in place of the stack. A thought without
 // a mood effect is momentary and is always its own record; as a repeat of a held thought it ends that
 // one first. A `while` effect ends at its next check once its condition is False or its subject is gone.
 // When a held thought ends, however it ends, its type's <ends> thought is created. A new thought that
@@ -22,6 +23,8 @@
 
 #include <conditions/TermSignature.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -43,6 +46,20 @@ namespace ecs {
 	using ThoughtArrivedObserver = std::function<void(EntityID colonist, const Thought& thought, ThoughtArrival arrival)>;
 	using ThoughtEndedObserver = std::function<void(EntityID colonist, const Thought& thought)>;
 
+	/// The share of an episode's bursts a thought is given for: `heard` of its `count`.
+	struct BurstShare {
+		uint32_t heard = 0;
+		uint32_t count = 0;
+	};
+
+	/// `full` times `heard` of `count` (at most all of them), rounded to the nearest whole number, a half away from zero.
+	[[nodiscard]] inline float burstAmount(float full, uint32_t heard, uint32_t count) {
+		if (count == 0) {
+			return 0.0F;
+		}
+		return std::round(full * static_cast<float>(std::min(heard, count)) / static_cast<float>(count));
+	}
+
 	struct CreateThoughtArgs {
 		EntityID		   colonist = kInvalidEntity;
 		ThoughtEventTypeId eventType = 0;
@@ -50,6 +67,9 @@ namespace ecs {
 		/// The mood effect it carries in place of its feeling's: what an episode's relief sizes from the relief table, the
 		/// type giving only its words and feeling. None takes the feeling's.
 		std::optional<MoodEffect> moodEffect;
+		/// A burst's thought: its mood is its effect's times the bursts heard over the count (burstAmount), at least 1 either
+		/// way once its effect has any, its hours whole; a repeat raises what he holds and never lowers it.
+		std::optional<BurstShare> burst;
 		/// What his mood cause was as the thought came, by its words ("Hunger"): an episode's announcement keeps what set it
 		/// off. Empty for every other thought, and for an announcement with nothing pulling his mood down.
 		std::string moodCause;

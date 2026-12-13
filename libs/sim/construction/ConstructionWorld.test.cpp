@@ -1,5 +1,7 @@
 #include "ConstructionWorld.h"
 
+#include "FloorShape.h"
+
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
 
@@ -210,7 +212,7 @@ TEST(ConstructionWorldTests, FoundationAtHitMissBoundary) {
 	EXPECT_EQ(world.foundationAt({0, 2000}), base.id);				 // on boundary edge
 }
 
-TEST(ConstructionWorldTests, FoundationAtSharedEdgeTieBreaksToHighestId) {
+TEST(ConstructionWorldTests, APointOnASharedEdgeIsOnBothAndFoundationAtTieBreaksToHighestId) {
 	ConstructionWorld world;
 	CommitResult	  first = world.commitFoundation(box(0, 0, 4000, 4000), "wood");
 	CommitResult	  second = world.commitFoundation(box(4000, 0, 8000, 4000), "stone");
@@ -220,6 +222,20 @@ TEST(ConstructionWorldTests, FoundationAtSharedEdgeTieBreaksToHighestId) {
 
 	// The shared x=4000 edge is a boundary of both; tie-break is the highest id.
 	EXPECT_EQ(world.foundationAt({4000, 2000}), second.id);
+	EXPECT_TRUE(world.isOnFoundation(first.id, {4000, 2000}));
+	EXPECT_TRUE(world.isOnFoundation(second.id, {4000, 2000}));
+	EXPECT_FALSE(world.isOnFoundation(first.id, {4001, 2000}));
+	EXPECT_EQ(world.foundationsAt({4000, 2000}), (std::vector{first.id, second.id}));
+	EXPECT_EQ(world.foundationsAt({4001, 2000}), std::vector{second.id});
+	EXPECT_EQ(world.lowestFoundationAt({4000, 2000}), first.id);
+
+	// A wall vertex is on the foundation its walls are hosted on, wherever it lies.
+	const SegmentCommitResult wall = world.commitSegment({3900, 1000}, {3900, 3000}, "wood", "Standard", first.id, world.version());
+	ASSERT_TRUE(wall.ok());
+	const auto* end = world.getVertex(world.getSegment(wall.createdSegments.front())->v0);
+	ASSERT_NE(end, nullptr);
+	EXPECT_TRUE(world.vertexOnFoundation(*end, first.id));
+	EXPECT_FALSE(world.vertexOnFoundation(*end, second.id));
 }
 
 // ============================================================================
@@ -617,8 +633,8 @@ TEST(ConstructionWorldWallTests, OpeningsReattachByParamRangeAcrossSplit) {
 	ASSERT_TRUE(base.ok());
 
 	// Two openings: one in each half once the segment is split at t=0.5.
-	cw::OpeningId low = world.addOpening(base.id, 0.25F, "door", "wood");
-	cw::OpeningId high = world.addOpening(base.id, 0.75F, "window", "glass");
+	cw::OpeningId low = world.addOpening(base.id, 0.25F, "door", "wood", "Regular");
+	cw::OpeningId high = world.addOpening(base.id, 0.75F, "window", "glass", "Regular");
 	ASSERT_NE(low, kInvalidOpening);
 	ASSERT_NE(high, kInvalidOpening);
 
@@ -643,6 +659,27 @@ TEST(ConstructionWorldWallTests, OpeningsReattachByParamRangeAcrossSplit) {
 	EXPECT_EQ(world.getVertex(highSeg->v0)->pos, Vec2i64(4000, 0));
 	EXPECT_EQ(world.getVertex(highSeg->v1)->pos, Vec2i64(8000, 0));
 	EXPECT_FLOAT_EQ(highAfter->t, 0.5F);
+}
+
+TEST(ConstructionWorldWallTests, SplitKeepsOpeningThickness) {
+	ConstructionWorld	   world;
+	const cw::FoundationId host = makeHost(world);
+
+	SegmentCommitResult base = world.commitSegment({0, 0}, {8000, 0}, "stone", "thick", host, world.version());
+	ASSERT_TRUE(base.ok());
+	const cw::OpeningId low = world.addOpening(base.id, 0.25F, "door", "wood", "Thin");
+	const cw::OpeningId high = world.addOpening(base.id, 0.75F, "window", "glass", "Thick");
+	ASSERT_EQ(world.getOpening(low)->thicknessPreset, "Thin");
+
+	ASSERT_TRUE(world.commitSegment({4000, 0}, {4000, 5000}, "wood", "thin", host, world.version()).ok());
+
+	// Each is on its own half of the split wall, with the thickness it was placed with.
+	ASSERT_NE(world.getOpening(low), nullptr);
+	ASSERT_NE(world.getOpening(high), nullptr);
+	EXPECT_NE(world.getOpening(low)->segment, world.getOpening(high)->segment);
+	EXPECT_NE(world.getOpening(low)->segment, base.id);
+	EXPECT_EQ(world.getOpening(low)->thicknessPreset, "Thin");
+	EXPECT_EQ(world.getOpening(high)->thicknessPreset, "Thick");
 }
 
 TEST(ConstructionWorldWallTests, SplitClearsOldSegmentEntity) {
@@ -736,7 +773,7 @@ TEST(ConstructionWorldWallTests, RemoveSegmentDropsItsOpenings) {
 
 	SegmentCommitResult seg = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", host, world.version());
 	ASSERT_TRUE(seg.ok());
-	cw::OpeningId opening = world.addOpening(seg.id, 0.5F, "door", "wood");
+	cw::OpeningId opening = world.addOpening(seg.id, 0.5F, "door", "wood", "Regular");
 	ASSERT_NE(opening, kInvalidOpening);
 	ASSERT_EQ(world.openings().size(), 1u);
 
@@ -751,8 +788,8 @@ TEST(ConstructionWorldWallTests, RemoveSegmentSurfacesOpeningEntitiesForDespawn)
 
 	SegmentCommitResult seg = world.commitSegment({0, 0}, {4000, 0}, "wood", "thin", host, world.version());
 	ASSERT_TRUE(seg.ok());
-	const cw::OpeningId linked = world.addOpening(seg.id, 0.4F, "door", "wood");
-	const cw::OpeningId unlinked = world.addOpening(seg.id, 0.7F, "window", "wood");
+	const cw::OpeningId linked = world.addOpening(seg.id, 0.4F, "door", "wood", "Regular");
+	const cw::OpeningId unlinked = world.addOpening(seg.id, 0.7F, "window", "wood", "Regular");
 	ASSERT_NE(linked, kInvalidOpening);
 	ASSERT_NE(unlinked, kInvalidOpening);
 	ASSERT_TRUE(world.setOpeningEntity(linked, ecs::EntityID{42}));
@@ -856,7 +893,7 @@ TEST(ConstructionWorldWallTests, VersionBumpsOnWallMutationNotOnQuery) {
 
 	// addOpening bumps; split (a real commit) bumps.
 	const std::uint64_t beforeOpening = world.version();
-	(void)world.addOpening(seg.id, 0.5F, "door", "wood");
+	(void)world.addOpening(seg.id, 0.5F, "door", "wood", "Regular");
 	EXPECT_GT(world.version(), beforeOpening);
 }
 
@@ -1102,4 +1139,81 @@ TEST(ConstructionWorldRemovalTests, RemovingTheTargetOrTheOrderLeavesNoRemoval) 
 	ASSERT_TRUE(world.commitRemoval(target, kCornerPiece, kCornerOutline).ok());
 	ASSERT_TRUE(world.removeFoundation(target));
 	EXPECT_TRUE(world.removals().empty()) << "the removal goes with its foundation";
+}
+
+// ============================================================================
+// The board direction a foundation stores (walls-with-height 17.3)
+// ============================================================================
+
+namespace {
+
+	// The bearing a foundation's boards run on: 90 east to west, 0 north to south.
+	double bearingOf(const ConstructionWorld& world, cw::FoundationId id) {
+		return cw::floorBearingDegrees(world.get(id)->floorDirection);
+	}
+
+} // namespace
+
+TEST(ConstructionWorldFloorDirectionTests, FloorDirectionSetAtCommit) {
+	ConstructionWorld  world;
+	const CommitResult wide = world.commitFoundation(box(0, 0, 9000, 7000), "wood");
+	const CommitResult tall = world.commitFoundation(box(20000, 0, 24000, 6000), "wood");
+	ASSERT_TRUE(wide.ok() && tall.ok());
+	EXPECT_DOUBLE_EQ(bearingOf(world, wide.id), 90.0);
+	EXPECT_DOUBLE_EQ(bearingOf(world, tall.id), 0.0);
+}
+
+TEST(ConstructionWorldFloorDirectionTests, BlueprintReshapeRetakesIt) {
+	ConstructionWorld  world;
+	const CommitResult blueprint = world.commitFoundation(box(0, 0, 9000, 7000), "wood");
+	ASSERT_TRUE(blueprint.ok());
+	ASSERT_EQ(world.reshapeFoundation(blueprint.id, box(0, 0, 5000, 7000)), CommitStatus::Ok);
+	EXPECT_DOUBLE_EQ(bearingOf(world, blueprint.id), 0.0);
+}
+
+TEST(ConstructionWorldFloorDirectionTests, BuiltCutKeepsIt) {
+	// A cut that leaves the 7 m sides longest: the boards already laid keep running east to west.
+	ConstructionWorld			  world;
+	const cw::FoundationId		  target = builtBox(world, 0, 0, 9000, 7000);
+	const cw::RemovalCommitResult removal = world.commitRemoval(target, box(5000, 0, 9000, 7000), box(0, 0, 5000, 7000));
+	ASSERT_TRUE(removal.ok());
+	ASSERT_EQ(world.completeRemoval(removal.id), CommitStatus::Ok);
+	EXPECT_FLOAT_EQ(world.areaSquareMeters(target), 35.0F);
+	EXPECT_DOUBLE_EQ(bearingOf(world, target), 90.0);
+}
+
+TEST(ConstructionWorldFloorDirectionTests, ExtensionTakesItsTargetsDirection) {
+	// Alone, the 4 by 6 m extension would run north to south.
+	ConstructionWorld	   world;
+	const cw::FoundationId target = builtBox(world, 0, 0, 9000, 7000);
+	const CommitResult	   extension = world.commitExtension(target, box(0, 7000, 4000, 13000));
+	ASSERT_TRUE(extension.ok());
+	EXPECT_EQ(world.get(extension.id)->floorDirection, world.get(target)->floorDirection);
+	EXPECT_DOUBLE_EQ(bearingOf(world, extension.id), 90.0);
+	// Its target gone, it is a blueprint of its own, and its boards run by its own outline.
+	ASSERT_TRUE(world.removeFoundation(target));
+	EXPECT_EQ(world.get(extension.id)->mergeTarget, cw::kInvalidFoundation);
+	EXPECT_DOUBLE_EQ(bearingOf(world, extension.id), 0.0);
+}
+
+TEST(ConstructionWorldFloorDirectionTests, ExtensionReshapeKeepsItsDirection) {
+	// reshapeFoundation called on the pending extension itself, with no validator before it.
+	ConstructionWorld	   world;
+	const cw::FoundationId target = builtBox(world, 0, 0, 9000, 7000);
+	const CommitResult	   extension = world.commitExtension(target, box(0, 7000, 4000, 13000));
+	ASSERT_TRUE(extension.ok());
+	ASSERT_EQ(world.reshapeFoundation(extension.id, box(0, 7000, 4000, 14000)), CommitStatus::Ok);
+	EXPECT_DOUBLE_EQ(bearingOf(world, extension.id), 90.0);
+}
+
+TEST(ConstructionWorldFloorDirectionTests, MergeKeepsIt) {
+	// The merged outline's longest run is its 13 m west side, north to south.
+	ConstructionWorld	   world;
+	const cw::FoundationId target = builtBox(world, 0, 0, 9000, 7000);
+	const CommitResult	   extension = world.commitExtension(target, box(0, 7000, 4000, 13000));
+	ASSERT_TRUE(extension.ok());
+	ASSERT_TRUE(world.setState(extension.id, FoundationState::Built));
+	ASSERT_EQ(world.mergeExtension(extension.id), CommitStatus::Ok);
+	EXPECT_FLOAT_EQ(world.areaSquareMeters(target), 87.0F);
+	EXPECT_DOUBLE_EQ(bearingOf(world, target), 90.0);
 }

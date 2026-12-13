@@ -1,7 +1,7 @@
 # Scenario 25: rotatable items
 
 **Status:** draft  
-**Last verified:** 2026-11-21, steps 1 to 5, 7, 8, 10 to 15, 17 to 21, 23 to 26, 28, 29, 32 and 33; 9 and 16 the same day before PR 542 merged (6: the second box's spawn was moved off the first's collider, so they didn't overlap; 22, 30 and 31 need a held Alt, which injected input can't send; 27 not run); 34 to 56 on 2026-11-21 after PR 543 merged; 63 to 86 on 2026-11-29 before PR 551 merged; 87 to 105 on 2026-11-29 with the shipped placed items as parts items, the ghost overlays of 94 and 97 not looked at, and 106 at scenario 14's spot; 107 to 137 on 2026-11-30 before PR 560 merged, as the same actions numbered 107 to 131 then (no TestPartsBox stood at the turns of 117), the items of 87 to 106 set up without running those steps (the Crafting Area, Storage Box and Shelf placed with the build tool at PX,PY = -26.5,-16 with the box turned 45 and the shelf 330, the TestTallBox spawned at `<PX+4>,<PY+3>`), TX,TY = `<PX+2.5>,<PY-4>` open as written, and the Shelf's build tool still placing after its click until an Esc before step 114; 138 to 182 on 2026-11-30, all passing but 172, whose turn-90 bench was refused for a trunk at a spot with trees (the preconditions find a spot with none)
+**Last verified:** 2026-11-21, steps 1 to 5, 7, 8, 10 to 15, 17 to 21, 23 to 26, 28, 29, 32 and 33; 9 and 16 the same day before PR 542 merged (6: the second box's spawn was moved off the first's collider, so they didn't overlap; 22, 30 and 31 need a held Alt, which injected input can't send; 27 not run); 34 to 56 on 2026-11-21 after PR 543 merged; 63 to 86 on 2026-11-29 before PR 551 merged; 87 to 105 on 2026-11-29 with the shipped placed items as parts items, the ghost overlays of 94 and 97 not looked at, and 106 at scenario 14's spot; 107 to 137 on 2026-11-30 before PR 560 merged, as the same actions numbered 107 to 131 then (no TestPartsBox stood at the turns of 117), the items of 87 to 106 set up without running those steps (the Crafting Area, Storage Box and Shelf placed with the build tool at PX,PY = -26.5,-16 with the box turned 45 and the shelf 330, the TestTallBox spawned at `<PX+4>,<PY+3>`), TX,TY = `<PX+2.5>,<PY-4>` open as written, and the Shelf's build tool still placing after its click until an Esc before step 114; 138 to 182 on 2026-11-30, all passing but 172, whose turn-90 bench was refused for a trunk at a spot with trees (the preconditions find a spot with none); on 2026-12-12, after the astronomical unit change moved the Quick Start landing, the fixed spots were picked again and checked: 34, 35, 38 to 44, 55 and 56 at the new obstacle spots, 88 to 100, 106 and 110 at PX,PY = -13,-31 (112's install had not happened after seven game hours, Bob hauling stone into the new Storage Box all that time), and 139 and 140 at CX,CY = 28,-104
 
 A parts item draws at any turn with the faces the turn shows, sorts against a colonist and another item along its whole length, doesn't pop at the edge of the screen, draws its detail levels as the camera zooms, selects by its turned shape, and is turned while placing it with Q/E or a drag, snapped square to a wall and flush against it. Placed, it is an obstacle colonists walk round; a ghost over another item, across a wall, or in a clearance is refused with the reason, and a wall can't be drawn through an item or its clearance. A colonist works an item from its use area; one with nowhere to stand shows a marker, a panel note, and one toast, its orders wait, and a ghost that would leave an item no room, or have none itself, is refused. An item installed from a crate draws from its ghost's view, and a view config reload changes the items on the screen with none going missing. Spec: [rotatable-placed-items.md](../../technical/rendering/rotatable-placed-items.md), sections 3, 6.8, 8, 9, 10, 11, 12, 13, 14, and 15.
 
@@ -15,9 +15,9 @@ The test item is `TestPartsBox`: a box 1.2 m wide (local x), 0.6 m deep and 0.8 
 
 Read Bob's `id`, `x` and `y` from `/api/state?what=colonists` (BID, BX, BY) and pick a row of open ground near him; call its west end RX,RY.
 
-Obstacles and refusals (steps 34 on), at the Quick Start landing on open ground clear of trees: kill every box; spawn a `TestPartsBox` at `30,27` turned 30 and a `TestClearanceBench` (a bench 1.6 m by 0.5 m keeping a strip 0.6 m deep clear along its front, +y at turn 0) at `30,31` turned 0; `package?def=TestPartsBox&at=24,31&target=37,31.5` (a crate waiting to be installed at 37,31.5); `walls?pts=38.5,25;38.5,29&host=0&built=1`; `foundation?pts=26,30;40,30;40,33;26,33&material=Wood&built=1`. Select Bob, click Draft in his panel, and `teleport?colonist=<BID>&to=27,27`. To order him to a point, jump the camera there at zoom 6 and right-click the window's centre. After step 35, `time?speed=0`, so no colonist installs the crate.
+Obstacles and refusals (steps 34 on), at the Quick Start landing on open ground clear of trees: kill every box; spawn a `TestPartsBox` at `80,13` turned 30 and a `TestClearanceBench` (a bench 1.6 m by 0.5 m keeping a strip 0.6 m deep clear along its front, +y at turn 0) at `80,17` turned 0; `package?def=TestPartsBox&at=74,17&target=87,17.5` (a crate waiting to be installed at 87,17.5); `walls?pts=88.5,11;88.5,15&host=0&built=1`; `foundation?pts=76,16;90,16;90,19;76,19&material=Wood&built=1`. Select Bob, click Draft in his panel, and `teleport?colonist=<BID>&to=77,13`. To order him to a point, jump the camera there at zoom 6 and right-click the window's centre. After step 35, `time?speed=0`, so no colonist installs the crate.
 
-Placed items (steps 87 on), on open ground clear of trees near Bob, PX,PY the centre of the Crafting Area, with the box and the shelf 2.5 m and 5 m east of it; `time?speed=1` and Bob working on his own (not drafted).
+Placed items (steps 87 on), on open ground clear of trees near Bob, PX,PY the centre of the Crafting Area (-13,-31 at the Quick Start landing, a clearing beside the drop), with the box and the shelf 2.5 m and 5 m east of it; `time?speed=1` and Bob working on his own (not drafted).
 
 Pending install (steps 107 to 113): TX,TY is a spot on open ground 3 m or more from the other items with no tree canopy over it, so the installed box is seen whole; try `<PX+2.5>,<PY-4>` and check it in a screenshot, moving it a few metres if a canopy covers it.
 
@@ -25,7 +25,7 @@ View config (steps 124 on): the game reads the `view.xml` staged beside its exec
 
 Use areas (steps 63 on), on open ground clear of trees near Bob, its centre UX,UY: `time?speed=1`, click Draft again in Bob's panel so he works on his own, then `spawn?def=TestPartsStation&at=<UX>,<UY>&n=1&scatter=0&turn=0` (a bench 1.2 m by 0.6 m worked only from a drawn strip 0.3 m to 1.1 m in front of it, +y at turn 0, with an arrow on its top pointing to the front), `give?material=SmallStone&n=4&where=colonist&at=<BX>,<BY>` and the same for `Stick` and `PlantFiber` with `n=2`, and `craft?recipe=Recipe_AxeAtTestPartsStation&n=3&at=<UX>,<UY>` (the axe made at the test station). `what=placement` lists each parts item's `useAreas` and `standing` (where a colonist may stand in them) and `use`; `what=colonists` gives Bob's `task.standPoint`.
 
-Workbench (steps 138 on): a fresh launch as above, `reveal?on=1`, `time?speed=1`, Bob working on his own, and CX,CY a spot with open ground (no trees, rocks, or water) from CX-5 to CX+11 and from CY-5 to CY+8, which step 139 checks. Ground can be buildable under a tree's canopy, and near the landing there may be no such rect, so scan for it: try candidate spots outward from Bob a rect's width at a time, teleport Bob to each first so its ground is meshed, and read `flora?rect=<CX-5>,<CY-5>,<CX+11>,<CY+8>` until one reads `trees` 0; then teleport Bob there. The Quick Start world has a fixed seed, and CX,CY = 28,56 has worked there. The Workbench is 1.8 m wide and 0.7 m deep, worked from a strip 2 m wide running 0.75 m out from its front (+y at turn 0), its clearance as deep as that strip and as wide as the bench.
+Workbench (steps 138 on): a fresh launch as above, `reveal?on=1`, `time?speed=1`, Bob working on his own, and CX,CY a spot with open ground (no trees, rocks, or water) from CX-5 to CX+11 and from CY-5 to CY+8, which step 139 checks. Ground can be buildable under a tree's canopy, and near the landing there may be no such rect, so scan for it: try candidate spots outward from Bob a rect's width at a time, teleport Bob to each first so its ground is meshed, and read `flora?rect=<CX-5>,<CY-5>,<CX+11>,<CY+8>` until one reads `trees` 0; then teleport Bob there. The Quick Start world has a fixed seed, and CX,CY = 28,-104 has worked there. The Workbench is 1.8 m wide and 0.7 m deep, worked from a strip 2 m wide running 0.75 m out from its front (+y at turn 0), its clearance as deep as that strip and as wide as the bench.
 
 Placing (steps 19 on): `curl.exe "http://127.0.0.1:<PORT>/api/dev/place?def=TestPartsBox"` starts placing it; pointer moves, keys, presses and releases go in through `/api/input` (`ev=move,<x>,<y>`, `ev=keydown,e`, one key a request, `ev=down,<x>,<y>`, `ev=up,<x>,<y>`, `ev=click,<x>,<y>,right`). `/api/state?what=placement` reads the ghost's `turnDegrees` and position and lists placed parts items with their turns. The wall of steps 26 to 31 is `/api/dev/walls?pts=<WX>,<WY>;<WX+5.64>,<WY+2.05>&host=0&built=1`, 6 m at 20 degrees on open ground. Injected input can't hold Alt: steps 22, 30 and 31 are done on the keyboard. Exit is `curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`.
 
@@ -84,29 +84,29 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 31. Under Alt, turned parallel to the wall: it still slides flush.
 32. Press on the ground, drag onto the HUD and release there, then move over the ground: the ghost follows the pointer and doesn't turn.
 33. Press on the ground and right-click while holding it, then release the left button: placement ends and nothing is selected.
-34. Order Bob to `33,27`, past the box on a straight line through it: he walks round it, never through it.
-35. Order him back to `27,27`: he walks round it again.
+34. Order Bob to `83,13`, past the box on a straight line through it: he walks round it, never through it.
+35. Order him back to `77,13`: he walks round it again.
 36. Start placing a `TestPartsBox`: its ghost follows the pointer.
 37. Press E until `what=placement` reads `turnDegrees` 0: the ghost's red front faces down.
-38. Move the pointer onto the box at `30.3,27`: the ghost reads red with "Overlaps an item" beside it (`what=placement` `valid` false, `reason` "Overlaps an item").
-39. Move it onto the crate's target at `37.3,31.5`: red with "Overlaps an item".
-40. Move it across the built wall at `38.5,27`: red with "A wall is in the way".
-41. Move it in front of the bench at `30,31.6`: red with "Too close".
-42. Move it to `30,32.6`, past the bench's clearance: no label, `valid` true.
-43. Move it to `30,32.4`: it slides to `30,32.15`, flush against the clearance's edge, and stays valid.
-44. Move it to `31.25,31`: it slides to `31.4,31`, flush beside the bench's body, and stays valid.
+38. Move the pointer onto the box at `80.3,13`: the ghost reads red with "Overlaps an item" beside it (`what=placement` `valid` false, `reason` "Overlaps an item").
+39. Move it onto the crate's target at `87.3,17.5`: red with "Overlaps an item".
+40. Move it across the built wall at `88.5,13`: red with "A wall is in the way".
+41. Move it in front of the bench at `80,17.6`: red with "Too close".
+42. Move it to `80,18.6`, past the bench's clearance: no label, `valid` true.
+43. Move it to `80,18.4`: it slides to `80,18.15`, flush against the clearance's edge, and stays valid.
+44. Move it to `81.25,17`: it slides to `81.4,17`, flush beside the bench's body, and stays valid.
 45. Press Esc: placement ends.
 46. Pick Wall in the Build menu: the wall tool is active (`what=drawing` `tool` `wall`).
-47. Click `35,31.5` on the foundation: one point placed.
-48. Move the pointer to `39,31.5`, through the crate's target: the band reads red with "an item or its clearance is in the way" (`what=drawing` `status.valid` false).
+47. Click `85,17.5` on the foundation: one point placed.
+48. Move the pointer to `89,17.5`, through the crate's target: the band reads red with "an item or its clearance is in the way" (`what=drawing` `status.valid` false).
 49. Click there: no point is added (`status.pointCount` 1).
 50. Press Esc: the point is dropped (`status.pointCount` 0).
-51. Click `27,31.6`: one point placed.
-52. Move the pointer to `33,31.6`, through the bench's clearance and clear of its body: red with the same reason.
+51. Click `77,17.6`: one point placed.
+52. Move the pointer to `83,17.6`, through the bench's clearance and clear of its body: red with the same reason.
 53. Click there: no point is added (`status.pointCount` 1).
 54. Press Esc until the wall tool closes (`tool` `none`).
-55. `spawn?def=TestPartsBox&at=30.2,27&n=1&scatter=0`, into the box: a 400 naming "Overlaps an item".
-56. `spawn?def=TestPartsBox&at=30,31.6&n=1&scatter=0`, into the bench's clearance: a 400 naming "Too close".
+55. `spawn?def=TestPartsBox&at=80.2,13&n=1&scatter=0`, into the box: a 400 naming "Overlaps an item".
+56. `spawn?def=TestPartsBox&at=80,17.6&n=1&scatter=0`, into the bench's clearance: a 400 naming "Too close".
 57. Start placing `TestPartsAreas` (`curl.exe "http://127.0.0.1:<PORT>/api/dev/place?def=TestPartsAreas"`) and hold the pointer over open ground: under the see-through box lie its blue `front`, `side` and `back` use areas, each named on a dark plate, its clearance hatched with a dashed edge, and its collider in cyan.
 58. Press E: the box and its overlays turn together.
 59. Move the pointer onto a tree trunk: the box and every overlay turn red, with the reason beside it.

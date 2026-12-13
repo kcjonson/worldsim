@@ -3,6 +3,9 @@
 #include "ConstructionWorld.h"
 #include "ItemClearance.h"
 #include "OpeningGeometry.h"
+#include "SeamClosure.h"
+#include "SnapGuidesDetail.h"
+#include "WallJoin.h"
 
 #include "../ecs/components/StructureBlueprint.h"
 
@@ -15,9 +18,12 @@
 #include <predicates/Predicates.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <numbers>
 #include <optional>
+#include <unordered_set>
 
 namespace construction {
 
@@ -32,12 +38,9 @@ namespace construction {
 			return ring;
 		}
 
-		// Interior angle (degrees) at vertex `b` formed by edges (a->b) and (b->c).
-		// Float math from integer mm vectors; thresholds are coarse (~30 deg) so
-		// this matches geometry::minInteriorAngle. Returns 0 for a degenerate edge.
-		double cornerAngleDegrees(const geometry::Vec2i64& a, const geometry::Vec2i64& b, const geometry::Vec2i64& c) {
-			const auto	 u = a - b;
-			const auto	 v = c - b;
+		// The angle (degrees) between directions `u` and `v`. Float math from integer mm vectors; thresholds are
+		// coarse (~30 deg) so this matches geometry::minInteriorAngle. Returns 0 for a zero direction.
+		double angleBetweenDegrees(const geometry::Vec2i64& u, const geometry::Vec2i64& v) {
 			const double ux = static_cast<double>(u.x);
 			const double uy = static_cast<double>(u.y);
 			const double vx = static_cast<double>(v.x);
@@ -50,6 +53,56 @@ namespace construction {
 			double cosA = (ux * vx + uy * vy) / (lenU * lenV);
 			cosA = std::clamp(cosA, -1.0, 1.0);
 			return std::acos(cosA) * (180.0 / std::numbers::pi);
+		}
+
+		// Interior angle (degrees) at vertex `b` formed by edges (a->b) and (b->c).
+		double cornerAngleDegrees(const geometry::Vec2i64& a, const geometry::Vec2i64& b, const geometry::Vec2i64& c) {
+			return angleBetweenDegrees(a - b, c - b);
+		}
+
+		// Whether a corner or junction of `angleDegrees` is tighter than the junction angle, allowing for what
+		// rounding to the millimetre can turn it by (wallAngleRoundingDegrees). A chain's own corners and the
+		// junctions it makes with other walls are held to this one test.
+		bool tighterThanJunction(double angleDegrees, const assets::ConstraintConfig& constraints) {
+			return angleDegrees <
+				   static_cast<double>(constraints.minWallJunctionAngleDegrees) - wallAngleRoundingDegrees(constraints.minSegmentLengthMm);
+		}
+
+		// The smallest angle at `joint` between the new wall from `start` to `end` and the stored wall `other`,
+		// whose piece from `otherStart` to `otherEnd` they meet on. Each wall reaches out of the joint along the
+		// line it was drawn as, toward each of its ends that is not the joint itself (one arm at an end, two where
+		// the joint splits it): a piece a few centimetres long between earlier junctions leans by up to the join
+		// tolerance at each end, and measuring on it would turn the angle by as much as a degree or two.
+		double joinAngleDegrees(
+			const geometry::Vec2i64& start,
+			const geometry::Vec2i64& end,
+			const WallSegment&		 other,
+			const geometry::Vec2i64& otherStart,
+			const geometry::Vec2i64& otherEnd,
+			const geometry::Vec2i64& joint
+		) {
+			std::array<geometry::Vec2i64, 2> arms{};
+			std::size_t						 armCount = 0;
+			if (end != joint) {
+				arms[armCount++] = end - start;
+			}
+			if (start != joint) {
+				arms[armCount++] = start - end;
+			}
+			const geometry::Vec2i64 along = other.lineEnd - other.lineStart;
+			const geometry::Int128	footOfJoint = geometry::dot(joint - other.lineStart, along);
+			double					smallest = 180.0;
+			for (const geometry::Vec2i64& otherEndpoint : {otherStart, otherEnd}) {
+				if (otherEndpoint == joint) {
+					continue;
+				}
+				const bool				forward = footOfJoint < geometry::dot(otherEndpoint - other.lineStart, along);
+				const geometry::Vec2i64 otherArm = forward ? along : geometry::Vec2i64{} - along;
+				for (std::size_t index = 0; index < armCount; ++index) {
+					smallest = std::min(smallest, angleBetweenDegrees(arms[index], otherArm));
+				}
+			}
+			return smallest;
 		}
 
 		// True if the two bands' interiors intersect: a proper edge crossing /
@@ -84,24 +137,48 @@ namespace construction {
 			return false;
 		}
 
-		// Strict min face-to-face distance between two bands is below `thresholdMm`.
-		// Probes every corner of each band against the other band's edges (both
-		// directions), the same endpoint-probe approximation foundation edge
-		// clearance uses; exact at editor scale. Strict-< so a gap exactly equal to
-		// the threshold passes, matching minVertexSpacing / minEdgeClearance.
-		bool bandsCloserThan(const geometry::Ring& p, const geometry::Ring& q, std::int64_t thresholdMm) {
-			const std::size_t np = p.size();
-			const std::size_t nq = q.size();
-			for (const auto& c : p) {
-				for (std::size_t k = 0; k < nq; ++k) {
-					if (geometry::closerThanToSegment(c, q[k], q[(k + 1) % nq], thresholdMm)) {
-						return true;
-					}
-				}
+		// Whether walls hosted on `host` and on `other` stand on either side of a seam.
+		bool acrossASeam(const ConstructionWorld& world, FoundationId host, FoundationId other) {
+			const Foundation* first = world.get(host);
+			const Foundation* second = world.get(other);
+			return first != nullptr && second != nullptr && areSeamPartners(*first, *second);
+		}
+
+		// Whether any of `added` comes within `clearanceMm` of a wall of `world` across a seam. The foundations meeting
+		// come first, from their boxes, so a world where none of the added walls' foundations meets another reads no
+		// wall; then only the walls on the foundations that do.
+		bool nearAWallAcrossASeam(const ConstructionWorld& world, const std::vector<AddedWall>& added, std::int64_t clearanceMm) {
+			const SeamNeighbourhood neighbourhood(world, 0);
+			if (std::ranges::all_of(added, [&neighbourhood](const AddedWall& wall) {
+					return neighbourhood.partnersOf(wall.host).empty();
+				})) {
+				return false;
 			}
-			for (const auto& c : q) {
-				for (std::size_t i = 0; i < np; ++i) {
-					if (geometry::closerThanToSegment(c, p[i], p[(i + 1) % np], thresholdMm)) {
+			std::vector<geometry::Ring> spans;
+			spans.reserve(added.size());
+			for (const AddedWall& wall : added) {
+				spans.push_back(
+					wall.halfThicknessMm > 0 ? geometry::band(wall.start, wall.end, wall.halfThicknessMm)
+											 : geometry::Ring{wall.start, wall.end}
+				);
+			}
+			const auto& registry = assets::ConstructionRegistry::Get();
+			for (const WallSegment& other : world.segments()) {
+				const auto across = [&](const AddedWall& wall) {
+					return std::ranges::binary_search(neighbourhood.partnersOf(wall.host), other.hostFoundation);
+				};
+				if (std::ranges::none_of(added, across)) {
+					continue;
+				}
+				const Vertex*				   first = world.getVertex(other.v0);
+				const Vertex*				   second = world.getVertex(other.v1);
+				const assets::ThicknessPreset* preset = registry.getThicknessPreset(other.material, other.thicknessPreset);
+				if (first == nullptr || second == nullptr || preset == nullptr || preset->halfThicknessMm <= 0) {
+					continue;
+				}
+				const geometry::Ring band = geometry::band(first->pos, second->pos, preset->halfThicknessMm);
+				for (std::size_t index = 0; index < added.size(); ++index) {
+					if (across(added[index]) && bandsCloserThan(spans[index], band, clearanceMm)) {
 						return true;
 					}
 				}
@@ -109,9 +186,64 @@ namespace construction {
 			return false;
 		}
 
-		// A snapped edge on a diagonal lands up to ~1 mm off the exact line after
-		// quantization; that still counts as touching (the zero-gap case).
-		constexpr std::int64_t kFoundationTouchToleranceMm = 2;
+		// Whether `point` lies within a flush wall's reach (`halfThicknessMm`, the flush inset's safety, and the seam
+		// slack) of the outline of `neighbour`, a foundation meeting `host` at a seam.
+		bool endWithinFlushReachOf(
+			const ConstructionWorld& world,
+			const geometry::Vec2i64& point,
+			std::int64_t			 halfThicknessMm,
+			FoundationId			 host,
+			FoundationId			 neighbour
+		) {
+			const Foundation* own = world.get(host);
+			const Foundation*  other = world.get(neighbour);
+			const std::int64_t reach = halfThicknessMm + snap_guides::kFlushInsetSafetyMm + kSeamSlackMm;
+			return own != nullptr && other != nullptr && areSeamPartners(*own, *other) &&
+				   geometry::vertexTouchesRing(point, other->ring, reach);
+		}
+
+		// The cap of a wall `halfThicknessMm` thick ending at `end`, coming from `start`: the band's two corners there.
+		geometry::Ring endCap(const geometry::Vec2i64& end, const geometry::Vec2i64& start, std::int64_t halfThicknessMm) {
+			const geometry::Ring band = geometry::band(start, end, halfThicknessMm);
+			geometry::Ring		 cap;
+			for (const geometry::Vec2i64& corner : band) {
+				if (geometry::dot(corner - end, corner - end) < geometry::dot(corner - start, corner - start)) {
+					cap.push_back(corner);
+				}
+			}
+			return cap;
+		}
+
+		std::optional<geometry::Ring> bandOf(const ConstructionWorld& world, const WallSegment& wall) {
+			const Vertex*				   start = world.getVertex(wall.v0);
+			const Vertex*				   end = world.getVertex(wall.v1);
+			const assets::ThicknessPreset* preset =
+				assets::ConstructionRegistry::Get().getThicknessPreset(wall.material, wall.thicknessPreset);
+			if (start == nullptr || end == nullptr || preset == nullptr || preset->halfThicknessMm <= 0) {
+				return std::nullopt;
+			}
+			return geometry::band(start->pos, end->pos, preset->halfThicknessMm);
+		}
+
+		// Whether `opening`, with the opening margin either side, comes over the stretch of its wall a seam closure
+		// meets, in millimetres along the wall.
+		bool openingMeetsSeamClosure(
+			const ConstructionWorld& world, const std::vector<SeamClosure>& closures, const Opening& opening, double marginMeters
+		) {
+			const WallSegment*			  wall = world.getSegment(opening.segment);
+			const assets::OpeningTypeDef* type = assets::ConstructionRegistry::Get().getOpeningType(opening.type);
+			if (wall == nullptr || type == nullptr) {
+				return false;
+			}
+			const geometry::Vec2i64 direction = world.getVertex(wall->v1)->pos - world.getVertex(wall->v0)->pos;
+			const double			length = std::sqrt(geometry::dot(direction, direction).toDouble());
+			const double			reach = (static_cast<double>(type->widthMeters) / 2.0 + marginMeters) * static_cast<double>(geometry::kMillimetersPerMeter);
+			const double			centre = static_cast<double>(opening.t) * length;
+			return std::ranges::any_of(closures, [&](const SeamClosure& closure) {
+				const std::optional<std::pair<double, double>> stretch = seamClosureStretch(world, closure, wall->id);
+				return stretch.has_value() && centre - reach < stretch->second && centre + reach > stretch->first;
+			});
+		}
 
 		// Two foundations with disjoint interiors must, everywhere, either touch
 		// (snapped edge-to-edge) or keep at least `clearanceMm` apart; anything in
@@ -126,16 +258,13 @@ namespace construction {
 			auto sliverFrom = [clearanceMm](const geometry::Ring& points, const geometry::Ring& edges) {
 				const std::size_t n = edges.size();
 				for (const auto& p : points) {
-					bool touching = false;
-					bool close = false;
-					for (std::size_t i = 0; i < n && !touching; ++i) {
-						const auto& e0 = edges[i];
-						const auto& e1 = edges[(i + 1) % n];
-						touching = geometry::withinDistanceOfSegment(p, e0, e1, kFoundationTouchToleranceMm);
-						close = close || geometry::closerThanToSegment(p, e0, e1, clearanceMm);
+					if (geometry::vertexTouchesRing(p, edges, kFoundationTouchToleranceMm)) {
+						continue;
 					}
-					if (close && !touching) {
-						return true;
+					for (std::size_t i = 0; i < n; ++i) {
+						if (geometry::closerThanToSegment(p, edges[i], edges[(i + 1) % n], clearanceMm)) {
+							return true;
+						}
 					}
 				}
 				return false;
@@ -185,15 +314,15 @@ namespace construction {
 					}
 				}
 				if (geometry::withinDistanceOfSegment(from, start, end, kFoundationTouchToleranceMm)) {
-					const double at = std::clamp(along(from), 0.0, length);
-					stretches.push_back({at, at});
+					const double touching = std::clamp(along(from), 0.0, length);
+					stretches.push_back({touching, touching});
 				}
 			}
 			for (const geometry::Vec2i64& point : {start, end}) {
 				for (std::size_t k = 0; k < corners; ++k) {
 					if (geometry::withinDistanceOfSegment(point, ring[k], ring[(k + 1) % corners], kFoundationTouchToleranceMm)) {
-						const double at = point == start ? 0.0 : length;
-						stretches.push_back({at, at});
+						const double touching = point == start ? 0.0 : length;
+						stretches.push_back({touching, touching});
 						break;
 					}
 				}
@@ -265,11 +394,6 @@ namespace construction {
 		constexpr double kFarExitMinSine = 0.2;
 		constexpr double kFarExitSlackMeters = 0.005;
 
-		bool onClosedSegment(const geometry::Vec2i64& point, const geometry::Vec2i64& start, const geometry::Vec2i64& end) {
-			return geometry::orientation(start, end, point) == geometry::Orientation::Collinear && point.x >= std::min(start.x, end.x) &&
-				   point.x <= std::max(start.x, end.x) && point.y >= std::min(start.y, end.y) && point.y <= std::max(start.y, end.y);
-		}
-
 		// The along-the-wall distance, in meters, from the edge of `opening` to `point`, which must lie on the opening's
 		// wall; negative when the point is within the opening's own span.
 		double
@@ -302,19 +426,23 @@ namespace construction {
 			};
 		}
 
-		// Whether every contact between the span and `opening`'s wall is too far from the opening for the junction's trim to
-		// reach it: the contact's gap exceeds the margin plus the widest trim a wedge of these thicknesses can cut, which for
-		// an angle phi between the span and the wall is (stem half + host half) / sin(phi). A span nearly along the wall, or
-		// one whose contact is not a point, is not far.
+		// Whether the span's meeting with `opening`'s wall is too far from the opening for the junction's trim to reach it:
+		// the meeting point's gap exceeds the margin plus the widest trim a wedge of these thicknesses can cut, which for an
+		// angle phi between the span and the wall is (stem half + host half) / sin(phi). A span nearly along the wall, or
+		// one that does not meet it at one point, is not far.
 		bool openingFarFromSpan(
 			const ConstructionWorld& world,
 			const Opening&			 opening,
 			double					 halfWidthMeters,
 			const geometry::Vec2i64& spanStart,
 			const geometry::Vec2i64& spanEnd,
+			const WallContact&		 contact,
 			std::int64_t			 stemHalfThicknessMm,
 			double					 marginMeters
 		) {
+			if (contact.meeting != WallMeeting::Joined) {
+				return false;
+			}
 			const WallSegment*		wall = world.getSegment(opening.segment);
 			const Vertex*			wallStart = world.getVertex(wall->v0);
 			const Vertex*			wallEnd = world.getVertex(wall->v1);
@@ -332,20 +460,7 @@ namespace construction {
 			const double halfThicknessesMeters =
 				static_cast<double>(stemHalfThicknessMm + hostHalfMm) / static_cast<double>(geometry::kMillimetersPerMeter);
 			const double trimBound = halfThicknessesMeters / sine + kFarExitSlackMeters;
-
-			bool touches = false;
-			for (const geometry::Vec2i64& contact : {spanStart, spanEnd, wallStart->pos, wallEnd->pos}) {
-				const bool onWall = (contact == spanStart || contact == spanEnd) && onClosedSegment(contact, wallStart->pos, wallEnd->pos);
-				const bool onSpan = (contact == wallStart->pos || contact == wallEnd->pos) && onClosedSegment(contact, spanStart, spanEnd);
-				if (!onWall && !onSpan) {
-					continue;
-				}
-				touches = true;
-				if (gapToOpening(world, opening, contact, halfWidthMeters) < marginMeters + trimBound) {
-					return false;
-				}
-			}
-			return touches;
+			return gapToOpening(world, opening, contact.meetingPoint, halfWidthMeters) >= marginMeters + trimBound;
 		}
 
 	} // namespace
@@ -419,6 +534,10 @@ namespace construction {
 				return "unknown opening type";
 			case ValidationCode::OpeningMaterialInvalid:
 				return "unknown material";
+			case ValidationCode::OpeningThicknessInvalid:
+				return "unknown thickness";
+			case ValidationCode::OpeningThickerThanWall:
+				return "thicker than the wall";
 			case ValidationCode::OpeningParamOutOfRange:
 				return "off the wall";
 			case ValidationCode::OpeningMarginTooSmall:
@@ -427,6 +546,10 @@ namespace construction {
 				return "wall too short for opening";
 			case ValidationCode::WallEndsOnOpening:
 				return "an opening is in the way";
+			case ValidationCode::MissesNeighboursWall:
+				return "doesn't meet the neighbour's wall";
+			case ValidationCode::OpeningOntoWall:
+				return "opens onto a wall";
 			case ValidationCode::MeetsPlacedItem:
 				return "an item or its clearance is in the way";
 			case ValidationCode::OpeningOverlap:
@@ -917,7 +1040,7 @@ namespace construction {
 		if (points.size() >= 2) {
 			const geometry::Vec2i64 before = geometry::quantize(points[points.size() - 2]);
 			const double			angle = cornerAngleDegrees(before, prev, cand);
-			if (angle < c.minWallJunctionAngleDegrees) {
+			if (tighterThanJunction(angle, c)) {
 				return {ValidationCode::AngleTooSharp, points.size() - 1, 0, angle};
 			}
 		}
@@ -927,15 +1050,16 @@ namespace construction {
 		const bool closing = closesWallChain(points, candidate);
 		if (closing) {
 			const double angle = cornerAngleDegrees(prev, cand, geometry::quantize(points[1]));
-			if (angle < c.minWallJunctionAngleDegrees) {
+			if (tighterThanJunction(angle, c)) {
 				return {ValidationCode::AngleTooSharp, 0, 0, angle};
 			}
 		}
 
 		// The chain stays simple: the new segment prev->candidate must not meet any
-		// earlier segment of the chain. The last existing segment shares the prev
-		// vertex (adjacent) and is exempt. A closing segment may touch the first
-		// segment at the first vertex, and nowhere else.
+		// earlier segment of the chain, by the walls' one rule for meeting
+		// (WallJoin.h). The last existing segment shares the prev vertex
+		// (adjacent) and is exempt. A closing segment may join the first segment
+		// at the first vertex, and nowhere else.
 		for (std::size_t i = 0; i + 1 < points.size(); ++i) {
 			const bool adjacent = (i + 1 == points.size() - 1); // shares the prev vertex
 			if (adjacent) {
@@ -943,11 +1067,11 @@ namespace construction {
 			}
 			const geometry::Vec2i64 e0 = geometry::quantize(points[i]);
 			const geometry::Vec2i64 e1 = geometry::quantize(points[i + 1]);
-			const auto				rel = geometry::intersectSegments(prev, cand, e0, e1).relation;
-			if (closing && i == 0 && rel == geometry::SegmentRelation::EndpointTouch) {
+			const WallContact		contact = meetWall(prev, cand, e0, e1);
+			if (closing && i == 0 && contact.meeting == WallMeeting::Joined && contact.meetingPoint == e0) {
 				continue;
 			}
-			if (rel != geometry::SegmentRelation::Disjoint) {
+			if (contact.meeting != WallMeeting::Apart) {
 				return {ValidationCode::SelfIntersects, candIndex, i, 0.0};
 			}
 		}
@@ -974,6 +1098,28 @@ namespace construction {
 		const assets::ThicknessPreset& thickness,
 		FoundationId						   host
 	) const {
+		if (const ValidationResult span = validateWallSpan(a, b, thickness, host); !span.ok()) {
+			return span;
+		}
+		const geometry::Vec2i64		 start = geometry::quantize(a);
+		const geometry::Vec2i64		 end = geometry::quantize(b);
+		const std::vector<AddedWall> added{{.start = start, .end = end, .halfThicknessMm = thickness.halfThicknessMm, .host = host}};
+		if (!nearAWallAcrossASeam(*world_, added, constraints_->minParallelClearanceMm)) {
+			return {};
+		}
+		ConstructionWorld trial = *world_;
+		if (!trial.commitSegment(start, end, thickness.material, thickness.name, host, trial.version()).ok()) {
+			return {};
+		}
+		return judgeSeams(trial, added, std::nullopt).result;
+	}
+
+	ValidationResult ConstructionValidator::validateWallSpan(
+		::cedar::Vec2				   a,
+		::cedar::Vec2				   b,
+		const assets::ThicknessPreset& thickness,
+		FoundationId				   host
+	) const {
 		const auto&				c = *constraints_;
 		const geometry::Vec2i64 qa = geometry::quantize(a);
 		const geometry::Vec2i64 qb = geometry::quantize(b);
@@ -998,47 +1144,64 @@ namespace construction {
 		const std::int64_t	 half = thickness.halfThicknessMm;
 		const geometry::Ring candBand = half > 0 ? geometry::band(qa, qb, half) : geometry::Ring{qa, qb};
 
-		for (const WallSegment& s : world_->segments()) {
-			const Vertex* sv0 = world_->getVertex(s.v0);
-			const Vertex* sv1 = world_->getVertex(s.v1);
+		const std::vector<WallContact> contacts = meetWalls(*world_, qa, qb);
+		for (std::size_t index = 0; index < contacts.size(); ++index) {
+			const WallSegment& s = world_->segments()[index];
+			const Vertex*	   sv0 = world_->getVertex(s.v0);
+			const Vertex*	   sv1 = world_->getVertex(s.v1);
 			if (sv0 == nullptr || sv1 == nullptr) {
 				continue;
 			}
 			const geometry::Vec2i64& e0 = sv0->pos;
 			const geometry::Vec2i64& e1 = sv1->pos;
 
-			const geometry::SegmentRelation rel = geometry::intersectSegments(qa, qb, e0, e1).relation;
-
-			// X-crossing: centerlines properly cross. Report it even though
-			// ConstructionWorld also rejects it, so the tool can colorize the reason
-			// (no X-crossings in v1; the snap turns these into T-junctions).
-			if (rel == geometry::SegmentRelation::ProperCrossing) {
+			// X-crossing: centerlines cross by more than the join tolerance. Report
+			// it even though ConstructionWorld also rejects it, so the tool can
+			// colorize the reason (no X-crossings in v1; the snap turns these into
+			// T-junctions).
+			if (contacts[index].meeting == WallMeeting::Crossing) {
 				return {ValidationCode::XCrossing, 0, 0, 0.0};
 			}
 
-			// Joined walls meet at a junction and are exempt from overlap /
-			// clearance: their bands touch there by design. This covers BOTH a
-			// shared endpoint AND a T-junction (one segment's endpoint landing on the
-			// other's interior, either direction) -- the world's commitSegment splits
-			// the latter into a shared vertex, and SnapEngine snaps to it as a
-			// WallSegment hit, so the validator must accept it too. intersectSegments
-			// reports exactly these single-point incidences as EndpointTouch, and
-			// (critically) reports a genuine parallel overlap as CollinearOverlap, not
-			// EndpointTouch, so a parallel overlap is NOT exempted here -- it falls
-			// through to the bandsOverlap reject below.
-			if (rel == geometry::SegmentRelation::EndpointTouch) {
-				continue;
+			// Walls running along each other, exactly or within the join tolerance
+			// at both ends of the run, overlap whatever their bands say.
+			if (contacts[index].meeting == WallMeeting::Overlapping) {
+				return {ValidationCode::WallsOverlap, 0, 0, 0.0};
 			}
 
-			// Build the existing wall's footprint. Its half-thickness lives only in
-			// config, so resolve it from the registry (the production source of
-			// truth); an unresolved preset degenerates to the centerline.
+			// The existing wall's half-thickness lives only in config, so resolve it
+			// from the registry (the production source of truth); an unresolved
+			// preset degenerates to the centerline.
 			std::int64_t						   otherHalf = 0;
 			const assets::ThicknessPreset* preset =
 				assets::ConstructionRegistry::Get().getThicknessPreset(s.material, s.thicknessPreset);
 			if (preset != nullptr) {
 				otherHalf = preset->halfThicknessMm;
 			}
+
+			// Joined walls meet at a junction (a shared end, or a T-junction the
+			// commit splits into one) and are exempt from overlap and clearance:
+			// their bands touch there by design. That holds only at the junction
+			// angle, as at a chain's own corners: a shallower join would run along
+			// the other wall's band. A split leaves both pieces of each wall inside
+			// its foundation, or none is placed.
+			if (contacts[index].meeting == WallMeeting::Joined) {
+				const geometry::Vec2i64& joint = contacts[index].meetingPoint;
+				if (const double angle = joinAngleDegrees(qa, qb, s, e0, e1, joint); tighterThanJunction(angle, c)) {
+					return {ValidationCode::AngleTooSharp, 0, 0, angle};
+				}
+				if (joint != e0 && joint != e1 &&
+					(!bandContainedInFoundation(e0, joint, otherHalf, s.hostFoundation) ||
+					 !bandContainedInFoundation(joint, e1, otherHalf, s.hostFoundation))) {
+					return {ValidationCode::NotContainedInHostFoundation, 0, 0, 0.0};
+				}
+				if (joint != qa && joint != qb &&
+					(!bandContainedInFoundation(qa, joint, half, host) || !bandContainedInFoundation(joint, qb, half, host))) {
+					return {ValidationCode::NotContainedInHostFoundation, 0, 0, 0.0};
+				}
+				continue;
+			}
+
 			const geometry::Ring otherBand = otherHalf > 0 ? geometry::band(e0, e1, otherHalf) : geometry::Ring{e0, e1};
 
 			if (bandsOverlap(candBand, otherBand)) {
@@ -1048,8 +1211,10 @@ namespace construction {
 			// sitting close alongside each other need the pathing gap between their
 			// faces. Walls meeting at an angle are not a parallel run -- a true
 			// intersection/overlap is already caught above -- so don't reject them.
+			// Across a seam, checkSeamClosures judges walls this near at any angle.
 			const bool parallel = geometry::cross(d, e1 - e0).sign() == 0;
-			if (parallel && bandsCloserThan(candBand, otherBand, c.minParallelClearanceMm)) {
+			if (parallel && bandsCloserThan(candBand, otherBand, c.minParallelClearanceMm) &&
+				!acrossASeam(*world_, host, s.hostFoundation)) {
 				return {ValidationCode::ParallelClearanceTooSmall, 0, 0, 0.0};
 			}
 		}
@@ -1058,18 +1223,142 @@ namespace construction {
 		return checkSpanClearOfOpenings(a, b, thickness, host);
 	}
 
+	bool ConstructionValidator::reachesAcrossASeam(const std::vector<AddedWall>& walls) const {
+		return nearAWallAcrossASeam(*world_, walls, constraints_->minParallelClearanceMm);
+	}
+
+	SeamVerdict ConstructionValidator::checkSeamClosures(
+		const ConstructionWorld&	  after,
+		const std::vector<AddedWall>& added,
+		std::optional<AddedWall>	  openEnd
+	) const {
+		if (!nearAWallAcrossASeam(*world_, added, constraints_->minParallelClearanceMm)) {
+			return {};
+		}
+		return judgeSeams(after, added, openEnd);
+	}
+
+	SeamVerdict ConstructionValidator::judgeSeams(
+		const ConstructionWorld&	  after,
+		const std::vector<AddedWall>& added,
+		std::optional<AddedWall>	  openEnd
+	) const {
+		const std::int64_t clearance = constraints_->minParallelClearanceMm;
+		if (!seamsBefore_) {
+			seamsBefore_ = seamState(*world_, SeamWalls::Every, clearance);
+		}
+		const SeamState seamsAfter = seamState(after, SeamWalls::Every, clearance);
+
+		// A pair after is one already unclosed before when each of its walls lies along a wall of a pair before:
+		// a commit that splits a wall gives its pieces new ids.
+		const auto line = [](const ConstructionWorld& world,
+							 SegmentId				  id) -> std::optional<std::pair<geometry::Vec2i64, geometry::Vec2i64>> {
+			const WallSegment* wall = world.getSegment(id);
+			const Vertex*	   start = wall != nullptr ? world.getVertex(wall->v0) : nullptr;
+			const Vertex*	   end = wall != nullptr ? world.getVertex(wall->v1) : nullptr;
+			if (start == nullptr || end == nullptr) {
+				return std::nullopt;
+			}
+			return std::pair{start->pos, end->pos};
+		};
+		const auto liesAlong = [](const std::pair<geometry::Vec2i64, geometry::Vec2i64>& piece,
+								  const std::pair<geometry::Vec2i64, geometry::Vec2i64>& whole) {
+			return geometry::withinDistanceOfSegment(piece.first, whole.first, whole.second, kWallJoinToleranceMm) &&
+				   geometry::withinDistanceOfSegment(piece.second, whole.first, whole.second, kWallJoinToleranceMm);
+		};
+		const auto unclosedBefore = [&](const std::pair<SegmentId, SegmentId>& pair) {
+			const auto first = line(after, pair.first);
+			const auto second = line(after, pair.second);
+			if (!first || !second) {
+				return false;
+			}
+			return std::ranges::any_of(seamsBefore_->unclosed, [&](const std::pair<SegmentId, SegmentId>& earlier) {
+				const auto one = line(*world_, earlier.first);
+				const auto other = line(*world_, earlier.second);
+				return one && other &&
+					   ((liesAlong(*first, *one) && liesAlong(*second, *other)) || (liesAlong(*first, *other) && liesAlong(*second, *one)));
+			});
+		};
+		// Whether the gap is at the chain's open end: a wall of the pair ends there, and the other comes within the
+		// clearance of that end, on a foundation whose outline the end is within a flush wall's reach of.
+		const auto stillOpen = [&](const std::pair<SegmentId, SegmentId>& pair) {
+			if (!openEnd) {
+				return false;
+			}
+			const geometry::Ring cap = endCap(openEnd->end, openEnd->start, openEnd->halfThicknessMm);
+			for (const auto& [own, other] : {pair, std::pair{pair.second, pair.first}}) {
+				const auto		   ownLine = line(after, own);
+				const WallSegment* otherWall = after.getSegment(other);
+				if (!ownLine || otherWall == nullptr || (ownLine->first != openEnd->end && ownLine->second != openEnd->end)) {
+					continue;
+				}
+				const std::optional<geometry::Ring> otherBand = bandOf(after, *otherWall);
+				if (otherBand && bandsCloserThan(cap, *otherBand, clearance) &&
+					endWithinFlushReachOf(after, openEnd->end, openEnd->halfThicknessMm, openEnd->host, otherWall->hostFoundation)) {
+					return true;
+				}
+			}
+			return false;
+		};
+		SeamVerdict verdict;
+		for (const auto& pair : seamsAfter.unclosed) {
+			if (!unclosedBefore(pair) && !stillOpen(pair)) {
+				verdict.result = {ValidationCode::MissesNeighboursWall, 0, 0, 0.0};
+				verdict.walls.push_back(pair.first);
+				verdict.walls.push_back(pair.second);
+			}
+		}
+		if (!verdict.ok()) {
+			return verdict;
+		}
+		// Only an opening on a wall a closure carries a stretch of (seamClosureStretch) can meet one: the closure's two
+		// walls, and the walls at the corner an end to end or corner to corner closure closes on.
+		std::unordered_set<SegmentId> carryingWalls;
+		std::unordered_set<VertexId>  closedCorners;
+		for (const SeamClosure& closure : seamsAfter.closures) {
+			carryingWalls.insert(closure.wall);
+			carryingWalls.insert(closure.partner);
+			if (closure.shape == SeamClosureShape::EndToEnd || closure.shape == SeamClosureShape::CornerToCorner) {
+				closedCorners.insert(closure.partnerEnd);
+			}
+			if (closure.shape == SeamClosureShape::CornerToCorner) {
+				closedCorners.insert(closure.end);
+			}
+		}
+		const double marginMeters = static_cast<double>(constraints_->openingMarginMeters);
+		for (const Opening& opening : after.openings()) {
+			const WallSegment* carrier = after.getSegment(opening.segment);
+			if (carrier == nullptr ||
+				(!carryingWalls.contains(carrier->id) && !closedCorners.contains(carrier->v0) && !closedCorners.contains(carrier->v1))) {
+				continue;
+			}
+			const Opening* standing = world_->getOpening(opening.id);
+			if (standing != nullptr && openingMeetsSeamClosure(*world_, seamsBefore_->closures, *standing, marginMeters)) {
+				continue;
+			}
+			for (const SeamClosure& closure : seamsAfter.closures) {
+				if (openingMeetsSeamClosure(after, {closure}, opening, marginMeters)) {
+					verdict.result = {ValidationCode::WallEndsOnOpening, 0, 0, 0.0};
+					verdict.walls.push_back(closure.wall);
+					verdict.walls.push_back(closure.partner);
+				}
+			}
+		}
+		return verdict;
+	}
+
 	// --- Openings -----------------------------------------------------------
 
 	ValidationResult ConstructionValidator::checkPointClearOfOpenings(::cedar::Vec2 point) const {
 		const geometry::Vec2i64 joint = geometry::quantize(point);
-		const auto&				registry = assets::ConstructionRegistry::Get();
-		const double			marginMeters = static_cast<double>(constraints_->openingMarginMeters);
+		const SegmentId			landsOn = wallUnderEnd(*world_, joint);
+		if (landsOn == kInvalidSegment) {
+			return {};
+		}
+		const auto&	 registry = assets::ConstructionRegistry::Get();
+		const double marginMeters = static_cast<double>(constraints_->openingMarginMeters);
 		for (const Opening& opening : world_->openings()) {
-			const WallSegment* wall = world_->getSegment(opening.segment);
-			const Vertex*	   start = wall != nullptr ? world_->getVertex(wall->v0) : nullptr;
-			const Vertex*	   end = wall != nullptr ? world_->getVertex(wall->v1) : nullptr;
-			if (start == nullptr || end == nullptr || joint == start->pos || joint == end->pos ||
-				!onClosedSegment(joint, start->pos, end->pos)) {
+			if (opening.segment != landsOn) {
 				continue;
 			}
 			const assets::OpeningTypeDef* type = registry.getOpeningType(opening.type);
@@ -1096,21 +1385,19 @@ namespace construction {
 		// graph) would refuse a far door too; skipping those leaves such a wall to the renderer's centerline fallback,
 		// as it is for a wall with no door near it.
 		std::vector<OpeningId> touched;
-		for (const Opening& opening : world_->openings()) {
-			const WallSegment* wall = world_->getSegment(opening.segment);
-			const Vertex*	   start = wall != nullptr ? world_->getVertex(wall->v0) : nullptr;
-			const Vertex*	   end = wall != nullptr ? world_->getVertex(wall->v1) : nullptr;
-			if (start == nullptr || end == nullptr) {
-				continue;
-			}
-			const geometry::SegmentRelation relation = geometry::intersectSegments(spanStart, spanEnd, start->pos, end->pos).relation;
-			if (relation == geometry::SegmentRelation::Disjoint || relation == geometry::SegmentRelation::ProperCrossing) {
-				continue;
-			}
-			const assets::OpeningTypeDef* type = registry.getOpeningType(opening.type);
-			const double				  halfWidthMeters = type != nullptr ? static_cast<double>(type->widthMeters) / 2.0 : 0.0;
-			if (!openingFarFromSpan(*world_, opening, halfWidthMeters, spanStart, spanEnd, thickness.halfThicknessMm, marginMeters)) {
-				touched.push_back(opening.id);
+		if (!world_->openings().empty()) {
+			const std::vector<WallContact> contacts = meetWalls(*world_, spanStart, spanEnd);
+			for (const Opening& opening : world_->openings()) {
+				// Contacts are in segments() order, which is ascending id.
+				const auto contact = std::ranges::lower_bound(contacts, opening.segment, {}, &WallContact::wall);
+				if (contact == contacts.end() || contact->wall != opening.segment || contact->meeting == WallMeeting::Apart || contact->meeting == WallMeeting::Crossing) {
+					continue;
+				}
+				const assets::OpeningTypeDef* type = registry.getOpeningType(opening.type);
+				const double				  halfWidthMeters = type != nullptr ? static_cast<double>(type->widthMeters) / 2.0 : 0.0;
+				if (!openingFarFromSpan(*world_, opening, halfWidthMeters, spanStart, spanEnd, *contact, thickness.halfThicknessMm, marginMeters)) {
+					touched.push_back(opening.id);
+				}
 			}
 		}
 		if (touched.empty()) {
@@ -1144,11 +1431,14 @@ namespace construction {
 			// The check after the split first: it is the one that usually passes, and the one before does not depend on the span.
 			// An OpeningSegmentInvalid here (the offsetter rejects the trial graph) reads as "in the way" for a door that
 			// is near the contact; a far door never gets this far (the wall would be drawn as bare centerlines either way).
-			const ValidationResult result = after.validateOpening(rehosted->segment, rehosted->t, rehosted->type, rehosted->material, id);
+			const ValidationResult result =
+				after.validateOpening(rehosted->segment, rehosted->t, rehosted->type, rehosted->material, rehosted->thicknessPreset, id);
 			if (withinTolerance(result)) {
 				continue;
 			}
-			if (withinTolerance(before.validateOpening(standing->segment, standing->t, standing->type, standing->material, id))) {
+			if (withinTolerance(before.validateOpening(
+					standing->segment, standing->t, standing->type, standing->material, standing->thicknessPreset, id
+				))) {
 				return {ValidationCode::WallEndsOnOpening, 0, 0, result.measuredValue};
 			}
 			// Already wrong where it stands, so not this wall's doing; but the new junction must not take any more of
@@ -1173,7 +1463,7 @@ namespace construction {
 			const geometry::Vec2i64			   oldEnd = world_->getVertex(oldWall->v1)->pos;
 			for (const bool atStart : {true, false}) {
 				const geometry::Vec2i64 endPos = trial.getVertex(atStart ? newWall->v0 : newWall->v1)->pos;
-				if (endPos != spanStart && endPos != spanEnd && !onClosedSegment(endPos, spanStart, spanEnd)) {
+				if (endPos != spanStart && endPos != spanEnd && !restsOnWallInterior(endPos, spanStart, spanEnd)) {
 					continue;
 				}
 				double wanted = marginMeters;
@@ -1193,7 +1483,12 @@ namespace construction {
 
 	ValidationResult
 	ConstructionValidator::validateOpening(
-		SegmentId segment, float t, const std::string& type, const std::string& material, OpeningId ignore
+		SegmentId		   segment,
+		float			   t,
+		const std::string& type,
+		const std::string& material,
+		const std::string& thicknessPreset,
+		OpeningId		   ignore
 	) const {
 		// 1. Segment exists and is a wall in this world.
 		const WallSegment* wall = world_->getSegment(segment);
@@ -1209,6 +1504,17 @@ namespace construction {
 		}
 		if (reg.getMaterial(material) == nullptr) {
 			return {ValidationCode::OpeningMaterialInvalid, 0, 0, 0.0};
+		}
+
+		// The opening's own thickness is a known preset and no thicker than the wall. It is the wall's
+		// answer, the same along its whole length, so it comes before where on the wall the opening sits.
+		// Measured: the opening's thickness in meters.
+		const assets::OpeningThickness* thickness = reg.getOpeningThickness(thicknessPreset);
+		if (thickness == nullptr) {
+			return {ValidationCode::OpeningThicknessInvalid, 0, 0, 0.0};
+		}
+		if (!openingFitsWall(*thickness, *wall)) {
+			return {ValidationCode::OpeningThickerThanWall, 0, 0, static_cast<double>(thickness->thicknessMeters)};
 		}
 
 		// 3. t in [0,1].
@@ -1256,6 +1562,21 @@ namespace construction {
 			if (gap < marginM) {
 				return {ValidationCode::OpeningOverlap, 0, 0, gap};
 			}
+		}
+
+		// 7. Clear of where a neighbour's wall closes a seam against this one. A closure meets a wall only where a
+		// wall across the seam comes within the clearance of it.
+		const Opening placed{.segment = segment, .t = t, .type = type};
+		const assets::ThicknessPreset* wallPreset = reg.getThicknessPreset(wall->material, wall->thicknessPreset);
+		const AddedWall				   standing{
+						   .start = world_->getVertex(wall->v0)->pos,
+						   .end = world_->getVertex(wall->v1)->pos,
+						   .halfThicknessMm = wallPreset != nullptr ? wallPreset->halfThicknessMm : 0,
+						   .host = wall->hostFoundation,
+		   };
+		if (nearAWallAcrossASeam(*world_, {standing}, constraints_->minParallelClearanceMm) &&
+			openingMeetsSeamClosure(*world_, seamClosures(*world_, SeamWalls::Every), placed, marginM)) {
+			return {ValidationCode::OpeningOntoWall, 0, 0, 0.0};
 		}
 
 		return {};

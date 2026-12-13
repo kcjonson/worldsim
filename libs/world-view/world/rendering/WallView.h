@@ -1,19 +1,25 @@
 #pragma once
 
-// A wall graph's view (docs/technical/rendering/walls-with-height.md, section 7): every built region drawn as a prism
-// at one lift and one detail level, its faces toned, its cap with its highlight, the openings on it, and its two
-// strokes, built on the CPU as triangles with per-vertex colours in metres from the graph's origin and cut into
-// chunks under the 16-bit index limit. A pure function of its snapshot, safe on any thread.
+// A wall graph's view (docs/technical/rendering/walls-with-height.md, section 7): every region drawn at its height,
+// one lift, and one detail level, its walls wide enough on screen as a prism (its faces toned, its cap with its
+// highlight, the openings on it, and its two strokes) and its narrower walls as lines, and every blueprint wall as
+// the wireframe of the wall it will be (section 7.8), built on the CPU as triangles with per-vertex colours in metres
+// from the graph's origin, cut into the graph's depth strips (section 8), and held in chunks under the 16-bit index
+// limit. A pure function of its snapshot, safe on any thread.
 
 #include <assets/ConstructionRegistry.h>
+#include <assets/DepthStrips.h>
+#include <assets/ItemView.h>
 #include <assets/ViewConfig.h>
 #include <construction/WallShape.h>
 
 #include <cedar/graphics/Color.h>
 #include <cedar/vector/Types.h>
 
+#include <array>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -21,6 +27,15 @@ namespace worldview {
 
 	/// How walls are drawn (section 10.1); a member of the game scene, never saved.
 	enum class WallLook : std::uint8_t { ShortWalls, FullHeight };
+
+	/// Every look, in the order the game's wall view button steps through them.
+	inline constexpr std::array kWallLooks{WallLook::ShortWalls, WallLook::FullHeight};
+
+	/// The look a step of that button goes to: the next of kWallLooks, and from the last back to the first.
+	[[nodiscard]] WallLook nextWallLook(WallLook look);
+
+	/// A look's name, "short" or "full": what the dev API calls it and what an id made for it ends in.
+	[[nodiscard]] const char* wallViewName(WallLook look);
 
 	/// Screen metres a metre of wall height rises in a look: walls shortLift or heightRatio, the one place either is
 	/// read for walls.
@@ -36,7 +51,12 @@ namespace worldview {
 		cedar::Color color; // its material's
 	};
 
-	/// A chunk starts before a span would take it past this many vertices (section 7.7).
+	/// A graph's depth strips (section 8.1): its footprint's loops, in metres from its origin, cut by the cutter placed
+	/// items use. It follows the footprint and the config's strip and outline keys alone, never the view, the level, the
+	/// notches, or the heights.
+	[[nodiscard]] assets::StripCut wallStripCut(const construction::WallGraphShape& shape, const assets::ViewConfig& config);
+
+	/// A chunk starts before a strip would take it past this many vertices (section 7.7).
 	inline constexpr std::uint32_t kWallChunkVertexBudget = 49152;
 
 	/// The most vertices a chunk may hold: its indices are 16-bit. A graph with a chunk past it has no view (section 7.7).
@@ -47,41 +67,73 @@ namespace worldview {
 		construction::WallGraphShape		  shape;
 		std::vector<construction::WallRegion> regions;
 		assets::ViewConfig					  config;
+		/// Which view this is: an opening's notch runs up to the cap in the short-wall view and stops at its head in the
+		/// full-height view (section 5.5).
+		WallLook look = WallLook::ShortWalls;
 		/// Screen metres a metre of height rises (wallLiftFor).
 		float wallLift = 0.0F;
 		/// The level's density, screen pixels a metre.
 		float pixelsPerMeter = 24.0F;
 		float wallHeightMeters = 0.0F;
-		/// A full wall's height in steps: a region at it stands at wallHeightMeters.
+		/// A full wall's height in steps: a region at it stands at wallHeightMeters, and a blueprint region under it
+		/// draws its wireframe.
 		std::uint16_t fullHeightSteps = 1;
 		/// Per segment, its material's colour.
 		std::vector<cedar::Color> segmentColors;
 		/// Per notch of the shape.
 		std::vector<WallOpeningLook> openings;
 		assets::OpeningStyle		 openingStyle;
-		/// A chunk starts before a span would take it past this many vertices (kWallChunkVertexBudget; tests lower it).
+		/// The line a blueprint wall's wireframe and an unbuilt opening are drawn in (section 7.8): its colour with its
+		/// opacity, and its width in screen pixels, held at walls strokeMinimumPixels.
+		cedar::Color blueprintLineColor;
+		float		 blueprintLineWidthPixels = 1.0F;
+		/// The shape's strip cut (wallStripCut), shared with every level's build.
+		std::shared_ptr<const assets::StripCut> strips;
+		/// A chunk starts before a strip would take it past this many vertices (kWallChunkVertexBudget; tests lower it).
 		std::uint32_t chunkVertexBudget = kWallChunkVertexBudget;
 		/// A chunk past this many vertices leaves the graph without a view (kWallChunkVertexLimit; tests lower it).
 		std::uint32_t chunkVertexLimit = kWallChunkVertexLimit;
 	};
 
-	/// One chunk: a run of the graph's x range, its triangles in metres from the graph's origin.
+	/// One chunk: a run of the graph's strips in their order, its triangles in metres from the graph's origin.
 	struct WallViewChunk {
 		cedar::TessellatedMesh mesh;
-		float					  minX = 0.0F; ///< the run's plan x range from the origin, metres
-		float					  maxX = 0.0F;
+	};
+
+	/// One depth strip of a view: an index range of one chunk, and the box of what it draws, in metres from the
+	/// graph's origin. A strip nothing is drawn in has no indices.
+	struct WallViewStrip {
+		std::uint16_t	  chunk = 0;
+		assets::ViewStrip range;
+	};
+
+	/// What a build did, by count. A test holds the build's growth with a graph's walls to these, where a clock would
+	/// follow the machine.
+	struct WallBuildWork {
+		/// Ring points handed to polygon booleans: the silhouette's union, and a clipped join's pieces (section 5.3).
+		/// The points given, not the crossings the booleans find among them.
+		std::uint64_t booleanPoints = 0;
+		/// Highlight band pieces cut against a cap triangle (section 7.3).
+		std::uint64_t highlightClips = 0;
 	};
 
 	struct WallView {
 		std::vector<WallViewChunk> chunks;
+		/// One a strip of the cut, in its order: ascending anchor, each chunk's strips contiguous index ranges.
+		std::vector<WallViewStrip> strips;
 		std::uint32_t			   vertexCount = 0;
+		WallBuildWork			   work;
 		/// Why the graph has no view and is drawn as a rejected graph, every region's problem named in the one log line;
 		/// empty when built.
 		std::string error;
+		/// The openings whose notch did not fit its wall's outline and are drawn flush on it instead, in one log line;
+		/// empty when every notch is cut.
+		std::string warning;
 	};
 
 
-	/// Builds the view. Regions at step 0 draw nothing here: they are flat, drawn with the committed pass.
+	/// Builds the view. A region at step 0 has nothing standing: a blueprint one is its wireframe alone, and a built
+	/// one, torn down to nothing, draws nothing.
 	[[nodiscard]] WallView buildWallView(const WallBuild& build);
 
 } // namespace worldview

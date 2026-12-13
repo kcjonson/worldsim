@@ -126,7 +126,7 @@ namespace {
 		buildWall(cw, {4000, 3000}, {0, 3000});
 		buildWall(cw, {0, 3000}, {0, 0});
 		if (withOpening) {
-			OpeningId op = cw.addOpening(south, 0.5F, pathableOpening ? "Door" : "Window", "Wood");
+			OpeningId op = cw.addOpening(south, 0.5F, pathableOpening ? "Door" : "Window", "Wood", "Regular");
 			EXPECT_NE(op, kInvalidOpening);
 			EXPECT_TRUE(cw.setOpeningState(op, FoundationState::Built));
 		}
@@ -452,7 +452,7 @@ TEST_F(NavigationSystemTest, WallBuiltBlocksAndDoorOpens) {
 	step(world, sys);
 	EXPECT_FALSE(routeBetween(sys, kOutside, kInside).has_value()) << "the walls block in the tick they are seen";
 
-	const OpeningId op = cw.addOpening(south, 0.5F, "Door", "Wood");
+	const OpeningId op = cw.addOpening(south, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(op, kInvalidOpening);
 	ASSERT_TRUE(cw.setOpeningState(op, FoundationState::Built));
 	step(world, sys);
@@ -505,7 +505,7 @@ TEST_F(NavigationSystemTest, DoorBesideCornerRoutesThroughDoorNotFlanks) {
 	ConstructionWorld cw;
 	const SegmentId south = buildRoom(cw, /*withOpening=*/false, /*pathableOpening=*/false);
 	// The gap spans 0.35 to 1.25 m along the south wall, 0.25 m past the corner's 0.1 m trim.
-	const OpeningId op = cw.addOpening(south, 0.2F, "Door", "Wood");
+	const OpeningId op = cw.addOpening(south, 0.2F, "Door", "Wood", "Regular");
 	ASSERT_NE(op, kInvalidOpening);
 	ASSERT_TRUE(cw.setOpeningState(op, FoundationState::Built));
 
@@ -687,7 +687,7 @@ TEST_F(NavigationSystemTest, GenerationBumpsOnPatch) {
 	const std::uint64_t afterFirst = sys.generation();
 	EXPECT_GT(afterFirst, 0u);
 
-	OpeningId op = cw.addOpening(south, 0.5F, "Door", "Wood");
+	OpeningId op = cw.addOpening(south, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(op, kInvalidOpening);
 	ASSERT_TRUE(cw.setOpeningState(op, FoundationState::Built));
 	step(world, sys);
@@ -3269,7 +3269,7 @@ TEST_F(NavigationSystemTest, NearestTerrainWalkablePointStepsOutOfBuiltWallBand)
 
 	ConstructionWorld cw;
 	SegmentId		  wall = buildWall(cw, {0, 0}, {6000, 0});
-	OpeningId		  door = cw.addOpening(wall, 0.5F, "Door", "Wood"); // t=0.5 -> x=3.0 m
+	OpeningId		  door = cw.addOpening(wall, 0.5F, "Door", "Wood", "Regular"); // t=0.5 -> x=3.0 m
 	ASSERT_NE(door, kInvalidOpening);
 	ASSERT_TRUE(cw.setOpeningState(door, FoundationState::Built));
 
@@ -3601,7 +3601,7 @@ TEST_F(NavigationSystemTest, RecoverySnapClearsWallCollisionBand) {
 TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 	ConstructionWorld cw;
 	const SegmentId	  south = buildRoom(cw, /*withOpening=*/false, /*pathableOpening=*/false);
-	ASSERT_NE(cw.addOpening(south, 0.5F, "Door", "Wood"), kInvalidOpening);
+	ASSERT_NE(cw.addOpening(south, 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
 	const SegmentCommitResult heavy = cw.commitSegment({0, -6000}, {4000, -6000}, "Wood", "Heavy", kInvalidFoundation, cw.version());
 	ASSERT_TRUE(heavy.ok());
 	for (const SegmentId id : heavy.createdSegments) {
@@ -4778,7 +4778,7 @@ namespace {
 		if (rig.chains.evaluator == nullptr) {
 			rig.world.registerSystem<ActionSystem>(ecs::testing::shippedActions(), 1234u);
 			rig.chains = ecs::testing::WiredChains::of(
-				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 			);
 			EXPECT_TRUE(rig.chains.errors.empty()) << ::testing::PrintToString(rig.chains.errors);
 			ecs::testing::wireChains(rig.world, ecs::testing::shippedEntries(), rig.chains);
@@ -4853,7 +4853,7 @@ TEST_F(NavigationSystemTest, FarColonistDoesNotHoldForWaterNobodyWalkedTo) {
 	ASSERT_FALSE(rig.nav.inSimArea(water));
 	const EvaluatedOption* thirst = nullptr;
 	for (const EvaluatedOption& option : rig.world.getComponent<DecisionTrace>(colonist)->options) {
-		if (option.taskType == TaskType::Chain && option.needType == NeedType::Thirst) {
+		if (option.needType == NeedType::Thirst) {
 			thirst = &option;
 		}
 	}
@@ -4938,7 +4938,7 @@ TEST_F(NavigationSystemTest, WalkingRouteIsNotAskedAgainAsLimitsLand) {
 namespace {
 	const EvaluatedOption* thirstOption(World& world, EntityID colonist) {
 		for (const EvaluatedOption& option : world.getComponent<DecisionTrace>(colonist)->options) {
-			if (option.taskType == TaskType::Chain && option.needType == NeedType::Thirst) {
+			if (option.needType == NeedType::Thirst) {
 				return &option;
 			}
 		}
@@ -5904,7 +5904,7 @@ TEST_F(NavigationSystemTest, DoorAddedWhileARouteRunsIsSeen) {
 	NavigationSystem&	   sys	  = field.sys;
 	const nav::RouteTicket ticket = sys.requestRoute(gapPoint(2, 2), kInRoom, kAgentRadius);
 	field.tick();
-	const OpeningId door = field.cw.addOpening(field.roomSouth, 0.5F, "Door", "Wood");
+	const OpeningId door = field.cw.addOpening(field.roomSouth, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(door, kInvalidOpening);
 	ASSERT_TRUE(field.cw.setOpeningState(door, FoundationState::Built));
 	int								 ticks	= 1;
@@ -6249,7 +6249,7 @@ namespace {
 					break;
 				case 2: buildWall(field.cw, mm({40.0F, 30.0F}), mm({40.0F, 34.0F})); break;
 				case 3: {
-					const OpeningId door = field.cw.addOpening(field.roomSouth, 0.5F, "Door", "Wood");
+					const OpeningId door = field.cw.addOpening(field.roomSouth, 0.5F, "Door", "Wood", "Regular");
 					field.cw.setOpeningState(door, FoundationState::Built);
 					tickets.push_back(sys.requestRoute(gapPoint(64, 64), std::array{gapPoint(3, 50), gapPoint(50, 3)}, kAgentRadius));
 					break;
@@ -7512,7 +7512,7 @@ TEST_F(NavigationSystemTest, AStandPointThroughADoorwayIsNotReachedThroughItsJam
 	const glm::vec2 target{20.6F, 24.0F + 0.10F + 0.03F};
 	WalkRig			rig(target);
 	const SegmentId wall = buildWall(rig.cw, {17000, 24000}, {23000, 24000});
-	const auto		door = rig.cw.addOpening(wall, 0.5F, "Door", "Wood");
+	const auto		door = rig.cw.addOpening(wall, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(door, kInvalidOpening);
 	ASSERT_TRUE(rig.cw.setOpeningState(door, FoundationState::Built));
 	placeObstacles(rig.executor, rig.processed, "Test_NavObstacleByAJamb", {{20.5F, 24.75F}});
@@ -7533,7 +7533,7 @@ TEST_F(NavigationSystemTest, FloorByADoorAndAWallsEndStillHasAStandPoint) {
 	const glm::vec2 threshold{20.0F, 24.0F};
 	WalkRig			rig(threshold);
 	const SegmentId wall = buildWall(rig.cw, {17000, 24000}, {23000, 24000});
-	const auto		door = rig.cw.addOpening(wall, 0.5F, "Door", "Wood");
+	const auto		door = rig.cw.addOpening(wall, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(door, kInvalidOpening);
 	ASSERT_TRUE(rig.cw.setOpeningState(door, FoundationState::Built));
 	settle(rig.nav);
@@ -7554,7 +7554,7 @@ TEST_F(NavigationSystemTest, AStandPointThroughAnOpenDoorwayIsTaken) {
 	const glm::vec2 target{20.0F, 24.0F + 0.13F};
 	WalkRig			rig(target);
 	const SegmentId wall = buildWall(rig.cw, {17000, 24000}, {23000, 24000});
-	const auto		door = rig.cw.addOpening(wall, 0.5F, "Door", "Wood");
+	const auto		door = rig.cw.addOpening(wall, 0.5F, "Door", "Wood", "Regular");
 	ASSERT_NE(door, kInvalidOpening);
 	ASSERT_TRUE(rig.cw.setOpeningState(door, FoundationState::Built));
 	placeObstacles(rig.executor, rig.processed, "Test_NavObstacleOverADoorway", {{20.0F, 24.55F}});

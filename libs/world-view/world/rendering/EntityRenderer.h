@@ -15,6 +15,7 @@
 #include "world/camera/WorldCamera.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/rendering/BakedChunkRenderer.h"
+#include "world/rendering/FloorViews.h"
 #include "world/rendering/GroundcoverRenderer.h"
 #include "world/rendering/InstancedEntityRenderer.h"
 #include "world/rendering/RenderStats.h"
@@ -92,15 +93,25 @@ class EntityRenderer {
 	/// several chunk bakes complete at once while scrolling.
 	void queueBakedChunk(const world::ChunkCoordinate& coord, assets::BakedChunkCPUData&& cpuData);
 
-	/// Follows the world, the look, and the running configs with the wall views, before the committed pass, which
-	/// draws flat every graph whose view could not be built (wallsDrawnFlat).
-	void syncWalls(const construction::ConstructionWorld& world, WallLook look);
+	/// Follows the world, the work done on its walls (read from `entities`), the look, and the running configs with
+	/// the wall views, before the committed pass, which draws flat every graph whose view could not be built
+	/// (wallsDrawnFlat).
+	void syncWalls(const construction::ConstructionWorld& world, const ecs::World& entities, WallLook look);
 
 	/// Every segment of a graph whose wall view could not be built, ascending, as of the last syncWalls.
 	[[nodiscard]] const std::vector<construction::SegmentId>& wallsDrawnFlat() const { return walls.undrawableSegments(); }
 
-	/// Built walls with height, drawn after the committed pass's flush (walls-with-height 14.4): each visible chunk.
-	void drawWalls(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight);
+	/// Follows the world and the running configs with the floor views (walls-with-height 17.10), beside syncWalls.
+	void syncFloors(const construction::ConstructionWorld& world);
+
+	/// Built floors, drawn at once and before the committed pass, so everything that pass draws, the walls, and
+	/// every upright lie over them: each visible group at the detail level the camera's density picks, or the nearest
+	/// one resident. Nothing may be queued with the primitives when it runs, or that would land over the floors at
+	/// the next flush.
+	void drawFloors(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight);
+
+	/// What the floor views hold and last drew, for `what=floors`.
+	[[nodiscard]] FloorViewsReport floorReport() const { return floors.report(); }
 
 	/// What the wall views hold and last drew, for `what=walls`.
 	[[nodiscard]] WallViewsReport wallReport() const { return walls.report(); }
@@ -125,8 +136,15 @@ class EntityRenderer {
 	GroundcoverRenderer		 groundcover;
 	InstancedEntityRenderer	 instancedDynamic;
 	WallViews				 walls;
+	FloorViews				 floors;
+	/// The frame's uploads of built detail levels, over the floors, the walls, and the uprights; a new one after each
+	/// render().
+	UploadBudget			 uploads;
+	/// Floors draw before render(), and would spend the frame's upload budget first every frame: they spend it first
+	/// one frame and after the walls the next, so neither waits on the other frame after frame.
+	bool floorsUploadFirst = true;
 
-	// Gathers + sorts the visible upright stream (tall statics + dynamic ECS) each
+	// Gathers + sorts the visible upright stream (tall statics + wall strips + dynamic ECS) each
 	// frame; m_sortedUprights is reused to keep its capacity across frames.
 	assets::WorldDepthGather		   uprightGather;
 	std::vector<assets::DepthSortItem> m_sortedUprights;

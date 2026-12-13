@@ -244,13 +244,27 @@ namespace geometry {
 
 	// What an edge of a region's outline lies on: the graph's footprint, or the
 	// boundary with another region (walls-with-height 5.1).
-	enum class RegionEdgeKind : std::uint8_t { Wall, Seam };
+	// Wall and Seam are what wallRegionOutlines gives. Jamb and Leaf are an opening's
+	// notch (notchOutline, WallPrism.h): a jamb at each end of it, the leaf or glass at
+	// its back.
+	enum class RegionEdgeKind : std::uint8_t { Wall, Seam, Jamb, Leaf };
+
+	// RegionEdge::notch on an edge of no notch.
+	inline constexpr std::size_t kNoNotch = static_cast<std::size_t>(-1);
+
+	// RegionEdge::across on an edge that is no seam.
+	inline constexpr std::size_t kNoWallAcross = static_cast<std::size_t>(-1);
 
 	struct RegionEdge {
 		Vec2i64		   from;
 		Vec2i64		   to;
-		std::size_t	   index = 0; // the segment, as OutlineEdge's
+		// The segment, as OutlineEdge's. A Seam's is the wall on its own side, as `across` is the one on the other:
+		// the segment whose ring the edge is of, a junction's ring its owner.
+		std::size_t	   index = 0;
 		RegionEdgeKind kind	 = RegionEdgeKind::Wall;
+		std::size_t	   notch = kNoNotch; // a Jamb's or Leaf's notch, as notchOutline was given it
+		// A Seam's wall on its other side: the segment whose ring lies across it, a junction's ring its owner.
+		std::size_t across = kNoWallAcross;
 	};
 
 	// A graph's rings split into regions, each outlined on its own.
@@ -267,13 +281,19 @@ namespace geometry {
 	// The outlines of the regions `regionOf` (one region index per segment) cuts a
 	// graph into, from the rings wallPiecesAndOutline walks: an edge cancels only
 	// between two rings of one region, so each region's outline is closed and the
-	// edges between regions remain, as Seam edges, on both sides. It takes
-	// wallPiecesAndOutline's corner rule, so regions meet with no sliver. A
-	// junction goes to its incident segment of the greatest `rank`, ties to the
-	// lowest index. With every segment in one region the loops are the outline
-	// wallPiecesAndOutline gives, edge for edge, with no seams.
-	WallRegionOutlines wallRegionOutlines(const std::vector<WallSegment>& segments, const std::vector<std::vector<WallGap>>& gaps,
-										  const WallBands& bands, std::span<const std::size_t> regionOf, std::span<const std::uint32_t> rank);
+	// edges between regions remain, as Seam edges, on both sides, each naming the
+	// wall across it. It takes wallPiecesAndOutline's corner rule, so regions meet
+	// with no sliver. A junction goes to the region of `junctionOwner`'s segment
+	// for it (one per junction of the bands, each incident to its junction). With
+	// every segment in one region the loops are the outline wallPiecesAndOutline
+	// gives, edge for edge, with no seams.
+	WallRegionOutlines wallRegionOutlines(
+		const std::vector<WallSegment>&			 segments,
+		const std::vector<std::vector<WallGap>>& gaps,
+		const WallBands&						 bands,
+		std::span<const std::size_t>			 regionOf,
+		std::span<const std::size_t>			 junctionOwner
+	);
 
 	// Simplification pass (Clipper2 concept, D2): drop collinear vertices and
 	// vertices within `epsilonMm` of the kept outline (sub-mm slivers from

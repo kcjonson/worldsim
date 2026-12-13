@@ -2,6 +2,7 @@
 
 #include "assets/ConfigNumber.h"
 #include "assets/ConfigXml.h"
+#include "assets/DetailLevels.h"
 #include "assets/PartsAsset.h"
 
 #include <cedar/utils/Log.h>
@@ -118,9 +119,23 @@ namespace assets {
 			reader.refuseAttribute(ConfigReader::describe(element, "walls"), element, "shortLift", "above 0 and at most heightRatio");
 		}
 		walls.taperFraction = attribute("walls", "taperFraction", 0.0F, false, 0.45F, "above 0 and at most 0.45");
+		walls.heightStepMeters = attribute("walls", "heightStepMeters", 0.01F, true, 1.0F, "from 0.01 to 1");
 		walls.faceMinimumPixels = attribute("walls", "faceMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.capMinimumPixels = attribute("walls", "capMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.strokeMinimumPixels = attribute("walls", "strokeMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
+		walls.notchMinimumPixels = attribute("walls", "notchMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
+		walls.lineOutlineMix = attribute("walls", "lineOutlineMix", 0.0F, true, 1.0F, "from 0 to 1");
+		walls.strokeWallFraction = attribute("walls", "strokeWallFraction", 0.0F, false, 0.5F, "above 0 and at most 0.5");
+		walls.strokeThinBelowPixelsPerMeter = attribute("walls", "strokeThinBelowPixelsPerMeter", 0.0F, true, 1000.0F, "from 0 to 1000");
+		{
+			const pugi::xml_node			  element = root.child("walls");
+			std::optional<std::vector<float>> levels = parseDetailLevels(element.attribute("detailLevels").as_string());
+			if (levels.has_value()) {
+				walls.detailLevels = std::move(*levels);
+			} else {
+				reader.refuseAttribute(ConfigReader::describe(element, "walls"), element, "detailLevels", kDetailLevelsRule);
+			}
+		}
 		walls.highlightWidthFraction = attribute("wallHighlight", "widthFraction", 0.0F, false, 1.0F, "above 0, with insetFraction + widthFraction / 2 at most 0.5");
 		walls.highlightInsetFraction = attribute("wallHighlight", "insetFraction", 0.0F, false, 0.5F, "above 0, with insetFraction + widthFraction / 2 at most 0.5");
 		if (!std::isnan(walls.highlightWidthFraction) && !std::isnan(walls.highlightInsetFraction) &&
@@ -132,6 +147,15 @@ namespace assets {
 		}
 		walls.highlightLighten = attribute("wallHighlight", "lighten", 0.0F, true, 1.0F, "from 0 to 1");
 
+		// A joint held at the stroke minimum takes at most half a board.
+		constexpr const char* kBoardMinimumRule = "at least twice walls strokeMinimumPixels and at most 32";
+		read.floors.boardMinimumPixels = attribute("floors", "boardMinimumPixels", 0.0F, false, 32.0F, kBoardMinimumRule);
+		if (!std::isnan(read.floors.boardMinimumPixels) && !std::isnan(walls.strokeMinimumPixels) &&
+			read.floors.boardMinimumPixels < 2.0F * walls.strokeMinimumPixels) {
+			const pugi::xml_node element = root.child("floors");
+			reader.refuseAttribute(ConfigReader::describe(element, "floors"), element, "boardMinimumPixels", kBoardMinimumRule);
+		}
+
 		out.problems = reader.takeProblems();
 		out.problems.insert(out.problems.end(), anchorProblems.begin(), anchorProblems.end());
 		// A misspelt key would otherwise be read as missing at best, or pass unread beside a valid one.
@@ -139,11 +163,28 @@ namespace assets {
 		onlyChildren(
 			root,
 			{"heightRatio", "light", "faceTone", "partOutline", "drawings", "depthStripWidthMeters", "depthStripRiseMeters", "depthStripMergeMeters",
-			 "walls", "wallHighlight"},
+			 "walls", "wallHighlight", "floors"},
 			"<WorldView>", source, out.problems
 		);
-		onlyAttributes(root.child("walls"), {"shortLift", "taperFraction", "faceMinimumPixels", "capMinimumPixels", "strokeMinimumPixels"}, "<walls>", source, out.problems);
+		onlyAttributes(
+			root.child("walls"),
+			{"shortLift",
+			 "taperFraction",
+			 "heightStepMeters",
+			 "faceMinimumPixels",
+			 "capMinimumPixels",
+			 "strokeMinimumPixels",
+			 "notchMinimumPixels",
+			 "lineOutlineMix",
+			 "strokeWallFraction",
+			 "strokeThinBelowPixelsPerMeter",
+			 "detailLevels"},
+			"<walls>",
+			source,
+			out.problems
+		);
 		onlyAttributes(root.child("wallHighlight"), {"widthFraction", "insetFraction", "lighten"}, "<wallHighlight>", source, out.problems);
+		onlyAttributes(root.child("floors"), {"boardMinimumPixels"}, "<floors>", source, out.problems);
 		onlyAttributes(root.child("light"), {"azimuthDegrees"}, "<light>", source, out.problems);
 		onlyAttributes(faceTone, {"referenceAzimuthDegrees"}, "<faceTone>", source, out.problems);
 		onlyChildren(faceTone, {"anchor"}, "<faceTone>", source, out.problems);
@@ -210,12 +251,23 @@ namespace assets {
 		};
 		wall("walls shortLift", &WallViewConfig::shortLift);
 		wall("walls taperFraction", &WallViewConfig::taperFraction);
+		wall("walls heightStepMeters", &WallViewConfig::heightStepMeters);
 		wall("walls faceMinimumPixels", &WallViewConfig::faceMinimumPixels);
 		wall("walls capMinimumPixels", &WallViewConfig::capMinimumPixels);
 		wall("walls strokeMinimumPixels", &WallViewConfig::strokeMinimumPixels);
+		wall("walls notchMinimumPixels", &WallViewConfig::notchMinimumPixels);
+		wall("walls lineOutlineMix", &WallViewConfig::lineOutlineMix);
+		wall("walls strokeWallFraction", &WallViewConfig::strokeWallFraction);
+		wall("walls strokeThinBelowPixelsPerMeter", &WallViewConfig::strokeThinBelowPixelsPerMeter);
+		if (from.walls.detailLevels != to.walls.detailLevels) {
+			found.push_back({.key = "walls detailLevels"});
+		}
 		wall("wallHighlight widthFraction", &WallViewConfig::highlightWidthFraction);
 		wall("wallHighlight insetFraction", &WallViewConfig::highlightInsetFraction);
 		wall("wallHighlight lighten", &WallViewConfig::highlightLighten);
+		if (from.floors.boardMinimumPixels != to.floors.boardMinimumPixels) {
+			found.push_back({.key = "floors boardMinimumPixels"});
+		}
 		return found;
 	}
 

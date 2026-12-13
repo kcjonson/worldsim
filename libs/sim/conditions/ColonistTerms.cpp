@@ -5,11 +5,13 @@
 
 #include <ecs/ActionEntries.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/InventoryMass.h>
 #include <ecs/NeedLevels.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
 #include <ecs/components/Task.h>
@@ -142,7 +144,7 @@ namespace conditions {
 			std::vector<uint32_t> chains;
 
 			[[nodiscard]] bool matches(const ecs::Task& task) const {
-				return task.type == ecs::TaskType::Chain && task.chain.active() && std::ranges::binary_search(chains, task.chain.frames[0].chain.index);
+				return task.chain.active() && std::ranges::binary_search(chains, task.chain.frames[0].chain.index);
 			}
 		};
 
@@ -201,7 +203,7 @@ namespace conditions {
 		/// hauls inputs for a craft goal: a chain whose root goal is a craft.
 		bool isMidCraft(const ecs::Task& task) {
 			const ecs::GoalTaskRegistry& goals = ecs::GoalTaskRegistry::Get();
-			const uint64_t				 goalId = task.type == ecs::TaskType::Chain ? task.chain.goal.rootGoalId : 0U;
+			const uint64_t				 goalId = task.chain.active() ? task.chain.goal.rootGoalId : 0U;
 			const ecs::GoalTask*		 root = goalId == 0 ? nullptr : goals.getGoal(goals.rootOf(goalId));
 			return root != nullptr && root->type == ecs::GoalType::Craft;
 		}
@@ -220,18 +222,35 @@ namespace conditions {
 			}));
 		}
 
-		/// The edible units in the pack, where an action that consumes takes them from (ecs::ActionSystem::heldEdibleUnit).
+		/// The edible units in the pack, where an action that consumes takes them from (ecs::ActionSystem::heldEdibleUnit),
+		/// less food an episode he is in took to set down: that is the episode's, going down where he stands if it ends.
 		void provideCarriedFood(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
 			record(errors, vocabulary.provide("carried_food", ValueType::Number, {}, [](const TermCall& call) {
 				const ecs::Inventory* inventory = call.context.world.getComponent<ecs::Inventory>(call.context.colonist);
 				if (inventory == nullptr) {
 					return TermValue::unknown();
 				}
-				uint64_t units = 0;
-				for (const std::string& food : assets::AssetRegistry::Get().edibleItemNames()) {
-					units += inventory->getQuantity(food);
+				const auto& registry = assets::AssetRegistry::Get();
+				const auto* episode = call.context.world.getComponent<ecs::LowMoodEpisode>(call.context.colonist);
+				uint64_t	units = 0;
+				for (const std::string& food : registry.edibleItemNames()) {
+					const uint32_t held = inventory->getQuantity(food);
+					units += held - std::min(held, ecs::setAsideUnits(episode, registry.getDefNameId(food)));
 				}
 				return TermValue::fromNumber(static_cast<float>(units));
+			}));
+		}
+
+		/// The mass of cargo, in kilograms, he can still carry: his carry capacity less what he carries, tools aside
+		/// (ecs::carriedCargoMassKg).
+		void providePackRoom(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
+			record(errors, vocabulary.provide("pack_room", ValueType::Number, {}, [](const TermCall& call) {
+				const ecs::Inventory* inventory = call.context.world.getComponent<ecs::Inventory>(call.context.colonist);
+				if (inventory == nullptr) {
+					return TermValue::unknown();
+				}
+				const float carried = ecs::carriedCargoMassKg(*inventory, assets::AssetRegistry::Get());
+				return TermValue::fromNumber(std::max(inventory->carryCapacityKg - carried, 0.0F));
 			}));
 		}
 
@@ -260,6 +279,7 @@ namespace conditions {
 		provideMidCraft(vocabulary, errors);
 		provideAsleep(vocabulary, errors);
 		provideCarriedFood(vocabulary, errors);
+		providePackRoom(vocabulary, errors);
 		provideMood(vocabulary, errors);
 	}
 

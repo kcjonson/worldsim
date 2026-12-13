@@ -69,6 +69,7 @@ add_library(sim
     construction/BuilderSpots.cpp
     construction/ConstructionWorld.cpp
     construction/CornerAngles.cpp
+    construction/FloorShape.cpp
     construction/ConstructionValidator.cpp
     construction/ItemClearance.cpp
     construction/ItemSnap.cpp
@@ -76,9 +77,11 @@ add_library(sim
     construction/RectangleSnap.cpp
     construction/RoomDetection.cpp
     construction/RoomHitTest.cpp
+    construction/SeamClosure.cpp
     construction/SnapEngine.cpp
     construction/SnapGuidesDetail.cpp
     construction/SnapLengthsDetail.cpp
+    construction/WallJoin.cpp
     construction/WallShape.cpp
     construction/WallSides.cpp
     construction/WallStand.cpp
