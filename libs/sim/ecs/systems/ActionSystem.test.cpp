@@ -60,7 +60,7 @@ constexpr uint32_t kTestRngSeed = 42;
 /// a chain's `do` step starts it: its effect set on its target, its duration the entry's (a harvest's, `durability` in
 /// work units).
 Action shippedTake(const char* id, const std::string& item, uint32_t quantity, glm::vec2 at, const std::string& sourceDefName, bool destroySource) {
-	Action take = Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
+	Action take = Action::fromEntry(ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
 	take.targetPosition = at;
 	CollectionEffect collection;
 	collection.itemDefName = item;
@@ -76,7 +76,7 @@ Action shippedTake(const char* id, const std::string& item, uint32_t quantity, g
 /// it.
 Action shippedDeposit(const std::string& item, uint32_t quantity, uint64_t storage, glm::vec2 at) {
 	Action deposit =
-		Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("deposit")));
+		Action::fromEntry(ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("deposit")));
 	deposit.targetPosition = at;
 	DepositEffect effect;
 	effect.itemDefName = item;
@@ -189,7 +189,7 @@ ChainRun startCraft(World& world, ecs::testing::WiredChains& chains, EntityID co
 /// The task walks its chain's goods to the destination: its outermost chain is at its `go to="destination"`, past any
 /// take.
 bool walksToDestination(const Task& task) {
-	if (task.type != TaskType::Chain || task.chain.depth != 1) {
+	if (task.chain.depth != 1) {
 		return false;
 	}
 	const ChainFrame&		  frame = task.chain.frames[0];
@@ -263,7 +263,7 @@ static assets::NeedId shippedNeed(NeedType need) {
 
 /// A chain's action, with no factory: built from the shipped entry `id` as the chain's `do` builds it.
 static Action chainAction(const char* id) {
-	return Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
+	return Action::fromEntry(ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
 }
 
 /// human/eat as a chain's `do` starts it, setting out to eat `food` of `nutrition`.
@@ -291,9 +291,7 @@ TEST(ActionFactoryTest, EatActionCreation) {
 
 TEST(ActionFactoryTest, DrinkActionCreation) {
 	// A chain's action, with no factory: built from the shipped entry as the chain's `do` builds it.
-	const auto action = Action::fromEntry(
-		ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("common/drink"))
-	);
+	const auto action = Action::fromEntry(ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("common/drink")));
 
 	EXPECT_TRUE(ecs::testing::isPerforming(action, "common/drink"));
 	EXPECT_EQ(action.state, ActionState::Starting);
@@ -375,7 +373,7 @@ TEST(ActionFactoryTest, ActionClear) {
 
 	action.clear();
 
-	EXPECT_EQ(action.type, ActionType::None);
+	EXPECT_FALSE(action.isActive());
 	EXPECT_EQ(action.state, ActionState::Starting);
 	EXPECT_FLOAT_EQ(action.duration, 0.0F);
 	EXPECT_FLOAT_EQ(action.elapsed, 0.0F);
@@ -546,7 +544,7 @@ TEST_F(ActionSystemTest, DoesNotProcessNonArrivedEntities) {
 
 	world->update(1.0F);
 
-	EXPECT_EQ(task.type, TaskType::Chain) << "the chain is still running";
+	EXPECT_TRUE(task.chain.active()) << "the chain is still running";
 	EXPECT_EQ(task.state, TaskState::Moving);
 
 	auto* action = world->getComponent<Action>(colonist);
@@ -571,7 +569,7 @@ TEST_F(ActionSystemTest, ClearsWanderTaskOnArrival) {
 
 	world->update(1.0F);
 
-	EXPECT_EQ(task->type, TaskType::None);
+	EXPECT_FALSE(task->isActive());
 	EXPECT_EQ(task->state, TaskState::Pending);
 }
 
@@ -723,7 +721,7 @@ TEST_F(ActionSystemTest, ActionCompletesAfterDuration) {
 
 	// Action should be cleared after completion
 	EXPECT_FALSE(action->isActive());
-	EXPECT_EQ(task->type, TaskType::None);
+	EXPECT_FALSE(task->isActive());
 }
 
 TEST_F(ActionSystemTest, NeedRestoredOnCompletion) {
@@ -3664,7 +3662,7 @@ TEST_F(ActionSystemHarvestLocateTest, VanishedTargetIdClearsActionWithoutGrabbin
 	world->update(0.1F);
 
 	auto* action = world->getComponent<Action>(harvester);
-	EXPECT_EQ(action->type, ActionType::None)
+	EXPECT_FALSE(action->isActive())
 	    << "vanished target id clears the action; the nearby decoy must NOT be chopped";
 }
 

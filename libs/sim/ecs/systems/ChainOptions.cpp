@@ -465,7 +465,7 @@ namespace ecs {
 
 	bool chainMatches(const ChainOffer& offer, const Task& task) {
 		const ChainProgress& progress = task.chain;
-		if (task.type != TaskType::Chain || !progress.active()) {
+		if (!progress.active()) {
 			return false;
 		}
 		// An order is identified by its target too, so a second order of the same entry on another spot replaces the first; so
@@ -848,7 +848,7 @@ namespace ecs {
 	}
 
 	std::uint8_t* AIDecisionSystem::roundWideningOf(SourceReachMemo& memo, const Task& task) const {
-		if (task.type != TaskType::Chain || task.chain.needs == 0 || !task.chain.active() || library == nullptr) {
+		if (task.chain.needs == 0 || !task.chain.active() || library == nullptr) {
 			return nullptr;
 		}
 		// The route is the running `go`'s, the one the option's round was asked for (resolveChainTarget), nested in a `<run>`
@@ -903,7 +903,7 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::resolveDeferredChain(const ChainDecision& decision, EvaluatedOption& option) {
-		if (option.taskType != TaskType::Chain || option.chainOffer >= chainOffers.size() || !chainOffers[option.chainOffer].deferred) {
+		if (option.chainOffer >= chainOffers.size() || !chainOffers[option.chainOffer].deferred) {
 			return false;
 		}
 		ChainOffer& offer = chainOffers[option.chainOffer];
@@ -982,7 +982,6 @@ namespace ecs {
 
 	void AIDecisionSystem::fileChainOffer(ChainOffer&& offer, EvaluatedOption& option, uint64_t stableKey) {
 		const auto index = static_cast<uint16_t>(chainOffers.size());
-		option.taskType = TaskType::Chain;
 		option.chainOffer = index;
 		option.chain = offer.chain;
 		// The offer's index keeps two chain options apart; a need option tied with one ranks by its need (higherPriority).
@@ -1095,7 +1094,6 @@ namespace ecs {
 			shown = static_cast<NeedMask>(shown | slotBit(slot));
 			const Need&		need = decision.needs.at(slot);
 			EvaluatedOption option;
-			option.taskType = TaskType::Chain;
 			option.needType = decision.needs.typeOf(slot);
 			option.needValue = need.value;
 			option.threshold = need.seekThreshold;
@@ -1147,7 +1145,7 @@ namespace ecs {
 		}
 		const Task&				  task = decision.currentTask;
 		const assets::OrderEntry& entry = library->orders[held->order.index];
-		const bool				  runs = task.type == TaskType::Chain && task.chain.active() && task.chain.entryKind == ChainEntryKind::Order &&
+		const bool				  runs = task.chain.active() && task.chain.entryKind == ChainEntryKind::Order &&
 							task.chain.order == held->order && sameChainTarget(task.chain.target, held->target);
 		// Orders keep nothing: once its chain has run, the order ends with it, finished or taken over by a higher rung.
 		if (held->started && !runs) {
@@ -1179,7 +1177,7 @@ namespace ecs {
 			return;
 		}
 		const auto order = std::ranges::find_if(trace.options, [this](const EvaluatedOption& option) {
-			return option.taskType == TaskType::Chain && option.chainOffer < chainOffers.size() &&
+			return option.chainOffer < chainOffers.size() &&
 				   chainOffers[option.chainOffer].kind == ChainEntryKind::Order;
 		});
 		if (order == trace.options.end() || order->status == OptionStatus::Available || order->status == OptionStatus::Selected) {
@@ -1193,7 +1191,7 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::runsAnOrderOrEpisodeNotHeld(EntityID colonist, const Task& task) const {
-		if (task.type != TaskType::Chain || !task.chain.active()) {
+		if (!task.chain.active()) {
 			return false;
 		}
 		if (task.chain.entryKind == ChainEntryKind::LowMood) {
@@ -1263,7 +1261,7 @@ namespace ecs {
 
 	const std::string* AIDecisionSystem::orderLabelOf(const Task& task) const {
 		const assets::EntryHandle<assets::OrderEntry> order = task.chain.order;
-		if (task.type != TaskType::Chain || !task.chain.active() || library == nullptr || !order.valid() || order.index >= library->orders.size()) {
+		if (!task.chain.active() || library == nullptr || !order.valid() || order.index >= library->orders.size()) {
 			return nullptr;
 		}
 		return &library->orders[order.index].label;
@@ -1271,7 +1269,7 @@ namespace ecs {
 
 	const std::string* AIDecisionSystem::idleCardOf(const Task& task) const {
 		const assets::IdleRow* row = task.chain.idleRow;
-		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Idle || row == nullptr ||
+		if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Idle || row == nullptr ||
 			row->card.empty()) {
 			return nullptr;
 		}
@@ -1280,13 +1278,13 @@ namespace ecs {
 
 	bool AIDecisionSystem::installsWork(const Task& task) const {
 		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
-		return task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && work.valid() && work.index < workChains.size() &&
+		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && work.valid() && work.index < workChains.size() &&
 			   workChains[work.index].installs;
 	}
 
 	bool AIDecisionSystem::workRefused(const Task& task) const {
 		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
-		if (task.type != TaskType::Chain || task.chain.entryKind != ChainEntryKind::Work || library == nullptr || !work.valid() ||
+		if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || library == nullptr || !work.valid() ||
 			work.index >= workChains.size()) {
 			return false;
 		}
@@ -1304,7 +1302,7 @@ namespace ecs {
 
 	bool AIDecisionSystem::blockerGone(const Task& task) const {
 		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
-		if (task.type != TaskType::Chain || task.chain.entryKind != ChainEntryKind::Work || !work.valid() || work.index >= workChains.size() ||
+		if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || !work.valid() || work.index >= workChains.size() ||
 			!workChains[work.index].clearsBlockers) {
 			return false;
 		}
@@ -1316,12 +1314,12 @@ namespace ecs {
 
 	bool AIDecisionSystem::runsGathering(const Task& task) const {
 		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
-		return task.type == TaskType::Chain && task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && work.valid() &&
+		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && work.valid() &&
 			   work.index < workChains.size() && workChains[work.index].gatheringLeg.has_value();
 	}
 
 	bool AIDecisionSystem::onWorkDelivery(const Task& task) const {
-		return task.type == TaskType::Chain && task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.item != 0 &&
+		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.item != 0 &&
 			   (task.chain.goal.carried || task.chain.goodsTaken);
 	}
 
@@ -1357,7 +1355,7 @@ namespace ecs {
 
 	const std::string* AIDecisionSystem::workCardOf(const Task& task) const {
 		const assets::EntryHandle<assets::WorkEntry> handle = task.chain.work;
-		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || library == nullptr ||
+		if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || library == nullptr ||
 			!handle.valid() || handle.index >= library->work.size()) {
 			return nullptr;
 		}
@@ -1949,7 +1947,7 @@ namespace ecs {
 		}
 		// While the creature runs this option, the target it chose is asked first and kept while it survives.
 		const ChainProgress& running = decision.currentTask.chain;
-		const bool			 sameEntry = decision.currentTask.type == TaskType::Chain && running.active() && running.entryKind == offer.kind &&
+		const bool			 sameEntry = running.active() && running.entryKind == offer.kind &&
 								 running.frames[0].chain == offer.chain && running.work == offer.work && running.goal.goalId == offer.goal.goalId &&
 								 running.goal.item == offer.goal.item;
 		const auto keptKey = [sameEntry](const ChainTarget& chosen) -> std::optional<uint64_t> {
@@ -2034,7 +2032,7 @@ namespace ecs {
 		// more than the next draw.
 		const NavState walk = decision.currentTask.navState;
 		const bool	   drawnAndFailed = offer.drawsPlace && (walk == NavState::CantFindWayTo || walk == NavState::AwaitingMesh);
-		const bool walksToPlace = decision.currentTask.type == TaskType::Chain && running.active() && !drawnAndFailed &&
+		const bool walksToPlace = running.active() && !drawnAndFailed &&
 								  running.stepTarget.kind == ChainTarget::Kind::Place && reached.go != nullptr && reached.go->query.has_value();
 		const bool sharesNeedsPlace = walksToPlace && offer.kind == ChainEntryKind::Need && running.entryKind == ChainEntryKind::Need &&
 									  (offer.needs & running.needs) != 0 && walkedQuery(*library, running) == reached.go->query->handle;
@@ -2200,7 +2198,7 @@ namespace ecs {
 		ActionSystem* actions = world->tryGetSystem<ActionSystem>();
 		if (task == nullptr || position == nullptr || needs == nullptr || memory == nullptr || inventory == nullptr || movementTarget == nullptr ||
 			sourceReach == nullptr || creature == nullptr || actions == nullptr || library == nullptr || evaluator == nullptr ||
-			task->type != TaskType::Chain || !task->chain.active()) {
+			!task->chain.active()) {
 			return Arrival::GoesOn;
 		}
 		ensureClaimIndex();
@@ -2456,7 +2454,7 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::walksToMeal(const Task& task) const {
-		if (library == nullptr || task.type != TaskType::Chain || !task.chain.active()) {
+		if (library == nullptr || !task.chain.active()) {
 			return false;
 		}
 		const ChainFrame&					  frame = task.chain.frame();

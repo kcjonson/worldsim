@@ -54,8 +54,7 @@ enum class ActionMoment : uint8_t { Started, Finished };
 /// cut short never finishes, and one taking up work already begun (a build on a site with build work on it,
 /// a teardown already under way, a craft batch with a unit made) does not start.
 struct ActionEvent {
-	EntityID	 colonist = kInvalidEntity;
-	ActionType	 type = ActionType::None;
+	EntityID colonist = kInvalidEntity;
 	/// The action entry the action was built from, which a thought source names.
 	assets::EntryHandle<assets::ActionEntry> action;
 	ActionMoment							 moment = ActionMoment::Started;
@@ -244,9 +243,9 @@ public:
 	using WallHeldCallback = std::function<void(EntityID blueprintEntity, EntityID colonist)>;
 	void setWallHeldCallback(WallHeldCallback callback) { onWallHeld = std::move(callback); }
 
-	/// Give the chain runner the library, its resolved chains, and the query evaluator. Unwired, a Chain task is an
-	/// error and ends at once. Every Chain task holds handles into `wiring.library`, so whoever reloads the library ends
-	/// every Chain task first.
+	/// Give the chain runner the library, its resolved chains, and the query evaluator. Unwired, a task running a chain
+	/// is an error and ends at once. Every running chain holds handles into `wiring.library`, so whoever reloads the
+	/// library ends every task first.
 	void setChains(ChainWiring wiring) {
 		chainWiring = std::move(wiring);
 		chainNeedSlots.wire(chainWiring.library != nullptr ? chainWiring.library->needIds : std::vector<std::string>{});
@@ -264,7 +263,7 @@ public:
 	/// chain that performs no action, or one the runner is not wired for.
 	[[nodiscard]] bool firstActionNeedsHands(EntityID entity, const ChainStart& start);
 
-	/// The `go` a Chain task walks moves to `target` (the source a nearest-of route reached): the claims the `do` after it
+	/// The `go` a task's chain walks moves to `target` (the source a nearest-of route reached): the claims the `do` after it
 	/// names move from the old target to it, filed with the claim index. The task's route and position are the caller's.
 	/// False (logged) when the claims cannot be taken.
 	bool moveGoTarget(EntityID entity, const ChainTarget& target);
@@ -322,7 +321,7 @@ private:
 	NeedSlots chainNeedSlots;
 
 	ChainWiring chainWiring;
-	/// A Chain task met with the runner unwired has been reported.
+	/// A chain met with the runner unwired has been reported.
 	bool reportedUnwiredChains = false;
 
 	/// Random number generator for yield calculations
@@ -418,7 +417,7 @@ private:
 		struct Inventory&	   inventory;
 	};
 
-	/// One tick of a Chain task: its step's end events, a `go` arriving, a `do` starting, advancing, and completing,
+	/// One tick of a task's chain: its step's end events, a `go` arriving, a `do` starting, advancing, and completing,
 	/// and the steps after them run up to the next that waits.
 	void runChain(float deltaTime, const ChainActor& actor);
 

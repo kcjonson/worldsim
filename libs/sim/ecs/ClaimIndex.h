@@ -48,8 +48,7 @@ namespace ecs {
 		EntityID colonist = kInvalidEntity;
 		uint64_t instanceId = 0;
 		uint64_t claimSeq = 0;
-		uint8_t	 tier = kUnrankedTier;		// the holding task's rankedTier at index time, a ladder position; lower is higher rank
-		TaskType taskType = TaskType::None; // what the holding task is doing (a record is a work chain's)
+		uint8_t	 tier = kUnrankedTier; // the holding task's rankedTier at index time, a ladder position; lower is higher rank
 		/// The needs the holding task serves, a bit per slot of the holder's need list: what the eater rule reads. None for
 		/// work, idle (gathering food included), and a record.
 		NeedMask needs = 0;

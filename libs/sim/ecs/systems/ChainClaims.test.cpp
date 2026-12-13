@@ -315,10 +315,10 @@ namespace ecs::test {
 			ai->update(0.016F);
 		}
 
-		/// The first option in the colonist's trace of this type and status, or nullptr.
-		const EvaluatedOption* optionOf(EntityID colonist, TaskType type, OptionStatus status) const {
+		/// The first option in the colonist's trace of this status, or nullptr.
+		const EvaluatedOption* optionOf(EntityID colonist, OptionStatus status) const {
 			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
-				if (option.taskType == type && option.status == status) {
+				if (option.status == status) {
 					return &option;
 				}
 			}
@@ -329,7 +329,7 @@ namespace ecs::test {
 		const EvaluatedOption* chainOptionOf(EntityID colonist, std::string_view chain, OptionStatus status) const {
 			const auto handle = ecs::testing::shippedEntries().findChain(chain);
 			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
-				if (option.taskType == TaskType::Chain && option.chain == handle && option.status == status) {
+				if (option.chain == handle && option.status == status) {
 					return &option;
 				}
 			}
@@ -340,7 +340,7 @@ namespace ecs::test {
 		const EvaluatedOption* buildOptionOf(EntityID colonist, OptionStatus status) const {
 			const auto build = ecs::testing::shippedEntries().findChain("build");
 			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
-				if (option.taskType == TaskType::Chain && option.chain == build && option.status == status) {
+				if (option.chain == build && option.status == status) {
 					return &option;
 				}
 			}
@@ -353,7 +353,7 @@ namespace ecs::test {
 			const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
 			return std::any_of(options.begin(), options.end(), [&](const EvaluatedOption& option) {
 				const GoalTask* goal = option.chainGoalId != 0 ? GoalTaskRegistry::Get().getGoal(option.chainGoalId) : nullptr;
-				return option.taskType == TaskType::Chain && option.chain == build && goal != nullptr && goal->destinationEntity == blueprint;
+				return option.chain == build && goal != nullptr && goal->destinationEntity == blueprint;
 			});
 		}
 
@@ -527,7 +527,7 @@ namespace ecs::test {
 		[[nodiscard]] const EvaluatedOption* gatherOptionOf(EntityID colonist) {
 			const assets::EntryLibrary& library = ecs::testing::shippedEntries();
 			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
-				if (option.taskType == TaskType::Chain && option.chain.valid() && library.chains[option.chain.index].id == "human/gather_food") {
+				if (option.chain.valid() && library.chains[option.chain.index].id == "human/gather_food") {
 					return &option;
 				}
 			}
@@ -537,7 +537,7 @@ namespace ecs::test {
 		/// His Hunger option with `status`, the eating chains' need option.
 		[[nodiscard]] const EvaluatedOption* hungerOptionOf(EntityID colonist, OptionStatus status) {
 			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
-				if (option.taskType == TaskType::Chain && option.needType == NeedType::Hunger && option.status == status) {
+				if (option.needType == NeedType::Hunger && option.status == status) {
 					return &option;
 				}
 			}
@@ -961,7 +961,7 @@ namespace ecs::test {
 		decide(carrier);
 		bool sawOther = false;
 		for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(carrier)->options) {
-			if (option.taskType == TaskType::Chain && option.chainGoalId == placementOf(other)) {
+			if (option.chainGoalId == placementOf(other)) {
 				sawOther = true;
 				EXPECT_EQ(option.status, OptionStatus::Reserved);
 				EXPECT_EQ(option.reservedBy, holder);
@@ -1544,7 +1544,7 @@ namespace ecs::test {
 		decide(colonist);
 		const auto carryIn = ecs::testing::shippedEntries().findChain("carry_in");
 		for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
-			EXPECT_FALSE(option.taskType == TaskType::Chain && option.chain == carryIn) << "its berry was offered to " << option.chainGoalId;
+			EXPECT_FALSE(option.chain == carryIn) << "its berry was offered to " << option.chainGoalId;
 		}
 		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Berry"), 1U);
 	}
@@ -1782,7 +1782,7 @@ namespace ecs::test {
 		/// delivery leg would hold them.
 		void carriesForTheContainer(uint32_t item, uint32_t quantity) {
 			Task& task = *getTask(colonist);
-			task.type = TaskType::Chain;
+			task.chain.depth = 1;
 			task.chain.entryKind = ChainEntryKind::Work;
 			task.chain.goal.item = item;
 			task.chain.goal.cargo = quantity;
@@ -2311,7 +2311,7 @@ namespace ecs::test {
 	// on nets out only that.
 	TEST_F(ChainClaimsTest, AbandonedCargoOfTwoItemsIsAllNoted) {
 		Task task;
-		task.type = TaskType::Chain;
+		task.chain.depth = 1;
 		task.chain.goal.item = stoneId;
 		task.chain.goal.cargo = 2;
 		task.instanceId = 5;
@@ -5560,7 +5560,7 @@ namespace ecs::test {
 
 		decide(colonist);
 		EXPECT_FALSE(running(colonist, "human/gather_food"));
-		const EvaluatedOption* gather = optionOf(colonist, TaskType::Chain, OptionStatus::NoRoom);
+		const EvaluatedOption* gather = optionOf(colonist, OptionStatus::NoRoom);
 		ASSERT_NE(gather, nullptr);
 		EXPECT_EQ(gather, gatherOptionOf(colonist));
 		EXPECT_EQ(describeOption(*world, *gather), "Gathering food (no room to carry it)") << "the row's own text for no room";
@@ -5764,7 +5764,7 @@ namespace ecs::test {
 
 		bool delivering(EntityID colonist, EntityID destination) {
 			const Task& task = *getTask(colonist);
-			return task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.destination.entity == destination;
+			return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.destination.entity == destination;
 		}
 
 		// A hauler at (-7, 0) who knows a pile of `count` `item` at (-6, 0); runs until he has lifted all of

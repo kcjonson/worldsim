@@ -619,13 +619,7 @@ namespace ecs::test {
 
 			/// The chain options of `colonist`'s last decision.
 			[[nodiscard]] std::vector<EvaluatedOption> chainOptionsOf(EntityID colonist) {
-				std::vector<EvaluatedOption> found;
-				for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
-					if (option.taskType == TaskType::Chain) {
-						found.push_back(option);
-					}
-				}
-				return found;
+				return world->getComponent<DecisionTrace>(colonist)->options;
 			}
 
 			/// A remembered thing of `defName` at `at`, as a chain's target: what a query's pick of it would be.
@@ -1271,7 +1265,7 @@ namespace ecs::test {
 		const EntityID colonist = createColonist();
 		inventory(colonist).addItem("Berry", 1);
 		ASSERT_TRUE(startChainAt(colonist, "snack_then_settle", 0, {}));
-		ASSERT_TRUE(runUntil([&] { return !task(colonist).isActive() || task(colonist).type != TaskType::Chain; }));
+		ASSERT_TRUE(runUntil([&] { return !task(colonist).isActive(); }));
 		const float before = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
 		world->update(kTick);
 		EXPECT_NE(world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime, before) << "decided in the next update";
@@ -2293,7 +2287,7 @@ namespace ecs::test {
 		// Another creature's task takes the near bed.
 		const EntityID other = world->createEntity();
 		Task&		   taking = world->addComponent<Task>(other, Task{});
-		taking.type = TaskType::Chain;
+		taking.chain.depth = 1;
 		taking.instanceId = GoalTaskRegistry::Get().allocateClaimSeq();
 		taking.claimSeq = taking.instanceId;
 		taking.priorityTier = assets::PriorityConfig::Get().decisionRungs().opportunisticWork;
@@ -2375,7 +2369,6 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, AChainPastItsTakeIsTheCarryInOfItsGoodsToTheSameRootAndDestination) {
 		Task carrying;
-		carrying.type = TaskType::Chain;
 		carrying.chain.depth = 1;
 		carrying.chain.frames[0] = {.chain = library.findChain("test/deliver"), .step = 2};
 		carrying.chain.entryKind = ChainEntryKind::Work;
@@ -2854,13 +2847,13 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "drink", 0, {}));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "drink"); }));
 		EXPECT_FLOAT_EQ(need(colonist, NeedType::Thirst), 70.0F);
-		EXPECT_EQ(action(colonist).type, ActionType::None);
+		EXPECT_FALSE(action(colonist).isActive());
 
 		inventory(colonist).addItem("Berry", 1);
 		setNeed(colonist, NeedType::Hunger, 40.0F);
 		ASSERT_TRUE(startChainAt(colonist, "snack_then_settle", 0, {}));
 		world->update(kTick);
-		EXPECT_EQ(action(colonist).type, ActionType::Chain);
+		EXPECT_TRUE(action(colonist).isActive());
 		EXPECT_STREQ(actionName(action(colonist)), "test/snack");
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "snack_then_settle"); }));
 		EXPECT_EQ(inventory(colonist).getQuantity("Berry"), 0U);

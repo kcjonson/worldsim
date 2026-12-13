@@ -1,5 +1,5 @@
 // Config Validator Implementation
-// Validates cross-registry references for work configuration.
+// Validates the construction, priority, mood, and memory configuration.
 
 #include "assets/ConfigValidator.h"
 #include "assets/ConstructionRegistry.h"

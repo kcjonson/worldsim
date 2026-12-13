@@ -2,16 +2,12 @@
 
 // Action Component for Colonist Activities
 //
-// Actions represent what a colonist is doing at a location. This design uses
-// std::variant for polymorphic effect data - each action category has its own
-// effect struct containing only relevant data.
-//
-// Design Rationale (see /docs/technical/ecs-patterns.md):
-// - std::variant is ECS-idiomatic: no heap allocation, type-safe, contiguous memory
-// - Each effect type contains only the data it needs (no confusing unused fields)
-// - Adding new action categories = add a new effect struct + variant alternative
+// An action is what a colonist is doing at a location: a chain's `do` step running an action entry. The entry's rows
+// are applied in the order written; the one row that acts on a target (take, put, work, craft, install) reads that
+// target's data from the effect variant, which the `do` fills when the action starts.
 //
 // Related docs:
+// - /docs/technical/queries-and-chains.md (Actions)
 // - /docs/design/game-systems/colonists/ai-behavior.md
 // - /docs/design/game-systems/world/entity-capabilities.md
 
@@ -21,29 +17,15 @@
 
 #include <glm/vec2.hpp>
 
-#include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
 namespace ecs {
-
-	// ============================================================================
-	// Action Types (what the colonist is doing)
-	// ============================================================================
-
-	/// Action types that colonists can perform
-	enum class ActionType : uint8_t {
-		None = 0,
-		// A chain's `do` step: any action entry, started by the one chain start path
-		Chain,
-	};
 
 	/// Action state machine
 	enum class ActionState : uint8_t {
@@ -236,11 +218,8 @@ namespace ecs {
 	// Action Component
 	// ============================================================================
 
-	/// Action component - tracks a colonist's current action and its effect
+	/// Action component - tracks a colonist's current action, a chain's `do` step, and its effect
 	struct Action {
-		// --- Common action state (shared by all action types) ---
-
-		ActionType	type = ActionType::None;
 		ActionState state = ActionState::Starting;
 
 		/// The action entry the action runs, its effect rows applied in the order written; null while no action runs.
@@ -283,7 +262,7 @@ namespace ecs {
 		// --- Query methods ---
 
 		/// Check if an action is currently in progress
-		[[nodiscard]] bool isActive() const { return type != ActionType::None; }
+		[[nodiscard]] bool isActive() const { return values != nullptr; }
 
 		/// Check if action is complete
 		[[nodiscard]] bool isComplete() const { return state == ActionState::Complete; }
@@ -338,7 +317,6 @@ namespace ecs {
 
 		/// Reset action to default state
 		void clear() {
-			type = ActionType::None;
 			state = ActionState::Starting;
 			values = nullptr;
 			context = EffectContext{};
@@ -353,11 +331,10 @@ namespace ecs {
 			effect = std::monostate{};
 		}
 
-		/// An action of `type` starting, running the entry `values` (which must outlive it), with its fixed duration
-		/// and interruptability; the chain's `do` sets the context and targets its rows act on.
-		static Action fromEntry(ActionType type, const ActionValues& values) {
+		/// An action starting, running the entry `values` (which must outlive it), with its fixed duration and
+		/// interruptability; the chain's `do` sets the context and targets its rows act on.
+		static Action fromEntry(const ActionValues& values) {
 			Action action;
-			action.type = type;
 			action.state = ActionState::Starting;
 			action.values = &values;
 			action.duration = values.seconds;
@@ -366,22 +343,9 @@ namespace ecs {
 		}
 	};
 
-	/// Every action type with its name.
-	inline constexpr std::array<std::pair<ActionType, std::string_view>, 2> kActionTypeNames = {{
-		{ActionType::None, "None"},
-		{ActionType::Chain, "Chain"},
-	}};
-	static_assert(kActionTypeNames.size() == static_cast<std::size_t>(ActionType::Chain) + 1, "a name for every action type");
-
-	/// The action type's name.
-	[[nodiscard]] inline const char* actionTypeName(ActionType type) {
-		const auto found = std::ranges::find(kActionTypeNames, type, &std::pair<ActionType, std::string_view>::first);
-		return found == kActionTypeNames.end() ? "Unknown" : found->second.data();
-	}
-
-	/// What the logs and the dev tools call a running action: a chain's by the entry it runs, none by its type.
+	/// What the logs and the dev tools call an action: a running one by the entry it runs, no action "None".
 	[[nodiscard]] inline const char* actionName(const Action& action) {
-		return action.type == ActionType::Chain && action.values != nullptr ? action.values->id.c_str() : actionTypeName(action.type);
+		return action.values != nullptr ? action.values->id.c_str() : "None";
 	}
 
 } // namespace ecs

@@ -244,7 +244,6 @@ namespace ecs {
 		fileClaims(actor);
 		task->clear();
 		task->timeSinceEvaluation = 0.0F;
-		task->type = TaskType::Chain;
 		task->decideAtInterval = false;
 		task->priorityTier = start.tier;
 		task->reason = kRunningChainLabel;
@@ -403,7 +402,7 @@ namespace ecs {
 		auto* memory = world->getComponent<Memory>(entity);
 		auto* inventory = world->getComponent<Inventory>(entity);
 		if (task == nullptr || action == nullptr || position == nullptr || needs == nullptr || memory == nullptr || inventory == nullptr ||
-			task->type != TaskType::Chain || !task->chain.active() || chainWiring.library == nullptr ||
+			!task->chain.active() || chainWiring.library == nullptr ||
 			!std::holds_alternative<assets::GoStep>(currentStep(*task).step)) {
 			return false;
 		}
@@ -747,10 +746,10 @@ namespace ecs {
 			endChain(actor, "the chain runner is not wired");
 			return;
 		}
-		if (!task.chain.active() || task.chain.frame().chain.index >= chainWiring.library->chains.size()) {
+		if (task.chain.frame().chain.index >= chainWiring.library->chains.size()) {
 			LOG_ERROR(
 				Engine,
-				"[Chain] Entity %llu has a Chain task with no chain of the library to run",
+				"[Chain] Entity %llu runs a chain its library does not hold",
 				static_cast<unsigned long long>(actor.entity)
 			);
 			endChain(actor, "it has no chain of the library to run");

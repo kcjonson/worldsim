@@ -37,7 +37,7 @@ namespace ecs::test {
 		EntityID addColonist(World& world, const TaskSpec& spec) {
 			const EntityID colonist = world.createEntity();
 			Task&		   task = world.addComponent<Task>(colonist);
-			task.type = TaskType::Chain;
+			task.chain.depth = 1;
 			task.instanceId = spec.instanceId;
 			task.claimSeq = spec.claimSeq;
 			task.priorityTier = shippedRung(spec.rung);
@@ -104,7 +104,7 @@ namespace ecs::test {
 		const EntityID eater =
 			addColonist(world, {.instanceId = 2, .rung = "ordinary_need", .claims = {Claim::use(TargetKind::WorldKey, kTree)}});
 		Task& eating = *world.getComponent<Task>(eater);
-		eating.type = TaskType::Chain;
+		eating.chain.depth = 1;
 		eating.chain.needs = slotBit(0);
 
 		ClaimIndex index;
@@ -140,7 +140,7 @@ namespace ecs::test {
 		ASSERT_TRUE(task.suspended->claims.push(Claim::inFlight(kRoot, kWood, 6)));
 		task.clear();
 		ASSERT_TRUE(task.suspended.has_value());
-		task.type = TaskType::Chain;
+		task.chain.depth = 1;
 		task.chain.needs = slotBit(0);
 		task.instanceId = 9;
 		task.priorityTier = shippedRung("critical_need");
@@ -307,7 +307,7 @@ namespace ecs::test {
 
 		Task& task = *world.getComponent<Task>(colonist);
 		task.clear();
-		task.type = TaskType::Chain;
+		task.chain.depth = 1;
 		task.instanceId = 2;
 		ASSERT_TRUE(task.claims.push(Claim::sourceQuantity(TargetKind::WorldKey, kPile, kWood, 4)));
 		index.append(colonist, task);

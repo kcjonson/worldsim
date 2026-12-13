@@ -1882,7 +1882,7 @@ namespace world_sim {
 				const glm::vec2 workTarget = task->workTarget();
 				out << ",\"task\":{\"reason\":\"" << jsonEscape(task->reason) << "\",\"standPoint\":[" << task->targetPosition.x << ","
 					<< task->targetPosition.y << "],\"workTarget\":[" << workTarget.x << "," << workTarget.y << "]";
-				if (task->type == ecs::TaskType::Chain && task->chain.active() && m_ctx.entries != nullptr &&
+				if (task->chain.active() && m_ctx.entries != nullptr &&
 					task->chain.frames[0].chain.index < m_ctx.entries->chains.size()) {
 					out << ",\"chain\":\"" << jsonEscape(m_ctx.entries->chains[task->chain.frames[0].chain.index].id)
 						<< "\",\"step\":" << static_cast<int>(task->chain.frames[0].step);

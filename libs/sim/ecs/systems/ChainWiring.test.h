@@ -98,7 +98,7 @@ namespace ecs::testing {
 
 	/// The task runs the chain `chain` (its id in `library`) as its outermost chain.
 	[[nodiscard]] inline bool isRunning(const assets::EntryLibrary& library, const Task& task, std::string_view chain) {
-		return task.type == TaskType::Chain && task.chain.active() && library.chains[task.chain.frames[0].chain.index].id == chain;
+		return task.chain.active() && library.chains[task.chain.frames[0].chain.index].id == chain;
 	}
 
 	/// The action performing is the action entry `action`.

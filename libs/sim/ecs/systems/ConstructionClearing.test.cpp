@@ -320,7 +320,7 @@ namespace ecs::test {
 				std::vector<std::string> rows;
 				for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
 					const GoalTask* goal = option.chainGoalId != 0 ? GoalTaskRegistry::Get().getGoal(option.chainGoalId) : nullptr;
-					if (option.taskType == TaskType::Chain && goal != nullptr && goal->type == GoalType::Clear) {
+					if (goal != nullptr && goal->type == GoalType::Clear) {
 						rows.push_back(describeOption(*world, option));
 					}
 				}
@@ -928,7 +928,7 @@ namespace ecs::test {
 		EXPECT_TRUE(treeStands(tree)) << "cut without an axe";
 		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
 		EXPECT_TRUE(std::ranges::none_of(options, [](const EvaluatedOption& option) {
-			return option.taskType == TaskType::Chain && option.chainGoalId != 0 &&
+			return option.chainGoalId != 0 &&
 				   GoalTaskRegistry::Get().getGoal(option.chainGoalId)->type == GoalType::Clear;
 		})) << "a row stands for a clear he cannot make";
 
@@ -1060,7 +1060,7 @@ namespace ecs::test {
 		ASSERT_GT(ecs::addArmful(*world->getComponent<Inventory>(colonist), assets::AssetRegistry::Get(), "Wood", 10), 0U);
 		const auto delivering = [&] {
 			const Task& task = *world->getComponent<Task>(colonist);
-			return task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.carried;
+			return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.carried;
 		};
 		ASSERT_TRUE(runUntil(delivering, 60, colonist)) << "precondition: he sets out with the armful";
 

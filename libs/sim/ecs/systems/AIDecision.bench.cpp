@@ -168,7 +168,7 @@ namespace {
 				const uint64_t		dest	 = kDestBase + goal;
 				task.instanceId				 = static_cast<uint64_t>(c) + 1;
 				task.claimSeq				 = static_cast<uint64_t>(c) + 1;
-				task.type					 = ecs::TaskType::Chain;
+				task.chain.depth			 = 1;
 				task.chain.entryKind		 = ecs::ChainEntryKind::Work;
 				if (c % 2 == 0) {
 					task.priorityTier = committedWork;
@@ -611,15 +611,10 @@ namespace {
 
 			const auto& options	 = world.getComponent<ecs::DecisionTrace>(colonists.front())->options;
 			double		optionsAll = 0.0;
-			double		chainOptions = 0.0;
 			for (const ecs::EntityID e : colonists) {
-				const auto& offered = world.getComponent<ecs::DecisionTrace>(e)->options;
-				optionsAll += static_cast<double>(offered.size());
-				chainOptions += static_cast<double>(std::count_if(offered.begin(), offered.end(), [](const ecs::EvaluatedOption& option) {
-					return option.taskType == ecs::TaskType::Chain;
-				}));
+				optionsAll += static_cast<double>(world.getComponent<ecs::DecisionTrace>(e)->options.size());
 			}
-			if (chainOptions == 0.0) {
+			if (optionsAll == 0.0) {
 				state.SkipWithError("the library offered no chain option, so nothing of chains was timed");
 				break;
 			}
@@ -630,7 +625,6 @@ namespace {
 			state.counters["queriesPerDecision"] = static_cast<double>(chains->wired.evaluator->evaluations - queriesBefore) / decisions;
 			state.counters["walksPerDecision"] = static_cast<double>(chains->wired.evaluator->memoryWalks - walksBefore) / decisions;
 #endif
-			state.counters["chainOptions"] = chainOptions;
 			state.counters["colonists"]			 = colonistCount;
 			state.counters["trees"]				 = treeCount;
 			state.counters["updateMeanUs"]		 = meanOf(updateUs);
