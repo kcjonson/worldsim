@@ -2056,8 +2056,9 @@ it is the only rung that does this. The mark is the ladder's data, so no entry a
 | other colony work | `opportunistic_work` |
 | an idle chain | `idle` |
 
-`own_unfinished_work` is given options by [Interruptable crafts](#interruptable-crafts) under Changes to behavior, which
-is not built yet; nothing ranks on it. `survival` is reserved for
+`own_unfinished_work` is where a craft under way ranks against a switch: no other work order takes a crafter off his
+running Craft action, only a rung above it. The held-craft options [Interruptable crafts](#interruptable-crafts) gives
+it are not built yet. `survival` is reserved for
 the threats of [Interruptable crafts](./interruptable-crafts.md#the-ladder), and no entry names it.
 Within a rung an option serving a need ranks before one serving none, and among options tied on score the one serving
 more of the creature's needs ranks first. The score is arbitration's, in this order of terms: distance, the gathering rank, skill, task age, the hysteresis

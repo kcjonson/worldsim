@@ -702,10 +702,10 @@ namespace ecs {
 					// withdraw again, then drop again, in a loop; (b) the source is drained to its min so no pull
 					// is offered and the top option is a wander, so the colonist would walk off carrying the load.
 					// A strictly-higher-tier challenger (critical need, committed work) still preempts; dropping
-					// for an emergency is acceptable. An urgent need is no emergency: he delivers first, then sees to it
-					// (interruptable-crafts.md, decision 12).
-					const bool sameOrLowerPriorityChallenger =
-						selected->tier >= task.rankedTier(m_rungs.idle) || selected->tier == m_rungs.urgentNeed;
+					// for an emergency is acceptable. Of the needs only a critical one is an emergency: an urgent or ordinary
+					// one waits while he delivers (interruptable-crafts.md, decision 12).
+					const bool sameOrLowerPriorityChallenger = selected->tier >= task.rankedTier(m_rungs.idle) ||
+															   selected->tier == m_rungs.urgentNeed || selected->tier == m_rungs.ordinaryNeed;
 					if ((sameYieldHarvest || sameOrLowerPriorityChallenger) && bumped) {
 						// The armful is kept as the guard keeps it, and the task toward the bumped target still ends: he
 						// carries it in, which needs no free hands. The carry-in is one the selection could have taken, each
@@ -767,11 +767,15 @@ namespace ecs {
 				// A bumped holder was walking when bumped (bumpable), so an action he is in began after, on a target no longer
 				// his: it goes with the task, however uninterruptable.
 				if (shouldSwitch && !leftColonyWork && !bumped && hasActiveAction && previousState == TaskState::Arrived) {
+					// A craft under way ranks on own_unfinished_work: no other work order takes him off it, only what
+					// outranks finishing (an urgent or critical need, an order, a mood episode).
+					const uint8_t runningTier =
+						action->hasCraftAtStation() && currentTier == m_rungs.committedWork ? m_rungs.ownUnfinishedWork : currentTier;
 					if (!action->interruptable) {
 						// A non-interruptable action (an eat, a drink, a relief) runs to its end
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
-					} else if (newTier > currentTier && !servesNowhereToStand(*world, task) && !runsAnOrderOrEpisodeNotHeld(entity, task)) {
+					} else if (newTier > runningTier && !servesNowhereToStand(*world, task) && !runsAnOrderOrEpisodeNotHeld(entity, task)) {
 						// A lower-tier challenger never preempts in-progress work, unless that work's item has
 						// nowhere to stand, or it is an order or an episode he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
 						// hysteresis margin at selection, so it is honored.)

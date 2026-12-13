@@ -5673,8 +5673,79 @@ namespace ecs::test {
 		EXPECT_TRUE(sleptMidJob) << "he never slept with the craft part-done";
 	}
 
-	// Asleep beside a long queue, he sleeps the whole night: the waiting craft does not wake him, nor does a need
-	// turning urgent while he sleeps.
+	// Put down by a crafter who never comes back, the craft is taken up by another colonist, from the work already done:
+	// his Craft action runs only the work left, and the unit is made when that work is done.
+	TEST_F(LongCraftTest, AnotherColonistResumesAPutDownCraftForTheWorkLeft) {
+		queueLongCraft(2.0F);
+		const EntityID first = crafterAtWork();
+		for (int i = 0; i < 30; ++i) {
+			world->update(kTick);
+		}
+		getNeeds(first)->get("thirst").value = 24.0F;
+		world->update(kTick);
+		ASSERT_FALSE(crafting(first)) << "the urgent thirst waited for the craft";
+		const float saved = workDone();
+		ASSERT_GT(saved, 0.0F);
+		world->destroyEntity(first);
+
+		const EntityID second = createActingColonist(kCrafter + glm::vec2{0.0F, 1.0F});
+		world->getComponent<Inventory>(second)->addItem("Berry", 10);
+		for (int i = 0; i < 200 && !crafting(second); ++i) {
+			world->update(kTick);
+		}
+		ASSERT_TRUE(crafting(second)) << "nobody took up the put-down craft";
+		const float		  workAmount = assets::kJobWorkTicksPerGameMinute * 60.0F * 2.0F;
+		const Action&	  action = *world->getComponent<Action>(second);
+		EXPECT_NEAR(action.duration, assets::jobWorkSeconds(workAmount - saved), 1.0F) << "the resumed craft is not the work left";
+		EXPECT_GE(workDone(), saved) << "the second crafter started over";
+
+		const double startedAt = world->getSystem<TimeSystem>().simulationSeconds();
+		for (int i = 0; i < 20000 && world->getComponent<WorkQueue>(station)->hasPendingWork(); ++i) {
+			world->update(kTick);
+		}
+		ASSERT_FALSE(world->getComponent<WorkQueue>(station)->hasPendingWork()) << "the craft never finished";
+		const double took = world->getSystem<TimeSystem>().simulationSeconds() - startedAt;
+		EXPECT_NEAR(took, assets::jobWorkSeconds(workAmount - saved), 60.0) << "the resumed craft ran longer than the work left";
+	}
+
+	// Another work order never takes a crafter off his craft, however it scores: a skilled builder crafting beside a
+	// blueprint his skill favours, which wins the decision, crafts on.
+	TEST_F(LongCraftTest, ANearbyBuildDoesNotTakeACrafterOffHisCraft) {
+		queueLongCraft(10.0F);
+		const EntityID colonist = crafterAtWork();
+		Skills		   skills;
+		skills.setLevel("Construction", 20.0F);
+		world->addComponent<Skills>(colonist, std::move(skills));
+
+		const glm::vec2 siteAt = kCrafter + glm::vec2{0.0F, 2.0F};
+		const EntityID	blueprint = world->createEntity();
+		world->addComponent<Position>(blueprint, Position{siteAt});
+		world->addComponent<Structure>(blueprint, Structure{StructureKind::Foundation, /*graphId=*/0});
+		StructureBlueprint site;
+		site.phase = StructureBlueprint::BuildPhase::UnderConstruction;
+		site.workTotal = 1000.0F;
+		world->addComponent<StructureBlueprint>(blueprint, site);
+		GoalTask goal;
+		goal.type = GoalType::Build;
+		goal.owner = GoalOwner::ConstructionGoalSystem;
+		goal.destinationEntity = blueprint;
+		goal.destinationPosition = siteAt;
+		goal.status = GoalStatus::Available;
+		GoalTaskRegistry::Get().createGoal(std::move(goal));
+
+		const auto buildChain = ecs::testing::shippedEntries().findChain("build");
+		bool	   buildWon = false;
+		for (int i = 0; i < 40; ++i) {
+			world->update(kTick);
+			const EvaluatedOption* selected = getTrace(colonist)->getSelected();
+			buildWon = buildWon || (selected != nullptr && selected->chain == buildChain);
+			ASSERT_TRUE(crafting(colonist)) << "the build took him off his craft at tick " << i;
+		}
+		EXPECT_TRUE(buildWon) << "the build never beat the craft, so nothing was held";
+	}
+
+	// Asleep beside a long queue, he sleeps the whole night through a need turning urgent: the urgent hunger waits for him
+	// to wake (only a critical need wakes a sleeper), and the craft gets no work while he sleeps.
 	TEST_F(LongCraftTest, AColonistOnALongQueueSleepsAWholeNight) {
 		queueLongCraft(36.0F);
 		const EntityID colonist = crafterAtWork();

@@ -38,7 +38,7 @@ struct QueuedJobItem {
 	uint32_t quantity;          ///< Total to craft
 	uint32_t completed;         ///< Already done
 	bool isInProgress;          ///< True if this is the current job
-	float progress;             ///< 0-1 progress on current item
+	float progress = 0.0F;      ///< 0-1 progress on current item
 	/// Why the current job waits on a material, in the station panel's words ("needs a tool"); empty
 	/// when it can be provisioned, and for every job behind it.
 	std::string blockedReason;

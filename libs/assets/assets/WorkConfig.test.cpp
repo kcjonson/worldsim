@@ -533,37 +533,37 @@ TEST_F(WorkConfigTest, PriorityConfig_TheDecisionsRungsKeepTheirOrder) {
 
 	EXPECT_TRUE(
 		problemsFor(
-			rung("critical_need") + rung("survival") + rung("low_mood") + rung("player_order") + rung("urgent_need") + rung("committed_work") +
+			rung("critical_need") + rung("survival") + rung("low_mood") + rung("player_order") + rung("urgent_need") + rung("own_unfinished_work") + rung("committed_work") +
 			rung("ordinary_need") + rung("opportunistic_work") + rung("idle") + rung("after_idle")
 		)
 			.empty()
 	) << "other rungs may sit anywhere among the decision's";
-	const std::string order = "; the decision ranks options on critical_need, low_mood, player_order, urgent_need, committed_work, ordinary_need, "
-							  "opportunistic_work, and idle, in that order";
+	const std::string order = "; the decision ranks options on critical_need, low_mood, player_order, urgent_need, own_unfinished_work, committed_work, "
+							  "ordinary_need, opportunistic_work, and idle, in that order";
 	EXPECT_EQ(
 		problemsFor(
-			rung("survival") + rung("critical_need") + rung("low_mood") + rung("player_order") + rung("urgent_need") + rung("committed_work") + rung("ordinary_need") +
+			rung("survival") + rung("critical_need") + rung("low_mood") + rung("player_order") + rung("urgent_need") + rung("own_unfinished_work") + rung("committed_work") + rung("ordinary_need") +
 			rung("idle") + rung("opportunistic_work")
 		),
 		std::vector<std::string>{"<ladder> has \"idle\" above \"opportunistic_work\"" + order}
 	);
 	EXPECT_EQ(
 		problemsFor(
-			rung("survival") + rung("ordinary_need") + rung("critical_need") + rung("low_mood") + rung("player_order") + rung("urgent_need") + rung("committed_work") +
+			rung("survival") + rung("ordinary_need") + rung("critical_need") + rung("low_mood") + rung("player_order") + rung("urgent_need") + rung("own_unfinished_work") + rung("committed_work") +
 			rung("opportunistic_work") + rung("idle")
 		),
 		std::vector<std::string>{"<ladder> has \"ordinary_need\" above \"committed_work\"" + order}
 	) << "one error, naming the first two out of order";
 	EXPECT_EQ(
 		problemsFor(
-			rung("survival") + rung("critical_need") + rung("low_mood") + rung("urgent_need") + rung("player_order") + rung("committed_work") + rung("ordinary_need") +
+			rung("survival") + rung("critical_need") + rung("low_mood") + rung("urgent_need") + rung("player_order") + rung("own_unfinished_work") + rung("committed_work") + rung("ordinary_need") +
 			rung("opportunistic_work") + rung("idle")
 		),
 		std::vector<std::string>{"<ladder> has \"urgent_need\" above \"player_order\"" + order}
 	) << "an order outranks an urgent need";
 	EXPECT_EQ(
 		problemsFor(
-			rung("survival") + rung("critical_need") + rung("player_order") + rung("low_mood") + rung("urgent_need") + rung("committed_work") + rung("ordinary_need") +
+			rung("survival") + rung("critical_need") + rung("player_order") + rung("low_mood") + rung("urgent_need") + rung("own_unfinished_work") + rung("committed_work") + rung("ordinary_need") +
 			rung("opportunistic_work") + rung("idle")
 		),
 		std::vector<std::string>{"<ladder> has \"player_order\" above \"low_mood\"" + order}

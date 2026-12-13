@@ -119,7 +119,9 @@ The owner, 2026-12-13 (WOR-1385): a colonist puts down a long job (a craft, a bu
 to eat, drink, relieve himself, or sleep before the need is critical, and some crafts will take several days,
 so putting work down and taking it up again is the normal path. Put down, a craft or build keeps its progress
 "and that colonist or another resumes" it. As built, without the hold, any colonist carries on a part-done
-unit. Harvest stays one short non-interruptable action, so a cutting job is put down between cuts; the one
+unit, and a running Craft action ranks on `own_unfinished_work` at the switch gate, so no other work order takes the
+crafter off it; a builder can still be taken past the hysteresis margin, as the table has it. An ordinary need waits
+for an armful's delivery as an urgent one does. Harvest stays one short non-interruptable action, so a cutting job is put down between cuts; the one
 player order (relieve here) is short, and `player_order` stays above `urgent_need`, as the ladder has it. A
 sleeper is woken by a critical need, not an urgent one.
 

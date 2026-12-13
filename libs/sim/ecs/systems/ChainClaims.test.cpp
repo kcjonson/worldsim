@@ -1381,6 +1381,41 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<StructureBlueprint>(site.blueprint)->remaining("Wood"), 0U);
 	}
 
+	// Walking an armful of wood to a storage container, he gets hungry. A need short of critical waits for the
+	// delivery: he carries the wood in, then goes to eat, and nothing is dropped (interruptable-crafts.md, decision 12).
+	TEST_F(ChainClaimsTest, AnArmfulBoundForAStorageContainerIsDeliveredBeforeAnOrdinaryNeed) {
+		uint32_t dropped = 0;
+		ai->setDropResourceCallback([&](const std::string&, float, float, uint32_t quantity, glm::vec2) { dropped += quantity; });
+		const glm::vec2 containerPos{0.0F, 10.0F};
+		const EntityID	container = makeStorageContainer(containerPos, StoragePriority::Medium);
+		world->getComponent<StorageConfiguration>(container)->addRule(
+			StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium}
+		);
+		const uint64_t umbrella = storageGoal(container, containerPos);
+		GoalTaskRegistry::Get().updateGoal(umbrella, [&](GoalTask& goal) { goal.acceptedDefNameIds.push_back(woodId); });
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		auto&		   inventory = *world->getComponent<Inventory>(colonist);
+		ASSERT_EQ(ecs::addArmful(inventory, assets::AssetRegistry::Get(), "Wood", 14), 14U);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "carry_in"));
+
+		const auto& rungs = assets::PriorityConfig::Get().decisionRungs();
+		remember(colonist, {-3.0F, 0.0F}, "BerryBush", assets::CapabilityType::Harvestable);
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 40.0F;
+		decide(colonist);
+		const EvaluatedOption* selected = world->getComponent<DecisionTrace>(colonist)->getSelected();
+		ASSERT_NE(selected, nullptr);
+		ASSERT_EQ(selected->tier, rungs.ordinaryNeed) << "no meal outranked the delivery, so nothing was held";
+		EXPECT_TRUE(running(colonist, "carry_in")) << "the hunger took him off the delivery";
+		EXPECT_EQ(ecs::availableQuantity(inventory, "Wood"), 14U);
+		EXPECT_EQ(dropped, 0U) << "the armful was dropped for a meal";
+
+		act(colonist, containerPos);
+		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Wood"), 14U) << "the wood was not delivered";
+		decide(colonist);
+		EXPECT_EQ(getTask(colonist)->rankedTier(rungs.idle), rungs.ordinaryNeed) << "he did not go to eat once it was in";
+	}
+
 	// A haul claims of a pile what he can lift now, not what an empty-handed colonist could: the rest stays
 	// free for others from the moment he accepts.
 	TEST_F(ChainClaimsTest, AHaulClaimsWhatHeCanLiftNow) {
