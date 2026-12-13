@@ -59,7 +59,7 @@ Climate (#665):
 - The new landing sits on a river tile centre where two segments meet in an acute V, so the inner banks of the 20 m channel cross. `finishVectorRing` dropped any self-overlapping ring whole, so every chunk around the landing lost its water: a dry tan channel with trees in it, no nav block, no flora exclusion (#661).
 - The fix: `simpleOutlines` in `TerrainChannelBuilder` passes a simple ring through and runs a non-simple one through `geometry::unionOfFills` (nonzero). The drop path is deleted, and pond rims use the same path. `unionOfFills` takes `OutlineDetail::Exact` so neighbouring chunks pin the same border crossings. Simple rings are untouched, so worldgen and planet output did not move.
 - Quick Start before the fix dropped 4 channel rings; after it, 60 built and 0 dropped. Five sweeps at Quick Start and four generated sites built 312 rings, 0 dropped. A hole of 0.25 m2 or more inside a union is drawn as water with a warning (`terrain-polygons-architecture.md` D7); none appeared.
-- The shared `planets/quickstart.wsplanet` needs a rebake after #650 and #665, and worktrees with a hardlinked staged copy fail to load it until they do.
+- The shared `planets/quickstart.wsplanet` was rebaked after #655 and again after #665 (worldHash 0x847c92a11bf1fd77). It was swapped in by rename, so worktrees that hardlinked the old file keep their copy until they restage.
 
 ## Related Documentation
 
@@ -72,6 +72,6 @@ Climate (#665):
 ## Next Steps
 
 - WOR-744: day/night cycle and seasons in the game.
-- WOR-749: season display in the game. It also replaces the HUD "SPRING" label, since seasons have no names.
+- WOR-749: time of day, season simulation and day/night visuals. It also replaces the HUD "SPRING" label, since seasons have no names.
 - WOR-771: climate effects of seasons.
 - Open bugs: WOR-1353, WOR-1364, WOR-1347.
