@@ -31,7 +31,7 @@ Every chunk is generated from a real height map: continuous across chunk borders
 3. **Nothing is simulated over a region.** Water flow over the height map, filling hollows and running erosion all depend on the region computed, so none of them are used. They are faked with planet data, plans and carving.
 4. **Places are world points on the planet's sheets** ([world-coordinates.md](./world-coordinates.md)). Nothing here is laid out from the landing.
 5. **One evaluation route.** A tile, an apron read and a test call the same function with the same arithmetic. A per-chunk gather of nearby triangles, rivers, ridges and cells is allowed only as a lookup accelerator feeding that function, never as a second formula.
-6. **Not gameplay.** Generation reads height, slope, curvature and wetness; tiles store height for the dev view; no gameplay system reads any of them. Gameplay reads what height produced, hillside among it (Hillside), never height itself.
+6. **Not gameplay.** Generation reads height, slope, curvature and wetness; tiles store height for the dev view; no gameplay system reads any of them. Gameplay reads what height produced (Relief the player sees), never height itself, unless levels are chosen.
 7. **Planet data defines terrain; nothing here defines water extent.** Terrain polygons stay the authority for where water is; each water body's level is the authority for its height; the height map is made to agree with both (Shores).
 
 ## Coordinates and scale
@@ -135,25 +135,34 @@ All of these move to the height function or are deleted in the same change:
 - `PlanetSampler::PositionSample::elevationMeters`, and the water clamp in `resolveTile`.
 - The mention of `TileData::elevation` in [terrain-polygons-architecture.md](./organic-terrain/terrain-polygons-architecture.md).
 
-## Hillside
+## Relief the player sees
 
-The end goal for what height shows the player: **hillside**, impassable terrain drawn as solid, in the manner of the rock masses of other colony sims. It is boolean: a place is ground or hillside. Gameplay reads the flag (nav treats it as an obstacle, placement skips it); nothing reads the height behind it.
+Height itself is never shown. What the player sees is relief made from it, and which form that takes is a gameplay decision not made yet. It is made after looking at real terrain in the dev view's previews (Dev view). The forms below all come from the same height map, can be mixed by terrain (masses for large mountains, cliff lines on hilly ground, nothing on plains), and are each a function of a point, so they cross chunk borders with nothing stitched. No region test (such as filling a pocket enclosed by rock) is used.
 
-The rule that decides it is not chosen yet. It is found by looking at real height maps in the dev view first (Dev view), then written here. The data is planned now so it drops in without reshaping anything:
+### Hillside masses
 
-- **Tiles:** a `Surface::Hillside` value beside `Surface::Water`. Hillside tiles grow no flora and take no features.
-- **Edge:** either the contour of a hillside field, built as a terrain polygon kind the way waterlines are (organic edges, with tiles flagged by polygon coverage, one source for outline and tiles), or flagged per tile (stepped edges). Chosen with the rule.
-- **Nav:** hillside is an obstacle, the same way water is.
-- **Always ground:** rivers, creeks, dry washes and a margin along them, so drained valleys stay open and connected through the drainage network. Water stays water; hillside reaching the sea is a sea cliff.
-- **Landing:** a landing on hillside moves to the nearest ground.
-- **A function of a point,** like every layer, so hillside crosses chunk borders with nothing stitched. A region test (such as filling a pocket of ground enclosed by hillside) is not used.
-
-Candidate measures the dev view compares:
+Impassable rock drawn as solid, as in colony sims with mountains. Boolean: a place is ground or hillside. Candidate measures:
 
 - **Height above drainage:** how far a place sits above the river, creek or dry wash it drains to. Solid massifs cut by open valleys, plains open. Needs world cells' drainage lines for full coverage; planet rivers and coasts alone until then.
-- **Slope:** steep ground, smoothed over a few metres, so escarpments and terrace edges become walls.
+- **Slope:** steep ground, smoothed over a few metres.
 - **Height above the planet surface (layer 1):** crests and rock bands standing above the regional surface.
-- **Combinations,** such as hillside above a high threshold of height above drainage, or above a lower one where the ground is also steep.
+- **Combinations,** such as a high threshold of height above drainage, or a lower one where the ground is also steep.
+
+### Cliff lines
+
+Thin impassable lines, as in RTS games with ridgelines: ground on both sides is ordinary ground, and depth reads from the art (a lit top edge, a shaded face on the downhill side). A cliff line is a contour of the height field at a fixed interval, kept only where the ground across it is steep. Where it is gentle the line breaks, and the break is a natural ramp; a long steep slope becomes stacked terraces. Contours are traced on the world-fixed 2 m node lattice, so a line continues across a chunk border at the same nodes. The height field gives which side is high, for drawing the face. For nav a cliff line is an obstacle polyline, like a wall; drawing its face may share the walls-with-height drawing (draw order, full-height view).
+
+### Levels
+
+Every place is on a level: its height snapped to the cliff interval. Cliffs are where the level changes steeply, ramps where it changes gently. Levels are free given stored tile heights. Only this form lets gameplay read height (as the level, for high-ground vision or combat); with masses or cliff lines alone, gameplay reads the obstacles and never height.
+
+### Planned in the data now
+
+- **Tiles:** a `Surface::Hillside` value beside `Surface::Water`, for masses. Hillside grows no flora and takes no features.
+- **Edges and lines:** mass edges are either the contour of a hillside field, built as a terrain polygon kind the way waterlines are (organic edges, tiles flagged by polygon coverage, one source for outline and tiles), or flagged per tile (stepped edges). Cliff lines are polylines held by their chunk in its own frame, as terrain rings are.
+- **Nav:** masses and cliff lines are obstacles, the way water is.
+- **Always open:** rivers, creeks, dry washes and a margin along them carry no mass or cliff, so drained valleys stay open and connected through the drainage network. Water stays water; rock or a cliff reaching the sea is a sea cliff.
+- **Landing:** a landing on a mass or a cliff line moves to the nearest open ground.
 
 ## Dev view
 
@@ -164,18 +173,21 @@ Overlay modes, switched from the dev tools and the dev server:
 - **Height:** hillshade with contours, or grayscale.
 - **Slope:** colour by slope.
 - **Height above drainage** and **height above the planet surface:** colour by each, from the drainage the world has so far.
-- **Hillside preview:** tints every tile that a candidate rule would mark as hillside, with the rule and its thresholds adjustable live, so passable and impassable ground can be judged on real terrain before the rule is chosen. The preview is dev only and computes the candidate measures on demand from the generation functions; it changes no tile.
+- **Hillside preview:** tints every tile that a candidate rule would mark as hillside, with the rule and its thresholds adjustable live.
+- **Cliff preview:** draws the cliff lines for an adjustable contour interval and steepness, with the high side marked, and optionally tints levels.
+
+The previews let passable and impassable ground, and the look of each form, be judged on real terrain before anything is chosen. They are dev only, compute on demand from the generation functions, and change no tile.
 
 ## Build order
 
 Ordered by dependency and by what each step lets the dev view check. Each step is checked in the dev view and by its tests before the next starts.
 
-1. **Planet surface, water levels, shores, tile heights, the dev view.** Layer 1 with correct water levels, the shore layer, the 2 m node lattice, tile heights replacing `TileData::elevation` and everything in "What step 1 replaces", and the overlay with its height, slope and hillside preview modes. From here on, every step is looked at in the overlay, and the hillside preview is tried against each new layer. Shore slope shading reads the new heights.
+1. **Planet surface, water levels, shores, tile heights, the dev view.** Layer 1 with correct water levels, the shore layer, the 2 m node lattice, tile heights replacing `TileData::elevation` and everything in "What step 1 replaces", and the overlay with its height, slope, hillside and cliff preview modes. From here on, every step is looked at in the overlay, and the previews are tried against each new layer. Shore slope shading reads the new heights.
 2. **Rock and erosion texture** (layers 3 and 4; folds in [sub-tile-relief.md](./sub-tile-relief.md)), with strength scaled by relief so plains stay flat.
 3. **Rivers and ridges:** river levels and valleys (layer 5) and the planet ridge network (the stage, `ridgeEdges`, the PlanetIO bump, crests in layer 2).
 4. **Per-point classes** (Way 1): swamps, meadows, bare rock, scree, treeline, plant habitat.
 5. **World cells** (Way 2) on `WorldGrid`: the cache, the four stages, creeks and ponds carved (layers 6 to 8). `PondNetwork2D` and the river feeders are deleted.
-6. **Hillside:** the rule chosen from the preview, written into this spec, then `Surface::Hillside`, its edge, nav as an obstacle, the always-ground corridors and the landing move.
+6. **Relief the player sees:** the form (masses, cliff lines, levels, or a mix by terrain) and its rules chosen from the previews and written into this spec, then built: `Surface::Hillside` and its edges and/or cliff lines, nav obstacles, the always-open corridors and the landing move. Drawing them in the game view is designed with this step.
 7. **Generation consumers:** flora placement by slope, aspect, curvature and wetness; frost hollows and sun-facing slopes in what grows where; river meander strength from the river's steepness; the soil and groundwater values those specs write at generation. Shore slope shading keeps reading heights at generation.
 
 Steps 1 to 4 work on today's coordinates: their globe layers read latitude and longitude, and the 2 m lattice divides the chunk. They move onto `WorldGrid` with the rest of generation at coordinate migration step 13. Step 5 needs `WorldGrid`.
@@ -198,7 +210,7 @@ Memory is small: tile heights add nothing to `TileData`'s 8 bytes, and the 2 m n
 
 ## Out of scope
 
-- Showing height to the player in any form, and any gameplay rule that reads height or slope. Height exists to generate the world; the player sees what it produced, hillside included.
+- Showing height to the player directly, and any gameplay rule that reads height or slope other than through the relief forms above. Height exists to generate the world; the player sees what it produced.
 - Caves, overhangs, cliffs as geometry.
 - Glacial landforms (U-shaped valleys, moraines from `GlacierStage`'s ice), volcanic cones and lava fields, permafrost patterning: follow-ups that read existing planet data.
 - How features meet across a join line (with the caps, coordinate migration step 19).
@@ -206,5 +218,5 @@ Memory is small: tile heights add nothing to `TileData`'s 8 bytes, and the 2 m n
 ## Open questions
 
 - Final world cell size, from the dev view (1024 m to start).
-- The hillside rule and thresholds, and organic or stepped edges, from the hillside preview.
+- The form of visible relief (masses, cliff lines, levels, or a mix by terrain), whether gameplay reads levels (high ground), the rules and thresholds, and organic or stepped mass edges, from the previews.
 - The minimum basin size that earns a spur, and whether derived crest heights hold up or a stored per-edge crest height is needed.
