@@ -255,6 +255,23 @@ namespace construction {
 	[[nodiscard]] std::optional<FoundationEdgeHit>
 	nearestFoundationEdge(const ConstructionWorld& world, ::cedar::Vec2 cursor, float radiusMeters);
 
+	/// The foundations a wall-tool pointer could put a point on: each one under it, or with a corner
+	/// within the vertex snap radius or an edge within the edge snap radius of it, in ascending id.
+	[[nodiscard]] std::vector<FoundationId>
+	foundationsInReach(const ConstructionWorld& world, ::cedar::Vec2 pointer, const assets::SnappingConfig& snapping);
+
+	/// The foundation a wall-tool pointer names, among `among` (all foundations when empty): the one
+	/// under it, else the one whose corner is nearest within the vertex snap radius, else the one whose
+	/// edge is nearest within the edge snap radius; distances in double, a tie to the lowest id. Where
+	/// two foundations meet this decides only which side the pointer is on, never by float noise.
+	/// Invalid when none is in reach.
+	[[nodiscard]] FoundationId pointedFoundation(
+		const ConstructionWorld&		  world,
+		::cedar::Vec2					  pointer,
+		const assets::SnappingConfig&	  snapping,
+		const std::vector<FoundationId>& among
+	);
+
 	/// Everything a snap reads besides the placed points and the cursor.
 	struct SnapInput {
 		DrawingAids aids;
@@ -265,6 +282,11 @@ namespace construction {
 		// The wall tool's half-thickness, by which foundation corner and edge hits are
 		// inset for outer-face-flush alignment. Unused by snap().
 		std::int64_t wallHalfThicknessMm = 0;
+		// The foundation the wall chain belongs to. When set, foundation corner and edge hits come from
+		// it alone, wall endpoint and segment hits from the walls hosted on it alone, and the band moves and
+		// the settle onto an inset corner or wall end keep to it (a helper's point off it moves nowhere), so
+		// a neighbour sharing an edge or a corner never takes the point. Unused by snap().
+		FoundationId wallFoundation = kInvalidFoundation;
 		// The constraints' point limit. A wall chain has no cap, so its guides use its first
 		// point and its most recent maxPoints - 1. Unused by snap().
 		int maxPoints = assets::ConstraintConfig{}.maxPoints;
@@ -316,7 +338,8 @@ namespace construction {
 		// vertex (a free end, a room corner, a T's junction) on the same foundation, other than
 		// the previous point, becomes that vertex, as a wall endpoint. Never moved: wall
 		// endpoints, points on walls, the close onto the first point, and a raw pointer
-		// nothing snapped.
+		// nothing snapped. With input.wallFoundation set, every foundation and wall hit is
+		// that foundation's and every move keeps to it.
 		[[nodiscard]] SnapResult
 		snapWall(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 cursor, const SnapInput& input) const;
 
@@ -341,15 +364,15 @@ namespace construction {
 			float								   radiusMeters
 		) const;
 
-		// Nearest existing WALL vertex within vertexSnapRadius. On a hit, `out` is the
-		// snapped point and `outVertex` the vertex id (so the chain joins it exactly).
-		[[nodiscard]] bool snapToWallVertex(::cedar::Vec2 cursor, ::cedar::Vec2& out, VertexId& outVertex) const;
+		// Nearest existing WALL vertex within vertexSnapRadius, an end of a wall hosted on `foundation` when one is given. On a
+		// hit, `out` is the snapped point and `outVertex` the vertex id (so the chain joins it exactly).
+		[[nodiscard]] bool snapToWallVertex(::cedar::Vec2 cursor, FoundationId foundation, ::cedar::Vec2& out, VertexId& outVertex) const;
 
-		// Nearest point on any existing wall segment's interior within edgeSnapRadius.
-		// On a hit, `out` is the projected point and `outSegment` the segment id (so
-		// the tool knows the commit will split it into a T-junction). Endpoints are
+		// Nearest point on any existing wall segment's interior within edgeSnapRadius, of a wall hosted
+		// on `foundation` when one is given. On a hit, `out` is the projected point and `outSegment` the
+		// segment id (so the tool knows the commit will split it into a T-junction). Endpoints are
 		// excluded: those are wall-vertex hits, which win on priority anyway.
-		[[nodiscard]] bool snapToWallSegment(::cedar::Vec2 cursor, ::cedar::Vec2& out, SegmentId& outSegment) const;
+		[[nodiscard]] bool snapToWallSegment(::cedar::Vec2 cursor, FoundationId foundation, ::cedar::Vec2& out, SegmentId& outSegment) const;
 
 		// Angle-snap the segment (prev -> cursor) onto the nearest multiple of the
 		// configured increment, measured relative to the previous segment when one
