@@ -69,6 +69,7 @@ namespace ecs::test {
 		/// relief's words, and a momentary thought each think-only behavior gives, which the tests count its picks by.
 		constexpr const char* kThoughts = R"(
   <thought id="test_relieved" label="Felt better" importance="normal"><feeling is="relieved" mood="+1" hours="1"/></thought>
+  <thought id="test_relieved_about" label="Felt better about {subject}" importance="normal"><feeling is="relieved" mood="+1" hours="1"/></thought>
   <thought id="test_held" label="Held it in" importance="normal"><feeling is="content"/></thought>
   <thought id="test_sighed" label="Sighed" importance="normal"><feeling is="content"/></thought>
   <thought id="test_out" label="Never picked" importance="normal"><feeling is="content"/></thought>
@@ -1940,6 +1941,48 @@ namespace ecs::test {
 		world.reset();
 	}
 
+	// A relief whose label names someone, after bursts, names whom he got most off his chest to: Rin with two of three; on
+	// two each, Tom, who had the latest. A relief whose label names nobody is about nobody.
+	TEST_F(LowMoodTest, ABurstsReliefNamesWhoReceivedTheMostOfThemTheLatestOnATie) {
+		useEpisodes(1.0F);
+		const auto reliefSubject = [&](const std::string& count, uint32_t rinsBursts, const char* relief) -> std::pair<ThoughtSubject, std::array<EntityID, 2>> {
+			start(kSeed);
+			std::pair<std::string, std::string> behavior =
+				ranter(count, R"(<go query="someone"/><do action="rant"/><think thought="test_ranted_at" to="target"/>)");
+			behavior.second.replace(behavior.second.find("test_relieved"), std::string("test_relieved").size(), relief);
+			load({behavior});
+			const EntityID low = colonist(0.0F);
+			const EntityID rin = listener("Rin", {0.5F, 0.0F}, low);
+			const EntityID tom = colonist(80.0F, {-0.5F, 0.0F});
+			world->addComponent<Colonist>(tom, Colonist{.name = "Tom"});
+			world->getComponent<Appearance>(tom)->defName = std::string(kHumanDefinition);
+			world->update(0.016F);
+			EXPECT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/rant", rin), AIDecisionSystem::EpisodeRefusal::None);
+			bool turned = false;
+			throughEpisode(low, [&](const LowMoodEpisode& episode) {
+				// As her last burst is under way (its next is drawn in the update it lands), Rin walks off past his 20 m,
+				// unseen, and Tom, beside him, is seen.
+				if (episode.landed + 1 == rinsBursts && episode.runActed && !turned) {
+					turned = true;
+					world->getComponent<Position>(rin)->value = {100.0F, 0.0F};
+					const uint32_t human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
+					world->getComponent<Memory>(low)->rememberDynamicEntity(tom, human, {-0.5F, 0.0F}, time->simulationSeconds());
+				}
+			});
+			EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr);
+			const Thought* given = heldThought(low, relief);
+			EXPECT_NE(given, nullptr);
+			return {given != nullptr ? given->subject : ThoughtSubject::aboutNothing(), {rin, tom}};
+		};
+		const auto [mostlyRin, rinAndTom] = reliefSubject("3", 2, "test_relieved_about");
+		EXPECT_EQ(mostlyRin, ThoughtSubject::aboutEntity(rinAndTom[0])) << "two of three to Rin";
+		const auto [tied, tiedPair] = reliefSubject("4", 2, "test_relieved_about");
+		EXPECT_EQ(tied, ThoughtSubject::aboutEntity(tiedPair[1])) << "two each, Tom had the latest";
+		const auto [plain, plainPair] = reliefSubject("4", 2, "test_relieved");
+		EXPECT_EQ(plain, ThoughtSubject::aboutNothing()) << "\"Felt better\" names nobody";
+		world.reset();
+	}
+
 	// Witnesses each receive a burst's thought as they see it: the episode counts the burst once, and each receiver by how
 	// many he heard; a colonist who sees it from the second burst on holds two of the three bursts' share.
 	TEST_F(LowMoodTest, ABurstToWitnessesLandsOnceAndCountsEachReceiver) {
@@ -2083,6 +2126,25 @@ namespace ecs::test {
 		EXPECT_GE(landed, 2U) << "bursts ran again";
 		EXPECT_LT(landed, 10U) << "its hours ended it";
 		EXPECT_NEAR(lastHeld - *firstAct, 6.0, 1.0) << "six game minutes from the first act";
+		world.reset();
+	}
+
+	// An episode its hours end gives relief for the bursts that landed: 7.5 game minutes hold three 2 s rants of ten, and
+	// three tenths of the medium +8 is +2.
+	TEST_F(LowMoodTest, AnEpisodeItsHoursEndGivesReliefForTheBurstsThatLanded) {
+		useEpisodes(1.0F);
+		load({ranter("10", kRantAt, "0.125")});
+		const EntityID low = colonist(0.0F);
+		const EntityID rin = listener("Rin", {0.5F, 0.0F}, low);
+		world->update(0.016F);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/rant", rin), AIDecisionSystem::EpisodeRefusal::None);
+		uint32_t landed = 0;
+		throughEpisode(low, [&](const LowMoodEpisode& episode) { landed = episode.landed; });
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr);
+		EXPECT_EQ(landed, 3U);
+		const Thought* relief = heldThought(low, "test_relieved");
+		ASSERT_NE(relief, nullptr);
+		EXPECT_FLOAT_EQ(relief->moodEffect->amount, 2.0F);
 		world.reset();
 	}
 

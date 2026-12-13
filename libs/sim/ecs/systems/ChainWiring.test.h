@@ -20,6 +20,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/Entries.h>
+#include <assets/MemoryConfig.h>
 
 #include <memory>
 #include <span>
@@ -63,11 +64,18 @@ namespace ecs::testing {
 		}
 	};
 
-	/// `wired` into the world's AIDecisionSystem and its ActionSystem, each when one is registered.
+	/// `wired` into the world's AIDecisionSystem and its ActionSystem, each when one is registered, with the loaded memory
+	/// config's sighting window, as GameScene wires them.
 	inline void wireChains(World& world, const assets::EntryLibrary& library, WiredChains& wired, queries::RegrowthQuery regrowth = {}) {
 		auto* ai = world.tryGetSystem<AIDecisionSystem>();
 		if (auto* actions = world.tryGetSystem<ActionSystem>()) {
-			ChainWiring wiring{.library = &library, .chains = &wired.chains, .evaluator = wired.evaluator.get(), .regrowth = std::move(regrowth)};
+			ChainWiring wiring{
+				.library = &library,
+				.chains = &wired.chains,
+				.evaluator = wired.evaluator.get(),
+				.regrowth = std::move(regrowth),
+				.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
+			};
 			if (ai != nullptr) {
 				wiring.appendClaims = [ai](EntityID creature, const Task& task) { ai->appendClaims(creature, task); };
 			}

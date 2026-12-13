@@ -1,46 +1,57 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- human/vent: Vent to someone. See /docs/design/game-systems/colonists/mood.md (Social). One-sided: he walks to a
-     colonist and vents at him, and the listener gets a thought and keeps doing what he was doing. -->
+<!-- human/vent: Vent to someone. See /docs/design/game-systems/colonists/mood.md (Social). One-sided, in six bursts: he
+     walks to a colonist and vents at him a minute at a time, and the listener gets one thought that grows with what he
+     heard and keeps doing what he was doing. -->
 <behavior id="vent" label="Venting to {target}">
   <!-- Ramp 40 / 30, base 6, cooldown 6 h. -->
   <lowMood rampStart="40" rampFull="30" base="6" cooldownHours="6" announce="needed_to_vent" tendency="Vents" toast="warn" card="Venting">
-    <!-- A colonist within 5 m. -->
+    <!-- An awake colonist within his range; with nobody in it he does not vent. -->
     <target query="who_to_vent_to"/>
     <!-- Likes the target x3: relationships answer it. -->
     <weight when="likes(target)" multiply="3"/>
     <!-- High Social Need x2. -->
     <weight when="attribute(social_need) >= 14" multiply="2"/>
     <effect chain="vent"/>
-    <!-- Duration 10 min, the vent itself; it ends sooner when the listener walks out of earshot, the piece said. -->
+    <!-- Six bursts of a minute, within 10 minutes of the first. -->
+    <bursts count="6"/>
     <ends after="task"/>
-    <!-- Medium relief; the listener's small drain is his thought. -->
+    <ends hours="0.1667"/>
+    <!-- Medium relief, by the bursts delivered; the listener's small drain is his thought. -->
     <relief amount="medium" thought="got_it_off_my_chest"/>
     <!-- High Social Need raises his baseline. -->
     <affinity attribute="social_need" from="10" to="20" add="0.5"/>
   </lowMood>
 
-  <!-- He walks up beside the listener and talks at him; the listener's task is never touched, so nothing is claimed. A
-       listener who has fallen asleep by the time he gets there hears nothing, and nothing is said. -->
+  <!-- One burst. He walks up beside whoever the query draws, following him if he moves on, and talks at him; the
+       listener's task is never touched, so nothing is claimed. A listener asleep by the time he gets there hears nothing.
+       One who walks out of earshot mid-burst still heard some of it, so the burst lands. -->
   <chain id="vent">
-    <go to="target">
+    <go query="who_to_vent_to">
       <ends on="target_asleep"/>
     </go>
     <do action="vent">
       <ends on="target_left" beyond="5"/>
     </do>
     <think thought="got_an_earful" to="target"/>
+    <do action="pause"/>
   </chain>
 
-  <!-- A colony member he saw lately within 5 m, awake: a sleeper is no listener. Liked and nearer first, and one whose
-       doings lift him. -->
+  <!-- Drawn at the pick, again before every burst, and on the way once a game minute. Range: 30 m, a starting value,
+       measured to where each stands now. An awake colony member he saw lately: nearer first; the one his latest burst
+       went to, worth 9 m nearer once a burst has landed; one he gave up walking after, 20 m farther; one whose doings
+       lift him, up to 3 m nearer when that is the whole of what he feels. With neither the cause of his mood, he stays
+       with a listener beside him 10 times in 11 and turns to one 2 m off from one 15 m off 5 times in 6; with the other
+       the whole cause he stays 7 times in 8, and with the one he is on the whole cause he turns 2 times in 3. -->
   <query id="who_to_vent_to" pick="weighted">
     <from kind="colonist"/>
-    <exclude fact="distance" above="5"/>
+    <exclude fact="distance" above="30"/>
     <exclude fact="sleeping"/>
-    <weigh fact="distance" by="-0.2"/>
-    <weigh fact="opinion" by="5"/>
+    <weigh fact="distance" by="-1"/>
+    <weigh fact="latest_target" by="9"/>
+    <weigh fact="gave_up_on" by="-20"/>
     <weigh fact="mood_source" by="3"/>
   </query>
 
-  <action id="vent" label="Vent" seconds="10" hands="any" interruptable="true"/>
+  <!-- A minute of venting. -->
+  <action id="vent" label="Vent" seconds="1" hands="any" interruptable="true"/>
 </behavior>

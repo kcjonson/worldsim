@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- human/snipe: Snipe / insult. See /docs/design/game-systems/colonists/mood.md (Social). He walks up to a colonist, gets
-     a petty remark in, and walks on; the target gets a thought and keeps doing what he was doing. -->
+<!-- human/snipe: Snipe / insult. See /docs/design/game-systems/colonists/mood.md (Social). Ten quick remarks: he follows a
+     colonist about getting petty remarks in, and the target gets one thought that grows with each and keeps doing what
+     he was doing. -->
 <behavior id="snipe" label="Sniping at {target}">
   <!-- Ramp 40 / 30, base 6, cooldown 3 h. -->
   <lowMood rampStart="40" rampFull="30" base="6" cooldownHours="3" announce="snapped_at" tendency="Snipes" toast="warn" card="Sniping">
-    <!-- A colonist within 5 m. -->
+    <!-- An awake colonist within his range; with nobody in it he does not snipe. -->
     <target query="who_to_snipe_at"/>
     <!-- Dislikes the target x3: relationships answer it. -->
     <weight when="dislikes(target)" multiply="3"/>
@@ -13,32 +14,42 @@
     <!-- Low Civility x2. -->
     <weight when="attribute(civility) &lt;= 6" multiply="2"/>
     <effect chain="snipe"/>
-    <!-- Duration 2 min: the exchange finishes with the remark. -->
+    <!-- Ten remarks, within 10 minutes of the first. -->
+    <bursts count="10"/>
     <ends after="task"/>
+    <ends hours="0.1667"/>
     <relief amount="none"/>
     <!-- Low Civility raises his baseline. -->
     <affinity attribute="civility" from="10" to="0" add="0.5"/>
   </lowMood>
 
-  <!-- The target's task is never touched, so nothing is claimed. A target who has fallen asleep by the time he gets
-       there hears nothing, and nothing is said. -->
+  <!-- One remark. The target's task is never touched, so nothing is claimed. A target asleep by the time he gets there
+       hears nothing. -->
   <chain id="snipe">
-    <go to="target">
+    <go query="who_to_snipe_at">
       <ends on="target_asleep"/>
     </go>
     <do action="snipe"/>
     <think thought="sniped_at" to="target"/>
+    <do action="pause"/>
   </chain>
 
-  <!-- A colony member he saw lately within 5 m, awake; disliked and nearer first, and one whose doings pull him down. -->
+  <!-- Drawn at the pick, again before every remark, and on the way once a game minute. Range: 20 m, a starting value,
+       measured to where each stands now. An awake colony member he saw lately: nearer first; the one his latest remark
+       went to, worth 9 m nearer once a remark has landed; one he gave up walking after, 20 m farther; one whose doings
+       pull him down, up to 6 m nearer when that is the whole of what he feels. With neither the cause of his mood, he
+       stays with one beside him 10 times in 11 and turns to one 2 m off from one 15 m off 5 times in 6; with the other
+       the whole cause he stays 4 times in 5, and with the one he is on the whole cause he turns only 1 time in 4. -->
   <query id="who_to_snipe_at" pick="weighted">
     <from kind="colonist"/>
-    <exclude fact="distance" above="5"/>
+    <exclude fact="distance" above="20"/>
     <exclude fact="sleeping"/>
-    <weigh fact="distance" by="-0.2"/>
-    <weigh fact="opinion" by="-5"/>
+    <weigh fact="distance" by="-1"/>
+    <weigh fact="latest_target" by="9"/>
+    <weigh fact="gave_up_on" by="-20"/>
     <weigh fact="mood_source" by="-6"/>
   </query>
 
-  <action id="snipe" label="Snipe" seconds="2" hands="any" interruptable="true"/>
+  <!-- One remark, a quarter of a game minute. -->
+  <action id="snipe" label="Snipe" seconds="0.25" hands="any" interruptable="true"/>
 </behavior>

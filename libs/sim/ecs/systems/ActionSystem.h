@@ -551,6 +551,26 @@ private:
 	/// and the walk pointed there. False, with the chain ended for `why`, when the go names no query or finds nothing.
 	bool requeryGo(const ChainActor& actor, const assets::GoStep& go, const char* why);
 
+	/// An episode in bursts whose walk, last to `walked`, is drawn to another creature `drawn`: its label names him from
+	/// then on, on his task line too.
+	void nameEpisodeTarget(const ChainActor& actor, const ChainTarget& walked, const ChainTarget& drawn);
+
+	/// A burst's walk to a colonist sets off: how far off the colonist is, for the first look a game minute on.
+	void startBurstWalk(const ChainActor& actor, const assets::GoStep& go, const ChainTarget& walked);
+
+	/// A burst's walk looked at once a game minute: a colonist out of range, or one a minute's walking has not closed on
+	/// (given up on, less likely in the draw), is drawn again among who is in range now. False, with the chain ended,
+	/// when nobody is.
+	bool checkBurstWalk(const ChainActor& actor, const assets::GoStep& go);
+
+	/// How far off a burst's walk is from its colonist: where the colonist stands, or the spot a walk that does not follow
+	/// ends at.
+	[[nodiscard]] float burstWalkMeters(const ChainActor& actor, const assets::GoStep& go, const ChainTarget& walked) const;
+
+	/// An episode in bursts whose colonist died before the run under way landed: the run starts over, drawing among who is
+	/// left (the chain ends when nobody is). One who died after his burst landed leaves the run to finish.
+	void restartBurstRun(const ChainActor& actor);
+
 	/// Whether another creature's claim takes the current `go`'s target from this one, as its query reads claims.
 	[[nodiscard]] bool goTargetTaken(const ChainActor& actor, const ChainTarget& target);
 

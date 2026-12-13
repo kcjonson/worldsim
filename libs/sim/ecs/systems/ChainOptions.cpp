@@ -2039,9 +2039,14 @@ namespace ecs {
 		const bool sharesNeedsPlace = walksToPlace && offer.kind == ChainEntryKind::Need && running.entryKind == ChainEntryKind::Need &&
 									  (offer.needs & running.needs) != 0 && walkedQuery(*library, running) == reached.go->query->handle;
 		const bool keepsPlace = walksToPlace && ((sameEntry && atFirstGo(*library, running, offer.chain, reached)) || sharesNeedsPlace);
+		// An episode's first walk goes to the target its pick drew, and a burst's walk to the one the chain runner drew for it:
+		// the option asks no query of its own, which would draw another at each decision.
+		const bool episodeWalk = offer.kind == ChainEntryKind::LowMood && offer.target.resolved() && reached.go != nullptr && !reached.go->to;
 		if (keepsPlace) {
 			first = running.stepTarget;
 			offer.target = first;
+		} else if (episodeWalk) {
+			first = sameEntry && running.stepTarget.resolved() ? running.stepTarget : offer.target;
 		} else if (reached.go != nullptr && reached.go->query.has_value()) {
 			// A chain whose first `go` asks a query picks its first target, a need's with a nearest-of round. A need's
 			// query also asks first the source another need's chain heads for, so two needs met at one place keep the

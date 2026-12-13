@@ -855,8 +855,10 @@ clear's own action.
 | deconstruct | work, Construction, down | open-ended | free | no | along |
 | pickup_packaged (`on` packaged) | take | 1.5 s | free | no | end |
 | place_packaged | install | 2 s | free | no | end |
+| pause | none | 0.25 s | any | yes | end |
 
-Deposit keeps the hands as they are because a delivery carries its goods in them.
+Deposit keeps the hands as they are because a delivery carries its goods in them. Pause is the beat between two
+bursts of a low-mood behavior ([Bursts](#bursts)).
 
 ### Craft completion
 
@@ -985,7 +987,9 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `mood_source` | item | -1 to 1 | for a human candidate, how much of how the creature feels right now is about them, and which way: the held mood effects whose thought has that human as its subject, as a share of all it holds, below 0 when they have lowered its mood and above 0 when they have lifted it |
 | `human_mood` | item | 0 to 1 | for a human candidate, their mood over its 100 points; 0 in a row for any other candidate or a human with no mood |
 | `sleeping` | item | 0 or 1 | for a creature candidate, 1 while its action is an `asleep` one (a sleep), so a social behavior's target query passes over a sleeper with `<exclude fact="sleeping"/>`; 0 awake, and for any other candidate |
-| `bursts_heard` | item | 0 to 1 | for a creature candidate, the bursts of the asker's episode in bursts it has received over the episode's count, so a burst's walk passes over anyone who has had one with `<exclude fact="bursts_heard" above="0"/>`, or leans to whoever has had fewest with a negative weigh; 0 with no episode in bursts, and for any other candidate |
+| `went_to` | item | 0 or more | for a creature candidate, the landed bursts of the asker's episode in bursts whose walk went to it, so a burst's walk leans away from whoever has had most with a negative weigh; 0 with no episode in bursts, and for any other candidate |
+| `latest_target` | item | 0 or 1 | for a creature candidate, 1 when the latest landed burst of the asker's episode in bursts went to it, so a burst's walk stays with whoever he is on with a positive weigh; 0 otherwise |
+| `gave_up_on` | item | 0 or 1 | for a creature candidate, 1 when the asker's episode in bursts gave up on it since its latest burst landed (a walk after it that did not close, or a spell it did not see begin); 0 otherwise |
 | `owner_opinion` | item | -1 to 1 | the creature's opinion of the thing's owner, 0 when unowned |
 | `has_owner` | item | 0 or 1 | the thing has an owner |
 | `owned_by_self` | item | 0 or 1 | the creature owns it |
@@ -2454,9 +2458,15 @@ never land; each is a load error without, as is an effect chain that gives no su
 
 A burst begins at its run's first action outside a fetch, which starts at most once an update, so no
 two bursts share an update; a run that starts no action (every `do` skipped by its `when`) ends the
-chain, as a burst with no act has no flash, no clock, and no end, and so does a run that lands on nobody
-(a spell of moping nobody saw), as nobody is about to take the next; the episode ends with what landed. The `<ends hours>` count from the first
-burst's act and are not started again by a later run.
+chain, as a burst with no act has no flash, no clock, and no end, and so does a run that acted and landed on
+nobody, as nobody is about to take the next; the episode ends with what landed. A run whose `<think
+to="witnesses">` comes before its first action and reaches nobody (a spell of moping nobody sees begin)
+is no burst: when the effect chain's first step is a `go` that asks a query, the runner gives up on the
+creature it walked to and runs the chain again at once, drawing again, with no time spent on the act. After
+three such draws in one update he stands where he is for a game minute, then draws afresh with those he gave
+up on for not seeing him counted as any others, so a creature in range who cannot see him costs a few draws a
+minute and holds him only until the episode's limit on an act's start. The `<ends hours>` count from the first burst's act and are not
+started again by a later run.
 
 ```xml
 <lowMood rampStart="40" rampFull="30" base="6" cooldownHours="4" announce="vented" toast="none" tendency="Vents" card="Venting">
@@ -2490,6 +2500,43 @@ had. Its relief is given for the bursts that landed, however it ended: the relie
 and no end of the stack it ends) when that rounds to 0. Three of six landed before the listener died
 gives half. A behavior without `<bursts>` keeps the finished-run rule above.
 
+A burst may go to someone else. A burst's `go` that asks a query (`<go query="who_to_vent_to">`, no `to`)
+walks the first run to the target the pick drew, and each later run to the one its query draws then, from
+where he stands, so the query's rows decide who each burst goes to: a range as an `<exclude fact="distance"
+above>`, a lean as `latest_target`, `went_to`, and `gave_up_on` weights beside a distance weight. A creature
+candidate is measured where it stands at the draw, not where it was last seen; the sighting window only
+decides who is known. The weighted pick gives each candidate its score less the lowest, plus one, over
+the total, so two candidates whose scores differ by `d` are drawn `(1 + d) : 1`. The shipped four, with
+the odds for two colonists neither of whom is the cause of his mood (a whole cause moves Vent's by its
+`mood_source` +3, Snipe's and Argue's by -6, as [Mood](../design/game-systems/colonists/mood.md) ruling 34
+tables):
+
+| Behavior | Range | Distance | `latest_target` | `went_to` | `gave_up_on` | Effect |
+|---|---|---|---|---|---|---|
+| Vent | 30 m | -1 a metre | +9 | | -20 | stays with whom he is on 10 in 11 beside another as near, turns to one 13 m nearer 5 in 6 |
+| Snipe | 20 m | -1 a metre | +9 | | -20 | as Vent |
+| Argue | 30 m | -1 a metre | +9 | | -20 | as Vent |
+| Spread gloom | 30 m | -0.5 a metre | | -12 | -20 | each spell a colonist has had counts as 24 m farther: one with none 12 m off over one with a spell 2 m off 8 in 9 |
+
+The walk to a burst's creature is looked at once a game minute (`checkBurstWalk`). One standing out of the
+query's range then (its live position beyond the query's `<exclude fact="distance" above>`, however many
+others are in range) is drawn again; one in range whose distance has not closed by 1 m over that minute is given up
+on (`gave_up_on` for the rest of the walk and the draws until a burst lands) and drawn again, so a talker does
+not trail a walker round the map. A draw that keeps him on the same creature walks on; one that draws
+nobody ends the chain. A creature who dies or is unloaded before his burst lands sends the run back to its
+first step, so the next draw is among who is left; one who dies after it leaves the run's pause to finish.
+
+A query that draws nobody ends the chain with what landed, so with nobody in range before a later burst or
+on the walk to it the episode is over, with its relief by bursts landed; at the pick, a `<target>` query
+that draws nobody leaves the behavior out of the roll. While the episode runs, the decision offers its
+chain at the target the latest burst's walk was drawn to and asks no query of its own, which would draw
+another at each decision. A burst's walk drawn to another creature names him in the episode's label from
+then on (`AIDecisionSystem::renameEpisodeTarget`), so the task line names whoever he is on; the toast
+names whoever the first burst's act is on. Each receiver's thought is sized by the bursts he received,
+the relief by all that landed. A relief whose label or lines name `{subject}` names the colonist who
+received the most bursts, the one who received the latest of them on a tie; one that names nobody is
+about nobody.
+
 The info panel's task line reads the label alone before the first burst lands, then the bursts landed of
 the count beside it ("Venting to Rin, 2 of 6"); the card keeps its `card` text. The marker over his
 head flashes, drawn larger, for 0.4 real seconds from the first frame that draws each burst begun (its
@@ -2504,16 +2551,18 @@ it:
 ```xml
 <query id="who_to_snipe_at" pick="weighted">
   <from kind="colonist"/>
-  <exclude fact="distance" above="5"/>
-  <weigh fact="distance" by="-0.2"/>
-  <weigh fact="opinion" by="-5"/>
+  <exclude fact="distance" above="20"/>
+  <exclude fact="sleeping"/>
+  <weigh fact="distance" by="-1"/>
+  <weigh fact="latest_target" by="9"/>
+  <weigh fact="gave_up_on" by="-20"/>
   <weigh fact="mood_source" by="-6"/>
 </query>
 ```
 
-The colonist who is the source of the mood is the likeliest target when they are near, and not the
-certain one: the pick is a weighted draw. When they are out of reach, or are someone the colonist likes
-too well to turn on, the weights pick whoever else is nearby and least liked.
+The colonist who is the source of the mood is likelier when they are near, and not the certain one: the
+pick is a weighted draw. When they are out of reach the weights pick whoever else is nearby. A lean
+toward someone he dislikes waits on the `opinion` fact being answered.
 
 The fact is the source of a feeling, not blame for it, so it reads both ways. A colonist lifted by
 seeing someone they love is inclined to be kind to someone, and generally to that person: a kind act's
@@ -2548,7 +2597,7 @@ The terms a low-mood row reads of the query engine:
   query weighed it at the draw, one evaluation's setup and the fact, with what the fact reads (the
   colony's storage containers for `colony_stock`) listed for it whatever the target query reads. Each fact
   describes some kinds of candidate (things, storage containers, movers, places): `quality` and
-  `colony_stock` items, `mood_source`, `human_mood`, `sleeping`, and `bursts_heard` movers, `on_shore` and the other place facts places,
+  `colony_stock` items, `mood_source`, `human_mood`, `sleeping`, `went_to`, `latest_target`, and `gave_up_on` movers, `on_shore` and the other place facts places,
   `distance` any. Read on a target of a kind it does not describe, it is Unknown, and one describing no
   kind the target query's `<from>` rows draw is a load error (a `<Kind>` mapped to a capability draws
   things, one mapped to a mover, or the colonist kind, movers). A fact reading a work option's goal

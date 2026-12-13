@@ -2875,8 +2875,6 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            (0.4 real seconds) from the first frame that sees a new `LowMoodEpisode::burstBeganAt`, which
            `markEpisodeAct` stamps at each run's first action; `EpisodeMarkers::frame` keeps what each frame saw,
            one `EpisodeMarkers` held by the game scene.
-        Also: the query fact `bursts_heard` (`QueryEvaluator.cpp`), the share of the asker's bursts a colonist has
-        had, so change 2's Spread gloom can pass over whoever it has moped at.
         The builder's rulings, following from the design, and the orchestrator's on the PR's review:
         - The flash is from when each burst begins (its run's first action), not from the landed count piece 9 names:
           Vent's thought lands at its burst's end, so a flash on landing would come after the talking, not with it.
@@ -2900,10 +2898,78 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         `AnEpisodeInBurstsLeftOrEndedEarlyGivesReliefForWhatLanded`, `ABurstFollowsATargetWhoMovedAndLandsWhereSheStands`,
         `ABurstThatLandsOnNobodyEndsTheChain`, and a relief of no mood in
         `AFinishedEpisodeGivesItsReliefAndEndsTheBottledUpStack` (`LowMoodTest`);
-        `BurstsHeardReadsTheShareOfTheAskersBurstsACandidateHasHad` (`QueriesTest`);
+        `BurstsHeardReadsTheShareOfTheAskersBurstsACandidateHasHad` (`QueriesTest`, replaced in change 2);
         `TheTaskLineCountsTheBurstsLanded` (`SelectionAdapterTest`); `TheMarkerFlashesAsABurstBegins`
         (`EpisodeMarkersTest`); `AnEpisodeInBurstsListsItsCountAndReceivers` (`EpisodeJson`); the bursts' "x4" in
         `AMergedEntryShowsItsCountAndDateRange` (`ThoughtLogModelTest`).
+      - Built (2026-12-12), change 2: the four shipped entries in bursts, with the owner's later answer on who he goes
+        to ([Mood](../design/game-systems/colonists/mood.md), "Kevin, 2026-12-12, on who he goes to") in place of
+        questions 3 and 4 above: before every burst he picks again, from the awake colonists within the behavior's
+        range of where he stands.
+        - `human/vent`, `human/snipe`, `human/argue`, and `human/spread_gloom` (`assets/config/behaviors/human/`):
+          `<bursts>` 6, 10, 10, and 6; `<ends hours>` 0.1667, 0.1667, 0.25, and 1; acts of 1, 0.25, 1, and 5 game
+          minutes. The chain of each is `<go query>` (the behavior's own `<target>` query, no `to`), the act, the
+          thought, and for the first three the shared `pause` (`assets/config/actions/pausing.xml`, 0.25 game
+          minutes); Spread gloom's go is `follow="false"` and its thought comes before the act, to whoever sees the
+          spell begin. Each query excludes a sleeper and anyone past its range (30, 20, 30, and 30 m, measured
+          where each stands) and weighs distance against `latest_target` (the first three), `went_to` (Spread
+          gloom), and `gave_up_on`, as [Bursts](./queries-and-chains.md#bursts) tables; Vent keeps its mood_source
+          weight, Snipe and Argue theirs. The opinion rows are out of all four: `opinion` has no answer, and the
+          opinion rows wait on opinions between colonists. Spread gloom's requirement of two
+          awake colonists within 5 m is gone: its `<target>` query takes its place.
+        - The receivers' thoughts in `assets/config/thoughts/mood.xml`: every approved line as approved. The thought
+          tuning's `maxLineLength` is 73 (from 48), the longest approved line with `{subject}` counted as 16.
+          "Argued at by {subject}" is -4 for 12 h, -6 for 12 h at Civility 6 or less, as the design's numbers say.
+        - The query facts `went_to`, `latest_target`, and `gave_up_on` (`Facts.h`, `QueryEvaluator.cpp`, declared in
+          `Entries.h`) read `LowMoodEpisode::visited`, `latestVisited`, and `gaveUpOn` (`LowMood.h`); a burst's landing
+          records its walk's creature (`LowMoodEpisode::visit`), which clears who he gave up on. A mover candidate's
+          position is where it stands (`Position`), not its last sighting.
+        - `ActionSystem::checkBurstWalk` (`ChainRunner.cpp`), once a game minute on a burst's walk: out of range, or in
+          range without closing 1 m, draws again; nobody ends it. In range is the walked creature's live `Position`
+          within the query's own distance exclusion (`rangeOf`), however many others are in range; the distance
+          closed is measured to that live position too. A witnesses thought before the act that reaches nobody gives
+          up on the creature (`LowMoodEpisode::unseenBy`) and runs the chain again at once; after three such in one
+          update he stands where he is for a game minute (`unseenWaitUntil`), then draws afresh with `unseenBy`
+          cleared, so an unseeing colonist in range costs a few draws a minute, not four every update. `restartBurstRun` sends a run whose creature died before
+          landing back to its first step. The relief after bursts names the colonist who received most (the latest
+          on a tie) when its words name `{subject}` (`mostHeard`, `LowMoodEpisodes.cpp`), and nobody otherwise; the
+          shipped reliefs, "Got it off my chest" and "Said my piece", name nobody. `labelOf` is the one reading of a
+          behavior's label for the option, the toast, and the rename.
+        - Engine: `AIDecisionSystem::renameEpisodeTarget` (`LowMoodEpisodes.cpp`) and `ActionSystem::nameEpisodeTarget`
+          (`ChainRunner.cpp`, called where a `go` sets off and where `requeryGo` redraws): a burst's walk drawn to
+          another creature names him in the episode's label and the task line. `runChain` reads the creature the
+          latest burst's walk was drawn to, not the pick's, for one who is gone. `resolveChainTarget`
+          (`ChainOptions.cpp`) offers an episode's chain whose first `go` has no `to` at the target its pick drew, or
+          the one the running burst walked to, asking no query of its own: a weighted query asked at each decision
+          drew another colonist each time and started the chain over. The test wiring (`wireChains`) passes the
+          memory config's sighting window as `GameScene` does.
+        Rulings: the ranges, the leans, giving up on a walker, and the line limit are the orchestrator's rulings in
+        Mood, starting values for the owner to confirm; Argue's Sam, who walks out of earshot mid-burst, is followed
+        for the next burst rather than ending it; a colonist who leaves the colony is nobody for the next burst. The
+        builder's: a walk is given up on when a game minute's walking has not closed 1 m, not when a minute passes
+        without arriving, which would give up on anyone standing more than 2 m off; a colonist walks 2 m a game
+        minute (`MovementTarget` speed 2 m a simulation second, a simulation second a game minute), so a straight
+        walk to one standing still closes 2 m a minute. The odds Mood ruling 34 tables are with neither colonist the
+        cause of his mood; a whole cause moves Vent's by 3 m and Snipe's and Argue's by 6 m, and the ruling tables
+        the furthest that goes.
+        Tests (`LowMoodBehaviorsTest`): `VentTalksAtAListenerInSixBurstsWhileHeKeepsWorking`,
+        `VentFollowsAListenerAndTurnsOnAnotherWhenSheWalksOutOfRange`,
+        `VentGivesUpOnAWalkerAndDrawsAgainWhenHisListenerLeavesOrDies`,
+        `ABurstsWalkKeepsItsColonistWithTwentyOthersInRange`,
+        `VentEndsWithReliefForWhatHeDeliveredWhenNobodyIsLeftInRange`, `SnipeIsTenPettyRemarksAndAGoneTargetEndsItUnsaid`,
+        `ArgueIsTenBurstsAndTwoArguingAtEachOtherBothFinish`,
+        `SpreadGloomMovesRoundTheColonistsAndGloomsThoseWhoSeeEachSpell`,
+        `SpreadGloomGoesRoundEveryoneBeforeAnyoneHasAThird`, `SpreadGloomDrawsAgainAtOnceWhenNobodySeesASpellBegin`,
+        `EachBurstIsDrawnWithinRangeNearerFirstLeaningAsTheBehaviorDoes` (the chances by the pick's own rule, with
+        and without a whole cause of his mood, and each range's edges), and the lone, out-of-range, and moved-off colonists in
+        `TheRollWeighsTheSocialBehaviorsByBaseRampAndTheirRows`; they load the shipped thoughts with the shipped
+        thought tuning, so a line too long for the game fails them. `LowMoodTest`:
+        `ABurstsReliefNamesWhoReceivedTheMostOfThemTheLatestOnATie`,
+        `AnEpisodeItsHoursEndGivesReliefForTheBurstsThatLanded`. `QueriesTest`:
+        `BurstFactsReadWhomHisBurstsWentToTheLatestAndWhomHeGaveUpOn`,
+        `AColonistIsMeasuredWhereSheStandsNotWhereHeLastSawHer`. Scenario 32: the social steps are 50 to 67, the
+        food and stores steps (64 to 94 before) are 68 to 98, and "Who he goes to", steps 99 to 107, has the chase,
+        the switch, nobody in range, and the lone colonist.
 
 ### Phase 7
 
