@@ -36,7 +36,7 @@ One rule, since every renderable's position is its def's pivot:
 - **Placed items** (`parts` defs): one upright per depth strip, each with its own anchor on the item's collider (one strip per band and per interval of the collider in it, so a notch's two sides sort apart), not one point anchor per item, drawn as index ranges of a GPU-resident view through `RunPlanner`; flat parts on the ground enter at the lowest anchor; see [Rotatable placed items, section 8](./rotatable-placed-items.md#8-sorting-against-colonists-and-other-items).
 - **Loose ground piles** (`ResourceStack`): each of the pile's 1-5 sprites (`pileLayout`) is its own renderable with the colonist rule applied at that sprite's offset center, so the back rows sort behind the front rows and the heap interleaves correctly with anything standing in it.
 
-Ties break by stable sort (prior order preserved), and chunks merge in a fixed order, so a tie draws the same way frame to frame. There is no secondary key.
+The comparator is `anchorY` alone. Ties break by stable sort (prior order preserved), and chunks merge in a fixed (y, x) order, so a tie draws the same way frame to frame.
 
 ## Layer model
 
@@ -96,14 +96,14 @@ The ground sub-layer's committed geometry (foundation rings, and the centrelines
 - **Animated colonists.** They are in the ordered stream, with per-part deformation and the 16-bit index-overflow flush kept.
 - **Crate layers + item.** The back, item, front order holds after the global sort.
 - **Multi-tile objects.** A static has one anchor, the lower edge of its footprint; multi-tile footprint occluders are not built.
-- **Sort direction.** +Y is toward the viewer and lower on screen. The PNG readback path flips rows; the on-screen world path does not.
+- **Sort direction.** +Y is toward the viewer and lower on screen.
 
 ## Performance
 
 Framerate is a hard gate: a change to the sort is measured against main on the same machine.
 
 Two cost components:
-1. The sort is cheap. The sortable set is the frustum-culled visible occluders and actors, each chunk's stretch already in order and merged pairwise (0.8 ms on the river view at zoom 0.25).
+1. The sort is cheap. The sortable set is the frustum-culled visible occluders and actors, each chunk's stretch already in order and merged pairwise (0.8 ms on the river view at zoom 0.25, as recorded above).
 2. The other cost is the tall occluders being outside the baked fast path, the same per-entity work any entity in the stream costs. It is bounded by frustum culling and the far-zoom impostor cutoff.
 
 Levers to hold the budget:
@@ -130,13 +130,13 @@ Trunk/canopy split sprites, multi-tile footprint occluders, and zoom-scaled dept
 ## Key files
 
 - `apps/world-sim/scenes/game/GameScene.cpp`: the per-frame pass order.
-- `libs/world-view/world/rendering/EntityRenderer.cpp` — where the sorted gather and emit happen.
-- `libs/world-view/world/rendering/InstancedEntityRenderer.cpp` — emits one entity, and folds animated colonists in at their sorted position.
-- `libs/assets/assets/placement/BakedEntityMesh.cpp` / `BakedChunkRenderer.cpp` — template maxY, and the baked draw that leaves tall occluders out.
-- `libs/world-view/world/rendering/DynamicEntityRenderSystem.cpp` — dynamic `anchorY`.
-- `libs/assets/assets/placement/SpatialIndex.h` — `PlacedEntity.anchorY`, `templateId`, `queryRect`.
-- `libs/assets/assets/placement/WorldDepthSort.*` — the gather and merge, with its bench.
-- `libs/assets/assets/placement/FloraRouting.h` — `kShortFloraMaxHeight` and the per-def tall rule.
+- `libs/world-view/world/rendering/EntityRenderer.cpp`: where the sorted gather and emit happen.
+- `libs/world-view/world/rendering/InstancedEntityRenderer.cpp`: emits one entity, and folds animated colonists in at their sorted position.
+- `libs/assets/assets/placement/BakedEntityMesh.cpp` / `BakedChunkRenderer.cpp`: template maxY, and the baked draw that leaves tall occluders out.
+- `libs/world-view/world/rendering/DynamicEntityRenderSystem.cpp`: dynamic `anchorY`.
+- `libs/assets/assets/placement/SpatialIndex.h`: `PlacedEntity.anchorY`, `templateId`, `queryRect`.
+- `libs/assets/assets/placement/WorldDepthSort.*`: the gather and merge, with its bench.
+- `libs/assets/assets/placement/FloraRouting.h`: `kShortFloraMaxHeight` and the per-def tall rule.
 - `scenes/game/world/construction/DrawingSystem.*`: the ground sub-layer's committed pass and the preview. `ConstructionWorld` is the topology `ecs/systems/ConstructionSystem`, `NavigationSystem`, and `WallCollisionSystem` read.
 - `libs/world-view/world/rendering/WallViews.*`, `libs/assets/assets/DepthStrips.*`: walls as depth strips in the stream.
-- `libs/renderer/primitives/ZSort.bench.cpp` — benchmark reference.
+- `libs/renderer/primitives/ZSort.bench.cpp`: benchmark reference.
