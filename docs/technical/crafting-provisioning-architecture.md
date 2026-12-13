@@ -21,7 +21,7 @@ attaches the store. Colonists haul each recipe input INTO the station, and the C
 consumes the inputs FROM the station store. This replaced the older model where staged materials
 stayed in the hauler's pack and the craft consumed them from the colonist's inventory.
 
-- The deposit effect's craft-station branch moves carried material from the colonist into the
+- `applyPut`'s craft-station branch, taken when the put receiver is a station (`PutReceiver::deliverToCraftStation`), moves carried material from the colonist into the
   station store (the pack empties), mirroring the build-site branch, and credits the parent Craft
   goal by what physically landed.
 - `applyCraft` and the craft's start (`craftReady`) consume and validate against the station store, not

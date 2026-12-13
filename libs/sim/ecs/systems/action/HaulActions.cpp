@@ -24,34 +24,34 @@
 namespace ecs {
 
 	bool ActionSystem::applyPut(const Action& action, glm::vec2 colonistPosition, Inventory& inventory) {
-		if (!action.hasDepositEffect()) {
+		if (!action.hasPutReceiver()) {
 			return refuseWithoutTarget(action, "put");
 		}
-		const auto& depEff = action.depositEffect();
+		const auto& receiver = action.putReceiver();
 
 		auto&		   registry = assets::AssetRegistry::Get();
-		const bool	   twoHand = ecs::itemIsTwoHand(registry, depEff.itemDefName);
-		const uint32_t inHandsBefore = ecs::handHeldQuantity(inventory, depEff.itemDefName);
+		const bool	   twoHand = ecs::itemIsTwoHand(registry, receiver.itemDefName);
+		const uint32_t inHandsBefore = ecs::handHeldQuantity(inventory, receiver.itemDefName);
 		// What the target does not take goes back to the colonist and never out of the world: to the hands it
 		// left, then the pack, then any free hand, and what fits nowhere on him is put in storage within reach or
 		// dropped where he stands.
 		const auto giveBack = [&](uint32_t leftover) {
 			uint32_t returned = 0;
 			if (twoHand) {
-				returned = ecs::addArmful(inventory, registry, depEff.itemDefName, leftover);
+				returned = ecs::addArmful(inventory, registry, receiver.itemDefName, leftover);
 			} else {
-				const uint32_t inHandsNow = ecs::handHeldQuantity(inventory, depEff.itemDefName);
+				const uint32_t inHandsNow = ecs::handHeldQuantity(inventory, receiver.itemDefName);
 				const uint32_t toHands = std::min(leftover, inHandsBefore > inHandsNow ? inHandsBefore - inHandsNow : 0U);
-				while (returned < toHands && inventory.pickUp(depEff.itemDefName)) {
+				while (returned < toHands && inventory.pickUp(receiver.itemDefName)) {
 					++returned;
 				}
-				returned += inventory.addItem(depEff.itemDefName, leftover - returned);
-				while (returned < leftover && inventory.pickUp(depEff.itemDefName)) {
+				returned += inventory.addItem(receiver.itemDefName, leftover - returned);
+				while (returned < leftover && inventory.pickUp(receiver.itemDefName)) {
 					++returned;
 				}
 			}
 			if (returned < leftover) {
-				ecs::storeOrDrop(*world, depEff.itemDefName, leftover - returned, colonistPosition, m_onDropResource);
+				ecs::storeOrDrop(*world, receiver.itemDefName, leftover - returned, colonistPosition, m_onDropResource);
 			}
 		};
 
@@ -61,15 +61,15 @@ namespace ecs {
 		// consumes them from the station (not from the colonist). What lands in the store is what the
 		// Craft root's remaining need reads, so once every input is present the goal system lifts the
 		// Craft goal out of Blocked, exactly as construction gates on materialsComplete().
-		if (depEff.deliverToCraftStation) {
-			const auto stationEntity = static_cast<EntityID>(depEff.storageEntityId);
+		if (receiver.deliverToCraftStation) {
+			const auto stationEntity = static_cast<EntityID>(receiver.receiverEntityId);
 			auto*	   stationInv = world->getComponent<Inventory>(stationEntity);
 			if (stationInv == nullptr) {
 				LOG_WARNING(
 					Engine,
 					"[Action] Craft delivery of %s: station %llu has no Inventory store, items kept in pack",
-					depEff.itemDefName.c_str(),
-					static_cast<unsigned long long>(depEff.storageEntityId)
+					receiver.itemDefName.c_str(),
+					static_cast<unsigned long long>(receiver.receiverEntityId)
 				);
 				return false;
 			}
@@ -80,54 +80,54 @@ namespace ecs {
 			// needs (a Reed yields up to 3 Plant Fiber, the recipe wants 1) deposits only the
 			// shortfall and keeps the rest on himself. Banking the excess would masquerade as
 			// available stock for later crafts and mis-route their provisioning.
-			const uint32_t carried = ecs::availableQuantity(inventory, depEff.itemDefName);
+			const uint32_t carried = ecs::availableQuantity(inventory, receiver.itemDefName);
 			const uint32_t toDeposit =
-				std::min({depEff.quantity, carried, craftStationNeed(*world, stationEntity, registry.getDefNameId(depEff.itemDefName))});
+				std::min({receiver.quantity, carried, craftStationNeed(*world, stationEntity, registry.getDefNameId(receiver.itemDefName))});
 			if (toDeposit == 0) {
 				// Station already holds the full requirement for this input; keep the surplus carried.
 				LOG_DEBUG(Engine, "[Action] Craft deposit skipped: station %llu already has enough %s",
-					static_cast<unsigned long long>(stationEntity), depEff.itemDefName.c_str());
+					static_cast<unsigned long long>(stationEntity), receiver.itemDefName.c_str());
 				return false;
 			}
-			const uint32_t removed = ecs::removeAvailable(inventory, depEff.itemDefName, toDeposit);
+			const uint32_t removed = ecs::removeAvailable(inventory, receiver.itemDefName, toDeposit);
 			if (removed == 0) {
-				LOG_WARNING(Engine, "[Action] Craft deposit failed: %s not in inventory", depEff.itemDefName.c_str());
+				LOG_WARNING(Engine, "[Action] Craft deposit failed: %s not in inventory", receiver.itemDefName.c_str());
 				return false;
 			}
 
 			// removed is already capped to the remaining recipe need, so the store has room for all
 			// of it (createForStorage gives ample slots); add and credit exactly that.
-			uint32_t added = stationInv->addItem(depEff.itemDefName, removed);
+			uint32_t added = stationInv->addItem(receiver.itemDefName, removed);
 			if (added < removed) {
 				// Defensive: store slot-limited below the metered amount. Keep the surplus carried.
 				giveBack(removed - added);
-				LOG_WARNING(Engine, "[Action] Craft station full: deposited %u of %u x %s", added, removed, depEff.itemDefName.c_str());
+				LOG_WARNING(Engine, "[Action] Craft station full: deposited %u of %u x %s", added, removed, receiver.itemDefName.c_str());
 			}
 
 			LOG_INFO(
 				Engine,
 				"[Action] Delivered %u x %s into crafting station %llu (now in station store)",
 				added,
-				depEff.itemDefName.c_str(),
-				static_cast<unsigned long long>(depEff.storageEntityId)
+				receiver.itemDefName.c_str(),
+				static_cast<unsigned long long>(receiver.receiverEntityId)
 			);
 			return added > 0;
 		}
 
 		// The goods come from wherever the colonist carries them, the pack before the hands: every reader that
 		// sized this deposit counted both (availableQuantity).
-		const uint32_t removed = ecs::removeAvailable(inventory, depEff.itemDefName, depEff.quantity);
+		const uint32_t removed = ecs::removeAvailable(inventory, receiver.itemDefName, receiver.quantity);
 		if (removed == 0) {
-			LOG_WARNING(Engine, "[Action] Deposit failed: %s not in inventory", depEff.itemDefName.c_str());
+			LOG_WARNING(Engine, "[Action] Deposit failed: %s not in inventory", receiver.itemDefName.c_str());
 			return false;
 		}
-		const auto storageEntity = static_cast<EntityID>(depEff.storageEntityId);
+		const auto storageEntity = static_cast<EntityID>(receiver.receiverEntityId);
 
 		// A build site (blueprint) holds no Inventory: the material is recorded straight onto
 		// the blueprint's delivered[] manifest, capped at its requirement. A storage container
 		// owns an Inventory and the goods land there. These are the only two deposit targets.
 		if (auto* blueprint = world->getComponent<StructureBlueprint>(storageEntity)) {
-			const uint32_t recorded = blueprint->recordDelivery(depEff.itemDefName, removed);
+			const uint32_t recorded = blueprint->recordDelivery(receiver.itemDefName, removed);
 			if (recorded < removed) {
 				// Over the requirement: bounce the surplus back to the colonist rather than overfilling
 				// the manifest.
@@ -137,8 +137,8 @@ namespace ecs {
 				Engine,
 				"[Action] Delivered %u x %s to build site %llu (recorded on manifest)",
 				recorded,
-				depEff.itemDefName.c_str(),
-				static_cast<unsigned long long>(depEff.storageEntityId)
+				receiver.itemDefName.c_str(),
+				static_cast<unsigned long long>(receiver.receiverEntityId)
 			);
 			return recorded > 0;
 		}
@@ -147,26 +147,26 @@ namespace ecs {
 			// what fits; the colonist keeps the rest.
 			uint32_t takes = removed;
 			if (const auto* config = world->getComponent<StorageConfiguration>(storageEntity)) {
-				const auto* itemDef = registry.getDefinition(depEff.itemDefName);
+				const auto* itemDef = registry.getDefinition(receiver.itemDefName);
 				takes = std::min(
 					removed,
-					storageRoomFor(*config, *storageInv, depEff.itemDefName, itemDef != nullptr ? itemDef->category : assets::ItemCategory::None)
+					storageRoomFor(*config, *storageInv, receiver.itemDefName, itemDef != nullptr ? itemDef->category : assets::ItemCategory::None)
 				);
 			}
-			const uint32_t added = storageInv->addItem(depEff.itemDefName, takes);
+			const uint32_t added = storageInv->addItem(receiver.itemDefName, takes);
 			if (added > 0) {
 				storageChanged(*world);
 			}
 			if (added < removed) {
 				giveBack(removed - added);
-				LOG_DEBUG(Engine, "[Action] Storage took %u of %u x %s; the rest stays carried", added, removed, depEff.itemDefName.c_str());
+				LOG_DEBUG(Engine, "[Action] Storage took %u of %u x %s; the rest stays carried", added, removed, receiver.itemDefName.c_str());
 			} else {
 				LOG_INFO(
 					Engine,
 					"[Action] Deposited %u x %s into storage %llu",
 					added,
-					depEff.itemDefName.c_str(),
-					static_cast<unsigned long long>(depEff.storageEntityId)
+					receiver.itemDefName.c_str(),
+					static_cast<unsigned long long>(receiver.receiverEntityId)
 				);
 			}
 			return added > 0;
@@ -174,14 +174,14 @@ namespace ecs {
 		// Target is neither a build site nor a storage container (destroyed/gone): put the items back.
 		giveBack(removed);
 		LOG_WARNING(
-			Engine, "[Action] Deposit target %llu not found, items returned to inventory", static_cast<unsigned long long>(depEff.storageEntityId)
+			Engine, "[Action] Deposit target %llu not found, items returned to inventory", static_cast<unsigned long long>(receiver.receiverEntityId)
 		);
 		return false;
 	}
 
 	bool ActionSystem::liftPackaged(const Action& action, Inventory& inventory) {
-		const auto& placeEffect = action.placePackagedEffect();
-		const auto	packagedEntity = static_cast<EntityID>(placeEffect.packagedEntityId);
+		const auto& lifted = action.packagedThing();
+		const auto	packagedEntity = static_cast<EntityID>(lifted.packagedEntityId);
 		const auto* packaged = world->getComponent<Packaged>(packagedEntity);
 		if (packaged == nullptr || packaged->beingCarried) {
 			return false;
@@ -193,7 +193,7 @@ namespace ecs {
 		// Mark the entity as being carried (hides from world rendering); fetched again, since clearing the hands
 		// may have put goods into the world.
 		world->getComponent<Packaged>(packagedEntity)->beingCarried = true;
-		inventory.carryingPackagedEntity = placeEffect.packagedEntityId;
+		inventory.carryingPackagedEntity = lifted.packagedEntityId;
 
 		// Put the entity's defName in both hands (for UI display)
 		auto* appearance = world->getComponent<Appearance>(packagedEntity);
@@ -204,7 +204,7 @@ namespace ecs {
 				Engine,
 				"[Action] Picked up %s (entity %llu) - now carrying in both hands",
 				appearance->defName.c_str(),
-				static_cast<unsigned long long>(placeEffect.packagedEntityId)
+				static_cast<unsigned long long>(lifted.packagedEntityId)
 			);
 		} else {
 			LOG_WARNING(
@@ -218,19 +218,19 @@ namespace ecs {
 	}
 
 	bool ActionSystem::applyInstall(const Action& action, Inventory& inventory) {
-		if (!action.hasPlacePackagedEffect()) {
+		if (!action.hasPackagedThing()) {
 			return refuseWithoutTarget(action, "install");
 		}
-		const auto& placeEff = action.placePackagedEffect();
+		const auto& installed = action.packagedThing();
 
 		// Get the packaged entity
-		auto packagedEntity = static_cast<EntityID>(placeEff.packagedEntityId);
+		auto packagedEntity = static_cast<EntityID>(installed.packagedEntityId);
 
 		// Release the thing from the hands only when this colonist carried it. One already standing at its spot is not
 		// fetched (the placing chain's `have` is met), so the hands never held it and may hold something else (an axe),
 		// which survives the install. carryingPackagedEntity, set only by a lift, is the authoritative carry state.
 		const bool carried = inventory.carryingPackagedEntity.has_value()
-							 && inventory.carryingPackagedEntity.value() == placeEff.packagedEntityId;
+							 && inventory.carryingPackagedEntity.value() == installed.packagedEntityId;
 		if (carried) {
 			if (!inventory.leftHand.has_value() && !inventory.rightHand.has_value()) {
 				LOG_WARNING(
@@ -248,23 +248,23 @@ namespace ecs {
 			LOG_WARNING(
 				Engine,
 				"[Action] Packaged entity %llu is gone or already placed at placement time",
-				static_cast<unsigned long long>(placeEff.packagedEntityId)
+				static_cast<unsigned long long>(installed.packagedEntityId)
 			);
 			return false;
 		}
 		// Position and turn both come from the task's copy of the target, so a crate re-targeted since is installed
 		// at one target, never half of each.
-		if (auto* rotation = world->getComponent<Rotation>(packagedEntity); rotation != nullptr && placeEff.targetRotation.has_value()) {
-			rotation->radians = *placeEff.targetRotation;
+		if (auto* rotation = world->getComponent<Rotation>(packagedEntity); rotation != nullptr && installed.targetRotation.has_value()) {
+			rotation->radians = *installed.targetRotation;
 		}
 		if (auto* entityPos = world->getComponent<Position>(packagedEntity); entityPos != nullptr) {
-			entityPos->value = placeEff.targetPosition;
+			entityPos->value = installed.targetPosition;
 			LOG_INFO(
 				Engine,
 				"[Action] Placed entity %llu at (%.1f, %.1f)",
-				static_cast<unsigned long long>(placeEff.packagedEntityId),
-				placeEff.targetPosition.x,
-				placeEff.targetPosition.y
+				static_cast<unsigned long long>(installed.packagedEntityId),
+				installed.targetPosition.x,
+				installed.targetPosition.y
 			);
 		}
 		world->removeComponent<Packaged>(packagedEntity);

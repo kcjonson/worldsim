@@ -30,7 +30,7 @@ namespace ecs {
 		constexpr std::size_t kSleepQualityFact = factIndex("sleep_quality");
 		static_assert(kSleepQualityFact < assets::kFacts.size(), "the sim provides the sleep_quality fact");
 
-		/// Each effect's element, in the effect variant's order.
+		/// Each effect row's element, in `assets::EffectRow`'s order.
 		constexpr std::array<const char*, 9> kEffectElements =
 			{"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage"};
 		static_assert(kEffectElements.size() == std::variant_size_v<assets::EffectRow>, "an element for every effect");

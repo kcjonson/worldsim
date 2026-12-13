@@ -914,15 +914,15 @@ namespace ecs {
 			.memory = actor.memory
 		};
 		advanceAction(deltaTime, rows, action);
-		if (action.hasCraftingEffect() && action.isActive()) {
-			addCraftWork(deltaTime, action.craftingEffect());
+		if (action.hasCraftAtStation() && action.isActive()) {
+			addCraftWork(deltaTime, action.craftAtStation());
 		}
 		if (!action.isComplete()) {
 			return;
 		}
-		// What a take lifts is what its collection adds to the creature, and what a put puts what it takes from him.
-		const std::string* lifting = action.hasCollectionEffect() ? &action.collectionEffect().itemDefName : nullptr;
-		const std::string* putting = action.hasDepositEffect() ? &action.depositEffect().itemDefName : nullptr;
+		// What a take lifts is what it adds to the creature from its source, and what a put puts what it takes from him.
+		const std::string* lifting = action.hasTakeSource() ? &action.takeSource().itemDefName : nullptr;
+		const std::string* putting = action.hasPutReceiver() ? &action.putReceiver().itemDefName : nullptr;
 		const uint32_t	   heldBefore = lifting != nullptr ? ecs::availableQuantity(actor.inventory, *lifting) : 0U;
 		const uint32_t	   heldBeforePut = putting != nullptr ? ecs::availableQuantity(actor.inventory, *putting) : 0U;
 		const bool		   took = finishAction(actor.entity, actor.position, action, actor.needs, task, actor.inventory, actor.memory);
