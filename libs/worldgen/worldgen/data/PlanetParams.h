@@ -44,7 +44,8 @@ struct PlanetParams {
     // --- Planet ---
     double planetRadius{1.0};      // Earth radii
     double planetMass{1.0};        // Earth masses
-    double rotationRate{1.0};      // sidereal rotation period at formation, Earth days, > 0
+    double rotationRate{0.946165}; // sidereal rotation period at formation, Earth days, > 0; the tides brake
+                                   // this to a 24 h solar day on the default planet
     double axialTilt{23.4};        // tilt at formation, degrees, [0, 180], right-hand rule; > 90 spins backwards
     int    tectonicPlateCount{12};
     double waterAmount{0.70};      // 0..1 fraction of surface
@@ -67,6 +68,8 @@ struct PlanetParams {
     // range. Callers (PlanetGenerator::start) fail loud instead of relying on
     // scattered debug asserts that compile out in release.
     std::optional<std::string> validate() const;
+
+    bool operator==(const PlanetParams&) const = default;
 };
 
 // Values derived from PlanetParams by derive(). The planet's spin, year and sun

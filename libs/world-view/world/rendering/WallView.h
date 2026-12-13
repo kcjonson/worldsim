@@ -56,6 +56,9 @@ namespace worldview {
 		construction::WallGraphShape		  shape;
 		std::vector<construction::WallRegion> regions;
 		assets::ViewConfig					  config;
+		/// Which view this is: an opening's notch runs up to the cap in the short-wall view and stops at its head in the
+		/// full-height view (section 5.5).
+		WallLook look = WallLook::ShortWalls;
 		/// Screen metres a metre of height rises (wallLiftFor).
 		float wallLift = 0.0F;
 		/// The level's density, screen pixels a metre.
@@ -68,6 +71,10 @@ namespace worldview {
 		/// Per notch of the shape.
 		std::vector<WallOpeningLook> openings;
 		assets::OpeningStyle		 openingStyle;
+		/// The line an unbuilt opening on a standing wall is drawn in (section 7.8): its colour with its opacity, and
+		/// its width in screen pixels, held at walls strokeMinimumPixels.
+		cedar::Color blueprintLineColor;
+		float		 blueprintLineWidthPixels = 1.0F;
 		/// The shape's strip cut (wallStripCut), shared with every level's build.
 		std::shared_ptr<const assets::StripCut> strips;
 		/// A chunk starts before a strip would take it past this many vertices (kWallChunkVertexBudget; tests lower it).
@@ -107,6 +114,9 @@ namespace worldview {
 		/// Why the graph has no view and is drawn as a rejected graph, every region's problem named in the one log line;
 		/// empty when built.
 		std::string error;
+		/// The openings whose notch did not fit its wall's outline and are drawn flush on it instead, in one log line;
+		/// empty when every notch is cut.
+		std::string warning;
 	};
 
 

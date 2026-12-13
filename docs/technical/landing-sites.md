@@ -237,7 +237,7 @@ On the shipped planet (seed 424242, n=2048), Quick Start lands on the first sugg
 | `landingLonDeg` | 24.484202694402029 |
 | `feature` | `river` |
 | `spawnXMeters`, `spawnYMeters` | -14, -32 |
-| `featureDistanceMeters` | 27.073793411254883 |
+| `featureDistanceMeters` | 27.14338493347168 |
 | `biome` | `TemperateDeciduousForest` |
 | `waterClass` | `River` |
 | `riverInTile` | true |

@@ -81,10 +81,12 @@ namespace worldview {
 	void WallViews::sync(const WallViewsSync& input) {
 		const float heightMeters = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 		const float nextLift = wallLiftFor(input.look, input.config);
+		// The look sets the lift and where an opening's notch stops (section 5.5), so a view follows both.
+		const bool sameLook = input.look == look;
 		look = input.look;
 		// Section 9: at rest nothing here runs.
 		if (input.world.version() == shapesVersion && input.viewRevision == shapesViewRevision && input.renderingRevision == keysRenderingRevision &&
-			nextLift == lift && heightMeters == keysHeightMeters) {
+			nextLift == lift && sameLook && heightMeters == keysHeightMeters) {
 			return;
 		}
 		lift = nextLift;
@@ -162,6 +164,7 @@ namespace worldview {
 			base = foundation::hashCombine(base, graph.cutKey);
 			base = foundation::hashBytes(graph.steps.data(), graph.steps.size() * sizeof(std::uint16_t), base);
 			base = hashFloat(base, lift);
+			base = foundation::hashCombine(base, static_cast<std::uint64_t>(look));
 			base = hashFloat(base, heightMeters);
 			bool moved = false;
 			for (std::size_t level = 0; level < assets::kMaxDetailLevels; ++level) {
@@ -208,6 +211,7 @@ namespace worldview {
 		build.shape = graph.shape;
 		build.regions = graph.regions;
 		build.config = input.config;
+		build.look = look;
 		build.wallLift = lift;
 		build.pixelsPerMeter = levels[referenceLevel];
 		build.wallHeightMeters = registry.constraints().wallHeightMeters;
@@ -216,6 +220,10 @@ namespace worldview {
 		build.chunkVertexLimit = chunkVertexLimit;
 		build.openingStyle = rendering.opening;
 		build.strips = graph.cut;
+		build.blueprintLineColor = {
+			rendering.wall.outlineColor.r, rendering.wall.outlineColor.g, rendering.wall.outlineColor.b, rendering.wall.outlineAlphaMin
+		};
+		build.blueprintLineWidthPixels = rendering.wall.outlineWidthBlueprint;
 		for (const construction::SegmentId id : graph.shape.segments) {
 			const construction::WallSegment* segment = input.world.getSegment(id);
 			build.segmentColors.push_back(materialColor(segment != nullptr ? segment->material : std::string(), rendering.wall.fallbackColor));
@@ -233,6 +241,9 @@ namespace worldview {
 		++builds;
 		if (!graph.view.error.empty()) {
 			LOG_WARNING(Engine, "%s", graph.view.error.c_str());
+		}
+		if (!graph.view.warning.empty()) {
+			LOG_WARNING(Engine, "%s", graph.view.warning.c_str());
 		}
 		graph.viewRevision = input.viewRevision;
 		graph.renderingRevision = input.renderingRevision;

@@ -11,6 +11,7 @@
 #include <cedar/math/Types.h>
 #include <cedar/vector/Types.h>
 
+#include <array>
 #include <span>
 
 namespace worldview {
@@ -34,5 +35,20 @@ namespace worldview {
 	/// Appends the plan drawing over the footprint: a door's leaf, jambs, and seam, or a window's frame, glass, and
 	/// mullions. A footprint without four corners appends nothing.
 	void appendOpeningPlan(const OpeningPlanArgs& args, cedar::TessellatedMesh& mesh);
+
+	struct OpeningElevationArgs {
+		/// The opening on a wall's face between its sill and its head, in metres on the screen: its base from one
+		/// jamb to the other, then its top back again. A parallelogram: the top is the base moved up the face.
+		std::array<cedar::Vec2, 4> face{};
+		OpeningLook				   look;
+		assets::OpeningStyle	   style;
+		/// The face's tone (walls-with-height 6): every colour of the drawing is multiplied by it.
+		float tone = 1.0F;
+		float pixelsPerMeter = 1.0F;
+	};
+
+	/// Appends the elevation: the plan drawing's parts stood up on the face, with a window's frame as wide above and
+	/// below its glass as at its sides. A face with no width or height appends nothing.
+	void appendOpeningElevation(const OpeningElevationArgs& args, cedar::TessellatedMesh& mesh);
 
 } // namespace worldview

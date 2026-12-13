@@ -2,6 +2,8 @@
 
 #include "assets/EntryLoading.h"
 
+#include <algorithm>
+
 namespace assets::entry_loading {
 
 	std::optional<NeedMove> FileReader::needMove(pugi::xml_node node, const std::string& label, bool isRequired) {
@@ -112,7 +114,7 @@ namespace assets::entry_loading {
 	std::optional<LowMoodEntry> FileReader::lowMood(pugi::xml_node node, const std::string& behaviorLabel) {
 		const std::string label = behaviorLabel + " <lowMood>";
 		attributesOnly(node, {"rampStart", "rampFull", "base", "cooldownHours", "announce", "toast", "tendency", "card"}, label);
-		childrenOnly(node, {"target", "weight", "requires", "effect", "ends", "relief", "affinity"}, label);
+		childrenOnly(node, {"target", "weight", "requires", "effect", "bursts", "ends", "relief", "affinity"}, label);
 		LowMoodEntry entry;
 		// Every behavior is announced in the Log, says how loudly its act is told, has a name once it is a tendency, and a
 		// short text the roster card's narrow meter holds whatever its target is called.
@@ -218,6 +220,17 @@ namespace assets::entry_loading {
 				}
 			} else {
 				entry.endsWhen.push_back(required(ends, "when", where));
+			}
+		}
+		// A behavior in bursts runs its chain again while fewer than its count have landed, one burst an update at most, so its
+		// count is bounded; one that cannot land them all (its receiver out of reach) is bounded by its hours alone.
+		if (const pugi::xml_node bursts = exactlyOne("bursts", false)) {
+			const std::string where = label + " <bursts>";
+			attributesOnly(bursts, {"count"}, where);
+			entry.bursts = static_cast<uint32_t>(std::max(reader.labeledInteger(where, bursts, "count", 1, kMostBursts), 0));
+			const auto endsRows = node.children("ends");
+			if (std::none_of(endsRows.begin(), endsRows.end(), [](pugi::xml_node ends) { return !ends.attribute("hours").empty(); })) {
+				failAt(where + " is bounded by a time limit; give an <ends hours> row beside it");
 			}
 		}
 		// Relief is a thought the colonist is given, so any relief names the thought type that gives its words.

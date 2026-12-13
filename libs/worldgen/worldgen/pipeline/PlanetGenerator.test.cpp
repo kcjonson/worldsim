@@ -137,6 +137,17 @@ TEST(PlanetGenerator, OrbitalAlignmentDrawnFromSeed) {
 	EXPECT_EQ(world->orbitalAlignment.noonLongitudeAtPerihelionDegrees, expected.noonLongitudeAtPerihelionDegrees);
 }
 
+TEST(PlanetGenerator, OrbitDerivedForTheWorld) {
+	const auto& world = observedRun().world;
+	ASSERT_NE(world, nullptr) << describeFailure(observedRun());
+	EXPECT_GT(world->orbit.orbitalPeriodSeconds, 0.0);
+	EXPECT_GT(world->orbit.siderealDaySeconds, 0.0);
+	EXPECT_EQ(world->orbit.solarConstant, world->derived.solarConstant);
+	const SettledSpin spin = settleSpin(world->params);
+	EXPECT_EQ(world->orbit.solarDaySeconds, spin.solarDaySeconds);
+	EXPECT_EQ(world->orbit.axialTiltDegrees, spin.axialTiltDegrees);
+}
+
 // ============================================================================
 // worldHash nonzero and deterministic. A different seed giving a different hash
 // is covered by RerunPublishesFreshWorld.
@@ -469,7 +480,7 @@ TEST(PlanetGeneratorHeavy, GoldenWorldHash) {
     auto world = runToCompletion(params);
     ASSERT_NE(world, nullptr) << "generation did not complete";
 
-    constexpr uint64_t kGoldenWorldHash = 0xe5f6afbd11582abeULL;
+    constexpr uint64_t kGoldenWorldHash = 0xa5aa9c76b8fb44feULL;
     EXPECT_EQ(world->worldHash, kGoldenWorldHash)
         << "worldHash drifted. If this change was intentional, re-pin "
            "kGoldenWorldHash to 0x" << std::hex << world->worldHash

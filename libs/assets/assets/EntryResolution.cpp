@@ -555,6 +555,16 @@ namespace assets::entry_loading {
 					   return std::holds_alternative<DoStep>(step.step);
 				   });
 		};
+		// Whether a chain gives a thought to another, in its own steps or a chain it runs.
+		const auto lands = [&](auto& self, EntryHandle<ChainEntry> chain) -> bool {
+			return chain.valid() && std::ranges::any_of(library.chains[chain.index].steps, [&](const ChainStep& step) {
+					   if (const auto* run = std::get_if<RunStep>(&step.step)) {
+						   return self(self, run->chain.handle);
+					   }
+					   const auto* think = std::get_if<ThinkStep>(&step.step);
+					   return think != nullptr && think->to != ThoughtRecipient::Self;
+				   });
+		};
 		for (const BehaviorEntry& behavior : library.behaviors) {
 			if (!behavior.lowMood) {
 				continue;
@@ -589,6 +599,13 @@ namespace assets::entry_loading {
 				fail(
 					label + " <ends> hours count from the act, the first <do> of its <effect> chain " + inQuotes(lowMood.effect.written) +
 					" outside a fetch, which has none"
+				);
+			}
+			// A burst lands when its thought is given to another, so a chain in bursts gives one every time it runs.
+			if (lowMood.bursts > 0 && !lands(lands, lowMood.effect.handle)) {
+				fail(
+					label + " <bursts> count the thoughts its <effect> chain " + inQuotes(lowMood.effect.written) +
+					" gives another, and it has no <think> to=\"target\" or to=\"witnesses\" outside a fetch"
 				);
 			}
 		}
