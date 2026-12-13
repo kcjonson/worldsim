@@ -93,7 +93,7 @@ Kept structures keyed on `TaskType` or `NeedType` take a new key:
 | `ColonyGoalWork`'s task panel | trace rows by `TaskType` | trace rows by work entry and goal |
 | `SourceReachMemo::roundWidening`, `FoodWait`, `lastToiletSpot` | a need slot, hunger, the toilet | the query entry |
 | `actsOnArrival` | `TaskType` | the chain: a `go` followed by a `do` acts on arrival; a chain that ends on a `go` does not |
-| `EvaluatedOption::taskType`, `needType` | both | the entry id, and the need's slot in the creature's need list |
+| `EvaluatedOption::taskType`, `needSlot` | both | the entry id, and the need's slot in the creature's need list |
 | `current_task(...)` and `<TaskGroup>` | task type names | chain ids |
 
 ### Where the line is drawn
@@ -1492,9 +1492,10 @@ The loader refuses, besides the rules above:
   a step with no target) need not be about that target, and the hand-written options and the queries read
   verdicts.
 - Two options serving needs, tied on every term of the ranking before the tie-break id, rank by the need each
-  is shown by, in the order of the deciding creature's own need list as its definition loads it (the human's:
-  hunger, thirst, energy, bladder, digestion, hygiene, recreation, temperature, then a mod's needs in the order
-  they are added). Otherwise a
+  is shown by, in the order of the deciding creature's own need list as its definition loads it: the needs its
+  behaviors bring, each where the creature's order first includes a behavior bringing it, then the needs only its
+  own rows give, in the order written (the human's: hunger, thirst, energy, bladder, digestion, hygiene,
+  recreation, temperature). Otherwise a
   hand-written option and a chain option tied on those terms rank the hand-written one first, whatever their
   ids, since the two kinds make their ids apart.
 - A creature decides at once when any need it acts on crosses into critical, the needs its chains meet

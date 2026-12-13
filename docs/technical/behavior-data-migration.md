@@ -3021,8 +3021,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         (`get("hunger")`) in place of a `NeedType`, since a test still names the need it sets; a test compares an
         option's slot with `ecs::testing::shippedNeedSlot`. The shipped human lists its needs in the order `NeedType`
         had, so no shipped colonist decides differently; a creature listing them in another order, and a mod's need,
-        tie by that list. `TiedNeedsGoInTheCreaturesOwnNeedListOrder` holds it for a creature listing hygiene before
-        thirst.
+        tie by that list. `TiedNeedsGoInTheCreaturesOwnNeedListOrder` holds it for a creature listing thirst before
+        hunger, where alphabetical order, the human's list, the library's chain order, and the tie-break id all put
+        hunger first.
     - Must pass: suite, the full scenario list, the perf check.
     - Depends on: 31, 41, 43.
 45. Docs to the code, and the development log entry.

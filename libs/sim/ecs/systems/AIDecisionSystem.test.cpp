@@ -1576,32 +1576,34 @@ namespace ecs::test {
 		world.reset();
 	}
 
-	// A creature whose need list puts hygiene before thirst, with the drinking chain before the washing chain in the
-	// library: equally low at one shore point, the wash ranks first, since tied need options go in the creature's own list
-	// order, not the human's and not the library's.
+	// A creature listing thirst before hunger, equally low at one shore point: the drink ranks first. Only the creature's
+	// own list picks it; every other order picks the meal. Alphabetical ("hunger" < "thirst"), the human's list (hunger
+	// first), the library's chain order (a/eat_at_water before common/drink_at_water), and so the tie-break id, all put
+	// hunger first.
 	TEST_F(AIDecisionSystemTest, TiedNeedsGoInTheCreaturesOwnNeedListOrder) {
 		const ecs::testing::SyntheticEntries entries(
-			"wash-listed-first",
+			"thirst-listed-first",
 			ecs::testing::SyntheticEntryOptions{
 				.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
 				.shippedFolders = {"behaviors", "actions"},
-				.creatures = {"Washer"},
+				.creatures = {"Drinker"},
 			}
 		);
-		entries.write("behaviors/z/washing.xml", R"(<behavior id="washing" label="Washing">
-  <need id="hygiene" label="Hygiene" seek="40" urgent="25" critical="15"><drains perGameMinute="0.015"/><satisfiedBy chain="wash_at_water"/></need>
-  <chain id="wash_at_water"><go query="water_to_wash_in"/><do action="human/wash"/></chain>
-  <query id="water_to_wash_in"><from capability="washable"/><weigh fact="distance" by="-1"/></query>
+		entries.write("behaviors/a/eating_at_water.xml", R"(<behavior id="eating_at_water" label="Eating at water">
+  <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10"><drains perGameMinute="0.12"/><satisfiedBy chain="eat_at_water"/></need>
+  <chain id="eat_at_water"><go query="water_to_eat_at"/><do action="eat_at_water"/></chain>
+  <query id="water_to_eat_at"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>
+  <action id="eat_at_water" label="Eat" seconds="1.5" hands="free" interruptable="false"><restore need="hunger" amount="100"/></action>
 </behavior>)");
-		entries.write("creatures/Washer/Washer.xml", R"(<AssetDefinitions><AssetDef><defName>Washer</defName><assetType>simple</assetType>
-  <creature mood="false"><behavior id="z/washing"/><behavior id="common/drinking_at_water"/></creature>
+		entries.write("creatures/Drinker/Drinker.xml", R"(<AssetDefinitions><AssetDef><defName>Drinker</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="common/drinking_at_water"/><behavior id="a/eating_at_water"/></creature>
 </AssetDef></AssetDefinitions>)");
 		assets::EntryLoad loaded = entries.load();
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
-		ASSERT_LT(loaded.library.findChain("common/drink_at_water").index, loaded.library.findChain("z/wash_at_water").index)
-			<< "the drinking chain comes before the washing chain in the library";
-		NeedLevels washerLevels;
-		const std::vector<std::string> levelErrors = washerLevels.load(loaded.library, "Washer");
+		ASSERT_LT(loaded.library.findChain("a/eat_at_water").index, loaded.library.findChain("common/drink_at_water").index)
+			<< "the eating chain comes before the drinking chain in the library";
+		NeedLevels drinkerLevels;
+		const std::vector<std::string> levelErrors = drinkerLevels.load(loaded.library, "Drinker");
 		ASSERT_TRUE(levelErrors.empty()) << ::testing::PrintToString(levelErrors);
 		ActionEntriesLoad actions = resolveActionEntries(loaded.library);
 		ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
@@ -1612,26 +1614,26 @@ namespace ecs::test {
 		ecs::testing::wireChains(*world, loaded.library, wired);
 
 		const EntityID colonist = createColonist({0.0F, 0.0F});
-		world->addComponent<Appearance>(colonist, Appearance{"Washer"});
+		world->addComponent<Appearance>(colonist, Appearance{"Drinker"});
 		world->addComponent<Action>(colonist, Action{});
 		NeedsComponent& needs = *world->getComponent<NeedsComponent>(colonist);
-		needs = NeedsComponent(washerLevels);
-		ASSERT_EQ(needs.slotOf("hygiene"), std::optional<std::size_t>(0)) << "hygiene is first in the Washer's list";
-		ASSERT_EQ(needs.slotOf("thirst"), std::optional<std::size_t>(1));
+		needs = NeedsComponent(drinkerLevels);
+		ASSERT_EQ(needs.slotOf("thirst"), std::optional<std::size_t>(0)) << "thirst is first in the Drinker's list";
+		ASSERT_EQ(needs.slotOf("hunger"), std::optional<std::size_t>(1));
 		addKnownShore(colonist, {6.0F, 0.0F});
 		needs.get("thirst").value = 30.0F;
-		needs.get("hygiene").value = 30.0F;
+		needs.get("hunger").value = 30.0F;
 		world->update(0.016F);
 
-		EXPECT_TRUE(ecs::testing::isRunning(loaded.library, *getTask(colonist), "z/wash_at_water")) << "the tied drink took the shore";
+		EXPECT_TRUE(ecs::testing::isRunning(loaded.library, *getTask(colonist), "common/drink_at_water")) << "the tied meal took the shore";
 		const auto& options = getTrace(colonist)->options;
-		const auto	wash = std::ranges::find_if(options, [](const EvaluatedOption& option) { return option.needSlot == 0; });
-		const auto	drink = std::ranges::find_if(options, [](const EvaluatedOption& option) { return option.needSlot == 1; });
-		ASSERT_NE(wash, options.end());
+		const auto	drink = std::ranges::find_if(options, [](const EvaluatedOption& option) { return option.needSlot == 0; });
+		const auto	meal = std::ranges::find_if(options, [](const EvaluatedOption& option) { return option.needSlot == 1; });
 		ASSERT_NE(drink, options.end());
-		EXPECT_EQ(drink->tier, wash->tier);
-		EXPECT_EQ(drink->score, wash->score) << "the options no longer tie, so the tie-break is not what picks the wash";
-		EXPECT_LT(drink->tiebreakId, wash->tiebreakId) << "the drink's id alone would pick the drink";
+		ASSERT_NE(meal, options.end());
+		EXPECT_EQ(drink->tier, meal->tier);
+		EXPECT_EQ(drink->score, meal->score) << "the options no longer tie, so the tie-break is not what picks the drink";
+		EXPECT_LT(meal->tiebreakId, drink->tiebreakId) << "the meal's id alone would pick the meal";
 		// The world holds the actions and the chains, which go with this test.
 		world.reset();
 	}
@@ -5623,7 +5625,7 @@ namespace ecs::test {
 	// Pins the need tie-break: Thirst and Hygiene equally below seek, one shore point known, decided once
 	// from idle. Their options tie on tier and score, so the tie-break picks Drink: tied need options rank in the
 	// order of the human's need list (ThirstWinsAShoreTieWithTheWashingChainFirstInTheLibrary holds it when the ids would
-	// not, TiedNeedsGoInTheCreaturesOwnNeedListOrder for a creature listing hygiene first).
+	// not, TiedNeedsGoInTheCreaturesOwnNeedListOrder for a creature listing thirst before hunger).
 	TEST_F(NeedActionInPlaceTest, EquallyLowThirstAndHygieneAtOneShoreTieBreakToThirst) {
 		const auto colonist = createActingColonist({-8.0F, 6.0F});
 		addKnownShore(colonist, {2.0F, 6.0F});
