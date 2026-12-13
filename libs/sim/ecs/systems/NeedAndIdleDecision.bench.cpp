@@ -257,6 +257,7 @@ namespace {
 	// when they do not resolve.
 	ecs::AIDecisionSystem* wiredDecisions(ecs::World& world) {
 		ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
+		world.registerSystem<ecs::TimeSystem>();
 		world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 1234U);
 		if (!shippedChains().errors.empty()) {
 			return nullptr;
@@ -577,7 +578,7 @@ namespace {
 				decisions,
 				[&] {
 					if (looking) {
-						time.skipTime(60.0F);
+						time.skipTime(ecs::kSimulationSecondsPerGameHour);
 					}
 					for (const ecs::EntityID colonist : colonists) {
 						ecs::requestDecision(*world.getComponent<ecs::Task>(colonist));

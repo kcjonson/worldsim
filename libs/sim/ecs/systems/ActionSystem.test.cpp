@@ -229,14 +229,14 @@ ChainRun startPlacing(
 // Mirrors constructionWorkRate, but driven by the Harvesting skill.
 
 TEST(HarvestWorkRateTest, UntrainedForagerWorksAtBaseRate) {
-	// Level-0 chops at the base rate (not zero), so a durability-40 bush takes ~4s.
-	EXPECT_FLOAT_EQ(harvestWorkRate(0.0F), 10.0F);
+	// Level-0 chops at the base rate (not zero), 10 work units a game minute, so a durability-40 bush takes 4 game minutes.
+	EXPECT_FLOAT_EQ(harvestWorkRate(0.0F), 10.0F / 60.0F);
 }
 
 TEST(HarvestWorkRateTest, RateScalesWithSkill) {
 	// Higher Harvesting skill chops faster: base * (1 + 0.08 * level).
-	EXPECT_FLOAT_EQ(harvestWorkRate(10.0F), 10.0F * 1.8F);
-	EXPECT_FLOAT_EQ(harvestWorkRate(20.0F), 10.0F * 2.6F);
+	EXPECT_FLOAT_EQ(harvestWorkRate(10.0F), harvestWorkRate(0.0F) * 1.8F);
+	EXPECT_FLOAT_EQ(harvestWorkRate(20.0F), harvestWorkRate(0.0F) * 2.6F);
 }
 
 TEST(HarvestWorkRateTest, SkillClampedToValidRange) {
@@ -279,7 +279,7 @@ TEST(ActionFromEntryTest,EatActionCreation) {
 
 	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/eat"));
 	EXPECT_EQ(action.state, ActionState::Starting);
-	EXPECT_FLOAT_EQ(action.duration, 2.0F);
+	EXPECT_FLOAT_EQ(action.duration, 1500.0F);
 	EXPECT_FLOAT_EQ(action.elapsed, 0.0F);
 
 	// The eat's rows: a consume, then hunger restored by the food's nutrition.
@@ -295,7 +295,7 @@ TEST(ActionFromEntryTest,DrinkActionCreation) {
 
 	EXPECT_TRUE(ecs::testing::isPerforming(action, "common/drink"));
 	EXPECT_EQ(action.state, ActionState::Starting);
-	EXPECT_FLOAT_EQ(action.duration, 1.5F);
+	EXPECT_FLOAT_EQ(action.duration, 180.0F);
 
 	// The drink's rows: thirst, then its side effect
 	ASSERT_EQ(action.values->effects.size(), 2U);
@@ -311,7 +311,7 @@ TEST(ActionFromEntryTest,SleepActionCreation) {
 
 	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/sleep"));
 	EXPECT_EQ(action.state, ActionState::Starting);
-	EXPECT_FLOAT_EQ(action.duration, 480.0F);
+	EXPECT_FLOAT_EQ(action.duration, 28800.0F);
 	EXPECT_EQ(action.values->label, "Sleep");
 	EXPECT_TRUE(action.interruptable);
 	EXPECT_TRUE(action.values->asleep);
@@ -327,7 +327,7 @@ TEST(ActionFromEntryTest,ToiletActionCreation_PeeOnly) {
 
 	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/urinate"));
 	EXPECT_EQ(action.state, ActionState::Starting);
-	EXPECT_FLOAT_EQ(action.duration, 2.0F); // Pee only is quick
+	EXPECT_FLOAT_EQ(action.duration, 120.0F); // Pee only is quick
 	EXPECT_EQ(action.values->label, "Toilet");
 	EXPECT_FALSE(action.interruptable);
 	EXPECT_FALSE(std::holds_alternative<SpawnRow>(action.values->effects.back())); // Pee doesn't create bio pile
@@ -342,7 +342,7 @@ TEST(ActionFromEntryTest,ToiletActionCreation_PoopOnly) {
 	auto action = chainAction("human/defecate"); // Poop only
 
 	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/defecate"));
-	EXPECT_FLOAT_EQ(action.duration, 4.0F); // Poop takes longer
+	EXPECT_FLOAT_EQ(action.duration, 240.0F); // Poop takes longer
 	ASSERT_TRUE(std::holds_alternative<SpawnRow>(action.values->effects.back())); // Poop creates bio pile
 	EXPECT_EQ(std::get<SpawnRow>(action.values->effects.back()).def, "Misc_BioPile");
 
@@ -355,7 +355,7 @@ TEST(ActionFromEntryTest,ToiletActionCreation_Both) {
 	auto action = chainAction("human/relieve_both"); // Both
 
 	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/relieve_both"));
-	EXPECT_FLOAT_EQ(action.duration, 5.0F); // Both takes longest
+	EXPECT_FLOAT_EQ(action.duration, 300.0F); // Both takes longest
 	ASSERT_TRUE(std::holds_alternative<SpawnRow>(action.values->effects.back())); // Poop creates bio pile
 	EXPECT_EQ(std::get<SpawnRow>(action.values->effects.back()).def, "Misc_BioPile");
 
@@ -394,10 +394,10 @@ TEST(ActionFromEntryTest,ActionProgress) {
 	auto action = eatAction(kBerryId, 0.5F);
 	EXPECT_FLOAT_EQ(action.progress(), 0.0F);
 
-	action.elapsed = 1.0F;
-	EXPECT_FLOAT_EQ(action.progress(), 0.5F); // 1.0 / 2.0
+	action.elapsed = 750.0F;
+	EXPECT_FLOAT_EQ(action.progress(), 0.5F); // 750 of its 1500 game seconds
 
-	action.elapsed = 2.0F;
+	action.elapsed = 1500.0F;
 	EXPECT_FLOAT_EQ(action.progress(), 1.0F);
 }
 
@@ -428,6 +428,7 @@ class ActionSystemTest : public ::testing::Test {
 		spot.capabilities.sleepable = assets::SleepableCapability{.quality = 55.0F};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(spot));
 
+		world->registerSystem<TimeSystem>();
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		shippedChains = ecs::testing::WiredChains::of(
 			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
@@ -607,7 +608,7 @@ TEST_F(ActionSystemTest, EatStartsOnArrivalAndFinishesOnceFed) {
 	EXPECT_TRUE(action->isActive());
 	EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/eat"));
 
-	world->update(2.0F);
+	world->update(25.0F); // the eat's 25 game minutes, 25 real seconds at 1x
 	EXPECT_EQ(inventory->getQuantity("Berry"), 2U);
 	EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value, 20.0F);
 	ASSERT_EQ(heard.size(), 2U);
@@ -630,7 +631,7 @@ TEST_F(ActionSystemTest, EatWhoseFoodVanishedFinishesNothing) {
 	world->update(0.1F);
 	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "human/eat"));
 	inventory->removeItem("Berry", 1);
-	world->update(2.0F);
+	world->update(25.0F);
 
 	const auto* needs = world->getComponent<NeedsComponent>(colonist);
 	EXPECT_LE(needs->get(NeedType::Hunger).value, 20.0F) << "no hunger restored";
@@ -729,9 +730,9 @@ TEST_F(ActionSystemTest, ActionCompletesAfterDuration) {
 	setupOnDrinkingChain(colonist);
 	setNeedValue(colonist, NeedType::Thirst, 50.0F);
 
-	// Start and complete the action (Drink is 1.5s)
+	// Start and complete the action (a drink is 3 game minutes, 3 real seconds at 1x)
 	world->update(0.1F); // Start
-	world->update(1.5F); // Complete
+	world->update(3.0F); // Complete
 
 	auto* action = world->getComponent<Action>(colonist);
 	auto* task = world->getComponent<Task>(colonist);
@@ -748,7 +749,7 @@ TEST_F(ActionSystemTest, NeedRestoredOnCompletion) {
 
 	// Complete the drink action
 	world->update(0.1F);
-	world->update(1.5F);
+	world->update(3.0F);
 
 	auto* needs = world->getComponent<NeedsComponent>(colonist);
 	// Thirst should be fully restored (water tiles are inexhaustible)
@@ -764,7 +765,7 @@ TEST_F(ActionSystemTest, DrinkFillsBladder) {
 
 	// Complete the drink action
 	world->update(0.1F);
-	world->update(1.5F);
+	world->update(3.0F);
 
 	auto* needs = world->getComponent<NeedsComponent>(colonist);
 	// Bladder should decrease by 15% (side effect)
@@ -779,7 +780,7 @@ TEST_F(ActionSystemTest, BladderDoesNotGoBelowZero) {
 
 	// Complete the drink action
 	world->update(0.1F);
-	world->update(1.5F);
+	world->update(3.0F);
 
 	auto* needs = world->getComponent<NeedsComponent>(colonist);
 	// Bladder should clamp to 0, not go negative
@@ -791,7 +792,7 @@ TEST_F(ActionSystemTest, ToiletFullyRelievesBladder) {
 	setupArrivedOnChain(colonist, "human/relieve_bladder", NeedType::Bladder);
 	setNeedValue(colonist, NeedType::Bladder, 20.0F); // Low bladder
 
-	// Complete the toilet action (3s)
+	// Complete the toilet action (2 game minutes)
 	world->update(0.1F);
 	world->update(3.0F);
 
@@ -829,8 +830,8 @@ TEST_F(ActionSystemTest, SleepRestorationAffectedByQuality) {
 	EXPECT_NEAR(needs->get(NeedType::Energy).value, 90.0F, 1e-4F); // 20 + 70
 }
 
-// The relief for both, Bladder at 20 and Digestion at 25: both relieved, 5 s, a pile where he stands. The bowels alone,
-// Digestion at 60 and Bladder at 35: 4 s, Bladder untouched. Which relief he takes where his walk ends is the decision's
+// The relief for both, Bladder at 20 and Digestion at 25: both relieved, 5 game minutes, a pile where he stands. The bowels
+// alone, Digestion at 60 and Bladder at 35: 4 game minutes, Bladder untouched. Which relief he takes where his walk ends is the decision's
 // (AIDecisionSystemTest's relief on arrival tests).
 TEST_F(ActionSystemTest, EachReliefRelievesItsNeedsAndTakesItsTime) {
 	const glm::vec2 bothAt{0.0F, 0.0F};
@@ -845,8 +846,8 @@ TEST_F(ActionSystemTest, EachReliefRelievesItsNeedsAndTakesItsTime) {
 
 	world->update(0.1F);
 	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(both), "human/relieve_both"));
-	EXPECT_FLOAT_EQ(world->getComponent<Action>(both)->duration, 5.0F);
-	EXPECT_FLOAT_EQ(world->getComponent<Action>(poopOnly)->duration, 4.0F);
+	EXPECT_FLOAT_EQ(world->getComponent<Action>(both)->duration, 300.0F);
+	EXPECT_FLOAT_EQ(world->getComponent<Action>(poopOnly)->duration, 240.0F);
 	world->update(5.0F);
 
 	const auto* bothNeeds = world->getComponent<NeedsComponent>(both);
@@ -946,6 +947,7 @@ class ActionSystemGoalTest : public ::testing::Test {
 		GoalTaskRegistry::Get().clear();
 		assets::RecipeRegistry::Get().clear();
 		world = std::make_unique<World>();
+		world->registerSystem<TimeSystem>();
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 	}
 
@@ -2081,6 +2083,7 @@ class FellingTest : public ::testing::Test {
 		woodDef.itemProperties->massKg = 2.5F;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(woodDef));
 
+		world->registerSystem<TimeSystem>();
 		auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		action.setDropResourceCallback(
 			[this](const std::string& defName, float /*x*/, float /*y*/, uint32_t quantity, glm::vec2) {
@@ -2463,6 +2466,7 @@ class LoosePileHaulTest : public ::testing::Test {
 		woodDef.itemProperties->massKg = 2.5F;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(woodDef));
 
+		world->registerSystem<TimeSystem>();
 		auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		// Mirror GameScene: a drained pile is removed by its exact entity id (not a position
 		// scan), so two same-material piles can never alias. The game queues it and its drain
@@ -2786,6 +2790,7 @@ class HandMaterialActionTest : public ::testing::Test {
 		plankDef.itemProperties->massKg = 0.5F;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(plankDef));
 
+		world->registerSystem<TimeSystem>();
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 	}
 
@@ -3291,13 +3296,13 @@ TEST_F(HandMaterialActionTest, CraftToolOutputStillRoutesToColonistInventory) {
 }
 
 // =============================================================================
-// Game-speed scaling (ActionSystem reads TimeSystem::effectiveTimeScale)
+// Game-speed scaling (ActionSystem reads TimeSystem::gameTimeScale)
 // =============================================================================
 
 // Fixture that registers BOTH TimeSystem and ActionSystem so action timing can be
 // driven at different game speeds. World::update sorts systems by priority, so
 // TimeSystem (10) always runs before ActionSystem (350) regardless of registration
-// order - effectiveTimeScale() is up to date when the action system reads it.
+// order - gameTimeScale() is up to date when the action system reads it.
 class ActionSystemTimeTest : public ::testing::Test {
   protected:
 	void SetUp() override {
@@ -3363,11 +3368,11 @@ class ActionSystemTimeTest : public ::testing::Test {
 };
 
 // Paused freezes actions: an Eat starts (the start block isn't gated on dt) but never
-// progresses, because scaledDt = deltaTime * effectiveTimeScale() and the pause scale is 0.
+// progresses, because scaledDt = deltaTime * gameTimeScale() and the pause scale is 0.
 // The hunger need stays exactly where it was even after a huge real-time step.
 TEST_F(ActionSystemTimeTest, PausedFreezesActionProgress) {
 	timeSystem->setSpeed(GameSpeed::Paused);
-	ASSERT_FLOAT_EQ(timeSystem->effectiveTimeScale(), 0.0F);
+	ASSERT_FLOAT_EQ(timeSystem->gameTimeScale(), 0.0F);
 
 	auto  colonist = createHungryEater(30.0F);
 	auto* action = world->getComponent<Action>(colonist);
@@ -3397,16 +3402,16 @@ TEST_F(ActionSystemTimeTest, ResumeUnfreezesActionProgress) {
 }
 
 // A faster game speed completes the same action in proportionally fewer real seconds.
-// Eat is authored at 2.0s of game time; the real seconds needed scale by 1/effectiveTimeScale.
+// Eat is authored at 1500 game seconds; the real seconds needed scale by 1/gameTimeScale.
 // We assert the boundary on both sides of the threshold rather than a fixed frame count, and
 // confirm the faster tier needs strictly less real time than Normal.
 TEST_F(ActionSystemTimeTest, FasterSpeedCompletesActionInLessRealTime) {
-	constexpr float kEatDuration = 2.0F; // Action::Eat authored duration (game seconds)
+	constexpr float kEatDuration = 1500.0F; // the shipped eat's authored duration (game seconds)
 	constexpr float kEps = 0.01F;
 
 	// --- Normal (1x): needs ~kEatDuration real seconds ---
 	timeSystem->setSpeed(GameSpeed::Normal);
-	const float normalScale = timeSystem->effectiveTimeScale();
+	const float normalScale = timeSystem->gameTimeScale();
 	ASSERT_GT(normalScale, 0.0F);
 	const float normalRealSeconds = kEatDuration / normalScale;
 
@@ -3422,7 +3427,7 @@ TEST_F(ActionSystemTimeTest, FasterSpeedCompletesActionInLessRealTime) {
 
 	// --- Fastest tier: needs strictly fewer real seconds ---
 	timeSystem->setSpeed(GameSpeed::VeryFast);
-	const float fastScale = timeSystem->effectiveTimeScale();
+	const float fastScale = timeSystem->gameTimeScale();
 	ASSERT_GT(fastScale, normalScale) << "VeryFast must be a higher multiplier than Normal";
 	const float fastRealSeconds = kEatDuration / fastScale;
 	EXPECT_LT(fastRealSeconds, normalRealSeconds) << "Faster speed => fewer real seconds to finish";
@@ -3478,6 +3483,7 @@ class ActionSystemHarvestTimeTest : public ::testing::Test {
 		tree.capabilities.harvestable = cap;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(tree));
 
+		world->registerSystem<TimeSystem>();
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 	}
 
@@ -3524,7 +3530,7 @@ class ActionSystemHarvestTimeTest : public ::testing::Test {
 	std::unique_ptr<World>	  world;
 };
 
-// Untrained forager: 60 work units / 10 units-per-second = 6.0s.
+// Untrained forager: 60 work units at 10 a game minute = 6 game minutes, 360 game seconds.
 TEST_F(ActionSystemHarvestTimeTest, ConvertsDurabilityToSecondsAtSkillZero) {
 	const glm::vec2 treePos{3.0F, 4.0F};
 	auto			harvester = createHarvester(treePos, 0.0F);
@@ -3533,11 +3539,11 @@ TEST_F(ActionSystemHarvestTimeTest, ConvertsDurabilityToSecondsAtSkillZero) {
 
 	auto* action = world->getComponent<Action>(harvester);
 	ASSERT_TRUE(ecs::testing::isPerforming(*action, "harvest")) << "Harvest action started by the chain";
-	EXPECT_NEAR(action->duration, 60.0F / harvestWorkRate(0.0F), 0.001F);
-	EXPECT_NEAR(action->duration, 6.0F, 0.001F);
+	EXPECT_NEAR(action->duration, 60.0F / harvestWorkRate(0.0F), 0.01F);
+	EXPECT_NEAR(action->duration, 360.0F, 0.01F);
 }
 
-// Skilled forager: 60 / harvestWorkRate(10) = 60 / 18 = 3.333s. Proves the divide samples the
+// Skilled forager: 60 work units at 18 a game minute = 200 game seconds. Proves the divide samples the
 // colonist's Harvesting skill, not a constant.
 TEST_F(ActionSystemHarvestTimeTest, ConvertsDurabilityToSecondsAtSkillTen) {
 	const glm::vec2 treePos{3.0F, 4.0F};
@@ -3547,8 +3553,8 @@ TEST_F(ActionSystemHarvestTimeTest, ConvertsDurabilityToSecondsAtSkillTen) {
 
 	auto* action = world->getComponent<Action>(harvester);
 	ASSERT_TRUE(ecs::testing::isPerforming(*action, "harvest"));
-	EXPECT_NEAR(action->duration, 60.0F / harvestWorkRate(10.0F), 0.001F);
-	EXPECT_NEAR(action->duration, 60.0F / 18.0F, 0.001F);
+	EXPECT_NEAR(action->duration, 60.0F / harvestWorkRate(10.0F), 0.01F);
+	EXPECT_NEAR(action->duration, 200.0F, 0.01F);
 }
 
 // =============================================================================
@@ -3586,6 +3592,7 @@ class ActionSystemHarvestLocateTest : public ::testing::Test {
 		tree.capabilities.harvestable = cap;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(tree));
 
+		world->registerSystem<TimeSystem>();
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 	}
 
@@ -3728,6 +3735,7 @@ class ClearHarvestTest : public ::testing::Test {
 		shrub.capabilities.harvestable = cap;
 		registry.registerTestDefinition(std::move(shrub));
 
+		world->registerSystem<TimeSystem>();
 		auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		action.setDecrementResourceCallback([this](const std::string& /*defName*/, float /*x*/, float /*y*/, uint32_t requested) {
 			const uint32_t removed = std::min(requested, pool);

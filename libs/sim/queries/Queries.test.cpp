@@ -279,9 +279,9 @@ namespace queries::test {
 		load(R"(<query id="bed"><from kind="bed"/><weigh fact="distance" by="-1"/></query>
 			<query id="someone"><from kind="colonist"/><weigh fact="distance" by="-1"/></query>)");
 		remember({4.0F, 0.0F}, kBed, assets::CapabilityType::Sleepable);
-		const ecs::EntityID recent = humanSeenAt({2.0F, 0.0F}, 100.0);
-		humanSeenAt({1.0F, 0.0F}, 10.0);
-		world.now = 105.0;
+		const ecs::EntityID recent = humanSeenAt({2.0F, 0.0F}, 6000.0);
+		humanSeenAt({1.0F, 0.0F}, 600.0);
+		world.now = 6300.0;
 		world.recentSightingGameMinutes = 30.0;
 
 		EXPECT_EQ(pickOf(run("bed")).key, keyOf({4.0F, 0.0F}, kBed));

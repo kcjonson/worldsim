@@ -10,10 +10,10 @@
   <action id="deconstruct" label="Deconstruct" hands="free" interruptable="false" pays="along">
     <work rate="Construction" direction="down"/>
   </action>
-  <action id="pickup_packaged" label="Pick up" on="packaged" seconds="1.5" hands="free" interruptable="false">
+  <action id="pickup_packaged" label="Pick up" on="packaged" seconds="90" hands="free" interruptable="false">
     <take/>
   </action>
-  <action id="place_packaged" label="Place" seconds="2" hands="free" interruptable="false">
+  <action id="place_packaged" label="Place" seconds="120" hands="free" interruptable="false">
     <install/>
   </action>
 </actions>

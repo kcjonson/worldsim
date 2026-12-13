@@ -271,7 +271,7 @@ TEST_F(SimTermsTest, TheMoodTermsReadTheCauseTheTendenciesAndTheColony) {
 	EXPECT_EQ(evaluate("in_a_row(human/hold_it_together) == 3 and in_a_row(human/hoard) == 0"), Truth::True);
 
 	tendencies.lastAtOrAbove.fill(time.simulationSeconds());
-	time.skipTime(48.0F * 60.0F);
+	time.skipTime(48.0 * ecs::kSimulationSecondsPerGameHour);
 	EXPECT_EQ(evaluate("time_below(12, 48)"), Truth::True);
 	EXPECT_EQ(evaluate("time_below(12, 49)"), Truth::False) << "under 12 for 48 game hours, not 49";
 	EXPECT_EQ(evaluate("time_below(9, 1)"), Truth::False) << "mood is not under 9";
@@ -453,9 +453,9 @@ TEST_F(SimTermsTest, KindsWithNoMappingAreUnknownAndLoggedOncePerCondition) {
 // the places he last saw them. Memory answers it; where they stand now does not matter.
 TEST_F(SimTermsTest, NearAColonistIsARecentSightingWithinTheRadius) {
 	ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>();
-	time.skipTime(600.0F);
+	time.skipTime(10.0 * ecs::kSimulationSecondsPerGameHour);
 	const double		now = time.simulationSeconds();
-	const double		window = assets::MemoryConfig::Get().recentSightingGameMinutes();
+	const double		window = assets::MemoryConfig::Get().recentSightingGameMinutes() * 60.0;
 	const uint32_t		colonistDef = defId("Human");
 	const ecs::EntityID other = spawnColonist({50.0F, 0.0F});
 	const ecs::EntityID another = spawnColonist({50.0F, 0.0F});
@@ -612,7 +612,7 @@ TEST_F(SimTermsTest, ObservedIsAnotherMembersSightAtVisionsLastPass) {
 	const ecs::EntityID watcher = spawnColonist({3.0F, 0.0F});
 	world.addComponent<ecs::Memory>(watcher, ecs::Memory{});
 	makeMover(watcher);
-	world.getSystem<ecs::TimeSystem>().skipTime(1.0F);
+	world.getSystem<ecs::TimeSystem>().skipTime(60.0);
 	vision.update(0.0F);
 	EXPECT_EQ(evaluate("observed"), Truth::True);
 
@@ -620,7 +620,7 @@ TEST_F(SimTermsTest, ObservedIsAnotherMembersSightAtVisionsLastPass) {
 	EXPECT_EQ(evaluate("observed"), Truth::False) << "a human who left the colony is no member";
 	ecs::joinColony(world, watcher);
 	world.getComponent<ecs::Position>(watcher)->value = {500.0F, 0.0F};
-	world.getSystem<ecs::TimeSystem>().skipTime(1.0F);
+	world.getSystem<ecs::TimeSystem>().skipTime(60.0);
 	vision.update(0.0F);
 	EXPECT_EQ(evaluate("observed"), Truth::False) << "seen at an earlier pass, out of sight at the last";
 }

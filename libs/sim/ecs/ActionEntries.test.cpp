@@ -154,11 +154,11 @@ namespace ecs::test {
 		using assets::Pays;
 		constexpr NeedType		  kNone = NeedType::Count;
 		const std::vector<Values> expected = {
-			{"pickup", Seconds, 0.5F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
-			{"withdraw", Seconds, 0.5F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
+			{"pickup", Seconds, 30.0F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
+			{"withdraw", Seconds, 30.0F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
 			{"harvest", FromDurability, 0.0F, false, true, Pays::End, "Harvesting", ActionBound::None, kNone, {"take"}},
 			{"craft", FromJob, 0.0F, false, true, Pays::End, "", ActionBound::None, kNone, {"craft"}},
-			{"deposit", Seconds, 1.0F, false, false, Pays::End, "", ActionBound::None, kNone, {"put"}},
+			{"deposit", Seconds, 60.0F, false, false, Pays::End, "", ActionBound::None, kNone, {"put"}},
 		};
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);
@@ -184,7 +184,7 @@ namespace ecs::test {
 		// human/eat is a chain's action, held by its handle, with its values.
 		const ActionValues& eat = load.actions.of(loaded().findAction("human/eat"));
 		EXPECT_EQ(eat.duration, Seconds);
-		EXPECT_FLOAT_EQ(eat.seconds, 2.0F);
+		EXPECT_FLOAT_EQ(eat.seconds, 1500.0F);
 		EXPECT_FALSE(eat.interruptable);
 		EXPECT_TRUE(eat.freeHands);
 		EXPECT_EQ(eat.pays, Pays::End);
@@ -202,7 +202,7 @@ namespace ecs::test {
 		// human/sleep is a chain's action, held by its handle, with its values.
 		const ActionValues& sleep = load.actions.of(loaded().findAction("human/sleep"));
 		EXPECT_EQ(sleep.duration, Seconds);
-		EXPECT_FLOAT_EQ(sleep.seconds, 480.0F);
+		EXPECT_FLOAT_EQ(sleep.seconds, 28800.0F);
 		EXPECT_TRUE(sleep.interruptable);
 		EXPECT_FALSE(sleep.freeHands);
 		EXPECT_EQ(sleep.pays, Pays::Along);
@@ -218,7 +218,7 @@ namespace ecs::test {
 		// human/wash is a chain's action, held by its handle, with its values.
 		const ActionValues& wash = load.actions.of(loaded().findAction("human/wash"));
 		EXPECT_EQ(wash.duration, Seconds);
-		EXPECT_FLOAT_EQ(wash.seconds, 3.0F);
+		EXPECT_FLOAT_EQ(wash.seconds, 1080.0F);
 		EXPECT_FALSE(wash.interruptable);
 		EXPECT_TRUE(wash.freeHands);
 		EXPECT_EQ(wash.pays, Pays::End);
@@ -233,7 +233,7 @@ namespace ecs::test {
 		// common/drink is a chain's action, held by its handle, with its values.
 		const ActionValues& drink = load.actions.of(loaded().findAction("common/drink"));
 		EXPECT_EQ(drink.duration, Seconds);
-		EXPECT_FLOAT_EQ(drink.seconds, 1.5F);
+		EXPECT_FLOAT_EQ(drink.seconds, 180.0F);
 		EXPECT_FALSE(drink.interruptable);
 		EXPECT_TRUE(drink.freeHands);
 		EXPECT_EQ(drink.pays, Pays::End);
@@ -253,9 +253,9 @@ namespace ecs::test {
 			std::vector<std::string> rows;
 		};
 		for (const Relief& relief : {
-				 Relief{"human/urinate", 2.0F, NeedType::Bladder, {"restore Bladder 100"}},
-				 Relief{"human/defecate", 4.0F, NeedType::Digestion, {"restore Digestion 100", "spawn Misc_BioPile"}},
-				 Relief{"human/relieve_both", 5.0F, NeedType::Bladder, {"restore Bladder 100", "restore Digestion 100", "spawn Misc_BioPile"}},
+				 Relief{"human/urinate", 120.0F, NeedType::Bladder, {"restore Bladder 100"}},
+				 Relief{"human/defecate", 240.0F, NeedType::Digestion, {"restore Digestion 100", "spawn Misc_BioPile"}},
+				 Relief{"human/relieve_both", 300.0F, NeedType::Bladder, {"restore Bladder 100", "restore Digestion 100", "spawn Misc_BioPile"}},
 			 }) {
 			SCOPED_TRACE(relief.id);
 			const ActionValues& values = load.actions.of(loaded().findAction(relief.id));
@@ -279,7 +279,7 @@ namespace ecs::test {
 			float					 seconds;
 			std::vector<std::string> rows;
 		};
-		for (const Placing& placing : {Placing{"pickup_packaged", 1.5F, {"take"}}, Placing{"place_packaged", 2.0F, {"install"}}}) {
+		for (const Placing& placing : {Placing{"pickup_packaged", 90.0F, {"take"}}, Placing{"place_packaged", 120.0F, {"install"}}}) {
 			SCOPED_TRACE(placing.id);
 			const ActionValues& values = load.actions.of(loaded().findAction(placing.id));
 			EXPECT_EQ(values.duration, Seconds);
@@ -352,7 +352,7 @@ namespace ecs::test {
 		const std::string		eat = "[behaviors] human/eating.xml: <action id=\"eat\"> ";
 		const std::string		wash = "[behaviors] human/washing.xml: <action id=\"wash\"> ";
 		const std::string		washRow = R"(<restore need="hygiene" amount="100"/>)";
-		const std::string		eatHeader = R"(seconds="2" hands="free" interruptable="false">)";
+		const std::string		eatHeader = R"(seconds="1500" hands="free" interruptable="false">)";
 		const std::vector<Case> cases = {
 			// Durations.
 			{making,
@@ -368,7 +368,7 @@ namespace ecs::test {
 					"<spawn>"},
 			{eating,
 			 eatHeader,
-			 R"(seconds="2" hands="free" interruptable="false" pays="along">)",
+			 R"(seconds="1500" hands="free" interruptable="false" pays="along">)",
 			 eat + "effect 1 <consume> can take nothing, so its action cannot pay along; give it pays=\"end\""},
 			{carrying,
 			 "<put/>",

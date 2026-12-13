@@ -35,9 +35,9 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
     assetRegistry.releaseUnaskedLayouts();
     const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*world);
 
-    // The walk cycle runs on game time like the movement it shows: velocity is held while paused, so the
+    // The walk cycle runs at the player's speed like the movement it shows: velocity is held while paused, so the
     // render frame's own seconds would keep the legs going.
-    const float timeScale = world->getSystem<ecs::TimeSystem>().effectiveTimeScale();
+    const float timeScale = world->getSystem<ecs::TimeSystem>().speedScale();
 
     // Collect all entities with position and appearance
     for (auto [entity, pos, rot, appearance] :

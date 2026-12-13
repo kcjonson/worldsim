@@ -47,7 +47,7 @@ namespace ecs::test {
 		constexpr std::array<NeedValues, static_cast<std::size_t>(NeedType::Count)> kShippedHumanNeeds = {{
 			{NeedType::Hunger, 50.0F, 25.0F, 10.0F, 0.08F, 25.0F, 0.5F},
 			{NeedType::Thirst, 50.0F, 25.0F, 10.0F, 0.12F, 25.0F, 0.5F},
-			{NeedType::Energy, 30.0F, 20.0F, 10.0F, 0.05F, 20.0F, 0.0F},
+			{NeedType::Energy, 30.0F, 20.0F, 10.0F, 0.073F, 20.0F, 0.0F},
 			{NeedType::Bladder, 30.0F, 20.0F, 10.0F, 0.03F, 10.0F, 0.5F},
 			{NeedType::Digestion, 30.0F, 20.0F, 10.0F, 0.02F, 10.0F, 0.5F},
 			{NeedType::Hygiene, 40.0F, 25.0F, 15.0F, 0.015F, 15.0F, 0.5F},
@@ -101,6 +101,9 @@ namespace ecs::test {
 			EXPECT_EQ(need.criticalThreshold, expected.critical) << name;
 			EXPECT_EQ(need.moodCost, expected.moodCost) << name;
 		}
+		// A 24-hour body: a colonist who woke rested seeks sleep after about 16 waking hours (game-clock.md).
+		const NeedLevel& energy = levelOf(levels, NeedType::Energy);
+		EXPECT_NEAR((100.0F - energy.thresholds[0]) / energy.drain / 60.0F, 16.0F, 0.1F) << "hours awake until he seeks sleep";
 		EXPECT_EQ(
 			unansweredNeedProviders(testing::shippedEntries(), "Human"),
 			std::vector<std::string>{
@@ -200,7 +203,7 @@ namespace ecs::test {
 				return lost;
 			}
 
-			[[nodiscard]] float gameMinutes(float seconds) { return seconds * world.getSystem<TimeSystem>().effectiveTimeScale(); }
+			[[nodiscard]] float gameMinutes(float seconds) { return seconds * world.getSystem<TimeSystem>().gameTimeScale() / 60.0F; }
 
 			conditions::ConditionVocabulary vocabulary;
 			conditions::RowConditions		rowConditions;
@@ -426,7 +429,7 @@ namespace ecs::test {
 		EXPECT_EQ(modNeeds.slotOf(needs(), loaded.library.findNeed("wonder").value()), slot);
 		EXPECT_EQ(needs().labelOf(slot), "Wonder");
 
-		const float gameMinutes = 10.0F * time.effectiveTimeScale();
+		const float gameMinutes = 10.0F * time.gameTimeScale() / 60.0F;
 		world.update(10.0F);
 		EXPECT_FLOAT_EQ(needs().at(slot).value, 100.0F - (0.02F * gameMinutes)) << "NeedsDecaySystem drains it at its own rate";
 

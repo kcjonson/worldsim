@@ -742,7 +742,7 @@ TEST_F(VisionSystemTest, TenTimesLeadIsGoneAtTheNextStepBuildAtOneTimes) {
 	sys.setUpdateInterval(1);
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
 	world.addComponent<MovementTarget>(observer, MovementTarget{.target = {50.0F, 0.0F}, .speed = 2.0F, .active = true});
-	const float		 oneTimes = time.effectiveTimeScale();
+	const float		 oneTimes = time.speedScale();
 	std::vector<int> builtAt;
 	for (int pass = 0; pass < 14; ++pass) {
 		time.setSpeed(pass >= 6 && pass <= 9 ? GameSpeed::VeryFast : GameSpeed::Normal);
@@ -1445,7 +1445,7 @@ TEST_F(VisionSystemTest, DestroyedMoverStaysAsSeenAndAReusedIndexIsAnotherMover)
 	const double seenAt = sightingOf(world, observer, gone)->lastSeenAt;
 
 	world.destroyEntity(gone);
-	clock.skipTime(10.0F);
+	clock.skipTime(10.0 * 60.0);
 	tick(sys);
 	const KnownDynamicEntity* kept = sightingOf(world, observer, gone);
 	ASSERT_NE(kept, nullptr);

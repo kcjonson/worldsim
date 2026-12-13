@@ -39,7 +39,7 @@
     <weigh fact="distance" by="-1"/>
   </query>
 
-  <action id="eat" label="Eat" seconds="2" hands="free" interruptable="false">
+  <action id="eat" label="Eat" seconds="1500" hands="free" interruptable="false">
     <consume capability="edible" count="1"/>
     <restore need="hunger" from="nutrition" scale="100"/>
     <restore need="digestion" from="nutrition" scale="-100"/>

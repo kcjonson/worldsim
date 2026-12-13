@@ -127,7 +127,7 @@ namespace ecs::test {
 			void setHunger(float value) { world.getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = value; }
 
 			void advanceGameMinutes(float minutes) {
-				time->skipTime(minutes);
+				time->skipTime(minutes * 60.0);
 				world.update(0.0F);
 			}
 
@@ -168,7 +168,7 @@ namespace ecs::test {
 					ChainRun::Running
 				);
 				world.update(0.1F);
-				world.update(2.0F);
+				world.update(25.0F); // the eat's 25 game minutes
 				world.update(0.0F);
 			}
 

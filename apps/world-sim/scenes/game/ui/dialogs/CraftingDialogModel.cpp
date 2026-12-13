@@ -6,6 +6,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/Entries.h>
 #include <ecs/components/WorkQueue.h>
+#include <ecs/systems/TimeSystem.h>
 
 #include <algorithm>
 #include <cmath>
@@ -15,12 +16,12 @@
 namespace world_sim {
 
 std::string workTimeText(float actionSeconds) {
-	// An action second is a game minute on the day clock at any speed (TimeSystem::advanceTime).
-	constexpr double kGameMinutesPerHour = 60.0;
+	constexpr double kGameSecondsPerMinute = 60.0;
 	if (actionSeconds <= 0.0F) {
 		return gameDurationText(0.0);
 	}
-	return gameDurationText(std::max(1.0, static_cast<double>(actionSeconds)) / kGameMinutesPerHour);
+	// Any work at all reads as at least a minute.
+	return gameDurationText(std::max(kGameSecondsPerMinute, static_cast<double>(actionSeconds)) / ecs::kSimulationSecondsPerGameHour);
 }
 
 std::string materialLineText(const MaterialRequirement& need) {

@@ -1,6 +1,7 @@
 #include "ColonyGoalWork.h"
 
 #include "ChainWiring.test.h"
+#include "TimeSystem.h"
 
 #include "../ClaimIndex.h"
 #include "../GoalTaskRegistry.h"
@@ -126,6 +127,7 @@ namespace ecs::test {
 		/// started at its first step as its option starts it.
 		EntityID working(std::string_view work, EntityID structure, uint64_t goal, std::vector<EvaluatedOption> options) {
 			if (world.tryGetSystem<ActionSystem>() == nullptr) {
+				world.registerSystem<TimeSystem>();
 				world.registerSystem<ActionSystem>(testing::shippedActions(), 42);
 				chains = testing::WiredChains::of(testing::shippedEntries(), testing::shippedActions(), &testing::shippedThoughtTypes(), testing::shippedVocabulary());
 				EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);

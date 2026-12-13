@@ -1522,7 +1522,7 @@ namespace ecs {
 
 	std::int64_t NavigationSystem::clockMs() const {
 		const TimeSystem* time = world != nullptr ? world->tryGetSystem<TimeSystem>() : nullptr;
-		return time != nullptr ? std::llround(time->simulationSeconds() * 1000.0) : 0;
+		return time != nullptr ? std::llround(time->walkingSeconds() * 1000.0) : 0;
 	}
 
 	void NavigationSystem::queueRemovedDetail() {

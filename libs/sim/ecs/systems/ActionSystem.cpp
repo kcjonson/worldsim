@@ -24,14 +24,8 @@
 namespace ecs {
 
 	void ActionSystem::update(float deltaTime) {
-		// Actions advance on game time, so fast-forward (3x/10x) speeds up work and pause
-		// freezes it. TimeSystem is always registered in-game; unit tools/tests that omit it
-		// fall back to real time (scale 1.0), keeping action durations equal to seconds there.
-		float timeScale = 1.0F;
-		if (auto* timeSystem = world->tryGetSystem<TimeSystem>()) {
-			timeScale = timeSystem->effectiveTimeScale();
-		}
-		const float scaledDt = deltaTime * timeScale;
+		// Actions advance in game seconds, so fast-forward (3x/10x) speeds up work and pause freezes it.
+		const float scaledDt = deltaTime * world->getSystem<TimeSystem>().gameTimeScale();
 		forgetGoneWalls();
 		builderStands.clear();
 

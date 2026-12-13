@@ -822,6 +822,7 @@ TEST_F(NavigationSystemTest, FreshMoverOnUnmeshedGroundStandsUntilHisFirstLimitL
 	sys.setChunkManager(landChunks());
 	sys.setPlacementData(&executor, &processed);
 	sys.setConstructionWorld(&cw);
+	world.registerSystem<TimeSystem>();
 	world.registerSystem<MovementSystem>();
 	world.registerSystem<PhysicsSystem>();
 	const EntityID mover = world.createEntity();
@@ -1124,7 +1125,7 @@ TEST_F(NavigationSystemTest, FellingATreeRebuildsSightAndNewGroundDoesNot) {
 	meshDisc(world, {0.0F, 0.0F}, kColonistRange);
 	const EntityID observer = sightObserver(world, {0.0F, 0.0F});
 	settle(sys);
-	time.skipTime(10.0F); // every ring has arrived
+	time.skipTime(600.0); // ten walking seconds: every ring has arrived
 	world.update(0.016F);
 	ASSERT_NE(vision.sightShape(observer)->polygon, nullptr) << "the wall puts him on the polygon path";
 	ASSERT_EQ(vision.sightBodies(observer)->bodies->size(), 2U) << "the wall and the tree";
@@ -1172,7 +1173,7 @@ TEST_F(NavigationSystemTest, ATreeOnARingIdFreedInTheSameJobIsOneEntry) {
 	meshDisc(world, {0.0F, 0.0F}, 2.0F * kColonistRange);
 	const EntityID observer = sightObserver(world, {5.0F, 0.0F});
 	settle(sys);
-	time.skipTime(10.0F);
+	time.skipTime(600.0);
 	world.update(0.016F);
 	std::vector<const vision::PlacedOccluder*> rings;
 	sys.placedOccluders().within({0, 0}, 100000, rings);
@@ -1494,7 +1495,7 @@ TEST_F(NavigationSystemTest, ALowBodyIsNoSightBodyAndStillBlocksWalking) {
 	const EntityID spawnedRock = spawnThing(world, kSightLowRock, {-5.0F, 0.0F});
 	const EntityID observer	   = sightObserver(world, {0.0F, 0.0F});
 	settle(sys);
-	time.skipTime(10.0F);
+	time.skipTime(600.0);
 	world.update(0.016F);
 
 	EXPECT_EQ(sys.placedOccluders().size(), 0U) << "neither low rock is a sight body";
@@ -1538,7 +1539,7 @@ TEST_F(NavigationSystemTest, ALowBodyIsNoSightBodyAndStillBlocksWalking) {
 	spawnThing(world, kEyeHighBox, {-5.0F, -5.0F});
 	step(world, sys);
 	step(world, sys);
-	time.skipTime(10.0F);
+	time.skipTime(600.0);
 	world.update(0.016F);
 	ASSERT_TRUE(sys.placedObstacleInNavMesh(thirdRock));
 	EXPECT_FALSE(meshClear(sys, {4.5F, 4.5F})) << "the low L is carved";
@@ -1724,7 +1725,7 @@ TEST_F(NavigationSystemTest, PlainDiscKeepsItsBuildAmongSoftTrees) {
 	meshingMover(world, {0.0F, 0.0F});
 	const EntityID observer = sightObserver(world, {0.0F, 0.0F});
 	settle(sys);
-	time.skipTime(10.0F);
+	time.skipTime(600.0);
 	world.update(0.016F);
 	ASSERT_EQ(vision.sightShape(observer)->polygon, nullptr) << "soft trees alone leave the plain disc";
 	ASSERT_EQ(vision.sightBodies(observer)->bodies->size(), 2U);
@@ -1859,7 +1860,7 @@ TEST_F(NavigationSystemTest, ForestShapeIsBuiltOnceAStepWalkingAmongSoftTrees) {
 	const EntityID observer = sightObserver(world, {0.0F, 0.0F});
 	world.addComponent<MovementTarget>(observer, MovementTarget{.target = {5.0F, 0.0F}, .speed = 6.0F, .active = true});
 	settle(sys);
-	time.skipTime(10.0F);
+	time.skipTime(600.0);
 
 	std::vector<geometry::SightSideValues> built;
 	std::uint64_t						   builds = vision.buildCount();
@@ -1947,7 +1948,7 @@ TEST_F(NavigationSystemTest, BrightRimInForestIsTheSameOnEveryPath) {
 		world.addComponent<Colonist>(observer, Colonist{});
 		joinColony(world, observer);
 		settle(sys);
-		time.skipTime(10.0F);
+		time.skipTime(600.0);
 		world.update(0.016F);
 		world.update(0.016F);
 
@@ -2028,7 +2029,7 @@ TEST_F(NavigationSystemTest, TallBodyShapeIsItsVisibilityPolygonCutByTheForestSh
 	meshingMover(world, {0.0F, 0.0F});
 	const EntityID observer = sightObserver(world, {0.0F, 0.0F});
 	settle(sys);
-	time.skipTime(10.0F);
+	time.skipTime(600.0);
 	world.update(0.016F);
 
 	const std::optional<VisionSystem::SightShape>  shape  = vision.sightShape(observer);
@@ -2088,7 +2089,7 @@ TEST_F(NavigationSystemTest, WallRunCutsItsExactShadowAmongTreesAndAStubNothing)
 		meshingMover(world, {0.0F, 0.0F});
 		const EntityID observer = sightObserver(world, {0.0F, 0.0F});
 		settle(sys);
-		time.skipTime(10.0F);
+		time.skipTime(600.0);
 		world.update(0.016F);
 
 		const std::optional<VisionSystem::SightShape>  shape  = vision.sightShape(observer);
@@ -3033,6 +3034,7 @@ TEST_F(NavigationSystemTest, LandingClearingLeavesTheCrewOnClearGround) {
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
 	sys.setChunkManager(landChunks());
 	sys.setPlacementData(&executor, &processed);
+	world.registerSystem<TimeSystem>();
 	world.registerSystem<MovementSystem>();
 	world.registerSystem<PhysicsSystem>();
 
@@ -3984,6 +3986,7 @@ TEST_F(NavigationSystemTest, WalkerShovedIntoAnObstacleKeepsItsTask) {
 
 		AIDecisionSystem& ai = world.registerSystem<AIDecisionSystem>(AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
 		ai.setNavigationSystem(&nav);
+		world.registerSystem<TimeSystem>();
 		world.registerSystem<MovementSystem>();
 		world.registerSystem<PhysicsSystem>();
 		auto& collision = world.registerSystem<PlacedObstacleCollisionSystem>();
@@ -4399,6 +4402,7 @@ namespace {
 			settle(nav);
 			ai = &world.registerSystem<AIDecisionSystem>(AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
 			ai->setNavigationSystem(&nav);
+			world.registerSystem<TimeSystem>();
 			world.registerSystem<MovementSystem>();
 			world.registerSystem<PhysicsSystem>();
 			auto& collision = world.registerSystem<PlacedObstacleCollisionSystem>();
@@ -5071,6 +5075,7 @@ TEST_F(NavigationSystemTest, LongMoveOrderKeepsItsGroundWhileTheCameraWanders) {
 	auto& ai =
 		world.registerSystem<AIDecisionSystem>(AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
 	ai.setNavigationSystem(&nav);
+	world.registerSystem<TimeSystem>();
 	world.registerSystem<MovementSystem>();
 	world.registerSystem<PhysicsSystem>();
 	NeedsComponent& needs = *world.getComponent<NeedsComponent>(colonist);
@@ -5844,7 +5849,7 @@ TEST_F(NavigationSystemTest, UrgentLimitLandsThroughAHold) {
 	NavigationSystem& sys = field.sys;
 	TimeSystem&		  time = field.world.registerSystem<TimeSystem>();
 	time.setSpeed(GameSpeed::VeryFast);
-	const float		stride = MovementTarget{}.speed * time.effectiveTimeScale() * kTick;
+	const float		stride = MovementTarget{}.speed * time.speedScale() * kTick;
 	const glm::vec2 from{64.0F, 130.0F}; // beside the field, his limit reaching past its meshed ground
 	const EntityID	walker = field.world.createEntity();
 	field.world.addComponent<Position>(walker, Position{from});
@@ -6703,7 +6708,7 @@ TEST_F(NavigationSystemTest, WalkersNeverSeePastTheMesh) {
 		}
 		settle(sys);
 		sys.resetNavQueryStats();
-		const float stride = MovementTarget{}.speed * time.effectiveTimeScale() * kTick;
+		const float stride = MovementTarget{}.speed * time.speedScale() * kTick;
 		for (int tick = 0; static_cast<float>(tick) * stride < distance; ++tick) {
 			for (const EntityID w : walkers) {
 				world.getComponent<Position>(w)->value.x += stride;
@@ -6752,7 +6757,7 @@ TEST_F(NavigationSystemTest, MoverWhoseUrgentLimitCannotLandStopsShortAndWalksOn
 	const float r		= kDefaultSightRadius + NavigationSystem::kSightBufferMeters;
 	const float step	= static_cast<float>(NavigationSystem::kLimitRetakeStepMm) / 1000.0F;
 	const float reach	= static_cast<float>(geometry::nav::limitCircumradius(nav::toMm(glm::vec2{r, 0.0F}).x)) / 1000.0F + NavigationSystem::footprintReachMeters();
-	const float stride	= MovementTarget{}.speed * world.getSystem<TimeSystem>().effectiveTimeScale() / 60.0F;
+	const float stride	= MovementTarget{}.speed * world.getSystem<TimeSystem>().speedScale() / 60.0F;
 	const float stopMin = edge - reach - step - stride + (r - kDefaultSightRadius);
 	const float stopMax = edge - reach + (r - kDefaultSightRadius);
 
@@ -6810,7 +6815,7 @@ TEST_F(NavigationSystemTest, MoverInsideGroundOthersMeshedIsNeitherUrgentNorStop
 	ASSERT_GT(sys.navQueryStats().groundWaterWallPatches, 0U) << "his first limit reaches past the meshed ground";
 	sys.resetNavQueryStats();
 
-	const float		stride	 = MovementTarget{}.speed * time.effectiveTimeScale() / 60.0F;
+	const float		stride	 = MovementTarget{}.speed * time.speedScale() / 60.0F;
 	const Position& position = *world.getComponent<Position>(walker);
 	for (int tick = 0; tick < 600 && world.getComponent<Task>(walker)->state == TaskState::Moving; ++tick) {
 		const float before = position.value.x;

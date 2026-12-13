@@ -5,10 +5,8 @@
 // This system runs first (priority 10) and provides:
 // - Day/season/time tracking
 // - Game speed control (pause, 1x, 3x, 10x)
-// - Effective time scale for other systems to query
-//
-// Other systems should call effectiveTimeScale() to get
-// speed-adjusted dt rather than using raw deltaTime.
+// - The two multipliers other systems scale the frame's real deltaTime by: speedScale() for walking and what
+//   follows a walk, gameTimeScale() for everything on game time (docs/design/features/game-clock.md)
 
 #include "../ClockTime.h"
 #include "../ISystem.h"
@@ -34,8 +32,13 @@ enum class Season {
 /// Returns display name for a season
 [[nodiscard]] const char* seasonName(Season season);
 
-/// One game minute on the day clock is one TimeSystem::simulationSeconds() unit.
-inline constexpr double kSimulationSecondsPerGameHour = 60.0;
+/// Game seconds per real second at 1x: one real second is one game minute, on every planet.
+inline constexpr float kClockRate = 60.0F;
+
+/// TimeSystem::simulationSeconds() counts game seconds.
+inline constexpr double kSimulationSecondsPerGameHour = 3600.0;
+/// A 24-hour duration day, the unit long durations (thoughts, memory, low-mood windows) are counted in, whatever
+/// the planet's solar day is.
 inline constexpr double kSimulationSecondsPerGameDay = 24.0 * kSimulationSecondsPerGameHour;
 
 /// Game time state snapshot (for UI/serialization)
@@ -75,21 +78,23 @@ class TimeSystem : public ISystem {
 	/// earlier moment's clock time can't be worked back from its simulation seconds: stamp it when it happens.
 	[[nodiscard]] ClockTime clockTime() const;
 
-	/// Scaled seconds since the colony started: every frame's deltaTime * effectiveTimeScale(), the time
-	/// actions and movement run on, plus any skipTime. Stops while paused, runs 3x or 10x at speed, never
-	/// goes back (setTimeOfDay leaves it alone). Timers that outlive a frame (regrowth) stamp against it.
+	/// Game seconds since the colony started: every frame's deltaTime * gameTimeScale(), the time actions,
+	/// needs and timers run on, plus any skipTime. Stops while paused, never goes back (setTimeOfDay leaves it
+	/// alone). Timers that outlive a frame (regrowth) stamp against it.
 	[[nodiscard]] double simulationSeconds() const { return elapsedSimulationSeconds; }
+	/// simulationSeconds() without the clock rate: real seconds at the player's speed. What is timed against
+	/// a walk rather than the clock (a forest ring's arrival in sight) reads it.
+	[[nodiscard]] double walkingSeconds() const { return elapsedSimulationSeconds / static_cast<double>(kClockRate); }
 
 	// --- Time Scale (for other systems) ---
-	/// Returns the effective time multiplier for this frame (game-minutes per real-second).
-	/// Returns 0.0 when paused. NOTE: this also scales MovementSystem/PhysicsSystem integration, so
-	/// baseTimeScale must stay a pure speed multiplier -- do not repurpose it as a clock-rate knob, or
-	/// colonists would move at that rate (e.g. baseTimeScale 60 => 60x movement, not just a fast clock).
-	[[nodiscard]] float effectiveTimeScale() const;
+	/// The player's speed: 0 paused, then 1, 3 or 10. Walking, the physics under it, and the vision that
+	/// follows a walk scale the frame's real seconds by this alone, so a walk keeps its on-screen pace.
+	[[nodiscard]] float speedScale() const;
+	/// Game seconds per real second this frame, speedScale() * kClockRate. Everything on game time (actions,
+	/// needs, the clock) scales the frame's real seconds by it.
+	[[nodiscard]] float gameTimeScale() const { return speedScale() * kClockRate; }
 
 	// --- Configuration ---
-	/// Set game-minutes per real-second at 1x speed (default: 1.0)
-	void setBaseTimeScale(float gameMinutesPerSecond) { baseTimeScale = gameMinutesPerSecond; }
 
 	/// Days per season (default: 15)
 	void setDaysPerSeason(int days) { daysPerSeason = days; }
@@ -97,8 +102,8 @@ class TimeSystem : public ISystem {
 	// --- DEV/TEST time control ---
 	/// Jump the clock to a time of day (hours, wrapped into [0,24)); day unchanged.
 	void setTimeOfDay(float hours);
-	/// Advance the clock by gameMinutes, rolling day/season the normal way. No-op for <= 0.
-	void skipTime(float gameMinutes);
+	/// Advance the clock by gameSeconds, rolling day/season the normal way. No-op for <= 0.
+	void skipTime(double gameSeconds);
 
   private:
 	// Time state
@@ -112,13 +117,12 @@ class TimeSystem : public ISystem {
 	GameSpeed previousSpeed = GameSpeed::Normal;  // For pause/resume
 
 	// Configuration
-	float baseTimeScale = 1.0F;	 // Game-minutes per real-second at 1x
 	int daysPerSeason = 15;
 
 	// Speed multipliers
 	static constexpr float kSpeedMultipliers[] = {0.0F, 1.0F, 3.0F, 10.0F};
 
-	void advanceTime(float gameMinutes);
+	void advanceTime(double gameSeconds);
 };
 
 class World;
