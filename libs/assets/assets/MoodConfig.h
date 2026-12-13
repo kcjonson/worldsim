@@ -69,7 +69,8 @@ namespace assets {
 	/// How a colonist's affinity for a low-mood behavior moves: his baseline is `start` with the behavior's own
 	/// `<affinity>` shifts (an attribute row its own `add`, a trait row `traitShift`), held at `baselineMost`; the behavior
 	/// rises by `rise` when it is picked, to at most `most` in all, and every other drifts back toward its baseline by
-	/// `driftPerGameHour`.
+	/// `driftPerGameHour`. An affinity at `tendencyAt` or above is a tendency, which the player is shown by its behavior's
+	/// `tendency` name.
 	struct EpisodeAffinity {
 		float start = 0.0F;
 		float rise = 0.0F;
@@ -77,6 +78,7 @@ namespace assets {
 		float driftPerGameHour = 0.0F;
 		float traitShift = 0.0F;
 		float baselineMost = 0.0F;
+		float tendencyAt = 0.0F;
 	};
 
 	/// A creature's mood episodes: the roll, personality's slide of the curve, the relief sizes, and how affinities move;

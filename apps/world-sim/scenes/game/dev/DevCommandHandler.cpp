@@ -1816,7 +1816,9 @@ namespace world_sim {
 		bool first = true;
 		for (const ecs::AIDecisionSystem::AffinityReading& reading : m_ctx.world->getSystem<ecs::AIDecisionSystem>().affinitiesOf(colonist)) {
 			out << (first ? "" : ",") << "{\"behavior\":\"" << jsonEscape(*reading.behavior) << "\",\"affinity\":" << reading.affinity
-				<< ",\"baseline\":" << reading.baseline << "}";
+				<< ",\"baseline\":" << reading.baseline << ",\"tendency\":"
+				<< (reading.tendency != nullptr ? "\"" + jsonEscape(*reading.tendency) + "\"" : std::string("null"))
+				<< ",\"picksThisSeason\":" << reading.picksThisSeason << "}";
 			first = false;
 		}
 		out << "],\"lastRoll\":[";

@@ -168,6 +168,13 @@ namespace ecs {
 	struct BehaviorAffinity {
 		assets::EntryHandle<assets::BehaviorEntry> behavior;
 		float									   learned = 0.0F;
+		/// The season of his latest pick of it (TimeSystem::seasonNumber) and his picks of it in that season, which his Bio
+		/// counts while it is the current season.
+		int		 pickedInSeason = 0;
+		uint32_t picksInSeason = 0;
+
+		/// His picks of it in `season`: none when his latest came in another.
+		[[nodiscard]] uint32_t picksIn(int season) const { return pickedInSeason == season ? picksInSeason : 0U; }
 	};
 
 	/// One behavior's weight in a colonist's roll.
