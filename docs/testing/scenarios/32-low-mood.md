@@ -1,7 +1,7 @@
 # Scenario 32: Low mood
 
 **Status:** ready  
-**Last verified:** 2026-12-13, in the game by dev verbs, state readbacks, and screenshots: steps 1 to 20 as setup; 12 and 13 with the game running, with the game's own pause, and with the app paused; 23 to 32, 40 and 41, 44 and 45 (tired), 49, 51 to 53, 55, 56, 59 to 62 with Rin and Clementine pinned, 69 to 71, 73 to 77, the binge (79 to 81) with Berries, 82 to 92 with Mushroom Stew, 98 and 99, 105 to 108 and 114 with Rin and Ada pinned, and 115, 119 to 122 (lint at 100%). Step 77 failed: in two rolls under 25 next to a Storage Box of Mushroom Stew, `human/hoard` was not among those weighed, while the dev verb starts it. Step 108 ran out its hours after five bursts. Every other step was last run on 2026-12-12, before these edits
+**Last verified:** 2026-12-13, in the game by dev verbs, state readbacks, and screenshots: steps 1 to 20 as setup; 12 and 13 with the game running, with the game's own pause, and with the app paused; 23 to 32, 40 and 41, 44 and 45 (tired), 49, 51 to 53, 55, 56, 59 to 62 with Rin and Clementine pinned, 69 to 71, 73 to 76, the binge (79 to 81) with Berries, 82 to 92 with Mushroom Stew, 98 and 99, 105 to 108 and 114 with Rin and Ada pinned, and 115, 119 to 122 (lint at 100%); 73 to 77 again on a fresh game, where the roll weighed `human/hoard` (2.58 at mood 19.8, 8.8 m from the Storage Box) and drew it. Step 108 ran out its hours after five bursts. Every other step was last run on 2026-12-12, before these edits
 
 A colonist whose mood falls far enough is named in a warning toast, once a drop: hovering at the band's edge tells
 the player nothing more for six game hours, though a fall to a worse band does. A low colonist's info panel names
@@ -33,8 +33,8 @@ episodes of his own between steps; that is the game, and `what=colonists` shows 
   18. Any relief he gets ends the whole `bottled_up` stack.
 - **A skip moves the clock only.** `/api/dev/time?skip=` ages thoughts and moves his mood, and nothing he is doing
   advances: a sleeper stays asleep at the energy he had. To let an act run, use `speed=` and wait.
-- **Cooldowns.** An episode he had is not weighed again until its cooldown passes (a day at most). Before a step that
-  waits for a roll of his own, `/api/dev/time?skip=25h`, then lower his mood.
+- **Cooldowns.** After an episode ends he rolls nothing until its cooldown passes (a day at most), whichever behavior
+  it was. Before a step that waits for a roll of his own, `/api/dev/time?skip=25h`, then lower his mood.
 - **Pinning.** Hold a colonist in place by teleporting him back to his spot whenever `what=colonists` shows him more
   than 1 m off it (a shell loop polling once a real second does it). Selecting someone else does not undo it, as Draft
   would; read a pinned colonist's state and thoughts in `what=colonists`, or select him. Pin only the colonist on the
@@ -146,7 +146,7 @@ Berry bush within 15 m of the Storage Box: a colonist near a bush eats from it r
 74. `/api/dev/give?material=MushroomStew&n=2&where=storage&at=<x+4>,<y>`: `what=storage` reads 2 Mushroom Stew in it.
 75. `/api/dev/need?colonist=ID&need=hunger&value=100`, and `need=digestion&value=100`.
 76. `/api/dev/time?skip=25h`, then lower Bob's mood under 25 (Preconditions).
-77. `/api/dev/time?speed=3`, setting his hunger to 100 again whenever it reads under 85; once his `lastRoll` in `what=colonists` changes: `human/binge_eat` is not among the behaviors it weighed (he is full), and `human/hoard` is; set `speed=1` and wait out any episode he rolled.
+77. `/api/dev/time?speed=3`, setting his hunger to 100 again whenever it reads under 85; once his `lastRoll` in `what=colonists` changes: `human/binge_eat` is not among the behaviors it weighed (he is full), and `human/hoard` is, as long as he stood within 15 m of the Storage Box at the roll (it weighs about 2.6 at mood 20). Set `speed=1` and wait out any episode he rolled; if it was the hoard, he has both Mushroom Stew: step 84 until his pack holds no food, then step 74 again.
 78. `/api/dev/need?colonist=ID&need=hunger&value=40`, and `need=digestion&value=100`: what he eats in a binge drains his digestion, and a gut emergency ends the episode unfinished, with no relief.
 79. `/api/dev/episode?colonist=ID&behavior=human/binge_eat`: his card reads "Stress eating" with the badge; he walks to the Storage Box, and no toast comes on the way.
 80. As he takes from it: a warning toast, "Bob" over "Stress eating", once; `what=storage` reads 1 Mushroom Stew.
