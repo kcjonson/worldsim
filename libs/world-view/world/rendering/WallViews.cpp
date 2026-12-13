@@ -85,6 +85,9 @@ namespace worldview {
 		// The look sets the lift and where an opening's notch stops (section 5.5), so a view follows both.
 		const bool sameLook = input.look == look;
 		look = input.look;
+		// A step's reference view comes back from the builder here, so it is the graph's view before the committed pass
+		// asks which graphs have none.
+		collectFinished();
 		// Section 9: at rest only the work on the walls is read, and a graph is keyed and built again where a wall
 		// came to another step.
 		if (input.world.version() == shapesVersion && input.viewRevision == shapesViewRevision && input.renderingRevision == keysRenderingRevision &&
@@ -99,6 +102,7 @@ namespace worldview {
 			if (moved) {
 				listUndrawable();
 			}
+			wantReferences();
 			return;
 		}
 		lift = nextLift;
@@ -177,11 +181,30 @@ namespace worldview {
 			keyViews(graph, input);
 		}
 		listUndrawable();
+		wantReferences();
+	}
+
+	void WallViews::wantReferences() {
+		// Asked for in every sync until it lands, in view or not: a request the builder is not asked for again is dropped.
+		for (const Graph& graph : graphs) {
+			const std::uint64_t key = graph.viewKeys[referenceLevel];
+			if (graph.referenceKey != key) {
+				builder.want({
+					.graph = graph.serial,
+					.viewKey = key,
+					.formKey = graph.formKeys[referenceLevel],
+					.level = referenceLevel,
+					.pixelsPerMeter = levels[referenceLevel],
+					.snapshot = graph.snapshot,
+				});
+			}
+		}
 	}
 
 	bool WallViews::readSteps(Graph& graph, const WallViewsSync& input) const {
 		bool moved = graph.steps.size() != graph.shape.segments.size();
 		graph.steps.resize(graph.shape.segments.size(), 0);
+		graph.takenDown.resize(graph.shape.segments.size(), 0);
 		for (std::size_t segment = 0; segment < graph.steps.size(); ++segment) {
 			// Section 5.6: a blueprint stands as far as the work done on it, a built wall whole until its teardown
 			// has begun, and then as far as the work still in it.
@@ -194,8 +217,11 @@ namespace worldview {
 			if (work != nullptr && (!built || (work->demolishing && work->teardownBegun))) {
 				steps = construction::wallHeightSteps(work->progress(), fullHeightSteps);
 			}
-			moved = moved || steps != graph.steps[segment];
+			// Section 7.8: a blueprint ordered taken down again runs down as a built wall does, with no wireframe.
+			const std::uint8_t takenDown = !built && work != nullptr && work->demolishing ? 1 : 0;
+			moved = moved || steps != graph.steps[segment] || takenDown != graph.takenDown[segment];
 			graph.steps[segment] = steps;
+			graph.takenDown[segment] = takenDown;
 		}
 		return moved;
 	}
@@ -207,9 +233,13 @@ namespace worldview {
 		base = hashFloat(base, lift);
 		base = foundation::hashCombine(base, static_cast<std::uint64_t>(look));
 		base = hashFloat(base, keysHeightMeters);
-		const std::uint64_t steps =
-			foundation::hashBytes(graph.steps.data(), graph.steps.size() * sizeof(std::uint16_t), foundation::hashCombine(foundation::kFnvOffset, fullHeightSteps));
+		const std::uint64_t steps = foundation::hashBytes(
+			graph.takenDown.data(),
+			graph.takenDown.size(),
+			foundation::hashBytes(graph.steps.data(), graph.steps.size() * sizeof(std::uint16_t), foundation::hashCombine(foundation::kFnvOffset, fullHeightSteps))
+		);
 		bool moved = false;
+		bool sameForm = true; // the reference level's
 		for (std::size_t level = 0; level < assets::kMaxDetailLevels; ++level) {
 			const bool			listed = level < levels.size();
 			const std::uint64_t form = listed ? hashFloat(base, levels[level]) : 0;
@@ -218,6 +248,7 @@ namespace worldview {
 											   )
 											 : 0;
 			if (form != graph.formKeys[level]) {
+				sameForm = sameForm && level != referenceLevel;
 				// Its meshes are another wall's shape. The reference level's stay until the view built below takes
 				// their place at the next draw; another level's go, and the reference level draws.
 				LevelView& levelView = graph.levelViews[level];
@@ -232,9 +263,39 @@ namespace worldview {
 			graph.formKeys[level] = form;
 			graph.viewKeys[level] = key;
 		}
-		if (moved) {
-			graph.regions = construction::wallRegions(graph.shape, graph.steps);
-			buildView(graph, input);
+		if (!moved) {
+			return;
+		}
+		graph.regions = construction::wallRegions(graph.shape, graph.steps, graph.takenDown);
+		// Section 9: a height step alone, on a graph with a view that stands. Building it here would cost the frame
+		// the whole graph's view for one wall's step, so the builder builds it, and the view that stands, whose strips
+		// are the same cut's, draws until it lands.
+		const bool stepAlone = sameForm && graph.snapshot != nullptr && graph.viewRevision == input.viewRevision &&
+							   graph.renderingRevision == input.renderingRevision && graph.view.error.empty() && !graph.view.chunks.empty();
+		if (stepAlone) {
+			WallBuild build = *graph.snapshot;
+			build.regions = graph.regions;
+			graph.snapshot = std::make_shared<const WallBuild>(std::move(build));
+			return;
+		}
+		buildView(graph, input);
+	}
+
+	void WallViews::takeReference(Graph& graph, WallView view, std::uint64_t key) {
+		graph.view = std::move(view);
+		graph.referenceKey = key;
+		++builds;
+		if (!graph.view.error.empty()) {
+			LOG_WARNING(Engine, "%s", graph.view.error.c_str());
+		}
+		if (!graph.view.warning.empty()) {
+			LOG_WARNING(Engine, "%s", graph.view.warning.c_str());
+		}
+		if (graph.view.chunks.empty()) {
+			// Nothing replaces the old views' meshes, so they go now, at every level.
+			for (LevelView& levelView : graph.levelViews) {
+				levelView = LevelView{};
+			}
 		}
 	}
 
@@ -283,22 +344,9 @@ namespace worldview {
 			build.openings.push_back(look);
 		}
 
-		graph.view = buildWallView(build);
-		++builds;
-		if (!graph.view.error.empty()) {
-			LOG_WARNING(Engine, "%s", graph.view.error.c_str());
-		}
-		if (!graph.view.warning.empty()) {
-			LOG_WARNING(Engine, "%s", graph.view.warning.c_str());
-		}
+		takeReference(graph, buildWallView(build), graph.viewKeys[referenceLevel]);
 		graph.viewRevision = input.viewRevision;
 		graph.renderingRevision = input.renderingRevision;
-		if (graph.view.chunks.empty()) {
-			// Nothing replaces the old views' meshes, so they go now, at every level.
-			for (LevelView& levelView : graph.levelViews) {
-				levelView = LevelView{};
-			}
-		}
 		const float wallHeightMeters = build.wallHeightMeters;
 		graph.snapshot = std::make_shared<const WallBuild>(std::move(build));
 
@@ -335,13 +383,37 @@ namespace worldview {
 	}
 
 	void WallViews::collectFinished() {
+		bool landed = false; // a reference view
 		for (LevelBuilder<WallViewKey, WallView>::Finished& done : builder.takeFinished()) {
 			Graph* graph = graphOf(done.key.graph);
-			if (graph == nullptr || graph->viewKeys[done.key.level] != done.key.viewKey) {
-				continue; // the graph went, or was keyed anew while this built; wanted again, it is asked for again
+			if (graph == nullptr || graph->formKeys[done.key.level] != done.key.formKey) {
+				continue; // the graph went, or took another shape, cut, lift, or density while this built
+			}
+			// Keyed anew while it built (a wall came to another step, a config moved): the view is still newer than
+			// the one the level draws, and goes up. Dropped, steps that come faster than a build takes would hold
+			// the level at an old height for as long as they came. The builder takes one key of a graph's level at a
+			// time, in the order they were asked for, so a view never follows a newer one; the key that stands is
+			// asked for again at the next draw.
+			const bool latest = graph->viewKeys[done.key.level] == done.key.viewKey;
+			if (done.key.level == referenceLevel) {
+				// A step's reference view. One that threw, the builder logged: the view that stands stays, and the
+				// key is not asked for again. A graph built here since (a config moved) holds a newer view than this.
+				if (graph->referenceKey == graph->viewKeys[referenceLevel]) {
+					continue;
+				}
+				if (done.result.has_value()) {
+					takeReference(*graph, std::move(*done.result), done.key.viewKey);
+					landed = true;
+				} else if (latest) {
+					graph->referenceKey = done.key.viewKey;
+				}
+				continue;
 			}
 			LevelView& levelView = graph->levelViews[done.key.level];
 			if (!done.result.has_value() || !done.result->error.empty() || done.result->chunks.empty()) {
+				if (!latest) {
+					continue;
+				}
 				// A build that threw, the builder logged. The nearest level draws while this key stands, and a view the
 				// level kept from an older config goes: nothing will take its place.
 				if (done.result.has_value() && !done.result->error.empty()) {
@@ -358,6 +430,9 @@ namespace worldview {
 			levelView.builtKey = done.key.viewKey;
 			uploadQueue.push_back({.graph = done.key.graph, .level = done.key.level});
 		}
+		if (landed) {
+			listUndrawable();
+		}
 	}
 
 	void WallViews::uploadWaiting(UploadBudget& uploads) {
@@ -365,11 +440,8 @@ namespace worldview {
 			const Waiting next = uploadQueue.front();
 			Graph*		  graph = graphOf(next.graph);
 			LevelView*	  levelView = graph != nullptr ? &graph->levelViews[next.level] : nullptr;
-			if (levelView == nullptr || !levelView->built.has_value() || levelView->builtKey != graph->viewKeys[next.level]) {
-				// The graph went, or was keyed anew while the view waited; a view keyed since has its own place in the queue.
-				if (levelView != nullptr && levelView->builtKey != graph->viewKeys[next.level]) {
-					levelView->built.reset();
-				}
+			if (levelView == nullptr || !levelView->built.has_value()) {
+				// The graph went or took another form, or a view built since went up at an earlier place in the queue.
 				uploadQueue.pop_front();
 				continue;
 			}
@@ -397,7 +469,14 @@ namespace worldview {
 		if (levelView.residentKey == key || levelView.failedKey == key || (levelView.built.has_value() && levelView.builtKey == key)) {
 			return;
 		}
-		builder.want({.graph = graph.serial, .viewKey = key, .level = level, .pixelsPerMeter = levels[level], .snapshot = graph.snapshot});
+		builder.want({
+			.graph = graph.serial,
+			.viewKey = key,
+			.formKey = graph.formKeys[level],
+			.level = level,
+			.pixelsPerMeter = levels[level],
+			.snapshot = graph.snapshot,
+		});
 	}
 
 	void WallViews::releaseUndrawn() {
@@ -445,7 +524,7 @@ namespace worldview {
 			// The reference level is on the GPU before anything of the graph draws, outside the budget, so a wall is in
 			// every frame from the one it is built in.
 			LevelView& reference = graph.levelViews[referenceLevel];
-			if (reference.residentKey != graph.viewKeys[referenceLevel]) {
+			if (reference.residentKey != graph.referenceKey) {
 				std::vector<cedar::InstancedMeshHandle> handles;
 				for (const WallViewChunk& chunk : graph.view.chunks) {
 					handles.push_back(cedar::Primitives::uploadInstancedMesh(chunk.mesh, 1));
@@ -453,7 +532,7 @@ namespace worldview {
 				reference.handles = std::move(handles); // the old view's meshes are released as the new one takes their place
 				reference.strips = graph.view.strips;
 				measure(reference);
-				reference.residentKey = graph.viewKeys[referenceLevel];
+				reference.residentKey = graph.referenceKey;
 			}
 			if (cameraLevel != referenceLevel) {
 				wantLevel(graph, cameraLevel);
@@ -541,6 +620,9 @@ namespace worldview {
 		report.levelBuilds = levelBuilds;
 		report.viewKeys = keyComputations;
 		report.pending = levelsAwaited;
+		report.stepsBehind = static_cast<std::size_t>(std::count_if(graphs.begin(), graphs.end(), [&](const Graph& graph) {
+			return graph.referenceKey != graph.viewKeys[referenceLevel];
+		}));
 		report.fullHeightSteps = fullHeightSteps;
 		report.level = cameraLevel < levels.size() ? levels[cameraLevel] : 0.0F;
 		for (const float density : levels) {

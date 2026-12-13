@@ -84,6 +84,20 @@ namespace {
 			});
 		}
 
+		/// Syncs until every graph's reference view has caught up with its walls' steps. A step's view is built off this
+		/// thread, and the builder starts what a frame's end has kept.
+		void settle() {
+			for (int waited = 0; waited < 5000; ++waited) {
+				sync();
+				if (views->report().stepsBehind == 0) {
+					return;
+				}
+				views->endFrame();
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			ADD_FAILURE() << "a step's view never arrived";
+		}
+
 		/// Whether a view draws a vertex in `color`'s red, green, and blue.
 		static bool drawsColor(const worldview::WallView& view, const cedar::Color& color) {
 			for (const worldview::WallViewChunk& chunk : view.chunks) {
@@ -266,7 +280,8 @@ namespace {
 	}
 
 	// Section 5.6: a wall stands as far as its blueprint's work has gone, in steps of the height step. Work within a
-	// step keys and builds nothing; a step rebuilds its own graph's view and no other.
+	// step keys and builds nothing; a step rebuilds its own graph's view and no other, off this thread (section 9),
+	// the view that stands drawing until it arrives. A blueprint taken down again loses its wireframe.
 	TEST_F(WallViewsTest, ProgressStepRebuildsOneGraph) {
 		buildBase();
 		const construction::SegmentId planned = wall({12000, 0}, {12000, 4000}, construction::FoundationState::Blueprint);
@@ -290,8 +305,13 @@ namespace {
 		EXPECT_EQ(views->report().viewBuilds, 3U);
 		EXPECT_EQ(views->report().viewKeys, 3U);
 
+		// The step's view is the builder's to build: this thread keys the graph and goes on drawing the view that stands.
 		work.workDone = 50.0F;
 		sync();
+		EXPECT_EQ(views->report().viewBuilds, 3U);
+		EXPECT_EQ(views->report().stepsBehind, 1U);
+		EXPECT_FALSE(drawsColor(*views->views().back(), cap));
+		settle();
 		EXPECT_EQ(views->report().viewBuilds, 4U);
 		EXPECT_EQ(views->report().viewKeys, 4U);
 		EXPECT_EQ(views->report().graphs.back().heightSteps, std::vector<std::uint16_t>{25});
@@ -302,6 +322,21 @@ namespace {
 		}
 		EXPECT_EQ(views->report().viewBuilds, 4U);
 		EXPECT_EQ(views->report().viewKeys, 4U);
+
+		// Section 7.8: the blueprint ordered taken down again stands as it stood, with no wireframe, and runs down.
+		const assets::StyleColor& line = assets::ConstructionRegistry::Get().rendering().wall.outlineColor;
+		const cedar::Color		  wireframe{line.r, line.g, line.b, 1.0F};
+		EXPECT_TRUE(drawsColor(*views->views().back(), wireframe));
+		work.demolishing = true;
+		settle();
+		EXPECT_EQ(views->report().viewBuilds, 5U);
+		EXPECT_EQ(views->report().graphs.back().heightSteps, std::vector<std::uint16_t>{25});
+		EXPECT_TRUE(drawsColor(*views->views().back(), cap));
+		EXPECT_FALSE(drawsColor(*views->views().back(), wireframe));
+		work.workDone = 20.0F;
+		settle();
+		EXPECT_EQ(views->report().graphs.back().heightSteps, std::vector<std::uint16_t>{10});
+		EXPECT_FALSE(drawsColor(*views->views().back(), wireframe));
 	}
 
 	// Section 5.6: a built wall stands whole under a demolition order until the work on it begins, then runs down as
@@ -339,7 +374,7 @@ namespace {
 		EXPECT_EQ(views->report().viewBuilds, 1U);
 
 		work.teardownBegun = true;
-		sync();
+		settle();
 		EXPECT_EQ(views->report().graphs.front().heightSteps, std::vector<std::uint16_t>{20});
 		EXPECT_EQ(views->report().viewBuilds, 2U);
 		// A whole Standard wall's cap reaches 0.16 m up the screen from its north edge, and at 20 steps of 50, 0.064 m.
@@ -347,7 +382,7 @@ namespace {
 		EXPECT_FALSE(drawsColor(*views->views().front(), wireframe));
 
 		work.workDone = 0.0F;
-		sync();
+		settle();
 		EXPECT_EQ(views->report().graphs.front().heightSteps, std::vector<std::uint16_t>{0});
 		EXPECT_EQ(views->views().front()->vertexCount, 0U);
 	}
@@ -484,6 +519,32 @@ namespace {
 		}
 		const worldview::WallViewsReport settled = framesUntil(48.0F, false, arrived(6));
 		EXPECT_EQ(residentAt(settled, 48.0F), 2U);
+	}
+
+	// Section 9: a wall that comes to another step in every frame keys its graph anew faster than a level builds. The
+	// level still lands while the wall goes on rising, a build behind, and shows the last height once the wall rests.
+	TEST_F(WallLevelsTest, ALevelLandsWhileItsWallKeepsRising) {
+		const construction::SegmentId planned = wall({0, 0}, {4000, 0}, construction::FoundationState::Blueprint);
+		ecs::World					  entities;
+		const ecs::EntityID			  entity = entities.createEntity();
+		ecs::StructureBlueprint&	  work = entities.addComponent<ecs::StructureBlueprint>(entity);
+		work.phase = ecs::StructureBlueprint::BuildPhase::UnderConstruction;
+		work.workTotal = 100.0F;
+		ASSERT_TRUE(world.setSegmentEntity(planned, entity));
+		worked = &entities;
+		bool landed = false;
+		for (int count = 1; count <= 400 && !landed; ++count) {
+			work.workDone = static_cast<float>(1 + count % 47) * 2.0F; // another step in every frame
+			landed = residentAt(frame(48.0F), 48.0F) == 1;
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		EXPECT_TRUE(landed) << "the level was held back for as long as the wall rose";
+		work.workDone = 90.0F;
+		const worldview::WallViewsReport rested =
+			framesUntil(48.0F, false, [](const worldview::WallViewsReport& report) { return report.pending == 0 && report.stepsBehind == 0; });
+		EXPECT_EQ(rested.graphs.front().heightSteps, std::vector<std::uint16_t>{45});
+		EXPECT_EQ(rested.graphs.front().level, 48.0F);
+		EXPECT_EQ(residentAt(rested, 48.0F), 1U);
 	}
 
 	// Section 10: a view switch builds each graph's reference view again at the other lift on this thread in the frame

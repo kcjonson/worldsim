@@ -737,6 +737,7 @@ namespace {
 				}
 				return std::string("{\"view\":\"") + worldview::wallViewName(report.look) + "\",\"lift\":" + lift +
 					   ",\"level\":" + cameraLevel + ",\"levels\":[" + levels + "],\"pending\":" + std::to_string(report.pending) +
+					   ",\"stepsBehind\":" + std::to_string(report.stepsBehind) +
 					   ",\"fullHeightSteps\":" + std::to_string(report.fullHeightSteps) +
 					   ",\"graphs\":[" + graphs + "],\"stripsDrawn\":" + std::to_string(report.stripsDrawn) +
 					   ",\"chunksDrawn\":" + std::to_string(report.chunksDrawn) + ",\"viewBuilds\":" + std::to_string(report.viewBuilds) +
