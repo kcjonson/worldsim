@@ -93,6 +93,7 @@ namespace world_sim {
 			std::function<void(const std::string&)> onOpeningThicknessSelected;		 ///< Called when a door or window thickness preset is clicked
 			std::function<void(bool)>				onSubtractToggled; ///< Called when Modify's Add and Subtract toggle is clicked
 			std::function<void()>					onRoomsToggle; ///< Called when the GameplayBar Rooms toggle is clicked
+			std::function<void()>					onWallViewStep; ///< Called when the GameplayBar wall view button is clicked
 			std::function<void()>					onKeyGuideOpened; ///< Called when the collapsed key guide's chip is clicked
 		};
 
@@ -145,6 +146,8 @@ namespace world_sim {
 		// The key guide over the strip, for the drawing tool on (none while none is).
 		void			   setKeyGuide(std::optional<ToolKind> tool, bool placing, const DrawingSettings& settings, bool collapsed);
 		void			   setRoomsOverlayActive(bool active);
+		// The wall view shown, which the GameplayBar's wall view button names.
+		void			   setWallLook(worldview::WallLook look);
 
 		void			   showColonistDetails(ecs::EntityID colonistId);
 		void			   hideColonistDetails();

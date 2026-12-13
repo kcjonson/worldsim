@@ -339,6 +339,7 @@ namespace {
 							setRoomOverlayActive(!m_roomOverlay->isActive());
 						}
 					},
+				.onWallViewStep = [this]() { stepWallLook(); },
 				.onKeyGuideOpened =
 					[this]() {
 						if (m_drawingSystem) {
@@ -647,6 +648,7 @@ namespace {
 				.dropLoose = [this](const std::string& defName, float x, float y, uint32_t quantity) {
 					dropResourcePiles(defName, {x, y}, {x, y}, quantity);
 				},
+				.setWallLook = [this](worldview::WallLook look) { setWallLook(look); },
 			});
 			m_devRegistrations = m_devHandler->registerWith(owner->devServer());
 
@@ -2224,6 +2226,21 @@ namespace {
 				gameUI->setRoomsOverlayActive(active);
 			}
 			LOG_INFO(Game, "Rooms overlay %s", active ? "ON" : "OFF");
+		}
+
+		/// Sets how walls are drawn (walls-with-height 10.1) and names it on the GameplayBar's button. The wall views
+		/// read it at the next frame's sync; nothing else reads it.
+		void setWallLook(worldview::WallLook look) {
+			m_wallLook = look;
+			if (gameUI) {
+				gameUI->setWallLook(look);
+			}
+			LOG_INFO(Game, "Wall view: %s", look == worldview::WallLook::ShortWalls ? "short walls" : "full-height walls");
+		}
+
+		/// The GameplayBar's wall view button: on to the next view, and from the last back to the first.
+		void stepWallLook() {
+			setWallLook(m_wallLook == worldview::WallLook::ShortWalls ? worldview::WallLook::FullHeight : worldview::WallLook::ShortWalls);
 		}
 
 		/// Set the nav debug overlay active state. Plain hotkey toggle (N); no

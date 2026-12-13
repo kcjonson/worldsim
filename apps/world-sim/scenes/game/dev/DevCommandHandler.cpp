@@ -79,6 +79,7 @@
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/TerrainPolygonQuery.h>
+#include <world/rendering/WallView.h>
 
 #include <cedar/primitives/Primitives.h>
 
@@ -217,6 +218,7 @@ namespace world_sim {
 		verb("place", &DevCommandHandler::devPlace);
 		verb("package", &DevCommandHandler::devPackage);
 		verb("view-config", &DevCommandHandler::devViewConfig);
+		verb("wall-view", &DevCommandHandler::devWallView);
 		verb("kill", &DevCommandHandler::devKill);
 		verb("leave-colony", &DevCommandHandler::devLeaveColony);
 		verb("episode", &DevCommandHandler::devEpisode);
@@ -833,6 +835,16 @@ namespace world_sim {
 			return refuse(answer.refusal);
 		}
 		return {.okFields = answer.fields};
+	}
+
+	DevRefusal DevCommandHandler::devWallView(const app::DevRequest& cmd) {
+		const std::string view = param(cmd, "view");
+		if (view != "short" && view != "full") {
+			return refuse("wall-view: view='" + view + "' is not a wall view (short, full)");
+		}
+		m_ctx.setWallLook(view == "short" ? worldview::WallLook::ShortWalls : worldview::WallLook::FullHeight);
+		LOG_INFO(Game, "[DevAPI] wall-view: %s", view.c_str());
+		return {.okFields = ",\"view\":\"" + view + "\""};
 	}
 
 	DevRefusal DevCommandHandler::devPackage(const app::DevRequest& cmd) {

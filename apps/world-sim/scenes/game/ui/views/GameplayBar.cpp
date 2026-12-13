@@ -2,6 +2,8 @@
 
 #include "scenes/shared/SalalUi.h"
 
+#include <world/rendering/WallView.h>
+
 #include <sitka/Context.h>
 
 namespace world_sim {
@@ -11,6 +13,8 @@ namespace world_sim {
 		constexpr float kButtonHeight = 36.0F;
 		constexpr float kButtonSpacing = 8.0F;
 		constexpr float kHorizontalPadding = 12.0F;
+		// Holds the wall view button's longest label, so a press that changes the label moves nothing else in the bar.
+		constexpr float kWallViewMinimumWidth = 124.0F;
 
 		sitka::MenuItem item(std::string label, const std::function<void(const std::string&)>& callback, std::string value) {
 			return {
@@ -20,12 +24,24 @@ namespace world_sim {
 			};
 		}
 
+		const char* wallViewLabel(worldview::WallLook look) {
+			switch (look) {
+				case worldview::WallLook::ShortWalls:
+					return "Short walls";
+				case worldview::WallLook::FullHeight:
+					return "Full walls";
+			}
+			return "";
+		}
+
 	} // namespace
 
 	GameplayBar::GameplayBar(const Args& args)
 		: onProductionSelected(args.onProductionSelected),
 		  onStructureSelected(args.onStructureSelected),
-		  onRoomsToggle(args.onRoomsToggle) {}
+		  onRoomsToggle(args.onRoomsToggle),
+		  onWallViewStep(args.onWallViewStep),
+		  wallLook(worldview::WallLook::ShortWalls) {}
 
 	void GameplayBar::onMount() {
 		const sitka::Theme& theme = getContext()->getTheme();
@@ -81,6 +97,16 @@ namespace world_sim {
 			.onPress = onRoomsToggle,
 		});
 		tintRooms();
+
+		wallView = addChild<sitka::Button>({
+			.id = "wall_view_toggle",
+			.enabled = static_cast<bool>(onWallViewStep),
+			.size = {sitka::kAuto, kButtonHeight},
+			.minSize = {kWallViewMinimumWidth, sitka::kAuto},
+			.label = wallViewLabel(wallLook),
+			.variant = sitka::ButtonVariant::Secondary,
+			.onPress = onWallViewStep,
+		});
 	}
 
 	void GameplayBar::closeAllDropdowns() {
@@ -108,6 +134,13 @@ namespace world_sim {
 		if (roomsActive != active) {
 			roomsActive = active;
 			tintRooms();
+		}
+	}
+
+	void GameplayBar::setWallLook(worldview::WallLook look) {
+		wallLook = look;
+		if (sitka::Button* button = wallView.get()) {
+			button->setLabel(wallViewLabel(look));
 		}
 	}
 
