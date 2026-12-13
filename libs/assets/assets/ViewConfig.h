@@ -40,6 +40,9 @@ namespace assets {
 		float capMinimumPixels = 0.0F;
 		/// Screen pixels: the narrowest a line wall, a wall stroke, or a highlight draws.
 		float strokeMinimumPixels = 0.0F;
+		/// Screen pixels: an opening's notch draws where it is at least this deep at the wall's base
+		/// (walls-with-height 7.5).
+		float notchMinimumPixels = 0.0F;
 		/// A line wall's colour: its material's, this fraction of the way to the outline colour.
 		float lineOutlineMix = 0.0F;
 		/// At a level under strokeThinBelowPixelsPerMeter a standing wall's stroke is at most strokeWallFraction of the

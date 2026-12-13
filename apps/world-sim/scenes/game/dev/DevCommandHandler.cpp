@@ -9,6 +9,7 @@
 #include "scenes/game/dev/GiveShortfall.h"
 #include "scenes/game/dev/GroundRefusal.h"
 #include "scenes/game/dev/PointList.h"
+#include "scenes/game/dev/EpisodeJson.h"
 #include "scenes/game/dev/SightJson.h"
 #include "scenes/game/dev/TestBase.h"
 #include "scenes/game/dev/ViewConfigCommand.h"
@@ -1794,7 +1795,7 @@ namespace world_sim {
 			} else {
 				out << "null";
 			}
-			out << ",\"actBegun\":" << (episode->actStartedAt.has_value() ? "true" : "false") << "}";
+			out << ",\"actBegun\":" << (episode->actStartedAt.has_value() ? "true" : "false") << "," << episodeBurstsJson(*episode) << "}";
 		} else {
 			out << "null";
 		}

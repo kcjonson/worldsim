@@ -215,8 +215,8 @@ namespace worldview {
 			std::vector<End> ends;
 
 			[[nodiscard]] std::vector<std::size_t> meetingAt(Vec2i64 point) const {
-				const auto before = [](const End& end, Vec2i64 at) {
-					return end.point.x != at.x ? end.point.x < at.x : end.point.y < at.y;
+				const auto before = [](const End& end, Vec2i64 other) {
+					return end.point.x != other.x ? end.point.x < other.x : end.point.y < other.y;
 				};
 				std::vector<std::size_t> segments;
 				for (auto end = std::lower_bound(ends.begin(), ends.end(), point, before); end != ends.end() && end->point == point;
@@ -440,13 +440,13 @@ namespace worldview {
 					}
 					pieces.push_back({.member = member, .from = from, .to = to});
 				};
-				double at = first;
+				double reached = first;
 				for (const Break& opening : breaks) {
-					piece(at, opening.from);
-					if (opening.to > std::max(at, opening.from)) {
+					piece(reached, opening.from);
+					if (opening.to > std::max(reached, opening.from)) {
 						cedar::TessellatedMesh mesh;
 						assets::appendFeatheredLine(
-							pointOn(member, std::max(at, opening.from)),
+							pointOn(member, std::max(reached, opening.from)),
 							pointOn(member, opening.to),
 							opening.color,
 							width,
@@ -455,9 +455,9 @@ namespace worldview {
 						);
 						out.append(mesh, opening.color);
 					}
-					at = std::max(at, opening.to);
+					reached = std::max(reached, opening.to);
 				}
-				piece(at, last);
+				piece(reached, last);
 			}
 
 			// The piece mitred to `piece` at its first end or its last, and which of that piece's ends it is.
@@ -522,10 +522,119 @@ namespace worldview {
 			}
 		}
 
+		/// Section 7.5: a visible face narrower than faceMinimumPixels is held at it by raising its inset. `normalY` is
+		/// the y of the face's outward unit normal.
+		std::int64_t heldInsetMm(double normalY, std::int64_t taper, double liftMeters, double faceMinimum) {
+			if (taper <= 0) {
+				return 0;
+			}
+			const double inset = static_cast<double>(taper) * 0.001;
+			const double width = inset + liftMeters * normalY;
+			if (width > kNoWidthMeters && width < faceMinimum) {
+				return std::llround((faceMinimum - liftMeters * normalY) * 1000.0);
+			}
+			return taper;
+		}
+
+		/// How an opening on a standing wall is drawn at the build's level (sections 5.2, 5.5, and 7.5).
+		enum class NotchForm : std::uint8_t {
+			None,	 ///< on a line wall or a flat one, or wholly above its wall's drawn height
+			Flush,	 ///< no notch at this level: the opening lies on the cap and on the faces
+			Cut,	 ///< the wall's outline steps in to the leaf or glass on both faces
+			Through, ///< as thick as the cap beside it: the wall is cut through and the leaf or glass stands in the gap
+		};
+
+		struct NotchPlan {
+			NotchForm	form = NotchForm::None;
+			std::size_t segment = 0; ///< index into the shape's segments
+			/// The notch's slab, as fractions of its wall's drawn height (section 5.5).
+			double from = 0.0;
+			double to = 1.0;
+
+			[[nodiscard]] bool reachesTheCap() const { return to >= 1.0; }
+			[[nodiscard]] bool cutsTheWall() const { return form == NotchForm::Cut || form == NotchForm::Through; }
+		};
+
+		/// Per notch of the shape, built or not: an unbuilt opening's plan says where its lines go.
+		std::vector<NotchPlan> notchPlans(const WallBuild& build, const WallForms& forms) {
+			const construction::WallGraphShape& shape = build.shape;
+			const double						density = static_cast<double>(build.pixelsPerMeter);
+			const double						faceMinimum = static_cast<double>(build.config.walls.faceMinimumPixels) / density;
+			std::vector<NotchPlan>				plans(shape.notches.size());
+			for (std::size_t index = 0; index < shape.notches.size(); ++index) {
+				const construction::WallNotchSpec& notch = shape.notches[index];
+				NotchPlan&						   plan = plans[index];
+				plan.segment = segmentIndexOf(shape, notch.segment);
+				if (plan.segment >= shape.segments.size() || forms.line[plan.segment] != 0 || forms.heightSteps[plan.segment] == 0) {
+					continue;
+				}
+				const double heightFraction = static_cast<double>(forms.heightSteps[plan.segment]) / static_cast<double>(build.fullHeightSteps);
+				const double heightMm = static_cast<double>(build.wallHeightMeters) * 1000.0 * heightFraction;
+				const double sillMm = static_cast<double>(notch.sillMm);
+				// The short-wall view cuts every wall off low, so an opening runs up to the cap; at full height it stops
+				// at its head, or at the top of a wall still under it.
+				const double headMm = build.look == WallLook::FullHeight ? std::min(static_cast<double>(notch.headMm), heightMm) : heightMm;
+				if (!(heightMm > 0.0) || sillMm >= headMm) {
+					continue;
+				}
+				plan.from = sillMm / heightMm;
+				plan.to = headMm / heightMm;
+				plan.form = NotchForm::Flush;
+				// An opening with no thickness (a preset the registry does not hold) has no notch at any level. The
+				// depth is decided on whole millimetres against the pixel key, as the other least sizes are.
+				const std::int64_t depthMm = notch.wallHalfMm - notch.openingHalfMm;
+				if (notch.openingHalfMm <= 0 || depthMm <= 0 ||
+					static_cast<double>(depthMm) * density < static_cast<double>(build.config.walls.notchMinimumPixels) * 1000.0) {
+					continue;
+				}
+				// The inset its wall's two faces are drawn with: a cap as narrow as the opening has no notch to step into.
+				const geometry::WallSegment& wall = shape.geometrySegments[plan.segment];
+				const glm::dvec2			 along = toDouble(wall.b) - toDouble(wall.a);
+				const double				 normalY = along.x / glm::length(along);
+				const double				 liftMeters = static_cast<double>(build.wallLift) * static_cast<double>(build.wallHeightMeters) * heightFraction;
+				const std::int64_t			 taper = std::llround(static_cast<double>(shape.taperMm[plan.segment]) * heightFraction);
+				const std::int64_t			 inset =
+					std::max(heldInsetMm(normalY, taper, liftMeters, faceMinimum), heldInsetMm(-normalY, taper, liftMeters, faceMinimum));
+				if (notch.openingHalfMm < notch.wallHalfMm - inset) {
+					plan.form = NotchForm::Cut;
+				} else if (plan.reachesTheCap()) {
+					plan.form = NotchForm::Through;
+				}
+			}
+			return plans;
+		}
+
 		struct FaceDraw {
 			double						   southMm = 0.0; // the base edge's largest plan y: southern faces paint later
 			std::vector<std::vector<geometry::RaisedPoint>> rings;		   // on the ground, each point with how far up it is
 			cedar::Color			   color;
+			/// Drawn over the rings: an opening's elevation (section 7.4).
+			cedar::TessellatedMesh overlay;
+		};
+
+		/// One face of a wall where an opening's notch is cut into it, as the outline and its prism hold it, so what is
+		/// drawn in the notch meets the wall's own faces point for point.
+		struct NotchSide {
+			std::size_t notch = 0; ///< index into the shape's notches
+			/// The clear width's two ends on the face's line, in the outline's walking order, and the cap's points
+			/// over them: the wall's face leans from each end to its cap point.
+			Vec2i64 from;
+			Vec2i64 to;
+			Vec2i64 capFrom;
+			Vec2i64 capTo;
+			/// The leaf's or glass's two ends at the notch's back, and where the back ends at the cap's height, past
+			/// the clear width under the leaning jambs.
+			Vec2i64	   leafFrom;
+			Vec2i64	   leafTo;
+			Vec2i64	   leafCapFrom;
+			Vec2i64	   leafCapTo;
+			glm::dvec2 inward{0.0}; ///< unit, from the face toward the wall's centreline
+			double	   depthMm = 0.0;
+			double	   wallInsetMm = 0.0;
+			double	   jambInsetFromMm = 0.0;
+			double	   jambInsetToMm = 0.0;
+			bool	   hasFrom = false;
+			bool	   hasTo = false;
 		};
 
 		/// One built region's standing walls drawn: faces, cap, highlight, openings, top stroke, silhouette (section 7.1).
@@ -538,16 +647,20 @@ namespace worldview {
 				const geometry::WallRegionOutlines& outlines,
 				std::size_t							region,
 				std::span<const std::size_t>		standing,
+				std::span<const NotchPlan>			plans,
 				WorkMesh&							out,
-				WallBuildWork&						work
+				WallBuildWork&						work,
+				std::vector<construction::OpeningId>& flushed
 			)
 				: build(build),
 				  forms(forms),
 				  outlines(outlines),
 				  region(region),
 				  standing(standing),
+				  plans(plans.begin(), plans.end()),
 				  out(out),
-				  work(work) {}
+				  work(work),
+				  flushed(flushed) {}
 
 			/// False when the region's outline insets away to a defect.
 			bool draw() {
@@ -560,34 +673,53 @@ namespace worldview {
 				// straight faces whatever the density's bits.
 				const double density = static_cast<double>(build.pixelsPerMeter);
 				const double facePixels = static_cast<double>(build.config.walls.faceMinimumPixels);
-				const double faceMinimum = facePixels / density;
+				faceMinimum = facePixels / density;
 				straightFacesShow = static_cast<double>(std::llround(liftMeters * 1000.0)) * density >= facePixels * 1000.0;
 				// A line wall's edge on a junction drawn here has no taper: the line has none to meet.
-				std::vector<std::int64_t> taperMm(shape.segments.size(), 0);
+				taperMm.assign(shape.segments.size(), 0);
 				for (std::size_t segment = 0; segment < shape.segments.size(); ++segment) {
 					if (forms.line[segment] == 0) {
 						taperMm[segment] = std::llround(static_cast<double>(shape.taperMm[segment]) * heightFraction);
 					}
 				}
 
-				loops = outlines.regions[region];
-				std::vector<std::vector<std::int64_t>> tapers = geometry::edgeTapersMm(shape.geometrySegments, shape.bands, loops, taperMm);
-				std::vector<std::vector<Vec2i64>>	   points;
-				insetsMm.assign(loops.size(), {});
-				for (std::size_t loop = 0; loop < loops.size(); ++loop) {
-					geometry::joinCollinearEdges(loops[loop], tapers[loop]);
-					points.push_back(geometry::loopPoints(loops[loop]));
-					for (std::size_t edge = 0; edge < loops[loop].size(); ++edge) {
-						insetsMm[loop].push_back(heldInsetMm(loops[loop][edge], tapers[loop][edge], faceMinimum));
+				// Section 5.2: the built openings on this region's walls that cut its outline at this level.
+				std::vector<geometry::OutlineNotch> cuts;
+				std::vector<std::size_t>			cutNotches;
+				for (std::size_t index = 0; index < shape.notches.size(); ++index) {
+					const construction::WallNotchSpec& notch = shape.notches[index];
+					if (notch.built && plans[index].cutsTheWall() && standsHere(plans[index].segment)) {
+						cuts.push_back(
+							{.segment = plans[index].segment,
+							 .from = notch.from,
+							 .to = notch.to,
+							 .wallHalfMm = notch.wallHalfMm,
+							 .openingHalfMm = notch.openingHalfMm,
+							 .through = plans[index].form == NotchForm::Through}
+						);
+						cutNotches.push_back(index);
 					}
 				}
-				// An opening spans the cap as drawn: its wall's largest inset, the held one included.
-				segmentInsetMm = taperMm;
-				for (std::size_t loop = 0; loop < loops.size(); ++loop) {
-					for (std::size_t edge = 0; edge < loops[loop].size(); ++edge) {
-						if (loops[loop][edge].kind != geometry::RegionEdgeKind::Seam) {
-							std::int64_t& inset = segmentInsetMm[loops[loop][edge].index];
-							inset = std::max(inset, insetsMm[loop][edge]);
+				geometry::NotchedOutline notched = geometry::notchOutline(outlines.regions[region], cuts);
+				// The cap is whole over a notch that stops under a head (section 5.5).
+				std::vector<geometry::OutlineNotch> capCuts;
+				// A notch the outline could not hold draws flat. The plans are this drawer's own copy, and changing
+				// one here reaches everything that reads it: a notch is on one segment, a segment stands in one
+				// region, and only that region's drawer draws the notch. The gaps the outlines were cut with came
+				// from the plans before any drawer ran, so a wall cut through keeps its gap whatever its notch's
+				// form becomes here.
+				for (std::size_t cut = 0; cut < cuts.size(); ++cut) {
+					if (notched.placed[cut] == 0) {
+						plans[cutNotches[cut]].form = NotchForm::Flush;
+						flushed.push_back(shape.notches[cutNotches[cut]].opening);
+					} else if (plans[cutNotches[cut]].reachesTheCap()) {
+						capCuts.push_back(cuts[cut]);
+					}
+				}
+				for (std::vector<geometry::RegionEdge>& loop : notched.loops) {
+					for (geometry::RegionEdge& edge : loop) {
+						if (edge.notch != geometry::kNoNotch) {
+							edge.notch = cutNotches[edge.notch];
 						}
 					}
 				}
@@ -601,34 +733,367 @@ namespace worldview {
 						static_cast<double>(build.config.walls.strokeWallFraction) * static_cast<double>(thinnestMm) * 0.001;
 				}
 				featherMeters = 1.0 / density;
-				prism = geometry::insetOutline(points, insetsMm);
-				work.booleanPoints += prism.booleanPoints;
-				if (!prism.simple) {
+				if (!inset(std::move(notched.loops))) {
 					return false;
 				}
+				collectNotchSides();
 				capColor = build.segmentColors[standing.front()];
 
 				drawFaces();
+				if (capCuts.size() != cuts.size() &&
+					!inset(geometry::notchOutline(outlines.regions[region], capCuts).loops)) {
+					return false;
+				}
 				drawCap();
 				drawHighlight();
 				drawOpenings();
 				drawStrokes();
+				drawBlueprintOpenings();
 				return true;
 			}
 
 		  private:
-			/// Section 7.5: a visible face narrower than faceMinimumPixels is held at it by raising its inset.
-			[[nodiscard]] std::int64_t heldInsetMm(const geometry::RegionEdge& edge, std::int64_t taper, double faceMinimum) const {
-				if (taper <= 0) {
-					return 0;
+			[[nodiscard]] bool standsHere(std::size_t segment) const { return std::binary_search(standing.begin(), standing.end(), segment); }
+
+			/// The prism of `outline`: its edges joined, each given its inset, and the cap and faces from them. False when
+			/// the outline insets away to a defect.
+			[[nodiscard]] bool inset(std::vector<std::vector<geometry::RegionEdge>> outline) {
+				const construction::WallGraphShape& shape = build.shape;
+				loops = std::move(outline);
+				std::vector<std::vector<std::int64_t>> tapers = geometry::edgeTapersMm(shape.geometrySegments, shape.bands, loops, taperMm);
+				std::vector<std::vector<Vec2i64>>	   points;
+				insetsMm.assign(loops.size(), {});
+				for (std::size_t loop = 0; loop < loops.size(); ++loop) {
+					geometry::joinCollinearEdges(loops[loop], tapers[loop]);
+					points.push_back(geometry::loopPoints(loops[loop]));
+					for (std::size_t edge = 0; edge < loops[loop].size(); ++edge) {
+						const double normalY = outwardNormal(loops[loop][edge].from, loops[loop][edge].to).y;
+						insetsMm[loop].push_back(heldInsetMm(normalY, tapers[loop][edge], liftMeters, faceMinimum));
+					}
 				}
-				const double inset = static_cast<double>(taper) * 0.001;
-				const double normalY = outwardNormal(edge.from, edge.to).y;
-				const double width = inset + liftMeters * normalY;
-				if (width > kNoWidthMeters && width < faceMinimum) {
-					return std::llround((faceMinimum - liftMeters * normalY) * 1000.0);
+				// An opening spans the cap as drawn: its wall's largest inset, the held one included.
+				segmentInsetMm = taperMm;
+				for (std::size_t loop = 0; loop < loops.size(); ++loop) {
+					for (std::size_t edge = 0; edge < loops[loop].size(); ++edge) {
+						if (loops[loop][edge].kind != geometry::RegionEdgeKind::Seam) {
+							std::int64_t& held = segmentInsetMm[loops[loop][edge].index];
+							held = std::max(held, insetsMm[loop][edge]);
+						}
+					}
 				}
-				return taper;
+				prism = geometry::insetOutline(points, insetsMm);
+				work.booleanPoints += prism.booleanPoints;
+				return prism.simple;
+			}
+
+			/// Each cut notch's two faces, read from the jambs the outline holds: a jamb leaves a face's line at the
+			/// clear width's first end on that face and comes back to it at the last. A jamb of a wall cut through
+			/// runs from one face to the other and is an end of both.
+			void collectNotchSides() {
+				const construction::WallGraphShape& shape = build.shape;
+				std::map<std::pair<std::size_t, bool>, NotchSide> found;
+				for (std::size_t loopIndex = 0; loopIndex < loops.size(); ++loopIndex) {
+					const std::vector<geometry::RegionEdge>& loop = loops[loopIndex];
+					const geometry::InsetLoop&				 capOf = prism.loops[loopIndex];
+					for (std::size_t edge = 0; edge < loop.size(); ++edge) {
+						if (loop[edge].kind != geometry::RegionEdgeKind::Jamb) {
+							continue;
+						}
+						const construction::WallNotchSpec& notch = shape.notches[loop[edge].notch];
+						const glm::dvec2				   centre = toDouble(notch.from);
+						const glm::dvec2				   run = toDouble(notch.to) - centre;
+						const glm::dvec2				   left = glm::dvec2{-run.y, run.x} / glm::length(run);
+						const auto						   acrossOf = [&](Vec2i64 point) { return glm::dot(toDouble(point) - centre, left); };
+						const auto sideAt = [&](Vec2i64 point) -> NotchSide& {
+							const bool onLeft = acrossOf(point) > 0.0;
+							NotchSide& side = found[{loop[edge].notch, onLeft}];
+							side.notch = loop[edge].notch;
+							side.inward = onLeft ? -left : left;
+							side.depthMm = static_cast<double>(notch.wallHalfMm - notch.openingHalfMm);
+							return side;
+						};
+						// Where the leaf meets a jamb that crosses the whole wall: the notch's depth in from the face, and
+						// at the cap's height as far along the wall as the jamb has leant.
+						const auto leafOn = [](const NotchSide& side, Vec2i64 end, Vec2i64 capEnd, Vec2i64& leaf, Vec2i64& leafCap) {
+							const glm::dvec2 back = toDouble(end) + side.inward * side.depthMm;
+							const glm::dvec2 lean = toDouble(capEnd) - toDouble(end);
+							const glm::dvec2 top = back + lean - side.inward * glm::dot(lean, side.inward);
+							leaf = {std::llround(back.x), std::llround(back.y)};
+							leafCap = {std::llround(top.x), std::llround(top.y)};
+						};
+						// A jamb's end is on a face where the edge beside it there is the wall's and not the leaf's: read
+						// from the outline's order, which no rounding moves.
+						const bool leaves = loop[(edge + loop.size() - 1) % loop.size()].kind != geometry::RegionEdgeKind::Leaf;
+						const bool returns = loop[(edge + 1) % loop.size()].kind != geometry::RegionEdgeKind::Leaf;
+						if (leaves) {
+							NotchSide& side = sideAt(loop[edge].from);
+							side.from = loop[edge].from;
+							side.capFrom = capOf.capFrom[edge];
+							side.jambInsetFromMm = static_cast<double>(insetsMm[loopIndex][edge]);
+							side.wallInsetMm = static_cast<double>(insetsMm[loopIndex][(edge + loop.size() - 1) % loop.size()]);
+							side.hasFrom = true;
+							if (returns) {
+								leafOn(side, side.from, side.capFrom, side.leafFrom, side.leafCapFrom);
+							} else {
+								side.leafFrom = loop[edge].to;
+								side.leafCapFrom = capOf.capTo[edge];
+							}
+						}
+						if (returns) {
+							NotchSide& side = sideAt(loop[edge].to);
+							side.to = loop[edge].to;
+							side.capTo = capOf.capTo[edge];
+							side.jambInsetToMm = static_cast<double>(insetsMm[loopIndex][edge]);
+							side.hasTo = true;
+							if (leaves) {
+								leafOn(side, side.to, side.capTo, side.leafTo, side.leafCapTo);
+							} else {
+								side.leafTo = loop[edge].from;
+								side.leafCapTo = capOf.capFrom[edge];
+							}
+						}
+					}
+				}
+				for (const auto& [key, side] : found) {
+					if (side.hasFrom && side.hasTo) {
+						sides.push_back(side);
+					}
+				}
+			}
+
+			/// Whether a face with outward normal `normal` and inset `insetMm` shows (sections 5.4 and 7.5).
+			[[nodiscard]] bool faceShows(glm::dvec2 normal, double insetMm) const {
+				return (insetMm > 0.0 || straightFacesShow) && insetMm * 0.001 + liftMeters * normal.y > kNoWidthMeters;
+			}
+
+			[[nodiscard]] float toneOf(glm::dvec2 normal) const {
+				return assets::faceTone({static_cast<float>(normal.x), static_cast<float>(normal.y)}, build.config);
+			}
+
+			[[nodiscard]] OpeningLook openingLookOf(std::size_t notch) const {
+				return {
+					.kind = build.openings[notch].window ? OpeningKind::Window : OpeningKind::Door,
+					.color = build.openings[notch].color,
+					.alpha = 1.0F,
+					.outlineWidthPixels = build.openingStyle.outlineWidthBuilt,
+				};
+			}
+
+			/// A point of a notch at a height: on the line from its place on the ground to its place at the cap.
+			[[nodiscard]] static geometry::RaisedPoint notchPoint(Vec2i64 base, Vec2i64 cap, double raise) {
+				const glm::dvec2 point = toDouble(base) + (toDouble(cap) - toDouble(base)) * raise;
+				return {.point = {std::llround(point.x), std::llround(point.y)}, .raise = raise};
+			}
+
+			/// Sections 5.4 and 5.5: what stands in each cut notch between its sill and its head. The leaf or glass at
+			/// its back with its elevation, the wall's top under a sill, a jamb at each end, and the wall's own face
+			/// under the sill and over the head.
+			void appendNotchFaces(std::vector<FaceDraw>& faces) {
+				const std::size_t wallFaces = faces.size();
+				for (const NotchSide& side : sides) {
+					const NotchPlan&   plan = plans[side.notch];
+					const cedar::Color wallColor = build.segmentColors[plan.segment];
+					const glm::dvec2   along = glm::normalize(toDouble(side.to) - toDouble(side.from));
+					const glm::dvec2   outward = -side.inward;
+					const double	   low = plan.from;
+					const double	   high = plan.to;
+					const auto		   push = [&](std::vector<geometry::RaisedPoint> ring, cedar::Color color) -> FaceDraw& {
+						FaceDraw face;
+						face.southMm = static_cast<double>(std::numeric_limits<std::int64_t>::lowest());
+						for (const geometry::RaisedPoint& point : ring) {
+							face.southMm = std::max(face.southMm, static_cast<double>(point.point.y));
+						}
+						face.color = color;
+						face.rings.push_back(std::move(ring));
+						faces.push_back(std::move(face));
+						return faces.back();
+					};
+					// The wall's face leans from each end of the clear width to the cap's point over it, in with the
+					// wall's inset and back with the jamb's; the notch's back widens under the leaning jambs.
+					const auto wallFrom = [&](double raise) { return notchPoint(side.from, side.capFrom, raise); };
+					const auto wallTo = [&](double raise) { return notchPoint(side.to, side.capTo, raise); };
+					const auto backFrom = [&](double raise) { return notchPoint(side.leafFrom, side.leafCapFrom, raise); };
+					const auto backTo = [&](double raise) { return notchPoint(side.leafTo, side.leafCapTo, raise); };
+
+					if (faceShows(outward, 0.0)) {
+						const float tone = toneOf(outward);
+						FaceDraw&	leaf = push({backFrom(low), backTo(low), backTo(high), backFrom(high)}, toned(build.openings[side.notch].color, tone));
+						// The leaf or glass itself stands straight over the clear width.
+						appendOpeningElevation(
+							{.face =
+								 {onScreen(toDouble(side.leafFrom), build.shape.origin, liftMeters * low),
+								  onScreen(toDouble(side.leafTo), build.shape.origin, liftMeters * low),
+								  onScreen(toDouble(side.leafTo), build.shape.origin, liftMeters * high),
+								  onScreen(toDouble(side.leafFrom), build.shape.origin, liftMeters * high)},
+							 .look = openingLookOf(side.notch),
+							 .style = build.openingStyle,
+							 .tone = tone,
+							 .pixelsPerMeter = build.pixelsPerMeter},
+							leaf.overlay
+						);
+					}
+					if (low > 0.0 && side.depthMm > side.wallInsetMm * low) {
+						push({wallFrom(low), wallTo(low), backTo(low), backFrom(low)}, wallColor);
+					}
+					if (faceShows(along, side.jambInsetFromMm)) {
+						push({wallFrom(low), backFrom(low), backFrom(high), wallFrom(high)}, toned(wallColor, toneOf(along)));
+					}
+					if (faceShows(-along, side.jambInsetToMm)) {
+						push({backTo(low), wallTo(low), wallTo(high), backTo(high)}, toned(wallColor, toneOf(-along)));
+					}
+					if (faceShows(outward, side.wallInsetMm)) {
+						const cedar::Color faceColor = toned(wallColor, toneOf(outward));
+						if (low > 0.0) {
+							push({wallFrom(0.0), wallTo(0.0), wallTo(low), wallFrom(low)}, faceColor);
+						}
+						if (high < 1.0) {
+							push({wallFrom(high), wallTo(high), wallTo(1.0), wallFrom(1.0)}, faceColor);
+						}
+					}
+					// The wall's faces either side of the notch take the points a sill or a head puts on the lines they
+					// share with it, so the silhouette's union finds no sliver between them.
+					std::vector<double> between;
+					for (const double raise : {low, high}) {
+						if (raise > 0.0 && raise < 1.0) {
+							between.push_back(raise);
+						}
+					}
+					if (between.empty()) {
+						continue;
+					}
+					for (const auto& [base, cap] : {std::pair{side.from, side.capFrom}, std::pair{side.to, side.capTo}}) {
+						for (std::size_t face = 0; face < wallFaces; ++face) {
+							for (std::vector<geometry::RaisedPoint>& ring : faces[face].rings) {
+								for (std::size_t index = 0; index < ring.size(); ++index) {
+									const geometry::RaisedPoint& first = ring[index];
+									const geometry::RaisedPoint& second = ring[(index + 1) % ring.size()];
+									const bool up = first.point == base && first.raise <= 0.0 && second.point == cap && second.raise >= 1.0;
+									const bool down = first.point == cap && first.raise >= 1.0 && second.point == base && second.raise <= 0.0;
+									if (!up && !down) {
+										continue;
+									}
+									std::vector<geometry::RaisedPoint> added;
+									for (const double raise : between) {
+										added.push_back(notchPoint(base, cap, raise));
+									}
+									if (down) {
+										std::reverse(added.begin(), added.end());
+									}
+									ring.insert(ring.begin() + static_cast<std::ptrdiff_t>(index) + 1, added.begin(), added.end());
+									break;
+								}
+							}
+						}
+					}
+				}
+			}
+
+			/// A wall's face under an opening: the clear width's two ends on the face's line, the face's outward
+			/// normal and inset, and the largest plan y of the outline edge the face stands on.
+			struct FaceUnder {
+				glm::dvec2 from{0.0};
+				glm::dvec2 to{0.0};
+				glm::dvec2 outward{0.0};
+				double	   insetMm = 0.0;
+				double	   southMm = 0.0;
+			};
+
+			/// The faces of its wall that an opening with no cut notch lies on, those that show.
+			[[nodiscard]] std::vector<FaceUnder> facesUnder(const construction::WallNotchSpec& notch) const {
+				std::vector<FaceUnder> under;
+				const glm::dvec2	   spanFrom = toDouble(notch.from);
+				const glm::dvec2	   spanTo = toDouble(notch.to);
+				const glm::dvec2	   run = spanTo - spanFrom;
+				const glm::dvec2	   left = glm::dvec2{-run.y, run.x} / glm::length(run);
+				const auto			   wallHalf = static_cast<double>(notch.wallHalfMm);
+				for (const double sign : {1.0, -1.0}) {
+					FaceUnder face;
+					face.outward = left * sign;
+					bool found = false;
+					for (std::size_t loopIndex = 0; loopIndex < loops.size() && !found; ++loopIndex) {
+						for (std::size_t edge = 0; edge < loops[loopIndex].size() && !found; ++edge) {
+							const geometry::RegionEdge& candidate = loops[loopIndex][edge];
+							// Any wall edge of the region, not only one that names the notch's segment: the loops
+							// are joined, and a face that runs on along a wall in line carries the first wall's
+							// segment. So another wall's face can be taken, and only when it lies within
+							// geometry::kFaceWithinMm of this wall's, faces the same way, and holds both feet: there
+							// the two draw as one face, and what is drawn on it is drawn where this wall's face is.
+							if (candidate.kind != geometry::RegionEdgeKind::Wall) {
+								continue;
+							}
+							const glm::dvec2 start = toDouble(candidate.from);
+							const glm::dvec2 reach = toDouble(candidate.to) - start;
+							const double	 length = glm::length(reach);
+							if (length <= 0.0) {
+								continue;
+							}
+							// The span's end on the edge's own line, where the edge is this face: its line passes the
+							// centreline point at the wall's half thickness on this side, within the edge's length.
+							// Measured as the notch's own search measures it (geometry::notchOutline): the whole
+							// distance to the edge's line, so a long wall's face is found as a short one's is and the
+							// wall's end, square to the face, never is; and within geometry::kFaceWithinMm, which
+							// holds a face that ends at a junction's corner or at another opening's notch.
+							const auto footOnTheFace = [&](glm::dvec2 centre) -> std::optional<glm::dvec2> {
+								const double	 along = glm::dot(centre - start, reach) / length;
+								const glm::dvec2 foot = start + reach * (along / length);
+								const bool		 onThisFace =
+									  glm::dot(foot - centre, face.outward) > 0.0 &&
+									  std::abs(glm::length(foot - centre) - wallHalf) <= geometry::kFaceWithinMm;
+								return onThisFace && along >= -geometry::kFaceWithinMm && along <= length + geometry::kFaceWithinMm
+										   ? std::optional<glm::dvec2>(foot)
+										   : std::nullopt;
+							};
+							const std::optional<glm::dvec2> footFrom = footOnTheFace(spanFrom);
+							const std::optional<glm::dvec2> footTo = footOnTheFace(spanTo);
+							if (footFrom.has_value() && footTo.has_value() && glm::dot(outwardNormal(candidate.from, candidate.to), face.outward) > 0.0) {
+								face.from = *footFrom;
+								face.to = *footTo;
+								face.insetMm = static_cast<double>(insetsMm[loopIndex][edge]);
+								face.southMm = static_cast<double>(std::max(candidate.from.y, candidate.to.y));
+								found = true;
+							}
+						}
+					}
+					if (found && faceShows(face.outward, face.insetMm)) {
+						under.push_back(face);
+					}
+				}
+				return under;
+			}
+
+			/// The opening on a face between two heights, on the screen: its base, then its top back again.
+			[[nodiscard]] std::array<glm::vec2, 4> onFace(const FaceUnder& face, double low, double high) const {
+				const glm::dvec2 lean = -face.outward * face.insetMm;
+				return {
+					onScreen(face.from + lean * low, build.shape.origin, liftMeters * low),
+					onScreen(face.to + lean * low, build.shape.origin, liftMeters * low),
+					onScreen(face.to + lean * high, build.shape.origin, liftMeters * high),
+					onScreen(face.from + lean * high, build.shape.origin, liftMeters * high),
+				};
+			}
+
+			/// Section 7.4: a built opening with no cut notch draws its elevation flush on each face that shows.
+			void appendFlushElevations(std::vector<FaceDraw>& faces) {
+				const construction::WallGraphShape& shape = build.shape;
+				for (std::size_t index = 0; index < shape.notches.size(); ++index) {
+					const NotchPlan& plan = plans[index];
+					if (!shape.notches[index].built || plan.form != NotchForm::Flush || !standsHere(plan.segment)) {
+						continue;
+					}
+					for (const FaceUnder& under : facesUnder(shape.notches[index])) {
+						FaceDraw face;
+						face.southMm = under.southMm;
+						appendOpeningElevation(
+							{.face = onFace(under, plan.from, plan.to),
+							 .look = openingLookOf(index),
+							 .style = build.openingStyle,
+							 .tone = toneOf(under.outward),
+							 .pixelsPerMeter = build.pixelsPerMeter},
+							face.overlay
+						);
+						faces.push_back(std::move(face));
+					}
+				}
 			}
 
 			/// How far up edge `edge`'s face a plan point on it is: the fraction of the inset it lies in from the base edge.
@@ -654,6 +1119,10 @@ namespace worldview {
 						const Vec2i64	 from = loop.base[edge];
 						const Vec2i64	 to = loop.base[(edge + 1) % loop.base.size()];
 						const glm::dvec2 normal = outwardNormal(from, to);
+						// A notch's jambs and its leaf are drawn between its sill and its head (appendNotchFaces).
+						if (loops[loopIndex][edge].kind == geometry::RegionEdgeKind::Jamb || loops[loopIndex][edge].kind == geometry::RegionEdgeKind::Leaf) {
+							continue;
+						}
 						if (straight && (loops[loopIndex][edge].kind != geometry::RegionEdgeKind::Wall || !straightFacesShow)) {
 							continue;
 						}
@@ -681,6 +1150,8 @@ namespace worldview {
 						}
 					}
 				}
+				appendNotchFaces(faces);
+				appendFlushElevations(faces);
 				std::stable_sort(faces.begin(), faces.end(), [](const FaceDraw& first, const FaceDraw& second) { return first.southMm < second.southMm; });
 
 				// Section 7.9: where two faces share an edge, the one painted later ramps out over the other. An edge is
@@ -720,6 +1191,7 @@ namespace worldview {
 						appendFill(std::span<const std::vector<glm::vec2>>(&ring, 1), faces[face].color, out);
 						visibleFaces.push_back(std::move(ring));
 					}
+					out.append(faces[face].overlay, faces[face].color);
 					for (const std::vector<geometry::RaisedPoint>& points : faces[face].rings) {
 						for (std::size_t edge = 0; edge < points.size(); ++edge) {
 							const geometry::RaisedPoint& from = points[edge];
@@ -963,48 +1435,104 @@ namespace worldview {
 				}
 			}
 
-			/// Section 7.4 at this slice: every opening on the region's walls drawn across the cap's width, a built one
-			/// as itself and an unbuilt one as its ghost.
+			/// The opening's clear width at the cap's lift, `halfMm` to each side of its wall's centreline.
+			[[nodiscard]] std::array<cedar::Vec2, 4> onCap(const construction::WallNotchSpec& notch, double halfMm) const {
+				const glm::dvec2				from = toDouble(notch.from);
+				const glm::dvec2				to = toDouble(notch.to);
+				const glm::dvec2				across = glm::dvec2{-(to - from).y, (to - from).x} / glm::length(to - from);
+				const std::array<glm::dvec2, 4> corners{from - across * halfMm, to - across * halfMm, to + across * halfMm, from + across * halfMm};
+				std::array<cedar::Vec2, 4>		footprint{};
+				for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+					footprint[corner] = onScreen(corners[corner], build.shape.origin, liftMeters);
+				}
+				return footprint;
+			}
+
+			/// Section 7.4: the top of each built opening that reaches the cap, as its plan drawing. In a cut notch it
+			/// is the leaf or glass at its own thickness, on the cap where it steps in; an opening as thick as the cap
+			/// stands in the gap cut for it, a little proud; one with no notch at this level lies across the cap.
 			void drawOpenings() {
 				const construction::WallGraphShape& shape = build.shape;
 				for (std::size_t notchIndex = 0; notchIndex < shape.notches.size(); ++notchIndex) {
 					const construction::WallNotchSpec& notch = shape.notches[notchIndex];
-					const std::size_t				   segment = segmentIndexOf(shape, notch.segment);
-					if (!std::binary_search(standing.begin(), standing.end(), segment)) {
+					const NotchPlan&				   plan = plans[notchIndex];
+					if (!notch.built || plan.form == NotchForm::None || !plan.reachesTheCap() || !standsHere(plan.segment) || notch.from == notch.to) {
 						continue;
 					}
-					const glm::dvec2 from = toDouble(notch.from);
-					const glm::dvec2 to = toDouble(notch.to);
-					const double	 length = glm::length(to - from);
-					if (length <= 0.0) {
-						continue;
+					const WallOpeningLook& look = build.openings[notchIndex];
+					if (plan.form == NotchForm::Through) {
+						// No cap lies under it: the leaf's own top from jamb to jamb, the jambs' lean included.
+						std::vector<glm::vec2> top;
+						for (const NotchSide& side : sides) {
+							if (side.notch == notchIndex) {
+								top.push_back(onScreen(toDouble(side.leafCapFrom), shape.origin, liftMeters));
+								top.push_back(onScreen(toDouble(side.leafCapTo), shape.origin, liftMeters));
+							}
+						}
+						appendFill(std::span<const std::vector<glm::vec2>>(&top, 1), look.color, out);
+						visibleFaces.push_back(std::move(top));
 					}
-					const glm::dvec2 across = glm::dvec2{-(to - from).y, (to - from).x} / length;
-					const double	 half = static_cast<double>(notch.wallHalfMm - segmentInsetMm[segment]);
-					const std::array<glm::dvec2, 4> corners{from - across * half, to - across * half, to + across * half, from + across * half};
-					std::array<cedar::Vec2, 4> footprint{};
-					for (std::size_t corner = 0; corner < corners.size(); ++corner) {
-						footprint[corner] = onScreen(corners[corner], shape.origin, liftMeters);
-					}
-					const WallOpeningLook&	  look = build.openings[notchIndex];
-					const assets::OpeningStyle& style = build.openingStyle;
-					cedar::TessellatedMesh	mesh;
+					const double half =
+						static_cast<double>(plan.cutsTheWall() ? notch.openingHalfMm : notch.wallHalfMm - segmentInsetMm[plan.segment]);
+					const std::array<cedar::Vec2, 4> footprint = onCap(notch, half);
+					cedar::TessellatedMesh			 mesh;
 					appendOpeningPlan(
-						{
-							.footprint = footprint,
-							.look =
-								{
-									.kind = look.window ? OpeningKind::Window : OpeningKind::Door,
-									.color = look.color,
-									.alpha = notch.built ? 1.0F : style.ghostAlpha,
-									.outlineWidthPixels = style.outlineWidthBuilt,
-								},
-							.style = style,
-							.pixelsPerMeter = build.pixelsPerMeter,
-						},
-						mesh
+						{.footprint = footprint, .look = openingLookOf(notchIndex), .style = build.openingStyle, .pixelsPerMeter = build.pixelsPerMeter}, mesh
 					);
 					out.append(mesh, look.color);
+				}
+			}
+
+			/// Section 7.8: an unbuilt opening on a standing wall is its lines, over the wall drawn whole. On the cap,
+			/// where its notch draws at this level, the notch's edges, and the outline of its whole width where it does
+			/// not; on each face that shows, the outline of its elevation between its sill and its head.
+			void drawBlueprintOpenings() {
+				const construction::WallGraphShape& shape = build.shape;
+				const float							width = static_cast<float>(
+					std::max(static_cast<double>(build.blueprintLineWidthPixels) * featherMeters, strokeMinimumMeters)
+				);
+				const auto line = [&](std::span<const glm::vec2> points, bool closed) {
+					cedar::TessellatedMesh mesh;
+					if (closed) {
+						assets::appendFeatheredClosedStroke(points, build.blueprintLineColor, width, static_cast<float>(featherMeters), mesh);
+					} else {
+						assets::appendOpenStroke(points, build.blueprintLineColor, width, static_cast<float>(featherMeters), mesh);
+					}
+					out.append(mesh, build.blueprintLineColor);
+				};
+				for (std::size_t notchIndex = 0; notchIndex < shape.notches.size(); ++notchIndex) {
+					const construction::WallNotchSpec& notch = shape.notches[notchIndex];
+					const NotchPlan&				   plan = plans[notchIndex];
+					if (notch.built || plan.form == NotchForm::None || !standsHere(plan.segment) || notch.from == notch.to) {
+						continue;
+					}
+					if (plan.reachesTheCap()) {
+						if (plan.cutsTheWall()) {
+							// The notch as it will be cut: in from the cap's edge at each jamb, leaning back as the jambs
+							// will, and along the leaf.
+							const double	 inset = static_cast<double>(segmentInsetMm[plan.segment]);
+							const glm::dvec2 from = toDouble(notch.from);
+							const glm::dvec2 to = toDouble(notch.to);
+							const glm::dvec2 along = glm::normalize(to - from);
+							const glm::dvec2 left{-along.y, along.x};
+							const double	 capHalf = std::max(static_cast<double>(notch.wallHalfMm) - inset, static_cast<double>(notch.openingHalfMm));
+							for (const double sign : {1.0, -1.0}) {
+								const glm::dvec2			   outward = left * sign;
+								const std::array<glm::vec2, 4> edges{
+									onScreen(from - along * inset + outward * capHalf, shape.origin, liftMeters),
+									onScreen(from - along * inset + outward * static_cast<double>(notch.openingHalfMm), shape.origin, liftMeters),
+									onScreen(to + along * inset + outward * static_cast<double>(notch.openingHalfMm), shape.origin, liftMeters),
+									onScreen(to + along * inset + outward * capHalf, shape.origin, liftMeters),
+								};
+								line(edges, false);
+							}
+						} else {
+							line(onCap(notch, static_cast<double>(notch.wallHalfMm - segmentInsetMm[plan.segment])), true);
+						}
+					}
+					for (const FaceUnder& under : facesUnder(notch)) {
+						line(onFace(under, plan.from, plan.to), true);
+					}
 				}
 			}
 
@@ -1081,10 +1609,16 @@ namespace worldview {
 			const geometry::WallRegionOutlines& outlines;
 			std::size_t							region;
 			std::span<const std::size_t>		standing;
+			/// Per notch of the shape. One whose notch the outline could not hold is made Flush here.
+			std::vector<NotchPlan>				plans;
 			WorkMesh&							out;
 			WallBuildWork&						work;
+			std::vector<construction::OpeningId>& flushed;
 
 			double									 liftMeters = 0.0;
+			double									 faceMinimum = 0.0; // faceMinimumPixels in metres at the level's density
+			std::vector<std::int64_t>				 taperMm;			// per segment, at this region's height
+			std::vector<NotchSide>					 sides;
 			bool									 straightFacesShow = false; // the lift is a face's least width or more
 			double									 strokeMinimumMeters = 0.0;
 			double										   strokeMaximumMeters = std::numeric_limits<double>::infinity();
@@ -1271,8 +1805,20 @@ namespace worldview {
 		for (const std::vector<std::size_t>& meeting : shape.bands.junctionSegments) {
 			owners.push_back(junctionOwner(meeting, forms));
 		}
+		// Section 5.2: a built opening as thick as the cap beside it is a gap in its wall, from one face to the other.
+		const std::vector<NotchPlan>					plans = notchPlans(build, forms);
+		std::vector<std::vector<geometry::WallGap>> gaps;
+		for (std::size_t notch = 0; notch < shape.notches.size(); ++notch) {
+			if (shape.notches[notch].built && plans[notch].form == NotchForm::Through) {
+				gaps.resize(shape.segments.size());
+				const glm::dvec2 start = toDouble(shape.geometrySegments[plans[notch].segment].a);
+				gaps[plans[notch].segment].push_back(
+					{std::llround(glm::length(toDouble(shape.notches[notch].from) - start)), std::llround(glm::length(toDouble(shape.notches[notch].to) - start))}
+				);
+			}
+		}
 		const geometry::WallRegionOutlines outlines =
-			geometry::wallRegionOutlines(shape.geometrySegments, {}, shape.bands, regionOf, owners);
+			geometry::wallRegionOutlines(shape.geometrySegments, gaps, shape.bands, regionOf, owners);
 
 		std::vector<std::size_t> order;
 		for (std::size_t region = 0; region < build.regions.size(); ++region) {
@@ -1287,8 +1833,9 @@ namespace worldview {
 		// Sections 5.3 and 7.7: a graph with any region that cannot be drawn is not drawn with height at all; the flat
 		// pass draws it as a rejected graph. Every region's problem is named.
 		const std::string graphName = "Wall graph from segment " + std::to_string(shape.segments.front());
-		std::vector<std::string> problems;
-		WorkMesh				 whole;
+		std::vector<std::string>			 problems;
+		std::vector<construction::OpeningId> flushed;
+		WorkMesh							 whole;
 		// Height by height, lowest first, as the regions paint. A line is a wall's top, in front of any face as tall that
 		// it crosses, so a height's lines follow its standing walls; a taller wall paints over both.
 		for (std::size_t from = 0; from < order.size();) {
@@ -1301,7 +1848,7 @@ namespace worldview {
 				if (standing[region].empty()) {
 					continue;
 				}
-				RegionDrawer drawer(build, forms, outlines, region, standing[region], whole, view.work);
+				RegionDrawer drawer(build, forms, outlines, region, standing[region], plans, whole, view.work, flushed);
 				if (!drawer.draw()) {
 					problems.push_back(
 						"the region from segment " + std::to_string(shape.segments[standing[region].front()]) +
@@ -1321,6 +1868,12 @@ namespace worldview {
 				if (chunk.mesh.vertices.size() > build.chunkVertexLimit) {
 					problems.push_back("a chunk holds " + std::to_string(chunk.mesh.vertices.size()) + " vertices, past the " + std::to_string(build.chunkVertexLimit) + " limit");
 				}
+			}
+		}
+		if (!flushed.empty()) {
+			view.warning = graphName + " draws " + std::to_string(flushed.size()) + " opening(s) flush on the wall, the notch not fitting its outline: opening";
+			for (const construction::OpeningId opening : flushed) {
+				view.warning += " " + std::to_string(opening);
 			}
 		}
 		if (!problems.empty()) {

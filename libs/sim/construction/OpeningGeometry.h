@@ -71,6 +71,17 @@ namespace construction {
 	/// segment/type, zero-length segment, zero half-thickness).
 	[[nodiscard]] geometry::Ring openingFootprint(const ConstructionWorld& world, const Opening& opening);
 
+	/// The point `distanceMm` along the line from `from` toward `to`, to the nearest millimetre: where the ends of
+	/// an opening's clear width lie on its wall's centreline, for its footprints and its notch alike.
+	[[nodiscard]] geometry::Vec2i64 pointAlong(geometry::Vec2i64 from, geometry::Vec2i64 to, std::int64_t distanceMm);
+
+	/// Half the opening's thickness preset in mm, or 0 when the preset is unknown.
+	[[nodiscard]] std::int64_t openingHalfThicknessMm(const Opening& opening);
+
+	/// The leaf's or glass's own footprint: openingFootprint's clear width at the opening's own thickness,
+	/// centred in the wall. Empty where openingFootprint is, and for an unknown thickness preset.
+	[[nodiscard]] geometry::Ring openingLeafFootprint(const ConstructionWorld& world, const Opening& opening);
+
 	/// Which of a segment's openings openingGaps reads.
 	struct OpeningGapFilter {
 		bool doorsOnly = false; // pathable openings only, else windows too

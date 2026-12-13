@@ -8,6 +8,7 @@
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
+#include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/ResourceStack.h>
@@ -879,6 +880,14 @@ namespace queries {
 				const ecs::Action* action =
 					candidate.kind == CandidateKind::Mover && world.world != nullptr ? world.world->getComponent<ecs::Action>(candidate.entity) : nullptr;
 				return action != nullptr && action->asleep() ? 1.0F : 0.0F;
+			}
+			if (factIndex == fact::kBurstsHeard) {
+				const ecs::LowMoodEpisode* episode = candidate.kind == CandidateKind::Mover && world.world != nullptr
+														 ? world.world->getComponent<ecs::LowMoodEpisode>(request.creature)
+														 : nullptr;
+				return episode != nullptr && episode->bursts > 0
+						   ? static_cast<float>(episode->heardBy(candidate.entity)) / static_cast<float>(episode->bursts)
+						   : 0.0F;
 			}
 			return 0.0F;
 		}

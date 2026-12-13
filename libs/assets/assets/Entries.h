@@ -57,7 +57,7 @@ namespace assets {
 		std::string_view tuning;
 	};
 
-	inline constexpr std::array<FactDeclaration, 29> kFacts = {{
+	inline constexpr std::array<FactDeclaration, 30> kFacts = {{
 		{.name = "distance", .takesArgument = false, .tuning = {}},
 		{.name = "held", .takesArgument = false, .tuning = {}},
 		{.name = "on_shore", .takesArgument = false, .tuning = "within"},
@@ -87,6 +87,7 @@ namespace assets {
 		{.name = "colony_stock", .takesArgument = false, .tuning = {}},
 		{.name = "destination_distance", .takesArgument = false, .tuning = {}},
 		{.name = "sleeping", .takesArgument = false, .tuning = {}},
+		{.name = "bursts_heard", .takesArgument = false, .tuning = {}},
 	}};
 
 	/// The providers the sim implements that set a need's level each tick (`<setBy provider>`).
@@ -297,6 +298,9 @@ namespace assets {
 	struct GoStep {
 		std::optional<EntryReference<QueryEntry>> query;
 		std::optional<StepTarget>				  to;
+		/// `follow`: a walk to a creature follows it and ends beside it; `follow="false"` ends beside where it stood as the
+		/// walk set off.
+		bool follow = true;
 	};
 
 	struct DoStep {
@@ -449,6 +453,9 @@ namespace assets {
 		float full = 0.0F;
 	};
 
+	/// The most bursts a behavior may count, ten times Mood's most (Snipe's and Argue's ten).
+	inline constexpr int kMostBursts = 100;
+
 	struct LowMoodEntry {
 		/// None, both ramp attributes left out: full at every mood (mood.md's "Ramp: any").
 		std::optional<LowMoodRamp>				  ramp;
@@ -464,6 +471,9 @@ namespace assets {
 		bool endsAfterTask = false;
 		/// `<ends hours>`: the run ends this many game hours after its chain starts.
 		std::optional<float> endsHours;
+		/// `<bursts count>`: its effect chain is one burst, run again while fewer than this many have landed (a thought given
+		/// to its target or its witnesses); 0 for a behavior not in bursts, at most kMostBursts.
+		uint32_t bursts = 0;
 		/// The `<ends when>` rows, each a condition as written, asked at each of the colonist's decisions.
 		std::vector<std::string> endsWhen;
 		Relief relief = Relief::None;

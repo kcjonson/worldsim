@@ -438,6 +438,12 @@ namespace world_sim {
 		thought.count = 3;
 		EXPECT_EQ(thoughtWhenText(thought), "Day 9, 17:42") << "a stack shows its latest arrival";
 		EXPECT_EQ(thoughtSummary(rules.types, ecs::Thoughts{}, thought), "Slept on the ground x3. Miserable. -30 mood, 1 day");
+
+		// A burst's thought is one entry raised in place: it counts the bursts behind it and reads its whole amount.
+		thought.count = 1;
+		thought.burstsHeard = 4;
+		thought.moodEffect = ecs::MoodEffect::timed(-4.0F, 24.0F);
+		EXPECT_EQ(thoughtSummary(rules.types, ecs::Thoughts{}, thought), "Slept on the ground x4. Miserable. -4 mood, 1 day");
 	}
 
 	// An episode's announcement is the Log's block for it: what he did, how he felt, and what set it off, in the record's

@@ -133,8 +133,14 @@ namespace ecs {
 			);
 			return {};
 		}
-		const ThoughtFeeling&			 feeling = type.feelings[*typeFeeling];
-		const std::optional<MoodEffect> moodEffect = args.moodEffect.has_value() ? args.moodEffect : feeling.moodEffect;
+		const ThoughtFeeling&	   feeling = type.feelings[*typeFeeling];
+		std::optional<MoodEffect> moodEffect = args.moodEffect.has_value() ? args.moodEffect : feeling.moodEffect;
+		// A burst's share of the effect, at least 1 once it has any: one burst heard stings a little.
+		if (args.burst.has_value() && moodEffect.has_value() && moodEffect->amount != 0.0F) {
+			const float shared = burstAmount(moodEffect->amount, args.burst->heard, args.burst->count);
+			moodEffect->amount = shared != 0.0F ? shared : std::copysign(1.0F, moodEffect->amount);
+		}
+		const uint32_t burstsHeard = args.burst.has_value() ? args.burst->heard : 0U;
 		const TimeSystem&				 time = world->getSystem<TimeSystem>();
 		const double					 now = time.simulationSeconds();
 
@@ -169,8 +175,20 @@ namespace ecs {
 
 		if (moodEffect.has_value()) {
 			if (Thought* held = findHeld(*thoughts, args.eventType, args.subject, now); held != nullptr) {
-				if (type.stacks) {
-					++held->count;
+				// A burst never lowers what he holds: a smaller share keeps the held effect, its hours started again, and the
+				// bursts that gave it, which are the count the Log reads beside it. A burst's count is its own, not a stack's.
+				if (args.burst.has_value()) {
+					if (held->moodEffect.has_value() && std::abs(held->moodEffect->amount) > std::abs(moodEffect->amount) &&
+						std::signbit(held->moodEffect->amount) == std::signbit(moodEffect->amount)) {
+						moodEffect->amount = held->moodEffect->amount;
+					} else {
+						held->burstsHeard = burstsHeard;
+					}
+				} else {
+					held->burstsHeard = 0;
+					if (type.stacks) {
+						++held->count;
+					}
 				}
 				held->feeling = feeling.feeling;
 				held->typeFeeling = *typeFeeling;
@@ -213,6 +231,7 @@ namespace ecs {
 			.lastRepeatedClock = time.clockTime(),
 			.expiresAt = moodEffect.has_value() ? expiryFor(*moodEffect, now) : 0.0,
 			.nextCheckAt = nextCheckAt,
+			.burstsHeard = burstsHeard,
 		};
 		if (thought.moodEffect.has_value()) {
 			thoughts->heldIds.push_back(thought.id);

@@ -134,6 +134,11 @@ TEST_F(PlanetIOTest, RoundtripPreservesAllFields) {
 	EXPECT_EQ(world.orbitalAlignment.noonLongitudeAtPerihelionDegrees,
 		loaded->orbitalAlignment.noonLongitudeAtPerihelionDegrees);
 	EXPECT_EQ(world.validFields, loaded->validFields);
+	// The orbit is not stored: the load derives it from the loaded data.
+	const PlanetOrbit expectedOrbit = derivePlanetOrbit(loaded->params, derive(loaded->params), loaded->orbitalAlignment);
+	EXPECT_EQ(expectedOrbit.orbitalPeriodSeconds, loaded->orbit.orbitalPeriodSeconds);
+	EXPECT_EQ(expectedOrbit.siderealDaySeconds, loaded->orbit.siderealDaySeconds);
+	EXPECT_GT(loaded->orbit.orbitalPeriodSeconds, 0.0);
 	EXPECT_EQ(world.worldHash, loaded->worldHash);
 
 	EXPECT_EQ(world.summary.landFraction, loaded->summary.landFraction);

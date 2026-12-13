@@ -497,18 +497,18 @@ Kevin, 2026-12-12, on the stage 3 design:
 17. What the others feel, each small and short beside an ordinary need's thought ("Slept on the ground" is -10 for a day): the listener's "Got an earful from Bob", -2 for 6 h; "Sniped at by Bob", -4 for 12 h; "Argued at by Bob", -4 for 12 h, -6 for 12 h for one of Civility 6 or less; and each colonist who sees Bob start moping, "Sat near a raincloud", -2 for 6 h. These are tuning numbers.
 18. The roster card shows a short text for an episode ("Venting", "Sniping", "Arguing", "Moping", "Dawdling", "Wandering off", "Sleeping in", "Going wherever"), since a target's name may not fit it; the info panel, the toast, and the Log show the whole label ("Arguing with Rosalind").
 19. Vent, Snipe, and Argue choose among the colonists near him by how near they are, how he feels about them (which applies once relationships exist), and how much of his mood they are behind: the nearest to hand, and someone he blames. The design names only "a colonist within 5 m"; these weights are the orchestrator's.
-20. Binge eat and Eat the last of something require room to eat (hunger under 80), so his eating does not end as it begins. He takes what fills him and no more: Binge eat from food he knows within 15 m (a bush, a pile, or a storage container), Eat the last of something from a storage container within 30 m, and he eats it where he took it, to full, what he took before any food of his own. A colonist at 40 hunger takes two berries. What fills him is weighed again as he takes it, so hunger lost on the walk takes no more than he can eat.
+20. Binge eat and Eat the last of something require room to eat (hunger under 80), so his eating does not end as it begins. He takes what fills him and no more: Binge eat from food he knows within 15 m (a bush, a pile, or a storage container), Eat the last of something from a storage container within 30 m, and he eats it where he took it, to full, what he took before any food of his own. A colonist at 40 hunger takes two berries. What fills him is weighed again as he takes it, so hunger lost on the walk takes no more than he can eat. The hunger line is confirmed by Kevin's answer on the food and storage behaviors, 2026-12-12.
 21. "A food type with 1 or 2 left" is a food of which the colony's storage containers hold one or two in all. He takes what fills him of those, so one who is hungry for one berry leaves the other.
-22. Hoard and Scatter stockpile require room in his pack. Hoard fills his pack from every food in the storage container, the best first, and stops when his pack is full or the storage container has no food left; at the shipped berry's 0.15 kg, an empty pack holds over two hundred. His relief comes only if he took something. The food is his own from then on: he eats from it, and nothing carries it back to storage. Scatter stockpile takes a packful of one kind of goods from a storage container, walks 2 to 6 m, and drops it in a loose pile, which colonists then haul back to storage like any loose goods. A storage container's minimum holds back neither: an episode is no haul.
+22. Hoard and Scatter stockpile require room in his pack. Hoard fills his pack from every food in the storage container, the best first, and stops when his pack is full or the storage container has no food left; at the shipped berry's 0.15 kg, an empty pack holds over two hundred. His relief comes only if he took something. The food is his own from then on: he eats from it, and nothing carries it back to storage. Scatter stockpile takes a packful of one kind of goods from a storage container, walks 2 to 6 m, and drops it in a loose pile, which colonists then haul back to storage like any loose goods. A storage container's minimum holds back neither: an episode is no haul. Hoard's full pack from every food in one storage container is confirmed by Kevin's answer on the food and storage behaviors, 2026-12-12.
 23. An episode takes stored food or goods even when another colonist was on his way to them: a hungry colonist goes for other food he knows, or goes without, and never comes back for what was taken. Goods delivered to a build site or a crafting station are never taken: only loose piles and storage containers.
 24. The thought and the label for Eat the last of something name the food, "Eating the last Berry", "Ate the last Berry", in its own name.
 25. Relieve self on a station or doorway ships its station half; a doorway joins once doors are something a colonist can pick out.
 26. Eat the last of something's relief includes "a thought for whoever wanted it": each colonist on his way to that food for a meal when the episode took it is told who did, once the episode is over and if he ate any of it (cut short or not), "Bob ate the last of it", -2 for 6 h ("I was literally walking to it."). Its hunger weight was the builder's addition and is gone: the design gives it none.
 27. Relieve self on a station requires something to relieve (bladder or digestion under 80), as Skip hygiene does, and lasts 5 minutes.
 28. Binge eat, Eat the last of something, Hoard, Relieve self on a station, and Scatter stockpile raise a warning toast, since each costs the colony food, stores, or a clean station; this is a reading of [Toasts and alerts](#toasts-and-alerts), which names the behaviors that toast without naming these.
-29. Scatter stockpile stings each colonist who sees the goods flung, "Watched Bob trash the stores", -4 for 12 h, given at the drop, so a scatter cut short before it stings nobody; its goods go down where he stands. The design names no witness thought; this one is pending Kevin.
+29. Scatter stockpile stings each colonist who sees the goods flung, "Watched Bob trash the stores", -4 for 12 h, given at the drop, so a scatter cut short before it stings nobody; its goods go down where he stands. The design names no witness thought; this one is confirmed by Kevin's answer on the food and storage behaviors, 2026-12-12.
 30. A take that finds nothing left when he arrives ends the episode before its act: no toast and no relief, and its cooldown holds as any ended episode's does.
-31. The lines are wry and aimed at himself: Scatter stockpile's "Oops. All of it." is amused, and Relieve self on a station's is "Not my finest hour. Top five, though."
+31. The lines are wry and aimed at himself: Scatter stockpile's "Oops. All of it." is amused, and Relieve self on a station's is "Not my finest hour. Top five, though." (the station line confirmed by Kevin's answer on the food and storage behaviors, 2026-12-12).
 
 Kevin, 2026-12-12, on the social behaviors:
 
@@ -520,6 +520,15 @@ Kevin, 2026-12-12, on the social behaviors:
 6. Vent, Snipe, and Argue keep to one colonist for the whole episode: he keeps after that one and leaves the others alone.
 7. The marker over his head flashes with each burst: "yes".
 8. The numbers and the lines: "good". Vent is 6 bursts of a minute within 10 minutes, Snipe 10 remarks of a quarter minute within 10, Argue 10 bursts of a minute within 15, and Spread gloom 6 spells of 5 minutes within the hour, with a quarter-minute pause between bursts; the stings and reliefs grow evenly with the bursts, and the first burst always stings a little.
+
+Kevin, 2026-12-12, on the food and storage behaviors:
+
+Asked whether four of the orchestrator's rulings stand, "They stand".
+
+1. Hoard takes a full pack, from every food in one storage container.
+2. Every colonist who sees a scatter gets "Watched {subject} trash the stores", -4 for 12 h.
+3. Relieve self on a station's line is "Not my finest hour. Top five, though."
+4. A colonist stress eats (Binge eat, Eat the last of something) only when his hunger is under 80.
 
 ## Addendum: superseded content
 

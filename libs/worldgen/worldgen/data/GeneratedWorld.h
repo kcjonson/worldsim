@@ -4,6 +4,7 @@
 #include "worldgen/data/PlanetParams.h"
 #include "worldgen/data/WorldData.h"
 #include "worldgen/grid/SphereGrid.h"
+#include "worldgen/orbit/PlanetOrbit.h"
 
 #include <random/SplitMix64.h>
 
@@ -81,6 +82,7 @@ struct GeneratedWorld {
     PlanetParams         params;
     DerivedPlanetValues  derived;
     OrbitalAlignment     orbitalAlignment; // drawn from the seed before any stage runs; stored
+    PlanetOrbit          orbit;            // built beside derived at generation and on load; not stored
     // Shared so snapshots share the immutable grid object.
     std::shared_ptr<const SphereGrid> grid;
     WorldData            data;

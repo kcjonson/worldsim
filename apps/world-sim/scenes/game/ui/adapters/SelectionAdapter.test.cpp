@@ -10,9 +10,11 @@
 #include <ecs/ThoughtTesting.test.h>
 #include <ecs/World.h>
 #include <ecs/components/Needs.h>
+#include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Task.h>
@@ -98,6 +100,33 @@ namespace world_sim {
 		content = adaptColonistStatus(world, colonist);
 		EXPECT_EQ(content.colonist->currentTask, "No task");
 		EXPECT_EQ(adapters::getColonistActivity(world, colonist).label, "");
+	}
+
+	// An episode in bursts reads its label alone before the first lands, then the bursts landed of its count beside it; an
+	// episode not in bursts reads its label alone.
+	TEST_F(SelectionAdapterTest, TheTaskLineCountsTheBurstsLanded) {
+		// The card's text is asked of the decision, which has no library here and so names none.
+		world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1U);
+		const ecs::EntityID colonist = world.createEntity();
+		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Bob"});
+		world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 20.0F});
+		const assets::EntryHandle<assets::BehaviorEntry> vent{.index = 3};
+		ecs::Task										 task;
+		task.type = ecs::TaskType::Chain;
+		task.chain.entryKind = ecs::ChainEntryKind::LowMood;
+		task.chain.lowMood = vent;
+		task.reason = "Venting to Rin";
+		world.addComponent<ecs::Task>(colonist, task);
+		world.addComponent<ecs::LowMoodEpisode>(colonist, ecs::LowMoodEpisode{.behavior = vent, .bursts = 6});
+
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->currentTask, "Venting to Rin") << "none landed";
+		world.getComponent<ecs::LowMoodEpisode>(colonist)->landed = 2;
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->currentTask, "Venting to Rin, 2 of 6");
+		world.getComponent<ecs::Task>(colonist)->chain.lowMood = assets::EntryHandle<assets::BehaviorEntry>{.index = 4};
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->currentTask, "Venting to Rin") << "his task runs another behavior's chain";
+		world.getComponent<ecs::Task>(colonist)->chain.lowMood = vent;
+		world.getComponent<ecs::LowMoodEpisode>(colonist)->bursts = 0;
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->currentTask, "Venting to Rin") << "not in bursts";
 	}
 
 	namespace {
