@@ -427,11 +427,19 @@ namespace {
 		EXPECT_NEAR(farReach.maxY, 0.05F, 0.0005F);
 
 		// The width alone decides, in either view: in the full-height view, a 0.875 m lift, the wall is a line at 19.5 px
-		// a metre, its band raised by that lift with no cap, and a prism at 20.
+		// a metre, its band raised by that lift with no cap, nothing drawn but the line and the south face under it, and
+		// a prism at 20.
 		look = worldview::WallLook::FullHeight;
 		const worldview::WallView tall = eastWest(19.5F);
 		ASSERT_TRUE(tall.error.empty()) << tall.error;
 		EXPECT_TRUE(boxOf(tall, wallColor).empty());
+		const cedar::Color			   southFace = faceColor(0.0F, 1.0F);
+		const std::vector<DrawnVertex> tallVertices = verticesOf(tall, origin);
+		ASSERT_FALSE(tallVertices.empty());
+		EXPECT_TRUE(std::all_of(tallVertices.begin(), tallVertices.end(), [&](const DrawnVertex& vertex) {
+			return sameTint(vertex.color, line) || sameTint(vertex.color, southFace);
+		})) << "a line wall at full height is its line and its south face, nothing else";
+		EXPECT_FALSE(boxOf(tall, southFace).empty());
 		const Box tallWhole = boxOf(tall, line);
 		ASSERT_FALSE(tallWhole.empty());
 		EXPECT_NEAR((tallWhole.minY + tallWhole.maxY) * 0.5F, -0.875F, 0.0005F);
@@ -441,13 +449,18 @@ namespace {
 	// Section 7.5: in the full-height view a line wall stands under its line. At 16 px a metre a Light wall (2.4 px) is
 	// a line 0.15 m wide, a feather is 1/16 m, and the lift is 0.875 m.
 	// - A wall running east to west: its band is whole from end to end at the lift, over its built door and window. Its
-	//   south side has a face in the south face's colour from the ground edge, y 0.075, feathered there, up under the
-	//   band to its centreline, cut hard at the wall's two ends. The door is its colour on the face from the ground to
-	//   its head, lineOutlineMix of the way to the outline's, and the window the glass's from its sill to its head, each
-	//   from the face's tone.
+	//   south side has a face in the south face's colour from the ground edge, y 0.075, feathered there, up to the
+	//   band's south edge, cut hard at the wall's two ends. Under the band's south half the band's own triangles are
+	//   drawn first in that colour: whole from where the band's south ramp starts (0.044 m south of the centreline) to
+	//   where it ends, and fading out across the whole band to nothing at its north ramp. The door is its colour on the
+	//   face from the ground to its head, lineOutlineMix of the way to the outline's, and the window the glass's from
+	//   its sill to its head, each from the face's tone.
+	// - The same wall part risen: an opening whose head reaches what stands breaks the band, and one whose sill is over
+	//   what stands draws nothing, as on a standing wall.
 	// - A wall running north to south has no long face, and at its south end a face as wide as its band.
 	// - Two lines mitred at a corner: the face starts at the mitre, the outer one at a south-east corner and the inner
-	//   one at a north-west corner, where the wall running south has its end's face.
+	//   one at a north-west corner, where the wall running south has its end's face. Under the band's ramp the face's
+	//   colour goes with the ramp to its own corner, half a feather past the mitre.
 	// - A line's end against standing walls has no face, where the same end free has one.
 	// - A face under faceMinimumPixels wide is not drawn: at 8 px a metre the lift is 7 px, and a wall 5 degrees off
 	//   north to south would show 0.61 px of its long side, one 10 degrees off 1.2 px.
@@ -484,8 +497,9 @@ namespace {
 		ASSERT_FALSE(face.empty());
 		EXPECT_NEAR(face.minX, 0.0F, 0.0005F);
 		EXPECT_NEAR(face.maxX, 4.0F, 0.0005F);
-		EXPECT_NEAR(face.minY, -lift, 0.0005F);
+		EXPECT_NEAR(face.minY, -lift + (0.15F - feather) * 0.5F, 0.0005F);
 		EXPECT_NEAR(face.maxY, 0.075F - feather * 0.5F, 0.0005F);
+		EXPECT_NEAR(reachOf(eastWest, south).minY, -lift - (0.15F - feather) * 0.5F, 0.0005F);
 		EXPECT_NEAR(reachOf(eastWest, south).maxY, 0.075F + feather * 0.5F, 0.0005F);
 
 		ASSERT_EQ(shape.notches.size(), 2U);
@@ -509,6 +523,25 @@ namespace {
 			EXPECT_NEAR(drawn.maxY, 0.075F - lift * static_cast<float>(notch.sillMm) / 2500.0F + feather * 0.5F, 0.0005F);
 		}
 
+		// The same wall a fifth risen, 0.5 m: the door's head is over what stands, so it breaks the band and is on the
+		// face to the band; the window's sill is over what stands, and nothing of it is drawn.
+		for (const construction::WallNotchSpec& notch : shape.notches) {
+			if (!notch.door) {
+				ASSERT_GT(notch.sillMm, 500);
+			}
+		}
+		heightStepsOf[light] = 1;
+		fullHeightSteps = 5;
+		const worldview::WallView risen = view();
+		ASSERT_TRUE(risen.error.empty()) << risen.error;
+		EXPECT_EQ(piecesIn(risen, line), 2U);
+		EXPECT_GT(drawnIn(risen, openingColor), 0);
+		EXPECT_GT(drawnIn(risen, colors[0]), 0);
+		EXPECT_EQ(drawnIn(risen, colors[1]), 0);
+		EXPECT_EQ(drawnIn(risen, cedar::Color{glass.r, glass.g, glass.b, glass.a}), 0);
+		heightStepsOf.clear();
+		fullHeightSteps = 1;
+
 		world = construction::ConstructionWorld();
 		wall({0, 0}, {0, 4000}, "Light");
 		const worldview::WallView northSouth = view();
@@ -527,7 +560,12 @@ namespace {
 		const worldview::WallView southEast = view();
 		ASSERT_TRUE(southEast.error.empty()) << southEast.error;
 		EXPECT_EQ(piecesIn(southEast, line), 1U);
-		EXPECT_NEAR(boxOf(southEast, south).maxX, 3.075F, 0.0005F);
+		EXPECT_NEAR(boxOf(southEast, south).maxX, 3.075F + feather * 0.5F, 0.0005F);
+		for (const DrawnVertex& vertex : verticesOf(southEast, origin)) {
+			if (sameTint(vertex.color, south) && vertex.y > 0.075F + feather * 0.5F - lift + 0.0005F) {
+				EXPECT_LE(vertex.x, 3.075F + 0.0005F) << vertex.x << ", " << vertex.y;
+			}
+		}
 
 		world = construction::ConstructionWorld();
 		wall({0, 0}, {3000, 0}, "Light");
@@ -1795,6 +1833,99 @@ namespace {
 				}
 				each(strip, corners);
 			}
+		}
+	}
+
+	// Sections 7.5 and 8.2: in the full-height view a line wall's band is drawn over what lies under it at any angle. A
+	// wall at an angle is cut into many strips, and a face in a later strip than the band over it would cover the line.
+	// A Light wall (0.15 m) at 16 px a metre, a feather 0.0625 m, at angles from near north to south to near east to
+	// west on both slants. The points are along the side of the lifted centreline that faces the viewer, a millimetre
+	// and a half apart, at four distances where the band is whole (to 0.044 m) and one in its ramp (0.06 m, short of
+	// the edge the face stops under, 0.075 m). In the strips' order, where the band is whole the last thing drawn whole
+	// is the band, and in its ramp the last thing drawn whole is not the band and the band is drawn after it. Where the
+	// wall starts makes no difference to the cut, which follows the wall.
+	TEST_F(WallViewTest, ALineWallsBandIsOverItsFaceAtAnyAngle) {
+		look = worldview::WallLook::FullHeight;
+		pixelsPerMeter = 16.0F;
+		const double			lift = 0.875;
+		const cedar::Color		line = lineColor();
+		static constexpr int	kSamples = 1500;
+		static constexpr double kFirstMeters = 0.3;
+		static constexpr double kRunMeters = 2.25;
+		static constexpr std::array<double, 5> kAcrossMeters{0.002, 0.015, 0.03, 0.043, 0.06};
+		static constexpr std::size_t		   kInTheRamp = 4;
+		struct Sample {
+			bool wholeIsTheBand = false;
+			bool wholeIsSomethingElse = false;
+			bool bandAfter = false;
+		};
+		for (const double degrees : {15.0, 25.0, 45.0, 75.0, 105.0, 135.0, 155.0, 165.0}) {
+			SCOPED_TRACE(testing::Message() << degrees << " degrees from north");
+			world = construction::ConstructionWorld();
+			const double  radians = degrees * std::numbers::pi / 180.0;
+			const Vec2i64 stop{std::llround(3000.0 * std::sin(radians)), -std::llround(3000.0 * std::cos(radians))};
+			wall({0, 0}, stop, "Light");
+			const worldview::WallView wallView = view();
+			ASSERT_TRUE(wallView.error.empty()) << wallView.error;
+			ASSERT_GT(wallView.strips.size(), 1U);
+
+			// In the view's own metres.
+			const glm::dvec2 from{static_cast<double>(-origin.x) * 0.001, static_cast<double>(-origin.y) * 0.001 - lift};
+			const glm::dvec2 along = glm::normalize(glm::dvec2{static_cast<double>(stop.x), static_cast<double>(stop.y)});
+			glm::dvec2		 side{-along.y, along.x};
+			if (side.y < 0.0) {
+				side = -side;
+			}
+			const auto pointOf = [&](int index) {
+				return from + along * (kFirstMeters + kRunMeters * index / (kSamples - 1)) + side * kAcrossMeters[static_cast<std::size_t>(index) % kAcrossMeters.size()];
+			};
+			std::vector<Sample> samples(kSamples);
+			eachStripTriangle(wallView, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
+				const glm::dvec2 first{corners[0].x, corners[0].y};
+				const glm::dvec2 second{corners[1].x, corners[1].y};
+				const glm::dvec2 third{corners[2].x, corners[2].y};
+				const double	 doubled = (second.x - first.x) * (third.y - first.y) - (second.y - first.y) * (third.x - first.x);
+				if (std::abs(doubled) < 1e-12) {
+					return;
+				}
+				// Only the points between its corners along the wall can lie in it.
+				double low = std::numeric_limits<double>::infinity();
+				double high = -low;
+				for (const glm::dvec2 corner : {first, second, third}) {
+					const double run = glm::dot(corner - from, along);
+					low = std::min(low, run);
+					high = std::max(high, run);
+				}
+				const int firstIndex = std::max(0, static_cast<int>(std::floor((low - kFirstMeters) / kRunMeters * (kSamples - 1))));
+				const int lastIndex = std::min(kSamples - 1, static_cast<int>(std::ceil((high - kFirstMeters) / kRunMeters * (kSamples - 1))));
+				const bool ofTheBand = sameTint(corners[0].color, line);
+				for (int index = firstIndex; index <= lastIndex; ++index) {
+					const glm::dvec2 point = pointOf(index);
+					const double	 toSecond = ((point.x - first.x) * (third.y - first.y) - (point.y - first.y) * (third.x - first.x)) / doubled;
+					const double	 toThird = ((second.x - first.x) * (point.y - first.y) - (second.y - first.y) * (point.x - first.x)) / doubled;
+					if (toSecond < 0.0 || toThird < 0.0 || toSecond + toThird > 1.0) {
+						continue;
+					}
+					const double alpha = corners[0].color.a * (1.0 - toSecond - toThird) + corners[1].color.a * toSecond + corners[2].color.a * toThird;
+					Sample&		 sample = samples[static_cast<std::size_t>(index)];
+					if (alpha > 0.99 * line.a) {
+						sample = {.wholeIsTheBand = ofTheBand, .wholeIsSomethingElse = !ofTheBand, .bandAfter = false};
+					} else if (ofTheBand && alpha > 0.0) {
+						sample.bandAfter = true;
+					}
+				}
+			});
+			int lineCovered = 0;
+			int rampOpen = 0;
+			for (std::size_t index = 0; index < samples.size(); ++index) {
+				if (index % kAcrossMeters.size() == kInTheRamp) {
+					rampOpen += samples[index].wholeIsSomethingElse && samples[index].bandAfter ? 0 : 1;
+				} else {
+					lineCovered += samples[index].wholeIsTheBand ? 0 : 1;
+				}
+			}
+			EXPECT_EQ(lineCovered, 0) << "points of the whole band with something drawn over it";
+			EXPECT_EQ(rampOpen, 0) << "points of the band's ramp with no face under it, or the face over it";
 		}
 	}
 
