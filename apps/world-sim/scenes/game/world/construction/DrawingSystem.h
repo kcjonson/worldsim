@@ -731,9 +731,13 @@ namespace world_sim {
 		/// gap that takes in the open end in every pair that has one waits while closing from
 		/// there to the first point right now would build in full (closesFromTheOpenEnd), and the
 		/// seam rule leaves a gap there unjudged while the wall across it comes within the
-		/// clearance of that point. commitWallChain and edge fill commit into the construction
-		/// world from a copy of it; the close verdict and each move commit into a scratch world, to
-		/// learn whether all of it, or the chain with the point added, would build.
+		/// clearance of that point. commitWallChain and edge fill commit into a scratch world that
+		/// then becomes the construction world; the close verdict and each move commit into a scratch
+		/// world, to learn whether all of it, or the chain with the point added, would build. `stop`
+		/// ends the commit at the first refusal (AtAnyRefusal: the caller asks only whether all of it
+		/// builds) or at the last pair's (AtTheLastPairsRefusal: a move asks only why its point is
+		/// refused); the counts then cover what was found by then.
+		enum class WallCommitStop { Never, AtTheLastPairsRefusal, AtAnyRefusal };
 		struct WallChainCommit {
 			int						 committed = 0; // segments created, a split counting each part
 			int						 rejected = 0;	// pairs skipped
@@ -746,11 +750,12 @@ namespace world_sim {
 			const std::vector<cedar::Vec2>&		   chain,
 			const assets::ThicknessPreset&		   preset,
 			construction::FoundationId			   host,
-			bool								   chainEnds
+			bool								   chainEnds,
+			WallCommitStop						   stop = WallCommitStop::Never
 		) const;
 
 		/// Whether the open chain `chain` on `world` could close from its last point to its first
-		/// right now, legal in every respect: the closing point's checks (validateWallPoint, so its
+		/// right now, legal in every respect: the closing wall's ground (placementRefusal), the closing point's checks (validateWallPoint, so its
 		/// length, the corners at both its ends, no crossing) and every pair of the closed chain
 		/// built, the clearance judged with nothing waiting.
 		[[nodiscard]] bool closesFromTheOpenEnd(

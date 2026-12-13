@@ -320,6 +320,9 @@ namespace construction {
 		// wall's band, grown by the slack so two walls touching leave no crack between them. With no run that short
 		// found, nothing is known walled.
 		bool groundBetweenIsWalled(const JudgedWall& first, const JudgedWall& second, const std::vector<Corners>& others, std::int64_t measuredMm) {
+			if (others.empty()) {
+				return false;
+			}
 			const double slack = static_cast<double>(kSeamSlackMm);
 			const double measured = static_cast<double>(measuredMm);
 			bool		 found = false;
@@ -330,8 +333,27 @@ namespace construction {
 				for (std::size_t edge = 0; edge < outline.size(); ++edge) {
 					const geometry::Vec2d edgeStart = toDouble(outline[edge]);
 					const geometry::Vec2d edgeEnd = toDouble(outline[(edge + 1) % outline.size()]);
-					const int			  steps = std::max(1, static_cast<int>(std::ceil(geometry::length(edgeEnd - edgeStart) / kOutlineStepMm)));
-					for (int step = 0; step <= steps; ++step) {
+					const double		  edgeLength = geometry::length(edgeEnd - edgeStart);
+					const int			  steps = std::max(1, static_cast<int>(std::ceil(edgeLength / kOutlineStepMm)));
+					// Only the stretch of the edge alongside the other band, within the measured distance of its corners
+					// along the edge, can be nearer it than that: the samples past it are never a gap.
+					int firstStep = 0;
+					int lastStep = steps;
+					if (edgeLength > 0.0) {
+						const geometry::Vec2d along = (edgeEnd - edgeStart) * (1.0 / edgeLength);
+						double				  low = std::numeric_limits<double>::max();
+						double				  high = std::numeric_limits<double>::lowest();
+						for (const geometry::Vec2i64& corner : target) {
+							const geometry::Vec2d offset = toDouble(corner) - edgeStart;
+							const double		  at = offset.x * along.x + offset.y * along.y;
+							low = std::min(low, at);
+							high = std::max(high, at);
+						}
+						const double stepLength = edgeLength / steps;
+						firstStep = std::max(0, static_cast<int>(std::floor((low - measured) / stepLength)));
+						lastStep = std::min(steps, static_cast<int>(std::ceil((high + measured) / stepLength)));
+					}
+					for (int step = firstStep; step <= lastStep; ++step) {
 						const geometry::Vec2d point = edgeStart + (edgeEnd - edgeStart) * (static_cast<double>(step) / steps);
 						geometry::Vec2d		  nearest = toDouble(target[0]);
 						double				  distance = std::numeric_limits<double>::max();
@@ -1379,35 +1401,6 @@ namespace construction {
 		return f != nullptr && bandContainedInRing(a, b, halfThicknessMillimeters, f->ring);
 	}
 
-	bool ConstructionValidator::startTooNearAWall(const geometry::Vec2i64& start, FoundationId host) const {
-		if (world_->vertexAt(start) != kInvalidVertex || wallUnderEnd(*world_, start) != kInvalidSegment) {
-			return false;
-		}
-		// Within this of a band, the wall's cap is within it too whichever way the wall leaves the point.
-		const std::int64_t measured = constraints_->minParallelClearanceMm - kSeamSlackMm;
-		const auto&		   registry = assets::ConstructionRegistry::Get();
-		for (const WallSegment& wall : world_->segments()) {
-			const Vertex*				   first = world_->getVertex(wall.v0);
-			const Vertex*				   second = world_->getVertex(wall.v1);
-			const assets::ThicknessPreset* preset = registry.getThicknessPreset(wall.material, wall.thicknessPreset);
-			if (first == nullptr || second == nullptr || preset == nullptr ||
-				!geometry::withinDistanceOfSegment(start, first->pos, second->pos, preset->halfThicknessMm + measured) ||
-				acrossASeam(*world_, host, wall.hostFoundation)) {
-				continue;
-			}
-			const geometry::Ring band = geometry::band(first->pos, second->pos, preset->halfThicknessMm);
-			if (geometry::pointInPolygon(start, band) != geometry::PointInPolygon::Outside) {
-				return true;
-			}
-			for (std::size_t edge = 0; edge < band.size(); ++edge) {
-				if (geometry::closerThanToSegment(start, band[edge], band[(edge + 1) % band.size()], measured)) {
-					return true;
-				}
-			}
-		}
-		return false;
-	}
-
 	bool closesWallChain(const std::vector<::cedar::Vec2>& points, ::cedar::Vec2 candidate) {
 		return points.size() >= kMinClosingWallChainPoints && geometry::quantize(candidate) == geometry::quantize(points.front());
 	}
@@ -1426,9 +1419,6 @@ namespace construction {
 			}
 			if (const ValidationResult onOpening = checkPointClearOfOpenings(candidate); !onOpening.ok()) {
 				return {onOpening.code, 0, 0, onOpening.measuredValue};
-			}
-			if (startTooNearAWall(geometry::quantize(candidate), host)) {
-				return {ValidationCode::WallClearanceTooSmall, 0, 0, 0.0};
 			}
 			return {};
 		}
@@ -1639,6 +1629,25 @@ namespace construction {
 		const auto&		   registry = assets::ConstructionRegistry::Get();
 		ClearanceJudgement judgement(after, *constraints_);
 		std::vector<JudgedWall>& walls = judgement.walls;
+		// The walls the judgement can read: within reach of a wall within reach of an added wall (a free end of a
+		// wall near an added one may close a seam against a wall near it). Found by the box of the added walls grown
+		// that far, so nothing is worked out for a wall farther off.
+		std::int64_t thickestHalf = 0;
+		for (const auto& [name, material] : registry.getAllMaterials()) {
+			for (const assets::ThicknessPreset& preset : material.wallThicknesses) {
+				thickestHalf = std::max(thickestHalf, preset.halfThicknessMm);
+			}
+		}
+		for (const AddedWall& wall : added) {
+			thickestHalf = std::max(thickestHalf, wall.halfThicknessMm);
+		}
+		const std::int64_t reach = 2 * (clearance + 2 * thickestHalf);
+		geometry::Vec2i64  low{std::numeric_limits<std::int64_t>::max(), std::numeric_limits<std::int64_t>::max()};
+		geometry::Vec2i64  high{std::numeric_limits<std::int64_t>::lowest(), std::numeric_limits<std::int64_t>::lowest()};
+		for (const AddedWall& wall : added) {
+			low = {std::min({low.x, wall.start.x, wall.end.x}) , std::min({low.y, wall.start.y, wall.end.y})};
+			high = {std::max({high.x, wall.start.x, wall.end.x}), std::max({high.y, wall.start.y, wall.end.y})};
+		}
 		const auto				 alongAdded = [&added](const geometry::Vec2i64& start, const geometry::Vec2i64& end) {
 			  return std::ranges::any_of(added, [&](const AddedWall& wall) {
 				  return geometry::withinDistanceOfSegment(start, wall.start, wall.end, kWallJoinToleranceMm) &&
@@ -1646,10 +1655,15 @@ namespace construction {
 			  });
 		};
 		for (const WallSegment& segment : after.segments()) {
-			const Vertex*				   start = after.getVertex(segment.v0);
-			const Vertex*				   end = after.getVertex(segment.v1);
+			const Vertex* start = after.getVertex(segment.v0);
+			const Vertex* end = after.getVertex(segment.v1);
+			if (start == nullptr || end == nullptr || std::max(start->pos.x, end->pos.x) < low.x - reach ||
+				std::min(start->pos.x, end->pos.x) > high.x + reach || std::max(start->pos.y, end->pos.y) < low.y - reach ||
+				std::min(start->pos.y, end->pos.y) > high.y + reach) {
+				continue;
+			}
 			const assets::ThicknessPreset* preset = registry.getThicknessPreset(segment.material, segment.thicknessPreset);
-			if (start == nullptr || end == nullptr || preset == nullptr || preset->halfThicknessMm <= 0) {
+			if (preset == nullptr || preset->halfThicknessMm <= 0) {
 				continue;
 			}
 			walls.push_back({

@@ -318,15 +318,16 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 276. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Make and wall ROOM68 as in step 136, and pick Wall at zoom 12.
 277. Click (-28.49, -9.758), the middle of the north-west long wall, and move to (-25.62, -10.918), straight across the room and 0.6 m short of the far wall's face: `verdict.valid` is false with the reason "walls too close".
 278. Move to (-24.971, -11.18), on the far wall: `snap.kind` is "WallSegment" and `verdict.valid` is true. Press Esc.
-279. Move to (-26.182, -12.309), 0.6 m from the south-east wall's face: `verdict.valid` is false with the reason "walls too close", and a click there places no point.
+279. Move to (-26.182, -12.309), 0.6 m from the south-east wall's face, with no point placed: `verdict.valid` is true, a first point there is legal (the wall drawn from it is judged at its second point).
 280. Click (-24.534, -8.231) on the north-east wall, 0.7 m from its east corner, and move to (-25.658, -11.013), a wall parallel to the south-east wall with 0.5 m between their faces: the reason is "walls too close". Press Esc.
 281. Click (-28.49, -9.758) and (-24.971, -11.18), then press Enter: a toast reads "Wall placed", a partition across the room.
 282. Click (-27.099, -10.32) on the partition, 1.5 m from the north-west wall, and (-26.013, -7.633) on the north-east wall, then press Enter: a toast reads "Wall placed".
 283. Click (-26.636, -10.507) on the partition, 0.5 m on from step 282's, and move to (-27.722, -13.194) on the south-west wall, on the partition's other side: `verdict.valid` is true. Click, then press Enter: a toast reads "Wall placed", and no click was refused.
 284. Click (-26.45, -10.582) on the partition and move to (-25.364, -7.895) on the north-east wall, on step 282's side with 0.5 m between their faces: the reason is "walls too close". Press Esc until `tool` is `none`.
-285. Turn reveal on and make a built foundation, `/api/dev/foundation?pts=-40,20;-32,20;-32,26;-40,26&material=Wood&built=1`. Pick Wall (Standard) at zoom 12 and click (-39, 21), (-33, 21), (-33, 25), and (-39, 25): `status.pointCount` is 4.
-286. Move to (-39, 21.25), 0.25 m short of the first point and outside its close ring: `verdict.valid` is false with the reason "walls too close", and a click there leaves `status.pointCount` at 4.
-287. Click (-39, 21): a toast reads "Wall placed" with "4 segments (Wood)". Press Esc until `tool` is `none`.
+285. In a fresh game, turn reveal on and make a built foundation, `/api/dev/foundation?pts=-40,20;-32,20;-32,26;-40,26&material=Wood&built=1`.
+286. Pick Wall (Standard) at zoom 12 and click (-39, 21), (-33, 21), (-33, 25), and (-39, 25): `status.pointCount` is 4.
+287. Move to (-39, 21.25), 0.25 m short of the first point and outside its close ring: `verdict.valid` is false with the reason "walls too close", and a click there leaves `status.pointCount` at 4.
+288. Click (-39, 21): a toast reads "Wall placed" with "4 segments (Wood)". Press Esc until `tool` is `none`.
 
 ---
 

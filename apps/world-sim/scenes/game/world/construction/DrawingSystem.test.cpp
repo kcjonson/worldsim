@@ -764,6 +764,33 @@ TEST_F(DrawingWallEdgeChainTest, AltNearTheFirstPointDoesNotCloseTheLoop) {
 	EXPECT_TRUE(drawing->world().segments().empty());
 }
 
+// Alt inside the close ring places an ordinary point there and does not close: zoomed out, where the ring is wider
+// than the clearance, a point 1.2 m short of the first point along the wall back to it keeps the clearance from the
+// first wall, so it is green, and its click adds a point and commits nothing.
+TEST_F(DrawingWallChainTest, AltInsideTheCloseRingPlacesAnOrdinaryPoint) {
+	constexpr float kZoom = 2.0F;
+	seen.camera.setZoom(kZoom);
+	const float radius =
+		assets::snappingAtScale(assets::ConstructionRegistry::Get().snapping(), world_sim::testing::kPixelsPerMeter * kZoom).originCloseRadiusMeters;
+	hostFoundation(*drawing);
+	drawing->activateWallTool();
+	for (const glm::vec2 point : {glm::vec2{0.0F, 0.0F}, glm::vec2{6.0F, 0.0F}, glm::vec2{6.0F, 4.0F}, glm::vec2{0.0F, 4.0F}}) {
+		clickFreeform(point);
+	}
+	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
+	const glm::vec2 inside{0.0F, 1.2F};
+	ASSERT_LT(glm::length(inside), radius);
+	hover(inside);
+	ASSERT_TRUE(drawing->previewVerdict().closeHalo) << "without Alt the pointer there closes the loop";
+	hoverFreeform(inside);
+	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
+	EXPECT_NEAR(drawing->status().segmentLengthMeters, 2.8F, 1e-3F);
+	clickFreeform(inside);
+	EXPECT_EQ(drawing->status().pointCount, 5) << lastToast();
+	EXPECT_TRUE(drawing->world().segments().empty());
+}
+
 TEST_F(DrawingWallChainTest, AltClickAfterARefusedCloseStillPlacesAPoint) {
 	hostFoundation(*drawing);
 	drawing->activateWallTool();
@@ -812,7 +839,7 @@ namespace {
 			playerSettings = world_sim::UserSettings::Get().drawing;
 			world_sim::UserSettings::Get().drawing = testedSettings();
 			seen.camera.setZoom(kDrawingZoom);
-			navigation = &world_sim::testing::meshCreekWorld(seen.world, emptyPlacement);
+			navigation = &meshTheWorld();
 			drawing = std::make_unique<world_sim::DrawingSystem>(world_sim::DrawingSystem::Args{
 				.world = &seen.world,
 				.camera = &seen.camera,
@@ -826,6 +853,8 @@ namespace {
 			// A test's own definitions go even when one of its assertions ended it early.
 			assets::AssetRegistry::Get().clearDefinitions();
 		}
+
+		virtual ecs::NavigationSystem& meshTheWorld() { return world_sim::testing::meshCreekWorld(seen.world, emptyPlacement); }
 
 		void hostFoundation(float southY, float northY) {
 			const auto foundation =
@@ -933,6 +962,89 @@ TEST_F(DrawingFordTest, WallCloseOnTheBankIsAccepted) {
 	EXPECT_TRUE(drawing->previewVerdict().valid);
 	clickToClose({6.0F, kCreekY - 12.0F});
 	EXPECT_EQ(drawing->world().segments().size(), 3U) << lastToast();
+}
+
+namespace {
+
+	// A rill from the west ending under the closing line of the room `DrawingRillTest` draws, clear of its walls.
+	constexpr glm::vec2 kRillFrom{2.0F, 10.35F};
+	constexpr glm::vec2 kRillTo{10.55F, 10.35F};
+	constexpr float		kRillHalfWidthMeters = 0.2F;
+
+	class RillSampler : public world::IWorldSampler {
+	  public:
+		[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
+			world::ChunkSampleResult result =
+				world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
+			const double length = glm::length(kRillTo - kRillFrom);
+			result.riverSegments.push_back({.x0 = kRillFrom.x,
+											.y0 = kRillFrom.y,
+											.x1 = kRillTo.x,
+											.y1 = kRillTo.y,
+											.halfWidth0 = kRillHalfWidthMeters,
+											.halfWidth1 = kRillHalfWidthMeters,
+											.s0 = 0.0,
+											.s1 = length});
+			return result;
+		}
+		[[nodiscard]] float	   sampleElevation(world::WorldPosition) const override { return 1.0F; }
+		[[nodiscard]] uint64_t getWorldSeed() const override { return 7; }
+	};
+
+	world::ChunkManager* rillChunks() {
+		static const std::unique_ptr<world::ChunkManager> chunks = [] {
+			auto manager = std::make_unique<world::ChunkManager>(std::make_unique<RillSampler>());
+			manager->setLoadRadius(2);
+			manager->setUnloadRadius(4);
+			manager->update({0.0F, 0.0F});
+			manager->finishPendingGeneration();
+			return manager;
+		}();
+		return chunks.get();
+	}
+
+	// The wall tool over ground with a rill in it.
+	class DrawingRillTest : public DrawingFordTest {
+	  protected:
+		ecs::NavigationSystem& meshTheWorld() override { return world_sim::testing::meshWorldOver(seen.world, emptyPlacement, rillChunks()); }
+	};
+
+} // namespace
+
+// A room whose last point stands 0.75 m from its first wall waits there only while the wall back to the first point
+// would build. Beside the rill that wall would cross water, so the point is red; the same room 10 m away, its closing
+// line on dry ground, is green there and closes.
+TEST_F(DrawingRillTest, AnOpenEndWaitsOnlyForAClosingWallOnBuildableGround) {
+	const auto foundation = drawing->world().commitFoundation(std::vector<cedar::Vec2>{{9.0F, 9.0F}, {27.0F, 9.0F}, {27.0F, 15.0F}, {9.0F, 15.0F}}, "Wood");
+	ASSERT_TRUE(foundation.ok());
+	drawing->world().setState(foundation.id, construction::FoundationState::Built);
+	ASSERT_FALSE(navigation->isLineBuildableOnceCleared({{11.0F, 10.75F}, {10.0F, 10.0F}})) << "the rill is under the closing line";
+	ASSERT_TRUE(navigation->isLineBuildableOnceCleared({{10.0F, 10.0F}, {16.0F, 10.0F}})) << "the rill is clear of the first wall";
+	ASSERT_TRUE(navigation->isLineBuildableOnceCleared({{11.0F, 14.0F}, {11.0F, 10.75F}})) << "the rill is clear of the last wall";
+	for (const float east : {10.0F, 0.0F}) {
+		SCOPED_TRACE(east == 0.0F ? "beside the rill" : "on dry ground");
+		const glm::vec2 origin{10.0F + east, 10.0F};
+		drawing->activateWallTool();
+		for (const glm::vec2 corner : {glm::vec2{0.0F, 0.0F}, glm::vec2{6.0F, 0.0F}, glm::vec2{6.0F, 4.0F}, glm::vec2{1.0F, 4.0F}}) {
+			click(origin + corner);
+		}
+		ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
+		const glm::vec2 openEnd = origin + glm::vec2{1.0F, 0.75F};
+		hover(openEnd);
+		if (east == 0.0F) {
+			EXPECT_FALSE(drawing->status().valid);
+			EXPECT_EQ(drawing->status().message, "walls too close");
+			click(openEnd);
+			EXPECT_EQ(drawing->status().pointCount, 4) << lastToast();
+		} else {
+			EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+			click(openEnd);
+			ASSERT_EQ(drawing->status().pointCount, 5) << lastToast();
+			clickToClose(origin);
+			EXPECT_EQ(drawing->world().segments().size(), 5U) << lastToast();
+		}
+		drawing->deactivate();
+	}
 }
 
 // A trunk standing just outside the foundation with its foot over the edge is the foundation's to clear, so a wall
@@ -4902,7 +5014,7 @@ TEST_F(DrawingWallClearanceTest, AnOpenEndThatCannotCloseIsRefusedNearAWall) {
 
 // A sloppy last click 0.14 to 0.35 m short of the first point, Alt held so it doesn't close: the open end is within the
 // clearance of the first wall and the wall back to the first point would be shorter than the shortest wall, so it reads
-// red, as too close where the walls don't overlap.
+// red: overlapping where the last wall's end reaches into the first wall, too close everywhere else.
 TEST_F(DrawingWallClearanceTest, ASloppyLastClickShortOfTheFirstPointIsRefused) {
 	for (const std::string preset : {"Standard", "Heavy"}) {
 		for (const glm::vec2 sloppy : {glm::vec2{0.0F, 0.14F}, glm::vec2{0.0F, 0.35F}, glm::vec2{0.2F, 0.25F}, glm::vec2{-0.15F, 0.2F}}) {
@@ -4914,9 +5026,11 @@ TEST_F(DrawingWallClearanceTest, ASloppyLastClickShortOfTheFirstPointIsRefused) 
 			ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
 			hoverFreeform(sloppy);
 			EXPECT_FALSE(drawing->status().valid) << preset << " at " << sloppy.x << ", " << sloppy.y;
-			if (preset == "Standard") {
-				EXPECT_TRUE(tooClose()) << sloppy.x << ", " << sloppy.y << ": " << drawing->status().message;
-			}
+			// The last wall's band ends square at the open end: below the first wall's face it overlaps that wall.
+			const float half = static_cast<float>(assets::ConstructionRegistry::Get().getThicknessPreset("Wood", preset)->halfThicknessMm) / 1000.0F;
+			const std::string expected = sloppy.y < half ? construction::validationReason(construction::ValidationCode::WallsOverlap)
+														 : construction::validationReason(construction::ValidationCode::WallClearanceTooSmall);
+			EXPECT_EQ(drawing->status().message, expected) << preset << " at " << sloppy.x << ", " << sloppy.y;
 		}
 	}
 }
@@ -4984,4 +5098,37 @@ TEST_F(DrawingWallClearanceTest, WhatACommitStoresKeepsTheClearance) {
 	drawing->finishChain();
 	EXPECT_FALSE(drawing->world().segments().empty()) << lastToast();
 	EXPECT_TRUE(storedWallsKeepTheClearance()) << lastToast();
+}
+
+// Scenario 20's step 125 at zoom 3 (24 px per metre) with every helper on: ROOM's two south inset corners clicked, the
+// pointer moved inside it near its north corner. The guide from the drawn shape takes the point to the inset corner,
+// 4.397 m along, not to the 4.451 m of the walled neighbour's west wall.
+TEST_F(DrawingVisibilityTest, ScenarioTwentyStep125EndsOnTheInsetCorner) {
+	world_sim::UserSettings::Get().drawing = world_sim::withPreset(world_sim::DrawingSettings{}, world_sim::DrawingPreset::FreeformWithHelpers);
+	construction::ConstructionWorld& world = drawing->world();
+	ASSERT_TRUE(world.commitFoundation(std::vector<cedar::Vec2>{{-38.221F, -18.561F}, {-35.921F, -22.545F}, {-30.508F, -19.420F}, {-32.808F, -15.436F}}, "Wood").ok());
+	const auto next = world.commitFoundation(
+		std::vector<cedar::Vec2>{{-21.342F, -22.545F}, {-21.342F, -27.145F}, {-18.242F, -27.145F}, {-12.542F, -22.545F}, {-16.122F, -18.109F}}, "Wood"
+	);
+	ASSERT_TRUE(next.ok());
+	const std::vector<cedar::Vec2> walls{{-18.278F, -27.043F}, {-12.685F, -22.53F}, {-16.136F, -18.254F}, {-21.24F, -22.592F}, {-21.24F, -27.043F}, {-18.278F, -27.043F}};
+	const std::uint64_t			   owner = world.version();
+	for (std::size_t index = 0; index + 1 < walls.size(); ++index) {
+		ASSERT_TRUE(world.commitSegment(geometry::quantize(walls[index]), geometry::quantize(walls[index + 1]), "Wood", "Standard", next.id, owner).ok());
+	}
+	// ROOM's south corner is past the seen disc round the origin.
+	seen.visibility.revealLanding({-34.0F, -18.0F}, 40.0F);
+	seen.camera.setPosition({-34.5F, -14.0F});
+	seen.camera.setZoom(3.0F);
+	drawing->activateWallTool();
+	click({-35.95F, -22.5F});
+	click({-30.55F, -19.45F});
+	ASSERT_EQ(drawing->status().pointCount, 2);
+	hover({-33.085F, -16.175F});
+	const auto snap = drawing->snapshot().snap;
+	ASSERT_TRUE(snap.has_value());
+	EXPECT_EQ(geometry::quantize(snap->point), geometry::quantize(cedar::Vec2{-32.845F, -15.575F}));
+	EXPECT_EQ(snap->lengthSnap, construction::LengthSnapKind::None);
+	ASSERT_TRUE(snap->segmentLengthMeters.has_value());
+	EXPECT_NEAR(*snap->segmentLengthMeters, 4.3965F, 0.001F);
 }

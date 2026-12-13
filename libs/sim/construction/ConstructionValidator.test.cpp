@@ -607,6 +607,8 @@ namespace {
 // clearance, measured a few millimetres under it at some rotations) and more is taken at every one.
 TEST_F(WallVsExisting, OppositeFlushWallsKeepTheClearanceAtEveryRotation) {
 	const std::int64_t half = standardWood().halfThicknessMm;
+	int				   judged = 0;
+	int				   refused = 0;
 	for (const geometry::Vec2d origin : kSweepOrigins) {
 		for (int turn = 0; turn < kSweepTurns; ++turn) {
 			const TurnedFrame frame(origin, turn * kSweepTurnDegrees);
@@ -634,9 +636,13 @@ TEST_F(WallVsExisting, OppositeFlushWallsKeepTheClearanceAtEveryRotation) {
 					EXPECT_TRUE(alone.ok()) << label() << ": code " << static_cast<int>(alone.code);
 					EXPECT_TRUE(room.ok()) << label();
 				}
+				judged += 2;
+				refused += (alone.ok() ? 0 : 1) + (room.ok() ? 0 : 1);
 			}
 		}
 	}
+	EXPECT_EQ(judged, 800);
+	EXPECT_EQ(refused, 400);
 }
 
 // A wall arriving at an 8 m wall at 30 to 150 degrees, at rotations all the way round, near the origin and 20 km out:
@@ -644,6 +650,8 @@ TEST_F(WallVsExisting, OppositeFlushWallsKeepTheClearanceAtEveryRotation) {
 // T; 0.8 and 1 m short it stands clear.
 TEST_F(WallVsExisting, AWallEndShortOfAWallsFaceIsRefusedAtEveryAngle) {
 	const std::int64_t half = standardWood().halfThicknessMm;
+	int				   judged = 0;
+	int				   refused = 0;
 	for (const geometry::Vec2d origin : kSweepOrigins) {
 		for (int turn = 0; turn < kSweepTurns; turn += 2) {
 			const TurnedFrame  frame(origin, turn * kSweepTurnDegrees);
@@ -667,10 +675,42 @@ TEST_F(WallVsExisting, AWallEndShortOfAWallsFaceIsRefusedAtEveryAngle) {
 					} else {
 						EXPECT_TRUE(result.ok()) << label() << ": code " << static_cast<int>(result.code);
 					}
+					++judged;
+					refused += result.ok() ? 0 : 1;
 				}
 			}
 		}
 	}
+	EXPECT_EQ(judged, 2100);
+	EXPECT_EQ(refused, 1050);
+}
+
+// A 0.7 m stub square to a wall, its free end 0.6 m from the wall's face, at rotations all the way round: taken drawn
+// either way, its first point on open floor or on the wall. The stub's free end is beside its own wall only.
+TEST_F(WallVsExisting, AShortStubIsTakenDrawnEitherWay) {
+	const geometry::Vec2d origin = kSweepOrigins[0];
+	int					  judged = 0;
+	for (int turn = 0; turn < kSweepTurns; ++turn) {
+		const TurnedFrame  frame(origin, turn * kSweepTurnDegrees);
+		ConstructionWorld  world;
+		const FoundationId host = wideFoundation(world, frame);
+		ASSERT_TRUE(world.commitSegment(frame.at(-4000, 0), frame.at(4000, 0), "Wood", "Standard", host, world.version()).ok());
+		const ConstructionValidator validator(defaults(), world);
+		const ::cedar::Vec2			onTheWall = geometry::dequantize(frame.at(0, 0));
+		const ::cedar::Vec2			onTheFloor = geometry::dequantize(frame.at(0, 700));
+		for (const bool intoTheWall : {true, false}) {
+			const ::cedar::Vec2 from = intoTheWall ? onTheFloor : onTheWall;
+			const ::cedar::Vec2 to = intoTheWall ? onTheWall : onTheFloor;
+			const auto			label = [&] {
+				 return std::to_string(turn * kSweepTurnDegrees) + " degrees, " + (intoTheWall ? "drawn into the wall" : "drawn out of it");
+			};
+			EXPECT_TRUE(validator.validateWallPoint({}, from, standardWood(), host).ok()) << label() << ": the first point";
+			EXPECT_TRUE(validator.validateWallPoint({from}, to, standardWood(), host).ok()) << label() << ": the second point";
+			EXPECT_TRUE(validator.validateWallSegment(from, to, standardWood(), host).ok()) << label() << ": the stub";
+			++judged;
+		}
+	}
+	EXPECT_EQ(judged, 2 * kSweepTurns);
 }
 
 // Gaps that are corners of joined walls, at rotations all the way round: a partition landing on a wall half a metre
@@ -680,6 +720,8 @@ TEST_F(WallVsExisting, AWallEndShortOfAWallsFaceIsRefusedAtEveryAngle) {
 // float metres, which 20 km out land a millimetre or two off the wall, too far to read as a T.
 TEST_F(WallVsExisting, GapsThatAreCornersOfJoinedWallsAreTakenAndSlotsAreNot) {
 	const geometry::Vec2d origin = kSweepOrigins[0];
+	int					  judged = 0;
+	int					  refused = 0;
 	for (int turn = 0; turn < kSweepTurns; ++turn) {
 		const TurnedFrame frame(origin, turn * kSweepTurnDegrees);
 		const auto		  judge = [&](double bendDegrees, double otherSideDegrees) {
@@ -690,13 +732,18 @@ TEST_F(WallVsExisting, GapsThatAreCornersOfJoinedWallsAreTakenAndSlotsAreNot) {
 			 EXPECT_TRUE(world.commitSegment(frame.at(0, 0), frame.at(4000 * std::cos(bend), 4000 * std::sin(bend)), "Wood", "Standard", host, world.version()).ok());
 			 const double other = otherSideDegrees * std::numbers::pi / 180.0;
 			 EXPECT_TRUE(world.commitSegment(frame.at(0, 0), frame.at(3000 * std::cos(other), -3000 * std::sin(other)), "Wood", "Standard", host, world.version()).ok());
-			 return validateSpan(world, frame.at(-500, 3000), frame.at(-500, 0), host).code;
+			 const ValidationCode code = validateSpan(world, frame.at(-500, 3000), frame.at(-500, 0), host).code;
+			 ++judged;
+			 refused += code == ValidationCode::Ok ? 0 : 1;
+			 return code;
 		};
 		const auto label = [&] { return std::to_string(turn * kSweepTurnDegrees) + " degrees"; };
 		EXPECT_EQ(judge(0.0, 45.0), ValidationCode::Ok) << label() << ": the wall going on straight";
 		EXPECT_EQ(judge(30.0, 45.0), ValidationCode::Ok) << label() << ": the wall bending by 30 degrees";
 		EXPECT_EQ(judge(90.0, 45.0), ValidationCode::WallClearanceTooSmall) << label() << ": the wall turning a right angle";
 	}
+	EXPECT_EQ(judged, 150);
+	EXPECT_EQ(refused, 50);
 }
 
 // A room's corner cut by a short last wall: the wall before it comes within the clearance of the room's first wall.
@@ -705,6 +752,8 @@ TEST_F(WallVsExisting, GapsThatAreCornersOfJoinedWallsAreTakenAndSlotsAreNot) {
 // metres miss the room's corners.
 TEST_F(WallVsExisting, ARoomsShortLastWallClosesTheGapTheWallBeforeItLeaves) {
 	const geometry::Vec2d origin = kSweepOrigins[0];
+	int					  judged = 0;
+	int					  refused = 0;
 	for (int turn = 0; turn < kSweepTurns; ++turn) {
 		const TurnedFrame  frame(origin, turn * kSweepTurnDegrees);
 		ConstructionWorld  world;
@@ -714,8 +763,63 @@ TEST_F(WallVsExisting, ARoomsShortLastWallClosesTheGapTheWallBeforeItLeaves) {
 		std::vector<geometry::Vec2i64>		 closed = room;
 		closed.push_back(room.front());
 		const auto label = [&] { return std::to_string(turn * kSweepTurnDegrees) + " degrees"; };
-		EXPECT_TRUE(judgeChain(world, closed, host).ok()) << label();
-		EXPECT_FALSE(judgeChain(world, room, host).ok()) << label();
+		const bool closedTaken = judgeChain(world, closed, host).ok();
+		const bool openTaken = judgeChain(world, room, host).ok();
+		EXPECT_TRUE(closedTaken) << label();
+		EXPECT_FALSE(openTaken) << label();
+		judged += 2;
+		refused += (closedTaken ? 0 : 1) + (openTaken ? 0 : 1);
+	}
+	EXPECT_EQ(judged, 100);
+	EXPECT_EQ(refused, 50);
+}
+
+// A room on a 6 m by 4 m foundation against a wall already standing along its west side, its south-west corner cut by a
+// 0.85 m wall from 0.6 m up that wall to 0.6 m along the south wall. As a set the walls leave a gap, whatever the order
+// they are drawn in: the standing west wall runs on past the cut to the corner, and its free end there stands 0.6 m
+// from the end of the south wall, a 0.5 m slot between their faces into the pocket behind the cut. The same room drawn as one chain with
+// no wall standing has no wall past the cut, and is taken.
+TEST_F(WallVsExisting, ACutCornerAgainstAStandingWallLeavesItsEndPastTheCut) {
+	for (const double degrees : {0.0, 28.7}) {
+		const TurnedFrame  frame(kSweepOrigins[0], degrees);
+		ConstructionWorld  world;
+		const FoundationId host =
+			world.commitFoundation(geometry::Ring{frame.at(-3000, -2000), frame.at(3000, -2000), frame.at(3000, 2000), frame.at(-3000, 2000)}, "Wood").id;
+		const geometry::Vec2i64 northWest = frame.at(-2900, -1900);
+		const geometry::Vec2i64 southWest = frame.at(-2900, 1900);
+		const geometry::Vec2i64 northEast = frame.at(2900, -1900);
+		const geometry::Vec2i64 southEast = frame.at(2900, 1900);
+		const geometry::Vec2i64 alongTheSouthWall = frame.at(-2300, 1900);
+		const geometry::Vec2i64 upTheWestWall = frame.at(-2900, 1300);
+		const std::string		label = std::to_string(degrees) + " degrees";
+
+		EXPECT_TRUE(judgeChain(world, {northWest, northEast, southEast, alongTheSouthWall, upTheWestWall, northWest}, host).ok()) << label;
+
+		ASSERT_TRUE(world.commitSegment(northWest, southWest, "Wood", "Standard", host, world.version()).ok());
+		ConstructionWorld			   after = world;
+		const std::vector<geometry::Vec2i64> chain{northEast, southEast, alongTheSouthWall, upTheWestWall};
+		std::vector<AddedWall>		   added;
+		for (std::size_t index = 0; index + 1 < chain.size(); ++index) {
+			ASSERT_TRUE(after.commitSegment(chain[index], chain[index + 1], "Wood", "Standard", host, after.version()).ok());
+			added.push_back({.start = chain[index], .end = chain[index + 1], .halfThicknessMm = standardWood().halfThicknessMm, .host = host});
+		}
+		const ClearanceVerdict verdict = ConstructionValidator(defaults(), world).checkWallClearance(after, added);
+		ASSERT_EQ(verdict.gaps.size(), 1U) << label;
+		const auto ends = [&](SegmentId id) {
+			const WallSegment* wall = after.getSegment(id);
+			std::array<geometry::Vec2i64, 2> points{after.getVertex(wall->v0)->pos, after.getVertex(wall->v1)->pos};
+			std::ranges::sort(points, {}, [](const geometry::Vec2i64& point) { return std::pair{point.x, point.y}; });
+			return points;
+		};
+		const auto sorted = [](geometry::Vec2i64 first, geometry::Vec2i64 second) {
+			std::array<geometry::Vec2i64, 2> points{first, second};
+			std::ranges::sort(points, {}, [](const geometry::Vec2i64& point) { return std::pair{point.x, point.y}; });
+			return points;
+		};
+		const std::array<std::array<geometry::Vec2i64, 2>, 2> expected{sorted(upTheWestWall, southWest), sorted(southEast, alongTheSouthWall)};
+		const auto [one, other] = verdict.gaps.front();
+		EXPECT_TRUE((ends(one) == expected[0] && ends(other) == expected[1]) || (ends(one) == expected[1] && ends(other) == expected[0]))
+			<< label << ": the west wall past the cut and the south wall";
 	}
 }
 
@@ -723,6 +827,8 @@ TEST_F(WallVsExisting, ARoomsShortLastWallClosesTheGapTheWallBeforeItLeaves) {
 // thickness. Partitions meeting an 8 m wall from either side, the second 0.3 to 0.9 m along from the first, are taken
 // in either order; on the same side of it they leave a slot between them, and are refused.
 TEST_F(WallVsExisting, PartitionsStaggeredAcrossAWallAreTakenAndOnOneSideAreNot) {
+	int judged = 0;
+	int refused = 0;
 	for (const std::string& preset : {std::string{"Light"}, std::string{"Standard"}, std::string{"Heavy"}}) {
 		const ThicknessPreset& thickness = woodPreset(preset);
 		for (const geometry::Vec2d origin : kSweepOrigins) {
@@ -740,23 +846,32 @@ TEST_F(WallVsExisting, PartitionsStaggeredAcrossAWallAreTakenAndOnOneSideAreNot)
 					};
 					ConstructionWorld above = world;
 					ASSERT_TRUE(above.commitSegment(frame.at(3000, 3000), first, "Wood", preset, host, above.version()).ok());
-					EXPECT_TRUE(judgeChain(above, {frame.at(3000 + offset, -3000), second}, host, thickness).ok()) << label() << ": below";
+					const bool		  belowTaken = judgeChain(above, {frame.at(3000 + offset, -3000), second}, host, thickness).ok();
+					EXPECT_TRUE(belowTaken) << label() << ": below";
 					ConstructionWorld below = world;
 					ASSERT_TRUE(below.commitSegment(frame.at(3000 + offset, -3000), second, "Wood", preset, host, below.version()).ok());
-					EXPECT_TRUE(judgeChain(below, {frame.at(3000, 3000), first}, host, thickness).ok()) << label() << ": above, drawn second";
+					const bool aboveTaken = judgeChain(below, {frame.at(3000, 3000), first}, host, thickness).ok();
+					EXPECT_TRUE(aboveTaken) << label() << ": above, drawn second";
 					const bool slot = offset - 2.0 * static_cast<double>(thickness.halfThicknessMm) < 800.0;
-					EXPECT_EQ(judgeChain(above, {frame.at(3000 + offset, 3000), second}, host, thickness).ok(), !slot) << label() << ": same side";
+					const bool sameSideTaken = judgeChain(above, {frame.at(3000 + offset, 3000), second}, host, thickness).ok();
+					EXPECT_EQ(sameSideTaken, !slot) << label() << ": same side";
+					judged += 3;
+					refused += (belowTaken ? 0 : 1) + (aboveTaken ? 0 : 1) + (sameSideTaken ? 0 : 1);
 				}
 			}
 		}
 	}
+	EXPECT_EQ(judged, 3600);
+	EXPECT_EQ(refused, 1200);
 }
 
 // A room built against another room's outside wall off its corner, its first wall a few tenths of a metre from the
 // other room's wall in line with it: the other room's wall the two meet stands in the ground between them, so it is
 // no gap, at rotations all the way round, near the origin and 20 km out, for every thickness. A partition in the first
 // room as near the corner on the same side, along the room's wall, leaves a slot, and is refused.
-TEST_F(WallVsExisting, ARoomAgainstAnotherRoomsWallOffItsCornerIsTaken) {
+TEST_F(WallVsExisting, ARoomAgainstAnotherRoomsWallOffItsCornerIsTakenAndAPartitionAsNearInsideIsNot) {
+	int judged = 0;
+	int refused = 0;
 	for (const std::string& preset : {std::string{"Light"}, std::string{"Standard"}, std::string{"Heavy"}}) {
 		const ThicknessPreset& thickness = woodPreset(preset);
 		const double		   half = static_cast<double>(thickness.halfThicknessMm);
@@ -775,19 +890,28 @@ TEST_F(WallVsExisting, ARoomAgainstAnotherRoomsWallOffItsCornerIsTaken) {
 						  return preset + ", " + std::to_string(turn * kSweepTurnDegrees) + " degrees at " + std::to_string(origin.x) + ", gap " +
 								 std::to_string(gap);
 					};
-					EXPECT_TRUE(judgeChain(world, {frame.at(5000, offset), frame.at(9000, offset), frame.at(9000, 6000), frame.at(5000, 6000)}, host, thickness).ok())
-						<< label();
-					EXPECT_FALSE(judgeChain(world, {frame.at(5000 - offset, 3000), frame.at(5000 - offset, 0)}, host, thickness).ok()) << label();
+					const bool roomTaken =
+						judgeChain(world, {frame.at(5000, offset), frame.at(9000, offset), frame.at(9000, 6000), frame.at(5000, 6000)}, host, thickness).ok();
+					const bool partitionTaken = judgeChain(world, {frame.at(5000 - offset, 3000), frame.at(5000 - offset, 0)}, host, thickness).ok();
+					EXPECT_TRUE(roomTaken) << label() << ": the room against the wall";
+					EXPECT_FALSE(partitionTaken) << label() << ": the partition beside the room's wall";
+					judged += 2;
+					refused += (roomTaken ? 0 : 1) + (partitionTaken ? 0 : 1);
 				}
 			}
 		}
 	}
+	EXPECT_EQ(judged, 1800);
+	EXPECT_EQ(refused, 900);
 }
 
-// A partition between two rooms with rooms' partitions meeting it from either side, the second 0.3 to 0.9 m along from
-// the first: the partition stands in the ground between them, so they are taken, at rotations all the way round.
+// A room split in two by a dividing wall, a partition in the west half meeting it: a partition in the east half meeting
+// it 0.3 to 0.9 m along from the first is taken, the dividing wall standing in the ground between them, at rotations
+// all the way round, for every thickness.
 TEST_F(WallVsExisting, PartitionsMeetingAPartitionFromEitherSideAreTaken) {
 	const geometry::Vec2d origin = kSweepOrigins[0];
+	int					  judged = 0;
+	int					  refused = 0;
 	for (const std::string& preset : {std::string{"Light"}, std::string{"Standard"}, std::string{"Heavy"}}) {
 		const ThicknessPreset& thickness = woodPreset(preset);
 		for (int turn = 0; turn < kSweepTurns; ++turn) {
@@ -801,11 +925,15 @@ TEST_F(WallVsExisting, PartitionsMeetingAPartitionFromEitherSideAreTaken) {
 			ASSERT_TRUE(world.commitSegment(frame.at(5000, 0), frame.at(5000, 6000), "Wood", preset, host, 2).ok());
 			ASSERT_TRUE(world.commitSegment(frame.at(0, 3000), frame.at(5000, 3000), "Wood", preset, host, 3).ok());
 			for (const double offset : {300.0, 600.0, 900.0}) {
-				EXPECT_TRUE(judgeChain(world, {frame.at(10000, 3000 + offset), frame.at(5000, 3000 + offset)}, host, thickness).ok())
-					<< preset << ", " << turn * kSweepTurnDegrees << " degrees, " << offset << " mm along";
+				const bool taken = judgeChain(world, {frame.at(10000, 3000 + offset), frame.at(5000, 3000 + offset)}, host, thickness).ok();
+				EXPECT_TRUE(taken) << preset << ", " << turn * kSweepTurnDegrees << " degrees, " << offset << " mm along";
+				++judged;
+				refused += taken ? 0 : 1;
 			}
 		}
 	}
+	EXPECT_EQ(judged, 450);
+	EXPECT_EQ(refused, 0);
 }
 
 TEST_F(WallVsExisting, OverlappingWallsFail) {

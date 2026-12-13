@@ -285,10 +285,8 @@ namespace construction {
 		// pending removal is taking off (the first point too, BeingRemoved). A candidate
 		// that closes the chain (closesWallChain) may meet the first segment at the
 		// first vertex, whose corner must also clear the junction angle.
-		// `points` may be empty or hold the chain so far. A first point that joins no wall
-		// (no wall vertex, no wall's interior) is refused within the clearance of a wall it
-		// doesn't join, across a seam excepted (WallClearanceTooSmall): it is a free end
-		// there whichever way the wall leaves it. `thickness` supplies the half-thickness mm for the footprint (the
+		// `points` may be empty (first click always allowed) or hold the chain so
+		// far. `thickness` supplies the half-thickness mm for the footprint (the
 		// WallTool resolves it from the active material+preset via
 		// ConstructionRegistry::getThicknessPreset and passes it in; passing the
 		// preset keeps the validator pure and testable without a loaded registry).
@@ -367,10 +365,6 @@ namespace construction {
 		[[nodiscard]] bool reachesAcrossASeam(const std::vector<AddedWall>& walls) const;
 
 	  private:
-		// Whether a chain's first point at `start`, on `host`, joins no wall and comes within the clearance of one it
-		// doesn't join, on the same foundation or one that doesn't meet `host` at a seam.
-		[[nodiscard]] bool startTooNearAWall(const geometry::Vec2i64& start, FoundationId host) const;
-
 		// checkSeamClosures once `added` is known to reach across a seam.
 		[[nodiscard]] SeamVerdict
 		judgeSeams(const ConstructionWorld& after, const std::vector<AddedWall>& added, std::optional<AddedWall> openEnd) const;

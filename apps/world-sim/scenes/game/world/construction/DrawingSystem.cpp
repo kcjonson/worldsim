@@ -965,7 +965,8 @@ namespace world_sim {
 				std::vector<cedar::Vec2> chain = points_;
 				chain.push_back(cursor_);
 				construction::ConstructionWorld trial;
-				const WallChainCommit			attempt = commitWallSegments(constructionWorld_, trial, chain, *preset, wallHost_, true);
+				const WallChainCommit			attempt =
+					commitWallSegments(constructionWorld_, trial, chain, *preset, wallHost_, true, WallCommitStop::AtAnyRefusal);
 				if (attempt.rejected > 0) {
 					snapMemoClosedShape_ = refusedClose("Wall rejected", "wall: " + attempt.firstRefusal);
 				}
@@ -1919,7 +1920,8 @@ namespace world_sim {
 			std::vector<cedar::Vec2> trialChain = chain;
 			trialChain.push_back(check.snap.point);
 			ec::ConstructionWorld trial;
-			const WallChainCommit attempt = commitWallSegments(constructionWorld_, trial, trialChain, *preset, foundation, false);
+			const WallChainCommit attempt =
+				commitWallSegments(constructionWorld_, trial, trialChain, *preset, foundation, false, WallCommitStop::AtTheLastPairsRefusal);
 			if (!attempt.refusals.back().empty()) {
 				check.commitRefusal = attempt.refusals.back();
 			} else if (attempt.rejected > 0) {
@@ -2209,8 +2211,9 @@ namespace world_sim {
 			return;
 		}
 
-		const construction::ConstructionWorld before = constructionWorld_;
-		const WallChainCommit				  commit = commitWallSegments(before, constructionWorld_, points_, *preset, wallHost_, true);
+		construction::ConstructionWorld after;
+		const WallChainCommit			commit = commitWallSegments(constructionWorld_, after, points_, *preset, wallHost_, true);
+		constructionWorld_ = std::move(after);
 
 		// One reconcile after the whole chain: spawns a correctly-sized entity for
 		// every segment created/split above, and destroys any orphaned by a split.
@@ -2241,7 +2244,8 @@ namespace world_sim {
 		const std::vector<cedar::Vec2>&		   chain,
 		const assets::ThicknessPreset&		   preset,
 		construction::FoundationId			   host,
-		bool								   chainEnds
+		bool								   chainEnds,
+		WallCommitStop						   stop
 	) const {
 		const assets::ConstraintConfig&		 constraints = ConstructionRegistry::Get().constraints();
 		const std::size_t					 pairs = chain.size() < 2 ? 0 : chain.size() - 1;
@@ -2258,9 +2262,28 @@ namespace world_sim {
 		const bool								  nearASeam = judge.reachesAcrossASeam(spans);
 		std::vector<std::string>				  judgedRefusals(pairs);
 		std::optional<bool>						  openEndMayClose;
+		// Skips `pair` for `reason` in the next attempt, or ends here with it skipped when `stop` says the caller has
+		// its answer.
+		const auto refuse = [&](const WallPairsCommit& attempt, std::size_t pair, const std::string& reason) -> std::optional<WallChainCommit> {
+			judgedRefusals[pair] = reason;
+			if (stop == WallCommitStop::Never || (stop == WallCommitStop::AtTheLastPairsRefusal && pair + 1 != pairs)) {
+				return std::nullopt;
+			}
+			WallChainCommit ended = attempt.chain;
+			++ended.rejected;
+			if (ended.firstRefusal.empty()) {
+				ended.firstRefusal = reason;
+			}
+			ended.refusals[pair] = reason;
+			return ended;
+		};
 		for (;;) {
 			into = from;
 			const WallPairsCommit attempt = commitWallPairs(into, chain, preset, host, judgedRefusals);
+			if ((stop == WallCommitStop::AtAnyRefusal && attempt.chain.rejected > 0) ||
+				(stop == WallCommitStop::AtTheLastPairsRefusal && pairs > 0 && !attempt.chain.refusals.back().empty())) {
+				return attempt.chain;
+			}
 			// The chain pair each wall of `into` runs along, if it is one of the chain's.
 			const auto pairOf = [&](construction::SegmentId id) -> std::optional<std::size_t> {
 				const construction::WallSegment* wall = into.getSegment(id);
@@ -2303,8 +2326,11 @@ namespace world_sim {
 					openEndMayClose = closesFromTheOpenEnd(from, chain, preset, host);
 				}
 				if (!atTheOpenEnd || !*openEndMayClose) {
-					judgedRefusals[latest.value_or(attempt.committedPairs.back())] =
-						construction::validationReason(construction::ValidationCode::WallClearanceTooSmall);
+					const std::size_t pair = latest.value_or(attempt.committedPairs.back());
+					if (const auto ended =
+							refuse(attempt, pair, construction::validationReason(construction::ValidationCode::WallClearanceTooSmall))) {
+						return *ended;
+					}
 					continue;
 				}
 			}
@@ -2332,7 +2358,9 @@ namespace world_sim {
 				refused.push_back(attempt.committedPairs.back());
 			}
 			for (const std::size_t pair : refused) {
-				judgedRefusals[pair] = construction::validationReason(verdict.result.code);
+				if (const auto ended = refuse(attempt, pair, construction::validationReason(verdict.result.code))) {
+					return *ended;
+				}
 			}
 		}
 	}
@@ -2343,6 +2371,11 @@ namespace world_sim {
 		const assets::ThicknessPreset&		   preset,
 		construction::FoundationId			   host
 	) const {
+		// The close's own ground first, as closeVerdict reads it: the wall back over water, a ford, or unexplored
+		// ground is refused at the close, so it can't be what lets the open end wait.
+		if (!placementRefusal({chain.back(), chain.front()}).empty()) {
+			return false;
+		}
 		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), world);
 		if (!validator.validateWallPoint(chain, chain.front(), preset, host).ok()) {
 			return false;
@@ -2350,7 +2383,7 @@ namespace world_sim {
 		std::vector<cedar::Vec2> closed = chain;
 		closed.push_back(chain.front());
 		construction::ConstructionWorld trial;
-		return commitWallSegments(world, trial, closed, preset, host, true).rejected == 0;
+		return commitWallSegments(world, trial, closed, preset, host, true, WallCommitStop::AtAnyRefusal).rejected == 0;
 	}
 
 	DrawingSystem::WallPairsCommit DrawingSystem::commitWallPairs(
@@ -2541,14 +2574,15 @@ namespace world_sim {
 			return false;
 		}
 
-		const construction::ConstructionWorld before = constructionWorld_;
-		if (const WallChainCommit commit = commitWallSegments(before, constructionWorld_, {bestA, bestB}, *preset, host, true);
+		construction::ConstructionWorld after;
+		if (const WallChainCommit commit = commitWallSegments(constructionWorld_, after, {bestA, bestB}, *preset, host, true);
 			commit.rejected > 0) {
 			if (callbacks_.onToast) {
 				callbacks_.onToast("Edge fill rejected", commit.firstRefusal);
 			}
 			return false;
 		}
+		constructionWorld_ = std::move(after);
 
 		// Reconcile rather than spawn one entity: an edge that crosses an existing
 		// wall splits it, so this commit can touch more than result.id.
