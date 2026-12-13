@@ -833,9 +833,17 @@ namespace world_sim {
 		void handleWallMove(cedar::Vec2 world, bool freeform);
 		bool handleWallClick(cedar::Vec2 world, bool freeform, bool ctrl);
 
+		/// The wall snap of a pointer after a chain, kept to one foundation, and what a click there would meet.
+		struct WallPointCheck {
+			construction::SnapResult	   snap;
+			construction::FoundationId	   host = construction::kInvalidFoundation; // the foundation, when the point is on it
+			construction::ValidationResult validation;								 // validateWallPoint on the host; ok without a preset
+			std::string					   commitRefusal; // the end of the chain's commit with the point added, when the point is valid
+		};
+
 		/// The wall snap of `pointer` after `chain`, its foundation hits and the walls it joins kept to
-		/// `foundation` (any, when invalid).
-		[[nodiscard]] construction::SnapResult snapWallPointer(
+		/// `foundation` (any, when invalid), with the point's verdicts on that foundation.
+		[[nodiscard]] WallPointCheck checkWallPoint(
 			const std::vector<cedar::Vec2>& chain,
 			cedar::Vec2						pointer,
 			bool							freeform,
@@ -843,11 +851,9 @@ namespace world_sim {
 			construction::FoundationId		foundation
 		) const;
 
-		/// Where the click at `pointer` puts the next point of `home`'s chain, kept to its foundation,
-		/// or nothing when the point would be refused there: off the foundation, refused by the
-		/// validator, off buildable ground, or a segment the end of the chain would not build.
-		[[nodiscard]] std::optional<cedar::Vec2>
-		pointOnWallHome(const WallHome& home, cedar::Vec2 pointer, bool freeform, const assets::ThicknessPreset& preset) const;
+		/// Whether `home`'s chain takes the point `check` found for it: on its foundation, not closing,
+		/// passed by the validator, on buildable ground, and a segment the end of the chain would build.
+		[[nodiscard]] bool wallHomeTakes(const WallHome& home, const WallPointCheck& check, const assets::ThicknessPreset& preset) const;
 
 		/// The placed click's chain on every foundation it may still belong to, the shown one included.
 		[[nodiscard]] std::vector<WallHome>
@@ -855,10 +861,10 @@ namespace world_sim {
 
 		/// While the chain may still belong to more than one foundation, show it on the one the pointer
 		/// names among them (construction::pointedFoundation), or when the point would be refused there,
-		/// on the first of the others that takes it: its points and host become the chain's.
-		void showWallHomeForPointer(cedar::Vec2 pointer, bool freeform, const assets::ThicknessPreset* preset);
+		/// on the first of the others that takes it: its points and host become the chain's. Returns the
+		/// shown foundation's check of the pointer, or nothing while the chain has one foundation.
+		const WallPointCheck* showWallHomeForPointer(cedar::Vec2 pointer, bool freeform, const assets::ThicknessPreset* preset);
 
-		/// Drop the wall chain: its points, host, and homes.
 		void clearWallChain();
 
 		/// Resolve the active thickness preset for the active material, or nullptr if
@@ -967,6 +973,7 @@ namespace world_sim {
 		construction::ValidationResult	snapMemoValidation_;
 		std::optional<CloseVerdict>		snapMemoClosedShape_; // closedShapeCheck(), filled when first needed
 		std::string						snapMemoWallCommitRefusal_; // wallCommitRefusal_ as the memo's snap found it
+		construction::FoundationId		snapMemoWallPointHost_ = construction::kInvalidFoundation; // wallPointHost_ as the memo's snap found it
 		std::uint64_t					snapEvaluationCount_ = 0;
 
 		// Foundation tool: true when the next click will CLOSE the shape rather than
@@ -994,6 +1001,9 @@ namespace world_sim {
 		// committing the chain with the cursor added into a copy of the world (commitWallSegments): a
 		// crossing, an overlap, a placed item. Empty when it would build, or with no point placed.
 		std::string wallCommitRefusal_;
+		// The wall tool: the foundation the snapped cursor is on, kept to the chain's foundation (before the first
+		// point, the one the pointer names); invalid when it is off it. The first click hosts the chain here.
+		construction::FoundationId wallPointHost_ = construction::kInvalidFoundation;
 
 		// Rectangle tool: the corners and the size label of the rectangle the first corner
 		// (points_) and the snapped cursor span, refreshed every move; empty when they make
@@ -1042,6 +1052,7 @@ namespace world_sim {
 		struct WallHomeChoice {
 			SnapMemoKey				   key;
 			construction::FoundationId foundation = construction::kInvalidFoundation;
+			WallPointCheck			   check;
 		};
 		std::optional<WallHomeChoice> wallHomeChoice_;
 

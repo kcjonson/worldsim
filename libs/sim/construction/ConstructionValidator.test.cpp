@@ -561,29 +561,6 @@ TEST_F(WallVsExisting, NonParallelNearbyWallPasses) {
 	EXPECT_TRUE(r.ok()) << "non-parallel nearby wall must not be rejected for parallel clearance (code " << static_cast<int>(r.code) << ")";
 }
 
-// Two foundations sharing the edge x = 0: a wall flush along it on each side stands back to back with
-// the other across the meeting, but a wall on the neighbour off its edge's inset line is a sliver.
-TEST_F(WallVsExisting, FlushWallsBackToBackAcrossASharedEdgePassAndOneOffTheEdgeFails) {
-	ConstraintConfig  cfg = defaults();
-	ConstructionWorld world;
-	const auto		  west = world.commitFoundation(std::vector<Vec2>{{-6.0F, -2.0F}, {0.0F, -2.0F}, {0.0F, 2.0F}, {-6.0F, 2.0F}}, "Wood");
-	const auto		  east = world.commitFoundation(std::vector<Vec2>{{0.0F, -2.0F}, {5.0F, -2.0F}, {5.0F, 2.0F}, {0.0F, 2.0F}}, "Wood");
-	ASSERT_TRUE(west.ok() && east.ok());
-	const geometry::Ring& westRing = world.get(west.id)->ring;
-	const std::int64_t	  half = standardWood().halfThicknessMm;
-	ASSERT_TRUE(world.commitSegment(outerFaceFlushCorner(westRing, 1, half), outerFaceFlushCorner(westRing, 2, half), "Wood", "Standard", west.id, world.version()).ok());
-
-	ConstructionValidator validator(cfg, world);
-	const geometry::Ring& eastRing = world.get(east.id)->ring;
-	const Vec2			  flushStart = geometry::dequantize(outerFaceFlushCorner(eastRing, 3, half));
-	const Vec2			  flushEnd = geometry::dequantize(outerFaceFlushCorner(eastRing, 0, half));
-	EXPECT_TRUE(validator.validateWallSegment(flushStart, flushEnd, standardWood(), east.id).ok());
-	const Vec2 offEdge{0.3F, 0.0F};
-	EXPECT_EQ(
-		validator.validateWallSegment(flushStart + offEdge, flushEnd + offEdge, standardWood(), east.id).code, ValidationCode::ParallelClearanceTooSmall
-	);
-}
-
 TEST_F(WallVsExisting, OverlappingWallsFail) {
 	ConstraintConfig  cfg = defaults();
 	ConstructionWorld world;

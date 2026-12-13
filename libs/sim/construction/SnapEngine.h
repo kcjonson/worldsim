@@ -283,8 +283,9 @@ namespace construction {
 		// inset for outer-face-flush alignment. Unused by snap().
 		std::int64_t wallHalfThicknessMm = 0;
 		// The foundation the wall chain belongs to. When set, foundation corner and edge hits come from
-		// it alone, wall endpoint and segment hits from the walls on it alone, and the band moves keep to
-		// it, so a neighbour sharing an edge or a corner never takes the point. Unused by snap().
+		// it alone, wall endpoint and segment hits from the walls hosted on it alone, and the band moves and
+		// the settle onto an inset corner or wall end keep to it (a helper's point off it moves nowhere), so
+		// a neighbour sharing an edge or a corner never takes the point. Unused by snap().
 		FoundationId wallFoundation = kInvalidFoundation;
 		// The constraints' point limit. A wall chain has no cap, so its guides use its first
 		// point and its most recent maxPoints - 1. Unused by snap().
@@ -363,7 +364,7 @@ namespace construction {
 			float								   radiusMeters
 		) const;
 
-		// Nearest existing WALL vertex within vertexSnapRadius, on `foundation` when one is given. On a
+		// Nearest existing WALL vertex within vertexSnapRadius, an end of a wall hosted on `foundation` when one is given. On a
 		// hit, `out` is the snapped point and `outVertex` the vertex id (so the chain joins it exactly).
 		[[nodiscard]] bool snapToWallVertex(::cedar::Vec2 cursor, FoundationId foundation, ::cedar::Vec2& out, VertexId& outVertex) const;
 
