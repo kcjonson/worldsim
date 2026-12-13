@@ -1920,9 +1920,12 @@ namespace world_sim {
 			trialChain.push_back(check.snap.point);
 			ec::ConstructionWorld trial = constructionWorld_;
 			const WallChainCommit attempt = commitWallSegments(trial, trialChain, *preset, foundation, false);
-			if (attempt.seamSkipped) {
-				// The seam rule judges the chain whole, so the pair the point costs is the first skipped with it and
-				// built without it.
+			const bool earlierRefused = !attempt.refusals.empty() && std::any_of(attempt.refusals.begin(), attempt.refusals.end() - 1, [](const std::string& reason) {
+				return !reason.empty();
+			});
+			if (attempt.seamSkipped || earlierRefused) {
+				// The seam rule judges the chain whole, and an earlier pair's clearance may have waited on the chain going
+				// back to its first point, so the pair the point costs is the first skipped with it and built without it.
 				std::vector<std::string> without(chain.size() - 1);
 				if (chain.size() >= 2) {
 					ec::ConstructionWorld untouched = constructionWorld_;
@@ -2255,7 +2258,7 @@ namespace world_sim {
 		}
 		std::vector<std::string> seamRefusals(pairs);
 		if (!construction::ConstructionValidator(constraints, into).reachesAcrossASeam(spans)) {
-			return commitWallPairs(into, chain, preset, host, seamRefusals).chain;
+			return commitWallPairs(into, chain, preset, host, seamRefusals, chainEnds).chain;
 		}
 		const construction::ConstructionWorld	  before = into;
 		const construction::ConstructionValidator seamJudge(constraints, before);
@@ -2264,7 +2267,7 @@ namespace world_sim {
 				   geometry::withinDistanceOfSegment(end, spans[pair].start, spans[pair].end, ec::kWallJoinToleranceMm);
 		};
 		for (;;) {
-			const WallPairsCommit				 attempt = commitWallPairs(into, chain, preset, host, seamRefusals);
+			const WallPairsCommit				 attempt = commitWallPairs(into, chain, preset, host, seamRefusals, chainEnds);
 			std::vector<construction::AddedWall> added;
 			for (const std::size_t pair : attempt.committedPairs) {
 				added.push_back(spans[pair]);
@@ -2309,7 +2312,8 @@ namespace world_sim {
 		const std::vector<cedar::Vec2>&	 chain,
 		const assets::ThicknessPreset&	 preset,
 		construction::FoundationId		 host,
-		const std::vector<std::string>&	 seamRefusals
+		const std::vector<std::string>&	 seamRefusals,
+		bool							 chainEnds
 	) const {
 		// The validator reads `into`, so each pair is checked against the ones committed before it.
 		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), into);
@@ -2327,6 +2331,9 @@ namespace world_sim {
 		// Read once, from the world committed into: every segment of the chain shares it, so the
 		// chain is one owner (D12). A trial on a copy reads the same value the real commit will.
 		const std::uint64_t placementOrder = into.version();
+		// The pair before a closing one, or the last of a chain still open, may yet be joined back to the first point.
+		const std::size_t pairs = commit.refusals.size();
+		const bool		  closes = pairs >= 2 && construction::closesWallChain({chain.begin(), chain.end() - 1}, chain.back());
 		for (; pair + 1 < chain.size(); ++pair) {
 			const cedar::Vec2 start = chain[pair];
 			const cedar::Vec2 end = chain[pair + 1];
@@ -2336,7 +2343,11 @@ namespace world_sim {
 				skip(seamRefusals[pair]);
 				continue;
 			}
-			if (const construction::ValidationResult check = validator.validateWallSpan(start, end, preset, host); !check.ok()) {
+			std::optional<geometry::Vec2i64> goesOnTo;
+			if ((closes && pair + 2 == pairs) || (!closes && !chainEnds && pair + 1 == pairs)) {
+				goesOnTo = geometry::quantize(chain.front());
+			}
+			if (const construction::ValidationResult check = validator.validateWallSpan(start, end, preset, host, goesOnTo); !check.ok()) {
 				skip(construction::validationReason(check.code));
 				continue;
 			}

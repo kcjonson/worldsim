@@ -1219,7 +1219,8 @@ TEST_F(DrawingSeamRoomTest, ADoorOnAThirdWallAtACornerClosureRefusesTheNeighbour
 // ends there, free or junctions, and nothing else does: A beside B, D over B touching A at a corner, C over A bare or
 // absent. A walled on three sides up to that corner, B on three sides with its top wall short of the seam, D walled
 // whole or only along its bottom. With D walled first every wall is taken; with D last, B's top wall is refused
-// where the gap between it and A's would open onto D's bare ground. Every room is sealed to a colonist, and no crack
+// where the gap between it and A's would open onto D's bare ground (and of Heavy walls, D's bottom wall alone after it,
+// short of B's side wall). Every room is sealed to a colonist, and no crack
 // lets a thin body through where a colonist cannot pass.
 TEST_F(DrawingSeamRoomTest, AWallEndAtATouchingCornerLeavesNoCrack) {
 	struct Mix {
@@ -1263,6 +1264,10 @@ TEST_F(DrawingSeamRoomTest, AWallEndAtATouchingCornerLeavesNoCrack) {
 							// bare ground: 0.1 m short the tool takes it on to the corner, and 0.6 m short of Standard or
 							// Heavy walls the gap is wider than the clearance.
 							const bool	leftOpen = dLast && (shortOf == 0.3F || (shortOf == 0.6F && std::string(mix.low) == "Light"));
+							// With B's top wall refused, D's bottom wall alone stands within 0.7 m of B's side wall's free
+							// end, on D across the seam or on B: a slit narrower than the clearance, so it is refused too.
+							// Thinner walls leave more than the clearance there.
+							const bool	dRefused = leftOpen && !dWhole && std::string(mix.low) == "Heavy";
 							std::string refusals; // each refused chain's name and why
 							const auto	take = [&refusals](const char* name, const std::vector<std::string>& more) {
 								 for (const std::string& text : more) {
@@ -1302,7 +1307,11 @@ TEST_F(DrawingSeamRoomTest, AWallEndAtATouchingCornerLeavesNoCrack) {
 									geometry::nav::pathThrough(navMesh, centre, kFarOutside, colonistRadius).reachable
 								) << "a crack only a thin body passes";
 							}
-							EXPECT_EQ(refusals, leftOpen ? "B side and top: Invalid point: doesn't meet the neighbour's wall" : "");
+							const std::string bRefusal = "B side and top: Invalid point: doesn't meet the neighbour's wall";
+							EXPECT_EQ(
+								refusals,
+								dRefused ? bRefusal + "; D: Invalid point: doesn't meet the neighbour's wall" : (leftOpen ? bRefusal : "")
+							);
 							EXPECT_EQ(rooms.size(), dWhole ? 2U : (leftOpen ? 0U : 1U));
 							EXPECT_EQ(sealed, static_cast<int>(rooms.size())) << "every room is sealed to a colonist";
 						}
@@ -1318,14 +1327,14 @@ TEST_F(DrawingSeamRoomTest, AWallEndAtATouchingCornerLeavesNoCrack) {
 // open end, is refused at the click that places it, drawn either way round, so no chain that showed every point
 // valid builds fewer walls than it showed.
 TEST_F(DrawingSeamRoomTest, AGapAwayFromTheOpenEndIsRefusedAtItsClick) {
-	const glm::vec2 away{-1.0F, -1.898F};
-	const glm::vec2 onTheSeam{-0.102F, 0.0F};
+	const glm::vec2 away{-0.8F, -1.898F};
+	const glm::vec2 onTheSeam{-0.102F, 0.5F};
 	const glm::vec2 alongTheSeam{-0.102F, 1.898F};
 	for (const bool fromTheFarEnd : {false, true}) {
 		SCOPED_TRACE(fromTheFarEnd ? "drawn from along the seam" : "drawn toward the seam");
 		squares();
 		ASSERT_TRUE(chain({{0.0F, -2.0F}, {4.0F, -2.0F}, {4.0F, 2.0F}, {0.0F, 2.0F}}).empty());
-		ASSERT_TRUE(chain({{0.102F, -1.5F}, {4.0F, 0.0F}}).empty()) << "a wall with a free end at the seam";
+		ASSERT_TRUE(chain({{0.102F, -0.85F}, {4.0F, -0.85F}}).empty()) << "a wall with a free end at the seam";
 		const std::size_t before = drawing->world().segments().size();
 		drawing->activateWallTool();
 		int			taken = 0;

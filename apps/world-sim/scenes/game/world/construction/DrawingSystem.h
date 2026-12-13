@@ -727,7 +727,9 @@ namespace world_sim {
 		/// the chain's) and the rest committed again into `into` as it was, until none is left,
 		/// so no chain is committed with a gap. `chainEnds` false (a move, the chain still being
 		/// drawn) leaves a gap at the chain's last point unjudged while the wall across it comes
-		/// within the clearance of that point, so the next segment can close it. commitWallChain
+		/// within the clearance of that point, so the next segment can close it; the wall clearance of
+		/// the last pair, and of the pair before a closing one, is judged with the chain going on to its
+		/// first point (validateWallSpan's chainGoesOnTo). commitWallChain
 		/// and edge fill run it on the construction world; the close verdict and each move run it
 		/// on a copy, to learn whether all of it, or the chain with the point added, would build.
 		struct WallChainCommit {
@@ -747,7 +749,7 @@ namespace world_sim {
 
 		/// commitWallSegments without the seam rule: each pair not named in `seamRefusals` through
 		/// validateWallSpan and commitSegment. A named pair is skipped with its refusal. Which
-		/// pairs were committed, by index.
+		/// pairs were committed, by index. `chainEnds` as for commitWallSegments.
 		struct WallPairsCommit {
 			WallChainCommit			 chain;
 			std::vector<std::size_t> committedPairs;
@@ -757,7 +759,8 @@ namespace world_sim {
 			const std::vector<cedar::Vec2>&	 chain,
 			const assets::ThicknessPreset&	 preset,
 			construction::FoundationId		 host,
-			const std::vector<std::string>&	 seamRefusals
+			const std::vector<std::string>&	 seamRefusals,
+			bool							 chainEnds
 		) const;
 
 		/// Radius (world meters) around the start vertex within which a click that would

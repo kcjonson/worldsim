@@ -492,9 +492,9 @@ namespace {
 // The closing segment crosses the wall: no halo, the band reads invalid, and the click places nothing.
 // Ending the chain builds the two placed segments.
 TEST_F(DrawingWallCloseTest, ClosingSegmentAcrossAWallDrawsNoHaloAndTheClickPlacesNothing) {
-	placeFreeform({{1.6F, 1.2F}, {1.6F, -0.8F}, {-0.6F, -1.1F}});
+	placeFreeform({{2.0F, 1.2F}, {2.0F, -1.0F}, {-0.6F, -1.3F}});
 	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
-	hover({1.6F, 1.2F});
+	hover({2.0F, 1.2F});
 	const world_sim::DrawingSystem::PreviewVerdict verdict = drawing->previewVerdict();
 	EXPECT_FALSE(verdict.closeHalo);
 	EXPECT_FALSE(verdict.valid);
@@ -502,7 +502,7 @@ TEST_F(DrawingWallCloseTest, ClosingSegmentAcrossAWallDrawsNoHaloAndTheClickPlac
 	EXPECT_FALSE(drawing->status().valid);
 	const std::string crossing = construction::validationReason(construction::ValidationCode::XCrossing);
 	EXPECT_EQ(drawing->status().message, "wall: " + crossing);
-	clickWith(*drawing, {1.6F, 1.2F});
+	clickWith(*drawing, {2.0F, 1.2F});
 	EXPECT_EQ(drawing->status().pointCount, 3);
 	EXPECT_EQ(segmentCount(), 1U);
 	EXPECT_EQ(lastToast(), "Invalid point: " + crossing);
@@ -546,7 +546,7 @@ TEST_F(DrawingWallCloseTest, ASegmentRefusedAtTheEndOfTheChainIsToldNotDropped) 
 	const construction::FoundationId host = drawing->world().foundations().front().id;
 	ASSERT_TRUE(drawing->world()
 					.commitSegment(
-						geometry::quantize(cedar::Vec2{2.0F, -0.5F}), geometry::quantize(cedar::Vec2{4.0F, -0.5F}), "Wood", "Standard", host,
+						geometry::quantize(cedar::Vec2{2.0F, -0.5F}), geometry::quantize(cedar::Vec2{3.4F, -0.5F}), "Wood", "Standard", host,
 						drawing->world().version()
 					)
 					.ok());
@@ -566,7 +566,7 @@ TEST_F(DrawingWallCloseTest, AClosedChainTellsTheSegmentAWallWasCommittedAcross)
 	const construction::FoundationId host = drawing->world().foundations().front().id;
 	ASSERT_TRUE(drawing->world()
 					.commitSegment(
-						geometry::quantize(cedar::Vec2{2.0F, -0.5F}), geometry::quantize(cedar::Vec2{4.0F, -0.5F}), "Wood", "Standard", host,
+						geometry::quantize(cedar::Vec2{2.0F, -0.5F}), geometry::quantize(cedar::Vec2{3.4F, -0.5F}), "Wood", "Standard", host,
 						drawing->world().version()
 					)
 					.ok());
@@ -771,7 +771,7 @@ TEST_F(DrawingWallChainTest, AltClickAfterARefusedCloseStillPlacesAPoint) {
 	clickWith(*drawing, {-8.0F, -8.0F});
 	EXPECT_EQ(drawing->status().pointCount, 3);
 	EXPECT_EQ(toasts.back().second, construction::validationReason(construction::ValidationCode::AngleTooSharp));
-	clickFreeform({-7.5F, -7.4F});
+	clickFreeform({-7.5F, -6.9F});
 	EXPECT_EQ(drawing->status().pointCount, 4) << lastToast();
 	EXPECT_TRUE(drawing->world().segments().empty());
 }

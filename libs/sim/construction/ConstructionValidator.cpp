@@ -214,6 +214,180 @@ namespace construction {
 			return cap;
 		}
 
+		// A wall standing within the clearance of a new one, or joining it.
+		struct NearbyWall {
+			const WallSegment* wall;
+			geometry::Ring	   band;
+			std::int64_t	   halfThicknessMm;
+			bool			   joined;
+		};
+
+		// The wall being judged, before it is committed, on `host`. An end is free when it joins no wall; `goesOnTo` is
+		// the chain's first point when the chain may go on from `end` straight back to it.
+		struct NewWall {
+			geometry::Vec2i64				 start;
+			geometry::Vec2i64				 end;
+			std::int64_t					 halfThicknessMm;
+			FoundationId					 host;
+			geometry::Ring					 band;
+			bool							 startJoined;
+			bool							 endJoined;
+			std::optional<geometry::Vec2i64> goesOnTo;
+		};
+
+		// Whether a wall end at `end`, coming from `from`, on `host`, may close a seam against `partner`: it lies
+		// within a flush wall's reach of the partner's foundation, which meets `host` at a seam, and the partner's band
+		// comes within `clearanceMm` of its cap. Whether it does is the seam rule's to judge (checkSeamClosures), so
+		// the gap there is not this rule's.
+		bool closesAtSeam(
+			const ConstructionWorld& world,
+			const geometry::Vec2i64& end,
+			const geometry::Vec2i64& from,
+			std::int64_t			 halfThicknessMm,
+			FoundationId			 host,
+			const NearbyWall&		 partner,
+			std::int64_t			 clearanceMm
+		) {
+			return partner.wall->hostFoundation != host &&
+				   endWithinFlushReachOf(world, end, halfThicknessMm, host, partner.wall->hostFoundation) &&
+				   bandsCloserThan(endCap(end, from, halfThicknessMm), partner.band, clearanceMm);
+		}
+
+		// Whether a free end of the stored wall `wall` (one no other wall meets) may close a seam against `partner`.
+		bool storedEndClosesAtSeam(const ConstructionWorld& world, const NearbyWall& wall, const NearbyWall& partner, std::int64_t clearanceMm) {
+			const Vertex* first = world.getVertex(wall.wall->v0);
+			const Vertex* second = world.getVertex(wall.wall->v1);
+			for (const auto& [end, from] : {std::pair{first, second}, std::pair{second, first}}) {
+				if (end->segments.size() == 1 &&
+					closesAtSeam(world, end->pos, from->pos, wall.halfThicknessMm, wall.wall->hostFoundation, partner, clearanceMm)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// Whether two bands touch, to within the rounding of a millimetre point: no ground opens between them there.
+		bool touching(const geometry::Ring& first, const geometry::Ring& second) {
+			return bandsCloserThan(first, second, kSeamSlackMm);
+		}
+
+		// Whether the walls joined to `candidate` reach `other` along walls that each come within the clearance of
+		// both, through shared vertices, touching bands, and the ends that may close a seam, as the seam rule closes a
+		// gap (connectedNearby in SeamClosure.cpp): the gap between the two is then a corner of walls, not open ground.
+		bool connectedAlongNearbyWalls(
+			const ConstructionWorld&	   world,
+			const NewWall&				   candidate,
+			const NearbyWall&			   other,
+			const std::vector<NearbyWall>& nearby,
+			std::int64_t				   clearanceMm
+		) {
+			std::vector<VertexId>		   reachedVertices;
+			std::vector<const NearbyWall*> reachedWalls;
+			const auto					   reach = [&](const NearbyWall& wall) {
+				  reachedWalls.push_back(&wall);
+				  reachedVertices.push_back(wall.wall->v0);
+				  reachedVertices.push_back(wall.wall->v1);
+			};
+			const auto touchesReached = [&](const NearbyWall& wall) {
+				return std::ranges::find(reachedVertices, wall.wall->v0) != reachedVertices.end() ||
+					   std::ranges::find(reachedVertices, wall.wall->v1) != reachedVertices.end() ||
+					   std::ranges::any_of(reachedWalls, [&](const NearbyWall* reached) {
+						   return touching(wall.band, reached->band) || storedEndClosesAtSeam(world, wall, *reached, clearanceMm) ||
+								  storedEndClosesAtSeam(world, *reached, wall, clearanceMm);
+					   });
+			};
+			if (candidate.goesOnTo) {
+				const geometry::Ring closing = geometry::band(candidate.end, *candidate.goesOnTo, candidate.halfThicknessMm);
+				const VertexId		 first = world.vertexAt(*candidate.goesOnTo);
+				if (first != kInvalidVertex && bandsCloserThan(closing, other.band, clearanceMm)) {
+					reachedVertices.push_back(first);
+				}
+			}
+			std::vector<const NearbyWall*> waiting;
+			for (const NearbyWall& wall : nearby) {
+				if (&wall == &other || !bandsCloserThan(wall.band, other.band, clearanceMm)) {
+					continue;
+				}
+				const bool closesCandidate =
+					(!candidate.startJoined &&
+					 closesAtSeam(world, candidate.start, candidate.end, candidate.halfThicknessMm, candidate.host, wall, clearanceMm)) ||
+					(!candidate.endJoined &&
+					 closesAtSeam(world, candidate.end, candidate.start, candidate.halfThicknessMm, candidate.host, wall, clearanceMm));
+				if (wall.joined || closesCandidate || touching(candidate.band, wall.band)) {
+					reach(wall);
+				} else {
+					waiting.push_back(&wall);
+				}
+			}
+			for (bool grew = true; grew;) {
+				grew = false;
+				for (const NearbyWall*& wall : waiting) {
+					if (wall != nullptr && touchesReached(*wall)) {
+						reach(*wall);
+						wall = nullptr;
+						grew = true;
+					}
+				}
+			}
+			return touchesReached(other);
+		}
+
+		// Whether `candidate` leaves open ground narrower than the clearance between itself and `other`, a wall it
+		// doesn't join. Bands within the clearance are a pocket or a slot unless the gap is a corner: they meet at the
+		// junction angle or more (two walls side by side are a slot whatever joins them), and either touch or reach
+		// each other along walls near both with neither having a free end within the clearance of the other (an end
+		// stopping short of a wall leaves a slit); an end that may close a seam against a neighbour's wall is the
+		// seam rule's.
+		// Measured as drawn: rounding to the millimetre moves a band face by up to the seam slack, so a gap drawn at
+		// the clearance is never refused for where its corners land.
+		bool gapTooNarrow(
+			const ConstructionWorld&		world,
+			const assets::ConstraintConfig& constraints,
+			const NewWall&					candidate,
+			const NearbyWall&				other,
+			const std::vector<NearbyWall>&	nearby
+		) {
+			const std::int64_t clearance = constraints.minParallelClearanceMm;
+			const std::int64_t measured = clearance - kSeamSlackMm;
+			if (!bandsCloserThan(candidate.band, other.band, measured)) {
+				return false;
+			}
+			const double angle = angleBetweenDegrees(candidate.end - candidate.start, other.wall->lineEnd - other.wall->lineStart);
+			if (tighterThanJunction(std::min(angle, 180.0 - angle), constraints)) {
+				return true;
+			}
+			if (touching(candidate.band, other.band)) {
+				return false;
+			}
+			const auto closesAtASeam = [&](const geometry::Vec2i64& end, const geometry::Vec2i64& from, std::int64_t half, FoundationId host) {
+				return std::ranges::any_of(nearby, [&](const NearbyWall& partner) {
+					return closesAtSeam(world, end, from, half, host, partner, clearance);
+				});
+			};
+			const auto freeEndWithin = [&](const geometry::Vec2i64& end,
+										   const geometry::Vec2i64& from,
+										   std::int64_t				half,
+										   FoundationId				host,
+										   const geometry::Ring&	band) {
+				return bandsCloserThan(endCap(end, from, half), band, measured) && !closesAtASeam(end, from, half, host);
+			};
+			if ((!candidate.startJoined &&
+				 freeEndWithin(candidate.start, candidate.end, candidate.halfThicknessMm, candidate.host, other.band)) ||
+				(!candidate.endJoined && !candidate.goesOnTo &&
+				 freeEndWithin(candidate.end, candidate.start, candidate.halfThicknessMm, candidate.host, other.band))) {
+				return true;
+			}
+			const Vertex* first = world.getVertex(other.wall->v0);
+			const Vertex* second = world.getVertex(other.wall->v1);
+			for (const auto& [end, from] : {std::pair{first, second}, std::pair{second, first}}) {
+				if (end->segments.size() == 1 && !(candidate.goesOnTo && end->pos == *candidate.goesOnTo) &&
+					freeEndWithin(end->pos, from->pos, other.halfThicknessMm, other.wall->hostFoundation, candidate.band)) {
+					return true;
+				}
+			}
+			return !connectedAlongNearbyWalls(world, candidate, other, nearby, clearance);
+		}
+
 		std::optional<geometry::Ring> bandOf(const ConstructionWorld& world, const WallSegment& wall) {
 			const Vertex*				   start = world.getVertex(wall.v0);
 			const Vertex*				   end = world.getVertex(wall.v1);
@@ -524,7 +698,7 @@ namespace construction {
 				return "wall off the foundation";
 			case ValidationCode::WallsOverlap:
 				return "walls overlap";
-			case ValidationCode::ParallelClearanceTooSmall:
+			case ValidationCode::WallClearanceTooSmall:
 				return "walls too close";
 			case ValidationCode::XCrossing:
 				return "walls can't cross";
@@ -1115,14 +1289,18 @@ namespace construction {
 	}
 
 	ValidationResult ConstructionValidator::validateWallSpan(
-		::cedar::Vec2				   a,
-		::cedar::Vec2				   b,
-		const assets::ThicknessPreset& thickness,
-		FoundationId				   host
+		::cedar::Vec2					 a,
+		::cedar::Vec2					 b,
+		const assets::ThicknessPreset&	 thickness,
+		FoundationId					 host,
+		std::optional<geometry::Vec2i64> chainGoesOnTo
 	) const {
 		const auto&				c = *constraints_;
 		const geometry::Vec2i64 qa = geometry::quantize(a);
 		const geometry::Vec2i64 qb = geometry::quantize(b);
+		if (chainGoesOnTo == qa || chainGoesOnTo == qb) {
+			chainGoesOnTo.reset();
+		}
 
 		// Length (strict-< at-threshold passes).
 		const auto d = qb - qa;
@@ -1144,6 +1322,12 @@ namespace construction {
 		const std::int64_t	 half = thickness.halfThicknessMm;
 		const geometry::Ring candBand = half > 0 ? geometry::band(qa, qb, half) : geometry::Ring{qa, qb};
 
+		const std::int64_t			   clearance = c.minParallelClearanceMm;
+		const geometry::Vec2i64		   low{std::min(qa.x, qb.x), std::min(qa.y, qb.y)};
+		const geometry::Vec2i64		   high{std::max(qa.x, qb.x), std::max(qa.y, qb.y)};
+		std::vector<NearbyWall>		   nearby;
+		bool						   startJoined = false;
+		bool						   endJoined = false;
 		const std::vector<WallContact> contacts = meetWalls(*world_, qa, qb);
 		for (std::size_t index = 0; index < contacts.size(); ++index) {
 			const WallSegment& s = world_->segments()[index];
@@ -1199,27 +1383,44 @@ namespace construction {
 					(!bandContainedInFoundation(qa, joint, half, host) || !bandContainedInFoundation(joint, qb, half, host))) {
 					return {ValidationCode::NotContainedInHostFoundation, 0, 0, 0.0};
 				}
+				startJoined = startJoined || joint == qa;
+				endJoined = endJoined || joint == qb;
+				nearby.push_back({&s, otherHalf > 0 ? geometry::band(e0, e1, otherHalf) : geometry::Ring{e0, e1}, otherHalf, true});
 				continue;
 			}
 
+			// Bands this far apart neither overlap nor come within the clearance.
+			const std::int64_t reach = half + otherHalf + clearance;
+			if (std::max(e0.x, e1.x) < low.x - reach || std::min(e0.x, e1.x) > high.x + reach || std::max(e0.y, e1.y) < low.y - reach ||
+				std::min(e0.y, e1.y) > high.y + reach) {
+				continue;
+			}
 			const geometry::Ring otherBand = otherHalf > 0 ? geometry::band(e0, e1, otherHalf) : geometry::Ring{e0, e1};
-
 			if (bandsOverlap(candBand, otherBand)) {
 				return {ValidationCode::WallsOverlap, 0, 0, 0.0};
 			}
-			// Parallel-clearance only applies to (anti-)parallel runs: two walls
-			// sitting close alongside each other need the pathing gap between their
-			// faces. Walls meeting at an angle are not a parallel run -- a true
-			// intersection/overlap is already caught above -- so don't reject them.
-			// Across a seam, checkSeamClosures judges walls this near at any angle.
-			const bool parallel = geometry::cross(d, e1 - e0).sign() == 0;
-			if (parallel && bandsCloserThan(candBand, otherBand, c.minParallelClearanceMm) &&
-				!acrossASeam(*world_, host, s.hostFoundation)) {
-				return {ValidationCode::ParallelClearanceTooSmall, 0, 0, 0.0};
+			nearby.push_back({&s, otherBand, otherHalf, false});
+		}
+
+		// After every overlap, so a wall that overlaps or runs along another reports that first. Across a seam,
+		// checkSeamClosures judges walls this near instead.
+		const NewWall candidate{
+			.start = qa,
+			.end = qb,
+			.halfThicknessMm = half,
+			.host = host,
+			.band = candBand,
+			.startJoined = startJoined,
+			.endJoined = endJoined,
+			.goesOnTo = chainGoesOnTo,
+		};
+		for (const NearbyWall& other : nearby) {
+			if (!other.joined && !acrossASeam(*world_, host, other.wall->hostFoundation) &&
+				gapTooNarrow(*world_, c, candidate, other, nearby)) {
+				return {ValidationCode::WallClearanceTooSmall, 0, 0, 0.0};
 			}
 		}
 
-		// Last, so a wall that overlaps or runs along another reports that first.
 		return checkSpanClearOfOpenings(a, b, thickness, host);
 	}
 

@@ -19,7 +19,7 @@
 // clear of other walls. ConstructionWorld owns only the hard topology invariants
 // (no zero-length, no X-crossing, T-junction pre-split); the SOFT wall
 // constraints (min segment length, min junction angle, host containment, overlap
-// and parallel clearance) are this validator's job, per the world's "invariant
+// and clearance) are this validator's job, per the world's "invariant
 // boundary" comment. Two entry points mirror the foundation pair:
 //   - validateWallPoint: the in-progress chain with `candidate` appended, for the
 //     live rubber-band colorizing as each point is dragged.
@@ -76,7 +76,7 @@ namespace construction {
 		SegmentTooShort,			  // wall segment shorter than minSegmentLength
 		NotContainedInHostFoundation, // full-thickness footprint pokes outside the host ring
 		WallsOverlap,				  // footprint overlaps another wall's footprint (not a junction)
-		ParallelClearanceTooSmall,	  // faces run closer than minParallelClearance without joining
+		WallClearanceTooSmall,		  // closer than minParallelClearance to a wall it doesn't join, with open ground between
 		XCrossing,					  // centerline would properly cross an existing wall centerline
 		WallEndsOnOpening,			  // the wall would leave an opening on a wall it touches without its clearance from the junction
 		MeetsPlacedItem,			  // the band meets a placed item's body or clearance, installed or pending (ItemClearance.h)
@@ -299,13 +299,20 @@ namespace construction {
 		validateWallSegment(::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
 
 		// Every rule for a segment a->b (world meters) but the seam rule, which a chain takes whole: length, host
-		// containment, off any part being removed, X-crossing against existing wall centerlines, overlap /
-		// parallel-clearance against existing wall footprints, and the openings' clearance. Two walls that join
-		// at a shared endpoint legitimately touch and are exempt from the overlap/clearance check (they meet at a
-		// junction). Across a seam the parallel clearance gives way to the seam rule. The per-segment commit gate
-		// of a chain and the colorizing feedback source.
-		[[nodiscard]] ValidationResult
-		validateWallSpan(::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
+		// containment, off any part being removed, X-crossing against existing wall centerlines, overlap and
+		// clearance against existing wall footprints, and the openings' clearance. Two walls that join (WallJoin.h)
+		// legitimately touch and are exempt from the overlap/clearance check. Across a seam the clearance gives way
+		// to the seam rule. The per-segment commit gate of a chain and the colorizing feedback source.
+		// `chainGoesOnTo`, when the chain may still go on from `b` straight to its own first point (the chain's
+		// open end, or the segment before the one that closes it), names that point: the clearance is judged as if
+		// that wall were there, so a room's short last wall doesn't refuse the one before it.
+		[[nodiscard]] ValidationResult validateWallSpan(
+			::cedar::Vec2						   a,
+			::cedar::Vec2						   b,
+			const assets::ThicknessPreset&		   thickness,
+			FoundationId						   host,
+			std::optional<geometry::Vec2i64> chainGoesOnTo = std::nullopt
+		) const;
 
 		// Cheap lower bound for a wall point that has no direction yet (a chain's first point): refuses a
 		// point landing on the interior of a wall within an opening's half width plus openingMargin of

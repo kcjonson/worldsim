@@ -315,6 +315,10 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 273. Supply every site: `/api/dev/give?material=Wood&n=5000&where=site`.
 274. Run time, `/api/dev/time?speed=3`, until all six walls read `Built`.
 275. Click the Rooms toggle: one room tint covers both foundations.
+276. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Make and wall ROOM68 as in step 136, and pick Wall at zoom 12.
+277. Click (-28.49, -9.758), the middle of the north-west long wall, and move to (-25.62, -10.918), straight across the room and 0.5 m short of the far wall's face: `verdict.valid` is false with the reason "walls too close".
+278. Move to (-24.971, -11.18), on the far wall: `snap.kind` is "WallSegment" and `verdict.valid` is true. Press Esc.
+279. Click (-26.182, -12.309) and move to (-25.058, -9.527), a wall 0.7 m inside the south-east wall and parallel to it: the reason is "walls too close". Press Esc until `tool` is `none`.
 
 ---
 
