@@ -350,6 +350,20 @@ namespace construction {
 		// committed foundation), which is deterministic and matches "topmost".
 		FoundationId foundationAt(const geometry::Vec2i64& point) const;
 
+		// Whether `point` is on foundation `id`, its outline included. Where foundations meet, a point on the
+		// shared edge is on both.
+		bool isOnFoundation(FoundationId id, const geometry::Vec2i64& point) const;
+
+		// The lowest-id foundation `point` is on, its outline included, or kInvalidFoundation. Where foundations
+		// meet the wall tool takes this one, the same tie as construction::pointedFoundation.
+		FoundationId lowestFoundationAt(const geometry::Vec2i64& point) const;
+
+		// Every foundation `point` is on, its outline included, in ascending id.
+		std::vector<FoundationId> foundationsAt(const geometry::Vec2i64& point) const;
+
+		// Whether a wall hosted on `foundation` ends at `vertex`.
+		bool vertexOnFoundation(const Vertex& vertex, FoundationId foundation) const;
+
 		const Foundation* get(FoundationId id) const;
 
 		const std::vector<Foundation>& foundations() const { return foundations_; }
