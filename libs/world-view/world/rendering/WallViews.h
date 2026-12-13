@@ -223,6 +223,10 @@ namespace worldview {
 			/// What a level build reads, as of the reference view's build.
 			std::shared_ptr<const WallBuild>				   snapshot;
 			std::array<LevelView, assets::kMaxDetailLevels> levelViews;
+			/// Per level, the request that is with the builder, wanted again until it lands (WallViews::want), and the
+			/// frame it was last wanted in.
+			std::array<std::optional<WallViewKey>, assets::kMaxDetailLevels> asked;
+			std::array<std::uint64_t, assets::kMaxDetailLevels>			 askedFrame{};
 			std::uint8_t									   drawnLevel = 0;
 			/// The plan box of the footprint in world metres, grown by the stroke reach and up by the lift.
 			float minX = 0.0F;
@@ -244,6 +248,9 @@ namespace worldview {
 		void keyViews(Graph& graph, const WallViewsSync& input);
 		/// Asks the builder for the reference view of every graph a height step left behind.
 		void wantReferences();
+		/// Asks the builder for a graph's view at a level: the request it has of that level, or the level's key as it
+		/// stands when it has none.
+		void want(Graph& graph, std::uint8_t level);
 		/// Makes `view`, built under `key`, a graph's reference view.
 		void takeReference(Graph& graph, WallView view, std::uint64_t key);
 		void listUndrawable();

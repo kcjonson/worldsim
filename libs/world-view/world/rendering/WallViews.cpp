@@ -176,6 +176,7 @@ namespace worldview {
 			shapesViewRevision = input.viewRevision;
 		}
 
+		// Every graph is keyed again here, whether its steps moved or not: the lift, the look, or the config did.
 		for (Graph& graph : graphs) {
 			readSteps(graph, input);
 			keyViews(graph, input);
@@ -186,19 +187,37 @@ namespace worldview {
 
 	void WallViews::wantReferences() {
 		// Asked for in every sync until it lands, in view or not: a request the builder is not asked for again is dropped.
-		for (const Graph& graph : graphs) {
-			const std::uint64_t key = graph.viewKeys[referenceLevel];
-			if (graph.referenceKey != key) {
-				builder.want({
-					.graph = graph.serial,
-					.viewKey = key,
-					.formKey = graph.formKeys[referenceLevel],
-					.level = referenceLevel,
-					.pixelsPerMeter = levels[referenceLevel],
-					.snapshot = graph.snapshot,
-				});
+		for (Graph& graph : graphs) {
+			if (graph.referenceKey != graph.viewKeys[referenceLevel]) {
+				want(graph, referenceLevel);
+			} else {
+				graph.asked[referenceLevel].reset(); // the view that stands is the walls' own: what was asked for is let go
 			}
 		}
+	}
+
+	void WallViews::want(Graph& graph, std::uint8_t level) {
+		// A request stays the one wanted until it lands, whatever steps the walls take meanwhile, and the level's key
+		// as it stands is asked for after it. Asked for anew at every step, a request would go to the back of the
+		// builder's queue each time, and with more graphs under work than the builder builds at once the ones late in
+		// the list would never be built. A request of another form would never be drawn, and one not wanted in the
+		// frame before was dropped by the builder unless it had started: either is let go for the key that stands.
+		std::optional<WallViewKey>& asked = graph.asked[level];
+		if (asked.has_value() && (asked->formKey != graph.formKeys[level] || graph.askedFrame[level] + 1 < frame)) {
+			asked.reset();
+		}
+		if (!asked.has_value()) {
+			asked = WallViewKey{
+				.graph = graph.serial,
+				.viewKey = graph.viewKeys[level],
+				.formKey = graph.formKeys[level],
+				.level = level,
+				.pixelsPerMeter = levels[level],
+				.snapshot = graph.snapshot,
+			};
+		}
+		graph.askedFrame[level] = frame;
+		builder.want(*asked);
 	}
 
 	bool WallViews::readSteps(Graph& graph, const WallViewsSync& input) const {
@@ -386,14 +405,23 @@ namespace worldview {
 		bool landed = false; // a reference view
 		for (LevelBuilder<WallViewKey, WallView>::Finished& done : builder.takeFinished()) {
 			Graph* graph = graphOf(done.key.graph);
-			if (graph == nullptr || graph->formKeys[done.key.level] != done.key.formKey) {
-				continue; // the graph went, or took another shape, cut, lift, or density while this built
+			if (graph == nullptr) {
+				continue; // the graph went while this built
+			}
+			std::optional<WallViewKey>& asked = graph->asked[done.key.level];
+			if (!asked.has_value() || asked->viewKey != done.key.viewKey) {
+				continue; // let go while it built (want, wantReferences, wantLevel)
+			}
+			asked.reset();
+			if (graph->formKeys[done.key.level] != done.key.formKey) {
+				continue; // the graph took another shape, cut, lift, or density while this built
 			}
 			// Keyed anew while it built (a wall came to another step, a config moved): the view is still newer than
 			// the one the level draws, and goes up. Dropped, steps that come faster than a build takes would hold
-			// the level at an old height for as long as they came. The builder takes one key of a graph's level at a
-			// time, in the order they were asked for, so a view never follows a newer one; the key that stands is
-			// asked for again at the next draw.
+			// the level at an old height for as long as they came. One request of a graph's level is with the builder
+			// at a time: `want` asks for the same one until it lands, and the builder's endFrame drops a queued
+			// request not wanted again in the frame. So a view never follows a newer one, and the key that stands is
+			// asked for at the next sync or draw.
 			const bool latest = graph->viewKeys[done.key.level] == done.key.viewKey;
 			if (done.key.level == referenceLevel) {
 				// A step's reference view. One that threw, the builder logged: the view that stands stays, and the
@@ -467,16 +495,10 @@ namespace worldview {
 		const LevelView&	levelView = graph.levelViews[level];
 		const std::uint64_t key = graph.viewKeys[level];
 		if (levelView.residentKey == key || levelView.failedKey == key || (levelView.built.has_value() && levelView.builtKey == key)) {
+			graph.asked[level].reset(); // the level holds the walls' own view: what was asked for is let go
 			return;
 		}
-		builder.want({
-			.graph = graph.serial,
-			.viewKey = key,
-			.formKey = graph.formKeys[level],
-			.level = level,
-			.pixelsPerMeter = levels[level],
-			.snapshot = graph.snapshot,
-		});
+		want(graph, level);
 	}
 
 	void WallViews::releaseUndrawn() {

@@ -547,6 +547,65 @@ namespace {
 		EXPECT_EQ(residentAt(rested, 48.0F), 1U);
 	}
 
+	// Section 9: several graphs under work at once, each coming to another step in every frame: six blocks of four by
+	// four rooms that share their walls, 40 walls a block and 240 in all, one wall of each block a blueprint. Every
+	// graph asks for two views a frame, the reference level's and the camera's, and a block's view takes longer to
+	// build than a frame here. Each graph's view at the camera's level lands while the work goes on, on a builder
+	// that builds fewer at once than are asked for too: a graph late in the list is not passed over for as long as
+	// the ones before it keep asking.
+	TEST_F(WallLevelsTest, EveryGraphsLevelLandsWhileAllKeepRising) {
+		constexpr std::size_t	   kBlocks = 6;
+		ecs::World				   entities;
+		std::vector<ecs::EntityID> blueprints;
+		for (std::size_t block = 0; block < kBlocks; ++block) {
+			const auto					west = static_cast<std::int64_t>(block % 3) * 20000;
+			const auto					north = static_cast<std::int64_t>(block / 3) * 20000;
+			construction::SegmentId planned = construction::kInvalidSegment;
+			for (std::int64_t row = 0; row <= 4; ++row) {
+				for (std::int64_t column = 0; column < 4; ++column) {
+					planned = wall({west + column * 4000, north + row * 4000}, {west + (column + 1) * 4000, north + row * 4000});
+				}
+			}
+			for (std::int64_t column = 0; column <= 4; ++column) {
+				for (std::int64_t row = 0; row < 4; ++row) {
+					wall({west + column * 4000, north + row * 4000}, {west + column * 4000, north + (row + 1) * 4000});
+				}
+			}
+			world.setSegmentState(planned, construction::FoundationState::Blueprint);
+			const ecs::EntityID			  entity = entities.createEntity();
+			ecs::StructureBlueprint&	  work = entities.addComponent<ecs::StructureBlueprint>(entity);
+			work.phase = ecs::StructureBlueprint::BuildPhase::UnderConstruction;
+			work.workTotal = 100.0F;
+			ASSERT_TRUE(world.setSegmentEntity(planned, entity));
+			blueprints.push_back(entity);
+		}
+		worked = &entities;
+		camera.setPosition({28.0F, 18.0F});
+		const auto workAt = [&](float done) {
+			for (const ecs::EntityID entity : blueprints) {
+				entities.getComponent<ecs::StructureBlueprint>(entity)->workDone = done;
+			}
+		};
+		std::size_t landed = 0;
+		for (int count = 1; count <= 3000 && landed < kBlocks; ++count) {
+			workAt(static_cast<float>(1 + count % 47) * 2.0F); // another step of every graph in every frame
+			const worldview::WallViewsReport report = frame(48.0F);
+			ASSERT_EQ(graphsInView, kBlocks);
+			landed = residentAt(report, 48.0F);
+		}
+		EXPECT_EQ(landed, kBlocks) << "graphs late in the list were passed over for as long as the rest rose";
+		workAt(90.0F);
+		const worldview::WallViewsReport rested =
+			framesUntil(48.0F, false, [](const worldview::WallViewsReport& report) { return report.pending == 0 && report.stepsBehind == 0; });
+		ASSERT_EQ(rested.graphs.size(), kBlocks);
+		for (const worldview::WallGraphReport& graph : rested.graphs) {
+			EXPECT_EQ(std::count(graph.heightSteps.begin(), graph.heightSteps.end(), std::uint16_t{45}), 1);
+			EXPECT_EQ(graph.segments, 40U);
+			EXPECT_EQ(graph.level, 48.0F);
+		}
+		EXPECT_EQ(residentAt(rested, 48.0F), kBlocks);
+	}
+
 	// Section 10: a view switch builds each graph's reference view again at the other lift on this thread in the frame
 	// of the switch, and that frame draws it, so no frame draws nothing or the lift before. What the lift does not
 	// change is kept: every strip, its anchor, and its place in the stream. Another level's view is the other lift's
