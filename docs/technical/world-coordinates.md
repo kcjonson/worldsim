@@ -21,7 +21,7 @@ Terms: a **sheet** is one flat grid of 512 m chunks. The **main sheet** covers t
 9. There is no bare `x, y`. A stored place is a world point, stored exact geometry is millimetres on a named sheet, and a computation runs in a frame near its subject.
 10. Points are exact and offsets are floats. Subtracting two points gives a float offset the short way round the planet; adding a float offset to a point gives a point. Everything a system does between those two steps (steering, distances, dot products, tolerances) is ordinary float maths on small numbers.
 11. Chunks are always square and always 512 m.
-12. Exact geometry stays on one sheet. No wall, foundation, drawn area, or mesh triangle spans a join line. Colonists, paths, sight, and the camera cross it (section 2.4).
+12. Exact geometry stays on one sheet. A wall, foundation, drawn area, or mesh triangle has all its points on one sheet. Colonists, paths, sight, and the camera cross a join line (section 2.4).
 
 ## 2. The sheets
 
@@ -92,7 +92,7 @@ A join line is straight on the main sheet and a circle on the cap. Both sheets k
 - **Which sheet a thing is on.** Each sheet generates ground for a margin past the line, because the samplers answer any latitude and longitude. A thing belongs to the sheet on whose side of the line it stands.
 - **Crossing.** `WorldGrid::across(point)` gives the same place on the other sheet, deterministically and to the maths library's accuracy (millimetres at Earth radius), and the turn between the two sheets' axes there. A mover that steps over the line is moved to the other sheet and its heading turned by that angle. Sizes and speeds do not change.
 - **Seeing and steering across.** A frame near the line (section 4) includes points of the other sheet through `across` and the turn at the frame's anchor. That is exact at the anchor and off by the square of the distance from it over twice the cap's radius: 1 mm at 100 m and 0.11 m at 1 km at Earth radius, ten times that on the smallest planet. It serves steering, sight, the camera, and drawing the far side's ground. It is not exact, which is why rule 12 holds.
-- **Building.** A drawn shape that would cross a join line is an invalid shape and is refused, the way an overlapping one is.
+- **Building.** A structure's points are all on one sheet (rule 12), because the two sheets disagree by that millimetre across a 100 m building and a room that closes on one would not close on the other. The join's design, done with the caps, decides whether a structure may reach past the line on its own sheet's margin of ground. Until it does, a drawn shape that would cross a join line is an invalid shape and is refused, the way an overlapping one is.
 - **Paths.** The nav mesh is one mesh per sheet. Portals along the line link them, and a route crosses through a portal with the same change of sheet a mover makes.
 
 ### 2.5 Neighbours
@@ -414,7 +414,7 @@ The world changes once:
 Then:
 
 18. **Holds.** Owned and acting things hold their chunks, counted and by kind; what is only drawn follows the view, with baking split from placement and generation on bounded workers; the loops over every loaded chunk run on change (section 9). Removed things already outlive unloading.
-19. **The caps.** The cap sheets generate, `across` exists, movers and routes cross the join lines, the camera and the renderer draw across them, drawn shapes are refused across them, and the landing picker accepts the whole planet. This is its own body of work, begun when the main sheet is finished.
+19. **The caps.** The cap sheets generate, `across` exists, movers and routes cross the join lines, the camera and the renderer draw across them, the join's design settles whether a structure may reach past them (section 2.4), and the landing picker accepts the whole planet. This is its own body of work, begun when the main sheet is finished.
 
 Step 14 is the only one in another owner's hands. Steps 3 to 13 can merge before it; step 15 and everything after wait for it. Until step 14, sight works on play-frame floats and so degrades with distance from the landing as it does today, and every task is gated on what a colonist has seen, so far-side play is real at step 16 and not before.
 
@@ -464,7 +464,7 @@ Kevin's words are quoted exactly. Items marked "chosen in the build" were decide
 14. The layout. Shown three layouts and asked whether to revise this spec around "Wrapping sheet to 60 degrees plus two polar caps, shapes kept true", with the cube written up as the alternative and the review's fixes included: "Yes." (Kevin.)
 15. Chosen in the build: a point is a 64-bit integer of nanometres per axis on a sheet. The first version of this spec stored a chunk and 32-bit micrometres; a review against the code moved it (section 12.1). Kevin was told the single integer "may be the better choice" and has not ruled on it.
 16. Chosen in the build: the main sheet is life size at 45 degrees and joins the caps at 60; the caps are stereographic and matched to the main sheet at the line; `N` is a multiple of 256; the sheets' zeros are the equator at longitude 0 and the poles.
-17. Chosen in the build: no structure spans a join line, and a drawn shape that would is refused.
+17. Chosen in the build: a structure's points are all on one sheet. That a drawn shape crossing a join line is refused was also chosen in the build; decision 29 makes it temporary.
 18. Chosen in the build: frames reach 2^29 mm or just under a quarter of the width; one structure spans at most a frame's reach less a chunk, one triangulation 350 km, and one path search a quarter of the width; the points' operations read one active grid.
 19. Chosen in the build: section 9's wording of who holds a chunk, counted holds, and that a hold keeps simulation data and not draw caches.
 20. Chosen in the build: lattices take a whole number of cells around the main sheet; a river's meander and feeders are game-scale lengths in sheet metres; water keeps its look when its noise is keyed per chunk; placement draws are keyed per candidate, and a relationship across a chunk border is tested against candidates the chunk works out itself.
@@ -476,3 +476,4 @@ Kevin's words are quoted exactly. Items marked "chosen in the build" were decide
 26. On a limit to how many far-off places a colony keeps alive, shown the cost of section 9: "Memory management and paging to disk can come later." (Kevin, 2026-12-12.) No limit is set, and this spec designs none. Reading the same sentence as covering the nav mesh's growth on a long journey is chosen in the build; he was not asked that separately.
 27. On what the player sees at a join line before the caps exist: "Leave it for now." and "I meant don't worry about the join to the caps yet." (Kevin, 2026-12-12.) Sections 2.3 and 2.4 fix only what the main sheet must leave room for; the join's own design is done with the caps, in step 19.
 28. On the latitude where the planet is life size, shown the scale table for 45 degrees, 35 degrees, Quick Start's own latitude, and the equator: "Keep 45 for now". (Kevin, 2026-12-12.) It is the constant `c` of section 2.1. Changing it before the game runs on the main sheet costs nothing; after that it changes every world.
+29. On refusing anything built across a join line, told that the two sheets disagree by about 1 mm across a 100 m building, that the refusal is the simple answer and not the only one, and that a building could instead sit wholly on the sheet it was started on with that sheet's ground running past the line, and asked whether to reword the ban as temporary and settle it with the polar maps: "Yes, make it temporary". (Kevin, 2026-12-13.) The refusal holds until the join is designed in step 19 (section 2.4).
