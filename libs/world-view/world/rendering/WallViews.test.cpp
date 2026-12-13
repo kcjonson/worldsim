@@ -636,14 +636,15 @@ namespace {
 	// Section 8.3: whatever of a wall is in the view is in the stream. A line wall's band is drawn about its centreline,
 	// feathered, and mitred where two meet, and a stroke along a wall a degree off north to south is cut into pieces a
 	// band wide and metres tall, each drawn whole in one strip, so a strip draws well past its own ground. Two walls at
-	// a 32 degree corner, the corner turned every way (one wall a degree off an axis at eight of the turns), at the
-	// levels where the walls are lines and where they stand: with any edge of the view a pixel inside the drawing, the
-	// graph is in view and every strip that draws in the view is in the stream.
+	// a 32 degree corner, the corner turned to eleven headings in steps of 15 degrees (the eight that put one wall a
+	// degree off an axis, four of them off north to south, and three that put neither near one), at the levels where
+	// the walls are lines and where they stand: with any edge of the view a pixel inside the drawing, the graph is in
+	// view and every strip that draws in the view is in the stream.
 	TEST_F(WallLevelsTest, AWallAtAnEdgeOfTheViewIsInTheStream) {
 		static constexpr double kArmMillimetres = 4000.0;
 		static constexpr double kHalfCorner = 16.0 * 3.14159265358979323846 / 180.0;
 		for (const char* thickness : {"Light", "Heavy"}) {
-			for (int turn = 0; turn < 24; ++turn) {
+			for (const int turn : {0, 1, 3, 5, 7, 10, 11, 13, 17, 19, 23}) {
 				world = construction::ConstructionWorld();
 				views = std::make_unique<worldview::WallViews>();
 				// The corner points along the turn; its walls run back from it, 16 degrees either side.

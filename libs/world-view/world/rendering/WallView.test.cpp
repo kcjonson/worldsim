@@ -556,8 +556,8 @@ namespace {
 	//   and a depth strip keeps that order (section 8.2): the stem of a tee is in the strip of the band it meets the
 	//   run in, where a full-height stem is drawn after the half-raised run's cap, and a half-raised stem beside a
 	//   full-height run before it. A line that runs on east of a corner is in a band of its own and shares no strip
-	//   with the corner's cap: the line's strip is anchored north of the cap's and draws first, whichever is taller,
-	//   so the corner's owner is never painted under the line.
+	//   with the corner's cap, which it does not overlap: every strip that draws the line comes before every strip
+	//   that draws the cap and is anchored north of it, whichever of the two is taller.
 	TEST_F(WallViewTest, JunctionGoesToTheLineOrTheStandingWalls) {
 		pixelsPerMeter = 16.0F;
 		const cedar::Color line = lineColor();
