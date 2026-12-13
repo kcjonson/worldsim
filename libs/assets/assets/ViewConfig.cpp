@@ -119,6 +119,7 @@ namespace assets {
 			reader.refuseAttribute(ConfigReader::describe(element, "walls"), element, "shortLift", "above 0 and at most heightRatio");
 		}
 		walls.taperFraction = attribute("walls", "taperFraction", 0.0F, false, 0.45F, "above 0 and at most 0.45");
+		walls.heightStepMeters = attribute("walls", "heightStepMeters", 0.01F, true, 1.0F, "from 0.01 to 1");
 		walls.faceMinimumPixels = attribute("walls", "faceMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.capMinimumPixels = attribute("walls", "capMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.strokeMinimumPixels = attribute("walls", "strokeMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
@@ -169,6 +170,7 @@ namespace assets {
 			root.child("walls"),
 			{"shortLift",
 			 "taperFraction",
+			 "heightStepMeters",
 			 "faceMinimumPixels",
 			 "capMinimumPixels",
 			 "strokeMinimumPixels",
@@ -249,6 +251,7 @@ namespace assets {
 		};
 		wall("walls shortLift", &WallViewConfig::shortLift);
 		wall("walls taperFraction", &WallViewConfig::taperFraction);
+		wall("walls heightStepMeters", &WallViewConfig::heightStepMeters);
 		wall("walls faceMinimumPixels", &WallViewConfig::faceMinimumPixels);
 		wall("walls capMinimumPixels", &WallViewConfig::capMinimumPixels);
 		wall("walls strokeMinimumPixels", &WallViewConfig::strokeMinimumPixels);
