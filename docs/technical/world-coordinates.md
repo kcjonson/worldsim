@@ -271,9 +271,9 @@ A chunk is generated, loaded, and simulated while anything holds it, and unloads
 | Grassland | 2.9 MB | about 25 MB, nearly all of it grass tufts | about 28 MB |
 | Desert | 2.9 MB | about 1 MB | about 4 MB |
 
-A building holds one chunk unless it straddles a border; a colonist holds four. Twenty places with colonists are 80 chunks, less than one camera's trail. Two hundred are 800 chunks and 3 to 22 GB, which does not fit. A held chunk with nothing moving in it costs no simulation time, because no system walks chunks and flora is not in the ECS; the cost of holding is memory. The dev views report held chunks and their memory by kind of holder. This document sets no limit on how many places a colony may hold.
+A building holds one chunk unless it straddles a border; a colonist holds four. Twenty places with colonists are 80 chunks, less than one camera's trail. Two hundred are 800 chunks and 3 to 22 GB, which does not fit. A held chunk with nothing moving in it costs no simulation time, because no system walks chunks and flora is not in the ECS; the cost of holding is memory. The dev views report held chunks and their memory by kind of holder. There is no limit on how many places a colony may hold. Managing the memory that takes, paging held ground to disk included, is separate later work.
 
-**The nav mesh is not affected by holds.** Only movers add to it and it never unloads. Meshed forest measures 435 to 490 MB a square kilometre, so a colonist walking through forest adds an estimated 32 to 45 MB a kilometre (about 1 MB a kilometre in open ground), and a 100 km walk through forest is 3 to 4.5 GB. Under that rule the length of a journey is bounded by memory.
+**The nav mesh is not affected by holds.** Only movers add to it and it never unloads. Meshed forest measures 435 to 490 MB a square kilometre, so a colonist walking through forest adds an estimated 32 to 45 MB a kilometre (about 1 MB a kilometre in open ground), and a 100 km walk through forest is 3 to 4.5 GB. Under that rule the length of a journey is bounded by memory, until the same later work on memory reaches the mesh.
 
 ## 10. Dev verbs, views, and tests
 
@@ -355,7 +355,7 @@ No formula lays a sphere flat without distortion (Gauss, 1827). The misfit can g
 
 ### 12.4 Keeping far places alive
 
-No shipped game was found that keeps an unlimited number of far places fully simulated. Minecraft cut its always-loaded spawn chunks and then removed them, and its Bedrock edition allows ten ticking areas. RimWorld allows five colonies. Factorio simulates the whole map and puts idle things to sleep. Valheim and Dungeon Siege freeze what no player is near. This design keeps the rule that what is owned or acting is live, counts what that costs (section 9), and sets no limit.
+No shipped game was found that keeps an unlimited number of far places fully simulated. Minecraft cut its always-loaded spawn chunks and then removed them, and its Bedrock edition allows ten ticking areas. RimWorld allows five colonies. Factorio simulates the whole map and puts idle things to sleep. Valheim and Dungeon Siege freeze what no player is near. This design keeps the rule that what is owned or acting is live, counts what that costs (section 9), and sets no limit; managing the memory is later work.
 
 ## 13. Migration order
 
@@ -450,4 +450,5 @@ Kevin's words are quoted exactly. Items marked "chosen in the build" were decide
 23. The drawing tools' far-out snapping bug (Specboard WOR-1324, "Drawing tools lose millimetre accuracy a few kilometres from the landing, so walls on rotated rooms are refused out there") is fixed on its own by the construction work with an anchored frame in the tools. It is the frame rule of section 4 applied to one system ahead of the rest, and migration step 10 puts it on `world::Frame`.
 24. This spec answers the question left open by Specboard WOR-972, "Gameplay positions are float metres in absolute coordinates: precision falls to 0.5 m far from the landing site".
 25. Reviewed on 2026-12-11 and 2026-12-12 by four independent passes: the design against the code, memory and compute, earlier attempts in games and engines, and the literature. Their findings are carried in sections 4, 6, 8, 9, 10, 12, and 13. The per-chunk figures of section 9 are a reviewer's estimates from struct sizes, not measurements.
-26. Not decided: a limit on how many places a colony may hold; whether the nav mesh may let go of ground behind a long journey, which the nav document forbids; and what the player sees at a join line before the caps exist.
+26. On a limit to how many far-off places a colony keeps alive, shown the cost of section 9: "Memory management and paging to disk can come later." (Kevin, 2026-12-12.) No limit is set, and this spec designs none. Reading the same sentence as covering the nav mesh's growth on a long journey is chosen in the build; he was not asked that separately.
+27. Not decided: what the player sees at a join line before the caps exist.
