@@ -13,14 +13,16 @@ A chunk knows its ground height only from four corner samples, bilinear between 
 - A hex at the Quick Start resolution (n=2048) is about 3.7 km across and a chunk is 512 m, so one hex spans about seven chunks. Most chunks sit inside one hex's flat middle and are dead level; the rest carry a straight ramp that follows the hex outline, not the land.
 - `PlanetSampler::resolveTile` sets every water tile's height to at most sea level, so a lake high in the mountains reads as a hole down to 0.
 - Tile elevation is stored as `uint16_t` centimetres (`TileData::elevation`), so it clamps at 655.35 m and at 0.
-- The shoreline slope shading in `TerrainPolygonBuilder` is the only gameplay-facing consumer, and its own comment calls it a heuristic because the elevation "carries almost no relief".
+- The shoreline slope shading in `TerrainPolygonBuilder` is the only reader outside generation, and its own comment calls it a heuristic because the elevation "carries almost no relief".
 - The planet has no ridges at all: one mean height per 3.7 km hex cannot hold a crest a few hundred metres wide.
 
 Soil, groundwater, wild plant placement and river behaviour all need slope, drainage and height above water ([soil.md](../design/game-systems/world/soil.md), [groundwater.md](../design/game-systems/world/groundwater.md)), and none of it exists.
 
 ## Goal
 
-Every chunk has a real height map: continuous across chunk borders, following the planet's actual slope, with crests, valleys and detail that read as geology. Every terrain feature (creeks, ponds, swamps, meadows, bare rock) is decided by the world and read by the chunk, so all of them cross chunk borders, and a place generates the same whichever landing reaches it. Water, soil, flora and movement read the result.
+Every chunk is generated from a real height map: continuous across chunk borders, following the planet's actual slope, with crests, valleys and detail that read as geology. Every terrain feature (creeks, ponds, swamps, meadows, bare rock) is decided by the world and read by the chunk, so all of them cross chunk borders, and a place generates the same whichever landing reaches it.
+
+**Height is generation data only.** It decides where rivers, creeks, ponds, marshes, plants and other features go and how they look. The player never sees height or slope, and no gameplay system reads them: no walking cost, no building on slopes, no relief shading. What the player sees is the features height produced.
 
 ## Rules
 
@@ -29,7 +31,8 @@ Every chunk has a real height map: continuous across chunk borders, following th
 3. **Nothing is simulated over a region.** Water flow over the height map, filling hollows and running erosion all depend on the region computed, so none of them are used. They are faked with planet data, plans and carving.
 4. **Places are world points on the planet's sheets** ([world-coordinates.md](./world-coordinates.md)). Nothing here is laid out from the landing.
 5. **One evaluation route.** A grid sample, an apron read and a test call the same function with the same arithmetic. A per-chunk gather of nearby triangles, rivers, ridges and cells is allowed only as a lookup accelerator feeding that function, never as a second formula.
-6. **Planet data defines terrain; nothing here defines water extent.** Terrain polygons stay the authority for where water is; each water body's level is the authority for its height; the height map is made to agree with both (Shores).
+6. **Generation only.** Height, slope, curvature and wetness are read while a chunk generates and by nothing after. No tile, entity or gameplay system holds them.
+7. **Planet data defines terrain; nothing here defines water extent.** Terrain polygons stay the authority for where water is; each water body's level is the authority for its height; the height map is made to agree with both (Shores).
 
 ## Coordinates and scale
 
@@ -204,10 +207,10 @@ True simulation inside a region: rain pooling by filling hollows, flow accumulat
 
 ## Storage
 
-- A per-chunk height grid replaces `TileData::elevation`. Heights are float metres relative to sea level, signed, so the 655 m clamp and the clamp at 0 both go.
+- A per-chunk height grid replaces `TileData::elevation`, which is deleted: tiles carry no height. Heights are float metres relative to sea level, signed, so the 655 m clamp and the clamp at 0 both go.
 - Grid spacing: 2 m (257 by 257 samples, about 260 KB as float, less than the `uint16` field it replaces) for the planet surface and free relief. Whether creek channels a few metres wide need 1 m, or are evaluated per tile from the function, is decided in the world-cells step.
 - The grid covers the chunk's square plus one sample on every side, so slope and curvature at the border need no second path. Apron reads beyond that call the height function directly (Rule 5).
-- The grid is a cache of a world function: it can be dropped and rebuilt identically at any time, and is never saved.
+- The grid exists while its chunk generates and is dropped after. It is a cache of a world function, rebuilt identically whenever a chunk generates again, and never saved.
 
 ## What step 1 replaces
 
@@ -223,7 +226,7 @@ All of these move to the height function or are deleted in the same change:
 
 ## Dev view
 
-A dev overlay toggle shows the height map as hillshade (one light direction) with contour lines at a chosen interval, optionally a raw grayscale stretched to the visible range, and per-point classes as a colour wash. Raw grayscale alone looks flat because local relief in a 512 m chunk is often a few metres. The overlay reads the same grid the game reads. A second toggle draws world cell edges, crossings and plan areas.
+A dev overlay toggle shows the height map as hillshade (one light direction) with contour lines at a chosen interval, optionally a raw grayscale stretched to the visible range, and per-point classes as a colour wash. Raw grayscale alone looks flat because local relief in a 512 m chunk is often a few metres. The overlay is for development only; it evaluates the same height function generation uses. A second toggle draws world cell edges, crossings and plan areas.
 
 ## Build order
 
@@ -234,7 +237,7 @@ Ordered by dependency and by what each step lets the dev view check. Each step i
 3. **Rivers and ridges:** river levels and valleys (layer 5) and the planet ridge network (the stage, `ridgeEdges`, the PlanetIO bump, crests in layer 2).
 4. **Per-point classes** (Way 1): swamps, meadows, bare rock, scree, treeline, plant habitat.
 5. **World cells** (Way 2) on `WorldGrid`: the cache, the four stages, creeks and ponds carved (layers 6 to 8). `PondNetwork2D` and the river feeders are deleted.
-6. **Consumers:** soil, groundwater, plant placement, walking cost by slope, foundations on slope (a levelling limit or cost for construction), aspect for crops, frost hollows from curvature, flooding from height above a river against its discharge, ridges blocking sight, quarrying exposed rock, river meander strength from the river's steepness. Minimal relief shading in the game view comes before the consumers, so what the rules read can be seen.
+6. **Generation consumers:** flora placement by slope, aspect, curvature and wetness; frost hollows and sun-facing slopes in what grows where; river meander strength from the river's steepness; the soil and groundwater values those specs write at generation. Shore slope shading keeps reading heights at generation.
 
 Steps 1 to 4 work on the current coordinates through latitude and longitude. Step 5 needs `WorldGrid` (coordinate migration step 13).
 
@@ -252,13 +255,12 @@ Steps 1 to 4 work on the current coordinates through latitude and longitude. Ste
 
 ## Performance
 
-Memory is small: at most about 81 chunks are loaded, about 21 MB of grids. CPU is the risk: about 66,000 samples per chunk, each with distance queries to ridge, river and creek lines and several erosion texture octaves. Each chunk gathers its nearby lines once and passes them to the height function (Rule 5). Measured under the repo's timed-perf rules: milliseconds per layer per chunk, cold start at a landing (the first chunks plus their 7 by 7 cell candidates), the cell cache hit rate while panning, worker queue latency, and the cost per erosion texture octave.
+Memory is small: a grid lives only while its chunk generates, about 260 KB per chunk in flight. CPU is the risk: about 66,000 samples per chunk, each with distance queries to ridge, river and creek lines and several erosion texture octaves. Each chunk gathers its nearby lines once and passes them to the height function (Rule 5). Measured under the repo's timed-perf rules: milliseconds per layer per chunk, cold start at a landing (the first chunks plus their 7 by 7 cell candidates), the cell cache hit rate while panning, worker queue latency, and the cost per erosion texture octave.
 
 ## Out of scope
 
-- Rendering relief in the game view beyond the minimal shading in step 6.
+- Showing height to the player in any form, and any gameplay rule that reads height or slope. Height exists only to generate the world.
 - Caves, overhangs, cliffs as geometry.
-- Colonist earthworks (ditches, dams): nothing simulates water, so they need an edit layer over the height map and its water, designed with construction.
 - Glacial landforms (U-shaped valleys, moraines from `GlacierStage`'s ice), volcanic cones and lava fields, permafrost patterning: follow-ups that read existing planet data.
 - How features meet across a join line (with the caps, coordinate migration step 19).
 
