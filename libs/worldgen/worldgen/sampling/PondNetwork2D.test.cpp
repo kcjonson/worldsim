@@ -31,7 +31,7 @@ std::shared_ptr<GeneratedWorld> makeWorld(Biome biome, uint16_t precip, bool wit
     auto world = std::make_shared<GeneratedWorld>();
     world->params.gridSubdivision = kSubdivision;
     world->params.seed = 0xA17C0DEull;
-    world->derived = derive(world->params);
+    setPlanet(*world, world->params);
     if (smallPlanet) world->derived.planetRadiusMeters = 20000.0; // ~0.8 km tiles
     world->grid = std::make_shared<SphereGrid>(kSubdivision);
     world->data.allocate(world->grid->tileCount());

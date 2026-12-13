@@ -248,10 +248,7 @@ void PlanetGenerator::runPipeline(PlanetParams params) {
     try {
         // Build the GeneratedWorld
         auto world = std::make_shared<GeneratedWorld>();
-        world->params  = params;
-        world->derived = derive(params);
-        world->orbitalAlignment = drawOrbitalAlignment(params.seed);
-        world->orbit   = derivePlanetOrbit(params, world->derived, world->orbitalAlignment);
+        setPlanet(*world, params);
         world->grid    = std::make_shared<SphereGrid>(params.gridSubdivision);
         world->data.allocate(world->grid->tileCount());
 
