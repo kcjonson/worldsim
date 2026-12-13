@@ -1,5 +1,7 @@
 #include "ItemClearance.h"
 
+#include "SeamClosure.h"
+
 #include <assets/ConstructionRegistry.h>
 #include <boolean/RingBoolean.h>
 #include <core/Vec2i64.h>
@@ -281,6 +283,9 @@ namespace construction {
 					outlines.push_back(millimetersToMeters(ring));
 				}
 			}
+		}
+		for (const SeamClosure& closure : seamClosures(world, which == WallsOf::Built ? SeamWalls::Built : SeamWalls::Every)) {
+			outlines.push_back(millimetersToMeters(closure.fill));
 		}
 		return outlines;
 	}

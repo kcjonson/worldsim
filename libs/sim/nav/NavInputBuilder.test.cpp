@@ -1115,6 +1115,86 @@ TEST_F(NavEndToEndTest, NoOpeningBlocksPath) {
 	EXPECT_FALSE(path.reachable);
 }
 
+namespace {
+
+	// Two 4 m foundations meeting along x = 4000, each walled flush with Standard walls (centre lines 102 mm in
+	// from the edges): the three sides away from the seam, and the seam side too where asked. Returns the left
+	// one's seam wall, or kInvalidSegment.
+	SegmentId wallFoundationPair(ConstructionWorld& cw, bool leftOnSeam, bool rightOnSeam) {
+		const auto left = cw.commitFoundation(Ring{{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, "Wood");
+		const auto right = cw.commitFoundation(Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}}, "Wood");
+		EXPECT_TRUE(left.ok() && right.ok());
+		const auto build = [&cw](Vec2i64 from, Vec2i64 to, construction::FoundationId host) {
+			const SegmentCommitResult result = cw.commitSegment(from, to, "Wood", "Standard", host, cw.version());
+			EXPECT_TRUE(result.ok());
+			for (const SegmentId id : result.createdSegments) {
+				cw.setSegmentState(id, FoundationState::Built);
+			}
+			return result.id;
+		};
+		build({3898, 102}, {102, 102}, left.id);
+		build({102, 102}, {102, 3898}, left.id);
+		build({102, 3898}, {3898, 3898}, left.id);
+		build({4102, 102}, {7898, 102}, right.id);
+		build({7898, 102}, {7898, 3898}, right.id);
+		build({7898, 3898}, {4102, 3898}, right.id);
+		if (rightOnSeam) {
+			build({4102, 3898}, {4102, 102}, right.id);
+		}
+		return leftOnSeam ? build({3898, 3898}, {3898, 102}, left.id) : construction::kInvalidSegment;
+	}
+
+	NavMesh seamMesh(const ConstructionWorld& cw) {
+		NavMeshInput input;
+		input.polygons.push_back(borderRing({-2000, -2000}, {10000, 6000}));
+		extractWalls(cw, ConstructionRegistry::Get(), input.polygons, input.doors);
+		appendSeamClosures(cw, input.polygons);
+		return geometry::nav::buildNavMesh(input);
+	}
+
+} // namespace
+
+// The owner's case: three walls on each foundation, the seam open between them. The two wall ends facing each other
+// 0.204 m apart across the seam close it, so the one room is sealed, and neither corner gap is walkable.
+TEST_F(NavEndToEndTest, WallEndsFacingAcrossASeamSealTheRoom) {
+	ConstructionWorld cw;
+	wallFoundationPair(cw, false, false);
+	const NavMesh mesh = seamMesh(cw);
+	const Vec2i64 inside{4000, 2000};
+	for (const Vec2i64 outside : {Vec2i64{4000, 5000}, Vec2i64{4000, -1000}}) {
+		EXPECT_FALSE(geometry::nav::pathThrough(mesh, inside, outside, 300).reachable);
+		EXPECT_FALSE(geometry::nav::pathThrough(mesh, inside, outside, 1).reachable) << "not even for the thinnest agent";
+	}
+	EXPECT_TRUE(geometry::nav::pathThrough(mesh, {2000, 2000}, {6000, 2000}, 300).reachable) << "one room across the seam";
+}
+
+// One foundation walled on the seam: its neighbour's wall ends close against that wall, two sealed rooms, and a
+// door in the seam wall joins them.
+TEST_F(NavEndToEndTest, WallEndsAgainstANeighboursWallSealBothRooms) {
+	ConstructionWorld cw;
+	const SegmentId seamWall = wallFoundationPair(cw, true, false);
+	const NavMesh	walled = seamMesh(cw);
+	EXPECT_FALSE(geometry::nav::pathThrough(walled, {2000, 2000}, {6000, 2000}, 1).reachable);
+	EXPECT_FALSE(geometry::nav::pathThrough(walled, {6000, 2000}, {4000, 5000}, 1).reachable);
+	const OpeningId door = cw.addOpening(seamWall, 0.5F, "Door", "Wood", "Regular");
+	ASSERT_NE(door, construction::kInvalidOpening);
+	ASSERT_TRUE(cw.setOpeningState(door, FoundationState::Built));
+	const NavMesh doored = seamMesh(cw);
+	EXPECT_TRUE(geometry::nav::pathThrough(doored, {2000, 2000}, {6000, 2000}, 300).reachable);
+	EXPECT_FALSE(geometry::nav::pathThrough(doored, {6000, 2000}, {4000, 5000}, 1).reachable);
+}
+
+// Both walled on the seam, back to back: the few millimetres between them are solid, two sealed rooms.
+TEST_F(NavEndToEndTest, WallsBackToBackAcrossASeamLeaveNoSlot) {
+	ConstructionWorld cw;
+	wallFoundationPair(cw, true, true);
+	const NavMesh mesh = seamMesh(cw);
+	EXPECT_FALSE(geometry::nav::pathThrough(mesh, {2000, 2000}, {6000, 2000}, 1).reachable);
+	for (const Vec2i64 elsewhere : {Vec2i64{2000, 2000}, Vec2i64{6000, 2000}, Vec2i64{4000, 5000}}) {
+		EXPECT_FALSE(geometry::nav::pathThrough(mesh, {4000, 2000}, elsewhere, 1).reachable) << "the slot is solid";
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Real chunk generation across a seam
 // ---------------------------------------------------------------------------

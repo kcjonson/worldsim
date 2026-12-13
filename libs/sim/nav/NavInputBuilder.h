@@ -9,7 +9,8 @@
 //
 // Provenance ids tag each obstacle's origin so a triangle edge can be attributed to its
 // source: negative sentinels for the engine-synthesized obstacles (water/placed obstacle/border),
-// positive +segmentId for wall bands and junctionTag for wall junctions.
+// positive +segmentId for wall bands, junctionTag for wall junctions, and seamEndTag or
+// seamBackToBackTag for the seam closures between walls on two foundations.
 
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/chunk/TerrainPolygons.h"
@@ -42,11 +43,29 @@ namespace nav {
 	// movement, and a face's cover says the ground there is a stream bed, which building refuses.
 	constexpr std::int64_t kProvenanceFord	   = -5;
 
+	// The blocker group tags are split into ranges, one per kind of ring that carries a group, each this wide.
+	constexpr std::int64_t kBlockerGroupTagRange = std::int64_t{1} << 60;
+	// The widest segment id a back-to-back seam closure's tag packs, two to a tag.
+	constexpr int		   kPackedSegmentBits = 30;
+
 	// A wall junction's provenance: the construction vertex its walls meet at, as a blocker group
 	// tag. Its ring's blocker group lists those walls, so belief sees it with any of them.
 	[[nodiscard]] constexpr std::int64_t junctionTag(construction::VertexId vertex) {
-		assert(vertex < static_cast<construction::VertexId>(geometry::nav::kBlockerGroupTagBase));
+		assert(vertex < static_cast<construction::VertexId>(kBlockerGroupTagRange));
 		return geometry::nav::kBlockerGroupTagBase + static_cast<std::int64_t>(vertex);
+	}
+
+	// A seam closure from a free wall end: keyed by that end's vertex, in the range after the junctions'.
+	[[nodiscard]] constexpr std::int64_t seamEndTag(construction::VertexId end) {
+		assert(end < static_cast<construction::VertexId>(kBlockerGroupTagRange));
+		return geometry::nav::kBlockerGroupTagBase + kBlockerGroupTagRange + static_cast<std::int64_t>(end);
+	}
+
+	// A seam closure between two walls back to back: keyed by the pair, lower id first, in the range after that.
+	[[nodiscard]] constexpr std::int64_t seamBackToBackTag(construction::SegmentId lower, construction::SegmentId higher) {
+		assert(lower < higher && higher < (construction::SegmentId{1} << kPackedSegmentBits));
+		return geometry::nav::kBlockerGroupTagBase + 2 * kBlockerGroupTagRange +
+			   static_cast<std::int64_t>((lower << kPackedSegmentBits) | higher);
 	}
 
 	// --- Ground ------------------------------------------------------------------
@@ -123,6 +142,14 @@ namespace nav {
 	void extractWalls(const construction::ConstructionWorld& world, const assets::ConstructionRegistry& registry,
 					  std::vector<geometry::nav::NavInputPolygon>& outPolys, std::vector<geometry::nav::DoorPortal>& outDoors,
 					  std::vector<WallJunction>* outJunctions = nullptr);
+
+	// Over the BUILT walls, one blocked ring per seam closure (construction::seamClosures): where two
+	// foundations meet, the ground between two wall ends facing each other across the seam, between a
+	// wall end and the side of the neighbour's wall, or between two walls back to back. Each carries
+	// a blocker group of its two walls, so a belief knowing either sees it, tagged seamEndTag of the
+	// free end or seamBackToBackTag of the pair. Called after extractWalls; the fills overlap the
+	// bands they join.
+	void appendSeamClosures(const construction::ConstructionWorld& world, std::vector<geometry::nav::NavInputPolygon>& outPolys);
 
 	// --- Border ------------------------------------------------------------------
 

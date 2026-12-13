@@ -19,8 +19,10 @@ namespace construction {
 	// nullopt when a vertex is missing or the segment's thickness preset is unknown or has no thickness.
 	[[nodiscard]] std::optional<WallBand> wallBand(const ConstructionWorld& world, const WallSegment& segment);
 
-	// What completing a segment closes. Nothing, unless its two ends are already joined through built walls;
-	// then each side is judged by the region it opens onto once the segment is built: open ground, or a room
+	// What completing a segment closes. Nothing, unless it closes a loop: its two ends, or the wall ends closing a
+	// seam against its side, already joined through built walls and seam closures (SeamClosure.h); then each side is
+	// judged by the region it opens onto once the segment is built (past a neighbour's wall back to back with it):
+	// open ground, or a room
 	// joined to open ground through built doors (pathable openings) room to room, is a way out; a room whose
 	// only openings are windows or door blueprints is not.
 	class WallClosure {

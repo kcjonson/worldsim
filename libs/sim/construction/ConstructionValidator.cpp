@@ -3,6 +3,7 @@
 #include "ConstructionWorld.h"
 #include "ItemClearance.h"
 #include "OpeningGeometry.h"
+#include "SeamClosure.h"
 #include "WallJoin.h"
 
 #include "../ecs/components/StructureBlueprint.h"
@@ -134,29 +135,31 @@ namespace construction {
 			return false;
 		}
 
-		// Strict min face-to-face distance between two bands is below `thresholdMm`.
-		// Probes every corner of each band against the other band's edges (both
-		// directions), the same endpoint-probe approximation foundation edge
-		// clearance uses; exact at editor scale. Strict-< so a gap exactly equal to
-		// the threshold passes, matching minVertexSpacing / minEdgeClearance.
-		bool bandsCloserThan(const geometry::Ring& p, const geometry::Ring& q, std::int64_t thresholdMm) {
-			const std::size_t np = p.size();
-			const std::size_t nq = q.size();
-			for (const auto& c : p) {
-				for (std::size_t k = 0; k < nq; ++k) {
-					if (geometry::closerThanToSegment(c, q[k], q[(k + 1) % nq], thresholdMm)) {
-						return true;
-					}
-				}
+		// Whether walls hosted on `host` and on `other` stand on either side of a seam.
+		bool acrossASeam(const ConstructionWorld& world, FoundationId host, FoundationId other) {
+			const Foundation* first = world.get(host);
+			const Foundation* second = world.get(other);
+			return first != nullptr && second != nullptr && areSeamPartners(*first, *second);
+		}
+
+		// Whether `opening`, with the opening margin either side, comes over the stretch of its wall a seam closure
+		// meets, in millimetres along the wall.
+		bool openingMeetsSeamClosure(
+			const ConstructionWorld& world, const std::vector<SeamClosure>& closures, const Opening& opening, double marginMeters
+		) {
+			const WallSegment*			  wall = world.getSegment(opening.segment);
+			const assets::OpeningTypeDef* type = assets::ConstructionRegistry::Get().getOpeningType(opening.type);
+			if (wall == nullptr || type == nullptr) {
+				return false;
 			}
-			for (const auto& c : q) {
-				for (std::size_t i = 0; i < np; ++i) {
-					if (geometry::closerThanToSegment(c, p[i], p[(i + 1) % np], thresholdMm)) {
-						return true;
-					}
-				}
-			}
-			return false;
+			const geometry::Vec2i64 direction = world.getVertex(wall->v1)->pos - world.getVertex(wall->v0)->pos;
+			const double			length = std::sqrt(geometry::dot(direction, direction).toDouble());
+			const double			reach = (static_cast<double>(type->widthMeters) / 2.0 + marginMeters) * static_cast<double>(geometry::kMillimetersPerMeter);
+			const double			centre = static_cast<double>(opening.t) * length;
+			return std::ranges::any_of(closures, [&](const SeamClosure& closure) {
+				const std::optional<std::pair<double, double>> stretch = seamClosureStretch(world, closure, wall->id);
+				return stretch.has_value() && centre - reach < stretch->second && centre + reach > stretch->first;
+			});
 		}
 
 		// Two foundations with disjoint interiors must, everywhere, either touch
@@ -460,6 +463,10 @@ namespace construction {
 				return "wall too short for opening";
 			case ValidationCode::WallEndsOnOpening:
 				return "an opening is in the way";
+			case ValidationCode::MissesNeighboursWall:
+				return "doesn't meet the neighbour's wall";
+			case ValidationCode::OpeningOntoWall:
+				return "opens onto a wall";
 			case ValidationCode::MeetsPlacedItem:
 				return "an item or its clearance is in the way";
 			case ValidationCode::OpeningOverlap:
@@ -1099,14 +1106,62 @@ namespace construction {
 			// sitting close alongside each other need the pathing gap between their
 			// faces. Walls meeting at an angle are not a parallel run -- a true
 			// intersection/overlap is already caught above -- so don't reject them.
+			// Across a seam, checkSeamClosures judges walls this near at any angle.
 			const bool parallel = geometry::cross(d, e1 - e0).sign() == 0;
-			if (parallel && bandsCloserThan(candBand, otherBand, c.minParallelClearanceMm)) {
+			if (parallel && !acrossASeam(*world_, host, s.hostFoundation) && bandsCloserThan(candBand, otherBand, c.minParallelClearanceMm)) {
 				return {ValidationCode::ParallelClearanceTooSmall, 0, 0, 0.0};
 			}
 		}
 
+		if (const ValidationResult seam = checkSeamClosures(a, b, thickness, host); !seam.ok()) {
+			return seam;
+		}
+
 		// Last, so a wall that overlaps or runs along another reports that first.
 		return checkSpanClearOfOpenings(a, b, thickness, host);
+	}
+
+	ValidationResult ConstructionValidator::checkSeamClosures(
+		::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host
+	) const {
+		const geometry::Vec2i64 spanStart = geometry::quantize(a);
+		const geometry::Vec2i64 spanEnd = geometry::quantize(b);
+		const std::int64_t		clearance = constraints_->minParallelClearanceMm;
+		const auto&				registry = assets::ConstructionRegistry::Get();
+		const geometry::Ring	span = thickness.halfThicknessMm > 0 ? geometry::band(spanStart, spanEnd, thickness.halfThicknessMm)
+																	 : geometry::Ring{spanStart, spanEnd};
+		const bool nearAcross = std::ranges::any_of(world_->segments(), [&](const WallSegment& wall) {
+			const Vertex*				   first = world_->getVertex(wall.v0);
+			const Vertex*				   second = world_->getVertex(wall.v1);
+			const assets::ThicknessPreset* preset = registry.getThicknessPreset(wall.material, wall.thicknessPreset);
+			return first != nullptr && second != nullptr && preset != nullptr && preset->halfThicknessMm > 0 &&
+				   acrossASeam(*world_, host, wall.hostFoundation) &&
+				   bandsCloserThan(span, geometry::band(first->pos, second->pos, preset->halfThicknessMm), clearance);
+		});
+		if (!nearAcross) {
+			return {};
+		}
+		ConstructionWorld trial = *world_;
+		if (!trial.commitSegment(spanStart, spanEnd, thickness.material, thickness.name, host, trial.version()).ok()) {
+			return {};
+		}
+		const std::vector<SeamClosure> before = seamClosures(*world_, SeamWalls::Every);
+		const std::vector<SeamClosure> after = seamClosures(trial, SeamWalls::Every);
+		const auto					   unclosedBefore = unclosedSeamPairs(*world_, before, SeamWalls::Every, clearance);
+		for (const auto& pair : unclosedSeamPairs(trial, after, SeamWalls::Every, clearance)) {
+			if (!std::ranges::binary_search(unclosedBefore, pair)) {
+				return {ValidationCode::MissesNeighboursWall, 0, 0, 0.0};
+			}
+		}
+		const double marginMeters = static_cast<double>(constraints_->openingMarginMeters);
+		for (const Opening& opening : trial.openings()) {
+			const Opening* standing = world_->getOpening(opening.id);
+			const bool	   facedBefore = standing != nullptr && openingMeetsSeamClosure(*world_, before, *standing, marginMeters);
+			if (!facedBefore && openingMeetsSeamClosure(trial, after, opening, marginMeters)) {
+				return {ValidationCode::WallEndsOnOpening, 0, 0, 0.0};
+			}
+		}
+		return {};
 	}
 
 	// --- Openings -----------------------------------------------------------
@@ -1324,6 +1379,12 @@ namespace construction {
 			if (gap < marginM) {
 				return {ValidationCode::OpeningOverlap, 0, 0, gap};
 			}
+		}
+
+		// 7. Clear of where a neighbour's wall closes a seam against this one.
+		const Opening placed{.segment = segment, .t = t, .type = type};
+		if (openingMeetsSeamClosure(*world_, seamClosures(*world_, SeamWalls::Every), placed, marginM)) {
+			return {ValidationCode::OpeningOntoWall, 0, 0, 0.0};
 		}
 
 		return {};

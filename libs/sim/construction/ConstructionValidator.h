@@ -77,6 +77,9 @@ namespace construction {
 		XCrossing,					  // centerline would properly cross an existing wall centerline
 		WallEndsOnOpening,			  // the wall would leave an opening on a wall it touches without its clearance from the junction
 		MeetsPlacedItem,			  // the band meets a placed item's body or clearance, installed or pending (ItemClearance.h)
+		// Within the parallel clearance of a wall on a foundation it meets at a seam, with no seam closure between them
+		// (SeamClosure.h): only a closable meeting may come that near across a seam.
+		MissesNeighboursWall,
 		// Opening codes (Epic F). An opening is placed on a wall segment, blueprint or built, at a
 		// centerline parameter t; these are the opening-only reasons.
 		OpeningSegmentInvalid,	// target segment is missing, or its wall graph cannot be resolved (openingRange)
@@ -88,6 +91,7 @@ namespace construction {
 		OpeningMarginTooSmall,	// opening edge closer than openingMargin to an end of the segment's trimmed band
 		OpeningWallTooShort,	// trimmed band too short to host width + 2*openingMargin
 		OpeningOverlap,			// overlaps another opening already on the same segment
+		OpeningOntoWall,		// within the margin of where a seam closure meets its wall: a neighbour's wall end, or one back to back
 		// Foundation clearance: another foundation is closer than pathing clearance
 		// without touching it (snapped edge-to-edge is the only legal small gap).
 		TooCloseToFoundation,
@@ -273,8 +277,8 @@ namespace construction {
 		// containment, off any part being removed, X-crossing against existing wall centerlines, and overlap /
 		// parallel-clearance against existing wall footprints. Two walls that join
 		// at a shared endpoint legitimately touch and are exempt from the
-		// overlap/clearance check (they meet at a junction). Used as the per-segment
-		// commit gate and the colorizing feedback source.
+		// overlap/clearance check (they meet at a junction). Across a seam the parallel clearance gives way to
+		// checkSeamClosures. Used as the per-segment commit gate and the colorizing feedback source.
 		[[nodiscard]] ValidationResult
 		validateWallSegment(::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
 
@@ -300,6 +304,13 @@ namespace construction {
 			::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host
 		) const;
 
+		// The seam rule for a span a->b (world meters) on `host`, every wall counted as built (SeamClosure.h): with the
+		// span committed, every pair of walls across a seam that come within the parallel clearance and were not
+		// already so must have a closure between them (MissesNeighboursWall), and no closure may newly meet an
+		// opening within its margin (WallEndsOnOpening). A span near no wall across a seam costs only that scan.
+		[[nodiscard]] ValidationResult
+		checkSeamClosures(::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
+
 		// --- Openings -------------------------------------------------------
 
 		// Validate placing an opening of `type` (material `material`) on wall
@@ -310,7 +321,8 @@ namespace construction {
 		// width + 2*margin, the opening's near edges must clear `openingMargin` from
 		// each end of that band, and the opening's [t-half/L, t+half/L] interval must
 		// not overlap (within the inter-opening margin) any opening already on the
-		// SAME segment. Width is resolved from the registry's OpeningTypeDef (passing
+		// SAME segment, nor come within the margin of where a seam closure meets the wall (OpeningOntoWall, every
+		// wall counted as built). Width is resolved from the registry's OpeningTypeDef (passing
 		// the type name keeps the validator reading config the same way
 		// validateWallSegment does for existing-wall thickness). First failure is reported with the measured
 		// value; the result's vertexIndex/otherIndex are unused for openings. `thicknessPreset` is the

@@ -3,6 +3,7 @@
 #include "NavCoords.h"
 
 #include "construction/OpeningGeometry.h"
+#include "construction/SeamClosure.h"
 
 #include <assets/placement/InstanceTransform.h>
 #include <core/Vec2i64.h>
@@ -303,6 +304,23 @@ namespace nav {
 				outJunctions->push_back({outPolys.size(), std::move(junction.walls)});
 			}
 			outPolys.push_back(std::move(polygon));
+		}
+	}
+
+	void appendSeamClosures(const construction::ConstructionWorld& world, std::vector<gnav::NavInputPolygon>& outPolys) {
+		for (const construction::SeamClosure& closure : construction::seamClosures(world, construction::SeamWalls::Built)) {
+			if (closure.fill.size() < 3) {
+				continue;
+			}
+			const std::int64_t tag = closure.shape == construction::SeamClosureShape::BackToBack
+										 ? seamBackToBackTag(closure.wall, closure.partner)
+										 : seamEndTag(closure.end);
+			outPolys.push_back(
+				{.ring		   = closure.fill,
+				 .blocked	   = true,
+				 .provenanceId = tag,
+				 .blockerGroup = {static_cast<std::int64_t>(closure.wall), static_cast<std::int64_t>(closure.partner)}}
+			);
 		}
 	}
 

@@ -10,11 +10,16 @@
 #include <cstddef>
 #include <limits>
 #include <optional>
+#include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace construction {
 
 	namespace {
+
+		// The arrangement provenance of a seam link: not a wall, so no room names it among its walls.
+		constexpr std::int64_t kSeamLinkProvenance = -1;
 
 		geometry::Ring faceRing(const geometry::HalfEdgeMesh& mesh, const geometry::Face& face) {
 			geometry::Ring ring;
@@ -112,12 +117,25 @@ namespace construction {
 	}
 
 	std::vector<RoomFace> detectRooms(const ConstructionWorld& world, SegmentId takenAsBuilt) {
+		return detectRooms(world, seamClosures(world, SeamWalls::Built, takenAsBuilt), takenAsBuilt);
+	}
+
+	std::vector<RoomFace> detectRooms(const ConstructionWorld& world, const std::vector<SeamClosure>& closures, SegmentId takenAsBuilt) {
+		// Where a wall end closes against the side of a neighbour's wall, the room's outline turns at the foot of
+		// the link on that wall's centre line, so the wall goes in split there.
+		std::unordered_map<SegmentId, std::vector<geometry::Vec2i64>> feetOn;
+		for (const SeamClosure& closure : closures) {
+			if (closure.shape == SeamClosureShape::EndToWallSide) {
+				feetOn[closure.partner].push_back(closure.linkTo);
+			}
+		}
+
 		// Gather built wall centerlines as arrangement input, tagged with the wall
 		// SegmentId so extracted faces carry it back as provenance. Openings
 		// (doors/windows) do NOT split a segment -- a doored wall is still one
 		// centerline -- so whole segments enclose; no opening handling is needed.
 		std::vector<geometry::InputSegment> inputs;
-		inputs.reserve(world.segments().size());
+		inputs.reserve(world.segments().size() + closures.size());
 		for (const WallSegment& seg : world.segments()) {
 			if (seg.state != FoundationState::Built && seg.id != takenAsBuilt) {
 				continue;
@@ -131,7 +149,30 @@ namespace construction {
 			// allocated from a counter starting at 1 and never approach INT64_MAX, so
 			// this narrowing is value-preserving and round-trips exactly back to a
 			// SegmentId via the provenance below.
-			inputs.push_back({v0->pos, v1->pos, static_cast<std::int64_t>(seg.id)});
+			const auto provenance = static_cast<std::int64_t>(seg.id);
+			const auto feet = feetOn.find(seg.id);
+			if (feet == feetOn.end()) {
+				inputs.push_back({v0->pos, v1->pos, provenance});
+				continue;
+			}
+			std::vector<geometry::Vec2i64>& stops = feet->second;
+			const geometry::Vec2i64			 direction = v1->pos - v0->pos;
+			std::ranges::sort(stops, [&](const geometry::Vec2i64& first, const geometry::Vec2i64& second) {
+				return std::tuple(geometry::dot(first - v0->pos, direction), first) < std::tuple(geometry::dot(second - v0->pos, direction), second);
+			});
+			geometry::Vec2i64 from = v0->pos;
+			for (const geometry::Vec2i64& stop : stops) {
+				if (stop != from && stop != v1->pos) {
+					inputs.push_back({from, stop, provenance});
+					from = stop;
+				}
+			}
+			inputs.push_back({from, v1->pos, provenance});
+		}
+		for (const SeamClosure& closure : closures) {
+			if (closure.hasLink() && closure.linkFrom != closure.linkTo) {
+				inputs.push_back({closure.linkFrom, closure.linkTo, kSeamLinkProvenance});
+			}
 		}
 
 		std::vector<RoomFace> rooms;
@@ -146,6 +187,9 @@ namespace construction {
 			if (face.outer || !face.representativePoint.has_value()) {
 				continue; // skip outer boundary cycles and any degenerate bounded face
 			}
+			if (std::ranges::none_of(face.provenance, [](std::int64_t provenance) { return provenance != kSeamLinkProvenance; })) {
+				continue; // seam links alone enclose nothing
+			}
 
 			RoomFace room;
 			// Bounded faces are CCW (sign >= 0 -- that is how `outer` is defined), so
@@ -155,8 +199,10 @@ namespace construction {
 			room.ring = faceRing(mesh, face);
 
 			room.boundingSegmentIds.reserve(face.provenance.size());
-			for (std::int64_t p : face.provenance) {
-				room.boundingSegmentIds.push_back(static_cast<SegmentId>(p));
+			for (const std::int64_t provenance : face.provenance) {
+				if (provenance != kSeamLinkProvenance) {
+					room.boundingSegmentIds.push_back(static_cast<SegmentId>(provenance));
+				}
 			}
 
 			rooms.push_back(std::move(room));

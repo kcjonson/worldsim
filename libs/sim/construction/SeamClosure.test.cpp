@@ -1,0 +1,372 @@
+#include "SeamClosure.h"
+
+#include "ConstructionValidator.h"
+#include "ConstructionWorld.h"
+#include "RoomDetection.h"
+#include "WallSides.h"
+
+#include <assets/ConstructionRegistry.h>
+#include <core/Vec2i64.h>
+#include <offset/WallOffset.h>
+#include <polygon/Polygon.h>
+#include <predicates/Predicates.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <numbers>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
+
+using namespace construction;
+using assets::ConstructionRegistry;
+using geometry::Vec2i64;
+
+namespace {
+
+	// Two 4 m squares side by side, A on the left and B on the right, sharing one edge: in a frame turned by
+	// `degrees` about `origin`, so a pair can be laid out at any angle. Local millimetres map to world millimetres
+	// rounded, and the two share the rounded corners of their shared edge exactly.
+	struct Frame {
+		double origin = 10000.0;
+		double degrees = 0.0;
+
+		[[nodiscard]] Vec2i64 at(double along, double across) const {
+			const double radians = degrees * std::numbers::pi / 180.0;
+			return {std::llround(origin + along * std::cos(radians) - across * std::sin(radians)),
+					std::llround(origin + along * std::sin(radians) + across * std::cos(radians))};
+		}
+	};
+
+	constexpr double kSide = 4000.0;
+
+	// Which walls a foundation of the pair stands: the three away from the seam, or all four.
+	enum class Walled : std::uint8_t { ThreeSides, FourSides };
+
+	class SeamClosureTest : public ::testing::Test {
+	  protected:
+		void SetUp() override {
+			ConstructionRegistry::Get().clear();
+			const std::filesystem::path folder = test_support::repoRoot() / "assets" / "config" / "construction";
+			ASSERT_TRUE(ConstructionRegistry::Get().load(folder.string()));
+		}
+		void TearDown() override { ConstructionRegistry::Get().clear(); }
+
+		static std::int64_t halfOf(const std::string& preset) {
+			return ConstructionRegistry::Get().getThicknessPreset("Wood", preset)->halfThicknessMm;
+		}
+
+		void layPair(const Frame& frame) {
+			pairFrame = frame;
+			const CommitResult left =
+				world.commitFoundation({frame.at(0, 0), frame.at(kSide, 0), frame.at(kSide, kSide), frame.at(0, kSide)}, "Wood");
+			const CommitResult right = world.commitFoundation(
+				{frame.at(kSide, 0), frame.at(2 * kSide, 0), frame.at(2 * kSide, kSide), frame.at(kSide, kSide)}, "Wood"
+			);
+			ASSERT_TRUE(left.ok());
+			ASSERT_TRUE(right.ok());
+			first = left.id;
+			second = right.id;
+			world.setState(first, FoundationState::Built);
+			world.setState(second, FoundationState::Built);
+		}
+
+		// The flush corners of a foundation's walls, inset a wall's half thickness and the safety from each edge,
+		// counter-clockwise from the corner nearest the frame's origin.
+		std::array<Vec2i64, 4> flushCorners(bool right, const std::string& preset) const {
+			const double inset = static_cast<double>(halfOf(preset) + 2);
+			const double left = right ? kSide : 0.0;
+			return {pairFrame.at(left + inset, inset), pairFrame.at(left + kSide - inset, inset),
+					pairFrame.at(left + kSide - inset, kSide - inset), pairFrame.at(left + inset, kSide - inset)};
+		}
+
+		// The walls a foundation stands, as from-to pairs: three starting and ending at the seam, and the fourth on
+		// the seam itself when asked for.
+		std::vector<std::array<Vec2i64, 2>> wallsOf(bool right, const std::string& preset, Walled walled) const {
+			const std::array<Vec2i64, 4> corner = flushCorners(right, preset);
+			std::vector<std::array<Vec2i64, 2>> walls;
+			if (right) {
+				walls = {{corner[0], corner[1]}, {corner[1], corner[2]}, {corner[2], corner[3]}};
+				if (walled == Walled::FourSides) {
+					walls.push_back({corner[3], corner[0]});
+				}
+			} else {
+				walls = {{corner[1], corner[0]}, {corner[0], corner[3]}, {corner[3], corner[2]}};
+				if (walled == Walled::FourSides) {
+					walls.push_back({corner[2], corner[1]});
+				}
+			}
+			return walls;
+		}
+
+		// Commits a wall after the validator accepts it (every wall counted, blueprints too), then builds it.
+		// Returns the validator's verdict; a refused wall is not committed.
+		ValidationCode wall(const std::array<Vec2i64, 2>& ends, const std::string& preset, FoundationId host, bool build = true) {
+			const ConstructionValidator	   validator(ConstructionRegistry::Get().constraints(), world);
+			const assets::ThicknessPreset* thickness = ConstructionRegistry::Get().getThicknessPreset("Wood", preset);
+			const ValidationResult		   verdict = validator.validateWallSegment(toMeters(ends[0]), toMeters(ends[1]), *thickness, host);
+			if (!verdict.ok()) {
+				return verdict.code;
+			}
+			const SegmentCommitResult result = world.commitSegment(ends[0], ends[1], "Wood", preset, host, world.version());
+			EXPECT_TRUE(result.ok());
+			if (build) {
+				for (const SegmentId id : result.createdSegments) {
+					world.setSegmentState(id, FoundationState::Built);
+				}
+			}
+			return ValidationCode::Ok;
+		}
+
+		static ::cedar::Vec2 toMeters(const Vec2i64& point) {
+			return {static_cast<float>(static_cast<double>(point.x) / 1000.0), static_cast<float>(static_cast<double>(point.y) / 1000.0)};
+		}
+
+		// Walls both foundations of the pair; every wall must be accepted.
+		void wallPair(const std::string& leftPreset, Walled leftWalled, const std::string& rightPreset, Walled rightWalled, bool rightFirst) {
+			const auto leftWalls = wallsOf(false, leftPreset, leftWalled);
+			const auto rightWalls = wallsOf(true, rightPreset, rightWalled);
+			const auto wallAll = [&](const std::vector<std::array<Vec2i64, 2>>& walls, const std::string& preset, FoundationId host) {
+				for (const auto& ends : walls) {
+					EXPECT_EQ(wall(ends, preset, host), ValidationCode::Ok) << validationReason(wall(ends, preset, host));
+				}
+			};
+			if (rightFirst) {
+				wallAll(rightWalls, rightPreset, second);
+				wallAll(leftWalls, leftPreset, first);
+			} else {
+				wallAll(leftWalls, leftPreset, first);
+				wallAll(rightWalls, rightPreset, second);
+			}
+		}
+
+		SegmentId between(const Vec2i64& from, const Vec2i64& to) const {
+			const VertexId start = world.vertexAt(from);
+			const VertexId end = world.vertexAt(to);
+			for (const SegmentId id : world.segmentsOfVertex(start)) {
+				const WallSegment* segment = world.getSegment(id);
+				if ((segment->v0 == start && segment->v1 == end) || (segment->v0 == end && segment->v1 == start)) {
+					return id;
+				}
+			}
+			ADD_FAILURE() << "no segment between the two points";
+			return kInvalidSegment;
+		}
+
+		// Every closure's fill is convex, counter-clockwise, and reaches into both walls' bands.
+		void expectFillsJoinTheirWalls() const {
+			for (const SeamClosure& closure : seamClosures(world, SeamWalls::Built)) {
+				ASSERT_GE(closure.fill.size(), 3U);
+				for (std::size_t corner = 0; corner < closure.fill.size(); ++corner) {
+					EXPECT_EQ(
+						geometry::orientation(
+							closure.fill[corner], closure.fill[(corner + 1) % closure.fill.size()], closure.fill[(corner + 2) % closure.fill.size()]
+						),
+						geometry::Orientation::CounterClockwise
+					) << "convex and counter-clockwise";
+				}
+				for (const SegmentId id : {closure.wall, closure.partner}) {
+					const WallSegment*	 segment = world.getSegment(id);
+					const geometry::Ring band = geometry::band(
+						world.getVertex(segment->v0)->pos,
+						world.getVertex(segment->v1)->pos,
+						ConstructionRegistry::Get().getThicknessPreset(segment->material, segment->thicknessPreset)->halfThicknessMm
+					);
+					bool reaches = false;
+					for (std::size_t corner = 0; corner < closure.fill.size(); ++corner) {
+						const Vec2i64& here = closure.fill[corner];
+						const Vec2i64& next = closure.fill[(corner + 1) % closure.fill.size()];
+						for (const Vec2i64& point : {here, Vec2i64{(here.x + next.x) / 2, (here.y + next.y) / 2}}) {
+							reaches = reaches || geometry::pointInPolygon(point, band) == geometry::PointInPolygon::Inside;
+						}
+					}
+					EXPECT_TRUE(reaches) << "the fill reaches into wall " << id;
+				}
+			}
+		}
+
+		ConstructionWorld world;
+		Frame			  pairFrame;
+		FoundationId	  first = kInvalidFoundation;
+		FoundationId	  second = kInvalidFoundation;
+	};
+
+	// The owner's case: each square walled on its three sides away from the seam, the two top walls ending 0.204 m
+	// apart. One room, joined by two closures end to end.
+	TEST_F(SeamClosureTest, ThreeWallsEachSideOfTheSeamMakeOneRoom) {
+		layPair({});
+		wallPair("Standard", Walled::ThreeSides, "Standard", Walled::ThreeSides, false);
+		const std::vector<SeamClosure> closures = seamClosures(world, SeamWalls::Built);
+		ASSERT_EQ(closures.size(), 2U);
+		for (const SeamClosure& closure : closures) {
+			EXPECT_EQ(closure.shape, SeamClosureShape::EndToEnd);
+			EXPECT_EQ(std::abs(closure.linkTo.x - closure.linkFrom.x), 204);
+		}
+		const std::vector<RoomFace> rooms = detectRooms(world);
+		ASSERT_EQ(rooms.size(), 1U);
+		EXPECT_EQ(rooms.front().boundingSegmentIds.size(), 6U) << "the six walls, and no link";
+		expectFillsJoinTheirWalls();
+		EXPECT_TRUE(unclosedSeamPairs(world, closures, SeamWalls::Built, ConstructionRegistry::Get().constraints().minParallelClearanceMm).empty());
+	}
+
+	// A walled whole and B on three sides: B's ends close against the side of A's wall on the seam. Two rooms,
+	// the seam wall the second room's fourth side.
+	TEST_F(SeamClosureTest, ANeighboursWallClosesTheRoomItsWallEndsMeet) {
+		layPair({});
+		wallPair("Standard", Walled::FourSides, "Standard", Walled::ThreeSides, true);
+		const std::vector<SeamClosure> closures = seamClosures(world, SeamWalls::Built);
+		ASSERT_EQ(closures.size(), 2U);
+		for (const SeamClosure& closure : closures) {
+			EXPECT_TRUE(closure.hasLink());
+		}
+		EXPECT_EQ(detectRooms(world).size(), 2U);
+		expectFillsJoinTheirWalls();
+	}
+
+	// Both walled whole: two rooms, and one closure back to back filling the slot between the seam walls.
+	TEST_F(SeamClosureTest, WallsBackToBackAcrossTheSeamCloseTheSlotBetweenThem) {
+		layPair({});
+		wallPair("Standard", Walled::FourSides, "Standard", Walled::FourSides, false);
+		const std::vector<SeamClosure> closures = seamClosures(world, SeamWalls::Built);
+		ASSERT_EQ(closures.size(), 1U);
+		EXPECT_EQ(closures.front().shape, SeamClosureShape::BackToBack);
+		EXPECT_FALSE(closures.front().hasLink());
+		EXPECT_EQ(detectRooms(world).size(), 2U);
+		expectFillsJoinTheirWalls();
+	}
+
+	// A door in the seam wall joins the two rooms, except where B's wall end closes against it, and a wall whose
+	// end would close against a door is refused. A light seam wall and B heavy, so B's ends close against the side
+	// of the seam wall clear of its corners: the door's place near the top is refused for the closure alone.
+	TEST_F(SeamClosureTest, NoOpeningWhereANeighboursWallEndClosesAgainstTheWall) {
+		layPair({});
+		wallPair("Light", Walled::FourSides, "Heavy", Walled::ThreeSides, true);
+		const std::array<Vec2i64, 4> corner = flushCorners(false, "Light");
+		const SegmentId				 seamWall = between(corner[2], corner[1]);
+		for (const SeamClosure& closure : seamClosures(world, SeamWalls::Built)) {
+			EXPECT_EQ(closure.shape, SeamClosureShape::EndToWallSide);
+		}
+		{
+			const ConstructionValidator validator(ConstructionRegistry::Get().constraints(), world);
+			EXPECT_EQ(validator.validateOpening(seamWall, 0.5F, "Door", "Wood", "Regular").code, ValidationCode::Ok);
+			EXPECT_EQ(validator.validateOpening(seamWall, 0.235F, "Door", "Wood", "Regular").code, ValidationCode::OpeningOntoWall);
+			EXPECT_EQ(validator.validateOpening(seamWall, 0.765F, "Door", "Wood", "Regular").code, ValidationCode::OpeningOntoWall);
+		}
+
+		const std::array<Vec2i64, 4> rightCorner = flushCorners(true, "Heavy");
+		world.removeSegment(between(rightCorner[2], rightCorner[3]));
+		ASSERT_NE(world.addOpening(seamWall, 0.235F, "Door", "Wood", "Regular"), kInvalidOpening);
+		EXPECT_EQ(wall({rightCorner[2], rightCorner[3]}, "Heavy", second), ValidationCode::WallEndsOnOpening);
+	}
+	// Back to back, an opening anywhere on the stretch the two walls share is refused, in either order.
+	TEST_F(SeamClosureTest, NoOpeningInWallsBackToBack) {
+		layPair({});
+		wallPair("Standard", Walled::FourSides, "Standard", Walled::FourSides, false);
+		const std::array<Vec2i64, 4> leftCorner = flushCorners(false, "Standard");
+		const std::array<Vec2i64, 4> rightCorner = flushCorners(true, "Standard");
+		const ConstructionValidator	 validator(ConstructionRegistry::Get().constraints(), world);
+		for (const SegmentId seamWall : {between(leftCorner[2], leftCorner[1]), between(rightCorner[3], rightCorner[0])}) {
+			for (const char* type : {"Door", "Window"}) {
+				EXPECT_EQ(validator.validateOpening(seamWall, 0.5F, type, "Wood", "Regular").code, ValidationCode::OpeningOntoWall);
+			}
+		}
+
+		const SegmentId rightSeamWall = between(rightCorner[3], rightCorner[0]);
+		world.removeSegment(rightSeamWall);
+		ASSERT_NE(world.addOpening(between(leftCorner[2], leftCorner[1]), 0.5F, "Window", "Wood", "Regular"), kInvalidOpening);
+		EXPECT_EQ(wall({rightCorner[3], rightCorner[0]}, "Standard", second), ValidationCode::WallEndsOnOpening);
+	}
+
+	// A wall ending near the neighbour's wall but not where a closure would close the gap is refused.
+	TEST_F(SeamClosureTest, AWallThatStopsShortOfTheNeighboursWallIsRefused) {
+		layPair({});
+		wallPair("Standard", Walled::ThreeSides, "Standard", Walled::ThreeSides, false);
+		const std::array<Vec2i64, 4> rightCorner = flushCorners(true, "Standard");
+		world.removeSegment(between(rightCorner[2], rightCorner[3]));
+		const Vec2i64 shortEnd = pairFrame.at(kSide + 300.0, kSide - 102.0);
+		EXPECT_EQ(wall({rightCorner[2], shortEnd}, "Standard", second), ValidationCode::MissesNeighboursWall);
+		EXPECT_EQ(validationReason(ValidationCode::MissesNeighboursWall), "doesn't meet the neighbour's wall");
+	}
+
+	// An extension and the foundation it extends are one foundation: no closure between their walls, and the
+	// same-foundation rules apply. Merging leaves none behind.
+	TEST_F(SeamClosureTest, AnExtensionIsNoSeam) {
+		const Frame frame;
+		const CommitResult target = world.commitFoundation({frame.at(0, 0), frame.at(kSide, 0), frame.at(kSide, kSide), frame.at(0, kSide)}, "Wood");
+		ASSERT_TRUE(target.ok());
+		world.setState(target.id, FoundationState::Built);
+		const CommitResult extension = world.commitExtension(
+			target.id, {frame.at(kSide, 0), frame.at(2 * kSide, 0), frame.at(2 * kSide, kSide), frame.at(kSide, kSide)}
+		);
+		ASSERT_TRUE(extension.ok());
+		EXPECT_FALSE(areSeamPartners(*world.get(target.id), *world.get(extension.id)));
+		first = target.id;
+		second = extension.id;
+		pairFrame = frame;
+		for (const auto& ends : wallsOf(false, "Standard", Walled::ThreeSides)) {
+			ASSERT_EQ(wall(ends, "Standard", first), ValidationCode::Ok);
+		}
+		world.setState(extension.id, FoundationState::Built);
+		ASSERT_EQ(world.mergeExtension(extension.id), CommitStatus::Ok);
+		EXPECT_TRUE(seamClosures(world, SeamWalls::Every).empty());
+	}
+
+	// Demolishing either wall of a closure in any order leaves the closures and rooms of the walls that remain:
+	// closures are worked out from what stands, never kept.
+	TEST_F(SeamClosureTest, DemolishingAWallTakesItsClosuresWithIt) {
+		layPair({});
+		wallPair("Standard", Walled::ThreeSides, "Standard", Walled::ThreeSides, false);
+		const std::array<Vec2i64, 4> leftCorner = flushCorners(false, "Standard");
+		world.removeSegment(between(leftCorner[3], leftCorner[2]));
+		EXPECT_EQ(seamClosures(world, SeamWalls::Built).size(), 1U);
+		EXPECT_TRUE(detectRooms(world).empty());
+		ASSERT_EQ(wall({leftCorner[3], leftCorner[2]}, "Standard", first), ValidationCode::Ok);
+		EXPECT_EQ(detectRooms(world).size(), 1U);
+	}
+
+	// The compact sweep: the pair turned to every angle the drawing tests use, thicknesses alike and mixed, walled
+	// three ways, A first and B first. Every wall accepted, the rooms counted, every closure's fill joining its walls,
+	// and no two walls across the seam within the clearance with nothing between them.
+	TEST_F(SeamClosureTest, EveryTurnAndThicknessClosesTheSeam) {
+		struct Layout {
+			Walled		left;
+			Walled		right;
+			std::size_t rooms;
+		};
+		const std::array<Layout, 4> layouts{
+			{{Walled::ThreeSides, Walled::ThreeSides, 1},
+			 {Walled::FourSides, Walled::ThreeSides, 2},
+			 {Walled::ThreeSides, Walled::FourSides, 2},
+			 {Walled::FourSides, Walled::FourSides, 2}}
+		};
+		const std::array<std::array<const char*, 2>, 4> presets{
+			{{"Standard", "Standard"}, {"Light", "Heavy"}, {"Heavy", "Light"}, {"Light", "Standard"}}
+		};
+		for (const double degrees : {0.0, 15.0, 22.0, 28.7, 45.0, 61.3, 68.0, 83.0, 90.0}) {
+			for (const auto& [leftPreset, rightPreset] : presets) {
+				for (const Layout& layout : layouts) {
+					for (const bool rightFirst : {false, true}) {
+						SCOPED_TRACE(
+							testing::Message() << degrees << " degrees, " << leftPreset << "/" << rightPreset << ", walled "
+											   << static_cast<int>(layout.left) << static_cast<int>(layout.right) << (rightFirst ? ", B first" : "")
+						);
+						world = ConstructionWorld{};
+						layPair({.degrees = degrees});
+						wallPair(leftPreset, layout.left, rightPreset, layout.right, rightFirst);
+						const std::vector<SeamClosure> closures = seamClosures(world, SeamWalls::Built);
+						EXPECT_EQ(detectRooms(world).size(), layout.rooms);
+						EXPECT_TRUE(unclosedSeamPairs(world, closures, SeamWalls::Built, ConstructionRegistry::Get().constraints().minParallelClearanceMm)
+										.empty());
+						expectFillsJoinTheirWalls();
+					}
+				}
+			}
+		}
+	}
+
+} // namespace
