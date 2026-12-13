@@ -53,7 +53,7 @@ Navigation is one persistent mesh, never rebuilt: each nav update gathers what m
 
 | Order | Priority | System | What it does each frame |
 |---|---|---|---|
-| 1 | 10 | `TimeSystem` | Advances the game clock by `dt * baseTimeScale * speed`; returns at once when paused |
+| 1 | 10 | `TimeSystem` | Advances the game clock by `dt * speed * kClockRate` game seconds; returns at once when paused |
 | 2 | 11 | `ThoughtSystem` | Ends every held thought whose timed mood effect has run out on the game clock; nothing else unless a source creates or ends one |
 | 3 | 12 | `MoodSystem` | Each colonist's target mood from needs and held thoughts, its mood cause, and its mood eased toward the target by the game time since it last ran; a colonist without a mood (spawning gives one through `MoodSystem::startMood`) starts at the target |
 | 4 | 45 | `VisionSystem` | Every 5th frame: rebuilds the wall occluders if stale, then every observer's sight pass writes memory. A mover's sighting is stamped with `simulationSeconds`, so a world with vision needs a `TimeSystem` (development builds abort without one) |
@@ -82,11 +82,11 @@ Inside `AIDecisionSystem::update`, in order: add raw `deltaTime` to `m_elapsedTi
 
 ## Periodic work
 
-Clocks: **F** frame count; **R** real seconds (the frame delta, unscaled, still running at game pause); **G** game-scaled seconds (`dt * effectiveTimeScale()`, zero at game pause); **W** wall time on a worker thread. Game pause is `TimeSystem` at `Paused` (Space, the pause menu, the dev `time` verb). App pause is the dev server's `pause` control, which stops scene updates altogether.
+Clocks: **F** frame count; **R** real seconds (the frame delta, unscaled, still running at game pause); **G** game seconds (`dt * gameTimeScale()`, zero at game pause); **W** wall time on a worker thread. Game pause is `TimeSystem` at `Paused` (Space, the pause menu, the dev `time` verb). App pause is the dev server's `pause` control, which stops scene updates altogether.
 
 | Work | Where | Rate | Constant (value) | Clock | At game pause |
 |---|---|---|---|---|---|
-| Game clock | `TimeSystem::update` | every frame | `kSpeedMultipliers` {0, 1, 3, 10}, `baseTimeScale` 1 game minute per real second (`TimeSystem.h`) | G | stops |
+| Game clock | `TimeSystem::update` | every frame | `kSpeedMultipliers` {0, 1, 3, 10}, `kClockRate` 60 game seconds per real second at 1x (`TimeSystem.h`) | G | stops |
 | Idle thought rolls | `ThoughtSourceSystem::update` | one roll per idle source per colonist when its time comes, however long the jump since the last; taken only when no thought arrived on the colonist within the interval | the source's `everyMinutes` (assets/config/thoughts) | G | stops |
 | Thought expiry | `ThoughtSystem::update` | every frame; ends each held thought whose timed mood effect has run out, in expiry order, stamped at its expiry time, so a jump ends several in the order they ran out | per thought, `MoodEffect::durationGameHours`, restarted by a repeat (`Thoughts.h`) | G | stops |
 | Mood easing | `MoodSystem::update` | every frame; mood moves toward its target by the game time since the colonist's last update, never past it | `pointsPerGameHour` 5 (`assets/world/creatures/Human/mood.xml`) | G | stops |
@@ -204,16 +204,18 @@ The decision's readers: the `DecisionTrace` component, read the same frame by `T
 | Clock | Source | At game pause | At 3x and 10x | At App pause |
 |---|---|---|---|---|
 | Frame delta | `App::beginFrame`, clamped to 0.25 s, first frame 0; `frame.dt` to `GameScene::update` and on to `World::update` unchanged | runs | unchanged | `update` isn't called |
-| Game clock (day, time of day, season) | `TimeSystem::advanceTime`, `gameMinutes = dt * baseTimeScale * speed` | stops | 3x, 10x | stops |
-| `simulationSeconds` | the same game minutes, summed (`TimeSystem::simulationSeconds`) | stops | 3x, 10x | stops |
-| `effectiveTimeScale()` | `baseTimeScale * speed`; Movement, Physics, Needs, and Actions multiply `dt` by it | 0 | 3, 10 | n/a |
+| Game clock (day, time of day, season) | `TimeSystem::advanceTime`, `gameSeconds = dt * speed * kClockRate` | stops | 3x, 10x | stops |
+| `simulationSeconds` | the same game seconds, summed (`TimeSystem::simulationSeconds`) | stops | 3x, 10x | stops |
+| `gameTimeScale()` | `speed * kClockRate`; Actions, Needs, and everything else on game time multiply `dt` by it | 0 | 180, 600 | n/a |
+| `speedScale()` | the player's speed alone; Movement, Physics, the walk animation, and vision's and player visibility's walk per pass multiply `dt` by it, so walking keeps its on-screen pace | 0 | 3, 10 | n/a |
+| `walkingSeconds()` | `simulationSeconds / kClockRate`, the walking clock a forest ring's arrival is read against | stops | 3x, 10x | stops |
 | AI `m_elapsedTime`, `timeSinceEvaluation` | raw dt | runs | unchanged | stops |
 | UI model timers, move-marker fade, camera | raw dt | run | unchanged | stop |
 | Frame counters | Vision 5, storage and crafting 60, place goals and construction 30, the Finding a way / Re-routing label 10 AI updates, route slices, the hold window 240 and untaken answers 600 nav updates | run | unchanged | stop |
 | Collision pushes | per frame | run | unchanged | stop |
 | Worker wall time | chunk generation, placement and bake, nav patch jobs, route slices, template levels | run | unchanged | run; a job in flight finishes |
 
-One simulation second is one game minute: `baseTimeScale` is 1 game minute per real second, and `simulationSeconds` sums the same scaled `dt` the day clock reads as minutes.
+A simulation second is a game second, and at 1x a game minute passes in one real second (`kClockRate` 60). Walking is the one exception the game makes to honest time: a colonist walks 2 m in a real second at 1x, two metres in a game minute ([Game clock](../design/features/game-clock.md)). The day clock is still the fixed 24-hour day, fed game seconds.
 
 Frame rate is at most 120 (the cap), and with vsync on (the default) 60 on a 60 Hz display. A frame longer than 0.25 s advances everything as if it were 0.25 s.
 
@@ -225,7 +227,7 @@ A colonist's needs are constructed from the need levels (`NeedsComponent(const N
 |---|---|---|---|
 | Hunger | 0.08 | 50 | 10 |
 | Thirst | 0.12 | 50 | 10 |
-| Energy | 0.05 | 30 | 10 |
+| Energy | 0.073 | 30 | 10 |
 | Bladder | 0.03 | 30 | 10 |
 | Digestion | 0.02 | 30 | 10 |
 | Hygiene | 0.015 | 40 | 15 |
@@ -236,7 +238,7 @@ Worked examples, at the default walking speed (2 m/s) and the fastest decay (thi
 
 | AI interval, 0.5 s real | 1x | 3x | 10x |
 |---|---|---|---|
-| simulation seconds (game minutes) | 0.5 | 1.5 | 5 |
+| game seconds | 30 | 90 | 300 |
 | on the day clock | 30 s | 90 s | 5 min |
 | metres walked | 1 | 3 | 10 |
 | thirst lost | 0.06 % | 0.18 % | 0.6 % |
@@ -244,13 +246,13 @@ Worked examples, at the default walking speed (2 m/s) and the fastest decay (thi
 | Vision, every 5 frames | 60 fps | 120 fps |
 |---|---|---|
 | real interval | 83 ms, 12 passes a second | 42 ms, 24 a second |
-| simulation seconds at 1x / 3x / 10x | 0.083 / 0.25 / 0.83 | 0.042 / 0.125 / 0.42 |
+| game seconds at 1x / 3x / 10x | 5 / 15 / 50 | 2.5 / 7.5 / 25 |
 | metres walked between passes at 10x | 1.7 | 0.83 |
 
-| Goal poll | real at 60 fps | real at 120 fps | simulation seconds at 1x / 3x / 10x, 60 fps | at 120 fps |
+| Goal poll | real at 60 fps | real at 120 fps | game seconds at 1x / 3x / 10x, 60 fps | at 120 fps |
 |---|---|---|---|---|
-| storage, crafting (60 frames) | 1.0 s | 0.5 s | 1 / 3 / 10 | 0.5 / 1.5 / 5 |
-| place goals, construction (30 frames) | 0.5 s | 0.25 s | 0.5 / 1.5 / 5 | 0.25 / 0.75 / 2.5 |
+| storage, crafting (60 frames) | 1.0 s | 0.5 s | 60 / 180 / 600 | 30 / 90 / 300 |
+| place goals, construction (30 frames) | 0.5 s | 0.25 s | 30 / 90 / 300 | 15 / 45 / 150 |
 
 ## Threads
 

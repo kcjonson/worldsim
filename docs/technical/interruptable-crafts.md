@@ -122,8 +122,8 @@ critical", which also stops a slightly hungry colonist dropping an armful it is 
 A craft's progress belongs to the job, as a build's belongs to the blueprint. `CraftingJob` gains
 `workDone`, the work on its unit in progress, in the recipe's own work units (`workAmount`). The
 Craft action becomes open-ended like Build: no duration, and each tick it adds
-`kCraftWorkPerSecond * dt` to the job. That is 100 per second, the rate `kJobWorkTicksPerSecond`
-holds, which `jobWorkSeconds` divides a work amount by for `Action::Craft`'s duration and for the
+`kCraftWorkPerSecond * dt` to the job, `dt` in game seconds. That is 100 per game minute, the rate
+`kJobWorkTicksPerGameMinute` holds, which `jobWorkSeconds` divides a work amount by for `Action::Craft`'s duration and for the
 crafting dialog's work time. An open-ended action has no duration to convert, which leaves the
 dialog's work time as the one use of `jobWorkSeconds`. When `workDone` reaches the recipe's
 `workAmount` the unit completes:
