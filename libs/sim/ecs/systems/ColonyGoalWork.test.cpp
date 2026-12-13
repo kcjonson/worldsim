@@ -102,7 +102,7 @@ namespace ecs::test {
 		}
 
 		/// Seeing to `need` on a need chain, with a record of goods toward `root` set aside.
-		static Task seeingTo(NeedType need, uint64_t root, uint32_t item, uint32_t carried) {
+		static Task seeingTo(std::string_view need, uint64_t root, uint32_t item, uint32_t carried) {
 			Task task;
 			task.chain.depth = 1;
 			task.chain.entryKind = ChainEntryKind::Need;
@@ -251,9 +251,9 @@ namespace ecs::test {
 		const uint64_t cut = make(GoalType::Harvest, GoalOwner::StorageGoalSystem, registry.getGoal(root)->destinationEntity, root);
 		registry.updateGoal(cut, [&](GoalTask& goal) { goal.acceptedDefNameIds = {stone}; });
 
-		colonist(seeingTo(NeedType::Thirst, root, stone, 4), {});
+		colonist(seeingTo("thirst", root, stone, 4), {});
 		// A sleeper is on the sleeping chain, bound for sleep.
-		Task sleeping = seeingTo(NeedType::Energy, root, stone, 5);
+		Task sleeping = seeingTo("energy", root, stone, 5);
 		sleeping.boundForSleep = true;
 		colonist(sleeping, {});
 		colonist(cutting(cut, root, stone, 2), {});

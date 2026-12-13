@@ -113,7 +113,7 @@ namespace {
 
 			colonist = spawnColonist({0.0F, 0.0F});
 			ecs::NeedsComponent& needs = world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
-			needs.get(ecs::NeedType::Hunger).value = 15.0F;
+			needs.get("hunger").value = 15.0F;
 			ecs::Attributes attributes = ecs::testing::attributesAt(10.0F, {{&ecs::Attributes::sanity, 17.0F}});
 			world.addComponent<ecs::Attributes>(colonist, attributes);
 			world.addComponent<ecs::Task>(colonist, ecs::Task{});
@@ -240,7 +240,7 @@ TEST_F(SimTermsTest, TheMoodTermsReadTheCauseTheTendenciesAndTheColony) {
 	ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>();
 	EXPECT_EQ(evaluate("mood_cause is hunger"), Truth::Unknown) << "no mood yet given";
 	ecs::Mood&				   mood = world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 10.0F});
-	const std::optional<size_t> hungerSlot = world.getComponent<ecs::NeedsComponent>(colonist)->slotOf(ecs::NeedType::Hunger);
+	const std::optional<size_t> hungerSlot = world.getComponent<ecs::NeedsComponent>(colonist)->slotOf("hunger");
 	ASSERT_TRUE(hungerSlot.has_value());
 	mood.cause = {.kind = ecs::MoodCauseKind::Need, .needSlot = static_cast<uint8_t>(*hungerSlot)};
 	EXPECT_EQ(evaluate("mood_cause is hunger"), Truth::True);
@@ -289,7 +289,7 @@ TEST_F(SimTermsTest, TheMoodTermsReadTheCauseTheTendenciesAndTheColony) {
 TEST_F(SimTermsTest, SeekingIsTrueWhileTheNeedIsBelowItsSeekLevel) {
 	EXPECT_EQ(evaluate("seeking(hunger)"), Truth::True);
 	EXPECT_EQ(evaluate("seeking(thirst)"), Truth::False);
-	ecs::Need& hunger = world.getComponent<ecs::NeedsComponent>(colonist)->get(ecs::NeedType::Hunger);
+	ecs::Need& hunger = world.getComponent<ecs::NeedsComponent>(colonist)->get("hunger");
 	hunger.value = hunger.seekThreshold;
 	EXPECT_EQ(evaluate("seeking(hunger)"), Truth::False) << "at the seek level is not below it";
 	EXPECT_EQ(evaluate("seeking(hunger)", world.createEntity()), Truth::Unknown) << "a creature without needs";
@@ -632,7 +632,7 @@ TEST_F(SimTermsTest, AnyNeedUrgentReadsEveryNeedOfHisList) {
 		need.value = 100.0F;
 	}
 	EXPECT_EQ(evaluate("any_need_urgent"), Truth::False);
-	ecs::Need& thirst = needs.get(ecs::NeedType::Thirst);
+	ecs::Need& thirst = needs.get("thirst");
 	thirst.value = thirst.urgentThreshold;
 	EXPECT_EQ(evaluate("any_need_urgent"), Truth::False) << "at the urgent level, not below it";
 	thirst.value = thirst.urgentThreshold - 1.0F;

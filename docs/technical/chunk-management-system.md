@@ -650,6 +650,8 @@ void SynchronizeChunk(ChunkCoordinate coord) {
 
 ### World Wrapping
 
+> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape, its wrap, and its poles; what follows in this section is kept for its history only.
+
 Since the world is spherical:
 
 ```cpp
@@ -666,6 +668,8 @@ ChunkCoordinate NormalizeChunkCoord(ChunkCoordinate coord, int planetCircumferen
 ```
 
 ### Poles
+
+> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape, its wrap, and its poles; what follows in this section is kept for its history only.
 
 Near poles, chunks may be smaller in world space (latitude lines converge). Handle in coordinate transformation:
 

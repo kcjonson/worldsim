@@ -65,6 +65,7 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
@@ -335,7 +336,7 @@ namespace ecs::test {
 			world->registerSystem<ThoughtSourceSystem>(thoughtTypes->types, kSeed).listenTo(world->getSystem<ActionSystem>(), vision);
 		}
 
-		void needAt(EntityID entity, NeedType need, float value) { world->getComponent<NeedsComponent>(entity)->get(need).value = value; }
+		void needAt(EntityID entity, std::string_view need, float value) { world->getComponent<NeedsComponent>(entity)->get(need).value = value; }
 
 		/// He is ordered to the stand-in work where he stands, and is at it.
 		void atWork(EntityID entity) {
@@ -705,7 +706,7 @@ namespace ecs::test {
 
 		// No roll wakes a sleeper, and the dev verb's hold, which only gives thoughts, leaves him asleep.
 		const EntityID sleeper = colonist(kLowMood, {10.0F, 0.0F});
-		needAt(sleeper, NeedType::Energy, 25.0F);
+		needAt(sleeper, "energy", 25.0F);
 		world->update(0.016F);
 		world->update(0.016F);
 		ASSERT_TRUE(performing(sleeper, "human/sleep"));
@@ -782,7 +783,7 @@ namespace ecs::test {
 		const EntityID low = colonist(kLowMood);
 		const EntityID hungry = colonist(kLowMood, {0.0F, 80.0F});
 		const EntityID cut = colonist(kLowMood, {80.0F, 0.0F});
-		needAt(hungry, NeedType::Hunger, 20.0F);
+		needAt(hungry, "hunger", 20.0F);
 		world->update(0.016F);
 		lookNow(low);
 		lookNow(hungry);
@@ -809,7 +810,7 @@ namespace ecs::test {
 		ASSERT_TRUE(world->getComponent<LowMoodEpisode>(low)->actStartedAt.has_value());
 
 		minutes(30.0F);
-		needAt(cut, NeedType::Hunger, 20.0F);
+		needAt(cut, "hunger", 20.0F);
 		minutes(2.0F);
 		EXPECT_FALSE(inEpisode(cut)) << "an urgent need ends it";
 		EXPECT_NE(heldThought(cut, "walked_it_off"), nullptr) << "it ran its course";
@@ -835,7 +836,7 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(entryOf("human/oversleep").cooldownHours, 24.0F);
 		const EntityID rested = colonist(kLowMood);
 		const EntityID tired = colonist(kLowMood, {20.0F, 0.0F});
-		needAt(tired, NeedType::Energy, 50.0F);
+		needAt(tired, "energy", 50.0F);
 		world->update(0.016F);
 		lookNow(rested);
 		lookNow(tired);
@@ -873,7 +874,7 @@ namespace ecs::test {
 			layIn = performing(tired, "human/lie_in");
 		}
 		ASSERT_TRUE(layIn) << "rested, he lies in";
-		EXPECT_GE(world->getComponent<NeedsComponent>(tired)->get(NeedType::Energy).value, 99.0F);
+		EXPECT_GE(world->getComponent<NeedsComponent>(tired)->get("energy").value, 99.0F);
 		for (int second = 0; second < 230; ++second) {
 			world->update(1.0F);
 		}
@@ -890,14 +891,14 @@ namespace ecs::test {
 	TEST_F(LowMoodBehaviorsTest, ACriticalNeedEndsOversleepWithNoRelief) {
 		load({"human/oversleep"});
 		const EntityID low = colonist(kLowMood);
-		needAt(low, NeedType::Energy, 50.0F);
+		needAt(low, "energy", 50.0F);
 		world->getComponent<Inventory>(low)->addItem("Berry", 3);
 		world->update(0.016F);
 		lookNow(low);
 		world->update(0.016F);
 		world->update(0.016F);
 		ASSERT_TRUE(performing(low, "human/sleep_until_rested"));
-		needAt(low, NeedType::Hunger, 5.0F);
+		needAt(low, "hunger", 5.0F);
 		for (int tick = 0; tick < 10 && inEpisode(low); ++tick) {
 			world->update(0.6F);
 		}
@@ -942,7 +943,7 @@ namespace ecs::test {
 			);
 			return holder.has_value() ? holder->colonist : kInvalidEntity;
 		};
-		needAt(near, NeedType::Energy, 80.0F);
+		needAt(near, "energy", 80.0F);
 		world->update(0.6F);
 		ASSERT_TRUE(performing(near, "human/sleep_until_rested"));
 		world->update(0.6F);
@@ -977,8 +978,8 @@ namespace ecs::test {
 		for (const EntityID sleeper : {ground, bedded, rested}) {
 			world->addComponent<Colonist>(sleeper, Colonist{.name = "Sleeper"});
 		}
-		needAt(ground, NeedType::Energy, 80.0F);
-		needAt(bedded, NeedType::Energy, 80.0F);
+		needAt(ground, "energy", 80.0F);
+		needAt(bedded, "energy", 80.0F);
 		const glm::vec2 bedAt{0.0F, 100.0F};
 		world->getComponent<Memory>(bedded)->rememberWorldEntity(bedAt, bed, sleepable);
 		world->update(0.016F);
@@ -1015,7 +1016,7 @@ namespace ecs::test {
 		const EntityID half = colonist(35.0F, {30.0F, 0.0F});
 		for (const EntityID entity : {full, half}) {
 			world->addComponent<Attributes>(entity, testing::attributesAt(10.0F));
-			needAt(entity, NeedType::Bladder, 70.0F);
+			needAt(entity, "bladder", 70.0F);
 		}
 		world->update(0.016F);
 		atWork(full);
@@ -1052,8 +1053,8 @@ namespace ecs::test {
 		const EntityID low = colonist(kLowMood);
 		const EntityID empty = colonist(kLowMood, {20.0F, 0.0F});
 		const EntityID bowels = colonist(kLowMood, {40.0F, 0.0F});
-		needAt(low, NeedType::Bladder, 60.0F);
-		needAt(bowels, NeedType::Digestion, 60.0F);
+		needAt(low, "bladder", 60.0F);
+		needAt(bowels, "digestion", 60.0F);
 		world->update(0.016F);
 		lookNow(low);
 		lookNow(empty);
@@ -1071,7 +1072,7 @@ namespace ecs::test {
 			world->update(1.0F);
 		}
 		EXPECT_FALSE(inEpisode(low));
-		EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(low)->get(NeedType::Bladder).value, 100.0F);
+		EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(low)->get("bladder").value, 100.0F);
 		const glm::vec2 here = world->getComponent<Position>(low)->value;
 		std::size_t		piles = 0;
 		for (auto [entity, appearance, position] : world->view<Appearance, Position>()) {
@@ -1102,7 +1103,7 @@ namespace ecs::test {
 		const EntityID zed = colonist(80.0F, {0.0F, 2.0F});
 		name(bob, "Bob");
 		name(rin, "Rin");
-		needAt(zed, NeedType::Energy, 25.0F);
+		needAt(zed, "energy", 25.0F);
 		world->update(0.016F);
 		world->update(0.016F);
 		ASSERT_TRUE(performing(zed, "human/sleep"));
@@ -1519,7 +1520,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		knows(uma, vic);
 		// Tired, he lies down at his next decision, after she has picked him awake.
-		needAt(vic, NeedType::Energy, 25.0F);
+		needAt(vic, "energy", 25.0F);
 		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(uma, "human/snipe", vic), AIDecisionSystem::EpisodeRefusal::None);
 		updateUntil([&] { return !inEpisode(uma); }, 60, 0.1F);
 		ASSERT_TRUE(performing(vic, "human/sleep")) << "he fell asleep";
@@ -1661,7 +1662,7 @@ namespace ecs::test {
 			world->getComponent<Appearance>(entity)->defName = std::string(kHumanDefinition);
 			world->getComponent<Memory>(entity)->sightRadius = 3.0F;
 		}
-		needAt(sleeper, NeedType::Energy, 25.0F);
+		needAt(sleeper, "energy", 25.0F);
 		world->update(0.016F);
 		world->update(0.016F);
 		ASSERT_TRUE(performing(sleeper, "human/sleep"));
@@ -1962,8 +1963,8 @@ namespace ecs::test {
 			world->addComponent<Attributes>(entity, testing::attributesAt(10.0F));
 		}
 		world->addComponent<Attributes>(ann, testing::attributesAt(10.0F, {{&Attributes::civility, 0.0F}, {&Attributes::socialNeed, 20.0F}}));
-		needAt(sleeping, NeedType::Energy, 25.0F);
-		needAt(dozing, NeedType::Energy, 25.0F);
+		needAt(sleeping, "energy", 25.0F);
+		needAt(dozing, "energy", 25.0F);
 		world->update(0.016F);
 		world->update(0.016F);
 		ASSERT_TRUE(performing(sleeping, "human/sleep"));
@@ -2043,8 +2044,8 @@ namespace ecs::test {
 		const EntityID full = colonist(kLowMood, {40.0F, 0.0F});
 		const EntityID nearlyFull = colonist(kLowMood, {80.0F, 0.0F});
 		name(bob, "Bob");
-		needAt(bob, NeedType::Hunger, 40.0F);
-		needAt(nearlyFull, NeedType::Hunger, 80.0F);
+		needAt(bob, "hunger", 40.0F);
+		needAt(nearlyFull, "hunger", 80.0F);
 		const EntityID store = storeAt({3.0F, 0.0F}, "Berry", 10, {bob, full, nearlyFull});
 		world->update(0.016F);
 		lookNow(bob);
@@ -2069,7 +2070,7 @@ namespace ecs::test {
 		EXPECT_EQ(toasts[0].second.text, "Stress eating");
 		updateUntil([&] { return !inEpisode(bob); }, 40, 0.5F);
 		EXPECT_FALSE(inEpisode(bob)) << "full, he stops";
-		EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(bob)->get(NeedType::Hunger).value, 100.0F);
+		EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(bob)->get("hunger").value, 100.0F);
 		EXPECT_EQ(carriedOf(bob, "Berry"), 0U) << "he ate what he took, and no more";
 		EXPECT_EQ(stockOf(store, "Berry"), 8U);
 		expectRelief(bob, "comfort_food", 3.0F, 6.0F);
@@ -2079,14 +2080,14 @@ namespace ecs::test {
 		// Tom's claim is sized at the roll, two berries from 40; on his walk his hunger is 75, and at the storage container
 		// he takes the one berry that fills him then, his claim cut to it.
 		const EntityID tom = colonist(kLowMood, {0.0F, 40.0F});
-		needAt(tom, NeedType::Hunger, 40.0F);
+		needAt(tom, "hunger", 40.0F);
 		const EntityID farStore = storeAt({10.0F, 40.0F}, "Berry", 10, {tom});
 		world->update(0.016F);
 		lookNow(tom);
 		world->update(0.016F);
 		ASSERT_TRUE(inEpisode(tom));
 		EXPECT_EQ(sourceClaimedBy(tom), 2U) << "two berries fill him from 40";
-		needAt(tom, NeedType::Hunger, 75.0F);
+		needAt(tom, "hunger", 75.0F);
 		updateUntil([&] { return world->getComponent<Action>(tom)->isActive(); }, 200, 0.1F);
 		ASSERT_TRUE(world->getComponent<Action>(tom)->isActive()) << "his take began";
 		EXPECT_EQ(sourceClaimedBy(tom), 1U) << "his claim holds the one he takes";
@@ -2120,8 +2121,8 @@ namespace ecs::test {
 		const EntityID bob = colonist(kLowMood);
 		const EntityID sated = colonist(kLowMood, {0.0F, 6.0F});
 		name(bob, "Bob");
-		needAt(bob, NeedType::Hunger, 55.0F);
-		needAt(sated, NeedType::Hunger, 85.0F);
+		needAt(bob, "hunger", 55.0F);
+		needAt(sated, "hunger", 85.0F);
 		const EntityID store = storeAt({3.0F, 0.0F}, "Berry", 3, {bob, sated});
 		world->update(0.016F);
 		lookNow(bob);
@@ -2143,7 +2144,7 @@ namespace ecs::test {
 		EXPECT_FALSE(inEpisode(bob));
 		EXPECT_EQ(stockOf(store, "Berry"), 0U) << "both eaten";
 		EXPECT_EQ(carriedOf(bob, "Berry"), 0U);
-		EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(bob)->get(NeedType::Hunger).value, 100.0F);
+		EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(bob)->get("hunger").value, 100.0F);
 		ASSERT_EQ(toasts.size(), 1U);
 		EXPECT_EQ(toasts[0].second.text, "Eating the last Berry");
 		expectRelief(bob, "had_the_last_of_it", 3.0F, 6.0F);
@@ -2151,7 +2152,7 @@ namespace ecs::test {
 
 		// Eve carries berries of her own; the last two are stew, and it is the stew she eats.
 		const EntityID eve = colonist(kLowMood, {0.0F, 40.0F});
-		needAt(eve, NeedType::Hunger, 70.0F);
+		needAt(eve, "hunger", 70.0F);
 		world->getComponent<Inventory>(eve)->addItem("Berry", 3);
 		const EntityID last = storeAt({3.0F, 40.0F}, "Test_LowMoodStew", 2, {eve});
 		world->update(0.016F);
@@ -2176,8 +2177,8 @@ namespace ecs::test {
 		const EntityID bob = colonist(kLowMood, {2.0F, 0.0F});
 		const EntityID rin = colonist(80.0F, {-10.0F, 0.0F});
 		name(bob, "Bob");
-		needAt(bob, NeedType::Hunger, 55.0F);
-		needAt(rin, NeedType::Hunger, 20.0F);
+		needAt(bob, "hunger", 55.0F);
+		needAt(rin, "hunger", 20.0F);
 		const EntityID store = storeAt({0.0F, 0.0F}, "Berry", 2, {bob, rin});
 		const EntityID pile = pileAt({-25.0F, 0.0F}, "Berry", 5, {rin});
 		world->update(0.016F);
@@ -2226,8 +2227,8 @@ namespace ecs::test {
 			const EntityID other = colonist(80.0F, {-10.0F, row});
 			name(taker, eater);
 			name(other, wanter);
-			needAt(taker, NeedType::Hunger, 40.0F);
-			needAt(other, NeedType::Hunger, 20.0F);
+			needAt(taker, "hunger", 40.0F);
+			needAt(other, "hunger", 20.0F);
 			const EntityID store = storeAt({0.0F, row}, food, 2, {taker, other});
 			return std::array<EntityID, 3>{taker, other, store};
 		};
@@ -2246,10 +2247,10 @@ namespace ecs::test {
 			return claim.target() == static_cast<uint64_t>(tomsStore);
 		})) << "Tom's claim bumped her";
 
-		needAt(tom, NeedType::Energy, 5.0F);
+		needAt(tom, "energy", 5.0F);
 		updateUntil([&] { return carriedOf(bob, "Berry") == 1U; }, 200, 0.05F);
 		ASSERT_EQ(carriedOf(bob, "Berry"), 1U) << "one of the two eaten";
-		needAt(bob, NeedType::Energy, 5.0F);
+		needAt(bob, "energy", 5.0F);
 		updateUntil([&] { return !inEpisode(bob) && !inEpisode(tom); }, 100, 0.05F);
 		ASSERT_FALSE(inEpisode(bob));
 		ASSERT_FALSE(inEpisode(tom));
@@ -2305,10 +2306,10 @@ namespace ecs::test {
 		expectRelief(bob, "felt_prepared", 3.0F, 6.0F);
 		expectCooldown(bob, 24.0);
 
-		needAt(bob, NeedType::Hunger, 40.0F);
+		needAt(bob, "hunger", 40.0F);
 		world->update(0.6F);
 		EXPECT_TRUE(running(bob, "human/eat_from_pack")) << "his hoard is his own food";
-		updateUntil([&] { return world->getComponent<NeedsComponent>(bob)->get(NeedType::Hunger).value >= 50.0F; }, 100, 0.6F);
+		updateUntil([&] { return world->getComponent<NeedsComponent>(bob)->get("hunger").value >= 50.0F; }, 100, 0.6F);
 		EXPECT_EQ(stockOf(store, "Berry"), 25U) << "nothing more from the store";
 		EXPECT_LT(carriedOf(bob, "Berry"), 35U);
 		world.reset();
@@ -2416,7 +2417,7 @@ namespace ecs::test {
 		updateUntil([&] { return carriedOf(bob, "Berry") > 0; }, 400, 0.02F);
 		const uint32_t taken = carriedOf(bob, "Berry");
 		ASSERT_GT(taken, 0U);
-		needAt(bob, NeedType::Hunger, 5.0F);
+		needAt(bob, "hunger", 5.0F);
 		for (int update = 0; update < 200 && inEpisode(bob); ++update) {
 			EXPECT_FALSE(running(bob, "human/eat_from_pack")) << "the packful is the episode's, not his meal";
 			world->update(0.02F);
@@ -2425,8 +2426,8 @@ namespace ecs::test {
 		ASSERT_EQ(drops.size(), 1U) << "the packful goes down";
 		EXPECT_EQ(drops[0].quantity, taken);
 		EXPECT_EQ(heldThought(bob, "let_off_steam"), nullptr);
-		updateUntil([&] { return world->getComponent<NeedsComponent>(bob)->get(NeedType::Hunger).value > 30.0F; }, 600, 0.2F);
-		EXPECT_GT(world->getComponent<NeedsComponent>(bob)->get(NeedType::Hunger).value, 30.0F) << "he ate";
+		updateUntil([&] { return world->getComponent<NeedsComponent>(bob)->get("hunger").value > 30.0F; }, 600, 0.2F);
+		EXPECT_GT(world->getComponent<NeedsComponent>(bob)->get("hunger").value, 30.0F) << "he ate";
 		world.reset();
 	}
 
@@ -2520,7 +2521,7 @@ namespace ecs::test {
 		ASSERT_TRUE(inEpisode(bob));
 		updateUntil([&] { return world->getComponent<Action>(bob)->isActive(); }, 200, 0.05F);
 		ASSERT_TRUE(world->getComponent<Action>(bob)->isActive()) << "his take began";
-		needAt(bob, NeedType::Energy, 5.0F);
+		needAt(bob, "energy", 5.0F);
 		updateUntil([&] { return !inEpisode(bob); }, 200, 0.05F);
 		EXPECT_FALSE(inEpisode(bob));
 		EXPECT_EQ(carriedOf(bob, "Test_LowMoodStone"), 0U) << "nothing of it kept";
@@ -2548,7 +2549,7 @@ namespace ecs::test {
 		const EntityID bob = colonist(kLowMood);
 		const EntityID empty = colonist(kLowMood, {0.0F, 40.0F});
 		name(bob, "Bob");
-		needAt(bob, NeedType::Bladder, 60.0F);
+		needAt(bob, "bladder", 60.0F);
 		const glm::vec2 bench{3.0F, 0.0F};
 		stationAt(bench, {bob});
 		stationAt({3.0F, 40.0F}, {empty});
@@ -2566,7 +2567,7 @@ namespace ecs::test {
 		updateUntil([&] { return !inEpisode(bob); }, 100, 0.2F);
 		EXPECT_FALSE(inEpisode(bob));
 		EXPECT_EQ(bioPilesNear(bench, 2.0F), 1U) << "at the station's foot";
-		EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(bob)->get(NeedType::Bladder).value, 100.0F);
+		EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(bob)->get("bladder").value, 100.0F);
 		ASSERT_EQ(toasts.size(), 1U);
 		EXPECT_EQ(toasts[0].second.text, "Fouling the Workbench");
 		expectRelief(bob, "petty_revenge", 3.0F, 6.0F);
@@ -2597,7 +2598,7 @@ namespace ecs::test {
 			const Taking&	taking = kTakings[index];
 			const float		row = 40.0F * static_cast<float>(index);
 			const EntityID	taker = colonist(kLowMood, {0.0F, row});
-			needAt(taker, NeedType::Hunger, 40.0F);
+			needAt(taker, "hunger", 40.0F);
 			const EntityID store = storeAt({8.0F, row}, taking.goods, 2, {taker});
 			world->update(0.016F);
 			ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(taker, taking.behavior, store), AIDecisionSystem::EpisodeRefusal::None)
@@ -2623,7 +2624,7 @@ namespace ecs::test {
 		walking();
 		const EntityID bob = colonist(kLowMood, {2.0F, 0.0F});
 		const EntityID hauler = colonist(80.0F, {-12.0F, 0.0F});
-		needAt(bob, NeedType::Hunger, 40.0F);
+		needAt(bob, "hunger", 40.0F);
 		pileAt({0.0F, 0.0F}, "Berry", 3, {bob, hauler});
 		const EntityID store = storeAt({-30.0F, 0.0F}, "Berry", 0, {hauler});
 		accepts(store, "Berry");
@@ -2641,7 +2642,7 @@ namespace ecs::test {
 		EXPECT_TRUE(running(hauler, "haul_from_pile")) << "and planned the haul again";
 		EXPECT_LE(sourceClaimedBy(hauler), 1U) << "on at most the berry the binge leaves";
 		updateUntil([&] { return !inEpisode(bob); }, 200, 0.2F);
-		EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(bob)->get(NeedType::Hunger).value, 100.0F) << "the binge had its two";
+		EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(bob)->get("hunger").value, 100.0F) << "the binge had its two";
 		updateUntil([&] { return stockOf(store, "Berry") > 0; }, 600, 0.2F);
 		EXPECT_EQ(stockOf(store, "Berry"), 1U) << "he hauled the one left";
 		world.reset();
@@ -2665,12 +2666,12 @@ namespace ecs::test {
 		world->getComponent<Inventory>(packed)->addItem("Berry", 2);
 		const EntityID store = storeAt({4.0F, 0.0F}, "Test_LowMoodStew", 3, {packed});
 		const EntityID other = storeAt({4.0F, 40.0F}, "Test_LowMoodStew", 3, {empty});
-		needAt(packed, NeedType::Hunger, 40.0F);
-		needAt(empty, NeedType::Hunger, 40.0F);
+		needAt(packed, "hunger", 40.0F);
+		needAt(empty, "hunger", 40.0F);
 		updateUntil([&] { return carriedOf(packed, "Berry") < 2U && stockOf(other, "Test_LowMoodStew") < 3U; }, 200, 0.2F);
 		EXPECT_LT(carriedOf(packed, "Berry"), 2U) << "he ate his own";
 		EXPECT_EQ(stockOf(store, "Test_LowMoodStew"), 3U) << "and fetched nothing";
-		updateUntil([&] { return world->getComponent<NeedsComponent>(empty)->get(NeedType::Hunger).value >= 100.0F; }, 300, 0.2F);
+		updateUntil([&] { return world->getComponent<NeedsComponent>(empty)->get("hunger").value >= 100.0F; }, 300, 0.2F);
 		EXPECT_EQ(stockOf(other, "Test_LowMoodStew"), 2U) << "one stew fetched";
 		EXPECT_EQ(carriedOf(empty, "Test_LowMoodStew"), 0U) << "and eaten";
 		world.reset();
@@ -2690,8 +2691,8 @@ namespace ecs::test {
 		const EntityID middling = colonist(35.0F, {0.0F, -2.0F});
 		for (const EntityID entity : {low, middling}) {
 			world->addComponent<Attributes>(entity, testing::attributesAt(10.0F));
-			needAt(entity, NeedType::Hunger, 70.0F);
-			needAt(entity, NeedType::Bladder, 70.0F);
+			needAt(entity, "hunger", 70.0F);
+			needAt(entity, "bladder", 70.0F);
 		}
 		storeAt({3.0F, 0.0F}, "Berry", 2, {low, middling});
 		stationAt({0.0F, 3.0F}, {low, middling});

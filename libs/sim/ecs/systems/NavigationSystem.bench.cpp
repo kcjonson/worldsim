@@ -94,6 +94,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <tuple>
 #include <type_traits>
@@ -820,8 +821,7 @@ namespace {
 				rig.world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
 				rig.world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{{0.0F, 0.0F}, 2.0F, false});
 				ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
-				for (const ecs::NeedType need : {ecs::NeedType::Hunger, ecs::NeedType::Thirst, ecs::NeedType::Energy, ecs::NeedType::Bladder,
-												 ecs::NeedType::Digestion}) {
+				for (const std::string_view need : {"hunger", "thirst", "energy", "bladder", "digestion"}) {
 					needs.get(need).value = 100.0F;
 				}
 				rig.world.addComponent<ecs::NeedsComponent>(e, needs);
@@ -951,10 +951,10 @@ namespace {
 			rig.world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
 			rig.world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{{0.0F, 0.0F}, 2.0F, false});
 			ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
-			for (const ecs::NeedType need : {ecs::NeedType::Hunger, ecs::NeedType::Energy, ecs::NeedType::Bladder, ecs::NeedType::Digestion}) {
+			for (const std::string_view need : {"hunger", "energy", "bladder", "digestion"}) {
 				needs.get(need).value = 100.0F;
 			}
-			needs.get(ecs::NeedType::Thirst).value = 30.0F;
+			needs.get("thirst").value = 30.0F;
 			rig.world.addComponent<ecs::NeedsComponent>(e, needs);
 			ecs::Memory	  memory;
 			std::uint32_t seed = 23;

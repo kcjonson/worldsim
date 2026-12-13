@@ -25,7 +25,9 @@
 
 #include <array>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ecs::test {
@@ -33,29 +35,33 @@ namespace ecs::test {
 	namespace {
 
 		struct NeedValues {
-			NeedType need;
-			float	 seek;
-			float	 urgent;
-			float	 critical;
-			float	 drainPerGameMinute;
-			float	 moodCost;
+			const char* need;
+			float		seek;
+			float		urgent;
+			float		critical;
+			float		drainPerGameMinute;
+			float		moodCost;
 			/// What its drain is multiplied by while he sleeps.
 			float asleepMultiply;
 		};
 
-		/// The shipped human's needs. A change to a shipped need's value changes play, and this table with it.
-		constexpr std::array<NeedValues, static_cast<std::size_t>(NeedType::Count)> kShippedHumanNeeds = {{
-			{NeedType::Hunger, 50.0F, 25.0F, 10.0F, 0.08F, 25.0F, 0.5F},
-			{NeedType::Thirst, 50.0F, 25.0F, 10.0F, 0.12F, 25.0F, 0.5F},
-			{NeedType::Energy, 30.0F, 20.0F, 10.0F, 0.073F, 20.0F, 0.0F},
-			{NeedType::Bladder, 30.0F, 20.0F, 10.0F, 0.03F, 10.0F, 0.5F},
-			{NeedType::Digestion, 30.0F, 20.0F, 10.0F, 0.02F, 10.0F, 0.5F},
-			{NeedType::Hygiene, 40.0F, 25.0F, 15.0F, 0.015F, 15.0F, 0.5F},
-			{NeedType::Recreation, 30.0F, 20.0F, 10.0F, 0.01F, 15.0F, 0.0F},
-			{NeedType::Temperature, 40.0F, 25.0F, 15.0F, 0.0F, 60.0F, 1.0F},
+		/// The shipped human's needs, in its list's order. A change to a shipped need's value changes play, and this table
+		/// with it.
+		constexpr std::array<NeedValues, 8> kShippedHumanNeeds = {{
+			{"hunger", 50.0F, 25.0F, 10.0F, 0.08F, 25.0F, 0.5F},
+			{"thirst", 50.0F, 25.0F, 10.0F, 0.12F, 25.0F, 0.5F},
+			{"energy", 30.0F, 20.0F, 10.0F, 0.073F, 20.0F, 0.0F},
+			{"bladder", 30.0F, 20.0F, 10.0F, 0.03F, 10.0F, 0.5F},
+			{"digestion", 30.0F, 20.0F, 10.0F, 0.02F, 10.0F, 0.5F},
+			{"hygiene", 40.0F, 25.0F, 15.0F, 0.015F, 15.0F, 0.5F},
+			{"recreation", 30.0F, 20.0F, 10.0F, 0.01F, 15.0F, 0.0F},
+			{"temperature", 40.0F, 25.0F, 15.0F, 0.0F, 60.0F, 1.0F},
 		}};
 
-		/// A behavior bringing the eight needs the sim tracks, temperature set by its provider.
+		/// The needs kEveryNeed brings.
+		constexpr std::size_t kEveryNeedCount = 8;
+
+		/// A behavior bringing the shipped human's eight needs, temperature set by its provider.
 		constexpr const char* kEveryNeed = R"(<behavior id="living">
   <need id="hunger" label="Hunger" seek="60" urgent="30" critical="5"><drains perGameMinute="0.5"/></need>
   <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10"><drains perGameMinute="0.12"/></need>
@@ -72,11 +78,11 @@ namespace ecs::test {
 				   "</AssetDef></AssetDefinitions>";
 		}
 
-		/// The list's need of type `type`; the creature has it.
-		const NeedLevel& levelOf(const NeedLevels& levels, NeedType type) {
+		/// The list's need whose id is `needId`; the creature has it.
+		const NeedLevel& levelOf(const NeedLevels& levels, std::string_view needId) {
 			const std::vector<NeedLevel>& list = levels.shared()->needs;
-			const auto					  found = std::ranges::find(list, type, &NeedLevel::type);
-			EXPECT_NE(found, list.end()) << needIdOf(type);
+			const auto					  found = std::ranges::find(list, needId, &NeedLevel::name);
+			EXPECT_NE(found, list.end()) << needId;
 			return *found;
 		}
 
@@ -88,7 +94,7 @@ namespace ecs::test {
 		EXPECT_FALSE(NeedLevels{}.loaded());
 		const NeedsComponent spawned = testing::shippedNeeds();
 		for (const NeedValues& expected : kShippedHumanNeeds) {
-			const std::string name = needIdOf(expected.need);
+			const std::string name = expected.need;
 			EXPECT_EQ(levelOf(levels, expected.need).thresholds, (NeedLevels::Thresholds{expected.seek, expected.urgent, expected.critical})) << name;
 			EXPECT_EQ(levelOf(levels, expected.need).drain, expected.drainPerGameMinute) << name;
 			EXPECT_EQ(levelOf(levels, expected.need).moodCost, expected.moodCost) << name;
@@ -102,7 +108,7 @@ namespace ecs::test {
 			EXPECT_EQ(need.moodCost, expected.moodCost) << name;
 		}
 		// A 24-hour body: a colonist who woke rested seeks sleep after about 16 waking hours (game-clock.md).
-		const NeedLevel& energy = levelOf(levels, NeedType::Energy);
+		const NeedLevel& energy = levelOf(levels, "energy");
 		EXPECT_NEAR((100.0F - energy.thresholds[0]) / energy.drain / 60.0F, 16.0F, 0.1F) << "hours awake until he seeks sleep";
 		EXPECT_EQ(
 			unansweredNeedProviders(testing::shippedEntries(), "Human"),
@@ -122,9 +128,9 @@ namespace ecs::test {
 
 		NeedLevels levels;
 		EXPECT_EQ(levels.load(loaded.library, "Beast"), std::vector<std::string>{});
-		EXPECT_EQ(levelOf(levels, NeedType::Hunger).thresholds, (NeedLevels::Thresholds{60.0F, 30.0F, 5.0F}));
-		EXPECT_EQ(levelOf(levels, NeedType::Hunger).drain, 0.5F);
-		EXPECT_EQ(levelOf(levels, NeedType::Temperature).drain, 0.0F);
+		EXPECT_EQ(levelOf(levels, "hunger").thresholds, (NeedLevels::Thresholds{60.0F, 30.0F, 5.0F}));
+		EXPECT_EQ(levelOf(levels, "hunger").drain, 0.5F);
+		EXPECT_EQ(levelOf(levels, "temperature").drain, 0.0F);
 		for (const NeedLevel& need : levels.shared()->needs) {
 			EXPECT_EQ(need.moodCost, 0.0F) << need.name;
 		}
@@ -133,7 +139,7 @@ namespace ecs::test {
 			levels.load(loaded.library, "Human"),
 			std::vector<std::string>{"[creatures] Human: no creature of that name loaded, and the sim builds its needs from it"}
 		);
-		EXPECT_EQ(levelOf(levels, NeedType::Hunger).drain, 0.5F) << "a failed load keeps what was loaded";
+		EXPECT_EQ(levelOf(levels, "hunger").drain, 0.5F) << "a failed load keeps what was loaded";
 	}
 
 	TEST(NeedLevels, AnyNeedMayBeThereOrNotAndADrainMayHaveRateRows) {
@@ -159,8 +165,8 @@ namespace ecs::test {
 		EXPECT_EQ(levels.load(loaded.library, "Beast"), std::vector<std::string>{});
 		EXPECT_EQ(levels.shared()->creature, "Beast");
 		EXPECT_EQ(levels.shared()->needs.size(), 5U);
-		EXPECT_FALSE(NeedsComponent(levels).slotOf(NeedType::Hunger).has_value());
-		EXPECT_EQ(levelOf(levels, NeedType::Thirst).drain, 0.12F) << "the plain rate; the rows are the decay's";
+		EXPECT_FALSE(NeedsComponent(levels).slotOf("hunger").has_value());
+		EXPECT_EQ(levelOf(levels, "thirst").drain, 0.12F) << "the plain rate; the rows are the decay's";
 	}
 
 	namespace {
@@ -257,7 +263,7 @@ namespace ecs::test {
 		const std::vector<float> lost = decay.lostOver(10.0F);
 		for (const NeedValues& shipped : kShippedHumanNeeds) {
 			const float expected = shipped.drainPerGameMinute * shipped.asleepMultiply * minutes;
-			EXPECT_NEAR(lost[static_cast<std::size_t>(shipped.need)], expected, 1e-4F) << needIdOf(shipped.need);
+			EXPECT_NEAR(lost[testing::shippedNeedSlot(shipped.need)], expected, 1e-4F) << shipped.need;
 		}
 	}
 
@@ -289,7 +295,7 @@ namespace ecs::test {
 	TEST(NeedLevels, ACreatureOfSixteenNeedsUsesEverySlot) {
 		const testing::SyntheticEntries entries("need-levels", testing::SyntheticEntryOptions{.creatures = {"Beast"}});
 		std::string						 more = R"(<behavior id="more">)";
-		for (std::size_t index = 0; index < kNeedCapacity - kNeedTypeCount; ++index) {
+		for (std::size_t index = 0; index < kNeedCapacity - kEveryNeedCount; ++index) {
 			more += R"(<need id="extra)" + std::to_string(index) + R"(" label="Extra" seek="30" urgent="20" critical="10"><drains perGameMinute="0.01"/></need>)";
 		}
 		std::string living(kEveryNeed);
@@ -314,13 +320,13 @@ namespace ecs::test {
 		NeedsComponent&	  needs = world.addComponent<NeedsComponent>(beast, NeedsComponent(levels));
 		ASSERT_EQ(needs.all().size(), kNeedCapacity);
 		EXPECT_EQ(needs.nameOf(last), "digestion");
-		EXPECT_EQ(needs.slotOf(NeedType::Digestion), last);
-		needs.get(NeedType::Digestion).value = 5.0F;
-		EXPECT_TRUE(needs.at(last).isCritical()) << "written through the need type, read through the slot";
+		EXPECT_EQ(needs.slotOf("digestion"), last);
+		needs.get("digestion").value = 5.0F;
+		EXPECT_TRUE(needs.at(last).isCritical()) << "written through the need's id, read through the slot";
 
 		Task& relieving = world.addComponent<Task>(beast);
 		relieving.chain.depth = 1;
-		relieving.chain.needs = needs.bitOf(NeedType::Digestion);
+		relieving.chain.needs = needs.bitOf("digestion");
 		relieving.instanceId = 1;
 		const uint8_t idle = assets::PriorityConfig::Get().decisionRungs().idle;
 		relieving.priorityTier = static_cast<uint8_t>(idle == 0 ? 1 : 0);
@@ -332,7 +338,7 @@ namespace ecs::test {
 		EXPECT_EQ(holder->needs, NeedMask{0x8000}) << "the last slot is the mask's top bit";
 	}
 
-	// A need NeedType names may be missing.
+	// A need the shipped human has may be missing from another creature.
 	TEST(NeedLevels, ACreatureWithoutTemperatureLoads) {
 		const testing::SyntheticEntries entries("need-levels", testing::SyntheticEntryOptions{.creatures = {"Beast"}});
 		std::string						 living(kEveryNeed);
@@ -345,10 +351,10 @@ namespace ecs::test {
 		NeedLevels levels;
 		EXPECT_EQ(levels.load(loaded.library, "Beast"), std::vector<std::string>{});
 		const NeedsComponent needs(levels);
-		EXPECT_EQ(needs.all().size(), kNeedTypeCount - 1);
-		EXPECT_EQ(needs.slotOf(NeedType::Temperature), std::nullopt);
-		EXPECT_EQ(needs.bitOf(NeedType::Temperature), NeedMask{0});
-		EXPECT_EQ(needs.bitOf(NeedType::Count), NeedMask{0});
+		EXPECT_EQ(needs.all().size(), kEveryNeedCount - 1);
+		EXPECT_EQ(needs.slotOf("temperature"), std::nullopt);
+		EXPECT_EQ(needs.bitOf("temperature"), NeedMask{0});
+		EXPECT_EQ(needs.bitOf("wonder"), NeedMask{0}) << "a need no behavior brings";
 	}
 
 	// A mod's behavior brings a need with a chain whose action restores it, and a creature file adds it to humans with its
@@ -394,14 +400,15 @@ namespace ecs::test {
 		NeedLevels levels;
 		ASSERT_EQ(levels.load(loaded.library, "Human"), std::vector<std::string>{});
 		const std::vector<NeedLevel>& list = levels.shared()->needs;
-		ASSERT_EQ(list.size(), kNeedTypeCount + 1);
-		for (const NeedValues& shipped : kShippedHumanNeeds) {
-			EXPECT_EQ(list[static_cast<std::size_t>(shipped.need)].type, shipped.need) << "the shipped eight keep their order";
+		ASSERT_EQ(list.size(), kShippedHumanNeeds.size() + 1);
+		for (std::size_t slot = 0; slot < kShippedHumanNeeds.size(); ++slot) {
+			EXPECT_EQ(list[slot].name, kShippedHumanNeeds[slot].need) << "the shipped eight keep their order";
 		}
 		const NeedLevel& wonder = list.back();
 		EXPECT_EQ(wonder.name, "wonder");
 		EXPECT_EQ(wonder.label, "Wonder");
-		EXPECT_EQ(wonder.type, NeedType::Count) << "NeedType names no mod's need";
+		EXPECT_EQ(NeedsComponent(levels).slotOf("wonder"), std::optional<std::size_t>(kShippedHumanNeeds.size()))
+			<< "a mod's need goes after the shipped eight";
 		EXPECT_EQ(wonder.thresholds, (NeedLevels::Thresholds{40.0F, 20.0F, 5.0F}));
 		EXPECT_EQ(wonder.drain, 0.02F);
 		EXPECT_EQ(wonder.moodCost, 12.0F);
@@ -420,10 +427,10 @@ namespace ecs::test {
 		world.registerSystem<NeedsDecaySystem>().setRates(loaded.library, rowConditions.conditions);
 		world.registerSystem<MoodSystem>(moodConfig);
 		const EntityID	  human = world.createEntity();
-		const std::size_t slot = kNeedTypeCount;
+		const std::size_t slot = kShippedHumanNeeds.size();
 		world.addComponent<NeedsComponent>(human, NeedsComponent(levels));
 		const auto needs = [&]() -> NeedsComponent& { return *world.getComponent<NeedsComponent>(human); };
-		ASSERT_EQ(needs().all().size(), kNeedTypeCount + 1);
+		ASSERT_EQ(needs().all().size(), kShippedHumanNeeds.size() + 1);
 		NeedSlots modNeeds;
 		modNeeds.wire(loaded.library.needIds);
 		EXPECT_EQ(modNeeds.slotOf(needs(), loaded.library.findNeed("wonder").value()), slot);

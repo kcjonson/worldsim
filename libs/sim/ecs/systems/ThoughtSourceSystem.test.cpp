@@ -33,7 +33,7 @@ namespace ecs::test {
 	namespace {
 		constexpr uint32_t kSeed = 20261117;
 
-		constexpr std::string_view kNeedTypes = R"(
+		constexpr std::string_view kNeedThoughts = R"(
   <thought id="peckish" label="Peckish" importance="trivial">
     <source trigger="needFalls" need="hunger" threshold="seek"/>
     <feeling is="annoyed"/>
@@ -124,7 +124,7 @@ namespace ecs::test {
 				return added;
 			}
 
-			void setHunger(float value) { world.getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = value; }
+			void setHunger(float value) { world.getComponent<NeedsComponent>(colonist)->get("hunger").value = value; }
 
 			void advanceGameMinutes(float minutes) {
 				time->skipTime(minutes * 60.0);
@@ -141,7 +141,7 @@ namespace ecs::test {
 				target.defNameId = bed;
 				target.position = at;
 				target.goal = at;
-				const NeedMask energy = world.getComponent<NeedsComponent>(colonist)->bitOf(NeedType::Energy);
+				const NeedMask energy = world.getComponent<NeedsComponent>(colonist)->bitOf("energy");
 				ASSERT_EQ(
 					ecs::testing::startChainAt(
 						world, ecs::testing::shippedEntries(), colonist, "human/sleep", 0,
@@ -159,7 +159,7 @@ namespace ecs::test {
 				here.kind = ChainTarget::Kind::Place;
 				here.position = world.getComponent<Position>(colonist)->value;
 				here.goal = here.position;
-				const NeedMask hunger = world.getComponent<NeedsComponent>(colonist)->bitOf(NeedType::Hunger);
+				const NeedMask hunger = world.getComponent<NeedsComponent>(colonist)->bitOf("hunger");
 				ASSERT_EQ(
 					ecs::testing::startChainAt(
 						world, ecs::testing::shippedEntries(), colonist, "human/eat_from_pack", 0,
@@ -189,7 +189,7 @@ namespace ecs::test {
 	} // namespace
 
 	TEST(ThoughtSources, ANeedThoughtArrivesOncePerChangeAndNeverWhileTheNeedStaysWhereItIs) {
-		Harness harness(kNeedTypes);
+		Harness harness(kNeedThoughts);
 		harness.world.update(0.0F);
 		EXPECT_TRUE(harness.arrivals.empty()) << "the first look is a starting point, not a change";
 
@@ -218,7 +218,7 @@ namespace ecs::test {
 		// The levels are the colonist's own thresholds, the ones the AI seeks by: a seek of 60 moves the thought too.
 		harness.setHunger(80.0F);
 		harness.world.update(0.0F);
-		harness.world.getComponent<NeedsComponent>(harness.colonist)->get(NeedType::Hunger).seekThreshold = 60.0F;
+		harness.world.getComponent<NeedsComponent>(harness.colonist)->get("hunger").seekThreshold = 60.0F;
 		harness.setHunger(55.0F);
 		harness.world.update(0.0F);
 		EXPECT_EQ(harness.count("peckish"), 3);

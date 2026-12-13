@@ -733,7 +733,7 @@ namespace ecs::test {
 		Task eat;
 		ASSERT_TRUE(ecs::testing::holdChain(eat, ecs::testing::shippedEntries(), "human/eat_from_pack"));
 		eat.chain.entryKind = ChainEntryKind::Need;
-		eat.chain.needs = ecs::testing::shippedNeeds().bitOf(NeedType::Hunger);
+		eat.chain.needs = ecs::testing::shippedNeeds().bitOf("hunger");
 		eat.state = TaskState::Arrived;
 		eat.targetPosition = {3.0F, 3.0F};
 		world->addComponent<Task>(eatingInside, eat);

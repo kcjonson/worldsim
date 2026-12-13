@@ -45,6 +45,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -256,9 +257,9 @@ static const RestoreRow& restoreRowOf(const Action& action, std::size_t index) {
 	return std::get<RestoreRow>(action.values->effects[index]);
 }
 
-/// The shipped library's id for the need type, which the shipped action entries' rows name.
-static assets::NeedId shippedNeed(NeedType need) {
-	return ecs::testing::shippedEntries().findNeed(needIdOf(need)).value();
+/// The shipped library's interned id for the need `need` (hunger), which the shipped action entries' rows name.
+static assets::NeedId shippedNeed(std::string_view need) {
+	return ecs::testing::shippedEntries().findNeed(need).value();
 }
 
 /// A chain's action, built from the shipped entry `id` as the chain's `do` builds it.
@@ -285,7 +286,7 @@ TEST(ActionFromEntryTest,EatActionCreation) {
 	// The eat's rows: a consume, then hunger restored by the food's nutrition.
 	ASSERT_TRUE(std::holds_alternative<ConsumeRow>(action.values->effects[0]));
 	EXPECT_EQ(action.context.consumedDefNameId, kBerryId);
-	EXPECT_EQ(restoreRowOf(action, 1).need, shippedNeed(NeedType::Hunger));
+	EXPECT_EQ(restoreRowOf(action, 1).need, shippedNeed("hunger"));
 	EXPECT_FLOAT_EQ(restoredAmount(restoreRowOf(action, 1), action.context), 50.0F); // 0.5 * 100
 }
 
@@ -299,9 +300,9 @@ TEST(ActionFromEntryTest,DrinkActionCreation) {
 
 	// The drink's rows: thirst, then its side effect
 	ASSERT_EQ(action.values->effects.size(), 2U);
-	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed(NeedType::Thirst));
+	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed("thirst"));
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 0).amount, 100.0F); // Full thirst restoration from water tiles
-	EXPECT_EQ(restoreRowOf(action, 1).need, shippedNeed(NeedType::Bladder));
+	EXPECT_EQ(restoreRowOf(action, 1).need, shippedNeed("bladder"));
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 1).amount, -15.0F); // negative = drains bladder
 }
 
@@ -318,7 +319,7 @@ TEST(ActionFromEntryTest,SleepActionCreation) {
 
 	// The sleep's row, scaled by the place's quality
 	ASSERT_EQ(action.values->effects.size(), 1U);
-	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed(NeedType::Energy));
+	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed("energy"));
 	EXPECT_FLOAT_EQ(restoredAmount(restoreRowOf(action, 0), action.context), 50.0F); // 100% * 0.5 quality
 }
 
@@ -334,7 +335,7 @@ TEST(ActionFromEntryTest,ToiletActionCreation_PeeOnly) {
 	EXPECT_TRUE(std::ranges::none_of(action.values->effects, [](const EffectRow& row) { return std::holds_alternative<SpawnRow>(row); }));
 
 	ASSERT_EQ(action.values->effects.size(), 1U);
-	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed(NeedType::Bladder));
+	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed("bladder"));
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 0).amount, 100.0F);
 }
 
@@ -347,7 +348,7 @@ TEST(ActionFromEntryTest,ToiletActionCreation_PoopOnly) {
 	EXPECT_EQ(std::get<SpawnRow>(action.values->effects.back()).def, "Misc_BioPile");
 
 	ASSERT_EQ(action.values->effects.size(), 2U);
-	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed(NeedType::Digestion));
+	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed("digestion"));
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 0).amount, 100.0F);
 }
 
@@ -360,9 +361,9 @@ TEST(ActionFromEntryTest,ToiletActionCreation_Both) {
 	EXPECT_EQ(std::get<SpawnRow>(action.values->effects.back()).def, "Misc_BioPile");
 
 	ASSERT_EQ(action.values->effects.size(), 3U);
-	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed(NeedType::Bladder)); // Primary is bladder
+	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed("bladder")); // Primary is bladder
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 0).amount, 100.0F);
-	EXPECT_EQ(restoreRowOf(action, 1).need, shippedNeed(NeedType::Digestion)); // Side effect is digestion
+	EXPECT_EQ(restoreRowOf(action, 1).need, shippedNeed("digestion")); // Side effect is digestion
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 1).amount, 100.0F);	  // Full relief
 }
 
@@ -469,7 +470,7 @@ class ActionSystemTest : public ::testing::Test {
 		water.defNameId = kWaterDefId;
 		water.position = at;
 		water.goal = at;
-		const NeedMask thirst = world->getComponent<NeedsComponent>(entity)->bitOf(NeedType::Thirst);
+		const NeedMask thirst = world->getComponent<NeedsComponent>(entity)->bitOf("thirst");
 		ASSERT_EQ(
 			ecs::testing::startChainAt(
 				*world,
@@ -485,7 +486,7 @@ class ActionSystemTest : public ::testing::Test {
 
 	/// A colonist on the shipped need chain `chain` for `need`, at `target` where he stands (the ground when none is
 	/// given): its walk ends at once.
-	void setupArrivedOnChain(EntityID entity, const char* chain, NeedType need, std::optional<ChainTarget> target = std::nullopt) {
+	void setupArrivedOnChain(EntityID entity, const char* chain, std::string_view need, std::optional<ChainTarget> target = std::nullopt) {
 		const glm::vec2 at = world->getComponent<Position>(entity)->value;
 		ChainTarget		ground;
 		ground.kind = ChainTarget::Kind::Place;
@@ -521,7 +522,7 @@ class ActionSystemTest : public ::testing::Test {
 	}
 
 	/// Set a specific need value (0-100)
-	void setNeedValue(EntityID entity, NeedType need, float value) {
+	void setNeedValue(EntityID entity, std::string_view need, float value) {
 		auto* needs = world->getComponent<NeedsComponent>(entity);
 		ASSERT_NE(needs, nullptr);
 		needs->get(need).value = value;
@@ -595,8 +596,8 @@ TEST_F(ActionSystemTest, EatStartsOnArrivalAndFinishesOnceFed) {
 	std::vector<ActionEvent> heard;
 	world->getSystem<ActionSystem>().addActionObserver([&heard](const ActionEvent& event) { heard.push_back(event); });
 	auto colonist = createColonist();
-	setupArrivedOnChain(colonist, "human/eat_from_pack", NeedType::Hunger);
-	setNeedValue(colonist, NeedType::Hunger, 20.0F);
+	setupArrivedOnChain(colonist, "human/eat_from_pack", "hunger");
+	setNeedValue(colonist, "hunger", 20.0F);
 
 	// Give the colonist berries in inventory - primary way to eat now
 	auto* inventory = world->getComponent<Inventory>(colonist);
@@ -610,7 +611,7 @@ TEST_F(ActionSystemTest, EatStartsOnArrivalAndFinishesOnceFed) {
 
 	world->update(25.0F); // the eat's 25 game minutes, 25 real seconds at 1x
 	EXPECT_EQ(inventory->getQuantity("Berry"), 2U);
-	EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value, 20.0F);
+	EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->get("hunger").value, 20.0F);
 	ASSERT_EQ(heard.size(), 2U);
 	EXPECT_EQ(heard[0].moment, ActionMoment::Started);
 	EXPECT_EQ(heard[1].moment, ActionMoment::Finished);
@@ -622,9 +623,9 @@ TEST_F(ActionSystemTest, EatWhoseFoodVanishedFinishesNothing) {
 	std::vector<ActionEvent> heard;
 	world->getSystem<ActionSystem>().addActionObserver([&heard](const ActionEvent& event) { heard.push_back(event); });
 	auto colonist = createColonist();
-	setupArrivedOnChain(colonist, "human/eat_from_pack", NeedType::Hunger);
-	setNeedValue(colonist, NeedType::Hunger, 20.0F);
-	setNeedValue(colonist, NeedType::Digestion, 80.0F);
+	setupArrivedOnChain(colonist, "human/eat_from_pack", "hunger");
+	setNeedValue(colonist, "hunger", 20.0F);
+	setNeedValue(colonist, "digestion", 80.0F);
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	inventory->addItem("Berry", 1);
 
@@ -634,8 +635,8 @@ TEST_F(ActionSystemTest, EatWhoseFoodVanishedFinishesNothing) {
 	world->update(25.0F);
 
 	const auto* needs = world->getComponent<NeedsComponent>(colonist);
-	EXPECT_LE(needs->get(NeedType::Hunger).value, 20.0F) << "no hunger restored";
-	EXPECT_FLOAT_EQ(needs->get(NeedType::Digestion).value, 80.0F) << "nothing reached the gut";
+	EXPECT_LE(needs->get("hunger").value, 20.0F) << "no hunger restored";
+	EXPECT_FLOAT_EQ(needs->get("digestion").value, 80.0F) << "nothing reached the gut";
 	EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 	ASSERT_EQ(heard.size(), 1U);
 	EXPECT_EQ(heard[0].moment, ActionMoment::Started);
@@ -666,7 +667,7 @@ TEST_F(ActionSystemTest, HungerHarvestsTheSourceTheDecisionNamed) {
 	named.item = registry.getDefNameId("Berry");
 	named.position = spot;
 	named.goal = spot;
-	setupArrivedOnChain(colonist, "human/fetch_food", NeedType::Hunger, named);
+	setupArrivedOnChain(colonist, "human/fetch_food", "hunger", named);
 
 	world->update(0.1F);
 
@@ -688,7 +689,7 @@ TEST_F(ActionSystemTest, StartsDrinkActionOnArrival) {
 
 TEST_F(ActionSystemTest, StartsSleepActionOnArrival) {
 	auto colonist = createColonist();
-	setupArrivedOnChain(colonist, "human/sleep", NeedType::Energy);
+	setupArrivedOnChain(colonist, "human/sleep", "energy");
 
 	world->update(0.1F);
 
@@ -699,7 +700,7 @@ TEST_F(ActionSystemTest, StartsSleepActionOnArrival) {
 
 TEST_F(ActionSystemTest, StartsToiletActionOnArrival) {
 	auto colonist = createColonist();
-	setupArrivedOnChain(colonist, "human/relieve_bladder", NeedType::Bladder);
+	setupArrivedOnChain(colonist, "human/relieve_bladder", "bladder");
 
 	world->update(0.1F);
 
@@ -728,7 +729,7 @@ TEST_F(ActionSystemTest, ActionProgressesOverTime) {
 TEST_F(ActionSystemTest, ActionCompletesAfterDuration) {
 	auto colonist = createColonist();
 	setupOnDrinkingChain(colonist);
-	setNeedValue(colonist, NeedType::Thirst, 50.0F);
+	setNeedValue(colonist, "thirst", 50.0F);
 
 	// Start and complete the action (a drink is 3 game minutes, 3 real seconds at 1x)
 	world->update(0.1F); // Start
@@ -745,7 +746,7 @@ TEST_F(ActionSystemTest, ActionCompletesAfterDuration) {
 TEST_F(ActionSystemTest, NeedRestoredOnCompletion) {
 	auto colonist = createColonist();
 	setupOnDrinkingChain(colonist);
-	setNeedValue(colonist, NeedType::Thirst, 50.0F);
+	setNeedValue(colonist, "thirst", 50.0F);
 
 	// Complete the drink action
 	world->update(0.1F);
@@ -753,15 +754,15 @@ TEST_F(ActionSystemTest, NeedRestoredOnCompletion) {
 
 	auto* needs = world->getComponent<NeedsComponent>(colonist);
 	// Thirst should be fully restored (water tiles are inexhaustible)
-	EXPECT_GT(needs->get(NeedType::Thirst).value, 50.0F);
-	EXPECT_FLOAT_EQ(needs->get(NeedType::Thirst).value, 100.0F); // Full restoration
+	EXPECT_GT(needs->get("thirst").value, 50.0F);
+	EXPECT_FLOAT_EQ(needs->get("thirst").value, 100.0F); // Full restoration
 }
 
 TEST_F(ActionSystemTest, DrinkFillsBladder) {
 	auto colonist = createColonist();
 	setupOnDrinkingChain(colonist);
-	setNeedValue(colonist, NeedType::Thirst, 50.0F);
-	setNeedValue(colonist, NeedType::Bladder, 80.0F);
+	setNeedValue(colonist, "thirst", 50.0F);
+	setNeedValue(colonist, "bladder", 80.0F);
 
 	// Complete the drink action
 	world->update(0.1F);
@@ -769,14 +770,14 @@ TEST_F(ActionSystemTest, DrinkFillsBladder) {
 
 	auto* needs = world->getComponent<NeedsComponent>(colonist);
 	// Bladder should decrease by 15% (side effect)
-	EXPECT_LT(needs->get(NeedType::Bladder).value, 80.0F);
-	EXPECT_FLOAT_EQ(needs->get(NeedType::Bladder).value, 65.0F); // 80 - 15
+	EXPECT_LT(needs->get("bladder").value, 80.0F);
+	EXPECT_FLOAT_EQ(needs->get("bladder").value, 65.0F); // 80 - 15
 }
 
 TEST_F(ActionSystemTest, BladderDoesNotGoBelowZero) {
 	auto colonist = createColonist();
 	setupOnDrinkingChain(colonist);
-	setNeedValue(colonist, NeedType::Bladder, 5.0F); // Low bladder
+	setNeedValue(colonist, "bladder", 5.0F); // Low bladder
 
 	// Complete the drink action
 	world->update(0.1F);
@@ -784,13 +785,13 @@ TEST_F(ActionSystemTest, BladderDoesNotGoBelowZero) {
 
 	auto* needs = world->getComponent<NeedsComponent>(colonist);
 	// Bladder should clamp to 0, not go negative
-	EXPECT_GE(needs->get(NeedType::Bladder).value, 0.0F);
+	EXPECT_GE(needs->get("bladder").value, 0.0F);
 }
 
 TEST_F(ActionSystemTest, ToiletFullyRelievesBladder) {
 	auto colonist = createColonist();
-	setupArrivedOnChain(colonist, "human/relieve_bladder", NeedType::Bladder);
-	setNeedValue(colonist, NeedType::Bladder, 20.0F); // Low bladder
+	setupArrivedOnChain(colonist, "human/relieve_bladder", "bladder");
+	setNeedValue(colonist, "bladder", 20.0F); // Low bladder
 
 	// Complete the toilet action (2 game minutes)
 	world->update(0.1F);
@@ -798,15 +799,15 @@ TEST_F(ActionSystemTest, ToiletFullyRelievesBladder) {
 
 	auto* needs = world->getComponent<NeedsComponent>(colonist);
 	// Bladder should be fully restored
-	EXPECT_FLOAT_EQ(needs->get(NeedType::Bladder).value, 100.0F);
+	EXPECT_FLOAT_EQ(needs->get("bladder").value, 100.0F);
 }
 
 TEST_F(ActionSystemTest, SleepRestorationAffectedByQuality) {
 	// Ground sleep (quality 0.5) - colonist sleeping at current position
 	auto colonist = createColonist({0.0F, 0.0F});
-	setupArrivedOnChain(colonist, "human/sleep", NeedType::Energy);
+	setupArrivedOnChain(colonist, "human/sleep", "energy");
 
-	setNeedValue(colonist, NeedType::Energy, 40.0F);
+	setNeedValue(colonist, "energy", 40.0F);
 
 	// Complete the sleep action (8 game hours)
 	world->update(0.1F);
@@ -814,20 +815,20 @@ TEST_F(ActionSystemTest, SleepRestorationAffectedByQuality) {
 
 	auto* needs = world->getComponent<NeedsComponent>(colonist);
 	// Ground sleep restores 50% (100 * 0.5 quality)
-	EXPECT_FLOAT_EQ(needs->get(NeedType::Energy).value, 90.0F); // 40 + 50
+	EXPECT_FLOAT_EQ(needs->get("energy").value, 90.0F); // 40 + 50
 
 	// On a sleeping spot (55) the same sleep restores 55, and in a bed (70) 70: 100 at the place's quality.
-	setupArrivedOnChain(colonist, "human/sleep", NeedType::Energy, bedWhereHeStands(colonist, "SleepingSpot"));
-	setNeedValue(colonist, NeedType::Energy, 20.0F);
+	setupArrivedOnChain(colonist, "human/sleep", "energy", bedWhereHeStands(colonist, "SleepingSpot"));
+	setNeedValue(colonist, "energy", 20.0F);
 	world->update(0.1F);
 	world->update(480.0F);
-	EXPECT_NEAR(needs->get(NeedType::Energy).value, 75.0F, 1e-4F); // 20 + 55
+	EXPECT_NEAR(needs->get("energy").value, 75.0F, 1e-4F); // 20 + 55
 
-	setupArrivedOnChain(colonist, "human/sleep", NeedType::Energy, bedWhereHeStands(colonist));
-	setNeedValue(colonist, NeedType::Energy, 20.0F);
+	setupArrivedOnChain(colonist, "human/sleep", "energy", bedWhereHeStands(colonist));
+	setNeedValue(colonist, "energy", 20.0F);
 	world->update(0.1F);
 	world->update(480.0F);
-	EXPECT_NEAR(needs->get(NeedType::Energy).value, 90.0F, 1e-4F); // 20 + 70
+	EXPECT_NEAR(needs->get("energy").value, 90.0F, 1e-4F); // 20 + 70
 }
 
 // The relief for both, Bladder at 20 and Digestion at 25: both relieved, 5 game minutes, a pile where he stands. The bowels
@@ -836,13 +837,13 @@ TEST_F(ActionSystemTest, SleepRestorationAffectedByQuality) {
 TEST_F(ActionSystemTest, EachReliefRelievesItsNeedsAndTakesItsTime) {
 	const glm::vec2 bothAt{0.0F, 0.0F};
 	auto			both = createColonist(bothAt);
-	setNeedValue(both, NeedType::Bladder, 20.0F);
-	setNeedValue(both, NeedType::Digestion, 25.0F);
-	setupArrivedOnChain(both, "human/relieve_both", NeedType::Bladder);
+	setNeedValue(both, "bladder", 20.0F);
+	setNeedValue(both, "digestion", 25.0F);
+	setupArrivedOnChain(both, "human/relieve_both", "bladder");
 	auto poopOnly = createColonist({10.0F, 0.0F});
-	setNeedValue(poopOnly, NeedType::Digestion, 60.0F);
-	setNeedValue(poopOnly, NeedType::Bladder, 35.0F);
-	setupArrivedOnChain(poopOnly, "human/relieve_bowels", NeedType::Digestion);
+	setNeedValue(poopOnly, "digestion", 60.0F);
+	setNeedValue(poopOnly, "bladder", 35.0F);
+	setupArrivedOnChain(poopOnly, "human/relieve_bowels", "digestion");
 
 	world->update(0.1F);
 	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(both), "human/relieve_both"));
@@ -851,22 +852,22 @@ TEST_F(ActionSystemTest, EachReliefRelievesItsNeedsAndTakesItsTime) {
 	world->update(5.0F);
 
 	const auto* bothNeeds = world->getComponent<NeedsComponent>(both);
-	EXPECT_FLOAT_EQ(bothNeeds->get(NeedType::Bladder).value, 100.0F);
-	EXPECT_FLOAT_EQ(bothNeeds->get(NeedType::Digestion).value, 100.0F);
+	EXPECT_FLOAT_EQ(bothNeeds->get("bladder").value, 100.0F);
+	EXPECT_FLOAT_EQ(bothNeeds->get("digestion").value, 100.0F);
 	bool pileWhereBothStood = false;
 	for (auto [entity, position, appearance] : world->view<Position, Appearance>()) {
 		pileWhereBothStood = pileWhereBothStood || (appearance.defName == "Misc_BioPile" && position.value == bothAt);
 	}
 	EXPECT_TRUE(pileWhereBothStood);
 	const auto* poopNeeds = world->getComponent<NeedsComponent>(poopOnly);
-	EXPECT_FLOAT_EQ(poopNeeds->get(NeedType::Digestion).value, 100.0F);
-	EXPECT_FLOAT_EQ(poopNeeds->get(NeedType::Bladder).value, 35.0F) << "the bowels' relief leaves the bladder";
+	EXPECT_FLOAT_EQ(poopNeeds->get("digestion").value, 100.0F);
+	EXPECT_FLOAT_EQ(poopNeeds->get("bladder").value, 35.0F) << "the bowels' relief leaves the bladder";
 }
 
 TEST_F(ActionSystemTest, PoopingSpawnsBioPile) {
 	auto colonist = createColonist({0.0F, 0.0F});
-	setupArrivedOnChain(colonist, "human/relieve_bowels", NeedType::Digestion);
-	setNeedValue(colonist, NeedType::Digestion, 20.0F); // Low digestion
+	setupArrivedOnChain(colonist, "human/relieve_bowels", "digestion");
+	setNeedValue(colonist, "digestion", 20.0F); // Low digestion
 
 	// Count entities before (just the colonist)
 	int entitiesBefore = 0;
@@ -906,9 +907,9 @@ TEST_F(ActionSystemTest, PoopingSpawnsBioPile) {
 
 TEST_F(ActionSystemTest, PeeingDoesNotSpawnBioPile) {
 	auto colonist = createColonist({0.0F, 0.0F});
-	setupArrivedOnChain(colonist, "human/relieve_bladder", NeedType::Bladder);
-	setNeedValue(colonist, NeedType::Bladder, 20.0F);	// Low bladder
-	setNeedValue(colonist, NeedType::Digestion, 100.0F); // Full digestion (no poop needed)
+	setupArrivedOnChain(colonist, "human/relieve_bladder", "bladder");
+	setNeedValue(colonist, "bladder", 20.0F);	// Low bladder
+	setNeedValue(colonist, "digestion", 100.0F); // Full digestion (no poop needed)
 
 	// Count entities before
 	int entitiesBefore = 0;
@@ -3349,12 +3350,12 @@ class ActionSystemTimeTest : public ::testing::Test {
 		auto colonist = createColonist();
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 3);
 		auto* needs = world->getComponent<NeedsComponent>(colonist);
-		needs->get(NeedType::Hunger).value = hungerValue;
+		needs->get("hunger").value = hungerValue;
 		ChainTarget here;
 		here.kind = ChainTarget::Kind::Place;
 		const ChainRun run = ecs::testing::startChainAt(
 			*world, ecs::testing::shippedEntries(), colonist, "human/eat_from_pack", 0,
-			{.target = here, .entryKind = ChainEntryKind::Need, .needs = needs->bitOf(NeedType::Hunger)}
+			{.target = here, .entryKind = ChainEntryKind::Need, .needs = needs->bitOf("hunger")}
 		);
 		EXPECT_EQ(run, ChainRun::Running);
 		return colonist;
@@ -3384,7 +3385,7 @@ TEST_F(ActionSystemTimeTest, PausedFreezesActionProgress) {
 	EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/eat"));
 	EXPECT_FLOAT_EQ(action->elapsed, 0.0F) << "Paused scaledDt is 0, so no progress accrues";
 	EXPECT_LT(action->progress(), 1.0F);
-	EXPECT_FLOAT_EQ(needs->get(NeedType::Hunger).value, 30.0F) << "Need not restored - action never completed";
+	EXPECT_FLOAT_EQ(needs->get("hunger").value, 30.0F) << "Need not restored - action never completed";
 }
 
 // Resuming from pause lets a frozen action progress again.

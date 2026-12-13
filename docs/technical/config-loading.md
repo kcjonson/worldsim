@@ -185,8 +185,9 @@ A need is a `<need>` entry of a behavior, with its three levels and how its leve
 brings, a mod's included; any other name is an error, and a creature without the need is not restored.
 
 Once the library loads clean, `ecs::NeedLevels::load` (libs/sim/ecs/NeedLevels.h) reads the human's needs, in
-the creature's order, into its need list: each need's id, label, levels, drain, and mood cost, and the slot of
-each need `NeedType` names (hunger, thirst, energy, bladder, digestion, hygiene, recreation, temperature). `loadGameConfig` returns it beside the library. The
+the creature's order, into its need list: each need's id, label, levels, drain, and mood cost. That order is the one
+two equally pressing needs go in (the human's: hunger, thirst, energy, bladder, digestion, hygiene, recreation,
+temperature). `loadGameConfig` returns it beside the library. The
 list holds whatever needs the human's behaviors and `<creature>` files bring, a mod's included, up to 16
 (`ecs::kNeedCapacity`). More than 16 is an error naming the creature; a `<drains>`'s `<rate>` rows are the
 decay's, compiled with the other row conditions (`NeedsDecaySystem::setRates`); no
