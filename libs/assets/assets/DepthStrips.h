@@ -86,7 +86,8 @@ namespace assets {
 
 	/// Cuts a collider whose every interval is occupied (a wall graph's footprint): a strip for each interval of each
 	/// band, merged left to right. The rings are the collider's boundary loops, concave or not, the collider on the same
-	/// side of each: a hole winds against the loop around it.
+	/// side of each: a hole winds against the loop around it. No two intervals of a band are joined across a gap,
+	/// however narrow: two walls that near are a far one and a near one, not one thing.
 	[[nodiscard]] StripCut cutDepthStrips(std::span<const std::vector<glm::vec2>> colliderRings, const ViewConfig& config);
 
 	/// Cuts a collider that convex occupants stand on (a placed item's parts): an interval holds a strip when an

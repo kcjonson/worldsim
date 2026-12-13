@@ -3117,27 +3117,321 @@ namespace {
 		EXPECT_FALSE(boxOf(risen, wallColor).empty());
 	}
 
+	// Sections 7.1 and 8.2: what is nearer the viewer is over what is farther, whatever their heights. A U whose north
+	// bar stands whole and whose south bar is a quarter built, the bars 0.02 m (nearer than the outline is wide), 0.1 m,
+	// 0.25 m, and 0.5 m apart, square to the screen and turned, in both views, the wall that joins them at either
+	// height: over the middle of the south bar's cap, which the full-height view lifts onto the north bar's face, the
+	// last fill drawn is the south bar's. And three walls in one line north to south, the middle one short and the
+	// lowest: the southern wall's cap, lifted past the middle wall onto the northern wall's step face, is over it.
+	TEST_F(WallViewTest, ANearerWallIsOverAFartherOne) {
+		fullHeightSteps = 50;
+		const cedar::Color far{0.8F, 0.2F, 0.2F, 1.0F};
+		const cedar::Color near{0.2F, 0.2F, 0.8F, 1.0F};
+		const cedar::Color between{0.2F, 0.7F, 0.2F, 1.0F};
+		const double	   wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		// The last whole fill drawn over a point in plan metres, and whether anything in `under` is drawn there too.
+		struct Top {
+			std::optional<cedar::Color> color;
+			bool						overUnder = false;
+		};
+		const auto topmostAt = [&](const worldview::WallView& drawn, glm::dvec2 point, const cedar::Color& under) {
+			const auto x = static_cast<float>(point.x - static_cast<double>(origin.x) * 0.001);
+			const auto y = static_cast<float>(point.y - static_cast<double>(origin.y) * 0.001);
+			Top		   top;
+			eachStripTriangle(drawn, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
+				const bool whole = std::all_of(corners.begin(), corners.end(), [](const DrawnVertex& corner) { return corner.color.a > 0.99F; });
+				if (whole && holdsWithin(corners, x, y)) {
+					top.color = corners[0].color;
+					top.overUnder = top.overUnder || tonedFrom(corners[0].color, under);
+				}
+			});
+			return top;
+		};
+		std::size_t overlapped = 0;
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			look = wallLook;
+			const double liftOf = wallHeight * static_cast<double>(worldview::wallLiftFor(look, config)) / 50.0;
+			for (const float density : {24.0F, 96.0F}) {
+				pixelsPerMeter = density;
+				for (const double degrees : {0.0, 20.0, 301.3}) {
+					const double radians = degrees * std::numbers::pi / 180.0;
+					const auto	 at = [&](double along, double across) {
+						  return Vec2i64{
+							  std::llround(along * std::cos(radians) - across * std::sin(radians)),
+							  std::llround(along * std::sin(radians) + across * std::cos(radians)),
+						  };
+					};
+					for (const double gap : {20.0, 100.0, 250.0, 500.0}) {
+						for (const bool joinerWhole : {false, true}) {
+							world = construction::ConstructionWorld();
+							const SegmentId north = wall(at(0.0, 0.0), at(4000.0, 0.0));
+							const SegmentId joiner = wall(at(0.0, 0.0), at(0.0, gap + 200.0));
+							const SegmentId south = wall(at(0.0, gap + 200.0), at(4000.0, gap + 200.0));
+							segmentColor = {{north, far}, {joiner, joinerWhole ? far : near}, {south, near}};
+							heightStepsOf = {{south, 13}};
+							if (!joinerWhole) {
+								heightStepsOf[joiner] = 13;
+							}
+							const worldview::WallView drawn = view();
+							ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+							for (const double along : {1000.0, 2000.0, 3000.0}) {
+								const Vec2i64	 ground = at(along, gap + 200.0);
+								const glm::dvec2 onTheCap{static_cast<double>(ground.x) * 0.001, static_cast<double>(ground.y) * 0.001 - 13.0 * liftOf};
+								const Top		 top = topmostAt(drawn, onTheCap, far);
+								ASSERT_TRUE(top.color.has_value()) << degrees << " degrees, " << gap << " mm, " << density << " px a metre";
+								EXPECT_TRUE(sameColor(*top.color, near))
+									<< "the far wall is drawn over the near one's cap: " << worldview::wallViewName(look) << ", " << degrees << " degrees, " << gap
+									<< " mm apart, " << density << " px a metre, the joining wall " << (joinerWhole ? "whole" : "a quarter built") << ", "
+									<< along << " mm along";
+								overlapped += top.overUnder ? 1 : 0;
+							}
+						}
+					}
+				}
+				// Three walls in one line, north to south: whole, a tenth built and 0.3 m long, and two thirds built.
+				world = construction::ConstructionWorld();
+				const SegmentId northern = wall({0, 0}, {0, 2000});
+				const SegmentId middle = wall({0, 2000}, {0, 2300});
+				const SegmentId southern = wall({0, 2300}, {0, 4300});
+				segmentColor = {{northern, far}, {middle, between}, {southern, near}};
+				heightStepsOf = {{middle, 5}, {southern, 34}};
+				const worldview::WallView inLine = view();
+				ASSERT_TRUE(inLine.error.empty()) << inLine.error;
+				for (const double south : {2350.0, 2400.0, 3000.0}) {
+					const Top top = topmostAt(inLine, {0.0, south * 0.001 - 34.0 * liftOf}, far);
+					ASSERT_TRUE(top.color.has_value()) << south;
+					EXPECT_TRUE(sameColor(*top.color, near))
+						<< "the northern wall is drawn over the southern one's cap: " << worldview::wallViewName(look) << ", " << density << " px a metre, " << south;
+					overlapped += top.overUnder ? 1 : 0;
+				}
+			}
+		}
+		EXPECT_GT(overlapped, 0U) << "no sample lay over the far wall, so nothing was tested";
+	}
+
+	// Sections 7.1 and 8.2: a wireframe's lines are over the wall rising inside them wherever the two cross, in every
+	// strip, so a line is one tone along its whole length and never under the wall's dark stroke in one strip and over
+	// it in the next. Walls at an angle, half built, alone and with a door and a window, in both views: no fill or
+	// stroke of what stands is drawn after a piece of the line it lies over.
+	TEST_F(WallViewTest, AWireframeIsOverItsRisingWall) {
+		fullHeightSteps = 50;
+		struct Drawn {
+			std::array<DrawnVertex, 3> corners;
+			bool					   line = false;
+		};
+		std::size_t lines = 0;
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			for (const float density : {24.0F, 48.0F, 96.0F}) {
+				for (const double degrees : {45.0, 301.3, 100.0}) {
+					for (const bool openings : {false, true}) {
+						look = wallLook;
+						pixelsPerMeter = density;
+						world = construction::ConstructionWorld();
+						const double	radians = degrees * std::numbers::pi / 180.0;
+						const SegmentId segment = wall(
+							{0, 0}, {std::llround(5000.0 * std::cos(radians)), std::llround(5000.0 * std::sin(radians))}, "Standard", FoundationState::Blueprint
+						);
+						if (openings) {
+							ASSERT_NE(world.addOpening(segment, 0.3F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
+							ASSERT_NE(world.addOpening(segment, 0.7F, "Window", "Wood", "Regular"), construction::kInvalidOpening);
+						}
+						heightStepsOf = {{segment, 25}};
+						const worldview::WallView drawn = view();
+						ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+						std::vector<Drawn> inOrder;
+						eachStripTriangle(drawn, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
+							inOrder.push_back({.corners = corners, .line = sameTint(corners[0].color, blueprintLineColor)});
+						});
+						std::size_t under = 0;
+						for (std::size_t index = 0; index < inOrder.size(); ++index) {
+							const std::array<DrawnVertex, 3>& piece = inOrder[index].corners;
+							// The line's core: its feather thins to nothing and says nothing of what is over it.
+							if (!inOrder[index].line ||
+								!std::all_of(piece.begin(), piece.end(), [&](const DrawnVertex& corner) { return corner.color.a > blueprintLineColor.a - 0.01F; })) {
+								continue;
+							}
+							++lines;
+							const float x = (piece[0].x + piece[1].x + piece[2].x) / 3.0F;
+							const float y = (piece[0].y + piece[1].y + piece[2].y) / 3.0F;
+							for (std::size_t later = index + 1; later < inOrder.size(); ++later) {
+								const std::array<DrawnVertex, 3>& over = inOrder[later].corners;
+								if (!inOrder[later].line &&
+									std::all_of(over.begin(), over.end(), [](const DrawnVertex& corner) { return corner.color.a > 0.5F; }) &&
+									holdsWithin(over, x, y)) {
+									++under;
+									break;
+								}
+							}
+						}
+						EXPECT_EQ(under, 0U) << "pieces of the line under the wall: " << worldview::wallViewName(look) << ", " << density << " px a metre, "
+											 << degrees << " degrees" << (openings ? ", with openings" : "");
+					}
+				}
+			}
+		}
+		EXPECT_GT(lines, 0U);
+	}
+
+	// Section 7.8: where blueprint walls that are lines meet, the joint is the line's own tone. The line is not
+	// opaque, so one band run on over another would show as a darker patch. A corner, a tee, a crossing, a closed room,
+	// a corner of two thicknesses, a tee at an angle, and a wall drawn onto the middle of another (which splits it
+	// there, so the two are one wireframe), far out: no pixel is under more of the line than the line's own opacity,
+	// over the whole drawing in the short-wall view, where a line wall's wireframe is its line alone, and round each
+	// joint at the lift in the full-height view, where lines of other edges cross elsewhere.
+	TEST_F(WallViewTest, BlueprintLinesMeetAtTheLinesOwnTone) {
+		pixelsPerMeter = 8.0F;
+		enum class Plan : std::uint8_t { Corner, Tee, Crossing, Room, UnlikeCorner, SlantedTee, OntoTheMiddle };
+		const double wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			look = wallLook;
+			const double lift = wallHeight * static_cast<double>(worldview::wallLiftFor(look, config));
+			for (const Plan plan : {Plan::Corner, Plan::Tee, Plan::Crossing, Plan::Room, Plan::UnlikeCorner, Plan::SlantedTee, Plan::OntoTheMiddle}) {
+				world = construction::ConstructionWorld();
+				const auto blueprint = [&](Vec2i64 from, Vec2i64 to, const char* thickness = "Standard") {
+					return wall(from, to, thickness, FoundationState::Blueprint);
+				};
+				std::vector<glm::dvec2> joints{{2.0, 0.0}};
+				switch (plan) {
+					case Plan::Corner:
+						blueprint({0, 0}, {4000, 0});
+						blueprint({4000, 0}, {4000, 3000});
+						joints = {{4.0, 0.0}};
+						break;
+					case Plan::Tee:
+						blueprint({0, 0}, {2000, 0});
+						blueprint({2000, 0}, {4000, 0});
+						blueprint({2000, 0}, {2000, 3000});
+						break;
+					case Plan::Crossing:
+						blueprint({0, 0}, {2000, 0});
+						blueprint({2000, 0}, {4000, 0});
+						blueprint({2000, 0}, {2000, 3000});
+						blueprint({2000, 0}, {2000, -3000});
+						break;
+					case Plan::Room:
+						blueprint({0, 0}, {4000, 0});
+						blueprint({4000, 0}, {4000, 3000});
+						blueprint({4000, 3000}, {0, 3000});
+						blueprint({0, 3000}, {0, 0});
+						joints = {{0.0, 0.0}, {4.0, 0.0}, {4.0, 3.0}, {0.0, 3.0}};
+						break;
+					case Plan::UnlikeCorner:
+						blueprint({0, 0}, {4000, 0}, "Light");
+						blueprint({4000, 0}, {4000, 3000});
+						joints = {{4.0, 0.0}};
+						break;
+					case Plan::SlantedTee:
+						blueprint({0, 0}, {2000, 0});
+						blueprint({2000, 0}, {4000, 0});
+						blueprint({2000, 0}, {3500, 2600});
+						break;
+					case Plan::OntoTheMiddle:
+						blueprint({0, 0}, {4000, 0});
+						blueprint({2000, 0}, {2000, 3000});
+						break;
+				}
+				const worldview::WallView drawn = view();
+				ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+				if (plan == Plan::OntoTheMiddle) {
+					EXPECT_EQ(shape.segments.size(), 3U) << "the wall drawn onto is two walls that meet the third at its end";
+				}
+				const float originX = static_cast<float>(origin.x) * kMillimetre;
+				const float originY = static_cast<float>(origin.y) * kMillimetre;
+				// The line's coverage at each point of a grid, eight points to a pixel's side, over the plan and the lift.
+				constexpr int	   kPerPixel = 8;
+				const float		   step = 1.0F / pixelsPerMeter / kPerPixel;
+				constexpr float	   kWest = -0.5F;
+				constexpr float	   kNorth = -3.5F;
+				const int		   columns = static_cast<int>(std::ceil(5.0F / step));
+				const int		   rows = static_cast<int>(std::ceil(7.0F / step));
+				std::vector<float> coverage(static_cast<std::size_t>(columns) * rows, 0.0F);
+				eachStripTriangle(drawn, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
+					if (!sameTint(corners[0].color, blueprintLineColor)) {
+						return;
+					}
+					const glm::dvec2 first{corners[0].x + originX, corners[0].y + originY};
+					const glm::dvec2 second{corners[1].x + originX, corners[1].y + originY};
+					const glm::dvec2 third{corners[2].x + originX, corners[2].y + originY};
+					const double	 doubled = (second.x - first.x) * (third.y - first.y) - (second.y - first.y) * (third.x - first.x);
+					if (std::abs(doubled) < 1e-12) {
+						return;
+					}
+					const auto column = [&](double x) { return std::clamp(static_cast<int>(std::floor((x - kWest) / step)), 0, columns - 1); };
+					const auto row = [&](double y) { return std::clamp(static_cast<int>(std::floor((y - kNorth) / step)), 0, rows - 1); };
+					for (int down = row(std::min({first.y, second.y, third.y})); down <= row(std::max({first.y, second.y, third.y})); ++down) {
+						for (int across = column(std::min({first.x, second.x, third.x})); across <= column(std::max({first.x, second.x, third.x})); ++across) {
+							const glm::dvec2 point{kWest + (across + 0.5) * step, kNorth + (down + 0.5) * step};
+							const double	 toSecond = ((point.x - first.x) * (third.y - first.y) - (point.y - first.y) * (third.x - first.x)) / doubled;
+							const double	 toThird = ((second.x - first.x) * (point.y - first.y) - (second.y - first.y) * (point.x - first.x)) / doubled;
+							if (toSecond < 0.0 || toThird < 0.0 || toSecond + toThird > 1.0) {
+								continue;
+							}
+							const double alpha =
+								corners[0].color.a * (1.0 - toSecond - toThird) + corners[1].color.a * toSecond + corners[2].color.a * toThird;
+							coverage[static_cast<std::size_t>(down) * columns + across] += static_cast<float>(alpha);
+						}
+					}
+				});
+				// The most of the line over any pixel: the mean over a pixel's box, wherever the box lies.
+				const auto mostOver = [&](float west, float north, float east, float south) {
+					float	   most = 0.0F;
+					glm::dvec2 where{};
+					for (int down = 0; down + kPerPixel <= rows; ++down) {
+						for (int across = 0; across + kPerPixel <= columns; ++across) {
+							const float x = kWest + (static_cast<float>(across) + kPerPixel * 0.5F) * step;
+							const float y = kNorth + (static_cast<float>(down) + kPerPixel * 0.5F) * step;
+							if (x < west || x > east || y < north || y > south) {
+								continue;
+							}
+							float sum = 0.0F;
+							for (int inDown = 0; inDown < kPerPixel; ++inDown) {
+								for (int inAcross = 0; inAcross < kPerPixel; ++inAcross) {
+									sum += coverage[static_cast<std::size_t>(down + inDown) * columns + across + inAcross];
+								}
+							}
+							if (sum / (kPerPixel * kPerPixel) > most) {
+								most = sum / (kPerPixel * kPerPixel);
+								where = {x, y};
+							}
+						}
+					}
+					return std::pair{most, where};
+				};
+				EXPECT_GT(mostOver(-1e9F, -1e9F, 1e9F, 1e9F).first, 0.5F * blueprintLineColor.a);
+				const float limit = blueprintLineColor.a * 1.03F;
+				if (look == worldview::WallLook::ShortWalls) {
+					const auto [most, where] = mostOver(-1e9F, -1e9F, 1e9F, 1e9F);
+					EXPECT_LE(most, limit) << "short, plan " << static_cast<int>(plan) << ", at " << where.x << ", " << where.y;
+				} else {
+					for (const glm::dvec2 joint : joints) {
+						const auto x = static_cast<float>(joint.x);
+						const auto y = static_cast<float>(joint.y - lift);
+						const auto [most, where] = mostOver(x - 0.3F, y - 0.3F, x + 0.3F, y + 0.3F);
+						EXPECT_LE(most, limit) << "full, plan " << static_cast<int>(plan) << ", the joint at " << joint.x << ", " << joint.y << ", at "
+											   << where.x << ", " << where.y;
+					}
+				}
+			}
+		}
+	}
+
 	// Sections 5.6, 7.8, and 8.2 as work goes on, on walls at an angle, in both views, at a level that cuts notches.
-	// Walls under work round a corner with the joining wall half as far along, a wall under work with a door and a
-	// window, and a built wall with both being torn down. At each step, two of them neighbours: the view builds, the
-	// strips tile every chunk and cover what the uncut view covers in each colour, and what stands covers no less than
-	// at the step before. A blueprint with no work done is its wireframe alone, and the wireframe is the same at every
-	// step after; at the last step it draws what the walls built draw. A wall torn down draws no wireframe, and
-	// nothing at step 0. The lists below are a part of the whole: every step, 0, 20, 45, 90, and 301.3 degrees, the
-	// three thicknesses, 8, 16, 24, 48, and 96 px a metre, a wall alone and a tee, 45,900 views, which is too many for
-	// this suite and is run by widening the lists when this code changes. Over the whole, what stands measures less
-	// than at the step before at 71 steps, each accounted for. At 57 a Heavy wall's taper, a whole number of
-	// millimetres at each step, takes back up to 0.0014 square metres. The rest are walls drawn as lines in the
-	// full-height view: at 12 a wall rises over its built door's head, and the band over the door turns from the door's
-	// colour to the wall's line; at 2 a corner's two lines, cut square across each other while their heights differ,
-	// are mitred into one at the last step.
+	// Walls under work round a corner, at a crossing, and in line at two thicknesses, the joining walls half as far
+	// along; a wall under work with a door and a window; and a built wall with both being torn down. At each step, two
+	// of them neighbours: the view builds, the strips tile every chunk and cover what the uncut view covers in each
+	// colour, and what stands measures no less than at the step before but for 5.6's bound a metre of outline. A
+	// blueprint with no work done is its wireframe alone, and the wireframe is the same at every step after; at the
+	// last step it draws what the walls built draw. A wall torn down draws no wireframe, and nothing at step 0. The
+	// lists below are a part of the whole, which is too many views for this suite and is run by widening them when
+	// this code changes: every step, 0, 20, 45, 90, and 301.3 degrees, the three thicknesses, 8, 16, 24, 48, and 96
+	// px a metre, and every plan. The whole asserts what the part does.
 	TEST_F(WallViewTest, AWallRisesAndFallsInItsStrips) {
 		static constexpr std::array kSteps{0, 1, 18, 19, 50};
 		static constexpr std::array kDegrees{301.3};
 		static constexpr std::array kThicknesses{"Standard"};
 		static constexpr std::array kDensities{48.0F};
-		enum class Plan : std::uint8_t { Alone, Corner, Tee, Openings, TornDown, TornDownOpenings };
-		static constexpr std::array kPlans{Plan::Corner, Plan::Openings, Plan::TornDownOpenings};
+		enum class Plan : std::uint8_t { Alone, Corner, Tee, Crossing, InLineUnlike, Openings, TornDown, TornDownOpenings };
+		static constexpr std::array kPlans{Plan::Corner, Plan::Crossing, Plan::InLineUnlike, Plan::Openings, Plan::TornDownOpenings};
 		fullHeightSteps = 50;
 		const assets::StyleColor& glassStyle = assets::ConstructionRegistry::Get().rendering().opening.glassColor;
 		const cedar::Color		  glass{glassStyle.r, glassStyle.g, glassStyle.b, glassStyle.a};
@@ -3157,9 +3451,19 @@ namespace {
 				  };
 			};
 			Laid laid;
-			if (plan == Plan::Tee) {
+			if (plan == Plan::Tee || plan == Plan::Crossing) {
 				laid.leading = {wall(at(0.0, 0.0), at(2500.0, 0.0), thickness, state), wall(at(2500.0, 0.0), at(5000.0, 0.0), thickness, state)};
 				laid.joining = {wall(at(2500.0, 0.0), at(2500.0, 3000.0), thickness, state)};
+				if (plan == Plan::Crossing) {
+					laid.joining.push_back(wall(at(2500.0, 0.0), at(2500.0, -3000.0), thickness, state));
+				}
+				return laid;
+			}
+			if (plan == Plan::InLineUnlike) {
+				// Two walls in one line, of two thicknesses and two heights.
+				const std::string other = thickness == "Standard" ? "Heavy" : thickness == "Heavy" ? "Light" : "Standard";
+				laid.leading = {wall(at(0.0, 0.0), at(2500.0, 0.0), thickness, state)};
+				laid.joining = {wall(at(2500.0, 0.0), at(5000.0, 0.0), other, state)};
 				return laid;
 			}
 			laid.leading = {wall(at(0.0, 0.0), at(5000.0, 0.0), thickness, state)};
@@ -3177,26 +3481,40 @@ namespace {
 			}
 			return laid;
 		};
-		// What stands: the whole triangles in a wall's, an opening's, or the glass's colour at any tone.
-		const auto standingIn = [&](const worldview::WallView& drawn) {
+		// What stands: the whole triangles in a wall's, an opening's, or the glass's colour at any tone, or in a line
+		// wall's colour, whole being the colour's own opacity (the glass is not opaque). Whether any of it is a line
+		// wall's.
+		struct Standing {
 			double area = 0.0;
+			bool   lines = false;
+		};
+		const auto standingIn = [&](const worldview::WallView& drawn) {
+			Standing standing;
 			eachStripTriangle(drawn, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
+				bool line = true;
 				for (const DrawnVertex& corner : corners) {
-					if (corner.color.a < 0.99F || sameTint(corner.color, blueprintLineColor) ||
-						!(tonedFrom(corner.color, wallColor) || tonedFrom(corner.color, openingColor) || tonedFrom(corner.color, glass))) {
+					line = line && sameTint(corner.color, lineColor());
+					const float whole = tonedFrom(corner.color, glass) ? glass.a : 1.0F;
+					if (corner.color.a < 0.99F * whole || sameTint(corner.color, blueprintLineColor) ||
+						!(line || tonedFrom(corner.color, wallColor) || tonedFrom(corner.color, openingColor) || tonedFrom(corner.color, glass))) {
 						return;
 					}
 				}
-				area += std::abs(doubledArea(corners)) * 0.5;
+				standing.area += std::abs(doubledArea(corners)) * 0.5;
+				standing.lines = standing.lines || line;
 			});
-			return area;
+			return standing;
 		};
+		// Section 5.6: what stands measures no less at a step than at the one before, but for the whole millimetres its
+		// inset is held to: under a millimetre along the outline.
+		constexpr double kShrinkMetersOfOutline = 0.001;
 		struct Counts {
 			std::size_t views = 0;
 			std::size_t failed = 0;
 			std::size_t notTiled = 0;
 			std::size_t notCoveredOnce = 0;
-			std::size_t shrank = 0;
+			double		largestShrinkOfOutline = 0.0; // square metres a metre of the graph's outline
+			std::size_t shrankPastTheLines = 0;
 			std::size_t filledWithNoWork = 0;
 			std::size_t wireframeMoved = 0;
 			std::size_t wireframeOnATeardown = 0;
@@ -3216,8 +3534,17 @@ namespace {
 							const worldview::WallView built = view();
 							const ChunkTally		  builtTally = tallyOf(built);
 							const Laid				  laid = lay(plan, degrees, thickness, tornDown ? FoundationState::Built : FoundationState::Blueprint);
-							double					  standingBelow = 0.0;
+							Standing				  standingBelow;
 							double					  wireframe = 0.0;
+							// The outline is no shorter than twice each wall's length and thickness.
+							double outlineMeters = 0.0;
+							double widestLine = 0.0;
+							for (const geometry::WallSegment& segment : shape.geometrySegments) {
+								const double thicknessMeters = static_cast<double>(segment.halfThicknessMm) * 0.002;
+								const glm::dvec2 run{static_cast<double>(segment.b.x - segment.a.x), static_cast<double>(segment.b.y - segment.a.y)};
+								outlineMeters += 2.0 * (glm::length(run) * 0.001 + thicknessMeters);
+								widestLine = std::max({widestLine, thicknessMeters, static_cast<double>(config.walls.strokeMinimumPixels / density) + 0.001});
+							}
 							for (const int steps : kSteps) {
 								for (const SegmentId segment : laid.leading) {
 									heightStepsOf[segment] = static_cast<std::uint16_t>(steps);
@@ -3255,8 +3582,17 @@ namespace {
 										   std::abs(stripsTally.alphaByColor.at(color) - wholeTally.alphaByColor.at(color)) <= 1e-4;
 								}
 								counts.notCoveredOnce += once ? 0 : 1;
-								const double standing = standingIn(strips);
-								counts.shrank += standing < standingBelow - 1e-6 ? 1 : 0;
+								const Standing standing = standingIn(strips);
+								const double   shrink = standingBelow.area - standing.area;
+								if (!standingBelow.lines) {
+									counts.largestShrinkOfOutline = std::max(counts.largestShrinkOfOutline, shrink / outlineMeters);
+								} else {
+									// Lines of two heights are cut square across each other where they meet, and at the last
+									// step, at one height, are cut to each other: each meeting gives up what was drawn twice,
+									// under a line's width squared.
+									const double twice = steps == 50 ? static_cast<double>(shape.geometrySegments.size()) * widestLine * widestLine : 0.0;
+									counts.shrankPastTheLines += shrink > kShrinkMetersOfOutline * outlineMeters + twice ? 1 : 0;
+								}
 								standingBelow = standing;
 								const double lines = coverageOf(strips, blueprintLineColor);
 								if (tornDown) {
@@ -3264,7 +3600,7 @@ namespace {
 									counts.filledWithNoWork += steps == 0 && strips.vertexCount != 0 ? 1 : 0;
 								} else if (steps == 0) {
 									wireframe = lines;
-									counts.filledWithNoWork += standing > 0.0 || !(lines > 0.0) ? 1 : 0;
+									counts.filledWithNoWork += standing.area > 0.0 || !(lines > 0.0) ? 1 : 0;
 								} else if (steps < 50) {
 									counts.wireframeMoved += std::abs(lines - wireframe) > 1e-3 ? 1 : 0;
 								}
@@ -3288,7 +3624,8 @@ namespace {
 		EXPECT_EQ(counts.failed, 0U);
 		EXPECT_EQ(counts.notTiled, 0U);
 		EXPECT_EQ(counts.notCoveredOnce, 0U);
-		EXPECT_EQ(counts.shrank, 0U);
+		EXPECT_LE(counts.largestShrinkOfOutline, kShrinkMetersOfOutline);
+		EXPECT_EQ(counts.shrankPastTheLines, 0U);
 		EXPECT_EQ(counts.filledWithNoWork, 0U);
 		EXPECT_EQ(counts.wireframeMoved, 0U);
 		EXPECT_EQ(counts.wireframeOnATeardown, 0U);
