@@ -1,7 +1,7 @@
 # Scenario 18: Colonist thoughts
 
 **Status:** ready  
-**Last verified:** 2026-11-30
+**Last verified:** 2026-11-30; on 2026-12-13 step 24's path was checked against the build (the built page is `build/developer-client/index.html`), and no step was run
 
 A colonist's thoughts show in the info panel's and the dossier's Log tabs, and the held ones with a mood
 effect in the dossier's mood breakdown. Spec: [thoughts.md](../../design/game-systems/colonists/thoughts.md#where-it-shows-in-the-ui).
@@ -35,7 +35,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 21. Read the breakdown's thought rows: one per held thought, its amount and time left ("24 hours left", the game being paused), largest amount first.
 22. Read the Target row: 100 plus the need rows (or 0, when "Needs take mood to 0 at most" shows under them) plus the thought rows (-10, -6 and +5 for the scripted thoughts), within 0.1 for each row, or that sum on the "Clamped" note under it.
 23. Close the dossier and open it on Bob again: it opens at the width and height step 13 noted, long log and all.
-24. Open the developer client (`build/developer-client/index.html`, as a `file://` page) and its Dev Tools tab. The client talks to http://localhost:8081, so the tab steps apply to this game on its default port.
+24. Open the developer client (`build/developer-client/index.html`, as a `file://` page) and its Dev Tools tab. The client talks to http://localhost:8081, so the tab steps apply to this game on its default port. That page is the built client; `apps/developer-client/index.html` is its source and does not open as a file. A Windows build makes it only when configured with `-DBUILD_DEVELOPER_CLIENT=ON`; `npm run build` in `apps/developer-client` makes the same page at `apps/developer-client/dist/index.html`.
 25. Press Refresh: the colonist list and the thought types fill in.
 26. Pick Bob in the colonist list: Give thought and Set attribute turn on.
 27. Pick `Idle musing` in the thought list: it shows as picked.
