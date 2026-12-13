@@ -5,11 +5,18 @@
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
 #include <offset/WallOffset.h>
+#include <polygon/Polygon.h>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <initializer_list>
+#include <numbers>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <test-support/RepoRoot.h>
 #include <vector>
@@ -256,6 +263,204 @@ namespace {
 		const std::vector<WallGraphShape> tapered = wallGraphShapes(world, 0.3);
 		EXPECT_NE(shapeHolding(tapered, near)->shapeHash, shapeHolding(after, near)->shapeHash);
 		EXPECT_EQ(shapeHolding(tapered, near)->footprintHash, shapeHolding(after, near)->footprintHash);
+	}
+
+	// Section 5.7: 4 m square foundations in a frame turned about its origin, each walled flush on the sides named
+	// (0 south, 1 east, 2 north, 3 west, in the frame), as the snap guides place a flush wall: its centre line a half
+	// thickness and 2 mm in from the edge.
+	class WallSeamShapeTest : public WallShapeTest {
+	  protected:
+		static constexpr double kSide = 4000.0;
+
+		[[nodiscard]] Vec2i64 at(double along, double across) const {
+			const double radians = degrees * std::numbers::pi / 180.0;
+			return {
+				std::llround(10000.0 + along * std::cos(radians) - across * std::sin(radians)),
+				std::llround(10000.0 + along * std::sin(radians) + across * std::cos(radians))
+			};
+		}
+
+		std::vector<SegmentId> walled(double left, double bottom, std::initializer_list<int> sides, FoundationState state = FoundationState::Built) {
+			const CommitResult foundation = world.commitFoundation(
+				geometry::Ring{at(left, bottom), at(left + kSide, bottom), at(left + kSide, bottom + kSide), at(left, bottom + kSide)}, "Wood"
+			);
+			EXPECT_TRUE(foundation.ok());
+			world.setState(foundation.id, FoundationState::Built);
+			const double inset = static_cast<double>(ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm + 2);
+			const std::array<Vec2i64, 4> corners{
+				at(left + inset, bottom + inset),
+				at(left + kSide - inset, bottom + inset),
+				at(left + kSide - inset, bottom + kSide - inset),
+				at(left + inset, bottom + kSide - inset)
+			};
+			std::vector<SegmentId> made;
+			for (const int side : sides) {
+				const SegmentCommitResult result = world.commitSegment(
+					corners[static_cast<std::size_t>(side)], corners[static_cast<std::size_t>(side + 1) % 4], "Wood", "Standard", foundation.id, world.version()
+				);
+				EXPECT_TRUE(result.ok());
+				world.setSegmentState(result.id, state);
+				made.push_back(result.id);
+			}
+			return made;
+		}
+
+		struct Outline {
+			std::size_t loops = 0;
+			double		squareMm = 0.0; // the loops' signed areas summed: what the outline encloses
+			bool		simple = true;
+		};
+		static Outline outlineOf(const WallGraphShape& shape) {
+			Outline		   outline;
+			geometry::Ring loop;
+			for (const geometry::OutlineEdge& edge : shape.footprint) {
+				loop.push_back(edge.from);
+				if (edge.to == loop.front()) {
+					++outline.loops;
+					outline.squareMm += geometry::signedAreaDoubled(loop).toDouble() * 0.5;
+					geometry::Ring forward = loop;
+					if (geometry::signedAreaDoubled(forward).sign() < 0) {
+						std::reverse(forward.begin(), forward.end());
+					}
+					outline.simple = outline.simple && geometry::isSimple(forward).pass;
+					loop.clear();
+				}
+			}
+			EXPECT_TRUE(loop.empty()) << "an open loop";
+			return outline;
+		}
+
+		double degrees = 0.0;
+	};
+
+	// Two foundations side by side, each walled on the three sides away from the seam: the two walls on the south and
+	// the two on the north end 204 mm apart across it. One shape whose outline is a room's, an outer loop and an
+	// inner, enclosing the ring of wall whole. Without the closures' ground it is two shapes of one loop each.
+	TEST_F(WallSeamShapeTest, WallsEndToEndAcrossASeamAreOneOutline) {
+		for (const double turned : {0.0, 28.7}) {
+			SCOPED_TRACE(turned);
+			degrees = turned;
+			world = ConstructionWorld();
+			walled(0.0, 0.0, {3, 0, 2});
+			walled(kSide, 0.0, {0, 1, 2});
+			const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+			ASSERT_EQ(shapes.size(), 1U);
+			EXPECT_EQ(shapes.front().fills.size(), 2U);
+			EXPECT_EQ(shapes.front().seamEnds.size(), 4U);
+			const Outline outline = outlineOf(shapes.front());
+			EXPECT_EQ(outline.loops, 2U);
+			EXPECT_TRUE(outline.simple);
+			EXPECT_NEAR(outline.squareMm, 7996.0 * 3996.0 - 7596.0 * 3596.0, 30000.0);
+			EXPECT_EQ(wallRegions(shapes.front(), stepsOf(shapes.front())).size(), 1U) << "built walls a fill joins are one region";
+		}
+	}
+
+	// The left foundation walled all round, the right on its three other sides: the right's south and north walls end
+	// 104 mm short of the left's east wall. One shape, an outer loop and the two rooms' inner ones.
+	TEST_F(WallSeamShapeTest, WallsEndingAgainstAWallAcrossASeamAreOneOutline) {
+		for (const double turned : {0.0, 28.7}) {
+			SCOPED_TRACE(turned);
+			degrees = turned;
+			world = ConstructionWorld();
+			walled(0.0, 0.0, {0, 1, 2, 3});
+			walled(kSide, 0.0, {0, 1, 2});
+			const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+			ASSERT_EQ(shapes.size(), 1U);
+			EXPECT_EQ(shapes.front().fills.size(), 2U);
+			EXPECT_EQ(shapes.front().seamEnds.size(), 2U);
+			const Outline outline = outlineOf(shapes.front());
+			EXPECT_EQ(outline.loops, 3U);
+			EXPECT_TRUE(outline.simple);
+			EXPECT_NEAR(outline.squareMm, 7996.0 * 3996.0 - 3596.0 * 3596.0 - 3800.0 * 3596.0, 30000.0);
+		}
+	}
+
+	// Both walled all round: their walls on the seam stand back to back, 4 mm apart. One shape with one outer loop
+	// round both, where there were two.
+	TEST_F(WallSeamShapeTest, WallsBackToBackAcrossASeamAreOneOutline) {
+		for (const double turned : {0.0, 28.7}) {
+			SCOPED_TRACE(turned);
+			degrees = turned;
+			world = ConstructionWorld();
+			walled(0.0, 0.0, {0, 1, 2, 3});
+			walled(kSide, 0.0, {0, 1, 2, 3});
+			const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+			ASSERT_EQ(shapes.size(), 1U);
+			EXPECT_FALSE(shapes.front().fills.empty());
+			EXPECT_TRUE(shapes.front().seamEnds.empty());
+			const Outline outline = outlineOf(shapes.front());
+			EXPECT_EQ(outline.loops, 3U);
+			EXPECT_TRUE(outline.simple);
+			EXPECT_NEAR(outline.squareMm, 7996.0 * 3996.0 - 2.0 * 3596.0 * 3596.0, 30000.0);
+		}
+	}
+
+	// Two foundations that touch at one corner, both walled all round: one shape, one outer loop round both rooms and
+	// the ground between their corners.
+	TEST_F(WallSeamShapeTest, WallsCornerToCornerAcrossASeamAreOneOutline) {
+		for (const double turned : {0.0, 28.7}) {
+			SCOPED_TRACE(turned);
+			degrees = turned;
+			world = ConstructionWorld();
+			walled(0.0, 0.0, {0, 1, 2, 3});
+			walled(kSide, kSide, {0, 1, 2, 3});
+			const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+			ASSERT_EQ(shapes.size(), 1U);
+			EXPECT_FALSE(shapes.front().fills.empty());
+			const Outline outline = outlineOf(shapes.front());
+			EXPECT_EQ(outline.loops, 3U);
+			EXPECT_TRUE(outline.simple);
+			EXPECT_GT(outline.squareMm, 2.0 * (3996.0 * 3996.0 - 3596.0 * 3596.0) + 8000.0) << "the ground between the corners is wall";
+		}
+	}
+
+	// A seam at every angle: the three shapes of closure along a shared edge give one simple outline with the loops
+	// its rooms have. A blueprint wall is joined as a built one is, and is its own region.
+	TEST_F(WallSeamShapeTest, ASeamAtAnyAngleIsOneSimpleOutline) {
+		std::size_t notOne = 0;
+		std::size_t wrongLoops = 0;
+		std::size_t notSimple = 0;
+		for (int step = 0; step < 96; ++step) {
+			degrees = 3.75 * step + 0.05;
+			// End to end, an end against a wall's side, and back to back: whether each foundation has its wall on the seam.
+			for (const auto& [leftClosed, rightClosed, loops] :
+				 {std::tuple{false, false, std::size_t{2}}, std::tuple{true, false, std::size_t{3}}, std::tuple{true, true, std::size_t{3}}}) {
+				world = ConstructionWorld();
+				if (leftClosed) {
+					walled(0.0, 0.0, {0, 1, 2, 3});
+				} else {
+					walled(0.0, 0.0, {3, 0, 2});
+				}
+				if (rightClosed) {
+					walled(kSide, 0.0, {0, 1, 2, 3});
+				} else {
+					walled(kSide, 0.0, {0, 1, 2});
+				}
+				const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+				if (shapes.size() != 1) {
+					++notOne;
+					continue;
+				}
+				const Outline outline = outlineOf(shapes.front());
+				wrongLoops += outline.loops == loops ? 0 : 1;
+				notSimple += outline.simple ? 0 : 1;
+			}
+		}
+		EXPECT_EQ(notOne, 0U);
+		EXPECT_EQ(wrongLoops, 0U);
+		EXPECT_EQ(notSimple, 0U);
+
+		degrees = 28.7;
+		world = ConstructionWorld();
+		walled(0.0, 0.0, {3, 0, 2});
+		const std::vector<SegmentId>	  planned = walled(kSide, 0.0, {0, 1, 2}, FoundationState::Blueprint);
+		const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+		ASSERT_EQ(shapes.size(), 1U);
+		EXPECT_EQ(shapes.front().fills.size(), 2U);
+		EXPECT_EQ(wallRegions(shapes.front(), stepsOf(shapes.front())).size(), 2U);
+		const std::uint64_t before = shapes.front().shapeHash;
+		world.setSegmentState(planned.front(), FoundationState::Built);
+		EXPECT_NE(wallGraphShapes(world, kTaperFraction).front().shapeHash, before);
 	}
 
 	TEST_F(WallShapeTest, RejectedGraphHashFollowsItsWalls) {

@@ -166,6 +166,18 @@ namespace geometry {
 		return bands.status == OffsetStatus::Ok;
 	}
 
+	// Ground between walls that share no vertex, drawn as wall: what a seam closure
+	// makes solid between two foundations' walls (walls-with-height 5.7). `ring` is
+	// counter-clockwise and lies outside every band and junction of its graph,
+	// along stretches of their edges; `segments` are the walls it joins. The
+	// outlines take it as one more ring of the graph: its corners within the seam
+	// tolerance (3 mm) of a band's or a junction's are that ring's corner, and where
+	// it runs along a ring's edge the two cancel as a band and its junction do.
+	struct WallFill {
+		Ring					 ring;
+		std::vector<std::size_t> segments;
+	};
+
 	// The connected wall graphs among `segments`: indices into it, grouped where
 	// segments share an endpoint position exactly (resolveWallBands' rule for the
 	// walls meeting at a vertex), chained through every shared endpoint. Each
@@ -239,8 +251,13 @@ namespace geometry {
 	// status Ok) resolved them, cut at `gaps`: one list per segment in the same
 	// order, or no lists at all for no openings. Render only; nav does not call it.
 	// Like resolveWallBands it does not depend on segment order or direction.
+	// `fills` are part of the shape: the outline runs round a fill and the walls it
+	// joins as one loop. An edge of a fill left on the outline belongs to the one of
+	// the fill's segments whose face it runs on from, and to the nearest of them
+	// where it runs on from none.
 	WallPiecesAndOutline wallPiecesAndOutline(const std::vector<WallSegment>& segments,
-											  const std::vector<std::vector<WallGap>>& gaps, const WallBands& bands);
+											  const std::vector<std::vector<WallGap>>& gaps, const WallBands& bands,
+											  std::span<const WallFill> fills = {});
 
 	// What an edge of a region's outline lies on: the graph's footprint, or the
 	// boundary with another region (walls-with-height 5.1).
@@ -286,13 +303,16 @@ namespace geometry {
 	// with no sliver. A junction goes to the region of `junctionOwner`'s segment
 	// for it (one per junction of the bands, each incident to its junction). With
 	// every segment in one region the loops are the outline wallPiecesAndOutline
-	// gives, edge for edge, with no seams.
+	// gives, edge for edge, with no seams. A fill goes to the region of
+	// `fillOwner`'s segment for it (one per fill, each one of its fill's segments).
 	WallRegionOutlines wallRegionOutlines(
 		const std::vector<WallSegment>&			 segments,
 		const std::vector<std::vector<WallGap>>& gaps,
 		const WallBands&						 bands,
 		std::span<const std::size_t>			 regionOf,
-		std::span<const std::size_t>			 junctionOwner
+		std::span<const std::size_t>			 junctionOwner,
+		std::span<const WallFill>				 fills = {},
+		std::span<const std::size_t>			 fillOwner = {}
 	);
 
 	// Simplification pass (Clipper2 concept, D2): drop collinear vertices and

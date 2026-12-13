@@ -3156,3 +3156,77 @@ TEST(WallProperties, ShortMixedChainsRejectOrTile) {
 	EXPECT_EQ(sweep.failed, 0) << sweep.report();
 	EXPECT_GT(resolved, sweep.inputs / 4) << resolved << " of " << sweep.inputs << " inputs resolved";
 }
+
+// A fill is one more ring of the shape. Two walls in one line with 204 mm of
+// ground between their ends, and a fill over that ground whose corners are a
+// millimetre or two off the bands' own: one loop round the walls and the fill,
+// enclosing all three, where there were two. As regions, the fill goes to its
+// owner's: with both walls in one region the outline is that loop again, and
+// with the walls in two, each region's loop closes on a seam that names the
+// wall across it, the fill's on the side of the wall it was given to.
+TEST(WallProperties, AFillJoinsTwoWallsInOneOutline) {
+	const std::vector<WallSegment> walls = {{{0, 0}, {2000, 0}, 100}, {{2204, 0}, {4000, 0}, 100}};
+	const WallBands				   bands = resolveWallBands(walls, kDefaultMiterLimit);
+	ASSERT_EQ(bands.status, OffsetStatus::Ok);
+	const std::vector<WallFill> fills = {{{{2001, -99}, {2203, -101}, {2204, 100}, {1999, 101}}, {0, 1}}};
+
+	const auto areasOf = [](const std::vector<OutlineEdge>& outline) {
+		std::string			problem;
+		std::vector<double> areas;
+		for (const std::vector<OutlineEdge>& loop : splitLoops(outline, problem)) {
+			double area = 0.0;
+			for (const OutlineEdge& edge : loop) {
+				area += cross(edge.from, edge.to).toDouble() * 0.5;
+			}
+			areas.push_back(area);
+		}
+		EXPECT_EQ(problem, "");
+		return areas;
+	};
+	EXPECT_EQ(areasOf(wallPiecesAndOutline(walls, {}, bands).outline).size(), 2u);
+	const std::vector<double> joined = areasOf(wallPiecesAndOutline(walls, {}, bands, fills).outline);
+	ASSERT_EQ(joined.size(), 1u);
+	EXPECT_DOUBLE_EQ(joined.front(), 4000.0 * 200.0);
+
+	const auto regionArea = [](const std::vector<std::vector<RegionEdge>>& loops) {
+		double area = 0.0;
+		for (const std::vector<RegionEdge>& loop : loops) {
+			for (const RegionEdge& edge : loop) {
+				area += cross(edge.from, edge.to).toDouble() * 0.5;
+			}
+		}
+		return area;
+	};
+	const std::vector<std::size_t> oneRegion = {0, 0};
+	const std::vector<std::size_t> noJunctions;
+	const std::vector<std::size_t> second = {1};
+	const WallRegionOutlines	   whole = wallRegionOutlines(walls, {}, bands, oneRegion, noJunctions, fills, second);
+	ASSERT_EQ(whole.regions.size(), 1u);
+	ASSERT_EQ(whole.regions.front().size(), 1u);
+	EXPECT_DOUBLE_EQ(regionArea(whole.regions.front()), 4000.0 * 200.0);
+	for (const RegionEdge& edge : whole.regions.front().front()) {
+		EXPECT_EQ(edge.kind, RegionEdgeKind::Wall);
+		// Each edge is its own wall's. The fill's long edges run on from both walls' faces, as near one as the other,
+		// and are the first's.
+		EXPECT_EQ(edge.index, edge.from.x + edge.to.x <= 4204 ? 0u : 1u) << edge.from.x << " to " << edge.to.x;
+	}
+
+	const std::vector<std::size_t> twoRegions = {0, 1};
+	const WallRegionOutlines	   split = wallRegionOutlines(walls, {}, bands, twoRegions, noJunctions, fills, second);
+	ASSERT_EQ(split.regions.size(), 2u);
+	EXPECT_DOUBLE_EQ(regionArea(split.regions[0]), 2000.0 * 200.0);
+	EXPECT_DOUBLE_EQ(regionArea(split.regions[1]), 2000.0 * 200.0);
+	for (std::size_t region = 0; region < 2; ++region) {
+		std::size_t seams = 0;
+		for (const RegionEdge& edge : split.regions[region].front()) {
+			if (edge.kind == RegionEdgeKind::Seam) {
+				++seams;
+				EXPECT_EQ(edge.from.x, 2000);
+				EXPECT_EQ(edge.to.x, 2000);
+				EXPECT_EQ(edge.index, region);
+				EXPECT_EQ(edge.across, 1 - region);
+			}
+		}
+		EXPECT_EQ(seams, 1u);
+	}
+}

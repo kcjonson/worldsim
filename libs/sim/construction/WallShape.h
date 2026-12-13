@@ -1,8 +1,8 @@
 #pragma once
 
 // A wall graph's plan shape as the wall views draw it (docs/technical/rendering/walls-with-height.md, section 4):
-// its segments, bands, uncut footprint, tapers, and the openings on its walls, in integer millimetres, with no
-// renderer and no ECS read.
+// its segments, bands, uncut footprint, tapers, the openings on its walls, and the seam closures that join it to the
+// walls of a foundation beside its own, in integer millimetres, with no renderer and no ECS read.
 
 #include "construction/ConstructionWorld.h"
 
@@ -31,10 +31,24 @@ namespace construction {
 		bool			  built = false;
 	};
 
+	/// A wall end that a seam closure closes (SeamClosure.h: end to end, or against the side of a wall): the fill
+	/// that closes it, and how far the wall's centre line runs on past that end to the wall across the seam, to that
+	/// wall's end or to its near face. A wall drawn as a line reads it (section 7.5).
+	struct WallSeamEnd {
+		std::size_t	 segment = 0; // index into the shape's segments
+		bool		 atB = false; // which end of its geometry segment
+		std::size_t	 fill = 0;	  // index into the shape's fills
+		std::int64_t reachMm = 0;
+	};
+
 	struct WallGraphShape {
 		std::vector<SegmentId>				 segments; // ascending
 		std::vector<geometry::WallSegment>	 geometrySegments; // as resolveWallBands took them, in step with segments
 		geometry::WallBands					 bands;
+		/// The ground its seam closures make wall (section 5.7): each closure's fill less the bands and junctions it
+		/// overlaps, a ring a piece, with the walls it joins as indices into `segments`. Part of the footprint.
+		std::vector<geometry::WallFill> fills;
+		std::vector<WallSeamEnd>		seamEnds;
 		std::vector<geometry::OutlineEdge>	 footprint; // uncut outline loops; empty when the bands are rejected
 		std::vector<std::int64_t>			 taperMm;	// per segment, taperFraction * thickness
 		std::vector<WallNotchSpec>			 notches;	// its openings, by segment and then in the world's opening order
@@ -47,12 +61,15 @@ namespace construction {
 		[[nodiscard]] bool accepted() const { return geometry::bandsAccepted(bands); }
 	};
 
-	/// Every connected wall graph of the world, in a stable order (by smallest segment id), rejected ones included.
-	/// A segment with a missing vertex or an unknown thickness preset is left out.
+	/// Every wall graph of the world, in a stable order (by smallest segment id), rejected ones included: the walls
+	/// connected through shared vertices, and through the seam closures between accepted graphs, among built walls
+	/// (seamClosures with SeamWalls::Built) and then among every wall (SeamWalls::Every), so walls on two foundations
+	/// that close a seam are one shape with the closure's ground in it. A segment with a missing vertex or an
+	/// unknown thickness preset is left out.
 	[[nodiscard]] std::vector<WallGraphShape> wallGraphShapes(const ConstructionWorld& world, double taperFraction);
 
 	/// Segments of one graph at one drawn height, all built, all blueprints going up, or all blueprints being taken
-	/// down, connected through shared vertices.
+	/// down, connected through shared vertices and the shape's fills.
 	struct WallRegion {
 		std::vector<std::size_t> members; // indices into the shape's segments, ascending
 		std::uint16_t			 heightSteps = 0;

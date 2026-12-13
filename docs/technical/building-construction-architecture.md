@@ -106,7 +106,7 @@ The editor invariants (no X-crossings, T-junctions pre-split, min angle/spacing 
 
 #### Seam closures
 
-Player-facing behaviour: design spec, [Host Foundation](../design/game-systems/world/building-construction.md#host-foundation). Walls are inset from their foundation's edge, so two walls on foundations that touch end a few millimetres to a wall thickness or so apart across the seam. `construction::seamClosures` (`libs/sim/construction/SeamClosure.h`) works out, from the foundations and walls as they stand, which of those gaps are closed: one pure function, nothing stored, read by every consumer, so one predicate decides everywhere and the order walls were built or demolished in never matters.
+Player-facing behaviour: design spec, [Host Foundation](../design/game-systems/world/building-construction.md#host-foundation). Walls are inset from their foundation's edge, so two walls on foundations that touch end a few millimetres to a wall thickness or so apart across the seam. `construction::seamClosures` (`libs/sim/construction/SeamClosure.h`) works out, from the foundations and walls as they stand, which of those gaps are closed: one pure function, nothing stored, read by every consumer, so one predicate decides everywhere and the order walls were built or demolished in never matters. The wall views draw each closure's ground as wall, from `wallGraphShapes` (walls-with-height.md, 5.7).
 
 Below, h and h' are the half thicknesses of the two walls a closure joins, and s is the flush inset's safety, `snap_guides::kFlushInsetSafetyMm` = 2 mm: a wall drawn flush to its foundation's edge has its centre line h + s inside it.
 
