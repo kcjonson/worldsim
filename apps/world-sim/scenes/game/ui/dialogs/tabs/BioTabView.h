@@ -1,7 +1,7 @@
 #pragma once
 
-// BioTabView - the dossier's Bio tab: the background paragraph, a Traits divider over the traits, and
-// what the colonist is doing now, in the accent.
+// BioTabView - the dossier's Bio tab: the background paragraph, a Traits divider over the traits, a
+// Tendencies divider over his tendencies, and what the colonist is doing now, in the accent.
 
 #include <sitka/Component.h>
 #include <sitka/shapes/Text.h>
@@ -11,6 +11,15 @@
 
 namespace world_sim {
 
+	/// A low-mood behavior he has grown a tendency toward: its name ("Hoards") and how he earned it this season
+	/// ("4 times this season"), empty when he has not picked it this season.
+	struct TendencyLine {
+		std::string name;
+		std::string earned;
+
+		bool operator==(const TendencyLine&) const = default;
+	};
+
 	struct BioData {
 		std::string				 name;
 		std::string				 age = "--"; // until there is an age system
@@ -19,6 +28,7 @@ namespace world_sim {
 		float					 mood = 100.0F; // 0-100
 		std::string				 moodLabel;		// band name from the mood config, e.g. "Content"
 		std::string				 currentTask;	// "Going to food", "Re-routing"
+		std::vector<TendencyLine> tendencies; // strongest first
 	};
 
 	class BioTabView : public sitka::Component {
@@ -37,6 +47,8 @@ namespace world_sim {
 	  private:
 		sitka::Ref<sitka::Text> background;
 		sitka::Ref<sitka::Text> traits;
+		sitka::Ref<sitka::Text> noTendencies;
+		sitka::Ref<sitka::Component> tendencyRows;
 		sitka::Ref<sitka::Text> currently;
 	};
 

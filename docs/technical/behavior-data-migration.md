@@ -2472,6 +2472,27 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            rulings, items 20 to 31, with the hunger weight on Eat the last of something removed.
         5. Tendencies in the Bio, with engine work 13 and the drift of question 2, `driftPerGameHour="0.002"` in
            `<Episodes>` `<Affinity>`.
+           Built (2026-12-12), change 5: the drift 0.002 a game hour in the human's `mood.xml`, and beside it
+           `tendencyAt="2"`, required, where a tendency begins (`EpisodeAffinity::tendencyAt`; above `baselineMost`, so
+           a tendency is always learned, and below `most`, so an affinity can rise past it; the loader refuses a
+           `tendencyAt` at or under `baselineMost` and a `most` at or under `tendencyAt`, each naming the attribute). Engine work 13: each
+           learned record counts his picks of its behavior in the season of the latest (`BehaviorAffinity::picksIn`,
+           `pickedInSeason`, `picksInSeason`, counted in `beginEpisode`, the roll's and the dev verb's one path), the
+           season the calendar's, counted from the founding (`TimeSystem::seasonNumber`); a pick in a later season
+           starts the count again. `affinitiesOf` reads each affinity's `tendency` name when the whole is at
+           `tendencyAt` or above and its `picksThisSeason`, and `what=colonists` shows both on each affinity. The Bio
+           tab (`BioTabView`) has a Tendencies divider under Traits, one row a tendency, strongest first: the name, and
+           at the right "4 times this season", "once this season", or nothing when he has not picked it this season;
+           "None" with none. The names are the `tendency` attributes the entries shipped with. Tests:
+           `LowMoodTest.ATendencyIsNamedAtTwoAndCountsThePicksOfTheSeason` (the season's turn from day 15 to day 16
+           included) and `LowMoodTest.AnAffinityOfExactlyTwoIsATendency`; the rows' wording and order in
+           `ColonistDetailsModelTest`; the drift's 0.002 in
+           `LowMoodTest.ThePickRisesByItsStepAndTheOthersDriftByTheHour` and
+           `LowMoodTest.TheBaselineFollowsHisAttributesAndTraitsAndDriftReturnsToIt`; `tendencyAt` in
+           `WorkConfigTest.MoodConfig_ShippedValuesArePinned` and three rows of
+           `WorkConfigTest.MoodConfig_EpisodeMistakesNameTheElementAndAttribute`. Scenario 32 gains steps 109 to 119.
+           Mood's addendum records the display's choices as the orchestrator's rulings 42 to 45, the tendency names
+           among them.
         The order is the owner's to leave to the builder ("you choose", 2026-12-12), and stands as written. Each lands
         with the owner's sign-off (Design, 2026-12-05). Abandon craft follows ticket 42.
         Scenario steps, in a new `docs/testing/scenarios/32-low-mood.md` (Quick Start, `--background --no-settings`,
