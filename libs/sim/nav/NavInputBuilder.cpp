@@ -33,6 +33,7 @@ namespace nav {
 
 		// `key` as an offset into the tag range `range`, stopping the game when it does not fit.
 		std::int64_t tagInRange(std::int64_t range, std::uint64_t key) {
+			assert(range < kBlockerGroupTagRanges);
 			if (key >= static_cast<std::uint64_t>(kBlockerGroupTagRange)) {
 				LOG_ERROR(Engine, "[Nav] A blocker group key outgrew its tag range");
 				std::abort();
@@ -343,23 +344,8 @@ namespace nav {
 	}
 
 	void appendSeamClosures(const construction::ConstructionWorld& world, std::vector<gnav::NavInputPolygon>& outPolys) {
-		const auto doors = construction::openingGapsBySegment(world, {.doorsOnly = true, .builtOnly = true});
-		const auto reachesADoor = [&world, &doors](const construction::SeamClosure& closure) {
-			for (const auto& [wall, gaps] : doors) {
-				const std::optional<std::pair<double, double>> stretch = construction::seamClosureStretch(world, closure, wall);
-				if (!stretch) {
-					continue;
-				}
-				for (const geometry::WallGap& gap : gaps.gaps) {
-					if (static_cast<double>(gap.fromMm) < stretch->second && static_cast<double>(gap.toMm) > stretch->first) {
-						return true;
-					}
-				}
-			}
-			return false;
-		};
 		for (const construction::SeamClosure& closure : construction::seamClosures(world, construction::SeamWalls::Built)) {
-			if (closure.fill.size() < 3 || reachesADoor(closure)) {
+			if (closure.fill.size() < 3) {
 				continue;
 			}
 			std::int64_t tag = 0;

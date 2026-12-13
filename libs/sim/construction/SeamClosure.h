@@ -25,10 +25,10 @@ namespace construction {
 	inline constexpr std::int64_t kSeamSlackMm = 4;
 
 	enum class SeamClosureShape : std::uint8_t {
-		EndToEnd,	   // two wall ends facing each other across the seam
-		EndToWallSide, // a wall end against the side of the neighbour's flush wall
-		BackToBack,	   // two flush walls along the seam, one each side
-		CornerToCorner, // two wall junctions at a corner where the two foundations touch at a point
+		EndToEnd,		// two wall ends facing each other across the seam
+		EndToWallSide,	// a wall end against the side of the neighbour's flush wall
+		BackToBack,		// two flush walls along the seam, one each side
+		CornerToCorner, // two wall ends flush at the corner where the two foundations touch at a point
 	};
 
 	// Which walls stand: the built ones (rooms, nav, walking), or every wall with a blueprint counted as built (the
@@ -52,12 +52,12 @@ namespace construction {
 		// The wall it closes against; corner to corner, the lowest id at `partnerEnd`.
 		SegmentId partner = kInvalidSegment;
 		// The free end of `wall` that closes it, and for end to end the partner's end it meets; corner to corner, the
-		// two junctions. kInvalidVertex where there is none.
+		// two ends at the corner, free or junctions. kInvalidVertex where there is none.
 		VertexId end = kInvalidVertex;
 		VertexId partnerEnd = kInvalidVertex;
 		// End to end and end to wall side: the one link from the free end. Back to back: the two caps across the slot
 		// at the ends of the stretch the walls share, so the slot opens onto no room. Corner to corner: the one link
-		// from junction to junction.
+		// from end to end.
 		std::vector<SeamLink> links;
 		// The ground the closure makes solid, overlapping both walls' bands: convex and counter-clockwise.
 		geometry::Ring fill;
@@ -69,16 +69,15 @@ namespace construction {
 
 	// Every closure across every seam of `world`, among the walls `walls` takes (and `takenAsBuilt` whatever its
 	// state). A free end facing the seam takes the nearest partner it can close against; a pair of flush walls back to
-	// back closes the slot between them; two junctions at the corner where two foundations touch at a point close the
-	// pinch between them. Sorted by shape, then wall, partner, and end.
+	// back closes the slot between them; two wall ends flush at the corner where two foundations touch at a point close
+	// the pinch between them. Sorted by shape, then wall, partner, and end.
 	[[nodiscard]] std::vector<SeamClosure>
 	seamClosures(const ConstructionWorld& world, SeamWalls walls, SegmentId takenAsBuilt = kInvalidSegment);
 
 	// The closures, and the pairs of walls on two foundations that meet whose bands come closer than `clearanceMm`
-	// with nothing closing the gap between them. A pair is closed when the two walls connect through shared vertices,
-	// closures, and the corners where the two foundations touch (a wall ending at its inset corner there waits for
-	// the walls that will meet it), using only walls whose bands come within `clearanceMm` of both, so a gap is
-	// never taken as closed the long way round a room. Lower id first in each pair, sorted.
+	// with nothing closing the gap between them. A pair is closed when the two walls connect through shared vertices
+	// and closures, using only walls whose bands come within `clearanceMm` of both, so a gap is never taken as closed
+	// the long way round a room. Lower id first in each pair, sorted.
 	struct SeamState {
 		std::vector<SeamClosure>					 closures;
 		std::vector<std::pair<SegmentId, SegmentId>> unclosed;
@@ -87,7 +86,7 @@ namespace construction {
 
 	// The stretch of `wall`'s centre line, in millimetres from its v0, that `closure`'s fill lies beside: the fill's
 	// projection onto it, clipped to the wall. A closure end to end is the wall's when it closes on a corner the wall
-	// meets at, and one corner to corner is every wall's at either junction. nullopt when the closure is not one of
+	// meets at, and one corner to corner is every wall's at either of its ends. nullopt when the closure is not one of
 	// that wall's, or misses it.
 	[[nodiscard]] std::optional<std::pair<double, double>>
 	seamClosureStretch(const ConstructionWorld& world, const SeamClosure& closure, SegmentId wall);

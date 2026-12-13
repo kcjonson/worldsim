@@ -165,21 +165,42 @@ namespace construction {
 		}
 
 		// Whether `point` lies within a flush wall's reach (`halfThicknessMm`, the flush inset's safety, and the seam
-		// slack) of the outline of a foundation meeting `host` at a seam.
-		bool withinFlushReachOfASeam(
+		// slack) of the outline of `neighbour`, a foundation meeting `host` at a seam.
+		bool endWithinFlushReachOf(
 			const ConstructionWorld& world,
 			const geometry::Vec2i64& point,
 			std::int64_t			 halfThicknessMm,
-			FoundationId			 host
+			FoundationId			 host,
+			FoundationId			 neighbour
 		) {
 			const Foundation* own = world.get(host);
-			if (own == nullptr) {
-				return false;
-			}
+			const Foundation*  other = world.get(neighbour);
 			const std::int64_t reach = halfThicknessMm + snap_guides::kFlushInsetSafetyMm + kSeamSlackMm;
-			return std::ranges::any_of(world.foundations(), [&](const Foundation& other) {
-				return areSeamPartners(*own, other) && geometry::vertexTouchesRing(point, other.ring, reach);
-			});
+			return own != nullptr && other != nullptr && areSeamPartners(*own, *other) &&
+				   geometry::vertexTouchesRing(point, other->ring, reach);
+		}
+
+		// The cap of a wall `halfThicknessMm` thick ending at `end`, coming from `start`: the band's two corners there.
+		geometry::Ring endCap(const geometry::Vec2i64& end, const geometry::Vec2i64& start, std::int64_t halfThicknessMm) {
+			const geometry::Ring band = geometry::band(start, end, halfThicknessMm);
+			geometry::Ring		 cap;
+			for (const geometry::Vec2i64& corner : band) {
+				if (geometry::dot(corner - end, corner - end) < geometry::dot(corner - start, corner - start)) {
+					cap.push_back(corner);
+				}
+			}
+			return cap;
+		}
+
+		std::optional<geometry::Ring> bandOf(const ConstructionWorld& world, const WallSegment& wall) {
+			const Vertex*				   start = world.getVertex(wall.v0);
+			const Vertex*				   end = world.getVertex(wall.v1);
+			const assets::ThicknessPreset* preset =
+				assets::ConstructionRegistry::Get().getThicknessPreset(wall.material, wall.thicknessPreset);
+			if (start == nullptr || end == nullptr || preset == nullptr || preset->halfThicknessMm <= 0) {
+				return std::nullopt;
+			}
+			return geometry::band(start->pos, end->pos, preset->halfThicknessMm);
 		}
 
 		// Whether `opening`, with the opening margin either side, comes over the stretch of its wall a seam closure
@@ -1068,7 +1089,7 @@ namespace construction {
 		if (!trial.commitSegment(start, end, thickness.material, thickness.name, host, trial.version()).ok()) {
 			return {};
 		}
-		return checkSeamClosures(trial, added).result;
+		return judgeSeams(trial, added, std::nullopt).result;
 	}
 
 	ValidationResult ConstructionValidator::validateWallSpan(
@@ -1188,10 +1209,18 @@ namespace construction {
 		const std::vector<AddedWall>& added,
 		std::optional<AddedWall>	  openEnd
 	) const {
-		const std::int64_t		clearance = constraints_->minParallelClearanceMm;
-		if (!nearAWallAcrossASeam(*world_, added, clearance)) {
+		if (!nearAWallAcrossASeam(*world_, added, constraints_->minParallelClearanceMm)) {
 			return {};
 		}
+		return judgeSeams(after, added, openEnd);
+	}
+
+	SeamVerdict ConstructionValidator::judgeSeams(
+		const ConstructionWorld&	  after,
+		const std::vector<AddedWall>& added,
+		std::optional<AddedWall>	  openEnd
+	) const {
+		const std::int64_t clearance = constraints_->minParallelClearanceMm;
 		if (!seamsBefore_) {
 			seamsBefore_ = seamState(*world_, SeamWalls::Every, clearance);
 		}
@@ -1199,9 +1228,15 @@ namespace construction {
 
 		// A pair after is one already unclosed before when each of its walls lies along a wall of a pair before:
 		// a commit that splits a wall gives its pieces new ids.
-		const auto line = [](const ConstructionWorld& world, SegmentId id) {
+		const auto line = [](const ConstructionWorld& world,
+							 SegmentId				  id) -> std::optional<std::pair<geometry::Vec2i64, geometry::Vec2i64>> {
 			const WallSegment* wall = world.getSegment(id);
-			return std::pair{world.getVertex(wall->v0)->pos, world.getVertex(wall->v1)->pos};
+			const Vertex*	   start = wall != nullptr ? world.getVertex(wall->v0) : nullptr;
+			const Vertex*	   end = wall != nullptr ? world.getVertex(wall->v1) : nullptr;
+			if (start == nullptr || end == nullptr) {
+				return std::nullopt;
+			}
+			return std::pair{start->pos, end->pos};
 		};
 		const auto liesAlong = [](const std::pair<geometry::Vec2i64, geometry::Vec2i64>& piece,
 								  const std::pair<geometry::Vec2i64, geometry::Vec2i64>& whole) {
@@ -1211,21 +1246,36 @@ namespace construction {
 		const auto unclosedBefore = [&](const std::pair<SegmentId, SegmentId>& pair) {
 			const auto first = line(after, pair.first);
 			const auto second = line(after, pair.second);
+			if (!first || !second) {
+				return false;
+			}
 			return std::ranges::any_of(seamsBefore_->unclosed, [&](const std::pair<SegmentId, SegmentId>& earlier) {
 				const auto one = line(*world_, earlier.first);
 				const auto other = line(*world_, earlier.second);
-				return (liesAlong(first, one) && liesAlong(second, other)) || (liesAlong(first, other) && liesAlong(second, one));
+				return one && other &&
+					   ((liesAlong(*first, *one) && liesAlong(*second, *other)) || (liesAlong(*first, *other) && liesAlong(*second, *one)));
 			});
 		};
-		// Whether a wall of the pair ends at the chain's open end, near enough a seam for the chain to go on and close it.
+		// Whether the gap is at the chain's open end: a wall of the pair ends there, and the other comes within the
+		// clearance of that end, on a foundation whose outline the end is within a flush wall's reach of.
 		const auto stillOpen = [&](const std::pair<SegmentId, SegmentId>& pair) {
-			if (!openEnd || !withinFlushReachOfASeam(*world_, openEnd->end, openEnd->halfThicknessMm, openEnd->host)) {
+			if (!openEnd) {
 				return false;
 			}
-			return std::ranges::any_of(std::array{pair.first, pair.second}, [&](SegmentId id) {
-				const auto [start, end] = line(after, id);
-				return start == openEnd->end || end == openEnd->end;
-			});
+			const geometry::Ring cap = endCap(openEnd->end, openEnd->start, openEnd->halfThicknessMm);
+			for (const auto& [own, other] : {pair, std::pair{pair.second, pair.first}}) {
+				const auto		   ownLine = line(after, own);
+				const WallSegment* otherWall = after.getSegment(other);
+				if (!ownLine || otherWall == nullptr || (ownLine->first != openEnd->end && ownLine->second != openEnd->end)) {
+					continue;
+				}
+				const std::optional<geometry::Ring> otherBand = bandOf(after, *otherWall);
+				if (otherBand && bandsCloserThan(cap, *otherBand, clearance) &&
+					endWithinFlushReachOf(after, openEnd->end, openEnd->halfThicknessMm, openEnd->host, otherWall->hostFoundation)) {
+					return true;
+				}
+			}
+			return false;
 		};
 		SeamVerdict verdict;
 		for (const auto& pair : seamsAfter.unclosed) {
@@ -1233,8 +1283,8 @@ namespace construction {
 				verdict.result = {ValidationCode::MissesNeighboursWall, 0, 0, 0.0};
 				verdict.walls.push_back(pair.first);
 				verdict.walls.push_back(pair.second);
-		}
 			}
+		}
 		if (!verdict.ok()) {
 			return verdict;
 		}
@@ -1249,7 +1299,7 @@ namespace construction {
 					verdict.result = {ValidationCode::WallEndsOnOpening, 0, 0, 0.0};
 					verdict.walls.push_back(closure.wall);
 					verdict.walls.push_back(closure.partner);
-		}
+				}
 			}
 		}
 		return verdict;

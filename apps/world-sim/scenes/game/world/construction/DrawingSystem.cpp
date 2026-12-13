@@ -1823,7 +1823,8 @@ namespace world_sim {
 
 	// =========================================================================
 	// Wall tool. Mirrors the foundation path: snapWall + validateWallPoint live,
-	// per-segment validateWallSegment + commitSegment on finish, one blueprint
+	// commitWallSegments (each pair's span checks and commit, then the seam rule on
+	// the whole chain) on finish, one blueprint
 	// entity per committed segment. The chain is hosted by one foundation, and a
 	// point on its first point closes and commits it.
 	// =========================================================================
@@ -1912,13 +1913,26 @@ namespace world_sim {
 		const ec::FoundationId			host = chain.empty() ? check.host : foundation;
 		const ec::ConstructionValidator validator(registry.constraints(), constructionWorld_);
 		check.validation = validator.validateWallPoint(chain, check.snap.point, *preset, host);
-		// The segment to the pointer goes through the end of the chain's own commit, on a copy of the world, so a
-		// segment drawn green is one the end of the chain builds.
+		// The chain with the point added goes through the chain's own commit, on a copy of the world, so a point drawn
+		// green is one that leaves every segment the chain builds without it still built, and builds its own.
 		if (check.validation.ok() && !chain.empty()) {
 			std::vector<cedar::Vec2> trialChain = chain;
 			trialChain.push_back(check.snap.point);
 			ec::ConstructionWorld trial = constructionWorld_;
-			check.commitRefusal = commitWallSegments(trial, trialChain, *preset, foundation, false).lastRefusal;
+			const WallChainCommit attempt = commitWallSegments(trial, trialChain, *preset, foundation, false);
+			if (attempt.rejected > 0) {
+				std::vector<std::string> without(chain.size() - 1);
+				if (chain.size() >= 2) {
+					ec::ConstructionWorld untouched = constructionWorld_;
+					without = commitWallSegments(untouched, chain, *preset, foundation, false).refusals;
+				}
+				for (std::size_t pair = 0; pair < attempt.refusals.size(); ++pair) {
+					if (!attempt.refusals[pair].empty() && (pair >= without.size() || without[pair].empty())) {
+						check.commitRefusal = attempt.refusals[pair];
+						break;
+					}
+				}
+			}
 		}
 		return check;
 	}
@@ -2240,12 +2254,9 @@ namespace world_sim {
 		}
 		const construction::ConstructionWorld	  before = into;
 		const construction::ConstructionValidator seamJudge(constraints, before);
-		const auto								  onSpan = [&spans](std::size_t pair, const geometry::Vec2i64& point) {
-			   return geometry::withinDistanceOfSegment(point, spans[pair].start, spans[pair].end, ec::kWallJoinToleranceMm);
-		};
-		const auto endsOn = [&spans](std::size_t pair, const geometry::Vec2i64& start, const geometry::Vec2i64& end) {
-			return geometry::withinDistanceOfSegment(spans[pair].start, start, end, ec::kWallJoinToleranceMm) ||
-				   geometry::withinDistanceOfSegment(spans[pair].end, start, end, ec::kWallJoinToleranceMm);
+		const auto alongSpan = [&spans](std::size_t pair, const geometry::Vec2i64& start, const geometry::Vec2i64& end) {
+			return geometry::withinDistanceOfSegment(start, spans[pair].start, spans[pair].end, ec::kWallJoinToleranceMm) &&
+				   geometry::withinDistanceOfSegment(end, spans[pair].start, spans[pair].end, ec::kWallJoinToleranceMm);
 		};
 		for (;;) {
 			const WallPairsCommit				 attempt = commitWallPairs(into, chain, preset, host, seamRefusals);
@@ -2261,29 +2272,23 @@ namespace world_sim {
 			if (verdict.ok()) {
 				return attempt.chain;
 			}
-			// The pairs the gap runs along, else the pairs ending on one of its walls, else every pair committed.
+			// The pairs a wall the verdict names runs along; when it names none of the chain's own, the last pair
+			// committed. The tool refuses the point that would make either (checkWallPoint), so only the chain's end
+			// (its last pair no longer open) or a world changed under the chain gets here.
 			std::vector<std::size_t> refused;
-			for (const bool alongTheGap : {true, false}) {
-				for (const std::size_t pair : attempt.committedPairs) {
-					for (const construction::SegmentId id : verdict.walls) {
-						const construction::WallSegment* wall = into.getSegment(id);
-						if (wall == nullptr) {
-							continue;
-						}
-						const geometry::Vec2i64 start = into.getVertex(wall->v0)->pos;
-						const geometry::Vec2i64 end = into.getVertex(wall->v1)->pos;
-						if (alongTheGap ? onSpan(pair, start) && onSpan(pair, end) : endsOn(pair, start, end)) {
-							refused.push_back(pair);
-							break;
-						}
-					}
-				}
-				if (!refused.empty()) {
-					break;
+			for (const std::size_t pair : attempt.committedPairs) {
+				const bool named = std::ranges::any_of(verdict.walls, [&](construction::SegmentId id) {
+					const construction::WallSegment* wall = into.getSegment(id);
+					const construction::Vertex*		 start = wall != nullptr ? into.getVertex(wall->v0) : nullptr;
+					const construction::Vertex*		 end = wall != nullptr ? into.getVertex(wall->v1) : nullptr;
+					return start != nullptr && end != nullptr && alongSpan(pair, start->pos, end->pos);
+				});
+				if (named) {
+					refused.push_back(pair);
 				}
 			}
 			if (refused.empty()) {
-				refused = attempt.committedPairs;
+				refused.push_back(attempt.committedPairs.back());
 			}
 			for (const std::size_t pair : refused) {
 				seamRefusals[pair] = construction::validationReason(verdict.result.code);
@@ -2304,14 +2309,13 @@ namespace world_sim {
 		WallPairsCommit							  pairsCommit;
 		WallChainCommit&						  commit = pairsCommit.chain;
 		std::size_t								  pair = 0;
-		const auto								  skip = [&commit, &pair, &chain](const std::string& reason) {
-			 ++commit.rejected;
-			 if (commit.firstRefusal.empty()) {
-				 commit.firstRefusal = reason;
-			 }
-			 if (pair + 2 == chain.size()) {
-				 commit.lastRefusal = reason;
-			 }
+		commit.refusals.resize(chain.size() < 2 ? 0 : chain.size() - 1);
+		const auto skip = [&commit, &pair](const std::string& reason) {
+			++commit.rejected;
+			if (commit.firstRefusal.empty()) {
+				commit.firstRefusal = reason;
+			}
+			commit.refusals[pair] = reason;
 		};
 		// Read once, from the world committed into: every segment of the chain shares it, so the
 		// chain is one owner (D12). A trial on a copy reads the same value the real commit will.
@@ -2443,7 +2447,7 @@ namespace world_sim {
 
 		// Nearest foundation edge to the click: place a segment along its full span.
 		// (v1 edge fill: the whole edge; gap-aware partial fill against existing walls
-		// is a follow-up. Segments still pass through validateWallSegment, which
+		// is a follow-up. It commits as a chain of one segment, whose span check
 		// rejects an edge already walled as WallsOverlap, so this never double-stacks.)
 		const auto&		  ring = foundation->ring;
 		const std::size_t n = ring.size();
@@ -2481,35 +2485,10 @@ namespace world_sim {
 			return false;
 		}
 
-		auto&					  registry = ConstructionRegistry::Get();
-		ec::ConstructionValidator validator(registry.constraints(), constructionWorld_);
-		construction::ValidationCode code = validator.validateWallSegment(bestA, bestB, *preset, host).code;
-		if (code == construction::ValidationCode::Ok &&
-			wallMeetsItems(constructionWorld_, {bestA, bestB}, *preset)) {
-			code = construction::ValidationCode::MeetsPlacedItem;
-		}
-		std::string refusal = code != construction::ValidationCode::Ok ? construction::validationReason(code) : std::string{};
-		if (refusal.empty() && spanSplitsDemolishingWall(constructionWorld_, bestA, bestB)) {
-			refusal = kWallBeingDemolished;
-		}
-		if (!refusal.empty()) {
+		if (const WallChainCommit commit = commitWallSegments(constructionWorld_, {bestA, bestB}, *preset, host, true);
+			commit.rejected > 0) {
 			if (callbacks_.onToast) {
-				callbacks_.onToast("Edge fill rejected", refusal);
-			}
-			return false;
-		}
-
-		const auto result = constructionWorld_.commitSegment(
-			geometry::quantize(bestA),
-			geometry::quantize(bestB),
-			activeMaterial_,
-			activeThicknessPreset_,
-			host,
-			constructionWorld_.version()
-		);
-		if (!result.ok()) {
-			if (callbacks_.onToast) {
-				callbacks_.onToast("Edge fill failed", "segment rejected");
+				callbacks_.onToast("Edge fill rejected", commit.firstRefusal);
 			}
 			return false;
 		}

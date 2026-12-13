@@ -169,7 +169,7 @@ Each foundation's walls are inset from its edge, so two walls meeting across the
 - Two wall ends facing each other across the seam, each at the seam on its own foundation: two squares walled on their three outer sides make one room, the top walls ending 0.204 m apart under 0.2 m walls.
 - A wall end against the side of the neighbour's wall along the seam: one square walled on all four sides and its neighbour on three make two rooms, the seam wall the second room's fourth side, and a door in that wall joins them.
 - Two walls back to back along the seam, one on each side: two rooms, and the few millimetres between the walls are solid, closed off at both ends of the stretch the walls share, so it opens no room onto another and is no room itself.
-- Two foundations touching at a corner only, each walled round that corner: the pinch between the two corners is solid. Two by two, or three foundations at a point, every corner closes and each foundation walled whole is its own room. A wall drawn first up to such a corner waits there for the wall that turns it, so a player may draw one wall at a time.
+- Two foundations touching at a corner only, each with a wall ending at that corner: the pinch between the two corners is solid. Two by two, or three foundations at a point, every corner closes and each foundation walled whole is its own room, whichever walls the player draws first.
 
 With neither foundation walled on the seam the two make one room. Only walls on different foundations close this way: an extension waiting to merge is part of the foundation it extends. Nothing stores a closure. It is worked out from the walls standing (built walls, for rooms and walking), so the same walls give the same rooms whatever order they were built or demolished in, and demolishing either wall takes its closure with it.
 
@@ -210,7 +210,7 @@ Before the first click the pointer picks the foundation: the one it is over, els
 
 ### Wall Constraints
 
-Same pathfinding rationale as foundations. Two walls on one foundation either join or stay the parallel clearance apart where they run side by side. Two walls on foundations that meet may come nearer than the parallel clearance only where the gap between them is closed (Host Foundation, above): by a meeting between those two walls, through walls joined to them that are themselves within the clearance of both, or at a corner the two foundations touch at, where a wall ending there waits for the walls that will close it. A chain is judged as a whole, so the order its points are clicked in never changes the verdict, and a chain with a gap left open across a seam is not placed.
+Same pathfinding rationale as foundations. Two walls on one foundation either join or stay the parallel clearance apart where they run side by side. Two walls on foundations that meet may come nearer than the parallel clearance only where the gap between them is closed (Host Foundation, above): by a meeting between those two walls, or through walls joined to them that are themselves within the clearance of both. A chain is judged as a whole, so the order its points are clicked in never changes the verdict. A point that would leave a gap open anywhere but at the chain's own end is refused at the click, so a chain shown valid at every click is placed whole; only a chain ended while its last point still waits at a seam leaves its last segment unplaced.
 
 | Constraint | Rule | Proposed default |
 |------------|------|------------------|
@@ -222,7 +222,7 @@ Same pathfinding rationale as foundations. Two walls on one foundation either jo
 | Crossing | Drawing across an existing wall snaps to a junction on it rather than crossing (no X-crossings in v1; make two T-junctions) | none |
 | Opening clearance | An opening keeps its clearance from a wall junction whichever is placed first: a wall can't end on, or run through, a wall or vertex where it would leave a door or window nearer a junction than an opening may sit | none |
 | Seam | A wall on a foundation that meets another can't come within the parallel clearance of a wall on the other ("doesn't meet the neighbour's wall"), at any angle, unless the gap between them is closed (above). A blueprint wall counts as built here | none |
-| Opening at a seam | A door or window can't sit, opening margin included, where a closure meets its wall: where the neighbour's wall end closes against it, along the stretch it runs back to back with the neighbour's wall, or at a corner closed against a neighbour's corner ("opens onto a wall"). Either order: a wall whose closure would meet an existing opening is refused ("an opening is in the way"). Blueprint walls and openings count as built here; where a closure only the built walls make reaches a built door, the door wins and stays a doorway | none |
+| Opening at a seam | A door or window can't sit, opening margin included, where a closure meets its wall: where the neighbour's wall end closes against it, along the stretch it runs back to back with the neighbour's wall, or at a corner closed against a neighbour's corner ("opens onto a wall"). Either order: a wall whose closure would meet an existing opening is refused ("an opening is in the way"). Blueprint walls and openings count as built here | none |
 
 ### Joining
 

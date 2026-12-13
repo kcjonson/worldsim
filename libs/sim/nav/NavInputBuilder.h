@@ -30,6 +30,7 @@
 #include "PlacedObstacle.h"
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -46,8 +47,15 @@ namespace nav {
 	// movement, and a face's cover says the ground there is a stream bed, which building refuses.
 	constexpr std::int64_t kProvenanceFord	   = -5;
 
-	// The blocker group tags are split into ranges, one per kind of ring that carries a group, each this wide.
+	// The blocker group tags are split into ranges, one per kind of ring that carries a group (junctions, and seam
+	// closures from an end, back to back, and corner to corner), each this wide.
 	constexpr std::int64_t kBlockerGroupTagRange = std::int64_t{1} << 60;
+	constexpr std::int64_t kBlockerGroupTagRanges = 4;
+	static_assert(
+		kBlockerGroupTagRanges <=
+			(std::numeric_limits<std::int64_t>::max() - geometry::nav::kBlockerGroupTagBase) / kBlockerGroupTagRange + 1,
+		"every blocker group tag range ends at or below 2^63"
+	);
 	// The widest id a seam closure's tag packs, two to a tag. An id past it stops the game: two closures
 	// sharing a tag would share a blocker group.
 	constexpr int kPackedIdBits = 30;
@@ -145,8 +153,7 @@ namespace nav {
 	// wall end and the side of the neighbour's wall, between two walls back to back, or between two
 	// junctions at a corner. Each carries a blocker group of its two walls, so a belief knowing either
 	// sees it, tagged seamEndTag of the free end, seamBackToBackTag of the pair, or seamCornerTag of the
-	// junctions. A fill that reaches the span of a built door on either wall is left out: the door is
-	// passable whatever closes beside it. Called after extractWalls; the fills overlap the bands they join.
+	// junctions. Called after extractWalls; the fills overlap the bands they join.
 	void appendSeamClosures(const construction::ConstructionWorld& world, std::vector<geometry::nav::NavInputPolygon>& outPolys);
 
 	// --- Border ------------------------------------------------------------------

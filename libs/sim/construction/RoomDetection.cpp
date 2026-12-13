@@ -1,9 +1,14 @@
 #include "RoomDetection.h"
 
+#include "SnapGuidesDetail.h"
+
 #include <arrangement/Arrangement.h>
 #include <arrangement/HalfEdge.h>
+#include <assets/ConstructionRegistry.h>
+#include <boolean/RingBoolean.h>
 #include <core/Int128.h>
 #include <core/IntegerDivision.h>
+#include <offset/WallOffset.h>
 
 #include <algorithm>
 #include <cmath>
@@ -20,9 +25,36 @@ namespace construction {
 	namespace {
 
 		// The arrangement provenance of a seam link from a free end, and of a cap across the slot between two walls
-		// back to back: not walls, so no room names them among its walls.
+		// back to back, numbered down from kFirstSeamCapProvenance by the closure's index: not walls, so no room names
+		// them among its walls.
 		constexpr std::int64_t kSeamLinkProvenance = -1;
-		constexpr std::int64_t kSeamCapProvenance = -2;
+		constexpr std::int64_t kFirstSeamCapProvenance = -2;
+
+		// How far each wall's band is grown, at its sides and its ends, when judging whether a face is closed ground:
+		// half the widest gap a seam closure accepts between two bands (each flush inset's safety and the slack) and a
+		// millimetre for the rounding of band corners, so the millimetre slots between bands that closures meet read as
+		// closed too.
+		constexpr std::int64_t kClosedGapGrowthMm = (2 * snap_guides::kFlushInsetSafetyMm + kSeamSlackMm + 1 + 1) / 2;
+
+		// The band of a wall from `start` to `end` grown by kClosedGapGrowthMm all round, its ends rounded to the
+		// millimetre.
+		geometry::Ring grownBand(const geometry::Vec2i64& start, const geometry::Vec2i64& end, std::int64_t halfThicknessMm) {
+			const double			alongX = static_cast<double>(end.x - start.x);
+			const double			alongY = static_cast<double>(end.y - start.y);
+			const double			scale = static_cast<double>(kClosedGapGrowthMm) / std::hypot(alongX, alongY);
+			const geometry::Vec2i64 past{std::llround(alongX * scale), std::llround(alongY * scale)};
+			return geometry::band(start - past, end + past, halfThicknessMm + kClosedGapGrowthMm);
+		}
+
+		std::pair<geometry::Vec2i64, geometry::Vec2i64> boundsOf(const geometry::Ring& ring) {
+			geometry::Vec2i64 low = ring.front();
+			geometry::Vec2i64 high = ring.front();
+			for (const geometry::Vec2i64& point : ring) {
+				low = {std::min(low.x, point.x), std::min(low.y, point.y)};
+				high = {std::max(high.x, point.x), std::max(high.y, point.y)};
+			}
+			return {low, high};
+		}
 
 		geometry::Ring faceRing(const geometry::HalfEdgeMesh& mesh, const geometry::Face& face) {
 			geometry::Ring ring;
@@ -139,6 +171,11 @@ namespace construction {
 		// centerline -- so whole segments enclose; no opening handling is needed.
 		std::vector<geometry::InputSegment> inputs;
 		inputs.reserve(world.segments().size() + closures.size());
+		// What is solid: each wall's band and each closure's fill, for faces a closure bounds.
+		std::vector<geometry::Ring> solid;
+		for (const SeamClosure& closure : closures) {
+			solid.push_back(closure.fill);
+		}
 		for (const WallSegment& seg : world.segments()) {
 			if (seg.state != FoundationState::Built && seg.id != takenAsBuilt) {
 				continue;
@@ -147,6 +184,11 @@ namespace construction {
 			const Vertex* v1 = world.getVertex(seg.v1);
 			if (v0 == nullptr || v1 == nullptr) {
 				continue;
+			}
+			const assets::ThicknessPreset* preset =
+				assets::ConstructionRegistry::Get().getThicknessPreset(seg.material, seg.thicknessPreset);
+			if (preset != nullptr && preset->halfThicknessMm > 0 && v0->pos != v1->pos) {
+				solid.push_back(grownBand(v0->pos, v1->pos, preset->halfThicknessMm));
 			}
 			// SegmentId is uint64 but InputSegment::index is int64. SegmentIds are
 			// allocated from a counter starting at 1 and never approach INT64_MAX, so
@@ -172,16 +214,14 @@ namespace construction {
 			}
 			inputs.push_back({from, v1->pos, provenance});
 		}
-		std::unordered_set<std::int64_t> backToBack;
-		for (const SeamClosure& closure : closures) {
-			const bool cap = closure.shape == SeamClosureShape::BackToBack;
-			if (cap) {
-				backToBack.insert(static_cast<std::int64_t>(closure.wall));
-				backToBack.insert(static_cast<std::int64_t>(closure.partner));
-			}
+		for (std::size_t index = 0; index < closures.size(); ++index) {
+			const SeamClosure& closure = closures[index];
+			const std::int64_t provenance = closure.shape == SeamClosureShape::BackToBack
+												? kFirstSeamCapProvenance - static_cast<std::int64_t>(index)
+												: kSeamLinkProvenance;
 			for (const SeamLink& link : closure.links) {
 				if (link.from != link.to) {
-					inputs.push_back({link.from, link.to, cap ? kSeamCapProvenance : kSeamLinkProvenance});
+					inputs.push_back({link.from, link.to, provenance});
 				}
 			}
 		}
@@ -201,14 +241,34 @@ namespace construction {
 			if (std::ranges::none_of(face.provenance, [](std::int64_t provenance) { return provenance >= 0; })) {
 				continue; // seam links alone enclose nothing
 			}
-			// The slot between walls back to back, capped at its ends, is solid ground, not a room, and so is the
-			// pocket where several slots meet at a point, crossed by the links between corners: a face with a cap and
-			// otherwise only seam links and walls back to back.
-			const bool capped = std::ranges::find(face.provenance, kSeamCapProvenance) != face.provenance.end();
-			const bool slot = capped && std::ranges::all_of(face.provenance, [&backToBack](std::int64_t provenance) {
-								  return provenance < 0 || backToBack.contains(provenance);
-							  });
-			if (slot) {
+			// Closed ground, not a room: a face with a seam link or cap that no one could stand in. The slot between
+			// walls back to back, capped at its ends, is a face whose every wall is one of a closure capped on it; any
+			// other, such as a pocket where the links between corners cross, is one that the wall bands (grown to close
+			// the slots between them) and the closure fills cover whole. A wall back to back somewhere else keeps a room.
+			std::unordered_set<std::int64_t> slotWalls;
+			for (const std::int64_t provenance : face.provenance) {
+				if (provenance <= kFirstSeamCapProvenance) {
+					const SeamClosure& closure = closures[static_cast<std::size_t>(kFirstSeamCapProvenance - provenance)];
+					slotWalls.insert(static_cast<std::int64_t>(closure.wall));
+					slotWalls.insert(static_cast<std::int64_t>(closure.partner));
+				}
+			}
+			const bool slot = !slotWalls.empty() && std::ranges::all_of(face.provenance, [&slotWalls](std::int64_t provenance) {
+				return provenance < 0 || slotWalls.contains(provenance);
+			});
+			const auto covered = [&] {
+				const geometry::Ring ring = faceRing(mesh, face);
+				const auto [low, high] = boundsOf(ring);
+				std::vector<std::vector<geometry::Ring>> without;
+				for (const geometry::Ring& piece : solid) {
+					const auto [pieceLow, pieceHigh] = boundsOf(piece);
+					if (pieceLow.x <= high.x && low.x <= pieceHigh.x && pieceLow.y <= high.y && low.y <= pieceHigh.y) {
+						without.push_back({piece});
+					}
+				}
+				return geometry::regionOfFills({{ring}}, without).empty();
+			};
+			if (slot || (std::ranges::any_of(face.provenance, [](std::int64_t provenance) { return provenance < 0; }) && covered())) {
 				continue;
 			}
 

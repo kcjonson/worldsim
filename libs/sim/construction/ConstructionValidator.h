@@ -332,10 +332,11 @@ namespace construction {
 		// every wall counted as built (SeamClosure.h): every pair of walls across a seam that come within the parallel
 		// clearance with nothing closing the gap, and were not already so, refuses them (MissesNeighboursWall), and so
 		// does a closure newly meeting an opening within its margin (WallEndsOnOpening). Pairs are matched to the
-		// world's by their walls' lines, so a wall a commit split is the same wall. A pair with a wall ending at
-		// `openEnd`, the end of a chain still being drawn, where it stands within a flush wall's reach of a seam, is
-		// not yet refused: the chain may go on to close it. The refusal names the walls of `after` it found. Walls
-		// near no wall across a seam cost only that scan.
+		// world's by their walls' lines, so a wall a commit split is the same wall. A gap at `openEnd`, the end of a
+		// chain still being drawn, is not yet refused while the chain may go on to close it: a pair with a wall ending
+		// there whose other wall comes within the clearance of that end, on a foundation whose outline the end is
+		// within a flush wall's reach of. The refusal names the walls of `after` it found. Walls near no wall across a
+		// seam cost only that scan.
 		[[nodiscard]] SeamVerdict checkSeamClosures(
 			const ConstructionWorld&	  after,
 			const std::vector<AddedWall>& added,
@@ -346,6 +347,12 @@ namespace construction {
 		// has anything to judge for.
 		[[nodiscard]] bool reachesAcrossASeam(const std::vector<AddedWall>& walls) const;
 
+	  private:
+		// checkSeamClosures once `added` is known to reach across a seam.
+		[[nodiscard]] SeamVerdict
+		judgeSeams(const ConstructionWorld& after, const std::vector<AddedWall>& added, std::optional<AddedWall> openEnd) const;
+
+	  public:
 		// --- Openings -------------------------------------------------------
 
 		// Validate placing an opening of `type` (material `material`) on wall
@@ -422,7 +429,8 @@ namespace construction {
 		const assets::ConstraintConfig*			constraints_;
 		const ConstructionWorld*				world_;
 		const ecs::PlacedItemIndex*				items_;
-		// The world's own seams, every wall counted, worked out once for every judgement against it.
+		// The world's own seams, every wall counted, worked out once for every judgement against it: the world must
+		// not change while the validator lives.
 		mutable std::optional<SeamState> seamsBefore_;
 	};
 
