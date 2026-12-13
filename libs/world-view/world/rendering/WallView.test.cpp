@@ -3905,6 +3905,15 @@ namespace {
 				   static_cast<double>(fullHeightSteps);
 		}
 
+		/// The frame's point at `liftMeters` up, in the view's own metres.
+		[[nodiscard]] glm::dvec2 drawnAt(double along, double across, double liftMeters) const {
+			const double radians = degrees * std::numbers::pi / 180.0;
+			return {
+				(10000.0 + along * std::cos(radians) - across * std::sin(radians) - static_cast<double>(origin.x - originMm)) * 0.001,
+				(10000.0 + along * std::sin(radians) + across * std::cos(radians) - static_cast<double>(origin.y - originMm)) * 0.001 - liftMeters
+			};
+		}
+
 		/// What is drawn over the frame's point at `liftMeters` up: whether a cap is (a triangle in the wall's own
 		/// colour), and whether a line of the outline is. Five points within 4 mm are read, since one may lie on the
 		/// edge two triangles share, which holds for neither: the cap is over four of them, an outline over any.
@@ -3932,15 +3941,7 @@ namespace {
 					return;
 				}
 				for (std::size_t probe = 0; probe < kProbes.size(); ++probe) {
-					const glm::dvec2 point{
-						(10000.0 + (along + kProbes[probe][0]) * std::cos(degrees * std::numbers::pi / 180.0) -
-						 (across + kProbes[probe][1]) * std::sin(degrees * std::numbers::pi / 180.0) - static_cast<double>(origin.x - originMm)) *
-							0.001,
-						(10000.0 + (along + kProbes[probe][0]) * std::sin(degrees * std::numbers::pi / 180.0) +
-						 (across + kProbes[probe][1]) * std::cos(degrees * std::numbers::pi / 180.0) - static_cast<double>(origin.y - originMm)) *
-								0.001 -
-							liftMeters
-					};
+					const glm::dvec2 point = drawnAt(along + kProbes[probe][0], across + kProbes[probe][1], liftMeters);
 					if (holdsWithin(corners, static_cast<float>(point.x), static_cast<float>(point.y))) {
 						capped[probe] = capped[probe] || cap;
 						lined[probe] = lined[probe] || line;
@@ -4029,6 +4030,176 @@ namespace {
 				}
 			}
 		}
+	}
+
+	// Two rooms back to back across a seam at an angle, far out where their walls are lines, in the full-height view.
+	// The two walls on the seam share a depth strip along their whole length, and the nearer room's is painted over
+	// the farther's there as a nearer wall is: between the two lines nothing of the farther room is painted after the
+	// nearer wall's band, and nothing of it over the nearer room's south face beside the seam. Painted in the order of
+	// the walls' indices, the face colour under the farther wall's band lay over the nearer band's edge, a ladder of
+	// dark pixels down the divider, and the farther wall's face lay over the nearer room's front face.
+	TEST_F(WallSeamViewTest, LinesBackToBackArePaintedNearerOverFarther) {
+		look = worldview::WallLook::FullHeight;
+		const cedar::Color leftColor{0.70F, 0.50F, 0.30F, 1.0F};
+		const cedar::Color rightColor{0.30F, 0.50F, 0.70F, 1.0F};
+		const auto		   ofRoom = [&](const cedar::Color& drawn, const cedar::Color& room) {
+			const float		   mix = config.walls.lineOutlineMix;
+			const cedar::Color line{
+				room.r + (config.outlineColor.r - room.r) * mix, room.g + (config.outlineColor.g - room.g) * mix,
+				room.b + (config.outlineColor.b - room.b) * mix, room.a
+			};
+			return sameTint(drawn, line, 1e-3F) || tonedFrom(drawn, room);
+		};
+		// How opaque a triangle is over a point, none where it does not hold the point.
+		const auto alphaOver = [](const std::array<DrawnVertex, 3>& corners, glm::dvec2 point) -> std::optional<double> {
+			const glm::dvec2 first{corners[0].x, corners[0].y};
+			const glm::dvec2 second{corners[1].x, corners[1].y};
+			const glm::dvec2 third{corners[2].x, corners[2].y};
+			const double	 doubled = (second.x - first.x) * (third.y - first.y) - (second.y - first.y) * (third.x - first.x);
+			if (std::abs(doubled) < 1e-12) {
+				return std::nullopt;
+			}
+			const double toSecond = ((point.x - first.x) * (third.y - first.y) - (point.y - first.y) * (third.x - first.x)) / doubled;
+			const double toThird = ((second.x - first.x) * (point.y - first.y) - (second.y - first.y) * (point.x - first.x)) / doubled;
+			if (toSecond < 0.0 || toThird < 0.0 || toSecond + toThird > 1.0) {
+				return std::nullopt;
+			}
+			return corners[0].color.a * (1.0 - toSecond - toThird) + corners[1].color.a * toSecond + corners[2].color.a * toThird;
+		};
+		static constexpr double kSeen = 0.05; // less of a ramp than this over a point is not seen there
+		for (const double turned : {-61.3, -28.7, -10.0, 10.0, 28.7, 61.3}) {
+			for (const float density : {2.0F, 4.0F, 8.0F}) { // the levels a Standard wall is a line at
+				SCOPED_TRACE(testing::Message() << turned << " degrees, " << density << " px a metre");
+				degrees = turned;
+				pixelsPerMeter = density;
+				world = construction::ConstructionWorld();
+				segmentColor.clear();
+				for (const SegmentId wall : walled(0.0, 0.0, {0, 1, 2, 3})) {
+					segmentColor[wall] = leftColor;
+				}
+				for (const SegmentId wall : walled(kSide, 0.0, {0, 1, 2, 3})) {
+					segmentColor[wall] = rightColor;
+				}
+				const worldview::WallView drawn = view();
+				ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+				ASSERT_EQ(shape.segments.size(), 8U);
+				// The right room is along the frame's first axis from the left, and nearer where that axis runs down the screen.
+				const bool			rightIsNearer = std::sin(turned * std::numbers::pi / 180.0) > 0.0;
+				const cedar::Color& nearer = rightIsNearer ? rightColor : leftColor;
+				const cedar::Color& farther = rightIsNearer ? leftColor : rightColor;
+				std::vector<glm::dvec2> points;
+				// Between the two lines, at the height their bands are drawn.
+				for (const double across : {800.0, 1400.0, 2000.0, 2600.0, 3200.0}) {
+					for (const double along : {-60.0, -30.0, 0.0, 30.0, 60.0}) {
+						points.push_back(drawnAt(kSide + along, across, liftOf(1)));
+					}
+				}
+				const std::size_t betweenTheLines = points.size();
+				// On the nearer room's south face beside the seam, part of the way up it.
+				for (const double beside : {60.0, 150.0, 240.0}) {
+					for (const double share : {0.25, 0.5, 0.75}) {
+						points.push_back(drawnAt(rightIsNearer ? kSide + 2.0 + beside : kSide - 2.0 - beside, kSide - 2.0, liftOf(1) * share));
+					}
+				}
+				std::vector<std::uint8_t> nearerPainted(points.size(), 0);
+				std::vector<std::uint8_t> fartherPainted(points.size(), 0);
+				std::vector<std::uint8_t> fartherOver(points.size(), 0);
+				eachStripTriangle(drawn, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
+					const bool ofNearer = ofRoom(corners[0].color, nearer);
+					if (!ofNearer && !ofRoom(corners[0].color, farther)) {
+						return;
+					}
+					for (std::size_t index = 0; index < points.size(); ++index) {
+						const std::optional<double> alpha = alphaOver(corners, points[index]);
+						if (!alpha.has_value() || *alpha <= kSeen) {
+							continue;
+						}
+						if (ofNearer) {
+							nearerPainted[index] = 1;
+						} else {
+							fartherPainted[index] = 1;
+							fartherOver[index] = nearerPainted[index];
+						}
+					}
+				});
+				std::size_t both = 0;
+				for (std::size_t index = 0; index < betweenTheLines; ++index) {
+					both += nearerPainted[index] != 0 && fartherPainted[index] != 0 ? 1 : 0;
+				}
+				EXPECT_GE(both, betweenTheLines / 2) << "points between the lines that both rooms paint";
+				EXPECT_EQ(std::count(nearerPainted.begin() + static_cast<std::ptrdiff_t>(betweenTheLines), nearerPainted.end(), 1), 9)
+					<< "points on the nearer room's south face";
+				std::string over;
+				for (std::size_t index = 0; index < points.size(); ++index) {
+					if (fartherOver[index] != 0) {
+						over += " " + std::to_string(index);
+					}
+				}
+				EXPECT_EQ(over, "") << "points with the farther room painted over the nearer";
+			}
+		}
+	}
+
+	// A seam end whose point to run on to lies behind its wall's own end and off its line, which no closure gives today.
+	// The turn back to it is past what a mitre allows, so the line makes none and ends at its wall's end: nothing is
+	// drawn further out than with the seam ends as the sim gave them. A turn the limit allows is made, and its corner
+	// stays as near. Mitred with no limit, the corner of the face at a turn a hair short of a half turn stood hundreds
+	// of half widths out.
+	TEST_F(WallSeamViewTest, ALineMakesNoTurnPastTheMitreLimit) {
+		walled(0.0, 0.0, {0, 1, 2, 3});
+		walled(kSide, 0.0, {0, 1, 2});
+		pixelsPerMeter = 8.0F;
+		struct Box {
+			float minX = std::numeric_limits<float>::max();
+			float maxX = std::numeric_limits<float>::lowest();
+			float minY = std::numeric_limits<float>::max();
+			float maxY = std::numeric_limits<float>::lowest();
+		};
+		const auto boxOf = [](const worldview::WallView& drawn) {
+			Box box;
+			eachStripTriangle(drawn, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
+				for (const DrawnVertex& corner : corners) {
+					box.minX = std::min(box.minX, corner.x);
+					box.maxX = std::max(box.maxX, corner.x);
+					box.minY = std::min(box.minY, corner.y);
+					box.maxY = std::max(box.maxY, corner.y);
+				}
+			});
+			return box;
+		};
+		// How far behind the end along the wall, and how far off its line, in millimetres.
+		static constexpr std::array<std::array<double, 2>, 5> kBehind{{{1000.0, 3.0}, {1000.0, -3.0}, {1.0e6, 2.5}, {0.0, 30.0}, {40.0, 30.0}}};
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			look = wallLook;
+			reshape = nullptr;
+			const worldview::WallView asGiven = view();
+			ASSERT_TRUE(asGiven.error.empty()) << asGiven.error;
+			ASSERT_EQ(shape.seamEnds.size(), 2U);
+			const Box given = boxOf(asGiven);
+			for (const std::array<double, 2>& behind : kBehind) {
+				SCOPED_TRACE(testing::Message() << behind[0] << " mm behind, " << behind[1] << " mm off the line");
+				reshape = [&](construction::WallGraphShape& changed) {
+					for (construction::WallSeamEnd& end : changed.seamEnds) {
+						const geometry::WallSegment& wall = changed.geometrySegments[end.segment];
+						const Vec2i64				 from = end.atB ? wall.b : wall.a;
+						const Vec2i64				 other = end.atB ? wall.a : wall.b;
+						const glm::dvec2 back = glm::normalize(glm::dvec2{static_cast<double>(other.x - from.x), static_cast<double>(other.y - from.y)});
+						end.reachTo = {
+							from.x + std::llround(back.x * behind[0] - back.y * behind[1]), from.y + std::llround(back.y * behind[0] + back.x * behind[1])
+						};
+					}
+				};
+				const worldview::WallView drawn = view();
+				ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+				const Box box = boxOf(drawn);
+				static constexpr float kWithin = 0.001F;
+				EXPECT_GE(box.minX, given.minX - kWithin);
+				EXPECT_LE(box.maxX, given.maxX + kWithin);
+				EXPECT_GE(box.minY, given.minY - kWithin);
+				EXPECT_LE(box.maxY, given.maxY + kWithin);
+			}
+		}
+		reshape = nullptr;
 	}
 
 	// Two foundations that touch at one corner, both walled all round: the ground between the two rooms' corners is cap,

@@ -5,11 +5,13 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <boolean/RingBoolean.h>
+#include <cedar/utils/Log.h>
 #include <core/BoxTree.h>
 #include <utils/WorldHash.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <cmath>
 #include <compare>
@@ -39,6 +41,24 @@ namespace construction {
 
 		double lengthMm(const geometry::Vec2i64& from, const geometry::Vec2i64& to) {
 			return std::hypot(static_cast<double>(to.x - from.x), static_cast<double>(to.y - from.y));
+		}
+
+		/// Whether a closure that closes an end (end to end, or against a wall's side) has what its seam ends are read
+		/// from: its one link, its two walls, the closing wall's end that it names, and end to end the partner's free
+		/// end. Any other closure has none to name. seamClosures gives no closure without them; one that came without would
+		/// have its link read from an empty list, so it is passed over whole and its walls stay as they are alone.
+		bool namesItsEnds(const ConstructionWorld& world, const SeamClosure& closure) {
+			if (closure.shape != SeamClosureShape::EndToEnd && closure.shape != SeamClosureShape::EndToWallSide) {
+				return true;
+			}
+			const WallSegment* closing = world.getSegment(closure.wall);
+			const WallSegment* across = world.getSegment(closure.partner);
+			if (closure.links.empty() || closing == nullptr || across == nullptr || (closure.end != closing->v0 && closure.end != closing->v1)) {
+				return false;
+			}
+			const Vertex* partnerEnd = world.getVertex(closure.partnerEnd);
+			return closure.shape != SeamClosureShape::EndToEnd || partnerEnd == nullptr || partnerEnd->segments.size() != 1 ||
+				   closure.partnerEnd == across->v0 || closure.partnerEnd == across->v1;
 		}
 
 		bool thickEnough(const geometry::Ring& ring) {
@@ -278,7 +298,10 @@ namespace construction {
 					const double				 runX = static_cast<double>(across.b.x - across.a.x);
 					const double				 runY = static_cast<double>(across.b.y - across.a.y);
 					const double				 length = std::hypot(runX, runY);
-					const double				 past = static_cast<double>(across.halfThicknessMm + kSeamSlackMm) / length;
+					if (length <= 0.0) {
+						continue; // a wall of a rejected graph, with nowhere along it for a foot
+					}
+					const double past = static_cast<double>(across.halfThicknessMm + kSeamSlackMm) / length;
 					for (const geometry::Vec2i64& point : cap) {
 						const double share =
 							(static_cast<double>(point.x - across.a.x) * runX + static_cast<double>(point.y - across.a.y) * runY) / (length * length);
@@ -314,6 +337,19 @@ namespace construction {
 					return found != placeOf.end();
 				};
 				if (!take(closure.wall) || !take(closure.partner)) {
+					continue;
+				}
+				if (!namesItsEnds(world, closure)) {
+					// Said once: every later call would say it again, and the shapes are built each time the walls change.
+					static std::atomic_flag said;
+					if (!said.test_and_set()) {
+						LOG_ERROR(
+							Engine,
+							"[Construction] The seam closure of wall %llu against wall %llu has no link or names no end of its wall, and is not drawn",
+							static_cast<unsigned long long>(closure.wall),
+							static_cast<unsigned long long>(closure.partner)
+						);
+					}
 					continue;
 				}
 				if (closure.shape == SeamClosureShape::CornerToCorner) {
@@ -403,14 +439,13 @@ namespace construction {
 					continue;
 				}
 				// The closure's one link runs from the closing wall's free end to the wall across the seam: to that
-				// wall's end, or to the link's foot on its centre line, which its near face is a half thickness short of.
-				assert(!closure.links.empty());
+				// wall's end, or to the link's foot on its centre line. The line stops half that wall's thickness short
+				// of the foot, which is on its near face: seamClosures takes a foot square across from the end and
+				// between the wall's two ends (WallSeamEnd). namesItsEnds holds the link and the two walls.
 				const SeamLink&	   link = closure.links.front();
 				const WallSegment* closing = world.getSegment(closure.wall);
 				const WallSegment* across = world.getSegment(closure.partner);
-				assert(closing != nullptr && across != nullptr);
-				assert(closure.end == closing->v0 || closure.end == closing->v1);
-				geometry::Vec2i64 reachTo = link.to;
+				geometry::Vec2i64  reachTo = link.to;
 				if (closure.shape == SeamClosureShape::EndToWallSide) {
 					const double length = lengthMm(link.from, link.to);
 					const double share = length > 0.0 ? std::max(0.0, length - static_cast<double>(halfThicknessMm(*across))) / length : 0.0;
@@ -423,7 +458,6 @@ namespace construction {
 				// The closing wall's end is free. The wall across the seam may end at a corner of its own, which is no seam end.
 				const Vertex* partnerEnd = world.getVertex(closure.partnerEnd);
 				if (closure.shape == SeamClosureShape::EndToEnd && partnerEnd != nullptr && partnerEnd->segments.size() == 1) {
-					assert(closure.partnerEnd == across->v0 || closure.partnerEnd == across->v1);
 					pendingEnds.push_back(
 						{.wall = placeOf.at(closure.partner), .atB = across->v1 == closure.partnerEnd, .fill = firstPiece, .reachTo = link.from}
 					);
@@ -531,7 +565,9 @@ namespace construction {
 
 			if (shape.accepted()) {
 				shape.footprint = geometry::wallPiecesAndOutline(shape.geometrySegments, {}, shape.bands, shape.fills).outline;
-				shape.origin = shape.footprint.front().from;
+				// Accepted bands have an outline. Were it ever empty the shape would have no view (buildWallView), and
+				// its origin is a wall's end.
+				shape.origin = shape.footprint.empty() ? shape.geometrySegments.front().a : shape.footprint.front().from;
 				std::uint64_t footprintHash = foundation::kFnvOffset;
 				for (const geometry::OutlineEdge& edge : shape.footprint) {
 					shape.origin = std::min(shape.origin, edge.from);

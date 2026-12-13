@@ -1110,12 +1110,16 @@ namespace geometry {
 
 		// `remaining` (sorted by `from`) walked into closed loops. Each loop starts at
 		// the smallest unused edge; where a loop passes a vertex twice it takes the
-		// sharpest clockwise turn, which keeps to the region on its left. A loop no
-		// wider either way than the smallest feature kept is left out: it is the
-		// rounding of corners that stand for one point (the grounds of three seam
-		// closures meeting where two seams cross), and no part of the outline.
+		// sharpest clockwise turn, which keeps to the region on its left. `ofAFill`
+		// says of each edge whether it is a fill's. A loop with a fill's edge in it
+		// that is no wider either way than the smallest feature kept is left out: it
+		// is the rounding of corners that stand for one point (the grounds of three
+		// seam closures meeting where two seams cross), and no part of the outline.
+		// A loop of bands and junctions alone is kept whatever its size, as an
+		// outline with no fill always was.
 		template <typename Edge>
-		std::vector<std::vector<Edge>> walkLoops(const std::vector<Edge>& remaining) {
+		std::vector<std::vector<Edge>> walkLoops(const std::vector<Edge>& remaining, const std::vector<std::uint8_t>& ofAFill) {
+			assert(ofAFill.size() == remaining.size());
 			std::vector<std::vector<Edge>> loops;
 			std::vector<std::uint8_t>	   used(remaining.size(), 0);
 			for (std::size_t start = 0; start < remaining.size(); ++start) {
@@ -1124,8 +1128,10 @@ namespace geometry {
 				}
 				std::vector<Edge> loop;
 				std::size_t		  current = start;
+				bool			  touchesAFill = false;
 				while (used[current] == 0) {
 					used[current] = 1;
+					touchesAFill = touchesAFill || ofAFill[current] != 0;
 					loop.push_back(remaining[current]);
 					const Edge& edge = remaining[current];
 					if (edge.to == remaining[start].from) {
@@ -1152,7 +1158,7 @@ namespace geometry {
 					low	 = {std::min(low.x, edge.from.x), std::min(low.y, edge.from.y)};
 					high = {std::max(high.x, edge.from.x), std::max(high.y, edge.from.y)};
 				}
-				if (high.x - low.x <= kMinPieceFeatureMm && high.y - low.y <= kMinPieceFeatureMm) {
+				if (touchesAFill && high.x - low.x <= kMinPieceFeatureMm && high.y - low.y <= kMinPieceFeatureMm) {
 					continue;
 				}
 				loops.push_back(std::move(loop));
@@ -1163,18 +1169,21 @@ namespace geometry {
 		// The boundary of the union of the tiles: the edges two tiles share (one in
 		// each direction) cancelled, and the rest walked into closed loops, listed
 		// one after another.
-		std::vector<OutlineEdge> outlineLoops(const std::vector<OutlineTile>& tiles, const std::vector<WallSegment>& segments) {
+		std::vector<OutlineEdge> outlineLoops(const std::vector<OutlineTile>& tiles, const std::vector<std::size_t>& tileFill,
+											  const std::vector<WallSegment>& segments) {
 			const std::vector<RegionTaggedEdge> edges = tileEdges(tiles, std::vector<std::size_t>(tiles.size(), 0), segments);
 			const std::vector<std::size_t>		partner = reversePartners(edges, [](const RegionTaggedEdge&, const RegionTaggedEdge&) { return true; });
 			std::vector<OutlineEdge>			remaining;
+			std::vector<std::uint8_t>			ofAFill;
 			for (std::size_t i = 0; i < edges.size(); ++i) {
 				if (partner[i] == kNoReverse) {
 					remaining.push_back({edges[i].from, edges[i].to, edges[i].index});
+					ofAFill.push_back(tileFill[edges[i].tile] != kNoFill ? 1 : 0);
 				}
 			}
 			std::vector<OutlineEdge> loops;
 			loops.reserve(remaining.size());
-			for (std::vector<OutlineEdge>& loop : walkLoops(remaining)) {
+			for (std::vector<OutlineEdge>& loop : walkLoops(remaining, ofAFill)) {
 				loops.insert(loops.end(), loop.begin(), loop.end());
 			}
 			return loops;
@@ -1965,7 +1974,7 @@ namespace geometry {
 											  std::span<const WallFill> fills) {
 		OutlineTiles		 built = buildOutlineTiles(segments, gaps, bands, fills);
 		WallPiecesAndOutline result;
-		result.outline = outlineLoops(built.tiles, segments);
+		result.outline = outlineLoops(built.tiles, built.tileFill, segments);
 		result.pieces  = std::move(built.pieces);
 		return result;
 	}
@@ -2015,9 +2024,11 @@ namespace geometry {
 		const std::vector<std::size_t> across =
 			reversePartners(kept, [](const RegionTaggedEdge& l, const RegionTaggedEdge& r) { return l.region != r.region; });
 
-		std::vector<std::vector<RegionEdge>> byRegion(regionCount);
+		std::vector<std::vector<RegionEdge>>   byRegion(regionCount);
+		std::vector<std::vector<std::uint8_t>> ofAFill(regionCount);
 		for (std::size_t i = 0; i < kept.size(); ++i) {
 			const bool seam = across[i] != kNoReverse;
+			ofAFill[kept[i].region].push_back(built.tileFill[kept[i].tile] != kNoFill ? 1 : 0);
 			byRegion[kept[i].region].push_back(
 				{.from = kept[i].from,
 				 .to = kept[i].to,
@@ -2027,8 +2038,8 @@ namespace geometry {
 			);
 		}
 		result.regions.reserve(regionCount);
-		for (const std::vector<RegionEdge>& remaining : byRegion) {
-			result.regions.push_back(walkLoops(remaining));
+		for (std::size_t region = 0; region < regionCount; ++region) {
+			result.regions.push_back(walkLoops(byRegion[region], ofAFill[region]));
 		}
 		result.pieces = std::move(built.pieces);
 		return result;

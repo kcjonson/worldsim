@@ -322,6 +322,7 @@ namespace {
 		struct Outline {
 			std::vector<geometry::Ring> loops;
 			double						squareMm = 0.0; // the loops' signed areas summed: what the outline encloses
+			double						lengthMm = 0.0; // the loops' lengths summed
 			bool						simple = true;
 
 			/// Whether `point` is wall: within one loop more than it is within holes.
@@ -338,6 +339,7 @@ namespace {
 			geometry::Ring loop;
 			for (const geometry::OutlineEdge& edge : shape.footprint) {
 				loop.push_back(edge.from);
+				outline.lengthMm += std::hypot(static_cast<double>(edge.to.x - edge.from.x), static_cast<double>(edge.to.y - edge.from.y));
 				if (edge.to == loop.front()) {
 					outline.squareMm += geometry::signedAreaDoubled(loop).toDouble() * 0.5;
 					geometry::Ring forward = loop;
@@ -368,6 +370,39 @@ namespace {
 			return squareMm;
 		}
 
+		/// The ground the shape's seam closures make wall: its fills' areas summed, and their outlines' lengths.
+		struct Ground {
+			double squareMm = 0.0;
+			double lengthMm = 0.0;
+		};
+		static Ground groundOf(const WallGraphShape& shape) {
+			Ground ground;
+			for (const geometry::WallFill& fill : shape.fills) {
+				ground.squareMm += geometry::signedAreaDoubled(fill.ring).toDouble() * 0.5;
+				for (std::size_t corner = 0; corner < fill.ring.size(); ++corner) {
+					const Vec2i64 from = fill.ring[corner];
+					const Vec2i64 to = fill.ring[(corner + 1) % fill.ring.size()];
+					ground.lengthMm += std::hypot(static_cast<double>(to.x - from.x), static_cast<double>(to.y - from.y));
+				}
+			}
+			return ground;
+		}
+
+		/// Turned, every corner is rounded to its millimetre, and a ring's area moves by up to that along each edge.
+		/// The outline encloses what the rings cover to within this for each millimetre of its length: over the three
+		/// joins at 288 angles and three pairs of thicknesses the most is 0.16, and over three and four rooms round a
+		/// corner 0.13. A ring laid over another, or ground left open between two, is off by its own area.
+		static constexpr double kTiledWithinMm = 0.25;
+		/// And the ground between walls of one thickness is the area it has unturned, to within this for each
+		/// millimetre of the fills' outlines: the walls' faces each round up to 0.7 mm nearer or further, and the
+		/// most over the same seams is 0.64, in the slot between walls back to back. Ground short by a patch at a
+		/// corner is short by more wherever the ground is not itself such a slot. Walls of two thicknesses are not
+		/// held to it. A Light wall that ends level with the corner of a Heavy room is end to end with one or the
+		/// other of the corner's two walls, a tie in seamClosures that the rounding of the turn settles, and the two
+		/// closures' grounds reach 0.08 m and 0.15 m up the Heavy wall's face from the Light wall's: 35 400 and 47 100
+		/// square millimetres for the same two rooms.
+		static constexpr double kGroundWithinMm = 1.5;
+
 		/// Two foundations side by side, the left walled in `left` and the right in `right`. Each has its walls on
 		/// the three sides away from the seam, and its wall on the seam where `leftClosed` or `rightClosed`.
 		void twoRooms(bool leftClosed, bool rightClosed, const std::string& left = "Standard", const std::string& right = "Standard") {
@@ -392,7 +427,10 @@ namespace {
 	// to end, 204 mm apart; ends 104 mm short of a wall's side; walls back to back, 4 mm apart) each give one shape
 	// whose outline is simple and has the loops its rooms have, with the ground between the walls inside it: points
 	// across that ground are wall. At a quarter turn nothing is rounded, and the outline encloses the walls and the
-	// ground between to the square millimetre. A blueprint wall is joined as a built one is, and is its own region.
+	// ground between to the square millimetre. Turned, the outline encloses what the rings cover, and between walls of
+	// one thickness the ground is the area it has unturned, each to within the rounding of the corners (kTiledWithinMm,
+	// kGroundWithinMm), so ground laid over a wall or short of a corner counts wherever the points above are not. A
+	// blueprint wall is joined as a built one is, and is its own region.
 	TEST_F(WallSeamShapeTest, ASeamAtAnyAngleIsOneSimpleOutline) {
 		struct Join {
 			bool		leftClosed;
@@ -417,11 +455,14 @@ namespace {
 		std::size_t notSimple = 0;
 		std::size_t wrongFills = 0;
 		std::size_t open = 0;
+		std::size_t notTiled = 0;
+		std::size_t wrongGround = 0;
 		std::size_t seams = 0;
 		for (const std::array<const char*, 2>& thickness : kThicknesses) {
 			const double left = halfOf(thickness[0]);
 			const double right = halfOf(thickness[1]);
 			const double thinner = std::min(left, right);
+			std::array<double, kJoins.size()> unturned{}; // the ground of each join at the first angle, which is no turn
 			for (int step = 0; step < kSeamAngles; ++step) {
 				degrees = 360.0 * step / kSeamAngles;
 				for (const Join& join : kJoins) {
@@ -452,6 +493,14 @@ namespace {
 						}
 					}
 					open += std::all_of(between.begin(), between.end(), [&](const Vec2i64& point) { return outline.covers(point); }) ? 0 : 1;
+					const Ground	  ground = groundOf(shape);
+					const std::size_t which = static_cast<std::size_t>(&join - kJoins.data());
+					if (step == 0) {
+						unturned[which] = ground.squareMm;
+					}
+					notTiled += std::abs(outline.squareMm - ringsSquareMm(shape)) <= kTiledWithinMm * outline.lengthMm ? 0 : 1;
+					// Between walls of two thicknesses the ground is not one area: see kGroundWithinMm.
+					wrongGround += left != right || std::abs(ground.squareMm - unturned[which]) <= kGroundWithinMm * ground.lengthMm ? 0 : 1;
 					if (step % (kSeamAngles / 4) == 0) {
 						EXPECT_DOUBLE_EQ(outline.squareMm, ringsSquareMm(shape)) << thickness[0] << " and " << thickness[1] << " at " << degrees;
 						if (left == right) {
@@ -468,6 +517,8 @@ namespace {
 		EXPECT_EQ(notSimple, 0U);
 		EXPECT_EQ(wrongFills, 0U);
 		EXPECT_EQ(open, 0U) << "ground between two walls that is not wall";
+		EXPECT_EQ(notTiled, 0U) << "outlines that enclose more or less than their rings cover";
+		EXPECT_EQ(wrongGround, 0U) << "seams whose ground is not the area it has unturned";
 
 		degrees = 28.7;
 		world = ConstructionWorld();
@@ -505,10 +556,14 @@ namespace {
 	// Three foundations in an L and four in a block, each walled all round: the closures' grounds touch where the
 	// seams cross, and the ground of the closure between two rooms corner to corner reaches over the corner of the
 	// room beside both. One shape, an outer loop and each room's inner one, and no ground laid over a wall or over
-	// other ground: unturned, the outline encloses exactly what the rings cover.
+	// other ground: unturned, the outline encloses exactly what the rings cover, and turned it does to within the
+	// rounding of the corners, with the ground between the rooms the area it has unturned.
 	TEST_F(WallSeamShapeTest, RoomsRoundOneCornerAreOneOutline) {
 		std::size_t wrong = 0;
+		std::size_t notTiled = 0;
+		std::size_t wrongGround = 0;
 		for (const std::size_t rooms : {std::size_t{3}, std::size_t{4}}) {
+			double unturned = 0.0;
 			for (int step = 0; step < 48; ++step) {
 				degrees = 7.5 * step;
 				world = ConstructionWorld();
@@ -527,12 +582,20 @@ namespace {
 				const bool	  whole = outline.loops.size() == rooms + 1 && outline.simple && outline.covers(at(kSide, 2000.0)) &&
 									  outline.covers(at(2000.0, kSide)) && outline.covers(at(kSide - 50.0, kSide - 50.0));
 				wrong += whole ? 0 : 1;
+				const Ground ground = groundOf(shapes.front());
+				if (step == 0) {
+					unturned = ground.squareMm;
+				}
+				notTiled += std::abs(outline.squareMm - ringsSquareMm(shapes.front())) <= kTiledWithinMm * outline.lengthMm ? 0 : 1;
+				wrongGround += std::abs(ground.squareMm - unturned) <= kGroundWithinMm * ground.lengthMm ? 0 : 1;
 				if (step % 12 == 0) {
 					EXPECT_DOUBLE_EQ(outline.squareMm, ringsSquareMm(shapes.front())) << rooms << " rooms at " << degrees;
 				}
 			}
 		}
 		EXPECT_EQ(wrong, 0U);
+		EXPECT_EQ(notTiled, 0U) << "outlines that enclose more or less than their rings cover";
+		EXPECT_EQ(wrongGround, 0U) << "blocks whose ground is not the area it has unturned";
 	}
 
 	// A wall that meets the seam at a slant. Its end against the side of the wall across the seam: its line runs on to
@@ -568,6 +631,32 @@ namespace {
 				const SegmentId wall = shapes.front().segments[end.segment];
 				EXPECT_TRUE(wall == straight || wall == slanted);
 				EXPECT_EQ(end.reachTo, wall == straight ? at(4102.0, 102.0) : at(3898.0, 102.0));
+			}
+		}
+	}
+
+	// A wall up the seam that stops halfway, and a wall square to the seam whose end stands level with that stop, short
+	// of it, or past it. Short of it or level, the end is against the wall's side and runs on to its near face, square
+	// across. Past it, seamClosures gives no closure against the side, whose foot would fall off the wall's end: the
+	// two ends are end to end and each runs on to the other. So a seam end's reachTo is never on a link at a slant to
+	// the wall across, which WallSeamEnd says.
+	TEST_F(WallSeamShapeTest, AnEndPastTheEndOfTheWallAcrossIsEndToEndWithIt) {
+		for (const double past : {-50.0, 0.0, 30.0, 80.0}) {
+			SCOPED_TRACE(past);
+			world = ConstructionWorld();
+			const SegmentId upTheSeam = wallOn(floored(0.0, 0.0), at(3898.0, 102.0), at(3898.0, 2000.0));
+			const SegmentId square = wallOn(floored(kSide, 0.0), at(4102.0, 2000.0 + past), at(6000.0, 2000.0 + past));
+			const std::vector<WallGraphShape> shapes = wallGraphShapes(world, kTaperFraction);
+			ASSERT_EQ(shapes.size(), 1U);
+			const WallGraphShape& shape = shapes.front();
+			ASSERT_EQ(shape.seamEnds.size(), past > 0.0 ? 2U : 1U);
+			for (const WallSeamEnd& end : shape.seamEnds) {
+				if (shape.segments[end.segment] == upTheSeam) {
+					EXPECT_EQ(end.reachTo, at(4102.0, 2000.0 + past));
+				} else {
+					EXPECT_EQ(shape.segments[end.segment], square);
+					EXPECT_EQ(end.reachTo, past > 0.0 ? at(3898.0, 2000.0) : at(3998.0, 2000.0 + past));
+				}
 			}
 		}
 	}

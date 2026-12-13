@@ -32,9 +32,16 @@ namespace construction {
 	};
 
 	/// A wall end that a seam closure closes (SeamClosure.h: end to end, or against the side of a wall): the fill
-	/// that closes it, and the point the wall's centre line runs on to from that end, along the closure's link: the
-	/// end of the wall across the seam, or where the link meets that wall's near face. A wall drawn as a line reads
-	/// it (section 7.5).
+	/// that closes it, and `reachTo`, the point the wall's centre line runs on to from that end along the closure's
+	/// link. End to end it is the end of the wall across the seam. Against a side it is the point of the link half
+	/// that wall's thickness short of the link's far end, which is this end's foot on that wall's centre line.
+	/// seamClosures takes a foot only where it falls between that wall's two ends, so the link is square to that
+	/// wall whatever angle this one stands at, and the point is where it meets that wall's near face. An end that
+	/// stands past the end of the wall across is end to end with it, not against its side
+	/// (WallSeamShapeTest.AnEndPastTheEndOfTheWallAcrossIsEndToEndWithIt). Were a link ever at a slant to that wall,
+	/// its foot held at the wall's end, the point would be half a thickness from that end along the link: beside
+	/// the wall's end and on no face of it. An end nearer the foot than half a thickness has the end itself for the
+	/// point, and its line runs nowhere. A wall drawn as a line reads it (section 7.5).
 	struct WallSeamEnd {
 		std::size_t		  segment = 0; // index into the shape's segments
 		bool			  atB = false; // which end of its geometry segment

@@ -3157,6 +3157,37 @@ TEST(WallProperties, ShortMixedChainsRejectOrTile) {
 	EXPECT_GT(resolved, sweep.inputs / 4) << resolved << " of " << sweep.inputs << " inputs resolved";
 }
 
+// A loop of the outline is left out only with a fill's edge in it. Four walls
+// round a hole 4 mm square, with no fill: the outline is the reference's,
+// which is the outline as it was built before there were fills, with the
+// hole's loop in it, and the one region's loops are the same two.
+TEST(WallProperties, AnOutlineWithNoFillKeepsItsSmallLoops) {
+	const std::vector<WallSegment> walls = {
+		{{0, 0}, {204, 0}, 100}, {{204, 0}, {204, 204}, 100}, {{204, 204}, {0, 204}, 100}, {{0, 204}, {0, 0}, 100}};
+	const WallBands bands = resolveWallBands(walls, kDefaultMiterLimit);
+	ASSERT_EQ(bands.status, OffsetStatus::Ok);
+	const WallPiecesAndOutline drawn = wallPiecesAndOutline(walls, {}, bands);
+	EXPECT_TRUE(sameOutline(drawn.outline, reference::wallPiecesAndOutline(walls, {}, bands).outline));
+	std::string			problem;
+	std::vector<double> areas;
+	for (const std::vector<OutlineEdge>& loop : splitLoops(drawn.outline, problem)) {
+		double area = 0.0;
+		for (const OutlineEdge& edge : loop) {
+			area += cross(edge.from, edge.to).toDouble() * 0.5;
+		}
+		areas.push_back(area);
+	}
+	EXPECT_EQ(problem, "");
+	std::sort(areas.begin(), areas.end());
+	EXPECT_EQ(areas, (std::vector<double>{-16.0, 404.0 * 404.0}));
+
+	const std::vector<std::size_t> oneRegion(walls.size(), 0);
+	const std::vector<std::size_t> junctionOwners(bands.junctions.size(), 0);
+	const WallRegionOutlines	   regions = wallRegionOutlines(walls, {}, bands, oneRegion, junctionOwners);
+	ASSERT_EQ(regions.regions.size(), 1u);
+	EXPECT_EQ(regions.regions.front().size(), 2u);
+}
+
 // A fill is one more ring of the shape. Two walls in one line with 204 mm of
 // ground between their ends, and a fill over that ground whose corners are a
 // millimetre or two off the bands' own: one loop round the walls and the fill,
