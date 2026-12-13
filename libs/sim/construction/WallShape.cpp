@@ -126,7 +126,7 @@ namespace construction {
 
 	std::vector<WallRegion> wallRegions(const WallGraphShape& shape, std::span<const std::uint16_t> heightSteps, std::span<const std::uint8_t> takenDown) {
 		const std::size_t count = shape.geometrySegments.size();
-		const auto		  goingDown = [&](std::size_t index) { return !takenDown.empty() && takenDown[index] != 0U && shape.built[index] == 0U; };
+		const auto		  goingDown = [&](std::size_t index) { return !takenDown.empty() && takenDown[index] != 0U; };
 		std::vector<std::size_t> parent(count);
 		std::iota(parent.begin(), parent.end(), std::size_t{0});
 		const auto root = [&](std::size_t index) {

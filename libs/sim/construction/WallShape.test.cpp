@@ -206,9 +206,8 @@ namespace {
 		EXPECT_TRUE(regions[1].blueprint);
 		EXPECT_EQ(regions[1].heightSteps, 20);
 		EXPECT_FALSE(regions[1].takenDown);
-		// One of the two blueprints taken down again is a region of its own, since it has no wireframe. A built wall
-		// is never one, whatever is said of it.
-		const std::vector<WallRegion> cancelled = wallRegions(shapes.front(), std::vector<std::uint16_t>{20, 20, 20}, std::vector<std::uint8_t>{1, 0, 1});
+		// One of the two blueprints taken down again is a region of its own, since it has no wireframe.
+		const std::vector<WallRegion> cancelled = wallRegions(shapes.front(), std::vector<std::uint16_t>{20, 20, 20}, std::vector<std::uint8_t>{0, 0, 1});
 		ASSERT_EQ(cancelled.size(), 3U);
 		EXPECT_FALSE(cancelled[0].takenDown);
 		EXPECT_FALSE(cancelled[1].takenDown);

@@ -63,9 +63,9 @@ namespace construction {
 	};
 
 	/// The shape's regions, by each segment's height in steps, by whether it is built, and by whether it is a
-	/// blueprint being taken down (`takenDown`, per segment, or empty for none), ordered by their lowest member. A
-	/// blueprint is never in a built wall's region, whatever its step, and one being taken down never in the region
-	/// of one going up.
+	/// blueprint being taken down (`takenDown`, per segment and set for blueprints alone, or empty for none), ordered
+	/// by their lowest member. A blueprint is never in a built wall's region, whatever its step, and one being taken
+	/// down never in the region of one going up.
 	[[nodiscard]] std::vector<WallRegion> wallRegions(
 		const WallGraphShape& shape, std::span<const std::uint16_t> heightSteps, std::span<const std::uint8_t> takenDown = {}
 	);
