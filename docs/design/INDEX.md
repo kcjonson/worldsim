@@ -112,8 +112,8 @@ Discrete player-facing features.
 | [Storage System](./features/storage-system.md) | Item storage, priority hauling |
 | [Game Clock](./features/game-clock.md) | Clock rate, planet-derived day and year, body clock, clock face, auto-speed |
 | [Vector Graphics](./features/vector-graphics/) | Asset workflow, animations |
-| [Multiplayer](./features/multiplayer/) | Co-op, multiplayer design |
-| [Debug Server](./features/debug-server/) | Developer tools (technical overlap) |
+| [Multiplayer](../technical/multiplayer-architecture.md) | Co-op, multiplayer design (technical) |
+| [Debug Server](../technical/observability/developer-server.md) | Developer tools (technical) |
 
 ---
 

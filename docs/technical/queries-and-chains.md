@@ -844,7 +844,7 @@ every target its step's query can return is a load error naming the ones left ou
 
 ### The shared actions
 
-These are in `assets/config/actions/`, with the values the hand-written factories use. `clear` is the site
+These are in `assets/config/actions/`, with the values the hand-written factories used. `clear` is the site
 clear's own action.
 
 | Action | Effects | Duration | Hands | Interruptable | Pays |
@@ -1491,15 +1491,12 @@ The loader refuses, besides the rules above:
   the decision takes the next option. A place is refused whatever the place, since a drawn place
   (`place="around"`) is another point at every decision. The decision after the failure waits for the
   interval. The refusal is no route verdict, since why a start fails (a claim on another step,
-  a step with no target) need not be about that target, and the hand-written options and the queries read
-  verdicts.
+  a step with no target) need not be about that target, and the queries read verdicts.
 - Two options serving needs, tied on every term of the ranking before the tie-break id, rank by the need each
   is shown by, in the order of the deciding creature's own need list as its definition loads it: the needs its
   behaviors bring, each where the creature's order first includes a behavior bringing it, then the needs only its
   own rows give, in the order written (the human's: hunger, thirst, energy, bladder, digestion, hygiene,
-  recreation, temperature). Otherwise a
-  hand-written option and a chain option tied on those terms rank the hand-written one first, whatever their
-  ids, since the two kinds make their ids apart.
+  recreation, temperature).
 - A creature decides at once when any need it acts on crosses into critical, the needs its chains meet
   included (requirement 5).
 - `current_task(...)` takes a chain id as written (`human/wash_at_water`): a name's parts are joined by `/`.
@@ -1613,7 +1610,7 @@ The gathering and the pull, with their texts:
 - `<category>` declares a category, its label, its default order, and `canDisable`. A colony member's
   work settings name categories and work entries.
 
-`work-types.xml`'s categories are kept because [Work Priorities](../design/game-systems/colonists/work-priorities.md)
+The work categories are `<category>` entries (`assets/config/work/categories.xml`) because [Work Priorities](../design/game-systems/colonists/work-priorities.md)
 needs them: the player turns a category on or off for a colonist and, in detailed mode, sets a 1 to 9
 priority per work type. A work entry names its category, and a category is the unit those settings
 attach to. The per-colonist priority is a within-rung score factor for the work it covers, as

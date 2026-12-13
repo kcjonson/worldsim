@@ -26,14 +26,15 @@ Built:
   carry-in from possession, placement, the Craft slot, build-site clears, and need tasks.
 - Remaining need at the root (`GoalTaskRegistry::remainingNeed`), read from the world, with its
   per-update cache (`RemainingNeedCache`).
-- Carry-in from possession, and the harvest's in-place deposit leg (`ActionSystem::carryHarvestIn`).
+- Carry-in from possession (the `carry_in` work entry, `source="carried"`), and the gathering's legs handing
+  their cargo on (`nextGatheringLeg`).
 - Batching: several cuts or pickups per trip before the carry-in.
 - Provisions and equipment: a colonist's own food and tools are never cargo.
 - Suspended records across a need, with the sleep release.
 - The failed-route rule.
-- The evaluators reading claims, with `Reserved` and `NoRoom` rows in the decision trace.
-- One work option per goal, item, and source kind, its sources ranked off the trace and tried in rank
-  order ([Reserved rows, and option dedup](#reserved-rows-and-option-dedup)).
+- The decision's options and queries reading claims, with `Reserved` and `NoRoom` rows in the decision trace.
+- One work option per goal, item, and work entry, its sources ranked by the entry's source query and tried in
+  rank order ([Reserved rows, and option dedup](#reserved-rows-and-option-dedup)).
 - Hunger from the pack, bushes, loose piles, and storage containers, with eater urgency and making room
   to eat.
 - Bumping by rung ([Bumping](#bumping)): a chain selected on a rung the ladder marks `bumps` takes a target's
@@ -43,7 +44,8 @@ Not built:
 
 - The crafter's hold on a part-done craft, specified in
   [Interruptable Crafts](./interruptable-crafts.md). A crafter holds its station only through the
-  Slot claim its Craft task takes at selection, which goes with the Craft task.
+  Slot claim the `craft_at_station` chain's `do` names (`claims="slot"`), taken at selection, which goes with
+  the task.
 - Player-facing output beyond the task panel's workers, quantities, known-to colonists, and
   all-claimed status, the dossier's per-colonist list, and the trace's `Reserved` rows (see
   [Player-facing output](#player-facing-output)).
@@ -140,7 +142,7 @@ Each claim carries a target-kind tag, because the three key spaces overlap as ra
 | Entity | `EntityID` | storage container, crafting station, blueprint, packaged item, colonist |
 | Goal | `GoalTask::id` | craft, storage umbrella, construction umbrella |
 
-The Memory key is what the harvest path stores in `Task::harvestTargetKey`, so claims on
+The Memory key is what a chain's target holds for a remembered thing (`ChainTarget::key`), so claims on
 remembered things use the key every colonist computes for the same object. A pile is both a WorldKey
 (how colonists know it) and an `EntityID` (its `ResourceStack`); claims use the WorldKey, and
 `LoosePileIndex` (below) resolves it to the pile entity.
@@ -205,13 +207,13 @@ station store or a blueprint is recorded but not read; the root's in-flight alre
 
 ### Built now and planned
 
-Built, each by a chain that runs today:
+Built, each by a chain that runs:
 
 - Use on harvest sources (trees, bushes) and on packaged items being placed.
 - Source quantity on loose piles and on storage containers drained by storage-to-storage pulls.
 - Inbound at storage containers, crafting station stores, and blueprint manifests.
 - In-flight toward storage, craft, and construction root goals.
-- The craft station slot, from Craft selection, held while the Craft task lives.
+- The craft station slot, from the craft's selection, held while its chain (`craft_at_station`) lives.
 - A foundation's builder spots, one numbered slot on the blueprint each, from the build option's selection,
   held while its chain lives (Build and Deconstruct, below).
 - Need chains claiming the food they walk to (Use on a bush, source quantity of one meal on a pile or
@@ -415,13 +417,13 @@ plain pile-to-storage hauls included: once kept, an `opportunistic_work` haul to
 other `opportunistic_work` option until it is deposited. A build-site clear brings nothing toward a need and is never a leg of a
 gathering. While it gathers, the colonist's in-flight toward the root covers what it carries plus the
 cut it has accepted, so another colonist does not cut what those cover, and the cargo moves from task
-to task under one instance id with no window in which it is uncommitted (`handOverCargo`, then `takeOverCargo` for a
-hand-written leg or `ChainStart::handed` for a chain's). A chain's leg handed cargo that does not run ends under the
+to task under one instance id with no window in which it is uncommitted (`handOverCargo`, then `ChainStart::handed`
+for the next leg's chain). A chain's leg handed cargo that does not run ends under the
 cargo's instance, so its end retires the cargo's claims from the index (`ActionSystem::endChain`, `ClaimIndex::append`)
 and the goods stay carried for the next carry-in. A need that interrupts the
 gathering, or a chain's pull, keeps the goods as a suspended record (below), which the next cut or the carry-in adopts. Cargo passes only
-between tasks of one runner: a hand-written task's to a hand-written leg, a gathering chain's to a gathering chain's leg
-(`nextGatheringLeg`), and a suspended record is adopted only by the runner that left it (`SuspendedWork::chainCargo`).
+from a gathering chain to a gathering chain's leg (`nextGatheringLeg`), and a suspended record is adopted only by a
+gathering leg toward its root, item, and destination (`adoptsSuspended`).
 
 ### Fetch from stock (Chain_PickupDeposit)
 
@@ -478,14 +480,13 @@ the target does not pick the item up again only to set it down.
 
 Provisioning (harvest with carry-in, fetch from stock, carry-in from possession) takes no station
 claim; any number of colonists may provision one order in parallel through in-flight claims. The
-colonist that selects the Craft step itself records Slot(station) at selection, so two crafters do
-not walk to one station: a second colonist sees the Craft option as Reserved, "station in use by
-Alice". The slot lives as long as the Craft task: if the crafter switches to a need before the craft
+colonist that selects the craft itself records Slot(station) at selection, named on the `craft_at_station` chain's
+`do` (`claims="slot"`), so two crafters do not walk to one station: a second colonist sees the craft option as
+Reserved, "station in use by Alice". The slot lives as long as the craft's task: if the crafter switches to a need before the craft
 starts, the slot goes with the task and the station is free to anyone. (The Craft action itself is
 not interruptable once it starts.) Planned: crafts become interruptable and a crafter keeps the
 station for a unit it has started ([Interruptable Crafts](./interruptable-crafts.md)). The optional
-output deposit is a carry-in from possession. The
-chain's `Gather` step has no runtime path; the claims follow what the code runs.
+output deposit is a carry-in from possession.
 
 ### Chain_Rescue (planned)
 
@@ -736,8 +737,8 @@ executing would vanish, `isSameTask` would fail, and the switch path would clear
 
 - Root available (item) = remaining need (item) - in-flight (root, item) (`rootAvailable`).
 - What a colonist would still go and get (fetch or cut) also nets out what it carries of the item
-  toward that root (`RootSupply::toAcquire` for the hand-written builders, `offerWork` for the work entries, both
-  through `netOfOwnCargo` and `carriedToward` in `WorkServices.h`): its own goods are already on their way. Whether it cuts
+  toward that root (`offerWork` for the work entries, through `netOfOwnCargo` and `carriedToward` in
+  `WorkServices.h`): its own goods are already on their way. Whether it cuts
   more before delivering them is the batching rule above.
 - Source available = live quantity - claimed quantity, for source quantity claims; a Use target is
   available when no other task holds it. Use is exclusive for every cut, clears included: several
@@ -1004,7 +1005,8 @@ allocation when warm.
 
 ### Craft binding (planned)
 
-Not built. What runs today is the Craft task's Slot claim (above), which dies with the task.
+Not built. The craft holds its station by the `craft_at_station` chain's Slot claim (above), which dies with the
+task.
 
 The design is in [Interruptable Crafts](./interruptable-crafts.md), which replaces the draft that
 stood here (a `CraftBinding` beside the work queue, with job ids). In short: a craft's work is saved
@@ -1114,8 +1116,9 @@ surface this design removes.
 ### Readers and staleness
 
 The AI is the only reader that sees a current index, during its update. The one other reader is the
-deposit leg's commit (`ActionSystem::carryHarvestIn`), which reads the index the AI last built and
-commits no more than its own in-flight there (above). The task panel does not read the index: it
+chain runner in `ActionSystem`, which reads the index the AI last built: a take sizing its goods' claims to what
+the root still needs (`doStepDone`), a `go` whose target others' claims took mid-walk (`goTargetTaken`), a storage
+container's units left for a take (`containerUnitsFor`), and the queries the runner asks. The task panel does not read the index: it
 names each row's worker from the colonists' current tasks. The goal systems do not read it either:
 they read only remaining need.
 
@@ -1127,19 +1130,18 @@ so a headless run repeats exactly. Tests assert that exactly one colonist wins, 
 
 ### Reserved rows, and option dedup
 
-The harvest and haul evaluators emit one option per (goal, item, kind), visiting only the remembered
-entries of the defs that give the goal's item (Memory's per-def lists). The kinds are a cut toward an
-item, the loose piles of an item (a haul to storage, a craft fetch, or a build-site fetch), and the lower-priority
-storage containers a storage goal pulls an item from. The site clear's one option per clear goal is its work entry's:
-its source query ranks the footprint's blockers by the same whole trip, passes over those whose claims take them, shows
-one held ahead of its pick as a Reserved row of its own, and offers no row for a goal none of whose blockers the
-colonist knows or holds the tool to cut. Everything the arbitration compares except the trip, a cut's hysteresis, and the
-tiebreak id (the goal's id mixed with the source's key) is the same for every source of one group, so the sources are ranked off the trace (`WorkGroup`, a heap of
-`RankedSource`) by the score each would have as its own option, and the option shows the best one
-offered.
+The work entries emit one option per (goal, item, entry), their source queries visiting only the remembered
+entries of the defs that give the goal's item (Memory's per-def lists). The sources are a cut toward an
+item (`cut_for_goal`), the loose piles of an item (`haul_pile` to storage or a craft station, `haul_pile_to_site` to a
+build site), and the lower-priority storage containers a storage goal pulls an item from (`pull_from_container`). The
+site clear's one option per clear goal is its work entry's (`clear_site`): its source query ranks the footprint's
+blockers by the same whole trip, passes over those whose claims take them, and offers no row for a goal none of whose
+blockers the colonist knows or holds the tool to cut. A work entry's source query ranks its candidates
+(`QueryResult::ranked`), passes over those others' claims take, shows a remembered thing or storage container another
+holds ahead of its pick as a Reserved row of its own, and the option shows its pick.
 
 When the shown source fails a selection test that depends on it (regrowing, nowhere to stand, a
-verdict, not connected), the group's next source in rank order takes its place and the option moves
+verdict, not connected), the next candidate the query ranks that is not refused takes its place and the option moves
 to where that source ranks among the options not yet tested. The options are tried in the order one
 option per source would be, so a fallback that drops below another goal's source lets that source go
 first. A haul whose deposit leg has no known way fails for every source of its group alike and goes
@@ -1255,7 +1257,7 @@ from an idle machine is recorded yet. The tests named here count work, not time.
   the entries of the defs that give its item: the item itself for a haul, the registry's
   `harvestablesYielding` defs for a harvest. The per-def gates (storage headroom, room to carry,
   the tool and the yield fit) are answered once per def before any entry is visited. Counted by
-  `AIDecisionSystemTest.FindsANeedSourceInALargeMemory`, `WorkGatesComeBeforeTheSources`,
+  `AIDecisionSystemTest.FindsANeedSourceInALargeMemory`, `ChainGatheringTest.WorkGatesComeBeforeTheSourcesAndNoSourceIsWalked`,
   `HarvestGoalSeesEveryDefThatYieldsItsItem`, and `HaulGoalsOfferEachPileOnce`, which count the work
   sources visited. Target, not measured: with 10,000 remembered entities that match no goal, decision
   time stays within noise of an empty memory.
@@ -1296,8 +1298,8 @@ Behaviour the code has that no doc should promise otherwise, kept here until fix
 - A chain's `put` that puts in fewer than it brought drops the step's claims on all of them, so a tool
   it left is noted nowhere and stays with the creature as its own. Every other end of a chain notes
   what it lifted ([Cargo whose delivery ends](#cargo-whose-delivery-ends)): the chain ending itself
-  (`endChain`), one replacing it (`startChain`), and the decision clearing it. A hand-written deposit
-  that takes fewer notes the rest. No shipped work entry has a chain carry a tool.
+  (`endChain`), one replacing it (`startChain`), and the decision clearing it. No shipped work entry has a
+  chain carry a tool.
 - A chain's take that lifts more of a tool than its root still needs claims only the need: what it
   lifted (`takenQuantity`) is above its claims, and the surplus is noted nowhere when the chain ends, so
   it stays with the creature as its own.

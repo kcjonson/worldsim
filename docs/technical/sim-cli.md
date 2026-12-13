@@ -510,11 +510,11 @@ are lists over colonists and take `colonist=` to narrow to one. Item maps (`inve
 `goal`, `station`, `item`, `quantity`, and `claimedBy` (a Reserved option's holder).
 
 `target.name` resolves through the task's or option's id fields, not its position, because the
-position is snapped to an adjacent nav point for harvest and build targets. Each kind uses its own
-field: `harvestTargetKey` (a Memory world-entity key, the hash of position and def, not an ECS
-id; the name table keeps index entities by the same key), `targetStationId`, `haulSourceStorageId`,
-and `haulDestinationId` (all on `Task`, Task.h), and a work chain's target, source, and destination
-(`Task::chain`, a build's blueprint its destination).
+position is snapped to an adjacent nav point for harvest and build targets. Each comes from the
+task's chain (`Task::chain`): its target, source, and destination, each a `ChainTarget` whose `key` is a
+remembered thing's Memory world-entity key (the hash of position and def, not an ECS id; the name table keeps
+index entities by the same key) and whose `entity` is a storage container, station, blueprint, or packaged thing (a
+build's blueprint its destination).
 
 Phase-1 event kinds: `colonist-spawned`, `entity-spawned`, `entity-removed`, `task-started`,
 `task-ended` (with outcome), `need-seek` and `need-critical` (threshold crossings, both directions),
@@ -630,11 +630,10 @@ hash order (`EvaluatedOption::higherPriority`).
 The digest is a 64-bit FNV-1a over a canonical serialization in which every float is written as the
 hex of its bits, never as a decimal JSON number. It covers:
 
-- per colonist: position; every need's value; `Task` fields `type`, `state`,
-  `targetPosition`, `harvestTargetKey`, `targetStationId`, `craftRecipeDefName`,
-  `haulItemDefNameId` (written as its def name), `haulQuantity`, `haulSourceStorageId`, `haulDestinationId`, `haulFromInventory`,
-  `chainStep`, `priorityTier`, `navState`; `Action`
-  type; inventory (hands, belt, pack); Memory entry count; `Knowledge` defs;
+- per colonist: position; every need's value; `Task` fields `state`, `targetPosition`, `priorityTier`,
+  `navState`, and its chain (`Task::chain`: each frame's chain and step, the entry it came from, its targets'
+  keys and entities, and its goal, the item written as its def name); the running `Action`'s entry id;
+  inventory (hands, belt, pack); Memory entry count; `Knowledge` defs;
 - every ECS entity's def and position, and each pile's `ResourceStack` quantity;
 - every storage and station inventory and work queue;
 - the placement index's entity count, edit epoch, and every static entity's resource count;
