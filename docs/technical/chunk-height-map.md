@@ -112,11 +112,17 @@ Used for: creeks, ponds, springs, seeps, large swamps, rock outcrops, boulder fi
 | Tier | Size | Features |
 |------|------|----------|
 | Planet | hexes, about 3.7 km at n=2048 | rivers, lakes, mountain belts, climate (exists) |
-| Large cells | kilometre scale | creek networks, ponds, springs, large swamps |
-| Small cells | tens of metres | boulder fields, outcrops, landslide scars |
+| Large cells | 1024 m (2 by 2 chunks) | creek networks, ponds, springs, large swamps |
+| Small cells | 64 m, only if needed | boulder fields, outcrops, landslide scars (per-point patches and scatter placement first) |
 | Per point | any | swamps, meadows, bare rock, wet ground, plant habitat |
 
-A feature larger than its tier's cell moves up a tier. The chunk is not a tier. Cell sizes are tuned in the dev view.
+A feature larger than its tier's cell moves up a tier. The chunk is not a tier.
+
+Starting sizes, tuned in the dev view:
+
+- **Large cells, 1024 m,** a square grid in world metres with edges on chunk borders. Every chunk then lies inside exactly one cell and reads nine plans (its cell and the ring around it), mostly shared with its neighbours through the cache. About a dozen cells fit in a 3.7 km planet hex, so creeks fill the ground between planet rivers. Humid hilly land carries roughly 1 to 3 km of channel per square kilometre, so a cell holds one to three creek stretches, room for a fork; area features up to a few hundred metres across fit within the size limit.
+- **Small cells** are not built until a feature needs a plan at that scale; per-point patches and the existing scatter placement come first.
+- **Size is fixed** across planets and climates. Climate sets what a cell holds (many creeks and ponds on wet slopes, none in a desert), not its size.
 
 ### What is given up
 
@@ -159,5 +165,5 @@ Each step is checked in the dev view before the next starts.
 ## Open questions
 
 - Grid spacing, 2 m or 1 m (measured in step 1).
-- Cell sizes per tier, and whether the large-cell grid is laid on the planet surface by hex (one or a few hexes per cell) or as a finer grid of its own.
+- Final cell sizes, from the dev view (1024 m large cells to start).
 - Whether a hillshade of Layer 1 alone shows triangle creases clearly enough to need the curved patch before Layers 2 to 4 land.
