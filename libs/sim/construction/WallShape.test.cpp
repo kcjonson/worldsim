@@ -205,6 +205,16 @@ namespace {
 		EXPECT_EQ(regions[1].members, (std::vector<std::size_t>{1, 2}));
 		EXPECT_TRUE(regions[1].blueprint);
 		EXPECT_EQ(regions[1].heightSteps, 20);
+		EXPECT_FALSE(regions[1].takenDown);
+		// One of the two blueprints taken down again is a region of its own, since it has no wireframe. A built wall
+		// is never one, whatever is said of it.
+		const std::vector<WallRegion> cancelled = wallRegions(shapes.front(), std::vector<std::uint16_t>{20, 20, 20}, std::vector<std::uint8_t>{1, 0, 1});
+		ASSERT_EQ(cancelled.size(), 3U);
+		EXPECT_FALSE(cancelled[0].takenDown);
+		EXPECT_FALSE(cancelled[1].takenDown);
+		EXPECT_EQ(cancelled[2].members, (std::vector<std::size_t>{2}));
+		EXPECT_TRUE(cancelled[2].blueprint);
+		EXPECT_TRUE(cancelled[2].takenDown);
 	}
 
 	TEST_F(WallRegions, ProgressQuantisesToTheHeightStep) {
@@ -221,6 +231,9 @@ namespace {
 		// Progress outside its range is held to it.
 		EXPECT_EQ(wallHeightSteps(-0.5F, full), 0);
 		EXPECT_EQ(wallHeightSteps(1.5F, full), 50);
+		EXPECT_EQ(wallHeightSteps(std::numeric_limits<float>::infinity(), full), 50);
+		// Progress that is no number (no work to do, 0 of 0) is none.
+		EXPECT_EQ(wallHeightSteps(std::numeric_limits<float>::quiet_NaN(), full), 0);
 		// The ratio is rounded, a step taller than the wall is one step, and the config's ranges give 1000 at most.
 		EXPECT_EQ(wallFullHeightSteps(2.5F, 0.3F), 8);
 		EXPECT_EQ(wallFullHeightSteps(2.5F, 1.0F), 3);

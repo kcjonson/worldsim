@@ -51,16 +51,24 @@ namespace construction {
 	/// A segment with a missing vertex or an unknown thickness preset is left out.
 	[[nodiscard]] std::vector<WallGraphShape> wallGraphShapes(const ConstructionWorld& world, double taperFraction);
 
-	/// Segments of one graph at one drawn height, all built or all blueprints, connected through shared vertices.
+	/// Segments of one graph at one drawn height, all built, all blueprints going up, or all blueprints being taken
+	/// down, connected through shared vertices.
 	struct WallRegion {
 		std::vector<std::size_t> members; // indices into the shape's segments, ascending
 		std::uint16_t			 heightSteps = 0;
-		bool					 blueprint = false; // its walls are not built: it draws their wireframe (section 7.8)
+		bool					 blueprint = false; // its walls are not built
+		/// Its walls are blueprints being taken down again: what stands of them runs down as a built wall's does,
+		/// with no wireframe (section 7.8).
+		bool takenDown = false;
 	};
 
-	/// The shape's regions, by each segment's height in steps and by whether it is built, ordered by their lowest
-	/// member. A blueprint is never in a built wall's region, whatever its step.
-	[[nodiscard]] std::vector<WallRegion> wallRegions(const WallGraphShape& shape, std::span<const std::uint16_t> heightSteps);
+	/// The shape's regions, by each segment's height in steps, by whether it is built, and by whether it is a
+	/// blueprint being taken down (`takenDown`, per segment, or empty for none), ordered by their lowest member. A
+	/// blueprint is never in a built wall's region, whatever its step, and one being taken down never in the region
+	/// of one going up.
+	[[nodiscard]] std::vector<WallRegion> wallRegions(
+		const WallGraphShape& shape, std::span<const std::uint16_t> heightSteps, std::span<const std::uint8_t> takenDown = {}
+	);
 
 	/// The most steps a wall's height is drawn in: the view config's range of heightStepMeters and the
 	/// constraints' of wallHeightMeters allow no more.
@@ -71,6 +79,7 @@ namespace construction {
 	[[nodiscard]] std::uint16_t wallFullHeightSteps(float wallHeightMeters, float heightStepMeters);
 
 	/// The step a wall is drawn at with `progress` (0 to 1) of its work done: that share of `fullSteps`, rounded.
+	/// Progress that is no number is none.
 	[[nodiscard]] std::uint16_t wallHeightSteps(float progress, std::uint16_t fullSteps);
 
 } // namespace construction
