@@ -32,7 +32,7 @@ feet are on the wall's centreline, at `18,4.7` south of its outer face. Steps 12
 and its button, on the scene steps 98 to 119 leave: the button is pressed by an injected click, and the view
 is read back from `what=walls` and the button's label from `/api/ui/tree`. In that view a wall's cap stands
 0.875 m up the screen from its foot, so at `19.5,4.4` Bob, north of the south wall, is behind its face.
-Steps 141 to 190 are walls under
+Steps 141 to 194 are walls under
 work, on a second floor east of the first, steps 177 to 179 in the full-height view too. Step 98 begins a new
 game, and steps 99 to 140 build nothing east of x 22, so the second floor (x 24 to 34) lies on bare ground.
 `work?id=<entity>&done=<share>` sets the work done on a wall without a colonist: a blueprint stands that share
@@ -358,11 +358,14 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
      at its site.
 184. `teleport?colonist=<BOB_ID>&to=28,3.6`: Bob stands beside step 182's wall.
 185. `camera&x=28&y=3&zoom=6`: the second floor's walls are in the frame.
-186. `time?speed=1`: Bob builds. Read `what=walls` a few times a second: each wall going up has its
-     `heightSteps` climb to 50, rising inside its lines, one wall after another.
-187. A screenshot once they are at 50: each stands whole in its dark outline, its lines gone.
-188. `what=construction`, once Bob has nothing left to do: step 167's wall and step 159's have run down and
-     are gone from the list, and every wall left is `Built`.
-189. `time?speed=0`, then `what=walls` twice a few seconds apart: `viewBuilds`, `levelBuilds`, and `viewKeys`
-     hold still, with `pending` 0 and `stepsBehind` 0.
-190. `control?action=exit`.
+186. `time?speed=1`: Bob builds.
+187. `what=walls`, read a few times a second: each wall going up has its `heightSteps` climb to 50, rising
+     inside its lines, one wall after another.
+188. A screenshot once they are at 50: each stands whole in its dark outline, its lines gone.
+189. `what=construction`, once Bob has nothing left to do: step 167's wall and step 159's have run down and
+     are gone from the list.
+190. The same read: every wall left is `Built`.
+191. `time?speed=0`: time stands still.
+192. `what=walls` twice a few seconds apart: `viewBuilds`, `levelBuilds`, and `viewKeys` hold still.
+193. The second of those reads: `pending` is 0 and `stepsBehind` is 0.
+194. `control?action=exit`.
