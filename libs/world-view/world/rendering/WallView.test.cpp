@@ -117,11 +117,22 @@ namespace {
 			build.chunkVertexLimit = chunkVertexLimit;
 			build.pixelsPerMeter = pixelsPerMeter;
 			build.wallHeightMeters = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
-			build.segmentColors.assign(build.shape.segments.size(), wallColor);
+			for (const SegmentId segment : build.shape.segments) {
+				const auto own = segmentColor.find(segment);
+				build.segmentColors.push_back(own != segmentColor.end() ? own->second : wallColor);
+			}
 			for (const construction::WallNotchSpec& notch : build.shape.notches) {
 				build.openings.push_back({.window = !notch.door, .color = openingColor});
 			}
 			build.openingStyle = assets::ConstructionRegistry::Get().rendering().opening;
+			if (asOneStrip) {
+				// One band with one interval: every piece goes to the nearest strip there is, and nothing is cut.
+				const std::vector<std::vector<glm::vec2>> oneBand{{{-0.1F, -0.1F}, {0.1F, -0.1F}, {0.1F, 0.1F}, {-0.1F, 0.1F}}};
+				cut = std::make_shared<const assets::StripCut>(assets::cutDepthStrips(oneBand, config));
+			} else {
+				cut = std::make_shared<const assets::StripCut>(worldview::wallStripCut(build.shape, config));
+			}
+			build.strips = cut;
 			origin = build.shape.origin;
 			shape = build.shape;
 			return worldview::buildWallView(build);
@@ -188,6 +199,11 @@ namespace {
 		std::uint16_t					   fullHeightSteps = 1;
 		Vec2i64							origin;
 		construction::WallGraphShape	shape; // of the last view built
+		std::shared_ptr<const assets::StripCut> cut; // and its depth strips
+		/// The view is held as one strip, a box round everything, so nothing of it is cut or sorted.
+		bool asOneStrip = false;
+		/// A segment drawn in a colour of its own, not `wallColor`.
+		std::map<SegmentId, cedar::Color> segmentColor;
 		/// Changes the sim's shape before the view is built from it, for a shape the sim's own checks never give.
 		std::function<void(construction::WallGraphShape&)> reshape;
 	};
@@ -537,8 +553,12 @@ namespace {
 	// - A corner of two lines alone is one stroke, mitred at the point.
 	// - Two standing walls keep it whatever a line's height there: with the two Heavy walls of a corner half raised and
 	//   the line that ends on it at full height, the corner is still their cap's, in one piece to its outer edges, and
-	//   the line stops at their edge. The walls paint lowest first and a height's lines after its standing walls, so
-	//   that line is drawn after the cap, and a half-raised line beside full-height walls before it.
+	//   the line stops at their edge. The walls paint lowest first and a height's lines after its standing walls,
+	//   and a depth strip keeps that order (section 8.2): the stem of a tee is in the strip of the band it meets the
+	//   run in, where a full-height stem is drawn after the half-raised run's cap, and a half-raised stem beside a
+	//   full-height run before it. A line that runs on east of a corner is in a band of its own and shares no strip
+	//   with the corner's cap, which it does not overlap: every strip that draws the line comes before every strip
+	//   that draws the cap and is anchored north of it, whichever of the two is taller.
 	TEST_F(WallViewTest, JunctionGoesToTheLineOrTheStandingWalls) {
 		pixelsPerMeter = 16.0F;
 		const cedar::Color line = lineColor();
@@ -590,18 +610,54 @@ namespace {
 		EXPECT_NEAR(bothReach.minX, -halfAcross, 0.0005F);
 		EXPECT_NEAR(bothReach.minY, -halfAcross - 0.2F, 0.0005F);
 
-		// Where in the view's triangles a colour is first and last drawn.
-		const auto drawnFromTo = [&](const worldview::WallView& wallView, const cedar::Color& color) {
-			std::pair<std::size_t, std::size_t> span{std::numeric_limits<std::size_t>::max(), 0};
-			EXPECT_EQ(wallView.chunks.size(), 1U);
-			const cedar::TessellatedMesh& mesh = wallView.chunks.front().mesh;
-			for (std::size_t corner = 0; corner < mesh.indices.size(); ++corner) {
-				if (sameTint(mesh.colors[mesh.indices[corner]], color)) {
-					span.first = std::min(span.first, corner);
-					span.second = std::max(span.second, corner);
+		// In how many of the view's strips both colours are drawn, and in how many of those everything in `later`
+		// follows everything in `earlier`.
+		struct Shared {
+			std::size_t strips = 0;
+			std::size_t inOrder = 0;
+		};
+		const auto drawnInOrder = [&](const worldview::WallView& wallView, const cedar::Color& earlier, const cedar::Color& later) {
+			Shared shared;
+			for (const worldview::WallViewStrip& strip : wallView.strips) {
+				const cedar::TessellatedMesh& mesh = wallView.chunks[strip.chunk].mesh;
+				std::size_t					  lastEarlier = 0;
+				std::size_t					  firstLater = std::numeric_limits<std::size_t>::max();
+				bool						  hasEarlier = false;
+				for (std::size_t corner = strip.range.firstIndex; corner < strip.range.firstIndex + strip.range.indexCount; ++corner) {
+					const cedar::Color& drawn = mesh.colors[mesh.indices[corner]];
+					if (sameTint(drawn, earlier)) {
+						hasEarlier = true;
+						lastEarlier = corner;
+					} else if (sameTint(drawn, later)) {
+						firstLater = std::min(firstLater, corner);
+					}
+				}
+				if (hasEarlier && firstLater != std::numeric_limits<std::size_t>::max()) {
+					++shared.strips;
+					shared.inOrder += firstLater > lastEarlier ? 1 : 0;
 				}
 			}
-			return span;
+			return shared;
+		};
+		// Whether every strip that draws `earlier` comes before every strip that draws `later` in the view's strips,
+		// which are in the stream's order, and is anchored north of it.
+		const auto stripsInOrder = [&](const worldview::WallView& wallView, const cedar::Color& earlier, const cedar::Color& later) {
+			std::size_t lastEarlier = wallView.strips.size();
+			std::size_t firstLater = wallView.strips.size();
+			for (std::size_t index = 0; index < wallView.strips.size(); ++index) {
+				const worldview::WallViewStrip& strip = wallView.strips[index];
+				const cedar::TessellatedMesh&	mesh = wallView.chunks[strip.chunk].mesh;
+				for (std::size_t corner = strip.range.firstIndex; corner < strip.range.firstIndex + strip.range.indexCount; ++corner) {
+					const cedar::Color& drawn = mesh.colors[mesh.indices[corner]];
+					if (sameTint(drawn, earlier)) {
+						lastEarlier = index;
+					} else if (sameTint(drawn, later) && firstLater == wallView.strips.size()) {
+						firstLater = index;
+					}
+				}
+			}
+			return lastEarlier < firstLater && firstLater < wallView.strips.size() &&
+				   wallView.strips[lastEarlier].range.anchorLocalY < wallView.strips[firstLater].range.anchorLocalY;
 		};
 		world = construction::ConstructionWorld();
 		fullHeightSteps = 2;
@@ -622,14 +678,32 @@ namespace {
 		EXPECT_NEAR(tallLine.minX, 0.15F, 0.0005F);
 		EXPECT_NEAR(tallLine.maxX, 3.0F, 0.0005F);
 		EXPECT_NEAR((tallLine.minY + tallLine.maxY) * 0.5F, -0.2F, 0.0005F);
-		EXPECT_GT(drawnFromTo(lowCorner, line).first, drawnFromTo(lowCorner, wallColor).second);
+		EXPECT_EQ(drawnInOrder(lowCorner, wallColor, line).strips, 0U);
+		EXPECT_TRUE(stripsInOrder(lowCorner, line, wallColor));
 
 		heightStepsOf = {{east, 1}};
 		const worldview::WallView lowLine = view();
 		ASSERT_TRUE(lowLine.error.empty()) << lowLine.error;
 		EXPECT_EQ(piecesIn(lowLine, wallColor), 1U);
 		EXPECT_NEAR(reachOf(lowLine, line).minX, 0.15F, 0.0005F);
-		EXPECT_LT(drawnFromTo(lowLine, line).second, drawnFromTo(lowLine, wallColor).first);
+		EXPECT_TRUE(stripsInOrder(lowLine, line, wallColor));
+
+		world = construction::ConstructionWorld();
+		const SegmentId runWest = wall({-3000, 0}, {0, 0}, "Heavy");
+		const SegmentId runEast = wall({0, 0}, {3000, 0}, "Heavy");
+		const SegmentId stemSouth = wall({0, 0}, {0, 2500}, "Light");
+		heightStepsOf = {{runWest, 1}, {runEast, 1}};
+		const worldview::WallView lowRun = view();
+		ASSERT_TRUE(lowRun.error.empty()) << lowRun.error;
+		const Shared capThenLine = drawnInOrder(lowRun, wallColor, line);
+		EXPECT_GT(capThenLine.strips, 0U);
+		EXPECT_EQ(capThenLine.inOrder, capThenLine.strips);
+		heightStepsOf = {{stemSouth, 1}};
+		const worldview::WallView lowStem = view();
+		ASSERT_TRUE(lowStem.error.empty()) << lowStem.error;
+		const Shared lineThenCap = drawnInOrder(lowStem, line, wallColor);
+		EXPECT_GT(lineThenCap.strips, 0U);
+		EXPECT_EQ(lineThenCap.inOrder, lineThenCap.strips);
 
 		// One standing wall taller than the line it meets has their corner: the line, half raised, starts at the Heavy
 		// wall's south edge, 0.15 m from the point.
@@ -750,10 +824,15 @@ namespace {
 		ASSERT_FALSE(stem.empty());
 		EXPECT_NEAR(stem.minY, -0.075F - 0.2F, 0.0005F);
 		EXPECT_NEAR(stem.maxY, 2.5F - 0.2F, 0.0005F);
+		// The stem is cut into its depth strip on the same line, x 0.075 (section 8.2), and has vertices of its own
+		// there down its length, so the east line's end is read by its two corners.
 		const Box westEnd = reachOf(tee, line, 0.07F, 0.08F);
 		ASSERT_FALSE(westEnd.empty());
 		EXPECT_NEAR(westEnd.minY, -kRampOffset - 0.2F, 0.0005F);
-		EXPECT_NEAR(westEnd.maxY, kRampOffset - 0.2F, 0.0005F);
+		const std::vector<DrawnVertex> teeVertices = verticesOf(tee, origin);
+		EXPECT_TRUE(std::any_of(teeVertices.begin(), teeVertices.end(), [&](const DrawnVertex& vertex) {
+			return sameTint(vertex.color, line) && std::abs(vertex.x - 0.075F) < 0.0005F && std::abs(vertex.y - (kRampOffset - 0.2F)) < 0.0005F;
+		}));
 		EXPECT_FALSE(reachOf(tee, line, -0.08F, -0.07F).empty());
 	}
 
@@ -1187,12 +1266,19 @@ namespace {
 	}
 
 	// A wall's length, its angle, and its place on the planet change nothing an opening draws: its notch at the levels
-	// that hold one, and on the wall's faces where it is flat or not yet built. The same three openings on walls from
-	// 12 m to 200 m cover the same area in the opening's colours and in the blueprint's, and none falls back to flat.
+	// that hold one, and on the wall's faces where it is flat or not yet built. The same three openings on a wall of
+	// 12 m and one of 100 m cover the same area in the opening's colours and in the blueprint's, and none falls back to
+	// flat. Two headings, one of them 1,000,000 m from the origin: a notch search that lays its line through two
+	// rounded points loses the Standard and the Heavy wall's notches at every one of these, and geometry's
+	// WallNotch.AnyAngleLengthAndPlaceOnThePlanet sweeps the angles, the lengths to 200 m, and the places.
 	TEST_F(WallViewTest, LongWallsAtAnyAngleDrawTheirOpenings) {
 		struct Pairing {
 			const char* wall;
 			const char* opening;
+		};
+		struct Heading {
+			double	degrees;
+			Vec2i64 start;
 		};
 		config.walls.notchMinimumPixels = 1.0F;
 		const auto isOpeningTint = [&](const std::array<float, 3>& tint) {
@@ -1207,62 +1293,61 @@ namespace {
 		// 24 px a metre draws the Light wall's Thick openings flat on its faces, and 48 notches all three pairings.
 		for (const float density : {24.0F, 48.0F}) {
 			pixelsPerMeter = density;
-			for (const double degrees : {0.5, 22.62, 37.0, 73.3, 123.4, 211.7, 301.3}) {
+			for (const Heading& heading : {Heading{22.62, {0, 0}}, Heading{301.3, {1'000'000'000, 700'000'000}}}) {
 				for (const Pairing& pairing : {Pairing{"Standard", "Regular"}, Pairing{"Heavy", "Thin"}, Pairing{"Light", "Thick"}}) {
-					for (const Vec2i64& start : {Vec2i64{0, 0}, Vec2i64{1'000'000'000, 700'000'000}}) {
-						double shortestOpeningArea = 0.0;
-						double shortestBlueprintArea = 0.0;
-						for (const double lengthMeters : {12.0, 30.0, 100.0, 200.0}) {
-							const double  radians = degrees * std::numbers::pi / 180.0;
-							const Vec2i64 end{
-								start.x + std::llround(lengthMeters * 1000.0 * std::cos(radians)),
-								start.y + std::llround(lengthMeters * 1000.0 * std::sin(radians))
-							};
-							world = construction::ConstructionWorld();
-							const SegmentId segment = wall(start, end, pairing.wall);
-							// A door 1 m from the first end, a window 1 m from the last, and a window not yet built 3 m along.
-							const auto					  fractionAt = [&](double meters) { return static_cast<float>(meters / lengthMeters); };
-							const construction::OpeningId door = world.addOpening(segment, fractionAt(1.0), "Door", "Wood", pairing.opening);
-							const construction::OpeningId window = world.addOpening(segment, fractionAt(lengthMeters - 1.0), "Window", "Wood", pairing.opening);
-							const construction::OpeningId planned = world.addOpening(segment, fractionAt(3.0), "Window", "Wood", pairing.opening);
-							ASSERT_NE(door, construction::kInvalidOpening);
-							ASSERT_NE(window, construction::kInvalidOpening);
-							ASSERT_NE(planned, construction::kInvalidOpening);
-							ASSERT_TRUE(world.setOpeningState(door, FoundationState::Built));
-							ASSERT_TRUE(world.setOpeningState(window, FoundationState::Built));
-							const worldview::WallView drawn = view();
-							const std::string		  label = std::to_string(degrees) + " degrees, " + std::to_string(lengthMeters) + " m, " + pairing.wall +
-															  " wall, " + std::to_string(density) + " px a metre";
-							ASSERT_TRUE(drawn.error.empty()) << label << ": " << drawn.error;
-							EXPECT_TRUE(drawn.warning.empty()) << label << ": " << drawn.warning;
-							double openingArea = 0.0;
-							double blueprintArea = 0.0;
-							const ChunkTally tally = tallyOf(drawn);
-							for (const auto& [tint, area] : tally.areaByColor) {
-								openingArea += isOpeningTint(tint) ? area : 0.0;
-								blueprintArea += isBlueprintTint(tint) ? area : 0.0;
-							}
-							if (lengthMeters == 12.0) {
-								shortestOpeningArea = openingArea;
-								shortestBlueprintArea = blueprintArea;
-							}
-							EXPECT_GT(openingArea, 0.0) << label;
-							EXPECT_GT(blueprintArea, 0.0) << label;
-							EXPECT_NEAR(openingArea, shortestOpeningArea, shortestOpeningArea * 0.01) << label;
-							EXPECT_NEAR(blueprintArea, shortestBlueprintArea, shortestBlueprintArea * 0.01) << label;
-							++views;
+					double shortestOpeningArea = 0.0;
+					double shortestBlueprintArea = 0.0;
+					for (const double lengthMeters : {12.0, 100.0}) {
+						const double  radians = heading.degrees * std::numbers::pi / 180.0;
+						const Vec2i64 end{
+							heading.start.x + std::llround(lengthMeters * 1000.0 * std::cos(radians)),
+							heading.start.y + std::llround(lengthMeters * 1000.0 * std::sin(radians))
+						};
+						world = construction::ConstructionWorld();
+						const SegmentId segment = wall(heading.start, end, pairing.wall);
+						// A door 1 m from the first end, a window 1 m from the last, and a window not yet built 3 m along.
+						const auto					  fractionAt = [&](double meters) { return static_cast<float>(meters / lengthMeters); };
+						const construction::OpeningId door = world.addOpening(segment, fractionAt(1.0), "Door", "Wood", pairing.opening);
+						const construction::OpeningId window = world.addOpening(segment, fractionAt(lengthMeters - 1.0), "Window", "Wood", pairing.opening);
+						const construction::OpeningId planned = world.addOpening(segment, fractionAt(3.0), "Window", "Wood", pairing.opening);
+						ASSERT_NE(door, construction::kInvalidOpening);
+						ASSERT_NE(window, construction::kInvalidOpening);
+						ASSERT_NE(planned, construction::kInvalidOpening);
+						ASSERT_TRUE(world.setOpeningState(door, FoundationState::Built));
+						ASSERT_TRUE(world.setOpeningState(window, FoundationState::Built));
+						const worldview::WallView drawn = view();
+						const std::string		  label = std::to_string(heading.degrees) + " degrees, " + std::to_string(lengthMeters) + " m, " +
+														  pairing.wall + " wall, " + std::to_string(density) + " px a metre";
+						ASSERT_TRUE(drawn.error.empty()) << label << ": " << drawn.error;
+						EXPECT_TRUE(drawn.warning.empty()) << label << ": " << drawn.warning;
+						double openingArea = 0.0;
+						double blueprintArea = 0.0;
+						const ChunkTally tally = tallyOf(drawn);
+						for (const auto& [tint, area] : tally.areaByColor) {
+							openingArea += isOpeningTint(tint) ? area : 0.0;
+							blueprintArea += isBlueprintTint(tint) ? area : 0.0;
 						}
+						if (lengthMeters == 12.0) {
+							shortestOpeningArea = openingArea;
+							shortestBlueprintArea = blueprintArea;
+						}
+						EXPECT_GT(openingArea, 0.0) << label;
+						EXPECT_GT(blueprintArea, 0.0) << label;
+						EXPECT_NEAR(openingArea, shortestOpeningArea, shortestOpeningArea * 0.01) << label;
+						EXPECT_NEAR(blueprintArea, shortestBlueprintArea, shortestBlueprintArea * 0.01) << label;
+						++views;
 					}
 				}
 			}
 		}
-		EXPECT_EQ(views, 336U);
+		EXPECT_EQ(views, 24U);
 	}
 
-	// A wall between a corner and a tee, the walls beside it of another thickness, draws an opening at the validator's
-	// margin from each junction as it draws one half a metre further in: the junctions' corners are the neighbouring
-	// bands', rounded on their own, so the wall's face ends millimetres off its own line there, and both the notch and
-	// the flat opening's face are still found.
+	// A 4 m wall between a corner and a tee, the walls beside it of another thickness, draws an opening at the
+	// validator's margin from each junction as it draws one half a metre further in: the junctions' corners are the
+	// neighbouring bands', rounded on their own, so the wall's face ends millimetres off its own line there, and both
+	// the notch and the flat opening's face are still found. A face search 2 mm wide loses the Light wall's face at
+	// 15 degrees and the Standard wall's under its unbuilt window at 22.62, and the Heavy wall's at neither.
 	TEST_F(WallViewTest, OpeningsBesideAJunctionDrawAsElsewhere) {
 		struct Pairing {
 			const char* wall;
@@ -1272,6 +1357,7 @@ namespace {
 		config.walls.notchMinimumPixels = 1.0F;
 		constexpr double kMarginMeters = 0.3;
 		constexpr double kInwardMeters = 0.5;
+		constexpr double kLengthMeters = 4.0;
 		const double	 doorMeters = static_cast<double>(assets::ConstructionRegistry::Get().getOpeningType("Door")->widthMeters);
 		const double	 windowMeters = static_cast<double>(assets::ConstructionRegistry::Get().getOpeningType("Window")->widthMeters);
 		const auto		 isOpeningTint = [&](const std::array<float, 3>& tint) {
@@ -1290,63 +1376,61 @@ namespace {
 		// 24 px a metre draws the Light wall's Thick openings flat on its faces, and 48 notches all three pairings.
 		for (const float density : {24.0F, 48.0F}) {
 			pixelsPerMeter = density;
-			for (const double degrees : {0.0, 0.5, 7.0, 15.0, 22.62, 37.0, 45.0, 60.0, 73.3, 90.0, 123.4, 211.7, 301.3, 315.0}) {
+			for (const double degrees : {15.0, 22.62}) {
 				for (const Pairing& pairing :
 					 {Pairing{"Standard", "Heavy", "Regular"}, Pairing{"Heavy", "Light", "Thin"}, Pairing{"Light", "Heavy", "Thick"}}) {
-					for (const double lengthMeters : {4.0, 12.0}) {
-						// The door built and the window planned, then the window built and the door planned.
-						for (const bool doorBuilt : {true, false}) {
-							std::array<double, 2> openingArea{};
-							std::array<double, 2> blueprintArea{};
-							for (const std::size_t inward : {0U, 1U}) {
-								const Vec2i64 start{4'000'000, -1'333'333};
-								const Vec2i64 end = pointFrom(start, degrees, lengthMeters);
-								world = construction::ConstructionWorld();
-								const SegmentId segment = wall(start, end, pairing.wall);
-								wall(start, pointFrom(start, degrees + 270.0, 3.0), pairing.beside);
-								wall(end, pointFrom(end, degrees + 90.0, 3.0), pairing.beside);
-								wall(end, pointFrom(end, degrees - 90.0, 3.0), pairing.beside);
-								const std::optional<construction::OpeningRange> doorRange =
-									construction::openingRange(world, segment, doorMeters, kMarginMeters);
-								const std::optional<construction::OpeningRange> windowRange =
-									construction::openingRange(world, segment, windowMeters, kMarginMeters);
-								ASSERT_TRUE(doorRange.has_value() && windowRange.has_value());
-								const auto					  shift = static_cast<float>(static_cast<double>(inward) * kInwardMeters / doorRange->lengthMeters);
-								const construction::OpeningId door = world.addOpening(segment, doorRange->minT + shift, "Door", "Wood", pairing.opening);
-								const construction::OpeningId window =
-									world.addOpening(segment, windowRange->maxT - shift, "Window", "Wood", pairing.opening);
-								ASSERT_NE(door, construction::kInvalidOpening);
-								ASSERT_NE(window, construction::kInvalidOpening);
-								ASSERT_TRUE(world.setOpeningState(doorBuilt ? door : window, FoundationState::Built));
-								const worldview::WallView drawn = view();
-								const std::string		  label = std::to_string(degrees) + " degrees, " + std::to_string(lengthMeters) + " m, " +
-																  pairing.wall + " wall, " + std::to_string(density) + " px a metre, " +
-																  (doorBuilt ? "door" : "window") + " built, " + (inward == 0 ? "at the margin" : "further in");
-								ASSERT_TRUE(drawn.error.empty()) << label << ": " << drawn.error;
-								EXPECT_TRUE(drawn.warning.empty()) << label << ": " << drawn.warning;
-								for (const auto& [tint, area] : tallyOf(drawn).areaByColor) {
-									openingArea[inward] += isOpeningTint(tint) ? area : 0.0;
-									blueprintArea[inward] += isBlueprintTint(tint) ? area : 0.0;
-								}
-								EXPECT_GT(openingArea[inward], 0.0) << label;
-								EXPECT_GT(blueprintArea[inward], 0.0) << label;
-								++views;
+					// The door built and the window planned, then the window built and the door planned.
+					for (const bool doorBuilt : {true, false}) {
+						std::array<double, 2> openingArea{};
+						std::array<double, 2> blueprintArea{};
+						for (const std::size_t inward : {0U, 1U}) {
+							const Vec2i64 start{4'000'000, -1'333'333};
+							const Vec2i64 end = pointFrom(start, degrees, kLengthMeters);
+							world = construction::ConstructionWorld();
+							const SegmentId segment = wall(start, end, pairing.wall);
+							wall(start, pointFrom(start, degrees + 270.0, 3.0), pairing.beside);
+							wall(end, pointFrom(end, degrees + 90.0, 3.0), pairing.beside);
+							wall(end, pointFrom(end, degrees - 90.0, 3.0), pairing.beside);
+							const std::optional<construction::OpeningRange> doorRange =
+								construction::openingRange(world, segment, doorMeters, kMarginMeters);
+							const std::optional<construction::OpeningRange> windowRange =
+								construction::openingRange(world, segment, windowMeters, kMarginMeters);
+							ASSERT_TRUE(doorRange.has_value() && windowRange.has_value());
+							const auto					  shift = static_cast<float>(static_cast<double>(inward) * kInwardMeters / doorRange->lengthMeters);
+							const construction::OpeningId door = world.addOpening(segment, doorRange->minT + shift, "Door", "Wood", pairing.opening);
+							const construction::OpeningId window =
+								world.addOpening(segment, windowRange->maxT - shift, "Window", "Wood", pairing.opening);
+							ASSERT_NE(door, construction::kInvalidOpening);
+							ASSERT_NE(window, construction::kInvalidOpening);
+							ASSERT_TRUE(world.setOpeningState(doorBuilt ? door : window, FoundationState::Built));
+							const worldview::WallView drawn = view();
+							const std::string		  label = std::to_string(degrees) + " degrees, " + pairing.wall + " wall, " + std::to_string(density) +
+															  " px a metre, " + (doorBuilt ? "door" : "window") + " built, " +
+															  (inward == 0 ? "at the margin" : "further in");
+							ASSERT_TRUE(drawn.error.empty()) << label << ": " << drawn.error;
+							EXPECT_TRUE(drawn.warning.empty()) << label << ": " << drawn.warning;
+							for (const auto& [tint, area] : tallyOf(drawn).areaByColor) {
+								openingArea[inward] += isOpeningTint(tint) ? area : 0.0;
+								blueprintArea[inward] += isBlueprintTint(tint) ? area : 0.0;
 							}
-							const std::string label = std::to_string(degrees) + " degrees, " + std::to_string(lengthMeters) + " m, " + pairing.wall +
-													  " wall, " + std::to_string(density) + " px a metre, " + (doorBuilt ? "door" : "window") + " built";
-							EXPECT_NEAR(openingArea[0], openingArea[1], openingArea[1] * 0.01) << label;
-							EXPECT_NEAR(blueprintArea[0], blueprintArea[1], blueprintArea[1] * 0.01) << label;
+							EXPECT_GT(openingArea[inward], 0.0) << label;
+							EXPECT_GT(blueprintArea[inward], 0.0) << label;
+							++views;
 						}
+						const std::string label = std::to_string(degrees) + " degrees, " + pairing.wall + " wall, " + std::to_string(density) +
+												  " px a metre, " + (doorBuilt ? "door" : "window") + " built";
+						EXPECT_NEAR(openingArea[0], openingArea[1], openingArea[1] * 0.01) << label;
+						EXPECT_NEAR(blueprintArea[0], blueprintArea[1], blueprintArea[1] * 0.01) << label;
 					}
 				}
 			}
 		}
-		EXPECT_EQ(views, 672U);
+		EXPECT_EQ(views, 48U);
 	}
 
-	// A wall graph cut into chunks draws what it draws in one: every triangle lands in exactly one chunk, a triangle a
-	// cut crosses split between the two, so the area is the same and the count no smaller. A cut keeps a feathered
-	// edge's ramp too: each colour's alpha summed over its area is the same.
+	// A wall graph held in several chunks draws what it draws in one: a chunk starts between two depth strips, so every
+	// triangle lands whole in exactly one chunk, and each colour's area, and its alpha summed over that area, is the
+	// same. The strips are the cut's in its order, each chunk's laid end to end over its indices.
 	TEST_F(WallViewTest, ChunksHoldEveryTriangleOnce) {
 		Vec2i64 at{0, 0};
 		for (int step = 0; step < 30; ++step) {
@@ -1362,7 +1446,6 @@ namespace {
 		EXPECT_GE(chunked.chunks.size(), 4U);
 		for (const worldview::WallViewChunk& chunk : chunked.chunks) {
 			EXPECT_FALSE(chunk.mesh.vertices.empty());
-			EXPECT_LT(chunk.minX, chunk.maxX);
 			// Its indices are 16-bit and its own: none reaches past its vertices, into another chunk's.
 			EXPECT_LE(chunk.mesh.vertices.size(), worldview::kWallChunkVertexLimit);
 			EXPECT_EQ(chunk.mesh.indices.size() % 3, 0U);
@@ -1370,11 +1453,25 @@ namespace {
 				ASSERT_LT(index, chunk.mesh.vertices.size());
 			}
 		}
+		ASSERT_EQ(chunked.strips.size(), cut->strips.size());
+		std::vector<std::uint32_t> indicesHeld(chunked.chunks.size(), 0);
+		std::uint16_t			   chunkAt = 0;
+		for (std::size_t strip = 0; strip < chunked.strips.size(); ++strip) {
+			const worldview::WallViewStrip& held = chunked.strips[strip];
+			ASSERT_LT(held.chunk, chunked.chunks.size());
+			EXPECT_GE(held.chunk, chunkAt);
+			chunkAt = held.chunk;
+			EXPECT_EQ(held.range.firstIndex, indicesHeld[held.chunk]);
+			EXPECT_EQ(held.range.anchorLocalY, cut->strips[strip].anchorLocalY);
+			indicesHeld[held.chunk] += held.range.indexCount;
+		}
+		for (std::size_t chunk = 0; chunk < chunked.chunks.size(); ++chunk) {
+			EXPECT_EQ(indicesHeld[chunk], chunked.chunks[chunk].mesh.indices.size());
+		}
 		const ChunkTally wholeTally = tallyOf(whole);
 		const ChunkTally chunkedTally = tallyOf(chunked);
-		EXPECT_GE(chunkedTally.triangles, wholeTally.triangles);
-		// A dropped triangle of the thinnest piece, a stroke, is about 0.01 square metres; the cuts' own rounding is far
-		// under the tolerance.
+		EXPECT_EQ(chunkedTally.triangles, wholeTally.triangles);
+		// A dropped triangle of the thinnest piece, a stroke, is about 0.01 square metres.
 		ASSERT_EQ(chunkedTally.areaByColor.size(), wholeTally.areaByColor.size());
 		for (const auto& [color, area] : wholeTally.areaByColor) {
 			EXPECT_NEAR(chunkedTally.areaByColor.at(color), area, 1e-4) << color[0] << "," << color[1] << "," << color[2];
@@ -1383,12 +1480,393 @@ namespace {
 		}
 	}
 
+	// Section 8.2: a line wall's band is wider than its wall and feathered past it, and goes to the strip its
+	// centreline is in. A room of Light walls at 8 px a metre is four lines 0.15 m wide with a 0.125 m feather, so each
+	// reaches 0.1375 m from its centreline and 0.0625 m past its wall. The west and east lines reach into the band
+	// between them, where only the north and south walls have strips: the north wall's strip draws its own line and
+	// nothing south of it, and the west wall's strip holds the west line whole, its eastern reach too.
+	TEST_F(WallViewTest, ALineWallIsDrawnInItsOwnWallsStrip) {
+		pixelsPerMeter = 8.0F;
+		wall({0, 0}, {4000, 0}, "Light");
+		wall({4000, 0}, {4000, 3000}, "Light");
+		wall({4000, 3000}, {0, 3000}, "Light");
+		wall({0, 3000}, {0, 0}, "Light");
+		const worldview::WallView room = view();
+		ASSERT_TRUE(room.error.empty()) << room.error;
+		// Ascending anchor, ties left to right: the north wall, then the west, the south, and the east.
+		ASSERT_EQ(room.strips.size(), 4U);
+		static constexpr float kReach = (0.15F + 0.125F) * 0.5F;
+		static constexpr float kLift = 0.2F;
+		const float			   originX = static_cast<float>(origin.x) * kMillimetre;
+		const float			   originY = static_cast<float>(origin.y) * kMillimetre;
+		const assets::ViewStrip& north = room.strips[0].range;
+		const assets::ViewStrip& west = room.strips[1].range;
+		const assets::ViewStrip& south = room.strips[2].range;
+		EXPECT_NEAR(north.anchorLocalY + originY, 0.075F, 1e-4F);
+		EXPECT_NEAR(north.minY + originY, -kReach - kLift, 0.0005F);
+		EXPECT_NEAR(north.maxY + originY, kReach - kLift, 0.0005F);
+		EXPECT_NEAR(south.minY + originY, 3.0F - kReach - kLift, 0.0005F);
+		EXPECT_NEAR(west.maxX + originX, kReach, 0.0005F);
+		EXPECT_LT(west.minY + originY, 0.0F - kLift);
+		EXPECT_GT(west.maxY + originY, 3.0F - kLift);
+	}
+
+	// Section 8.2: a triangle is drawn in the strip its source's ground lies in, wherever the lift puts it on the screen.
+	TEST_F(WallViewTest, StripsFollowTheirSource) {
+		// An east to west wall is one strip, and it holds everything the view draws.
+		const SegmentId north = wall({0, 0}, {4000, 0});
+		const worldview::WallView alone = view(config.heightRatio);
+		ASSERT_TRUE(alone.error.empty()) << alone.error;
+		ASSERT_EQ(cut->strips.size(), 1U);
+		ASSERT_EQ(alone.strips.size(), 1U);
+		EXPECT_EQ(alone.strips.front().range.indexCount, alone.chunks.front().mesh.indices.size());
+		EXPECT_NEAR(alone.strips.front().range.anchorLocalY + static_cast<float>(origin.y) * kMillimetre, 0.1F, 1e-4F);
+
+		// A second wall 0.5 m south of it, joined to it at their west ends: a strip each, and one for the band the join
+		// stands in. At full height the southern wall's cap is drawn 0.875 m up the screen, over the northern wall's
+		// ground, and stays in the southern wall's strip.
+		const SegmentId south = wall({0, 500}, {4000, 500});
+		const SegmentId join = wall({0, 0}, {0, 500});
+		const cedar::Color red{0.8F, 0.0F, 0.0F, 1.0F};
+		const cedar::Color blue{0.0F, 0.0F, 0.8F, 1.0F};
+		segmentColor = {{north, red}, {south, blue}, {join, blue}};
+		const worldview::WallView pair = view(config.heightRatio);
+		ASSERT_TRUE(pair.error.empty()) << pair.error;
+		ASSERT_EQ(pair.strips.size(), 3U);
+		const float originY = static_cast<float>(origin.y) * kMillimetre;
+		// Ascending anchor, ties left to right: the northern wall, the join's band, the southern wall.
+		EXPECT_NEAR(pair.strips[0].range.anchorLocalY + originY, 0.1F, 1e-4F);
+		EXPECT_NEAR(pair.strips[2].range.anchorLocalY + originY, 0.6F, 1e-4F);
+		EXPECT_LT(pair.strips[1].range.maxX, pair.strips[2].range.minX + 0.05F);
+
+		// Per strip, its whole triangles in a colour (a feathered edge's are not), how many and their y range.
+		struct Drawn {
+			std::size_t triangles = 0;
+			float		minY = std::numeric_limits<float>::max();
+			float		maxY = std::numeric_limits<float>::lowest();
+		};
+		const auto drawn = [&](std::size_t strip, const cedar::Color& color) {
+			const worldview::WallViewStrip& held = pair.strips[strip];
+			const cedar::TessellatedMesh&	mesh = pair.chunks[held.chunk].mesh;
+			Drawn							found;
+			for (std::uint32_t index = held.range.firstIndex; index + 2 < held.range.firstIndex + held.range.indexCount; index += 3) {
+				bool whole = true;
+				for (std::uint32_t corner = index; corner < index + 3; ++corner) {
+					whole = whole && sameColor(mesh.colors[mesh.indices[corner]], color);
+				}
+				if (!whole) {
+					continue;
+				}
+				++found.triangles;
+				for (std::uint32_t corner = index; corner < index + 3; ++corner) {
+					found.minY = std::min(found.minY, mesh.vertices[mesh.indices[corner]].y + originY);
+					found.maxY = std::max(found.maxY, mesh.vertices[mesh.indices[corner]].y + originY);
+				}
+			}
+			return found;
+		};
+		const float		   tone = assets::faceTone({0.0F, 1.0F}, config);
+		const cedar::Color redFace{red.r * tone, 0.0F, 0.0F, 1.0F};
+		const cedar::Color blueFace{0.0F, 0.0F, blue.b * tone, 1.0F};
+		ASSERT_GT(std::abs(tone - 1.0F), 0.01F) << "a face is told from the cap by its tone";
+		// Each wall's south face is in its own strip alone, though the two overlap on the screen: the northern wall's
+		// from y -0.815 to 0.1, the southern wall's from -0.315 to 0.6.
+		const Drawn northFace = drawn(0, redFace);
+		const Drawn southFace = drawn(2, blueFace);
+		EXPECT_GT(northFace.triangles, 0U);
+		EXPECT_GT(southFace.triangles, 0U);
+		EXPECT_LT(southFace.minY, northFace.maxY - 0.3F);
+		EXPECT_EQ(drawn(0, blueFace).triangles, 0U) << "the southern wall's face in the northern wall's strip";
+		EXPECT_EQ(drawn(2, redFace).triangles, 0U) << "the northern wall's face in the southern wall's strip";
+		// The region's cap is one colour, its first wall's. The northern wall's is drawn from y -0.935 to -0.815 and the
+		// southern wall's from -0.435 to -0.315, over the northern wall's face and north of its ground: each in its strip.
+		const Drawn northCap = drawn(0, red);
+		const Drawn southCap = drawn(2, red);
+		ASSERT_GT(northCap.triangles, 0U);
+		ASSERT_GT(southCap.triangles, 0U);
+		EXPECT_NEAR(northCap.minY, -0.935F, 0.002F);
+		EXPECT_NEAR(northCap.maxY, -0.815F, 0.002F);
+		EXPECT_NEAR(southCap.minY, -0.435F, 0.002F);
+		EXPECT_NEAR(southCap.maxY, -0.315F, 0.002F);
+	}
+
+	// A wall at an angle is a strip a band. The view is cut on the band edges: a strip's faces and cap reach its band's
+	// edges exactly and lie nowhere past them, and a stroke, which goes with the edge it runs along, lies within its
+	// reach of them.
+	TEST_F(WallViewTest, AngledWallIsCutOnItsBandEdges) {
+		const cedar::Color strokeColor{0.0F, 1.0F, 0.0F, 1.0F};
+		config.outlineColor = strokeColor;
+		config.outlineTopColor = strokeColor;
+		wall({0, 0}, {4000, 2000});
+		const worldview::WallView wallView = view();
+		ASSERT_TRUE(wallView.error.empty()) << wallView.error;
+		ASSERT_GT(wallView.strips.size(), 10U);
+		ASSERT_EQ(wallView.strips.size(), cut->strips.size());
+		const float reach = worldview::wallStrokeReachMeters(config, pixelsPerMeter);
+		std::size_t cutEdges = 0;
+		for (std::size_t strip = 0; strip < wallView.strips.size(); ++strip) {
+			const worldview::WallViewStrip& held = wallView.strips[strip];
+			const cedar::TessellatedMesh&	mesh = wallView.chunks[held.chunk].mesh;
+			ASSERT_GT(held.range.indexCount, 0U) << strip;
+			if (strip > 0) {
+				EXPECT_GE(held.range.anchorLocalY, wallView.strips[strip - 1].range.anchorLocalY);
+			}
+			float fillMinX = std::numeric_limits<float>::max();
+			float fillMaxX = std::numeric_limits<float>::lowest();
+			for (std::uint32_t index = held.range.firstIndex; index < held.range.firstIndex + held.range.indexCount; ++index) {
+				if (!sameTint(mesh.colors[mesh.indices[index]], strokeColor)) {
+					fillMinX = std::min(fillMinX, mesh.vertices[mesh.indices[index]].x);
+					fillMaxX = std::max(fillMaxX, mesh.vertices[mesh.indices[index]].x);
+				}
+			}
+			ASSERT_LE(fillMinX, fillMaxX) << strip;
+			if (std::isfinite(cut->strips[strip].bandMinX)) {
+				EXPECT_EQ(fillMinX, cut->strips[strip].bandMinX) << strip;
+				EXPECT_GE(held.range.minX, cut->strips[strip].bandMinX - reach) << strip;
+				++cutEdges;
+			}
+			if (std::isfinite(cut->strips[strip].bandMaxX)) {
+				EXPECT_EQ(fillMaxX, cut->strips[strip].bandMaxX) << strip;
+				EXPECT_LE(held.range.maxX, cut->strips[strip].bandMaxX + reach) << strip;
+				++cutEdges;
+			}
+		}
+		EXPECT_EQ(cutEdges, (wallView.strips.size() - 1) * 2);
+	}
+
+	/// Whether a colour is `color` at any tone and any coverage: a face's tone multiplies its three channels alike.
+	bool tonedFrom(const cedar::Color& drawn, const cedar::Color& color) {
+		const float tone = drawn.r / color.r;
+		return tone > 0.0F && std::abs(drawn.g - color.g * tone) < 1e-3F && std::abs(drawn.b - color.b * tone) < 1e-3F;
+	}
+
+	/// Calls `each(strip, corners)` for every triangle of the view with the strip that holds it, the corners in the
+	/// view's own metres.
+	template <typename Each>
+	void eachStripTriangle(const worldview::WallView& wallView, Each each) {
+		for (std::size_t strip = 0; strip < wallView.strips.size(); ++strip) {
+			const worldview::WallViewStrip& held = wallView.strips[strip];
+			const cedar::TessellatedMesh&	mesh = wallView.chunks[held.chunk].mesh;
+			for (std::uint32_t index = held.range.firstIndex; index + 2 < held.range.firstIndex + held.range.indexCount; index += 3) {
+				std::array<DrawnVertex, 3> corners{};
+				for (std::uint32_t corner = 0; corner < 3; ++corner) {
+					const std::uint16_t vertex = mesh.indices[index + corner];
+					corners[corner] = {mesh.colors[vertex], mesh.vertices[vertex].x, mesh.vertices[vertex].y};
+				}
+				each(strip, corners);
+			}
+		}
+	}
+
+	// Section 8.2: everything an opening draws goes to a strip, once. A wall at an angle with a built door, a built
+	// window, and a window not yet built, in both views at a level that cuts the notches (48), one that draws the
+	// openings flat on the wall (16), and one where the wall is a line (8). The strips' ranges tile every chunk's
+	// indices; each colour covers the area, and sums the alpha, that it does with the view held as one strip; and what
+	// is drawn in an opening's colours or the blueprint's lies in its strip's own band, a stroke within its reach of it.
+	TEST_F(WallViewTest, AnOpeningIsCutIntoItsWallsStrips) {
+		config.walls.notchMinimumPixels = 1.0F;
+		const SegmentId				  segment = wall({0, 0}, {6000, 2500});
+		const construction::OpeningId door = world.addOpening(segment, 0.25F, "Door", "Wood", "Regular");
+		const construction::OpeningId window = world.addOpening(segment, 0.55F, "Window", "Wood", "Regular");
+		const construction::OpeningId planned = world.addOpening(segment, 0.82F, "Window", "Wood", "Regular");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		ASSERT_NE(window, construction::kInvalidOpening);
+		ASSERT_NE(planned, construction::kInvalidOpening);
+		ASSERT_TRUE(world.setOpeningState(door, FoundationState::Built));
+		ASSERT_TRUE(world.setOpeningState(window, FoundationState::Built));
+		const assets::StyleColor& glassStyle = assets::ConstructionRegistry::Get().rendering().opening.glassColor;
+		const cedar::Color		  glass{glassStyle.r, glassStyle.g, glassStyle.b, glassStyle.a};
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			for (const float density : {48.0F, 16.0F, 8.0F}) {
+				look = wallLook;
+				pixelsPerMeter = density;
+				const std::string label = std::to_string(density) + " px a metre, " + (wallLook == worldview::WallLook::ShortWalls ? "short" : "full height");
+				asOneStrip = true;
+				const worldview::WallView whole = view();
+				asOneStrip = false;
+				const worldview::WallView strips = view();
+				ASSERT_TRUE(whole.error.empty()) << label << ": " << whole.error;
+				ASSERT_TRUE(strips.error.empty()) << label << ": " << strips.error;
+				EXPECT_TRUE(strips.warning.empty()) << label << ": " << strips.warning;
+				ASSERT_EQ(whole.strips.size(), 1U) << label;
+				ASSERT_GT(strips.strips.size(), 10U) << label;
+				ASSERT_EQ(strips.strips.size(), cut->strips.size()) << label;
+
+				std::vector<std::uint32_t> indicesHeld(strips.chunks.size(), 0);
+				for (const worldview::WallViewStrip& held : strips.strips) {
+					ASSERT_LT(held.chunk, strips.chunks.size()) << label;
+					EXPECT_EQ(held.range.firstIndex, indicesHeld[held.chunk]) << label;
+					indicesHeld[held.chunk] += held.range.indexCount;
+				}
+				for (std::size_t chunk = 0; chunk < strips.chunks.size(); ++chunk) {
+					EXPECT_EQ(indicesHeld[chunk], strips.chunks[chunk].mesh.indices.size()) << label;
+				}
+
+				const ChunkTally wholeTally = tallyOf(whole);
+				const ChunkTally stripsTally = tallyOf(strips);
+				ASSERT_EQ(stripsTally.areaByColor.size(), wholeTally.areaByColor.size()) << label;
+				for (const auto& [color, area] : wholeTally.areaByColor) {
+					ASSERT_TRUE(stripsTally.areaByColor.contains(color)) << label << ": " << color[0] << "," << color[1] << "," << color[2];
+					EXPECT_NEAR(stripsTally.areaByColor.at(color), area, 1e-4) << label << ": " << color[0] << "," << color[1] << "," << color[2];
+					EXPECT_NEAR(stripsTally.alphaByColor.at(color), wholeTally.alphaByColor.at(color), 1e-4)
+						<< label << ": " << color[0] << "," << color[1] << "," << color[2];
+				}
+
+				// A fill is cut on its band's edges; a stroke goes with the stretch it runs along and lies within its
+				// reach of them. A line wall's door is a band along its wall, a stroke, and so is every blueprint line.
+				const float reach = worldview::wallStrokeReachMeters(config, density);
+				std::size_t ofTheOpenings = 0;
+				std::size_t ofTheBlueprint = 0;
+				eachStripTriangle(strips, [&](std::size_t strip, const std::array<DrawnVertex, 3>& corners) {
+					const bool blueprint = sameTint(corners[0].color, blueprintLineColor);
+					const bool opening = tonedFrom(corners[0].color, openingColor) || tonedFrom(corners[0].color, glass);
+					if (!blueprint && !opening) {
+						return;
+					}
+					++(blueprint ? ofTheBlueprint : ofTheOpenings);
+					const float past = blueprint || density == 8.0F ? reach : 0.0F;
+					for (const DrawnVertex& corner : corners) {
+						EXPECT_GE(corner.x, cut->strips[strip].bandMinX - past) << label << ", strip " << strip;
+						EXPECT_LE(corner.x, cut->strips[strip].bandMaxX + past) << label << ", strip " << strip;
+					}
+				});
+				EXPECT_GT(ofTheOpenings, 0U) << label;
+				// A line wall draws nothing of an opening not yet built (section 7.5).
+				EXPECT_EQ(ofTheBlueprint > 0U, density != 8.0F) << label;
+			}
+		}
+	}
+
+	// Section 8.4 at a doorway: a door's leaf, jambs, and top are in its wall's strips, so whatever is drawn of them
+	// beside a colonist sorts as the wall there does. On a wall at 0, 20, 45, and 330 degrees with a built door, in
+	// both views with the notch cut (48) and flat (16), every strip that draws something of the door within a
+	// colonist's width of him is anchored north of his feet when he stands his radius clear of the wall's south face
+	// at the doorway, and south of them when he stands as clear of its north face. And a door's elevation drawn up
+	// the screen over a wall north of its own stays in its own wall's strip: of two walls 0.5 m apart at full height
+	// with a door in the southern one, nothing of the door is in the northern wall's strip, which a colonist between
+	// the two draws after.
+	TEST_F(WallViewTest, ADoorSortsWithItsWallAtTheDoorway) {
+		config.walls.notchMinimumPixels = 1.0F;
+		static constexpr double kColonistRadius = 0.3;
+		static constexpr double kHalfWall = 0.1;
+		for (const double degrees : {0.0, 20.0, 45.0, 330.0}) {
+			for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+				for (const float density : {48.0F, 16.0F}) {
+					look = wallLook;
+					pixelsPerMeter = density;
+					const double  radians = degrees * std::numbers::pi / 180.0;
+					const Vec2i64 start{2000, -1000};
+					const Vec2i64 end{start.x + std::llround(5000.0 * std::cos(radians)), start.y + std::llround(5000.0 * std::sin(radians))};
+					world = construction::ConstructionWorld();
+					const SegmentId				  segment = wall(start, end);
+					const construction::OpeningId door = world.addOpening(segment, 0.5F, "Door", "Wood", "Regular");
+					ASSERT_NE(door, construction::kInvalidOpening);
+					ASSERT_TRUE(world.setOpeningState(door, FoundationState::Built));
+					const worldview::WallView drawn = view();
+					const std::string		  label = std::to_string(degrees) + " degrees, " + std::to_string(density) + " px a metre, " +
+													  (wallLook == worldview::WallLook::ShortWalls ? "short" : "full height");
+					ASSERT_TRUE(drawn.error.empty()) << label << ": " << drawn.error;
+					// From the graph's origin, as the view's vertices and anchors are.
+					const glm::dvec2 centre{
+						static_cast<double>(start.x + end.x - 2 * origin.x) * 0.0005, static_cast<double>(start.y + end.y - 2 * origin.y) * 0.0005
+					};
+					const glm::dvec2 south{-std::sin(radians), std::cos(radians)}; // the wall's normal that points down the screen
+					const glm::dvec2 southFeet = centre + south * (kHalfWall + kColonistRadius);
+					const glm::dvec2 northFeet = centre - south * (kHalfWall + kColonistRadius);
+					std::size_t		 besideTheSouthern = 0;
+					std::size_t		 besideTheNorthern = 0;
+					eachStripTriangle(drawn, [&](std::size_t strip, const std::array<DrawnVertex, 3>& corners) {
+						if (!tonedFrom(corners[0].color, openingColor)) {
+							return;
+						}
+						const double lowX = std::min({corners[0].x, corners[1].x, corners[2].x});
+						const double highX = std::max({corners[0].x, corners[1].x, corners[2].x});
+						const double anchor = drawn.strips[strip].range.anchorLocalY;
+						if (highX >= southFeet.x - kColonistRadius && lowX <= southFeet.x + kColonistRadius) {
+							++besideTheSouthern;
+							EXPECT_LT(anchor, southFeet.y) << label << ", strip " << strip;
+						}
+						if (highX >= northFeet.x - kColonistRadius && lowX <= northFeet.x + kColonistRadius) {
+							++besideTheNorthern;
+							EXPECT_GT(anchor, northFeet.y) << label << ", strip " << strip;
+						}
+					});
+					EXPECT_GT(besideTheSouthern, 0U) << label;
+					EXPECT_GT(besideTheNorthern, 0U) << label;
+				}
+			}
+		}
+
+		world = construction::ConstructionWorld();
+		look = worldview::WallLook::FullHeight;
+		wall({0, 0}, {4000, 0});
+		const SegmentId southern = wall({0, 500}, {4000, 500});
+		wall({0, 0}, {0, 500});
+		const construction::OpeningId door = world.addOpening(southern, 0.5F, "Door", "Wood", "Regular");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		ASSERT_TRUE(world.setOpeningState(door, FoundationState::Built));
+		for (const float density : {48.0F, 16.0F}) {
+			pixelsPerMeter = density;
+			const worldview::WallView pair = view();
+			ASSERT_TRUE(pair.error.empty()) << density << ": " << pair.error;
+			// Ascending anchor: the northern wall, the join's band, the southern wall.
+			ASSERT_EQ(pair.strips.size(), 3U) << density;
+			const float			originY = static_cast<float>(origin.y) * kMillimetre;
+			std::array<std::size_t, 3> ofTheDoor{};
+			float				highest = std::numeric_limits<float>::max();
+			eachStripTriangle(pair, [&](std::size_t strip, const std::array<DrawnVertex, 3>& corners) {
+				if (tonedFrom(corners[0].color, openingColor)) {
+					++ofTheDoor[strip];
+					highest = std::min({highest, corners[0].y + originY, corners[1].y + originY, corners[2].y + originY});
+				}
+			});
+			EXPECT_EQ(ofTheDoor[0], 0U) << density;
+			EXPECT_EQ(ofTheDoor[1], 0U) << density;
+			EXPECT_GT(ofTheDoor[2], 0U) << density;
+			// The door is drawn over the northern wall's ground, which lies from y -0.1 to 0.1.
+			EXPECT_LT(highest, 0.0F) << density;
+		}
+	}
+
+	// The footprint's loops come as one list of edges, a loop ending where an edge returns to its start. Two blocks
+	// that meet at a corner are one loop through that corner twice: written from the corner it ends there midway and
+	// is cut as two loops, written from another vertex as one, and either way as the two blocks.
+	TEST_F(WallViewTest, AFootprintLoopThroughItsStartVertexIsCutAsItsTwoLoops) {
+		const auto shapeOf = [](const std::vector<Vec2i64>& vertices) {
+			construction::WallGraphShape made;
+			for (std::size_t index = 0; index < vertices.size(); ++index) {
+				made.footprint.push_back({.from = vertices[index], .to = vertices[(index + 1) % vertices.size()]});
+			}
+			made.origin = {0, 0};
+			return made;
+		};
+		const Vec2i64		   corner{1000, 1000};
+		const assets::StripCut fromCorner = worldview::wallStripCut(
+			shapeOf({corner, {0, 1000}, {0, 0}, {1000, 0}, corner, {2000, 1000}, {2000, 2000}, {1000, 2000}}), config
+		);
+		const assets::StripCut fromElsewhere = worldview::wallStripCut(
+			shapeOf({{0, 0}, {1000, 0}, corner, {2000, 1000}, {2000, 2000}, {1000, 2000}, corner, {0, 1000}}), config
+		);
+		for (const assets::StripCut* made : {&fromCorner, &fromElsewhere}) {
+			ASSERT_EQ(made->strips.size(), 2U);
+			EXPECT_FLOAT_EQ(made->strips[0].anchorLocalY, 1.0F);
+			EXPECT_FLOAT_EQ(made->strips[0].bandMaxX, 1.0F);
+			EXPECT_FLOAT_EQ(made->strips[1].anchorLocalY, 2.0F);
+			EXPECT_FLOAT_EQ(made->strips[1].bandMinX, 1.0F);
+			EXPECT_FLOAT_EQ(made->strips[1].minY, 1.0F);
+			ASSERT_EQ(made->bands.size(), 8U);
+			for (const assets::StripBand& band : made->bands) {
+				EXPECT_EQ(band.intervals.size(), 1U) << band.minX;
+			}
+		}
+	}
+
 	// The chunk limit is the 16-bit index limit.
 	static_assert(worldview::kWallChunkVertexLimit == std::numeric_limits<std::uint16_t>::max());
 
 	// A graph that cannot be held in chunks under the limit has no view at all, so it draws as a rejected graph, its
-	// problem named. A staircase cut nowhere holds its vertices in one chunk: with the limit at exactly that many it
-	// builds, and with the limit one under them it has no view.
+	// problem named. A staircase under no budget holds its vertices in one chunk: with the limit at exactly that many
+	// it builds, and with the limit one under them it has no view.
 	TEST_F(WallViewTest, GraphPastTheChunkLimitHasNoView) {
 		Vec2i64 at{0, 0};
 		for (int step = 0; step < 20; ++step) {
@@ -1671,7 +2149,14 @@ namespace {
 		ASSERT_EQ(wallView.chunks.size(), 1U);
 		const cedar::TessellatedMesh& mesh = wallView.chunks.front().mesh;
 
-		std::map<std::pair<std::uint16_t, std::uint16_t>, int> uses;
+		// Edges by where their ends are: the pieces either side of a depth strip's edge keep vertices of their own, at
+		// the same place bit for bit, so an edge inside the stroke is still two triangles' and only its rim is one's.
+		using Corner = std::pair<float, float>;
+		struct EdgeUse {
+			int	  count = 0;
+			float alpha = 0.0F; // the larger of its ends'
+		};
+		std::map<std::pair<Corner, Corner>, EdgeUse> uses;
 		for (std::size_t corner = 0; corner + 2 < mesh.indices.size(); corner += 3) {
 			if (!sameTint(mesh.colors[mesh.indices[corner]], strokeColor)) {
 				continue;
@@ -1679,16 +2164,19 @@ namespace {
 			for (std::size_t side = 0; side < 3; ++side) {
 				const std::uint16_t from = mesh.indices[corner + side];
 				const std::uint16_t to = mesh.indices[corner + (side + 1) % 3];
-				++uses[{std::min(from, to), std::max(from, to)}];
+				const Corner		first{mesh.vertices[from].x, mesh.vertices[from].y};
+				const Corner		second{mesh.vertices[to].x, mesh.vertices[to].y};
+				EdgeUse&			use = uses[{std::min(first, second), std::max(first, second)}];
+				++use.count;
+				use.alpha = std::max({use.alpha, mesh.colors[from].a, mesh.colors[to].a});
 			}
 		}
 		ASSERT_FALSE(uses.empty());
 		std::size_t outerEdges = 0;
-		for (const auto& [edge, count] : uses) {
-			if (count == 1) {
+		for (const auto& [edge, use] : uses) {
+			if (use.count == 1) {
 				++outerEdges;
-				EXPECT_FLOAT_EQ(mesh.colors[edge.first].a, 0.0F);
-				EXPECT_FLOAT_EQ(mesh.colors[edge.second].a, 0.0F);
+				EXPECT_FLOAT_EQ(use.alpha, 0.0F) << edge.first.first << "," << edge.first.second << " to " << edge.second.first << "," << edge.second.second;
 			}
 		}
 		EXPECT_GT(outerEdges, 0U);

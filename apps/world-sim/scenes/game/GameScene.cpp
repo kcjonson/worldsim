@@ -1203,15 +1203,15 @@ namespace {
 
 			// Construction on the ground is the ground sub-layer of the world-depth-sorting layer model. Built floors
 			// draw first and at once, with nothing queued since the terrain; then the flat construction (unbuilt
-			// foundations, unbuilt walls and their openings), flushed before the built walls: drawInstanced draws at
-			// once while batched primitives wait for a flush, so drawing the walls first would put them under it.
-			// The wall views sync first: a graph whose view cannot be built draws flat, as a rejected graph.
+			// foundations, unbuilt walls and their openings), flushed before the entity pass: drawInstanced draws at
+			// once while batched primitives wait for a flush, so anything it drew first would lie under this. Built
+			// walls draw in the entity pass, strip by strip among the uprights. The wall views sync first: a graph
+			// whose view cannot be built draws flat, as a rejected graph.
 			m_entityRenderer->syncWalls(m_drawingSystem->world(), m_wallLook);
 			m_entityRenderer->syncFloors(m_drawingSystem->world());
 			m_entityRenderer->drawFloors(*m_camera, w, h);
 			m_drawingSystem->renderCommitted(w, h, m_entityRenderer->wallsDrawnFlat());
 			cedar::Primitives::flush();
-			m_entityRenderer->drawWalls(*m_camera, w, h);
 
 			// Time entity rendering (includes dynamic ECS entities)
 			auto		entityStart = Clock::now();

@@ -127,18 +127,26 @@ namespace assets {
 		cedar::Color		   color,
 		float					   width,
 		float					   feather,
-		cedar::TessellatedMesh& out
+		cedar::TessellatedMesh& out,
+		std::vector<std::uint32_t>* edgeOfTriangle
 	) {
 		assert(out.colors.size() == out.vertices.size() && "a feathered stroke is appended to a mesh with a colour a vertex");
 		std::vector<glm::vec2> points;
+		// Per point kept, the last ring point that is it: the first point of the ring edge that leaves it.
+		std::vector<std::uint32_t> ringPoint;
 		points.reserve(ring.size());
-		for (const glm::vec2 point : ring) {
-			if (points.empty() || glm::distance(points.back(), point) > kSamePoint) {
-				points.push_back(point);
+		ringPoint.reserve(ring.size());
+		for (std::size_t index = 0; index < ring.size(); ++index) {
+			if (points.empty() || glm::distance(points.back(), ring[index]) > kSamePoint) {
+				points.push_back(ring[index]);
+				ringPoint.push_back(static_cast<std::uint32_t>(index));
+			} else {
+				ringPoint.back() = static_cast<std::uint32_t>(index);
 			}
 		}
 		while (points.size() > 1 && glm::distance(points.back(), points.front()) <= kSamePoint) {
 			points.pop_back();
+			ringPoint.pop_back();
 		}
 		if (points.size() < 3 || !(width > 0.0F)) {
 			return;
@@ -323,13 +331,18 @@ namespace assets {
 				shared[vertex] = byPlace.try_emplace({placed[vertex].x, placed[vertex].y}, shared[vertex]).first->second;
 			}
 		}
-		const auto triangle = [&out](std::uint16_t first, std::uint16_t second, std::uint16_t third) {
-			if (first != second && second != third && third != first) {
-				out.indices.insert(out.indices.end(), {first, second, third});
-			}
+		std::uint32_t edge = 0;
+		const auto	  triangle = [&](std::uint16_t first, std::uint16_t second, std::uint16_t third) {
+			   if (first != second && second != third && third != first) {
+				   out.indices.insert(out.indices.end(), {first, second, third});
+				   if (edgeOfTriangle != nullptr) {
+					   edgeOfTriangle->push_back(edge);
+				   }
+			   }
 		};
 		for (std::size_t index = 0; index < count; ++index) {
 			const std::size_t next = (index + 1) % count;
+			edge = ringPoint[index];
 			for (std::size_t line = 0; line + 1 < lines; ++line) {
 				const std::uint16_t nearFirst = shared[index * lines + line];
 				const std::uint16_t nearSecond = shared[next * lines + line];

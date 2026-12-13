@@ -6,18 +6,20 @@
 // function of world-Y (a larger world-Y draws lower on screen, toward the
 // viewer). So one world-Y key is enough to order 2.5D occlusion. Every
 // renderable gets a canonical ground-contact anchorY; the tall upright occluders
-// (trees, bushes, rocks) plus every dynamic ECS entity (colonists, dropped /
-// packaged items) are merged and stable-sorted ascending by anchorY, then
-// submitted in that order so submission order == depth order (larger anchorY
-// submitted last = drawn in front). Terrain, groundcover, and baked SHORT flora
-// stay an unsorted background below this stream. GL_DEPTH_TEST stays disabled;
-// this is a pure CPU painter's sort.
+// (trees, bushes, rocks), every built wall's depth strips, and every dynamic ECS
+// entity (colonists, dropped / packaged items) are merged and stable-sorted
+// ascending by anchorY, then submitted in that order so submission order ==
+// depth order (larger anchorY submitted last = drawn in front). Terrain,
+// groundcover, and baked SHORT flora stay an unsorted background below this
+// stream. GL_DEPTH_TEST stays disabled; this is a pure CPU painter's sort.
 
 #include "assets/placement/InstanceTransform.h"
 #include "assets/placement/SpatialIndex.h"
 #include "world/chunk/ChunkCoordinate.h"
 
 #include <cstdint>
+#include <limits>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -56,6 +58,9 @@ namespace assets {
 	// forward in the sort. The footprint and the mesh are both in the def's pivot frame.
 	[[nodiscard]] float anchorLocalY(const AssetDefinition* def, uint8_t ageClass, MeshYExtent mesh, float rotation);
 
+	/// The wallGraph of an upright that is no wall's.
+	inline constexpr uint32_t kNotAWall = std::numeric_limits<uint32_t>::max();
+
 	// One upright of the stream, with what culling, sorting and drawing read copied out of its entity,
 	// so a frame walks these instead of the entities scattered over the spatial index's cells.
 	struct Upright {
@@ -70,6 +75,9 @@ namespace assets {
 		uint32_t			strip = 0;
 		uint64_t			layoutGeneration = 0;
 		const PlacedEntity* entity = nullptr;
+		/// A wall graph's depth strip (walls-with-height 8.3): the graph as the wall views number it this frame, with
+		/// `strip` its strip in the graph's cut and `position` the graph's origin.
+		uint32_t wallGraph = kNotAWall;
 	};
 
 	/// The upright an entity draws as; animated when it carries part transforms.
@@ -82,9 +90,10 @@ namespace assets {
 	};
 
 	// Gathers one frame's frustum-culled, Y-sorted upright stream: visible tall static
-	// occluders from the placement index merged with the dynamic ECS entities,
-	// stable-sorted by anchorY, so equal keys keep insertion order (a packaged crate
-	// stays behind its item). Short flora and groundcover draw on their own paths (baked
+	// occluders from the placement index merged with the visible walls' strips and the
+	// dynamic ECS entities, stable-sorted by anchorY, so equal keys keep insertion order
+	// (a packaged crate stays behind its item, and a colonist on a wall strip's own anchor
+	// draws over it). Short flora and groundcover draw on their own paths (baked
 	// mesh, GroundcoverRenderer) and stay out of the stream. Both anchorY and the
 	// tall/short classification are precomputed (statics at placement time in
 	// PlacementExecutor, dynamics in DynamicEntityRenderSystem), so this does no
@@ -93,14 +102,17 @@ namespace assets {
 	// Each chunk's statics are kept as Uprights sorted between frames, rebuilt when its index
 	// changes, so a frame culls the stretch of each list the view's rows can reach and merges
 	// them instead of querying and sorting every static in view. The result is the same sequence
-	// a stable sort of the chunks' queries, in (y, x) chunk order, then the dynamic entities,
-	// would give. Its items point into the gather, valid until the next gather.
+	// a stable sort of the chunks' queries, in (y, x) chunk order, then the wall stretches, then
+	// the dynamic entities, would give. Its items point into the gather and the stretches, valid
+	// until the next gather.
 	class WorldDepthGather {
 	  public:
-		void gather(const RenderContext& ctx, std::vector<DepthSortItem>& out);
+		/// `wallStretches` holds one span a wall graph in view, its strips' uprights sorted by anchorY
+		/// already (walls do not move): they are merged with each other, then as one with the rest.
+		void gather(const RenderContext& ctx, std::span<const std::span<const Upright>> wallStretches, std::vector<DepthSortItem>& out);
 
-		/// How many of the last gather's uprights are parts items' depth strips: a bound on the distinct strips
-		/// the frame draws, whatever the registry keeps.
+		/// How many of the last gather's uprights are depth strips, parts items' and walls': a bound on the
+		/// distinct strips the frame draws, whatever the registry and the wall views keep.
 		[[nodiscard]] uint32_t stripUprightCount() const { return stripUprights; }
 
 	  private:

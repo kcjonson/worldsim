@@ -99,7 +99,7 @@ namespace assets {
 		return chunk;
 	}
 
-	void WorldDepthGather::gather(const RenderContext& ctx, std::vector<DepthSortItem>& out) {
+	void WorldDepthGather::gather(const RenderContext& ctx, std::span<const std::span<const Upright>> wallStretches, std::vector<DepthSortItem>& out) {
 		out.clear();
 		++frame;
 		// Padded by the farthest any template draws from its origin: statics and dynamic entities
@@ -157,12 +157,51 @@ namespace assets {
 		}
 		std::erase_if(chunks, [this](const auto& entry) { return entry.second.usedFrame != frame; });
 
+		// Merges the sorted stretches from the `from`th on, pairwise until one is left. inplace_merge keeps
+		// the earlier stretch first among equal keys, which is what one stable sort would do.
+		const auto byAnchor = [](const DepthSortItem& a, const DepthSortItem& b) { return a.anchorY < b.anchorY; };
+		const auto mergeFrom = [&](size_t from) {
+			while (segmentEnds.size() > from + 1) {
+				size_t kept = from;
+				size_t begin = from == 0 ? 0 : segmentEnds[from - 1];
+				for (size_t i = from; i < segmentEnds.size(); i += 2) {
+					if (i + 1 == segmentEnds.size()) {
+						segmentEnds[kept++] = segmentEnds[i];
+						break;
+					}
+					const auto first = out.begin() + static_cast<std::ptrdiff_t>(begin);
+					const auto middle = out.begin() + static_cast<std::ptrdiff_t>(segmentEnds[i]);
+					const auto last = out.begin() + static_cast<std::ptrdiff_t>(segmentEnds[i + 1]);
+					std::inplace_merge(first, middle, last, byAnchor);
+					segmentEnds[kept++] = segmentEnds[i + 1];
+					begin = segmentEnds[i + 1];
+				}
+				segmentEnds.resize(kept);
+			}
+		};
+
+		// Wall strips: each graph's stretch is sorted already, after every chunk's statics and before the
+		// dynamic entities. The stretches are merged among themselves first, so the walls are one stretch of
+		// the stream however many graphs are in view.
+		stripUprights = 0;
+		const size_t wallSegment = segmentEnds.size();
+		for (const std::span<const Upright>& stretch : wallStretches) {
+			if (stretch.empty()) {
+				continue;
+			}
+			for (const Upright& strip : stretch) {
+				out.push_back({strip.anchorY, &strip});
+			}
+			stripUprights += static_cast<uint32_t>(stretch.size());
+			segmentEnds.push_back(out.size());
+		}
+		mergeFrom(wallSegment);
+
 		// Dynamic ECS entities: anchorY already produced by DynamicEntityRenderSystem. Sorted
 		// on their own and merged after every chunk, so they keep their place behind statics
 		// of equal anchorY.
 		const size_t staticCount = out.size();
 		dynamics.clear();
-		stripUprights = 0;
 		const std::optional<VisibleBounds> shown = ctx.drawBound.within(view, reachMargin);
 		if (ctx.dynamicEntities != nullptr && shown.has_value()) {
 			const VisibleBounds& vis = *shown;
@@ -179,29 +218,9 @@ namespace assets {
 			out.push_back({dynamic.anchorY, &dynamic});
 		}
 		const auto dynamicBegin = out.begin() + static_cast<std::ptrdiff_t>(staticCount);
-		const auto byAnchor = [](const DepthSortItem& a, const DepthSortItem& b) { return a.anchorY < b.anchorY; };
 		std::stable_sort(dynamicBegin, out.end(), byAnchor);
 		segmentEnds.push_back(out.size());
-
-		// Merge neighbouring sorted stretches pairwise until one is left. inplace_merge keeps
-		// the earlier stretch first among equal keys, which is what one stable sort would do.
-		while (segmentEnds.size() > 1) {
-			size_t kept = 0;
-			size_t begin = 0;
-			for (size_t i = 0; i < segmentEnds.size(); i += 2) {
-				if (i + 1 == segmentEnds.size()) {
-					segmentEnds[kept++] = segmentEnds[i];
-					break;
-				}
-				const auto first = out.begin() + static_cast<std::ptrdiff_t>(begin);
-				const auto middle = out.begin() + static_cast<std::ptrdiff_t>(segmentEnds[i]);
-				const auto last = out.begin() + static_cast<std::ptrdiff_t>(segmentEnds[i + 1]);
-				std::inplace_merge(first, middle, last, byAnchor);
-				segmentEnds[kept++] = segmentEnds[i + 1];
-				begin = segmentEnds[i + 1];
-			}
-			segmentEnds.resize(kept);
-		}
+		mergeFrom(0);
 	}
 
 } // namespace assets

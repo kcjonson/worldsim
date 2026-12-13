@@ -660,7 +660,8 @@ namespace worldview {
 		uint32_t								   stripUprights,
 		const assets::RenderContext&			   ctx,
 		RenderStats&							   stats,
-		UploadBudget&							   uploads
+		UploadBudget&							   uploads,
+		WallViews&								   walls
 	) {
 		// GL state note: Primitives::drawInstanced() sets up its own GL state internally,
 		// so we don't need to carry state from the baked path here.
@@ -700,8 +701,9 @@ namespace worldview {
 		const uint32_t		   slotBound = (assets::AssetRegistry::Get().templateCount() + 1) * static_cast<uint32_t>(assets::kMaxDetailLevels);
 		LevelStats			   levelStats{.screenPixelsPerMeter = scale};
 		const cedar::Vec2 screenOffset{halfViewW - (camX * scale), halfViewH - (camY * scale)};
-		// Each parts item's layout in the stream numbers its strips' planner mesh ids on from the template slots at
-		// its first strip, so the bound grows only with the strips in view (rotatable-placed-items 9.2).
+		// Each parts item's layout in the stream, and each wall graph, numbers its strips' planner mesh ids on from the
+		// template slots at its first strip, so the bound grows only with the strips in view (rotatable-placed-items
+		// 9.2, walls-with-height 8.3).
 		planner.beginFrame(ctx.viewportWidth, ctx.viewportHeight, slotBound + stripUprights);
 		uint32_t nextStripMesh = slotBound;
 		runCount = 0;
@@ -772,6 +774,14 @@ namespace worldview {
 			spanRuns(planner, closing, runs, runSpans);
 			for (const RunSpan& span : runSpans) {
 				Run& run = runs[closing[span.first]];
+				if (run.wallGraph != assets::kNotAWall) {
+					stats.uprightTriangles += walls.drawStrips(run.wallGraph, run.strip, span.count, camera);
+					stats.uprightDrawCalls++;
+					for (uint32_t i = 0; i < span.count; ++i) {
+						runs[closing[span.first + i]].instances.clear();
+					}
+					continue;
+				}
 				if (run.view != kNotAView) {
 					drawStrips(run, span.count);
 					for (uint32_t i = 0; i < span.count; ++i) {
@@ -843,6 +853,53 @@ namespace worldview {
 		for (const assets::DepthSortItem& item : items) {
 			const assets::Upright& upright = *item.upright;
 
+			// A wall's depth strip: drawn as an index range of its graph's view, placed like any instanced entity with
+			// the strip as its mesh (walls-with-height 8.3).
+			if (upright.wallGraph != assets::kNotAWall) {
+				if (upright.wallGraph >= wallFrames.size()) {
+					wallFrames.resize(upright.wallGraph + 1);
+				}
+				WallFrame& wall = wallFrames[upright.wallGraph];
+				if (wall.frame != frameIndex) {
+					// In the stored order, ascending anchor, as the stream brings them, so each strip ranks after the
+					// strips of its graph it shares cells with and stays in their layer.
+					wall.frame = frameIndex;
+					wall.firstMesh = nextStripMesh;
+					const uint32_t strips = walls.stripCount(upright.wallGraph);
+					planner.reserveOrders(wall.firstMesh, strips);
+					nextStripMesh += strips;
+				}
+				const WallViewStrip* strip = walls.strip(upright.wallGraph, upright.strip);
+				if (strip == nullptr) {
+					continue;
+				}
+				// The drawn view's own box: strokes held at a width in pixels reach further at a coarser level.
+				const cedar::Vec2 position{upright.position.x, upright.position.y};
+				const cedar::Vec2 pixelMin = ((position + cedar::Vec2{strip->range.minX, strip->range.minY}) * scale) + screenOffset;
+				const cedar::Vec2 pixelMax = ((position + cedar::Vec2{strip->range.maxX, strip->range.maxY}) * scale) + screenOffset;
+				if (pixelMax.x < 0.0F || pixelMax.y < 0.0F || pixelMin.x > static_cast<float>(ctx.viewportWidth) ||
+					pixelMin.y > static_cast<float>(ctx.viewportHeight)) {
+					continue; // a graph in view is drawn by the strips of it in view
+				}
+				const bool small = std::max(pixelMax.x - pixelMin.x, pixelMax.y - pixelMin.y) <= kUnorderedFootprintPixels;
+				injectOutline(item.anchorY, ScreenBox{.min = pixelMin, .max = pixelMax}, false);
+
+				flushAnim(); // draw any pending anim behind this strip
+				const uint32_t runIndex = planner.place(wall.firstMesh + upright.strip, planner.cellsOf(pixelMin, pixelMax), small);
+				if (runIndex == runCount) {
+					if (runCount == runs.size()) {
+						runs.emplace_back();
+					}
+					Run& run = runs[runCount++];
+					run.view = kNotAView;
+					run.wallGraph = upright.wallGraph;
+					run.wallChunk = strip->chunk;
+					run.strip = upright.strip;
+				}
+				runs[runIndex].instances.emplace_back(position, 0.0F, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
+				continue;
+			}
+
 			// A parts item's depth strip: drawn as an index range of its view, placed like any instanced entity
 			// with the strip as its mesh (rotatable-placed-items 9.2).
 			if (upright.itemLayout != nullptr) {
@@ -895,6 +952,7 @@ namespace worldview {
 					}
 					Run& run = runs[runCount++];
 					run.view = settled->view;
+					run.wallGraph = assets::kNotAWall;
 					run.layout = layout.id;
 					run.strip = upright.strip;
 				}
@@ -964,6 +1022,7 @@ namespace worldview {
 				Run& run = runs[runCount++];
 				run.slot = slot;
 				run.view = kNotAView;
+				run.wallGraph = assets::kNotAWall;
 			}
 			runs[r].instances.emplace_back(position, upright.rotation, upright.scale, upright.colorTint);
 			stats.entities++;
