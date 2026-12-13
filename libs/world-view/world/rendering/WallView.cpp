@@ -821,8 +821,9 @@ namespace worldview {
 			double						   southMm = 0.0; // the base edge's largest plan y: southern faces paint later
 			std::vector<std::vector<geometry::RaisedPoint>> rings;		   // on the ground, each point with how far up it is
 			cedar::Color			   color;
-			/// Drawn over the rings: an opening's elevation (section 7.4).
+			/// Drawn over the rings: an opening's elevation (section 7.4), and the plane of the face it is drawn on.
 			cedar::TessellatedMesh overlay;
+			LiftPlane			   overlayPlane;
 		};
 
 		/// One face of a wall where an opening's notch is cut into it, as the outline and its prism hold it, so what is
@@ -1132,12 +1133,15 @@ namespace worldview {
 						const float tone = toneOf(outward);
 						FaceDraw&	leaf = push({backFrom(low), backTo(low), backTo(high), backFrom(high)}, toned(build.openings[side.notch].color, tone));
 						// The leaf or glass itself stands straight over the clear width.
+						const std::array<glm::vec2, 4> upright{
+							onScreen(toDouble(side.leafFrom), build.shape.origin, liftMeters * low),
+							onScreen(toDouble(side.leafTo), build.shape.origin, liftMeters * low),
+							onScreen(toDouble(side.leafTo), build.shape.origin, liftMeters * high),
+							onScreen(toDouble(side.leafFrom), build.shape.origin, liftMeters * high),
+						};
+						leaf.overlayPlane = planeOfFace(upright, low, high);
 						appendOpeningElevation(
-							{.face =
-								 {onScreen(toDouble(side.leafFrom), build.shape.origin, liftMeters * low),
-								  onScreen(toDouble(side.leafTo), build.shape.origin, liftMeters * low),
-								  onScreen(toDouble(side.leafTo), build.shape.origin, liftMeters * high),
-								  onScreen(toDouble(side.leafFrom), build.shape.origin, liftMeters * high)},
+							{.face = upright,
 							 .look = openingLookOf(side.notch),
 							 .style = build.openingStyle,
 							 .tone = tone,
@@ -1285,6 +1289,12 @@ namespace worldview {
 				};
 			}
 
+			/// The plane of a face on the screen as onFace gives it, its base `low` of the way up the lift and its top `high`.
+			[[nodiscard]] LiftPlane planeOfFace(const std::array<glm::vec2, 4>& face, double low, double high) const {
+				const std::array<double, 4> lifts{liftMeters * low, liftMeters * low, liftMeters * high, liftMeters * high};
+				return planeThrough(face, lifts);
+			}
+
 			/// Section 7.4: a built opening with no cut notch draws its elevation flush on each face that shows.
 			void appendFlushElevations(std::vector<FaceDraw>& faces) {
 				const construction::WallGraphShape& shape = build.shape;
@@ -1296,8 +1306,10 @@ namespace worldview {
 					for (const FaceUnder& under : facesUnder(shape.notches[index])) {
 						FaceDraw face;
 						face.southMm = under.southMm;
+						const std::array<glm::vec2, 4> onIt = onFace(under, plan.from, plan.to);
+						face.overlayPlane = planeOfFace(onIt, plan.from, plan.to);
 						appendOpeningElevation(
-							{.face = onFace(under, plan.from, plan.to),
+							{.face = onIt,
 							 .look = openingLookOf(index),
 							 .style = build.openingStyle,
 							 .tone = toneOf(under.outward),
@@ -1424,7 +1436,10 @@ namespace worldview {
 						out.use(planes[face][ringIndex]);
 						appendFill(std::span<const std::vector<glm::vec2>>(&ring, 1), faces[face].color, out);
 					}
-					out.append(faces[face].overlay, faces[face].color);
+					if (!faces[face].overlay.indices.empty()) {
+						out.use(faces[face].overlayPlane);
+						out.append(faces[face].overlay, faces[face].color);
+					}
 					for (const std::vector<geometry::RaisedPoint>& points : faces[face].rings) {
 						for (std::size_t edge = 0; edge < points.size(); ++edge) {
 							const geometry::RaisedPoint& from = points[edge];
@@ -1713,6 +1728,11 @@ namespace worldview {
 							}
 						}
 						appendFill(std::span<const std::vector<glm::vec2>>(&top, 1), look.color, out);
+						for (std::size_t edge = 0; edge < top.size(); ++edge) {
+							silhouetteSources.push_back(
+								{.from = top[edge], .to = top[(edge + 1) % top.size()], .fromLift = liftMeters, .toLift = liftMeters}
+							);
+						}
 						visibleFaces.push_back(std::move(top));
 					}
 					const double half =
@@ -1728,20 +1748,21 @@ namespace worldview {
 
 			/// Section 7.8: an unbuilt opening on a standing wall is its lines, over the wall drawn whole. On the cap,
 			/// where its notch draws at this level, the notch's edges, and the outline of its whole width where it does
-			/// not; on each face that shows, the outline of its elevation between its sill and its head.
+			/// not; on each face that shows, the outline of its elevation between its sill and its head. Section 8.2:
+			/// each line is a stroke on the cap or on a face, sorted by the stretch of itself it runs along.
 			void drawBlueprintOpenings() {
 				const construction::WallGraphShape& shape = build.shape;
 				const float							width = static_cast<float>(
 					std::max(static_cast<double>(build.blueprintLineWidthPixels) * featherMeters, strokeMinimumMeters)
 				);
-				const auto line = [&](std::span<const glm::vec2> points, bool closed) {
+				const auto line = [&](std::span<const glm::vec2> points, bool closed, const LiftPlane& plane) {
 					cedar::TessellatedMesh mesh;
 					if (closed) {
 						assets::appendFeatheredClosedStroke(points, build.blueprintLineColor, width, static_cast<float>(featherMeters), mesh);
 					} else {
 						assets::appendOpenStroke(points, build.blueprintLineColor, width, static_cast<float>(featherMeters), mesh);
 					}
-					out.append(mesh, build.blueprintLineColor);
+					appendAlong(points, closed, plane, mesh, out);
 				};
 				for (std::size_t notchIndex = 0; notchIndex < shape.notches.size(); ++notchIndex) {
 					const construction::WallNotchSpec& notch = shape.notches[notchIndex];
@@ -1767,14 +1788,15 @@ namespace worldview {
 									onScreen(to + along * inset + outward * static_cast<double>(notch.openingHalfMm), shape.origin, liftMeters),
 									onScreen(to + along * inset + outward * capHalf, shape.origin, liftMeters),
 								};
-								line(edges, false);
+								line(edges, false, levelAt(liftMeters));
 							}
 						} else {
-							line(onCap(notch, static_cast<double>(notch.wallHalfMm - segmentInsetMm[plan.segment])), true);
+							line(onCap(notch, static_cast<double>(notch.wallHalfMm - segmentInsetMm[plan.segment])), true, levelAt(liftMeters));
 						}
 					}
 					for (const FaceUnder& under : facesUnder(notch)) {
-						line(onFace(under, plan.from, plan.to), true);
+						const std::array<glm::vec2, 4> onIt = onFace(under, plan.from, plan.to);
+						line(onIt, true, planeOfFace(onIt, plan.from, plan.to));
 					}
 				}
 			}

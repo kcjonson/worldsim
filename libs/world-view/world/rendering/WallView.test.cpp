@@ -125,7 +125,12 @@ namespace {
 				build.openings.push_back({.window = !notch.door, .color = openingColor});
 			}
 			build.openingStyle = assets::ConstructionRegistry::Get().rendering().opening;
-			cut = std::make_shared<const assets::StripCut>(worldview::wallStripCut(build.shape, config));
+			if (asOneStrip) {
+				const std::vector<std::vector<glm::vec2>> everything{{{-1e4F, -1e4F}, {1e4F, -1e4F}, {1e4F, 1e4F}, {-1e4F, 1e4F}}};
+				cut = std::make_shared<const assets::StripCut>(assets::cutDepthStrips(everything, config));
+			} else {
+				cut = std::make_shared<const assets::StripCut>(worldview::wallStripCut(build.shape, config));
+			}
 			build.strips = cut;
 			origin = build.shape.origin;
 			shape = build.shape;
@@ -194,6 +199,8 @@ namespace {
 		Vec2i64							origin;
 		construction::WallGraphShape	shape; // of the last view built
 		std::shared_ptr<const assets::StripCut> cut; // and its depth strips
+		/// The view is held as one strip, a box round everything, so nothing of it is cut or sorted.
+		bool asOneStrip = false;
 		/// A segment drawn in a colour of its own, not `wallColor`.
 		std::map<SegmentId, cedar::Color> segmentColor;
 		/// Changes the sim's shape before the view is built from it, for a shape the sim's own checks never give.
@@ -1619,6 +1626,200 @@ namespace {
 			}
 		}
 		EXPECT_EQ(cutEdges, (wallView.strips.size() - 1) * 2);
+	}
+
+	/// Whether a colour is `color` at any tone and any coverage: a face's tone multiplies its three channels alike.
+	bool tonedFrom(const cedar::Color& drawn, const cedar::Color& color) {
+		const float tone = drawn.r / color.r;
+		return tone > 0.0F && std::abs(drawn.g - color.g * tone) < 1e-3F && std::abs(drawn.b - color.b * tone) < 1e-3F;
+	}
+
+	/// Calls `each(strip, corners)` for every triangle of the view with the strip that holds it, the corners in the
+	/// view's own metres.
+	template <typename Each>
+	void eachStripTriangle(const worldview::WallView& wallView, Each each) {
+		for (std::size_t strip = 0; strip < wallView.strips.size(); ++strip) {
+			const worldview::WallViewStrip& held = wallView.strips[strip];
+			const cedar::TessellatedMesh&	mesh = wallView.chunks[held.chunk].mesh;
+			for (std::uint32_t index = held.range.firstIndex; index + 2 < held.range.firstIndex + held.range.indexCount; index += 3) {
+				std::array<DrawnVertex, 3> corners{};
+				for (std::uint32_t corner = 0; corner < 3; ++corner) {
+					const std::uint16_t vertex = mesh.indices[index + corner];
+					corners[corner] = {mesh.colors[vertex], mesh.vertices[vertex].x, mesh.vertices[vertex].y};
+				}
+				each(strip, corners);
+			}
+		}
+	}
+
+	// Section 8.2: everything an opening draws goes to a strip, once. A wall at an angle with a built door, a built
+	// window, and a window not yet built, in both views at a level that cuts the notches (48), one that draws the
+	// openings flat on the wall (16), and one where the wall is a line (8). The strips' ranges tile every chunk's
+	// indices; each colour covers the area, and sums the alpha, that it does with the view held as one strip; and what
+	// is drawn in an opening's colours or the blueprint's lies in its strip's own band, a stroke within its reach of it.
+	TEST_F(WallViewTest, AnOpeningIsCutIntoItsWallsStrips) {
+		config.walls.notchMinimumPixels = 1.0F;
+		const SegmentId				  segment = wall({0, 0}, {6000, 2500});
+		const construction::OpeningId door = world.addOpening(segment, 0.25F, "Door", "Wood", "Regular");
+		const construction::OpeningId window = world.addOpening(segment, 0.55F, "Window", "Wood", "Regular");
+		const construction::OpeningId planned = world.addOpening(segment, 0.82F, "Window", "Wood", "Regular");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		ASSERT_NE(window, construction::kInvalidOpening);
+		ASSERT_NE(planned, construction::kInvalidOpening);
+		ASSERT_TRUE(world.setOpeningState(door, FoundationState::Built));
+		ASSERT_TRUE(world.setOpeningState(window, FoundationState::Built));
+		const assets::StyleColor& glassStyle = assets::ConstructionRegistry::Get().rendering().opening.glassColor;
+		const cedar::Color		  glass{glassStyle.r, glassStyle.g, glassStyle.b, glassStyle.a};
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			for (const float density : {48.0F, 16.0F, 8.0F}) {
+				look = wallLook;
+				pixelsPerMeter = density;
+				const std::string label = std::to_string(density) + " px a metre, " + (wallLook == worldview::WallLook::ShortWalls ? "short" : "full height");
+				asOneStrip = true;
+				const worldview::WallView whole = view();
+				asOneStrip = false;
+				const worldview::WallView strips = view();
+				ASSERT_TRUE(whole.error.empty()) << label << ": " << whole.error;
+				ASSERT_TRUE(strips.error.empty()) << label << ": " << strips.error;
+				EXPECT_TRUE(strips.warning.empty()) << label << ": " << strips.warning;
+				ASSERT_EQ(whole.strips.size(), 1U) << label;
+				ASSERT_GT(strips.strips.size(), 10U) << label;
+				ASSERT_EQ(strips.strips.size(), cut->strips.size()) << label;
+
+				std::vector<std::uint32_t> indicesHeld(strips.chunks.size(), 0);
+				for (const worldview::WallViewStrip& held : strips.strips) {
+					ASSERT_LT(held.chunk, strips.chunks.size()) << label;
+					EXPECT_EQ(held.range.firstIndex, indicesHeld[held.chunk]) << label;
+					indicesHeld[held.chunk] += held.range.indexCount;
+				}
+				for (std::size_t chunk = 0; chunk < strips.chunks.size(); ++chunk) {
+					EXPECT_EQ(indicesHeld[chunk], strips.chunks[chunk].mesh.indices.size()) << label;
+				}
+
+				const ChunkTally wholeTally = tallyOf(whole);
+				const ChunkTally stripsTally = tallyOf(strips);
+				ASSERT_EQ(stripsTally.areaByColor.size(), wholeTally.areaByColor.size()) << label;
+				for (const auto& [color, area] : wholeTally.areaByColor) {
+					ASSERT_TRUE(stripsTally.areaByColor.contains(color)) << label << ": " << color[0] << "," << color[1] << "," << color[2];
+					EXPECT_NEAR(stripsTally.areaByColor.at(color), area, 1e-4) << label << ": " << color[0] << "," << color[1] << "," << color[2];
+					EXPECT_NEAR(stripsTally.alphaByColor.at(color), wholeTally.alphaByColor.at(color), 1e-4)
+						<< label << ": " << color[0] << "," << color[1] << "," << color[2];
+				}
+
+				// A fill is cut on its band's edges; a stroke goes with the stretch it runs along and lies within its
+				// reach of them. A line wall's door is a band along its wall, a stroke, and so is every blueprint line.
+				const float reach = worldview::wallStrokeReachMeters(config, density);
+				std::size_t ofTheOpenings = 0;
+				std::size_t ofTheBlueprint = 0;
+				eachStripTriangle(strips, [&](std::size_t strip, const std::array<DrawnVertex, 3>& corners) {
+					const bool blueprint = sameTint(corners[0].color, blueprintLineColor);
+					const bool opening = tonedFrom(corners[0].color, openingColor) || tonedFrom(corners[0].color, glass);
+					if (!blueprint && !opening) {
+						return;
+					}
+					++(blueprint ? ofTheBlueprint : ofTheOpenings);
+					const float past = blueprint || density == 8.0F ? reach : 0.0F;
+					for (const DrawnVertex& corner : corners) {
+						EXPECT_GE(corner.x, cut->strips[strip].bandMinX - past) << label << ", strip " << strip;
+						EXPECT_LE(corner.x, cut->strips[strip].bandMaxX + past) << label << ", strip " << strip;
+					}
+				});
+				EXPECT_GT(ofTheOpenings, 0U) << label;
+				// A line wall draws nothing of an opening not yet built (section 7.5).
+				EXPECT_EQ(ofTheBlueprint > 0U, density != 8.0F) << label;
+			}
+		}
+	}
+
+	// Section 8.4 at a doorway: a door's leaf, jambs, and top are in its wall's strips, so whatever is drawn of them
+	// beside a colonist sorts as the wall there does. On a wall at 0, 20, 45, and 330 degrees with a built door, in
+	// both views with the notch cut (48) and flat (16), every strip that draws something of the door within a
+	// colonist's width of him is anchored north of his feet when he stands his radius clear of the wall's south face
+	// at the doorway, and south of them when he stands as clear of its north face. And a door's elevation drawn up
+	// the screen over a wall north of its own stays in its own wall's strip: of two walls 0.5 m apart at full height
+	// with a door in the southern one, nothing of the door is in the northern wall's strip, which a colonist between
+	// the two draws after.
+	TEST_F(WallViewTest, ADoorSortsWithItsWallAtTheDoorway) {
+		config.walls.notchMinimumPixels = 1.0F;
+		static constexpr double kColonistRadius = 0.3;
+		static constexpr double kHalfWall = 0.1;
+		for (const double degrees : {0.0, 20.0, 45.0, 330.0}) {
+			for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+				for (const float density : {48.0F, 16.0F}) {
+					look = wallLook;
+					pixelsPerMeter = density;
+					const double  radians = degrees * std::numbers::pi / 180.0;
+					const Vec2i64 start{2000, -1000};
+					const Vec2i64 end{start.x + std::llround(5000.0 * std::cos(radians)), start.y + std::llround(5000.0 * std::sin(radians))};
+					world = construction::ConstructionWorld();
+					const SegmentId				  segment = wall(start, end);
+					const construction::OpeningId door = world.addOpening(segment, 0.5F, "Door", "Wood", "Regular");
+					ASSERT_NE(door, construction::kInvalidOpening);
+					ASSERT_TRUE(world.setOpeningState(door, FoundationState::Built));
+					const worldview::WallView drawn = view();
+					const std::string		  label = std::to_string(degrees) + " degrees, " + std::to_string(density) + " px a metre, " +
+													  (wallLook == worldview::WallLook::ShortWalls ? "short" : "full height");
+					ASSERT_TRUE(drawn.error.empty()) << label << ": " << drawn.error;
+					// From the graph's origin, as the view's vertices and anchors are.
+					const glm::dvec2 centre{
+						static_cast<double>(start.x + end.x - 2 * origin.x) * 0.0005, static_cast<double>(start.y + end.y - 2 * origin.y) * 0.0005
+					};
+					const glm::dvec2 south{-std::sin(radians), std::cos(radians)}; // the wall's normal that points down the screen
+					const glm::dvec2 southFeet = centre + south * (kHalfWall + kColonistRadius);
+					const glm::dvec2 northFeet = centre - south * (kHalfWall + kColonistRadius);
+					std::size_t		 besideTheSouthern = 0;
+					std::size_t		 besideTheNorthern = 0;
+					eachStripTriangle(drawn, [&](std::size_t strip, const std::array<DrawnVertex, 3>& corners) {
+						if (!tonedFrom(corners[0].color, openingColor)) {
+							return;
+						}
+						const double lowX = std::min({corners[0].x, corners[1].x, corners[2].x});
+						const double highX = std::max({corners[0].x, corners[1].x, corners[2].x});
+						const double anchor = drawn.strips[strip].range.anchorLocalY;
+						if (highX >= southFeet.x - kColonistRadius && lowX <= southFeet.x + kColonistRadius) {
+							++besideTheSouthern;
+							EXPECT_LT(anchor, southFeet.y) << label << ", strip " << strip;
+						}
+						if (highX >= northFeet.x - kColonistRadius && lowX <= northFeet.x + kColonistRadius) {
+							++besideTheNorthern;
+							EXPECT_GT(anchor, northFeet.y) << label << ", strip " << strip;
+						}
+					});
+					EXPECT_GT(besideTheSouthern, 0U) << label;
+					EXPECT_GT(besideTheNorthern, 0U) << label;
+				}
+			}
+		}
+
+		world = construction::ConstructionWorld();
+		look = worldview::WallLook::FullHeight;
+		wall({0, 0}, {4000, 0});
+		const SegmentId southern = wall({0, 500}, {4000, 500});
+		wall({0, 0}, {0, 500});
+		const construction::OpeningId door = world.addOpening(southern, 0.5F, "Door", "Wood", "Regular");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		ASSERT_TRUE(world.setOpeningState(door, FoundationState::Built));
+		for (const float density : {48.0F, 16.0F}) {
+			pixelsPerMeter = density;
+			const worldview::WallView pair = view();
+			ASSERT_TRUE(pair.error.empty()) << density << ": " << pair.error;
+			// Ascending anchor: the northern wall, the join's band, the southern wall.
+			ASSERT_EQ(pair.strips.size(), 3U) << density;
+			const float			originY = static_cast<float>(origin.y) * kMillimetre;
+			std::array<std::size_t, 3> ofTheDoor{};
+			float				highest = std::numeric_limits<float>::max();
+			eachStripTriangle(pair, [&](std::size_t strip, const std::array<DrawnVertex, 3>& corners) {
+				if (tonedFrom(corners[0].color, openingColor)) {
+					++ofTheDoor[strip];
+					highest = std::min({highest, corners[0].y + originY, corners[1].y + originY, corners[2].y + originY});
+				}
+			});
+			EXPECT_EQ(ofTheDoor[0], 0U) << density;
+			EXPECT_EQ(ofTheDoor[1], 0U) << density;
+			EXPECT_GT(ofTheDoor[2], 0U) << density;
+			// The door is drawn over the northern wall's ground, which lies from y -0.1 to 0.1.
+			EXPECT_LT(highest, 0.0F) << density;
+		}
 	}
 
 	// The footprint's loops come as one list of edges, a loop ending where an edge returns to its start. Two blocks
