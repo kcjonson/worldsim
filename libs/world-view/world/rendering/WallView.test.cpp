@@ -37,6 +37,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -112,6 +113,7 @@ namespace {
 			build.look = look;
 			build.wallLift = lift >= 0.0F ? lift : worldview::wallLiftFor(look, config);
 			build.blueprintLineColor = blueprintLineColor;
+			build.blueprintLineWidthPixels = blueprintLineWidthPixels;
 			build.fullHeightSteps = fullHeightSteps;
 			build.chunkVertexBudget = chunkVertexBudget;
 			build.chunkVertexLimit = chunkVertexLimit;
@@ -191,6 +193,7 @@ namespace {
 		cedar::Color				wallColor{0.6F, 0.45F, 0.3F, 1.0F};
 		cedar::Color				openingColor{0.2F, 0.3F, 0.9F, 1.0F};
 		cedar::Color				blueprintLineColor{0.9F, 0.1F, 0.8F, 0.65F};
+		float						blueprintLineWidthPixels = 1.0F;
 		worldview::WallLook				look = worldview::WallLook::ShortWalls;
 		/// The density the view is built at: the reference level's unless a test sets another.
 		float							pixelsPerMeter = 24.0F;
@@ -4026,6 +4029,179 @@ namespace {
 				EXPECT_LT(furthest, 0.15) << degrees << ": the edge steps";
 			}
 		}
+	}
+
+	/// The convex hull of `points`, counter-clockwise with y up.
+	std::vector<glm::dvec2> hullOf(std::vector<glm::dvec2> points) {
+		std::sort(points.begin(), points.end(), [](glm::dvec2 left, glm::dvec2 right) { return left.x < right.x || (left.x == right.x && left.y < right.y); });
+		const auto turn = [](glm::dvec2 from, glm::dvec2 through, glm::dvec2 to) {
+			return (through.x - from.x) * (to.y - from.y) - (through.y - from.y) * (to.x - from.x);
+		};
+		std::vector<glm::dvec2> hull;
+		for (int pass = 0; pass < 2; ++pass) {
+			const std::size_t start = hull.size();
+			for (const glm::dvec2 point : points) {
+				while (hull.size() >= start + 2 && turn(hull[hull.size() - 2], hull.back(), point) <= 0.0) {
+					hull.pop_back();
+				}
+				hull.push_back(point);
+			}
+			hull.pop_back();
+			std::reverse(points.begin(), points.end());
+		}
+		return hull;
+	}
+
+	/// How far `point` lies outside `hull` (hullOf's), 0 inside it.
+	double outsideOf(const std::vector<glm::dvec2>& hull, glm::dvec2 point) {
+		bool   inside = true;
+		double nearest = std::numeric_limits<double>::max();
+		for (std::size_t index = 0; index < hull.size(); ++index) {
+			const glm::dvec2 from = hull[index];
+			const glm::dvec2 edge = hull[(index + 1) % hull.size()] - from;
+			inside = inside && edge.x * (point.y - from.y) - edge.y * (point.x - from.x) >= 0.0;
+			const double along = std::clamp(glm::dot(point - from, edge) / glm::dot(edge, edge), 0.0, 1.0);
+			nearest = std::min(nearest, glm::length(point - (from + edge * along)));
+		}
+		return inside ? 0.0 : nearest;
+	}
+
+	// Section 7.8: an unbuilt opening's lines stay with the opening. What a door or a window covers of the screen is
+	// its slab of the wall (5.5): its span along the wall, widened by the taper as the jambs lean, across the wall's
+	// width at each height from its sill to its head or the wall's top, lifted. No vertex of its lines lies farther
+	// outside that than a line's width and feather, which is as far as the mitre at the sharpest corner a line turns
+	// without being cut reaches. On the wall's two faces the opening's rectangle is sheared by the lift, to a sliver a
+	// few degrees sharp on a wall that runs north to south, and a closed line mitred round it stood four offsets past
+	// each sharp corner along the wall. At the game's line width, at the levels a wall's view is built at from 8 px a
+	// metre up (at 8 a Standard wall is a line and has no opening to draw), square to the screen and turned, in both
+	// views, on a built wall and in a blueprint wall's wireframe.
+	TEST_F(WallViewTest, AnUnbuiltOpeningsLinesStayWithinIt) {
+		fullHeightSteps = 50;
+		blueprintLineWidthPixels = assets::ConstructionRegistry::Get().rendering().wall.outlineWidthBlueprint;
+		const double wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		std::size_t	 drawn = 0;
+		for (const FoundationState wallState : {FoundationState::Built, FoundationState::Blueprint}) {
+			for (const char* kind : {"Door", "Window"}) {
+				for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+					for (const double degrees : {0.0, 20.0, 45.0, 90.0, 100.0, 301.3}) {
+						for (const float density : {8.0F, 16.0F, 24.0F, 48.0F, 96.0F, 160.0F}) {
+							look = wallLook;
+							pixelsPerMeter = density;
+							const double radians = degrees * std::numbers::pi / 180.0;
+							world = construction::ConstructionWorld();
+							const SegmentId segment =
+								wall({0, 0}, {std::llround(6000.0 * std::cos(radians)), std::llround(6000.0 * std::sin(radians))}, "Standard", wallState);
+							const worldview::WallView bare = view();
+							ASSERT_TRUE(bare.error.empty()) << bare.error;
+							// The wall's own wireframe, which the opening's lines are told from.
+							std::set<std::pair<std::int64_t, std::int64_t>> ofTheWall;
+							const auto										tenthOfAMillimetre = [](const DrawnVertex& vertex) {
+								 return std::pair{std::llround(static_cast<double>(vertex.x) * 1e4), std::llround(static_cast<double>(vertex.y) * 1e4)};
+							};
+							for (const DrawnVertex& vertex : verticesOf(bare, origin)) {
+								if (sameTint(vertex.color, blueprintLineColor)) {
+									ofTheWall.insert(tenthOfAMillimetre(vertex));
+								}
+							}
+							ASSERT_NE(world.addOpening(segment, 0.5F, kind, "Wood", "Regular"), construction::kInvalidOpening);
+							const worldview::WallView withIt = view();
+							ASSERT_TRUE(withIt.error.empty()) << withIt.error;
+							ASSERT_EQ(shape.notches.size(), 1U);
+							const construction::WallNotchSpec& notch = shape.notches[0];
+							const glm::dvec2				   from{static_cast<double>(notch.from.x) * 0.001, static_cast<double>(notch.from.y) * 0.001};
+							const glm::dvec2				   to{static_cast<double>(notch.to.x) * 0.001, static_cast<double>(notch.to.y) * 0.001};
+							const glm::dvec2				   along = glm::normalize(to - from);
+							const glm::dvec2				   across{-along.y, along.x};
+							const double					   half = static_cast<double>(notch.wallHalfMm) * 0.001;
+							const double					   taper = static_cast<double>(shape.taperMm[0]) * 0.001;
+							const double					   lift = wallHeight * static_cast<double>(worldview::wallLiftFor(look, config));
+							const double					   sill = static_cast<double>(notch.sillMm) * 0.001 / wallHeight;
+							const double					   head =
+								  look == worldview::WallLook::FullHeight ? std::min(1.0, static_cast<double>(notch.headMm) * 0.001 / wallHeight) : 1.0;
+							std::vector<glm::dvec2> slab;
+							for (const double height : {sill, head}) {
+								for (const double side : {1.0, -1.0}) {
+									const glm::dvec2 raised = across * (side * (half - taper * height)) - glm::dvec2{0.0, lift * height};
+									slab.push_back(from - along * (taper * height) + raised);
+									slab.push_back(to + along * (taper * height) + raised);
+								}
+							}
+							const std::vector<glm::dvec2> hull = hullOf(slab);
+							const double				  lineAndFeather = (static_cast<double>(blueprintLineWidthPixels) + 1.0) / static_cast<double>(density);
+							double						  farthest = 0.0;
+							for (const DrawnVertex& vertex : verticesOf(withIt, origin)) {
+								if (!sameTint(vertex.color, blueprintLineColor) || ofTheWall.contains(tenthOfAMillimetre(vertex))) {
+									continue;
+								}
+								++drawn;
+								farthest = std::max(farthest, outsideOf(hull, {vertex.x, vertex.y}));
+							}
+							EXPECT_LE(farthest, lineAndFeather + 1e-4)
+								<< kind << " in a " << (wallState == FoundationState::Built ? "built" : "blueprint") << " wall at " << degrees << " degrees, "
+								<< density << " px a metre, " << worldview::wallViewName(look) << " view: " << farthest * static_cast<double>(density)
+								<< " px outside its slab";
+						}
+					}
+				}
+			}
+		}
+		EXPECT_GT(drawn, 10000U);
+	}
+
+	// Section 7.8: the face of a Standard wall that runs north to south is its taper wide, 0.04 m, and an opening's
+	// rectangle on it is a sliver along the wall with no room inside for an outline. In the short-wall view every
+	// opening reaches the cap, and its lines there are all it draws: nothing of it lies off the cap's span, where the
+	// sliver's ends ran down the wall by the lift. At full height a window stops under the cap and is one line along
+	// each of the wall's two faces, jamb to jamb. With room, at 96 px a metre, each face has its outline again.
+	TEST_F(WallViewTest, AnOpeningOnANarrowFaceIsOneLine) {
+		fullHeightSteps = 50;
+		blueprintLineWidthPixels = assets::ConstructionRegistry::Get().rendering().wall.outlineWidthBlueprint;
+		const double wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		const auto	 linesOf = [&](const char* kind, float density) {
+			  pixelsPerMeter = density;
+			  world = construction::ConstructionWorld();
+			  const SegmentId segment = wall({0, 0}, {0, 6000});
+			  EXPECT_NE(world.addOpening(segment, 0.5F, kind, "Wood", "Regular"), construction::kInvalidOpening);
+			  worldview::WallView drawn = view();
+			  EXPECT_TRUE(drawn.error.empty()) << drawn.error;
+			  EXPECT_EQ(shape.notches.size(), 1U);
+			  return drawn;
+		};
+		const auto lineLengthOf = [&](const worldview::WallView& drawn) {
+			return coverageOf(drawn, blueprintLineColor) * static_cast<double>(pixelsPerMeter) / static_cast<double>(blueprintLineWidthPixels);
+		};
+		look = worldview::WallLook::ShortWalls;
+		const double lift = wallHeight * static_cast<double>(worldview::wallLiftFor(look, config));
+		for (const char* kind : {"Door", "Window"}) {
+			for (const float density : {24.0F, 48.0F}) {
+				const worldview::WallView		   drawn = linesOf(kind, density);
+				const construction::WallNotchSpec& notch = shape.notches[0];
+				const Box						   reach = reachOf(drawn, blueprintLineColor);
+				ASSERT_FALSE(reach.empty()) << kind << " at " << density;
+				const double outer = (static_cast<double>(blueprintLineWidthPixels) + 1.0) * 0.5 / static_cast<double>(density);
+				// The face is held a pixel wide, so the cap is inset by that, to the whole millimetre, where the taper is less.
+				const double inset = std::max(static_cast<double>(shape.taperMm[0]) * 0.001, static_cast<double>(config.walls.faceMinimumPixels / density));
+				const double capHalf = static_cast<double>(notch.wallHalfMm) * 0.001 - inset;
+				const double south = static_cast<double>(std::max(notch.from.y, notch.to.y)) * 0.001 + inset - lift;
+				EXPECT_LE(static_cast<double>(reach.maxY), south + outer + 1e-3) << kind << " at " << density << ": a line runs south of the cap's span";
+				EXPECT_LE(static_cast<double>(reach.maxX), capHalf + outer + 1e-3) << kind << " at " << density << ": a line lies off the cap";
+				EXPECT_GE(static_cast<double>(reach.minX), -capHalf - outer - 1e-3) << kind << " at " << density << ": a line lies off the cap";
+			}
+		}
+		look = worldview::WallLook::FullHeight;
+		const worldview::WallView		  window = linesOf("Window", 48.0F);
+		const construction::WallNotchSpec notch = shape.notches[0];
+		ASSERT_LT(static_cast<double>(notch.headMm) * 0.001, wallHeight) << "a window that stops under the cap";
+		const double span = static_cast<double>(std::abs(notch.to.y - notch.from.y)) * 0.001;
+		EXPECT_NEAR(lineLengthOf(window), 2.0 * span, 0.02);
+		const Box	 reach = reachOf(window, blueprintLineColor);
+		EXPECT_NEAR(static_cast<double>(reach.maxY - reach.minY), span, 1e-3) << "from jamb to jamb, no farther";
+
+		look = worldview::WallLook::ShortWalls;
+		const worldview::WallView capAlone = linesOf("Door", 48.0F);
+		const double			  onTheCap = lineLengthOf(capAlone);
+		const worldview::WallView withRoom = linesOf("Door", 96.0F);
+		EXPECT_GT(lineLengthOf(withRoom), onTheCap + 4.0 * span) << "both faces' outlines: two long sides each";
 	}
 
 } // namespace
