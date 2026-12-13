@@ -108,12 +108,11 @@ void AtmosphereStage::run(StageContext& ctx) {
     const auto seed32 = static_cast<uint32_t>(ctx.stageSeed ^ (ctx.stageSeed >> 32));
 
     const double atm      = ctx.params.atmosphereStrength;
-    const double rot      = ctx.params.rotationRate;
     // Clamp to the documented model range; the UI clamps too, but direct
     // callers may not
     const double ecc      = clampd(ctx.params.eccentricity, 0.0, 0.95);
     const double sqrtAtm  = foundation::det_math::sqrt(atm < 0.0 ? 0.0 : atm);
-    const double sqrtRot  = foundation::det_math::sqrt(rot < 0.0 ? 0.0 : rot);
+    const double sqrtRot  = foundation::det_math::sqrt(circulationRotationDays(ctx.world.orbit));
     const double seaLevel = static_cast<double>(ctx.world.seaLevelMeters);
     const double lapseRate = ctx.derived.lapseRateCPerKm;
 
@@ -122,7 +121,7 @@ void AtmosphereStage::run(StageContext& ctx) {
     const double greenhouseC = clampd(33.0 * sqrtAtm, 0.0, 120.0);
     const double globalMeanC = equilTempC + greenhouseC;
 
-    // Equator-pole contrast A. Faster rotation (rot < 1) raises it, thicker
+    // Equator-pole contrast A. Faster rotation (a day under 1) raises it, thicker
     // atmosphere lowers it; both modest and clamped.
     const double rotContrast = clampd(1.0 + 0.25 * (1.0 - sqrtRot), 0.8, 1.2);
     const double atmContrast = clampd(1.0 + 0.15 * (1.0 - sqrtAtm), 0.75, 1.25);

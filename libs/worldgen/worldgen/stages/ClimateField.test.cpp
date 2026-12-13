@@ -3,12 +3,14 @@
 
 #include "worldgen/stages/ClimateField.h"
 
+#include "worldgen/data/GeneratedWorld.h"
 #include "worldgen/grid/SphereGrid.h"
 
 #include <gtest/gtest.h>
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 namespace worldgen {
@@ -89,6 +91,45 @@ TEST(ClimateField, DeterministicRegardlessOfThreads) {
     const std::vector<float> a = computeDistanceToOcean(grid, elev, 0.0f);
     const std::vector<float> b = computeDistanceToOcean(grid, elev, 0.0f);
     EXPECT_EQ(a, b);
+}
+
+// The circulation turns with the spin the tides left, not the starting spin: the
+// default planet starts at 0.946165 days and is braked to about 0.997.
+TEST(ClimateField, CirculationReadsTheActualSiderealDay) {
+    GeneratedWorld world;
+    setPlanet(world, PlanetParams{});
+    const double days = circulationRotationDays(world.orbit);
+    // The default spin is braked to Earth's sidereal day, 23.934 h.
+    EXPECT_NEAR(days, 23.934 / 24.0, 1e-4);
+    EXPECT_NE(days, world.params.rotationRate);
+}
+
+TEST(ClimateField, CirculationRotationClampBoundaries) {
+    PlanetOrbit orbit;
+    orbit.siderealDaySeconds = 100.0 * kSecondsPerEarthDay;
+    EXPECT_EQ(circulationRotationDays(orbit), 100.0);
+    orbit.siderealDaySeconds = 100.0 * 86400.0 - 1.0;
+    EXPECT_LT(circulationRotationDays(orbit), 100.0);
+    EXPECT_GT(circulationRotationDays(orbit), 99.9999);
+    orbit.siderealDaySeconds = 3600.0;
+    EXPECT_DOUBLE_EQ(circulationRotationDays(orbit), 1.0 / 24.0);
+}
+
+TEST(ClimateField, NoSpinClampsToTheSlowestModelledRotation) {
+    PlanetOrbit orbit;
+    orbit.siderealDaySeconds = std::numeric_limits<double>::infinity();
+    EXPECT_EQ(circulationRotationDays(orbit), kSlowestModelledRotationDays);
+    orbit.siderealDaySeconds = 250.0 * kSecondsPerEarthDay;
+    EXPECT_EQ(circulationRotationDays(orbit), kSlowestModelledRotationDays);
+}
+
+TEST(ClimateField, ANonPositiveSiderealDayFailsGeneration) {
+    for (const double siderealDaySeconds : {0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
+                                            -std::numeric_limits<double>::infinity()}) {
+        PlanetOrbit orbit;
+        orbit.siderealDaySeconds = siderealDaySeconds;
+        EXPECT_THROW(circulationRotationDays(orbit), GenerationError) << siderealDaySeconds;
+    }
 }
 
 } // namespace worldgen
