@@ -195,31 +195,52 @@ namespace geometry::nav {
 			return fresh;
 		};
 		// The two predicates differ only on wall faces: a search that reads none gives both.
-		bool readWall	= false;
-		bool readDoor	= false;
-		auto everyWall	= [&view, &readWall, &readDoor](std::int32_t t) {
-			 const NavTriangle& tri = view.triangle(t);
-			 readWall				= readWall || tri.faceBlocker > 0;
-			 readDoor				= readDoor || tri.faceOpening != kNoOpening;
-			 return tri.faceBlocker != kNoBlocker;
+		bool readWall = false;
+		auto everyWall = [&view, &readWall](std::int32_t triangle) {
+			const NavTriangle& tri = view.triangle(triangle);
+			readWall = readWall || tri.faceBlocker > 0;
+			return tri.faceBlocker != kNoBlocker;
 		};
 		restamp();
-		CorridorWidths widths;
-		widths.allWalls		   = corridor::widthAt(view, everyWall, firstVisit, ti, apex, maxClearanceMm);
-		widths.allWallsReadDoor = readDoor;
+		const corridor::Width allWalls = corridor::widthAt(view, everyWall, firstVisit, ti, apex, maxClearanceMm);
+		CorridorWidths		  widths;
+		widths.allWalls = allWalls.mm;
+		if (allWalls.face == corridor::kOutsideMesh) {
+			widths.allWallsBlocker = kMeshEdgeBlocker;
+		} else if (allWalls.face != corridor::kNoFace) {
+			const NavTriangle& setter = view.triangle(allWalls.face);
+			widths.allWallsBlocker = setter.faceBlocker;
+			widths.allWallsDoor = setter.faceOpening != kNoOpening;
+		}
+		corridor::anyAroundVertex(view, ti, view.triangle(ti).v[static_cast<std::size_t>(apex)], [&](std::int32_t triangle) {
+			const NavTriangle& face = view.triangle(triangle);
+			if (face.faceBlocker <= 0) {
+				return false;
+			}
+			if (face.faceOpening != kNoOpening || (widths.apexWall != kNoBlocker && widths.apexWall != face.faceBlocker)) {
+				widths.apexWall = kMixedWallsBlocker;
+				return true;
+			}
+			widths.apexWall = face.faceBlocker;
+			return false;
+		});
 		widths.commonKnowledge = widths.allWalls;
 		if (readWall) {
-			auto blocked = [&view](std::int32_t t) { return isCommonKnowledgeBlocked(view.triangle(t).faceBlocker); };
+			auto blocked = [&view](std::int32_t triangle) {
+				return isCommonKnowledgeBlocked(view.triangle(triangle).faceBlocker);
+			};
 			restamp();
-			widths.commonKnowledge = corridor::widthAt(view, blocked, firstVisit, ti, apex, maxClearanceMm);
+			widths.commonKnowledge = corridor::widthAt(view, blocked, firstVisit, ti, apex, maxClearanceMm).mm;
 		}
 		return widths;
 	}
 
 	bool storesCorridorWidths(const NavTriangle& t, int apex, const CorridorWidths& widths) {
-		const auto i	= static_cast<std::size_t>(apex);
-		const bool door = (t.wallWidthReadsDoor & (1U << static_cast<unsigned>(apex))) != 0;
-		return t.edgePairWidthMm[i] == widths.commonKnowledge && t.edgePairWallWidthMm[i] == widths.allWalls && door == widths.allWallsReadDoor;
+		const auto i = static_cast<std::size_t>(apex);
+		const bool door = (t.wallWidthBlockerIsDoor & (1U << static_cast<unsigned>(apex))) != 0;
+		return t.edgePairWidthMm[i] == widths.commonKnowledge && t.edgePairWallWidthMm[i] == widths.allWalls &&
+			   t.edgePairWallWidthBlocker[i] == widths.allWallsBlocker && door == widths.allWallsDoor &&
+			   t.apexWallBlocker[i] == widths.apexWall;
 	}
 
 	bool storeCorridorWidths(NavTriangle& t, int apex, const CorridorWidths& widths) {
@@ -230,7 +251,10 @@ namespace geometry::nav {
 		const auto	  bit = static_cast<std::uint8_t>(1U << static_cast<unsigned>(apex));
 		t.edgePairWidthMm[i]	 = widths.commonKnowledge;
 		t.edgePairWallWidthMm[i] = widths.allWalls;
-		t.wallWidthReadsDoor	 = static_cast<std::uint8_t>(widths.allWallsReadDoor ? (t.wallWidthReadsDoor | bit) : (t.wallWidthReadsDoor & ~bit));
+		t.edgePairWallWidthBlocker[i] = widths.allWallsBlocker;
+		t.apexWallBlocker[i] = widths.apexWall;
+		t.wallWidthBlockerIsDoor =
+			static_cast<std::uint8_t>(widths.allWallsDoor ? (t.wallWidthBlockerIsDoor | bit) : (t.wallWidthBlockerIsDoor & ~bit));
 		return true;
 	}
 

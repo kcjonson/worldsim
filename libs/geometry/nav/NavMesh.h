@@ -39,10 +39,16 @@
 //
 // Walls (faceBlocker > 0) are left out of edgePairWidthMm because which of them block
 // depends on the agent's belief. edgePairWallWidthMm[i] is the same width with every
-// wall a face can carry counted as an obstacle, doors included: a belief only ever
-// removes walls from that, so it is a lower bound on the width under any belief. A path
-// query admits a pair the bound admits, and measures the rest against the walls its
-// belief holds (PathQuery.cpp), so no gap between walls narrower than the agent is routed.
+// wall a face can carry counted as an obstacle, doors included. A belief only ever
+// removes walls from that, so for a triangle that is not itself a wall face it is a lower
+// bound on the width under any belief; measured from inside a wall face it is not (the
+// distance to the edge of the blocked region round it), and a path query measures those.
+// edgePairWallWidthBlocker[i] is the blocker of the face whose edge or corner set the
+// bound: a belief that holds it, on a face no door spans, has exactly the bound as its
+// width there, unless the apex is the corner of a wall the belief does not hold, where a
+// disc can pass over the corner. apexWallBlocker[i] names the wall at the apex for that. A path query admits a pair the bound admits,
+// refuses one whose bound was set by a blocker its belief holds, and measures the rest against the walls its belief holds (PathQuery.cpp),
+// so no gap between walls narrower than the agent is routed.
 
 namespace geometry::nav {
 
@@ -52,6 +58,12 @@ namespace geometry::nav {
 	// walkable regardless of belief. Distinct from kNoProvenance only conceptually;
 	// shares the same INT64_MIN bit pattern (no provenance == real floor).
 	constexpr std::int64_t kNoBlocker = INT64_MIN;
+	// NavTriangle::edgePairWallWidthBlocker for a width the mesh's own edge set: it blocks under
+	// every belief, as common-knowledge terrain does. Never a face's blocker.
+	constexpr std::int64_t kMeshEdgeBlocker = INT64_MIN + 1;
+	// NavTriangle::apexWallBlocker for an apex the faces of more than one wall meet at, or a
+	// wall face a door spans. Never a face's blocker.
+	constexpr std::int64_t kMixedWallsBlocker = INT64_MIN + 2;
 	// Provenance ids at or above this are blocker groups' tags (NavInputPolygon::blockerGroup);
 	// below it a positive id is a single blocker's.
 	constexpr std::int64_t kBlockerGroupTagBase = std::int64_t{1} << 62;
@@ -126,11 +138,16 @@ namespace geometry::nav {
 		std::array<std::int64_t, 3> edgePairWidthMm = {kUnconstrainedWidth, kUnconstrainedWidth,
 													   kUnconstrainedWidth};
 		// The same width against every face that is not floor, walls and doors included.
-		std::array<std::int64_t, 3> edgePairWallWidthMm = {kUnconstrainedWidth, kUnconstrainedWidth,
-														   kUnconstrainedWidth};
-		// Bit i: apex i's all-walls width read a door face, the only faces where it and the
-		// truth differ. Clear, that width is the truth's.
-		std::uint8_t wallWidthReadsDoor = 0;
+		std::array<std::int64_t, 3> edgePairWallWidthMm = {kUnconstrainedWidth, kUnconstrainedWidth, kUnconstrainedWidth};
+		// The blocker of the face whose obstacle edge or corner set edgePairWallWidthMm[i]:
+		// kMeshEdgeBlocker for the mesh's edge, kNoBlocker for a width nothing constrains.
+		std::array<std::int64_t, 3> edgePairWallWidthBlocker = {kNoBlocker, kNoBlocker, kNoBlocker};
+		// Bit i: that face is a door span, which a belief can open though it holds the blocker.
+		std::uint8_t wallWidthBlockerIsDoor = 0;
+		// The wall on the faces round vertex i: kNoBlocker for none, kMixedWallsBlocker for
+		// more than one or for a face a door spans, else the one blocker every wall face there
+		// carries.
+		std::array<std::int64_t, 3> apexWallBlocker = {kNoBlocker, kNoBlocker, kNoBlocker};
 		// Door clear width (mm) when edge i is a door portal, else kUnconstrainedWidth.
 		// Threaded from DoorPortal::clearWidthMm; the A* gates a door crossing by it.
 		std::array<std::int64_t, 3> edgeClearWidthMm = {kUnconstrainedWidth, kUnconstrainedWidth,
@@ -466,11 +483,15 @@ namespace geometry::nav {
 		std::uint32_t				stamp = 0;
 	};
 
-	// The two stored widths of one apex (NavTriangle::edgePairWidthMm and edgePairWallWidthMm).
+	// The two stored widths of one apex (NavTriangle::edgePairWidthMm and edgePairWallWidthMm),
+	// with what set the second (edgePairWallWidthBlocker, wallWidthBlockerIsDoor) and the wall
+	// at the apex (apexWallBlocker).
 	struct CorridorWidths {
 		std::int64_t commonKnowledge = kUnconstrainedWidth;
-		std::int64_t allWalls		 = kUnconstrainedWidth;
-		bool		 allWallsReadDoor = false;
+		std::int64_t allWalls = kUnconstrainedWidth;
+		std::int64_t allWallsBlocker = kNoBlocker;
+		bool		 allWallsDoor = false;
+		std::int64_t apexWall = kNoBlocker;
 	};
 
 	// Sets apex `apex` of t's stored widths; whether any changed.

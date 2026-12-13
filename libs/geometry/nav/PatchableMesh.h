@@ -171,11 +171,12 @@ namespace geometry::nav {
 		DoorId addDoor(const DoorPortal& door);
 		void   removeDoor(DoorId door);
 
-		// Corridor widths (NavTriangle::edgePairWidthMm and edgePairWallWidthMm, capped at
-		// maxClearanceMm, against obstacles and the mesh edge alike) lag behind patches, so adding or removing ground
-		// moves them: a patch only records where it changed the mesh, and this brings
-		// every width up to date, once for all the patches since the last call. The report
-		// lists the triangles whose widths changed, each kTriangleWidths.
+		// Corridor widths (NavTriangle::edgePairWidthMm, edgePairWallWidthMm and what set the
+		// second, capped at maxClearanceMm, against obstacles and the mesh edge alike) lag
+		// behind patches, so adding or removing ground moves them: a patch only records where
+		// it changed the mesh, and this brings every width up to date, once for all the
+		// patches since the last call. The report lists the triangles whose widths changed,
+		// each kTriangleWidths.
 		PatchReport refreshWidths();
 		bool widthsCurrent() const { return freshWidthTriangles.empty() && pendingWidthSeeds.empty(); }
 

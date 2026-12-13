@@ -2792,10 +2792,14 @@ TEST_F(NavigationSystemTest, SameScenarioSameMeshAndPaths) {
 			EXPECT_EQ(a.vertices()[ta.v[i]], b.vertices()[tb.v[i]]) << "slot " << t;
 			EXPECT_EQ(ta.neighbor[i], tb.neighbor[i]) << "slot " << t;
 			EXPECT_EQ(ta.edgePairWidthMm[i], tb.edgePairWidthMm[i]) << "slot " << t;
+			EXPECT_EQ(ta.edgePairWallWidthMm[i], tb.edgePairWallWidthMm[i]) << "slot " << t;
+			EXPECT_EQ(ta.edgePairWallWidthBlocker[i], tb.edgePairWallWidthBlocker[i]) << "slot " << t;
+			EXPECT_EQ(ta.apexWallBlocker[i], tb.apexWallBlocker[i]) << "slot " << t;
 			EXPECT_EQ(ta.edgeOpening[i], tb.edgeOpening[i]) << "slot " << t;
 		}
 		EXPECT_EQ(ta.faceBlocker, tb.faceBlocker) << "slot " << t;
 		EXPECT_EQ(ta.faceOpening, tb.faceOpening) << "slot " << t;
+		EXPECT_EQ(ta.wallWidthBlockerIsDoor, tb.wallWidthBlockerIsDoor) << "slot " << t;
 	}
 	for (const auto& [from, to] : pairs) {
 		const auto pa = routeBetween(first.sys, from, to);

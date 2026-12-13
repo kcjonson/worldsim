@@ -1693,6 +1693,17 @@ namespace {
 					return ::testing::AssertionFailure() << "triangle " << t << " apex " << e << " all-walls width " << tri.edgePairWallWidthMm[static_cast<std::size_t>(e)]
 														 << ", uncapped " << uncapped.allWalls;
 				}
+				const bool door = (tri.wallWidthBlockerIsDoor & (1U << static_cast<unsigned>(e))) != 0;
+				const bool constrained = uncapped.allWalls < maxClearanceMm;
+				if (tri.edgePairWallWidthBlocker[static_cast<std::size_t>(e)] != (constrained ? uncapped.allWallsBlocker : kNoBlocker) ||
+					door != (constrained && uncapped.allWallsDoor)) {
+					return ::testing::AssertionFailure() << "triangle " << t << " apex " << e << " all-walls blocker " << tri.edgePairWallWidthBlocker[static_cast<std::size_t>(e)]
+														 << ", uncapped " << uncapped.allWallsBlocker;
+				}
+				if (tri.apexWallBlocker[static_cast<std::size_t>(e)] != uncapped.apexWall) {
+					return ::testing::AssertionFailure() << "triangle " << t << " apex " << e << " apex wall " << tri.apexWallBlocker[static_cast<std::size_t>(e)] << ", fresh "
+														 << uncapped.apexWall;
+				}
 			}
 		}
 		return ::testing::AssertionSuccess() << sharedDoorEdges << " door half-edges";
@@ -2354,6 +2365,9 @@ TEST(PatchableMesh, WidthStampWrapKeepsWidths) {
 			const CorridorWidths widths = corridorWidthMm(view, search, t, apex, kDefaultMaxClearanceMm);
 			ASSERT_EQ(widths.commonKnowledge, first[i].commonKnowledge) << "triangle " << t << " apex " << apex;
 			ASSERT_EQ(widths.allWalls, first[i].allWalls) << "triangle " << t << " apex " << apex;
+			ASSERT_EQ(widths.allWallsBlocker, first[i].allWallsBlocker) << "triangle " << t << " apex " << apex;
+			ASSERT_EQ(widths.allWallsDoor, first[i].allWallsDoor) << "triangle " << t << " apex " << apex;
+			ASSERT_EQ(widths.apexWall, first[i].apexWall) << "triangle " << t << " apex " << apex;
 			++i;
 		}
 	}

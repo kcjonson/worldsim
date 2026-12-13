@@ -35,10 +35,10 @@ namespace geometry::nav {
 	// A search's work is counted in expansions, with what its wall gate asks charged as well,
 	// in units of which an expansion is kWorkPerExpansion: a triangle's first ask (a read: a
 	// belief test, the touched set and the search's memo of answers, and a few exact
-	// products) kWorkPerClearanceRead, a repeat (a lookup in that memo)
-	// kWorkPerClearanceLookup. An estimate of relative cost from what each does (an
-	// expansion pulls a funnel, scores a portal, and touches the open set and two hash maps
-	// for each neighbour), not a timing.
+	// products) kWorkPerClearanceRead, a repeat (a lookup in that memo or the memo of a
+	// pair's answer) kWorkPerClearanceLookup. The ratios are an estimate of relative cost
+	// from counting what each does (an expansion pulls a funnel, scores a portal, and touches
+	// the open set and two hash maps for each neighbour); nothing was timed.
 	constexpr std::int64_t kWorkPerExpansion		= 24;
 	constexpr std::int64_t kWorkPerClearanceRead	= 3;
 	constexpr std::int64_t kWorkPerClearanceLookup = 1;
@@ -69,10 +69,12 @@ namespace geometry::nav {
 		// paths (off-mesh, same triangle, reachability reject) that never enter the loop.
 		std::int64_t nodesExpanded = 0;
 		std::int64_t peakOpenSet   = 0;
-		// The wall gate: width searches it ran against the belief, and the triangles it asked
-		// the belief about, each once a search.
+		// The wall gate: width searches it ran against the belief, the triangles it asked the
+		// belief about (reads, each once a search), and its repeat asks of a triangle or a pair
+		// (lookups). Work is these and the expansions at their rates (kWorkPerExpansion).
 		std::int64_t clearanceSearches = 0;
 		std::int64_t clearanceReads	   = 0;
+		std::int64_t clearanceLookups  = 0;
 
 		// The returned walk's length: what PathLimits::maxCost caps.
 		double cost = 0.0;
@@ -186,9 +188,9 @@ namespace geometry::nav {
 		// Expansions so far, the goal-side phase included.
 		std::int64_t expansions() const;
 		// Work charged so far, in expansions: an expansion is one, and the wall gate's reads
-		// and lookups their share (kWorkPerExpansion). A step is charged at most its count and one expansion
-		// more, the goal it accepts; reads its last expansion made past that are charged to
-		// the steps after it, a step that owes its whole count doing no expansion.
+		// and lookups their share (kWorkPerExpansion). A step is charged at most its count and
+		// one expansion more, the goal it accepts; reads its last expansion made past that are
+		// charged to the steps after it, a step that owes its whole count doing no expansion.
 		std::int64_t work() const;
 
 		// Every triangle id the search has read, in the order first read.

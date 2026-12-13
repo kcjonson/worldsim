@@ -126,6 +126,24 @@ namespace geometry::nav {
 			return std::binary_search(belief.knownOpenings.begin(), belief.knownOpenings.end(), opening);
 		}
 
+		// Whether a belief has seen wall `blocker` (> 0): a blocker's id, or a blocker group's
+		// tag, seen when any blocker in the group is. A group tag the mesh has no list for is
+		// seen, so a lost list never opens a way.
+		template <typename Belief>
+		inline bool knowsBlocker(const NavView& mesh, std::int64_t blocker, const Belief& belief) {
+			if (knowsAll(belief)) {
+				return true;
+			}
+			if (isBlockerGroupTag(blocker)) {
+				const std::vector<std::int64_t>* group = mesh.blockerGroup(blocker);
+				assert(group != nullptr);
+				return group == nullptr || std::any_of(group->begin(), group->end(), [&belief](std::int64_t member) {
+						   return knowsSegment(belief, static_cast<std::uint64_t>(member));
+					   });
+			}
+			return knowsSegment(belief, static_cast<std::uint64_t>(blocker));
+		}
+
 		// Is triangle `t` crossable for this belief? The truth-vs-belief predicate from
 		// pathfinding-architecture section 5; the door-span trick (a pathable door's
 		// footprint is a blocked face carrying faceOpening) is what makes a truth query
@@ -144,20 +162,8 @@ namespace geometry::nav {
 				return t.faceOpening != kNoOpening;
 			}
 			// BELIEF: an unseen blocker is absent (walkable); a seen one blocks unless the
-			// agent also knows a door through it on this very face. A group's face is seen
-			// when any blocker in the group is; a group tag the mesh has no list for is seen,
-			// so a lost list never opens a way.
-			bool known = false;
-			if (isBlockerGroupTag(t.faceBlocker)) {
-				const std::vector<std::int64_t>* group = mesh.blockerGroup(t.faceBlocker);
-				assert(group != nullptr);
-				known = group == nullptr || std::any_of(group->begin(), group->end(), [&belief](std::int64_t blocker) {
-							return knowsSegment(belief, static_cast<std::uint64_t>(blocker));
-						});
-			} else {
-				known = knowsSegment(belief, static_cast<std::uint64_t>(t.faceBlocker));
-			}
-			if (!known) {
+			// agent also knows a door through it on this very face.
+			if (!knowsBlocker(mesh, t.faceBlocker, belief)) {
 				return true;
 			}
 			return t.faceOpening != kNoOpening && knowsOpening(belief, static_cast<std::uint64_t>(t.faceOpening));
@@ -379,30 +385,38 @@ namespace geometry::nav {
 			IncrementalHashMap<std::int32_t, std::uint8_t, IdHash> seen;
 			std::vector<std::int32_t>							   ids;
 
-			void add(std::int32_t t) {
-				if (seen.find(t) == nullptr) {
-					seen.insert(t, 1);
-					ids.push_back(t);
+			void add(std::int32_t triangle) {
+				if (seen.find(triangle) == nullptr) {
+					seen.insert(triangle, 1);
+					ids.push_back(triangle);
 				}
 			}
-			bool has(std::int32_t t) const { return seen.find(t) != nullptr; }
+			bool has(std::int32_t triangle) const { return seen.find(triangle) != nullptr; }
 		};
 
 		// The corridor width against what one search's belief blocks: the stored widths'
-		// common-knowledge obstacles and the mesh edge, and the walls the belief holds.
-		//  - A pair the stored all-walls width admits fits under any belief, and a belief that
-		//    holds no wall has the stored width as its own: both admit with nothing read.
-		//  - The truth blocks what the all-walls width does but doors, so where that width's
-		//    search read no door face it is the truth's, and its refusal stands unread.
-		//  - At the corner of a wall the belief does not hold, the pair admits when the corner
-		//    is at least the radius from every obstacle edge the belief holds (a free apex).
+		// common-knowledge obstacles and the mesh edge, and the walls the belief holds. From a
+		// triangle that is not itself a wall face, the stored all-walls width is never wider than
+		// the belief's:
+		//  - A pair it admits fits under any belief, and a belief that holds no wall has the stored
+		//    width as its own: both admit with nothing read.
+		//  - A belief that holds the blocker the all-walls width was measured to, on a face no door
+		//    spans, has that width exactly, so its refusal stands unread, unless the apex is the
+		//    corner of a wall it does not hold (the free apex below). The truth holds every
+		//    blocker.
+		// From a wall face the belief crosses, the all-walls width is measured from inside the
+		// wall and bounds nothing, so the pair is measured.
+		//  - At the corner of a wall the belief does not hold, the pair admits when the corner is
+		//    at least the radius from every obstacle edge the belief holds (a free apex).
 		//  - Else a width search against the belief, capped at the disc's diameter so it reads
 		//    only triangles within one diameter of the apex.
 		// Every triangle asked about is touched, so a patch there restarts the search. A
-		// triangle's first ask tests the belief and is a read; its answer is kept for the
-		// search, and a later ask is a lookup (kWorkPerClearanceRead, kWorkPerClearanceLookup).
+		// triangle's first ask tests the belief and is a read; its answer is kept for the search,
+		// and a later ask is a lookup (kWorkPerClearanceRead, kWorkPerClearanceLookup). A pair's
+		// answer is kept too, and asking it again is a lookup.
 		struct BeliefClearance {
 			IncrementalHashMap<std::int32_t, std::uint8_t, IdHash>	answers; // by triangle: 1 open, 2 blocked
+			IncrementalHashMap<std::int64_t, std::uint8_t, IdHash>	pairs;	 // by 3 * triangle + apex: 1 admitted, 2 refused
 			IncrementalHashMap<std::int32_t, std::uint32_t, IdHash> visits;	 // by triangle: the walk that last entered it
 			std::vector<std::int32_t>								queue;	 // the free-apex walk's triangles
 			std::uint32_t											visitStamp = 0;
@@ -415,40 +429,92 @@ namespace geometry::nav {
 
 			static bool holdsWalls(const SearchBelief& belief) { return belief.truth || !belief.knownSegments.empty(); }
 
-			bool admits(const NavView& mesh, std::int32_t tri, int apex, std::int64_t diameterMm, std::int64_t radiusMm, const SearchBelief& belief,
-						Touched& touched) {
-				const NavTriangle& t = mesh.triangle(tri);
-				if (diameterMm <= 0 || !holdsWalls(belief) || t.edgePairWallWidthMm[static_cast<std::size_t>(apex)] >= diameterMm) {
+			bool admits(
+				const NavView&		mesh,
+				std::int32_t		tri,
+				int					apex,
+				std::int64_t		diameterMm,
+				std::int64_t		radiusMm,
+				const SearchBelief& belief,
+				Touched&			touched
+			) {
+				const NavTriangle& face = mesh.triangle(tri);
+				const auto		   i = static_cast<std::size_t>(apex);
+				const bool		   inWall = face.faceBlocker > 0;
+				if (diameterMm <= 0 || !holdsWalls(belief) || (!inWall && face.edgePairWallWidthMm[i] >= diameterMm)) {
 					return true;
 				}
-				const bool boundReadDoor = (t.wallWidthReadsDoor & (1U << static_cast<unsigned>(apex))) != 0;
-				if (belief.truth && !boundReadDoor) {
+				const bool setByDoor = (face.wallWidthBlockerIsDoor & (1U << static_cast<unsigned>(apex))) != 0;
+				if (!inWall && !setByDoor && holdsBlocker(mesh, face.edgePairWallWidthBlocker[i], belief) &&
+					holdsApexWall(mesh, face.apexWallBlocker[i], belief)) {
 					return false;
 				}
-				auto blocked = [&](std::int32_t u) {
-					if (const std::uint8_t* known = answers.find(u)) {
+				const std::int64_t pair = 3 * static_cast<std::int64_t>(tri) + apex;
+				if (const std::uint8_t* known = pairs.find(pair)) {
+					++lookups;
+					return *known == 1;
+				}
+				const bool admitted = measure(mesh, tri, apex, diameterMm, radiusMm, belief, touched);
+				pairs.insert(pair, admitted ? 1 : 2);
+				return admitted;
+			}
+
+		  private:
+			// Whether the wall at an apex (NavTriangle::apexWallBlocker) blocks for this belief,
+			// so the apex is no free corner: true with no wall there, false when walls meet there.
+			static bool holdsApexWall(const NavView& mesh, std::int64_t apexWall, const SearchBelief& belief) {
+				if (apexWall == kNoBlocker || belief.truth) {
+					return true;
+				}
+				return apexWall != kMixedWallsBlocker && knowsBlocker(mesh, apexWall, belief);
+			}
+
+			// Whether a face carrying `blocker` blocks for this belief wherever no door spans it:
+			// common-knowledge terrain and the mesh edge always, a wall or a blocker group when
+			// the belief holds it.
+			static bool holdsBlocker(const NavView& mesh, std::int64_t blocker, const SearchBelief& belief) {
+				if (blocker == kNoBlocker) {
+					return false;
+				}
+				return blocker < 0 || knowsBlocker(mesh, blocker, belief);
+			}
+
+			bool measure(
+				const NavView&		mesh,
+				std::int32_t		tri,
+				int					apex,
+				std::int64_t		diameterMm,
+				std::int64_t		radiusMm,
+				const SearchBelief& belief,
+				Touched&			touched
+			) {
+				auto blocked = [&](std::int32_t triangle) {
+					if (const std::uint8_t* known = answers.find(triangle)) {
 						++lookups;
 						return *known == 2;
 					}
 					++reads;
-					touched.add(u);
-					const bool shut = !traversable(mesh, u, belief);
-					answers.insert(u, shut ? 2 : 1);
+					touched.add(triangle);
+					const bool shut = !traversable(mesh, triangle, belief);
+					answers.insert(triangle, shut ? 2 : 1);
 					return shut;
 				};
-				auto firstVisit = [&](std::int32_t u) {
-					if (std::uint32_t* stamp = visits.find(u)) {
+				auto firstVisit = [&](std::int32_t triangle) {
+					if (std::uint32_t* stamp = visits.find(triangle)) {
 						const bool fresh = *stamp != visitStamp;
 						*stamp			 = visitStamp;
 						return fresh;
 					}
-					visits.insert(u, visitStamp);
+					visits.insert(triangle, visitStamp);
 					return true;
 				};
-				const std::uint32_t corner = t.v[static_cast<std::size_t>(apex)];
+				const std::uint32_t corner = mesh.triangle(tri).v[static_cast<std::size_t>(apex)];
 				if (!belief.truth) {
-					// A wall face the belief crosses: a wall it does not hold.
-					auto unheldWall = [&](std::int32_t u) { return mesh.triangle(u).faceBlocker > 0 && !blocked(u); };
+					// A wall face the belief crosses: a wall it does not hold. Every fan triangle
+					// is asked, and so touched.
+					auto unheldWall = [&](std::int32_t triangle) {
+						return !blocked(triangle) && mesh.triangle(triangle).faceBlocker > 0;
+					};
 					if (corridor::anyAroundVertex(mesh, tri, corner, unheldWall)) {
 						restamp();
 						if (corridor::clearOfObstacles(mesh, blocked, firstVisit, tri, mesh.vertex(corner), radiusMm, queue)) {
@@ -458,10 +524,9 @@ namespace geometry::nav {
 				}
 				++searches;
 				restamp();
-				return corridor::widthAt(mesh, blocked, firstVisit, tri, apex, diameterMm) >= diameterMm;
+				return corridor::widthAt(mesh, blocked, firstVisit, tri, apex, diameterMm).mm >= diameterMm;
 			}
 
-		  private:
 			void restamp() {
 				if (++visitStamp == 0) {
 					visits.clear();
@@ -1349,9 +1414,9 @@ namespace geometry::nav {
 		Touched		   touched;
 		StarMemo	   stars;
 		BeliefClearance clearance;
-		// Work units charged to step's callers (an expansion kWorkPerExpansion of
-		// them, the wall gate's reads and lookups theirs). A step is charged at most its grant and one expansion;
-		// what its last expansion read past that is charged to the steps after it.
+		// Work units charged to step's callers (an expansion kWorkPerExpansion of them, the
+		// wall gate's reads and lookups theirs). A step is charged at most its grant and one
+		// expansion; what its last expansion read past that is charged to the steps after it.
 		std::int64_t billed = 0;
 		// Where the ends stand: the start's triangle, and for each goal still in the search
 		// its index in args.goals and its triangle.
@@ -1426,7 +1491,8 @@ namespace geometry::nav {
 		void count(PathResult& result) const {
 			result.work				 = static_cast<std::uint32_t>(billed / kWorkPerExpansion);
 			result.clearanceSearches = clearance.searches;
-			result.clearanceReads	 = clearance.reads;
+			result.clearanceReads = clearance.reads;
+			result.clearanceLookups = clearance.lookups;
 		}
 
 		void finish(Sweep& sweep, SearchProgress how, bool fromGoal) {

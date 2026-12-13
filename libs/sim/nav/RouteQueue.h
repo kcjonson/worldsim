@@ -1,10 +1,9 @@
 #pragma once
 
-// RouteQueue: route searches under a per-tick work budget. A request is a ticket; each
-// slice does a fixed amount of search work (SearchState::work: expansions, and the
-// triangles the wall-clearance gate reads) shared among the pending requests, and
-// a search carries on across slices until it ends, Found or Exhausted. Nothing caps a
-// search. The work is a count, never a clock, so the slice an answer is ready on depends
+// RouteQueue: route searches under a per-tick work budget. A request is a ticket; each slice
+// does a fixed amount of search work (SearchState::work: expansions, and the triangles the
+// wall-clearance gate asks about) shared among the pending requests, and a search carries on
+// across slices until it ends, Found or Exhausted. Nothing caps a search. The work is a count, never a clock, so the slice an answer is ready on depends
 // only on the requests, cancels, patch reports, and the fixed counts, never on the machine
 // or its load.
 //
@@ -16,9 +15,9 @@
 //     state and may be called while a slice runs;
 //   - notePatches, admit, searchSpansTicks, lastSlice, and slices read or write what the
 //     slice does and must not be called while one runs;
-//   - nothing may write the mesh (patch, refreshWidths, door edits) while a
-//     slice runs or between an admit and the slice after it, and every report from a write
-//     must reach notePatches before the next admit;
+//   - nothing may write the mesh (patch, refreshWidths, door edits) while a slice runs or
+//     between an admit and the slice after it, and every report from a write must reach
+//     notePatches before the next admit;
 //   - one slice runs at a time, and the queue is driven from one main thread.
 //
 // Per tick, between slices: hand notePatches every PatchReport since the last slice (the
@@ -48,10 +47,11 @@
 
 namespace nav {
 
-	// Work a slice may do (SearchState::work: expansions, and the wall gate's reads and lookups
-	// at their share of one, kWorkPerExpansion): about 8 ms of route worker a tick, half a 60 Hz
-	// frame, leaving the rest for the patch job and slow searches. A count, so answers land on
-	// the same slice on any machine.
+	// Work a slice may do, in expansions' worth (SearchState::work; the wall gate's reads and
+	// lookups cost fractions of one, PathQuery.h's kWorkPerClearanceRead and
+	// kWorkPerClearanceLookup over kWorkPerExpansion): about 8 ms of route worker a tick, half a
+	// 60 Hz frame, leaving the rest for the patch job and slow searches. A count, so answers
+	// land on the same slice on any machine.
 	constexpr std::uint32_t kRouteWorkPerSlice = 18000;
 	// The most a request spends in one turn, so short requests are not held behind a long one.
 	constexpr std::uint32_t kRouteQuantum = 2000;

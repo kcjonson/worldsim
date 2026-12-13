@@ -1920,6 +1920,58 @@ namespace {
 
 } // namespace
 
+// Where the stored all-walls width was measured to a wall the belief holds, the belief's width is
+// that width, but at the corner of a wall it does not hold the disc can pass over the corner, and
+// the free-apex rule may admit what the width refuses. A layout from the partial-belief walks
+// (seed 33) whose only way passes such a corner: refusing there unread loses the way.
+TEST(PathQuery, HeldSetterBesideAnUnheldCornerIsMeasured) {
+	const std::vector<Rect> rects{{4764, 2649, 4964, 3900}, {2354, 603, 2554, 3297}, {3553, 2522, 3946, 2915}, {3883, 180, 4033, 330},
+								  {3040, 3231, 3318, 3509}, {4273, 498, 4732, 957},	  {4058, 1812, 4258, 3470}, {4761, 696, 4961, 2551},
+								  {765, 156, 2512, 356},	{881, 3369, 1052, 3540},  {634, 803, 916, 1085}};
+	const NavMesh							mesh = buildRefereeMesh(rects, true);
+	const std::unordered_set<std::uint64_t> held = knowing({40, 41, 42, 43, 45, 46, 48, 49});
+	const std::unordered_set<std::uint64_t> doors;
+	EXPECT_TRUE(pathThrough(mesh, {1421, 1453}, {3019, 1218}, 300, BeliefFilter{&held, &doors}).reachable);
+}
+
+// A wall the belief does not hold, filling the 450 mm slot between two it does, with more it does
+// not hold closing the slot's ends. Measured from a triangle inside the unheld walls, every wall
+// counted, the nearest obstacle is the far edge of the walled block round it, so the stored
+// all-walls width there bounds nothing: the slot is measured against the belief and refused,
+// and the walk goes round the held walls (its corners there set off from theirs).
+TEST(PathQuery, SlotThroughUnheldWallsIsMeasuredFromInsideThem) {
+	NavMeshInput in;
+	in.polygons.push_back(border({{-3000, -3000}, {3000, -3000}, {3000, 3000}, {-3000, 3000}}));
+	in.polygons.push_back(blocked({{-1000, 225}, {1000, 225}, {1000, 1025}, {-1000, 1025}}, 1));
+	in.polygons.push_back(blocked({{-1000, -1025}, {1000, -1025}, {1000, -225}, {-1000, -225}}, 2));
+	in.polygons.push_back(blocked({{-1000, -225}, {1000, -225}, {1000, 225}, {-1000, 225}}, 3));
+	in.polygons.push_back(blocked({{-1800, -1025}, {-1000, -1025}, {-1000, 1025}, {-1800, 1025}}, 4));
+	in.polygons.push_back(blocked({{1000, -1025}, {1800, -1025}, {1800, 1025}, {1000, 1025}}, 5));
+	const NavMesh							mesh  = buildNavMesh(in);
+	const std::unordered_set<std::uint64_t> held  = knowing({1, 2});
+	const std::unordered_set<std::uint64_t> doors;
+	constexpr std::int64_t					kRadius = 300;
+	const PathResult						walk	= pathThrough(mesh, {-2500, 0}, {2500, 0}, kRadius, BeliefFilter{&held, &doors});
+	ASSERT_TRUE(walk.reachable);
+	// Run to the end, the work billed is every expansion and every ask of the gate at its rate.
+	EXPECT_GT(walk.clearanceReads, 0);
+	EXPECT_GT(walk.clearanceLookups, 0);
+	const std::int64_t done = static_cast<std::int64_t>(walk.nodesExpanded) * kWorkPerExpansion + walk.clearanceReads * kWorkPerClearanceRead +
+							  walk.clearanceLookups * kWorkPerClearanceLookup;
+	EXPECT_EQ(done / kWorkPerExpansion, static_cast<std::int64_t>(walk.work));
+	for (std::size_t i = 0; i + 1 < walk.points.size(); ++i) {
+		const Vec2i64& from = walk.points[i];
+		const Vec2i64& to	= walk.points[i + 1];
+		if ((from.x < 0) == (to.x < 0) || from.x == to.x) {
+			continue;
+		}
+		const double y = static_cast<double>(from.y) + static_cast<double>(to.y - from.y) * static_cast<double>(-from.x) / static_cast<double>(to.x - from.x);
+		EXPECT_GT(std::abs(y), 1025.0) << "segment " << i << " crosses x = 0 at y " << y << ", not round a held wall";
+	}
+	const PathResult believed = pathThrough(mesh, {-2500, 0}, {0, 0}, 200, BeliefFilter{&held, &doors});
+	EXPECT_TRUE(believed.reachable) << "a disc narrower than the slot walks into it";
+}
+
 // Every rect a wall, the belief holding a random half of them, at a colonist's radius, against
 // referees that share no code with the search. A wide way: the held walls grown by the radius
 // into squares (which close more than the disc's rounded reach does) leave one, so a refusal is
@@ -1980,8 +2032,10 @@ TEST(PathQuery, PartialBeliefWalksWhereItsHeldWallsLeaveRoom) {
 	::testing::Test::RecordProperty("narrowAtAnEnd", narrowAtAnEnd);
 	EXPECT_GT(checked, 4000);
 	EXPECT_EQ(narrowPassed, 0);
-	EXPECT_LE(narrowAtAnEnd * 1000, checked) << narrowAtAnEnd << " ways through a gap in the start's or goal's own triangle";
-	EXPECT_LE(wideRefused * 1000, checked) << wideRefused << " wide ways refused";
+	// Measured on these seeds: 3 ways through a gap at an end and 1 wide way refused. A margin of
+	// one each lets a change elsewhere move a borderline case; more is a regression.
+	EXPECT_LE(narrowAtAnEnd, 3 + 1) << narrowAtAnEnd << " ways through a gap in the start's or goal's own triangle";
+	EXPECT_LE(wideRefused, 1 + 1) << wideRefused << " wide ways refused";
 }
 
 // Ground with no wall: the wall gate admits every pair from the stored all-walls width and reads
@@ -2145,6 +2199,8 @@ namespace {
 		static const std::unordered_set<std::uint64_t> walls{kSegS, kSegN, kSegW, kSegE};
 		static const std::unordered_set<std::uint64_t> door{kDoorOp};
 		static const std::unordered_set<std::uint64_t> noDoors;
+		static const std::unordered_set<std::uint64_t> westWall{kWestWall};
+		static const std::unordered_set<std::uint64_t> bothWalls{kWestWall, kEastWall};
 		std::vector<SearchCase>							out;
 		const std::vector<Vec2i64>						points = refereePoints(24);
 		for (std::size_t i = 0; i + 1 < points.size(); i += 2) {
@@ -2164,6 +2220,10 @@ namespace {
 			for (const std::int64_t radius : {150, 300}) {
 				out.push_back({&wallGap, argsFor(belowWallGap(400), {aboveWallGap(400)}, radius, {}, phase),
 							   "wall gap radius " + std::to_string(radius) + " phase " + std::to_string(phase)});
+				out.push_back({&wallGap, argsFor(belowWallGap(400), {aboveWallGap(400)}, radius, BeliefFilter{&westWall, &noDoors}, phase),
+							   "wall gap, west wall held, radius " + std::to_string(radius) + " phase " + std::to_string(phase)});
+				out.push_back({&wallGap, argsFor(belowWallGap(400), {aboveWallGap(400)}, radius, BeliefFilter{&bothWalls, &noDoors}, phase),
+							   "wall gap, both walls held, radius " + std::to_string(radius) + " phase " + std::to_string(phase)});
 			}
 		}
 		return out;
@@ -2344,22 +2404,27 @@ TEST(PathQuerySearch,TouchedTrianglesAreAllItReads) {
 		const SearchRun run = runInSlices(navView(*c.mesh), c.args, kRunToEnd);
 		const std::unordered_set<std::int32_t> touched(run.touched.begin(), run.touched.end());
 		EXPECT_EQ(touched.size(), run.touched.size()) << c.name << ": each id once";
-		for (const std::int64_t blocker : {std::int64_t{-77}, kNoBlocker}) {
+		for (const std::int64_t blocker : {std::int64_t{-77}, kNoBlocker, std::int64_t{77}}) {
 			NavMesh wreck	 = *c.mesh;
 			wreck.generation = nextMeshGeneration();
 			for (std::int32_t t = 0; t < static_cast<std::int32_t>(wreck.triangles.size()); ++t) {
 				if (touched.count(t) != 0) {
 					continue;
 				}
-				NavTriangle& tri	  = wreck.triangles[static_cast<std::size_t>(t)];
-				tri.faceBlocker		  = blocker;
-				tri.faceOpening		  = kNoOpening;
-				tri.edgePairWidthMm	  = {0, 0, 0};
-				tri.edgeOpening		  = {kNoOpening, kNoOpening, kNoOpening};
-				tri.edgeClearWidthMm  = {0, 0, 0};
+				NavTriangle& tri			 = wreck.triangles[static_cast<std::size_t>(t)];
+				tri.faceBlocker				 = blocker;
+				tri.faceOpening				 = kNoOpening;
+				tri.edgePairWidthMm			 = {0, 0, 0};
+				tri.edgePairWallWidthMm		 = {0, 0, 0};
+				tri.edgePairWallWidthBlocker = {77, 77, 77};
+				tri.wallWidthBlockerIsDoor	 = 0b111;
+				tri.apexWallBlocker			 = {kNoBlocker, kNoBlocker, kNoBlocker};
+				tri.edgeOpening				 = {kNoOpening, kNoOpening, kNoOpening};
+				tri.edgeClearWidthMm		 = {0, 0, 0};
 				++wrecked;
 			}
-			expectSameRun(runInSlices(navView(wreck), c.args, 7), run, c.name + (blocker == kNoBlocker ? " opened" : " blocked"));
+			const std::string how = blocker == kNoBlocker ? " opened" : (blocker > 0 ? " walled" : " blocked");
+			expectSameRun(runInSlices(navView(wreck), c.args, 7), run, c.name + how);
 		}
 	}
 	EXPECT_GT(wrecked, 1000) << "the searches must leave most of the meshes unread for the test to bind";
@@ -2367,12 +2432,16 @@ TEST(PathQuerySearch,TouchedTrianglesAreAllItReads) {
 
 // A triangle only the wall-clearance width search reads is in the touched set, so a patch there
 // restarts the search. The 400 mm slot of slotLayout, too narrow for the disc, with a post
-// below its mouth. Under truth the stored all-walls width refuses the mouth with no search; a
-// memory of both walls measures the mouth, and the slot triangles that measurement reads are
-// touched though the walk never expands into or beside them.
+// below its mouth and a short wall inside it that the memory has not seen, so the stored
+// all-walls width at the mouth is set by a wall the memory does not hold. Under truth that
+// width refuses the mouth with no search; a memory of the two long walls measures the mouth,
+// and the slot triangles that measurement reads are touched though the walk never expands
+// into or beside them.
 TEST(PathQuerySearch, WidthSearchReadsAreTouched) {
-	NavMeshInput in = slotLayout();
+	constexpr std::int64_t kUnseenWall = 12;
+	NavMeshInput		   in		   = slotLayout();
 	in.polygons.push_back(water({{1990, 480}, {2010, 480}, {2010, 500}, {1990, 500}}, -3));
+	in.polygons.push_back(blocked({{1990, 950}, {2010, 950}, {2010, 970}, {1990, 970}}, kUnseenWall));
 	const NavMesh							m = buildNavMesh(in);
 	const std::unordered_set<std::uint64_t> walls = knowing({kWestWall, kEastWall});
 	const std::unordered_set<std::uint64_t> noOpenings;
@@ -2509,3 +2578,4 @@ TEST(PathQuerySearch,SearchNeverConsultsTheComponentLabels) {
 	EXPECT_EQ(sealed.stop, PathStop::NoPath);
 	EXPECT_GT(sealed.nodesExpanded, 0) << "walls never split a label, so the sealed room is searched";
 }
+
