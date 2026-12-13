@@ -31,7 +31,7 @@ Anything that depends on a **region** (water flow over the height map, simulated
 The height at a point is the sum of:
 
 1. **Planet surface:** the smooth interpolation of the planet's hex heights (below).
-2. **Structure:** ridges and rock bands. Hardness from noise first, from the planet's rock type once [geology](./worldgen-geology-deposits.md) lands. Hard rock stands up, soft rock wears down.
+2. **Structure:** crests along the planet ridge network (below), plus rock bands. Hardness from noise first, from the planet's rock type once [geology](./worldgen-geology-deposits.md) lands. Hard rock stands up, soft rock wears down.
 3. **River valleys:** a valley cut along each `RiverNetwork2D` channel, with the river's surface level non-increasing downstream. Rivers stay the planet's; the ground is shaped to hold them.
 4. **Erosion texture:** a filter that lays gullies and spurs along the downhill direction ([sub-tile-relief.md](./sub-tile-relief.md)), strength from the planet's precipitation and erosion.
 
@@ -71,6 +71,46 @@ Unchanged. Biome weights keep the existing Voronoi-edge blend in `PlanetSampler:
 ### Cost
 
 Per point: one `locateHex`, one neighbour fetch, a ring sort of six, and a barycentric solve. A chunk's height map needs many points, so the chunk collects the handful of planet triangles overlapping its extended region once, and evaluates each grid point as a plane equation of its triangle. A grid point and its neighbour chunk's apron point still compute the same triangle and the same weights, so the shortcut keeps the pure-function rule.
+
+## Planet ridge network
+
+The planet stores one mean elevation per hex (about 3.7 km across), so it cannot hold a ridge: a crest a few hundred metres wide is averaged with its flanks, interpolation can make nothing sharper than a hump two hex spacings wide, a ridge oblique to the hex rows becomes a chain of lumps, and the closest ridge-valley spacing it can show is about 7 km. Worldgen stores no ridge or divide data. The arm running off a large mountain is not a high point but a high line, and it needs a representation of its own.
+
+### What a ridge is here
+
+Ridges are the ground left standing between valleys: a spur is the divide between two neighbouring drainage basins, a main crest the divide between large ones, a peak where several divides meet, a pass the low point along a divide. The planet's drainage (`WorldData::downhill`, `flowAccum`) already implies all of them. The ridge network makes them explicit, as the mirror image of the river network.
+
+### Generation (worldgen)
+
+A new stage after Erosion (which sets the final drainage):
+
+1. Label every land hex by the basin it drains to at several levels of the drainage tree (by Strahler order or by flow accumulation thresholds).
+2. An edge between two hexes in different basins is a divide. Its rank is the highest level at which the two hexes' basins differ: main crest, ridge or spur. Basins below a minimum size produce no divide, which sets how fine the spurs go; the threshold is a stage parameter, tuned in the dev view, and does not change the stored format.
+3. Ice-covered and water hexes produce no divides.
+
+### Storage
+
+One new `WorldData` field, `ridgeEdges` (u8 per tile): each tile owns three of its six edges (a fixed half of the neighbour directions, so each edge has exactly one owner), with a 2-bit rank per owned edge (none, spur, ridge, main crest). At n=2048 this is 42 MB, about 3% of the planet file, and does not grow with the number of ridges. PlanetIO format version bumps.
+
+Not stored, derived at use:
+
+- **Crest height** along a divide edge: the higher of its two hexes plus a lift scaled by rank and local relief (orogeny intensity once [sub-tile-relief.md](./sub-tile-relief.md) stores it, elevation range across the neighbours until then). A stored per-edge crest height (about 250 MB more) is the fallback if derived crests look wrong.
+- **Peaks and passes:** junctions of divide edges and minima along them.
+- **Curves:** the zigzag of hex edges is smoothed into ridge lines at load, the way `RiverNetwork2D` turns hex centres into channels.
+
+### In the height map
+
+Layer 2 raises a crest profile along each ridge line: height falls off with distance from the line, width and lift by rank (broad and high on a main crest, narrow on a spur). It is a function of a point (distance to the nearest ridge lines near that point), so ridges cross chunk borders like everything else.
+
+The three scales of a mountain then nest, all following the same downhill directions:
+
+| Scale | Valleys | Ridges |
+|-------|---------|--------|
+| Planet (km) | rivers | ridge network: main crests, spurs, peaks, passes |
+| World cells (about 1 km) | creeks | small spurs standing between creeks |
+| Per point (about 100 m) | erosion filter gullies | erosion filter ribs |
+
+[sub-tile-relief.md](./sub-tile-relief.md)'s strike-aligned ridges become texture laid along this network instead of free-standing noise.
 
 ## World features
 
@@ -140,8 +180,8 @@ A dev overlay toggle shows the height map as hillshade (one light direction) wit
 ## Build order
 
 1. **Planet surface, height map grid, storage, dev view.** Layer 1, the grid replacing `TileData::elevation`, the overlay. Shoreline slope shading reads the new heights.
-2. **River valleys** (Layer 3).
-3. **Structure and erosion texture** (Layers 2 and 4; folds in [sub-tile-relief.md](./sub-tile-relief.md)).
+2. **Rivers and ridges:** river valleys (Layer 3) and the planet ridge network: the worldgen stage, the `ridgeEdges` field and its PlanetIO bump, and crests in Layer 2. Valleys and crests together give mountains their shape at planet scale.
+3. **Rock and erosion texture** (the rest of Layers 2 and 4; folds in [sub-tile-relief.md](./sub-tile-relief.md)).
 4. **World features:** world cells built on demand with their cache, creeks and ponds planned and carved (Layer 5), then per-point classes for swamps, meadows and bare rock.
 5. **Derived maps and consumers:** slope, wetness, curvature into soil, groundwater, plant placement, walking cost, river meander strength.
 
@@ -165,4 +205,5 @@ Each step is checked in the dev view before the next starts.
 
 - Grid spacing, 2 m or 1 m (measured in step 1).
 - Final cell sizes, from the dev view (1024 m large cells to start).
+- The minimum basin size that earns a spur, and whether derived crest heights hold up or a stored per-edge crest height is needed.
 - Whether a hillshade of Layer 1 alone shows triangle creases clearly enough to need the curved patch before Layers 2 to 4 land.
