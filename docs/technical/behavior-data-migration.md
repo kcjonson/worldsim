@@ -11,14 +11,14 @@ old code for a path in the same change that moves it.
 
 All of it is on `main` and on this branch.
 
-- Needs: `NeedType` (eight values, the shipped needs by name) and `NeedsComponent`. Ticket 24 deleted `kActionableNeeds`
+- Needs: `NeedsComponent`, one slot per need of the creature's list. Ticket 24 deleted `kActionableNeeds`
   (Hunger was its last need, after tickets 19, 20, 21, and 22 took Hygiene, Thirst, Bladder, Digestion, and Energy
   out), with the load's both-owners check, `NeedLevels`' refusal of a human lacking one of them, and `actsOn`'s
   hand-written half: no hand-written code meets a need. Its second change deleted `TaskType::FulfillNeed`, the
   `Task::need*` fields, `EvaluatedOption`'s stored-food fields, `NeedsComponent::hunger`, and the `fulfill_need` name
-  `current_task` took; a claim holder's needs are its chain's alone. `NeedType` stays: tied need options rank, and a
-  chain several needs name is shown, in its order (`EvaluatedOption::needType`). Ticket 44 deletes it, after
-  replacing that order with a stated rule the owner signs off. Since ticket 24 Hunger's `<satisfiedBy>` rows are
+  `current_task` took; a claim holder's needs are its chain's alone. Ticket 44 deleted `NeedType`: tied need options
+  rank, and a chain several needs name is shown, in the order of the creature's own need list
+  (`EvaluatedOption::needSlot`). Since ticket 24 Hunger's `<satisfiedBy>` rows are
   `human/eat_from_pack` and `human/fetch_food`, and gathering food is the eating behavior's `<idle>` row
   (`human/gather_food`). Since ticket 16 each need is a
   `<need>` entry of a behavior the human includes, with its levels and its drain; since ticket 17 Recreation's
@@ -30,8 +30,7 @@ All of it is on `main` and on this branch.
   into the creature's own list, in its order, up to 16, and `NeedsComponent` holds one slot per need: mood,
   thoughts, conditions, the needs tab, the info panel, the dev `need` verb, and the developer client's
   dropdown go over the list, a mod's need included; an action may restore any loaded need; masks are a bit
-  per slot; a need chain's nearest-of round widens by the query of the `go` it first reaches; and each
-  `NeedType` resolves at load to its slot.
+  per slot; and a need chain's nearest-of round widens by the query of the `go` it first reaches.
   `kNeedLabels` and `needLabel` are gone. Before ticket 16 the decay rates were literals in
   `libs/sim/ecs/components/Needs.cpp` and the thresholds and costs were in
   `assets/world/creatures/Human/needs.xml` (PR 506, WOR-1055, replaced `mood.xml`'s averaged
@@ -142,7 +141,6 @@ All of it is on `main` and on this branch.
 - `TaskType` is used in 22 non-test files (`AIDecisionSystem.cpp` 117 references, `GlobalTaskAdapter`
   40, `ColonyGoalWork` 26, `ChainClaims` 18, `ColonistDetailsModel` 15, the conditions 12,
   `DecisionTrace` 11), and the condition vocabulary's `<TaskGroup name="work">` lists task type names.
-  `NeedType::` appears 484 times in 9 test files and 121 times in 21 other files.
 - Tests: `ChainClaims.test.cpp` (about 100 flow tests of claims, gathering, hunger, hands),
   `AIDecisionSystem.test.cpp`, `ActionSystem.test.cpp`, `BuildAction.test.cpp`, `ClaimIndex.test.cpp`,
   `GoalTaskRegistry.test.cpp`, `StoreOrDrop.test.cpp`, the goal-system suites, and the benches in
@@ -189,12 +187,13 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
 - Starts: `ActionSystem::update` sends a task whose chain runs to the chain runner, whose do steps start
   through one start path; a task with no chain (a player's move order) only clears on arrival. Since ticket 44 a
   task has no type: it is active while its chain is (`ChainProgress::active`), and an option is always a chain's.
-- `NeedType` names the shipped needs, resolved at load to its slot in the creature's need list. Ticket 24's second
-  change deleted `Task::need*` and `TaskType::FulfillNeed`; `NeedType` stays as the tie order of need options and the
-  tests' handle on a need, until ticket 44 replaces the tie order with a stated rule and deletes it.
+- No closed list names the needs. A need option is shown by its slot in the deciding creature's need list, and two
+  tied need options rank in that list's order, the creature's own. A test reaches a need by its id
+  (`NeedsComponent::get("hunger")`, `slotOf`, `bitOf`), and compares an option's slot with the shipped human's
+  (`ecs::testing::shippedNeedSlot`).
 - The needs: a need id is a need only when a behavior or a creature brings it, and the human's eight
   come from the behaviors it includes. `NeedLevels` reads the human's needs into the creature's list in
-  its order, each `NeedType` resolved to its slot by need id (`ecs::trackedNeed`), and the load fails on
+  its order, and the load fails on
   more than 16 needs and on a `<drains>` with `<rate>` rows, which nothing evaluated then. WOR-1297
   evaluates them in the decay (energy held asleep), and the refusal went with it. The load's refusal of a human without a need of
   `kActionableNeeds` went with `kActionableNeeds` in ticket 24. An action's `<restore>` and `<consume>`
@@ -3008,12 +3007,22 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       - Left: the effect variant (`ActionEffect` with `CollectionEffect`, `ProgressEffect`, `CraftingEffect`,
         `DepositEffect`, `PlacePackagedEffect`). It holds the target data of the one target-acting row a `do` starts
         (`take`, `put`, `work`, `craft`, or `install`); deleting it needs a stated home for each row's target, which this
-        plan does not give, so it is a design change, not a deletion. `EvaluatedOption::needType` stays with the `NeedType`
-        tie order below: it is that order's key in `higherPriority` and the need a chain is shown by.
+        plan does not give, so it is a design change, not a deletion.
     - Also: the `NeedType` enum, `trackedNeed`, `needIdOf`, `NeedsComponent::typeOf`, `NeedLevel::type`, the type
       slots, and the test-only accessors (`slotOf(NeedType)`, `bitOf`, `get`). First the `NeedType` tie order of need
       options and of the need a chain is shown by is replaced by a stated rule (the creature's need-list order, say);
       that changes how needs `NeedType` does not name, a mod's, tie, so it is a behavior change the owner signs off.
+      - Done in the second change, a behavior change the owner signed off: two equally pressing needs go in the order of
+        the creature's own need list, as its definition loads it. `EvaluatedOption::needType` became `needSlot`, the
+        need's slot in the deciding creature's list, which `higherPriority` compares and the need a chain is shown by is
+        picked with (a critical need first, then the earliest slot). The `NeedType` enum, `kNeedTypeCount`,
+        `trackedNeed`, `needIdOf`, `NeedsComponent::typeOf`, `NeedLevel::type`, and the type slots (`NeedList`'s and
+        `NeedsComponent`'s) are deleted. The test and bench accessors `slotOf`, `get`, and `bitOf` take a need's id
+        (`get("hunger")`) in place of a `NeedType`, since a test still names the need it sets; a test compares an
+        option's slot with `ecs::testing::shippedNeedSlot`. The shipped human lists its needs in the order `NeedType`
+        had, so no shipped colonist decides differently; a creature listing them in another order, and a mod's need,
+        tie by that list. `TiedNeedsGoInTheCreaturesOwnNeedListOrder` holds it for a creature listing hygiene before
+        thirst.
     - Must pass: suite, the full scenario list, the perf check.
     - Depends on: 31, 41, 43.
 45. Docs to the code, and the development log entry.

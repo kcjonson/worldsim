@@ -93,7 +93,7 @@ Kept structures keyed on `TaskType` or `NeedType` take a new key:
 | `ColonyGoalWork`'s task panel | trace rows by `TaskType` | trace rows by work entry and goal |
 | `SourceReachMemo::roundWidening`, `FoodWait`, `lastToiletSpot` | a need slot, hunger, the toilet | the query entry |
 | `actsOnArrival` | `TaskType` | the chain: a `go` followed by a `do` acts on arrival; a chain that ends on a `go` does not |
-| `EvaluatedOption::taskType`, `needType` | both | the entry id and the need id |
+| `EvaluatedOption::taskType`, `needType` | both | the entry id, and the need's slot in the creature's need list |
 | `current_task(...)` and `<TaskGroup>` | task type names | chain ids |
 
 ### Where the line is drawn
@@ -721,8 +721,9 @@ tie of score (they ask one query, so with none of them running they tie), and on
 by serving more needs, and a running sibling keeps its in-progress bonus against it. So when Bladder
 and Digestion are both below seek, `relieve_both` is offered once and wins over `relieve_bladder` and
 `relieve_bowels` at a fresh decision; when only one is below seek, `relieve_both` is not offered. It is
-shown by the need that set its rung, a critical one first and then the earliest in the `NeedType`
-order (hunger, thirst, energy, bladder, digestion, hygiene, recreation, temperature), so Bladder and Digestion both below seek read as Bladder.
+shown by the need that set its rung, a critical one first and then the earliest in the creature's own need
+list (the human's: hunger, thirst, energy, bladder, digestion, hygiene, recreation, temperature), so Bladder and
+Digestion both below seek read as Bladder.
 
 Any known latrine is taken before a spot on the ground, at any distance. With none, the grid's spots
 off the shore are scored as the toilet finder scores them; a spot with a route verdict is passed over
@@ -1491,8 +1492,9 @@ The loader refuses, besides the rules above:
   a step with no target) need not be about that target, and the hand-written options and the queries read
   verdicts.
 - Two options serving needs, tied on every term of the ranking before the tie-break id, rank by the need each
-  is shown by, in the `NeedType` order (hunger, thirst, energy, bladder, digestion, hygiene, recreation,
-  temperature, then the needs `NeedType` does not name, which tie with one another). Otherwise a
+  is shown by, in the order of the deciding creature's own need list as its definition loads it (the human's:
+  hunger, thirst, energy, bladder, digestion, hygiene, recreation, temperature, then a mod's needs in the order
+  they are added). Otherwise a
   hand-written option and a chain option tied on those terms rank the hand-written one first, whatever their
   ids, since the two kinds make their ids apart.
 - A creature decides at once when any need it acts on crosses into critical, the needs its chains meet
@@ -3402,6 +3404,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-12: `full` and `pack` sized again at the take, an empty take ending before the act; `every` on a `pack` take; `<relief wanted>`; an episode's undropped goods set down where he stands as it ends, and never counted as his food meanwhile; `every` passes over an item gone by its turn; the wanted thought follows his eating, relief or not (the orchestrator's rulings on PR 651's review).
 - 2026-12-12: `<bursts count>`, the burst's thought grown through the repeat path and never lowered, and relief by the bursts landed however the episode ended (the owner's design); `follow="false"` on any `go`, one landing a run, a stacking type's repeat in bursts adding no stack, the least of 1 for a lift as for a sting, and the marker's flash from when each burst begins (the builder's, following from it). On PR 657's review (the orchestrator's): a run lands once and each receiver hears it once, a fetch's thought is no burst's, `count` at most 100, a run that starts no action or lands on nobody ending the chain, the flash 0.4 real seconds, the Log's count the bursts behind the amount held, and `target_left` refused after a walk that does not follow.
 - 2026-12-12: `tendencyAt` in `<Affinity>`, required, where a tendency begins (2.0); the drift 0.002 a game hour (the owner's question 2); each behavior's picks counted in the season of its latest; the Bio tab's Tendencies, strongest first with the season's picks beside each name (the builder's, for Mood's Bio tab).
+- 2026-12-13: When two of a colonist's needs are equally pressing, the order of the needs in the creature's own need list decides which goes first, not an order built into the engine; a chain several needs name is shown by a critical need first, then the earliest in that list (the owner's decision, replacing "the hand-written code's need order" in both rules of 2026-11-30).
 
 Choices made in writing this document, not put to the owner:
 

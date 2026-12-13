@@ -352,7 +352,7 @@ namespace {
 				const glm::vec2		home{static_cast<float>(index) * 2.0F, 0.0F};
 				const ecs::EntityID colonist = addColonist(world, home, remembered);
 				auto&				needs = *world.getComponent<ecs::NeedsComponent>(colonist);
-				needs.get(ecs::NeedType::Hunger).value = 40.0F;
+				needs.get("hunger").value = 40.0F;
 				colonists.push_back(colonist);
 				homes.push_back(home);
 			}

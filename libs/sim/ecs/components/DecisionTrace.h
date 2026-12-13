@@ -44,7 +44,9 @@ namespace ecs {
 
 	/// A single evaluated chain option in the decision trace
 	struct EvaluatedOption {
-		NeedType needType = NeedType::Count; // A need option's need, the one it is shown by
+		// A need option's need, the one it is shown by: its slot in the deciding creature's need list; kNoNeedSlot for every
+		// other option.
+		uint8_t needSlot = kNoNeedSlot;
 
 		// Need state at evaluation time
 		float needValue = 100.0F; // Current value (0-100%)
@@ -161,8 +163,8 @@ namespace ecs {
 		/// Lower tier wins; within a tier, an option serving a need before one serving none, then the earlier idle row, then
 		/// the higher gathering rank, then higher score; then more needs served, so a chain several needs name wins only a tie
 		/// with its sibling chains (the arrival re-check ranks it ahead of score: AIDecisionSystem::reconsiderOnArrival);
-		/// then, between two options serving needs, the one shown by the earlier NeedType (Thirst drinks before a tied wash
-		/// whatever the two chains' places in the library); then tiebreakId ascending (a multiplayer-determinism guard, since
+		/// then, between two options serving needs, the one shown by the need earlier in the creature's need list (the human
+		/// drinks before a tied wash, whatever the two chains' places in the library); then tiebreakId ascending (a multiplayer-determinism guard, since
 		/// the goal registry iterates hash-bucket order). This is THE arbitration: tier is inviolable, score can never cross
 		/// a tier boundary.
 		[[nodiscard]] static bool higherPriority(const EvaluatedOption& a, const EvaluatedOption& b) {
@@ -185,8 +187,8 @@ namespace ecs {
 			if (a.needsServed != b.needsServed) {
 				return a.needsServed > b.needsServed;
 			}
-			if (a.needsServed > 0 && a.needType != b.needType) {
-				return a.needType < b.needType;
+			if (a.needsServed > 0 && a.needSlot != b.needSlot) {
+				return a.needSlot < b.needSlot;
 			}
 			return a.tiebreakId < b.tiebreakId;
 		}

@@ -25,9 +25,7 @@ namespace ecs {
 	struct NeedLevel {
 		/// The need's id as written (hunger), and its label (Hunger).
 		std::string name;
-		std::string label;
-		/// Its NeedType; Count for a need NeedType does not name.
-		NeedType	   type = NeedType::Count;
+		std::string	   label;
 		NeedThresholds thresholds{};
 		/// Percent per game minute; 0 for a need a provider sets, which holds where it is put.
 		float drain = 0.0F;
@@ -35,14 +33,13 @@ namespace ecs {
 		float moodCost = 0.0F;
 	};
 
-	/// A creature's needs in its order, and the slot of each need type it has. Shared by every creature of the kind.
+	/// A creature's needs in its order, which is the order two of its equally pressing needs go in. Shared by every creature
+	/// of the kind.
 	struct NeedList {
 		/// The creature's definition name, which a system holding a library finds the creature's entry by (NeedsDecaySystem
 		/// its needs' rate rows).
 		std::string			   creature;
 		std::vector<NeedLevel> needs;
-		/// Each need type's slot in `needs`; kNoNeedSlot for one the creature lacks.
-		std::array<uint8_t, kNeedTypeCount> typeSlots{};
 	};
 
 	class NeedLevels {

@@ -172,7 +172,7 @@ namespace queries::test {
 			return creature;
 		}
 
-		void setNeed(ecs::EntityID creature, ecs::NeedType need, float value) {
+		void setNeed(ecs::EntityID creature, std::string_view need, float value) {
 			conditionWorld.getComponent<ecs::NeedsComponent>(creature)->get(need).value = value;
 		}
 
@@ -195,7 +195,7 @@ namespace queries::test {
 
 		/// Claims of `kinds` read for a creature whose option serves hunger on the rung `rung`.
 		[[nodiscard]] static ClaimReading readingAt(uint8_t kinds, std::string_view rung) {
-			return ClaimReading{.kinds = kinds, .needs = ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Hunger), .tier = ecs::rungNamed(rung)};
+			return ClaimReading{.kinds = kinds, .needs = ecs::testing::shippedNeeds().bitOf("hunger"), .tier = ecs::rungNamed(rung)};
 		}
 
 		/// What a holder's chain is for: work, serving no need, or hunger, as a need chain's option serves it.
@@ -206,7 +206,7 @@ namespace queries::test {
 			const ecs::EntityID holder = claimWorld.createEntity();
 			ecs::Task&			task = claimWorld.addComponent<ecs::Task>(holder);
 			task.chain.depth = 1;
-			task.chain.needs = holding == Holding::Hunger ? ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Hunger) : ecs::NeedMask{0};
+			task.chain.needs = holding == Holding::Hunger ? ecs::testing::shippedNeeds().bitOf("hunger") : ecs::NeedMask{0};
 			task.instanceId = ++instances;
 			task.claimSeq = instances;
 			task.priorityTier = ecs::rungNamed(rung);
@@ -807,7 +807,7 @@ namespace queries::test {
 		const ecs::EntityID thirsty = claimWorld.createEntity();
 		ecs::Task&			drinking = claimWorld.addComponent<ecs::Task>(thirsty);
 		drinking.chain.depth = 1;
-		drinking.chain.needs = ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Thirst);
+		drinking.chain.needs = ecs::testing::shippedNeeds().bitOf("thirst");
 		drinking.instanceId = 500;
 		drinking.claimSeq = 500;
 		drinking.priorityTier = ecs::rungNamed("ordinary_need");
@@ -826,7 +826,7 @@ namespace queries::test {
 		remember(farBush, bush, assets::CapabilityType::Harvestable);
 		QueryRequest asked = request("food");
 		asked.claims = readingAt(kUseClaim, "ordinary_need");
-		const auto chainHolding = [&](ecs::NeedType need) {
+		const auto chainHolding = [&](std::string_view need) {
 			const ecs::EntityID holder = claimWorld.createEntity();
 			ecs::Task&			task = claimWorld.addComponent<ecs::Task>(holder);
 			task.chain.depth = 1;
@@ -840,13 +840,13 @@ namespace queries::test {
 			world.claims = &claims;
 		};
 
-		chainHolding(ecs::NeedType::Thirst);
+		chainHolding("thirst");
 		const QueryCandidate& held = pickOf(run(asked));
 		EXPECT_EQ(held.key, keyOf(nearBush, bush)) << "a chain serving another need only holds food";
 		EXPECT_FLOAT_EQ(held.held, 1.0F);
 
 		claimWorld.destroyEntity(holders.back());
-		chainHolding(ecs::NeedType::Hunger);
+		chainHolding("hunger");
 		EXPECT_EQ(pickOf(run(asked)).key, keyOf(farBush, bush)) << "a chain serving hunger takes it";
 	}
 
@@ -1850,7 +1850,7 @@ namespace queries::test {
 		both.alternates = 1;
 		EXPECT_EQ(run(both).ranked.size(), 2U);
 
-		setNeed(creature, ecs::NeedType::Recreation, 20.0F);
+		setNeed(creature, "recreation", 20.0F);
 		EXPECT_EQ(pickOf(run(asked("food"))).defNameId, stew) << "the better food 6 m further wins once quality weighs 40";
 		EXPECT_FLOAT_EQ(pickOf(run(asked("food"))).score, -8.0F + 40.0F * 0.75F);
 		EXPECT_EQ(evaluator->count(asked("near_food"), world).survivors, 1U) << "the stew is beyond the bound that now applies";
@@ -1859,7 +1859,7 @@ namespace queries::test {
 		ASSERT_EQ(plain.ranked.size(), 1U) << "every stew is removed by the definition's quality";
 		EXPECT_EQ(plain.ranked.front().defNameId, berry);
 
-		setNeed(creature, ecs::NeedType::Recreation, 100.0F);
+		setNeed(creature, "recreation", 100.0F);
 		EXPECT_EQ(pickOf(run(asked("food"))).defNameId, berry) << "the definition terms worked out while the row applied are not kept";
 		EXPECT_FLOAT_EQ(pickOf(run(asked("food"))).score, -2.0F);
 		EXPECT_EQ(evaluator->count(asked("near_food"), world).survivors, 2U);
@@ -1894,12 +1894,12 @@ namespace queries::test {
 		ASSERT_EQ(run(asked).outcome, QueryOutcome::AllPassedOver);
 		ASSERT_TRUE(run(asked).fromWait);
 
-		setNeed(creature, ecs::NeedType::Recreation, 20.0F);
+		setNeed(creature, "recreation", 20.0F);
 		const QueryResult bounded = run(asked);
 		EXPECT_FALSE(bounded.fromWait);
 		EXPECT_EQ(bounded.outcome, QueryOutcome::AllExcluded) << "the bush is beyond the bound that now applies";
 
-		setNeed(creature, ecs::NeedType::Recreation, 100.0F);
+		setNeed(creature, "recreation", 100.0F);
 		const QueryResult unbounded = run(asked);
 		EXPECT_FALSE(unbounded.fromWait);
 		EXPECT_EQ(unbounded.outcome, QueryOutcome::AllPassedOver);
@@ -1917,7 +1917,7 @@ namespace queries::test {
 		asked.creature = creature;
 		// Both sets of rows are asked before counting, so the scratch has held each.
 		for (const float level : {100.0F, 20.0F, 100.0F}) {
-			setNeed(creature, ecs::NeedType::Recreation, level);
+			setNeed(creature, "recreation", level);
 			(void)run(asked);
 		}
 		allocationsCounted = 0;
