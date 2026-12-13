@@ -4032,13 +4032,23 @@ namespace {
 		}
 	}
 
-	// Two rooms back to back across a seam at an angle, far out where their walls are lines, in the full-height view.
-	// The two walls on the seam share a depth strip along their whole length, and the nearer room's is painted over
-	// the farther's there as a nearer wall is: between the two lines nothing of the farther room is painted after the
-	// nearer wall's band, and nothing of it over the nearer room's south face beside the seam. Painted in the order of
-	// the walls' indices, the face colour under the farther wall's band lay over the nearer band's edge, a ladder of
-	// dark pixels down the divider, and the farther wall's face lay over the nearer room's front face.
-	TEST_F(WallSeamViewTest, LinesBackToBackArePaintedNearerOverFarther) {
+	// Line walls of one region that share no end, far out in the full-height view: two sets of lines, which are
+	// painted nearer over farther where their drawings overlap, as two walls are.
+	//
+	// A seam closure makes two such sets: two rooms back to back at an angle, their walls lines. The two walls on the
+	// seam share a depth strip along their whole length: between the two lines nothing of the farther room is painted
+	// after the nearer wall's band, and nothing of it over the nearer room's south face beside the seam. Painted in
+	// the order of the walls' indices, the face colour under the farther wall's band lay over the nearer band's edge,
+	// a ladder of dark pixels down the divider, and the farther wall's face lay over the nearer room's front face.
+	//
+	// So does a standing wall with no seam anywhere: two Light walls 0.6 m apart joined at one end by a Heavy one, at
+	// 16 px a metre, where a Light wall is a line and the Heavy one stands between them. Those two sets share no
+	// strip where they overlap on the screen: with no fill between them each Light wall is an interval of its own in
+	// every band beside the Heavy wall, and the strips' own order, by anchor, puts the nearer over the farther as it
+	// did before there were sets. The nearer line and its face are over the farther wall's face whichever of the two
+	// was built first, there and at 2, 4, and 8 px a metre, where the Heavy wall is a line too and the three are one
+	// set.
+	TEST_F(WallSeamViewTest, LinesThatShareNoEndArePaintedNearerOverFarther) {
 		look = worldview::WallLook::FullHeight;
 		const cedar::Color leftColor{0.70F, 0.50F, 0.30F, 1.0F};
 		const cedar::Color rightColor{0.30F, 0.50F, 0.70F, 1.0F};
@@ -4066,10 +4076,60 @@ namespace {
 			}
 			return corners[0].color.a * (1.0 - toSecond - toThird) + corners[1].color.a * toSecond + corners[2].color.a * toThird;
 		};
-		static constexpr double kSeen = 0.05; // less of a ramp than this over a point is not seen there
+		// Over each point, whether the nearer colour's walls paint it, whether the farther's do, and whether the
+		// farther's do after the nearer's have; and how many points both paint within one strip.
+		struct Painted {
+			std::vector<std::uint8_t> nearer;
+			std::vector<std::uint8_t> farther;
+			std::string				  fartherOver; // the points, by index
+			std::size_t				  inOneStrip = 0;
+		};
+		const auto paintedOver = [&](const worldview::WallView& drawn, const std::vector<glm::dvec2>& points, const cedar::Color& nearer, const cedar::Color& farther) {
+			static constexpr double kSeen = 0.05; // less of a ramp than this over a point is not seen there
+			Painted painted{.nearer = std::vector<std::uint8_t>(points.size(), 0), .farther = std::vector<std::uint8_t>(points.size(), 0)};
+			std::vector<std::uint8_t>		   over(points.size(), 0);
+			std::vector<std::set<std::size_t>> nearerStrips(points.size());
+			std::vector<std::set<std::size_t>> fartherStrips(points.size());
+			eachStripTriangle(drawn, [&](std::size_t strip, const std::array<DrawnVertex, 3>& corners) {
+				const bool ofNearer = ofRoom(corners[0].color, nearer);
+				if (!ofNearer && !ofRoom(corners[0].color, farther)) {
+					return;
+				}
+				for (std::size_t index = 0; index < points.size(); ++index) {
+					const std::optional<double> alpha = alphaOver(corners, points[index]);
+					if (!alpha.has_value() || *alpha <= kSeen) {
+						continue;
+					}
+					(ofNearer ? nearerStrips : fartherStrips)[index].insert(strip);
+					if (ofNearer) {
+						painted.nearer[index] = 1;
+					} else {
+						painted.farther[index] = 1;
+						over[index] = painted.nearer[index];
+					}
+				}
+			});
+			for (std::size_t index = 0; index < points.size(); ++index) {
+				if (over[index] != 0) {
+					painted.fartherOver += " " + std::to_string(index);
+				}
+				painted.inOneStrip += std::any_of(nearerStrips[index].begin(), nearerStrips[index].end(), [&](std::size_t strip) {
+					return fartherStrips[index].contains(strip);
+				}) ? 1 : 0;
+			}
+			return painted;
+		};
+		const auto bothOver = [](const Painted& painted, std::size_t from, std::size_t to) {
+			std::size_t both = 0;
+			for (std::size_t index = from; index < to; ++index) {
+				both += painted.nearer[index] != 0 && painted.farther[index] != 0 ? 1 : 0;
+			}
+			return both;
+		};
+
 		for (const double turned : {-61.3, -28.7, -10.0, 10.0, 28.7, 61.3}) {
 			for (const float density : {2.0F, 4.0F, 8.0F}) { // the levels a Standard wall is a line at
-				SCOPED_TRACE(testing::Message() << turned << " degrees, " << density << " px a metre");
+				SCOPED_TRACE(testing::Message() << "back to back, " << turned << " degrees, " << density << " px a metre");
 				degrees = turned;
 				pixelsPerMeter = density;
 				world = construction::ConstructionWorld();
@@ -4085,8 +4145,6 @@ namespace {
 				ASSERT_EQ(shape.segments.size(), 8U);
 				// The right room is along the frame's first axis from the left, and nearer where that axis runs down the screen.
 				const bool			rightIsNearer = std::sin(turned * std::numbers::pi / 180.0) > 0.0;
-				const cedar::Color& nearer = rightIsNearer ? rightColor : leftColor;
-				const cedar::Color& farther = rightIsNearer ? leftColor : rightColor;
 				std::vector<glm::dvec2> points;
 				// Between the two lines, at the height their bands are drawn.
 				for (const double across : {800.0, 1400.0, 2000.0, 2600.0, 3200.0}) {
@@ -4101,41 +4159,74 @@ namespace {
 						points.push_back(drawnAt(rightIsNearer ? kSide + 2.0 + beside : kSide - 2.0 - beside, kSide - 2.0, liftOf(1) * share));
 					}
 				}
-				std::vector<std::uint8_t> nearerPainted(points.size(), 0);
-				std::vector<std::uint8_t> fartherPainted(points.size(), 0);
-				std::vector<std::uint8_t> fartherOver(points.size(), 0);
-				eachStripTriangle(drawn, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
-					const bool ofNearer = ofRoom(corners[0].color, nearer);
-					if (!ofNearer && !ofRoom(corners[0].color, farther)) {
-						return;
-					}
-					for (std::size_t index = 0; index < points.size(); ++index) {
-						const std::optional<double> alpha = alphaOver(corners, points[index]);
-						if (!alpha.has_value() || *alpha <= kSeen) {
-							continue;
-						}
-						if (ofNearer) {
-							nearerPainted[index] = 1;
-						} else {
-							fartherPainted[index] = 1;
-							fartherOver[index] = nearerPainted[index];
-						}
-					}
-				});
-				std::size_t both = 0;
-				for (std::size_t index = 0; index < betweenTheLines; ++index) {
-					both += nearerPainted[index] != 0 && fartherPainted[index] != 0 ? 1 : 0;
-				}
-				EXPECT_GE(both, betweenTheLines / 2) << "points between the lines that both rooms paint";
-				EXPECT_EQ(std::count(nearerPainted.begin() + static_cast<std::ptrdiff_t>(betweenTheLines), nearerPainted.end(), 1), 9)
+				const Painted painted = paintedOver(drawn, points, rightIsNearer ? rightColor : leftColor, rightIsNearer ? leftColor : rightColor);
+				EXPECT_GE(bothOver(painted, 0, betweenTheLines), betweenTheLines / 2) << "points between the lines that both rooms paint";
+				EXPECT_GE(painted.inOneStrip, betweenTheLines / 2) << "points both rooms paint within one strip";
+				EXPECT_EQ(std::count(painted.nearer.begin() + static_cast<std::ptrdiff_t>(betweenTheLines), painted.nearer.end(), 1), 9)
 					<< "points on the nearer room's south face";
-				std::string over;
-				for (std::size_t index = 0; index < points.size(); ++index) {
-					if (fartherOver[index] != 0) {
-						over += " " + std::to_string(index);
+				EXPECT_EQ(painted.fartherOver, "") << "points with the farther room painted over the nearer";
+			}
+		}
+
+		// No seam: one foundation, a Light wall, a Heavy wall 0.6 m long from its east end, and a Light wall back from
+		// there, the second Light wall the nearer. Either Light wall is built first.
+		const cedar::Color heavyColor{0.40F, 0.70F, 0.40F, 1.0F};
+		for (const double turned : {-28.7, 0.0, 28.7}) {
+			for (const float density : {2.0F, 4.0F, 8.0F, 16.0F}) {
+				for (const bool nearerFirst : {false, true}) {
+					SCOPED_TRACE(
+						testing::Message() << "no seam, " << turned << " degrees, " << density << " px a metre, the " << (nearerFirst ? "nearer" : "farther")
+										   << " wall built first"
+					);
+					static constexpr double kFarther = 1500.0;
+					static constexpr double kNearer = 2100.0;
+					degrees = turned;
+					pixelsPerMeter = density;
+					world = construction::ConstructionWorld();
+					segmentColor.clear();
+					const construction::FoundationId host = floored(0.0, 0.0);
+					const double					 first = nearerFirst ? kNearer : kFarther;
+					const double					 second = nearerFirst ? kFarther : kNearer;
+					const SegmentId					 firstWall = wallOn(host, at(500.0, first), at(3000.0, first), "Light");
+					const SegmentId					 joining = wallOn(host, at(3000.0, first), at(3000.0, second), "Heavy");
+					const SegmentId					 secondWall = wallOn(host, at(3000.0, second), at(500.0, second), "Light");
+					const cedar::Color& nearer = leftColor;
+					const cedar::Color& farther = rightColor;
+					segmentColor = {{firstWall, nearerFirst ? nearer : farther}, {joining, heavyColor}, {secondWall, nearerFirst ? farther : nearer}};
+					const worldview::WallView drawn = view();
+					ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+					ASSERT_EQ(shape.segments.size(), 3U);
+					ASSERT_TRUE(shape.fills.empty());
+					// The Heavy wall stands at 16 px a metre and is a line below: only a wall that stands has a cap, whole
+					// triangles in its own colour untoned.
+					std::size_t capTriangles = 0;
+					eachStripTriangle(drawn, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
+						capTriangles += std::all_of(corners.begin(), corners.end(), [&](const DrawnVertex& corner) {
+							return sameTint(corner.color, heavyColor) && corner.color.a > 0.99F;
+						}) ? 1 : 0;
+					});
+					const bool heavyStands = density >= 16.0F;
+					ASSERT_EQ(capTriangles > 0, heavyStands);
+					std::vector<glm::dvec2> points;
+					// On the nearer wall's line, which is drawn over the farther wall's face.
+					for (const double along : {900.0, 1400.0, 1900.0, 2400.0}) {
+						for (const double across : {-40.0, 0.0, 40.0}) {
+							points.push_back(drawnAt(along, kNearer + across, liftOf(1)));
+						}
 					}
+					const std::size_t onTheLine = points.size();
+					// On the nearer wall's face under its line, where the farther wall's face is behind it.
+					for (const double along : {900.0, 1400.0, 1900.0, 2400.0}) {
+						for (const double share : {0.85, 0.95}) {
+							points.push_back(drawnAt(along, kNearer + 75.0, liftOf(1) * share));
+						}
+					}
+					const Painted painted = paintedOver(drawn, points, nearer, farther);
+					EXPECT_EQ(painted.inOneStrip, 0U) << "points both walls paint within one strip";
+					EXPECT_EQ(bothOver(painted, 0, onTheLine), onTheLine) << "points on the nearer line that both walls paint";
+					EXPECT_EQ(bothOver(painted, onTheLine, points.size()), points.size() - onTheLine) << "points on the nearer face that both walls paint";
+					EXPECT_EQ(painted.fartherOver, "") << "points with the farther wall painted over the nearer";
 				}
-				EXPECT_EQ(over, "") << "points with the farther room painted over the nearer";
 			}
 		}
 	}

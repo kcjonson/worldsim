@@ -3317,7 +3317,8 @@ namespace worldview {
 			std::size_t region = 0; ///< into WallBuild::regions; a wireframe has none
 			bool		wireframe = false;
 			/// The lowest of the line walls it draws, kNoLine for a part that draws none. A region's line walls that
-			/// share no end are joined by a seam closure alone, and each such set is a part of its own.
+			/// share no end are joined by a seam closure's fill or by a wall that stands, and each such set is a part
+			/// of its own.
 			std::size_t firstLine = kNoLine;
 		};
 
@@ -3383,9 +3384,9 @@ namespace worldview {
 
 		/// Section 8.4, the order within a strip. The parts come in the order built, lowest first, and stay in it where
 		/// two of them meet and their grounds touch, so a step face and its strokes lie over the lower cap they stand
-		/// on. Two sets of one region's line walls are ordered as two regions that meet are: a seam closure joins them,
-		/// and back to back they share a strip along their whole length, where the nearer set's band is over the
-		/// farther's face. Two that do not, and whose drawings overlap on the screen, one's ground wholly north of the
+		/// on. Two sets of one region's line walls are ordered as two regions that meet are: a fill or a standing wall
+		/// joins them, and back to back across a fill they share a strip along their whole length, where the nearer
+		/// set's band is over the farther's face. Two that do not, and whose drawings overlap on the screen, one's ground wholly north of the
 		/// other's across one of the lines of `slopes`, paint the northern one first whatever their heights: a low wall's cap,
 		/// lifted onto the face of a taller wall behind it, is over that face. Wireframes follow every part that
 		/// stands. Where the rules run in a ring, one rule of the ring goes, a meeting pair's before a nearer-over-farther
@@ -3873,8 +3874,10 @@ namespace worldview {
 			}
 			for (std::size_t index = from; index < to; ++index) {
 				const std::size_t region = order[index];
-				// Its line walls, one set for each run of them joined at their ends: a part each, so that two sets a seam
-				// closure joins are painted nearer over farther where they share a strip.
+				// Its line walls, one set for each run of them joined at their ends, a part each. Two sets of a region
+				// share no end: a seam closure's fill joins them, or a wall of the region that stands does (a Heavy wall
+				// between two Light ones, at a level where it stands and they are lines). Where a strip holds two sets,
+				// as it does the length of two walls back to back across a fill, the nearer is painted over the farther.
 				std::vector<std::size_t> setOf(shape.segments.size(), kNoLine);
 				std::vector<std::size_t> joined;
 				for (const std::size_t first : build.regions[region].members) {
