@@ -798,9 +798,11 @@ namespace worldview {
 				return toned(build.segmentColors[member], assets::faceTone({static_cast<float>(side.x), static_cast<float>(side.y)}, build.config));
 			};
 
-			// A wall's unit direction away from the end of it at `point`.
+			// A wall's unit direction away from the end of it at `point`. No wall here has equal ends: resolveWallBands
+			// leaves a shape that holds one unaccepted, and buildWallView draws accepted shapes alone.
 			const auto awayFrom = [&](std::size_t member, Vec2i64 point) {
 				const geometry::WallSegment& wall = shape.geometrySegments[member];
+				assert(!(wall.a == wall.b));
 				return glm::normalize(toDouble(wall.a == point ? wall.b : wall.a) - toDouble(point));
 			};
 			// The line `member` is mitred to at `point`: the one other wall there, a line of this region as wide and of
@@ -1116,9 +1118,11 @@ namespace worldview {
 			const double faceMinimum = static_cast<double>(build.config.walls.faceMinimumPixels) / static_cast<double>(build.pixelsPerMeter);
 			const bool	 faces = build.look == WallLook::FullHeight && liftMeters > 0.0;
 			const auto	 isLine = [&](std::size_t wall) { return forms.line[wall] != 0 && run.runOf[wall] == run.run; };
-			const auto	 awayFrom = [&](std::size_t wall, Vec2i64 point) {
-				  const geometry::WallSegment& segment = shape.geometrySegments[wall];
-				  return glm::normalize(toDouble(segment.a == point ? segment.b : segment.a) - toDouble(point));
+			// A wall's unit direction away from the end of it at `point`; an accepted shape holds no wall of equal ends.
+			const auto awayFrom = [&](std::size_t wall, Vec2i64 point) {
+				const geometry::WallSegment& segment = shape.geometrySegments[wall];
+				assert(!(segment.a == segment.b));
+				return glm::normalize(toDouble(segment.a == point ? segment.b : segment.a) - toDouble(point));
 			};
 			const auto lengthOf = [&](std::size_t wall) {
 				return glm::length(toDouble(shape.geometrySegments[wall].b) - toDouble(shape.geometrySegments[wall].a));
@@ -2884,7 +2888,42 @@ namespace worldview {
 			return best;
 		}
 
-		/// What of a view paints as one (section 8.2): a region's walls that stand, a region's line walls, or a wireframe.
+		/// The lines two grounds are set apart by (section 8.4), as slopes down the screen for each step east: the
+		/// screen's own east to west line first, then the lines along the graph's walls and square to them, the seams
+		/// between two walls being square to one of them. A graph with more directions than this holds keeps the
+		/// first of them, and two grounds only a line of another slope parts keep the built order.
+		struct GroundSlopes {
+			static constexpr std::size_t   kMost = 8;
+			std::array<double, kMost> slope{};
+			std::size_t					   count = 1;
+		};
+
+		GroundSlopes groundSlopes(const std::vector<geometry::WallSegment>& walls) {
+			constexpr double kSame = 1.0e-6;
+			constexpr double kSteepest = 1.0e3; // a line this near north to south parts nothing north from south
+			GroundSlopes	 slopes;
+			const auto		 take = [&](double east, double south) {
+				  if (slopes.count == GroundSlopes::kMost || std::abs(south) >= kSteepest * std::abs(east)) {
+					  return;
+				  }
+				  const double slope = south / east;
+				  for (std::size_t index = 0; index < slopes.count; ++index) {
+					  if (std::abs(slopes.slope[index] - slope) < kSame) {
+						  return;
+					  }
+				  }
+				  slopes.slope[slopes.count++] = slope;
+			};
+			for (const geometry::WallSegment& wall : walls) {
+				const auto east = static_cast<double>(wall.b.x - wall.a.x);
+				const auto south = static_cast<double>(wall.b.y - wall.a.y);
+				take(east, south);
+				take(-south, east);
+			}
+			return slopes;
+		}
+
+		/// What of a view paints as one (section 8.4): a region's walls that stand, a region's line walls, or a wireframe.
 		struct PaintedPart {
 			std::size_t region = 0; ///< into WallBuild::regions; a wireframe has none
 			bool		wireframe = false;
@@ -2897,7 +2936,7 @@ namespace worldview {
 			std::vector<std::uint32_t> indices;
 
 			/// A part's triangles in the strip, one run a part in the order built: where they start, the box of what they
-			/// draw on the screen, and how far north and south their ground lies.
+			/// draw on the screen, and how far north and south their ground lies, measured from each line of GroundSlopes.
 			struct Run {
 				std::uint32_t part = 0;
 				std::size_t	  firstIndex = 0;
@@ -2905,13 +2944,19 @@ namespace worldview {
 				float		  maxX = std::numeric_limits<float>::lowest();
 				float		  minY = std::numeric_limits<float>::max();
 				float		  maxY = std::numeric_limits<float>::lowest();
-				double		  groundNorth = std::numeric_limits<double>::max();
-				double		  groundSouth = std::numeric_limits<double>::lowest();
+				std::array<double, GroundSlopes::kMost> groundNorth = filled(std::numeric_limits<double>::max());
+				std::array<double, GroundSlopes::kMost> groundSouth = filled(std::numeric_limits<double>::lowest());
+
+				static std::array<double, GroundSlopes::kMost> filled(double value) {
+					std::array<double, GroundSlopes::kMost> all{};
+					all.fill(value);
+					return all;
+				}
 			};
 			std::vector<Run> runs;
 
-			/// A drawn point of `part`, lifted `lift` off its ground.
-			void hold(std::uint32_t part, glm::vec2 position, double lift) {
+			/// A drawn point of `part` that stands on `ground` (groundOf).
+			void hold(std::uint32_t part, glm::vec2 position, glm::dvec2 ground, const GroundSlopes& slopes) {
 				if (runs.empty() || runs.back().part != part) {
 					runs.push_back({.part = part, .firstIndex = indices.size()});
 				}
@@ -2920,17 +2965,39 @@ namespace worldview {
 				run.maxX = std::max(run.maxX, position.x);
 				run.minY = std::min(run.minY, position.y);
 				run.maxY = std::max(run.maxY, position.y);
-				run.groundNorth = std::min(run.groundNorth, static_cast<double>(position.y) + lift);
-				run.groundSouth = std::max(run.groundSouth, static_cast<double>(position.y) + lift);
+				for (std::size_t line = 0; line < slopes.count; ++line) {
+					const double south = ground.y - slopes.slope[line] * ground.x;
+					run.groundNorth[line] = std::min(run.groundNorth[line], south);
+					run.groundSouth[line] = std::max(run.groundSouth[line], south);
+				}
 			}
 		};
 
-		/// Section 8.2, the order within a strip. The parts come in the order built, lowest first, and stay in it where
-		/// two of them meet, so a step face and its strokes lie over the lower cap they stand on. Two that do not meet
-		/// and whose drawings overlap on the screen, one's ground wholly north of the other's, paint the northern one
-		/// first whatever their heights: a low wall's cap, lifted onto the face of a taller wall behind it, is over that
-		/// face. Wireframes follow every part that stands. Where the rules cannot all hold the built order stands.
-		void paintNearerLast(StripMesh& strip, std::span<const PaintedPart> parts, std::span<const std::uint8_t> regionsMeet, std::size_t regionCount) {
+		/// The ground under a drawn point: the point set back down by its lift plane, and for a stroke the point of its
+		/// edge nearest it, since a stroke lies half outside what it outlines and its joins reach past the edge's ends.
+		glm::dvec2 groundOf(const TriangleSource& source, glm::dvec2 position) {
+			if (source.alongEdge) {
+				const glm::dvec2 along = source.to - source.from;
+				const double	 lengthSquared = glm::dot(along, along);
+				const double	 fraction = lengthSquared > 0.0 ? std::clamp(glm::dot(position - source.from, along) / lengthSquared, 0.0, 1.0) : 0.0;
+				position = source.from + along * fraction;
+			}
+			return {position.x, position.y + source.plane.at(position)};
+		}
+
+		/// Section 8.4, the order within a strip. The parts come in the order built, lowest first, and stay in it where
+		/// two of them meet and their grounds touch, so a step face and its strokes lie over the lower cap they stand
+		/// on. Two that do not, and whose drawings overlap on the screen, one's ground wholly north of the other's across one of the lines
+		/// of `slopes`, paint the northern one first whatever their heights: a low wall's cap, lifted onto the face of
+		/// a taller wall behind it, is over that face. Wireframes follow every part that stands. Where the rules run in a ring (section 8.4) the ring's
+		/// farthest region does not wait for the region the ring puts before it, and every other rule holds.
+		void paintNearerLast(
+			StripMesh&					  strip,
+			std::span<const PaintedPart>  parts,
+			std::span<const std::uint8_t> regionsMeet,
+			std::size_t					  regionCount,
+			const GroundSlopes&			  slopes
+		) {
 			std::size_t standing = 0;
 			while (standing < strip.runs.size() && !parts[strip.runs[standing].part].wireframe) {
 				++standing;
@@ -2939,6 +3006,16 @@ namespace worldview {
 				return;
 			}
 			constexpr double kApart = 1.0e-4; // metres: under it two boxes only touch, and two grounds are the same line
+			// Whether a line of `slopes` has all of `one`'s ground north of it and all of `other`'s south, the two no
+			// nearer across it than `clear`.
+			const auto northOf = [&](const StripMesh::Run& one, const StripMesh::Run& other, double clear) {
+				for (std::size_t line = 0; line < slopes.count; ++line) {
+					if (one.groundSouth[line] + clear <= other.groundNorth[line]) {
+						return true;
+					}
+				}
+				return false;
+			};
 			// before[later] holds each run that paints before `later`.
 			std::vector<std::vector<std::size_t>> before(standing);
 			bool								  moved = false;
@@ -2948,7 +3025,10 @@ namespace worldview {
 					const StripMesh::Run& late = strip.runs[second];
 					const std::size_t	  earlyRegion = parts[early.part].region;
 					const std::size_t	  lateRegion = parts[late.part].region;
-					if (earlyRegion == lateRegion || regionsMeet[earlyRegion * regionCount + lateRegion] != 0) {
+					// Two regions that meet stand one on the other's cap where their grounds touch. With ground of a
+					// third between them in this strip they meet somewhere else, and here the nearer is over the farther.
+					const bool meet = regionsMeet[earlyRegion * regionCount + lateRegion] != 0 && !northOf(early, late, kApart) && !northOf(late, early, kApart);
+					if (earlyRegion == lateRegion || meet) {
 						before[second].push_back(first);
 						continue;
 					}
@@ -2957,11 +3037,13 @@ namespace worldview {
 					if (!overlap) {
 						continue;
 					}
-					if (late.groundSouth <= early.groundNorth + kApart) {
+					// Two side by side are north of each other across one line and another, and neither is over the
+					// other: the built order stands for them.
+					if (northOf(early, late, -kApart)) {
+						before[second].push_back(first);
+					} else if (northOf(late, early, -kApart)) {
 						before[first].push_back(second);
 						moved = true;
-					} else if (early.groundSouth <= late.groundNorth + kApart) {
-						before[second].push_back(first);
 					}
 				}
 			}
@@ -2979,7 +3061,30 @@ namespace worldview {
 					}
 				}
 				if (next == standing) {
-					return; // the rules run in a ring: the built order stands
+					// Every run left waits for another, so some of them wait in a ring: from any one, back through a
+					// run it waits for until one comes round again.
+					std::vector<std::size_t> ring;
+					std::vector<std::size_t> placeInRing(standing, standing);
+					std::size_t				 at = static_cast<std::size_t>(std::find(painted.begin(), painted.end(), 0) - painted.begin());
+					while (placeInRing[at] == standing) {
+						placeInRing[at] = ring.size();
+						ring.push_back(at);
+						at = *std::find_if(before[at].begin(), before[at].end(), [&](std::size_t earlier) { return painted[earlier] == 0; });
+					}
+					ring.erase(ring.begin(), ring.begin() + static_cast<std::ptrdiff_t>(placeInRing[at]));
+					// Nothing of the ring is behind its farthest run, so what it waits for there is no nearer-over-farther
+					// rule: that one rule goes, and the rest of the ring and all outside it keep theirs.
+					std::size_t farthest = 0;
+					for (std::size_t place = 1; place < ring.size(); ++place) {
+						const StripMesh::Run& one = strip.runs[ring[place]];
+						const StripMesh::Run& other = strip.runs[ring[farthest]];
+						if (one.groundNorth[0] < other.groundNorth[0] || (one.groundNorth[0] == other.groundNorth[0] && ring[place] < ring[farthest])) {
+							farthest = place;
+						}
+					}
+					std::vector<std::size_t>& waits = before[ring[farthest]];
+					waits.erase(std::find(waits.begin(), waits.end(), ring[(farthest + 1) % ring.size()]));
+					continue;
 				}
 				painted[next] = 1;
 				order.push_back(next);
@@ -3010,6 +3115,7 @@ namespace worldview {
 			std::span<const PaintedPart>  parts,
 			std::span<const std::uint8_t> regionsMeet,
 			std::size_t					  regionCount,
+			const GroundSlopes&			  slopes,
 			std::vector<StripMesh>&		  strips
 		) {
 			const std::vector<assets::StripBand>& bands = cut.bands;
@@ -3092,7 +3198,7 @@ namespace worldview {
 					StripMesh& out = strips[strip];
 					if (from == first && to == last) {
 						for (const std::uint32_t corner : vertices) {
-							out.hold(part, whole.positions[corner], source.plane.at(glm::dvec2(whole.positions[corner])));
+							out.hold(part, whole.positions[corner], groundOf(source, glm::dvec2(whole.positions[corner])), slopes);
 							if (keptStrip[corner] != strip) {
 								keptStrip[corner] = strip;
 								keptIndex[corner] = static_cast<std::uint32_t>(out.positions.size());
@@ -3106,7 +3212,7 @@ namespace worldview {
 						if (polygon.size() >= 3) {
 							const auto base = static_cast<std::uint32_t>(out.positions.size());
 							for (const ClipVertex& vertex : polygon) {
-								out.hold(part, vertex.position, source.plane.at(glm::dvec2(vertex.position)));
+								out.hold(part, vertex.position, groundOf(source, glm::dvec2(vertex.position)), slopes);
 								out.positions.push_back(vertex.position);
 								out.colors.push_back(vertex.color);
 							}
@@ -3119,7 +3225,7 @@ namespace worldview {
 				}
 			}
 			for (StripMesh& strip : strips) {
-				paintNearerLast(strip, parts, regionsMeet, regionCount);
+				paintNearerLast(strip, parts, regionsMeet, regionCount, slopes);
 			}
 			return true;
 		}
@@ -3283,7 +3389,7 @@ namespace worldview {
 		std::vector<std::string>			 problems;
 		std::vector<construction::OpeningId> flushed;
 		WorkMesh							 whole;
-		// Section 8.2: what paints as one, and the regions that meet at a point, which keep the order built.
+		// Section 8.4: what paints as one, and the regions that meet at a point, which keep the order built.
 		std::vector<PaintedPart>  parts;
 		const auto				  beginPart = [&](const PaintedPart& part) {
 			   whole.beginPart(static_cast<std::uint32_t>(parts.size()));
@@ -3413,7 +3519,7 @@ namespace worldview {
 		assert(build.strips != nullptr && "a wall view is built with its graph's strip cut");
 		if (problems.empty()) {
 			std::vector<StripMesh> strips;
-			if (cutIntoStrips(whole, *build.strips, parts, regionsMeet, regionCount, strips)) {
+			if (cutIntoStrips(whole, *build.strips, parts, regionsMeet, regionCount, groundSlopes(shape.geometrySegments), strips)) {
 				packChunks(std::move(strips), *build.strips, build.chunkVertexBudget, view);
 			} else {
 				problems.emplace_back("a band of its footprint holds no depth strip");

@@ -3117,7 +3117,26 @@ namespace {
 		EXPECT_FALSE(boxOf(risen, wallColor).empty());
 	}
 
-	// Sections 7.1 and 8.2: what is nearer the viewer is over what is farther, whatever their heights. A U whose north
+	/// The last whole fill drawn over a point in plan metres, and whether anything toned from `under` is drawn there too.
+	struct TopFill {
+		std::optional<cedar::Color> color;
+		bool						overUnder = false;
+	};
+	TopFill topFillAt(const worldview::WallView& drawn, Vec2i64 origin, glm::dvec2 point, const cedar::Color& under) {
+		const auto x = static_cast<float>(point.x - static_cast<double>(origin.x) * 0.001);
+		const auto y = static_cast<float>(point.y - static_cast<double>(origin.y) * 0.001);
+		TopFill	   top;
+		eachStripTriangle(drawn, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
+			const bool whole = std::all_of(corners.begin(), corners.end(), [](const DrawnVertex& corner) { return corner.color.a > 0.99F; });
+			if (whole && holdsWithin(corners, x, y)) {
+				top.color = corners[0].color;
+				top.overUnder = top.overUnder || tonedFrom(corners[0].color, under);
+			}
+		});
+		return top;
+	}
+
+	// Sections 7.1 and 8.4: what is nearer the viewer is over what is farther, whatever their heights. A U whose north
 	// bar stands whole and whose south bar is a quarter built, the bars 0.02 m (nearer than the outline is wide), 0.1 m,
 	// 0.25 m, and 0.5 m apart, square to the screen and turned, in both views, the wall that joins them at either
 	// height: over the middle of the south bar's cap, which the full-height view lifts onto the north bar's face, the
@@ -3129,24 +3148,6 @@ namespace {
 		const cedar::Color near{0.2F, 0.2F, 0.8F, 1.0F};
 		const cedar::Color between{0.2F, 0.7F, 0.2F, 1.0F};
 		const double	   wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
-		// The last whole fill drawn over a point in plan metres, and whether anything in `under` is drawn there too.
-		struct Top {
-			std::optional<cedar::Color> color;
-			bool						overUnder = false;
-		};
-		const auto topmostAt = [&](const worldview::WallView& drawn, glm::dvec2 point, const cedar::Color& under) {
-			const auto x = static_cast<float>(point.x - static_cast<double>(origin.x) * 0.001);
-			const auto y = static_cast<float>(point.y - static_cast<double>(origin.y) * 0.001);
-			Top		   top;
-			eachStripTriangle(drawn, [&](std::size_t, const std::array<DrawnVertex, 3>& corners) {
-				const bool whole = std::all_of(corners.begin(), corners.end(), [](const DrawnVertex& corner) { return corner.color.a > 0.99F; });
-				if (whole && holdsWithin(corners, x, y)) {
-					top.color = corners[0].color;
-					top.overUnder = top.overUnder || tonedFrom(corners[0].color, under);
-				}
-			});
-			return top;
-		};
 		std::size_t overlapped = 0;
 		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
 			look = wallLook;
@@ -3177,7 +3178,7 @@ namespace {
 							for (const double along : {1000.0, 2000.0, 3000.0}) {
 								const Vec2i64	 ground = at(along, gap + 200.0);
 								const glm::dvec2 onTheCap{static_cast<double>(ground.x) * 0.001, static_cast<double>(ground.y) * 0.001 - 13.0 * liftOf};
-								const Top		 top = topmostAt(drawn, onTheCap, far);
+								const TopFill	 top = topFillAt(drawn, origin, onTheCap, far);
 								ASSERT_TRUE(top.color.has_value()) << degrees << " degrees, " << gap << " mm, " << density << " px a metre";
 								EXPECT_TRUE(sameColor(*top.color, near))
 									<< "the far wall is drawn over the near one's cap: " << worldview::wallViewName(look) << ", " << degrees << " degrees, " << gap
@@ -3198,7 +3199,7 @@ namespace {
 				const worldview::WallView inLine = view();
 				ASSERT_TRUE(inLine.error.empty()) << inLine.error;
 				for (const double south : {2350.0, 2400.0, 3000.0}) {
-					const Top top = topmostAt(inLine, {0.0, south * 0.001 - 34.0 * liftOf}, far);
+					const TopFill top = topFillAt(inLine, origin, {0.0, south * 0.001 - 34.0 * liftOf}, far);
 					ASSERT_TRUE(top.color.has_value()) << south;
 					EXPECT_TRUE(sameColor(*top.color, near))
 						<< "the northern wall is drawn over the southern one's cap: " << worldview::wallViewName(look) << ", " << density << " px a metre, " << south;
@@ -3207,6 +3208,167 @@ namespace {
 			}
 		}
 		EXPECT_GT(overlapped, 0U) << "no sample lay over the far wall, so nothing was tested";
+	}
+
+	// Section 8.4: where the two rules of a strip's order contradict each other, nearer over farther still holds, in
+	// the ring of regions that contradict and beside it. Walls in one line north to south, in both views, square to
+	// the screen and turned, each wall its own colour: over a nearer wall's cap the last fill drawn is that wall's.
+	// The chain: whole, two thirds built, a tenth built, heights falling toward the viewer, which contradicts
+	// nothing, since a low near wall's cap lifts onto nothing of a far one. The ring: whole, a short low wall, and a
+	// wall two thirds built, with a wall four fifths built round the side from the first joint to the third, so the
+	// far wall is before the near one it is behind, the near one before the side wall it meets, and the side wall
+	// before the far wall it meets. South of either, in the same strip and no part of the ring, a second pair: a wall
+	// nine tenths built, a low wall 0.1 m long, shorter than a stroke's mitre reaches, and a wall three fifths
+	// built, whose cap lifts onto the taller wall's step face. And a U 0.02, 0.05, and 0.3 m across, the far bar
+	// whole, the side wall lower and the near bar lower still, open and closed: closed, the far bar and the second
+	// side wall are one whole region that meets the near bar at the U's far end, and the first side wall is low, so
+	// in the strip the three share the near bar's corner is over the far bar's step face.
+	TEST_F(WallViewTest, NearerOverFartherHoldsWhereTheRulesContradict) {
+		fullHeightSteps = 50;
+		const cedar::Color far{0.8F, 0.2F, 0.2F, 1.0F};
+		const cedar::Color low{0.2F, 0.7F, 0.2F, 1.0F};
+		const cedar::Color near{0.2F, 0.2F, 0.8F, 1.0F};
+		const cedar::Color side{0.8F, 0.8F, 0.1F, 1.0F};
+		const cedar::Color tall{0.7F, 0.1F, 0.7F, 1.0F};
+		const cedar::Color stub{0.4F, 0.5F, 0.6F, 1.0F};
+		const cedar::Color last{0.1F, 0.7F, 0.8F, 1.0F};
+		const double	   wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		// A cap's own fill: its colour, or its highlight, the colour lightened alike in every channel.
+		const auto capOf = [](const cedar::Color& drawn, const cedar::Color& color) {
+			const float lightened = (drawn.r - color.r) / (1.0F - color.r);
+			return lightened > -1e-3F && lightened < 0.5F && std::abs(drawn.g - (color.g + (1.0F - color.g) * lightened)) < 1e-3F &&
+				   std::abs(drawn.b - (color.b + (1.0F - color.b) * lightened)) < 1e-3F;
+		};
+		const auto		   nameOf = [&](const cedar::Color& drawn) {
+			for (const auto& [color, name] : std::initializer_list<std::pair<cedar::Color, const char*>>{
+					 {far, "far"}, {low, "low"}, {near, "near"}, {side, "side"}, {tall, "tall"}, {stub, "stub"}, {last, "last"}}) {
+				if (tonedFrom(drawn, color)) {
+					return std::string(name) + (sameColor(drawn, color) ? " wall's cap" : " wall's face");
+				}
+			}
+			return std::string("outline");
+		};
+		std::size_t		   overTheFarWall = 0;
+		std::size_t		   overTheTallWall = 0;
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			look = wallLook;
+			const double liftOf = wallHeight * static_cast<double>(worldview::wallLiftFor(look, config)) / 50.0;
+			for (const float density : {24.0F, 96.0F}) {
+				pixelsPerMeter = density;
+				for (const double degrees : {0.0, 20.0, 45.0, 301.3}) {
+					const double radians = degrees * std::numbers::pi / 180.0;
+					const auto	 at = [&](double east, double south) {
+						  return Vec2i64{
+							  std::llround(east * std::cos(radians) - south * std::sin(radians)),
+							  std::llround(east * std::sin(radians) + south * std::cos(radians)),
+						  };
+					};
+					// The last fill over a wall's cap, `steps` up from a point of its ground.
+					const auto overTheCap = [&](const worldview::WallView& drawn, double east, double south, double steps, const cedar::Color& under) {
+						const Vec2i64 ground = at(east, south);
+						return topFillAt(
+							drawn, origin, {static_cast<double>(ground.x) * 0.001, static_cast<double>(ground.y) * 0.001 - steps * liftOf}, under
+						);
+					};
+					const auto where = [&](const char* plan, double length, double from) {
+						return std::string(plan) + ": " + worldview::wallViewName(look) + ", " + std::to_string(degrees) + " degrees, " +
+							   std::to_string(density) + " px a metre, the low wall " + std::to_string(length) + " mm, " + std::to_string(from) + " mm in";
+					};
+					for (const bool ringed : {false, true}) {
+						// A wall that leaves the first joint at a slant trims the low wall past 100 mm of it.
+						for (const double lowLength : {ringed ? 250.0 : 100.0, ringed ? 400.0 : 300.0}) {
+							world = construction::ConstructionWorld();
+							const double	firstJoint = 2000.0;
+							const double	secondJoint = firstJoint + lowLength;
+							const double	thirdJoint = secondJoint + 2000.0;
+							const double	fourthJoint = thirdJoint + 2000.0;
+							const double	fifthJoint = fourthJoint + 100.0;
+							const SegmentId northern = wall(at(0.0, 0.0), at(0.0, firstJoint));
+							const SegmentId between = wall(at(0.0, firstJoint), at(0.0, secondJoint));
+							const SegmentId southern = wall(at(0.0, secondJoint), at(0.0, thirdJoint));
+							const SegmentId taller = wall(at(0.0, thirdJoint), at(0.0, fourthJoint));
+							const SegmentId shortStub = wall(at(0.0, fourthJoint), at(0.0, fifthJoint));
+							const SegmentId southernmost = wall(at(0.0, fifthJoint), at(0.0, fifthJoint + 2000.0));
+							segmentColor = {{northern, far}, {between, low}, {southern, near}, {taller, tall}, {shortStub, stub}, {southernmost, last}};
+							heightStepsOf = {{taller, 45}, {shortStub, 3}, {southernmost, 30}};
+							const double nearSteps = ringed ? 34.0 : 5.0;
+							if (ringed) {
+								const SegmentId out = wall(at(0.0, firstJoint), at(2000.0, (firstJoint + thirdJoint) * 0.5));
+								const SegmentId back = wall(at(2000.0, (firstJoint + thirdJoint) * 0.5), at(0.0, thirdJoint));
+								segmentColor[out] = side;
+								segmentColor[back] = side;
+								heightStepsOf[out] = 40;
+								heightStepsOf[back] = 40;
+								heightStepsOf[between] = 5;
+								heightStepsOf[southern] = 34;
+							} else {
+								heightStepsOf[between] = 34;
+								heightStepsOf[southern] = 5;
+							}
+							const worldview::WallView drawn = view();
+							ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+							for (const double from : {150.0, 250.0, 400.0}) {
+								const TopFill onTheNear = overTheCap(drawn, 23.0, secondJoint + from, nearSteps, far);
+								ASSERT_TRUE(onTheNear.color.has_value()) << where(ringed ? "ring" : "chain", lowLength, from);
+								EXPECT_TRUE(capOf(*onTheNear.color, near))
+									<< "the " << nameOf(*onTheNear.color) << " is drawn over the near wall's cap, " << where(ringed ? "ring" : "chain", lowLength, from);
+								overTheFarWall += onTheNear.overUnder ? 1 : 0;
+								const TopFill onTheLast = overTheCap(drawn, 23.0, fifthJoint + from, 30.0, tall);
+								ASSERT_TRUE(onTheLast.color.has_value()) << where(ringed ? "ring" : "chain", lowLength, from);
+								EXPECT_TRUE(capOf(*onTheLast.color, last))
+									<< "the " << nameOf(*onTheLast.color) << " is drawn over the last wall's cap, " << where(ringed ? "ring" : "chain", lowLength, from);
+								overTheTallWall += onTheLast.overUnder ? 1 : 0;
+							}
+						}
+					}
+					for (const bool closed : {false, true}) {
+						for (const double gap : {20.0, 50.0, 300.0}) {
+							for (const std::uint16_t nearSteps : {std::uint16_t{5}, std::uint16_t{13}}) {
+								world = construction::ConstructionWorld();
+								const double	southBar = gap + 200.0;
+								const SegmentId north = wall(at(0.0, 0.0), at(3000.0, 0.0));
+								const SegmentId west = wall(at(0.0, 0.0), at(0.0, southBar));
+								const SegmentId south = wall(at(0.0, southBar), at(3000.0, southBar));
+								segmentColor = {{north, far}, {west, side}, {south, near}};
+								heightStepsOf = {{west, 34}, {south, nearSteps}};
+								if (closed) {
+									const SegmentId east = wall(at(3000.0, 0.0), at(3000.0, southBar));
+									segmentColor[east] = far;
+									heightStepsOf[west] = 3;
+								}
+								const worldview::WallView drawn = view();
+								ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+								if (closed && degrees == 0.0) {
+									// In the strip the three walls share, the near bar's corner past the low side wall.
+									const TopFill top = overTheCap(drawn, 23.0, southBar + 50.0, static_cast<double>(nearSteps), far);
+									ASSERT_TRUE(top.color.has_value()) << where("closed U", gap, 23.0);
+									EXPECT_TRUE(capOf(*top.color, near))
+										<< "the " << nameOf(*top.color) << " is drawn over the near bar's corner, " << where("closed U", gap, 23.0)
+										<< ", the near bar " << nearSteps << " steps";
+									overTheFarWall += top.overUnder ? 1 : 0;
+								}
+								// Turned, the side wall's end is nearer than the near bar beside it and rightly over it there.
+								for (const double east : {150.0, 250.0, 1000.0, 2000.0}) {
+									if (degrees != 0.0 && east < 1000.0) {
+										continue;
+									}
+									for (const double across : {-60.0, 7.0, 60.0}) {
+										const TopFill top = overTheCap(drawn, east, southBar + across, static_cast<double>(nearSteps), far);
+										ASSERT_TRUE(top.color.has_value()) << where(closed ? "closed U" : "U", gap, east);
+										EXPECT_TRUE(capOf(*top.color, near))
+											<< "the " << nameOf(*top.color) << " is drawn over the near bar's cap, " << where(closed ? "closed U" : "U", gap, east) << ", "
+											<< across << " mm across, the near bar " << nearSteps << " steps";
+										overTheFarWall += top.overUnder ? 1 : 0;
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		EXPECT_GT(overTheFarWall, 0U) << "no sample lay over the far wall, so nothing was tested";
+		EXPECT_GT(overTheTallWall, 0U) << "no sample lay over the taller wall, so nothing was tested";
 	}
 
 	// Sections 7.1 and 8.2: a wireframe's lines are over the wall rising inside them wherever the two cross, in every
@@ -3417,7 +3579,9 @@ namespace {
 
 	// Sections 5.6, 7.8, and 8.2 as work goes on, on walls at an angle, in both views, at a level that cuts notches.
 	// Walls under work round a corner, at a crossing, and in line at two thicknesses, the joining walls half as far
-	// along; a wall under work with a door and a window; and a built wall with both being torn down. At each step, two
+	// along; three in one line, the middle one short, and a U whose bars stand 0.05 m apart, each wall lower than the
+	// one before, the last a tenth as far along; a wall under work with a door and a window; and a built wall with
+	// both being torn down. At each step, two
 	// of them neighbours: the view builds, the strips tile every chunk and cover what the uncut view covers in each
 	// colour, and what stands measures no less than at the step before but for 5.6's bound a metre of outline. A
 	// blueprint with no work done is its wireframe alone, and the wireframe is the same at every step after; at the
@@ -3430,8 +3594,10 @@ namespace {
 		static constexpr std::array kDegrees{301.3};
 		static constexpr std::array kThicknesses{"Standard"};
 		static constexpr std::array kDensities{48.0F};
-		enum class Plan : std::uint8_t { Alone, Corner, Tee, Crossing, InLineUnlike, Openings, TornDown, TornDownOpenings };
-		static constexpr std::array kPlans{Plan::Corner, Plan::Crossing, Plan::InLineUnlike, Plan::Openings, Plan::TornDownOpenings};
+		enum class Plan : std::uint8_t { Alone, Corner, Tee, Crossing, InLineUnlike, DescendingChain, NarrowU, Openings, TornDown, TornDownOpenings };
+		static constexpr std::array kPlans{
+			Plan::Corner, Plan::Crossing, Plan::InLineUnlike, Plan::DescendingChain, Plan::NarrowU, Plan::Openings, Plan::TornDownOpenings
+		};
 		fullHeightSteps = 50;
 		const assets::StyleColor& glassStyle = assets::ConstructionRegistry::Get().rendering().opening.glassColor;
 		const cedar::Color		  glass{glassStyle.r, glassStyle.g, glassStyle.b, glassStyle.a};
@@ -3440,6 +3606,7 @@ namespace {
 		struct Laid {
 			std::vector<SegmentId> leading; // at the step
 			std::vector<SegmentId> joining; // half as far along
+			std::vector<SegmentId> trailing; // a tenth as far along
 		};
 		const auto lay = [&](Plan plan, double degrees, const std::string& thickness, FoundationState state) {
 			world = construction::ConstructionWorld();
@@ -3466,7 +3633,20 @@ namespace {
 				laid.joining = {wall(at(2500.0, 0.0), at(5000.0, 0.0), other, state)};
 				return laid;
 			}
+			if (plan == Plan::DescendingChain) {
+				laid.leading = {wall(at(0.0, 0.0), at(2500.0, 0.0), thickness, state)};
+				laid.joining = {wall(at(2500.0, 0.0), at(2800.0, 0.0), thickness, state)};
+				laid.trailing = {wall(at(2800.0, 0.0), at(5300.0, 0.0), thickness, state)};
+				return laid;
+			}
 			laid.leading = {wall(at(0.0, 0.0), at(5000.0, 0.0), thickness, state)};
+			if (plan == Plan::NarrowU) {
+				const double apart =
+					static_cast<double>(construction::wallGraphShapes(world, config.walls.taperFraction).front().geometrySegments.front().halfThicknessMm) * 2.0 +
+					50.0;
+				laid.joining = {wall(at(0.0, 0.0), at(0.0, apart), thickness, state)};
+				laid.trailing = {wall(at(0.0, apart), at(5000.0, apart), thickness, state)};
+			}
 			if (plan == Plan::Corner) {
 				laid.joining = {wall(at(5000.0, 0.0), at(5000.0, 3000.0), thickness, state)};
 			}
@@ -3551,6 +3731,9 @@ namespace {
 								}
 								for (const SegmentId segment : laid.joining) {
 									heightStepsOf[segment] = static_cast<std::uint16_t>(steps == 50 ? 50 : steps / 2);
+								}
+								for (const SegmentId segment : laid.trailing) {
+									heightStepsOf[segment] = static_cast<std::uint16_t>(steps == 50 ? 50 : steps / 10);
 								}
 								asOneStrip = true;
 								const worldview::WallView whole = view();
