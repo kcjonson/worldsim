@@ -33,16 +33,14 @@
 // v[i] (the apex), measured as the exact distance from that apex to the nearest
 // COMMON-KNOWLEDGE obstacle feature in the wedge, the mesh edge included (outside
 // the mesh is impassable); edgeClearWidthMm[i] is a door gap's clear width on a
-// portal edge. See NavMesh.cpp for the exact-integer adaptation (no bare point
+// portal edge. See CorridorWidth.h for the exact-integer adaptation (no bare point
 // obstacles; clearance is distance-to-feature, never edge length, so a sliver
 // away from obstacles and the mesh edge stays unconstrained).
 //
-// DEFERRED (still not implemented): clearance against BELIEF-DEPENDENT walls
-// (faceBlocker > 0). Those widths vary per agent belief and only bite oversized
-// agents in built corridors. The input does not guarantee every gap between two
-// blocked rings is wide enough to walk, and a corridor through a narrower one is
-// still found. Width filtering here covers
-// common-knowledge terrain/obstacles, the mesh edge, and door gaps only.
+// Walls (faceBlocker > 0) are left out of the stored widths because which of them
+// block depends on the agent's belief. A path query measures the same width again
+// against the walls its belief holds wherever the stored width admits the agent
+// (PathQuery.cpp), so no gap between walls narrower than the agent is routed.
 
 namespace geometry::nav {
 
@@ -100,8 +98,8 @@ namespace geometry::nav {
 	};
 
 	// A door portal: an open gap in a blocked band that agents may cross. (a, b)
-	// are the gap's two endpoints as exact mesh vertices. `clearWidthMm` is kept
-	// for the deferred width-filtering pass.
+	// are the gap's two endpoints as exact mesh vertices. `clearWidthMm` gates an
+	// agent's crossing (NavTriangle::edgeClearWidthMm).
 	struct DoorPortal {
 		std::int64_t openingId	  = kNoOpening;
 		Vec2i64		 a, b;

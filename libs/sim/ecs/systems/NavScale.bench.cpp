@@ -354,7 +354,7 @@ namespace {
 						++none;
 						continue;
 					}
-					steps.push_back(static_cast<double>(t.result.expansions));
+					steps.push_back(static_cast<double>(t.result.work));
 					ms.push_back(t.us / 1000.0);
 				}
 			}

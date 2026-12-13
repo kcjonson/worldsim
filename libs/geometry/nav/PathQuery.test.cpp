@@ -1,6 +1,7 @@
 #include "PathQuery.h"
 #include "../core/Vec2i64.h"
 #include "../predicates/Predicates.h"
+#include "CorridorWidth.h"
 #include "LimitPolygon.h"
 #include "NavMesh.h"
 #include "PatchableMesh.h"
@@ -803,6 +804,226 @@ TEST(PathQuery, DoorRejectsAgentWiderThanClearWidth) {
 	EXPECT_TRUE(tooWide.points.empty());
 }
 
+// ---------------------------------------------------------------------------
+// Corridor width against walls: the stored widths leave walls out, since which walls block
+// depends on belief, and the query measures the same width again against the walls its
+// belief holds. A gap between two walls narrower than the disc is refused.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+	constexpr std::int64_t kWestWall = 10;
+	constexpr std::int64_t kEastWall = 11;
+
+	// Two walls across a 4 x 2 m box, their ends `gap` mm apart from x = 1800: the only way
+	// from below to above. The east one is a wall, or water with `eastTag` < 0.
+	NavMeshInput buildWallGap(std::int64_t gap, std::int64_t eastTag = kEastWall) {
+		NavMeshInput in;
+		in.polygons.push_back(border({{0, 0}, {4000, 0}, {4000, 2000}, {0, 2000}}));
+		in.polygons.push_back(blocked({{0, 900}, {1800, 900}, {1800, 1100}, {0, 1100}}, kWestWall));
+		in.polygons.push_back(blocked({{1800 + gap, 900}, {4000, 900}, {4000, 1100}, {1800 + gap, 1100}}, eastTag));
+		return in;
+	}
+
+	Vec2i64 belowWallGap(std::int64_t gap) {
+		return {1800 + gap / 2, 300};
+	}
+	Vec2i64 aboveWallGap(std::int64_t gap) {
+		return {1800 + gap / 2, 1700};
+	}
+
+	bool passesWallGap(const NavMesh& m, std::int64_t gap, std::int64_t radius, const BeliefFilter& belief = {}) {
+		return pathThrough(m, belowWallGap(gap), aboveWallGap(gap), radius, belief).reachable;
+	}
+
+	std::unordered_set<std::uint64_t> knowing(std::initializer_list<std::int64_t> segments) {
+		std::unordered_set<std::uint64_t> out;
+		for (const std::int64_t s : segments) {
+			out.insert(static_cast<std::uint64_t>(s));
+		}
+		return out;
+	}
+
+} // namespace
+
+// The thresholds are exact, as they are between water: a 400 mm gap refuses a disc of radius
+// 300 and passes 200, and a 600 mm gap passes 300 and refuses 301.
+TEST(PathQuery, WallGapRefusesADiscWiderThanIt) {
+	const NavMesh narrow = buildNavMesh(buildWallGap(400));
+	EXPECT_FALSE(passesWallGap(narrow, 400, 300));
+	EXPECT_TRUE(passesWallGap(narrow, 400, 200));
+	EXPECT_FALSE(passesWallGap(narrow, 400, 201));
+	const NavMesh wide = buildNavMesh(buildWallGap(600));
+	EXPECT_TRUE(passesWallGap(wide, 600, 300));
+	EXPECT_FALSE(passesWallGap(wide, 600, 301));
+}
+
+// A wall a belief does not know is absent, so the gap is refused only when both walls are known.
+TEST(PathQuery, WallGapCountsOnlyTheWallsTheBeliefKnows) {
+	const NavMesh							m = buildNavMesh(buildWallGap(400));
+	const std::unordered_set<std::uint64_t> noOpenings;
+	const std::unordered_set<std::uint64_t> both = knowing({kWestWall, kEastWall});
+	const std::unordered_set<std::uint64_t> west = knowing({kWestWall});
+	const std::unordered_set<std::uint64_t> east = knowing({kEastWall});
+	const std::unordered_set<std::uint64_t> none;
+	EXPECT_FALSE(passesWallGap(m, 400, 300, {&both, &noOpenings}));
+	EXPECT_TRUE(passesWallGap(m, 400, 300, {&west, &noOpenings}));
+	EXPECT_TRUE(passesWallGap(m, 400, 300, {&east, &noOpenings}));
+	EXPECT_TRUE(passesWallGap(m, 400, 300, {&none, &noOpenings}));
+}
+
+// A wall ending in a point 300 mm short of another wall's flat side: the gap is from that
+// vertex to the side, and passes a disc of 300 mm and no wider.
+TEST(PathQuery, WallEndBesideAWallSideIsTheirGap) {
+	NavMeshInput in;
+	in.polygons.push_back(border({{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}));
+	in.polygons.push_back(blocked({{-10, 2000}, {4010, 2000}, {4010, 2200}, {-10, 2200}}, 20));
+	in.polygons.push_back(blocked({{1800, -10}, {2200, -10}, {2000, 1700}}, 21));
+	const NavMesh m = buildNavMesh(in);
+	const Vec2i64 west{500, 1000};
+	const Vec2i64 east{3500, 1000};
+	EXPECT_TRUE(pathThrough(m, west, east, 150).reachable);
+	EXPECT_FALSE(pathThrough(m, west, east, 151).reachable);
+	EXPECT_FALSE(pathThrough(m, west, east, 300).reachable);
+}
+
+namespace {
+
+	// Floored distance from p to segment [a, b], exact for these sizes in double: every
+	// difference is formed in integers first.
+	double distanceToSegmentMm(const Vec2i64& p, const Vec2i64& a, const Vec2i64& b) {
+		const double abx = static_cast<double>(b.x - a.x);
+		const double aby = static_cast<double>(b.y - a.y);
+		const double apx = static_cast<double>(p.x - a.x);
+		const double apy = static_cast<double>(p.y - a.y);
+		const double t	 = std::clamp((apx * abx + apy * aby) / (abx * abx + aby * aby), 0.0, 1.0);
+		const double dx	 = apx - t * abx;
+		const double dy	 = apy - t * aby;
+		return std::sqrt(dx * dx + dy * dy);
+	}
+
+} // namespace
+
+// Two walls in a line with a gap between their ends, the whole layout turned through 360
+// angles, near the origin and 20 km out, so every corner is rounded to the millimetre
+// differently: each gap narrower than the disc is refused and each at or over it passes. The
+// gap is the least distance between the two rounded end edges.
+TEST(PathQuery, WallGapAtAnyAngleRefusesExactlyBelowTheDisc) {
+	constexpr std::int64_t kRadius = 300;
+	int					   refused = 0;
+	int					   passed  = 0;
+	for (const Vec2i64 origin : {Vec2i64{0, 0}, Vec2i64{20'000'000, -7'000'000}}) {
+		for (int step = 0; step < 360; ++step) {
+			const double angle = 2.0 * 3.14159265358979323846 * step / 360.0;
+			const double ux	   = std::cos(angle);
+			const double uy	   = std::sin(angle);
+			auto		 at	   = [&](double along, double across) {
+				   return Vec2i64{origin.x + std::llround(along * ux - across * uy), origin.y + std::llround(along * uy + across * ux)};
+			};
+			for (const std::int64_t gap : {500, 599, 600, 601}) {
+				const double west = -static_cast<double>(gap / 2);
+				const double east = static_cast<double>(gap - gap / 2);
+				NavMeshInput in;
+				in.polygons.push_back(border({at(-3000, -3000), at(3000, -3000), at(3000, 3000), at(-3000, 3000)}));
+				const std::vector<Vec2i64> westWall = {at(-5000, -100), at(west, -100), at(west, 100), at(-5000, 100)};
+				const std::vector<Vec2i64> eastWall = {at(east, -100), at(5000, -100), at(5000, 100), at(east, 100)};
+				in.polygons.push_back(blocked(westWall, kWestWall));
+				in.polygons.push_back(blocked(eastWall, kEastWall));
+				const double actual = std::min({distanceToSegmentMm(westWall[1], eastWall[0], eastWall[3]), distanceToSegmentMm(westWall[2], eastWall[0], eastWall[3]),
+												distanceToSegmentMm(eastWall[0], westWall[1], westWall[2]), distanceToSegmentMm(eastWall[3], westWall[1], westWall[2])});
+				if (std::abs(actual - 2.0 * kRadius) < 1e-6 && actual != 2.0 * kRadius) {
+					continue; // too near the threshold to say in double which side it is on
+				}
+				const bool	  fits	   = actual >= 2.0 * kRadius;
+				const NavMesh m		   = buildNavMesh(in);
+				const bool	  reachable = pathThrough(m, at(0, -1500), at(0, 1500), kRadius).reachable;
+				EXPECT_EQ(reachable, fits) << "angle step " << step << " origin (" << origin.x << ", " << origin.y << ") gap " << gap << " actual " << actual;
+				(reachable ? passed : refused) += 1;
+			}
+		}
+	}
+	EXPECT_GT(refused, 360);
+	EXPECT_GT(passed, 720);
+}
+
+// A wall beside water: the gap between them is refused when the wall is known, and a belief
+// that has not seen the wall walks through where it stands.
+TEST(PathQuery, WallBesideWaterRefusesItsGapOnlyWhenTheWallIsKnown) {
+	const NavMesh							m = buildNavMesh(buildWallGap(400, -11));
+	const std::unordered_set<std::uint64_t> noOpenings;
+	const std::unordered_set<std::uint64_t> wall = knowing({kWestWall});
+	const std::unordered_set<std::uint64_t> none;
+	EXPECT_FALSE(passesWallGap(m, 400, 300));
+	EXPECT_FALSE(passesWallGap(m, 400, 300, {&wall, &noOpenings}));
+	EXPECT_TRUE(passesWallGap(m, 400, 300, {&none, &noOpenings}));
+	EXPECT_TRUE(passesWallGap(m, 400, 150, {&wall, &noOpenings}));
+}
+
+// A 0.9 m door in a wall, its span a door face between the wall's flanks as construction
+// builds it: the walls either side are 0.9 m apart, so a colonist passes, and a disc wider
+// than the door's clear width does not.
+TEST(PathQuery, DoorBetweenWallsPassesUpToItsClearWidth) {
+	NavMeshInput in;
+	in.polygons.push_back(border({{-2000, -2000}, {4000, -2000}, {4000, 4000}, {-2000, 4000}}));
+	in.polygons.push_back(blocked({{0, 1800}, {2000, 1800}, {2000, 2000}, {0, 2000}}, kSegN));
+	in.polygons.push_back(blocked({{0, 0}, {200, 0}, {200, 2000}, {0, 2000}}, kSegW));
+	in.polygons.push_back(blocked({{1800, 0}, {2000, 0}, {2000, 2000}, {1800, 2000}}, kSegE));
+	in.polygons.push_back(blocked({{0, 0}, {550, 0}, {550, 200}, {0, 200}}, kSegS));
+	in.polygons.push_back(doorSpan({{550, 0}, {1450, 0}, {1450, 200}, {550, 200}}, kSegS, kDoorOp));
+	in.polygons.push_back(blocked({{1450, 0}, {2000, 0}, {2000, 200}, {1450, 200}}, kSegS));
+	in.doors.push_back({kDoorOp, {550, 100}, {1450, 100}, 900});
+	const NavMesh m = buildNavMesh(in);
+
+	EXPECT_TRUE(pathThrough(m, kOutside, kInside, 300).reachable);
+	EXPECT_TRUE(pathThrough(m, kOutside, kInside, 450).reachable) << "diameter 900 is the clear width";
+	EXPECT_FALSE(pathThrough(m, kOutside, kInside, 451).reachable);
+	const std::unordered_set<std::uint64_t> walls = knowing({kSegS, kSegN, kSegW, kSegE});
+	const std::unordered_set<std::uint64_t> door  = knowing({kDoorOp});
+	EXPECT_TRUE(pathThrough(m, kOutside, kInside, 300, BeliefFilter{&walls, &door}).reachable);
+}
+
+// A junction's face stands for every wall in its group (a seam closure's the same way): a
+// belief that knows any one of them measures the gap from it. Here the junction runs beside
+// water, 400 mm short of wall 40; believed absent, the gap is the 600 mm from the water. Its
+// walls stand well away from the gap.
+TEST(PathQuery, KnowingOneWallOfAJunctionMeasuresTheGapFromIt) {
+	constexpr std::int64_t kSouthArm = 30;
+	constexpr std::int64_t kNorthArm = 31;
+	constexpr std::int64_t kFarWall	 = 40;
+	NavMeshInput		   in;
+	in.polygons.push_back(border({{0, 0}, {4000, 0}, {4000, 2000}, {0, 2000}}));
+	in.polygons.push_back(water({{-10, -10}, {1800, -10}, {1800, 2010}, {-10, 2010}}, -5));
+	NavInputPolygon junction = blocked({{1800, -10}, {2000, -10}, {2000, 2010}, {1800, 2010}}, kBlockerGroupTagBase + 5);
+	junction.blockerGroup	 = {kSouthArm, kNorthArm};
+	in.polygons.push_back(std::move(junction));
+	in.polygons.push_back(blocked({{3600, 200}, {3800, 200}, {3800, 300}, {3600, 300}}, kSouthArm));
+	in.polygons.push_back(blocked({{3600, 1700}, {3800, 1700}, {3800, 1800}, {3600, 1800}}, kNorthArm));
+	in.polygons.push_back(blocked({{2400, 900}, {4010, 900}, {4010, 1100}, {2400, 1100}}, kFarWall));
+	const NavMesh m = buildNavMesh(in);
+	const Vec2i64 below{2200, 300};
+	const Vec2i64 above{2200, 1700};
+
+	const std::unordered_set<std::uint64_t> noOpenings;
+	const std::unordered_set<std::uint64_t> northAndFar = knowing({kNorthArm, kFarWall});
+	const std::unordered_set<std::uint64_t> southAndFar = knowing({kSouthArm, kFarWall});
+	const std::unordered_set<std::uint64_t> farOnly		= knowing({kFarWall});
+	EXPECT_FALSE(pathThrough(m, below, above, 300).reachable);
+	EXPECT_FALSE(pathThrough(m, below, above, 300, BeliefFilter{&northAndFar, &noOpenings}).reachable);
+	EXPECT_FALSE(pathThrough(m, below, above, 300, BeliefFilter{&southAndFar, &noOpenings}).reachable);
+	EXPECT_TRUE(pathThrough(m, below, above, 300, BeliefFilter{&farOnly, &noOpenings}).reachable);
+}
+
+// A walker held at a gap's mouth, his disc over the gap's corners as one routed into a crack
+// before this gate was, stands in a triangle the gate does not judge (the start's), so he is
+// routed away; never on through the gap.
+TEST(PathQuery, StartAtATooNarrowWallGapsMouthRoutesAway) {
+	const NavMesh m = buildNavMesh(buildWallGap(400));
+	const Vec2i64 atMouth{2000, 880};
+	EXPECT_TRUE(pathThrough(m, atMouth, belowWallGap(400), 300).reachable);
+	EXPECT_TRUE(pathThrough(m, atMouth, {3500, 300}, 300).reachable);
+	EXPECT_FALSE(pathThrough(m, atMouth, aboveWallGap(400), 300).reachable);
+}
+
 TEST(PathQuery, ObtuseVertexPinchIsRespected) {
 	// Two triangular obstacles (CK) with tips facing each other across the channel,
 	// tips at (1700,1000) and (2300,1000). The binding constriction is the 600 mm
@@ -1274,12 +1495,14 @@ namespace {
 		return rects;
 	}
 
-	NavMesh buildRefereeMesh(const std::vector<Rect>& rects) {
+	// The rects as placed obstacles (common knowledge), or with `walls` as walls, each its own id.
+	NavMesh buildRefereeMesh(const std::vector<Rect>& rects, bool walls = false) {
 		NavMeshInput in;
 		in.polygons.push_back({{{0, 0}, {6000, 0}, {6000, 4000}, {0, 4000}}, false, 1});
-		std::int64_t id = -40;
+		std::int64_t id = walls ? 40 : -40;
 		for (const Rect& r : rects) {
-			in.polygons.push_back({{{r.x0, r.y0}, {r.x1, r.y0}, {r.x1, r.y1}, {r.x0, r.y1}}, true, id--});
+			in.polygons.push_back({{{r.x0, r.y0}, {r.x1, r.y0}, {r.x1, r.y1}, {r.x0, r.y1}}, true, id});
+			id += walls ? 1 : -1;
 		}
 		return buildNavMesh(in);
 	}
@@ -1482,74 +1705,111 @@ TEST(PathQuery, ShortestWalksWrapWallEnds) {
 	::testing::Test::RecordProperty("worstExcessPermille", std::to_string(1000.0 * worst));
 }
 
-// The same layouts for a disc of the colonists' radius, against the referee with every rect
-// grown by the radius and the box's edge, a wall like any rect, moved in by it: its walks
-// keep the radius from each, rounding a corner on the grown square's corner where the disc
-// could cut the arc, so it is no shorter than the disc's shortest walk. A walk longer than
-// it by more than kDiscSlackMm took a longer corridor than it needed.
-TEST(PathQuery, ShortestDiscWalksWrapWallEnds) {
-	constexpr std::int64_t kRadius		= 300;
-	constexpr double	   kDiscSlackMm = 4.0;
-	int					   checked		= 0;
-	int					   longer		= 0;
-	int					   refused		= 0; // the referee finds a way the walk does not
-	double				   worst		= 0.0;
-	double				   worstMm		= 0.0;
-	for (std::uint32_t seed = 0; seed < 600; ++seed) {
-		std::mt19937			rng(seed);
-		const std::vector<Rect> rects = wallAndPosts(rng);
-		bool					touch = false;
-		for (std::size_t i = 0; i < rects.size(); ++i) {
-			for (std::size_t j = 0; j < i; ++j) {
-				const Rect& p = rects[i];
-				const Rect& q = rects[j];
-				touch		  = touch || !(p.x1 < q.x0 || q.x1 < p.x0 || p.y1 < q.y0 || q.y1 < p.y0);
-			}
-		}
-		if (touch) {
-			continue;
-		}
-		std::vector<Rect> grown{{-1000, -1000, kRadius, 5000}, {6000 - kRadius, -1000, 7000, 5000}, {-1000, -1000, 7000, kRadius}, {-1000, 4000 - kRadius, 7000, 5000}};
-		for (const Rect& r : rects) {
-			grown.push_back({r.x0 - kRadius, r.y0 - kRadius, r.x1 + kRadius, r.y1 + kRadius});
-		}
-		const NavMesh m = buildRefereeMesh(rects);
-		for (int pair = 0; pair < 20; ++pair) {
-			const Vec2i64 a{between(rng, 1, 5999), between(rng, 1, 3999)};
-			const Vec2i64 b{between(rng, 1, 5999), between(rng, 1, 3999)};
-			bool		  inside = false;
-			for (const Rect& r : grown) {
-				for (const Vec2i64& p : {a, b}) {
-					inside = inside || (p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1);
+namespace {
+
+	struct DiscWalks {
+		int	   checked = 0;
+		int	   longer  = 0;
+		int	   refused = 0; // the referee finds a way the walk does not
+		int	   unlike  = 0; // walls walked otherwise than the same rects as placed obstacles
+		double worst   = 0.0;
+		double worstMm = 0.0;
+	};
+
+	// The wall-and-posts layouts for a disc of the colonists' radius, against the referee with every
+	// rect grown by the radius and the box's edge, a wall like any rect, moved in by it: its walks
+	// keep the radius from each, rounding a corner on the grown square's corner where the disc
+	// could cut the arc, so it is no shorter than the disc's shortest walk. A walk longer than it by
+	// more than `slackMm` took a longer corridor than it needed. With `walls` the rects are walls
+	// under truth, and each walk is also the one the same rects give as placed obstacles, whose
+	// gaps the stored widths judge: no wall gap narrower than the disc is threaded.
+	DiscWalks discWalksAgainstGrownReferee(bool walls, std::int64_t radius, double slackMm) {
+		DiscWalks out;
+		for (std::uint32_t seed = 0; seed < 600; ++seed) {
+			std::mt19937			rng(seed);
+			const std::vector<Rect> rects = wallAndPosts(rng);
+			bool					touch = false;
+			for (std::size_t i = 0; i < rects.size(); ++i) {
+				for (std::size_t j = 0; j < i; ++j) {
+					const Rect& p = rects[i];
+					const Rect& q = rects[j];
+					touch		  = touch || !(p.x1 < q.x0 || q.x1 < p.x0 || p.y1 < q.y0 || q.y1 < p.y0);
 				}
 			}
-			if (inside) {
+			if (touch) {
 				continue;
 			}
-			const PathResult walk  = pathThrough(m, a, b, kRadius);
-			const double	 bound = refereeLength(grown, a, b);
-			if (std::isinf(bound)) {
-				continue;
+			std::vector<Rect> grown{{-1000, -1000, radius, 5000}, {6000 - radius, -1000, 7000, 5000}, {-1000, -1000, 7000, radius}, {-1000, 4000 - radius, 7000, 5000}};
+			for (const Rect& r : rects) {
+				grown.push_back({r.x0 - radius, r.y0 - radius, r.x1 + radius, r.y1 + radius});
 			}
-			if (!walk.reachable) {
-				++refused;
-				continue;
+			const NavMesh m			= buildRefereeMesh(rects, walls);
+			const NavMesh obstacles = walls ? buildRefereeMesh(rects) : NavMesh{};
+			for (int pair = 0; pair < 20; ++pair) {
+				const Vec2i64 a{between(rng, 1, 5999), between(rng, 1, 3999)};
+				const Vec2i64 b{between(rng, 1, 5999), between(rng, 1, 3999)};
+				bool		  inside = false;
+				for (const Rect& r : grown) {
+					for (const Vec2i64& p : {a, b}) {
+						inside = inside || (p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1);
+					}
+				}
+				if (inside) {
+					continue;
+				}
+				const PathResult walk = pathThrough(m, a, b, radius);
+				if (walls) {
+					const bool same = walk.points == pathThrough(obstacles, a, b, radius).points;
+					EXPECT_TRUE(same) << "seed " << seed << " from (" << a.x << ", " << a.y << ") to (" << b.x << ", " << b.y << ")";
+					out.unlike += same ? 0 : 1;
+				}
+				const double bound = refereeLength(grown, a, b);
+				if (std::isinf(bound)) {
+					continue;
+				}
+				if (!walk.reachable) {
+					++out.refused;
+					continue;
+				}
+				++out.checked;
+				const double excess = walkLength(walk) - bound;
+				EXPECT_LE(excess, slackMm) << "seed " << seed << " from (" << a.x << ", " << a.y << ") to (" << b.x << ", " << b.y << ")";
+				out.longer += excess > slackMm ? 1 : 0;
+				out.worst	= std::max(out.worst, excess / bound);
+				out.worstMm = std::max(out.worstMm, excess);
 			}
-			++checked;
-			const double excess = walkLength(walk) - bound;
-			EXPECT_LE(excess, kDiscSlackMm) << "seed " << seed << " from (" << a.x << ", " << a.y << ") to (" << b.x << ", " << b.y << ")";
-			longer += excess > kDiscSlackMm ? 1 : 0;
-			worst	= std::max(worst, excess / bound);
-			worstMm = std::max(worstMm, excess);
 		}
+		return out;
 	}
-	EXPECT_GT(checked, 1000);
-	EXPECT_EQ(refused, 0);
-	::testing::Test::RecordProperty("pairs", checked);
-	::testing::Test::RecordProperty("longer", longer);
-	::testing::Test::RecordProperty("worstExcessPermille", std::to_string(1000.0 * worst));
-	::testing::Test::RecordProperty("worstExcessMm", std::to_string(worstMm));
+
+	void recordDiscWalks(const DiscWalks& walks) {
+		::testing::Test::RecordProperty("pairs", walks.checked);
+		::testing::Test::RecordProperty("longer", walks.longer);
+		::testing::Test::RecordProperty("unlike", walks.unlike);
+		::testing::Test::RecordProperty("worstExcessPermille", std::to_string(1000.0 * walks.worst));
+		::testing::Test::RecordProperty("worstExcessMm", std::to_string(walks.worstMm));
+	}
+
+} // namespace
+
+// The layouts above for a disc of the colonists' radius, the rects placed obstacles.
+TEST(PathQuery, ShortestDiscWalksWrapWallEnds) {
+	const DiscWalks walks = discWalksAgainstGrownReferee(/*walls=*/false, 300, 4.0);
+	EXPECT_GT(walks.checked, 1000);
+	EXPECT_EQ(walks.refused, 0);
+	recordDiscWalks(walks);
 }
+
+// The same with every rect a wall, under truth: the walls' gaps are measured per query, so each
+// walk is the one the rects give as placed obstacles, and none threads a gap narrower than the disc.
+TEST(PathQuery, ShortestDiscWalksWrapWallEndsBetweenWalls) {
+	const DiscWalks walks = discWalksAgainstGrownReferee(/*walls=*/true, 300, 4.0);
+	EXPECT_GT(walks.checked, 1000);
+	EXPECT_EQ(walks.refused, 0);
+	EXPECT_EQ(walks.unlike, 0);
+	recordDiscWalks(walks);
+}
+
 // --- Limits on a query ----------------------------------------------------------
 
 // maxCost: a path costing at most the cap (to within a millimetre) is the path found
@@ -1596,38 +1856,39 @@ TEST(PathQuery, SealedGoalStopsOnTheCapOrRunsDry) {
 	EXPECT_EQ(pathThrough(m, kOutside, kInside, 0, belief, {.maxCost = 1.0e9}).stop, PathStop::NoPath);
 	const PathResult capped = pathThrough(m, kOutside, kInside, 0, belief, {.maxCost = 10.0});
 	EXPECT_EQ(capped.stop, PathStop::LimitReached);
-	EXPECT_LE(capped.expansions, dry.expansions);
+	EXPECT_LE(capped.work, dry.work);
 }
 
-// maxExpansions: the same query stops at the same place every time, after exactly that
-// many expansions; a limit above what the search needs changes nothing.
-TEST(PathQuery, MaxExpansionsStopsDeterministically) {
+// maxWork: the same query stops at the same place every time, after exactly that
+// much work, which for a disc of radius 0 (no clearance reads) is that many expansions; a
+// limit above what the search needs changes nothing.
+TEST(PathQuery, MaxWorkStopsDeterministically) {
 	const NavMesh	 m	  = buildRefereeMesh(refereeRects());
 	const Vec2i64	 a{200, 200};
 	const Vec2i64	 b{5800, 3800};
 	const PathResult full = pathThrough(m, a, b, 0);
 	ASSERT_EQ(full.stop, PathStop::Found);
-	ASSERT_GT(full.expansions, 4u);
-	EXPECT_EQ(full.expansions, static_cast<std::uint32_t>(full.nodesExpanded));
-	const PathResult cut  = pathThrough(m, a, b, 0, {}, {.maxExpansions = 4});
-	const PathResult again = pathThrough(m, a, b, 0, {}, {.maxExpansions = 4});
+	ASSERT_GT(full.work, 4u);
+	EXPECT_EQ(full.work, static_cast<std::uint32_t>(full.nodesExpanded));
+	const PathResult cut  = pathThrough(m, a, b, 0, {}, {.maxWork = 4});
+	const PathResult again = pathThrough(m, a, b, 0, {}, {.maxWork = 4});
 	EXPECT_EQ(cut.stop, PathStop::LimitReached);
-	EXPECT_EQ(cut.expansions, 4u);
-	EXPECT_EQ(again.expansions, cut.expansions);
+	EXPECT_EQ(cut.work, 4u);
+	EXPECT_EQ(again.work, cut.work);
 	EXPECT_EQ(again.peakOpenSet, cut.peakOpenSet);
-	const PathResult roomy = pathThrough(m, a, b, 0, {}, {.maxExpansions = full.expansions + 1});
+	const PathResult roomy = pathThrough(m, a, b, 0, {}, {.maxWork = full.work + 1});
 	EXPECT_EQ(roomy.stop, PathStop::Found);
 	EXPECT_EQ(roomy.points, full.points);
 	EXPECT_EQ(roomy.nodesExpanded, full.nodesExpanded);
 	// The goal accepted on the pop after the count: Found, not stopped. Exactly at the
 	// count it is found as without one.
-	const PathResult exact = pathThrough(m, a, b, 0, {}, {.maxExpansions = full.expansions});
+	const PathResult exact = pathThrough(m, a, b, 0, {}, {.maxWork = full.work});
 	EXPECT_EQ(exact.stop, PathStop::Found);
 	EXPECT_EQ(exact.points, full.points);
-	const PathResult atGoal = pathThrough(m, a, b, 0, {}, {.maxExpansions = full.expansions - 1});
+	const PathResult atGoal = pathThrough(m, a, b, 0, {}, {.maxWork = full.work - 1});
 	EXPECT_EQ(atGoal.stop, PathStop::Found);
 	EXPECT_EQ(atGoal.points, full.points);
-	EXPECT_EQ(atGoal.expansions, full.expansions);
+	EXPECT_EQ(atGoal.work, full.work);
 }
 
 // --- Searches run a slice at a time -----------------------------------------------
@@ -1680,8 +1941,10 @@ namespace {
 	};
 
 	// Searches over the fixtures above: found and exhausted, from the start only, from the
-	// goal first, switching between them, nearest-of, round a row of obstacles, belief-gated, cost-capped.
-	std::vector<SearchCase> searchCases(const NavMesh& referee, const NavMesh& obstacleRow, const NavMesh& sealedRoom, const NavMesh& doorRoom) {
+	// goal first, switching between them, nearest-of, round a row of obstacles, belief-gated, cost-capped,
+	// and through a gap between walls that the wall clearance passes or refuses.
+	std::vector<SearchCase> searchCases(const NavMesh& referee, const NavMesh& obstacleRow, const NavMesh& sealedRoom, const NavMesh& doorRoom,
+										const NavMesh& wallGap) {
 		static const std::unordered_set<std::uint64_t> walls{kSegS, kSegN, kSegW, kSegE};
 		static const std::unordered_set<std::uint64_t> door{kDoorOp};
 		static const std::unordered_set<std::uint64_t> noDoors;
@@ -1701,6 +1964,10 @@ namespace {
 			out.push_back({&sealedRoom, argsFor(kOutside, {kInside}, 0, BeliefFilter{&walls, &noDoors}, phase), "sealed room phase " + std::to_string(phase)});
 			out.push_back({&doorRoom, argsFor(kOutside, {kInside}, 150, BeliefFilter{&walls, &door}, phase), "door room phase " + std::to_string(phase)});
 			out.push_back({&obstacleRow, argsFor({10100, 4000}, {{10100, 8000}}, 300, {}, phase, 100.0), "capped row phase " + std::to_string(phase)});
+			for (const std::int64_t radius : {150, 300}) {
+				out.push_back({&wallGap, argsFor(belowWallGap(400), {aboveWallGap(400)}, radius, {}, phase),
+							   "wall gap radius " + std::to_string(radius) + " phase " + std::to_string(phase)});
+			}
 		}
 		return out;
 	}
@@ -1715,8 +1982,9 @@ TEST(PathQuerySearch,SlicesOfAnySizeGiveTheOneShotAnswer) {
 	const NavMesh obstacleRow		 = obstacleRowMesh(200);
 	const NavMesh sealedRoom = buildNavMesh(buildBoxRoom(false));
 	const NavMesh doorRoom	 = buildNavMesh(buildBoxRoom(true));
+	const NavMesh wallGap	 = buildNavMesh(buildWallGap(400));
 	int			  switched	 = 0;
-	for (const SearchCase& c : searchCases(referee, obstacleRow, sealedRoom, doorRoom)) {
+	for (const SearchCase& c : searchCases(referee, obstacleRow, sealedRoom, doorRoom, wallGap)) {
 		const NavView	view = navView(*c.mesh);
 		const SearchRun whole = runInSlices(view, c.args, kRunToEnd);
 		for (const std::uint32_t slice : {1U, 7U, 1000U}) {
@@ -1867,34 +2135,71 @@ TEST(PathQuerySearch,ReadersSharingOneMeshAnswerAsAlone) {
 }
 
 // The touched set holds every triangle the search read: wreck every triangle outside it
-// (tags and widths) and the search answers exactly as before.
+// (tags and widths), blocked and then open, and the search answers exactly as before.
 TEST(PathQuerySearch,TouchedTrianglesAreAllItReads) {
 	const NavMesh referee	 = buildRefereeMesh(refereeRects());
 	const NavMesh obstacleRow		 = obstacleRowMesh(200);
 	const NavMesh sealedRoom = buildNavMesh(buildBoxRoom(false));
 	const NavMesh doorRoom	 = buildNavMesh(buildBoxRoom(true));
+	const NavMesh wallGap	 = buildNavMesh(buildWallGap(400));
 	int			  wrecked	 = 0;
-	for (const SearchCase& c : searchCases(referee, obstacleRow, sealedRoom, doorRoom)) {
+	for (const SearchCase& c : searchCases(referee, obstacleRow, sealedRoom, doorRoom, wallGap)) {
 		const SearchRun run = runInSlices(navView(*c.mesh), c.args, kRunToEnd);
 		const std::unordered_set<std::int32_t> touched(run.touched.begin(), run.touched.end());
 		EXPECT_EQ(touched.size(), run.touched.size()) << c.name << ": each id once";
-		NavMesh wreck	 = *c.mesh;
-		wreck.generation = nextMeshGeneration();
-		for (std::int32_t t = 0; t < static_cast<std::int32_t>(wreck.triangles.size()); ++t) {
-			if (touched.count(t) != 0) {
-				continue;
+		for (const std::int64_t blocker : {std::int64_t{-77}, kNoBlocker}) {
+			NavMesh wreck	 = *c.mesh;
+			wreck.generation = nextMeshGeneration();
+			for (std::int32_t t = 0; t < static_cast<std::int32_t>(wreck.triangles.size()); ++t) {
+				if (touched.count(t) != 0) {
+					continue;
+				}
+				NavTriangle& tri	  = wreck.triangles[static_cast<std::size_t>(t)];
+				tri.faceBlocker		  = blocker;
+				tri.faceOpening		  = kNoOpening;
+				tri.edgePairWidthMm	  = {0, 0, 0};
+				tri.edgeOpening		  = {kNoOpening, kNoOpening, kNoOpening};
+				tri.edgeClearWidthMm  = {0, 0, 0};
+				++wrecked;
 			}
-			NavTriangle& tri	  = wreck.triangles[static_cast<std::size_t>(t)];
-			tri.faceBlocker		  = -77;
-			tri.faceOpening		  = kNoOpening;
-			tri.edgePairWidthMm	  = {0, 0, 0};
-			tri.edgeOpening		  = {kNoOpening, kNoOpening, kNoOpening};
-			tri.edgeClearWidthMm  = {0, 0, 0};
-			++wrecked;
+			expectSameRun(runInSlices(navView(wreck), c.args, 7), run, c.name + (blocker == kNoBlocker ? " opened" : " blocked"));
 		}
-		expectSameRun(runInSlices(navView(wreck), c.args, 7), run, c.name);
 	}
 	EXPECT_GT(wrecked, 1000) << "the searches must leave most of the meshes unread for the test to bind";
+}
+
+// A triangle only the wall-clearance width search reads is in the touched set, so a patch there
+// restarts the search. Two tall walls leave a 400 mm slot, too narrow for the disc; the walls'
+// slot sides are cut every 20 mm, so the slot is a ladder of thin triangles. The search, never
+// let into the slot, neither expands nor borders the third rung, but measuring the mouth reads
+// down the ladder past it.
+TEST(PathQuerySearch, WidthSearchReadsAreTouched) {
+	auto slotWall = [](std::int64_t outerX, std::int64_t slotX, std::int64_t tag) {
+		std::vector<Vec2i64> ring{{outerX, 900}, {slotX, 900}};
+		for (std::int64_t y = 920; y <= 1900; y += 20) {
+			ring.push_back({slotX, y});
+		}
+		ring.push_back({outerX, 1900});
+		if (outerX > slotX) {
+			std::reverse(ring.begin(), ring.end());
+		}
+		return blocked(ring, tag);
+	};
+	NavMeshInput in;
+	in.polygons.push_back(border({{0, 0}, {4000, 0}, {4000, 2000}, {0, 2000}}));
+	in.polygons.push_back(slotWall(-10, 1800, kWestWall));
+	in.polygons.push_back(slotWall(4010, 2200, kEastWall));
+	in.polygons.push_back(water({{1990, 480}, {2010, 480}, {2010, 500}, {1990, 500}}, -3));
+	const NavMesh	   m	  = buildNavMesh(in);
+	const std::int32_t rung	  = locateTriangle(m, {2190, 935});
+	ASSERT_GE(rung, 0);
+	for (const std::uint32_t v : m.triangles[static_cast<std::size_t>(rung)].v) {
+		ASSERT_GE(m.vertices[v].y, 920) << "the rung shares no corner with the slot's mouth";
+	}
+	SearchState search(argsFor({1000, 400}, {{3800, 1950}}, 220, {}, 0));
+	ASSERT_EQ(search.step(navView(m), kRunToEnd), SearchProgress::Exhausted);
+	EXPECT_TRUE(search.touches(rung));
+	EXPECT_GT(search.result().clearanceReads, 0);
 }
 
 namespace {

@@ -32,6 +32,13 @@ namespace geometry::nav {
 	// may exist past the limit.
 	enum class PathStop { Found, NoPath, LimitReached };
 
+	// A search's work is counted in expansions, with the triangles its wall-clearance
+	// width searches read charged as well, this many reads to an expansion: an estimate of
+	// their relative cost from what each does (an expansion pulls a funnel, scores a portal,
+	// and touches the open set and two hash maps for each neighbour; a read is one belief
+	// test and a few exact products), not a timing.
+	constexpr std::int64_t kClearanceReadsPerExpansion = 8;
+
 	// Bounds on one path query, each off by default.
 	struct PathLimits {
 		// Give up once no corridor still open can cost this or less. Scores are lower
@@ -40,17 +47,17 @@ namespace geometry::nav {
 		// a millimetre, since scores bound the unrounded walk and the cost is the rounded
 		// one's.
 		double maxCost = std::numeric_limits<double>::infinity();
-		// Give up after this many expansions (PathResult::expansions); 0 is no limit. A
-		// goal popped once the count is reached is still tried, so a path accepted there
-		// is Found, with one expansion over the count.
-		std::uint32_t maxExpansions = 0;
+		// Give up after this much work (PathResult::work); 0 is no limit. A goal popped
+		// once the work is reached is still tried, so a path accepted there is Found, with
+		// one expansion over the limit.
+		std::uint32_t maxWork = 0;
 	};
 
 	struct PathResult {
 		bool				 reachable = false; // false => no path (off-mesh or disconnected)
 		std::vector<Vec2i64> points;			// taut polyline start..goal in mm; empty when !reachable
 		PathStop			 stop	   = PathStop::NoPath;
-		std::uint32_t		 expansions = 0; // nodesExpanded, as PathLimits::maxExpansions counts it
+		std::uint32_t		 work	   = 0; // as PathLimits::maxWork counts it (SearchState::work)
 
 		// Search instrumentation: how hard the search worked. nodesExpanded counts
 		// labels popped and closed (each expanded once); peakOpenSet
@@ -58,6 +65,11 @@ namespace geometry::nav {
 		// paths (off-mesh, same triangle, reachability reject) that never enter the loop.
 		std::int64_t nodesExpanded = 0;
 		std::int64_t peakOpenSet   = 0;
+		// The wall-clearance gate: edge pairs it was asked about, width searches it ran (one
+		// per triangle and apex, the rest answered from them), and triangles those read.
+		std::int64_t clearanceLookups  = 0;
+		std::int64_t clearanceSearches = 0;
+		std::int64_t clearanceReads	   = 0;
 
 		// The returned walk's length: what PathLimits::maxCost caps.
 		double cost = 0.0;
@@ -123,15 +135,19 @@ namespace geometry::nav {
 
 	enum class SearchProgress { Running, Found, Exhausted };
 
-	// A path search that runs a slice at a time: step(mesh, n) does at most n expansions
-	// and stops, and the next call carries on where it stopped, so a search run in slices
-	// of any size expands the same labels in the same order and answers the same as one
-	// run to the end. It ends Found (a goal reached) or Exhausted (no goal reachable on
+	// A path search that runs a slice at a time: step(mesh, n) does at most n work (see
+	// work()) and stops, and the next call carries on where it stopped, so a search run in
+	// slices of any size expands the same labels in the same order and answers the same as
+	// one run to the end. It ends Found (a goal reached) or Exhausted (no goal reachable on
 	// this mesh for this disc and belief, or, when the result's stop says LimitReached,
 	// none within maxCost). There is no limit on the search itself.
 	//
 	// Triangle A* over the dual graph, then a funnel (string-pulling) shrunk by the agent
-	// radius. Expansion and the start and goal triangles are gated by the belief. Each
+	// radius. Expansion and the start and goal triangles are gated by the belief, and a
+	// step from one triangle to the next by the corridor width there: the stored width
+	// (common-knowledge obstacles), then the same width measured against what the belief
+	// blocks, walls included. The start triangle is not width-gated, so a walker standing
+	// in a gap too narrow for it is routed out. Each
 	// corridor is scored by a lower bound on its walk to the nearest goal (its funnel so
 	// far, then the best way on through the portal it last crossed), and a goal is
 	// accepted only at its exact string-pulled length, so the search returns the
@@ -165,6 +181,11 @@ namespace geometry::nav {
 		std::int32_t goalIndex() const;
 		// Expansions so far, the goal-side phase included.
 		std::int64_t expansions() const;
+		// Work charged so far: an expansion is one, and kClearanceReadsPerExpansion
+		// clearance reads another. A step is charged at most its count and one expansion
+		// more, the goal it accepts; reads its last expansion made past that are charged to
+		// the steps after it, a step that owes its whole count doing no expansion.
+		std::int64_t work() const;
 
 		// Every triangle id the search has read, in the order first read.
 		std::span<const std::int32_t> touchedTriangles() const;
@@ -180,7 +201,7 @@ namespace geometry::nav {
 	};
 
 	// Path for a disc of radius agentRadiusMm from start to goal: a SearchState from the
-	// start only, run to the end (or to limits.maxExpansions), unless the mesh's component
+	// start only, run to the end (or to limits.maxWork), unless the mesh's component
 	// labels put the goal in another component first (no expansions then). A default
 	// (empty) BeliefFilter is a truth query that routes exactly as v1 did.
 	PathResult pathThrough(const NavMesh& mesh, const Vec2i64& start, const Vec2i64& goal, std::int64_t agentRadiusMm,
