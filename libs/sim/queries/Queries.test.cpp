@@ -29,6 +29,7 @@
 #include <ecs/components/SourceReachMemo.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Thoughts.h>
+#include <ecs/components/Transform.h>
 #include <ecs/systems/ShippedPriorityConfig.test.h>
 
 #include <assets/AssetRegistry.h>
@@ -2191,10 +2192,10 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run("awake_near")).entity, sleeper) << "awake, the nearer";
 	}
 
-	// bursts_heard: the share of the asker's episode in bursts a creature candidate has received, so a burst's walk can
-	// pass over whoever has had his last one, or anyone who has had one; 0 with no episode in bursts.
-	TEST_F(QueriesTest, BurstsHeardReadsTheShareOfTheAskersBurstsACandidateHasHad) {
-		load(R"(<query id="someone_new"><from kind="colonist"/><exclude fact="bursts_heard" above="0"/><weigh fact="distance" by="-1"/></query>)");
+	// went_to, latest_target, and gave_up_on: whom the asker's episode in bursts walked to for its landed bursts, how many,
+	// the one the latest went to, and whom he gave up on since; all 0 with no episode in bursts.
+	TEST_F(QueriesTest, BurstFactsReadWhomHisBurstsWentToTheLatestAndWhomHeGaveUpOn) {
+		load(R"(<query id="someone_new"><from kind="colonist"/><exclude fact="went_to" above="0"/><weigh fact="distance" by="-1"/></query>)");
 		world.now = 105.0;
 		world.recentSightingGameMinutes = 30.0;
 		const ecs::EntityID visited = humanSeenAt({1.0F, 0.0F}, 100.0);
@@ -2202,14 +2203,41 @@ namespace queries::test {
 		const ecs::EntityID self = conditionWorld.createEntity();
 		QueryRequest		asked = request("someone_new");
 		asked.creature = self;
-		EXPECT_EQ(pickOf(run(asked)).entity, visited) << "no episode: nobody has heard anything";
+		EXPECT_EQ(pickOf(run(asked)).entity, visited) << "no episode: he has gone to nobody";
 		conditionWorld.addComponent<ecs::LowMoodEpisode>(self, ecs::LowMoodEpisode{.bursts = 4});
-		conditionWorld.getComponent<ecs::LowMoodEpisode>(self)->hear(visited);
-		EXPECT_EQ(pickOf(run(asked)).entity, fresh) << "the nearer one has had a burst";
+		auto* episode = conditionWorld.getComponent<ecs::LowMoodEpisode>(self);
+		episode->gaveUpOn.push_back(fresh);
+		episode->visit(visited);
+		episode->visit(visited);
+		EXPECT_EQ(pickOf(run(asked)).entity, fresh) << "the nearer one has had his bursts";
 		QueryCandidate visitedCandidate;
 		visitedCandidate.kind = CandidateKind::Mover;
 		visitedCandidate.entity = visited;
-		EXPECT_EQ(evaluator->factOf(asked, world, visitedCandidate, fact::kBurstsHeard), std::optional<double>(0.25)) << "one of four";
+		QueryCandidate freshCandidate = visitedCandidate;
+		freshCandidate.entity = fresh;
+		EXPECT_EQ(evaluator->factOf(asked, world, visitedCandidate, fact::kWentTo), std::optional<double>(2.0));
+		EXPECT_EQ(evaluator->factOf(asked, world, visitedCandidate, fact::kLatestTarget), std::optional<double>(1.0));
+		EXPECT_EQ(evaluator->factOf(asked, world, freshCandidate, fact::kLatestTarget), std::optional<double>(0.0));
+		EXPECT_EQ(evaluator->factOf(asked, world, freshCandidate, fact::kGaveUpOn), std::optional<double>(0.0))
+			<< "a landed burst clears whom he gave up on";
+		episode->gaveUpOn.push_back(fresh);
+		EXPECT_EQ(evaluator->factOf(asked, world, freshCandidate, fact::kGaveUpOn), std::optional<double>(1.0));
+		EXPECT_EQ(evaluator->factOf(asked, world, freshCandidate, fact::kWentTo), std::optional<double>(0.0));
+	}
+
+	// A colonist is a candidate where she stands now: memory says whom he knows of, and her distance is to where she is,
+	// so a range never reaches one who walked off after he saw her.
+	TEST_F(QueriesTest, AColonistIsMeasuredWhereSheStandsNotWhereHeLastSawHer) {
+		load(R"(<query id="near"><from kind="colonist"/><exclude fact="distance" above="30"/><weigh fact="distance" by="-1"/></query>)");
+		world.now = 105.0;
+		world.recentSightingGameMinutes = 30.0;
+		const ecs::EntityID walkedOff = humanSeenAt({10.0F, 0.0F}, 100.0);
+		conditionWorld.addComponent<ecs::Position>(walkedOff, ecs::Position{{100.0F, 0.0F}});
+		EXPECT_EQ(run("near").outcome, QueryOutcome::AllExcluded) << "seen 10 m off, 100 m off now";
+		conditionWorld.getComponent<ecs::Position>(walkedOff)->value = {29.0F, 0.0F};
+		const QueryResult inside = run("near");
+		ASSERT_EQ(inside.outcome, QueryOutcome::Found);
+		EXPECT_FLOAT_EQ(inside.target()->distance, 29.0F) << "measured to where she is";
 	}
 
 	// mood_source: how much of what the creature feels is about a human candidate, and which way, so a snipe's query

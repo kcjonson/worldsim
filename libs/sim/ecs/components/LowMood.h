@@ -10,6 +10,7 @@
 
 #include <assets/Entries.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <limits>
@@ -19,7 +20,7 @@
 
 namespace ecs {
 
-	/// A colonist an episode in bursts gave its thought to, how many of its bursts he received, and the run he last did.
+	/// A colonist an episode in bursts gave its thought to (or walked to), how many of its bursts, and the latest one's run.
 	struct BurstReceiver {
 		EntityID colonist = kInvalidEntity;
 		uint32_t heard = 0;
@@ -32,10 +33,10 @@ namespace ecs {
 	/// resumed.
 	struct LowMoodEpisode {
 		assets::EntryHandle<assets::BehaviorEntry> behavior;
-		/// What its `<target>` drew; none for a behavior without one.
+		/// What its `<target>` drew, which its toast and relief name; none for a behavior without one.
 		ChainTarget target;
-		/// The target's name as its label reads it, read at the pick so it holds for the whole episode, the target gone or
-		/// not; kept by the decision. None for a behavior without a target.
+		/// The target's name as its label reads it, read at the pick so it holds whatever becomes of the target, and read
+		/// again when a burst's walk is drawn to another creature; kept by the decision. None for a behavior without a target.
 		const std::string* targetName = nullptr;
 		/// When the roll picked it, and when its act began (the first action its chain starts outside a `have`'s fetch,
 		/// which the chain runner stamps), on TimeSystem::simulationSeconds. Its `<ends>` rows count from the act, so a
@@ -75,6 +76,48 @@ namespace ecs {
 		bool	 runLanded = false;
 		/// When the latest burst began, its run's first action, on TimeSystem::simulationSeconds; none before the first.
 		std::optional<double> burstBeganAt;
+		/// Each colonist a landed burst's walk went to, with how many; and the one the latest went to.
+		std::vector<BurstReceiver> visited;
+		EntityID				   latestVisited = kInvalidEntity;
+		/// The colonists he gave up on since the latest burst landed, one he walked after without closing on; and, apart, one
+		/// he reached with nobody there to see the spell begin, forgotten when he has waited for someone to see him.
+		std::vector<EntityID> gaveUpOn;
+		std::vector<EntityID> unseenBy;
+		/// Until when, on TimeSystem::simulationSeconds, he stands where he is after the picks of one update found nobody to
+		/// see a spell begin; 0 when he is not waiting.
+		double unseenWaitUntil = 0.0;
+		/// When the walk to a burst's colonist was last looked at, and how far off that colonist was then.
+		double walkCheckedAt = 0.0;
+		float  walkCheckMeters = 0.0F;
+
+		/// The landed bursts whose walk went to `colonist`.
+		[[nodiscard]] uint32_t visitsTo(EntityID colonist) const {
+			for (const BurstReceiver& visit : visited) {
+				if (visit.colonist == colonist) {
+					return visit.heard;
+				}
+			}
+			return 0;
+		}
+
+		/// The run under way landed after a walk to `colonist`: one more visit, and the colonists given up on are cleared.
+		void visit(EntityID colonist) {
+			latestVisited = colonist;
+			gaveUpOn.clear();
+			unseenBy.clear();
+			for (BurstReceiver& earlier : visited) {
+				if (earlier.colonist == colonist) {
+					++earlier.heard;
+					earlier.lastRun = run;
+					return;
+				}
+			}
+			visited.push_back({.colonist = colonist, .heard = 1, .lastRun = run});
+		}
+
+		[[nodiscard]] bool gaveUpOnColonist(EntityID colonist) const {
+			return std::ranges::find(gaveUpOn, colonist) != gaveUpOn.end() || std::ranges::find(unseenBy, colonist) != unseenBy.end();
+		}
 
 		/// The bursts `colonist` has received.
 		[[nodiscard]] uint32_t heardBy(EntityID colonist) const {

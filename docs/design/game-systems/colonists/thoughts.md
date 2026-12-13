@@ -192,7 +192,7 @@ Event types, their feelings, lines, importance, mood effects, and animations are
 
 ```xml
 <thoughts>
-  <tuning maxLineLength="48" maxSubjectNameLength="16" whileCheckMinutes="15">
+  <tuning maxLineLength="73" maxSubjectNameLength="16" whileCheckMinutes="15">
     <kept limit="2000" pruneStartsAt="0.9" pruneStopsAt="0.8" recentDays="10" trivialWeight="1" normalWeight="3"/>
   </tuning>
 

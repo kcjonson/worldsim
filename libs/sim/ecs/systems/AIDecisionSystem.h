@@ -407,6 +407,10 @@ public:
 	/// The toast of the episode `colonist` holds; none with no episode, or for a behavior whose level is none.
 	[[nodiscard]] std::optional<EpisodeToast> episodeToastOf(EntityID colonist) const;
 
+	/// The episode `colonist` holds names `target` in its label from now on, the creature a burst's walk was drawn to;
+	/// the label as the player reads it, or none for no episode, one not in bursts, or a behavior with no target.
+	std::optional<std::string> renameEpisodeTarget(EntityID colonist, const ChainTarget& target);
+
 	/// Why the dev verb `episode` started none.
 	enum class EpisodeRefusal : uint8_t {
 		None,

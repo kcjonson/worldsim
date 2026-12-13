@@ -57,7 +57,7 @@ namespace assets {
 		std::string_view tuning;
 	};
 
-	inline constexpr std::array<FactDeclaration, 30> kFacts = {{
+	inline constexpr std::array<FactDeclaration, 32> kFacts = {{
 		{.name = "distance", .takesArgument = false, .tuning = {}},
 		{.name = "held", .takesArgument = false, .tuning = {}},
 		{.name = "on_shore", .takesArgument = false, .tuning = "within"},
@@ -87,7 +87,9 @@ namespace assets {
 		{.name = "colony_stock", .takesArgument = false, .tuning = {}},
 		{.name = "destination_distance", .takesArgument = false, .tuning = {}},
 		{.name = "sleeping", .takesArgument = false, .tuning = {}},
-		{.name = "bursts_heard", .takesArgument = false, .tuning = {}},
+		{.name = "went_to", .takesArgument = false, .tuning = {}},
+		{.name = "latest_target", .takesArgument = false, .tuning = {}},
+		{.name = "gave_up_on", .takesArgument = false, .tuning = {}},
 	}};
 
 	/// The providers the sim implements that set a need's level each tick (`<setBy provider>`).

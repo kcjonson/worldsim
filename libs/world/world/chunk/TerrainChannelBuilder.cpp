@@ -6,6 +6,7 @@
 #include "world/chunk/ChunkSampleResult.h"
 #include "world/chunk/TerrainPolygonBuilderDetail.h"
 
+#include <boolean/RingBoolean.h>
 #include <contour/CatmullRom.h>
 #include <contour/ClipRing.h>
 #include <contour/RingPins.h>
@@ -53,34 +54,84 @@ namespace world::terrain_detail {
 			return std::max(Builder::kChannelReachBaseM, static_cast<double>(region.apronTiles) + 2.0 * Builder::kChannelReachSlackM);
 		}
 
-		// Clip a pond or channel ring to the extended region, then the shared tail:
-		// pinned on the world lattice, on the extended boundary lines, and at
-		// `extraPins` (the fordable cut vertices). The extended boundary is pinned
+		// The water a stroke covers, as simple rings. The radius clamp keeps the inner
+		// bank under the local radius, but where the half-width passes the bend's
+		// tightest radius, or the centerline comes back within its own width (a
+		// hairpin, an acute joint), the banks cross beyond any one sample's reach.
+		// Such a stroke covers its water once or more everywhere, so the nonzero
+		// union of the ring with itself is that water. The union keeps the stroke's
+		// own vertices (Exact): a neighbor whose copy of the reach does not fold
+		// strokes the same edges, and must pin the same border crossings.
+		std::vector<Ring> simpleOutlines(const Ring& ring, ChunkCoordinate coord, const char* what) {
+			if (geometry::isSimple(ring).pass) {
+				return {ring};
+			}
+			std::vector<Ring> outlines;
+			for (geometry::RegionPolygon& polygon : geometry::unionOfFills({{ring}}, geometry::OutlineDetail::Exact)) {
+				// Channel and pond rings are solid, with no holes. A hole under the
+				// area floor is a pocket where a crossed bank's sheets cancel, water
+				// either way, and goes like any loop that small. A larger one would be
+				// land the reach loops round, which no landing yet has shown; a solid
+				// ring cannot leave it out, so it is drawn as water, and said so.
+				for (const Ring& hole : polygon.holes) {
+					if (!areaBelowFloor(hole)) {
+						const Vec2d	 at	   = toMeters(hole.front());
+						const double area2 = std::abs(geometry::signedAreaDoubled(hole).toDouble()); // a hole winds clockwise
+						LOG_WARNING(World, "Chunk (%d, %d): a self-overlapping %s encloses %.1f m2 of land at (%.1f, %.1f) m, drawn as water",
+									coord.x, coord.y, what, area2 / (2.0 * kMmPerMeter * kMmPerMeter), at.x, at.y);
+					}
+				}
+				outlines.push_back(std::move(polygon.outer));
+			}
+			if (outlines.empty()) {
+				LOG_WARNING(World, "Chunk (%d, %d): a self-overlapping %s (%zu vertices) left no outline, dropped", coord.x, coord.y, what,
+							ring.size());
+			}
+			LOG_DEBUG(World, "Chunk (%d, %d): a self-overlapping %s (%zu vertices) resolved into %zu outlines", coord.x, coord.y, what,
+					  ring.size(), outlines.size());
+			return outlines;
+		}
+
+		// Whether a vertex lies on a fordable cut's butt edge, `cutEdges` holding
+		// each edge's two ends in turn. A fold's union, or a lattice line, can
+		// break the edge at a vertex of its own, which is a cut vertex too.
+		bool onCutEdge(const Vec2i64& vertex, std::span<const Vec2i64> cutEdges) {
+			for (size_t c = 0; c + 1 < cutEdges.size(); c += 2) {
+				if (geometry::withinDistanceOfSegment(vertex, cutEdges[c], cutEdges[c + 1], 1)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// Clip a pond or channel ring's simple outlines to the extended region, then
+		// the shared tail: pinned on the world lattice, on the extended boundary
+		// lines, and at every vertex on a cut edge. The extended boundary is pinned
 		// so resampling cannot chamfer the corner where a bank meets its closure,
 		// leaving an unflagged sliver of closure inside the region.
-		std::vector<Ring> finishVectorRing(const Ring& ring, std::span<const Vec2i64> extraPins, const Region& region,
+		std::vector<Ring> finishVectorRing(const Ring& ring, std::span<const Vec2i64> cutEdges, const Region& region,
 										   ChunkCoordinate coord, const char* what) {
-			std::vector<Ring> out;
-			if (!geometry::isSimple(ring).pass) {
-				// The radius clamp keeps the inner bank under the local radius, which
-				// is enough while the half-width stays under the bend's tightest
-				// radius. Past that, or where the centerline comes back within its
-				// own width, the banks cross beyond any one sample's reach.
-				LOG_WARNING(World, "Chunk (%d, %d): dropped a self-overlapping %s (%zu vertices)", coord.x, coord.y, what, ring.size());
-				return out;
-			}
+			std::vector<Ring>			 out;
 			const std::array<int64_t, 2> xLines = {region.extMin.x, region.extMax.x};
 			const std::array<int64_t, 2> yLines = {region.extMin.y, region.extMax.y};
-			for (Ring& piece : geometry::clipRingToRect(ring, region.extendedRect())) {
-				std::optional<Ring> finished = pinResampleSimplifyValidate(std::move(piece), xLines, yLines, extraPins, coord, what);
-				if (finished && !areaBelowFloor(*finished)) {
-					out.push_back(std::move(*finished));
+			for (const Ring& outline : simpleOutlines(ring, coord, what)) {
+				std::vector<Vec2i64> pins;
+				for (const Vec2i64& vertex : outline) {
+					if (onCutEdge(vertex, cutEdges)) {
+						pins.push_back(vertex);
+					}
+				}
+				for (Ring& piece : geometry::clipRingToRect(outline, region.extendedRect())) {
+					std::optional<Ring> finished = pinResampleSimplifyValidate(std::move(piece), xLines, yLines, pins, coord, what);
+					if (finished && !areaBelowFloor(*finished)) {
+						out.push_back(std::move(*finished));
+					}
 				}
 			}
 			return out;
 		}
 
-		TerrainRing vectorTerrainRing(Ring ring, TerrainRingKind kind, WaterKind water, std::span<const Vec2i64> cutVertices,
+		TerrainRing vectorTerrainRing(Ring ring, TerrainRingKind kind, WaterKind water, std::span<const Vec2i64> cutEdges,
 									  const ExtendedGrid& grid, const Region& region, uint64_t worldSeed) {
 			TerrainRing terrain;
 			terrain.profiles = shoreProfiles(ring, water, grid, SideRule::VectorWater, worldSeed);
@@ -88,7 +139,7 @@ namespace world::terrain_detail {
 				if (isOnExtendedSide(ring[i], ring[(i + 1) % ring.size()], region)) {
 					terrain.profiles[i].flags |= ShoreProfile::kFlagSynthetic;
 				}
-				if (std::find(cutVertices.begin(), cutVertices.end(), ring[i]) != cutVertices.end()) {
+				if (onCutEdge(ring[i], cutEdges)) {
 					terrain.profiles[i].flags |= ShoreProfile::kFlagFordableCut;
 				}
 			}

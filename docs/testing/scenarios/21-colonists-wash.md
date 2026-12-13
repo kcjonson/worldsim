@@ -1,7 +1,7 @@
 # Scenario 21: Colonists wash
 
 **Status:** ready  
-**Last verified:** 2026-11-30
+**Last verified:** 2026-12-12, every step, with the landing river drawn as water; 2026-11-30
 
 A colonist low on Hygiene walks to water it knows and washes there, the way it drinks. Spec:
 [needs.md](../../design/game-systems/colonists/needs.md#hygiene).

@@ -144,6 +144,23 @@ namespace ecs {
 			return target.defNameId != 0 ? ThoughtSubject::aboutKind(target.defNameId) : ThoughtSubject::aboutNothing();
 		}
 
+		/// A behavior's label as its card and toast read it, `{target}` unfilled: its id when it has none.
+		[[nodiscard]] const std::string& labelOf(const assets::BehaviorEntry& behavior) {
+			return behavior.label.empty() ? behavior.id : behavior.label;
+		}
+
+		/// Whom an episode in bursts got most off his chest to: the colonist who received the most of its bursts, the one
+		/// who received the latest of them on a tie.
+		[[nodiscard]] ThoughtSubject mostHeard(const LowMoodEpisode& episode) {
+			const BurstReceiver* most = nullptr;
+			for (const BurstReceiver& receiver : episode.receivers) {
+				if (most == nullptr || receiver.heard > most->heard || (receiver.heard == most->heard && receiver.lastRun > most->lastRun)) {
+					most = &receiver;
+				}
+			}
+			return most != nullptr ? ThoughtSubject::aboutEntity(most->colonist) : ThoughtSubject::aboutNothing();
+		}
+
 	} // namespace
 
 	/// count_of for the colonist where he stands, and the facts of the target his behavior drew, as its query weighed them.
@@ -648,7 +665,7 @@ namespace ecs {
 		}
 		EvaluatedOption option;
 		option.tier = m_rungs.lowMood;
-		option.reason = behavior.label.empty() ? behavior.id.c_str() : behavior.label.c_str();
+		option.reason = labelOf(behavior).c_str();
 		option.lowMoodLabel = true;
 		option.labelTarget = held->targetName;
 		const assets::EntryHandle<assets::ChainEntry> effect = behavior.lowMood->effect.handle;
@@ -701,8 +718,21 @@ namespace ecs {
 		}
 		return EpisodeToast{
 			.level = behavior.lowMood->toast,
-			.text = lowMoodLabelText(behavior.label.empty() ? behavior.id : behavior.label, held->targetName),
+			.text = lowMoodLabelText(labelOf(behavior), held->targetName),
 		};
+	}
+
+	std::optional<std::string> AIDecisionSystem::renameEpisodeTarget(EntityID colonist, const ChainTarget& target) {
+		auto* held = world->getComponent<LowMoodEpisode>(colonist);
+		if (held == nullptr || held->bursts == 0 || library == nullptr || held->behavior.index >= library->behaviors.size()) {
+			return std::nullopt;
+		}
+		const assets::BehaviorEntry& behavior = library->behaviors[held->behavior.index];
+		if (!behavior.lowMood->target.has_value()) {
+			return std::nullopt;
+		}
+		held->targetName = keepTargetName(lowMoodTargetName(*world, target));
+		return lowMoodLabelText(labelOf(behavior), held->targetName);
 	}
 
 	const std::string* AIDecisionSystem::keepTargetName(std::string name) {
@@ -773,11 +803,16 @@ namespace ecs {
 			LOG_ERROR(Engine, "[AI] Relief names a thought type the thought types lack (%s, %s)", entry.reliefThought.c_str(), episodes.reliefEnds.c_str());
 			return;
 		}
+		// After bursts, a relief whose words name somebody names whom he got most off his chest to, and one whose words
+		// name nobody is about nobody.
+		const ThoughtType& reliefType = thoughts->types().type(*relief);
+		const bool		   namesSubject = reliefType.label.find("{subject}") != std::string::npos ||
+								  std::ranges::any_of(reliefType.lines, &ThoughtLine::namesSubject);
 		thoughts->endEveryHeld(colonist, *stack);
 		thoughts->create({
 			.colonist = colonist,
 			.eventType = *relief,
-			.subject = subjectOf(ended.target),
+			.subject = !inBursts ? subjectOf(ended.target) : namesSubject ? mostHeard(ended) : ThoughtSubject::aboutNothing(),
 			.moodEffect = MoodEffect::timed(mood, size.gameHours),
 		});
 	}
