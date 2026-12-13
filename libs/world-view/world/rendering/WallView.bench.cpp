@@ -1,5 +1,5 @@
 // Wall view builds at the reference level (walls-with-height 7.7): one wall, a base like the town perf view's, one
-// room's rebuild, and one wall of a block of rooms coming to another height step.
+// room's rebuild, one wall of a block of rooms coming to another height step, and that block's view.
 
 #include "world/rendering/WallView.h"
 #include "world/rendering/WallViews.h"
@@ -152,16 +152,10 @@ namespace {
 	}
 	BENCHMARK(oneRegionRebuild)->Unit(benchmark::kMicrosecond);
 
-	/// Section 9: one wall of a block of rooms coming to another height step, as sync takes it on the main thread: the
-	/// graph's steps read, its levels keyed, its regions cut, and its reference view asked of the builder, which
-	/// builds nothing here since no frame ends. oneConnectedGraph times the build itself. The block is
-	/// `across` by `down` rooms 4 m square that share their walls, one connected graph of
-	/// across * (down + 1) + down * (across + 1) walls, one of them a blueprint under work.
-	void oneStepChange(benchmark::State& state) {
-		const std::int64_t				across = state.range(0);
-		const std::int64_t				down = state.range(1);
-		construction::ConstructionWorld world;
-		construction::SegmentId			worked = construction::kInvalidSegment;
+	/// A block of `across` by `down` rooms 4 m square that share their walls: one connected graph of
+	/// across * (down + 1) + down * (across + 1) walls, one of them a blueprint. Returns the blueprint.
+	construction::SegmentId buildBlock(construction::ConstructionWorld& world, std::int64_t across, std::int64_t down) {
+		construction::SegmentId worked = construction::kInvalidSegment;
 		for (std::int64_t row = 0; row <= down; ++row) {
 			for (std::int64_t column = 0; column < across; ++column) {
 				worked = builtWall(world, {column * 4000, row * 4000}, {(column + 1) * 4000, row * 4000});
@@ -173,6 +167,15 @@ namespace {
 			}
 		}
 		world.setSegmentState(worked, construction::FoundationState::Blueprint);
+		return worked;
+	}
+
+	/// Section 9: one wall of a block of rooms coming to another height step, as a frame takes it on the main thread:
+	/// the graph's steps read, its levels keyed, its regions cut, its reference view asked of the builder, and the
+	/// frame ended, which hands the request to the builder's thread. oneBlockView times the build itself.
+	void oneStepChange(benchmark::State& state) {
+		construction::ConstructionWorld world;
+		const construction::SegmentId	worked = buildBlock(world, state.range(0), state.range(1));
 		ecs::World				 entities;
 		const ecs::EntityID		 entity = entities.createEntity();
 		ecs::StructureBlueprint& work = entities.addComponent<ecs::StructureBlueprint>(entity);
@@ -188,12 +191,25 @@ namespace {
 			higher = !higher;
 			work.workDone = higher ? 60.0F : 40.0F;
 			views.sync(input);
+			views.endFrame();
 		}
 		const worldview::WallViewsReport report = views.report();
 		state.counters["walls"] = static_cast<double>(report.graphs.front().segments);
 		state.counters["graphs"] = static_cast<double>(report.graphs.size());
 	}
 	BENCHMARK(oneStepChange)->Args({4, 4})->Args({6, 18})->Unit(benchmark::kMillisecond);
+
+	/// The view of the same block, its blueprint a wireframe: what the builder's thread does for one step.
+	void oneBlockView(benchmark::State& state) {
+		construction::ConstructionWorld world;
+		buildBlock(world, state.range(0), state.range(1));
+		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, setup().config.walls.taperFraction).front());
+		for (auto _ : state) {
+			benchmark::DoNotOptimize(worldview::buildWallView(build));
+		}
+		state.counters["walls"] = static_cast<double>(build.shape.segments.size());
+	}
+	BENCHMARK(oneBlockView)->Args({4, 4})->Args({6, 18})->Unit(benchmark::kMillisecond);
 
 	/// One connected graph: a staircase of `walls` walls 1.5 m long, each at a right angle to the last, an even count.
 	/// With `sharpEnd` one more wall leaves its last vertex 20 degrees off the last wall, so the whole region takes the
