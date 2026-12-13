@@ -604,6 +604,9 @@ namespace worldview {
 				return;
 			}
 			const std::size_t stretches = closed ? line.size() : line.size() - 1;
+			assert(
+				under.vertices.size() + band.indices.size() <= std::numeric_limits<std::uint16_t>::max() && "a mesh is indexed in 16 bits"
+			);
 			for (std::size_t triangle = 0; triangle + 2 < band.indices.size(); triangle += 3) {
 				std::array<glm::dvec2, 3> corners{};
 				glm::dvec2				  middle{0.0};

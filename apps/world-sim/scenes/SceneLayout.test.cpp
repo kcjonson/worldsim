@@ -8,6 +8,7 @@
 #include "NewGameSetup.h"
 #include "SceneTesting.test.h"
 #include "UserSettings.h"
+#include "scenes/game/dev/WallViewCommand.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/WorldPointer.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
@@ -605,7 +606,10 @@ namespace world_sim::testing {
 			ASSERT_NE(made, nullptr);
 			ids.emplace_back(made->getId());
 		}
-		std::vector<std::string> expected(worldview::kWallLooks.size(), "wall_view_width");
+		std::vector<std::string> expected;
+		for (const worldview::WallLook look : worldview::kWallLooks) {
+			expected.push_back(std::string("wall_view_width_") + wallViewName(look));
+		}
 		expected.emplace_back("wall_view_toggle");
 		EXPECT_EQ(ids, expected);
 	}
@@ -643,13 +647,17 @@ namespace world_sim::testing {
 		for (const auto& child : cell->getChildren()) {
 			const sitka::Component* made = app->scenes().top()->ui().find(child);
 			ASSERT_NE(made, nullptr);
-			if (made->getId() != "wall_view_width") {
+			if (!made->getId().starts_with("wall_view_width_")) {
 				continue;
 			}
 			labels.push_back(static_cast<const sitka::Button*>(made)->getLabel());
 			widest = std::max(widest, made->screenBounds().width);
 			narrowest = std::min(narrowest, made->screenBounds().width);
-			EXPECT_FALSE(made->isEnabledInTree());
+			// Nothing of it is drawn, and neither the pointer nor the keyboard reaches it.
+			EXPECT_EQ(made->getStyle().opacity, std::optional<float>(0.0F)) << made->getId();
+			EXPECT_FALSE(made->isFocusable()) << made->getId();
+			EXPECT_EQ(made->getPointerEvents(), sitka::PointerEvents::None) << made->getId();
+			EXPECT_FALSE(made->isEnabledInTree()) << made->getId();
 		}
 		EXPECT_EQ(labels, (std::vector<std::string>{"Short walls", "Full walls"}));
 		EXPECT_EQ(shortButton.width, widest);

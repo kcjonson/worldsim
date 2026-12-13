@@ -265,7 +265,7 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 137. `camera&x=18&y=3&zoom=1`: the east wall is a whole line with no sign of step 136's door. A line wall
      running north to south has no long face to show a door on, and its line runs over one.
 138. `wall-view?view=short`: `"status":"ok"`, `"view":"short"`, and the button reads "Short walls"; the east
-     wall's line now breaks at step 136's door.
+     wall's line breaks at step 136's door.
 139. `camera&x=18&y=3&zoom=3`: the walls are short again, as at step 118 with step 132's window in the south
      wall and step 136's door in the east wall.
 140. `what=walls`: `"view":"short"`, `"lift":0.08`.

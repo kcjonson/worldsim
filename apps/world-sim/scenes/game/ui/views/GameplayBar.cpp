@@ -1,5 +1,6 @@
 #include "GameplayBar.h"
 
+#include "scenes/game/dev/WallViewCommand.h"
 #include "scenes/shared/SalalUi.h"
 
 #include <world/rendering/WallView.h>
@@ -106,7 +107,7 @@ namespace world_sim {
 		sitka::Ref<sitka::Component> cell = addChild<sitka::Component>({.id = "wall_view", .layout = {.display = sitka::Display::Grid}});
 		for (const worldview::WallLook look : worldview::kWallLooks) {
 			sitka::Ref<sitka::Button> width = cell.addChild<sitka::Button>({
-				.id = "wall_view_width",
+				.id = std::string("wall_view_width_") + world_sim::wallViewName(look),
 				.enabled = false,
 				.size = {sitka::kAuto, kButtonHeight},
 				.layout = itsOwnWidth,
