@@ -3,6 +3,7 @@
 **Status:** Draft (planned, not implemented)
 **Created:** 2026-11-17
 **Epic:** Sub-tile relief that follows structure and erosion (see Specboard)
+**Part of:** [Chunk Height Map](./chunk-height-map.md), as its Layers 2 and 4.
 **Related:** [3d-to-2d-sampling.md](./3d-to-2d-sampling.md) (Elevation Sampling, Procedural Detail Generation), [planet-view-rendering.md](./planet-view-rendering.md) (detail page cache), `libs/worldgen/worldgen/sampling/PlanetSampler.h`, `libs/world/world/chunk/GeneratedWorldSampler.h`
 
 ## Problem

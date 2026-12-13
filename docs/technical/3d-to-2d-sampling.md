@@ -408,7 +408,7 @@ float GetTileElevation(const ChunkBiomeData& data,
 
 **Result**: Smooth elevation changes across chunk boundaries
 
-**Planned:** [Sub-Tile Relief](./sub-tile-relief.md) replaces isotropic micro-noise with detail that follows belt strike, massifs and drainage, evaluated by one `PlanetSampler` function.
+**Planned:** [Chunk Height Map](./chunk-height-map.md) replaces corner-bilinear elevation with a per-chunk height map: the planet surface interpolated between hex centres instead of per-hex terraces, plus ridges, river valleys and erosion texture ([Sub-Tile Relief](./sub-tile-relief.md)).
 
 ## Procedural Detail Generation
 
