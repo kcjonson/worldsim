@@ -4075,11 +4075,19 @@ namespace {
 	// each sharp corner along the wall. At the game's line width, at the levels a wall's view is built at from 8 px a
 	// metre up (at 8 a Standard wall is a line and has no opening to draw), square to the screen and turned, in both
 	// views, on a built wall and in a blueprint wall's wireframe.
+	// And an outline on a face is drawn only where it reads as one. The face's parallelogram has a long side along
+	// its foot and one along its top, the face's width apart on the screen, and its other two sides lean along the wall
+	// by the lift. Where its corners are sharp enough to be cut square (under 60 degrees), a line runs along its foot
+	// with none midway up it only if the long sides are four line widths apart or more and the lean is no more than
+	// twice that width; otherwise the face has one line, midway, or none.
 	TEST_F(WallViewTest, AnUnbuiltOpeningsLinesStayWithinIt) {
 		fullHeightSteps = 50;
 		blueprintLineWidthPixels = assets::ConstructionRegistry::Get().rendering().wall.outlineWidthBlueprint;
 		const double wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 		std::size_t	 drawn = 0;
+		std::size_t	 outlines = 0;
+		std::size_t	 sharpOutlines = 0;
+		std::size_t	 notOutlines = 0;
 		for (const FoundationState wallState : {FoundationState::Built, FoundationState::Blueprint}) {
 			for (const char* kind : {"Door", "Window"}) {
 				for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
@@ -4140,27 +4148,85 @@ namespace {
 								<< kind << " in a " << (wallState == FoundationState::Built ? "built" : "blueprint") << " wall at " << degrees << " degrees, "
 								<< density << " px a metre, " << worldview::wallViewName(look) << " view: " << farthest * static_cast<double>(density)
 								<< " px outside its slab";
+
+							const std::vector<std::array<DrawnVertex, 3>> lines = trianglesIn(withIt, origin, blueprintLineColor);
+							const std::vector<std::array<DrawnVertex, 3>> wallLines = trianglesIn(bare, origin, blueprintLineColor);
+							// Whether a line covers `point`: tried a little to each side, clear of an edge two of a line's pieces share.
+							const auto covers = [&](const std::vector<std::array<DrawnVertex, 3>>& triangles, glm::dvec2 point) {
+								for (const glm::dvec2 nudge : {along * 0.0131 + across * 0.00017, along * -0.0173 - across * 0.00013}) {
+									const glm::dvec2 tried = point + nudge;
+									if (std::any_of(triangles.begin(), triangles.end(), [&](const std::array<DrawnVertex, 3>& triangle) {
+											return holdsWithin(triangle, static_cast<float>(tried.x), static_cast<float>(tried.y));
+										})) {
+										return true;
+									}
+								}
+								return false;
+							};
+							for (const double side : {1.0, -1.0}) {
+								const glm::dvec2 outward = across * side;
+								// On the screen: how far apart the face's foot and top are, and how far its ends lean along the wall.
+								const double faceWide = (head - sill) * (taper + lift * outward.y);
+								const double lean = (head - sill) * lift * std::abs(along.y);
+								if (faceWide <= 0.0) {
+									continue; // the face looks away
+								}
+								const glm::dvec2 middle = (from + to) * 0.5;
+								const glm::dvec2 foot = middle + outward * (half - taper * sill) - glm::dvec2{0.0, lift * sill};
+								const glm::dvec2 top = middle + outward * (half - taper * head) - glm::dvec2{0.0, lift * head};
+								if (covers(wallLines, foot)) {
+									continue; // the wireframe's own line along the face's foot
+								}
+								const bool cutSquare = faceWide < lean * std::numbers::sqrt3;
+								const bool outline = covers(lines, foot) && !covers(lines, (foot + top) * 0.5);
+								if (!outline) {
+									notOutlines += cutSquare ? 1 : 0;
+									continue;
+								}
+								++outlines;
+								if (!cutSquare) {
+									continue;
+								}
+								++sharpOutlines;
+								const double widths = faceWide * static_cast<double>(density) / static_cast<double>(blueprintLineWidthPixels);
+								EXPECT_GE(widths, 4.0 - 0.15)
+									<< kind << " in a " << (wallState == FoundationState::Built ? "built" : "blueprint") << " wall at " << degrees
+									<< " degrees, " << density << " px a metre, " << worldview::wallViewName(look) << " view: an outline with its long sides "
+									<< widths << " line widths apart";
+								EXPECT_GE(faceWide, lean * 0.49)
+									<< kind << " in a " << (wallState == FoundationState::Built ? "built" : "blueprint") << " wall at " << degrees
+									<< " degrees, " << density << " px a metre, " << worldview::wallViewName(look) << " view: an outline " << faceWide
+									<< " m wide whose ends lean " << lean << " m along the wall";
+							}
 						}
 					}
 				}
 			}
 		}
 		EXPECT_GT(drawn, 10000U);
+		// The check sees all three: outlines round a rectangle, outlines cut square, and sheared faces with one line or none.
+		EXPECT_GT(outlines - sharpOutlines, 40U);
+		EXPECT_GT(sharpOutlines, 30U);
+		EXPECT_GT(notOutlines, 100U);
 	}
 
 	// Section 7.8: the face of a Standard wall that runs north to south is its taper wide, 0.04 m, and an opening's
-	// rectangle on it is a sliver along the wall with no room inside for an outline. In the short-wall view every
-	// opening reaches the cap, and its lines there are all it draws: nothing of it lies off the cap's span, where the
-	// sliver's ends ran down the wall by the lift. At full height a window stops under the cap and is one line along
-	// each of the wall's two faces, jamb to jamb. With room, at 96 px a metre, each face has its outline again.
+	// rectangle on it is a sliver along the wall, its corners 11 degrees in the short-wall view: a spike at each end
+	// at any zoom, and under four line widths wide at every level. In the short-wall view every opening reaches the
+	// cap, and its lines there are all it draws: nothing of it lies off the cap's span, where the sliver's ends ran
+	// down the wall by the lift. At full height a window stops under the cap and is one line along each of the wall's
+	// two faces, jamb to jamb. A wall at 45 degrees has a face 0.18 m wide on the screen with corners of 52 degrees:
+	// at 96 px a metre a door's outline is on it, down to the face's foot, and at 24, where the face is under four
+	// line widths wide, the door is its lines on the cap.
 	TEST_F(WallViewTest, AnOpeningOnANarrowFaceIsOneLine) {
 		fullHeightSteps = 50;
 		blueprintLineWidthPixels = assets::ConstructionRegistry::Get().rendering().wall.outlineWidthBlueprint;
 		const double wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		Vec2i64		 wallEnd{0, 6000};
 		const auto	 linesOf = [&](const char* kind, float density) {
 			  pixelsPerMeter = density;
 			  world = construction::ConstructionWorld();
-			  const SegmentId segment = wall({0, 0}, {0, 6000});
+			  const SegmentId segment = wall({0, 0}, wallEnd);
 			  EXPECT_NE(world.addOpening(segment, 0.5F, kind, "Wood", "Regular"), construction::kInvalidOpening);
 			  worldview::WallView drawn = view();
 			  EXPECT_TRUE(drawn.error.empty()) << drawn.error;
@@ -4173,7 +4239,7 @@ namespace {
 		look = worldview::WallLook::ShortWalls;
 		const double lift = wallHeight * static_cast<double>(worldview::wallLiftFor(look, config));
 		for (const char* kind : {"Door", "Window"}) {
-			for (const float density : {24.0F, 48.0F}) {
+			for (const float density : {24.0F, 48.0F, 96.0F, 160.0F}) {
 				const worldview::WallView		   drawn = linesOf(kind, density);
 				const construction::WallNotchSpec& notch = shape.notches[0];
 				const Box						   reach = reachOf(drawn, blueprintLineColor);
@@ -4189,19 +4255,30 @@ namespace {
 			}
 		}
 		look = worldview::WallLook::FullHeight;
-		const worldview::WallView		  window = linesOf("Window", 48.0F);
-		const construction::WallNotchSpec notch = shape.notches[0];
-		ASSERT_LT(static_cast<double>(notch.headMm) * 0.001, wallHeight) << "a window that stops under the cap";
-		const double span = static_cast<double>(std::abs(notch.to.y - notch.from.y)) * 0.001;
-		EXPECT_NEAR(lineLengthOf(window), 2.0 * span, 0.02);
-		const Box	 reach = reachOf(window, blueprintLineColor);
-		EXPECT_NEAR(static_cast<double>(reach.maxY - reach.minY), span, 1e-3) << "from jamb to jamb, no farther";
+		for (const float density : {48.0F, 160.0F}) {
+			const worldview::WallView		  window = linesOf("Window", density);
+			const construction::WallNotchSpec notch = shape.notches[0];
+			ASSERT_LT(static_cast<double>(notch.headMm) * 0.001, wallHeight) << "a window that stops under the cap";
+			const double span = static_cast<double>(std::abs(notch.to.y - notch.from.y)) * 0.001;
+			EXPECT_NEAR(lineLengthOf(window), 2.0 * span, 0.02) << density;
+			const Box reach = reachOf(window, blueprintLineColor);
+			EXPECT_NEAR(static_cast<double>(reach.maxY - reach.minY), span, 1e-3) << density << ": from jamb to jamb, no farther";
+		}
 
 		look = worldview::WallLook::ShortWalls;
-		const worldview::WallView capAlone = linesOf("Door", 48.0F);
-		const double			  onTheCap = lineLengthOf(capAlone);
-		const worldview::WallView withRoom = linesOf("Door", 96.0F);
-		EXPECT_GT(lineLengthOf(withRoom), onTheCap + 4.0 * span) << "both faces' outlines: two long sides each";
+		wallEnd = {4243, 4243};
+		const auto southOf = [&](float density) {
+			const worldview::WallView		  door = linesOf("Door", density);
+			const construction::WallNotchSpec notch = shape.notches[0];
+			// The south end of the face's foot: the notch's southern end, out by half the wall on the side that faces south.
+			const double half = static_cast<double>(notch.wallHalfMm) * 0.001;
+			const double foot = static_cast<double>(std::max(notch.from.y, notch.to.y)) * 0.001 + half * std::numbers::sqrt2 * 0.5;
+			return std::pair{static_cast<double>(reachOf(door, blueprintLineColor).maxY), foot};
+		};
+		const auto [withRoom, footWithRoom] = southOf(96.0F);
+		EXPECT_GE(withRoom, footWithRoom - 2e-3) << "the outline on the face, down to its foot";
+		const auto [capAlone, footCapAlone] = southOf(24.0F);
+		EXPECT_LE(capAlone, footCapAlone - lift * 0.5) << "its lines on the cap, half the lift and more above the face's foot";
 	}
 
 } // namespace
