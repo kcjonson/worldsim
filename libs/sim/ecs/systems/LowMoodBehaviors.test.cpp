@@ -393,7 +393,7 @@ namespace ecs::test {
 		/// His task line, as the info panel reads it: the behavior's label with its target named.
 		[[nodiscard]] std::optional<std::string> labelOf(EntityID entity) const {
 			const Task& task = *world->getComponent<Task>(entity);
-			if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::LowMood) {
+			if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::LowMood) {
 				return std::nullopt;
 			}
 			return task.reason;

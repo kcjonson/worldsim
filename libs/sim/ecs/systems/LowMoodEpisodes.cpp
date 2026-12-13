@@ -630,7 +630,7 @@ namespace ecs {
 		}
 		const assets::BehaviorEntry& behavior = library->behaviors[held->behavior.index];
 		const Task&					 task = decision.currentTask;
-		const bool runs = task.type == TaskType::Chain && task.chain.active() && task.chain.entryKind == ChainEntryKind::LowMood &&
+		const bool runs = task.chain.active() && task.chain.entryKind == ChainEntryKind::LowMood &&
 						  task.chain.lowMood == held->behavior;
 		// An episode is never resumed: once its chain has run, it ends with it, finished or taken over by a critical need.
 		if (held->started && !runs) {
@@ -694,7 +694,7 @@ namespace ecs {
 			return;
 		}
 		const auto offered = std::ranges::find_if(trace.options, [this](const EvaluatedOption& option) {
-			return option.taskType == TaskType::Chain && option.chainOffer < chainOffers.size() &&
+			return option.chainOffer < chainOffers.size() &&
 				   chainOffers[option.chainOffer].kind == ChainEntryKind::LowMood;
 		});
 		// A pick waits for nothing but an action that cannot be interrupted: one a higher rung takes, or that cannot be had
@@ -713,7 +713,7 @@ namespace ecs {
 
 	const std::string* AIDecisionSystem::lowMoodCardOf(const Task& task) const {
 		const assets::EntryHandle<assets::BehaviorEntry> behavior = task.chain.lowMood;
-		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::LowMood || library == nullptr ||
+		if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::LowMood || library == nullptr ||
 			!behavior.valid() || behavior.index >= library->behaviors.size()) {
 			return nullptr;
 		}

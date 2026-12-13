@@ -221,12 +221,6 @@ class SourceChoices {
 /// at most 255 rungs). A task reads it as the idle rung (Task::rankedTier); an option is never compared with it.
 inline constexpr uint8_t kUnrankedTier = std::numeric_limits<uint8_t>::max();
 
-/// Task types that colonists can perform: none (a player's move order, or no task), or a chain.
-enum class TaskType : uint8_t {
-	None = 0,
-	Chain // A chain from the behavior library, run by ActionSystem's chain runner: the rung of whoever started it
-};
-
 /// Task state machine
 enum class TaskState : uint8_t {
 	Pending, // Task assigned, not yet started movement
@@ -247,9 +241,9 @@ enum class NavState : uint8_t {
 	AwaitingRoute   // He has no route to walk: one is asked for (routeTicket), or the snap holds him (awaitingSnap)
 };
 
-/// Task component - tracks a colonist's current activity
+/// Task component - tracks a colonist's current activity: a chain from the behavior library, run by ActionSystem's chain
+/// runner, or none (a player's move order, or no task).
 struct Task {
-	TaskType  type = TaskType::None;
 	TaskState state = TaskState::Pending;
 	NavState  navState = NavState::Traveling;
 	// NavigationSystem::awaitedGroundEpoch() when the route was last asked for. A deferred route
@@ -301,7 +295,8 @@ struct Task {
 	/// just became is not chosen until the decision that follows keeps it.
 	bool deliveryChosen = false;
 
-	/// A Chain task's progress: its chain and step, its targets, and what its takes lifted. Reset by clear().
+	/// The chain's progress: its chain and step, its targets, and what its takes lifted; the task is active while its chain
+	/// is. Reset by clear().
 	ChainProgress chain;
 
 	/// The chain's next action is an `asleep` one, or one runs: set when such a chain takes the task (the walk to a bed
@@ -360,8 +355,8 @@ struct Task {
 	/// any root (task-claims.md, Cargo whose delivery ends).
 	std::vector<AbandonedCargo> abandoned;
 
-	/// Check if a task is currently assigned
-	[[nodiscard]] bool isActive() const { return type != TaskType::None; }
+	/// Check if a task is currently assigned: a chain runs
+	[[nodiscard]] bool isActive() const { return chain.active(); }
 
 	/// What the task works on: the target, wherever he stands to reach it.
 	[[nodiscard]] glm::vec2 workTarget() const { return obstructedTarget.value_or(targetPosition); }
@@ -370,7 +365,7 @@ struct Task {
 	/// need's query asks it first, so two needs met at one place keep the place he walks to.
 	[[nodiscard]] const ChainTarget* needSourceHeadingFor() const {
 		const bool keyed = chain.stepTarget.kind == ChainTarget::Kind::Thing || chain.stepTarget.kind == ChainTarget::Kind::StorageContainer;
-		return type == TaskType::Chain && chain.active() && chain.needs != 0 && keyed ? &chain.stepTarget : nullptr;
+		return chain.active() && chain.needs != 0 && keyed ? &chain.stepTarget : nullptr;
 	}
 
 	/// The record goes with nothing left to settle: another task took its cargo on, or the goods are gone.
@@ -432,7 +427,6 @@ struct Task {
 	/// Reset task to default state (caller responsible for resetting timeSinceEvaluation)
 	void clear() {
 		abandonCargo();
-		type = TaskType::None;
 		state = TaskState::Pending;
 		navState = NavState::Traveling;
 		routeAskedGroundEpoch = 0;

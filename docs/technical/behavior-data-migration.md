@@ -80,7 +80,7 @@ All of it is on `main` and on this branch.
   walk ends where the movement does. With no option at all the colonist holds with no task, its reason "Waiting for the
   area to settle", and decides at the interval. `putDownUnwantedArmful` is the idle hands rule, run at any
   idle outcome (an idle row's chain or the hold).
-- Actions: `components/Action.h` (`ActionType`, `Action::fromEntry`, the `ActionEffect` variant),
+- Actions: `components/Action.h` (`Action::fromEntry`, the `ActionEffect` variant),
   `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
   (`headTo`, the `apply*Effect` functions, the craft's readiness, `craftReady` and `craftInputsHeld`); since ticket 41
   every action runs as a chain's `do`. Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
@@ -90,10 +90,9 @@ All of it is on `main` and on this branch.
   `ClaimIndex::addSuspended` reads), and since ticket 24 `human/eat` (labelled Eat) and the `take` group (`harvest`,
   `pickup` labelled Pickup, `withdraw`), runs only as a chain's
   `do`, with no
-  factory, `ActionType`, or factory row of its own, and an action a chain performs has a `label` (a load
-  error without one), which the task list's action line shows. The line shows a hand-written action by
-  `actionTypeName` and a chain-run action by its entry's label, so each path's move labels its entries with
-  the type name the line reads today, and the type names retire as the paths move.
+  factory or factory row of its own, and an action a chain performs has a `label` (a load
+  error without one), which the task list's action line shows. Since ticket 44 an action has no type: it runs
+  while it holds its entry's values, and the dev readback names it by its entry's id.
 - Food services: since ticket 23, `FoodServices.{h,cpp}` holds `mealUnits` (the meal amount),
   `sourceAvailability` (what a pile or storage container has left for one taker, and the free-before-held line), and
   `makeRoomToEat` (a free function taking the world, the pack, the task, and the drop callback). Since ticket 24 it
@@ -187,13 +186,9 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   Deconstruct goal the `deconstruct` entry's, since ticket 35 the Build goal the `build` entry's, since ticket 38
   the Clear goal the `clear_site` entry's, and since tickets 39 and 40 the Harvest and Haul goals the gathering's and
   the pull's entries', and since ticket 41 the Craft goal the `craft` entry's: no hand-written work is left.
-- Starts: `ActionSystem::update` sends a `TaskType::Chain` task to the chain runner, whose do steps start
-  through one start path; since ticket 41 a task of no type (a player's move order) only clears on arrival.
-- `TaskType::Chain` is the one task type every chain runs under until phase 7. Its consumers are
-  handled in the chains-in-the-decision ticket: `isOptionCurrentTask` (by the spec's identity rule),
-  `classifyTier`, `verdictKeyOf`, the trace names, the claim holder's task type, `current_task` and the
-  task groups (which list both task type names and chain ids while both exist, each path editing the
-  `work` group), the UI adapters, and the dev `what=colonists` JSON.
+- Starts: `ActionSystem::update` sends a task whose chain runs to the chain runner, whose do steps start
+  through one start path; a task with no chain (a player's move order) only clears on arrival. Since ticket 44 a
+  task has no type: it is active while its chain is (`ChainProgress::active`), and an option is always a chain's.
 - `NeedType` names the shipped needs, resolved at load to its slot in the creature's need list. Ticket 24's second
   change deleted `Task::need*` and `TaskType::FulfillNeed`; `NeedType` stays as the tie order of need options and the
   tests' handle on a need, until ticket 44 replaces the tie order with a stated rule and deletes it.
@@ -205,10 +200,8 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   `kActionableNeeds` went with `kActionableNeeds` in ticket 24. An action's `<restore>` and `<consume>`
   rows name any need the library loaded, by its interned id.
 - Action values: every action entry is resolved at load (`ecs::ActionEntries`, `resolveActionEntries`), and
-  every action applies its entry's resolved rows through the one primitive per effect kind. The
-  hand-written factories take their durations, interruptability, and hands from the entries, and supply
-  only the targets and context the rows act on. Each path's ticket deletes its factory; ticket 44 deletes
-  the rest with the factories.
+  every action applies its entry's resolved rows through the one primitive per effect kind. No factory is
+  left: a chain's `do` starts the action from its entry and supplies only the targets and context the rows act on.
 - No cargo handoff spans two runners: gather food moved with Eat, and the pull moved in the same change as the
   gathering's carry-in (tickets 39 and 40), so every cargo handoff is a chain's (`nextGatheringLeg`), and the craft
   carries none.
@@ -3001,6 +2994,22 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       resolution stays), the claim holder's task type,
       `EvaluatedOption::taskType` and `needType`, the rest of `classifyTier`, `ConfigValidator`'s work
       checks, `assets/config/legacy/`. Tests asserting `ActionType::Chain` change here.
+      - Done in the first change: `TaskType` with `Task::type`, `ActionType` with `Action::type`, `kActionTypeNames` and
+        `actionTypeName`, `Action::fromEntry`'s type parameter, `ActionEvent::type`, `ClaimHolder::taskType` (the claim
+        fingerprint mixes the needs and the suspended flag alone), `EvaluatedOption::taskType`, and `classifyTier` with the
+        rung list `OptionPriority` carried for it: every option is a chain's and is filed on its rung when offered. A task
+        is active while its chain is, an action while it holds its entry's values. The dev `what=colonists` action is its
+        entry's id (or `None`), the task list's action line its entry's label, as they were. `FactoryAction`, the factory
+        shape layer, `kTaskTypeNames`, `ConfigValidator`'s work checks, and `assets/config/legacy/` had gone with earlier
+        tickets; their stale comments went here, as did the docs naming `legacy/work-types.xml` and `WorkTypeRegistry`.
+        A test of a system that reads a task's chain without running it gives the task a shipped chain
+        (`ecs::testing::holdChain`); a pure-data fake read only by the claim index, the services, or the panels may hold
+        `depth = 1` alone.
+      - Left: the effect variant (`ActionEffect` with `CollectionEffect`, `ProgressEffect`, `CraftingEffect`,
+        `DepositEffect`, `PlacePackagedEffect`). It holds the target data of the one target-acting row a `do` starts
+        (`take`, `put`, `work`, `craft`, or `install`); deleting it needs a stated home for each row's target, which this
+        plan does not give, so it is a design change, not a deletion. `EvaluatedOption::needType` stays with the `NeedType`
+        tie order below: it is that order's key in `higherPriority` and the need a chain is shown by.
     - Also: the `NeedType` enum, `trackedNeed`, `needIdOf`, `NeedsComponent::typeOf`, `NeedLevel::type`, the type
       slots, and the test-only accessors (`slotOf(NeedType)`, `bitOf`, `get`). First the `NeedType` tie order of need
       options and of the need a chain is shown by is replaced by a stated rule (the creature's need-list order, say);

@@ -329,7 +329,7 @@ namespace ecs {
 		for (auto [colonist, task] : world->view<Task>()) {
 			(void)colonist;
 			// A placement: work on a packaged thing (the loop below reads only packaged things).
-			if (task.type == TaskType::Chain && task.chain.active() && task.chain.entryKind == ChainEntryKind::Work &&
+			if (task.chain.active() && task.chain.entryKind == ChainEntryKind::Work &&
 				task.chain.target.entity != kInvalidEntity) {
 				fetched.insert(static_cast<uint64_t>(task.chain.target.entity));
 			}

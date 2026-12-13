@@ -205,7 +205,7 @@ namespace queries::test {
 		uint64_t holdClaim(const ecs::Claim& claim, Holding holding, std::string_view rung) {
 			const ecs::EntityID holder = claimWorld.createEntity();
 			ecs::Task&			task = claimWorld.addComponent<ecs::Task>(holder);
-			task.type = ecs::TaskType::Chain;
+			task.chain.depth = 1;
 			task.chain.needs = holding == Holding::Hunger ? ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Hunger) : ecs::NeedMask{0};
 			task.instanceId = ++instances;
 			task.claimSeq = instances;
@@ -806,7 +806,7 @@ namespace queries::test {
 		claimWorld.destroyEntity(holders.back());
 		const ecs::EntityID thirsty = claimWorld.createEntity();
 		ecs::Task&			drinking = claimWorld.addComponent<ecs::Task>(thirsty);
-		drinking.type = ecs::TaskType::Chain;
+		drinking.chain.depth = 1;
 		drinking.chain.needs = ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Thirst);
 		drinking.instanceId = 500;
 		drinking.claimSeq = 500;
@@ -829,7 +829,7 @@ namespace queries::test {
 		const auto chainHolding = [&](ecs::NeedType need) {
 			const ecs::EntityID holder = claimWorld.createEntity();
 			ecs::Task&			task = claimWorld.addComponent<ecs::Task>(holder);
-			task.type = ecs::TaskType::Chain;
+			task.chain.depth = 1;
 			task.chain.needs = ecs::testing::shippedNeeds().bitOf(need);
 			task.instanceId = ++instances;
 			task.claimSeq = instances;

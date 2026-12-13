@@ -53,7 +53,6 @@ namespace ecs::test {
 			craft.type = GoalType::Craft;
 			craft.destinationEntity = station;
 			EvaluatedOption option;
-			option.taskType = TaskType::Chain;
 			option.chainGoalId = GoalTaskRegistry::Get().createGoal(std::move(craft));
 			option.wholeReason = true;
 			option.reason = reason;
@@ -68,7 +67,6 @@ namespace ecs::test {
 	TEST_F(DecisionTraceTextTest, WorkOptionsNameTheirItemsSourcesAndRecipes) {
 		// A work entry's texts, as the gathering's entries give them.
 		EvaluatedOption haul;
-		haul.taskType = TaskType::Chain;
 		haul.status = OptionStatus::Available;
 		haul.chainItem = woodId;
 		haul.wholeReason = true;
@@ -79,7 +77,6 @@ namespace ecs::test {
 		EXPECT_EQ(describeOption(world, haul), "Fetching for crafting (Wood log: no room to carry it)");
 
 		EvaluatedOption cut;
-		cut.taskType = TaskType::Chain;
 		cut.status = OptionStatus::Available;
 		cut.targetDefNameId = treeId;
 		cut.chainItem = woodId;
@@ -95,7 +92,6 @@ namespace ecs::test {
 		cut.targetDefNameId = assets::AssetRegistry::Get().getDefNameId("Flora_Bare");
 		EXPECT_EQ(describeOption(world, cut), "Clearing Flora_Bare from build site") << "no label: the name";
 		EvaluatedOption cutNoRoom;
-		cutNoRoom.taskType = TaskType::Chain;
 		cutNoRoom.chainItem = woodId;
 		cutNoRoom.wholeReason = true;
 		cutNoRoom.status = OptionStatus::NoRoom;
@@ -112,7 +108,6 @@ namespace ecs::test {
 		placement.type = GoalType::PlacePackaged;
 		placement.destinationEntity = crate;
 		EvaluatedOption place;
-		place.taskType = TaskType::Chain;
 		place.chainGoalId = GoalTaskRegistry::Get().createGoal(std::move(placement));
 		place.status = OptionStatus::Available;
 		place.reason = "Placing {}";
@@ -125,7 +120,6 @@ namespace ecs::test {
 		world.addComponent<Colonist>(alice, Colonist{"Alice"});
 
 		EvaluatedOption cut;
-		cut.taskType = TaskType::Chain;
 		cut.targetDefNameId = treeId;
 		cut.chainItem = woodId;
 		cut.namesSource = true;
@@ -142,7 +136,6 @@ namespace ecs::test {
 		EXPECT_EQ(describeOption(world, craft), "Crafting Stone Axe (station in use by Alice)");
 
 		EvaluatedOption hunger;
-		hunger.taskType = TaskType::Chain;
 		hunger.needType = NeedType::Hunger;
 		hunger.needsServed = 1;
 		hunger.reason = "Hunger";
@@ -167,7 +160,6 @@ namespace ecs::test {
 
 	TEST_F(DecisionTraceTextTest, NeedOptionsReadTheirLevelAndWhere) {
 		EvaluatedOption hunger;
-		hunger.taskType = TaskType::Chain;
 		hunger.needType = NeedType::Hunger;
 		hunger.needsServed = 1;
 		hunger.reason = "Hunger";
@@ -200,7 +192,6 @@ namespace ecs::test {
 	// by a definition's label, never its name.
 	TEST_F(DecisionTraceTextTest, AChainOptionReadsAsTheNeedItServesAndNamesNoUnlabelledTarget) {
 		EvaluatedOption wash;
-		wash.taskType = TaskType::Chain;
 		wash.needType = NeedType::Hygiene;
 		wash.reason = "Hygiene";
 		wash.needValue = 19.0F;
@@ -226,7 +217,6 @@ namespace ecs::test {
 		EXPECT_EQ(describeOption(world, wash), "Hygiene at 98% (satisfied)");
 
 		EvaluatedOption fetch;
-		fetch.taskType = TaskType::Chain;
 		fetch.reason = "Hauling";
 		fetch.status = OptionStatus::Available;
 		fetch.targetDefNameId = assets::AssetRegistry::Get().getDefNameId("Flora_Bare");

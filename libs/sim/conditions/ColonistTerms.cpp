@@ -144,7 +144,7 @@ namespace conditions {
 			std::vector<uint32_t> chains;
 
 			[[nodiscard]] bool matches(const ecs::Task& task) const {
-				return task.type == ecs::TaskType::Chain && task.chain.active() && std::ranges::binary_search(chains, task.chain.frames[0].chain.index);
+				return task.chain.active() && std::ranges::binary_search(chains, task.chain.frames[0].chain.index);
 			}
 		};
 
@@ -203,7 +203,7 @@ namespace conditions {
 		/// hauls inputs for a craft goal: a chain whose root goal is a craft.
 		bool isMidCraft(const ecs::Task& task) {
 			const ecs::GoalTaskRegistry& goals = ecs::GoalTaskRegistry::Get();
-			const uint64_t				 goalId = task.type == ecs::TaskType::Chain ? task.chain.goal.rootGoalId : 0U;
+			const uint64_t				 goalId = task.chain.active() ? task.chain.goal.rootGoalId : 0U;
 			const ecs::GoalTask*		 root = goalId == 0 ? nullptr : goals.getGoal(goals.rootOf(goalId));
 			return root != nullptr && root->type == ecs::GoalType::Craft;
 		}

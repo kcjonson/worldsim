@@ -375,7 +375,7 @@ void AIDecisionSystem::buildDecisionTrace(/* ... */) {
         float priority = scoreTask(task, position, skills, currentTask);
 
         EvaluatedOption option;
-        option.type = mapTaskTypeToOptionType(task.type);
+        option.chain = task.chain;  // the chain of the work entry that serves the goal
         option.targetPosition = task.position;
         option.priority = priority;
         trace.options.push_back(option);

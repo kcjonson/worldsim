@@ -77,7 +77,7 @@ namespace ecs {
 	}
 
 	uint32_t chainItem(const Task& task) {
-		return task.type == TaskType::Chain ? task.chain.goal.item : 0U;
+		return task.chain.active() ? task.chain.goal.item : 0U;
 	}
 
 	uint32_t rootAvailable(uint32_t need, const ClaimIndex& claims, uint64_t rootGoalId, uint32_t itemDefNameId, ClaimExclusion exclude) {
@@ -90,7 +90,7 @@ namespace ecs {
 	}
 
 	std::optional<SuspendedWork> suspendableWork(const Task& task, uint32_t held) {
-		if (task.type != TaskType::Chain || held == 0 || task.instanceId == 0) {
+		if (!task.chain.active() || held == 0 || task.instanceId == 0) {
 			return std::nullopt;
 		}
 		const uint32_t item = chainItem(task);

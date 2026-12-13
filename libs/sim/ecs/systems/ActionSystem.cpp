@@ -47,7 +47,7 @@ namespace ecs {
 		for (auto [entity, position, task, action, needs, memory, inventory] :
 			 world->view<Position, Task, Action, NeedsComponent, Memory, Inventory>()) {
 
-			if (task.type == TaskType::Chain) {
+			if (task.chain.active()) {
 				runChain(
 					scaledDt,
 					{.entity = entity,
@@ -61,7 +61,7 @@ namespace ecs {
 				continue;
 			}
 
-			// A task with no action (a player's move order) just clears when arrived.
+			// A task with no chain (a player's move order) just clears when arrived.
 			if (task.state == TaskState::Arrived) {
 				task.clear();
 				task.timeSinceEvaluation = 0.0F;
@@ -317,12 +317,10 @@ namespace ecs {
 			about = registry.getDefNameId(action.collectionEffect().sourceDefName);
 		} else if (action.hasDepositEffect()) {
 			about = registry.getDefNameId(action.depositEffect().itemDefName);
-		} else if (task.type == TaskType::Chain) {
+		} else if (task.chain.active()) {
 			about = task.chain.stepTarget.defNameId;
 		}
-		m_reportedActions.push_back(
-			{.colonist = entity, .type = action.type, .action = action.values->entry, .moment = moment, .aboutDefinition = about}
-		);
+		m_reportedActions.push_back({.colonist = entity, .action = action.values->entry, .moment = moment, .aboutDefinition = about});
 	}
 
 	bool ActionSystem::continuesWork(const Action& action) const {

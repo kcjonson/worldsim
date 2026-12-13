@@ -20,38 +20,37 @@ namespace world_sim::adapters {
 		// Concise verb for the roster tile's meter. Kept short for the narrow card; the
 		// dossier carries the richer, nav-aware phrasing.
 		std::string taskLabel(const ecs::World& world, const ecs::Task& task) {
-			switch (task.type) {
-				case ecs::TaskType::Chain:
-					// By the kind of entry its option came from.
-					switch (task.chain.entryKind) {
-						case ecs::ChainEntryKind::Need: return "Tending need";
-						case ecs::ChainEntryKind::Work:
-							if (const std::string* card = world.getSystem<ecs::AIDecisionSystem>().workCardOf(task)) {
-								return *card;
-							}
-							return "Working";
-						case ecs::ChainEntryKind::Idle:
-							if (const std::string* card = world.getSystem<ecs::AIDecisionSystem>().idleCardOf(task)) {
-								return *card;
-							}
-							return "Idling";
-						case ecs::ChainEntryKind::Order:
-							if (const std::string* label = world.getSystem<ecs::AIDecisionSystem>().orderLabelOf(task)) {
-								return *label;
-							}
-							break;
-						// The card's own short text, since the label names the target and a long name would not fit; the info
-						// panel reads the whole label.
-						case ecs::ChainEntryKind::LowMood:
-							if (const std::string* card = world.getSystem<ecs::AIDecisionSystem>().lowMoodCardOf(task)) {
-								return *card;
-							}
-							break;
-						case ecs::ChainEntryKind::None: break;
-					}
-					return ecs::kRunningChainLabel;
-				default:                           return "";
+			if (!task.chain.active()) {
+				return "";
 			}
+			// By the kind of entry its option came from.
+			switch (task.chain.entryKind) {
+				case ecs::ChainEntryKind::Need: return "Tending need";
+				case ecs::ChainEntryKind::Work:
+					if (const std::string* card = world.getSystem<ecs::AIDecisionSystem>().workCardOf(task)) {
+						return *card;
+					}
+					return "Working";
+				case ecs::ChainEntryKind::Idle:
+					if (const std::string* card = world.getSystem<ecs::AIDecisionSystem>().idleCardOf(task)) {
+						return *card;
+					}
+					return "Idling";
+				case ecs::ChainEntryKind::Order:
+					if (const std::string* label = world.getSystem<ecs::AIDecisionSystem>().orderLabelOf(task)) {
+						return *label;
+					}
+					break;
+				// The card's own short text, since the label names the target and a long name would not fit; the info
+				// panel reads the whole label.
+				case ecs::ChainEntryKind::LowMood:
+					if (const std::string* card = world.getSystem<ecs::AIDecisionSystem>().lowMoodCardOf(task)) {
+						return *card;
+					}
+					break;
+				case ecs::ChainEntryKind::None: break;
+			}
+			return ecs::kRunningChainLabel;
 		}
 	} // namespace
 

@@ -143,8 +143,7 @@ namespace ecs {
 	/// (above) refuse.
 	[[nodiscard]] ActionValuesLoad resolveAction(const assets::EntryLibrary& library, assets::EntryHandle<assets::ActionEntry> action);
 
-	/// Every action entry of `library` by resolveAction, and every factory's entry checked against its shape: one error
-	/// for each fault, a factory's entry missing included.
+	/// Every action entry of `library` by resolveAction: one error for each fault.
 	[[nodiscard]] ActionEntriesLoad resolveActionEntries(const assets::EntryLibrary& library);
 
 } // namespace ecs

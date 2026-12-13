@@ -48,7 +48,7 @@ namespace ecs::test {
   </thought>
 )";
 
-		constexpr std::string_view kActionTypes = R"(
+		constexpr std::string_view kSleepThoughts = R"(
   <thought id="dozing_off" label="Dozing off" importance="trivial">
     <source trigger="actionStarts" action="human/sleep"/>
     <feeling is="content"/>
@@ -232,7 +232,7 @@ namespace ecs::test {
 		const uint32_t bed = registry.registerSyntheticDefinition(
 			"Test_Thought_Bed", static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Sleepable))
 		);
-		Harness		   harness(kActionTypes);
+		Harness		   harness(kSleepThoughts);
 		Memory&		   memory = *harness.world.getComponent<Memory>(harness.colonist);
 		memory.rememberWorldEntity({0.0F, 0.0F}, bed, registry.getCapabilityMask(bed));
 

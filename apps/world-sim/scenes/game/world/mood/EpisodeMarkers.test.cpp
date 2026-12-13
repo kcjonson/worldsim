@@ -102,11 +102,11 @@ namespace world_sim {
 		ecs::World			world;
 		const ecs::EntityID sulking = colonistAt(world, "Bob", {0.0F, 0.0F});
 		ecs::Task			task;
-		task.type = ecs::TaskType::Chain;
+		task.chain.depth = 1;
 		task.chain.entryKind = ecs::ChainEntryKind::Need;
 		world.addComponent<ecs::Task>(sulking, task);
-		ecs::Action action;
-		action.type = ecs::ActionType::Chain;
+		const ecs::ActionValues sulk{.id = "sulk", .label = "Sulk", .seconds = 10.0F};
+		ecs::Action				action = ecs::Action::fromEntry(sulk);
 		action.duration = 10.0F;
 		action.elapsed = 5.0F;
 		world.addComponent<ecs::Action>(sulking, action);
