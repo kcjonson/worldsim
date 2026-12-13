@@ -267,7 +267,8 @@ namespace geometry {
 
 		// The region the groups [0, withinCount) all fill and the rest none fill, or with kUnionOfAll the region any group
 		// fills, each group filled by `rule` (the union by the nonzero rule); unionOfFills' contract otherwise.
-		std::vector<RegionPolygon> regionWhere(const std::vector<std::vector<Ring>>& groups, std::size_t withinCount, FillRule rule) {
+		std::vector<RegionPolygon> regionWhere(const std::vector<std::vector<Ring>>& groups, std::size_t withinCount, FillRule rule,
+											   OutlineDetail detail) {
 			struct InputEdge {
 				std::size_t group = 0;
 				Vec2i64		from;
@@ -408,7 +409,9 @@ namespace geometry {
 			std::vector<RegionPolygon> region;
 			std::vector<Ring>		   holes;
 			for (Ring& piece : pieces) {
-				simplifyRing(piece, kBooleanSimplifyEpsMm);
+				if (detail == OutlineDetail::Simplified) {
+					simplifyRing(piece, kBooleanSimplifyEpsMm);
+				}
 				const int sign = piece.size() < 3 ? 0 : signedAreaDoubled(piece).sign();
 				if (sign > 0) {
 					region.push_back({std::move(piece), {}});
@@ -448,8 +451,8 @@ namespace geometry {
 
 	} // namespace
 
-	std::vector<RegionPolygon> unionOfFills(const std::vector<std::vector<Ring>>& groups) {
-		return regionWhere(groups, kUnionOfAll, FillRule::NonZero);
+	std::vector<RegionPolygon> unionOfFills(const std::vector<std::vector<Ring>>& groups, OutlineDetail detail) {
+		return regionWhere(groups, kUnionOfAll, FillRule::NonZero, detail);
 	}
 
 	std::vector<RegionPolygon> regionOfFills(const std::vector<std::vector<Ring>>& within, const std::vector<std::vector<Ring>>& without, FillRule rule) {
@@ -458,7 +461,7 @@ namespace geometry {
 		}
 		std::vector<std::vector<Ring>> groups = within;
 		groups.insert(groups.end(), without.begin(), without.end());
-		return regionWhere(groups, within.size(), rule);
+		return regionWhere(groups, within.size(), rule, OutlineDetail::Simplified);
 	}
 
 	bool ringsInteriorOverlap(const Ring& a, const Ring& b) {
