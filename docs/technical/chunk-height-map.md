@@ -18,13 +18,13 @@ Soil, groundwater, wild plant placement and river behaviour all need slope, drai
 
 ## Goal
 
-Every chunk has a real height map: continuous across chunk borders, following the planet's actual slope, with detail that reads as geology. Water, soil, flora and movement read it.
+Every chunk has a real height map: continuous across chunk borders, following the planet's actual slope, with detail that reads as geology. Every terrain feature (creeks, ponds, swamps, meadows, bare rock) is decided by the world and read by the chunk, so all of them cross chunk borders. Water, soil, flora and movement read the result.
 
 ## The rule that keeps borders seamless
 
-Every layer of the shared height map is a **function of a point**: given a world position and the seed, it returns a height, and it never depends on which chunk asks or how much area was computed. Two chunks evaluating the same position get the same bits, so ridges, valleys and slopes run across borders with no stitching, the same way terrain polygons do (D4, D14).
+**A chunk decides nothing.** It reads its square of a world that is fixed by the seed: the height map and every feature on it. Every layer of the height map is a **function of a point**: given a world position and the seed, it returns a height, and it never depends on which chunk asks or how much area was computed. Two chunks evaluating the same position get the same bits, so ridges, valleys and slopes run across borders with no stitching, the same way terrain polygons do (D4, D14).
 
-Anything that depends on a **region** (water flow, simulated erosion) gives different answers for different regions, even though it is deterministic. Those features stay inside one chunk (Layer 5) until a shared fixed region is designed for them.
+Anything that depends on a **region** (water flow over the height map, simulated erosion) gives different answers for different regions, even though it is deterministic. Nothing here is computed that way. Features that need a plan are planned on world-fixed cells instead (see World features), which are as seamless as a point function because every chunk reads the same cell's plan.
 
 ## Layers
 
@@ -35,11 +35,9 @@ The height at a point is the sum of:
 3. **River valleys:** a valley cut along each `RiverNetwork2D` channel, with the river's surface level non-increasing downstream. Rivers stay the planet's; the ground is shaped to hold them.
 4. **Erosion texture:** a filter that lays gullies and spurs along the downhill direction ([sub-tile-relief.md](./sub-tile-relief.md)), strength from the planet's precipitation and erosion.
 
-Then, per chunk:
+5. **Placed features:** creek channels and pond basins carved to fit the world cell plans (see World features).
 
-5. **Local water:** each chunk finds where water gathers on its own height map: creeks from springs, ponds in closed hollows, swamps on wet flats, seeps. Every local feature ends inside the chunk, a margin short of the border, in a pond, swamp, seep or planet river. Any ground it lowers fades back to the shared height map inside the margin, so border heights stay shared.
-
-Derived from the result: slope, a wetness index (upslope area against slope), and curvature (ridge against hollow), all local reads.
+Derived from the result: slope and curvature (ridge against hollow) as local reads. Wetness is not upslope area over the height map, which would be a region computation; it comes from planet precipitation and groundwater inputs, curvature, slope and height above the nearest placed or planet water, all per point.
 
 ## Layer 1: planet surface by interpolating hex centres
 
@@ -74,11 +72,54 @@ Unchanged. Biome weights keep the existing Voronoi-edge blend in `PlanetSampler:
 
 Per point: one `locateHex`, one neighbour fetch, a ring sort of six, and a barycentric solve. A chunk's height map needs many points, so the chunk collects the handful of planet triangles overlapping its extended region once, and evaluates each grid point as a plane equation of its triangle. A grid point and its neighbour chunk's apron point still compute the same triangle and the same weights, so the shortcut keeps the pure-function rule.
 
+## World features
+
+Swamps, meadows, ponds, creeks, springs, bare rock, boulder fields: every terrain feature comes from the world, never from the chunk. A chunk is a window that reads its square of the answer; it decides nothing. Each feature is made one of two ways, and both cross chunk borders with nothing stitched.
+
+### Way 1: per point
+
+For features that are a property of the ground at a spot. Each point reads the height map's slope and curvature, the planet's precipitation, temperature and soil inputs, and distance to placed water (Way 2 and planet rivers), plus seeded noise to break patches up, and gets a class back: swamp, wet meadow, meadow, scree, bare rock, and so on. The answer depends only on the position, so a swamp spanning a border is one swamp.
+
+Used for: swamps and wet ground, meadows, bare rock on ridges, scree below cliffs, treeline, plant habitat.
+
+### Way 2: placed on world cells
+
+For features that need a plan: a creek that starts at a spring and keeps running downhill, a pond with one water level.
+
+- **World cells** are a fixed grid over the planet surface, independent of chunk borders, with a size per feature tier (below). A cell is identified by its position; its plan is a function of the seed, the cell id and the planet data under it.
+- **Built on demand, never at worldgen.** The world is far too large to plan up front, and nothing needs it to be. A cell's plan is built the first time a chunk overlapping it generates, held in an in-memory cache while chunks near it are loaded, and evicted after. Rebuilding an evicted cell gives the same plan bit for bit.
+- **No dependence on neighbours' plans.** A cell's plan must not read another cell's plan, or building one cell pulls in its neighbours, and theirs, without end. Three rules keep it to the cell alone:
+  - Edge crossings are a function of the shared edge only (its endpoints, the seed and the planet surface along it). Both cells compute the same crossings, so a creek leaving one cell enters the next at the same point.
+  - Flow direction across an edge comes from the planet surface (Layer 1): water crosses from the higher side.
+  - Creek size at a crossing comes from planet data (precipitation, the hex's flow accumulation, position along the slope), never from summing upstream cells.
+- **Inside the cell,** the plan links its springs and inbound crossings to its outbound crossings, ponds and the nearest planet river, always downhill on the planet surface. Ponds get a position, outline and water level in the plan.
+- **Ground carved to fit.** Placed features are carved into the height map as a layer (creek channels with non-increasing bed level downstream, pond basins below their water level), the same way river valleys are cut for planet rivers. The carve is a function of a point that reads the plans of the cells near that point, so it is seam-free like everything else.
+
+A chunk overlapping one to four cells of a tier builds only those cells.
+
+Used for: creeks, ponds, springs, seeps, large swamps, rock outcrops, boulder fields, landslide scars.
+
+### Tiers
+
+| Tier | Size | Features |
+|------|------|----------|
+| Planet | hexes, about 3.7 km at n=2048 | rivers, lakes, mountain belts, climate (exists) |
+| Large cells | kilometre scale | creek networks, ponds, springs, large swamps |
+| Small cells | tens of metres | boulder fields, outcrops, landslide scars |
+| Per point | any | swamps, meadows, bare rock, wet ground, plant habitat |
+
+A feature larger than its tier's cell moves up a tier. The chunk is not a tier. Cell sizes are tuned in the dev view.
+
+### What is given up
+
+True simulation inside a region: rain pooling by filling hollows, flow accumulation over the height map, running erosion. Those are faked with plans plus carving and the erosion filter. In exchange the height map and every feature on it are a readout of the world: any chunk can be discarded and rebuilt identically, and no border is ever stitched.
+
 ## Storage
 
 - A per-chunk height map grid replaces `TileData::elevation` (deleted, one path). Heights are float metres relative to sea level, signed, so the 655 m clamp and the clamp at 0 both go.
-- Grid spacing: 2 m (257 by 257 samples per chunk, about 260 KB as float), read bilinearly per tile. 1 m (513 by 513, about 1 MB) only if the river valleys or creeks need it; the build of Layer 1 measures both.
+- Grid spacing: 2 m (257 by 257 samples per chunk, about 260 KB as float), read bilinearly per tile. 1 m (513 by 513, about 1 MB) only if river valleys or creek channels need it; the build of Layer 1 measures both.
 - The grid covers the chunk's own square; apron reads evaluate the same functions directly.
+- The grid is a cache of a world function, not a source of truth: it can be dropped and rebuilt identically at any time, and is never saved with the game.
 
 ## Dev view
 
@@ -89,14 +130,15 @@ A dev overlay toggle shows the height map as hillshade (one light direction) wit
 1. **Planet surface, height map grid, storage, dev view.** Layer 1, the grid replacing `TileData::elevation`, the overlay. Shoreline slope shading reads the new heights.
 2. **River valleys** (Layer 3).
 3. **Structure and erosion texture** (Layers 2 and 4; folds in [sub-tile-relief.md](./sub-tile-relief.md)).
-4. **Local water** (Layer 5): creeks, ponds, swamps, seeps, inside the chunk.
+4. **World features:** world cells built on demand with their cache, creeks and ponds planned and carved (Layer 5), then per-point classes for swamps, meadows and bare rock.
 5. **Derived maps and consumers:** slope, wetness, curvature into soil, groundwater, plant placement, walking cost, river meander strength.
 
 Each step is checked in the dev view before the next starts.
 
 ## Verification
 
-- Seams: for random border positions, both chunks' heights are bit-identical (unit test over the shared border and apron).
+- Seams: for random border positions, both chunks' heights and feature classes are bit-identical (unit test over the shared border and apron).
+- Cell plans: a cell built twice (after eviction, and in a different load order of neighbouring chunks) produces an identical plan; both cells on a shared edge produce the same crossings; every placed creek's bed is non-increasing downstream across cell and chunk borders.
 - Continuity: no step anywhere on the planet surface across triangle edges, rhombus seams and the 12 pentagons (unit test sampling across each).
 - No regression to rivers and shores: the river and lake scenarios in `docs/testing/scenarios/` still pass; the Quick Start landing's river still draws as water.
 - Perf: chunk generation timed under the repo's timed-perf rules; the height map's share of chunk generation is reported in the PR.
@@ -105,9 +147,9 @@ Each step is checked in the dev view before the next starts.
 
 - Rendering relief in the game view (shading, cliffs). This spec builds the data and the dev view; how the game draws relief is its own decision.
 - Caves, overhangs, cliffs as geometry.
-- Water crossing chunk borders at creek scale (Layer 5 stays inside a chunk).
 
 ## Open questions
 
 - Grid spacing, 2 m or 1 m (measured in step 1).
+- Cell sizes per tier, and whether the large-cell grid is laid on the planet surface by hex (one or a few hexes per cell) or as a finer grid of its own.
 - Whether a hillshade of Layer 1 alone shows triangle creases clearly enough to need the curved patch before Layers 2 to 4 land.
