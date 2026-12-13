@@ -10,6 +10,9 @@
 #include <cedar/primitives/Primitives.h>
 #include <construction/ConstructionWorld.h>
 #include <core/Vec2i64.h>
+#include <ecs/EntityID.h>
+#include <ecs/World.h>
+#include <ecs/components/StructureBlueprint.h>
 #include <world/camera/WorldCamera.h>
 
 #include <gtest/gtest.h>
@@ -62,17 +65,18 @@ namespace {
 			wall({8000, 0}, {8000, 4000});
 		}
 
-		construction::SegmentId wall(Vec2i64 from, Vec2i64 to) {
+		construction::SegmentId wall(Vec2i64 from, Vec2i64 to, construction::FoundationState state = construction::FoundationState::Built) {
 			const construction::SegmentCommitResult result =
 				world.commitSegment(from, to, "Wood", "Standard", construction::kInvalidFoundation, world.version());
 			EXPECT_TRUE(result.ok());
-			world.setSegmentState(result.id, construction::FoundationState::Built);
+			world.setSegmentState(result.id, state);
 			return result.id;
 		}
 
 		void sync() {
 			views->sync({
 				.world = world,
+				.entities = worked,
 				.config = config,
 				.viewRevision = viewRevision,
 				.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
@@ -80,18 +84,22 @@ namespace {
 			});
 		}
 
-		/// Whether any view draws a vertex in `color`'s red, green, and blue.
-		bool drawsColor(const cedar::Color& color) const {
-			for (const worldview::WallView* view : views->views()) {
-				for (const worldview::WallViewChunk& chunk : view->chunks) {
-					for (const cedar::Color& drawn : chunk.mesh.colors) {
-						if (std::abs(drawn.r - color.r) < 1e-4F && std::abs(drawn.g - color.g) < 1e-4F && std::abs(drawn.b - color.b) < 1e-4F) {
-							return true;
-						}
+		/// Whether a view draws a vertex in `color`'s red, green, and blue.
+		static bool drawsColor(const worldview::WallView& view, const cedar::Color& color) {
+			for (const worldview::WallViewChunk& chunk : view.chunks) {
+				for (const cedar::Color& drawn : chunk.mesh.colors) {
+					if (std::abs(drawn.r - color.r) < 1e-4F && std::abs(drawn.g - color.g) < 1e-4F && std::abs(drawn.b - color.b) < 1e-4F) {
+						return true;
 					}
 				}
 			}
 			return false;
+		}
+
+		/// Whether any view draws a vertex in `color`'s red, green, and blue.
+		bool drawsColor(const cedar::Color& color) const {
+			const std::vector<const worldview::WallView*> held = views->views();
+			return std::any_of(held.begin(), held.end(), [&](const worldview::WallView* view) { return drawsColor(*view, color); });
 		}
 
 		/// The x extent of the lone north-south wall's east face, the last view, drawn in its face tone.
@@ -134,6 +142,8 @@ namespace {
 		static constexpr std::uint32_t kUncut = std::numeric_limits<std::uint32_t>::max();
 
 		construction::ConstructionWorld		  world;
+		/// The entities the walls' work is read from, where a test has any.
+		const ecs::World*					  worked = nullptr;
 		assets::ViewConfig					  config;
 		std::uint64_t						  viewRevision = 1;
 		worldview::WallLook					  look = worldview::WallLook::ShortWalls;
@@ -253,6 +263,93 @@ namespace {
 		sync();
 		EXPECT_EQ(views->report().graphs.size(), 3U);
 		EXPECT_EQ(views->report().viewBuilds, 3U);
+	}
+
+	// Section 5.6: a wall stands as far as its blueprint's work has gone, in steps of the height step. Work within a
+	// step keys and builds nothing; a step rebuilds its own graph's view and no other.
+	TEST_F(WallViewsTest, ProgressStepRebuildsOneGraph) {
+		buildBase();
+		const construction::SegmentId planned = wall({12000, 0}, {12000, 4000}, construction::FoundationState::Blueprint);
+		ecs::World					  entities;
+		const ecs::EntityID			  entity = entities.createEntity();
+		ecs::StructureBlueprint&	  work = entities.addComponent<ecs::StructureBlueprint>(entity);
+		work.phase = ecs::StructureBlueprint::BuildPhase::UnderConstruction;
+		work.workTotal = 100.0F;
+		ASSERT_TRUE(world.setSegmentEntity(planned, entity));
+		worked = &entities;
+		sync();
+		ASSERT_EQ(views->report().graphs.size(), 3U);
+		EXPECT_EQ(views->report().viewBuilds, 3U);
+		EXPECT_EQ(views->report().fullHeightSteps, 50U);
+		EXPECT_EQ(views->report().graphs.back().heightSteps, std::vector<std::uint16_t>{0});
+		const cedar::Color cap{kWallRed, 145.0F / 255.0F, 90.0F / 255.0F, 1.0F};
+		EXPECT_FALSE(drawsColor(*views->views().back(), cap)) << "a blueprint with no work done is its wireframe alone";
+
+		work.workDone = 0.9F; // under half of a step's 2
+		sync();
+		EXPECT_EQ(views->report().viewBuilds, 3U);
+		EXPECT_EQ(views->report().viewKeys, 3U);
+
+		work.workDone = 50.0F;
+		sync();
+		EXPECT_EQ(views->report().viewBuilds, 4U);
+		EXPECT_EQ(views->report().viewKeys, 4U);
+		EXPECT_EQ(views->report().graphs.back().heightSteps, std::vector<std::uint16_t>{25});
+		EXPECT_EQ(views->report().graphs.front().heightSteps, std::vector<std::uint16_t>(4, 50));
+		EXPECT_TRUE(drawsColor(*views->views().back(), cap));
+		for (int frame = 0; frame < 3; ++frame) {
+			sync();
+		}
+		EXPECT_EQ(views->report().viewBuilds, 4U);
+		EXPECT_EQ(views->report().viewKeys, 4U);
+	}
+
+	// Section 5.6: a built wall stands whole under a demolition order until the work on it begins, then runs down as
+	// the work in it does, with no wireframe, to nothing.
+	TEST_F(WallViewsTest, TeardownRunsDown) {
+		const construction::SegmentId standing = wall({0, 0}, {4000, 0});
+		ecs::World					  entities;
+		const ecs::EntityID			  entity = entities.createEntity();
+		ecs::StructureBlueprint&	  work = entities.addComponent<ecs::StructureBlueprint>(entity);
+		work.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+		work.workTotal = 100.0F;
+		work.workDone = 100.0F;
+		ASSERT_TRUE(world.setSegmentEntity(standing, entity));
+		worked = &entities;
+		sync();
+		EXPECT_EQ(views->report().graphs.front().heightSteps, std::vector<std::uint16_t>{50});
+		// The highest thing a view draws, as far up the screen as it reaches.
+		const auto topOf = [](const worldview::WallView& view) {
+			float top = std::numeric_limits<float>::max();
+			for (const worldview::WallViewChunk& chunk : view.chunks) {
+				for (const cedar::Vec2& vertex : chunk.mesh.vertices) {
+					top = std::min(top, vertex.y);
+				}
+			}
+			return top;
+		};
+		const float wholeTop = topOf(*views->views().front());
+		const assets::StyleColor& line = assets::ConstructionRegistry::Get().rendering().wall.outlineColor;
+		const cedar::Color		  wireframe{line.r, line.g, line.b, 1.0F};
+
+		work.demolishing = true;
+		work.workDone = 40.0F; // the order's own count, before any work on the wall
+		sync();
+		EXPECT_EQ(views->report().graphs.front().heightSteps, std::vector<std::uint16_t>{50});
+		EXPECT_EQ(views->report().viewBuilds, 1U);
+
+		work.teardownBegun = true;
+		sync();
+		EXPECT_EQ(views->report().graphs.front().heightSteps, std::vector<std::uint16_t>{20});
+		EXPECT_EQ(views->report().viewBuilds, 2U);
+		// A whole Standard wall's cap reaches 0.16 m up the screen from its north edge, and at 20 steps of 50, 0.064 m.
+		EXPECT_NEAR(topOf(*views->views().front()) - wholeTop, 0.096F, 0.01F);
+		EXPECT_FALSE(drawsColor(*views->views().front(), wireframe));
+
+		work.workDone = 0.0F;
+		sync();
+		EXPECT_EQ(views->report().graphs.front().heightSteps, std::vector<std::uint16_t>{0});
+		EXPECT_EQ(views->views().front()->vertexCount, 0U);
 	}
 
 	// A taper change and a glass colour change each reach the views through one reload: every view is replaced, and none

@@ -5,6 +5,7 @@
 #include <cedar/graphics/Rect.h>
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
+#include <ecs/components/StructureBlueprint.h>
 #include <utils/WorldHash.h>
 
 #include <algorithm>
@@ -84,14 +85,26 @@ namespace worldview {
 		// The look sets the lift and where an opening's notch stops (section 5.5), so a view follows both.
 		const bool sameLook = input.look == look;
 		look = input.look;
-		// Section 9: at rest nothing here runs.
+		// Section 9: at rest only the work on the walls is read, and a graph is keyed and built again where a wall
+		// came to another step.
 		if (input.world.version() == shapesVersion && input.viewRevision == shapesViewRevision && input.renderingRevision == keysRenderingRevision &&
 			nextLift == lift && sameLook && heightMeters == keysHeightMeters) {
+			bool moved = false;
+			for (Graph& graph : graphs) {
+				if (readSteps(graph, input)) {
+					keyViews(graph, input);
+					moved = true;
+				}
+			}
+			if (moved) {
+				listUndrawable();
+			}
 			return;
 		}
 		lift = nextLift;
 		keysRenderingRevision = input.renderingRevision;
 		keysHeightMeters = heightMeters;
+		fullHeightSteps = construction::wallFullHeightSteps(heightMeters, input.config.walls.heightStepMeters);
 		// The level list may have moved, and with it which level is the reference: the next draw walks them all.
 		nextReleaseFrame = 0;
 
@@ -120,10 +133,11 @@ namespace worldview {
 				}
 				Graph& graph = next.back();
 				graph.shape = std::move(shape);
-				// This slice draws a built wall at its full height and every other wall flat (section 14.4).
-				graph.steps.assign(graph.shape.segments.size(), 0);
-				for (std::size_t segment = 0; segment < graph.steps.size(); ++segment) {
-					graph.steps[segment] = graph.shape.built[segment] != 0U ? 1 : 0;
+				// A change of a wall's entity moves the world's version, so the entities are read here and kept.
+				graph.entities.clear();
+				for (const construction::SegmentId id : graph.shape.segments) {
+					const construction::WallSegment* segment = input.world.getSegment(id);
+					graph.entities.push_back(segment != nullptr ? segment->entity : ecs::kInvalidEntity);
 				}
 			}
 			graphs = std::move(next); // a graph gone releases its meshes here
@@ -159,40 +173,72 @@ namespace worldview {
 		}
 
 		for (Graph& graph : graphs) {
-			++keyComputations;
-			std::uint64_t base = foundation::hashCombine(foundation::kFnvOffset, graph.shape.shapeHash);
-			base = foundation::hashCombine(base, graph.cutKey);
-			base = foundation::hashBytes(graph.steps.data(), graph.steps.size() * sizeof(std::uint16_t), base);
-			base = hashFloat(base, lift);
-			base = foundation::hashCombine(base, static_cast<std::uint64_t>(look));
-			base = hashFloat(base, heightMeters);
-			bool moved = false;
-			for (std::size_t level = 0; level < assets::kMaxDetailLevels; ++level) {
-				const bool			listed = level < levels.size();
-				const std::uint64_t form = listed ? hashFloat(base, levels[level]) : 0;
-				const std::uint64_t key =
-					listed ? foundation::hashCombine(foundation::hashCombine(form, input.viewRevision), input.renderingRevision) : 0;
-				if (form != graph.formKeys[level]) {
-					// Its meshes are another wall's shape. The reference level's stay until the view built below takes
-					// their place at the next draw; another level's go, and the reference level draws.
-					LevelView& levelView = graph.levelViews[level];
-					std::vector<cedar::InstancedMeshHandle> kept;
-					if (level == referenceLevel) {
-						kept = std::move(levelView.handles);
-					}
-					levelView = LevelView{};
-					levelView.handles = std::move(kept);
-				}
-				moved = moved || key != graph.viewKeys[level];
-				graph.formKeys[level] = form;
-				graph.viewKeys[level] = key;
-			}
-			if (moved) {
-				graph.regions = construction::wallRegions(graph.shape, graph.steps);
-				buildView(graph, input);
-			}
+			readSteps(graph, input);
+			keyViews(graph, input);
 		}
+		listUndrawable();
+	}
 
+	bool WallViews::readSteps(Graph& graph, const WallViewsSync& input) const {
+		bool moved = graph.steps.size() != graph.shape.segments.size();
+		graph.steps.resize(graph.shape.segments.size(), 0);
+		for (std::size_t segment = 0; segment < graph.steps.size(); ++segment) {
+			// Section 5.6: a blueprint stands as far as the work done on it, a built wall whole until its teardown
+			// has begun, and then as far as the work still in it.
+			const bool						built = graph.shape.built[segment] != 0U;
+			const ecs::EntityID				entity = graph.entities[segment];
+			const ecs::StructureBlueprint* work = input.entities != nullptr && entity != ecs::kInvalidEntity
+													   ? input.entities->getComponent<ecs::StructureBlueprint>(entity)
+													   : nullptr;
+			std::uint16_t					steps = built ? fullHeightSteps : 0;
+			if (work != nullptr && (!built || (work->demolishing && work->teardownBegun))) {
+				steps = construction::wallHeightSteps(work->progress(), fullHeightSteps);
+			}
+			moved = moved || steps != graph.steps[segment];
+			graph.steps[segment] = steps;
+		}
+		return moved;
+	}
+
+	void WallViews::keyViews(Graph& graph, const WallViewsSync& input) {
+		++keyComputations;
+		std::uint64_t base = foundation::hashCombine(foundation::kFnvOffset, graph.shape.shapeHash);
+		base = foundation::hashCombine(base, graph.cutKey);
+		base = hashFloat(base, lift);
+		base = foundation::hashCombine(base, static_cast<std::uint64_t>(look));
+		base = hashFloat(base, keysHeightMeters);
+		const std::uint64_t steps =
+			foundation::hashBytes(graph.steps.data(), graph.steps.size() * sizeof(std::uint16_t), foundation::hashCombine(foundation::kFnvOffset, fullHeightSteps));
+		bool moved = false;
+		for (std::size_t level = 0; level < assets::kMaxDetailLevels; ++level) {
+			const bool			listed = level < levels.size();
+			const std::uint64_t form = listed ? hashFloat(base, levels[level]) : 0;
+			const std::uint64_t key = listed ? foundation::hashCombine(
+												   foundation::hashCombine(foundation::hashCombine(form, steps), input.viewRevision), input.renderingRevision
+											   )
+											 : 0;
+			if (form != graph.formKeys[level]) {
+				// Its meshes are another wall's shape. The reference level's stay until the view built below takes
+				// their place at the next draw; another level's go, and the reference level draws.
+				LevelView& levelView = graph.levelViews[level];
+				std::vector<cedar::InstancedMeshHandle> kept;
+				if (level == referenceLevel) {
+					kept = std::move(levelView.handles);
+				}
+				levelView = LevelView{};
+				levelView.handles = std::move(kept);
+			}
+			moved = moved || key != graph.viewKeys[level];
+			graph.formKeys[level] = form;
+			graph.viewKeys[level] = key;
+		}
+		if (moved) {
+			graph.regions = construction::wallRegions(graph.shape, graph.steps);
+			buildView(graph, input);
+		}
+	}
+
+	void WallViews::listUndrawable() {
 		std::vector<construction::SegmentId> segments;
 		for (const Graph& graph : graphs) {
 			if (!graph.view.error.empty()) {
@@ -215,13 +261,13 @@ namespace worldview {
 		build.wallLift = lift;
 		build.pixelsPerMeter = levels[referenceLevel];
 		build.wallHeightMeters = registry.constraints().wallHeightMeters;
-		build.fullHeightSteps = 1;
+		build.fullHeightSteps = fullHeightSteps;
 		build.chunkVertexBudget = chunkVertexBudget;
 		build.chunkVertexLimit = chunkVertexLimit;
 		build.openingStyle = rendering.opening;
 		build.strips = graph.cut;
 		build.blueprintLineColor = {
-			rendering.wall.outlineColor.r, rendering.wall.outlineColor.g, rendering.wall.outlineColor.b, rendering.wall.outlineAlphaMin
+			rendering.wall.outlineColor.r, rendering.wall.outlineColor.g, rendering.wall.outlineColor.b, rendering.wall.outlineAlpha
 		};
 		build.blueprintLineWidthPixels = rendering.wall.outlineWidthBlueprint;
 		for (const construction::SegmentId id : graph.shape.segments) {
@@ -495,6 +541,7 @@ namespace worldview {
 		report.levelBuilds = levelBuilds;
 		report.viewKeys = keyComputations;
 		report.pending = levelsAwaited;
+		report.fullHeightSteps = fullHeightSteps;
 		report.level = cameraLevel < levels.size() ? levels[cameraLevel] : 0.0F;
 		for (const float density : levels) {
 			report.levels.push_back({.pixelsPerMeter = density, .viewsResident = 0});
@@ -516,6 +563,7 @@ namespace worldview {
 				.regions = graph.regions.size(),
 				.level = level < levels.size() ? levels[level] : 0.0F,
 				.viewsResident = resident,
+				.heightSteps = graph.steps,
 			});
 		}
 		return report;

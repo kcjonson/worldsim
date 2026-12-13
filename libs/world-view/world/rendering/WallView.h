@@ -1,10 +1,11 @@
 #pragma once
 
-// A wall graph's view (docs/technical/rendering/walls-with-height.md, section 7): every built region drawn at one
-// lift and one detail level, its walls wide enough on screen as a prism (its faces toned, its cap with its highlight,
-// the openings on it, and its two strokes) and its narrower walls as lines, built on the CPU as triangles with
-// per-vertex colours in metres from the graph's origin, cut into the graph's depth strips (section 8), and held in
-// chunks under the 16-bit index limit. A pure function of its snapshot, safe on any thread.
+// A wall graph's view (docs/technical/rendering/walls-with-height.md, section 7): every region drawn at its height,
+// one lift, and one detail level, its walls wide enough on screen as a prism (its faces toned, its cap with its
+// highlight, the openings on it, and its two strokes) and its narrower walls as lines, and every blueprint wall as
+// the wireframe of the wall it will be (section 7.8), built on the CPU as triangles with per-vertex colours in metres
+// from the graph's origin, cut into the graph's depth strips (section 8), and held in chunks under the 16-bit index
+// limit. A pure function of its snapshot, safe on any thread.
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/DepthStrips.h>
@@ -64,15 +65,16 @@ namespace worldview {
 		/// The level's density, screen pixels a metre.
 		float pixelsPerMeter = 24.0F;
 		float wallHeightMeters = 0.0F;
-		/// A full wall's height in steps: a region at it stands at wallHeightMeters.
+		/// A full wall's height in steps: a region at it stands at wallHeightMeters, and a blueprint region under it
+		/// draws its wireframe.
 		std::uint16_t fullHeightSteps = 1;
 		/// Per segment, its material's colour.
 		std::vector<cedar::Color> segmentColors;
 		/// Per notch of the shape.
 		std::vector<WallOpeningLook> openings;
 		assets::OpeningStyle		 openingStyle;
-		/// The line an unbuilt opening on a standing wall is drawn in (section 7.8): its colour with its opacity, and
-		/// its width in screen pixels, held at walls strokeMinimumPixels.
+		/// The line a blueprint wall's wireframe and an unbuilt opening are drawn in (section 7.8): its colour with its
+		/// opacity, and its width in screen pixels, held at walls strokeMinimumPixels.
 		cedar::Color blueprintLineColor;
 		float		 blueprintLineWidthPixels = 1.0F;
 		/// The shape's strip cut (wallStripCut), shared with every level's build.
@@ -120,7 +122,8 @@ namespace worldview {
 	};
 
 
-	/// Builds the view. Regions at step 0 draw nothing here: they are flat, drawn with the committed pass.
+	/// Builds the view. A region at step 0 has nothing standing: a blueprint one is its wireframe alone, and a built
+	/// one, torn down to nothing, draws nothing.
 	[[nodiscard]] WallView buildWallView(const WallBuild& build);
 
 } // namespace worldview
