@@ -2,6 +2,7 @@
 
 #include "ConstructionWorld.h"
 #include "RoomDetection.h"
+#include "SeamClosure.h"
 #include "WallStand.h"
 
 #include <glm/vec2.hpp>
@@ -19,13 +20,17 @@ namespace construction {
 	// nullopt when a vertex is missing or the segment's thickness preset is unknown or has no thickness.
 	[[nodiscard]] std::optional<WallBand> wallBand(const ConstructionWorld& world, const WallSegment& segment);
 
-	// What completing a segment closes. Nothing, unless its two ends are already joined through built walls;
-	// then each side is judged by the region it opens onto once the segment is built: open ground, or a room
+	// What completing a segment closes. Nothing, unless it closes a loop: its two ends, or the wall ends closing a
+	// seam against its side, already joined through built walls and seam closures (SeamClosure.h); then each side is
+	// judged by the region it opens onto once the segment is built (past a neighbour's wall back to back with it):
+	// open ground, or a room
 	// joined to open ground through built doors (pathable openings) room to room, is a way out; a room whose
 	// only openings are windows or door blueprints is not.
 	class WallClosure {
 	  public:
 		WallClosure(const ConstructionWorld& world, SegmentId segment);
+		// With the built walls' seam closures worked out once for many walls.
+		WallClosure(const ConstructionWorld& world, SegmentId segment, const BuiltSeamClosures& builtClosures);
 
 		// The sides a builder may stand on: the sides with a way out, or both when both or neither have one
 		// (the builder takes the nearer). Left (+90 degrees of v0 to v1) comes first. Empty for an unknown
@@ -43,7 +48,9 @@ namespace construction {
 		std::vector<std::size_t> regionRoots; // per room, then open ground last: the region it joins through doors
 	};
 
-	// WallClosure(world, segment).stands().
+	// WallClosure(world, segment).stands(); with `builtClosures`, for one wall of many.
 	[[nodiscard]] std::vector<WallStand> wallStands(const ConstructionWorld& world, SegmentId segment);
+	[[nodiscard]] std::vector<WallStand>
+	wallStands(const ConstructionWorld& world, SegmentId segment, const BuiltSeamClosures& builtClosures);
 
 } // namespace construction

@@ -85,6 +85,7 @@ namespace assets {
 
 namespace construction {
 	class ConstructionWorld;
+	class BuiltSeamClosures;
 	struct WallStand;
 } // namespace construction
 
@@ -270,6 +271,8 @@ namespace ecs {
 		/// or an opening, or with no topology wired. A wall's umbrella takes them as it turns Available and
 		/// drops them when it stops being Available, like a foundation's spots.
 		[[nodiscard]] std::vector<construction::WallStand> wallStandsFor(const Structure& structure) const;
+		[[nodiscard]] std::vector<construction::WallStand>
+		wallStandsFor(const Structure& structure, const construction::BuiltSeamClosures& builtClosures) const;
 
 		/// Work out every Available wall umbrella's sides again when what they depend on has changed (a
 		/// segment or an opening built, added, or removed), checked every frame rather than every

@@ -39,10 +39,10 @@
 //
 // DEFERRED (still not implemented): clearance against BELIEF-DEPENDENT walls
 // (faceBlocker > 0). Those widths vary per agent belief and only bite oversized
-// agents in built corridors; construction guarantees walkable wall gaps >= 0.7 m,
-// so for the one shipped agent size (0.3 m radius, 0.6 m diameter) every wall
-// portal fits. Width filtering here covers common-knowledge terrain/obstacles, the
-// mesh edge, and door gaps only.
+// agents in built corridors. The input does not guarantee every gap between two
+// blocked rings is wide enough to walk, and a corridor through a narrower one is
+// still found. Width filtering here covers
+// common-knowledge terrain/obstacles, the mesh edge, and door gaps only.
 
 namespace geometry::nav {
 

@@ -162,7 +162,16 @@ A wall is drawn as a mathematical line; its thickness has to sit somewhere relat
 
 Every wall has exactly one **host foundation**: the foundation containing its full thickness footprint. The host gates the wall's build order, counts it in the foundation's panel summary, blocks foundation demolition while the wall stands, and includes it in the Demolish building cascade.
 
-On a shared edge between two snapped foundations there is no co-ownership. The wall snaps flush to the side the cursor approaches from and hosts there. Room detection and pathing operate on geometry alone and don't care about ownership, so the neighboring building still gets enclosure from a wall it doesn't own. (Co-owned walls would make build gating and demolition cascades ambiguous for no player-visible benefit.)
+On a shared edge between two snapped foundations there is no co-ownership. The wall snaps flush to the side the cursor approaches from and hosts there. (Co-owned walls would make build gating and demolition cascades ambiguous for no player-visible benefit.) Rooms and walking go by the walls around a space, whichever foundation they stand on, so the neighbouring building gets enclosure from a wall it doesn't own.
+
+Each foundation's walls are inset from its edge, so two walls meeting across the line where two foundations touch (the **seam**) never quite touch: they stop a wall thickness or so apart. Where they meet as a player means them to, the gap between them is **closed** and is solid, for rooms and for walking, though nothing is drawn there and sight passes through it. Four meetings close:
+
+- Two wall ends facing each other across the seam, each at the seam on its own foundation: two squares walled on their three outer sides make one room, the top walls ending 0.204 m apart under 0.2 m walls.
+- A wall end against the side of the neighbour's wall along the seam: one square walled on all four sides and its neighbour on three make two rooms, the seam wall the second room's fourth side, and a door in that wall joins them.
+- Two walls back to back along the seam, one on each side: two rooms, and the few millimetres between the walls are solid, closed off at both ends of the stretch the walls share, so it opens no room onto another and is no room itself.
+- Two foundations touching at a corner only, each with a wall ending at that corner: the pinch between the two corners is solid. Two by two, or three foundations at a point, every corner closes and each foundation walled whole is its own room, whichever walls the player draws first.
+
+With neither foundation walled on the seam the two make one room. Only walls on different foundations close this way: an extension waiting to merge is part of the foundation it extends. Nothing stores a closure. It is worked out from the walls standing (built walls, for rooms and walking), so the same walls give the same rooms whatever order they were built or demolished in, and demolishing either wall takes its closure with it.
 
 ### Drawing walls
 
@@ -201,17 +210,19 @@ Before the first click the pointer picks the foundation: the one it is over, els
 
 ### Wall Constraints
 
-Same pathfinding rationale as foundations: a gap between walls is either zero (joined) or at least pathing clearance. No pockets.
+Same pathfinding rationale as foundations. Two walls on one foundation either join or stay the parallel clearance apart where they run side by side. Two walls on foundations that meet may come nearer than the parallel clearance only where the gap between them is closed (Host Foundation, above): by a meeting between those two walls, or through walls joined to them that are themselves within the clearance of both. A chain is judged as a whole, so the order its points are clicked in never changes the verdict. A point that would leave a gap open anywhere but at the chain's own end is refused at the click, so a chain shown valid at every click is placed whole; only a chain ended while its last point still waits at a seam leaves its last segment unplaced.
 
 | Constraint | Rule | Proposed default |
 |------------|------|------------------|
 | Minimum segment length | No stub walls | 0.5 m |
 | Minimum junction angle | Walls meeting at a point can't form knife-edges | 30° |
-| Minimum parallel clearance | Wall faces (thickness included) can't pass closer than pathing clearance unless they join | 0.8 m face-to-face |
-| Overlap | Walls can't overlap other walls; they may only meet at junction points | — |
-| Containment | The wall's full thickness footprint must lie within the foundation | — |
-| Crossing | Drawing across an existing wall snaps to a junction on it rather than crossing (no X-crossings in v1; make two T-junctions) | — |
-| Opening clearance | An opening keeps its clearance from a wall junction whichever is placed first: a wall can't end on, or run through, a wall or vertex where it would leave a door or window nearer a junction than an opening may sit | — |
+| Minimum parallel clearance | Wall faces (thickness included) on one foundation can't run side by side closer than pathing clearance unless they join | 0.8 m face-to-face |
+| Overlap | Walls can't overlap other walls; they may only meet at junction points | none |
+| Containment | The wall's full thickness footprint must lie within the foundation | none |
+| Crossing | Drawing across an existing wall snaps to a junction on it rather than crossing (no X-crossings in v1; make two T-junctions) | none |
+| Opening clearance | An opening keeps its clearance from a wall junction whichever is placed first: a wall can't end on, or run through, a wall or vertex where it would leave a door or window nearer a junction than an opening may sit | none |
+| Seam | A wall on a foundation that meets another can't come within the parallel clearance of a wall on the other ("doesn't meet the neighbour's wall"), at any angle, unless the gap between them is closed (above). A blueprint wall counts as built here | none |
+| Opening at a seam | A door or window can't sit, opening margin included, where a closure meets its wall: where the neighbour's wall end closes against it, along the stretch it runs back to back with the neighbour's wall, or at a corner closed against a neighbour's corner ("opens onto a wall"). Either order: a wall whose closure would meet an existing opening is refused ("an opening is in the way"). Blueprint walls and openings count as built here | none |
 
 ### Joining
 
@@ -231,7 +242,7 @@ A drawn chain is split into **segments** at junctions. Segments are the unit of 
 
 ## Rooms
 
-When built walls (with the foundation boundary playing no part: enclosure must be walls) form a closed polygon, the enclosed region becomes a **room**. Doors and windows count as part of the wall for enclosure: a room with a doorway is still a room.
+When built walls (with the foundation boundary playing no part: enclosure must be walls) form a closed polygon, the enclosed region becomes a **room**. A seam the walls close between two foundations (Host Foundation, above) counts as wall, so walls on two foundations make one room. Doors and windows count as part of the wall for enclosure: a room with a doorway is still a room.
 
 Only **built** walls count. The room appears at the moment the closing wall segment completes, with a small notification ("Room formed") and a brief highlight pulse on the new room.
 

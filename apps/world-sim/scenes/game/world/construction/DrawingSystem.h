@@ -21,7 +21,8 @@
 //     move already holds.
 //   Wall:       a polyline chain on a single host foundation
 //     (building-construction Walls). snapWall() / validateWallPoint /
-//     validateWallSegment / commitSegment per consecutive pair. The chain ends
+//     commitWallSegments: each consecutive pair's span checks and commit, then the
+//     seam rule on the whole chain. The chain ends
 //     on right-click / Esc / Enter, or on a point that lands on its first point
 //     (closesWallChain), which closes the loop. The host foundation is the
 //     one the FIRST point lands on; later points that leave it are rejected.
@@ -700,7 +701,7 @@ namespace world_sim {
 		/// refuses. Wall: the chain with the closing point added, accepted only when its ground
 		/// passes and every segment passes the check commitWallChain gives it, so a refusal
 		/// means not all of the chain would be built. The wall click does not run this: it
-		/// refuses a closing segment the commit would skip (wallCommitRefusal_), and builds the
+		/// refuses a point that would make the commit skip a pair (wallCommitRefusal_), and builds the
 		/// earlier segments that still pass. The preview, the marker, the status strip, and
 		/// Modify's outline and reason read it while the next click closes. Reads the move
 		/// that just ran (its snap, and for Modify modifyPreview_), so call it after one.
@@ -719,21 +720,44 @@ namespace world_sim {
 		[[nodiscard]] const CloseVerdict& closedShapeCheck();
 
 		/// The wall chain's segments, committed into `into` the way commitWallChain commits
-		/// them: each consecutive pair through validateWallSegment, then commitSegment,
-		/// skipping a pair that fails either. commitWallChain runs it on the construction
-		/// world; the close verdict and each move run it on a copy, to learn whether all of it,
-		/// or the segment to the cursor, would build.
+		/// them: each consecutive pair through validateWallSpan, then commitSegment,
+		/// skipping a pair that fails either. Then the seam rule judges the chain whole, so its
+		/// verdict never hangs on the order the segments were drawn in. Where it finds a gap, the
+		/// pairs its walls run along are skipped (the last pair committed when they are none of
+		/// the chain's) and the rest committed again into `into` as it was, until none is left,
+		/// so no chain is committed with a gap. `chainEnds` false (a move, the chain still being
+		/// drawn) leaves a gap at the chain's last point unjudged while the wall across it comes
+		/// within the clearance of that point, so the next segment can close it. commitWallChain
+		/// and edge fill run it on the construction world; the close verdict and each move run it
+		/// on a copy, to learn whether all of it, or the chain with the point added, would build.
 		struct WallChainCommit {
-			int			committed = 0;	 // segments created, a split counting each part
-			int			rejected = 0;	 // pairs skipped
-			std::string firstRefusal; // why the first skipped pair was, empty when none was
-			std::string lastRefusal;  // why the chain's last pair was skipped, empty when it was committed
+			int						 committed = 0; // segments created, a split counting each part
+			int						 rejected = 0;	// pairs skipped
+			std::string				 firstRefusal;	// why the first skipped pair was, empty when none was
+			std::vector<std::string> refusals;		// why each pair was skipped, by index, empty for one committed
+			bool					 seamSkipped = false; // whether the seam rule skipped any pair
 		};
 		[[nodiscard]] WallChainCommit commitWallSegments(
 			construction::ConstructionWorld&		into,
 			const std::vector<cedar::Vec2>&	chain,
 			const assets::ThicknessPreset&		preset,
-			construction::FoundationId				host
+			construction::FoundationId		 host,
+			bool							 chainEnds
+		) const;
+
+		/// commitWallSegments without the seam rule: each pair not named in `seamRefusals` through
+		/// validateWallSpan and commitSegment. A named pair is skipped with its refusal. Which
+		/// pairs were committed, by index.
+		struct WallPairsCommit {
+			WallChainCommit			 chain;
+			std::vector<std::size_t> committedPairs;
+		};
+		[[nodiscard]] WallPairsCommit commitWallPairs(
+			construction::ConstructionWorld& into,
+			const std::vector<cedar::Vec2>&	 chain,
+			const assets::ThicknessPreset&	 preset,
+			construction::FoundationId		 host,
+			const std::vector<std::string>&	 seamRefusals
 		) const;
 
 		/// Radius (world meters) around the start vertex within which a click that would
@@ -838,7 +862,8 @@ namespace world_sim {
 			construction::SnapResult	   snap;
 			construction::FoundationId	   host = construction::kInvalidFoundation; // the foundation, when the point is on it
 			construction::ValidationResult validation;								 // validateWallPoint on the host; ok without a preset
-			std::string					   commitRefusal; // the end of the chain's commit with the point added, when the point is valid
+			// Why the chain with the point added skips a pair the chain without it builds, when the point is valid.
+			std::string commitRefusal;
 		};
 
 		/// The wall snap of `pointer` after `chain`, its foundation hits and the walls it joins kept to

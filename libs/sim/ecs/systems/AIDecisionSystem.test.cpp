@@ -8235,6 +8235,255 @@ namespace ecs::test {
 		}
 	}
 
+	// Two doorless 4 m squares on foundations that meet, A (2, 2) to (6, 6) and B (6, 2) to (10, 6), each walled
+	// flush on its four sides, so the two seam walls stand back to back. A crew raises the walls left as
+	// blueprints, each builder by his own decisions, which the work totals and where they start steer; when every
+	// wall is built, nobody is inside either room. `lone` lays A alone, with no foundation beside it.
+	struct SeamCrewRun {
+		const char*			   name; // the test's name
+		const char*			   what;
+		std::vector<int>	   blueprints;		// A's walls 0 to 3, then B's 4 to 7: south, east, north, west each
+		std::vector<float>	   workTotals;		// per blueprint
+		std::vector<glm::vec2> crew;			// where each builder starts
+		int					   firstBuilt = -1; // the wall that completes first, when the run is about that order
+		bool				   lone = false;
+	};
+
+	class AIDecisionSeamCrewTest : public AIDecisionWallBuildTest, public ::testing::WithParamInterface<SeamCrewRun> {
+	  protected:
+		void runCrew(const SeamCrewRun& run) {
+			runConstruction();
+			const auto square = [this](std::int64_t left) {
+				const geometry::Ring ring{{left, 2000}, {left + 4000, 2000}, {left + 4000, 6000}, {left, 6000}};
+				const auto			 commit = construction.commitFoundation(ring, "Wood");
+				EXPECT_TRUE(commit.ok());
+				construction.setState(commit.id, construction::FoundationState::Built);
+				return commit.id;
+			};
+			std::vector<construction::FoundationId> hosts{square(2000)};
+			if (!run.lone) {
+				hosts.push_back(square(6000));
+			}
+			const std::int64_t inset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm + 2;
+			struct Planned {
+				int						index;
+				construction::SegmentId segment;
+				glm::vec2				middle;
+			};
+			std::vector<Planned> planned;
+			for (std::size_t host = 0; host < hosts.size(); ++host) {
+				const std::int64_t					   left = 2000 + 4000 * static_cast<std::int64_t>(host) + inset;
+				const std::int64_t					   right = left + 4000 - 2 * inset;
+				const std::int64_t					   bottom = 2000 + inset;
+				const std::int64_t					   top = 6000 - inset;
+				const std::array<geometry::Vec2i64, 4> corners{{{left, bottom}, {right, bottom}, {right, top}, {left, top}}};
+				for (std::size_t edge = 0; edge < 4; ++edge) {
+					const int	index = static_cast<int>(host * 4 + edge);
+					const auto& from = corners[edge];
+					const auto& to = corners[(edge + 1) % 4];
+					const auto	commit = construction.commitSegment(from, to, "Wood", "Standard", hosts[host], construction.version());
+					ASSERT_TRUE(commit.ok()) << run.what << ": wall " << index;
+					if (std::ranges::find(run.blueprints, index) == run.blueprints.end()) {
+						construction.setSegmentState(commit.id, construction::FoundationState::Built);
+					} else {
+						planned.push_back(
+							{index, commit.id, {static_cast<float>(from.x + to.x) / 2000.0F, static_cast<float>(from.y + to.y) / 2000.0F}}
+						);
+					}
+				}
+			}
+			std::vector<std::pair<int, EntityID>> sites;
+			for (const Planned& wall : planned) {
+				const auto work =
+					run.workTotals[static_cast<std::size_t>(std::ranges::find(run.blueprints, wall.index) - run.blueprints.begin())];
+				sites.emplace_back(wall.index, wallSite(wall.segment, wall.middle, work));
+			}
+			// Each builder has seen every wall, built or planned, so he walks round the built ones.
+			std::vector<EntityID> builders;
+			for (const glm::vec2 start : run.crew) {
+				const EntityID builder = idleColonist(start);
+				for (const construction::WallSegment& segment : construction.segments()) {
+					world->getComponent<Memory>(builder)->rememberSegment(static_cast<std::uint64_t>(segment.id));
+				}
+				builders.push_back(builder);
+			}
+			nav->finishPendingBuilds();
+
+			int		   first = -1;
+			const auto allBuilt = [&] {
+				return std::ranges::all_of(sites, [this](const auto& site) { return built(site.second); });
+			};
+			for (int tick = 0; tick < 6000 && !allBuilt(); ++tick) {
+				world->update(kTick);
+				for (const auto& [index, site] : sites) {
+					if (first < 0 && built(site)) {
+						first = index;
+					}
+				}
+			}
+			ASSERT_TRUE(allBuilt()) << run.what << ": the walls never all completed";
+			if (run.firstBuilt >= 0) {
+				EXPECT_EQ(first, run.firstBuilt) << run.what;
+			}
+			const std::vector<construction::RoomFace> rooms = construction::detectRooms(construction);
+			ASSERT_EQ(rooms.size(), hosts.size()) << run.what;
+			for (const EntityID builder : builders) {
+				const glm::vec2			standing = world->getComponent<Position>(builder)->value;
+				const geometry::Vec2i64 point{std::llround(standing.x * 1000.0F), std::llround(standing.y * 1000.0F)};
+				for (const construction::RoomFace& room : rooms) {
+					EXPECT_NE(construction::pointInRoom(point, room.ring, room.holes), geometry::PointInPolygon::Inside)
+						<< run.what << ": a builder shut in at (" << standing.x << ", " << standing.y << ")";
+				}
+			}
+		}
+	};
+
+	TEST_P(AIDecisionSeamCrewTest, NoBuilderEndsInsideASealedRoom) {
+		runCrew(GetParam());
+	}
+
+	constexpr glm::vec2		 kInsideA{4.0F, 4.0F};
+	constexpr glm::vec2		 kInsideB{8.0F, 4.0F};
+	constexpr glm::vec2		 kBelowTheSeam{6.0F, 0.5F};
+	constexpr glm::vec2		 kAboveTheSeam{6.0F, 7.5F};
+	constexpr glm::vec2		 kStep{0.5F, 0.5F};
+	const std::vector<int>	 kEveryWall{0, 1, 2, 3, 4, 5, 6, 7};
+	const std::vector<float> kEvenWork(8, 20.0F);
+
+	// Every wall a blueprint, in a spread of crews and work; then A's seam wall built from B's ground while B is
+	// open along its north, and B's from A's, the open side closed after it by another builder; then A alone,
+	// the same guard with no seam. Both seam walls left after every outer wall is no order here: then the walls'
+	// ends meet across the seam and close both squares into one room, so a seam wall left then is inside a
+	// closed room from the start, and a builder there was shut in before it.
+	INSTANTIATE_TEST_SUITE_P(
+		Orders,
+		AIDecisionSeamCrewTest,
+		::testing::Values(
+			SeamCrewRun{"TwoBuilders", "even work, a builder in A and one outside", kEveryWall, kEvenWork, {kInsideA, kBelowTheSeam}},
+			SeamCrewRun{
+				"ThreeBuilders",
+				"even work, a builder in each room and one outside",
+				kEveryWall,
+				kEvenWork,
+				{kInsideA, kInsideB, kBelowTheSeam}
+			},
+			SeamCrewRun{
+				"SeamWallsSlowestAsMost",
+				"the seam walls the most work, A's more",
+				kEveryWall,
+				{20, 80, 20, 20, 20, 20, 20, 60},
+				{kInsideA, kInsideB, kBelowTheSeam}
+			},
+			SeamCrewRun{
+				"SeamWallsSlowestBsMost",
+				"the seam walls the most work, B's more",
+				kEveryWall,
+				{20, 60, 20, 20, 20, 20, 20, 80},
+				{kInsideA, kInsideB, kBelowTheSeam}
+			},
+			SeamCrewRun{
+				"SeamWallsSlowestFourBuilders",
+				"the seam walls the most work, four builders",
+				kEveryWall,
+				{20, 60, 20, 20, 20, 20, 20, 60},
+				{kInsideA, kInsideB, kBelowTheSeam, kAboveTheSeam}
+			},
+			SeamCrewRun{
+				"SeamWallsQuickest",
+				"the seam walls the least work",
+				kEveryWall,
+				{60, 10, 60, 60, 60, 60, 60, 10},
+				{kInsideA, kInsideB, kBelowTheSeam}
+			},
+			SeamCrewRun{
+				"BOuterWallsSlowest",
+				"B's outer walls the most work",
+				kEveryWall,
+				{20, 20, 20, 20, 60, 80, 60, 20},
+				{kInsideA, kInsideB, kAboveTheSeam}
+			},
+			SeamCrewRun{
+				"AOuterWallsSlowest",
+				"A's outer walls the most work",
+				kEveryWall,
+				{60, 20, 60, 80, 20, 20, 20, 20},
+				{kInsideA, kInsideB, kAboveTheSeam}
+			},
+			SeamCrewRun{
+				"FiveBuildersInside",
+				"five builders starting inside",
+				kEveryWall,
+				{30, 20, 30, 30, 30, 30, 30, 20},
+				{kInsideA, kInsideB, kInsideA + kStep, kInsideB + kStep, kInsideB - kStep}
+			},
+			SeamCrewRun{
+				"SeamWallsThenANorthAsFirst",
+				"A's north and both seam walls left, A's seam wall first",
+				{1, 2, 7},
+				{10, 40, 20},
+				{kAboveTheSeam, kBelowTheSeam, kInsideA}
+			},
+			SeamCrewRun{
+				"SeamWallsThenANorthBsFirst",
+				"A's north and both seam walls left, B's seam wall first",
+				{1, 2, 7},
+				{20, 40, 10},
+				{kAboveTheSeam, kBelowTheSeam, kInsideA}
+			},
+			SeamCrewRun{
+				"AsSeamWallFromBThenBNorth",
+				"A's seam wall from B's ground, then B's north",
+				{1, 6},
+				{20, 200},
+				{{6.7F, 4.0F}, kAboveTheSeam},
+				1
+			},
+			SeamCrewRun{
+				"AsSeamWallFromBThenBNorthThreeBuilders",
+				"A's seam wall from B's ground, then B's north, three builders",
+				{1, 6},
+				{20, 200},
+				{{6.7F, 4.0F}, {6.7F, 3.0F}, kAboveTheSeam},
+				1
+			},
+			SeamCrewRun{
+				"BsSeamWallFromAThenANorth",
+				"B's seam wall from A's ground, then A's north",
+				{2, 7},
+				{200, 20},
+				{{5.3F, 4.0F}, kAboveTheSeam},
+				7
+			},
+			SeamCrewRun{
+				"BsSeamWallFromAThenANorthThreeBuilders",
+				"B's seam wall from A's ground, then A's north, three builders",
+				{2, 7},
+				{200, 20},
+				{{5.3F, 4.0F}, {5.3F, 3.0F}, kAboveTheSeam},
+				7
+			},
+			SeamCrewRun{
+				"LoneRoomThreeBuilders",
+				"A alone, three builders inside",
+				{0, 1, 2, 3},
+				{20, 20, 20, 20},
+				{kInsideA, kInsideA + kStep, kInsideA - kStep},
+				-1,
+				true
+			},
+			SeamCrewRun{
+				"LoneRoomFourBuilders",
+				"A alone, four builders, its east wall the most work",
+				{0, 1, 2, 3},
+				{20, 60, 20, 20},
+				{kInsideA, kInsideA + kStep, kBelowTheSeam, kAboveTheSeam},
+				-1,
+				true
+			}
+		),
+		[](const ::testing::TestParamInfo<SeamCrewRun>& info) { return std::string(info.param.name); }
+	);
+
 	// A boulder outside the middle of a wall: the ground at its middle stand point is taken, so the
 	// builder stands farther along the same side, and the wall can be built.
 	TEST_F(AIDecisionWallBuildTest, ABoulderOutsideTheMiddleOfAWallLeavesItBuildableFartherAlong) {

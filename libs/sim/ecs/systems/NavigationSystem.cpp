@@ -1373,6 +1373,7 @@ namespace ecs {
 		std::vector<gnav::DoorPortal>	   portals;
 		if (constructionWorld != nullptr) {
 			nav::extractWalls(*constructionWorld, assets::ConstructionRegistry::Get(), polys, portals);
+			nav::appendSeamClosures(*constructionWorld, polys);
 		}
 
 		// Rings that are still there keep their ids; the rest come out, and new ones go in.
