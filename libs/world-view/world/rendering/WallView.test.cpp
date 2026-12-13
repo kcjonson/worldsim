@@ -619,6 +619,9 @@ namespace {
 		const auto drawnInOrder = [&](const worldview::WallView& wallView, const cedar::Color& earlier, const cedar::Color& later) {
 			Shared shared;
 			for (const worldview::WallViewStrip& strip : wallView.strips) {
+				if (strip.range.indexCount == 0) {
+					continue; // a strip that draws nothing may name a chunk the view never made
+				}
 				const cedar::TessellatedMesh& mesh = wallView.chunks[strip.chunk].mesh;
 				std::size_t					  lastEarlier = 0;
 				std::size_t					  firstLater = std::numeric_limits<std::size_t>::max();
@@ -646,7 +649,10 @@ namespace {
 			std::size_t firstLater = wallView.strips.size();
 			for (std::size_t index = 0; index < wallView.strips.size(); ++index) {
 				const worldview::WallViewStrip& strip = wallView.strips[index];
-				const cedar::TessellatedMesh&	mesh = wallView.chunks[strip.chunk].mesh;
+				if (strip.range.indexCount == 0) {
+					continue;
+				}
+				const cedar::TessellatedMesh& mesh = wallView.chunks[strip.chunk].mesh;
 				for (std::size_t corner = strip.range.firstIndex; corner < strip.range.firstIndex + strip.range.indexCount; ++corner) {
 					const cedar::Color& drawn = mesh.colors[mesh.indices[corner]];
 					if (sameTint(drawn, earlier)) {
@@ -1646,7 +1652,10 @@ namespace {
 	void eachStripTriangle(const worldview::WallView& wallView, Each each) {
 		for (std::size_t strip = 0; strip < wallView.strips.size(); ++strip) {
 			const worldview::WallViewStrip& held = wallView.strips[strip];
-			const cedar::TessellatedMesh&	mesh = wallView.chunks[held.chunk].mesh;
+			if (held.range.indexCount == 0) {
+				continue; // a strip that draws nothing may name a chunk the view never made
+			}
+			const cedar::TessellatedMesh& mesh = wallView.chunks[held.chunk].mesh;
 			for (std::uint32_t index = held.range.firstIndex; index + 2 < held.range.firstIndex + held.range.indexCount; index += 3) {
 				std::array<DrawnVertex, 3> corners{};
 				for (std::uint32_t corner = 0; corner < 3; ++corner) {
