@@ -131,7 +131,7 @@ Consumers:
 - **Wall tool:** `DrawingSystem::commitWallSegments` commits a chain's segments by the per-segment rules, then the chain whole by the seam rule, and is the one path for chains and edge fill alike. While the pointer moves and at each click, the chain with the point is committed to a trial copy: a point that makes the commit skip a segment the chain without it builds is refused with that segment's reason, so a chain shown valid at every click is placed whole. The per-segment rules judge each segment against the world and the segments before it, both commits start from the same world, and the point's segment is the last, so by those rules only the point's own segment can be the one it costs, whatever changed under the chain; the chain without the point is committed to a second copy only when the seam rule skipped a segment of the trial. A drop is left only for a chain ended while its last point waits at a seam, or a world changed under an open chain: the commit drops the segments a refused wall lies along, or failing that the last segment, and commits the rest again from the world as it was, so no chain is placed with a gap open across a seam. A chain that reaches no seam (no new wall within the clearance of a partner's wall) skips the seam check.
 - **Items:** `wallOutlines` includes the fills, so an item can't sit in a closed gap; blueprints count for where an item may stand, built walls only for reaching across.
 
-Rooms, builder sides, nav, items, and the wall and opening rules read the closures; the wall view and sight do not.
+Rooms, builder sides, nav, items, the wall and opening rules, and the wall views read the closures; sight does not.
 
 #### Enclosed shade (WOR-743)
 

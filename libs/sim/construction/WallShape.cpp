@@ -5,13 +5,19 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <boolean/RingBoolean.h>
+#include <core/BoxTree.h>
 #include <utils/WorldHash.h>
 
 #include <algorithm>
+#include <array>
+#include <cassert>
 #include <cmath>
+#include <compare>
 #include <numeric>
-#include <optional>
+#include <set>
+#include <span>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -43,84 +49,163 @@ namespace construction {
 			return outline > 0.0 && geometry::signedAreaDoubled(ring).toDouble() >= kLeastFillThicknessMm * outline;
 		}
 
+		geometry::TreeBox boxOf(const geometry::Ring& ring) {
+			geometry::TreeBox box{
+				static_cast<double>(ring.front().x), static_cast<double>(ring.front().y), static_cast<double>(ring.front().x),
+				static_cast<double>(ring.front().y)
+			};
+			for (const geometry::Vec2i64& point : ring) {
+				box.lowX = std::min(box.lowX, static_cast<double>(point.x));
+				box.lowY = std::min(box.lowY, static_cast<double>(point.y));
+				box.highX = std::max(box.highX, static_cast<double>(point.x));
+				box.highY = std::max(box.highY, static_cast<double>(point.y));
+			}
+			return box;
+		}
+
 		/// The closures the walls are drawn joined by: the built walls' own, which rooms and nav go by, and then those
 		/// that count a blueprint, so a wall not yet built is drawn joined to the wall it will close against.
 		std::vector<SeamClosure> drawnClosures(const ConstructionWorld& world) {
+			using Key = std::tuple<SeamClosureShape, SegmentId, SegmentId, VertexId, VertexId>;
+			const auto keyOf = [](const SeamClosure& closure) {
+				return Key{closure.shape, closure.wall, closure.partner, closure.end, closure.partnerEnd};
+			};
 			std::vector<SeamClosure> closures = seamClosures(world, SeamWalls::Built);
-			const std::size_t		 builtCount = closures.size();
+			std::set<Key>			 held;
+			for (const SeamClosure& closure : closures) {
+				held.insert(keyOf(closure));
+			}
 			for (SeamClosure& closure : seamClosures(world, SeamWalls::Every)) {
-				const bool held = std::any_of(closures.begin(), closures.begin() + static_cast<std::ptrdiff_t>(builtCount), [&](const SeamClosure& built) {
-					return built.shape == closure.shape && built.wall == closure.wall && built.partner == closure.partner &&
-						   built.end == closure.end && built.partnerEnd == closure.partnerEnd;
-				});
-				if (!held) {
+				if (held.insert(keyOf(closure)).second) {
 					closures.push_back(std::move(closure));
 				}
 			}
+			// Corner to corner first. Where two seams cross, its ground is the middle the others' slots run into, cut
+			// from the corners of the walls themselves; the slots are then cut back to it. The other way round the
+			// middle is what three or four slots leave, each rounded its own way.
+			std::stable_partition(closures.begin(), closures.end(), [](const SeamClosure& closure) {
+				return closure.shape == SeamClosureShape::CornerToCorner;
+			});
 			return closures;
 		}
 
-		/// One topological graph: its members as indices into the usable segments, by segment id, and its bands.
-		struct TopologicalGraph {
-			std::vector<std::size_t>		   members;
-			std::vector<geometry::WallSegment> segments;
-			geometry::WallBands				   bands;
+		/// A wall: its graph, and its place among that graph's segments.
+		struct Place {
+			std::size_t graph = 0;
+			std::size_t member = 0;
+
+			[[nodiscard]] bool operator==(const Place&) const = default;
+			[[nodiscard]] auto operator<=>(const Place&) const = default;
 		};
 
 		/// A closure's ground between the graphs it joins, before the graphs are one shape.
 		struct PendingFill {
-			geometry::Ring			 ring;
-			std::vector<std::size_t> walls; // usable indices
+			geometry::Ring	   ring;
+			std::vector<Place> walls;
 		};
 		struct PendingSeamEnd {
-			std::size_t	 wall = 0; // usable index
-			bool		 atB = false;
-			std::size_t	 fill = 0; // into the pending fills
-			std::int64_t reachMm = 0;
+			Place			  wall;
+			bool			  atB = false;
+			std::size_t		  fill = 0; // into the pending fills
+			geometry::Vec2i64 reachTo;
 		};
+
+		/// A band or a junction of a graph, among every ring a closure's ground may be cut against.
+		struct GroundRing {
+			std::size_t graph = 0;
+			bool		junction = false;
+			std::size_t index = 0;
+		};
+
+		/// The bands of graphs that share no vertex, as resolveWallBands gives them resolved together: each graph's
+		/// own, a segment at its place in the shape, and the junctions in the order of their vertices.
+		geometry::WallBands bandsTogether(
+			std::vector<WallGraph>& graphs, std::span<const std::size_t> parts, const std::vector<std::vector<std::size_t>>& memberInShape, std::size_t count
+		) {
+			geometry::WallBands bands;
+			bands.bands.resize(count);
+			bands.trimAtA.resize(count);
+			bands.trimAtB.resize(count);
+			struct Junction {
+				geometry::Vec2i64 vertex;
+				std::size_t		  graph = 0;
+				std::size_t		  index = 0;
+			};
+			std::vector<Junction> junctions;
+			for (const std::size_t part : parts) {
+				geometry::WallBands& own = graphs[part].bands;
+				for (std::size_t member = 0; member < own.bands.size(); ++member) {
+					const std::size_t place = memberInShape[part][member];
+					bands.bands[place] = std::move(own.bands[member]);
+					bands.trimAtA[place] = own.trimAtA[member];
+					bands.trimAtB[place] = own.trimAtB[member];
+				}
+				for (std::size_t junction = 0; junction < own.junctions.size(); ++junction) {
+					// A junction's vertex is the end its first two walls share.
+					const std::vector<std::size_t>& meeting = own.junctionSegments[junction];
+					assert(meeting.size() >= 2);
+					const geometry::WallSegment& first = graphs[part].geometrySegments[meeting[0]];
+					const geometry::WallSegment& second = graphs[part].geometrySegments[meeting[1]];
+					junctions.push_back({first.a == second.a || first.a == second.b ? first.a : first.b, part, junction});
+				}
+			}
+			std::sort(junctions.begin(), junctions.end(), [](const Junction& left, const Junction& right) { return left.vertex < right.vertex; });
+			for (const Junction& junction : junctions) {
+				geometry::WallBands& own = graphs[junction.graph].bands;
+				bands.junctions.push_back(std::move(own.junctions[junction.index]));
+				std::vector<std::size_t> meeting;
+				for (const std::size_t member : own.junctionSegments[junction.index]) {
+					meeting.push_back(memberInShape[junction.graph][member]);
+				}
+				bands.junctionSegments.push_back(std::move(meeting));
+			}
+			return bands;
+		}
 
 	} // namespace
 
-	std::vector<WallGraphShape> wallGraphShapes(const ConstructionWorld& world, double taperFraction) {
-		const std::vector<WallSegment>&	   records = world.segments();
+	std::vector<WallGraph> wallGraphs(const ConstructionWorld& world) {
+		const std::vector<WallSegment>&	   records = world.segments(); // ascending id
 		std::vector<std::size_t>		   usable;
 		std::vector<geometry::WallSegment> usableSegments;
-		std::unordered_map<SegmentId, std::size_t> usableOf;
 		for (std::size_t index = 0; index < records.size(); ++index) {
 			const WallSegment& record = records[index];
 			const Vertex*	   start = world.getVertex(record.v0);
 			const Vertex*	   end = world.getVertex(record.v1);
 			const std::int64_t half = halfThicknessMm(record);
 			if (start != nullptr && end != nullptr && half > 0) {
-				usableOf.emplace(record.id, usable.size());
 				usable.push_back(index);
 				usableSegments.push_back({start->pos, end->pos, half});
 			}
 		}
-		const std::unordered_map<SegmentId, OpeningGaps> gapsBySegment = openingGapsBySegment(world, {});
-
-		std::vector<TopologicalGraph> graphs;
-		std::vector<std::size_t>	  graphOf(usable.size(), 0);
-		std::vector<std::size_t>	  placeInGraph(usable.size(), 0);
-		for (std::vector<std::size_t>& members : geometry::connectedWallGraphs(usableSegments)) {
-			std::sort(members.begin(), members.end(), [&](std::size_t left, std::size_t right) {
-				return records[usable[left]].id < records[usable[right]].id;
-			});
-			TopologicalGraph graph;
+		std::vector<WallGraph> graphs;
+		for (const std::vector<std::size_t>& members : geometry::connectedWallGraphs(usableSegments)) {
+			WallGraph graph;
 			for (const std::size_t member : members) {
-				graphOf[member] = graphs.size();
-				placeInGraph[member] = graph.segments.size();
-				graph.segments.push_back(usableSegments[member]);
+				graph.segments.push_back(records[usable[member]].id);
+				graph.geometrySegments.push_back(usableSegments[member]);
 			}
-			graph.members = std::move(members);
-			graph.bands = geometry::resolveWallBands(graph.segments, geometry::kDefaultMiterLimit);
+			graph.bands = geometry::resolveWallBands(graph.geometrySegments, geometry::kDefaultMiterLimit);
 			graphs.push_back(std::move(graph));
+		}
+		return graphs;
+	}
+
+	std::vector<WallGraphShape> wallGraphShapes(const ConstructionWorld& world, double taperFraction, WallShapeWork* work) {
+		std::vector<WallGraph>				 graphs = wallGraphs(world);
+		std::unordered_map<SegmentId, Place> placeOf;
+		for (std::size_t graph = 0; graph < graphs.size(); ++graph) {
+			for (std::size_t member = 0; member < graphs[graph].segments.size(); ++member) {
+				placeOf.emplace(graphs[graph].segments[member], Place{graph, member});
+			}
 		}
 
 		// Section 5.7: a closure's ground is its fill between the walls it joins (within the hull of their bands and
 		// the junctions at their ends, so not the sliver the fill reaches past a wall's outer face to the foundation's
-		// edge), less the bands and junctions of the graphs it joins and less the ground of the closures before it, so
-		// the pieces tile with the walls. Graphs a closure joins are one shape.
+		// edge), less every band and junction that stands in it (the walls' own, and a third wall's where three
+		// foundations meet at the corner) and less the ground of the closures before it, so the pieces tile with the
+		// walls. Graphs a closure joins are one shape. Only the rings whose boxes meet the fill's are cut from it,
+		// found in a tree, so a closure costs what stands beside it and no more.
 		std::vector<PendingFill>	pendingFills;
 		std::vector<PendingSeamEnd> pendingEnds;
 		std::vector<std::size_t>	joined(graphs.size());
@@ -131,153 +216,292 @@ namespace construction {
 			}
 			return graph;
 		};
-		for (const SeamClosure& closure : drawnClosures(world)) {
-			std::vector<std::size_t> walls;
-			const auto				 take = [&](SegmentId id) {
-				  const auto found = usableOf.find(id);
-				  if (found != usableOf.end() && std::find(walls.begin(), walls.end(), found->second) == walls.end()) {
-					  walls.push_back(found->second);
-				  }
-				  return found != usableOf.end();
-			};
-			if (!take(closure.wall) || !take(closure.partner)) {
-				continue;
+		if (const std::vector<SeamClosure> closures = drawnClosures(world); !closures.empty()) {
+			std::vector<GroundRing>							   ground;
+			std::vector<geometry::TreeBox>					   groundBoxes;
+			std::vector<std::vector<std::vector<std::size_t>>> junctionsAt(graphs.size()); // per graph and segment
+			for (std::size_t graph = 0; graph < graphs.size(); ++graph) {
+				if (!graphs[graph].accepted()) {
+					continue;
+				}
+				const geometry::WallBands& bands = graphs[graph].bands;
+				junctionsAt[graph].resize(bands.bands.size());
+				for (std::size_t band = 0; band < bands.bands.size(); ++band) {
+					ground.push_back({.graph = graph, .junction = false, .index = band});
+					groundBoxes.push_back(boxOf(bands.bands[band]));
+				}
+				for (std::size_t junction = 0; junction < bands.junctions.size(); ++junction) {
+					ground.push_back({.graph = graph, .junction = true, .index = junction});
+					groundBoxes.push_back(boxOf(bands.junctions[junction]));
+					for (const std::size_t member : bands.junctionSegments[junction]) {
+						junctionsAt[graph][member].push_back(junction);
+					}
+				}
 			}
-			if (closure.shape == SeamClosureShape::CornerToCorner) {
-				// Every wall at either corner: the closure's fill lies against each of them.
-				for (const VertexId corner : {closure.end, closure.partnerEnd}) {
-					if (const Vertex* vertex = world.getVertex(corner)) {
-						for (const SegmentId id : vertex->segments) {
-							take(id);
+			const geometry::BoxTree groundTree(std::move(groundBoxes));
+			// Walls end to end, where the wall across the seam ends at a corner or runs on from there: the walls of that
+			// corner. The closing wall stands against them, not against an end.
+			const auto cornerWalls = [&](const SeamClosure& closure) {
+				std::vector<Place> walls;
+				const Vertex*	   corner = closure.shape == SeamClosureShape::EndToEnd ? world.getVertex(closure.partnerEnd) : nullptr;
+				if (corner != nullptr && corner->segments.size() >= 2) {
+					for (const SegmentId id : corner->segments) {
+						if (const auto found = placeOf.find(id); found != placeOf.end()) {
+							walls.push_back(found->second);
 						}
 					}
 				}
-			}
-			std::sort(walls.begin(), walls.end());
-			const bool accepted = std::all_of(walls.begin(), walls.end(), [&](std::size_t wall) {
-				return geometry::bandsAccepted(graphs[graphOf[wall]].bands);
-			});
-			if (!accepted || closure.fill.size() < 3) {
-				continue; // a rejected graph has no bands to join, and keeps its own drawing
-			}
-			std::vector<geometry::Ring>	   solid;
-			std::vector<std::size_t>	   seen;
-			std::vector<geometry::Vec2i64> between;
-			for (const std::size_t wall : walls) {
-				const std::size_t		   graph = graphOf[wall];
-				const geometry::WallBands& bands = graphs[graph].bands;
-				between.insert(between.end(), bands.bands[placeInGraph[wall]].begin(), bands.bands[placeInGraph[wall]].end());
-				for (std::size_t junction = 0; junction < bands.junctions.size(); ++junction) {
-					const std::vector<std::size_t>& meeting = bands.junctionSegments[junction];
-					if (std::find(meeting.begin(), meeting.end(), placeInGraph[wall]) != meeting.end()) {
-						between.insert(between.end(), bands.junctions[junction].begin(), bands.junctions[junction].end());
+				return walls;
+			};
+			// What a closure's ground is cut from: its fill, which for walls end to end is the hull of the two ends'
+			// caps. Against a corner that hull leaves a notch beside the closing wall's face, so there the ground
+			// reaches square across to each wall of the corner as it does against a wall's side: to the feet of the
+			// closing wall's cap corners on that wall's centre line, where they fall on the wall or within its half
+			// thickness past its end (and the seam's slack), which is the corner's own ground. Whether a wall level with
+			// a corner is called end to end with it or end against its side goes by the rounding of a millimetre, and
+			// is drawn the same.
+			const auto cutFromOf = [&](const SeamClosure& closure) {
+				geometry::Ring			 fill = closure.fill;
+				const std::vector<Place> corner = cornerWalls(closure);
+				const auto				 closing = placeOf.find(closure.wall);
+				const Vertex*			 end = world.getVertex(closure.end);
+				if (corner.empty() || closing == placeOf.end() || end == nullptr || !graphs[closing->second.graph].accepted()) {
+					return fill;
+				}
+				geometry::Ring cap = graphs[closing->second.graph].bands.bands[closing->second.member];
+				std::sort(cap.begin(), cap.end(), [&](const geometry::Vec2i64& left, const geometry::Vec2i64& right) {
+					return lengthMm(left, end->pos) < lengthMm(right, end->pos);
+				});
+				cap.resize(std::min<std::size_t>(cap.size(), 2));
+				for (const Place& wall : corner) {
+					const geometry::WallSegment& across = graphs[wall.graph].geometrySegments[wall.member];
+					const double				 runX = static_cast<double>(across.b.x - across.a.x);
+					const double				 runY = static_cast<double>(across.b.y - across.a.y);
+					const double				 length = std::hypot(runX, runY);
+					const double				 past = static_cast<double>(across.halfThicknessMm + kSeamSlackMm) / length;
+					for (const geometry::Vec2i64& point : cap) {
+						const double share =
+							(static_cast<double>(point.x - across.a.x) * runX + static_cast<double>(point.y - across.a.y) * runY) / (length * length);
+						if (share >= -past && share <= 1.0 + past) {
+							fill.push_back({across.a.x + std::llround(runX * share), across.a.y + std::llround(runY * share)});
+						}
 					}
 				}
-				if (std::find(seen.begin(), seen.end(), graph) != seen.end()) {
+				return geometry::convexHull(std::move(fill));
+			};
+			// The closures with ground, by the boxes of what it is cut from: a closure's ground lies within that.
+			std::vector<geometry::Ring>	   cutFromFills(closures.size());
+			std::vector<std::size_t>	   boxed;
+			std::vector<geometry::TreeBox> closureBoxes;
+			for (std::size_t index = 0; index < closures.size(); ++index) {
+				if (closures[index].fill.size() >= 3) {
+					cutFromFills[index] = cutFromOf(closures[index]);
+					boxed.push_back(index);
+					closureBoxes.push_back(boxOf(cutFromFills[index]));
+				}
+			}
+			const geometry::BoxTree							 closureTree(std::move(closureBoxes));
+			std::vector<std::pair<std::size_t, std::size_t>> piecesOf(closures.size(), {0, 0}); // a range of the pending fills
+
+			for (std::size_t index = 0; index < closures.size(); ++index) {
+				const SeamClosure& closure = closures[index];
+				std::vector<Place> walls;
+				const auto		   take = [&](SegmentId id) {
+					const auto found = placeOf.find(id);
+					if (found != placeOf.end() && std::find(walls.begin(), walls.end(), found->second) == walls.end()) {
+						walls.push_back(found->second);
+					}
+					return found != placeOf.end();
+				};
+				if (!take(closure.wall) || !take(closure.partner)) {
 					continue;
 				}
-				seen.push_back(graph);
-				solid.insert(solid.end(), graphs[graph].bands.bands.begin(), graphs[graph].bands.bands.end());
-				solid.insert(solid.end(), graphs[graph].bands.junctions.begin(), graphs[graph].bands.junctions.end());
-			}
-			for (const PendingFill& before : pendingFills) {
-				solid.push_back(before.ring);
-			}
-			const std::size_t firstPiece = pendingFills.size();
-			for (geometry::RegionPolygon& piece : geometry::regionOfFills(
-					 std::vector<std::vector<geometry::Ring>>{{closure.fill}, {geometry::convexHull(std::move(between))}},
-					 std::vector<std::vector<geometry::Ring>>{solid}
-				 )) {
-				if (thickEnough(piece.outer)) {
-					pendingFills.push_back({.ring = std::move(piece.outer), .walls = walls});
+				if (closure.shape == SeamClosureShape::CornerToCorner) {
+					// Every wall at either corner: the closure's fill lies against each of them.
+					for (const VertexId corner : {closure.end, closure.partnerEnd}) {
+						if (const Vertex* vertex = world.getVertex(corner)) {
+							for (const SegmentId id : vertex->segments) {
+								take(id);
+							}
+						}
+					}
 				}
-			}
-			if (pendingFills.size() == firstPiece) {
-				continue; // the bands meet already
-			}
-			// The lower graph is the root, so the shapes stay in the order of their smallest segment ids.
-			for (const std::size_t graph : seen) {
-				const std::size_t first = std::min(shapeOf(graph), shapeOf(seen.front()));
-				const std::size_t second = std::max(shapeOf(graph), shapeOf(seen.front()));
-				joined[second] = first;
-			}
-			if (closure.shape != SeamClosureShape::EndToEnd && closure.shape != SeamClosureShape::EndToWallSide) {
-				continue;
-			}
-			// The closure's one link runs from the closing wall's free end to the wall across the seam.
-			const SeamLink&	   link = closure.links.front();
-			const double	   length = lengthMm(link.from, link.to);
-			const std::size_t  wall = usableOf.at(closure.wall);
-			const std::size_t  partner = usableOf.at(closure.partner);
-			// The closing wall's end is free. The wall across the seam may end at a corner of its own, which is no seam end.
-			pendingEnds.push_back(
-				{.wall = wall,
-				 .atB = records[usable[wall]].v1 == closure.end,
-				 .fill = firstPiece,
-				 .reachMm = closure.shape == SeamClosureShape::EndToEnd
-								? std::llround(length)
-								: std::max<std::int64_t>(0, std::llround(length) - usableSegments[partner].halfThicknessMm)}
-			);
-			const Vertex* partnerEnd = world.getVertex(closure.partnerEnd);
-			if (closure.shape == SeamClosureShape::EndToEnd && partnerEnd != nullptr && partnerEnd->segments.size() == 1) {
-				pendingEnds.push_back(
-					{.wall = partner, .atB = records[usable[partner]].v1 == closure.partnerEnd, .fill = firstPiece, .reachMm = std::llround(length)}
-				);
+				std::sort(walls.begin(), walls.end());
+				const bool accepted = std::all_of(walls.begin(), walls.end(), [&](const Place& wall) { return graphs[wall.graph].accepted(); });
+				if (!accepted || closure.fill.size() < 3) {
+					continue; // a rejected graph has no bands to join, and keeps its own drawing
+				}
+				std::vector<std::size_t>	   seen; // the graphs it joins, ascending
+				std::vector<geometry::Vec2i64> between;
+				const auto					   standsBetween = [&](const Place& wall) {
+					const geometry::WallBands& bands = graphs[wall.graph].bands;
+					between.insert(between.end(), bands.bands[wall.member].begin(), bands.bands[wall.member].end());
+					for (const std::size_t junction : junctionsAt[wall.graph][wall.member]) {
+						between.insert(between.end(), bands.junctions[junction].begin(), bands.junctions[junction].end());
+					}
+				};
+				for (const Place& wall : walls) {
+					standsBetween(wall);
+					if (seen.empty() || seen.back() != wall.graph) {
+						seen.push_back(wall.graph);
+					}
+				}
+				// The walls of a corner the closing wall stands against are of the partner's graph, and bound the ground
+				// with it. The ground stays the closure's two walls', which its height and its look go by.
+				for (const Place& wall : cornerWalls(closure)) {
+					standsBetween(wall);
+				}
+				// What is cut from it, in a set order: the tree gives what it finds in none.
+				const geometry::TreeBox	 reach = boxOf(cutFromFills[index]);
+				std::vector<std::size_t> near;
+				groundTree.each(reach, [&](std::size_t ring) { near.push_back(ring); });
+				std::sort(near.begin(), near.end());
+				std::vector<geometry::Ring> solid;
+				for (const std::size_t ring : near) {
+					const geometry::WallBands& bands = graphs[ground[ring].graph].bands;
+					solid.push_back(ground[ring].junction ? bands.junctions[ground[ring].index] : bands.bands[ground[ring].index]);
+				}
+				std::vector<std::size_t> before;
+				closureTree.each(reach, [&](std::size_t other) {
+					if (boxed[other] < index) {
+						before.push_back(boxed[other]);
+					}
+				});
+				std::sort(before.begin(), before.end());
+				for (const std::size_t other : before) {
+					for (std::size_t piece = piecesOf[other].first; piece < piecesOf[other].second; ++piece) {
+						solid.push_back(pendingFills[piece].ring);
+					}
+				}
+				if (work != nullptr) {
+					++work->closures;
+					work->ringsCutFrom += solid.size();
+					work->mostRingsCutFrom = std::max(work->mostRingsCutFrom, solid.size());
+				}
+				const std::size_t					firstPiece = pendingFills.size();
+				const std::array<geometry::Ring, 2> cutFrom{std::move(cutFromFills[index]), geometry::convexHull(std::move(between))};
+				for (const geometry::RegionPolygon& piece : geometry::regionOfFills(
+						 std::vector<std::vector<geometry::Ring>>{{cutFrom[0]}, {cutFrom[1]}}, std::vector<std::vector<geometry::Ring>>{std::move(solid)}
+					 )) {
+					for (geometry::Ring& ring : geometry::wallFillRings(piece, cutFrom)) {
+						if (thickEnough(ring)) {
+							pendingFills.push_back({.ring = std::move(ring), .walls = walls});
+						}
+					}
+				}
+				piecesOf[index] = {firstPiece, pendingFills.size()};
+				if (pendingFills.size() == firstPiece) {
+					continue; // the bands meet already
+				}
+				// The lower graph is the root, so the shapes stay in the order of their smallest segment ids.
+				for (const std::size_t graph : seen) {
+					const std::size_t first = std::min(shapeOf(graph), shapeOf(seen.front()));
+					const std::size_t second = std::max(shapeOf(graph), shapeOf(seen.front()));
+					joined[second] = first;
+				}
+				if (closure.shape != SeamClosureShape::EndToEnd && closure.shape != SeamClosureShape::EndToWallSide) {
+					continue;
+				}
+				// The closure's one link runs from the closing wall's free end to the wall across the seam: to that
+				// wall's end, or to the link's foot on its centre line, which its near face is a half thickness short of.
+				assert(!closure.links.empty());
+				const SeamLink&	   link = closure.links.front();
+				const WallSegment* closing = world.getSegment(closure.wall);
+				const WallSegment* across = world.getSegment(closure.partner);
+				assert(closing != nullptr && across != nullptr);
+				assert(closure.end == closing->v0 || closure.end == closing->v1);
+				geometry::Vec2i64 reachTo = link.to;
+				if (closure.shape == SeamClosureShape::EndToWallSide) {
+					const double length = lengthMm(link.from, link.to);
+					const double share = length > 0.0 ? std::max(0.0, length - static_cast<double>(halfThicknessMm(*across))) / length : 0.0;
+					reachTo = {
+						link.from.x + std::llround(static_cast<double>(link.to.x - link.from.x) * share),
+						link.from.y + std::llround(static_cast<double>(link.to.y - link.from.y) * share)
+					};
+				}
+				pendingEnds.push_back({.wall = placeOf.at(closure.wall), .atB = closing->v1 == closure.end, .fill = firstPiece, .reachTo = reachTo});
+				// The closing wall's end is free. The wall across the seam may end at a corner of its own, which is no seam end.
+				const Vertex* partnerEnd = world.getVertex(closure.partnerEnd);
+				if (closure.shape == SeamClosureShape::EndToEnd && partnerEnd != nullptr && partnerEnd->segments.size() == 1) {
+					assert(closure.partnerEnd == across->v0 || closure.partnerEnd == across->v1);
+					pendingEnds.push_back(
+						{.wall = placeOf.at(closure.partner), .atB = across->v1 == closure.partnerEnd, .fill = firstPiece, .reachTo = link.from}
+					);
+				}
 			}
 		}
 
-		// The shapes: each set of joined graphs, its members by segment id.
+		// The shapes: each set of joined graphs, with the fills and seam ends that are its own.
 		std::vector<std::vector<std::size_t>> shapeGraphs(graphs.size());
 		for (std::size_t graph = 0; graph < graphs.size(); ++graph) {
 			shapeGraphs[shapeOf(graph)].push_back(graph);
 		}
+		std::vector<std::vector<std::size_t>> fillsOf(graphs.size());
+		std::vector<std::vector<std::size_t>> endsOf(graphs.size());
+		std::vector<std::size_t>			  fillInShape(pendingFills.size());
+		for (std::size_t pending = 0; pending < pendingFills.size(); ++pending) {
+			std::vector<std::size_t>& fills = fillsOf[shapeOf(pendingFills[pending].walls.front().graph)];
+			fillInShape[pending] = fills.size();
+			fills.push_back(pending);
+		}
+		for (std::size_t pending = 0; pending < pendingEnds.size(); ++pending) {
+			endsOf[shapeOf(pendingEnds[pending].wall.graph)].push_back(pending);
+		}
+		const std::unordered_map<SegmentId, OpeningGaps> gapsBySegment = openingGapsBySegment(world, {});
+		std::vector<std::vector<std::size_t>>			 memberInShape(graphs.size()); // per graph, each segment's place in its shape
 
+		// A root is the lowest graph of its shape, so the shapes come out by their smallest segment ids.
 		std::vector<WallGraphShape> shapes;
 		for (std::size_t root = 0; root < graphs.size(); ++root) {
-			if (shapeGraphs[root].empty()) {
+			const std::vector<std::size_t>& parts = shapeGraphs[root];
+			if (parts.empty()) {
 				continue;
 			}
-			const bool				 alone = shapeGraphs[root].size() == 1;
-			std::vector<std::size_t> graph;
-			for (const std::size_t part : shapeGraphs[root]) {
-				graph.insert(graph.end(), graphs[part].members.begin(), graphs[part].members.end());
-			}
-			std::sort(graph.begin(), graph.end(), [&](std::size_t left, std::size_t right) {
-				return records[usable[left]].id < records[usable[right]].id;
-			});
 			WallGraphShape shape;
-			std::unordered_map<std::size_t, std::size_t> memberOf; // usable index to its place in the shape
-			for (const std::size_t usableIndex : graph) {
-				const WallSegment& record = records[usable[usableIndex]];
-				memberOf.emplace(usableIndex, shape.segments.size());
-				shape.segments.push_back(record.id);
-				shape.geometrySegments.push_back(usableSegments[usableIndex]);
-				shape.taperMm.push_back(std::llround(taperFraction * static_cast<double>(2 * usableSegments[usableIndex].halfThicknessMm)));
+			if (parts.size() == 1) {
+				memberInShape[root].resize(graphs[root].segments.size());
+				std::iota(memberInShape[root].begin(), memberInShape[root].end(), std::size_t{0});
+				shape.segments = std::move(graphs[root].segments);
+				shape.geometrySegments = std::move(graphs[root].geometrySegments);
+				shape.bands = std::move(graphs[root].bands);
+			} else {
+				std::vector<std::pair<SegmentId, Place>> members;
+				for (const std::size_t part : parts) {
+					memberInShape[part].resize(graphs[part].segments.size());
+					for (std::size_t member = 0; member < graphs[part].segments.size(); ++member) {
+						members.emplace_back(graphs[part].segments[member], Place{part, member});
+					}
+				}
+				std::sort(members.begin(), members.end());
+				for (const auto& [id, place] : members) {
+					memberInShape[place.graph][place.member] = shape.segments.size();
+					shape.segments.push_back(id);
+					shape.geometrySegments.push_back(graphs[place.graph].geometrySegments[place.member]);
+				}
+				shape.bands = bandsTogether(graphs, parts, memberInShape, members.size());
+			}
+			for (std::size_t member = 0; member < shape.segments.size(); ++member) {
+				const WallSegment& record = *world.getSegment(shape.segments[member]);
+				shape.taperMm.push_back(std::llround(taperFraction * static_cast<double>(2 * shape.geometrySegments[member].halfThicknessMm)));
 				shape.built.push_back(isBuilt(record) ? 1 : 0);
 			}
-			// Joined graphs share no vertex, so their bands resolved together are each graph's own.
-			shape.bands = alone ? std::move(graphs[root].bands) : geometry::resolveWallBands(shape.geometrySegments, geometry::kDefaultMiterLimit);
-			std::vector<std::size_t> fillOf(pendingFills.size(), pendingFills.size());
-			for (std::size_t pending = 0; pending < pendingFills.size(); ++pending) {
-				if (shapeOf(graphOf[pendingFills[pending].walls.front()]) != root) {
-					continue;
-				}
-				fillOf[pending] = shape.fills.size();
-				geometry::WallFill fill{.ring = pendingFills[pending].ring, .segments = {}};
-				for (const std::size_t wall : pendingFills[pending].walls) {
-					fill.segments.push_back(memberOf.at(wall));
+			for (const std::size_t pending : fillsOf[root]) {
+				geometry::WallFill fill{.ring = std::move(pendingFills[pending].ring), .segments = {}};
+				for (const Place& wall : pendingFills[pending].walls) {
+					fill.segments.push_back(memberInShape[wall.graph][wall.member]);
 				}
 				shape.fills.push_back(std::move(fill));
 			}
-			for (const PendingSeamEnd& end : pendingEnds) {
-				if (fillOf[end.fill] != pendingFills.size()) {
-					shape.seamEnds.push_back({.segment = memberOf.at(end.wall), .atB = end.atB, .fill = fillOf[end.fill], .reachMm = end.reachMm});
-				}
+			for (const std::size_t pending : endsOf[root]) {
+				const PendingSeamEnd& end = pendingEnds[pending];
+				shape.seamEnds.push_back(
+					{.segment = memberInShape[end.wall.graph][end.wall.member], .atB = end.atB, .fill = fillInShape[end.fill], .reachTo = end.reachTo}
+				);
 			}
 
 			std::uint64_t shapeHash = foundation::kFnvOffset;
-			for (std::size_t member = 0; member < graph.size(); ++member) {
-				const WallSegment& record = records[usable[graph[member]]];
+			for (std::size_t member = 0; member < shape.segments.size(); ++member) {
+				const WallSegment& record = *world.getSegment(shape.segments[member]);
 				shapeHash = foundation::hashCombine(shapeHash, record.id);
 				shapeHash = hashText(shapeHash, record.material);
 				shapeHash = foundation::hashCombine(shapeHash, static_cast<std::uint64_t>(shape.taperMm[member]));
@@ -299,9 +523,10 @@ namespace construction {
 			}
 			for (const WallSeamEnd& end : shape.seamEnds) {
 				for (const std::uint64_t value : {static_cast<std::uint64_t>(end.segment), static_cast<std::uint64_t>(end.atB ? 1 : 0),
-												  static_cast<std::uint64_t>(end.fill), static_cast<std::uint64_t>(end.reachMm)}) {
+												  static_cast<std::uint64_t>(end.fill)}) {
 					shapeHash = foundation::hashCombine(shapeHash, value);
 				}
+				shapeHash = hashPoint(shapeHash, end.reachTo);
 			}
 
 			if (shape.accepted()) {
@@ -315,9 +540,9 @@ namespace construction {
 				shape.footprintHash = footprintHash;
 				shapeHash = foundation::hashCombine(shapeHash, footprintHash);
 
-				for (std::size_t member = 0; member < graph.size(); ++member) {
-					const WallSegment& record = records[usable[graph[member]]];
-					const auto		   gaps = gapsBySegment.find(record.id);
+				for (std::size_t member = 0; member < shape.segments.size(); ++member) {
+					const SegmentId id = shape.segments[member];
+					const auto		gaps = gapsBySegment.find(id);
 					if (gaps == gapsBySegment.end()) {
 						continue;
 					}
@@ -326,7 +551,7 @@ namespace construction {
 						const Opening* opening = world.getOpening(openings.openings[index]);
 						WallNotchSpec  notch;
 						notch.opening = openings.openings[index];
-						notch.segment = record.id;
+						notch.segment = id;
 						const geometry::WallSegment& wall = shape.geometrySegments[member];
 						notch.from = pointAlong(wall.a, wall.b, openings.gaps[index].fromMm);
 						notch.to = pointAlong(wall.a, wall.b, openings.gaps[index].toMm);
@@ -352,9 +577,6 @@ namespace construction {
 			shape.shapeHash = shapeHash;
 			shapes.push_back(std::move(shape));
 		}
-		std::sort(shapes.begin(), shapes.end(), [](const WallGraphShape& left, const WallGraphShape& right) {
-			return left.segments.front() < right.segments.front();
-		});
 		return shapes;
 	}
 

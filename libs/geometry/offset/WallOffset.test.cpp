@@ -3230,3 +3230,75 @@ TEST(WallProperties, AFillJoinsTwoWallsInOneOutline) {
 		EXPECT_EQ(seams, 1u);
 	}
 }
+
+// A piece of ground with a wall standing whole inside it: the rings it is cut into have no hole and do not cover the
+// wall, they are the piece less the hole, and with the wall they outline the piece as one loop with no seam inside.
+TEST(WallProperties, AFillWithAHoleIsCutIntoRingsWithNone) {
+	const std::vector<WallSegment> walls = {{{0, 0}, {1000, 0}, 100}};
+	const WallBands				   bands = resolveWallBands(walls, kDefaultMiterLimit);
+	ASSERT_EQ(bands.status, OffsetStatus::Ok);
+	Ring hole = bands.bands.front();
+	std::reverse(hole.begin(), hole.end());
+	const Ring outer = {{-300, -400}, {1300, -400}, {1300, 400}, {-300, 400}};
+
+	EXPECT_EQ(wallFillRings({outer, {}}, {}), std::vector<Ring>{outer}) << "a piece with no hole is its outline";
+
+	const std::vector<Ring> rings = wallFillRings({outer, {hole}}, {});
+	ASSERT_GE(rings.size(), 2u);
+	double				  area = 0.0;
+	std::vector<WallFill> fills;
+	for (const Ring& ring : rings) {
+		EXPECT_TRUE(isSimple(ring).pass);
+		EXPECT_GT(signedAreaDoubled(ring).sign(), 0) << "counter-clockwise";
+		EXPECT_NE(pointInPolygon({500, 0}, ring), PointInPolygon::Inside) << "the wall is not covered";
+		area += signedAreaDoubled(ring).toDouble() * 0.5;
+		fills.push_back({ring, {0}});
+	}
+	EXPECT_DOUBLE_EQ(area, 1600.0 * 800.0 - 1000.0 * 200.0);
+
+	std::string									problem;
+	const std::vector<std::vector<OutlineEdge>> loops = splitLoops(wallPiecesAndOutline(walls, {}, bands, fills).outline, problem);
+	EXPECT_EQ(problem, "");
+	ASSERT_EQ(loops.size(), 1u) << "the rings cancel against the wall and along the cut";
+	double enclosed = 0.0;
+	for (const OutlineEdge& edge : loops.front()) {
+		enclosed += cross(edge.from, edge.to).toDouble() * 0.5;
+	}
+	EXPECT_DOUBLE_EQ(enclosed, 1600.0 * 800.0);
+
+	// Two holes, one beside the other: each is cut through.
+	const Ring		  second = {{400, 250}, {400, 350}, {600, 350}, {600, 250}};
+	double			  both = 0.0;
+	const std::vector<Ring> twice = wallFillRings({outer, {hole, second}}, {});
+	for (const Ring& ring : twice) {
+		EXPECT_TRUE(isSimple(ring).pass);
+		EXPECT_NE(pointInPolygon({500, 0}, ring), PointInPolygon::Inside);
+		EXPECT_NE(pointInPolygon({500, 300}, ring), PointInPolygon::Inside);
+		both += signedAreaDoubled(ring).toDouble() * 0.5;
+	}
+	EXPECT_DOUBLE_EQ(both, 1600.0 * 800.0 - 1000.0 * 200.0 - 200.0 * 100.0);
+}
+
+// A ring has no tongue: ground under 3 mm wide that runs out along an edge of what the piece was cut from and back
+// is left off, and a slot as thin between two walls, which runs along no such edge, is kept. A ring a few millimetres
+// across is no ground at all.
+TEST(WallProperties, AFillRingHasNoTongue) {
+	const Ring cutFrom = {{0, 0}, {300, 0}, {300, 200}, {0, 200}};
+
+	// A block with a tongue a millimetre wide along the bottom edge of what it was cut from.
+	const std::vector<Ring> trimmed = wallFillRings({{{0, 0}, {300, 0}, {300, 200}, {100, 200}, {100, 1}, {0, 1}}, {}}, std::vector<Ring>{cutFrom});
+	ASSERT_EQ(trimmed.size(), 1u);
+	EXPECT_EQ(trimmed.front().size(), 4u);
+	for (const Vec2i64& corner : trimmed.front()) {
+		EXPECT_GE(corner.x, 100);
+	}
+	EXPECT_NEAR(signedAreaDoubled(trimmed.front()).toDouble() * 0.5, 200.0 * 200.0, 100.0);
+
+	// A block with a slot 2 mm wide running from it through the middle, where walls would stand either side.
+	const Ring				slotted = {{0, 0}, {100, 0}, {100, 99}, {300, 99}, {300, 101}, {100, 101}, {100, 200}, {0, 200}};
+	const std::vector<Ring> kept = wallFillRings({slotted, {}}, std::vector<Ring>{cutFrom});
+	ASSERT_EQ(kept.size(), 1u);
+	EXPECT_EQ(kept.front(), slotted);
+
+	EXPECT_TRUE(wallFillRings({{{0, 0}, {5, 0}, {5, 5}, {0, 5}}, {}}, std::vector<Ring>{cutFrom}).empty());
+}

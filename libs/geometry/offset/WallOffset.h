@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../boolean/RingBoolean.h"
 #include "../core/Vec2i64.h"
 #include "../polygon/Polygon.h"
 
@@ -177,6 +178,22 @@ namespace geometry {
 		Ring					 ring;
 		std::vector<std::size_t> segments;
 	};
+
+	// No fill: what a ring that is no fill has for one, and a wall end no fill closes.
+	inline constexpr std::size_t kNoFill = static_cast<std::size_t>(-1);
+
+	// A piece of the ground a seam closure makes wall, as the rings WallFills take:
+	// its outline where it has no hole. A piece with holes is cut on a line through
+	// each of them, so no ring has one, the rings meet along the cuts, and what
+	// stands in a hole (a wall, or ground that is wall already) is not covered. A
+	// hole under 2 mm across both ways is less than the booleans' own
+	// simplification keeps apart, and is ground. A ring has no tongue: where the
+	// piece's outline runs out along an edge of `cutFrom`, the rings it was cut
+	// from, and back within 3 mm (the rounding of a closure's corners against the
+	// bands'), that part is left off. Ground as thin between two walls stays.
+	// Ground no wider than 1 mm is left off wherever it runs, and a ring no more
+	// than kMinPieceFeatureMm across both ways is no ring.
+	std::vector<Ring> wallFillRings(const RegionPolygon& piece, std::span<const Ring> cutFrom);
 
 	// The connected wall graphs among `segments`: indices into it, grouped where
 	// segments share an endpoint position exactly (resolveWallBands' rule for the

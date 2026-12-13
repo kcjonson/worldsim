@@ -125,7 +125,11 @@ namespace {
 				const std::uint16_t whole = build.shape.built[index] != 0 ? fullHeightSteps : 0;
 				steps.push_back(raised != heightStepsOf.end() ? raised->second : whole);
 			}
-			build.regions = construction::wallRegions(build.shape, steps);
+			std::vector<std::uint8_t> goingDown;
+			for (const SegmentId segment : build.shape.segments) {
+				goingDown.push_back(takenDown.contains(segment) ? 1 : 0);
+			}
+			build.regions = construction::wallRegions(build.shape, steps, goingDown);
 			build.config = config;
 			build.look = look;
 			build.wallLift = lift >= 0.0F ? lift : worldview::wallLiftFor(look, config);
@@ -217,6 +221,8 @@ namespace {
 		/// A wall's height in steps of `fullHeightSteps` where it is not a built wall's, whole, or a blueprint's, none.
 		std::map<SegmentId, std::uint16_t> heightStepsOf;
 		std::uint16_t					   fullHeightSteps = 1;
+		/// The blueprints being taken down again.
+		std::set<SegmentId> takenDown;
 		Vec2i64							origin;
 		construction::WallGraphShape	shape; // of the last view built
 		std::shared_ptr<const assets::StripCut> cut; // and its depth strips
@@ -3865,23 +3871,29 @@ namespace {
 		[[nodiscard]] Vec2i64 at(double along, double across) const {
 			const double radians = degrees * std::numbers::pi / 180.0;
 			return {
-				std::llround(10000.0 + along * std::cos(radians) - across * std::sin(radians)),
-				std::llround(10000.0 + along * std::sin(radians) + across * std::cos(radians))
+				originMm + std::llround(10000.0 + along * std::cos(radians) - across * std::sin(radians)),
+				originMm + std::llround(10000.0 + along * std::sin(radians) + across * std::cos(radians))
 			};
 		}
 
-		std::vector<SegmentId> walled(double left, double bottom, std::initializer_list<int> sides, FoundationState state = FoundationState::Built) {
-			const construction::FoundationId host =
-				foundation({at(left, bottom), at(left + kSide, bottom), at(left + kSide, bottom + kSide), at(left, bottom + kSide)});
+		construction::FoundationId floored(double left, double bottom) {
+			return foundation({at(left, bottom), at(left + kSide, bottom), at(left + kSide, bottom + kSide), at(left, bottom + kSide)});
+		}
+
+		std::vector<SegmentId> walled(
+			double left, double bottom, std::initializer_list<int> sides, FoundationState state = FoundationState::Built, const std::string& thickness = "Standard"
+		) {
+			const construction::FoundationId host = floored(left, bottom);
+			const double inset = static_cast<double>(assets::ConstructionRegistry::Get().getThicknessPreset("Wood", thickness)->halfThicknessMm + 2);
 			const std::array<Vec2i64, 4> corners{
-				at(left + kInset, bottom + kInset),
-				at(left + kSide - kInset, bottom + kInset),
-				at(left + kSide - kInset, bottom + kSide - kInset),
-				at(left + kInset, bottom + kSide - kInset)
+				at(left + inset, bottom + inset),
+				at(left + kSide - inset, bottom + inset),
+				at(left + kSide - inset, bottom + kSide - inset),
+				at(left + inset, bottom + kSide - inset)
 			};
 			std::vector<SegmentId> made;
 			for (const int side : sides) {
-				made.push_back(wallOn(host, corners[static_cast<std::size_t>(side)], corners[static_cast<std::size_t>(side + 1) % 4], "Standard", state));
+				made.push_back(wallOn(host, corners[static_cast<std::size_t>(side)], corners[static_cast<std::size_t>(side + 1) % 4], thickness, state));
 			}
 			return made;
 		}
@@ -3922,10 +3934,10 @@ namespace {
 				for (std::size_t probe = 0; probe < kProbes.size(); ++probe) {
 					const glm::dvec2 point{
 						(10000.0 + (along + kProbes[probe][0]) * std::cos(degrees * std::numbers::pi / 180.0) -
-						 (across + kProbes[probe][1]) * std::sin(degrees * std::numbers::pi / 180.0) - static_cast<double>(origin.x)) *
+						 (across + kProbes[probe][1]) * std::sin(degrees * std::numbers::pi / 180.0) - static_cast<double>(origin.x - originMm)) *
 							0.001,
 						(10000.0 + (along + kProbes[probe][0]) * std::sin(degrees * std::numbers::pi / 180.0) +
-						 (across + kProbes[probe][1]) * std::cos(degrees * std::numbers::pi / 180.0) - static_cast<double>(origin.y)) *
+						 (across + kProbes[probe][1]) * std::cos(degrees * std::numbers::pi / 180.0) - static_cast<double>(origin.y - originMm)) *
 								0.001 -
 							liftMeters
 					};
@@ -3943,7 +3955,8 @@ namespace {
 			return over;
 		}
 
-		double degrees = 0.0;
+		double		 degrees = 0.0;
+		std::int64_t originMm = 0;
 	};
 
 	// Two foundations side by side, each walled on its three sides away from the seam: the south walls end 204 mm
@@ -4116,6 +4129,129 @@ namespace {
 		EXPECT_TRUE(overPoint(drawn, kInset, kInset + 100.0, halfway).wire);
 		for (const double along : {kSide - kInset, kSide, kSide + kInset}) {
 			EXPECT_FALSE(overPoint(drawn, along, kInset + 100.0, halfway).wire) << along;
+		}
+	}
+
+	// A wall that meets the seam at a slant, 30 and 55 degrees off square. Its end against the side of the wall across
+	// the seam, and its end at the end of a wall across the seam, whichever of the two was drawn first: the ground
+	// between is cap, and far out, where the walls are lines, the line runs on over that ground along the way the two
+	// walls are joined, to the face or the end of the wall there, not on along the slanted wall's own way. A blueprint's
+	// line does the same.
+	TEST_F(WallSeamViewTest, ASlantedEndIsDrawnToTheWallAcrossTheSeam) {
+		enum class Site { AgainstASide, EndToEnd, EndToEndSlantedFirst };
+		for (const double slant : {30.0, 55.0}) {
+			const double radians = slant * std::numbers::pi / 180.0;
+			for (const Site site : {Site::AgainstASide, Site::EndToEnd, Site::EndToEndSlantedFirst}) {
+				for (const FoundationState state : {FoundationState::Built, FoundationState::Blueprint}) {
+					world = construction::ConstructionWorld();
+					const double		 across = site == Site::AgainstASide ? 2000.0 : kInset;
+					const Vec2i64		 far = at(4102.0 + 1500.0 * std::cos(radians), across + 1500.0 * std::sin(radians));
+					std::vector<double> between{4002.0, 4030.0, 4060.0, 4090.0};
+					if (site == Site::AgainstASide) {
+						walled(0.0, 0.0, {1});
+						wallOn(floored(kSide, 0.0), at(4102.0, across), far, "Standard", state);
+					} else {
+						between.insert(between.end(), {3910.0, 3950.0});
+						const construction::FoundationId west = floored(0.0, 0.0);
+						const construction::FoundationId east = floored(kSide, 0.0);
+						if (site == Site::EndToEnd) {
+							wallOn(west, at(kInset, across), at(kSide - kInset, across));
+						}
+						wallOn(east, at(4102.0, across), far, "Standard", state);
+						if (site == Site::EndToEndSlantedFirst) {
+							wallOn(west, at(kInset, across), at(kSide - kInset, across));
+						}
+					}
+					for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+						SCOPED_TRACE(testing::Message() << slant << " degrees, site " << static_cast<int>(site) << ", built " << (state == FoundationState::Built)
+														<< ", look " << static_cast<int>(wallLook));
+						look = wallLook;
+						pixelsPerMeter = 24.0F;
+						const worldview::WallView drawn = view();
+						ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+						EXPECT_EQ(shape.fills.size(), 1U);
+						pixelsPerMeter = 8.0F;
+						const worldview::WallView farOut = view();
+						ASSERT_TRUE(farOut.error.empty()) << farOut.error;
+						for (const double along : between) {
+							if (state == FoundationState::Built) {
+								EXPECT_TRUE(overPoint(drawn, along, across, liftOf(1)).cap) << along;
+								EXPECT_TRUE(overPoint(farOut, along, across, liftOf(1)).line) << along;
+							} else {
+								EXPECT_FALSE(overPoint(drawn, along, across, liftOf(1)).cap) << along;
+								EXPECT_TRUE(overPoint(farOut, along, across, liftOf(1)).wire) << along;
+							}
+						}
+						if (state == FoundationState::Built && slant == 30.0) {
+							EXPECT_FALSE(overPoint(drawn, 4050.0, across, liftOf(1)).outline) << "no line of the outline across the ground between";
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Walls of two thicknesses across a seam, a Heavy wall's foundation beside a Light one's: end to end, and back to
+	// back. The ground between is cap with no line across it.
+	TEST_F(WallSeamViewTest, WallsOfTwoThicknessesAcrossASeamAreOneWall) {
+		for (const bool backToBack : {false, true}) {
+			SCOPED_TRACE(backToBack);
+			world = construction::ConstructionWorld();
+			if (backToBack) {
+				walled(0.0, 0.0, {0, 1, 2, 3}, FoundationState::Built, "Heavy");
+				walled(kSide, 0.0, {0, 1, 2, 3}, FoundationState::Built, "Light");
+			} else {
+				walled(0.0, 0.0, {3, 0, 2}, FoundationState::Built, "Heavy");
+				walled(kSide, 0.0, {0, 1, 2}, FoundationState::Built, "Light");
+			}
+			const worldview::WallView drawn = view();
+			ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+			EXPECT_EQ(shape.segments.size(), backToBack ? 8U : 6U);
+			// The Light wall's centre line is 77 mm in from the edge, inside the Heavy wall's 300 mm too.
+			const Over over = backToBack ? overPoint(drawn, kSide, 2000.0, liftOf(1)) : overPoint(drawn, kSide, 77.0, liftOf(1));
+			EXPECT_TRUE(over.cap);
+			EXPECT_FALSE(over.outline);
+		}
+	}
+
+	// A built wall and, end to end with it across a seam, a blueprint half built and being taken down again: the
+	// ground between is wall as high as the lower one, as it is while that wall goes up.
+	TEST_F(WallSeamViewTest, TheGroundBesideAWallBeingTakenDownIsTheLowerWalls) {
+		fullHeightSteps = 4;
+		walled(0.0, 0.0, {0});
+		const std::vector<SegmentId> planned = walled(kSide, 0.0, {0}, FoundationState::Blueprint);
+		heightStepsOf[planned.front()] = 2;
+		takenDown.insert(planned.front());
+		const worldview::WallView drawn = view();
+		ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+		EXPECT_TRUE(overPoint(drawn, kSide, kInset, liftOf(2)).cap);
+		EXPECT_FALSE(overPoint(drawn, kSide, kInset, liftOf(2)).outline);
+		EXPECT_FALSE(overPoint(drawn, kSide, kInset, liftOf(4)).cap);
+		EXPECT_TRUE(overPoint(drawn, kSide - 300.0, kInset, liftOf(4)).cap) << "the built wall's own cap";
+		EXPECT_TRUE(overPoint(drawn, kSide + 300.0, kInset, liftOf(2)).cap) << "what stands of the wall being taken down";
+	}
+
+	// The joins 40 000 km from the origin: walls end to end across a seam there are one wall, close and far out.
+	TEST_F(WallSeamViewTest, SeamJoinsAreDrawnFarFromTheOrigin) {
+		originMm = 40'000'000'000;
+		degrees = 28.7;
+		walled(0.0, 0.0, {3, 0, 2});
+		walled(kSide, 0.0, {0, 1, 2});
+		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			look = wallLook;
+			pixelsPerMeter = 24.0F;
+			const worldview::WallView drawn = view();
+			ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+			EXPECT_EQ(shape.segments.size(), 6U);
+			pixelsPerMeter = 8.0F;
+			const worldview::WallView farOut = view();
+			ASSERT_TRUE(farOut.error.empty()) << farOut.error;
+			for (const double along : {kSide - 60.0, kSide, kSide + 60.0}) {
+				const Over over = overPoint(drawn, along, kInset, liftOf(1));
+				EXPECT_TRUE(over.cap) << along;
+				EXPECT_FALSE(over.outline) << along;
+				EXPECT_TRUE(overPoint(farOut, along, kInset, liftOf(1)).line) << along;
+			}
 		}
 	}
 
