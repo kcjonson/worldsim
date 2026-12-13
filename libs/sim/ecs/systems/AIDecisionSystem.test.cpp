@@ -10973,13 +10973,13 @@ namespace ecs::test {
 			ASSERT_EQ(ecs::testing::startChainAt(*world, ecs::testing::shippedEntries(), knower, chain, 1), ChainRun::Running);
 		};
 		atItsDo("carry_in");
-		Action		  deposit = shippedAction("deposit");
-		DepositEffect put;
+		Action		deposit = shippedAction("deposit");
+		PutReceiver put;
 		put.itemDefName = kStone;
 		put.quantity = 3;
-		put.storageEntityId = static_cast<uint64_t>(container);
+		put.receiverEntityId = static_cast<uint64_t>(container);
 		deposit.targetPosition = at;
-		deposit.effect = put;
+		deposit.target = put;
 		*world->getComponent<Action>(knower) = deposit;
 		actions.update(0.1F);
 		actions.update(2.0F);
@@ -10987,8 +10987,8 @@ namespace ecs::test {
 		EXPECT_EQ(listed(container)->quantity, 8U) << "the deposit";
 
 		atItsDo("withdraw_for_goal");
-		Action			 withdraw = shippedAction("withdraw");
-		CollectionEffect take;
+		Action	   withdraw = shippedAction("withdraw");
+		TakeSource take;
 		take.itemDefName = kStone;
 		take.quantity = 2;
 		take.sourcePosition = at;
@@ -10996,7 +10996,7 @@ namespace ecs::test {
 		take.destroySource = false;
 		take.sourceStorageId = static_cast<uint64_t>(container);
 		withdraw.targetPosition = at;
-		withdraw.effect = take;
+		withdraw.target = take;
 		*world->getComponent<Action>(knower) = withdraw;
 		actions.update(0.1F);
 		actions.update(2.0F);

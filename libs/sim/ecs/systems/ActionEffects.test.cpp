@@ -409,23 +409,23 @@ namespace ecs::test {
 		store.addItem("Berry", 5);
 		world->addComponent<Inventory>(container, std::move(store));
 
-		Action			 lift = Action::fromEntry(values("lift"));
-		CollectionEffect take;
+		Action	   lift = Action::fromEntry(values("lift"));
+		TakeSource take;
 		take.itemDefName = "Berry";
 		take.quantity = 2;
 		take.sourceStorageId = container;
-		lift.effect = take;
+		lift.target = take;
 		start(bob, lift);
 		world->update(1.0F);
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 2U);
 		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Berry"), 3U);
 
-		Action		  stow = Action::fromEntry(values("stow"));
-		DepositEffect put;
+		Action		stow = Action::fromEntry(values("stow"));
+		PutReceiver put;
 		put.itemDefName = "Berry";
 		put.quantity = 2;
-		put.storageEntityId = container;
-		stow.effect = put;
+		put.receiverEntityId = container;
+		stow.target = put;
 		start(bob, stow);
 		world->update(1.0F);
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 0U);
@@ -466,10 +466,10 @@ namespace ecs::test {
 			return entity;
 		};
 		const auto working = [](const ActionValues& values, EntityID blueprint) {
-			Action		   action = Action::fromEntry(values);
-			ProgressEffect progress;
-			progress.targetEntityId = blueprint;
-			action.effect = progress;
+			Action			action = Action::fromEntry(values);
+			WorkedBlueprint worked;
+			worked.targetEntityId = blueprint;
+			action.target = worked;
 			return action;
 		};
 		const auto blueprint = [this](EntityID entity) {
@@ -530,12 +530,12 @@ namespace ecs::test {
 		const auto crafting = [&](const ActionValues& values) {
 			Action action = Action::fromEntry(values);
 			action.duration = 1.0F;
-			CraftingEffect craft;
+			CraftAtStation craft;
 			craft.recipeDefName = "Recipe_Test";
 			craft.stationEntityId = station;
 			craft.inputs = {{"Stick", 2}, {"Stone", 1}};
 			craft.outputs = {{"Berry", 1}};
-			action.effect = craft;
+			action.target = craft;
 			return action;
 		};
 		const EntityID bob = createColonist();
@@ -621,11 +621,11 @@ namespace ecs::test {
 		inventory(bob).leftHand = ItemStack{"Shelf", 1};
 		inventory(bob).rightHand = ItemStack{"Shelf", 1};
 
-		Action				settle = Action::fromEntry(values("settle"));
-		PlacePackagedEffect place;
+		Action		  settle = Action::fromEntry(values("settle"));
+		PackagedThing place;
 		place.packagedEntityId = shelf;
 		place.targetPosition = {5.0F, 5.0F};
-		settle.effect = place;
+		settle.target = place;
 		start(bob, settle);
 		world->update(1.0F);
 		EXPECT_FALSE(world->hasComponent<Packaged>(shelf));

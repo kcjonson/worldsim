@@ -311,12 +311,12 @@ namespace ecs {
 		uint32_t	about = 0;
 		if (action.context.consumedDefNameId != 0) {
 			about = action.context.consumedDefNameId;
-		} else if (action.hasCraftingEffect() && !action.craftingEffect().outputs.empty()) {
-			about = registry.getDefNameId(action.craftingEffect().outputs.front().first);
-		} else if (action.hasCollectionEffect()) {
-			about = registry.getDefNameId(action.collectionEffect().sourceDefName);
-		} else if (action.hasDepositEffect()) {
-			about = registry.getDefNameId(action.depositEffect().itemDefName);
+		} else if (action.hasCraftAtStation() && !action.craftAtStation().outputs.empty()) {
+			about = registry.getDefNameId(action.craftAtStation().outputs.front().first);
+		} else if (action.hasTakeSource()) {
+			about = registry.getDefNameId(action.takeSource().sourceDefName);
+		} else if (action.hasPutReceiver()) {
+			about = registry.getDefNameId(action.putReceiver().itemDefName);
 		} else if (task.chain.active()) {
 			about = task.chain.stepTarget.defNameId;
 		}
@@ -324,20 +324,20 @@ namespace ecs {
 	}
 
 	bool ActionSystem::continuesWork(const Action& action) const {
-		if (action.hasProgressEffect()) {
-			const ProgressEffect&	  effect = action.progressEffect();
-			const StructureBlueprint* blueprint = world->getComponent<StructureBlueprint>(static_cast<EntityID>(effect.targetEntityId));
+		if (action.hasWorkedBlueprint()) {
+			const WorkedBlueprint&	  worked = action.workedBlueprint();
+			const StructureBlueprint* blueprint = world->getComponent<StructureBlueprint>(static_cast<EntityID>(worked.targetEntityId));
 			if (blueprint == nullptr) {
 				return false;
 			}
 			const auto& work = std::get<WorkRow>(action.values->effects[action.values->boundRow]);
 			return work.down ? blueprint->teardownBegun : blueprint->workDone > 0.0F;
 		}
-		if (action.hasCraftingEffect()) {
-			const CraftingEffect& effect = action.craftingEffect();
-			const WorkQueue*	  queue = world->getComponent<WorkQueue>(static_cast<EntityID>(effect.stationEntityId));
+		if (action.hasCraftAtStation()) {
+			const CraftAtStation& craft = action.craftAtStation();
+			const WorkQueue*	  queue = world->getComponent<WorkQueue>(static_cast<EntityID>(craft.stationEntityId));
 			const CraftingJob*	  job = queue != nullptr ? queue->getNextJob() : nullptr;
-			return job != nullptr && job->recipeDefName == effect.recipeDefName && job->completed > 0;
+			return job != nullptr && job->recipeDefName == craft.recipeDefName && job->completed > 0;
 		}
 		return false;
 	}

@@ -168,7 +168,7 @@ def select_work_task(colonist, registry, config):
     # Filter to tasks this colonist can do
     candidate_tasks = []
     for task in all_tasks:
-        work_type = WorkTypeRegistry.get(task.workTypeDefName)
+        work_type = task.work_entry  # the work entry (work/*.xml) the option comes from
 
         # Check if work type is enabled for this colonist
         if not colonist.work_priorities.is_enabled(work_type):

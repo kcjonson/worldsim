@@ -79,9 +79,11 @@ All of it is on `main` and on this branch.
   walk ends where the movement does. With no option at all the colonist holds with no task, its reason "Waiting for the
   area to settle", and decides at the interval. `putDownUnwantedArmful` is the idle hands rule, run at any
   idle outcome (an idle row's chain or the hold).
-- Actions: `components/Action.h` (`Action::fromEntry`, the `ActionEffect` variant),
-  `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
-  (`headTo`, the `apply*Effect` functions, the craft's readiness, `craftReady` and `craftInputsHeld`); since ticket 41
+- Actions: `components/Action.h` (`Action::fromEntry`, the `ActionTarget` variant, one struct per kind of thing a row
+  acts on), `systems/ActionSystem.cpp` and
+  `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp` (`headTo`, the row
+  primitives `applyTake`, `applyPut`, `applyCraft`, `applyInstall`, and the work's, the craft's readiness, `craftReady`
+  and `craftInputsHeld`); since ticket 41
   every action runs as a chain's `do`. Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
   and `human/enjoy_nature` pays along. Since ticket 19 `human/wash`, since ticket 20 `common/drink`, and since
   ticket 21 `human/urinate`, `human/defecate`, and `human/relieve_both` (each labelled Toilet), and since ticket 22
@@ -1276,7 +1278,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         putting a hand-written option before a chain option, the hand-written branch of `ActionSystem::update` (a player's
         move order still clears on arrival), and the factory layer of `resolveActionEntries` (`FactoryAction`, its
         shapes), whose last factory the craft was. `CraftingEffect` stays: it is the `<craft>` row's target data, as
-        `CollectionEffect` is the `<take>`'s, until ticket 44 deletes the effect variant.
+        `CollectionEffect` is the `<take>`'s; ticket 44 names each for the kind of thing it holds (`CraftAtStation`,
+        `TakeSource`).
       - Left for ticket 44: `TaskType` is `None` and `Chain`, `ActionType` `None` and `Chain`, and `EvaluatedOption::taskType`
         with `classifyTier`'s two cases, the claim holder's task type, and `Action::fromEntry`'s type parameter.
         `kTaskTypeNames` and `current_task`'s task type names went with the craft, none being left.
@@ -2988,11 +2991,15 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 
 44. Delete the closed lists.
     - Built: nothing new.
-    - Deleted: `TaskType`, `ActionType` with `Action::fromEntry`'s type parameter, `kActionTypeNames`, the effect variant, the
+    - Deleted: `TaskType`, `ActionType` with `Action::fromEntry`'s type parameter, `kActionTypeNames`, the
       factories, `FactoryAction` and the factory shape layer of `resolveActionEntries` (every entry's
       resolution stays), the claim holder's task type,
       `EvaluatedOption::taskType` and `needType`, the rest of `classifyTier`, `ConfigValidator`'s work
       checks, `assets/config/legacy/`. Tests asserting `ActionType::Chain` change here.
+    - Left: the target variant on `Action`, as [Queries and chains](./queries-and-chains.md#retired) keeps it, with one
+      struct per kind of thing a row acts on. It is no closed list of behaviors: an action row (`<take/>`, `<put/>`,
+      `<work>`, `<craft/>`, `<install/>`) names no target, the chain's `do` supplies it when the action starts, and the
+      variant holds what that one target-acting row reads, so a modder's data never extends it.
       - Done in the first change: `TaskType` with `Task::type`, `ActionType` with `Action::type`, `kActionTypeNames` and
         `actionTypeName`, `Action::fromEntry`'s type parameter, `ActionEvent::type`, `ClaimHolder::taskType` (the claim
         fingerprint mixes the needs and the suspended flag alone), `EvaluatedOption::taskType`, and `classifyTier` with the
@@ -3004,10 +3011,16 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         A test of a system that reads a task's chain without running it gives the task a shipped chain
         (`ecs::testing::holdChain`); a pure-data fake read only by the claim index, the services, or the panels may hold
         `depth = 1` alone.
-      - Left: the effect variant (`ActionEffect` with `CollectionEffect`, `ProgressEffect`, `CraftingEffect`,
-        `DepositEffect`, `PlacePackagedEffect`). It holds the target data of the one target-acting row a `do` starts
-        (`take`, `put`, `work`, `craft`, or `install`); deleting it needs a stated home for each row's target, which this
-        plan does not give, so it is a design change, not a deletion.
+      - Done in the third change, no behavior change: the target variant is named by the kind of thing each struct
+        holds. `ActionEffect` became `ActionTarget` and `Action::effect` became `Action::target`; `CollectionEffect`
+        became `TakeSource`, `DepositEffect` `PutReceiver` (its `storageEntityId` `receiverEntityId`, since the
+        receiver may be a station or a blueprint), `ProgressEffect` `WorkedBlueprint`, `CraftingEffect`
+        `CraftAtStation` (`CraftReady::effect` `CraftReady::craft`), and `PlacePackagedEffect` `PackagedThing`, with
+        their `has...`/`...()` pairs. Every field is read, so none went; what a start captures (the yield roll, the
+        sized quantity, the skill level, the craft-station flag) is still captured when the action starts. The doc
+        leftovers naming deleted types went here too: `task-generation-architecture.md`'s validation errors and mod
+        loading (work types, `legacy/`), `config-loading.md`'s action factories (an entry with a `<craft>` row is the
+        one held to a shape), and `WorkTypeRegistry` in `work-priorities.md`'s pseudocode.
     - Also: the `NeedType` enum, `trackedNeed`, `needIdOf`, `NeedsComponent::typeOf`, `NeedLevel::type`, the type
       slots, and the test-only accessors (`slotOf(NeedType)`, `bitOf`, `get`). First the `NeedType` tie order of need
       options and of the need a chain is shown by is replaced by a stated rule (the creature's need-list order, say);

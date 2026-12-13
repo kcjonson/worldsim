@@ -4,7 +4,7 @@
 //
 // An action is what a colonist is doing at a location: a chain's `do` step running an action entry. The entry's rows
 // are applied in the order written; the one row that acts on a target (take, put, work, craft, install) reads that
-// target's data from the effect variant, which the `do` fills when the action starts.
+// target from `Action::target`, which the `do` fills when the action starts.
 //
 // Related docs:
 // - /docs/technical/queries-and-chains.md (Actions)
@@ -110,12 +110,12 @@ namespace ecs {
 	}
 
 	// ============================================================================
-	// Effect Types: the targets and items each effect row acts on
+	// Action targets: one struct per kind of thing the action's target-acting row acts on
 	// ============================================================================
 
-	/// What a `<take>` from a source acts on (a harvestable, a loose pile, a storage container): adds items to
-	/// inventory and optionally affects the source entity.
-	struct CollectionEffect {
+	/// The source a `<take>` takes from (a harvestable, a loose pile, a storage container): adds items to inventory and
+	/// optionally affects the source entity.
+	struct TakeSource {
 		/// Item definition name to add to inventory
 		std::string itemDefName;
 
@@ -145,15 +145,15 @@ namespace ecs {
 		uint64_t sourceStorageId = 0;
 	};
 
-	/// What a `<work>` row works on (Build, Deconstruct).
+	/// The blueprint a `<work>` row works on (Build, Deconstruct).
 	///
 	/// Unlike fixed-duration effects (applied once on completion), construction work is
-	/// continuous: ActionSystem advances the target blueprint's workDone every
+	/// continuous: ActionSystem advances the blueprint's workDone every
 	/// tick by rate(skill) x dt, so multiple colonists and multiple work sessions accumulate
 	/// onto the same StructureBlueprint. The action ends when the blueprint reaches its work
 	/// bound (workTotal for Build, 0 for Deconstruct), at which point ActionSystem fires the
 	/// structure-completion callback. See building-construction-architecture.md D7.
-	struct ProgressEffect {
+	struct WorkedBlueprint {
 		/// Target blueprint entity whose StructureBlueprint.workDone is advanced.
 		uint64_t targetEntityId = 0;
 
@@ -162,9 +162,9 @@ namespace ecs {
 		float skillLevel = 0.0F;
 	};
 
-	/// What a `<craft>` row makes: the station's current job, its inputs spent from the station's store and its outputs
-	/// made, as read when the craft starts.
-	struct CraftingEffect {
+	/// The craft at a station a `<craft>` row makes: the station's current job, its inputs spent from the station's store
+	/// and its outputs made, as read when the craft starts.
+	struct CraftAtStation {
 		/// Recipe being crafted
 		std::string recipeDefName;
 
@@ -178,29 +178,29 @@ namespace ecs {
 		std::vector<std::pair<std::string, uint32_t>> outputs;
 	};
 
-	/// Effect for deposit actions (putting items into storage containers)
-	/// Moves item from colonist inventory to storage container inventory.
-	struct DepositEffect {
-		/// Item definition name to deposit
+	/// The receiver a `<put>` puts into (a storage container, a crafting station's store, a blueprint's manifest): moves
+	/// the item from the colonist's inventory into it.
+	struct PutReceiver {
+		/// Item definition name to put
 		std::string itemDefName;
 
-		/// Quantity to deposit
+		/// Quantity to put
 		uint32_t quantity = 1;
 
-		/// Target storage container entity ID
-		uint64_t storageEntityId = 0;
+		/// The receiving entity: a storage container, a crafting station, or a blueprint
+		uint64_t receiverEntityId = 0;
 
-		/// Craft-material delivery: the target is a crafting station. The items are MOVED from
+		/// Craft-material delivery: the receiver is a crafting station. The items are MOVED from
 		/// the colonist's inventory into the station's own Inventory store (the Craft action
-		/// later consumes them from the station), and the deposit credits the parent Craft goal
-		/// so the goal hierarchy advances. When true, storageEntityId is the station, which
+		/// later consumes them from the station), and the put credits the parent Craft goal
+		/// so the goal hierarchy advances. When true, receiverEntityId is the station, which
 		/// carries both a WorkQueue and an Inventory store.
 		bool deliverToCraftStation = false;
 	};
 
 	/// A packaged thing lifted (`<take>`), or installed at its placement (`<install>`): moved to the placement and no
 	/// longer packaged.
-	struct PlacePackagedEffect {
+	struct PackagedThing {
 		/// Entity ID of the packaged item being placed
 		uint64_t packagedEntityId = 0;
 
@@ -211,8 +211,9 @@ namespace ecs {
 		std::optional<float> targetRotation;
 	};
 
-	/// Variant holding the effect data for the current action
-	using ActionEffect = std::variant<std::monostate, CollectionEffect, ProgressEffect, CraftingEffect, DepositEffect, PlacePackagedEffect>;
+	/// The target of the action's one target-acting row (`take`, `put`, `work`, `craft`, or `install`), by its kind. A
+	/// row names no target; the chain's `do` supplies it when the action starts.
+	using ActionTarget = std::variant<std::monostate, TakeSource, WorkedBlueprint, CraftAtStation, PutReceiver, PackagedThing>;
 
 	// ============================================================================
 	// Action Component
@@ -255,9 +256,8 @@ namespace ecs {
 		/// Whether this action can be interrupted by higher-priority tasks, as its entry says.
 		bool interruptable = true;
 
-		// --- Effect data (variant - contains type-specific data) ---
-
-		ActionEffect effect;
+		/// What the target-acting row acts on, by its kind.
+		ActionTarget target;
 
 		// --- Query methods ---
 
@@ -278,40 +278,40 @@ namespace ecs {
 			return elapsed / duration;
 		}
 
-		/// Check if this action has a collection effect
-		[[nodiscard]] bool hasCollectionEffect() const { return std::holds_alternative<CollectionEffect>(effect); }
+		/// The action's target is a source a take takes from
+		[[nodiscard]] bool hasTakeSource() const { return std::holds_alternative<TakeSource>(target); }
 
-		/// Get the collection effect
-		[[nodiscard]] const CollectionEffect& collectionEffect() const { return std::get<CollectionEffect>(effect); }
-		[[nodiscard]] CollectionEffect&		  collectionEffect() { return std::get<CollectionEffect>(effect); }
+		/// The source a take takes from (call hasTakeSource() first)
+		[[nodiscard]] const TakeSource& takeSource() const { return std::get<TakeSource>(target); }
+		[[nodiscard]] TakeSource&		takeSource() { return std::get<TakeSource>(target); }
 
-		/// Check if this action has a crafting effect
-		[[nodiscard]] bool hasCraftingEffect() const { return std::holds_alternative<CraftingEffect>(effect); }
+		/// The action's target is a craft at a station
+		[[nodiscard]] bool hasCraftAtStation() const { return std::holds_alternative<CraftAtStation>(target); }
 
-		/// Get the crafting effect
-		[[nodiscard]] const CraftingEffect& craftingEffect() const { return std::get<CraftingEffect>(effect); }
-		[[nodiscard]] CraftingEffect&		craftingEffect() { return std::get<CraftingEffect>(effect); }
+		/// The craft at a station (call hasCraftAtStation() first)
+		[[nodiscard]] const CraftAtStation& craftAtStation() const { return std::get<CraftAtStation>(target); }
+		[[nodiscard]] CraftAtStation&		craftAtStation() { return std::get<CraftAtStation>(target); }
 
-		/// Check if this action has a deposit effect
-		[[nodiscard]] bool hasDepositEffect() const { return std::holds_alternative<DepositEffect>(effect); }
+		/// The action's target is a receiver a put puts into
+		[[nodiscard]] bool hasPutReceiver() const { return std::holds_alternative<PutReceiver>(target); }
 
-		/// Get the deposit effect
-		[[nodiscard]] const DepositEffect& depositEffect() const { return std::get<DepositEffect>(effect); }
-		[[nodiscard]] DepositEffect&	   depositEffect() { return std::get<DepositEffect>(effect); }
+		/// The receiver a put puts into (call hasPutReceiver() first)
+		[[nodiscard]] const PutReceiver& putReceiver() const { return std::get<PutReceiver>(target); }
+		[[nodiscard]] PutReceiver&		 putReceiver() { return std::get<PutReceiver>(target); }
 
-		/// Check if this action has a construction progress effect (Build, Deconstruct)
-		[[nodiscard]] bool hasProgressEffect() const { return std::holds_alternative<ProgressEffect>(effect); }
+		/// The action's target is a blueprint worked (Build, Deconstruct)
+		[[nodiscard]] bool hasWorkedBlueprint() const { return std::holds_alternative<WorkedBlueprint>(target); }
 
-		/// Get the progress effect (call hasProgressEffect() first or use std::get_if)
-		[[nodiscard]] const ProgressEffect& progressEffect() const { return std::get<ProgressEffect>(effect); }
-		[[nodiscard]] ProgressEffect&		progressEffect() { return std::get<ProgressEffect>(effect); }
+		/// The blueprint worked (call hasWorkedBlueprint() first)
+		[[nodiscard]] const WorkedBlueprint& workedBlueprint() const { return std::get<WorkedBlueprint>(target); }
+		[[nodiscard]] WorkedBlueprint&		 workedBlueprint() { return std::get<WorkedBlueprint>(target); }
 
-		/// Check if this action has a place packaged effect
-		[[nodiscard]] bool hasPlacePackagedEffect() const { return std::holds_alternative<PlacePackagedEffect>(effect); }
+		/// The action's target is a packaged thing, lifted or installed
+		[[nodiscard]] bool hasPackagedThing() const { return std::holds_alternative<PackagedThing>(target); }
 
-		/// Get the place packaged effect
-		[[nodiscard]] const PlacePackagedEffect& placePackagedEffect() const { return std::get<PlacePackagedEffect>(effect); }
-		[[nodiscard]] PlacePackagedEffect&		 placePackagedEffect() { return std::get<PlacePackagedEffect>(effect); }
+		/// The packaged thing (call hasPackagedThing() first)
+		[[nodiscard]] const PackagedThing& packagedThing() const { return std::get<PackagedThing>(target); }
+		[[nodiscard]] PackagedThing&	   packagedThing() { return std::get<PackagedThing>(target); }
 
 		// --- Mutation methods ---
 
@@ -328,7 +328,7 @@ namespace ecs {
 			targetPosition = glm::vec2{0.0F, 0.0F};
 			startPosition = glm::vec2{0.0F, 0.0F};
 			interruptable = true;
-			effect = std::monostate{};
+			target = std::monostate{};
 		}
 
 		/// An action starting, running the entry `values` (which must outlive it), with its fixed duration and
