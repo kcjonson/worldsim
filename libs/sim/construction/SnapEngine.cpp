@@ -703,14 +703,14 @@ namespace construction {
 		}
 
 		// The foundation a helper's point moves on: with `only` set, that one when the point or the pointer is on
-		// it, else the one under the point, else the one under the pointer. Invalid when none.
+		// it, else the lowest-id one the point is on, else the lowest-id one the pointer is on. Invalid when none.
 		FoundationId helperFoundation(const ConstructionWorld& world, ::cedar::Vec2 point, ::cedar::Vec2 pointer, FoundationId only) {
 			if (only != kInvalidFoundation) {
 				const bool onIt = world.isOnFoundation(only, geometry::quantize(point)) || world.isOnFoundation(only, geometry::quantize(pointer));
 				return onIt ? only : kInvalidFoundation;
 			}
-			const FoundationId underPoint = world.foundationAt(geometry::quantize(point));
-			return underPoint != kInvalidFoundation ? underPoint : world.foundationAt(geometry::quantize(pointer));
+			const FoundationId underPoint = world.lowestFoundationAt(geometry::quantize(point));
+			return underPoint != kInvalidFoundation ? underPoint : world.lowestFoundationAt(geometry::quantize(pointer));
 		}
 
 	} // namespace

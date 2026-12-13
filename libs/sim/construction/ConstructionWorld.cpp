@@ -954,6 +954,15 @@ namespace construction {
 		return foundation != nullptr && geometry::pointInPolygon(point, foundation->ring) != geometry::PointInPolygon::Outside;
 	}
 
+	FoundationId ConstructionWorld::lowestFoundationAt(const geometry::Vec2i64& point) const {
+		for (const Foundation& foundation : foundations_) {
+			if (geometry::pointInPolygon(point, foundation.ring) != geometry::PointInPolygon::Outside) {
+				return foundation.id;
+			}
+		}
+		return kInvalidFoundation;
+	}
+
 	bool ConstructionWorld::vertexOnFoundation(const Vertex& vertex, FoundationId foundation) const {
 		return std::ranges::any_of(vertex.segments, [&](SegmentId id) {
 			const WallSegment* segment = getSegment(id);

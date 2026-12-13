@@ -947,11 +947,23 @@ namespace {
 			construction::FoundationId second = construction::kInvalidFoundation;
 		};
 
-		// A click the tool refused: its toast, and whether the point it showed was one of the walled
-		// foundation's own inset corners, on a chain hosted there.
+		// A click the tool refused: its toast; whether the point it showed was one of the walled foundation's
+		// own inset corners, on a chain hosted there; the foundation the chain showed on; and the one it showed
+		// on before the pointer moved there.
 		struct Refusal {
-			std::string text;
-			bool		onOwnCorner = false;
+			std::string				   text;
+			bool					   onOwnCorner = false;
+			construction::FoundationId shownHost = construction::kInvalidFoundation;
+			construction::FoundationId shownBefore = construction::kInvalidFoundation;
+		};
+
+		// A foundation walled one edge at a time, each edge a chain of its own: which edges (ring edge i runs
+		// from corner i to corner i + 1) got their wall, hosted there and flush to both inset corners; the
+		// clicks the tool refused; and whether every new wall ends on that foundation's inset corners.
+		struct EdgeWalls {
+			std::vector<bool>	 built;
+			std::vector<Refusal> refusals;
+			bool				 onOwnCorners = true;
 		};
 
 		// One foundation walled: the clicks the tool refused; whether the last click closed the loop into one
@@ -1074,6 +1086,73 @@ namespace {
 			return false;
 		}
 
+		// Hovers and clicks `aimed`, adding the refusals it toasts to `refusals`.
+		void clickRecording(construction::FoundationId foundation, glm::vec2 aimed, std::vector<Refusal>& refusals) {
+			const construction::FoundationId shownBefore = drawing->snapshot().wallHost;
+			hover(aimed);
+			const world_sim::DrawingSnapshot shown = drawing->snapshot();
+			const std::size_t				 toastsBefore = toasts.size();
+			clickWith(*drawing, aimed);
+			for (std::size_t index = toastsBefore; index < toasts.size(); ++index) {
+				if (toasts[index].first != "Wall placed") {
+					refusals.push_back(Refusal{
+						.text = toasts[index].first + ": " + toasts[index].second,
+						.onOwnCorner = shown.wallHost == foundation && onInsetCorner(foundation, geometry::quantize(shown.snap->point)),
+						.shownHost = shown.wallHost,
+						.shownBefore = shownBefore,
+					});
+				}
+			}
+		}
+
+		// Walls `foundation` one edge at a time, from corner `start` round in `step` (1 or -1): a click at each
+		// end of the edge, then Enter. Click n aims kAimPixels[(aim + 3n) % kAimCount] off its corner.
+		EdgeWalls wallEachEdge(construction::FoundationId foundation, std::size_t start, int step, std::size_t aim) {
+			const geometry::Ring ring = drawing->world().get(foundation)->ring;
+			const std::size_t	 count = ring.size();
+			const float			 metersPerPixel = 1.0F / (world_sim::testing::kPixelsPerMeter * seen.camera.zoom());
+			EdgeWalls			 walls;
+			walls.built.assign(count, false);
+			drawing->activateWallTool();
+			std::size_t click = 0;
+			for (std::size_t edge = 0; edge < count; ++edge) {
+				const std::size_t from = step > 0 ? (start + edge) % count : (start + count - edge % count) % count;
+				const std::size_t to = step > 0 ? (from + 1) % count : (from + count - 1) % count;
+				std::vector<construction::SegmentId> before;
+				for (const construction::WallSegment& wall : drawing->world().segments()) {
+					before.push_back(wall.id);
+				}
+				for (const std::size_t corner : {from, to}) {
+					const cedar::Vec2 at = geometry::dequantize(ring[corner]);
+					clickRecording(foundation, glm::vec2{at.x, at.y} + kAimPixels[(aim + click * 3) % kAimCount] * metersPerPixel, walls.refusals);
+					++click;
+				}
+				drawing->finishChain();
+				const std::int64_t halfThicknessMm =
+					assets::ConstructionRegistry::Get().getThicknessPreset("Wood", drawing->status().thicknessPreset)->halfThicknessMm;
+				const geometry::Vec2i64 fromInset = construction::outerFaceFlushCorner(ring, from, halfThicknessMm);
+				const geometry::Vec2i64 toInset = construction::outerFaceFlushCorner(ring, to, halfThicknessMm);
+				const auto				near = [](geometry::Vec2i64 one, geometry::Vec2i64 other) {
+					   return std::abs(one.x - other.x) <= 2 && std::abs(one.y - other.y) <= 2;
+				};
+				for (const construction::WallSegment& wall : drawing->world().segments()) {
+					if (std::ranges::find(before, wall.id) != before.end()) {
+						continue;
+					}
+					const geometry::Vec2i64 wallStart = drawing->world().getVertex(wall.v0)->pos;
+					const geometry::Vec2i64 wallEnd = drawing->world().getVertex(wall.v1)->pos;
+					walls.onOwnCorners = walls.onOwnCorners && wall.hostFoundation == foundation && onInsetCorner(foundation, wallStart) &&
+										 onInsetCorner(foundation, wallEnd);
+					if (wall.hostFoundation == foundation &&
+						((near(wallStart, fromInset) && near(wallEnd, toInset)) || (near(wallStart, toInset) && near(wallEnd, fromInset)))) {
+						walls.built[step > 0 ? from : to] = true;
+					}
+				}
+			}
+			drawing->deactivate();
+			return walls;
+		}
+
 		// Walls `foundation` with one click at each of its corners, from corner `start` round in `step` (1 or
 		// -1) and back to `start`. Click n aims kAimPixels[(aim + 3n) % kAimCount] off its corner; with no
 		// aim, every click is on its corner exactly.
@@ -1092,18 +1171,7 @@ namespace {
 				const cedar::Vec2 at = geometry::dequantize(ring[corner]);
 				const glm::vec2	  offset = aim ? kAimPixels[(*aim + click * 3) % kAimCount] * metersPerPixel : glm::vec2{0.0F, 0.0F};
 				const glm::vec2	  aimed = glm::vec2{at.x, at.y} + offset;
-				hover(aimed);
-				const world_sim::DrawingSnapshot shown = drawing->snapshot();
-				const std::size_t				 toastsBefore = toasts.size();
-				clickWith(*drawing, aimed);
-				for (std::size_t index = toastsBefore; index < toasts.size(); ++index) {
-					if (toasts[index].first != "Wall placed") {
-						loop.refusals.push_back(Refusal{
-							.text = toasts[index].first + ": " + toasts[index].second,
-							.onOwnCorner = shown.wallHost == foundation && onInsetCorner(foundation, geometry::quantize(shown.snap->point)),
-						});
-					}
-				}
+				clickRecording(foundation, aimed, loop.refusals);
 			}
 			std::size_t added = 0;
 			bool		hostedThere = true;
@@ -1125,24 +1193,6 @@ namespace {
 			loop.closed = open.points.empty() && added == count && hostedThere;
 			drawing->deactivate();
 			return loop;
-		}
-
-		// Whether a loop's refusals read as a point snapped onto the neighbour: off the foundation, or a corner
-		// too tight anywhere but on the foundation's own corner after a click was refused beside the
-		// neighbour's walls ("walls too close", or "walls overlap" where both foundations refuse the click and
-		// it shows on the neighbour, the side the pointer is on). Such a click skips its corner, and the chain
-		// cuts across to the next one, which can leave a corner too tight.
-		static bool refusedOffItsFoundation(const Loop& loop) {
-			bool cornerSkipped = false;
-			for (const Refusal& refusal : loop.refusals) {
-				const auto says = [&](const char* text) { return refusal.text.find(text) != std::string::npos; };
-				if (says("wall off the foundation") || says("Off host foundation") || says("No foundation") ||
-					(says("corner too tight") && !(cornerSkipped && refusal.onOwnCorner))) {
-					return true;
-				}
-				cornerSkipped = cornerSkipped || says("walls too close") || says("walls overlap");
-			}
-			return false;
 		}
 	};
 
@@ -1288,30 +1338,48 @@ TEST_F(DrawingWallNeighboursTest, AHelperOverTheNeighbourNeverSettlesOntoItsWall
 	EXPECT_FALSE(shown.verdict.valid);
 }
 
-// For each pair, one foundation walled whole while its neighbour has none, then the neighbour walled with
-// the first's walls standing; each foundation of the pair goes first in its own world. It covers 4
-// meetings, 3 rotations, 2 pairings of zoom and thickness (24 px/m with Light, 160 px/m with Heavy), and 2
-// starts (corner 0 forward, corner 1 backward): 96 worlds, 192 loops. The aim moves round kAimPixels from
-// click to click. A foundation walled alone takes every click and closes. Its neighbour may be refused
-// "walls too close" beside the first's walls, and after such a refusal a corner too tight on its own
-// corner; no click is refused off its foundation, and every point it keeps is one of its own inset corners.
-TEST_F(DrawingWallNeighboursTest, EachFoundationOfAPairIsWalledWholeAndItsNeighbourKeepsToItsOwn) {
+// For each pair, one foundation walled whole while its neighbour has none, then the neighbour walled one
+// edge at a time with the first's walls standing; each foundation of the pair goes first in its own world.
+// It covers 4 meetings, 3 rotations, 2 pairings of zoom and thickness (24 px/m with Light, 160 px/m with
+// Heavy), and 2 starts (corner 0 forward, corner 1 backward): 96 worlds, each one loop and four edges. The
+// aim moves round kAimPixels from click to click. A foundation walled alone takes every click and closes.
+// Its neighbour gets every edge that is neither beside the first's walls nor in line with one
+// (kAlwaysWalled); where the turn leaves no wall exactly parallel to another, every edge and no refusal.
+// The only refusals it may meet are main's: "walls too close" on its own corner, and "walls overlap" on a
+// chain already showing on the walled foundation, where the click lands on that foundation's wall.
+TEST_F(DrawingWallNeighboursTest, EachFoundationOfAPairIsWalledWholeAndItsNeighbourGetsWhatTheClearanceRuleLeaves) {
+	// Ring edges run south, east, north, west. The east foundation keeps its east edge in every meeting,
+	// and its south and north edges unless they continue the west one's (WholeEdge) or meet its walls end
+	// to end at the shared corner (Corner, the south edge); the west foundation mirrors it.
+	struct AlwaysWalled {
+		Meeting			   meeting;
+		std::array<bool, 4> east;
+		std::array<bool, 4> west;
+	};
+	static constexpr AlwaysWalled kAlwaysWalled[] = {
+		{Meeting::WholeEdge, {false, true, false, false}, {false, false, false, true}},
+		{Meeting::PartOfAnEdge, {true, true, true, false}, {true, false, true, true}},
+		{Meeting::OffsetEdges, {true, true, true, false}, {true, false, true, true}},
+		{Meeting::Corner, {false, true, true, false}, {true, false, false, true}},
+	};
 	int worlds = 0;
-	for (const Meeting meeting : {Meeting::WholeEdge, Meeting::PartOfAnEdge, Meeting::OffsetEdges, Meeting::Corner}) {
+	for (const AlwaysWalled& expected : kAlwaysWalled) {
 		for (const float degrees : {0.0F, 28.7F, 68.0F}) {
+			// At these turns the millimetre corners leave no wall of the pair exactly parallel to another.
+			const bool noParallelWalls = degrees != 0.0F && (expected.meeting == Meeting::PartOfAnEdge || expected.meeting == Meeting::OffsetEdges);
 			for (const auto& [pixelsPerMeter, thickness] : {std::pair{24.0F, "Light"}, std::pair{160.0F, "Heavy"}}) {
 				for (const auto& [start, step] : {std::pair{std::size_t{0}, 1}, std::pair{std::size_t{1}, -1}}) {
 					for (const bool secondWalledFirst : {false, true}) {
 						const std::size_t aim = static_cast<std::size_t>(worlds) % kAimCount;
 						SCOPED_TRACE(
-							::testing::Message() << "meeting " << static_cast<int>(meeting) << ", " << degrees << " degrees, " << pixelsPerMeter
+							::testing::Message() << "meeting " << static_cast<int>(expected.meeting) << ", " << degrees << " degrees, " << pixelsPerMeter
 												 << " px/m, " << thickness << ", start " << start << ", step " << step << ", aim " << aim
 												 << (secondWalledFirst ? ", second walled first" : ", first walled first")
 						);
 						++worlds;
 						freshTool(pixelsPerMeter);
 						drawing->setActiveThicknessPreset(thickness);
-						const Pair						 pair = buildPair(meeting, degrees);
+						const Pair						 pair = buildPair(expected.meeting, degrees);
 						const construction::FoundationId alone = secondWalledFirst ? pair.second : pair.first;
 						const construction::FoundationId beside = secondWalledFirst ? pair.first : pair.second;
 
@@ -1320,9 +1388,21 @@ TEST_F(DrawingWallNeighboursTest, EachFoundationOfAPairIsWalledWholeAndItsNeighb
 						EXPECT_TRUE(walledAlone.closed);
 						EXPECT_TRUE(walledAlone.onOwnCorners);
 
-						const Loop walledBeside = wallRound(beside, start, step, aim);
-						EXPECT_FALSE(refusedOffItsFoundation(walledBeside)) << walledBeside.refusals.front().text;
+						const EdgeWalls			   walledBeside = wallEachEdge(beside, start, step, aim);
+						const std::array<bool, 4>& always = secondWalledFirst ? expected.west : expected.east;
+						for (std::size_t edge = 0; edge < 4; ++edge) {
+							EXPECT_TRUE(walledBeside.built[edge] || !(always[edge] || noParallelWalls)) << "edge " << edge;
+						}
 						EXPECT_TRUE(walledBeside.onOwnCorners);
+						if (noParallelWalls) {
+							EXPECT_TRUE(walledBeside.refusals.empty()) << walledBeside.refusals.front().text;
+						}
+						for (const Refusal& refusal : walledBeside.refusals) {
+							const bool clearance = refusal.text == "Invalid point: walls too close" && refusal.onOwnCorner && refusal.shownHost == beside;
+							const bool onTheWalledOne =
+								refusal.text == "Invalid point: walls overlap" && refusal.shownHost == alone && refusal.shownBefore == alone;
+							EXPECT_TRUE(clearance || onTheWalledOne) << refusal.text;
+						}
 						EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
 					}
 				}
@@ -1330,6 +1410,64 @@ TEST_F(DrawingWallNeighboursTest, EachFoundationOfAPairIsWalledWholeAndItsNeighb
 		}
 	}
 	EXPECT_EQ(worlds, 96);
+}
+
+// With the chain showing on the small foundation of a part-of-an-edge pair, a click along the shared edge
+// that neither foundation takes is refused against the small one, the one being walled; the chain does not
+// hop onto the big one beside it, though the pointer is a pixel over it.
+TEST_F(DrawingWallNeighboursTest, AClickNoFoundationTakesIsRefusedOnTheFoundationShown) {
+	freshTool(96.0F);
+	const Pair pair = buildPair(Meeting::PartOfAnEdge, 0.0F);
+	ASSERT_TRUE(wallRound(pair.first, 0, 1, std::nullopt).closed);
+	const float pixel = 1.0F / 96.0F;
+	drawing->activateWallTool();
+	clickWith(*drawing, {pixel, -1.0F + pixel}); // the small one's shared corner, a pixel inside it
+	ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+	ASSERT_EQ(drawing->snapshot().wallHost, pair.second);
+	hover({-pixel, 1.0F - pixel}); // its other shared corner, a pixel over the big one
+	const world_sim::DrawingSnapshot shown = drawing->snapshot();
+	EXPECT_EQ(shown.wallHost, pair.second);
+	EXPECT_GT(shown.points.front().x, 0.0F);
+	EXPECT_EQ(shown.verdict.reason, "walls too close");
+	clickWith(*drawing, {-pixel, 1.0F - pixel});
+	EXPECT_EQ(drawing->status().pointCount, 1);
+	EXPECT_EQ(lastToast(), "Invalid point: walls too close");
+}
+
+// Zoomed far out, a pointer just past a foundation's edge catch, over the end of a wall on that edge's
+// inset line, snaps to the wall end, and the first click starts the chain on the foundation the end is on.
+TEST_F(DrawingWallNeighboursTest, AFirstClickSnappedOntoAWallEndFromOutsideTheFoundationStartsTheChain) {
+	const float pixelsPerMeter = 4.0F;
+	freshTool(pixelsPerMeter);
+	construction::ConstructionWorld& built = drawing->world();
+	const auto						 foundation = built.commitFoundation(std::vector<cedar::Vec2>{{-20.0F, -10.0F}, {20.0F, -10.0F}, {20.0F, 10.0F}, {-20.0F, 10.0F}}, "Wood");
+	ASSERT_TRUE(foundation.ok());
+	built.setState(foundation.id, construction::FoundationState::Built);
+	const std::int64_t inset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm + 2;
+	ASSERT_TRUE(built.commitSegment({-5000, -10000 + inset}, {5000, -10000 + inset}, "Wood", "Standard", foundation.id, built.version()).ok());
+	const glm::vec2 pointer{5.0F, -10.0F - 13.0F / pixelsPerMeter}; // 13 px past the edge, outside its 12 px catch
+	drawing->activateWallTool();
+	hover(pointer);
+	ASSERT_EQ(drawing->snapshot().snap->kind, construction::SnapKind::WallEndpoint);
+	EXPECT_TRUE(drawing->snapshot().verdict.proposed);
+	clickWith(*drawing, pointer);
+	EXPECT_EQ(drawing->status().pointCount, 1) << lastToast();
+	EXPECT_EQ(drawing->snapshot().wallHost, foundation.id);
+}
+
+// Ctrl+click exactly on a shared edge fills the edge of the foundation with the lower id, the tie every
+// other wall tool click takes.
+TEST_F(DrawingWallNeighboursTest, EdgeFillOnASharedEdgeFillsTheLowerIdFoundation) {
+	freshTool(96.0F);
+	const Pair pair = buildPair(Meeting::WholeEdge, 0.0F);
+	ASSERT_LT(pair.first, pair.second);
+	drawing->activateWallTool();
+	const glm::vec2 onSharedEdge = seen.screenOf({0.0F, 0.0F});
+	drawing->handleClick(onSharedEdge.x, onSharedEdge.y, kViewportWidth, kViewportHeight, false, /*ctrl=*/true);
+	ASSERT_EQ(drawing->world().segments().size(), 1U) << lastToast();
+	const construction::WallSegment& wall = drawing->world().segments().front();
+	EXPECT_EQ(wall.hostFoundation, pair.first);
+	EXPECT_LT(drawing->world().getVertex(wall.v0)->pos.x, 0);
 }
 
 namespace {

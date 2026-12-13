@@ -34,6 +34,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
+#include <numeric>
 #include <span>
 #include <tuple>
 #include <unordered_set>
@@ -1895,7 +1896,12 @@ namespace world_sim {
 				.minWallJunctionAngleDegrees = registry.constraints().minWallJunctionAngleDegrees,
 			}
 		);
-		if (constructionWorld_.isOnFoundation(foundation, geometry::quantize(check.snap.point))) {
+		// With no foundation named (a first point whose pointer is off every foundation and out of their
+		// catch, carried onto one by a wall end or a guide), the point's own foundation hosts it.
+		const geometry::Vec2i64 snapped = geometry::quantize(check.snap.point);
+		if (foundation == ec::kInvalidFoundation) {
+			check.host = chain.empty() ? constructionWorld_.lowestFoundationAt(snapped) : ec::kInvalidFoundation;
+		} else if (constructionWorld_.isOnFoundation(foundation, snapped)) {
 			check.host = foundation;
 		}
 		if (preset == nullptr) {
@@ -1984,19 +1990,26 @@ namespace world_sim {
 					order.push_back(&home);
 				}
 			}
-			WallHomeChoice choice{.key = key, .foundation = named};
+			// When none takes it, the chain stays where its point lands on the foundation: the one it shows on
+			// first, so the refusal reads against the foundation the player is going round, then the named one,
+			// then the rest. With the point on none of them, the named one.
+			std::vector<WallPointCheck> checks;
+			std::optional<std::size_t>	taker;
 			for (const WallHome* home : order) {
-				WallPointCheck check = checkWallPoint(home->points, pointer, freeform, preset, home->foundation);
-				const bool	   takes = preset != nullptr && wallHomeTakes(*home, check, *preset);
-				if (home == order.front() || takes) {
-					choice.foundation = home->foundation;
-					choice.check = std::move(check);
-				}
-				if (takes) {
+				checks.push_back(checkWallPoint(home->points, pointer, freeform, preset, home->foundation));
+				if (preset != nullptr && wallHomeTakes(*home, checks.back(), *preset)) {
+					taker = checks.size() - 1;
 					break;
 				}
 			}
-			wallHomeChoice_ = std::move(choice);
+			if (!taker) {
+				std::vector<std::size_t> preference(order.size());
+				std::iota(preference.begin(), preference.end(), std::size_t{0});
+				std::ranges::stable_partition(preference, [&](std::size_t index) { return order[index]->foundation == wallHost_; });
+				const auto landed = std::ranges::find_if(preference, [&](std::size_t index) { return checks[index].host == order[index]->foundation; });
+				taker = landed != preference.end() ? *landed : 0;
+			}
+			wallHomeChoice_ = WallHomeChoice{.key = key, .foundation = order[*taker]->foundation, .check = std::move(checks[*taker])};
 		}
 		const auto home = std::ranges::find(homes, wallHomeChoice_->foundation, &WallHome::foundation);
 		wallHost_ = home->foundation;
@@ -2322,7 +2335,7 @@ namespace world_sim {
 			return false;
 		}
 
-		const ec::FoundationId host = constructionWorld_.foundationAt(geometry::quantize(world));
+		const ec::FoundationId host = constructionWorld_.lowestFoundationAt(geometry::quantize(world));
 		if (host == ec::kInvalidFoundation) {
 			if (callbacks_.onToast) {
 				callbacks_.onToast("No foundation", "Ctrl+click an edge inside a foundation");

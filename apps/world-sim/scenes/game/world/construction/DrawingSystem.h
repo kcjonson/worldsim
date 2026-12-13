@@ -861,8 +861,9 @@ namespace world_sim {
 
 		/// While the chain may still belong to more than one foundation, show it on the one the pointer
 		/// names among them (construction::pointedFoundation), or when the point would be refused there,
-		/// on the first of the others that takes it: its points and host become the chain's. Returns the
-		/// shown foundation's check of the pointer, or nothing while the chain has one foundation.
+		/// on the first of the others that takes it. When none takes it, on the first its point lands on of
+		/// the one already shown, the named one, and the rest: its points and host become the chain's. Returns the shown foundation's check of the pointer, or
+		/// nothing while the chain has one foundation.
 		const WallPointCheck* showWallHomeForPointer(cedar::Vec2 pointer, bool freeform, const assets::ThicknessPreset* preset);
 
 		void clearWallChain();

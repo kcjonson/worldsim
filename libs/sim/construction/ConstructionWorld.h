@@ -354,6 +354,10 @@ namespace construction {
 		// shared edge is on both.
 		bool isOnFoundation(FoundationId id, const geometry::Vec2i64& point) const;
 
+		// The lowest-id foundation `point` is on, its outline included, or kInvalidFoundation. Where foundations
+		// meet the wall tool takes this one, the same tie as construction::pointedFoundation.
+		FoundationId lowestFoundationAt(const geometry::Vec2i64& point) const;
+
 		// Whether a wall hosted on `foundation` ends at `vertex`.
 		bool vertexOnFoundation(const Vertex& vertex, FoundationId foundation) const;
 
