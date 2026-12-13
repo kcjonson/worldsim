@@ -177,6 +177,8 @@ Walls meet at any angle: corners, T-junctions, a thin wall meeting a thick one, 
 - The caps form one continuous shape with one outline and no seam line across the joint.
 - Neighbouring faces meet edge to edge, along the line from a base vertex to the cap vertex or vertices it maps to, with no gap, overlap, or sliver between them.
 
+Walls on two foundations that meet are joined the same way. A wall belongs to one foundation and stands just inside its edge, so two walls that meet across the line between two foundations stop short of each other: end to end, an end against the side of the neighbour's wall, two walls back to back along the line, or the corners of two rooms that touch at a point. Where the game counts that gap as closed (a room sealed, no path through), the gap is drawn as wall, and the pair reads as one wall: one cap, one outline, faces that run on, and no line across the join, at every zoom and in every view. A wall that meets the line at a slant is joined the same: it turns at its end to meet the other wall, and far out its line does too. Where the two walls differ, the gap is the less finished wall's: between a finished wall and one half built it stands half built and rises with the work, the finished wall's end showing above it; between a finished wall and one being taken down it comes down with that wall. Only wood walls exist, so two materials cannot meet yet.
+
 The cases a build shows clean, square to the screen and turned:
 
 1. An L corner.
@@ -187,12 +189,14 @@ The cases a build shows clean, square to the screen and turned:
 6. A Light wall (0.15 m) meeting a Heavy one (0.30 m), in a straight run and at a corner.
 7. A door next to a corner, at the least distance an opening may sit from a junction.
 8. A free wall end: square, with no taper, its face standing straight under the cap's end where it looks toward the viewer.
+9. Walls on two foundations that meet: end to end, an end against a wall's side, back to back, and corner to corner.
 
 ## Blueprints
 
 A blueprint is a wireframe of the finished object: the edges the built thing will show in the current view, its height included, drawn as lines in the blueprint's line style, with no pattern, no highlight, and no tone. Every line of a wireframe, its height edges included, is the same line as its plan outline. A blueprint wall or door or window has no fill at all; a blueprint foundation is the one exception. A wall shows its progress by the solid rising inside its wireframe, but a slab is one step high and has nothing to rise, so a blueprint foundation keeps a fill under its wireframe in two layers: a faint base in the blueprint tint, and over it the floor colour, which deepens with build progress. That fill covers the floor alone: the step's face stays unfilled, and there are no joints.
 
 - **A blueprint wall** is the wireframe of the built wall in the current view: the cap's outline, and the outline of each face the built wall shows (its foot along the base, its top along the cap, and the lines between them at its ends), so in the short-wall view the short prism's edges and in the full-height views the full-height prism's. It shows exactly the edges the built wall would at that zoom: where the built wall is a line (Small sizes), the blueprint is one line along its centre, where the built line is. In the full-height views the built line wall stands under its line, so the blueprint is that line at the finished height and the outline of each face the built wall shows: the face's foot on the ground and the line up each of its ends, with nothing filled between them. A face too narrow for its two end lines to stand apart, as the south end of a wall running north to south is, is one line from the end of the wall's line down to the ground. It sorts with colonists, items, and trees as a built wall does.
+  A blueprint wall that will close against a wall on the next foundation is the wireframe of the joined shape: its lines run across the gap to that wall and close on it, and two such blueprints are one wireframe with no line between them.
 - **A blueprint door or window** is the wireframe of the built opening on its wall, the built wall's or the blueprint's: its outline across the cap, the notch's edges where the notch draws, and its outline on each visible face between its sill and its head.
 - **A blueprint foundation** is the wireframe of the built slab over its progress fill: see Foundations.
 

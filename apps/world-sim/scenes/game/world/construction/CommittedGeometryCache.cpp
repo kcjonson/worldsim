@@ -247,7 +247,7 @@ namespace world_sim {
 		// and its built ones alike. Every other graph is the wall views', its blueprint walls as wireframes.
 		std::unordered_set<ec::SegmentId>	 withoutView;
 		std::set<std::vector<std::int64_t>> rejectedGraphs;
-		for (const ec::WallGraphShape& shape : ec::wallGraphShapes(world, 0.0)) {
+		for (const ec::WallGraph& shape : ec::wallGraphs(world)) {
 			// A graph whose wall view could not be built is drawn as a rejected one; the wall views log why.
 			const bool unviewable = std::binary_search(undrawable.begin(), undrawable.end(), shape.segments.front());
 			if (shape.accepted() && !unviewable) {
