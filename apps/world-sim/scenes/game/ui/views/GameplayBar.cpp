@@ -13,8 +13,6 @@ namespace world_sim {
 		constexpr float kButtonHeight = 36.0F;
 		constexpr float kButtonSpacing = 8.0F;
 		constexpr float kHorizontalPadding = 12.0F;
-		// Holds the wall view button's longest label, so a press that changes the label moves nothing else in the bar.
-		constexpr float kWallViewMinimumWidth = 124.0F;
 
 		sitka::MenuItem item(std::string label, const std::function<void(const std::string&)>& callback, std::string value) {
 			return {
@@ -98,11 +96,32 @@ namespace world_sim {
 		});
 		tintRooms();
 
-		wallView = addChild<sitka::Button>({
+		// The wall view button is as wide as the widest label it can show, so a press that changes its label moves
+		// nothing else in the centred bar. A grid of one cell holds a button for each view's label, drawn at no opacity
+		// and taking neither the pointer nor focus, and the button itself: the cell is as wide as the widest of them,
+		// measured by the layout in the button's own font and padding, and the button stretches across it.
+		const sitka::Layout			 inTheCell{.gridColumn = sitka::line(1), .gridRow = sitka::line(1)};
+		sitka::Layout				 itsOwnWidth = inTheCell;
+		itsOwnWidth.justifySelf = sitka::AlignItems::Start;
+		sitka::Ref<sitka::Component> cell = addChild<sitka::Component>({.id = "wall_view", .layout = {.display = sitka::Display::Grid}});
+		for (const worldview::WallLook look : worldview::kWallLooks) {
+			sitka::Ref<sitka::Button> width = cell.addChild<sitka::Button>({
+				.id = "wall_view_width",
+				.enabled = false,
+				.size = {sitka::kAuto, kButtonHeight},
+				.layout = itsOwnWidth,
+				.style = {.opacity = 0.0F},
+				.pointerEvents = sitka::PointerEvents::None,
+				.label = wallViewLabel(look),
+				.variant = sitka::ButtonVariant::Secondary,
+			});
+			width.get()->setFocusable(false); // a control makes itself focusable as it mounts
+		}
+		wallView = cell.addChild<sitka::Button>({
 			.id = "wall_view_toggle",
 			.enabled = static_cast<bool>(onWallViewStep),
 			.size = {sitka::kAuto, kButtonHeight},
-			.minSize = {kWallViewMinimumWidth, sitka::kAuto},
+			.layout = inTheCell,
 			.label = wallViewLabel(wallLook),
 			.variant = sitka::ButtonVariant::Secondary,
 			.onPress = onWallViewStep,

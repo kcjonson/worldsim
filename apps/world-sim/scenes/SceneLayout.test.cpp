@@ -150,10 +150,10 @@ namespace world_sim::testing {
 					args.onStructureSelected = [](const std::string& /*structure*/) {};
 					args.onProductionSelected = [](const std::string& /*defName*/) {};
 					args.onRoomsToggle = [] {};
-					// As GameScene's stepWallLook: on to the other view, which the bar's button then names.
+					// GameScene's stepWallLook and setWallLook: the scene holds the view, steps it with the step the game
+					// uses, and names it on the bar's button.
 					args.onWallViewStep = [this] {
-						wallLook = wallLook == worldview::WallLook::ShortWalls ? worldview::WallLook::FullHeight
-																			   : worldview::WallLook::ShortWalls;
+						wallLook = worldview::nextWallLook(wallLook);
 						gameUI->setWallLook(wallLook);
 					};
 				}
@@ -594,13 +594,25 @@ namespace world_sim::testing {
 		}
 		EXPECT_EQ(
 			ids,
-			(std::vector<std::string>{"build_dropdown", "production_dropdown", "zones_dropdown", "rooms_toggle", "wall_view_toggle"})
+			(std::vector<std::string>{"build_dropdown", "production_dropdown", "zones_dropdown", "rooms_toggle", "wall_view"})
 		);
+		// The wall view's cell: a button for each view's label, which only size it, and the button itself.
+		const sitka::Component* cell = shown("wall_view");
+		ASSERT_NE(cell, nullptr);
+		ids.clear();
+		for (const auto& child : cell->getChildren()) {
+			const sitka::Component* made = app->scenes().top()->ui().find(child);
+			ASSERT_NE(made, nullptr);
+			ids.emplace_back(made->getId());
+		}
+		std::vector<std::string> expected(worldview::kWallLooks.size(), "wall_view_width");
+		expected.emplace_back("wall_view_toggle");
+		EXPECT_EQ(ids, expected);
 	}
 
-	// Walls-with-height 10.2: the button names the wall view shown, a press steps to the other, and the bar and every
-	// tool in it keep their boxes under either label.
-	TEST_F(SceneLayout, TheWallViewButtonNamesTheViewItStepsTo) {
+	// Walls-with-height 10.2: the button names the wall view shown, under every view a press steps to, and it is as wide
+	// as its widest label needs, so the bar and every tool in it keep their boxes under each.
+	TEST_F(SceneLayout, TheWallViewButtonNamesTheViewShown) {
 		const auto labelOf = [this] {
 			const auto* button = static_cast<const sitka::Button*>(shown("wall_view_toggle"));
 			return button != nullptr ? button->getLabel() : std::string{};
@@ -621,6 +633,28 @@ namespace world_sim::testing {
 		EXPECT_EQ(shortButton.height, rooms.height);
 		EXPECT_EQ(shortButton.y, rooms.y);
 
+		// Each view's label has a button of its own in the cell, sized by the layout and never drawn or pressed: the
+		// button is as wide as the widest of them, and one of them is that wide with nothing to spare.
+		const sitka::Component* cell = shown("wall_view");
+		ASSERT_NE(cell, nullptr);
+		std::vector<std::string> labels;
+		float					 widest = 0.0F;
+		float					 narrowest = shortButton.width;
+		for (const auto& child : cell->getChildren()) {
+			const sitka::Component* made = app->scenes().top()->ui().find(child);
+			ASSERT_NE(made, nullptr);
+			if (made->getId() != "wall_view_width") {
+				continue;
+			}
+			labels.push_back(static_cast<const sitka::Button*>(made)->getLabel());
+			widest = std::max(widest, made->screenBounds().width);
+			narrowest = std::min(narrowest, made->screenBounds().width);
+			EXPECT_FALSE(made->isEnabledInTree());
+		}
+		EXPECT_EQ(labels, (std::vector<std::string>{"Short walls", "Full walls"}));
+		EXPECT_EQ(shortButton.width, widest);
+		EXPECT_LT(narrowest, widest) << "the two labels are not one width, so a button hugging its label would move the bar";
+
 		press("wall_view_toggle");
 		EXPECT_EQ(labelOf(), "Full walls");
 		EXPECT_TRUE(sameBox(boundsOf("rooms_toggle"), rooms));
@@ -630,8 +664,34 @@ namespace world_sim::testing {
 		press("wall_view_toggle");
 		EXPECT_EQ(labelOf(), "Short walls");
 
+		// The same at every window size and interface size: a press moves nothing in the bar.
+		EXPECT_EQ(
+			everywhere([&](const testing::WindowSize& window) {
+				(void)app::lintAt(*app, *platform, window.width, window.height);
+				const std::array<const char*, 3> ids{"gameplay_bar", "rooms_toggle", "wall_view_toggle"};
+				std::array<cedar::Rect, 3>		 before{};
+				std::ranges::transform(ids, before.begin(), boundsOf);
+				const std::string		 was = labelOf();
+				std::vector<std::string> found;
+				press("wall_view_toggle");
+				if (labelOf() == was) {
+					found.emplace_back("a press left the label at " + was);
+				}
+				for (std::size_t index = 0; index < ids.size(); ++index) {
+					if (!sameBox(boundsOf(ids[index]), before[index])) {
+						found.emplace_back(std::string(ids[index]) + " moved under " + labelOf());
+					}
+				}
+				return found;
+			}),
+			""
+		);
+
 		// TheHudHoldsTogether lints the bar as a game starts; this is it naming the other view.
-		press("wall_view_toggle");
+		if (labelOf() != "Full walls") {
+			press("wall_view_toggle");
+		}
+		EXPECT_EQ(labelOf(), "Full walls");
 		EXPECT_EQ(lintEverywhere(), "");
 	}
 

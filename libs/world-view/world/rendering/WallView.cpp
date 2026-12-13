@@ -18,6 +18,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -2481,6 +2482,11 @@ namespace worldview {
 		}
 
 	} // namespace
+
+	WallLook nextWallLook(WallLook look) {
+		const auto shown = std::find(kWallLooks.begin(), kWallLooks.end(), look);
+		return shown == kWallLooks.end() || std::next(shown) == kWallLooks.end() ? kWallLooks.front() : *std::next(shown);
+	}
 
 	float wallLiftFor(WallLook look, const assets::ViewConfig& config) {
 		return look == WallLook::ShortWalls ? config.walls.shortLift : config.heightRatio;

@@ -11,6 +11,7 @@
 #include "scenes/game/dev/PointList.h"
 #include "scenes/game/dev/EpisodeJson.h"
 #include "scenes/game/dev/SightJson.h"
+#include "scenes/game/dev/WallViewCommand.h"
 #include "scenes/game/dev/TestBase.h"
 #include "scenes/game/dev/ViewConfigCommand.h"
 #include "scenes/game/ui/GameUI.h"
@@ -838,13 +839,13 @@ namespace world_sim {
 	}
 
 	DevRefusal DevCommandHandler::devWallView(const app::DevRequest& cmd) {
-		const std::string view = param(cmd, "view");
-		if (view != "short" && view != "full") {
-			return refuse("wall-view: view='" + view + "' is not a wall view (short, full)");
+		const WallViewAnswer answer = parseWallViewCommand(param(cmd, "view"));
+		if (!answer.look.has_value()) {
+			return refuse(answer.refusal);
 		}
-		m_ctx.setWallLook(view == "short" ? worldview::WallLook::ShortWalls : worldview::WallLook::FullHeight);
-		LOG_INFO(Game, "[DevAPI] wall-view: %s", view.c_str());
-		return {.okFields = ",\"view\":\"" + view + "\""};
+		m_ctx.setWallLook(*answer.look);
+		LOG_INFO(Game, "[DevAPI] wall-view: %s", wallViewName(*answer.look));
+		return {.okFields = answer.fields};
 	}
 
 	DevRefusal DevCommandHandler::devPackage(const app::DevRequest& cmd) {

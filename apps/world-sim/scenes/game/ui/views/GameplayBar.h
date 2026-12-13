@@ -40,7 +40,8 @@ namespace world_sim {
 		void setProductionItems(const std::vector<std::pair<std::string, std::string>>& items);
 		// The Rooms toggle's fill follows the overlay, which GameUI pushes so the button and the hotkey agree.
 		void setRoomsActive(bool active);
-		// The wall view button's label names the view shown: "Short walls" or "Full walls".
+		// The wall view button's label names the view shown: "Short walls" or "Full walls". The button is as wide as
+		// the widest of them, so the label changes and nothing in the bar moves.
 		void setWallLook(worldview::WallLook look);
 
 		[[nodiscard]] const char* typeName() const override { return "GameplayBar"; }
