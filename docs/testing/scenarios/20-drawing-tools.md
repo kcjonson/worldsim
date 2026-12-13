@@ -176,6 +176,26 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 134. Press Esc until `tool` is `none`, then click (-32.218, -20.29) on the south-east wall: its panel shows, with a Length. Pick Wall, click (-32.818, -19.251) and (-32.218, -20.29), and press Enter: the partition commits and splits that wall, the panel closes and nothing is selected, and `/api/ui/lint` reads `"count":0`.
 135. In a fresh game, do step 121, pick Wall at zoom 12, click (-32.847, -20.652) and (-35.045, -16.845), each a point typed near an inset line that lands on it at (-32.846, -20.652) and (-35.044, -16.845), and press Enter. Then wall ROOM as in step 129: a toast reads "Wall placed" with "6 segments (Wood)", and `?what=construction` lists seven walls on ROOM.
 136. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Make a foundation turned 68 degrees, `/api/dev/foundation?pts=-26,-14;-23.752,-8.437;-27.461,-6.938;-29.709,-12.502&material=Wood`, note its id, ROOM68_ID, and wall it: `/api/dev/walls?pts=-26.056,-13.867;-23.885,-8.493;-27.405,-7.071;-29.576,-12.445&material=Wood&thickness=Standard&host=<ROOM68_ID>&built=0&close=1`. Pick Wall at zoom 3, click its corner (-26.056, -13.867), where `snap.kind` is "WallEndpoint", and move to (-26.404, -11.392), 2.5 m out at 30 degrees to the long wall: `verdict.valid` is true. Move to (-26.187, -11.371), at 25 degrees: the reason is "corner too tight". Press Esc until `tool` is `none`, then do the same at zoom 12 and at zoom 20.
+137. In a fresh game, turn reveal on and make a built foundation, `/api/dev/foundation?pts=20,30;26,30;26,34;20,34&material=Wood&built=1`, and note its id, WEST_ID.
+138. Make a second sharing WEST's east edge, `/api/dev/foundation?pts=26,30;31,30;31,34;26,34&material=Wood&built=1`, and note its id, EAST_ID.
+139. Pick Wall (Standard) at zoom 12 and click (25.99, 30.01), a hair inside WEST at the shared corner: `status.pointCount` is 1, `wall.hostFoundation` is WEST_ID, and the point sits at (25.898, 30.102).
+140. Move to (31, 30), EAST's far corner: `wall.hostFoundation` reads EAST_ID and the first point has hopped across the shared edge to (26.102, 30.102).
+141. Click (31, 30): `status.pointCount` is 2 and `wall.hostFoundation` stays EAST_ID.
+142. Click (31, 34): `status.pointCount` is 3.
+143. Click (26, 34): `status.pointCount` is 4.
+144. Click (25.99, 30.01): a toast reads "Wall placed" with "4 segments (Wood)".
+145. Read `?what=construction`: four walls, each hosted on EAST_ID.
+146. Click (20, 30), WEST's far corner: `status.pointCount` is 1 and `wall.hostFoundation` is WEST_ID.
+147. Click (20, 34): `status.pointCount` is 2.
+148. Move to (26, 34), the corner WEST shares with EAST: the point sits at (25.898, 33.898), on WEST's side, and `verdict.reason` reads "walls too close", the clearance from EAST's north wall, never "wall off the foundation".
+149. Press Esc: a toast reads "Wall placed" with "1 segment (Wood)", and `?what=construction` lists it hosted on WEST_ID.
+150. In a fresh game, turn reveal on and make WEST as in step 137, then a built foundation touching it at one corner only, `/api/dev/foundation?pts=14,26;20,26;20,30;14,30&material=Wood&built=1`, and note its id, SOUTHWEST_ID.
+151. Pick Wall (Standard) at zoom 12 and click (20.01, 30.01), a hair inside WEST at the shared corner: `status.pointCount` is 1.
+152. Click (14, 30): `wall.hostFoundation` is SOUTHWEST_ID and the first point has hopped to (19.898, 29.898).
+153. Click (14, 26): `status.pointCount` is 3.
+154. Click (20, 26): `status.pointCount` is 4.
+155. Click (20.01, 30.01): a toast reads "Wall placed" with "4 segments (Wood)".
+156. Read `?what=construction`: four walls, each hosted on SOUTHWEST_ID.
 
 ---
 

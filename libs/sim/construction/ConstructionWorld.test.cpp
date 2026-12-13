@@ -212,7 +212,7 @@ TEST(ConstructionWorldTests, FoundationAtHitMissBoundary) {
 	EXPECT_EQ(world.foundationAt({0, 2000}), base.id);				 // on boundary edge
 }
 
-TEST(ConstructionWorldTests, FoundationAtSharedEdgeTieBreaksToHighestId) {
+TEST(ConstructionWorldTests, APointOnASharedEdgeIsOnBothAndFoundationAtTieBreaksToHighestId) {
 	ConstructionWorld world;
 	CommitResult	  first = world.commitFoundation(box(0, 0, 4000, 4000), "wood");
 	CommitResult	  second = world.commitFoundation(box(4000, 0, 8000, 4000), "stone");
@@ -222,6 +222,20 @@ TEST(ConstructionWorldTests, FoundationAtSharedEdgeTieBreaksToHighestId) {
 
 	// The shared x=4000 edge is a boundary of both; tie-break is the highest id.
 	EXPECT_EQ(world.foundationAt({4000, 2000}), second.id);
+	EXPECT_TRUE(world.isOnFoundation(first.id, {4000, 2000}));
+	EXPECT_TRUE(world.isOnFoundation(second.id, {4000, 2000}));
+	EXPECT_FALSE(world.isOnFoundation(first.id, {4001, 2000}));
+	EXPECT_EQ(world.foundationsAt({4000, 2000}), (std::vector{first.id, second.id}));
+	EXPECT_EQ(world.foundationsAt({4001, 2000}), std::vector{second.id});
+	EXPECT_EQ(world.lowestFoundationAt({4000, 2000}), first.id);
+
+	// A wall vertex is on the foundation its walls are hosted on, wherever it lies.
+	const SegmentCommitResult wall = world.commitSegment({3900, 1000}, {3900, 3000}, "wood", "Standard", first.id, world.version());
+	ASSERT_TRUE(wall.ok());
+	const auto* end = world.getVertex(world.getSegment(wall.createdSegments.front())->v0);
+	ASSERT_NE(end, nullptr);
+	EXPECT_TRUE(world.vertexOnFoundation(*end, first.id));
+	EXPECT_FALSE(world.vertexOnFoundation(*end, second.id));
 }
 
 // ============================================================================

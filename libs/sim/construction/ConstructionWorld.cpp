@@ -949,6 +949,33 @@ namespace construction {
 		return hit;
 	}
 
+	bool ConstructionWorld::isOnFoundation(FoundationId id, const geometry::Vec2i64& point) const {
+		const Foundation* foundation = find(id);
+		return foundation != nullptr && geometry::pointInPolygon(point, foundation->ring) != geometry::PointInPolygon::Outside;
+	}
+
+	FoundationId ConstructionWorld::lowestFoundationAt(const geometry::Vec2i64& point) const {
+		const std::vector<FoundationId> on = foundationsAt(point);
+		return on.empty() ? kInvalidFoundation : on.front();
+	}
+
+	std::vector<FoundationId> ConstructionWorld::foundationsAt(const geometry::Vec2i64& point) const {
+		std::vector<FoundationId> on;
+		for (const Foundation& foundation : foundations_) {
+			if (geometry::pointInPolygon(point, foundation.ring) != geometry::PointInPolygon::Outside) {
+				on.push_back(foundation.id);
+			}
+		}
+		return on;
+	}
+
+	bool ConstructionWorld::vertexOnFoundation(const Vertex& vertex, FoundationId foundation) const {
+		return std::ranges::any_of(vertex.segments, [&](SegmentId id) {
+			const WallSegment* segment = getSegment(id);
+			return segment != nullptr && segment->hostFoundation == foundation;
+		});
+	}
+
 	const Foundation* ConstructionWorld::get(FoundationId id) const {
 		return find(id);
 	}
