@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace world_sim::adapters {
 
@@ -56,7 +57,7 @@ namespace world_sim::adapters {
 		/// A colonist tearing `target` down on the shipped deconstruct chain, started as its option starts it.
 		ecs::EntityID tearingDown(ecs::EntityID target, const char* name) {
 			if (world.tryGetSystem<ecs::ActionSystem>() == nullptr) {
-				world.registerSystem<ecs::TimeSystem>();
+				world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
 				chains = ecs::testing::WiredChains::of(
 					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()

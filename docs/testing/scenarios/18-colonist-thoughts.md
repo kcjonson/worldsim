@@ -22,7 +22,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 8. Pick All: a very hungry block appears, with a feeling and no mood part.
 9. Read the bottled up block: "Bottled up x3. Resigned. -6 mood, 1 day".
 10. Read any block's first line: a "Day N, hh:mm" date.
-11. Set the clock (`/api/dev/time?set=20:00`): every block keeps its date.
+11. Note the HUD time, then move the clock on to 20:00 (`/api/dev/time?set=20:00`): the HUD reads 20:00, and every block keeps its date.
 12. Press the panel's eye button: the dossier opens on Bio.
 13. Read the dossier's bounds in `/api/ui/tree`: note its width and height.
 14. Press the dossier's LOG tab: Notable is picked, over the blocks step 7 showed.
@@ -32,7 +32,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 18. Open the NEEDS tab: the dialog keeps the size it opened at.
 19. Set Bob's Hunger to 20 (`/api/dev/need?colonist=<id>&need=Hunger&value=20`): the breakdown shows a "Hunger" row of about -13.3.
 20. Read the breakdown's need rows: one per need that is costing something, its label and cost, largest first, and no row for a need that costs nothing.
-21. Read the breakdown's thought rows: one per held thought, its amount and time left ("24 hours left", the game being paused), largest amount first.
+21. Read the breakdown's thought rows: one per held thought, its amount and time left (a 1-day thought's 24 hours less the hours step 11 moved the clock, the game being paused), largest amount first.
 22. Read the Target row: 100 plus the need rows (or 0, when "Needs take mood to 0 at most" shows under them) plus the thought rows (-10, -6 and +5 for the scripted thoughts), within 0.1 for each row, or that sum on the "Clamped" note under it.
 23. Close the dossier and open it on Bob again: it opens at the width and height step 13 noted, long log and all.
 24. Open the developer client (`build/developer-client/index.html`, as a `file://` page) and its Dev Tools tab. The client talks to http://localhost:8081, so the tab steps apply to this game on its default port. That page is the built client; `apps/developer-client/index.html` is its source and does not open as a file. A Windows build makes it only when configured with `-DBUILD_DEVELOPER_CLIENT=ON`; `npm run build` in `apps/developer-client` makes the same page at `apps/developer-client/dist/index.html`.

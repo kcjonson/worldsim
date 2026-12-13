@@ -1,15 +1,24 @@
 #pragma once
 
-// TimeSystem - Manages game time advancement with speed control.
+// TimeSystem - the planet's clock and the game's speed.
 //
-// This system runs first (priority 10) and provides:
-// - Day/season/time tracking
-// - Game speed control (pause, 1x, 3x, 10x)
-// - The two multipliers other systems scale the frame's real deltaTime by: speedScale() for walking and what
-//   follows a walk, gameTimeScale() for everything on game time (docs/design/features/game-clock.md)
+// It runs first (priority 10) and keeps the one planet time, game seconds since the first landing, from which the
+// day, the time in the landing's time zone and the sun at any place follow through the orbit library
+// (docs/design/features/game-clock.md, docs/technical/planet-orbit-and-rotation.md section 10). It also holds the
+// player's speed and gives other systems the two multipliers they scale a frame's real deltaTime by: speedScale()
+// for walking and what follows a walk, gameTimeScale() for everything on game time.
 
 #include "../ClockTime.h"
 #include "../ISystem.h"
+
+#include <world/chunk/ChunkCoordinate.h>
+#include <world/planet/PlanetLocator.h>
+#include <worldgen/data/LatLon.h>
+#include <worldgen/orbit/PlanetClock.h>
+#include <worldgen/orbit/PlanetOrbit.h>
+#include <worldgen/orbit/SunPosition.h>
+
+#include <memory>
 
 namespace ecs {
 
@@ -21,17 +30,6 @@ enum class GameSpeed {
 	VeryFast = 3  // 10x
 };
 
-/// Season enumeration
-enum class Season {
-	Spring = 0,
-	Summer = 1,
-	Fall = 2,
-	Winter = 3
-};
-
-/// Returns display name for a season
-[[nodiscard]] const char* seasonName(Season season);
-
 /// Game seconds per real second at 1x: one real second is one game minute, on every planet.
 inline constexpr float kClockRate = 60.0F;
 
@@ -42,19 +40,19 @@ inline constexpr double kSimulationSecondsPerGameHour = 60.0 * kSimulationSecond
 /// the planet's solar day is.
 inline constexpr double kSimulationSecondsPerGameDay = 24.0 * kSimulationSecondsPerGameHour;
 
-/// Game time state snapshot (for UI/serialization)
-struct GameTimeSnapshot {
-	int day;			// Days since colony founding (1-indexed)
-	Season season;		// Current season
-	float timeOfDay;	// Hours (0.0 - 24.0)
-	GameSpeed speed;	// Current speed setting
-	bool isPaused;		// Convenience: speed == Paused
-};
-
-/// Manages game time advancement with speed control.
-/// Priority: 10 (runs first, before all other systems)
 class TimeSystem : public ISystem {
   public:
+	struct Args {
+		/// The planet's orbit, shared with the planet it was derived from.
+		std::shared_ptr<const worldgen::PlanetOrbit> orbit;
+		/// Where planet time 0 is in the orbit, and the clock then (startClock at the first landing).
+		worldgen::ClockStart clockStart;
+		/// Where world positions are on the planet.
+		world::PlanetLocator locator;
+	};
+
+	explicit TimeSystem(Args args);
+
 	void update(float deltaTime) override;
 
 	[[nodiscard]] int priority() const override { return 10; }
@@ -68,20 +66,28 @@ class TimeSystem : public ISystem {
 	[[nodiscard]] GameSpeed speed() const { return currentSpeed; }
 	[[nodiscard]] bool isPaused() const { return currentSpeed == GameSpeed::Paused; }
 
-	// --- Time Queries ---
-	[[nodiscard]] int day() const { return dayCount; }
-	[[nodiscard]] Season season() const { return currentSeason; }
-	/// The seasons since the colony's founding, its first season 0: tells one year's Spring from the next.
-	[[nodiscard]] int seasonNumber() const { return (dayCount - 1) / daysPerSeason; }
-	[[nodiscard]] float timeOfDay() const { return currentTimeOfDay; }
-	[[nodiscard]] GameTimeSnapshot snapshot() const;
-	/// Now on the day clock. setTimeOfDay moves the day clock without moving simulationSeconds(), so an
-	/// earlier moment's clock time can't be worked back from its simulation seconds: stamp it when it happens.
+	// --- The clock ---
+	/// The day since landing and the game seconds since its midnight in the landing's time zone.
+	[[nodiscard]] worldgen::ClockReading clockReading() const;
+	/// clockReading() to the minute.
 	[[nodiscard]] ClockTime clockTime() const;
+	/// Game seconds from one midnight to the next; +infinity on a planet whose sun stands still.
+	[[nodiscard]] double solarDaySeconds() const { return orbit->solarDaySeconds; }
+	[[nodiscard]] double yearSeconds() const { return orbit->orbitalPeriodSeconds; }
+	/// The planet time now, for the orbit library's functions of place and time.
+	[[nodiscard]] worldgen::PlanetTime planetTime() const;
+	[[nodiscard]] const worldgen::PlanetOrbit& planetOrbit() const { return *orbit; }
+
+	// --- The sun at a place ---
+	[[nodiscard]] worldgen::LatLon latLonAt(world::WorldPosition position) const { return locator.latLonAt(position); }
+	[[nodiscard]] worldgen::SunState sunAt(world::WorldPosition position) const;
+	/// Hours since the local mean midnight at `position`, past 24 on a day longer than 24 hours. On a planet whose
+	/// sun stands still there is no local midnight, and it is the clock's hours since landing day's 00:00.
+	[[nodiscard]] double localHoursAt(world::WorldPosition position) const;
 
 	/// Game seconds since the colony started: every frame's deltaTime * gameTimeScale(), the time actions,
-	/// needs and timers run on, plus any skipTime. Stops while paused, never goes back (setTimeOfDay leaves it
-	/// alone). Timers that outlive a frame (regrowth) stamp against it.
+	/// needs and timers run on, plus any skipTime or advanceToClock. Stops while paused and never goes back. It
+	/// is the planet time since landing, so the clock and the sun follow it.
 	[[nodiscard]] double simulationSeconds() const { return elapsedSimulationSeconds; }
 	/// simulationSeconds() without the clock rate: real seconds at the player's speed. What is timed against
 	/// a walk rather than the clock (a forest ring's arrival in sight) reads it.
@@ -95,35 +101,24 @@ class TimeSystem : public ISystem {
 	/// needs, the clock) scales the frame's real seconds by it.
 	[[nodiscard]] float gameTimeScale() const { return speedScale() * kClockRate; }
 
-	// --- Configuration ---
-
-	/// Days per season (default: 15)
-	void setDaysPerSeason(int days) { daysPerSeason = days; }
-
 	// --- DEV/TEST time control ---
-	/// Jump the clock to a time of day (hours, wrapped into [0,24)); day unchanged.
-	void setTimeOfDay(float hours);
-	/// Advance the clock by gameSeconds, rolling day/season the normal way. No-op for <= 0.
+	/// Advance planet time by gameSeconds. No-op for <= 0.
 	void skipTime(double gameSeconds);
+	/// Advance planet time to the next moment the clock reads `secondsSinceMidnight`, today when it is still
+	/// ahead, else tomorrow. Refused (false, nothing moved) for a time outside the solar day and on a planet
+	/// whose sun stands still, which has no next midnight.
+	[[nodiscard]] bool advanceToClock(double secondsSinceMidnight);
 
   private:
-	// Time state
-	int dayCount = 1;						   // Day 1 is the first day
-	Season currentSeason = Season::Spring;
-	float currentTimeOfDay = 6.0F;			   // Start at 6:00 AM
-	double elapsedSimulationSeconds = 0.0;
+	std::shared_ptr<const worldgen::PlanetOrbit> orbit;
+	worldgen::ClockStart						 clockStart;
+	world::PlanetLocator						 locator;
+	double										 elapsedSimulationSeconds = 0.0;
 
-	// Speed state
 	GameSpeed currentSpeed = GameSpeed::Normal;
 	GameSpeed previousSpeed = GameSpeed::Normal;  // For pause/resume
 
-	// Configuration
-	int daysPerSeason = 15;
-
-	// Speed multipliers
 	static constexpr float kSpeedMultipliers[] = {0.0F, 1.0F, 3.0F, 10.0F};
-
-	void advanceTime(double gameSeconds);
 };
 
 class World;

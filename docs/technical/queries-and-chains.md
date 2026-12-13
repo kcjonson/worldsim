@@ -2683,11 +2683,11 @@ The roll and its weights, the episode, relief, and affinity:
   episodes in a row picked it; a roll that misses does not break the run.
 - A whole affinity at the tuning's `tendencyAt` (2.0) or above is a tendency: above `baselineMost`, so it is
   always learned, and below the cap, so an affinity can rise past it. The dossier's Bio tab lists each under a Tendencies divider by its
-  behavior's `tendency` name, strongest first (equal ones in the behavior list's order), with his picks of it in the current season beside it ("4
-  times this season", "once this season", nothing with none); a colonist with none reads "None". The
-  record counts a behavior's picks in the season of its latest pick (`TimeSystem::seasonNumber`, the seasons
-  since founding), the roll's and the dev verb's alike, and a pick in a later season starts the count again.
-  `what=colonists` shows each affinity's `tendency` (the name, or null) and `picksThisSeason`.
+  behavior's `tendency` name, strongest first (equal ones in the behavior list's order), with his picks of it in the last 15 days beside it ("4
+  times in the last 15 days", "once in the last 15 days", nothing with none); a colonist with none reads "None".
+  The record keeps when each pick of a behavior came within `kTendencyCountDays` (15 24-hour days), the roll's
+  and the dev verb's alike, and a pick drops out of the count 15 days after it.
+  `what=colonists` shows each affinity's `tendency` (the name, or null) and `recentPicks`.
 
 ---
 

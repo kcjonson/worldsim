@@ -25,6 +25,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs::test {
 
@@ -127,7 +128,7 @@ namespace ecs::test {
 		/// started at its first step as its option starts it.
 		EntityID working(std::string_view work, EntityID structure, uint64_t goal, std::vector<EvaluatedOption> options) {
 			if (world.tryGetSystem<ActionSystem>() == nullptr) {
-				world.registerSystem<TimeSystem>();
+				world.registerSystem<TimeSystem>(testPlanetClock());
 				world.registerSystem<ActionSystem>(testing::shippedActions(), 42);
 				chains = testing::WiredChains::of(testing::shippedEntries(), testing::shippedActions(), &testing::shippedThoughtTypes(), testing::shippedVocabulary());
 				EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);

@@ -46,6 +46,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 using namespace conditions;
 
@@ -237,7 +238,7 @@ TEST_F(SimTermsTest, MoodReadsTheColonistsMood) {
 // in_a_row read the roll's tendencies; time_below reads its record of when mood was last at or above each value; and
 // colony_mood is the members' average MoodSystem keeps.
 TEST_F(SimTermsTest, TheMoodTermsReadTheCauseTheTendenciesAndTheColony) {
-	ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>();
+	ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 	EXPECT_EQ(evaluate("mood_cause is hunger"), Truth::Unknown) << "no mood yet given";
 	ecs::Mood&				   mood = world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 10.0F});
 	const std::optional<size_t> hungerSlot = world.getComponent<ecs::NeedsComponent>(colonist)->slotOf("hunger");
@@ -400,20 +401,23 @@ TEST_F(SimTermsTest, AsleepIsAnAsleepActionUnderWay) {
 	EXPECT_EQ(evaluate("asleep"), Truth::False) << "awake once it ends";
 }
 
-TEST_F(SimTermsTest, HourAndNightReadTheClockAgainstTheConfiguredNight) {
-	EXPECT_EQ(evaluate("hour >= 0"), Truth::Unknown);
-	EXPECT_EQ(evaluate("is_night"), Truth::Unknown);
+// The test planet lands at 06:00 on the equator at an equinox, so the sun at the colonist's place is up from about 06:00
+// to 18:00.
+TEST_F(SimTermsTest, HourAndNightReadTheSunAtTheColonistsPlace) {
+	ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+	const ecs::EntityID nowhere = world.createEntity();
+	EXPECT_EQ(evaluate("hour >= 0", nowhere), Truth::Unknown) << "no position";
+	EXPECT_EQ(evaluate("is_night", nowhere), Truth::Unknown);
 
-	ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>();
-	time.setTimeOfDay(22.5F);
+	EXPECT_EQ(evaluate("hour > 5.9 and hour < 6.1"), Truth::True);
+	ASSERT_TRUE(time.advanceToClock(12.0 * ecs::kSimulationSecondsPerGameHour));
+	EXPECT_EQ(evaluate("is_night"), Truth::False);
+	ASSERT_TRUE(time.advanceToClock(22.5 * ecs::kSimulationSecondsPerGameHour));
 	EXPECT_EQ(evaluate("hour > 22 and hour < 23"), Truth::True);
 	EXPECT_EQ(evaluate("is_night"), Truth::True);
-	time.setTimeOfDay(3.0F);
+	ASSERT_TRUE(time.advanceToClock(3.0 * ecs::kSimulationSecondsPerGameHour));
+	EXPECT_EQ(evaluate("hour > 2.9 and hour < 3.1"), Truth::True) << "the next day";
 	EXPECT_EQ(evaluate("is_night"), Truth::True);
-	time.setTimeOfDay(6.0F);
-	EXPECT_EQ(evaluate("is_night"), Truth::False);
-	time.setTimeOfDay(12.0F);
-	EXPECT_EQ(evaluate("is_night"), Truth::False);
 }
 
 TEST_F(SimTermsTest, NearCountsRememberedThingsWithinTheRadius) {
@@ -452,7 +456,7 @@ TEST_F(SimTermsTest, KindsWithNoMappingAreUnknownAndLoggedOncePerCondition) {
 // A mover kind is company: the movers of its definition the colonist saw within the recency window, at
 // the places he last saw them. Memory answers it; where they stand now does not matter.
 TEST_F(SimTermsTest, NearAColonistIsARecentSightingWithinTheRadius) {
-	ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>();
+	ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 	time.skipTime(10.0 * ecs::kSimulationSecondsPerGameHour);
 	const double		now = time.simulationSeconds();
 	const double		window = assets::MemoryConfig::Get().recentSightingGameMinutes() * ecs::kSimulationSecondsPerGameMinute;
@@ -481,7 +485,7 @@ TEST_F(SimTermsTest, NearAColonistIsARecentSightingWithinTheRadius) {
 
 // The kind `colonist` is a human who is a colony member: one who left the colony, seen as recently, is no colonist.
 TEST_F(SimTermsTest, TheColonistKindIsAHumanWhoIsAMember) {
-	const ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>();
+	const ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 	const ecs::EntityID	   other = spawnColonist({4.0F, 0.0F});
 	memory().rememberDynamicEntity(other, defId("Human"), {4.0F, 0.0F}, time.simulationSeconds());
 	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::True);
@@ -571,7 +575,7 @@ TEST_F(SimTermsTest, AMoverKindAddedThroughDataWorksWithNear) {
 	ConditionVocabulary modded;
 	ASSERT_TRUE(buildSimVocabulary(modded, load.config, ecs::testing::shippedTraits(), names.names()).empty());
 
-	const ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>();
+	const ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 	memory().rememberDynamicEntity(world.createEntity(), defId("Deer"), {3.0F, 0.0F}, time.simulationSeconds());
 
 	const auto evaluateModded = [&](std::string_view text) {
@@ -597,7 +601,7 @@ TEST(SimTermsData, AModAddsNamesToTheSetsTheConditionsFilesFill) {
 // observed: another colony member's last look held him, his memory stamping him at vision's last pass. Unknown before
 // vision has looked; a sighting from an earlier pass, or one by a human who left the colony, does not count.
 TEST_F(SimTermsTest, ObservedIsAnotherMembersSightAtVisionsLastPass) {
-	world.registerSystem<ecs::TimeSystem>();
+	world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 	ecs::VisionSystem& vision = world.registerSystem<ecs::VisionSystem>();
 	vision.setUpdateInterval(1);
 	const auto makeMover = [&](ecs::EntityID entity) {

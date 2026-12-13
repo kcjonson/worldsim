@@ -2,34 +2,46 @@
 
 #include "ConditionVocabulary.h"
 
+#include <ecs/DayPhase.h>
 #include <ecs/World.h>
+#include <ecs/components/Transform.h>
 #include <ecs/systems/TimeSystem.h>
 
 namespace conditions {
 
-	void provideTimeTerms(ConditionVocabulary& vocabulary, const assets::ConditionConfig& config, std::vector<std::string>& errors) {
+	namespace {
+
+		[[nodiscard]] const ecs::Position* positionOf(const TermCall& call) {
+			return call.context.world.getComponent<ecs::Position>(call.context.colonist);
+		}
+
+		[[nodiscard]] world::WorldPosition worldPositionOf(const ecs::Position& position) {
+			return {position.value.x, position.value.y};
+		}
+
+	} // namespace
+
+	void provideTimeTerms(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
 		const auto hourRefused = vocabulary.provide("hour", ValueType::Number, {}, [](const TermCall& call) {
-			const ecs::TimeSystem* time = call.context.world.tryGetSystem<ecs::TimeSystem>();
-			return time != nullptr ? TermValue::fromNumber(time->timeOfDay()) : TermValue::unknown();
+			const ecs::Position* position = positionOf(call);
+			if (position == nullptr) {
+				return TermValue::unknown();
+			}
+			const auto& time = call.context.world.getSystem<ecs::TimeSystem>();
+			return TermValue::fromNumber(time.localHoursAt(worldPositionOf(*position)));
 		});
 		if (hourRefused.has_value()) {
 			errors.push_back(*hourRefused);
 		}
 
-		if (!config.night.has_value()) {
-			errors.emplace_back("is_night needs <Night> hours in the condition vocabulary");
-			return;
-		}
-		const auto nightRefused = vocabulary.provide("is_night", ValueType::Truth, {}, [night = *config.night](const TermCall& call) {
-			const ecs::TimeSystem* time = call.context.world.tryGetSystem<ecs::TimeSystem>();
-			if (time == nullptr) {
+		const auto nightRefused = vocabulary.provide("is_night", ValueType::Truth, {}, [](const TermCall& call) {
+			const ecs::Position* position = positionOf(call);
+			if (position == nullptr) {
 				return TermValue::unknown();
 			}
-			const float hour = time->timeOfDay();
-			const bool	wrapsMidnight = night.start > night.end;
-			return TermValue::fromTruth(
-				wrapsMidnight ? (hour >= night.start || hour < night.end) : (hour >= night.start && hour < night.end)
-			);
+			const auto& time = call.context.world.getSystem<ecs::TimeSystem>();
+			const ecs::DayPhase phase = ecs::dayPhaseOf(time.sunAt(worldPositionOf(*position)), ecs::kCivilTwilightElevationRadians);
+			return TermValue::fromTruth(ecs::isNight(phase));
 		});
 		if (nightRefused.has_value()) {
 			errors.push_back(*nightRefused);

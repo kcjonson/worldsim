@@ -199,14 +199,14 @@ Unpin everyone. Spawn Tess 3 m from Bob (`/api/dev/colonist?at=<x+3>,<y>&name=Te
 Content, so she rolls nothing of her own. Her dossier: select her and press the panel's eye button; it opens on Bio.
 Close it before each dev call and open it again to read it, or leave it open: it updates as she changes.
 
-115. `/api/state?what=time`: her picks are counted by season, so start well inside one. The day of the season is `(day - 1) % 15 + 1`; at 13 or later, `/api/dev/time?skip=<(16 - that) × 24>h` moves to the first day of the next.
+115. Her picks are counted over the last 15 days (24-hour days), so the steps below run well inside that.
 116. Tess's Bio: a TENDENCIES divider under her traits, and "None" under it.
-117. `/api/state?what=colonists`: each of Tess's `affinities` has `"tendency":null` and `"picksThisSeason":0`.
-118. `/api/dev/episode?colonist=TESS&behavior=human/hold_it_together` 6 times: her `human/hold_it_together` affinity reads 1.9 with `"tendency":null` and `"picksThisSeason":6`; her Bio still reads "None".
-119. Once more: it reads 2.05, `"tendency":"Bottles things up"`, `"picksThisSeason":7`; her Bio has a "Bottles things up" row with "7 times this season" at its right, and no "None".
+117. `/api/state?what=colonists`: each of Tess's `affinities` has `"tendency":null` and `"recentPicks":0`.
+118. `/api/dev/episode?colonist=TESS&behavior=human/hold_it_together` 6 times: her `human/hold_it_together` affinity reads 1.9 with `"tendency":null` and `"recentPicks":6`; her Bio still reads "None".
+119. Once more: it reads 2.05, `"tendency":"Bottles things up"`, `"recentPicks":7`; her Bio has a "Bottles things up" row with "7 times in the last 15 days" at its right, and no "None".
 120. `/api/dev/episode?colonist=TESS&behavior=human/dawdle`, then wait until her `"episode"` is null (content, she stops within a game minute or two). Repeat until she has dawdled 7 times.
-121. Her Bio lists "Bottles things up", then "Drags their feet", each with "7 times this season": both affinities read 2.05 in `what=colonists`, and the Bio orders rows by affinity, highest first, keeping the behavior list's order on a tie.
+121. Her Bio lists "Bottles things up", then "Drags their feet", each with "7 times in the last 15 days": both affinities read 2.05 in `what=colonists`, and the Bio orders rows by affinity, highest first, keeping the behavior list's order on a tie.
 122. `/api/ui/lint` with her Bio showing: `"count":0`.
 123. Interface size 120% (Escape, Settings, 120%, Back, Escape), and her dossier again: each row shows its whole name and count, and `/api/ui/lint` reads `"count":0`. Back to 100%.
-124. `/api/dev/time?skip=360h` (a season), then a few real seconds at speed 1: her Bio lists "Drags their feet" alone, with nothing at its right; dawdle, her last pick, holds its affinity, and "Bottles things up" has drifted under 2.0 and is gone.
-125. One more dawdle (step 120 once): "Drags their feet" reads "once this season".
+124. `/api/dev/time?skip=360h` (15 days), then a few real seconds at speed 1: her Bio lists "Drags their feet" alone, with nothing at its right; dawdle, her last pick, holds its affinity, and "Bottles things up" has drifted under 2.0 and is gone.
+125. One more dawdle (step 120 once): "Drags their feet" reads "once in the last 15 days".

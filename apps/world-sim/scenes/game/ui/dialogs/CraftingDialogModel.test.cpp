@@ -29,6 +29,7 @@
 #include <utility>
 #include <variant>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace world_sim {
 	namespace {
@@ -171,7 +172,7 @@ namespace world_sim {
 			/// The craft action the shipped craft's `do` starts on a crafter standing at the station, its store holding the
 			/// queued recipe's wood, as it is the update the crafter starts it.
 			[[nodiscard]] ecs::Action startedCraft() {
-				world.registerSystem<ecs::TimeSystem>();
+				world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
 				chains = ecs::testing::WiredChains::of(
 					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()

@@ -33,6 +33,7 @@
 #include <numbers>
 #include <random>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace {
 
@@ -70,7 +71,7 @@ namespace {
 
 		for (auto iteration : state) {
 			World					world;
-			world.registerSystem<TimeSystem>();
+			world.registerSystem<TimeSystem>(testPlanetClock());
 			VisionSystem&			vision	   = world.registerSystem<VisionSystem>();
 			PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
 			std::mt19937			random(29);

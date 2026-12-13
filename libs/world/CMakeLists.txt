@@ -17,6 +17,7 @@ add_library(world
     world/chunk/TileBiomes.cpp
     world/generation/GroveField.cpp
     world/generation/PatchNoise.cpp
+    world/planet/PlanetLocator.cpp
 )
 
 target_include_directories(world

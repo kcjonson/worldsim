@@ -289,7 +289,7 @@ function DevToolsPanel({ serverUrl }: DevToolsPanelProps) {
             <input className={styles.input} value={timeSet} onChange={(e) => setTimeSet(e.target.value)} />
           </label>
           <button className={styles.button} onClick={() => run('time set', 'time', { set: timeSet })}>Set</button>
-          <label className={styles.field}>skip (Nh / Nm)
+          <label className={styles.field}>skip (Nm / Nh / Nd)
             <input className={styles.input} value={timeSkip} onChange={(e) => setTimeSkip(e.target.value)} />
           </label>
           <button className={styles.button} onClick={() => run('time skip', 'time', { skip: timeSkip })}>Skip</button>

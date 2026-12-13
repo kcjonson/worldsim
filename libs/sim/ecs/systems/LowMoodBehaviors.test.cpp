@@ -69,6 +69,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs::test {
 
@@ -149,7 +150,7 @@ namespace ecs::test {
 			berry.capabilities.carryable = assets::CarryableCapability{};
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(berry));
 			world = std::make_unique<World>();
-			time = &world->registerSystem<TimeSystem>();
+			time = &world->registerSystem<TimeSystem>(testPlanetClock());
 			world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), kSeed);
 		}
 
@@ -1010,7 +1011,7 @@ namespace ecs::test {
 	TEST_F(LowMoodBehaviorsTest, TheRollWeighsEachBehaviorByItsBaseAndRamp) {
 		useTuning({{"maxChance=\"0.3\"", "maxChance=\"1\""}, {"below=\"45\" span=\"40\"", "below=\"100\" span=\"1\""}});
 		load({"human/hold_it_together", "human/dawdle", "human/wander_off", "human/oversleep", "human/go_anywhere"});
-		time->setTimeOfDay(12.0F);
+		ASSERT_TRUE(time->advanceToClock(12.0 * kSimulationSecondsPerGameHour));
 		const EntityID full = colonist(25.0F);
 		const EntityID half = colonist(35.0F, {30.0F, 0.0F});
 		for (const EntityID entity : {full, half}) {
@@ -2685,7 +2686,7 @@ namespace ecs::test {
 		load({"human/binge_eat", "human/eat_the_last", "human/hoard", "human/scatter_stockpile", "human/relieve_on_station"});
 		VisionSystem& vision = world->registerSystem<VisionSystem>();
 		vision.setUpdateInterval(1);
-		time->setTimeOfDay(12.0F);
+		ASSERT_TRUE(time->advanceToClock(12.0 * kSimulationSecondsPerGameHour));
 		const EntityID low = colonist(10.0F);
 		const EntityID middling = colonist(35.0F, {0.0F, -2.0F});
 		for (const EntityID entity : {low, middling}) {

@@ -48,6 +48,7 @@
 #include <string>
 #include <unordered_set>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs::test {
 
@@ -135,7 +136,7 @@ namespace ecs::test {
 
 				world = std::make_unique<World>();
 				world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kTestRngSeed);
-				world->registerSystem<TimeSystem>();
+				world->registerSystem<TimeSystem>(testPlanetClock());
 				auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 				action.setTakeSourceCallback(
 					[this](const std::string& defName, float x, float y, ActionSystem::SourceTake take, float seconds) {

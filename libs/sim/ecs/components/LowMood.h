@@ -168,14 +168,18 @@ namespace ecs {
 	struct BehaviorAffinity {
 		assets::EntryHandle<assets::BehaviorEntry> behavior;
 		float									   learned = 0.0F;
-		/// The season of his latest pick of it (TimeSystem::seasonNumber) and his picks of it in that season, which his Bio
-		/// counts while it is the current season.
-		int		 pickedInSeason = 0;
-		uint32_t picksInSeason = 0;
+		/// When he picked it within the last kTendencyCountDays, in simulation seconds, oldest first: what his Bio counts.
+		std::vector<double> recentPicks;
 
-		/// His picks of it in `season`: none when his latest came in another.
-		[[nodiscard]] uint32_t picksIn(int season) const { return pickedInSeason == season ? picksInSeason : 0U; }
+		/// His picks of it after `since`.
+		[[nodiscard]] uint32_t picksSince(double since) const {
+			return static_cast<uint32_t>(std::ranges::count_if(recentPicks, [since](double pick) { return pick > since; }));
+		}
 	};
+
+	/// The days back his Bio counts his picks of a low-mood behavior over ("4 times in the last 15 days"), in 24-hour
+	/// duration days.
+	inline constexpr double kTendencyCountDays = 15.0;
 
 	/// One behavior's weight in a colonist's roll.
 	struct BehaviorWeight {

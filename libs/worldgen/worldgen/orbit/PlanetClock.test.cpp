@@ -165,5 +165,47 @@ TEST(PlanetClock, LongSolarDayDoesNotSnap) {
     EXPECT_EQ(start.planetTimeOrigin.startOrbitFraction, 0.37);
 }
 
+// The longest day is the hemisphere's own solstice: the most daylight of the year there, on an eccentric orbit and a
+// planet spinning backwards alike.
+TEST(PlanetClock, LongestDayIsTheHemispheresOwnSolstice) {
+    const OrbitalAlignment alignment{.seasonAngleAtPerihelionDegrees = 283.0, .noonLongitudeAtPerihelionDegrees = 0.0};
+    for (const double tilt : {23.44, 160.0}) {
+        const PlanetOrbit orbit = earthWithEarthDay(0.0167, tilt, alignment);
+        for (const double latitude : {40.0, -40.0}) {
+            const std::optional<double> longest = longestDayOrbitFraction(orbit, latitude);
+            ASSERT_TRUE(longest);
+            EXPECT_GE(*longest, 0.0);
+            EXPECT_LT(*longest, 1.0);
+            const LatLon place{latitude, 0.0};
+            const SunState there = sunAt(orbit, {*longest, 0.0}, place);
+            const double solstice = latitude > 0.0 ? 0.5 * kPi : 1.5 * kPi;
+            EXPECT_NEAR(std::remainder(there.seasonAngleRadians - solstice, 2.0 * kPi), 0.0, 1e-8);
+            for (const double away : {-0.05, 0.05, 0.25, 0.5}) {
+                EXPECT_GT(there.daylightFraction, sunAt(orbit, {*longest + away, 0.0}, place).daylightFraction)
+                    << "tilt " << tilt << ", latitude " << latitude << ", " << away << " of the year away";
+            }
+        }
+    }
+}
+
+TEST(PlanetClock, LandingStartsAFifthOfTheYearBeforeTheLongestDay) {
+    const PlanetOrbit orbit = earthWithEarthDay(0.0167, 23.44, {.seasonAngleAtPerihelionDegrees = 283.0});
+    for (const LatLon site : {LatLon{40.0, 10.0}, LatLon{-35.0, 150.0}, LatLon{0.0, 0.0}}) {
+        const double longest = *longestDayOrbitFraction(orbit, site.latDeg);
+        const double start = landingOrbitFraction(orbit, site);
+        EXPECT_GE(start, 0.0);
+        EXPECT_LT(start, 1.0);
+        EXPECT_NEAR(std::fmod(longest - start + 1.0, 1.0), kLandingYearFractionBeforeLongestDay, 1e-12);
+    }
+}
+
+TEST(PlanetClock, APlanetWithNoTiltHasNoLongestDayAndStartsTheYear) {
+    for (const double tilt : {0.0, 180.0}) {
+        const PlanetOrbit orbit = earthWithEarthDay(0.1, tilt);
+        EXPECT_FALSE(longestDayOrbitFraction(orbit, 40.0));
+        EXPECT_EQ(landingOrbitFraction(orbit, {40.0, 0.0}), 0.0);
+    }
+}
+
 } // namespace
 } // namespace worldgen

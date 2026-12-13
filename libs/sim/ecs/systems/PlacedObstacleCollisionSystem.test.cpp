@@ -46,6 +46,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
+#include <ecs/TestPlanetClock.test.h>
 
 using namespace ecs;
 using assets::AssetDefinition;
@@ -387,7 +388,7 @@ namespace {
 		// are in the nav mesh. The collision system pushes only out of those. It is not ticked, so the
 		// forward snap has not moved anyone and each test sees the push alone.
 		static PlacedObstacleCollisionSystem& wire(World& world, PlacementExecutor& executor) {
-			world.registerSystem<TimeSystem>();
+			world.registerSystem<TimeSystem>(testPlanetClock());
 			auto& nav = world.registerSystem<NavigationSystem>();
 			nav.setChunkManager(landChunk());
 			placeNothingElsewhere(executor, nullptr);
@@ -408,7 +409,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, UnwiredUpdateIsNoOp) {
 	const glm::vec2 start{1.0F, 1.0F};
 	EntityID		agent = spawnAgent(world, start);
 
-	world.registerSystem<TimeSystem>();
+	world.registerSystem<TimeSystem>(testPlanetClock());
 	auto& sys = world.registerSystem<PlacedObstacleCollisionSystem>();
 	// Deliberately wire neither placement nor detail.
 	sys.update(0.0F);

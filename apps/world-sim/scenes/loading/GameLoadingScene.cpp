@@ -43,6 +43,7 @@
 
 #include <worldgen/data/Biome.h>
 #include <worldgen/io/PlanetIO.h>
+#include <worldgen/orbit/PlanetClock.h>
 #include <worldgen/sampling/LandingSite.h>
 
 #include <sitka/components/ProgressBar.h>
@@ -383,6 +384,16 @@ namespace {
 			auto sampler = std::make_unique<world::GeneratedWorldSampler>(startConfig->world, origin.latDeg, origin.lonDeg);
 			worldState->planet = startConfig->world;
 			worldState->landing = startConfig->landing;
+			// Until the landing screen has its orbital position slider, a landing comes down a fifth of a year before the
+			// site's longest day.
+			const double landingFraction = worldgen::landingOrbitFraction(startConfig->world->orbit, origin);
+			worldState->clockStart = worldgen::startClock(startConfig->world->orbit, landingFraction, origin);
+			LOG_INFO(
+				Game,
+				"GameLoadingScene - Landing at orbit fraction %.4f (sunrise snap %.4f), the site's longest day at %.4f",
+				landingFraction,
+				worldState->clockStart.planetTimeOrigin.startOrbitFraction,
+				worldgen::longestDayOrbitFraction(startConfig->world->orbit, origin.latDeg).value_or(0.0));
 			worldState->party = std::move(startConfig->party);
 			worldState->chunkManager =
 				std::make_unique<world::ChunkManager>(std::move(sampler), assets::canopyCoverFromDefinitions(assets::AssetRegistry::Get()));

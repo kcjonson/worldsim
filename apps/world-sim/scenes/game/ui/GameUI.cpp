@@ -217,7 +217,7 @@ namespace world_sim {
 	) {
 		fitViewport(root.get()->getContext()->getViewport());
 
-		timeModel.refresh(ecsWorld);
+		timeModel.refresh(ecsWorld, camera.position());
 		topBar.get()->updateData(timeModel, static_cast<int>(colonistListModel.colonists().size()));
 		topBar.get()->setAlertCount(criticalToastCount());
 		debugOverlay.get()->updateData(camera, chunkManager);

@@ -21,6 +21,7 @@
 #include <world/rendering/EntityRenderer.h>
 
 #include <worldgen/data/GeneratedWorld.h>
+#include <worldgen/orbit/PlanetClock.h>
 #include <worldgen/sampling/LandingSite.h>
 
 #include <memory>
@@ -47,6 +48,10 @@ namespace world_sim {
 		/// Where the crew lands: the 2D world origin, its tile, and the raw drop beside its water. GameScene
 		/// snaps the drop to a cleared, on-mesh walkable tile center before spawning.
 		worldgen::LandingSite landing;
+
+		/// Where planet time 0 is in the orbit and the clock then, set at the landing (startClock). Kept for the session
+		/// like the colony; it belongs in the session save when there is one.
+		worldgen::ClockStart clockStart;
 
 		/// Crew to spawn at landing, forwarded from GameStartConfig. Empty ->
 		/// GameScene spawns the single default colonist.

@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <optional>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs::test {
 
@@ -238,7 +239,7 @@ namespace ecs::test {
 			for (const std::string& error : rules.errors) {
 				ADD_FAILURE() << error;
 			}
-			time = &world.registerSystem<TimeSystem>();
+			time = &world.registerSystem<TimeSystem>(testPlanetClock());
 			thoughts = &world.registerSystem<ThoughtSystem>(rules.types, 7U);
 			colonist = world.createEntity();
 			world.addComponent<Colonist>(colonist, Colonist{.name = "Ada"});

@@ -170,6 +170,7 @@ namespace {
 			m_colony = loadedState->colony;
 			m_planet = std::move(loadedState->planet);
 			landingSite = loadedState->landing;
+			clockStart = loadedState->clockStart;
 			m_spawnPosition = {static_cast<float>(landingSite.spawn.xMeters), static_cast<float>(landingSite.spawn.yMeters)};
 			m_party = std::move(loadedState->party);
 			colonistRules = std::move(loadedState->colonistRules);
@@ -1501,7 +1502,11 @@ namespace {
 			// Register systems in priority order (lower = runs first)
 			auto& assetRegistry = assets::AssetRegistry::Get();
 			auto& recipeRegistry = assets::RecipeRegistry::Get();
-			ecsWorld->registerSystem<ecs::TimeSystem>();									// Priority 10 - runs first
+			ecsWorld->registerSystem<ecs::TimeSystem>(ecs::TimeSystem::Args{
+				.orbit = std::shared_ptr<const worldgen::PlanetOrbit>(m_planet, &m_planet->orbit),
+				.clockStart = clockStart,
+				.locator = world::PlanetLocator(m_planet->derived.planetRadiusMeters, landingSite.origin),
+			}); // Priority 10 - runs first
 			ecsWorld->registerSystem<ecs::ThoughtSystem>(*colonistRules.thoughtTypes, systemSeeds.thought); // Priority 11 - ends mood effects
 			ecsWorld->registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get());			// Priority 12 - mood follows needs and thoughts
 			ecsWorld->registerSystem<ecs::VisionSystem>();									// Priority 45
@@ -2395,6 +2400,8 @@ namespace {
 		// Planet forwarded from GameWorldState for the /api/state?what=landing readback.
 		std::shared_ptr<const worldgen::GeneratedWorld> m_planet;
 		worldgen::LandingSite							landingSite;
+		// Where planet time 0 is in the orbit, from the landing; the TimeSystem's clock starts there.
+		worldgen::ClockStart clockStart;
 		// The colony: home anchor for the session. Single source of truth for the colony
 		// origin (the cleared, on-mesh clearing center), set once at landing. Read by the
 		// camera-home sync and pushed to AIDecisionSystem for the off-mesh recovery snap.

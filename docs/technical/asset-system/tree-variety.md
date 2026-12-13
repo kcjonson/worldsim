@@ -353,7 +353,7 @@ So the bulk of a forest looks the same from founding to the end of a colony, and
 - A chunk generated between ticks places its plants at their current age, so one loaded later is never behind.
 - What a step refreshes: the placed entity's traits and `templateId`; its entry in the sorted tall path (the spatial index copy and its depth attributes, `anchorY`), or its chunk's baked mesh if the def routes short; the nav input for its chunk if the collision rect changed, which triggers that chunk's nav rebuild the way felling one does; the selection silhouette and panel if it is selected; and the see-through cell if it is ghosted. Colonists already holding a work target on it re-resolve the target point, since the trunk foot moved.
 - Cost: measure the tick at a loaded area of a few thousand trees, both the tick itself and the frame where many trees step at once (the first tick after a long skip). Nav rebuilds are the likely cost; if they dominate, batch a chunk's steps into one rebuild per tick.
-- `/api/dev/time?skip=` already skips game time, in minutes or hours (a year is 1440h). It gains a year unit, and a skip runs the aging tick once at its end, so the age strip can be checked in game and a long colony simulated.
+- `/api/dev/time?skip=` already skips game time, in minutes, hours or solar days. It gains a year unit, and a skip runs the aging tick once at its end, so the age strip can be checked in game and a long colony simulated.
 
 ### R13 Detail levels
 

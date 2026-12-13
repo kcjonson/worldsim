@@ -11,8 +11,8 @@
 
 namespace world_sim {
 
-	/// A low-mood behavior he has grown a tendency toward: its name ("Hoards") and how he earned it this season
-	/// ("4 times this season"), empty when he has not picked it this season.
+	/// A low-mood behavior he has grown a tendency toward: its name ("Hoards") and how often he picked it lately
+	/// ("4 times in the last 15 days"), empty when he has not picked it in that time.
 	struct TendencyLine {
 		std::string name;
 		std::string earned;

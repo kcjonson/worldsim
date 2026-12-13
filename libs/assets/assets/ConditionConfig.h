@@ -1,8 +1,8 @@
 #pragma once
 
 // The vocabulary conditions are written in, as data: the terms and their types, the names a Symbol
-// takes, the kinds near() looks for, task groups, and the night hours. Every XML file under the folder
-// adds to it, so a mod adds terms, names, and kinds by adding a file.
+// takes, the kinds near() looks for, and task groups. Every XML file under the folder adds to it, so a
+// mod adds terms, names, and kinds by adding a file.
 // See /docs/design/game-systems/colonists/mood.md (Conditions).
 
 #include "assets/AssetDefinition.h"
@@ -88,12 +88,6 @@ namespace assets {
 		std::vector<std::string> tasks;
 	};
 
-	/// The hours that count as night: from `start` on, past midnight when `end` is earlier, until `end`.
-	struct NightHours {
-		float start = 0.0F;
-		float end = 0.0F;
-	};
-
 	/// The names a Symbol takes. An open set takes any name, listed or not; one nothing answers reads Unknown.
 	struct ConditionSymbolSetDef {
 		std::vector<std::string> names;
@@ -107,7 +101,6 @@ namespace assets {
 		std::map<std::string, ConditionSymbolSetDef> symbolSets;
 		std::vector<ConditionKindDef>				 kinds;
 		std::vector<ConditionTaskGroupDef>			 taskGroups;
-		std::optional<NightHours>					 night;
 	};
 
 	struct ConditionConfigLoad {
@@ -119,11 +112,11 @@ namespace assets {
 	/// the base set and load first, in path order; then the files in its subfolders, in path order.
 	///
 	/// A later file may add names to a symbol set (a set any file declares open="true" is open), add a
-	/// term, add a kind, replace a kind's mapping, and replace <Night>; each replacement is logged at
-	/// info level naming both files. Redeclaring a term with the same signature is accepted; with a
+	/// term, add a kind, and replace a kind's mapping; each replacement is logged at info level naming
+	/// both files. Redeclaring a term with the same signature is accepted; with a
 	/// different one it is an error naming both files, as is redeclaring a task group. Declaring an owned
-	/// set is an error naming the file. Every symbol set a term names must exist, and night hours must be
-	/// given. An empty error list means it loaded clean.
+	/// set is an error naming the file. Every symbol set a term names must exist. An empty error list
+	/// means it loaded clean.
 	[[nodiscard]] ConditionConfigLoad loadConditionConfig(const std::filesystem::path& folder);
 
 } // namespace assets

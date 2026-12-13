@@ -73,6 +73,8 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <ecs/DayPhase.h>
+#include <worldgen/orbit/Season.h>
 
 #include <assets/RecipeRegistry.h>
 
@@ -97,9 +99,12 @@
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
+#include <format>
 #include <iomanip>
 #include <limits>
+#include <numbers>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <unordered_map>
 
@@ -665,23 +670,40 @@ namespace world_sim {
 		return i == a.size() && b[i] == '\0';
 	}
 
-	float DevCommandHandler::parseClock(const std::string& spec) {
-		const float h = std::strtof(spec.c_str(), nullptr);
-		float		m = 0.0F;
-		const auto	colon = spec.find(':');
-		if (colon != std::string::npos) {
-			m = std::strtof(spec.c_str() + colon + 1, nullptr);
+	std::optional<double> DevCommandHandler::parseClock(const std::string& spec) {
+		const auto colon = spec.find(':');
+		if (colon == std::string::npos) {
+			return std::nullopt;
 		}
-		return h + m / 60.0F;
+		char*	   hoursEnd = nullptr;
+		char*	   minutesEnd = nullptr;
+		const long hours = std::strtol(spec.c_str(), &hoursEnd, 10);
+		const long minutes = std::strtol(spec.c_str() + colon + 1, &minutesEnd, 10);
+		if (hoursEnd != spec.c_str() + colon || colon == 0 || minutesEnd != spec.c_str() + spec.size() || colon + 1 == spec.size() ||
+			hours < 0 || minutes < 0 || minutes > 59) {
+			return std::nullopt;
+		}
+		return (static_cast<double>(hours) * ecs::kSimulationSecondsPerGameHour) +
+			   (static_cast<double>(minutes) * ecs::kSimulationSecondsPerGameMinute);
 	}
 
-	double DevCommandHandler::parseDuration(const std::string& spec) {
-		char*			 end = nullptr;
-		const double	 amount = std::strtod(spec.c_str(), &end);
-		if (end != nullptr && (*end == 'h' || *end == 'H')) {
+	std::optional<double> DevCommandHandler::parseDuration(const std::string& spec, double solarDaySeconds) {
+		char*		 end = nullptr;
+		const double amount = std::strtod(spec.c_str(), &end);
+		if (end == spec.c_str() || !std::isfinite(amount) || amount < 0.0) {
+			return std::nullopt;
+		}
+		const std::string_view unit(end);
+		if (unit.empty() || unit == "m" || unit == "M") {
+			return amount * ecs::kSimulationSecondsPerGameMinute;
+		}
+		if (unit == "h" || unit == "H") {
 			return amount * ecs::kSimulationSecondsPerGameHour;
 		}
-		return amount * ecs::kSimulationSecondsPerGameMinute;
+		if ((unit == "d" || unit == "D") && std::isfinite(solarDaySeconds)) {
+			return amount * solarDaySeconds;
+		}
+		return std::nullopt;
 	}
 
 	void DevCommandHandler::devNeed(const app::DevRequest& cmd) {
@@ -731,31 +753,41 @@ namespace world_sim {
 		return {};
 	}
 
-	void DevCommandHandler::devTime(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devTime(const app::DevRequest& cmd) {
 		auto& timeSystem = m_ctx.world->getSystem<ecs::TimeSystem>();
-		bool  acted = false;
-
+		if (!hasParam(cmd, "speed") && !hasParam(cmd, "set") && !hasParam(cmd, "skip")) {
+			return refuse("time: give speed=0..3, set=HH:MM or skip=<n>[m|h|d]");
+		}
 		if (hasParam(cmd, "speed")) {
-			const long s = std::strtol(param(cmd, "speed").c_str(), nullptr, 10);
-			if (s >= 0 && s <= 3) {
-				timeSystem.setSpeed(static_cast<ecs::GameSpeed>(s));
-				acted = true;
-			} else {
-				LOG_WARNING(Game, "[DevAPI] time: speed must be 0..3");
+			const long speed = std::strtol(param(cmd, "speed").c_str(), nullptr, 10);
+			if (speed < 0 || speed > 3) {
+				return refuse("time: speed must be 0..3");
 			}
+			timeSystem.setSpeed(static_cast<ecs::GameSpeed>(speed));
 		}
 		if (hasParam(cmd, "set")) {
-			timeSystem.setTimeOfDay(parseClock(param(cmd, "set")));
-			acted = true;
+			const std::optional<double> clock = parseClock(param(cmd, "set"));
+			if (!clock) {
+				return refuse("time: set '" + param(cmd, "set") + "' is not HH:MM");
+			}
+			if (!std::isfinite(timeSystem.solarDaySeconds())) {
+				return refuse("time: the sun stands still on this planet, so the clock has no next " + param(cmd, "set"));
+			}
+			if (!timeSystem.advanceToClock(*clock)) {
+				return refuse("time: set '" + param(cmd, "set") + "' is past the end of the solar day");
+			}
 		}
 		if (hasParam(cmd, "skip")) {
-			timeSystem.skipTime(parseDuration(param(cmd, "skip")));
-			acted = true;
+			const std::optional<double> skip = parseDuration(param(cmd, "skip"), timeSystem.solarDaySeconds());
+			if (!skip) {
+				return refuse("time: skip '" + param(cmd, "skip") + "' is not a number of minutes, hours (h) or solar days (d)");
+			}
+			timeSystem.skipTime(*skip);
 		}
-
-		const auto snap = timeSystem.snapshot();
-		LOG_INFO(Game, "[DevAPI] time: day %d, %.2fh, speed %d", snap.day, static_cast<double>(snap.timeOfDay), static_cast<int>(snap.speed));
-		m_ctx.ui->pushNotification("Dev", acted ? "Time updated" : "time: speed|set|skip", acted ? sitka::ToastSeverity::Info : sitka::ToastSeverity::Warning);
+		const ecs::ClockTime clock = timeSystem.clockTime();
+		LOG_INFO(Game, "[DevAPI] time: day %d, %02d:%02d, speed %d", clock.day, clock.minuteOfDay / 60, clock.minuteOfDay % 60, static_cast<int>(timeSystem.speed()));
+		m_ctx.ui->pushNotification("Dev", "Time updated", sitka::ToastSeverity::Info);
+		return {};
 	}
 
 	DevRefusal DevCommandHandler::devTeleport(const app::DevRequest& cmd) {
@@ -1845,7 +1877,7 @@ namespace world_sim {
 			out << (first ? "" : ",") << "{\"behavior\":\"" << jsonEscape(*reading.behavior) << "\",\"affinity\":" << reading.affinity
 				<< ",\"baseline\":" << reading.baseline << ",\"tendency\":"
 				<< (reading.tendency != nullptr ? "\"" + jsonEscape(*reading.tendency) + "\"" : std::string("null"))
-				<< ",\"picksThisSeason\":" << reading.picksThisSeason << "}";
+				<< ",\"recentPicks\":" << reading.recentPicks << "}";
 			first = false;
 		}
 		out << "],\"lastRoll\":[";
@@ -1858,13 +1890,18 @@ namespace world_sim {
 	}
 
 	void DevCommandHandler::serializeColonists(std::ostringstream& out) {
+		const auto& time = m_ctx.world->getSystem<ecs::TimeSystem>();
 		out << "{\"colonists\":[";
 		bool first = true;
 		for (auto [entity, colonist, pos, needs, mood] : m_ctx.world->view<ecs::Colonist, ecs::Position, ecs::NeedsComponent, ecs::Mood>()) {
 			out << (first ? "" : ",");
 			first = false;
 			out << "{\"id\":" << static_cast<unsigned long long>(entity) << ",\"name\":\"" << jsonEscape(colonist.name) << "\""
-				<< ",\"member\":" << (ecs::isColonyMember(*m_ctx.world, entity) ? "true" : "false") << ",\"x\":" << pos.value.x << ",\"y\":" << pos.value.y << ",\"traits\":[";
+				<< ",\"member\":" << (ecs::isColonyMember(*m_ctx.world, entity) ? "true" : "false") << ",\"x\":" << pos.value.x << ",\"y\":" << pos.value.y;
+			// The sun where he stands, which his hour and is_night conditions read.
+			const world::WorldPosition stand{pos.value.x, pos.value.y};
+			out << ",\"localHour\":" << time.localHoursAt(stand) << ",\"isNight\":"
+				<< (ecs::isNight(ecs::dayPhaseOf(time.sunAt(stand), ecs::kCivilTwilightElevationRadians)) ? "true" : "false") << ",\"traits\":[";
 			if (const auto* traits = m_ctx.world->getComponent<ecs::Traits>(entity)) {
 				for (size_t i = 0; i < traits->ids.size(); ++i) {
 					out << (i > 0 ? "," : "") << "\"" << jsonEscape(traits->ids[i]) << "\"";
@@ -2149,9 +2186,31 @@ namespace world_sim {
 	}
 
 	void DevCommandHandler::serializeTime(std::ostringstream& out) {
-		const auto snap = m_ctx.world->getSystem<ecs::TimeSystem>().snapshot();
-		out << "{\"day\":" << snap.day << ",\"season\":\"" << ecs::seasonName(snap.season) << "\",\"timeOfDay\":" << snap.timeOfDay
-			<< ",\"speed\":" << static_cast<int>(snap.speed) << ",\"paused\":" << (snap.isPaused ? "true" : "false") << "}";
+		const auto&					   timeSystem = m_ctx.world->getSystem<ecs::TimeSystem>();
+		const worldgen::ClockReading   reading = timeSystem.clockReading();
+		const ecs::ClockTime		   clock = timeSystem.clockTime();
+		const auto					   finiteOrNull = [](double value) { return std::isfinite(value) ? std::format("{}", value) : std::string("null"); };
+		out << std::setprecision(std::numeric_limits<double>::max_digits10) << "{\"day\":" << reading.dayNumber << ",\"clock\":\""
+			<< std::format("{:02}:{:02}", clock.minuteOfDay / 60, clock.minuteOfDay % 60) << "\",\"secondsSinceMidnight\":"
+			<< reading.secondsSinceMidnight << ",\"solarDaySeconds\":" << finiteOrNull(timeSystem.solarDaySeconds())
+			<< ",\"yearSeconds\":" << timeSystem.yearSeconds() << ",\"simulationSeconds\":" << timeSystem.simulationSeconds()
+			<< ",\"speed\":" << static_cast<int>(timeSystem.speed()) << ",\"paused\":" << (timeSystem.isPaused() ? "true" : "false")
+			<< ",\"clockRate\":" << ecs::kClockRate;
+		if (m_ctx.camera != nullptr) {
+			// The sun at the centre of the view, which the day dial shows.
+			const world::WorldPosition	  centre = m_ctx.camera->position();
+			const worldgen::LatLon		  place = timeSystem.latLonAt(centre);
+			const worldgen::SunState	  sun = timeSystem.sunAt(centre);
+			const worldgen::SeasonState	  sunlight = worldgen::seasonAt(timeSystem.planetOrbit(), timeSystem.planetTime(), place);
+			constexpr double			  kDegreesPerRadian = 180.0 / std::numbers::pi;
+			out << ",\"view\":{\"x\":" << centre.x << ",\"y\":" << centre.y << ",\"latDeg\":" << place.latDeg << ",\"lonDeg\":" << place.lonDeg
+				<< ",\"phase\":\"" << ecs::dayPhaseName(ecs::dayPhaseOf(sun, ecs::kCivilTwilightElevationRadians))
+				<< "\",\"localHour\":" << timeSystem.localHoursAt(centre) << ",\"sunElevationDeg\":" << sun.elevationRadians * kDegreesPerRadian
+				<< ",\"sunAzimuthDeg\":" << sun.azimuthRadians * kDegreesPerRadian << ",\"daylightFraction\":" << sun.daylightFraction
+				<< ",\"sunlightPhaseRadians\":" << sunlight.phaseRadians << ",\"sunlightSwingFraction\":" << sunlight.swingFraction
+				<< ",\"hasSeasonalSwing\":" << (sunlight.hasSeasonalSwing ? "true" : "false") << "}";
+		}
+		out << "}";
 	}
 
 	void DevCommandHandler::serializeLanding(std::ostringstream& out) {

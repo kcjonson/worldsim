@@ -26,6 +26,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/components/NeedBar.cpp
     scenes/game/ui/components/ZoomControl.cpp
     scenes/game/ui/components/SpeedButton.cpp
+    scenes/game/ui/components/DayDial.cpp
     scenes/game/ui/components/ThoughtLogList.cpp
     # Game scene UI - adapters
     scenes/game/ui/adapters/ColonistAdapter.cpp
@@ -41,7 +42,6 @@ add_library(world-sim-game STATIC
     scenes/game/ui/models/EntityInfoModel.cpp
     scenes/game/ui/models/ResourcesModel.cpp
     scenes/game/ui/models/ThoughtLogModel.cpp
-    scenes/game/ui/models/TimeModel.cpp
     # Game scene UI - dialogs
     scenes/game/ui/dialogs/ColonistDetailsDialog.cpp
     scenes/game/ui/dialogs/ColonistDetailsModel.cpp

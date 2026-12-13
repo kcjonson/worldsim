@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace world_sim::testing {
 
@@ -62,7 +63,7 @@ namespace world_sim::testing {
 	// then checks the creek came through the terrain and nav pipeline as a ford, so a test that leans
 	// on it fails when it has turned into plain ground or open water.
 	inline ecs::NavigationSystem& meshCreekWorld(ecs::World& world, ecs::EmptyPlacement& placement) {
-		world.registerSystem<ecs::TimeSystem>();
+		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		auto& navigation = world.registerSystem<ecs::NavigationSystem>();
 		world.registerSystem<ecs::PlacedItemSystem>();
 		navigation.setChunkManager(creekChunks());
