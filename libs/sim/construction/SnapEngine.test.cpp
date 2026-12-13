@@ -15,9 +15,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <string>
@@ -1152,6 +1152,8 @@ TEST_F(WallRoomDrawing, ClosesWhereverThePointerMeetsEachCorner) {
 		std::optional<geometry::Ring> neighbour;
 		std::string					  name;
 	};
+	const float halfThickness = static_cast<float>(thickness().halfThicknessMm) / 1000.0F;
+	int		   closed = 0;
 	int		   leftOpen = 0;
 	const auto drawRoom = [&](const Room& room, float pixelsPerMeter, float overshoot, bool clockwise, bool wallByWall) {
 		snap_test::SnapWorld built;
@@ -1180,7 +1182,15 @@ TEST_F(WallRoomDrawing, ClosesWhereverThePointerMeetsEachCorner) {
 											   : Vec2{target.x + (target.x - from.x) / span * overshoot, target.y + (target.y - from.y) / span * overshoot};
 			const SnapResult result = engine.snapWall(chain, pointer, aids);
 			if (const auto refused = refusal(built.world, chain, result.point, host, true)) {
+				// The wall before stopped short of this one's face, leaving a crack between its end and the face. A band
+				// ends square at its end point, so the crack is the end's distance from this wall's line less a half.
+				const float crack = static_cast<float>(geometry::distanceToSegment(
+										geometry::quantize(lastEnd), geometry::quantize(chain.front()), geometry::quantize(result.point)
+									)) / 1000.0F -
+									halfThickness;
 				if (wallByWall && next > 1 && *refused == tooClose() && geometry::quantize(lastEnd) != geometry::quantize(chain.front())) {
+					EXPECT_GT(crack, 0.0F) << label << ": wall " << next;
+					EXPECT_LE(crack, -overshoot) << label << ": wall " << next;
 					++leftOpen;
 					return;
 				}
@@ -1189,6 +1199,7 @@ TEST_F(WallRoomDrawing, ClosesWhereverThePointerMeetsEachCorner) {
 			}
 			chain.push_back(result.point);
 		}
+		++closed;
 	};
 
 	std::vector<Room> rooms;
@@ -1212,7 +1223,10 @@ TEST_F(WallRoomDrawing, ClosesWhereverThePointerMeetsEachCorner) {
 			}
 		}
 	}
-	std::printf("rooms left open by a wall stopping short of the next corner: %d\n", leftOpen);
+	// 14 rooms, two scales, five overshoots, both ways round, as a chain and wall by wall. Five are left open, each
+	// by a wall 0.05 or 0.10 m short; a change that refused more, or excused every wall, fails here.
+	EXPECT_EQ(closed + leftOpen, 560);
+	EXPECT_EQ(leftOpen, 5);
 }
 
 // A rectangle at any rotation: two of its walls drawn on its inset corners, then the angle step and
@@ -1260,11 +1274,11 @@ TEST_F(WallRoomDrawing, ClosesOnARotatedRectangle) {
 // lines, but whose body crosses the end of the wall flush along one of them; a rounded 3.9 m along one
 // edge's inset line, ending 2 mm past the other edge's line, where the flush wall along it runs on past
 // the raw corner; and a rounded 1.5 m ending in that pocket between both edges' ends. Each end moves
-// and is placed. The walls flush along both edges then overlap none of them: they are placed, or, where the
-// 45 degree wall's end stops 10 and 110 mm short of them, refused as too close.
+// and is placed, the 45 degree wall's on the inset corner the two flush walls end on, not along its line past it.
+// The walls flush along both edges then overlap none of them and leave it no crack: they are placed.
 TEST_F(WallRoomDrawing, WallEndBesideAReflexCornerClearsBothFlushWalls) {
 	const SnappingConfig snapping = assets::snappingAtScale(defaults(), 160.0F);
-	const auto			 drawTo = [&](Vec2 start, Vec2 pointer, const DrawingAids& aids, const std::string& label, bool flushWallsTooClose) {
+	const auto			 drawTo = [&](Vec2 start, Vec2 pointer, const DrawingAids& aids, const std::string& label) {
 		  snap_test::SnapWorld built;
 		  const FoundationId   host = built.addFoundation({{-4.0, 0.0}, {0.0, 0.0}, {0.0, -4.0}, {4.0, -4.0}, {4.0, 4.0}, {-4.0, 4.0}});
 		  const std::vector<Vec2> corners = insetCorners(built.world, host);
@@ -1274,16 +1288,15 @@ TEST_F(WallRoomDrawing, WallEndBesideAReflexCornerClearsBothFlushWalls) {
 		  const SnapResult result = SnapEngine(snapping, built.world).snapWall({start}, pointer, aidsFor(aids));
 		  EXPECT_GT(dist(result.point, pointer), 0.003F) << label << ": " << result.point.x << ", " << result.point.y;
 		  ASSERT_FALSE(refusal(built.world, {start}, result.point, host, true)) << label;
-		  const std::optional<std::string> flushed = flushWallsTooClose ? std::optional(tooClose()) : std::nullopt;
 		  // A wall drawn along an edge is that edge's flush wall.
 		  if (start != corners[0] || result.point != corners[1]) {
-			  EXPECT_EQ(refusal(built.world, {corners[0]}, corners[1], host, false), flushed) << label << ": the flush wall along the top-left edge";
+			  EXPECT_FALSE(refusal(built.world, {corners[0]}, corners[1], host, false)) << label << ": the flush wall along the top-left edge";
 		  }
-		  EXPECT_EQ(refusal(built.world, {corners[1]}, corners[2], host, false), flushed) << label << ": the flush wall along the inner edge";
+		  EXPECT_FALSE(refusal(built.world, {corners[1]}, corners[2], host, false)) << label << ": the flush wall along the inner edge";
 	};
-	drawTo({-1.221F, 1.606F}, {0.1927F, 0.192F}, DrawingAids{.angleSteps = true}, "45 degrees", true);
-	drawTo({}, {0.03F, 0.11F}, kAngleAndRounding, "3.9 m along the inset line", false);
-	drawTo({0.016F, 1.579F}, {0.098F, 0.081F}, DrawingAids{.roundLengths = true}, "1.5 m into the pocket", false);
+	drawTo({-1.221F, 1.606F}, {0.1927F, 0.192F}, DrawingAids{.angleSteps = true}, "45 degrees");
+	drawTo({}, {0.03F, 0.11F}, kAngleAndRounding, "3.9 m along the inset line");
+	drawTo({0.016F, 1.579F}, {0.098F, 0.081F}, DrawingAids{.roundLengths = true}, "1.5 m into the pocket");
 }
 
 // Two rotated rooms beside a pentagon with a wall on it, copied to places across the map: three walls
@@ -1306,7 +1319,19 @@ TEST_F(WallRoomDrawing, ClosingWallIsPlacedWhereverThePointerMeetsTheLastCorner)
 		 return ring;
 	};
 
+	const float halfThickness = static_cast<float>(thickness().halfThicknessMm) / 1000.0F;
+	const auto	faceGap = [halfThickness](const ConstructionWorld& world, const geometry::Vec2i64& point) {
+		 float nearest = std::numeric_limits<float>::max();
+		 for (const WallSegment& wall : world.segments()) {
+			 nearest = std::min(
+				 nearest,
+				 static_cast<float>(geometry::distanceToSegment(point, world.getVertex(wall.v0)->pos, world.getVertex(wall.v1)->pos)) / 1000.0F
+			 );
+		 }
+		 return nearest - halfThickness;
+	};
 	int refused = 0;
+	int placed = 0;
 	int stoppedShort = 0;
 	for (const auto& [dx, dy] : std::vector<std::pair<double, double>>{{0, 0}, {-90, 72}, {0, -72}, {0, -24}, {30, 120}, {90, 24}, {60, -96}}) {
 		for (const bool closeA : {true, false}) {
@@ -1347,6 +1372,12 @@ TEST_F(WallRoomDrawing, ClosingWallIsPlacedWhereverThePointerMeetsTheLastCorner)
 						});
 						if (const auto why = refusal(built.world, {corner[3]}, result.point, host, false)) {
 							if (!meetsAWall && *why == tooClose()) {
+								// The end stopped short of a wall's face, by no more than the pointer did: a band ends
+								// square at its end point, so the crack is the end's distance from the wall's line less a half.
+								const float crack = faceGap(built.world, end);
+								EXPECT_GT(crack, 0.0F) << "the end at (" << result.point.x << ", " << result.point.y << ")";
+								EXPECT_LE(crack, std::max(faceGap(built.world, geometry::quantize(pointer)), 0.0F) + 0.005F)
+									<< "the end at (" << result.point.x << ", " << result.point.y << ")";
 								++stoppedShort;
 								continue;
 							}
@@ -1355,14 +1386,19 @@ TEST_F(WallRoomDrawing, ClosingWallIsPlacedWhereverThePointerMeetsTheLastCorner)
 											  << " px/m: the pointer at (" << pointer.x << ", " << pointer.y << ") lands at (" << result.point.x
 											  << ", " << result.point.y << "), " << *why;
 							}
+							continue;
 						}
+						++placed;
 					}
 				}
 			}
 		}
 	}
 	EXPECT_EQ(refused, 0);
-	std::printf("closing walls stopped short of the wall they close on: %d\n", stoppedShort);
+	// Seven places, both rooms, two scales, 75 pointers each, every one landing on the floor. 28 stop short; a change
+	// that refused more, or excused every closing wall, fails here.
+	EXPECT_EQ(placed + stoppedShort, 2100);
+	EXPECT_EQ(stoppedShort, 28);
 }
 
 // A walled room at every rotation through 90 degrees in steps of 1.7, and the 4 by 3 m room at 28.7, with
@@ -1377,6 +1413,7 @@ TEST_F(WallRoomDrawing, PartitionsJoinTheMiddleOfEveryWallOfARotatedRoom) {
 		static_cast<double>(ConstructionRegistry::Get().constraints().minParallelClearanceMm) / static_cast<double>(geometry::kMillimetersPerMeter);
 	int tried = 0;
 	int refused = 0;
+	int leaningTooNearASide = 0;
 	for (const char* thicknessName : {"Light", "Standard", "Heavy"}) {
 		preset = thicknessName;
 		const SnapInput aids = aidsFor(snap_test::everyAidOn());
@@ -1407,6 +1444,7 @@ TEST_F(WallRoomDrawing, PartitionsJoinTheMiddleOfEveryWallOfARotatedRoom) {
 					for (const double leanDegrees : {0.0, 35.0}) {
 						const auto lean = static_cast<float>(leanDegrees * snap_test::kRadiansPerDegree);
 						if (!clearOfTheSides(fraction * span + toMiddle * 0.9F * std::sin(lean))) {
+							++leaningTooNearASide;
 							continue;
 						}
 						const Vec2 out{
@@ -1438,6 +1476,10 @@ TEST_F(WallRoomDrawing, PartitionsJoinTheMiddleOfEveryWallOfARotatedRoom) {
 		}
 	}
 	EXPECT_EQ(refused, 0) << "of " << tried;
+	// The leaning partitions left out are the ones whose start would come within the clearance of a side wall: 648
+	// against 6696 tried. More would mean the sweep had stopped trying what it says it tries.
+	EXPECT_EQ(tried, 6696);
+	EXPECT_EQ(leaningTooNearASide, 648);
 }
 
 // Partitions drawn out to an edge's flush line first, to every millimetre point within rounding of it,
@@ -1591,49 +1633,52 @@ TEST_F(WallRoomDrawing, FlushWallJoinsAPartitionEndingAMillimetreInsideItsLine) 
 	EXPECT_FALSE(notJoinedAt(built.world, {103, -161}, 3));
 }
 
-// A wall flush along a room's 10 m edge, at rotations that round points along it off its line, then short
-// partitions joined along it one after another, 1.1 and 1.3 m apart so each keeps the clearance from the
-// next, each with the pointer nudged up to 10 mm along the wall to where the snap lands farthest to one side
-// of the wall as drawn. Each
-// end snaps onto the line the wall was drawn as and rests on that line, not on the piece the last split
-// left, so however many join it every vertex on the wall stays within the join tolerance of the line between
-// its two corners, every piece stays inside the foundation, and a cut on the far side of the foundation
-// takes none of them.
+// A 9 m wall across the middle of a 10 by 6 m foundation, at rotations that round points along it off its line,
+// then short partitions joined along it one after another, 0.55 and 0.6 m apart, alternating sides, so each keeps the
+// clearance from the next on its side and the wall stands between it and the ones either side of it. Each with the
+// pointer nudged up to 10 mm along the wall to where the snap lands farthest to the partition's side of the wall as
+// drawn. Each end snaps onto the line the wall was drawn as and rests on that line, not on the piece the last split
+// left, so however many join it every vertex on the wall stays within the join tolerance of the line between its two
+// ends, every piece stays inside the foundation, and a cut on the far side of the foundation takes none of them.
 TEST_F(WallRoomDrawing, WallsJoinedAlongAWallStayOnTheLineItWasDrawnAs) {
 	const SnapInput aids = aidsFor(snap_test::everyAidOn());
-	double			worst = 0.0;
 	int				joined = 0;
-	int				refused = 0;
-	constexpr double length = 10.0;
 	for (const double degrees : {28.7, 34.3}) {
-		for (const double spacing : {1.1, 1.3}) {
-			const std::string label = std::to_string(degrees) + " degrees, " + std::to_string(length) + " m, " + std::to_string(spacing) + " m apart";
+		for (const double spacing : {0.55, 0.6}) {
+			const std::string label = std::to_string(degrees) + " degrees, " + std::to_string(spacing) + " m apart";
 			snap_test::SnapWorld built;
-			const FoundationId	 host = built.addFoundation(snap_test::rectangle(-30.0, -20.0, degrees, length, 4.0));
-			wallTheRoom(built.world, host);
-			const std::vector<Vec2> corners = insetCorners(built.world, host);
-			const geometry::Vec2i64 lineStart = geometry::quantize(corners[0]);
-			const geometry::Vec2i64 lineEnd = geometry::quantize(corners[1]);
-			const double			alongX = static_cast<double>(lineEnd.x - lineStart.x);
-			const double			alongY = static_cast<double>(lineEnd.y - lineStart.y);
-			const double			lineLength = std::hypot(alongX, alongY);
-			const double			unitX = alongX / lineLength;
-			const double			unitY = alongY / lineLength;
-			// Signed millimetres from the line between the wall's corners, positive inward.
+			const FoundationId	 host = built.addFoundation(snap_test::rectangle(-30.0, -20.0, degrees, 10.0, 6.0));
+			const double		 turn = degrees * snap_test::kRadiansPerDegree;
+			const auto			 inFrame = [&](double along, double across) {
+				  return geometry::Vec2i64{
+					  std::llround((-30.0 + along * std::cos(turn) - across * std::sin(turn)) * 1000.0),
+					  std::llround((-20.0 + along * std::sin(turn) + across * std::cos(turn)) * 1000.0),
+				  };
+			};
+			const geometry::Vec2i64 lineStart = inFrame(0.5, 3.0);
+			const geometry::Vec2i64 lineEnd = inFrame(9.5, 3.0);
+			ASSERT_FALSE(refusal(built.world, {geometry::dequantize(lineStart)}, geometry::dequantize(lineEnd), host, true)) << label;
+			const double alongX = static_cast<double>(lineEnd.x - lineStart.x);
+			const double alongY = static_cast<double>(lineEnd.y - lineStart.y);
+			const double lineLength = std::hypot(alongX, alongY);
+			const double unitX = alongX / lineLength;
+			const double unitY = alongY / lineLength;
+			// Signed millimetres from the line between the wall's ends, positive toward the foundation's far edge.
 			const auto offLine = [&](const geometry::Vec2i64& point) {
 				return (static_cast<double>(point.y - lineStart.y) * unitX - static_cast<double>(point.x - lineStart.x) * unitY);
 			};
-			const auto onLine = [&](double alongMm, double inwardMm) {
+			const auto onLine = [&](double alongMm, double acrossMm) {
 				return Vec2{
-					static_cast<float>((static_cast<double>(lineStart.x) + unitX * alongMm - unitY * inwardMm) / 1000.0),
-					static_cast<float>((static_cast<double>(lineStart.y) + unitY * alongMm + unitX * inwardMm) / 1000.0)
+					static_cast<float>((static_cast<double>(lineStart.x) + unitX * alongMm - unitY * acrossMm) / 1000.0),
+					static_cast<float>((static_cast<double>(lineStart.y) + unitY * alongMm + unitX * acrossMm) / 1000.0)
 				};
 			};
 
 			int index = 0;
-			for (double alongMm = 1100.0; alongMm <= lineLength - 1100.0; alongMm += spacing * 1000.0, ++index) {
+			for (double alongMm = 1000.0; alongMm <= lineLength - 1000.0; alongMm += spacing * 1000.0, ++index) {
+				const double side = index % 2 == 0 ? 1.0 : -1.0;
 				// Stubs of slightly different lengths, each landing at its own angle.
-				const Vec2		 start = snap_test::placed(onLine(alongMm, 600.0 + 7.0 * static_cast<double>(index % 5)));
+				const Vec2		 start = snap_test::placed(onLine(alongMm, side * (600.0 + 7.0 * static_cast<double>(index % 5))));
 				const SnapEngine engine(assets::snappingAtScale(defaults(), 160.0F), built.world);
 				std::optional<Vec2> end;
 				double				farthest = -1e9;
@@ -1642,23 +1687,14 @@ TEST_F(WallRoomDrawing, WallsJoinedAlongAWallStayOnTheLineItWasDrawnAs) {
 					if (result.kind != SnapKind::WallSegment) {
 						continue;
 					}
-					if (const double off = offLine(geometry::quantize(result.point)); off > farthest) {
+					if (const double off = side * offLine(geometry::quantize(result.point)); off > farthest) {
 						farthest = off;
 						end = result.point;
 					}
 				}
-				if (!end) {
-					if (refused++ < 8) {
-						ADD_FAILURE() << label << ": partition " << index << " never snapped onto the wall";
-					}
-					continue;
-				}
-				if (const auto why = refusal(built.world, {start}, *end, host, true)) {
-					if (refused++ < 8) {
-						ADD_FAILURE() << label << ": partition " << index << " to (" << end->x << ", " << end->y << ") " << *why;
-					}
-					continue;
-				}
+				ASSERT_TRUE(end) << label << ": partition " << index << " never snapped onto the wall";
+				const auto why = refusal(built.world, {start}, *end, host, true);
+				ASSERT_FALSE(why) << label << ": partition " << index << " to (" << end->x << ", " << end->y << ") " << *why;
 				++joined;
 			}
 
@@ -1669,15 +1705,13 @@ TEST_F(WallRoomDrawing, WallsJoinedAlongAWallStayOnTheLineItWasDrawnAs) {
 				}
 				++pieces;
 				for (const VertexId vertex : {wall.v0, wall.v1}) {
-					const double off = std::abs(offLine(built.world.getVertex(vertex)->pos));
-					worst = std::max(worst, off);
-					EXPECT_LE(off, std::sqrt(2.0)) << label;
+					EXPECT_LE(std::abs(offLine(built.world.getVertex(vertex)->pos)), std::sqrt(2.0)) << label;
 				}
 			}
 			EXPECT_EQ(pieces, static_cast<std::size_t>(index) + 1) << label;
 			EXPECT_TRUE(wall_host_test::wallsInsideHostsAndOpeningsOnWalls(built.world)) << label;
 
-			// A 3 by 1.5 m notch cut from the middle of the far edge.
+			// A 3 by 1.5 m notch cut from the middle of the far edge, beyond the partitions on that side.
 			const geometry::Ring&	ring = built.world.get(host)->ring;
 			const geometry::Vec2i64 farStart = ring[2];
 			const geometry::Vec2i64 farEnd = ring[3];
@@ -1697,16 +1731,11 @@ TEST_F(WallRoomDrawing, WallsJoinedAlongAWallStayOnTheLineItWasDrawnAs) {
 													   nullptr
 												   );
 			ASSERT_TRUE(cut.ok()) << label << ": code " << static_cast<int>(cut.validation.code);
-			EXPECT_FALSE(cut.takenWalls.empty()) << label << ": the cut takes the far wall";
-			for (const SegmentId taken : cut.takenWalls) {
-				const WallSegment* wall = built.world.getSegment(taken);
-				EXPECT_FALSE(wall->lineStart == lineStart && wall->lineEnd == lineEnd) << label << ": the cut takes a piece of the joined wall";
-			}
+			EXPECT_TRUE(cut.takenWalls.empty()) << label << ": the cut takes a wall";
 		}
 	}
-	EXPECT_EQ(refused, 0) << "of " << joined + refused;
-	EXPECT_LE(worst, std::sqrt(2.0));
-	std::printf("partitions joined: %d; farthest vertex on a joined wall from the line it was drawn as: %.3f mm\n", joined, worst);
+	// 13 partitions 0.55 m apart along the 9 m wall and 12 at 0.6 m, at each rotation.
+	EXPECT_EQ(joined, 2 * (13 + 12));
 }
 
 

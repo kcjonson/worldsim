@@ -988,7 +988,7 @@ TEST_F(DrawingSeamRoomTest, SlotsBetweenWallsBackToBackOpenNoRoomOntoAnother) {
 // Beside two stacked foundations walled whole, a partition across the three-sided one, from its outer wall to the
 // seam, is taken at every height across the divide between the two, at four turns: it splits that room in two,
 // every room sealed. The foundations are 6 m tall, so from 1.8 m below the divide to 1.8 m above it the partition
-// keeps the parallel clearance to the walls above and below it.
+// keeps the clearance to the walls above and below it.
 TEST_F(DrawingSeamRoomTest, APartitionToTheSeamIsTakenAtEveryHeightAcrossTheDivide) {
 	const std::vector<std::array<float, 4>> rectangles{{-4.0F, -3.0F, 4.0F, 6.0F}, {0.0F, -3.0F, 4.0F, 3.0F}, {0.0F, 0.0F, 4.0F, 3.0F}};
 	int										partitions = 0;
@@ -1325,7 +1325,8 @@ TEST_F(DrawingSeamRoomTest, AWallEndAtATouchingCornerLeavesNoCrack) {
 
 // A wall drawn so its middle passes within the clearance of a neighbour's free wall end, away from the chain's
 // open end, is refused at the click that places it, drawn either way round, so no chain that showed every point
-// valid builds fewer walls than it showed.
+// valid builds fewer walls than it showed. The free end is 1.4 m from the open end either way, well past the
+// clearance, so the open end's wait never excuses it.
 TEST_F(DrawingSeamRoomTest, AGapAwayFromTheOpenEndIsRefusedAtItsClick) {
 	const glm::vec2 away{-0.8F, -1.898F};
 	const glm::vec2 onTheSeam{-0.102F, 0.5F};
@@ -1339,6 +1340,8 @@ TEST_F(DrawingSeamRoomTest, AGapAwayFromTheOpenEndIsRefusedAtItsClick) {
 		drawing->activateWallTool();
 		int			taken = 0;
 		std::string refusal;
+		int			refusedAt = -1;
+		int			click = 0;
 		for (const glm::vec2 point :
 			 fromTheFarEnd ? std::vector{alongTheSeam, onTheSeam, away} : std::vector{away, onTheSeam, alongTheSeam}) {
 			hover(point);
@@ -1351,11 +1354,14 @@ TEST_F(DrawingSeamRoomTest, AGapAwayFromTheOpenEndIsRefusedAtItsClick) {
 				EXPECT_TRUE(valid) << "a point taken was shown valid";
 			} else if (refusal.empty()) {
 				refusal = reason;
+				refusedAt = click;
 			}
+			++click;
 		}
 		drawing->finishChain();
 		drawing->deactivate();
 		EXPECT_EQ(refusal, "doesn't meet the neighbour's wall");
+		EXPECT_EQ(refusedAt, fromTheFarEnd ? 2 : 1) << "the click that ends the wall between away and the seam";
 		EXPECT_EQ(drawing->world().segments().size(), before + static_cast<std::size_t>(std::max(taken - 1, 0)))
 			<< "every segment shown is built";
 	}

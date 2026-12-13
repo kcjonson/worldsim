@@ -30,7 +30,7 @@
 //     incident segments so the graph stays planar with shared vertices only.
 // The editor-facing constraint primitives (min corner angle, vertex spacing,
 // edge clearance, min/max area for foundations; min segment length, min junction
-// angle, parallel clearance, host-foundation containment for walls) are
+// angle, wall clearance, host-foundation containment for walls) are
 // draw-time UX checks the ConstructionValidator owns (D11); they are
 // deliberately NOT run here, so a programmatic or out-of-editor caller can still
 // commit any topologically valid geometry. Per D4 this store rejects invalid

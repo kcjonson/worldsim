@@ -437,6 +437,13 @@ namespace construction {
 			std::size_t vertex = 0;
 		};
 
+		// Whether the outline turns away from its inside at `vertex`: the corner of an L's inner angle.
+		bool reflexCorner(const geometry::Ring& ring, std::size_t vertex) {
+			const std::size_t count = ring.size();
+			const Vec2d		  next = meters(ring[(vertex + 1) % count]) - meters(ring[vertex]);
+			return snap_guides::dot(next, inwardNormal(ring, (vertex + count - 1) % count)) < 0.0;
+		}
+
 		// A point in the bands of two adjoining edges that no slide along its line clears goes to their
 		// inset corner, the nearest that fits and is in no band itself.
 		std::optional<InsetCornerMove> insetCornerOutOfBands(
@@ -457,6 +464,27 @@ namespace construction {
 				}
 			}
 			return nearest;
+		}
+
+		// The inner corner whose edge's inset line `slid` is on, past the end of that edge's flush wall: a wall ending
+		// there leaves a crack from the flush wall along the other edge, which ends at the inset corner.
+		std::optional<std::size_t> pastAnInnerCorner(const EdgeBands& bands, Vec2d slid) {
+			const std::size_t count = bands.ring->size();
+			const double	  onTheLine = static_cast<double>(snap_guides::kFlushInsetSafetyMm) / static_cast<double>(geometry::kMillimetersPerMeter);
+			for (std::size_t vertex = 0; vertex < count; ++vertex) {
+				if (!reflexCorner(*bands.ring, vertex)) {
+					continue;
+				}
+				const Vec2d corner = bands.insetCorner(vertex);
+				for (const std::size_t edge : {(vertex + count - 1) % count, vertex}) {
+					const Vec2d	 run = bands.end(edge) - bands.start(edge);
+					const double beyond = edge == vertex ? -snap_guides::dot(slid - corner, run) : snap_guides::dot(slid - corner, run);
+					if (beyond > 0.0 && std::abs(snap_guides::dot(slid - corner, bands.inwardNormalOf(edge))) <= onTheLine) {
+						return vertex;
+					}
+				}
+			}
+			return std::nullopt;
 		}
 
 		// The result slid along its guide `guideIndex` (made its only guide) or its own line; a length the
@@ -513,7 +541,9 @@ namespace construction {
 
 		// A wall end a helper left in an edge's band goes onto that edge's inset line along its own line, a
 		// crossing trying its second line when the first doesn't fit, or else to the inset corner of the two
-		// edges whose bands it is in. With none of these it stays and the validator judges it.
+		// edges whose bands it is in. A slide that would end on an inset line past an inner corner goes to that
+		// corner instead, when the move fits, where the flush walls along both edges end on it. With none of these
+		// it stays and the validator judges it.
 		SnapResult keepOutOfEdgeBands(const ConstructionWorld& world, SnapResult result, Vec2d direction, const BandLimits& limits) {
 			const auto banded = bandedFoundation(world, limits);
 			if (!banded || geometry::length(direction) <= 0.0) {
@@ -525,7 +555,18 @@ namespace construction {
 			if (!bands.inAnyBand(point)) {
 				return result;
 			}
+			const auto toCorner = [&](const InsetCornerMove& corner) {
+				SnapResult hit{toVec2(corner.point), SnapKind::Vertex};
+				hit.rawCorner = geometry::dequantize(banded->foundation->ring[corner.vertex]);
+				return hit;
+			};
 			if (const auto slid = slideOutOfBands(world, foundationId, bands, point, direction, limits)) {
+				if (const auto inner = pastAnInnerCorner(bands, *slid)) {
+					const Vec2d corner = bands.insetCorner(*inner);
+					if (moveFits(world, foundationId, bands, point, corner, limits) && !bands.inAnyBand(corner)) {
+						return toCorner(InsetCornerMove{.point = corner, .vertex = *inner});
+					}
+				}
 				return slidResult(result, *slid, 0);
 			}
 			if (result.kind == SnapKind::GuideCrossing && result.guideCount > 1) {
@@ -535,9 +576,7 @@ namespace construction {
 				}
 			}
 			if (const auto corner = insetCornerOutOfBands(world, foundationId, bands, point, limits)) {
-				SnapResult hit{toVec2(corner->point), SnapKind::Vertex};
-				hit.rawCorner = geometry::dequantize(banded->foundation->ring[corner->vertex]);
-				return hit;
+				return toCorner(*corner);
 			}
 			return result;
 		}

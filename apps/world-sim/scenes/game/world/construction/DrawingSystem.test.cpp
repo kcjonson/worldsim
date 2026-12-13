@@ -746,17 +746,21 @@ TEST_F(DrawingWallEdgeChainTest, ClickJustOutsideTheRadiusAddsAPoint) {
 	EXPECT_TRUE(drawing->world().segments().empty());
 }
 
-TEST_F(DrawingWallEdgeChainTest, AltClickNearTheFirstPointAddsAnOrdinaryPoint) {
+// Alt near the first point doesn't close the loop: the point stays where the pointer is, an ordinary end a few tenths
+// of a metre short of the first point, too near the first wall to close from (the wall back would be too short), so it
+// is refused rather than closing.
+TEST_F(DrawingWallEdgeChainTest, AltNearTheFirstPointDoesNotCloseTheLoop) {
 	hostFoundation(*drawing);
 	drawing->activateWallTool();
 	const float firstY = clickEdgeStartedRoom(*drawing);
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
 	const glm::vec2 nearFirst{0.0F, firstY + originCloseRadiusMeters() - 0.1F};
 	hoverFreeform(nearFirst);
-	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
 	EXPECT_NEAR(drawing->status().segmentLengthMeters, -nearFirst.y, 1e-3F);
+	EXPECT_FALSE(drawing->status().valid);
+	EXPECT_NE(drawing->status().message.find("walls too close"), std::string::npos) << drawing->status().message;
 	clickFreeform(nearFirst);
-	EXPECT_EQ(drawing->status().pointCount, 5) << lastToast();
+	EXPECT_EQ(drawing->status().pointCount, 4) << lastToast();
 	EXPECT_TRUE(drawing->world().segments().empty());
 }
 
@@ -4842,4 +4846,142 @@ TEST_F(DrawingSnapshotTest, TheRectanglesSidesRoundToTheZoomsBand) {
 	hover({4.37F, 3.12F});
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
 	EXPECT_EQ(shot.rectangleLabel, "4.5 m x 3 m");
+}
+
+namespace {
+
+	// The wall tool, Heavy, in the built foundation, started afresh for each drawing.
+	class DrawingWallClearanceTest : public DrawingWallChainTest {
+	  protected:
+		void restart() {
+			toasts.clear();
+			drawing = std::make_unique<world_sim::DrawingSystem>(world_sim::DrawingSystem::Args{
+				.world = &seen.world,
+				.camera = &seen.camera,
+				.navigation = nullptr,
+				.callbacks = {.onToast = [this](const std::string& title, const std::string& message) {
+					toasts.emplace_back(title, message);
+				}}
+			});
+			hostFoundation(*drawing);
+			drawing->activateWallTool();
+			drawing->setActiveThicknessPreset("Heavy");
+		}
+
+		// Whether every pair of the stored walls keeps the clearance, judged as one set.
+		[[nodiscard]] bool storedWallsKeepTheClearance() const {
+			const construction::ConstructionWorld& built = drawing->world();
+			std::vector<construction::AddedWall>   every;
+			for (const construction::WallSegment& wall : built.segments()) {
+				every.push_back({.start = built.getVertex(wall.v0)->pos, .end = built.getVertex(wall.v1)->pos, .host = wall.hostFoundation});
+			}
+			return construction::ConstructionValidator(assets::ConstructionRegistry::Get().constraints(), built).checkWallClearance(built, every).ok();
+		}
+
+		[[nodiscard]] bool tooClose() const { return drawing->status().message.find("walls too close") != std::string::npos; }
+	};
+
+} // namespace
+
+// An open end the chain could not close from right now is held to the clearance: the end 0.4 m from the first wall,
+// where the closing wall back to the first point would meet it at 11 degrees, reads red as too close, and its click
+// places nothing.
+TEST_F(DrawingWallClearanceTest, AnOpenEndThatCannotCloseIsRefusedNearAWall) {
+	restart();
+	drawing->setActiveThicknessPreset("Standard");
+	for (const glm::vec2 point : {glm::vec2{0.0F, 0.0F}, glm::vec2{6.0F, 0.0F}, glm::vec2{6.0F, 4.0F}, glm::vec2{2.0F, 4.0F}}) {
+		clickFreeform(point);
+	}
+	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
+	hoverFreeform({2.0F, 0.4F});
+	EXPECT_FALSE(drawing->status().valid);
+	EXPECT_TRUE(tooClose()) << drawing->status().message;
+	clickFreeform({2.0F, 0.4F});
+	EXPECT_EQ(drawing->status().pointCount, 4) << lastToast();
+}
+
+// A sloppy last click 0.14 to 0.35 m short of the first point, Alt held so it doesn't close: the open end is within the
+// clearance of the first wall and the wall back to the first point would be shorter than the shortest wall, so it reads
+// red, as too close where the walls don't overlap.
+TEST_F(DrawingWallClearanceTest, ASloppyLastClickShortOfTheFirstPointIsRefused) {
+	for (const std::string preset : {"Standard", "Heavy"}) {
+		for (const glm::vec2 sloppy : {glm::vec2{0.0F, 0.14F}, glm::vec2{0.0F, 0.35F}, glm::vec2{0.2F, 0.25F}, glm::vec2{-0.15F, 0.2F}}) {
+			restart();
+			drawing->setActiveThicknessPreset(preset);
+			for (const glm::vec2 point : {glm::vec2{0.0F, 0.0F}, glm::vec2{6.0F, 0.0F}, glm::vec2{6.0F, 4.0F}, glm::vec2{0.0F, 4.0F}}) {
+				clickFreeform(point);
+			}
+			ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
+			hoverFreeform(sloppy);
+			EXPECT_FALSE(drawing->status().valid) << preset << " at " << sloppy.x << ", " << sloppy.y;
+			if (preset == "Standard") {
+				EXPECT_TRUE(tooClose()) << sloppy.x << ", " << sloppy.y << ": " << drawing->status().message;
+			}
+		}
+	}
+}
+
+// A Heavy room with one corner cut by a short wall, drawn from each of its six corners each way round: every click is
+// taken, the open end beside the first wall included while the wall back to the first point would build, and the room
+// closes whole. The same set of walls, whatever order it is drawn in.
+TEST_F(DrawingWallClearanceTest, AHeavyRoomWithACutCornerClosesFromEveryStart) {
+	const std::vector<glm::vec2> room{{0.69F, 0.0F}, {6.0F, 0.0F}, {6.0F, 5.0F}, {0.0F, 5.0F}, {0.0F, 0.69F}, {0.252F, 0.252F}};
+	for (std::size_t start = 0; start < room.size(); ++start) {
+		for (const bool reversed : {false, true}) {
+			restart();
+			std::vector<glm::vec2> order;
+			for (std::size_t step = 0; step < room.size(); ++step) {
+				order.push_back(room[reversed ? (start + room.size() - step) % room.size() : (start + step) % room.size()]);
+			}
+			const std::string label = "from corner " + std::to_string(start) + (reversed ? ", reversed" : "");
+			for (std::size_t step = 0; step < order.size(); ++step) {
+				clickFreeform(order[step]);
+				ASSERT_EQ(drawing->status().pointCount, static_cast<int>(step + 1)) << label << ": " << lastToast();
+			}
+			clickWith(*drawing, order.front());
+			EXPECT_EQ(drawing->world().segments().size(), room.size()) << label << ": " << lastToast();
+			EXPECT_EQ(lastToast(), "Wall placed: 6 segments (Wood)") << label;
+		}
+	}
+}
+
+// A room with a notch half a metre wide in one side, its two walls side by side: drawn from each of its eight corners
+// each way round, the notch is refused every time, and what is built keeps the clearance.
+TEST_F(DrawingWallClearanceTest, ARoomWithASlotIsRefusedFromEveryStart) {
+	const std::vector<glm::vec2> room{{0.0F, 0.0F}, {6.0F, 0.0F}, {6.0F, 4.0F}, {3.35F, 4.0F}, {3.35F, 1.0F}, {2.65F, 1.0F}, {2.65F, 4.0F}, {0.0F, 4.0F}};
+	for (std::size_t start = 0; start < room.size(); ++start) {
+		for (const bool reversed : {false, true}) {
+			restart();
+			drawing->setActiveThicknessPreset("Standard");
+			std::vector<glm::vec2> order;
+			for (std::size_t step = 0; step < room.size(); ++step) {
+				order.push_back(room[reversed ? (start + room.size() - step) % room.size() : (start + step) % room.size()]);
+			}
+			int refused = 0;
+			for (const glm::vec2 point : order) {
+				const int before = drawing->status().pointCount;
+				clickFreeform(point);
+				refused += drawing->status().pointCount == before ? 1 : 0;
+			}
+			clickWith(*drawing, order.front());
+			drawing->finishChain();
+			const std::string label = "from corner " + std::to_string(start) + (reversed ? ", reversed" : "");
+			EXPECT_GT(refused, 0) << label;
+			EXPECT_LT(drawing->world().segments().size(), room.size()) << label;
+			EXPECT_TRUE(storedWallsKeepTheClearance()) << label;
+		}
+	}
+}
+
+// What a commit stores keeps the clearance as a set: a Heavy chain whose last corners come close, closed on its first
+// point through the real commit.
+TEST_F(DrawingWallClearanceTest, WhatACommitStoresKeepsTheClearance) {
+	restart();
+	for (const glm::vec2 point : {glm::vec2{5.4F, 6.9F}, glm::vec2{1.0F, 6.4F}, glm::vec2{3.1F, 4.8F}, glm::vec2{3.6F, 2.7F}}) {
+		clickFreeform(point);
+	}
+	clickWith(*drawing, {5.4F, 6.9F});
+	drawing->finishChain();
+	EXPECT_FALSE(drawing->world().segments().empty()) << lastToast();
+	EXPECT_TRUE(storedWallsKeepTheClearance()) << lastToast();
 }

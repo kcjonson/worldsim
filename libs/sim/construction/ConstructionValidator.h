@@ -76,11 +76,11 @@ namespace construction {
 		SegmentTooShort,			  // wall segment shorter than minSegmentLength
 		NotContainedInHostFoundation, // full-thickness footprint pokes outside the host ring
 		WallsOverlap,				  // footprint overlaps another wall's footprint (not a junction)
-		WallClearanceTooSmall,		  // closer than minParallelClearance to a wall it doesn't join, with open ground between
+		WallClearanceTooSmall,		  // leaves open ground narrower than the clearance between it and a wall it doesn't join
 		XCrossing,					  // centerline would properly cross an existing wall centerline
 		WallEndsOnOpening,			  // the wall would leave an opening on a wall it touches without its clearance from the junction
 		MeetsPlacedItem,			  // the band meets a placed item's body or clearance, installed or pending (ItemClearance.h)
-		// Within the parallel clearance of a wall on a foundation it meets at a seam, with no seam closure between them
+		// Within the clearance of a wall on a foundation it meets at a seam, with no seam closure between them
 		// (SeamClosure.h): only a closable meeting may come that near across a seam.
 		MissesNeighboursWall,
 		// Opening codes (Epic F). An opening is placed on a wall segment, blueprint or built, at a
@@ -191,6 +191,13 @@ namespace construction {
 		[[nodiscard]] bool ok() const { return result.ok(); }
 	};
 
+	// The clearance rule's answer: each pair of walls with open ground narrower than the clearance between them.
+	struct ClearanceVerdict {
+		std::vector<std::pair<SegmentId, SegmentId>> gaps;
+
+		[[nodiscard]] bool ok() const { return gaps.empty(); }
+	};
+
 	// Fewer points than this clicked back on the start is a back-track, not a loop.
 	inline constexpr std::size_t kMinClosingWallChainPoints = 3;
 
@@ -278,8 +285,10 @@ namespace construction {
 		// pending removal is taking off (the first point too, BeingRemoved). A candidate
 		// that closes the chain (closesWallChain) may meet the first segment at the
 		// first vertex, whose corner must also clear the junction angle.
-		// `points` may be empty (first click always allowed) or hold the chain so
-		// far. `thickness` supplies the half-thickness mm for the footprint (the
+		// `points` may be empty or hold the chain so far. A first point that joins no wall
+		// (no wall vertex, no wall's interior) is refused within the clearance of a wall it
+		// doesn't join, across a seam excepted (WallClearanceTooSmall): it is a free end
+		// there whichever way the wall leaves it. `thickness` supplies the half-thickness mm for the footprint (the
 		// WallTool resolves it from the active material+preset via
 		// ConstructionRegistry::getThicknessPreset and passes it in; passing the
 		// preset keeps the validator pure and testable without a loaded registry).
@@ -293,26 +302,29 @@ namespace construction {
 			FoundationId						   host
 		) const;
 
-		// Validate a single segment a->b (world meters) standing alone: validateWallSpan, then the seam rule
-		// (checkSeamClosures) with the segment committed. The gate for a wall placed by itself.
+		// Validate a single segment a->b (world meters) standing alone: validateWallSpan, then the clearance
+		// (checkWallClearance) and the seam rule (checkSeamClosures) with the segment committed. The gate for a wall
+		// placed by itself.
 		[[nodiscard]] ValidationResult
 		validateWallSegment(::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
 
-		// Every rule for a segment a->b (world meters) but the seam rule, which a chain takes whole: length, host
-		// containment, off any part being removed, X-crossing against existing wall centerlines, overlap and
-		// clearance against existing wall footprints, and the openings' clearance. Two walls that join (WallJoin.h)
-		// legitimately touch and are exempt from the overlap/clearance check. Across a seam the clearance gives way
-		// to the seam rule. The per-segment commit gate of a chain and the colorizing feedback source.
-		// `chainGoesOnTo`, when the chain may still go on from `b` straight to its own first point (the chain's
-		// open end, or the segment before the one that closes it), names that point: the clearance is judged as if
-		// that wall were there, so a room's short last wall doesn't refuse the one before it.
-		[[nodiscard]] ValidationResult validateWallSpan(
-			::cedar::Vec2						   a,
-			::cedar::Vec2						   b,
-			const assets::ThicknessPreset&		   thickness,
-			FoundationId						   host,
-			std::optional<geometry::Vec2i64> chainGoesOnTo = std::nullopt
-		) const;
+		// Every rule for a segment a->b (world meters) but the two a chain takes whole, the clearance and the seam
+		// rule: length, host containment, off any part being removed, X-crossing against existing wall centerlines,
+		// overlap against existing wall footprints, and the openings' clearance. Two walls that join (WallJoin.h)
+		// legitimately touch and are exempt from the overlap check. The per-segment commit gate of a chain.
+		[[nodiscard]] ValidationResult
+		validateWallSpan(::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
+
+		// The clearance rule for the walls `added` (matched to the walls of `after` they run along, so a wall a commit
+		// split is the same wall), `after` being the world with them committed: every pair of walls, one of them
+		// added, that don't join and stand on the same foundation or on two that don't meet at a seam, and whose
+		// bands leave open ground between them narrower than the clearance. Zero is no gap (the bands touch), and so
+		// is ground a wall stands in (a third wall between two partitions meeting it from either side); a corner of
+		// walls joined through walls near both, at the junction angle or more and with no free end in the gap, is no
+		// gap either. A free end is an end no other wall meets, the open end of a chain still being drawn included,
+		// so the set of walls gets the same answer whatever order they were drawn in. Across a seam the seam rule
+		// judges instead. The walls that matter are found by how near their centre lines come to an added wall's.
+		[[nodiscard]] ClearanceVerdict checkWallClearance(const ConstructionWorld& after, const std::vector<AddedWall>& added) const;
 
 		// Cheap lower bound for a wall point that has no direction yet (a chain's first point): refuses a
 		// point landing on the interior of a wall within an opening's half width plus openingMargin of
@@ -336,7 +348,7 @@ namespace construction {
 		checkSpanClearOfOpenings(::cedar::Vec2 a, ::cedar::Vec2 b, const assets::ThicknessPreset& thickness, FoundationId host) const;
 
 		// The seam rule for the walls `added` to this validator's world, `after` being that world with them committed,
-		// every wall counted as built (SeamClosure.h): every pair of walls across a seam that come within the parallel
+		// every wall counted as built (SeamClosure.h): every pair of walls across a seam that come within the
 		// clearance with nothing closing the gap, and were not already so, refuses them (MissesNeighboursWall), and so
 		// does a closure newly meeting an opening within its margin (WallEndsOnOpening). Pairs are matched to the
 		// world's by their walls' lines, so a wall a commit split is the same wall. A gap at `openEnd`, the end of a
@@ -350,11 +362,15 @@ namespace construction {
 			std::optional<AddedWall>	  openEnd = std::nullopt
 		) const;
 
-		// Whether any of `walls` comes within the parallel clearance of a wall across a seam: the walls the seam rule
+		// Whether any of `walls` comes within the clearance of a wall across a seam: the walls the seam rule
 		// has anything to judge for.
 		[[nodiscard]] bool reachesAcrossASeam(const std::vector<AddedWall>& walls) const;
 
 	  private:
+		// Whether a chain's first point at `start`, on `host`, joins no wall and comes within the clearance of one it
+		// doesn't join, on the same foundation or one that doesn't meet `host` at a seam.
+		[[nodiscard]] bool startTooNearAWall(const geometry::Vec2i64& start, FoundationId host) const;
+
 		// checkSeamClosures once `added` is known to reach across a seam.
 		[[nodiscard]] SeamVerdict
 		judgeSeams(const ConstructionWorld& after, const std::vector<AddedWall>& added, std::optional<AddedWall> openEnd) const;
