@@ -56,6 +56,7 @@ namespace {
 	// Vision every frame, so each frame's sight shape is the one this frame's position gives.
 	struct Colony {
 		World					world;
+		TimeSystem& clock = world.registerSystem<TimeSystem>();
 		VisionSystem&			vision	   = world.registerSystem<VisionSystem>();
 		PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
 

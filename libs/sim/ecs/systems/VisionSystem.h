@@ -45,8 +45,8 @@ struct Memory;
 /// Also scans chunks for shore points (land beside water) with the Drinkable and Washable capabilities.
 /// Priority: 45 (runs early, before needs decay and AI decisions)
 ///
-/// Needs a TimeSystem in the same world: a mover's sighting is stamped with the game clock, and a world
-/// without one aborts in development builds the first time a mover is seen (ecs::simulationSeconds).
+/// Needs a TimeSystem in the same world: a mover's sighting is stamped with the game clock, and a forest ring's
+/// arrival is read against the walking clock.
 ///
 /// Performance: Throttled to run every N frames (default 5) since colonists don't
 /// move fast enough to need per-frame vision updates.
@@ -106,7 +106,7 @@ class VisionSystem : public ISystem {
 	[[nodiscard]] uint32_t updateInterval() const { return m_updateInterval; }
 
 	/// The game time (TimeSystem::simulationSeconds) of the last pass, which stamps every mover it saw with it: a sighting
-	/// stamped then is one an observer's sight holds now. None before the first pass, and in a world with no clock.
+	/// stamped then is one an observer's sight holds now. None before the first pass.
 	[[nodiscard]] std::optional<double> lastPassAt() const { return m_lastPassAt; }
 
 	/// Set the placement executor and processed chunks for entity queries

@@ -747,8 +747,8 @@ class NavigationSystem : public ISystem {
 	// The rings of collider entities that left or changed, taken whole by the next removal patch.
 	std::vector<RingId>			  colliderEntityRemovals;
 	vision::PlacedOccluderIndex	  placedOccluderIndex;
-	// The walking clock in ms (TimeSystem::walkingSeconds), 0 in a world without a TimeSystem: what the
-	// placed occluder index stamps a ring's arrival with.
+	// The walking clock in ms (TimeSystem::walkingSeconds): what the placed occluder index stamps a ring's
+	// arrival with.
 	[[nodiscard]] std::int64_t clockMs() const;
 	// Limits waiting to go in, in the order they were taken, and the landing's until it goes in.
 	std::deque<MeshLimit>	 limitQueue;

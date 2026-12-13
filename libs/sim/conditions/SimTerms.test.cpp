@@ -455,7 +455,7 @@ TEST_F(SimTermsTest, NearAColonistIsARecentSightingWithinTheRadius) {
 	ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>();
 	time.skipTime(10.0 * ecs::kSimulationSecondsPerGameHour);
 	const double		now = time.simulationSeconds();
-	const double		window = assets::MemoryConfig::Get().recentSightingGameMinutes() * 60.0;
+	const double		window = assets::MemoryConfig::Get().recentSightingGameMinutes() * ecs::kSimulationSecondsPerGameMinute;
 	const uint32_t		colonistDef = defId("Human");
 	const ecs::EntityID other = spawnColonist({50.0F, 0.0F});
 	const ecs::EntityID another = spawnColonist({50.0F, 0.0F});

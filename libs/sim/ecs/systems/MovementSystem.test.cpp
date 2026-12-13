@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <utility>
 
 namespace ecs {
 namespace {
@@ -92,6 +93,20 @@ TEST_F(MovementTimeScaleTest, WalkingKeepsItsOnScreenPaceWhateverTheClockRate) {
 	EXPECT_NEAR(walkedInOneRealSecond(GameSpeed::Normal), 2.0F, 1e-3F);
 	EXPECT_NEAR(timeSystem->simulationSeconds() - clockBefore, 60.0, 1e-3) << "the clock ran a game minute meanwhile";
 	EXPECT_NEAR(walkedInOneRealSecond(GameSpeed::VeryFast), 20.0F, 1e-2F);
+}
+
+// The game clock runs kClockRate game seconds a real second at 1x, times the player's speed.
+TEST_F(MovementTimeScaleTest, GameClockRunsSixtyTimesTheSpeed) {
+	const std::pair<GameSpeed, float> expected[] = {
+		{GameSpeed::Paused, 0.0F}, {GameSpeed::Normal, 60.0F}, {GameSpeed::Fast, 180.0F}, {GameSpeed::VeryFast, 600.0F}};
+	for (const auto& [speed, gameSecondsPerRealSecond] : expected) {
+		timeSystem->setSpeed(speed);
+		EXPECT_FLOAT_EQ(timeSystem->gameTimeScale(), gameSecondsPerRealSecond);
+	}
+	timeSystem->setSpeed(GameSpeed::Normal);
+	const double before = timeSystem->simulationSeconds();
+	world->update(kDt);
+	EXPECT_NEAR(timeSystem->simulationSeconds() - before, static_cast<double>(kDt) * 60.0, 1e-6) << "dt * 60 at 1x";
 }
 
 // Regression guard: at 10x the per-tick step (~1.0 m) dwarfs the 0.1 m arrival threshold, so without

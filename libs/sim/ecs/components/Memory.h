@@ -8,6 +8,7 @@
 // See /docs/design/game-systems/colonists/memory.md for design details.
 
 #include "../EntityID.h"
+#include "../systems/TimeSystem.h"
 
 #include "assets/AssetRegistry.h"
 #include "assets/placement/DecimeterGrid.h"
@@ -359,8 +360,7 @@ namespace ecs {
 		/// assets::MemoryConfig::recentSightingGameMinutes().
 		template <typename Visit>
 		void forEachDynamicEntitySeenWithin(uint32_t defNameId, double now, double windowGameMinutes, Visit&& visit) const {
-			constexpr double kGameSecondsPerMinute = 60.0;
-			const double	 since = now - (windowGameMinutes * kGameSecondsPerMinute);
+			const double since = now - (windowGameMinutes * kSimulationSecondsPerGameMinute);
 			for (const auto& [entityId, known] : knownDynamicEntities) {
 				if (known.defNameId == defNameId && known.lastSeenAt >= since && !visit(known)) {
 					return;

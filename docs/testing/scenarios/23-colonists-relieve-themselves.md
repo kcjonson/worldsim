@@ -4,7 +4,7 @@
 **Last verified:** 2026-11-20
 
 A colonist low on Bladder or Digestion picks a spot on the ground off the water, relieves himself
-there for 2, 4, or 5 s, a poop leaves a bio pile, and the next spot is drawn toward a pile he knows.
+there for 2, 4, or 5 game minutes (120, 240, or 300 game seconds in the log, about 2, 4, or 5 real seconds at 1x), a poop leaves a bio pile, and the next spot is drawn toward a pile he knows.
 Spec: [needs.md](../../design/game-systems/colonists/needs.md#bladder--poop).
 
 ---
@@ -53,13 +53,13 @@ counts `sweet_relief` reads it straight after that relief, by `id` above the hig
 
 ## Pass / fail
 
-**Pass:** each relief picks valid ground more than 1.5 m from water, takes 2 s for Bladder, 4 s for
-Digestion, and 5 s for both, refills what it served, and only a poop leaves a bio pile; a known pile
+**Pass:** each relief picks valid ground more than 1.5 m from water, logs 120.0s for Bladder, 240.0s for
+Digestion, and 300.0s for both (game seconds; about 2, 4, and 5 real seconds at 1x), refills what it served, and only a poop leaves a bio pile; a known pile
 draws the next spot toward it.
 
 **Fail:** a chosen spot within 1.5 m of water or in it; Bob stands still or wanders with Bladder or
-Digestion below 30; a pee leaves a bio pile; a combined relief leaves two piles or takes other than
-5 s; the step 11 spot ignores the pile.
+Digestion below 30; a pee leaves a bio pile; a combined relief leaves two piles or logs other than
+300.0s (about 5 real seconds at 1x); the step 11 spot ignores the pile.
 
 ---
 

@@ -658,8 +658,7 @@ namespace ecs {
 				world->removeComponent<PlayerOrder>(entity);
 			}
 			held.clear();
-			const auto*	 time = world->tryGetSystem<TimeSystem>();
-			const double now = time != nullptr ? time->simulationSeconds() : 0.0;
+			const double now = world->getSystem<TimeSystem>().simulationSeconds();
 			for (auto [entity, episode] : world->view<LowMoodEpisode>()) {
 				if (auto* tendencies = world->getComponent<MoodTendencies>(entity)) {
 					tendencies->cooldownEndsAt = now + (static_cast<double>(episode.cooldownHours) * kSimulationSecondsPerGameHour);
@@ -879,8 +878,7 @@ namespace ecs {
 		if (decision.actions == nullptr) {
 			return;
 		}
-		const auto* time = world->tryGetSystem<TimeSystem>();
-		decision.now = time != nullptr ? time->simulationSeconds() : 0.0;
+		decision.now = world->getSystem<TimeSystem>().simulationSeconds();
 		const CreatureChains* creature = creatureOf(decision.entity);
 		if (creature != nullptr) {
 			addNeedOptions(decision, *creature, trace);
@@ -2202,7 +2200,6 @@ namespace ecs {
 		ensureClaimIndex();
 		const auto*	  radius = world->getComponent<AgentRadius>(entity);
 		const bool	  haveMesh = m_navSystem != nullptr && m_navSystem->hasMesh();
-		const auto*	  time = world->tryGetSystem<TimeSystem>();
 		ChainDecision decision{
 			.entity = entity,
 			.position = *position,
@@ -2215,7 +2212,7 @@ namespace ecs {
 			.haveMesh = haveMesh,
 			.hisLabel = haveMesh ? m_navSystem->componentAt(position->value) : geometry::nav::kNoComponent,
 			.actions = actions,
-			.now = time != nullptr ? time->simulationSeconds() : 0.0,
+			.now = world->getSystem<TimeSystem>().simulationSeconds(),
 		};
 		m_routeEnds.clear();
 		regrowthAnswers.clear();

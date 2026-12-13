@@ -70,8 +70,9 @@ namespace ecs {
 	/// is ~2.6x faster. Kept separate from construction so the two activities can tune apart.
 	/// @param skillLevel Harvesting skill in [0, 20]; clamped if out of range.
 	[[nodiscard]] inline float harvestWorkRate(float skillLevel) {
-		constexpr float kBaseWorkRate = 10.0F / 60.0F; // work units a game second for an untrained forager, 10 a game minute
-		constexpr float kPerLevelBonus = 0.08F;	 // +8% per skill level (master = 1 + 20*0.08 = 2.6x)
+		// An untrained forager: 10 work units a game minute.
+		constexpr float kBaseWorkRate = 10.0F / 60.0F;
+		constexpr float kPerLevelBonus = 0.08F; // +8% per skill level (master = 1 + 20*0.08 = 2.6x)
 		constexpr float kMaxSkillLevel = 20.0F;
 		float			clamped = skillLevel < 0.0F ? 0.0F : (skillLevel > kMaxSkillLevel ? kMaxSkillLevel : skillLevel);
 		return kBaseWorkRate * (1.0F + kPerLevelBonus * clamped);
@@ -158,7 +159,7 @@ namespace ecs {
 		uint64_t targetEntityId = 0;
 
 		/// Builder's level in the work row's skill (0-20), captured when the action starts.
-		/// Scales the per-second work rate; see constructionWorkRate().
+		/// Scales the work rate (work units a game second); see constructionWorkRate().
 		float skillLevel = 0.0F;
 	};
 

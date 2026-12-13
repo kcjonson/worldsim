@@ -39,7 +39,7 @@
     <weigh fact="quality" by="3"/>
   </query>
 
-  <!-- A unit every 2 seconds, each eaten as a meal is; it stops with his hunger full. -->
+  <!-- A unit every 120 game seconds (2 game minutes), each eaten as a meal is; it stops with his hunger full. -->
   <action id="binge" label="Eat" hands="free" interruptable="true">
     <consume capability="edible" count="1" seconds="120" upTo="100" need="hunger"/>
     <restore need="hunger" from="nutrition" scale="100"/>

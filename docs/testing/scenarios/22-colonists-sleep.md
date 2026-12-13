@@ -59,7 +59,7 @@ point `(x, y)`; read that, not the arrow or the `(tier N, score N)` part before 
 
 Fresh launch. Note Bob's position as `BX, BY`, and pick spots with `/api/dev/ground` that read `buildableNow` true.
 
-The setup runs hours of game time at speed 3 (the bed is 50 game minutes of work), so before each sleep from step 44 on, set the sleeper's Hunger, Thirst, Bladder, Digestion, and Hygiene to 100: a need that falls under its seek level partway through the night can take him up, and these steps check where he sleeps and what it pays.
+The setup runs hours of game time at speed 3 (the bed is 50 game minutes of work), so before each sleep from step 44 on, set the sleeper's Hunger, Thirst, Bladder, Digestion, and Hygiene to 100: a need that goes critical partway through the night takes him up, and these steps check where he sleeps and what it pays.
 
 27. Spawn a Workbench 4 m from Bob (`/api/dev/spawn?def=Workbench&at=<BX+4>,<BY>`): `what=stations` lists it.
 28. Drop 4 Wood beside it (`/api/dev/give?material=Wood&n=4&where=loose&at=<BX+3>,<BY+2>`).

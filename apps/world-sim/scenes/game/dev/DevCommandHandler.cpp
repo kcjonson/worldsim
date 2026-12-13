@@ -676,13 +676,12 @@ namespace world_sim {
 	}
 
 	double DevCommandHandler::parseDuration(const std::string& spec) {
-		constexpr double kGameSecondsPerMinute = 60.0;
 		char*			 end = nullptr;
 		const double	 amount = std::strtod(spec.c_str(), &end);
 		if (end != nullptr && (*end == 'h' || *end == 'H')) {
 			return amount * ecs::kSimulationSecondsPerGameHour;
 		}
-		return amount * kGameSecondsPerMinute;
+		return amount * ecs::kSimulationSecondsPerGameMinute;
 	}
 
 	void DevCommandHandler::devNeed(const app::DevRequest& cmd) {

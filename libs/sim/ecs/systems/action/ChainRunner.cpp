@@ -94,7 +94,7 @@ namespace ecs {
 		/// How often a burst's walk is looked at, and how much nearer a minute's walking must bring him to the colonist he
 		/// walks after: a colonist standing still is closed on at his full pace (2 m a game minute), one walking off at it
 		/// not at all. A wait for someone to see a spell begin is as long.
-		constexpr double kBurstWalkCheckSeconds = kSimulationSecondsPerGameHour / 60.0;
+		constexpr double kBurstWalkCheckSeconds = kSimulationSecondsPerGameMinute;
 		constexpr float	 kBurstWalkClosingMeters = 1.0F;
 
 		[[nodiscard]] LowMoodEpisode* burstsEpisodeOf(World& world, EntityID entity, const ChainProgress& progress) {
@@ -150,8 +150,7 @@ namespace ecs {
 	}
 
 	double ActionSystem::clockSeconds() const {
-		const auto* time = world->tryGetSystem<TimeSystem>();
-		return time != nullptr ? time->simulationSeconds() : 0.0;
+		return world->getSystem<TimeSystem>().simulationSeconds();
 	}
 
 	void ActionSystem::markEpisodeAct(EntityID entity, const Task& task) const {

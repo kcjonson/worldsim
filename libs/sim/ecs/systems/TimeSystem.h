@@ -36,7 +36,8 @@ enum class Season {
 inline constexpr float kClockRate = 60.0F;
 
 /// TimeSystem::simulationSeconds() counts game seconds.
-inline constexpr double kSimulationSecondsPerGameHour = 3600.0;
+inline constexpr double kSimulationSecondsPerGameMinute = 60.0;
+inline constexpr double kSimulationSecondsPerGameHour = 60.0 * kSimulationSecondsPerGameMinute;
 /// A 24-hour duration day, the unit long durations (thoughts, memory, low-mood windows) are counted in, whatever
 /// the planet's solar day is.
 inline constexpr double kSimulationSecondsPerGameDay = 24.0 * kSimulationSecondsPerGameHour;

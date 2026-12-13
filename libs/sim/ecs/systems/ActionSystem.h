@@ -601,7 +601,7 @@ private:
 	/// The stand points of goals' spots and sides a runner's query asks, kept for one update.
 	queries::BuilderStands builderStands;
 
-	/// TimeSystem::simulationSeconds, or 0 in a world with no clock.
+	/// TimeSystem::simulationSeconds.
 	[[nodiscard]] double clockSeconds() const;
 
 	/// The action `task` just started begins its episode's act, when the task runs the episode `entity` holds, no act has

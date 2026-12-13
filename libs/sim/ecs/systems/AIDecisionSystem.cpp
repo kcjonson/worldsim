@@ -406,8 +406,7 @@ namespace ecs {
 			setDownAbandonedCargo(entity, task, inventory);
 		}
 
-		const auto*	 clock = rollsEpisodes ? world->tryGetSystem<TimeSystem>() : nullptr;
-		const double now = clock != nullptr ? clock->simulationSeconds() : 0.0;
+		const double now = world->getSystem<TimeSystem>().simulationSeconds();
 
 		// Process all entities with the required components
 		for (auto [entity, position, needs, memory, task, movementTarget, inventory] :

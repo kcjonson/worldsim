@@ -70,8 +70,7 @@ void NeedsDecaySystem::update(float deltaTime) {
 		LOG_ERROR(Engine, "[Needs] The decay ran before setRates wired it with the behavior library");
 		std::abort();
 	}
-	constexpr float kGameSecondsPerMinute = 60.0F;
-	const float		gameMinutes = deltaTime * world->getSystem<TimeSystem>().gameTimeScale() / kGameSecondsPerMinute;
+	const float gameMinutes = deltaTime * world->getSystem<TimeSystem>().gameTimeScale() / static_cast<float>(kSimulationSecondsPerGameMinute);
 	if (gameMinutes <= 0.0F) {
 		return;
 	}

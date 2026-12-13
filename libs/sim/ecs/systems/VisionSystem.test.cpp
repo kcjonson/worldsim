@@ -245,6 +245,7 @@ namespace {
 // the common outdoor path.
 TEST_F(VisionSystemTest, OutdoorTargetRememberedNoWorld) {
 	World world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 
 	EntityID observer = spawnObserver(world, {0.0F, 0.0F});
@@ -263,6 +264,7 @@ TEST_F(VisionSystemTest, OutdoorTargetRememberedEmptyWorld) {
 	ConstructionWorld cw; // no segments
 
 	World world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 
@@ -285,6 +287,7 @@ TEST_F(VisionSystemTest, SolidWallHidesTarget) {
 	buildWall(cw, {1500, 0}, {1500, 3000}); // vertical wall at x=1.5m, y in [0,3]
 
 	World world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 
@@ -305,6 +308,7 @@ TEST_F(VisionSystemTest, TargetOnSameSideIsVisible) {
 	buildWall(cw, {1500, 0}, {1500, 3000});
 
 	World world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 
@@ -331,6 +335,7 @@ TEST_F(VisionSystemTest, IndoorSightEndsAtTheSightPolygon) {
 		ConstructionWorld construction;
 		buildWall(construction, {1500, 0}, {1500, 3000});
 		World		  world;
+		world.registerSystem<TimeSystem>();
 		VisionSystem& vision = world.registerSystem<VisionSystem>();
 		vision.setConstructionWorld(&construction);
 		const EntityID  observer = spawnObserver(world, observerPos);
@@ -359,6 +364,7 @@ TEST_F(VisionSystemTest, WallPastSightIsNotSeenThoughThePolygonReachesIt) {
 	const SegmentId farWall  = buildWall(cw, {-30300, -2000}, {-30300, 2000});
 
 	World world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
@@ -381,6 +387,7 @@ TEST_F(VisionSystemTest, WallPastSightHidesWhatAMoveBringsIntoSight) {
 	buildWall(cw, {-30200, -2000}, {-30200, 2000});
 
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
@@ -403,6 +410,7 @@ TEST_F(VisionSystemTest, RemovingWallRevealsTarget) {
 	SegmentId wall = buildWall(cw, {1500, 0}, {1500, 3000});
 
 	World world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 
@@ -432,6 +440,7 @@ TEST_F(VisionSystemTest, TargetVisibleThroughDoorGap) {
 	addBuiltOpening(cw, wall, 0.5F, "Door");				 // gap centered at y=1.5m
 
 	World world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 
@@ -452,6 +461,7 @@ TEST_F(VisionSystemTest, TargetBehindSolidFlankHidden) {
 	addBuiltOpening(cw, wall, 0.5F, "Door"); // gap centered at y=1.5m
 
 	World world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 
@@ -474,6 +484,7 @@ TEST_F(VisionSystemTest, StationaryObserverReusesPolygon) {
 	buildWall(cw, {1500, 0}, {1500, 3000});
 
 	World world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 
@@ -500,6 +511,7 @@ TEST_F(VisionSystemTest, StationaryObserverReusesPolygon) {
 // used, with no polygon. Moving it moves the centre without touching the revision.
 TEST_F(VisionSystemTest, OutdoorSightShapeIsCircle) {
 	World world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 
 	EntityID observer = spawnObserver(world, {4.0F, 7.0F});
@@ -529,6 +541,7 @@ TEST_F(VisionSystemTest, SightShapePolygonRevisionTracksRebuilds) {
 	buildWall(cw, {1500, 0}, {1500, 3000});
 
 	World world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 
@@ -570,6 +583,7 @@ TEST_F(VisionSystemTest, SeenWallRememberedHiddenWallNot) {
 	SegmentId behind = buildWall(cw, {2500, 0}, {2500, 3000}); // x=2.5m, occluded by front
 
 	World world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 
@@ -591,6 +605,7 @@ TEST_F(VisionSystemTest, WallStubIsLeftOutOfThePolygonAndStillRemembered) {
 	const SegmentId	  stub = buildWall(cw, {3000, -250}, {3000, 250});
 
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 	const EntityID	observer = spawnObserver(world, {0.0F, 0.0F});
@@ -625,6 +640,7 @@ TEST_F(VisionSystemTest, LeadHoldsUnderFrameTimeJitter) {
 	ConstructionWorld cw;
 	buildWall(cw, {3000, -2000}, {3000, 2000});
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 	sys.setUpdateInterval(1);
@@ -653,6 +669,7 @@ TEST_F(VisionSystemTest, PlainObserverTakesThePolygonOnThePassAWallComesIntoReac
 		ConstructionWorld cw;
 		buildWall(cw, {40000, -halfLengthMm}, {40000, halfLengthMm});
 		World		  world;
+		world.registerSystem<TimeSystem>();
 		VisionSystem& sys = world.registerSystem<VisionSystem>();
 		sys.setConstructionWorld(&cw);
 		const EntityID	   observer = spawnObserver(world, {0.0F, 0.0F});
@@ -686,6 +703,7 @@ TEST_F(VisionSystemTest, LeadJitterAcrossAStepBoundaryRebuildsNone) {
 	ConstructionWorld cw;
 	buildWall(cw, {4000, -2000}, {4000, 2000});
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 	sys.setUpdateInterval(1);
@@ -716,6 +734,7 @@ namespace {
 // on pass 7: builds at passes 0, 5, 7 (the hitch), 12, 17, and 22.
 TEST_F(VisionSystemTest, HitchFrameLeadIsGoneAtTheNextStepBuild) {
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setUpdateInterval(1);
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
@@ -762,6 +781,7 @@ TEST_F(VisionSystemTest, TenTimesLeadIsGoneAtTheNextStepBuildAtOneTimes) {
 // build: nothing from before that build's pass is kept.
 TEST_F(VisionSystemTest, WalkingAgainAfterStandingStoresAFreshWalkersLead) {
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setUpdateInterval(1);
 	const EntityID walker = spawnObserver(world, {0.0F, 0.0F});
@@ -791,6 +811,7 @@ TEST_F(VisionSystemTest, OnlyShapeTunablesRebuildShapes) {
 	ConstructionWorld cw;
 	buildWall(cw, {3000, -2000}, {3000, 2000});
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 	spawnObserver(world, {0.0F, 0.0F});
@@ -816,6 +837,7 @@ TEST_F(VisionSystemTest, OpeningOnSeenWallRemembered) {
 	OpeningId door = addBuiltOpening(cw, wall, 0.5F, "Door");
 
 	World world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 
@@ -838,6 +860,7 @@ TEST_F(VisionSystemTest, DoorSeenSteeplyThroughItsGapRemembered) {
 	const OpeningId door = addBuiltOpening(cw, wall, 0.5F, "Door");
 
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 	const EntityID observer = spawnObserver(world, {1.2F, 0.3F});
@@ -858,6 +881,7 @@ TEST_F(VisionSystemTest, OpaqueOpeningSeenHeadOnFromEitherSideRemembered) {
 	const OpeningId shutter = addBuiltOpening(cw, wall, 0.5F, "Shutter");
 	for (const glm::vec2 where : {glm::vec2{0.5F, 1.5F}, glm::vec2{2.5F, 1.5F}}) {
 		World		  world;
+		world.registerSystem<TimeSystem>();
 		VisionSystem& sys = world.registerSystem<VisionSystem>();
 		sys.setConstructionWorld(&cw);
 		const EntityID observer = spawnObserver(world, where);
@@ -877,6 +901,7 @@ TEST_F(VisionSystemTest, OpaqueOpeningOnASlantedWallSeenHeadOnRemembered) {
 	const OpeningId shutter = addBuiltOpening(cw, wall, 0.5F, "Shutter");
 
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 	const EntityID observer = spawnObserver(world, {6.566F, -2.636F}); // 7 m off the right face's middle
@@ -898,6 +923,7 @@ TEST_F(VisionSystemTest, OpeningsBehindAWallNotRemembered) {
 	const OpeningId shutter = addBuiltOpening(cw, hidden, 0.75F, "Shutter");
 
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 	const EntityID observer = spawnObserver(world, {0.5F, 1.5F});
@@ -920,6 +946,7 @@ TEST_F(VisionSystemTest, LongWallSeenViaEdgeCrossing) {
 	SegmentId wall = buildWall(cw, {2000, -20000}, {2000, 20000});
 
 	World world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 
@@ -955,6 +982,7 @@ TEST_F(VisionSystemTest, StructurePassSkippingBackFacesSeesTheSameWalls) {
 	for (float x = -2.0F; x <= 13.0F; x += kGridMeters) {
 		for (float y = -2.0F; y <= 10.0F; y += kGridMeters) {
 			World		  world;
+			world.registerSystem<TimeSystem>();
 			VisionSystem& sys = world.registerSystem<VisionSystem>();
 			sys.setConstructionWorld(&cw);
 			const EntityID observer							 = spawnObserver(world, {x, y});
@@ -1002,6 +1030,7 @@ TEST_F(VisionSystemTest, OutdoorObserverRecordsNoStructures) {
 	buildWall(cw, {50000, 0}, {50000, 3000}); // 50m away, far outside default sight radius
 
 	World world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setConstructionWorld(&cw);
 
@@ -1038,6 +1067,7 @@ TEST_F(VisionSystemTest, RemovedEntityInViewIsForgotten) {
 	placeTargets(executor, processed, {targetPos});
 
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setPlacementData(&executor, &processed);
 
@@ -1065,6 +1095,7 @@ TEST_F(VisionSystemTest, PresentEntityInViewIsKept) {
 	placeTargets(executor, processed, {targetPos});
 
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setPlacementData(&executor, &processed);
 
@@ -1097,6 +1128,7 @@ TEST_F(VisionSystemTest, RemovedButOccludedEntityIsKept) {
 	placeTargets(executor, processed, {targetPos});
 
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setPlacementData(&executor, &processed);
 	sys.setConstructionWorld(&cw);
@@ -1132,6 +1164,7 @@ TEST_F(VisionSystemTest, RemovedButOutOfRadiusEntityIsKept) {
 	placeTargets(executor, processed, {targetPos});
 
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setPlacementData(&executor, &processed);
 
@@ -1168,6 +1201,7 @@ TEST_F(VisionSystemTest, ShoreNeverReconciled) {
 	}
 
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setPlacementData(&executor, &processed);
 
@@ -1199,6 +1233,7 @@ TEST_F(VisionSystemTest, EcsEntitiesInViewAreKeptWithoutChurn) {
 	placeTargets(executor, processed, {placedPos}); // a live index for the chunk the pile and storage container stand in
 
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setPlacementData(&executor, &processed);
 
@@ -1238,6 +1273,7 @@ TEST_F(VisionSystemTest, CratedItemIsNotRememberedAndRecratingForgetsIt) {
 	placeTargets(executor, processed, {{6.0F, 6.0F}}); // a live index for the chunk the item stands in
 
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setPlacementData(&executor, &processed);
 
@@ -1272,6 +1308,7 @@ TEST_F(VisionSystemTest, ShorePointsInSightAreRemembered) {
 	ASSERT_GT(shore.size(), 100U) << "the lake's shore, a point a meter";
 
 	World			world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem&	sys = world.registerSystem<VisionSystem>();
 	sys.setChunkManager(&chunks);
 	const glm::vec2 eye{48.0F, 20.0F}; // 12 m south of the lake
@@ -1318,6 +1355,7 @@ TEST_F(VisionSystemTest, LandingCrewKnowsTheLandingArea) {
 	placeTargets(executor, processed, {nearPlaced, farPlaced, cleared});
 
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setPlacementData(&executor, &processed);
 	sys.setConstructionWorld(&cw);
@@ -1349,6 +1387,7 @@ TEST_F(VisionSystemTest, LaterColonistDoesNotKnowTheLandingArea) {
 	placeTargets(executor, processed, {nearPlaced, inSight});
 
 	World		  world;
+	world.registerSystem<TimeSystem>();
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
 	sys.setPlacementData(&executor, &processed);
 	const EntityID member = spawnObserver(world, drop);

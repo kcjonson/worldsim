@@ -115,7 +115,7 @@ namespace world_sim {
 		void give(std::string_view type) { give(colonist, type); }
 		void give(ecs::EntityID who, std::string_view type) { thoughts->create({.colonist = who, .eventType = rules.type(type)}); }
 
-		void advanceMinutes(float minutes) { time->skipTime(minutes * 60.0); }
+		void advanceMinutes(float minutes) { time->skipTime(minutes * ecs::kSimulationSecondsPerGameMinute); }
 
 		// The day starts at 06:00. Slept on the ground at 06:00, soaked at 06:30, very hungry at 07:30, and
 		// bottled up three times by 08:00.

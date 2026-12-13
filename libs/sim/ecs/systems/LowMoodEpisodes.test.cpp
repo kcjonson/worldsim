@@ -793,7 +793,7 @@ namespace ecs::test {
 			}
 			Run result;
 			for (int step = 0; step < 80 && result.wanders.size() < 8; ++step) {
-				time->skipTime(15.0 * 60.0);
+				time->skipTime(15.0 * kSimulationSecondsPerGameMinute);
 				world->update(0.6F);
 				Task& task = *world->getComponent<Task>(low);
 				if (running(low, "common/wander")) {
@@ -1079,7 +1079,7 @@ namespace ecs::test {
 		const auto glaresOver = [&](int count, glm::vec2 at) {
 			const std::size_t before = thoughtsOf(low, "test_sighed");
 			for (int hour = 0; hour < count; ++hour) {
-				time->skipTime(60.0 * 60.0);
+				time->skipTime(60.0 * kSimulationSecondsPerGameMinute);
 				world->getComponent<Memory>(low)->rememberDynamicEntity(peer, human, at, time->simulationSeconds());
 				lookNow(low);
 				world->update(0.016F);
@@ -1106,11 +1106,11 @@ namespace ecs::test {
 		lookNow(low);
 		world->update(0.016F);
 		ASSERT_TRUE(running(low, "test/brood_here"));
-		time->skipTime(50.0 * 60.0);
+		time->skipTime(50.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		EXPECT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "50 game minutes in";
 		EXPECT_TRUE(running(low, "test/brood_here"));
-		time->skipTime(11.0 * 60.0);
+		time->skipTime(11.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "an hour in, it is over";
 		EXPECT_FALSE(running(low, "test/brood_here")) << "and his task with it";
@@ -1143,7 +1143,7 @@ namespace ecs::test {
 			world->update(1.0F);
 		}
 		EXPECT_FALSE(testing::isPerforming(*world->getComponent<Action>(low), "nap"));
-		time->skipTime(50.0 * 60.0);
+		time->skipTime(50.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "50 game minutes napping and walking";
 		EXPECT_FALSE(world->getComponent<LowMoodEpisode>(low)->actStartedAt.has_value());
@@ -1153,10 +1153,10 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_TRUE(testing::isPerforming(*world->getComponent<Action>(low), "brood"));
 		ASSERT_TRUE(world->getComponent<LowMoodEpisode>(low)->actStartedAt.has_value()) << "the act begins with the brood";
-		time->skipTime(50.0 * 60.0);
+		time->skipTime(50.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		EXPECT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "50 game minutes into the act, 100 from the pick";
-		time->skipTime(11.0 * 60.0);
+		time->skipTime(11.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "an hour into the act, it is over";
 		EXPECT_NE(heldThought(low, "test_relieved"), nullptr);
@@ -1192,10 +1192,10 @@ namespace ecs::test {
 		EXPECT_EQ(heldThought(stopped, "test_relieved"), nullptr);
 		EXPECT_NEAR(world->getComponent<MoodTendencies>(stopped)->cooldownEndsAt, time->simulationSeconds() + (4.0 * kSimulationSecondsPerGameHour), 2.0);
 
-		time->skipTime(50.0 * 60.0);
+		time->skipTime(50.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(wandering), nullptr) << "50 game minutes on the way";
-		time->skipTime(11.0 * 60.0);
+		time->skipTime(11.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(wandering), nullptr) << "an hour from the pick with no act begun: over";
 		EXPECT_FALSE(running(wandering, "test/brood_there"));
@@ -1371,11 +1371,11 @@ namespace ecs::test {
 		lookNow(low);
 		world->update(0.016F);
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr);
-		time->skipTime(50.0 * 60.0);
+		time->skipTime(50.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "it waits for the slumber 50 game minutes in";
 		EXPECT_FALSE(world->getComponent<LowMoodEpisode>(low)->started);
-		time->skipTime(11.0 * 60.0);
+		time->skipTime(11.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "an hour after the pick it is over";
 		EXPECT_EQ(heldThought(low, "test_relieved"), nullptr);

@@ -81,7 +81,6 @@ namespace ecs::test {
 
 		/// Game minutes past an episode's hours its end may come: the hours are asked at his decisions.
 		constexpr double kDecisionSlack = 0.7;
-		constexpr double kGameSecondsPerMinute = 60.0;
 
 		/// The work-group chains the shipped gathering work leaves out, named as the vocabulary's task groups name them,
 		/// which the groups need to read; a colonist ordered to the carry runs one, a task current_task(work) reads as
@@ -361,7 +360,7 @@ namespace ecs::test {
 
 		/// `count` game minutes pass, then the world updates with a decision's interval.
 		void minutes(float count) {
-			time->skipTime(count * 60.0);
+			time->skipTime(count * kSimulationSecondsPerGameMinute);
 			world->update(0.6F);
 		}
 
@@ -1138,7 +1137,7 @@ namespace ecs::test {
 		EXPECT_FALSE(run.received.contains(zed)) << "a sleeper is never picked";
 		EXPECT_EQ(thoughtsOf(zed, "got_an_earful"), 0U);
 		ASSERT_TRUE(run.firstAct.has_value());
-		EXPECT_LE((run.endedAt - *run.firstAct) / kGameSecondsPerMinute, 10.0 + kDecisionSlack) << "within 10 minutes of the first burst";
+		EXPECT_LE((run.endedAt - *run.firstAct) / kSimulationSecondsPerGameMinute, 10.0 + kDecisionSlack) << "within 10 minutes of the first burst";
 		EXPECT_LE(farthest, 1.0F + 0.05F) << "beside him at every burst";
 		EXPECT_GE(closest, 0.6F - 0.05F) << "not on top of him";
 		EXPECT_TRUE(claimedNothing) << "nothing of Rin's is his";
@@ -1279,7 +1278,7 @@ namespace ecs::test {
 			}
 		});
 		ASSERT_TRUE(turnedAt.has_value());
-		EXPECT_LE((*turnedAt - startedAt) / kGameSecondsPerMinute, 1.0 + kDecisionSlack) << "given up on within a game minute or so";
+		EXPECT_LE((*turnedAt - startedAt) / kSimulationSecondsPerGameMinute, 1.0 + kDecisionSlack) << "given up on within a game minute or so";
 		EXPECT_EQ(walkedOff.landed, 6U);
 		EXPECT_FALSE(walkedOff.received.contains(rin)) << "she never heard a burst";
 		EXPECT_EQ(walkedOff.received.at(tom).stings.size(), 6U);
@@ -1489,7 +1488,7 @@ namespace ecs::test {
 		EXPECT_EQ(run.received.at(rin).stings, (std::vector<float>{-1.0F, -1.0F, -1.0F, -2.0F, -2.0F, -2.0F, -3.0F, -3.0F, -4.0F, -4.0F}));
 		expectNoLineTwiceRunning(run.received.at(rin));
 		ASSERT_TRUE(run.firstAct.has_value());
-		EXPECT_LE((run.endedAt - *run.firstAct) / kGameSecondsPerMinute, 10.0 + kDecisionSlack) << "within 10 minutes of the first remark";
+		EXPECT_LE((run.endedAt - *run.firstAct) / kSimulationSecondsPerGameMinute, 10.0 + kDecisionSlack) << "within 10 minutes of the first remark";
 		ASSERT_EQ(toasts.size(), 1U);
 		EXPECT_EQ(toasts[0].second.text, "Sniping at Rin");
 		EXPECT_EQ(thoughtsOf(rin, "sniped_at"), 1U) << "one Log entry";
@@ -1566,7 +1565,7 @@ namespace ecs::test {
 			<< "Civility 4, furious";
 		expectNoLineTwiceRunning(run.received.at(rin));
 		ASSERT_TRUE(run.firstAct.has_value());
-		EXPECT_LE((run.endedAt - *run.firstAct) / kGameSecondsPerMinute, 15.0 + kDecisionSlack) << "within 15 minutes of the first burst";
+		EXPECT_LE((run.endedAt - *run.firstAct) / kSimulationSecondsPerGameMinute, 15.0 + kDecisionSlack) << "within 15 minutes of the first burst";
 		ASSERT_EQ(toasts.size(), 1U);
 		EXPECT_EQ(toasts[0].second.text, "Arguing with Rin");
 		expectRelief(bob, "said_my_piece", 3.0F, 6.0F);
@@ -1697,7 +1696,7 @@ namespace ecs::test {
 		EXPECT_FALSE(run.received.contains(sleeper)) << "a sleeper sees nothing";
 		EXPECT_EQ(thoughtsOf(bob, "gloomy_company"), 0U) << "not his own";
 		ASSERT_TRUE(run.firstAct.has_value());
-		EXPECT_LE((run.endedAt - *run.firstAct) / kGameSecondsPerMinute, 60.0 + kDecisionSlack) << "within the hour from the first spell";
+		EXPECT_LE((run.endedAt - *run.firstAct) / kSimulationSecondsPerGameMinute, 60.0 + kDecisionSlack) << "within the hour from the first spell";
 		ASSERT_EQ(toasts.size(), 1U);
 		EXPECT_EQ(toasts[0].second.text, "Moping");
 		EXPECT_EQ(world->getComponent<Thoughts>(bob)->heldIds.size(), 0U) << "no relief";

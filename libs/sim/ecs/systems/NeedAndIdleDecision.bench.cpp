@@ -196,7 +196,7 @@ namespace {
 			bush.capabilities.harvestable = assets::HarvestableCapability{};
 			bush.capabilities.harvestable->yieldDefName = kBerryDef;
 			bush.capabilities.harvestable->destructive = false;
-			bush.capabilities.harvestable->regrowthTime = 600.0F;
+			bush.capabilities.harvestable->regrowthTime = 36000.0F;
 			registry.registerTestDefinition(std::move(bush));
 
 			assets::AssetDefinition water;

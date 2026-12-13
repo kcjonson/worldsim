@@ -161,9 +161,8 @@ namespace ecs {
 			});
 		}
 		if (vision != nullptr) {
-			const TimeSystem*  time		 = world->tryGetSystem<TimeSystem>();
 			// The player's speed alone, as walking.
-			const double	   timeScale = time != nullptr ? static_cast<double>(time->speedScale()) : 1.0;
+			const double	   timeScale = static_cast<double>(world->getSystem<TimeSystem>().speedScale());
 			const std::int64_t tolerance = vision::SightFeed::legToleranceMm(vision->sightTunables().softLegToleranceMm, timeScale);
 			const std::int64_t rimEaseMm = vision->sightTunables().rimEaseMm;
 			for (auto [entity, position, member, memory] : world->view<Position, ColonyMember, Memory>()) {

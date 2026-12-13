@@ -16,12 +16,11 @@
 namespace world_sim {
 
 std::string workTimeText(float actionSeconds) {
-	constexpr double kGameSecondsPerMinute = 60.0;
 	if (actionSeconds <= 0.0F) {
 		return gameDurationText(0.0);
 	}
 	// Any work at all reads as at least a minute.
-	return gameDurationText(std::max(kGameSecondsPerMinute, static_cast<double>(actionSeconds)) / ecs::kSimulationSecondsPerGameHour);
+	return gameDurationText(std::max(ecs::kSimulationSecondsPerGameMinute, static_cast<double>(actionSeconds)) / ecs::kSimulationSecondsPerGameHour);
 }
 
 std::string materialLineText(const MaterialRequirement& need) {
