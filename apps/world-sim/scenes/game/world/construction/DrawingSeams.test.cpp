@@ -1128,7 +1128,16 @@ TEST_F(DrawingSeamRoomTest, ADoorKeepsTheOpeningMarginFromAClosure) {
 				if (doorFirst) {
 					ASSERT_NE(built.addOpening(seamWall, doorAt, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 					const std::vector<std::string> refused = eastWalls();
-					EXPECT_EQ(refused.empty(), taken) << (refused.empty() ? "taken" : refused.front());
+					if (taken) {
+						EXPECT_TRUE(refused.empty()) << refused.front();
+					} else {
+						EXPECT_EQ(
+							refused,
+							std::vector<std::string>{
+								"Invalid point: " + construction::validationReason(construction::ValidationCode::WallEndsOnOpening)
+							}
+						) << "the east top wall's end would close against the door";
+					}
 				} else {
 					ASSERT_TRUE(eastWalls().empty());
 					const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), built);
@@ -1136,6 +1145,72 @@ TEST_F(DrawingSeamRoomTest, ADoorKeepsTheOpeningMarginFromAClosure) {
 					EXPECT_EQ(verdict.ok(), taken) << construction::validationReason(verdict.code);
 				}
 			}
+		}
+	}
+}
+
+// Two squares touching at a corner, each walled whole: the corner closure joins the two corners' junctions, and
+// its stretch reaches every wall at them, not only the two it names. A door on the other wall of A's corner, within
+// the opening margin of the closure, refuses B's loop at the click that would close on it; the same door at that
+// wall's far end does not.
+TEST_F(DrawingSeamRoomTest, ADoorOnAThirdWallAtACornerClosureRefusesTheNeighboursLoop) {
+	const std::vector<std::array<float, 4>> rectangles{{-4.0F, -4.0F, 4.0F, 4.0F}, {0.0F, 0.0F, 4.0F, 4.0F}};
+	freshTool(48.0F);
+	std::vector<construction::FoundationId> ids = layOut(rectangles, 0.0F);
+	ASSERT_TRUE(wallRound(ids[0], 0, 1, std::nullopt).refusals.empty());
+	ASSERT_TRUE(wallRound(ids[1], 0, 1, std::nullopt).refusals.empty());
+	const construction::ConstructionWorld&		 walled = drawing->world();
+	const std::vector<construction::SeamClosure> closures = construction::seamClosures(walled, construction::SeamWalls::Every);
+	const auto									 corner = std::ranges::find_if(closures, [](const construction::SeamClosure& closure) {
+		  return closure.shape == construction::SeamClosureShape::CornerToCorner;
+	  });
+	ASSERT_NE(corner, closures.end());
+	// A's end of the closure, and the wall there that the closure does not name.
+	const bool					  aEnd = walled.getSegment(corner->wall)->hostFoundation == ids[0];
+	const construction::VertexId  joint = aEnd ? corner->end : corner->partnerEnd;
+	const construction::SegmentId named = aEnd ? corner->wall : corner->partner;
+	construction::SegmentId		  third = construction::kInvalidSegment;
+	for (const construction::SegmentId id : walled.getVertex(joint)->segments) {
+		if (id != named) {
+			third = id;
+		}
+	}
+	ASSERT_NE(third, construction::kInvalidSegment);
+	const std::optional<std::pair<double, double>> stretch = construction::seamClosureStretch(walled, *corner, third);
+	ASSERT_TRUE(stretch.has_value()) << "the closure reaches the third wall";
+	const construction::WallSegment& thirdWall = *walled.getSegment(third);
+	const cedar::Vec2				 first = geometry::dequantize(walled.getVertex(thirdWall.v0)->pos);
+	const cedar::Vec2				 second = geometry::dequantize(walled.getVertex(thirdWall.v1)->pos);
+	const glm::vec2					 start{first.x, first.y};
+	const glm::vec2					 end{second.x, second.y};
+	const double					 length = glm::distance(start, end) * 1000.0;
+	const double reach = (0.45 + static_cast<double>(assets::ConstructionRegistry::Get().constraints().openingMarginMeters)) * 1000.0;
+	const bool	 jointAtStart = thirdWall.v0 == joint;
+	// The door's centre a centimetre inside its reach of the stretch, from the joint's end.
+	const double	nearMm = jointAtStart ? stretch->second + reach - 10.0 : stretch->first - reach + 10.0;
+	const float		nearT = static_cast<float>(nearMm / length);
+	const float		farT = jointAtStart ? 0.8F : 0.2F;
+	const glm::vec2 thirdMiddle = (start + end) * 0.5F;
+
+	for (const bool nearTheCorner : {true, false}) {
+		SCOPED_TRACE(nearTheCorner ? "the door near the corner" : "the door at the wall's far end");
+		freshTool(48.0F);
+		ids = layOut(rectangles, 0.0F);
+		ASSERT_TRUE(wallRound(ids[0], 0, 1, std::nullopt).refusals.empty());
+		const construction::SegmentId doorWall = wallNear(thirdMiddle);
+		ASSERT_NE(
+			drawing->world().addOpening(doorWall, nearTheCorner ? nearT : farT, "Door", "Wood", "Regular"), construction::kInvalidOpening
+		);
+		const Loop loop = wallRound(ids[1], 0, 1, std::nullopt);
+		if (nearTheCorner) {
+			ASSERT_FALSE(loop.refusals.empty()) << "B's loop is taken";
+			EXPECT_EQ(
+				loop.refusals.front().text,
+				"Invalid point: " + construction::validationReason(construction::ValidationCode::WallEndsOnOpening)
+			);
+		} else {
+			EXPECT_TRUE(loop.refusals.empty()) << loop.refusals.front().text;
+			EXPECT_TRUE(loop.closed);
 		}
 	}
 }

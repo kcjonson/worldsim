@@ -45,6 +45,15 @@ namespace construction {
 			return box;
 		}
 
+		// A box round the band of the wall from `start` to `end` with half thickness `half`, from its ends alone: it
+		// holds the band, so a wall whose box reaches no seam has a band that reaches none.
+		Box reachBoxOf(const Vec2i64& start, const Vec2i64& end, std::int64_t half) {
+			return {
+				{std::min(start.x, end.x) - half, std::min(start.y, end.y) - half},
+				{std::max(start.x, end.x) + half, std::max(start.y, end.y) + half}
+			};
+		}
+
 		// Whether two boxes come within `gap` of each other on both axes: false only when no two points of them can.
 		bool boxesWithin(const Box& first, const Box& second, std::int64_t gap) {
 			return first.low.x - gap <= second.high.x && second.low.x - gap <= first.high.x && first.low.y - gap <= second.high.y &&
@@ -100,11 +109,12 @@ namespace construction {
 				}
 				const Vec2i64& start = world.getVertex(segment.v0)->pos;
 				const Vec2i64& end = world.getVertex(segment.v1)->pos;
-				geometry::Ring band = geometry::band(start, end, *half);
-				const Box	   box = boxOf(band);
-				if (!neighbourhood.reaches(box.low, box.high)) {
+				const Box	   reach = reachBoxOf(start, end, *half);
+				if (!neighbourhood.reaches(reach.low, reach.high)) {
 					continue;
 				}
+				geometry::Ring band = geometry::band(start, end, *half);
+				const Box	   box = boxOf(band);
 				walls.push_back(
 					{.id = segment.id,
 					 .startVertex = segment.v0,
@@ -857,8 +867,8 @@ namespace construction {
 			return closures;
 		}
 		// A wall the scene leaves out, standing nowhere near a seam, leaves every closure as it is.
-		const Box box = boxOf(geometry::band(first->pos, second->pos, preset->halfThicknessMm));
-		if (!neighbourhood.reaches(box.low, box.high)) {
+		const Box reach = reachBoxOf(first->pos, second->pos, preset->halfThicknessMm);
+		if (!neighbourhood.reaches(reach.low, reach.high)) {
 			return closures;
 		}
 		scratch = closuresOf(*world, seamScene(*world, neighbourhood, SeamWalls::Built, segment));

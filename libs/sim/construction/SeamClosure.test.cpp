@@ -605,6 +605,43 @@ namespace {
 		}
 	}
 
+	// Two squares that meet, the last wall of one its seam wall, back to back with the neighbour's seam wall
+	// already built, while the neighbour is open along its far side: that wall shuts in its own square only, so
+	// its builders stand on the neighbour's open ground, past the neighbour's wall. The same whichever square's
+	// seam wall is the last one, so whichever of the two back to back walls is built first.
+	TEST_F(SeamBlockTest, ASeamWallClosingItsSquareIsBuiltFromTheNeighboursOpenGround) {
+		for (const bool aLast : {true, false}) {
+			SCOPED_TRACE(aLast ? "A's seam wall last" : "B's seam wall last");
+			world = ConstructionWorld{};
+			const FoundationId a = square(0, 0, 4, 4);
+			const FoundationId b = square(4, 0, 4, 4);
+			const FoundationId closing = aLast ? a : b;
+			const FoundationId open = aLast ? b : a;
+			const std::size_t  seamEdge = aLast ? 1 : 3;
+			const std::size_t  openEdge = 2;
+			for (std::size_t edge = 0; edge < 4; ++edge) {
+				if (edge != seamEdge) {
+					flushWall(closing, edge);
+				}
+				if (edge != openEdge) {
+					flushWall(open, edge);
+				}
+			}
+			flushWall(closing, seamEdge);
+			const SegmentId last = world.segments().back().id;
+			world.setSegmentState(last, FoundationState::Blueprint);
+
+			const WallClosure closure(world, last);
+			ASSERT_EQ(closure.stands().size(), 1U) << "one side has a way out";
+			EXPECT_EQ(closure.stands().front().outward.x > 0.0F, aLast) << "toward the neighbour";
+			const glm::vec2 inClosing = aLast ? glm::vec2{2.0F, 2.0F} : glm::vec2{6.0F, 2.0F};
+			const glm::vec2 inOpen = aLast ? glm::vec2{6.0F, 2.0F} : glm::vec2{2.0F, 2.0F};
+			EXPECT_TRUE(closure.shutsIn(inClosing));
+			EXPECT_FALSE(closure.shutsIn(inOpen));
+			EXPECT_TRUE(closure.stands().front().onSide(inOpen));
+		}
+	}
+
 	// Two flush walls back to back, the second up to the seam slack further from the seam than flush, still close
 	// the slot between them: the bands up to 8 mm apart. A millimetre past the slack, they do not.
 	TEST_F(SeamBlockTest, WallsBackToBackCloseOutToTheSlack) {
