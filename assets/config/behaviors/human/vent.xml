@@ -37,9 +37,11 @@
   </chain>
 
   <!-- Drawn at the pick, again before every burst, and on the way once a game minute. Range: 30 m, a starting value,
-       measured to where each stands now. An awake colony member he saw lately: nearer first; the one he vented at last,
-       worth 9 m nearer, so he stays with a listener beside him at least 9 times in 10 and turns to one much nearer;
-       one he gave up walking after, 20 m farther; one whose doings lift him. -->
+       measured to where each stands now. An awake colony member he saw lately: nearer first; the one his latest burst
+       went to, worth 9 m nearer once a burst has landed; one he gave up walking after, 20 m farther; one whose doings
+       lift him, up to 3 m nearer when that is the whole of what he feels. With neither the cause of his mood, he stays
+       with a listener beside him 10 times in 11 and turns to one 2 m off from one 15 m off 5 times in 6; with the other
+       the whole cause he stays 7 times in 8, and with the one he is on the whole cause he turns 2 times in 3. -->
   <query id="who_to_vent_to" pick="weighted">
     <from kind="colonist"/>
     <exclude fact="distance" above="30"/>

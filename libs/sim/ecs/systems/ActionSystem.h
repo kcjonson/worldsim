@@ -451,9 +451,6 @@ private:
 	/// The target a `go` walks to: its query's pick, or the option's target it names. Unresolved when there is none.
 	[[nodiscard]] ChainTarget goTarget(const ChainActor& actor, const assets::GoStep& step);
 
-	/// A `go`'s query asked for him where he stands, with `alternates` more of its survivors ranked after the pick.
-	[[nodiscard]] queries::QueryResult askGoQuery(const ChainActor& actor, const assets::GoStep& step, uint32_t alternates);
-
 	/// A `go` walked to `target`: the claims the `do` after it names are taken on it. False (logged) when they cannot be.
 	bool claimForGo(const ChainActor& actor, const ChainTarget& target);
 

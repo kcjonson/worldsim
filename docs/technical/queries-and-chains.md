@@ -2462,9 +2462,10 @@ chain, as a burst with no act has no flash, no clock, and no end, and so does a 
 nobody, as nobody is about to take the next; the episode ends with what landed. A run whose `<think
 to="witnesses">` comes before its first action and reaches nobody (a spell of moping nobody sees begin)
 is no burst: when the effect chain's first step is a `go` that asks a query, the runner gives up on the
-creature it walked to and runs the chain again at once, drawing again, with no time spent on the act. Three
-such draws in one update wait for the next, so a creature in range who cannot see him holds him only until
-the episode's limit on an act's start. The `<ends hours>` count from the first burst's act and are not
+creature it walked to and runs the chain again at once, drawing again, with no time spent on the act. After
+three such draws in one update he stands where he is for a game minute, then draws afresh with those he gave
+up on for not seeing him counted as any others, so a creature in range who cannot see him costs a few draws a
+minute and holds him only until the episode's limit on an act's start. The `<ends hours>` count from the first burst's act and are not
 started again by a later run.
 
 ```xml
@@ -2505,7 +2506,10 @@ where he stands, so the query's rows decide who each burst goes to: a range as a
 above>`, a lean as `latest_target`, `went_to`, and `gave_up_on` weights beside a distance weight. A creature
 candidate is measured where it stands at the draw, not where it was last seen; the sighting window only
 decides who is known. The weighted pick gives each candidate its score less the lowest, plus one, over
-the total, so two candidates whose scores differ by `d` are drawn `(1 + d) : 1`. The shipped four:
+the total, so two candidates whose scores differ by `d` are drawn `(1 + d) : 1`. The shipped four, with
+the odds for two colonists neither of whom is the cause of his mood (a whole cause moves Vent's by its
+`mood_source` +3, Snipe's and Argue's by -6, as [Mood](../design/game-systems/colonists/mood.md) ruling 34
+tables):
 
 | Behavior | Range | Distance | `latest_target` | `went_to` | `gave_up_on` | Effect |
 |---|---|---|---|---|---|---|
@@ -2514,8 +2518,9 @@ the total, so two candidates whose scores differ by `d` are drawn `(1 + d) : 1`.
 | Argue | 30 m | -1 a metre | +9 | | -20 | as Vent |
 | Spread gloom | 30 m | -0.5 a metre | | -12 | -20 | each spell a colonist has had counts as 24 m farther: one with none 12 m off over one with a spell 2 m off 8 in 9 |
 
-The walk to a burst's creature is looked at once a game minute (`checkBurstWalk`). One out of the query's
-range then is drawn again; one in range whose distance has not closed by 1 m over that minute is given up
+The walk to a burst's creature is looked at once a game minute (`checkBurstWalk`). One standing out of the
+query's range then (its live position beyond the query's `<exclude fact="distance" above>`, however many
+others are in range) is drawn again; one in range whose distance has not closed by 1 m over that minute is given up
 on (`gave_up_on` for the rest of the walk and the draws until a burst lands) and drawn again, so a talker does
 not trail a walker round the map. A draw that keeps him on the same creature walks on; one that draws
 nobody ends the chain. A creature who dies or is unloaded before his burst lands sends the run back to its

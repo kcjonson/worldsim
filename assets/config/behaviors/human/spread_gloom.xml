@@ -29,7 +29,7 @@
   <!-- Drawn at the pick, again before every spell, and on the way once a game minute. Range: 30 m, a starting value, as
        far as he sees, measured to where each stands now. An awake colony member he saw lately: nearer first; each spell
        he has moped beside a colonist counts as 24 m farther, so an unvisited one 12 m off is picked over a visited one
-       2 m off at least 3 times in 4, and one 28 m off is not; one he gave up on, 40 m farther. -->
+       2 m off 8 times in 9, and one 28 m off only 1 time in 3; one he gave up on, 40 m farther. -->
   <query id="someone_to_mope_near" pick="weighted">
     <from kind="colonist"/>
     <exclude fact="distance" above="30"/>

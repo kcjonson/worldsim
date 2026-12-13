@@ -35,8 +35,11 @@
   </chain>
 
   <!-- Drawn at the pick, again before every remark, and on the way once a game minute. Range: 20 m, a starting value,
-       measured to where each stands now. An awake colony member he saw lately: nearer first; the one he sniped at last,
-       worth 9 m nearer; one he gave up walking after, 20 m farther; one whose doings pull him down. -->
+       measured to where each stands now. An awake colony member he saw lately: nearer first; the one his latest remark
+       went to, worth 9 m nearer once a remark has landed; one he gave up walking after, 20 m farther; one whose doings
+       pull him down, up to 6 m nearer when that is the whole of what he feels. With neither the cause of his mood, he
+       stays with one beside him 10 times in 11 and turns to one 2 m off from one 15 m off 5 times in 6; with the other
+       the whole cause he stays 4 times in 5, and with the one he is on the whole cause he turns only 1 time in 4. -->
   <query id="who_to_snipe_at" pick="weighted">
     <from kind="colonist"/>
     <exclude fact="distance" above="20"/>

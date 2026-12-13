@@ -79,9 +79,13 @@ namespace ecs {
 		/// Each colonist a landed burst's walk went to, with how many; and the one the latest went to.
 		std::vector<BurstReceiver> visited;
 		EntityID				   latestVisited = kInvalidEntity;
-		/// The colonists he gave up on since the latest burst landed: one he walked after without closing on, or one he
-		/// reached with nobody there to see the spell.
+		/// The colonists he gave up on since the latest burst landed, one he walked after without closing on; and, apart, one
+		/// he reached with nobody there to see the spell begin, forgotten when he has waited for someone to see him.
 		std::vector<EntityID> gaveUpOn;
+		std::vector<EntityID> unseenBy;
+		/// Until when, on TimeSystem::simulationSeconds, he stands where he is after the picks of one update found nobody to
+		/// see a spell begin; 0 when he is not waiting.
+		double unseenWaitUntil = 0.0;
 		/// When the walk to a burst's colonist was last looked at, and how far off that colonist was then.
 		double walkCheckedAt = 0.0;
 		float  walkCheckMeters = 0.0F;
@@ -96,14 +100,15 @@ namespace ecs {
 			return 0;
 		}
 
-		/// The run under way landed after a walk to `colonist`: one more visit, and nobody given up on any more.
+		/// The run under way landed after a walk to `colonist`: one more visit, and the colonists given up on are cleared.
 		void visit(EntityID colonist) {
 			latestVisited = colonist;
 			gaveUpOn.clear();
-			for (BurstReceiver& visit : visited) {
-				if (visit.colonist == colonist) {
-					++visit.heard;
-					visit.lastRun = run;
+			unseenBy.clear();
+			for (BurstReceiver& earlier : visited) {
+				if (earlier.colonist == colonist) {
+					++earlier.heard;
+					earlier.lastRun = run;
 					return;
 				}
 			}
@@ -111,7 +116,7 @@ namespace ecs {
 		}
 
 		[[nodiscard]] bool gaveUpOnColonist(EntityID colonist) const {
-			return std::ranges::find(gaveUpOn, colonist) != gaveUpOn.end();
+			return std::ranges::find(gaveUpOn, colonist) != gaveUpOn.end() || std::ranges::find(unseenBy, colonist) != unseenBy.end();
 		}
 
 		/// The bursts `colonist` has received.
