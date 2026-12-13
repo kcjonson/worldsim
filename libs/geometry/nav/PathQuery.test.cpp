@@ -1931,7 +1931,23 @@ TEST(PathQuery, HeldSetterBesideAnUnheldCornerIsMeasured) {
 	const NavMesh							mesh = buildRefereeMesh(rects, true);
 	const std::unordered_set<std::uint64_t> held = knowing({40, 41, 42, 43, 45, 46, 48, 49});
 	const std::unordered_set<std::uint64_t> doors;
-	EXPECT_TRUE(pathThrough(mesh, {1421, 1453}, {3019, 1218}, 300, BeliefFilter{&held, &doors}).reachable);
+	// The guarded case is in the mesh: a floor apex at an unheld wall's corner whose stored width
+	// refuses the disc and was set by a held wall.
+	int guarded = 0;
+	for (const NavTriangle& triangle : mesh.triangles) {
+		for (std::size_t apex = 0; apex < 3 && triangle.faceBlocker == kNoBlocker; ++apex) {
+			const std::int64_t setter = triangle.edgePairWallWidthBlocker[apex];
+			const std::int64_t corner = triangle.apexWallBlocker[apex];
+			guarded += triangle.edgePairWallWidthMm[apex] < 600 && setter > 0 && held.count(static_cast<std::uint64_t>(setter)) != 0 && corner > 0 &&
+							   held.count(static_cast<std::uint64_t>(corner)) == 0
+						   ? 1
+						   : 0;
+		}
+	}
+	EXPECT_GT(guarded, 0);
+	const PathResult walk = pathThrough(mesh, {1421, 1453}, {3019, 1218}, 300, BeliefFilter{&held, &doors});
+	EXPECT_TRUE(walk.reachable);
+	EXPECT_GT(walk.clearanceReads, 0) << "the free-apex rule reads the corner's faces";
 }
 
 // A wall the belief does not hold, filling the 450 mm slot between two it does, with more it does

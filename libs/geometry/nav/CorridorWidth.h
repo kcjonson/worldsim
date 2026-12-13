@@ -21,8 +21,8 @@
 // All obstacles are filled polygons, so every obstacle vertex has incident obstacle edges (no
 // bare point obstacles); the edge-based search captures every obstacle the disc must round.
 //
-// widthAt also names the blocked face whose obstacle edge or vertex set the width, so a caller can
-// tell what an obstacle the width was measured to. clearOfObstacles is the same kind of walk
+// widthAt also names the blocked face whose obstacle edge or vertex set the width, so a caller
+// can tell which obstacle the width was measured to. clearOfObstacles is the same kind of walk
 // asking only whether a point is a given distance clear of every obstacle edge; anyAroundVertex
 // walks a vertex's fan as obstacleFaceAtVertex does.
 //
@@ -42,16 +42,17 @@ namespace geometry::nav::corridor {
 
 	// No face: what an edge or vertex that is no obstacle's gives, and the face of a width nothing
 	// set. Outside the mesh is face -1.
-	constexpr std::int32_t kNoFace = -2;
+	constexpr std::int32_t kNoFace		= -2;
 	constexpr std::int32_t kOutsideMesh = -1;
 
-	// Edge e of triangle ti is an obstacle edge iff exactly one of the two faces it separates is
-	// blocked. Outside the mesh (neighbor == -1) is blocked. The blocked one of the two, or kNoFace.
+	// The blocked face of edge e of triangle ti when the edge is an obstacle edge, else kNoFace.
+	// An edge is an obstacle edge iff exactly one of the two faces it separates is blocked, and
+	// outside the mesh (neighbor == -1) is blocked, so the mesh edge's face is kOutsideMesh.
 	template <typename Blocked>
 	std::int32_t obstacleFaceOfEdge(const NavView& view, Blocked& blocked, std::int32_t ti, int e) {
-		const bool		   self = blocked(ti);
+		const bool		   self		= blocked(ti);
 		const std::int32_t neighbor = view.triangle(ti).neighbor[static_cast<std::size_t>(e)];
-		const bool		   other = neighbor < 0 || blocked(neighbor);
+		const bool		   other	= neighbor < 0 || blocked(neighbor);
 		if (self == other) {
 			return kNoFace;
 		}

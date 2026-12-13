@@ -3,9 +3,9 @@
 // RouteQueue: route searches under a per-tick work budget. A request is a ticket; each slice
 // does a fixed amount of search work (SearchState::work: expansions, and the triangles the
 // wall-clearance gate asks about) shared among the pending requests, and a search carries on
-// across slices until it ends, Found or Exhausted. Nothing caps a search. The work is a count, never a clock, so the slice an answer is ready on depends
-// only on the requests, cancels, patch reports, and the fixed counts, never on the machine
-// or its load.
+// across slices until it ends, Found or Exhausted. Nothing caps a search. The work is a
+// count, never a clock, so the slice an answer is ready on depends only on the requests,
+// cancels, patch reports, and the fixed counts, never on the machine or its load.
 //
 // Geometry only: it reads a NavView and PatchReports and knows nothing of who asks.
 //

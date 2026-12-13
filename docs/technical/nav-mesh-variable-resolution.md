@@ -690,10 +690,14 @@ nothing, being the distance to the edge of the walled block round it, and the pa
 Elsewhere, where it does not admit him, the path search judges the pair against his belief:
 - A belief that holds no wall takes the stored width as it is.
 - A belief that holds the blocker the all-walls width was measured to, on a face no door spans,
-  has exactly that width there, so its refusal stands without a search, unless the apex is the
-  corner of a wall the belief does not hold (the wall at each apex is stored too,
-  `apexWallBlocker`, with a sentinel where walls meet or a door spans a face). The truth holds
-  every blocker, and so does a colonist's memory that has seen every wall.
+  has exactly that width there, so it refuses without a width search unless the free-apex rule
+  below admits. The wall at each apex is stored too (`apexWallBlocker`): when the belief holds it,
+  the refusal is read from the stored fields alone. An apex is mixed when the faces round it carry
+  more than one wall or a door span, as at every junction (a ring of its own with a group tag,
+  meeting each segment's band), at a seam closure, and at a door jamb; there the faces round the
+  apex are asked of the belief, and when none is a wall it walks on (an unseen wall, or a door it
+  knows) the refusal stands with no width search. The truth holds every blocker, and so does a
+  colonist's memory that has seen every wall, which measures nothing but door spans.
 - At the corner of a wall the belief does not hold, the pair admits when the corner is at least
   his radius from every obstacle edge the belief holds (`corridor::clearOfObstacles`, exact on
   squares).
@@ -702,9 +706,10 @@ Elsewhere, where it does not admit him, the path search judges the pair against 
   his diameter, and a pair narrower than him is refused.
 
 A junction or seam closure counts when the belief knows any wall of its group. Every triangle the
-gate asks the belief about is reported as touched, so a patch there restarts the search; its answer
-is kept for the search, as is each pair's verdict, and the asks count as work. The gate runs after the cheaper discards (the
-cost cap, a beaten label), so it is asked only of pairs the search would otherwise take.
+gate asks the belief about is reported as touched, so a patch there restarts the search. Its answer
+is kept for the search, as is each pair's verdict, and the asks count as work. The gate runs after
+the cheaper discards (the cost cap, a beaten label), so it is asked only of pairs the search would
+otherwise take.
 
 What this leaves, as behaviour:
 - The start and goal triangles are exempt from the width gates, for walls as for water and placed

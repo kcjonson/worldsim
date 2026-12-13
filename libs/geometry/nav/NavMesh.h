@@ -45,10 +45,11 @@
 // distance to the edge of the blocked region round it), and a path query measures those.
 // edgePairWallWidthBlocker[i] is the blocker of the face whose edge or corner set the
 // bound: a belief that holds it, on a face no door spans, has exactly the bound as its
-// width there, unless the apex is the corner of a wall the belief does not hold, where a
-// disc can pass over the corner. apexWallBlocker[i] names the wall at the apex for that. A path query admits a pair the bound admits,
-// refuses one whose bound was set by a blocker its belief holds, and measures the rest against the walls its belief holds (PathQuery.cpp),
-// so no gap between walls narrower than the agent is routed.
+// width there. Only the free-apex rule can admit past it, at the corner of a wall the
+// belief does not hold; apexWallBlocker[i] names the wall at the apex for that. A path
+// query admits a pair the bound admits, refuses one whose bound a held blocker set where
+// no free corner can admit it, and measures the rest against the walls its belief holds
+// (PathQuery.cpp), so no gap between walls narrower than the agent is routed.
 
 namespace geometry::nav {
 
@@ -137,17 +138,6 @@ namespace geometry::nav {
 		// knowledge obstacles. kUnconstrainedWidth when no such obstacle pinches it.
 		std::array<std::int64_t, 3> edgePairWidthMm = {kUnconstrainedWidth, kUnconstrainedWidth,
 													   kUnconstrainedWidth};
-		// The same width against every face that is not floor, walls and doors included.
-		std::array<std::int64_t, 3> edgePairWallWidthMm = {kUnconstrainedWidth, kUnconstrainedWidth, kUnconstrainedWidth};
-		// The blocker of the face whose obstacle edge or corner set edgePairWallWidthMm[i]:
-		// kMeshEdgeBlocker for the mesh's edge, kNoBlocker for a width nothing constrains.
-		std::array<std::int64_t, 3> edgePairWallWidthBlocker = {kNoBlocker, kNoBlocker, kNoBlocker};
-		// Bit i: that face is a door span, which a belief can open though it holds the blocker.
-		std::uint8_t wallWidthBlockerIsDoor = 0;
-		// The wall on the faces round vertex i: kNoBlocker for none, kMixedWallsBlocker for
-		// more than one or for a face a door spans, else the one blocker every wall face there
-		// carries.
-		std::array<std::int64_t, 3> apexWallBlocker = {kNoBlocker, kNoBlocker, kNoBlocker};
 		// Door clear width (mm) when edge i is a door portal, else kUnconstrainedWidth.
 		// Threaded from DoorPortal::clearWidthMm; the A* gates a door crossing by it.
 		std::array<std::int64_t, 3> edgeClearWidthMm = {kUnconstrainedWidth, kUnconstrainedWidth,
@@ -164,6 +154,21 @@ namespace geometry::nav {
 		// Pathable door's openingId when this triangle is inside that door's footprint
 		// (faceBlocker is then the hosting segment id); else kNoOpening.
 		std::int64_t faceOpening = kNoOpening;
+
+		// The wall gate's stored state, after the fields every search reads (the faces' tags sit
+		// where the hot loop expects them, in the first two cache lines).
+		// The same width as edgePairWidthMm against every face that is not floor, walls and
+		// doors included.
+		std::array<std::int64_t, 3> edgePairWallWidthMm		 = {kUnconstrainedWidth, kUnconstrainedWidth, kUnconstrainedWidth};
+		// The blocker of the face whose obstacle edge or corner set edgePairWallWidthMm[i]:
+		// kMeshEdgeBlocker for the mesh's edge, kNoBlocker for a width nothing constrains.
+		std::array<std::int64_t, 3> edgePairWallWidthBlocker = {kNoBlocker, kNoBlocker, kNoBlocker};
+		// The wall on the faces round vertex i: kNoBlocker for none, kMixedWallsBlocker for more
+		// than one or for a face a door spans, else the one blocker every wall face there carries.
+		std::array<std::int64_t, 3> apexWallBlocker			 = {kNoBlocker, kNoBlocker, kNoBlocker};
+		// Bit i: the face that set edgePairWallWidthMm[i] is a door span, which a belief can open
+		// though it holds the blocker.
+		std::uint8_t wallWidthBlockerIsDoor = 0;
 	};
 
 	// --- Face-walkable predicates (shared truth/terrain/belief logic) ------------
@@ -488,10 +493,10 @@ namespace geometry::nav {
 	// at the apex (apexWallBlocker).
 	struct CorridorWidths {
 		std::int64_t commonKnowledge = kUnconstrainedWidth;
-		std::int64_t allWalls = kUnconstrainedWidth;
+		std::int64_t allWalls		 = kUnconstrainedWidth;
 		std::int64_t allWallsBlocker = kNoBlocker;
-		bool		 allWallsDoor = false;
-		std::int64_t apexWall = kNoBlocker;
+		bool		 allWallsDoor	 = false;
+		std::int64_t apexWall		 = kNoBlocker;
 	};
 
 	// Sets apex `apex` of t's stored widths; whether any changed.

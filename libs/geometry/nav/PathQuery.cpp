@@ -401,8 +401,10 @@ namespace geometry::nav {
 		//  - A pair it admits fits under any belief, and a belief that holds no wall has the stored
 		//    width as its own: both admit with nothing read.
 		//  - A belief that holds the blocker the all-walls width was measured to, on a face no door
-		//    spans, has that width exactly, so its refusal stands unread, unless the apex is the
-		//    corner of a wall it does not hold (the free apex below). The truth holds every
+		//    spans, has that width exactly, so only the free apex below can admit past it. Where
+		//    the stored wall at the apex is held too, the refusal stands unread; at a mixed apex
+		//    (several walls, or a door span) the faces round it are asked, and with no wall there
+		//    the belief walks on, the refusal stands without a width search. The truth holds every
 		//    blocker.
 		// From a wall face the belief crosses, the all-walls width is measured from inside the
 		// wall and bounds nothing, so the pair is measured.
@@ -444,17 +446,17 @@ namespace geometry::nav {
 				if (diameterMm <= 0 || !holdsWalls(belief) || (!inWall && face.edgePairWallWidthMm[i] >= diameterMm)) {
 					return true;
 				}
-				const bool setByDoor = (face.wallWidthBlockerIsDoor & (1U << static_cast<unsigned>(apex))) != 0;
-				if (!inWall && !setByDoor && holdsBlocker(mesh, face.edgePairWallWidthBlocker[i], belief) &&
-					holdsApexWall(mesh, face.apexWallBlocker[i], belief)) {
-					return false;
-				}
 				const std::int64_t pair = 3 * static_cast<std::int64_t>(tri) + apex;
 				if (const std::uint8_t* known = pairs.find(pair)) {
 					++lookups;
 					return *known == 1;
 				}
-				const bool admitted = measure(mesh, tri, apex, diameterMm, radiusMm, belief, touched);
+				const bool setByDoor = (face.wallWidthBlockerIsDoor & (1U << static_cast<unsigned>(apex))) != 0;
+				const bool boundHolds = !inWall && !setByDoor && holdsBlocker(mesh, face.edgePairWallWidthBlocker[i], belief);
+				if (boundHolds && holdsApexWall(mesh, face.apexWallBlocker[i], belief)) {
+					return false;
+				}
+				const bool admitted = measure(mesh, tri, apex, diameterMm, radiusMm, boundHolds, belief, touched);
 				pairs.insert(pair, admitted ? 1 : 2);
 				return admitted;
 			}
@@ -479,12 +481,15 @@ namespace geometry::nav {
 				return blocker < 0 || knowsBlocker(mesh, blocker, belief);
 			}
 
+			// `boundHolds`: the belief holds the blocker that set the stored all-walls width, on a
+			// face no door spans, from a triangle that is no wall face, so its width is that one.
 			bool measure(
 				const NavView&		mesh,
 				std::int32_t		tri,
 				int					apex,
 				std::int64_t		diameterMm,
 				std::int64_t		radiusMm,
+				bool				boundHolds,
 				const SearchBelief& belief,
 				Touched&			touched
 			) {
@@ -521,6 +526,11 @@ namespace geometry::nav {
 							return true;
 						}
 					}
+				}
+				// Where the free-apex rule has not admitted the pair, a held setter's width is the
+				// belief's: refuse unmeasured.
+				if (boundHolds) {
+					return false;
 				}
 				++searches;
 				restamp();
