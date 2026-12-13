@@ -32,7 +32,7 @@ feet are on the wall's centreline, at `-42,4.7` south of its outer face. Steps 1
 and its button, on the scene steps 98 to 119 leave: the button is pressed by an injected click, and the view
 is read back from `what=walls` and the button's label from `/api/ui/tree`. In that view a wall's cap stands
 0.875 m up the screen from its foot, so at `-40.5,4.4` Bob, north of the south wall, is behind its face.
-Steps 194 to 207 are walls on two floors that meet, on the open ground east of the landing and north of the river. Steps 141 to 193 are walls under
+Steps 194 to 211 are walls on two floors that meet, on the open ground east of the landing and north of the river. Steps 141 to 193 are walls under
 work, on a second floor east of the first, steps 177 to 179 in the full-height view too. Step 98 begins a new
 game, and steps 99 to 140 build nothing east of x -38, so the second floor (x -36 to -26) lies on bare ground.
 `work?id=<entity>&done=<share>` sets the work done on a wall without a colonist: a blueprint stands that share
@@ -393,4 +393,8 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 205. `walls?pts=67.102,10.802;69.898,10.802;69.898,13.598;67.102,13.598&material=Wood&thickness=Standard&host=<ROOM>&built=1&close=1`: a room. `walls?pts=70.102,12.2;71.401,12.95&material=Wood&thickness=Standard&host=<BESIDE>&built=1&close=0`: a wall that leaves the room's east wall at a slant.
 206. `camera&x=70&y=12.2&zoom=20`: the slanted wall turns at its end and meets the room's wall: one cap, one outline, no gap and no line across. `wall-view?view=full`: the same, tall.
 207. `zoom=1`, in both views: the slanted wall's line ends on the room's east wall. It does not stop short of it or run on into the room.
-208. `control?action=exit`.
+208. `wall-view?view=short`, then `foundation?pts=74.148,12.325;76.780,10.884;78.220,13.516;75.589,14.956&material=Wood&built=1` and `foundation?pts=76.780,10.884;79.411,9.444;80.852,12.075;78.220,13.516&material=Wood&built=1`: two floors at an angle that share an edge (`<NEAR>`, `<FAR>`).
+209. `walls?pts=74.287,12.365;76.739,11.023;78.082,13.475;75.629,14.818&material=Wood&thickness=Standard&host=<NEAR>&built=1&close=1` and `walls?pts=76.918,10.925;79.371,9.582;80.713,12.035;78.261,13.377&material=Wood&thickness=Standard&host=<FAR>&built=1&close=1`: two rooms back to back.
+210. `camera&x=77.5&y=12.2&zoom=20`: the wall between the two rooms is one wall twice as thick, with one cap and no line or gap down its middle. `wall-view?view=full`: the same, tall.
+211. `zoom=1`, in both views: the wall between the rooms is one dark line from end to end, not a row of dots, and in the tall view nothing pale runs on from it down the front wall.
+212. `control?action=exit`.
