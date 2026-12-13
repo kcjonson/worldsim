@@ -1603,11 +1603,12 @@ TEST_F(DrawingSeamRoomTest, BothSquaresWalledOnTheSeamLeaveNoSlotAndNoOpeningBet
 		EXPECT_FALSE(reachable(navMesh, {0, 0}, elsewhere)) << "the slot is solid";
 	}
 }
-// With the chain on the small foundation of a part-of-an-edge pair, a click along the shared edge that
-// neither foundation takes is refused on the side the pointer is on: a pixel inside the small one, against
-// the small one, the chain staying put; a pixel over the big one, against the big one's wall, where the
-// chain shows while the pointer is there.
-TEST_F(DrawingWallNeighboursTest, AClickNoFoundationTakesIsRefusedOnThePointersSide) {
+
+// With the chain on the small foundation of a part-of-an-edge pair, beside the big one walled whole, the small
+// one's other shared corner is taken from either side of the seam: a pixel over the big one, whose wall is in the
+// way there, the chain shows on the small one instead, its wall along the seam standing back to back with the big
+// one's (SeamClosure.h).
+TEST_F(DrawingWallNeighboursTest, ASharedCornerTheBigOneRefusesIsTakenOnTheSmallOne) {
 	freshTool(96.0F);
 	const Pair pair = buildPair(Meeting::PartOfAnEdge, 0.0F);
 	ASSERT_TRUE(wallRound(pair.first, 0, 1, std::nullopt).closed);
@@ -1617,26 +1618,17 @@ TEST_F(DrawingWallNeighboursTest, AClickNoFoundationTakesIsRefusedOnThePointersS
 	ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
 	ASSERT_EQ(drawing->snapshot().wallHost, pair.second);
 
-	hover({pixel, 1.0F - pixel}); // its other shared corner, a pixel inside it
+	hover({-pixel, 1.0F - pixel}); // its other shared corner, a pixel over the big one
 	EXPECT_EQ(drawing->snapshot().wallHost, pair.second);
 	EXPECT_GT(drawing->snapshot().points.front().x, 0.0F);
-	EXPECT_EQ(drawing->snapshot().verdict.reason, "walls too close");
-	clickWith(*drawing, {pixel, 1.0F - pixel});
-	EXPECT_EQ(drawing->status().pointCount, 1);
-	EXPECT_EQ(lastToast(), "Invalid point: walls too close");
-
-	hover({-pixel, 1.0F - pixel}); // the same corner, a pixel over the big one
-	EXPECT_EQ(drawing->snapshot().wallHost, pair.first);
-	EXPECT_EQ(drawing->snapshot().verdict.reason, "walls overlap");
+	EXPECT_TRUE(drawing->snapshot().verdict.valid) << drawing->snapshot().verdict.reason;
 	clickWith(*drawing, {-pixel, 1.0F - pixel});
-	EXPECT_EQ(drawing->status().pointCount, 1);
-	EXPECT_EQ(lastToast(), "Invalid point: walls overlap");
+	EXPECT_EQ(drawing->status().pointCount, 2) << lastToast();
 
 	hover({4.0F, 1.0F}); // the small one's far corner, which only it takes
 	EXPECT_EQ(drawing->snapshot().wallHost, pair.second);
 	EXPECT_TRUE(drawing->snapshot().verdict.valid) << drawing->snapshot().verdict.reason;
 }
-
 // Zoomed far out, a pointer just past a foundation's edge catch, over the end of a wall on that edge's
 // inset line, snaps to the wall end, and the first click starts the chain on the foundation the end is on.
 TEST_F(DrawingWallNeighboursTest, AFirstClickSnappedOntoAWallEndFromOutsideTheFoundationStartsTheChain) {
