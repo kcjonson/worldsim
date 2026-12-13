@@ -20,7 +20,6 @@ namespace {
 	using construction::SegmentId;
 	using geometry::Vec2i64;
 	using world_sim::CommittedGeometryCache;
-	using world_sim::FlatWallGeom;
 	using world_sim::FoundationGeom;
 
 	std::string constructionConfigFolder() {
@@ -36,16 +35,11 @@ namespace {
 		}
 		void TearDown() override { assets::ConstructionRegistry::Get().clear(); }
 
-		// Each wall gets a stand-in ECS mirror entity, the handle the cache carries
-		// over, so the tests can tell its geometry apart.
-		static ecs::EntityID entityOf(SegmentId segment) { return 1000 + segment; }
-
 		SegmentId wall(Vec2i64 from, Vec2i64 to, FoundationState state) {
 			const construction::SegmentCommitResult result =
 				world.commitSegment(from, to, "Wood", "Standard", construction::kInvalidFoundation, world.version());
 			EXPECT_TRUE(result.ok());
 			world.setSegmentState(result.id, state);
-			world.setSegmentEntity(result.id, entityOf(result.id));
 			return result.id;
 		}
 
@@ -76,45 +70,35 @@ namespace {
 			return nullptr;
 		}
 
-		const FlatWallGeom* geometryOf(SegmentId segment) const {
-			for (const FlatWallGeom& wallGeometry : cache.flatWalls()) {
-				if (wallGeometry.entity == entityOf(segment)) {
-					return &wallGeometry;
-				}
-			}
-			return nullptr;
-		}
-
 		ConstructionWorld	   world;
 		CommittedGeometryCache cache;
 	};
 
-	TEST_F(CommittedGeometryCacheTest, RejectedGraphFallsBackAloneAndOthersKeepTheirBands) {
+	TEST_F(CommittedGeometryCacheTest, NoFlatWalls) {
+		// A blueprint corner with a blueprint door: the wall views draw it, as a wireframe, so nothing of it is here.
 		const SegmentId first = wall({0, 0}, {4000, 0}, FoundationState::Blueprint);
-		const SegmentId second = wall({4000, 0}, {4000, 3000}, FoundationState::Blueprint);
-		// A 50 mm leg off a corner: the corner's trim (half the 200 mm thickness)
-		// overruns it, so the offsetter rejects this graph.
-		const SegmentId longLeg = wall({10000, 0}, {11000, 0}, FoundationState::Blueprint);
-		const SegmentId shortLeg = wall({11000, 0}, {11000, 50}, FoundationState::Blueprint);
-
+		wall({4000, 0}, {4000, 3000}, FoundationState::Blueprint);
+		ASSERT_NE(world.addOpening(first, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 		cache.refresh(world, {}, stepAt(24.0F));
+		EXPECT_TRUE(cache.fallbackCenterlines().empty());
+		EXPECT_TRUE(cache.openings().empty());
 
+		// A 50 mm leg off a corner: the corner's trim (half the 200 mm thickness) overruns it, so the offsetter
+		// rejects this graph. It alone draws here, as its centrelines and the opening on it.
+		const SegmentId longLeg = wall({10000, 0}, {13000, 0}, FoundationState::Blueprint);
+		wall({13000, 0}, {13000, 50}, FoundationState::Blueprint);
+		ASSERT_NE(world.addOpening(longLeg, 0.5F, "Window", "Wood", "Regular"), construction::kInvalidOpening);
+		cache.refresh(world, {}, stepAt(24.0F));
 		EXPECT_EQ(cache.fallbackCenterlines().size(), 2u);
-		EXPECT_EQ(geometryOf(longLeg), nullptr);
-		EXPECT_EQ(geometryOf(shortLeg), nullptr);
-		ASSERT_NE(geometryOf(first), nullptr);
-		ASSERT_NE(geometryOf(second), nullptr);
-		EXPECT_FALSE(geometryOf(first)->fillIndices.empty());
-		EXPECT_FALSE(geometryOf(second)->fillIndices.empty());
-		EXPECT_FALSE(geometryOf(first)->outline.empty());
-		EXPECT_FALSE(geometryOf(second)->outline.empty());
+		ASSERT_EQ(cache.openings().size(), 1u);
+		EXPECT_TRUE(cache.openings().front().window);
+		EXPECT_FALSE(cache.openings().front().built);
 
-		// A built wall is drawn with height, not here; the blueprint beside it keeps its band and outline.
+		// Built, the corner is no more here than as a blueprint.
 		world.setSegmentState(first, FoundationState::Built);
 		cache.refresh(world, {}, stepAt(24.0F));
-		EXPECT_EQ(geometryOf(first), nullptr);
-		ASSERT_NE(geometryOf(second), nullptr);
-		EXPECT_FALSE(geometryOf(second)->outline.empty());
+		EXPECT_EQ(cache.fallbackCenterlines().size(), 2u);
+		EXPECT_EQ(cache.openings().size(), 1u);
 	}
 
 	TEST_F(CommittedGeometryCacheTest, GraphWithoutAViewDrawsAsRejected) {
@@ -134,7 +118,6 @@ namespace {
 		cache.refresh(world, undrawable, stepAt(24.0F));
 		EXPECT_EQ(cache.fallbackCenterlines().size(), 2u);
 		EXPECT_EQ(cache.openings().size(), 1u);
-		EXPECT_TRUE(cache.flatWalls().empty());
 
 		cache.refresh(world, {}, stepAt(24.0F));
 		EXPECT_TRUE(cache.fallbackCenterlines().empty());

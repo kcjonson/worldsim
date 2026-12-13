@@ -222,6 +222,7 @@ namespace world_sim {
 		verb("episode", &DevCommandHandler::devEpisode);
 		verb("order", &DevCommandHandler::devOrder);
 		verb("complete", &DevCommandHandler::devComplete);
+		verb("work", &DevCommandHandler::devWork);
 		verb("foundation", &DevCommandHandler::devFoundation, kFoundationLeastPoints);
 		verb("walls", &DevCommandHandler::devWalls, kWallsLeastPoints);
 		verb("test-base", &DevCommandHandler::devTestBase);
@@ -1054,6 +1055,31 @@ namespace world_sim {
 			LOG_WARNING(Game, "[DevAPI] complete: #%llu is not a buildable blueprint", static_cast<unsigned long long>(id));
 			m_ctx.ui->pushNotification("Dev", "Not a blueprint", sitka::ToastSeverity::Warning);
 		}
+	}
+
+	DevRefusal DevCommandHandler::devWork(const app::DevRequest& cmd) {
+		const ecs::EntityID id = parseEntity(param(cmd, "id"));
+		const auto*			structure = m_ctx.world->isAlive(id) ? m_ctx.world->getComponent<ecs::Structure>(id) : nullptr;
+		auto*				blueprint = structure != nullptr ? m_ctx.world->getComponent<ecs::StructureBlueprint>(id) : nullptr;
+		if (blueprint == nullptr || structure->kind != ecs::StructureKind::Wall) {
+			return refuse("work: #" + param(cmd, "id") + " is no wall");
+		}
+		const std::string text = param(cmd, "done");
+		char*			  end = nullptr;
+		const float		  done = std::strtof(text.c_str(), &end);
+		if (text.empty() || *end != '\0' || !(done >= 0.0F && done < 1.0F)) {
+			return refuse("work: done=<share> is from 0 to under 1 (complete builds a blueprint)");
+		}
+		if (blueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete) {
+			// Work comes off a built wall only under a demolition order, given here as its info panel gives it.
+			if (!blueprint->demolishing && !m_ctx.drawing->demolishWall(structure->graphId).given) {
+				return refuse("work: no demolition order could be given on #" + param(cmd, "id"));
+			}
+			blueprint->teardownBegun = true;
+		}
+		blueprint->workDone = done * blueprint->workTotal;
+		LOG_INFO(Game, "[DevAPI] work: wall #%llu at %.2f of its work", static_cast<unsigned long long>(id), static_cast<double>(done));
+		return {};
 	}
 
 	DevRefusal DevCommandHandler::devFoundation(const app::DevRequest& cmd) {
