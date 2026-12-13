@@ -735,6 +735,7 @@ namespace world_sim {
 			int						 rejected = 0;	// pairs skipped
 			std::string				 firstRefusal;	// why the first skipped pair was, empty when none was
 			std::vector<std::string> refusals;		// why each pair was skipped, by index, empty for one committed
+			bool					 seamSkipped = false; // whether the seam rule skipped any pair
 		};
 		[[nodiscard]] WallChainCommit commitWallSegments(
 			construction::ConstructionWorld&		into,

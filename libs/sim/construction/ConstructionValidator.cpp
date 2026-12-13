@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <numbers>
 #include <optional>
+#include <unordered_set>
 
 namespace construction {
 
@@ -143,22 +144,43 @@ namespace construction {
 			return first != nullptr && second != nullptr && areSeamPartners(*first, *second);
 		}
 
-		// Whether any of `added` comes within `clearanceMm` of a wall of `world` across a seam.
+		// Whether any of `added` comes within `clearanceMm` of a wall of `world` across a seam. The foundations meeting
+		// come first, from their boxes, so a world where none of the added walls' foundations meets another reads no
+		// wall; then only the walls on the foundations that do.
 		bool nearAWallAcrossASeam(const ConstructionWorld& world, const std::vector<AddedWall>& added, std::int64_t clearanceMm) {
-			const auto& registry = assets::ConstructionRegistry::Get();
+			const SeamNeighbourhood neighbourhood(world, 0);
+			if (std::ranges::all_of(added, [&neighbourhood](const AddedWall& wall) {
+					return neighbourhood.partnersOf(wall.host).empty();
+				})) {
+				return false;
+			}
+			std::vector<geometry::Ring> spans;
+			spans.reserve(added.size());
 			for (const AddedWall& wall : added) {
-				const geometry::Ring span = wall.halfThicknessMm > 0 ? geometry::band(wall.start, wall.end, wall.halfThicknessMm)
-																	 : geometry::Ring{wall.start, wall.end};
-				const bool			 near = std::ranges::any_of(world.segments(), [&](const WallSegment& other) {
-					  const Vertex*					 first = world.getVertex(other.v0);
-					  const Vertex*					 second = world.getVertex(other.v1);
-					  const assets::ThicknessPreset* preset = registry.getThicknessPreset(other.material, other.thicknessPreset);
-					  return first != nullptr && second != nullptr && preset != nullptr && preset->halfThicknessMm > 0 &&
-							 acrossASeam(world, wall.host, other.hostFoundation) &&
-							 bandsCloserThan(span, geometry::band(first->pos, second->pos, preset->halfThicknessMm), clearanceMm);
-				  });
-				if (near) {
-					return true;
+				spans.push_back(
+					wall.halfThicknessMm > 0 ? geometry::band(wall.start, wall.end, wall.halfThicknessMm)
+											 : geometry::Ring{wall.start, wall.end}
+				);
+			}
+			const auto& registry = assets::ConstructionRegistry::Get();
+			for (const WallSegment& other : world.segments()) {
+				const auto across = [&](const AddedWall& wall) {
+					return std::ranges::binary_search(neighbourhood.partnersOf(wall.host), other.hostFoundation);
+				};
+				if (std::ranges::none_of(added, across)) {
+					continue;
+				}
+				const Vertex*				   first = world.getVertex(other.v0);
+				const Vertex*				   second = world.getVertex(other.v1);
+				const assets::ThicknessPreset* preset = registry.getThicknessPreset(other.material, other.thicknessPreset);
+				if (first == nullptr || second == nullptr || preset == nullptr || preset->halfThicknessMm <= 0) {
+					continue;
+				}
+				const geometry::Ring band = geometry::band(first->pos, second->pos, preset->halfThicknessMm);
+				for (std::size_t index = 0; index < added.size(); ++index) {
+					if (across(added[index]) && bandsCloserThan(spans[index], band, clearanceMm)) {
+						return true;
+					}
 				}
 			}
 			return false;
@@ -292,15 +314,15 @@ namespace construction {
 					}
 				}
 				if (geometry::withinDistanceOfSegment(from, start, end, kFoundationTouchToleranceMm)) {
-					const double at = std::clamp(along(from), 0.0, length);
-					stretches.push_back({at, at});
+					const double touching = std::clamp(along(from), 0.0, length);
+					stretches.push_back({touching, touching});
 				}
 			}
 			for (const geometry::Vec2i64& point : {start, end}) {
 				for (std::size_t k = 0; k < corners; ++k) {
 					if (geometry::withinDistanceOfSegment(point, ring[k], ring[(k + 1) % corners], kFoundationTouchToleranceMm)) {
-						const double at = point == start ? 0.0 : length;
-						stretches.push_back({at, at});
+						const double touching = point == start ? 0.0 : length;
+						stretches.push_back({touching, touching});
 						break;
 					}
 				}
@@ -1191,7 +1213,8 @@ namespace construction {
 			// intersection/overlap is already caught above -- so don't reject them.
 			// Across a seam, checkSeamClosures judges walls this near at any angle.
 			const bool parallel = geometry::cross(d, e1 - e0).sign() == 0;
-			if (parallel && !acrossASeam(*world_, host, s.hostFoundation) && bandsCloserThan(candBand, otherBand, c.minParallelClearanceMm)) {
+			if (parallel && bandsCloserThan(candBand, otherBand, c.minParallelClearanceMm) &&
+				!acrossASeam(*world_, host, s.hostFoundation)) {
 				return {ValidationCode::ParallelClearanceTooSmall, 0, 0, 0.0};
 			}
 		}
@@ -1288,8 +1311,27 @@ namespace construction {
 		if (!verdict.ok()) {
 			return verdict;
 		}
+		// Only an opening on a wall a closure carries a stretch of (seamClosureStretch) can meet one: the closure's two
+		// walls, and the walls at the corner an end to end or corner to corner closure closes on.
+		std::unordered_set<SegmentId> carryingWalls;
+		std::unordered_set<VertexId>  closedCorners;
+		for (const SeamClosure& closure : seamsAfter.closures) {
+			carryingWalls.insert(closure.wall);
+			carryingWalls.insert(closure.partner);
+			if (closure.shape == SeamClosureShape::EndToEnd || closure.shape == SeamClosureShape::CornerToCorner) {
+				closedCorners.insert(closure.partnerEnd);
+			}
+			if (closure.shape == SeamClosureShape::CornerToCorner) {
+				closedCorners.insert(closure.end);
+			}
+		}
 		const double marginMeters = static_cast<double>(constraints_->openingMarginMeters);
 		for (const Opening& opening : after.openings()) {
+			const WallSegment* carrier = after.getSegment(opening.segment);
+			if (carrier == nullptr ||
+				(!carryingWalls.contains(carrier->id) && !closedCorners.contains(carrier->v0) && !closedCorners.contains(carrier->v1))) {
+				continue;
+			}
 			const Opening* standing = world_->getOpening(opening.id);
 			if (standing != nullptr && openingMeetsSeamClosure(*world_, seamsBefore_->closures, *standing, marginMeters)) {
 				continue;

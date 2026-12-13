@@ -9,6 +9,7 @@
 #include <construction/SeamClosure.h>
 #include <construction/SnapEngine.h>
 #include <construction/WallHostInvariant.test.h>
+#include <ecs/components/AgentRadius.h>
 #include <nav/NavInputBuilder.h>
 #include <nav/NavMesh.h>
 #include <nav/PathQuery.h>
@@ -127,8 +128,8 @@ namespace {
 					if (geometry::pointInPolygon(candidate, ring) == geometry::PointInPolygon::Inside) {
 						continue;
 					}
-					const cedar::Vec2 at = geometry::dequantize(candidate);
-					const double	  distance = std::hypot(static_cast<double>(at.x - point.x), static_cast<double>(at.y - point.y));
+					const cedar::Vec2 place = geometry::dequantize(candidate);
+					const double	  distance = std::hypot(static_cast<double>(place.x - point.x), static_cast<double>(place.y - point.y));
 					if (!best || distance < bestDistance) {
 						best = candidate;
 						bestDistance = distance;
@@ -161,8 +162,8 @@ namespace {
 			}
 			geometry::Ring firstRing;
 			for (const glm::vec2 corner : first) {
-				const glm::vec2 at = turned(corner, degrees);
-				firstRing.push_back(geometry::quantize(cedar::Vec2{at.x, at.y}));
+				const glm::vec2 place = turned(corner, degrees);
+				firstRing.push_back(geometry::quantize(cedar::Vec2{place.x, place.y}));
 			}
 			geometry::Ring secondRing;
 			for (const glm::vec2 corner : second) {
@@ -243,9 +244,9 @@ namespace {
 					before.push_back(wall.id);
 				}
 				for (const std::size_t corner : {from, to}) {
-					const cedar::Vec2 at = geometry::dequantize(ring[corner]);
+					const cedar::Vec2 place = geometry::dequantize(ring[corner]);
 					clickRecording(
-						foundation, glm::vec2{at.x, at.y} + kAimPixels[(aim + click * 3) % kAimCount] * metersPerPixel, walls.refusals
+						foundation, glm::vec2{place.x, place.y} + kAimPixels[(aim + click * 3) % kAimCount] * metersPerPixel, walls.refusals
 					);
 					++click;
 				}
@@ -290,9 +291,9 @@ namespace {
 			drawing->activateWallTool();
 			for (std::size_t click = 0; click <= count; ++click) {
 				const std::size_t corner = step > 0 ? (start + click) % count : (start + count - click % count) % count;
-				const cedar::Vec2 at = geometry::dequantize(ring[corner]);
+				const cedar::Vec2 place = geometry::dequantize(ring[corner]);
 				const glm::vec2	  offset = aim ? kAimPixels[(*aim + click * 3) % kAimCount] * metersPerPixel : glm::vec2{0.0F, 0.0F};
-				const glm::vec2	  aimed = glm::vec2{at.x, at.y} + offset;
+				const glm::vec2	  aimed = glm::vec2{place.x, place.y} + offset;
 				clickRecording(foundation, aimed, loop.refusals);
 			}
 			std::size_t added = 0;
@@ -633,11 +634,11 @@ namespace {
 						ring.push_back(found->second);
 						continue;
 					}
-					const glm::vec2	  at = turned(corner, degrees);
-					geometry::Vec2i64 point = geometry::quantize(cedar::Vec2{at.x, at.y});
+					const glm::vec2	  place = turned(corner, degrees);
+					geometry::Vec2i64 point = geometry::quantize(cedar::Vec2{place.x, place.y});
 					for (const construction::FoundationId earlier : ids) {
 						if (geometry::pointInPolygon(point, built.get(earlier)->ring) == geometry::PointInPolygon::Inside) {
-							point = besideRing(at, built.get(earlier)->ring);
+							point = besideRing(place, built.get(earlier)->ring);
 						}
 					}
 					placed[key] = point;
@@ -658,8 +659,8 @@ namespace {
 			const geometry::Ring ring = drawing->world().get(foundation)->ring;
 			glm::vec2			 middle{0.0F, 0.0F};
 			for (const geometry::Vec2i64& corner : ring) {
-				const cedar::Vec2 at = geometry::dequantize(corner);
-				middle += glm::vec2{at.x, at.y} / static_cast<float>(ring.size());
+				const cedar::Vec2 place = geometry::dequantize(corner);
+				middle += glm::vec2{place.x, place.y} / static_cast<float>(ring.size());
 			}
 			const float			 inward = 3.0F / (world_sim::testing::kPixelsPerMeter * seen.camera.zoom());
 			std::vector<Refusal> refusals;
@@ -667,8 +668,8 @@ namespace {
 			drawing->activateWallTool();
 			for (std::size_t edge = 0; edge < ring.size(); ++edge) {
 				for (const std::size_t corner : {edge, (edge + 1) % ring.size()}) {
-					const cedar::Vec2 at = geometry::dequantize(ring[corner]);
-					const glm::vec2	  point{at.x, at.y};
+					const cedar::Vec2 place = geometry::dequantize(ring[corner]);
+					const glm::vec2	  point{place.x, place.y};
 					clickRecording(foundation, point + glm::normalize(middle - point) * inward, refusals);
 				}
 				drawing->finishChain();
@@ -699,8 +700,8 @@ namespace {
 
 		// The centre of a local rectangle (x, y, width, height), turned.
 		static geometry::Vec2i64 centreOf(const std::array<float, 4>& rectangle, float degrees) {
-			const glm::vec2 at = turned({rectangle[0] + rectangle[2] / 2.0F, rectangle[1] + rectangle[3] / 2.0F}, degrees);
-			return geometry::quantize(cedar::Vec2{at.x, at.y});
+			const glm::vec2 place = turned({rectangle[0] + rectangle[2] / 2.0F, rectangle[1] + rectangle[3] / 2.0F}, degrees);
+			return geometry::quantize(cedar::Vec2{place.x, place.y});
 		}
 
 		static constexpr float			   kTurns[] = {0.0F, 28.7F, 45.0F, 68.0F};
@@ -713,7 +714,8 @@ namespace {
 } // namespace
 
 // Three walls on each square, drawn through the tool: every click taken, one room across the seam, and no way out
-// through the two gaps where the top and bottom walls end 0.204 m apart.
+// through the two gaps where the top and bottom walls end 0.204 m apart. The closures' shapes and links are
+// SeamClosureTest.ThreeWallsEachSideOfTheSeamMakeOneRoom's; this one has the clicks and the walking.
 TEST_F(DrawingSeamRoomTest, ThreeWallsOnEachSquareMakeOneSealedRoom) {
 	squares();
 	const std::vector<std::string> refused = threeWallsEach();
@@ -727,9 +729,8 @@ TEST_F(DrawingSeamRoomTest, ThreeWallsOnEachSquareMakeOneSealedRoom) {
 	EXPECT_FALSE(reachable(navMesh, kEast, geometry::Vec2i64{0, -3500}));
 }
 
-// The west square walled whole and the east on three sides: two sealed rooms, a door in the seam wall joins them,
-// and no door where the east walls' ends close against it. A light west wall and heavy east walls, so those
-// ends meet the seam wall clear of its corners.
+// The west square walled whole and the east on three sides: two sealed rooms, and a door in the seam wall joins
+// them. Where a door may not stand beside the east walls' ends is ADoorKeepsTheOpeningMarginFromAClosure's.
 TEST_F(DrawingSeamRoomTest, OneSquareWalledOnTheSeamMakesTwoRoomsADoorJoins) {
 	squares();
 	std::vector<std::string> refused = chain({{0.0F, -2.0F}, {-4.0F, -2.0F}, {-4.0F, 2.0F}, {0.0F, 2.0F}, {0.0F, -2.0F}}, "Light");
@@ -744,12 +745,8 @@ TEST_F(DrawingSeamRoomTest, OneSquareWalledOnTheSeamMakesTwoRoomsADoorJoins) {
 
 	const construction::SegmentId			  seamWall = wallNear({0.0F, 0.0F});
 	const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), drawing->world());
-	const auto								  verdict = [&](float t) {
-		   return validator.validateOpening(seamWall, t, "Door", "Wood", "Regular");
-	};
-	const bool runsUp = drawing->world().getVertex(drawing->world().getSegment(seamWall)->v0)->pos.y < 0;
-	EXPECT_EQ(construction::validationReason(verdict(runsUp ? 0.765F : 0.235F).code), "opens onto a wall");
-	ASSERT_TRUE(verdict(0.5F).ok()) << construction::validationReason(verdict(0.5F).code);
+	const construction::ValidationResult	  verdict = validator.validateOpening(seamWall, 0.5F, "Door", "Wood", "Regular");
+	ASSERT_TRUE(verdict.ok()) << construction::validationReason(verdict.code);
 	ASSERT_NE(drawing->world().addOpening(seamWall, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 	buildEverything();
 	const geometry::nav::NavMesh doored = mesh();
@@ -757,8 +754,10 @@ TEST_F(DrawingSeamRoomTest, OneSquareWalledOnTheSeamMakesTwoRoomsADoorJoins) {
 	EXPECT_FALSE(reachable(doored, kEast, kOutside));
 }
 
-// Both squares walled whole, back to back on the seam: two sealed rooms, the slot between the seam walls solid,
-// and no door or window on the stretch they share, whether the opening or the second wall comes first.
+// Both squares walled whole, back to back on the seam: two sealed rooms and the slot between the seam walls solid
+// to walking, and a window in one seam wall refuses the other's click with the tool's message. Openings on the
+// stretch the walls share are SeamClosureTest.NoOpeningInWallsBackToBack's; the slack the two may stand apart is
+// SeamBlockTest.WallsBackToBackCloseOutToTheSlack's.
 TEST_F(DrawingSeamRoomTest, BothSquaresWalledOnTheSeamLeaveNoSlotAndNoOpeningBetween) {
 	squares();
 	std::vector<std::string> refused = chain({{0.0F, -2.0F}, {-4.0F, -2.0F}, {-4.0F, 2.0F}, {0.0F, 2.0F}, {0.0F, -2.0F}});
@@ -775,15 +774,6 @@ TEST_F(DrawingSeamRoomTest, BothSquaresWalledOnTheSeamLeaveNoSlotAndNoOpeningBet
 	EXPECT_TRUE(refused.empty()) << refused.front();
 	buildEverything();
 	EXPECT_EQ(construction::detectRooms(drawing->world()).size(), 2U);
-
-	const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), drawing->world());
-	for (const construction::SegmentId seamWall : {westSeamWall, wallNear({0.1F, 0.0F})}) {
-		for (const char* type : {"Door", "Window"}) {
-			EXPECT_EQ(
-				construction::validationReason(validator.validateOpening(seamWall, 0.5F, type, "Wood", "Regular").code), "opens onto a wall"
-			);
-		}
-	}
 	const geometry::nav::NavMesh navMesh = mesh();
 	EXPECT_FALSE(reachable(navMesh, kWest, kEast));
 	for (const geometry::Vec2i64 elsewhere : {kWest, kEast, kOutside}) {
@@ -861,7 +851,7 @@ TEST_F(DrawingWallNeighboursTest, EdgeFillOnASharedEdgeFillsTheLowerIdFoundation
 // Foundations that meet at corners, walled whole one after another, each in one loop, in the first and last orders
 // and with each foundation walled last once, and the first and last orders again one edge at a time: every wall
 // taken, a sealed room on each foundation. The pair and the three at four turns, the two by two at two.
-TEST_F(DrawingSeamRoomTest, FoundationsMeetingAtCornersAreWalledWholeInEveryOrder) {
+TEST_F(DrawingSeamRoomTest, CornerMeetingsWalledInLoopsOrEdgeByEdgeInSeveralOrdersMakeASealedRoomEach) {
 	struct Layout {
 		const char*						  name;
 		std::vector<std::array<float, 4>> rectangles;
@@ -1154,15 +1144,15 @@ TEST_F(DrawingSeamRoomTest, ADoorKeepsTheOpeningMarginFromAClosure) {
 // ends there, free or junctions, and nothing else does: A beside B, D over B touching A at a corner, C over A bare or
 // absent. A walled on three sides up to that corner, B on three sides with its top wall short of the seam, D walled
 // whole or only along its bottom. With D walled first every wall is taken; with D last, B's top wall is refused
-// where the gap between it and A's would open onto D's bare ground. Whatever is taken leaves no crack a thin body
-// passes that a colonist cannot.
+// where the gap between it and A's would open onto D's bare ground. Every room is sealed to a colonist, and no crack
+// lets a thin body through where a colonist cannot pass.
 TEST_F(DrawingSeamRoomTest, AWallEndAtATouchingCornerLeavesNoCrack) {
 	struct Mix {
 		const char* low;  // A and B
 		const char* high; // D
 	};
-	int worlds = 0;
-	int refusedWorlds = 0;
+	const std::int64_t colonistRadius = std::llround(ecs::AgentRadius{}.radiusMeters * 1000.0F);
+	int				   worlds = 0;
 	for (const float degrees : {0.0F, 28.7F}) {
 		for (const bool withC : {false, true}) {
 			for (const bool dWhole : {false, true}) {
@@ -1181,7 +1171,7 @@ TEST_F(DrawingSeamRoomTest, AWallEndAtATouchingCornerLeavesNoCrack) {
 								rectangles.push_back({0, 3, 3, 3});
 							}
 							layOut(rectangles, degrees);
-							const auto at = [degrees](float x, float y) {
+							const auto place = [degrees](float x, float y) {
 								return turned({x, y}, degrees);
 							};
 							const float lowInset =
@@ -1194,44 +1184,52 @@ TEST_F(DrawingSeamRoomTest, AWallEndAtATouchingCornerLeavesNoCrack) {
 									assets::ConstructionRegistry::Get().getThicknessPreset("Wood", mix.high)->halfThicknessMm + 2
 								) /
 								1000.0F;
-							std::vector<std::string> refused;
-							const auto				 take = [&refused](const std::vector<std::string>& more) {
-								  refused.insert(refused.end(), more.begin(), more.end());
+							// With D walled last, B's top wall is refused where its gap to A's top wall opens onto D's
+							// bare ground: 0.1 m short the tool takes it on to the corner, and 0.6 m short of Standard or
+							// Heavy walls the gap is wider than the clearance.
+							const bool	leftOpen = dLast && (shortOf == 0.3F || (shortOf == 0.6F && std::string(mix.low) == "Light"));
+							std::string refusals; // each refused chain's name and why
+							const auto	take = [&refusals](const char* name, const std::vector<std::string>& more) {
+								 for (const std::string& text : more) {
+									 refusals += std::string(refusals.empty() ? "" : "; ") + name + ": " + text;
+								 }
 							};
 							const auto wallD = [&] {
 								if (dWhole) {
-									take(chain({at(6, 6), at(3, 6), at(3, 3), at(6, 3), at(6, 6)}, mix.high));
+									take("D", chain({place(6, 6), place(3, 6), place(3, 3), place(6, 3), place(6, 6)}, mix.high));
 								} else {
-									take(chain({at(5, 3 + highInset), at(3 + highInset, 3 + highInset)}, mix.high));
+									take("D", chain({place(5, 3 + highInset), place(3 + highInset, 3 + highInset)}, mix.high));
 								}
 							};
 							if (!dLast) {
 								wallD();
 							}
-							take(chain({at(0, 0), at(3, 0)}, mix.low));
-							take(chain({at(0, 0), at(0, 3), at(3, 3)}, mix.low));
-							take(chain({at(6, 0), at(3, 0)}, mix.low));
-							take(chain({at(6, 0), at(6, 3), at(3 + lowInset + shortOf, 3 - lowInset)}, mix.low));
+							take("A bottom", chain({place(0, 0), place(3, 0)}, mix.low));
+							take("A side and top", chain({place(0, 0), place(0, 3), place(3, 3)}, mix.low));
+							take("B bottom", chain({place(6, 0), place(3, 0)}, mix.low));
+							take("B side and top", chain({place(6, 0), place(6, 3), place(3 + lowInset + shortOf, 3 - lowInset)}, mix.low));
 							if (dLast) {
 								wallD();
 							}
-							if (dLast) {
-								refusedWorlds += refused.empty() ? 0 : 1;
-								for (const std::string& text : refused) {
-									EXPECT_EQ(text, "Invalid point: doesn't meet the neighbour's wall");
-								}
-							} else {
-								EXPECT_TRUE(refused.empty()) << "with D walled first, every wall closes: " << refused.front();
-							}
+							// Everything is built before nav is read: the wall rules count blueprints, rooms and nav only
+							// built walls.
 							buildEverything();
-							const geometry::nav::NavMesh navMesh = mesh();
+							const std::vector<construction::RoomFace> rooms = construction::detectRooms(drawing->world());
+							const geometry::nav::NavMesh			  navMesh = mesh();
+							int										  sealed = 0;
+							for (const construction::RoomFace& room : rooms) {
+								sealed += pathThrough(navMesh, room.representativePoint, kFarOutside, colonistRadius).reachable ? 0 : 1;
+							}
 							for (const auto& rectangle : {rectangles[0], rectangles[1]}) {
 								const geometry::Vec2i64 centre = centreOf(rectangle, degrees);
 								EXPECT_EQ(
 									reachable(navMesh, centre, kFarOutside),
-									geometry::nav::pathThrough(navMesh, centre, kFarOutside, 300).reachable
+									geometry::nav::pathThrough(navMesh, centre, kFarOutside, colonistRadius).reachable
 								) << "a crack only a thin body passes";
 							}
+							EXPECT_EQ(refusals, leftOpen ? "B side and top: Invalid point: doesn't meet the neighbour's wall" : "");
+							EXPECT_EQ(rooms.size(), dWhole ? 2U : (leftOpen ? 0U : 1U));
+							EXPECT_EQ(sealed, static_cast<int>(rooms.size())) << "every room is sealed to a colonist";
 						}
 					}
 				}
@@ -1239,7 +1237,6 @@ TEST_F(DrawingSeamRoomTest, AWallEndAtATouchingCornerLeavesNoCrack) {
 		}
 	}
 	EXPECT_EQ(worlds, 144);
-	EXPECT_GT(refusedWorlds, 0) << "with D walled last, B's top wall short of A's is refused while the pinch opens onto bare ground";
 }
 
 // A wall drawn so its middle passes within the clearance of a neighbour's free wall end, away from the chain's
@@ -1281,7 +1278,7 @@ TEST_F(DrawingSeamRoomTest, AGapAwayFromTheOpenEndIsRefusedAtItsClick) {
 }
 
 // A chain ended while its last point waits on the seam drops only the segment whose gap stays open: an earlier
-// segment that joins a wall of the same foundation part way along stays.
+// segment that joins a wall of the same foundation part way along stays, and both squares are sealed rooms.
 TEST_F(DrawingSeamRoomTest, EndingAChainAtTheSeamDropsOnlyTheSegmentLeftOpen) {
 	squares();
 	ASSERT_TRUE(chain({{0.0F, -2.0F}, {4.0F, -2.0F}, {4.0F, 2.0F}, {0.0F, 2.0F}, {0.0F, -2.0F}}).empty());
@@ -1314,10 +1311,7 @@ TEST_F(DrawingSeamRoomTest, EndingAChainAtTheSeamDropsOnlyTheSegmentLeftOpen) {
 	};
 	EXPECT_EQ(endsNear(turn, 0.3F), 1) << "the segment joining the bottom wall stays";
 	EXPECT_EQ(endsNear(onTheSeam, 0.2F), 0) << "the segment left open is dropped";
-	EXPECT_TRUE(
-		construction::seamState(
-			built, construction::SeamWalls::Every, assets::ConstructionRegistry::Get().constraints().minParallelClearanceMm
-		)
-			.unclosed.empty()
-	);
+	buildEverything();
+	EXPECT_EQ(construction::detectRooms(built).size(), 2U);
+	EXPECT_TRUE(sealedApart({kWest, kEast}, kFarOutside));
 }

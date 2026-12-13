@@ -207,7 +207,8 @@ namespace {
 	};
 
 	// The owner's case: each square walled on its three sides away from the seam, the two top walls ending 0.204 m
-	// apart. One room, joined by two closures end to end.
+	// apart. One room, joined by two closures end to end. Drawn through the tool and walked through,
+	// DrawingSeamRoomTest.ThreeWallsOnEachSquareMakeOneSealedRoom.
 	TEST_F(SeamClosureTest, ThreeWallsEachSideOfTheSeamMakeOneRoom) {
 		layPair({});
 		wallPair("Standard", Walled::ThreeSides, "Standard", Walled::ThreeSides, false);
@@ -251,29 +252,6 @@ namespace {
 		expectFillsJoinTheirWalls();
 	}
 
-	// A door in the seam wall joins the two rooms, except where B's wall end closes against it, and a wall whose
-	// end would close against a door is refused. A light seam wall and B heavy, so B's ends close against the side
-	// of the seam wall clear of its corners: the door's place near the top is refused for the closure alone.
-	TEST_F(SeamClosureTest, NoOpeningWhereANeighboursWallEndClosesAgainstTheWall) {
-		layPair({});
-		wallPair("Light", Walled::FourSides, "Heavy", Walled::ThreeSides, true);
-		const std::array<Vec2i64, 4> corner = flushCorners(false, "Light");
-		const SegmentId				 seamWall = between(corner[2], corner[1]);
-		for (const SeamClosure& closure : seamClosures(world, SeamWalls::Built)) {
-			EXPECT_EQ(closure.shape, SeamClosureShape::EndToWallSide);
-		}
-		{
-			const ConstructionValidator validator(ConstructionRegistry::Get().constraints(), world);
-			EXPECT_EQ(validator.validateOpening(seamWall, 0.5F, "Door", "Wood", "Regular").code, ValidationCode::Ok);
-			EXPECT_EQ(validator.validateOpening(seamWall, 0.235F, "Door", "Wood", "Regular").code, ValidationCode::OpeningOntoWall);
-			EXPECT_EQ(validator.validateOpening(seamWall, 0.765F, "Door", "Wood", "Regular").code, ValidationCode::OpeningOntoWall);
-		}
-
-		const std::array<Vec2i64, 4> rightCorner = flushCorners(true, "Heavy");
-		world.removeSegment(between(rightCorner[2], rightCorner[3]));
-		ASSERT_NE(world.addOpening(seamWall, 0.235F, "Door", "Wood", "Regular"), kInvalidOpening);
-		EXPECT_EQ(wall({rightCorner[2], rightCorner[3]}, "Heavy", second), ValidationCode::WallEndsOnOpening);
-	}
 	// Back to back, an opening anywhere on the stretch the two walls share is refused, in either order: a door or a
 	// window in one seam wall first refuses the other.
 	TEST_F(SeamClosureTest, NoOpeningInWallsBackToBack) {

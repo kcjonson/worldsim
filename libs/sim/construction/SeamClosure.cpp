@@ -64,29 +64,54 @@ namespace construction {
 			Box			   box;
 		};
 
-		std::vector<StandingWall> standingWalls(const ConstructionWorld& world, SeamWalls which, SegmentId takenAsBuilt) {
-			const auto&				  registry = assets::ConstructionRegistry::Get();
+		// How near a seam the walls read stand: twice the clearance and the slack. A pair is two walls within the
+		// clearance of each other, and a wall joining them comes within it of both; a closure reads less, a couple of
+		// wall thicknesses from the seam.
+		std::int64_t sceneReachMm(std::int64_t clearanceMm) {
+			return 2 * std::max(clearanceMm, assets::ConstructionRegistry::Get().constraints().minParallelClearanceMm) + kSeamSlackMm;
+		}
+
+		// The half thickness of `segment` when `which` takes it and it stands: both vertices, a thickness, a length, and
+		// a host.
+		std::optional<std::int64_t>
+		standingHalf(const ConstructionWorld& world, const WallSegment& segment, SeamWalls which, SegmentId takenAsBuilt) {
+			if (which == SeamWalls::Built && !isBuilt(segment) && segment.id != takenAsBuilt) {
+				return std::nullopt;
+			}
+			const Vertex*				   first = world.getVertex(segment.v0);
+			const Vertex*				   second = world.getVertex(segment.v1);
+			const assets::ThicknessPreset* preset =
+				assets::ConstructionRegistry::Get().getThicknessPreset(segment.material, segment.thicknessPreset);
+			if (first == nullptr || second == nullptr || preset == nullptr || preset->halfThicknessMm <= 0 || first->pos == second->pos ||
+				world.get(segment.hostFoundation) == nullptr) {
+				return std::nullopt;
+			}
+			return preset->halfThicknessMm;
+		}
+
+		// The walls `which` takes that stand near a seam of `neighbourhood`.
+		std::vector<StandingWall>
+		standingWalls(const ConstructionWorld& world, const SeamNeighbourhood& neighbourhood, SeamWalls which, SegmentId takenAsBuilt) {
 			std::vector<StandingWall> walls;
 			for (const WallSegment& segment : world.segments()) {
-				if (which == SeamWalls::Built && !isBuilt(segment) && segment.id != takenAsBuilt) {
+				const std::optional<std::int64_t> half = standingHalf(world, segment, which, takenAsBuilt);
+				if (!half) {
 					continue;
 				}
-				const Vertex*				   first = world.getVertex(segment.v0);
-				const Vertex*				   second = world.getVertex(segment.v1);
-				const assets::ThicknessPreset* preset = registry.getThicknessPreset(segment.material, segment.thicknessPreset);
-				if (first == nullptr || second == nullptr || preset == nullptr || preset->halfThicknessMm <= 0 ||
-					first->pos == second->pos || world.get(segment.hostFoundation) == nullptr) {
-					continue;
-				}
-				geometry::Ring band = geometry::band(first->pos, second->pos, preset->halfThicknessMm);
+				const Vec2i64& start = world.getVertex(segment.v0)->pos;
+				const Vec2i64& end = world.getVertex(segment.v1)->pos;
+				geometry::Ring band = geometry::band(start, end, *half);
 				const Box	   box = boxOf(band);
+				if (!neighbourhood.reaches(box.low, box.high)) {
+					continue;
+				}
 				walls.push_back(
 					{.id = segment.id,
 					 .startVertex = segment.v0,
 					 .endVertex = segment.v1,
-					 .start = first->pos,
-					 .end = second->pos,
-					 .half = preset->halfThicknessMm,
+					 .start = start,
+					 .end = end,
+					 .half = *half,
 					 .host = segment.hostFoundation,
 					 .band = std::move(band),
 					 .box = box}
@@ -233,53 +258,57 @@ namespace construction {
 			return std::tie(first.target, first.shape, first.partnerFarEnd) < std::tie(second.target, second.shape, second.partnerFarEnd);
 		}
 
-		// The walls, their seam partners, and the walls meeting at each vertex: what every closure reads.
+		// The walls near the seams, the foundations meeting, and the walls meeting at each vertex: what every closure
+		// reads.
 		struct SeamScene {
+			const ConstructionWorld*								   world = nullptr;
+			SeamWalls												   which = SeamWalls::Built;
+			SegmentId												   takenAsBuilt = kInvalidSegment;
+			const SeamNeighbourhood*								   neighbourhood = nullptr;
 			std::vector<StandingWall>								   walls;
 			std::unordered_map<SegmentId, std::size_t>				   indexOf;
-			std::map<FoundationId, std::vector<FoundationId>>		   partners;
 			std::unordered_map<FoundationId, std::vector<std::size_t>> wallsOn;
 			std::unordered_map<VertexId, std::vector<std::size_t>>	   wallsAt;
 			// The square of the sine of the junction angle, the least a wall end meets the seam's edge at.
 			double junctionSineSquared = 0.0;
 
+			// The walls standing at `vertex`, near a seam or not: a back to back stretch may end far along the seam.
 			[[nodiscard]] std::size_t degree(VertexId vertex) const {
-				const auto at = wallsAt.find(vertex);
-				return at == wallsAt.end() ? 0 : at->second.size();
+				const Vertex* joint = world->getVertex(vertex);
+				if (joint == nullptr) {
+					return 0;
+				}
+				return static_cast<std::size_t>(std::ranges::count_if(joint->segments, [this](SegmentId id) {
+					const WallSegment* segment = world->getSegment(id);
+					return segment != nullptr && standingHalf(*world, *segment, which, takenAsBuilt).has_value();
+				}));
+			}
+
+			// The walls on `foundation` near its seams; empty for none.
+			[[nodiscard]] const std::vector<std::size_t>& wallsOnFoundation(FoundationId foundation) const {
+				static const std::vector<std::size_t> kNone;
+				const auto							  standing = wallsOn.find(foundation);
+				return standing == wallsOn.end() ? kNone : standing->second;
 			}
 		};
 
-		SeamScene seamScene(const ConstructionWorld& world, SeamWalls which, SegmentId takenAsBuilt) {
-			SeamScene	 scene;
+		SeamScene
+		seamScene(const ConstructionWorld& world, const SeamNeighbourhood& neighbourhood, SeamWalls which, SegmentId takenAsBuilt) {
+			SeamScene scene{.world = &world, .which = which, .takenAsBuilt = takenAsBuilt, .neighbourhood = &neighbourhood};
+			if (neighbourhood.empty()) {
+				return scene;
+			}
 			const double junctionRadians =
 				static_cast<double>(assets::ConstructionRegistry::Get().constraints().minWallJunctionAngleDegrees) * std::numbers::pi /
 				180.0;
 			scene.junctionSineSquared = std::sin(junctionRadians) * std::sin(junctionRadians);
-			scene.walls = standingWalls(world, which, takenAsBuilt);
-			std::vector<FoundationId> hosts;
+			scene.walls = standingWalls(world, neighbourhood, which, takenAsBuilt);
 			for (std::size_t index = 0; index < scene.walls.size(); ++index) {
 				const StandingWall& wall = scene.walls[index];
 				scene.indexOf[wall.id] = index;
 				scene.wallsOn[wall.host].push_back(index);
 				scene.wallsAt[wall.startVertex].push_back(index);
 				scene.wallsAt[wall.endVertex].push_back(index);
-				hosts.push_back(wall.host);
-			}
-			std::ranges::sort(hosts);
-			hosts.erase(std::unique(hosts.begin(), hosts.end()), hosts.end());
-			std::vector<Box> outlines;
-			outlines.reserve(hosts.size());
-			for (const FoundationId host : hosts) {
-				outlines.push_back(boxOf(world.get(host)->ring));
-			}
-			for (std::size_t i = 0; i < hosts.size(); ++i) {
-				for (std::size_t j = i + 1; j < hosts.size(); ++j) {
-					if (boxesWithin(outlines[i], outlines[j], kFoundationTouchToleranceMm) &&
-						areSeamPartners(*world.get(hosts[i]), *world.get(hosts[j]))) {
-						scene.partners[hosts[i]].push_back(hosts[j]);
-						scene.partners[hosts[j]].push_back(hosts[i]);
-					}
-				}
 			}
 			return scene;
 		}
@@ -332,31 +361,24 @@ namespace construction {
 		// The closure a free end makes with the nearest partner it can close against, if any.
 		std::optional<SeamClosure>
 		endClosure(const ConstructionWorld& world, const SeamScene& scene, const StandingWall& wall, bool atStart) {
-			const Vec2i64  endPoint = atStart ? wall.start : wall.end;
-			const Vec2i64  otherEnd = atStart ? wall.end : wall.start;
-			const VertexId endVertex = atStart ? wall.startVertex : wall.endVertex;
-			const auto	   partnersOf = scene.partners.find(wall.host);
-			if (partnersOf == scene.partners.end()) {
-				return std::nullopt;
-			}
-			const Vec2i64				 outward = endPoint - otherEnd;
-			const std::array<Vec2i64, 2> cap = capCorners(endPoint, otherEnd, wall.half);
-			std::optional<EndCandidate>	 best;
-			const auto					 consider = [&best](const EndCandidate& candidate) {
+			const Vec2i64					 endPoint = atStart ? wall.start : wall.end;
+			const Vec2i64					 otherEnd = atStart ? wall.end : wall.start;
+			const VertexId					 endVertex = atStart ? wall.startVertex : wall.endVertex;
+			const std::vector<FoundationId>& partners = scene.neighbourhood->partnersOf(wall.host);
+			const Vec2i64					 outward = endPoint - otherEnd;
+			const std::array<Vec2i64, 2>	 cap = capCorners(endPoint, otherEnd, wall.half);
+			std::optional<EndCandidate>		 best;
+			const auto						 consider = [&best](const EndCandidate& candidate) {
 				  if (!best || closerCandidate(candidate, *best)) {
 					  best = candidate;
 				  }
 			};
-			for (const FoundationId neighbourId : partnersOf->second) {
+			for (const FoundationId neighbourId : partners) {
 				const Foundation& neighbour = *world.get(neighbourId);
 				if (!facesSeam(scene, endPoint, otherEnd, wall.half, neighbour.ring)) {
 					continue;
 				}
-				const auto onNeighbour = scene.wallsOn.find(neighbourId);
-				if (onNeighbour == scene.wallsOn.end()) {
-					continue;
-				}
-				for (const std::size_t partnerIndex : onNeighbour->second) {
+				for (const std::size_t partnerIndex : scene.wallsOnFoundation(neighbourId)) {
 					const StandingWall& partner = scene.walls[partnerIndex];
 					for (const bool partnerAtStart : {true, false}) {
 						const Vec2i64 partnerEnd = partnerAtStart ? partner.start : partner.end;
@@ -522,11 +544,7 @@ namespace construction {
 		// The end of a wall on `host` standing flush at the corner `index` of its outline, the first in the world's order
 		// when several do, if one does.
 		std::optional<VertexId> endAtCorner(const SeamScene& scene, FoundationId host, const geometry::Ring& ring, std::size_t index) {
-			const auto on = scene.wallsOn.find(host);
-			if (on == scene.wallsOn.end()) {
-				return std::nullopt;
-			}
-			for (const std::size_t wallIndex : on->second) {
+			for (const std::size_t wallIndex : scene.wallsOnFoundation(host)) {
 				const StandingWall& wall = scene.walls[wallIndex];
 				const Vec2i64		flush = outerFaceFlushCorner(ring, index, wall.half);
 				for (const auto& [vertex, point] : {std::pair{wall.startVertex, wall.start}, std::pair{wall.endVertex, wall.end}}) {
@@ -607,11 +625,11 @@ namespace construction {
 
 		std::vector<SeamClosure> closuresOf(const ConstructionWorld& world, const SeamScene& scene) {
 			std::vector<SeamClosure> closures;
-			if (scene.partners.empty()) {
+			if (scene.walls.empty()) {
 				return closures;
 			}
 			for (const StandingWall& wall : scene.walls) {
-				if (scene.partners.find(wall.host) == scene.partners.end()) {
+				if (scene.neighbourhood->partnersOf(wall.host).empty()) {
 					continue;
 				}
 				for (const bool atStart : {true, false}) {
@@ -634,13 +652,13 @@ namespace construction {
 				return closure.shape == SeamClosureShape::EndToEnd && closure.partnerEnd < closure.end &&
 					   endToEnd.contains({closure.partnerEnd, closure.end});
 			});
-			for (const auto& [host, neighbours] : scene.partners) {
+			for (const auto& [host, neighbours] : scene.neighbourhood->allPartners()) {
 				for (const FoundationId neighbour : neighbours) {
 					if (neighbour < host) {
 						continue;
 					}
-					for (const std::size_t first : scene.wallsOn.at(host)) {
-						for (const std::size_t second : scene.wallsOn.at(neighbour)) {
+					for (const std::size_t first : scene.wallsOnFoundation(host)) {
+						for (const std::size_t second : scene.wallsOnFoundation(neighbour)) {
 							if (!boxesWithin(scene.walls[first].box, scene.walls[second].box, kBackToBackBandGapMm)) {
 								continue;
 							}
@@ -652,9 +670,9 @@ namespace construction {
 					}
 				}
 			}
-			for (const auto& [host, neighbours] : scene.partners) {
+			for (const auto& [host, neighbours] : scene.neighbourhood->allPartners()) {
 				for (const FoundationId neighbour : neighbours) {
-					if (neighbour > host) {
+					if (neighbour > host && !scene.wallsOnFoundation(host).empty() && !scene.wallsOnFoundation(neighbour).empty()) {
 						addCornerClosures(world, scene, host, neighbour, closures);
 					}
 				}
@@ -675,15 +693,8 @@ namespace construction {
 			return vertex;
 		}
 
-		// Whether `first` and `second` connect through shared vertices and closures, walking only along walls whose
-		// bands come within `clearanceMm` of both.
-		bool connectedNearby(
-			const SeamScene&				scene,
-			const std::vector<SeamClosure>& closures,
-			const StandingWall&				first,
-			const StandingWall&				second,
-			std::int64_t					clearanceMm
-		) {
+		// The vertices the closures join, each to one root: built once per seamState and read by every pair.
+		std::unordered_map<VertexId, VertexId> closureRoots(const SeamScene& scene, const std::vector<SeamClosure>& closures) {
 			std::unordered_map<VertexId, VertexId> parent;
 			const auto							   join = [&parent](VertexId one, VertexId other) {
 				parent[rootOf(parent, one)] = rootOf(parent, other);
@@ -705,16 +716,37 @@ namespace construction {
 						break;
 				}
 			}
+			std::unordered_map<VertexId, VertexId> roots;
+			for (const auto& [vertex, ignored] : parent) {
+				roots[vertex] = rootOf(parent, vertex);
+			}
+			return roots;
+		}
+
+		// Whether `first` and `second` connect through the closures (`roots`) and shared vertices, walking only along
+		// walls whose bands come within `clearanceMm` of both.
+		bool connectedNearby(
+			const SeamScene&							  scene,
+			const std::unordered_map<VertexId, VertexId>& roots,
+			const StandingWall&							  first,
+			const StandingWall&							  second,
+			std::int64_t								  clearanceMm
+		) {
+			const auto rootThroughClosures = [&roots](VertexId vertex) {
+				const auto joined = roots.find(vertex);
+				return joined == roots.end() ? vertex : joined->second;
+			};
+			std::unordered_map<VertexId, VertexId> parent;
 			for (const StandingWall& wall : scene.walls) {
 				const bool nearBoth =
 					&wall == &first || &wall == &second ||
 					(boxesWithin(wall.box, first.box, clearanceMm) && boxesWithin(wall.box, second.box, clearanceMm) &&
 					 bandsCloserThan(wall.band, first.band, clearanceMm) && bandsCloserThan(wall.band, second.band, clearanceMm));
 				if (nearBoth) {
-					join(wall.startVertex, wall.endVertex);
+					parent[rootOf(parent, rootThroughClosures(wall.startVertex))] = rootOf(parent, rootThroughClosures(wall.endVertex));
 				}
 			}
-			return rootOf(parent, first.startVertex) == rootOf(parent, second.startVertex);
+			return rootOf(parent, rootThroughClosures(first.startVertex)) == rootOf(parent, rootThroughClosures(second.startVertex));
 		}
 
 	} // namespace
@@ -754,26 +786,105 @@ namespace construction {
 		return false;
 	}
 
+	SeamNeighbourhood::SeamNeighbourhood(const ConstructionWorld& world, std::int64_t reachMm)
+		: reach(reachMm) {
+		struct Outline {
+			Box				  box;
+			const Foundation* foundation;
+		};
+		std::vector<Outline> outlines;
+		outlines.reserve(world.foundations().size());
+		for (const Foundation& foundation : world.foundations()) {
+			if (!foundation.ring.empty()) {
+				outlines.push_back({boxOf(foundation.ring), &foundation});
+			}
+		}
+		std::ranges::sort(outlines, [](const Outline& first, const Outline& second) { return first.box.low.x < second.box.low.x; });
+		for (std::size_t i = 0; i < outlines.size(); ++i) {
+			for (std::size_t j = i + 1;
+				 j < outlines.size() && outlines[j].box.low.x <= outlines[i].box.high.x + kFoundationTouchToleranceMm;
+				 ++j) {
+				if (!boxesWithin(outlines[i].box, outlines[j].box, kFoundationTouchToleranceMm) ||
+					!areSeamPartners(*outlines[i].foundation, *outlines[j].foundation)) {
+					continue;
+				}
+				pairs.push_back(
+					{.firstLow = outlines[i].box.low,
+					 .firstHigh = outlines[i].box.high,
+					 .secondLow = outlines[j].box.low,
+					 .secondHigh = outlines[j].box.high}
+				);
+				partners[outlines[i].foundation->id].push_back(outlines[j].foundation->id);
+				partners[outlines[j].foundation->id].push_back(outlines[i].foundation->id);
+			}
+		}
+		for (auto& [foundation, meeting] : partners) {
+			std::ranges::sort(meeting);
+		}
+	}
+
+	const std::vector<FoundationId>& SeamNeighbourhood::partnersOf(FoundationId foundation) const {
+		static const std::vector<FoundationId> kNone;
+		const auto							   meeting = partners.find(foundation);
+		return meeting == partners.end() ? kNone : meeting->second;
+	}
+
+	bool SeamNeighbourhood::reaches(const geometry::Vec2i64& low, const geometry::Vec2i64& high) const {
+		const Box box{low, high};
+		return std::ranges::any_of(pairs, [&](const MeetingPair& pair) {
+			return boxesWithin(box, {pair.firstLow, pair.firstHigh}, reach) && boxesWithin(box, {pair.secondLow, pair.secondHigh}, reach);
+		});
+	}
+
 	std::vector<SeamClosure> seamClosures(const ConstructionWorld& world, SeamWalls walls, SegmentId takenAsBuilt) {
-		return closuresOf(world, seamScene(world, walls, takenAsBuilt));
+		const SeamNeighbourhood neighbourhood(world, sceneReachMm(0));
+		return closuresOf(world, seamScene(world, neighbourhood, walls, takenAsBuilt));
+	}
+
+	BuiltSeamClosures::BuiltSeamClosures(const ConstructionWorld& world)
+		: world(&world),
+		  neighbourhood(world, sceneReachMm(0)),
+		  closures(closuresOf(world, seamScene(world, neighbourhood, SeamWalls::Built, kInvalidSegment))) {}
+
+	const std::vector<SeamClosure>& BuiltSeamClosures::takingAsBuilt(SegmentId segment, std::vector<SeamClosure>& scratch) const {
+		const WallSegment*			   wall = world->getSegment(segment);
+		const Vertex*				   first = wall != nullptr ? world->getVertex(wall->v0) : nullptr;
+		const Vertex*				   second = wall != nullptr ? world->getVertex(wall->v1) : nullptr;
+		const assets::ThicknessPreset* preset =
+			wall != nullptr ? assets::ConstructionRegistry::Get().getThicknessPreset(wall->material, wall->thicknessPreset) : nullptr;
+		if (wall == nullptr || isBuilt(*wall) || first == nullptr || second == nullptr || preset == nullptr ||
+			preset->halfThicknessMm <= 0 || first->pos == second->pos) {
+			return closures;
+		}
+		// A wall the scene leaves out, standing nowhere near a seam, leaves every closure as it is.
+		const Box box = boxOf(geometry::band(first->pos, second->pos, preset->halfThicknessMm));
+		if (!neighbourhood.reaches(box.low, box.high)) {
+			return closures;
+		}
+		scratch = closuresOf(*world, seamScene(*world, neighbourhood, SeamWalls::Built, segment));
+		return scratch;
 	}
 
 	SeamState seamState(const ConstructionWorld& world, SeamWalls walls, std::int64_t clearanceMm) {
-		const SeamScene scene = seamScene(world, walls, kInvalidSegment);
-		SeamState		state{.closures = closuresOf(world, scene)};
+		const SeamNeighbourhood neighbourhood(world, sceneReachMm(clearanceMm));
+		const SeamScene			scene = seamScene(world, neighbourhood, walls, kInvalidSegment);
+		SeamState				state{.closures = closuresOf(world, scene)};
+		if (scene.walls.empty()) {
+			return state;
+		}
+		const std::unordered_map<VertexId, VertexId> roots = closureRoots(scene, state.closures);
 
-		for (const auto& [host, neighbours] : scene.partners) {
+		for (const auto& [host, neighbours] : neighbourhood.allPartners()) {
 			for (const FoundationId neighbour : neighbours) {
 				if (neighbour < host) {
 					continue;
 				}
-				for (const std::size_t first : scene.wallsOn.at(host)) {
+				for (const std::size_t first : scene.wallsOnFoundation(host)) {
 					const StandingWall& wall = scene.walls[first];
-					for (const std::size_t second : scene.wallsOn.at(neighbour)) {
+					for (const std::size_t second : scene.wallsOnFoundation(neighbour)) {
 						const StandingWall& other = scene.walls[second];
 						if (!boxesWithin(wall.box, other.box, clearanceMm) || !bandsCloserThan(wall.band, other.band, clearanceMm) ||
-
-							connectedNearby(scene, state.closures, wall, other, clearanceMm)) {
+							connectedNearby(scene, roots, wall, other, clearanceMm)) {
 							continue;
 						}
 						state.unclosed.emplace_back(std::min(wall.id, other.id), std::max(wall.id, other.id));

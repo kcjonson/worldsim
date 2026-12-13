@@ -2,6 +2,7 @@
 
 #include "ConstructionWorld.h"
 #include "RoomDetection.h"
+#include "SeamClosure.h"
 #include "WallStand.h"
 
 #include <glm/vec2.hpp>
@@ -28,6 +29,8 @@ namespace construction {
 	class WallClosure {
 	  public:
 		WallClosure(const ConstructionWorld& world, SegmentId segment);
+		// With the built walls' seam closures worked out once for many walls.
+		WallClosure(const ConstructionWorld& world, SegmentId segment, const BuiltSeamClosures& builtClosures);
 
 		// The sides a builder may stand on: the sides with a way out, or both when both or neither have one
 		// (the builder takes the nearer). Left (+90 degrees of v0 to v1) comes first. Empty for an unknown
@@ -45,7 +48,9 @@ namespace construction {
 		std::vector<std::size_t> regionRoots; // per room, then open ground last: the region it joins through doors
 	};
 
-	// WallClosure(world, segment).stands().
+	// WallClosure(world, segment).stands(); with `builtClosures`, for one wall of many.
 	[[nodiscard]] std::vector<WallStand> wallStands(const ConstructionWorld& world, SegmentId segment);
+	[[nodiscard]] std::vector<WallStand>
+	wallStands(const ConstructionWorld& world, SegmentId segment, const BuiltSeamClosures& builtClosures);
 
 } // namespace construction

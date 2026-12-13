@@ -1920,7 +1920,9 @@ namespace world_sim {
 			trialChain.push_back(check.snap.point);
 			ec::ConstructionWorld trial = constructionWorld_;
 			const WallChainCommit attempt = commitWallSegments(trial, trialChain, *preset, foundation, false);
-			if (attempt.rejected > 0) {
+			if (attempt.seamSkipped) {
+				// The seam rule judges the chain whole, so the pair the point costs is the first skipped with it and
+				// built without it.
 				std::vector<std::string> without(chain.size() - 1);
 				if (chain.size() >= 2) {
 					ec::ConstructionWorld untouched = constructionWorld_;
@@ -1932,6 +1934,9 @@ namespace world_sim {
 						break;
 					}
 				}
+			} else if (!attempt.refusals.empty() && !attempt.refusals.back().empty()) {
+				// Pair by pair, each earlier pair is judged as it is without the point; only the point's own can differ.
+				check.commitRefusal = attempt.refusals.back();
 			}
 		}
 		return check;
@@ -2270,7 +2275,9 @@ namespace world_sim {
 			}
 			const construction::SeamVerdict verdict = seamJudge.checkSeamClosures(into, added, openEnd);
 			if (verdict.ok()) {
-				return attempt.chain;
+				WallChainCommit committed = attempt.chain;
+				committed.seamSkipped = std::ranges::any_of(seamRefusals, [](const std::string& reason) { return !reason.empty(); });
+				return committed;
 			}
 			// The pairs a wall the verdict names runs along; when it names none of the chain's own, the last pair
 			// committed. The tool refuses the point that would make either (checkWallPoint), so only the chain's end

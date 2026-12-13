@@ -164,7 +164,10 @@ namespace construction {
 		return WallBand{.start = toMeters(first->pos), .end = toMeters(second->pos), .halfThicknessMeters = halfThickness};
 	}
 
-	WallClosure::WallClosure(const ConstructionWorld& world, SegmentId segmentId) {
+	WallClosure::WallClosure(const ConstructionWorld& world, SegmentId segmentId)
+		: WallClosure(world, segmentId, BuiltSeamClosures(world)) {}
+
+	WallClosure::WallClosure(const ConstructionWorld& world, SegmentId segmentId, const BuiltSeamClosures& builtClosures) {
 		const WallSegment* segment = world.getSegment(segmentId);
 		const Vertex*	   first = segment != nullptr ? world.getVertex(segment->v0) : nullptr;
 		const Vertex*	   second = segment != nullptr ? world.getVertex(segment->v1) : nullptr;
@@ -180,7 +183,8 @@ namespace construction {
 		const WallStand leftStand{.midpoint = (start + end) * 0.5F, .outward = left, .halfThicknessMeters = halfThickness, .halfLengthMeters = halfLength};
 		const WallStand rightStand{.midpoint = leftStand.midpoint, .outward = -left, .halfThicknessMeters = halfThickness, .halfLengthMeters = halfLength};
 		sides = {leftStand, rightStand};
-		const std::vector<SeamClosure> closures = seamClosures(world, SeamWalls::Built, segmentId);
+		std::vector<SeamClosure>		scratch;
+		const std::vector<SeamClosure>& closures = builtClosures.takingAsBuilt(segmentId, scratch);
 		if (!closesALoop(world, *segment, closures)) {
 			return;
 		}
@@ -234,6 +238,10 @@ namespace construction {
 
 	std::vector<WallStand> wallStands(const ConstructionWorld& world, SegmentId segment) {
 		return WallClosure(world, segment).stands();
+	}
+
+	std::vector<WallStand> wallStands(const ConstructionWorld& world, SegmentId segment, const BuiltSeamClosures& builtClosures) {
+		return WallClosure(world, segment, builtClosures).stands();
 	}
 
 } // namespace construction
