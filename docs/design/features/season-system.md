@@ -25,7 +25,7 @@ The season system owns the thin, see-through layer on top for the slider: how mu
 
 ## What already exists
 
-The climate model carries a seasonal temperature cycle per tile: `T(month) = T_mean_annual + A*cos(2*pi*month/12)`, where `A` is the seasonal half-amplitude (`temperatureRange`). The cryosphere's positive-degree-day model integrates over this cycle to decide where perennial ice can exist. WOR-1003 (worldgen seasonal climate) replaces the cosine with samples of the sunlight model in [Planet orbit and rotation](../../technical/planet-orbit-and-rotation.md) at orbital positions; the season system samples one orbital position of that cycle instead of integrating the whole year.
+The climate model carries a seasonal temperature cycle per tile: `T(month) = T_mean_annual + A*cos(2*pi*month/12)`, where `A` is the seasonal half-amplitude (`temperatureRange`). The cryosphere's positive-degree-day model integrates over this cycle to decide where perennial ice can exist. WOR-1003 ([Worldgen seasonal climate](../../technical/worldgen-seasonal-climate.md)) replaces the cosine with samples of the sunlight model in [Planet orbit and rotation](../../technical/planet-orbit-and-rotation.md) at orbital positions; the season system samples one orbital position of that cycle instead of integrating the whole year.
 
 ## Functional requirements
 
