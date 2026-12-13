@@ -41,25 +41,24 @@ namespace world_sim {
 			const auto slot = static_cast<std::size_t>(std::countr_zero(task.chain.needs));
 			return slot < needs->all().size() ? std::optional<std::string>(needs->labelOf(slot)) : std::nullopt;
 		}
-
-		/// His tendencies, strongest first, each with how often he picked it this season ("4 times this season").
-		std::vector<TendencyLine> tendencyLinesOf(std::vector<ecs::AIDecisionSystem::AffinityReading> readings) {
-			std::erase_if(readings, [](const ecs::AIDecisionSystem::AffinityReading& reading) { return reading.tendency == nullptr; });
-			std::ranges::stable_sort(readings, std::greater{}, &ecs::AIDecisionSystem::AffinityReading::affinity);
-			std::vector<TendencyLine> lines;
-			lines.reserve(readings.size());
-			for (const ecs::AIDecisionSystem::AffinityReading& reading : readings) {
-				std::string earned;
-				if (reading.picksThisSeason == 1) {
-					earned = "once this season";
-				} else if (reading.picksThisSeason > 1) {
-					earned = std::to_string(reading.picksThisSeason) + " times this season";
-				}
-				lines.push_back({.name = *reading.tendency, .earned = std::move(earned)});
-			}
-			return lines;
-		}
 	} // namespace
+
+	std::vector<TendencyLine> ColonistDetailsModel::tendencyLinesOf(std::vector<ecs::AIDecisionSystem::AffinityReading> readings) {
+		std::erase_if(readings, [](const ecs::AIDecisionSystem::AffinityReading& reading) { return reading.tendency == nullptr; });
+		std::ranges::stable_sort(readings, std::greater{}, &ecs::AIDecisionSystem::AffinityReading::affinity);
+		std::vector<TendencyLine> lines;
+		lines.reserve(readings.size());
+		for (const ecs::AIDecisionSystem::AffinityReading& reading : readings) {
+			std::string earned;
+			if (reading.picksThisSeason == 1) {
+				earned = "once this season";
+			} else if (reading.picksThisSeason > 1) {
+				earned = std::to_string(reading.picksThisSeason) + " times this season";
+			}
+			lines.push_back({.name = *reading.tendency, .earned = std::move(earned)});
+		}
+		return lines;
+	}
 
 	ColonistDetailsModel::UpdateType ColonistDetailsModel::refresh(ecs::World& world, ecs::EntityID colonistId, float deltaTime) {
 		// Check if colonist changed

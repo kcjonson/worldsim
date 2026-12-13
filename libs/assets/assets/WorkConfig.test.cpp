@@ -302,15 +302,19 @@ TEST_F(WorkConfigTest, MoodConfig_EpisodeMistakesNameTheElementAndAttribute) {
 		problemsFor("<Episodes>" + roll + replaced("baselineMost=\"1.5\"", "baselineMost=\"4\"") + "</Episodes>"),
 		std::vector<std::string>{"<Affinity> most must be at least baselineMost, got \"3\""}
 	);
-	// A tendency is learned: above any baseline, within the cap.
+	// A tendency is learned: above any baseline, and below the cap so an affinity can rise past it.
 	EXPECT_EQ(
 		problemsFor("<Episodes>" + roll + replaced("tendencyAt=\"2\"", "tendencyAt=\"1.5\"") + "</Episodes>"),
 		std::vector<std::string>{"<Affinity> tendencyAt must be above baselineMost, got \"1.5\""}
 	);
 	EXPECT_EQ(
 		problemsFor("<Episodes>" + roll + replaced("tendencyAt=\"2\"", "tendencyAt=\"3.5\"") + "</Episodes>"),
-		std::vector<std::string>{"<Affinity> most must be at least tendencyAt, got \"3\""}
+		std::vector<std::string>{"<Affinity> most must be above tendencyAt, got \"3\""}
 	);
+	EXPECT_EQ(
+		problemsFor("<Episodes>" + roll + replaced("tendencyAt=\"2\"", "tendencyAt=\"3\"") + "</Episodes>"),
+		std::vector<std::string>{"<Affinity> most must be above tendencyAt, got \"3\""}
+	) << "a tendency at the cap itself";
 }
 
 TEST_F(WorkConfigTest, PriorityConfig_BadNumbersAreErrorsNamingFileElementAndAttribute) {

@@ -1,7 +1,7 @@
 # Scenario 32: Low mood
 
 **Status:** ready  
-**Last verified:** 2026-12-12: steps 1 to 9 and 23 to 49 by dev verbs and screenshots at 100% and 120%; steps 10 to 22 in the game before; steps 50 to 63 by dev verbs, state readbacks, and screenshots at 100% and 120%, with Clementine and Rosalind in Rin's place; steps 65, 67, 103 to 107 run step by step in the game by dev verbs and state readbacks, with listeners held by teleporting them again rather than Draft; the rest of 50 to 67 and 99 to 108 shown in the game as bursts (all four behaviors, the task line's count, one Log entry per receiver with its count, a switch of listener, a listener given up on as he walked off, the marker's flash at each burst, the longest line whole in the Log, and lint at 100% and 120%), not run step by step; steps 109 to 116 run in the game by dev verbs, state readbacks, the ui tree, and screenshots, lint at 100% and 120%
+**Last verified:** 2026-12-12: steps 1 to 9 and 23 to 49 by dev verbs and screenshots at 100% and 120%; steps 10 to 22 in the game before; steps 50 to 63 by dev verbs, state readbacks, and screenshots at 100% and 120%, with Clementine and Rosalind in Rin's place; steps 65, 67, 103 to 107 run step by step in the game by dev verbs and state readbacks, with listeners held by teleporting them again rather than Draft; the rest of 50 to 67 and 99 to 108 shown in the game as bursts (all four behaviors, the task line's count, one Log entry per receiver with its count, a switch of listener, a listener given up on as he walked off, the marker's flash at each burst, the longest line whole in the Log, and lint at 100% and 120%), not run step by step; steps 109 to 119 run in the game by dev verbs, state readbacks, the ui tree, and screenshots, lint at 100% and 120%, with "Eats the last of everything" made a third tendency at 120% to show the longest name whole
 
 A colonist whose mood falls far enough is named in a warning toast, once a drop: hovering at the band's edge tells
 the player nothing more for six game hours, though a fall to a worse band does. A low colonist's info panel names
@@ -174,11 +174,14 @@ Spawn Tess 3 m from Bob (`/api/dev/colonist?at=<x+3>,<y>&name=Tess`); `TESS` is 
 rolls nothing of her own. Her dossier: select her and press the panel's eye button; it opens on Bio. Close it before
 each dev call and open it again to read it, or leave it open: it updates as she changes.
 
-109. Tess's Bio: a TENDENCIES divider under her traits, and "None" under it.
-110. `/api/state?what=colonists`: each of Tess's `affinities` has `"tendency":null` and `"picksThisSeason":0`.
-111. `/api/dev/episode?colonist=TESS&behavior=human/hold_it_together` 6 times: her `human/hold_it_together` affinity reads 1.9 with `"tendency":null` and `"picksThisSeason":6`; her Bio still reads "None".
-112. Once more: it reads 2.05, `"tendency":"Bottles things up"`, `"picksThisSeason":7`; her Bio has a "Bottles things up" row with "7 times this season" at its right, and no "None".
-113. `/api/dev/episode?colonist=TESS&behavior=human/dawdle`, then wait until her `"episode"` is null (content, she stops within a game minute or two); 7 times in all: her Bio lists "Drags their feet", then "Bottles things up", each with "7 times this season".
-114. `/api/ui/lint` with her Bio showing: `"count":0`; then Interface size 120% (Escape, Settings, 120%, Back, Escape), her dossier again: the rows fit, `"count":0`; back to 100%.
-115. `/api/dev/time?skip=360h` (a season), then a few real seconds at speed 1: her Bio lists "Drags their feet" alone, with nothing at its right; "Bottles things up" has drifted under 2.0 and is gone.
-116. One more dawdle (step 113 once): "Drags their feet" reads "once this season".
+109. `/api/state?what=time`: her picks are counted by season, so start well inside one. The day of the season is `(day - 1) % 15 + 1`; at 13 or later, `/api/dev/time?skip=<(16 - that) × 24>h` moves to the first day of the next.
+110. Tess's Bio: a TENDENCIES divider under her traits, and "None" under it.
+111. `/api/state?what=colonists`: each of Tess's `affinities` has `"tendency":null` and `"picksThisSeason":0`.
+112. `/api/dev/episode?colonist=TESS&behavior=human/hold_it_together` 6 times: her `human/hold_it_together` affinity reads 1.9 with `"tendency":null` and `"picksThisSeason":6`; her Bio still reads "None".
+113. Once more: it reads 2.05, `"tendency":"Bottles things up"`, `"picksThisSeason":7`; her Bio has a "Bottles things up" row with "7 times this season" at its right, and no "None".
+114. `/api/dev/episode?colonist=TESS&behavior=human/dawdle`, then wait until her `"episode"` is null (content, she stops within a game minute or two). Repeat until she has dawdled 7 times.
+115. Her Bio lists "Drags their feet", then "Bottles things up", each with "7 times this season". Dawdle ranks first because its affinity is the higher, as `what=colonists` reads (about 2.17 against 2.05).
+116. `/api/ui/lint` with her Bio showing: `"count":0`.
+117. Interface size 120% (Escape, Settings, 120%, Back, Escape), and her dossier again: each row shows its whole name and count, and `/api/ui/lint` reads `"count":0`. Back to 100%.
+118. `/api/dev/time?skip=360h` (a season), then a few real seconds at speed 1: her Bio lists "Drags their feet" alone, with nothing at its right; "Bottles things up" has drifted under 2.0 and is gone.
+119. One more dawdle (step 114 once): "Drags their feet" reads "once this season".

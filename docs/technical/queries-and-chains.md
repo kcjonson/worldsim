@@ -2675,8 +2675,8 @@ The roll and its weights, the episode, relief, and affinity:
   parts name the replaced library's behaviors by index, so they go. `in_a_row(behavior)` is how many
   episodes in a row picked it; a roll that misses does not break the run.
 - A whole affinity at the tuning's `tendencyAt` (2.0) or above is a tendency: above `baselineMost`, so it is
-  always learned, and at most the cap. The dossier's Bio tab lists each under a Tendencies divider by its
-  behavior's `tendency` name, strongest first, with his picks of it in the current season beside it ("4
+  always learned, and below the cap, so an affinity can rise past it. The dossier's Bio tab lists each under a Tendencies divider by its
+  behavior's `tendency` name, strongest first (equal ones in the behavior list's order), with his picks of it in the current season beside it ("4
   times this season", "once this season", nothing with none); a colonist with none reads "None". The
   record counts a behavior's picks in the season of its latest pick (`TimeSystem::seasonNumber`, the seasons
   since founding), the roll's and the dev verb's alike, and a pick in a later season starts the count again.

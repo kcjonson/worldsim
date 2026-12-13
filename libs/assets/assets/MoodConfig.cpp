@@ -155,10 +155,10 @@ namespace assets {
 				if (episodes.affinity.most < episodes.affinity.baselineMost) {
 					reader.refuseAttribute("<Affinity>", affinity, "most", "at least baselineMost");
 				} else if (episodes.affinity.tendencyAt <= episodes.affinity.baselineMost) {
-					// A tendency is learned: no baseline alone is one, and the cap can reach one.
+					// A tendency is learned: no baseline alone is one, and an affinity can rise past where one begins.
 					reader.refuseAttribute("<Affinity>", affinity, "tendencyAt", "above baselineMost");
-				} else if (episodes.affinity.most < episodes.affinity.tendencyAt) {
-					reader.refuseAttribute("<Affinity>", affinity, "most", "at least tendencyAt");
+				} else if (episodes.affinity.most <= episodes.affinity.tendencyAt) {
+					reader.refuseAttribute("<Affinity>", affinity, "most", "above tendencyAt");
 				}
 			}
 			if (const pugi::xml_node refusal = onlyChild(node, "Episodes", "Refusal", source, problems)) {

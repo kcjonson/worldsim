@@ -21,14 +21,14 @@ namespace world_sim {
 	};
 
 	struct BioData {
-		std::string				  name;
-		std::string				  age = "--"; // until there is an age system
-		std::vector<std::string>  traits;
-		std::string				  background = "No background";
-		float					  mood = 100.0F; // 0-100
-		std::string				  moodLabel;	 // band name from the mood config, e.g. "Content"
-		std::string				  currentTask;	 // "Going to food", "Re-routing"
-		std::vector<TendencyLine> tendencies;	 // strongest first
+		std::string				 name;
+		std::string				 age = "--"; // until there is an age system
+		std::vector<std::string> traits;
+		std::string				 background = "No background";
+		float					 mood = 100.0F; // 0-100
+		std::string				 moodLabel;		// band name from the mood config, e.g. "Content"
+		std::string				 currentTask;	// "Going to food", "Re-routing"
+		std::vector<TendencyLine> tendencies; // strongest first
 	};
 
 	class BioTabView : public sitka::Component {
@@ -46,10 +46,10 @@ namespace world_sim {
 
 	  private:
 		sitka::Ref<sitka::Text> background;
-		sitka::Ref<sitka::Text>		 traits;
-		sitka::Ref<sitka::Text>		 noTendencies;
+		sitka::Ref<sitka::Text> traits;
+		sitka::Ref<sitka::Text> noTendencies;
 		sitka::Ref<sitka::Component> tendencyRows;
-		sitka::Ref<sitka::Text>		 currently;
+		sitka::Ref<sitka::Text> currently;
 	};
 
 } // namespace world_sim

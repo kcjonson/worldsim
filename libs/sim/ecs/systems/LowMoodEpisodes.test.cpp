@@ -981,13 +981,38 @@ namespace ecs::test {
 		EXPECT_EQ(reading(1).tendency, nullptr) << "sigh, never picked, is at its baseline";
 		EXPECT_EQ(reading(1).picksThisSeason, 0U);
 
-		const int season = time->seasonNumber();
-		time->skipTime(15.0F * 24.0F * 60.0F);
-		ASSERT_EQ(time->seasonNumber(), season + 1) << "15 days a season";
+		constexpr float kGameMinutesPerDay = 24.0F * 60.0F;
+		ASSERT_EQ(time->day(), 1);
+		EXPECT_EQ(time->seasonNumber(), 0) << "day 1 is the first season";
+		time->skipTime(14.0F * kGameMinutesPerDay);
+		ASSERT_EQ(time->day(), 15);
+		EXPECT_EQ(time->seasonNumber(), 0) << "day 15 is its last day";
+		EXPECT_EQ(reading(0).picksThisSeason, 7U);
+		time->skipTime(kGameMinutesPerDay);
+		ASSERT_EQ(time->day(), 16);
+		ASSERT_EQ(time->seasonNumber(), 1) << "day 16 begins the next";
 		EXPECT_NE(reading(0).tendency, nullptr) << "a tendency outlasts its season";
 		EXPECT_EQ(reading(0).picksThisSeason, 0U) << "none yet this season";
 		ASSERT_EQ(decisions.startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::None);
 		EXPECT_EQ(reading(0).picksThisSeason, 1U);
+		world.reset();
+	}
+
+	// A tendency begins at 2.0 itself: with a rise of 0.25, exact in binary, four picks land on 2.0 and name it, three
+	// do not.
+	TEST_F(LowMoodTest, AnAffinityOfExactlyTwoIsATendency) {
+		useEpisodes(1.0F, 0.25F);
+		load({thinker("hold", 30, "test_held")});
+		const EntityID content = colonist(80.0F);
+		auto&		   decisions = world->getSystem<AIDecisionSystem>();
+		for (int pick = 0; pick < 3; ++pick) {
+			ASSERT_EQ(decisions.startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::None);
+		}
+		EXPECT_EQ(decisions.affinitiesOf(content).at(0).tendency, nullptr) << "1.75";
+		ASSERT_EQ(decisions.startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::None);
+		const AIDecisionSystem::AffinityReading reading = decisions.affinitiesOf(content).at(0);
+		ASSERT_EQ(reading.affinity, 2.0F) << "exactly";
+		EXPECT_NE(reading.tendency, nullptr);
 		world.reset();
 	}
 
