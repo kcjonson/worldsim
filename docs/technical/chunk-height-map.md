@@ -88,22 +88,20 @@ For features that need a plan: a creek that starts at a spring and keeps running
 
 - **World cells** are a fixed grid over the planet surface, independent of chunk borders, with a size per feature tier (below). A cell is identified by its position; its plan is a function of the seed, the cell id and the planet data under it.
 - **Built on demand, never at worldgen.** The world is far too large to plan up front, and nothing needs it to be. A cell's plan is built the first time a chunk overlapping it generates, held in an in-memory cache while chunks near it are loaded, and evicted after. Rebuilding an evicted cell gives the same plan bit for bit.
-- **No dependence on neighbours' plans.** A cell's plan must not read another cell's plan, or building one cell pulls in its neighbours, and theirs, without end. Three rules keep it to the cell alone:
-  - Edge crossings are a function of the shared edge only (its endpoints, the seed and the planet surface along it). Both cells compute the same crossings, so a creek leaving one cell enters the next at the same point.
-  - Flow direction across an edge comes from the planet surface (Layer 1): water crosses from the higher side.
-  - Creek size at a crossing comes from planet data (precipitation, the hex's flow accumulation, position along the slope), never from summing upstream cells.
-- **Inside the cell,** the plan links its springs and inbound crossings to its outbound crossings, ponds and the nearest planet river, always downhill on the planet surface. Ponds get a position, outline and water level in the plan.
+- **Plans are built in stages, each reading only earlier stages, one ring out.** A cell must not read its own stage of another cell, or building one cell pulls in its neighbours, and theirs, without end. Reading an earlier stage of the cells around it is allowed, and is how neighbouring plans coordinate explicitly instead of hoping to agree:
+  1. **Candidate areas.** Ponds (position, outline, water level), springs and large swamp patches, from the seed, the cell id and the planet data under the cell. Reads no other cell. An area may extend past its cell edge, up to a radius no larger than the cell.
+  2. **Resolved areas.** Each cell keeps or drops its candidates by reading stage 1 of its own cell and the eight around it: where two candidates overlap, the one with the lower water level stays (ties by cell id), and the other is dropped. Every cell applying the rule to the same candidates reaches the same result, so no point is claimed twice.
+  3. **Crossings.** The creek crossings on each shared edge, from the edge (endpoints, seed, planet surface along it) and stage 2 of the two cells beside it. Both cells read the same inputs, so they list the same crossings. Crossings avoid resolved areas. Flow direction comes from the planet surface (Layer 1); creek size from planet data (precipitation, the hex's flow accumulation), never from summing upstream cells.
+  4. **Routes.** The cell links its springs and inbound crossings to its outbound crossings, ponds and the nearest planet river, always downhill, reading its own edge crossings and stage 2 of its own cell and the eight around it. A creek that meets a neighbour's pond spilling into the cell ends in it or routes around it; it never runs through it.
 - **Ground carved to fit.** Placed features are carved into the height map as a layer (creek channels with non-increasing bed level downstream, pond basins below their water level), the same way river valleys are cut for planet rivers. The carve is a function of a point that reads the plans of the cells near that point, so it is seam-free like everything else.
 
 **Features cross cell edges.** A cell plans a feature; the feature is not confined to it.
 
 - **Lines** (creeks, seep lines) cross at the shared-edge crossings above. Each cell plans its own stretch and the stretches meet, so a creek runs through any number of cells.
-- **Areas** (ponds, small lakes, large swamp patches, boulder fields) are anchored in one cell and may extend past its edges, up to a maximum radius no larger than the cell. Reading a point checks the plans of its own cell and the eight around it, the only cells whose features can reach it. Each plan is still built alone. Where features from different cells overlap, a fixed rule applied at read time decides (for ponds, the lower water level wins and the other is clipped to it), so no plan reads another.
+- **Areas** (ponds, small lakes, large swamp patches) are anchored in one cell and may extend past its edges, up to a radius no larger than the cell. Reading a point checks the resolved (stage 2) areas of its own cell and the eight around it, the only cells whose areas can reach it, and stage 2 guarantees no point is claimed twice.
 - **Larger than a cell:** the feature belongs to the tier above. A lake too large for a large cell is a planet lake.
 
-The one limit: a plan cannot react to features inside a neighbouring cell (a creek cannot route around a neighbour's pond). Plans agree by reading the same per-point inputs, chiefly the planet surface, not each other.
-
-A chunk overlapping one to four cells of a tier builds those cells and the ring around them that its points read.
+A chunk reads routes (stage 4) for its own large cell and the ring around it, a 3 by 3 block. Those read resolved areas over 5 by 5 cells, which read candidates over 7 by 7. Candidates are a handful of seeded positions and sizes per cell, so the wide outer ring is cheap; every stage is cached per cell and mostly shared with neighbouring chunks. Each stage reaches one ring further than the next, never more, so the work per chunk is fixed.
 
 Used for: creeks, ponds, springs, seeps, large swamps, rock outcrops, boulder fields, landslide scars.
 
@@ -153,6 +151,7 @@ Each step is checked in the dev view before the next starts.
 
 - Seams: for random border positions, both chunks' heights and feature classes are bit-identical (unit test over the shared border and apron).
 - Cell plans: a cell built twice (after eviction, and in a different load order of neighbouring chunks) produces an identical plan; both cells on a shared edge produce the same crossings; every placed creek's bed is non-increasing downstream across cell and chunk borders.
+- Invariant sweep: a test builds thousands of random cells across climates and checks every rule directly (beds never rise downstream, every creek ends in water, no channel crosses a pond rim, no point is claimed by two ponds, both sides of each edge list the same crossings, a cell rebuilt in a different order matches bit for bit). A failure names the cell and the rule. The same checks run in the dev view over loaded cells.
 - Continuity: no step anywhere on the planet surface across triangle edges, rhombus seams and the 12 pentagons (unit test sampling across each).
 - No regression to rivers and shores: the river and lake scenarios in `docs/testing/scenarios/` still pass; the Quick Start landing's river still draws as water.
 - Perf: chunk generation timed under the repo's timed-perf rules; the height map's share of chunk generation is reported in the PR.
