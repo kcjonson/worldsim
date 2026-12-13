@@ -38,10 +38,9 @@ GeneratedWorld makeTestWorld() {
 	world.params.seed = 0xDEADBEEFCAFEF00DULL;
 	world.params.gridSubdivision = kTestSubdivision;
 
-	world.derived = derive(world.params);
+	setPlanet(world, world.params);
 	world.grid = std::make_shared<const SphereGrid>(kTestSubdivision);
 	world.seaLevelMeters = -123.5f;
-	world.orbitalAlignment = drawOrbitalAlignment(world.params.seed);
 
 	world.data.allocate(kTestTileCount);
 	for (uint32_t i = 0; i < kTestTileCount; ++i) {

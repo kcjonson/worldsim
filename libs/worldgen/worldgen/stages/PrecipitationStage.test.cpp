@@ -6,6 +6,7 @@
 // that need controlled inputs hand-set temperatureMean/windDir instead.
 
 #include "worldgen/data/GeneratedWorld.h"
+#include "worldgen/data/PhysicalConstants.h"
 #include "worldgen/data/PlanetParams.h"
 #include "worldgen/data/WorldData.h"
 #include "worldgen/grid/SphereGrid.h"
@@ -24,7 +25,10 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
+#include <limits>
+#include <memory>
 #include <vector>
 
 namespace worldgen {
@@ -45,8 +49,7 @@ struct TestWorld {
     explicit TestWorld(uint32_t n = 24, unsigned threads = 3)
         : params(PlanetParams::preset(Preset::EarthLike)), grid(n), pool(threads) {
         params.gridSubdivision = n;
-        world.params  = params;
-        world.derived = derive(params);
+        setPlanet(world, params);
         world.data.allocate(grid.tileCount());
         world.seaLevelMeters = 0.0f;
     }
@@ -91,14 +94,14 @@ struct TestWorld {
 // Everything the stage applies EXCEPT the orographic multiplier, so
 // stored/expected isolates the orographic effect per tile.
 // Uses latitudePrecipBase from ClimateField.h (same function as the stage).
-// Earth-like defaults: rot=1 -> hadleyEdge=30, ferrelEdge=60.
+// Earth-like defaults: a spin of about a day -> hadleyEdge ~30, ferrelEdge ~60.
 double expectedNoOrographic(const TestWorld& w, TileId t, uint64_t stageSeed) {
     const Vec3d c = w.grid.tileCenter(t);
     const double lat = foundation::det_math::asin(c.z) / (3.14159265358979323846 / 180.0);
     const double absLat = lat < 0.0 ? -lat : lat;
 
-    // Earth-like rotation: sqrtRot=1 -> hadleyEdge=30, ferrelEdge=60.
-    const auto edges = circulationCellEdges(1.0);
+    // The default planet's actual spin: Earth's sidereal day, 23.934 h, over 24 h.
+    const auto edges = circulationCellEdges(foundation::det_math::sqrt(23.934 / 24.0));
     double base = latitudePrecipBase(absLat, edges.hadleyEdge, edges.ferrelEdge);
 
     const auto seed32 = static_cast<uint32_t>(stageSeed ^ (stageSeed >> 32));
@@ -161,6 +164,45 @@ TEST(PrecipitationStage, LatitudeBandShapeOnFlatLand) {
     EXPECT_GT(meanEq, meanSub * 1.5) << "ITCZ much wetter than the subtropical dry zone";
     EXPECT_GT(meanMid, meanSub)      << "midlatitudes recover from the subtropical minimum";
     EXPECT_GT(meanEq, meanMid)       << "equator wetter than midlatitudes";
+}
+
+// ============================================================================
+// The bands follow the orbit's sidereal day, never params.rotationRate (0.946165
+// here). On an all-ocean world at a uniform 15 C each tile's precip is its band
+// base times terms the spin doesn't touch, so a slow spin scales a 1-day spin's
+// precip by the band ratio. A 4-day spin and no spin both clamp the Hadley edge
+// to 35 and the Ferrel edge to 65; an exact 1-day spin has 30 and 60.
+// ============================================================================
+
+TEST(PrecipitationStage, BandsFollowTheActualSiderealDay) {
+    auto oceanWorld = [](double siderealDaySeconds) {
+        auto w = std::make_unique<TestWorld>();
+        w->setElevation([](double, double) { return -3000.0; });
+        w->setUniformAtmosphere(150, kWindEast);
+        w->world.orbit.siderealDaySeconds = siderealDaySeconds;
+        w->runPrecipitation();
+        return w;
+    };
+    const auto oneDay = oceanWorld(kSecondsPerEarthDay);
+
+    for (const double siderealDaySeconds :
+         {4.0 * kSecondsPerEarthDay, std::numeric_limits<double>::infinity()}) {
+        const auto slow = oceanWorld(siderealDaySeconds);
+        uint32_t shiftedTiles = 0;
+        for (TileId t = 0; t < slow->grid.tileCount(); ++t) {
+            const Vec3d c = slow->grid.tileCenter(t);
+            const double absLat = std::fabs(foundation::det_math::asin(c.z) / (3.14159265358979323846 / 180.0));
+            const double oneDayBase = latitudePrecipBase(absLat, 30.0, 60.0);
+            if (oneDayBase < 50.0) continue;
+            const double bandRatio = latitudePrecipBase(absLat, 35.0, 65.0) / oneDayBase;
+            const double expected = static_cast<double>(oneDay->world.data.precipitation[t]) * bandRatio;
+            EXPECT_NEAR(static_cast<double>(slow->world.data.precipitation[t]), expected, 2.0 + 0.005 * expected)
+                << "tile " << t << " at |lat| " << absLat;
+            if (std::fabs(bandRatio - 1.0) > 0.1) ++shiftedTiles;
+        }
+        // Bands at the starting spin's edges (29.86, 59.86) would leave these within a few %.
+        EXPECT_GT(shiftedTiles, 100u);
+    }
 }
 
 // ============================================================================
