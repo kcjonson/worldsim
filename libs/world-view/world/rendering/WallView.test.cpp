@@ -268,8 +268,9 @@ namespace {
 	}
 
 	// A Standard wall is 0.2 m thick, its taper 0.2 of that, 0.04 m, and a 2.5 m wall at shortLift 0.08 rises 0.2 m. The
-	// south face runs from the base edge at y 0.1 up to the cap's edge, 0.06 in plan and raised 0.2: 0.24 m on screen;
-	// at heightRatio 0.35 it rises 0.875 m, and the face is 0.915 m.
+	// south face runs from the base edge at y 0.1 up to the cap's edge, 0.06 in plan and raised 0.2: 0.24 m on screen.
+	// In the full-height view it rises 0.875 m (heightRatio 0.35): the face is 0.915 m, and the cap's north edge, 0.04
+	// in from the base's at y -0.1, hides 0.835 m of the floor north of the wall.
 	TEST_F(WallViewTest, FaceWidths) {
 		wall({0, 0}, {4000, 0});
 		const worldview::WallView shortView = view();
@@ -283,10 +284,16 @@ namespace {
 		EXPECT_NEAR(cap.minY, -0.26F, 0.002F);
 		EXPECT_NEAR(cap.maxY, -0.14F, 0.002F);
 
-		const worldview::WallView fullView = view(config.heightRatio);
-		const Box				  fullSouth = boxOf(fullView, faceColor(0.0F, 1.0F));
+		look = worldview::WallLook::FullHeight;
+		const worldview::WallView fullView = view();
+		ASSERT_TRUE(fullView.error.empty()) << fullView.error;
+		const Box fullSouth = boxOf(fullView, faceColor(0.0F, 1.0F));
 		ASSERT_FALSE(fullSouth.empty());
+		EXPECT_NEAR(fullSouth.maxY, 0.1F, 0.002F);
 		EXPECT_NEAR(fullSouth.maxY - fullSouth.minY, 0.915F, 0.002F);
+		const Box fullCap = boxOf(fullView, wallColor);
+		ASSERT_FALSE(fullCap.empty());
+		EXPECT_NEAR(-0.1F - fullCap.minY, 0.835F, 0.002F);
 	}
 
 	// With the face minimum under 0.04 m (half a pixel at 24 px a metre) nothing is held, and a north-south wall's east
@@ -419,14 +426,147 @@ namespace {
 		EXPECT_NEAR(farReach.minY, -0.45F, 0.0005F);
 		EXPECT_NEAR(farReach.maxY, 0.05F, 0.0005F);
 
-		// The width alone decides, whatever the lift: at full height, 0.875 m, the wall is the same line at 19.5 px a
-		// metre, raised by that lift, and a prism at 20.
-		const worldview::WallView tall = eastWest(19.5F, config.heightRatio);
-		EXPECT_TRUE(onlyTheLine(tall));
+		// The width alone decides, in either view: in the full-height view, a 0.875 m lift, the wall is a line at 19.5 px
+		// a metre, its band raised by that lift with no cap, and a prism at 20.
+		look = worldview::WallLook::FullHeight;
+		const worldview::WallView tall = eastWest(19.5F);
+		ASSERT_TRUE(tall.error.empty()) << tall.error;
+		EXPECT_TRUE(boxOf(tall, wallColor).empty());
 		const Box tallWhole = boxOf(tall, line);
 		ASSERT_FALSE(tallWhole.empty());
 		EXPECT_NEAR((tallWhole.minY + tallWhole.maxY) * 0.5F, -0.875F, 0.0005F);
-		EXPECT_FALSE(boxOf(eastWest(20.0F, config.heightRatio), faceColor(0.0F, 1.0F)).empty());
+		EXPECT_FALSE(boxOf(eastWest(20.0F), wallColor).empty());
+	}
+
+	// Section 7.5: in the full-height view a line wall stands under its line. At 16 px a metre a Light wall (2.4 px) is
+	// a line 0.15 m wide, a feather is 1/16 m, and the lift is 0.875 m.
+	// - A wall running east to west: its band is whole from end to end at the lift, over its built door and window. Its
+	//   south side has a face in the south face's colour from the ground edge, y 0.075, feathered there, up under the
+	//   band to its centreline, cut hard at the wall's two ends. The door is its colour on the face from the ground to
+	//   its head, lineOutlineMix of the way to the outline's, and the window the glass's from its sill to its head, each
+	//   from the face's tone.
+	// - A wall running north to south has no long face, and at its south end a face as wide as its band.
+	// - Two lines mitred at a corner: the face starts at the mitre, the outer one at a south-east corner and the inner
+	//   one at a north-west corner, where the wall running south has its end's face.
+	// - A line's end against standing walls has no face, where the same end free has one.
+	// - A face under faceMinimumPixels wide is not drawn: at 8 px a metre the lift is 7 px, and a wall 5 degrees off
+	//   north to south would show 0.61 px of its long side, one 10 degrees off 1.2 px.
+	TEST_F(WallViewTest, ALineWallStandsUnderItsLineAtFullHeight) {
+		look = worldview::WallLook::FullHeight;
+		pixelsPerMeter = 16.0F;
+		const float		   feather = 1.0F / 16.0F;
+		const float		   lift = 0.875F;
+		const cedar::Color line = lineColor();
+		const cedar::Color south = faceColor(0.0F, 1.0F);
+		const auto		   tonedSouth = [&](const cedar::Color& color) {
+			const float tone = assets::faceTone({0.0F, 1.0F}, config);
+			return cedar::Color{std::min(color.r * tone, 1.0F), std::min(color.g * tone, 1.0F), std::min(color.b * tone, 1.0F), color.a};
+		};
+		const auto drawnIn = [&](const worldview::WallView& wallView, const cedar::Color& color) {
+			const std::vector<DrawnVertex> vertices = verticesOf(wallView, origin);
+			return std::count_if(vertices.begin(), vertices.end(), [&](const DrawnVertex& vertex) { return sameTint(vertex.color, color); });
+		};
+
+		const SegmentId					light = wall({0, 0}, {4000, 0}, "Light");
+		const construction::OpeningId door = world.addOpening(light, 0.25F, "Door", "Wood", "Regular");
+		ASSERT_TRUE(world.setOpeningState(door, FoundationState::Built));
+		const construction::OpeningId window = world.addOpening(light, 0.75F, "Window", "Wood", "Regular");
+		ASSERT_TRUE(world.setOpeningState(window, FoundationState::Built));
+		const worldview::WallView eastWest = view();
+		ASSERT_TRUE(eastWest.error.empty()) << eastWest.error;
+		EXPECT_EQ(piecesIn(eastWest, line), 1U);
+		const Box band = reachOf(eastWest, line);
+		ASSERT_FALSE(band.empty());
+		EXPECT_NEAR(band.minX, 0.0F, 0.0005F);
+		EXPECT_NEAR(band.maxX, 4.0F, 0.0005F);
+		EXPECT_NEAR((band.minY + band.maxY) * 0.5F, -lift, 0.0005F);
+		const Box face = boxOf(eastWest, south);
+		ASSERT_FALSE(face.empty());
+		EXPECT_NEAR(face.minX, 0.0F, 0.0005F);
+		EXPECT_NEAR(face.maxX, 4.0F, 0.0005F);
+		EXPECT_NEAR(face.minY, -lift, 0.0005F);
+		EXPECT_NEAR(face.maxY, 0.075F - feather * 0.5F, 0.0005F);
+		EXPECT_NEAR(reachOf(eastWest, south).maxY, 0.075F + feather * 0.5F, 0.0005F);
+
+		ASSERT_EQ(shape.notches.size(), 2U);
+		const assets::StyleColor& glass = assets::ConstructionRegistry::Get().rendering().opening.glassColor;
+		const cedar::Color		  leaf = tonedSouth(openingColor);
+		const float				  mix = config.walls.lineOutlineMix;
+		const cedar::Color		  outline = config.outlineColor;
+		const std::array<cedar::Color, 2> colors{
+			cedar::Color{leaf.r + (outline.r - leaf.r) * mix, leaf.g + (outline.g - leaf.g) * mix, leaf.b + (outline.b - leaf.b) * mix, leaf.a},
+			tonedSouth({glass.r, glass.g, glass.b, glass.a}),
+		};
+		for (std::size_t index = 0; index < 2; ++index) {
+			const construction::WallNotchSpec& notch = shape.notches[index];
+			SCOPED_TRACE(notch.door ? "door" : "window");
+			ASSERT_LT(notch.headMm, 2500);
+			const Box drawn = reachOf(eastWest, colors[notch.door ? 0 : 1]);
+			ASSERT_FALSE(drawn.empty());
+			EXPECT_NEAR(drawn.minX, static_cast<float>(std::min(notch.from.x, notch.to.x)) * kMillimetre, 0.0005F);
+			EXPECT_NEAR(drawn.maxX, static_cast<float>(std::max(notch.from.x, notch.to.x)) * kMillimetre, 0.0005F);
+			EXPECT_NEAR(drawn.minY, 0.075F - lift * static_cast<float>(notch.headMm) / 2500.0F - feather * 0.5F, 0.0005F);
+			EXPECT_NEAR(drawn.maxY, 0.075F - lift * static_cast<float>(notch.sillMm) / 2500.0F + feather * 0.5F, 0.0005F);
+		}
+
+		world = construction::ConstructionWorld();
+		wall({0, 0}, {0, 4000}, "Light");
+		const worldview::WallView northSouth = view();
+		ASSERT_TRUE(northSouth.error.empty()) << northSouth.error;
+		EXPECT_EQ(drawnIn(northSouth, line) + drawnIn(northSouth, south), static_cast<std::ptrdiff_t>(northSouth.vertexCount));
+		const Box end = boxOf(northSouth, south);
+		ASSERT_FALSE(end.empty());
+		EXPECT_NEAR(end.minX, -0.075F, 0.0005F);
+		EXPECT_NEAR(end.maxX, 0.075F, 0.0005F);
+		EXPECT_NEAR(end.minY, 4.0F - lift, 0.0005F);
+		EXPECT_NEAR(end.maxY, 4.0F - feather * 0.5F, 0.0005F);
+
+		world = construction::ConstructionWorld();
+		wall({0, 0}, {3000, 0}, "Light");
+		wall({3000, 0}, {3000, -2500}, "Light");
+		const worldview::WallView southEast = view();
+		ASSERT_TRUE(southEast.error.empty()) << southEast.error;
+		EXPECT_EQ(piecesIn(southEast, line), 1U);
+		EXPECT_NEAR(boxOf(southEast, south).maxX, 3.075F, 0.0005F);
+
+		world = construction::ConstructionWorld();
+		wall({0, 0}, {3000, 0}, "Light");
+		wall({0, 0}, {0, 2500}, "Light");
+		const worldview::WallView northWest = view();
+		ASSERT_TRUE(northWest.error.empty()) << northWest.error;
+		// Under the band the face reaches the centreline's corner; below it, no further west than the mitre.
+		for (const DrawnVertex& vertex : verticesOf(northWest, origin)) {
+			if (sameTint(vertex.color, south) && vertex.y > 0.075F - lift + 0.0005F && vertex.y < 1.0F) {
+				EXPECT_GE(vertex.x, 0.075F - 0.0005F) << vertex.x << ", " << vertex.y;
+			}
+		}
+		EXPECT_NEAR(boxOf(northWest, south, -1.0F, -0.07F).minY, 2.5F - lift, 0.0005F);
+
+		// A stem from the north-west ends facing south-east, a tone no other face here has.
+		const cedar::Color stemEnd = faceColor(std::numbers::sqrt2_v<float> * 0.5F, std::numbers::sqrt2_v<float> * 0.5F);
+		ASSERT_FALSE(sameTint(stemEnd, south));
+		ASSERT_FALSE(sameTint(stemEnd, faceColor(-std::numbers::sqrt2_v<float> * 0.5F, std::numbers::sqrt2_v<float> * 0.5F)));
+		world = construction::ConstructionWorld();
+		wall({-2000, -2000}, {0, 0}, "Light");
+		EXPECT_GT(drawnIn(view(), stemEnd), 0);
+		wall({-3000, 0}, {0, 0}, "Heavy");
+		wall({0, 0}, {3000, 0}, "Heavy");
+		const worldview::WallView tee = view();
+		ASSERT_TRUE(tee.error.empty()) << tee.error;
+		EXPECT_GT(drawnIn(tee, line), 0);
+		EXPECT_EQ(drawnIn(tee, stemEnd), 0);
+
+		pixelsPerMeter = 8.0F;
+		const auto longSide = [&](double degrees) {
+			world = construction::ConstructionWorld();
+			const double radians = degrees * std::numbers::pi / 180.0;
+			wall({0, 0}, {std::llround(4000.0 * std::sin(radians)), std::llround(4000.0 * std::cos(radians))}, "Light");
+			const worldview::WallView wallView = view();
+			EXPECT_TRUE(wallView.error.empty()) << wallView.error;
+			return drawnIn(wallView, faceColor(static_cast<float>(-std::cos(radians)), static_cast<float>(std::sin(radians))));
+		};
+		EXPECT_EQ(longSide(5.0), 0);
+		EXPECT_GT(longSide(10.0), 0);
 	}
 
 	// Section 7.5's table, level by level of the shipped `walls detailLevels`, in the short-wall view (a 0.2 m lift). A
