@@ -30,7 +30,7 @@ std::shared_ptr<GeneratedWorld> makeWorld(float seaLevelMeters) {
     auto world = std::make_shared<GeneratedWorld>();
     world->params.gridSubdivision = kSubdivision;
     world->params.seed = 0xABCDEF12345ULL;
-    world->derived = derive(world->params);
+    setPlanet(*world, world->params);
     world->grid = std::make_shared<SphereGrid>(kSubdivision);
     world->data.allocate(world->grid->tileCount());
     world->seaLevelMeters = seaLevelMeters;

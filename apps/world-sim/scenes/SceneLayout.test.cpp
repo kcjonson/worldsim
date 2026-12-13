@@ -288,10 +288,10 @@ namespace world_sim::testing {
 
 				// A few low needs, each a row of the mood breakdown.
 				ecs::NeedsComponent& needs = *world.getComponent<ecs::NeedsComponent>(spawned.colonist);
-				needs.get(ecs::NeedType::Hunger).value = 20.0F;
-				needs.get(ecs::NeedType::Thirst).value = 45.0F;
-				needs.get(ecs::NeedType::Hygiene).value = 10.0F;
-				needs.get(ecs::NeedType::Recreation).value = 60.0F;
+				needs.get("hunger").value = 20.0F;
+				needs.get("thirst").value = 45.0F;
+				needs.get("hygiene").value = 10.0F;
+				needs.get("recreation").value = 60.0F;
 
 				// A held thought, a stack of two, and one with no mood effect, summed into the mood as a tick does.
 				auto& thoughtSystem = world.getSystem<ecs::ThoughtSystem>();

@@ -40,7 +40,7 @@ struct PlanetOrbit {
     double axialTiltDegrees{};                  // actual; the spin sign is decided on this
     double siderealRotationsPerOrbit{};         // actual, >= 0
     double solarDaysPerOrbit{};                 // signed; 0 means the sun stands still
-    double siderealDaySeconds{};                // +infinity when siderealRotationsPerOrbit == 0; display only
+    double siderealDaySeconds{};                // +infinity when siderealRotationsPerOrbit == 0; the climate clamps it
     double solarDaySeconds{};                   // +infinity when solarDaysPerOrbit == 0; display only
     double maxEquationOfTimeRadians{};          // largest |equation of time| over the year; brackets true noon
     double tidalSettlingTimeYears{};            // how long the tides need; settled when <= planetAge

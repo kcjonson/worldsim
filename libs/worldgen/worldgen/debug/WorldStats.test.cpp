@@ -54,7 +54,7 @@ TEST(WorldStats, HistogramSumsToN) {
 TEST(WorldStats, NoBeltsGivesZeroMedians) {
 	GeneratedWorld world;
 	world.params = PlanetParams::preset(Preset::EarthLike);
-	world.derived = derive(world.params);
+	setPlanet(world, world.params);
 	world.grid = std::make_shared<const SphereGrid>(4u);
 	world.data.allocate(world.grid->tileCount());
 

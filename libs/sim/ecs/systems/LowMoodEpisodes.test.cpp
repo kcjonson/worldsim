@@ -407,7 +407,7 @@ namespace ecs::test {
 			for (Need& need : world->getComponent<NeedsComponent>(entity)->all()) {
 				need.value = 100.0F;
 			}
-			world->getComponent<NeedsComponent>(entity)->get(NeedType::Hunger).value = hunger;
+			world->getComponent<NeedsComponent>(entity)->get("hunger").value = hunger;
 		}
 
 		/// Whether any claim in the decision's index is held under task instance `instanceId`.
@@ -585,7 +585,7 @@ namespace ecs::test {
 		EXPECT_FALSE(world->getComponent<PlayerOrder>(low)->started);
 
 		world->getComponent<Inventory>(low)->addItem("Berry", 3);
-		world->getComponent<NeedsComponent>(low)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(low)->get("hunger").value = 5.0F;
 		world->update(0.016F);
 		EXPECT_TRUE(running(low, "human/eat_from_pack")) << "a critical need takes him from the episode";
 		world->update(0.6F);
@@ -788,7 +788,7 @@ namespace ecs::test {
 				load({});
 			}
 			const EntityID low = colonist(0.0F);
-			for (auto need : {NeedType::Hunger, NeedType::Thirst, NeedType::Energy, NeedType::Bladder}) {
+			for (auto need : {"hunger", "thirst", "energy", "bladder"}) {
 				world->getComponent<NeedsComponent>(low)->get(need).value = 100.0F;
 			}
 			Run result;
@@ -848,8 +848,8 @@ namespace ecs::test {
 		const EntityID peckish = colonist(0.0F, {30.0F, 0.0F});
 		world->getComponent<Inventory>(starving)->addItem("Berry", 3);
 		world->getComponent<Inventory>(peckish)->addItem("Berry", 3);
-		world->getComponent<NeedsComponent>(starving)->get(NeedType::Hunger).value = 5.0F;
-		world->getComponent<NeedsComponent>(peckish)->get(NeedType::Hunger).value = 40.0F;
+		world->getComponent<NeedsComponent>(starving)->get("hunger").value = 5.0F;
+		world->getComponent<NeedsComponent>(peckish)->get("hunger").value = 40.0F;
 		world->update(0.016F);
 		world->update(0.016F);
 		ASSERT_TRUE(running(starving, "human/eat_from_pack"));
@@ -1222,7 +1222,7 @@ namespace ecs::test {
 		lookNow(low);
 		world->update(0.016F);
 		ASSERT_TRUE(running(low, "test/brood_there"));
-		Need& thirst = world->getComponent<NeedsComponent>(low)->get(NeedType::Thirst);
+		Need& thirst = world->getComponent<NeedsComponent>(low)->get("thirst");
 		thirst.value = thirst.urgentThreshold - 1.0F;
 		for (int tick = 0; tick < 5; ++tick) {
 			world->update(0.6F);
@@ -1250,7 +1250,7 @@ namespace ecs::test {
 		for (Need& need : needs.all()) {
 			need.value = 100.0F;
 		}
-		Need& thirst = needs.get(NeedType::Thirst);
+		Need& thirst = needs.get("thirst");
 		thirst.value = thirst.urgentThreshold - 1.0F;
 		ASSERT_GT(thirst.value, thirst.criticalThreshold) << "urgent, not critical";
 		world->update(0.016F);
@@ -1280,7 +1280,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(low, "test/brood_here"));
 		world->update(0.6F);
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "asked, and no need is urgent";
-		Need& thirst = world->getComponent<NeedsComponent>(low)->get(NeedType::Thirst);
+		Need& thirst = world->getComponent<NeedsComponent>(low)->get("thirst");
 		thirst.value = thirst.urgentThreshold - 1.0F;
 		world->update(0.6F);
 		EXPECT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "0.6 game minutes since it was asked";
@@ -1306,7 +1306,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_TRUE(running(low, "test/nap_then_sigh"));
 		ASSERT_TRUE(testing::isPerforming(*world->getComponent<Action>(low), "nap"));
-		Need& thirst = world->getComponent<NeedsComponent>(low)->get(NeedType::Thirst);
+		Need& thirst = world->getComponent<NeedsComponent>(low)->get("thirst");
 		thirst.value = thirst.urgentThreshold - 1.0F;
 		world->update(0.6F);
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "the end ends the episode at once";
@@ -2239,7 +2239,7 @@ namespace ecs::test {
 		};
 		ranUntil(kRantAt, [&](EntityID low, EntityID) {
 			world->getComponent<Inventory>(low)->addItem("Berry", 3);
-			world->getComponent<NeedsComponent>(low)->get(NeedType::Hunger).value = 5.0F;
+			world->getComponent<NeedsComponent>(low)->get("hunger").value = 5.0F;
 		});
 		ranUntil(
 			R"(<go to="target"><ends on="target_asleep"/></go><do action="rant"/><think thought="test_ranted_at" to="target"/>)",
@@ -2259,7 +2259,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_TRUE(running(sulker, "test/sulk_here"));
 		world->getComponent<Inventory>(sulker)->addItem("Berry", 3);
-		world->getComponent<NeedsComponent>(sulker)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(sulker)->get("hunger").value = 5.0F;
 		world->update(0.016F);
 		world->update(0.6F);
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(sulker), nullptr);

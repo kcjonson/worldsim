@@ -31,7 +31,7 @@ inline std::shared_ptr<worldgen::GeneratedWorld> makeSemiDesertWorld() {
 	auto world = std::make_shared<GeneratedWorld>();
 	world->params.gridSubdivision = kSubdivision;
 	world->params.seed = 0xDEADBEEFULL;
-	world->derived = derive(world->params);
+	setPlanet(*world, world->params);
 	world->grid = std::make_shared<SphereGrid>(kSubdivision);
 	world->data.allocate(world->grid->tileCount());
 	world->seaLevelMeters = 0.0F;

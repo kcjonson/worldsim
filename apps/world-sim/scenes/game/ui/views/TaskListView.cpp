@@ -143,7 +143,7 @@ namespace world_sim {
 					}
 					// The option's identity, so a row keeps its component while the queue reorders; a repeat
 					// takes its position too.
-					std::string key = std::format("queue_{}_{}", static_cast<int>(option.needType), option.tiebreakId);
+					std::string key = std::format("queue_{}_{}", static_cast<int>(option.needSlot), option.tiebreakId);
 					if (!seen.insert(key).second) {
 						key += std::format("_{}", lines.size());
 					}

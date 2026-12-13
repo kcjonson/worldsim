@@ -136,7 +136,6 @@ namespace ecs::test {
 		EXPECT_EQ(describeOption(world, craft), "Crafting Stone Axe (station in use by Alice)");
 
 		EvaluatedOption hunger;
-		hunger.needType = NeedType::Hunger;
 		hunger.needsServed = 1;
 		hunger.reason = "Hunger";
 		hunger.needValue = 40.0F;
@@ -160,7 +159,6 @@ namespace ecs::test {
 
 	TEST_F(DecisionTraceTextTest, NeedOptionsReadTheirLevelAndWhere) {
 		EvaluatedOption hunger;
-		hunger.needType = NeedType::Hunger;
 		hunger.needsServed = 1;
 		hunger.reason = "Hunger";
 		hunger.needValue = 40.0F;
@@ -192,7 +190,6 @@ namespace ecs::test {
 	// by a definition's label, never its name.
 	TEST_F(DecisionTraceTextTest, AChainOptionReadsAsTheNeedItServesAndNamesNoUnlabelledTarget) {
 		EvaluatedOption wash;
-		wash.needType = NeedType::Hygiene;
 		wash.reason = "Hygiene";
 		wash.needValue = 19.0F;
 		wash.threshold = 40.0F;

@@ -537,7 +537,7 @@ namespace ecs::test {
 		/// His Hunger option with `status`, the eating chains' need option.
 		[[nodiscard]] const EvaluatedOption* hungerOptionOf(EntityID colonist, OptionStatus status) {
 			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
-				if (option.needType == NeedType::Hunger && option.status == status) {
+				if (option.needSlot == ecs::testing::shippedNeedSlot("hunger") && option.status == status) {
 					return &option;
 				}
 			}
@@ -743,7 +743,7 @@ namespace ecs::test {
 		const glm::vec2 bushPos{6.0F, 0.0F};
 		const EntityID	colonist = createColonist({0.0F, 0.0F});
 		remember(colonist, bushPos, "BerryBush", assets::CapabilityType::Harvestable);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 30.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 30.0F;
 
 		decide(colonist);
 		const Task& task = *getTask(colonist);
@@ -755,7 +755,7 @@ namespace ecs::test {
 		const EntityID thirsty = createColonist({0.0F, 20.0F});
 		makeHuman(thirsty);
 		remember(thirsty, {0.0F, 25.0F}, "Crate", assets::CapabilityType::Drinkable);
-		world->getComponent<NeedsComponent>(thirsty)->get(NeedType::Thirst).value = 30.0F;
+		world->getComponent<NeedsComponent>(thirsty)->get("thirst").value = 30.0F;
 		decide(thirsty);
 		ASSERT_TRUE(running(thirsty, "common/drink_at_water"));
 		EXPECT_TRUE(getTask(thirsty)->claims.empty()) << "water is unbounded";
@@ -1130,7 +1130,7 @@ namespace ecs::test {
 		// Two of the four are gone (used elsewhere); the record keeps only what is still held.
 		inventory.removeItem("Stone", 2);
 		inventory.addItem("Berry", 1);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		ASSERT_TRUE(task.suspended.has_value()) << "the record survives the switch's task.clear()";
@@ -1143,14 +1143,14 @@ namespace ecs::test {
 
 		// Another need keeps it.
 		task.clear();
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		ASSERT_TRUE(task.suspended.has_value());
 
 		// Fed, the colonist carries the goods in again under the same instance, counted once.
 		inventory.removeItem("Berry", 1);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 100.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 100.0F;
 		task.clear();
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "carry_in"));
@@ -1170,7 +1170,7 @@ namespace ecs::test {
 		inventory.addItem("Stone", 4);
 		inventory.addItem("Berry", 1);
 		decide(colonist);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		Task& task = *getTask(colonist);
 		ASSERT_TRUE(task.suspended.has_value());
@@ -1209,7 +1209,7 @@ namespace ecs::test {
 		inventory.addItem("Stone", 4);
 		inventory.addItem("Berry", 1);
 		decide(colonist);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		Task& task = *getTask(colonist);
 		ASSERT_TRUE(task.suspended.has_value());
@@ -1217,7 +1217,7 @@ namespace ecs::test {
 		// The site no longer wants the goods: the next pick is Wander, and the record goes.
 		GoalTaskRegistry::Get().updateGoal(site.umbrella, [](GoalTask& goal) { goal.acceptedDefNameIds.clear(); });
 		inventory.removeItem("Berry", 1);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 100.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 100.0F;
 		task.clear();
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "common/wander"));
@@ -1241,7 +1241,7 @@ namespace ecs::test {
 		Task& task = *getTask(colonist);
 		ASSERT_TRUE(running(colonist, "carry_in"));
 
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		EXPECT_EQ(drops, 1);
@@ -1288,7 +1288,7 @@ namespace ecs::test {
 		const EntityID hauler = createColonist({0.0F, -3.0F});
 		remember(hauler, pilePos, "Wood", assets::CapabilityType::Carryable);
 
-		world->getComponent<NeedsComponent>(carrier)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(carrier)->get("hunger").value = 5.0F;
 		decideAll({carrier, hauler});
 		ASSERT_TRUE(running(carrier, "human/eat_from_pack"));
 		ASSERT_EQ(world->getComponent<Inventory>(container)->getQuantity("Wood"), 8U) << "put away in the storage container within reach";
@@ -1495,7 +1495,7 @@ namespace ecs::test {
 
 		// A stowed haul held as a record goes too.
 		world->getComponent<Inventory>(controlled)->addItem("Berry", 1);
-		world->getComponent<NeedsComponent>(controlled)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(controlled)->get("hunger").value = 5.0F;
 		decide(controlled);
 		ASSERT_TRUE(getTask(controlled)->suspended.has_value());
 
@@ -1540,7 +1540,7 @@ namespace ecs::test {
 
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 60.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 60.0F;
 		decide(colonist);
 		const auto carryIn = ecs::testing::shippedEntries().findChain("carry_in");
 		for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
@@ -1632,13 +1632,13 @@ namespace ecs::test {
 		const uint64_t delivery = task.instanceId;
 
 		makeHuman(colonist);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Bladder).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("bladder").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/relieve_bladder"));
 		ASSERT_TRUE(task.suspended.has_value());
 		EXPECT_EQ(ai->claimIndex().inFlight(stock.umbrella, berryId, {}), 3U) << "the berries stay the storage container's while it sees to the need (sleep would release them)";
 
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Bladder).value = 100.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("bladder").value = 100.0F;
 		task.clear();
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "carry_in"));
@@ -1868,7 +1868,7 @@ namespace ecs::test {
 		/// A bladder need interrupts the delivery, which he keeps as his suspended record.
 		void interruptWithANeed(uint32_t carried = 1) {
 			makeHuman(colonist);
-			world->getComponent<NeedsComponent>(colonist)->get(NeedType::Bladder).value = 5.0F;
+			world->getComponent<NeedsComponent>(colonist)->get("bladder").value = 5.0F;
 			decide(colonist);
 			ASSERT_TRUE(running(colonist, "human/relieve_bladder"));
 			const Task& task = *getTask(colonist);
@@ -1951,7 +1951,7 @@ namespace ecs::test {
 		const uint64_t delivery = task.instanceId;
 		ASSERT_NO_FATAL_FAILURE(interruptWithANeed());
 
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Bladder).value = 100.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("bladder").value = 100.0F;
 		task.clear();
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "carry_in"));
@@ -2055,7 +2055,7 @@ namespace ecs::test {
 		ASSERT_EQ(inventory.removeItem("Axe", 1), 1U);
 		ASSERT_TRUE(inventory.pickUp("Axe"));
 		inventory.addItem("Berry", 1);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
@@ -2076,7 +2076,7 @@ namespace ecs::test {
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "carry_in"));
 		inventory.addItem("Berry", 1);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
@@ -2147,7 +2147,7 @@ namespace ecs::test {
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "carry_in"));
 		makeHuman(colonist);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Bladder).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("bladder").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/relieve_bladder"));
 		ASSERT_TRUE(task.suspended.has_value());
@@ -2167,7 +2167,7 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(interruptWithANeed(2));
 		world->getComponent<StorageConfiguration>(container)->rules[0].maxAmount = 1;
 		Task& task = *getTask(colonist);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Bladder).value = 100.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("bladder").value = 100.0F;
 		task.clear();
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "carry_in"));
@@ -2193,7 +2193,7 @@ namespace ecs::test {
 		ASSERT_TRUE(inventory.stowToBelt("Hammer"));
 		inventory.addItem("Berry", 1);
 		inventory.maxCapacity = inventory.usedSlots();
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
@@ -2231,7 +2231,7 @@ namespace ecs::test {
 		ASSERT_EQ(claimed(ClaimKind::Inbound), 2U);
 		ASSERT_EQ(claimed(ClaimKind::InFlight), 2U);
 		ASSERT_EQ(taskCargo(task), 1U);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
@@ -2253,7 +2253,7 @@ namespace ecs::test {
 		world->addComponent<Position>(berries, Position{berryPos});
 		makeLoosePile(*world, berries, assets::AssetRegistry::Get().getDefNameId("Berry"), berryPos, 3);
 		remember(colonist, berryPos, "Berry", assets::CapabilityType::Carryable);
-		Need& hunger = world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger);
+		Need& hunger = world->getComponent<NeedsComponent>(colonist)->get("hunger");
 		hunger.value = 5.0F;
 
 		decide(colonist);
@@ -2772,7 +2772,7 @@ namespace ecs::test {
 		Task& task = *getTask(colonist);
 		ASSERT_TRUE(running(colonist, "carry_in"));
 		const uint64_t haul = task.instanceId;
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		ASSERT_TRUE(task.suspended.has_value());
@@ -2786,7 +2786,7 @@ namespace ecs::test {
 		})) << "the goods reach the site";
 		EXPECT_EQ(deliveredBy, haul) << "the carry-in adopted the interrupted haul";
 		EXPECT_EQ(carried(colonist, "Stone"), 0U);
-		EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value, 5.0F) << "and it ate";
+		EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->get("hunger").value, 5.0F) << "and it ate";
 	}
 
 	// Two colonists serve one craft that needs three stones from a pile both know. In-flight keeps the
@@ -3256,7 +3256,7 @@ namespace ecs::test {
 		const uint64_t gathering = task.instanceId;
 
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		ASSERT_TRUE(task.suspended.has_value());
@@ -3265,7 +3265,7 @@ namespace ecs::test {
 		EXPECT_EQ(ai->claimIndex().inFlight(site.umbrella, fibreId, {}), 3U);
 
 		world->getComponent<Inventory>(colonist)->removeItem("Berry", 1);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 100.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 100.0F;
 		task.clear();
 		decide(colonist);
 		ASSERT_TRUE(cutting(colonist));
@@ -3552,7 +3552,7 @@ namespace ecs::test {
 		const uint64_t gathering = getTask(colonist)->instanceId;
 
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		ASSERT_TRUE(getTask(colonist)->suspended.has_value());
@@ -3616,7 +3616,7 @@ namespace ecs::test {
 		ASSERT_EQ(getTask(colonist)->priorityTier, rungNamed("committed_work"));
 		const uint64_t gathering = getTask(colonist)->instanceId;
 
-		auto& hunger = world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger);
+		auto& hunger = world->getComponent<NeedsComponent>(colonist)->get("hunger");
 		hunger.value = 5.0F;
 		bool	 leftTheWork = false;
 		uint64_t resumedBy = 0;
@@ -3654,7 +3654,7 @@ namespace ecs::test {
 		decide(sleeper);
 		ASSERT_TRUE(running(sleeper, "carry_in"));
 		const uint64_t carryIn = getTask(sleeper)->instanceId;
-		world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value = 5.0F;
+		world->getComponent<NeedsComponent>(sleeper)->get("energy").value = 5.0F;
 		decide(sleeper);
 		ASSERT_TRUE(running(sleeper, "human/sleep"));
 		ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
@@ -3663,7 +3663,7 @@ namespace ecs::test {
 		remember(other, pilePos, "Stone", assets::CapabilityType::Carryable);
 		const auto* store = world->getComponent<Inventory>(station);
 		uint32_t	mostStored = 0;
-		const auto	energy = [&] { return world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value; };
+		const auto	energy = [&] { return world->getComponent<NeedsComponent>(sleeper)->get("energy").value; };
 		ASSERT_TRUE(run([&] {
 			mostStored = std::max(mostStored, store->getQuantity("Stone"));
 			return energy() > 5.0F && !running(sleeper, "human/sleep");
@@ -4191,7 +4191,7 @@ namespace ecs::test {
 
 		const glm::vec2 bushPos{-3.0F, 0.0F};
 		remember(builder, bushPos, "BerryBush", assets::CapabilityType::Harvestable);
-		world->getComponent<NeedsComponent>(builder)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(builder)->get("hunger").value = 5.0F;
 		decideAll({builder, waiting});
 		ASSERT_TRUE(running(builder, "human/fetch_food"));
 		ASSERT_TRUE(running(waiting, "build"));
@@ -4742,13 +4742,13 @@ namespace ecs::test {
 		decide(worker);
 		ASSERT_TRUE(running(worker, "cut_and_carry_in"));
 
-		world->getComponent<NeedsComponent>(hungry)->get(NeedType::Hunger).value = 30.0F;
+		world->getComponent<NeedsComponent>(hungry)->get("hunger").value = 30.0F;
 		decide(hungry);
 		ASSERT_TRUE(running(hungry, "human/fetch_food"));
 		EXPECT_EQ(foodSourceOf(hungry), hashWorldEntity(bushPos, assets::AssetRegistry::Get().getDefNameId("BerryBush")))
 			<< "a work claim never keeps a hungry colonist from known food";
 
-		world->getComponent<NeedsComponent>(alsoHungry)->get(NeedType::Hunger).value = 30.0F;
+		world->getComponent<NeedsComponent>(alsoHungry)->get("hunger").value = 30.0F;
 		decide(alsoHungry);
 		EXPECT_FALSE(running(alsoHungry, "human/fetch_food")) << "the only bush is someone else's meal";
 		const EvaluatedOption* reserved = hungerOptionOf(alsoHungry, OptionStatus::Reserved);
@@ -4756,7 +4756,7 @@ namespace ecs::test {
 		EXPECT_EQ(reserved->reservedBy, hungry);
 
 		// Starving now, it is the more urgent eater: the routine meal's claim no longer holds the bush.
-		world->getComponent<NeedsComponent>(alsoHungry)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(alsoHungry)->get("hunger").value = 5.0F;
 		decide(alsoHungry);
 		ASSERT_TRUE(running(alsoHungry, "human/fetch_food"));
 		EXPECT_EQ(foodSourceOf(alsoHungry), hashWorldEntity(bushPos, assets::AssetRegistry::Get().getDefNameId("BerryBush")));
@@ -4788,7 +4788,7 @@ namespace ecs::test {
 			remember(colonist, heldBush, "BerryBush", assets::CapabilityType::Harvestable);
 			remember(colonist, freeBush, "BerryBush", assets::CapabilityType::Harvestable);
 		}
-		world->getComponent<NeedsComponent>(hungry)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(hungry)->get("hunger").value = 5.0F;
 		decide(hungry);
 		ASSERT_TRUE(running(hungry, "human/fetch_food"));
 		EXPECT_EQ(foodSourceOf(hungry), hashWorldEntity(freeBush, bushId));
@@ -4850,13 +4850,13 @@ namespace ecs::test {
 
 		EntityID hungryColonist(glm::vec2 position, float hunger) {
 			const EntityID colonist = createColonist(position);
-			world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = hunger;
+			world->getComponent<NeedsComponent>(colonist)->get("hunger").value = hunger;
 			return colonist;
 		}
 
 		void rememberBush(EntityID colonist, glm::vec2 position) { remember(colonist, position, "RipeBush", assets::CapabilityType::Harvestable); }
 
-		float hunger(EntityID colonist) { return world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value; }
+		float hunger(EntityID colonist) { return world->getComponent<NeedsComponent>(colonist)->get("hunger").value; }
 
 		/// Run 0.1 s frames until `done` holds, calling `each` after every frame.
 		template <typename Done, typename Each>
@@ -5047,11 +5047,11 @@ namespace ecs::test {
 			ASSERT_EQ(mealOf(colonist), 0U) << "it is gathering, not eating";
 		}
 
-		world->getComponent<NeedsComponent>(containerEater)->get(NeedType::Hunger).value = 40.0F;
+		world->getComponent<NeedsComponent>(containerEater)->get("hunger").value = 40.0F;
 		decide(containerEater);
 		EXPECT_EQ(mealStorageOf(containerEater), static_cast<uint64_t>(container)) << getTask(containerEater)->reason;
 
-		world->getComponent<NeedsComponent>(pileEater)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(pileEater)->get("hunger").value = 5.0F;
 		decide(pileEater);
 		EXPECT_EQ(foodSourceOf(pileEater), hashWorldEntity(pilePos, berryId)) << getTask(pileEater)->reason;
 
@@ -5123,7 +5123,7 @@ namespace ecs::test {
 		ASSERT_NE(reserved, nullptr);
 		EXPECT_EQ(reserved->reservedBy, first);
 
-		world->getComponent<NeedsComponent>(second)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(second)->get("hunger").value = 5.0F;
 		decide(second);
 		ASSERT_EQ(mealStorageOf(second), static_cast<uint64_t>(container)) << "the critical eater outranks the routine one";
 
@@ -5301,7 +5301,7 @@ namespace ecs::test {
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "carry_in"));
 		const EntityID pile = berryPile({4.0F, 0.0F}, 3, {colonist});
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
 		ASSERT_TRUE(walkUntil([&] { return pack(colonist).hasItem("Berry"); }));
 		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 1U) << "a meal of two";
@@ -5328,7 +5328,7 @@ namespace ecs::test {
 		pack(colonist).addItem("Axe", 1);
 		ASSERT_NO_FATAL_FAILURE(recordCarryingTheAxe(colonist));
 		berryPile({4.0F, 0.0F}, 3, {colonist});
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
 		ASSERT_TRUE(walkUntil([&] { return pack(colonist).hasItem("Berry"); }));
 		EXPECT_TRUE(pack(colonist).hasItem("Axe")) << "the axe its record carries stays in the pack";
@@ -5344,7 +5344,7 @@ namespace ecs::test {
 		pack(colonist).addItem("Axe", 1);
 		ASSERT_NO_FATAL_FAILURE(recordCarryingTheAxe(colonist));
 		berryPile({4.0F, 0.0F}, 3, {colonist});
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
 		ASSERT_TRUE(walkUntil([&] { return pack(colonist).hasItem("Berry"); }));
 		EXPECT_TRUE(pack(colonist).isHolding("Axe"));
@@ -5373,7 +5373,7 @@ namespace ecs::test {
 		ASSERT_TRUE(pack(colonist).stowToBelt("Hammer"));
 		ASSERT_NO_FATAL_FAILURE(recordCarryingTheAxe(colonist));
 		berryPile({4.0F, 0.0F}, 3, {colonist});
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; })) << "he eats";
 		EXPECT_FALSE(pack(colonist).hasItem("Axe"));
@@ -5391,7 +5391,7 @@ namespace ecs::test {
 		ASSERT_EQ(mealOf(colonist), 1U);
 		const uint64_t instance = getTask(colonist)->instanceId;
 
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		ASSERT_EQ(getTask(colonist)->instanceId, instance) << "the same meal, kept";
 		EXPECT_EQ(getTask(colonist)->priorityTier, rungNamed("critical_need"));
@@ -5626,7 +5626,7 @@ namespace ecs::test {
 			decide(sleeper);
 			ASSERT_TRUE(running(sleeper, "carry_in"));
 			carryIn = getTask(sleeper)->instanceId;
-			world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value = 5.0F;
+			world->getComponent<NeedsComponent>(sleeper)->get("energy").value = 5.0F;
 			decide(sleeper);
 			ASSERT_TRUE(running(sleeper, "human/sleep"));
 			ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
@@ -5636,7 +5636,7 @@ namespace ecs::test {
 		/// The sleep ends as ActionSystem ends it, and the colonist decides awake.
 		void wake() {
 			getTask(sleeper)->clear();
-			world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value = 100.0F;
+			world->getComponent<NeedsComponent>(sleeper)->get("energy").value = 100.0F;
 			decide(sleeper);
 		}
 
@@ -5656,7 +5656,7 @@ namespace ecs::test {
 		remember(sleeper, {8.0F, 0.0F}, "Bed", assets::CapabilityType::Sleepable);
 		decide(sleeper);
 		ASSERT_TRUE(running(sleeper, "carry_in"));
-		world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value = 5.0F;
+		world->getComponent<NeedsComponent>(sleeper)->get("energy").value = 5.0F;
 		decide(sleeper);
 		ASSERT_TRUE(running(sleeper, "human/sleep"));
 		ASSERT_EQ(getTask(sleeper)->state, TaskState::Moving) << "walking to the bed";
@@ -5704,7 +5704,7 @@ namespace ecs::test {
 		decide(sleeper);
 		ASSERT_TRUE(running(sleeper, "carry_in"));
 		world->getComponent<Inventory>(sleeper)->addItem("Berry", 1);
-		world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(sleeper)->get("hunger").value = 5.0F;
 		decide(sleeper);
 		ASSERT_TRUE(running(sleeper, "human/eat_from_pack"));
 		ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
@@ -6020,19 +6020,19 @@ namespace ecs::test {
 			for (const glm::vec2 start : {glm::vec2{-4.0F, 6.0F}, glm::vec2{4.0F, 6.0F}, glm::vec2{0.0F, 2.0F}}) {
 				const EntityID colonist = walker(start);
 				makeHuman(colonist);
-				world->getComponent<NeedsComponent>(colonist)->get(NeedType::Thirst).value = 8.0F;
+				world->getComponent<NeedsComponent>(colonist)->get("thirst").value = 8.0F;
 				remember(colonist, shore, "Water", assets::CapabilityType::Drinkable);
 				drinkers.push_back(colonist);
 			}
 
 			const bool allDrank = runUntil([&] {
 				return std::all_of(drinkers.begin(), drinkers.end(), [&](EntityID colonist) {
-					return world->getComponent<NeedsComponent>(colonist)->get(NeedType::Thirst).value > 50.0F;
+					return world->getComponent<NeedsComponent>(colonist)->get("thirst").value > 50.0F;
 				});
 			});
 			EXPECT_TRUE(allDrank);
 			for (const EntityID colonist : drinkers) {
-				EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->get(NeedType::Thirst).value, 50.0F)
+				EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->get("thirst").value, 50.0F)
 					<< "colonist " << colonist << " stands " << glm::distance(world->getComponent<Position>(colonist)->value, shore)
 					<< " m from the shore point";
 				world->destroyEntity(colonist);
@@ -6173,7 +6173,7 @@ namespace ecs::test {
 		world->registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
 		const uint32_t	berryId = assets::AssetRegistry::Get().getDefNameId("Berry");
 		const EntityID	colonist = createColonist({1.0F, 1.0F});
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		wallIn({-2000, -2000}, {2000, 2000}, colonist);
 		// 1 cm from both faces: where the walls hold him, 0.4 m out from each, is 0.41 m from it, past his reach.
 		const glm::vec2 inTheCorner{2.0F - 0.10F - 0.01F, 2.0F - 0.10F - 0.01F};
@@ -6189,12 +6189,12 @@ namespace ecs::test {
 		ASSERT_TRUE(nav->hasMesh());
 
 		bool choseAmongSources = false;
-		for (int tick = 0; tick < 300 && world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value < 50.0F; ++tick) {
+		for (int tick = 0; tick < 300 && world->getComponent<NeedsComponent>(colonist)->get("hunger").value < 50.0F; ++tick) {
 			world->update(kTick);
 			choseAmongSources = choseAmongSources || getTask(colonist)->sourceChoices.size() > 1;
 		}
 		EXPECT_TRUE(choseAmongSources) << "test setup: the pile was never one of several sources";
-		EXPECT_GE(world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value, 50.0F) << "held short of the pile, he never ate";
+		EXPECT_GE(world->getComponent<NeedsComponent>(colonist)->get("hunger").value, 50.0F) << "held short of the pile, he never ate";
 		EXPECT_LT(world->getComponent<ResourceStack>(cornerPile)->quantity, 5U) << "he ate from the pile in the corner";
 	}
 
@@ -6211,7 +6211,7 @@ namespace ecs::test {
 		}
 		const uint32_t	berryId = assets::AssetRegistry::Get().getDefNameId("Berry");
 		const EntityID	colonist = createColonist({0.0F, 0.0F});
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		const glm::vec2 inTheGap{0.0F, 2.0F + 0.10F + 0.05F};
 		const EntityID	pile = world->createEntity();
 		world->addComponent<Position>(pile, Position{inTheGap});

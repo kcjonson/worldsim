@@ -66,6 +66,8 @@ ChunkCoordinate WorldToChunk(WorldPosition world) {
 
 #### World ↔ Spherical
 
+> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape, its wrap, and its poles; what follows in this section is kept for its history only.
+
 This is the **critical transformation** that bridges 2D gameplay and 3D world model.
 
 ```cpp
@@ -408,6 +410,8 @@ float GetTileElevation(const ChunkBiomeData& data,
 
 **Result**: Smooth elevation changes across chunk boundaries
 
+**Planned:** [Chunk Height Map](./chunk-height-map.md) replaces corner-bilinear elevation with a per-chunk height map: the planet surface interpolated between hex centres instead of per-hex terraces, plus ridges, river valleys and erosion texture ([Sub-Tile Relief](./sub-tile-relief.md)).
+
 ## Procedural Detail Generation
 
 Add fine detail using deterministic noise:
@@ -698,6 +702,8 @@ assert(server == client);  // Critical for multiplayer!
 
 ### Polar Regions
 
+> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape, its wrap, and its poles; what follows in this section is kept for its history only.
+
 Near poles, longitude lines converge:
 
 ```cpp
@@ -714,6 +720,8 @@ SphericalCoordinate WorldToSphericalNearPole(WorldPosition world, float latitude
 ```
 
 ### Date Line Crossing
+
+> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape, its wrap, and its poles; what follows in this section is kept for its history only.
 
 Longitude wraps at ±180°:
 
