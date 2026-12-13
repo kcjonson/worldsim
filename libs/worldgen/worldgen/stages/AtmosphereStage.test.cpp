@@ -7,6 +7,7 @@
 #include "worldgen/stages/AtmosphereStage.h"
 
 #include "worldgen/data/GeneratedWorld.h"
+#include "worldgen/data/PhysicalConstants.h"
 #include "worldgen/data/PlanetParams.h"
 #include "worldgen/data/WorldData.h"
 #include "worldgen/grid/SphereGrid.h"
@@ -16,7 +17,9 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -301,7 +304,7 @@ TEST(AtmosphereStage, WindDirHemisphereMirror) {
     auto w = makeSyntheticWorld(earthParams());
     runStage(w);
 
-    // Earth-like rotation: hadleyEdge=30, ferrelEdge=60. Meridional tilt of
+    // Earth-like rotation: hadleyEdge ~29.99, ferrelEdge ~59.99. Meridional tilt of
     // kMeridionalUnits=21 (~30 deg) is applied, so wind directions are no
     // longer exactly 64/192. We check that:
     //   - Trades (NH): heading is in the westerly-southward quadrant (near 192+21=213)
@@ -339,6 +342,51 @@ TEST(AtmosphereStage, WindDirHemisphereMirror) {
         // by exactly 128 + 2*(tilt difference), where tilt difference is ±21.
         // Rather than hunting paired tiles we just verify the zonal sense above.
         (void)lon; // lat/lon both used, suppress warning
+    }
+}
+
+// The circulation turns with the orbit's sidereal day, never params.rotationRate
+// (0.946165 here). A 4-day spin and no spin both sit past the model's slow limits:
+// the Hadley edge clamps to 35 (Ferrel 65) and the rotation contrast to 0.8, so the
+// equator-pole contrast is 44 * 0.8 = 35.2 C against an exact 1-day spin's 44.
+TEST(AtmosphereStage, CirculationFollowsTheActualSiderealDay) {
+    auto oneDay = makeSyntheticWorld(earthParams());
+    oneDay.orbit.siderealDaySeconds = kSecondsPerEarthDay;
+    runStage(oneDay);
+
+    constexpr uint8_t kNorthTrades     = 213; // 192 + 21
+    constexpr uint8_t kSouthTrades     = 171; // 192 - 21
+    constexpr uint8_t kNorthWesterlies = 43;  // 64 - 21
+    constexpr uint8_t kSouthWesterlies = 85;  // 64 + 21
+
+    for (const double siderealDaySeconds :
+         {4.0 * kSecondsPerEarthDay, std::numeric_limits<double>::infinity()}) {
+        auto slow = makeSyntheticWorld(earthParams());
+        slow.orbit.siderealDaySeconds = siderealDaySeconds;
+        runStage(slow);
+
+        uint32_t tradesPastThirty = 0;
+        const uint32_t N = slow.grid->tileCount();
+        for (uint32_t t = 0; t < N; ++t) {
+            double lat{}, lon{};
+            slow.grid->latLonOf(t, lat, lon);
+            const double absLat = std::fabs(lat);
+            if (absLat < 0.01 || std::fabs(absLat - 35.0) < 0.01 || std::fabs(absLat - 65.0) < 0.01) {
+                continue;
+            }
+            const bool westerlies = absLat >= 35.0 && absLat < 65.0;
+            const uint8_t expectedDir = westerlies ? (lat > 0.0 ? kNorthWesterlies : kSouthWesterlies)
+                                                   : (lat > 0.0 ? kNorthTrades : kSouthTrades);
+            EXPECT_EQ(slow.data.windDir[t], expectedDir) << "tile " << t << " at lat " << lat;
+            if (!westerlies && absLat > 30.5 && absLat < 35.0) ++tradesPastThirty;
+
+            const double z = slow.grid->tileCenter(t).z;
+            const double contrastShift = (35.2 - 44.0) * ((1.0 - z * z) - 2.0 / 3.0);
+            EXPECT_NEAR(tempC(slow, t) - tempC(oneDay, t), contrastShift, 0.21)
+                << "tile " << t << " at lat " << lat;
+        }
+        // The starting spin's 29.86 deg Hadley edge would make these westerlies.
+        EXPECT_GT(tradesPastThirty, 0u);
     }
 }
 

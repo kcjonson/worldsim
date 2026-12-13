@@ -37,7 +37,7 @@ inline double circulationRotationDays(const PlanetOrbit& orbit) {
 // formula; centralizing it here ensures they can never silently drift apart.
 //   hadleyEdge = clamp(30 + 5*(sqrtRot - 1), 25, 35) degrees
 //   ferrelEdge = hadleyEdge + 30 degrees
-// Earth (a 1-day spin, sqrtRot=1): hadleyEdge=30, ferrelEdge=60. Fast rotation
+// Earth (about a 1-day spin, 0.997, sqrtRot ~1): hadleyEdge ~30, ferrelEdge ~60. Fast rotation
 // (sqrtRot<1) narrows the cells; slow rotation (sqrtRot>1) widens them.
 //
 // Callers must pass sqrtRot computed with det_math::sqrt to preserve

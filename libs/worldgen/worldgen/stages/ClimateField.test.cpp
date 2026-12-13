@@ -99,9 +99,20 @@ TEST(ClimateField, CirculationReadsTheActualSiderealDay) {
     GeneratedWorld world;
     setPlanet(world, PlanetParams{});
     const double days = circulationRotationDays(world.orbit);
-    EXPECT_EQ(days, world.orbit.siderealDaySeconds / kSecondsPerEarthDay);
+    // The default spin is braked to Earth's sidereal day, 23.934 h.
     EXPECT_NEAR(days, 23.934 / 24.0, 1e-4);
     EXPECT_NE(days, world.params.rotationRate);
+}
+
+TEST(ClimateField, CirculationRotationClampBoundaries) {
+    PlanetOrbit orbit;
+    orbit.siderealDaySeconds = 100.0 * kSecondsPerEarthDay;
+    EXPECT_EQ(circulationRotationDays(orbit), 100.0);
+    orbit.siderealDaySeconds = 100.0 * 86400.0 - 1.0;
+    EXPECT_LT(circulationRotationDays(orbit), 100.0);
+    EXPECT_GT(circulationRotationDays(orbit), 99.9999);
+    orbit.siderealDaySeconds = 3600.0;
+    EXPECT_DOUBLE_EQ(circulationRotationDays(orbit), 1.0 / 24.0);
 }
 
 TEST(ClimateField, NoSpinClampsToTheSlowestModelledRotation) {
@@ -112,9 +123,13 @@ TEST(ClimateField, NoSpinClampsToTheSlowestModelledRotation) {
     EXPECT_EQ(circulationRotationDays(orbit), kSlowestModelledRotationDays);
 }
 
-TEST(ClimateField, AnOrbitNobodyDerivedFailsGeneration) {
-    const PlanetOrbit orbit;
-    EXPECT_THROW(circulationRotationDays(orbit), GenerationError);
+TEST(ClimateField, ANonPositiveSiderealDayFailsGeneration) {
+    for (const double siderealDaySeconds : {0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
+                                            -std::numeric_limits<double>::infinity()}) {
+        PlanetOrbit orbit;
+        orbit.siderealDaySeconds = siderealDaySeconds;
+        EXPECT_THROW(circulationRotationDays(orbit), GenerationError) << siderealDaySeconds;
+    }
 }
 
 } // namespace worldgen
