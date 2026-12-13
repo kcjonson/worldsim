@@ -54,6 +54,15 @@ namespace {
 		return segments;
 	}
 
+	// Each junction to the lowest wall meeting there.
+	std::vector<std::size_t> lowestWallAtEachJunction(const WallBands& bands) {
+		std::vector<std::size_t> owners;
+		for (const std::vector<std::size_t>& meeting : bands.junctionSegments) {
+			owners.push_back(*std::min_element(meeting.begin(), meeting.end()));
+		}
+		return owners;
+	}
+
 	// With `lightUntapered`, a Light wall's edges take no taper, as a seam's, a free end's, and a line wall's edge at a
 	// standing wall's junction do in the view (walls-with-height 5.3 and 7.5): straight faces beside sloped ones.
 	std::vector<std::int64_t> tapersOf(const std::vector<WallSegment>& segments, bool lightUntapered = false) {
@@ -80,9 +89,8 @@ namespace {
 		if (!bandsAccepted(prism.bands)) {
 			return prism;
 		}
-		const std::vector<std::size_t>	 regionOf(segments.size(), 0);
-		const std::vector<std::uint32_t> rank(segments.size(), 1);
-		prism.loops = wallRegionOutlines(segments, {}, prism.bands, regionOf, junctionOwnersByRank(prism.bands, rank)).regions.front();
+		const std::vector<std::size_t> regionOf(segments.size(), 0);
+		prism.loops = wallRegionOutlines(segments, {}, prism.bands, regionOf, lowestWallAtEachJunction(prism.bands)).regions.front();
 		const std::vector<std::int64_t> tapers = tapersOf(segments, lightUntapered);
 		prism.tapers = edgeTapersMm(segments, prism.bands, prism.loops, tapers);
 		if (join) {
@@ -152,9 +160,8 @@ namespace {
 				 .through = opening.through}
 			);
 		}
-		const std::vector<std::uint32_t> rank(segments.size(), 1);
-		const NotchedOutline			 notched =
-			notchOutline(wallRegionOutlines(segments, gaps, prism.bands, regionOf, junctionOwnersByRank(prism.bands, rank)).regions.front(), notches);
+		const NotchedOutline notched =
+			notchOutline(wallRegionOutlines(segments, gaps, prism.bands, regionOf, lowestWallAtEachJunction(prism.bands)).regions.front(), notches);
 		prism.loops = notched.loops;
 		out.placed = notched.placed;
 		prism.tapers = edgeTapersMm(segments, prism.bands, prism.loops, tapersOf(segments));
@@ -717,6 +724,28 @@ TEST(InsetOutline, FreeEndStandsSquare) {
 		EXPECT_EQ(ends, 2U) << degrees;
 		EXPECT_EQ(sides, 2U) << degrees;
 	}
+}
+
+// A seam carries on the line of the face beside it where a lower wall joins a taller one's side, and has no inset. On
+// a wall at an angle each corner is on a whole millimetre, so the two are a hair off one line: here by 0.05 degrees,
+// which would put the meeting of the seam's line and the face's, moved 25 mm in, 27 m along the wall. The face keeps
+// its inset from end to end, and the seam's cap edge stays on the seam and ends at the face's foot.
+TEST(InsetOutline, ASeamInLineWithAFaceAtAnAngleLeavesTheFacesInset) {
+	// A wall 0.3 m thick at 301.3 degrees, the last 0.3 m of its south-east side a seam.
+	const std::vector<Vec2i64>		loop{{1872, -1078}, {4548, -5478}, {4804, -5322}, {4648, -5066}, {2128, -922}};
+	const std::vector<std::int64_t> insets{10, 10, 0, 25, 0};
+	const InsetOutline				outline = insetOutline({loop}, {insets});
+	ASSERT_TRUE(outline.simple);
+	EXPECT_FALSE(outline.clipped);
+	ASSERT_EQ(outline.loops.size(), 1U);
+	const InsetLoop& inset = outline.loops.front();
+	EXPECT_NEAR(offLine(loop[3], loop[4], inset.capFrom[3]), 25.0, 1.0);
+	EXPECT_NEAR(offLine(loop[3], loop[4], inset.capTo[3]), 25.0, 1.0);
+	// The junction's far end is 10 mm in, so the seam's cap edge starts that far along the seam.
+	EXPECT_LE(offLine(loop[2], loop[3], inset.capFrom[2]), 1.0);
+	EXPECT_EQ(inset.capTo[2], loop[3]);
+	EXPECT_EQ(inset.dropped[2], 0U);
+	EXPECT_EQ(inset.dropped[3], 0U);
 }
 
 TEST(InsetOutline, EveryJoinTheToolMakesDraws) {
@@ -1319,69 +1348,100 @@ TEST(JoinCollinearEdges, JoinsUntilNoTwoNeighboursJoin) {
 }
 
 TEST(WallRegions, SeamsWithoutSlivers) {
-	// Two walls in two regions at a corner turned so their rings round the shared corners apart: each region is
-	// closed, every seam has its reverse in the other region, and the two regions together are the footprint.
-	for (const double degrees : {0.0, 37.0, 13.0}) {
-		const std::vector<WallSegment> segments =
-			turnedSegments({{{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, {1000, 2900}, kHeavyHalf}, {{0, 0}, {-2500, 700}, kLightHalf}}, degrees);
-		const WallBands bands = resolveWallBands(segments, kDefaultMiterLimit);
-		ASSERT_TRUE(bandsAccepted(bands));
-		const std::vector<std::size_t>	 regionOf{0, 1, 1};
-		const std::vector<std::uint32_t> rank{2, 1, 1};
-		const WallRegionOutlines		 regions = wallRegionOutlines(segments, {}, bands, regionOf, junctionOwnersByRank(bands, rank));
-		ASSERT_EQ(regions.regions.size(), 2U);
+	// Walls of a graph in regions of their own, as walls of different heights are, at every kind of meeting: three
+	// thicknesses at one point, a tee, a crossing, and two walls of unlike thickness in one line, each split every way
+	// its walls can stand apart, turned so the rings round the shared corners apart. Each region is closed, every seam
+	// has its reverse in another region, and the regions together are the footprint to the square millimetre: no
+	// sliver between two regions and nothing in both.
+	struct Meeting {
+		std::vector<WallSegment>			  segments;
+		std::vector<std::vector<std::size_t>> splits; // a region index a segment
+	};
+	const std::vector<Meeting> meetings{
+		{{{{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, {1000, 2900}, kHeavyHalf}, {{0, 0}, {-2500, 700}, kLightHalf}}, {{0, 1, 1}, {0, 1, 2}}},
+		{{{{-3000, 0}, {0, 0}, kStandardHalf}, {{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, {0, 3000}, kStandardHalf}},
+		 {{0, 0, 1}, {0, 1, 1}, {0, 1, 0}, {0, 1, 2}}},
+		{{{{-3000, 0}, {0, 0}, kStandardHalf}, {{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, {0, 3000}, kLightHalf}, {{0, 0}, {0, -3000}, kHeavyHalf}},
+		 {{0, 0, 1, 1}, {0, 1, 0, 1}, {0, 1, 1, 1}, {0, 0, 0, 1}, {0, 1, 2, 3}}},
+		{{{{-3000, 0}, {0, 0}, kLightHalf}, {{0, 0}, {3000, 0}, kHeavyHalf}}, {{0, 1}}},
+		{{{{-3000, 0}, {0, 0}, kHeavyHalf}, {{0, 0}, {3000, 0}, kStandardHalf}}, {{0, 1}}},
+	};
+	for (std::size_t meeting = 0; meeting < meetings.size(); ++meeting) {
+		for (const double degrees : {0.0, 37.0, 13.0, 301.3}) {
+			const std::vector<WallSegment> segments = turnedSegments(meetings[meeting].segments, degrees);
+			const WallBands				   bands = resolveWallBands(segments, kDefaultMiterLimit);
+			ASSERT_TRUE(bandsAccepted(bands));
+			double					   footprintArea = 0.0;
+			const WallPiecesAndOutline whole = wallPiecesAndOutline(segments, {}, bands);
+			std::vector<Vec2i64>	   points;
+			for (std::size_t edge = 0; edge < whole.outline.size(); ++edge) {
+				points.push_back(whole.outline[edge].from);
+				if (whole.outline[edge].to == points.front()) {
+					footprintArea += signedAreaDoubled(points).toDouble();
+					points.clear();
+				}
+			}
+			for (const std::vector<std::size_t>& regionOf : meetings[meeting].splits) {
+				const std::string		 which = "meeting " + std::to_string(meeting) + " at " + std::to_string(degrees) + " degrees";
+				const WallRegionOutlines regions = wallRegionOutlines(segments, {}, bands, regionOf, lowestWallAtEachJunction(bands));
+				ASSERT_EQ(regions.regions.size(), *std::max_element(regionOf.begin(), regionOf.end()) + 1) << which;
 
-		std::vector<RegionEdge> seams[2];
-		double regionArea = 0.0;
-		for (std::size_t region = 0; region < 2; ++region) {
-			for (const std::vector<RegionEdge>& loop : regions.regions[region]) {
-				for (std::size_t edge = 0; edge < loop.size(); ++edge) {
-					EXPECT_EQ(loop[edge].to, loop[(edge + 1) % loop.size()].from) << "region " << region << " is closed";
-					if (loop[edge].kind == RegionEdgeKind::Seam) {
-						seams[region].push_back(loop[edge]);
+				struct Seam {
+					std::size_t region = 0;
+					RegionEdge	edge;
+				};
+				std::vector<Seam> seams;
+				double			  regionArea = 0.0;
+				for (std::size_t region = 0; region < regions.regions.size(); ++region) {
+					for (const std::vector<RegionEdge>& loop : regions.regions[region]) {
+						for (std::size_t edge = 0; edge < loop.size(); ++edge) {
+							EXPECT_EQ(loop[edge].to, loop[(edge + 1) % loop.size()].from) << which << ": region " << region << " is closed";
+							if (loop[edge].kind == RegionEdgeKind::Seam) {
+								seams.push_back({region, loop[edge]});
+							}
+						}
+						regionArea += signedAreaDoubled(loopPoints(loop)).toDouble();
 					}
 				}
-				regionArea += signedAreaDoubled(loopPoints(loop)).toDouble();
+				EXPECT_FALSE(seams.empty()) << which;
+				for (const Seam& seam : seams) {
+					const auto reversed = std::count_if(seams.begin(), seams.end(), [&](const Seam& other) {
+						return other.region != seam.region && other.edge.from == seam.edge.to && other.edge.to == seam.edge.from;
+					});
+					EXPECT_EQ(reversed, 1) << which;
+				}
+				EXPECT_EQ(regionArea, footprintArea) << which;
 			}
 		}
-		EXPECT_FALSE(seams[0].empty());
-		ASSERT_EQ(seams[0].size(), seams[1].size());
-		for (const RegionEdge& seam : seams[0]) {
-			const bool reversed = std::any_of(seams[1].begin(), seams[1].end(), [&](const RegionEdge& other) {
-				return other.from == seam.to && other.to == seam.from;
-			});
-			EXPECT_TRUE(reversed) << degrees;
-		}
-		double footprintArea = 0.0;
-		const WallPiecesAndOutline whole = wallPiecesAndOutline(segments, {}, bands);
-		std::vector<Vec2i64>	   points;
-		for (std::size_t edge = 0; edge < whole.outline.size(); ++edge) {
-			points.push_back(whole.outline[edge].from);
-			if (whole.outline[edge].to == points.front()) {
-				footprintArea += signedAreaDoubled(points).toDouble();
-				points.clear();
-			}
-		}
-		EXPECT_EQ(regionArea, footprintArea) << degrees;
 	}
 }
 
-TEST(WallRegions, JunctionGoesToTheGreatestProgress) {
+TEST(WallRegions, JunctionGoesToItsOwner) {
 	const std::vector<WallSegment> segments{{{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, {0, 3000}, kStandardHalf}};
 	const WallBands				   bands = resolveWallBands(segments, kDefaultMiterLimit);
 	ASSERT_TRUE(bandsAccepted(bands));
 	ASSERT_EQ(bands.junctions.size(), 1U);
 	const std::vector<std::size_t> regionOf{0, 1};
-	// The taller wall owns its corner, so its cap reaches it.
-	EXPECT_EQ(junctionOwnersByRank(bands, std::vector<std::uint32_t>{3, 7}).front(), 1U);
-	EXPECT_EQ(junctionOwnersByRank(bands, std::vector<std::uint32_t>{7, 3}).front(), 0U);
-	// Tied, the lowest index.
-	const WallRegionOutlines tied =
-		wallRegionOutlines(segments, {}, bands, regionOf, junctionOwnersByRank(bands, std::vector<std::uint32_t>{5, 5}));
-	EXPECT_EQ(tied.junctionOwner.front(), 0U);
-	double ownerArea = 0.0;
-	for (const std::vector<RegionEdge>& loop : tied.regions[0]) {
-		ownerArea += signedAreaDoubled(loopPoints(loop)).toDouble();
+	// The corner is in the region of whichever wall the caller names, so that wall's cap reaches it.
+	for (const std::size_t owner : {std::size_t{0}, std::size_t{1}}) {
+		const WallRegionOutlines outlines = wallRegionOutlines(segments, {}, bands, regionOf, std::vector<std::size_t>{owner});
+		EXPECT_EQ(outlines.junctionOwner.front(), owner);
+		double ownerArea = 0.0;
+		for (const std::vector<RegionEdge>& loop : outlines.regions[owner]) {
+			ownerArea += signedAreaDoubled(loopPoints(loop)).toDouble();
+		}
+		EXPECT_EQ(ownerArea, signedAreaDoubled(bands.bands[owner]).toDouble() + signedAreaDoubled(bands.junctions[0]).toDouble());
+		// A seam names the wall across it: from the corner's side the other wall, and from that wall's side the
+		// corner's owner. No other edge names one.
+		for (std::size_t region = 0; region < 2; ++region) {
+			std::size_t seams = 0;
+			for (const std::vector<RegionEdge>& loop : outlines.regions[region]) {
+				for (const RegionEdge& edge : loop) {
+					EXPECT_EQ(edge.across, edge.kind == RegionEdgeKind::Seam ? 1 - region : kNoWallAcross);
+					seams += edge.kind == RegionEdgeKind::Seam ? 1U : 0U;
+				}
+			}
+			EXPECT_GT(seams, 0U);
+		}
 	}
-	EXPECT_EQ(ownerArea, signedAreaDoubled(bands.bands[0]).toDouble() + signedAreaDoubled(bands.junctions[0]).toDouble());
 }

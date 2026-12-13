@@ -1026,6 +1026,7 @@ namespace geometry {
 			Vec2i64		to;
 			std::size_t index  = 0;
 			std::size_t region = 0;
+			std::size_t tile   = 0;
 		};
 
 		// Every tile edge split at the vertices collected on it, edges snapped to
@@ -1057,7 +1058,7 @@ namespace geometry {
 					points.push_back(ring[(edge + 1) % count]);
 					Vec2i64 start = from;
 					for (const Vec2i64& point : points) {
-						edges.push_back({start, point, segment, tileRegion[tileIndex]});
+						edges.push_back({start, point, segment, tileRegion[tileIndex], tileIndex});
 						start = point;
 					}
 				}
@@ -1573,21 +1574,6 @@ namespace geometry {
 		return result;
 	}
 
-	std::vector<std::size_t> junctionOwnersByRank(const WallBands& bands, std::span<const std::uint32_t> rank) {
-		std::vector<std::size_t> owners;
-		owners.reserve(bands.junctions.size());
-		for (const std::vector<std::size_t>& incident : bands.junctionSegments) {
-			std::size_t owner = incident.front();
-			for (const std::size_t segment : incident) {
-				if (rank[segment] > rank[owner] || (rank[segment] == rank[owner] && segment < owner)) {
-					owner = segment;
-				}
-			}
-			owners.push_back(owner);
-		}
-		return owners;
-	}
-
 	WallRegionOutlines wallRegionOutlines(
 		const std::vector<WallSegment>&			 segments,
 		const std::vector<std::vector<WallGap>>& gaps,
@@ -1602,11 +1588,14 @@ namespace geometry {
 
 		std::size_t				 regionCount = 0;
 		std::vector<std::size_t> tileRegion;
+		std::vector<std::size_t> tileOwner;
 		tileRegion.reserve(built.tiles.size());
+		tileOwner.reserve(built.tiles.size());
 		for (std::size_t t = 0; t < built.tiles.size(); ++t) {
 			const std::size_t owner =
 				built.tileJunction[t] == kNoJunction ? built.tileSegment[t] : result.junctionOwner[built.tileJunction[t]];
 			tileRegion.push_back(regionOf[owner]);
+			tileOwner.push_back(owner);
 		}
 		for (const std::size_t region : regionOf) {
 			regionCount = std::max(regionCount, region + 1);
@@ -1628,8 +1617,13 @@ namespace geometry {
 
 		std::vector<std::vector<RegionEdge>> byRegion(regionCount);
 		for (std::size_t i = 0; i < kept.size(); ++i) {
+			const bool seam = across[i] != kNoReverse;
 			byRegion[kept[i].region].push_back(
-				{kept[i].from, kept[i].to, kept[i].index, across[i] == kNoReverse ? RegionEdgeKind::Wall : RegionEdgeKind::Seam}
+				{.from = kept[i].from,
+				 .to = kept[i].to,
+				 .index = seam ? tileOwner[kept[i].tile] : kept[i].index,
+				 .kind = seam ? RegionEdgeKind::Seam : RegionEdgeKind::Wall,
+				 .across = seam ? tileOwner[kept[across[i]].tile] : kNoWallAcross}
 			);
 		}
 		result.regions.reserve(regionCount);

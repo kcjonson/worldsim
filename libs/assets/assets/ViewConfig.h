@@ -34,6 +34,8 @@ namespace assets {
 		float shortLift = 0.0F;
 		/// Per side, of the wall's thickness: how much narrower the cap is than the base.
 		float taperFraction = 0.0F;
+		/// Metres of height to a step of a wall under work: a wall rises and falls in these (walls-with-height 5.6).
+		float heightStepMeters = 0.0F;
 		/// Screen pixels: the narrowest a face draws, and the narrowest cap kept beside held faces. A wall too thin for
 		/// that cap and a held face each side is drawn as a line (walls-with-height 7.5).
 		float faceMinimumPixels = 0.0F;

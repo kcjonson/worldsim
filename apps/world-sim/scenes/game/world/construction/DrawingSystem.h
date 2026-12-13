@@ -359,16 +359,16 @@ namespace world_sim {
 		void renderPreview(int viewportWidth, int viewportHeight, float uiScale);
 
 	  private:
-		/// Draw the cached unbuilt walls that intersect `visibleWorld` flat, styled by build progress, and the
-		/// centrelines of rejected wall graphs. Built walls draw with height in the wall views.
-		void renderCommittedWalls(const cedar::Rect& visibleWorld, int viewportW, int viewportH);
+		/// Draw the centrelines of the wall graphs that have no wall view. Every other wall, built or blueprint,
+		/// draws in the wall views.
+		void renderCommittedWalls(int viewportW, int viewportH);
 
-		/// Draw each cached flat opening (on an unbuilt wall or a rejected graph) that intersects `visibleWorld`
-		/// as its plan drawing, styled by build progress.
+		/// Draw each cached opening (on a wall of a graph with no wall view) that intersects `visibleWorld`: a built
+		/// one as its plan drawing, a blueprint as the outline of its footprint in the blueprint's line.
 		void renderCommittedOpenings(const cedar::Rect& visibleWorld, int viewportW, int viewportH);
 
-		/// Build progress in [0,1] for a committed record: Built renders full, a
-		/// blueprint reads workDone/workTotal off its ECS mirror (0 when unspawned).
+		/// Build progress in [0,1] for a blueprint foundation: workDone/workTotal off its ECS mirror (0 when
+		/// unspawned).
 		[[nodiscard]] float blueprintProgress(ecs::EntityID entity) const;
 
 		/// Render the opening tool's ghost at the snapped position, colorized for

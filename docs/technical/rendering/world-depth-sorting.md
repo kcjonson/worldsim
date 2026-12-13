@@ -1,6 +1,6 @@
 # World-space depth sorting (2.5D layering)
 
-**Status:** implemented. Upright entities sort by one ground-contact key. Built walls sort among them as depth strips ([Walls with height](./walls-with-height.md), section 8). Foundations, flat walls, and their openings draw in the ground sub-layer, below every upright.
+**Status:** implemented. Upright entities sort by one ground-contact key. Walls sort among them as depth strips, a blueprint wall as the wireframe of the wall it will be ([Walls with height](./walls-with-height.md), section 8). Foundations draw in the ground sub-layer, below every upright.
 **Epic:** Handle Visual Layering in the game world (Specboard, Worldsim)
 **Type:** technical
 
@@ -18,7 +18,7 @@ This is world-space 2.5D depth sorting. It is distinct from the UI panel z-index
 
 **Goals**
 - Correct north/south occlusion among upright world entities (trees, bushes, rocks/boulders, walls, colonists, dropped/packaged items), driven by a single ground-contact Y key.
-- Foundations and flat walls draw in a ground sub-layer below every upright, and built walls among the uprights, neither in a construction overlay after the entities. No world primitive sorts above the UI.
+- Foundations draw in a ground sub-layer below every upright, and walls among the uprights, neither in a construction overlay after the entities. No world primitive sorts above the UI.
 - No framerate regression. Preserve GPU instancing and per-chunk baking for the geometry that does not need reordering.
 - No shader, camera, or depth-buffer changes.
 
@@ -44,9 +44,9 @@ Ties break by stable sort (prior order preserved); add a deterministic secondary
 From back to front:
 
 1. Terrain tiles (`ChunkRenderer`), unchanged, never sorted.
-2. Foundations, a flat ground sub-layer above terrain and below all uprights: built floors first (`EntityRenderer::drawFloors`, the floor views of [Walls with height](./walls-with-height.md), section 17, with their joints and step faces), then the committed pass (`DrawingSystem::renderCommitted`: unbuilt foundations with their step lines, flat walls, their openings, and the centrelines of a wall graph with no view).
+2. Foundations, a flat ground sub-layer above terrain and below all uprights: built floors first (`EntityRenderer::drawFloors`, the floor views of [Walls with height](./walls-with-height.md), section 17, with their joints and step faces), then the committed pass (`DrawingSystem::renderCommitted`: unbuilt foundations with their step lines, and the centrelines and openings of a wall graph with no view).
 3. Groundcover grass + baked short flora (<1m), single unsorted passes on their existing fast paths.
-4. The Y-sorted upright stream: tall flora, rocks, built walls and placed items as depth strips, colonists, dropped/packaged items, merged and drawn in ascending `anchorY`.
+4. The Y-sorted upright stream: tall flora, rocks, walls (blueprint walls' wireframes among them) and placed items as depth strips, colonists, dropped/packaged items, merged and drawn in ascending `anchorY`.
 5. In-progress construction preview, placement ghost, selection indicator.
 6. UI.
 
@@ -83,12 +83,12 @@ The visible-rect gather is padded by `entityCullMarginMeters(AssetRegistry::maxR
 
 `ConstructionWorld` is the topology store `ConstructionSystem`, `NavigationSystem`, and `WallCollisionSystem` read, and what the drawing reads too. Walls and foundations are not ECS entities.
 
-- Foundations draw in the ground sub-layer (layer 2), above terrain and below every upright: built floors from the floor views, then `DrawingSystem::renderCommitted` (unbuilt foundations, flat walls, their openings), flushed at once.
-- Built walls are in the Y-sorted stream. One `anchorY` a wall is wrong for a wall at an angle, as it is for a long placed item, so a wall graph's footprint is cut into depth strips by the cutter placed items use (`assets::cutDepthStrips`), each strip an upright anchored at its own southern edge. A colonist north of a wall is covered by its cap and face and one south of it draws over it; inside a room a colonist sorts after the north wall and before the south wall. [Walls with height](./walls-with-height.md), section 8, has the cut, what each strip draws, and how the strips enter the stream.
+- Foundations draw in the ground sub-layer (layer 2), above terrain and below every upright: built floors from the floor views, then `DrawingSystem::renderCommitted` (unbuilt foundations, and the wall graphs with no view), flushed at once.
+- Walls are in the Y-sorted stream, built or not: a blueprint wall is a wireframe of the wall it will be, cut into the same strips, and a wall under work stands inside it. One `anchorY` a wall is wrong for a wall at an angle, as it is for a long placed item, so a wall graph's footprint is cut into depth strips by the cutter placed items use (`assets::cutDepthStrips`), each strip an upright anchored at its own southern edge. A colonist north of a wall is covered by its cap and face and one south of it draws over it; inside a room a colonist sorts after the north wall and before the south wall. [Walls with height](./walls-with-height.md), section 8, has the cut, what each strip draws, and how the strips enter the stream.
 
 `DrawingSystem::renderPreview` draws the in-progress feedback after the entities, with the other ghosts. A `Primitives::flush()` before `gameUI->render()` separates the world and UI z-sort domains, so no world primitive sorts above UI whatever its zIndex.
 
-The ground sub-layer's committed geometry (foundation rings, flat wall bands and junctions, opening footprints) is cached in world space against `ConstructionWorld::version()` and culled per item to the viewport (`CommittedGeometryCache`, app construction folder), so its cost at rest scales with the construction in view, not with all that is built. `resolveWallBands` runs once per construction change. Build progress is a per-frame ECS read.
+The ground sub-layer's committed geometry (foundation rings, and the centrelines and opening footprints of wall graphs with no view) is cached in world space against `ConstructionWorld::version()` and culled per item to the viewport (`CommittedGeometryCache`, app construction folder), so its cost at rest scales with the construction in view, not with all that is built. `resolveWallBands` runs once per construction change. A foundation's build progress is a per-frame ECS read, and so is the work done on each wall, which the wall views turn into its height.
 
 ## Edge cases
 
@@ -126,7 +126,7 @@ Benchmark methodology: capture frame time, draw calls, and entity/triangle count
 
 ## Phasing
 
-- **Phase 1.** `anchorY` field + producers, tall-occluder exclusion from the bake, merged gather/sort/submit in `EntityRenderer`, foundations and flat walls in the ground sub-layer, built walls in the stream as depth strips, tests + before/after benchmarks.
+- **Phase 1.** `anchorY` field + producers, tall-occluder exclusion from the bake, merged gather/sort/submit in `EntityRenderer`, foundations in the ground sub-layer, walls in the stream as depth strips, tests + before/after benchmarks.
 - **Phase 2 (only if a concrete need or perf regression appears).** Trunk/canopy split-sprite, multi-tile footprint occluders, zoom-scaled depth-band bucketing as the instancing-preserving perf fallback. No canopy-fade phase.
 
 ## Key files
@@ -139,5 +139,5 @@ Benchmark methodology: capture frame time, draw calls, and entity/triangle count
 - `libs/assets/assets/placement/SpatialIndex.h` — `PlacedEntity.anchorY`, `templateId`, `queryRect`.
 - `libs/assets/assets/placement/FloraRouting.h` — `kShortFloraMaxHeight` and the per-def tall rule.
 - `scenes/game/world/construction/DrawingSystem.*`: the ground sub-layer's committed pass and the preview. `ConstructionWorld` is the topology `ecs/systems/ConstructionSystem`, `NavigationSystem`, and `WallCollisionSystem` read.
-- `libs/world-view/world/rendering/WallViews.*`, `libs/assets/assets/DepthStrips.*`: built walls as depth strips in the stream.
+- `libs/world-view/world/rendering/WallViews.*`, `libs/assets/assets/DepthStrips.*`: walls as depth strips in the stream.
 - `libs/renderer/primitives/ZSort.bench.cpp` — benchmark reference.
