@@ -1,7 +1,7 @@
 # Scenario 09: ground tiles
 
 **Status:** ready  
-**Last verified:** 2026-11-02, step 10 with reveal on 2026-11-13
+**Last verified:** 2026-12-12, steps 4 and 8 at the river now drawn as water; 2026-11-02, step 10 with reveal on 2026-11-13
 
 The baked ground art, its disk cache, the height-contested edges between surfaces and the organic biome edges, in the game and in asset-manager. Spec: [ground-textures.md](../../technical/ground-textures.md).
 
