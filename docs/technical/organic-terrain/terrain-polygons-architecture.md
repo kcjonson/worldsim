@@ -328,11 +328,15 @@ Per river channel that intersects the extended region:
    only at the channel's true ends; at an internal fordable cut both pieces share a straight
    **butt** edge across the channel (the same two quantized vertices on each side), so
    neither piece overlaps the other and the nav boundary sits exactly at the 1.2 m crossing.
-   The cut vertices carry `flags` bit2 so the SDF bake treats the cut edge as internal (no
-   shoreline there).
+   Every vertex within 1 mm of the cut edge, not just its two ends, is pinned and carries
+   `flags` bit2, so the SDF bake treats the whole cut edge as internal (no shoreline there),
+   including a lattice crossing or a union vertex (step 7) that lands on it.
 7. A stroke whose banks cross (a hairpin whose legs run inside each other's width, an acute
    joint, a half-width past the bend's radius) is replaced by its nonzero union with itself
-   (`geometry::unionOfFills`), which is the water it covers, as simple rings. A hole in that
+   (`geometry::unionOfFills` with `OutlineDetail::Exact`), which is the water it covers, as
+   simple rings. Exact skips the union's own 100 mm simplify and keeps the stroke's vertices,
+   so the border crossings pinned in step 8 are bit-identical to a neighbor chunk that sees
+   no fold and strokes the same edges. A hole in that
    union under the loop area floor is a pocket where the crossed banks cancel and is filled;
    a larger one (land the reach loops round, not yet seen) is drawn as water and logged,
    since Channel rings are solid.
