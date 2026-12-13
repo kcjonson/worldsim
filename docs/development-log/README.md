@@ -64,6 +64,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-13 - Planet orbit and seasons: the sim and data model (WOR-50)](./entries/2026-12-13-planet-orbit-and-seasons.md)
 - [2026-12-13 - Walls with height: the build](./entries/2026-12-13-walls-with-height-build.md)
 - [2026-12-11 - Game clock spec](./entries/2026-12-11-game-clock-spec.md)
 

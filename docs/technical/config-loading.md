@@ -81,7 +81,7 @@ Configs load in dependency order:
 2. ConstructionRegistry, MoodConfig, MemoryConfig
 3. ConfigValidator       ← Validates cross-references
 4. The behavior library and the creatures   ← References the ladder's rungs and the asset definitions;
-                                              the action factories' entries and the human's need
+                                              the action entries and the human's need
                                               levels are resolved from it; the work categories are
                                               its <category> entries
 5. The colonist rules    ← traits, attributes, conditions, thoughts; the thought sources'
@@ -185,8 +185,9 @@ A need is a `<need>` entry of a behavior, with its three levels and how its leve
 brings, a mod's included; any other name is an error, and a creature without the need is not restored.
 
 Once the library loads clean, `ecs::NeedLevels::load` (libs/sim/ecs/NeedLevels.h) reads the human's needs, in
-the creature's order, into its need list: each need's id, label, levels, drain, and mood cost, and the slot of
-each need `NeedType` names (hunger, thirst, energy, bladder, digestion, hygiene, recreation, temperature). `loadGameConfig` returns it beside the library. The
+the creature's order, into its need list: each need's id, label, levels, drain, and mood cost. That order is the one
+two equally pressing needs go in (the human's: hunger, thirst, energy, bladder, digestion, hygiene, recreation,
+temperature). `loadGameConfig` returns it beside the library. The
 list holds whatever needs the human's behaviors and `<creature>` files bring, a mod's included, up to 16
 (`ecs::kNeedCapacity`). More than 16 is an error naming the creature; a `<drains>`'s `<rate>` rows are the
 decay's, compiled with the other row conditions (`NeedsDecaySystem::setRates`); no
@@ -206,12 +207,10 @@ unit beside a `from="nutrition"` restore, a row that can take nothing written af
 row in a fixed-duration action paying along, a second bound in an open-ended action, an open-ended `<restore>` of
 amount 0, and a `<spawn>` on the ground of a carryable, harvestable, craftable, or storage definition (`[actions]
 extra.xml: <action id="bash"> effect 1 <damage> lowers a condition, which nothing in the sim has`). The
-loader itself refuses `pays="end"` and a `curve` on an open-ended action. Over those rules, each entry the
-hand-written action factories and the hands rule read (`human/eat`, `pickup`, `craft`, and the rest)
-is checked against the fixed shape its factory reads, listed in that header; an entry missing, or with anything its
-factory does not read, is an error the same way (`[behaviors] human/eating.xml: <action id="eat"> asleep must be left
-out; the sim's Eat action is not sleep`; a missing one, `action "human/eat" is missing; the sim's Eat action reads
-it from behaviors/human/eating.xml`). An action's `label` is read as written, what the task list calls
+loader itself refuses `pays="end"` and a `curve` on an open-ended action. Over those rules, an entry with a
+`<craft>` row is held to the craft's shape: not asleep, no `on` (its station is its chain's), and no other effect,
+each an error the same way (`[actions] making.xml: <action id="craft"> asleep must be left out; the sim's Craft
+action is not sleep`). An action's `label` is read as written, what the task list calls
 it while it runs; `ecs::resolveChainEntries` refuses a chain whose `do` names an action without one
 (`[behaviors] human/washing.xml: <chain id="wash_at_water"> step 2 <do> performs "human/wash", which has no label;
 the player sees a running action by its label`).

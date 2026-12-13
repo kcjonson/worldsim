@@ -11,14 +11,14 @@ old code for a path in the same change that moves it.
 
 All of it is on `main` and on this branch.
 
-- Needs: `NeedType` (eight values, the shipped needs by name) and `NeedsComponent`. Ticket 24 deleted `kActionableNeeds`
+- Needs: `NeedsComponent`, one slot per need of the creature's list. Ticket 24 deleted `kActionableNeeds`
   (Hunger was its last need, after tickets 19, 20, 21, and 22 took Hygiene, Thirst, Bladder, Digestion, and Energy
   out), with the load's both-owners check, `NeedLevels`' refusal of a human lacking one of them, and `actsOn`'s
   hand-written half: no hand-written code meets a need. Its second change deleted `TaskType::FulfillNeed`, the
   `Task::need*` fields, `EvaluatedOption`'s stored-food fields, `NeedsComponent::hunger`, and the `fulfill_need` name
-  `current_task` took; a claim holder's needs are its chain's alone. `NeedType` stays: tied need options rank, and a
-  chain several needs name is shown, in its order (`EvaluatedOption::needType`). Ticket 44 deletes it, after
-  replacing that order with a stated rule the owner signs off. Since ticket 24 Hunger's `<satisfiedBy>` rows are
+  `current_task` took; a claim holder's needs are its chain's alone. Ticket 44 deleted `NeedType`: tied need options
+  rank, and a chain several needs name is shown, in the order of the creature's own need list
+  (`EvaluatedOption::needSlot`). Since ticket 24 Hunger's `<satisfiedBy>` rows are
   `human/eat_from_pack` and `human/fetch_food`, and gathering food is the eating behavior's `<idle>` row
   (`human/gather_food`). Since ticket 16 each need is a
   `<need>` entry of a behavior the human includes, with its levels and its drain; since ticket 17 Recreation's
@@ -30,8 +30,7 @@ All of it is on `main` and on this branch.
   into the creature's own list, in its order, up to 16, and `NeedsComponent` holds one slot per need: mood,
   thoughts, conditions, the needs tab, the info panel, the dev `need` verb, and the developer client's
   dropdown go over the list, a mod's need included; an action may restore any loaded need; masks are a bit
-  per slot; a need chain's nearest-of round widens by the query of the `go` it first reaches; and each
-  `NeedType` resolves at load to its slot.
+  per slot; and a need chain's nearest-of round widens by the query of the `go` it first reaches.
   `kNeedLabels` and `needLabel` are gone. Before ticket 16 the decay rates were literals in
   `libs/sim/ecs/components/Needs.cpp` and the thresholds and costs were in
   `assets/world/creatures/Human/needs.xml` (PR 506, WOR-1055, replaced `mood.xml`'s averaged
@@ -80,9 +79,11 @@ All of it is on `main` and on this branch.
   walk ends where the movement does. With no option at all the colonist holds with no task, its reason "Waiting for the
   area to settle", and decides at the interval. `putDownUnwantedArmful` is the idle hands rule, run at any
   idle outcome (an idle row's chain or the hold).
-- Actions: `components/Action.h` (`Action::fromEntry`, the `ActionEffect` variant),
-  `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
-  (`headTo`, the `apply*Effect` functions, the craft's readiness, `craftReady` and `craftInputsHeld`); since ticket 41
+- Actions: `components/Action.h` (`Action::fromEntry`, the `ActionRowTarget` variant held in `Action::rowTarget`, one
+  struct per kind of thing a row acts on), `systems/ActionSystem.cpp` and
+  `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp` (`headTo`, the row
+  primitives `applyTake`, `applyPut`, `applyCraft`, `applyInstall`, and the work's, the craft's readiness, `craftReady`
+  and `craftInputsHeld`); since ticket 41
   every action runs as a chain's `do`. Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
   and `human/enjoy_nature` pays along. Since ticket 19 `human/wash`, since ticket 20 `common/drink`, and since
   ticket 21 `human/urinate`, `human/defecate`, and `human/relieve_both` (each labelled Toilet), and since ticket 22
@@ -142,7 +143,6 @@ All of it is on `main` and on this branch.
 - `TaskType` is used in 22 non-test files (`AIDecisionSystem.cpp` 117 references, `GlobalTaskAdapter`
   40, `ColonyGoalWork` 26, `ChainClaims` 18, `ColonistDetailsModel` 15, the conditions 12,
   `DecisionTrace` 11), and the condition vocabulary's `<TaskGroup name="work">` lists task type names.
-  `NeedType::` appears 484 times in 9 test files and 121 times in 21 other files.
 - Tests: `ChainClaims.test.cpp` (about 100 flow tests of claims, gathering, hunger, hands),
   `AIDecisionSystem.test.cpp`, `ActionSystem.test.cpp`, `BuildAction.test.cpp`, `ClaimIndex.test.cpp`,
   `GoalTaskRegistry.test.cpp`, `StoreOrDrop.test.cpp`, the goal-system suites, and the benches in
@@ -189,12 +189,13 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
 - Starts: `ActionSystem::update` sends a task whose chain runs to the chain runner, whose do steps start
   through one start path; a task with no chain (a player's move order) only clears on arrival. Since ticket 44 a
   task has no type: it is active while its chain is (`ChainProgress::active`), and an option is always a chain's.
-- `NeedType` names the shipped needs, resolved at load to its slot in the creature's need list. Ticket 24's second
-  change deleted `Task::need*` and `TaskType::FulfillNeed`; `NeedType` stays as the tie order of need options and the
-  tests' handle on a need, until ticket 44 replaces the tie order with a stated rule and deletes it.
+- No closed list names the needs. A need option is shown by its slot in the deciding creature's need list, and two
+  tied need options rank in that list's order, the creature's own. A test reaches a need by its id
+  (`NeedsComponent::get("hunger")`, `slotOf`, `bitOf`), and compares an option's slot with the shipped human's
+  (`ecs::testing::shippedNeedSlot`).
 - The needs: a need id is a need only when a behavior or a creature brings it, and the human's eight
   come from the behaviors it includes. `NeedLevels` reads the human's needs into the creature's list in
-  its order, each `NeedType` resolved to its slot by need id (`ecs::trackedNeed`), and the load fails on
+  its order, and the load fails on
   more than 16 needs and on a `<drains>` with `<rate>` rows, which nothing evaluated then. WOR-1297
   evaluates them in the decay (energy held asleep), and the refusal went with it. The load's refusal of a human without a need of
   `kActionableNeeds` went with `kActionableNeeds` in ticket 24. An action's `<restore>` and `<consume>`
@@ -1229,8 +1230,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 41. Craft.
     - Built: the craft work entry, the fixed-duration `craft` action with the `<craft>` effect, the
       slot claim.
-    - Deleted: the craft options, `startCraftAction`, `CraftingEffect`, the craft fields,
-      `recordCraftSlotClaim`.
+    - Deleted: the craft options, `startCraftAction`, the craft fields, `recordCraftSlotClaim`. The `<craft>` row's
+      target struct stays (`CraftAtStation`), as the design note below says.
     - Must pass: `AStationsSlotIsHeldByTheCrafterThatSelectedIt`,
       `MultiUnitCraftWithFetchedAndHarvestedInputsCompletes`, `CraftFetchCountsTowardTheCraftRoot`,
       `TheLastUnitOfAnIngredientIsFetchedOnce`, `CraftDepositMetersToRecipeNeedAndKeepsSurplus`, the
@@ -1277,7 +1278,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         putting a hand-written option before a chain option, the hand-written branch of `ActionSystem::update` (a player's
         move order still clears on arrival), and the factory layer of `resolveActionEntries` (`FactoryAction`, its
         shapes), whose last factory the craft was. `CraftingEffect` stays: it is the `<craft>` row's target data, as
-        `CollectionEffect` is the `<take>`'s, until ticket 44 deletes the effect variant.
+        `CollectionEffect` is the `<take>`'s; ticket 44 names each for the kind of thing it holds (`CraftAtStation`,
+        `TakeSource`).
       - Left for ticket 44: `TaskType` is `None` and `Chain`, `ActionType` `None` and `Chain`, and `EvaluatedOption::taskType`
         with `classifyTier`'s two cases, the claim holder's task type, and `Action::fromEntry`'s type parameter.
         `kTaskTypeNames` and `current_task`'s task type names went with the craft, none being left.
@@ -2989,11 +2991,15 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 
 44. Delete the closed lists.
     - Built: nothing new.
-    - Deleted: `TaskType`, `ActionType` with `Action::fromEntry`'s type parameter, `kActionTypeNames`, the effect variant, the
+    - Deleted: `TaskType`, `ActionType` with `Action::fromEntry`'s type parameter, `kActionTypeNames`, the
       factories, `FactoryAction` and the factory shape layer of `resolveActionEntries` (every entry's
       resolution stays), the claim holder's task type,
       `EvaluatedOption::taskType` and `needType`, the rest of `classifyTier`, `ConfigValidator`'s work
       checks, `assets/config/legacy/`. Tests asserting `ActionType::Chain` change here.
+    - Left: the target variant on `Action`, as [Queries and chains](./queries-and-chains.md#retired) keeps it, with one
+      struct per kind of thing a row acts on. It is no closed list of behaviors: an action row (`<take/>`, `<put/>`,
+      `<work>`, `<craft/>`, `<install/>`) names no target, the chain's `do` supplies it when the action starts, and the
+      variant holds what that one target-acting row reads, so a modder's data never extends it.
       - Done in the first change: `TaskType` with `Task::type`, `ActionType` with `Action::type`, `kActionTypeNames` and
         `actionTypeName`, `Action::fromEntry`'s type parameter, `ActionEvent::type`, `ClaimHolder::taskType` (the claim
         fingerprint mixes the needs and the suspended flag alone), `EvaluatedOption::taskType`, and `classifyTier` with the
@@ -3005,15 +3011,33 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         A test of a system that reads a task's chain without running it gives the task a shipped chain
         (`ecs::testing::holdChain`); a pure-data fake read only by the claim index, the services, or the panels may hold
         `depth = 1` alone.
-      - Left: the effect variant (`ActionEffect` with `CollectionEffect`, `ProgressEffect`, `CraftingEffect`,
-        `DepositEffect`, `PlacePackagedEffect`). It holds the target data of the one target-acting row a `do` starts
-        (`take`, `put`, `work`, `craft`, or `install`); deleting it needs a stated home for each row's target, which this
-        plan does not give, so it is a design change, not a deletion. `EvaluatedOption::needType` stays with the `NeedType`
-        tie order below: it is that order's key in `higherPriority` and the need a chain is shown by.
+      - Done in the third change, no behavior change: the target variant is named by the kind of thing each struct
+        holds. `ActionEffect` became `ActionRowTarget` and `Action::effect` became `Action::rowTarget` (apart
+        from `assets::ActionTarget`, the kind an action's `on` matches); `CollectionEffect`
+        became `TakeSource`, `DepositEffect` `PutReceiver` (its `storageEntityId` `receiverEntityId`, since the
+        receiver may be a station or a blueprint), `ProgressEffect` `WorkedBlueprint`, `CraftingEffect`
+        `CraftAtStation` (`CraftReady::effect` `CraftReady::craft`), and `PlacePackagedEffect` `PackagedThing`, with
+        their `has...`/`...()` pairs. Every field is read, so none went; what a start captures (the yield roll, the
+        sized quantity, the skill level, the craft-station flag) is still captured when the action starts. The doc
+        leftovers naming deleted types went here too: `task-generation-architecture.md`'s validation errors and mod
+        loading (work types, `legacy/`), `config-loading.md`'s action factories (an entry with a `<craft>` row is the
+        one held to a shape), and `WorkTypeRegistry` in `work-priorities.md`'s pseudocode.
     - Also: the `NeedType` enum, `trackedNeed`, `needIdOf`, `NeedsComponent::typeOf`, `NeedLevel::type`, the type
       slots, and the test-only accessors (`slotOf(NeedType)`, `bitOf`, `get`). First the `NeedType` tie order of need
       options and of the need a chain is shown by is replaced by a stated rule (the creature's need-list order, say);
       that changes how needs `NeedType` does not name, a mod's, tie, so it is a behavior change the owner signs off.
+      - Done in the second change, a behavior change the owner signed off: two equally pressing needs go in the order of
+        the creature's own need list, as its definition loads it. `EvaluatedOption::needType` became `needSlot`, the
+        need's slot in the deciding creature's list, which `higherPriority` compares and the need a chain is shown by is
+        picked with (a critical need first, then the earliest slot). The `NeedType` enum, `kNeedTypeCount`,
+        `trackedNeed`, `needIdOf`, `NeedsComponent::typeOf`, `NeedLevel::type`, and the type slots (`NeedList`'s and
+        `NeedsComponent`'s) are deleted. The test and bench accessors `slotOf`, `get`, and `bitOf` take a need's id
+        (`get("hunger")`) in place of a `NeedType`, since a test still names the need it sets; a test compares an
+        option's slot with `ecs::testing::shippedNeedSlot`. The shipped human lists its needs in the order `NeedType`
+        had, so no shipped colonist decides differently; a creature listing them in another order, and a mod's need,
+        tie by that list. `TiedNeedsGoInTheCreaturesOwnNeedListOrder` holds it for a creature listing thirst before
+        hunger, where alphabetical order, the human's list, the library's chain order, and the tie-break id all put
+        hunger first.
     - Must pass: suite, the full scenario list, the perf check.
     - Depends on: 31, 41, 43.
 45. Docs to the code, and the development log entry.

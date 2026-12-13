@@ -61,6 +61,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -838,10 +839,10 @@ namespace ecs::test {
 			[[nodiscard]] Inventory& inventory(EntityID colonist) { return *world->getComponent<Inventory>(colonist); }
 			[[nodiscard]] Memory&	 memory(EntityID colonist) { return *world->getComponent<Memory>(colonist); }
 			[[nodiscard]] glm::vec2	 position(EntityID colonist) { return world->getComponent<Position>(colonist)->value; }
-			[[nodiscard]] float		 need(EntityID colonist, NeedType type) {
+			[[nodiscard]] float		 need(EntityID colonist, std::string_view type) {
 				 return world->getComponent<NeedsComponent>(colonist)->get(type).value;
 			}
-			void setNeed(EntityID colonist, NeedType type, float value) {
+			void setNeed(EntityID colonist, std::string_view type, float value) {
 				world->getComponent<NeedsComponent>(colonist)->get(type).value = value;
 			}
 			[[nodiscard]] bool running(EntityID colonist, const std::string& chain) {
@@ -1226,7 +1227,7 @@ namespace ecs::test {
 		const EntityID colonist = createTester();
 		world->getComponent<MovementTarget>(colonist)->speed = 0.0F; // it stays 30 m from the pond while it decides
 		remember(colonist, {30.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Recreation, 25.0F);
+		setNeed(colonist, "recreation", 25.0F);
 		run(0.2F);
 		ASSERT_TRUE(running(colonist, "unwind"));
 		const uint64_t instance = task(colonist).instanceId;
@@ -1251,7 +1252,7 @@ namespace ecs::test {
 		// A need met where he stands (food in his pack), so nothing but the action in progress holds it off.
 		world->addComponent<Appearance>(colonist, Appearance{"Eater"});
 		inventory(colonist).addItem("Berry", 1);
-		setNeed(colonist, NeedType::Hunger, 5.0F);
+		setNeed(colonist, "hunger", 5.0F);
 		run(2.0F);
 		EXPECT_TRUE(running(colonist, "linger")) << "a non-interruptable action holds even against a critical need";
 
@@ -1284,13 +1285,13 @@ namespace ecs::test {
 	TEST_F(ChainsTest, R07_AConsumeWhoseFoodVanishedFinishesNothingAndBeginsNoNextStep) {
 		const EntityID colonist = createColonist();
 		inventory(colonist).addItem("Berry", 1);
-		setNeed(colonist, NeedType::Digestion, 50.0F);
+		setNeed(colonist, "digestion", 50.0F);
 		ASSERT_TRUE(startChainAt(colonist, "snack_then_settle", 0, {}));
 		run(0.3F);
 		inventory(colonist).removeItem("Berry", 1);
 		run(2.0F);
 		EXPECT_EQ(finishedCount("test/snack"), 0U);
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Digestion), 50.0F) << "the need step after it never ran";
+		EXPECT_FLOAT_EQ(need(colonist, "digestion"), 50.0F) << "the need step after it never ran";
 		EXPECT_FALSE(running(colonist, "snack_then_settle"));
 	}
 
@@ -1299,7 +1300,7 @@ namespace ecs::test {
 		// A need met where he stands (food in his pack): a fix he can reach.
 		world->addComponent<Appearance>(colonist, Appearance{"Eater"});
 		inventory(colonist).addItem("Berry", 1);
-		setNeed(colonist, NeedType::Hunger, 40.0F);
+		setNeed(colonist, "hunger", 40.0F);
 		const uint8_t ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({-30.0F, 0.0F}), {.tier = ordinary}));
 		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {position(colonist), {-30.0F, 0.0F}}, .valid = true});
@@ -1355,7 +1356,7 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return inventory(colonist).carryingPackagedEntity.has_value(); }));
 		world->addComponent<Appearance>(colonist, Appearance{"Eater"});
 		inventory(colonist).addItem("Berry", 1);
-		setNeed(colonist, NeedType::Hunger, 5.0F); // eating needs the hands the package fills
+		setNeed(colonist, "hunger", 5.0F); // eating needs the hands the package fills
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "place"); }));
 		EXPECT_FALSE(inventory(colonist).carryingPackagedEntity.has_value());
 		EXPECT_TRUE(world->hasComponent<Packaged>(crate)) << "set down still packaged";
@@ -1463,23 +1464,23 @@ namespace ecs::test {
 		}
 		EXPECT_EQ(piles, 1U);
 
-		setNeed(colonist, NeedType::Energy, 20.0F);
+		setNeed(colonist, "energy", 20.0F);
 		ASSERT_TRUE(startChainAt(colonist, "sleep", 0, {}));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "sleep"); }));
-		EXPECT_NEAR(need(colonist, NeedType::Energy), 20.0F + 40.0F * actionEntries.groundSleepQuality, 0.01F) << "at the ground's quality";
+		EXPECT_NEAR(need(colonist, "energy"), 20.0F + 40.0F * actionEntries.groundSleepQuality, 0.01F) << "at the ground's quality";
 	}
 
 	TEST_F(ChainsTest, R22_TwoDoStepsAtOnePlaceRunOneAfterTheOther) {
 		const EntityID colonist = createColonist();
 		remember(colonist, {2.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Thirst, 30.0F);
-		setNeed(colonist, NeedType::Hygiene, 30.0F);
+		setNeed(colonist, "thirst", 30.0F);
+		setNeed(colonist, "hygiene", 30.0F);
 		ASSERT_TRUE(startChainAt(colonist, "drink_and_rinse", 0, {}));
 		ASSERT_TRUE(runUntil([&] { return finishedCount("test/sip") == 1; }));
 		EXPECT_EQ(finishedCount("test/rinse"), 0U);
 		ASSERT_TRUE(runUntil([&] { return finishedCount("test/rinse") == 1; }));
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Thirst), 70.0F);
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hygiene), 60.0F);
+		EXPECT_FLOAT_EQ(need(colonist, "thirst"), 70.0F);
+		EXPECT_FLOAT_EQ(need(colonist, "hygiene"), 60.0F);
 	}
 
 	// --- Step kinds ---
@@ -1494,7 +1495,7 @@ namespace ecs::test {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "TwoLegger");
 		remember(colonist, {3.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
 		const ChainTarget rock = remember(colonist, {12.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
-		setNeed(colonist, NeedType::Recreation, 20.0F);
+		setNeed(colonist, "recreation", 20.0F);
 		ASSERT_TRUE(runUntil(
 			[&] { return running(colonist, "pond_then_rock") && task(colonist).chain.frames[0].step == 2 && task(colonist).state == TaskState::Moving; }, 10.0F
 		));
@@ -1511,12 +1512,12 @@ namespace ecs::test {
 	// start, the chain ends, and he decides again at once.
 	TEST_F(ChainsTest, ANeedMetOnTheWayIsNotActedOnWhereTheWalkEnds) {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Pairer");
-		setNeed(colonist, NeedType::Recreation, 25.0F);
+		setNeed(colonist, "recreation", 25.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "rest_alone"); }, 1.0F));
 		ASSERT_EQ(task(colonist).state, TaskState::Moving);
 		const glm::vec2 walkedTo = task(colonist).chain.stepTarget.position;
 		// While he walks his chain is not offered, and it holds against the idle rung below it.
-		setNeed(colonist, NeedType::Recreation, 100.0F);
+		setNeed(colonist, "recreation", 100.0F);
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "rest_alone"); }, 10.0F));
 		EXPECT_LE(glm::distance(position(colonist), walkedTo), ActionSystem::kSameSpotMeters) << "it ended where the walk did";
 		EXPECT_EQ(startedCount("test/rest"), 0U) << "a need no longer below seek is not acted on";
@@ -1530,10 +1531,10 @@ namespace ecs::test {
 	// other crosses seek on the way, and where the walk ends the chain for both acts at once, at the same place.
 	TEST_F(ChainsTest, ASecondNeedCrossingSeekOnTheWayIsMetWithTheFirstWhereTheWalkEnds) {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Pairer");
-		setNeed(colonist, NeedType::Recreation, 25.0F);
+		setNeed(colonist, "recreation", 25.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "rest_alone"); }, 1.0F));
 		const glm::vec2 walkedTo = task(colonist).chain.stepTarget.position;
-		setNeed(colonist, NeedType::Temperature, 30.0F);
+		setNeed(colonist, "temperature", 30.0F);
 		// No decision of the interval falls on the way, so only the re-check where the walk ends sees the second need.
 		bool walking = false;
 		for (int tick = 0; tick < 100 && !action(colonist).isActive(); ++tick) {
@@ -1547,21 +1548,21 @@ namespace ecs::test {
 		EXPECT_EQ(startedCount("test/rest"), 0U);
 		EXPECT_LE(glm::distance(task(colonist).chain.stepTarget.position, walkedTo), ActionSystem::kSameSpotMeters) << "no second walk";
 		const NeedsComponent& needs = *world->getComponent<NeedsComponent>(colonist);
-		EXPECT_EQ(task(colonist).chain.needs, needs.bitOf(NeedType::Recreation) | needs.bitOf(NeedType::Temperature));
+		EXPECT_EQ(task(colonist).chain.needs, needs.bitOf("recreation") | needs.bitOf("temperature"));
 		ASSERT_TRUE(runUntil([&] { return finishedCount("test/rest_and_warm") == 1; }, 3.0F));
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Temperature), 90.0F);
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Recreation), 85.0F);
+		EXPECT_FLOAT_EQ(need(colonist, "temperature"), 90.0F);
+		EXPECT_FLOAT_EQ(need(colonist, "recreation"), 85.0F);
 	}
 
 	// He sets out to meet both needs, and one is met by something else on the way: where the walk ends the chain for the
 	// one still below seek acts, at the same place, and the need met on the way is left as it is.
 	TEST_F(ChainsTest, OneOfTwoNeedsMetOnTheWayLeavesTheOtherMetAloneWhereTheWalkEnds) {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Pairer");
-		setNeed(colonist, NeedType::Recreation, 25.0F);
-		setNeed(colonist, NeedType::Temperature, 30.0F);
+		setNeed(colonist, "recreation", 25.0F);
+		setNeed(colonist, "temperature", 30.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "rest_and_warm"); }, 1.0F));
 		const glm::vec2 walkedTo = task(colonist).chain.stepTarget.position;
-		setNeed(colonist, NeedType::Temperature, 100.0F);
+		setNeed(colonist, "temperature", 100.0F);
 		bool walking = false;
 		for (int tick = 0; tick < 100 && !action(colonist).isActive(); ++tick) {
 			task(colonist).timeSinceEvaluation = 0.0F;
@@ -1574,17 +1575,17 @@ namespace ecs::test {
 		EXPECT_EQ(startedCount("test/rest_and_warm"), 0U);
 		EXPECT_LE(glm::distance(task(colonist).chain.stepTarget.position, walkedTo), ActionSystem::kSameSpotMeters) << "no second walk";
 		ASSERT_TRUE(runUntil([&] { return finishedCount("test/rest") == 1; }, 3.0F));
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Recreation), 85.0F);
-		EXPECT_NEAR(need(colonist, NeedType::Temperature), 100.0F, 0.5F) << "the need met on the way is not acted on";
+		EXPECT_FLOAT_EQ(need(colonist, "recreation"), 85.0F);
+		EXPECT_NEAR(need(colonist, "temperature"), 100.0F, 0.5F) << "the need met on the way is not acted on";
 	}
 
 	// The chain that ranks first where the walk ends cannot start: he acts on his own chain there, in the same update, and
 	// the spot he stands at is not refused.
 	TEST_F(ChainsTest, AReplacementThatCannotStartLeavesHimHisOwnTripWhereTheWalkEnds) {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "DoomedPairer");
-		setNeed(colonist, NeedType::Recreation, 25.0F);
+		setNeed(colonist, "recreation", 25.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "rest_alone"); }, 1.0F));
-		setNeed(colonist, NeedType::Temperature, 30.0F);
+		setNeed(colonist, "temperature", 30.0F);
 		bool walking = false;
 		for (int tick = 0; tick < 100 && !action(colonist).isActive(); ++tick) {
 			task(colonist).timeSinceEvaluation = 0.0F;
@@ -1598,7 +1599,7 @@ namespace ecs::test {
 		// No refusal was left on him: once rest is done and both needs seek again, the next decision still offers the chain
 		// for both rather than passing it over as refused (whether it is picked is the ring's draw: it wins only a tie).
 		ASSERT_TRUE(runUntil([&] { return finishedCount("test/rest") == 1; }, 3.0F));
-		setNeed(colonist, NeedType::Recreation, 25.0F);
+		setNeed(colonist, "recreation", 25.0F);
 		task(colonist).timeSinceEvaluation = 1.0F;
 		world->update(kTick);
 		const std::vector<EvaluatedOption> offered = tracedOptionsOf(colonist);
@@ -1610,7 +1611,7 @@ namespace ecs::test {
 	// Nothing changed on the way: the action starts in the update the walk ends, as it always has.
 	TEST_F(ChainsTest, ATripThatStillFitsActsInTheUpdateItsWalkEnds) {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Pairer");
-		setNeed(colonist, NeedType::Recreation, 25.0F);
+		setNeed(colonist, "recreation", 25.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "rest_alone"); }, 1.0F));
 		bool walking = false;
 		for (int tick = 0; tick < 100 && !action(colonist).isActive(); ++tick) {
@@ -1628,10 +1629,10 @@ namespace ecs::test {
 	TEST_F(ChainsTest, AnOptionOfNeedsTheTripDoesNotServeDoesNotTakeHimWhereItsWalkEnds) {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Pairer");
 		remember(colonist, {3.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Hygiene, 30.0F);
+		setNeed(colonist, "hygiene", 30.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "scrub"); }, 1.0F));
-		setNeed(colonist, NeedType::Recreation, 25.0F);
-		setNeed(colonist, NeedType::Temperature, 30.0F);
+		setNeed(colonist, "recreation", 25.0F);
+		setNeed(colonist, "temperature", 30.0F);
 		for (int tick = 0; tick < 100 && !action(colonist).isActive(); ++tick) {
 			task(colonist).timeSinceEvaluation = 0.0F;
 			world->update(kTick);
@@ -1648,9 +1649,9 @@ namespace ecs::test {
 		const EntityID colonist = createTester();
 		remember(colonist, {1.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
 		remember(colonist, {-6.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
-		setNeed(colonist, NeedType::Recreation, 25.0F);
+		setNeed(colonist, "recreation", 25.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "unwind") && action(colonist).isActive(); }, 5.0F));
-		setNeed(colonist, NeedType::Temperature, 30.0F);
+		setNeed(colonist, "temperature", 30.0F);
 		EXPECT_FALSE(runUntil([&] { return running(colonist, "bask"); }, 1.0F)) << "the chain for both needs jumped the relax in progress";
 	}
 
@@ -1659,8 +1660,8 @@ namespace ecs::test {
 		const EntityID colonist = createTester();
 		remember(colonist, {2.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
 		remember(colonist, {-2.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
-		setNeed(colonist, NeedType::Recreation, 25.0F);
-		setNeed(colonist, NeedType::Temperature, 30.0F);
+		setNeed(colonist, "recreation", 25.0F);
+		setNeed(colonist, "temperature", 30.0F);
 		world->update(kTick);
 		const std::vector<EvaluatedOption> offered = tracedOptionsOf(colonist);
 		ASSERT_EQ(offered.size(), 3U) << "unwind, one bask for both needs, and the idle stroll";
@@ -1671,7 +1672,7 @@ namespace ecs::test {
 		EXPECT_EQ(basks, 1) << "one option serves both needs that name bask";
 		EXPECT_TRUE(running(colonist, "bask")) << "serving two needs, it wins its tie with unwind";
 		const NeedsComponent& needs = *world->getComponent<NeedsComponent>(colonist);
-		EXPECT_EQ(task(colonist).chain.needs, needs.bitOf(NeedType::Recreation) | needs.bitOf(NeedType::Temperature));
+		EXPECT_EQ(task(colonist).chain.needs, needs.bitOf("recreation") | needs.bitOf("temperature"));
 		EXPECT_EQ(task(colonist).chain.entryKind, ChainEntryKind::Need);
 		EXPECT_EQ(task(colonist).reason.rfind("Recreation at 25%", 0), 0U) << "the trace names its earlier need: " << task(colonist).reason;
 	}
@@ -1699,15 +1700,15 @@ namespace ecs::test {
 			}
 			return found;
 		};
-		const auto unmet = [&](NeedType need) {
+		const auto unmet = [&](std::string_view need) {
 			return std::ranges::count_if(tracedOptionsOf(colonist), [&](const EvaluatedOption& option) {
-				return option.status == OptionStatus::NoRowApplies && option.needType == need;
+				return option.status == OptionStatus::NoRowApplies && option.needSlot == ecs::testing::shippedNeedSlot(need);
 			});
 		};
 		// The trace line of recreation's row when none of its rows applies; empty when it has none.
 		const auto unmetLine = [&] {
 			for (const EvaluatedOption& option : tracedOptionsOf(colonist)) {
-				if (option.status == OptionStatus::NoRowApplies && option.needType == NeedType::Recreation) {
+				if (option.status == OptionStatus::NoRowApplies && option.needSlot == ecs::testing::shippedNeedSlot("recreation")) {
 					return describeOption(*world, option);
 				}
 			}
@@ -1720,37 +1721,37 @@ namespace ecs::test {
 
 		// Recreation seeks, and neither row applies: unwind's condition is false of a warm creature, and bask's reads an
 		// attribute the creature lacks, so it is Unknown. The trace says so.
-		setNeed(colonist, NeedType::Recreation, 25.0F);
+		setNeed(colonist, "recreation", 25.0F);
 		world->update(kTick);
 		EXPECT_TRUE(offered().empty());
-		EXPECT_EQ(unmet(NeedType::Recreation), 1);
+		EXPECT_EQ(unmet("recreation"), 1);
 		EXPECT_EQ(unmetLine(), "Recreation at 25% (no way to meet it now)");
 		EXPECT_FALSE(running(colonist, "unwind"));
 		EXPECT_FALSE(running(colonist, "bask"));
 
 		// Cold: recreation's unwind row applies. Temperature seeks too and names unwind, but only while recreation is
 		// below 20, so the one option serves recreation alone.
-		setNeed(colonist, NeedType::Temperature, 20.0F);
+		setNeed(colonist, "temperature", 20.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "unwind"); }, 5.0F)) << "offered once the creature is cold";
 		ASSERT_EQ(offered().size(), 1U) << "unwind alone: bask's condition is still Unknown";
 		EXPECT_EQ(offered().front().needsServed, 1);
-		EXPECT_EQ(task(colonist).chain.needs, world->getComponent<NeedsComponent>(colonist)->bitOf(NeedType::Recreation));
-		EXPECT_EQ(unmet(NeedType::Recreation), 0);
-		EXPECT_EQ(unmet(NeedType::Temperature), 1);
+		EXPECT_EQ(task(colonist).chain.needs, world->getComponent<NeedsComponent>(colonist)->bitOf("recreation"));
+		EXPECT_EQ(unmet("recreation"), 0);
+		EXPECT_EQ(unmet("temperature"), 1);
 
 		// Recreation very low: temperature's row applies as well, and the one unwind option serves both needs.
-		setNeed(colonist, NeedType::Recreation, 15.0F);
+		setNeed(colonist, "recreation", 15.0F);
 		ASSERT_TRUE(decidesAgain());
 		ASSERT_EQ(offered().size(), 1U);
 		EXPECT_EQ(offered().front().needsServed, 2);
-		EXPECT_EQ(unmet(NeedType::Temperature), 0);
+		EXPECT_EQ(unmet("temperature"), 0);
 
-		setNeed(colonist, NeedType::Temperature, 100.0F);
+		setNeed(colonist, "temperature", 100.0F);
 		ASSERT_TRUE(decidesAgain());
 		EXPECT_TRUE(offered().empty()) << "no longer offered once the condition is false again";
-		EXPECT_EQ(unmet(NeedType::Recreation), 1);
+		EXPECT_EQ(unmet("recreation"), 1);
 
-		setNeed(colonist, NeedType::Recreation, 5.0F);
+		setNeed(colonist, "recreation", 5.0F);
 		ASSERT_TRUE(decidesAgain());
 		EXPECT_EQ(unmetLine(), "Recreation at 5% (critical) (no way to meet it now)");
 	}
@@ -1778,11 +1779,11 @@ namespace ecs::test {
 		EXPECT_EQ(idleRanks(), (std::vector<int>{255, 254}));
 		EXPECT_TRUE(running(colonist, "stroll")) << "warm, so the first idle row applies and ranks first";
 
-		setNeed(colonist, NeedType::Temperature, 40.0F);
+		setNeed(colonist, "temperature", 40.0F);
 		ASSERT_TRUE(decidesAgain());
 		EXPECT_EQ(idleRanks(), (std::vector<int>{254})) << "the first row is not offered to a cold creature, and the second keeps its place";
 
-		setNeed(colonist, NeedType::Temperature, 100.0F);
+		setNeed(colonist, "temperature", 100.0F);
 		ASSERT_TRUE(decidesAgain());
 		EXPECT_EQ(idleRanks(), (std::vector<int>{255, 254}));
 	}
@@ -1885,7 +1886,7 @@ namespace ecs::test {
 						remember(colonist, {-5.0F, row}, "Rock", assets::CapabilityType::Carryable);
 					}
 				}
-				setNeed(colonist, NeedType::Recreation, 25.0F);
+				setNeed(colonist, "recreation", 25.0F);
 				world->update(kTick);
 				ASSERT_TRUE(task(colonist).chain.active()) << creature;
 				picked.push_back(library.chains[task(colonist).chain.frames[0].chain.index].id);
@@ -1899,7 +1900,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, AChainOptionThatCannotStartDecidesAgainAtTheIntervalAndTheNextOptionWins) {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Doomer");
 		const ChainTarget pond = remember(colonist, {3.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Recreation, 25.0F);
+		setNeed(colonist, "recreation", 25.0F);
 		world->update(kTick);
 		EXPECT_FALSE(task(colonist).isActive()) << "the doomed chain failed to start";
 		EXPECT_TRUE(task(colonist).decideAtInterval);
@@ -1927,7 +1928,7 @@ namespace ecs::test {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Doomer");
 		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
 		remember(colonist, {3.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Recreation, 25.0F);
+		setNeed(colonist, "recreation", 25.0F);
 		world->update(kTick);
 		ASSERT_FALSE(task(colonist).isActive()) << "the doomed chain failed to start";
 		const float failedAt = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
@@ -1947,8 +1948,8 @@ namespace ecs::test {
 		EXPECT_GE(ticks, 290) << "after about kChainRefusalTicks AI updates";
 
 		// Another chain's option for the same pond does not pass it over: the refusal is the doomed chain's alone.
-		setNeed(colonist, NeedType::Recreation, 100.0F);
-		setNeed(colonist, NeedType::Thirst, 30.0F);
+		setNeed(colonist, "recreation", 100.0F);
+		setNeed(colonist, "thirst", 30.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "common/drink_at_water"); }, 2.0F));
 		EXPECT_LT(glm::distance(task(colonist).targetPosition, glm::vec2{3.0F, 0.0F}), 0.6F) << "the drink heads for the near pond";
 
@@ -1957,7 +1958,7 @@ namespace ecs::test {
 		world->getComponent<MovementTarget>(other)->speed = 0.0F;
 		remember(other, {3.0F, 40.0F}, "Pond", assets::CapabilityType::Drinkable);
 		remember(other, {9.0F, 40.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(other, NeedType::Recreation, 25.0F);
+		setNeed(other, "recreation", 25.0F);
 		world->update(kTick);
 		ASSERT_FALSE(task(other).isActive());
 		ASSERT_TRUE(near(doomed(other)->targetPosition, {3.0F, 40.0F})) << "it failed on the nearer pond";
@@ -1980,7 +1981,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, AChainThatFinishesAsItStartsIsStartedAtMostOncePerInterval) {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Arriver");
 		remember(colonist, {0.2F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Recreation, 25.0F);
+		setNeed(colonist, "recreation", 25.0F);
 		int		  decisions = 0;
 		float	  last = -1.0F;
 		for (int tick = 0; tick < 20; ++tick) {
@@ -2128,9 +2129,9 @@ namespace ecs::test {
 	TEST_F(ChainsTest, ANeedChainWhoseNeedIsMetOnTheWayHoldsAgainstLowerRungsAndIsNotActedOnWhereItEnds) {
 		const EntityID colonist = createTester();
 		remember(colonist, {4.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Recreation, 25.0F);
+		setNeed(colonist, "recreation", 25.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "unwind"); }, 1.0F));
-		setNeed(colonist, NeedType::Recreation, 100.0F); // its option is no longer offered
+		setNeed(colonist, "recreation", 100.0F); // its option is no longer offered
 		// The walk outlasts several decisions of the interval, none of which hands him to the idle stroll.
 		int walkingUpdates = 0;
 		while (task(colonist).state == TaskState::Moving && walkingUpdates < 100) {
@@ -2258,8 +2259,8 @@ namespace ecs::test {
 	TEST_F(ChainsTest, AChainSeveralNeedsNameIsShownByTheNeedThatSetItsRung) {
 		const EntityID colonist = createTester();
 		remember(colonist, {-4.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
-		setNeed(colonist, NeedType::Recreation, 12.0F);	 // below seek, above its critical 10
-		setNeed(colonist, NeedType::Temperature, 14.0F); // below its critical 15
+		setNeed(colonist, "recreation", 12.0F);	 // below seek, above its critical 10
+		setNeed(colonist, "temperature", 14.0F); // below its critical 15
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "bask"));
 		EXPECT_EQ(task(colonist).priorityTier, assets::PriorityConfig::Get().decisionRungs().criticalNeed);
@@ -2272,7 +2273,7 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({0.0F, 0.0F}), {.tier = assets::PriorityConfig::Get().decisionRungs().committedWork}));
 		run(0.3F);
 		ASSERT_TRUE(action(colonist).isActive());
-		setNeed(colonist, NeedType::Recreation, 5.0F);
+		setNeed(colonist, "recreation", 5.0F);
 		world->update(kTick);
 		EXPECT_TRUE(running(colonist, "unwind")) << "recreation turning critical decided at once and took the creature";
 	}
@@ -2356,12 +2357,12 @@ namespace ecs::test {
 		world->addComponent<Packaged>(crate, Packaged{.beingCarried = true}); // no placement target, so nothing places it
 		inventory(tester).carryingPackagedEntity = static_cast<uint64_t>(crate);
 		remember(tester, {1.0F, 20.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(tester, NeedType::Recreation, 25.0F);
+		setNeed(tester, "recreation", 25.0F);
 		world->update(kTick);
 		ASSERT_TRUE(running(tester, "unwind"));
 		EXPECT_TRUE(inventory(tester).carryingPackagedEntity.has_value()) << "relax needs no free hands";
 		remember(tester, {-1.0F, 20.0F}, "Rock", assets::CapabilityType::Carryable);
-		setNeed(tester, NeedType::Temperature, 14.0F);
+		setNeed(tester, "temperature", 14.0F);
 		ASSERT_TRUE(runUntil([&] { return running(tester, "bask"); }, 2.0F));
 		EXPECT_FALSE(inventory(tester).carryingPackagedEntity.has_value()) << "sun needs free hands: set down, still packaged";
 		EXPECT_TRUE(world->hasComponent<Packaged>(crate));
@@ -2393,7 +2394,7 @@ namespace ecs::test {
 		const std::size_t before = wired.evaluator->recordCount();
 		const EntityID	  colonist = createTester();
 		remember(colonist, {2.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Recreation, 25.0F);
+		setNeed(colonist, "recreation", 25.0F);
 		world->update(kTick);
 		ASSERT_GT(wired.evaluator->recordCount(), before);
 		world->destroyEntity(colonist);
@@ -2424,8 +2425,8 @@ namespace ecs::test {
 				remember(colonist, home - out, "Rock", assets::CapabilityType::Carryable);
 				remember(colonist, home + 2.0F * out, "Stick", assets::CapabilityType::Carryable);
 			}
-			setNeed(colonist, NeedType::Recreation, 25.0F);
-			setNeed(colonist, NeedType::Temperature, 30.0F);
+			setNeed(colonist, "recreation", 25.0F);
+			setNeed(colonist, "temperature", 30.0F);
 			const std::size_t recordsBefore = wired.evaluator->recordCount();
 			const uint64_t	  queriesBefore = wired.evaluator->evaluations;
 			registry.countNameLookups(true);
@@ -2449,23 +2450,23 @@ namespace ecs::test {
 	TEST_F(ChainsTest, AHaveMetSkipsItsFetch) {
 		const EntityID colonist = createColonist();
 		inventory(colonist).addItem("Berry", 1);
-		setNeed(colonist, NeedType::Hunger, 50.0F);
+		setNeed(colonist, "hunger", 50.0F);
 		ASSERT_TRUE(startChainAt(colonist, "have_berry", 0, {}));
 		EXPECT_EQ(task(colonist).chain.depth, 1) << "no fetch chain was run";
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "have_berry"); }));
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hunger), 80.0F);
+		EXPECT_FLOAT_EQ(need(colonist, "hunger"), 80.0F);
 	}
 
 	TEST_F(ChainsTest, AHaveUnmetRunsItsFetchThenGoesOn) {
 		const EntityID	  colonist = createColonist();
 		const ChainTarget pile = remember(colonist, {3.0F, 0.0F}, "Berry", assets::CapabilityType::Carryable);
-		setNeed(colonist, NeedType::Hunger, 50.0F);
+		setNeed(colonist, "hunger", 50.0F);
 		ASSERT_TRUE(startChainAt(colonist, "have_berry", 0, {}, {.source = pile}));
 		EXPECT_EQ(task(colonist).chain.depth, 2) << "its fetch chain runs";
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "have_berry"); }));
 		EXPECT_EQ(finishedCount("pickup"), 1U);
 		EXPECT_EQ(finishedCount("test/snack"), 1U);
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hunger), 80.0F);
+		EXPECT_FLOAT_EQ(need(colonist, "hunger"), 80.0F);
 	}
 
 	TEST_F(ChainsTest, AThinkStepGivesItsThought) {
@@ -2480,10 +2481,10 @@ namespace ecs::test {
 	TEST_F(ChainsTest, ANeedStepMovesTheNeed) {
 		const EntityID colonist = createColonist();
 		inventory(colonist).addItem("Berry", 1);
-		setNeed(colonist, NeedType::Digestion, 50.0F);
+		setNeed(colonist, "digestion", 50.0F);
 		ASSERT_TRUE(startChainAt(colonist, "snack_then_settle", 0, {}));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "snack_then_settle"); }));
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Digestion), 40.0F);
+		EXPECT_FLOAT_EQ(need(colonist, "digestion"), 40.0F);
 	}
 
 	TEST_F(ChainsTest, ADropStepSetsDownWhatTheChainTookAndItsClaimsGo) {
@@ -2531,23 +2532,23 @@ namespace ecs::test {
 	TEST_F(ChainsTest, ARunStepRunsItsChainThenTheNextStep) {
 		const EntityID colonist = createColonist();
 		remember(colonist, {2.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Thirst, 30.0F);
-		setNeed(colonist, NeedType::Hunger, 50.0F);
+		setNeed(colonist, "thirst", 30.0F);
+		setNeed(colonist, "hunger", 50.0F);
 		ASSERT_TRUE(startChainAt(colonist, "run_drink", 0, {}));
 		EXPECT_EQ(task(colonist).chain.depth, 2);
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "run_drink"); }));
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Thirst), 70.0F);
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hunger), 55.0F);
+		EXPECT_FLOAT_EQ(need(colonist, "thirst"), 70.0F);
+		EXPECT_FLOAT_EQ(need(colonist, "hunger"), 55.0F);
 	}
 
 	TEST_F(ChainsTest, ALeaveColonyStepEndsMembershipAndTheChainGoesOn) {
 		const EntityID colonist = createColonist();
-		setNeed(colonist, NeedType::Thirst, 30.0F);
+		setNeed(colonist, "thirst", 30.0F);
 		ASSERT_TRUE(isColonyMember(*world, colonist));
 		ASSERT_TRUE(startChainAt(colonist, "sip_then_leave", 0, {}));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "sip_then_leave"); }));
 		EXPECT_FALSE(isColonyMember(*world, colonist));
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Thirst), 70.0F);
+		EXPECT_FLOAT_EQ(need(colonist, "thirst"), 70.0F);
 		EXPECT_TRUE(world->isAlive(colonist)) << "he leaves the colony, not the world";
 	}
 
@@ -2637,7 +2638,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, ADoStepWhoseConditionIsFalseIsSkipped) {
 		const EntityID	  full = createColonist();
 		const ChainTarget rock = remember(full, {0.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
-		setNeed(full, NeedType::Hunger, 90.0F);
+		setNeed(full, "hunger", 90.0F);
 		ASSERT_TRUE(startChainAt(full, "dawdle_if_hungry", 0, rock));
 		world->update(kTick);
 		EXPECT_EQ(startedCount("test/dawdle"), 0U) << "the skipped step starts nothing";
@@ -2648,7 +2649,7 @@ namespace ecs::test {
 
 		const EntityID hungry = createColonist({5.0F, 0.0F});
 		const ChainTarget stone = remember(hungry, {5.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
-		setNeed(hungry, NeedType::Hunger, 40.0F);
+		setNeed(hungry, "hunger", 40.0F);
 		ASSERT_TRUE(startChainAt(hungry, "dawdle_if_hungry", 0, stone));
 		world->update(kTick);
 		EXPECT_TRUE(ecs::testing::isPerforming(action(hungry), "test/dawdle")) << "true, the step runs";
@@ -2657,7 +2658,7 @@ namespace ecs::test {
 		}));
 
 		const EntityID idle = createColonist({-5.0F, 0.0F});
-		setNeed(idle, NeedType::Hunger, 90.0F);
+		setNeed(idle, "hunger", 90.0F);
 		startChainAt(idle, "only_if_hungry", 0, {});
 		world->update(kTick);
 		EXPECT_FALSE(running(idle, "only_if_hungry")) << "every step skipped, the chain is over";
@@ -2747,7 +2748,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, ADoEndsOnItsTargetGoneAndTheChainGoesOn) {
 		const EntityID	  colonist = createColonist();
 		const ChainTarget pond = remember(colonist, {0.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Hygiene, 50.0F);
+		setNeed(colonist, "hygiene", 50.0F);
 		ASSERT_TRUE(startChainAt(colonist, "dawdle_watching", 0, pond));
 		run(1.0F);
 		ASSERT_TRUE(action(colonist).isActive());
@@ -2755,7 +2756,7 @@ namespace ecs::test {
 		run(0.3F);
 		EXPECT_FALSE(running(colonist, "dawdle_watching"));
 		EXPECT_EQ(finishedCount("test/dawdle"), 0U) << "cut short, it finishes nothing";
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hygiene), 43.0F) << "the step after it ran";
+		EXPECT_FLOAT_EQ(need(colonist, "hygiene"), 43.0F) << "the step after it ran";
 	}
 
 	TEST_F(ChainsTest, ADoEndsWhenItsCreatureTargetLeaves) {
@@ -2765,13 +2766,13 @@ namespace ecs::test {
 		ChainTarget target = entityTarget(friendly, {0.2F, 0.0F});
 		target.kind = ChainTarget::Kind::Mover;
 		target.goal = {0.0F, 0.0F};
-		setNeed(colonist, NeedType::Hygiene, 50.0F);
+		setNeed(colonist, "hygiene", 50.0F);
 		ASSERT_TRUE(startChainAt(colonist, "dawdle_watching", 0, target));
 		run(0.5F);
 		world->getComponent<Position>(friendly)->value = {3.0F, 0.0F};
 		run(0.3F);
 		EXPECT_FALSE(running(colonist, "dawdle_watching"));
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hygiene), 43.0F);
+		EXPECT_FLOAT_EQ(need(colonist, "hygiene"), 43.0F);
 	}
 
 	// With `beyond`, a creature target has left only once it is farther than that from him: out of earshot, not a step
@@ -2783,7 +2784,7 @@ namespace ecs::test {
 		ChainTarget target = entityTarget(listener, {0.2F, 0.0F});
 		target.kind = ChainTarget::Kind::Mover;
 		target.goal = {0.0F, 0.0F};
-		setNeed(colonist, NeedType::Hygiene, 50.0F);
+		setNeed(colonist, "hygiene", 50.0F);
 		ASSERT_TRUE(startChainAt(colonist, "dawdle_in_earshot", 0, target));
 		run(0.5F);
 		world->getComponent<Position>(listener)->value = {4.5F, 0.0F};
@@ -2792,7 +2793,7 @@ namespace ecs::test {
 		world->getComponent<Position>(listener)->value = {5.5F, 0.0F};
 		run(0.3F);
 		EXPECT_FALSE(running(colonist, "dawdle_in_earshot"));
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hygiene), 43.0F) << "the step after it ran";
+		EXPECT_FLOAT_EQ(need(colonist, "hygiene"), 43.0F) << "the step after it ran";
 	}
 
 	// A walk to a creature ends beside it, the two discs a reach apart: neither ever stands on the other's spot.
@@ -2843,21 +2844,21 @@ namespace ecs::test {
 	TEST_F(ChainsTest, RestoreAndSpawnAndConsumeRunFromTheDoPath) {
 		const EntityID colonist = createColonist();
 		remember(colonist, {1.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Thirst, 30.0F);
+		setNeed(colonist, "thirst", 30.0F);
 		ASSERT_TRUE(startChainAt(colonist, "drink", 0, {}));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "drink"); }));
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Thirst), 70.0F);
+		EXPECT_FLOAT_EQ(need(colonist, "thirst"), 70.0F);
 		EXPECT_FALSE(action(colonist).isActive());
 
 		inventory(colonist).addItem("Berry", 1);
-		setNeed(colonist, NeedType::Hunger, 40.0F);
+		setNeed(colonist, "hunger", 40.0F);
 		ASSERT_TRUE(startChainAt(colonist, "snack_then_settle", 0, {}));
 		world->update(kTick);
 		EXPECT_TRUE(action(colonist).isActive());
 		EXPECT_STREQ(actionName(action(colonist)), "test/snack");
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "snack_then_settle"); }));
 		EXPECT_EQ(inventory(colonist).getQuantity("Berry"), 0U);
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hunger), 70.0F);
+		EXPECT_FLOAT_EQ(need(colonist, "hunger"), 70.0F);
 		ASSERT_TRUE(startChainAt(colonist, "snack_then_settle", 0, {}));
 		world->update(kTick);
 		EXPECT_FALSE(running(colonist, "snack_then_settle")) << "a consume with nothing held starts nothing";
@@ -3323,13 +3324,13 @@ namespace ecs::test {
 		ChainTarget containerTarget = entityTarget(container, {0.2F, 0.0F});
 		containerTarget.kind = ChainTarget::Kind::StorageContainer;
 		containerTarget.goal = {0.0F, 0.0F};
-		setNeed(colonist, NeedType::Hygiene, 50.0F);
+		setNeed(colonist, "hygiene", 50.0F);
 		ASSERT_TRUE(startChainAt(colonist, "dawdle_watching", 0, containerTarget));
 		run(0.3F);
 		world->destroyEntity(container);
 		run(0.3F);
 		EXPECT_FALSE(running(colonist, "dawdle_watching"));
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hygiene), 43.0F) << "the storage container gone ends the step and the chain goes on";
+		EXPECT_FLOAT_EQ(need(colonist, "hygiene"), 43.0F) << "the storage container gone ends the step and the chain goes on";
 
 		const EntityID station = world->createEntity();
 		world->addComponent<Position>(station, Position{{0.2F, 0.0F}});
@@ -3340,16 +3341,16 @@ namespace ecs::test {
 		world->getComponent<Position>(station)->value = {3.0F, 0.0F};
 		run(0.3F);
 		EXPECT_FALSE(running(colonist, "dawdle_watching"));
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hygiene), 36.0F) << "an entity no longer where it was is gone";
+		EXPECT_FLOAT_EQ(need(colonist, "hygiene"), 36.0F) << "an entity no longer where it was is gone";
 	}
 
 	TEST_F(ChainsTest, ASleepInABedRestoresAtTheBedsQuality) {
 		const EntityID colonist = createColonist();
 		remember(colonist, {1.0F, 0.0F}, "Bed", assets::CapabilityType::Sleepable);
-		setNeed(colonist, NeedType::Energy, 20.0F);
+		setNeed(colonist, "energy", 20.0F);
 		ASSERT_TRUE(startChainAt(colonist, "sleep_in_bed", 0, {}));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "sleep_in_bed"); }));
-		EXPECT_NEAR(need(colonist, NeedType::Energy), 48.0F, 0.01F) << "40 at the bed's quality, 70 of 100";
+		EXPECT_NEAR(need(colonist, "energy"), 48.0F, 0.01F) << "40 at the bed's quality, 70 of 100";
 	}
 
 	// The lift works on a packaged thing: a chain sending it to a plain pile takes nothing from it.
@@ -4037,7 +4038,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "cut_and_deliver"));
 
 		remember(colonist, {0.0F, 6.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Recreation, 5.0F);
+		setNeed(colonist, "recreation", 5.0F);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "unwind"));
 		ASSERT_TRUE(task(colonist).suspended.has_value()) << "the goods were not kept across the need";
@@ -4056,7 +4057,7 @@ namespace ecs::test {
 		EXPECT_EQ(ai->claimIndex().inFlight(site.goal, id("Stick"), {}), 3U) << "the record's goods are on their way";
 
 		remember(colonist, {3.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
-		setNeed(colonist, NeedType::Recreation, 100.0F);
+		setNeed(colonist, "recreation", 100.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "cut_and_deliver"); }));
 		EXPECT_EQ(task(colonist).instanceId, instance) << "the next cut did not take the record on";
 		EXPECT_FALSE(task(colonist).suspended.has_value());
@@ -4432,12 +4433,12 @@ namespace ecs::test {
 		const uint64_t instance = task(colonist).instanceId;
 		memory(colonist).forgetWorldEntity({2.0F, 0.0F}, id("StickTree"));
 		remember(colonist, {0.0F, 6.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Recreation, 5.0F);
+		setNeed(colonist, "recreation", 5.0F);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "unwind"));
 		ASSERT_TRUE(task(colonist).suspended.has_value());
 
-		setNeed(colonist, NeedType::Recreation, 100.0F);
+		setNeed(colonist, "recreation", 100.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "deliver_carried"); }));
 		EXPECT_EQ(task(colonist).instanceId, instance) << "the carry-in did not take the record on";
 		EXPECT_FALSE(task(colonist).suspended.has_value());
@@ -4458,7 +4459,7 @@ namespace ecs::test {
 		const uint64_t instance = task(colonist).instanceId;
 		memory(colonist).forgetWorldEntity({2.0F, 0.0F}, id("StickTree"));
 		remember(colonist, {0.0F, 30.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Recreation, 5.0F);
+		setNeed(colonist, "recreation", 5.0F);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "unwind"));
 		ASSERT_TRUE(task(colonist).suspended.has_value());
@@ -5246,7 +5247,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "pull_from_container"));
 		ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
 		ASSERT_GT(ecs::handHeldQuantity(inventory(colonist), "Timber"), 0U);
-		setNeed(colonist, NeedType::Hunger, 5.0F);
+		setNeed(colonist, "hunger", 5.0F);
 		decideAtOnce(colonist);
 		world->update(kTick);
 		EXPECT_FALSE(running(colonist, "pull_from_container")) << "the critical need did not preempt the pull";
@@ -5411,7 +5412,7 @@ namespace ecs::test {
 		const uint64_t instance = task(colonist).instanceId;
 
 		remember(colonist, {6.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Recreation, 5.0F);
+		setNeed(colonist, "recreation", 5.0F);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "unwind"));
 		ASSERT_TRUE(task(colonist).suspended.has_value()) << "the pulled goods were not kept across the need";
@@ -5419,7 +5420,7 @@ namespace ecs::test {
 		EXPECT_EQ(ai->claimIndex().inFlight(high.goal, id("Stick"), {}), 6U) << "the record's goods are on their way";
 		EXPECT_EQ(ai->claimIndex().inboundItems(high.container, id("Stick"), {}), 6U);
 
-		setNeed(colonist, NeedType::Recreation, 100.0F);
+		setNeed(colonist, "recreation", 100.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "deliver_carried"); }));
 		EXPECT_EQ(task(colonist).instanceId, instance) << "the carry-in did not take the record on";
 		EXPECT_FALSE(task(colonist).suspended.has_value());
@@ -5903,7 +5904,7 @@ namespace ecs::test {
 		const uint64_t instance = task(colonist).instanceId;
 		memory(colonist).forgetWorldEntity({2.0F, 0.0F}, id("StickTree"));
 		remember(colonist, {0.0F, 6.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Recreation, 5.0F);
+		setNeed(colonist, "recreation", 5.0F);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "unwind"));
 		ASSERT_TRUE(task(colonist).suspended.has_value());
@@ -5913,7 +5914,7 @@ namespace ecs::test {
 		GoalTaskRegistry::Get().updateGoal(stock.goal, [](GoalTask& goal) { goal.acceptedDefNameIds.clear(); });
 		world->getComponent<StorageConfiguration>(stock.container)->rules.clear();
 		storageChanged(*world);
-		setNeed(colonist, NeedType::Recreation, 100.0F);
+		setNeed(colonist, "recreation", 100.0F);
 		task(colonist).clear();
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "stroll"));

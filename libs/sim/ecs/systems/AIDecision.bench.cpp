@@ -564,7 +564,7 @@ namespace {
 				world.addComponent<ecs::Appearance>(e, ecs::Appearance{kChainCreature, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 				world.addComponent<ecs::Action>(e, ecs::Action{});
 				if (wiredChains == BenchChains::RestingAndCutting) {
-					world.getComponent<ecs::NeedsComponent>(e)->get(ecs::NeedType::Recreation).value = 20.0F;
+					world.getComponent<ecs::NeedsComponent>(e)->get("recreation").value = 20.0F;
 				}
 				colonists.push_back(e);
 				homes.push_back(home);

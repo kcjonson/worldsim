@@ -185,10 +185,10 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(action.targetPosition.x, 3.0F);
 		EXPECT_FLOAT_EQ(action.targetPosition.y, 4.0F);
 
-		ASSERT_TRUE(action.hasProgressEffect());
-		const auto& eff = action.progressEffect();
-		EXPECT_EQ(eff.targetEntityId, blueprint);
-		EXPECT_FLOAT_EQ(eff.skillLevel, 5.0F);
+		ASSERT_TRUE(action.hasWorkedBlueprint());
+		const auto& worked = action.workedBlueprint();
+		EXPECT_EQ(worked.targetEntityId, blueprint);
+		EXPECT_FLOAT_EQ(worked.skillLevel, 5.0F);
 		EXPECT_FALSE(std::get<WorkRow>(action.values->effects[action.values->boundRow]).down);
 	}
 
@@ -203,10 +203,10 @@ namespace ecs::test {
 
 		const auto& action = *world->getComponent<Action>(builder);
 		EXPECT_TRUE(ecs::testing::isPerforming(action, "deconstruct"));
-		ASSERT_TRUE(action.hasProgressEffect());
-		const auto& eff = action.progressEffect();
-		EXPECT_EQ(eff.targetEntityId, blueprint);
-		EXPECT_FLOAT_EQ(eff.skillLevel, 12.0F);
+		ASSERT_TRUE(action.hasWorkedBlueprint());
+		const auto& worked = action.workedBlueprint();
+		EXPECT_EQ(worked.targetEntityId, blueprint);
+		EXPECT_FLOAT_EQ(worked.skillLevel, 12.0F);
 		EXPECT_TRUE(std::get<WorkRow>(action.values->effects[action.values->boundRow]).down);
 	}
 
@@ -252,7 +252,7 @@ namespace ecs::test {
 
 		auto* action = world->getComponent<Action>(builder);
 		EXPECT_TRUE(ecs::testing::isPerforming(*action, "build"));
-		EXPECT_TRUE(action->hasProgressEffect());
+		EXPECT_TRUE(action->hasWorkedBlueprint());
 	}
 
 	TEST_F(BuildActionSystemTest, WorkAdvancesAtBaseRateForUntrained) {
@@ -731,7 +731,7 @@ namespace ecs::test {
 		Task eat;
 		ASSERT_TRUE(ecs::testing::holdChain(eat, ecs::testing::shippedEntries(), "human/eat_from_pack"));
 		eat.chain.entryKind = ChainEntryKind::Need;
-		eat.chain.needs = ecs::testing::shippedNeeds().bitOf(NeedType::Hunger);
+		eat.chain.needs = ecs::testing::shippedNeeds().bitOf("hunger");
 		eat.state = TaskState::Arrived;
 		eat.targetPosition = {3.0F, 3.0F};
 		world->addComponent<Task>(eatingInside, eat);

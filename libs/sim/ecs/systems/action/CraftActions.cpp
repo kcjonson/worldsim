@@ -48,33 +48,33 @@ namespace ecs {
 	} // namespace
 
 	bool ActionSystem::applyCraft(const Action& action, Inventory& inventory) {
-		if (!action.hasCraftingEffect()) {
+		if (!action.hasCraftAtStation()) {
 			return refuseWithoutTarget(action, "craft");
 		}
-		const auto& craftEff = action.craftingEffect();
+		const auto& craft = action.craftAtStation();
 
 		auto& assetRegistry = assets::AssetRegistry::Get();
-		auto* workQueue = world->getComponent<WorkQueue>(static_cast<EntityID>(craftEff.stationEntityId));
+		auto* workQueue = world->getComponent<WorkQueue>(static_cast<EntityID>(craft.stationEntityId));
 
 		// Consume inputs from the STATION's store, not the colonist's pack: the materials were
 		// hauled into the station's Inventory during provisioning (mirroring construction, where
 		// the build consumes from the on-site manifest). The crafted output goes to the colonist.
 		// A store that no longer holds every input makes nothing and spends nothing. The inputs
 		// were summed at the start.
-		auto* stationInv = world->getComponent<Inventory>(static_cast<EntityID>(craftEff.stationEntityId));
-		if (stationInv == nullptr || firstMissingInput(*stationInv, craftEff.inputs) != nullptr) {
+		auto* stationInv = world->getComponent<Inventory>(static_cast<EntityID>(craft.stationEntityId));
+		if (stationInv == nullptr || firstMissingInput(*stationInv, craft.inputs) != nullptr) {
 			LOG_WARNING(
 				Engine,
 				"[Action] Craft of %s failed: station %llu no longer holds its inputs",
-				craftEff.recipeDefName.c_str(),
-				static_cast<unsigned long long>(craftEff.stationEntityId)
+				craft.recipeDefName.c_str(),
+				static_cast<unsigned long long>(craft.stationEntityId)
 			);
 			if (workQueue != nullptr) {
 				workQueue->progress = 0.0F;
 			}
 			return false;
 		}
-		for (const auto& [itemName, count] : craftEff.inputs) {
+		for (const auto& [itemName, count] : craft.inputs) {
 			stationInv->removeItem(itemName, count);
 		}
 
@@ -87,7 +87,7 @@ namespace ecs {
 		// resource, not become a packaged install.
 		const glm::vec2 dropPos = action.targetPosition; // colonist crafts standing at the station
 		bool			crated = false;
-		for (const auto& [itemName, count] : craftEff.outputs) {
+		for (const auto& [itemName, count] : craft.outputs) {
 			const auto* outputDef = assetRegistry.getDefinition(itemName);
 			const bool	isFurniture =
 				outputDef != nullptr && outputDef->category == assets::ItemCategory::Furniture;
@@ -126,21 +126,21 @@ namespace ecs {
 		// Fire notification callback for crafted item
 		if (m_onItemCrafted) {
 			auto&		recipeRegistry = assets::RecipeRegistry::Get();
-			const auto* recipe = recipeRegistry.getRecipe(craftEff.recipeDefName);
+			const auto* recipe = recipeRegistry.getRecipe(craft.recipeDefName);
 			if (recipe != nullptr) {
 				m_onItemCrafted(recipe->label, crated);
 			} else {
 				LOG_WARNING(
 					Engine,
 					"[Action] Crafted item notification skipped: recipe '%s' not found in registry",
-					craftEff.recipeDefName.c_str()
+					craft.recipeDefName.c_str()
 				);
 			}
 		}
 
 		if (workQueue != nullptr) {
 			auto* job = workQueue->getNextJob();
-			if (job != nullptr && job->recipeDefName == craftEff.recipeDefName) {
+			if (job != nullptr && job->recipeDefName == craft.recipeDefName) {
 				job->completed++;
 				LOG_INFO(
 					Engine, "[Action] Updated WorkQueue: %s %u/%u complete", job->recipeDefName.c_str(), job->completed, job->quantity
@@ -169,17 +169,17 @@ namespace ecs {
 			return std::nullopt;
 		}
 		CraftReady ready{.workAmount = recipe->workAmount};
-		ready.effect.recipeDefName = recipeDefName;
-		ready.effect.stationEntityId = stationEntityId;
-		ready.effect.inputs = craftInputs(*recipe);
-		if (const auto* missing = firstMissingInput(*stationInv, ready.effect.inputs)) {
+		ready.craft.recipeDefName = recipeDefName;
+		ready.craft.stationEntityId = stationEntityId;
+		ready.craft.inputs = craftInputs(*recipe);
+		if (const auto* missing = firstMissingInput(*stationInv, ready.craft.inputs)) {
 			LOG_WARNING(
 				Engine, "[Action] Cannot craft %s - station missing %u x %s", recipe->label.c_str(), missing->second, missing->first.c_str()
 			);
 			return std::nullopt;
 		}
 		for (const auto& output : recipe->outputs) {
-			ready.effect.outputs.emplace_back(output.defName, output.count);
+			ready.craft.outputs.emplace_back(output.defName, output.count);
 		}
 		return ready;
 	}

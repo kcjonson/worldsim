@@ -1,5 +1,6 @@
 // The one start path of every chain `do` step, and its builders: the action entry (an action group's member for the
-// target), with the step's target, item, and amount as the action's effect context and target data. See
+// target), started with two things from the step: its `EffectContext`, the values its rows read, and its row target,
+// what its one target-acting row acts on (`Action::rowTarget`), both from the step's target, item, and amount. See
 // /docs/technical/queries-and-chains.md (Chains, An action entry).
 
 #include "../ActionSystem.h"
@@ -212,10 +213,10 @@ namespace ecs {
 		const ChainProgress& progress = task.chain;
 		const auto*			 packaged = target.entity != kInvalidEntity ? world->getComponent<Packaged>(target.entity) : nullptr;
 		if (packaged != nullptr) {
-			PlacePackagedEffect lift;
+			PackagedThing lift;
 			lift.packagedEntityId = static_cast<uint64_t>(target.entity);
 			lift.targetPosition = packaged->targetPosition.value_or(target.position);
-			started.effect = lift;
+			started.rowTarget =lift;
 			return DoStart::Started;
 		}
 
@@ -290,14 +291,14 @@ namespace ecs {
 			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
 				makeRoomToEat(*world, actor.inventory, task, item, quantity, actor.position.value, m_onDropResource);
 			}
-			CollectionEffect withdraw;
+			TakeSource withdraw;
 			withdraw.itemDefName = item;
 			withdraw.quantity = quantity;
 			withdraw.sourcePosition = target.position;
 			withdraw.sourceDefName = item;
 			withdraw.destroySource = false;
 			withdraw.sourceStorageId = static_cast<uint64_t>(target.entity);
-			started.effect = withdraw;
+			started.rowTarget =withdraw;
 			return DoStart::Started;
 		}
 
@@ -313,7 +314,7 @@ namespace ecs {
 			LOG_DEBUG(Engine, "[Chain] Its take's target is no longer what it was - forgot it");
 			return DoStart::Refused;
 		}
-		CollectionEffect collection;
+		TakeSource collection;
 		collection.sourcePosition = known->position;
 		collection.sourceDefName = def->defName;
 		if (def->capabilities.harvestable.has_value()) {
@@ -372,7 +373,7 @@ namespace ecs {
 			collection.quantity = quantity;
 			collection.destroySource = true;
 		}
-		started.effect = collection;
+		started.rowTarget =collection;
 		return DoStart::Started;
 	}
 
@@ -392,12 +393,12 @@ namespace ecs {
 			// For the goal, the default: no more than the goal plans, of what is carried.
 			quantity = std::min(held, progress.goal.quantity + progress.goal.cargo);
 		}
-		DepositEffect deposit;
-		deposit.itemDefName = assets::AssetRegistry::Get().getDefName(item);
-		deposit.quantity = quantity;
-		deposit.storageEntityId = static_cast<uint64_t>(target.entity);
-		deposit.deliverToCraftStation = world->hasComponent<WorkQueue>(target.entity);
-		started.effect = deposit;
+		PutReceiver receiver;
+		receiver.itemDefName = assets::AssetRegistry::Get().getDefName(item);
+		receiver.quantity = quantity;
+		receiver.receiverEntityId = static_cast<uint64_t>(target.entity);
+		receiver.deliverToCraftStation = world->hasComponent<WorkQueue>(target.entity);
+		started.rowTarget =receiver;
 		return true;
 	}
 
@@ -413,12 +414,12 @@ namespace ecs {
 			LOG_DEBUG(Engine, "[Chain] The builder spot it works from has left where it stands");
 			return DoStart::Ended;
 		}
-		ProgressEffect progressEffect;
-		progressEffect.targetEntityId = static_cast<uint64_t>(target.entity);
+		WorkedBlueprint worked;
+		worked.targetEntityId = static_cast<uint64_t>(target.entity);
 		if (const auto* skills = world->getComponent<Skills>(actor.entity)) {
-			progressEffect.skillLevel = skills->getLevel(work.skill);
+			worked.skillLevel = skills->getLevel(work.skill);
 		}
-		started.effect = progressEffect;
+		started.rowTarget =worked;
 		return DoStart::Started;
 	}
 
@@ -433,7 +434,7 @@ namespace ecs {
 			return DoStart::Ended;
 		}
 		started.duration = assets::jobWorkSeconds(ready->workAmount);
-		started.effect = std::move(ready->effect);
+		started.rowTarget =std::move(ready->craft);
 		return DoStart::Started;
 	}
 
@@ -459,12 +460,12 @@ namespace ecs {
 			LOG_DEBUG(Engine, "[Chain] Its install has no packaged thing, or no placement to put it at");
 			return false;
 		}
-		PlacePackagedEffect place;
+		PackagedThing place;
 		place.packagedEntityId = static_cast<uint64_t>(placing);
 		place.targetPosition = destination.position;
 		place.targetRotation = destination.turn;
 		started.targetPosition = place.targetPosition;
-		started.effect = place;
+		started.rowTarget =place;
 		return true;
 	}
 

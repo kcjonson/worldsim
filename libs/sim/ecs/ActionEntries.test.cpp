@@ -89,7 +89,7 @@ namespace ecs::test {
 			assets::Pays			 pays;
 			const char*				 skill;
 			ActionBound				 bound;
-			NeedType				 primary;
+			const char*				 primary;
 			std::vector<std::string> rows;
 		};
 
@@ -131,11 +131,9 @@ namespace ecs::test {
 			return rows;
 		}
 
-		/// The need the action serves: its primary row's, by NeedType (Count for a need NeedType does not name).
-		[[nodiscard]] NeedType primaryNeed(const ActionValues& values, const std::vector<std::string>& needIds) {
-			return values.primaryRow == kNoRow
-					   ? NeedType::Count
-					   : trackedNeed(needIds[std::get<RestoreRow>(values.effects[values.primaryRow]).need.index]).value_or(NeedType::Count);
+		/// The id of the need the action serves, its primary row's; empty for an action with no primary row.
+		[[nodiscard]] std::string primaryNeed(const ActionValues& values, const std::vector<std::string>& needIds) {
+			return values.primaryRow == kNoRow ? std::string() : needIds[std::get<RestoreRow>(values.effects[values.primaryRow]).need.index];
 		}
 
 		/// One change to a shipped file and the one error it gives.
@@ -152,7 +150,7 @@ namespace ecs::test {
 	TEST_F(ActionEntriesTest, TheShippedEntriesResolveToTheirPinnedValues) {
 		using enum assets::ActionDuration;
 		using assets::Pays;
-		constexpr NeedType		  kNone = NeedType::Count;
+		constexpr const char*	  kNone = "";
 		const std::vector<Values> expected = {
 			{"pickup", Seconds, 0.5F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
 			{"withdraw", Seconds, 0.5F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
@@ -196,7 +194,7 @@ namespace ecs::test {
 			describe(eat, load.actions.needIds),
 			(std::vector<std::string>{"consume edible 1", "restore Hunger 100 nutrition", "restore Digestion -100 nutrition"})
 		);
-		EXPECT_EQ(primaryNeed(eat, load.actions.needIds), NeedType::Hunger);
+		EXPECT_EQ(primaryNeed(eat, load.actions.needIds), "hunger");
 		EXPECT_EQ(eat.label, "Eat");
 
 		// human/sleep is a chain's action, held by its handle, with its values.
@@ -211,7 +209,7 @@ namespace ecs::test {
 		EXPECT_EQ(sleep.bound, ActionBound::None);
 		EXPECT_EQ(sleep.effects.size(), 1U);
 		EXPECT_EQ(describe(sleep, load.actions.needIds), std::vector<std::string>{"restore Energy 100 sleep_quality"});
-		EXPECT_EQ(primaryNeed(sleep, load.actions.needIds), NeedType::Energy);
+		EXPECT_EQ(primaryNeed(sleep, load.actions.needIds), "energy");
 		EXPECT_TRUE(sleep.asleep);
 		EXPECT_EQ(sleep.label, "Sleep");
 
@@ -227,7 +225,7 @@ namespace ecs::test {
 		EXPECT_EQ(wash.bound, ActionBound::None);
 		EXPECT_EQ(wash.effects.size(), 1U);
 		EXPECT_EQ(describe(wash, load.actions.needIds), std::vector<std::string>{"restore Hygiene 100"});
-		EXPECT_EQ(primaryNeed(wash, load.actions.needIds), NeedType::Hygiene);
+		EXPECT_EQ(primaryNeed(wash, load.actions.needIds), "hygiene");
 		EXPECT_EQ(wash.label, "Wash");
 
 		// common/drink is a chain's action, held by its handle, with its values.
@@ -242,20 +240,20 @@ namespace ecs::test {
 		EXPECT_EQ(drink.bound, ActionBound::None);
 		EXPECT_EQ(drink.effects.size(), 2U);
 		EXPECT_EQ(describe(drink, load.actions.needIds), (std::vector<std::string>{"restore Thirst 100", "restore Bladder -15"}));
-		EXPECT_EQ(primaryNeed(drink, load.actions.needIds), NeedType::Thirst);
+		EXPECT_EQ(primaryNeed(drink, load.actions.needIds), "thirst");
 		EXPECT_EQ(drink.label, "Drink");
 
 		// The reliefs are chains' actions, held by their handles, each with its values.
 		struct Relief {
 			const char*				 id;
 			float					 seconds;
-			NeedType				 primary;
+			const char*				 primary;
 			std::vector<std::string> rows;
 		};
 		for (const Relief& relief : {
-				 Relief{"human/urinate", 2.0F, NeedType::Bladder, {"restore Bladder 100"}},
-				 Relief{"human/defecate", 4.0F, NeedType::Digestion, {"restore Digestion 100", "spawn Misc_BioPile"}},
-				 Relief{"human/relieve_both", 5.0F, NeedType::Bladder, {"restore Bladder 100", "restore Digestion 100", "spawn Misc_BioPile"}},
+				 Relief{"human/urinate", 2.0F, "bladder", {"restore Bladder 100"}},
+				 Relief{"human/defecate", 4.0F, "digestion", {"restore Digestion 100", "spawn Misc_BioPile"}},
+				 Relief{"human/relieve_both", 5.0F, "bladder", {"restore Bladder 100", "restore Digestion 100", "spawn Misc_BioPile"}},
 			 }) {
 			SCOPED_TRACE(relief.id);
 			const ActionValues& values = load.actions.of(loaded().findAction(relief.id));
@@ -337,7 +335,7 @@ namespace ecs::test {
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);
 		const ActionValues& drink = load.actions.of(loaded().findAction("common/drink"));
-		EXPECT_EQ(primaryNeed(drink, load.actions.needIds), NeedType::Thirst);
+		EXPECT_EQ(primaryNeed(drink, load.actions.needIds), "thirst");
 		EXPECT_FLOAT_EQ(std::get<RestoreRow>(drink.effects[drink.primaryRow]).amount, 100.0F);
 		EXPECT_EQ(load.actions.needIds[std::get<RestoreRow>(drink.effects[0]).need.index], "bladder");
 		EXPECT_FLOAT_EQ(std::get<RestoreRow>(drink.effects[0]).amount, -15.0F);
@@ -407,7 +405,7 @@ namespace ecs::test {
 			EXPECT_EQ(resolved().errors, std::vector<std::string>{tried.error});
 		}
 
-		// A restore may move any need a behavior brings, one NeedType does not name included.
+		// A restore may move any need a behavior brings, a mod's included.
 		SetUp();
 		write(
 			"behaviors/test/mojo.xml",

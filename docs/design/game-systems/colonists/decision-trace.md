@@ -30,7 +30,7 @@ Added to colonists alongside Task component. Updated each time AIDecisionSystem 
 
 ```cpp
 struct EvaluatedOption {
-    NeedType needType;              // A need option's need, the one it is shown by
+    uint8_t needSlot;               // A need option's need, the one it is shown by: its slot in the creature's need list
     float needValue;                // Current need value (0-100)
     float threshold;                // Seek threshold for this need
 
@@ -223,7 +223,7 @@ std::string formatOptionReason(const EvaluatedOption& option) {
         return option.reason; // an idle row's own text, the wander's "All needs satisfied"
     }
 
-    std::string reason = needTypeName(option.needType);
+    std::string reason = option.reason; // the need's label, from its row
     reason += " at " + std::to_string(static_cast<int>(option.needValue)) + "%";
 
     if (option.status == EvaluatedOption::Status::NoSource) {
@@ -295,7 +295,7 @@ source chosen, not each nearer source passed over and why.
 
 | Operation | Complexity | Notes |
 |-----------|------------|-------|
-| Evaluate all needs | O(4) | Fixed 4 need types |
+| Evaluate all needs | O(n) | n = needs in the creature's list, at most 16 |
 | Memory query per need | O(n) | n = entities with capability in memory |
 | Sort options | O(k log k) | k = needs + one option per work goal, item, and kind + wander; not remembered sources |
 | Total per colonist | O(4n) | Same as current AIDecisionSystem |

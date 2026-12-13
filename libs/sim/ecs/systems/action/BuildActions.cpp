@@ -28,17 +28,17 @@
 namespace ecs {
 
 	bool ActionSystem::completeWork(const WorkRow& row, const Action& action) {
-		if (!action.hasProgressEffect()) {
+		if (!action.hasWorkedBlueprint()) {
 			return refuseWithoutTarget(action, "work");
 		}
-		const auto& progressEff = action.progressEffect();
-		auto		blueprintEntity = static_cast<EntityID>(progressEff.targetEntityId);
+		const auto& worked = action.workedBlueprint();
+		auto		blueprintEntity = static_cast<EntityID>(worked.targetEntityId);
 
 		if (row.down) {
 			LOG_INFO(
 				Engine,
 				"[Action] Deconstruct complete on blueprint %llu - signaling removal/refund",
-				static_cast<unsigned long long>(progressEff.targetEntityId)
+				static_cast<unsigned long long>(worked.targetEntityId)
 			);
 			if (m_onStructureDeconstructed) {
 				m_onStructureDeconstructed(blueprintEntity);
@@ -49,7 +49,7 @@ namespace ecs {
 			LOG_INFO(
 				Engine,
 				"[Action] Build complete on blueprint %llu - signaling structure built",
-				static_cast<unsigned long long>(progressEff.targetEntityId)
+				static_cast<unsigned long long>(worked.targetEntityId)
 			);
 			if (m_onStructureCompleted) {
 				m_onStructureCompleted(blueprintEntity);
@@ -94,14 +94,14 @@ namespace ecs {
 		if (action.state == ActionState::Starting) {
 			action.state = ActionState::InProgress;
 		}
-		if (!action.hasProgressEffect()) {
+		if (!action.hasWorkedBlueprint()) {
 			refuseWithoutTarget(action, "work");
 			action.clear();
 			return false;
 		}
 
-		const auto& progressEff = action.progressEffect();
-		auto		blueprintEntity = static_cast<EntityID>(progressEff.targetEntityId);
+		const auto& worked = action.workedBlueprint();
+		auto		blueprintEntity = static_cast<EntityID>(worked.targetEntityId);
 		auto* blueprint = world->getComponent<StructureBlueprint>(blueprintEntity);
 		if (blueprint == nullptr) {
 			// Blueprint vanished mid-work (e.g. cancelled). Abandon the action; the task will
@@ -109,7 +109,7 @@ namespace ecs {
 			LOG_WARNING(
 				Engine,
 				"[Action] Construction target %llu vanished mid-work - abandoning action",
-				static_cast<unsigned long long>(progressEff.targetEntityId)
+				static_cast<unsigned long long>(worked.targetEntityId)
 			);
 			action.clear();
 			return false;
@@ -141,7 +141,7 @@ namespace ecs {
 			}
 		}
 
-		const float delta = constructionWorkRate(progressEff.skillLevel) * deltaTime;
+		const float delta = constructionWorkRate(worked.skillLevel) * deltaTime;
 
 		if (row.down) {
 			blueprint->workDone -= delta;

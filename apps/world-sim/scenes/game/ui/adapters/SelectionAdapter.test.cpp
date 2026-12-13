@@ -69,7 +69,7 @@ namespace world_sim {
 		const ecs::EntityID colonist = world.createEntity();
 		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Ada"});
 		world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
-		const std::size_t hunger = *ecs::testing::shippedNeeds().slotOf(ecs::NeedType::Hunger);
+		const std::size_t hunger = *ecs::testing::shippedNeeds().slotOf("hunger");
 		world.addComponent<ecs::Mood>(
 			colonist, ecs::Mood{.value = 40.0F, .cause = {.kind = ecs::MoodCauseKind::Need, .needSlot = static_cast<uint8_t>(hunger)}}
 		);
