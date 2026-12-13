@@ -3084,7 +3084,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
   machine that was not idle is "worse under load, unconfirmed", and the nightly batch settles it.
   `BM_ChainGatheringDecision`, `BM_ClaimIndexRebuild`, `BM_NeedDecision`, and `BM_IdleDecision` run on every path
   that touches the decision, and the counted tests (`FindsANeedSourceInALargeMemory`,
-  `WorkGatesComeBeforeTheSources`, `EachRemainingNeedIsWorkedOutOncePerUpdate`) keep their counts.
+  `ChainGatheringTest.WorkGatesComeBeforeTheSourcesAndNoSourceIsWalked`, `EachRemainingNeedIsWorkedOutOncePerUpdate`) keep their counts.
 
 ## Risks
 

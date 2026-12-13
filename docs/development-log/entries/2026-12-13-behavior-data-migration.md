@@ -2,9 +2,9 @@
 
 ## Summary
 
-The behavior data migration is done to the end of its plan's main line. Everything a colonist does on purpose (meeting a need, colony work, idling, a player's order, a low-mood episode) is a chain of steps in XML under `assets/config/` and the creature's folder, its targets picked by queries, its actions entries that name engine effects with their values. The hand-written option builders, start routines, factories, and the closed lists `TaskType`, `ActionType`, and `NeedType` are deleted. The engine underneath (arbitration, claims, routing, hands, the goal systems) is the one that ran before, kept and reshaped.
+The behavior data migration is done, except the five behavior changes listed in Next Steps (tickets 25, 27, 28, 29, and 42), which are not built. Everything a colonist does on purpose (meeting a need, colony work, idling, a player's order, a low-mood episode) is a chain of steps in XML under `assets/config/` and the creature's folder, its targets picked by queries, its actions entries that name engine effects with their values. The hand-written option builders, start routines, factories, and the closed lists `TaskType`, `ActionType`, and `NeedType` are deleted. The engine underneath (arbitration, claims, routing, hands, the goal systems) is the one that ran before, kept and reshaped.
 
-The spec is [Queries and chains](../../technical/queries-and-chains.md) and the plan [Behavior data migration](../../technical/behavior-data-migration.md), both written on 2026-11-17. Five behavior changes the plan lists (tickets 25, 27, 28, 29, and 42) are not built; see Next Steps.
+The spec is [Queries and chains](../../technical/queries-and-chains.md) and the plan [Behavior data migration](../../technical/behavior-data-migration.md), both written on 2026-11-17.
 
 ## Details
 
@@ -56,7 +56,7 @@ Every path moved with its existing tests as the contract, ported by the plan's r
 | #588, #592 | 24 | Eat and gather food; the need task machinery and `kActionableNeeds` deleted |
 | #626 | 26 | Sleep pays as it goes, landed with the 8-hour sleep |
 
-#572 added the arrival re-check, which relief reads to decide on arrival whether it covers both needs.
+Ticket 25, the urgent-need rung, is not built (see Next Steps). #572 added the arrival re-check, which relief reads to decide on arrival whether it covers both needs.
 
 ### Phase 4: idle and orders
 
@@ -83,7 +83,7 @@ From #609 on every option the decision offers is a chain's.
 
 ### Phase 6: low-mood behaviors (ticket 43)
 
-New behavior, not a parity move, each stage signed off by the owner: #610 (stage 1: load checks, row conditions, mood), #611 (stage 2a: the roll, the episode on the `low_mood` rung, relief, affinity), #612 (stage 2b: `count_of`, facts on the target, the end forms), #624 (stage 2c: cooldowns, baseline affinity, an episode taking a colonist from direct control), #632 (an episode takes its target from a holder on a lower rung; `low_mood` is the one rung marked `bumps`), #639 (groundwork for what the player sees), #644, #648, and #651 (the shipped behaviors), #657 and #659 (social behaviors as bursts), #664 (tendencies in the Bio), and #668 (fixes from the scenario pass).
+New behavior, not a parity move, each stage signed off by the owner: #610 (stage 1: load checks, row conditions, mood), #611 (stage 2a: the roll, the episode on the `low_mood` rung, relief, affinity), #612 (stage 2b: `count_of`, facts on the target, the end forms), #624 (stage 2c: cooldowns, baseline affinity, an episode taking a colonist from direct control), #632 (an episode takes its target from a holder on a lower rung; `low_mood` is the one rung marked `bumps`), #639 (groundwork for what the player sees), #644 (the quiet behaviors), #648 (the social behaviors: Vent, Snipe, Argue, Spread gloom), #651 (Binge eat, Eat the last, Hoard, Scatter stockpile, and Relieve on a station), #657 (the bursts engine), #659 (the social behaviors as bursts, each drawn within range), #664 (tendencies in the Bio), and #668 (fixes from the scenario pass).
 
 ### Phase 7: retire what is left (ticket 44)
 
@@ -97,7 +97,7 @@ What ticket 44 did not verify, as #667 records it: no scenario scripts were run 
 
 ### Ticket 45: the docs
 
-#679. The docs brought to the code on `main`: `config-loading.md` (the seven rungs the decision ranks on, `low_mood` among them; what the load hands the game; row conditions compiled at load), `main-loop-timing.md` (the per-update caches, the claim index's readers, the switch gate by rung), `task-claims.md` (function names: the carry-in, the craft's slot claim, cargo handed between legs, the source queries), `colonist-task-arbitration.md` (the ladder with `low_mood`, the classification by root goal), and the stale names in `priority-config.md`, `decision-trace.md`, `crafting-provisioning-architecture.md`, `interruptable-crafts.md`, `sim-cli.md`, `queries-and-chains.md`, and the plan's own "What exists now".
+#679 brought the docs to the code on `main`: the ladder with `low_mood` where it was missing, the names of deleted functions, fields, and flags replaced by what the chains use, and design sketches the game does not follow marked as such. The PR lists each doc and what changed in it.
 
 ## Related Documentation
 

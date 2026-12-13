@@ -491,7 +491,7 @@ are lists over colonists and take `colonist=` to narrow to one. Item maps (`inve
 | View | Contents |
 |---|---|
 | `colonists` | today's shape: `id`, `name`, `x`, `y`, `needs{}`, `action`, `inventory{}`, `hands{}`, `belt[]`, `cargoKg`, `carryCapacityKg` |
-| `task` | per colonist: `type`, `state`, `need`, `target{x, y, def, entity, name}`, `tier`, `score`, `chainStep`, `navState`, `reason` |
+| `task` | per colonist: `chain` (the id of the chain it runs, from `Task::chain`'s outer frame), `entry` (the work, order, need, idle, or low-mood entry the chain came from), `state`, `need`, `target{x, y, def, entity, name}`, `tier`, `score`, `chainStep`, `navState`, `reason` |
 | `trace` | per colonist: `evaluatedAt`, `cause`, `options[]`, and `history[]`, newest first, `history=` entries (default 8) |
 | `memory` | per colonist: `count`, `entries[]` (`def`, `x`, `y`, `name`), `knows[]` defs, `recipes[]` unlocked; `def=` filters, `n=` caps entries |
 | `goals` | `GoalTaskRegistry` contents: `id`, `type`, `owner`, `parent`, `item`, `quantity`, `remaining`, `target{}`, `status` |
@@ -595,10 +595,10 @@ bumping, which is planned.
 A `DecisionHistory` component on each colonist keeps a fixed ring of the last 32 decision records. A
 record is written when the selected task changes or a task ends, never for an evaluation that keeps
 the same task (those only bump a counter on the latest record). A record holds `tick`, `minutes`,
-`cause`, and `kept` (the counter); `from`, the previous task (`type`, `need`, `target`, `tier`) with
+`cause`, and `kept` (the counter); `from`, the previous task (`chain`, `entry`, `need`, `target`, `tier`) with
 `ended` (`completed`, `preempted`, `failed`, `bumped`, `cancelled`), `endReason` (a reason code), and
-`bumpedBy`; `to`, the new task (`type`, `need`, `target`, `tier`, `score`); and `runnerUp`, the best
-option not taken (`type`, `target`, `tier`, `score`, `status`). Every place that clears a task today
+`bumpedBy`; `to`, the new task (`chain`, `entry`, `need`, `target`, `tier`, `score`); and `runnerUp`, the best
+option not taken (`chain`, `entry`, `target`, `tier`, `score`, `status`). Every place that clears a task today
 supplies an end reason; enumerating them is part of the work, and a clear site without one is a bug the
 debug build asserts on.
 
@@ -704,7 +704,7 @@ remember colonist=Ada name=oak
 remember colonist=Ben name=oak
 always count(task[*].target.name == oak) <= 1
 wait until="storage[container].inventory.Wood >= 1" timeout=6h
-expect count(task[*].type == Harvest) == 0
+expect count(task[*].entry == cut_for_goal) == 0
 ```
 
 ### Worked example: critical hunger preempts a haul
@@ -718,12 +718,12 @@ give material=Wood n=30 where=pile at=origin+(-10,0)
 spawn def=Flora_BerryBush at=origin+(0,8) name=bush
 colonist at=origin name=Ada
 remember colonist=Ada radius=20
-wait until="task[Ada].type == Haul" timeout=30m
+wait until="task[Ada].entry == haul_pile" timeout=30m
 wait until="colonists[Ada].cargoKg > 0" timeout=30m
 need colonist=Ada need=Hunger value=5
 wait until="task[Ada].need == Hunger" timeout=10m
 expect trace[Ada].history[0].cause == critical-need
-expect trace[Ada].history[0].from.type == Haul
+expect trace[Ada].history[0].from.entry == haul_pile
 expect trace[Ada].history[0].from.ended == preempted
 wait until="colonists[Ada].needs.Hunger > 50" timeout=2h
 wait until="storage[container].inventory.Wood >= 30" timeout=6h
@@ -772,7 +772,7 @@ Experiments sweep parameters and compare outcomes, for example `whileCheckMinute
 - per colonist and colony-wide, per need: minimum, game minutes below seek, game minutes below
   critical;
 - idle fraction: share of ticks with no task or wandering (the `common/wander` chain);
-- tasks completed per game day, by task type, from the decision history's ended records;
+- tasks completed per game day, by entry, from the decision history's ended records;
 - task failures by reason code;
 - starvation events, once health exists (until then the field is absent, not zero);
 - per system: mean and p99 microseconds per tick, plus step and settle.

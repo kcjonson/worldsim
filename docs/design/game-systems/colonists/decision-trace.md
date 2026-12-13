@@ -262,7 +262,7 @@ The DecisionTrace enables future task cancellation:
 
 ### Task Component
 
-The existing `Task.reason` field is populated from the trace (the function below is this design's; the game sets it in `AIDecisionSystem::update`):
+The existing `Task.reason` field is populated from the trace (the function below is this design's; in the game the selected option's text is set when its chain starts, `AIDecisionSystem::startChainOption` through `describeOption`, the chain runner rewrites it as the chain goes, with a work entry's `delivering` text once the goods are lifted and an episode's renamed target, and `holdWithNoOption` sets the waiting text):
 
 ```cpp
 void selectTaskFromTrace(EntityID entity, Task& task, const DecisionTrace& trace) {
