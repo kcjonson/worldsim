@@ -16,6 +16,7 @@
 #include <cedar/graphics/Color.h>
 #include <cedar/vector/Types.h>
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -26,6 +27,15 @@ namespace worldview {
 
 	/// How walls are drawn (section 10.1); a member of the game scene, never saved.
 	enum class WallLook : std::uint8_t { ShortWalls, FullHeight };
+
+	/// Every look, in the order the game's wall view button steps through them.
+	inline constexpr std::array kWallLooks{WallLook::ShortWalls, WallLook::FullHeight};
+
+	/// The look a step of that button goes to: the next of kWallLooks, and from the last back to the first.
+	[[nodiscard]] WallLook nextWallLook(WallLook look);
+
+	/// A look's name, "short" or "full": what the dev API calls it and what an id made for it ends in.
+	[[nodiscard]] const char* wallViewName(WallLook look);
 
 	/// Screen metres a metre of wall height rises in a look: walls shortLift or heightRatio, the one place either is
 	/// read for walls.

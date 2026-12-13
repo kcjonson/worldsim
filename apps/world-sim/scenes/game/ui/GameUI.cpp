@@ -85,6 +85,7 @@ namespace world_sim {
 			.onProductionSelected = args.onProductionSelected,
 			.onStructureSelected = args.onStructureSelected,
 			.onRoomsToggle = args.onRoomsToggle,
+			.onWallViewStep = args.onWallViewStep,
 		});
 		buildMenu = root.addChild<BuildMenu>({
 			.id = "build_menu",
@@ -375,6 +376,10 @@ namespace world_sim {
 
 	void GameUI::setRoomsOverlayActive(bool active) {
 		gameplayBar.get()->setRoomsActive(active);
+	}
+
+	void GameUI::setWallLook(worldview::WallLook look) {
+		gameplayBar.get()->setWallLook(look);
 	}
 
 	void GameUI::showColonistDetails(ecs::EntityID colonistId) {

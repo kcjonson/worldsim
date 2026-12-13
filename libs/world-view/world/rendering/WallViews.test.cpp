@@ -486,6 +486,132 @@ namespace {
 		EXPECT_EQ(residentAt(settled, 48.0F), 2U);
 	}
 
+	// Section 10: a view switch builds each graph's reference view again at the other lift on this thread in the frame
+	// of the switch, and that frame draws it, so no frame draws nothing or the lift before. What the lift does not
+	// change is kept: every strip, its anchor, and its place in the stream. Another level's view is the other lift's
+	// too once it arrives, a line wall's with the faces it stands on (section 7.5), and until then the reference view
+	// draws. At rest after a switch nothing is built or keyed. The lone wall runs north to south from y 0 to y 4: its
+	// cap's free end is 0.875 m north of its ground at full height and 0.2 m as a short wall, the outline past that,
+	// and with either edge of the view a pixel inside what it draws it is in the stream.
+	TEST_F(WallLevelsTest, ViewSwitchBuildsTheOtherLift) {
+		buildBase();
+		const float wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		const float shortRise = config.walls.shortLift * wallHeight;
+		const float fullRise = config.heightRatio * wallHeight;
+		constexpr std::uint32_t kLone = 1;
+		struct Rows {
+			float north = std::numeric_limits<float>::max();
+			float south = std::numeric_limits<float>::lowest();
+		};
+		// The rows the lone wall's strips in the stream draw in.
+		const auto drawnRows = [&] {
+			Rows rows;
+			for (const assets::Upright& upright : gathered) {
+				const worldview::WallViewStrip* held = upright.wallGraph == kLone ? views->strip(kLone, upright.strip) : nullptr;
+				if (held != nullptr) {
+					rows.north = std::min(rows.north, upright.position.y + held->range.minY);
+					rows.south = std::max(rows.south, upright.position.y + held->range.maxY);
+				}
+			}
+			return rows;
+		};
+		struct InStream {
+			std::uint32_t graph = 0;
+			std::uint32_t strip = 0;
+			float		  anchorY = 0.0F;
+			bool		  operator==(const InStream&) const = default;
+		};
+		const auto stream = [&] {
+			std::vector<InStream> strips;
+			for (const assets::Upright& upright : gathered) {
+				strips.push_back({upright.wallGraph, upright.strip, upright.anchorY});
+			}
+			return strips;
+		};
+		const auto drawsEachGraphAt = [](const worldview::WallViewsReport& report, float level) {
+			EXPECT_EQ(report.chunksDrawn, 2U);
+			EXPECT_EQ(report.pending, level == report.level ? 0U : 2U);
+			for (const worldview::WallGraphReport& graph : report.graphs) {
+				EXPECT_EQ(graph.level, level);
+			}
+		};
+
+		const worldview::WallViewsReport asShort = frame(24.0F);
+		EXPECT_EQ(asShort.look, worldview::WallLook::ShortWalls);
+		EXPECT_EQ(asShort.lift, config.walls.shortLift);
+		EXPECT_EQ(asShort.viewBuilds, 2U);
+		drawsEachGraphAt(asShort, 24.0F);
+		const std::vector<InStream> shortStream = stream();
+		const float					reach = worldview::wallStrokeReachMeters(config, 24.0F);
+		EXPECT_LT(drawnRows().north, -shortRise);
+		EXPECT_GT(drawnRows().north, -shortRise - reach);
+
+		look = worldview::WallLook::FullHeight;
+		const worldview::WallViewsReport asFull = frame(24.0F);
+		EXPECT_EQ(asFull.look, worldview::WallLook::FullHeight);
+		EXPECT_EQ(asFull.lift, config.heightRatio);
+		EXPECT_EQ(asFull.viewBuilds, 4U);
+		EXPECT_EQ(asFull.viewKeys, 4U);
+		drawsEachGraphAt(asFull, 24.0F);
+		EXPECT_EQ(stream(), shortStream);
+		EXPECT_LT(drawnRows().north, -fullRise);
+		EXPECT_GT(drawnRows().north, -fullRise - reach);
+
+		// At 8 px a metre every wall is a line: the lone wall's band is cut square 0.875 m north of its north end, and
+		// its south end's face stands on the ground at y 4, feathered half a pixel past it.
+		const auto arrived = [](std::uint64_t builds) {
+			return [builds](const worldview::WallViewsReport& report) { return report.levelBuilds == builds && report.pending == 0; };
+		};
+		framesUntil(8.0F, false, arrived(2));
+		EXPECT_EQ(stream(), shortStream);
+		EXPECT_NEAR(drawnRows().north, -fullRise, 0.001F);
+		EXPECT_NEAR(drawnRows().south, 4.0F + 0.5F / 8.0F, 0.001F);
+
+		// Each edge of the view a pixel inside what the lone wall draws at full height, then 0.1 m clear of it, with
+		// 10 m of the world each way and the room's box (its footprint and the coarsest level's stroke reach, 2 m) out
+		// of it to the west.
+		for (const float density : {8.0F, 24.0F}) {
+			SCOPED_TRACE(density);
+			viewportPixels = 4000;
+			camera.setPosition({4.0F, 2.0F});
+			drawsEachGraphAt(frame(density), density);
+			const Rows	rows = drawnRows();
+			const float pixel = 1.0F / density;
+			viewportPixels = static_cast<int>(10.0F * density);
+			const auto loneInView = [&](float cameraY) {
+				camera.setPosition({12.0F, cameraY});
+				const worldview::WallViewsReport report = frame(density);
+				EXPECT_EQ(report.stripsDrawn > 0U, graphsInView == 1U);
+				return graphsInView;
+			};
+			EXPECT_EQ(loneInView(rows.north + pixel - 5.0F), 1U);
+			EXPECT_EQ(loneInView(rows.north - 0.1F - 5.0F), 0U);
+			EXPECT_EQ(loneInView(rows.south - pixel + 5.0F), 1U);
+			EXPECT_EQ(loneInView(rows.south + 0.1F + 5.0F), 0U);
+		}
+		viewportPixels = 4000;
+		camera.setPosition({4.0F, 2.0F});
+
+		// Back: the 8 level's views were the full height's and go, and the reference view at the short lift draws.
+		look = worldview::WallLook::ShortWalls;
+		const worldview::WallViewsReport back = frame(8.0F);
+		EXPECT_EQ(back.lift, config.walls.shortLift);
+		EXPECT_EQ(back.viewBuilds, 6U);
+		EXPECT_EQ(residentAt(back, 8.0F), 0U);
+		drawsEachGraphAt(back, 24.0F);
+		EXPECT_EQ(stream(), shortStream);
+		EXPECT_LT(drawnRows().north, -shortRise);
+		EXPECT_GT(drawnRows().north, -shortRise - reach);
+		const worldview::WallViewsReport settled = framesUntil(8.0F, false, arrived(4));
+		EXPECT_NEAR(drawnRows().north, -shortRise, 0.001F);
+		for (int rest = 0; rest < 3; ++rest) {
+			const worldview::WallViewsReport still = frame(8.0F);
+			EXPECT_EQ(still.viewBuilds, settled.viewBuilds);
+			EXPECT_EQ(still.levelBuilds, settled.levelBuilds);
+			EXPECT_EQ(still.viewKeys, settled.viewKeys);
+		}
+	}
+
 	// The camera's density picks the highest level at or under it, and the lowest when it is under them all: between
 	// the 48 and 96 levels a graph draws its 48 view, far below the list its 2 view, far above it its 160 view.
 	TEST_F(WallLevelsTest, CameraDensityPicksTheLevelAtOrBelowIt) {
@@ -666,7 +792,8 @@ namespace {
 	// Section 8.3: of a graph in view the stream takes the strips whose anchors are within the rows of the view by what
 	// the drawn level's strips draw, not the graph's every strip, and every strip with something to draw in the view is
 	// among them. What the strips draw is within its parts: south of an anchor the level's stroke reach, north of it
-	// that, a strip's depth, and the lift. The stretch is those and the anchor slack, and no more.
+	// that, a strip's depth, and the lift. The stretch is those and the anchor slack, and no more, in the short-wall
+	// view and in the full-height view, whose lift is 0.875 m.
 	TEST_F(WallLevelsTest, AGraphPartlyInViewGathersTheStripsInItsRows) {
 		wall({0, 0}, {20000, 40000});
 		// 10 m of the world each way at 24 px a metre.
@@ -677,10 +804,22 @@ namespace {
 		const assets::ThicknessPreset* thickness = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
 		ASSERT_NE(thickness, nullptr);
 		const float depth = thickness->thicknessMeters * std::sqrt(5.0F) + config.depthStripRiseMeters;
-		const float lift = worldview::wallLiftFor(look, config) * assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 		static constexpr float kAnchorSlack = 0.05F;
 		static constexpr float kRounding = 0.002F;
-		for (const float cameraY : {-5.1F, 0.0F, 20.0F, 40.0F, 45.0F}) {
+		struct Case {
+			worldview::WallLook look;
+			float				cameraY;
+		};
+		std::vector<Case> cases;
+		for (const worldview::WallLook each : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+			for (const float cameraY : {-5.1F, 0.0F, 20.0F, 40.0F, 45.0F}) {
+				cases.push_back({each, cameraY});
+			}
+		}
+		for (const auto [each, cameraY] : cases) {
+			SCOPED_TRACE(each == worldview::WallLook::ShortWalls ? "short walls" : "full height");
+			look = each;
+			const float lift = worldview::wallLiftFor(look, config) * assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 			camera.setPosition({cameraY * 0.5F, cameraY});
 			const worldview::WallViewsReport report = frame(24.0F);
 			const cedar::Rect  visible = camera.getVisibleRect(viewportPixels, viewportPixels, kBasePixelsPerMeter);

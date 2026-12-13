@@ -49,6 +49,7 @@ namespace worldgen {
 }
 namespace worldview {
 	class VisibilityCoverRenderer;
+	enum class WallLook : std::uint8_t;
 }
 
 namespace world_sim {
@@ -85,6 +86,8 @@ namespace world_sim {
 		std::function<ecs::EntityID(glm::vec2, const std::string&)> spawnColonist;
 		// GameScene::dropResourcePiles: the one loose-ground drop path (merge, then stack-capped piles).
 		std::function<void(const std::string& defName, float x, float y, uint32_t quantity)> dropLoose;
+		// GameScene::setWallLook: the wall view, as the GameplayBar's button sets it.
+		std::function<void(worldview::WallLook)> setWallLook;
 	};
 
 	/// What a verb that can refuse returns: a message answers a 400 {"error":message}, and none
@@ -149,6 +152,9 @@ namespace world_sim {
 		// a bad value, or changes a key a running game takes only at an asset load is a 400 naming why, its running
 		// config kept.
 		DevRefusal devViewConfig(const app::DevRequest& cmd);
+		// wall-view?view=short|full: sets the wall view (walls-with-height 10.3), as the GameplayBar's button does. Any
+		// other view is a 400.
+		DevRefusal devWallView(const app::DevRequest& cmd);
 		void devKill(const app::DevRequest& cmd);
 		// leave-colony?colonist=<id>: ends his colony membership through the path a <leave_colony/> step runs. Refused
 		// for an entity that is no colony member.
