@@ -29,7 +29,6 @@ A definition's XML is a different thing from its art. One open decision (section
 - Thin art staying as it is at normal zoom is acceptable.
 - Art files (SVG, Lua) do not change.
 - A cedar tag, a salal tag, and a move of worldsim's pin each need Kevin's word at the time. This document assumes none of them.
-- The work is coded from this document and its tickets by a session that has no other context.
 
 ## 2. What exists
 
@@ -322,7 +321,7 @@ If the flora test (11.10) asks for an engine change, such as wider indices, the 
 
 ## 11. Build order
 
-Each step is one piece of work for one coding session, in this order. Steps 11.2 to 11.15 exist only if the first test ends in "per-shape"; 5.4 has what replaces them otherwise. Every step that launches a game passes `--background --no-settings` and its own `--http-port`, and closes the game when done.
+Each step is one deliverable and one pull request, in this order, except that 11.7 and 11.8 can be built in either order: both are in the first group, and placed items go first when only one is taken up. Steps 11.2 to 11.15 exist only if the first test ends in "per-shape"; 5.4 has what replaces them otherwise. Every step that launches a game passes `--background --no-settings` and its own `--http-port`, and closes the game when done.
 
 ### 11.1 First test: both methods on items and a colonist
 
@@ -371,7 +370,7 @@ Delivers soft edges on every dropped item and on colonists, standing and in moti
 
 ### 11.8 Placed items, their ghost, and previews
 
-Delivers soft edges on every placed item in every turn, on its placement ghost, and in the asset manager's preview. `buildItemMesh` builds bands by the rules of section 6: faces that meet follow 6.5, the two outline strokes follow 6.6 or go through the walls' stroke builders in `StrokeBands` writing sides, side art gets its bands after clipping. Band width is `1 / d` for a def with levels, 41.7 mm for one without. `ItemView.test.cpp` is a large exact-geometry suite; its cases are updated, not doubled. Verified by a labelled sheet (Workbench, Shelf, StorageBox, StrawBed at four turns, ghost beside the placed item, zooms 3, 8, 20), scenario 25's steps, and `town` timed. Depends on 11.7. Does not touch walls or flora.
+Delivers soft edges on every placed item in every turn, on its placement ghost, and in the asset manager's preview. `buildItemMesh` builds bands by the rules of section 6: faces that meet follow 6.5, the two outline strokes follow 6.6 or go through the walls' stroke builders in `StrokeBands` writing sides, side art gets its bands after clipping. Band width is `1 / d` for a def with levels, 41.7 mm for one without. `ItemView.test.cpp` is a large exact-geometry suite; its cases are updated, not doubled. Verified by a labelled sheet (Workbench, Shelf, StorageBox, StrawBed at four turns, ghost beside the placed item, zooms 3, 8, 20), scenario 25's steps, and `town` timed. Depends on 11.5 and 11.6, and not on 11.7: an item view is built by `buildItemMesh` and needs no predicate. Does not touch walls or flora.
 
 ### 11.9 Walls, floors, and openings on the engine mechanism
 
