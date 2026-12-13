@@ -1,4 +1,5 @@
 #include "../ActionSystem.h"
+#include "../TimeSystem.h"
 
 #include "../../InventoryMass.h"
 #include "../../StoreOrDrop.h"
@@ -59,8 +60,8 @@ namespace ecs {
 		// Consume inputs from the STATION's store, not the colonist's pack: the materials were
 		// hauled into the station's Inventory during provisioning (mirroring construction, where
 		// the build consumes from the on-site manifest). The crafted output goes to the colonist.
-		// A store that no longer holds every input makes nothing and spends nothing. The inputs
-		// were summed at the start.
+		// A store that no longer holds every input makes nothing and spends nothing, and the job keeps its work. The
+		// inputs were summed at the start.
 		auto* stationInv = world->getComponent<Inventory>(static_cast<EntityID>(craftEff.stationEntityId));
 		if (stationInv == nullptr || firstMissingInput(*stationInv, craftEff.inputs) != nullptr) {
 			LOG_WARNING(
@@ -69,9 +70,6 @@ namespace ecs {
 				craftEff.recipeDefName.c_str(),
 				static_cast<unsigned long long>(craftEff.stationEntityId)
 			);
-			if (workQueue != nullptr) {
-				workQueue->progress = 0.0F;
-			}
 			return false;
 		}
 		for (const auto& [itemName, count] : craftEff.inputs) {
@@ -142,14 +140,13 @@ namespace ecs {
 			auto* job = workQueue->getNextJob();
 			if (job != nullptr && job->recipeDefName == craftEff.recipeDefName) {
 				job->completed++;
+				job->workDone = 0.0F;
 				LOG_INFO(
 					Engine, "[Action] Updated WorkQueue: %s %u/%u complete", job->recipeDefName.c_str(), job->completed, job->quantity
 				);
 				// Clean up completed jobs
 				workQueue->cleanupCompleted();
 			}
-			// Reset progress for next item (or 0 if queue empty)
-			workQueue->progress = 0.0F;
 		}
 		return true;
 	}
@@ -182,6 +179,19 @@ namespace ecs {
 			ready.effect.outputs.emplace_back(output.defName, output.count);
 		}
 		return ready;
+	}
+
+	void ActionSystem::addCraftWork(float gameSeconds, const CraftingEffect& effect) {
+		auto*		 queue = world->getComponent<WorkQueue>(static_cast<EntityID>(effect.stationEntityId));
+		CraftingJob* job = queue != nullptr ? queue->getNextJob() : nullptr;
+		const auto*	 recipe = job != nullptr && job->recipeDefName == effect.recipeDefName
+								  ? assets::RecipeRegistry::Get().getRecipe(effect.recipeDefName)
+								  : nullptr;
+		if (recipe == nullptr) {
+			return;
+		}
+		const float workPerGameSecond = assets::kJobWorkTicksPerGameMinute / static_cast<float>(kSimulationSecondsPerGameMinute);
+		job->workDone				  = std::min(job->workDone + (gameSeconds * workPerGameSecond), recipe->workAmount);
 	}
 
 	bool ActionSystem::craftInputsHeld(const Inventory* store, const assets::RecipeDef& recipe) {

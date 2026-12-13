@@ -915,9 +915,7 @@ namespace ecs {
 		};
 		advanceAction(deltaTime, rows, action);
 		if (action.hasCraftingEffect() && action.isActive()) {
-			if (auto* workQueue = world->getComponent<WorkQueue>(static_cast<EntityID>(action.craftingEffect().stationEntityId))) {
-				workQueue->progress = action.progress();
-			}
+			addCraftWork(deltaTime, action.craftingEffect());
 		}
 		if (!action.isComplete()) {
 			return;

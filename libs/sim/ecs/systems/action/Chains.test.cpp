@@ -1695,7 +1695,7 @@ namespace ecs::test {
 		const auto offered = [&] {
 			std::vector<EvaluatedOption> found;
 			for (const EvaluatedOption& option : tracedOptionsOf(colonist)) {
-				if (option.tier == rungs.ordinaryNeed && option.status != OptionStatus::NoRowApplies) {
+				if ((option.tier == rungs.ordinaryNeed || option.tier == rungs.urgentNeed) && option.status != OptionStatus::NoRowApplies) {
 					found.push_back(option);
 				}
 			}

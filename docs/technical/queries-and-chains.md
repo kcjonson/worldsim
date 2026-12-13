@@ -490,12 +490,11 @@ effect (drinking fills the bladder) or a chain's `<need>` step.
 
 ### Levels and rungs
 
-Below `seek` the need's option is on the `ordinary_need` rung, and below `critical` on the
-`critical_need` rung, which interrupts work. A creature decides at once when a need crosses into
-critical, unless it already serves a critical need (requirement 5). An ordinary need outranks
-opportunistic work; only a critical need interrupts committed work, so committed work is left only in
-extreme cases. The urgent level is read by thoughts and the UI; [An urgent-need rung](#an-urgent-need-rung)
-gives it a rung of its own.
+Below `seek` the need's option is on the `ordinary_need` rung, below `urgent` on the `urgent_need` rung, and
+below `critical` on the `critical_need` rung; the last two interrupt work. A creature decides at once when a
+need crosses into critical, unless it already serves a critical need (requirement 5), and when one crosses into
+urgent, unless it already serves an urgent or critical one. An ordinary need outranks opportunistic work and
+waits for committed work ([An urgent-need rung](#an-urgent-need-rung)).
 
 ### What satisfies a need
 
@@ -2048,15 +2047,15 @@ it is the only rung that does this. The mark is the ladder's data, so no entry a
 
 | Chain | Rung |
 |---|---|
-| a need's chain | `critical_need` or `ordinary_need`, by the need's level |
+| a need's chain | `critical_need`, `urgent_need`, or `ordinary_need`, by the need's level |
 | a low-mood behavior | `low_mood` |
 | a player's order | `player_order` |
 | work whose root is a craft or a build, a craft, a build, a teardown, a site clear, a placement being carried | `committed_work` |
 | other colony work | `opportunistic_work` |
 | an idle chain | `idle` |
 
-`urgent_need` and `own_unfinished_work` are given options by [An urgent-need rung](#an-urgent-need-rung)
-and [Interruptable crafts](#interruptable-crafts) under Changes to behavior. `survival` is reserved for
+`own_unfinished_work` is given options by [Interruptable crafts](#interruptable-crafts) under Changes to behavior, which
+is not built yet; nothing ranks on it. `survival` is reserved for
 the threats of [Interruptable crafts](./interruptable-crafts.md#the-ladder), and no entry names it.
 Within a rung an option serving a need ranks before one serving none, and among options tied on score the one serving
 more of the creature's needs ranks first. The score is arbitration's, in this order of terms: distance, the gathering rank, skill, task age, the hysteresis
@@ -2755,6 +2754,14 @@ levels, the ones that cannot kill included, so a colonist leaves a long job to w
 low-mood behavior over it starts ([Needs](../design/game-systems/colonists/needs.md#what-a-need-costs-mood)).
 Tuning a need's `urgent` level against the mood its cost takes off is how meeting the need is kept
 ahead of the behavior.
+
+Two things an urgent need waits for. A sleeper is not woken by one: an urgent need waits for him to wake,
+and a critical one wakes him, so a colonist sleeps a whole night through a waiting work order and a need
+turning urgent in the night. And a colonist carrying a two-hand armful its work still wants delivers it
+first ([Interruptable crafts](./interruptable-crafts.md#what-interrupts-what), decision 12). Work put down
+keeps what was done: a build's on its blueprint, a craft's on the station's job (`CraftingJob::workDone`),
+which the craft action adds to as it runs, so he or another colonist carries on from it, across any number of
+interruptions, nights, and days. Built in WOR-1385.
 
 ### Sleep paying as it goes
 

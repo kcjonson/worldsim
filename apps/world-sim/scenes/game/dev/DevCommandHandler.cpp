@@ -2087,7 +2087,7 @@ namespace world_sim {
 			bool firstJob = true;
 			for (const auto& job : workQueue.jobs) {
 				out << (firstJob ? "" : ",") << "{\"recipe\":\"" << jsonEscape(job.recipeDefName) << "\",\"completed\":" << job.completed
-					<< ",\"quantity\":" << job.quantity << "}";
+					<< ",\"quantity\":" << job.quantity << ",\"workDone\":" << job.workDone << "}";
 				firstJob = false;
 			}
 			out << "]";

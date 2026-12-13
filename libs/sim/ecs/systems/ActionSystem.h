@@ -704,6 +704,10 @@ private:
 	/// (logged) otherwise.
 	[[nodiscard]] std::optional<CraftReady> craftReady(const std::string& recipeDefName, uint64_t stationEntityId) const;
 
+	/// A running craft's tick: `gameSeconds` of work at the job rate onto its station's current job, which keeps it
+	/// when the craft is interrupted, up to the recipe's work amount.
+	void addCraftWork(float gameSeconds, const CraftingEffect& effect);
+
 	/// `<work>` paying along: advance the work on the action's blueprint by the rate of the skill level it started
 	/// with x dt, up or down as the row says, clamped at its bound, Complete when the bound is crossed. Keeps the
 	/// construction guards each tick: a builder arriving after completion, or at a site ordered demolished, or at a

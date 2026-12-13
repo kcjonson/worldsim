@@ -28,10 +28,11 @@ namespace assets {
 			std::string_view name;
 			uint8_t DecisionRungs::* position;
 		};
-		constexpr std::array<DecisionRungName, 7> kDecisionRungNames = {{
+		constexpr std::array<DecisionRungName, 8> kDecisionRungNames = {{
 			{"critical_need", &DecisionRungs::criticalNeed},
 			{"low_mood", &DecisionRungs::lowMood},
 			{"player_order", &DecisionRungs::playerOrder},
+			{"urgent_need", &DecisionRungs::urgentNeed},
 			{"committed_work", &DecisionRungs::committedWork},
 			{"ordinary_need", &DecisionRungs::ordinaryNeed},
 			{"opportunistic_work", &DecisionRungs::opportunisticWork},
@@ -209,7 +210,7 @@ namespace assets {
 			if (decisionRungPositions.*higher.position > decisionRungPositions.*lower.position) {
 				decisionRungProblemList.push_back(
 					source + ": <ladder> has \"" + std::string(lower.name) + "\" above \"" + std::string(higher.name) +
-					"\"; the decision ranks options on critical_need, low_mood, player_order, committed_work, ordinary_need, "
+					"\"; the decision ranks options on critical_need, low_mood, player_order, urgent_need, committed_work, ordinary_need, "
 					"opportunistic_work, and idle, in that order"
 				);
 				return;

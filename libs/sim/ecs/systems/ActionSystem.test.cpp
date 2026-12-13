@@ -3164,13 +3164,12 @@ TEST_F(HandMaterialActionTest, CraftWhoseInputsLeftTheStationMakesNothing) {
 	ASSERT_TRUE(world->getComponent<Action>(colonist)->hasCraftingEffect());
 
 	world->getComponent<Inventory>(station)->removeItem("Wood", 1);
-	world->getComponent<WorkQueue>(station)->progress = 0.6F;
 	world->update(1.0F);
 
 	EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Wood"), 3U) << "nothing spent";
 	EXPECT_EQ(ecs::availableQuantity(*world->getComponent<Inventory>(colonist), "Plank"), 0U) << "nothing made";
 	EXPECT_EQ(world->getComponent<WorkQueue>(station)->jobs.front().completed, 0U);
-	EXPECT_FLOAT_EQ(world->getComponent<WorkQueue>(station)->progress, 0.0F) << "the job's progress starts over";
+	EXPECT_FLOAT_EQ(world->getComponent<WorkQueue>(station)->jobs.front().workDone, recipe.workAmount) << "the job keeps its work";
 	EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 	EXPECT_FALSE(world->getComponent<Task>(colonist)->isActive());
 	ASSERT_EQ(heard.size(), 1U);

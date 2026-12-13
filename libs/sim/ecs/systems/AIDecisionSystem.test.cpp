@@ -2806,7 +2806,7 @@ namespace ecs::test {
 		const auto* atShippedLevels = hungerOption();
 		ASSERT_NE(atShippedLevels, nullptr);
 		EXPECT_FALSE(atShippedLevels->critical);
-		EXPECT_EQ(atShippedLevels->tier, rungNamed("ordinary_need")) << "12% is above Hunger's shipped critical threshold of 10";
+		EXPECT_EQ(atShippedLevels->tier, rungNamed("urgent_need")) << "12% is above Hunger's shipped critical threshold of 10, below its urgent 25";
 
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").criticalThreshold = 15.0F;
 		const auto* raised = hungerOption();
@@ -5568,6 +5568,130 @@ namespace ecs::test {
 		}
 		EXPECT_GT(getNeeds(colonist)->get("thirst").value, 5.0F) << "the drink task ended undone";
 		EXPECT_LT(getNeeds(colonist)->get("energy").value, 25.0F) << "the interrupted sleep paid out";
+	}
+
+	// A long craft at a station 2 m from him, its one Berry in the store and its craft goal open, as the crafting goal
+	// system leaves a provisioned job. Its work amount is `gameHours` of crafting.
+	class LongCraftTest : public NeedActionInPlaceTest {
+	  protected:
+		static constexpr glm::vec2 kCrafter{-8.0F, 6.0F};
+		static constexpr glm::vec2 kWater{2.0F, 6.0F};
+
+		EntityID station = kInvalidEntity;
+
+		void queueLongCraft(float gameHours) {
+			assets::RecipeDef recipe;
+			recipe.defName	  = "Recipe_LongCraft";
+			recipe.label	  = recipe.defName;
+			recipe.inputs.push_back({"Berry", 0, 1});
+			recipe.workAmount = assets::kJobWorkTicksPerGameMinute * 60.0F * gameHours;
+			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+			GoalTaskRegistry::Get().clear();
+			station = world->createEntity();
+			world->addComponent<Position>(station, Position{kCrafter + glm::vec2{2.0F, 0.0F}});
+			world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
+			world->addComponent<Inventory>(station, Inventory::createForStorage());
+			world->getComponent<Inventory>(station)->addItem("Berry", 1);
+			GoalTaskRegistry::Get().getGoalMutable(craftGoalAt(station))->status = GoalStatus::Available;
+		}
+
+		[[nodiscard]] const CraftingJob* job() const {
+			const auto* queue = world->getComponent<WorkQueue>(station);
+			return queue != nullptr ? queue->getNextJob() : nullptr;
+		}
+		[[nodiscard]] float workDone() const { return job() != nullptr ? job()->workDone : 0.0F; }
+		[[nodiscard]] bool	crafting(EntityID colonist) { return performing(colonist, "craft"); }
+
+		/// A crafter with water he knows of, and food in his pack, at work on the long craft.
+		EntityID crafterAtWork() {
+			const EntityID colonist = createActingColonist(kCrafter);
+			addKnownShore(colonist, kWater);
+			world->getComponent<Inventory>(colonist)->addItem("Berry", 10);
+			for (int i = 0; i < 200 && !crafting(colonist); ++i) {
+				world->update(kTick);
+			}
+			EXPECT_TRUE(crafting(colonist)) << "he never took up the craft";
+			return colonist;
+		}
+	};
+
+	// Very thirsty, he puts the craft down for a drink; the job keeps the work he put in, and he comes back to it and
+	// carries on from there.
+	TEST_F(LongCraftTest, ACraftIsPutDownAtUrgentThirstAndResumedWithItsWork) {
+		queueLongCraft(10.0F);
+		const EntityID colonist = crafterAtWork();
+		for (int i = 0; i < 20; ++i) {
+			world->update(kTick);
+		}
+		const float before = workDone();
+		ASSERT_GT(before, 0.0F) << "no work went onto the job";
+
+		getNeeds(colonist)->get("thirst").value = 24.0F;
+		world->update(kTick);
+		EXPECT_FALSE(crafting(colonist)) << "the urgent thirst waited for the craft";
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
+		EXPECT_FLOAT_EQ(workDone(), before) << "the job lost its work when he put it down";
+
+		bool drank = false;
+		for (int i = 0; i < 2000 && !(drank && crafting(colonist)); ++i) {
+			world->update(kTick);
+			drank = drank || performing(colonist, "common/drink");
+			ASSERT_GE(workDone(), before) << "the saved work went backwards";
+		}
+		EXPECT_TRUE(drank) << "he never drank";
+		ASSERT_TRUE(crafting(colonist)) << "he never came back to the craft";
+		EXPECT_GT(getNeeds(colonist)->get("thirst").value, 50.0F);
+		for (int i = 0; i < 20; ++i) {
+			world->update(kTick);
+		}
+		EXPECT_GT(workDone(), before) << "the craft started over instead of carrying on";
+	}
+
+	// A craft of a day and a half outlasts his waking day: he sleeps a whole night through, the craft waiting, and
+	// finishes it afterwards, the work kept across every meal, drink, and night.
+	TEST_F(LongCraftTest, ACraftLongerThanADayIsSleptThroughAndFinished) {
+		world->registerSystem<NeedsDecaySystem>().setRates(ecs::testing::shippedEntries(), ecs::testing::shippedRowConditions());
+		world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
+		queueLongCraft(36.0F);
+		const EntityID colonist = crafterAtWork();
+		getNeeds(colonist)->get("energy").value = 40.0F;
+
+		const float total	   = assets::kJobWorkTicksPerGameMinute * 60.0F * 36.0F;
+		float		lastWork   = workDone();
+		bool		sleptMidJob = false;
+		int			ticks	   = 0;
+		for (; ticks < 20000 && world->getComponent<WorkQueue>(station)->hasPendingWork(); ++ticks) {
+			world->update(kTick);
+			if (!world->getComponent<WorkQueue>(station)->hasPendingWork()) {
+				break;
+			}
+			ASSERT_GE(workDone(), lastWork) << "the saved work went backwards at tick " << ticks;
+			lastWork	= workDone();
+			sleptMidJob = sleptMidJob || (performing(colonist, "human/sleep") && lastWork > 0.0F);
+		}
+		EXPECT_FALSE(world->getComponent<WorkQueue>(station)->hasPendingWork()) << "the craft never finished (" << lastWork << " of " << total << ")";
+		EXPECT_TRUE(sleptMidJob) << "he never slept with the craft part-done";
+	}
+
+	// Asleep beside a long queue, he sleeps the whole night: the waiting craft does not wake him, nor does a need
+	// turning urgent while he sleeps.
+	TEST_F(LongCraftTest, AColonistOnALongQueueSleepsAWholeNight) {
+		queueLongCraft(36.0F);
+		const EntityID colonist = crafterAtWork();
+		getNeeds(colonist)->get("energy").value = 19.0F;
+		world->update(kTick);
+		ASSERT_TRUE(performing(colonist, "human/sleep")) << "the urgent tiredness waited for the craft";
+		const float slept = workDone();
+
+		getNeeds(colonist)->get("hunger").value = 24.0F;
+		const Action* action = world->getComponent<Action>(colonist);
+		int			  ticks	 = 0;
+		while (performing(colonist, "human/sleep") && ticks < 20000) {
+			world->update(stepThrough(*action, kTick));
+			++ticks;
+		}
+		EXPECT_NEAR(getNeeds(colonist)->get("energy").value, 19.0F + 50.0F, 0.5F) << "his night was cut short";
+		EXPECT_FLOAT_EQ(workDone(), slept) << "the craft went on while he slept";
 	}
 
 	TEST_F(NeedActionInPlaceTest, GrubbyColonistWalksToKnownWaterAndWashes) {
@@ -11105,9 +11229,9 @@ namespace ecs::test {
 		EXPECT_EQ(blockedToasts, 1);
 	}
 
-	// Blocked while he crafts: the craft under way (its action running) finishes, and no further one starts; his claims on
-	// the station go with the task.
-	TEST_F(AIDecisionUseAreaTest, ACraftUnderWayFinishesAndNoOtherStarts) {
+	// Blocked while he crafts: the craft under way (its action running) is put down, its work kept on the job, and no
+	// further one starts; his claims on the station go with the task.
+	TEST_F(AIDecisionUseAreaTest, ACraftUnderWayIsPutDownWithItsWorkAndNoOtherStarts) {
 		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
 		nav->finishPendingBuilds();
 		const EntityID station = addStation();
@@ -11125,7 +11249,8 @@ namespace ecs::test {
 		addPending(kTable, kStationAt + glm::vec2{0.0F, 0.7F});
 		run(400);
 		EXPECT_EQ(useOf(station), UseState::Blocked);
-		EXPECT_EQ(completed(), before + 1) << "the craft under way finishes, and only it";
+		EXPECT_EQ(completed(), before) << "a craft finished at a blocked station";
+		EXPECT_GT(world->getComponent<WorkQueue>(station)->jobs.front().workDone, 0.0F) << "the work put in was lost";
 		EXPECT_FALSE(running(colonist, "craft_at_station"));
 		for (const Claim& claim : getTask(colonist)->claims) {
 			EXPECT_NE(claim.target(), static_cast<uint64_t>(station)) << "a claim on the station outlived the task";

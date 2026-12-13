@@ -432,7 +432,8 @@ namespace ecs {
 			LOG_DEBUG(Engine, "[Chain] Its craft's station has no job it can make now");
 			return DoStart::Ended;
 		}
-		started.duration = assets::jobWorkSeconds(ready->workAmount);
+		// What is left of the unit: work done on it before, by him or another crafter, stays done.
+		started.duration = assets::jobWorkSeconds(std::max(ready->workAmount - job->workDone, 0.0F));
 		started.effect = std::move(ready->effect);
 		return DoStart::Started;
 	}

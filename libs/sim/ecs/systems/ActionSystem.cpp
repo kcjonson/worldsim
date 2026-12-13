@@ -31,13 +31,14 @@ namespace ecs {
 
 		// Process all colonists with the required components.
 		//
-		// Action Interruption Policy: a non-interruptable action (every one but Sleep)
-		// runs to completion; AIDecisionSystem holds the task until it ends, unless the
-		// colonist loses the task another way (direct control, or a snap back onto the
-		// nav mesh), which clears the action with it. When AIDecisionSystem switches away
-		// from an interruptable one, it clears the action with the task, and nothing
-		// resumes: an action paying at its end pays nothing, and one paying along keeps
-		// what it has paid.
+		// Action Interruption Policy: a non-interruptable action (a short one: an eat, a drink,
+		// a relief, a harvest cut) runs to completion; AIDecisionSystem holds the task until it
+		// ends, unless the colonist loses the task another way (direct control, or a snap back
+		// onto the nav mesh), which clears the action with it. When AIDecisionSystem switches
+		// away from an interruptable one (Sleep, Craft, Build, Deconstruct), it clears the action
+		// with the task, and the action itself does not resume: one paying at its end pays
+		// nothing, one paying along keeps what it has paid, and a craft's or build's work stays
+		// on its job or blueprint for whoever takes it up next.
 		for (auto [entity, position, task, action, needs, memory, inventory] :
 			 world->view<Position, Task, Action, NeedsComponent, Memory, Inventory>()) {
 
@@ -331,7 +332,7 @@ namespace ecs {
 			const CraftingEffect& effect = action.craftingEffect();
 			const WorkQueue*	  queue = world->getComponent<WorkQueue>(static_cast<EntityID>(effect.stationEntityId));
 			const CraftingJob*	  job = queue != nullptr ? queue->getNextJob() : nullptr;
-			return job != nullptr && job->recipeDefName == effect.recipeDefName && job->completed > 0;
+			return job != nullptr && job->recipeDefName == effect.recipeDefName && (job->completed > 0 || job->workDone > 0.0F);
 		}
 		return false;
 	}

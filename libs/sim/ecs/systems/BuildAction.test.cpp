@@ -183,7 +183,7 @@ namespace ecs::test {
 
 		const auto& action = *world->getComponent<Action>(builder);
 		EXPECT_TRUE(ecs::testing::isPerforming(action, "build"));
-		EXPECT_FALSE(action.interruptable);
+		EXPECT_TRUE(action.interruptable);
 		EXPECT_FLOAT_EQ(action.targetPosition.x, 3.0F);
 		EXPECT_FLOAT_EQ(action.targetPosition.y, 4.0F);
 

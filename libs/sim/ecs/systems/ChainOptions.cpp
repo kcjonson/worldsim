@@ -1000,6 +1000,13 @@ namespace ecs {
 		trace.options.push_back(option);
 	}
 
+	uint8_t AIDecisionSystem::rungOf(const Need& need) const {
+		if (need.isCritical()) {
+			return m_rungs.criticalNeed;
+		}
+		return need.isUrgent() ? m_rungs.urgentNeed : m_rungs.ordinaryNeed;
+	}
+
 	void AIDecisionSystem::addNeedOptions(
 		const ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace, const ChainProgress* arriving
 	) {
@@ -1043,7 +1050,8 @@ namespace ecs {
 				continue;
 			}
 			// On the rung of the most pressing need it serves, and shown by the need that set that rung: a critical need
-			// before any other, the earliest in the creature's list within that (as two tied need options rank).
+			// before an urgent one, an urgent one before any other, the earliest in the creature's list within that (as two
+			// tied need options rank).
 			const Need* shown = nullptr;
 			std::size_t shownSlot = 0;
 			const char* label = "";
@@ -1055,8 +1063,8 @@ namespace ecs {
 					continue;
 				}
 				const Need& need = decision.needs.at(slot);
-				const bool	presses = shown == nullptr || (need.isCritical() && !shown->isCritical()) ||
-								 (need.isCritical() == shown->isCritical() && slot < shownSlot);
+				const bool	presses =
+					 shown == nullptr || need.level() > shown->level() || (need.level() == shown->level() && slot < shownSlot);
 				if (presses) {
 					shown = &need;
 					shownSlot = slot;
@@ -1068,7 +1076,7 @@ namespace ecs {
 			option.needValue = shown->value;
 			option.threshold = shown->seekThreshold;
 			option.critical = shown->isCritical();
-			option.tier = option.critical ? m_rungs.criticalNeed : m_rungs.ordinaryNeed;
+			option.tier = rungOf(*shown);
 			option.needsServed = static_cast<uint8_t>(std::popcount(served.needs));
 			option.reason = label;
 			offerChain(decision, {.chain = served.chain, .kind = ChainEntryKind::Need, .needs = served.needs}, option, served.chain.index, trace);
@@ -1099,7 +1107,7 @@ namespace ecs {
 				option.status = OptionStatus::Satisfied;
 			} else {
 				option.critical = need.isCritical();
-				option.tier = option.critical ? m_rungs.criticalNeed : m_rungs.ordinaryNeed;
+				option.tier = rungOf(need);
 				option.needsServed = 1;
 				option.status = OptionStatus::NoRowApplies;
 			}

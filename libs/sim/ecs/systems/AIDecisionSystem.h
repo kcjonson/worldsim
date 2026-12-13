@@ -880,6 +880,9 @@ private:
 	/// The creature's chains, by its appearance's definition; none for a creature the library does not know.
 	[[nodiscard]] const CreatureChains* creatureOf(EntityID entity) const;
 
+	/// The rung a need's option is on, by its level: critical_need, urgent_need, or ordinary_need.
+	[[nodiscard]] uint8_t rungOf(const struct Need& need) const;
+
 	/// With `arriving`, only its own chain and the chains serving a need it serves are offered.
 	void addNeedOptions(
 		const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace, const ChainProgress* arriving = nullptr
