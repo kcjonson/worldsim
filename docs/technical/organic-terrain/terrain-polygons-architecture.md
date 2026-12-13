@@ -335,13 +335,13 @@ Per river channel that intersects the extended region:
    joint, a half-width past the bend's radius) is replaced by its nonzero union with itself
    (`geometry::unionOfFills` with `OutlineDetail::Exact`), which is the water it covers, as
    simple rings. Exact skips the union's own 100 mm simplify and keeps the stroke's vertices,
-   so the border crossings pinned in step 8 are bit-identical to a neighbor chunk that sees
-   no fold and strokes the same edges. A hole in that
-   union under the loop area floor is a pocket where the crossed banks cancel and is filled;
-   a larger one (land the reach loops round, not yet seen) is drawn as water and logged,
-   since Channel rings are solid.
-8. Quantize, simplify at 100 mm, validate `isSimple`, store in `rings`, clip a copy to
-   `navRings`.
+   so its border crossings, pinned in step 8, are bit-identical to those of a neighbor chunk
+   that sees no fold and strokes the same edges. A hole in that union under the loop area
+   floor is a pocket where the crossed banks cancel and is filled; a larger one (land the
+   reach loops round, not yet seen) is drawn as water and logged, since Channel rings are
+   solid.
+8. Quantize, clip to the extended region with border crossings pinned to the 16 m lattice,
+   simplify at 100 mm, validate `isSimple`, store in `rings`, clip a copy to `navRings`.
 
 **Confluences** (channel meets channel) need no boolean. The two ribbons overlap, the
 renderer fills both with the same water, nav treats Channel rings as solid containment
