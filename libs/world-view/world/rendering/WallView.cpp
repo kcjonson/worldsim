@@ -2987,10 +2987,11 @@ namespace worldview {
 
 		/// Section 8.4, the order within a strip. The parts come in the order built, lowest first, and stay in it where
 		/// two of them meet and their grounds touch, so a step face and its strokes lie over the lower cap they stand
-		/// on. Two that do not, and whose drawings overlap on the screen, one's ground wholly north of the other's across one of the lines
-		/// of `slopes`, paint the northern one first whatever their heights: a low wall's cap, lifted onto the face of
-		/// a taller wall behind it, is over that face. Wireframes follow every part that stands. Where the rules run in a ring (section 8.4) the ring's
-		/// farthest region does not wait for the region the ring puts before it, and every other rule holds.
+		/// on. Two that do not, and whose drawings overlap on the screen, one's ground wholly north of the other's
+		/// across one of the lines of `slopes`, paint the northern one first whatever their heights: a low wall's cap,
+		/// lifted onto the face of a taller wall behind it, is over that face. Wireframes follow every part that
+		/// stands. Where the rules run in a ring, one rule of the ring goes, a meeting pair's before a nearer-over-farther
+		/// one, and every other rule holds.
 		void paintNearerLast(
 			StripMesh&					  strip,
 			std::span<const PaintedPart>  parts,
@@ -3016,8 +3017,20 @@ namespace worldview {
 				}
 				return false;
 			};
+			// Why one run paints before another, the rule soonest given up first: a ring of rules is opened at the one
+			// of its rules soonest given up.
+			enum class Rule : std::uint8_t {
+				Beside,	   // neither is over the other, and the built order stands
+				StandsOn,  // regions that meet, the lower first
+				Nearer,	   // the farther first
+				OneRegion, // parts of one region, in the order built
+			};
+			struct Wait {
+				std::size_t earlier = 0;
+				Rule		rule = Rule::Beside;
+			};
 			// before[later] holds each run that paints before `later`.
-			std::vector<std::vector<std::size_t>> before(standing);
+			std::vector<std::vector<Wait>> before(standing);
 			bool								  moved = false;
 			for (std::size_t first = 0; first < standing; ++first) {
 				for (std::size_t second = first + 1; second < standing; ++second) {
@@ -3029,7 +3042,7 @@ namespace worldview {
 					// third between them in this strip they meet somewhere else, and here the nearer is over the farther.
 					const bool meet = regionsMeet[earlyRegion * regionCount + lateRegion] != 0 && !northOf(early, late, kApart) && !northOf(late, early, kApart);
 					if (earlyRegion == lateRegion || meet) {
-						before[second].push_back(first);
+						before[second].push_back({first, earlyRegion == lateRegion ? Rule::OneRegion : Rule::StandsOn});
 						continue;
 					}
 					const bool overlap = static_cast<double>(std::min(early.maxX, late.maxX)) - static_cast<double>(std::max(early.minX, late.minX)) > kApart &&
@@ -3039,10 +3052,12 @@ namespace worldview {
 					}
 					// Two side by side are north of each other across one line and another, and neither is over the
 					// other: the built order stands for them.
-					if (northOf(early, late, -kApart)) {
-						before[second].push_back(first);
-					} else if (northOf(late, early, -kApart)) {
-						before[first].push_back(second);
+					const bool earlyIsNorth = northOf(early, late, -kApart);
+					const bool lateIsNorth = northOf(late, early, -kApart);
+					if (earlyIsNorth) {
+						before[second].push_back({first, lateIsNorth ? Rule::Beside : Rule::Nearer});
+					} else if (lateIsNorth) {
+						before[first].push_back({second, Rule::Nearer});
 						moved = true;
 					}
 				}
@@ -3056,7 +3071,7 @@ namespace worldview {
 				std::size_t next = standing;
 				for (std::size_t run = 0; run < standing && next == standing; ++run) {
 					if (painted[run] == 0 &&
-						std::all_of(before[run].begin(), before[run].end(), [&](std::size_t earlier) { return painted[earlier] != 0; })) {
+						std::all_of(before[run].begin(), before[run].end(), [&](const Wait& wait) { return painted[wait.earlier] != 0; })) {
 						next = run;
 					}
 				}
@@ -3069,21 +3084,27 @@ namespace worldview {
 					while (placeInRing[at] == standing) {
 						placeInRing[at] = ring.size();
 						ring.push_back(at);
-						at = *std::find_if(before[at].begin(), before[at].end(), [&](std::size_t earlier) { return painted[earlier] == 0; });
+						at = std::find_if(before[at].begin(), before[at].end(), [&](const Wait& wait) { return painted[wait.earlier] == 0; })->earlier;
 					}
 					ring.erase(ring.begin(), ring.begin() + static_cast<std::ptrdiff_t>(placeInRing[at]));
-					// Nothing of the ring is behind its farthest run, so what it waits for there is no nearer-over-farther
-					// rule: that one rule goes, and the rest of the ring and all outside it keep theirs.
-					std::size_t farthest = 0;
+					// Each run of the ring waits for the next. One of those rules goes: the soonest given up, and of
+					// two alike the one whose waiting run is farther, or built earlier when as far, where the stroke
+					// it loses is most likely under something nearer. The rest of the ring and all outside it hold.
+					const auto waitAt = [&](std::size_t place) {
+						std::vector<Wait>& waits = before[ring[place]];
+						const std::size_t  next = ring[(place + 1) % ring.size()];
+						return std::find_if(waits.begin(), waits.end(), [&](const Wait& wait) { return wait.earlier == next; });
+					};
+					const auto givenUp = [&](std::size_t place) {
+						return std::tuple(waitAt(place)->rule, strip.runs[ring[place]].groundNorth[0], ring[place]);
+					};
+					std::size_t opened = 0;
 					for (std::size_t place = 1; place < ring.size(); ++place) {
-						const StripMesh::Run& one = strip.runs[ring[place]];
-						const StripMesh::Run& other = strip.runs[ring[farthest]];
-						if (one.groundNorth[0] < other.groundNorth[0] || (one.groundNorth[0] == other.groundNorth[0] && ring[place] < ring[farthest])) {
-							farthest = place;
+						if (givenUp(place) < givenUp(opened)) {
+							opened = place;
 						}
 					}
-					std::vector<std::size_t>& waits = before[ring[farthest]];
-					waits.erase(std::find(waits.begin(), waits.end(), ring[(farthest + 1) % ring.size()]));
+					before[ring[opened]].erase(waitAt(opened));
 					continue;
 				}
 				painted[next] = 1;
