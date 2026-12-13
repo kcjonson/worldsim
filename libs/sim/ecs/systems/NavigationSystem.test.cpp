@@ -70,6 +70,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
@@ -4031,7 +4032,7 @@ TEST_F(NavigationSystemTest, WalkerShovedIntoAnObstacleKeepsItsTask) {
 		world.addComponent<AgentRadius>(colonist, AgentRadius{kAgentRadius, 1.0F});
 		settle(nav);
 		NeedsComponent& needs = *world.getComponent<NeedsComponent>(colonist);
-		for (const NeedType need : {NeedType::Hunger, NeedType::Thirst, NeedType::Energy, NeedType::Bladder, NeedType::Digestion}) {
+		for (const std::string_view need : {"hunger", "thirst", "energy", "bladder", "digestion"}) {
 			needs.get(need).value = 100.0F;
 		}
 		ai.enterControl(colonist);
@@ -4445,7 +4446,7 @@ namespace {
 			world.addComponent<Colonist>(colonist, Colonist{"Walker"});
 			world.addComponent<AgentRadius>(colonist, AgentRadius{kAgentRadius, 1.0F});
 			NeedsComponent& needs = *world.getComponent<NeedsComponent>(colonist);
-			for (const NeedType need : {NeedType::Hunger, NeedType::Thirst, NeedType::Energy, NeedType::Bladder, NeedType::Digestion}) {
+			for (const std::string_view need : {"hunger", "thirst", "energy", "bladder", "digestion"}) {
 				needs.get(need).value = 100.0F;
 			}
 			ai->enterControl(colonist);
@@ -4808,7 +4809,7 @@ namespace {
 	constexpr std::uint32_t kTestWaterDefId = 1002;
 
 	// A Human the real AI drives on its own (no move order), offered the shipped chains: needs met but the one given.
-	EntityID needyColonist(WalkRig& rig, glm::vec2 at, NeedType need, float value) {
+	EntityID needyColonist(WalkRig& rig, glm::vec2 at, std::string_view need, float value) {
 		if (rig.chains.evaluator == nullptr) {
 			rig.world.registerSystem<ActionSystem>(ecs::testing::shippedActions(), 1234u);
 			rig.chains = ecs::testing::WiredChains::of(
@@ -4823,8 +4824,8 @@ namespace {
 		rig.world.addComponent<Appearance>(colonist, Appearance{"Human"});
 		rig.world.addComponent<Action>(colonist, Action{});
 		NeedsComponent& needs = *rig.world.getComponent<NeedsComponent>(colonist);
-		for (const NeedType n : {NeedType::Hunger, NeedType::Thirst, NeedType::Energy, NeedType::Bladder, NeedType::Digestion}) {
-			needs.get(n).value = n == need ? value : 100.0F;
+		for (const std::string_view other : {"hunger", "thirst", "energy", "bladder", "digestion"}) {
+			needs.get(other).value = other == need ? value : 100.0F;
 		}
 		return colonist;
 	}
@@ -4848,7 +4849,7 @@ TEST_F(NavigationSystemTest, FarColonistReachesWaterItKnows) {
 	meshBand(rig.world, {home, water});
 	rig.start();
 
-	const EntityID	colonist = needyColonist(rig, {110.0F, 0.0F}, NeedType::Thirst, 10.0F);
+	const EntityID	colonist = needyColonist(rig, {110.0F, 0.0F}, "thirst", 10.0F);
 	rig.world.getComponent<Memory>(colonist)->rememberWorldEntity(
 		water, kTestWaterDefId, static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Drinkable)));
 
@@ -4875,7 +4876,7 @@ TEST_F(NavigationSystemTest, FarColonistDoesNotHoldForWaterNobodyWalkedTo) {
 	addColonist(rig.world, {0.0F, 0.0F}, "Home");
 	rig.start();
 
-	const EntityID colonist = needyColonist(rig, {110.0F, 0.0F}, NeedType::Thirst, 10.0F);
+	const EntityID colonist = needyColonist(rig, {110.0F, 0.0F}, "thirst", 10.0F);
 	rig.world.getComponent<Memory>(colonist)->rememberWorldEntity(
 		water, kTestWaterDefId, static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Drinkable)));
 	const Task& task = *rig.world.getComponent<Task>(colonist);
@@ -4887,7 +4888,7 @@ TEST_F(NavigationSystemTest, FarColonistDoesNotHoldForWaterNobodyWalkedTo) {
 	ASSERT_FALSE(rig.nav.inSimArea(water));
 	const EvaluatedOption* thirst = nullptr;
 	for (const EvaluatedOption& option : rig.world.getComponent<DecisionTrace>(colonist)->options) {
-		if (option.needType == NeedType::Thirst) {
+		if (option.needSlot == ecs::testing::shippedNeedSlot("thirst")) {
 			thirst = &option;
 		}
 	}
@@ -4934,7 +4935,7 @@ TEST_F(NavigationSystemTest, ColonistMovedOffItsRouteReplansFromWhereItIs) {
 TEST_F(NavigationSystemTest, TeleportOntoUnmeshedGroundMeshesOnArrival) {
 	WalkRig rig({0.0F, 0.0F});
 	rig.start();
-	const EntityID colonist = needyColonist(rig, {0.0F, 0.0F}, NeedType::Thirst, 100.0F);
+	const EntityID colonist = needyColonist(rig, {0.0F, 0.0F}, "thirst", 100.0F);
 	rig.world.update(0.1F);
 	const glm::vec2 unmeshed{300.0F, 300.0F};
 	ASSERT_FALSE(rig.nav.inSimArea(unmeshed));
@@ -4972,7 +4973,7 @@ TEST_F(NavigationSystemTest, WalkingRouteIsNotAskedAgainAsLimitsLand) {
 namespace {
 	const EvaluatedOption* thirstOption(World& world, EntityID colonist) {
 		for (const EvaluatedOption& option : world.getComponent<DecisionTrace>(colonist)->options) {
-			if (option.needType == NeedType::Thirst) {
+			if (option.needSlot == ecs::testing::shippedNeedSlot("thirst")) {
 				return &option;
 			}
 		}
@@ -4995,7 +4996,7 @@ TEST_F(NavigationSystemTest, WaterInGroundThatIsntComingIsSkipped) {
 	ASSERT_EQ(landChunks()->getChunk(world::worldToChunk({kUnmeshed.x, kUnmeshed.y})), nullptr) << "not loaded";
 	EXPECT_FALSE(rig.nav.connected({0.0F, 0.0F}, kUnmeshed));
 
-	const EntityID colonist = needyColonist(rig, {0.0F, 0.0F}, NeedType::Thirst, 10.0F);
+	const EntityID colonist = needyColonist(rig, {0.0F, 0.0F}, "thirst", 10.0F);
 	rememberWater(rig.world, colonist, kUnmeshed);
 	const Task& task = *rig.world.getComponent<Task>(colonist);
 	for (int i = 0; i < 20; ++i) {
@@ -5020,7 +5021,7 @@ TEST_F(NavigationSystemTest, FartherReachableWaterBeatsNearerWaterInGroundThatIs
 	ASSERT_EQ(landChunks()->getChunk(world::worldToChunk({gone.x, gone.y})), nullptr);
 	ASSERT_TRUE(rig.nav.inSimArea(meshed));
 
-	const EntityID colonist = needyColonist(rig, at, NeedType::Thirst, 10.0F);
+	const EntityID colonist = needyColonist(rig, at, "thirst", 10.0F);
 	rememberWater(rig.world, colonist, gone);
 	rememberWater(rig.world, colonist, meshed);
 	rig.world.update(0.1F);
@@ -5108,7 +5109,7 @@ TEST_F(NavigationSystemTest, LongMoveOrderKeepsItsGroundWhileTheCameraWanders) {
 	world.registerSystem<MovementSystem>();
 	world.registerSystem<PhysicsSystem>();
 	NeedsComponent& needs = *world.getComponent<NeedsComponent>(colonist);
-	for (const NeedType need : {NeedType::Hunger, NeedType::Thirst, NeedType::Energy, NeedType::Bladder, NeedType::Digestion}) {
+	for (const std::string_view need : {"hunger", "thirst", "energy", "bladder", "digestion"}) {
 		needs.get(need).value = 100.0F;
 	}
 	ai.enterControl(colonist);

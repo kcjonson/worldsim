@@ -95,6 +95,7 @@ World mechanics, rooms, resources, and entity interactions.
 | [Weather](./game-systems/world/weather.md) | Daily temperature, rain, frost, heat waves, and dry spells at a place and date, from climate normals plus variation; expected versus actual |
 | [Groundwater](./game-systems/world/groundwater.md) | How wet the ground is at a spot: set by nearby water, elevation, soil, and rain; read by farming and wild plants |
 | [Area Clearing](./game-systems/world/area-clearing.md) | The one shared behaviour that empties a drawn region (foundation, field, dumping zone, path), and the parameters each user sets |
+| [Terrain Relief](./game-systems/world/terrain-relief.md) | Undecided: how the land's shape shows in play (rock masses, cliff lines, or levels), chosen from dev previews of the height map |
 | [Wild Plant Spread](./game-systems/world/wild-plant-spread.md) | Wild plants spreading, regrowing, and colonizing open and tilled ground in play: weeds, density caps, and keeping play's changes to wild flora |
 
 ### Features
