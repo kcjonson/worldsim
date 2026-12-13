@@ -579,9 +579,21 @@ namespace worldview {
 		constexpr float kBlueprintLineSplitCosine = -0.5F;
 
 		/// Section 7.8: an end's face narrower than this many of the blueprint's line widths has its two end lines
-		/// within one line of each other, and is one line up its middle. It follows from the line's width, which is the
-		/// key; not a look value of its own.
-		constexpr double kEndFaceLineWidths = 2.0;
+		/// within one line of each other, no room between them, and is one line up its middle. It follows from the
+		/// line's width, which is the key; not a look value of its own.
+		constexpr double kEndFaceRoomLineWidths = 2.0;
+
+		/// Section 7.8: an unbuilt opening's outline on a face the lift has sheared sharp is drawn only with its two
+		/// long sides this many of the blueprint's line widths apart or more, three clear between them. Nearer, the
+		/// sides that close its ends lie along the long ones more than across them, and it is one line midway
+		/// (oneLineOf). Counted in the line's width, which is the key.
+		constexpr double kFaceOutlineRoomLineWidths = 4.0;
+
+		/// Section 7.8: a corner of such an outline that turns by more than 153.4 degrees, whose cosine this is
+		/// (2 / sqrt 5), runs out along the wall past the opening's end over twice as far as the long sides are apart,
+		/// at any width and any zoom: a spike, and the outline is one line midway. A shape of the corner, as
+		/// kBlueprintLineSplitCosine is.
+		constexpr float kOutlineSpikeCosine = -0.894427F;
 
 		/// The width of a blueprint's line in metres at the build's level: held at strokeMinimumPixels (section 7.8).
 		float blueprintLineWidthMeters(const WallBuild& build) {
@@ -616,6 +628,66 @@ namespace worldview {
 				appendAlong(run, false, plane, mesh, out);
 				from = corner;
 			}
+		}
+
+		/// Section 7.8: the first corner of `quad` whose turn is past the one `cosine` is of, or its size where it has
+		/// none. `quad` is an unbuilt opening's rectangle on a face as the screen has it, a parallelogram: square on a
+		/// wall that runs east to west, and sheared by the lift on any other, as sharp as a few degrees on the
+		/// taper-wide face of a wall that runs north to south.
+		std::size_t cornerPast(const std::array<glm::vec2, 4>& quad, float cosine) {
+			for (std::size_t corner = 0; corner < quad.size(); ++corner) {
+				const glm::vec2 before = quad[corner] - quad[(corner + quad.size() - 1) % quad.size()];
+				const glm::vec2 after = quad[(corner + 1) % quad.size()] - quad[corner];
+				if (glm::dot(before, after) < cosine * glm::length(before) * glm::length(after)) {
+					return corner;
+				}
+			}
+			return quad.size();
+		}
+
+		/// Section 7.8: the one line an outline round `quad` (cornerPast has its points) is where it would not read as
+		/// one. An outline with a corner cut square, a turn past kBlueprintLineSplitCosine, has the sides that close
+		/// its ends leaning along its long ones. With the long sides under kFaceOutlineRoomLineWidths line widths
+		/// apart, or a corner past kOutlineSpikeCosine at any width, those sides are a point past each end and not an
+		/// end. It is then one line midway between its two nearer sides, from end to end. None where the outline has
+		/// room and no spike, or no corner cut square: a rectangle's short sides close it at any width.
+		std::optional<std::array<glm::vec2, 2>> oneLineOf(const WallBuild& build, const std::array<glm::vec2, 4>& quad) {
+			if (cornerPast(quad, kBlueprintLineSplitCosine) == quad.size()) {
+				return std::nullopt;
+			}
+			// How far `point` lies from the line through `from` and `to`.
+			const auto apart = [](glm::dvec2 point, glm::dvec2 from, glm::dvec2 to) {
+				const glm::dvec2 along = to - from;
+				return std::abs(along.x * (point.y - from.y) - along.y * (point.x - from.x)) / glm::length(along);
+			};
+			const double acrossTheFace = apart(quad[3], quad[0], quad[1]);
+			const double acrossTheSpan = apart(quad[1], quad[0], quad[3]);
+			const double room = kFaceOutlineRoomLineWidths * static_cast<double>(blueprintLineWidthMeters(build));
+			const bool	 spike = cornerPast(quad, kOutlineSpikeCosine) != quad.size();
+			if (!spike && acrossTheFace >= room && acrossTheSpan >= room) {
+				return std::nullopt;
+			}
+			const auto midway = [&](std::size_t first, std::size_t second) { return (quad[first] + quad[second]) * 0.5F; };
+			if (acrossTheFace <= acrossTheSpan) {
+				return std::array<glm::vec2, 2>{midway(0, 3), midway(1, 2)};
+			}
+			return std::array<glm::vec2, 2>{midway(0, 1), midway(3, 2)};
+		}
+
+		/// Section 7.8: the closed outline round `quad` (cornerPast has its points). A closed line is mitred at every
+		/// corner, as far out as the feather's mitre limit at a sharp one, four line offsets past the corner. So a ring
+		/// with a sharp corner is opened there and drawn as an open line is, cut square at each such turn.
+		void appendBlueprintOutline(const WallBuild& build, const std::array<glm::vec2, 4>& quad, const LiftPlane& plane, WorkMesh& out) {
+			const std::size_t sharp = cornerPast(quad, kBlueprintLineSplitCosine);
+			if (sharp == quad.size()) {
+				appendBlueprintStroke(build, quad, true, plane, out);
+				return;
+			}
+			std::array<glm::vec2, 5> opened{};
+			for (std::size_t point = 0; point < opened.size(); ++point) {
+				opened[point] = quad[(sharp + point) % quad.size()];
+			}
+			appendBlueprintStroke(build, opened, false, plane, out);
 		}
 
 		/// The slab of its wall an opening takes, in millimetres up the wall.
@@ -1392,7 +1464,7 @@ namespace worldview {
 					// long face's own end line stands beside it.
 					const glm::dvec2 before = ends[end].centre - side * half;
 					const glm::dvec2 after = ends[end].centre + side * half;
-					if (half * 0.002 >= kEndFaceLineWidths * static_cast<double>(width)) {
+					if (half * 0.002 >= kEndFaceRoomLineWidths * static_cast<double>(width)) {
 						outlineOf(before, after, true, !longFace);
 					} else if (!longFace) {
 						const std::array<glm::vec2, 4> ring{
@@ -2555,6 +2627,11 @@ namespace worldview {
 			/// Section 7.8: an unbuilt opening is its lines, over a standing wall drawn whole or in its wall's wireframe.
 			/// On the cap, where its notch draws at this level, the notch's edges, and the outline of its whole width
 			/// where it does not; on each face that shows, the outline of its elevation between its sill and its head.
+			/// A face's outline is cut square at a sharp corner (appendBlueprintOutline). Where it would not read as an
+			/// outline (oneLineOf: its long sides too near, or its corners spikes), as on the face of a wall that runs
+			/// near north to south, it is one line along the face, and no line where the opening reaches the cap: its
+			/// lines on the cap mark it, and one more along the face beside them, set off down the wall by half the
+			/// lift, would read as their edge drawn twice.
 			/// Section 8.2: each line is a stroke on the cap or on a face, sorted by the stretch of itself it runs along.
 			/// One on a wireframe wall is drawn with the wireframe, at the wall's full height, and not with the wall
 			/// rising inside it; there the wall's own lines are drawn already, and the opening adds only those of its
@@ -2607,8 +2684,12 @@ namespace worldview {
 						const LiftPlane				   plane = planeOfFace(onIt, plan.from, plan.to);
 						const bool					   sill = plan.from > 0.0;
 						const bool					   head = plan.to < 1.0;
-						if (!how.wireframe || (sill && head)) {
-							line(onIt, true, plane);
+						if (const std::optional<std::array<glm::vec2, 2>> oneLine = oneLineOf(build, onIt)) {
+							if (!plan.reachesTheCap()) {
+								line(*oneLine, false, plane);
+							}
+						} else if (!how.wireframe || (sill && head)) {
+							appendBlueprintOutline(build, onIt, plane, out);
 						} else if (head) {
 							line(std::array<glm::vec2, 4>{onIt[0], onIt[3], onIt[2], onIt[1]}, false, plane);
 						} else if (sill) {
