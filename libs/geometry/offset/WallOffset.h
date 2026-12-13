@@ -252,12 +252,19 @@ namespace geometry {
 	// RegionEdge::notch on an edge of no notch.
 	inline constexpr std::size_t kNoNotch = static_cast<std::size_t>(-1);
 
+	// RegionEdge::across on an edge that is no seam.
+	inline constexpr std::size_t kNoWallAcross = static_cast<std::size_t>(-1);
+
 	struct RegionEdge {
 		Vec2i64		   from;
 		Vec2i64		   to;
-		std::size_t	   index = 0; // the segment, as OutlineEdge's
+		// The segment, as OutlineEdge's. A Seam's is the wall on its own side, as `across` is the one on the other:
+		// the segment whose ring the edge is of, a junction's ring its owner.
+		std::size_t	   index = 0;
 		RegionEdgeKind kind	 = RegionEdgeKind::Wall;
 		std::size_t	   notch = kNoNotch; // a Jamb's or Leaf's notch, as notchOutline was given it
+		// A Seam's wall on its other side: the segment whose ring lies across it, a junction's ring its owner.
+		std::size_t across = kNoWallAcross;
 	};
 
 	// A graph's rings split into regions, each outlined on its own.
@@ -271,16 +278,12 @@ namespace geometry {
 		std::vector<std::vector<std::vector<RegionEdge>>> regions;
 	};
 
-	// Per junction of the bands, its incident segment of the greatest `rank`
-	// (one per segment), ties to the lowest index: the owner where the tallest
-	// wall takes its corner.
-	std::vector<std::size_t> junctionOwnersByRank(const WallBands& bands, std::span<const std::uint32_t> rank);
-
 	// The outlines of the regions `regionOf` (one region index per segment) cuts a
 	// graph into, from the rings wallPiecesAndOutline walks: an edge cancels only
 	// between two rings of one region, so each region's outline is closed and the
-	// edges between regions remain, as Seam edges, on both sides. It takes
-	// wallPiecesAndOutline's corner rule, so regions meet with no sliver. A
+	// edges between regions remain, as Seam edges, on both sides, each naming the
+	// wall across it. It takes wallPiecesAndOutline's corner rule, so regions meet
+	// with no sliver. A
 	// junction goes to the region of `junctionOwner`'s segment for it (one per
 	// junction of the bands, each incident to its junction). With every segment
 	// in one region the loops are the outline wallPiecesAndOutline gives, edge
