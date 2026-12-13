@@ -3044,7 +3044,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Deleted: none.
     - Must pass: review.
     - Depends on: 44.
-    - Done (2026-12-13): `config-loading.md` names the seven rungs the decision ranks on (`low_mood` among them), what
+    - Done (2026-12-13, PR 679): `config-loading.md` names the seven rungs the decision ranks on (`low_mood` among them), what
       the load hands the game, and the row conditions compiled at load; `main-loop-timing.md` the per-update caches,
       the chain runner as the claim index's other reader, and the switch gate by rung; `task-claims.md` the carry-in,
       the craft's slot claim on `craft_at_station`'s `do`, cargo handed between gathering legs, and the work entries'

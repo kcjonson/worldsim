@@ -97,7 +97,7 @@ What ticket 44 did not verify, as #667 records it: no scenario scripts were run 
 
 ### Ticket 45: the docs
 
-The docs brought to the code on `main`: `config-loading.md` (the seven rungs the decision ranks on, `low_mood` among them; what the load hands the game; row conditions compiled at load), `main-loop-timing.md` (the per-update caches, the claim index's readers, the switch gate by rung), `task-claims.md` (function names: the carry-in, the craft's slot claim, cargo handed between legs, the source queries), `colonist-task-arbitration.md` (the ladder with `low_mood`, the classification by root goal), and the stale names in `priority-config.md`, `decision-trace.md`, `crafting-provisioning-architecture.md`, `interruptable-crafts.md`, `sim-cli.md`, `queries-and-chains.md`, and the plan's own "What exists now".
+#679. The docs brought to the code on `main`: `config-loading.md` (the seven rungs the decision ranks on, `low_mood` among them; what the load hands the game; row conditions compiled at load), `main-loop-timing.md` (the per-update caches, the claim index's readers, the switch gate by rung), `task-claims.md` (function names: the carry-in, the craft's slot claim, cargo handed between legs, the source queries), `colonist-task-arbitration.md` (the ladder with `low_mood`, the classification by root goal), and the stale names in `priority-config.md`, `decision-trace.md`, `crafting-provisioning-architecture.md`, `interruptable-crafts.md`, `sim-cli.md`, `queries-and-chains.md`, and the plan's own "What exists now".
 
 ## Related Documentation
 
