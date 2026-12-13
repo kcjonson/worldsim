@@ -239,7 +239,9 @@ namespace geometry {
 		// another rounded point; the next pass sees that incidence and splits
 		// again. The loop terminates because every split strictly shortens a
 		// segment and points live on the finite integer-mm grid, so the supply of
-		// distinct interior points is bounded.
+		// distinct interior points is bounded: a cut lies in its segment's box
+		// (clampToBox) and is never an end, so each piece's squared length, an
+		// integer, is below its parent's, and every chain of splits ends.
 		bool					  changed  = !work.empty();
 		std::vector<Vec2i64>&	  cuts	   = ws.cuts;
 		std::vector<WorkSegment>& next	   = ws.next;

@@ -1,7 +1,7 @@
 # Scenario 27: Landing sites
 
 **Status:** ready  
-**Last verified:** 2026-11-20, every step as now written on RelWithDebInfo with injected input (step 7's and 9's open land and water clicks taken after step 13's zoom, once the first land point chosen turned out to be water)
+**Last verified:** 2026-12-12, steps 16 to 20 at the Quick Start landing once its folded river kept its water; 2026-11-20, every other step as now written on RelWithDebInfo with injected input (step 7's and 9's open land and water clicks taken after step 13's zoom, once the first land point chosen turned out to be water)
 
 The world creator suggests good landing sites as markers on the globe, and a landing comes down beside the river or lake that made the spot good. Spec: [landing-sites.md](../../technical/landing-sites.md).
 
@@ -27,4 +27,8 @@ Launch `world-sim --background --no-settings` (RelWithDebInfo); the dev server i
 14. Read until `cameraMoving` is false, click a shown marker, then Confirm Landing Site (`btn_wc_accept`) and Begin Descent (`btn_begin_descent`): the game loads.
 15. Read `landing`: `feature` is the marker's kind, `river` or `lake`, `featureDistanceMeters` is between 27 and 33, and the water is in sight of the crew, who stand back from its bank on dry ground.
 16. Exit, relaunch with `--no-settings`, and click Quick Start (`btn_enter_expedition`, then `menu_quick_start`): the world creator is not involved, `landing` reads `biome` TemperateDeciduousForest, `feature` `river`, and `landingLatDeg`, `landingLonDeg`, `spawnXMeters`, `spawnYMeters`, and `featureDistanceMeters` match the table in the spec's [section 8](../../technical/landing-sites.md#8-quick-starts-landing).
-17. Relaunch with `--no-settings` and generate a planet as in step 3: no markers on the globe (`markersShown` false), and site 0 is still selected. Stop the turning, zoom in on a site so its own tile is wide under the pointer (scroll in over it, then read until `cameraMoving` is false), and click at its `x`, `y`: an ordinary pick, which lands on that site, so `suggestedIndex` is the site's index and `landingLatDeg`/`landingLonDeg` are its `latDeg`/`lonDeg`, while `pickLatDeg`/`pickLonDeg` are the click's.
+17. Turn reveal on: `/api/dev/reveal?on=1`.
+18. Jump to `/api/control?action=camera&x=0&y=0&zoom=0.25`: the river south and east of the drop draws as blue water along its whole length, the hairpin at the origin included, never a dry tan channel.
+19. Read `/api/dev/ground?pts=53,-8;53,24;0,0`: `inWater` is true at all three, (53, -8) in the hairpin's north leg, (53, 24) in its south leg, and (0, 0) in the fold.
+20. Read `/api/dev/flora?rect=40,-14,66,0`, `...rect=40,18,66,30` and `...rect=-6,-6,6,6`, the two legs and the fold: `trees` is 0 in each.
+21. Relaunch with `--no-settings` and generate a planet as in step 3: no markers on the globe (`markersShown` false), and site 0 is still selected. Stop the turning, zoom in on a site so its own tile is wide under the pointer (scroll in over it, then read until `cameraMoving` is false), and click at its `x`, `y`: an ordinary pick, which lands on that site, so `suggestedIndex` is the site's index and `landingLatDeg`/`landingLonDeg` are its `latDeg`/`lonDeg`, while `pickLatDeg`/`pickLonDeg` are the click's.

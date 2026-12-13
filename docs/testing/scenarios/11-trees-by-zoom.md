@@ -1,7 +1,7 @@
 # Scenario 11: trees by zoom
 
 **Status:** draft  
-**Last verified:** 2026-11-13, step 2 with reveal on; 2026-11-11, steps 1 to 3, 5 to 8 and 10; step 4 by camera calls, step 9 not driven; step 8 again on 2026-12-12 at the Quick Start landing the astronomical unit change moved
+**Last verified:** 2026-12-12, steps 1 to 8 and 10 (step 4 by camera calls, step 9 not driven: Bob took no felling task in 3 minutes) with the landing river drawn as water; 2026-11-13, step 2 with reveal on; 2026-11-11, steps 1 to 3, 5 to 8 and 10; step 4 by camera calls, step 9 not driven; step 8 again on 2026-12-12 at the Quick Start landing the astronomical unit change moved
 
 Trees draw at every zoom step from the detail level that fits it, never vanish while the camera moves, sort against colonists, select, and drop wood. Spec: [tree-variety.md](../../technical/asset-system/tree-variety.md).
 
