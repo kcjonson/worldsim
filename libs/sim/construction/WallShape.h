@@ -16,13 +16,17 @@
 
 namespace construction {
 
-	/// An opening on a built wall, drawn over its wall: where its clear width runs on the centreline.
+	/// An opening on a built wall, drawn over its wall: where its clear width runs on the centreline, how far its
+	/// leaf or glass stands from that line on each side, and where it starts and ends up the wall.
 	struct WallNotchSpec {
 		OpeningId		  opening = kInvalidOpening;
 		SegmentId		  segment = kInvalidSegment;
 		geometry::Vec2i64 from;
 		geometry::Vec2i64 to;
 		std::int64_t	  wallHalfMm = 0;
+		std::int64_t	  openingHalfMm = 0;
+		std::int64_t	  sillMm = 0;
+		std::int64_t	  headMm = 0;
 		bool			  door = false;
 		bool			  built = false;
 	};

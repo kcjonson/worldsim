@@ -1,11 +1,11 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 24 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20, 22, and 23); steps 1, 3, 4, 6, 7, 19, 20, 22, and 23 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 24 to 30 and 32 to 39 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 24 to 30, 32 to 37, and 40 to 42 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; the same day, on the build where a far wall is a line and a far floor's edge is its own colour: steps 1 to 4, 6, 13, 14, step 19's zoom 1.5, 20 to 22, and 30 to 33 in a fresh game by dev verbs, step 13's edit made in the source file and restaged, the look read from screenshots at zooms 0.25, 1, 1.5, 2, and 3; and steps 1, 3, 4, 6, 20 to 22, 30, and 31 once more in a fresh game, on the build where two lines alone at a corner are one mitred stroke, the look read from screenshots at zooms 0.25, 1, 2, and 3; steps 43 to 75 in a fresh game after steps 1 and 32, the strip's cards read from `/api/ui/tree`, the placements from `what=construction`, the refusal from `what=drawing` and a screenshot, with `/api/ui/lint` at 0 in the door and window tools
+**Last verified:** 2026-12-11: steps 1 to 24 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20, 22, and 23); steps 1, 3, 4, 6, 7, 19, 20, 22, and 23 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 24 to 30 and 32 to 39 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 24 to 30, 32 to 37, and 40 to 42 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; the same day, on the build where a far wall is a line and a far floor's edge is its own colour: steps 1 to 4, 6, 13, 14, step 19's zoom 1.5, 20 to 22, and 30 to 33 in a fresh game by dev verbs, step 13's edit made in the source file and restaged, the look read from screenshots at zooms 0.25, 1, 1.5, 2, and 3; and steps 1, 3, 4, 6, 20 to 22, 30, and 31 once more in a fresh game, on the build where two lines alone at a corner are one mitred stroke, the look read from screenshots at zooms 0.25, 1, 2, and 3; steps 43 to 74 in a fresh game after steps 1 and 32, the strip's cards read from `/api/ui/tree`, the placements from `what=construction`, the refusal from `what=drawing` and a screenshot, with `/api/ui/lint` at 0 in the door and window tools; the same day, on the build where a door or window sits in its notch: steps 1, 6, and 7 in a fresh game by dev verbs, step 51's look from an unbuilt Thin door and Thick window set on a built wall by dev verbs, and steps 75 to 95 in a fresh game, the look read from screenshots at zooms 2, 3, 6, 8, and 20 and the log from `/stream/logs`; 2026-12-12: steps 75 to 98 in a fresh game by dev verbs, every wall and opening set first and the looks then read from screenshots at zooms 2, 3, 6, and 20, with the log from `/stream/logs`
 
 Built walls stand as short prisms: a cap inset along each wall's sides and square at a free end,
 toned faces on the sides that face the viewer, mitres at corners and joins with no seam, a highlight
-along the lit cap edges, an outline, and doors and windows across the cap, every line of it smooth at any angle at every zoom. A wall is drawn from a view built for the camera's zoom: far out it is a line in its own colour, a pixel wide at the least, and a floor's edge the same, with none of the near-black outline of the default zoom. Walls still being built stay flat. The look can be tuned while
+along the lit cap edges, an outline, and doors and windows set in a notch at their own thickness, every line of it smooth at any angle at every zoom. A wall is drawn from a view built for the camera's zoom: far out it is a line in its own colour, a pixel wide at the least, and a floor's edge the same, with none of the near-black outline of the default zoom. Walls still being built stay flat. The look can be tuned while
 the game runs. A door or window has its own thickness, picked in its tool from Thin, Regular, and Thick and kept through a split of its wall; one thicker than its wall is refused. An item taller than a wall is refused inside a room and stands outdoors. A built foundation is a floor in its own colour, laid in boards along its longest edge, with a step's thin face below its south edges; an unbuilt one is the wireframe of that slab over its faint fill. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
 
 ---
@@ -44,10 +44,12 @@ stand over parts of it.
 5. At zoom 3, a Standard wall's east and west faces, its outline, and its highlight are each a pixel wide or more;
    the highlight runs along the north and west cap edges only.
 6. `opening?type=Door&pt=16.5,1&built=1` and `opening?type=Window&pt=17.5,5&built=1` (by point: step 4
-   split the north and south walls into new ids): the door and the window draw across the whole cap, the
-   window's glass between its frame.
+   split the north and south walls into new ids): at each the wall's outline steps in on both sides and
+   the cap narrows to the door or the window, whose glass shows between its frame; on the south wall's
+   face under the window, the glass again, a lighter strip (the sill's top), then the wall.
 7. `opening?type=Door&seg=2&t=0.5&built=0` (segment 2 is the east wall, which step 4 left whole): an
-   unbuilt door on the built east wall draws see-through over the cap.
+   unbuilt door on the built east wall is light blue lines over the wall, which is drawn whole under
+   them; nothing of the door is filled.
 8. Read `what=walls` twice a few seconds apart: `viewBuilds`, `levelBuilds`, and `viewKeys` hold still,
    and `pending` is 0.
 9. In the source `assets/config/rendering/view.xml` set `walls taperFraction="0.35"`, restage it
@@ -125,7 +127,7 @@ stand over parts of it.
 48. Build > Window: Thin is still picked.
 49. Click the Thick card: it is the picked one.
 50. Click the wall at `23.5,4.5`: that window's `thicknessPreset` is `Thick` and its `thicknessMeters` 0.12.
-51. Same view: the door and the window each draw across the wall's whole cap.
+51. Same view: the door and the window are each light blue lines over the wall drawn whole.
 52. `walls?pts=23.5,3;24.7,3&material=Wood&thickness=Standard&host=<the same>&built=1&close=0`: the wall
     splits at `23.5,3`; the door and the window are each on a new `wall` id, `Thin` and `Thick` as placed.
 53. `opening?type=Window&pt=15,3&built=1` (no `thickness`): its `thicknessPreset` is `Regular`.
@@ -155,4 +157,43 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 72. `git restore assets/config/construction/materials.xml` and restage: the copy beside the exe reads `0.12`.
 73. `control?action=reload`: a new game loads.
 74. Build > Door: the strip shows Thick 0.12 m.
-75. `control?action=exit`.
+75. `reveal?on=1`, the Preconditions' foundation, and
+    `walls?pts=15,1;21,1&material=Wood&thickness=Standard&host=<its id>&built=1&close=0`: a Standard
+    wall stands east to west.
+76. `opening?type=Door&pt=16.5,1&built=1`: `"status":"ok"`.
+77. `opening?type=Window&pt=19.5,1&built=1`: `"status":"ok"`.
+78. `camera&x=18&y=1&zoom=6`: at the door and at the window the wall's dark outline steps in on both
+    sides, to a cap narrower there than beside it.
+79. Same view, the door: its face stands between two darker jambs from the cap down to the floor, set
+    back from the wall's south face.
+80. Same view, the window: under the cap its glass, then a lighter strip (the sill's top), then the
+    wall's face down to the floor.
+81. `zoom=3`, the default: both still step in, by a pixel or two.
+82. Same view, the window: the sill's lighter strip still shows under the glass.
+83. `zoom=2`: neither steps in; each lies across the cap and flat on the south face.
+84. `walls?pts=15,3;21,3&material=Wood&thickness=Light&host=<the same>&built=1&close=0`: a Light wall
+    stands south of the first.
+85. `opening?type=Door&pt=18,3&thickness=Thick&built=1`: `"status":"ok"`.
+86. `camera&x=18&y=3&zoom=20`: the cap stops at each side of the door, whose top is a little wider
+    than the cap.
+87. `opening?type=Window&pt=18,1&built=0`: `"status":"ok"`.
+88. `camera&x=18&y=1&zoom=6`: the unbuilt window is light blue lines over the wall drawn whole, along
+    the cap and round a rectangle on the south face from the sill up to the cap, with nothing filled.
+89. `foundation?pts=24,2;36.5,2;36.5,10;24,10&material=Wood&built=1`: a second floor lies east of the
+    first.
+90. `walls?pts=25,3;36,8&material=Wood&thickness=Standard&host=<its id>&built=1&close=0`: a 12 m wall
+    stands on it, off both axes.
+91. `opening?type=Door&pt=30.5,5.5&built=1`: `"status":"ok"`.
+92. `camera&x=30.5&y=5.5&zoom=6`: the door steps in on both sides of the long wall, as step 78's
+    does.
+93. `walls?pts=25.3,3.9;31.2,9.8&material=Wood&thickness=Standard&host=<the same>&built=1&close=0`: a
+    second wall stands on that floor, at 45 degrees.
+94. Eight windows along it: `opening?type=Window&pt=25.8,4.4&built=1`, then seven more, each 0.7
+    further east and 0.7 further south (the last at `30.7,9.3`): each `"status":"ok"`.
+95. `camera&x=28.25&y=6.85&zoom=6`: all eight step in on both sides with their glass and sill
+    showing, the last as the first; none lies flat across the cap.
+96. `what=walls`: `pending` 0.
+97. Read the log (`curl.exe -m 3 http://127.0.0.1:<PORT>/stream/logs`): no line holds "flush on the
+    wall, the notch not fitting its outline", the warning a wall view writes when it could not cut
+    an opening's notch.
+98. `control?action=exit`.

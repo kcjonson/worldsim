@@ -244,13 +244,20 @@ namespace geometry {
 
 	// What an edge of a region's outline lies on: the graph's footprint, or the
 	// boundary with another region (walls-with-height 5.1).
-	enum class RegionEdgeKind : std::uint8_t { Wall, Seam };
+	// Wall and Seam are what wallRegionOutlines gives. Jamb and Leaf are an opening's
+	// notch (notchOutline, WallPrism.h): a jamb at each end of it, the leaf or glass at
+	// its back.
+	enum class RegionEdgeKind : std::uint8_t { Wall, Seam, Jamb, Leaf };
+
+	// RegionEdge::notch on an edge of no notch.
+	inline constexpr std::size_t kNoNotch = static_cast<std::size_t>(-1);
 
 	struct RegionEdge {
 		Vec2i64		   from;
 		Vec2i64		   to;
 		std::size_t	   index = 0; // the segment, as OutlineEdge's
 		RegionEdgeKind kind	 = RegionEdgeKind::Wall;
+		std::size_t	   notch = kNoNotch; // a Jamb's or Leaf's notch, as notchOutline was given it
 	};
 
 	// A graph's rings split into regions, each outlined on its own.

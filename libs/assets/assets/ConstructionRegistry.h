@@ -129,6 +129,8 @@ namespace assets {
 		float thicknessMeters = 0.0F;
 		/// Pre-quantized thickness: round(thicknessMeters * 1000). Integer mm.
 		int64_t thicknessMm = 0;
+		/// Half of thicknessMm: how far the leaf or glass stands from the wall's centreline on each side.
+		int64_t halfThicknessMm = 0;
 	};
 
 	/// An opening type (e.g. Door, Window). Cost and work are CONSTANTS per type,
@@ -155,6 +157,16 @@ namespace assets {
 		float costItems = 0.0F;
 		/// Fixed work units to build the opening (constant per type, drives build time).
 		float workUnits = 0.0F;
+		/// Where the opening starts and ends up its wall, in metres above the ground: a door's sill is the ground.
+		/// The sill is 0 or more and under the head; the head is at most wallHeightMeters. Every type states both,
+		/// a door its sill of 0 too: one left out is refused, not read as the ground.
+		float sillMeters = 0.0F;
+		float headMeters = 0.0F;
+		bool  statesSill = false;
+		bool  statesHead = false;
+		/// Pre-quantized: round(meters * 1000). Integer mm.
+		int64_t sillMm = 0;
+		int64_t headMm = 0;
 	};
 
 	/// A config value the loader could not use (an enum token naming no listed value).
