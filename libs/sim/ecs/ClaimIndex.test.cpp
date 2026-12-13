@@ -103,9 +103,7 @@ namespace ecs::test {
 			addColonist(world, {.instanceId = 1, .rung = "committed_work", .claims = {Claim::use(TargetKind::WorldKey, kTree)}});
 		const EntityID eater =
 			addColonist(world, {.instanceId = 2, .rung = "ordinary_need", .claims = {Claim::use(TargetKind::WorldKey, kTree)}});
-		Task& eating = *world.getComponent<Task>(eater);
-		eating.chain.depth = 1;
-		eating.chain.needs = slotBit(0);
+		world.getComponent<Task>(eater)->chain.needs = slotBit(0);
 
 		ClaimIndex index;
 		index.rebuild(world);
@@ -129,6 +127,30 @@ namespace ecs::test {
 		EXPECT_EQ(index.size(), 0U);
 		EXPECT_FALSE(index.useHolder(kTreeTarget, {}).has_value());
 		EXPECT_EQ(index.inFlight(kRoot, kWood, {}), 0U);
+	}
+
+	// The fingerprint tells holders apart by the needs they serve and by whether a record holds the claim, so a wait
+	// recorded against an eater's claim, or against a running task's, ends when that changes.
+	TEST(ClaimIndexTest, TheFingerprintReadsTheHoldersNeedsAndWhetherARecordHoldsIt) {
+		const Claim	   claim = Claim::inbound(kStorageContainer, kWood, 6);
+		const auto	   fingerprintOf = [](World& world) {
+			ClaimIndex index;
+			index.rebuild(world);
+			return index.fingerprint();
+		};
+		World		   world;
+		const EntityID colonist = addColonist(world, {.instanceId = 5, .claimSeq = 5, .claims = {claim}});
+		Task&		   task = *world.getComponent<Task>(colonist);
+		const uint64_t working = fingerprintOf(world);
+
+		task.chain.needs = slotBit(0);
+		EXPECT_NE(fingerprintOf(world), working) << "a holder serving a need";
+
+		task.chain.needs = 0;
+		task.claims.clear();
+		task.suspended = SuspendedWork{.instanceId = 5, .claimSeq = 5, .rootGoalId = kRoot, .itemDefNameId = kWood};
+		ASSERT_TRUE(task.suspended->claims.push(claim));
+		EXPECT_NE(fingerprintOf(world), working) << "the same claim, held by a record";
 	}
 
 	TEST(ClaimIndexTest, SuspendedRecordSurvivesClearAndCountsForOthersOnly) {

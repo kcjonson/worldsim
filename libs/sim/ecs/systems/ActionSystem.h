@@ -386,7 +386,7 @@ private:
 		struct Memory&		   memory
 	);
 
-	// --- The chain runner: a Task of type Chain, its steps run in order (systems/action/ChainRunner.cpp). ---
+	// --- The chain runner: a Task's chain, its steps run in order (systems/action/ChainRunner.cpp). ---
 
 	/// How a `do` step's start went.
 	enum class DoStart : uint8_t {
@@ -640,8 +640,8 @@ private:
 	/// set out to eat, and an eating after a chain's take sets out to eat what the take lifted.
 	[[nodiscard]] static const std::string* heldEdibleUnit(const struct Inventory& inventory, uint32_t preferred);
 
-	/// The action is missing the target data a primitive acts on (one started without the factory that supplies it):
-	/// a warning naming the action, and the row takes nothing.
+	/// The action is missing the target data a primitive acts on (its `do` set none): a warning naming the action, and
+	/// the row takes nothing.
 	bool refuseWithoutTarget(const struct Action& action, const char* element);
 
 	/// `<take>`: take from the action's target into hands or pack. A harvestable, a loose pile, or a storage container (its

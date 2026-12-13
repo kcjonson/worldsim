@@ -1,4 +1,4 @@
-// The primitive effects run from action entries no factory reads: synthetic entries loaded through the real loader,
+// The primitive effects run from action entries no shipped chain runs: synthetic entries loaded through the real loader,
 // resolved by resolveAction, and run by the ActionSystem. Each effect row kind, the order rows are written in, pays end
 // against along with a curve, and the open-ended upTo forms. See /docs/technical/queries-and-chains.md (Actions).
 

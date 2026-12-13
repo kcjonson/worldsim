@@ -1,7 +1,7 @@
 // The chain runner on synthetic chains, queries, and actions loaded through the real loader (beside the shipped
 // actions, which the chains' do steps may name), run by the real AIDecisionSystem, MovementSystem, and ActionSystem.
 // One test per requirement on the chain runner (queries-and-chains.md, Requirements on the chain runner), numbered
-// R01 to R22, then every step kind, every way a step ends, every primitive started with no factory, and the claims.
+// R01 to R22, then every step kind, every way a step ends, every primitive started from a `do`, and the claims.
 
 #include "../AIDecisionSystem.h"
 #include "../ActionSystem.h"
@@ -617,8 +617,8 @@ namespace ecs::test {
 				return entity;
 			}
 
-			/// The chain options of `colonist`'s last decision.
-			[[nodiscard]] std::vector<EvaluatedOption> chainOptionsOf(EntityID colonist) {
+			/// The options of `colonist`'s last decision, each a chain's.
+			[[nodiscard]] std::vector<EvaluatedOption> tracedOptionsOf(EntityID colonist) {
 				return world->getComponent<DecisionTrace>(colonist)->options;
 			}
 
@@ -758,7 +758,7 @@ namespace ecs::test {
 
 			/// How many of `colonist`'s last chain options toward `goal` he could take.
 			[[nodiscard]] std::ptrdiff_t offeredToward(EntityID colonist, uint64_t goal) {
-				return std::ranges::count_if(chainOptionsOf(colonist), [goal](const EvaluatedOption& option) {
+				return std::ranges::count_if(tracedOptionsOf(colonist), [goal](const EvaluatedOption& option) {
 					return option.chainGoalId == goal && (option.status == OptionStatus::Available || option.status == OptionStatus::Selected);
 				});
 			}
@@ -920,7 +920,7 @@ namespace ecs::test {
 			[[nodiscard]] std::vector<EvaluatedOption> optionsOf(EntityID colonist, const std::string& work, uint64_t goal) {
 				const assets::EntryHandle<assets::ChainEntry> chain = library.work[workIndex(work)].chain.handle;
 				std::vector<EvaluatedOption> found;
-				for (const EvaluatedOption& option : chainOptionsOf(colonist)) {
+				for (const EvaluatedOption& option : tracedOptionsOf(colonist)) {
 					if (option.chain == chain && option.chainGoalId == goal) {
 						found.push_back(option);
 					}
@@ -1601,7 +1601,7 @@ namespace ecs::test {
 		setNeed(colonist, NeedType::Recreation, 25.0F);
 		task(colonist).timeSinceEvaluation = 1.0F;
 		world->update(kTick);
-		const std::vector<EvaluatedOption> offered = chainOptionsOf(colonist);
+		const std::vector<EvaluatedOption> offered = tracedOptionsOf(colonist);
 		const auto both = std::ranges::find(offered, uint8_t{2}, &EvaluatedOption::needsServed);
 		ASSERT_NE(both, offered.end());
 		EXPECT_TRUE(both->status == OptionStatus::Selected || both->status == OptionStatus::Available) << "not refused where the walk ended";
@@ -1662,7 +1662,7 @@ namespace ecs::test {
 		setNeed(colonist, NeedType::Recreation, 25.0F);
 		setNeed(colonist, NeedType::Temperature, 30.0F);
 		world->update(kTick);
-		const std::vector<EvaluatedOption> offered = chainOptionsOf(colonist);
+		const std::vector<EvaluatedOption> offered = tracedOptionsOf(colonist);
 		ASSERT_EQ(offered.size(), 3U) << "unwind, one bask for both needs, and the idle stroll";
 		const auto stroll = std::ranges::find(offered, assets::PriorityConfig::Get().decisionRungs().idle, &EvaluatedOption::tier);
 		ASSERT_NE(stroll, offered.end());
@@ -1692,7 +1692,7 @@ namespace ecs::test {
 		// The need chains offered, and the trace rows of a seeking need none of whose rows applies.
 		const auto offered = [&] {
 			std::vector<EvaluatedOption> found;
-			for (const EvaluatedOption& option : chainOptionsOf(colonist)) {
+			for (const EvaluatedOption& option : tracedOptionsOf(colonist)) {
 				if (option.tier == rungs.ordinaryNeed && option.status != OptionStatus::NoRowApplies) {
 					found.push_back(option);
 				}
@@ -1700,13 +1700,13 @@ namespace ecs::test {
 			return found;
 		};
 		const auto unmet = [&](NeedType need) {
-			return std::ranges::count_if(chainOptionsOf(colonist), [&](const EvaluatedOption& option) {
+			return std::ranges::count_if(tracedOptionsOf(colonist), [&](const EvaluatedOption& option) {
 				return option.status == OptionStatus::NoRowApplies && option.needType == need;
 			});
 		};
 		// The trace line of recreation's row when none of its rows applies; empty when it has none.
 		const auto unmetLine = [&] {
-			for (const EvaluatedOption& option : chainOptionsOf(colonist)) {
+			for (const EvaluatedOption& option : tracedOptionsOf(colonist)) {
 				if (option.status == OptionStatus::NoRowApplies && option.needType == NeedType::Recreation) {
 					return describeOption(*world, option);
 				}
@@ -1762,7 +1762,7 @@ namespace ecs::test {
 		// need's satisfied row sits on the idle rung too, and is no idle row.
 		const auto idleRanks = [&] {
 			std::vector<int> ranks;
-			for (const EvaluatedOption& option : chainOptionsOf(colonist)) {
+			for (const EvaluatedOption& option : tracedOptionsOf(colonist)) {
 				if (option.tier == rungs.idle && option.status != OptionStatus::Satisfied) {
 					ranks.push_back(option.orderRank);
 				}
@@ -1914,7 +1914,7 @@ namespace ecs::test {
 		const auto& rungs = assets::PriorityConfig::Get().decisionRungs();
 		// The doomed chain's option, by its rung (the Doomer's one need chain).
 		const auto doomed = [&](EntityID colonist) -> std::optional<EvaluatedOption> {
-			for (const EvaluatedOption& option : chainOptionsOf(colonist)) {
+			for (const EvaluatedOption& option : tracedOptionsOf(colonist)) {
 				if (option.tier == rungs.ordinaryNeed) {
 					return option;
 				}
@@ -2042,7 +2042,7 @@ namespace ecs::test {
 		inventory(weak).carryCapacityKg = 0.0F;
 		pileAt(weak, {3.0F, 20.0F}, "Stick", 5, 2);
 		world->update(kTick);
-		const auto noRoom = std::ranges::count_if(chainOptionsOf(weak), [&](const EvaluatedOption& option) {
+		const auto noRoom = std::ranges::count_if(tracedOptionsOf(weak), [&](const EvaluatedOption& option) {
 			return option.chainGoalId == other.goal && option.status == OptionStatus::NoRoom;
 		});
 		EXPECT_EQ(noRoom, 1) << "a pile it cannot lift any of is no option, shown as NoRoom";
@@ -2164,7 +2164,7 @@ namespace ecs::test {
 		const auto rowsOf = [&](std::string_view chain) {
 			const assets::EntryHandle<assets::ChainEntry> handle = library.findChain(chainId(std::string(chain)));
 			std::vector<OptionStatus> statuses;
-			for (const EvaluatedOption& option : chainOptionsOf(colonist)) {
+			for (const EvaluatedOption& option : tracedOptionsOf(colonist)) {
 				if (option.chain == handle) {
 					statuses.push_back(option.status);
 				}
@@ -2190,7 +2190,7 @@ namespace ecs::test {
 		run(1.0F);
 		EXPECT_FALSE(running(colonist, "haul_from_pile")) << "kept a chain for an item with nowhere to stand";
 		EXPECT_TRUE(indexedClaims(instance).empty()) << "its claims stayed after the drop";
-		EXPECT_FALSE(std::ranges::any_of(chainOptionsOf(colonist), [&](const EvaluatedOption& option) { return option.chainGoalId == site.goal; }))
+		EXPECT_FALSE(std::ranges::any_of(tracedOptionsOf(colonist), [&](const EvaluatedOption& option) { return option.chainGoalId == site.goal; }))
 			<< "offered again";
 	}
 
@@ -2211,7 +2211,7 @@ namespace ecs::test {
 		remember(colonist, {3.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
 		world->update(kTick);
 		const assets::EntryHandle<assets::ChainEntry> cutChain = library.findChain(chainId("cut_and_deliver"));
-		const std::vector<EvaluatedOption>			  options = chainOptionsOf(colonist);
+		const std::vector<EvaluatedOption>			  options = tracedOptionsOf(colonist);
 		const auto harvest = std::ranges::find_if(options, [&](const EvaluatedOption& option) {
 			return option.chain == cutChain && option.chainGoalId == site.goal;
 		});
@@ -2287,7 +2287,7 @@ namespace ecs::test {
 		// Another creature's task takes the near bed.
 		const EntityID other = world->createEntity();
 		Task&		   taking = world->addComponent<Task>(other, Task{});
-		taking.chain.depth = 1;
+		ASSERT_TRUE(ecs::testing::holdChain(taking, library, chainId("nap")));
 		taking.instanceId = GoalTaskRegistry::Get().allocateClaimSeq();
 		taking.claimSeq = taking.instanceId;
 		taking.priorityTier = assets::PriorityConfig::Get().decisionRungs().opportunisticWork;
@@ -2369,8 +2369,8 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, AChainPastItsTakeIsTheCarryInOfItsGoodsToTheSameRootAndDestination) {
 		Task carrying;
-		carrying.chain.depth = 1;
-		carrying.chain.frames[0] = {.chain = library.findChain("test/deliver"), .step = 2};
+		ASSERT_TRUE(ecs::testing::holdChain(carrying, library, "test/deliver"));
+		carrying.chain.frames[0].step = 2;
 		carrying.chain.entryKind = ChainEntryKind::Work;
 		carrying.chain.work = {0};
 		carrying.chain.goodsTaken = true;
@@ -2838,7 +2838,7 @@ namespace ecs::test {
 		EXPECT_FALSE(running(colonist, "drink")) << "with nothing left to walk to, the chain ends";
 	}
 
-	// --- Primitives started through the do path, with no factory ---
+	// --- Primitives started through the do path ---
 
 	TEST_F(ChainsTest, RestoreAndSpawnAndConsumeRunFromTheDoPath) {
 		const EntityID colonist = createColonist();
@@ -4867,7 +4867,7 @@ namespace ecs::test {
 		EXPECT_EQ(chainTexts(colonist, "text_pile", stock), piles);
 		EXPECT_EQ(chainTexts(colonist, "text_pull", stock), std::vector<std::string>{}) << "a pull of an item only its category takes";
 		EXPECT_EQ(chainTexts(carrier, "text_carry_in", stock), std::vector<std::string>{"Stocking Shale into storage"});
-		for (const EvaluatedOption& option : chainOptionsOf(colonist)) {
+		for (const EvaluatedOption& option : tracedOptionsOf(colonist)) {
 			EXPECT_FALSE(option.chainGoalId == stock && option.chainItem == 0) << describeOption(*world, option);
 		}
 

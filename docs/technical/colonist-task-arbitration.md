@@ -453,13 +453,11 @@ craft completes all units without hanging after unit 1.
 
 ### 5. Tiers as task-type data
 
-- Add a `tier` field to the task-type definition / config schema (e.g. the action type
-  registry or a new `TaskTypeConfig` asset). Evaluators read tier from there rather than
-  hardcoding it per task type in C++.
-- Provide a validation check that every registered task type has an explicit tier assigned;
-  unassigned types fail startup.
+- A work entry names its rung in XML, and a need's chain takes the need's rung (critical or
+  ordinary). Evaluators read the rung from the entry rather than hardcoding it in C++.
+- A work entry naming no rung of the ladder fails the load.
 
-Acceptance: adding a new task type requires only a config entry to get correct ordering;
+Acceptance: adding a kind of work requires only its entry to get correct ordering;
 no C++ if-chain changes needed.
 
 ### 6. TaskListView inspector enhancement

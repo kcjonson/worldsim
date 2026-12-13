@@ -3001,7 +3001,10 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         is active while its chain is, an action while it holds its entry's values. The dev `what=colonists` action is its
         entry's id (or `None`), the task list's action line its entry's label, as they were. `FactoryAction`, the factory
         shape layer, `kTaskTypeNames`, `ConfigValidator`'s work checks, and `assets/config/legacy/` had gone with earlier
-        tickets; their stale comments went here.
+        tickets; their stale comments went here, as did the docs naming `legacy/work-types.xml` and `WorkTypeRegistry`.
+        A test of a system that reads a task's chain without running it gives the task a shipped chain
+        (`ecs::testing::holdChain`); a pure-data fake read only by the claim index, the services, or the panels may hold
+        `depth = 1` alone.
       - Left: the effect variant (`ActionEffect` with `CollectionEffect`, `ProgressEffect`, `CraftingEffect`,
         `DepositEffect`, `PlacePackagedEffect`). It holds the target data of the one target-acting row a `do` starts
         (`take`, `put`, `work`, `craft`, or `install`); deleting it needs a stated home for each row's target, which this

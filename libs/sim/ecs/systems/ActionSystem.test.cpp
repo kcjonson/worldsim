@@ -1,5 +1,5 @@
 // Tests for ActionSystem - Colonist need fulfillment actions
-// Tests action factory methods, state machine progression, need restoration, and side effects.
+// Tests actions built from their entries, state machine progression, need restoration, and side effects.
 
 #include "ActionSystem.h"
 #include "BuildGoalSystem.h"
@@ -245,7 +245,7 @@ TEST(HarvestWorkRateTest, SkillClampedToValidRange) {
 }
 
 // =============================================================================
-// Action Factory Tests (Unit tests for Action struct)
+// Actions built from their entries (unit tests of the Action struct)
 // =============================================================================
 
 // The food an eat sets out to eat, as an asset id.
@@ -261,7 +261,7 @@ static assets::NeedId shippedNeed(NeedType need) {
 	return ecs::testing::shippedEntries().findNeed(needIdOf(need)).value();
 }
 
-/// A chain's action, with no factory: built from the shipped entry `id` as the chain's `do` builds it.
+/// A chain's action, built from the shipped entry `id` as the chain's `do` builds it.
 static Action chainAction(const char* id) {
 	return Action::fromEntry(ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
 }
@@ -274,7 +274,7 @@ static Action eatAction(uint32_t food, float nutrition) {
 	return action;
 }
 
-TEST(ActionFactoryTest, EatActionCreation) {
+TEST(ActionFromEntryTest,EatActionCreation) {
 	auto action = eatAction(kBerryId, 0.5F);
 
 	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/eat"));
@@ -289,8 +289,8 @@ TEST(ActionFactoryTest, EatActionCreation) {
 	EXPECT_FLOAT_EQ(restoredAmount(restoreRowOf(action, 1), action.context), 50.0F); // 0.5 * 100
 }
 
-TEST(ActionFactoryTest, DrinkActionCreation) {
-	// A chain's action, with no factory: built from the shipped entry as the chain's `do` builds it.
+TEST(ActionFromEntryTest,DrinkActionCreation) {
+	// A chain's action, built from the shipped entry as the chain's `do` builds it.
 	const auto action = Action::fromEntry(ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("common/drink")));
 
 	EXPECT_TRUE(ecs::testing::isPerforming(action, "common/drink"));
@@ -305,7 +305,7 @@ TEST(ActionFactoryTest, DrinkActionCreation) {
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 1).amount, -15.0F); // negative = drains bladder
 }
 
-TEST(ActionFactoryTest, SleepActionCreation) {
+TEST(ActionFromEntryTest,SleepActionCreation) {
 	auto action = chainAction("human/sleep");
 	action.context.sleepQuality = ecs::testing::shippedActions().groundSleepQuality; // Ground quality, as on the ground
 
@@ -322,7 +322,7 @@ TEST(ActionFactoryTest, SleepActionCreation) {
 	EXPECT_FLOAT_EQ(restoredAmount(restoreRowOf(action, 0), action.context), 50.0F); // 100% * 0.5 quality
 }
 
-TEST(ActionFactoryTest, ToiletActionCreation_PeeOnly) {
+TEST(ActionFromEntryTest,ToiletActionCreation_PeeOnly) {
 	auto action = chainAction("human/urinate"); // Pee only
 
 	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/urinate"));
@@ -338,7 +338,7 @@ TEST(ActionFactoryTest, ToiletActionCreation_PeeOnly) {
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 0).amount, 100.0F);
 }
 
-TEST(ActionFactoryTest, ToiletActionCreation_PoopOnly) {
+TEST(ActionFromEntryTest,ToiletActionCreation_PoopOnly) {
 	auto action = chainAction("human/defecate"); // Poop only
 
 	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/defecate"));
@@ -351,7 +351,7 @@ TEST(ActionFactoryTest, ToiletActionCreation_PoopOnly) {
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 0).amount, 100.0F);
 }
 
-TEST(ActionFactoryTest, ToiletActionCreation_Both) {
+TEST(ActionFromEntryTest,ToiletActionCreation_Both) {
 	auto action = chainAction("human/relieve_both"); // Both
 
 	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/relieve_both"));
@@ -366,7 +366,7 @@ TEST(ActionFactoryTest, ToiletActionCreation_Both) {
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 1).amount, 100.0F);	  // Full relief
 }
 
-TEST(ActionFactoryTest, ActionClear) {
+TEST(ActionFromEntryTest,ActionClear) {
 	auto action = eatAction(kBerryId, 0.8F);
 	action.elapsed = 1.5F;
 	action.state = ActionState::InProgress;
@@ -382,7 +382,7 @@ TEST(ActionFactoryTest, ActionClear) {
 	EXPECT_EQ(action.context.consumedDefNameId, 0U);					// The food it set out to eat is gone with it
 }
 
-TEST(ActionFactoryTest, ActionIsActive) {
+TEST(ActionFromEntryTest,ActionIsActive) {
 	Action action{};
 	EXPECT_FALSE(action.isActive());
 
@@ -390,7 +390,7 @@ TEST(ActionFactoryTest, ActionIsActive) {
 	EXPECT_TRUE(action.isActive());
 }
 
-TEST(ActionFactoryTest, ActionProgress) {
+TEST(ActionFromEntryTest,ActionProgress) {
 	auto action = eatAction(kBerryId, 0.5F);
 	EXPECT_FLOAT_EQ(action.progress(), 0.0F);
 
@@ -571,6 +571,23 @@ TEST_F(ActionSystemTest, ClearsWanderTaskOnArrival) {
 
 	EXPECT_FALSE(task->isActive());
 	EXPECT_EQ(task->state, TaskState::Pending);
+}
+
+// A player's move order is a task with no chain: arrived, the update clears it, and he decides at once.
+TEST_F(ActionSystemTest, ClearsAnArrivedMoveOrder) {
+	auto  colonist = createColonist();
+	auto* task = world->getComponent<Task>(colonist);
+	task->targetPosition = world->getComponent<Position>(colonist)->value;
+	task->state = TaskState::Arrived;
+	task->timeSinceEvaluation = 3.0F;
+	ASSERT_FALSE(task->chain.active());
+
+	world->update(1.0F);
+
+	EXPECT_FALSE(task->isActive());
+	EXPECT_EQ(task->state, TaskState::Pending);
+	EXPECT_FLOAT_EQ(task->timeSinceEvaluation, 0.0F);
+	EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 }
 
 TEST_F(ActionSystemTest, EatStartsOnArrivalAndFinishesOnceFed) {

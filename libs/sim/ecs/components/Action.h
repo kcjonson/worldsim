@@ -218,7 +218,7 @@ namespace ecs {
 	// Action Component
 	// ============================================================================
 
-	/// Action component - tracks a colonist's current action, a chain's `do` step, and its effect
+	/// A colonist's current action: the entry a chain's `do` runs, its progress, and its target
 	struct Action {
 		ActionState state = ActionState::Starting;
 
@@ -343,7 +343,7 @@ namespace ecs {
 		}
 	};
 
-	/// What the logs and the dev tools call an action: a running one by the entry it runs, no action "None".
+	/// The name the logs and the dev tools give an action: its entry's id, or "None" when no action runs.
 	[[nodiscard]] inline const char* actionName(const Action& action) {
 		return action.values != nullptr ? action.values->id.c_str() : "None";
 	}

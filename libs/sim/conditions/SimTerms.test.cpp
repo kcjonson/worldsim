@@ -302,7 +302,7 @@ TEST_F(SimTermsTest, AttributeReadsTheAttributes) {
 	EXPECT_FALSE(vocabulary.parse("attribute(luck) > 1").ok());
 }
 
-TEST_F(SimTermsTest, CurrentTaskMatchesATypeOrATaskGroup) {
+TEST_F(SimTermsTest, CurrentTaskMatchesAChainIdOrATaskGroup) {
 	// The shipped `work` group names the craft's chain, and the `haul` group the pile haul's.
 	const std::vector<std::string> chainIds = ecs::testing::shippedChainIds();
 	const auto					   craftAtStation = std::ranges::find(chainIds, "craft_at_station");

@@ -330,7 +330,7 @@ namespace ecs::test {
 
 	// A site ordered demolished swaps its Build goal for a Deconstruct one while a builder's task runs on:
 	// that builder is not a worker of the teardown, and a colonist tearing it down is.
-	TEST_F(ColonyGoalWorkTest, AWorkerServesOnlyTheGoalOfItsOwnTaskType) {
+	TEST_F(ColonyGoalWorkTest, AWorkerServesOnlyTheGoalOfItsOwnGoalType) {
 		auto&		   registry = GoalTaskRegistry::Get();
 		const EntityID structure = world.createEntity();
 		const uint64_t build = make(GoalType::Build, GoalOwner::ConstructionGoalSystem, structure);

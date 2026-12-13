@@ -1966,7 +1966,9 @@ namespace ecs::test {
 		ASSERT_NE(selected, nullptr);
 
 		// Task should match selected option
-		EXPECT_TRUE(task->chain.active());
+		ASSERT_TRUE(task->chain.active());
+		EXPECT_EQ(task->chain.frames[0].chain, selected->chain) << "the task runs the selected option's chain";
+		EXPECT_EQ(task->chain.entryKind, ChainEntryKind::Need) << "a need's chain, as the Hunger option is";
 		EXPECT_EQ(task->reason, describeOption(*world, *selected));
 		EXPECT_NE(task->chain.needs & getNeeds(colonist)->bitOf(NeedType::Hunger), 0) << "the task serves Hunger";
 		if (selected->targetPosition.has_value()) {
@@ -3487,7 +3489,7 @@ namespace ecs::test {
 		// Put the colonist on a work chain carrying the Axe in, holding it in one hand.
 		Task* armMidHaulCarryingAxe(EntityID colonist) {
 			auto* task = getTask(colonist);
-			task->chain.depth = 1;
+			EXPECT_TRUE(ecs::testing::holdChain(*task, ecs::testing::shippedEntries(), "carry_in"));
 			task->chain.entryKind = ChainEntryKind::Work;
 			task->chain.goal.item = assets::AssetRegistry::Get().getDefNameId("Axe");
 			task->state = TaskState::Moving;
@@ -10747,7 +10749,7 @@ namespace ecs::test {
 		Inventory& inventory = *world->getComponent<Inventory>(knower);
 		ASSERT_EQ(addArmful(inventory, assets::AssetRegistry::Get(), kLog, 4), 4U);
 		Task& task = *getTask(knower);
-		task.chain.depth = 1;
+		ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "carry_in"));
 		task.chain.entryKind = ChainEntryKind::Work;
 		task.chain.goal.item = assets::AssetRegistry::Get().getDefNameId(kLog);
 		task.state = TaskState::Moving;
@@ -10774,7 +10776,8 @@ namespace ecs::test {
 			const EntityID colonist = createColonist({0.0F, 0.0F});
 			satisfyAllNeeds(*getNeeds(colonist));
 			Task& task = *getTask(colonist);
-			task.chain.depth = 1;
+			EXPECT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "craft_at_station"));
+			task.chain.entryKind = ChainEntryKind::Work;
 			task.state = TaskState::Moving;
 			task.priorityTier = rungNamed("committed_work");
 			task.chain.goal.goalId = craftId;

@@ -439,7 +439,7 @@ namespace {
 		}
 		std::filesystem::copy(shipped / "facts", root / "facts", std::filesystem::copy_options::recursive);
 		std::filesystem::copy(shipped / "actions", root / "actions", std::filesystem::copy_options::recursive);
-		// The shipped behaviors hold the actions the sim's hand-written factories read.
+		// The shipped behaviors hold the actions the shipped chains run.
 		std::filesystem::copy(shipped / "behaviors", root / "behaviors", std::filesystem::copy_options::recursive);
 		std::ofstream(root / "behaviors" / "bench" / "resting.xml") << R"(<behavior id="resting" label="Resting">
   <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="rest"/></need>

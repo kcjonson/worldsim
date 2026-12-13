@@ -1782,7 +1782,7 @@ namespace ecs::test {
 		/// delivery leg would hold them.
 		void carriesForTheContainer(uint32_t item, uint32_t quantity) {
 			Task& task = *getTask(colonist);
-			task.chain.depth = 1;
+			ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "carry_in"));
 			task.chain.entryKind = ChainEntryKind::Work;
 			task.chain.goal.item = item;
 			task.chain.goal.cargo = quantity;

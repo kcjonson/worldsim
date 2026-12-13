@@ -1,4 +1,4 @@
-// resolveActionEntries: the shipped entries resolve to the values the hand-written factories used, and each entry
+// resolveActionEntries: the shipped entries resolve to their pinned values, and each entry
 // content the engine's rules refuse is refused with its exact text.
 
 #include "ActionEntries.h"
@@ -148,9 +148,8 @@ namespace ecs::test {
 
 	} // namespace
 
-	// The literals are the hand-written factories' values on main before the entries: the one place a shipped value
-	// drifting from them shows.
-	TEST_F(ActionEntriesTest, TheShippedEntriesResolveToTheFactoriesValues) {
+	// The literals pin each shipped action's values: the one place a shipped value drifting from them shows.
+	TEST_F(ActionEntriesTest, TheShippedEntriesResolveToTheirPinnedValues) {
 		using enum assets::ActionDuration;
 		using assets::Pays;
 		constexpr NeedType		  kNone = NeedType::Count;
@@ -182,7 +181,7 @@ namespace ecs::test {
 		}
 		EXPECT_FLOAT_EQ(load.actions.groundSleepQuality, 0.5F);
 
-		// human/eat is a chain's action, held by its handle, with the values the Eat factory had.
+		// human/eat is a chain's action, held by its handle, with its values.
 		const ActionValues& eat = load.actions.of(loaded().findAction("human/eat"));
 		EXPECT_EQ(eat.duration, Seconds);
 		EXPECT_FLOAT_EQ(eat.seconds, 2.0F);
@@ -200,7 +199,7 @@ namespace ecs::test {
 		EXPECT_EQ(primaryNeed(eat, load.actions.needIds), NeedType::Hunger);
 		EXPECT_EQ(eat.label, "Eat");
 
-		// human/sleep is a chain's action, held by its handle, with the values the Sleep factory had.
+		// human/sleep is a chain's action, held by its handle, with its values.
 		const ActionValues& sleep = load.actions.of(loaded().findAction("human/sleep"));
 		EXPECT_EQ(sleep.duration, Seconds);
 		EXPECT_FLOAT_EQ(sleep.seconds, 480.0F);
@@ -216,7 +215,7 @@ namespace ecs::test {
 		EXPECT_TRUE(sleep.asleep);
 		EXPECT_EQ(sleep.label, "Sleep");
 
-		// human/wash is a chain's action, held by its handle, with the values the Wash factory had.
+		// human/wash is a chain's action, held by its handle, with its values.
 		const ActionValues& wash = load.actions.of(loaded().findAction("human/wash"));
 		EXPECT_EQ(wash.duration, Seconds);
 		EXPECT_FLOAT_EQ(wash.seconds, 3.0F);
@@ -231,7 +230,7 @@ namespace ecs::test {
 		EXPECT_EQ(primaryNeed(wash, load.actions.needIds), NeedType::Hygiene);
 		EXPECT_EQ(wash.label, "Wash");
 
-		// common/drink is a chain's action, held by its handle, with the values the Drink factory had.
+		// common/drink is a chain's action, held by its handle, with its values.
 		const ActionValues& drink = load.actions.of(loaded().findAction("common/drink"));
 		EXPECT_EQ(drink.duration, Seconds);
 		EXPECT_FLOAT_EQ(drink.seconds, 1.5F);
@@ -246,7 +245,7 @@ namespace ecs::test {
 		EXPECT_EQ(primaryNeed(drink, load.actions.needIds), NeedType::Thirst);
 		EXPECT_EQ(drink.label, "Drink");
 
-		// The reliefs are chains' actions, held by their handles, with the values the Toilet factory had for each.
+		// The reliefs are chains' actions, held by their handles, each with its values.
 		struct Relief {
 			const char*				 id;
 			float					 seconds;
@@ -274,8 +273,7 @@ namespace ecs::test {
 			EXPECT_EQ(values.label, "Toilet");
 		}
 
-		// The placing chain's lift and install, held by their handles, with the values the PickupPackaged and PlacePackaged
-		// factories had.
+		// The placing chain's lift and install, held by their handles, with their values.
 		struct Placing {
 			const char*				 id;
 			float					 seconds;
@@ -346,7 +344,7 @@ namespace ecs::test {
 		EXPECT_EQ(drink.effects.size(), 2U);
 	}
 
-	TEST_F(ActionEntriesTest, EachEntryContentAFactoryDoesNotReadIsOneError) {
+	TEST_F(ActionEntriesTest, EachEntryContentTheEngineRefusesIsOneError) {
 		const std::string		eating = "behaviors/human/eating.xml";
 		const std::string		washing = "behaviors/human/washing.xml";
 		const std::string		carrying = "actions/carrying.xml";
@@ -362,7 +360,7 @@ namespace ecs::test {
 			 R"(seconds="5")",
 			 "[actions] making.xml: <action id=\"craft\"> takes a duration from the job's work amount (workFrom=\"job\") in the sim's "
 			 "Craft action"},
-			// Effects a factory does not perform, or performs once.
+			// Effect rows the engine's rules refuse.
 			{washing,
 			 washRow,
 			 washRow + R"(<consume capability="edible" count="1"/>)",
@@ -431,7 +429,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(ActionEntriesTest, EveryActionEntryIsResolvedAtLoad) {
-		// An entry no factory starts is held by its handle, and an engine rule it breaks is a load error.
+		// An entry no shipped chain runs is held by its handle, and an engine rule it breaks is a load error.
 		write(
 			"actions/extra.xml", R"(<actions><action id="bash" seconds="1" interruptable="false"><damage amount="2"/></action></actions>)"
 		);
