@@ -50,22 +50,22 @@ Problems:
 Use `std::variant` to hold type-specific data in a tagged union:
 
 ```cpp
-// The target data an effect row acts on - each holds ONLY what its kind needs
-struct CollectionEffect {   // a <take> from a harvestable, a pile, or a storage container
+// One struct per kind of thing a row acts on - each holds ONLY what its kind needs
+struct TakeSource {         // the source a <take> takes from: a harvestable, a pile, or a storage container
     std::string itemDefName;
     uint32_t quantity = 1;
     glm::vec2 sourcePosition{0.0F, 0.0F};
     // ...
 };
 
-struct ProgressEffect {     // the blueprint a <work> row advances
+struct WorkedBlueprint {    // the blueprint a <work> row advances
     uint64_t targetEntityId = 0;
     float skillLevel = 0.0F;
 };
 
 // Variant holds exactly one target kind at a time
-using ActionEffect =
-    std::variant<std::monostate, CollectionEffect, ProgressEffect, CraftingEffect, DepositEffect, PlacePackagedEffect>;
+using ActionRowTarget =
+    std::variant<std::monostate, TakeSource, WorkedBlueprint, CraftAtStation, PutReceiver, PackagedThing>;
 
 struct Action {
     ActionState state;
@@ -74,20 +74,21 @@ struct Action {
     float duration;
     float elapsed;
 
-    ActionEffect effect;  // the target the rows act on
+    ActionRowTarget rowTarget;  // the target of the one row of the action that acts on one
 
-    [[nodiscard]] bool hasProgressEffect() const {
-        return std::holds_alternative<ProgressEffect>(effect);
+    [[nodiscard]] bool hasWorkedBlueprint() const {
+        return std::holds_alternative<WorkedBlueprint>(rowTarget);
     }
-    [[nodiscard]] const ProgressEffect& progressEffect() const {
-        return std::get<ProgressEffect>(effect);
+    [[nodiscard]] const WorkedBlueprint& workedBlueprint() const {
+        return std::get<WorkedBlueprint>(rowTarget);
     }
 };
 ```
 
 What an action does is not in the variant: it is the entry's effect rows (`<restore>`, `<consume>`, `<take>`, and
 the rest), resolved once at load into `ActionValues::effects`, which `ActionSystem` applies through one primitive per
-row kind ([Queries and chains](./queries-and-chains.md#primitive-effects)).
+row kind ([Queries and chains](./queries-and-chains.md#primitive-effects)). A row names no target; the chain's `do`
+fills `Action::rowTarget` when the action starts, so the variant is engine data, not a list a modder's rows extend.
 
 ### Why std::variant is ECS-Idiomatic
 
@@ -101,11 +102,11 @@ row kind ([Queries and chains](./queries-and-chains.md#primitive-effects)).
 **Pattern 1: Check-and-access (simple cases)**
 ```cpp
 bool ActionSystem::applyPut(const Action& action, Inventory& inventory) {
-    if (!action.hasDepositEffect()) {
+    if (!action.hasPutReceiver()) {
         return refuseWithoutTarget(action, "put");
     }
-    const auto& effect = action.depositEffect();
-    // ... move effect.quantity of effect.itemDefName into effect.storageEntityId
+    const auto& receiver = action.putReceiver();
+    // ... move receiver.quantity of receiver.itemDefName into receiver.receiverEntityId
 }
 ```
 
@@ -122,8 +123,11 @@ for (const EffectRow& row : action.values->effects) {
 
 ### Adding a target kind
 
-A new effect row kind whose target needs data of its own adds a struct to `ActionEffect`, a `has...`/`...()` pair on
-`Action`, and a primitive that refuses (takes nothing, with a warning) when the action carries no such target.
+A new effect row kind that acts on a kind of thing no struct holds adds one struct to `ActionRowTarget`, named for that
+kind of thing (`TakeSource`, `PutReceiver`, `WorkedBlueprint`, `CraftAtStation`, `PackagedThing`), a
+`has...`/`...()` pair on `Action`, the chain runner's start that fills it from the `do` step's target, and a
+primitive that refuses (takes nothing, with a warning) when the action carries no such target. A row kind acting on a
+kind of thing a struct already holds reuses that struct, as a `<take>` and an `<install>` share `PackagedThing`.
 
 ---
 
@@ -140,7 +144,7 @@ What the colonist is **doing** - the activity itself with timing and state.
 ### Effect
 What **happens** - the action entry's effect rows, applied in the order written: `<restore>` moves a need,
 `<consume>` uses up a held unit, `<take>`, `<put>`, `<craft>`, and `<install>` act on the target in the action's
-`effect`, `<work>` advances a blueprint, `<spawn>` creates a thing. A row paid at the end applies when the action
+`rowTarget`, `<work>` advances a blueprint, `<spawn>` creates a thing. A row paid at the end applies when the action
 completes; one paid along applies as it goes.
 
 ---
@@ -153,7 +157,7 @@ interruptability, and effect rows; the chain's `do` sets only the context and ta
 ```cpp
 Action started = Action::fromEntry(actionEntries.of(handle));
 started.targetPosition = target.position;
-started.effect = collection; // the target data its row acts on
+started.rowTarget = source; // the TakeSource its <take> row takes from
 ```
 
 ---

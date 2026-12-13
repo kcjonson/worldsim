@@ -381,11 +381,11 @@ Every error is fatal: the load fails and the message reaches the loading scene.
 | Error Type | Example |
 |------------|---------|
 | XML syntax error | Missing closing tag |
-| Missing required field | WorkType without defName |
-| Malformed value | `<Category tier="1x">`, `canDisable="ture"` |
-| Invalid reference | `<WorkCategoryOrder><Category name="Farmnig">` |
-| Duplicate defName | Two WorkTypes with the same name |
-| Unknown element or attribute | `<WorkType foo="bar">` |
+| Missing required field | `<rung>` without `name` |
+| Malformed value | `<rung name="idle" bumps="yes">` |
+| Invalid reference | an opening type whose `<material>` names no loaded material |
+| Duplicate name | Two rungs with the same name |
+| Unknown element or attribute | `<rung name="idle" tier="9">` |
 
 ### Implementation
 
@@ -396,21 +396,19 @@ Every error is fatal: the load fails and the message reaches the loading scene.
 A cross-reference error names the config it came from and the reference, with what would be valid:
 
 ```
-[PriorityConfig] WorkCategoryOrder references unknown category 'Farmnig' (Available categories: Emergency, Medical, Farming, Crafting, Construction, Hauling, Cleaning)
+[ConstructionOpenings] Opening type 'Door' references unknown material 'Wod' (Set <material> to a loaded construction material (e.g. Wood))
 ```
 
-A file's own problems name the file, the element by its instance, and the attribute, as in `legacy/work-types.xml: <Category defName="Medical"> canDisable must be true or false, got "ture"`.
+A file's own problems name the file, the element by its instance, and the attribute, as in `priority-tuning.xml: <ladder> rung 2 bumps must be true or false, got "yes"`.
 
 ### Mod Loading
 
 Mods load after base game configs, following the same validation:
 
 ```
-Base: assets/config/legacy/*.xml
-Mods: mods/my-mod/config/legacy/*.xml (alphabetical order)
+Base: assets/config/actions/*.xml, assets/config/work/*.xml
+Mods: mods/my-mod/config/actions/*.xml, mods/my-mod/config/work/*.xml (alphabetical order)
 ```
 
-Each mod config is validated against the accumulated registry. A mod can:
-- ✅ Add new work types and categories
-- ✅ Override base game definitions (same defName)
-- ❌ Reference another mod's definitions (unless loaded earlier alphabetically)
+A mod adds entries, work categories among them, and never replaces one: an entry with a shipped entry's full id is
+the duplicate-id error ([Config Loading](./config-loading.md#mod-paths-future)).
