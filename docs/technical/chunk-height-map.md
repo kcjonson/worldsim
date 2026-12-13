@@ -3,7 +3,7 @@
 **Status:** Draft (planned, not implemented)
 **Created:** 2026-12-13
 **Epic:** Chunk height map (see Specboard)
-**Related:** [world-coordinates.md](./world-coordinates.md) (sheets, world points, lattices; PR #645), [3d-to-2d-sampling.md](./3d-to-2d-sampling.md) (Elevation Sampling), [sub-tile-relief.md](./sub-tile-relief.md) (rock and erosion texture here), [terrain-polygons-architecture.md](./organic-terrain/terrain-polygons-architecture.md) (D4 seams, D14 determinism), [soil.md](../design/game-systems/world/soil.md), [groundwater.md](../design/game-systems/world/groundwater.md), [worldgen-geology-deposits.md](./worldgen-geology-deposits.md)
+**Related:** [Terrain Relief](../design/game-systems/world/terrain-relief.md) (undecided: what the player sees), [world-coordinates.md](./world-coordinates.md) (sheets, world points, lattices; PR #645), [3d-to-2d-sampling.md](./3d-to-2d-sampling.md) (Elevation Sampling), [sub-tile-relief.md](./sub-tile-relief.md) (rock and erosion texture here), [terrain-polygons-architecture.md](./organic-terrain/terrain-polygons-architecture.md) (D4 seams, D14 determinism), [soil.md](../design/game-systems/world/soil.md), [groundwater.md](../design/game-systems/world/groundwater.md), [worldgen-geology-deposits.md](./worldgen-geology-deposits.md)
 
 ## Problem
 
@@ -137,7 +137,7 @@ All of these move to the height function or are deleted in the same change:
 
 ## Relief the player sees
 
-Height itself is never shown. What the player sees is relief made from it, and which form that takes is a gameplay decision not made yet. It is made after looking at real terrain in the dev view's previews (Dev view). The forms below all come from the same height map, can be mixed by terrain (masses for large mountains, cliff lines on hilly ground, nothing on plains), and are each a function of a point, so they cross chunk borders with nothing stitched. No region test (such as filling a pocket enclosed by rock) is used.
+Height itself is never shown. What the player sees is relief made from it, and which form that takes is a gameplay decision not made yet, recorded as undecided in [Terrain Relief](../design/game-systems/world/terrain-relief.md). It is made after looking at real terrain in the dev view's previews (Dev view). The forms below all come from the same height map, can be mixed by terrain (masses for large mountains, cliff lines on hilly ground, nothing on plains), and are each a function of a point, so they cross chunk borders with nothing stitched. No region test (such as filling a pocket enclosed by rock) is used.
 
 ### Hillside masses
 
