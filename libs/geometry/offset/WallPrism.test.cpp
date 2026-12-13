@@ -1348,49 +1348,71 @@ TEST(JoinCollinearEdges, JoinsUntilNoTwoNeighboursJoin) {
 }
 
 TEST(WallRegions, SeamsWithoutSlivers) {
-	// Two walls in two regions at a corner turned so their rings round the shared corners apart: each region is
-	// closed, every seam has its reverse in the other region, and the two regions together are the footprint.
-	for (const double degrees : {0.0, 37.0, 13.0}) {
-		const std::vector<WallSegment> segments =
-			turnedSegments({{{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, {1000, 2900}, kHeavyHalf}, {{0, 0}, {-2500, 700}, kLightHalf}}, degrees);
-		const WallBands bands = resolveWallBands(segments, kDefaultMiterLimit);
-		ASSERT_TRUE(bandsAccepted(bands));
-		const std::vector<std::size_t> regionOf{0, 1, 1};
-		const WallRegionOutlines	   regions = wallRegionOutlines(segments, {}, bands, regionOf, lowestWallAtEachJunction(bands));
-		ASSERT_EQ(regions.regions.size(), 2U);
+	// Walls of a graph in regions of their own, as walls of different heights are, at every kind of meeting: three
+	// thicknesses at one point, a tee, a crossing, and two walls of unlike thickness in one line, each split every way
+	// its walls can stand apart, turned so the rings round the shared corners apart. Each region is closed, every seam
+	// has its reverse in another region, and the regions together are the footprint to the square millimetre: no
+	// sliver between two regions and nothing in both.
+	struct Meeting {
+		std::vector<WallSegment>			  segments;
+		std::vector<std::vector<std::size_t>> splits; // a region index a segment
+	};
+	const std::vector<Meeting> meetings{
+		{{{{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, {1000, 2900}, kHeavyHalf}, {{0, 0}, {-2500, 700}, kLightHalf}}, {{0, 1, 1}, {0, 1, 2}}},
+		{{{{-3000, 0}, {0, 0}, kStandardHalf}, {{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, {0, 3000}, kStandardHalf}},
+		 {{0, 0, 1}, {0, 1, 1}, {0, 1, 0}, {0, 1, 2}}},
+		{{{{-3000, 0}, {0, 0}, kStandardHalf}, {{0, 0}, {3000, 0}, kStandardHalf}, {{0, 0}, {0, 3000}, kLightHalf}, {{0, 0}, {0, -3000}, kHeavyHalf}},
+		 {{0, 0, 1, 1}, {0, 1, 0, 1}, {0, 1, 1, 1}, {0, 0, 0, 1}, {0, 1, 2, 3}}},
+		{{{{-3000, 0}, {0, 0}, kLightHalf}, {{0, 0}, {3000, 0}, kHeavyHalf}}, {{0, 1}}},
+		{{{{-3000, 0}, {0, 0}, kHeavyHalf}, {{0, 0}, {3000, 0}, kStandardHalf}}, {{0, 1}}},
+	};
+	for (std::size_t meeting = 0; meeting < meetings.size(); ++meeting) {
+		for (const double degrees : {0.0, 37.0, 13.0, 301.3}) {
+			const std::vector<WallSegment> segments = turnedSegments(meetings[meeting].segments, degrees);
+			const WallBands				   bands = resolveWallBands(segments, kDefaultMiterLimit);
+			ASSERT_TRUE(bandsAccepted(bands));
+			double					   footprintArea = 0.0;
+			const WallPiecesAndOutline whole = wallPiecesAndOutline(segments, {}, bands);
+			std::vector<Vec2i64>	   points;
+			for (std::size_t edge = 0; edge < whole.outline.size(); ++edge) {
+				points.push_back(whole.outline[edge].from);
+				if (whole.outline[edge].to == points.front()) {
+					footprintArea += signedAreaDoubled(points).toDouble();
+					points.clear();
+				}
+			}
+			for (const std::vector<std::size_t>& regionOf : meetings[meeting].splits) {
+				const std::string		 which = "meeting " + std::to_string(meeting) + " at " + std::to_string(degrees) + " degrees";
+				const WallRegionOutlines regions = wallRegionOutlines(segments, {}, bands, regionOf, lowestWallAtEachJunction(bands));
+				ASSERT_EQ(regions.regions.size(), *std::max_element(regionOf.begin(), regionOf.end()) + 1) << which;
 
-		std::vector<RegionEdge> seams[2];
-		double regionArea = 0.0;
-		for (std::size_t region = 0; region < 2; ++region) {
-			for (const std::vector<RegionEdge>& loop : regions.regions[region]) {
-				for (std::size_t edge = 0; edge < loop.size(); ++edge) {
-					EXPECT_EQ(loop[edge].to, loop[(edge + 1) % loop.size()].from) << "region " << region << " is closed";
-					if (loop[edge].kind == RegionEdgeKind::Seam) {
-						seams[region].push_back(loop[edge]);
+				struct Seam {
+					std::size_t region = 0;
+					RegionEdge	edge;
+				};
+				std::vector<Seam> seams;
+				double			  regionArea = 0.0;
+				for (std::size_t region = 0; region < regions.regions.size(); ++region) {
+					for (const std::vector<RegionEdge>& loop : regions.regions[region]) {
+						for (std::size_t edge = 0; edge < loop.size(); ++edge) {
+							EXPECT_EQ(loop[edge].to, loop[(edge + 1) % loop.size()].from) << which << ": region " << region << " is closed";
+							if (loop[edge].kind == RegionEdgeKind::Seam) {
+								seams.push_back({region, loop[edge]});
+							}
+						}
+						regionArea += signedAreaDoubled(loopPoints(loop)).toDouble();
 					}
 				}
-				regionArea += signedAreaDoubled(loopPoints(loop)).toDouble();
+				EXPECT_FALSE(seams.empty()) << which;
+				for (const Seam& seam : seams) {
+					const auto reversed = std::count_if(seams.begin(), seams.end(), [&](const Seam& other) {
+						return other.region != seam.region && other.edge.from == seam.edge.to && other.edge.to == seam.edge.from;
+					});
+					EXPECT_EQ(reversed, 1) << which;
+				}
+				EXPECT_EQ(regionArea, footprintArea) << which;
 			}
 		}
-		EXPECT_FALSE(seams[0].empty());
-		ASSERT_EQ(seams[0].size(), seams[1].size());
-		for (const RegionEdge& seam : seams[0]) {
-			const bool reversed = std::any_of(seams[1].begin(), seams[1].end(), [&](const RegionEdge& other) {
-				return other.from == seam.to && other.to == seam.from;
-			});
-			EXPECT_TRUE(reversed) << degrees;
-		}
-		double footprintArea = 0.0;
-		const WallPiecesAndOutline whole = wallPiecesAndOutline(segments, {}, bands);
-		std::vector<Vec2i64>	   points;
-		for (std::size_t edge = 0; edge < whole.outline.size(); ++edge) {
-			points.push_back(whole.outline[edge].from);
-			if (whole.outline[edge].to == points.front()) {
-				footprintArea += signedAreaDoubled(points).toDouble();
-				points.clear();
-			}
-		}
-		EXPECT_EQ(regionArea, footprintArea) << degrees;
 	}
 }
 

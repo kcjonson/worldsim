@@ -283,11 +283,10 @@ namespace geometry {
 	// between two rings of one region, so each region's outline is closed and the
 	// edges between regions remain, as Seam edges, on both sides, each naming the
 	// wall across it. It takes wallPiecesAndOutline's corner rule, so regions meet
-	// with no sliver. A
-	// junction goes to the region of `junctionOwner`'s segment for it (one per
-	// junction of the bands, each incident to its junction). With every segment
-	// in one region the loops are the outline wallPiecesAndOutline gives, edge
-	// for edge, with no seams.
+	// with no sliver. A junction goes to the region of `junctionOwner`'s segment
+	// for it (one per junction of the bands, each incident to its junction). With
+	// every segment in one region the loops are the outline wallPiecesAndOutline
+	// gives, edge for edge, with no seams.
 	WallRegionOutlines wallRegionOutlines(
 		const std::vector<WallSegment>&			 segments,
 		const std::vector<std::vector<WallGap>>& gaps,
