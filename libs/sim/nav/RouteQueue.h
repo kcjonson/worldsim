@@ -48,9 +48,9 @@
 
 namespace nav {
 
-	// Work a slice may do, in expansions (SearchState::work): 8 ms of route worker a tick
-	// (half a 60 Hz frame, leaving the rest for the patch job and slow expansions) at an
-	// estimated mean of 0.45 us an expansion on the real mesh. A count, so answers land on
+	// Work a slice may do (SearchState::work: expansions, and wall-clearance reads at
+	// kClearanceReadsPerExpansion to one): about 8 ms of route worker a tick, half a 60 Hz
+	// frame, leaving the rest for the patch job and slow searches. A count, so answers land on
 	// the same slice on any machine.
 	constexpr std::uint32_t kRouteWorkPerSlice = 18000;
 	// The most a request spends in one turn, so short requests are not held behind a long one.

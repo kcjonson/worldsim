@@ -254,7 +254,7 @@ class NavigationSystem : public ISystem {
 		std::uint64_t dropped		 = 0; // answers not taken within kUntakenAnswerTicks
 		std::uint64_t restarts		 = 0; // over the answers handed out
 		std::uint64_t slices		 = 0;
-		std::uint64_t sliceWork			  = 0; // RouteTurn::spent over every slice
+		std::uint64_t sliceWork			  = 0; // billed work (SearchState::work) over every slice
 		std::uint32_t lastSliceWork		  = 0;
 		std::uint32_t maxSliceWork		  = 0;
 		double		  lastSliceMs		  = 0.0; // on the route worker

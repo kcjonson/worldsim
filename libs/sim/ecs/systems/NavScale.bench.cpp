@@ -9,7 +9,7 @@
 // width-refresh time, then on the built mesh: a wall edit's job (its patch, its width refresh) and
 // one more chunk's ground arriving (the same split).
 //
-// BM_SearchCases: how many steps real routes take (see "Choosing the search cap" below).
+// BM_SearchCases: how much work real routes take (see "Choosing the search cap" below).
 
 #include "NavigationSystem.h"
 #include "QuickStartLanding.bench.h"
@@ -328,8 +328,8 @@ namespace {
 		return out;
 	}
 
-	// Steps real cases need. range(0): ground; range(1): straight-line distance (m). From 8 starts, 16
-	// directions each, uncapped: the expansions and time of each search that found its goal, mean and
+	// Work real cases need. range(0): ground; range(1): straight-line distance (m). From 8 starts, 16
+	// directions each, uncapped: the work (SearchState::work) and time of each search that found its goal, mean and
 	// worst, and how many found none.
 	void BM_SearchCases(benchmark::State& state) {
 		const auto				  g		 = static_cast<Ground>(state.range(0));
@@ -339,7 +339,7 @@ namespace {
 			return;
 		}
 		for (auto _ : state) {
-			std::vector<double> steps;
+			std::vector<double> work;
 			std::vector<double> ms;
 			int					none = 0;
 			for (const glm::vec2 start : startsFor(g, *ground, 8)) {
@@ -354,16 +354,16 @@ namespace {
 						++none;
 						continue;
 					}
-					steps.push_back(static_cast<double>(t.result.work));
+					work.push_back(static_cast<double>(t.result.work));
 					ms.push_back(t.us / 1000.0);
 				}
 			}
 			state.SetLabel(groundName(g));
 			state.counters["distanceM"]	 = d;
-			state.counters["found"]		 = static_cast<double>(steps.size());
+			state.counters["found"]		 = static_cast<double>(work.size());
 			state.counters["noPath"]	 = none;
-			state.counters["stepsMean"]	 = meanOf(steps);
-			state.counters["stepsWorst"] = steps.empty() ? 0.0 : *std::max_element(steps.begin(), steps.end());
+			state.counters["workMean"]	 = meanOf(work);
+			state.counters["workWorst"]	 = work.empty() ? 0.0 : *std::max_element(work.begin(), work.end());
 			state.counters["msMean"]	 = meanOf(ms);
 			state.counters["msWorst"]	 = ms.empty() ? 0.0 : *std::max_element(ms.begin(), ms.end());
 		}

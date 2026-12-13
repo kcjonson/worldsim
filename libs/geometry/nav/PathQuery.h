@@ -65,9 +65,8 @@ namespace geometry::nav {
 		// paths (off-mesh, same triangle, reachability reject) that never enter the loop.
 		std::int64_t nodesExpanded = 0;
 		std::int64_t peakOpenSet   = 0;
-		// The wall-clearance gate: edge pairs it was asked about, width searches it ran (one
-		// per triangle and apex, the rest answered from them), and triangles those read.
-		std::int64_t clearanceLookups  = 0;
+		// Width searches run against the belief (the walls it holds, the start and goal
+		// triangles' necks, a squeezed start), and the triangles they read, each once a search.
 		std::int64_t clearanceSearches = 0;
 		std::int64_t clearanceReads	   = 0;
 
@@ -146,8 +145,10 @@ namespace geometry::nav {
 	// radius. Expansion and the start and goal triangles are gated by the belief, and a
 	// step from one triangle to the next by the corridor width there: the stored width
 	// (common-knowledge obstacles), then the same width measured against what the belief
-	// blocks, walls included. The start triangle is not width-gated, so a walker standing
-	// in a gap too narrow for it is routed out. Each
+	// blocks, walls included. The start triangle's exits and the goal triangle's entries
+	// are judged against the point itself: a pair's neck is crossed only when the point and
+	// the edge are on opposite sides of it. A walker standing inside a gap narrower than his
+	// disc is let out of it at the room he has where he stands (PathQuery.cpp's Squeeze). Each
 	// corridor is scored by a lower bound on its walk to the nearest goal (its funnel so
 	// far, then the best way on through the portal it last crossed), and a goal is
 	// accepted only at its exact string-pulled length, so the search returns the

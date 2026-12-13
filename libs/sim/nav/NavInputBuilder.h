@@ -12,8 +12,9 @@
 // positive +segmentId for wall bands, junctionTag for wall junctions, and seamEndTag,
 // seamBackToBackTag or seamCornerTag for the seam closures between walls on two foundations.
 //
-// A gap between walls may be narrower than a colonist: the mesh keeps it, and a path query refuses it
-// to a mover whose belief holds the walls each side and whose disc does not fit (PathQuery.cpp).
+// The construction rules refuse most narrow gaps between walls when they are drawn, but a gap can still
+// be narrower than a colonist, for example after a wall is removed. The mesh keeps it, and a path query
+// refuses it to a mover whose belief holds the walls each side and whose disc does not fit (PathQuery.cpp).
 
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/chunk/TerrainPolygons.h"

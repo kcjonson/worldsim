@@ -391,49 +391,146 @@ namespace geometry::nav {
 		// The corridor width against what one search's belief blocks: the stored width's
 		// common-knowledge obstacles and the mesh edge, and the walls the belief holds. The
 		// stored width leaves walls out, so a gap between two walls narrower than the disc is
-		// refused here. One answer per (triangle, apex) per search, the search capped at the
-		// disc's diameter so it reads only triangles within one diameter of the apex; every
-		// triangle it reads is touched, so a patch there restarts the search.
+		// refused here. Each width search is capped at the room asked for, so it reads only
+		// triangles within that distance of the apex; every triangle it reads is touched, so a
+		// patch there restarts the search, and is counted once per width search as work.
 		struct BeliefClearance {
-			IncrementalHashMap<std::int32_t, std::uint8_t, IdHash>	answers; // by triangle * 4 + apex: 1 admits, 0 not
-			IncrementalHashMap<std::int32_t, std::uint32_t, IdHash> visits;	 // by triangle: the width search that last entered it
-			std::uint32_t											visitStamp = 0;
-			std::int64_t											lookups	   = 0;
-			std::int64_t											searches   = 0;
-			std::int64_t											reads	   = 0; // triangles asked about, counted each time
+			std::vector<std::pair<std::int32_t, bool>> answered; // this width search's reads and what they said
+			std::vector<std::int32_t>				   visited;	 // this width search's triangles entered
+			std::vector<std::int32_t>				   seen;	 // a flood's triangles
+			std::vector<corridor::Segment>			   near;	 // a flood's obstacle edges
+			std::int64_t							   searches = 0;
+			std::int64_t							   reads	= 0;
 
-			bool admits(const NavView& mesh, std::int32_t tri, int apex, std::int64_t diameterMm, const SearchBelief& belief, Touched& touched) {
-				if (diameterMm <= 0) {
-					return true;
-				}
-				++lookups;
-				const std::int32_t key = tri * 4 + apex;
-				if (const std::uint8_t* known = answers.find(key)) {
-					return *known != 0;
-				}
-				++searches;
-				if (++visitStamp == 0) {
-					visits.clear();
-					visitStamp = 1;
-				}
-				auto blocked = [&](std::int32_t t) {
+			// The belief can block a wall: the truth, or a belief holding some wall. Otherwise its
+			// widths are the stored ones.
+			static bool holdsWalls(const SearchBelief& belief) { return belief.truth || !belief.knownSegments.empty(); }
+
+			auto blockedFor(const NavView& mesh, const SearchBelief& belief, Touched& touched) {
+				return [&mesh, &belief, &touched, this](std::int32_t t) {
+					for (const auto& [id, answer] : answered) {
+						if (id == t) {
+							return answer;
+						}
+					}
 					++reads;
 					touched.add(t);
-					return !traversable(mesh, t, belief);
+					const bool answer = !traversable(mesh, t, belief);
+					answered.emplace_back(t, answer);
+					return answer;
 				};
-				auto firstVisit = [&](std::int32_t t) {
-					if (std::uint32_t* stamp = visits.find(t)) {
-						const bool fresh = *stamp != visitStamp;
-						*stamp			 = visitStamp;
-						return fresh;
+			}
+
+			// Whether the edge pair at `apex` of `tri` admits a disc of diameter `room`. The stored
+			// width answers when it refuses, or admits for a belief holding no wall; else a width
+			// search against the belief, where a free apex (one no believed obstacle edge ends at)
+			// still admits when the chord toward its nearest obstacle has room (CorridorWidth.h).
+			// With `toward`, a refused pair is always measured, and `toward` is set to the
+			// direction of its neck from the apex.
+			bool admits(const NavView& mesh, std::int32_t tri, int apex, std::int64_t room, const SearchBelief& belief, Touched& touched,
+						Vec2i64* toward = nullptr) {
+				if (room <= 0) {
+					return true;
+				}
+				const NavTriangle& t		  = mesh.triangle(tri);
+				const bool		   storedFits = t.edgePairWidthMm[static_cast<std::size_t>(apex)] >= room;
+				if (storedFits && !holdsWalls(belief)) {
+					return true;
+				}
+				if (!storedFits && toward == nullptr) {
+					return false;
+				}
+				++searches;
+				answered.clear();
+				visited.clear();
+				auto blocked	= blockedFor(mesh, belief, touched);
+				auto firstVisit = [this](std::int32_t u) {
+					if (std::find(visited.begin(), visited.end(), u) != visited.end()) {
+						return false;
 					}
-					visits.insert(t, visitStamp);
+					visited.push_back(u);
 					return true;
 				};
-				const bool fits = corridor::widthAt(mesh, blocked, firstVisit, tri, apex, diameterMm) >= diameterMm;
-				answers.insert(key, fits ? 1 : 0);
-				return fits;
+				corridor::Nearest nearest{};
+				if (corridor::widthAt(mesh, blocked, firstVisit, tri, apex, room, &nearest) >= room) {
+					return true;
+				}
+				const std::uint32_t apexVertex = t.v[static_cast<std::size_t>(apex)];
+				if (storedFits && !corridor::endsObstacleEdge(mesh, blocked, tri, apexVertex) &&
+					corridor::freeApexHasRoom(mesh, blocked, tri, apex, nearest, room, seen, near)) {
+					return true;
+				}
+				if (toward != nullptr) {
+					*toward = corridor::towardNearest(mesh.vertex(apexVertex), nearest);
+				}
+				return false;
 			}
+
+			// Whether a walker at `point` in `tri` passes edge e (leaving by it, or arriving by it):
+			// both pairs the edge makes, each a neck from its apex, and the point must not lie
+			// beyond a neck too narrow for `room` on the side of the triangle's third corner.
+			bool edgeAdmitsPoint(const NavView& mesh, std::int32_t tri, int e, const Vec2i64& point, std::int64_t room, const SearchBelief& belief,
+								 Touched& touched) {
+				const NavTriangle& t	 = mesh.triangle(tri);
+				const Vec2i64&	   third = mesh.vertex(t.v[static_cast<std::size_t>((e + 2) % 3)]);
+				for (const int apex : {e, (e + 1) % 3}) {
+					Vec2i64 toward;
+					if (admits(mesh, tri, apex, room, belief, touched, &toward)) {
+						continue;
+					}
+					const Vec2i64& c		= mesh.vertex(t.v[static_cast<std::size_t>(apex)]);
+					const int	   thirdSide = cross(toward, third - c).sign();
+					if (thirdSide != 0 && cross(toward, point - c).sign() == thirdSide) {
+						return false;
+					}
+				}
+				return true;
+			}
+
+			// Whether a walk from p to q inside `tri` passes it: no neck too narrow for `room`
+			// has them strictly on its two sides.
+			bool walkInsideAdmits(const NavView& mesh, std::int32_t tri, const Vec2i64& p, const Vec2i64& q, std::int64_t room, const SearchBelief& belief,
+								  Touched& touched) {
+				const NavTriangle& t = mesh.triangle(tri);
+				for (int apex = 0; apex < 3; ++apex) {
+					Vec2i64 toward;
+					if (admits(mesh, tri, apex, room, belief, touched, &toward)) {
+						continue;
+					}
+					const Vec2i64& c = mesh.vertex(t.v[static_cast<std::size_t>(apex)]);
+					if (cross(toward, p - c).sign() * cross(toward, q - c).sign() < 0) {
+						return false;
+					}
+				}
+				return true;
+			}
+
+			// The distance from p, standing in `tri`, to the nearest obstacle edge this belief
+			// holds, floored to mm, when nearer than `reach`; else reach.
+			std::int64_t roomAround(const NavView& mesh, std::int32_t tri, const Vec2i64& p, std::int64_t reach, const SearchBelief& belief, Touched& touched) {
+				answered.clear();
+				auto		 blocked = blockedFor(mesh, belief, touched);
+				std::int64_t out	 = reach;
+				corridor::obstacleEdgesNear(mesh, blocked, tri, p, reach, seen, near);
+				for (const corridor::Segment& edge : near) {
+					out = std::min(out, corridor::floorDistancePointToSegment(p, edge.a, edge.b));
+				}
+				return out;
+			}
+		};
+
+		// A start inside a gap narrower than his disc (he was pushed into it, or walls went up
+		// round him): the nearest obstacle his belief holds is closer than his radius, and none of
+		// his triangle's edge pairs fits his disc. `room` is twice that distance. The squeeze is
+		// his triangle and those joined to it, through steps the room fits, whose edge pairs all
+		// refuse his disc, and the first triangles past them with a pair his disc fits (where he
+		// leaves the gap); every pair of theirs is gated at the room, so he walks out of the gap
+		// the way he fits as he stands, and is held to his disc beyond. Empty, room 0, for any
+		// other start: one beside a single wall, or in a pocket behind a narrow way, is held to
+		// his disc.
+		struct Squeeze {
+			std::int64_t										   room = 0;
+			IncrementalHashMap<std::int32_t, std::uint8_t, IdHash> triangles;
 		};
 
 		// Edge e of triangle t as a portal, each end a disc must keep clear of pulled in
@@ -748,11 +845,15 @@ namespace geometry::nav {
 		};
 
 		// Where one A* runs from and to: points, and the triangles they stand on.
+		// Each end's room is the disc diameter its own triangle's necks are gated at: the disc's,
+		// or a squeezed start's (Squeeze).
 		struct Ends {
 			Vec2i64					  start;
 			std::int32_t			  startTri = -1;
 			std::vector<Vec2i64>	  goals;
 			std::vector<std::int32_t> goalTris;
+			std::int64_t			  startRoom = 0;
+			std::vector<std::int64_t> goalRooms;
 		};
 
 		// One A* from a start toward its goals, run a slice at a time (see SearchState).
@@ -760,8 +861,10 @@ namespace geometry::nav {
 		// Search state is (triangle, entry-edge): the squeeze the agent must clear to
 		// LEAVE a triangle depends on which edge it ENTERED by (Demyen edge-pair width
 		// keyed by the apex shared by the entry and exit edges), so the same triangle is
-		// distinct per entry edge. entry == 3 is the start triangle (no entry edge, no
-		// squeeze). At most 4 states per triangle.
+		// distinct per entry edge. entry == 3 is the start triangle, which has no entry edge:
+		// its exits are judged against the start point instead (the walker crosses a pair's
+		// neck only from its far side), as a goal's triangle is against the goal. At most 4
+		// states per triangle.
 		//
 		// A label is one corridor reaching a state, carrying the corridor's funnel (see
 		// Funnel), scored by the funnel's length on to the nearest goal: what the corridor's
@@ -778,8 +881,9 @@ namespace geometry::nav {
 		// what it touches, not the mesh's size.
 		class Sweep {
 		  public:
-			Sweep(const NavView& mesh, Ends endsIn, std::int64_t agentRadiusMm, const SearchBelief& beliefIn, double maxCost, Touched& touchedIn)
-				: ends(std::move(endsIn)), belief(beliefIn), touched(touchedIn) {
+			Sweep(const NavView& mesh, Ends endsIn, std::int64_t agentRadiusMm, const SearchBelief& beliefIn, const Squeeze& squeezeIn, double maxCost,
+				  Touched& touchedIn)
+				: ends(std::move(endsIn)), belief(beliefIn), squeeze(squeezeIn), touched(touchedIn) {
 				diameterMm = discDiameterMm(agentRadiusMm);
 				radius	   = static_cast<double>(agentRadiusMm);
 				// Scores are bounds on unrounded walks and a cost is the rounded walk's, so the
@@ -851,9 +955,40 @@ namespace geometry::nav {
 
 			bool holdsGoal(std::int32_t tri) const { return std::find(ends.goalTris.begin(), ends.goalTris.end(), tri) != ends.goalTris.end(); }
 
+			// The room a pair is gated at: a squeezed start's where it walks out, else the disc's.
+			std::int64_t roomAt(std::int32_t tri) const { return squeeze.triangles.find(tri) != nullptr ? squeeze.room : diameterMm; }
+
+			// Whether a corridor in state `s`, in goal k's triangle, may end at goal k: arriving by
+			// its entry edge (or walking from the start inside the start's triangle), no neck too
+			// narrow for the goal's room lies between. Kept per state and goal.
+			bool endsAt(const NavView& mesh, BeliefClearance& clearance, std::int32_t s, std::size_t k) {
+				const std::uint64_t key = static_cast<std::uint64_t>(s) * ends.goals.size() + k;
+				if (const std::uint8_t* known = goalEntries.find(key)) {
+					return *known != 0;
+				}
+				const std::int32_t ti	 = s / 4;
+				const int		   entry = s % 4;
+				const bool		   arrives = entry == kStartEntry
+											   ? clearance.walkInsideAdmits(mesh, ti, ends.start, ends.goals[k], std::min(ends.startRoom, ends.goalRooms[k]), belief, touched)
+											   : clearance.edgeAdmitsPoint(mesh, ti, entry, ends.goals[k], ends.goalRooms[k], belief, touched);
+				goalEntries.insert(key, arrives ? 1 : 0);
+				return arrives;
+			}
+
+			bool endsAtSome(const NavView& mesh, BeliefClearance& clearance, std::int32_t s) {
+				for (std::size_t k = 0; k < ends.goalTris.size(); ++k) {
+					if (ends.goalTris[k] == s / 4 && endsAt(mesh, clearance, s, k)) {
+						return true;
+					}
+				}
+				return false;
+			}
+
 			// Expands no neighbour when popped: a goal's walk already pulled exactly, or a
-			// corridor in the triangle every goal is in.
-			bool expandsNothing(const Label& label, std::int32_t tri) const { return label.exact || (goalsShareTriangle && holdsGoal(tri)); }
+			// corridor in the triangle every goal is in that may end at one.
+			bool expandsNothing(const NavView& mesh, BeliefClearance& clearance, const Label& label) {
+				return label.exact || (goalsShareTriangle && holdsGoal(label.state / 4) && endsAtSome(mesh, clearance, label.state));
+			}
 
 			const StateLabels* heldAt(std::int32_t key) const { return heldMap.find(key); }
 
@@ -901,6 +1036,7 @@ namespace geometry::nav {
 
 			Ends				 ends;
 			const SearchBelief&	 belief;
+			const Squeeze&		 squeeze;
 			Touched&			 touched;
 			std::int64_t		 diameterMm	  = 0;
 			double				 radius		  = 0.0;
@@ -914,6 +1050,7 @@ namespace geometry::nav {
 			std::priority_queue<Node, std::vector<Node>, NodeWorse>			 open;
 			IncrementalHashMap<std::int32_t, StateLabels, IdHash>  heldMap; // by state
 			IncrementalHashMap<std::uint32_t, std::uint8_t, IdHash> fanTouched;
+			IncrementalHashMap<std::uint64_t, std::uint8_t, IdHash> goalEntries; // by state and goal: endsAt's answers
 			CornerAnswers										   corners;
 			std::vector<Portal>									   replay;
 			std::vector<Vec2i64>								   points; // a candidate corridor's string-pull
@@ -998,7 +1135,7 @@ namespace geometry::nav {
 				const std::int32_t s	 = labels[static_cast<std::size_t>(li)].state;
 				const std::int32_t ti	 = s / 4;
 				const int		   entry = s % 4;
-				if ((spent() - before >= budget || nodesExpanded >= expansionCap) && !expandsNothing(labels[static_cast<std::size_t>(li)], ti)) {
+				if ((spent() - before >= budget || nodesExpanded >= expansionCap) && !expandsNothing(mesh, clearance, labels[static_cast<std::size_t>(li)])) {
 					return SearchProgress::Running;
 				}
 				open.pop();
@@ -1010,7 +1147,7 @@ namespace geometry::nav {
 				}
 				labels[static_cast<std::size_t>(li)].closed = true;
 				++nodesExpanded; // a label closed exactly once: one real expansion
-				if (holdsGoal(ti)) {
+				if (holdsGoal(ti) && endsAtSome(mesh, clearance, s)) {
 					// The score is a bound; the corridor's taut length to a goal is exact. Only a
 					// label whose exact length is still the least in the open set is accepted.
 					if (labels[static_cast<std::size_t>(li)].exact) {
@@ -1020,7 +1157,7 @@ namespace geometry::nav {
 					std::int32_t pick	= -1;
 					double		 length = 0.0;
 					for (std::size_t k = 0; k < ends.goalTris.size(); ++k) {
-						if (ends.goalTris[k] == ti) {
+						if (ends.goalTris[k] == ti && endsAt(mesh, clearance, s, k)) {
 							const double walk = walkCorridor(li, static_cast<std::int32_t>(k), points);
 							if (pick < 0 || walk < length) {
 								pick   = static_cast<std::int32_t>(k);
@@ -1082,9 +1219,11 @@ namespace geometry::nav {
 					}
 					// Width gate (intra-triangle squeeze): to leave `ti` via edge e having
 					// entered by `entry`, the disc must clear the Demyen width of the edge
-					// pair meeting at their shared apex. The start state has no entry edge,
-					// so nothing to clear inside the start triangle.
-					if (entry != kStartEntry && !widthAdmits(tri, apexVertexOfEdgePair(entry, e), diameterMm)) {
+					// pair meeting at their shared apex. Here the stored width, the cheap part;
+					// the walls the belief holds, and the start's exits, are judged once the
+					// step has outlived the cheaper discards below.
+					const int apex = entry != kStartEntry ? apexVertexOfEdgePair(entry, e) : -1;
+					if (apex >= 0 && !widthAdmits(tri, apex, roomAt(ti))) {
 						continue;
 					}
 					// Width gate (door portal): a door edge is gated by its clear width.
@@ -1110,29 +1249,53 @@ namespace geometry::nav {
 							continue; // full of expanded corridors: nothing this one could take over
 						}
 					}
-					// Width gate (walls): the same squeeze measured against what this belief
-					// blocks, walls included. Only where the stored width admits the disc, since
-					// it is never wider; skipped for the start state like the stored gate, so a
-					// walker already standing in a gap is routed out of it.
-					if (entry != kStartEntry && !clearance.admits(mesh, ti, apexVertexOfEdgePair(entry, e), diameterMm, belief, touched)) {
-						continue;
-					}
 					const std::int32_t label = static_cast<std::int32_t>(labels.size()); // the label a new one would take
 					const PortalSpan   span	 = portalSpan(mesh, ti, e, radius, cornerAt);
 					const Portal	   step{span.left, span.right, label};
 					Funnel			   next = funnel;
 					advance(li, next, step, toD(mesh.vertex(tri.v[e])), toD(mesh.vertex(tri.v[(e + 1) % 3])));
+					// Width gate (walls, and the start's exits): the squeeze measured against what
+					// this belief blocks, walls included, where the stored width admits the disc;
+					// out of the start's triangle, against the start point.
+					auto passes = [&] {
+						return apex < 0 ? clearance.edgeAdmitsPoint(mesh, ti, e, ends.start, ends.startRoom, belief, touched)
+										: clearance.admits(mesh, ti, apex, roomAt(ti), belief, touched);
+					};
 					const double score = this->score(next, step);
 					if (score > costCap) {
-						limited = true;
+						limited = limited || passes();
 						continue;
 					}
 					std::int32_t				slot   = -1; // the label this corridor takes over, if any
 					bool						beaten = false;
 					const std::array<double, 3> reach  = held.count > 0 ? reachOf(next, step) : std::array<double, 3>{};
+					// The discards that cost no width search first, so none is run for a step thrown
+					// away: beaten by a corridor the state holds (before this one retires any), or
+					// the state full with nothing this one may take over.
+					std::array<std::array<double, 3>, kLabelsPerState> otherReaches{};
+					int												   dominated = 0;
+					bool											   discard	 = false;
+					for (int k = 0; k < held.count; ++k) {
+						const Label& other = labels[static_cast<std::size_t>(held.ids[static_cast<std::size_t>(k)])];
+						otherReaches[static_cast<std::size_t>(k)] = reachOf(other.funnel, step);
+						if (other.exact ? score >= other.best : noLonger(otherReaches[static_cast<std::size_t>(k)], reach)) {
+							discard = dominated < 2;
+							break;
+						}
+						dominated += (!other.closed && !other.exact && noLonger(reach, otherReaches[static_cast<std::size_t>(k)])) ? 1 : 0;
+					}
+					if (!discard && dominated == 0 && held.count == kLabelsPerState) {
+						discard = std::none_of(held.ids.begin(), held.ids.begin() + held.count, [&](std::int32_t id) {
+							const Label& other = labels[static_cast<std::size_t>(id)];
+							return !other.closed && !other.exact && other.best > score;
+						});
+					}
+					if (discard || !passes()) {
+						continue;
+					}
 					for (int k = 0; k < held.count && !beaten; ++k) {
 						Label&						other	   = labels[static_cast<std::size_t>(held.ids[static_cast<std::size_t>(k)])];
-						const std::array<double, 3> otherReach = reachOf(other.funnel, step);
+						const std::array<double, 3>& otherReach = otherReaches[static_cast<std::size_t>(k)];
 						// A goal label pulled exactly is known by its walk, not its funnel (whose
 						// reach is a bound from a restarted cone): it beats only a corridor whose own
 						// bound is no better.
@@ -1289,6 +1452,7 @@ namespace geometry::nav {
 		Touched		   touched;
 		StarMemo	   stars;
 		BeliefClearance clearance;
+		Squeeze			squeeze;
 		// Work units charged to step's callers (an expansion kClearanceReadsPerExpansion of
 		// them, a clearance read one). A step is charged at most its grant and one expansion;
 		// what its last expansion read past that is charged to the steps after it.
@@ -1309,12 +1473,63 @@ namespace geometry::nav {
 			answer.stop = stop;
 		}
 
+		std::int64_t diameter() const { return discDiameterMm(args.agentRadiusMm); }
+		std::int64_t startRoom() const { return squeeze.room > 0 ? squeeze.room : diameter(); }
+
 		Ends forwardEnds() const {
-			Ends ends{args.start, startTri, {}, goalTris};
+			Ends ends{args.start, startTri, {}, goalTris, startRoom(), {}};
 			for (const std::int32_t g : liveGoals) {
 				ends.goals.push_back(args.goals[static_cast<std::size_t>(g)]);
+				ends.goalRooms.push_back(diameter());
 			}
 			return ends;
+		}
+
+		// The squeeze round a start inside a gap narrower than his disc (Squeeze).
+		void squeezeStart(const NavView& mesh) {
+			const std::int64_t radius = args.agentRadiusMm;
+			if (radius <= 0) {
+				return;
+			}
+			const SearchBelief& belief	= args.belief;
+			const std::int64_t	nearest = clearance.roomAround(mesh, startTri, args.start, radius, belief, touched);
+			const std::int64_t	disc	= diameter();
+			auto				narrow	= [&](std::int32_t t) {
+				 for (int apex = 0; apex < 3; ++apex) {
+					 if (clearance.admits(mesh, t, apex, disc, belief, touched)) {
+						 return false;
+					 }
+				 }
+				 return true;
+			};
+			if (nearest >= radius || !narrow(startTri)) {
+				return;
+			}
+			squeeze.room = 2 * nearest;
+			squeeze.triangles.insert(startTri, 1);
+			std::vector<std::int32_t> queue{startTri};
+			IncrementalHashMap<std::int32_t, std::uint8_t, IdHash> tried; // triangles judged
+			tried.insert(startTri, 1);
+			for (std::size_t head = 0; head < queue.size(); ++head) {
+				const std::int32_t t   = queue[head];
+				const NavTriangle& tri = mesh.triangle(t);
+				for (int e = 0; e < 3; ++e) {
+					const std::int32_t nb = tri.neighbor[static_cast<std::size_t>(e)];
+					if (nb < 0 || tried.find(nb) != nullptr || !traversable(mesh, nb, belief) ||
+						(tri.edgeOpening[static_cast<std::size_t>(e)] != kNoOpening && tri.edgeClearWidthMm[static_cast<std::size_t>(e)] < disc)) {
+						continue;
+					}
+					// The room fits across this edge: some pair the edge makes admits it.
+					if (!clearance.admits(mesh, t, e, squeeze.room, belief, touched) && !clearance.admits(mesh, t, (e + 1) % 3, squeeze.room, belief, touched)) {
+						continue;
+					}
+					tried.insert(nb, 1);
+					squeeze.triangles.insert(nb, 1);
+					if (narrow(nb)) {
+						queue.push_back(nb);
+					}
+				}
+			}
 		}
 
 		void begin(const NavView& mesh) {
@@ -1336,7 +1551,10 @@ namespace geometry::nav {
 				end(SearchProgress::Exhausted, PathStop::NoPath);
 				return;
 			}
-			if (liveGoals.size() == 1 && goalTris[0] == startTri) {
+			squeezeStart(mesh);
+			if (liveGoals.size() == 1 && goalTris[0] == startTri &&
+				clearance.walkInsideAdmits(mesh, startTri, args.start, args.goals[static_cast<std::size_t>(liveGoals[0])], std::min(startRoom(), diameter()), belief,
+										   touched)) {
 				const Vec2i64& to	  = args.goals[static_cast<std::size_t>(liveGoals[0])];
 				const double   length = distanceD(toD(args.start), toD(to));
 				if (length > args.maxCost + 1.0) {
@@ -1351,10 +1569,10 @@ namespace geometry::nav {
 				return;
 			}
 			if (liveGoals.size() == 1 && args.goalSidePhase > 0) {
-				Ends back{args.goals[static_cast<std::size_t>(liveGoals[0])], goalTris[0], {args.start}, {startTri}};
-				phase = std::make_unique<Sweep>(mesh, std::move(back), args.agentRadiusMm, belief, args.maxCost, touched);
+				Ends back{args.goals[static_cast<std::size_t>(liveGoals[0])], goalTris[0], {args.start}, {startTri}, diameter(), {startRoom()}};
+				phase = std::make_unique<Sweep>(mesh, std::move(back), args.agentRadiusMm, belief, squeeze, args.maxCost, touched);
 			} else {
-				forward = std::make_unique<Sweep>(mesh, forwardEnds(), args.agentRadiusMm, belief, args.maxCost, touched);
+				forward = std::make_unique<Sweep>(mesh, forwardEnds(), args.agentRadiusMm, belief, squeeze, args.maxCost, touched);
 			}
 		}
 
@@ -1365,7 +1583,6 @@ namespace geometry::nav {
 
 		void count(PathResult& result) const {
 			result.work				 = static_cast<std::uint32_t>(billed / kClearanceReadsPerExpansion);
-			result.clearanceLookups	 = clearance.lookups;
 			result.clearanceSearches = clearance.searches;
 			result.clearanceReads	 = clearance.reads;
 		}
@@ -1430,7 +1647,7 @@ namespace geometry::nav {
 				phaseExpanded = phase->nodesExpanded;
 				phasePeak	  = phase->peakOpenSet;
 				phase.reset();
-				forward = std::make_unique<Sweep>(mesh, forwardEnds(), args.agentRadiusMm, args.belief, args.maxCost, touched);
+				forward = std::make_unique<Sweep>(mesh, forwardEnds(), args.agentRadiusMm, args.belief, squeeze, args.maxCost, touched);
 			}
 			const SearchProgress how = forward->step(mesh, stars, clearance, left, std::numeric_limits<std::int64_t>::max());
 			if (how != SearchProgress::Running) {
