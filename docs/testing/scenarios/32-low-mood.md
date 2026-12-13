@@ -1,7 +1,7 @@
 # Scenario 32: Low mood
 
 **Status:** ready  
-**Last verified:** 2026-12-12: steps 1 to 9 and 23 to 49 by dev verbs and screenshots at 100% and 120%; steps 10 to 22 in the game before; steps 50 to 63 by dev verbs, state readbacks, and screenshots at 100% and 120%, with Clementine and Rosalind in Rin's place; the social steps 50 to 67 and 99 to 107 as bursts in the game by dev verbs, state readbacks, and screenshots (all four behaviors in bursts, the task line's count, one Log entry per receiver with its count and a changing line, a switch of listener, a roll with nobody in range, and lint at 100% and 120%), not run step by step
+**Last verified:** 2026-12-12: steps 1 to 9 and 23 to 49 by dev verbs and screenshots at 100% and 120%; steps 10 to 22 in the game before; steps 50 to 63 by dev verbs, state readbacks, and screenshots at 100% and 120%, with Clementine and Rosalind in Rin's place; steps 65, 67, 103 to 107 run step by step in the game by dev verbs and state readbacks, with listeners held by teleporting them again rather than Draft; the rest of 50 to 67 and 99 to 108 shown in the game as bursts (all four behaviors, the task line's count, one Log entry per receiver with its count, a switch of listener, a listener given up on as he walked off, the marker's flash at each burst, the longest line whole in the Log, and lint at 100% and 120%), not run step by step
 
 A colonist whose mood falls far enough is named in a warning toast, once a drop: hovering at the band's edge tells
 the player nothing more for six game hours, though a fall to a worse band does. A low colonist's info panel names
@@ -103,14 +103,14 @@ Wait out any episode Bob is in. `RIN` is Rin's id (step 48).
 57. Rin's Log while it runs: one "Got an earful from Bob" entry, its count rising to x6 and its line changing with each burst, ending "Got an earful from Bob x6. Weary. -2 mood, 6 hours".
 58. Bob's Log once it ends: "Got it off my chest. Relieved. +8 mood, 12 hours" after a "Vented to Rin" block.
 59. `/api/dev/episode?colonist=ID&behavior=human/snipe&target=RIN`: his card reads "Sniping", the toast "Bob" over "Sniping at Rin" as the first remark begins; ten quick remarks within 10 game minutes leave Rin's Log one "Sniped at by Bob x10. Annoyed. -4 mood, 12 hours", and Bob's a "Snapped at Rin" block and no relief.
-60. Teleport Clementine 3 m from Bob (`/api/dev/teleport?colonist=CLEM&to=<x>,<y+3>`).
-61. `/api/dev/episode?colonist=ID&behavior=human/argue&target=CLEM`: his card reads "Arguing"; his panel's task line and the toast read "Arguing with Clementine". Clementine is not held, so she may wander off; Bob follows her between bursts, and may turn on Rin if she gets far off. Her Log gets one "Argued at by Bob" growing with each burst she heard (to -4, Annoyed; to -6, Furious, at Civility 6 or less), and Bob's "Said my piece. Smug." up to +3 mood, 6 hours, by the bursts he got out.
+60. Teleport Clementine 3 m from Bob (`/api/dev/teleport?colonist=CLEM&to=<x>,<y+3>`), and Rin, still held, 35 m from Bob, out of his range, so the argument has only Clementine to go to.
+61. `/api/dev/episode?colonist=ID&behavior=human/argue&target=CLEM`: his card reads "Arguing"; his panel's task line and the toast read "Arguing with Clementine". Clementine is not held, so she may wander off; Bob follows her between bursts while she stays within 30 m, and the episode is over if she walks past it. Her Log gets one "Argued at by Bob" growing with each burst she heard (to -4, Annoyed; to -6, Furious, at Civility 6 or less), and Bob's "Said my piece. Smug." up to +3 mood, 6 hours, by the bursts he got out.
 62. While his card reads "Arguing" (step 61): `/api/ui/lint` gives `"count":0`; then at Interface size 120% (Escape, Settings, 120%, Back, Escape) and a fresh step 61, the same; back to 100%.
-63. Teleport Clementine 6 m from Rin, with Rin still held: `/api/dev/episode?colonist=ID&behavior=human/spread_gloom`: his card reads "Moping", the toast "Bob" over "Moping"; he walks over to one of them, mopes there 5 game minutes, then walks to one again, six times within the hour, ending with no relief.
+63. Teleport Rin, still held, 4 m from Bob and Clementine 6 m from Rin: `/api/dev/episode?colonist=ID&behavior=human/spread_gloom`: his card reads "Moping", the toast "Bob" over "Moping" as the first spell begins; he walks over to either of them, mopes there 5 game minutes, then walks to either again, likelier the one he has moped beside less, six times within the hour, ending with no relief.
 64. Rin's and Clementine's Logs: each has one "Sat near a raincloud. Uneasy." growing with the spells he saw (x3 is -1, x6 is -2), its line changing with each.
 65. Release Rin (Draft), let him fall asleep (`/api/dev/need?colonist=RIN&need=energy&value=25`), then `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: a 400, `episode: "human/vent" finds no target #RIN for #ID`.
 66. With Rin awake 4 m off, `/api/dev/need?colonist=RIN&need=energy&value=25` and at once `/api/dev/episode?colonist=ID&behavior=human/snipe&target=RIN`: Rin lies down before Bob gets there, and the episode ends with no toast, no relief, and no thought for Rin.
-67. Start a vent at Clementine and, once her Log reads "Got an earful from Bob x2", `/api/dev/kill?colonist=CLEM`: the episode ends at once, Bob's Log has "Got it off my chest" at +3 for the two bursts he got out, and nothing more is said.
+67. Start a vent at Clementine and, once her Log reads "Got an earful from Bob x2", `/api/dev/kill?colonist=CLEM`: with Rin asleep there is nobody else to go to, so the episode ends at his next pick, after the pause at most; Bob's Log has "Got it off my chest" at +3 for the two bursts he got out, and nothing more is said.
 
 ### Food, stores, and stations
 
@@ -151,15 +151,18 @@ storage container's goods.
 
 ### Who he goes to
 
-Wait out any episode Bob is in. Spawn Ada (`/api/dev/colonist?at=<x>,<y+60>&name=Ada`); `ADA` is her id. Hold Rin
-and Ada still (Draft each), and keep every other colonist more than 30 m from Bob.
+Wait out any episode Bob is in. Rin slept in step 65: `/api/dev/need?colonist=RIN&need=energy&value=100`, and wait
+until `what=colonists` shows him awake. Spawn Ada (`/api/dev/colonist?at=<x>,<y+60>&name=Ada`); `ADA` is her id.
+Draft takes direct control of one colonist at a time, so hold Rin still with Draft and keep Ada where a step puts
+her by teleporting her there again if she wanders; keep every other colonist more than 30 m from Bob.
 
 99. Teleport Rin 2 m from Bob, then `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: Bob walks up and vents.
-100. Once his task line reads "Venting to Rin, 1 of 6", teleport Rin 8 m away: Bob walks after him, and the next burst lands where Rin now stands ("2 of 6").
+100. Once his task line reads "Venting to Rin, 1 of 6", teleport Rin 8 m away: Bob walks after him, and the next burst lands where Rin stands after the teleport ("2 of 6").
 101. Once it reads "3 of 6", teleport Rin 45 m away and Ada 2 m from Bob: Bob's next burst goes to Ada, his task line reads "Venting to Ada, 4 of 6", and no new toast comes.
 102. Once it is over: Rin's Log reads "Got an earful from Bob x3", Ada's "x3", both -1, and Bob's relief is +8, for all six.
 103. Teleport Rin 2 m from Bob and Ada 60 m off, and start a vent at Rin.
-104. Once his task line reads "3 of 6", teleport Rin 40 m away: the episode ends at once, with nobody in range, and Bob's Log has "Got it off my chest. Relieved. +4 mood, 12 hours".
-105. Teleport Rin and Ada 60 m from Bob, in different directions, `/api/dev/time?skip=1h` so his last sight of either is over half an hour old, and set `/api/dev/time?speed=3`.
-106. Once his `lastRoll` in `what=colonists` changes: none of `human/vent`, `human/snipe`, `human/argue`, and `human/spread_gloom` is among the behaviors it weighed; set `speed=1`.
-107. Hold Ada 25 m from Bob (teleport her beside him again as he walks), set `speed=3`, and at his next roll: `human/vent`, `human/argue`, and `human/spread_gloom` are weighed and `human/snipe` (20 m) is not; set `speed=1`. A colonist farther than his 30 m sight counts only where he last saw her, so a gloom 35 m off needs her seen close within the half hour and walked away since; the unit tests hold that case.
+104. Once his task line reads "3 of 6", teleport Rin 40 m away: at the next pick, after the pause, the episode ends with nobody in range, and Bob's Log has "Got it off my chest. Relieved. +4 mood, 12 hours".
+105. `/api/dev/time?skip=7h`, past the 6-hour cooldown the vent left, so the next roll can come. Teleport Rin and Ada 60 m from Bob, in different directions, again whenever one comes nearer, and set `/api/dev/time?speed=3`.
+106. Once his `lastRoll` in `what=colonists` changes: none of `human/vent`, `human/snipe`, `human/argue`, and `human/spread_gloom` is among the behaviors it weighed, measured to where Rin and Ada stand; set `speed=1`. If that roll started an episode, wait it out and skip its cooldown (12 h at most) before the next step.
+107. Teleport Ada 25 m from Bob, again whenever either wanders, set `speed=3`, and at his next roll: `human/vent`, `human/argue`, and `human/spread_gloom` are weighed and `human/snipe` (20 m) is not; set `speed=1`.
+108. Teleport Ada 6 m from Bob and Rin, held, 5 m from him on the other side; start a vent at Ada, and as Bob walks teleport Ada 2 m farther from him each real second (at speed 1): within a game minute or two his task line reads "Venting to Rin", and the bursts land on Rin.

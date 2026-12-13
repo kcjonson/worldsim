@@ -474,8 +474,10 @@ namespace ecs {
 	}
 
 	ChainRun ActionSystem::runSteps(const ChainActor& actor, const ChainTarget* given) {
-		Task&		   task = actor.task;
-		ChainProgress& progress = task.chain;
+		constexpr uint32_t kUnseenSpellsAnUpdate = 3;
+		Task&			   task = actor.task;
+		ChainProgress&	   progress = task.chain;
+		uint32_t		   unseenSpells = 0;
 		// An episode over while an action that cannot be interrupted ran (its own end came) starts no further step.
 		if (progress.entryKind == ChainEntryKind::LowMood) {
 			const auto* episode = world->getComponent<LowMoodEpisode>(actor.entity);
@@ -500,8 +502,8 @@ namespace ecs {
 					if (episode != nullptr && episode->behavior != progress.lowMood) {
 						episode = nullptr;
 					}
-					// An episode in bursts with fewer than its count landed runs its chain again from its first step, with the
-					// same target and in this update, so no decision comes between bursts. A burst begins at an action, which
+					// An episode in bursts with fewer than its count landed runs its chain again from its first step in this
+					// update, so no decision comes between bursts; its first `go` draws the next burst's colonist. A burst begins at an action, which
 					// starts at most once an update, so a run that started none ends the chain: its bursts could pass with no
 					// act, no clock, and no end. A run that landed on nobody ends it too, as nobody is about to take the next.
 					if (episode != nullptr && episode->landed < episode->bursts) {
@@ -550,6 +552,7 @@ namespace ecs {
 				nameEpisodeTarget(actor, progress.stepTarget, target);
 				progress.stepTarget = target;
 				progress.targetAtStepStart = standingAt(target);
+				startBurstWalk(actor, *go, target);
 				if (!claimForGo(actor, target)) {
 					endChain(actor, "a claim its steps name cannot be taken");
 					return ChainRun::Failed;
@@ -647,11 +650,32 @@ namespace ecs {
 				const bool	inBursts = episode != nullptr && episode->behavior == progress.lowMood && episode->bursts > 0 && !inFetch(progress);
 				// A run lands once, as its first thought is given to another, however many of its steps give one; the episode
 				// is looked up again, as the thought may add a record to its receiver. A fetch's thought is no burst's.
-				if (giveThought(actor.entity, actor.position.value, about, think->to, stepValues.thought, inBursts) && inBursts) {
-					if (auto* landing = world->getComponent<LowMoodEpisode>(actor.entity); landing != nullptr && !landing->runLanded) {
-						landing->runLanded = true;
-						++landing->landed;
+				const bool given = giveThought(actor.entity, actor.position.value, about, think->to, stepValues.thought, inBursts);
+				auto*	   landing = inBursts ? world->getComponent<LowMoodEpisode>(actor.entity) : nullptr;
+				if (given && landing != nullptr && !landing->runLanded) {
+					landing->runLanded = true;
+					++landing->landed;
+					if (task.chain.stepTarget.kind == ChainTarget::Kind::Mover) {
+						landing->visit(task.chain.stepTarget.entity);
 					}
+				}
+				// A spell nobody sees as it begins is not had: before its act he gives up on whom he walked to and draws again
+				// at once, with no time spent on it; the draw finding nobody in range ends it. A few in one update wait for the
+				// next, so colonists in range who cannot see him hold him only until his episode's time runs out.
+				const assets::ChainStep& first = chainWiring.library->chains[progress.frames[0].chain.index].steps.front();
+				const auto*				 firstGo = std::get_if<assets::GoStep>(&first.step);
+				if (!given && landing != nullptr && !landing->runLanded && !landing->runActed && think->to == assets::ThoughtRecipient::Witnesses &&
+					firstGo != nullptr && firstGo->query.has_value()) {
+					if (task.chain.stepTarget.kind == ChainTarget::Kind::Mover && !landing->gaveUpOnColonist(task.chain.stepTarget.entity)) {
+						landing->gaveUpOn.push_back(task.chain.stepTarget.entity);
+					}
+					progress.depth = 1;
+					progress.frames[0].step = 0;
+					if (++unseenSpells > kUnseenSpellsAnUpdate) {
+						headToTarget(actor.entity, task, task.chain.stepTarget);
+						return ChainRun::Running;
+					}
+					continue;
 				}
 				nextStep(task);
 				continue;
@@ -700,15 +724,23 @@ namespace ecs {
 		}
 
 		// An episode about a creature that has died or been unloaded has nobody left to do it to: it is over unfinished, with
-		// nothing more said or given. In bursts it is about the creature the latest burst's walk was drawn to.
+		// nothing more said or given. In bursts each burst has its own colonist: one gone before his burst landed is drawn
+		// again among who is left, and one gone after it leaves the rest of the run (its pause) to finish.
 		if (task.chain.entryKind == ChainEntryKind::LowMood) {
 			const auto*		   episode = world->getComponent<LowMoodEpisode>(actor.entity);
-			const ChainTarget* about = episode == nullptr ? nullptr
-									   : episode->bursts > 0 && task.chain.stepTarget.resolved() ? &task.chain.stepTarget
-																								  : &episode->target;
+			const bool		   inBursts = episode != nullptr && episode->bursts > 0;
+			const ChainTarget* about = episode == nullptr							  ? nullptr
+									   : inBursts && task.chain.stepTarget.resolved() ? &task.chain.stepTarget
+																					  : &episode->target;
 			if (about != nullptr && about->kind == ChainTarget::Kind::Mover && !world->isAlive(about->entity)) {
-				endChain(actor, "the creature its episode is about is gone");
-				return;
+				if (!inBursts) {
+					endChain(actor, "the creature its episode is about is gone");
+					return;
+				}
+				if (!episode->runLanded) {
+					restartBurstRun(actor);
+					return;
+				}
 			}
 		}
 
@@ -753,6 +785,9 @@ namespace ecs {
 									 : goTargetTaken(actor, target)								 ? "the target it walked to is taken"
 																								 : nullptr;
 				if (why != nullptr && !requeryGo(actor, *go, why)) {
+					return;
+				}
+				if (why == nullptr && !checkBurstWalk(actor, *go)) {
 					return;
 				}
 				// A creature target is followed, walking on toward where it stands, unless its walk ends where it stood.
@@ -884,7 +919,14 @@ namespace ecs {
 		if (step.to) {
 			return optionTarget(actor.task, *step.to);
 		}
+		const queries::QueryResult	   result = askGoQuery(actor, step, 0);
+		const queries::QueryCandidate* pick = result.target();
+		return pick != nullptr ? chainTargetOf(*pick) : ChainTarget{};
+	}
+
+	queries::QueryResult ActionSystem::askGoQuery(const ChainActor& actor, const assets::GoStep& step, uint32_t alternates) {
 		queries::QueryRequest request;
+		request.alternates = alternates;
 		request.query = step.query->handle;
 		request.creature = actor.entity;
 		request.position = actor.position.value;
@@ -905,12 +947,10 @@ namespace ecs {
 			queryGoal = queryGoalOf(*world, assets::AssetRegistry::Get(), constructionWorld, *served, goal.item);
 			request.goal = &queryGoal;
 		}
-		const queries::QueryResult result = chainWiring.evaluator->evaluate(
+		return chainWiring.evaluator->evaluate(
 			request,
 			chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query), actor.task.chain.entryKind == ChainEntryKind::Work)
 		);
-		const queries::QueryCandidate* pick = result.target();
-		return pick != nullptr ? chainTargetOf(*pick) : ChainTarget{};
 	}
 
 	queries::ClaimReading ActionSystem::claimReading(const ChainActor& actor, const assets::DoStep* acting) const {
@@ -1048,6 +1088,97 @@ namespace ecs {
 		}
 	}
 
+	namespace {
+		/// How often a burst's walk is looked at, and how much nearer a minute's walking must bring him to the colonist he
+		/// walks after: a colonist standing still is closed on at his full pace, one walking off at it not at all.
+		constexpr double kBurstWalkCheckSeconds = kSimulationSecondsPerGameHour / 60.0;
+		constexpr float	 kBurstWalkClosingMeters = 1.0F;
+		/// The survivors a burst's walk asks ranked to find whether its colonist is still one: a weighted query keeps 16.
+		constexpr uint32_t kBurstRangeAlternates = 15;
+
+		[[nodiscard]] LowMoodEpisode* burstsEpisodeOf(World& world, EntityID entity, const ChainProgress& progress) {
+			auto* episode = progress.entryKind == ChainEntryKind::LowMood ? world.getComponent<LowMoodEpisode>(entity) : nullptr;
+			return episode != nullptr && episode->behavior == progress.lowMood && episode->bursts > 0 ? episode : nullptr;
+		}
+	} // namespace
+
+	float ActionSystem::burstWalkMeters(const ChainActor& actor, const assets::GoStep& go, const ChainTarget& walked) const {
+		return glm::distance(actor.position.value, go.follow ? standingAt(walked) : walked.goal);
+	}
+
+	void ActionSystem::startBurstWalk(const ChainActor& actor, const assets::GoStep& go, const ChainTarget& walked) {
+		LowMoodEpisode* episode = burstsEpisodeOf(*world, actor.entity, actor.task.chain);
+		if (episode == nullptr || !go.query.has_value() || walked.kind != ChainTarget::Kind::Mover) {
+			return;
+		}
+		episode->walkCheckedAt = clockSeconds();
+		episode->walkCheckMeters = burstWalkMeters(actor, go, walked);
+	}
+
+	bool ActionSystem::checkBurstWalk(const ChainActor& actor, const assets::GoStep& go) {
+		Task&			task = actor.task;
+		ChainTarget&	walked = task.chain.stepTarget;
+		LowMoodEpisode* episode = burstsEpisodeOf(*world, actor.entity, task.chain);
+		if (episode == nullptr || !go.query.has_value() || walked.kind != ChainTarget::Kind::Mover || !world->isAlive(walked.entity) ||
+			clockSeconds() - episode->walkCheckedAt < kBurstWalkCheckSeconds) {
+			return true;
+		}
+		const float					 off = burstWalkMeters(actor, go, walked);
+		const bool					 closing = episode->walkCheckMeters - off >= kBurstWalkClosingMeters;
+		const queries::QueryResult	 asked = askGoQuery(actor, go, kBurstRangeAlternates);
+		const bool					 inRange = std::ranges::any_of(asked.ranked, [&walked](const queries::QueryCandidate& candidate) {
+			  return candidate.kind == queries::CandidateKind::Mover && candidate.entity == walked.entity;
+		  });
+		if (inRange && closing) {
+			episode->walkCheckedAt = clockSeconds();
+			episode->walkCheckMeters = off;
+			return true;
+		}
+		if (inRange && !episode->gaveUpOnColonist(walked.entity)) {
+			episode->gaveUpOn.push_back(walked.entity);
+		}
+		const ChainTarget again = goTarget(actor, go);
+		if (!again.resolved()) {
+			endChain(actor, "nobody is left in range");
+			return false;
+		}
+		if (again.kind == walked.kind && again.entity == walked.entity) {
+			startBurstWalk(actor, go, walked);
+			return true;
+		}
+		const uint64_t oldKey = claimOn(walked, false, 0).target();
+		task.claims.eraseIf([oldKey](const Claim& claim) {
+			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == oldKey;
+		});
+		fileClaims(actor);
+		nameEpisodeTarget(actor, walked, again);
+		walked = again;
+		task.chain.targetAtStepStart = standingAt(again);
+		if (!claimForGo(actor, again)) {
+			endChain(actor, "a claim its steps name cannot be taken");
+			return false;
+		}
+		startBurstWalk(actor, go, again);
+		headToTarget(actor.entity, task, again);
+		return true;
+	}
+
+	void ActionSystem::restartBurstRun(const ChainActor& actor) {
+		Task& task = actor.task;
+		if (const auto* acting = std::get_if<assets::DoStep>(&currentStep(task).step)) {
+			actor.action.clear();
+			task.boundForSleep = false;
+			releaseStepClaims(task, *acting);
+			fileClaims(actor);
+		}
+		if (LowMoodEpisode* episode = burstsEpisodeOf(*world, actor.entity, task.chain)) {
+			episode->runActed = false;
+		}
+		task.chain.depth = 1;
+		task.chain.frames[0].step = 0;
+		runSteps(actor, nullptr);
+	}
+
 	bool ActionSystem::requeryGo(const ChainActor& actor, const assets::GoStep& go, const char* why) {
 		Task&		 task = actor.task;
 		ChainTarget& walked = task.chain.stepTarget;
@@ -1072,6 +1203,7 @@ namespace ecs {
 			endChain(actor, "a claim its steps name cannot be taken");
 			return false;
 		}
+		startBurstWalk(actor, go, again);
 		headToTarget(actor.entity, task, again);
 		return true;
 	}

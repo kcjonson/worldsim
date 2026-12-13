@@ -10,6 +10,7 @@
 
 #include <assets/Entries.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <limits>
@@ -19,7 +20,7 @@
 
 namespace ecs {
 
-	/// A colonist an episode in bursts gave its thought to, how many of its bursts he received, and the run he last did.
+	/// A colonist an episode in bursts gave its thought to (or walked to), how many of its bursts, and the latest one's run.
 	struct BurstReceiver {
 		EntityID colonist = kInvalidEntity;
 		uint32_t heard = 0;
@@ -75,6 +76,43 @@ namespace ecs {
 		bool	 runLanded = false;
 		/// When the latest burst began, its run's first action, on TimeSystem::simulationSeconds; none before the first.
 		std::optional<double> burstBeganAt;
+		/// Each colonist a landed burst's walk went to, with how many; and the one the latest went to.
+		std::vector<BurstReceiver> visited;
+		EntityID				   latestVisited = kInvalidEntity;
+		/// The colonists he gave up on since the latest burst landed: one he walked after without closing on, or one he
+		/// reached with nobody there to see the spell.
+		std::vector<EntityID> gaveUpOn;
+		/// When the walk to a burst's colonist was last looked at, and how far off that colonist was then.
+		double walkCheckedAt = 0.0;
+		float  walkCheckMeters = 0.0F;
+
+		/// The landed bursts whose walk went to `colonist`.
+		[[nodiscard]] uint32_t visitsTo(EntityID colonist) const {
+			for (const BurstReceiver& visit : visited) {
+				if (visit.colonist == colonist) {
+					return visit.heard;
+				}
+			}
+			return 0;
+		}
+
+		/// The run under way landed after a walk to `colonist`: one more visit, and nobody given up on any more.
+		void visit(EntityID colonist) {
+			latestVisited = colonist;
+			gaveUpOn.clear();
+			for (BurstReceiver& visit : visited) {
+				if (visit.colonist == colonist) {
+					++visit.heard;
+					visit.lastRun = run;
+					return;
+				}
+			}
+			visited.push_back({.colonist = colonist, .heard = 1, .lastRun = run});
+		}
+
+		[[nodiscard]] bool gaveUpOnColonist(EntityID colonist) const {
+			return std::ranges::find(gaveUpOn, colonist) != gaveUpOn.end();
+		}
 
 		/// The bursts `colonist` has received.
 		[[nodiscard]] uint32_t heardBy(EntityID colonist) const {

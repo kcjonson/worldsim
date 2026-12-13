@@ -18,22 +18,25 @@
   </lowMood>
 
   <!-- One spell. He walks to where the colonist stood as he set off, not after him as he moves, so he drifts round the
-       camp rather than trail one walker; whoever sees the spell begin gets the gloom. -->
+       camp rather than trail one walker; whoever sees the spell begin gets the gloom. With nobody there to see it, he
+       draws again at once and mopes for nobody. -->
   <chain id="mope">
     <go query="someone_to_mope_near" follow="false"/>
     <think thought="gloomy_company" to="witnesses"/>
     <do action="mope"/>
   </chain>
 
-  <!-- Drawn at the pick and again before every spell. Range: 40 m, tuning. An awake colony member he saw lately: nearer
-       first, and one who has seen the least of his moping, a pull the distance wears down (each spell a colonist saw
-       counts as 10 m farther, at -12 by the share of the six against 0.2 a metre). -->
+  <!-- Drawn at the pick, again before every spell, and on the way once a game minute. Range: 30 m, a starting value, as
+       far as he sees, measured to where each stands now. An awake colony member he saw lately: nearer first; each spell
+       he has moped beside a colonist counts as 24 m farther, so an unvisited one 12 m off is picked over a visited one
+       2 m off at least 3 times in 4, and one 28 m off is not; one he gave up on, 40 m farther. -->
   <query id="someone_to_mope_near" pick="weighted">
     <from kind="colonist"/>
-    <exclude fact="distance" above="40"/>
+    <exclude fact="distance" above="30"/>
     <exclude fact="sleeping"/>
-    <weigh fact="distance" by="-0.2"/>
-    <weigh fact="bursts_heard" by="-12"/>
+    <weigh fact="distance" by="-0.5"/>
+    <weigh fact="went_to" by="-12"/>
+    <weigh fact="gave_up_on" by="-20"/>
   </query>
 
   <!-- A spell of moping, 5 game minutes. -->

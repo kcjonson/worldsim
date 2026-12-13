@@ -36,16 +36,17 @@
     <do action="pause"/>
   </chain>
 
-  <!-- Drawn at the pick and again before every burst. Range: 30 m, tuning. An awake colony member he saw lately: nearer
-       first, and the one he is already venting at, a pull the distance wears down (each burst Rin has had is worth 4 m
-       nearer, at 12 by the share of the six against 0.5 a metre). Liked first, and one whose doings lift him. -->
+  <!-- Drawn at the pick, again before every burst, and on the way once a game minute. Range: 30 m, a starting value,
+       measured to where each stands now. An awake colony member he saw lately: nearer first; the one he vented at last,
+       worth 9 m nearer, so he stays with a listener beside him at least 9 times in 10 and turns to one much nearer;
+       one he gave up walking after, 20 m farther; one whose doings lift him. -->
   <query id="who_to_vent_to" pick="weighted">
     <from kind="colonist"/>
     <exclude fact="distance" above="30"/>
     <exclude fact="sleeping"/>
-    <weigh fact="distance" by="-0.5"/>
-    <weigh fact="bursts_heard" by="12"/>
-    <weigh fact="opinion" by="5"/>
+    <weigh fact="distance" by="-1"/>
+    <weigh fact="latest_target" by="9"/>
+    <weigh fact="gave_up_on" by="-20"/>
     <weigh fact="mood_source" by="3"/>
   </query>
 

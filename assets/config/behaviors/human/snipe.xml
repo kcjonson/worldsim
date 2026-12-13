@@ -34,17 +34,16 @@
     <do action="pause"/>
   </chain>
 
-  <!-- Drawn at the pick and again before every remark. Range: 20 m, tuning. An awake colony member he saw lately: nearer
-       first, and the one he is already sniping at, a pull the distance wears down (each remark Rin has had is worth
-       2.4 m nearer, at 12 by the share of the ten against 0.5 a metre). Disliked first, and one whose doings pull him
-       down. -->
+  <!-- Drawn at the pick, again before every remark, and on the way once a game minute. Range: 20 m, a starting value,
+       measured to where each stands now. An awake colony member he saw lately: nearer first; the one he sniped at last,
+       worth 9 m nearer; one he gave up walking after, 20 m farther; one whose doings pull him down. -->
   <query id="who_to_snipe_at" pick="weighted">
     <from kind="colonist"/>
     <exclude fact="distance" above="20"/>
     <exclude fact="sleeping"/>
-    <weigh fact="distance" by="-0.5"/>
-    <weigh fact="bursts_heard" by="12"/>
-    <weigh fact="opinion" by="-5"/>
+    <weigh fact="distance" by="-1"/>
+    <weigh fact="latest_target" by="9"/>
+    <weigh fact="gave_up_on" by="-20"/>
     <weigh fact="mood_source" by="-6"/>
   </query>
 

@@ -598,40 +598,56 @@ namespace ecs::test {
 			}
 		}
 
-		/// `asker` in an episode of `bursts` bursts in which `heard` has received `count` of them, as the bursts' queries
-		/// read it.
-		void inBurstsHeard(EntityID asker, uint32_t bursts, EntityID heard, uint32_t count) {
+		/// `asker` in an episode of `bursts` bursts whose landed bursts went to each of `visits` in turn, as the bursts'
+		/// queries read it: the last of them is the one he is on.
+		void inBurstsVisiting(EntityID asker, uint32_t bursts, std::initializer_list<EntityID> visits) {
 			world->removeComponent<LowMoodEpisode>(asker);
 			world->addComponent<LowMoodEpisode>(asker, LowMoodEpisode{.bursts = bursts});
 			LowMoodEpisode& episode = *world->getComponent<LowMoodEpisode>(asker);
-			for (uint32_t run = 0; run < count; ++run) {
-				episode.run = run;
-				episode.hear(heard);
+			for (const EntityID visited : visits) {
+				episode.visit(visited);
+				++episode.run;
 			}
 		}
 
-		/// The share of `draws` draws of the shipped query `query`, asked by `asker` where he stands with what he remembers,
-		/// that picks each colonist: the real weighted pick, on a seeded generator.
-		[[nodiscard]] std::unordered_map<EntityID, double> drawShares(EntityID asker, const char* query, int draws = 4000) {
-			std::mt19937		  generator(kSeed);
+		/// The chance each colonist has of being drawn by the shipped query `query`, asked by `asker` where he stands with
+		/// what he remembers: the weighted pick's own rule (a candidate's score less the lowest, plus one, over the total)
+		/// applied to every candidate the query keeps.
+		[[nodiscard]] std::unordered_map<EntityID, double> drawChances(EntityID asker, const char* query) {
 			queries::QueryRequest request;
 			request.query = loaded.library.findQuery(query);
 			request.creature = asker;
 			request.position = world->getComponent<Position>(asker)->value;
 			request.memory = world->getComponent<Memory>(asker);
+			request.alternates = 15;
 			queries::QueryWorld reading;
 			reading.world = world.get();
 			reading.now = time->simulationSeconds();
 			reading.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes();
-			reading.generator = &generator;
-			std::unordered_map<EntityID, double> shares;
-			for (int draw = 0; draw < draws; ++draw) {
-				const queries::QueryResult result = wired.evaluator->evaluate(request, reading);
-				if (const queries::QueryCandidate* pick = result.target(); pick != nullptr) {
-					shares[pick->entity] += 1.0 / static_cast<double>(draws);
-				}
+			const queries::QueryResult result = wired.evaluator->evaluate(request, reading);
+			std::unordered_map<EntityID, double> chances;
+			if (result.ranked.empty()) {
+				return chances;
 			}
-			return shares;
+			float lowest = result.ranked.front().score;
+			for (const queries::QueryCandidate& candidate : result.ranked) {
+				lowest = std::min(lowest, candidate.score);
+			}
+			double total = 0.0;
+			for (const queries::QueryCandidate& candidate : result.ranked) {
+				total += candidate.score - lowest + 1.0F;
+			}
+			for (const queries::QueryCandidate& candidate : result.ranked) {
+				chances[candidate.entity] = (candidate.score - lowest + 1.0F) / total;
+			}
+			return chances;
+		}
+
+		/// `asker`'s chance of drawing `who` from the shipped query `query`; none for one the query does not keep.
+		[[nodiscard]] double chanceOf(EntityID asker, const char* query, EntityID who) {
+			const std::unordered_map<EntityID, double> chances = drawChances(asker, query);
+			const auto								   found = chances.find(who);
+			return found != chances.end() ? found->second : 0.0;
 		}
 
 		struct Drop {
@@ -1108,7 +1124,8 @@ namespace ecs::test {
 				const float apart = glm::distance(world->getComponent<Position>(bob)->value, world->getComponent<Position>(rin)->value);
 				closest = std::min(closest, apart);
 				farthest = std::max(farthest, apart);
-				claimedNothing = claimedNothing && world->getComponent<Task>(bob)->claims.size() == 0U;
+				claimedNothing = claimedNothing && world->getComponent<Task>(bob)->claims.size() == 0U &&
+								 !world->getSystem<AIDecisionSystem>().claimIndex().useHolder({.kind = TargetKind::Entity, .key = rin}, {}).has_value();
 			}
 		});
 		EXPECT_EQ(run.landed, 6U);
@@ -1140,6 +1157,13 @@ namespace ecs::test {
 		EXPECT_EQ(labelOfThought(rin, "got_an_earful"), "Got an earful from Bob");
 		expectUntouched(rin, rinsWork);
 		EXPECT_FALSE(inEpisode(rin));
+
+		// Cal, low, knows only Zed, asleep 2 m off: there is nobody to vent to.
+		const EntityID cal = colonist(kLowMood, {0.0F, 4.0F});
+		world->update(0.016F);
+		knows(cal, zed);
+		EXPECT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(cal, "human/vent", zed), AIDecisionSystem::EpisodeRefusal::NoTarget)
+			<< "a sleeper is no listener";
 		world.reset();
 	}
 
@@ -1195,6 +1219,134 @@ namespace ecs::test {
 		expectRelief(bob, "got_it_off_my_chest", 8.0F, 12.0F);
 		ASSERT_EQ(toasts.size(), 1U);
 		EXPECT_EQ(toasts[0].second.text, "Venting to Rin") << "the toast names the first";
+
+		// Mid-burst, Ida steps about 4 m off: still in earshot, the burst goes on; past 5 m it is over, and it lands.
+		const EntityID pia = colonist(kLowMood, {0.0F, 300.0F});
+		const EntityID ida = colonist(80.0F, {0.9F, 300.0F});
+		world->update(0.016F);
+		atWork(ida);
+		knows(pia, ida);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(pia, "human/vent", ida), AIDecisionSystem::EpisodeRefusal::None);
+		updateUntil([&] { return performing(pia, "human/vent"); }, 60, 0.1F);
+		ASSERT_TRUE(performing(pia, "human/vent"));
+		world->update(0.1F);
+		world->getComponent<Position>(ida)->value += glm::vec2(3.0F, 0.0F);
+		world->update(0.1F);
+		EXPECT_TRUE(performing(pia, "human/vent")) << "about 4 m off, still in earshot";
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(pia)->landed, 0U);
+		world->getComponent<Position>(ida)->value += glm::vec2(3.0F, 0.0F);
+		world->update(0.1F);
+		EXPECT_FALSE(performing(pia, "human/vent")) << "out of earshot";
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(pia)->landed, 1U) << "she heard some of it";
+		world.reset();
+	}
+
+	// One his burst's walk does not close on in a game minute (she walks off as fast as he follows) is given up on and less
+	// likely after: Bob turns to Tom, standing 5 m off, and every burst lands on Tom. One who walks out of range while he
+	// walks to her is drawn again from those in range. One who dies in the pause after his burst leaves the next burst to
+	// whoever is left. With nobody in range as he walks, it is over with relief for what landed.
+	TEST_F(LowMoodBehaviorsTest, VentGivesUpOnAWalkerAndDrawsAgainWhenHisListenerLeavesOrDies) {
+		load({"human/vent"});
+		walking();
+		hearToasts();
+		auto&		   decisions = world->getSystem<AIDecisionSystem>();
+		const EntityID bob = colonist(kLowMood);
+		const EntityID rin = colonist(80.0F, {6.0F, 0.0F});
+		const EntityID tom = colonist(80.0F, {0.0F, 5.0F});
+		name(bob, "Bob");
+		name(rin, "Rin");
+		name(tom, "Tom");
+		world->update(0.016F);
+		atWork(tom);
+		knows(bob, rin);
+		knows(bob, tom);
+		ASSERT_EQ(decisions.startEpisode(bob, "human/vent", rin), AIDecisionSystem::EpisodeRefusal::None);
+		const double startedAt = time->simulationSeconds();
+		std::optional<double> turnedAt;
+		const BurstsRun walkedOff = runBursts(bob, "got_an_earful", [&](uint32_t) {
+			if (!turnedAt.has_value()) {
+				// Rin keeps her distance at his walking pace, 2 m a game minute.
+				world->getComponent<Position>(rin)->value += glm::vec2(0.2F, 0.0F);
+				if (labelOf(bob) == std::optional<std::string>("Venting to Tom")) {
+					turnedAt = time->simulationSeconds();
+					// And then walks on out of his range, so the bursts' draws are Tom's alone.
+					world->getComponent<Position>(rin)->value = {50.0F, 0.0F};
+				}
+			}
+		});
+		ASSERT_TRUE(turnedAt.has_value());
+		EXPECT_LE(*turnedAt - startedAt, 1.0 + kDecisionSlack) << "given up on within a game minute or so";
+		EXPECT_EQ(walkedOff.landed, 6U);
+		EXPECT_FALSE(walkedOff.received.contains(rin)) << "she never heard a burst";
+		EXPECT_EQ(walkedOff.received.at(tom).stings.size(), 6U);
+		EXPECT_EQ(walkedOff.labels, (std::vector<std::string>{"Venting to Rin", "Venting to Tom"}));
+		ASSERT_EQ(toasts.size(), 1U);
+		EXPECT_EQ(toasts[0].second.text, "Venting to Tom") << "the toast comes with the first burst, on Tom";
+
+		// Sue walks toward Ida, 10 m off, who is taken 45 m off on the way: Sue turns to Una, in range.
+		const EntityID sue = colonist(kLowMood, {0.0F, 100.0F});
+		const EntityID ida = colonist(80.0F, {10.0F, 100.0F});
+		const EntityID una = colonist(80.0F, {0.0F, 106.0F});
+		name(una, "Una");
+		world->update(0.016F);
+		atWork(ida);
+		atWork(una);
+		knows(sue, ida);
+		knows(sue, una);
+		ASSERT_EQ(decisions.startEpisode(sue, "human/vent", ida), AIDecisionSystem::EpisodeRefusal::None);
+		world->update(0.1F);
+		ASSERT_EQ(world->getComponent<Task>(sue)->state, TaskState::Moving);
+		world->getComponent<Position>(ida)->value = {45.0F, 100.0F};
+		const BurstsRun idaLeft = runBursts(sue, "got_an_earful", [](uint32_t) {});
+		EXPECT_EQ(idaLeft.landed, 6U);
+		EXPECT_FALSE(idaLeft.received.contains(ida));
+		EXPECT_EQ(idaLeft.received.at(una).stings.size(), 6U);
+
+		// Ned dies in the pause after Mal's first burst; Oz, 3 m off, hears the rest.
+		const EntityID mal = colonist(kLowMood, {0.0F, 200.0F});
+		const EntityID ned = colonist(80.0F, {0.9F, 200.0F});
+		const EntityID oz = colonist(80.0F, {0.0F, 203.0F});
+		name(ned, "Ned");
+		name(oz, "Oz");
+		world->update(0.016F);
+		atWork(ned);
+		atWork(oz);
+		knows(mal, ned);
+		knows(mal, oz);
+		ASSERT_EQ(decisions.startEpisode(mal, "human/vent", ned), AIDecisionSystem::EpisodeRefusal::None);
+		bool			nedDied = false;
+		const BurstsRun afterDeath = runBursts(mal, "got_an_earful", [&](uint32_t landed) {
+			const LowMoodEpisode* episode = world->getComponent<LowMoodEpisode>(mal);
+			if (!nedDied && landed == 1 && episode != nullptr && episode->runLanded) {
+				nedDied = true;
+				world->destroyEntity(ned);
+			}
+		});
+		ASSERT_TRUE(nedDied);
+		EXPECT_EQ(afterDeath.landed, 6U) << "the rest went to Oz";
+		EXPECT_EQ(afterDeath.received.at(oz).stings.size(), 5U);
+		EXPECT_EQ(afterDeath.labels, (std::vector<std::string>{"Venting to Ned", "Venting to Oz"}));
+
+		// After Kim's first burst Lee walks 10 m off, and on Kim's way to him 45 m off: nobody in range, one of six landed.
+		const EntityID kim = colonist(kLowMood, {0.0F, 300.0F});
+		const EntityID lee = colonist(80.0F, {0.9F, 300.0F});
+		world->update(0.016F);
+		atWork(lee);
+		knows(kim, lee);
+		ASSERT_EQ(decisions.startEpisode(kim, "human/vent", lee), AIDecisionSystem::EpisodeRefusal::None);
+		int				leeMoved = 0;
+		const BurstsRun outOfRange = runBursts(kim, "got_an_earful", [&](uint32_t landed) {
+			if (leeMoved == 0 && landed == 1) {
+				leeMoved = 1;
+				world->getComponent<Position>(lee)->value = {10.0F, 300.0F};
+			} else if (leeMoved == 1 && world->getComponent<Task>(kim)->state == TaskState::Moving) {
+				leeMoved = 2;
+				world->getComponent<Position>(lee)->value = {45.0F, 300.0F};
+			}
+		});
+		EXPECT_EQ(leeMoved, 2);
+		EXPECT_EQ(outOfRange.landed, 1U);
+		expectRelief(kim, "got_it_off_my_chest", 1.0F, 12.0F);
 		world.reset();
 	}
 
@@ -1435,11 +1587,12 @@ namespace ecs::test {
 	}
 
 	// Spread gloom: six spells of 5 minutes within the hour, "Moping" with its toast as the first begins. Before each he
-	// walks over to an awake colonist within 40 m, leaning toward whoever has seen the least of it, and each colonist who
-	// sees a spell begin holds one "Sat near a raincloud" growing with the spells he saw (-1, -1, -1, -1, -2, -2 of its -2
-	// for 6 h), its line never the one before. Rin, Tom, and Ada stand apart, each seeing only what is near him, and the
-	// spells move round all three; the sleeper beside him is never walked to and sees nothing. No relief, and its 6-hour
-	// cooldown.
+	// walks over to an awake colonist within 30 m, likelier one he has moped beside less, and each colonist who sees a
+	// spell begin holds one "Sat near a raincloud" growing with the spells he saw (-1, -1, -1, -1, -2, -2 of its -2 for
+	// 6 h), its line never the one before. Rin, Tom, and Ada stand apart, each seeing only what is near him, and the spells
+	// move round all three; the sleeper beside him is never walked to and sees nothing, a worker in sight of them all sees
+	// them and works on, and one out of sight sees none. The toast comes with the first spell, not before. No relief, and
+	// its 6-hour cooldown.
 	TEST_F(LowMoodBehaviorsTest, SpreadGloomMovesRoundTheColonistsAndGloomsThoseWhoSeeEachSpell) {
 		load({"human/spread_gloom"});
 		walking();
@@ -1453,6 +1606,9 @@ namespace ecs::test {
 		const EntityID tom = colonist(80.0F, {-3.0F, -2.0F});
 		const EntityID ada = colonist(80.0F, {0.0F, 4.0F});
 		const EntityID sleeper = colonist(80.0F, {0.0F, -1.5F});
+		// A worker in sight of every spell, whose work goes on, and one 200 m off, out of sight of all.
+		const EntityID worker = colonist(80.0F, {0.0F, -8.0F});
+		const EntityID far = colonist(80.0F, {200.0F, 0.0F});
 		name(bob, "Bob");
 		// The onlookers appear as humans, so sight records them as colonists, and stand still with no behaviors of their
 		// own; each sees 3 m. The sleeper sleeps by his.
@@ -1464,14 +1620,25 @@ namespace ecs::test {
 		world->update(0.016F);
 		world->update(0.016F);
 		ASSERT_TRUE(performing(sleeper, "human/sleep"));
+		atWork(worker);
+		const Doing workersWork = doingOf(worker);
 		lookNow(bob);
 		world->update(0.016F);
 		ASSERT_TRUE(inEpisode(bob));
 		EXPECT_EQ(labelOf(bob), std::optional<std::string>("Moping"));
 		EXPECT_EQ(cardOf(bob), "Moping");
 		EXPECT_EQ(thoughtsOf(bob, "moped"), 1U);
-		const BurstsRun run = runBursts(bob, "gloomy_company", [](uint32_t) {});
+		bool toastWithTheFirstSpell = true;
+		const BurstsRun run = runBursts(bob, "gloomy_company", [&](uint32_t) {
+			if (const LowMoodEpisode* episode = world->getComponent<LowMoodEpisode>(bob)) {
+				toastWithTheFirstSpell = toastWithTheFirstSpell && toasts.empty() != episode->actStartedAt.has_value();
+			}
+		});
+		EXPECT_TRUE(toastWithTheFirstSpell) << "no toast on his way to the first spell, and one from its start";
 		EXPECT_EQ(run.landed, 6U);
+		EXPECT_EQ(thoughtsOf(worker, "gloomy_company"), 1U) << "the worker saw the spells";
+		expectUntouched(worker, workersWork);
+		EXPECT_EQ(thoughtsOf(far, "gloomy_company"), 0U) << "out of sight";
 		const std::vector<float> stings{-1.0F, -1.0F, -1.0F, -1.0F, -2.0F, -2.0F};
 		for (const EntityID witness : {rin, tom, ada}) {
 			ASSERT_TRUE(run.received.contains(witness)) << "every one of the three saw a spell";
@@ -1492,51 +1659,178 @@ namespace ecs::test {
 		world.reset();
 	}
 
-	// Who each burst goes to, drawn by the shipped queries where Bob stands, with Rin 10 m off and Tom 2 m: nearer is
-	// likelier (Vent, Snipe, and Argue: Tom 5 in 6, at -0.5 a metre; Spread gloom: Tom 72%, at -0.2 a metre). Vent, Snipe,
-	// and Argue lean toward the one he is on: Rin having had half the bursts, she is 3 in 4. The lean fades with distance:
-	// Rin 25 m off with half of Bob's venting, Tom is 87%. Spread gloom leans away: Tom having seen half the spells, Rin is
-	// 84%. Each draws only within its range: Rin 25 m off is past Snipe's 20, 35 m past Vent's and Argue's 30 but within
-	// Spread gloom's 40, and 45 m past all four.
+	// Over a whole episode with Ann 2 m off, Ben 4 m, and Cat 25 m, the spells go round all three, and nobody has a third
+	// before each has had one: nearness alone would keep him by Ann and Ben. Each sees only the spell beside him.
+	TEST_F(LowMoodBehaviorsTest, SpreadGloomGoesRoundEveryoneBeforeAnyoneHasAThird) {
+		load({"human/spread_gloom"});
+		walking();
+		VisionSystem& vision = world->registerSystem<VisionSystem>();
+		vision.setUpdateInterval(1);
+		const EntityID bob = colonist(kLowMood);
+		const EntityID ann = colonist(80.0F, {2.0F, 0.0F});
+		const EntityID ben = colonist(80.0F, {0.0F, 4.0F});
+		const EntityID cat = colonist(80.0F, {-25.0F, 0.0F});
+		for (const EntityID entity : {ann, ben, cat}) {
+			world->getComponent<Appearance>(entity)->defName = std::string(kHumanDefinition);
+			world->getComponent<Memory>(entity)->sightRadius = 1.5F;
+		}
+		world->update(0.016F);
+		for (const EntityID entity : {ann, ben, cat}) {
+			atWork(entity);
+			knows(bob, entity);
+		}
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(bob, "human/spread_gloom", ann), AIDecisionSystem::EpisodeRefusal::None);
+		std::vector<EntityID> wentTo;
+		const BurstsRun		  run = runBursts(bob, "gloomy_company", [&](uint32_t landed) {
+			  const LowMoodEpisode* episode = world->getComponent<LowMoodEpisode>(bob);
+			  if (episode != nullptr && landed > wentTo.size()) {
+				  wentTo.push_back(episode->latestVisited);
+			  }
+		  });
+		EXPECT_EQ(run.landed, 6U);
+		const auto namesOf = [&](const std::vector<EntityID>& visits) {
+			std::string names;
+			for (const EntityID visited : visits) {
+				names += visited == ann ? "Ann " : visited == ben ? "Ben " : visited == cat ? "Cat " : "? ";
+			}
+			return names;
+		};
+		EXPECT_EQ(namesOf(wentTo), "Ann Ben Ann Cat Cat Ben ") << "the seed's draw";
+		std::unordered_map<EntityID, int> spells;
+		for (const EntityID visited : wentTo) {
+			const bool everyoneHasOne = spells[ann] > 0 && spells[ben] > 0 && spells[cat] > 0;
+			EXPECT_TRUE(++spells[visited] <= 2 || everyoneHasOne) << namesOf(wentTo) << ": a third before each had one";
+		}
+		EXPECT_GE(spells[cat], 1) << "Cat, farthest, had his";
+		world.reset();
+	}
+
+	// One he reaches who does not see the spell begin gives him no spell: he draws again at once and walks on, never moping
+	// beside her. Rin, 3 m off, sees nothing past a hand's breadth; Tom, 8 m off, sees him come. With only one who cannot
+	// see him in range he goes on drawing, and it is over once nobody is.
+	TEST_F(LowMoodBehaviorsTest, SpreadGloomDrawsAgainAtOnceWhenNobodySeesASpellBegin) {
+		load({"human/spread_gloom"});
+		walking();
+		hearToasts();
+		VisionSystem& vision = world->registerSystem<VisionSystem>();
+		vision.setUpdateInterval(1);
+		auto&		   decisions = world->getSystem<AIDecisionSystem>();
+		const EntityID bob = colonist(kLowMood);
+		const EntityID rin = colonist(80.0F, {3.0F, 0.0F});
+		const EntityID tom = colonist(80.0F, {-8.0F, 0.0F});
+		for (const EntityID entity : {rin, tom}) {
+			world->getComponent<Appearance>(entity)->defName = std::string(kHumanDefinition);
+		}
+		world->getComponent<Memory>(rin)->sightRadius = 0.1F;
+		world->getComponent<Memory>(tom)->sightRadius = 3.0F;
+		world->update(0.016F);
+		atWork(rin);
+		atWork(tom);
+		knows(bob, rin);
+		knows(bob, tom);
+		ASSERT_EQ(decisions.startEpisode(bob, "human/spread_gloom", rin), AIDecisionSystem::EpisodeRefusal::None);
+		bool mopedBesideRin = false;
+		updateUntil(
+			[&] {
+				const LowMoodEpisode* episode = world->getComponent<LowMoodEpisode>(bob);
+				mopedBesideRin = mopedBesideRin ||
+								 (performing(bob, "human/mope") &&
+								  glm::distance(world->getComponent<Position>(bob)->value, world->getComponent<Position>(rin)->value) < 2.0F);
+				return episode == nullptr || episode->landed == 1;
+			},
+			400, 0.1F
+		);
+		const LowMoodEpisode* episode = world->getComponent<LowMoodEpisode>(bob);
+		ASSERT_NE(episode, nullptr);
+		EXPECT_EQ(episode->landed, 1U);
+		EXPECT_EQ(episode->visitsTo(rin), 0U) << "no spell beside her";
+		EXPECT_EQ(episode->latestVisited, tom);
+		EXPECT_FALSE(mopedBesideRin);
+		EXPECT_EQ(thoughtsOf(tom, "gloomy_company"), 1U);
+		EXPECT_EQ(thoughtsOf(rin, "gloomy_company"), 0U);
+		ASSERT_EQ(toasts.size(), 1U) << "the toast with the first spell had, beside Tom";
+
+		// Cy's only colonist in range cannot see him: no spell, and he holds on until she walks out of his range.
+		const EntityID cy = colonist(kLowMood, {0.0F, 100.0F});
+		const EntityID dee = colonist(80.0F, {3.0F, 100.0F});
+		world->getComponent<Appearance>(dee)->defName = std::string(kHumanDefinition);
+		world->getComponent<Memory>(dee)->sightRadius = 0.1F;
+		world->update(0.016F);
+		atWork(dee);
+		knows(cy, dee);
+		ASSERT_EQ(decisions.startEpisode(cy, "human/spread_gloom", dee), AIDecisionSystem::EpisodeRefusal::None);
+		updateUntil([] { return false; }, 50, 0.1F);
+		ASSERT_TRUE(inEpisode(cy)) << "someone is in range";
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(cy)->landed, 0U);
+		EXPECT_FALSE(world->getComponent<LowMoodEpisode>(cy)->actStartedAt.has_value()) << "no time spent moping";
+		world->getComponent<Position>(dee)->value = {45.0F, 100.0F};
+		updateUntil([&] { return !inEpisode(cy); }, 30, 0.1F);
+		EXPECT_FALSE(inEpisode(cy)) << "nobody in range";
+		EXPECT_EQ(thoughtsOf(dee, "gloomy_company"), 0U);
+		EXPECT_EQ(toasts.size(), 1U) << "no spell, no toast";
+		world.reset();
+	}
+
+	// Who each burst goes to, drawn by the shipped queries where Bob stands: the chance each colonist has, by the weighted
+	// pick's own rule. Vent, Snipe, and Argue count a metre nearer as one more, and the one his latest burst went to as
+	// nine more, from the first burst on: Rin, his latest, and Tom both 4 m off, Rin stays 10 in 11; Rin 15 m off and Tom
+	// 2 m, Tom 5 in 6. Spread gloom counts a metre as a half, and each spell a colonist has had as 24 m: Tom, visited, at
+	// 2 m and Rin, not, at 12 m, Rin 8 in 9; Rin at 28 m, Tom 2 in 3. Each keeps only who stands within its range, where
+	// she stands and not where he last saw her: Snipe's 20 m, the others' 30 m, in a metre inside and out a metre past.
 	TEST_F(LowMoodBehaviorsTest, EachBurstIsDrawnWithinRangeNearerFirstLeaningAsTheBehaviorDoes) {
 		load({"human/vent", "human/snipe", "human/argue", "human/spread_gloom"});
 		const EntityID bob = colonist(80.0F);
-		const EntityID rin = colonist(80.0F, {10.0F, 0.0F});
-		const EntityID tom = colonist(80.0F, {0.0F, 2.0F});
+		const EntityID rin = colonist(80.0F, {4.0F, 0.0F});
+		const EntityID tom = colonist(80.0F, {0.0F, 4.0F});
 		knows(bob, rin);
 		knows(bob, tom);
-		const auto rinAt = [&](float metres) {
-			world->getComponent<Position>(rin)->value = {metres, 0.0F};
-			knows(bob, rin);
-		};
-		const auto expectShare = [](const std::unordered_map<EntityID, double>& shares, EntityID who, double share, const char* why) {
-			const auto found = shares.find(who);
-			EXPECT_NEAR(found != shares.end() ? found->second : 0.0, share, 0.03) << why;
-		};
-		for (const char* query : {"human/who_to_vent_to", "human/who_to_snipe_at", "human/who_to_argue_with"}) {
-			expectShare(drawShares(bob, query), tom, 5.0 / 6.0, query);
+		// Moved without being seen again: he remembers her where she was, and the queries read where she is.
+		const auto rinAt = [&](float metres) { world->getComponent<Position>(rin)->value = {metres, 0.0F}; };
+		const auto tomAt = [&](float metres) { world->getComponent<Position>(tom)->value = {0.0F, metres}; };
+		const std::array<const char*, 3> talkers{"human/who_to_vent_to", "human/who_to_snipe_at", "human/who_to_argue_with"};
+
+		inBurstsVisiting(bob, 6, {rin});
+		for (const char* query : talkers) {
+			EXPECT_NEAR(chanceOf(bob, query, rin), 10.0 / 11.0, 1e-6) << query << ": stays on Rin, both 4 m off, after one burst";
+			EXPECT_GE(chanceOf(bob, query, rin), 0.9) << query;
 		}
-		expectShare(drawShares(bob, "human/someone_to_mope_near"), tom, 2.6 / 3.6, "spread gloom, nearer first");
+		rinAt(15.0F);
+		tomAt(2.0F);
+		for (const char* query : talkers) {
+			EXPECT_NEAR(chanceOf(bob, query, tom), 5.0 / 6.0, 1e-6) << query << ": turns to Tom, 2 m off, from Rin 15 m off";
+		}
+		rinAt(31.0F);
+		for (const char* query : talkers) {
+			EXPECT_EQ(chanceOf(bob, query, rin), 0.0) << query << ": past its range, never";
+			EXPECT_NEAR(chanceOf(bob, query, tom), 1.0, 1e-6) << query;
+		}
 
-		inBurstsHeard(bob, 6, rin, 3);
-		expectShare(drawShares(bob, "human/who_to_vent_to"), rin, 0.75, "vent leans toward the one he is on");
-		inBurstsHeard(bob, 10, rin, 5);
-		expectShare(drawShares(bob, "human/who_to_snipe_at"), rin, 0.75, "snipe leans toward the one he is on");
-		expectShare(drawShares(bob, "human/who_to_argue_with"), rin, 0.75, "argue leans toward the one he is on");
-		inBurstsHeard(bob, 6, tom, 3);
-		expectShare(drawShares(bob, "human/someone_to_mope_near"), rin, 5.4 / 6.4, "spread gloom leans toward who has seen least");
-
-		inBurstsHeard(bob, 6, rin, 3);
-		rinAt(25.0F);
-		expectShare(drawShares(bob, "human/who_to_vent_to"), tom, 6.5 / 7.5, "the lean fades as she walks off");
-		expectShare(drawShares(bob, "human/who_to_snipe_at"), rin, 0.0, "past Snipe's 20 m");
-		rinAt(35.0F);
-		expectShare(drawShares(bob, "human/who_to_vent_to"), rin, 0.0, "past Vent's 30 m");
-		expectShare(drawShares(bob, "human/who_to_argue_with"), rin, 0.0, "past Argue's 30 m");
-		EXPECT_GT(drawShares(bob, "human/someone_to_mope_near")[rin], 0.0) << "within Spread gloom's 40 m";
-		rinAt(45.0F);
-		expectShare(drawShares(bob, "human/someone_to_mope_near"), rin, 0.0, "past Spread gloom's 40 m");
+		inBurstsVisiting(bob, 6, {tom});
+		rinAt(12.0F);
+		EXPECT_NEAR(chanceOf(bob, "human/someone_to_mope_near", rin), 8.0 / 9.0, 1e-6) << "spread gloom goes to who has had no spell";
+		EXPECT_GE(chanceOf(bob, "human/someone_to_mope_near", rin), 0.75);
+		rinAt(28.0F);
+		EXPECT_NEAR(chanceOf(bob, "human/someone_to_mope_near", tom), 2.0 / 3.0, 1e-6) << "but not so far: Tom again, 2 m off";
 		world->removeComponent<LowMoodEpisode>(bob);
+
+		const auto inRange = [&](const char* query, float range) {
+			rinAt(range - 1.0F);
+			EXPECT_GT(chanceOf(bob, query, rin), 0.0) << query << ": a metre inside its " << range << " m";
+			rinAt(range + 1.0F);
+			EXPECT_EQ(chanceOf(bob, query, rin), 0.0) << query << ": a metre past its " << range << " m";
+		};
+		inRange("human/who_to_vent_to", 30.0F);
+		inRange("human/who_to_snipe_at", 20.0F);
+		inRange("human/who_to_argue_with", 30.0F);
+		inRange("human/someone_to_mope_near", 30.0F);
+
+		// Remembered 10 m off, she is 100 m off: no query draws her.
+		rinAt(10.0F);
+		knows(bob, rin);
+		rinAt(100.0F);
+		for (const char* query : {"human/who_to_vent_to", "human/who_to_snipe_at", "human/who_to_argue_with", "human/someone_to_mope_near"}) {
+			EXPECT_EQ(chanceOf(bob, query, rin), 0.0) << query << ": measured where she stands";
+		}
 		world.reset();
 	}
 
@@ -1545,7 +1839,7 @@ namespace ecs::test {
 	// half, and at 35 Vent's and Snipe's 40 / 30 are half and the others out. Low Civility and high Social Need double their
 	// rows and lift the baseline to 1.5; a target also low doubles Argue. Likes, dislikes, and crowded wait on their systems
 	// and apply nothing. Among sleepers alone, or with nobody about, none of the four takes part; with the one colonist he
-	// knows 35 m off, only Spread gloom does, the others' ranges falling short.
+	// knows 25 m off, all but Snipe do, its 20 m falling short; with the one he saw 10 m off now 100 m off, none does.
 	TEST_F(LowMoodBehaviorsTest, TheRollWeighsTheSocialBehaviorsByBaseRampAndTheirRows) {
 		useTuning({{"maxChance=\"0.3\"", "maxChance=\"1\""}, {"below=\"45\" span=\"40\"", "below=\"100\" span=\"1\""}});
 		load({"human/vent", "human/snipe", "human/argue", "human/spread_gloom"});
@@ -1561,8 +1855,10 @@ namespace ecs::test {
 		const EntityID dozing = colonist(80.0F, {200.0F, 2.0F});
 		const EntityID eli = colonist(15.0F, {300.0F, 0.0F});
 		const EntityID gus = colonist(15.0F, {400.0F, 0.0F});
-		const EntityID hal = colonist(80.0F, {435.0F, 0.0F});
-		for (const EntityID entity : {bob, cal, fay, dee, eli, gus}) {
+		const EntityID hal = colonist(80.0F, {425.0F, 0.0F});
+		const EntityID ivy = colonist(15.0F, {500.0F, 0.0F});
+		const EntityID jon = colonist(80.0F, {510.0F, 0.0F});
+		for (const EntityID entity : {bob, cal, fay, dee, eli, gus, ivy}) {
 			world->addComponent<Attributes>(entity, testing::attributesAt(10.0F));
 		}
 		world->addComponent<Attributes>(ann, testing::attributesAt(10.0F, {{&Attributes::civility, 0.0F}, {&Attributes::socialNeed, 20.0F}}));
@@ -1580,6 +1876,7 @@ namespace ecs::test {
 		knows(dee, sleeping);
 		knows(dee, dozing);
 		knows(gus, hal);
+		knows(ivy, jon);
 		const auto weighed = [&](EntityID entity) {
 			lookNow(entity);
 			world->update(0.016F);
@@ -1616,10 +1913,16 @@ namespace ecs::test {
 			EXPECT_FALSE(alone.contains(social)) << social << ": nobody about";
 		}
 		const std::unordered_map<std::string, double> farOff = weighed(gus);
-		EXPECT_FALSE(farOff.contains("human/vent")) << "35 m is past Vent's 30";
+		EXPECT_DOUBLE_EQ(farOff.at("human/vent"), 6.0) << "25 m is within Vent's 30";
 		EXPECT_FALSE(farOff.contains("human/snipe")) << "past Snipe's 20";
-		EXPECT_FALSE(farOff.contains("human/argue")) << "past Argue's 30";
-		EXPECT_DOUBLE_EQ(farOff.at("human/spread_gloom"), 4.0) << "within Spread gloom's 40";
+		EXPECT_DOUBLE_EQ(farOff.at("human/argue"), 8.0) << "within Argue's 30";
+		EXPECT_DOUBLE_EQ(farOff.at("human/spread_gloom"), 4.0) << "within Spread gloom's 30";
+		// Ivy saw Jon 10 m off, and he has walked 100 m off since: he is nobody near.
+		world->getComponent<Position>(jon)->value = {600.0F, 0.0F};
+		const std::unordered_map<std::string, double> wentOff = weighed(ivy);
+		for (const char* social : {"human/vent", "human/snipe", "human/argue", "human/spread_gloom"}) {
+			EXPECT_FALSE(wentOff.contains(social)) << social << ": measured where he stands, not where she saw him";
+		}
 		world.reset();
 	}
 
