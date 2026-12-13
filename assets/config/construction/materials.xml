@@ -160,6 +160,11 @@
     refused on that wall. defaultThickness is the tools' and the dev verb's starting
     preset. One or more presets, names unique and none a wall preset's, each above 0 and
     at most the thickest wall preset, ascending.
+
+    A type's sillMeters and headMeters are where it starts and ends up its wall, in metres
+    above the ground: a door's sill is the ground. Every type states both, a door its 0 too.
+    The sill is 0 or more and under the head, and the head is at most wallHeightMeters
+    (constraints.xml). The wall is notched to the opening's own thickness from the sill up.
   -->
   <Opening defaultThickness="Regular">
 
@@ -177,6 +182,8 @@
       <!-- A door leaf + frame: a few planks, a modest constant build. -->
       <costItems>3.0</costItems>
       <workUnits>60.0</workUnits>
+      <sillMeters>0</sillMeters>
+      <headMeters>2.0</headMeters>
     </Type>
 
     <Type name="Window">
@@ -189,6 +196,8 @@
       <!-- Cheaper and quicker than a door: a frame and sash, no leaf. -->
       <costItems>2.0</costItems>
       <workUnits>40.0</workUnits>
+      <sillMeters>0.9</sillMeters>
+      <headMeters>2.0</headMeters>
     </Type>
 
   </Opening>

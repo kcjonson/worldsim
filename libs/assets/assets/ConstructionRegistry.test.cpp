@@ -1259,12 +1259,61 @@ TEST_F(ConstructionRegistryTest, Openings_DoorAndWindowLoad) {
 	EXPECT_TRUE(door->pathable);
 	EXPECT_GT(door->costItems, 0.0F);
 	EXPECT_GT(door->workUnits, 0.0F);
+	EXPECT_FLOAT_EQ(door->sillMeters, 0.0F);
+	EXPECT_EQ(door->sillMm, 0);
+	EXPECT_FLOAT_EQ(door->headMeters, 2.0F);
+	EXPECT_EQ(door->headMm, 2000);
 
 	const auto* window = ConstructionRegistry::Get().getOpeningType("Window");
 	ASSERT_NE(window, nullptr);
 	EXPECT_FLOAT_EQ(window->widthMeters, 0.6F);
 	EXPECT_EQ(window->widthMm, 600);
 	EXPECT_FALSE(window->pathable);
+	EXPECT_FLOAT_EQ(window->sillMeters, 0.9F);
+	EXPECT_EQ(window->sillMm, 900);
+	EXPECT_EQ(window->headMm, 2000);
+}
+
+// A head stands in its wall: a wall lower than a type's head is refused, as is a sill under the ground or a head not
+// above its sill.
+TEST_F(ConstructionRegistryTest, WallHeightUnderAHeadIsRefused) {
+	const std::filesystem::path folder = constructionConfigFolder();
+	const auto					refused = [&](const std::string& wallHeight, const std::string& before, const std::string& after, const std::string& key) {
+		 std::ifstream shipped(folder / "materials.xml");
+		 std::string   xml((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+		 if (!before.empty()) {
+			 const std::size_t found = xml.find(before);
+			 ASSERT_NE(found, std::string::npos) << before;
+			 xml.replace(found, before.size(), after);
+		 }
+		 ConstructionRegistry::Get().clear();
+		 ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials(writeTempFile(xml, ".xml"))) << key;
+		 ASSERT_TRUE(ConstructionRegistry::Get().loadConstraints(writeTempFile(
+			 "<?xml version=\"1.0\"?>\n<ConstructionConstraints><wallHeightMeters>" + wallHeight + "</wallHeightMeters></ConstructionConstraints>", ".xml"
+		 )));
+		 ConstructionRegistry::Get().loadSnapping((folder / "snapping.xml").string());
+		 EXPECT_FALSE(ConfigValidator::validateConstruction()) << key;
+		 EXPECT_TRUE(errorMentions(key)) << "no validation error names " << key;
+		 ConfigValidator::clearErrors();
+	};
+	refused("1.9", "", "", "'Door' headMeters must be at most wallHeightMeters");
+	refused("1.9", "", "", "'Window' headMeters must be at most wallHeightMeters");
+	refused("2.5", "<sillMeters>0.9</sillMeters>", "<sillMeters>-0.1</sillMeters>", "'Window' sillMeters must be 0 or more");
+	refused("2.5", "<sillMeters>0.9</sillMeters>", "<sillMeters>2.0</sillMeters>", "'Window' headMeters must be above its sillMeters");
+	refused("2.5", "<headMeters>2.0</headMeters>", "<headMeters>0</headMeters>", "'Door' headMeters must be above its sillMeters");
+	// A type that leaves one out is refused, a door's sill of 0 included: a window with no sill would stand on the ground.
+	refused("2.5", "<sillMeters>0.9</sillMeters>", "", "'Window' has no sillMeters");
+	refused("2.5", "<sillMeters>0</sillMeters>", "", "'Door' has no sillMeters");
+	refused("2.5", "<sillMeters>0</sillMeters>\n      <headMeters>2.0</headMeters>", "<sillMeters>0</sillMeters>", "'Door' has no headMeters");
+
+	// A wall exactly as tall as the heads takes them.
+	ConstructionRegistry::Get().clear();
+	ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials((folder / "materials.xml").string()));
+	ASSERT_TRUE(ConstructionRegistry::Get().loadConstraints(writeTempFile(
+		"<?xml version=\"1.0\"?>\n<ConstructionConstraints><wallHeightMeters>2.0</wallHeightMeters></ConstructionConstraints>", ".xml"
+	)));
+	ConstructionRegistry::Get().loadSnapping((folder / "snapping.xml").string());
+	EXPECT_TRUE(ConfigValidator::validateConstruction());
 }
 
 TEST_F(ConstructionRegistryTest, Openings_ListHasTwoTypesInOrder) {
@@ -1295,6 +1344,7 @@ TEST_F(ConstructionRegistryTest, DefaultThicknessNamesAPreset) {
 	EXPECT_EQ(thicknesses[1].name, "Regular");
 	EXPECT_FLOAT_EQ(thicknesses[1].thicknessMeters, 0.08F);
 	EXPECT_EQ(thicknesses[1].thicknessMm, 80);
+	EXPECT_EQ(thicknesses[1].halfThicknessMm, 40);
 	EXPECT_EQ(thicknesses[2].name, "Thick");
 	EXPECT_EQ(thicknesses[2].thicknessMm, 120);
 
