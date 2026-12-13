@@ -162,14 +162,16 @@ namespace construction {
 			return false;
 		}
 
-		// Whether the wall lies flush along an edge of its host: both ends within a flush wall's reach of that edge.
+		// Whether the wall lies flush along an edge of its host: both ends within a flush wall's reach of that edge's
+		// line, and its middle beside the edge itself. An end at a reflex corner's inset lies past the edge's end.
 		bool flushAlongAnEdge(const StandingWall& wall, const geometry::Ring& host) {
 			const std::int64_t reach = wall.half + kSafetyMm + kSeamSlackMm;
+			const Vec2i64	   middle{wall.start.x + (wall.end.x - wall.start.x) / 2, wall.start.y + (wall.end.y - wall.start.y) / 2};
 			for (std::size_t edge = 0; edge < host.size(); ++edge) {
 				const Vec2i64& edgeStart = host[edge];
 				const Vec2i64& edgeEnd = host[(edge + 1) % host.size()];
-				if (geometry::withinDistanceOfSegment(wall.start, edgeStart, edgeEnd, reach) &&
-					geometry::withinDistanceOfSegment(wall.end, edgeStart, edgeEnd, reach)) {
+				if (lineDistanceWithin(wall.start, edgeStart, edgeEnd, 0, reach) && lineDistanceWithin(wall.end, edgeStart, edgeEnd, 0, reach) &&
+					geometry::withinDistanceOfSegment(middle, edgeStart, edgeEnd, reach)) {
 					return true;
 				}
 			}
@@ -363,31 +365,27 @@ namespace construction {
 			return projection.sign() >= 0 && projection <= dot(direction, direction);
 		}
 
-		// The closure of two flush walls back to back across the seam, if they are: on opposite sides of it, their
-		// centre lines a flush pair's distance apart wherever one lies beside the other, overlapping along it.
+		// The closure of two flush walls back to back across the seam, if they are: on opposite sides of it, every end
+		// of each a flush pair's distance from the other's centre line (so the two run side by side), overlapping along
+		// it.
 		std::optional<SeamClosure> backToBackClosure(
 			const ConstructionWorld& world, const SeamScene& scene, const StandingWall& first, const StandingWall& second
 		) {
 			const Vec2i64	   direction = first.end - first.start;
 			const Vec2i64	   otherDirection = second.end - second.start;
 			const std::int64_t apart = first.half + second.half + 2 * kSafetyMm;
-			bool			   beside = false;
 			for (const Vec2i64& point : {second.start, second.end}) {
-				if (projectsWithin(point, first.start, direction)) {
-					beside = true;
-					if (!lineDistanceWithin(point, first.start, first.end, apart - kSeamSlackMm, apart + kSeamSlackMm)) {
-						return std::nullopt;
-					}
+				if (!lineDistanceWithin(point, first.start, first.end, apart - kSeamSlackMm, apart + kSeamSlackMm)) {
+					return std::nullopt;
 				}
 			}
 			for (const Vec2i64& point : {first.start, first.end}) {
-				if (projectsWithin(point, second.start, otherDirection)) {
-					beside = true;
-					if (!lineDistanceWithin(point, second.start, second.end, apart - kSeamSlackMm, apart + kSeamSlackMm)) {
-						return std::nullopt;
-					}
+				if (!lineDistanceWithin(point, second.start, second.end, apart - kSeamSlackMm, apart + kSeamSlackMm)) {
+					return std::nullopt;
 				}
 			}
+			const bool beside = projectsWithin(second.start, first.start, direction) || projectsWithin(second.end, first.start, direction) ||
+								projectsWithin(first.start, second.start, otherDirection) || projectsWithin(first.end, second.start, otherDirection);
 			if (!beside) {
 				return std::nullopt;
 			}
@@ -551,10 +549,12 @@ namespace construction {
 			wallsAt[wall.startVertex].push_back(wall.id);
 			wallsAt[wall.endVertex].push_back(wall.id);
 		}
-		// `wall` and the walls joined to it at an end that reaches the seam with `neighbour`.
+		// `wall` and the walls joined to it at an end that reaches the seam with `neighbour`: within a flush wall's
+		// reach, half again so a reflex corner's inset, that reach from both its edges, counts.
 		const auto joinedAtSeam = [&](const StandingWall& wall, const Foundation& neighbour) {
 			std::vector<SegmentId> joined{wall.id};
-			const std::int64_t	   reach = wall.half + kSafetyMm + kSeamSlackMm;
+			const std::int64_t	   flushReach = wall.half + kSafetyMm + kSeamSlackMm;
+			const std::int64_t	   reach = flushReach + flushReach / 2;
 			for (const auto& [vertex, point] : {std::pair{wall.startVertex, wall.start}, std::pair{wall.endVertex, wall.end}}) {
 				if (!geometry::vertexTouchesRing(point, neighbour.ring, reach)) {
 					continue;

@@ -329,6 +329,41 @@ namespace {
 		EXPECT_EQ(detectRooms(world).size(), 1U);
 	}
 
+	// A square filling the notch of an L meets it along two edges at the L's reflex corner. Walled whole, in either
+	// order, every wall is accepted: the square's walls back to back with the L's along both edges, closed up to the
+	// corner, two rooms.
+	TEST_F(SeamClosureTest, ASquareInTheNotchOfAnLClosesAtTheReflexCorner) {
+		for (const bool squareFirst : {false, true}) {
+			world = ConstructionWorld{};
+			const CommitResult shape = world.commitFoundation(
+				geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}, "Wood"
+			);
+			const CommitResult notch = world.commitFoundation(geometry::Ring{{4000, 4000}, {8000, 4000}, {8000, 8000}, {4000, 8000}}, "Wood");
+			ASSERT_TRUE(shape.ok() && notch.ok());
+			const std::vector<std::array<Vec2i64, 2>> lWalls{
+				{{{102, 102}, {7898, 102}}}, {{{7898, 102}, {7898, 3898}}}, {{{7898, 3898}, {3898, 3898}}},
+				{{{3898, 3898}, {3898, 7898}}}, {{{3898, 7898}, {102, 7898}}}, {{{102, 7898}, {102, 102}}},
+			};
+			const std::vector<std::array<Vec2i64, 2>> squareWalls{
+				{{{4102, 4102}, {7898, 4102}}}, {{{7898, 4102}, {7898, 7898}}}, {{{7898, 7898}, {4102, 7898}}}, {{{4102, 7898}, {4102, 4102}}},
+			};
+			const auto wallAll = [this](const std::vector<std::array<Vec2i64, 2>>& walls, FoundationId host) {
+				for (const auto& ends : walls) {
+					EXPECT_EQ(wall(ends, "Standard", host), ValidationCode::Ok) << ends[0].x << "," << ends[0].y;
+				}
+			};
+			if (squareFirst) {
+				wallAll(squareWalls, notch.id);
+				wallAll(lWalls, shape.id);
+			} else {
+				wallAll(lWalls, shape.id);
+				wallAll(squareWalls, notch.id);
+			}
+			EXPECT_EQ(detectRooms(world).size(), 2U);
+			EXPECT_EQ(seamClosures(world, SeamWalls::Built).size(), 2U) << "back to back along each edge of the notch";
+			expectFillsJoinTheirWalls();
+		}
+	}
 	// The compact sweep: the pair turned to every angle the drawing tests use, thicknesses alike and mixed, walled
 	// three ways, A first and B first. Every wall accepted, the rooms counted, every closure's fill joining its walls,
 	// and no two walls across the seam within the clearance with nothing between them.
