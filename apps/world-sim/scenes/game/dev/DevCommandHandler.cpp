@@ -1083,12 +1083,14 @@ namespace world_sim {
 		if (text.empty() || *end != '\0' || !(done >= 0.0F && done < 1.0F)) {
 			return refuse("work: done=<share> is from 0 to under 1 (complete builds a blueprint)");
 		}
-		if (blueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete) {
-			// Work comes off a built wall only under a demolition order, given here as its info panel gives it.
+		// Work comes off a built wall only under a demolition order, given here as its info panel gives it. A
+		// blueprint takes the same order with down=1.
+		const bool built = blueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete;
+		if (built || param(cmd, "down") == "1") {
 			if (!blueprint->demolishing && !m_ctx.drawing->demolishWall(structure->graphId).given) {
 				return refuse("work: no demolition order could be given on #" + param(cmd, "id"));
 			}
-			blueprint->teardownBegun = true;
+			blueprint->teardownBegun = blueprint->teardownBegun || built;
 		}
 		blueprint->workDone = done * blueprint->workTotal;
 		LOG_INFO(Game, "[DevAPI] work: wall #%llu at %.2f of its work", static_cast<unsigned long long>(id), static_cast<double>(done));
