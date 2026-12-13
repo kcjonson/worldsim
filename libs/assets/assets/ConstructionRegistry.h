@@ -438,18 +438,14 @@ namespace assets {
 		float	   outlineWidthBlueprint = 1.5F;
 	};
 
-	/// A flat (unbuilt) wall's look, the same ramp model as foundations: blueprintFill under
-	/// the material at its progress alpha, the cool outlineColor round it. A built wall is
-	/// drawn by the wall views; fallbackColor is its cap's colour when its material has no
+	/// A wall's look beside its material: a blueprint wall's or opening's wireframe is lines in
+	/// outlineColor at outlineAlpha, outlineWidthBlueprint wide (walls-with-height 7.8). Walls
+	/// are drawn by the wall views; fallbackColor is a cap's colour when its material has no
 	/// palette, and outlineWidthBuilt the rejected-graph drawing's centrelines.
 	struct WallStyle {
-		StyleColor blueprintFill{0.5F, 0.65F, 0.9F, 0.22F};
 		StyleColor fallbackColor{0.5F, 0.65F, 0.9F, 1.0F};
-		StyleColor outlineColor{0.6F, 0.78F, 1.0F, 1.0F}; // blueprint edge; rgb only, alpha ramps
-		float	   progressAlphaMin = 0.2F;
-		float	   progressAlphaMax = 0.97F;
-		float	   outlineAlphaMin = 0.65F;
-		float	   outlineAlphaMax = 1.0F;
+		StyleColor outlineColor{0.6F, 0.78F, 1.0F, 1.0F}; // wireframe line; rgb only, alpha is outlineAlpha
+		float	   outlineAlpha = 0.65F;
 		float	   outlineWidthBlueprint = 1.5F;
 		float	   outlineWidthBuilt = 2.0F;
 	};
@@ -460,8 +456,8 @@ namespace assets {
 	/// by outlineDarken at outlineAlpha. Doors get darkened jamb caps (jambWidth of the
 	/// clear width, jambDarken, jambAlpha) and a center seam; windows get an inset glass
 	/// pane (glassColor, glassInset across the thickness) crossed by mullion bars spaced
-	/// ~mullionSpacingMeters apart. The whole fill is scaled by the opening's build alpha
-	/// (progressAlphaMin..Max); the placement ghost draws at ghostAlpha.
+	/// ~mullionSpacingMeters apart. The placement ghost draws at ghostAlpha. An unbuilt
+	/// opening is lines in the wall's wireframe style (WallStyle).
 	struct OpeningStyle {
 		StyleColor doorFallbackColor{0.55F, 0.40F, 0.25F, 1.0F};
 		StyleColor glassColor{0.56F, 0.80F, 0.95F, 0.72F};
@@ -469,15 +465,12 @@ namespace assets {
 		float	   outlineAlpha = 0.95F;
 		float	   outlineDarken = 0.7F;
 		float	   outlineWidthBuilt = 2.0F;
-		float	   outlineWidthBlueprint = 1.0F;
 		float	   jambWidth = 0.11F;
 		float	   jambDarken = 0.5F;
 		float	   jambAlpha = 0.95F;
 		float	   glassInset = 0.18F;
 		float	   mullionSpacingMeters = 0.7F;
 		float	   mullionAlpha = 0.9F;
-		float	   progressAlphaMin = 0.25F; // blueprint ramp floor
-		float	   progressAlphaMax = 0.85F; // blueprint ramp cap (Built renders fully opaque)
 		float	   ghostAlpha = 0.5F;
 	};
 

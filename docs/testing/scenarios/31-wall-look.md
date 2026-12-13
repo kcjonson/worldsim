@@ -1,11 +1,11 @@
 # Scenario 31: Wall look
 
 **Status:** ready  
-**Last verified:** 2026-12-11: steps 1 to 24 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20, 22, and 23); steps 1, 3, 4, 6, 7, 19, 20, 22, and 23 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 24 to 30 and 32 to 39 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 24 to 30, 32 to 37, and 40 to 42 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; the same day, on the build where a far wall is a line and a far floor's edge is its own colour: steps 1 to 4, 6, 13, 14, step 19's zoom 1.5, 20 to 22, and 30 to 33 in a fresh game by dev verbs, step 13's edit made in the source file and restaged, the look read from screenshots at zooms 0.25, 1, 1.5, 2, and 3; and steps 1, 3, 4, 6, 20 to 22, 30, and 31 once more in a fresh game, on the build where two lines alone at a corner are one mitred stroke, the look read from screenshots at zooms 0.25, 1, 2, and 3; steps 43 to 74 in a fresh game after steps 1 and 32, the strip's cards read from `/api/ui/tree`, the placements from `what=construction`, the refusal from `what=drawing` and a screenshot, with `/api/ui/lint` at 0 in the door and window tools; the same day, on the build where a door or window sits in its notch: steps 1, 6, and 7 in a fresh game by dev verbs, step 51's look from an unbuilt Thin door and Thick window set on a built wall by dev verbs, and steps 75 to 95 in a fresh game, the look read from screenshots at zooms 2, 3, 6, 8, and 20 and the log from `/stream/logs`; 2026-12-12: steps 75 to 97 in a fresh game by dev verbs, every wall and opening set first and the looks then read from screenshots at zooms 2, 3, 6, and 20, with the log from `/stream/logs`; the same day, on the build where walls are sorted with colonists, items, and trees: steps 19 to 23 in a fresh game after steps 1, 3, and 4, at zooms 0.25, 1.5, 2, 3, 8, and 20, and steps 75 to 120 in one game by dev verbs, the notches' looks read from screenshots at zooms 2, 3, 6, and 20 and the log from `/stream/logs`, the draw order from screenshots at zooms 3, 6, 12, and 20, step 116's walk from a burst of them, and the counts from `what=walls`; the same day, on the build with the wall view button: steps 75 to 97 and 98 to 119 in one game by dev verbs, the looks read from screenshots at zooms 2, 3, 6, 12, and 20, the log from `/stream/logs`, and step 116's walk from four frames of it; then, on the build where the button is as wide as its widest label, steps 98 to 140 in one game by dev verbs, the presses by injected clicks, the labels and boxes from `/api/ui/tree`, the lint from `/api/ui/lint`, the looks from screenshots at zooms 0.5, 1, 3, 6, 12, and 20, and step 116's walk from a burst of them
+**Last verified:** 2026-12-11: steps 1 to 24 in order in one game by dev verbs, the look read from screenshots at zoom 3 (steps 1 to 7, steps 9 to 14 with each edit made in the source file and restaged, and step 18), zoom 8 (steps 3, 6, and 7), zooms 1.5, 3, 8, and 20 (step 19), and zooms 0.25, 3, and 20 (steps 20, 22, and 23); steps 1, 3, 4, 6, 7, 19, 20, 22, and 23 again the same day in a fresh game, on the build where a cap under a pixel wide has no highlight; steps 24 to 30 and 32 to 39 in a fresh game by dev verbs, the look read from screenshots at zooms 1, 3, and 20; 2026-12-12: steps 24 to 30, 32 to 37, and 40 to 42 on another site in a fresh game by dev verbs, the counts read from `what=floors` and `what=walls` and the look from screenshots at zooms 3 and 20, the palette edit made in the staged file; the same day, on the build where a far wall is a line and a far floor's edge is its own colour: steps 1 to 4, 6, 13, 14, step 19's zoom 1.5, 20 to 22, and 30 to 33 in a fresh game by dev verbs, step 13's edit made in the source file and restaged, the look read from screenshots at zooms 0.25, 1, 1.5, 2, and 3; and steps 1, 3, 4, 6, 20 to 22, 30, and 31 once more in a fresh game, on the build where two lines alone at a corner are one mitred stroke, the look read from screenshots at zooms 0.25, 1, 2, and 3; steps 43 to 74 in a fresh game after steps 1 and 32, the strip's cards read from `/api/ui/tree`, the placements from `what=construction`, the refusal from `what=drawing` and a screenshot, with `/api/ui/lint` at 0 in the door and window tools; the same day, on the build where a door or window sits in its notch: steps 1, 6, and 7 in a fresh game by dev verbs, step 51's look from an unbuilt Thin door and Thick window set on a built wall by dev verbs, and steps 75 to 95 in a fresh game, the look read from screenshots at zooms 2, 3, 6, 8, and 20 and the log from `/stream/logs`; 2026-12-12: steps 75 to 97 in a fresh game by dev verbs, every wall and opening set first and the looks then read from screenshots at zooms 2, 3, 6, and 20, with the log from `/stream/logs`; the same day, on the build where walls are sorted with colonists, items, and trees: steps 19 to 23 in a fresh game after steps 1, 3, and 4, at zooms 0.25, 1.5, 2, 3, 8, and 20, and steps 75 to 120 in one game by dev verbs, the notches' looks read from screenshots at zooms 2, 3, 6, and 20 and the log from `/stream/logs`, the draw order from screenshots at zooms 3, 6, 12, and 20, step 116's walk from a burst of them, and the counts from `what=walls`; the same day, on the build with the wall view button: steps 75 to 97 and 98 to 119 in one game by dev verbs, the looks read from screenshots at zooms 2, 3, 6, 12, and 20, the log from `/stream/logs`, and step 116's walk from four frames of it; then, on the build where the button is as wide as its widest label, steps 98 to 140 in one game by dev verbs, the presses by injected clicks, the labels and boxes from `/api/ui/tree`, the lint from `/api/ui/lint`, the looks from screenshots at zooms 0.5, 1, 3, 6, 12, and 20, and step 116's walk from a burst of them; the same day, on the build where walls rise and fall with work: steps 99 to 105 and 107 to 119 in a fresh game by dev verbs; then, on the build with both the wall view button and walls that rise and fall, steps 118 to 140 and the walls under work after them in one fresh game after the first floor, its room, and step 112's door, the heights read from `what=walls` and `what=construction`, the looks from screenshots at zooms 0.5, 1, 3, 6, and 12, each taken a moment after its `work`, and the walls' rise under a colonist from `what=walls` read many times a second, with `/api/ui/lint` at 0, and steps 120 to 128 again in another game, the presses by injected clicks at the button's place on the screen; then, on the build where a height step's view is built off the frame and a blueprint taken down has no lines: in one game, every step before 141 that builds or places anything, in order, with the new games of steps 56, 73, and 98 (the clicks of steps 47, 50, and 70 made by the `opening` verb with the same point and thickness; the refused placements of steps 54, 69, and 71, step 18's tool, the config edits of steps 55 and 72, and step 116's walk left out), then steps 141 to 194 in order, no verb refused, the heights read from `what=walls` and `what=construction`, the looks from screenshots at zooms 0.5, 1, 3, and 6, each taken a moment after its `work`, step 187's rise from `what=walls` read many times a second, and `/api/ui/lint` at 0; 2026-12-13: that run again, the same steps in one game through step 194, with every point 60 m west of the one written (x less 60), on the west bank: the Quick Start river holds water across the written site (a folded reach from x -11 east at y 3), where the Preconditions' foundation is refused as not buildable ground. No verb refused, the heights from `what=walls` and `what=construction`, the looks from screenshots at zooms 0.5, 1, 3, and 6, step 193's `pending` 0 and `stepsBehind` 0, and `/api/ui/lint` at 0
 
 Built walls stand as short prisms: a cap inset along each wall's sides and square at a free end,
 toned faces on the sides that face the viewer, mitres at corners and joins with no seam, a highlight
-along the lit cap edges, an outline, and doors and windows set in a notch at their own thickness, every line of it smooth at any angle at every zoom. A wall is drawn from a view built for the camera's zoom: far out it is a line in its own colour, a pixel wide at the least, and a floor's edge the same, with none of the near-black outline of the default zoom. A wall draws in front of a colonist, a placed item, or a tree standing north of it and behind one standing south of it, and over the grass. The gameplay bar's wall view button stands every wall at its full height and back: a far wall is then its line with its faces under it, and a door or window shows on the face. Walls still being built stay flat. The look can be tuned while
+along the lit cap edges, an outline, and doors and windows set in a notch at their own thickness, every line of it smooth at any angle at every zoom. A wall is drawn from a view built for the camera's zoom: far out it is a line in its own colour, a pixel wide at the least, and a floor's edge the same, with none of the near-black outline of the default zoom. A wall draws in front of a colonist, a placed item, or a tree standing north of it and behind one standing south of it, and over the grass. The gameplay bar's wall view button stands every wall at its full height and back: a far wall is then its line with its faces under it, and a door or window shows on the face. A wall not yet built is the light blue lines of the wall it will be, with nothing filled; as it is built it rises inside those lines from its whole footprint, and a wall being torn down runs down the same way, with no lines. Where two walls of different heights meet, the taller shows a face down to the lower. The look can be tuned while
 the game runs. A door or window has its own thickness, picked in its tool from Thin, Regular, and Thick and kept through a split of its wall; one thicker than its wall is refused. An item taller than a wall is refused inside a room and stands outdoors. A built foundation is a floor in its own colour, laid in boards along its longest edge, with a step's thin face below its south edges; an unbuilt one is the wireframe of that slab over its faint fill. Spec: [walls-with-height.md](../../technical/rendering/walls-with-height.md).
 
 ---
@@ -32,6 +32,18 @@ feet are on the wall's centreline, at `18,4.7` south of its outer face. Steps 12
 and its button, on the scene steps 98 to 119 leave: the button is pressed by an injected click, and the view
 is read back from `what=walls` and the button's label from `/api/ui/tree`. In that view a wall's cap stands
 0.875 m up the screen from its foot, so at `19.5,4.4` Bob, north of the south wall, is behind its face.
+Steps 141 to 194 are walls under
+work, on a second floor east of the first, steps 177 to 179 in the full-height view too. Step 98 begins a new
+game, and steps 99 to 140 build nothing east of x 22, so the second floor (x 24 to 34) lies on bare ground.
+`work?id=<entity>&done=<share>` sets the work done on a wall without a colonist: a blueprint stands that share
+built, and a built wall is ordered torn down with that share left; with `down=1` a blueprint is ordered taken
+down again, standing at that share. A wall's `entity` is in `what=construction`, found by its ends. Time stands
+still from step 116 to step 186. Steps 165 and 166 send Bob to points 0.6 m and 0.2 m north of step 142's
+centreline (y 2): his feet are drawn on the wall's north face, then 0.2 m past its south face. Neither is the
+point 0.4 m north of the centreline, where his feet are level with the south face: a colonist standing against
+the north side of a wall is drawn on top of it there, a known fault, and no step stands him there. A wall's view
+is built off the frame, so a screenshot asked for in the same instant as a `work` can show the height before
+it; one taken a moment later shows the new height, and `what=walls` reads `stepsBehind` 0 by then.
 
 ---
 
@@ -237,8 +249,10 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 120. `/api/ui/tree`: `wall_view_toggle` is in `gameplay_bar`'s `wall_view`, right of `rooms_toggle`, and reads
      "Short walls".
 121. `/api/ui/lint`: `"count":0`.
-122. Click `wall_view_toggle` (`/api/input?ev=click,x,y` at its centre, its tree position times `layoutScale` from
-     `what=uiscale`): the button reads "Full walls", and `rooms_toggle`, the button, and the bar are where they were.
+122. Click `wall_view_toggle` (`/api/input?ev=click,x,y` at its centre: the middle of its `screenBounds` in
+     `/api/ui/tree`, which is its `bounds` added to those of every element it is inside, times `layoutScale` from
+     `what=uiscale`; its `bounds` alone are measured from the element it is in): the button reads "Full walls", and
+     `rooms_toggle`, the button, and the bar are where they were.
 123. A screenshot: every wall stands tall under the same cap, the south wall's face about four times as tall as
      at step 118.
 124. `what=walls`: `"view":"full"`, `"lift":0.35`, `pending` 0.
@@ -269,4 +283,89 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 139. `camera&x=18&y=3&zoom=3`: the walls are short again, as at step 118 with step 132's window in the south
      wall and step 136's door in the east wall.
 140. `what=walls`: `"view":"short"`, `"lift":0.08`.
-141. `control?action=exit`.
+141. `foundation?pts=24,0;34,0;34,8;24,8&material=Wood&built=1`: a second floor lies east of the first
+     (`<FLOOR2>`, its `id` in `what=construction`), on ground nothing since step 98 has built on.
+142. `walls?pts=25,2;31,2&material=Wood&thickness=Standard&host=<FLOOR2>&built=0&close=0`: `"committed":1`.
+143. `opening?type=Door&pt=27,2&built=0`: `"status":"ok"`.
+144. `opening?type=Window&pt=29.5,2&built=0`: `"status":"ok"`.
+145. `camera&x=28&y=2&zoom=6`: the wall is light blue lines and nothing else, the outline of its cap over the
+     outline of its south face, with the door a rectangle from the cap to the ground and the window one from
+     the cap down to its sill; the floor shows between the lines.
+146. `what=walls`: `fullHeightSteps` 50, and the last graph's `heightSteps` is `[0]`.
+147. `work?id=<that wall's entity>&done=0.25`: a low wall stands inside the lines, its cap below the lines'
+     cap; `what=walls` reads `[13]`.
+148. `work?...&done=0.5`: the wall is taller, its dark south face deeper, and the lines are where they were
+     (`[25]`).
+149. `work?...&done=0.75`: taller again, its cap nearer the lines' cap, the lines still where they were (`[38]`).
+150. `zoom=3`: the same at the default zoom, the lines a pixel or two wide and the wall between them.
+151. `walls?pts=25,4;29,4;29,7;25,7&material=Wood&thickness=Standard&host=<FLOOR2>&built=0&close=1`:
+     `"committed":4`.
+152. `camera&x=27&y=5.5&zoom=6`: a room of light blue lines lies south of step 142's wall, one set of lines
+     round its four walls.
+153. `complete?id=<the north wall's entity>`: the north wall stands whole in its dark outline with no blue
+     lines.
+154. `work` on the east wall with `done=0.75`: it stands three quarters built inside its lines.
+155. `work` on the south wall with `done=0.25`: it stands low inside its lines.
+156. `work` on the west wall with `done=0.5`: the three stand at three heights inside one set of lines that
+     runs round all three.
+157. Same view, the corners: at the north wall's two ends a darker face runs down from its cap to the lower
+     wall's cap, and at the south-west corner the west wall shows one over the south wall; no gap between any
+     two walls.
+158. `what=walls`: the room's graph reads `regions` 4 and `heightSteps` `[50,38,13,25]`.
+159. `walls?pts=30.5,4;33.5,7.5&material=Wood&thickness=Standard&host=<FLOOR2>&built=0&close=0`:
+     `"committed":1`.
+160. `camera&x=32&y=5.75&zoom=6`: the wall at an angle is light blue lines and nothing else.
+161. `work` on it with `done=0.5`: it stands half built inside its lines along its whole length, its cap one
+     even band with no break or step, and each blue line one tone from end to end.
+162. `work` on step 142's wall with `done=0.5`: `what=walls` reads its graph `[25]`.
+163. `camera&x=28.3&y=2&zoom=6`: step 142's wall crosses the frame, half built inside its lines.
+164. `what=walls`: `stepsBehind` 0 and `pending` 0.
+165. `teleport?colonist=<BOB_ID>&to=28.3,1.4`: Bob stands north of the wall, the point 0.6 m north of its
+     centreline and his feet on its north face. The wall's cap and the lines above it are drawn over his feet.
+     The point keeps clear of the known fault (a colonist standing against the north side of a wall is drawn
+     on top of it), which shows 0.2 m further south.
+166. `teleport?colonist=<BOB_ID>&to=28.3,1.8`: Bob stands across the wall, the point 0.2 m north of its
+     centreline and his feet 0.2 m past its south face, also clear of that fault. He is drawn over the wall and
+     its lines, feet and all.
+167. `walls?pts=25,0.8;31,0.8&material=Wood&thickness=Standard&host=<FLOOR2>&built=1&close=0`: `"committed":1`.
+168. `camera&x=28&y=0.8&zoom=6`: the built wall stands whole in its dark outline.
+169. `work` on it with `done=0.5`: it stands at half its height in its dark outline, with no blue lines.
+170. `what=construction`: that wall reads `demolishing` and `teardownBegun`.
+171. `work` on it with `done=0.1`: it stands lower still, its cap almost on the floor over a sliver of face,
+     with no lines.
+172. `camera&x=32&y=5.75&zoom=6`: step 159's wall is as step 161 left it, half built inside its blue lines.
+173. `work` on step 159's wall with `done=0.5&down=1`: its blue lines are gone, and it stands half built in
+     its dark outline as step 169's wall does.
+174. `what=construction`: step 159's wall reads `"state":"Blueprint"` and `demolishing`.
+175. `work` on it with `done=0.2&down=1`: it stands lower, with no lines (`what=walls` reads `[10]`).
+176. `camera&x=26&y=3&zoom=0.5`: far out the walls going up are light blue lines, and the built walls and
+     the two being taken down are lines in their own brown, none missing.
+177. `wall-view?view=full`: `"view":"full"`.
+178. `camera&x=29&y=4&zoom=6`: each wall going up stands at its own height inside light blue lines as tall as
+     a finished wall, step 142's half way up its lines with its door and window drawn on them; the room's
+     north wall fills its height and has no lines, and neither wall being taken down has any.
+179. `zoom=1`: far out, step 142's wall is a dark slab half as tall as the box of light blue lines round it, a
+     line along its top, one along its foot, and one up each end, with the floor showing above the slab; the
+     room's north wall is a slab with no lines, its east and west walls are light blue lines, its south wall
+     is a low slab inside its box, and step 159's is a low brown slab with no box. Where the blue lines meet
+     they are one tone, with no darker patch, and no pale band lies on the floor under any wall.
+180. `wall-view?view=short`: the boxes are gone. Each wall going up is a light blue line, the brown of what is
+     built of it showing along the south side of those running east to west; the room's north wall and step 159's wall are brown lines,
+     and the blue lines' corners are one tone.
+181. `/api/ui/lint`: `"count":0`.
+182. `walls?pts=25.5,3;31,3&material=Wood&thickness=Standard&host=<FLOOR2>&built=0&close=0`: `"committed":1`.
+183. `give?material=Wood&n=80&where=site`: `"status":"ok"`, and the wood every unfinished wall still needs is
+     at its site.
+184. `teleport?colonist=<BOB_ID>&to=28,3.6`: Bob stands beside step 182's wall.
+185. `camera&x=28&y=3&zoom=6`: the second floor's walls are in the frame.
+186. `time?speed=1`: Bob builds.
+187. `what=walls`, read a few times a second: each wall going up has its `heightSteps` climb to 50, rising
+     inside its lines, one wall after another.
+188. A screenshot once they are at 50: each stands whole in its dark outline, its lines gone.
+189. `what=construction`, once Bob has nothing left to do: step 167's wall and step 159's have run down and
+     are gone from the list.
+190. The same read: every wall left is `Built`.
+191. `time?speed=0`: time stands still.
+192. `what=walls` twice a few seconds apart: `viewBuilds`, `levelBuilds`, and `viewKeys` hold still.
+193. The second of those reads: `pending` is 0 and `stepsBehind` is 0.
+194. `control?action=exit`.

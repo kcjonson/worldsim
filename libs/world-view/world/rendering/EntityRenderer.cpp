@@ -85,10 +85,11 @@ namespace worldview {
 		m_lastItemDrawCallCount = stats.itemDrawCalls;
 	}
 
-	void EntityRenderer::syncWalls(const construction::ConstructionWorld& world, WallLook look) {
+	void EntityRenderer::syncWalls(const construction::ConstructionWorld& world, const ecs::World& entities, WallLook look) {
 		const assets::GameViewConfig& viewConfig = assets::GameViewConfig::Get();
 		walls.sync({
 			.world = world,
+			.entities = &entities,
 			.config = viewConfig.config(),
 			.viewRevision = viewConfig.revision(),
 			.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
