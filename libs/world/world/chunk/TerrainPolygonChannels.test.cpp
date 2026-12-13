@@ -10,6 +10,7 @@
 #include "world/chunk/ChunkSampleResult.h"
 #include "world/chunk/GeneratedWorldSampler.h"
 #include "world/chunk/RiverTestWorld.h"
+#include "world/chunk/TerrainPolygonQuery.h"
 #include "world/chunk/TerrainPolygonTestSupport.h"
 
 #include <contour/ClipRing.h>
@@ -467,8 +468,8 @@ TEST(TerrainPolygonChannelsTest, RoundCapsAtTrueEndsAndNoCapAtACut) {
 // 0.68 m of damped noise, past 0.9 R: without the clamp this bend folds for part
 // of the noise range. With it the inner bank never reaches past 0.9 R and the
 // ring stays simple. (A bend with hw well over R, or a hairpin whose legs come
-// back within the ribbon's width, cannot be saved by a local clamp; see the
-// builder's finishVectorRing.)
+// back within the ribbon's width, cannot be saved by a local clamp; the folded
+// reach tests below cover those.)
 TEST(TerrainPolygonChannelsTest, TightBendInnerBankStaysUnderTheRadius) {
 	constexpr double kSigmaM = 6.0;
 	constexpr double kTurn	 = 120.0 * std::numbers::pi / 180.0;
@@ -500,6 +501,70 @@ TEST(TerrainPolygonChannelsTest, TightBendInnerBankStaysUnderTheRadius) {
 	// 100 mm simplification tolerance and the resample chord).
 	ASSERT_TRUE(apex.has_value());
 	EXPECT_LT(distanceToRingMm(channels[0]->ring, *apex), 0.9 * 1000.0 / kappaMax + 200.0);
+}
+
+namespace {
+
+	Vec2i64 metersToMm(double x, double y) { return {std::llround(x * 1000.0), std::llround(y * 1000.0)}; }
+
+	// A folded reach's stroke crosses itself; its water is kept, as simple rings.
+	void expectFoldedReachKeepsItsWater(const std::vector<Segment>& segments, const std::vector<std::pair<double, double>>& waterM,
+										const std::vector<std::pair<double, double>>& landM, const std::string& label) {
+		const ChunkTerrainPolygons polys = buildChunk({0, 0}, HandTiles({0, 0}, Biome::TemperateGrassland), segments);
+		expectAllSimple(polys, label);
+		EXPECT_FALSE(ringsOfKind(polys, TerrainRingKind::Channel).empty()) << label;
+		const TerrainPolygonQuery query(polys);
+		for (const auto& [x, y] : waterM) {
+			EXPECT_TRUE(query.isInsideWater(metersToMm(x, y))) << label << " water at " << x << ", " << y;
+		}
+		for (const auto& [x, y] : landM) {
+			EXPECT_FALSE(query.isInsideWater(metersToMm(x, y))) << label << " land at " << x << ", " << y;
+		}
+	}
+
+} // namespace
+
+// The Quick Start landing's joint (WOR-1349): a 20 m river leaves a tile centre
+// at 20 degrees to the way it came in, so the inner banks of the two legs cross
+// for some 57 m from the joint.
+TEST(TerrainPolygonChannelsTest, AcuteJointKeepsItsWater) {
+	constexpr double kHalfAngle = 10.0 * std::numbers::pi / 180.0;
+	constexpr double kApexX		= 256.0;
+	constexpr double kApexY		= 100.0;
+	std::vector<RiverPoint> pts;
+	for (int i = 12; i >= -12; --i) {
+		const double along = 20.0 * static_cast<double>(std::abs(i));
+		const double side  = i > 0 ? -1.0 : 1.0;
+		pts.push_back({kApexX + side * along * std::sin(kHalfAngle), kApexY + along * std::cos(kHalfAngle), 10.0F});
+	}
+	auto onBisector = [&](double r) { return std::pair{kApexX, kApexY + r}; };
+	expectFoldedReachKeepsItsWater(
+		segmentsOf(pts), {{kApexX, kApexY}, onBisector(15.0), onBisector(30.0), onBisector(45.0)},
+		{onBisector(-25.0), onBisector(200.0)}, "acute joint"
+	);
+}
+
+// A hairpin turning on a 5 m radius at hw 8 m: the legs run 10 m apart, inside
+// each other's ribbon.
+TEST(TerrainPolygonChannelsTest, HairpinKeepsItsWater) {
+	constexpr double kRadiusM = 5.0;
+	constexpr double kCenterX = 255.0;
+	constexpr double kTurnY	  = 150.0;
+	std::vector<RiverPoint> pts;
+	for (double y = 350.0; y > kTurnY; y -= 4.0) {
+		pts.push_back({kCenterX - kRadiusM, y, 8.0F});
+	}
+	for (int k = 0; k < 8; ++k) {
+		const double theta = std::numbers::pi * static_cast<double>(k) / 8.0;
+		pts.push_back({kCenterX - kRadiusM * std::cos(theta), kTurnY - kRadiusM * std::sin(theta), 8.0F});
+	}
+	for (double y = kTurnY; y <= 350.0; y += 4.0) {
+		pts.push_back({kCenterX + kRadiusM, y, 8.0F});
+	}
+	expectFoldedReachKeepsItsWater(
+		segmentsOf(pts), {{kCenterX, kTurnY - kRadiusM}, {kCenterX, 200.0}, {kCenterX - kRadiusM, 250.0}, {kCenterX + kRadiusM, 250.0}},
+		{{kCenterX, 125.0}, {kCenterX - 20.0, 250.0}, {kCenterX + 20.0, 250.0}}, "hairpin"
+	);
 }
 
 // ============================================================================

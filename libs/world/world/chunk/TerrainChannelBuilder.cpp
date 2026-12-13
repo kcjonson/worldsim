@@ -6,6 +6,7 @@
 #include "world/chunk/ChunkSampleResult.h"
 #include "world/chunk/TerrainPolygonBuilderDetail.h"
 
+#include <boolean/RingBoolean.h>
 #include <contour/CatmullRom.h>
 #include <contour/ClipRing.h>
 #include <contour/RingPins.h>
@@ -53,28 +54,52 @@ namespace world::terrain_detail {
 			return std::max(Builder::kChannelReachBaseM, static_cast<double>(region.apronTiles) + 2.0 * Builder::kChannelReachSlackM);
 		}
 
-		// Clip a pond or channel ring to the extended region, then the shared tail:
-		// pinned on the world lattice, on the extended boundary lines, and at
+		// The water a stroke covers, as simple rings. The radius clamp keeps the inner
+		// bank under the local radius, but where the half-width passes the bend's
+		// tightest radius, or the centerline comes back within its own width (a
+		// hairpin, an acute joint), the banks cross beyond any one sample's reach.
+		// Such a stroke covers its water once or more everywhere, so the nonzero
+		// union of the ring with itself is that water.
+		std::vector<Ring> simpleOutlines(const Ring& ring, ChunkCoordinate coord, const char* what) {
+			if (geometry::isSimple(ring).pass) {
+				return {ring};
+			}
+			std::vector<Ring> outlines;
+			for (geometry::RegionPolygon& polygon : geometry::unionOfFills({{ring}})) {
+				// Channel and pond rings are solid, with no holes. A hole under the
+				// area floor is a pocket where a crossed bank's sheets cancel, water
+				// either way, and goes like any loop that small. A larger one would be
+				// land the reach loops round, which no landing yet has shown; a solid
+				// ring cannot leave it out, so it is drawn as water, and said so.
+				for (const Ring& hole : polygon.holes) {
+					if (!areaBelowFloor(hole)) {
+						LOG_WARNING(World, "Chunk (%d, %d): a self-overlapping %s encloses %.1f m2 of land, drawn as water", coord.x,
+									coord.y, what, -geometry::signedAreaDoubled(hole).toDouble() / (2.0 * kMmPerMeter * kMmPerMeter));
+					}
+				}
+				outlines.push_back(std::move(polygon.outer));
+			}
+			LOG_DEBUG(World, "Chunk (%d, %d): a self-overlapping %s (%zu vertices) resolved into %zu outlines", coord.x, coord.y, what,
+					  ring.size(), outlines.size());
+			return outlines;
+		}
+
+		// Clip a pond or channel ring's simple outlines to the extended region, then
+		// the shared tail: pinned on the world lattice, on the extended boundary lines, and at
 		// `extraPins` (the fordable cut vertices). The extended boundary is pinned
 		// so resampling cannot chamfer the corner where a bank meets its closure,
 		// leaving an unflagged sliver of closure inside the region.
 		std::vector<Ring> finishVectorRing(const Ring& ring, std::span<const Vec2i64> extraPins, const Region& region,
 										   ChunkCoordinate coord, const char* what) {
-			std::vector<Ring> out;
-			if (!geometry::isSimple(ring).pass) {
-				// The radius clamp keeps the inner bank under the local radius, which
-				// is enough while the half-width stays under the bend's tightest
-				// radius. Past that, or where the centerline comes back within its
-				// own width, the banks cross beyond any one sample's reach.
-				LOG_WARNING(World, "Chunk (%d, %d): dropped a self-overlapping %s (%zu vertices)", coord.x, coord.y, what, ring.size());
-				return out;
-			}
+			std::vector<Ring>			 out;
 			const std::array<int64_t, 2> xLines = {region.extMin.x, region.extMax.x};
 			const std::array<int64_t, 2> yLines = {region.extMin.y, region.extMax.y};
-			for (Ring& piece : geometry::clipRingToRect(ring, region.extendedRect())) {
-				std::optional<Ring> finished = pinResampleSimplifyValidate(std::move(piece), xLines, yLines, extraPins, coord, what);
-				if (finished && !areaBelowFloor(*finished)) {
-					out.push_back(std::move(*finished));
+			for (const Ring& outline : simpleOutlines(ring, coord, what)) {
+				for (Ring& piece : geometry::clipRingToRect(outline, region.extendedRect())) {
+					std::optional<Ring> finished = pinResampleSimplifyValidate(std::move(piece), xLines, yLines, extraPins, coord, what);
+					if (finished && !areaBelowFloor(*finished)) {
+						out.push_back(std::move(*finished));
+					}
 				}
 			}
 			return out;

@@ -330,7 +330,13 @@ Per river channel that intersects the extended region:
    neither piece overlaps the other and the nav boundary sits exactly at the 1.2 m crossing.
    The cut vertices carry `flags` bit2 so the SDF bake treats the cut edge as internal (no
    shoreline there).
-7. Quantize, simplify at 100 mm, validate `isSimple`, store in `rings`, clip a copy to
+7. A stroke whose banks cross (a hairpin whose legs run inside each other's width, an acute
+   joint, a half-width past the bend's radius) is replaced by its nonzero union with itself
+   (`geometry::unionOfFills`), which is the water it covers, as simple rings. A hole in that
+   union under the loop area floor is a pocket where the crossed banks cancel and is filled;
+   a larger one (land the reach loops round, not yet seen) is drawn as water and logged,
+   since Channel rings are solid.
+8. Quantize, simplify at 100 mm, validate `isSimple`, store in `rings`, clip a copy to
    `navRings`.
 
 **Confluences** (channel meets channel) need no boolean. The two ribbons overlap, the
