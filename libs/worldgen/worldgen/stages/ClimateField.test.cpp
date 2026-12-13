@@ -3,12 +3,14 @@
 
 #include "worldgen/stages/ClimateField.h"
 
+#include "worldgen/data/GeneratedWorld.h"
 #include "worldgen/grid/SphereGrid.h"
 
 #include <gtest/gtest.h>
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 namespace worldgen {
@@ -89,6 +91,30 @@ TEST(ClimateField, DeterministicRegardlessOfThreads) {
     const std::vector<float> a = computeDistanceToOcean(grid, elev, 0.0f);
     const std::vector<float> b = computeDistanceToOcean(grid, elev, 0.0f);
     EXPECT_EQ(a, b);
+}
+
+// The circulation turns with the spin the tides left, not the starting spin: the
+// default planet starts at 0.946165 days and is braked to about 0.997.
+TEST(ClimateField, CirculationReadsTheActualSiderealDay) {
+    GeneratedWorld world;
+    setPlanet(world, PlanetParams{});
+    const double days = circulationRotationDays(world.orbit);
+    EXPECT_EQ(days, world.orbit.siderealDaySeconds / kSecondsPerEarthDay);
+    EXPECT_NEAR(days, 23.934 / 24.0, 1e-4);
+    EXPECT_NE(days, world.params.rotationRate);
+}
+
+TEST(ClimateField, NoSpinClampsToTheSlowestModelledRotation) {
+    PlanetOrbit orbit;
+    orbit.siderealDaySeconds = std::numeric_limits<double>::infinity();
+    EXPECT_EQ(circulationRotationDays(orbit), kSlowestModelledRotationDays);
+    orbit.siderealDaySeconds = 250.0 * kSecondsPerEarthDay;
+    EXPECT_EQ(circulationRotationDays(orbit), kSlowestModelledRotationDays);
+}
+
+TEST(ClimateField, AnOrbitNobodyDerivedFailsGeneration) {
+    const PlanetOrbit orbit;
+    EXPECT_THROW(circulationRotationDays(orbit), GenerationError);
 }
 
 } // namespace worldgen

@@ -30,8 +30,7 @@ constexpr float    kMountainElev = 3000.0f;
 
 GeneratedWorld makeSyntheticWorld(const PlanetParams& params) {
     GeneratedWorld w;
-    w.params  = params;
-    w.derived = derive(params);
+    setPlanet(w, params);
     w.grid    = std::make_shared<SphereGrid>(params.gridSubdivision);
     w.data.allocate(w.grid->tileCount());
     w.seaLevelMeters = 0.0f;

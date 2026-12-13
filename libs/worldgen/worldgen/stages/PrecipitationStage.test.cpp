@@ -45,8 +45,7 @@ struct TestWorld {
     explicit TestWorld(uint32_t n = 24, unsigned threads = 3)
         : params(PlanetParams::preset(Preset::EarthLike)), grid(n), pool(threads) {
         params.gridSubdivision = n;
-        world.params  = params;
-        world.derived = derive(params);
+        setPlanet(world, params);
         world.data.allocate(grid.tileCount());
         world.seaLevelMeters = 0.0f;
     }
@@ -91,14 +90,14 @@ struct TestWorld {
 // Everything the stage applies EXCEPT the orographic multiplier, so
 // stored/expected isolates the orographic effect per tile.
 // Uses latitudePrecipBase from ClimateField.h (same function as the stage).
-// Earth-like defaults: rot=1 -> hadleyEdge=30, ferrelEdge=60.
+// Earth-like defaults: a spin of about a day -> hadleyEdge ~30, ferrelEdge ~60.
 double expectedNoOrographic(const TestWorld& w, TileId t, uint64_t stageSeed) {
     const Vec3d c = w.grid.tileCenter(t);
     const double lat = foundation::det_math::asin(c.z) / (3.14159265358979323846 / 180.0);
     const double absLat = lat < 0.0 ? -lat : lat;
 
-    // Earth-like rotation: sqrtRot=1 -> hadleyEdge=30, ferrelEdge=60.
-    const auto edges = circulationCellEdges(1.0);
+    const auto edges = circulationCellEdges(
+        foundation::det_math::sqrt(circulationRotationDays(w.world.orbit)));
     double base = latitudePrecipBase(absLat, edges.hadleyEdge, edges.ferrelEdge);
 
     const auto seed32 = static_cast<uint32_t>(stageSeed ^ (stageSeed >> 32));

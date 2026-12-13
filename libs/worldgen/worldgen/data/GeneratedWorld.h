@@ -98,4 +98,13 @@ struct GeneratedWorld {
     std::shared_ptr<const tectonics::TectonicHistory> tectonicHistory;
 };
 
+// The planet a generation starts from: its params, the values derived from them, the
+// seed's orbital alignment, and the orbit the climate stages read its spin from.
+inline void setPlanet(GeneratedWorld& world, const PlanetParams& params) {
+    world.params           = params;
+    world.derived          = derive(params);
+    world.orbitalAlignment = drawOrbitalAlignment(params.seed);
+    world.orbit            = derivePlanetOrbit(params, world.derived, world.orbitalAlignment);
+}
+
 } // namespace worldgen
