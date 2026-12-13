@@ -1045,8 +1045,7 @@ namespace ecs {
 				continue;
 			}
 			// On the rung of the most pressing need it serves, and shown by the need that set that rung: a critical need
-			// before any other, the earliest in NeedType order within that (as two tied need options rank), then the
-			// earliest in the creature's list.
+			// before any other, the earliest in the creature's list within that (as two tied need options rank).
 			const Need* shown = nullptr;
 			std::size_t shownSlot = 0;
 			const char* label = "";
@@ -1058,9 +1057,8 @@ namespace ecs {
 					continue;
 				}
 				const Need& need = decision.needs.at(slot);
-				const auto	order = [&](std::size_t of) { return std::pair(decision.needs.typeOf(of), of); };
 				const bool	presses = shown == nullptr || (need.isCritical() && !shown->isCritical()) ||
-								 (need.isCritical() == shown->isCritical() && order(slot) < order(shownSlot));
+								 (need.isCritical() == shown->isCritical() && slot < shownSlot);
 				if (presses) {
 					shown = &need;
 					shownSlot = slot;
@@ -1068,7 +1066,7 @@ namespace ecs {
 				}
 			}
 			EvaluatedOption option;
-			option.needType = decision.needs.typeOf(shownSlot);
+			option.needSlot = static_cast<uint8_t>(shownSlot);
 			option.needValue = shown->value;
 			option.threshold = shown->seekThreshold;
 			option.critical = shown->isCritical();
@@ -1094,7 +1092,7 @@ namespace ecs {
 			shown = static_cast<NeedMask>(shown | slotBit(slot));
 			const Need&		need = decision.needs.at(slot);
 			EvaluatedOption option;
-			option.needType = decision.needs.typeOf(slot);
+			option.needSlot = slot;
 			option.needValue = need.value;
 			option.threshold = need.seekThreshold;
 			option.reason = row.label;

@@ -20,6 +20,8 @@
 #include <assets/ShippedEntries.test.h>
 #include <assets/TraitRegistry.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -27,6 +29,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -206,6 +209,18 @@ namespace ecs::testing {
 	/// A colonist's needs as the game spawns them.
 	inline NeedsComponent shippedNeeds() {
 		return NeedsComponent(shippedNeedLevels());
+	}
+
+	/// The slot of the need `needId` (hunger) in the shipped human's list, which a colonist with shippedNeeds() has: what
+	/// a test compares an option's need slot with. A need the human lacks stops the run.
+	inline uint8_t shippedNeedSlot(std::string_view needId) {
+		const std::vector<NeedLevel>& needs = shippedNeedLevels().shared()->needs;
+		const auto					  found = std::ranges::find(needs, needId, &NeedLevel::name);
+		if (found == needs.end()) {
+			std::fprintf(stderr, "the shipped human has no need \"%.*s\"\n", static_cast<int>(needId.size()), needId.data());
+			std::abort();
+		}
+		return static_cast<uint8_t>(found - needs.begin());
 	}
 
 	/// The shipped action entries the chains' `do` steps and the hands rule read, resolved once.

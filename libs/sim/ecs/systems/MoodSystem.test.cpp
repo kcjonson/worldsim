@@ -39,14 +39,19 @@ namespace ecs::test {
   <thought id="reeks_30" label="Reeks 30" importance="normal"><feeling is="annoyed" mood="-30" while="wetness > 0" cause="the cause"/></thought>
 )";
 
-		/// A cost for each of the shipped human's needs, by need type.
-		using CostByNeed = std::array<float, kNeedTypeCount>;
+		/// A cost for each of the shipped human's needs, by slot in its list.
+		using CostByNeed = std::array<float, kNeedCapacity>;
+
+		/// The need's slot in the shipped human's need list, which a mood cause names.
+		uint8_t humanSlot(std::string_view need) {
+			return ecs::testing::shippedNeedSlot(need);
+		}
 
 		/// The listed needs at their costs and every other need at 0.
-		CostByNeed costsOf(std::initializer_list<std::pair<NeedType, float>> costs) {
+		CostByNeed costsOf(std::initializer_list<std::pair<std::string_view, float>> costs) {
 			CostByNeed all{};
 			for (const auto& [need, cost] : costs) {
-				all[static_cast<size_t>(need)] = cost;
+				all[humanSlot(need)] = cost;
 			}
 			return all;
 		}
@@ -54,15 +59,10 @@ namespace ecs::test {
 		CostByNeed shippedCosts() {
 			const NeedsComponent needs = ecs::testing::shippedNeeds();
 			CostByNeed			 costs{};
-			for (size_t i = 0; i < kNeedTypeCount; ++i) {
-				costs[i] = needs.get(static_cast<NeedType>(i)).moodCost;
+			for (size_t slot = 0; slot < needs.all().size(); ++slot) {
+				costs[slot] = needs.at(slot).moodCost;
 			}
 			return costs;
-		}
-
-		/// The need type's slot in the shipped human's need list, which a mood cause names.
-		uint8_t humanSlot(NeedType need) {
-			return static_cast<uint8_t>(*ecs::testing::shippedNeeds().slotOf(need));
 		}
 
 		constexpr const char* kTestConfig = R"(<?xml version="1.0"?>
@@ -142,8 +142,8 @@ namespace ecs::test {
 
 		void setCosts(EntityID who, const CostByNeed& costs) {
 			NeedsComponent& needs = *world.getComponent<NeedsComponent>(who);
-			for (size_t i = 0; i < kNeedTypeCount; ++i) {
-				needs.get(static_cast<NeedType>(i)).moodCost = costs[i];
+			for (size_t slot = 0; slot < needs.all().size(); ++slot) {
+				needs.at(slot).moodCost = costs[slot];
 			}
 		}
 
@@ -156,7 +156,7 @@ namespace ecs::test {
 
 		ThoughtHandle give(std::string_view type) { return thoughts->create({.colonist = colonist, .eventType = thoughtTypes.type(type)}); }
 
-		void setNeed(EntityID who, NeedType need, float value) { world.getComponent<NeedsComponent>(who)->get(need).value = value; }
+		void setNeed(EntityID who, std::string_view need, float value) { world.getComponent<NeedsComponent>(who)->get(need).value = value; }
 
 		void advanceGameHours(float hours) {
 			time->skipTime(hours * 60.0F);
@@ -200,7 +200,7 @@ namespace ecs::test {
 		assets::MoodConfig				   config;
 		// Hunger and thirst cost 50 each and every other need 0, so an empty need is -50 and a need at
 		// 50 is -7.5 (penalty (70 - 50) / (70 - 30) x 0.3 = 0.15 of its cost).
-		CostByNeed						   spawnCosts = costsOf({{NeedType::Hunger, 50.0F}, {NeedType::Thirst, 50.0F}});
+		CostByNeed						   spawnCosts = costsOf({{"hunger", 50.0F}, {"thirst", 50.0F}});
 		test_support::TempFolder		   temporary{"mood-config"};
 		std::vector<std::filesystem::path> tempFiles;
 		World							   world;
@@ -214,22 +214,23 @@ namespace ecs::test {
 		ASSERT_TRUE(shipped.loadFromFile(shippedMoodConfig().parent_path(), shippedMoodConfig().filename()));
 		assets::ConfigValidator::clearErrors();
 		EXPECT_TRUE(assets::ConfigValidator::validateMood(shipped));
-		const CostByNeed costs = shippedCosts();
-		for (size_t i = 0; i < kNeedTypeCount; ++i) {
-			EXPECT_GT(costs[i], 0.0F) << needIdOf(static_cast<NeedType>(i));
+		const CostByNeed	 costs = shippedCosts();
+		const NeedsComponent needs = ecs::testing::shippedNeeds();
+		for (size_t slot = 0; slot < needs.all().size(); ++slot) {
+			EXPECT_GT(costs[slot], 0.0F) << needs.nameOf(slot);
 		}
 	}
 
 	TEST_F(MoodSystemTest, ShippedTuningGivesTheNeedsScore) {
 		useShippedTuning();
-		setNeed(colonist, NeedType::Hunger, 50.0F);
-		setNeed(colonist, NeedType::Thirst, 20.0F);
-		setNeed(colonist, NeedType::Energy, 70.0F);
-		setNeed(colonist, NeedType::Bladder, 100.0F);
-		setNeed(colonist, NeedType::Digestion, 0.0F);
-		setNeed(colonist, NeedType::Hygiene, 30.0F);
-		setNeed(colonist, NeedType::Recreation, 90.0F);
-		setNeed(colonist, NeedType::Temperature, 10.0F);
+		setNeed(colonist, "hunger", 50.0F);
+		setNeed(colonist, "thirst", 20.0F);
+		setNeed(colonist, "energy", 70.0F);
+		setNeed(colonist, "bladder", 100.0F);
+		setNeed(colonist, "digestion", 0.0F);
+		setNeed(colonist, "hygiene", 30.0F);
+		setNeed(colonist, "recreation", 90.0F);
+		setNeed(colonist, "temperature", 10.0F);
 		world.update(0.0F);
 		// Penalties: hunger 0.15, thirst 0.3 + 0.7 x 10/30, digestion 1, hygiene 0.3, temperature
 		// 0.3 + 0.7 x 20/30, the rest 0. Costs 25 hunger, 25 thirst, 10 digestion, 15 hygiene, 60
@@ -239,13 +240,13 @@ namespace ecs::test {
 
 	TEST_F(MoodSystemTest, EachNeedAtItsWorstAloneTakesOffItsCost) {
 		useShippedTuning();
-		setNeed(colonist, NeedType::Temperature, 0.0F);
+		setNeed(colonist, "temperature", 0.0F);
 		world.update(0.0F);
-		EXPECT_FLOAT_EQ(moodOf(colonist).needContributions[static_cast<size_t>(NeedType::Temperature)], -60.0F);
+		EXPECT_FLOAT_EQ(moodOf(colonist).needContributions[humanSlot("temperature")], -60.0F);
 		EXPECT_FLOAT_EQ(moodOf(colonist).target, 40.0F);
 
-		setNeed(colonist, NeedType::Temperature, 100.0F);
-		setNeed(colonist, NeedType::Hunger, 0.0F);
+		setNeed(colonist, "temperature", 100.0F);
+		setNeed(colonist, "hunger", 0.0F);
 		world.update(0.0F);
 		EXPECT_FLOAT_EQ(moodOf(colonist).target, 75.0F);
 	}
@@ -254,12 +255,12 @@ namespace ecs::test {
 	TEST_F(MoodSystemTest, AMetNeedGivesNoCreditAgainstAnUnmetOne) {
 		useShippedTuning();
 		const EntityID parched = spawnColonist();
-		setNeed(colonist, NeedType::Hunger, 20.0F);
-		setNeed(parched, NeedType::Hunger, 20.0F);
-		setNeed(parched, NeedType::Thirst, 10.0F);
+		setNeed(colonist, "hunger", 20.0F);
+		setNeed(parched, "hunger", 20.0F);
+		setNeed(parched, "thirst", 10.0F);
 		world.update(0.0F);
-		const auto hunger = static_cast<size_t>(NeedType::Hunger);
-		const auto thirst = static_cast<size_t>(NeedType::Thirst);
+		const auto hunger = humanSlot("hunger");
+		const auto thirst = humanSlot("thirst");
 		// Hunger at 20: penalty 0.3 + 0.7 x 10/30, of a cost of 25.
 		const float hungerAt20 = -25.0F * (0.3F + (0.7F * 10.0F / 30.0F));
 		EXPECT_FLOAT_EQ(moodOf(colonist).needContributions[hunger], hungerAt20);
@@ -267,7 +268,7 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(moodOf(colonist).target - moodOf(parched).target, -moodOf(parched).needContributions[thirst]);
 
 		for (const EntityID who : {colonist, parched}) {
-			world.getComponent<NeedsComponent>(who)->get(NeedType::Temperature).moodCost = 0.0F;
+			world.getComponent<NeedsComponent>(who)->get("temperature").moodCost = 0.0F;
 		}
 		world.update(0.0F);
 		EXPECT_FLOAT_EQ(moodOf(colonist).needContributions[hunger], hungerAt20) << "a need costed out moves no other need's cost";
@@ -276,9 +277,9 @@ namespace ecs::test {
 
 	TEST_F(MoodSystemTest, MildNeedsAddUp) {
 		useShippedTuning();
-		setNeed(colonist, NeedType::Hunger, 50.0F);
-		setNeed(colonist, NeedType::Energy, 50.0F);
-		setNeed(colonist, NeedType::Hygiene, 50.0F);
+		setNeed(colonist, "hunger", 50.0F);
+		setNeed(colonist, "energy", 50.0F);
+		setNeed(colonist, "hygiene", 50.0F);
 		world.update(0.0F);
 		// Each at penalty 0.15 of its cost: 25, 20 and 15 x 0.15 = 3.75 + 3 + 2.25.
 		EXPECT_FLOAT_EQ(moodOf(colonist).target, 91.0F);
@@ -286,8 +287,8 @@ namespace ecs::test {
 
 	TEST_F(MoodSystemTest, NeedsScoreNeverGoesBelowZero) {
 		useShippedTuning();
-		for (size_t i = 0; i < kNeedTypeCount; ++i) {
-			setNeed(colonist, static_cast<NeedType>(i), 0.0F);
+		for (Need& need : world.getComponent<NeedsComponent>(colonist)->all()) {
+			need.value = 0.0F;
 		}
 		world.update(0.0F);
 		EXPECT_FLOAT_EQ(needsScore(moodOf(colonist).needContributions), 0.0F) << "the costs add to 180";
@@ -301,23 +302,23 @@ namespace ecs::test {
 	TEST_F(MoodSystemTest, StartMoodGivesASpawnedColonistItsTargetAtOnce) {
 		advanceGameHours(3.0F);
 		const EntityID newcomer = spawnColonist();
-		setNeed(newcomer, NeedType::Hunger, 0.0F);
+		setNeed(newcomer, "hunger", 0.0F);
 		const Mood& mood = world.getSystem<MoodSystem>().startMood(newcomer);
 		EXPECT_EQ(&mood, world.getComponent<Mood>(newcomer));
 		EXPECT_FLOAT_EQ(mood.target, 50.0F);
 		EXPECT_FLOAT_EQ(mood.value, 50.0F);
-		EXPECT_EQ(mood.cause, (MoodCause{.kind = MoodCauseKind::Need, .needSlot = humanSlot(NeedType::Hunger)}));
+		EXPECT_EQ(mood.cause, (MoodCause{.kind = MoodCauseKind::Need, .needSlot = humanSlot("hunger")}));
 		EXPECT_DOUBLE_EQ(mood.easedAt, time->simulationSeconds());
 	}
 
 	TEST_F(MoodSystemTest, TargetIsNeedsScorePlusHeldThoughts) {
-		setNeed(colonist, NeedType::Hunger, 50.0F);
+		setNeed(colonist, "hunger", 50.0F);
 		give("slept_on_ground");
 		give("vented");
 		world.update(0.0F);
 
 		const Mood& mood = moodOf(colonist);
-		EXPECT_FLOAT_EQ(mood.needContributions[static_cast<size_t>(NeedType::Hunger)], -7.5F);
+		EXPECT_FLOAT_EQ(mood.needContributions[humanSlot("hunger")], -7.5F);
 		EXPECT_FLOAT_EQ(mood.target, 100.0F - 7.5F - 10.0F + 4.0F);
 		ASSERT_EQ(mood.thoughtContributions.size(), 2U);
 		EXPECT_FLOAT_EQ(mood.thoughtContributions[0].amount, -10.0F);
@@ -330,16 +331,16 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(moodOf(colonist).target, 100.0F);
 
 		thoughts->endByCause(colonist, thoughtTypes.type("cheered"), ThoughtSubject::aboutNothing());
-		setNeed(colonist, NeedType::Hunger, 0.0F);
-		setNeed(colonist, NeedType::Thirst, 0.0F);
+		setNeed(colonist, "hunger", 0.0F);
+		setNeed(colonist, "thirst", 0.0F);
 		give("reeks_5");
 		world.update(0.0F);
 		EXPECT_FLOAT_EQ(moodOf(colonist).target, 0.0F);
 	}
 
 	TEST_F(MoodSystemTest, ContributorsSumToTargetBeforeClamping) {
-		setNeed(colonist, NeedType::Hunger, 50.0F);
-		setNeed(colonist, NeedType::Thirst, 20.0F);
+		setNeed(colonist, "hunger", 50.0F);
+		setNeed(colonist, "thirst", 20.0F);
 		give("slept_on_ground");
 		world.update(0.0F);
 		EXPECT_FLOAT_EQ(kFullMood + sumOfContributions(moodOf(colonist)), moodOf(colonist).target);
@@ -356,7 +357,7 @@ namespace ecs::test {
 	TEST_F(MoodSystemTest, NewColonistStartsAtTarget) {
 		advanceGameHours(3.0F);
 		const EntityID newcomer = spawnColonist();
-		setNeed(newcomer, NeedType::Hunger, 0.0F);
+		setNeed(newcomer, "hunger", 0.0F);
 		world.update(0.0F);
 		EXPECT_FLOAT_EQ(moodOf(newcomer).target, 50.0F);
 		EXPECT_FLOAT_EQ(moodOf(newcomer).value, 50.0F);
@@ -408,18 +409,18 @@ namespace ecs::test {
 		world.update(0.0F);
 		EXPECT_EQ(moodOf(colonist).cause.kind, MoodCauseKind::None) << "a positive thought is never the cause";
 
-		setNeed(colonist, NeedType::Hunger, 50.0F);
-		setNeed(colonist, NeedType::Thirst, 40.0F);
+		setNeed(colonist, "hunger", 50.0F);
+		setNeed(colonist, "thirst", 40.0F);
 		world.update(0.0F);
-		EXPECT_EQ(moodOf(colonist).cause, (MoodCause{.kind = MoodCauseKind::Need, .needSlot = humanSlot(NeedType::Thirst)}));
+		EXPECT_EQ(moodOf(colonist).cause, (MoodCause{.kind = MoodCauseKind::Need, .needSlot = humanSlot("thirst")}));
 
 		const ThoughtHandle sleptOnGround = give("slept_badly");
 		world.update(0.0F);
 		EXPECT_EQ(moodOf(colonist).cause, (MoodCause{.kind = MoodCauseKind::Thought, .thought = sleptOnGround.thought}));
 
-		setNeed(colonist, NeedType::Hunger, 0.0F);
+		setNeed(colonist, "hunger", 0.0F);
 		world.update(0.0F);
-		EXPECT_EQ(moodOf(colonist).cause, (MoodCause{.kind = MoodCauseKind::Need, .needSlot = humanSlot(NeedType::Hunger)}));
+		EXPECT_EQ(moodOf(colonist).cause, (MoodCause{.kind = MoodCauseKind::Need, .needSlot = humanSlot("hunger")}));
 	}
 
 	TEST_F(MoodSystemTest, BandBoundaries) {
@@ -452,8 +453,8 @@ namespace ecs::test {
 		const std::vector<std::pair<EntityID, std::string>> once = {{colonist, "Very low"}};
 
 		// Hunger costs 50 and the thought 30: a target of 20.
-		setNeed(colonist, NeedType::Hunger, 0.0F);
-		setNeed(stranger, NeedType::Hunger, 0.0F);
+		setNeed(colonist, "hunger", 0.0F);
+		setNeed(stranger, "hunger", 0.0F);
 		const ThoughtHandle reeks = give("reeks_30");
 		thoughts->create({.colonist = stranger, .eventType = thoughtTypes.type("reeks_30")});
 		advanceGameHours(20.0F);
@@ -492,7 +493,7 @@ namespace ecs::test {
 		joinColony(world, colonist);
 
 		// Hunger costs 50 and the thought 30: a target of 20, Very low; without the thought 50, Low.
-		setNeed(colonist, NeedType::Hunger, 0.0F);
+		setNeed(colonist, "hunger", 0.0F);
 		advanceGameHours(10.0F);
 		ThoughtHandle reeks = give("reeks_30");
 		advanceGameHours(6.0F);
@@ -528,11 +529,11 @@ namespace ecs::test {
 			return moodCauseLabel(moodOf(colonist), *world.getComponent<NeedsComponent>(colonist), world.getComponent<Thoughts>(colonist), thoughtTypes.types);
 		};
 		EXPECT_EQ(causeOf(), "") << "every need full and no thought";
-		setNeed(colonist, NeedType::Hunger, 0.0F);
+		setNeed(colonist, "hunger", 0.0F);
 		give("reeks_30");
 		world.update(0.0F);
 		EXPECT_EQ(causeOf(), "Hunger") << "50 from hunger against 30 from the thought";
-		setNeed(colonist, NeedType::Hunger, 100.0F);
+		setNeed(colonist, "hunger", 100.0F);
 		world.update(0.0F);
 		EXPECT_EQ(causeOf(), "Reeks 30");
 	}
@@ -564,20 +565,20 @@ namespace ecs::test {
 		ASSERT_TRUE(loadConfig(kOtherConfig));
 		assets::ConfigValidator::clearErrors();
 		ASSERT_TRUE(assets::ConfigValidator::validateMood(config));
-		setCosts(colonist, costsOf({{NeedType::Hunger, 25.0F}, {NeedType::Energy, 75.0F}}));
+		setCosts(colonist, costsOf({{"hunger", 25.0F}, {"energy", 75.0F}}));
 
 		EXPECT_EQ(config.bandFor(80.0F).name, "High");
 		EXPECT_EQ(config.bandFor(79.0F).name, "Middling");
 		EXPECT_EQ(config.bandFor(40.0F).name, "Middling");
 		EXPECT_EQ(config.bandFor(39.0F).name, "Bottom");
 
-		setNeed(colonist, NeedType::Energy, 60.0F);
+		setNeed(colonist, "energy", 60.0F);
 		give("reeks_30");
 		advanceGameHours(1.0F);
 		const Mood& mood = moodOf(colonist);
 		// Energy at 60 is halfway down the mild part of an 80 / 40 curve: penalty 0.25, cost 75.
-		EXPECT_FLOAT_EQ(mood.needContributions[static_cast<size_t>(NeedType::Energy)], -18.75F);
-		EXPECT_FLOAT_EQ(mood.needContributions[static_cast<size_t>(NeedType::Thirst)], 0.0F) << "thirst costs nothing here";
+		EXPECT_FLOAT_EQ(mood.needContributions[humanSlot("energy")], -18.75F);
+		EXPECT_FLOAT_EQ(mood.needContributions[humanSlot("thirst")], 0.0F) << "thirst costs nothing here";
 		EXPECT_FLOAT_EQ(mood.target, 100.0F - 18.75F - 30.0F);
 		EXPECT_FLOAT_EQ(mood.value, 90.0F) << "10 points per game hour";
 	}

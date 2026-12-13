@@ -1,7 +1,6 @@
 #include "NeedLevels.h"
 
 #include <algorithm>
-#include <optional>
 #include <utility>
 
 namespace ecs {
@@ -23,17 +22,10 @@ namespace ecs {
 		}
 		auto loadedList = std::make_shared<NeedList>();
 		loadedList->creature = creature->name;
-		loadedList->typeSlots.fill(kNoNeedSlot);
 		for (const assets::CreatureNeed& need : creature->needs) {
-			const std::string& name = library.needIds[need.id.index];
-			const std::optional<NeedType> type = trackedNeed(name);
-			if (type) {
-				loadedList->typeSlots[static_cast<std::size_t>(*type)] = static_cast<uint8_t>(loadedList->needs.size());
-			}
 			loadedList->needs.push_back(NeedLevel{
-				.name = name,
+				.name = library.needIds[need.id.index],
 				.label = need.label,
-				.type = type.value_or(NeedType::Count),
 				.thresholds = {need.seek, need.urgent, need.critical},
 				.drain = need.move.kind == assets::NeedMove::Kind::Drains ? need.move.perGameMinute : 0.0F,
 				.moodCost = need.moodCost.value_or(0.0F),

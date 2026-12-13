@@ -2,34 +2,17 @@
 
 #include "../NeedLevels.h"
 
+#include <algorithm>
 #include <cassert>
 
 namespace ecs {
 
 	static_assert(std::tuple_size_v<NeedThresholds> == 3, "a Need holds seek, urgent, and critical");
 
-	namespace {
-		constexpr std::array<std::string_view, kNeedTypeCount> kNeedTypeIds =
-			{"hunger", "thirst", "energy", "bladder", "digestion", "hygiene", "recreation", "temperature"};
-	} // namespace
-
-	std::string needIdOf(NeedType need) {
-		return std::string(kNeedTypeIds[static_cast<std::size_t>(need)]);
-	}
-
-	std::optional<NeedType> trackedNeed(std::string_view needId) {
-		const auto tracked = std::ranges::find(kNeedTypeIds, needId);
-		if (tracked == kNeedTypeIds.end()) {
-			return std::nullopt;
-		}
-		return static_cast<NeedType>(tracked - kNeedTypeIds.begin());
-	}
-
 	NeedsComponent::NeedsComponent(const NeedLevels& levels)
 		: needList(levels.shared()) {
 		assert(levels.loaded() && "a colonist's needs are built from loaded need levels");
 		count = static_cast<uint8_t>(needList->needs.size());
-		typeSlots = needList->typeSlots;
 		for (std::size_t slot = 0; slot < count; ++slot) {
 			const NeedLevel& level = needList->needs[slot];
 			needs[slot] = Need{
@@ -51,8 +34,12 @@ namespace ecs {
 		return needList->needs[slot].label;
 	}
 
-	NeedType NeedsComponent::typeOf(std::size_t slot) const {
-		return needList->needs[slot].type;
+	std::optional<std::size_t> NeedsComponent::slotOf(std::string_view needId) const {
+		const auto found = std::ranges::find(needList->needs, needId, &NeedLevel::name);
+		if (found == needList->needs.end()) {
+			return std::nullopt;
+		}
+		return static_cast<std::size_t>(found - needList->needs.begin());
 	}
 
 } // namespace ecs
