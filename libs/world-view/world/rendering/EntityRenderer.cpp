@@ -52,11 +52,23 @@ namespace worldview {
 		groundcover.render(ctx, stats);
 
 		// Y-sorted upright stream: visible tall static occluders merged with the
-		// dynamic ECS entities, stable-sorted ascending by ground-contact anchorY,
-		// then emitted in that order so submission order == depth order (larger
-		// anchorY drawn later / in front).
-		uprightGather.gather(ctx, m_sortedUprights);
-		instancedDynamic.emitSorted(m_sortedUprights, uprightGather.stripUprightCount(), ctx, stats, uploads);
+		// built walls' depth strips and the dynamic ECS entities, stable-sorted
+		// ascending by ground-contact anchorY, then emitted in that order so
+		// submission order == depth order (larger anchorY drawn later / in front).
+		// The floors, the walls, and the uprights spend one upload budget.
+		const std::span<const std::span<const assets::Upright>> wallStrips = walls.beginFrame({
+			.camera = camera,
+			.viewportWidth = viewportWidth,
+			.viewportHeight = viewportHeight,
+			.pixelsPerMeter = m_pixelsPerMeter,
+			.uploads = uploads,
+		});
+		if (!floorsUploadFirst) {
+			floors.uploadBuilt(uploads);
+		}
+		uprightGather.gather(ctx, wallStrips, m_sortedUprights);
+		instancedDynamic.emitSorted(m_sortedUprights, uprightGather.stripUprightCount(), ctx, stats, uploads, walls);
+		walls.endFrame();
 		uploads = UploadBudget{};
 		floorsUploadFirst = !floorsUploadFirst;
 
@@ -82,19 +94,6 @@ namespace worldview {
 			.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
 			.look = look,
 		});
-	}
-
-	void EntityRenderer::drawWalls(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight) {
-		walls.draw({
-			.camera = camera,
-			.viewportWidth = viewportWidth,
-			.viewportHeight = viewportHeight,
-			.pixelsPerMeter = m_pixelsPerMeter,
-			.uploads = uploads,
-		});
-		if (!floorsUploadFirst) {
-			floors.uploadBuilt(uploads);
-		}
 	}
 
 	void EntityRenderer::syncFloors(const construction::ConstructionWorld& world) {

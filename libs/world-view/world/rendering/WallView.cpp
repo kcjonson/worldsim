@@ -24,6 +24,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 
 namespace worldview {
 
@@ -39,11 +40,112 @@ namespace worldview {
 		/// square millimetres.
 		constexpr double kNoAreaSquareMeters = 2.0e-7;
 
+		/// How far up the screen the source of a drawn point was lifted, as a plane over the screen: a point's plan y is
+		/// its screen y plus this (section 8.2). Level for a cap, sloped across a face.
+		struct LiftPlane {
+			double alongX = 0.0;
+			double alongY = 0.0;
+			double atOrigin = 0.0;
+
+			[[nodiscard]] double at(glm::dvec2 point) const { return alongX * point.x + alongY * point.y + atOrigin; }
+			bool				 operator==(const LiftPlane&) const = default;
+		};
+
+		LiftPlane levelAt(double liftMeters) {
+			return {.alongX = 0.0, .alongY = 0.0, .atOrigin = liftMeters};
+		}
+
+		/// The plane along the line from one point of the screen to another, each with its lift.
+		LiftPlane planeAlong(glm::dvec2 from, double fromLift, glm::dvec2 to, double toLift) {
+			const glm::dvec2 along = to - from;
+			const double	 lengthSquared = glm::dot(along, along);
+			if (lengthSquared <= 0.0 || fromLift == toLift) {
+				return levelAt(fromLift);
+			}
+			const glm::dvec2 slope = along * ((toLift - fromLift) / lengthSquared);
+			return {.alongX = slope.x, .alongY = slope.y, .atOrigin = fromLift - glm::dot(slope, from)};
+		}
+
+		/// The plane through a face's points on the screen with their lifts: a face's map from plan to screen is affine,
+		/// so three of them fix it. A ring with no area takes the plane along its longest run.
+		LiftPlane planeThrough(std::span<const glm::vec2> points, std::span<const double> lifts) {
+			if (points.empty()) {
+				return {};
+			}
+			const glm::dvec2 first = points[0];
+			std::size_t		 far = 0;
+			double			 farthest = 0.0;
+			for (std::size_t index = 1; index < points.size(); ++index) {
+				const double distance = glm::length(glm::dvec2(points[index]) - first);
+				if (distance > farthest) {
+					farthest = distance;
+					far = index;
+				}
+			}
+			const glm::dvec2 run = glm::dvec2(points[far]) - first;
+			std::size_t		 side = 0;
+			double			 widest = 0.0;
+			for (std::size_t index = 1; index < points.size(); ++index) {
+				const glm::dvec2 to = glm::dvec2(points[index]) - first;
+				const double	 cross = run.x * to.y - run.y * to.x;
+				if (std::abs(cross) > std::abs(widest)) {
+					widest = cross;
+					side = index;
+				}
+			}
+			if (std::abs(widest) < 1.0e-12) {
+				return planeAlong(first, lifts[0], points[far], lifts[far]);
+			}
+			const glm::dvec2 across = glm::dvec2(points[side]) - first;
+			const double	 runLift = lifts[far] - lifts[0];
+			const double	 acrossLift = lifts[side] - lifts[0];
+			const glm::dvec2 slope{(runLift * across.y - acrossLift * run.y) / widest, (run.x * acrossLift - across.x * runLift) / widest};
+			return {.alongX = slope.x, .alongY = slope.y, .atOrigin = lifts[0] - glm::dot(slope, first)};
+		}
+
+		/// What a drawn triangle is sorted by (section 8.2): the plane that sets its points back down on the ground, and
+		/// for a stroke the edge it runs along, on the screen. A stroke lies half outside what it outlines, so it goes
+		/// where its edge does, not where its own triangles fall.
+		struct TriangleSource {
+			LiftPlane  plane;
+			bool	   alongEdge = false;
+			glm::dvec2 from{};
+			glm::dvec2 to{};
+
+			bool operator==(const TriangleSource&) const = default;
+		};
+
 		/// Triangles with 32-bit indices while a view is put together; chunks make them 16-bit at the end.
 		struct WorkMesh {
 			std::vector<glm::vec2>		   positions;
 			std::vector<cedar::Color> colors;
 			std::vector<std::uint32_t>	   indices;
+
+			/// The source of every triangle from `firstIndex` on, up to the next one's.
+			struct SourceStart {
+				std::size_t	   firstIndex = 0;
+				TriangleSource source;
+			};
+			std::vector<SourceStart> sources;
+
+			/// Every triangle appended from here on lies on `plane`.
+			void use(const LiftPlane& plane) { use(TriangleSource{.plane = plane}); }
+
+			/// Every triangle appended from here on is a stroke's, along the edge from `from` to `to`, which lies on `plane`.
+			void useEdge(const LiftPlane& plane, glm::dvec2 from, glm::dvec2 to) {
+				use(TriangleSource{.plane = plane, .alongEdge = true, .from = from, .to = to});
+			}
+
+			void use(const TriangleSource& source) {
+				if (!sources.empty() && sources.back().source == source) {
+					return;
+				}
+				if (!sources.empty() && sources.back().firstIndex == indices.size()) {
+					sources.back().source = source;
+					return;
+				}
+				sources.push_back({.firstIndex = indices.size(), .source = source});
+			}
 
 			std::uint32_t add(glm::vec2 position, cedar::Color color) {
 				positions.push_back(position);
@@ -169,13 +271,6 @@ namespace worldview {
 			}
 		};
 
-		/// A closed stroke with both its edges feathered (section 7.9).
-		void appendStroke(const std::vector<glm::vec2>& ring, cedar::Color color, float width, float feather, WorkMesh& out) {
-			cedar::TessellatedMesh mesh;
-			assets::appendFeatheredClosedStroke(ring, color, width, feather, mesh);
-			out.append(mesh, color);
-		}
-
 		/// An edge's outward unit normal: the wall is on its left.
 		glm::dvec2 outwardNormal(Vec2i64 from, Vec2i64 to) {
 			const glm::dvec2 along = toDouble(to) - toDouble(from);
@@ -201,6 +296,96 @@ namespace worldview {
 			const auto found = std::lower_bound(shape.segments.begin(), shape.segments.end(), id);
 			return found != shape.segments.end() && *found == id ? static_cast<std::size_t>(found - shape.segments.begin()) : shape.segments.size();
 		}
+
+		/// An edge of a cap ring or a visible face on the screen, each end with how far it was lifted there.
+		struct SilhouetteSource {
+			glm::dvec2 from{};
+			glm::dvec2 to{};
+			double	   fromLift = 0.0;
+			double	   toLift = 0.0;
+		};
+
+		double distanceToEdge(glm::dvec2 point, const SilhouetteSource& edge) {
+			const glm::dvec2 along = edge.to - edge.from;
+			const double	 lengthSquared = glm::dot(along, along);
+			const double	 fraction = lengthSquared > 0.0 ? std::clamp(glm::dot(point - edge.from, along) / lengthSquared, 0.0, 1.0) : 0.0;
+			return glm::length(point - (edge.from + along * fraction));
+		}
+
+		/// The source edges of a region's silhouette in a tree over their boxes, so each edge of the silhouette finds
+		/// the one it lies on without walking them all.
+		class SilhouetteSources {
+		  public:
+			explicit SilhouetteSources(const std::vector<SilhouetteSource>& edges)
+				: edges(edges) {
+				std::vector<geometry::TreeBox> boxes;
+				boxes.reserve(edges.size());
+				for (const SilhouetteSource& edge : edges) {
+					boxes.push_back({
+						std::min(edge.from.x, edge.to.x) - kCollinearMeters,
+						std::min(edge.from.y, edge.to.y) - kCollinearMeters,
+						std::max(edge.from.x, edge.to.x) + kCollinearMeters,
+						std::max(edge.from.y, edge.to.y) + kCollinearMeters,
+					});
+				}
+				tree = geometry::BoxTree(std::move(boxes));
+			}
+
+			/// The lift plane of the silhouette edge from `from` to `to`: that of the source edge both its ends lie on,
+			/// the nearest of several. The union the silhouette comes from is cut from these edges, rounded to the
+			/// millimetre, so one is within kCollinearMeters of each end. No one edge holds both ends of the silhouette
+			/// up a wall's end seen edge on, a line on the screen from the ground to the cap: each end then takes its
+			/// own lift (liftAt), and the plane runs between them.
+			[[nodiscard]] LiftPlane planeOf(glm::dvec2 from, glm::dvec2 to, double liftMeters) const {
+				const glm::dvec2		middle = (from + to) * 0.5;
+				const SilhouetteSource* best = nullptr;
+				double					nearest = kCollinearMeters;
+				tree.each({middle.x, middle.y, middle.x, middle.y}, [&](std::size_t index) {
+					const double distance = std::max(distanceToEdge(from, edges[index]), distanceToEdge(to, edges[index]));
+					if (distance <= nearest && (best == nullptr || distance < nearest)) {
+						nearest = distance;
+						best = &edges[index];
+					}
+				});
+				if (best != nullptr) {
+					return planeAlong(best->from, best->fromLift, best->to, best->toLift);
+				}
+				return planeAlong(from, liftAt(from, to - from, liftMeters), to, liftAt(to, to - from, liftMeters));
+			}
+
+		  private:
+			/// Section 8.2: a silhouette edge lies on its source edge within 2 mm, and a little for the floats.
+			static constexpr double kCollinearMeters = 0.0021;
+
+			/// How far the source under a silhouette point was lifted: on the source edge it lies on, one running the way
+			/// the silhouette does (`direction`) before any other, the nearest of those; `liftMeters` with none.
+			[[nodiscard]] double liftAt(glm::dvec2 point, glm::dvec2 direction, double liftMeters) const {
+				static constexpr double kParallelSine = 0.01;
+				double			 lift = liftMeters;
+				double			 nearest = std::numeric_limits<double>::infinity();
+				tree.each({point.x, point.y, point.x, point.y}, [&](std::size_t index) {
+					const SilhouetteSource& edge = edges[index];
+					const glm::dvec2		along = edge.to - edge.from;
+					const double			lengthSquared = glm::dot(along, along);
+					const double			fraction = lengthSquared > 0.0 ? std::clamp(glm::dot(point - edge.from, along) / lengthSquared, 0.0, 1.0) : 0.0;
+					const double			distance = glm::length(point - (edge.from + along * fraction));
+					if (distance > kCollinearMeters) {
+						return;
+					}
+					const double cross = std::abs(along.x * direction.y - along.y * direction.x);
+					const bool	 parallel = cross <= kParallelSine * std::sqrt(lengthSquared * glm::dot(direction, direction));
+					const double rank = distance + (parallel ? 0.0 : kCollinearMeters);
+					if (rank < nearest) {
+						nearest = rank;
+						lift = edge.fromLift + (edge.toLift - edge.fromLift) * fraction;
+					}
+				});
+				return lift;
+			}
+
+			const std::vector<SilhouetteSource>& edges;
+			geometry::BoxTree					 tree;
+		};
 
 		/// Section 7.5: how each of a graph's walls is drawn at the build's level.
 		struct WallForms {
@@ -296,6 +481,40 @@ namespace worldview {
 				return line == kNone ? lowest : line;
 			}
 			return line == kNone || standingCount >= 2 || forms.heightSteps[standing] > forms.heightSteps[line] ? standing : line;
+		}
+
+		/// Appends a line wall's stroke along `line` on the screen, closed back to its first point or not. Section 8.2: a
+		/// line is a stroke along its wall's centreline, as wide as it is held and feathered past its wall's footprint,
+		/// so each of its triangles is sorted by the stretch of the centreline it lies nearest, as a silhouette's is by
+		/// its edge, and goes to the strip the centreline is in there.
+		void appendAlong(std::span<const glm::vec2> line, bool closed, const LiftPlane& plane, const cedar::TessellatedMesh& mesh, WorkMesh& out) {
+			if (line.size() < 2) {
+				return;
+			}
+			const auto base = static_cast<std::uint32_t>(out.positions.size());
+			for (std::size_t index = 0; index < mesh.vertices.size(); ++index) {
+				out.add(mesh.vertices[index], mesh.colors[index]);
+			}
+			const std::size_t stretches = closed ? line.size() : line.size() - 1;
+			for (std::size_t triangle = 0; triangle + 2 < mesh.indices.size(); triangle += 3) {
+				glm::dvec2 middle{0.0};
+				for (std::size_t corner = 0; corner < 3; ++corner) {
+					middle += glm::dvec2(mesh.vertices[mesh.indices[triangle + corner]]) / 3.0;
+				}
+				std::size_t nearest = 0;
+				double		least = std::numeric_limits<double>::infinity();
+				for (std::size_t stretch = 0; stretch < stretches; ++stretch) {
+					const double distance = distanceToEdge(middle, {.from = line[stretch], .to = line[(stretch + 1) % line.size()]});
+					if (distance < least) {
+						least = distance;
+						nearest = stretch;
+					}
+				}
+				out.useEdge(plane, line[nearest], line[(nearest + 1) % line.size()]);
+				for (std::size_t corner = 0; corner < 3; ++corner) {
+					out.indices.push_back(base + mesh.indices[triangle + corner]);
+				}
+			}
 		}
 
 		/// Section 7.5: a region's line walls. Each is a band along its centreline at the region's lift, as wide as
@@ -444,16 +663,10 @@ namespace worldview {
 				for (const Break& opening : breaks) {
 					piece(reached, opening.from);
 					if (opening.to > std::max(reached, opening.from)) {
-						cedar::TessellatedMesh mesh;
-						assets::appendFeatheredLine(
-							pointOn(member, std::max(reached, opening.from)),
-							pointOn(member, opening.to),
-							opening.color,
-							width,
-							featherMeters,
-							mesh
-						);
-						out.append(mesh, opening.color);
+						const std::array<glm::vec2, 2> ends{pointOn(member, std::max(reached, opening.from)), pointOn(member, opening.to)};
+						cedar::TessellatedMesh		   mesh;
+						assets::appendFeatheredLine(ends[0], ends[1], opening.color, width, featherMeters, mesh);
+						appendAlong(ends, false, levelAt(liftMeters), mesh, out);
 					}
 					reached = std::max(reached, opening.to);
 				}
@@ -505,7 +718,7 @@ namespace worldview {
 				} else {
 					assets::appendOpenStroke(points, color, width, featherMeters, mesh);
 				}
-				out.append(mesh, color);
+				appendAlong(points, closed, levelAt(liftMeters), mesh, out);
 			};
 			// Strokes with an end first, each from an end; what is left is closed loops.
 			for (std::size_t piece = 0; piece < pieces.size(); ++piece) {
@@ -608,8 +821,9 @@ namespace worldview {
 			double						   southMm = 0.0; // the base edge's largest plan y: southern faces paint later
 			std::vector<std::vector<geometry::RaisedPoint>> rings;		   // on the ground, each point with how far up it is
 			cedar::Color			   color;
-			/// Drawn over the rings: an opening's elevation (section 7.4).
+			/// Drawn over the rings: an opening's elevation (section 7.4), and the plane of the face it is drawn on.
 			cedar::TessellatedMesh overlay;
+			LiftPlane			   overlayPlane;
 		};
 
 		/// One face of a wall where an opening's notch is cut into it, as the outline and its prism hold it, so what is
@@ -919,12 +1133,15 @@ namespace worldview {
 						const float tone = toneOf(outward);
 						FaceDraw&	leaf = push({backFrom(low), backTo(low), backTo(high), backFrom(high)}, toned(build.openings[side.notch].color, tone));
 						// The leaf or glass itself stands straight over the clear width.
+						const std::array<glm::vec2, 4> upright{
+							onScreen(toDouble(side.leafFrom), build.shape.origin, liftMeters * low),
+							onScreen(toDouble(side.leafTo), build.shape.origin, liftMeters * low),
+							onScreen(toDouble(side.leafTo), build.shape.origin, liftMeters * high),
+							onScreen(toDouble(side.leafFrom), build.shape.origin, liftMeters * high),
+						};
+						leaf.overlayPlane = planeOfFace(upright, low, high);
 						appendOpeningElevation(
-							{.face =
-								 {onScreen(toDouble(side.leafFrom), build.shape.origin, liftMeters * low),
-								  onScreen(toDouble(side.leafTo), build.shape.origin, liftMeters * low),
-								  onScreen(toDouble(side.leafTo), build.shape.origin, liftMeters * high),
-								  onScreen(toDouble(side.leafFrom), build.shape.origin, liftMeters * high)},
+							{.face = upright,
 							 .look = openingLookOf(side.notch),
 							 .style = build.openingStyle,
 							 .tone = tone,
@@ -1072,6 +1289,12 @@ namespace worldview {
 				};
 			}
 
+			/// The plane of a face on the screen as onFace gives it, its base `low` of the way up the lift and its top `high`.
+			[[nodiscard]] LiftPlane planeOfFace(const std::array<glm::vec2, 4>& face, double low, double high) const {
+				const std::array<double, 4> lifts{liftMeters * low, liftMeters * low, liftMeters * high, liftMeters * high};
+				return planeThrough(face, lifts);
+			}
+
 			/// Section 7.4: a built opening with no cut notch draws its elevation flush on each face that shows.
 			void appendFlushElevations(std::vector<FaceDraw>& faces) {
 				const construction::WallGraphShape& shape = build.shape;
@@ -1083,8 +1306,10 @@ namespace worldview {
 					for (const FaceUnder& under : facesUnder(shape.notches[index])) {
 						FaceDraw face;
 						face.southMm = under.southMm;
+						const std::array<glm::vec2, 4> onIt = onFace(under, plan.from, plan.to);
+						face.overlayPlane = planeOfFace(onIt, plan.from, plan.to);
 						appendOpeningElevation(
-							{.face = onFace(under, plan.from, plan.to),
+							{.face = onIt,
 							 .look = openingLookOf(index),
 							 .style = build.openingStyle,
 							 .tone = toneOf(under.outward),
@@ -1182,16 +1407,39 @@ namespace worldview {
 						}
 					}
 				}
+				// Section 8.2: a face's triangles go to the strip its ground lies in, so each ring keeps the plane that
+				// takes its screen points back down.
+				std::vector<std::vector<LiftPlane>> planes(faces.size());
+				std::vector<double>					lifts;
 				for (std::size_t face = 0; face < faces.size(); ++face) {
 					for (const std::vector<geometry::RaisedPoint>& points : faces[face].rings) {
 						std::vector<glm::vec2> ring;
+						lifts.clear();
 						for (const geometry::RaisedPoint& point : points) {
 							ring.push_back(raised(point));
+							lifts.push_back(liftMeters * point.raise);
 						}
-						appendFill(std::span<const std::vector<glm::vec2>>(&ring, 1), faces[face].color, out);
+						planes[face].push_back(planeThrough(ring, lifts));
+						for (std::size_t edge = 0; edge < ring.size(); ++edge) {
+							const std::size_t next = (edge + 1) % ring.size();
+							silhouetteSources.push_back({.from = ring[edge], .to = ring[next], .fromLift = lifts[edge], .toLift = lifts[next]});
+						}
 						visibleFaces.push_back(std::move(ring));
 					}
-					out.append(faces[face].overlay, faces[face].color);
+				}
+				for (std::size_t face = 0; face < faces.size(); ++face) {
+					for (std::size_t ringIndex = 0; ringIndex < faces[face].rings.size(); ++ringIndex) {
+						std::vector<glm::vec2> ring;
+						for (const geometry::RaisedPoint& point : faces[face].rings[ringIndex]) {
+							ring.push_back(raised(point));
+						}
+						out.use(planes[face][ringIndex]);
+						appendFill(std::span<const std::vector<glm::vec2>>(&ring, 1), faces[face].color, out);
+					}
+					if (!faces[face].overlay.indices.empty()) {
+						out.use(faces[face].overlayPlane);
+						out.append(faces[face].overlay, faces[face].color);
+					}
 					for (const std::vector<geometry::RaisedPoint>& points : faces[face].rings) {
 						for (std::size_t edge = 0; edge < points.size(); ++edge) {
 							const geometry::RaisedPoint& from = points[edge];
@@ -1205,6 +1453,7 @@ namespace worldview {
 							// `to`, its point after beside `from`.
 							const std::vector<geometry::RaisedPoint>& neighbour = faces[other->second.face].rings[other->second.ring];
 							const std::size_t						  count = neighbour.size();
+							out.use(planes[other->second.face][other->second.ring]); // the ramp lies on the face beside the seam
 							appendSeamRamp(
 								{raised(from), raised(to)},
 								raised(neighbour[(other->second.edge + 2) % count]),
@@ -1265,8 +1514,15 @@ namespace worldview {
 			void drawCap() {
 				for (const geometry::Ring& ring : prism.cap) {
 					capRings.push_back(lifted(ring));
+					const std::vector<glm::vec2>& screen = capRings.back();
+					for (std::size_t edge = 0; edge < screen.size(); ++edge) {
+						silhouetteSources.push_back(
+							{.from = screen[edge], .to = screen[(edge + 1) % screen.size()], .fromLift = liftMeters, .toLift = liftMeters}
+						);
+					}
 				}
 				capMesh = filled(capRings);
+				out.use(levelAt(liftMeters));
 				out.append(capMesh, capColor);
 			}
 
@@ -1279,6 +1535,7 @@ namespace worldview {
 				const glm::dvec2			  toLight{std::sin(azimuth), -std::cos(azimuth)};
 				const cedar::Color		  color = lighten(capColor, walls.highlightLighten);
 				const CapTriangles			  cap(capMesh);
+				out.use(levelAt(liftMeters)); // on the cap
 				// One strip of a band's profile (section 7.9): the two lines it lies between, by how far in from the cap
 				// edge each is.
 				struct Strip {
@@ -1453,6 +1710,7 @@ namespace worldview {
 			/// stands in the gap cut for it, a little proud; one with no notch at this level lies across the cap.
 			void drawOpenings() {
 				const construction::WallGraphShape& shape = build.shape;
+				out.use(levelAt(liftMeters)); // on the cap
 				for (std::size_t notchIndex = 0; notchIndex < shape.notches.size(); ++notchIndex) {
 					const construction::WallNotchSpec& notch = shape.notches[notchIndex];
 					const NotchPlan&				   plan = plans[notchIndex];
@@ -1470,6 +1728,11 @@ namespace worldview {
 							}
 						}
 						appendFill(std::span<const std::vector<glm::vec2>>(&top, 1), look.color, out);
+						for (std::size_t edge = 0; edge < top.size(); ++edge) {
+							silhouetteSources.push_back(
+								{.from = top[edge], .to = top[(edge + 1) % top.size()], .fromLift = liftMeters, .toLift = liftMeters}
+							);
+						}
 						visibleFaces.push_back(std::move(top));
 					}
 					const double half =
@@ -1485,20 +1748,21 @@ namespace worldview {
 
 			/// Section 7.8: an unbuilt opening on a standing wall is its lines, over the wall drawn whole. On the cap,
 			/// where its notch draws at this level, the notch's edges, and the outline of its whole width where it does
-			/// not; on each face that shows, the outline of its elevation between its sill and its head.
+			/// not; on each face that shows, the outline of its elevation between its sill and its head. Section 8.2:
+			/// each line is a stroke on the cap or on a face, sorted by the stretch of itself it runs along.
 			void drawBlueprintOpenings() {
 				const construction::WallGraphShape& shape = build.shape;
 				const float							width = static_cast<float>(
 					std::max(static_cast<double>(build.blueprintLineWidthPixels) * featherMeters, strokeMinimumMeters)
 				);
-				const auto line = [&](std::span<const glm::vec2> points, bool closed) {
+				const auto line = [&](std::span<const glm::vec2> points, bool closed, const LiftPlane& plane) {
 					cedar::TessellatedMesh mesh;
 					if (closed) {
 						assets::appendFeatheredClosedStroke(points, build.blueprintLineColor, width, static_cast<float>(featherMeters), mesh);
 					} else {
 						assets::appendOpenStroke(points, build.blueprintLineColor, width, static_cast<float>(featherMeters), mesh);
 					}
-					out.append(mesh, build.blueprintLineColor);
+					appendAlong(points, closed, plane, mesh, out);
 				};
 				for (std::size_t notchIndex = 0; notchIndex < shape.notches.size(); ++notchIndex) {
 					const construction::WallNotchSpec& notch = shape.notches[notchIndex];
@@ -1524,14 +1788,15 @@ namespace worldview {
 									onScreen(to + along * inset + outward * static_cast<double>(notch.openingHalfMm), shape.origin, liftMeters),
 									onScreen(to + along * inset + outward * capHalf, shape.origin, liftMeters),
 								};
-								line(edges, false);
+								line(edges, false, levelAt(liftMeters));
 							}
 						} else {
-							line(onCap(notch, static_cast<double>(notch.wallHalfMm - segmentInsetMm[plan.segment])), true);
+							line(onCap(notch, static_cast<double>(notch.wallHalfMm - segmentInsetMm[plan.segment])), true, levelAt(liftMeters));
 						}
 					}
 					for (const FaceUnder& under : facesUnder(notch)) {
-						line(onFace(under, plan.from, plan.to), true);
+						const std::array<glm::vec2, 4> onIt = onFace(under, plan.from, plan.to);
+						line(onIt, true, planeOfFace(onIt, plan.from, plan.to));
 					}
 				}
 			}
@@ -1539,10 +1804,11 @@ namespace worldview {
 			/// Section 7.2: the top stroke round every cap ring, then the silhouette round the cap and visible faces.
 			void drawStrokes() {
 				const assets::ViewConfig& config = build.config;
+				// The top stroke runs along the cap's own edges, at the region's lift.
 				for (const std::vector<glm::vec2>& ring : capRings) {
-					appendStroke(
-						ring, config.outlineTopColor, strokeWidth(config.outlineTopWidthMeters), static_cast<float>(featherMeters), out
-					);
+					appendStroke(ring, config.outlineTopColor, strokeWidth(config.outlineTopWidthMeters), [this](glm::dvec2, glm::dvec2) {
+						return levelAt(liftMeters);
+					});
 				}
 				const auto toMm = [](const std::vector<glm::vec2>& ring) {
 					geometry::Ring mm;
@@ -1578,22 +1844,41 @@ namespace worldview {
 					}
 					return metres;
 				};
+				// The silhouette runs along cap edges, face edges, and base edges, and takes the lifts of the one each of
+				// its edges lies on.
+				const SilhouetteSources sources(silhouetteSources);
+				const auto				planeOf = [&](glm::dvec2 from, glm::dvec2 to) { return sources.planeOf(from, to, liftMeters); };
+				const float				width = strokeWidth(config.outlineWidthMeters);
 				for (const geometry::RegionPolygon& piece : geometry::unionOfFills(groups)) {
-					appendStroke(
-						toMetres(piece.outer),
-						config.outlineColor,
-						strokeWidth(config.outlineWidthMeters),
-						static_cast<float>(featherMeters),
-						out
-					);
+					appendStroke(toMetres(piece.outer), config.outlineColor, width, planeOf);
 					for (const geometry::Ring& hole : piece.holes) {
-						appendStroke(
-							toMetres(hole),
-							config.outlineColor,
-							strokeWidth(config.outlineWidthMeters),
-							static_cast<float>(featherMeters),
-							out
-						);
+						appendStroke(toMetres(hole), config.outlineColor, width, planeOf);
+					}
+				}
+			}
+
+			/// A closed stroke with both its edges feathered (section 7.9). Section 8.2: each of its triangles is sorted by
+			/// the ring edge it runs along, whose lift plane `planeOf(from, to)` gives.
+			template <typename PlaneOf>
+			void appendStroke(const std::vector<glm::vec2>& ring, cedar::Color color, float width, PlaneOf&& planeOf) {
+				cedar::TessellatedMesh	   mesh;
+				std::vector<std::uint32_t> edges;
+				assets::appendFeatheredClosedStroke(ring, color, width, static_cast<float>(featherMeters), mesh, &edges);
+				const auto base = static_cast<std::uint32_t>(out.positions.size());
+				for (std::size_t index = 0; index < mesh.vertices.size(); ++index) {
+					out.add(mesh.vertices[index], mesh.colors[index]);
+				}
+				std::vector<std::optional<LiftPlane>> planes(ring.size());
+				for (std::size_t triangle = 0; triangle < edges.size(); ++triangle) {
+					const std::uint32_t edge = edges[triangle];
+					const glm::dvec2	from = ring[edge];
+					const glm::dvec2	to = ring[(edge + 1) % ring.size()];
+					if (!planes[edge].has_value()) {
+						planes[edge] = planeOf(from, to);
+					}
+					out.useEdge(*planes[edge], from, to);
+					for (std::size_t corner = 0; corner < 3; ++corner) {
+						out.indices.push_back(base + mesh.indices[triangle * 3 + corner]);
 					}
 				}
 			}
@@ -1631,88 +1916,260 @@ namespace worldview {
 			std::vector<std::vector<glm::vec2>>		 capRings;
 			cedar::TessellatedMesh				 capMesh; // the cap as drawn
 			std::vector<std::vector<glm::vec2>>		 visibleFaces;
+			std::vector<SilhouetteSource>			 silhouetteSources; // every edge of the cap rings and the visible faces
 		};
 
-		/// A triangle vertex being clipped to a chunk's x range.
+		/// A corner of a triangle being cut at band edges: a corner of the source triangle (`to` is kCorner), or a cut on
+		/// the source edge between two of its corners.
 		struct ClipVertex {
-			glm::vec2		  position{0.0F};
-			cedar::Color color;
+			glm::vec2	  position{0.0F};
+			cedar::Color  color;
+			std::uint8_t  from = 0;
+			std::uint8_t  to = 0;
 		};
+		constexpr std::uint8_t kCorner = 3;
 
-		/// Appends the triangles of `source` clipped to minX <= x <= maxX (an infinite bound clips nothing).
-		void clipToRange(const WorkMesh& source, float minX, float maxX, WorkMesh& out) {
-			std::vector<std::uint32_t> kept(source.positions.size(), std::numeric_limits<std::uint32_t>::max());
-			std::vector<ClipVertex>	   polygon;
-			std::vector<ClipVertex>	   next;
-			const auto				   mixed = [](const ClipVertex& from, const ClipVertex& to, float along) {
-				  const auto mix = [along](float first, float second) { return first + (second - first) * along; };
-				  return ClipVertex{
-					  from.position + (to.position - from.position) * along,
-					  {mix(from.color.r, to.color.r), mix(from.color.g, to.color.g), mix(from.color.b, to.color.b), mix(from.color.a, to.color.a)},
-				  };
+		/// Where the source edge between two corners crosses a band edge: cut from the edge with its ends in a fixed
+		/// order, at exactly the line's x, so the strips either side of a band edge make the same vertex bit for bit and
+		/// no hairline opens between them. Colours, alpha included, are kept along the cut, so a ramp crosses it unbroken.
+		ClipVertex cutOnEdge(const std::array<ClipVertex, 3>& corners, std::uint8_t first, std::uint8_t second, float line) {
+			const ClipVertex* low = &corners[first];
+			const ClipVertex* high = &corners[second];
+			if (high->position.x < low->position.x || (high->position.x == low->position.x && high->position.y < low->position.y)) {
+				std::swap(low, high);
+			}
+			const double along = (static_cast<double>(line) - static_cast<double>(low->position.x)) /
+								 (static_cast<double>(high->position.x) - static_cast<double>(low->position.x));
+			const auto	 mix = [along](float from, float to) { return static_cast<float>(static_cast<double>(from) + static_cast<double>(to - from) * along); };
+			return {
+				.position = {line, mix(low->position.y, high->position.y)},
+				.color = {mix(low->color.r, high->color.r), mix(low->color.g, high->color.g), mix(low->color.b, high->color.b), mix(low->color.a, high->color.a)},
+				.from = first,
+				.to = second,
 			};
-			for (std::size_t triangle = 0; triangle + 2 < source.indices.size(); triangle += 3) {
-				const std::array<std::uint32_t, 3> corners{source.indices[triangle], source.indices[triangle + 1], source.indices[triangle + 2]};
-				float							   lowest = std::numeric_limits<float>::infinity();
-				float							   highest = -std::numeric_limits<float>::infinity();
-				for (const std::uint32_t corner : corners) {
-					lowest = std::min(lowest, source.positions[corner].x);
-					highest = std::max(highest, source.positions[corner].x);
-				}
-				if (highest <= minX || lowest >= maxX) {
+		}
+
+		/// A triangle cut down to minX <= x <= maxX (an infinite bound cuts nothing). Every edge a band edge crosses
+		/// lies along an edge of the triangle: the cuts lie on band edges, which never cross each other.
+		void clipToBands(const std::array<ClipVertex, 3>& corners, float minX, float maxX, std::vector<ClipVertex>& polygon, std::vector<ClipVertex>& spare) {
+			polygon.assign(corners.begin(), corners.end());
+			for (const auto& [line, keepAbove] : {std::pair{minX, true}, std::pair{maxX, false}}) {
+				if (!std::isfinite(line)) {
 					continue;
 				}
-				if (lowest >= minX && highest <= maxX) {
-					for (const std::uint32_t corner : corners) {
-						if (kept[corner] == std::numeric_limits<std::uint32_t>::max()) {
-							kept[corner] = out.add(source.positions[corner], source.colors[corner]);
-						}
-						out.indices.push_back(kept[corner]);
+				spare.clear();
+				for (std::size_t index = 0; index < polygon.size(); ++index) {
+					const ClipVertex& current = polygon[index];
+					const ClipVertex& following = polygon[(index + 1) % polygon.size()];
+					const float		  currentSide = keepAbove ? current.position.x - line : line - current.position.x;
+					const float		  followingSide = keepAbove ? following.position.x - line : line - following.position.x;
+					if (currentSide >= 0.0F) {
+						spare.push_back(current);
 					}
-					continue;
-				}
-				polygon.clear();
-				for (const std::uint32_t corner : corners) {
-					polygon.push_back({source.positions[corner], source.colors[corner]});
-				}
-				for (const auto& [line, keepAbove] : {std::pair{minX, true}, std::pair{maxX, false}}) {
-					if (!std::isfinite(line)) {
-						continue;
-					}
-					next.clear();
-					for (std::size_t index = 0; index < polygon.size(); ++index) {
-						const ClipVertex& current = polygon[index];
-						const ClipVertex& following = polygon[(index + 1) % polygon.size()];
-						const float		  currentSide = keepAbove ? current.position.x - line : line - current.position.x;
-						const float		  followingSide = keepAbove ? following.position.x - line : line - following.position.x;
-						if (currentSide >= 0.0F) {
-							next.push_back(current);
-						}
-						if ((currentSide > 0.0F && followingSide < 0.0F) || (currentSide < 0.0F && followingSide > 0.0F)) {
-							ClipVertex cut = mixed(current, following, currentSide / (currentSide - followingSide));
-							cut.position.x = line;
-							next.push_back(cut);
-						}
-					}
-					std::swap(polygon, next);
-					if (polygon.size() < 3) {
-						break;
+					if ((currentSide > 0.0F && followingSide < 0.0F) || (currentSide < 0.0F && followingSide > 0.0F)) {
+						const ClipVertex& cut = current.to != kCorner ? current : following;
+						spare.push_back(cut.to != kCorner ? cutOnEdge(corners, cut.from, cut.to, line) : cutOnEdge(corners, current.from, following.from, line));
 					}
 				}
+				std::swap(polygon, spare);
 				if (polygon.size() < 3) {
-					continue;
-				}
-				const std::uint32_t first = out.add(polygon[0].position, polygon[0].color);
-				std::uint32_t		previous = out.add(polygon[1].position, polygon[1].color);
-				for (std::size_t index = 2; index < polygon.size(); ++index) {
-					const std::uint32_t current = out.add(polygon[index].position, polygon[index].color);
-					out.indices.insert(out.indices.end(), {first, previous, current});
-					previous = current;
+					polygon.clear();
+					return;
 				}
 			}
 		}
 
-		cedar::TessellatedMesh toMesh(WorkMesh&& work) {
+		/// The y range of a triangle on the vertical line at x, which meets it.
+		std::pair<double, double> triangleSpanAt(const std::array<ClipVertex, 3>& corners, double x) {
+			double	   low = std::numeric_limits<double>::infinity();
+			double	   high = -low;
+			const auto take = [&](double y) {
+				low = std::min(low, y);
+				high = std::max(high, y);
+			};
+			for (std::size_t corner = 0; corner < 3; ++corner) {
+				const glm::dvec2 from = corners[corner].position;
+				const glm::dvec2 to = corners[(corner + 1) % 3].position;
+				if (std::min(from.x, to.x) > x || std::max(from.x, to.x) < x) {
+					continue;
+				}
+				if (from.x == to.x) {
+					take(from.y);
+					take(to.y);
+				} else {
+					take(from.y + (to.y - from.y) * (x - from.x) / (to.x - from.x));
+				}
+			}
+			return {low, high};
+		}
+
+		/// A strip, and how far in y the point asked about lies outside the interval that holds it.
+		struct StripFound {
+			std::uint32_t strip = assets::kNoStrip;
+			double		  outside = std::numeric_limits<double>::infinity();
+		};
+
+		/// The strip of a band a plan point goes to: the interval holding it, or the nearest one that holds a strip, the
+		/// northern of two as near.
+		StripFound stripAt(const assets::StripBand& band, double x, double planY) {
+			const auto inBand = static_cast<float>(std::clamp(x, static_cast<double>(band.minX), static_cast<double>(band.maxX)));
+			StripFound best;
+			for (const assets::StripInterval& interval : band.intervals) {
+				if (interval.strip == assets::kNoStrip) {
+					continue;
+				}
+				const double outside =
+					std::max({static_cast<double>(interval.north.yAt(inBand)) - planY, planY - static_cast<double>(interval.south.yAt(inBand)), 0.0});
+				if (outside < best.outside) {
+					best = {.strip = interval.strip, .outside = outside};
+				}
+			}
+			return best;
+		}
+
+		/// The strip a stroke's piece about `point` goes to: its edge's. The nearest point of the edge is stepped a
+		/// little to each side, set back down on the ground, and the side that lands in the footprint, or nearer it,
+		/// names the strip: an edge of the footprint lies on a band's edge as often as not, with the wall in one band
+		/// and half its stroke in the next.
+		StripFound stripBeside(const std::vector<assets::StripBand>& bands, const TriangleSource& source, glm::dvec2 point) {
+			// Past the 2 mm an edge of the silhouette lies from its source, and well inside the thinnest wall's taper.
+			constexpr double kStep = 0.005;
+			const glm::dvec2 along = source.to - source.from;
+			const double	 lengthSquared = glm::dot(along, along);
+			if (lengthSquared <= 0.0) {
+				return {};
+			}
+			const glm::dvec2 on = source.from + along * std::clamp(glm::dot(point - source.from, along) / lengthSquared, 0.0, 1.0);
+			const glm::dvec2 across = glm::dvec2{-along.y, along.x} * (kStep / std::sqrt(lengthSquared));
+			StripFound		 best;
+			for (const glm::dvec2 beside : {on + across, on - across}) {
+				const auto band = std::upper_bound(bands.begin(), bands.end() - 1, beside.x, [](double x, const assets::StripBand& candidate) {
+					return x < static_cast<double>(candidate.maxX);
+				});
+				const StripFound found = stripAt(*band, beside.x, beside.y + source.plane.at(beside));
+				if (found.outside < best.outside) {
+					best = found;
+				}
+			}
+			return best;
+		}
+
+		/// One strip's triangles while the view is cut.
+		struct StripMesh {
+			std::vector<glm::vec2>	   positions;
+			std::vector<cedar::Color>  colors;
+			std::vector<std::uint32_t> indices;
+		};
+
+		/// Section 8.2: every triangle to the strip its unlifted source lies in. The view is cut at each band edge the
+		/// strips change across, every triangle that crosses one at the same points, so no piece's corner lies along
+		/// another's uncut edge; between two cuts a triangle's piece goes whole to the strip under its middle, set back
+		/// down by its lift plane, or for a stroke to its edge's strip. A wall square to the screen is one strip and
+		/// keeps its triangles whole. False when a band holds no strip to take a piece.
+		bool cutIntoStrips(const WorkMesh& whole, const assets::StripCut& cut, std::vector<StripMesh>& strips) {
+			const std::vector<assets::StripBand>& bands = cut.bands;
+			strips.assign(cut.strips.size(), {});
+			if (whole.indices.empty()) {
+				return true;
+			}
+			if (bands.empty()) {
+				return false;
+			}
+			constexpr std::uint32_t kNowhere = std::numeric_limits<std::uint32_t>::max();
+			constexpr float			kUnbounded = std::numeric_limits<float>::infinity();
+			// Whether the strips of a band, north to south, are other than the next band's.
+			std::vector<std::uint8_t> cutAfter(bands.size(), 0);
+			for (std::size_t band = 0; band + 1 < bands.size(); ++band) {
+				const auto held = [](const assets::StripInterval& interval) { return interval.strip != assets::kNoStrip; };
+				auto	   here = std::find_if(bands[band].intervals.begin(), bands[band].intervals.end(), held);
+				auto	   next = std::find_if(bands[band + 1].intervals.begin(), bands[band + 1].intervals.end(), held);
+				while (here != bands[band].intervals.end() && next != bands[band + 1].intervals.end() && here->strip == next->strip) {
+					here = std::find_if(here + 1, bands[band].intervals.end(), held);
+					next = std::find_if(next + 1, bands[band + 1].intervals.end(), held);
+				}
+				cutAfter[band] = here != bands[band].intervals.end() || next != bands[band + 1].intervals.end() ? 1 : 0;
+			}
+			// A source vertex is shared by the whole triangles of one strip; the last strip it went to is the one its
+			// next triangle most often goes to.
+			std::vector<std::uint32_t> keptStrip(whole.positions.size(), kNowhere);
+			std::vector<std::uint32_t> keptIndex(whole.positions.size(), 0);
+			std::vector<ClipVertex>	   polygon;
+			std::vector<ClipVertex>	   spare;
+			std::size_t				   sourceAt = 0;
+			for (std::size_t triangle = 0; triangle + 2 < whole.indices.size(); triangle += 3) {
+				while (sourceAt + 1 < whole.sources.size() && whole.sources[sourceAt + 1].firstIndex <= triangle) {
+					++sourceAt;
+				}
+				const TriangleSource			   source = whole.sources.empty() ? TriangleSource{} : whole.sources[sourceAt].source;
+				const std::array<std::uint32_t, 3> vertices{whole.indices[triangle], whole.indices[triangle + 1], whole.indices[triangle + 2]};
+				std::array<ClipVertex, 3>		   corners{};
+				float							   lowest = kUnbounded;
+				float							   highest = -kUnbounded;
+				for (std::uint8_t corner = 0; corner < 3; ++corner) {
+					corners[corner] = {.position = whole.positions[vertices[corner]], .color = whole.colors[vertices[corner]], .from = corner, .to = kCorner};
+					lowest = std::min(lowest, corners[corner].position.x);
+					highest = std::max(highest, corners[corner].position.x);
+				}
+				// The bands it has area in: the first band reaches left of the collider and the last right of it.
+				const auto first = static_cast<std::size_t>(
+					std::upper_bound(bands.begin(), bands.end() - 1, lowest, [](float x, const assets::StripBand& band) { return x < band.maxX; }) - bands.begin()
+				);
+				const auto last = std::max(
+					first,
+					static_cast<std::size_t>(
+						std::lower_bound(bands.begin(), bands.end() - 1, highest, [](const assets::StripBand& band, float x) { return band.maxX < x; }) - bands.begin()
+					)
+				);
+				for (std::size_t from = first, to = first; to <= last; ++to) {
+					if (to != last && cutAfter[to] == 0) {
+						continue;
+					}
+					// What it covers between the cuts either side of bands `from` to `to`.
+					const double left = from == first ? lowest : std::max(lowest, bands[from - 1].maxX);
+					const double right = to == last ? highest : std::min(highest, bands[to].maxX);
+					const double x = (left + right) * 0.5;
+					std::size_t	 under = from;
+					while (under < to && static_cast<double>(bands[under].maxX) < x) {
+						++under;
+					}
+					const auto [top, bottom] = triangleSpanAt(corners, x);
+					const double		y = (top + bottom) * 0.5;
+					const std::uint32_t strip =
+						(source.alongEdge ? stripBeside(bands, source, {x, y}) : stripAt(bands[under], x, y + source.plane.at(glm::dvec2{x, y}))).strip;
+					if (strip == assets::kNoStrip) {
+						return false;
+					}
+					StripMesh& out = strips[strip];
+					if (from == first && to == last) {
+						for (const std::uint32_t corner : vertices) {
+							if (keptStrip[corner] != strip) {
+								keptStrip[corner] = strip;
+								keptIndex[corner] = static_cast<std::uint32_t>(out.positions.size());
+								out.positions.push_back(whole.positions[corner]);
+								out.colors.push_back(whole.colors[corner]);
+							}
+							out.indices.push_back(keptIndex[corner]);
+						}
+					} else {
+						clipToBands(corners, from == first ? -kUnbounded : bands[from - 1].maxX, to == last ? kUnbounded : bands[to].maxX, polygon, spare);
+						if (polygon.size() >= 3) {
+							const auto base = static_cast<std::uint32_t>(out.positions.size());
+							for (const ClipVertex& vertex : polygon) {
+								out.positions.push_back(vertex.position);
+								out.colors.push_back(vertex.color);
+							}
+							for (std::uint32_t corner = 2; corner < polygon.size(); ++corner) {
+								out.indices.insert(out.indices.end(), {base, base + corner - 1, base + corner});
+							}
+						}
+					}
+					from = to + 1;
+				}
+			}
+			return true;
+		}
+
+		cedar::TessellatedMesh toMesh(StripMesh&& work) {
 			cedar::TessellatedMesh mesh;
 			mesh.vertices = std::move(work.positions);
 			mesh.colors = std::move(work.colors);
@@ -1723,47 +2180,47 @@ namespace worldview {
 			return mesh;
 		}
 
-		/// Section 7.7: chunks cut at footprint vertex x values, each started before a span would take it past the budget.
-		std::vector<WallViewChunk> cutChunks(WorkMesh&& whole, const construction::WallGraphShape& shape, std::uint32_t budget) {
-			constexpr float kUnbounded = std::numeric_limits<float>::infinity();
-			if (whole.positions.size() <= budget) {
-				return {WallViewChunk{.mesh = toMesh(std::move(whole)), .minX = -kUnbounded, .maxX = kUnbounded}};
-			}
-			std::vector<float> cuts;
-			for (const geometry::OutlineEdge& edge : shape.footprint) {
-				cuts.push_back(static_cast<float>(static_cast<double>(edge.from.x - shape.origin.x) * 0.001));
-			}
-			std::sort(cuts.begin(), cuts.end());
-			cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
-
-			// Vertices a span holds, counted by the triangles whose lowest x lies in it, three each, a cut piece's
-			// share included.
-			std::vector<std::uint32_t> spanVertices(cuts.size() + 1, 0);
-			for (std::size_t triangle = 0; triangle + 2 < whole.indices.size(); triangle += 3) {
-				float lowest = kUnbounded;
-				for (std::size_t corner = 0; corner < 3; ++corner) {
-					lowest = std::min(lowest, whole.positions[whole.indices[triangle + corner]].x);
+		/// Sections 7.7 and 8.2: the strips in their order, each one contiguous index range of its chunk with the box of
+		/// what it draws, a chunk started before a strip would take it past the budget.
+		void packChunks(std::vector<StripMesh>&& strips, const assets::StripCut& cut, std::uint32_t budget, WallView& view) {
+			StripMesh held;
+			const auto close = [&]() {
+				view.vertexCount += static_cast<std::uint32_t>(held.positions.size());
+				view.chunks.push_back({.mesh = toMesh(std::move(held))});
+				held = StripMesh{};
+			};
+			view.strips.reserve(strips.size());
+			for (std::size_t strip = 0; strip < strips.size(); ++strip) {
+				const StripMesh& piece = strips[strip];
+				if (!held.positions.empty() && held.positions.size() + piece.positions.size() > budget) {
+					close();
 				}
-				const auto span = static_cast<std::size_t>(std::upper_bound(cuts.begin(), cuts.end(), lowest) - cuts.begin());
-				spanVertices[span] += 3;
-			}
-			std::vector<WallViewChunk> chunks;
-			float					   chunkMin = -kUnbounded;
-			std::uint32_t			   held = 0;
-			for (std::size_t span = 0; span < spanVertices.size(); ++span) {
-				if (held > 0 && held + spanVertices[span] > budget) {
-					WorkMesh piece;
-					clipToRange(whole, chunkMin, cuts[span - 1], piece);
-					chunks.push_back({.mesh = toMesh(std::move(piece)), .minX = chunkMin, .maxX = cuts[span - 1]});
-					chunkMin = cuts[span - 1];
-					held = 0;
+				assets::ViewStrip range{
+					.firstIndex = static_cast<std::uint32_t>(held.indices.size()),
+					.indexCount = static_cast<std::uint32_t>(piece.indices.size()),
+					.anchorLocalY = cut.strips[strip].anchorLocalY,
+					.minX = std::numeric_limits<float>::max(),
+					.maxX = std::numeric_limits<float>::lowest(),
+					.minY = std::numeric_limits<float>::max(),
+					.maxY = std::numeric_limits<float>::lowest(),
+				};
+				const auto base = static_cast<std::uint32_t>(held.positions.size());
+				for (const glm::vec2 position : piece.positions) {
+					range.minX = std::min(range.minX, position.x);
+					range.maxX = std::max(range.maxX, position.x);
+					range.minY = std::min(range.minY, position.y);
+					range.maxY = std::max(range.maxY, position.y);
 				}
-				held += spanVertices[span];
+				held.positions.insert(held.positions.end(), piece.positions.begin(), piece.positions.end());
+				held.colors.insert(held.colors.end(), piece.colors.begin(), piece.colors.end());
+				for (const std::uint32_t index : piece.indices) {
+					held.indices.push_back(base + index);
+				}
+				view.strips.push_back({.chunk = static_cast<std::uint16_t>(view.chunks.size()), .range = range});
 			}
-			WorkMesh last;
-			clipToRange(whole, chunkMin, kUnbounded, last);
-			chunks.push_back({.mesh = toMesh(std::move(last)), .minX = chunkMin, .maxX = kUnbounded});
-			return chunks;
+			if (!held.positions.empty()) {
+				close();
+			}
 		}
 
 	} // namespace
@@ -1776,6 +2233,23 @@ namespace worldview {
 		const float width =
 			std::max({config.outlineWidthMeters, config.outlineTopWidthMeters, config.walls.strokeMinimumPixels / pixelsPerMeter});
 		return assets::kFeatherMitreLimit * (width + 1.0F / pixelsPerMeter) * 0.5F;
+	}
+
+	assets::StripCut wallStripCut(const construction::WallGraphShape& shape, const assets::ViewConfig& config) {
+		// The footprint's loops come one after another, each closed: an edge that ends where its loop started ends it.
+		std::vector<std::vector<glm::vec2>> rings;
+		bool								open = false;
+		Vec2i64								start;
+		for (const geometry::OutlineEdge& edge : shape.footprint) {
+			if (!open) {
+				rings.emplace_back();
+				start = edge.from;
+				open = true;
+			}
+			rings.back().push_back(onScreen(toDouble(edge.from), shape.origin, 0.0));
+			open = !(edge.to == start);
+		}
+		return assets::cutDepthStrips(rings, config);
 	}
 
 	WallView buildWallView(const WallBuild& build) {
@@ -1861,10 +2335,15 @@ namespace worldview {
 			}
 			from = to;
 		}
+		assert(build.strips != nullptr && "a wall view is built with its graph's strip cut");
 		if (problems.empty()) {
-			view.chunks = cutChunks(std::move(whole), shape, build.chunkVertexBudget);
+			std::vector<StripMesh> strips;
+			if (cutIntoStrips(whole, *build.strips, strips)) {
+				packChunks(std::move(strips), *build.strips, build.chunkVertexBudget, view);
+			} else {
+				problems.emplace_back("a band of its footprint holds no depth strip");
+			}
 			for (const WallViewChunk& chunk : view.chunks) {
-				view.vertexCount += static_cast<std::uint32_t>(chunk.mesh.vertices.size());
 				if (chunk.mesh.vertices.size() > build.chunkVertexLimit) {
 					problems.push_back("a chunk holds " + std::to_string(chunk.mesh.vertices.size()) + " vertices, past the " + std::to_string(build.chunkVertexLimit) + " limit");
 				}
@@ -1878,6 +2357,7 @@ namespace worldview {
 		}
 		if (!problems.empty()) {
 			view.chunks.clear();
+			view.strips.clear();
 			view.vertexCount = 0;
 			view.error = graphName + " is drawn as a rejected graph:";
 			for (std::size_t index = 0; index < problems.size(); ++index) {

@@ -164,13 +164,30 @@ namespace {
 			if (spent) {
 				EXPECT_TRUE(uploads.take(worldview::kUploadVertexBudget));
 			}
-			views->draw({
+			const std::span<const std::span<const assets::Upright>> stretches = views->beginFrame({
 				.camera = camera,
-				.viewportWidth = 4000,
-				.viewportHeight = 4000,
+				.viewportWidth = viewportPixels,
+				.viewportHeight = viewportPixels,
 				.pixelsPerMeter = kBasePixelsPerMeter,
 				.uploads = uploads,
 			});
+			graphsInView = stretches.size();
+			gathered.clear();
+			for (const std::span<const assets::Upright>& stretch : stretches) {
+				gathered.insert(gathered.end(), stretch.begin(), stretch.end());
+			}
+			// Every strip that draws something, one draw each, as the depth-sorted pass draws them.
+			const cedar::Primitives::WorldCamera drawCamera{
+				.position = {camera.position().x, camera.position().y}, .zoom = camera.zoom(), .pixelsPerMeter = kBasePixelsPerMeter
+			};
+			for (const std::span<const assets::Upright>& stretch : stretches) {
+				for (const assets::Upright& upright : stretch) {
+					if (views->strip(upright.wallGraph, upright.strip) != nullptr) {
+						views->drawStrips(upright.wallGraph, upright.strip, 1, drawCamera);
+					}
+				}
+			}
+			views->endFrame();
 			return views->report();
 		}
 
@@ -208,6 +225,10 @@ namespace {
 		world::WorldCamera camera;
 		/// The density of the reference level of the list in use.
 		float referenceDensity = 24.0F;
+		int	  viewportPixels = 4000;
+		/// Graphs the last frame's camera saw a strip of, and the strips the frame put in the stream.
+		std::size_t					 graphsInView = 0;
+		std::vector<assets::Upright> gathered;
 	};
 
 	TEST_F(WallViewsTest, UnchangedBaseRebuildsNothing) {
@@ -501,6 +522,244 @@ namespace {
 
 	// A graph whose view cannot be built (here one chunk past the limit, with nothing cut) lists every segment it holds for
 	// the flat pass; a graph beside it keeps its view. The limit is set under the staircase and over the others.
+	// A wall is drawn up the screen by its lift, so its graph is in view from as far south of the camera's view as its
+	// cap is drawn: 0.875 m north of its ground at full height, 0.2 m as a short wall, and its outline past that.
+	TEST_F(WallLevelsTest, AWallIsInTheStreamAsFarUpAsItsLiftReaches) {
+		wall({0, 0}, {4000, 0});
+		look = worldview::WallLook::FullHeight;
+		// 10 m of the world each way at 24 px a metre.
+		viewportPixels = 240;
+		const float reach = worldview::wallStrokeReachMeters(config, 24.0F);
+		const float wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		// The northmost y the wall's one strip draws at, read with the wall in the middle of the view.
+		const auto drawnTop = [&] {
+			camera.setPosition({2.0F, 0.0F});
+			frame(24.0F);
+			const worldview::WallViewStrip* held = views->strip(0, 0);
+			EXPECT_NE(held, nullptr);
+			return held != nullptr && !gathered.empty() ? gathered.front().position.y + held->range.minY : 0.0F;
+		};
+		const float tall = drawnTop();
+		EXPECT_LT(tall, -0.1F - config.heightRatio * wallHeight);
+		EXPECT_GT(tall, -0.1F - config.heightRatio * wallHeight - reach);
+
+		// The view's southern edge just inside the full-height wall's drawing, north of the wall's ground, then 0.1 m
+		// clear of it.
+		camera.setPosition({2.0F, tall + 0.02F - 5.0F});
+		const worldview::WallViewsReport inside = frame(24.0F);
+		EXPECT_EQ(graphsInView, 1U);
+		EXPECT_GT(inside.stripsDrawn, 0U);
+		camera.setPosition({2.0F, tall - 0.1F - 5.0F});
+		frame(24.0F);
+		EXPECT_EQ(graphsInView, 0U);
+
+		// As a short wall the same graph reaches less far up.
+		look = worldview::WallLook::ShortWalls;
+		const float shortWall = drawnTop();
+		EXPECT_LT(shortWall, -0.1F - config.walls.shortLift * wallHeight);
+		ASSERT_GT(shortWall, tall + 0.2F);
+		camera.setPosition({2.0F, tall + 0.02F - 5.0F});
+		frame(24.0F);
+		EXPECT_EQ(graphsInView, 0U);
+		camera.setPosition({2.0F, shortWall + 0.02F - 5.0F});
+		frame(24.0F);
+		EXPECT_EQ(graphsInView, 1U);
+	}
+
+	// Section 8.3: of a graph in view the stream takes the strips whose anchors are within the rows of the view by what
+	// the drawn level's strips draw, not the graph's every strip, and every strip with something to draw in the view is
+	// among them. What the strips draw is within its parts: south of an anchor the level's stroke reach, north of it
+	// that, a strip's depth, and the lift. The stretch is those and the anchor slack, and no more.
+	TEST_F(WallLevelsTest, AGraphPartlyInViewGathersTheStripsInItsRows) {
+		wall({0, 0}, {20000, 40000});
+		// 10 m of the world each way at 24 px a metre.
+		viewportPixels = 240;
+		// A strip's depth, from its anchor up to the north of its interval: the wall runs two south for one east, so
+		// across a band its width is the square root of five times as deep, and a band's southern edge rises by the
+		// strip rise at most. Nothing of a wall's strip lies south of its anchor.
+		const assets::ThicknessPreset* thickness = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
+		ASSERT_NE(thickness, nullptr);
+		const float depth = thickness->thicknessMeters * std::sqrt(5.0F) + config.depthStripRiseMeters;
+		const float lift = worldview::wallLiftFor(look, config) * assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		static constexpr float kAnchorSlack = 0.05F;
+		static constexpr float kRounding = 0.002F;
+		for (const float cameraY : {-5.1F, 0.0F, 20.0F, 40.0F, 45.0F}) {
+			camera.setPosition({cameraY * 0.5F, cameraY});
+			const worldview::WallViewsReport report = frame(24.0F);
+			const cedar::Rect  visible = camera.getVisibleRect(viewportPixels, viewportPixels, kBasePixelsPerMeter);
+			const std::uint32_t strips = views->stripCount(0);
+			ASSERT_GT(strips, 150U);
+			ASSERT_FALSE(gathered.empty()) << cameraY;
+			EXPECT_LT(gathered.size(), strips / 2U) << cameraY;
+			ASSERT_EQ(report.graphs.size(), 1U);
+			float drawnNorth = 0.0F;
+			float drawnSouth = 0.0F;
+			for (std::uint32_t strip = 0; strip < strips; ++strip) {
+				const worldview::WallViewStrip* held = views->strip(0, strip);
+				ASSERT_NE(held, nullptr) << strip;
+				drawnNorth = std::max(drawnNorth, held->range.anchorLocalY - held->range.minY);
+				drawnSouth = std::max(drawnSouth, held->range.maxY - held->range.anchorLocalY);
+			}
+			const float reach = worldview::wallStrokeReachMeters(config, report.graphs.front().level);
+			EXPECT_LE(drawnSouth, reach);
+			EXPECT_LE(drawnNorth, depth + lift + reach);
+			const float		  northmost = visible.y - drawnSouth - kAnchorSlack;
+			const float		  southmost = visible.y + visible.height + drawnNorth + kAnchorSlack;
+			std::vector<bool> inStream(strips, false);
+			for (const assets::Upright& upright : gathered) {
+				ASSERT_EQ(upright.wallGraph, 0U);
+				inStream[upright.strip] = true;
+				EXPECT_GE(upright.anchorY, northmost - kRounding) << cameraY;
+				EXPECT_LE(upright.anchorY, southmost + kRounding) << cameraY;
+			}
+			// Where the wall goes on past a bound the stretch comes up to it, to the step from one anchor to the next.
+			if (northmost > 1.0F) {
+				EXPECT_LT(gathered.front().anchorY - northmost, 2.0F * config.depthStripRiseMeters) << cameraY;
+			}
+			if (southmost < 39.0F) {
+				EXPECT_LT(southmost - gathered.back().anchorY, 2.0F * config.depthStripRiseMeters) << cameraY;
+			}
+			const glm::vec2 origin = gathered.front().position;
+			std::size_t		drawing = 0;
+			for (std::uint32_t strip = 0; strip < strips; ++strip) {
+				const worldview::WallViewStrip* held = views->strip(0, strip);
+				ASSERT_NE(held, nullptr) << strip;
+				if (origin.y + held->range.maxY >= visible.y && origin.y + held->range.minY <= visible.y + visible.height) {
+					++drawing;
+					EXPECT_TRUE(inStream[strip]) << "strip " << strip << " at camera y " << cameraY;
+				}
+			}
+			EXPECT_GT(drawing, 0U) << cameraY;
+		}
+	}
+
+	// Section 8.3: whatever of a wall is in the view is in the stream. A line wall's band is drawn about its centreline,
+	// feathered, and mitred where two meet, and a stroke along a wall a degree off north to south is cut into pieces a
+	// band wide and metres tall, each drawn whole in one strip, so a strip draws well past its own ground. Two walls at
+	// a 32 degree corner, the corner turned to five headings (the four that put one wall a degree off north to south,
+	// and one that puts neither near an axis), at the levels where the walls are lines and where they stand: with any
+	// edge of the view a pixel inside the drawing, the graph is in view and every strip that draws in the view is in
+	// the stream.
+	TEST_F(WallLevelsTest, AWallAtAnEdgeOfTheViewIsInTheStream) {
+		static constexpr double kArmMillimetres = 4000.0;
+		static constexpr double kHalfCorner = 16.0 * 3.14159265358979323846 / 180.0;
+		for (const char* thickness : {"Light", "Heavy"}) {
+			for (const int turn : {3, 5, 7, 17, 19}) {
+				world = construction::ConstructionWorld();
+				views = std::make_unique<worldview::WallViews>();
+				// The corner points along the turn; its walls run back from it, 16 degrees either side.
+				const double away = static_cast<double>(turn) * 15.0 * 3.14159265358979323846 / 180.0 + 3.14159265358979323846;
+				for (const double side : {-kHalfCorner, kHalfCorner}) {
+					const Vec2i64 end{std::llround(kArmMillimetres * std::cos(away + side)), std::llround(kArmMillimetres * std::sin(away + side))};
+					const construction::SegmentCommitResult result =
+						world.commitSegment({0, 0}, end, "Wood", thickness, construction::kInvalidFoundation, world.version());
+					ASSERT_TRUE(result.ok()) << thickness << " turn " << turn;
+					world.setSegmentState(result.id, construction::FoundationState::Built);
+				}
+				for (const float density : {4.0F, 8.0F, 16.0F, 24.0F, 160.0F}) {
+					// The whole graph in view, until its view at this level is the one drawn.
+					viewportPixels = 4000;
+					camera.setPosition({0.0F, 0.0F});
+					bool arrived = false;
+					for (int waited = 0; waited < 5000 && !arrived; ++waited) {
+						const worldview::WallViewsReport report = frame(density);
+						arrived = report.graphs.size() == 1 && report.graphs.front().level == density;
+						if (!arrived) {
+							std::this_thread::sleep_for(std::chrono::milliseconds(1));
+						}
+					}
+					ASSERT_TRUE(arrived) << thickness << " turn " << turn << " at " << density;
+					ASSERT_EQ(graphsInView, 1U);
+					const std::uint32_t strips = views->stripCount(0);
+					ASSERT_EQ(gathered.size(), strips);
+					const glm::vec2	   origin = gathered.front().position;
+					std::vector<float> anchors(strips, 0.0F);
+					for (const assets::Upright& upright : gathered) {
+						anchors[upright.strip] = upright.anchorY;
+					}
+					cedar::Rect			 drawn{0.0F, 0.0F, 0.0F, 0.0F};
+					bool				 any = false;
+					for (std::uint32_t strip = 0; strip < strips; ++strip) {
+						const worldview::WallViewStrip* held = views->strip(0, strip);
+						if (held == nullptr) {
+							continue;
+						}
+						const float minX = any ? std::min(drawn.x, origin.x + held->range.minX) : origin.x + held->range.minX;
+						const float minY = any ? std::min(drawn.y, origin.y + held->range.minY) : origin.y + held->range.minY;
+						const float maxX = any ? std::max(drawn.x + drawn.width, origin.x + held->range.maxX) : origin.x + held->range.maxX;
+						const float maxY = any ? std::max(drawn.y + drawn.height, origin.y + held->range.maxY) : origin.y + held->range.maxY;
+						drawn = {minX, minY, maxX - minX, maxY - minY};
+						any = true;
+					}
+					ASSERT_TRUE(any);
+
+					// The view holds the walls' whole length the other way, 12 m.
+					viewportPixels = std::max(240, static_cast<int>(12.0F * density));
+					const float		span = static_cast<float>(viewportPixels) / density;
+					const float		inside = 1.0F / density;
+					const glm::vec2 edges[] = {
+						{0.0F, drawn.y + inside - span * 0.5F},				   // the view's southern edge in the drawing's north
+						{0.0F, drawn.y + drawn.height - inside + span * 0.5F}, // its northern edge in the south
+						{drawn.x + inside - span * 0.5F, 0.0F},				   // its eastern edge in the west
+						{drawn.x + drawn.width - inside + span * 0.5F, 0.0F},  // its western edge in the east
+					};
+					for (const glm::vec2& at : edges) {
+						const auto where = [&] {
+							return std::string(thickness) + " turn " + std::to_string(turn) + " at " + std::to_string(density) + " px, camera " +
+								   std::to_string(at.x) + "," + std::to_string(at.y);
+						};
+						camera.setPosition({at.x, at.y});
+						const worldview::WallViewsReport report = frame(density);
+						ASSERT_EQ(graphsInView, 1U) << where();
+						ASSERT_EQ(report.graphs.front().level, density) << where();
+						const cedar::Rect visible = camera.getVisibleRect(viewportPixels, viewportPixels, kBasePixelsPerMeter);
+						std::vector<bool> inStream(strips, false);
+						for (const assets::Upright& upright : gathered) {
+							inStream[upright.strip] = true;
+						}
+						std::size_t drawing = 0;
+						for (std::uint32_t strip = 0; strip < strips; ++strip) {
+							const worldview::WallViewStrip* held = views->strip(0, strip);
+							if (held == nullptr) {
+								continue;
+							}
+							if (origin.y + held->range.maxY >= visible.y && origin.y + held->range.minY <= visible.y + visible.height &&
+								origin.x + held->range.maxX >= visible.x && origin.x + held->range.minX <= visible.x + visible.width) {
+								++drawing;
+								EXPECT_TRUE(inStream[strip])
+									<< "strip " << strip << " anchored at " << anchors[strip] << " draws from " << origin.y + held->range.minY << " to "
+									<< origin.y + held->range.maxY << ", the view's rows " << visible.y << " to " << visible.y + visible.height << ", "
+									<< where();
+							}
+						}
+						EXPECT_GT(drawing, 0U) << where();
+					}
+				}
+			}
+		}
+	}
+
+	// Section 8.1: the cut follows the strip keys. A wall at an angle is a strip a band, the bands as narrow as the
+	// rise allows: a narrower band or a lower rise is more strips, and a merge distance past a band's rise fewer.
+	TEST_F(WallViewsTest, AStripKeyChangeRecutsTheGraph) {
+		wall({0, 0}, {4000, 2000});
+		sync();
+		const std::size_t shipped = views->report().graphs.front().strips;
+		ASSERT_GT(shipped, 10U);
+		const assets::ViewConfig before = config;
+		const auto				 stripsWith = [&](float assets::ViewConfig::* key, float value) {
+			  config = before;
+			  config.*key = value;
+			  ++viewRevision;
+			  sync();
+			  return views->report().graphs.front().strips;
+		};
+		EXPECT_GT(stripsWith(&assets::ViewConfig::depthStripWidthMeters, before.depthStripWidthMeters * 0.5F), shipped);
+		EXPECT_GT(stripsWith(&assets::ViewConfig::depthStripRiseMeters, before.depthStripRiseMeters * 0.5F), shipped);
+		EXPECT_LT(stripsWith(&assets::ViewConfig::depthStripMergeMeters, before.depthStripRiseMeters * 3.0F), shipped);
+		EXPECT_EQ(stripsWith(&assets::ViewConfig::depthStripMergeMeters, before.depthStripMergeMeters), shipped);
+	}
+
 	TEST_F(WallViewsTest, GraphWithoutAViewListsItsSegments) {
 		buildBase();
 		std::vector<construction::SegmentId> staircase;

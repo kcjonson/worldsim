@@ -80,10 +80,10 @@ static void BM_WorldDepthGather_SteadyView(benchmark::State& state) {
 	const assets::RenderContext		   ctx{scene.executor, scene.processed, &scene.actors, scene.camera, 1920, 1080, 16.0F, 1, everywhere};
 	assets::WorldDepthGather		   gather;
 	std::vector<assets::DepthSortItem> items;
-	gather.gather(ctx, items); // builds each chunk's sorted statics once, as the first frame over a view does
+	gather.gather(ctx, {}, items); // builds each chunk's sorted statics once, as the first frame over a view does
 
 	for (auto _ : state) {
-		gather.gather(ctx, items);
+		gather.gather(ctx, {}, items);
 		benchmark::DoNotOptimize(items.data());
 		benchmark::ClobberMemory();
 	}

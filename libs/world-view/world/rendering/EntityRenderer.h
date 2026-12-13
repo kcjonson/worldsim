@@ -100,11 +100,6 @@ class EntityRenderer {
 	/// Every segment of a graph whose wall view could not be built, ascending, as of the last syncWalls.
 	[[nodiscard]] const std::vector<construction::SegmentId>& wallsDrawnFlat() const { return walls.undrawableSegments(); }
 
-	/// Built walls with height, drawn after the committed pass's flush (walls-with-height 14.4): each visible graph at
-	/// the detail level the camera's density picks, or the nearest one resident. Before render() in a frame: the
-	/// floors, the walls, and the uprights spend one upload budget, in that order.
-	void drawWalls(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight);
-
 	/// Follows the world and the running configs with the floor views (walls-with-height 17.10), beside syncWalls.
 	void syncFloors(const construction::ConstructionWorld& world);
 
@@ -144,11 +139,11 @@ class EntityRenderer {
 	/// The frame's uploads of built detail levels, over the floors, the walls, and the uprights; a new one after each
 	/// render().
 	UploadBudget			 uploads;
-	/// Floors draw before walls, and would spend the frame's upload budget first every frame: they spend it first
+	/// Floors draw before render(), and would spend the frame's upload budget first every frame: they spend it first
 	/// one frame and after the walls the next, so neither waits on the other frame after frame.
 	bool floorsUploadFirst = true;
 
-	// Gathers + sorts the visible upright stream (tall statics + dynamic ECS) each
+	// Gathers + sorts the visible upright stream (tall statics + wall strips + dynamic ECS) each
 	// frame; m_sortedUprights is reused to keep its capacity across frames.
 	assets::WorldDepthGather		   uprightGather;
 	std::vector<assets::DepthSortItem> m_sortedUprights;
