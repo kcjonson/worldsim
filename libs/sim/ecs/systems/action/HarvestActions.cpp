@@ -56,17 +56,17 @@ namespace ecs {
 
 	bool
 	ActionSystem::applyTake(const TakeRow& row, const Action& action, glm::vec2 colonistPosition, Inventory& inventory, Memory& memory) {
-		if (action.hasPlacePackagedEffect()) {
+		if (action.hasPackagedThing()) {
 			return liftPackaged(action, inventory);
 		}
-		if (!action.hasCollectionEffect()) {
+		if (!action.hasTakeSource()) {
 			return refuseWithoutTarget(action, "take");
 		}
 		return takeFromSource(row.clears, action, colonistPosition, inventory, memory);
 	}
 
 	bool ActionSystem::takeFromSource(bool clears, const Action& action, glm::vec2 colonistPosition, Inventory& inventory, Memory& memory) {
-		const auto& collEff = action.collectionEffect();
+		const auto& source = action.takeSource();
 
 		auto& harvestRegistry = assets::AssetRegistry::Get();
 
@@ -76,8 +76,8 @@ namespace ecs {
 		// inventory, so a tree's wood is conserved. At the limit `wanted` is 0: take nothing and leave
 		// the source for the next trip rather than dropping items on the floor.
 		const uint32_t room =
-			ecs::pickupUnitsThatFit(inventory, harvestRegistry, collEff.itemDefName, ecs::carriedCargoMassKg(inventory, harvestRegistry));
-		const uint32_t wanted = std::min(collEff.quantity, room);
+			ecs::pickupUnitsThatFit(inventory, harvestRegistry, source.itemDefName, ecs::carriedCargoMassKg(inventory, harvestRegistry));
+		const uint32_t wanted = std::min(source.quantity, room);
 
 		uint32_t added = 0;
 		// Whether the collection happened: something came off the source, or a clear removed it.
@@ -88,18 +88,18 @@ namespace ecs {
 		const auto takeSource = [&](SourceTake take) {
 			const SourceState state =
 				m_onTakeSource
-					? m_onTakeSource(collEff.sourceDefName, collEff.sourcePosition.x, collEff.sourcePosition.y, take, collEff.regrowthTime)
+					? m_onTakeSource(source.sourceDefName, source.sourcePosition.x, source.sourcePosition.y, take, source.regrowthTime)
 					: SourceState::Ready;
 			if (take == SourceTake::Remove || state == SourceState::Gone) {
-				memory.forgetWorldEntity(collEff.sourcePosition, harvestRegistry.getDefNameId(collEff.sourceDefName));
+				memory.forgetWorldEntity(source.sourcePosition, harvestRegistry.getDefNameId(source.sourceDefName));
 			}
 			if (state != SourceState::Ready) {
 				LOG_DEBUG(
 					Engine,
 					"[Action] Source %s at (%.1f, %.1f) was %s at completion: no yield",
-					collEff.sourceDefName.c_str(),
-					collEff.sourcePosition.x,
-					collEff.sourcePosition.y,
+					source.sourceDefName.c_str(),
+					source.sourcePosition.x,
+					source.sourcePosition.y,
 					state == SourceState::Gone ? "gone" : "regrowing"
 				);
 			}
@@ -112,9 +112,9 @@ namespace ecs {
 			if (quantity == 0 || !m_onDropResource) {
 				return;
 			}
-			const glm::vec2 at = collEff.dropAt.value_or(collEff.sourcePosition);
-			m_onDropResource(collEff.itemDefName, at.x, at.y, quantity, colonistPosition);
-			LOG_INFO(Engine, "[Action] Dropped loose pile of %u x %s at (%.1f, %.1f)", quantity, collEff.itemDefName.c_str(), at.x, at.y);
+			const glm::vec2 at = source.dropAt.value_or(source.sourcePosition);
+			m_onDropResource(source.itemDefName, at.x, at.y, quantity, colonistPosition);
+			LOG_INFO(Engine, "[Action] Dropped loose pile of %u x %s at (%.1f, %.1f)", quantity, source.itemDefName.c_str(), at.x, at.y);
 		};
 
 		// A take from a storage container (a withdraw): take the item OUT of the source storage container's
@@ -123,33 +123,33 @@ namespace ecs {
 		// same self-correcting race handling the loose pickup relies on. Add exactly what we removed to
 		// the colonist (sized by pickupUnitsThatFit via `wanted`). This intercepts before every ground
 		// path; a Withdraw never touches a pile, pool, or single-shot source.
-		if (collEff.sourceStorageId != 0) {
-			const auto sourceContainer = static_cast<EntityID>(collEff.sourceStorageId);
+		if (source.sourceStorageId != 0) {
+			const auto sourceContainer = static_cast<EntityID>(source.sourceStorageId);
 			auto*	   sourceInv = world != nullptr ? world->getComponent<Inventory>(sourceContainer) : nullptr;
 			if (sourceInv == nullptr) {
 				LOG_WARNING(
 					Engine,
 					"[Action] Withdraw failed: source storage container %llu has no Inventory",
-					static_cast<unsigned long long>(collEff.sourceStorageId)
+					static_cast<unsigned long long>(source.sourceStorageId)
 				);
 				return false;
 			}
-			const uint32_t removed = sourceInv->removeItem(collEff.itemDefName, wanted);
+			const uint32_t removed = sourceInv->removeItem(source.itemDefName, wanted);
 			// A two-hand good (wood) can't ride in the pack: it must seat into the hands as a
 			// weight-limited armful, mirroring the loose-pile and single-shot branches above/below.
 			// Stow any held one-hand tool first so it doesn't block the lift. addItem would silently
 			// violate the two-hand invariant, then the deposit leg's removeFromHands would find empty
 			// hands and strand the good -- breaking the Wood storage-container-to-storage-container case.
-			if (ecs::itemIsTwoHand(harvestRegistry, collEff.itemDefName)) {
+			if (ecs::itemIsTwoHand(harvestRegistry, source.itemDefName)) {
 				stowHeldToolsForArmful(inventory, colonistPosition);
-				added = ecs::addArmful(inventory, harvestRegistry, collEff.itemDefName, removed);
+				added = ecs::addArmful(inventory, harvestRegistry, source.itemDefName, removed);
 			} else {
-				added = inventory.addItem(collEff.itemDefName, removed);
+				added = inventory.addItem(source.itemDefName, removed);
 			}
 			if (added < removed) {
 				// Colonist couldn't hold all we pulled (raced carry/slot state, or a two-hand stack/
 				// weight cap): put the remainder back in the source storage container so nothing is lost.
-				sourceInv->addItem(collEff.itemDefName, removed - added);
+				sourceInv->addItem(source.itemDefName, removed - added);
 			}
 			if (removed > 0) {
 				storageChanged(*world);
@@ -158,9 +158,9 @@ namespace ecs {
 				Engine,
 				"[Action] Withdrew %u x %s from storage container %llu (now carrying %u)",
 				added,
-				collEff.itemDefName.c_str(),
-				static_cast<unsigned long long>(collEff.sourceStorageId),
-				ecs::availableQuantity(inventory, collEff.itemDefName)
+				source.itemDefName.c_str(),
+				static_cast<unsigned long long>(source.sourceStorageId),
+				ecs::availableQuantity(inventory, source.itemDefName)
 			);
 			return added > 0;
 		}
@@ -168,7 +168,7 @@ namespace ecs {
 		// A loose ground pile: one world entity whose Appearance defName IS the material and
 		// which carries a per-entity ResourceStack (the haulable remainder a fell left behind).
 		// Hauling it must lift a weight-limited armful and decrement the LIVE stack, removing
-		// the entity only when it empties -- never the full-destroy a Pickup's CollectionEffect
+		// the entity only when it empties -- never the full-destroy a Pickup's TakeSource
 		// requests (destroySource=true), which would delete a still-loaded pile. This branch
 		// intercepts before the pool/single-shot logic so a pile never reaches that destroy.
 		// Only a ground pickup (sourceDefName == itemDefName, e.g. "Wood" from "Wood") may take the
@@ -176,23 +176,23 @@ namespace ecs {
 		// must NOT be diverted here -- otherwise a pile sitting on the fell spot would hijack the chop.
 		// A pickup whose pile has left the index goes on to the single-shot branch, where the world never
 		// answers for a pile: the source reads Gone, its memory entry is forgotten, and nothing is taken.
-		const LoosePile pile = (collEff.sourceDefName == collEff.itemDefName)
-								   ? findLoosePile(world, m_loosePiles, harvestRegistry.getDefNameId(collEff.itemDefName), collEff.sourcePosition)
+		const LoosePile pile = (source.sourceDefName == source.itemDefName)
+								   ? findLoosePile(world, m_loosePiles, harvestRegistry.getDefNameId(source.itemDefName), source.sourcePosition)
 								   : LoosePile{};
 		if (pile.stack) {
-			// A pickup from a ground pile takes only what was REQUESTED (collEff.quantity, the
+			// A pickup from a ground pile takes only what was REQUESTED (source.quantity, the
 			// remaining craft need), not the whole pile -- the pile is at a known reachable spot,
 			// so leaving the surplus there costs nothing (pile of 7, need 2 -> take 2, leave 5).
 			// Carry capacity still clamps. A harvest (the pool/single-shot branches below) instead
 			// takes all it can carry, because a far harvest spot shouldn't strand cut resources.
-			const uint32_t requested = std::min(collEff.quantity, pile.stack->quantity);
-			if (ecs::itemIsTwoHand(harvestRegistry, collEff.itemDefName)) {
+			const uint32_t requested = std::min(source.quantity, pile.stack->quantity);
+			if (ecs::itemIsTwoHand(harvestRegistry, source.itemDefName)) {
 				// A two-hand armful needs both hands; stow any held one-hand tool (belt -> pack -> drop)
 				// so an axe in hand doesn't block the lift.
 				stowHeldToolsForArmful(inventory, colonistPosition);
-				added = ecs::addArmful(inventory, harvestRegistry, collEff.itemDefName, requested);
+				added = ecs::addArmful(inventory, harvestRegistry, source.itemDefName, requested);
 			} else {
-				added = inventory.addItem(collEff.itemDefName, std::min(requested, room));
+				added = inventory.addItem(source.itemDefName, std::min(requested, room));
 			}
 
 			pile.stack->quantity -= added; // mutate the live component so the pile tracks what is left
@@ -204,28 +204,28 @@ namespace ecs {
 				if (m_onRemoveEntityById) {
 					m_onRemoveEntityById(pile.entity);
 				}
-				uint32_t pileDefNameId = harvestRegistry.getDefNameId(collEff.itemDefName);
-				memory.forgetWorldEntity({collEff.sourcePosition.x, collEff.sourcePosition.y}, pileDefNameId);
+				uint32_t pileDefNameId = harvestRegistry.getDefNameId(source.itemDefName);
+				memory.forgetWorldEntity({source.sourcePosition.x, source.sourcePosition.y}, pileDefNameId);
 				LOG_INFO(
 					Engine,
 					"[Action] Hauled last %u x %s from loose pile at (%.1f, %.1f) - pile removed",
 					added,
-					collEff.itemDefName.c_str(),
-					collEff.sourcePosition.x,
-					collEff.sourcePosition.y
+					source.itemDefName.c_str(),
+					source.sourcePosition.x,
+					source.sourcePosition.y
 				);
 			} else {
 				LOG_INFO(
 					Engine,
 					"[Action] Hauled %u x %s from loose pile at (%.1f, %.1f) - %u left",
 					added,
-					collEff.itemDefName.c_str(),
-					collEff.sourcePosition.x,
-					collEff.sourcePosition.y,
+					source.itemDefName.c_str(),
+					source.sourcePosition.x,
+					source.sourcePosition.y,
 					pile.stack->quantity
 				);
 			}
-		} else if (sourceHasResourcePool(harvestRegistry, collEff.sourceDefName) && m_onDecrementResource) {
+		} else if (sourceHasResourcePool(harvestRegistry, source.sourceDefName) && m_onDecrementResource) {
 			// Withdraw only what the colonist can carry; the pool clamps to its own contents and
 			// reports depletion, so a bush's sticks are conserved across trips. A clear takes the
 			// whole pool in one pass and removes the bush: the pack takes all that fits (not one cut's
@@ -241,16 +241,16 @@ namespace ecs {
 				}
 			} else if (request > 0) {
 				const ResourceDraw draw =
-					m_onDecrementResource(collEff.sourceDefName, collEff.sourcePosition.x, collEff.sourcePosition.y, request);
-				added = inventory.addItem(collEff.itemDefName, std::min(draw.removed, packRoom));
+					m_onDecrementResource(source.sourceDefName, source.sourcePosition.x, source.sourcePosition.y, request);
+				added = inventory.addItem(source.itemDefName, std::min(draw.removed, packRoom));
 				dropUncarried(draw.removed - added);
 				took = draw.removed > 0 || clears;
 				LOG_INFO(
 					Engine,
 					"[Action] Chopped %u x %s (now carrying %u)",
 					added,
-					collEff.itemDefName.c_str(),
-					inventory.getQuantity(collEff.itemDefName)
+					source.itemDefName.c_str(),
+					inventory.getQuantity(source.itemDefName)
 				);
 				if (draw.depleted || clears) {
 					takeSource(SourceTake::Remove);
@@ -259,9 +259,9 @@ namespace ecs {
 				LOG_DEBUG(
 					Engine,
 					"[Action] Colonist at carry limit - leaving %s at (%.1f, %.1f) for next trip",
-					collEff.sourceDefName.c_str(),
-					collEff.sourcePosition.x,
-					collEff.sourcePosition.y
+					source.sourceDefName.c_str(),
+					source.sourcePosition.x,
+					source.sourcePosition.y
 				);
 			}
 		} else {
@@ -277,18 +277,18 @@ namespace ecs {
 			// lingers. Everything else (one-hand) stacks into the pack and only touches the
 			// source when something fits, except a footprint clear, which removes it regardless
 			// and drops what doesn't fit, like a fell.
-			const bool isTwoHand = ecs::itemIsTwoHand(harvestRegistry, collEff.itemDefName);
+			const bool isTwoHand = ecs::itemIsTwoHand(harvestRegistry, source.itemDefName);
 
 			if (isTwoHand) {
 				// A fell completes regardless of how much lands in hands; bulk goods never regrow.
-				const bool fells = collEff.destroySource || clears;
+				const bool fells = source.destroySource || clears;
 				if (takeSource(fells ? SourceTake::Remove : SourceTake::Keep) == SourceState::Ready) {
 					// Felling yields a two-hand armful (wood) that needs both hands. If the colonist
 					// crafted/holds a one-hand axe, it sits in a hand and would block the lift; stow it
 					// (belt -> pack -> drop) first so the wood goes into the hands rather than dropping.
 					stowHeldToolsForArmful(inventory, colonistPosition);
-					added = ecs::addArmful(inventory, harvestRegistry, collEff.itemDefName, collEff.quantity);
-					dropUncarried(collEff.quantity - added);
+					added = ecs::addArmful(inventory, harvestRegistry, source.itemDefName, source.quantity);
+					dropUncarried(source.quantity - added);
 					took = true;
 				}
 			} else {
@@ -298,32 +298,32 @@ namespace ecs {
 				// further items). A harvest cut (source differs from the yield, e.g. a bush yielding
 				// Sticks) is NOT capped this way: its yield is whatever the harvestable gives.
 				uint32_t take = wanted;
-				if (collEff.sourceDefName == collEff.itemDefName) {
-					const auto* srcDef = harvestRegistry.getDefinition(collEff.itemDefName);
+				if (source.sourceDefName == source.itemDefName) {
+					const auto* srcDef = harvestRegistry.getDefinition(source.itemDefName);
 					if (srcDef != nullptr && srcDef->capabilities.carryable.has_value()) {
 						take = std::min(take, srcDef->capabilities.carryable->quantity);
 					}
 				}
 				SourceTake leaves = SourceTake::Keep;
-				if (clears || collEff.destroySource) {
+				if (clears || source.destroySource) {
 					leaves = SourceTake::Remove;
-				} else if (collEff.regrowthTime > 0.0F) {
+				} else if (source.regrowthTime > 0.0F) {
 					leaves = SourceTake::Regrow;
 				}
 				// A cut gives its whole yield: what the pack can't take drops beside the plant as a loose pile,
 				// as a fell's overflow does, rather than being lost. A loose-item fetch takes only its own item.
-				const bool cut = collEff.sourceDefName != collEff.itemDefName;
+				const bool cut = source.sourceDefName != source.itemDefName;
 				if ((take > 0 || clears) && takeSource(leaves) == SourceState::Ready) {
-					added = inventory.addItem(collEff.itemDefName, take);
+					added = inventory.addItem(source.itemDefName, take);
 					if (cut || clears) {
-						dropUncarried(collEff.quantity - added);
+						dropUncarried(source.quantity - added);
 					}
 					took = true;
 				}
 			}
 
 			// Below the full yield when carry- or slot-limited, or the source was gone or regrowing.
-			LOG_INFO(Engine, "[Action] Collected %u of %u x %s", added, collEff.quantity, collEff.itemDefName.c_str());
+			LOG_INFO(Engine, "[Action] Collected %u of %u x %s", added, source.quantity, source.itemDefName.c_str());
 		}
 		return took;
 	}

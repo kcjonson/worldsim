@@ -644,9 +644,9 @@ private:
 	/// the row takes nothing.
 	bool refuseWithoutTarget(const struct Action& action, const char* element);
 
-	/// `<take>`: take from the action's target into hands or pack. A harvestable, a loose pile, or a storage container (its
-	/// CollectionEffect): pool-withdraw vs single-shot, source removal or cooldown, the row's `clears` removing the
-	/// source whatever it is. A packaged item (its PlacePackagedEffect): lifted into both hands once they are cleared.
+	/// `<take>`: take from the action's target into hands or pack. A harvestable, a loose pile, or a storage container (a
+	/// TakeSource): pool-withdraw vs single-shot, source removal or cooldown, the row's `clears` removing the source
+	/// whatever it is. A packaged item (a PackagedThing): lifted into both hands once they are cleared.
 	/// `colonistPosition` is where a tool stowed to free the hands is put away or dropped from. False when nothing came
 	/// off the source and no clear removed it, or the package is gone, placed, or carried.
 	bool applyTake(
@@ -693,10 +693,10 @@ private:
 	/// when the package is gone or already placed.
 	bool applyInstall(const struct Action& action, struct Inventory& inventory);
 
-	/// A craft the `<craft>` service may start: its effect (the recipe's repeated input lines summed) and the job's work
-	/// amount.
+	/// A craft the `<craft>` service may start: the craft at the station (the recipe's repeated input lines summed) and
+	/// the job's work amount.
 	struct CraftReady {
-		CraftingEffect effect;
+		CraftAtStation craft;
 		float		   workAmount = 0.0F;
 	};
 

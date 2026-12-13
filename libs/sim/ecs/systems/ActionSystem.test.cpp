@@ -58,18 +58,18 @@ namespace ecs::test {
 constexpr uint32_t kTestRngSeed = 42;
 
 /// A take of `quantity` of `item` from `sourceDefName` at `at` with the shipped action entry `id` (harvest, pickup), as
-/// a chain's `do` step starts it: its effect set on its target, its duration the entry's (a harvest's, `durability` in
+/// a chain's `do` step starts it: its source set as its target, its duration the entry's (a harvest's, `durability` in
 /// work units).
 Action shippedTake(const char* id, const std::string& item, uint32_t quantity, glm::vec2 at, const std::string& sourceDefName, bool destroySource) {
 	Action take = Action::fromEntry(ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
 	take.targetPosition = at;
-	CollectionEffect collection;
-	collection.itemDefName = item;
-	collection.quantity = quantity;
-	collection.sourcePosition = at;
-	collection.sourceDefName = sourceDefName;
-	collection.destroySource = destroySource;
-	take.effect = collection;
+	TakeSource source;
+	source.itemDefName = item;
+	source.quantity = quantity;
+	source.sourcePosition = at;
+	source.sourceDefName = sourceDefName;
+	source.destroySource = destroySource;
+	take.rowTarget = source;
 	return take;
 }
 
@@ -79,11 +79,11 @@ Action shippedDeposit(const std::string& item, uint32_t quantity, uint64_t stora
 	Action deposit =
 		Action::fromEntry(ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("deposit")));
 	deposit.targetPosition = at;
-	DepositEffect effect;
-	effect.itemDefName = item;
-	effect.quantity = quantity;
-	effect.storageEntityId = storage;
-	deposit.effect = effect;
+	PutReceiver receiver;
+	receiver.itemDefName = item;
+	receiver.quantity = quantity;
+	receiver.receiverEntityId = storage;
+	deposit.rowTarget = receiver;
 	return deposit;
 }
 
@@ -91,7 +91,7 @@ Action shippedDeposit(const std::string& item, uint32_t quantity, uint64_t stora
 /// a chain's `do` step starts it.
 Action shippedWithdraw(const std::string& item, uint32_t quantity, EntityID container, glm::vec2 at) {
 	Action withdraw = shippedTake("withdraw", item, quantity, at, item, /*destroySource=*/false);
-	withdraw.collectionEffect().sourceStorageId = static_cast<uint64_t>(container);
+	withdraw.takeSource().sourceStorageId = static_cast<uint64_t>(container);
 	return withdraw;
 }
 
@@ -379,7 +379,7 @@ TEST(ActionFromEntryTest,ActionClear) {
 	EXPECT_FLOAT_EQ(action.duration, 0.0F);
 	EXPECT_FLOAT_EQ(action.elapsed, 0.0F);
 	EXPECT_EQ(action.values, nullptr); // No entry runs
-	EXPECT_TRUE(std::holds_alternative<std::monostate>(action.effect)); // Effect variant reset to monostate
+	EXPECT_TRUE(std::holds_alternative<std::monostate>(action.rowTarget)); // Row target reset to monostate
 	EXPECT_EQ(action.context.consumedDefNameId, 0U);					// The food it set out to eat is gone with it
 }
 
@@ -672,7 +672,7 @@ TEST_F(ActionSystemTest, HungerHarvestsTheSourceTheDecisionNamed) {
 
 	auto* action = world->getComponent<Action>(colonist);
 	ASSERT_TRUE(ecs::testing::isPerforming(*action, "harvest"));
-	EXPECT_EQ(action->collectionEffect().sourceDefName, "Flora_TestBushB");
+	EXPECT_EQ(action->takeSource().sourceDefName, "Flora_TestBushB");
 }
 
 TEST_F(ActionSystemTest, StartsDrinkActionOnArrival) {
@@ -2443,7 +2443,7 @@ TEST_F(FellingTest, PartialRoomSplitsBetweenStorageContainerAndGround) {
 // material + a ResourceStack count), spawned WITHOUT Packaged so it is immediately
 // haulable. A Pickup lifts a weight-limited armful from the LIVE ResourceStack and
 // decrements it; the entity is removed only when the count hits zero. A Pickup's
-// CollectionEffect carries destroySource=true, but the loose-pile branch must
+// TakeSource carries destroySource=true, but the loose-pile branch must
 // intercept and decrement instead of full-destroying a still-loaded pile.
 
 class LoosePileHaulTest : public ::testing::Test {
@@ -3065,7 +3065,7 @@ TEST_F(HandMaterialActionTest, CraftConsumesWoodFromStationStoreAndProducesOutpu
 
 	craftOne();
 	auto* action = world->getComponent<Action>(colonist);
-	ASSERT_TRUE(action->hasCraftingEffect()) << "Station-stored Wood satisfies the craft readiness gate";
+	ASSERT_TRUE(action->hasCraftAtStation()) << "Station-stored Wood satisfies the craft readiness gate";
 
 	world->update(1.0F); // complete the 0.5s craft
 
@@ -3114,14 +3114,14 @@ TEST_F(HandMaterialActionTest, CraftWhoseRecipeListsAnItemTwiceNeedsTheTotal) {
 	auto colonist = createColonist({0.0F, 0.0F});
 	startCraft(*world, chains, colonist, station);
 	world->update(0.1F);
-	EXPECT_FALSE(world->getComponent<Action>(colonist)->hasCraftingEffect()) << "3 Wood is short of the 4 the two lines total";
+	EXPECT_FALSE(world->getComponent<Action>(colonist)->hasCraftAtStation()) << "3 Wood is short of the 4 the two lines total";
 	EXPECT_FALSE(world->getComponent<Task>(colonist)->isActive()) << "a craft with nothing to make ends";
 	EXPECT_FALSE(world->getComponent<Task>(colonist)->decideAtInterval) << "with no refusal: he decides again at once";
 
 	world->getComponent<Inventory>(station)->addItem("Wood", 1);
 	startCraft(*world, chains, colonist, station);
 	world->update(0.1F);
-	ASSERT_TRUE(world->getComponent<Action>(colonist)->hasCraftingEffect());
+	ASSERT_TRUE(world->getComponent<Action>(colonist)->hasCraftAtStation());
 	world->getComponent<Inventory>(station)->removeItem("Wood", 1);
 	world->update(1.0F);
 
@@ -3156,7 +3156,7 @@ TEST_F(HandMaterialActionTest, CraftWhoseInputsLeftTheStationMakesNothing) {
 	auto colonist = createColonist({0.0F, 0.0F});
 	startCraft(*world, chains, colonist, station);
 	world->update(0.1F);
-	ASSERT_TRUE(world->getComponent<Action>(colonist)->hasCraftingEffect());
+	ASSERT_TRUE(world->getComponent<Action>(colonist)->hasCraftAtStation());
 
 	world->getComponent<Inventory>(station)->removeItem("Wood", 1);
 	world->getComponent<WorkQueue>(station)->progress = 0.6F;
@@ -3648,10 +3648,10 @@ TEST_F(ActionSystemHarvestLocateTest, HarvestsByEntityIdWhenTargetPositionIsSnap
 	auto* action = world->getComponent<Action>(harvester);
 	ASSERT_TRUE(ecs::testing::isPerforming(*action, "harvest"))
 	    << "harvest must start from the entity id even though the tree is 5 m from the stand point";
-	const auto& collEff = action->collectionEffect();
-	EXPECT_EQ(collEff.sourceDefName, "Flora_TestTree");
-	EXPECT_FLOAT_EQ(collEff.sourcePosition.x, treePos.x) << "source is the tree, not the snapped stand point";
-	EXPECT_FLOAT_EQ(collEff.sourcePosition.y, treePos.y);
+	const auto& source = action->takeSource();
+	EXPECT_EQ(source.sourceDefName, "Flora_TestTree");
+	EXPECT_FLOAT_EQ(source.sourcePosition.x, treePos.x) << "source is the tree, not the snapped stand point";
+	EXPECT_FLOAT_EQ(source.sourcePosition.y, treePos.y);
 
 	// Sanity: the stand distance asserted is well beyond a 0.5 m nearness window.
 	EXPECT_GT(glm::distance(treePos, standPos), 0.5F);
