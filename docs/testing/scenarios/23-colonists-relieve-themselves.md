@@ -33,15 +33,15 @@ counts `sweet_relief` reads it straight after that relief, by `id` above the hig
 1. Wait 5 s after the game scene is up, then note the highest `id` in Bob's `thoughts.recent` (none when the list is missing).
 2. Set Bob's Bladder to 25 (`/api/dev/need?colonist=<id>&need=Bladder&value=25`): the log has an `[AI]` line for Bob, "Bladder at 24%" or "Bladder at 25%"; note its final `(x, y)` as the spot.
 3. Read `/api/dev/ground?pts=<spot x>,<spot y>`: `valid` is true and `toWaterM` is above 1.5 (or null, water far off).
-4. Read the log: "Started human/urinate action (2.0s duration)", then "Completed human/urinate action (restored 100.0%)", and no "Spawned Bio Pile" line.
+4. Read the log: "Started human/urinate action (120.0s duration)", then "Completed human/urinate action (restored 100.0%)", and no "Spawned Bio Pile" line.
 5. Read Bob: `needs.bladder` is 100 (or a hair under) and `thoughts.recent` has exactly one new `sweet_relief`; note the highest `id`.
-6. Set Bob's Digestion to 25: the log reads "Started human/defecate action (4.0s duration)".
+6. Set Bob's Digestion to 25: the log reads "Started human/defecate action (240.0s duration)".
 7. Read the log: "Spawned Bio Pile at (x, y)"; note that point as `PX, PY`.
 8. Read Bob: `needs.digestion` is 100 and `thoughts.recent` has exactly one new `sweet_relief`; note the highest `id`.
 9. Pause and read `/api/dev/ground?pts=<PX+4>,<PY>;<PX+1>,<PY>`: both `valid`, `toWaterM` above 1.5. If not, use `PX-4` and `PX-1` in steps 10 and 11.
 10. Teleport Bob to `PX+4, PY` (`/api/dev/teleport?colonist=<id>&to=<PX+4>,<PY>`), then set his Bladder and his Digestion to 25.
 11. Resume: the `[AI]` line's spot is `PX+1, PY`. If it reads as his own position instead, a known Berry is near: rerun from a fresh launch.
-12. Read the log: "Started human/relieve_both action (5.0s duration)", then one "Spawned Bio Pile" within 2 m of `PX, PY`.
+12. Read the log: "Started human/relieve_both action (300.0s duration)", then one "Spawned Bio Pile" within 2 m of `PX, PY`.
 13. Read Bob: `needs.bladder` and `needs.digestion` both 100, and `thoughts.recent` has exactly two new `sweet_relief`.
 14. Set Bob's Thirst to 40 and read the log until it shows "Started common/drink action", then pause: he stays at the shore.
 15. Read Bob's `x, y` and `/api/dev/ground` there: `toWaterM` below 1.5.

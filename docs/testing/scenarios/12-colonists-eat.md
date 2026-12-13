@@ -18,7 +18,8 @@ eats that first and searches for nothing. If `what=colonists` shows `Berry` in a
 starting colonist, and any earlier spawns) keep gathering and wandering throughout and don't count.
 
 A colonist with an empty pack starts gathering within about a second and finishes gather and eat
-quickly, so each step sets up with the game paused: pause (`/api/control?action=pause`), set up, then resume
+in about a minute (a cut is 30 game minutes and a meal 25, and at normal speed a game minute is a real
+second), so each step sets up with the game paused: pause (`/api/control?action=pause`), set up, then resume
 (`/api/control?action=resume`). Dev verbs run while paused, and nothing moves until the resume.
 Steps 3 and 4 are the exception on purpose: Eve is left to start her gathering walk before her
 Hunger is set, because turning hungry on the way to a bush is the case they check. Step 4 sets her
@@ -47,7 +48,7 @@ rely on).
 
 1. Pause, spawn one bush (`/api/dev/spawn?def=Flora_BerryBush&at=<FX>,<FY>&n=1&scatter=0`) and two colonists 2 m from it (`/api/dev/colonist?at=<FX+2>,<FY>&n=2&name=Hungry`), read their ids from `what=colonists` (it also lists Bob and any earlier spawns: ignore them), set both Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`), then resume: each cuts a bush and eats, and at no time are both cutting the same bush (with other bushes around, one cuts the placed bush and the other walks to a different one).
 
-2. Read `what=colonists` a little later: both Hungry colonists have eaten, each with `needs.hunger` above 50.
+2. Read `what=colonists` about a minute later: both Hungry colonists have eaten, each with `needs.hunger` above 50.
 
 3. Pause, spawn a `StorageBox` 20 m from the bush (`/api/dev/spawn?def=StorageBox&at=<FX+20>,<FY>&n=1&scatter=0`), put 10 berries in it (`/api/dev/give?material=Berry&n=10&where=storage&at=<FX+20>,<FY>`), spawn Eve 1 m from it (`/api/dev/colonist?at=<FX+21>,<FY>&name=Eve`), and read her `id` from `what=colonists`. Note it. On a retry, spawn only a new Eve (see Preconditions).
 

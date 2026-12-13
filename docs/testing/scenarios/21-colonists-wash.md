@@ -33,16 +33,16 @@ file under `%TEMP%\world-sim\logs` has the same lines.
 8. Read the log (`curl.exe -m 3 http://127.0.0.1:8081/stream/logs`): an `[AI]` line for Bob starts "Hygiene at" and ends `-> (x, y)`; note that point.
 9. While he walks, read `/api/ui/tree`: the inspector's "Selected:" line and the info panel's task line read "Hygiene at NN% (NNm away)", naming no place, and the dialog's "Currently:" line reads "Going to Hygiene".
 10. Read `/api/dev/ground?pts=<x>,<y>` with step 8's point: `inWater` is true, or `toWaterM` is near 0, so the target is at the river.
-11. While he washes (3 s), read `/api/ui/tree`: the inspector's action line reads "Wash (NN%)", and the dialog's "Currently:" line reads "Fulfilling Hygiene".
-12. Read the log again: an `[Action]` line for Bob reads "Started human/wash action (3.0s duration)", so he walked there and began washing.
-13. Read the log again: an `[Action]` line for Bob reads "Completed human/wash action (restored 100.0%)", about 3 s after the start.
+11. While he washes (18 game minutes, 18 s at normal speed), read `/api/ui/tree`: the inspector's action line reads "Wash (NN%)", and the dialog's "Currently:" line reads "Fulfilling Hygiene".
+12. Read the log again: an `[Action]` line for Bob reads "Started human/wash action (1080.0s duration)", so he walked there and began washing.
+13. Read the log again: an `[Action]` line for Bob reads "Completed human/wash action (restored 100.0%)", about 18 s after the start.
 14. Read Bob in `what=colonists`: `needs.hygiene` is above 99.
 15. Read Bob's `thoughts.recent` entries newer than step 2's id: a hygiene-falls thought such as `filthy` (expected, since Hygiene was set to 20), then exactly one `freshly_washed`.
 16. Pause the game (`/api/control?action=pause`): ok.
 17. Set Bob's Thirst to 30 (`/api/dev/need?colonist=<id>&need=Thirst&value=30`): ok.
 18. Set Bob's Hygiene to 30 (`/api/dev/need?colonist=<id>&need=Hygiene&value=30`): ok.
 19. Resume the game (`/api/control?action=resume`): ok.
-20. Read Bob in `what=colonists` every half second: his `action` is `common/drink` first and `task.chain` is `common/drink_at_water`; note his `x`, `y` while he drinks.
+20. Read Bob in `what=colonists` every second (a drink is 3 game minutes, 3 s at normal speed): his `action` is `common/drink` first and `task.chain` is `common/drink_at_water`; note his `x`, `y` while he drinks.
 21. Keep reading: his `action` turns `human/wash` after the drink and `task.chain` is `human/wash_at_water`, with his `x`, `y` within 0.5 m of step 20's, so he washes at the shore point he drank at.
 22. Read Bob after both: `needs.thirst` and `needs.hygiene` are both above 90.
 23. Press the dialog's NEEDS tab: Hygiene is listed under "Needs" with Hunger, Thirst, Energy, Bladder, Digestion, and Recreation, at full brightness.
