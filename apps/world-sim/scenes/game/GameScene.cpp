@@ -729,10 +729,16 @@ namespace {
 					graphs += std::string(graphs.empty() ? "" : ",") + "{\"segments\":" + std::to_string(graph.segments) +
 							  ",\"chunks\":" + std::to_string(graph.chunks) + ",\"strips\":" + std::to_string(graph.strips) +
 							  ",\"regions\":" + std::to_string(graph.regions) + ",\"level\":" + level +
-							  ",\"viewsResident\":" + std::to_string(graph.viewsResident) + "}";
+							  ",\"viewsResident\":" + std::to_string(graph.viewsResident) + ",\"heightSteps\":[";
+					for (std::size_t segment = 0; segment < graph.heightSteps.size(); ++segment) {
+						graphs += (segment == 0 ? "" : ",") + std::to_string(graph.heightSteps[segment]);
+					}
+					graphs += "]}";
 				}
 				return std::string("{\"view\":\"") + worldview::wallViewName(report.look) + "\",\"lift\":" + lift +
 					   ",\"level\":" + cameraLevel + ",\"levels\":[" + levels + "],\"pending\":" + std::to_string(report.pending) +
+					   ",\"stepsBehind\":" + std::to_string(report.stepsBehind) +
+					   ",\"fullHeightSteps\":" + std::to_string(report.fullHeightSteps) +
 					   ",\"graphs\":[" + graphs + "],\"stripsDrawn\":" + std::to_string(report.stripsDrawn) +
 					   ",\"chunksDrawn\":" + std::to_string(report.chunksDrawn) + ",\"viewBuilds\":" + std::to_string(report.viewBuilds) +
 					   ",\"levelBuilds\":" + std::to_string(report.levelBuilds) + ",\"viewKeys\":" + std::to_string(report.viewKeys) + "}";
@@ -1209,7 +1215,7 @@ namespace {
 			// once while batched primitives wait for a flush, so anything it drew first would lie under this. Built
 			// walls draw in the entity pass, strip by strip among the uprights. The wall views sync first: a graph
 			// whose view cannot be built draws flat, as a rejected graph.
-			m_entityRenderer->syncWalls(m_drawingSystem->world(), m_wallLook);
+			m_entityRenderer->syncWalls(m_drawingSystem->world(), *ecsWorld, m_wallLook);
 			m_entityRenderer->syncFloors(m_drawingSystem->world());
 			m_entityRenderer->drawFloors(*m_camera, w, h);
 			m_drawingSystem->renderCommitted(w, h, m_entityRenderer->wallsDrawnFlat());

@@ -1,7 +1,7 @@
 # Scenario 26: Colonists build openings
 
 **Status:** ready  
-**Last verified:** 2026-12-12: Setup and steps 1 to 3 by dev verbs, the openings read from `what=construction`. 2026-11-20: every step.
+**Last verified:** 2026-12-13: every step, in full, at these points (`FX` -46, `FY` 0) on main. 2026-12-12: Setup and steps 1 to 3 by dev verbs, the openings read from `what=construction`.
 
 A door or window not yet built sits inside its wall, where no route ends. The colonist carries its
 materials to beside the wall, on a side he can get to, delivers them there, builds it, and later
@@ -23,11 +23,11 @@ seconds at `time?speed=3`. The log is read with `curl.exe -m 3 http://127.0.0.1:
 
 ## Setup
 
-The site is the foundation of [scenario 04](./04-build-walls.md)'s corner, (14, 0), grown to 16 m by
-12 m. Every coordinate below is written as an offset from it, `FX = 14`, `FY = 0`.
+The site is a foundation like [scenario 04](./04-build-walls.md)'s, grown to 16 m by 12 m, with its
+corner at (-46, 0). Every coordinate below is written as an offset from it, `FX = -46`, `FY = 0`.
 
 1. `/api/dev/time?speed=0`, then `/api/dev/reveal?on=1`.
-2. Check the ground: `/api/dev/ground?pts=14,0;30,0;30,12;14,12` reads `buildableNow` true at all four.
+2. Check the ground: `/api/dev/ground?pts=-46,0;-30,0;-30,12;-46,12` reads `buildableNow` true at all four.
    If any is false, add the same amount to every x (or y) below until all four are true, and use the
    shifted values for `FX`, `FY` from then on.
 3. Build the foundation: `/api/dev/foundation?pts=<FX>,<FY>;<FX+16>,<FY>;<FX+16>,<FY+12>;<FX>,<FY+12>&material=Wood&built=1`,

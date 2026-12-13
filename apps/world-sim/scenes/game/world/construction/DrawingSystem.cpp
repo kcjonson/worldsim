@@ -3288,11 +3288,10 @@ namespace world_sim {
 			}
 		}
 
-		// Walls (trimmed bands + junction polygons) and the opening fills in their
-		// gaps, all from the same cache. The z values (50-64) only order committed
-		// construction against itself: the caller flushes this pass before the
-		// entity pass, so they never compete with entity, preview, or UI order.
-		renderCommittedWalls(visibleWorld, viewportW, viewportH);
+		// The centrelines of the wall graphs with no wall view and the openings on them, from the same cache. The
+		// z values (50-64) only order committed construction against itself: the caller flushes this pass before
+		// the entity pass, so they never compete with entity, preview, or UI order.
+		renderCommittedWalls(viewportW, viewportH);
 		renderCommittedOpenings(visibleWorld, viewportW, viewportH);
 	}
 
@@ -3487,7 +3486,7 @@ namespace world_sim {
 
 	} // namespace
 
-	void DrawingSystem::renderCommittedWalls(const cedar::Rect& visibleWorld, int viewportW, int viewportH) {
+	void DrawingSystem::renderCommittedWalls(int viewportW, int viewportH) {
 		const auto& ws = ConstructionRegistry::Get().rendering().wall;
 
 		auto toScreen = [&](cedar::Vec2 w) -> cedar::Vec2 {
@@ -3504,52 +3503,6 @@ namespace world_sim {
 				.id = "committed_wall_fallback",
 				.key = 60,
 			});
-		}
-
-		// Unbuilt walls, flat (walls-with-height 7.6), over the foundations at 50-52: the blueprint base, the material
-		// at its progress alpha, and the cool outline firming up with progress, seams included.
-		std::vector<cedar::Vec2> fill;
-		for (const FlatWallGeom& wall : committedCache_.flatWalls()) {
-			if (!wall.aabb.intersects(visibleWorld)) {
-				continue;
-			}
-			const float progress = blueprintProgress(wall.entity);
-			const float fillAlpha = ws.progressAlphaMin + (ws.progressAlphaMax - ws.progressAlphaMin) * progress;
-			const cedar::Color outline = toColor(ws.outlineColor, ws.outlineAlphaMin + (ws.outlineAlphaMax - ws.outlineAlphaMin) * progress);
-
-			if (!wall.fillIndices.empty()) {
-				fill.clear();
-				for (const cedar::Vec2& vertex : wall.fillVertices) {
-					fill.push_back(toScreen(vertex));
-				}
-				cedar::Primitives::drawTriangles({
-					.vertices = fill.data(),
-					.indices = wall.fillIndices.data(),
-					.vertexCount = fill.size(),
-					.indexCount = wall.fillIndices.size(),
-					.color = toColor(ws.blueprintFill),
-					.id = "committed_wall_base",
-					.key = 60,
-				});
-				cedar::Primitives::drawTriangles({
-					.vertices = fill.data(),
-					.indices = wall.fillIndices.data(),
-					.vertexCount = fill.size(),
-					.indexCount = wall.fillIndices.size(),
-					.color = {wall.matColor.r, wall.matColor.g, wall.matColor.b, fillAlpha},
-					.id = "committed_wall_progress",
-					.key = 61,
-				});
-			}
-			for (const auto& edge : wall.outline) {
-				cedar::Primitives::drawLine({
-					.start = toScreen(edge[0]),
-					.end = toScreen(edge[1]),
-					.style = {.color = outline, .width = ws.outlineWidthBlueprint},
-					.id = "committed_wall_edge",
-					.key = 62,
-				});
-			}
 		}
 	}
 
@@ -3582,6 +3535,7 @@ namespace world_sim {
 
 	void DrawingSystem::renderCommittedOpenings(const cedar::Rect& visibleWorld, int viewportW, int viewportH) {
 		const auto& os = ConstructionRegistry::Get().rendering().opening;
+		const auto& ws = ConstructionRegistry::Get().rendering().wall;
 
 		auto toScreen = [&](cedar::Vec2 w) -> cedar::Vec2 {
 			return camera_->worldToScreen(w.x, w.y, viewportW, viewportH, kPixelsPerMeter);
@@ -3592,10 +3546,19 @@ namespace world_sim {
 			if (!g.aabb.intersects(visibleWorld)) {
 				continue;
 			}
-			// Progress styling mirrors walls: a Built opening renders solid, a blueprint
-			// dims with workDone/workTotal from its ECS mirror.
-			const float progress = g.built ? 1.0F : blueprintProgress(g.entity);
-			const float alpha = g.built ? 1.0F : (os.progressAlphaMin + (os.progressAlphaMax - os.progressAlphaMin) * progress);
+			if (!g.built) {
+				// A blueprint is lines and no fill here as in a wall view (walls-with-height 7.8).
+				for (std::size_t corner = 0; corner < g.footprint.size(); ++corner) {
+					cedar::Primitives::drawLine({
+						.start = toScreen(g.footprint[corner]),
+						.end = toScreen(g.footprint[(corner + 1) % g.footprint.size()]),
+						.style = {.color = toColor(ws.outlineColor, ws.outlineAlpha), .width = ws.outlineWidthBlueprint},
+						.id = "committed_opening_blueprint",
+						.key = 63,
+					});
+				}
+				continue;
+			}
 			drawOpeningPlan(
 				{
 					.footprint = g.footprint,
@@ -3603,8 +3566,8 @@ namespace world_sim {
 						{
 							.kind = g.window ? worldview::OpeningKind::Window : worldview::OpeningKind::Door,
 							.color = g.matColor,
-							.alpha = alpha,
-							.outlineWidthPixels = g.built ? os.outlineWidthBuilt : os.outlineWidthBlueprint,
+							.alpha = 1.0F,
+							.outlineWidthPixels = os.outlineWidthBuilt,
 						},
 					.style = os,
 					.pixelsPerMeter = pixelsPerMeter,

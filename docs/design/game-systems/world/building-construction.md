@@ -24,7 +24,7 @@ All user-facing and config distances are real-world units: meters and square met
 | **Wall** | A drawn line (chain of segments) on a foundation. Has material and thickness. |
 | **Opening** | A door or window placed on a wall. |
 | **Room** | An enclosed region bounded entirely by built walls. Detected automatically, inspected via the rooms overlay. |
-| **Blueprint** | Any structure that has been drawn but not yet built. Shows as a ghost, generates hauling and build tasks. |
+| **Blueprint** | Any structure that has been drawn but not yet built. A blueprint foundation shows as a ghost, and a blueprint wall, door, or window as a wireframe of the finished thing ([Wall look](./wall-look.md#blueprints)). Generates hauling and build tasks. |
 | **Segment** | The span of wall between two junctions or endpoints. The unit of wall selection, demolition, and retrofit. |
 | **Pathing clearance** | The config constant defining the minimum gap a world entity needs to pass through. Every distance constraint derives from it. |
 
@@ -413,7 +413,7 @@ Clicking again in the same spot cycles down the stack (click a door, click again
 
 ### Selection Visuals
 
-Selected structures get an outline highlight. Blueprints are already ghosted; selection brightens them and shows their outline dashed. The info panel opens on selection as with any other entity.
+Selected structures get an outline highlight. A blueprint foundation is already ghosted; selection brightens it and shows its outline dashed. A blueprint wall, door, or window is a wireframe of light lines with nothing filled ([Wall look](./wall-look.md#blueprints)), and takes the outline highlight a built one does. The info panel opens on selection as with any other entity.
 
 ### Info Panels
 

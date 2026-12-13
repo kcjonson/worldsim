@@ -1,12 +1,16 @@
 #pragma once
 
-// Everything walls draw with height (docs/technical/rendering/walls-with-height.md, sections 7.5, 8, and 9): each wall
-// graph's shape, cached against ConstructionWorld::version() and the view config revision, its depth strips, cut from
-// its footprint, and its views, one a level of `walls detailLevels`, each cached against its shape, strips, region
-// steps, lift, level, and both config revisions, resident on the GPU one mesh a chunk and drawn through the base
-// shader. The reference level's view is built on this thread the frame its key moves, so a wall is never missing; the
+// Everything walls draw with height (docs/technical/rendering/walls-with-height.md, sections 5.6, 7.5, 8, and 9): each
+// wall graph's shape, cached against ConstructionWorld::version() and the view config revision, its depth strips, cut
+// from its footprint, each wall's height in steps, read every frame from the work done on it, and its views, one a
+// level of `walls detailLevels`, each cached against its shape, strips, region steps, lift, level, and both config
+// revisions, resident on the GPU one mesh a chunk and drawn through the base shader. The reference level's view is
+// built on this thread the frame a graph is new or its shape, cut, lift, or a config moves, so a wall is never
+// missing; for a height step alone it is built off this thread and the view that stands draws until it lands; the
 // others are built off it by a LevelBuilder the first time the camera's density picks them, uploaded within the
-// frame's UploadBudget, and released when nothing has drawn them for kEvictAfterFrames. A graph draws strip by strip
+// frame's UploadBudget, and released when nothing has drawn them for kEvictAfterFrames. A level's view that was keyed
+// anew while it built still goes up if the graph kept its form, and the key that stands is asked for after it, so
+// walls that rise faster than a level builds are drawn a build behind and never held at an old height. A graph draws strip by strip
 // in the depth-sorted stream, each frame at the level the camera picks or the nearest one resident. Main thread only.
 
 #include "world/rendering/LevelBuilder.h"
@@ -19,6 +23,8 @@
 #include <assets/placement/WorldDepthSort.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallShape.h>
+#include <ecs/EntityID.h>
+#include <ecs/World.h>
 #include <cedar/primitives/InstanceData.h>
 #include <cedar/primitives/Primitives.h>
 #include <world/camera/WorldCamera.h>
@@ -40,7 +46,10 @@ namespace worldview {
 
 	struct WallViewsSync {
 		const construction::ConstructionWorld& world;
-		const assets::ViewConfig&			   config;
+		/// Where the work done on each wall is read (section 5.6). Without it a built wall stands whole and a blueprint
+		/// has nothing standing.
+		const ecs::World*		  entities = nullptr;
+		const assets::ViewConfig& config;
 		std::uint64_t						   viewRevision = 0;
 		std::uint64_t						   renderingRevision = 0;
 		WallLook							   look = WallLook::ShortWalls;
@@ -63,6 +72,8 @@ namespace worldview {
 		std::size_t regions = 0;
 		float		level = 0.0F; ///< the density of the level it last drew, the reference level's before any draw
 		std::size_t viewsResident = 0;
+		/// Per segment, in the shape's order, how many height steps of it stand (section 5.6).
+		std::vector<std::uint16_t> heightSteps;
 	};
 
 	/// One level of `walls detailLevels` as `what=walls` reports it.
@@ -75,12 +86,14 @@ namespace worldview {
 		WallLook					 look = WallLook::ShortWalls;
 		float						 lift = 0.0F;
 		float						 level = 0.0F; ///< the density of the level the camera picked at the last draw
+		std::uint16_t				 fullHeightSteps = 0; ///< a whole wall's height in steps
 		std::vector<WallLevelReport> levels;
 		std::vector<WallGraphReport> graphs;
 		std::uint32_t				 stripsDrawn = 0; ///< in the last frame
 		std::uint32_t				 chunksDrawn = 0; ///< chunks the last frame drew a strip of
-		/// Views built on the main thread since the game started, the reference level's: still at rest, and still in a
-		/// frame that asks for another level.
+		/// Reference views built since the game started: on the main thread for a new or reshaped graph, a view switch,
+		/// or a config change, and taken from the builder for a height step. Still at rest, and still in a frame that
+		/// asks for another level.
 		std::uint64_t viewBuilds = 0;
 		/// Views of other levels taken from the builder since the game started.
 		std::uint64_t levelBuilds = 0;
@@ -89,6 +102,9 @@ namespace worldview {
 		/// Graphs the last draw saw whose view at the camera's level was not on the GPU yet: queued, building, or
 		/// waiting to upload. Each drew the nearest level it had.
 		std::size_t pending = 0;
+		/// Graphs whose reference view is a height step behind their walls: the builder has it, and the view that
+		/// stands draws.
+		std::size_t stepsBehind = 0;
 	};
 
 	/// One graph's view at one level, as a LevelBuilder names it. The snapshot is everything the build reads at the
@@ -96,6 +112,8 @@ namespace worldview {
 	struct WallViewKey {
 		std::uint64_t					 graph = 0; ///< the graph's serial
 		std::uint64_t					 viewKey = 0;
+		/// What the view's strips and place follow (Graph::formKeys): a view of another form is never drawn.
+		std::uint64_t formKey = 0;
 		std::uint8_t					 level = 0;
 		float							 pixelsPerMeter = 0.0F;
 		std::shared_ptr<const WallBuild> snapshot;
@@ -121,10 +139,12 @@ namespace worldview {
 		WallViews& operator=(WallViews&&) = delete;
 		~WallViews() = default;
 
-		/// Follows the world and the configs: shapes again when the world's version or the view config moved, a graph's
-		/// strip cut again where its footprint or the config's strip keys moved, and its reference view again where its
-		/// key moved. A graph that kept its shape keeps its views. A level whose shape, cut, steps, lift, or density
-		/// moved is released; one whose config alone moved draws on until its replacement is uploaded.
+		/// Follows the world, the work on its walls, and the configs: shapes again when the world's version or the view
+		/// config moved, a graph's strip cut again where its footprint or the config's strip keys moved, each wall's
+		/// height step from its work every call, and a graph's reference view again where its key moved: here, or by
+		/// the builder for a height step alone, whose view a later call takes. A graph that
+		/// kept its shape keeps its views. A level whose shape, cut, lift, or density moved is released; one whose
+		/// steps or config alone moved draws on until its replacement is uploaded.
 		void sync(const WallViewsSync& input);
 
 		/// Opens a frame: takes the builder's finished views and uploads those waiting within the budget; then, for
@@ -156,8 +176,8 @@ namespace worldview {
 		/// Each graph's view key revisions, (view config, rendering), for tests.
 		[[nodiscard]] std::vector<std::pair<std::uint64_t, std::uint64_t>> viewRevisions() const;
 
-		/// Every segment of a graph whose reference view could not be built, ascending: the flat pass draws those graphs
-		/// as rejected (sections 5.3, 7.6, 7.7, 8.1).
+		/// Every segment of a graph whose reference view could not be built, ascending: the committed pass draws those
+		/// graphs as rejected (sections 5.3, 7.6, 7.7, 8.1).
 		[[nodiscard]] const std::vector<construction::SegmentId>& undrawableSegments() const { return undrawable; }
 
 	  private:
@@ -178,7 +198,9 @@ namespace worldview {
 
 		struct Graph {
 			construction::WallGraphShape		  shape;
-			std::vector<std::uint16_t>			  steps; // per segment
+			std::vector<ecs::EntityID>			  entities; // per segment, where its work is read
+			std::vector<std::uint16_t>			  steps;	// per segment
+			std::vector<std::uint8_t>			  takenDown; // per segment: a blueprint being taken down again
 			std::vector<construction::WallRegion> regions;
 			std::uint64_t						  serial = 0;
 			/// The footprint cut into depth strips, and what that followed: the footprint and the config's strip keys.
@@ -188,16 +210,23 @@ namespace worldview {
 			std::vector<assets::Upright> uprights;
 			/// Per chunk of the level it draws, the last frame a strip of it drew.
 			std::vector<std::uint64_t> chunkFrames;
-			/// Per level: what the view's geometry follows (shape, cut, steps, lift, wall height, density), and that
-			/// with both config revisions.
+			/// Per level: what the view's strips and place follow (shape, cut, lift, wall height, density), and that with
+			/// the walls' steps and both config revisions.
 			std::array<std::uint64_t, assets::kMaxDetailLevels> formKeys{};
 			std::array<std::uint64_t, assets::kMaxDetailLevels> viewKeys{};
 			std::uint64_t										viewRevision = 0;
 			std::uint64_t										renderingRevision = 0;
 			WallView											view; // the reference level's
+			/// The key `view` was built under: the reference level's own, or an older one while a height step's view
+			/// is with the builder.
+			std::uint64_t referenceKey = 0;
 			/// What a level build reads, as of the reference view's build.
 			std::shared_ptr<const WallBuild>				   snapshot;
 			std::array<LevelView, assets::kMaxDetailLevels> levelViews;
+			/// Per level, the request that is with the builder, wanted again until it lands (WallViews::want), and the
+			/// frame it was last wanted in.
+			std::array<std::optional<WallViewKey>, assets::kMaxDetailLevels> asked;
+			std::array<std::uint64_t, assets::kMaxDetailLevels>			 askedFrame{};
 			std::uint8_t									   drawnLevel = 0;
 			/// The plan box of the footprint in world metres, grown by the stroke reach and up by the lift.
 			float minX = 0.0F;
@@ -211,6 +240,20 @@ namespace worldview {
 			std::uint8_t  level = 0;
 		};
 
+		/// Reads each of a graph's walls' steps from the work done on it, and whether it is a blueprint being taken
+		/// down. Whether any moved.
+		bool readSteps(Graph& graph, const WallViewsSync& input) const;
+		/// Keys a graph's levels. Where a key moved, builds its reference view again here, or for a height step alone
+		/// leaves it to the builder.
+		void keyViews(Graph& graph, const WallViewsSync& input);
+		/// Asks the builder for the reference view of every graph a height step left behind.
+		void wantReferences();
+		/// Asks the builder for a graph's view at a level: the request it has of that level, or the level's key as it
+		/// stands when it has none.
+		void want(Graph& graph, std::uint8_t level);
+		/// Makes `view`, built under `key`, a graph's reference view.
+		void takeReference(Graph& graph, WallView view, std::uint64_t key);
+		void listUndrawable();
 		void buildView(Graph& graph, const WallViewsSync& input);
 		static void measure(LevelView& levelView);
 		void collectFinished();
@@ -236,6 +279,8 @@ namespace worldview {
 		std::uint64_t								   keyComputations = 0;
 		std::uint64_t								   keysRenderingRevision = ~0ULL;
 		float										   keysHeightMeters = 0.0F;
+		/// A full wall's height in steps: the wall height over walls heightStepMeters (section 5.6).
+		std::uint16_t fullHeightSteps = 1;
 		std::vector<construction::SegmentId>		   undrawable;
 		WallLook									   look = WallLook::ShortWalls;
 		float										   lift = 0.0F;

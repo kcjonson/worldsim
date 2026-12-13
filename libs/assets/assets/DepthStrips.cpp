@@ -186,6 +186,9 @@ namespace assets {
 			const glm::vec2 along = edge.to - edge.from;
 			const float		length = std::hypot(along.x, along.y);
 			const float		cosine = length > 0.0F ? std::abs(along.x) / length : 0.0F;
+			if (halfWidth <= 0.0F) {
+				return 0.0F; // no outline joins anything
+			}
 			return cosine < kNearVertical ? kInfinity : halfWidth / cosine;
 		}
 
@@ -462,7 +465,10 @@ namespace assets {
 			if (edges.empty()) {
 				return out;
 			}
-			out.bands = bandsOf(edges, std::move(vertexX), config.outlineHalfWidthMeters(), config);
+			// A solid with no occupants is a wall's footprint, and the two sides of a gap in one stand at heights of
+			// their own: joined into one strip, the taller side behind would paint over the lower one in front. So only
+			// a placed item's sides join across a gap narrower than its outline.
+			out.bands = bandsOf(edges, std::move(vertexX), occupants != nullptr ? config.outlineHalfWidthMeters() : 0.0F, config);
 			std::vector<DepthStrip> strips;
 			if (occupants != nullptr) {
 				const std::vector<std::vector<Cell>> cells = cellsOf(*occupants, out.bands, config);

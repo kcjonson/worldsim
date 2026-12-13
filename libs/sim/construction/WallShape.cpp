@@ -84,7 +84,7 @@ namespace construction {
 				for (std::size_t member = 0; member < graph.size(); ++member) {
 					const WallSegment& record = records[usable[graph[member]]];
 					const auto		   gaps = gapsBySegment.find(record.id);
-					if (!isBuilt(record) || gaps == gapsBySegment.end()) {
+					if (gaps == gapsBySegment.end()) {
 						continue;
 					}
 					const OpeningGaps& openings = gaps->second;
@@ -124,8 +124,9 @@ namespace construction {
 		return shapes;
 	}
 
-	std::vector<WallRegion> wallRegions(const WallGraphShape& shape, std::span<const std::uint16_t> heightSteps) {
-		const std::size_t		 count = shape.geometrySegments.size();
+	std::vector<WallRegion> wallRegions(const WallGraphShape& shape, std::span<const std::uint16_t> heightSteps, std::span<const std::uint8_t> takenDown) {
+		const std::size_t count = shape.geometrySegments.size();
+		const auto		  goingDown = [&](std::size_t index) { return !takenDown.empty() && takenDown[index] != 0U; };
 		std::vector<std::size_t> parent(count);
 		std::iota(parent.begin(), parent.end(), std::size_t{0});
 		const auto root = [&](std::size_t index) {
@@ -139,7 +140,7 @@ namespace construction {
 			for (std::size_t second = first + 1; second < count; ++second) {
 				const geometry::WallSegment& other = shape.geometrySegments[second];
 				const bool					 touch = one.a == other.a || one.a == other.b || one.b == other.a || one.b == other.b;
-				if (touch && heightSteps[first] == heightSteps[second]) {
+				if (touch && heightSteps[first] == heightSteps[second] && shape.built[first] == shape.built[second] && goingDown(first) == goingDown(second)) {
 					parent[root(second)] = root(first);
 				}
 			}
@@ -150,11 +151,26 @@ namespace construction {
 			const std::size_t top = root(index);
 			if (regionOfRoot[top] == count) {
 				regionOfRoot[top] = regions.size();
-				regions.push_back({{}, heightSteps[index]});
+				regions.push_back(
+					{.members = {}, .heightSteps = heightSteps[index], .blueprint = shape.built[index] == 0U, .takenDown = goingDown(index)}
+				);
 			}
 			regions[regionOfRoot[top]].members.push_back(index);
 		}
 		return regions;
+	}
+
+	std::uint16_t wallFullHeightSteps(float wallHeightMeters, float heightStepMeters) {
+		const double steps = std::round(static_cast<double>(wallHeightMeters) / static_cast<double>(heightStepMeters));
+		return static_cast<std::uint16_t>(std::clamp(steps, 1.0, static_cast<double>(kMaxWallHeightSteps)));
+	}
+
+	std::uint16_t wallHeightSteps(float progress, std::uint16_t fullSteps) {
+		if (!(progress > 0.0F)) {
+			return 0; // none, and no number: lround of a NaN is undefined
+		}
+		const double share = std::clamp(static_cast<double>(progress), 0.0, 1.0);
+		return static_cast<std::uint16_t>(std::lround(share * static_cast<double>(fullSteps)));
 	}
 
 } // namespace construction
