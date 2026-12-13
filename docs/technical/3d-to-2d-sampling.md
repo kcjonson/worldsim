@@ -66,6 +66,8 @@ ChunkCoordinate WorldToChunk(WorldPosition world) {
 
 #### World ↔ Spherical
 
+> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape, its wrap, and its poles; what follows in this section is kept for its history only.
+
 This is the **critical transformation** that bridges 2D gameplay and 3D world model.
 
 ```cpp
@@ -700,6 +702,8 @@ assert(server == client);  // Critical for multiplayer!
 
 ### Polar Regions
 
+> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape, its wrap, and its poles; what follows in this section is kept for its history only.
+
 Near poles, longitude lines converge:
 
 ```cpp
@@ -716,6 +720,8 @@ SphericalCoordinate WorldToSphericalNearPole(WorldPosition world, float latitude
 ```
 
 ### Date Line Crossing
+
+> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape, its wrap, and its poles; what follows in this section is kept for its history only.
 
 Longitude wraps at ±180°:
 
