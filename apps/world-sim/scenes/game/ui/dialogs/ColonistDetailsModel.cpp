@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -39,6 +40,24 @@ namespace world_sim {
 			}
 			const auto slot = static_cast<std::size_t>(std::countr_zero(task.chain.needs));
 			return slot < needs->all().size() ? std::optional<std::string>(needs->labelOf(slot)) : std::nullopt;
+		}
+
+		/// His tendencies, strongest first, each with how often he picked it this season ("4 times this season").
+		std::vector<TendencyLine> tendencyLinesOf(std::vector<ecs::AIDecisionSystem::AffinityReading> readings) {
+			std::erase_if(readings, [](const ecs::AIDecisionSystem::AffinityReading& reading) { return reading.tendency == nullptr; });
+			std::ranges::stable_sort(readings, std::greater{}, &ecs::AIDecisionSystem::AffinityReading::affinity);
+			std::vector<TendencyLine> lines;
+			lines.reserve(readings.size());
+			for (const ecs::AIDecisionSystem::AffinityReading& reading : readings) {
+				std::string earned;
+				if (reading.picksThisSeason == 1) {
+					earned = "once this season";
+				} else if (reading.picksThisSeason > 1) {
+					earned = std::to_string(reading.picksThisSeason) + " times this season";
+				}
+				lines.push_back({.name = *reading.tendency, .earned = std::move(earned)});
+			}
+			return lines;
 		}
 	} // namespace
 
@@ -88,6 +107,7 @@ namespace world_sim {
 			prevGearSig = std::move(gearSig);
 			prevMemoryCount = memoryData.totalKnown;
 			prevBioTask = bioData.currentTask;
+			prevTendencies = bioData.tendencies;
 			prevCurrentProgress = tasksData.currentProgress;
 			return UpdateType::Structure;
 		}
@@ -130,6 +150,10 @@ namespace world_sim {
 			valuesChanged = true;
 		}
 
+		if (bioData.tendencies != prevTendencies) {
+			valuesChanged = true;
+		}
+
 		// Check the running action's progress so the "Currently" meter animates as it fills.
 		if (std::abs(tasksData.currentProgress - prevCurrentProgress) > 0.01F) {
 			valuesChanged = true;
@@ -142,6 +166,7 @@ namespace world_sim {
 		prevGearSig = std::move(gearSig);
 		prevMemoryCount = memoryData.totalKnown;
 		prevBioTask = bioData.currentTask;
+		prevTendencies = bioData.tendencies;
 		prevCurrentProgress = tasksData.currentProgress;
 
 		return valuesChanged ? UpdateType::Values : UpdateType::None;
@@ -172,9 +197,12 @@ namespace world_sim {
 		bioData.mood = mood->value;
 		bioData.moodLabel = assets::MoodConfig::Get().bandFor(bioData.mood).name;
 
+		const auto& decision = world.getSystem<ecs::AIDecisionSystem>();
+		bioData.tendencies = tendencyLinesOf(decision.affinitiesOf(colonistId));
+
 		// Get current task
 		const auto*		   task = world.getComponent<ecs::Task>(colonistId);
-		const std::string* order = task != nullptr ? world.getSystem<ecs::AIDecisionSystem>().orderLabelOf(*task) : nullptr;
+		const std::string* order = task != nullptr ? decision.orderLabelOf(*task) : nullptr;
 		if (task != nullptr && task->isActive()) {
 			// For moving tasks, prefer the nav-state vocabulary so the player understands
 			// belief-driven navigation ("Re-routing", "Can't find a way") as intent, not bug.

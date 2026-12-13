@@ -2624,7 +2624,7 @@ The roll and its weights, the episode, relief, and affinity:
   `mood.xml`: the roll's line, span, exponent, and most chance; the longest a pick waits to start; the
   shift rows personality slides the curve by (an attribute's level against a point, a trait's points),
   held within a most; the relief sizes and the thought type any relief ends; the affinity's start, rise,
-  cap, drift, trait shift, and baseline cap; and what the player is told when he would take over a
+  cap, drift, trait shift, baseline cap, and where a tendency begins; and what the player is told when he would take over a
   colonist in an episode, or an episode takes one from him.
 - A colonist under the player's direct control rolls as any other. When his roll picks a behavior, the
   episode takes him from the player: direct control is released as the player's own release does (his
@@ -2666,8 +2666,7 @@ The roll and its weights, the episode, relief, and affinity:
     a trait, never a condition, so nothing but the attributes and traits moves a baseline.
   The baseline is worked out whenever the affinity is read (the roll's weight and the `affinity(behavior)`
   term, which reads the baseline before the roll first sees him), never kept, so an attribute or trait
-  gained, lost, or changed after creation moves it at the next look with nothing to migrate; stage 3's
-  display of a tendency (2.0 or above) reads the same whole. `MoodTendencies` keeps the learned part alone,
+  gained, lost, or changed after creation moves it at the next look with nothing to migrate. `MoodTendencies` keeps the learned part alone,
   one record per behavior he has picked: it rises by the tuning's rise at a pick, to the cap on the whole
   affinity, and every behavior but the last picked drifts back toward 0 by the tuning's drift a game hour,
   so the affinity returns to the baseline, not to the start. The whole is held between 0 and the cap.
@@ -2675,6 +2674,13 @@ The roll and its weights, the episode, relief, and affinity:
   cooldown taken at the pick, and keeps his roll's clock, his mood's record, and his cooldown; the learned
   parts name the replaced library's behaviors by index, so they go. `in_a_row(behavior)` is how many
   episodes in a row picked it; a roll that misses does not break the run.
+- A whole affinity at the tuning's `tendencyAt` (2.0) or above is a tendency: above `baselineMost`, so it is
+  always learned, and at most the cap. The dossier's Bio tab lists each under a Tendencies divider by its
+  behavior's `tendency` name, strongest first, with his picks of it in the current season beside it ("4
+  times this season", "once this season", nothing with none); a colonist with none reads "None". The
+  record counts a behavior's picks in the season of its latest pick (`TimeSystem::seasonNumber`, the seasons
+  since founding), the roll's and the dev verb's alike, and a pick in a later season starts the count again.
+  `what=colonists` shows each affinity's `tendency` (the name, or null) and `picksThisSeason`.
 
 ---
 
@@ -3394,6 +3400,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-12: The take amounts `full` and `pack`, sized where a low-mood behavior draws its target; the term `pack_room`; `<drop to="ground"/>`; `target_asleep` a load error on any step but a `go` (the builder's, for Binge eat, Eat the last of something, Hoard, and Scatter stockpile).
 - 2026-12-12: `full` and `pack` sized again at the take, an empty take ending before the act; `every` on a `pack` take; `<relief wanted>`; an episode's undropped goods set down where he stands as it ends, and never counted as his food meanwhile; `every` passes over an item gone by its turn; the wanted thought follows his eating, relief or not (the orchestrator's rulings on PR 651's review).
 - 2026-12-12: `<bursts count>`, the burst's thought grown through the repeat path and never lowered, and relief by the bursts landed however the episode ended (the owner's design); `follow="false"` on any `go`, one landing a run, a stacking type's repeat in bursts adding no stack, the least of 1 for a lift as for a sting, and the marker's flash from when each burst begins (the builder's, following from it). On PR 657's review (the orchestrator's): a run lands once and each receiver hears it once, a fetch's thought is no burst's, `count` at most 100, a run that starts no action or lands on nobody ending the chain, the flash 0.4 real seconds, the Log's count the bursts behind the amount held, and `target_left` refused after a walk that does not follow.
+- 2026-12-12: `tendencyAt` in `<Affinity>`, required, where a tendency begins (2.0); the drift 0.002 a game hour (the owner's question 2); each behavior's picks counted in the season of its latest; the Bio tab's Tendencies, strongest first with the season's picks beside each name (the builder's, for Mood's Bio tab).
 
 Choices made in writing this document, not put to the owner:
 

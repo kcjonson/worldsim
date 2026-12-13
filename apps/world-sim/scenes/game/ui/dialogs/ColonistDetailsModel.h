@@ -104,7 +104,8 @@ namespace world_sim {
 		size_t				 prevMemoryCount = 0;
 		// The bio "Current:" line is derived from task type + state + navState + labels;
 		// diffing the rendered string catches every change to it without enumerating inputs.
-		std::string			 prevBioTask;
+		std::string				  prevBioTask;
+		std::vector<TendencyLine> prevTendencies;
 		float				 prevCurrentProgress = -1.0F;
 		float				 timeSinceTasksRefresh = 0.0F;
 		bool				 tasksStale = true;

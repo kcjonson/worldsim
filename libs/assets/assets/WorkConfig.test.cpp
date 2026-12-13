@@ -219,9 +219,10 @@ TEST_F(WorkConfigTest, MoodConfig_ShippedValuesArePinned) {
 	EXPECT_FLOAT_EQ(episodes.affinity.start, 1.0F);
 	EXPECT_FLOAT_EQ(episodes.affinity.rise, 0.15F);
 	EXPECT_FLOAT_EQ(episodes.affinity.most, 3.0F);
-	EXPECT_FLOAT_EQ(episodes.affinity.driftPerGameHour, 0.01F);
+	EXPECT_FLOAT_EQ(episodes.affinity.driftPerGameHour, 0.002F);
 	EXPECT_FLOAT_EQ(episodes.affinity.traitShift, 0.5F);
 	EXPECT_FLOAT_EQ(episodes.affinity.baselineMost, 1.5F);
+	EXPECT_FLOAT_EQ(episodes.affinity.tendencyAt, 2.0F);
 	EXPECT_EQ(episodes.refusalText, "Needs a moment before taking orders");
 }
 
@@ -244,7 +245,7 @@ TEST_F(WorkConfigTest, MoodConfig_EpisodeMistakesNameTheElementAndAttribute) {
 	const std::string roll = "<Roll below=\"45\" span=\"40\" exponent=\"2\" maxChance=\"0.3\"/>";
 	const std::string rest = "<Start withinGameHours=\"1\"/><Shift most=\"10\"/><Relief ends=\"bottled_up\"><Small mood=\"3\" gameHours=\"6\"/>"
 							 "<Medium mood=\"8\" gameHours=\"12\"/><Large mood=\"15\" gameHours=\"24\"/></Relief>"
-							 "<Affinity start=\"1\" rise=\"0.15\" most=\"3\" driftPerGameHour=\"0.01\" traitShift=\"0.5\" baselineMost=\"1.5\"/>"
+							 "<Affinity start=\"1\" rise=\"0.15\" most=\"3\" driftPerGameHour=\"0.002\" traitShift=\"0.5\" baselineMost=\"1.5\" tendencyAt=\"2\"/>"
 							 "<Refusal text=\"Not now\"/>";
 	EXPECT_EQ(problemsFor(""), std::vector<std::string>{"<Mood> has 0 <Episodes>; it takes exactly one"});
 	EXPECT_EQ(problemsFor("<Episodes>" + rest + "</Episodes>"), std::vector<std::string>{"<Episodes> has 0 <Roll>; it takes exactly one"});
@@ -300,6 +301,15 @@ TEST_F(WorkConfigTest, MoodConfig_EpisodeMistakesNameTheElementAndAttribute) {
 	EXPECT_EQ(
 		problemsFor("<Episodes>" + roll + replaced("baselineMost=\"1.5\"", "baselineMost=\"4\"") + "</Episodes>"),
 		std::vector<std::string>{"<Affinity> most must be at least baselineMost, got \"3\""}
+	);
+	// A tendency is learned: above any baseline, within the cap.
+	EXPECT_EQ(
+		problemsFor("<Episodes>" + roll + replaced("tendencyAt=\"2\"", "tendencyAt=\"1.5\"") + "</Episodes>"),
+		std::vector<std::string>{"<Affinity> tendencyAt must be above baselineMost, got \"1.5\""}
+	);
+	EXPECT_EQ(
+		problemsFor("<Episodes>" + roll + replaced("tendencyAt=\"2\"", "tendencyAt=\"3.5\"") + "</Episodes>"),
+		std::vector<std::string>{"<Affinity> most must be at least tendencyAt, got \"3\""}
 	);
 }
 

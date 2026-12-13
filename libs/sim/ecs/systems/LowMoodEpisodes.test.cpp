@@ -674,7 +674,8 @@ namespace ecs::test {
 		world->getComponent<Mood>(low)->value = 80.0F;
 		const float sighed = affinityOf(low, "test/sigh");
 		EXPECT_GE(sighed, 1.15F - 1e-5F) << "at least one rise of 0.15";
-		hours(200);
+		// At most 1.7 learned (to the cap of 3.0), which 0.002 a game hour takes 850 game hours to undo.
+		hours(900);
 		EXPECT_NEAR(affinityOf(low, "test/hold"), 1.3F, 1e-5) << "drifted back to his baseline, not to 1.0";
 		EXPECT_FLOAT_EQ(affinityOf(low, "test/sigh"), sighed) << "the last picked holds";
 
@@ -705,8 +706,8 @@ namespace ecs::test {
 	}
 
 	// A pick raises the picked behavior's affinity by exactly the shipped 0.15, and each game hour every other behavior
-	// drifts back by exactly 0.01, the last picked holding. Mood decides which may be picked: hold below 10, sigh at 10
-	// and above; every look rolls.
+	// drifts back by exactly the shipped 0.002, the last picked holding. Mood decides which may be picked: hold below 10,
+	// sigh at 10 and above; every look rolls.
 	TEST_F(LowMoodTest, ThePickRisesByItsStepAndTheOthersDriftByTheHour) {
 		useEpisodes(1.0F, 0.15F, 100, 1);
 		load({
@@ -725,7 +726,7 @@ namespace ecs::test {
 		EXPECT_NEAR(affinityOf(low, "test/hold"), 1.30F, 1e-5) << "the last picked held as sigh was picked";
 		EXPECT_NEAR(affinityOf(low, "test/sigh"), 1.15F, 1e-5);
 		hours(3);
-		EXPECT_NEAR(affinityOf(low, "test/hold"), 1.27F, 1e-4) << "three game hours, 0.01 each";
+		EXPECT_NEAR(affinityOf(low, "test/hold"), 1.294F, 1e-4) << "three game hours, 0.002 each";
 		EXPECT_NEAR(affinityOf(low, "test/sigh"), 1.60F, 1e-5) << "three more picks";
 		world.reset();
 	}
@@ -955,6 +956,38 @@ namespace ecs::test {
 			highest = std::max(highest, affinityOf(low, behavior));
 		}
 		EXPECT_FLOAT_EQ(highest, 3.0F) << "a rise of 1.0 a pick reaches the cap and stops there";
+		world.reset();
+	}
+
+	// An affinity at the shipped 2.0 or above is a tendency, read by its behavior's name: from 1.0, seven picks at 0.15
+	// make one and six do not. His picks of a behavior are counted in the season of the latest, and a pick in a later
+	// season starts the count again.
+	TEST_F(LowMoodTest, ATendencyIsNamedAtTwoAndCountsThePicksOfTheSeason) {
+		useEpisodes(1.0F);
+		load({thinker("hold", 30, "test_held"), thinker("sigh", 30, "test_sighed")});
+		const EntityID content = colonist(80.0F);
+		auto&		   decisions = world->getSystem<AIDecisionSystem>();
+		const auto	   reading = [&](std::size_t index) { return decisions.affinitiesOf(content).at(index); };
+		for (int pick = 0; pick < 6; ++pick) {
+			ASSERT_EQ(decisions.startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::None);
+		}
+		EXPECT_NEAR(reading(0).affinity, 1.9F, 1e-5);
+		EXPECT_EQ(reading(0).tendency, nullptr) << "1.9 is no tendency";
+		EXPECT_EQ(reading(0).picksThisSeason, 6U);
+		ASSERT_EQ(decisions.startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::None);
+		ASSERT_NE(reading(0).tendency, nullptr) << "2.05 is one";
+		EXPECT_EQ(*reading(0).tendency, "Has moments");
+		EXPECT_EQ(reading(0).picksThisSeason, 7U);
+		EXPECT_EQ(reading(1).tendency, nullptr) << "sigh, never picked, is at its baseline";
+		EXPECT_EQ(reading(1).picksThisSeason, 0U);
+
+		const int season = time->seasonNumber();
+		time->skipTime(15.0F * 24.0F * 60.0F);
+		ASSERT_EQ(time->seasonNumber(), season + 1) << "15 days a season";
+		EXPECT_NE(reading(0).tendency, nullptr) << "a tendency outlasts its season";
+		EXPECT_EQ(reading(0).picksThisSeason, 0U) << "none yet this season";
+		ASSERT_EQ(decisions.startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::None);
+		EXPECT_EQ(reading(0).picksThisSeason, 1U);
 		world.reset();
 	}
 

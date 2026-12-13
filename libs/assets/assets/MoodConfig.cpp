@@ -136,7 +136,9 @@ namespace assets {
 				}
 			}
 			if (const pugi::xml_node affinity = onlyChild(node, "Episodes", "Affinity", source, problems)) {
-				attributesOnly(affinity, "Affinity", {"start", "rise", "most", "driftPerGameHour", "traitShift", "baselineMost"}, source, problems);
+				attributesOnly(
+					affinity, "Affinity", {"start", "rise", "most", "driftPerGameHour", "traitShift", "baselineMost", "tendencyAt"}, source, problems
+				);
 				episodes.affinity = {
 					.start = atLeastZero(affinity, "Affinity", "start"),
 					.rise = atLeastZero(affinity, "Affinity", "rise"),
@@ -144,6 +146,7 @@ namespace assets {
 					.driftPerGameHour = atLeastZero(affinity, "Affinity", "driftPerGameHour"),
 					.traitShift = atLeastZero(affinity, "Affinity", "traitShift"),
 					.baselineMost = atLeastZero(affinity, "Affinity", "baselineMost"),
+					.tendencyAt = atLeastZero(affinity, "Affinity", "tendencyAt"),
 				};
 				// A baseline lies between where every affinity starts and the cap on the whole.
 				if (episodes.affinity.baselineMost < episodes.affinity.start) {
@@ -151,6 +154,11 @@ namespace assets {
 				}
 				if (episodes.affinity.most < episodes.affinity.baselineMost) {
 					reader.refuseAttribute("<Affinity>", affinity, "most", "at least baselineMost");
+				} else if (episodes.affinity.tendencyAt <= episodes.affinity.baselineMost) {
+					// A tendency is learned: no baseline alone is one, and the cap can reach one.
+					reader.refuseAttribute("<Affinity>", affinity, "tendencyAt", "above baselineMost");
+				} else if (episodes.affinity.most < episodes.affinity.tendencyAt) {
+					reader.refuseAttribute("<Affinity>", affinity, "most", "at least tendencyAt");
 				}
 			}
 			if (const pugi::xml_node refusal = onlyChild(node, "Episodes", "Refusal", source, problems)) {
