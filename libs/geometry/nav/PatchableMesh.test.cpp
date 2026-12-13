@@ -1683,11 +1683,15 @@ namespace {
 					}
 					sharedDoorEdges += tri.edgeOpening[static_cast<std::size_t>(e)] != kNoOpening ? 1 : 0;
 				}
-				const std::int64_t uncapped = corridorWidthMm(view, search, t, e, kUnconstrainedWidth);
-				const std::int64_t expected = uncapped < maxClearanceMm ? uncapped : kUnconstrainedWidth;
-				if (tri.edgePairWidthMm[static_cast<std::size_t>(e)] != expected) {
+				const CorridorWidths uncapped = corridorWidthMm(view, search, t, e, kUnconstrainedWidth);
+				auto				 capped	  = [&](std::int64_t width) { return width < maxClearanceMm ? width : kUnconstrainedWidth; };
+				if (tri.edgePairWidthMm[static_cast<std::size_t>(e)] != capped(uncapped.commonKnowledge)) {
 					return ::testing::AssertionFailure() << "triangle " << t << " apex " << e << " width " << tri.edgePairWidthMm[static_cast<std::size_t>(e)]
-														 << ", uncapped " << uncapped;
+														 << ", uncapped " << uncapped.commonKnowledge;
+				}
+				if (tri.edgePairWallWidthMm[static_cast<std::size_t>(e)] != capped(uncapped.allWalls)) {
+					return ::testing::AssertionFailure() << "triangle " << t << " apex " << e << " all-walls width " << tri.edgePairWallWidthMm[static_cast<std::size_t>(e)]
+														 << ", uncapped " << uncapped.allWalls;
 				}
 			}
 		}
@@ -2330,7 +2334,7 @@ TEST(PatchableMesh, WidthStampWrapKeepsWidths) {
 	h.apply(edits);
 	const NavView			  view = h.mesh.view();
 	WidthSearch				  search;
-	std::vector<std::int64_t> first;
+	std::vector<CorridorWidths> first;
 	for (std::int32_t t = 0; t < view.triangleSlots(); ++t) {
 		for (int apex = 0; view.isLive(t) && apex < 3; ++apex) {
 			first.push_back(corridorWidthMm(view, search, t, apex, kDefaultMaxClearanceMm));
@@ -2347,7 +2351,10 @@ TEST(PatchableMesh, WidthStampWrapKeepsWidths) {
 	std::size_t i = 0;
 	for (std::int32_t t = 0; t < view.triangleSlots(); ++t) {
 		for (int apex = 0; view.isLive(t) && apex < 3; ++apex) {
-			ASSERT_EQ(corridorWidthMm(view, search, t, apex, kDefaultMaxClearanceMm), first[i++]) << "triangle " << t << " apex " << apex;
+			const CorridorWidths widths = corridorWidthMm(view, search, t, apex, kDefaultMaxClearanceMm);
+			ASSERT_EQ(widths.commonKnowledge, first[i].commonKnowledge) << "triangle " << t << " apex " << apex;
+			ASSERT_EQ(widths.allWalls, first[i].allWalls) << "triangle " << t << " apex " << apex;
+			++i;
 		}
 	}
 }

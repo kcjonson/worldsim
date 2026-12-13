@@ -169,30 +169,69 @@ namespace geometry::nav {
 		}
 
 		// Common-knowledge obstacles for the stored corridor widths: water and placed obstacles
-		// (faceBlocker < 0). Walls (faceBlocker > 0) depend on belief, so a path query measures
-		// them itself (PathQuery.cpp) with the same search.
+		// (faceBlocker < 0). Walls (faceBlocker > 0) depend on belief: the all-walls width
+		// counts every one, and a path query measures the walls its belief holds (PathQuery.cpp)
+		// with the same search.
 		bool isCommonKnowledgeBlocked(std::int64_t faceBlocker) {
 			return faceBlocker < 0 && faceBlocker != kNoBlocker;
 		}
 
 	} // namespace
 
-	std::int64_t corridorWidthMm(const NavView& viewIn, WidthSearch& search, std::int32_t ti, int apex, std::int64_t maxClearanceMm) {
+	CorridorWidths corridorWidthMm(const NavView& viewIn, WidthSearch& search, std::int32_t ti, int apex, std::int64_t maxClearanceMm) {
 		const NavView view = viewIn.resolved();
 		search.visited.growTo(static_cast<std::size_t>(view.triangleSlots()));
-		// A wrapped stamp would match marks left by searches long ago.
-		if (++search.stamp == 0) {
-			search.visited.zero();
-			search.stamp = 1;
-		}
-		auto blocked	= [&view](std::int32_t t) { return isCommonKnowledgeBlocked(view.triangle(t).faceBlocker); };
+		auto restamp = [&search] {
+			// A wrapped stamp would match marks left by searches long ago.
+			if (++search.stamp == 0) {
+				search.visited.zero();
+				search.stamp = 1;
+			}
+		};
 		auto firstVisit = [&search](std::int32_t t) {
 			std::uint32_t& mark  = search.visited[static_cast<std::size_t>(t)];
 			const bool	   fresh = mark != search.stamp;
 			mark				 = search.stamp;
 			return fresh;
 		};
-		return corridor::widthAt(view, blocked, firstVisit, ti, apex, maxClearanceMm);
+		// The two predicates differ only on wall faces: a search that reads none gives both.
+		bool readWall	= false;
+		bool readDoor	= false;
+		auto everyWall	= [&view, &readWall, &readDoor](std::int32_t t) {
+			 const NavTriangle& tri = view.triangle(t);
+			 readWall				= readWall || tri.faceBlocker > 0;
+			 readDoor				= readDoor || tri.faceOpening != kNoOpening;
+			 return tri.faceBlocker != kNoBlocker;
+		};
+		restamp();
+		CorridorWidths widths;
+		widths.allWalls		   = corridor::widthAt(view, everyWall, firstVisit, ti, apex, maxClearanceMm);
+		widths.allWallsReadDoor = readDoor;
+		widths.commonKnowledge = widths.allWalls;
+		if (readWall) {
+			auto blocked = [&view](std::int32_t t) { return isCommonKnowledgeBlocked(view.triangle(t).faceBlocker); };
+			restamp();
+			widths.commonKnowledge = corridor::widthAt(view, blocked, firstVisit, ti, apex, maxClearanceMm);
+		}
+		return widths;
+	}
+
+	bool storesCorridorWidths(const NavTriangle& t, int apex, const CorridorWidths& widths) {
+		const auto i	= static_cast<std::size_t>(apex);
+		const bool door = (t.wallWidthReadsDoor & (1U << static_cast<unsigned>(apex))) != 0;
+		return t.edgePairWidthMm[i] == widths.commonKnowledge && t.edgePairWallWidthMm[i] == widths.allWalls && door == widths.allWallsReadDoor;
+	}
+
+	bool storeCorridorWidths(NavTriangle& t, int apex, const CorridorWidths& widths) {
+		if (storesCorridorWidths(t, apex, widths)) {
+			return false;
+		}
+		const auto	  i	  = static_cast<std::size_t>(apex);
+		const auto	  bit = static_cast<std::uint8_t>(1U << static_cast<unsigned>(apex));
+		t.edgePairWidthMm[i]	 = widths.commonKnowledge;
+		t.edgePairWallWidthMm[i] = widths.allWalls;
+		t.wallWidthReadsDoor	 = static_cast<std::uint8_t>(widths.allWallsReadDoor ? (t.wallWidthReadsDoor | bit) : (t.wallWidthReadsDoor & ~bit));
+		return true;
 	}
 
 	std::uint64_t nextMeshGeneration() {
@@ -854,7 +893,7 @@ namespace geometry::nav {
 			for (std::int32_t ti = 0; ti < static_cast<std::int32_t>(result.triangles.size()); ++ti) {
 				NavTriangle& tri = result.triangles[static_cast<std::size_t>(ti)];
 				for (int apex = 0; apex < 3; ++apex) {
-					tri.edgePairWidthMm[static_cast<std::size_t>(apex)] = corridorWidthMm(view, search, ti, apex, kUnconstrainedWidth);
+					storeCorridorWidths(tri, apex, corridorWidthMm(view, search, ti, apex, kUnconstrainedWidth));
 				}
 			}
 		}

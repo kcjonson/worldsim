@@ -32,12 +32,16 @@ namespace geometry::nav {
 	// may exist past the limit.
 	enum class PathStop { Found, NoPath, LimitReached };
 
-	// A search's work is counted in expansions, with the triangles its wall-clearance
-	// width searches read charged as well, this many reads to an expansion: an estimate of
-	// their relative cost from what each does (an expansion pulls a funnel, scores a portal,
-	// and touches the open set and two hash maps for each neighbour; a read is one belief
-	// test and a few exact products), not a timing.
-	constexpr std::int64_t kClearanceReadsPerExpansion = 8;
+	// A search's work is counted in expansions, with what its wall gate asks charged as well,
+	// in units of which an expansion is kWorkPerExpansion: a triangle's first ask (a read: a
+	// belief test, the touched set and the search's memo of answers, and a few exact
+	// products) kWorkPerClearanceRead, a repeat (a lookup in that memo)
+	// kWorkPerClearanceLookup. An estimate of relative cost from what each does (an
+	// expansion pulls a funnel, scores a portal, and touches the open set and two hash maps
+	// for each neighbour), not a timing.
+	constexpr std::int64_t kWorkPerExpansion		= 24;
+	constexpr std::int64_t kWorkPerClearanceRead	= 3;
+	constexpr std::int64_t kWorkPerClearanceLookup = 1;
 
 	// Bounds on one path query, each off by default.
 	struct PathLimits {
@@ -65,8 +69,8 @@ namespace geometry::nav {
 		// paths (off-mesh, same triangle, reachability reject) that never enter the loop.
 		std::int64_t nodesExpanded = 0;
 		std::int64_t peakOpenSet   = 0;
-		// Width searches run against the belief (the walls it holds, the start and goal
-		// triangles' necks, a squeezed start), and the triangles they read, each once a search.
+		// The wall gate: width searches it ran against the belief, and the triangles it asked
+		// the belief about, each once a search.
 		std::int64_t clearanceSearches = 0;
 		std::int64_t clearanceReads	   = 0;
 
@@ -145,10 +149,9 @@ namespace geometry::nav {
 	// radius. Expansion and the start and goal triangles are gated by the belief, and a
 	// step from one triangle to the next by the corridor width there: the stored width
 	// (common-knowledge obstacles), then the same width measured against what the belief
-	// blocks, walls included. The start triangle's exits and the goal triangle's entries
-	// are judged against the point itself: a pair's neck is crossed only when the point and
-	// the edge are on opposite sides of it. A walker standing inside a gap narrower than his
-	// disc is let out of it at the room he has where he stands (PathQuery.cpp's Squeeze). Each
+	// blocks, walls included. The start triangle's exits are not width-gated, so a walker
+	// standing in a gap too narrow for him can leave the triangle he stands in; past it he
+	// is held to his disc (nav-mesh-variable-resolution.md, wall gaps). Each
 	// corridor is scored by a lower bound on its walk to the nearest goal (its funnel so
 	// far, then the best way on through the portal it last crossed), and a goal is
 	// accepted only at its exact string-pulled length, so the search returns the
@@ -182,8 +185,8 @@ namespace geometry::nav {
 		std::int32_t goalIndex() const;
 		// Expansions so far, the goal-side phase included.
 		std::int64_t expansions() const;
-		// Work charged so far: an expansion is one, and kClearanceReadsPerExpansion
-		// clearance reads another. A step is charged at most its count and one expansion
+		// Work charged so far, in expansions: an expansion is one, and the wall gate's reads
+		// and lookups their share (kWorkPerExpansion). A step is charged at most its count and one expansion
 		// more, the goal it accepts; reads its last expansion made past that are charged to
 		// the steps after it, a step that owes its whole count doing no expansion.
 		std::int64_t work() const;

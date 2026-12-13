@@ -37,10 +37,12 @@
 // obstacles; clearance is distance-to-feature, never edge length, so a sliver
 // away from obstacles and the mesh edge stays unconstrained).
 //
-// Walls (faceBlocker > 0) are left out of the stored widths because which of them
-// block depends on the agent's belief. A path query measures the same width again
-// against the walls its belief holds wherever the stored width admits the agent
-// (PathQuery.cpp), so no gap between walls narrower than the agent is routed.
+// Walls (faceBlocker > 0) are left out of edgePairWidthMm because which of them block
+// depends on the agent's belief. edgePairWallWidthMm[i] is the same width with every
+// wall a face can carry counted as an obstacle, doors included: a belief only ever
+// removes walls from that, so it is a lower bound on the width under any belief. A path
+// query admits a pair the bound admits, and measures the rest against the walls its
+// belief holds (PathQuery.cpp), so no gap between walls narrower than the agent is routed.
 
 namespace geometry::nav {
 
@@ -123,6 +125,12 @@ namespace geometry::nav {
 		// knowledge obstacles. kUnconstrainedWidth when no such obstacle pinches it.
 		std::array<std::int64_t, 3> edgePairWidthMm = {kUnconstrainedWidth, kUnconstrainedWidth,
 													   kUnconstrainedWidth};
+		// The same width against every face that is not floor, walls and doors included.
+		std::array<std::int64_t, 3> edgePairWallWidthMm = {kUnconstrainedWidth, kUnconstrainedWidth,
+														   kUnconstrainedWidth};
+		// Bit i: apex i's all-walls width read a door face, the only faces where it and the
+		// truth differ. Clear, that width is the truth's.
+		std::uint8_t wallWidthReadsDoor = 0;
 		// Door clear width (mm) when edge i is a door portal, else kUnconstrainedWidth.
 		// Threaded from DoorPortal::clearWidthMm; the A* gates a door crossing by it.
 		std::array<std::int64_t, 3> edgeClearWidthMm = {kUnconstrainedWidth, kUnconstrainedWidth,
@@ -458,11 +466,24 @@ namespace geometry::nav {
 		std::uint32_t				stamp = 0;
 	};
 
-	// Demyen-Buro width at apex `apex` of triangle `tri`: the widest disc diameter (mm)
-	// that passes between the two edges meeting there, against common-knowledge
-	// obstacles. A width at or above maxClearanceMm reads kUnconstrainedWidth, and the
-	// search never looks farther than maxClearanceMm from the apex, so the width depends
-	// only on `tri` and the triangles that come within maxClearanceMm of the apex.
-	std::int64_t corridorWidthMm(const NavView& view, WidthSearch& search, std::int32_t tri, int apex, std::int64_t maxClearanceMm);
+	// The two stored widths of one apex (NavTriangle::edgePairWidthMm and edgePairWallWidthMm).
+	struct CorridorWidths {
+		std::int64_t commonKnowledge = kUnconstrainedWidth;
+		std::int64_t allWalls		 = kUnconstrainedWidth;
+		bool		 allWallsReadDoor = false;
+	};
+
+	// Sets apex `apex` of t's stored widths; whether any changed.
+	bool storeCorridorWidths(NavTriangle& t, int apex, const CorridorWidths& widths);
+	// Whether apex `apex` of t stores `widths`.
+	bool storesCorridorWidths(const NavTriangle& t, int apex, const CorridorWidths& widths);
+
+	// Demyen-Buro widths at apex `apex` of triangle `tri`: the widest disc diameter (mm)
+	// that passes between the two edges meeting there, against common-knowledge obstacles,
+	// and against those and every wall. A width at or above maxClearanceMm reads
+	// kUnconstrainedWidth, and the search never looks farther than maxClearanceMm from the
+	// apex, so the widths depend only on `tri` and the triangles that come within
+	// maxClearanceMm of the apex. One search when it reads no wall face, two when it does.
+	CorridorWidths corridorWidthMm(const NavView& view, WidthSearch& search, std::int32_t tri, int apex, std::int64_t maxClearanceMm);
 
 } // namespace geometry::nav

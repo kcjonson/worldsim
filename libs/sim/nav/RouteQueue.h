@@ -48,8 +48,8 @@
 
 namespace nav {
 
-	// Work a slice may do (SearchState::work: expansions, and wall-clearance reads at
-	// kClearanceReadsPerExpansion to one): about 8 ms of route worker a tick, half a 60 Hz
+	// Work a slice may do (SearchState::work: expansions, and the wall gate's reads and lookups
+	// at their share of one, kWorkPerExpansion): about 8 ms of route worker a tick, half a 60 Hz
 	// frame, leaving the rest for the patch job and slow searches. A count, so answers land on
 	// the same slice on any machine.
 	constexpr std::uint32_t kRouteWorkPerSlice = 18000;

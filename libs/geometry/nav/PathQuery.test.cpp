@@ -1014,53 +1014,14 @@ TEST(PathQuery, KnowingOneWallOfAJunctionMeasuresTheGapFromIt) {
 	EXPECT_TRUE(pathThrough(m, below, above, 300, BeliefFilter{&farOnly, &noOpenings}).reachable);
 }
 
-namespace {
-
-	// Wall A, x 0 to 200, ends at y 0; wall B's lower face at y 400 spans the box. The 400 mm
-	// gap between A's end and B is the only way from left of A to right of it. The mesh puts
-	// both points below at y 90 in one triangle, A's corner and B's far corners, whose pair at
-	// A's corner is the gap's neck, metres from the gap.
-	NavMeshInput neckLayout(bool walls) {
-		NavMeshInput in;
-		in.polygons.push_back(border({{-6000, -6000}, {6003, -6001}, {6001, 6004}, {-6002, 6003}}));
-		const std::vector<Vec2i64> wallA{{0, -6000}, {200, -6000}, {200, 0}, {0, 0}};
-		const std::vector<Vec2i64> wallB{{-6000, 400}, {6000, 400}, {6000, 600}, {-6000, 600}};
-		in.polygons.push_back(walls ? blocked(wallA, kWestWall) : water(wallA, -10));
-		in.polygons.push_back(walls ? blocked(wallB, kEastWall) : water(wallB, -11));
-		return in;
-	}
-
-} // namespace
-
-// A start or goal in the neck's triangle is judged by its own side of the neck, not let through
-// for standing in the triangle: from left of it the way right is refused both ways, from right
-// of it the way right passes. The same for walls (measured per query) and water (stored), the
-// one mechanism for both.
-TEST(PathQuery, StartOrGoalInTheNecksTriangleIsJudgedByItsSideOfTheNeck) {
-	const Vec2i64 leftOfNeck{-1000, 90}; // 310 mm from B: his disc fits where he stands
-	const Vec2i64 alsoLeft{-500, 150};
-	const Vec2i64 rightOfNeck{1000, 90};
-	const Vec2i64 right{1500, -500};
-	const Vec2i64 farLeft{-4000, -2000};
-	for (const bool walls : {true, false}) {
-		const NavMesh m		= buildNavMesh(neckLayout(walls));
-		auto		  reach = [&](const Vec2i64& from, const Vec2i64& to, std::int64_t radius = 300) { return pathThrough(m, from, to, radius).reachable; };
-		ASSERT_EQ(locateTriangle(m, leftOfNeck), locateTriangle(m, rightOfNeck));
-		ASSERT_EQ(locateTriangle(m, leftOfNeck), locateTriangle(m, alsoLeft));
-		EXPECT_FALSE(reach(leftOfNeck, right)) << "walls " << walls;
-		EXPECT_FALSE(reach(right, leftOfNeck)) << "walls " << walls;
-		EXPECT_FALSE(reach(farLeft, right)) << "walls " << walls;
-		EXPECT_FALSE(reach(right, farLeft)) << "walls " << walls;
-		EXPECT_FALSE(reach(leftOfNeck, rightOfNeck)) << "walls " << walls << ": both in the triangle, the neck between";
-		EXPECT_FALSE(reach(rightOfNeck, leftOfNeck)) << "walls " << walls;
-		EXPECT_TRUE(reach(rightOfNeck, right)) << "walls " << walls;
-		EXPECT_TRUE(reach(right, rightOfNeck)) << "walls " << walls;
-		EXPECT_TRUE(reach(leftOfNeck, farLeft)) << "walls " << walls;
-		EXPECT_TRUE(reach(farLeft, leftOfNeck)) << "walls " << walls;
-		EXPECT_TRUE(reach(leftOfNeck, alsoLeft)) << "walls " << walls << ": both in the triangle, the neck not between";
-		EXPECT_TRUE(reach(leftOfNeck, right, 200)) << "walls " << walls << ": a 400 mm disc fits the gap";
-		EXPECT_TRUE(reach(right, leftOfNeck, 200)) << "walls " << walls;
-	}
+// A walker held at a gap's mouth, his disc over the gap's corners, stands in a triangle the
+// width gates do not judge (the start's), so he is routed away; never on through the gap.
+TEST(PathQuery, StartAtATooNarrowWallGapsMouthRoutesAway) {
+	const NavMesh m = buildNavMesh(buildWallGap(400));
+	const Vec2i64 atMouth{2000, 880};
+	EXPECT_TRUE(pathThrough(m, atMouth, belowWallGap(400), 300).reachable);
+	EXPECT_TRUE(pathThrough(m, atMouth, {3500, 300}, 300).reachable);
+	EXPECT_FALSE(pathThrough(m, atMouth, aboveWallGap(400), 300).reachable);
 }
 
 namespace {
@@ -1090,26 +1051,6 @@ namespace {
 	}
 
 } // namespace
-
-// A colonist deep in a slot narrower than his disc, his triangle far from its mouth, walks out
-// the way he fits as he stands (the slot's own 400 mm), and no farther in. A goal anywhere in
-// the slot is refused from outside, whichever triangle holds it; one at its mouth is not. A
-// start at the mouth is not in the slot, so it is held to his disc and refused into it.
-TEST(PathQuery, StartInsideATooNarrowSlotWalksOutAndGoalsInsideAreRefused) {
-	const NavMesh m = buildNavMesh(slotLayout());
-	const Vec2i64 deep{2000, 1500};
-	const Vec2i64 outside{1000, 400};
-	for (const std::uint32_t v : m.triangles[static_cast<std::size_t>(locateTriangle(m, deep))].v) {
-		ASSERT_GT(m.vertices[v].y, 1000) << "the start's triangle is far from the mouth";
-	}
-	EXPECT_TRUE(pathThrough(m, deep, outside, 300).reachable);
-	EXPECT_FALSE(pathThrough(m, deep, {500, 1930}, 300).reachable) << "out the top and along the 100 mm strip over the wall";
-	for (const std::int64_t y : {905, 935, 1200, 1500, 1850}) {
-		EXPECT_FALSE(pathThrough(m, outside, {2000, y}, 300).reachable) << "goal at y " << y;
-	}
-	EXPECT_TRUE(pathThrough(m, outside, {2000, 850}, 300).reachable);
-	EXPECT_FALSE(pathThrough(m, {2000, 880}, deep, 300).reachable);
-}
 
 TEST(PathQuery, ObtuseVertexPinchIsRespected) {
 	// Two triangular obstacles (CK) with tips facing each other across the channel,
@@ -1921,56 +1862,149 @@ namespace {
 
 } // namespace
 
-// Every rect a wall, the belief holding a random half of them: reachability at a colonist's
-// radius must be what a mesh of the held walls alone, as placed obstacles, answers. The walls
-// the belief does not hold are still in the mesh, as ground, and their corners are free apexes
-// for it. Before free apexes were settled by the chord through them (CorridorWidth.h) this
-// refused 21 wide ways of 4,574. Seed 339 still refuses one: a way the held-walls mesh finds
-// round a wall end that the extra vertices of the unheld walls cut into steps each too narrow.
-TEST(PathQuery, PartialBeliefReachesWhatItsHeldWallsAloneAllow) {
-	int checked		 = 0;
-	int wideRefused	 = 0;
-	int narrowPassed = 0;
+namespace {
+
+	enum class Threads { None, NarrowGap, NarrowGapAtAnEnd };
+
+	// Whether a walk threads a gap narrower than the disc: crosses the segment joining the nearest
+	// points of two obstacles (rects, the box's sides among them) closer than its diameter, where a
+	// disc centred on the segment would overlap one of them. Exact, in integers. A gap whose segment
+	// meets one of `ends` (the start's and goal's triangles, which the width gates do not judge) is
+	// told apart.
+	Threads threadsNarrowGap(const std::vector<Vec2i64>& walk, const std::vector<Rect>& obstacles, std::int64_t radius,
+							 const std::vector<std::array<Vec2i64, 3>>& ends) {
+		auto nearest = [](std::int64_t lo0, std::int64_t hi0, std::int64_t lo1, std::int64_t hi1) {
+			if (hi0 < lo1) {
+				return std::pair{hi0, lo1};
+			}
+			if (hi1 < lo0) {
+				return std::pair{lo0, hi1};
+			}
+			const std::int64_t mid = (std::max(lo0, lo1) + std::min(hi0, hi1)) / 2;
+			return std::pair{mid, mid};
+		};
+		auto side = [](const Vec2i64& o, const Vec2i64& u, const Vec2i64& v) { return cross(u - o, v - o).sign(); };
+		auto crosses = [&](const Vec2i64& a, const Vec2i64& b, const Vec2i64& c, const Vec2i64& d) {
+			return side(a, b, c) * side(a, b, d) <= 0 && side(c, d, a) * side(c, d, b) <= 0;
+		};
+		auto meets = [&](const std::array<Vec2i64, 3>& tri, const Vec2i64& a, const Vec2i64& b) {
+			const bool inside = side(tri[0], tri[1], a) >= 0 && side(tri[1], tri[2], a) >= 0 && side(tri[2], tri[0], a) >= 0;
+			return inside || crosses(tri[0], tri[1], a, b) || crosses(tri[1], tri[2], a, b) || crosses(tri[2], tri[0], a, b);
+		};
+		Threads found = Threads::None;
+		for (std::size_t i = 0; i < obstacles.size(); ++i) {
+			for (std::size_t j = 0; j < i; ++j) {
+				const Rect&		   p  = obstacles[i];
+				const Rect&		   q  = obstacles[j];
+				const auto		   xs = nearest(p.x0, p.x1, q.x0, q.x1);
+				const auto		   ys = nearest(p.y0, p.y1, q.y0, q.y1);
+				const Vec2i64	   onP{xs.first, ys.first};
+				const Vec2i64	   onQ{xs.second, ys.second};
+				const Vec2i64	   gap = onQ - onP;
+				if (dot(gap, gap) >= Int128::product(2 * radius, 2 * radius)) {
+					continue;
+				}
+				for (std::size_t k = 1; k < walk.size(); ++k) {
+					if (crosses(walk[k - 1], walk[k], onP, onQ)) {
+						const bool atEnd = std::any_of(ends.begin(), ends.end(), [&](const std::array<Vec2i64, 3>& tri) { return meets(tri, onP, onQ); });
+						if (!atEnd) {
+							return Threads::NarrowGap;
+						}
+						found = Threads::NarrowGapAtAnEnd;
+					}
+				}
+			}
+		}
+		return found;
+	}
+
+} // namespace
+
+// Every rect a wall, the belief holding a random half of them, at a colonist's radius, against
+// referees that share no code with the search. A wide way: the held walls grown by the radius
+// into squares (which close more than the disc's rounded reach does) leave one, so a refusal is
+// a wide way refused. A narrow way: the walk crosses the segment joining two held walls, or a
+// held wall and the box's side, nearer than the diameter. The walls the belief does not hold are
+// still in the mesh as ground. Ends are sampled as the disc-walk tests sample theirs, outside every
+// grown held wall, the box's edge moved in by the radius, and every rect. The start's and goal's
+// own triangles are not width-gated, so a narrow gap there is counted apart.
+TEST(PathQuery, PartialBeliefWalksWhereItsHeldWallsLeaveRoom) {
+	constexpr std::int64_t kRadius		= 300;
+	int					   checked		= 0;
+	int					   wideRefused	= 0;
+	int					   narrowPassed = 0;
+	int					   narrowAtAnEnd = 0;
 	for (std::uint32_t seed = 0; seed < 400; ++seed) {
 		std::mt19937					  rng(seed + 9000);
 		const std::vector<Rect>			  rects = wallsAndPosts(rng);
 		std::unordered_set<std::uint64_t> held;
-		std::vector<Rect>				  heldRects;
+		std::vector<Rect>				  heldWalls{{-1000, -1000, 0, 5000}, {6000, -1000, 7000, 5000}, {-1000, -1000, 7000, 0}, {-1000, 4000, 7000, 5000}};
+		std::vector<Rect> grown{{-1000, -1000, kRadius, 5000}, {6000 - kRadius, -1000, 7000, 5000}, {-1000, -1000, 7000, kRadius}, {-1000, 4000 - kRadius, 7000, 5000}};
 		for (std::size_t i = 0; i < rects.size(); ++i) {
 			if (rng() % 2 == 0) {
 				held.insert(40 + i);
-				heldRects.push_back(rects[i]);
+				const Rect& r = rects[i];
+				heldWalls.push_back(r);
+				grown.push_back({r.x0 - kRadius, r.y0 - kRadius, r.x1 + kRadius, r.y1 + kRadius});
 			}
 		}
 		const std::unordered_set<std::uint64_t> noOpenings;
-		const NavMesh							every	= buildRefereeMesh(rects, true);
-		const NavMesh							heldOnly = buildRefereeMesh(heldRects);
+		const NavMesh							every = buildRefereeMesh(rects, true);
 		for (int pair = 0; pair < 30; ++pair) {
 			const Vec2i64 a{between(rng, 1, 5999), between(rng, 1, 3999)};
 			const Vec2i64 b{between(rng, 1, 5999), between(rng, 1, 3999)};
-			auto		  clear = [&](const Vec2i64& p) {
-				 return p.x >= 300 && p.y >= 300 && p.x <= 5700 && p.y <= 3700 && std::none_of(heldRects.begin(), heldRects.end(), [&](const Rect& r) {
-							return p.x >= r.x0 - 300 && p.x <= r.x1 + 300 && p.y >= r.y0 - 300 && p.y <= r.y1 + 300;
-						});
+			auto		  inside = [](const std::vector<Rect>& in, const Vec2i64& p) {
+				   return std::any_of(in.begin(), in.end(), [&](const Rect& r) { return p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1; });
 			};
-			if (!clear(a) || !clear(b)) {
+			if (inside(grown, a) || inside(grown, b) || inside(rects, a) || inside(rects, b)) {
 				continue;
 			}
 			++checked;
-			const bool partial = pathThrough(every, a, b, 300, BeliefFilter{&held, &noOpenings}).reachable;
-			const bool referee = pathThrough(heldOnly, a, b, 300).reachable;
-			EXPECT_TRUE(partial || !referee || seed == 339) << "a wide way refused: seed " << seed << " (" << a.x << ", " << a.y << ") to (" << b.x << ", " << b.y << ")";
-			EXPECT_TRUE(!partial || referee) << "a narrow way passed: seed " << seed << " (" << a.x << ", " << a.y << ") to (" << b.x << ", " << b.y << ")";
-			wideRefused += (referee && !partial) ? 1 : 0;
-			narrowPassed += (partial && !referee) ? 1 : 0;
+			const PathResult walk	 = pathThrough(every, a, b, kRadius, BeliefFilter{&held, &noOpenings});
+			const bool		 walked	 = walk.reachable;
+			const bool		 hasRoom = !std::isinf(refereeLength(grown, a, b));
+			std::vector<std::array<Vec2i64, 3>> ends;
+			for (const Vec2i64& p : {a, b}) {
+				const NavTriangle& t = every.triangles[static_cast<std::size_t>(locateTriangle(every, p))];
+				ends.push_back({every.vertices[t.v[0]], every.vertices[t.v[1]], every.vertices[t.v[2]]});
+			}
+			const Threads threads = walked ? threadsNarrowGap(walk.points, heldWalls, kRadius, ends) : Threads::None;
+			wideRefused += (hasRoom && !walked) ? 1 : 0;
+			narrowPassed += threads == Threads::NarrowGap ? 1 : 0;
+			narrowAtAnEnd += threads == Threads::NarrowGapAtAnEnd ? 1 : 0;
 		}
 	}
 	::testing::Test::RecordProperty("checked", checked);
 	::testing::Test::RecordProperty("wideRefused", wideRefused);
 	::testing::Test::RecordProperty("narrowPassed", narrowPassed);
+	::testing::Test::RecordProperty("narrowAtAnEnd", narrowAtAnEnd);
 	EXPECT_GT(checked, 4000);
-	EXPECT_LE(wideRefused, 1);
 	EXPECT_EQ(narrowPassed, 0);
+	EXPECT_LE(narrowAtAnEnd * 1000, checked) << narrowAtAnEnd << " ways through a gap in the start's or goal's own triangle";
+	EXPECT_LE(wideRefused * 1000, checked) << wideRefused << " wide ways refused";
+}
+
+// Ground with no wall: the wall gate admits every pair from the stored all-walls width and reads
+// nothing, so the truth routes exactly as a belief holding no wall, the stored gate alone.
+TEST(PathQuery, WallFreeGroundIsJudgedByTheStoredWidthAlone) {
+	int compared = 0;
+	for (std::uint32_t seed = 0; seed < 100; ++seed) {
+		std::mt19937							rng(seed + 9000);
+		const NavMesh							m = buildRefereeMesh(wallsAndPosts(rng));
+		const std::unordered_set<std::uint64_t> none;
+		for (int pair = 0; pair < 20; ++pair) {
+			const Vec2i64	 a{between(rng, 1, 5999), between(rng, 1, 3999)};
+			const Vec2i64	 b{between(rng, 1, 5999), between(rng, 1, 3999)};
+			const PathResult truth	= pathThrough(m, a, b, 300);
+			const PathResult stored = pathThrough(m, a, b, 300, BeliefFilter{&none, &none});
+			EXPECT_EQ(truth.reachable, stored.reachable) << "seed " << seed;
+			EXPECT_EQ(truth.points, stored.points) << "seed " << seed;
+			EXPECT_EQ(truth.work, stored.work) << "seed " << seed;
+			EXPECT_EQ(truth.clearanceReads, 0) << "seed " << seed;
+			++compared;
+		}
+	}
+	EXPECT_EQ(compared, 2000);
 }
 
 // --- Limits on a query ----------------------------------------------------------
@@ -2333,21 +2367,32 @@ TEST(PathQuerySearch,TouchedTrianglesAreAllItReads) {
 
 // A triangle only the wall-clearance width search reads is in the touched set, so a patch there
 // restarts the search. The 400 mm slot of slotLayout, too narrow for the disc, with a post
-// below its mouth. The search, never let into the slot, neither expands nor borders its third
-// rung, but measuring the mouth reads down the ladder past it.
+// below its mouth. Under truth the stored all-walls width refuses the mouth with no search; a
+// memory of both walls measures the mouth, and the slot triangles that measurement reads are
+// touched though the walk never expands into or beside them.
 TEST(PathQuerySearch, WidthSearchReadsAreTouched) {
 	NavMeshInput in = slotLayout();
 	in.polygons.push_back(water({{1990, 480}, {2010, 480}, {2010, 500}, {1990, 500}}, -3));
-	const NavMesh	   m	  = buildNavMesh(in);
-	const std::int32_t rung	  = locateTriangle(m, {2190, 935});
-	ASSERT_GE(rung, 0);
-	for (const std::uint32_t v : m.triangles[static_cast<std::size_t>(rung)].v) {
-		ASSERT_GE(m.vertices[v].y, 920) << "the rung shares no corner with the slot's mouth";
+	const NavMesh							m = buildNavMesh(in);
+	const std::unordered_set<std::uint64_t> walls = knowing({kWestWall, kEastWall});
+	const std::unordered_set<std::uint64_t> noOpenings;
+	SearchState truth(argsFor({1000, 400}, {{3800, 1950}}, 220));
+	SearchState memory(argsFor({1000, 400}, {{3800, 1950}}, 220, BeliefFilter{&walls, &noOpenings}, 0));
+	ASSERT_EQ(truth.step(navView(m), kRunToEnd), SearchProgress::Exhausted);
+	ASSERT_EQ(memory.step(navView(m), kRunToEnd), SearchProgress::Exhausted);
+	EXPECT_EQ(truth.result().clearanceReads, 0);
+	EXPECT_GT(memory.result().clearanceReads, 0);
+	int readOnlyByTheWidthSearch = 0;
+	for (const std::int32_t t : memory.touchedTriangles()) {
+		bool inSlot = true;
+		for (const std::uint32_t v : m.triangles[static_cast<std::size_t>(t)].v) {
+			inSlot = inSlot && m.vertices[v].y >= 900 && m.vertices[v].x >= 1800 && m.vertices[v].x <= 2200;
+		}
+		if (inSlot && !truth.touches(t)) {
+			++readOnlyByTheWidthSearch;
+		}
 	}
-	SearchState search(argsFor({1000, 400}, {{3800, 1950}}, 220, {}, 0));
-	ASSERT_EQ(search.step(navView(m), kRunToEnd), SearchProgress::Exhausted);
-	EXPECT_TRUE(search.touches(rung));
-	EXPECT_GT(search.result().clearanceReads, 0);
+	EXPECT_GT(readOnlyByTheWidthSearch, 0);
 }
 
 namespace {

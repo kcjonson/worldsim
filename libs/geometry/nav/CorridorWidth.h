@@ -21,25 +21,19 @@
 // All obstacles are filled polygons, so every obstacle vertex has incident obstacle edges (no
 // bare point obstacles); the edge-based search captures every obstacle the disc must round.
 //
+// clearOfObstacles is the same kind of walk asking only whether a point is a given distance clear
+// of every obstacle edge; anyAroundVertex walks a vertex's fan as endsObstacleEdge does.
+//
 // The predicate `blocked(t)` answers for a live triangle t whether it is an obstacle; it is
 // asked of every triangle the search reads, so a caller can record the reads. `firstVisit(t)`
 // marks t for the current search and says whether it was unmarked; the caller starts each
 // search with no triangle marked.
-//
-// The paper's apex is always an obstacle vertex. Here it may be free (a vertex in open ground,
-// or the corner of a wall a belief does not hold), and the width measured from a free apex is
-// only a distance to one obstacle: the walker can pass over the apex. The path query settles a
-// free apex with chordHasRoom below; the stored widths keep the measured distance, since their
-// refresh relies on a width reading nothing farther than itself.
 
 #include "../core/Int128.h"
 #include "../core/Vec2i64.h"
 #include "NavMesh.h"
 
-#include <algorithm>
-#include <cmath>
 #include <cstdint>
-#include <limits>
 #include <vector>
 
 namespace geometry::nav::corridor {
@@ -165,11 +159,17 @@ namespace geometry::nav::corridor {
 		return Int128::compareSquareToProduct(cross(uv, c - u), Int128::product(bound, bound), dot(uv, uv)) < 0;
 	}
 
-	// The obstacle a width search stopped at: a vertex (a == b) or an obstacle edge (a, b).
-	struct Nearest {
-		Vec2i64 a;
-		Vec2i64 b;
-	};
+	// floor(distance from c to the segment [u,v]) < bound, on squares: the nearer end's
+	// distance when the foot of the perpendicular lies off the segment, else the line's.
+	inline bool segmentDistanceBelow(const Vec2i64& c, const Vec2i64& u, const Vec2i64& v, std::int64_t bound) {
+		if (dot(c - u, v - u).sign() <= 0) {
+			return lengthBelow(c - u, bound);
+		}
+		if (dot(c - v, u - v).sign() <= 0) {
+			return lengthBelow(c - v, bound);
+		}
+		return lineDistanceBelow(c, u, v, bound);
+	}
 
 	// Demyen Algorithm 2: SearchWidth. Walk across non-obstacle edges from apex C, bounded above
 	// by the closest obstacle found so far (`bound`, a floored mm distance), returning the
@@ -178,7 +178,7 @@ namespace geometry::nav::corridor {
 	// triangle, and an already-visited triangle was fully explored from this apex, so no obstacle
 	// is dropped.
 	template <typename Blocked, typename FirstVisit>
-	std::int64_t searchWidth(const NavView& view, Blocked& blocked, FirstVisit& firstVisit, const Vec2i64& c, std::int32_t ti, int e, std::int64_t bound, Nearest* nearest) {
+	std::int64_t searchWidth(const NavView& view, Blocked& blocked, FirstVisit& firstVisit, const Vec2i64& c, std::int32_t ti, int e, std::int64_t bound) {
 		const NavTriangle& tri = view.triangle(ti);
 		const Vec2i64&	   u   = view.vertex(tri.v[static_cast<std::size_t>(e)]);
 		const Vec2i64&	   v   = view.vertex(tri.v[static_cast<std::size_t>((e + 1) % 3)]);
@@ -191,9 +191,6 @@ namespace geometry::nav::corridor {
 			const std::uint32_t nearEnd = tri.v[static_cast<std::size_t>(atU ? e : (e + 1) % 3)];
 			const Vec2i64&		p		= view.vertex(nearEnd);
 			if (lengthBelow(p - c, bound) && endsObstacleEdge(view, blocked, ti, nearEnd)) {
-				if (nearest != nullptr) {
-					*nearest = {p, p};
-				}
 				return floorSqrtSquared(dot(p - c, p - c));
 			}
 			return bound;
@@ -203,9 +200,6 @@ namespace geometry::nav::corridor {
 			return bound;
 		}
 		if (isObstacleEdge(view, blocked, ti, e)) {
-			if (nearest != nullptr) {
-				*nearest = {u, v};
-			}
 			return floorDistancePointToSegment(c, u, v);
 		}
 		const std::int32_t nb = tri.neighbor[static_cast<std::size_t>(e)];
@@ -227,8 +221,8 @@ namespace geometry::nav::corridor {
 			return bound; // adjacency inconsistency; bail safely
 		}
 		std::int64_t out = bound;
-		out				 = searchWidth(view, blocked, firstVisit, c, nb, (back + 1) % 3, out, nearest);
-		out				 = searchWidth(view, blocked, firstVisit, c, nb, (back + 2) % 3, out, nearest);
+		out				 = searchWidth(view, blocked, firstVisit, c, nb, (back + 1) % 3, out);
+		out				 = searchWidth(view, blocked, firstVisit, c, nb, (back + 2) % 3, out);
 		return out;
 	}
 
@@ -237,11 +231,9 @@ namespace geometry::nav::corridor {
 	// width only when it ends an obstacle edge, and an edge's or vertex's obstacle status is read
 	// only when it is nearer than the bound, which keeps every read to triangles that come within
 	// maxClearanceMm of the apex. A width at or above maxClearanceMm reads kUnconstrainedWidth.
-	// Below it, `nearest` (when given) is set to the obstacle the width was measured to.
 	// `view` must be resolved.
 	template <typename Blocked, typename FirstVisit>
-	std::int64_t widthAt(const NavView& view, Blocked& blocked, FirstVisit& firstVisit, std::int32_t ti, int apex, std::int64_t maxClearanceMm,
-						 Nearest* nearest = nullptr) {
+	std::int64_t widthAt(const NavView& view, Blocked& blocked, FirstVisit& firstVisit, std::int32_t ti, int apex, std::int64_t maxClearanceMm) {
 		const NavTriangle& tri	  = view.triangle(ti);
 		const int		   cEdge  = (apex + 1) % 3;
 		const int		   bEdge  = (apex + 2) % 3;
@@ -253,15 +245,9 @@ namespace geometry::nav::corridor {
 		std::int64_t d = maxClearanceMm;
 		if (lengthBelow(a - c, d) && endsObstacleEdge(view, blocked, ti, tri.v[static_cast<std::size_t>(cEdge)])) {
 			d = floorSqrtSquared(dot(a - c, a - c));
-			if (nearest != nullptr) {
-				*nearest = {a, a};
-			}
 		}
 		if (lengthBelow(b - c, d) && endsObstacleEdge(view, blocked, ti, tri.v[static_cast<std::size_t>(bEdge)])) {
 			d = floorSqrtSquared(dot(b - c, b - c));
-			if (nearest != nullptr) {
-				*nearest = {b, b};
-			}
 		}
 		// An obtuse base angle: the nearer base vertex is the closest obstacle in the wedge, and
 		// crossing the opposite edge would leave it.
@@ -269,175 +255,67 @@ namespace geometry::nav::corridor {
 			return capped(d);
 		}
 		if (lineDistanceBelow(c, a, b, d) && isObstacleEdge(view, blocked, ti, cEdge)) {
-			if (nearest != nullptr) {
-				*nearest = {a, b};
-			}
 			return capped(floorDistancePointToSegment(c, a, b));
 		}
 		firstVisit(ti);
-		return capped(searchWidth(view, blocked, firstVisit, c, ti, cEdge, d, nearest));
+		return capped(searchWidth(view, blocked, firstVisit, c, ti, cEdge, d));
 	}
 
-	// From apex c toward the obstacle a width was measured to: the vertex itself, or the
-	// perpendicular onto the obstacle edge (the search only measures an edge whose foot from c
-	// lies on it). The line through c this way is the pair's neck.
-	inline Vec2i64 towardNearest(const Vec2i64& c, const Nearest& nearest) {
-		if (nearest.a == nearest.b) {
-			return nearest.a - c;
+	// Whether `test(t)` holds for a triangle of the fan round vertex `vertex` of ti: a walk one
+	// way round and then, when that meets the mesh edge, the other.
+	template <typename Test> bool anyAroundVertex(const NavView& view, std::int32_t ti, std::uint32_t vertex, Test&& test) {
+		auto corner = [&](std::int32_t t) {
+			const NavTriangle& tri = view.triangle(t);
+			return tri.v[0] == vertex ? 0 : (tri.v[1] == vertex ? 1 : 2);
+		};
+		std::int32_t t = ti;
+		do {
+			if (test(t)) {
+				return true;
+			}
+			t = view.triangle(t).neighbor[static_cast<std::size_t>(corner(t))];
+		} while (t >= 0 && t != ti);
+		if (t == ti) {
+			return false;
 		}
-		const Vec2i64 along = nearest.b - nearest.a;
-		const Vec2i64 normal{-along.y, along.x};
-		return dot(normal, nearest.a - c).sign() < 0 ? Vec2i64{-normal.x, -normal.y} : normal;
+		t = view.triangle(ti).neighbor[static_cast<std::size_t>((corner(ti) + 2) % 3)];
+		while (t >= 0 && t != ti) {
+			if (test(t)) {
+				return true;
+			}
+			t = view.triangle(t).neighbor[static_cast<std::size_t>((corner(t) + 2) % 3)];
+		}
+		return false;
 	}
 
-	// An obstacle edge, as a segment.
-	struct Segment {
-		Vec2i64 a;
-		Vec2i64 b;
-	};
-
-	// The obstacle edges nearer than `reach` to p, into `out`: a flood from triangle ti, which
-	// must be one blocked() says is not an obstacle and must hold p or touch it, across edges
-	// nearer than reach that are not obstacle edges. `seen` is scratch.
-	template <typename Blocked>
-	void obstacleEdgesNear(const NavView& view, Blocked& blocked, std::int32_t ti, const Vec2i64& p, std::int64_t reach, std::vector<std::int32_t>& seen,
-						   std::vector<Segment>& out) {
-		seen.assign(1, ti);
-		out.clear();
-		for (std::size_t head = 0; head < seen.size(); ++head) {
-			const std::int32_t t   = seen[head];
+	// Whether point c, in or on unblocked triangle ti, is at least `radius` from every obstacle
+	// edge: a walk from ti across the non-obstacle edges that come within `radius` of c, every
+	// edge it meets tested on squares. `queue` is the caller's scratch.
+	template <typename Blocked, typename FirstVisit>
+	bool clearOfObstacles(const NavView& view, Blocked& blocked, FirstVisit& firstVisit, std::int32_t ti, const Vec2i64& c, std::int64_t radius,
+						  std::vector<std::int32_t>& queue) {
+		queue.clear();
+		firstVisit(ti);
+		queue.push_back(ti);
+		for (std::size_t head = 0; head < queue.size(); ++head) {
+			const std::int32_t t   = queue[head];
 			const NavTriangle& tri = view.triangle(t);
 			for (int e = 0; e < 3; ++e) {
 				const Vec2i64& u = view.vertex(tri.v[static_cast<std::size_t>(e)]);
 				const Vec2i64& v = view.vertex(tri.v[static_cast<std::size_t>((e + 1) % 3)]);
-				if (floorDistancePointToSegment(p, u, v) >= reach) {
+				if (!segmentDistanceBelow(c, u, v, radius)) {
 					continue;
 				}
 				if (isObstacleEdge(view, blocked, t, e)) {
-					out.push_back({u, v});
-					continue;
+					return false;
 				}
 				const std::int32_t nb = tri.neighbor[static_cast<std::size_t>(e)];
-				if (nb >= 0 && std::find(seen.begin(), seen.end(), nb) == seen.end()) {
-					seen.push_back(nb);
+				if (nb >= 0 && firstVisit(nb)) {
+					queue.push_back(nb);
 				}
-			}
-		}
-	}
-
-	// Whether some point of the chord from c, `length` along the unit direction (dx, dy), lies at
-	// least `radius` from every segment in `near`. A segment's points nearer than radius are a
-	// capsule, whose crossing with the chord's line is one open interval; the chord has room
-	// unless those intervals cover it. In doubles relative to c, which keeps full precision
-	// anywhere on the planet; only a point at exactly the radius can read either way.
-	inline bool chordHasRoom(const std::vector<Segment>& near, const Vec2i64& c, double dx, double dy, double length, double radius) {
-		std::vector<std::pair<double, double>> cover;
-		auto widen = [](std::pair<double, double>& hull, bool& any, double lo, double hi) {
-			if (lo >= hi) {
-				return;
-			}
-			hull = any ? std::pair{std::min(hull.first, lo), std::max(hull.second, hi)} : std::pair{lo, hi};
-			any	 = true;
-		};
-		auto inside = [](double offset, double slope, double lo, double hi, double& from, double& to) {
-			// lo < offset + slope t < hi, as an interval of t.
-			if (slope == 0.0) {
-				if (offset <= lo || offset >= hi) {
-					from = 1.0;
-					to	 = 0.0;
-				}
-				return;
-			}
-			double a = (lo - offset) / slope;
-			double b = (hi - offset) / slope;
-			if (a > b) {
-				std::swap(a, b);
-			}
-			from = std::max(from, a);
-			to	 = std::min(to, b);
-		};
-		const double radius2 = radius * radius;
-		for (const Segment& s : near) {
-			const double ax = static_cast<double>(s.a.x - c.x);
-			const double ay = static_cast<double>(s.a.y - c.y);
-			const double bx = static_cast<double>(s.b.x - c.x);
-			const double by = static_cast<double>(s.b.y - c.y);
-			std::pair<double, double> hull;
-			bool					  any = false;
-			for (const auto& [px, py] : {std::pair{ax, ay}, std::pair{bx, by}}) {
-				const double along = px * dx + py * dy;
-				const double off2  = px * px + py * py - along * along;
-				if (off2 < radius2) {
-					const double half = std::sqrt(radius2 - off2);
-					widen(hull, any, along - half, along + half);
-				}
-			}
-			const double ex	  = bx - ax;
-			const double ey	  = by - ay;
-			const double span = std::sqrt(ex * ex + ey * ey);
-			if (span > 0.0) {
-				const double ux	  = ex / span;
-				const double uy	  = ey / span;
-				double		 from = -std::numeric_limits<double>::infinity();
-				double		 to	  = std::numeric_limits<double>::infinity();
-				inside(-(ax * -uy + ay * ux), dx * -uy + dy * ux, -radius, radius, from, to);
-				inside(-(ax * ux + ay * uy), dx * ux + dy * uy, 0.0, span, from, to);
-				widen(hull, any, from, to);
-			}
-			if (any) {
-				cover.push_back(hull);
-			}
-		}
-		std::sort(cover.begin(), cover.end());
-		double reached = 0.0; // every point before it is covered; it is, when some interval holds it
-		for (bool moved = true; moved;) {
-			moved = false;
-			for (const auto& [lo, hi] : cover) {
-				if (lo < reached && reached < hi) {
-					reached = hi;
-					moved	= true;
-				}
-			}
-			if (reached > length) {
-				return false;
 			}
 		}
 		return true;
-	}
-
-	// For a free apex v[apex] of ti whose measured width is below `diameterMm`, measured to
-	// `nearest`: whether the walker can still cross the chord from the apex toward it, inside ti,
-	// at some point clear of every obstacle by the radius. Every walk between the pair's two
-	// edges crosses that chord, so no room there means no way between them.
-	template <typename Blocked>
-	bool freeApexHasRoom(const NavView& view, Blocked& blocked, std::int32_t ti, int apex, const Nearest& nearest, std::int64_t diameterMm,
-						 std::vector<std::int32_t>& seen, std::vector<Segment>& near) {
-		const NavTriangle& tri	  = view.triangle(ti);
-		const Vec2i64&	   c	  = view.vertex(tri.v[static_cast<std::size_t>(apex)]);
-		const Vec2i64&	   a	  = view.vertex(tri.v[static_cast<std::size_t>((apex + 1) % 3)]);
-		const Vec2i64&	   b	  = view.vertex(tri.v[static_cast<std::size_t>((apex + 2) % 3)]);
-		const Vec2i64	   toward = towardNearest(c, nearest);
-		const double	   tx	  = static_cast<double>(toward.x);
-		const double	   ty	  = static_cast<double>(toward.y);
-		const double	   norm	  = std::sqrt(tx * tx + ty * ty);
-		if (norm == 0.0) {
-			return false;
-		}
-		const double dx = tx / norm;
-		const double dy = ty / norm;
-		// Where the chord leaves ti, through the opposite edge a-b.
-		const double ax	   = static_cast<double>(a.x - c.x);
-		const double ay	   = static_cast<double>(a.y - c.y);
-		const double ex	   = static_cast<double>(b.x - a.x);
-		const double ey	   = static_cast<double>(b.y - a.y);
-		const double denom = dx * ey - dy * ex;
-		double		 length = norm;
-		if (denom != 0.0) {
-			length = std::min(length, (ax * ey - ay * ex) / denom);
-		}
-		const double radius = static_cast<double>(diameterMm) / 2.0;
-		obstacleEdgesNear(view, blocked, ti, c, static_cast<std::int64_t>(std::ceil(length + radius)) + 1, seen, near);
-		return chordHasRoom(near, c, dx, dy, length, radius);
 	}
 
 } // namespace geometry::nav::corridor
