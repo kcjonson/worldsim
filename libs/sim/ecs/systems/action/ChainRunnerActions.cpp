@@ -1,5 +1,6 @@
 // The one start path of every chain `do` step, and its builders: the action entry (an action group's member for the
-// target), with the step's target, item, and amount as the action's effect context and target data. See
+// target), started with two things from the step: its `EffectContext`, the values its rows read, and its row target,
+// what its one target-acting row acts on (`Action::rowTarget`), both from the step's target, item, and amount. See
 // /docs/technical/queries-and-chains.md (Chains, An action entry).
 
 #include "../ActionSystem.h"
@@ -215,7 +216,7 @@ namespace ecs {
 			PackagedThing lift;
 			lift.packagedEntityId = static_cast<uint64_t>(target.entity);
 			lift.targetPosition = packaged->targetPosition.value_or(target.position);
-			started.target = lift;
+			started.rowTarget =lift;
 			return DoStart::Started;
 		}
 
@@ -297,7 +298,7 @@ namespace ecs {
 			withdraw.sourceDefName = item;
 			withdraw.destroySource = false;
 			withdraw.sourceStorageId = static_cast<uint64_t>(target.entity);
-			started.target = withdraw;
+			started.rowTarget =withdraw;
 			return DoStart::Started;
 		}
 
@@ -372,7 +373,7 @@ namespace ecs {
 			collection.quantity = quantity;
 			collection.destroySource = true;
 		}
-		started.target = collection;
+		started.rowTarget =collection;
 		return DoStart::Started;
 	}
 
@@ -397,7 +398,7 @@ namespace ecs {
 		receiver.quantity = quantity;
 		receiver.receiverEntityId = static_cast<uint64_t>(target.entity);
 		receiver.deliverToCraftStation = world->hasComponent<WorkQueue>(target.entity);
-		started.target = receiver;
+		started.rowTarget =receiver;
 		return true;
 	}
 
@@ -418,7 +419,7 @@ namespace ecs {
 		if (const auto* skills = world->getComponent<Skills>(actor.entity)) {
 			worked.skillLevel = skills->getLevel(work.skill);
 		}
-		started.target = worked;
+		started.rowTarget =worked;
 		return DoStart::Started;
 	}
 
@@ -433,7 +434,7 @@ namespace ecs {
 			return DoStart::Ended;
 		}
 		started.duration = assets::jobWorkSeconds(ready->workAmount);
-		started.target = std::move(ready->craft);
+		started.rowTarget =std::move(ready->craft);
 		return DoStart::Started;
 	}
 
@@ -464,7 +465,7 @@ namespace ecs {
 		place.targetPosition = destination.position;
 		place.targetRotation = destination.turn;
 		started.targetPosition = place.targetPosition;
-		started.target = place;
+		started.rowTarget =place;
 		return true;
 	}
 

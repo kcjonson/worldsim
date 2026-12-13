@@ -64,7 +64,7 @@ struct WorkedBlueprint {    // the blueprint a <work> row advances
 };
 
 // Variant holds exactly one target kind at a time
-using ActionTarget =
+using ActionRowTarget =
     std::variant<std::monostate, TakeSource, WorkedBlueprint, CraftAtStation, PutReceiver, PackagedThing>;
 
 struct Action {
@@ -74,13 +74,13 @@ struct Action {
     float duration;
     float elapsed;
 
-    ActionTarget target;  // what the target-acting row acts on
+    ActionRowTarget rowTarget;  // the target of the one row of the action that acts on one
 
     [[nodiscard]] bool hasWorkedBlueprint() const {
-        return std::holds_alternative<WorkedBlueprint>(target);
+        return std::holds_alternative<WorkedBlueprint>(rowTarget);
     }
     [[nodiscard]] const WorkedBlueprint& workedBlueprint() const {
-        return std::get<WorkedBlueprint>(target);
+        return std::get<WorkedBlueprint>(rowTarget);
     }
 };
 ```
@@ -88,7 +88,7 @@ struct Action {
 What an action does is not in the variant: it is the entry's effect rows (`<restore>`, `<consume>`, `<take>`, and
 the rest), resolved once at load into `ActionValues::effects`, which `ActionSystem` applies through one primitive per
 row kind ([Queries and chains](./queries-and-chains.md#primitive-effects)). A row names no target; the chain's `do`
-fills `Action::target` when the action starts, so the variant is engine data, not a list a modder's rows extend.
+fills `Action::rowTarget` when the action starts, so the variant is engine data, not a list a modder's rows extend.
 
 ### Why std::variant is ECS-Idiomatic
 
@@ -123,7 +123,7 @@ for (const EffectRow& row : action.values->effects) {
 
 ### Adding a target kind
 
-A new effect row kind that acts on a kind of thing no struct holds adds one struct to `ActionTarget`, named for that
+A new effect row kind that acts on a kind of thing no struct holds adds one struct to `ActionRowTarget`, named for that
 kind of thing (`TakeSource`, `PutReceiver`, `WorkedBlueprint`, `CraftAtStation`, `PackagedThing`), a
 `has...`/`...()` pair on `Action`, the chain runner's start that fills it from the `do` step's target, and a
 primitive that refuses (takes nothing, with a warning) when the action carries no such target. A row kind acting on a
@@ -144,7 +144,7 @@ What the colonist is **doing** - the activity itself with timing and state.
 ### Effect
 What **happens** - the action entry's effect rows, applied in the order written: `<restore>` moves a need,
 `<consume>` uses up a held unit, `<take>`, `<put>`, `<craft>`, and `<install>` act on the target in the action's
-`effect`, `<work>` advances a blueprint, `<spawn>` creates a thing. A row paid at the end applies when the action
+`rowTarget`, `<work>` advances a blueprint, `<spawn>` creates a thing. A row paid at the end applies when the action
 completes; one paid along applies as it goes.
 
 ---
@@ -157,7 +157,7 @@ interruptability, and effect rows; the chain's `do` sets only the context and ta
 ```cpp
 Action started = Action::fromEntry(actionEntries.of(handle));
 started.targetPosition = target.position;
-started.effect = collection; // the target data its row acts on
+started.rowTarget = source; // the TakeSource its <take> row takes from
 ```
 
 ---

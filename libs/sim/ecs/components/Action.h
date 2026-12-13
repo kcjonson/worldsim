@@ -4,7 +4,7 @@
 //
 // An action is what a colonist is doing at a location: a chain's `do` step running an action entry. The entry's rows
 // are applied in the order written; the one row that acts on a target (take, put, work, craft, install) reads that
-// target from `Action::target`, which the `do` fills when the action starts.
+// target from `Action::rowTarget`, which the `do` fills when the action starts.
 //
 // Related docs:
 // - /docs/technical/queries-and-chains.md (Actions)
@@ -213,7 +213,7 @@ namespace ecs {
 
 	/// The target of the action's one target-acting row (`take`, `put`, `work`, `craft`, or `install`), by its kind. A
 	/// row names no target; the chain's `do` supplies it when the action starts.
-	using ActionTarget = std::variant<std::monostate, TakeSource, WorkedBlueprint, CraftAtStation, PutReceiver, PackagedThing>;
+	using ActionRowTarget = std::variant<std::monostate, TakeSource, WorkedBlueprint, CraftAtStation, PutReceiver, PackagedThing>;
 
 	// ============================================================================
 	// Action Component
@@ -256,8 +256,8 @@ namespace ecs {
 		/// Whether this action can be interrupted by higher-priority tasks, as its entry says.
 		bool interruptable = true;
 
-		/// What the target-acting row acts on, by its kind.
-		ActionTarget target;
+		/// The target of the one row of the action that acts on one, by its kind.
+		ActionRowTarget rowTarget;
 
 		// --- Query methods ---
 
@@ -279,39 +279,39 @@ namespace ecs {
 		}
 
 		/// The action's target is a source a take takes from
-		[[nodiscard]] bool hasTakeSource() const { return std::holds_alternative<TakeSource>(target); }
+		[[nodiscard]] bool hasTakeSource() const { return std::holds_alternative<TakeSource>(rowTarget); }
 
 		/// The source a take takes from (call hasTakeSource() first)
-		[[nodiscard]] const TakeSource& takeSource() const { return std::get<TakeSource>(target); }
-		[[nodiscard]] TakeSource&		takeSource() { return std::get<TakeSource>(target); }
+		[[nodiscard]] const TakeSource& takeSource() const { return std::get<TakeSource>(rowTarget); }
+		[[nodiscard]] TakeSource&		takeSource() { return std::get<TakeSource>(rowTarget); }
 
 		/// The action's target is a craft at a station
-		[[nodiscard]] bool hasCraftAtStation() const { return std::holds_alternative<CraftAtStation>(target); }
+		[[nodiscard]] bool hasCraftAtStation() const { return std::holds_alternative<CraftAtStation>(rowTarget); }
 
 		/// The craft at a station (call hasCraftAtStation() first)
-		[[nodiscard]] const CraftAtStation& craftAtStation() const { return std::get<CraftAtStation>(target); }
-		[[nodiscard]] CraftAtStation&		craftAtStation() { return std::get<CraftAtStation>(target); }
+		[[nodiscard]] const CraftAtStation& craftAtStation() const { return std::get<CraftAtStation>(rowTarget); }
+		[[nodiscard]] CraftAtStation&		craftAtStation() { return std::get<CraftAtStation>(rowTarget); }
 
 		/// The action's target is a receiver a put puts into
-		[[nodiscard]] bool hasPutReceiver() const { return std::holds_alternative<PutReceiver>(target); }
+		[[nodiscard]] bool hasPutReceiver() const { return std::holds_alternative<PutReceiver>(rowTarget); }
 
 		/// The receiver a put puts into (call hasPutReceiver() first)
-		[[nodiscard]] const PutReceiver& putReceiver() const { return std::get<PutReceiver>(target); }
-		[[nodiscard]] PutReceiver&		 putReceiver() { return std::get<PutReceiver>(target); }
+		[[nodiscard]] const PutReceiver& putReceiver() const { return std::get<PutReceiver>(rowTarget); }
+		[[nodiscard]] PutReceiver&		 putReceiver() { return std::get<PutReceiver>(rowTarget); }
 
 		/// The action's target is a blueprint worked (Build, Deconstruct)
-		[[nodiscard]] bool hasWorkedBlueprint() const { return std::holds_alternative<WorkedBlueprint>(target); }
+		[[nodiscard]] bool hasWorkedBlueprint() const { return std::holds_alternative<WorkedBlueprint>(rowTarget); }
 
 		/// The blueprint worked (call hasWorkedBlueprint() first)
-		[[nodiscard]] const WorkedBlueprint& workedBlueprint() const { return std::get<WorkedBlueprint>(target); }
-		[[nodiscard]] WorkedBlueprint&		 workedBlueprint() { return std::get<WorkedBlueprint>(target); }
+		[[nodiscard]] const WorkedBlueprint& workedBlueprint() const { return std::get<WorkedBlueprint>(rowTarget); }
+		[[nodiscard]] WorkedBlueprint&		 workedBlueprint() { return std::get<WorkedBlueprint>(rowTarget); }
 
 		/// The action's target is a packaged thing, lifted or installed
-		[[nodiscard]] bool hasPackagedThing() const { return std::holds_alternative<PackagedThing>(target); }
+		[[nodiscard]] bool hasPackagedThing() const { return std::holds_alternative<PackagedThing>(rowTarget); }
 
 		/// The packaged thing (call hasPackagedThing() first)
-		[[nodiscard]] const PackagedThing& packagedThing() const { return std::get<PackagedThing>(target); }
-		[[nodiscard]] PackagedThing&	   packagedThing() { return std::get<PackagedThing>(target); }
+		[[nodiscard]] const PackagedThing& packagedThing() const { return std::get<PackagedThing>(rowTarget); }
+		[[nodiscard]] PackagedThing&	   packagedThing() { return std::get<PackagedThing>(rowTarget); }
 
 		// --- Mutation methods ---
 
@@ -328,7 +328,7 @@ namespace ecs {
 			targetPosition = glm::vec2{0.0F, 0.0F};
 			startPosition = glm::vec2{0.0F, 0.0F};
 			interruptable = true;
-			target = std::monostate{};
+			rowTarget = std::monostate{};
 		}
 
 		/// An action starting, running the entry `values` (which must outlive it), with its fixed duration and

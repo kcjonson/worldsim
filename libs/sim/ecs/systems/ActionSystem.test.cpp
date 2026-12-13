@@ -69,7 +69,7 @@ Action shippedTake(const char* id, const std::string& item, uint32_t quantity, g
 	source.sourcePosition = at;
 	source.sourceDefName = sourceDefName;
 	source.destroySource = destroySource;
-	take.target = source;
+	take.rowTarget = source;
 	return take;
 }
 
@@ -83,7 +83,7 @@ Action shippedDeposit(const std::string& item, uint32_t quantity, uint64_t stora
 	receiver.itemDefName = item;
 	receiver.quantity = quantity;
 	receiver.receiverEntityId = storage;
-	deposit.target = receiver;
+	deposit.rowTarget = receiver;
 	return deposit;
 }
 
@@ -379,7 +379,7 @@ TEST(ActionFromEntryTest,ActionClear) {
 	EXPECT_FLOAT_EQ(action.duration, 0.0F);
 	EXPECT_FLOAT_EQ(action.elapsed, 0.0F);
 	EXPECT_EQ(action.values, nullptr); // No entry runs
-	EXPECT_TRUE(std::holds_alternative<std::monostate>(action.target)); // Target reset to monostate
+	EXPECT_TRUE(std::holds_alternative<std::monostate>(action.rowTarget)); // Row target reset to monostate
 	EXPECT_EQ(action.context.consumedDefNameId, 0U);					// The food it set out to eat is gone with it
 }
 

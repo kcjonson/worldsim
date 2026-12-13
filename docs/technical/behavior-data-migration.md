@@ -79,8 +79,8 @@ All of it is on `main` and on this branch.
   walk ends where the movement does. With no option at all the colonist holds with no task, its reason "Waiting for the
   area to settle", and decides at the interval. `putDownUnwantedArmful` is the idle hands rule, run at any
   idle outcome (an idle row's chain or the hold).
-- Actions: `components/Action.h` (`Action::fromEntry`, the `ActionTarget` variant, one struct per kind of thing a row
-  acts on), `systems/ActionSystem.cpp` and
+- Actions: `components/Action.h` (`Action::fromEntry`, the `ActionRowTarget` variant held in `Action::rowTarget`, one
+  struct per kind of thing a row acts on), `systems/ActionSystem.cpp` and
   `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp` (`headTo`, the row
   primitives `applyTake`, `applyPut`, `applyCraft`, `applyInstall`, and the work's, the craft's readiness, `craftReady`
   and `craftInputsHeld`); since ticket 41
@@ -1230,8 +1230,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 41. Craft.
     - Built: the craft work entry, the fixed-duration `craft` action with the `<craft>` effect, the
       slot claim.
-    - Deleted: the craft options, `startCraftAction`, `CraftingEffect`, the craft fields,
-      `recordCraftSlotClaim`.
+    - Deleted: the craft options, `startCraftAction`, the craft fields, `recordCraftSlotClaim`. The `<craft>` row's
+      target struct stays (`CraftAtStation`), as the design note below says.
     - Must pass: `AStationsSlotIsHeldByTheCrafterThatSelectedIt`,
       `MultiUnitCraftWithFetchedAndHarvestedInputsCompletes`, `CraftFetchCountsTowardTheCraftRoot`,
       `TheLastUnitOfAnIngredientIsFetchedOnce`, `CraftDepositMetersToRecipeNeedAndKeepsSurplus`, the
@@ -3012,7 +3012,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         (`ecs::testing::holdChain`); a pure-data fake read only by the claim index, the services, or the panels may hold
         `depth = 1` alone.
       - Done in the third change, no behavior change: the target variant is named by the kind of thing each struct
-        holds. `ActionEffect` became `ActionTarget` and `Action::effect` became `Action::target`; `CollectionEffect`
+        holds. `ActionEffect` became `ActionRowTarget` and `Action::effect` became `Action::rowTarget` (apart
+        from `assets::ActionTarget`, the kind an action's `on` matches); `CollectionEffect`
         became `TakeSource`, `DepositEffect` `PutReceiver` (its `storageEntityId` `receiverEntityId`, since the
         receiver may be a station or a blueprint), `ProgressEffect` `WorkedBlueprint`, `CraftingEffect`
         `CraftAtStation` (`CraftReady::effect` `CraftReady::craft`), and `PlacePackagedEffect` `PackagedThing`, with

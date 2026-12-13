@@ -10979,7 +10979,7 @@ namespace ecs::test {
 		put.quantity = 3;
 		put.receiverEntityId = static_cast<uint64_t>(container);
 		deposit.targetPosition = at;
-		deposit.target = put;
+		deposit.rowTarget = put;
 		*world->getComponent<Action>(knower) = deposit;
 		actions.update(0.1F);
 		actions.update(2.0F);
@@ -10996,7 +10996,7 @@ namespace ecs::test {
 		take.destroySource = false;
 		take.sourceStorageId = static_cast<uint64_t>(container);
 		withdraw.targetPosition = at;
-		withdraw.target = take;
+		withdraw.rowTarget = take;
 		*world->getComponent<Action>(knower) = withdraw;
 		actions.update(0.1F);
 		actions.update(2.0F);

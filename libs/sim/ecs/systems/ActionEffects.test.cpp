@@ -414,7 +414,7 @@ namespace ecs::test {
 		take.itemDefName = "Berry";
 		take.quantity = 2;
 		take.sourceStorageId = container;
-		lift.target = take;
+		lift.rowTarget = take;
 		start(bob, lift);
 		world->update(1.0F);
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 2U);
@@ -425,7 +425,7 @@ namespace ecs::test {
 		put.itemDefName = "Berry";
 		put.quantity = 2;
 		put.receiverEntityId = container;
-		stow.target = put;
+		stow.rowTarget = put;
 		start(bob, stow);
 		world->update(1.0F);
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 0U);
@@ -469,7 +469,7 @@ namespace ecs::test {
 			Action			action = Action::fromEntry(values);
 			WorkedBlueprint worked;
 			worked.targetEntityId = blueprint;
-			action.target = worked;
+			action.rowTarget = worked;
 			return action;
 		};
 		const auto blueprint = [this](EntityID entity) {
@@ -535,7 +535,7 @@ namespace ecs::test {
 			craft.stationEntityId = station;
 			craft.inputs = {{"Stick", 2}, {"Stone", 1}};
 			craft.outputs = {{"Berry", 1}};
-			action.target = craft;
+			action.rowTarget = craft;
 			return action;
 		};
 		const EntityID bob = createColonist();
@@ -625,7 +625,7 @@ namespace ecs::test {
 		PackagedThing place;
 		place.packagedEntityId = shelf;
 		place.targetPosition = {5.0F, 5.0F};
-		settle.target = place;
+		settle.rowTarget = place;
 		start(bob, settle);
 		world->update(1.0F);
 		EXPECT_FALSE(world->hasComponent<Packaged>(shelf));

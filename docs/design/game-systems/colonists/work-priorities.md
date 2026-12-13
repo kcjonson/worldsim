@@ -168,15 +168,15 @@ def select_work_task(colonist, registry, config):
     # Filter to tasks this colonist can do
     candidate_tasks = []
     for task in all_tasks:
-        work_type = task.work_entry  # the work entry (work/*.xml) the option comes from
+        work_entry = task.work_entry  # the work entry (work/*.xml) the option comes from
 
-        # Check if work type is enabled for this colonist
-        if not colonist.work_priorities.is_enabled(work_type):
+        # Check if the entry's work category is enabled for this colonist
+        if not colonist.work_priorities.is_enabled(work_entry.category):
             continue
 
         # Check skill requirement
-        if work_type.skillRequired:
-            if not colonist.skills.meets_requirement(work_type.skillRequired, work_type.minSkillLevel):
+        if work_entry.skillRequired:
+            if not colonist.skills.meets_requirement(work_entry.skillRequired, work_entry.minSkillLevel):
                 continue
 
         candidate_tasks.append(task)
