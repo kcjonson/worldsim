@@ -25,8 +25,8 @@ using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::s
 
 /// Convert a Selection variant into panel content.
 /// Returns std::nullopt for NoSelection (panel should hide).
-/// @param constructionWorld Topology store for Foundation/WallSegment selection (nullable).
-/// @param onDemolish Callback for a foundation's Demolish foundation (or Cancel) button (nullable).
+/// Colonists, foundations, and rooms answer std::nullopt here: EntityInfoModel::refresh adapts them directly.
+/// @param constructionWorld Topology store for WallSegment/Opening/FloorRemoval selection (nullable).
 /// @param onDemolishWallSegment Callback for a wall segment's Demolish segment (or Cancel) button (nullable).
 /// @param onDemolishOpening Callback for an opening's Demolish (or Cancel) button (nullable).
 [[nodiscard]] std::optional<PanelContent> adaptSelection(
@@ -35,7 +35,6 @@ using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::s
 	const assets::AssetRegistry&		   registry,
 	const ResourceQueryCallback&				   queryResources = {},
 	const construction::ConstructionWorld* constructionWorld = nullptr,
-	const std::function<void()>&				   onDemolish = {},
 	const std::function<void()>&				   onDemolishWallSegment = {},
 	const std::function<void()>&				   onDemolishOpening = {}
 );
@@ -90,8 +89,8 @@ struct FoundationActions {
 /// Convert a selected construction foundation into panel content.
 /// Pulls material/area/state from the ConstructionWorld and build progress from
 /// the ECS StructureBlueprint on the foundation's mirror entity; a built one reads its
-/// hit points, its material's beauty, the walls and openings on it, and the rooms its
-/// walls bound. Buttons are conditional (ActionButtonSlot has no disabled flag, so a
+/// hit points, its material's beauty, the walls and openings on it, and the rooms over its
+/// floor. Buttons are conditional (ActionButtonSlot has no disabled flag, so a
 /// button that doesn't apply is left out or swapped): Modify on a blueprint or a Built
 /// foundation, but not on one being demolished or on a pending extension, and
 /// "Demolish building" (the cascade) in place of "Demolish foundation" while walls stand
@@ -101,13 +100,13 @@ struct FoundationActions {
 /// @param constructionWorld Topology store (geometry, material, state, hosted walls).
 /// @param selection The selected foundation.
 /// @param actions Button callbacks (null callbacks drop their button).
-/// @param rooms The room records, for the count of rooms its walls bound.
+/// @param rooms The room records, for the count of rooms whose area shares area with its floor.
 [[nodiscard]] PanelContent adaptFoundation(
 	const ecs::World&							   world,
 	const construction::ConstructionWorld& constructionWorld,
 	const FoundationSelection&					   selection,
 	const FoundationActions&					   actions,
-	std::span<const ecs::RoomDetectionSystem::RoomRecord> rooms = {}
+	std::span<const ecs::RoomDetectionSystem::RoomRecord> rooms
 );
 
 /// Convert a selected wall segment into panel content.
@@ -167,12 +166,13 @@ struct FoundationActions {
 
 /// Convert a selected room into read-only panel content. Name + area come from the
 /// RoomDetectionSystem record (the source of truth for room geometry; the Room ECS
-/// component carries no polygon); the enclosing walls, their material, the built
-/// openings in them, and the floor material of the foundations they stand on come from
-/// the Room component's boundingSegmentIds on the record's mirror entity. Rooms have NO
+/// component carries no polygon); the enclosing walls, their material, and the built
+/// openings in them come from the Room component's boundingSegmentIds on the record's
+/// mirror entity, and the floor material from the built foundations under the room's
+/// area (left out when none lies under it). Rooms have NO
 /// demolish action -- only their walls do -- so there are no action callbacks.
 /// @param world ECS world (for the Room component).
-/// @param constructionWorld Topology store (the walls, their openings and host foundations).
+/// @param constructionWorld Topology store (the walls, their openings, and the foundations).
 /// @param record The room record resolved by roomId by the caller.
 [[nodiscard]] PanelContent adaptRoom(
 	const ecs::World&							 world,

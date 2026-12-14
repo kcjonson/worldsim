@@ -50,7 +50,7 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 12. Pick Build, then Wall: the strip shows the material and thickness cards and no Rectangle or Freeform cards.
 13. Pick Build, then Door, and move the pointer to (45, 12): the strip reads "Opening: Door" with no Rectangle or Freeform cards, the key guide lists two rows, "Click a wall" and "Esc / Right-click", and `status.hint` is "no wall in range". Pick Window: the same with "Opening: Window".
 14. Move the pointer out of the window (`ev=move,-5,-5`, raw window pixels, not a world point): `followingPointer` is false and `status.hint` is "Hover a wall". Move back over the ground: "no wall in range". Press Esc: `tool` is `none`.
-15. Click the foundation at (43, 11), and again if a tree on the spot takes the first click: its panel shows Modify and Demolish.
+15. Click the foundation at (43, 11), and again if a tree on the spot takes the first click: its panel shows Modify and Cancel.
     - Pick Modify: `tool` is `foundationModify`, `modify.target` is the foundation's id and `modify.subtract` false.
     - `status.hint` is "Start on the foundation's edge" and the foundation's outline is highlighted.
     - The strip reads "Modify foundation (wood)" with the Add and Subtract cards, Add picked, and no Rectangle, Freeform, or material cards.
@@ -124,7 +124,7 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 82. Make a built foundation (`/api/dev/foundation?pts=40,40;46,40;46,46;40,46&material=Wood&built=1`), note its id, BUILT_ID, and its `corners` (four).
 83. Click it at (43, 43) and pick Modify.
 84. Click (46, 41), (49, 41) and (49, 45), then (46, 45): a toast reads "Extension placed", `?what=construction` lists a new foundation blueprint with `"area":12` that merges into BUILT_ID, and BUILT_ID's `corners` are still its four.
-85. Press Esc twice, click the extension at (47.5, 43) and pick Demolish: the extension goes, and BUILT_ID's `corners` are still its four.
+85. Press Esc twice, click the extension at (47.5, 43) and pick Cancel: the extension goes, and BUILT_ID's `corners` are still its four.
 86. Click BUILT_ID at (43, 43), pick Modify, and draw the extension of step 84 again: "Extension placed". Complete it (`/api/dev/complete?id=<its entity>`): `?what=construction` no longer lists it, and BUILT_ID reads `"area":48` with eight corners.
 87. Pick the Subtract card and move to (43, 40), on BUILT_ID's south edge: `verdict.valid` is true, a cut on a built floor starts there ([scenario 30](./30-cut-a-built-foundation.md) carries it through).
 88. Press Esc until `tool` is `none`.

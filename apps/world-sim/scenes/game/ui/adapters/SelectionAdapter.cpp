@@ -6,6 +6,7 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
+#include <boolean/RingBoolean.h>
 #include <cassert>
 #include <construction/ConstructionValidator.h>
 #include <core/Vec2i64.h>
@@ -50,12 +51,11 @@ namespace world_sim {
 		const assets::AssetRegistry&		   registry,
 		const ResourceQueryCallback&				   queryResources,
 		const construction::ConstructionWorld* constructionWorld,
-		const std::function<void()>&				   onDemolish,
 		const std::function<void()>&				   onDemolishWallSegment,
 		const std::function<void()>&				   onDemolishOpening
 	) {
 		return std::visit(
-			[&world, &registry, &queryResources, constructionWorld, &onDemolish, &onDemolishWallSegment, &onDemolishOpening](auto&& sel)
+			[&world, &registry, &queryResources, constructionWorld, &onDemolishWallSegment, &onDemolishOpening](auto&& sel)
 				-> std::optional<PanelContent> {
 				using T = std::decay_t<decltype(sel)>;
 				if constexpr (std::is_same_v<T, NoSelection>) {
@@ -68,10 +68,10 @@ namespace world_sim {
 				} else if constexpr (std::is_same_v<T, WorldEntitySelection>) {
 					return adaptWorldEntity(registry, sel, queryResources);
 				} else if constexpr (std::is_same_v<T, FoundationSelection>) {
-					if (constructionWorld == nullptr || constructionWorld->get(sel.id) == nullptr) {
-						return std::nullopt;
-					}
-					return adaptFoundation(world, *constructionWorld, sel, {.onDemolish = onDemolish});
+					// A foundation's panel counts the rooms on it from the RoomDetectionSystem records (not available
+					// on this path); EntityInfoModel::refresh calls adaptFoundation directly. This arm just keeps the
+					// visit exhaustive.
+					return std::nullopt;
 				} else if constexpr (std::is_same_v<T, WallSegmentSelection>) {
 					if (constructionWorld == nullptr || constructionWorld->getSegment(sel.id) == nullptr) {
 						return std::nullopt;
@@ -454,21 +454,33 @@ namespace world_sim {
 			}
 		}
 
-		// The rooms a wall on `foundation` bounds, a room across a seam counting on both foundations.
-		std::size_t roomsBoundedOn(
-			const ecs::World&									   world,
-			const construction::ConstructionWorld&				   constructionWorld,
-			construction::FoundationId							   foundation,
-			std::span<const ecs::RoomDetectionSystem::RoomRecord> rooms
-		) {
-			return static_cast<std::size_t>(std::count_if(rooms.begin(), rooms.end(), [&](const ecs::RoomDetectionSystem::RoomRecord& record) {
-				const ecs::Room* room = world.getComponent<ecs::Room>(record.entity);
-				return room != nullptr &&
-					   std::any_of(room->boundingSegmentIds.begin(), room->boundingSegmentIds.end(), [&](construction::SegmentId wall) {
-						   const construction::WallSegment* segment = constructionWorld.getSegment(wall);
-						   return segment != nullptr && segment->hostFoundation == foundation;
-					   });
-			}));
+		// "Standard (0.20 m)": the topology stores the preset NAME; the meters value resolves through the registry
+		// (the same lookup the band render and hit-test use).
+		std::string thicknessText(const construction::WallSegment& wall) {
+			std::ostringstream text;
+			text << wall.thicknessPreset;
+			if (const auto* preset = assets::ConstructionRegistry::Get().getThicknessPreset(wall.material, wall.thicknessPreset);
+				preset != nullptr) {
+				text << " (" << std::fixed << std::setprecision(2) << preset->thicknessMeters << " m)";
+			}
+			return text.str();
+		}
+
+		// Whether the built floor of `foundation` shares area with room `record`, the rooms inside it (its holes) left
+		// out. Sharing only an edge is not sharing area.
+		bool floorUnderRoom(const construction::Foundation& foundation, const ecs::RoomDetectionSystem::RoomRecord& record) {
+			if (foundation.state != construction::FoundationState::Built || !geometry::ringsInteriorOverlap(foundation.ring, record.ring)) {
+				return false;
+			}
+			if (record.holes.empty()) {
+				return true;
+			}
+			std::vector<std::vector<geometry::Ring>> rooms;
+			rooms.reserve(record.holes.size());
+			for (const geometry::Ring& hole : record.holes) {
+				rooms.push_back({hole});
+			}
+			return !geometry::regionOfFills({{foundation.ring}, {record.ring}}, rooms).empty();
 		}
 	} // namespace
 
@@ -532,7 +544,10 @@ namespace world_sim {
 			}
 			const std::string walls = wallsStandingText(constructionWorld.segmentsOnFoundation(selection.id), constructionWorld);
 			content.slots.push_back(TextSlot{"Walls", walls.empty() ? std::string{"none"} : walls});
-			content.slots.push_back(TextSlot{"Rooms", std::to_string(roomsBoundedOn(world, constructionWorld, selection.id, rooms))});
+			const auto roomsOnFloor = std::count_if(rooms.begin(), rooms.end(), [foundation](const ecs::RoomDetectionSystem::RoomRecord& record) {
+				return floorUnderRoom(*foundation, record);
+			});
+			content.slots.push_back(TextSlot{"Rooms", std::to_string(roomsOnFloor)});
 		}
 
 		// Modify. Like Demolish below, a button that doesn't apply is left out
@@ -587,17 +602,8 @@ namespace world_sim {
 
 		content.slots.push_back(TextSlot{"Material", material});
 
-		// Thickness: the topology stores the preset NAME; resolve the meters value
-		// through the registry (same lookup the band render and hit-test use).
 		if (segment != nullptr) {
-			const auto* preset =
-				assets::ConstructionRegistry::Get().getThicknessPreset(segment->material, segment->thicknessPreset);
-			std::ostringstream thicknessText;
-			thicknessText << segment->thicknessPreset;
-			if (preset != nullptr) {
-				thicknessText << " (" << std::fixed << std::setprecision(2) << preset->thicknessMeters << " m)";
-			}
-			content.slots.push_back(TextSlot{"Thickness", thicknessText.str()});
+			content.slots.push_back(TextSlot{"Thickness", thicknessText(*segment)});
 		}
 
 		// Length from the segment's two vertices (integer mm -> meters).
@@ -675,8 +681,9 @@ namespace world_sim {
 		if (type != nullptr) {
 			content.slots.push_back(TextSlot{"Pathable", type->pathable ? "Yes" : "No"});
 		}
-		if (opening != nullptr) {
-			content.slots.push_back(TextSlot{"Wall", "Wall #" + std::to_string(opening->segment)});
+		if (const construction::WallSegment* wall = opening != nullptr ? constructionWorld.getSegment(opening->segment) : nullptr;
+			wall != nullptr) {
+			content.slots.push_back(TextSlot{"Wall", wall->material + ", " + thicknessText(*wall)});
 		}
 
 		const bool built = (opening != nullptr && opening->state == construction::FoundationState::Built);
@@ -770,26 +777,31 @@ namespace world_sim {
 		content.slots.push_back(TextSlot{"Area", areaText(record.area)});
 
 		// The walls come from the Room ECS component on the record's mirror entity: it carries the bounding segment
-		// ids, the record does not. A record whose entity has been destroyed shows no walls. The floor is the
-		// foundations those walls stand on, a room across a seam standing on two.
+		// ids, the record does not. A record whose entity has been destroyed shows no walls.
 		const ecs::Room* room = world.getComponent<ecs::Room>(record.entity);
 		if (room != nullptr) {
 			content.slots.push_back(TextSlot{"Enclosing walls", std::to_string(room->boundingSegmentIds.size())});
 			std::vector<std::string> wallMaterials;
-			std::vector<std::string> floorMaterials;
 			for (const construction::SegmentId wall : room->boundingSegmentIds) {
-				const construction::WallSegment* segment = constructionWorld.getSegment(wall);
-				if (segment == nullptr) {
-					continue;
-				}
-				wallMaterials.push_back(segment->material);
-				if (const construction::Foundation* host = constructionWorld.get(segment->hostFoundation); host != nullptr) {
-					floorMaterials.push_back(host->material);
+				if (const construction::WallSegment* segment = constructionWorld.getSegment(wall); segment != nullptr) {
+					wallMaterials.push_back(segment->material);
 				}
 			}
-			content.slots.push_back(TextSlot{"Wall material", namesText(wallMaterials)});
+			if (!wallMaterials.empty()) {
+				content.slots.push_back(TextSlot{"Wall material", namesText(wallMaterials)});
+			}
 			const std::string openings = builtOpeningsText(room->boundingSegmentIds, constructionWorld);
 			content.slots.push_back(TextSlot{"Openings", openings.empty() ? std::string{"none"} : openings});
+		}
+
+		// The floor is every built foundation under the room's area, whichever foundation its walls stand on.
+		std::vector<std::string> floorMaterials;
+		for (const construction::Foundation& foundation : constructionWorld.foundations()) {
+			if (floorUnderRoom(foundation, record)) {
+				floorMaterials.push_back(foundation.material);
+			}
+		}
+		if (!floorMaterials.empty()) {
 			content.slots.push_back(TextSlot{"Floor material", namesText(floorMaterials)});
 		}
 
