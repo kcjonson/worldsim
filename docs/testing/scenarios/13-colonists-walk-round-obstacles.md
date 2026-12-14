@@ -1,7 +1,7 @@
 # Scenario 13: colonists walk round obstacles
 
 **Status:** ready  
-**Last verified:** 2026-11-12, steps 6 and 8 rewritten and run 2026-11-13, step 11 added 2026-12-04 and its wandering part (from setting his needs on) run that day, steps 13 to 18 added and run 2026-12-14
+**Last verified:** 2026-11-12, steps 6 and 8 rewritten and run 2026-11-13, step 11 added 2026-12-04 and its wandering part (from setting his needs on) run that day, steps 13 to 20 added and run 2026-12-14
 
 A colonist walks into fresh dense ground and goes round the obstacles, and panning the camera away
 changes nothing. The nav mesh ends at the meshed area, the union of every mover's limit, and grows as they walk. Spec: [nav-mesh-variable-resolution.md](../../technical/nav-mesh-variable-resolution.md)
@@ -11,7 +11,7 @@ changes nothing. The nav mesh ends at the meshed area, the union of every mover'
 
 ## Steps
 
-Build `world-sim` (RelWithDebInfo), launch it with `--background --no-settings` and no other flags, click Enter Expedition, then Quick Start. The dev server is on 127.0.0.1:8081. A camera jump is `curl.exe "http://127.0.0.1:8081/api/control?action=camera&x=<x>&y=<y>&zoom=<z>"`. Quick Start lands in a forest by a river. Player visibility is on: ground nobody has seen is black, and a move order onto it walks the colonist to the edge of seen ground (scenario 14). Steps 3 to 5 and 10 want orders to land where clicked, so they run with reveal on (`curl.exe "http://127.0.0.1:8081/api/dev/reveal?on=1"`), and steps 6 to 9 with it off (`...reveal?on=0`). Steps 15, 16, and 18 order him to a point by a camera jump onto it at zoom 3 and a right-click at the middle of the window.
+Build `world-sim` (RelWithDebInfo), launch it with `--background --no-settings` and no other flags, click Enter Expedition, then Quick Start. The dev server is on 127.0.0.1:8081. A camera jump is `curl.exe "http://127.0.0.1:8081/api/control?action=camera&x=<x>&y=<y>&zoom=<z>"`. Quick Start lands in a forest by a river. Player visibility is on: ground nobody has seen is black, and a move order onto it walks the colonist to the edge of seen ground (scenario 14). Steps 3 to 5 and 10 want orders to land where clicked, so they run with reveal on (`curl.exe "http://127.0.0.1:8081/api/dev/reveal?on=1"`), and steps 6 to 9 with it off (`...reveal?on=0`). Steps 15, 16, and 18 to 20 order him to a point by a camera jump onto it at zoom 3 and a right-click at the middle of the window.
 
 1. Read the colonists (`curl.exe "http://127.0.0.1:8081/api/state?what=colonists"`: Bob's `id`, `x` and `y` as BID, BX, BY), select him (`curl.exe "http://127.0.0.1:8081/api/dev/select?colonist=<BID>"`), click Draft in his panel, and `...camera&x=<BX>&y=<BY>&zoom=3`: his task reads "Controlled".
 2. Right-click a spot in the forest about 40 m from Bob, away from the river and the other colonists: a marker shows, he walks there going round every trunk on the way, never through one, and never stops dead or steps back as trees come in ahead of him.
@@ -29,6 +29,8 @@ Build `world-sim` (RelWithDebInfo), launch it with `--background --no-settings` 
 14. Lay a built wall 10 m long from 2 m east of him at a slant, free at both ends (`curl.exe "http://127.0.0.1:8081/api/dev/walls?pts=<BX+2>,<BY>;<BX+7>,<BY+8.66>&close=0"`): `what=construction` lists it `Built`, its far end at <BX+7>,<BY+8.66>.
 15. Order him to P1, at <BX+5.2>,<BY+8.54> (1.5 m to one side of the wall, level with a spot on it 1 m short of its far end): he arrives, and his `what=colonists` entry reads `"movement":{"active":false` within 0.15 m of the marker.
 16. Order him to P2, at <BX+7.8>,<BY+7.04> (1.5 m to the other side, level with the same spot), then to P1, four times each way: he goes round the far end and arrives the same way every time, and never stands still with `movement.active` true.
-17. Lay a built Wood floor 12 m long east of the wall (`curl.exe "http://127.0.0.1:8081/api/dev/foundation?pts=<BX+10>,<BY-1>;<BX+22>,<BY-1>;<BX+22>,<BY+1>;<BX+10>,<BY+1>&material=Wood&built=1"`): `what=construction` lists it `Built`.
-18. Order him to <BX+11>,<BY>, then across the floor to <BX+21>,<BY>, reading `what=colonists` while he walks: `movement.floorSpeedScale` reads 1.15 while he is on the floor and 1 off it, and the 10 m crossing takes about 265 game seconds by `what=time`'s `simulationSeconds`, where 10 m of bare ground takes 300.
-19. `curl.exe "http://127.0.0.1:8081/api/control?action=exit"`.
+17. Lay a built Wood floor 12 m long east of the wall (`curl.exe "http://127.0.0.1:8081/api/dev/foundation?pts=<BX+10>,<BY-1>;<BX+22>,<BY-1>;<BX+22>,<BY+1>;<BX+10>,<BY+1>&material=Wood&built=1"`): `what=construction` lists it `Built`. Bob is still drafted from step 13; don't click Draft again, which releases him.
+18. Order him to <BX+8>,<BY>, 2 m west of the floor: he arrives, and his `movement.floorSpeedScale` reads 1.
+19. Order him to <BX+21>,<BY>, across the floor: `movement.floorSpeedScale` reads 1 until he steps onto the floor at <BX+10>, then 1.15 until he stops.
+20. Order him to <BX+11>,<BY>, 10 m back along the floor, reading `what=colonists` and `what=time` together as fast as they answer: from the first reading with `movement.active` true to the first with it false, `simulationSeconds` moves 240 to 262 game seconds (5 to 20 more if timed from the order; a late first reading shortens it), where 10 m of bare ground takes about 300.
+21. `curl.exe "http://127.0.0.1:8081/api/control?action=exit"`.

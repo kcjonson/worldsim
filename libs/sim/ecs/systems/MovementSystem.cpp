@@ -9,10 +9,7 @@
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
 
-#include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
-#include <nav/NavCoords.h>
-#include <predicates/Predicates.h>
 
 #include <numbers>
 
@@ -40,51 +37,8 @@ float clampStepSpeed(float speed, float distance, float scaledDt, bool fastForwa
 }
 }  // namespace
 
-void MovementSystem::setConstructionWorld(const construction::ConstructionWorld* world) {
-    constructionWorld = world;
-    floorsRead = false;
-    builtFloors.clear();
-}
-
-void MovementSystem::refreshFloors() {
-    if (constructionWorld == nullptr || (floorsRead && floorsVersion == constructionWorld->version())) {
-        return;
-    }
-    floorsRead = true;
-    floorsVersion = constructionWorld->version();
-    builtFloors.clear();
-    for (const construction::Foundation& foundation : constructionWorld->foundations()) {
-        if (foundation.state != construction::FoundationState::Built || foundation.ring.empty()) {
-            continue;
-        }
-        const assets::MaterialDef* material = assets::ConstructionRegistry::Get().getMaterial(foundation.material);
-        if (material == nullptr || material->speedModifier == 1.0F) {
-            continue;
-        }
-        BuiltFloor floor{.lowCorner = foundation.ring.front(), .highCorner = foundation.ring.front(), .ring = foundation.ring,
-                         .speedModifier = material->speedModifier};
-        for (const geometry::Vec2i64& corner : foundation.ring) {
-            floor.lowCorner = {std::min(floor.lowCorner.x, corner.x), std::min(floor.lowCorner.y, corner.y)};
-            floor.highCorner = {std::max(floor.highCorner.x, corner.x), std::max(floor.highCorner.y, corner.y)};
-        }
-        builtFloors.push_back(std::move(floor));
-    }
-}
-
 float MovementSystem::floorSpeedScale(glm::vec2 position) const {
-    if (builtFloors.empty()) {
-        return 1.0F;
-    }
-    const geometry::Vec2i64 point = nav::toMm(position);
-    for (const BuiltFloor& floor : builtFloors) {
-        if (point.x < floor.lowCorner.x || point.y < floor.lowCorner.y || point.x > floor.highCorner.x || point.y > floor.highCorner.y) {
-            continue;
-        }
-        if (geometry::pointInPolygon(point, floor.ring) != geometry::PointInPolygon::Outside) {
-            return floor.speedModifier;
-        }
-    }
-    return 1.0F;
+    return constructionWorld != nullptr ? constructionWorld->floorSpeedModifierAt(position) : 1.0F;
 }
 
 void MovementSystem::update(float deltaTime) {
@@ -95,7 +49,6 @@ void MovementSystem::update(float deltaTime) {
     const float scaledDt = deltaTime * world->getSystem<TimeSystem>().speedScale();
     const bool  fastForward = scaledDt > deltaTime;
     const NavigationSystem* nav = world->tryGetSystem<NavigationSystem>();
-    refreshFloors();
 
     // Intermediate-waypoint advance radius: a colonist need only get near a corner
     // before turning toward the next one, so this is looser than the final arrival.

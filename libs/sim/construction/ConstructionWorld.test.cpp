@@ -2,10 +2,12 @@
 
 #include "FloorShape.h"
 
+#include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 namespace cw = construction;
 using cw::CommitResult;
@@ -236,6 +238,34 @@ TEST(ConstructionWorldTests, APointOnASharedEdgeIsOnBothAndFoundationAtTieBreaks
 	ASSERT_NE(end, nullptr);
 	EXPECT_TRUE(world.vertexOnFoundation(*end, first.id));
 	EXPECT_FALSE(world.vertexOnFoundation(*end, second.id));
+}
+
+// The floor under a point is the topmost Built foundation there, by foundationAt's tie-break among the built
+// ones, and its speed modifier is its material's; a blueprint is not floor, and off every built floor it is 1.
+TEST(ConstructionWorldTests, FloorSpeedModifierIsTheTopmostBuiltFloors) {
+	assets::ConstructionRegistry::Get().clear();
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+	const assets::MaterialDef* wood = assets::ConstructionRegistry::Get().getMaterial("Wood");
+	ASSERT_NE(wood, nullptr);
+
+	ConstructionWorld  world;
+	const CommitResult first = world.commitFoundation(box(0, 0, 4000, 4000), "Wood");
+	const CommitResult second = world.commitFoundation(box(4000, 0, 8000, 4000), "Wood");
+	ASSERT_TRUE(first.ok());
+	ASSERT_TRUE(second.ok());
+	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({2.0F, 2.0F}), 1.0F) << "a blueprint is not floor";
+
+	ASSERT_TRUE(world.setState(first.id, FoundationState::Built));
+	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({2.0F, 2.0F}), wood->speedModifier);
+	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({0.0F, 2.0F}), wood->speedModifier) << "on the outline";
+	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({6.0F, 2.0F}), 1.0F) << "the blueprint beside it";
+	EXPECT_EQ(world.foundationAt({4000, 2000}), second.id);
+	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({4.0F, 2.0F}), wood->speedModifier) << "the shared edge's only built floor";
+	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({9.0F, 9.0F}), 1.0F) << "off every floor";
+
+	ASSERT_TRUE(world.removeFoundation(first.id));
+	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({2.0F, 2.0F}), 1.0F) << "a removed floor";
+	assets::ConstructionRegistry::Get().clear();
 }
 
 // ============================================================================

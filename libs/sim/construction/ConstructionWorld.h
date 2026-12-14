@@ -350,6 +350,11 @@ namespace construction {
 		// committed foundation), which is deterministic and matches "topmost".
 		FoundationId foundationAt(const geometry::Vec2i64& point) const;
 
+		// The walking speed modifier of the built floor under `meters`, its material's speedModifier: the
+		// topmost Built foundation there by foundationAt's tie-break, 1 where none is. A blueprint is not
+		// floor. Modifiers are read from the construction registry when the world's version moves, not per call.
+		float floorSpeedModifierAt(::cedar::Vec2 meters) const;
+
 		// Whether `point` is on foundation `id`, its outline included. Where foundations meet, a point on the
 		// shared edge is on both.
 		bool isOnFoundation(FoundationId id, const geometry::Vec2i64& point) const;
@@ -548,9 +553,25 @@ namespace construction {
 		// Does NOT bump the version; the enclosing commit owns that.
 		VertexId splitSegmentAt(SegmentId host, const geometry::Vec2i64& at, std::vector<SegmentId>& createdOut);
 
-		std::vector<Foundation> foundations_; // stable insertion order
-		FoundationId			nextFoundationId_ = 1;
-		std::uint64_t			version_ = 0;
+		// Each foundation's bounding box, for a cheap reject before its outline is tested, and its floor's
+		// speed modifier, rebuilt by the first query after the version moves. Read on the main thread only.
+		struct FoundationBox {
+			geometry::Vec2i64 lowCorner;
+			geometry::Vec2i64 highCorner;
+			std::size_t		  index = 0; // into foundations_
+			bool			  built = false;
+			float			  speedModifier = 1.0F;
+		};
+		// The topmost foundation at `point`, the highest id where several hold it, among the built ones only
+		// when `builtOnly`; null where none does.
+		const FoundationBox* topmostFoundationAt(const geometry::Vec2i64& point, bool builtOnly) const;
+
+		std::vector<Foundation>			   foundations_; // stable insertion order
+		mutable std::vector<FoundationBox> foundationBoxes_;
+		mutable std::uint64_t			   foundationBoxesVersion_ = 0;
+		mutable bool					   foundationBoxesRead_ = false;
+		FoundationId					   nextFoundationId_ = 1;
+		std::uint64_t					   version_ = 0;
 
 		std::vector<FloorRemoval> removals_; // stable insertion order
 		RemovalId				  nextRemovalId_ = 1;

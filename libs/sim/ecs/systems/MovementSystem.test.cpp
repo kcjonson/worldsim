@@ -231,7 +231,8 @@ TEST_F(MovementTimeScaleTest, PausedRouteHoldsStill) {
 
 // A single far waypoint is walked straight at it, arriving on it, at speed times dt a tick on bare ground and on
 // a floor still a blueprint, and at that times the floor material's speed modifier on a built floor: the same
-// walk takes the bare time divided by the modifier.
+// walk takes the bare time divided by the modifier. A floor built, or removed, while the world is wired changes
+// the pace of the next walk.
 TEST_F(MovementTimeScaleTest, SingleWaypointIsWalkedStraight) {
 	assets::ConstructionRegistry::Get().clear();
 	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
@@ -239,10 +240,12 @@ TEST_F(MovementTimeScaleTest, SingleWaypointIsWalkedStraight) {
 	ASSERT_NE(wood, nullptr);
 	ASSERT_NE(wood->speedModifier, 1.0F) << "the test needs a floor that changes the pace";
 
-	// Floors 12 m long and 2 m wide round y = 0 (built) and y = 10 (a blueprint); bare ground at y = 20.
+	// Floors 12 m long and 2 m wide round y = 0 (built), y = 10 (a blueprint), and y = 30 (built once the world is
+	// wired); bare ground at y = 20.
 	constexpr float					kBareY = 20.0F;
 	constexpr float					kBuiltY = 0.0F;
 	constexpr float					kBlueprintY = 10.0F;
+	constexpr float					kBuiltLaterY = 30.0F;
 	construction::ConstructionWorld floors;
 	const auto						floorOutline = [&](float centreY) {
 		 const std::int64_t centreMm = static_cast<std::int64_t>(centreY * 1000.0F);
@@ -252,6 +255,8 @@ TEST_F(MovementTimeScaleTest, SingleWaypointIsWalkedStraight) {
 	ASSERT_TRUE(built.ok());
 	ASSERT_TRUE(floors.setState(built.id, construction::FoundationState::Built));
 	ASSERT_TRUE(floors.commitFoundation(floorOutline(kBlueprintY), "Wood").ok());
+	const construction::CommitResult builtLater = floors.commitFoundation(floorOutline(kBuiltLaterY), "Wood");
+	ASSERT_TRUE(builtLater.ok());
 	world->getSystem<MovementSystem>().setConstructionWorld(&floors);
 
 	timeSystem->setSpeed(GameSpeed::Normal);
@@ -276,6 +281,12 @@ TEST_F(MovementTimeScaleTest, SingleWaypointIsWalkedStraight) {
 	EXPECT_EQ(walkTicks(kBlueprintY, 2.0F * kDt), bareTicks) << "a blueprint floor is bare ground to walk on";
 	const int builtTicks = walkTicks(kBuiltY, 2.0F * wood->speedModifier * kDt);
 	EXPECT_NEAR(static_cast<float>(builtTicks), static_cast<float>(bareTicks) / wood->speedModifier, 1.0F) << "the built floor's pace";
+
+	EXPECT_EQ(walkTicks(kBuiltLaterY, 2.0F * kDt), bareTicks) << "still a blueprint";
+	ASSERT_TRUE(floors.setState(builtLater.id, construction::FoundationState::Built));
+	EXPECT_EQ(walkTicks(kBuiltLaterY, 2.0F * wood->speedModifier * kDt), builtTicks) << "built while the world is wired";
+	ASSERT_TRUE(floors.removeFoundation(built.id));
+	EXPECT_EQ(walkTicks(kBuiltY, 2.0F * kDt), bareTicks) << "a removed floor is bare ground";
 
 	world->getSystem<MovementSystem>().setConstructionWorld(nullptr);
 	assets::ConstructionRegistry::Get().clear();

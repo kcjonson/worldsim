@@ -66,7 +66,7 @@ Navigation is one persistent mesh, never rebuilt: each nav update gathers what m
 | 11 | 58 | `ConstructionSystem` | Every 30th frame: blueprint lifecycle and its goals |
 | 12 | 59 | `RoomDetectionSystem` | Rebuilds rooms when the construction version moved |
 | 13 | 60 | `AIDecisionSystem` | Route upkeep for every colonist, then a decision for each colonist whose trigger fires (see Triggers) |
-| 14 | 100 | `MovementSystem` | Steers along routes at the mover's speed times the speed modifier of the built floor under him; sets Arrived at the last waypoint |
+| 14 | 100 | `MovementSystem` | Steers along routes at the mover's speed times the speed modifier of the built floor under him (`ConstructionWorld::floorSpeedModifierAt`); sets Arrived at the last waypoint |
 | 15 | 200 | `PhysicsSystem` | Integrates velocity by game-scaled dt |
 | 16 | 250 | `CollisionSystem` | Pushes agents apart, two relaxation passes |
 | 17 | 260 | `WallCollisionSystem` | Pushes agents out of built walls |
