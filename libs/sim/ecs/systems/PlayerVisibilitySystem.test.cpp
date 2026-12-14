@@ -40,6 +40,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <ecs/TestPlanetClock.test.h>
 
 using namespace ecs;
 using geometry::Vec2i64;
@@ -56,7 +57,7 @@ namespace {
 	// Vision every frame, so each frame's sight shape is the one this frame's position gives.
 	struct Colony {
 		World					world;
-		TimeSystem& clock = world.registerSystem<TimeSystem>();
+		TimeSystem& clock = world.registerSystem<TimeSystem>(testPlanetClock());
 		VisionSystem&			vision	   = world.registerSystem<VisionSystem>();
 		PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
 
@@ -828,7 +829,7 @@ namespace {
 	// MovementTarget, each frame's walk that frame's time at the game's speed.
 	struct ForestColony {
 		World					world;
-		TimeSystem&				time	   = world.registerSystem<TimeSystem>();
+		TimeSystem&				time	   = world.registerSystem<TimeSystem>(testPlanetClock());
 		VisionSystem&			vision	   = world.registerSystem<VisionSystem>();
 		NavigationSystem&		navigation = world.registerSystem<NavigationSystem>();
 		PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();

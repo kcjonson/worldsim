@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace world_sim {
 
@@ -97,7 +98,7 @@ namespace world_sim {
 			for (const std::string& error : rules.errors) {
 				ADD_FAILURE() << error;
 			}
-			time = &world.registerSystem<ecs::TimeSystem>();
+			time = &world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			thoughts = &world.registerSystem<ecs::ThoughtSystem>(rules.types, 7U);
 			colonist = spawn("Ada");
 			ASSERT_TRUE(moodConfig.loadFromFile(ecs::testing::repoHuman(), "mood.xml"));
@@ -299,9 +300,9 @@ namespace world_sim {
 		EXPECT_GT(record().revision, revision) << "a held thought ending";
 	}
 
-	TEST_F(ThoughtLogModelTest, ATimeSetDoesNotMoveWhenAThoughtArrived) {
+	TEST_F(ThoughtLogModelTest, AThoughtIsStampedWithTheClockWhenItArrives) {
 		give("slept_on_ground");
-		time->setTimeOfDay(20.0F);
+		ASSERT_TRUE(time->advanceToClock(20.0 * ecs::kSimulationSecondsPerGameHour));
 		give("very_hungry");
 		ThoughtLogModel model;
 		model.setFilter(ThoughtLogFilter::All);
@@ -468,7 +469,7 @@ namespace world_sim {
 )"};
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		ecs::World			world;
-		ecs::TimeSystem&	time = world.registerSystem<ecs::TimeSystem>();
+		ecs::TimeSystem&	time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		ecs::ThoughtSystem& thoughts = world.registerSystem<ecs::ThoughtSystem>(rules.types, 7U);
 		const ecs::EntityID colonist = world.createEntity();
 		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = "Ada"});
@@ -530,6 +531,16 @@ namespace world_sim {
 	TEST(ThoughtLogText, Dates) {
 		EXPECT_EQ(gameDateText({.day = 2, .minuteOfDay = (7 * 60) + 55}), "Day 2, 07:55");
 		EXPECT_EQ(gameDateText({.day = 1, .minuteOfDay = 0}), "Day 1, 00:00");
+	}
+
+	// On a 40-hour day the clock reads past 24: an hour is an hour of the colonists' time on every planet.
+	TEST(ThoughtLogText, ALongDayStampsHoursPastTwentyFour) {
+		ecs::World world;
+		ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClockOn(ecs::testPlanetOrbit(40.0 * ecs::kSimulationSecondsPerGameHour)));
+		ASSERT_TRUE(time.advanceToClock((31.0 * ecs::kSimulationSecondsPerGameHour) + (5.0 * ecs::kSimulationSecondsPerGameMinute)));
+		EXPECT_EQ(gameDateText(time.clockTime()), "Day 1, 31:05");
+		time.skipTime((9.0 * ecs::kSimulationSecondsPerGameHour) + 30.0);
+		EXPECT_EQ(gameDateText(time.clockTime()), "Day 2, 00:05");
 	}
 
 } // namespace world_sim

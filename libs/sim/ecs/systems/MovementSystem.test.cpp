@@ -20,6 +20,7 @@
 
 #include <memory>
 #include <utility>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs {
 namespace {
@@ -28,7 +29,7 @@ class MovementTimeScaleTest : public ::testing::Test {
   protected:
 	void SetUp() override {
 		world = std::make_unique<World>();
-		timeSystem = &world->registerSystem<TimeSystem>();
+		timeSystem = &world->registerSystem<TimeSystem>(testPlanetClock());
 		world->registerSystem<MovementSystem>();
 		world->registerSystem<PhysicsSystem>();
 	}

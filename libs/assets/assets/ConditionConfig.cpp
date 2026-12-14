@@ -74,8 +74,6 @@ namespace assets {
 						loadKind(node, source);
 					} else if (element == "TaskGroup") {
 						loadTaskGroup(node, source);
-					} else if (element == "Night") {
-						loadNight(node, source);
 					} else {
 						fail(source, "unknown element <" + std::string(element) + ">");
 					}
@@ -109,9 +107,6 @@ namespace assets {
 							checkSet(parameter.symbols);
 						}
 					}
-				}
-				if (!config.night.has_value()) {
-					fail("conditions", "no file gives <Night> hours");
 				}
 			}
 
@@ -262,36 +257,9 @@ namespace assets {
 				result.config.taskGroups.push_back(std::move(group));
 			}
 
-			void loadNight(pugi::xml_node node, const std::string& source) {
-				if (!onlyAttributes(node, {"start", "end"}, "<Night>", source, result.errors)) {
-					return;
-				}
-				ConfigReader reader(source);
-				const auto	 hourOf = [&](const char* attribute) {
-					  const float hour = reader.attributeNumber(node, "Night", attribute);
-					  if (hour < 0.0F || hour >= 24.0F) {
-						  reader.refuseAttribute("<Night>", node, attribute, "an hour from 0 up to 24");
-					  }
-					  return hour;
-				};
-				const float				 start = hourOf("start");
-				const float				 end = hourOf("end");
-				std::vector<std::string> problems = reader.takeProblems();
-				if (!problems.empty()) {
-					result.errors.insert(result.errors.end(), problems.begin(), problems.end());
-					return;
-				}
-				if (result.config.night.has_value()) {
-					LOG_INFO(Engine, "Condition <Night>: %s replaces the hours from %s", source.c_str(), nightSource.c_str());
-				}
-				result.config.night = NightHours{.start = start, .end = end};
-				nightSource = source;
-			}
-
 			ConditionConfigLoad&			   result;
 			std::map<std::string, std::string> kindSources;
 			std::map<std::string, std::string> taskGroupSources;
-			std::string						   nightSource;
 		};
 
 	} // namespace

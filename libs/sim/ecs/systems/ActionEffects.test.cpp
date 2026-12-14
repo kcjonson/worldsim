@@ -35,6 +35,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs::test {
 
@@ -123,7 +124,7 @@ namespace ecs::test {
 				registerFood("Bread", 0.2F);
 
 				world = std::make_unique<World>();
-				world->registerSystem<TimeSystem>();
+				world->registerSystem<TimeSystem>(testPlanetClock());
 				actionSystem = &world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), 42U);
 				actionSystem->addActionObserver([this](const ActionEvent& event) {
 					if (event.moment == ActionMoment::Finished) {

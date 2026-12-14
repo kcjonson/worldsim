@@ -29,6 +29,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs::test {
 
@@ -186,7 +187,7 @@ namespace ecs::test {
 				conditions::RowConditionsLoad compiled = conditions::compileRowConditions(library, vocabulary);
 				EXPECT_EQ(compiled.errors, std::vector<std::string>{});
 				rowConditions = std::move(compiled.conditions);
-				world.registerSystem<TimeSystem>();
+				world.registerSystem<TimeSystem>(testPlanetClock());
 				world.registerSystem<NeedsDecaySystem>().setRates(library, rowConditions);
 				creature = world.createEntity();
 				world.addComponent<NeedsComponent>(creature, NeedsComponent(levels));
@@ -423,7 +424,7 @@ namespace ecs::test {
 		conditions::RowConditionsLoad rowConditions = conditions::compileRowConditions(loaded.library, vocabulary);
 		ASSERT_EQ(rowConditions.errors, std::vector<std::string>{});
 		World				   world;
-		const TimeSystem&	   time = world.registerSystem<TimeSystem>();
+		const TimeSystem&	   time = world.registerSystem<TimeSystem>(testPlanetClock());
 		world.registerSystem<NeedsDecaySystem>().setRates(loaded.library, rowConditions.conditions);
 		world.registerSystem<MoodSystem>(moodConfig);
 		const EntityID	  human = world.createEntity();

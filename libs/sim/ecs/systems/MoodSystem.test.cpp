@@ -21,6 +21,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs::test {
 
@@ -116,7 +117,7 @@ namespace ecs::test {
 			for (const std::string& error : thoughtTypes.errors) {
 				ADD_FAILURE() << error;
 			}
-			time = &world.registerSystem<TimeSystem>();
+			time = &world.registerSystem<TimeSystem>(testPlanetClock());
 			thoughts = &world.registerSystem<ThoughtSystem>(thoughtTypes.types, 1U);
 			world.registerSystem<MoodSystem>(config);
 			colonist = spawnColonist();

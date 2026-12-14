@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <numbers>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace {
 
@@ -29,7 +30,7 @@ namespace {
 	class MoverRenderTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
-			world.registerSystem<ecs::TimeSystem>();
+			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			colonist = addEntity({0.0F, 0.0F}, "Test_RenderedColonist");
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Tester"});
 			ecs::joinColony(world, colonist);
@@ -128,7 +129,7 @@ namespace {
 		}
 
 		ecs::World							  world;
-		ecs::TimeSystem&					  time = world.registerSystem<ecs::TimeSystem>();
+		ecs::TimeSystem&					  time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		worldview::DynamicEntityRenderSystem& render = world.registerSystem<worldview::DynamicEntityRenderSystem>();
 	};
 
@@ -339,7 +340,7 @@ namespace {
 
 		assets::TempAssetFolder				  folder;
 		ecs::World							  world;
-		ecs::TimeSystem&					  time = world.registerSystem<ecs::TimeSystem>();
+		ecs::TimeSystem&					  time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		worldview::DynamicEntityRenderSystem& render = world.registerSystem<worldview::DynamicEntityRenderSystem>();
 		ecs::EntityID						  walker = ecs::kInvalidEntity;
 	};

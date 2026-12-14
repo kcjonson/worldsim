@@ -50,13 +50,14 @@ Three-column grid: `1fr auto 1fr`.
 
 - `◈` glyph (20px, amber, amber glow)
 - Colony name: "Hollow Reach" (Chakra Petch, 600, `--fs-md`, `--text-bright`)
-- Sub-line: "3 survivors · Sol 14" (mono, `--fs-2xs`, `--text-faint`)
+- Sub-line: "3 survivors" (mono, `--fs-2xs`, `--text-faint`)
 
 **Center — clock + speed controls**
 
 The clock displays:
 - Day number: "Day 14" (Chakra Petch, 600, `--fs-md`, `--text-bright`)
-- Time: "09:42" (mono, `--fs-md`, `--data-bright`)
+- Time: "09:42" (mono, `--fs-md`, `--data-bright`): hours and minutes since midnight in the landing's time zone, past 23 on a day longer than 24 hours ("31:05" on a 40-hour day)
+- Day dial: a small sun arc beside the time, 30 by 18 px, for the sun at the centre of the view. A thin arc over a horizon line; the sun is a dot, left to right from morning to evening by its hour angle and up and down by its height, amber while it is up, the data colour in twilight, and faint at night. Through a polar day it stays over the line, through a polar night under it. No season is shown ([Game clock](../../features/game-clock.md#the-clock-face))
 
 Below (or beside) the clock sits a speed control strip: four `<button>` elements inside an inset pill container. Speeds in order: pause, play, fast, very fast. The active speed button is amber-filled with amber glow; others are `--text-dim` on `--bg-inset`.
 

@@ -96,6 +96,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace {
 
@@ -257,7 +258,7 @@ namespace {
 	// when they do not resolve.
 	ecs::AIDecisionSystem* wiredDecisions(ecs::World& world) {
 		ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
-		world.registerSystem<ecs::TimeSystem>();
+		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 1234U);
 		if (!shippedChains().errors.empty()) {
 			return nullptr;
@@ -561,7 +562,7 @@ namespace {
 		for (auto _ : state) {
 			ecs::GoalTaskRegistry::Get().clear();
 			ecs::World			   world;
-			ecs::TimeSystem&	   time = world.registerSystem<ecs::TimeSystem>();
+			ecs::TimeSystem&	   time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
 			world.registerSystem<ecs::ActionSystem>(actions.actions, 1234U);
 			ecs::testing::wireChains(world, *library, wired);

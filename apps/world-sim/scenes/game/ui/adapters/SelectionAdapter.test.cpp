@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <variant>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace world_sim {
 
@@ -64,7 +65,7 @@ namespace world_sim {
 	TEST_F(SelectionAdapterTest, TheMoodCauseIsNamedOnlyBelowContent) {
 		ecs::testing::TestThoughtTypes types(R"(<thought id="bottled_up" label="Bottled up" importance="normal" stacks="true"><feeling is="resigned" mood="-2" hours="24"/></thought>)");
 		ASSERT_TRUE(types.errors.empty()) << ::testing::PrintToString(types.errors);
-		world.registerSystem<ecs::TimeSystem>();
+		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		world.registerSystem<ecs::ThoughtSystem>(types.types, 1U);
 		const ecs::EntityID colonist = world.createEntity();
 		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Ada"});

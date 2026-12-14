@@ -1,0 +1,32 @@
+# Scenario 35: Day and night
+
+**Status:** ready  
+**Last verified:** never run
+
+The day and the time come from the planet, and the sun is read where it is asked about: the top bar shows the day,
+the time in the landing's time zone and a day dial for the sun at the centre of the view, and each colonist's `hour`
+and `is_night` read the sun where he stands. Spec: [game-clock.md](../../design/features/game-clock.md) (WOR-749).
+
+---
+
+## Steps
+
+Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081.
+Poll `/api/state?what=colonists` until it answers 200. Pause (`/api/dev/time?speed=0`) so the clock holds still while
+you read it.
+
+1. `/api/state?what=time`: `day` is 1, `clock` is "HH:MM" within an hour of the landing's sunrise (the game starts at
+   the landing site's sunrise), `solarDaySeconds` is about 86400 on the Quick Start planet, and `view.phase` is
+   `dawn` or `day` with `view.sunElevationDeg` within a few degrees of 0.
+2. The top bar reads "Day 1" and the same HH:MM as `clock`, with the day dial beside the time: a thin arc over a
+   horizon line, the sun dot at the arc's left end near the line. No season and no "Sol" anywhere in the bar
+   (`/api/ui/tree` has `top_bar_dial` and no `top_bar_season` or `top_bar_sol`).
+3. `/api/dev/time?set=12:00`: answers ok; the top bar reads 12:00, the dial's sun stands high over the middle of the
+   arc in amber, `view.phase` is `day`, and each colonist in `what=colonists` has `isNight` false and `localHour`
+   within half an hour of 12.
+4. `/api/dev/time?set=23:00`: the top bar reads 23:00, the dial's sun is under the horizon line and dim, `view.phase`
+   is `night`, and each colonist has `isNight` true and `localHour` within half an hour of 23.
+5. `/api/dev/time?set=25:00`: a 400 that says the time is past the end of the solar day; the clock is unchanged.
+   `/api/dev/time?set=07:00`: ok, and the top bar reads "Day 2" and 07:00: the clock only goes forward.
+6. `/api/dev/time?skip=1d`: "Day 3", 07:00. `/api/dev/time?skip=90m`: 08:30. `simulationSeconds` in `what=time` has
+   grown by the time each call moved.

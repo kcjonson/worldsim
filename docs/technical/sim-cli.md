@@ -499,7 +499,7 @@ are lists over colonists and take `colonist=` to narrow to one. Item maps (`inve
 | `stations`, `storage` | today's shapes, plus `name` |
 | `entities` | named entities: `name`, `def`, `x`, `y`, `exists`, `store` (`static` or `ecs`), `resources` |
 | `events` | the event ring: `tick`, `minutes`, `kind`, `colonist`, `entity`, `detail`; `since=<tick>` |
-| `time` | `day`, `hour`, `minute`, `minutes` (since session start), `tick`, `speed`, `paused`, `season` |
+| `time` | `day`, `clock` ("HH:MM", the hours past 23 on a day longer than 24 hours), `secondsSinceMidnight`, `solarDaySeconds`, `simulationSeconds`, `tick`, `speed`, `paused`: the planet clock, as the game's `what=time` has it |
 | `timings` | per system: `meanUs`, `p99Us`, `maxUs` over ticks since the last reset, from `World::getSystemTimings`; `stepUs` and `settleUs` likewise; `reset=1` |
 | `world` | the world parameters, `shore` and nav `generation` |
 | `summary` | `colonists`, `entities` by def, `chunks`, `ticks` |

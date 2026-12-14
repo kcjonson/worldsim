@@ -79,6 +79,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace {
 
@@ -519,7 +520,7 @@ namespace {
 			ecs::GoalTaskRegistry::Get().clear();
 			ecs::World				world;
 			ecs::AIDecisionSystem&	ai = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
-			world.registerSystem<ecs::TimeSystem>();
+			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			world.registerSystem<ecs::ActionSystem>(chains->actions, 1234U);
 			ecs::testing::wireChains(world, chains->library, chains->wired);
 			wantWood(world);

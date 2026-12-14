@@ -48,7 +48,6 @@ TEST_F(ConditionConfigTest, TheShippedVocabularyLoadsClean) {
 		ADD_FAILURE() << error;
 	}
 	EXPECT_FALSE(load.config.terms.empty());
-	EXPECT_TRUE(load.config.night.has_value());
 	const std::vector<std::string>& tasks = load.config.symbolSets.at("task").names;
 	EXPECT_NE(std::ranges::find(tasks, "work"), tasks.end());
 	const std::vector<std::string>& kinds = load.config.symbolSets.at("kind").names;
@@ -56,8 +55,7 @@ TEST_F(ConditionConfigTest, TheShippedVocabularyLoadsClean) {
 }
 
 TEST_F(ConditionConfigTest, FilesInSubfoldersAddToTheSameVocabulary) {
-	write("base.xml", R"(<Symbols name="weather">rain</Symbols><Night start="20" end="6"/>
-		<Term name="weather_is" result="Truth"><Parameter type="Symbol" symbols="weather"/></Term>)");
+	write("base.xml", R"(<Symbols name="weather">rain</Symbols><Term name="weather_is" result="Truth"><Parameter type="Symbol" symbols="weather"/></Term>)");
 	write("mods/storms/more.xml", R"(<Symbols name="weather">storm</Symbols><Kind name="well" capability="drinkable"/>
 		<Term name="lightning" result="Number"/>)");
 	const ConditionConfigLoad load = loadConditionConfig(folder);
@@ -70,8 +68,7 @@ TEST_F(ConditionConfigTest, FilesInSubfoldersAddToTheSameVocabulary) {
 }
 
 TEST_F(ConditionConfigTest, MistakesAreLoadErrors) {
-	write("a.xml", R"(<Night start="20" end="6"/>
-		<Term name="bad_type" result="Boolean"/>
+	write("a.xml", R"(<Term name="bad_type" result="Boolean"/>
 		<Term name="no_set" result="Truth"><Parameter type="Symbol"/></Term>
 		<Term name="missing_set" result="Truth"><Parameter type="Symbol" symbols="nowhere"/></Term>
 		<Kind name="pond" capability="Wet"/>
@@ -97,7 +94,6 @@ TEST_F(ConditionConfigTest, MistakesAreLoadErrors) {
 }
 
 TEST_F(ConditionConfigTest, AFileDeclaringOrOpeningAnOwnedSetIsAnErrorNamingIt) {
-	write("base.xml", R"(<Night start="20" end="6"/>)");
 	for (const OwnedSymbolSet& owned : kOwnedSymbolSets) {
 		const std::string set(owned.name);
 		for (const std::string& declaration :
@@ -114,31 +110,12 @@ TEST_F(ConditionConfigTest, AFileDeclaringOrOpeningAnOwnedSetIsAnErrorNamingIt) 
 	}
 }
 
-TEST_F(ConditionConfigTest, NightHoursAreRequired) {
-	write("a.xml", R"(<Term name="calm" result="Truth"/>)");
-	EXPECT_TRUE(mentions(loadConditionConfig(folder).errors, "<Night>"));
+TEST_F(ConditionConfigTest, AMissingFolderIsAnError) {
 	EXPECT_FALSE(loadConditionConfig(folder / "missing").errors.empty());
 }
 
-TEST_F(ConditionConfigTest, NightHoursMustBeNumbers) {
-	const std::vector<std::pair<std::string, std::string>> cases = {
-		{R"(start="abc" end="6")", "a.xml: <Night> start must be a number, got \"abc\""},
-		{R"(start="20" end="6x")", "a.xml: <Night> end must be a number, got \"6x\""},
-		{R"(start="" end="6")", "a.xml: <Night> start must be a number, got \"\""},
-		{R"(end="6")", "a.xml: <Night> start is missing"},
-		{R"(start="24" end="6")", "a.xml: <Night> start must be an hour from 0 up to 24, got \"24\""},
-		{R"(start="20" end="6" length="10")", "a.xml: <Night>: unknown attribute 'length'"},
-	};
-	for (const auto& [night, error] : cases) {
-		write("a.xml", "<Night " + night + "/>");
-		const ConditionConfigLoad load = loadConditionConfig(folder);
-		EXPECT_TRUE(mentions(load.errors, error)) << night;
-		EXPECT_FALSE(load.config.night.has_value()) << night;
-	}
-}
-
 TEST_F(ConditionConfigTest, KindsNameCapabilitiesAsAssetDefinitionsSpellThem) {
-	write("a.xml", R"(<Night start="20" end="6"/><Kind name="well" capability="drinkable"/><Kind name="pile" capability="waste"/>)");
+	write("a.xml", R"(<Kind name="well" capability="drinkable"/><Kind name="pile" capability="waste"/>)");
 	const ConditionConfigLoad load = loadConditionConfig(folder);
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 	ASSERT_EQ(load.config.kinds.size(), 2U);
@@ -174,7 +151,7 @@ TEST_F(ConditionConfigTest, TheShippedVocabularyListsNoEngineNames) {
 }
 
 TEST_F(ConditionConfigTest, AKindMapsToACapabilityOrAMoverDefinition) {
-	write("a.xml", R"(<Night start="20" end="6"/><Kind name="deer" mover="Deer"/><Kind name="well" capability="drinkable"/>)");
+	write("a.xml", R"(<Kind name="deer" mover="Deer"/><Kind name="well" capability="drinkable"/>)");
 	write("mods/herds/kinds.xml", R"(<Kind name="well" mover="WellKeeper"/>)");
 	const ConditionConfigLoad load = loadConditionConfig(folder);
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
@@ -184,7 +161,7 @@ TEST_F(ConditionConfigTest, AKindMapsToACapabilityOrAMoverDefinition) {
 	EXPECT_EQ(load.config.kinds[1].mover, "WellKeeper") << "a later file replaces the whole mapping";
 	EXPECT_FALSE(load.config.kinds[1].capability.has_value());
 
-	write("a.xml", R"(<Night start="20" end="6"/><Kind name="both" capability="edible" mover="Deer"/><Kind name="blank" mover=""/>)");
+	write("a.xml", R"(<Kind name="both" capability="edible" mover="Deer"/><Kind name="blank" mover=""/>)");
 	std::filesystem::remove_all(folder / "mods");
 	const std::vector<std::string> errors = loadConditionConfig(folder).errors;
 	EXPECT_TRUE(mentions(errors, "kind 'both': a kind is a capability or a mover, not both"));
@@ -193,18 +170,16 @@ TEST_F(ConditionConfigTest, AKindMapsToACapabilityOrAMoverDefinition) {
 }
 
 TEST_F(ConditionConfigTest, TheFolderLoadsBeforeItsSubfolders) {
-	write("z_base.xml", R"(<Night start="20" end="6"/><Kind name="water" capability="drinkable"/>)");
-	write("a_mod/more.xml", R"(<Night start="21" end="5"/><Kind name="water" capability="edible"/>)");
+	write("z_base.xml", R"(<Kind name="water" capability="drinkable"/>)");
+	write("a_mod/more.xml", R"(<Kind name="water" capability="edible"/>)");
 	const ConditionConfigLoad load = loadConditionConfig(folder);
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
-	ASSERT_TRUE(load.config.night.has_value());
-	EXPECT_EQ(load.config.night->start, 21.0F);
 	ASSERT_EQ(load.config.kinds.size(), 1U);
 	EXPECT_EQ(load.config.kinds[0].capability, CapabilityType::Edible);
 }
 
 TEST_F(ConditionConfigTest, ALaterFileAddsSymbolsTermsAndKinds) {
-	write("base.xml", R"(<Night start="20" end="6"/><Symbols name="weather">rain</Symbols>
+	write("base.xml", R"(<Symbols name="weather">rain</Symbols>
 		<Term name="calm" result="Truth"/><Kind name="water" capability="drinkable"/>)");
 	write("mods/storms/more.xml", R"(<Symbols name="weather">rain storm</Symbols>
 		<Term name="lightning" result="Number"/><Kind name="bed" capability="sleepable"/>)");
@@ -228,10 +203,9 @@ namespace {
 
 } // namespace
 
-TEST_F(ConditionConfigTest, ALaterFileReplacesAKindMappingAndTheNightAndSaysSo) {
-	write("base.xml", R"(<Night start="20" end="6"/><Kind name="water" capability="drinkable"/><Kind name="fire"/>)");
-	write("mods/fire/kinds.xml", R"(<Kind name="water" capability="edible"/><Kind name="fire" capability="craftable"/>
-		<Night start="22" end="4"/>)");
+TEST_F(ConditionConfigTest, ALaterFileReplacesAKindMappingAndSaysSo) {
+	write("base.xml", R"(<Kind name="water" capability="drinkable"/><Kind name="fire"/>)");
+	write("mods/fire/kinds.xml", R"(<Kind name="water" capability="edible"/><Kind name="fire" capability="craftable"/>)");
 	OverrideLog log;
 	cedar::Logger::setSink(&OverrideLog::sink, &log);
 	const ConditionConfigLoad load = loadConditionConfig(folder);
@@ -240,11 +214,8 @@ TEST_F(ConditionConfigTest, ALaterFileReplacesAKindMappingAndTheNightAndSaysSo) 
 	ASSERT_EQ(load.config.kinds.size(), 2U);
 	EXPECT_EQ(load.config.kinds[0].capability, CapabilityType::Edible);
 	EXPECT_EQ(load.config.kinds[1].capability, CapabilityType::Craftable);
-	ASSERT_TRUE(load.config.night.has_value());
-	EXPECT_EQ(load.config.night->start, 22.0F);
-	EXPECT_EQ(load.config.night->end, 4.0F);
 #ifdef DEVELOPMENT_BUILD
-	ASSERT_EQ(log.messages.size(), 3U);
+	ASSERT_EQ(log.messages.size(), 2U);
 	for (const std::string& message : log.messages) {
 		EXPECT_NE(message.find("base.xml"), std::string::npos) << message;
 		EXPECT_NE(message.find("mods/fire/kinds.xml"), std::string::npos) << message;
@@ -253,7 +224,7 @@ TEST_F(ConditionConfigTest, ALaterFileReplacesAKindMappingAndTheNightAndSaysSo) 
 }
 
 TEST_F(ConditionConfigTest, RedeclaringATermIdenticallyIsAcceptedAndDifferentlyIsAnError) {
-	write("base.xml", R"(<Night start="20" end="6"/><Symbols name="weather">rain</Symbols>
+	write("base.xml", R"(<Symbols name="weather">rain</Symbols>
 		<Term name="same" result="Number"><Parameter type="Symbol" symbols="weather"/></Term>
 		<Term name="retyped" result="Truth"/>
 		<Term name="regrown" result="Truth"><Parameter type="Number"/></Term>)");

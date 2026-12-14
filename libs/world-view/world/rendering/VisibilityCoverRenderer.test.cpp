@@ -37,6 +37,7 @@
 #include <optional>
 #include <tuple>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace {
 
@@ -113,7 +114,7 @@ namespace {
 		}
 
 		ecs::World								 world;
-		ecs::TimeSystem& clock = world.registerSystem<ecs::TimeSystem>();
+		ecs::TimeSystem& clock = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		ecs::VisionSystem&						 vision = world.registerSystem<ecs::VisionSystem>();
 		ecs::NavigationSystem&					 navigation = world.registerSystem<ecs::NavigationSystem>();
 		ecs::PlayerVisibilitySystem&			 visibility = world.registerSystem<ecs::PlayerVisibilitySystem>();

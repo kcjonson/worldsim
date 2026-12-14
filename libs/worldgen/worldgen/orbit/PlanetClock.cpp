@@ -11,6 +11,18 @@ namespace worldgen {
 
 using namespace orbit_geometry;
 
+std::optional<double> longestDayOrbitFraction(const PlanetOrbit& orbit, double latitudeDegrees) {
+    if (orbit.axialTiltDegrees == 0.0 || orbit.axialTiltDegrees == 180.0) return std::nullopt;
+    // The declination is sin(tilt) sin(seasonAngle), and sin(tilt) is positive at every other tilt, so the sun
+    // stands furthest north at a season angle of pi/2 whichever way the planet spins.
+    return orbitFractionAtSeasonAngle(orbit, latitudeDegrees >= 0.0 ? kHalfPi : 3.0 * kHalfPi);
+}
+
+double landingOrbitFraction(const PlanetOrbit& orbit, LatLon landingSite) {
+    const std::optional<double> longestDay = longestDayOrbitFraction(orbit, landingSite.latDeg);
+    return longestDay ? frac(*longestDay - kLandingYearFractionBeforeLongestDay) : 0.0;
+}
+
 ClockStart startClock(const PlanetOrbit& orbit, double sliderOrbitFraction, LatLon landingSite) {
     ClockStart start;
     start.timeZoneLongitudeDegrees = landingSite.lonDeg;
@@ -52,7 +64,8 @@ ClockReading readClock(const PlanetOrbit& orbit, const ClockStart& clockStart, d
     const double clockSeconds = clockStart.clockSecondsAtStart + secondsSinceStart;
     if (orbit.solarDaysPerOrbit == 0.0) return {1, clockSeconds};
     const double solarDay = orbit.solarDaySeconds;
-    const double secondsSinceMidnight = std::fmod(clockSeconds, solarDay);
+    double secondsSinceMidnight = std::fmod(clockSeconds, solarDay);
+    if (solarDay - secondsSinceMidnight < kClockRoundingSeconds) secondsSinceMidnight = 0.0;
     return {1 + static_cast<int64_t>(std::llround((clockSeconds - secondsSinceMidnight) / solarDay)), secondsSinceMidnight};
 }
 

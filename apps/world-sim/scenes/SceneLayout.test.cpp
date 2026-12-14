@@ -69,6 +69,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace world_sim::testing {
 
@@ -163,7 +164,7 @@ namespace world_sim::testing {
 				gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), drawingSystem->activeMaterial());
 				gameUI->setMinimapContext({0.0F, 0.0F}, 45.0, 10.0, 8.0F);
 
-				world.registerSystem<ecs::TimeSystem>();
+				world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 				world.registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get());
 				for (const std::string& error : thoughtTypes.errors) {
 					ADD_FAILURE() << error;

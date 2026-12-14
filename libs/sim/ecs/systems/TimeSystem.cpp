@@ -4,10 +4,10 @@
 
 #include <cedar/utils/Log.h>
 
-#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdlib>
+#include <utility>
 
 namespace ecs {
 
@@ -16,46 +16,18 @@ namespace {
 	constexpr int kSpeedMultiplierCount = 4;
 }  // namespace
 
-const char* seasonName(Season season) {
-	switch (season) {
-		case Season::Spring:
-			return "Spring";
-		case Season::Summer:
-			return "Summer";
-		case Season::Fall:
-			return "Fall";
-		case Season::Winter:
-			return "Winter";
-	}
-	// All enum values are handled above. This should be unreachable
-	// unless the enum value is corrupted or cast from an invalid int.
-	return "Unknown";
+TimeSystem::TimeSystem(Args args)
+	: orbit(std::move(args.orbit)),
+	  clockStart(args.clockStart),
+	  locator(std::move(args.locator)) {
+	assert(orbit != nullptr && "TimeSystem needs the planet's orbit");
 }
 
 void TimeSystem::update(float deltaTime) {
 	if (currentSpeed == GameSpeed::Paused) {
-		return;	 // Time frozen
+		return;
 	}
-
-	advanceTime(static_cast<double>(deltaTime) * static_cast<double>(gameTimeScale()));
-}
-
-void TimeSystem::advanceTime(double gameSeconds) {
-	elapsedSimulationSeconds += gameSeconds;
-	currentTimeOfDay += static_cast<float>(gameSeconds / kSimulationSecondsPerGameHour);
-
-	// Handle day wrap
-	while (currentTimeOfDay >= 24.0F) {
-		currentTimeOfDay -= 24.0F;
-		dayCount++;
-	}
-
-	// Calculate season from day count
-	// Each year has 4 seasons of daysPerSeason each
-	int totalDays = daysPerSeason * 4;
-	int dayInYear = (dayCount - 1) % totalDays;
-	int seasonIndex = dayInYear / daysPerSeason;
-	currentSeason = static_cast<Season>(seasonIndex);
+	elapsedSimulationSeconds += static_cast<double>(deltaTime) * static_cast<double>(gameTimeScale());
 }
 
 void TimeSystem::setSpeed(GameSpeed speed) {
@@ -86,42 +58,62 @@ void TimeSystem::togglePause() {
 	}
 }
 
-void TimeSystem::setTimeOfDay(float hours) {
-	hours = std::fmod(hours, 24.0F);
-	if (hours < 0.0F) {
-		hours += 24.0F;
+worldgen::ClockReading TimeSystem::clockReading() const {
+	return worldgen::readClock(*orbit, clockStart, planetTime().secondsSinceStart);
+}
+
+ClockTime TimeSystem::clockTime() const {
+	const worldgen::ClockReading reading = clockReading();
+	return {
+		.day = static_cast<int>(reading.dayNumber),
+		.minuteOfDay = static_cast<int>(std::floor((reading.secondsSinceMidnight + worldgen::kClockRoundingSeconds) / kSimulationSecondsPerGameMinute))
+	};
+}
+
+worldgen::PlanetTime TimeSystem::planetTime() const {
+	return {
+		.startOrbitFraction = clockStart.planetTimeOrigin.startOrbitFraction,
+		.secondsSinceStart = clockStart.planetTimeOrigin.secondsSinceStart + elapsedSimulationSeconds
+	};
+}
+
+worldgen::SunState TimeSystem::sunAt(world::WorldPosition position) const {
+	return worldgen::sunAt(*orbit, planetTime(), locator.latLonAt(position));
+}
+
+double TimeSystem::localHoursAt(world::WorldPosition position) const {
+	if (orbit->solarDaysPerOrbit == 0.0) {
+		return clockReading().secondsSinceMidnight / kSimulationSecondsPerGameHour;
 	}
-	currentTimeOfDay = hours;
+	return sunAt(position).localMeanTimeFraction * orbit->solarDaySeconds / kSimulationSecondsPerGameHour;
 }
 
 void TimeSystem::skipTime(double gameSeconds) {
 	if (gameSeconds > 0.0) {
-		advanceTime(gameSeconds);
+		elapsedSimulationSeconds += gameSeconds;
 	}
+}
+
+bool TimeSystem::advanceToClock(double secondsSinceMidnight) {
+	const double solarDay = orbit->solarDaySeconds;
+	if (orbit->solarDaysPerOrbit == 0.0 || secondsSinceMidnight < 0.0 || secondsSinceMidnight >= solarDay) {
+		return false;
+	}
+	double ahead = secondsSinceMidnight - clockReading().secondsSinceMidnight;
+	if (std::fabs(ahead) < worldgen::kClockRoundingSeconds) {
+		return true;
+	}
+	if (ahead < 0.0) {
+		ahead += solarDay;
+	}
+	elapsedSimulationSeconds += ahead;
+	return true;
 }
 
 float TimeSystem::speedScale() const {
 	int speedIndex = static_cast<int>(currentSpeed);
 	assert(speedIndex >= 0 && speedIndex < kSpeedMultiplierCount && "Invalid GameSpeed enum value");
 	return kSpeedMultipliers[speedIndex];
-}
-
-GameTimeSnapshot TimeSystem::snapshot() const {
-	return {
-		.day = dayCount,
-		.season = currentSeason,
-		.timeOfDay = currentTimeOfDay,
-		.speed = currentSpeed,
-		.isPaused = isPaused()
-	};
-}
-
-ClockTime TimeSystem::clockTime() const {
-	constexpr int kLastMinuteOfDay = (24 * 60) - 1;
-	// The float clock lands a hair short of a whole minute it was advanced to (08:00 as 7.99999).
-	constexpr float kMinuteRoundingSlack = 0.001F;
-	const int		minute = static_cast<int>((currentTimeOfDay * 60.0F) + kMinuteRoundingSlack);
-	return {.day = dayCount, .minuteOfDay = std::clamp(minute, 0, kLastMinuteOfDay)};
 }
 
 double simulationSeconds(World& world) {

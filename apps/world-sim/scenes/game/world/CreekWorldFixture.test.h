@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace world_sim::testing {
 
@@ -60,7 +61,7 @@ namespace world_sim::testing {
 
 	// Registers a nav system in `world` over `chunks` and meshes it round a mover at the origin.
 	inline ecs::NavigationSystem& meshWorldOver(ecs::World& world, ecs::EmptyPlacement& placement, world::ChunkManager* chunks) {
-		world.registerSystem<ecs::TimeSystem>();
+		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		auto& navigation = world.registerSystem<ecs::NavigationSystem>();
 		world.registerSystem<ecs::PlacedItemSystem>();
 		navigation.setChunkManager(chunks);

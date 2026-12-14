@@ -64,6 +64,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs::test {
 
@@ -451,7 +452,7 @@ namespace ecs::test {
 				ASSERT_TRUE(wired.errors.empty()) << ::testing::PrintToString(wired.errors);
 
 				world = std::make_unique<World>();
-				world->registerSystem<TimeSystem>();
+				world->registerSystem<TimeSystem>(testPlanetClock());
 				ai = &world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 42U);
 				world->registerSystem<MovementSystem>();
 				world->registerSystem<PhysicsSystem>();
@@ -1379,7 +1380,7 @@ namespace ecs::test {
 		const glm::vec2 first = task(colonist).targetPosition;
 		// A second world seeded alike, its runner wired to the same library.
 		World		  other;
-		other.registerSystem<TimeSystem>();
+		other.registerSystem<TimeSystem>(testPlanetClock());
 		ActionSystem& otherActions = other.registerSystem<ActionSystem>(actionEntries, 42U);
 		otherActions.setChains({.library = &library, .chains = &wired.chains, .evaluator = wired.evaluator.get()});
 		const EntityID again = other.createEntity();
