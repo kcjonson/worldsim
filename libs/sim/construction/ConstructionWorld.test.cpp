@@ -245,7 +245,7 @@ TEST(ConstructionWorldTests, APointOnASharedEdgeIsOnBothAndFoundationAtTieBreaks
 }
 
 // The floor under a point is the topmost Built foundation there, by foundationAt's tie-break among the built
-// ones, and its speed modifier is its material's; a blueprint is not floor, and off every built floor it is 1.
+// ones, and its speed modifier is its material's; a blueprint is not floor, and off every built floor there is none.
 TEST(ConstructionWorldTests, FloorSpeedModifierIsTheTopmostBuiltFloors) {
 	assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
 	registry.clear();
@@ -268,25 +268,25 @@ TEST(ConstructionWorldTests, FloorSpeedModifierIsTheTopmostBuiltFloors) {
 	const CommitResult second = world.commitFoundation(box(4000, 0, 8000, 4000), "Plain");
 	ASSERT_TRUE(first.ok());
 	ASSERT_TRUE(second.ok());
-	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({2.0F, 2.0F}), 1.0F) << "a blueprint is not floor";
+	EXPECT_EQ(world.floorSpeedModifierAt({2.0F, 2.0F}), std::nullopt) << "a blueprint is not floor";
 
 	ASSERT_TRUE(world.setState(first.id, FoundationState::Built));
-	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({2.0F, 2.0F}), wood->speedModifier);
-	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({0.0F, 2.0F}), wood->speedModifier) << "on the outline";
-	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({9.0F, 9.0F}), 1.0F) << "off every floor";
+	EXPECT_EQ(world.floorSpeedModifierAt({2.0F, 2.0F}), wood->speedModifier);
+	EXPECT_EQ(world.floorSpeedModifierAt({0.0F, 2.0F}), wood->speedModifier) << "on the outline";
+	EXPECT_EQ(world.floorSpeedModifierAt({9.0F, 9.0F}), std::nullopt) << "off every floor";
 	EXPECT_EQ(world.foundationAt({4000, 2000}), second.id);
-	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({4.0F, 2.0F}), wood->speedModifier) << "a higher blueprint on the edge is not floor";
+	EXPECT_EQ(world.floorSpeedModifierAt({4.0F, 2.0F}), wood->speedModifier) << "a higher blueprint on the edge is not floor";
 
 	// Built on both sides of a shared edge, the higher id answers, whichever material that is.
 	ASSERT_TRUE(world.setState(second.id, FoundationState::Built));
-	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({4.0F, 2.0F}), 1.0F) << "the higher id is Plain";
+	EXPECT_EQ(world.floorSpeedModifierAt({4.0F, 2.0F}), 1.0F) << "the higher id is Plain, a floor that leaves the pace alone";
 	const CommitResult third = world.commitFoundation(box(8000, 0, 12000, 4000), "Wood");
 	ASSERT_TRUE(third.ok());
 	ASSERT_TRUE(world.setState(third.id, FoundationState::Built));
-	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({8.0F, 2.0F}), wood->speedModifier) << "the higher id is Wood";
+	EXPECT_EQ(world.floorSpeedModifierAt({8.0F, 2.0F}), wood->speedModifier) << "the higher id is Wood";
 
 	ASSERT_TRUE(world.removeFoundation(first.id));
-	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({2.0F, 2.0F}), 1.0F) << "a removed floor";
+	EXPECT_EQ(world.floorSpeedModifierAt({2.0F, 2.0F}), std::nullopt) << "a removed floor";
 	registry.clear();
 }
 

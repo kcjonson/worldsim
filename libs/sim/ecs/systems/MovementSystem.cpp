@@ -10,6 +10,7 @@
 #include "TimeSystem.h"
 
 #include <construction/ConstructionWorld.h>
+#include <world/chunk/TerrainSpeeds.h>
 
 #include <numbers>
 
@@ -38,7 +39,12 @@ float clampStepSpeed(float speed, float distance, float scaledDt, bool fastForwa
 }  // namespace
 
 float MovementSystem::groundSpeedScale(glm::vec2 position) const {
-    return constructionWorld != nullptr ? constructionWorld->floorSpeedModifierAt(position) : 1.0F;
+    if (constructionWorld != nullptr) {
+        if (const std::optional<float> floor = constructionWorld->floorSpeedModifierAt(position)) {
+            return *floor;
+        }
+    }
+    return terrainSpeeds != nullptr ? terrainSpeeds->speedModifierAt(position) : 1.0F;
 }
 
 void MovementSystem::update(float deltaTime) {

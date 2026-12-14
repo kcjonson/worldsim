@@ -164,7 +164,7 @@ if(BUILD_TESTING)
             target_compile_options(sim-tests PRIVATE -O0 -g)
         endif()
         worldsim_add_test(sim-tests sim-tests)
-        worldsim_test_data(sim-tests assets/config)
+        worldsim_test_data(sim-tests assets/config assets/world/ground)
         # TIMEOUT is the only hang guard: the navigation waits block in
         # NavigationSystem::finishPendingBuilds until every build lands, with no
         # wall-clock budget of their own.

@@ -8,6 +8,7 @@
     <label>Snow</label>
     <role>ground</role>
     <surface>Snow</surface>
+    <speedModifier>0.65</speedModifier>
     <assetType>procedural</assetType>
     <generator>
       <scriptPath>@shared/ground_bare.lua</scriptPath>

@@ -9,6 +9,7 @@
     <label>GrassMeadow</label>
     <role>ground</role>
     <surface>GrassMeadow</surface>
+    <speedModifier>0.92</speedModifier>
     <seedGroup>grass</seedGroup>
     <assetType>procedural</assetType>
     <generator>

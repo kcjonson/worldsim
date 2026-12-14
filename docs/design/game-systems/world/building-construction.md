@@ -35,7 +35,7 @@ All user-facing and config distances are real-world units: meters and square met
 
 A foundation is required to build a building, as in the real world. Terrain is flat (no height shown during gameplay, like RimWorld), so foundations are not about leveling; they are the structural prerequisite and the floor. The foundation material is the visible floor surface and contributes look, insulation, flammability, and beauty to the building and its rooms.
 
-Floor surfaces also affect movement speed: a built foundation is faster to walk on than rough ground. Foundations carry a speed modifier, from their material.
+Floor surfaces also affect movement speed. Every surface a mover walks on has a speed modifier: the terrain's from its ground ([Biome ground covers](../../features/game-view/biome-ground-covers.md#movement-speed-modifiers): Rock 1.05 down to Mud 0.55, wading 0.50), a built foundation's from its material (Wood 1.15, faster than any ground). A built foundation wins over the ground under it, so a Wood floor laid over Sand walks at 1.15, not at Sand's 0.75.
 
 Flooring overlays (a different surface laid on top of the foundation) are out of scope; foundation material is what you walk on.
 
@@ -475,7 +475,8 @@ Every key, its default, and its meaning: [architecture D12 config](../../../tech
 - Build quality tiers from skill
 - Multi-story
 - Room functions (types from contents, ownership, adjacency bonuses, material effects): designed in [Rooms](./rooms.md)
-- Speed modifiers on every other surface (the global system, terrain included)
+- Paths (laid surfaces outside a building) and their speed modifiers
+- Route choice by travel time: a route is the shortest, and does not seek out faster ground or floors
 - Foundations with holes
 - X-crossing walls
 - Larger-creature pathing clearance class (clearance assumes colonists)

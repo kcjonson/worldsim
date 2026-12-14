@@ -981,9 +981,9 @@ namespace construction {
 		return hit != nullptr ? foundations_[hit->index].id : kInvalidFoundation;
 	}
 
-	float ConstructionWorld::floorSpeedModifierAt(::cedar::Vec2 meters) const {
+	std::optional<float> ConstructionWorld::floorSpeedModifierAt(::cedar::Vec2 meters) const {
 		const FoundationBox* hit = topmostFoundationAt(geometry::quantize(meters), true);
-		return hit != nullptr ? hit->speedModifier : 1.0F;
+		return hit != nullptr ? std::optional<float>(hit->speedModifier) : std::nullopt;
 	}
 
 	bool ConstructionWorld::isOnFoundation(FoundationId id, const geometry::Vec2i64& point) const {

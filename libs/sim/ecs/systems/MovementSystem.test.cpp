@@ -15,14 +15,24 @@
 #include "../components/NavPath.h"
 #include "../components/Transform.h"
 
+#include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
+#include <assets/GroundSpeedModifiers.h>
+#include <assets/TerrainConfig.h>
 #include <construction/ConstructionWorld.h>
+#include <world/chunk/ChunkManager.h>
+#include <world/chunk/SyntheticWorldSampler.h>
+#include <world/chunk/TerrainSpeeds.h>
 
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
+#include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <utility>
 #include <ecs/TestPlanetClock.test.h>
@@ -290,6 +300,110 @@ TEST_F(MovementTimeScaleTest, SingleWaypointIsWalkedStraight) {
 
 	world->getSystem<MovementSystem>().setConstructionWorld(nullptr);
 	assets::ConstructionRegistry::Get().clear();
+}
+
+// Every mover walks at the terrain's pace, read from the tile under him: Sand's from its ground def, and a
+// stream's (a Water tile) the wading pace from the terrain config. A built floor wins over whatever is under it,
+// a floor whose modifier is 1 included.
+TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
+	assets::AssetRegistry& definitions = assets::AssetRegistry::Get();
+	definitions.clearDefinitions();
+	ASSERT_GT(definitions.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / "ground").string(), assets::AssetChecks::Game), 0U);
+	assets::TerrainConfig terrainConfig;
+	ASSERT_TRUE(terrainConfig.loadFromFile(test_support::repoRoot() / "assets" / "config", std::filesystem::path("terrain") / "terrain.xml"));
+
+	assets::ConstructionRegistry& construction = assets::ConstructionRegistry::Get();
+	construction.clear();
+	ASSERT_TRUE(construction.load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+	const test_support::TempFolder temporary{"terrain-pace"};
+	const std::filesystem::path	   plainPath = temporary.path() / "materials.xml";
+	std::ofstream(plainPath)
+		<< R"(<ConstructionMaterials><Foundation><Material name="Plain"><speedModifier>1.0</speedModifier></Material></Foundation></ConstructionMaterials>)";
+	ASSERT_TRUE(construction.loadMaterials(plainPath.string()));
+	const assets::MaterialDef* wood = construction.getMaterial("Wood");
+	ASSERT_NE(wood, nullptr);
+
+	// One desert chunk, sand with a few rock outcrops, and a pond well away from the sand rows walked.
+	constexpr worldgen::PondNetwork2D::Pond kPond{.cx = 400.0, .cy = 400.0, .radius = 20.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 60};
+	world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{.biome = world::Biome::HotDesert, .pond = kPond}));
+	chunks.setLoadRadius(0);
+	chunks.update({256.0F, 256.0F});
+	chunks.finishPendingGeneration();
+	const world::TerrainSpeeds terrain(chunks, assets::groundSpeedModifiers(definitions, terrainConfig.wadingSpeedModifier()));
+	MovementSystem&			   movement = world->getSystem<MovementSystem>();
+	movement.setTerrainSpeeds(&terrain);
+
+	constexpr float kStartX = 20.5F;
+	const auto		surfaceAlong = [&](glm::vec2 start, world::Surface surface) {
+		 for (float x = start.x - 1.0F; x <= start.x + kTarget.x + 1.0F; x += 1.0F) {
+			 const world::TileData* tile = chunks.tileAt({x, start.y});
+			 if (tile == nullptr || tile->surface != surface) {
+				 return false;
+			 }
+		 }
+		 return true;
+	};
+	float sandY = 0.0F;
+	for (float y = 20.5F; y < 200.0F && sandY == 0.0F; y += 1.0F) {
+		sandY = surfaceAlong({kStartX, y}, world::Surface::Sand) && surfaceAlong({kStartX, y + 4.0F}, world::Surface::Sand) ? y : 0.0F;
+	}
+	ASSERT_NE(sandY, 0.0F) << "two sand rows 4 m apart, every tile of the walk";
+	constexpr glm::vec2 kWaterStart{395.5F, 400.5F};
+	ASSERT_TRUE(surfaceAlong(kWaterStart, world::Surface::Water)) << "the walk crosses the pond, which the tiles say is water";
+
+	timeSystem->setSpeed(GameSpeed::Normal);
+	const auto walkTicks = [&](glm::vec2 start, float firstStepMeters) {
+		const glm::vec2 goal = start + kTarget;
+		auto			entity = createMover(start, goal);
+		NavPath			path;
+		path.waypoints = {goal};
+		path.valid	   = true;
+		world->addComponent<NavPath>(entity, path);
+
+		const auto* pos = world->getComponent<Position>(entity);
+		world->update(kDt);
+		EXPECT_NEAR(pos->value.x, start.x + firstStepMeters, 1e-4F) << "from " << start.x << ", " << start.y;
+		const int ticks = runToArrival(entity, kDt, 1000);
+		EXPECT_GT(ticks, 0) << "from " << start.x << ", " << start.y;
+		return ticks + 1;
+	};
+
+	const glm::vec2 sandStart{kStartX, sandY};
+	EXPECT_FLOAT_EQ(movement.groundSpeedScale(sandStart), 0.75F) << "Sand's ground def";
+	movement.setTerrainSpeeds(nullptr);
+	const int unscaledTicks = walkTicks(sandStart, 2.0F * kDt);
+	movement.setTerrainSpeeds(&terrain);
+	const int sandTicks = walkTicks(sandStart, 2.0F * 0.75F * kDt);
+	EXPECT_NEAR(static_cast<float>(sandTicks), static_cast<float>(unscaledTicks) / 0.75F, 1.0F) << "Sand's pace";
+
+	EXPECT_FLOAT_EQ(movement.groundSpeedScale(kWaterStart), 0.5F) << "the wading pace";
+	EXPECT_NEAR(static_cast<float>(walkTicks(kWaterStart, 2.0F * 0.5F * kDt)), static_cast<float>(unscaledTicks) / 0.5F, 1.0F) << "wading";
+
+	// Floors 12 m long and 2 m wide over the two sand rows: Wood on the first, Plain (modifier 1) on the second.
+	construction::ConstructionWorld floors;
+	const auto						floorOutline = [&](float centreY) {
+		 const std::int64_t centreMm = static_cast<std::int64_t>(std::lround(centreY * 1000.0F));
+		 const std::int64_t startMm = static_cast<std::int64_t>(kStartX * 1000.0F) - 1000;
+		 return geometry::Ring{{startMm, centreMm - 1000}, {startMm + 12000, centreMm - 1000}, {startMm + 12000, centreMm + 1000}, {startMm, centreMm + 1000}};
+	};
+	const construction::CommitResult woodFloor = floors.commitFoundation(floorOutline(sandY), "Wood");
+	const construction::CommitResult plainFloor = floors.commitFoundation(floorOutline(sandY + 4.0F), "Plain");
+	ASSERT_TRUE(woodFloor.ok());
+	ASSERT_TRUE(plainFloor.ok());
+	ASSERT_TRUE(floors.setState(woodFloor.id, construction::FoundationState::Built));
+	ASSERT_TRUE(floors.setState(plainFloor.id, construction::FoundationState::Built));
+	movement.setConstructionWorld(&floors);
+	EXPECT_FLOAT_EQ(movement.groundSpeedScale(sandStart), wood->speedModifier) << "the floor wins over the sand under it";
+	EXPECT_NEAR(static_cast<float>(walkTicks(sandStart, 2.0F * wood->speedModifier * kDt)), static_cast<float>(unscaledTicks) / wood->speedModifier, 1.0F)
+		<< "the floor's pace";
+	const glm::vec2 plainStart{kStartX, sandY + 4.0F};
+	EXPECT_FLOAT_EQ(movement.groundSpeedScale(plainStart), 1.0F) << "a floor of modifier 1 still wins over sand";
+	EXPECT_EQ(walkTicks(plainStart, 2.0F * kDt), unscaledTicks);
+
+	movement.setConstructionWorld(nullptr);
+	movement.setTerrainSpeeds(nullptr);
+	construction.clear();
+	definitions.clearDefinitions();
 }
 
 // World +Y draws lower on screen, so a mover heading +Y faces the camera (the _down sprite) and one

@@ -126,6 +126,15 @@ namespace world {
 		return nullptr;
 	}
 
+	const TileData* ChunkManager::tileAt(WorldPosition position) const {
+		const Chunk* chunk = getChunk(worldToChunk(position));
+		if (chunk == nullptr || !chunk->isReady()) {
+			return nullptr;
+		}
+		const auto [localX, localY] = worldToLocalTile(position);
+		return &chunk->getTile(localX, localY);
+	}
+
 	std::vector<Chunk*> ChunkManager::getLoadedChunks() {
 		std::vector<Chunk*> result;
 		result.reserve(chunks.size());

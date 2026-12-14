@@ -1274,7 +1274,9 @@ namespace world_sim {
 			const world::ChunkTerrainPolygons& polygons = chunk->terrainPolygons();
 			const world::TerrainPolygonQuery   query(polygons);
 			const double					   toWaterMm = query.distanceToWaterMm(mm, kShoreSearchMm);
-			out << ",\"chunk\":true,\"inWater\":" << flag(query.isInsideWater(mm)) << ",\"toWaterM\":";
+			const world::TileData*			   tile = m_ctx.chunks->tileAt({point.x, point.y});
+			out << ",\"chunk\":true,\"surface\":\"" << world::surfaceToString(tile->surface) << "\",\"inWater\":" << flag(query.isInsideWater(mm))
+				<< ",\"toWaterM\":";
 			if (std::isfinite(toWaterMm)) {
 				out << toWaterMm / 1000.0;
 			} else {

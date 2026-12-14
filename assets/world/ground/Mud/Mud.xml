@@ -9,6 +9,7 @@
     <label>Mud</label>
     <role>ground</role>
     <surface>Mud</surface>
+    <speedModifier>0.55</speedModifier>
     <assetType>procedural</assetType>
     <generator>
       <scriptPath>@shared/ground_bare.lua</scriptPath>
