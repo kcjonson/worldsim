@@ -507,6 +507,9 @@ class NavigationSystem : public ISystem {
 
 	struct ChunkLess {
 		bool operator()(const world::ChunkCoordinate& a, const world::ChunkCoordinate& b) const {
+			if (a.sheet != b.sheet) {
+				return a.sheet < b.sheet;
+			}
 			return a.y != b.y ? a.y < b.y : a.x < b.x;
 		}
 	};

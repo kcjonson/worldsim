@@ -39,6 +39,9 @@ namespace world {
 		}
 
 		bool coordLess(const ChunkCoordinate& a, const ChunkCoordinate& b) {
+			if (a.sheet != b.sheet) {
+				return a.sheet < b.sheet;
+			}
 			return a.y != b.y ? a.y < b.y : a.x < b.x;
 		}
 
@@ -124,19 +127,31 @@ namespace world {
 	}
 
 	std::vector<Chunk*> ChunkManager::getLoadedChunks() {
+		std::vector<ChunkCoordinate> coords;
+		coords.reserve(chunks.size());
+		for (const auto& [coord, chunk] : chunks) {
+			coords.push_back(coord);
+		}
+		std::sort(coords.begin(), coords.end(), coordLess);
 		std::vector<Chunk*> result;
-		result.reserve(chunks.size());
-		for (auto& [coord, chunk] : chunks) {
-			result.push_back(chunk.get());
+		result.reserve(coords.size());
+		for (const ChunkCoordinate& coord : coords) {
+			result.push_back(chunks.find(coord)->second.get());
 		}
 		return result;
 	}
 
 	std::vector<const Chunk*> ChunkManager::getLoadedChunks() const {
-		std::vector<const Chunk*> result;
-		result.reserve(chunks.size());
+		std::vector<ChunkCoordinate> coords;
+		coords.reserve(chunks.size());
 		for (const auto& [coord, chunk] : chunks) {
-			result.push_back(chunk.get());
+			coords.push_back(coord);
+		}
+		std::sort(coords.begin(), coords.end(), coordLess);
+		std::vector<const Chunk*> result;
+		result.reserve(coords.size());
+		for (const ChunkCoordinate& coord : coords) {
+			result.push_back(chunks.find(coord)->second.get());
 		}
 		return result;
 	}
