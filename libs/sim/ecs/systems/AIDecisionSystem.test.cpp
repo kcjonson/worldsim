@@ -9959,6 +9959,60 @@ namespace ecs::test {
 		EXPECT_GT(getNeeds(colonist)->get("recreation").value, 50.0F) << "never relaxed at the next one";
 	}
 
+	/// Recreation met at a sleepable thing, weighed by how good it is as well as how near.
+	class ChainMeshPreferenceTest : public ChainMeshTest {
+	  protected:
+		void writeEntries(const ecs::testing::SyntheticEntries& written) override {
+			std::string unwinding(kUnwinding);
+			const std::string water = R"(<query id="water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)";
+			unwinding.replace(
+				unwinding.find(water), water.size(),
+				R"(<query id="water"><from capability="sleepable"/><weigh fact="distance" by="-1"/><weigh fact="sleep_quality" by="100"/></query>)"
+			);
+			written.write("behaviors/test/unwinding.xml", unwinding);
+			written.write("creatures/Tester/Tester.xml", kTester);
+		}
+
+		static uint32_t registerSleepable(const char* name, float quality) {
+			assets::AssetDefinition def;
+			def.defName = name;
+			def.capabilities.sleepable = assets::SleepableCapability{.quality = quality};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
+			return assets::AssetRegistry::Get().getDefNameId(name);
+		}
+	};
+
+	// A nearer, worse source never races a better one: the route is asked for the good bed alone (70 - 10 against 30 - 3), not
+	// for both, whose race the poor bed's shorter walk would win, and he relaxes there.
+	TEST_F(ChainMeshPreferenceTest, TheRouteRacesOnlySourcesAsGoodAsThePick) {
+		const uint32_t	poorBed = registerSleepable("PoorBed", 30.0F);
+		const uint32_t	goodBed = registerSleepable("GoodBed", 70.0F);
+		constexpr glm::vec2 kStart{8.0F, 20.0F};
+		constexpr glm::vec2 kPoor{11.0F, 20.0F};
+		constexpr glm::vec2 kGood{18.0F, 20.0F};
+		const EntityID		colonist = createTester(kStart);
+		addKnownEntity(colonist, kPoor, poorBed, assets::CapabilityType::Sleepable);
+		addKnownEntity(colonist, kGood, goodBed, assets::CapabilityType::Sleepable);
+		addKnownEntity(colonist, {18.0F, 24.0F}, goodBed, assets::CapabilityType::Sleepable);
+		nav->finishPendingBuilds();
+
+		std::vector<size_t> named;
+		std::uint64_t		ticket = 0;
+		for (int i = 0; i < 600 && getNeeds(colonist)->get("recreation").value < 50.0F; ++i) {
+			world->update(kTick);
+			const Task& task = *getTask(colonist);
+			if (task.routeTicket != 0 && task.routeTicket != ticket && unwinding(colonist)) {
+				named.push_back(task.sourceChoices.size());
+			}
+			ticket = task.routeTicket;
+		}
+		ASSERT_FALSE(named.empty()) << "no route was asked for";
+		EXPECT_EQ(named.front(), 2U) << "the two good beds race; the poor one does not";
+		EXPECT_GT(getNeeds(colonist)->get("recreation").value, 50.0F) << "never relaxed";
+		const glm::vec2 at = world->getComponent<Position>(colonist)->value;
+		EXPECT_LT(glm::distance(at, kGood), glm::distance(at, kPoor)) << "relaxed at the poor bed";
+	}
+
 	TEST_F(ChainMeshTest, ANeedChainsRoundWidensByItsFirstGosQueryAndARoutedRoundStartsItOver) {
 		expectTheRoundWidensByItsGosQuery();
 	}

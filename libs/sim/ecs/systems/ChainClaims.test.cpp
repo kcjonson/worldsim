@@ -5156,6 +5156,18 @@ namespace ecs::test {
 		decide(gourmand);
 		EXPECT_EQ(mealItemOf(gourmand), stewId);
 		EXPECT_EQ(foodSourceOf(gourmand), hashWorldEntity(gourmandStew, stewId));
+
+		// The same trade between storage containers: stew 9.4 m off beats berries 1.4 m off (3 - 0.94 against 2 - 0.14).
+		const EntityID stored = hungryColonist({0.0F, 120.0F}, 30.0F);
+		foodStorageContainer({1.4F, 120.0F}, 4, {stored});
+		const EntityID stewContainer = foodStorageContainer({-9.4F, 120.0F}, 0, {stored});
+		world->getComponent<Inventory>(stewContainer)->addItem("MushroomStew", 2);
+		storageChanged(*world);
+		decide(stored);
+		EXPECT_EQ(mealStorageOf(stored), static_cast<uint64_t>(stewContainer));
+		EXPECT_EQ(mealItemOf(stored), stewId);
+		ASSERT_TRUE(walkUntil([&] { return hunger(stored) >= 95.0F; }));
+		EXPECT_EQ(world->getComponent<Inventory>(stewContainer)->getQuantity("MushroomStew"), 1U) << "the stew is what he ate";
 	}
 
 	// A colonist walking to a bush to gather idly turns hungry beside a storage container and a pile: the bush it was

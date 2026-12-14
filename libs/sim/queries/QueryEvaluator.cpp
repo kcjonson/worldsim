@@ -1212,6 +1212,7 @@ namespace queries {
 				return false;
 			}
 			float score = terms != nullptr ? terms->score : 0.0F;
+			float apartFromDistance = score;
 			bool  below = !candidate.fallback && terms != nullptr && terms->preferredBelow;
 			for (std::size_t index = 0; index < rows.size(); ++index) {
 				const FactRowPlan& row = rows[index];
@@ -1219,7 +1220,9 @@ namespace queries {
 					continue;
 				}
 				if (row.kind == assets::FactRowKind::Weigh) {
-					score += evaluator.rowWeights[index] * itemFact(row.fact, candidate);
+					const float weighed = evaluator.rowWeights[index] * itemFact(row.fact, candidate);
+					score += weighed;
+					apartFromDistance += row.fact == fact::kDistance ? 0.0F : weighed;
 				} else if (row.kind == assets::FactRowKind::Prefer && !candidate.fallback && !below) {
 					below = beyondLine(itemFact(row.fact, candidate), row);
 				}
@@ -1230,6 +1233,7 @@ namespace queries {
 				score += request.keepMarginMeters * -distanceWeight;
 			}
 			candidate.score = score;
+			candidate.apartFromDistance = apartFromDistance;
 			candidate.preferClass = below ? 1 : 0;
 
 			if (reason != PassOverReason::None) {

@@ -65,9 +65,9 @@ rely on).
 
 9. Set her Hunger to 20 again: she eats the second stew, and no second `ate_good_meal` arrives in `thoughts.recent` (it is non-stacking and already held, so this meal folds into the held one).
 
-10. Pause. Pick a second valid spot at least 40 m from the storage container and the bush, `GX, GY`. Spawn Picky there (`/api/dev/colonist?at=<GX>,<GY>&name=Picky`), drop 4 berries 1 m to one side (`/api/dev/give?material=Berry&n=4&where=loose&at=<GX+1>,<GY>`) and 2 Mushroom Stew 6 m to the other (`/api/dev/give?material=MushroomStew&n=2&where=loose&at=<GX-6>,<GY>`), set her Hunger to 40, then resume: she walks past the berries to the stew (3 - 0.6 against at best 2 - 0.1), and her `inventory` shows `MushroomStew`, or she has eaten it (Hunger past 95, `ate_good_meal` held), with no `Berry` taken from the heap.
+10. Pause. Pick a valid spot at least 60 m from every storage container so far, `GX, GY`, with `GX+2` and `GX-6` valid too. Spawn a `StorageBox` 2 m east (`/api/dev/spawn?def=StorageBox&at=<GX+2>,<GY>&n=1&scatter=0`) and give it 4 berries (`/api/dev/give?material=Berry&n=4&where=storage&at=<GX+2>,<GY>`), a second `StorageBox` 6 m west with 2 Mushroom Stew (`at=<GX-6>,<GY>`, `material=MushroomStew&n=2`), and Picky between them (`/api/dev/colonist?at=<GX>,<GY>&name=Picky`). Resume, wait about 1.5 s so she has seen what is around her (a colonist made hungry the frame she spawns decides before she has seen anything), then set her Hunger to 40: she walks past the berries to the stew (3 - 0.6 against 2 - 0.2), `what=storage` shows the stew box drop to 1 and the berry box stay at 4, and she eats it (Hunger past 95, `ate_good_meal` held).
 
-11. Pause. 40 m from both earlier spots, `HX, HY`, spawn Plain (`name=Plain`), drop 4 berries 1 m to one side and 2 Mushroom Stew 15 m to the other (`at=<HX-15>,<HY>`), set his Hunger to 40, then resume: the stew is 4 m past what its quality is worth, so he eats berries (the heap or a nearer bush), never walking to the stew, which stays at 2.
+11. Pause. At a valid spot `HX, HY` at least 60 m from every storage container so far, the same again with Plain (`name=Plain`), the berries 2 m east and the stew 20 m west (`at=<HX-20>,<HY>`). Resume, wait about 1.5 s, then set his Hunger to 40: the stew is 8 m past what its quality is worth, so he eats berries (from the box or a nearer bush) and the stew box stays at 2.
 
 ---
 
@@ -89,8 +89,8 @@ GET /api/state?what=colonists
 ## Pass / fail
 
 **Pass:** two colonists never cut one bush at once and each eats to 95; each meal from a storage container or heap
-takes 2 to 4 berries, never a pack-full; food in the pack is eaten with no walk to other food; the stew gives `ate_good_meal` and berries never do; stew 6 m off beats berries 1 m off, and stew 15 m off does not.
+takes 2 to 4 berries, never a pack-full; food in the pack is eaten with no walk to other food; the stew gives `ate_good_meal` and berries never do; stew 6 m off beats berries 2 m off, and stew 20 m off does not.
 
 **Fail:** both colonists cut the same bush in one go; a hungry colonist with food in reach stands
 frozen; a meal ends below 95 with food still in the pack; a colonist empties the storage container or heap into its pack; a berry meal gives `ate_good_meal`; the
-stew gives none; a repeat meal records a second `ate_good_meal`; Picky eats berries with the stew 6 m off, or Plain walks 15 m to the stew.
+stew gives none; a repeat meal records a second `ate_good_meal`; Picky eats berries with the stew 6 m off, or Plain walks 20 m to the stew.
