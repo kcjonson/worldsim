@@ -396,8 +396,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 12. Facts and queries.
     - Built: the fact registry with scopes, ranges, and tuning from `facts/`; the definition cache; the
       per-definition spatial index in `Memory`; the nearest-first walk with horizons; rows including
-      `prefer`; `fallback` rows; `pick`; `place="around"` and `place="grid"`; the claims pass-over;
-      Reserved rows; the wait when everything is passed over.
+      `prefer`; `fallback` rows; `pick`; `place="around"` and `place="grid"` (deleted by 29); the claims
+      pass-over; Reserved rows; the wait when everything is passed over.
     - Deleted: none.
     - Must pass: new `Queries.test.cpp` (10,000 memories, no allocation warm, determinism), the vision
       bench within noise.
@@ -575,8 +575,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Depends on: 19.
 21. Relieving.
     - Built: `human/relieving` with the relief query (latrines, the grid, the fallback, `is_place`, the
-      proximity sums), its rows using `seeking(need)` (which exists, with the arrival re-check that settles
-      bladder, bowels, or both where the walk ends), and the three actions through the spawn primitive.
+      proximity sums; 29 replaced the grid with drawn points and the sums with the nearest one's nearness),
+      its rows using `seeking(need)` (which exists, with the arrival re-check that settles bladder, bowels,
+      or both where the walk ends), and the three actions through the spawn primitive.
     - Deleted: the Bladder and Digestion cases, `Action::Toilet` and its three entries' factory rows in
       `ActionEntries` (`FactoryAction::Urinate`, `Defecate`, `RelieveBoth`), `findToiletLocation`.
     - Must pass: the `ToiletActionCreation_*` tests ported to the entries, `StartsToiletActionOnArrival`,
@@ -716,8 +717,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       expectations.
     - Depends on: 24.
 29. Relief spots sampled (behavior change).
-    - Built: `place="around"` sampling and nearest-proximity facts in `human/place_to_relieve`.
-    - Deleted: `place="grid"` if nothing else uses it.
+    - Built: landed in WOR-1087 as `place="around"` sampling (16 points within 20 m) and nearest-proximity
+      `waste_nearby` and `food_nearby` (0 to 1) in `human/place_to_relieve`, the weights kept at 10 and -20.
+    - Deleted: `place="grid"`, which nothing else used.
     - Must pass: the relief-spot test's changed expectations.
     - Depends on: 21.
 
