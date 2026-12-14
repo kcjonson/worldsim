@@ -1,0 +1,82 @@
+# Schedules
+
+**Status:** Design
+**Created:** 2026-12-14
+
+---
+
+## What it is
+
+A schedule says what a colonist's hours are for: work, leisure, sleep, or something the player makes up, like a night block that favours hauling. It doesn't replace [work priorities](./work-priorities.md); it works through them. Every block is a set of changes to the priorities, so a leisure hour is the work table turned down hard, not a switch that throws colonists off their jobs.
+
+The rule this spec exists to keep: **nobody drops what they're doing because the clock ticked over.** In most games with schedules, a colonist carrying a load across the map stops dead and walks off to bed when the hour changes. Here they deliver it first.
+
+## The schedule runs on the planet's clock
+
+A schedule is a strip of whole hours laid across the planet's day, the same clock face the HUD shows ([Game clock](../../features/game-clock.md)): 24 cells on a 24-hour day, 40 on a 40-hour day, 10 on a 10-hour day. It repeats every day. Lining up with the planet's clock means lining up with daylight and night, so a night shift means working in the dark, and the player can see that on the dial.
+
+Colonists' bodies don't follow the planet. They keep a 24-hour body clock, tired after about 16 waking hours and rested after about 8 of sleep. On a 24-hour day a schedule and a body line up. On a 40-hour day they don't, and the player sees it: a colonist on one 8-hour sleep block will be tired again two-thirds of the way through the day. Two sleep blocks in a long day is the answer, and it's the player's to paint. The Energy need still decides when someone has to sleep, schedule or not.
+
+A planet whose day is very long, or never ends because its spin has locked to its star, has no useful day to repeat on. There the schedule repeats every 24 hours counted from the clock's midnight instead. (See [Open questions](#open-questions).)
+
+## Blocks
+
+A block is a named set of priority changes over the work tree, plus what it invites (sleep, leisure). Each schedule cell holds one block.
+
+Shipped blocks:
+
+| Block | What it does |
+|---|---|
+| **Work** | No change: the work table as the player set it. The default for every cell. |
+| **Leisure** | Every work row lowered by a large amount. Recreation and other needs outrank work long before they'd normally get the chance. |
+| **Sleep** | Work lowered as in Leisure, and sleep invited (below). |
+
+Players can make their own: a block is a name, a colour, and changes to any rows of the [work tree](./work-priorities.md#rows-a-nested-tree-of-work), each a raise or a lower in the same steps the priorities table uses. "Night hauling" raises Hauling two steps; "Kitchen hour" raises Cooking. Changes add to the colonist's own priorities, they don't replace them, so a colonist who has Hauling forbidden still never hauls: no block can lift a forbid, and no block can forbid.
+
+### Sleep invites, it doesn't order
+
+Sleep is triggered by the Energy need ([Needs](./needs.md)). In a Sleep block, a colonist goes to bed once they're somewhat tired, well before the need would force it, so a night shift moves when people sleep without fighting their bodies. A rested colonist doesn't lie awake in bed for the block's sake; they take leisure instead. Outside a Sleep block, a colonist who's exhausted sleeps anyway.
+
+## When a block changes
+
+A block change never interrupts a colonist. It changes the priorities their next decision reads, and nothing else:
+
+- **Short work is finished.** A haul, a cut, a meal, a delivery: whatever is in hand is completed, the load set down where it was going. Only then does the colonist choose again, under the new block.
+- **Long work is put down at its next stopping point.** Work that lasts hours or days and keeps its progress (a long craft, a big build) is set down at the end of its current stretch, with its progress kept, and picked up again in the next block that favours it, by the same colonist or another. Nothing is dropped on the floor or left half-carried.
+- **Needs work as always.** An urgent need interrupts work under any block, as it does without schedules ([Colonist task arbitration](../../../technical/colonist-task-arbitration.md)).
+- **A direct order runs.** The player's own word outranks the schedule as it outranks the priorities table.
+
+So a block's effect arrives over the minutes after it starts, as colonists finish up, not as everyone dropping tools at once. A schedule that turns every row down at 22:00 empties the work site by about 22:30, with every load delivered.
+
+## Who follows a schedule
+
+The colony has named schedules ("Day shift", "Night shift", "Kitchen"), and each colonist follows one. Changing a schedule changes it for everyone on it. A new colony starts with one schedule, "Everyone", all Work except a Sleep block over the planet's night, and every colonist on it. A colonist who joins later follows the schedule set as the colony's default.
+
+## The schedules screen
+
+Its own screen, with its own hotkey, beside the other management screens. Each named schedule is a row: its name, the colonists who follow it as small portraits (drag a portrait to another schedule to move them), and its strip of hour cells across the planet's day, under a band showing night and daylight at the colony for the current time of year.
+
+The player picks a block from a palette (the shipped three and their own) and paints cells by clicking or dragging. The palette's edit button opens a block's priority changes as a short list over the work tree, with the same search as the priorities table.
+
+The current hour is marked on every strip. Hovering a cell shows its block's changes.
+
+The priorities table's hover shows the current block's effect on a cell ("Leisure: lowered until 06:00"), so the two screens explain each other.
+
+## Data
+
+- Blocks are entries in `assets/config/` (the shipped three); a player's own blocks are saved with the colony. A block's changes are row references and step amounts, so a block written for one tree still loads when mods add rows.
+- A schedule is a name, a list of block references, one per hour of the planet's day (or of 24 hours, on a planet with no usable day), and its followers.
+- How large a step is, and how large Leisure's lowering is, are tuning in `assets/config/arbitration/` beside the priority weights.
+
+## Open questions
+
+1. How long a planet day is too long to schedule on: 48 hours, 72, or something else? Past it, schedules use 24 hours from midnight.
+2. Does Leisure lower work so far that a colonist with nothing else to do still won't work, or only far enough that recreation and needs come first and an idle colonist picks work back up?
+
+## Related documents
+
+- [Work priorities](./work-priorities.md): the table every block changes
+- [Game clock](../../features/game-clock.md): the planet's day, the clock face, and the 24-hour body
+- [Needs](./needs.md): Energy and sleep, Recreation
+- [Colonist task arbitration](../../../technical/colonist-task-arbitration.md): rungs, and what interrupts work
+- [Mood](./mood.md): rest and recreation against overwork

@@ -168,7 +168,7 @@ Selection is a `(tier, score)` key ([Colonist task arbitration](../../../technic
 
 ## Schedules
 
-Time of day is its own spec, still to be written, and it works through these priorities rather than beside them. A schedule block, such as a leisure hour, lowers the priority of every work row by a large amount for its duration; it doesn't switch work off. A colonist mid-task finishes it first, a haul included: nobody drops what they're carrying, or walks off a half-done job, because the clock ticked over. They stop taking new work once nothing they're in the middle of is left, and then the leisure the block is for outranks what's left.
+Time of day is its own spec, [Schedules](./schedules.md), and it works through these priorities rather than beside them. A schedule block, such as a leisure hour, lowers the priority of every work row by a large amount for its duration; it doesn't switch work off. A colonist mid-task finishes it first, a haul included: nobody drops what they're carrying, or walks off a half-done job, because the clock ticked over. They stop taking new work once nothing they're in the middle of is left, and then the leisure the block is for outranks what's left.
 
 ## Who does a particular order
 
@@ -186,6 +186,7 @@ The value behind a cell is a fine-grained priority the sim keeps per colonist pe
 
 ## Related documents
 
+- [Schedules](./schedules.md): blocks of hours that raise or lower these priorities
 - [Preferences](./preferences.md): the colonist's own likes and dislikes, of work and everything else
 - [Priority Config](./priority-config.md): the score terms priorities and preferences add
 - [Work Types Config](./work-types-config.md): work entries and categories as XML

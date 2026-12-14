@@ -32,6 +32,7 @@ This folder contains all design documents related to colonist behavior and mecha
 | Document | Description |
 |----------|-------------|
 | [Work Priorities](./work-priorities.md) | The player's per-colonist work table: priorities, forbid, colony demand |
+| [Schedules](./schedules.md) | Named hour-by-hour schedules that work through the priorities |
 | [Preferences](./preferences.md) | Colonists' own likes and dislikes of work, food, materials, animals, rooms |
 
 ---
