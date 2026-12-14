@@ -41,7 +41,7 @@ rooms; everything is read off the toasts, the overlay, and the room panel.
 
 6. Move the camera to the second spot, build the inner loop first and the outer loop second, same parameters: the toasts, names, and clicks come out as in steps 1 to 5, and the inner room keeps the name it got first.
 
-The builder of a closing wall. The colonist's id and position come from `?what=colonists`, the foundations' ids (FOUND_ID) and the walls from `?what=construction`.
+The builder of a closing wall. The colonist's id and position come from `?what=colonists`, the foundations' ids (FOUND_ID) and the walls from `?what=construction`. A 5 m Standard wall is 5 game hours of work for one builder, 5 real minutes at speed 1.
 
 7. Stamp a second built foundation, north of Setup's, `foundation?pts=-48,2;-28,2;-28,9;-48,9&material=Wood&built=1`: it lists `Built`.
 8. Set `time?speed=0`, then stamp three built walls of a square on it, `walls?pts=-46,8;-46,3;-41,3;-41,8&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=0`: three walls list `Built`.

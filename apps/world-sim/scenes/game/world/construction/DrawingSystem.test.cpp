@@ -2797,7 +2797,7 @@ TEST_F(DrawingRemovalCancelTest, AWallAlreadyComingDownFinishesAndAnUntouchedOne
 	EXPECT_FALSE(demolishing(wallEntity(straddling)));
 	EXPECT_FALSE(demolishing(openingEntity(door)));
 
-	for (int tick = 0; tick < 400 && drawing->world().getSegment(inCut) != nullptr; ++tick) {
+	for (int tick = 0; tick < 2000 && drawing->world().getSegment(inCut) != nullptr; ++tick) {
 		actions.update(0.1F);
 	}
 	EXPECT_EQ(drawing->world().getSegment(inCut), nullptr);

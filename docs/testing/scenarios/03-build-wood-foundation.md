@@ -262,6 +262,11 @@ value at the time of freeze. Cross-check against the harvest-reachability regres
 
 The crew lands about 28 m west of the river, which blocks movement, and the footprints are on the east bank, hence the teleport in Setup. Steps 12 to 61 only draw, so they need no crew.
 
+Wood floors take 540 work a m2, 50 game minutes a m2 for Bob (Construction 1, 10.8 work a game
+minute), and a fell is 3 game hours. At speed 3 (a game minute is 0.1 real s) the 3x3 site's three
+trees take about a real minute to clear and its 9 m2 floor 45 s more after the Wood is in; step 8's
+48 m2 L takes 40 game hours of building, about 4 real minutes, and step 10's teardown as long again.
+
 The footprint need not be a perfect rectangle; the `pts` param accepts any polygon as
 semicolon-separated `x,y` pairs. A simple `FX0,FY0;FX1,FY0;FX1,FY1;FX0,FY1` rectangle works.
 

@@ -97,7 +97,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/need?colonist=<BOB_ID>&need=Thirst&val
 curl.exe "http://127.0.0.1:<PORT>/api/dev/need?colonist=<BOB_ID>&need=Energy&value=95"
 ```
 
-6. Poll colonist inventory until the axe appears:
+6. Poll colonist inventory until the axe appears (its craft is 6 game hours, 36 s at speed 3, once its inputs are in):
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/state?what=colonists"

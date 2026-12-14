@@ -35,7 +35,7 @@ one).
 
 2. Poll `what=colonists` about twice a second: three colonists reach `action` `build`, each at a different point just inside the foundation's edge (x, y); the other two are not building. A builder is any colonist whose `action` is `build`; note their ids.
 
-3. Within a few seconds of three building (the whole build takes about ten), stop time (`time?speed=0`), then remove one builder (`/api/dev/kill?colonist=<id>`) and start it again (`time?speed=1`): within a few seconds one of the waiting colonists shows `build` at a point just inside the edge, near the freed one and distinct from the other two, so there are three builders again, never four, until the foundation is `Complete`. If it completes before you can stop time, start over.
+3. Within a few seconds of three building (the whole build is 10800 work, about five and a half real minutes for three builders at speed 1), stop time (`time?speed=0`), then remove one builder (`/api/dev/kill?colonist=<id>`) and start it again (`time?speed=1`): within a few seconds one of the waiting colonists shows `build` at a point just inside the edge, near the freed one and distinct from the other two, so there are three builders again, never four, until the foundation is `Complete`.
 
 ---
 

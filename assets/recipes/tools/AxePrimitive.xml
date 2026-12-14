@@ -19,7 +19,8 @@
     </outputs>
 
     <skill>Woodworking</skill>
-    <workAmount>15000</workAmount>
+    <!-- 6 game hours at 100 work a game minute -->
+    <workAmount>36000</workAmount>
 
     <innate>false</innate>
 </RecipeDef>

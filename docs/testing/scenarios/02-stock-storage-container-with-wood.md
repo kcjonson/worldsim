@@ -191,3 +191,7 @@ Wood is a two-hand bulk item (stack 40, 2.5 kg). An armful is weight-limited by 
 expect several trips to reach 200. Each fell produces a loose ground stack at the stump (one
 pile, drawn as 1 to 5 logs by how full it is; a second drop on the same spot tops it up);
 subsequent haul trips deplete it before Bob moves to the next tree.
+
+A fell is 3 game hours for an untrained feller (durability 1800 at 10 work a game minute), 18 real
+seconds at speed 3. 200 Wood is about ten trees, so 30 game hours of cutting before the walks and
+hauls: expect several real minutes at speed 3 and a game day or more on the clock.
