@@ -21,7 +21,7 @@ A planet whose day is very long, or never ends because its spin has locked to it
 
 ## Blocks
 
-A block is a named set of priority changes over the work tree, plus what it invites (sleep, leisure). Each schedule cell holds one block.
+A block is a named set of priority changes over the work tree, plus changes to the curves of any needs it bends (sleep). Each schedule cell holds one block.
 
 Shipped blocks:
 
@@ -29,13 +29,37 @@ Shipped blocks:
 |---|---|
 | **Work** | No change: the work table as the player set it. The default for every cell. |
 | **Leisure** | Every work row lowered by a large amount. Recreation and other needs outrank work long before they'd normally get the chance. |
-| **Sleep** | Work lowered as in Leisure, and sleep invited (below). |
+| **Sleep** | Work lowered as in Leisure, and the curve for sleep raised (below). |
 
 Players can make their own: a block is a name, a colour, and changes to any rows of the [work tree](./work-priorities.md#rows-a-nested-tree-of-work), each a raise or a lower in the same steps the priorities table uses. "Night hauling" raises Hauling two steps; "Kitchen hour" raises Cooking. Changes add to the colonist's own priorities, they don't replace them, so a colonist who has Hauling forbidden still never hauls: no block can lift a forbid, and no block can forbid.
 
-### Sleep invites, it doesn't order
+### How much a colonist wants to sleep
 
-Sleep is triggered by the Energy need ([Needs](./needs.md)). In a Sleep block, a colonist goes to bed once they're somewhat tired, well before the need would force it, so a night shift moves when people sleep without fighting their bodies. A rested colonist doesn't lie awake in bed for the block's sake; they take leisure instead. Outside a Sleep block, a colonist who's exhausted sleeps anyway.
+The pull to sleep is a curve over the Energy need (0 exhausted, 100 fully rested), not a set of thresholds. The curve gives a weight, and the weight competes with everything else the colonist could do. Only the two ends are guaranteed:
+
+- **At 0** the colonist falls asleep where they stand, whatever they're doing.
+- **At 100** they don't sleep; there's nothing left to sleep off.
+
+Everything between is weight, and the curve is non-linear. Without a schedule it rises steeply as Energy runs out and is close to nothing through most of the range. Roughly how it reads:
+
+| Energy | Roughly |
+|---|---|
+| 1 to 10 | wins over nearly everything; they drop what they're doing and go to bed |
+| 11 to 20 | likely to go to bed, unless something weighs heavily against it |
+| 21 to 99 | almost no pull; they don't seek sleep |
+
+The numbers in both tables are illustrative, a sketch of the shape; the real points are set in playtesting. Nor is the table a rule: nothing changes at 10 or 20, and a colonist at 12 deep in something they're keen on may finish it first.
+
+**A Sleep block swaps the curve** for one that keeps the pull high across most of the range:
+
+| Energy | Roughly, in a Sleep block |
+|---|---|
+| 0 to 90 | sleeping |
+| 91 to 99 | little pull; they do other things, by their priorities |
+
+So a colonist on a night shift who's even a little tired goes to bed when the block starts, and someone barely tired at all spends the block on whatever their priorities say. A colonist woken partway through a Sleep block goes back to bed while they're under 90.
+
+Both curves are data: a curve is a list of points (Energy, weight) with the interpolation between them, and a block can carry its own curve for any need it wants to change. Tuning them is a matter of moving points, not code. Every need could take this form; sleep is the first that needs it, because the schedule has to bend it.
 
 ## When a block changes
 
