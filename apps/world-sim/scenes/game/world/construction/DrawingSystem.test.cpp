@@ -7,6 +7,7 @@
 #include "scenes/game/world/WorldPointer.h"
 #include "UserSettings.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/PartsAsset.h>
@@ -1094,7 +1095,7 @@ TEST_F(DrawingFordTest, AWallAlongAnEdgeATrunkReachesOverIsPlaced) {
 	assets::AssetRegistry::Get().registerTestDefinition(tree);
 	const glm::vec2		trunkAt{16.1F, kCreekY - 8.0F};
 	const ecs::EntityID trunk = seen.world.createEntity();
-	seen.world.addComponent<ecs::Position>(trunk, ecs::Position{trunkAt});
+	ecs::setPosition(seen.world, trunk, trunkAt);
 	seen.world.addComponent<ecs::Appearance>(trunk, ecs::Appearance{kTrunk});
 	seen.world.update(0.016F);
 	navigation->finishPendingBuilds();
@@ -1128,7 +1129,7 @@ TEST_F(DrawingFordTest, AWallThroughAPlacedItemIsRefused) {
 	);
 	assets::AssetRegistry::Get().registerTestDefinition(item);
 	const ecs::EntityID crate = seen.world.createEntity();
-	seen.world.addComponent<ecs::Position>(crate, ecs::Position{{5.0F, kCreekY - 13.0F}});
+	ecs::setPosition(seen.world, crate, glm::vec2{5.0F, kCreekY - 13.0F});
 	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kCrateItem});
 	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = glm::vec2{10.0F, kCreekY - 8.0F}});
 	seen.world.update(0.016F);
@@ -1170,7 +1171,7 @@ TEST_F(DrawingFordTest, AnItemRemovedUnderAStillPointerNoLongerRefusesTheSegment
 	);
 	assets::AssetRegistry::Get().registerTestDefinition(item);
 	const ecs::EntityID crate = seen.world.createEntity();
-	seen.world.addComponent<ecs::Position>(crate, ecs::Position{{5.0F, kCreekY - 13.0F}});
+	ecs::setPosition(seen.world, crate, glm::vec2{5.0F, kCreekY - 13.0F});
 	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kCrateItem});
 	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = glm::vec2{10.0F, kCreekY - 8.0F}});
 	seen.world.update(0.016F);
@@ -2562,7 +2563,7 @@ namespace {
 			const glm::vec2		at = seen.world.getComponent<ecs::Position>(structure)->value;
 			const ecs::EntityID colonist = seen.world.createEntity();
 			seen.world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = "Mara"});
-			seen.world.addComponent<ecs::Position>(colonist, ecs::Position{at});
+			ecs::setPosition(seen.world, colonist, at);
 			seen.world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
 			seen.world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
 			seen.world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
@@ -2976,7 +2977,7 @@ TEST_F(DrawingCutTest, ACutThatLeavesTheDeliveriesEnoughStartsTheBuildOnTheNextP
 	site.delivered = {{"Wood", requiredFor(48.0F)}};
 	ASSERT_FALSE(site.materialsComplete());
 	const ecs::EntityID pile = seen.world.createEntity();
-	seen.world.addComponent<ecs::Position>(pile, ecs::Position{{2.0F, 6.0F}});
+	ecs::setPosition(seen.world, pile, glm::vec2{2.0F, 6.0F});
 	seen.world.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{5});
 	seen.world.addComponent<ecs::Appearance>(pile, ecs::Appearance{.defName = "Wood"});
 

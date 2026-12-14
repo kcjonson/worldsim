@@ -17,6 +17,7 @@
 #include "TimeSystem.h"
 #include "VisionSystem.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeDef.test.h>
 #include <assets/RecipeRegistry.h>
@@ -115,7 +116,7 @@ namespace ecs::test {
 			EntityID addColonist(const std::string& name) {
 				const EntityID added = world.createEntity();
 				world.addComponent<Colonist>(added, Colonist{.name = name});
-				world.addComponent<Position>(added, Position{{0.0F, 0.0F}});
+				ecs::setPosition(world, added, glm::vec2{0.0F, 0.0F});
 				world.addComponent<NeedsComponent>(added, ecs::testing::shippedNeeds());
 				world.addComponent<Memory>(added, Memory{});
 				world.addComponent<Knowledge>(added, Knowledge{});
@@ -384,7 +385,7 @@ namespace ecs::test {
 )");
 		const auto place = [&harness](const char* defName, glm::vec2 where) {
 			const EntityID thing = harness.world.createEntity();
-			harness.world.addComponent<Position>(thing, Position{where});
+			ecs::setPosition(harness.world, thing, where);
 			harness.world.addComponent<Appearance>(thing, Appearance{.defName = defName});
 		};
 

@@ -6,6 +6,7 @@
 #include "components/Packaged.h"
 #include "components/Transform.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/PartsAsset.h>
@@ -52,7 +53,7 @@ namespace {
 
 		static EntityID place(World& world, const char* defName, glm::vec2 at, float turnRadians = 0.0F) {
 			const EntityID entity = world.createEntity();
-			world.addComponent<Position>(entity, Position{at});
+			ecs::setPosition(world, entity, at);
 			world.addComponent<Rotation>(entity, Rotation{turnRadians});
 			world.addComponent<Appearance>(entity, Appearance{defName});
 			return entity;
@@ -106,7 +107,7 @@ TEST_F(PlacedItemIndexTest, TheRevisionMovesOnAddMoveTurnAndRemove) {
 	refresh();
 	EXPECT_EQ(index.revision(), revision) << "nothing changed";
 
-	world.getComponent<Position>(item)->value = {12.0F, 20.0F};
+	ecs::setPosition(world, item, glm::vec2{12.0F, 20.0F});
 	refresh();
 	EXPECT_GT(index.revision(), revision) << "moved";
 	revision = index.revision();
@@ -145,7 +146,7 @@ TEST_F(PlacedItemIndexTest, APendingTargetIsHeldAtItsTarget) {
 	EXPECT_NEAR(entry->lower.y, 39.2F, 1e-4F) << "turned half round, the clearance is to the north";
 
 	world.removeComponent<Packaged>(crate);
-	world.getComponent<Position>(crate)->value = {30.0F, 40.0F};
+	ecs::setPosition(world, crate, glm::vec2{30.0F, 40.0F});
 	world.getComponent<Rotation>(crate)->radians = std::numbers::pi_v<float>;
 	refresh();
 	entry = index.find(crate);

@@ -17,6 +17,7 @@
 #include "../components/StorageConfiguration.h"
 #include "../components/Task.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 
 #include <gtest/gtest.h>
@@ -135,7 +136,7 @@ namespace ecs::test {
 				testing::wireChains(world, testing::shippedEntries(), chains);
 			}
 			const EntityID entity = colonist(Task{}, std::move(options));
-			world.addComponent<Position>(entity, Position{{0.0F, 0.0F}});
+			ecs::setPosition(world, entity, glm::vec2{0.0F, 0.0F});
 			world.addComponent<NeedsComponent>(entity, testing::shippedNeeds());
 			world.addComponent<Memory>(entity, Memory{});
 			world.addComponent<Inventory>(entity, Inventory::createForColonist());

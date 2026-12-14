@@ -1,6 +1,7 @@
 #include "../ActionSystem.h"
 
 #include "../../ChainEntries.h"
+#include "../../EntityPosition.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
@@ -319,7 +320,7 @@ namespace ecs {
 			}
 			const auto side = std::find_if(sides.begin(), sides.end(), [&](const construction::WallStand& stand) { return stand.onSide(position.value); });
 			const glm::vec2 outward = side != sides.end() ? side->outward : sides.front().outward;
-			position.value = band->stepOut(position.value, radius.radiusMeters, outward);
+			setPosition(*world, agent, band->stepOut(position.value, radius.radiusMeters, outward));
 			LOG_DEBUG(
 				Engine, "[Action] Entity %llu stepped out of wall %llu as it completes, to (%.2f, %.2f)", static_cast<unsigned long long>(agent),
 				static_cast<unsigned long long>(segment->id), position.value.x, position.value.y

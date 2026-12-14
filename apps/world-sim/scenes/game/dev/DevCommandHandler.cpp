@@ -64,6 +64,7 @@
 #include <ecs/components/StructureHealth.h>
 #include <ecs/components/Traits.h>
 #include <ecs/components/Task.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/WorkingStation.h>
@@ -818,7 +819,7 @@ namespace world_sim {
 				decisions.releaseControl(id);
 			}
 		}
-		pos->value = {to.x, to.y};
+		ecs::setPosition(*m_ctx.world, id, glm::vec2{to.x, to.y});
 		if (m_ctx.world->hasComponent<ecs::StorageConfiguration>(id)) {
 			ecs::storageChanged(*m_ctx.world);
 		}

@@ -1,5 +1,6 @@
 #include "WallCollisionSystem.h"
 
+#include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Transform.h"
@@ -123,7 +124,7 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 				p += band.band.offsetClear(p, r);
 			}
 
-			pos.value = p;
+			setPosition(*world, entity, p);
 		}
 	}
 }

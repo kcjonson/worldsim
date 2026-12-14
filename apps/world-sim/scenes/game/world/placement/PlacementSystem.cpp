@@ -15,6 +15,7 @@
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/StorageConfiguration.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/NavigationSystem.h>
@@ -709,7 +710,7 @@ namespace world_sim {
 		// Create ECS entity with components needed for rendering
 		auto entity = ecsWorld->createEntity();
 
-		ecsWorld->addComponent<ecs::Position>(entity, ecs::Position{{worldPos.x, worldPos.y}});
+		ecs::setPosition(*ecsWorld, entity, glm::vec2{worldPos.x, worldPos.y});
 		ecsWorld->addComponent<ecs::Rotation>(entity, ecs::Rotation{assets::turnRadiansFromQuanta(turnQuanta)});
 		auto&		assetRegistry = assets::AssetRegistry::Get();
 		const auto* assetDef = assetRegistry.getDefinition(defName);

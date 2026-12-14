@@ -3,6 +3,7 @@
 // What the input tests share: a world whose seen record is the landing disc round the origin, and a
 // camera over the origin that maps metres to screen pixels for the click handlers.
 
+#include <ecs/EntityPosition.h>
 #include <ecs/World.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/Colonist.h>
@@ -47,7 +48,7 @@ namespace world_sim::testing {
 		// A player colonist who sees `sightRadius` round him once vision has run.
 		ecs::EntityID addColonist(glm::vec2 at, float sightRadius) {
 			const ecs::EntityID colonist = world.createEntity();
-			world.addComponent<ecs::Position>(colonist, ecs::Position{at});
+			ecs::setPosition(world, colonist, at);
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Tester"});
 			ecs::joinColony(world, colonist);
 			ecs::Memory memory;

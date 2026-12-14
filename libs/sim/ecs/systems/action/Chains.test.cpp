@@ -46,6 +46,7 @@
 #include "../../components/WorkQueue.h"
 #include "../ChainClaims.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/RecipeRegistry.h>
@@ -592,7 +593,7 @@ namespace ecs::test {
 
 			EntityID createColonist(glm::vec2 position = {0.0F, 0.0F}) {
 				const EntityID entity = world->createEntity();
-				world->addComponent<Position>(entity, Position{position});
+				ecs::setPosition(*world, entity, position);
 				world->addComponent<AgentRadius>(entity, AgentRadius{});
 				world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 				world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
@@ -671,7 +672,7 @@ namespace ecs::test {
 				EntityID*		   pile = nullptr
 			) {
 				const EntityID entity = world->createEntity();
-				world->addComponent<Position>(entity, Position{at});
+				ecs::setPosition(*world, entity, at);
 				world->addComponent<Appearance>(entity, Appearance{defName});
 				world->addComponent<ResourceStack>(entity, ResourceStack{.quantity = quantity});
 				actionSystem->loosePiles().add(entity, id(defName), at);
@@ -696,7 +697,7 @@ namespace ecs::test {
 				StructureBlueprint blueprint;
 				blueprint.phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
 				blueprint.required = {{defName, quantity}};
-				world->addComponent<Position>(site, Position{at});
+				ecs::setPosition(*world, site, at);
 				world->addComponent<StructureBlueprint>(site, blueprint);
 				GoalTask goal;
 				goal.type = GoalType::Build;
@@ -730,7 +731,7 @@ namespace ecs::test {
 			/// and its storage goal: the root stocking work delivers toward.
 			StorageRoot storageRoot(glm::vec2 where, uint32_t slots, uint32_t sticks) {
 				const EntityID container = world->createEntity();
-				world->addComponent<Position>(container, Position{where});
+				ecs::setPosition(*world, container, where);
 				world->addComponent<Appearance>(container, Appearance{"StorageContainer"});
 				Inventory store = Inventory::createForStorage();
 				store.maxCapacity = slots;
@@ -955,7 +956,7 @@ namespace ecs::test {
 				uint32_t		   maximum = 0
 			) {
 				const EntityID container = world->createEntity();
-				world->addComponent<Position>(container, Position{where});
+				ecs::setPosition(*world, container, where);
 				world->addComponent<Appearance>(container, Appearance{"StorageContainer"});
 				Inventory store = Inventory::createForStorage();
 				store.maxCapacity = 4;
@@ -1111,7 +1112,7 @@ namespace ecs::test {
 				recipe.inputs.push_back({item, 0, count});
 				recipe.workAmount = 10.0F;
 				assets::RecipeRegistry::Get().registerTestRecipe(recipe);
-				world->addComponent<Position>(station, Position{where});
+				ecs::setPosition(*world, station, where);
 				world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
 				world->addComponent<Inventory>(station, Inventory::createForStorage());
 				GoalTask craft;
@@ -1349,7 +1350,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, R12_APackageACarrierLeavesForAHigherRungIsSetDownStillPackaged) {
 		const EntityID colonist = createColonist();
 		const EntityID crate = world->createEntity();
-		world->addComponent<Position>(crate, Position{{0.0F, 0.0F}});
+		ecs::setPosition(*world, crate, glm::vec2{0.0F, 0.0F});
 		world->addComponent<Appearance>(crate, Appearance{"Crate"});
 		world->addComponent<Packaged>(crate, Packaged{.targetPosition = glm::vec2{30.0F, 0.0F}});
 		remember(colonist, {0.5F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
@@ -1384,7 +1385,7 @@ namespace ecs::test {
 		ActionSystem& otherActions = other.registerSystem<ActionSystem>(actionEntries, 42U);
 		otherActions.setChains({.library = &library, .chains = &wired.chains, .evaluator = wired.evaluator.get()});
 		const EntityID again = other.createEntity();
-		other.addComponent<Position>(again, Position{{0.0F, 0.0F}});
+		ecs::setPosition(other, again, glm::vec2{0.0F, 0.0F});
 		other.addComponent<NeedsComponent>(again, ecs::testing::shippedNeeds());
 		other.addComponent<Memory>(again, Memory{});
 		other.addComponent<Inventory>(again, Inventory::createForColonist());
@@ -2227,7 +2228,7 @@ namespace ecs::test {
 	TEST_F(ChainWorkTest, ACarryingTextWithNoLabelReadsWholeWhileCarried) {
 		const EntityID colonist = createTester();
 		const EntityID crate = world->createEntity();
-		world->addComponent<Position>(crate, Position{{0.0F, 0.0F}});
+		ecs::setPosition(*world, crate, glm::vec2{0.0F, 0.0F});
 		world->addComponent<Appearance>(crate, Appearance{"Crate"});
 		world->addComponent<Packaged>(crate, Packaged{.targetPosition = glm::vec2{6.0F, 0.0F}, .beingCarried = true});
 		inventory(colonist).carryingPackagedEntity = static_cast<uint64_t>(crate);
@@ -2305,7 +2306,7 @@ namespace ecs::test {
 		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
 		const auto container = [&](glm::vec2 at) {
 			const EntityID entity = world->createEntity();
-			world->addComponent<Position>(entity, Position{at});
+			ecs::setPosition(*world, entity, at);
 			world->addComponent<Appearance>(entity, Appearance{"StorageContainer"});
 			world->addComponent<StorageConfiguration>(entity, StorageConfiguration{});
 			Inventory store;
@@ -2327,7 +2328,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, AGoToAnEntityTheOptionNamedEndsWhenItIsGoneAndAGoalPointBesideItIsNoMove) {
 		const EntityID colonist = createColonist();
 		const EntityID crate = world->createEntity();
-		world->addComponent<Position>(crate, Position{{10.0F, 0.0F}});
+		ecs::setPosition(*world, crate, glm::vec2{10.0F, 0.0F});
 		world->addComponent<Appearance>(crate, Appearance{"Crate"});
 		// A destination whose goal point (inside a footprint) is not where its entity stands.
 		ChainTarget destination = entityTarget(crate, {8.0F, 0.0F});
@@ -2354,7 +2355,7 @@ namespace ecs::test {
 		// A carried package: a need chain whose first action takes free hands sets it down; one that needs none keeps it.
 		const EntityID tester = createTester({0.0F, 20.0F});
 		const EntityID crate = world->createEntity();
-		world->addComponent<Position>(crate, Position{{0.0F, 20.0F}});
+		ecs::setPosition(*world, crate, glm::vec2{0.0F, 20.0F});
 		world->addComponent<Appearance>(crate, Appearance{"Crate"});
 		world->addComponent<Packaged>(crate, Packaged{.beingCarried = true}); // no placement target, so nothing places it
 		inventory(tester).carryingPackagedEntity = static_cast<uint64_t>(crate);
@@ -2507,7 +2508,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, ADropToTheGroundPassesOverAStorageContainerWithinReach) {
 		const auto containerBeside = [&](glm::vec2 at) {
 			const EntityID container = world->createEntity();
-			world->addComponent<Position>(container, Position{at});
+			ecs::setPosition(*world, container, at);
 			world->addComponent<Appearance>(container, Appearance{"StorageContainer"});
 			world->addComponent<Inventory>(container, Inventory::createForStorage());
 			StorageConfiguration config;
@@ -2764,14 +2765,14 @@ namespace ecs::test {
 	TEST_F(ChainsTest, ADoEndsWhenItsCreatureTargetLeaves) {
 		const EntityID colonist = createColonist();
 		const EntityID friendly = world->createEntity();
-		world->addComponent<Position>(friendly, Position{{0.2F, 0.0F}});
+		ecs::setPosition(*world, friendly, glm::vec2{0.2F, 0.0F});
 		ChainTarget target = entityTarget(friendly, {0.2F, 0.0F});
 		target.kind = ChainTarget::Kind::Mover;
 		target.goal = {0.0F, 0.0F};
 		setNeed(colonist, "hygiene", 50.0F);
 		ASSERT_TRUE(startChainAt(colonist, "dawdle_watching", 0, target));
 		run(0.5F);
-		world->getComponent<Position>(friendly)->value = {3.0F, 0.0F};
+		ecs::setPosition(*world, friendly, glm::vec2{3.0F, 0.0F});
 		run(0.3F);
 		EXPECT_FALSE(running(colonist, "dawdle_watching"));
 		EXPECT_FLOAT_EQ(need(colonist, "hygiene"), 43.0F);
@@ -2782,17 +2783,17 @@ namespace ecs::test {
 	TEST_F(ChainsTest, ADoEndsWhenItsCreatureTargetIsFartherThanItsBeyond) {
 		const EntityID colonist = createColonist();
 		const EntityID listener = world->createEntity();
-		world->addComponent<Position>(listener, Position{{0.2F, 0.0F}});
+		ecs::setPosition(*world, listener, glm::vec2{0.2F, 0.0F});
 		ChainTarget target = entityTarget(listener, {0.2F, 0.0F});
 		target.kind = ChainTarget::Kind::Mover;
 		target.goal = {0.0F, 0.0F};
 		setNeed(colonist, "hygiene", 50.0F);
 		ASSERT_TRUE(startChainAt(colonist, "dawdle_in_earshot", 0, target));
 		run(0.5F);
-		world->getComponent<Position>(listener)->value = {4.5F, 0.0F};
+		ecs::setPosition(*world, listener, glm::vec2{4.5F, 0.0F});
 		run(0.3F);
 		EXPECT_TRUE(running(colonist, "dawdle_in_earshot")) << "4.5 m off, still in earshot";
-		world->getComponent<Position>(listener)->value = {5.5F, 0.0F};
+		ecs::setPosition(*world, listener, glm::vec2{5.5F, 0.0F});
 		run(0.3F);
 		EXPECT_FALSE(running(colonist, "dawdle_in_earshot"));
 		EXPECT_FLOAT_EQ(need(colonist, "hygiene"), 43.0F) << "the step after it ran";
@@ -2806,10 +2807,10 @@ namespace ecs::test {
 		target.kind = ChainTarget::Kind::Mover;
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, target));
 		// Each tick he walks 0.2 m on before the runner looks.
-		world->getComponent<Position>(colonist)->value = {8.5F, 0.0F};
+		ecs::setPosition(*world, colonist, glm::vec2{8.5F, 0.0F});
 		world->update(kTick);
 		EXPECT_FALSE(action(colonist).isActive()) << "1.3 m off, past two radii and a reach";
-		world->getComponent<Position>(colonist)->value = {9.05F, 0.0F};
+		ecs::setPosition(*world, colonist, glm::vec2{9.05F, 0.0F});
 		world->update(kTick);
 		EXPECT_TRUE(ecs::testing::isPerforming(action(colonist), "test/dawdle")) << "0.75 m off, beside him, though not within a reach of his spot";
 		EXPECT_FALSE(world->getComponent<MovementTarget>(colonist)->active) << "he stops there";
@@ -2892,7 +2893,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, AGroupTakesFromAStorageContainerWithItsWithdrawMember) {
 		const EntityID colonist = createColonist();
 		const EntityID container = world->createEntity();
-		world->addComponent<Position>(container, Position{{1.0F, 0.0F}});
+		ecs::setPosition(*world, container, glm::vec2{1.0F, 0.0F});
 		world->addComponent<Appearance>(container, Appearance{"StorageContainer"});
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		world->getComponent<Inventory>(container)->addItem("Berry", 6);
@@ -2950,7 +2951,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, BuildWorksABlueprintUpAndDeconstructWorksItDown) {
 		const EntityID colonist = createColonist();
 		const EntityID site = world->createEntity();
-		world->addComponent<Position>(site, Position{{2.0F, 0.0F}});
+		ecs::setPosition(*world, site, glm::vec2{2.0F, 0.0F});
 		StructureBlueprint blueprint;
 		blueprint.phase = StructureBlueprint::BuildPhase::UnderConstruction;
 		blueprint.workTotal = 10.0F;
@@ -2989,7 +2990,7 @@ namespace ecs::test {
 		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 		const EntityID colonist = createColonist();
 		const EntityID station = world->createEntity();
-		world->addComponent<Position>(station, Position{{1.0F, 0.0F}});
+		ecs::setPosition(*world, station, glm::vec2{1.0F, 0.0F});
 		world->addComponent<Inventory>(station, Inventory::createForStorage());
 		world->getComponent<Inventory>(station)->addItem("Berry", 2);
 		WorkQueue queue;
@@ -3021,7 +3022,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, APackageIsLiftedThenInstalledAtItsPlacement) {
 		const EntityID colonist = createColonist();
 		const EntityID crate = world->createEntity();
-		world->addComponent<Position>(crate, Position{{2.0F, 0.0F}});
+		ecs::setPosition(*world, crate, glm::vec2{2.0F, 0.0F});
 		world->addComponent<Appearance>(crate, Appearance{"Crate"});
 		world->addComponent<Packaged>(crate, Packaged{.targetPosition = glm::vec2{5.0F, 0.0F}});
 		ASSERT_TRUE(startChainAt(colonist, "place", 0, entityTarget(crate, {2.0F, 0.0F}), {.destination = placeTarget({5.0F, 0.0F})}));
@@ -3218,7 +3219,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, ACarriedPutDeliversTheCargoItsClaimsCoverAndTheDefaultPutTheGoal) {
 		const EntityID colonist = createColonist();
 		const EntityID container = world->createEntity();
-		world->addComponent<Position>(container, Position{{1.0F, 0.0F}});
+		ecs::setPosition(*world, container, glm::vec2{1.0F, 0.0F});
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		inventory(colonist).addItem("Stick", 7);
 		ASSERT_TRUE(startChainAt(
@@ -3284,7 +3285,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, AGoWhoseTargetIsGoneEndsTheChainAndAGoFollowsACreature) {
 		const EntityID colonist = createColonist();
 		const EntityID container = world->createEntity();
-		world->addComponent<Position>(container, Position{{8.0F, 0.0F}});
+		ecs::setPosition(*world, container, glm::vec2{8.0F, 0.0F});
 		ASSERT_TRUE(startChainAt(colonist, "go_watching", 0, entityTarget(container, {8.0F, 0.0F})));
 		run(0.5F);
 		world->destroyEntity(container);
@@ -3293,28 +3294,28 @@ namespace ecs::test {
 		EXPECT_EQ(startedCount("test/sip"), 0U) << "nothing to act on";
 
 		const EntityID friendly = world->createEntity();
-		world->addComponent<Position>(friendly, Position{{10.0F, 0.0F}});
+		ecs::setPosition(*world, friendly, glm::vec2{10.0F, 0.0F});
 		ChainTarget target = entityTarget(friendly, {10.0F, 0.0F});
 		target.kind = ChainTarget::Kind::Mover;
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, target));
-		world->getComponent<Position>(friendly)->value = {10.0F, 6.0F};
+		ecs::setPosition(*world, friendly, glm::vec2{10.0F, 6.0F});
 		world->update(kTick);
 		EXPECT_EQ(task(colonist).targetPosition, glm::vec2(10.0F, 6.0F)) << "it walks on toward where the creature now stands";
 
 		// A walk that does not follow goes to where the creature stood as it set off, and ends there.
 		const EntityID walker = world->createEntity();
-		world->addComponent<Position>(walker, Position{{6.0F, 0.0F}});
+		ecs::setPosition(*world, walker, glm::vec2{6.0F, 0.0F});
 		ChainTarget stood = entityTarget(walker, {4.0F, 0.0F});
 		stood.kind = ChainTarget::Kind::Mover;
 		ASSERT_TRUE(startChainAt(colonist, "dawdle_where_it_stood", 0, stood));
 		world->update(kTick);
-		world->getComponent<Position>(walker)->value = {6.0F, 12.0F};
+		ecs::setPosition(*world, walker, glm::vec2{6.0F, 12.0F});
 		world->update(kTick);
 		EXPECT_EQ(task(colonist).targetPosition, glm::vec2(6.0F, 0.0F)) << "where it stood at set-off, not where the chain drew it";
 		const auto dawdles = startedCount("test/dawdle");
 		// 0.65 m from the spot, 0.45 m after this update's step: past the walk's own reach of it (0.4 m), within reach of
 		// the creature's edge as it stood (0.4 m and his 0.3 m), and 12 m from where it stands.
-		world->getComponent<Position>(colonist)->value = {6.65F, 0.0F};
+		ecs::setPosition(*world, colonist, glm::vec2{6.65F, 0.0F});
 		world->update(kTick);
 		EXPECT_EQ(startedCount("test/dawdle"), dawdles + 1) << "beside where it stood, not where it stands";
 	}
@@ -3322,7 +3323,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, ADoOnAStorageContainerOrAnEntityEndsWhenItIsGoneOrMoved) {
 		const EntityID colonist = createColonist();
 		const EntityID container = world->createEntity();
-		world->addComponent<Position>(container, Position{{0.2F, 0.0F}});
+		ecs::setPosition(*world, container, glm::vec2{0.2F, 0.0F});
 		ChainTarget containerTarget = entityTarget(container, {0.2F, 0.0F});
 		containerTarget.kind = ChainTarget::Kind::StorageContainer;
 		containerTarget.goal = {0.0F, 0.0F};
@@ -3335,12 +3336,12 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(need(colonist, "hygiene"), 43.0F) << "the storage container gone ends the step and the chain goes on";
 
 		const EntityID station = world->createEntity();
-		world->addComponent<Position>(station, Position{{0.2F, 0.0F}});
+		ecs::setPosition(*world, station, glm::vec2{0.2F, 0.0F});
 		ChainTarget stationTarget = entityTarget(station, {0.2F, 0.0F});
 		stationTarget.goal = {0.0F, 0.0F};
 		ASSERT_TRUE(startChainAt(colonist, "dawdle_watching", 0, stationTarget));
 		run(0.3F);
-		world->getComponent<Position>(station)->value = {3.0F, 0.0F};
+		ecs::setPosition(*world, station, glm::vec2{3.0F, 0.0F});
 		run(0.3F);
 		EXPECT_FALSE(running(colonist, "dawdle_watching"));
 		EXPECT_FLOAT_EQ(need(colonist, "hygiene"), 36.0F) << "an entity no longer where it was is gone";
@@ -3368,7 +3369,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, AHaveIsMetByAPackageAlreadyAtItsPlacement) {
 		const EntityID colonist = createColonist();
 		const EntityID crate = world->createEntity();
-		world->addComponent<Position>(crate, Position{{3.0F, 0.0F}});
+		ecs::setPosition(*world, crate, glm::vec2{3.0F, 0.0F});
 		world->addComponent<Appearance>(crate, Appearance{"Crate"});
 		world->addComponent<Packaged>(crate, Packaged{.targetPosition = glm::vec2{3.0F, 0.0F}});
 		ASSERT_TRUE(startChainAt(colonist, "place", 0, entityTarget(crate, {3.0F, 0.0F}), {.destination = placeTarget({3.0F, 0.0F})}));
@@ -3485,7 +3486,7 @@ namespace ecs::test {
 		const EntityID colonist = createColonist();
 		createTester({20.0F, 20.0F}, "Wanderer"); // a bystander, whose decisions rebuild the claim index every update
 		const EntityID container = world->createEntity();
-		world->addComponent<Position>(container, Position{{0.2F, 0.0F}});
+		ecs::setPosition(*world, container, glm::vec2{0.2F, 0.0F});
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		inventory(colonist).addItem("Stick", 3);
 		ASSERT_TRUE(startChainAt(
@@ -4842,7 +4843,7 @@ namespace ecs::test {
 		registerItem("Shale", "Shale", assets::ItemCategory::RawMaterial);
 		const EntityID colonist = createTester();
 		const EntityID container = world->createEntity();
-		world->addComponent<Position>(container, Position{{30.0F, 0.0F}});
+		ecs::setPosition(*world, container, glm::vec2{30.0F, 0.0F});
 		world->addComponent<Appearance>(container, Appearance{"StorageContainer"});
 		Inventory store = Inventory::createForStorage();
 		store.maxCapacity = 8;

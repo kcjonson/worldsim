@@ -3,6 +3,7 @@
 // A grassland world crossed by a fordable creek 0.8 m wide along y = kCreekY, its chunks round the
 // origin generated once and shared, and a nav mesh a mover at the origin has meshed out past it.
 
+#include <ecs/EntityPosition.h>
 #include <ecs/World.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Memory.h>
@@ -67,7 +68,7 @@ namespace world_sim::testing {
 		navigation.setChunkManager(chunks);
 		navigation.setPlacementData(&placement.executor, &placement.processed);
 		const ecs::EntityID mesher = world.createEntity();
-		world.addComponent<ecs::Position>(mesher, ecs::Position{{0.0F, 0.0F}});
+		ecs::setPosition(world, mesher, glm::vec2{0.0F, 0.0F});
 		world.addComponent<ecs::AgentRadius>(mesher, ecs::AgentRadius{});
 		ecs::Memory memory;
 		memory.sightRadius = 100.0F;

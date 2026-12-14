@@ -1,5 +1,6 @@
 #include "PhysicsSystem.h"
 
+#include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/Movement.h"
 #include "../components/Transform.h"
@@ -16,7 +17,7 @@ void PhysicsSystem::update(float deltaTime) {
 
     // Simple Euler integration: position += velocity * dt
     for (auto [entity, pos, vel] : world->view<Position, Velocity>()) {
-        pos.value += vel.value * scaledDt;
+        setPosition(*world, entity, pos.value + vel.value * scaledDt);
     }
 }
 

@@ -9,6 +9,7 @@
 #include "../LoosePileIndex.h"
 #include "../StoreOrDrop.h"
 #include "../WorkServices.h"
+#include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
@@ -446,7 +447,7 @@ namespace ecs {
 						snapped.has_value() ? 1 : 0, snapped.has_value() ? snapped->x : -999.0F,
 						snapped.has_value() ? snapped->y : -999.0F);
 					if (snapped) {
-						position.value = *snapped;
+						setPosition(*world, entity, *snapped);
 						if (auto* np = world->getComponent<NavPath>(entity)) {
 							np->valid = false;
 						}
@@ -467,7 +468,7 @@ namespace ecs {
 							"[NavDiag] reconcile %llu offMesh at (%.2f, %.2f): no nearestFloor; snapping to colony origin (%.2f, %.2f)",
 							static_cast<unsigned long long>(entity), position.value.x, position.value.y,
 							m_colonyOrigin->x, m_colonyOrigin->y);
-						position.value = *m_colonyOrigin;
+						setPosition(*world, entity, *m_colonyOrigin);
 						if (auto* np = world->getComponent<NavPath>(entity)) {
 							np->valid = false;
 						}
@@ -1619,8 +1620,8 @@ namespace ecs {
 		// the placement, once offered again, picks it up from there.
 		const auto		packaged = static_cast<EntityID>(carried);
 		const glm::vec2 setDownAt = onSetDownSpot ? onSetDownSpot(position.value) : position.value;
-		if (auto* packagedPos = world->getComponent<Position>(packaged)) {
-			packagedPos->value = setDownAt;
+		if (world->hasComponent<Position>(packaged)) {
+			setPosition(*world, packaged, setDownAt);
 			storageChanged();
 		}
 		if (auto* state = world->getComponent<Packaged>(packaged)) {

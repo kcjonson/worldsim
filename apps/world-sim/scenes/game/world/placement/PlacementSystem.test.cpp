@@ -4,6 +4,7 @@
 #include "scenes/game/world/CreekWorldFixture.test.h"
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRegistry.test.h>
 #include <assets/ConstructionRegistry.h>
@@ -87,7 +88,7 @@ namespace {
 			navigation->setChunkManager(landChunks());
 			navigation->setPlacementData(&emptyPlacement.executor, &emptyPlacement.processed);
 			const ecs::EntityID mesher = seen.world.createEntity();
-			seen.world.addComponent<ecs::Position>(mesher, ecs::Position{{0.0F, 0.0F}});
+			ecs::setPosition(seen.world, mesher, glm::vec2{0.0F, 0.0F});
 			seen.world.addComponent<ecs::AgentRadius>(mesher, ecs::AgentRadius{});
 			ecs::Memory memory;
 			memory.sightRadius = 100.0F;
@@ -234,7 +235,7 @@ TEST_F(PlacementFordTest, TargetInTheCreekIsRefusedAndBesideItIsPlaced) {
 TEST_F(PlacementFordTest, MovingAnInstalledItemIntoTheCreekIsRefused) {
 	placement->cancel();
 	const ecs::EntityID item = seen.world.createEntity();
-	seen.world.addComponent<ecs::Position>(item, ecs::Position{{10.0F, kCreekY - 3.0F}});
+	ecs::setPosition(seen.world, item, glm::vec2{10.0F, kCreekY - 3.0F});
 	seen.world.addComponent<ecs::Packaged>(item, ecs::Packaged{std::nullopt, false});
 	placement->beginRelocation(item, kBox);
 
@@ -432,7 +433,7 @@ TEST_F(PlacementFordTest, AGhostOverAnotherItemIsRefusedWithItsReason) {
 
 	const glm::vec2		crateTarget{boxAt.x, boxAt.y + 3.0F};
 	const ecs::EntityID crate = seen.world.createEntity();
-	seen.world.addComponent<ecs::Position>(crate, ecs::Position{{boxAt.x - 6.0F, boxAt.y}});
+	ecs::setPosition(seen.world, crate, glm::vec2{boxAt.x - 6.0F, boxAt.y});
 	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{"TestPartsBox"});
 	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = crateTarget});
 	seen.world.update(0.016F);
@@ -620,7 +621,7 @@ TEST_F(PlacementFordTest, MovingATurnedItemStartsAtItsTurnAndCarriesTheNewOne) {
 	loadTestPartsBox();
 	placement->cancel();
 	const ecs::EntityID item = seen.world.createEntity();
-	seen.world.addComponent<ecs::Position>(item, ecs::Position{{10.0F, kCreekY + 6.0F}});
+	ecs::setPosition(seen.world, item, glm::vec2{10.0F, kCreekY + 6.0F});
 	seen.world.addComponent<ecs::Rotation>(item, ecs::Rotation{assets::turnRadiansFromQuanta(assets::turnQuantaFromDegrees(45.0))});
 	seen.world.addComponent<ecs::Packaged>(item, ecs::Packaged{std::nullopt, false});
 	placement->beginRelocation(item, "TestPartsBox");
@@ -714,7 +715,7 @@ TEST_F(PlacementFordTest, AFlatFootprintIsHeldToTheBodyRules) {
 	const cedar::Vec2 boxAt{10.0F, kCreekY + 4.0F};
 	placement->spawnEntity(kBox, boxAt, 0);
 	const ecs::EntityID crate = seen.world.createEntity();
-	seen.world.addComponent<ecs::Position>(crate, ecs::Position{{boxAt.x + 6.0F, boxAt.y + 4.0F}});
+	ecs::setPosition(seen.world, crate, glm::vec2{boxAt.x + 6.0F, boxAt.y + 4.0F});
 	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kBox});
 	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = glm::vec2{boxAt.x + 4.0F, boxAt.y}});
 	for (int i = 0; i < 4; ++i) {
@@ -1273,7 +1274,7 @@ TEST_F(CrateInARoomTest, AnItemTallerThanAWallIsRefusedInARoomEachWayItIsSetUp) 
 	EXPECT_NE(spawn.find("Too tall for indoors"), std::string::npos) << spawn;
 
 	const ecs::EntityID crate = seen.world.createEntity();
-	seen.world.addComponent<ecs::Position>(crate, ecs::Position{{outside.x, outside.y + 3.0F}});
+	ecs::setPosition(seen.world, crate, glm::vec2{outside.x, outside.y + 3.0F});
 	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{std::nullopt, false});
 	placement->beginRelocation(crate, kOverWall);
 	hover(inside);
@@ -1336,7 +1337,7 @@ TEST_F(PlacementVisibilityTest, AUseAreaAcrossTheSeenEdgeStandsOnlyOnSeenGround)
 	constexpr float		 kRadius = world_sim::testing::kSeenRadiusMeters;
 	const glm::vec2		 at{kRadius - 1.5F, -1.4F};
 	const ecs::EntityID item = seen.world.createEntity();
-	seen.world.addComponent<ecs::Position>(item, ecs::Position{at});
+	ecs::setPosition(seen.world, item, at);
 	seen.world.addComponent<ecs::Rotation>(item, ecs::Rotation{0.0F});
 	seen.world.addComponent<ecs::Appearance>(item, ecs::Appearance{"Test_WideUseAreaBench"});
 	for (int i = 0; i < 4; ++i) {

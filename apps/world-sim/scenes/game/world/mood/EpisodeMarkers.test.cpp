@@ -6,6 +6,7 @@
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
 
+#include <ecs/EntityPosition.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
@@ -25,7 +26,7 @@ namespace world_sim {
 
 		ecs::EntityID colonistAt(ecs::World& world, const char* name, glm::vec2 at) {
 			const ecs::EntityID colonist = world.createEntity();
-			world.addComponent<ecs::Position>(colonist, ecs::Position{at});
+			ecs::setPosition(world, colonist, at);
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = name});
 			world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 20.0F});
 			ecs::joinColony(world, colonist);

@@ -13,6 +13,7 @@
 #include <ecs/components/Structure.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
@@ -1136,7 +1137,7 @@ namespace world_sim {
 		auto entity = ecsWorld_->createEntity();
 
 		const cedar::Vec2 site = sitePosition(foundation->ring);
-		ecsWorld_->addComponent<ecs::Position>(entity, ecs::Position{{site.x, site.y}});
+		ecs::setPosition(*ecsWorld_, entity, glm::vec2{site.x, site.y});
 
 		ecsWorld_->addComponent<ecs::Structure>(entity, ecs::Structure{ecs::StructureKind::Foundation, id});
 
@@ -1203,9 +1204,9 @@ namespace world_sim {
 		if (auto* health = ecsWorld_->getComponent<ecs::StructureHealth>(foundation->entity)) {
 			*health = ecs::StructureHealth{sizing.maxHp, sizing.maxHp};
 		}
-		if (auto* position = ecsWorld_->getComponent<ecs::Position>(foundation->entity)) {
+		if (ecsWorld_->hasComponent<ecs::Position>(foundation->entity)) {
 			const cedar::Vec2 site = sitePosition(foundation->ring);
-			position->value = {site.x, site.y};
+			ecs::setPosition(*ecsWorld_, foundation->entity, glm::vec2{site.x, site.y});
 		}
 
 		constructionSystem.followReshapedFoundation(foundation->entity);
@@ -1285,7 +1286,7 @@ namespace world_sim {
 
 		const ecs::EntityID	   entity = ecsWorld_->createEntity();
 		const cedar::Vec2 site = sitePosition(removal->piece);
-		ecsWorld_->addComponent<ecs::Position>(entity, ecs::Position{{site.x, site.y}});
+		ecs::setPosition(*ecsWorld_, entity, glm::vec2{site.x, site.y});
 		ecsWorld_->addComponent<ecs::Structure>(entity, ecs::Structure{ecs::StructureKind::FloorRemoval, removalId});
 		ecsWorld_->addComponent<ecs::StructureBlueprint>(entity, std::move(order));
 		constructionWorld_.setRemovalEntity(removalId, entity);
@@ -1337,9 +1338,9 @@ namespace world_sim {
 				const float			   share = health->maxHp > 0.0F ? health->hp / health->maxHp : 1.0F;
 				*health = ecs::StructureHealth{sizing.maxHp * share, sizing.maxHp};
 			}
-			if (auto* position = ecsWorld_->getComponent<ecs::Position>(target->entity)) {
+			if (ecsWorld_->hasComponent<ecs::Position>(target->entity)) {
 				const cedar::Vec2 site = sitePosition(target->ring);
-				position->value = {site.x, site.y};
+				ecs::setPosition(*ecsWorld_, target->entity, glm::vec2{site.x, site.y});
 			}
 		}
 		LOG_INFO(
@@ -1692,9 +1693,9 @@ namespace world_sim {
 				targetHp->hp += extensionHp->hp;
 				targetHp->maxHp += extensionHp->maxHp;
 			}
-			if (auto* position = ecsWorld_->getComponent<ecs::Position>(targetEntity)) {
+			if (ecsWorld_->hasComponent<ecs::Position>(targetEntity)) {
 				const cedar::Vec2 site = sitePosition(constructionWorld_.get(targetId)->ring);
-				position->value = {site.x, site.y};
+				ecs::setPosition(*ecsWorld_, targetEntity, glm::vec2{site.x, site.y});
 			}
 		}
 
@@ -2671,7 +2672,7 @@ namespace world_sim {
 		// Position at the segment midpoint (world meters); the build site / haul
 		// destination centers on the wall.
 		const cedar::Vec2 mid{(a.x + b.x) * 0.5F, (a.y + b.y) * 0.5F};
-		ecsWorld_->addComponent<ecs::Position>(entity, ecs::Position{{mid.x, mid.y}});
+		ecs::setPosition(*ecsWorld_, entity, glm::vec2{mid.x, mid.y});
 
 		ecsWorld_->addComponent<ecs::Structure>(entity, ecs::Structure{ecs::StructureKind::Wall, segmentId});
 
@@ -3052,7 +3053,7 @@ namespace world_sim {
 		const cedar::Vec2 center{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
 
 		auto entity = ecsWorld_->createEntity();
-		ecsWorld_->addComponent<ecs::Position>(entity, ecs::Position{{center.x, center.y}});
+		ecs::setPosition(*ecsWorld_, entity, glm::vec2{center.x, center.y});
 		ecsWorld_->addComponent<ecs::Structure>(entity, ecs::Structure{ecs::StructureKind::Opening, openingId});
 
 		// Opening cost/work are CONSTANTS per type (not area-derived): costItems and

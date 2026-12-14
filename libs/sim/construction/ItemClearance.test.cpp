@@ -5,6 +5,7 @@
 #include "RoomDetection.h"
 #include "SnapTestFixtures.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
@@ -85,7 +86,7 @@ namespace {
 
 		ecs::EntityID install(const char* defName, glm::vec2 at, float turnRadians = 0.0F) {
 			const ecs::EntityID entity = world.createEntity();
-			world.addComponent<ecs::Position>(entity, ecs::Position{at});
+			ecs::setPosition(world, entity, at);
 			world.addComponent<ecs::Rotation>(entity, ecs::Rotation{turnRadians});
 			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{defName});
 			refresh();
@@ -216,7 +217,7 @@ TEST_F(ItemClearanceTest, ClearancesMayOverlap) {
 // is not tested against its own target.
 TEST_F(ItemClearanceTest, APendingTargetRefusesLikeAnInstalledItem) {
 	const ecs::EntityID crate = world.createEntity();
-	world.addComponent<ecs::Position>(crate, ecs::Position{{2.0F, 2.0F}});
+	ecs::setPosition(world, crate, glm::vec2{2.0F, 2.0F});
 	world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kBox});
 	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
 	refresh();
@@ -339,13 +340,13 @@ TEST_F(ItemClearanceTest, AnItemOnTheCutRefusesItAndThePartBeingRemovedRefusesAn
 			.ok()
 	) << "with no item index nothing refuses it";
 
-	world.getComponent<ecs::Position>(box)->value = {3.0F, 3.0F};
+	ecs::setPosition(world, box, glm::vec2{3.0F, 3.0F});
 	refresh();
 	const FoundationModifyResult cut = validator.validateModify(floor.id, cornerCut, true, nullptr);
 	ASSERT_TRUE(cut.ok()) << validationReason(cut.validation.code);
 
 	const ecs::EntityID crate = world.createEntity();
-	world.addComponent<ecs::Position>(crate, ecs::Position{{1.0F, 1.0F}});
+	ecs::setPosition(world, crate, glm::vec2{1.0F, 1.0F});
 	world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kBox});
 	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{glm::vec2{9.0F, 3.0F}});
 	refresh();

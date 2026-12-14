@@ -1,5 +1,6 @@
 #include "RoomDetectionSystem.h"
 
+#include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/Room.h"
 #include "../components/Structure.h"
@@ -148,8 +149,8 @@ namespace ecs {
 					room->area = face.area;
 					room->boundingSegmentIds = face.boundingSegmentIds;
 				}
-				if (Position* pos = world->getComponent<Position>(rec.entity)) {
-					pos->value = geometry::dequantize(face.representativePoint);
+				if (world->hasComponent<Position>(rec.entity)) {
+					setPosition(*world, rec.entity, geometry::dequantize(face.representativePoint));
 				}
 
 				next.push_back(std::move(rec));
@@ -166,7 +167,7 @@ namespace ecs {
 			rec.areaDoubled = face.areaDoubled;
 			rec.entity = world->createEntity();
 
-			world->addComponent<Position>(rec.entity, Position{geometry::dequantize(face.representativePoint)});
+			setPosition(*world, rec.entity, geometry::dequantize(face.representativePoint));
 			world->addComponent<Structure>(rec.entity, Structure{StructureKind::Room, rec.roomId});
 			world->addComponent<Room>(rec.entity, Room{rec.roomId, face.area, face.boundingSegmentIds, rec.name});
 

@@ -15,6 +15,7 @@
 #include "scenes/game/world/selection/SelectionTypes.h"
 #include "scenes/shared/LoadFailureView.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/RecipeRegistry.h>
@@ -219,7 +220,7 @@ namespace world_sim::testing {
 			void spawnColonist() {
 				const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 				spawned.colonist = world.createEntity();
-				world.addComponent<ecs::Position>(spawned.colonist, ecs::Position{{0.0F, 0.0F}});
+				ecs::setPosition(world, spawned.colonist, glm::vec2{0.0F, 0.0F});
 				world.addComponent<ecs::Colonist>(spawned.colonist, ecs::Colonist{"Ada Lovelace"});
 				ecs::joinColony(world, spawned.colonist);
 				world.addComponent<ecs::NeedsComponent>(spawned.colonist, ecs::testing::shippedNeeds());
@@ -302,7 +303,7 @@ namespace world_sim::testing {
 				world.getSystem<ecs::MoodSystem>().update(0.0F);
 
 				spawned.newcomer = world.createEntity();
-				world.addComponent<ecs::Position>(spawned.newcomer, ecs::Position{{2.0F, 0.0F}});
+				ecs::setPosition(world, spawned.newcomer, glm::vec2{2.0F, 0.0F});
 				world.addComponent<ecs::Colonist>(spawned.newcomer, ecs::Colonist{"Grace Hopper"});
 				ecs::joinColony(world, spawned.newcomer);
 				world.addComponent<ecs::NeedsComponent>(spawned.newcomer, ecs::testing::shippedNeeds());

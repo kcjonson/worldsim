@@ -13,6 +13,7 @@
 
 #include "nav/NavCoords.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
 #include <nav/SightCover.h>
@@ -65,7 +66,7 @@ namespace {
 
 		EntityID addColonist(glm::vec2 at) {
 			const EntityID colonist = world.createEntity();
-			world.addComponent<Position>(colonist, Position{at});
+			ecs::setPosition(world, colonist, at);
 			world.addComponent<Colonist>(colonist, Colonist{"Test"});
 			joinColony(world, colonist);
 			world.addComponent<Memory>(colonist, Memory{});
@@ -76,7 +77,7 @@ namespace {
 		void tick() { world.update(0.016F); }
 
 		void standAt(EntityID colonist, glm::vec2 at) {
-			world.getComponent<Position>(colonist)->value = at;
+			ecs::setPosition(world, colonist, at);
 			tick();
 		}
 
@@ -868,7 +869,7 @@ namespace {
 
 		EntityID addColonist(glm::vec2 at) {
 			const EntityID colonist = world.createEntity();
-			world.addComponent<Position>(colonist, Position{at});
+			ecs::setPosition(world, colonist, at);
 			world.addComponent<Colonist>(colonist, Colonist{"Test"});
 			joinColony(world, colonist);
 			world.addComponent<Memory>(colonist, Memory{});
@@ -882,8 +883,8 @@ namespace {
 		// One frame: he walks east that frame's walk, `sideways` his offset from the line y = 0.
 		void step(EntityID colonist, float sideways) {
 			const float seconds = frameSeconds();
-			glm::vec2&	at		= world.getComponent<Position>(colonist)->value;
-			at					= {at.x + 2.0F * seconds * time.speedScale(), sideways};
+			const glm::vec2 at = world.getComponent<Position>(colonist)->value;
+			ecs::setPosition(world, colonist, glm::vec2{at.x + 2.0F * seconds * time.speedScale(), sideways});
 			world.update(seconds);
 		}
 
@@ -1301,8 +1302,8 @@ TEST(PlayerVisibilitySystem, SweepBesideAWallIsBoundedAndHoldsNothingBack) {
 		for (int frame = 0; frame < 480; ++frame) {
 			const float seconds = colony.frameSeconds();
 			for (const EntityID colonist : colonists) {
-				glm::vec2& at = colony.world.getComponent<Position>(colonist)->value;
-				at.x += 2.0F * seconds * colony.time.speedScale();
+				const glm::vec2 at = colony.world.getComponent<Position>(colonist)->value;
+				ecs::setPosition(colony.world, colonist, glm::vec2{at.x + 2.0F * seconds * colony.time.speedScale(), at.y});
 			}
 			colony.world.update(seconds);
 			mostSweeps				 = std::max(mostSweeps, seen.sweepsWaiting());
@@ -1363,8 +1364,9 @@ TEST(PlayerVisibilitySystem, AJumpOnABuildFrameKeepsTheBrightShapeSeen) {
 				colony.step(colonist, 0.0F);
 				++frames;
 			}
-			const float landedAt = colony.world.getComponent<Position>(colonist)->value.x + 5.0F;
-			colony.world.getComponent<Position>(colonist)->value.x = landedAt;
+			const glm::vec2 before	  = colony.world.getComponent<Position>(colonist)->value;
+			const float	  landedAt = before.x + 5.0F;
+			ecs::setPosition(colony.world, colonist, glm::vec2{landedAt, before.y});
 			colony.world.update(1.0F / 60.0F);
 			bool drawnSince = false;
 			for (int after = 0; after < 30; ++after) {
@@ -1465,7 +1467,7 @@ TEST(PlayerVisibilitySystem, AFaceCutShortByTheForestRimIsNotRim) {
 	double mostOffMm = 0.0;
 	double seenMm	 = 0.0;
 	for (int place = 0; place < 30; ++place) {
-		colony.world.getComponent<Position>(colonist)->value = {-2.0F + 0.1F * static_cast<float>(place), 0.0F};
+		ecs::setPosition(colony.world, colonist, glm::vec2{-2.0F + 0.1F * static_cast<float>(place), 0.0F});
 		for (int frame = 0; frame < 6; ++frame) {
 			colony.world.update(1.0F / 60.0F);
 		}

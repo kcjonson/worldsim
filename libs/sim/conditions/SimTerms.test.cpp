@@ -5,6 +5,7 @@
 #include "ConditionVocabulary.h"
 #include "QueryAccess.h"
 
+#include <ecs/EntityPosition.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ShippedConfig.test.h>
@@ -151,7 +152,7 @@ namespace {
 		ecs::EntityID spawnColonist(glm::vec2 position) {
 			const ecs::EntityID entity = world.createEntity();
 			world.addComponent<ecs::Colonist>(entity, ecs::Colonist{.name = "Test"});
-			world.addComponent<ecs::Position>(entity, ecs::Position{position});
+			ecs::setPosition(world, entity, position);
 			ecs::joinColony(world, entity);
 			return entity;
 		}
@@ -560,7 +561,7 @@ TEST(SimTermsData, AKindAddedThroughDataWorksWithNear) {
 
 	ecs::World			world;
 	const ecs::EntityID colonist = world.createEntity();
-	world.addComponent<ecs::Position>(colonist, ecs::Position{{0.0F, 0.0F}});
+	ecs::setPosition(world, colonist, glm::vec2{0.0F, 0.0F});
 	ecs::Memory& memory = world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
 	memory.rememberWorldEntity({4.0F, 0.0F}, kCrate, capabilityBit(assets::CapabilityType::Drinkable));
 
@@ -623,7 +624,7 @@ TEST_F(SimTermsTest, ObservedIsAnotherMembersSightAtVisionsLastPass) {
 	ecs::leaveColony(world, watcher);
 	EXPECT_EQ(evaluate("observed"), Truth::False) << "a human who left the colony is no member";
 	ecs::joinColony(world, watcher);
-	world.getComponent<ecs::Position>(watcher)->value = {500.0F, 0.0F};
+	ecs::setPosition(world, watcher, glm::vec2{500.0F, 0.0F});
 	world.getSystem<ecs::TimeSystem>().skipTime(60.0);
 	vision.update(0.0F);
 	EXPECT_EQ(evaluate("observed"), Truth::False) << "seen at an earlier pass, out of sight at the last";

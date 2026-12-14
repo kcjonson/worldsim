@@ -2,6 +2,7 @@
 
 #include "NavigationSystem.h"
 
+#include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Transform.h"
@@ -318,7 +319,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 				}
 			}
 
-			position.value = center;
+			setPosition(*world, entity, center);
 		}
 	}
 }

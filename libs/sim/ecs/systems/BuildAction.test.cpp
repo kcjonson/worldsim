@@ -23,6 +23,7 @@
 #include "../components/Task.h"
 #include "../components/Transform.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallSides.h>
@@ -86,7 +87,7 @@ namespace ecs::test {
 		/// Construction skill at the given level.
 		EntityID createBuilder(float constructionSkill, glm::vec2 position = {0.0F, 0.0F}) {
 			auto entity = world->createEntity();
-			world->addComponent<Position>(entity, Position{position});
+			ecs::setPosition(*world, entity, position);
 			world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 			world->addComponent<Memory>(entity, Memory{});
 			world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -102,7 +103,7 @@ namespace ecs::test {
 		/// Create a blueprint entity ready to build (UnderConstruction) with the given workTotal.
 		EntityID createBlueprint(float workTotal, glm::vec2 position = {0.0F, 0.0F}) {
 			auto entity = world->createEntity();
-			world->addComponent<Position>(entity, Position{position});
+			ecs::setPosition(*world, entity, position);
 			StructureBlueprint bp;
 			bp.phase = StructureBlueprint::BuildPhase::UnderConstruction;
 			bp.workTotal = workTotal;
@@ -445,7 +446,7 @@ namespace ecs::test {
 		ASSERT_FALSE(world->getComponent<Action>(builder)->isActive()) << "still walking";
 
 		world->getComponent<StructureBlueprint>(blueprint)->demolishing = true;
-		world->getComponent<Position>(builder)->value = {0.0F, 0.0F};
+		ecs::setPosition(*world, builder, glm::vec2{0.0F, 0.0F});
 		world->update(1.0F);
 
 		EXPECT_FALSE(world->getComponent<Action>(builder)->isActive());
@@ -606,7 +607,7 @@ namespace ecs::test {
 
 		EntityID colonistAt(glm::vec2 position, bool playerControlled) {
 			const EntityID colonist = world->createEntity();
-			world->addComponent<Position>(colonist, Position{position});
+			ecs::setPosition(*world, colonist, position);
 			world->addComponent<AgentRadius>(colonist, AgentRadius{});
 			if (playerControlled) {
 				world->addComponent<PlayerControlled>(colonist, PlayerControlled{});
@@ -646,7 +647,7 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<Position>(crossing)->value, glm::vec2(1.0F, 0.1F)) << "nobody is moved while the wall waits";
 		EXPECT_TRUE(world->getComponent<Action>(builder)->interruptable) << "waiting is no work to commit to";
 
-		world->getComponent<Position>(standing)->value = {2.0F, 0.45F};
+		ecs::setPosition(*world, standing, glm::vec2{2.0F, 0.45F});
 		world->update(0.5F);
 		EXPECT_EQ(site->phase, StructureBlueprint::BuildPhase::Complete);
 		EXPECT_EQ(completions, 1);
@@ -698,7 +699,7 @@ namespace ecs::test {
 		world->update(0.5F);
 		ASSERT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::UnderConstruction);
 
-		world->getComponent<Position>(standing)->value = {2.0F, 2.0F};
+		ecs::setPosition(*world, standing, glm::vec2{2.0F, 2.0F});
 		world->update(0.0F);
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::UnderConstruction);
 		EXPECT_EQ(world->getComponent<Position>(crossing)->value, glm::vec2(1.0F, 0.1F));
@@ -717,7 +718,7 @@ namespace ecs::test {
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::UnderConstruction);
 		EXPECT_FALSE(world->getComponent<Action>(builder)->isActive()) << "his work ends so he decides again";
 
-		world->getComponent<Position>(builder)->value = {2.0F, -0.6F};
+		ecs::setPosition(*world, builder, glm::vec2{2.0F, -0.6F});
 		world->getComponent<Task>(builder)->targetPosition = {2.0F, -0.6F};
 		world->update(0.5F);
 		world->update(0.5F);
@@ -752,7 +753,7 @@ namespace ecs::test {
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::UnderConstruction) << "it waits for the one leaving";
 		EXPECT_EQ(world->getComponent<Position>(leaving)->value, glm::vec2(2.0F, 1.0F)) << "nobody is moved while it waits";
 
-		world->getComponent<Position>(leaving)->value = {2.0F, -1.0F};
+		ecs::setPosition(*world, leaving, glm::vec2{2.0F, -1.0F});
 		world->update(0.5F);
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete) << "those staying inside are not waited for";
 	}

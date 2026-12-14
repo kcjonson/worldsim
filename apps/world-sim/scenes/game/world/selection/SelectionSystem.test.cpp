@@ -5,6 +5,7 @@
 
 #include "world/rendering/DynamicEntityRenderSystem.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRegistry.test.h>
 #include <assets/placement/PlacementExecutor.h>
@@ -86,7 +87,7 @@ namespace {
 
 		ecs::EntityID addPile(glm::vec2 at) {
 			const ecs::EntityID pile = seen.world.createEntity();
-			seen.world.addComponent<ecs::Position>(pile, ecs::Position{at});
+			ecs::setPosition(seen.world, pile, at);
 			seen.world.addComponent<ecs::Appearance>(pile, ecs::Appearance{kPile, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			seen.world.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{3});
 			return pile;
@@ -94,7 +95,7 @@ namespace {
 
 		ecs::EntityID addMarker(glm::vec2 at, const char* defName = kMarker) {
 			const ecs::EntityID thing = seen.world.createEntity();
-			seen.world.addComponent<ecs::Position>(thing, ecs::Position{at});
+			ecs::setPosition(seen.world, thing, at);
 			seen.world.addComponent<ecs::Rotation>(thing, ecs::Rotation{});
 			seen.world.addComponent<ecs::Appearance>(thing, ecs::Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			return thing;
@@ -282,7 +283,7 @@ namespace {
 
 		ecs::EntityID addBox(glm::vec2 at, double degrees) {
 			const ecs::EntityID box = seen.world.createEntity();
-			seen.world.addComponent<ecs::Position>(box, ecs::Position{at});
+			ecs::setPosition(seen.world, box, at);
 			seen.world.addComponent<ecs::Rotation>(box, ecs::Rotation{assets::turnRadiansFromQuanta(assets::turnQuantaFromDegrees(degrees))});
 			seen.world.addComponent<ecs::Appearance>(box, ecs::Appearance{"Box", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			return box;
