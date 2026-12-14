@@ -26,7 +26,7 @@ UI and previews work in float world meters. Geometry that gets **committed** (a 
 
 - Exact vertex equality: merging snapped points is `==`, not epsilon comparison. Epsilon merging is not transitive (A~B, B~C, but not A~C) and produces inconsistent topology; this failure mode is the recurring theme in robust-geometry literature.
 - Exact predicates: orientation and intersection tests on integer coordinates are exact with wide multiplication (128-bit intermediates, `geometry::Int128` in `libs/geometry/core/Int128.h`, a native type where the compiler has one and a two-limb helper on MSVC). No epsilon zoo, no Shewchuk machinery.
-- Clipper2 (see D2) operates on int64 natively; quantization is its robustness model, not an extra step.
+- Integer coordinates are the robustness model (the concept borrowed from Clipper2, D2); quantization is not an extra step.
 - Positions are int64 millimetres, a range that covers any world size.
 - Deterministic across platforms. Geometry-affecting code keeps container iteration order (unordered maps) out of its results, so the same input gives the same geometry on every platform.
 
@@ -41,7 +41,7 @@ We roll our own core systems; the renderer's tessellator is a sweep-line tessell
 - **Offsetting (wall bands):** straight segments only, miter joins. The 30° minimum-angle constraint bounds miter length (≤ ~3.9× half-thickness), and minimum clearance prevents band self-overlap, so the general algorithm's hard cases (arcs, self-intersection trimming, collapsing loops) are unreachable. A small custom implementation.
 - **Concepts borrowed from Clipper2** (the library itself not adopted): integer coordinates as the robustness model, miter limit with square fallback, and a simplification pass after boolean ops as the second line of defense against slivers.
 
-Risk acknowledged: hand-rolled booleans are the riskiest in-house piece; coincident-edge unions are the classic failure mode and an extension's merge hits them every time (snapped shared edges are the normal case, not the exception). Mitigation: exact integer predicates make coincidence testable as equality, the input domain is narrow (two simple polygons, editor-validated), Its tests enumerate the shared-edge and shared-vertex cases. The considered-and-rejected libraries (Clipper2, earcut.hpp, CGAL, CavalierContours) are in `library-decisions.md`.
+Risk acknowledged: hand-rolled booleans are the riskiest in-house piece; coincident-edge unions are the classic failure mode and an extension's merge hits them every time (snapped shared edges are the normal case, not the exception). Mitigation: exact integer predicates make coincidence testable as equality, the input domain is narrow (two simple polygons, editor-validated), and its tests enumerate the shared-edge and shared-vertex cases. The considered-and-rejected libraries (Clipper2, earcut.hpp, CGAL, CavalierContours) are in `library-decisions.md`.
 
 ### D3: Library `libs/geometry`
 
