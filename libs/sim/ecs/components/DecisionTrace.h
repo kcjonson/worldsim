@@ -64,7 +64,7 @@ namespace ecs {
 		bool					 targetReachable = false;
 		// Memory key of the remembered source a need option targets; 0 for none (ground, pack, work)
 		std::uint64_t			 sourceKey = 0;
-		// A chain option's first target is a place (`here`, `around`, `grid`), not a thing: the ground
+		// A chain option's first target is a place (`here`, `around`), not a thing: the ground
 		bool					 targetIsPlace = false;
 
 		// Where the option stands in a gathering trip (task-claims.md, Batching), compared within a tier

@@ -96,15 +96,7 @@ namespace {
 
 		void freshTool(float pixelsPerMeter) {
 			seen.camera.setZoom(pixelsPerMeter / world_sim::testing::kPixelsPerMeter);
-			toasts.clear();
-			drawing = std::make_unique<world_sim::DrawingSystem>(world_sim::DrawingSystem::Args{
-				.world = &seen.world,
-				.camera = &seen.camera,
-				.navigation = nullptr,
-				.callbacks = {.onToast = [this](const std::string& title, const std::string& message) {
-					toasts.emplace_back(title, message);
-				}}
-			});
+			restartDrawing();
 		}
 
 		static std::vector<glm::vec2> rectangle(float x, float y, float width, float height) {

@@ -1903,6 +1903,7 @@ namespace ecs {
 		}
 		request.keepKey = keep;
 		request.keepSpot = keepSpot;
+		request.decisionDraws = true;
 		// The source a work entry's take cuts is none of a creature's without the tool its cut needs: colonists never
 		// fetch tools. Nor is one whose cut his carry or the storage container has too little room for (ChainOffer::cutRoom):
 		// the smaller of what the option plans and the most a cut gives.

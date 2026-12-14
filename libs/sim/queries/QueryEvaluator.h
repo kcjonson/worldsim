@@ -209,6 +209,9 @@ namespace queries {
 		/// kept target is.
 		std::optional<uint16_t> keepSpot;
 		DefinitionGate			gate{};
+		/// Asked in a decision: a `place="around"` row draws its points once a decision for this creature, query, and spot,
+		/// and the query asked again in the decision answers from the same points, so sibling chains asking one query tie.
+		bool decisionDraws = false;
 	};
 
 	/// When a remembered harvestable of a definition at a position is ready to give again, at a simulation
@@ -264,8 +267,8 @@ namespace queries {
 		bool blocker = false;
 		/// 0 when every prefer row keeps it, 1 when one would exclude it.
 		uint8_t preferClass = 0;
-		/// A thing's memory key, a storage container's world key, a mover's entity id, a grid point's scan index, an `around`
-		/// point's draw index, a spot's index.
+		/// A thing's memory key, a storage container's world key, a mover's entity id, an `around` point's draw
+		/// index, a spot's index.
 		uint64_t	  key = 0;
 		uint32_t	  defNameId = 0;
 		/// What it is a source of: a pile's or a storage container's item, a harvestable's yield.
@@ -396,8 +399,8 @@ namespace queries {
 		uint64_t memoryWalks = 0;
 #endif
 
-		/// Start a decision: no walk of memory made before it is read again. The decision calls it as it starts, beside
-		/// its other per-decision caches.
+		/// Start a decision: no walk of memory and no draw of points made before it is read again. The decision calls it
+		/// as it starts, beside its other per-decision caches.
 		void beginDecision();
 
 		/// Drop what is kept for `creature` (its definition caches and waits) once it is gone; the owner of the
@@ -428,7 +431,6 @@ namespace queries {
 			bool				  itemIsGoal = false;
 			float				  radius = 0.0F;
 			float				  minRadius = 0.0F;
-			float				  spacing = 0.0F;
 			int					  count = 0;
 		};
 
@@ -562,12 +564,20 @@ namespace queries {
 			std::vector<std::pair<uint32_t, uint32_t>> byDefinition;
 		};
 
-		struct Proximity {
-			uint64_t key = 0;
-			float	 value = 0.0F;
+		/// The points one `place="around"` row drew in this decision for one creature standing at one spot. The points are
+		/// kept and cleared, never freed, so a warm decision allocates nothing.
+		struct DrawnPoints {
+			ecs::EntityID		   creature = ecs::kInvalidEntity;
+			std::size_t			   query = 0;
+			uint16_t			   row = 0;
+			glm::vec2			   position{0.0F, 0.0F};
+			std::vector<glm::vec2> points;
 		};
 
 		class Evaluation;
+
+		/// Begin the memo's walks afresh, keeping the decision's draws.
+		void clearWalks();
 
 		[[nodiscard]] Plan	  planFor(std::size_t query) const;
 		[[nodiscard]] Record& recordFor(ecs::EntityID creature, uint32_t query, uint64_t goal);
@@ -592,11 +602,12 @@ namespace queries {
 		std::vector<SeedStep>		seedSteps;
 		std::vector<ThingStep>		thingSteps;
 		CandidateMemo				memo;
+		std::vector<DrawnPoints>	drawn; // the first `drawnUsed` are this decision's
+		std::size_t					drawnUsed = 0;
 		std::vector<QueryCandidate> upperClass;
 		std::vector<QueryCandidate> lowerClass;
 		std::vector<QueryCandidate> fallbackClass;
 		std::vector<QueryCandidate> ranked;
-		std::vector<Proximity>		proximities;
 		std::vector<float>			rowWeights;
 		/// The rows that apply to the evaluation, of a query some row of which has a condition.
 		std::vector<FactRowPlan> appliedRows;

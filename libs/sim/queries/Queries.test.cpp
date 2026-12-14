@@ -443,26 +443,48 @@ namespace queries::test {
 		}
 	}
 
-	TEST_F(QueriesTest, PlaceGridLaysTheFindersGridAndWeighsItsSpots) {
+	// The relief query's spots: 16 points drawn within 20 m, each scored by how near the nearest pile and the nearest food
+	// are. A second pile as near as the first reads no higher, where a sum would have doubled it.
+	TEST_F(QueriesTest, ReliefSpotsAreDrawnAndWeighTheNearestPileAndFood) {
 		load(
-			R"(<query id="spot"><from place="grid" spacing="3" radius="25"/><weigh fact="distance" by="-1"/><weigh fact="waste_nearby" by="10"/></query>)"
+			R"(<chain id="relieve"><go query="spot"/></chain>
+			<query id="spot"><from place="around" radius="20" count="16"/><weigh fact="distance" by="-1"/><weigh fact="waste_nearby" by="10"/><weigh fact="food_nearby" by="-20"/></query>)"
 		);
-		remember({6.5F, 0.0F}, kWaste, assets::CapabilityType::Waste);
+		const QueryRequest asked = request("spot");
+		const auto		   nearnessAt = [&](glm::vec2 at, uint16_t factIndex) {
+			  QueryCandidate place;
+			  place.kind = CandidateKind::Place;
+			  place.position = at;
+			  return evaluator->factOf(asked, world, place, factIndex).value_or(-1.0);
+		};
+		EXPECT_DOUBLE_EQ(nearnessAt({2.0F, 0.0F}, fact::kWasteNearby), 0.0) << "no pile";
+		remember({6.0F, 0.0F}, kWaste, assets::CapabilityType::Waste);
+		EXPECT_DOUBLE_EQ(nearnessAt({2.0F, 0.0F}, fact::kWasteNearby), 0.5) << "4 m of the tuned 8";
+		remember({2.0F, 4.0F}, kWaste, assets::CapabilityType::Waste);
+		remember({2.0F, -7.0F}, kWaste, assets::CapabilityType::Waste);
+		EXPECT_DOUBLE_EQ(nearnessAt({2.0F, 0.0F}, fact::kWasteNearby), 0.5) << "the nearest counts, not how many";
+		EXPECT_DOUBLE_EQ(nearnessAt({6.0F, 0.0F}, fact::kWasteNearby), 1.0) << "right on a pile";
+		EXPECT_DOUBLE_EQ(nearnessAt({14.0F, 0.0F}, fact::kWasteNearby), 0.0) << "at the tuned distance";
+		remember({-10.0F, 0.0F}, berry, assets::CapabilityType::Edible);
+		EXPECT_FLOAT_EQ(static_cast<float>(nearnessAt({-4.0F, 0.0F}, fact::kFoodNearby)), 0.6F) << "6 m of the tuned 15";
 
-		// -6 + 10 x (1 - 0.5 / 8) = 3.375 at (6, 0), against 2.625 at (3, 0) and 1.875 at (0, 0).
-		const QueryCandidate& spot = pickOf(run("spot"));
-		EXPECT_EQ(spot.position, glm::vec2(6.0F, 0.0F));
-		EXPECT_FLOAT_EQ(spot.score, 3.375F);
-
-		uint32_t inRadius = 0;
-		for (int dy = -9; dy <= 9; ++dy) {
-			for (int dx = -9; dx <= 9; ++dx) {
-				inRadius += glm::length(glm::vec2(static_cast<float>(dx) * 3.0F, static_cast<float>(dy) * 3.0F)) <= 25.0F ? 1U : 0U;
-			}
+		QueryRequest everySpot = asked;
+		everySpot.alternates = 15;
+		std::mt19937 generator(29);
+		world.generator = &generator;
+		const QueryResult result = run(everySpot);
+		ASSERT_EQ(result.ranked.size(), 16U) << "no mesh, so every point drawn stands";
+		for (const QueryCandidate& spot : result.ranked) {
+			EXPECT_EQ(spot.kind, CandidateKind::Place);
+			EXPECT_LE(spot.distance, 20.0F);
+			const double expected = -spot.distance + 10.0 * nearnessAt(spot.position, fact::kWasteNearby) -
+									20.0 * nearnessAt(spot.position, fact::kFoodNearby);
+			EXPECT_NEAR(spot.score, expected, 1.0e-4) << spot.key;
+			EXPECT_LE(spot.score, result.ranked[0].score);
 		}
-		const QueryCount counted = evaluator->count(request("spot"), world);
-		EXPECT_EQ(counted.outcome, QueryOutcome::Found);
-		EXPECT_EQ(counted.survivors, inRadius);
+		std::mt19937 reference(29);
+		reference.discard(32);
+		EXPECT_EQ(generator(), reference()) << "two draws for each of the 16 points";
 	}
 
 	TEST_F(QueriesTest, GoalRowsTakeTheDestinationAndItsFreeSpots) {
@@ -1262,8 +1284,11 @@ namespace queries::test {
 		load(
 			R"(<query id="food"><from pile="edible"/><from container="edible"/><from place="here" fallback="true"/><prefer fact="held"/>
 			<weigh fact="distance" by="-1"/><weigh fact="quality" by="2"/></query>
-			<query id="spot"><from place="grid" spacing="3" radius="25"/><weigh fact="distance" by="-1"/><weigh fact="waste_nearby" by="10"/><weigh fact="food_nearby" by="-20"/></query>)"
+			<chain id="relieve"><go query="spot"/></chain>
+			<query id="spot"><from place="around" radius="20" count="16"/><weigh fact="distance" by="-1"/><weigh fact="waste_nearby" by="10"/><weigh fact="food_nearby" by="-20"/></query>)"
 		);
+		std::mt19937 generator(3);
+		world.generator = &generator;
 		rememberTenThousand(memory, {berry, stew}, 5, false);
 		remember({4.0F, 4.0F}, kWaste, assets::CapabilityType::Waste);
 		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, 1), Holding::Work, "opportunistic_work");
@@ -1274,6 +1299,15 @@ namespace queries::test {
 		food.claims = readingAt(kSourceClaim, "ordinary_need");
 		food.claims.mealShortfall = 40.0F;
 		const QueryRequest spot = request("spot");
+		QueryRequest decidedSpot = spot;
+		decidedSpot.decisionDraws = true;
+		// A decision's ask draws into the kept points and the second ask answers from them.
+		const auto decided = [&] {
+			evaluator->beginDecision();
+			uint32_t foundTwice = run(decidedSpot).outcome == QueryOutcome::Found ? 1U : 0U;
+			foundTwice += run(decidedSpot).outcome == QueryOutcome::Found ? 1U : 0U;
+			return foundTwice;
+		};
 		// A gate that refuses stew, made from a lambda per evaluation, and a kept target that is gone, so it is
 		// looked for and the walk goes on, as the decision asks.
 		uint32_t   refused = 0;
@@ -1292,6 +1326,7 @@ namespace queries::test {
 			(void)run(food);
 			(void)run(spot);
 			(void)gatedAndKept();
+			(void)decided();
 		}
 		countAllocations = true;
 		{ const std::vector<int> probe(1); }
@@ -1305,9 +1340,10 @@ namespace queries::test {
 			found += run(food).outcome == QueryOutcome::Found ? 1U : 0U;
 			found += run(spot).outcome == QueryOutcome::Found ? 1U : 0U;
 			found += gatedAndKept().outcome == QueryOutcome::Found ? 1U : 0U;
+			found += decided();
 		}
 		countAllocations = false;
-		EXPECT_EQ(found, 150U);
+		EXPECT_EQ(found, 250U);
 		EXPECT_GT(refused, 0U) << "the gate was asked";
 		EXPECT_EQ(allocationsCounted, 0U);
 	}
@@ -1316,7 +1352,8 @@ namespace queries::test {
 	// mirrored piles broken by key.
 	TEST_F(QueriesTest, TheSameMemoryFilledInAnotherOrderGivesTheSameResult) {
 		load(R"(<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="quality" by="1"/></query>
-			<query id="spot"><from place="grid" spacing="3" radius="25"/><weigh fact="distance" by="-1"/><weigh fact="food_nearby" by="-20"/></query>
+			<chain id="relieve"><go query="spot"/></chain>
+			<query id="spot"><from place="around" radius="20" count="16"/><weigh fact="distance" by="-1"/><weigh fact="food_nearby" by="-20"/></query>
 			<query id="mirrored"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)");
 		ecs::Memory shuffled;
 		rememberTenThousand(memory, {berry, stew}, 3, false);
@@ -1332,10 +1369,13 @@ namespace queries::test {
 			QueryRequest asked = request(name);
 			asked.position = {13.0F, -7.0F};
 			asked.alternates = 5;
+			std::mt19937 generator(5);
+			world.generator = &generator;
 			const QueryResult				  first = run(asked);
 			const std::vector<QueryCandidate> inOrder(first.ranked.begin(), first.ranked.end());
 			asked.memory = &shuffled;
 			asked.creature = kSelf + 1;
+			generator.seed(5);
 			const QueryResult other = run(asked);
 			ASSERT_EQ(other.ranked.size(), inOrder.size()) << name;
 			for (std::size_t index = 0; index < inOrder.size(); ++index) {
@@ -1752,6 +1792,46 @@ namespace queries::test {
 			EXPECT_EQ(evaluator->memoryWalks - before, 2U) << "the bushes and the piles, once each; order " << orderName;
 #endif
 		} while (std::ranges::next_permutation(order).found);
+	}
+
+	// A decision's ask draws a query's points once for the creature at its spot: the query asked again in the decision
+	// answers from the same points and draws nothing; the next decision, another spot, or an ask outside a decision draws
+	// afresh.
+	TEST_F(QueriesTest, AQueryAskedAgainInOneDecisionAnswersFromItsFirstDraw) {
+		load(
+			R"(<chain id="relieve"><go query="spot"/></chain>
+			<query id="spot"><from place="around" radius="20" count="16"/><weigh fact="distance" by="-1"/></query>)"
+		);
+		std::mt19937 generator(11);
+		world.generator = &generator;
+		QueryRequest asked = request("spot");
+		asked.alternates = 15;
+		asked.decisionDraws = true;
+		const auto pointsOf = [&](const QueryRequest& ask) {
+			std::vector<glm::vec2> points;
+			for (const QueryCandidate& candidate : run(ask).ranked) {
+				points.push_back(candidate.position);
+			}
+			return points;
+		};
+
+		evaluator->beginDecision();
+		const std::vector<glm::vec2> first = pointsOf(asked);
+		ASSERT_EQ(first.size(), 16U);
+		std::mt19937 reference(11);
+		reference.discard(32);
+		EXPECT_EQ(pointsOf(asked), first) << "asked again in the decision";
+		std::mt19937 afterFirst = generator;
+		EXPECT_EQ(afterFirst(), reference()) << "the second ask drew nothing";
+
+		QueryRequest elsewhere = asked;
+		elsewhere.position = {3.0F, 0.0F};
+		EXPECT_NE(pointsOf(elsewhere), first) << "another spot draws its own";
+		QueryRequest outside = asked;
+		outside.decisionDraws = false;
+		EXPECT_NE(pointsOf(outside), first) << "an ask outside a decision draws afresh";
+		evaluator->beginDecision();
+		EXPECT_NE(pointsOf(asked), first) << "the next decision draws afresh";
 	}
 
 	// A query that draws places draws what it draws asked alone, from the same seed, after another query of the decision

@@ -79,7 +79,6 @@ namespace queries {
 					return describes::kStorageContainer;
 				case assets::CandidateSource::PlaceHere:
 				case assets::CandidateSource::PlaceAround:
-				case assets::CandidateSource::PlaceGrid:
 				case assets::CandidateSource::GoalSpots:
 					return describes::kPlace;
 				case assets::CandidateSource::GoalDestination:

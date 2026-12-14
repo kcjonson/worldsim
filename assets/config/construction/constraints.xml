@@ -10,7 +10,7 @@
   from it. See design spec section "Shape Constraints" for rationale.
 
   NOTE: All values are starter estimates pending playtesting.
-  They live here so tuning is data-only; see open question #1 in building-construction.md.
+  They live here so tuning is data-only.
 -->
 <ConstructionConstraints>
 
