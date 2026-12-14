@@ -106,6 +106,9 @@ namespace world_sim {
 		GameUI(GameUI&&) = delete;
 		GameUI& operator=(GameUI&&) = delete;
 
+		/// The clock and the sun at the centre of the view, as the last update read them.
+		[[nodiscard]] const adapters::TimeData& time() const { return timeModel.data(); }
+
 		void update(
 			float								   deltaTime,
 			const world::WorldCamera&			   camera,

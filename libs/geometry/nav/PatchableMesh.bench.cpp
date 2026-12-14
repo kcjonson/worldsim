@@ -1039,7 +1039,7 @@ namespace {
 
 	// A goal the belief knows is walled in: a 6 m room of four known wall segments in the
 	// middle of tiles x tiles of ground with obstacles, and starts 30 to 60 m off. The search can
-	// only fail: run dry, or with `capped` stop at maxExpansions 2000.
+	// only fail: run dry, or with `capped` stop at maxWork 2000.
 	void BM_WalledGoal(benchmark::State& state, bool capped) {
 		const std::int64_t tiles = state.range(0);
 		PatchableMesh	   mesh;
@@ -1095,8 +1095,8 @@ namespace {
 			limited		 = 0;
 			for (const Vec2i64& s : starts) {
 				PathResult r;
-				total += secondsOf([&] { r = pathThrough(mesh.view(), s, g, 300, belief, {.maxExpansions = capped ? 2000U : 0U}); });
-				expansions += r.expansions;
+				total += secondsOf([&] { r = pathThrough(mesh.view(), s, g, 300, belief, {.maxWork = capped ? 2000U : 0U}); });
+				expansions += r.work;
 				limited += r.stop == PathStop::LimitReached ? 1 : 0;
 				benchmark::DoNotOptimize(r);
 			}
@@ -2214,7 +2214,7 @@ BENCHMARK_CAPTURE(BM_LargeBoundsObstacle, tiled_border, 0)->UseManualTime()->Uni
 BENCHMARK_CAPTURE(BM_LargeBoundsObstacle, squares_shared_side, 1)->UseManualTime()->Unit(benchmark::kMicrosecond);
 BENCHMARK(BM_MeshGrowsWorstPatch)->Arg(10)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK_CAPTURE(BM_WalledGoal, unlimited, false)->Arg(3)->Arg(6)->Arg(9)->UseManualTime()->Unit(benchmark::kMillisecond);
-BENCHMARK_CAPTURE(BM_WalledGoal, maxExpansions2000, true)->Arg(3)->Arg(6)->Arg(9)->UseManualTime()->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_WalledGoal, maxWork2000, true)->Arg(3)->Arg(6)->Arg(9)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK_CAPTURE(BM_WalkingDistance, cap1x, 1.0)->UseManualTime()->Unit(benchmark::kMicrosecond);
 BENCHMARK_CAPTURE(BM_WalkingDistance, cap2x, 2.0)->UseManualTime()->Unit(benchmark::kMicrosecond);
 BENCHMARK_CAPTURE(BM_WalkingDistance, cap4x, 4.0)->UseManualTime()->Unit(benchmark::kMicrosecond);

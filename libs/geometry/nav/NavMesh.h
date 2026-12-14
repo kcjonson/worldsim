@@ -33,16 +33,23 @@
 // v[i] (the apex), measured as the exact distance from that apex to the nearest
 // COMMON-KNOWLEDGE obstacle feature in the wedge, the mesh edge included (outside
 // the mesh is impassable); edgeClearWidthMm[i] is a door gap's clear width on a
-// portal edge. See NavMesh.cpp for the exact-integer adaptation (no bare point
+// portal edge. See CorridorWidth.h for the exact-integer adaptation (no bare point
 // obstacles; clearance is distance-to-feature, never edge length, so a sliver
 // away from obstacles and the mesh edge stays unconstrained).
 //
-// DEFERRED (still not implemented): clearance against BELIEF-DEPENDENT walls
-// (faceBlocker > 0). Those widths vary per agent belief and only bite oversized
-// agents in built corridors. The input does not guarantee every gap between two
-// blocked rings is wide enough to walk, and a corridor through a narrower one is
-// still found. Width filtering here covers
-// common-knowledge terrain/obstacles, the mesh edge, and door gaps only.
+// Walls (faceBlocker > 0) are left out of edgePairWidthMm because which of them block
+// depends on the agent's belief. edgePairWallWidthMm[i] is the same width with every
+// wall a face can carry counted as an obstacle, doors included. A belief only ever
+// removes walls from that, so for a triangle that is not itself a wall face it is a lower
+// bound on the width under any belief; measured from inside a wall face it is not (the
+// distance to the edge of the blocked region round it), and a path query measures those.
+// edgePairWallWidthBlocker[i] is the blocker of the face whose edge or corner set the
+// bound: a belief that holds it, on a face no door spans, has exactly the bound as its
+// width there. Only the free-apex rule can admit past it, at the corner of a wall the
+// belief does not hold; apexWallBlocker[i] names the wall at the apex for that. A path
+// query admits a pair the bound admits, refuses one whose bound a held blocker set where
+// no free corner can admit it, and measures the rest against the walls its belief holds
+// (PathQuery.cpp), so no gap between walls narrower than the agent is routed.
 
 namespace geometry::nav {
 
@@ -52,6 +59,12 @@ namespace geometry::nav {
 	// walkable regardless of belief. Distinct from kNoProvenance only conceptually;
 	// shares the same INT64_MIN bit pattern (no provenance == real floor).
 	constexpr std::int64_t kNoBlocker = INT64_MIN;
+	// NavTriangle::edgePairWallWidthBlocker for a width the mesh's own edge set: it blocks under
+	// every belief, as common-knowledge terrain does. Never a face's blocker.
+	constexpr std::int64_t kMeshEdgeBlocker = INT64_MIN + 1;
+	// NavTriangle::apexWallBlocker for an apex the faces of more than one wall meet at, or a
+	// wall face a door spans. Never a face's blocker.
+	constexpr std::int64_t kMixedWallsBlocker = INT64_MIN + 2;
 	// Provenance ids at or above this are blocker groups' tags (NavInputPolygon::blockerGroup);
 	// below it a positive id is a single blocker's.
 	constexpr std::int64_t kBlockerGroupTagBase = std::int64_t{1} << 62;
@@ -100,8 +113,8 @@ namespace geometry::nav {
 	};
 
 	// A door portal: an open gap in a blocked band that agents may cross. (a, b)
-	// are the gap's two endpoints as exact mesh vertices. `clearWidthMm` is kept
-	// for the deferred width-filtering pass.
+	// are the gap's two endpoints as exact mesh vertices. `clearWidthMm` gates an
+	// agent's crossing (NavTriangle::edgeClearWidthMm).
 	struct DoorPortal {
 		std::int64_t openingId	  = kNoOpening;
 		Vec2i64		 a, b;
@@ -141,6 +154,21 @@ namespace geometry::nav {
 		// Pathable door's openingId when this triangle is inside that door's footprint
 		// (faceBlocker is then the hosting segment id); else kNoOpening.
 		std::int64_t faceOpening = kNoOpening;
+
+		// The wall gate's stored state, after the fields every search reads, so the first 136
+		// bytes keep main's layout and offsets.
+		// The same width as edgePairWidthMm against every face that is not floor, walls and
+		// doors included.
+		std::array<std::int64_t, 3> edgePairWallWidthMm		 = {kUnconstrainedWidth, kUnconstrainedWidth, kUnconstrainedWidth};
+		// The blocker of the face whose obstacle edge or corner set edgePairWallWidthMm[i]:
+		// kMeshEdgeBlocker for the mesh's edge, kNoBlocker for a width nothing constrains.
+		std::array<std::int64_t, 3> edgePairWallWidthBlocker = {kNoBlocker, kNoBlocker, kNoBlocker};
+		// The wall on the faces round vertex i: kNoBlocker for none, kMixedWallsBlocker for more
+		// than one or for a face a door spans, else the one blocker every wall face there carries.
+		std::array<std::int64_t, 3> apexWallBlocker			 = {kNoBlocker, kNoBlocker, kNoBlocker};
+		// Bit i: the face that set edgePairWallWidthMm[i] is a door span, which a belief can open
+		// though it holds the blocker.
+		std::uint8_t wallWidthBlockerIsDoor = 0;
 	};
 
 	// --- Face-walkable predicates (shared truth/terrain/belief logic) ------------
@@ -460,11 +488,28 @@ namespace geometry::nav {
 		std::uint32_t				stamp = 0;
 	};
 
-	// Demyen-Buro width at apex `apex` of triangle `tri`: the widest disc diameter (mm)
-	// that passes between the two edges meeting there, against common-knowledge
-	// obstacles. A width at or above maxClearanceMm reads kUnconstrainedWidth, and the
-	// search never looks farther than maxClearanceMm from the apex, so the width depends
-	// only on `tri` and the triangles that come within maxClearanceMm of the apex.
-	std::int64_t corridorWidthMm(const NavView& view, WidthSearch& search, std::int32_t tri, int apex, std::int64_t maxClearanceMm);
+	// The two stored widths of one apex (NavTriangle::edgePairWidthMm and edgePairWallWidthMm),
+	// with what set the second (edgePairWallWidthBlocker, wallWidthBlockerIsDoor) and the wall
+	// at the apex (apexWallBlocker).
+	struct CorridorWidths {
+		std::int64_t commonKnowledge = kUnconstrainedWidth;
+		std::int64_t allWalls		 = kUnconstrainedWidth;
+		std::int64_t allWallsBlocker = kNoBlocker;
+		bool		 allWallsDoor	 = false;
+		std::int64_t apexWall		 = kNoBlocker;
+	};
+
+	// Sets apex `apex` of t's stored widths; whether any changed.
+	bool storeCorridorWidths(NavTriangle& t, int apex, const CorridorWidths& widths);
+	// Whether apex `apex` of t stores `widths`.
+	bool storesCorridorWidths(const NavTriangle& t, int apex, const CorridorWidths& widths);
+
+	// Demyen-Buro widths at apex `apex` of triangle `tri`: the widest disc diameter (mm)
+	// that passes between the two edges meeting there, against common-knowledge obstacles,
+	// and against those and every wall. A width at or above maxClearanceMm reads
+	// kUnconstrainedWidth, and the search never looks farther than maxClearanceMm from the
+	// apex, so the widths depend only on `tri` and the triangles that come within
+	// maxClearanceMm of the apex. One search when it reads no wall face, two when it does.
+	CorridorWidths corridorWidthMm(const NavView& view, WidthSearch& search, std::int32_t tri, int apex, std::int64_t maxClearanceMm);
 
 } // namespace geometry::nav

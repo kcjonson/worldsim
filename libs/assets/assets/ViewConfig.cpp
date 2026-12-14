@@ -22,6 +22,13 @@ namespace assets {
 		constexpr std::size_t kMaximumToneAnchors = 16;
 	} // namespace
 
+	namespace {
+		// The colour's red, green, or blue differs; alpha is each key's own business.
+		bool colorChanged(const cedar::Color& from, const cedar::Color& to) {
+			return from.r != to.r || from.g != to.g || from.b != to.b;
+		}
+	} // namespace
+
 	float ViewConfig::outlineHalfWidthMeters() const {
 		return std::max(outlineWidthMeters, outlineTopWidthMeters) * 0.5F;
 	}
@@ -156,6 +163,17 @@ namespace assets {
 			reader.refuseAttribute(ConfigReader::describe(element, "floors"), element, "boardMinimumPixels", kBoardMinimumRule);
 		}
 
+		// The shade stops short of opaque so the ground and colonists read at the darkest of night. It is darkest somewhere
+		// from just under the horizon to the end of astronomical twilight.
+		constexpr const char* kNightElevationRule = "from -18 to below 0";
+		read.night.color = color("night", "color");
+		read.night.darkestOpacity = attribute("night", "darkestOpacity", 0.0F, true, 0.9F, "from 0 to 0.9");
+		read.night.nightElevationDegrees = attribute("night", "nightElevationDegrees", -18.0F, true, 0.0F, kNightElevationRule);
+		if (read.night.nightElevationDegrees == 0.0F) {
+			const pugi::xml_node element = root.child("night");
+			reader.refuseAttribute(ConfigReader::describe(element, "night"), element, "nightElevationDegrees", kNightElevationRule);
+		}
+
 		out.problems = reader.takeProblems();
 		out.problems.insert(out.problems.end(), anchorProblems.begin(), anchorProblems.end());
 		// A misspelt key would otherwise be read as missing at best, or pass unread beside a valid one.
@@ -163,7 +181,7 @@ namespace assets {
 		onlyChildren(
 			root,
 			{"heightRatio", "light", "faceTone", "partOutline", "drawings", "depthStripWidthMeters", "depthStripRiseMeters", "depthStripMergeMeters",
-			 "walls", "wallHighlight", "floors"},
+			 "walls", "wallHighlight", "floors", "night"},
 			"<WorldView>", source, out.problems
 		);
 		onlyAttributes(
@@ -185,6 +203,7 @@ namespace assets {
 		);
 		onlyAttributes(root.child("wallHighlight"), {"widthFraction", "insetFraction", "lighten"}, "<wallHighlight>", source, out.problems);
 		onlyAttributes(root.child("floors"), {"boardMinimumPixels"}, "<floors>", source, out.problems);
+		onlyAttributes(root.child("night"), {"color", "darkestOpacity", "nightElevationDegrees"}, "<night>", source, out.problems);
 		onlyAttributes(root.child("light"), {"azimuthDegrees"}, "<light>", source, out.problems);
 		onlyAttributes(faceTone, {"referenceAzimuthDegrees"}, "<faceTone>", source, out.problems);
 		onlyChildren(faceTone, {"anchor"}, "<faceTone>", source, out.problems);
@@ -216,9 +235,7 @@ namespace assets {
 			 }
 		};
 		const auto rgb = [&](const char* key, cedar::Color ViewConfig::* field) {
-			const cedar::Color& left = from.*field;
-			const cedar::Color& right = to.*field;
-			if (left.r != right.r || left.g != right.g || left.b != right.b) {
+			if (colorChanged(from.*field, to.*field)) {
 				found.push_back({.key = key});
 			}
 		};
@@ -267,6 +284,15 @@ namespace assets {
 		wall("wallHighlight lighten", &WallViewConfig::highlightLighten);
 		if (from.floors.boardMinimumPixels != to.floors.boardMinimumPixels) {
 			found.push_back({.key = "floors boardMinimumPixels"});
+		}
+		if (colorChanged(from.night.color, to.night.color)) {
+			found.push_back({.key = "night color"});
+		}
+		if (from.night.darkestOpacity != to.night.darkestOpacity) {
+			found.push_back({.key = "night darkestOpacity"});
+		}
+		if (from.night.nightElevationDegrees != to.night.nightElevationDegrees) {
+			found.push_back({.key = "night nightElevationDegrees"});
 		}
 		return found;
 	}
