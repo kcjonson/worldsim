@@ -2290,14 +2290,22 @@ namespace {
 			LOG_INFO(Game, "Terrain polygon overlay %s", active ? "ON" : "OFF");
 		}
 
-		/// Handle Demolish from a foundation's info panel (DrawingSystem::demolishFoundation): a colonist tears it
-		/// down over time, and the deconstructed-completion callback removes the topology.
+		/// Whether the panel's order on the structure `record` holds cancels it (world_sim::orderDownCancels), read
+		/// before the order is given; false for a record that is gone.
+		template <typename Record> [[nodiscard]] bool orderCancels(const Record* record) const {
+			return record != nullptr && ecsWorld != nullptr && world_sim::orderDownCancels(*ecsWorld, record->entity);
+		}
+
+		/// Handle Demolish foundation, or Cancel on a blueprint, from a foundation's info panel
+		/// (DrawingSystem::demolishFoundation): a colonist tears it down over time, and the deconstructed-completion
+		/// callback removes the topology; a blueprint no work has gone into goes at the next construction tick.
 		void handleDemolishFoundation() {
 			const auto* foundationSel = std::get_if<world_sim::FoundationSelection>(&m_selectionSystem->current());
 			if (foundationSel == nullptr) {
 				LOG_WARNING(Game, "Cannot demolish: no foundation selected");
 				return;
 			}
+			const bool cancels = orderCancels(m_drawingSystem->world().get(foundationSel->id));
 			const world_sim::DrawingSystem::DemolitionOrder order = m_drawingSystem->demolishFoundation(foundationSel->id);
 			despawnCancelledRemoval(order.cancelledRemovalOrder);
 			if (order.wallsStand) {
@@ -2311,7 +2319,7 @@ namespace {
 				return;
 			}
 			LOG_INFO(Game, "Marked foundation #%llu for demolition", static_cast<unsigned long long>(foundationSel->id));
-			gameUI->pushNotification("Marked for demolition", "Foundation", sitka::ToastSeverity::Info);
+			gameUI->pushNotification(cancels ? "Blueprint cancelled" : "Marked for demolition", "Foundation", sitka::ToastSeverity::Info);
 			m_selectionSystem->clearSelection();
 		}
 
@@ -2324,6 +2332,7 @@ namespace {
 				LOG_WARNING(Game, "Cannot demolish building: no foundation selected");
 				return;
 			}
+			const bool cancels = orderCancels(m_drawingSystem->world().get(foundationSel->id));
 			const world_sim::DrawingSystem::DemolitionOrder order = m_drawingSystem->demolishBuilding(foundationSel->id);
 			despawnCancelledRemoval(order.cancelledRemovalOrder);
 			if (!order.given) {
@@ -2340,7 +2349,9 @@ namespace {
 				order.walls,
 				order.openings
 			);
-			gameUI->pushNotification("Building marked for demolition", "Foundation, walls, and openings", sitka::ToastSeverity::Info);
+			gameUI->pushNotification(
+				cancels ? "Blueprints cancelled" : "Building marked for demolition", "Foundation, walls, and openings", sitka::ToastSeverity::Info
+			);
 			m_selectionSystem->clearSelection();
 		}
 
@@ -2352,13 +2363,14 @@ namespace {
 				LOG_WARNING(Game, "Cannot demolish: no wall segment selected");
 				return;
 			}
+			const bool cancels = orderCancels(m_drawingSystem->world().getSegment(wallSel->id));
 			if (!m_drawingSystem->demolishWall(wallSel->id).given) {
 				LOG_WARNING(Game, "Cannot demolish wall segment #%llu", static_cast<unsigned long long>(wallSel->id));
 				m_selectionSystem->clearSelection();
 				return;
 			}
 			LOG_INFO(Game, "Marked wall segment #%llu for demolition", static_cast<unsigned long long>(wallSel->id));
-			gameUI->pushNotification("Marked for demolition", "Wall segment", sitka::ToastSeverity::Info);
+			gameUI->pushNotification(cancels ? "Blueprint cancelled" : "Marked for demolition", "Wall segment", sitka::ToastSeverity::Info);
 			m_selectionSystem->clearSelection();
 		}
 
@@ -2370,13 +2382,14 @@ namespace {
 				LOG_WARNING(Game, "Cannot demolish: no opening selected");
 				return;
 			}
+			const bool cancels = orderCancels(m_drawingSystem->world().getOpening(openingSel->id));
 			if (!m_drawingSystem->demolishOpening(openingSel->id).given) {
 				LOG_WARNING(Game, "Cannot demolish opening #%llu", static_cast<unsigned long long>(openingSel->id));
 				m_selectionSystem->clearSelection();
 				return;
 			}
 			LOG_INFO(Game, "Marked opening #%llu for demolition", static_cast<unsigned long long>(openingSel->id));
-			gameUI->pushNotification("Marked for demolition", "Opening", sitka::ToastSeverity::Info);
+			gameUI->pushNotification(cancels ? "Blueprint cancelled" : "Marked for demolition", "Opening", sitka::ToastSeverity::Info);
 			m_selectionSystem->clearSelection();
 		}
 

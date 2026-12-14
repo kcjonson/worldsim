@@ -63,7 +63,8 @@ corner at (-46, 0). Every coordinate below is written as an offset from it, `FX 
      `Demolish` and click the middle of the `Button` that holds it, its `screenBounds` times `layoutScale`
      from `/api/state?what=uiscale`. Don't send Escape with no tool active: it opens the pause menu.
    - Set `time?speed=3`: within about 30 s `<DOOR_OPEN>` is gone from `what=construction`.
-5. Demolish the open wall the same way, clicking it at (`FX+4`, `FY+10`): within about 30 s
+5. Demolish the open wall the same way, clicking it at (`FX+4`, `FY+10`) and then the `Button` holding
+   `Demolish segment`: within about 30 s
    `<SEG_OPEN>` is gone from `what=construction`. This shows a built wall taken down from beside it;
    both its sides are open ground.
 6. Exit the game (`/api/control?action=exit`).

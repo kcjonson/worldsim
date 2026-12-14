@@ -1,7 +1,7 @@
 # Scenario 02: Stock a storage container with wood
 
 **Status:** ready  
-**Last verified:** 2026-12-11, steps 12 to 22, the axe of step 18 dropped 20 m west of the Shelf where east was water. 2026-12-03, steps 15 to 27, with Bob's axe in his hand and no Storage Box placed; steps 18 to 22 were run at speed 3, before step 17. Steps 1 to 14 rely on the 2026-11-02 run; steps 28 to 31 were rewritten 2026-12-05 and are unverified.
+**Last verified:** 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-11, steps 12 to 22, the axe of step 18 dropped 20 m west of the Shelf where east was water. 2026-12-03, steps 15 to 27, with Bob's axe in his hand and no Storage Box placed; steps 18 to 22 were run at speed 3, before step 17. Steps 1 to 14 rely on the 2026-11-02 run; steps 28 to 31 were rewritten 2026-12-05 and are unverified.
 
 Verifies that a colonist with an axe chops trees, hauls wood, and stocks a `StorageBox` to a
 target quantity via a storage rule.
@@ -132,7 +132,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 
 18. Drop an axe 20 m from the Shelf (`/api/dev/give?material=AxePrimitive&n=1&where=loose&at=<BX+28>,<BY+4>`): the call answers `"added":1` and an axe lies on the ground there.
 
-19. Teleport Bob, his own axe in `hands` or on `belt`, beside it (`/api/dev/teleport?colonist=<BOB_ID>&to=<BX+27>,<BY+4>`): within a second his task reads "Hauling Primitive Axe to storage" and he picks the axe up.
+19. Teleport Bob, his own axe in `hands` or on `belt`, beside it (`/api/dev/teleport?colonist=<BOB_ID>&to=<BX+27>,<BY+4>`): once he has set down what he carries (about 10 s) his task reads "Hauling Primitive Axe to storage" and he picks the axe up.
 
 20. Read `what=storage` once his task is no longer the haul, about 10 s later: the Shelf's `inventory.AxePrimitive` is 1.
 

@@ -101,23 +101,43 @@ namespace {
 		return entries;
 	}
 
-	uint32_t stripsIn(const std::vector<Entry>& entries) {
-		return static_cast<uint32_t>(std::count_if(entries.begin(), entries.end(), [](const Entry& entry) {
-			return entry.item != nullptr || entry.wall != nullptr;
-		}));
-	}
+	// The stretch of a wall graph's cut a stream holds, as WallViews::streamedStrips gives it, and its first strip's
+	// planner mesh id once the walk has numbered it.
+	struct WallStretch {
+		uint32_t first = 0;
+		uint32_t last = 0;
+		bool	 numbered = false;
+		uint32_t firstMesh = 0;
+
+		[[nodiscard]] uint32_t count() const { return last - first + 1; }
+	};
 
 	// Walks a stream as emitSorted does and returns the draws, in the order drawn. The planner is sized from the
-	// strips in the stream, and each layout and each wall graph numbers its strips' mesh ids from kTemplateSlots on at
-	// its first strip. `colonists` takes, per colonist in the order they sort, how many draws came before him. The run
-	// slots start as `slotsHeld` left them (the wall chunk each held the frame before), and a run that is not a wall's
-	// takes its slot as emitSorted does, leaving that chunk in it.
+	// strips in the stream: an item's every strip, and of a wall graph the stretch of its cut from the first of its
+	// entries to the last, since the game's stream holds every strip of a stretch and the walk drops the ones that draw
+	// nothing before it places them. Each layout numbers its strips' mesh ids from kTemplateSlots on at its first
+	// strip, and each wall graph its stretch's. `colonists` takes, per colonist in the order they sort, how many draws
+	// came before him. The run slots start as `slotsHeld` left them (the wall chunk each held the frame before), and a
+	// run that is not a wall's takes its slot as emitSorted does, leaving that chunk in it.
 	std::vector<ItemDraw>
 	drawStream(std::vector<Entry> entries, std::vector<size_t>* colonists = nullptr, const std::vector<uint16_t>& slotsHeld = {}) {
-		std::map<uint32_t, uint32_t> wallMeshes; // a graph's first mesh id
 		std::stable_sort(entries.begin(), entries.end(), [](const Entry& left, const Entry& right) { return left.anchorY < right.anchorY; });
+		std::map<uint32_t, WallStretch> wallStretches; // by graph
+		uint32_t						stripsInStream = 0;
+		for (const Entry& entry : entries) {
+			stripsInStream += entry.item != nullptr ? 1U : 0U;
+			if (entry.wall != nullptr) {
+				const WallStretch start{.first = entry.strip, .last = entry.strip};
+				WallStretch&	  stretch = wallStretches.try_emplace(entry.wall->graph, start).first->second;
+				stretch.first = std::min(stretch.first, entry.strip);
+				stretch.last = std::max(stretch.last, entry.strip);
+			}
+		}
+		for (const auto& [graph, stretch] : wallStretches) {
+			stripsInStream += stretch.count();
+		}
 		worldview::RunPlanner planner;
-		planner.beginFrame(kViewportWidth, kViewportHeight, kTemplateSlots + stripsIn(entries));
+		planner.beginFrame(kViewportWidth, kViewportHeight, kTemplateSlots + stripsInStream);
 		worldview::ItemViewIndex		views;
 		(void)views.follow(assets::AssetRegistry::Get().generation());
 		uint32_t						nextMesh = kTemplateSlots;
@@ -180,18 +200,20 @@ namespace {
 				continue;
 			}
 			if (entry.wall != nullptr) {
-				const Wall&	   wall = *entry.wall;
-				const auto	   strips = static_cast<uint32_t>(wall.view.strips.size());
-				const auto [mesh, first] = wallMeshes.try_emplace(wall.graph, nextMesh);
-				if (first) {
-					planner.reserveOrders(nextMesh, strips);
-					nextMesh += strips;
+				const Wall&	 wall = *entry.wall;
+				WallStretch& stretch = wallStretches.at(wall.graph);
+				if (!stretch.numbered) {
+					stretch.numbered = true;
+					stretch.firstMesh = nextMesh;
+					planner.reserveOrders(nextMesh, stretch.count());
+					nextMesh += stretch.count();
 				}
 				const worldview::WallViewStrip& strip = wall.view.strips[entry.strip];
 				const cedar::Vec2				position{wall.origin.x, wall.origin.y};
 				const cedar::Vec2				pixelMin = (position + cedar::Vec2{strip.range.minX, strip.range.minY}) * kPixelsPerMeter;
 				const cedar::Vec2				pixelMax = (position + cedar::Vec2{strip.range.maxX, strip.range.maxY}) * kPixelsPerMeter;
-				const uint32_t runIndex = planner.place(mesh->second + entry.strip, planner.cellsOf(pixelMin, pixelMax), false);
+				const uint32_t runIndex =
+					planner.place(stretch.firstMesh + (entry.strip - stretch.first), planner.cellsOf(pixelMin, pixelMax), false);
 				if (runIndex == runCount) {
 					if (runCount == runs.size()) {
 						runs.emplace_back();

@@ -1,7 +1,7 @@
 // The shipped low-mood behaviors, each on its shipped entry through the real roll and decision: picked when its
 // requirements hold, its chain run, its end, its relief or none, and its cooldown; and the requirements that keep an
 // episode from starting with its end already come or nothing to do. See /docs/design/game-systems/colonists/mood.md
-// (Behaviors) and /docs/technical/behavior-data-migration.md (ticket 43, stage 3 design).
+// (Behaviors) and /docs/development-log/plans/2026-12-14-behavior-data-migration.md (ticket 43, stage 3 design).
 
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"

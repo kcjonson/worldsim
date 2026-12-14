@@ -1408,6 +1408,11 @@ namespace world_sim {
 		return order == nullptr || !order->teardownBegun;
 	}
 
+	bool orderDownCancels(const ecs::World& world, ecs::EntityID entity) {
+		const auto* blueprint = world.getComponent<ecs::StructureBlueprint>(entity);
+		return blueprint != nullptr && blueprint->phase != ecs::StructureBlueprint::BuildPhase::Complete && blueprint->workDone <= 0.0F;
+	}
+
 	ecs::EntityID DrawingSystem::cancelRemovalForPlayer(ec::RemovalId removal) {
 		if (ecsWorld_ == nullptr || !removalMayBeCancelled(*ecsWorld_, constructionWorld_, removal)) {
 			LOG_WARNING(

@@ -1,5 +1,5 @@
 // VisionSystem putting what colonists see into memory and dropping what they see is gone, the vision
-// half of the decision paths behavior-data-migration.md moves to data, timed on the hand-written code.
+// half of the decision paths 2026-12-14-behavior-data-migration.md moves to data, timed on the hand-written code.
 // No nav system and no walls, so every sight is the plain disc: SightForest.bench.cpp times the shape,
 // this times memory.
 //

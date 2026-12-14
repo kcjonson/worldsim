@@ -6,6 +6,8 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
+#include <boolean/RingBoolean.h>
+#include <core/BoxTree.h>
 #include <cassert>
 #include <construction/ConstructionValidator.h>
 #include <core/Vec2i64.h>
@@ -20,6 +22,7 @@
 #include <ecs/components/Room.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/StructureBlueprint.h>
+#include <ecs/components/StructureHealth.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Thoughts.h>
 #include <ecs/systems/ThoughtSystem.h>
@@ -27,6 +30,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 
 namespace world_sim {
@@ -49,12 +53,11 @@ namespace world_sim {
 		const assets::AssetRegistry&		   registry,
 		const ResourceQueryCallback&				   queryResources,
 		const construction::ConstructionWorld* constructionWorld,
-		const std::function<void()>&				   onDemolish,
 		const std::function<void()>&				   onDemolishWallSegment,
 		const std::function<void()>&				   onDemolishOpening
 	) {
 		return std::visit(
-			[&world, &registry, &queryResources, constructionWorld, &onDemolish, &onDemolishWallSegment, &onDemolishOpening](auto&& sel)
+			[&world, &registry, &queryResources, constructionWorld, &onDemolishWallSegment, &onDemolishOpening](auto&& sel)
 				-> std::optional<PanelContent> {
 				using T = std::decay_t<decltype(sel)>;
 				if constexpr (std::is_same_v<T, NoSelection>) {
@@ -67,10 +70,10 @@ namespace world_sim {
 				} else if constexpr (std::is_same_v<T, WorldEntitySelection>) {
 					return adaptWorldEntity(registry, sel, queryResources);
 				} else if constexpr (std::is_same_v<T, FoundationSelection>) {
-					if (constructionWorld == nullptr || constructionWorld->get(sel.id) == nullptr) {
-						return std::nullopt;
-					}
-					return adaptFoundation(world, *constructionWorld, sel, {.onDemolish = onDemolish});
+					// A foundation's panel counts the rooms on it from the RoomDetectionSystem records (not available
+					// on this path); EntityInfoModel::refresh calls adaptFoundation directly. This arm just keeps the
+					// visit exhaustive.
+					return std::nullopt;
 				} else if constexpr (std::is_same_v<T, WallSegmentSelection>) {
 					if (constructionWorld == nullptr || constructionWorld->getSegment(sel.id) == nullptr) {
 						return std::nullopt;
@@ -406,13 +409,104 @@ namespace world_sim {
 		wallsOverPart(const construction::ConstructionWorld& constructionWorld, const construction::FloorRemoval& removal) {
 			return construction::wallsOutsideOutline(constructionWorld, removal.target, removal.outline);
 		}
+
+		constexpr float kPercentPerFraction = 100.0F;
+
+		// "640/640", whole hit points left of the most it has, in the materials row's style.
+		std::string hitPointsText(const ecs::StructureHealth& health) {
+			return std::to_string(std::lround(health.hp)) + "/" + std::to_string(std::lround(health.maxHp));
+		}
+
+		// "80%" from the material's 0 (fireproof) to 1 (highly flammable).
+		std::string flammabilityText(float flammability) {
+			return std::to_string(std::lround(flammability * kPercentPerFraction)) + "%";
+		}
+
+		// A config value as the file gives it ("0.4"), with no trailing zeros.
+		std::string configValueText(float value) {
+			std::ostringstream text;
+			text << value;
+			return text.str();
+		}
+
+		// "Wood, Stone": each name once, in the order first met.
+		std::string namesText(const std::vector<std::string>& names) {
+			std::vector<std::string> distinct;
+			for (const std::string& name : names) {
+				if (std::find(distinct.begin(), distinct.end(), name) == distinct.end()) {
+					distinct.push_back(name);
+				}
+			}
+			std::string text;
+			for (const std::string& name : distinct) {
+				text += (text.empty() ? "" : ", ") + name;
+			}
+			return text;
+		}
+
+		void pushHitPoints(PanelContent& content, const ecs::World& world, ecs::EntityID entity) {
+			if (const auto* health = world.getComponent<ecs::StructureHealth>(entity); health != nullptr) {
+				content.slots.push_back(TextSlot{"Hit points", hitPointsText(*health)});
+			}
+		}
+
+		void pushFlammability(PanelContent& content, const std::string& material) {
+			if (const auto* definition = assets::ConstructionRegistry::Get().getMaterial(material); definition != nullptr) {
+				content.slots.push_back(TextSlot{"Flammability", flammabilityText(definition->flammability)});
+			}
+		}
+
+		// "Standard (0.20 m)": the topology stores the preset NAME; the meters value resolves through the registry
+		// (the same lookup the band render and hit-test use).
+		std::string thicknessText(const construction::WallSegment& wall) {
+			std::ostringstream text;
+			text << wall.thicknessPreset;
+			if (const auto* preset = assets::ConstructionRegistry::Get().getThicknessPreset(wall.material, wall.thicknessPreset);
+				preset != nullptr) {
+				text << " (" << std::fixed << std::setprecision(2) << preset->thicknessMeters << " m)";
+			}
+			return text.str();
+		}
+
+		geometry::TreeBox boxOf(const geometry::Ring& ring) {
+			geometry::TreeBox box{
+				.lowX = std::numeric_limits<double>::max(),
+				.lowY = std::numeric_limits<double>::max(),
+				.highX = std::numeric_limits<double>::lowest(),
+				.highY = std::numeric_limits<double>::lowest(),
+			};
+			for (const geometry::Vec2i64& point : ring) {
+				box.lowX = std::min(box.lowX, static_cast<double>(point.x));
+				box.lowY = std::min(box.lowY, static_cast<double>(point.y));
+				box.highX = std::max(box.highX, static_cast<double>(point.x));
+				box.highY = std::max(box.highY, static_cast<double>(point.y));
+			}
+			return box;
+		}
+
+		// Whether the built floor of `foundation` shares area with room `record`, the rooms inside it (its holes) left
+		// out. Sharing only an edge is not sharing area. A room's ring is the face its walls bound, walked out and back
+		// along any wall that runs into it and stops, so it can touch itself: regionOfFills takes such a ring, where
+		// ringsInteriorOverlap refuses anything not simple.
+		bool floorUnderRoom(const construction::Foundation& foundation, const ecs::RoomDetectionSystem::RoomRecord& record) {
+			if (foundation.state != construction::FoundationState::Built || !boxOf(foundation.ring).meets(boxOf(record.ring))) {
+				return false;
+			}
+			std::vector<std::vector<geometry::Ring>> rooms;
+			rooms.reserve(record.holes.size());
+			for (const geometry::Ring& hole : record.holes) {
+				rooms.push_back({hole});
+			}
+			return !geometry::regionOfFills({{foundation.ring}, {record.ring}}, rooms).empty();
+		}
 	} // namespace
 
 	PanelContent adaptFoundation(
 		const ecs::World&							   world,
 		const construction::ConstructionWorld& constructionWorld,
 		const FoundationSelection&					   selection,
-		const FoundationActions&					   actions
+		const FoundationActions&					   actions,
+		std::span<const ecs::RoomDetectionSystem::RoomRecord> rooms
 	) {
 		PanelContent content;
 
@@ -460,6 +554,19 @@ namespace world_sim {
 			content.slots.push_back(ProgressBarSlot{.label = "Work", .value = blueprint->displayProgress(blueprint->demolishing) * 100.0F});
 		}
 
+		if (built) {
+			pushHitPoints(content, world, foundation->entity);
+			if (const auto* definition = assets::ConstructionRegistry::Get().getMaterial(material); definition != nullptr) {
+				content.slots.push_back(TextSlot{"Beauty", configValueText(definition->beauty) + " per m\xC2\xB2"});
+			}
+			const std::string walls = wallsStandingText(constructionWorld.segmentsOnFoundation(selection.id), constructionWorld);
+			content.slots.push_back(TextSlot{"Walls", walls.empty() ? std::string{"none"} : walls});
+			const auto roomsOnFloor = std::count_if(rooms.begin(), rooms.end(), [foundation](const ecs::RoomDetectionSystem::RoomRecord& record) {
+				return floorUnderRoom(*foundation, record);
+			});
+			content.slots.push_back(TextSlot{"Rooms", std::to_string(roomsOnFloor)});
+		}
+
 		// Modify. Like Demolish below, a button that doesn't apply is left out
 		// (ActionButtonSlot has no disabled flag): a pending extension itself is
 		// cancel-and-redraw, nothing marked for demolition is modified, and a foundation
@@ -470,26 +577,25 @@ namespace world_sim {
 			content.slots.push_back(ActionButtonSlot{.label = "Modify", .onClick = actions.onModify});
 		}
 
-		// Demolish action. A foundation that still hosts walls (its own or its pending
-		// extension's) can't be removed on its own (the walls would be orphaned), so
-		// offer the cascade instead; swap the button rather than graying it out. A
-		// clear or blueprint foundation gets the plain Demolish. Offer "Demolish
-		// building" (cascade) only when there are walls AND a cascade callback is
-		// wired; otherwise the plain Demolish. The adaptSelection fallback path passes
-		// no onDemolishBuilding, so guard against a dead (null-callback) button there
-		// by falling back to plain Demolish.
+		// A foundation that still hosts walls (its own or its pending extension's) can't
+		// be removed on its own (the walls would be orphaned), so the cascade takes the
+		// button's place rather than a greyed-out Demolish foundation beside it. The
+		// adaptSelection fallback path passes no onDemolishBuilding, so a dead button
+		// there gives way to Demolish foundation. A blueprint with no build work in it is
+		// cancelled by either order, so its button reads Cancel.
 		const bool hasWalls = constructionWorld.foundationHasWalls(selection.id) || constructionWorld.foundationHasWalls(pendingExtension);
+		const bool cancels = foundation != nullptr && orderDownCancels(world, foundation->entity);
 		if (hasWalls && actions.onDemolishBuilding) {
 			content.slots.push_back(
 				ActionButtonSlot{
-					.label = "Demolish building",
+					.label = cancels ? "Cancel" : "Demolish building",
 					.onClick = actions.onDemolishBuilding,
 				}
 			);
 		} else {
 			content.slots.push_back(
 				ActionButtonSlot{
-					.label = "Demolish",
+					.label = cancels ? "Cancel" : "Demolish foundation",
 					.onClick = actions.onDemolish,
 				}
 			);
@@ -513,17 +619,8 @@ namespace world_sim {
 
 		content.slots.push_back(TextSlot{"Material", material});
 
-		// Thickness: the topology stores the preset NAME; resolve the meters value
-		// through the registry (same lookup the band render and hit-test use).
 		if (segment != nullptr) {
-			const auto* preset =
-				assets::ConstructionRegistry::Get().getThicknessPreset(segment->material, segment->thicknessPreset);
-			std::ostringstream thicknessText;
-			thicknessText << segment->thicknessPreset;
-			if (preset != nullptr) {
-				thicknessText << " (" << std::fixed << std::setprecision(2) << preset->thicknessMeters << " m)";
-			}
-			content.slots.push_back(TextSlot{"Thickness", thicknessText.str()});
+			content.slots.push_back(TextSlot{"Thickness", thicknessText(*segment)});
 		}
 
 		// Length from the segment's two vertices (integer mm -> meters).
@@ -557,11 +654,21 @@ namespace world_sim {
 			content.slots.push_back(ProgressBarSlot{.label = "Work", .value = blueprint->displayProgress(blueprint->demolishing) * 100.0F});
 		}
 
-		// Demolish action. Per-segment removal is the design's wall demolition unit: DrawingSystem::demolishWall
-		// orders down only this segment and the openings on it.
+		if (built) {
+			pushHitPoints(content, world, segment->entity);
+			if (const auto* preset = assets::ConstructionRegistry::Get().getThicknessPreset(segment->material, segment->thicknessPreset);
+				preset != nullptr) {
+				content.slots.push_back(TextSlot{"Insulation", configValueText(preset->insulation)});
+			}
+			pushFlammability(content, segment->material);
+		}
+
+		// The segment is the design's wall demolition unit: DrawingSystem::demolishWall orders down only this segment
+		// and the openings on it.
+		const bool cancels = segment != nullptr && orderDownCancels(world, segment->entity);
 		content.slots.push_back(
 			ActionButtonSlot{
-				.label = "Demolish",
+				.label = cancels ? "Cancel" : "Demolish segment",
 				.onClick = onDemolish,
 			}
 		);
@@ -591,6 +698,10 @@ namespace world_sim {
 		if (type != nullptr) {
 			content.slots.push_back(TextSlot{"Pathable", type->pathable ? "Yes" : "No"});
 		}
+		if (const construction::WallSegment* wall = opening != nullptr ? constructionWorld.getSegment(opening->segment) : nullptr;
+			wall != nullptr) {
+			content.slots.push_back(TextSlot{"Wall", wall->material + ", " + thicknessText(*wall)});
+		}
 
 		const bool built = (opening != nullptr && opening->state == construction::FoundationState::Built);
 
@@ -609,11 +720,17 @@ namespace world_sim {
 			content.slots.push_back(ProgressBarSlot{.label = "Work", .value = blueprint->displayProgress(blueprint->demolishing) * 100.0F});
 		}
 
-		// Demolish action. The opening is its own demolition unit, independent of the wall it sits on:
-		// DrawingSystem::demolishOpening orders down just this opening.
+		if (built) {
+			pushHitPoints(content, world, opening->entity);
+			pushFlammability(content, material);
+		}
+
+		// The opening is its own demolition unit, independent of the wall it sits on: DrawingSystem::demolishOpening
+		// orders down just this opening.
+		const bool cancels = opening != nullptr && orderDownCancels(world, opening->entity);
 		content.slots.push_back(
 			ActionButtonSlot{
-				.label = "Demolish",
+				.label = cancels ? "Cancel" : "Demolish",
 				.onClick = onDemolish,
 			}
 		);
@@ -665,24 +782,44 @@ namespace world_sim {
 		return content;
 	}
 
-	PanelContent adaptRoom(const ecs::World& world, const ecs::RoomDetectionSystem::RoomRecord& record) {
+	PanelContent adaptRoom(
+		const ecs::World&							 world,
+		const construction::ConstructionWorld&		 constructionWorld,
+		const ecs::RoomDetectionSystem::RoomRecord& record
+	) {
 		PanelContent content;
 		content.title = record.name;
 
 		content.slots.push_back(TextSlot{"Name", record.name});
+		content.slots.push_back(TextSlot{"Area", areaText(record.area)});
 
-		std::ostringstream areaText;
-		// "m\xC2\xB2" is UTF-8 for "m²" (matches adaptFoundation's readout).
-		areaText << std::fixed << std::setprecision(1) << record.area << " m\xC2\xB2";
-		content.slots.push_back(TextSlot{"Area", areaText.str()});
-
-		// Enclosing-wall count from the Room ECS component on the record's mirror
-		// entity. The component carries the bounding segment ids (the record does
-		// not), so this is the one fact sourced from the component rather than the
-		// detection record. A record whose entity has been destroyed shows no count.
+		// The walls come from the Room ECS component on the record's mirror entity: it carries the bounding segment
+		// ids, the record does not. A record whose entity has been destroyed shows no walls.
 		const ecs::Room* room = world.getComponent<ecs::Room>(record.entity);
 		if (room != nullptr) {
 			content.slots.push_back(TextSlot{"Enclosing walls", std::to_string(room->boundingSegmentIds.size())});
+			std::vector<std::string> wallMaterials;
+			for (const construction::SegmentId wall : room->boundingSegmentIds) {
+				if (const construction::WallSegment* segment = constructionWorld.getSegment(wall); segment != nullptr) {
+					wallMaterials.push_back(segment->material);
+				}
+			}
+			if (!wallMaterials.empty()) {
+				content.slots.push_back(TextSlot{"Wall material", namesText(wallMaterials)});
+			}
+			const std::string openings = builtOpeningsText(room->boundingSegmentIds, constructionWorld);
+			content.slots.push_back(TextSlot{"Openings", openings.empty() ? std::string{"none"} : openings});
+		}
+
+		// The floor is every built foundation under the room's area, whichever foundation its walls stand on.
+		std::vector<std::string> floorMaterials;
+		for (const construction::Foundation& foundation : constructionWorld.foundations()) {
+			if (floorUnderRoom(foundation, record)) {
+				floorMaterials.push_back(foundation.material);
+			}
+		}
+		if (!floorMaterials.empty()) {
+			content.slots.push_back(TextSlot{"Floor material", namesText(floorMaterials)});
 		}
 
 		// Read-only: a room is demolished by removing its walls, not the room itself,

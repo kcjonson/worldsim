@@ -784,7 +784,7 @@ namespace ecs::test {
 				std::optional<uint8_t> tier;
 			};
 
-			/// The one way a test starts a chain (behavior-data-migration.md, Porting tests): `chain` on `colonist` at
+			/// The one way a test starts a chain (2026-12-14-behavior-data-migration.md, Porting tests): `chain` on `colonist` at
 			/// `step`, with the option's target and, for work, its source, destination, goal, and rung.
 			bool startChainAt(
 				EntityID		   colonist,

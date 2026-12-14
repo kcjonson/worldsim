@@ -31,4 +31,9 @@ namespace world_sim {
 	[[nodiscard]] std::string
 	wallsStandingText(const std::vector<construction::SegmentId>& walls, const construction::ConstructionWorld& world);
 
+	/// The built openings on `walls`, counted by type in the same words ("1 door, 2 windows"); empty for none.
+	/// A room's panel reads its openings by it.
+	[[nodiscard]] std::string
+	builtOpeningsText(const std::vector<construction::SegmentId>& walls, const construction::ConstructionWorld& world);
+
 } // namespace world_sim

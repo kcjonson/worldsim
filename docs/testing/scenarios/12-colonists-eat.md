@@ -1,7 +1,7 @@
 # Scenario 12: Colonists eat
 
 **Status:** ready  
-**Last verified:** 2026-12-14, all steps (WOR-1086, food preference)
+**Last verified:** 2026-12-14, regression pass over the finished behavior migration (WOR-1406); all steps (WOR-1086, food preference)
 
 Two hungry colonists never cut one bush at once, a hungry colonist eats one meal to full (Hunger 95) from a
 storage container or a loose pile, food it carries is eaten first, it eats where it stands while no dining table
@@ -61,7 +61,7 @@ rely on).
 
 7. Read Eve again a few seconds later, with the same id cut-off: no new `starving`, `getting_peckish`, `very_hungry` or `ate_good_meal` has arrived. Her Hunger drifts down on its own and may be anywhere above 5 and below its post-meal value; only those thought kinds count.
 
-8. Pause, note the highest `id` in Eve's `thoughts.recent` and her `mood.target` (`what=colonists`), give her two servings of Mushroom Stew, a Good meal no recipe makes (`/api/dev/give?material=MushroomStew&n=2&where=colonist&at=<her x>,<her y>`), set her Hunger to 20, then resume: she walks to no food, eats one stew from her pack where she stands (her `inventory` shows `MushroomStew` drop to 1), and her Hunger rises past 95 about 2 s later at 1x (one stew takes her from 20 to full). Among her `thoughts.recent` entries above the noted id is exactly one `ate_good_meal`, `thoughts.held` holds it, and her `mood.target` is higher than the noted one.
+8. Pause, note the highest `id` in Eve's `thoughts.recent` (`what=colonists`), give her two servings of Mushroom Stew, a Good meal no recipe makes (`/api/dev/give?material=MushroomStew&n=2&where=colonist&at=<her x>,<her y>`), set her Hunger to 20, then resume: she walks to no food, eats one stew from her pack where she stands (her `inventory` shows `MushroomStew` drop to 1), and her Hunger rises past 95 about 2 s later at 1x (one stew takes her from 20 to full). Among her `thoughts.recent` entries above the noted id is exactly one `ate_good_meal`, `thoughts.held` holds it, and the held entry has `mood` +5 (a fed colonist's `mood.target` is already capped at 100, so it is not checked).
 
 9. Set her Hunger to 20 again: she eats the second stew, and no second `ate_good_meal` arrives in `thoughts.recent` (it is non-stacking and already held, so this meal folds into the held one).
 
@@ -95,7 +95,7 @@ GET /api/state?what=colonists
   -> each colonist that ate has needs.hunger >= 95 afterwards
   -> Eve's thoughts.recent entries newer than step 5's noted id: exactly one starving; no
      getting_peckish, very_hungry or ate_good_meal; other needs' thoughts may sit among them
-  -> after the stew (step 8): exactly one ate_good_meal, held, and a higher mood.target
+  -> after the stew (step 8): exactly one ate_good_meal, held, and its `mood` +5 on the held entry
 ```
 
 ---

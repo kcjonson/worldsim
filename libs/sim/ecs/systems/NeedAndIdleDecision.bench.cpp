@@ -1,4 +1,4 @@
-// The colonist AI's need and idle decisions, the paths behavior-data-migration.md moves to data. Headless, as
+// The colonist AI's need and idle decisions, the paths 2026-12-14-behavior-data-migration.md moves to data. Headless, as
 // AIDecision.bench.cpp's are: no nav system, so every remembered source counts as reachable and no route is asked
 // for. The shipped chains are wired, as GameScene wires them, with an ActionSystem the chains start through (never
 // updated, so nothing acts and no loose pile is in its index: a remembered pile has no live count). The routed half
