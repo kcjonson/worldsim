@@ -882,7 +882,7 @@ namespace {
 			std::vector<nav::RouteTicket> open;
 			std::vector<double>			  requestUs;
 			std::vector<double>			  sliceMs;
-			std::vector<double>			  sliceExpansions;
+			std::vector<double>			  sliceWork;
 			begin();
 			TickStats stats;
 			for (int t = 0; t < 600; ++t) {
@@ -897,7 +897,7 @@ namespace {
 				rig.tick(stats);
 				if (rig.nav.routeStats().slices != slicesBefore) {
 					sliceMs.push_back(rig.nav.routeStats().lastSliceMs);
-					sliceExpansions.push_back(static_cast<double>(rig.nav.routeStats().lastSliceExpansions));
+					sliceWork.push_back(static_cast<double>(rig.nav.routeStats().lastSliceWork));
 				}
 			}
 			end();
@@ -908,8 +908,8 @@ namespace {
 			state.counters["sliceMeanMs"]	  = meanOf(sliceMs);
 			state.counters["sliceP99Ms"]	  = atPercentile(sliceMs, 0.99);
 			state.counters["sliceMaxMs"]	  = routes.maxSliceMs;
-			state.counters["sliceExpMean"]	  = meanOf(sliceExpansions);
-			state.counters["sliceExpMax"]	  = static_cast<double>(routes.maxSliceExpansions);
+			state.counters["sliceWorkMean"]	  = meanOf(sliceWork);
+			state.counters["sliceWorkMax"]	  = static_cast<double>(routes.maxSliceWork);
 			state.counters["answered"]		  = static_cast<double>(routes.answered);
 			state.counters["answeredAtOnce"] = static_cast<double>(routes.answeredAtOnce);
 			state.counters["restarts"]		  = static_cast<double>(routes.restarts);

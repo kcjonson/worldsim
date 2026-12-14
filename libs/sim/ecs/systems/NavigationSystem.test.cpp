@@ -684,6 +684,41 @@ TEST_F(NavigationSystemTest, JunctionTakesItsRebuiltWalls) {
 	EXPECT_FALSE(routeBetween(sys, outside, inside, {&after, &noOpenings}).has_value()) << "the T still lists the old south walls";
 }
 
+// A room's south wall is two walls with a plug between them. Demolishing the plug leaves a 0.3 m
+// gap between the two walls' ends, wide enough for a 0.1 m disc and not for a colonist's 0.3 m one,
+// in truth and to a memory that holds every wall; a memory that holds none routes him through.
+TEST_F(NavigationSystemTest, WallGapNarrowerThanAColonistIsRefused) {
+	ConstructionWorld cw;
+	const SegmentId	  westSouth = buildWall(cw, {0, 0}, {1850, 0});
+	const SegmentId	  plug		= buildWall(cw, {1850, 0}, {2150, 0});
+	const SegmentId	  eastSouth = buildWall(cw, {2150, 0}, {4000, 0});
+	buildWall(cw, {4000, 0}, {4000, 3000});
+	buildWall(cw, {4000, 3000}, {0, 3000});
+	buildWall(cw, {0, 3000}, {0, 0});
+
+	World			  world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
+	wireArea(world, sys);
+	sys.setConstructionWorld(&cw);
+	settle(sys);
+	ASSERT_FALSE(routeBetween(sys, kOutside, kInside, {}, 0.1F).has_value()) << "the plugged room is sealed";
+
+	ASSERT_TRUE(cw.removeSegment(plug));
+	settle(sys);
+	EXPECT_TRUE(routeBetween(sys, kOutside, kInside, {}, 0.1F).has_value()) << "the gap fits a 0.1 m disc";
+	EXPECT_FALSE(routeBetween(sys, kOutside, kInside).has_value()) << "a colonist was routed through a 0.3 m gap";
+
+	Memory knowsEvery;
+	for (const std::uint64_t id : allSegmentIds(cw)) {
+		knowsEvery.rememberSegment(id);
+	}
+	ASSERT_TRUE(knowsEvery.knowsSegment(westSouth) && knowsEvery.knowsSegment(eastSouth));
+	EXPECT_FALSE(routeBetween(sys, kOutside, kInside, {&knowsEvery.knownSegments, &knowsEvery.knownOpenings}).has_value());
+	const Memory knowsNeither;
+	EXPECT_TRUE(routeBetween(sys, kOutside, kInside, {&knowsNeither.knownSegments, &knowsNeither.knownOpenings}).has_value());
+}
+
 // generation() bumps on the tick that first meshes ground an anchor holds and on every later patch
 // there.
 TEST_F(NavigationSystemTest, GenerationBumpsOnPatch) {
@@ -2825,10 +2860,14 @@ TEST_F(NavigationSystemTest, SameScenarioSameMeshAndPaths) {
 			EXPECT_EQ(a.vertices()[ta.v[i]], b.vertices()[tb.v[i]]) << "slot " << t;
 			EXPECT_EQ(ta.neighbor[i], tb.neighbor[i]) << "slot " << t;
 			EXPECT_EQ(ta.edgePairWidthMm[i], tb.edgePairWidthMm[i]) << "slot " << t;
+			EXPECT_EQ(ta.edgePairWallWidthMm[i], tb.edgePairWallWidthMm[i]) << "slot " << t;
+			EXPECT_EQ(ta.edgePairWallWidthBlocker[i], tb.edgePairWallWidthBlocker[i]) << "slot " << t;
+			EXPECT_EQ(ta.apexWallBlocker[i], tb.apexWallBlocker[i]) << "slot " << t;
 			EXPECT_EQ(ta.edgeOpening[i], tb.edgeOpening[i]) << "slot " << t;
 		}
 		EXPECT_EQ(ta.faceBlocker, tb.faceBlocker) << "slot " << t;
 		EXPECT_EQ(ta.faceOpening, tb.faceOpening) << "slot " << t;
+		EXPECT_EQ(ta.wallWidthBlockerIsDoor, tb.wallWidthBlockerIsDoor) << "slot " << t;
 	}
 	for (const auto& [from, to] : pairs) {
 		const auto pa = routeBetween(first.sys, from, to);
