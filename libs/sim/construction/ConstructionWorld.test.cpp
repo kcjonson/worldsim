@@ -255,7 +255,8 @@ TEST(ConstructionWorldTests, FloorSpeedModifierIsTheTopmostBuiltFloors) {
 	const std::filesystem::path	   plainPath = temporary.path() / "materials.xml";
 	{
 		std::ofstream plain(plainPath);
-		plain << R"(<ConstructionMaterials><Foundation><Material name="Plain"><speedModifier>1.0</speedModifier></Material></Foundation></ConstructionMaterials>)";
+		plain << R"(<ConstructionMaterials><Foundation><Material name="Plain"><speedModifier>1.0</speedModifier>)"
+			  << R"(<pattern><palette><color>#808080FF</color></palette></pattern></Material></Foundation></ConstructionMaterials>)";
 	}
 	ASSERT_TRUE(registry.loadMaterials(plainPath.string()));
 	const assets::MaterialDef* wood = registry.getMaterial("Wood");

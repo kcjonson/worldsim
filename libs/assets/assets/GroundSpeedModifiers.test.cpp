@@ -1,6 +1,7 @@
 #include "assets/GroundSpeedModifiers.h"
 
 #include "assets/AssetRegistry.h"
+#include "assets/AssetValidator.h"
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -30,9 +31,9 @@ namespace {
 
 } // namespace
 
-// Two defs painting one surface resolve to the first by name, as paint does; a surface no def paints and a
+// Two defs painting one surface resolve to the last by name, as the ground bank paints them; a surface no def paints and a
 // modifier that is not a positive number both walk at 1.
-TEST(GroundSpeedModifiersTest, DuplicatesTakeTheFirstNameAndMissingOrBadValuesWalkAtOne) {
+TEST(GroundSpeedModifiersTest, DuplicatesTakeTheLastNameAndMissingOrBadValuesWalkAtOne) {
 	const test_support::TempFolder temporary{"ground-speed"};
 	writeGround(temporary.path(), "Ground_SandB", "Sand", "0.9");
 	writeGround(temporary.path(), "Ground_SandA", "Sand", "0.7");
@@ -43,9 +44,31 @@ TEST(GroundSpeedModifiersTest, DuplicatesTakeTheFirstNameAndMissingOrBadValuesWa
 	AssetRegistry& registry = AssetRegistry::Get();
 	registry.clearDefinitions();
 	registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Game);
+	// The validator reports what this test breaks on purpose and nothing else: the four bad modifiers, the
+	// second Sand def, and the four grasses no def paints.
+	int badModifiers = 0;
+	int duplicates = 0;
+	int unpainted = 0;
+	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
+		if (issue.severity != Severity::Error) {
+			continue;
+		}
+		if (issue.field == "speedModifier") {
+			++badModifiers;
+		} else if (issue.field == "surface" && issue.defName == "Ground_SandB") {
+			++duplicates;
+		} else if (issue.field == "surface" && issue.defName.empty()) {
+			++unpainted;
+		} else {
+			ADD_FAILURE() << issue.defName << " " << issue.field << ": " << issue.message;
+		}
+	}
+	EXPECT_EQ(badModifiers, 4);
+	EXPECT_EQ(duplicates, 1);
+	EXPECT_EQ(unpainted, 4);
 
 	const world::SurfaceSpeedModifiers modifiers = groundSpeedModifiers(registry);
-	EXPECT_FLOAT_EQ(modifierOf(modifiers, world::Surface::Sand), 0.7F);
+	EXPECT_FLOAT_EQ(modifierOf(modifiers, world::Surface::Sand), 0.9F) << "Ground_SandB, the last by name";
 	EXPECT_EQ(modifierOf(modifiers, world::Surface::Grass), 1.0F) << "no def paints Grass";
 	EXPECT_EQ(modifierOf(modifiers, world::Surface::Mud), 1.0F);
 	EXPECT_EQ(modifierOf(modifiers, world::Surface::Snow), 1.0F);
@@ -57,7 +80,9 @@ TEST(GroundSpeedModifiersTest, DuplicatesTakeTheFirstNameAndMissingOrBadValuesWa
 TEST(GroundSpeedModifiersTest, ShippedGroundsWalkAtTheirPaces) {
 	AssetRegistry& registry = AssetRegistry::Get();
 	registry.clearDefinitions();
+	registry.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
 	registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / "ground").string(), AssetChecks::Game);
+	EXPECT_EQ(registry.getValidationReport().errorCount(), 0);
 
 	const world::SurfaceSpeedModifiers modifiers = groundSpeedModifiers(registry);
 	EXPECT_FLOAT_EQ(modifierOf(modifiers, world::Surface::Rock), 1.05F);
@@ -70,4 +95,5 @@ TEST(GroundSpeedModifiersTest, ShippedGroundsWalkAtTheirPaces) {
 	EXPECT_FLOAT_EQ(modifierOf(modifiers, world::Surface::Snow), 0.65F);
 	EXPECT_FLOAT_EQ(modifierOf(modifiers, world::Surface::Mud), 0.55F);
 	registry.clearDefinitions();
+	registry.setSharedScriptsPath({});
 }

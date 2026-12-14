@@ -9,8 +9,8 @@ namespace assets {
 
 	class AssetRegistry;
 
-	/// Each ground def's speedModifier by its surface, the defs taken in name order so the one that paints a
-	/// surface is the one that sets its pace when two claim it. A surface no ground def paints walks at 1, and
+	/// Each ground def's speedModifier by its surface, the defs taken in name order with the last winning, as
+	/// the ground bank paints them, so the def that paints a surface sets its pace when two claim it. A surface no ground def paints walks at 1, and
 	/// so does one whose modifier is not a positive number (the asset validator names that def).
 	[[nodiscard]] world::SurfaceSpeedModifiers groundSpeedModifiers(const AssetRegistry& registry);
 

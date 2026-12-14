@@ -313,8 +313,10 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 	const test_support::TempFolder temporary{"terrain-pace"};
 	const std::filesystem::path	   materialsPath = temporary.path() / "materials.xml";
 	std::ofstream(materialsPath) << R"(<ConstructionMaterials><Foundation>)"
-								 << R"(<Material name="Wood"><speedModifier>1.15</speedModifier></Material>)"
-								 << R"(<Material name="Plain"><speedModifier>1.0</speedModifier></Material>)"
+								 << R"(<Material name="Wood"><speedModifier>1.15</speedModifier>)"
+								 << R"(<pattern><palette><color>#A8764BFF</color></palette></pattern></Material>)"
+								 << R"(<Material name="Plain"><speedModifier>1.0</speedModifier>)"
+								 << R"(<pattern><palette><color>#808080FF</color></palette></pattern></Material>)"
 								 << R"(</Foundation></ConstructionMaterials>)";
 	ASSERT_TRUE(construction.loadMaterials(materialsPath.string()));
 
