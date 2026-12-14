@@ -35,6 +35,12 @@ The crew lands west of the river, so put Bob on the east bank (`<BOB_ID>` is `co
 curl.exe "http://127.0.0.1:<PORT>/api/dev/teleport?colonist=<BOB_ID>&to=18,5"
 ```
 
+The game starts with the camera at the landing, 40 m from the foundation; centre it on the foundation (a world point becomes a click with [the camera view](../README.md#the-camera-view)):
+
+```
+curl.exe "http://127.0.0.1:<PORT>/api/control?action=camera&x=26&y=5&zoom=3"
+```
+
 Get the foundation `id` from state (needed for `host=`):
 
 ```
@@ -74,11 +80,11 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 # -> each wall: state == "Blueprint", progress == 0
 ```
 
-2. Watch Bob source wood and build. Poll walls until all segments progress:
+2. Watch Bob source wood and build. Poll walls about four times a second, since a wall is mid-progress for under a second at speed 3; seeing any wall with progress between 0 and 1 while still `Blueprint` passes this step:
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
-# -> at least one wall shows progress above 0 while its state is still "Blueprint" (at speed 3 one wall can finish between two polls), and all end "Built"
+# -> some poll shows a wall with 0 < progress < 1 while its state is still "Blueprint", and all end "Built"
 ```
 
 3. Keep Bob's needs up every ~2 real minutes:
@@ -97,7 +103,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 ```
 
 5. At the Quick Start creek, `walls?pts=10,5;13,5&host=0&close=0&built=0` and `spawn?def=StorageBox&at=12,5` both answer 400 and create nothing.
-6. Centre the camera on (14, 5) with `control?action=camera&x=14&y=5&zoom=3`. With the wall tool held over the creek at (12, 5), the status reads "not on buildable ground" and a click adds no point (`status.valid` false, `status.message` and `verdict.reason` "not on buildable ground", `status.pointCount` 0 after the click).
+6. Centre the camera on (14, 5) with `control?action=camera&x=14&y=5&zoom=3` and convert points to clicks as in [the camera view](../README.md#the-camera-view). With the wall tool held over the creek at (12, 5), the status reads "not on buildable ground" and a click adds no point (`status.valid` false, `status.message` and `verdict.reason` "not on buildable ground", `status.pointCount` 0 after the click). Press Esc: `tool` is `none`.
 7. On the east bank, `walls?pts=19,4;19,7&host=0&close=0&built=0` and `spawn?def=StorageBox&at=20,7`, a metre east of the wall's end, both answer 200. The chain adds a fifth wall. (A storage container's body may not meet a wall's band, so `spawn?def=StorageBox&at=19,7` answers 400 "A wall is in the way".)
 8. `ground?pts=12,5` reads `valid` false and `buildableNow` false: the creek is a channel that blocks movement.
 
@@ -136,9 +142,9 @@ The drawing steps below read `/api/state?what=drawing`. Their points are world p
 9. Pick Wall in the Build menu, click two points on a built foundation (say (24, 4) and (28, 4)), and move the pointer out of the game's window: the band to the pointer, the marker, and its label go, and the two points and the band between them stay (`followingPointer` false, `pointer` and `snap` null, `points` still two, `status.hint` "Right-click / Enter to finish").
 10. Move the pointer back over the foundation at a spot that is not the second point (say (28, 7)): the band follows it from the second point (`followingPointer` true), and a click places a third point (`status.pointCount` 3).
 11. Double-click a fourth point: the chain ends, `?what=construction` lists three more wall segments, the strip reads "Click a foundation to start" (`status.hint`, `status.pointCount` 0), and no toast says the wall is too short.
-12. Click (26, 5) and (27, 5), a metre apart: each places a point and the chain goes on (`status.pointCount` 2); Enter ends it (`status.pointCount` 0, one more wall segment).
-13. With no point placed, press Esc: the wall tool closes (`tool` `none`). With a chain of two or more points Esc ends the wall first and keeps the tool; press Esc again to close it.
-14. Open the top bar's Menu and pick Settings: the Drawing Settings section shows over the paused game.
+12. Click (26, 5) and (27, 5), a metre apart: each places a point and the chain goes on (`status.pointCount` 2); Enter ends it (`status.pointCount` 0, one more wall segment). Press Esc: the wall tool closes (`tool` `none`).
+13. Pick Wall in the Build menu, click (26, 3) and (27, 3), and press Esc: the chain ends and the tool stays (`tool` `wall`, `status.pointCount` 0); press Esc again: `tool` is `none`.
+14. Open the top bar's Menu and pick Settings: the Settings screen replaces the game view, with the Drawing Settings section on it, and the game clock stays stopped.
 15. Under Drawing Settings, switch Angle readout off, then on again: its switch (`drawing_angle_readout_toggle`) reads false, then true.
 16. Pick Back, then Resume: `settings.angleReadout` is true.
 17. Make a second built foundation east of the first, clear of its walls (`foundation?pts=33,2;41,2;41,8;33,8&material=Wood&built=1`), and centre the camera on it with `control?action=camera&x=37&y=5&zoom=3`: `?what=construction` lists it `Built`.
@@ -155,15 +161,15 @@ In a new Quick Start game, at speed 1 (nothing moves or meshes at speed 0). The 
 
 22. `foundation?pts=30,2;44,2;44,9;30,9&material=Wood&built=1`: `?what=construction` lists it `Built`; its `id` is FOUND_ID.
 23. `walls?pts=35,3;38,3;38,8;35,8&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=1`: four walls, all `Built`.
-24. `walls?pts=38,3;41,3;41,8;38,8&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=1`: three more, seven in all, all `Built`; the wall from (38, 3) to (38, 8) has a lower id than every wall from step 24.
+24. `walls?pts=38,3;41,3;41,8;38,8&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=1`: three more, seven in all, all `Built`; the wall from (38, 3) to (38, 8) has a lower id than each of the three walls step 24 adds.
 25. `opening?seg=<id of the wall from (35, 3) to (38, 3)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (36.5, 3), `Built`.
 26. `opening?seg=<id of the wall from (38, 3) to (38, 8)>&type=Door&t=0.5&thickness=Regular&built=1`: a door at (38, 5.5), `Built`.
 27. `colonist?at=39.5,11&name=Eve`: Eve is listed at (39.5, 11).
 28. `select?colonist=<EVE_ID>`: her panel opens.
 29. `control?action=pause`.
-30. Click Draft: its position is `entity_info_draft`'s `screenBounds` centre in `/api/ui/tree` times `layoutScale` from `?what=uiscale`.
+30. Click Draft (the panel shows no change while paused; the click takes effect on resume): its position is `entity_info_draft`'s `screenBounds` centre in `/api/ui/tree` times `layoutScale` from `?what=uiscale`.
 31. Right-click (39.5, 5.5).
-32. `control?action=resume`: Eve was drafted where she stood, before wandering. Read her `x,y` until they stop changing: 38 < x < 41 and 3 < y < 8, inside the second room. On the way she passes north of the rooms (y < 3) and through both doors.
+32. `control?action=resume`: the Draft click takes effect, and Eve, who has wandered a few metres since step 27, is drafted and walks to the order. Read her `x,y` until they stop changing: 38 < x < 41 and 3 < y < 8, inside the second room. On the way she passes north of the rooms (y < 3) and through both doors.
 33. Right-click (39.5, 12): read her `x,y` until they stop changing: y > 8.5, outside the rooms, south of them.
 The same rooms drawn as one loop and a divider, which here has the higher id:
 
@@ -186,7 +192,7 @@ In a new Quick Start game. Time is held at speed 0 from step 42 until the wall i
 
 42. `time?speed=0`, teleport Bob to (28, 7), give him an axe as in the preconditions, and `spawn?def=Flora_TreeMaple&at=36.1,6.18` and `spawn?def=Flora_TreeMaple&at=36.93,3.18`; `foundation?pts=30,3;36,3;36,9;30,9&material=Wood&built=0`: `?what=construction` lists it with `phase` `Clearing`, and `ground?pts=36.1,6.18` reads `valid` false (the first maple).
 43. Pick Wall in the Build menu: click `build_dropdown`, then the second `MenuItem` of the open `Menu` in `/api/ui/tree` (its `screenBounds` times `layoutScale`; see [Driving a drawing tool](../README.md#driving-a-drawing-tool)). Click (35.95, 3.3), and move the pointer to (35.95, 8.7): `?what=drawing` reads `points` [(35.898, 3.102)] and `snap.point` (35.898, 8.898), and the segment is valid (`status.valid` true, `status.message` empty, `wall.hostFoundation` the foundation's id).
-44. Click, then Enter: `?what=construction` lists one wall, `Blueprint`, progress 0. Then `give?material=Wood&n=80&where=site`.
+44. Click, then Enter: `?what=construction` lists one wall, `Blueprint`, progress 0. Then `give?material=Wood&n=80&where=site`: it answers `added` 75 of 80 with the shortfall "no build site needs more Wood", since no site needs more.
 45. `time?speed=3`, then every few seconds read `?what=construction` and, after it, `ground?pts=36.1,6.18`: at the first poll where the foundation's `phase` is no longer `Clearing`, the spot already reads `valid` true (Bob felled the first maple to clear the site) and the wall's `progress` is still 0.
 46. The wall stays `Blueprint` at progress 0 until the foundation is `Built`, then Bob builds it, and it ends `Built`.
 47. `ground?pts=36.93,3.18` still reads `valid` false: the second maple, its trunk clear of the edge, was not felled for the site.
@@ -205,7 +211,7 @@ blueprint that the colonist builds. Omitting it silently skips the scenario.
 `close=1` adds a closing segment between the last and first point. For a 4-corner polygon this
 produces 4 segments. For a 3-corner (triangle) footprint it produces 3.
 
-Steps 32 and 40 depend on what Eve has seen. A wall counts as seen once its end shows at a corner, so a colonist who has wandered down both the west and the east side of the rooms knows both north walls without the door in them, and answers "no known way" to step 31's order: correct for what she knows. That is why steps 29 to 32 draft her before she moves; drafted that way, she must get in, and anything else is a fail.
+Steps 32 and 40 depend on what Eve has seen. A wall counts as seen once its end shows at a corner, so a colonist who has wandered down both the west and the east side of the rooms knows both north walls without the door in them, and answers "no known way" to step 31's order: correct for what she knows. That is why steps 29 to 32 draft her a few seconds after she spawns, before she wanders far; drafted, she must get in, and anything else is a fail.
 
 On-water and off-navmesh wall placements are refused with the same error as foundations; see
 [../regressions.md](../regressions.md).
