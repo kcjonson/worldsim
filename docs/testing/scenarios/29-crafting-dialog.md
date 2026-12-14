@@ -31,9 +31,9 @@ the window.
 
 ## Steps
 
-1. Click the Crafting Area, then Open Crafting Menu: the dialog lists Primitive Axe, Storage Box and Workbench, and Primitive Axe's work time reads "2 hours 30 min".
+1. Click the Crafting Area, then Open Crafting Menu: the dialog lists Primitive Axe, Storage Box and Workbench, and Primitive Axe's work time reads "6 hours".
 2. Click Storage Box: its work time reads "30 min".
-3. Click Workbench: its work time reads "1 hour", its row in the list is dim, and under Requires "6x Wood [no Axe]" is red while "4x Stick [OK]" and "4x Plant Fiber [OK]" are green.
+3. Click Workbench: its work time reads "4 hours", its row in the list is dim, and under Requires "6x Wood [no Axe]" is red while "4x Stick [OK]" and "4x Plant Fiber [OK]" are green.
 4. Click Add to Queue: the Queue column reads "Blocked: needs a tool" over "Workbench", with no progress bar under it.
 5. Press Esc: the panel reads "Crafting: Workbench (0/1)" and "Blocked: needs a tool", with "Wood: Axe" listed under "Needs a tool nobody is carrying:".
 6. `give?material=AxePrimitive&n=1&where=loose&at=<CX-1.5>,<CY-1.5>`, then `time?speed=3` for a minute: Bob brings the Stick and Plant Fiber to the patch and leaves the axe on the ground; the panel still reads "Blocked: needs a tool".

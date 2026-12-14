@@ -84,7 +84,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
-# -> some poll shows a wall with 0 < progress < 1 while its state is still "Blueprint", and all end "Built"
+# -> some poll shows a wall with 0 < progress < 1 while its state is still "Blueprint" (a Standard wall is 1 game hour a metre, 6 real s a metre at speed 3), and all end "Built"
 ```
 
 3. Keep Bob's needs up every ~2 real minutes:
@@ -194,7 +194,7 @@ In a new Quick Start game. Time is held at speed 0 from step 42 until the wall i
 43. Pick Wall in the Build menu: click `build_dropdown`, then the second `MenuItem` of the open `Menu` in `/api/ui/tree` (its `screenBounds` times `layoutScale`; see [Driving a drawing tool](../README.md#driving-a-drawing-tool)). Click (35.95, 3.3), and move the pointer to (35.95, 8.7): `?what=drawing` reads `points` [(35.898, 3.102)] and `snap.point` (35.898, 8.898), and the segment is valid (`status.valid` true, `status.message` empty, `wall.hostFoundation` the foundation's id).
 44. Click, then Enter: `?what=construction` lists one wall, `Blueprint`, progress 0. Then `give?material=Wood&n=80&where=site`: it answers `added` 75 of 80 with the shortfall "no build site needs more Wood", since no site needs more.
 45. `time?speed=3`, then every few seconds read `?what=construction` and, after it, `ground?pts=36.1,6.18`: at the first poll where the foundation's `phase` is no longer `Clearing`, the spot already reads `valid` true (Bob felled the first maple to clear the site) and the wall's `progress` is still 0.
-46. The wall stays `Blueprint` at progress 0 until the foundation is `Built`, then Bob builds it, and it ends `Built`.
+46. The wall stays `Blueprint` at progress 0 until the foundation is `Built` (36 m2, 30 game hours of work, about 3 real minutes at speed 3), then Bob builds it (about 6 game hours, 35 real s), and it ends `Built`.
 47. `ground?pts=36.93,3.18` still reads `valid` false: the second maple, its trunk clear of the edge, was not felled for the site.
 
 **Pass:** steps 42 to 47 read as written. **Fail:** step 43 reads "not on buildable ground", the wall is built with the first maple standing, or the second maple is gone.

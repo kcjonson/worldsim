@@ -41,7 +41,7 @@ landing; if `/api/dev/ground` reads `buildableNow` false at a corner, shift ever
 1. Click A at (-38, -22), pick Modify, then the Subtract card: the strip shows Add and Subtract with Subtract lit.
 2. Click (-34, -30) on the south edge, then (-34, -25): `status.pointCount` is 2.
 3. Move to (-30, -25) on the east edge: `status.hint` reads "Demolishes 3 wall segments, 1 door; cancels 1 wall blueprint", in amber, with `areaDeltaSquareMeters` -20; `/api/ui/lint` reads `"count":0`.
-4. Click: a toast reads "Removal placed", the Modify tool closes (`what=drawing` reads `"tool":"none"`) and A stays selected; `what=construction` lists one removal on target 1 with `"area":20`, `"wallsLeft":3`, `"state":"waitingOnWalls"`, `"required":{"Wood":40}` and `"workTotal":240`; A still reads `"area":100` and `"pendingRemoval":1`.
+4. Click: a toast reads "Removal placed", the Modify tool closes (`what=drawing` reads `"tool":"none"`) and A stays selected; `what=construction` lists one removal on target 1 with `"area":20`, `"wallsLeft":3`, `"state":"waitingOnWalls"`, `"required":{"Wood":40}` and `"workTotal":10800`; A still reads `"area":100` and `"pendingRemoval":1`.
 5. Walls 1, 2 and 5 read `"demolishing":true`, walls 3 and 4 false, and wall 6 is gone.
 6. The part shows over the wood floor in the cut's lilac, its edge in the same colour.
 7. A's panel reads "Removal: 20.0 m² (waiting on walls)", "Area: 100.0 m²", and has no Modify button; `/api/ui/lint` reads `"count":0`.
@@ -54,9 +54,9 @@ landing; if `/api/dev/ground` reads `buildableNow` false at a corner, shift ever
 14. Click (-36, -22) and move to (-36, -27), the middle of wall 5: "the wall is being demolished"; a click places no point and wall 5 is not split. Press Esc twice.
 15. Pick Build, Foundation (Rectangle), click (-30, -30) and move to (-27, -27), against the part's east side: "being removed". Press Esc, click (-30, -24) and move to (-27, -21), against the kept floor: valid. Press Esc twice.
 16. Click the part at (-32, -28): the removal's panel again.
-17. Set `time?speed=3`: the door on wall 5 goes before wall 5; walls 1, 2 and 5 leave `what=construction`, each dropping its salvage.
+17. Set `time?speed=3` (the teardown is about 50 game hours of work for the three colonists, a door 3 and a Standard wall 1 a metre, so a few real minutes): the door on wall 5 goes before wall 5; walls 1, 2 and 5 leave `what=construction`, each dropping its salvage.
 18. The removal reads `"wallsLeft":0`; its panel reads "Removing floor" with a work bar, and loses Cancel once its `"teardownBegun"` reads true. It leaves the list after the walls: the log has "Removal #1 done: foundation #1 now 80.0 m^2" and "Dropped 20 x 'Wood'" at a point inside the part, and nothing is selected (no panel).
-19. A reads `"area":80` with six corners, `"required":{"Wood":160}`, `"delivered":{"Wood":160}` and `"workTotal":960`; walls 3 and 4 and the west door stand, and with the loop open the Rooms overlay (`R`, or the Rooms button in the bottom bar) shows no room on A.
+19. A reads `"area":80` with six corners, `"required":{"Wood":160}`, `"delivered":{"Wood":160}` and `"workTotal":43200`; walls 3 and 4 and the west door stand, and with the loop open the Rooms overlay (`R`, or the Rooms button in the bottom bar) shows no room on A.
 20. Set `time?speed=0`. Select B, pick Modify and Subtract, and cut its south-east corner (`/api/dev/foundation-modify?id=2&pts=-37,-4;-37,-7;-34,-7&subtract=1` does the same): a removal of `"area":9` and `"required":{"Wood":18}`, `"state":"removing"`.
 21. `/api/dev/place?def=Workbench&at=-35.5,-5.5` starts placing a workbench; move the ghost to (-35.5, -5.5): `what=placement` reads `"reason":"Being removed"`; move it to (-38, -8): valid. Press Esc.
 22. Click B at (-39, -6) and pick Demolish building: `removals` is empty at once.
@@ -70,7 +70,7 @@ landing; if `/api/dev/ground` reads `buildableNow` false at a corner, shift ever
 30. Click Cancel: a toast reads "Removal cancelled" and nothing is selected (no panel); `removals` is empty, and wall 3 and its door read `"demolishing":false`, built, with no work lost. Pick Build, Wall and move to (-32, -22): valid. Press Esc twice.
 31. A double-click on Cancel: cut the same corner again, set the camera back to setup step 9's (the panel is at the window's bottom left, so Cancel sits over open ground west of A and B: near (-74, 6) at 100% interface size, and further west at 70%), click the part at (-31, -22), then send two clicks on Cancel about 100 ms apart, as two `/api/input` requests. The removal is cancelled with one toast, nothing is selected, there is no "Building marked for demolition", and no foundation, wall, or door reads `"demolishing":true`.
 32. Cancel after one wall has started: cut the same corner again, then set `time?speed=3` and watch `what=construction` until wall 3 or its door reads `"teardownBegun":true`, then `time?speed=0`. Click the part: Cancel is still there while the floor waits. Click it.
-33. Set `time?speed=3` for two game minutes: what had begun comes down and drops its salvage; whatever had not (wall 3 if only its door had begun) stays built with `"demolishing":false`; no colonist stands still on a `deconstruct` task, and each takes other work. `removals` stays empty and A keeps its area. Set `time?speed=0`.
+33. Set `time?speed=3` until what had begun leaves `what=construction` (the door is 3 game hours of work and wall 3 about 10, so a real minute or so): what had begun comes down and drops its salvage; whatever had not (wall 3 if only its door had begun) stays built with `"demolishing":false`; no colonist stands still on a `deconstruct` task, and each takes other work. `removals` stays empty and A keeps its area. Set `time?speed=0`.
 34. Exit (`/api/control?action=exit`).
 
 ---

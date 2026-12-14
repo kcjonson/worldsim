@@ -153,7 +153,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 100. `teleport?colonist=<BID>&to=<PX+2.5>,<PY>`: a 400 naming a placed obstacle.
 101. `give?material=Wood&n=10&where=colonist&slot=hands`: Bob carries it to the Storage Box and `what=storage` shows Wood 10 in it. `what=colonists` `task.standPoint` may be on any side of the box.
 102. `give?material=SmallStone&n=2&where=loose&at=<PX-1>,<PY-2>`, and the same with `Stick` and `PlantFiber`, `n=1`: three loose piles beside the patch.
-103. `craft?recipe=Recipe_AxePrimitive&n=1&at=<PX>,<PY>`: the job leaves `what=stations` and Bob holds an AxePrimitive.
+103. `craft?recipe=Recipe_AxePrimitive&n=1&at=<PX>,<PY>`: the job leaves `what=stations` and Bob holds an AxePrimitive (the craft is 6 game hours, 6 real minutes at speed 1).
 104. `give?material=Stick&n=8&where=loose&at=<PX-1>,<PY-2>` and `give?material=PlantFiber&n=3&where=loose&at=<PX-1>,<PY-2>`: two more loose piles.
 105. `craft?recipe=StorageBox&n=1&at=<PX>,<PY>`: a second StorageBox appears in `what=storage` a metre or so off the patch, installed, its body clear of the patch.
 106. `spawn?def=TestTallBox&at=<PX+4>,<PY+3>&n=1&scatter=0&turn=30`: a box 2 m tall with the stencil on every side it shows, its 1.2 m square footprint centred on the spawn point.
@@ -191,7 +191,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 138. Launch again and set up as in the Workbench preconditions.
 139. `ground?pts=<CX>,<CY>;<CX+4>,<CY+2>;<CX+6>,<CY>;<CX+10>,<CY+4>;<CX+10>,<CY+3.1>;<CX+10>,<CY+4.9>;<CX+9.3>,<CY+4>;<CX+8>,<CY-2>;<CX+8>,<CY-3.5>;<CX+2>,<CY+4>;<CX+5>,<CY+6>;<CX-4>,<CY+3>` (the turn-90 bench of step 172 among them: its ends and its strip): every point reads `valid` and `buildableNow` true; if one doesn't, move CX,CY and read again.
 140. `spawn?def=CraftingArea&at=<CX>,<CY>&n=1&scatter=0`: placed (a 400 naming "Not buildable ground" means its 1.5 m circle reaches something step 139 missed: move CX,CY a metre and go back to 139).
-141. Click the Crafting Area, then Open Crafting Menu: Primitive Axe, Storage Box and Workbench are listed, Workbench needing 6 Wood, 4 Stick and 4 Plant Fiber, and no Shelf. Storage Box's work time reads "30 min" and Workbench's "1 hour".
+141. Click the Crafting Area, then Open Crafting Menu: Primitive Axe, Storage Box and Workbench are listed, Workbench needing 6 Wood, 4 Stick and 4 Plant Fiber, and no Shelf. Storage Box's work time reads "30 min" and Workbench's "4 hours".
 142. Press Esc: the dialog closes.
 143. `craft?recipe=Shelf&n=1&at=<CX>,<CY>`: a 400 saying a Shelf is made at a Workbench and none is installed.
 144. `package?def=Workbench&at=<CX+4>,<CY+2>`, no target: a crate at the spot, waiting to be placed.
@@ -216,7 +216,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 163. `give?material=Stick&n=4&where=loose&at=<CX-1>,<CY-2>`: a second pile.
 164. `give?material=PlantFiber&n=4&where=loose&at=<CX-1>,<CY-2>`: a third pile.
 165. `craft?recipe=Workbench&n=1&at=<CX>,<CY>`: Bob hauls the piles to the patch and crafts.
-166. Wait: a Workbench crate comes out a short way off the patch, not on it, and stays a crate (in `what=placement` a Workbench with no `useAreas`); compare its x,y with CX,CY: more than 1 m apart.
+166. Wait (the craft is 4 game hours, 4 real minutes at speed 1): a Workbench crate comes out a short way off the patch, not on it, and stays a crate (in `what=placement` a Workbench with no `useAreas`); compare its x,y with CX,CY: more than 1 m apart.
 167. Click the Workbench crate where it is drawn: the panel reads Workbench, "Packaged (ready to place)", with a Place button.
 168. Click Place and move the pointer to `<CX-4>,<CY+3>`: a see-through Workbench at turn 0, `what=placement` `valid` true.
 169. Click: Bob carries the crate there and sets it up; `what=placement` lists a second Workbench, `"use":"usable"`.

@@ -369,7 +369,7 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
      at its site.
 184. `teleport?colonist=<BOB_ID>&to=-32,3.6`: Bob stands beside step 182's wall.
 185. `camera&x=-32&y=3&zoom=6`: the second floor's walls are in the frame.
-186. `time?speed=1`: Bob builds.
+186. `time?speed=1`: Bob builds (about 20 game hours of work is left, 20 real minutes at speed 1 or 2 at speed 3).
 187. `what=walls`, read a few times a second: each wall going up has its `heightSteps` climb to 50, rising
      inside its lines, one wall after another.
 188. A screenshot once they are at 50: each stands whole in its dark outline, its lines gone.
