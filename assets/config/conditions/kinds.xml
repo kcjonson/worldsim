@@ -22,4 +22,7 @@
   <Kind name="door"/>
   <Kind name="tool"/>
   <Kind name="prepared_food"/>
+  <!-- Places to eat (human/place_to_eat); no furniture is one yet. -->
+  <Kind name="dining_table"/>
+  <Kind name="chair"/>
 </ConditionVocabulary>

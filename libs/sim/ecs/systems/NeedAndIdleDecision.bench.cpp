@@ -365,7 +365,7 @@ namespace {
 			const auto chainOf = [](const ecs::Task& task) {
 				return task.chain.active() ? task.chain.frames[0].chain.index : UINT32_MAX;
 			};
-			const uint32_t			   fetchFood = ecs::testing::shippedEntries().findChain("human/fetch_food").index;
+			const uint32_t			   eatAMeal = ecs::testing::shippedEntries().findChain("human/eat_a_meal").index;
 			std::vector<std::uint64_t> instances;
 			std::vector<uint32_t>	   served;
 			for (const ecs::EntityID colonist : colonists) {
@@ -406,7 +406,7 @@ namespace {
 					const std::uint64_t visits = NeedVisits::read(decisions) - visitsBefore;
 					const auto			walk = static_cast<std::uint64_t>(ecs::kNearestOfCount);
 					const auto			deciders = static_cast<std::uint64_t>(colonists.size());
-					const bool allHunger = std::all_of(served.begin(), served.end(), [fetchFood](uint32_t chain) { return chain == fetchFood; });
+					const bool allHunger = std::all_of(served.begin(), served.end(), [eatAMeal](uint32_t chain) { return chain == eatAMeal; });
 					pathHeld = pathHeld && (freshPick ? visits >= deciders * walk : allHunger && visits == deciders);
 					needVisits.push_back(static_cast<double>(visits));
 #endif
@@ -426,7 +426,7 @@ namespace {
 			state.counters["needVisitsMax"] = needVisits.empty() ? 0.0 : *std::max_element(needVisits.begin(), needVisits.end());
 			std::size_t hungerServed = 0;
 			for (const uint32_t chain : served) {
-				hungerServed += chain == fetchFood ? 1 : 0;
+				hungerServed += chain == eatAMeal ? 1 : 0;
 			}
 			state.counters["servingHunger"] = static_cast<double>(hungerServed);
 			state.counters["edibleSources"] = kBushes + kPiles;

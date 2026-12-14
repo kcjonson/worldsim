@@ -1258,7 +1258,7 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "linger")) << "a non-interruptable action holds even against a critical need";
 
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({0.0F, 0.0F}), {.tier = ordinary}));
-		EXPECT_TRUE(runUntil([&] { return running(colonist, "human/eat_from_pack"); }, 1.0F))
+		EXPECT_TRUE(runUntil([&] { return running(colonist, "human/eat_a_meal"); }, 1.0F))
 			<< "an interruptable action yields to the critical need";
 		EXPECT_FALSE(running(colonist, "dawdle"));
 	}
@@ -1307,7 +1307,7 @@ namespace ecs::test {
 		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {position(colonist), {-30.0F, 0.0F}}, .valid = true});
 		task(colonist).navState = NavState::CantFindWayTo;
 		world->update(kTick);
-		EXPECT_TRUE(running(colonist, "human/eat_from_pack")) << "not frozen on the chain: the need it can meet is taken";
+		EXPECT_TRUE(running(colonist, "human/eat_a_meal")) << "not frozen on the chain: the need it can meet is taken";
 	}
 
 	TEST_F(ChainsTest, R09_ATakeActsOnItsTargetByMemoryKeyFromAStandPointBesideIt) {
@@ -5253,7 +5253,7 @@ namespace ecs::test {
 		decideAtOnce(colonist);
 		world->update(kTick);
 		EXPECT_FALSE(running(colonist, "pull_from_container")) << "the critical need did not preempt the pull";
-		EXPECT_TRUE(running(colonist, "human/eat_from_pack")) << "the critical hunger is not the new task";
+		EXPECT_TRUE(running(colonist, "human/eat_a_meal")) << "the critical hunger is not the new task";
 	}
 
 	// A partial withdraw: five of eight, three left in the source, the goods in the pack, and the storage goal still there.
