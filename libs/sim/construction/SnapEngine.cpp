@@ -748,9 +748,9 @@ namespace construction {
 				!bandContainedInRing(previous, placedPoint, halfThicknessMm, ring)) {
 				return moved;
 			}
-			const auto				   banded = bandedFoundation(world, limits);
-			const std::optional<Vec2d> crossing = lastCrossingOfRing(insetRing, *limits.previous, point);
-			if (banded && crossing && moveFits(world, limits.foundation, banded->bands, point, *crossing, limits) &&
+			const std::optional<BandedFoundation> withBands = bandedFoundation(world, limits);
+			const std::optional<Vec2d>			  crossing = lastCrossingOfRing(insetRing, *limits.previous, point);
+			if (withBands && crossing && moveFits(world, limits.foundation, withBands->bands, point, *crossing, limits) &&
 				bandContainedInRing(previous, geometry::quantize(toVec2(*crossing)), halfThicknessMm, ring)) {
 				return SnapResult{toVec2(*crossing), SnapKind::Edge};
 			}
@@ -765,7 +765,8 @@ namespace construction {
 
 		// Settles `ringed`, what the inset ring made of `before`. A corner or wall end a millimetre or two off
 		// the point the ring chose can swing the arriving wall's band back over the edge, so when the arriving
-		// wall fit to `before` it must still fit: the settled point if it does, else the ring's, else `before`.
+		// wall fit to `before` it must still fit: the settled point if it does, else the ring's, which always
+		// does (`ontoInsetRing` keeps the arriving wall fitting).
 		SnapResult settleWhatTheRingMoved(
 			const ConstructionWorld& world,
 			const SnapResult&		 before,
@@ -784,7 +785,7 @@ namespace construction {
 			if (fits(settled) || !fits(before)) {
 				return settled;
 			}
-			return fits(ringed) ? ringed : before;
+			return ringed;
 		}
 
 		// A guide or the angle step's ray is the line the point is held to; with neither, a length step
@@ -1361,7 +1362,8 @@ namespace construction {
 			BandLimits onCaughtFoundation = slideLimits;
 			onCaughtFoundation.foundation = edge->foundation;
 			const SnapResult kept = keepOutOfEdgeBands(*world_, hit, edgeEnd - edgeStart, onCaughtFoundation);
-			SnapResult slid = settleWhatTheRingMoved(*world_, kept, ontoInsetRing(*world_, kept, onCaughtFoundation), onCaughtFoundation);
+			const SnapResult ringed = ontoInsetRing(*world_, kept, onCaughtFoundation);
+			SnapResult		 slid = settleWhatTheRingMoved(*world_, kept, ringed, onCaughtFoundation);
 			if (slid.point != hit.point) {
 				slid.guideCount = 0;
 				slid.footPoint.reset();
