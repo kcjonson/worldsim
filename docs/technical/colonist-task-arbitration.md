@@ -208,7 +208,7 @@ A task type's tier is a property of its definition or config, not an if-chain in
 task types opt in to the right tier at definition time. Designers can retune tiers without
 code changes. The ladder's order is config. Each offer sets its option's rung, by rung
 name; a work entry names its own rung
-([Behavior data migration](./behavior-data-migration.md)).
+([Behavior data migration](../development-log/plans/2026-12-14-behavior-data-migration.md)).
 
 ### 8. Pull model retained
 

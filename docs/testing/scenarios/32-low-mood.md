@@ -14,7 +14,7 @@ storage container's goods, or relieve themselves at a station, each with a warni
 even what another colonist was on his way to. A behavior he keeps coming back to becomes a tendency, named in his
 dossier's Bio with how often he did it in the last 15 days. Specs: [Mood](../../design/game-systems/colonists/mood.md)
 (Behaviors, Where it shows in the UI, Toasts and alerts) and
-[Behavior data migration](../../technical/behavior-data-migration.md) (ticket 43, stage 3 design).
+[Behavior data migration](../../development-log/plans/2026-12-14-behavior-data-migration.md) (ticket 43, stage 3 design).
 
 ---
 

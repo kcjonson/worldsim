@@ -2,7 +2,7 @@
 
 // Every action entry resolved once at load from the behavior library to the handles and plain values the engine
 // applies, so nothing reads the library or resolves an id when an action runs. See
-// /docs/technical/queries-and-chains.md (Actions) and behavior-data-migration.md (Seams).
+// /docs/technical/queries-and-chains.md (Actions) and /docs/development-log/plans/2026-12-14-behavior-data-migration.md (Seams).
 //
 // A row's need is any need the library loaded (the loader refuses a name no behavior or creature brings), and a creature
 // without it is not restored. resolveAction holds the engine's rules, the ones every action is checked against: scaleBy only
