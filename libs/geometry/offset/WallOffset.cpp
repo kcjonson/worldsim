@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -1109,9 +1110,16 @@ namespace geometry {
 
 		// `remaining` (sorted by `from`) walked into closed loops. Each loop starts at
 		// the smallest unused edge; where a loop passes a vertex twice it takes the
-		// sharpest clockwise turn, which keeps to the region on its left.
+		// sharpest clockwise turn, which keeps to the region on its left. `ofAFill`
+		// says of each edge whether it is a fill's. A loop with a fill's edge in it
+		// that is no wider either way than the smallest feature kept is left out: it
+		// is the rounding of corners that stand for one point (the grounds of three
+		// seam closures meeting where two seams cross), and no part of the outline.
+		// A loop of bands and junctions alone is kept whatever its size, as an
+		// outline with no fill always was.
 		template <typename Edge>
-		std::vector<std::vector<Edge>> walkLoops(const std::vector<Edge>& remaining) {
+		std::vector<std::vector<Edge>> walkLoops(const std::vector<Edge>& remaining, const std::vector<std::uint8_t>& ofAFill) {
+			assert(ofAFill.size() == remaining.size());
 			std::vector<std::vector<Edge>> loops;
 			std::vector<std::uint8_t>	   used(remaining.size(), 0);
 			for (std::size_t start = 0; start < remaining.size(); ++start) {
@@ -1120,8 +1128,10 @@ namespace geometry {
 				}
 				std::vector<Edge> loop;
 				std::size_t		  current = start;
+				bool			  touchesAFill = false;
 				while (used[current] == 0) {
 					used[current] = 1;
+					touchesAFill = touchesAFill || ofAFill[current] != 0;
 					loop.push_back(remaining[current]);
 					const Edge& edge = remaining[current];
 					if (edge.to == remaining[start].from) {
@@ -1142,6 +1152,15 @@ namespace geometry {
 						}
 					}
 				}
+				Vec2i64 low = loop.front().from;
+				Vec2i64 high = low;
+				for (const Edge& edge : loop) {
+					low	 = {std::min(low.x, edge.from.x), std::min(low.y, edge.from.y)};
+					high = {std::max(high.x, edge.from.x), std::max(high.y, edge.from.y)};
+				}
+				if (touchesAFill && high.x - low.x <= kMinPieceFeatureMm && high.y - low.y <= kMinPieceFeatureMm) {
+					continue;
+				}
 				loops.push_back(std::move(loop));
 			}
 			return loops;
@@ -1150,18 +1169,21 @@ namespace geometry {
 		// The boundary of the union of the tiles: the edges two tiles share (one in
 		// each direction) cancelled, and the rest walked into closed loops, listed
 		// one after another.
-		std::vector<OutlineEdge> outlineLoops(const std::vector<OutlineTile>& tiles, const std::vector<WallSegment>& segments) {
+		std::vector<OutlineEdge> outlineLoops(const std::vector<OutlineTile>& tiles, const std::vector<std::size_t>& tileFill,
+											  const std::vector<WallSegment>& segments) {
 			const std::vector<RegionTaggedEdge> edges = tileEdges(tiles, std::vector<std::size_t>(tiles.size(), 0), segments);
 			const std::vector<std::size_t>		partner = reversePartners(edges, [](const RegionTaggedEdge&, const RegionTaggedEdge&) { return true; });
 			std::vector<OutlineEdge>			remaining;
+			std::vector<std::uint8_t>			ofAFill;
 			for (std::size_t i = 0; i < edges.size(); ++i) {
 				if (partner[i] == kNoReverse) {
 					remaining.push_back({edges[i].from, edges[i].to, edges[i].index});
+					ofAFill.push_back(tileFill[edges[i].tile] != kNoFill ? 1 : 0);
 				}
 			}
 			std::vector<OutlineEdge> loops;
 			loops.reserve(remaining.size());
-			for (std::vector<OutlineEdge>& loop : walkLoops(remaining)) {
+			for (std::vector<OutlineEdge>& loop : walkLoops(remaining, ofAFill)) {
 				loops.insert(loops.end(), loop.begin(), loop.end());
 			}
 			return loops;
@@ -1416,10 +1438,255 @@ namespace geometry {
 			std::vector<OutlineTile>	   tiles;
 			std::vector<std::size_t>	   tileJunction;
 			std::vector<std::size_t>	   tileSegment;
+			std::vector<std::size_t>	   tileFill; // the fill a tile is, kNoFill for a piece or a junction
 		};
 
+		struct TileBox {
+			Vec2i64 low;
+			Vec2i64 high;
+		};
+
+		TileBox boxOf(const Ring& ring) {
+			TileBox box{ring.front(), ring.front()};
+			for (const Vec2i64& point : ring) {
+				box.low	 = {std::min(box.low.x, point.x), std::min(box.low.y, point.y)};
+				box.high = {std::max(box.high.x, point.x), std::max(box.high.y, point.y)};
+			}
+			return box;
+		}
+
+		bool boxesNear(const TileBox& first, const TileBox& second) {
+			return first.low.x - kSeamToleranceMm <= second.high.x && second.low.x - kSeamToleranceMm <= first.high.x &&
+				   first.low.y - kSeamToleranceMm <= second.high.y && second.low.y - kSeamToleranceMm <= first.high.y;
+		}
+
+		// The one of `candidates` a fill's edge from `from` to `to` belongs to: one
+		// whose face the edge runs on along, so the edge is that face carried across
+		// the fill, and of those, or of them all where there is none, the one whose
+		// centreline lies nearest the edge's ends together, the first of two as near.
+		std::size_t fillEdgeSegment(const std::vector<WallSegment>& segments, const std::vector<std::size_t>& candidates,
+									const Vec2i64& from, const Vec2i64& to) {
+			std::size_t best = candidates.front();
+			double		bestDistance = 0.0;
+			bool		bestOnFace = false;
+			for (std::size_t i = 0; i < candidates.size(); ++i) {
+				const WallSegment& segment = segments[candidates[i]];
+				const double	   runX = static_cast<double>(segment.b.x - segment.a.x);
+				const double	   runY = static_cast<double>(segment.b.y - segment.a.y);
+				const double	   runLength = std::hypot(runX, runY);
+				bool			   onFace = false;
+				if (runLength > 0.0) {
+					const auto across = [&](const Vec2i64& point) {
+						return (runX * static_cast<double>(point.y - segment.a.y) - runY * static_cast<double>(point.x - segment.a.x)) / runLength;
+					};
+					const double half = static_cast<double>(segment.halfThicknessMm);
+					const double tolerance = static_cast<double>(kSeamToleranceMm);
+					const double first = across(from);
+					const double second = across(to);
+					onFace = first * second > 0.0 && std::abs(std::abs(first) - half) <= tolerance && std::abs(std::abs(second) - half) <= tolerance;
+				}
+				const double distance = distanceToSegment(from, segment.a, segment.b) + distanceToSegment(to, segment.a, segment.b);
+				if (i == 0 || (onFace && !bestOnFace) || (onFace == bestOnFace && distance < bestDistance)) {
+					best		 = candidates[i];
+					bestDistance = distance;
+					bestOnFace	 = onFace;
+				}
+			}
+			return best;
+		}
+
+		// `point` splits the edge of `tile` it lies nearest, where it lies within the
+		// tolerance of that edge and between its ends. One edge and no more: the two
+		// faces of a seam may be nearer each other than the tolerance, and a corner on
+		// one must not bend the other to it.
+		void splitNearestEdge(OutlineTile& tile, const Vec2i64& point) {
+			const Ring&		  ring = tile.points;
+			const std::size_t count = ring.size();
+			std::size_t		  nearest = count;
+			double			  nearestDistance = 0.0;
+			for (std::size_t edge = 0; edge < count; ++edge) {
+				const Vec2i64& from = ring[edge];
+				const Vec2i64& to = ring[(edge + 1) % count];
+				if (point == from || point == to) {
+					return; // a corner of the tile already
+				}
+				const Vec2i64 along = to - from;
+				const Int128  reach = dot(point - from, along);
+				if (from == to || reach.sign() <= 0 || !(reach < dot(along, along)) || !withinDistanceOfSegment(point, from, to, kSeamToleranceMm)) {
+					continue;
+				}
+				const double distance = distanceToSegment(point, from, to);
+				if (nearest == count || distance < nearestDistance) {
+					nearest			= edge;
+					nearestDistance = distance;
+				}
+			}
+			if (nearest != count) {
+				tile.splits[nearest].push_back(point);
+			}
+		}
+
+		// Each fill as one more tile, after every piece and junction. A corner of it
+		// within the tolerance of a corner of a ring already there is that corner, the
+		// nearest of them, so the two rings share it; what that folds flat (a corner
+		// doubled, or an edge run out and straight back) is taken off. Then each of its
+		// corners splits the one edge it lies on of the rings beside it, the nearest of
+		// them all, and each of their corners the one edge of the fill it lies on, so
+		// the fill and a ring cancel along what they share as a band and its junction
+		// do. A fill folded away to nothing keeps an empty tile, so tiles and fills
+		// stay in step.
+		void addFillTiles(OutlineTiles& result, const std::vector<WallSegment>& segments, std::span<const WallFill> fills) {
+			std::vector<OutlineTile>& tiles = result.tiles;
+			std::vector<TileBox>	  boxes;
+			boxes.reserve(tiles.size() + fills.size());
+			for (const OutlineTile& tile : tiles) {
+				boxes.push_back(tile.points.empty() ? TileBox{} : boxOf(tile.points));
+			}
+			for (std::size_t fillIndex = 0; fillIndex < fills.size(); ++fillIndex) {
+				const WallFill& fill = fills[fillIndex];
+				assert(!fill.segments.empty());
+				Ring ring = fill.ring;
+				std::vector<std::size_t> beside;
+				if (!ring.empty()) {
+					const TileBox box = boxOf(ring);
+					for (std::size_t tile = 0; tile < tiles.size(); ++tile) {
+						if (!tiles[tile].points.empty() && boxesNear(box, boxes[tile])) {
+							beside.push_back(tile);
+						}
+					}
+				}
+				std::vector<std::uint8_t> atCorner; // per corner of the ring, whether it is a corner of a tile
+				for (Vec2i64& point : ring) {
+					const Vec2i64 asGiven = point;
+					bool		  snapped = false;
+					Int128		  nearest;
+					for (const std::size_t tile : beside) {
+						for (const Vec2i64& corner : tiles[tile].points) {
+							const Vec2i64 apart	   = corner - asGiven;
+							const Int128  distance = dot(apart, apart);
+							if (Int128(kSeamToleranceMm * kSeamToleranceMm) < distance) {
+								continue;
+							}
+							if (!snapped || distance < nearest || (!(nearest < distance) && corner < point)) {
+								point	= corner;
+								nearest = distance;
+								snapped = true;
+							}
+						}
+					}
+					atCorner.push_back(snapped ? 1 : 0);
+				}
+				// Two corners that follow each other along one edge of a tile, no farther apart than the tolerance, are
+				// one point of that edge, the nearer to it: a corner of the closure's fill on a wall's face, and where
+				// the fill's edge crosses that face, each rounded its own way. Left as two they would split the edge in
+				// the order they lie along it, which need not be the fill's.
+				struct OnEdge {
+					std::size_t tile = 0;
+					std::size_t edge = 0;
+					double		distance = 0.0;
+				};
+				const auto edgeUnder = [&](const Vec2i64& corner) {
+					std::optional<OnEdge> under;
+					for (const std::size_t tile : beside) {
+						const Ring& points = tiles[tile].points;
+						for (std::size_t edge = 0; edge < points.size(); ++edge) {
+							const Vec2i64& from = points[edge];
+							const Vec2i64& to = points[(edge + 1) % points.size()];
+							if (from == to || !withinDistanceOfSegment(corner, from, to, kSeamToleranceMm)) {
+								continue;
+							}
+							const double distance = distanceToSegment(corner, from, to);
+							if (!under.has_value() || distance < under->distance) {
+								under = OnEdge{tile, edge, distance};
+							}
+						}
+					}
+					return under;
+				};
+				for (std::size_t corner = 0; corner < ring.size() && ring.size() > 3;) {
+					const std::size_t next = (corner + 1) % ring.size();
+					const Vec2i64	  apart = ring[next] - ring[corner];
+					if (atCorner[corner] != 0 || atCorner[next] != 0 || Int128(kSeamToleranceMm * kSeamToleranceMm) < dot(apart, apart)) {
+						++corner;
+						continue;
+					}
+					const std::optional<OnEdge> first = edgeUnder(ring[corner]);
+					const std::optional<OnEdge> second = edgeUnder(ring[next]);
+					if (!first.has_value() || !second.has_value() || first->tile != second->tile || first->edge != second->edge) {
+						++corner;
+						continue;
+					}
+					const std::size_t gone = first->distance <= second->distance ? next : corner;
+					ring.erase(ring.begin() + static_cast<std::ptrdiff_t>(gone));
+					atCorner.erase(atCorner.begin() + static_cast<std::ptrdiff_t>(gone));
+				}
+				for (bool folded = true; folded && ring.size() >= 3;) {
+					folded = false;
+					for (std::size_t corner = 0; corner < ring.size() && ring.size() >= 3; ++corner) {
+						const std::size_t next	= (corner + 1) % ring.size();
+						const std::size_t after = (corner + 2) % ring.size();
+						if (ring[corner] == ring[next]) {
+							ring.erase(ring.begin() + static_cast<std::ptrdiff_t>(next));
+							folded = true;
+						} else if (ring[corner] == ring[after]) {
+							// Out to `next` and straight back: both go, the larger index first.
+							ring.erase(ring.begin() + static_cast<std::ptrdiff_t>(std::max(next, after)));
+							ring.erase(ring.begin() + static_cast<std::ptrdiff_t>(std::min(next, after)));
+							folded = true;
+						}
+					}
+				}
+				if (ring.size() < 3 || signedAreaDoubled(ring).sign() <= 0) {
+					ring.clear();
+				}
+				OutlineTile tile{ring, {}, std::vector<std::vector<Vec2i64>>(ring.size())};
+				for (std::size_t edge = 0; edge < ring.size(); ++edge) {
+					tile.edgeSegment.push_back(fillEdgeSegment(segments, fill.segments, ring[edge], ring[(edge + 1) % ring.size()]));
+				}
+				const std::size_t added = tiles.size();
+				tiles.push_back(std::move(tile));
+				boxes.push_back(ring.empty() ? TileBox{} : boxOf(ring));
+				result.tileJunction.push_back(kNoJunction);
+				result.tileSegment.push_back(fill.segments.front());
+				result.tileFill.push_back(fillIndex);
+				if (ring.empty()) {
+					continue;
+				}
+				for (const Vec2i64& corner : ring) {
+					// A corner that is a ring's corner splits nothing. Any other splits the ring whose edge it lies nearest.
+					std::size_t nearestTile = tiles.size();
+					double		nearestDistance = 0.0;
+					bool		shared = false;
+					for (const std::size_t other : beside) {
+						const Ring& points = tiles[other].points;
+						for (std::size_t edge = 0; edge < points.size() && !shared; ++edge) {
+							const Vec2i64& from = points[edge];
+							const Vec2i64& to = points[(edge + 1) % points.size()];
+							shared = corner == from;
+							if (shared || from == to || !withinDistanceOfSegment(corner, from, to, kSeamToleranceMm)) {
+								continue;
+							}
+							const double distance = distanceToSegment(corner, from, to);
+							if (nearestTile == tiles.size() || distance < nearestDistance) {
+								nearestTile		= other;
+								nearestDistance = distance;
+							}
+						}
+					}
+					if (!shared && nearestTile != tiles.size()) {
+						splitNearestEdge(tiles[nearestTile], corner);
+					}
+				}
+				for (const std::size_t other : beside) {
+					for (const Vec2i64& corner : tiles[other].points) {
+						splitNearestEdge(tiles[added], corner);
+					}
+				}
+			}
+		}
+
 		OutlineTiles buildOutlineTiles(const std::vector<WallSegment>& segments, const std::vector<std::vector<WallGap>>& gaps,
-									   const WallBands& bands) {
+									   const WallBands& bands, std::span<const WallFill> fills) {
 			OutlineTiles	  result;
 			const std::size_t segCount = segments.size();
 			assert(bands.status == OffsetStatus::Ok && bands.bands.size() == segCount);
@@ -1560,16 +1827,154 @@ namespace geometry {
 					}
 				}
 			}
+			result.tileFill.assign(tiles.size(), kNoFill);
+			addFillTiles(result, segments, fills);
 			return result;
 		}
 
 	} // namespace
 
+	namespace {
+
+		// A tongue of a piece of ground: where its outline runs out along an edge of what the piece was cut from and
+		// comes back along the walls cut out of it, the two ways no farther apart than the outline takes two corners
+		// for one. A closure's corners and the bands' are rounded to the millimetre one by one, so where an edge of
+		// the closure's fill runs along an edge of a band the ground between them is a tongue a millimetre or two
+		// wide, or one the booleans' simplification has folded flat or inside out. Ground as thin between two walls
+		// is no tongue: it is the slot the closure fills.
+		constexpr double kFillTongueMm = static_cast<double>(kSeamToleranceMm);
+		// A tongue no wider than the booleans' simplification keeps two edges apart is one whatever it runs along: the
+		// ground left where a tongue was taken off the closure before.
+		constexpr double kFoldedTongueMm = static_cast<double>(kBooleanSimplifyEpsMm);
+		// The two ways of a tongue run within 26 degrees of each other.
+		constexpr double kFillTongueCosine = 0.9;
+		// How near an edge of what a piece was cut from its corners on that edge are: the booleans' simplification, and
+		// the rounding of a crossing to the millimetre.
+		constexpr std::int64_t kFillEdgeMm = 2;
+
+		// `ring`, cut from `cutFrom`, without its tongues.
+		void trimTongues(Ring& ring, std::span<const Ring> cutFrom) {
+			const auto across = [](const Vec2i64& from, const Vec2i64& to) {
+				return std::pair{static_cast<double>(to.x - from.x), static_cast<double>(to.y - from.y)};
+			};
+			const auto alongAnEdge = [&](const Vec2i64& from, const Vec2i64& to) {
+				const Vec2i64 middle{from.x + (to.x - from.x) / 2, from.y + (to.y - from.y) / 2};
+				return std::any_of(cutFrom.begin(), cutFrom.end(), [&](const Ring& edges) {
+					return vertexTouchesRing(from, edges, kFillEdgeMm) && vertexTouchesRing(middle, edges, kFillEdgeMm) &&
+						   vertexTouchesRing(to, edges, kFillEdgeMm);
+				});
+			};
+			// Whether the corners from `tip` on, `corners` of them, are a tongue's tip, and the ring without them if so.
+			const auto without = [&](std::size_t tip, std::size_t corners) {
+				const std::size_t count = ring.size();
+				Ring			  rest;
+				if (count < corners + 3) {
+					return rest;
+				}
+				const Vec2i64& before = ring[(tip + count - 1) % count];
+				const Vec2i64& first  = ring[tip];
+				const Vec2i64& last	  = ring[(tip + corners - 1) % count];
+				const Vec2i64& after  = ring[(tip + corners) % count];
+				const auto [outX, outY]	  = across(first, before);
+				const auto [backX, backY] = across(last, after);
+				const double out  = std::hypot(outX, outY);
+				const double back = std::hypot(backX, backY);
+				if (out <= 0.0 || back <= 0.0 || outX * backX + outY * backY < kFillTongueCosine * out * back) {
+					return rest;
+				}
+				// The nearer end of the two ways, from the line of the other.
+				double width = 0.0;
+				if (out <= back) {
+					const auto [x, y] = across(last, before);
+					width			  = std::abs(x * backY - y * backX) / back;
+				} else {
+					const auto [x, y] = across(first, after);
+					width			  = std::abs(x * outY - y * outX) / out;
+				}
+				if (width > kFillTongueMm || (width > kFoldedTongueMm && !alongAnEdge(before, first) && !alongAnEdge(last, after))) {
+					return rest;
+				}
+				for (std::size_t kept = 0; kept + corners < count; ++kept) {
+					rest.push_back(ring[(tip + corners + kept) % count]);
+				}
+				if (signedAreaDoubled(rest).sign() <= 0) {
+					rest.clear();
+				}
+				return rest;
+			};
+			for (bool trimmed = true; trimmed;) {
+				trimmed = false;
+				for (std::size_t tip = 0; tip < ring.size() && !trimmed; ++tip) {
+					const Vec2i64& next = ring[(tip + 1) % ring.size()];
+					const auto [x, y]	= across(ring[tip], next);
+					// A tip is one corner, or two under a tongue's width apart.
+					for (const std::size_t corners : {std::size_t{2}, std::size_t{1}}) {
+						if (corners == 2 && std::hypot(x, y) > kFillTongueMm) {
+							continue;
+						}
+						if (Ring rest = without(tip, corners); !rest.empty()) {
+							ring	= std::move(rest);
+							trimmed = true;
+							break;
+						}
+					}
+				}
+			}
+		}
+
+	} // namespace
+
+	std::vector<Ring> wallFillRings(const RegionPolygon& piece, std::span<const Ring> cutFrom) {
+		std::vector<Ring>		   rings;
+		std::vector<RegionPolygon> waiting{piece};
+		while (!waiting.empty()) {
+			RegionPolygon next = std::move(waiting.back());
+			waiting.pop_back();
+			// The cut: through the middle of the first hole wide enough to have one, across its longer way.
+			bool		 cut = false;
+			bool		 acrossX = false;
+			std::int64_t at = 0;
+			for (const Ring& hole : next.holes) {
+				const TileBox	   box = boxOf(hole);
+				const std::int64_t spanX = box.high.x - box.low.x;
+				const std::int64_t spanY = box.high.y - box.low.y;
+				if (std::max(spanX, spanY) >= 2) {
+					cut		= true;
+					acrossX = spanX >= spanY;
+					at		= acrossX ? box.low.x + spanX / 2 : box.low.y + spanY / 2;
+					break;
+				}
+			}
+			if (!cut) {
+				trimTongues(next.outer, cutFrom);
+				// A ring no wider either way than the smallest feature kept is no ground of its own: the rounding where
+				// two closures' grounds end a few millimetres apart.
+				const TileBox box = boxOf(next.outer);
+				if (box.high.x - box.low.x > kMinPieceFeatureMm || box.high.y - box.low.y > kMinPieceFeatureMm) {
+					rings.push_back(std::move(next.outer));
+				}
+				continue;
+			}
+			const TileBox box = boxOf(next.outer);
+			const Vec2i64 low{box.low.x - 1, box.low.y - 1};
+			const Vec2i64 high{box.high.x + 1, box.high.y + 1};
+			const Ring	  before = acrossX ? Ring{low, {at, low.y}, {at, high.y}, {low.x, high.y}} : Ring{low, {high.x, low.y}, {high.x, at}, {low.x, at}};
+			const Ring	  after	 = acrossX ? Ring{{at, low.y}, {high.x, low.y}, high, {at, high.y}} : Ring{{low.x, at}, {high.x, at}, high, {low.x, high.y}};
+			for (const Ring& side : {before, after}) {
+				for (RegionPolygon& part : regionOfFills({{next.outer}, {side}}, {next.holes})) {
+					waiting.push_back(std::move(part));
+				}
+			}
+		}
+		return rings;
+	}
+
 	WallPiecesAndOutline wallPiecesAndOutline(const std::vector<WallSegment>& segments,
-											  const std::vector<std::vector<WallGap>>& gaps, const WallBands& bands) {
-		OutlineTiles		 built = buildOutlineTiles(segments, gaps, bands);
+											  const std::vector<std::vector<WallGap>>& gaps, const WallBands& bands,
+											  std::span<const WallFill> fills) {
+		OutlineTiles		 built = buildOutlineTiles(segments, gaps, bands, fills);
 		WallPiecesAndOutline result;
-		result.outline = outlineLoops(built.tiles, segments);
+		result.outline = outlineLoops(built.tiles, built.tileFill, segments);
 		result.pieces  = std::move(built.pieces);
 		return result;
 	}
@@ -1579,10 +1984,13 @@ namespace geometry {
 		const std::vector<std::vector<WallGap>>& gaps,
 		const WallBands&						 bands,
 		std::span<const std::size_t>			 regionOf,
-		std::span<const std::size_t>			 junctionOwner
+		std::span<const std::size_t>			 junctionOwner,
+		std::span<const WallFill>				 fills,
+		std::span<const std::size_t>			 fillOwner
 	) {
 		assert(regionOf.size() == segments.size() && junctionOwner.size() == bands.junctions.size());
-		OutlineTiles	   built = buildOutlineTiles(segments, gaps, bands);
+		assert(fillOwner.size() == fills.size());
+		OutlineTiles	   built = buildOutlineTiles(segments, gaps, bands, fills);
 		WallRegionOutlines result;
 		result.junctionOwner.assign(junctionOwner.begin(), junctionOwner.end());
 
@@ -1592,8 +2000,9 @@ namespace geometry {
 		tileRegion.reserve(built.tiles.size());
 		tileOwner.reserve(built.tiles.size());
 		for (std::size_t t = 0; t < built.tiles.size(); ++t) {
-			const std::size_t owner =
-				built.tileJunction[t] == kNoJunction ? built.tileSegment[t] : result.junctionOwner[built.tileJunction[t]];
+			const std::size_t owner = built.tileFill[t] != kNoFill			 ? fillOwner[built.tileFill[t]]
+									  : built.tileJunction[t] == kNoJunction ? built.tileSegment[t]
+																			 : result.junctionOwner[built.tileJunction[t]];
 			tileRegion.push_back(regionOf[owner]);
 			tileOwner.push_back(owner);
 		}
@@ -1615,9 +2024,11 @@ namespace geometry {
 		const std::vector<std::size_t> across =
 			reversePartners(kept, [](const RegionTaggedEdge& l, const RegionTaggedEdge& r) { return l.region != r.region; });
 
-		std::vector<std::vector<RegionEdge>> byRegion(regionCount);
+		std::vector<std::vector<RegionEdge>>   byRegion(regionCount);
+		std::vector<std::vector<std::uint8_t>> ofAFill(regionCount);
 		for (std::size_t i = 0; i < kept.size(); ++i) {
 			const bool seam = across[i] != kNoReverse;
+			ofAFill[kept[i].region].push_back(built.tileFill[kept[i].tile] != kNoFill ? 1 : 0);
 			byRegion[kept[i].region].push_back(
 				{.from = kept[i].from,
 				 .to = kept[i].to,
@@ -1627,8 +2038,8 @@ namespace geometry {
 			);
 		}
 		result.regions.reserve(regionCount);
-		for (const std::vector<RegionEdge>& remaining : byRegion) {
-			result.regions.push_back(walkLoops(remaining));
+		for (std::size_t region = 0; region < regionCount; ++region) {
+			result.regions.push_back(walkLoops(byRegion[region], ofAFill[region]));
 		}
 		result.pieces = std::move(built.pieces);
 		return result;

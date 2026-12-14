@@ -57,7 +57,7 @@ score = distanceFactor          // dominant; 300*max(0,1-d/60), nearest source w
       + hysteresisBonus         // +50 on the current in-progress option only
 ```
 
-Chain steps (`servesActiveWorkOrder == true`) are classified on `committed_work`, not scored higher within `opportunistic_work`. Work type preference (1-9) affects within-tier ordering for `opportunistic_work`.
+Work whose root goal is a craft or a build is classified on `committed_work`, not scored higher within `opportunistic_work`. Work type preference (1-9) affects within-tier ordering for `opportunistic_work`.
 
 ---
 
@@ -65,7 +65,7 @@ Chain steps (`servesActiveWorkOrder == true`) are classified on `committed_work`
 
 ### AI Selection: lexicographic (tier, score)
 
-When a colonist selects their next task, options are compared as `(tier, score)` pairs. The tier is the position in the `<ladder>` of the rung the option is offered on: `critical_need` for a need past its critical threshold, `committed_work` for a craft, a build, a teardown, and provisioning that serves an active work order (or furniture already carried), `ordinary_need` for any other need below its seek threshold, `opportunistic_work` for other hauls, harvests, and placements, and `idle` for gathering food and Wander. A ladder without one of these rungs or without `survival`, or with these five out of that order, fails the load. Score orders within a tier only:
+When a colonist selects their next task, options are compared as `(tier, score)` pairs. The tier is the position in the `<ladder>` of the rung the option is offered on: `critical_need` for a need past its critical threshold, `urgent_need` for one past its urgent threshold, `committed_work` for a craft, a build, a teardown, and provisioning that serves an active work order (or furniture already carried), `ordinary_need` for any other need below its seek threshold, `opportunistic_work` for other hauls, harvests, and placements, and `idle` for gathering food and Wander. A ladder without one of the rungs the decision ranks on (these, `low_mood`, `player_order`, and `own_unfinished_work`, where a craft under way ranks against a switch) or without `survival`, or with them out of order, fails the load. Score orders within a tier only:
 
 ```
 score = distanceFactor      // dominant: 300 * max(0, 1 - d/60), nearest source wins
@@ -86,7 +86,6 @@ score = distanceFactor      // dominant: 300 * max(0, 1 - d/60), nearest source 
 | Element | Read by | Effect |
 |---|---|---|
 | `<ladder>` | `PriorityConfig::decisionRungs` at load, checked by `loadWorkConfig`; `AIDecisionSystem` (each offer's rung), `ClaimIndex`, the task list | each rung's position, which is its tier |
-| `<WorkCategoryOrder>` | `ConfigValidator` only | none on decisions |
 | `<Bonuses><DistanceFactor>` (`maxDistance` 60, `maxFactor` 300) | `calculateDistanceFactor` | the distance term |
 | `<Bonuses><InProgress><bonus>` (50) | `getInProgressBonus` | the hysteresis term |
 | `<Bonuses><TaskAge>` (1 per minute, at most 100) | `calculateTaskAgeBonus` | the task-age term |
@@ -127,9 +126,9 @@ Skilled colonists naturally gravitate toward work they're good at. The bonus is 
 
 ### Chain continuation
 
-Chain steps are kept together by tier classification, not score inflation. Any haul or harvest task with `servesActiveWorkOrder == true` is classified on `committed_work` (active work order). Since `committed_work` outranks `ordinary_need` (actionable needs) and `opportunistic_work`, chain steps stay bound to their parent order without a score term. The old `+2000 chainBonus` is deleted.
+Chain steps are kept together by tier classification, not score inflation. Any work whose root goal is a craft or a build is classified on `committed_work` (active work order), whatever rung its work entry names. Since `committed_work` outranks `ordinary_need` (a need past its seek threshold) and `opportunistic_work`, chain steps stay bound to their parent order without a score term; `urgent_need` and `critical_need` outrank it, so a need past its urgent threshold puts the work down. The old `+2000 chainBonus` is deleted.
 
-**Effect:** A colonist finishing a provisioning haul cannot be pulled away by a non-critical need or an opportunistic task, because the chain step is on `committed_work` and those alternatives are on `ordinary_need` or `opportunistic_work`.
+**Effect:** A colonist finishing a provisioning haul cannot be pulled away by a need short of its urgent threshold or an opportunistic task, because the chain step is on `committed_work` and those alternatives are on `ordinary_need` or `opportunistic_work`.
 
 ### Task Age Bonus
 
@@ -145,7 +144,7 @@ int16_t calculateTaskAgeBonus(float taskAge, const TaskAgeConfig& config) {
 }
 ```
 
-In the game the age is not a goal's own: no goal system stamps `createdAt` (it stays 0), so the age is the AI clock (`AIDecisionSystem::m_elapsedTime`, real seconds since the session started) and every Available Haul and Harvest option with a goal gets the same term; other options get none. It reaches +100 after 100 real minutes and orders nothing against other goals.
+In the game the age is not a goal's own: no goal system stamps `createdAt` (it stays 0), so the age is the AI clock (`AIDecisionSystem::m_elapsedTime`, real seconds since the session started) and every Available option with a goal, of a work entry that ages, gets the same term (every entry but `build`, `craft`, `deconstruct`, and `place_packaged`, which say `ages="false"`); other options get none. It reaches +100 after 100 real minutes and orders nothing against other goals.
 
 ---
 
@@ -153,7 +152,7 @@ In the game the age is not a goal's own: no goal system stamps `createdAt` (it s
 
 The "hauling problem" (from RimWorld) is colonists hauling everything before other work, walking across the map for low-value items. Nothing hauling-specific guards against it; the general `(tier, score)` key does, as follows.
 
-1. **Tier.** A Haul or Harvest serving an active work order (`servesActiveWorkOrder`: provisioning a build or a craft) is on `committed_work`; any other, storage stocking included, is on `opportunistic_work`. Placing a packaged thing already carried is on `committed_work`. `opportunistic_work` loses to every need (`ordinary_need`, or `critical_need` when critical) and to work orders, so an opportunistic haul only happens when nothing above it is available.
+1. **Tier.** A haul or a cut serving an active work order (its root goal a build or a craft) is on `committed_work`; any other, storage stocking included, is on `opportunistic_work`. Placing a packaged thing already carried is on `committed_work`. `opportunistic_work` loses to every need (`ordinary_need`, `urgent_need`, or `critical_need`, by its level) and to work orders, so an opportunistic haul only happens when nothing above it is available.
 2. **Gathering rank, within a tier and before the score** (`EvaluatedOption::gatheringRank`): the carry-in the colonist has already chosen to walk (3, `kGatheringRankChosenDelivery`), then a loose pile toward a root it gathers for (2), then a further cut toward it (1), then everything else, a carry-in not yet chosen included (0), then a fresh cut toward a root and item a known pile also serves (-1). A colonist fills its trip before walking it in, and takes a pile before cutting another plant.
 3. **Score, within a tier and rank** (`populatePriorityBonuses`, `EvaluatedOption::computeScore`), the sum of:
    - distance factor, `300 * max(0, 1 - d / 60)`, so the nearest reachable source wins;
@@ -199,7 +198,7 @@ private:
 
 ### Loading at Startup
 
-`assets::loadWorkConfig(configRoot, human)` loads priority-tuning.xml after the work types, as `PriorityConfig::Get().loadFromFile(configRoot / "arbitration", "priority-tuning.xml")`, and then checks that the ladder has every rung the decision ranks on, in the order `critical_need`, `committed_work`, `ordinary_need`, `opportunistic_work`, `idle` (other rungs may sit anywhere among them): `decisionRungProblems` gives one error naming each missing rung, else one naming the first two out of order. The ladder holds at most 255 rungs; position 255 marks a task nothing has ranked. Any problem fails the game load and is shown on the loading scene ([Config Loading](../../../technical/config-loading.md)).
+`assets::loadWorkConfig(configRoot, human)` loads priority-tuning.xml after the work types, as `PriorityConfig::Get().loadFromFile(configRoot / "arbitration", "priority-tuning.xml")`, and then checks that the ladder has every rung the decision ranks on, in the order `critical_need`, `low_mood`, `player_order`, `urgent_need`, `own_unfinished_work`, `committed_work`, `ordinary_need`, `opportunistic_work`, `idle` (other rungs may sit anywhere among them): `decisionRungProblems` gives one error naming each missing rung, else one naming the first two out of order. The ladder holds at most 255 rungs; position 255 marks a task nothing has ranked. Any problem fails the game load and is shown on the loading scene ([Config Loading](../../../technical/config-loading.md)).
 
 ---
 
@@ -231,8 +230,8 @@ The skill bonus is `min(skillLevel * 10, 100)`, fixed in AIDecisionSystem; `prio
 
 ### Chain continuation (no score to tune)
 
-There is no chain score to tune. A provisioning step (`servesActiveWorkOrder == true`) is
-classified on `committed_work`, and tier beats score, so the colonist stays on the chain by construction.
+There is no chain score to tune. A provisioning step (work whose root goal is a craft or a
+build) is classified on `committed_work`, and tier beats score, so the colonist stays on the chain by construction.
 If chains break, the bug is in tier classification (the option not being marked as serving the
 work order), not in a bonus value.
 
