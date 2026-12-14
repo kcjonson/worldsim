@@ -5138,7 +5138,7 @@ namespace ecs::test {
 			berryPile(at + berriesAt, 2, {colonist});
 			const EntityID stew = world->createEntity();
 			const glm::vec2 stewAt = at + glm::vec2{-stewDistance, 0.0F};
-			world->addComponent<Position>(stew, Position{stewAt});
+			ecs::setPosition(*world, stew, stewAt);
 			makeLoosePile(*world, stew, stewId, stewAt, 2);
 			remember(colonist, stewAt, "MushroomStew", assets::CapabilityType::Carryable);
 			return stewAt;
