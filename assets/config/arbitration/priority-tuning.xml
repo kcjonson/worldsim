@@ -11,8 +11,8 @@
 
   The ladder is the rungs in order, highest first; an entry names a rung, never a tier number
   (see /docs/technical/queries-and-chains.md, Rungs). survival is reserved and no entry names it.
-  The decision ranks options on critical_need, low_mood, player_order, urgent_need, committed_work, ordinary_need,
-  opportunistic_work, and idle, so a ladder without one of them, or with them out of that order, fails the load. Other
+  The decision ranks options on critical_need, low_mood, player_order, urgent_need, own_unfinished_work, committed_work,
+  ordinary_need, opportunistic_work, and idle, so a ladder without one of them, or with them out of that order, fails the load. Other
   rungs may sit anywhere among them. The ladder holds at most 255 rungs.
 
   A rung with bumps="true" bumps: a chain selected on it takes a claimed target from a holder whose task is on a

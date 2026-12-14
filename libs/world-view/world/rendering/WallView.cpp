@@ -108,10 +108,14 @@ namespace worldview {
 
 		/// What a drawn triangle is sorted by (section 8.2): the plane that sets its points back down on the ground, and
 		/// for a stroke the edge it runs along, on the screen. A stroke lies half outside what it outlines, so it goes
-		/// where its edge does, not where its own triangles fall.
+		/// where its edge does, not where its own triangles fall. A line wall's face (7.5) is cut to the strips by its
+		/// plane as any face is, and for the order within a strip (8.4) it stands on its wall's centre line, `from` to
+		/// `to` on the ground (`onCentreLine`): the line is held wider than its wall where the wall is thinner than
+		/// a pixel, and by its own ground edge the face would stand on the ground of a wall a few millimetres from it.
 		struct TriangleSource {
 			LiftPlane  plane;
 			bool	   alongEdge = false;
+			bool	   onCentreLine = false;
 			glm::dvec2 from{};
 			glm::dvec2 to{};
 
@@ -524,6 +528,124 @@ namespace worldview {
 			return forms.wireframe[standing] != 0 ? junctionOwner(meeting, finished) : standing;
 		}
 
+		/// Section 5.7: `owner`, or the wall that draws fill `fill` in its place. A line is drawn along its own centre
+		/// line and no wider, so it draws a fill only from a free end at the seam: where `owner` is a line in `forms`
+		/// with no such end, the fill goes to the first wall `allowed` passes that has one.
+		template <typename Allowed>
+		std::size_t fillOwnerThatDraws(const construction::WallGraphShape& shape, std::size_t fill, std::size_t owner, const WallForms& forms, Allowed allowed) {
+			if (forms.line[owner] == 0) {
+				return owner;
+			}
+			std::size_t drawing = owner;
+			for (const construction::WallSeamEnd& end : shape.seamEnds) {
+				if (end.fill != fill) {
+					continue;
+				}
+				if (end.segment == owner) {
+					return owner;
+				}
+				if (drawing == owner && allowed(end.segment)) {
+					drawing = end.segment;
+				}
+			}
+			return drawing;
+		}
+
+		/// Section 5.7: the wall a fill is drawn with, of the walls it joins: the lowest of them, so the ground between
+		/// two walls is wall no higher than both stand and is no wall until both have something standing. Of walls as
+		/// tall, one that stands before a line, then the lowest index.
+		std::size_t fillOwner(const construction::WallGraphShape& shape, std::size_t fill, const WallForms& forms) {
+			const std::vector<std::size_t>& joined = shape.fills[fill].segments;
+			std::size_t						owner = joined.front();
+			for (const std::size_t segment : joined) {
+				const bool lower = forms.heightSteps[segment] < forms.heightSteps[owner];
+				const bool asTall = forms.heightSteps[segment] == forms.heightSteps[owner];
+				const bool standsFirst = forms.line[segment] == 0 && forms.line[owner] != 0;
+				if (lower || (asTall && (standsFirst || (forms.line[segment] == forms.line[owner] && segment < owner)))) {
+					owner = segment;
+				}
+			}
+			return fillOwnerThatDraws(shape, fill, owner, forms, [](std::size_t) { return true; });
+		}
+
+		/// Section 7.8: the wall a fill is drawn with in the wireframes. One the standing drawing gives to a wall that is
+		/// no wireframe stays that wall's. Any other goes to a wireframe wall it joins, one that will stand before one
+		/// that will be a line, so the wireframe runs round the fill and closes on the wall across the seam.
+		std::size_t wireframeFillOwner(const construction::WallGraphShape& shape, std::size_t fill, const WallForms& forms, const WallForms& finished) {
+			std::size_t owner = fillOwner(shape, fill, forms);
+			if (forms.wireframe[owner] == 0) {
+				return owner;
+			}
+			for (const std::size_t segment : shape.fills[fill].segments) {
+				if (forms.wireframe[segment] != 0 &&
+					(finished.line[segment] < finished.line[owner] || (finished.line[segment] == finished.line[owner] && segment < owner))) {
+					owner = segment;
+				}
+			}
+			return fillOwnerThatDraws(shape, fill, owner, finished, [&](std::size_t segment) { return forms.wireframe[segment] != 0; });
+		}
+
+		/// Section 7.5: what a seam closure does to the ends of the walls drawn as lines. `reachTo` is the point a
+		/// wall's line runs on to from its end, per segment and end (a, b), in plan millimetres: across the seam where
+		/// the line's own wall is the fill's, none otherwise. `againstSteps` is the height of the tallest wall across
+		/// the seam from an end, which shows its end face above that wall and no lower. `closed` is an end with one at
+		/// least as tall, which shows none. `fillAt` is the fill that closes an end, kNoFill at any other.
+		struct LineSeams {
+			std::vector<std::array<std::optional<glm::dvec2>, 2>> reachTo;
+			std::vector<std::array<std::uint16_t, 2>>			  againstSteps;
+			std::vector<std::array<char, 2>>					  closed;
+			std::vector<std::array<std::size_t, 2>>				  fillAt;
+		};
+
+		LineSeams lineSeams(const construction::WallGraphShape& shape, const WallForms& forms, std::span<const std::size_t> fillOwners) {
+			LineSeams seams;
+			seams.reachTo.assign(shape.segments.size(), {});
+			seams.againstSteps.assign(shape.segments.size(), {0, 0});
+			seams.closed.assign(shape.segments.size(), {0, 0});
+			seams.fillAt.assign(shape.segments.size(), {geometry::kNoFill, geometry::kNoFill});
+			for (const construction::WallSeamEnd& end : shape.seamEnds) {
+				const std::size_t side = end.atB ? 1 : 0;
+				seams.fillAt[end.segment][side] = end.fill;
+				if (fillOwners[end.fill] == end.segment) {
+					seams.reachTo[end.segment][side] = toDouble(end.reachTo);
+				}
+				for (const std::size_t across : shape.fills[end.fill].segments) {
+					if (across == end.segment) {
+						continue;
+					}
+					seams.againstSteps[end.segment][side] = std::max(seams.againstSteps[end.segment][side], forms.heightSteps[across]);
+					if (forms.heightSteps[across] >= forms.heightSteps[end.segment]) {
+						seams.closed[end.segment][side] = 1;
+					}
+				}
+			}
+			return seams;
+		}
+
+		/// Section 7.5: a line's way on from its end at `end`, where its wall runs `outward` (a unit vector), to the
+		/// point `target` a seam closure takes it to, in plan millimetres. Within kSeamRunStraightMm of the wall's own
+		/// line the target is on it, and the line runs `straight` on that far. Further off, the line turns at its end
+		/// and runs to the target (`bent`), where the turn is one the mitre limit allows, as the corner of two lines
+		/// that meet is (mitredTo). A sharper turn has its target beside the end or behind it, and mitred its corner
+		/// would stand out past the end by more than the limit, without bound as the turn nears a half turn: that line
+		/// ends at its wall's own end and runs nowhere.
+		struct SeamRun {
+			double straight = 0.0;
+			bool   bent = false;
+		};
+		/// A target computed from two points each rounded to the millimetre lies this near the line it is on.
+		constexpr double kSeamRunStraightMm = 2.0;
+		SeamRun seamRun(glm::dvec2 end, glm::dvec2 outward, glm::dvec2 target) {
+			const glm::dvec2 way = target - end;
+			if (std::abs(crossOf(outward, way)) <= kSeamRunStraightMm) {
+				return {.straight = std::max(glm::dot(way, outward), 0.0)};
+			}
+			// 1 + the turn's cosine, against the 2 / limit squared a mitre within the limit has at the least.
+			static constexpr double kLimit = assets::kFeatherMitreLimit;
+			const double			length = glm::length(way);
+			return {.bent = (length + glm::dot(way, outward)) * kLimit * kLimit >= 2.0 * length};
+		}
+
 		/// The stretch of `line`, of its first `stretches`, that `point` lies nearest, the first of two as near.
 		std::size_t nearestStretch(std::span<const glm::vec2> line, std::size_t stretches, glm::dvec2 point) {
 			std::size_t nearest = 0;
@@ -571,6 +693,7 @@ namespace worldview {
 			std::span<const std::size_t> runOf;
 			std::size_t					 run = 0;
 			double						 heightFraction = 1.0;
+			const LineSeams*			 seams = nullptr; // the ends its graph's seam closures close
 		};
 
 		/// Section 7.8: an open blueprint line that turns by more than 120 degrees, whose cosine this is, is cut square
@@ -713,8 +836,17 @@ namespace worldview {
 		/// the ground from `from` to `to` passes over as it rises `topLift`, between the lines of `profile`. The
 		/// profile's offsets are measured down the face from its top, at right angles to the edge; a line past the
 		/// ground edge lies beside it on the ground. The face's two ends are cut hard along the lift, as a band's are cut
-		/// square. Section 8.2: its triangles lie on the face's own plane.
-		void appendLineFace(glm::dvec2 from, glm::dvec2 to, double topLift, const assets::FeatherProfile& profile, cedar::Color color, WorkMesh& out) {
+		/// square. Section 8.2: its triangles lie on the face's own plane, and for the order it stands on `centreLine`,
+		/// its wall's on the ground.
+		void appendLineFace(
+			glm::dvec2						 from,
+			glm::dvec2						 to,
+			const std::array<glm::dvec2, 2>& centreLine,
+			double							 topLift,
+			const assets::FeatherProfile&	 profile,
+			cedar::Color					 color,
+			WorkMesh&						 out
+		) {
 			const glm::dvec2 edge = to - from;
 			const double	 length = glm::length(edge);
 			if (length <= 0.0 || profile.count < 2) {
@@ -734,7 +866,7 @@ namespace worldview {
 				glm::vec2(from), glm::vec2(to), glm::vec2(glm::dvec2{to.x, to.y - topLift}), glm::vec2(glm::dvec2{from.x, from.y - topLift})
 			};
 			const std::array<double, 4> lifts{0.0, 0.0, topLift, topLift};
-			out.use(planeThrough(ring, lifts));
+			out.use(TriangleSource{.plane = planeThrough(ring, lifts), .onCentreLine = true, .from = centreLine[0], .to = centreLine[1]});
 			const auto base = static_cast<std::uint32_t>(out.positions.size());
 			for (std::size_t line = 0; line < profile.count; ++line) {
 				const auto		 offset = static_cast<double>(profile.lines[line].offset);
@@ -817,7 +949,8 @@ namespace worldview {
 		/// lineWidthMm, in its material's colour lineOutlineMix of the way to the outline colour, its two long edges
 		/// feathered. Where two of the run's lines meet with no other wall, as wide and of one colour and at a
 		/// corner the mitre limit allows, they are one stroke, mitred at the point as a stroke is. Every other end is
-		/// cut square. An end no other wall reaches is the wall's end. An end at a junction a standing wall is drawn
+		/// cut square. An end no other wall reaches is the wall's end, or runs on across a seam closure whose fill is
+		/// this wall's (section 5.7). An end at a junction a standing wall is drawn
 		/// with (`ownerOf` names the wall, of those meeting there) stops where the wall's own band does, against that
 		/// wall. At any other shared end the band runs on past the point as far as the walls it meets reach across it
 		/// (their half widths, by the sine of the angle between), so a junction a standing wall ends at is covered. A
@@ -850,13 +983,13 @@ namespace worldview {
 
 			// Section 7.5: the colour of a line's long face, on the side of its band that faces the viewer, in the
 			// full-height view; none where the face would be under faceMinimumPixels wide, and none in the short view.
-			const auto longFaceColor = [&](std::size_t member) -> std::optional<cedar::Color> {
+			// `way` is the way the band runs there: the wall's own, or a seam closure's link past its end.
+			const auto faceColorAlong = [&](std::size_t member, glm::dvec2 way) -> std::optional<cedar::Color> {
 				if (!faces) {
 					return std::nullopt;
 				}
-				const geometry::WallSegment& segment = shape.geometrySegments[member];
-				const glm::dvec2			 run = toDouble(segment.b) - toDouble(segment.a);
-				const double				 length = glm::length(run);
+				const glm::dvec2 run = way;
+				const double	 length = glm::length(run);
 				if (length <= 0.0) {
 					return std::nullopt;
 				}
@@ -868,6 +1001,9 @@ namespace worldview {
 					return std::nullopt;
 				}
 				return toned(build.segmentColors[member], assets::faceTone({static_cast<float>(side.x), static_cast<float>(side.y)}, build.config));
+			};
+			const auto longFaceColor = [&](std::size_t member) {
+				return faceColorAlong(member, toDouble(shape.geometrySegments[member].b) - toDouble(shape.geometrySegments[member].a));
 			};
 
 			// A wall's unit direction away from the end of it at `point`. No wall here has equal ends: resolveWallBands
@@ -922,6 +1058,9 @@ namespace worldview {
 				std::size_t piece = kNone;
 			};
 			std::vector<std::array<Mitre, 2>> mitres(shape.segments.size());
+			// Section 5.7: per segment and end, the point its line turns to at that end and runs on to, across a seam
+			// closure whose link is not on the wall's own line.
+			std::vector<std::array<std::optional<glm::dvec2>, 2>> bends(shape.segments.size());
 
 			for (const std::size_t member : run.members) {
 				if (forms.line[member] == 0) {
@@ -933,11 +1072,26 @@ namespace worldview {
 					continue;
 				}
 				const glm::dvec2 along = (toDouble(segment.b) - toDouble(segment.a)) / length;
+				// Section 5.7: a free end runs on across a seam closure whose fill is this wall's, to the wall there:
+				// straight on where the closure's link lies on the wall's own line, and round a turn at the end otherwise.
+				const std::array<Vec2i64, 2> endPoints{segment.a, segment.b};
+				std::array<double, 2>		 straightOn{0.0, 0.0};
+				for (std::size_t end = 0; end < 2; ++end) {
+					const std::optional<glm::dvec2>& target = run.seams->reachTo[member][end];
+					if (!target.has_value() || forms.meetingAt(endPoints[end]).size() >= 2) {
+						continue;
+					}
+					const SeamRun runOn = seamRun(toDouble(endPoints[end]), end == 0 ? -along : along, *target);
+					straightOn[end] = runOn.straight;
+					if (runOn.bent) {
+						bends[member][end] = *target;
+					}
+				}
 				// How far past its point a square end runs: under zero where it stops short, at its band's end.
 				const auto reach = [&](Vec2i64 point, std::int64_t trimMm) {
 					const std::vector<std::size_t> meeting = forms.meetingAt(point);
 					if (meeting.size() < 2) {
-						return 0.0;
+						return straightOn[point == segment.a ? 0 : 1];
 					}
 					if (forms.line[ownerOf(meeting)] == 0) {
 						return -static_cast<double>(trimMm);
@@ -1011,12 +1165,17 @@ namespace worldview {
 					const auto		 toneOf = [&](glm::dvec2 normal) {
 						  return assets::faceTone({static_cast<float>(normal.x), static_cast<float>(normal.y)}, build.config);
 					};
-					// The face on the ground edge from `from` to `to`, whose outward normal is `normal`: hard under the
-					// band, feathered along the ground.
-					const auto faceOf = [&](glm::dvec2 from, glm::dvec2 to, glm::dvec2 normal) {
-						const auto profile = assets::featherProfile(0.0F, static_cast<float>(liftMeters * normal.y), featherMeters, false);
-						appendLineFace(ground(from), ground(to), liftMeters, profile, toned(build.segmentColors[member], toneOf(normal)), out);
+					// The face on the ground edge from `from` to `to`, whose outward normal is `normal`, from the band down
+					// to `footLift` over the ground: hard under the band, feathered along its foot. `centre` is the centre
+					// line it stands on for the order (8.4), in plan millimetres: the wall's own, or a turned stretch's.
+					const auto faceOf = [&](glm::dvec2 from, glm::dvec2 to, const std::array<glm::dvec2, 2>& centre, glm::dvec2 normal, double footLift) {
+						const auto profile = assets::featherProfile(0.0F, static_cast<float>((liftMeters - footLift) * normal.y), featherMeters, false);
+						appendLineFace(
+							ground(from), ground(to), {ground(centre[0]), ground(centre[1])}, liftMeters, profile,
+							toned(build.segmentColors[member], toneOf(normal)), out
+						);
 					};
+					const std::array<glm::dvec2, 2> ownCentre{toDouble(segment.a), toDouble(segment.b)};
 					// The side of the band that faces the viewer, and which hand of the wall's run it is on.
 					glm::dvec2 side{-along.y, along.x};
 					double	   hand = 1.0;
@@ -1026,6 +1185,37 @@ namespace worldview {
 					}
 					const std::array<glm::dvec2, 2> centres{start + along * first, start + along * last};
 					const bool						longFace = liftMeters * side.y >= faceMinimum;
+					// An end that turns: the stretch past it, the way through it in the wall's own direction, and the side
+					// of the stretch that faces the viewer with the hand of that way it is on.
+					struct Turn {
+						glm::dvec2 to{};
+						glm::dvec2 through{};
+						glm::dvec2 side{};
+						double	   hand = 1.0;
+					};
+					std::array<std::optional<Turn>, 2> turns;
+					for (std::size_t end = 0; end < 2; ++end) {
+						if (!bends[member][end].has_value()) {
+							continue;
+						}
+						Turn turn{.to = *bends[member][end]};
+						turn.through = glm::normalize(end == 0 ? toDouble(segment.a) - turn.to : turn.to - toDouble(segment.b));
+						turn.side = {-turn.through.y, turn.through.x};
+						if (turn.side.y < 0.0) {
+							turn.side = -turn.side;
+							turn.hand = -1.0;
+						}
+						turns[end] = turn;
+					}
+					// Where the band's edge on `onHand` of the wall's run turns at such an end: the point the wall's edge
+					// and the stretch's meet at. seamRun makes no turn past the mitre limit, so the two normals' dot is
+					// 2 / kFeatherMitreLimit squared over -1 at the least, and the point no further from the end than the
+					// limit's share of the half width.
+					const auto turnCorner = [&](std::size_t end, double onHand) {
+						const glm::dvec2 own = glm::dvec2{-along.y, along.x} * onHand;
+						const glm::dvec2 its = glm::dvec2{-turns[end]->through.y, turns[end]->through.x} * onHand;
+						return toDouble(endPoints[end]) + (own + its) * (half / (1.0 + glm::dot(own, its)));
+					};
 					if (longFace) {
 						// Each end of the side: square, or at a mitred corner the point the two walls' sides meet at.
 						std::array<glm::dvec2, 2> corners{centres[0] + side * half, centres[1] + side * half};
@@ -1038,7 +1228,12 @@ namespace worldview {
 							const glm::dvec2 its = glm::dvec2{-away.y, away.x} * (end == 0 ? -hand : hand);
 							corners[end] = toDouble(point) + (side + its) * (half / (1.0 + glm::dot(side, its)));
 						}
-						faceOf(corners[0], corners[1], side);
+						for (std::size_t end = 0; end < 2; ++end) {
+							if (turns[end].has_value()) {
+								corners[end] = turnCorner(end, hand);
+							}
+						}
+						faceOf(corners[0], corners[1], ownCentre, side, 0.0);
 						for (const Break& opening : onFace) {
 							// A leaf may be the colour of the face it stands in, and no stroke is drawn round it here: it takes the
 							// outline's share into its colour as the wall's line does.
@@ -1051,6 +1246,7 @@ namespace worldview {
 							appendLineFace(
 								ground(start + along * opening.from + side * half),
 								ground(start + along * opening.to + side * half),
+								{ground(ownCentre[0]), ground(ownCentre[1])},
 								liftMeters,
 								profile,
 								opening.window ? onTheFace : mixed(onTheFace, build.config.outlineColor, build.config.walls.lineOutlineMix),
@@ -1059,15 +1255,38 @@ namespace worldview {
 						}
 					}
 					for (std::size_t end = 0; end < 2; ++end) {
-						const glm::dvec2 outward = end == 0 ? -along : along;
-						if (mitres[member][end].other != kNone || liftMeters * outward.y < faceMinimum) {
+						// The stretch past a turn has its own long face, from the turn to its end.
+						if (!turns[end].has_value() || liftMeters * turns[end]->side.y < faceMinimum) {
+							continue;
+						}
+						const glm::dvec2 corner = turnCorner(end, turns[end]->hand);
+						const glm::dvec2 tip = turns[end]->to + turns[end]->side * half;
+						faceOf(end == 0 ? tip : corner, end == 0 ? corner : tip, {toDouble(endPoints[end]), turns[end]->to}, turns[end]->side, 0.0);
+					}
+					for (std::size_t end = 0; end < 2; ++end) {
+						// An end's face is across the way the band leaves by: the wall's own, or the stretch's past a turn.
+						const glm::dvec2 through = turns[end].has_value() ? turns[end]->through : along;
+						const glm::dvec2 outward = end == 0 ? -through : through;
+						const glm::dvec2 tip = turns[end].has_value() ? turns[end]->to : centres[end];
+						const glm::dvec2 across = turns[end].has_value() ? turns[end]->side : side;
+						if (mitres[member][end].other != kNone) {
 							continue;
 						}
 						const std::vector<std::size_t> meeting = forms.meetingAt(end == 0 ? segment.a : segment.b);
 						if (meeting.size() >= 2 && forms.line[ownerOf(meeting)] == 0) {
 							continue; // against a standing wall, whose own faces stand there
 						}
-						faceOf(centres[end] - side * half, centres[end] + side * half, outward);
+						// Section 5.7: against the wall across a seam the face shows above that wall, as a step's does.
+						const double footLift = meeting.size() < 2 ? liftMeters * static_cast<double>(run.seams->againstSteps[member][end]) /
+																		 static_cast<double>(forms.heightSteps[member])
+																   : 0.0;
+						if ((meeting.size() < 2 && run.seams->closed[member][end] != 0) || (liftMeters - footLift) * outward.y < faceMinimum) {
+							continue;
+						}
+						faceOf(
+							tip - across * half, tip + across * half,
+							turns[end].has_value() ? std::array<glm::dvec2, 2>{toDouble(endPoints[end]), turns[end]->to} : ownCentre, outward, footLift
+						);
 					}
 				}
 				const auto piece = [&](double from, double to) {
@@ -1119,11 +1338,24 @@ namespace worldview {
 			// the far end, or round to where it began.
 			std::vector<glm::vec2>					 points;
 			std::vector<std::optional<cedar::Color>> faceColors; // one a stretch of `points`
+			// The point a stroke turns to past the end of `piece`, where that end is its wall's and turns (section 5.7).
+			const auto turnPast = [&](std::size_t piece, bool atLast) -> std::optional<glm::dvec2> {
+				const std::size_t end = atLast ? 1 : 0;
+				return mitres[pieces[piece].member][end].piece == piece ? bends[pieces[piece].member][end] : std::nullopt;
+			};
+			const auto endOfWall = [&](std::size_t piece, bool atLast) {
+				const geometry::WallSegment& wall = shape.geometrySegments[pieces[piece].member];
+				return toDouble(atLast ? wall.b : wall.a);
+			};
 			const auto								 stroke = [&](std::size_t piece, bool fromLast) {
 				const std::size_t member = pieces[piece].member;
 				bool			  closed = false;
 				points.clear();
 				faceColors.clear();
+				if (const std::optional<glm::dvec2> from = turnPast(piece, fromLast)) {
+					faceColors.push_back(faceColorAlong(member, endOfWall(piece, fromLast) - *from));
+					points.push_back(onScreen(*from, shape.origin, liftMeters));
+				}
 				while (true) {
 					pieces[piece].drawn = true;
 					faceColors.push_back(longFaceColor(pieces[piece].member));
@@ -1131,6 +1363,10 @@ namespace worldview {
 					const Across next = across(piece, !fromLast);
 					if (next.piece == kNone) {
 						points.push_back(pointOn(pieces[piece].member, fromLast ? pieces[piece].from : pieces[piece].to));
+						if (const std::optional<glm::dvec2> to = turnPast(piece, !fromLast)) {
+							faceColors.push_back(faceColorAlong(pieces[piece].member, *to - endOfWall(piece, !fromLast)));
+							points.push_back(onScreen(*to, shape.origin, liftMeters));
+						}
 						break;
 					}
 					if (pieces[next.piece].drawn) {
@@ -1205,71 +1441,108 @@ namespace worldview {
 			// along the wall) the direction its band's lines are cut along and how far out they go for each unit of
 			// their offset. A square end is cut straight across. At a joint each hand is cut on the line that halves the
 			// angle to the next wall round, 1 / sin(half the angle) out, no further than the feather's mitre limit.
+			// Another line met at a joint: its direction away from the point, its length, and whether the line up the
+			// joint is not this line's to draw.
+			struct MetLine {
+				glm::dvec2 away{};
+				double	   lengthMm = 0.0;
+				bool	   takesTheLineUp = false;
+			};
 			struct LineEnd {
 				glm::dvec2 centre{};
+				glm::dvec2 point{}; // where the lines of a joint meet
 				bool	   joint = false;
 				bool	   standing = false; // against a wall that stands in the wireframe
+				bool	   runsOn = false;	 // across a seam into a wall of this wireframe, with no line between the two
 				glm::dvec2 leftCut{};
 				glm::dvec2 rightCut{};
+				std::vector<MetLine> others; // the lines a joint is with
+				/// Section 5.7: the point the line turns to at this end and runs on to, across a seam closure whose link
+				/// is not on the wall's own line.
+				std::optional<glm::dvec2> turnsTo;
 			};
-			const auto endOf = [&](std::size_t member, Vec2i64 point, std::int64_t trimMm) {
-				const glm::dvec2			   away = awayFrom(member, point);
-				const glm::dvec2			   left{-away.y, away.x};
-				LineEnd						   end{.centre = toDouble(point), .leftCut = left, .rightCut = -left};
-				const std::vector<std::size_t> meeting = forms.meetingAt(point);
-				if (meeting.size() >= 2 && forms.line[ownerOf(meeting)] == 0) {
-					end.centre += away * static_cast<double>(trimMm);
-					end.standing = true;
-					return end;
-				}
+			// A square end at `point` of a line running `away` from it.
+			const auto squareEnd = [](glm::dvec2 point, glm::dvec2 away) {
+				const glm::dvec2 left{-away.y, away.x};
+				return LineEnd{.centre = point, .point = point, .leftCut = left, .rightCut = -left};
+			};
+			// `end`, of a line running `away` from it, as a joint with `others`.
+			const auto joinTo = [](LineEnd& end, glm::dvec2 away, std::vector<MetLine> others) {
 				constexpr double kWhole = 2.0 * std::numbers::pi;
+				const glm::dvec2 left{-away.y, away.x};
 				double			 leftTurn = kWhole;
 				double			 rightTurn = kWhole;
-				for (const std::size_t other : meeting) {
-					if (other == member || !isLine(other)) {
-						continue;
-					}
-					const glm::dvec2 its = awayFrom(other, point);
-					double			 turn = std::atan2(crossOf(away, its), glm::dot(away, its));
+				for (const MetLine& other : others) {
+					double turn = std::atan2(crossOf(away, other.away), glm::dot(away, other.away));
 					if (turn <= 0.0) {
 						turn += kWhole;
 					}
 					leftTurn = std::min(leftTurn, turn);
 					rightTurn = std::min(rightTurn, kWhole - turn);
-					end.joint = true;
 				}
-				if (end.joint) {
-					const auto cut = [&](double turn, double hand) {
-						const double half = turn * 0.5;
-						const double out = std::min(1.0 / std::max(std::sin(half), 1.0e-9), static_cast<double>(assets::kFeatherMitreLimit));
-						return (away * std::cos(half) + left * (hand * std::sin(half))) * out;
-					};
-					end.leftCut = cut(leftTurn, 1.0);
-					end.rightCut = cut(rightTurn, -1.0);
-				}
-				return end;
+				const auto cut = [&](double turn, double hand) {
+					const double half = turn * 0.5;
+					const double out = std::min(1.0 / std::max(std::sin(half), 1.0e-9), static_cast<double>(assets::kFeatherMitreLimit));
+					return (away * std::cos(half) + left * (hand * std::sin(half))) * out;
+				};
+				end.joint = true;
+				end.leftCut = cut(leftTurn, 1.0);
+				end.rightCut = cut(rightTurn, -1.0);
+				end.others = std::move(others);
 			};
 			// Whether a line of this wireframe shows its long face: the lift across its side, as wide as a face is held.
 			const auto showsLongFace = [&](std::size_t wall) {
 				const glm::dvec2 direction = toDouble(shape.geometrySegments[wall].b) - toDouble(shape.geometrySegments[wall].a);
 				return liftMeters * std::abs(direction.x) / glm::length(direction) >= faceMinimum;
 			};
+			const auto endOf = [&](std::size_t member, Vec2i64 point, std::int64_t trimMm) {
+				const glm::dvec2			   away = awayFrom(member, point);
+				LineEnd						   end = squareEnd(toDouble(point), away);
+				const std::vector<std::size_t> meeting = forms.meetingAt(point);
+				if (meeting.size() >= 2 && forms.line[ownerOf(meeting)] == 0) {
+					end.centre += away * static_cast<double>(trimMm);
+					end.standing = true;
+					return end;
+				}
+				if (meeting.size() < 2) {
+					// Section 5.7: across a seam closure, and no end face against the wall there.
+					const std::size_t side = point == shape.geometrySegments[member].a ? 0 : 1;
+					end.standing = run.seams->closed[member][side] != 0;
+					if (const std::size_t fill = run.seams->fillAt[member][side]; fill != geometry::kNoFill) {
+						const std::vector<std::size_t>& joined = shape.fills[fill].segments;
+						end.runsOn = std::any_of(joined.begin(), joined.end(), [&](std::size_t other) {
+							return other != member && run.runOf[other] == run.run;
+						});
+					}
+					if (const std::optional<glm::dvec2>& target = run.seams->reachTo[member][side]; target.has_value()) {
+						const SeamRun runOn = seamRun(end.centre, -away, *target);
+						end.centre -= away * runOn.straight;
+						if (runOn.bent) {
+							end.turnsTo = *target;
+						}
+					}
+					return end;
+				}
+				std::vector<MetLine> others;
+				for (const std::size_t other : meeting) {
+					if (other != member && isLine(other)) {
+						// A line two faces share is the first wall's.
+						others.push_back(
+							{.away = awayFrom(other, point), .lengthMm = lengthOf(other), .takesTheLineUp = other < member && showsLongFace(other)}
+						);
+					}
+				}
+				if (!others.empty()) {
+					joinTo(end, away, std::move(others));
+				}
+				return end;
+			};
 
-			for (const std::size_t member : run.members) {
-				if (!isLine(member)) {
-					continue;
-				}
-				const geometry::WallSegment& segment = shape.geometrySegments[member];
-				const double				 length = lengthOf(member);
-				if (length <= 0.0) {
-					continue;
-				}
-				const glm::dvec2			 along = (toDouble(segment.b) - toDouble(segment.a)) / length;
-				const std::array<LineEnd, 2> ends{
-					endOf(member, segment.a, shape.bands.trimAtA[member]), endOf(member, segment.b, shape.bands.trimAtB[member])
-				};
+			// One line of the wireframe, from `start` to `finish` in plan millimetres, of `member`'s width.
+			const auto drawLine = [&](std::size_t member, glm::dvec2 start, glm::dvec2 finish, const std::array<LineEnd, 2>& ends) {
+				const glm::dvec2 along = glm::normalize(finish - start);
 				if (glm::dot(ends[1].centre - ends[0].centre, along) <= 0.0) {
-					continue;
+					return;
 				}
 
 				// A band of the line from `from` to `to` on the screen: a line of vertices for each line of the profile,
@@ -1313,7 +1586,7 @@ namespace worldview {
 				);
 
 				if (!faces) {
-					continue;
+					return;
 				}
 				// Section 7.5's faces, each its outline: the side of the band that faces the viewer, and its ends.
 				const double half = lineWidthMm(build, member) * 0.5;
@@ -1341,26 +1614,22 @@ namespace worldview {
 					}
 					appendBlueprintStroke(build, outline, false, planeThrough(ring, lifts), out);
 				};
-				const bool					 longFace = liftMeters * side.y >= faceMinimum;
-				const std::array<Vec2i64, 2> points{segment.a, segment.b};
+				const bool longFace = liftMeters * side.y >= faceMinimum;
 				if (longFace) {
 					const double halfLine = static_cast<double>(width) * 0.5;
 					// Where the line up an end stops, at `x` on the screen: under the lowest edge there of the lines that
 					// meet at that end, this wall's own among them, so it is drawn over none of them. A line's band is the
 					// strip half the line's width to each side of its centreline, from the point to its far end.
 					const auto topAt = [&](std::size_t end, double x) {
-						const glm::dvec2 first = lifted(toDouble(segment.a));
+						const glm::dvec2 first = lifted(start);
 						double			 top = first.y + (x - first.x) * along.y / along.x + halfLine / std::abs(along.x);
 						if (!ends[end].joint) {
 							return top;
 						}
-						const glm::dvec2 joint = lifted(toDouble(points[end]));
-						for (const std::size_t other : forms.meetingAt(points[end])) {
-							if (other == member || !isLine(other)) {
-								continue;
-							}
-							const glm::dvec2 away = awayFrom(other, points[end]);
-							const double	 length = lengthOf(other) * 0.001;
+						const glm::dvec2 joint = lifted(ends[end].point);
+						for (const MetLine& other : ends[end].others) {
+							const glm::dvec2 away = other.away;
+							const double	 length = other.lengthMm * 0.001;
 							const double	 across = x - joint.x;
 							if (std::abs(away.x) < 1.0e-9) {
 								if (away.y > 0.0 && std::abs(across) <= halfLine) {
@@ -1382,30 +1651,22 @@ namespace worldview {
 						return top;
 					};
 					std::array<glm::dvec2, 2> corners{ends[0].centre + side * half, ends[1].centre + side * half};
-					std::array<bool, 2>		  own{true, true};
+					std::array<bool, 2>		  own{!ends[0].runsOn, !ends[1].runsOn};
 					for (std::size_t end = 0; end < 2; ++end) {
 						if (!ends[end].joint) {
 							continue;
 						}
-						std::size_t others = 0;
-						std::size_t other = member;
-						for (const std::size_t candidate : forms.meetingAt(points[end])) {
-							if (candidate == member || !isLine(candidate)) {
-								continue;
-							}
-							++others;
-							other = candidate;
-							// A line two faces share is the first wall's.
-							if (candidate < member && showsLongFace(candidate)) {
+						for (const MetLine& other : ends[end].others) {
+							if (other.takesTheLineUp) {
 								own[end] = false;
 							}
 						}
 						// Two lines at a corner the built walls mitre: the faces meet at the point their sides do.
 						static constexpr double kLimit = assets::kFeatherMitreLimit;
-						const glm::dvec2		away = awayFrom(other, points[end]);
-						if (others == 1 && (1.0 - glm::dot(awayFrom(member, points[end]), away)) * kLimit * kLimit >= 2.0) {
+						const glm::dvec2		away = ends[end].others.back().away;
+						if (ends[end].others.size() == 1 && (1.0 - glm::dot(end == 0 ? along : -along, away)) * kLimit * kLimit >= 2.0) {
 							const glm::dvec2 its = glm::dvec2{-away.y, away.x} * (end == 0 ? -hand : hand);
-							corners[end] = toDouble(points[end]) + (side + its) * (half / (1.0 + glm::dot(side, its)));
+							corners[end] = ends[end].point + (side + its) * (half / (1.0 + glm::dot(side, its)));
 						}
 					}
 					const std::array<glm::dvec2, 2> feet{ground(corners[0]), ground(corners[1])};
@@ -1474,6 +1735,50 @@ namespace worldview {
 						const std::array<glm::vec2, 2> middle{glm::vec2(ground(ends[end].centre) + rise), glm::vec2(ground(ends[end].centre))};
 						appendBlueprintStroke(build, middle, false, planeThrough(ring, lifts), out);
 					}
+				}
+			};
+
+			for (const std::size_t member : run.members) {
+				if (!isLine(member)) {
+					continue;
+				}
+				const geometry::WallSegment& segment = shape.geometrySegments[member];
+				const double				 length = lengthOf(member);
+				if (length <= 0.0) {
+					continue;
+				}
+				std::array<LineEnd, 2> ends{
+					endOf(member, segment.a, shape.bands.trimAtA[member]), endOf(member, segment.b, shape.bands.trimAtB[member])
+				};
+				// Section 5.7: an end that turns is a joint of the wall's line and the stretch past it, a line of its own
+				// from the turn to the wall across the seam, with no line up the turn. What closes the wall's end closes
+				// the stretch's far one.
+				struct Stretch {
+					glm::dvec2			   from{};
+					glm::dvec2			   to{};
+					std::array<LineEnd, 2> ends;
+				};
+				std::vector<Stretch> stretches;
+				for (std::size_t end = 0; end < 2; ++end) {
+					if (!ends[end].turnsTo.has_value()) {
+						continue;
+					}
+					const glm::dvec2 turn = ends[end].centre;
+					const glm::dvec2 target = *ends[end].turnsTo;
+					const glm::dvec2 onward = glm::normalize(target - turn);
+					const glm::dvec2 back = awayFrom(member, end == 0 ? segment.a : segment.b);
+					Stretch			 stretch{.from = turn, .to = target, .ends = {squareEnd(turn, onward), squareEnd(target, -onward)}};
+					joinTo(stretch.ends[0], onward, {{.away = back, .lengthMm = length, .takesTheLineUp = true}});
+					stretch.ends[1].standing = ends[end].standing;
+					stretch.ends[1].runsOn = ends[end].runsOn;
+					ends[end].standing = false;
+					ends[end].runsOn = false;
+					joinTo(ends[end], back, {{.away = onward, .lengthMm = glm::length(target - turn), .takesTheLineUp = true}});
+					stretches.push_back(std::move(stretch));
+				}
+				drawLine(member, toDouble(segment.a), toDouble(segment.b), ends);
+				for (const Stretch& stretch : stretches) {
+					drawLine(member, stretch.from, stretch.to, stretch.ends);
 				}
 			}
 		}
@@ -3004,10 +3309,17 @@ namespace worldview {
 			return slopes;
 		}
 
-		/// What of a view paints as one (section 8.4): a region's walls that stand, a region's line walls, or a wireframe.
+		constexpr std::size_t kNoLine = std::numeric_limits<std::size_t>::max();
+
+		/// What of a view paints as one (section 8.4): a region's walls that stand, the line walls of a region that are
+		/// joined at their ends, or a wireframe.
 		struct PaintedPart {
 			std::size_t region = 0; ///< into WallBuild::regions; a wireframe has none
 			bool		wireframe = false;
+			/// The lowest of the line walls it draws, kNoLine for a part that draws none. A region's line walls that
+			/// share no end are joined by a seam closure's fill or by a wall that stands, and each such set is a part
+			/// of its own.
+			std::size_t firstLine = kNoLine;
 		};
 
 		/// One strip's triangles while the view is cut.
@@ -3056,20 +3368,26 @@ namespace worldview {
 
 		/// The ground under a drawn point: the point set back down by its lift plane, and for a stroke the point of its
 		/// edge nearest it, since a stroke lies half outside what it outlines and its joins reach past the edge's ends.
+		/// A line wall's face stands on the point of its wall's centre line nearest that (TriangleSource).
 		glm::dvec2 groundOf(const TriangleSource& source, glm::dvec2 position) {
+			const glm::dvec2 along = source.to - source.from;
+			const double	 lengthSquared = glm::dot(along, along);
+			const auto		 nearestOnIt = [&](glm::dvec2 point) {
+				  return source.from + along * (lengthSquared > 0.0 ? std::clamp(glm::dot(point - source.from, along) / lengthSquared, 0.0, 1.0) : 0.0);
+			};
 			if (source.alongEdge) {
-				const glm::dvec2 along = source.to - source.from;
-				const double	 lengthSquared = glm::dot(along, along);
-				const double	 fraction = lengthSquared > 0.0 ? std::clamp(glm::dot(position - source.from, along) / lengthSquared, 0.0, 1.0) : 0.0;
-				position = source.from + along * fraction;
+				position = nearestOnIt(position);
 			}
-			return {position.x, position.y + source.plane.at(position)};
+			const glm::dvec2 ground{position.x, position.y + source.plane.at(position)};
+			return source.onCentreLine ? nearestOnIt(ground) : ground;
 		}
 
 		/// Section 8.4, the order within a strip. The parts come in the order built, lowest first, and stay in it where
 		/// two of them meet and their grounds touch, so a step face and its strokes lie over the lower cap they stand
-		/// on. Two that do not, and whose drawings overlap on the screen, one's ground wholly north of the other's
-		/// across one of the lines of `slopes`, paint the northern one first whatever their heights: a low wall's cap,
+		/// on. Two sets of one region's line walls are ordered as two regions that meet are: a fill or a standing wall
+		/// joins them, and back to back across a fill they share a strip along their whole length, where the nearer
+		/// set's band is over the farther's face. Two that do not, and whose drawings overlap on the screen, one's ground wholly north of the
+		/// other's across one of the lines of `slopes`, paint the northern one first whatever their heights: a low wall's cap,
 		/// lifted onto the face of a taller wall behind it, is over that face. Wireframes follow every part that
 		/// stands. Where the rules run in a ring, one rule of the ring goes, a meeting pair's before a nearer-over-farther
 		/// one, and every other rule holds.
@@ -3122,8 +3440,11 @@ namespace worldview {
 					// Two regions that meet stand one on the other's cap where their grounds touch. With ground of a
 					// third between them in this strip they meet somewhere else, and here the nearer is over the farther.
 					const bool meet = regionsMeet[earlyRegion * regionCount + lateRegion] != 0 && !northOf(early, late, kApart) && !northOf(late, early, kApart);
-					if (earlyRegion == lateRegion || meet) {
-						before[second].push_back({first, earlyRegion == lateRegion ? Rule::OneRegion : Rule::StandsOn});
+					const std::size_t earlyLine = parts[early.part].firstLine;
+					const std::size_t lateLine = parts[late.part].firstLine;
+					const bool		  oneRegion = earlyRegion == lateRegion && (earlyLine == kNoLine || lateLine == kNoLine || earlyLine == lateLine);
+					if (oneRegion || meet) {
+						before[second].push_back({first, oneRegion ? Rule::OneRegion : Rule::StandsOn});
 						continue;
 					}
 					const bool overlap = static_cast<double>(std::min(early.maxX, late.maxX)) - static_cast<double>(std::max(early.minX, late.minX)) > kApart &&
@@ -3457,6 +3778,12 @@ namespace worldview {
 		for (const std::vector<std::size_t>& meeting : shape.bands.junctionSegments) {
 			owners.push_back(junctionOwner(meeting, forms));
 		}
+		std::vector<std::size_t> fillOwners;
+		fillOwners.reserve(shape.fills.size());
+		for (std::size_t fill = 0; fill < shape.fills.size(); ++fill) {
+			fillOwners.push_back(fillOwner(shape, fill, forms));
+		}
+		const LineSeams seams = lineSeams(shape, forms, fillOwners);
 		const auto heightFractionOf = [&](std::size_t region) {
 			return static_cast<double>(build.regions[region].heightSteps) / static_cast<double>(build.fullHeightSteps);
 		};
@@ -3473,7 +3800,7 @@ namespace worldview {
 			}
 		}
 		const geometry::WallRegionOutlines outlines =
-			geometry::wallRegionOutlines(shape.geometrySegments, gaps, shape.bands, regionOf, owners);
+			geometry::wallRegionOutlines(shape.geometrySegments, gaps, shape.bands, regionOf, owners, shape.fills, fillOwners);
 
 		std::vector<std::size_t> order;
 		for (std::size_t region = 0; region < build.regions.size(); ++region) {
@@ -3515,6 +3842,13 @@ namespace worldview {
 				}
 			}
 		}
+		for (const geometry::WallFill& fill : shape.fills) {
+			for (const std::size_t one : fill.segments) {
+				for (const std::size_t other : fill.segments) {
+					regionsMeet[drawnRegionOf[one] * regionCount + drawnRegionOf[other]] = 1;
+				}
+			}
+		}
 		// Height by height, lowest first, as the regions paint. A line is a wall's top, in front of any face as tall that
 		// it crosses, so a height's lines follow its standing walls; a taller wall paints over both.
 		for (std::size_t from = 0; from < order.size();) {
@@ -3540,20 +3874,46 @@ namespace worldview {
 			}
 			for (std::size_t index = from; index < to; ++index) {
 				const std::size_t region = order[index];
-				beginPart({.region = region});
-				drawLines(
-					build,
-					forms,
-					{.members = build.regions[region].members, .runOf = forms.region, .run = region, .heightFraction = heightFractionOf(region)},
-					[&](std::span<const std::size_t> meeting) { return junctionOwner(meeting, forms); },
-					whole
-				);
+				// Its line walls, one set for each run of them joined at their ends, a part each. Two sets of a region
+				// share no end: a seam closure's fill joins them, or a wall of the region that stands does (a Heavy wall
+				// between two Light ones, at a level where it stands and they are lines). Where a strip holds two sets,
+				// as it does the length of two walls back to back across a fill, the nearer is painted over the farther.
+				std::vector<std::size_t> setOf(shape.segments.size(), kNoLine);
+				std::vector<std::size_t> joined;
+				for (const std::size_t first : build.regions[region].members) {
+					if (forms.line[first] == 0 || setOf[first] != kNoLine) {
+						continue;
+					}
+					joined.assign(1, first);
+					setOf[first] = first;
+					for (std::size_t next = 0; next < joined.size(); ++next) {
+						const geometry::WallSegment& wall = shape.geometrySegments[joined[next]];
+						for (const Vec2i64 point : {wall.a, wall.b}) {
+							for (const std::size_t other : forms.meetingAt(point)) {
+								if (forms.line[other] != 0 && forms.region[other] == region && setOf[other] == kNoLine) {
+									setOf[other] = first;
+									joined.push_back(other);
+								}
+							}
+						}
+					}
+					std::sort(joined.begin(), joined.end());
+					beginPart({.region = region, .firstLine = first});
+					drawLines(
+						build,
+						forms,
+						{.members = joined, .runOf = forms.region, .run = region, .heightFraction = heightFractionOf(region), .seams = &seams},
+						[&](std::span<const std::size_t> meeting) { return junctionOwner(meeting, forms); },
+						whole
+					);
+				}
 			}
 			from = to;
 		}
 
 		// Section 7.8: the wireframes, after every wall that stands, so a wall under work shows its own over it.
-		// Blueprints that meet are one wireframe whatever their steps: built, they will be one wall.
+		// Blueprints that meet, at a point or across a fill, are one wireframe whatever their steps: built, they will
+		// be one wall.
 		if (std::find(forms.wireframe.begin(), forms.wireframe.end(), 1) != forms.wireframe.end()) {
 			static constexpr std::size_t kUngrouped = std::numeric_limits<std::size_t>::max();
 			const WallForms				 finished = finishedForms(build, forms);
@@ -3569,6 +3929,17 @@ namespace worldview {
 					const geometry::WallSegment& wall = shape.geometrySegments[members[next]];
 					for (const Vec2i64 point : {wall.a, wall.b}) {
 						for (const std::size_t other : forms.meetingAt(point)) {
+							if (forms.wireframe[other] != 0 && groupOf[other] == kUngrouped) {
+								groupOf[other] = groups.size();
+								members.push_back(other);
+							}
+						}
+					}
+					for (const geometry::WallFill& fill : shape.fills) {
+						if (std::find(fill.segments.begin(), fill.segments.end(), members[next]) == fill.segments.end()) {
+							continue;
+						}
+						for (const std::size_t other : fill.segments) {
 							if (forms.wireframe[other] != 0 && groupOf[other] == kUngrouped) {
 								groupOf[other] = groups.size();
 								members.push_back(other);
@@ -3599,9 +3970,16 @@ namespace worldview {
 			for (const std::vector<std::size_t>& meeting : shape.bands.junctionSegments) {
 				wireOwners.push_back(wireOwner(meeting));
 			}
+			std::vector<std::size_t> wireFillOwners;
+			wireFillOwners.reserve(shape.fills.size());
+			for (std::size_t fill = 0; fill < shape.fills.size(); ++fill) {
+				wireFillOwners.push_back(wireframeFillOwner(shape, fill, forms, finished));
+			}
+			const LineSeams					   wireSeams = lineSeams(shape, finished, wireFillOwners);
 			const std::vector<NotchPlan>	   wirePlans = notchPlans(build, finished);
-			const geometry::WallRegionOutlines wireOutlines =
-				geometry::wallRegionOutlines(shape.geometrySegments, gaps, shape.bands, wireRegionOf, wireOwners);
+			const geometry::WallRegionOutlines wireOutlines = geometry::wallRegionOutlines(
+				shape.geometrySegments, gaps, shape.bands, wireRegionOf, wireOwners, shape.fills, wireFillOwners
+			);
 			for (std::size_t group = 0; group < groups.size(); ++group) {
 				beginPart({.wireframe = true});
 				if (!wireStanding[group].empty()) {
@@ -3615,7 +3993,9 @@ namespace worldview {
 						);
 					}
 				}
-				drawWireframeLines(build, finished, {.members = groups[group], .runOf = groupOf, .run = group}, wireOwner, whole);
+				drawWireframeLines(
+					build, finished, {.members = groups[group], .runOf = groupOf, .run = group, .seams = &wireSeams}, wireOwner, whole
+				);
 			}
 		}
 		assert(build.strips != nullptr && "a wall view is built with its graph's strip cut");

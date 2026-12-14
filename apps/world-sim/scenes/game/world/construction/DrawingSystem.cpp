@@ -964,8 +964,9 @@ namespace world_sim {
 			if (const assets::ThicknessPreset* preset = activePreset()) {
 				std::vector<cedar::Vec2> chain = points_;
 				chain.push_back(cursor_);
-				construction::ConstructionWorld trial = constructionWorld_;
-				const WallChainCommit			attempt = commitWallSegments(trial, chain, *preset, wallHost_, true);
+				construction::ConstructionWorld trial;
+				const WallChainCommit			attempt =
+					commitWallSegments(constructionWorld_, trial, chain, *preset, wallHost_, true, WallCommitStop::AtAnyRefusal);
 				if (attempt.rejected > 0) {
 					snapMemoClosedShape_ = refusedClose("Wall rejected", "wall: " + attempt.firstRefusal);
 				}
@@ -1823,7 +1824,7 @@ namespace world_sim {
 
 	// =========================================================================
 	// Wall tool. Mirrors the foundation path: snapWall + validateWallPoint live,
-	// commitWallSegments (each pair's span checks and commit, then the seam rule on
+	// commitWallSegments (each pair's span checks and commit, then the clearance and the seam rule on
 	// the whole chain) on finish, one blueprint
 	// entity per committed segment. The chain is hosted by one foundation, and a
 	// point on its first point closes and commits it.
@@ -1918,15 +1919,21 @@ namespace world_sim {
 		if (check.validation.ok() && !chain.empty()) {
 			std::vector<cedar::Vec2> trialChain = chain;
 			trialChain.push_back(check.snap.point);
-			ec::ConstructionWorld trial = constructionWorld_;
-			const WallChainCommit attempt = commitWallSegments(trial, trialChain, *preset, foundation, false);
-			if (attempt.seamSkipped) {
-				// The seam rule judges the chain whole, so the pair the point costs is the first skipped with it and
-				// built without it.
+			ec::ConstructionWorld trial;
+			const WallChainCommit attempt =
+				commitWallSegments(constructionWorld_, trial, trialChain, *preset, foundation, false, WallCommitStop::AtTheLastPairsRefusal);
+			check.closesAsked = attempt.closesAsked;
+			if (!attempt.refusals.back().empty()) {
+				check.commitRefusal = attempt.refusals.back();
+			} else if (attempt.rejected > 0) {
+				// An earlier pair skipped with the point: a world changed under the chain skips it either way, while one
+				// the chain only kept by closing from its open end (the clearance's allowance there) is the point's cost.
+				// So the point costs the first pair skipped with it and built without it.
 				std::vector<std::string> without(chain.size() - 1);
 				if (chain.size() >= 2) {
-					ec::ConstructionWorld untouched = constructionWorld_;
-					without = commitWallSegments(untouched, chain, *preset, foundation, false).refusals;
+					const WallChainCommit withoutThePoint = commitWallSegments(constructionWorld_, trial, chain, *preset, foundation, false);
+					without = withoutThePoint.refusals;
+					check.closesAsked.insert(check.closesAsked.end(), withoutThePoint.closesAsked.begin(), withoutThePoint.closesAsked.end());
 				}
 				for (std::size_t pair = 0; pair < attempt.refusals.size(); ++pair) {
 					if (!attempt.refusals[pair].empty() && (pair >= without.size() || without[pair].empty())) {
@@ -1934,9 +1941,6 @@ namespace world_sim {
 						break;
 					}
 				}
-			} else if (!attempt.refusals.empty() && !attempt.refusals.back().empty()) {
-				// Pair by pair, each earlier pair is judged as it is without the point; only the point's own can differ.
-				check.commitRefusal = attempt.refusals.back();
 			}
 		}
 		return check;
@@ -1999,7 +2003,7 @@ namespace world_sim {
 		const std::vector<WallHome>& homes = wallHomes_.back();
 		SnapMemoKey					 key = snapMemoKey(pointer, freeform, preset);
 		key.wallHost = ec::kInvalidFoundation;
-		if (!wallHomeChoice_ || wallHomeChoice_->key != key) {
+		if (!wallHomeChoice_ || wallHomeChoice_->key != key || !closesStillAnswer(wallHomeChoice_->closesAsked)) {
 			std::vector<ec::FoundationId> among;
 			for (const WallHome& home : homes) {
 				among.push_back(home.foundation);
@@ -2022,8 +2026,10 @@ namespace world_sim {
 			// them, the named one.
 			std::vector<WallPointCheck> checks;
 			std::optional<std::size_t>	taker;
+			std::vector<CloseGround>	closesAsked;
 			for (const WallHome* home : order) {
 				checks.push_back(checkWallPoint(home->points, pointer, freeform, preset, home->foundation));
+				closesAsked.insert(closesAsked.end(), checks.back().closesAsked.begin(), checks.back().closesAsked.end());
 				if (preset != nullptr && wallHomeTakes(*home, checks.back(), *preset)) {
 					taker = checks.size() - 1;
 					break;
@@ -2038,7 +2044,9 @@ namespace world_sim {
 				const auto landed = std::ranges::find_if(preference, [&](std::size_t index) { return checks[index].host == order[index]->foundation; });
 				taker = landed != preference.end() ? *landed : 0;
 			}
-			wallHomeChoice_ = WallHomeChoice{.key = key, .foundation = order[*taker]->foundation, .check = std::move(checks[*taker])};
+			wallHomeChoice_ = WallHomeChoice{
+				.key = key, .foundation = order[*taker]->foundation, .check = std::move(checks[*taker]), .closesAsked = std::move(closesAsked)
+			};
 		}
 		const auto home = std::ranges::find(homes, wallHomeChoice_->foundation, &WallHome::foundation);
 		wallHost_ = home->foundation;
@@ -2061,6 +2069,9 @@ namespace world_sim {
 		const auto*					 preset = activePreset();
 		const WallPointCheck* const shownHomeCheck = showWallHomeForPointer(world, freeform, preset);
 		const SnapMemoKey			 key = snapMemoKey(world, freeform, preset);
+		if (!closesStillAnswer(snapMemoClosesAsked_)) {
+			snapMemoValid_ = false;
+		}
 		if (!reuseSnapMemo(key)) {
 			// Before the first point the pointer's side names the foundation; after it the chain's host does.
 			const WallPointCheck check = shownHomeCheck != nullptr
@@ -2071,6 +2082,7 @@ namespace world_sim {
 			snapMemoResult_ = check.snap;
 			snapMemoValidation_ = check.validation;
 			snapMemoWallCommitRefusal_ = check.commitRefusal;
+			snapMemoClosesAsked_ = check.closesAsked;
 			snapMemoWallPointHost_ = check.host;
 		}
 		lastSnap_ = snapMemoResult_;
@@ -2210,7 +2222,9 @@ namespace world_sim {
 			return;
 		}
 
-		const WallChainCommit commit = commitWallSegments(constructionWorld_, points_, *preset, wallHost_, true);
+		construction::ConstructionWorld after;
+		const WallChainCommit			commit = commitWallSegments(constructionWorld_, after, points_, *preset, wallHost_, true);
+		constructionWorld_ = std::move(after);
 
 		// One reconcile after the whole chain: spawns a correctly-sized entity for
 		// every segment created/split above, and destroys any orphaned by a split.
@@ -2236,11 +2250,13 @@ namespace world_sim {
 	}
 
 	DrawingSystem::WallChainCommit DrawingSystem::commitWallSegments(
-		construction::ConstructionWorld&	 into,
-		const std::vector<cedar::Vec2>& chain,
-		const assets::ThicknessPreset&		 preset,
-		construction::FoundationId		 host,
-		bool							 chainEnds
+		const construction::ConstructionWorld& from,
+		construction::ConstructionWorld&	   into,
+		const std::vector<cedar::Vec2>&		   chain,
+		const assets::ThicknessPreset&		   preset,
+		construction::FoundationId			   host,
+		bool								   chainEnds,
+		WallCommitStop						   stop
 	) const {
 		const assets::ConstraintConfig&		 constraints = ConstructionRegistry::Get().constraints();
 		const std::size_t					 pairs = chain.size() < 2 ? 0 : chain.size() - 1;
@@ -2253,55 +2269,146 @@ namespace world_sim {
 				 .host = host}
 			);
 		}
-		std::vector<std::string> seamRefusals(pairs);
-		if (!construction::ConstructionValidator(constraints, into).reachesAcrossASeam(spans)) {
-			return commitWallPairs(into, chain, preset, host, seamRefusals).chain;
-		}
-		const construction::ConstructionWorld	  before = into;
-		const construction::ConstructionValidator seamJudge(constraints, before);
-		const auto alongSpan = [&spans](std::size_t pair, const geometry::Vec2i64& start, const geometry::Vec2i64& end) {
-			return geometry::withinDistanceOfSegment(start, spans[pair].start, spans[pair].end, ec::kWallJoinToleranceMm) &&
-				   geometry::withinDistanceOfSegment(end, spans[pair].start, spans[pair].end, ec::kWallJoinToleranceMm);
+		const construction::ConstructionValidator judge(constraints, from);
+		const bool								  nearASeam = judge.reachesAcrossASeam(spans);
+		std::vector<std::string>				  judgedRefusals(pairs);
+		std::optional<bool>						  openEndMayClose;
+		std::vector<CloseGround>				  closesAsked;
+		const auto withTheClosesAsked = [&closesAsked](WallChainCommit commit) {
+			commit.closesAsked = closesAsked;
+			return commit;
+		};
+		// Skips `pair` for `reason` in the next attempt, or ends here with it skipped when `stop` says the caller has
+		// its answer.
+		const auto refuse = [&](const WallPairsCommit& attempt, std::size_t pair, const std::string& reason) -> std::optional<WallChainCommit> {
+			judgedRefusals[pair] = reason;
+			if (stop == WallCommitStop::Never || (stop == WallCommitStop::AtTheLastPairsRefusal && pair + 1 != pairs)) {
+				return std::nullopt;
+			}
+			WallChainCommit ended = attempt.chain;
+			++ended.rejected;
+			if (ended.firstRefusal.empty()) {
+				ended.firstRefusal = reason;
+			}
+			ended.refusals[pair] = reason;
+			return ended;
 		};
 		for (;;) {
-			const WallPairsCommit				 attempt = commitWallPairs(into, chain, preset, host, seamRefusals);
+			into = from;
+			const WallPairsCommit attempt = commitWallPairs(into, chain, preset, host, judgedRefusals);
+			if ((stop == WallCommitStop::AtAnyRefusal && attempt.chain.rejected > 0) ||
+				(stop == WallCommitStop::AtTheLastPairsRefusal && pairs > 0 && !attempt.chain.refusals.back().empty())) {
+				return withTheClosesAsked(attempt.chain);
+			}
+			// The chain pair each wall of `into` runs along, if it is one of the chain's.
+			const auto pairOf = [&](construction::SegmentId id) -> std::optional<std::size_t> {
+				const construction::WallSegment* wall = into.getSegment(id);
+				const construction::Vertex*		 start = wall != nullptr ? into.getVertex(wall->v0) : nullptr;
+				const construction::Vertex*		 end = wall != nullptr ? into.getVertex(wall->v1) : nullptr;
+				for (const std::size_t pair : attempt.committedPairs) {
+					if (start != nullptr && end != nullptr &&
+						geometry::withinDistanceOfSegment(start->pos, spans[pair].start, spans[pair].end, ec::kWallJoinToleranceMm) &&
+						geometry::withinDistanceOfSegment(end->pos, spans[pair].start, spans[pair].end, ec::kWallJoinToleranceMm)) {
+						return pair;
+					}
+				}
+				return std::nullopt;
+			};
 			std::vector<construction::AddedWall> added;
 			for (const std::size_t pair : attempt.committedPairs) {
 				added.push_back(spans[pair]);
 			}
+			const bool open = !chainEnds && !attempt.committedPairs.empty() && attempt.committedPairs.back() + 1 == pairs;
+
+			// The clearance judges the chain whole with the walls it meets, so its verdict never hangs on the order the
+			// walls were drawn in. Each gap skips the latest pair it names, one at a time, until none is left. A gap
+			// every one of whose pairs takes in the open end waits, but only while the chain could close from there to
+			// its first point right now.
+			const construction::ClearanceVerdict clearance = judge.checkWallClearance(into, added);
+			if (!clearance.ok()) {
+				std::optional<std::size_t> latest;
+				bool					   atTheOpenEnd = open;
+				for (const auto& [one, other] : clearance.gaps) {
+					const std::optional<std::size_t> first = pairOf(one);
+					const std::optional<std::size_t> second = pairOf(other);
+					for (const std::optional<std::size_t>& pair : {first, second}) {
+						if (pair) {
+							latest = std::max(latest.value_or(0), *pair);
+						}
+					}
+					atTheOpenEnd = atTheOpenEnd && (first == pairs - 1 || second == pairs - 1);
+				}
+				if (atTheOpenEnd && !openEndMayClose) {
+					openEndMayClose = closesFromTheOpenEnd(from, chain, preset, host, closesAsked);
+				}
+				if (!atTheOpenEnd || !*openEndMayClose) {
+					const std::size_t pair = latest.value_or(attempt.committedPairs.back());
+					if (const auto ended =
+							refuse(attempt, pair, construction::validationReason(construction::ValidationCode::WallClearanceTooSmall))) {
+						return withTheClosesAsked(*ended);
+					}
+					continue;
+				}
+			}
+			if (!nearASeam) {
+				return withTheClosesAsked(attempt.chain);
+			}
 			std::optional<construction::AddedWall> openEnd;
-			if (!chainEnds && !attempt.committedPairs.empty() && attempt.committedPairs.back() + 1 == pairs) {
+			if (open) {
 				openEnd = spans.back();
 			}
-			const construction::SeamVerdict verdict = seamJudge.checkSeamClosures(into, added, openEnd);
+			const construction::SeamVerdict verdict = judge.checkSeamClosures(into, added, openEnd);
 			if (verdict.ok()) {
-				WallChainCommit committed = attempt.chain;
-				committed.seamSkipped = std::ranges::any_of(seamRefusals, [](const std::string& reason) { return !reason.empty(); });
-				return committed;
+				return withTheClosesAsked(attempt.chain);
 			}
 			// The pairs a wall the verdict names runs along; when it names none of the chain's own, the last pair
 			// committed. The tool refuses the point that would make either (checkWallPoint), so only the chain's end
 			// (its last pair no longer open) or a world changed under the chain gets here.
 			std::vector<std::size_t> refused;
-			for (const std::size_t pair : attempt.committedPairs) {
-				const bool named = std::ranges::any_of(verdict.walls, [&](construction::SegmentId id) {
-					const construction::WallSegment* wall = into.getSegment(id);
-					const construction::Vertex*		 start = wall != nullptr ? into.getVertex(wall->v0) : nullptr;
-					const construction::Vertex*		 end = wall != nullptr ? into.getVertex(wall->v1) : nullptr;
-					return start != nullptr && end != nullptr && alongSpan(pair, start->pos, end->pos);
-				});
-				if (named) {
-					refused.push_back(pair);
+			for (const construction::SegmentId id : verdict.walls) {
+				if (const std::optional<std::size_t> pair = pairOf(id); pair && std::ranges::find(refused, *pair) == refused.end()) {
+					refused.push_back(*pair);
 				}
 			}
 			if (refused.empty()) {
 				refused.push_back(attempt.committedPairs.back());
 			}
 			for (const std::size_t pair : refused) {
-				seamRefusals[pair] = construction::validationReason(verdict.result.code);
+				if (const auto ended = refuse(attempt, pair, construction::validationReason(verdict.result.code))) {
+					return withTheClosesAsked(*ended);
+				}
 			}
-			into = before;
 		}
+	}
+
+	bool DrawingSystem::closesFromTheOpenEnd(
+		const construction::ConstructionWorld& world,
+		const std::vector<cedar::Vec2>&		   chain,
+		const assets::ThicknessPreset&		   preset,
+		construction::FoundationId			   host,
+		std::vector<CloseGround>&			   closesAsked
+	) const {
+		// The close's own ground first, as closeVerdict reads it: the wall back over water, a ford, or unexplored
+		// ground is refused at the close, so it can't be what lets the open end wait.
+		const bool buildable = placementRefusal({chain.back(), chain.front()}).empty();
+		closesAsked.push_back({.from = chain.back(), .to = chain.front(), .buildable = buildable});
+		if (!buildable) {
+			return false;
+		}
+		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), world);
+		if (!validator.validateWallPoint(chain, chain.front(), preset, host).ok()) {
+			return false;
+		}
+		std::vector<cedar::Vec2> closed = chain;
+		closed.push_back(chain.front());
+		construction::ConstructionWorld trial;
+		return commitWallSegments(world, trial, closed, preset, host, true, WallCommitStop::AtAnyRefusal).rejected == 0;
+	}
+
+	bool DrawingSystem::closesStillAnswer(const std::vector<CloseGround>& closesAsked) const {
+		return std::ranges::all_of(closesAsked, [this](const CloseGround& close) {
+			return placementRefusal({close.from, close.to}).empty() == close.buildable;
+		});
 	}
 
 	DrawingSystem::WallPairsCommit DrawingSystem::commitWallPairs(
@@ -2309,7 +2416,7 @@ namespace world_sim {
 		const std::vector<cedar::Vec2>&	 chain,
 		const assets::ThicknessPreset&	 preset,
 		construction::FoundationId		 host,
-		const std::vector<std::string>&	 seamRefusals
+		const std::vector<std::string>&	 judgedRefusals
 	) const {
 		// The validator reads `into`, so each pair is checked against the ones committed before it.
 		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), into);
@@ -2332,8 +2439,8 @@ namespace world_sim {
 			const cedar::Vec2 end = chain[pair + 1];
 
 			// Reject-don't-repair: skip the bad segment, keep the rest.
-			if (!seamRefusals[pair].empty()) {
-				skip(seamRefusals[pair]);
+			if (!judgedRefusals[pair].empty()) {
+				skip(judgedRefusals[pair]);
 				continue;
 			}
 			if (const construction::ValidationResult check = validator.validateWallSpan(start, end, preset, host); !check.ok()) {
@@ -2492,13 +2599,15 @@ namespace world_sim {
 			return false;
 		}
 
-		if (const WallChainCommit commit = commitWallSegments(constructionWorld_, {bestA, bestB}, *preset, host, true);
+		construction::ConstructionWorld after;
+		if (const WallChainCommit commit = commitWallSegments(constructionWorld_, after, {bestA, bestB}, *preset, host, true);
 			commit.rejected > 0) {
 			if (callbacks_.onToast) {
 				callbacks_.onToast("Edge fill rejected", commit.firstRefusal);
 			}
 			return false;
 		}
+		constructionWorld_ = std::move(after);
 
 		// Reconcile rather than spawn one entity: an edge that crosses an existing
 		// wall splits it, so this commit can touch more than result.id.
