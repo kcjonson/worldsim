@@ -18,7 +18,9 @@ how sleep pays out when it is cut short, and what the player sees.
 
 ## What is built today
 
-Read from the code on `main` at 0b12648a.
+Read from the code on `main` at 0b12648a. The craft has since moved to data: it is the `craft` work entry's
+`craft_at_station` chain (`assets/config/work/crafting.xml`), whose `do` performs the `craft` action and names the
+station's Slot claim, and `startCraftAction`, `recordCraftSlotClaim`, and the Craft task type are deleted.
 
 - **A craft is one action.** `Action::Craft` runs for `RecipeDef::workAmount / 100` seconds (0.9 s
   for a Storage Box, 1.2 s for a shelf, 5 s for an axe) and is not interruptable. Its progress is

@@ -86,6 +86,9 @@ Configs load in dependency order:
                                               its <category> entries
 5. The colonist rules    ← traits, attributes, conditions, thoughts; the thought sources'
                            actions are resolved against the behavior library
+6. The entries' names, their row conditions, and the chain entries
+                         ← checked against the traits, kinds, thought types, and
+                           vocabulary the colonist rules loaded
 ```
 
 ### Base Game Paths
@@ -114,8 +117,8 @@ The work categories (their ids, labels, default order, and `canDisable`) are the
 `<Bonuses>`; any other element is an error, and a
 second file in the folder is an error naming both
 (`[arbitration] arbitration: 2 files; one file declares the ladder and the bonuses (...)`). The ladder must
-also have every rung the decision ranks options on (`critical_need`, `player_order`, `committed_work`, `ordinary_need`,
-`opportunistic_work`, `idle`), in that order, with other rungs anywhere among them; `loadWorkConfig` reports
+also have every rung the decision ranks options on (`critical_need`, `low_mood`, `player_order`, `committed_work`,
+`ordinary_need`, `opportunistic_work`, `idle`), in that order, with other rungs anywhere among them; `loadWorkConfig` reports
 each one missing
 (`[arbitration] priority-tuning.xml: <ladder> has no rung named "idle", which the decision ranks options on`),
 else the first two out of order (`<ladder> has "idle" above "opportunistic_work"; ...`).
@@ -176,8 +179,9 @@ holds back the entry loaders, whose rungs come from the arbitration file, until 
 
 `assets::loadEntries` (libs/assets/assets/EntryLoader.h) reads the entries [Queries and
 chains](./queries-and-chains.md) defines into an `assets::EntryLibrary` (libs/assets/assets/Entries.h), which
-`GameLoadingScene` hands to `GameScene` through `GameWorldState` beside the colonist rules. The tickets of
-[Behavior data migration](./behavior-data-migration.md) are what read it when a creature decides.
+`GameLoadingScene` hands to `GameScene` through `GameWorldState` beside the colonist rules, with what is resolved
+from it: the action entries, the chain entries, the rows' compiled conditions, and the human's need levels. The
+decision (`AIDecisionSystem`) and the chain runner (`ActionSystem`) read them when a creature decides and acts.
 
 A need is a `<need>` entry of a behavior, with its three levels and how its level moves (`<drains>` or
 `<setBy>`), and a creature has the needs of the behaviors it includes, each with the `<moodCost>` its
@@ -252,9 +256,10 @@ shape. A thought source's `action` names an action entry by its id (`human/eat`,
 by its id (`hunger`); once both have loaded, `ThoughtTypes::resolveEntries` resolves each, and one that names no
 action, names an action group, or names no need a behavior or creature brings is an error (`[thoughts]
 events.xml: thought 'ate_good_meal' source 1: no action is called 'human/eats'`).
-Conditions (`when`, `per`) and skill names (`skill`, `<work rate>`) are kept as written and checked by
-nothing at load: the conditions wait on the vocabulary owning the loaded need ids, and no loaded config
-declares the skills.
+A row's conditions (`when`, and a low-mood weight's `per`) are compiled against the frozen vocabulary once the
+colonist rules have loaded (`conditions::compileRowConditions`, libs/sim/conditions/RowConditions.h), and one that does
+not parse is an error naming the entry and the row. Skill names (`skill`, `<work rate>`) are kept as written and
+checked by nothing at load: no loaded config declares the skills.
 
 The human's traits and attributes, then `conditions/` and `thoughts/`, load through
 `ecs::loadColonistRules(configRoot, human, library)` (libs/sim/ecs/ColonistRules.h), stopping at the first stage
@@ -344,8 +349,9 @@ shipped entry's full id is the duplicate-id error ([Queries and chains](./querie
 `assets::loadWorkConfig(configRoot, human)` (libs/assets/assets/WorkConfig.h) clears the work-config
 registries (PriorityConfig, ConstructionRegistry, MoodConfig,
 MemoryConfig, and ConfigValidator's errors), loads them from `configRoot` in the order above, checks that
-the arbitration file's ladder has `survival` and the six rungs the decision ranks on (`critical_need`,
-`player_order`, `committed_work`, `ordinary_need`, `opportunistic_work`, `idle`), the six in that order, loads construction, then mood and memory
+the arbitration file's ladder has `survival` and the nine rungs the decision ranks on (`critical_need`, `low_mood`,
+`player_order`, `urgent_need`, `own_unfinished_work`, `committed_work`, `ordinary_need`, `opportunistic_work`, `idle`), the
+nine in that order, loads construction, then mood and memory
 from the human's one `<Mood>` and one `<Memory>` file (its caller has already refused none, or more than
 one), and cross-validates. It returns every error as a string; an empty list means the config is loaded. It
 needs no GL and no scene.
@@ -361,6 +367,9 @@ world_sim::GameConfigLoad config = world_sim::loadGameConfig("assets/config", "a
 worldState->colonistRules = std::move(config.rules);
 worldState->entries = std::move(config.entries);
 worldState->actionEntries = std::move(config.actions);
+worldState->chainEntries = std::move(config.chains);
+worldState->rowConditions = std::move(config.rowConditions);
+worldState->needLevels = config.needLevels;
 if (!config.errors.empty()) {
     fail(std::move(config.errors));
     return;
