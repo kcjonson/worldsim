@@ -25,7 +25,7 @@ and at normal speed a game minute is a real second), so each step sets up with t
 Steps 3 and 4 are the exception on purpose: Eve is left to start her gathering walk before her
 Hunger is set, because turning hungry on the way to a bush is the case they check. Step 4 sets her
 Hunger straight after the resume, with no wait: a colonist with no task decides on the first frame
-after the resume and again every 0.5 s, and her meal goes to the nearest food she knows, so a wait
+after the resume and again every 0.5 s, and her meal goes to the best food she knows (the nearest, while it is all berries), so a wait
 lets her walk nearer a bush than the storage container, and eating at that bush is then correct, not a failure.
 On a retry, spawn only a new colonist beside the existing storage container: don't spawn a second storage container or give more
 berries. Identify her by id (the name stays `Eve`), note the storage container's current `Berry` count, and expect it
@@ -65,9 +65,23 @@ rely on).
 
 9. Set her Hunger to 20 again: she eats the second stew, and no second `ate_good_meal` arrives in `thoughts.recent` (it is non-stacking and already held, so this meal folds into the held one).
 
-10. Pause. Pick a valid spot at least 60 m from every storage container so far, `GX, GY`, with `GX+2` and `GX-6` valid too. Spawn a `StorageBox` 2 m east (`/api/dev/spawn?def=StorageBox&at=<GX+2>,<GY>&n=1&scatter=0`) and give it 4 berries (`/api/dev/give?material=Berry&n=4&where=storage&at=<GX+2>,<GY>`), a second `StorageBox` 6 m west with 2 Mushroom Stew (`at=<GX-6>,<GY>`, `material=MushroomStew&n=2`), and Picky between them (`/api/dev/colonist?at=<GX>,<GY>&name=Picky`). Resume, wait about 1.5 s so she has seen what is around her (a colonist made hungry the frame she spawns decides before she has seen anything), then set her Hunger to 40: she walks past the berries to the stew (3 - 0.6 against 2 - 0.2), `what=storage` shows the stew box drop to 1 and the berry box stay at 4, and she eats it (Hunger past 95, `ate_good_meal` held).
+10. Picky walks past berries to better food. Pick a valid spot `GX, GY` at least 60 m from every storage container so far, with `GX+2` and `GX-6` valid too.
+    - Pause (`/api/control?action=pause`).
+    - Spawn the berry box 2 m east: `/api/dev/spawn?def=StorageBox&at=<GX+2>,<GY>&n=1&scatter=0`, then `/api/dev/give?material=Berry&n=4&where=storage&at=<GX+2>,<GY>`.
+    - Spawn the stew box 6 m west: `/api/dev/spawn?def=StorageBox&at=<GX-6>,<GY>&n=1&scatter=0`, then `/api/dev/give?material=MushroomStew&n=2&where=storage&at=<GX-6>,<GY>`.
+    - Spawn Picky between them: `/api/dev/colonist?at=<GX>,<GY>&name=Picky`, and read her `id` from `what=colonists`.
+    - Resume and wait about 1.5 s, so she has seen what is around her (a colonist made hungry the frame she spawns decides before she has seen anything).
+    - Set her Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): she walks past the berry box to the stew box (3 - 0.6 against 2 - 0.2).
+    - Read `what=storage`: the stew box holds 1 and the berry box still 4. Read `what=colonists`: her Hunger is past 95 and `ate_good_meal` is held.
 
-11. Pause. At a valid spot `HX, HY` at least 60 m from every storage container so far, the same again with Plain (`name=Plain`), the berries 2 m east and the stew 20 m west (`at=<HX-20>,<HY>`). Resume, wait about 1.5 s, then set his Hunger to 40: the stew is 8 m past what its quality is worth, so he eats berries (from the box or a nearer bush) and the stew box stays at 2.
+11. Plain eats nearer berries over stew too far off. Pick a valid spot `HX, HY` at least 60 m from every storage container so far, with `HX+2` and `HX-20` valid too.
+    - Pause (`/api/control?action=pause`).
+    - Spawn the berry box 2 m east: `/api/dev/spawn?def=StorageBox&at=<HX+2>,<HY>&n=1&scatter=0`, then `/api/dev/give?material=Berry&n=4&where=storage&at=<HX+2>,<HY>`.
+    - Spawn the stew box 20 m west: `/api/dev/spawn?def=StorageBox&at=<HX-20>,<HY>&n=1&scatter=0`, then `/api/dev/give?material=MushroomStew&n=2&where=storage&at=<HX-20>,<HY>`.
+    - Spawn Plain between them: `/api/dev/colonist?at=<HX>,<HY>&name=Plain`, and read his `id` from `what=colonists`.
+    - Resume and wait about 1.5 s.
+    - Set his Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): the stew is 8 m past what its quality is worth, so he eats berries, from the berry box or a nearer bush.
+    - Read `what=storage` once his Hunger is past 95: the stew box still holds 2.
 
 ---
 

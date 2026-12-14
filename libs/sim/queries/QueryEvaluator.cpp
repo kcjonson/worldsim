@@ -1222,7 +1222,7 @@ namespace queries {
 				if (row.kind == assets::FactRowKind::Weigh) {
 					const float weighed = evaluator.rowWeights[index] * itemFact(row.fact, candidate);
 					score += weighed;
-					apartFromDistance += row.fact == fact::kDistance ? 0.0F : weighed;
+					apartFromDistance += kFactSpecs[row.fact].measuresDistance ? 0.0F : weighed;
 				} else if (row.kind == assets::FactRowKind::Prefer && !candidate.fallback && !below) {
 					below = beyondLine(itemFact(row.fact, candidate), row);
 				}
