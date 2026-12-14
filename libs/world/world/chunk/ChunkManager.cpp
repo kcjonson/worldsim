@@ -39,6 +39,9 @@ namespace world {
 		}
 
 		bool coordLess(const ChunkCoordinate& a, const ChunkCoordinate& b) {
+			if (a.sheet != b.sheet) {
+				return a.sheet < b.sheet;
+			}
 			return a.y != b.y ? a.y < b.y : a.x < b.x;
 		}
 
@@ -126,9 +129,10 @@ namespace world {
 	std::vector<Chunk*> ChunkManager::getLoadedChunks() {
 		std::vector<Chunk*> result;
 		result.reserve(chunks.size());
-		for (auto& [coord, chunk] : chunks) {
+		for (const auto& [coord, chunk] : chunks) {
 			result.push_back(chunk.get());
 		}
+		std::sort(result.begin(), result.end(), [](const Chunk* a, const Chunk* b) { return coordLess(a->coordinate(), b->coordinate()); });
 		return result;
 	}
 
@@ -138,6 +142,7 @@ namespace world {
 		for (const auto& [coord, chunk] : chunks) {
 			result.push_back(chunk.get());
 		}
+		std::sort(result.begin(), result.end(), [](const Chunk* a, const Chunk* b) { return coordLess(a->coordinate(), b->coordinate()); });
 		return result;
 	}
 
