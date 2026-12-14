@@ -16,8 +16,13 @@
 #include <ecs/components/Colonist.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
+#include <assets/ConstructionRegistry.h>
+#include <ecs/components/Room.h>
 #include <ecs/components/StructureBlueprint.h>
+#include <ecs/components/StructureHealth.h>
 #include <ecs/components/Task.h>
+
+#include "scenes/game/world/construction/DrawingStatusHint.h"
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -262,6 +267,183 @@ namespace world_sim {
 		panel = adaptFloorRemoval(world, topology, selection, cancel);
 		EXPECT_FALSE(hasSlot(panel, "Cancel")) << "the floor is being taken up: it finishes";
 		EXPECT_EQ(textOf(panel, "State"), "Removing floor");
+	}
+
+	namespace {
+
+		std::vector<std::string> buttonsOf(const PanelContent& content) {
+			std::vector<std::string> labels;
+			for (const InfoSlot& slot : content.slots) {
+				if (const auto* button = std::get_if<ActionButtonSlot>(&slot); button != nullptr) {
+					labels.push_back(button->label);
+				}
+			}
+			return labels;
+		}
+
+	} // namespace
+
+	// The structure panels read the shipped construction config (materials.xml) for their material fields.
+	class StructurePanelTest : public SelectionAdapterTest {
+	  protected:
+		void SetUp() override {
+			SelectionAdapterTest::SetUp();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+			const auto made = topology.commitFoundation(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+			ASSERT_TRUE(made.ok());
+			foundation = made.id;
+			foundationEntity = structureEntity(ecs::StructureBlueprint{});
+			topology.setEntity(foundation, foundationEntity);
+		}
+		void TearDown() override {
+			assets::ConstructionRegistry::Get().clear();
+			SelectionAdapterTest::TearDown();
+		}
+
+		ecs::EntityID structureEntity(const ecs::StructureBlueprint& blueprint) {
+			const ecs::EntityID entity = world.createEntity();
+			world.addComponent<ecs::StructureBlueprint>(entity, blueprint);
+			world.addComponent<ecs::StructureHealth>(entity, ecs::StructureHealth{.hp = kHitPoints, .maxHp = kHitPoints});
+			return entity;
+		}
+
+		void build(ecs::EntityID entity) {
+			auto* blueprint = world.getComponent<ecs::StructureBlueprint>(entity);
+			blueprint->phase = ecs::StructureBlueprint::BuildPhase::Complete;
+			blueprint->workTotal = kWork;
+			blueprint->workDone = kWork;
+		}
+
+		static constexpr float kHitPoints = 320.0F;
+		static constexpr float kWork = 40.0F;
+
+		construction::ConstructionWorld topology;
+		construction::FoundationId		foundation = construction::kInvalidFoundation;
+		ecs::EntityID					foundationEntity = ecs::kInvalidEntity;
+	};
+
+	// A wall blueprint no work has gone into reads Cancel; one with build work done, or built, reads Demolish segment.
+	// A built wall reads its hit points, its preset's insulation, and its material's flammability.
+	TEST_F(StructurePanelTest, TheWallPanelReadsCancelOnABlueprintAndItsMaterialOnceBuilt) {
+		const auto wall = topology.commitSegment({1000, 1000}, {5000, 1000}, "Wood", "Standard", foundation, topology.version());
+		ASSERT_TRUE(wall.ok());
+		const ecs::EntityID entity = structureEntity(ecs::StructureBlueprint{.workTotal = kWork});
+		ASSERT_TRUE(topology.setSegmentEntity(wall.id, entity));
+
+		PanelContent panel = adaptWallSegment(world, topology, {wall.id});
+		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"Cancel"});
+		EXPECT_EQ(textOf(panel, "Hit points"), "(none)") << "a blueprint has no hit points to read";
+
+		world.getComponent<ecs::StructureBlueprint>(entity)->phase = ecs::StructureBlueprint::BuildPhase::UnderConstruction;
+		world.getComponent<ecs::StructureBlueprint>(entity)->workDone = 1.0F;
+		EXPECT_EQ(buttonsOf(adaptWallSegment(world, topology, {wall.id})), std::vector<std::string>{"Demolish segment"})
+			<< "work done is torn down, not cancelled";
+
+		build(entity);
+		ASSERT_TRUE(topology.setSegmentState(wall.id, construction::FoundationState::Built));
+		panel = adaptWallSegment(world, topology, {wall.id});
+		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"Demolish segment"});
+		EXPECT_EQ(textOf(panel, "Hit points"), "320/320");
+		EXPECT_EQ(textOf(panel, "Insulation"), "0.4");
+		EXPECT_EQ(textOf(panel, "Flammability"), "80%");
+	}
+
+	// An opening names the wall it is in; a blueprint reads Cancel, a built one Demolish, its hit points, and its
+	// material's flammability.
+	TEST_F(StructurePanelTest, TheOpeningPanelNamesItsWallAndReadsCancelOnABlueprint) {
+		const auto wall = topology.commitSegment({1000, 1000}, {5000, 1000}, "Wood", "Standard", foundation, topology.version());
+		ASSERT_TRUE(wall.ok());
+		const construction::OpeningId door = topology.addOpening(wall.id, 0.5F, "Door", "Wood", "Regular");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		const ecs::EntityID entity = structureEntity(ecs::StructureBlueprint{.workTotal = kWork});
+		ASSERT_TRUE(topology.setOpeningEntity(door, entity));
+
+		PanelContent panel = adaptOpening(world, topology, {door});
+		EXPECT_EQ(textOf(panel, "Wall"), "Wall #" + std::to_string(wall.id));
+		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"Cancel"});
+		EXPECT_EQ(textOf(panel, "Flammability"), "(none)");
+
+		build(entity);
+		ASSERT_TRUE(topology.setOpeningState(door, construction::FoundationState::Built));
+		panel = adaptOpening(world, topology, {door});
+		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"Demolish"});
+		EXPECT_EQ(textOf(panel, "Hit points"), "320/320");
+		EXPECT_EQ(textOf(panel, "Flammability"), "80%");
+	}
+
+	// A foundation blueprint reads Cancel whichever order its button gives; a built one reads Demolish foundation while
+	// clear and Demolish building while walls stand, with its hit points, beauty, walls, and the rooms its walls bound.
+	TEST_F(StructurePanelTest, TheFoundationPanelReadsCancelOnABlueprintAndItsBuildingOnceBuilt) {
+		const FoundationActions actions{.onDemolish = [] {}, .onDemolishBuilding = [] {}};
+		EXPECT_EQ(buttonsOf(adaptFoundation(world, topology, {foundation}, actions)), std::vector<std::string>{"Cancel"});
+
+		std::vector<construction::SegmentId> walls;
+		const std::vector<geometry::Vec2i64> corners{{1000, 1000}, {5000, 1000}, {5000, 5000}, {1000, 5000}};
+		for (std::size_t index = 0; index < corners.size(); ++index) {
+			const auto wall =
+				topology.commitSegment(corners[index], corners[(index + 1) % corners.size()], "Wood", "Standard", foundation, topology.version());
+			ASSERT_TRUE(wall.ok());
+			walls.push_back(wall.id);
+		}
+		EXPECT_EQ(buttonsOf(adaptFoundation(world, topology, {foundation}, actions)), std::vector<std::string>{"Cancel"})
+			<< "the cascade on a blueprint cancels it and its wall blueprints";
+
+		build(foundationEntity);
+		ASSERT_TRUE(topology.setState(foundation, construction::FoundationState::Built));
+		ASSERT_NE(topology.addOpening(walls.front(), 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
+		const ecs::EntityID roomEntity = world.createEntity();
+		world.addComponent<ecs::Room>(roomEntity, ecs::Room{.roomId = 1, .area = 16.0F, .boundingSegmentIds = walls, .name = "Room 1"});
+		const std::vector<ecs::RoomDetectionSystem::RoomRecord> rooms{{.roomId = 1, .name = "Room 1", .area = 16.0F, .entity = roomEntity}};
+
+		PanelContent panel = adaptFoundation(world, topology, {foundation}, actions, rooms);
+		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"Demolish building"});
+		EXPECT_EQ(textOf(panel, "Hit points"), "320/320");
+		EXPECT_EQ(textOf(panel, "Beauty"), "1 per m\xC2\xB2");
+		EXPECT_EQ(textOf(panel, "Walls"), "4 walls, 1 door");
+		EXPECT_EQ(textOf(panel, "Rooms"), "1");
+		EXPECT_EQ(textOf(panel, "Speed modifier"), "(none)") << "nothing applies it yet";
+
+		for (const construction::SegmentId wall : walls) {
+			ASSERT_TRUE(topology.removeSegment(wall));
+		}
+		panel = adaptFoundation(world, topology, {foundation}, actions, rooms);
+		EXPECT_EQ(buttonsOf(panel), std::vector<std::string>{"Demolish foundation"});
+		EXPECT_EQ(textOf(panel, "Walls"), "none");
+		EXPECT_EQ(textOf(panel, "Rooms"), "0") << "the room's walls are gone";
+	}
+
+	// A room reads its walls' material, the built openings in them counted by type, and the floor they stand on.
+	TEST_F(StructurePanelTest, TheRoomPanelReadsItsWallsOpeningsAndFloor) {
+		build(foundationEntity);
+		ASSERT_TRUE(topology.setState(foundation, construction::FoundationState::Built));
+		std::vector<construction::SegmentId> walls;
+		const std::vector<geometry::Vec2i64> corners{{1000, 1000}, {5000, 1000}, {5000, 5000}, {1000, 5000}};
+		for (std::size_t index = 0; index < corners.size(); ++index) {
+			const auto wall =
+				topology.commitSegment(corners[index], corners[(index + 1) % corners.size()], "Wood", "Standard", foundation, topology.version());
+			ASSERT_TRUE(wall.ok());
+			ASSERT_TRUE(topology.setSegmentState(wall.id, construction::FoundationState::Built));
+			walls.push_back(wall.id);
+		}
+		EXPECT_EQ(builtOpeningsText(walls, topology), "") << "none yet";
+		const construction::OpeningId door = topology.addOpening(walls[0], 0.5F, "Door", "Wood", "Regular");
+		const construction::OpeningId window = topology.addOpening(walls[1], 0.5F, "Window", "Wood", "Regular");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		ASSERT_NE(window, construction::kInvalidOpening);
+		ASSERT_TRUE(topology.setOpeningState(door, construction::FoundationState::Built));
+		EXPECT_EQ(builtOpeningsText(walls, topology), "1 door") << "a window blueprint is no window yet";
+		EXPECT_EQ(builtOpeningsText({walls[1]}, topology), "") << "only the walls asked about";
+
+		const ecs::EntityID roomEntity = world.createEntity();
+		world.addComponent<ecs::Room>(roomEntity, ecs::Room{.roomId = 1, .area = 16.0F, .boundingSegmentIds = walls, .name = "Room 1"});
+		const PanelContent panel =
+			adaptRoom(world, topology, {.roomId = 1, .name = "Room 1", .area = 16.0F, .entity = roomEntity});
+		EXPECT_EQ(textOf(panel, "Area"), "16.0 m\xC2\xB2");
+		EXPECT_EQ(textOf(panel, "Enclosing walls"), "4");
+		EXPECT_EQ(textOf(panel, "Wall material"), "Wood");
+		EXPECT_EQ(textOf(panel, "Openings"), "1 door");
+		EXPECT_EQ(textOf(panel, "Floor material"), "Wood");
+		EXPECT_TRUE(buttonsOf(panel).empty());
 	}
 
 	// The model shows the removal's panel for its selection and hides it once the removal is gone.

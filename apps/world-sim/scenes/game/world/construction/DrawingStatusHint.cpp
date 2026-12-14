@@ -120,6 +120,16 @@ namespace world_sim {
 		return listed(standing, "wall");
 	}
 
+	std::string builtOpeningsText(const std::vector<construction::SegmentId>& walls, const construction::ConstructionWorld& world) {
+		Taken built;
+		for (const construction::Opening& opening : world.openings()) {
+			if (opening.state == construction::FoundationState::Built && std::find(walls.begin(), walls.end(), opening.segment) != walls.end()) {
+				++built.openingsByType[openingTypeWords(opening.type)];
+			}
+		}
+		return listed(built, "wall");
+	}
+
 	std::string cutTakesText(const construction::FoundationModifyResult& result, const construction::ConstructionWorld& world) {
 		if (!result.subtract || result.takenWalls.empty()) {
 			return {};

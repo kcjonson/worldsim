@@ -16,6 +16,7 @@
 
 #include <functional>
 #include <optional>
+#include <span>
 
 namespace world_sim {
 
@@ -25,9 +26,9 @@ using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::s
 /// Convert a Selection variant into panel content.
 /// Returns std::nullopt for NoSelection (panel should hide).
 /// @param constructionWorld Topology store for Foundation/WallSegment selection (nullable).
-/// @param onDemolish Callback for a foundation's Demolish button (nullable).
-/// @param onDemolishWallSegment Callback for a wall segment's Demolish button (nullable).
-/// @param onDemolishOpening Callback for an opening's Demolish button (nullable).
+/// @param onDemolish Callback for a foundation's Demolish foundation (or Cancel) button (nullable).
+/// @param onDemolishWallSegment Callback for a wall segment's Demolish segment (or Cancel) button (nullable).
+/// @param onDemolishOpening Callback for an opening's Demolish (or Cancel) button (nullable).
 [[nodiscard]] std::optional<PanelContent> adaptSelection(
 	const Selection&							   selection,
 	const ecs::World&							   world,
@@ -81,36 +82,42 @@ using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::s
 
 /// Foundation panel action callbacks, each nullable.
 struct FoundationActions {
-	std::function<void()> onDemolish;		  ///< Plain Demolish
+	std::function<void()> onDemolish;		  ///< Demolish foundation, or Cancel on a blueprint
 	std::function<void()> onDemolishBuilding; ///< Cascade Demolish building
 	std::function<void()> onModify;			  ///< Activate Modify on the foundation
 };
 
 /// Convert a selected construction foundation into panel content.
 /// Pulls material/area/state from the ConstructionWorld and build progress from
-/// the ECS StructureBlueprint on the foundation's mirror entity. Buttons are
-/// conditional (ActionButtonSlot has no disabled flag, so a button that doesn't
-/// apply is left out or swapped): Modify on a blueprint or a Built foundation, but
-/// not on one being demolished or on a pending extension, and "Demolish building" (the cascade) in place of "Demolish" while
-/// walls stand on it or its pending extension. An extension blueprint names the
-/// foundation it merges into.
-/// @param world ECS world (for the blueprint component).
+/// the ECS StructureBlueprint on the foundation's mirror entity; a built one reads its
+/// hit points, its material's beauty, the walls and openings on it, and the rooms its
+/// walls bound. Buttons are conditional (ActionButtonSlot has no disabled flag, so a
+/// button that doesn't apply is left out or swapped): Modify on a blueprint or a Built
+/// foundation, but not on one being demolished or on a pending extension, and
+/// "Demolish building" (the cascade) in place of "Demolish foundation" while walls stand
+/// on it or its pending extension; either reads "Cancel" on a blueprint no build work has
+/// gone into (orderDownCancels). An extension blueprint names the foundation it merges into.
+/// @param world ECS world (for the blueprint, health, and room components).
 /// @param constructionWorld Topology store (geometry, material, state, hosted walls).
 /// @param selection The selected foundation.
 /// @param actions Button callbacks (null callbacks drop their button).
+/// @param rooms The room records, for the count of rooms its walls bound.
 [[nodiscard]] PanelContent adaptFoundation(
 	const ecs::World&							   world,
 	const construction::ConstructionWorld& constructionWorld,
 	const FoundationSelection&					   selection,
-	const FoundationActions&					   actions
+	const FoundationActions&					   actions,
+	std::span<const ecs::RoomDetectionSystem::RoomRecord> rooms = {}
 );
 
 /// Convert a selected wall segment into panel content.
 /// Pulls material, thickness preset (name + meters), and length (from the
 /// segment's vertex positions) from the ConstructionWorld, and build state +
 /// progress + delivered/required materials from the ECS StructureBlueprint on the
-/// segment's mirror entity. Emits a Demolish ActionButtonSlot wired to onDemolish.
-/// Mirrors adaptFoundation; the segment (not the chain) is the demolition unit.
+/// segment's mirror entity; a built one reads its hit points, its preset's insulation, and
+/// its material's flammability. Emits an ActionButtonSlot wired to onDemolish, "Cancel" on
+/// a blueprint no build work has gone into and "Demolish segment" otherwise. Mirrors
+/// adaptFoundation; the segment (not the chain) is the demolition unit.
 /// @param world ECS world (for the blueprint component).
 /// @param constructionWorld Topology store (geometry, material, thickness, state).
 /// @param selection The selected wall segment.
@@ -126,10 +133,12 @@ struct FoundationActions {
 );
 
 /// Convert a selected opening (door/window) into panel content.
-/// Pulls type (Door/Window), material, pathable, and build state + progress +
-/// delivered/required materials (from the ECS StructureBlueprint on the opening's
-/// mirror entity) from the ConstructionWorld. Emits a Demolish ActionButtonSlot
-/// wired to onDemolish. Mirrors adaptWallSegment; the opening is the demolition unit.
+/// Pulls type (Door/Window), material, pathable, the wall it is in, and build state +
+/// progress + delivered/required materials (from the ECS StructureBlueprint on the
+/// opening's mirror entity) from the ConstructionWorld; a built one reads its hit points
+/// and its material's flammability. Emits an ActionButtonSlot wired to onDemolish,
+/// "Cancel" on a blueprint no build work has gone into and "Demolish" otherwise. Mirrors
+/// adaptWallSegment; the opening is the demolition unit.
 /// @param world ECS world (for the blueprint component).
 /// @param constructionWorld Topology store (opening type, material, state).
 /// @param selection The selected opening.
@@ -158,11 +167,17 @@ struct FoundationActions {
 
 /// Convert a selected room into read-only panel content. Name + area come from the
 /// RoomDetectionSystem record (the source of truth for room geometry; the Room ECS
-/// component carries no polygon); the enclosing-wall count comes from the Room
-/// component's boundingSegmentIds on the record's mirror entity. Rooms have NO
+/// component carries no polygon); the enclosing walls, their material, the built
+/// openings in them, and the floor material of the foundations they stand on come from
+/// the Room component's boundingSegmentIds on the record's mirror entity. Rooms have NO
 /// demolish action -- only their walls do -- so there are no action callbacks.
 /// @param world ECS world (for the Room component).
+/// @param constructionWorld Topology store (the walls, their openings and host foundations).
 /// @param record The room record resolved by roomId by the caller.
-[[nodiscard]] PanelContent adaptRoom(const ecs::World& world, const ecs::RoomDetectionSystem::RoomRecord& record);
+[[nodiscard]] PanelContent adaptRoom(
+	const ecs::World&							 world,
+	const construction::ConstructionWorld&		 constructionWorld,
+	const ecs::RoomDetectionSystem::RoomRecord& record
+);
 
 } // namespace world_sim
