@@ -592,17 +592,20 @@ namespace {
 			if (geometry::pointInPolygon(point, outline) != geometry::PointInPolygon::Outside) {
 				return 0.0;
 			}
-			const Point here = pointOf(point);
 			for (std::size_t corner = 0; corner < outline.size(); ++corner) {
-				const Point	 from = pointOf(outline[corner]);
-				const Point	 to = pointOf(outline[(corner + 1) % outline.size()]);
-				const Point	 edge{to.x - from.x, to.y - from.y};
-				const double fraction =
-					std::clamp(((here.x - from.x) * edge.x + (here.y - from.y) * edge.y) / (edge.x * edge.x + edge.y * edge.y), 0.0, 1.0);
-				nearest = std::min(nearest, std::hypot(here.x - from.x - edge.x * fraction, here.y - from.y - edge.y * fraction));
+				nearest = std::min(nearest, geometry::distanceToSegment(point, outline[corner], outline[(corner + 1) % outline.size()]));
 			}
 		}
 		return nearest;
+	}
+
+	// How far the farthest corner of `fill` lies outside every one of `outlines`.
+	double farthestOutside(const geometry::Ring& fill, const std::vector<geometry::Ring>& outlines) {
+		double farthest = 0.0;
+		for (const Vec2i64& corner : fill) {
+			farthest = std::max(farthest, distanceOutside(corner, outlines));
+		}
+		return farthest;
 	}
 
 	// A free end beside the corner of a neighbour's walls, or beside the end of its lone seam wall.
@@ -615,20 +618,20 @@ namespace {
 			bool		seamWallAlone = false;
 			bool		openOnTheRight = true;
 
-			[[nodiscard]] bool is(const char* walled, const char* open, double slid, bool alone) const {
+			[[nodiscard]] bool matches(const char* walled, const char* open, double slid, bool alone) const {
 				return std::string(walledPreset) == walled && std::string(openPreset) == open && slide == slid && seamWallAlone == alone;
 			}
 
 			// WOR-1417: a Light free end past the end of a Heavy lone seam wall has nothing to close against at some
 			// turns, and where it closes its wall lies wholly past the seam wall's end, so no ray from it meets that wall.
-			[[nodiscard]] bool lightPastAHeavyLoneSeamWall() const { return is("Heavy", "Light", 0.0, true); }
+			[[nodiscard]] bool lightPastAHeavyLoneSeamWall() const { return matches("Heavy", "Light", 0.0, true); }
 
 			// WOR-1419: a free end level with a thinner lone seam wall's end closes against its side, and the feet of
 			// the free wall's cap reach past the seam wall's end and off both foundations.
 			[[nodiscard]] bool thickerClosingOnALoneSeamWall() const {
-				return is("Light", "Heavy", insetOf("Light") - insetOf("Heavy"), true) ||
-					   is("Light", "Standard", insetOf("Light") - insetOf("Standard"), true) ||
-					   is("Standard", "Heavy", insetOf("Standard") - insetOf("Heavy"), true);
+				return matches("Light", "Heavy", insetOf("Light") - insetOf("Heavy"), true) ||
+					   matches("Light", "Standard", insetOf("Light") - insetOf("Standard"), true) ||
+					   matches("Standard", "Heavy", insetOf("Standard") - insetOf("Heavy"), true);
 			}
 		};
 
@@ -749,12 +752,7 @@ namespace {
 
 		// How far the fill's farthest corner lies outside both foundations.
 		[[nodiscard]] double fillOverrun(const SeamClosure& closure) const {
-			const std::vector<geometry::Ring> foundations{world.get(first)->ring, world.get(second)->ring};
-			double							  farthest = 0.0;
-			for (const Vec2i64& corner : closure.fill) {
-				farthest = std::max(farthest, distanceOutside(corner, foundations));
-			}
-			return farthest;
+			return farthestOutside(closure.fill, {world.get(first)->ring, world.get(second)->ring});
 		}
 
 		// How far the fill's farthest corner lies outside every wall's band: the ground walls stand on.
@@ -765,11 +763,7 @@ namespace {
 					geometry::band(world.getVertex(segment.v0)->pos, world.getVertex(segment.v1)->pos, halfOf(segment.thicknessPreset))
 				);
 			}
-			double farthest = 0.0;
-			for (const Vec2i64& corner : closure.fill) {
-				farthest = std::max(farthest, distanceOutside(corner, bands));
-			}
-			return farthest;
+			return farthestOutside(closure.fill, bands);
 		}
 
 		// Whether the fill holds both corners of `seamWall`'s band at its end `at`: the fill and the band then meet
@@ -790,11 +784,10 @@ namespace {
 	// of it, whatever the two walls' thicknesses and wherever B slides along the seam. Every free end closes but one past
 	// the lone seam wall's end, and the fill and the bands cover every ray from the end to the neighbour's wall. The fill
 	// stands on the walls' ground with A walled whole, and on the foundations beside a lone seam wall no thinner than the
-	// closing one. With A
-	// walled whole an end to end closure takes the corner's wall in line with the free one, never the seam wall. Level,
-	// with the thicknesses alike, it closes end to end with the wall in line, or against the lone seam wall's side with
-	// the foot at its end. Wherever it closes on the lone seam wall's end, the fill meets that wall's band end
-	// whole. The same at every turn.
+	// closing one. With A walled whole an end to end closure takes the corner's wall in line with the free one, never
+	// the seam wall. Level, with the thicknesses alike, it closes end to end with the wall in line, or against the lone
+	// seam wall's side with the foot at its end. Wherever it closes on the lone seam wall's end, the fill meets that
+	// wall's band end whole. The same at every turn.
 	TEST_F(SeamCornerTest, AWallEndBesideTheNeighboursCornerClosesWithNoNotchAtEveryTurn) {
 		std::vector<Layout> layouts;
 		for (const bool seamWallAlone : {false, true}) {
