@@ -512,8 +512,8 @@ namespace {
 	}
 
 	// Is edge e of triangle ti an obstacle edge (one incident face common-knowledge
-	// blocked, the other not, outside the mesh counting as blocked)? Mirrors NavMesh.cpp's
-	// isObstacleEdge.
+	// blocked, the other not, outside the mesh counting as blocked)? Mirrors
+	// isObstacleEdge (CorridorWidth.h).
 	bool obstacleEdge(const NavMesh& m, std::int32_t ti, int e) {
 		bool		 self  = isCkBlocked(m.triangles[ti].faceBlocker);
 		std::int32_t nb	   = m.triangles[ti].neighbor[e];

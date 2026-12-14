@@ -324,7 +324,7 @@ TEST(RouteQueue, AnswerSlicesRepeatAndFollowTheSharingRule) {
 
 	const RouteAnswer alone = scenario(0, 0, true).answers.begin()->second;
 	ASSERT_EQ(alone.outcome, RouteOutcome::Routed);
-	ASSERT_LT(alone.path.nodesExpanded, static_cast<std::int64_t>(kRouteQuantum) - 1) << "the short route must fit one turn";
+	ASSERT_LT(alone.path.work, kRouteQuantum - 1) << "the short route must fit one turn";
 	EXPECT_EQ(alone.slice, 1U);
 	for (const int ahead : {0, 3, 8}) {
 		for (const int behind : {0, 5, 30}) {

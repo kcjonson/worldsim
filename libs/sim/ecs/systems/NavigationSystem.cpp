@@ -1098,9 +1098,9 @@ namespace ecs {
 			}
 			RouteStats& s = routeStatsTotal;
 			++s.slices;
-			s.sliceExpansions += spent;
-			s.lastSliceExpansions = spent;
-			s.maxSliceExpansions  = std::max(s.maxSliceExpansions, spent);
+			s.sliceWork += spent;
+			s.lastSliceWork = spent;
+			s.maxSliceWork  = std::max(s.maxSliceWork, spent);
 			s.lastSliceMs		  = sliceMs;
 			s.maxSliceMs		  = std::max(s.maxSliceMs, sliceMs);
 		}

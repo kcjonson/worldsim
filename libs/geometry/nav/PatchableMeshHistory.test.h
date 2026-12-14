@@ -72,6 +72,9 @@ namespace geometry::nav::testdata {
 				hash.add(tri.edgeProvenance[corner]);
 				hash.add(tri.edgeOpening[corner]);
 				hash.add(tri.edgePairWidthMm[corner]);
+				hash.add(tri.edgePairWallWidthMm[corner]);
+				hash.add(tri.edgePairWallWidthBlocker[corner]);
+				hash.add(tri.apexWallBlocker[corner]);
 				hash.add(tri.edgeClearWidthMm[corner]);
 				for (const EdgeSource& source : mesh.edgeSources(t, e)) {
 					hash.add(source.ring);
@@ -81,6 +84,7 @@ namespace geometry::nav::testdata {
 			}
 			hash.add(tri.faceBlocker);
 			hash.add(tri.faceOpening);
+			hash.add(tri.wallWidthBlockerIsDoor);
 			for (const RingId ring : mesh.cover(t)) {
 				hash.add(ring);
 			}

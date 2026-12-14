@@ -32,6 +32,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <set>
 #include <string>
 #include <tuple>
@@ -1178,4 +1179,152 @@ TEST(NavInputBuilder, Water_GeneratedLakeAcrossChunkSeamHasNoGap) {
 			EXPECT_FALSE(geometry::nav::isFloorFace(t)) << "floor inside the lake at the chunk seam";
 		}
 	});
+}
+
+
+namespace {
+
+	// A base as the game builds one: a three by two grid of 4 m rooms sharing walls (L corners,
+	// T and X junctions), each 4 m wall built on its own so the junctions are rings of their own,
+	// some walls left out, some with doors, and three stub walls off grid vertices into the rooms.
+	// The walls go through extractWalls and appendSeamClosures, the game's own input path; built on
+	// no foundation, they have no seam closures.
+	struct BuildingLayout {
+		NavMeshInput										 input;
+		std::vector<SegmentId>								 walls;
+		std::vector<OpeningId>								 doors;
+		std::vector<std::pair<Vec2i64, Vec2i64>>			 centrelines;
+	};
+
+	BuildingLayout buildingLayout(std::uint32_t seed, bool withDoors) {
+		std::mt19937	  rng(seed);
+		BuildingLayout	  out;
+		ConstructionWorld cw;
+		auto			  wall = [&](Vec2i64 a, Vec2i64 b) {
+			 SegmentCommitResult r = cw.commitSegment(a, b, "Wood", "Standard", kInvalidFoundation, cw.version());
+			 if (!r.ok()) {
+				 return;
+			 }
+			 for (SegmentId id : r.createdSegments) {
+				 cw.setSegmentState(id, FoundationState::Built);
+				 out.walls.push_back(id);
+			 }
+			 out.centrelines.push_back({a, b});
+			 if (withDoors && rng() % 100 < 35) {
+				 const float		 along = 0.3F + 0.4F * static_cast<float>(rng() % 1000) / 1000.0F;
+				 const OpeningId door  = cw.addOpening(r.id, along, "Door", "Wood", "Regular");
+				 if (door != construction::kInvalidOpening && cw.setOpeningState(door, FoundationState::Built)) {
+					 out.doors.push_back(door);
+				 }
+			 }
+		};
+		for (const std::int64_t y : {0, 4000, 8000}) {
+			for (const std::int64_t x : {0, 4000, 8000}) {
+				if (rng() % 100 >= 15) {
+					wall({x, y}, {x + 4000, y});
+				}
+			}
+		}
+		for (const std::int64_t x : {0, 4000, 8000, 12000}) {
+			for (const std::int64_t y : {0, 4000}) {
+				if (rng() % 100 >= 15) {
+					wall({x, y}, {x, y + 4000});
+				}
+			}
+		}
+		for (int stub = 0; stub < 3; ++stub) {
+			const std::int64_t x	  = 4000 * static_cast<std::int64_t>(rng() % 4);
+			const std::int64_t y	  = 4000 * static_cast<std::int64_t>(rng() % 3);
+			const std::int64_t length = 1500 + static_cast<std::int64_t>(rng() % 1500);
+			switch (rng() % 4) {
+				case 0:
+					if (x < 12000) {
+						wall({x, y}, {x + length, y});
+					}
+					break;
+				case 1:
+					if (x > 0) {
+						wall({x, y}, {x - length, y});
+					}
+					break;
+				case 2:
+					if (y < 8000) {
+						wall({x, y}, {x, y + length});
+					}
+					break;
+				default:
+					if (y > 0) {
+						wall({x, y}, {x, y - length});
+					}
+					break;
+			}
+		}
+		out.input.polygons.push_back(borderRing({-3000, -3000}, {15000, 11000}));
+		extractWalls(cw, ConstructionRegistry::Get(), out.input.polygons, out.input.doors);
+		appendSeamClosures(cw, out.input.polygons);
+		return out;
+	}
+
+	// A point of the box round the layout at least 0.5 m from every wall's centreline. Most of the
+	// box is that far from a wall, so a thousand tries always find one.
+	Vec2i64 clearOfWalls(std::mt19937& rng, const BuildingLayout& layout) {
+		for (int attempt = 0; attempt < 1000; ++attempt) {
+			const Vec2i64 point{-2500 + static_cast<std::int64_t>(rng() % 17000), -2500 + static_cast<std::int64_t>(rng() % 13000)};
+			const bool	  tooClose = std::any_of(layout.centrelines.begin(), layout.centrelines.end(), [&](const auto& line) {
+				   return distanceToSegment(planar(point), planar(line.first), planar(line.second)) < 500.0;
+			   });
+			if (!tooClose) {
+				return point;
+			}
+		}
+		ADD_FAILURE() << "no point clear of the walls in a thousand tries";
+		return {-2500, -2500};
+	}
+
+} // namespace
+
+// Bases with junction rings and door spans, the game's walls, and no seam closures (most wall
+// vertices are mixed: the faces round them carry more than one wall). A memory holding every wall
+// and door walks exactly as the truth; with no doors it also does the same work, measuring
+// nothing, since only a door span is measured when every wall there is held. The identity is this
+// fixture's: every door here sits 0.3 to 0.7 along its wall, so solid wall stands at both jambs;
+// at a door span's corner that touches no solid face (a door at a wall's free end) the truth
+// refuses on the stored width while a memory may admit by the free-apex rule.
+TEST_F(NavWallTest, MemoryOfEveryWallInABaseRoutesAsTheTruth) {
+	int reached		 = 0;
+	int mixedApexes	 = 0;
+	for (const bool withDoors : {false, true}) {
+		for (std::uint32_t seed = 0; seed < 8; ++seed) {
+			const BuildingLayout layout = buildingLayout(seed, withDoors);
+			const NavMesh		 mesh	= geometry::nav::buildNavMesh(layout.input);
+			for (const geometry::nav::NavTriangle& triangle : mesh.triangles) {
+				mixedApexes += static_cast<int>(std::count(triangle.apexWallBlocker.begin(), triangle.apexWallBlocker.end(), geometry::nav::kMixedWallsBlocker));
+			}
+			std::unordered_set<std::uint64_t> walls;
+			std::unordered_set<std::uint64_t> openings;
+			for (const SegmentId id : layout.walls) {
+				walls.insert(static_cast<std::uint64_t>(id));
+			}
+			for (const OpeningId id : layout.doors) {
+				openings.insert(static_cast<std::uint64_t>(id));
+			}
+			std::mt19937 rng(seed + 200);
+			for (int pair = 0; pair < 15; ++pair) {
+				const Vec2i64						  from	 = clearOfWalls(rng, layout);
+				const Vec2i64						  to	 = clearOfWalls(rng, layout);
+				const geometry::nav::PathResult truth	 = geometry::nav::pathThrough(mesh, from, to, 300);
+				const geometry::nav::PathResult memory = geometry::nav::pathThrough(mesh, from, to, 300, geometry::nav::BeliefFilter{&walls, &openings});
+				const std::string				  where	 = "seed " + std::to_string(seed) + (withDoors ? " with doors" : "") + " pair " + std::to_string(pair);
+				reached += truth.reachable ? 1 : 0;
+				EXPECT_EQ(memory.reachable, truth.reachable) << where;
+				EXPECT_EQ(memory.points, truth.points) << where;
+				if (!withDoors) {
+					EXPECT_EQ(memory.work, truth.work) << where;
+					EXPECT_EQ(memory.clearanceSearches, 0) << where;
+				}
+			}
+		}
+	}
+	EXPECT_GT(reached, 120) << "of 240 pairs";
+	EXPECT_GT(mixedApexes, 0);
 }
