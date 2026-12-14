@@ -1049,6 +1049,40 @@ TEST_F(DrawingRillTest, AnOpenEndWaitsOnlyForAClosingWallOnBuildableGround) {
 	}
 }
 
+// The same room at the edge of what is seen: its last wall is on seen ground and the wall back to its first point
+// crosses into unexplored ground, so the open end waits only while that ground is seen. The pointer holds still while
+// the ground changes under the close, and the next move with it reads the ground as it is now.
+TEST_F(DrawingVisibilityTest, AnOpenEndReadsTheClosingWallsGroundAsItIsNow) {
+	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{};
+	const glm::vec2 origin{-world_sim::testing::kSeenRadiusMeters - 0.5F, 0.0F};
+	seen.camera.setPosition({origin.x + 3.0F, origin.y + 2.0F});
+	const auto foundation = drawing->world().commitFoundation(
+		std::vector<cedar::Vec2>{{origin.x - 1.0F, origin.y - 1.0F}, {origin.x + 8.0F, origin.y - 1.0F}, {origin.x + 8.0F, origin.y + 6.0F}, {origin.x - 1.0F, origin.y + 6.0F}},
+		"Wood"
+	);
+	ASSERT_TRUE(foundation.ok());
+	drawing->world().setState(foundation.id, construction::FoundationState::Built);
+	seen.visibility.setRevealed(true);
+	drawing->activateWallTool();
+	for (const glm::vec2 corner : {glm::vec2{0.0F, 0.0F}, glm::vec2{6.0F, 0.0F}, glm::vec2{6.0F, 4.0F}, glm::vec2{1.0F, 4.0F}}) {
+		click(origin + corner);
+	}
+	ASSERT_EQ(drawing->status().pointCount, 4) << (toasts.empty() ? "" : toasts.back().second);
+	const glm::vec2 openEnd = origin + glm::vec2{1.0F, 0.75F};
+	ASSERT_TRUE(seen.visibility.isSeen(openEnd)) << "the last wall is on seen ground";
+	ASSERT_FALSE(seen.visibility.isSeen(origin)) << "the closing wall reaches unexplored ground";
+
+	hover(openEnd);
+	EXPECT_TRUE(drawing->status().valid) << "all seen: " << drawing->status().message;
+	seen.visibility.setRevealed(false);
+	hover(openEnd);
+	EXPECT_FALSE(drawing->status().valid) << "the close's ground no longer seen";
+	EXPECT_EQ(drawing->status().message, "walls too close");
+	seen.visibility.setRevealed(true);
+	hover(openEnd);
+	EXPECT_TRUE(drawing->status().valid) << "the close's ground seen again: " << drawing->status().message;
+}
+
 // A trunk standing just outside the foundation with its foot over the edge is the foundation's to clear, so a wall
 // along that edge reads valid and is placed: only the terrain refuses a wall.
 TEST_F(DrawingFordTest, AWallAlongAnEdgeATrunkReachesOverIsPlaced) {
@@ -5248,6 +5282,7 @@ TEST_F(DrawingWallChainTest, ABentChainRunsAlongAStandingWallAtTheLeastClearance
 	ASSERT_TRUE(foundation.ok());
 	drawing->world().setState(foundation.id, construction::FoundationState::Built);
 	drawing->activateWallTool();
+	// A 24 m by 14 m room on the 32 m by 22 m foundation, its walls' centrelines 0.102 m in from the room's edges.
 	const float halfWidth = 11.898F;
 	const float halfDepth = 6.898F;
 	for (const glm::vec2 corner :

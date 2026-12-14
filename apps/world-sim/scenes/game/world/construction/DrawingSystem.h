@@ -738,11 +738,18 @@ namespace world_sim {
 		/// builds) or at the last pair's (AtTheLastPairsRefusal: a move asks only why its point is
 		/// refused); the counts then cover what was found by then.
 		enum class WallCommitStop { Never, AtTheLastPairsRefusal, AtAnyRefusal };
+		/// A closing wall whose ground a commit read, and what the ground answered.
+		struct CloseGround {
+			cedar::Vec2 from;
+			cedar::Vec2 to;
+			bool		 buildable = false;
+		};
 		struct WallChainCommit {
 			int						 committed = 0; // segments created, a split counting each part
 			int						 rejected = 0;	// pairs skipped
 			std::string				 firstRefusal;	// why the first skipped pair was, empty when none was
 			std::vector<std::string> refusals;		// why each pair was skipped, by index, empty for one committed
+			std::vector<CloseGround> closesAsked;	// the closes from the open end whose ground the verdict hangs on
 		};
 		[[nodiscard]] WallChainCommit commitWallSegments(
 			const construction::ConstructionWorld& from,
@@ -755,15 +762,22 @@ namespace world_sim {
 		) const;
 
 		/// Whether the open chain `chain` on `world` could close from its last point to its first
-		/// right now, legal in every respect: the closing wall's ground (placementRefusal), the closing point's checks (validateWallPoint, so its
+		/// right now, legal in every respect: the closing wall's ground (placementRefusal, added to
+		/// `closesAsked` with its answer), the closing point's checks (validateWallPoint, so its
 		/// length, the corners at both its ends, no crossing) and every pair of the closed chain
 		/// built, the clearance judged with nothing waiting.
 		[[nodiscard]] bool closesFromTheOpenEnd(
 			const construction::ConstructionWorld& world,
 			const std::vector<cedar::Vec2>&		   chain,
 			const assets::ThicknessPreset&		   preset,
-			construction::FoundationId			   host
+			construction::FoundationId			   host,
+			std::vector<CloseGround>&			   closesAsked
 		) const;
+
+		/// Whether every close in `closesAsked` stands on ground that still answers as it did. The ground (player
+		/// visibility, the nav mesh) can change under a still pointer, so a memo holding a verdict that read it
+		/// asks it again on every move, as closeVerdict reads the ground every time.
+		[[nodiscard]] bool closesStillAnswer(const std::vector<CloseGround>& closesAsked) const;
 
 		/// commitWallSegments without the rules that judge the chain whole: each pair not named in
 		/// `judgedRefusals` through validateWallSpan and commitSegment. A named pair is skipped with
@@ -884,6 +898,7 @@ namespace world_sim {
 			construction::ValidationResult validation;								 // validateWallPoint on the host; ok without a preset
 			// Why the chain with the point added skips a pair the chain without it builds, when the point is valid.
 			std::string commitRefusal;
+			std::vector<CloseGround> closesAsked; // the ground commitRefusal read
 		};
 
 		/// The wall snap of `pointer` after `chain`, its foundation hits and the walls it joins kept to
@@ -1020,6 +1035,7 @@ namespace world_sim {
 		construction::ValidationResult	snapMemoValidation_;
 		std::optional<CloseVerdict>		snapMemoClosedShape_; // closedShapeCheck(), filled when first needed
 		std::string						snapMemoWallCommitRefusal_; // wallCommitRefusal_ as the memo's snap found it
+		std::vector<CloseGround>		snapMemoClosesAsked_;		// the ground snapMemoWallCommitRefusal_ read
 		construction::FoundationId		snapMemoWallPointHost_ = construction::kInvalidFoundation; // wallPointHost_ as the memo's snap found it
 		std::uint64_t					snapEvaluationCount_ = 0;
 
@@ -1100,6 +1116,7 @@ namespace world_sim {
 			SnapMemoKey				   key;
 			construction::FoundationId foundation = construction::kInvalidFoundation;
 			WallPointCheck			   check;
+			std::vector<CloseGround>   closesAsked; // the ground every home's check read on the way to the choice
 		};
 		std::optional<WallHomeChoice> wallHomeChoice_;
 
