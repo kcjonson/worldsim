@@ -166,8 +166,8 @@ On a shared edge between two snapped foundations there is no co-ownership. The w
 
 Each foundation's walls are inset from its edge, so two walls meeting across the line where two foundations touch (the **seam**) never quite touch: they stop a wall thickness or so apart. Where they meet as a player means them to, the gap between them is **closed** and is solid, for rooms and for walking, though nothing is drawn there and sight passes through it. Four meetings close:
 
-- Two wall ends facing each other across the seam, each at the seam on its own foundation: two squares walled on their three outer sides make one room, the top walls ending 0.204 m apart under 0.2 m walls.
-- A wall end against the side of the neighbour's wall along the seam: one square walled on all four sides and its neighbour on three make two rooms, the seam wall the second room's fourth side, and a door in that wall joins them.
+- Two wall ends facing each other across the seam, each at the seam on its own foundation: two squares walled on their three outer sides make one room, the top walls ending 0.204 m apart under 0.2 m walls. A square walled on three sides beside one walled on all four makes two rooms the same way, its wall ends meeting the neighbour's corners, and a door in the wall between them joins them.
+- A wall end against the side of the neighbour's wall along the seam: a square walled on its three outer sides, beside a neighbour whose one wall runs along the seam, is a room, the neighbour's wall its fourth side.
 - Two walls back to back along the seam, one on each side: two rooms, and the few millimetres between the walls are solid, closed off at both ends of the stretch the walls share, so it opens no room onto another and is no room itself.
 - Two foundations touching at a corner only, each with a wall ending at that corner: the pinch between the two corners is solid. Two by two, or three foundations at a point, every corner closes and each foundation walled whole is its own room, whichever walls the player draws first.
 
