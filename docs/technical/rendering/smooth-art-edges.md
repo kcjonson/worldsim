@@ -2,7 +2,9 @@
 
 **Epic:** WOR-1382 (Smooth edges on all game art: trees, plants, items, and colonists drawn without stair-steps)
 **Engine change it builds on:** draft kcjonson/cedar#1 (Edge coverage for instanced meshes) and its test scene, draft kcjonson/salal#104 (Sandbox: mesh edge scene). Neither is merged or tagged.
-**Status:** design. Nothing here is built. Read against `main` at `9c27bf3fc`, salal `v0.45.0` (`fdeab22`), cedar `v0.1.0` (`f366920`), and cedar's branch `feat/instanced-edge-coverage` at `2fc5462`, on 2026-12-13.
+**Status:** stopped by Kevin on 2026-12-14 after the first test (11.1), and not built. Both methods were tried on game art: whole-screen multisampling read as blur and did nothing for buildings, and per-shape bands softened only the outlines of colonists and items, not worth the engine chain. What was built, what each looked like, and each decision are in the [development log entry](../../development-log/entries/2026-12-14-smooth-art-edges-stopped.md). The rest of this document is the design as it stood.
+
+**Status before the test:** design. Nothing here is built. Read against `main` at `9c27bf3fc`, salal `v0.45.0` (`fdeab22`), cedar `v0.1.0` (`f366920`), and cedar's branch `feat/instanced-edge-coverage` at `2fc5462`, on 2026-12-13.
 
 How every piece of game art gets an edge that is one screen pixel soft at any zoom: where art becomes triangles today, the three routes those triangles take to the screen, what the parked engine change does and what it asks of the code that builds a mesh, the two methods that could deliver the look and the test that picks one, the rules for the geometry, what the sim reads from a mesh and must keep reading unchanged, the cost, the releases and who approves them, and the order to build it in. Section 18 says where each number comes from and what was not read.
 
