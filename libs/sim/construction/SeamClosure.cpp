@@ -265,21 +265,76 @@ namespace construction {
 			return past.sign() > 0 ? AgainstEnd::Past : AgainstEnd::Short;
 		}
 
+		// The foot of a free end on a partner's centre line: the partner's end it is level with, else the rounded foot;
+		// nullopt when it falls past either end.
+		std::optional<Vec2i64> footOnPartner(const Vec2i64& point, const Vec2i64& start, const Vec2i64& end) {
+			const AgainstEnd atStart = againstEnd(point, start, end);
+			const AgainstEnd atEnd = againstEnd(point, end, start);
+			if (atStart == AgainstEnd::Past || atEnd == AgainstEnd::Past) {
+				return std::nullopt;
+			}
+			if (atStart == AgainstEnd::Level) {
+				return start;
+			}
+			if (atEnd == AgainstEnd::Level) {
+				return end;
+			}
+			return footOnLine(point, start, end);
+		}
+
+		// Sign of cos squared between `direction` and `first` less that between `direction` and `second`: positive when
+		// `first` is more in line with it. Compared as dot(direction, first)^2 |second|^2 against
+		// dot(direction, second)^2 |first|^2, both times |second|^2 so compareSquareToProduct takes them. With every
+		// component under 2^30 mm (over a thousand kilometres, far past any wall) each dot and squared length is under
+		// 2^61 and fits an int64, and each of the three products is under 2^122 and fits an Int128.
+		int inLineOrder(const Vec2i64& direction, const Vec2i64& first, const Vec2i64& second) {
+			const auto dotOf = [](const Vec2i64& one, const Vec2i64& other) {
+				return one.x * other.x + one.y * other.y;
+			};
+			const std::int64_t firstDot = dotOf(direction, first);
+			const std::int64_t secondDot = dotOf(direction, second);
+			const std::int64_t firstLengthSquared = dotOf(first, first);
+			const std::int64_t secondLengthSquared = dotOf(second, second);
+			return Int128::compareSquareToProduct(
+				Int128::product(firstDot, secondLengthSquared),
+				Int128::product(secondDot, secondDot),
+				Int128::product(firstLengthSquared, secondLengthSquared)
+			);
+		}
+
 		// One partner a free end could close against.
 		struct EndCandidate {
 			Int128			 distanceSquared;
 			Vec2i64			 target;
 			SeamClosureShape shape = SeamClosureShape::EndToEnd;
-			Vec2i64			 partnerFarEnd; // breaks a tie between walls meeting at one partner end
 			std::size_t		 partner = 0;
 			VertexId		 partnerEnd = kInvalidVertex;
 		};
 
-		bool closerCandidate(const EndCandidate& first, const EndCandidate& second) {
+		// The nearer target, then the lower target point, then end to end before end against the side, then the
+		// partner more in line with the free wall running along `outward`, then the lower segment id. Where a corner's
+		// two walls give the same target at the same distance the wall in line with the free one takes it whatever
+		// the turn.
+		bool closerCandidate(
+			const std::vector<StandingWall>& walls,
+			const Vec2i64&					 outward,
+			const EndCandidate&				 first,
+			const EndCandidate&				 second
+		) {
 			if (first.distanceSquared != second.distanceSquared) {
 				return first.distanceSquared < second.distanceSquared;
 			}
-			return std::tie(first.target, first.shape, first.partnerFarEnd) < std::tie(second.target, second.shape, second.partnerFarEnd);
+			if (std::tie(first.target, first.shape) != std::tie(second.target, second.shape)) {
+				return std::tie(first.target, first.shape) < std::tie(second.target, second.shape);
+			}
+			const StandingWall& firstPartner = walls[first.partner];
+			const StandingWall& secondPartner = walls[second.partner];
+			const int			order =
+				inLineOrder(outward, firstPartner.end - firstPartner.start, secondPartner.end - secondPartner.start);
+			if (order != 0) {
+				return order > 0;
+			}
+			return firstPartner.id < secondPartner.id;
 		}
 
 		// The walls near the seams, the foundations meeting, and the walls meeting at each vertex: what every closure
@@ -392,8 +447,8 @@ namespace construction {
 			const Vec2i64					 outward = endPoint - otherEnd;
 			const std::array<Vec2i64, 2>	 cap = capCorners(endPoint, otherEnd, wall.half);
 			std::optional<EndCandidate>		 best;
-			const auto						 consider = [&best](const EndCandidate& candidate) {
-				  if (!best || closerCandidate(candidate, *best)) {
+			const auto						 consider = [&](const EndCandidate& candidate) {
+				  if (!best || closerCandidate(scene.walls, outward, candidate, *best)) {
 					  best = candidate;
 				  }
 			};
@@ -407,10 +462,8 @@ namespace construction {
 					for (const bool partnerAtStart : {true, false}) {
 						const Vec2i64 partnerEnd = partnerAtStart ? partner.start : partner.end;
 						const Vec2i64 partnerOther = partnerAtStart ? partner.end : partner.start;
-						// An end level with the partner's end lies beside it, not in front of it: it closes against the
-						// partner's side, if anything, never end to end.
 						if (dot(partnerEnd - endPoint, outward).sign() <= 0 ||
-							againstEnd(endPoint, partnerEnd, partnerOther) != AgainstEnd::Past) {
+							againstEnd(endPoint, partnerEnd, partnerOther) == AgainstEnd::Short) {
 							continue;
 						}
 						const std::int64_t			 reach = (wall.half + kSafetyMm) + (partner.half + kSafetyMm) + kSeamSlackMm;
@@ -422,29 +475,25 @@ namespace construction {
 							{.distanceSquared = dot(partnerEnd - endPoint, partnerEnd - endPoint),
 							 .target = partnerEnd,
 							 .shape = SeamClosureShape::EndToEnd,
-							 .partnerFarEnd = partnerOther,
 							 .partner = partnerIndex,
 							 .partnerEnd = partnerAtStart ? partner.startVertex : partner.endVertex}
 						);
 					}
-					// The foot falls on the partner, or level with one of its ends, which is then the foot.
-					const AgainstEnd atStart = againstEnd(endPoint, partner.start, partner.end);
-					const AgainstEnd atEnd = againstEnd(endPoint, partner.end, partner.start);
-					if (atStart == AgainstEnd::Past || atEnd == AgainstEnd::Past || !flushAlongAnEdge(partner, neighbour.ring)) {
+					if (!flushAlongAnEdge(partner, neighbour.ring)) {
 						continue;
 					}
 					const std::int64_t reach = (wall.half + kSafetyMm) + (kSafetyMm + partner.half) + kSeamSlackMm;
 					if (!geometry::withinDistanceOfSegment(endPoint, partner.start, partner.end, reach)) {
 						continue;
 					}
-					const Vec2i64 foot = atStart == AgainstEnd::Level ? partner.start
-										 : atEnd == AgainstEnd::Level ? partner.end
-																	  : footOnLine(endPoint, partner.start, partner.end);
+					const std::optional<Vec2i64> foot = footOnPartner(endPoint, partner.start, partner.end);
+					if (!foot) {
+						continue;
+					}
 					consider(
-						{.distanceSquared = dot(foot - endPoint, foot - endPoint),
-						 .target = foot,
+						{.distanceSquared = dot(*foot - endPoint, *foot - endPoint),
+						 .target = *foot,
 						 .shape = SeamClosureShape::EndToWallSide,
-						 .partnerFarEnd = partner.end,
 						 .partner = partnerIndex}
 					);
 				}
@@ -456,7 +505,18 @@ namespace construction {
 			std::vector<Vec2i64> points;
 			addCapAndBacking(points, endPoint, otherEnd, wall.half);
 			if (best->shape == SeamClosureShape::EndToEnd) {
-				addCapAndBacking(points, best->target, best->partnerFarEnd, partner.half);
+				addCapAndBacking(points, best->target, best->partnerEnd == partner.startVertex ? partner.end : partner.start, partner.half);
+				// The free cap's feet on each wall flush along its foundation's edge at the corner it closes on: the
+				// hull then covers the corner beside the free wall's outer face whatever the walls' thicknesses.
+				for (const std::size_t atCorner : scene.wallsAt.at(best->partnerEnd)) {
+					const StandingWall& cornerWall = scene.walls[atCorner];
+					if (!flushAlongAnEdge(cornerWall, world.get(cornerWall.host)->ring)) {
+						continue;
+					}
+					for (const Vec2i64& corner : cap) {
+						points.push_back(footOnLine(corner, cornerWall.start, cornerWall.end));
+					}
+				}
 			} else {
 				for (const Vec2i64& corner : cap) {
 					points.push_back(footOnLine(corner, partner.start, partner.end));
