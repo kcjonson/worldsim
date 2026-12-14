@@ -2926,7 +2926,7 @@ sums are gone, and with them `place="grid"`.
 - [Task claims](./task-claims.md): claims, amounts, interruption, and the suspended record, the authority for every service under Work
 - [Interruptable crafts](./interruptable-crafts.md): the urgent level, work saved on the thing worked, the sleep curve
 - [Config loading](./config-loading.md)
-- [Behavior data migration](./behavior-data-migration.md): the order the hand-written code moves in
+- [Behavior data migration](../development-log/plans/2026-12-14-behavior-data-migration.md): the order the hand-written code moves in
 
 ---
 

@@ -4,7 +4,7 @@
 
 The behavior data migration is done, except the five behavior changes listed in Next Steps (tickets 25, 27, 28, 29, and 42), which are not built. Everything a colonist does on purpose (meeting a need, colony work, idling, a player's order, a low-mood episode) is a chain of steps in XML under `assets/config/` and the creature's folder, its targets picked by queries, its actions entries that name engine effects with their values. The hand-written option builders, start routines, factories, and the closed lists `TaskType`, `ActionType`, and `NeedType` are deleted. The engine underneath (arbitration, claims, routing, hands, the goal systems) is the one that ran before, kept and reshaped.
 
-The spec is [Queries and chains](../../technical/queries-and-chains.md) and the plan [Behavior data migration](../../technical/behavior-data-migration.md), both written on 2026-11-17.
+The spec is [Queries and chains](../../technical/queries-and-chains.md) and the plan [Behavior data migration](../plans/2026-12-14-behavior-data-migration.md), both written on 2026-11-17.
 
 ## Details
 
@@ -102,7 +102,7 @@ What ticket 44 did not verify, as #667 records it: no scenario scripts were run 
 ## Related Documentation
 
 - [Queries and chains](../../technical/queries-and-chains.md), the spec
-- [Behavior data migration](../../technical/behavior-data-migration.md), the plan and each ticket's record
+- [Behavior data migration](../plans/2026-12-14-behavior-data-migration.md), the plan and each ticket's record
 - [Config loading](../../technical/config-loading.md), [Task claims](../../technical/task-claims.md), [Colonist task arbitration](../../technical/colonist-task-arbitration.md), [Main loop timing](../../technical/main-loop-timing.md)
 - [Mood](../../design/game-systems/colonists/mood.md), the low-mood behaviors' design
 - [Interruptable crafts](../../technical/interruptable-crafts.md)

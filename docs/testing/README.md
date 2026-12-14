@@ -36,7 +36,7 @@ protected pixel for pixel: no golden images, no screenshot diffs, in CI or local
   one that vanished, and exits 1 on any (2 when it cannot trust its parse). After the drops it
   prints `NEW` lines for keys only at head and `RISE` lines for keys whose count rose. Run it on
   every PR that ports tests; nothing in CI runs it
-  ([behavior-data-migration.md](../technical/behavior-data-migration.md#porting-tests)). Pass
+  ([behavior-data-migration.md](../development-log/plans/2026-12-14-behavior-data-migration.md#porting-tests)). Pass
   `--base` only to compare against a specific earlier commit: `origin/main` on a branch behind main
   reports main's own edits as drops. A legitimate rename, split, fold into a helper, or
   parameterized merge still exits 1; the PR lists each old key against its new keys with the counts

@@ -1,9 +1,11 @@
+# COMPLETE - 2026-12-14
+
 # Behavior data migration
 
 ## Goal
 
 Move everything a colonist does on purpose from hand-written C++ to behaviors, needs, actions, queries,
-chains, and work entries in XML, run on the kept engine, as [Queries and chains](./queries-and-chains.md)
+chains, and work entries in XML, run on the kept engine, as [Queries and chains](../../technical/queries-and-chains.md)
 specifies. Move one path at a time, each path's existing tests kept as the contract, and delete the
 old code for a path in the same change that moves it.
 
@@ -163,7 +165,7 @@ before the ground, Craft fixed-duration and Craft, Build, and Deconstruct non-in
 rung and a decision at once only on critical, and wander pinned below gathering. Relief decides on
 arrival whether it covers both needs, as the code does, through the engine's re-check where a need
 chain's walk ends. Two things differ from the start, and both are in the spec's
-[Changes to behavior](./queries-and-chains.md#changes-to-behavior): a need not below seek on arrival is
+[Changes to behavior](../../technical/queries-and-chains.md#changes-to-behavior): a need not below seek on arrival is
 not met, where the code always meets the need it set out for; and enjoying nature, which is new,
 owner-requested as WOR-1054.
 
@@ -1246,7 +1248,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `Craft*` tests, `CraftingGoalSystem.test.cpp`; scenario 01.
     - Depends on: 40.
     - Design (2026-12-04): one change, the engine pieces under 300 lines beside the deletion.
-      - The entry, in `assets/config/work/crafting.xml`, as the spec's [The craft and its carry-ins](./queries-and-chains.md#the-craft-and-its-carry-ins)
+      - The entry, in `assets/config/work/crafting.xml`, as the spec's [The craft and its carry-ins](../../technical/queries-and-chains.md#the-craft-and-its-carry-ins)
         gives it, with the craft's texts:
         ```xml
         <work id="craft" goal="craft" category="crafting" rung="committed_work" skill="Crafting" ages="false"
@@ -1350,8 +1352,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Depends on: 12, 15, 32. It can land beside phase 5: a low-mood behavior interrupts any task
       through the same switch gate.
     - Design (2026-12-05): new behavior a player sees, not a parity move, so every stage that ships a behavior lands
-      with the owner's sign-off. The design is [Mood](../design/game-systems/colonists/mood.md) (Behaviors, Data) and
-      [Queries and chains](./queries-and-chains.md#low-mood-behaviors); the open questions below are the points they
+      with the owner's sign-off. The design is [Mood](../../design/game-systems/colonists/mood.md) (Behaviors, Data) and
+      [Queries and chains](../../technical/queries-and-chains.md#low-mood-behaviors); the open questions below are the points they
       leave open.
       - What exists on main (88c5eadf): the `<lowMood>` loader (`FileReader::lowMood`: ramp, base, at most one
         `<target>`, `<weight when|per multiply>`, `<requires when>`, one `<effect>`, `<ends after="task">`, one
@@ -1397,8 +1399,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         release (`releaseControl`: his walk order, route, and movement), the scene is told through
         `AIDecisionSystem::setControlTakenCallback` and lets go of him with the refusal's toast under his name, and the
         episode proceeds. The rule for a target another colonist holds is the design's: the episode bumps a claim on it
-        held on a lower rung ([Mood](../design/game-systems/colonists/mood.md), the episode cycle, step 3;
-        [Task claims, Bumping](./task-claims.md#bumping)), built as its own work after stage 2c (question 17).
+        held on a lower rung ([Mood](../../design/game-systems/colonists/mood.md), the episode cycle, step 3;
+        [Task claims, Bumping](../../technical/task-claims.md#bumping)), built as its own work after stage 2c (question 17).
       - Relief and development (stage 2). An episode whose chain finishes gives its relief as a timed thought, its size
         from the relief table (none, small +3 for 6 h, medium +8 for 12 h, large +15 for a day) and its words from
         question 7, and any relief ends the `bottled_up` stack. A colonist's affinity for a behavior is his baseline
@@ -1471,7 +1473,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         relationships and their events, ownership (beds, tools), fire, scarcity, crowding, workload, rooms, combat and
         injury, item and structure condition, germs, exploring, the walk to the edge and the unload, likes and desires,
         a shared conversation, the builder record, and doors. Each behavior's duration and cooldown are the ones
-        [Mood](../design/game-systems/colonists/mood.md)'s tables give, settled by the owner (question 31), and its
+        [Mood](../../design/game-systems/colonists/mood.md)'s tables give, settled by the owner (question 31), and its
         entry carries them when it ships.
       - Stages, each shippable alone:
         1. Engine, load and the stage 1 terms: the `<lowMood>` row conditions and the load checks above, the term `mood`,
@@ -1580,7 +1582,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         `AnActionBegunAfterTheBumpDoesNotKeepTheBumpedTask`), `ArmfulBetweenCutsTest.ABumpedCutCarriesItsArmfulInRatherThanHoldTheLeg`,
         and the ladder's `bumps` in `WorkConfig.test.cpp`. A bumped task ends at its colonist's next decision on every
         path; a bumped colonist with a two-hand armful its root wants carries it in, the carry-in checked as the
-        selection checks a row (`checkRow`). The rule is [Task claims, Bumping](./task-claims.md#bumping).
+        selection checks a row (`checkRow`). The rule is [Task claims, Bumping](../../technical/task-claims.md#bumping).
         Stage 3 is unblocked once this merges; a colonist who loses a target to an episode is shown nothing (question
         17 (c)).
         3. The shipped behaviors and what the player sees (behavior change), each with its duration and cooldown from
@@ -1807,7 +1809,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
             his affinities return to their baselines.
     - Stage 3 design (2026-12-12): the shipped behaviors and what the player sees, against main at 24103ad6, where the
       engine is whole and no `<lowMood>` ships. Each entry below is checked against the engine on main, row by row,
-      against [Mood](../design/game-systems/colonists/mood.md)'s tables; the forms the engine lacks are listed under
+      against [Mood](../../design/game-systems/colonists/mood.md)'s tables; the forms the engine lacks are listed under
       "Engine work", each with the behavior that needs it.
       - The fifteen. Of Mood's 24, nine are held by the owner (questions 12, 13, and 30). Of the other fifteen:
         - Ship whole, every row answered: Oversleep, Spread gloom, Binge eat, Skip hygiene / go anywhere.
@@ -2459,7 +2461,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            only work, so what limits a hoard or a scatter is his pack and what the storage container holds less what other
            colonists' claims on the same rung or higher hold. Scattered goods are loose piles, which the haulers stock
            back as any loose goods: hauling work the episode makes, as intended. Hoarded food is his provisions under the
-           rule of [Provisions and equipment](./task-claims.md#provisions-and-equipment): he eats from it and no carry-in
+           rule of [Provisions and equipment](../../technical/task-claims.md#provisions-and-equipment): he eats from it and no carry-in
            offers it. Also from the last review: `<ends on="target_asleep">` is a load error on any step but a `go`.
            Tests: `LowMoodBehaviorsTest`, a flow per behavior on its shipped entry through the real roll, the stock before
            and after, the toast at the act and not on the walk, the traps (full or nearly, three left, a full pack, an
@@ -2837,7 +2839,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       - The same form elsewhere, a note and no redesign: Scatter stockpile could be several armfuls flung, each a
         burst, its witnesses' thought growing; Fist fight, held, reads naturally as blows, each a burst. Binge eat and
         Hoard do not need it: eating runs to full and a withdrawal fills his pack in one action.
-      - Mood's text follows the settled design, in [Mood](../design/game-systems/colonists/mood.md), with this
+      - Mood's text follows the settled design, in [Mood](../../design/game-systems/colonists/mood.md), with this
         design's change: a Social paragraph on bursts (a count, a time that runs out, one colonist for Vent, Snipe, and
         Argue, the nearest each time for Spread gloom); the Social table's Duration, Ends, and Relief cells for the four
         (Snipe's 10 quick remarks within 10 minutes); a paragraph in Ending and relief (relief by bursts delivered
@@ -2927,7 +2929,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         (`EpisodeMarkersTest`); `AnEpisodeInBurstsListsItsCountAndReceivers` (`EpisodeJson`); the bursts' "x4" in
         `AMergedEntryShowsItsCountAndDateRange` (`ThoughtLogModelTest`).
       - Built (2026-12-12), change 2: the four shipped entries in bursts, with the owner's later answer on who he goes
-        to ([Mood](../design/game-systems/colonists/mood.md), "Kevin, 2026-12-12, on who he goes to") in place of
+        to ([Mood](../../design/game-systems/colonists/mood.md), "Kevin, 2026-12-12, on who he goes to") in place of
         questions 3 and 4 above: before every burst he picks again, from the awake colonists within the behavior's
         range of where he stands.
         - `human/vent`, `human/snipe`, `human/argue`, and `human/spread_gloom` (`assets/config/behaviors/human/`):
@@ -2937,7 +2939,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
           minutes); Spread gloom's go is `follow="false"` and its thought comes before the act, to whoever sees the
           spell begin. Each query excludes a sleeper and anyone past its range (30, 20, 30, and 30 m, measured
           where each stands) and weighs distance against `latest_target` (the first three), `went_to` (Spread
-          gloom), and `gave_up_on`, as [Bursts](./queries-and-chains.md#bursts) tables; Vent keeps its mood_source
+          gloom), and `gave_up_on`, as [Bursts](../../technical/queries-and-chains.md#bursts) tables; Vent keeps its mood_source
           weight, Snipe and Argue theirs. The opinion rows are out of all four: `opinion` has no answer, and the
           opinion rows wait on opinions between colonists. Spread gloom's requirement of two
           awake colonists within 5 m is gone: its `<target>` query takes its place.
@@ -3004,7 +3006,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       resolution stays), the claim holder's task type,
       `EvaluatedOption::taskType` and `needType`, the rest of `classifyTier`, `ConfigValidator`'s work
       checks, `assets/config/legacy/`. Tests asserting `ActionType::Chain` change here.
-    - Left: the target variant on `Action`, as [Queries and chains](./queries-and-chains.md#retired) keeps it, with one
+    - Left: the target variant on `Action`, as [Queries and chains](../../technical/queries-and-chains.md#retired) keeps it, with one
       struct per kind of thing a row acts on. It is no closed list of behaviors: an action row (`<take/>`, `<put/>`,
       `<work>`, `<craft/>`, `<install/>`) names no target, the chain's `do` supplies it when the action starts, and the
       variant holds what that one target-acting row reads, so a modder's data never extends it.
@@ -3063,8 +3065,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `decision-trace.md` (`selectTaskFromTrace`, marked as the design's sketch), `crafting-provisioning-architecture.md`,
       `interruptable-crafts.md`, `sim-cli.md`, `queries-and-chains.md`, and this plan's "What exists now" went too,
       with the design index's two dead links. The development log entry is
-      `docs/development-log/entries/2026-12-13-behavior-data-migration.md`. The plan is not marked complete: that
-      waits on the owner.
+      `docs/development-log/entries/2026-12-13-behavior-data-migration.md`. The plan was marked complete and
+      archived here on 2026-12-14.
 
 ### Order
 
