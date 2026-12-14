@@ -10,6 +10,8 @@
 
 The player tells each colonist what work to favour, the way a colony leader would: "you're the cook, keep the stoves going, help with the harvest when you can." A priority is advice, not a rule. It changes which work a colonist reaches for when there's a choice, it never makes them walk past a critical need, and it never stops them finishing a job they're committed to. The one hard setting is **forbid**, which turns that work off for that colonist completely.
 
+Recreation sits in the same table as the work, as its own category, so the player can weigh play against work for each colonist, up to a colonist who barely works at all.
+
 Colonists also have their own likes and dislikes for kinds of work, from their backstory and from what happens to them. Those are the colonist's [preferences](./preferences.md), a separate system that also covers food, materials, animals, and rooms; this table shows work preferences but doesn't set them. In this doc "priority" is always the player's setting and "preference" is always the colonist's own.
 
 ## The table
@@ -84,6 +86,9 @@ Hauling
   Clear loose items
 Cleaning
   Indoors, Outdoors
+Recreation           (can't be forbidden)
+  Socialize
+  Enjoy nature
 ```
 
 The tree is data. Categories and subcategories are entries in `assets/config/work/`, and each row names what it matches: a work entry, and optionally the root goal kind and the station or recipe tag of the goal. Mods add rows by adding entries. A task that matches no row falls under its work entry's category, so nothing a mod adds is ever left uncontrollable.
@@ -161,10 +166,20 @@ Rows with no open work and none done in the last few game days are hidden by def
 
 Selection is a `(tier, score)` key ([Colonist task arbitration](../../../technical/colonist-task-arbitration.md)). Work priorities sit inside that, they don't replace it:
 
-- **Forbid** removes every option the row matches from that colonist's selection, at every work rung. Needs are not work and are never forbidden. A direct order from the player to a forbidden kind of work still runs: the player's own word outranks their standing instructions. Emergency rows can't be forbidden.
+- **Forbid** removes every option the row matches from that colonist's selection, at every work rung. Needs are not work and are never forbidden, Recreation included. A direct order from the player to a forbidden kind of work still runs: the player's own word outranks their standing instructions. Emergency rows can't be forbidden.
 - **A priority** is a score term inside the rung the option is already on (`committed_work`, `opportunistic_work`). It never moves an option to another rung, so a priority can't make a colonist leave a committed build for an opportunistic harvest, and can't hold off an urgent need. Within a rung it's strong: one step of priority outweighs a moderate difference in distance, so the cook walks across the base to the stove instead of hauling the pile beside them. The weight per step is tuning in `assets/config/arbitration/`, the same for every rung, and is settled in playtesting. The starting default is 60 score points per displayed step: distance is worth 5 points a metre (300 at the door, nothing past 60 m), so one step outweighs 12 m, and priority 1 against 5 outweighs 48 m.
 - **A preference** (the colonist's like or dislike) is a smaller term in the same place ([Preferences](./preferences.md)), so two rows the player set equal are broken by what the colonist enjoys. It scales with the preference's strength, up to 30 points (6 m) by default, half a step of priority, so it never outweighs one.
 - Discovery gating holds: the table never offers work the colonists haven't found, and its counts only count what they know.
+
+## Recreation
+
+Recreation is a top-level category of the table, with Socialize, Enjoy nature, and whatever later kinds of play the game adds as its rows. Its cells take the same settings as work, but they act on the recreation need's curve rather than on work: the higher a colonist's Recreation priority, the more readily they go and recreate while the need is still fairly full, the way a [Leisure block](./schedules.md#blocks) does for an hour. Its rows steer which kind: Socialize high and Enjoy nature low makes a colonist who seeks company.
+
+Set Recreation to 1 and every work row low, and the colonist does little but enjoy themselves. That's allowed; whether the colony can afford it is the player's call.
+
+Recreation can't be forbidden: it's a need, and a colonist kept from it ends in a low-mood behavior. The lowest setting means they recreate only when the need pulls them.
+
+**Some colonists insist.** A trait or a strong preference can hold a colonist's Recreation, or one of its rows, at a floor the player can't set them below: a layabout who won't be talked out of their afternoons. The cell shows it as held, and its hover names why ("Idle by nature"). The player can still lower every work row; they can't make this colonist give up their play.
 
 ## Schedules
 
@@ -186,6 +201,7 @@ The value behind a cell is a fine-grained priority the sim keeps per colonist pe
 
 ## Related documents
 
+- [Needs](./needs.md): Recreation, the need the Recreation rows act on
 - [Schedules](./schedules.md): blocks of hours that raise or lower these priorities
 - [Preferences](./preferences.md): the colonist's own likes and dislikes, of work and everything else
 - [Priority Config](./priority-config.md): the score terms priorities and preferences add
