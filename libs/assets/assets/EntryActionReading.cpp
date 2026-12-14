@@ -181,7 +181,7 @@ namespace assets::entry_loading {
 						node,
 						"skill",
 						"left out; a job's work amount is worked at a fixed rate of " +
-							std::to_string(static_cast<int>(kJobWorkTicksPerSecond)) + " work ticks a second"
+							std::to_string(static_cast<int>(kJobWorkTicksPerGameMinute)) + " work ticks a game minute"
 					);
 				}
 			}

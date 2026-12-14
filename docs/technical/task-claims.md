@@ -833,7 +833,8 @@ pack room, go through `storeOrDrop`: into a storage container within reach that 
 pile, when the selected task's first action needs free hands. A carry-in delivers what the colonist
 holds, so it needs none: a switch from one carry-in to another (a site that starts wanting the wood an
 armful bound for a storage container holds) takes the goods along. Only a strictly higher tier interrupts a task carrying a two-hand armful its root still wants (a
-carry-in of it to that root is offered), and never a cut of the same item: anything else would drop the
+carry-in of it to that root is offered), and of the needs only a critical one (an urgent or ordinary need waits for the
+delivery, interruptable-crafts.md decision 12), and never a cut of the same item: anything else would drop the
 armful, so the delivery is held.
 Once the root wants none of it, or the route to it has failed, nothing is held. A suspended record is
 created only when the interrupting selection is a need task:

@@ -44,6 +44,9 @@ namespace ecs {
 		/// Check if need is below seek threshold
 		[[nodiscard]] bool needsAttention() const { return value < seekThreshold; }
 
+		/// Below the urgent threshold: it interrupts work.
+		[[nodiscard]] bool isUrgent() const { return value < urgentThreshold; }
+
 		/// Check if need is critical
 		[[nodiscard]] bool isCritical() const { return value < criticalThreshold; }
 

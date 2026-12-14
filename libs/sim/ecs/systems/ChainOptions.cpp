@@ -658,8 +658,7 @@ namespace ecs {
 				world->removeComponent<PlayerOrder>(entity);
 			}
 			held.clear();
-			const auto*	 time = world->tryGetSystem<TimeSystem>();
-			const double now = time != nullptr ? time->simulationSeconds() : 0.0;
+			const double now = world->getSystem<TimeSystem>().simulationSeconds();
 			for (auto [entity, episode] : world->view<LowMoodEpisode>()) {
 				if (auto* tendencies = world->getComponent<MoodTendencies>(entity)) {
 					tendencies->cooldownEndsAt = now + (static_cast<double>(episode.cooldownHours) * kSimulationSecondsPerGameHour);
@@ -879,8 +878,7 @@ namespace ecs {
 		if (decision.actions == nullptr) {
 			return;
 		}
-		const auto* time = world->tryGetSystem<TimeSystem>();
-		decision.now = time != nullptr ? time->simulationSeconds() : 0.0;
+		decision.now = world->getSystem<TimeSystem>().simulationSeconds();
 		const CreatureChains* creature = creatureOf(decision.entity);
 		if (creature != nullptr) {
 			addNeedOptions(decision, *creature, trace);
@@ -1002,6 +1000,13 @@ namespace ecs {
 		trace.options.push_back(option);
 	}
 
+	uint8_t AIDecisionSystem::rungOf(const Need& need) const {
+		if (need.isCritical()) {
+			return m_rungs.criticalNeed;
+		}
+		return need.isUrgent() ? m_rungs.urgentNeed : m_rungs.ordinaryNeed;
+	}
+
 	void AIDecisionSystem::addNeedOptions(
 		const ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace, const ChainProgress* arriving
 	) {
@@ -1045,7 +1050,8 @@ namespace ecs {
 				continue;
 			}
 			// On the rung of the most pressing need it serves, and shown by the need that set that rung: a critical need
-			// before any other, the earliest in the creature's list within that (as two tied need options rank).
+			// before an urgent one, an urgent one before any other, the earliest in the creature's list within that (as two
+			// tied need options rank).
 			const Need* shown = nullptr;
 			std::size_t shownSlot = 0;
 			const char* label = "";
@@ -1057,8 +1063,8 @@ namespace ecs {
 					continue;
 				}
 				const Need& need = decision.needs.at(slot);
-				const bool	presses = shown == nullptr || (need.isCritical() && !shown->isCritical()) ||
-								 (need.isCritical() == shown->isCritical() && slot < shownSlot);
+				const bool	presses =
+					 shown == nullptr || need.level() > shown->level() || (need.level() == shown->level() && slot < shownSlot);
 				if (presses) {
 					shown = &need;
 					shownSlot = slot;
@@ -1070,7 +1076,7 @@ namespace ecs {
 			option.needValue = shown->value;
 			option.threshold = shown->seekThreshold;
 			option.critical = shown->isCritical();
-			option.tier = option.critical ? m_rungs.criticalNeed : m_rungs.ordinaryNeed;
+			option.tier = rungOf(*shown);
 			option.needsServed = static_cast<uint8_t>(std::popcount(served.needs));
 			option.reason = label;
 			offerChain(decision, {.chain = served.chain, .kind = ChainEntryKind::Need, .needs = served.needs}, option, served.chain.index, trace);
@@ -1101,7 +1107,7 @@ namespace ecs {
 				option.status = OptionStatus::Satisfied;
 			} else {
 				option.critical = need.isCritical();
-				option.tier = option.critical ? m_rungs.criticalNeed : m_rungs.ordinaryNeed;
+				option.tier = rungOf(need);
 				option.needsServed = 1;
 				option.status = OptionStatus::NoRowApplies;
 			}
@@ -2202,7 +2208,6 @@ namespace ecs {
 		ensureClaimIndex();
 		const auto*	  radius = world->getComponent<AgentRadius>(entity);
 		const bool	  haveMesh = m_navSystem != nullptr && m_navSystem->hasMesh();
-		const auto*	  time = world->tryGetSystem<TimeSystem>();
 		ChainDecision decision{
 			.entity = entity,
 			.position = *position,
@@ -2215,7 +2220,7 @@ namespace ecs {
 			.haveMesh = haveMesh,
 			.hisLabel = haveMesh ? m_navSystem->componentAt(position->value) : geometry::nav::kNoComponent,
 			.actions = actions,
-			.now = time != nullptr ? time->simulationSeconds() : 0.0,
+			.now = world->getSystem<TimeSystem>().simulationSeconds(),
 		};
 		m_routeEnds.clear();
 		regrowthAnswers.clear();

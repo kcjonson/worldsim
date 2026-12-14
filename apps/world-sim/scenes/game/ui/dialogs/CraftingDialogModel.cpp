@@ -6,6 +6,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/Entries.h>
 #include <ecs/components/WorkQueue.h>
+#include <ecs/systems/TimeSystem.h>
 
 #include <algorithm>
 #include <cmath>
@@ -15,12 +16,11 @@
 namespace world_sim {
 
 std::string workTimeText(float actionSeconds) {
-	// An action second is a game minute on the day clock at any speed (TimeSystem::advanceTime).
-	constexpr double kGameMinutesPerHour = 60.0;
 	if (actionSeconds <= 0.0F) {
 		return gameDurationText(0.0);
 	}
-	return gameDurationText(std::max(1.0, static_cast<double>(actionSeconds)) / kGameMinutesPerHour);
+	// Any work at all reads as at least a minute.
+	return gameDurationText(std::max(ecs::kSimulationSecondsPerGameMinute, static_cast<double>(actionSeconds)) / ecs::kSimulationSecondsPerGameHour);
 }
 
 std::string materialLineText(const MaterialRequirement& need) {
@@ -109,6 +109,7 @@ CraftingDialogModel::UpdateType CraftingDialogModel::refresh(
 	bool queueChanged = (queueItems.empty() ? std::string{} : queueItems.front().blockedReason) != previousBlocked;
 	const auto* workQueue = world.getComponent<ecs::WorkQueue>(currentStationId);
 	if (workQueue != nullptr) {
+		const float currentProgress = queueItems.empty() ? 0.0F : queueItems.front().progress;
 		// Count total completed across all jobs
 		uint32_t completedTotal = 0;
 		for (const auto& job : workQueue->jobs) {
@@ -118,11 +119,11 @@ CraftingDialogModel::UpdateType CraftingDialogModel::refresh(
 		// Detect changes
 		queueChanged = queueChanged || (workQueue->jobs.size() != prevQueueSize) ||
 		               (completedTotal != prevCompletedTotal) ||
-		               (std::abs(workQueue->progress - prevProgress) > 0.01F);
+		               (std::abs(currentProgress - prevProgress) > 0.01F);
 
 		prevQueueSize = workQueue->jobs.size();
 		prevCompletedTotal = completedTotal;
-		prevProgress = workQueue->progress;
+		prevProgress = currentProgress;
 	}
 
 	if (availabilityChanged) {
@@ -238,9 +239,9 @@ void CraftingDialogModel::extractQueue(
 		item.quantity = job.quantity;
 		item.completed = job.completed;
 		item.isInProgress = firstJob;
-		item.progress = firstJob ? workQueue->progress : 0.0F;
-		// Only the job at the head is provisioned, so only it can wait on a material.
+		// Only the job at the head has work done, and only it is provisioned, so only it can wait on a material.
 		if (const auto* recipe = firstJob ? registry.getRecipe(job.recipeDefName) : nullptr) {
+			item.progress = job.progress(recipe->workAmount);
 			item.blockedReason = blockedReason(unobtainableInputs(materials, *recipe));
 		}
 

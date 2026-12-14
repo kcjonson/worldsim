@@ -2589,8 +2589,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         answers still bind: one-sided (the other colonist keeps doing what he was doing), a cooldown per behavior,
         sleepers left alone, orders and direct control refused during an episode, no engine words in what the player
         reads, a little wry and never cruel, inner life shown in the world and not in text, numbers visible.
-      - Time on screen. A game minute passes in one real second at normal speed (`kSimulationSecondsPerGameHour` is
-        60), and a colonist walks 2 m a game minute (`Movement::speed`). Vent's 10 minutes is ten seconds on screen,
+      - Time on screen. A game minute passes in one real second at normal speed (`kClockRate` is 60 game seconds a real
+        second), and a colonist walks 2 m a game minute (`Movement::speed`). Vent's 10 minutes is ten seconds on screen,
         and a burst of a game minute is one second. So no burst is shorter than a quarter of a game minute, below which
         nothing reads; and a colonist walking away at the same pace is never caught. Bob catches up when the other
         stops (working, eating, at a station), which colonists do most of the day; one who keeps walking is the "could
@@ -2962,7 +2962,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         for the next burst rather than ending it; a colonist who leaves the colony is nobody for the next burst. The
         builder's: a walk is given up on when a game minute's walking has not closed 1 m, not when a minute passes
         without arriving, which would give up on anyone standing more than 2 m off; a colonist walks 2 m a game
-        minute (`MovementTarget` speed 2 m a simulation second, a simulation second a game minute), so a straight
+        minute (`MovementTarget` speed 2 m a walking second, and a walking second is a game minute), so a straight
         walk to one standing still closes 2 m a minute. The odds Mood ruling 34 tables are with neither colonist the
         cause of his mood; a whole cause moves Vent's by 3 m and Snipe's and Argue's by 6 m, and the ruling tables
         the furthest that goes.

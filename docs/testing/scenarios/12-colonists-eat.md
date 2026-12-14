@@ -18,7 +18,8 @@ eats that first and searches for nothing. If `what=colonists` shows `Berry` in a
 starting colonist, and any earlier spawns) keep gathering and wandering throughout and don't count.
 
 A colonist with an empty pack starts gathering within about a second and finishes gather and eat
-quickly, so each step sets up with the game paused: pause (`/api/control?action=pause`), set up, then resume
+in about a minute (a cut is 30 game minutes and a meal 25, and at normal speed a game minute is a real
+second), so each step sets up with the game paused: pause (`/api/control?action=pause`), set up, then resume
 (`/api/control?action=resume`). Dev verbs run while paused, and nothing moves until the resume.
 Steps 3 and 4 are the exception on purpose: Eve is left to start her gathering walk before her
 Hunger is set, because turning hungry on the way to a bush is the case they check. Step 4 sets her
@@ -47,11 +48,11 @@ rely on).
 
 1. Pause, spawn one bush (`/api/dev/spawn?def=Flora_BerryBush&at=<FX>,<FY>&n=1&scatter=0`) and two colonists 2 m from it (`/api/dev/colonist?at=<FX+2>,<FY>&n=2&name=Hungry`), read their ids from `what=colonists` (it also lists Bob and any earlier spawns: ignore them), set both Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`), then resume: each cuts a bush and eats, and at no time are both cutting the same bush (with other bushes around, one cuts the placed bush and the other walks to a different one).
 
-2. Read `what=colonists` a little later: both Hungry colonists have eaten, each with `needs.hunger` above 50.
+2. Read `what=colonists` about a minute later: both Hungry colonists have eaten, each with `needs.hunger` above 50.
 
 3. Pause, spawn a `StorageBox` 20 m from the bush (`/api/dev/spawn?def=StorageBox&at=<FX+20>,<FY>&n=1&scatter=0`), put 10 berries in it (`/api/dev/give?material=Berry&n=10&where=storage&at=<FX+20>,<FY>`), spawn Eve 1 m from it (`/api/dev/colonist?at=<FX+21>,<FY>&name=Eve`), and read her `id` from `what=colonists`. Note it. On a retry, spawn only a new Eve (see Preconditions).
 
-4. Resume and set her Hunger straight after, as one command line with no wait: `curl.exe "http://127.0.0.1:<PORT>/api/control?action=resume" && curl.exe "http://127.0.0.1:<PORT>/api/dev/need?colonist=<Eve id>&need=Hunger&value=40"`. She is on her first walk (a wander or the gather walk) and about 1 m from the storage container when Hunger is set, and eats from the storage container, the nearer food: `what=storage` shows its `Berry` drop by 1 (10 to 9). Pause as soon as her Hunger passes 50; she goes straight back to gathering, so a pause made by hand often lands after she has harvested.
+4. Resume and set her Hunger straight after, as one command line with no wait: `curl.exe "http://127.0.0.1:<PORT>/api/control?action=resume" && curl.exe "http://127.0.0.1:<PORT>/api/dev/need?colonist=<Eve id>&need=Hunger&value=40"`. She is on her first walk (a wander or the gather walk) and about 1 m from the storage container when Hunger is set, and eats from the storage container, the nearer food: `what=storage` shows its `Berry` drop by 1 (10 to 9). Her Hunger passes 50 when the meal ends, about 25 s later at 1x (a meal is 25 game minutes): poll it and pause as soon as it does; she goes straight back to gathering, so a pause made by hand often lands after she has harvested.
 
 5. Check Eve's `inventory` has no `Berry` (if it has, spawn only another Eve beside the storage container and repeat steps 3 and 4; steps 5 to 7 only mean something for an Eve who ate the step 4 storage container meal, so `thoughts.recent` has entries to take an id from). Berries are Normal food: no `ate_good_meal` is held. Read her position, then drop 10 berries 1 m from her on the side away from the storage container (`/api/dev/give?material=Berry&n=10&where=loose&at=<her x+1>,<her y>` if her x is above the storage container's `FX+20`, else `<her x-1>,<her y>`), note the highest `id` in her `thoughts.recent` (`what=colonists`), set her Hunger to 5, then resume: she takes 2 berries from the heap or the storage container, whichever is nearer, never more, and her Hunger rises past 50.
 
@@ -59,7 +60,7 @@ rely on).
 
 7. Read Eve again a few seconds later, with the same id cut-off: no new `starving`, `getting_peckish`, `very_hungry` or `ate_good_meal` has arrived. Her Hunger drifts down on its own and may be anywhere above 5 and below its post-meal value; only those thought kinds count.
 
-8. Pause, note the highest `id` in Eve's `thoughts.recent` and her `mood.target` (`what=colonists`), give her two servings of Mushroom Stew, a Good meal no recipe makes (`/api/dev/give?material=MushroomStew&n=2&where=colonist&at=<her x>,<her y>`), set her Hunger to 20, then resume: she eats one stew from her pack (her `inventory` shows `MushroomStew` drop to 1) and her Hunger rises past 50. Among her `thoughts.recent` entries above the noted id is exactly one `ate_good_meal`, `thoughts.held` holds it, and her `mood.target` is higher than the noted one.
+8. Pause, note the highest `id` in Eve's `thoughts.recent` and her `mood.target` (`what=colonists`), give her two servings of Mushroom Stew, a Good meal no recipe makes (`/api/dev/give?material=MushroomStew&n=2&where=colonist&at=<her x>,<her y>`), set her Hunger to 20, then resume: she eats one stew from her pack (her `inventory` shows `MushroomStew` drop to 1) and her Hunger rises past 50 about 25 s later at 1x. Among her `thoughts.recent` entries above the noted id is exactly one `ate_good_meal`, `thoughts.held` holds it, and her `mood.target` is higher than the noted one.
 
 9. Set her Hunger to 20 again: she eats the second stew, and no second `ate_good_meal` arrives in `thoughts.recent` (it is non-stacking and already held, so this meal folds into the held one).
 

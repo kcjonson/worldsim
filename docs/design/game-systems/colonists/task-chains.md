@@ -81,13 +81,13 @@ Each action is an entry in `assets/config/actions/`, and its `hands` says whethe
 
 ```xml
 <actions>
-  <action id="Eat" seconds="2" hands="free" interruptable="false">
+  <action id="Eat" seconds="1500" hands="free" interruptable="false">
     <consume count="1"/>
     <restore need="hunger" from="nutrition" scale="100"/>
     <restore need="digestion" from="nutrition" scale="-100"/>
   </action>
 
-  <action id="Sleep" seconds="480" hands="any" interruptable="true" pays="along" asleep="true">
+  <action id="Sleep" seconds="28800" hands="any" interruptable="true" pays="along" asleep="true">
     <restore need="energy" amount="100" scaleBy="sleep_quality"/>
   </action>
 </actions>

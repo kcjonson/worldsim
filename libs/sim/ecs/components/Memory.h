@@ -8,6 +8,7 @@
 // See /docs/design/game-systems/colonists/memory.md for design details.
 
 #include "../EntityID.h"
+#include "../systems/TimeSystem.h"
 
 #include "assets/AssetRegistry.h"
 #include "assets/placement/DecimeterGrid.h"
@@ -93,7 +94,7 @@ namespace ecs {
 		EntityID  entityId = kInvalidEntity;
 		uint32_t  defNameId = 0;				 // what kind of mover: the asset def it appears as ("Human")
 		glm::vec2 lastKnownPosition{0.0F, 0.0F}; // world position in meters at the last sighting
-		double	  lastSeenAt = 0.0;				 // TimeSystem::simulationSeconds (game minutes) of the last sighting
+		double	  lastSeenAt = 0.0;				 // TimeSystem::simulationSeconds of the last sighting
 	};
 
 	/// Hash for world entity key (position + defNameId)
@@ -359,7 +360,7 @@ namespace ecs {
 		/// assets::MemoryConfig::recentSightingGameMinutes().
 		template <typename Visit>
 		void forEachDynamicEntitySeenWithin(uint32_t defNameId, double now, double windowGameMinutes, Visit&& visit) const {
-			const double since = now - windowGameMinutes;
+			const double since = now - (windowGameMinutes * kSimulationSecondsPerGameMinute);
 			for (const auto& [entityId, known] : knownDynamicEntities) {
 				if (known.defNameId == defNameId && known.lastSeenAt >= since && !visit(known)) {
 					return;

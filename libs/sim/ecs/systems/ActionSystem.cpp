@@ -24,26 +24,21 @@
 namespace ecs {
 
 	void ActionSystem::update(float deltaTime) {
-		// Actions advance on game time, so fast-forward (3x/10x) speeds up work and pause
-		// freezes it. TimeSystem is always registered in-game; unit tools/tests that omit it
-		// fall back to real time (scale 1.0), keeping action durations equal to seconds there.
-		float timeScale = 1.0F;
-		if (auto* timeSystem = world->tryGetSystem<TimeSystem>()) {
-			timeScale = timeSystem->effectiveTimeScale();
-		}
-		const float scaledDt = deltaTime * timeScale;
+		// Actions advance in game seconds, so fast-forward (3x/10x) speeds up work and pause freezes it.
+		const float scaledDt = deltaTime * world->getSystem<TimeSystem>().gameTimeScale();
 		forgetGoneWalls();
 		builderStands.clear();
 
 		// Process all colonists with the required components.
 		//
-		// Action Interruption Policy: a non-interruptable action (every one but Sleep)
-		// runs to completion; AIDecisionSystem holds the task until it ends, unless the
-		// colonist loses the task another way (direct control, or a snap back onto the
-		// nav mesh), which clears the action with it. When AIDecisionSystem switches away
-		// from an interruptable one, it clears the action with the task, and nothing
-		// resumes: an action paying at its end pays nothing, and one paying along keeps
-		// what it has paid.
+		// Action Interruption Policy: a non-interruptable action (a short one: an eat, a drink,
+		// a relief, a harvest cut) runs to completion; AIDecisionSystem holds the task until it
+		// ends, unless the colonist loses the task another way (direct control, or a snap back
+		// onto the nav mesh), which clears the action with it. When AIDecisionSystem switches
+		// away from an interruptable one (Sleep, Craft, Build, Deconstruct), it clears the action
+		// with the task, and the action itself does not resume: one paying at its end pays
+		// nothing, one paying along keeps what it has paid, and a craft's or build's work stays
+		// on its job or blueprint for whoever takes it up next.
 		for (auto [entity, position, task, action, needs, memory, inventory] :
 			 world->view<Position, Task, Action, NeedsComponent, Memory, Inventory>()) {
 
@@ -337,7 +332,7 @@ namespace ecs {
 			const CraftAtStation& craft = action.craftAtStation();
 			const WorkQueue*	  queue = world->getComponent<WorkQueue>(static_cast<EntityID>(craft.stationEntityId));
 			const CraftingJob*	  job = queue != nullptr ? queue->getNextJob() : nullptr;
-			return job != nullptr && job->recipeDefName == craft.recipeDefName && job->completed > 0;
+			return job != nullptr && job->recipeDefName == craft.recipeDefName && (job->completed > 0 || job->workDone > 0.0F);
 		}
 		return false;
 	}

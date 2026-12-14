@@ -128,7 +128,7 @@ namespace {
 				}
 				if (kind == kBushKind) {
 					flora.capabilities.harvestable->destructive = false;
-					flora.capabilities.harvestable->regrowthTime = 600.0F;
+					flora.capabilities.harvestable->regrowthTime = 36000.0F;
 				}
 				registry.registerTestDefinition(std::move(flora));
 			}

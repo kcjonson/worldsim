@@ -133,7 +133,7 @@ under "In Progress:". The Harvest goal stays open while a source is known; a col
 tool is not offered it.
 
 A recipe's work time in the dialog is its craft action's duration (`jobWorkSeconds`) written as game
-time, the way the thought log writes a duration: an action second is a game minute, and work that
+time, the way the thought log writes a duration: an action's seconds are game seconds, and work that
 takes any time reads as a minute at least.
 
 **The cut carries itself in:** a harvestable input's Harvest goal needs no carry-in goal; when a cut lands

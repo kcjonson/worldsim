@@ -8,6 +8,7 @@
 
 #include "PlayerVisibilitySystem.h"
 
+#include "TimeSystem.h"
 #include "VisionSystem.h"
 
 #include "../ColonyMembership.h"
@@ -69,6 +70,7 @@ namespace {
 
 		for (auto iteration : state) {
 			World					world;
+			world.registerSystem<TimeSystem>();
 			VisionSystem&			vision	   = world.registerSystem<VisionSystem>();
 			PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
 			std::mt19937			random(29);

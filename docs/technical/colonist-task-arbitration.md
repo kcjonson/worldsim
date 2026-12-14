@@ -116,6 +116,8 @@ behavior and nothing ranks on them:
 | `critical_need` | Any need past its own critical threshold (its `<need>` entry under `assets/config/behaviors/`) | Implemented |
 | `low_mood` | A low-mood episode's chain (a behavior's `<lowMood>` entry); the one rung marked `bumps` | Implemented |
 | `player_order` | The order the player gave the colonist (an `<order>` entry) | Implemented |
+| `urgent_need` | A need past its own urgent threshold: it interrupts work | Implemented |
+| `own_unfinished_work` | A craft under way: no other work order takes the crafter off it | Implemented at the switch gate |
 | `committed_work` | A queued craft/build and its provisioning chain | Implemented, sticky |
 | `ordinary_need` | A need past the comfort threshold | Implemented |
 | `opportunistic_work` | Haul loose items, stock storage, undirected harvest | Implemented |
@@ -123,13 +125,14 @@ behavior and nothing ranks on them:
 
 A higher rung always wins; `survival`, at the top, always wins. The load fails, naming the rung,
 when the ladder lacks `survival` or any rung the decision ranks on, or has those rungs out of order:
-`critical_need` above `low_mood` above `player_order` above `committed_work` above `ordinary_need` above `opportunistic_work` above `idle`.
+`critical_need` above `low_mood` above `player_order` above `urgent_need` above `own_unfinished_work` above `committed_work` above `ordinary_need` above `opportunistic_work` above `idle`.
 
 ### 3. Needs vs. work ordering (LOCKED)
 
 `committed_work` (active work orders) sits **above** `ordinary_need` (actionable needs): a colonist
-finishes a committed/queued work order before addressing a non-critical need. Only critical needs
-(`critical_need`) preempt active work. When idle of assigned work, a hungry colonist eats
+finishes a committed/queued work order before addressing a need that is only past its seek threshold. A need past
+its urgent threshold (`urgent_need`) or its critical one (`critical_need`) preempts active work
+([Interruptable Crafts](./interruptable-crafts.md#needs-in-three-levels), owner's decision 2026-12-13). When idle of assigned work, a hungry colonist eats
 (`ordinary_need`) before opportunistic work (`opportunistic_work`) or wandering (`idle`).
 
 Design basis: [Multi-colonist Crafting](../design/multi-colonist-crafting.md) §2b —
@@ -137,9 +140,9 @@ Design basis: [Multi-colonist Crafting](../design/multi-colonist-crafting.md) §
 by a wide margin, so if the assigned colonist leaves to sleep or eat, they come back and finish
 it before taking on anything new. The station stays reserved for that colonist across the
 interruption." `committed_work` stickiness is the mechanism that delivers the priority half of this.
-An `ordinary_need` (eat, sleep) never preempts `committed_work`; only a need that goes critical
-(`critical_need`, below ~10%) does, and the colonist then returns to their active work order if it
-is still the best option.
+An `ordinary_need` (eat, sleep) never preempts `committed_work`; a need that goes urgent or critical
+does, and the colonist then returns to their active work order if it is still the best option. The work
+is kept: a build's on its blueprint, a craft's on the station's job.
 The station reservation half is not built: a crafter holds its station only through the Slot claim
 the `craft_at_station` chain's `do` names (`claims="slot"`), taken at selection, which goes with the task when it
 leaves for the need, so another
@@ -368,7 +371,7 @@ Records workstation ownership (one colonist per active craft, station reserved a
 interruptions) and the "finishing is very high priority" invariant.
 
 **Honor:** `committed_work` stickiness is the mechanism that implements this. "Return to finish
-after eat/sleep" is a critical need (`critical_need`) preempting `committed_work`, then the
+after eat/sleep" is an urgent or critical need (`urgent_need`, `critical_need`) preempting `committed_work`, then the
 colonist returning; an `ordinary_need` waits for the work order to be done.
 This spec also answers the open question from multi-colonist-crafting.md, "what outranks
 finish-priority?": every rung above `committed_work` in the ladder: `survival`, `critical_need`,

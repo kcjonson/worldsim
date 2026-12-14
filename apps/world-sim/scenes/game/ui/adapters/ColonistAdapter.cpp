@@ -1,5 +1,6 @@
 #include "ColonistAdapter.h"
 
+#include <assets/RecipeRegistry.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
@@ -8,6 +9,7 @@
 #include <ecs/components/PlayerControlled.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Transform.h>
+#include <ecs/components/WorkQueue.h>
 #include <ecs/components/Task.h>
 #include <ecs/systems/AIDecisionSystem.h>
 
@@ -77,6 +79,15 @@ namespace world_sim::adapters {
 				if (const auto* blueprint = world.getComponent<ecs::StructureBlueprint>(static_cast<ecs::EntityID>(action->workedBlueprint().targetEntityId))) {
 					progress = blueprint->displayProgress(work.down);
 				}
+			} else if (action->hasCraftAtStation()) {
+				// A craft resumed after an interruption runs only the work left, so its own clock would restart at 0; the
+				// job's work is the unit's real progress, as the station panel shows it.
+				const auto&				 craft = action->craftAtStation();
+				const auto*				 queue = world.getComponent<ecs::WorkQueue>(static_cast<ecs::EntityID>(craft.stationEntityId));
+				const ecs::CraftingJob*	 job = queue != nullptr ? queue->getNextJob() : nullptr;
+				const assets::RecipeDef* recipe = assets::RecipeRegistry::Get().getRecipe(craft.recipeDefName);
+				progress = job != nullptr && recipe != nullptr && job->recipeDefName == craft.recipeDefName ? job->progress(recipe->workAmount)
+																										   : action->progress();
 			} else {
 				progress = action->progress();
 			}

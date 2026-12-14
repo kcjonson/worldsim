@@ -2,6 +2,7 @@
 
 #include "NavigationSystem.h"
 #include "PlacedNothing.test.h"
+#include "TimeSystem.h"
 
 #include "../World.h"
 #include "../components/AgentRadius.h"
@@ -386,6 +387,7 @@ namespace {
 		// are in the nav mesh. The collision system pushes only out of those. It is not ticked, so the
 		// forward snap has not moved anyone and each test sees the push alone.
 		static PlacedObstacleCollisionSystem& wire(World& world, PlacementExecutor& executor) {
+			world.registerSystem<TimeSystem>();
 			auto& nav = world.registerSystem<NavigationSystem>();
 			nav.setChunkManager(landChunk());
 			placeNothingElsewhere(executor, nullptr);
@@ -406,6 +408,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, UnwiredUpdateIsNoOp) {
 	const glm::vec2 start{1.0F, 1.0F};
 	EntityID		agent = spawnAgent(world, start);
 
+	world.registerSystem<TimeSystem>();
 	auto& sys = world.registerSystem<PlacedObstacleCollisionSystem>();
 	// Deliberately wire neither placement nor detail.
 	sys.update(0.0F);

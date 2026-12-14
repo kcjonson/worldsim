@@ -246,7 +246,7 @@ creature gets by including it.
     <weigh fact="distance" by="-1"/>
   </query>
 
-  <action id="drink" label="Drink" seconds="1.5" hands="free" interruptable="false">
+  <action id="drink" label="Drink" seconds="180" hands="free" interruptable="false">
     <restore need="thirst" amount="100"/>
     <restore need="bladder" amount="-15"/>
   </action>
@@ -415,7 +415,7 @@ set, follows membership. The condition kind `colonist` is a human who is a membe
     <from capability="grazable"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="graze" seconds="10" hands="any" interruptable="true" pays="along">
+  <action id="graze" seconds="600" hands="any" interruptable="true" pays="along">
     <restore need="hunger" amount="30"/>
   </action>
 </behavior>
@@ -429,7 +429,7 @@ set, follows membership. The condition kind `colonist` is a human who is a membe
     <go to="destination"/>
     <do action="milk" claims="use"/>
   </chain>
-  <action id="milk" seconds="5" hands="free" interruptable="false">
+  <action id="milk" seconds="300" hands="free" interruptable="false">
     <restore who="target" need="milking" amount="100"/>
     <spawn def="Milk" into="hands"/>
   </action>
@@ -492,12 +492,11 @@ effect (drinking fills the bladder) or a chain's `<need>` step.
 
 ### Levels and rungs
 
-Below `seek` the need's option is on the `ordinary_need` rung, and below `critical` on the
-`critical_need` rung, which interrupts work. A creature decides at once when a need crosses into
-critical, unless it already serves a critical need (requirement 5). An ordinary need outranks
-opportunistic work; only a critical need interrupts committed work, so committed work is left only in
-extreme cases. The urgent level is read by thoughts and the UI; [An urgent-need rung](#an-urgent-need-rung)
-gives it a rung of its own.
+Below `seek` the need's option is on the `ordinary_need` rung, below `urgent` on the `urgent_need` rung, and
+below `critical` on the `critical_need` rung; the last two interrupt work. A creature decides at once when a
+need crosses into critical, unless it already serves a critical need (requirement 5), and when one crosses into
+urgent, unless it already serves an urgent or critical one. An ordinary need outranks opportunistic work and
+waits for committed work ([An urgent-need rung](#an-urgent-need-rung)).
 
 ### What satisfies a need
 
@@ -578,7 +577,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <weigh fact="distance" by="-1"/>
   </query>
 
-  <action id="eat" label="Eat" seconds="2" hands="free" interruptable="false">
+  <action id="eat" label="Eat" seconds="1500" hands="free" interruptable="false">
     <consume capability="edible" count="1"/>
     <restore need="hunger" from="nutrition" scale="100"/>
     <restore need="digestion" from="nutrition" scale="-100"/>
@@ -599,7 +598,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <from capability="washable"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="wash" label="Wash" seconds="3" hands="free" interruptable="false">
+  <action id="wash" label="Wash" seconds="1080" hands="free" interruptable="false">
     <restore need="hygiene" amount="100"/>
   </action>
 </behavior>
@@ -621,7 +620,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <weigh fact="sleep_quality" by="100"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="sleep" label="Sleep" seconds="480" hands="any" interruptable="true" pays="along" asleep="true">
+  <action id="sleep" label="Sleep" seconds="28800" hands="any" interruptable="true" pays="along" asleep="true">
     <restore need="energy" amount="100" scaleBy="sleep_quality"/>
   </action>
 </behavior>
@@ -660,14 +659,14 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <weigh fact="waste_nearby" by="10"/>
     <weigh fact="food_nearby" by="-20"/>
   </query>
-  <action id="urinate" label="Toilet" seconds="2" hands="any" interruptable="false">
+  <action id="urinate" label="Toilet" seconds="120" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
   </action>
-  <action id="defecate" label="Toilet" seconds="4" hands="any" interruptable="false">
+  <action id="defecate" label="Toilet" seconds="240" hands="any" interruptable="false">
     <restore need="digestion" amount="100"/>
     <spawn def="Misc_BioPile"/>
   </action>
-  <action id="relieve_both" label="Toilet" seconds="5" hands="any" interruptable="false">
+  <action id="relieve_both" label="Toilet" seconds="300" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
     <restore need="digestion" amount="100"/>
     <spawn def="Misc_BioPile"/>
@@ -793,9 +792,10 @@ finish.
 - `label` is what the player sees the running action called, in the task list's action line (`Wash`). An
   action a chain's `do` names, each member of a group included, has one; one without is a load error naming
   the chain, the step, and the action.
-- Duration is one of `seconds`, a fixed time; `workFrom="durability" skill="Harvesting"`, the target's
-  durability over the work rate that skill gives; `workFrom="job"`, the station's current job's work amount
-  at the fixed rate of 100 work ticks a second, with no `skill`; or nothing, with an open-ended effect
+- Duration is one of `seconds`, a fixed time in game seconds (at 1x a game minute is one real second,
+  [Game clock](../design/features/game-clock.md)); `workFrom="durability" skill="Harvesting"`, the target's
+  durability over the work rate that skill gives, 10 a game minute untrained; `workFrom="job"`, the station's current job's work amount
+  at the fixed rate of 100 work ticks a game minute, with no `skill`; or nothing, with an open-ended effect
   (`<work>`, a `<restore>` with `upTo`, or a `<consume>` with `upTo`), so the action runs until its bound.
   An open-ended action has one bound. A skill is named as the sim names it, case included.
 - An action with no effect row is time alone (a dawdle, a linger, an argument): it lasts its `seconds`,
@@ -851,15 +851,15 @@ clear's own action.
 |---|---|---|---|---|---|
 | harvest (`on` harvestable) | take | from durability, Harvesting | free | no | end |
 | clear (`on` harvestable) | take, clears | from durability, Harvesting | free | no | end |
-| pickup (`on` loose_item) | take | 0.5 s | free | no | end |
-| withdraw (`on` storage) | take | 0.5 s | free | no | end |
-| deposit | put | 1 s | any | no | end |
-| craft | craft | the job's work amount at 100 work ticks a second (`workFrom="job"`) | free | no | end |
+| pickup (`on` loose_item) | take | 30 s | free | no | end |
+| withdraw (`on` storage) | take | 30 s | free | no | end |
+| deposit | put | 1 min | any | no | end |
+| craft | craft | the job's work amount at 100 work ticks a game minute (`workFrom="job"`) | free | no | end |
 | build | work, Construction, up | open-ended | free | no | along |
 | deconstruct | work, Construction, down | open-ended | free | no | along |
-| pickup_packaged (`on` packaged) | take | 1.5 s | free | no | end |
-| place_packaged | install | 2 s | free | no | end |
-| pause | none | 0.25 s | any | yes | end |
+| pickup_packaged (`on` packaged) | take | 90 s | free | no | end |
+| place_packaged | install | 2 min | free | no | end |
+| pause | none | 15 s | any | yes | end |
 
 Deposit keeps the hands as they are because a delivery carries its goods in them. Pause is the beat between two
 bursts of a low-mood behavior ([Bursts](#bursts)).
@@ -2046,15 +2046,16 @@ it is the only rung that does this. The mark is the ladder's data, so no entry a
 
 | Chain | Rung |
 |---|---|
-| a need's chain | `critical_need` or `ordinary_need`, by the need's level |
+| a need's chain | `critical_need`, `urgent_need`, or `ordinary_need`, by the need's level |
 | a low-mood behavior | `low_mood` |
 | a player's order | `player_order` |
 | work whose root is a craft or a build, a craft, a build, a teardown, a site clear, a placement being carried | `committed_work` |
 | other colony work | `opportunistic_work` |
 | an idle chain | `idle` |
 
-`urgent_need` and `own_unfinished_work` are given options by [An urgent-need rung](#an-urgent-need-rung)
-and [Interruptable crafts](#interruptable-crafts) under Changes to behavior. `survival` is reserved for
+`own_unfinished_work` is where a craft under way ranks against a switch: no other work order takes a crafter off his
+running Craft action, only a rung above it. The held-craft options [Interruptable crafts](#interruptable-crafts) gives
+it are not built yet. `survival` is reserved for
 the threats of [Interruptable crafts](./interruptable-crafts.md#the-ladder), and no entry names it.
 Within a rung an option serving a need ranks before one serving none, and among options tied on score the one serving
 more of the creature's needs ranks first. The score is arbitration's, in this order of terms: distance, the gathering rank, skill, task age, the hysteresis
@@ -2721,7 +2722,7 @@ restores a little Recreation over a long time, keeping what it gained when somet
     <from place="around" radius="30" count="8"/>
     <weigh fact="distance" by="-0.1"/>
   </query>
-  <action id="enjoy_nature" label="Enjoy nature" seconds="120" hands="any" interruptable="true" pays="along">
+  <action id="enjoy_nature" label="Enjoy nature" seconds="7200" hands="any" interruptable="true" pays="along">
     <restore need="recreation" amount="10"/>
   </action>
 </behavior>
@@ -2731,7 +2732,7 @@ restores a little Recreation over a long time, keeping what it gained when somet
 outdoors term needs a fact that tells a place inside a room from one outside.
 
 Recreation drains at a constant rate and only `enjoy_nature` restores it. The action lasts two game hours
-(an action second is a game minute) and pays as it goes, 5 Recreation a game hour, so a whole run is worth
+(7200 game seconds, two real minutes at 1x) and pays as it goes, 5 Recreation a game hour, so a whole run is worth
 10; it is the poor baseline later recreation improves on. Below seek its option is on the `ordinary_need`
 rung, above opportunistic work, and below the need's critical level on the `critical_need` rung. While it
 runs, its option keeps the spot the colonist walks to or stands on, so a rival on the same rung takes him
@@ -2754,6 +2755,14 @@ low-mood behavior over it starts ([Needs](../design/game-systems/colonists/needs
 Tuning a need's `urgent` level against the mood its cost takes off is how meeting the need is kept
 ahead of the behavior.
 
+Two things an urgent need waits for. A sleeper is not woken by one: an urgent need waits for him to wake,
+and a critical one wakes him, so a colonist sleeps a whole night through a waiting work order and a need
+turning urgent in the night. And a colonist carrying a two-hand armful its work still wants delivers it
+first ([Interruptable crafts](./interruptable-crafts.md#what-interrupts-what), decision 12). Work put down
+keeps what was done: a build's on its blueprint, a craft's on the station's job (`CraftingJob::workDone`),
+which the craft action adds to as it runs, so he or another colonist carries on from it, across any number of
+interruptions, nights, and days. Built in WOR-1385.
+
 ### Sleep paying as it goes
 
 The action `human/sleep` pays along, evenly (`curve` left at 1), so its energy rises through the
@@ -2773,7 +2782,7 @@ engine rule like the other promotions.
 ### Eating to full, at a place to eat
 
 The action `human/eat` is open-ended, consuming held food until hunger reaches 95
-(`<consume capability="edible" count="1" seconds="2" upTo="95" need="hunger"/>`), and the meal chain
+(`<consume capability="edible" count="1" seconds="120" upTo="95" need="hunger"/>`), and the meal chain
 walks to a place to eat first:
 
 ```xml

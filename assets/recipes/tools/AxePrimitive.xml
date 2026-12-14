@@ -19,7 +19,7 @@
     </outputs>
 
     <skill>Woodworking</skill>
-    <workAmount>500</workAmount>
+    <workAmount>15000</workAmount>
 
     <innate>false</innate>
 </RecipeDef>

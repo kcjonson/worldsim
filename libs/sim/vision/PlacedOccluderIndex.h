@@ -50,7 +50,7 @@ namespace vision {
 		geometry::Int128 bodyDiameterSquared;
 		bool			 bodyConcave = false;
 		BodyKind		 kind		 = BodyKind::Soft;
-		// The sim clock (TimeSystem::simulationSeconds, in ms) when the index took it.
+		// The walking clock (TimeSystem::walkingSeconds, in ms) when the index took it.
 		std::int64_t arrivedMs = 0;
 		std::string	 defName;
 

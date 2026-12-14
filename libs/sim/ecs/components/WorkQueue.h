@@ -18,6 +18,12 @@ struct CraftingJob {
 	std::string recipeDefName;	///< Recipe to craft (e.g., "Recipe_AxePrimitive")
 	uint32_t quantity = 1;		///< Total number to craft
 	uint32_t completed = 0;		///< Number already completed
+	/// Work on the unit in progress, in the recipe's work units. It stays when the crafter leaves, so he or another
+	/// colonist carries on from it (interruptable-crafts.md, Work is saved on the thing worked).
+	float workDone = 0.0F;
+
+	/// The unit in progress's share done, 0 to 1, for a recipe of `workAmount`.
+	[[nodiscard]] float progress(float workAmount) const { return workAmount > 0.0F ? std::min(workDone / workAmount, 1.0F) : 0.0F; }
 
 	/// Check if this job is finished
 	[[nodiscard]] bool isComplete() const { return completed >= quantity; }
@@ -28,8 +34,7 @@ struct CraftingJob {
 
 /// Work queue component attached to crafting stations
 struct WorkQueue {
-	std::vector<CraftingJob> jobs;	///< Queued crafting jobs
-	float progress = 0.0F;			///< Progress on current job (0.0 - 1.0)
+	std::vector<CraftingJob> jobs;	///< Queued crafting jobs; only the current one (getNextJob) has work done
 
 	/// Add a new job to the queue
 	void addJob(const std::string& recipeDefName, uint32_t quantity = 1) {
@@ -41,7 +46,7 @@ struct WorkQueue {
 			}
 		}
 		// New recipe - add to queue
-		jobs.push_back({recipeDefName, quantity, 0});
+		jobs.push_back({.recipeDefName = recipeDefName, .quantity = quantity});
 	}
 
 	/// Get the next incomplete job, or nullptr if queue is empty
@@ -86,27 +91,17 @@ struct WorkQueue {
 		);
 	}
 
-	/// Remove a job by recipe defName
-	/// If the job is in progress (first incomplete job), removes it and resets progress.
+	/// Remove a job by recipe defName; the work done on it goes with it.
 	/// @return true if a job was removed
 	bool removeJob(const std::string& recipeDefName) {
-		// Find first incomplete job (the current job in progress)
-		auto currentJobIt = std::find_if(jobs.begin(), jobs.end(),
-		                                 [](const CraftingJob& j) { return !j.isComplete(); });
-
-		for (auto it = jobs.begin(); it != jobs.end(); ++it) {
-			if (it->recipeDefName == recipeDefName && !it->isComplete()) {
-				bool wasCurrentJob = (it == currentJobIt);
-				jobs.erase(it);
-
-				// Reset progress if we removed the current job
-				if (wasCurrentJob) {
-					progress = 0.0F;
-				}
-				return true;
-			}
+		const auto found = std::ranges::find_if(jobs, [&](const CraftingJob& job) {
+			return job.recipeDefName == recipeDefName && !job.isComplete();
+		});
+		if (found == jobs.end()) {
+			return false;
 		}
-		return false;
+		jobs.erase(found);
+		return true;
 	}
 };
 

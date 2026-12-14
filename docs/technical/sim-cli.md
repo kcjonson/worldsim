@@ -389,9 +389,9 @@ Positions: `x,y`, or an anchor, or an anchor plus an offset: `shore+(-4,0)`. Anc
 `shore`, and any entity name. Where a verb acts on the entity nearest a position (`storage`, `craft`,
 `give where=storage|station`), a bare name selects that entity itself, not whatever is nearest to its
 position. Durations are game time: `30m`, `2h`, `1d`, and a bare number is minutes (as `time skip`
-reads it today). One game minute is one second of simulation time (`TimeSystem::simulationSeconds`,
-the sum of `dt * effectiveTimeScale()`), so at speed 1 a game minute takes one real second, or one
-second of ticks at `dt = 1 / hz`. Colonist selectors (`colonist=`) take an entity id or a name; a name that matches
+reads it today). Simulation time is game seconds (`TimeSystem::simulationSeconds`, the sum of
+`dt * gameTimeScale()`), and at speed 1 a game minute takes one real second, or one second of ticks
+at `dt = 1 / hz`. Colonist selectors (`colonist=`) take an entity id or a name; a name that matches
 more than one live colonist is rejected as `ambiguous`.
 
 The session keeps a name table mapping each name to an ECS id or to an index entity's key (position

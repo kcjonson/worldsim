@@ -159,7 +159,7 @@ namespace ecs::test {
 		void setNeed(EntityID who, std::string_view need, float value) { world.getComponent<NeedsComponent>(who)->get(need).value = value; }
 
 		void advanceGameHours(float hours) {
-			time->skipTime(hours * 60.0F);
+			time->skipTime(hours * kSimulationSecondsPerGameHour);
 			world.update(0.0F);
 		}
 
