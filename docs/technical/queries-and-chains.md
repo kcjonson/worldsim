@@ -453,8 +453,7 @@ A need is an entry in a behavior, from the library or from a creature's own fold
 ```xml
 <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10">
   <drains perGameMinute="0.08"/>
-  <satisfiedBy chain="eat_from_pack"/>
-  <satisfiedBy chain="fetch_food" when="carried_food &lt; 1"/>
+  <satisfiedBy chain="eat_a_meal"/>
 </need>
 ```
 
@@ -535,8 +534,10 @@ need is not restored, and an open-ended action bound by it ends at once.
 
 ## The human behaviors
 
-The behaviors in this section reproduce the hand-written behavior value for value, with the one
-difference [Relief decided on arrival](#relief-decided-on-arrival) states.
+The behaviors in this section reproduce the hand-written behavior value for value, with the
+differences [Relief decided on arrival](#relief-decided-on-arrival) and
+[Relief spots sampled](#relief-spots-sampled) state, except where a change is built: eating is
+[Eating to full, at a place to eat](#eating-to-full-at-a-place-to-eat).
 [Changes to behavior](#changes-to-behavior) gives what some of them become, and the human behaviors
 with no hand-written predecessor, enjoying nature among them. Each block below is one file under
 `assets/config/behaviors/`.
@@ -546,14 +547,15 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 <behavior id="eating" label="Eating">
   <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10">
     <drains perGameMinute="0.08"><rate when="asleep" multiply="0.5"/></drains>
-    <satisfiedBy chain="eat_from_pack"/>
-    <satisfiedBy chain="fetch_food" when="carried_food &lt; 1"/>
+    <satisfiedBy chain="eat_a_meal"/>
   </need>
   <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food (inventory empty)"
         noRoom="Gathering food (no room to carry it)" reserved="Food source" regrowing="Food source regrowing"
         noSource="No food source known" card="Gathering food"/>
 
-  <chain id="eat_from_pack">
+  <chain id="eat_a_meal">
+    <have capability="edible" fetch="fetch_food"/>
+    <go query="place_to_eat"/>
     <do action="eat"/>
   </chain>
   <chain id="fetch_food">
@@ -576,9 +578,16 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <from yields="edible"/>
     <weigh fact="distance" by="-1"/>
   </query>
+  <query id="place_to_eat">
+    <from kind="dining_table"/>
+    <from kind="chair"/>
+    <from place="here"/>
+    <weigh fact="distance" by="-0.2"/>
+    <weigh fact="comfort" by="5"/>
+  </query>
 
-  <action id="eat" label="Eat" seconds="1500" hands="free" interruptable="false">
-    <consume capability="edible" count="1"/>
+  <action id="eat" label="Eat" hands="free" interruptable="false">
+    <consume capability="edible" count="1" seconds="120" upTo="95" need="hunger"/>
     <restore need="hunger" from="nutrition" scale="100"/>
     <restore need="digestion" from="nutrition" scale="-100"/>
   </action>
@@ -651,7 +660,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
   </chain>
   <query id="place_to_relieve">
     <from capability="toilet"/>
-    <from place="grid" spacing="3" radius="25"/>
+    <from place="around" radius="20" count="16"/>
     <from place="here" fallback="true"/>
     <exclude fact="on_shore"/>
     <prefer fact="is_place"/>
@@ -692,18 +701,16 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 </behavior>
 ```
 
-Food already carried is eaten first. Eating ends at the seek level without a loop. `eat_from_pack` is offered while the creature holds
-edible food, since its one step consumes held food: a `<satisfiedBy>` row whose chain acts before it walks with an
-action that consumes applies only while the creature holds a unit it would use up, so the row needs no `when`. Each
-run eats one unit, the first edible unit in the pack by name, and the next decision offers it again while hunger is
-still below seek. `fetch_food` is offered only while the creature carries no food, and its take puts one meal in the
-pack and ends the task; the next decision eats it from there. The meal is sized at each decision to what takes the
-need back to seek at the item's nutrition, at least one unit, capped by what a pile or storage container has left
-for the creature, so one who turns critical on the way takes the larger meal and the share of the source it claims
-follows; a cut makes room for the meal and takes the whole yield. `carried_food` is a condition term: the number of
-edible units in the creature's pack, what `<consume>` takes from, less what a low-mood episode he is in took to set
-down (Scatter's packful is the episode's, never his meal); `eat_from_pack` is offered on the same count. The `eat` action's Digestion effect is why
-`human/relieving` brings Digestion.
+Food already carried is eaten first: `eat_a_meal`'s `have` is met while the creature holds an edible unit, and
+only an unmet one runs `fetch_food`, whose take puts one meal in the pack. The meal is sized at each decision to
+what takes the need to the bound of the chain's eating (95) at the item's nutrition, at least one unit, capped by what
+a pile or storage container has left for the creature, so one who turns critical on the way takes the larger meal and
+the share of the source it claims follows; a cut makes room for the meal and takes the whole yield. The eat is one
+open-ended action: a unit every 120 game seconds, the first edible unit in the pack by name, until hunger reaches 95
+or the pack holds no more food, the last unit passing 95 as it may. What a low-mood episode he is in took to set
+down is not his food (Scatter's packful is the episode's, never his meal): the `have` does not count it, and neither
+does `carried_food`, a condition term for the number of edible units in the creature's pack. The `eat` action's
+Digestion effect is why `human/relieving` brings Digestion.
 
 A need's option reads where its food comes from after the need's level: `(from inventory)` for the pack, `(harvest)`
 for a cut, `(from a pile)`, and `(from storage)`, by the action the step performs and its target. An idle row may give
@@ -726,9 +733,11 @@ shown by the need that set its rung, a critical one first and then the earliest 
 list (the human's: hunger, thirst, energy, bladder, digestion, hygiene, recreation, temperature), so Bladder and
 Digestion both below seek read as Bladder.
 
-Any known latrine is taken before a spot on the ground, at any distance. With none, the grid's spots
-off the shore are scored as the toilet finder scores them; a spot with a route verdict is passed over
-for the next one, and with no spot left the colonist relieves itself where it stands.
+Any known latrine is taken before a spot on the ground, at any distance. With none, 16 spots drawn
+within 20 m, off the shore, are scored by distance, by how near the nearest known bio pile is, and by
+how near the nearest known food is ([Relief spots sampled](#relief-spots-sampled)); a spot with a route
+verdict is passed over for the next one, and with no spot left the colonist relieves itself where it
+stands.
 
 Sleep takes any known bed it can get to before the ground, at any distance (`prefer is_place` puts the ground in the
 lower class), and the ground where the colonist stands when it knows none it can get to. Among beds a quality point
@@ -921,8 +930,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two |
 | `<from place="here"/>` | where the creature stands, as a place with no thing in it |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
-| `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
-| `<from place="grid" spacing="s" radius="r"/>` | points on a grid of spacing `s` around the creature out to `r`, walkable and joined to it |
+| `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. In a decision the row draws once for the creature at its spot: the query asked again in the same decision (sibling chains whose first `go` asks it) answers from the same points and draws nothing, so the siblings tie, and each new decision draws afresh. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
 | `<from goal="destination"/>` | the destination of the goal the work serves: a storage container, a station, a blueprint, a creature |
 | `<from goal="spots"/>` | the places the goal is worked from: the builder spots of its foundation, each at its stand point; else the sides of a wall its builders may stand on, each at its stand point; else its destination's nearest walkable point ([Builder spots and station slots](#builder-spots-and-station-slots)) |
 | `<from goal="blockers"/>` | what stands on a site clear's footprint, whatever it yields: remembered harvestables inside the footprint, and those the site's last scan found reaching over its edge from outside ([Build-site clear](./task-claims.md#build-site-clear)). Only the memory cells under the footprint's box, and each reacher's, are opened. A blocker is not passed over for regrowing, since the clear removes it whatever it would give |
@@ -973,9 +981,9 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `distance` | item | 0 m and up | straight-line metres from the creature |
 | `held` | item | 0 or 1 | another task holds a claim on it that does not take it from this creature (food held by a less urgent eater or by work) |
 | `on_shore` | item | 0 or 1 | a place within the tuned distance of water, that distance included; 0 on a thing |
-| `waste_nearby` | item | 0 and up | at a place, the sum, over remembered waste things (bio piles) within the tuned distance `r`, of `1 - d/r` for each at distance `d`; 0 on a thing |
-| `food_nearby` | item | 0 and up | the same sum over remembered edible things within its tuned distance, at a place; 0 on a thing |
-| `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`, `grid`) rather than a thing |
+| `waste_nearby` | item | 0 to 1 | at a place, how near the nearest remembered waste thing (a bio pile) is: `1 - d/r` for the nearest at distance `d` within the tuned distance `r`, so 1 right on one and 0 at `r` or beyond, however many there are; 0 on a thing |
+| `food_nearby` | item | 0 to 1 | the same for the nearest remembered edible thing, within its tuned distance, at a place; 0 on a thing |
+| `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`) rather than a thing |
 | `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, the sleepable capability's `quality` over 100 at a sleepable thing (a Straw Bed's 70 reads 0.7), 0 at a thing that is not sleepable |
 | `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's |
 | `quality` | definition | 0 to 1 | the edible capability's `quality` normalized: the asset writes it from 0 to 100 ([Quality](../design/game-systems/world/entity-capabilities.md#quality)) and the fact is that over 100 (a berry's 50 reads 0.5); 0 for a definition with no edible capability |
@@ -1138,8 +1146,8 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
 8. No allocation in the steady state. The walk, the definition cache, and the results use scratch
    buffers the query system owns and reuses across creatures. Results are in a total order: a fallback
    candidate after every other, then the prefer class, then the score, the distance, and the key, where
-   the key is the memory key for a thing, the storage container's key and then the item for a storage container, the scan index for a
-   grid point, the draw index for an `around` point, and the index for a spot. Nothing depends on hash or
+   the key is the memory key for a thing, the storage container's key and then the item for a storage
+   container, the draw index for an `around` point, and the index for a spot. Nothing depends on hash or
    view order.
 
 ### Claims and the query
@@ -1643,8 +1651,10 @@ A `do` step that takes or puts has an amount, given by `amount`:
   `amount` puts no more than it plus the handed cargo of what the creature carries, the destination
   metering the rest.
   No goal keeps a counter.
-- `meal`: what takes the need back to its seek level at the item's nutrition, at least one unit,
-  capped by what a pile or storage container has left for the creature; a bush is cut whole
+- `meal`: what takes the need to the bound of the open-ended eating its need chain does (the first open-ended
+  `<consume>` of a `do` in the chain or a chain it runs; a need chain with a `meal` take and no such eating is a load
+  error) at the item's nutrition, at least one unit, capped by what a pile or storage container has left for the
+  creature; a bush is cut whole
   ([Need chains' claims](./task-claims.md#need-chains-claims)). A take toward a meal makes room in a full pack first.
 - `carried`: what the creature carries toward the root.
 - `full`: what takes the need the eating after it eats toward (the first open-ended `<consume>` of a later `do` in its
@@ -2203,7 +2213,7 @@ the lesson.
 20. An idle creature gathers food before it wanders, and a wander point fits the creature's disc
     (`GatherFoodRanksAboveWanderInIdleTier`, `WanderPointsFitHisDisc`).
 21. A relief or a sleep with no better place happens on the ground where the creature stands
-    (`EnergyNeedUsesGroundFallback`, `BladderNeedUsesGroundFallback`,
+    (`EnergyNeedUsesGroundFallback`, `NoSpotFallsBackToWhereTheColonistStands`,
     `UnreachableBedAndToiletFallBackToGround`).
 22. Two needs met at one place are met one after the other, the critical one first
     (`ThirstyAndGrubbyColonistDrinksThenWashes`,
@@ -2807,8 +2817,23 @@ walks to a place to eat first:
 ```
 
 Hunger's `<satisfiedBy>` rows are the one `eat_a_meal`. The kinds `dining_table` and `chair` are
-`<Kind>` declarations the furniture adds; with none known the query's only candidate is where the
-colonist stands, and it eats there.
+`<Kind>` declarations in `conditions/kinds.xml` that no furniture carries yet; with none known the query's only
+candidate is where the colonist stands, and it eats there. `comfort` is unanswered and reads 0 until a provider
+gives it.
+
+Carried food is eaten first: the `have` is met by any edible unit in the pack, so a colonist carrying food walks to
+no food at all, and he eats what he carries until hunger reaches 95 or it runs out. With none, `fetch_food` takes a
+meal sized to 95 (`amount="meal"`), so one fetch is enough from any hunger. Carried food that runs out short of 95
+ends the eat there; the need's next decision fetches more if hunger is still below seek.
+
+A meal of several units is one action, so it is one `started` and one `finished` event, and the finished event
+is about the best unit eaten (by the quality of the consumed capability, the first such unit on a tie). A thought
+source with `qualityAtLeast`, Ate a good meal among them, so fires once for the meal, when any unit of it was at or
+above the bar.
+
+`count` on a `<consume>` beside a `from="nutrition"` restore stays 1, and the resolver goes on refusing more: a
+nutrition restore credits one unit's nutrition, and a bigger meal is more rounds of the open-ended eating, not a
+bigger count. Built in WOR-1085.
 
 ### Food preference
 
@@ -2852,10 +2877,19 @@ way for food without it, but a starving vegetarian who knows only meat eats the 
 
 ### Relief spots sampled
 
-A later change to `human/place_to_relieve`, the query [The human behaviors](#the-human-behaviors)
-defines: its `<from place="grid">` row becomes a `place="around"` row drawing 16 points within 20 m, and
-its waste and food facts change to read how close the nearest one is (0 to 1) in place of the proximity
-sum. Its other rows stay as they are.
+`human/place_to_relieve` ([The human behaviors](#the-human-behaviors)) draws its spots on the ground with
+`<from place="around" radius="20" count="16"/>`: 16 points within 20 m, each an angle and a distance from
+the sim's seeded generator, a point skipped where the colonist's disc does not fit. `waste_nearby` and
+`food_nearby` read how near the nearest known bio pile and the nearest known food are, 0 to 1, so a spot
+by one pile scores the same as a spot by five. The three relief chains ask the query once a decision
+between them (the row draws once a decision), so they tie and `relieve_both` wins when both needs seek.
+The weights are unchanged: a metre of walking is -1, a spot right on a pile +10 (fading to 0 at 8 m), and
+a spot right on food -20 (fading to 0 at 15 m). Since the distance a point is drawn at is even across the
+20 m, most points lie near the colonist, so with nothing known nearby he walks a metre or so and relieves
+himself there; with a pile a few metres off, the spot he picks is usually nearer the pile than he was.
+The latrine, the stand-where-you-are fallback, the shore exclusion, and the latrine-before-ground prefer
+row stay as they were. The hand-written toilet finder's grid (every 3 m out to 25 m) and its proximity
+sums are gone, and with them `place="grid"`.
 
 ---
 
@@ -3419,7 +3453,10 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-12: `full` and `pack` sized again at the take, an empty take ending before the act; `every` on a `pack` take; `<relief wanted>`; an episode's undropped goods set down where he stands as it ends, and never counted as his food meanwhile; `every` passes over an item gone by its turn; the wanted thought follows his eating, relief or not (the orchestrator's rulings on PR 651's review).
 - 2026-12-12: `<bursts count>`, the burst's thought grown through the repeat path and never lowered, and relief by the bursts landed however the episode ended (the owner's design); `follow="false"` on any `go`, one landing a run, a stacking type's repeat in bursts adding no stack, the least of 1 for a lift as for a sting, and the marker's flash from when each burst begins (the builder's, following from it). On PR 657's review (the orchestrator's): a run lands once and each receiver hears it once, a fetch's thought is no burst's, `count` at most 100, a run that starts no action or lands on nobody ending the chain, the flash 0.4 real seconds, the Log's count the bursts behind the amount held, and `target_left` refused after a walk that does not follow.
 - 2026-12-12: `tendencyAt` in `<Affinity>`, required, where a tendency begins (2.0); the drift 0.002 a game hour (the owner's question 2); each behavior's picks counted in the season of its latest; the Bio tab's Tendencies, strongest first with the season's picks beside each name (the builder's, for Mood's Bio tab).
+- 2026-12-13: Eating to full, at a place to eat, built (WOR-1085): `human/eat` open-ended at a unit each 120 game seconds to 95, `eat_a_meal` Hunger's one row, `place_to_eat` drawing `dining_table`, `chair`, and where he stands, `eat_from_pack` deleted; `meal` sized to the bound of the need chain's eating, a load error with none; a meal one finished event about its best unit, so one Ate a good meal thought (the owner's decision); `count` beside `from="nutrition"` kept at 1, refused above (the builder's).
 - 2026-12-13: When two of a colonist's needs are equally pressing, the order of the needs in the creature's own need list decides which goes first, not an order built into the engine; a chain several needs name is shown by a critical need first, then the earliest in that list (the owner's decision, replacing "the hand-written code's need order" in both rules of 2026-11-30).
+- 2026-12-13: Relief spots are sampled: `human/place_to_relieve` draws 16 points within 20 m (`place="around"`) in place of the grid, and `waste_nearby` and `food_nearby` read how near the nearest pile or food is, 0 to 1, in place of a sum over all of them; the weights stay 10 and -20 and the tuned distances 8 m and 15 m; `place="grid"` is deleted, since nothing else drew on it (WOR-1087, as signed off by the owner).
+- 2026-12-13: In a decision a `place="around"` row draws once for the creature at its spot, and the query asked again in that decision answers from the same points, so sibling chains asking one query tie and `relieve_both` keeps winning when both relief needs seek; each new decision draws afresh, and an ask outside a decision (the chain runner) draws its own (the owner's decision, WOR-1087).
 
 Choices made in writing this document, not put to the owner:
 
@@ -3453,8 +3490,9 @@ Choices made in writing this document, not put to the owner:
 - `<prefer fact>` as the row for food's free-before-held rule, sleep's bed-before-ground rule, and
   relief's latrine-before-ground rule; `fallback="true"` on a `<from>` row for the stand-where-you-are
   fallback; the fact `is_place`.
-- `<from place="grid">` and `place="around"` with `minRadius`, to reproduce the toilet finder's grid and
-  wander's ring; `waste_nearby` and `food_nearby` as the toilet finder's proximity sums.
+- `place="around"` with `minRadius`, to reproduce wander's ring, and since Relief spots sampled the relief
+  spots; `waste_nearby` and `food_nearby` as how near the nearest pile and food are. (`place="grid"` and
+  the proximity sums, which first reproduced the toilet finder, are deleted.)
 - Idle rows ranking in the creature's order ahead of score.
 - The term `carried_food`.
 - Relief as three actions (`urinate` 2 s, `defecate` 4 s, `relieve_both` 5 s) and three chains; a chain

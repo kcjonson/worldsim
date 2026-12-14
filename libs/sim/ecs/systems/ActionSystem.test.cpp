@@ -16,6 +16,7 @@
 #include "../components/Action.h"
 #include "../components/Appearance.h"
 #include "../components/Inventory.h"
+#include "../components/LowMood.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../ShippedConfig.test.h"
@@ -281,7 +282,8 @@ TEST(ActionFromEntryTest,EatActionCreation) {
 
 	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/eat"));
 	EXPECT_EQ(action.state, ActionState::Starting);
-	EXPECT_FLOAT_EQ(action.duration, 1500.0F);
+	EXPECT_FLOAT_EQ(action.duration, 0.0F) << "open-ended: it eats a unit a round until hunger reaches its bound";
+	EXPECT_EQ(action.values->bound, ActionBound::Consume);
 	EXPECT_FLOAT_EQ(action.elapsed, 0.0F);
 
 	// The eat's rows: a consume, then hunger restored by the food's nutrition.
@@ -393,13 +395,13 @@ TEST(ActionFromEntryTest,ActionIsActive) {
 }
 
 TEST(ActionFromEntryTest,ActionProgress) {
-	auto action = eatAction(kBerryId, 0.5F);
+	auto action = chainAction("common/drink");
 	EXPECT_FLOAT_EQ(action.progress(), 0.0F);
 
-	action.elapsed = 750.0F;
-	EXPECT_FLOAT_EQ(action.progress(), 0.5F); // 750 of its 1500 game seconds
+	action.elapsed = 90.0F;
+	EXPECT_FLOAT_EQ(action.progress(), 0.5F); // 90 of its 180 game seconds
 
-	action.elapsed = 1500.0F;
+	action.elapsed = 180.0F;
 	EXPECT_FLOAT_EQ(action.progress(), 1.0F);
 }
 
@@ -487,7 +489,9 @@ class ActionSystemTest : public ::testing::Test {
 
 	/// A colonist on the shipped need chain `chain` for `need`, at `target` where he stands (the ground when none is
 	/// given): its walk ends at once.
-	void setupArrivedOnChain(EntityID entity, const char* chain, std::string_view need, std::optional<ChainTarget> target = std::nullopt) {
+	void setupArrivedOnChain(
+		EntityID entity, const char* chain, std::string_view need, std::optional<ChainTarget> target = std::nullopt, uint8_t step = 0
+	) {
 		const glm::vec2 at = world->getComponent<Position>(entity)->value;
 		ChainTarget		ground;
 		ground.kind = ChainTarget::Kind::Place;
@@ -500,7 +504,7 @@ class ActionSystemTest : public ::testing::Test {
 				ecs::testing::shippedEntries(),
 				entity,
 				chain,
-				0,
+				step,
 				{.target = target.value_or(ground), .entryKind = ChainEntryKind::Need, .needs = needs}
 			),
 			ChainRun::Running
@@ -593,16 +597,17 @@ TEST_F(ActionSystemTest, ClearsAnArrivedMoveOrder) {
 	EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 }
 
+// The eat takes a unit each 2 game minutes until hunger reaches 95: from 20, three of his four berries (30 points each),
+// with one start and one finish for the whole meal.
 TEST_F(ActionSystemTest, EatStartsOnArrivalAndFinishesOnceFed) {
 	std::vector<ActionEvent> heard;
 	world->getSystem<ActionSystem>().addActionObserver([&heard](const ActionEvent& event) { heard.push_back(event); });
 	auto colonist = createColonist();
-	setupArrivedOnChain(colonist, "human/eat_from_pack", "hunger");
+	setupArrivedOnChain(colonist, "human/eat_a_meal", "hunger", std::nullopt, 2);
 	setNeedValue(colonist, "hunger", 20.0F);
 
-	// Give the colonist berries in inventory - primary way to eat now
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	inventory->addItem("Berry", 3);
+	inventory->addItem("Berry", 4);
 
 	world->update(0.1F);
 
@@ -610,9 +615,14 @@ TEST_F(ActionSystemTest, EatStartsOnArrivalAndFinishesOnceFed) {
 	EXPECT_TRUE(action->isActive());
 	EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/eat"));
 
-	world->update(25.0F); // the eat's 25 game minutes, 25 real seconds at 1x
-	EXPECT_EQ(inventory->getQuantity("Berry"), 2U);
-	EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->get("hunger").value, 20.0F);
+	world->update(3.0F); // 3 game minutes: one round
+	EXPECT_EQ(inventory->getQuantity("Berry"), 3U) << "a unit a round";
+	EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/eat")) << "hunger is still short of 95";
+
+	world->update(4.0F); // 7 game minutes in all: past the third round
+	EXPECT_EQ(inventory->getQuantity("Berry"), 1U) << "he stops once hunger reaches 95, with a berry left";
+	EXPECT_GE(world->getComponent<NeedsComponent>(colonist)->get("hunger").value, 95.0F);
+	EXPECT_FALSE(action->isActive());
 	ASSERT_EQ(heard.size(), 2U);
 	EXPECT_EQ(heard[0].moment, ActionMoment::Started);
 	EXPECT_EQ(heard[1].moment, ActionMoment::Finished);
@@ -624,7 +634,7 @@ TEST_F(ActionSystemTest, EatWhoseFoodVanishedFinishesNothing) {
 	std::vector<ActionEvent> heard;
 	world->getSystem<ActionSystem>().addActionObserver([&heard](const ActionEvent& event) { heard.push_back(event); });
 	auto colonist = createColonist();
-	setupArrivedOnChain(colonist, "human/eat_from_pack", "hunger");
+	setupArrivedOnChain(colonist, "human/eat_a_meal", "hunger", std::nullopt, 2);
 	setNeedValue(colonist, "hunger", 20.0F);
 	setNeedValue(colonist, "digestion", 80.0F);
 	auto* inventory = world->getComponent<Inventory>(colonist);
@@ -641,6 +651,30 @@ TEST_F(ActionSystemTest, EatWhoseFoodVanishedFinishesNothing) {
 	EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 	ASSERT_EQ(heard.size(), 1U);
 	EXPECT_EQ(heard[0].moment, ActionMoment::Started);
+}
+
+// Goods a low-mood episode took to set down are not his food: holding three berries, two of them the episode's, a meal
+// from 20 eats the one and ends there, and the episode's two stay for it to set down.
+TEST_F(ActionSystemTest, AMealLeavesTheBerriesAnEpisodeSetAside) {
+	auto colonist = createColonist();
+	setupArrivedOnChain(colonist, "human/eat_a_meal", "hunger", std::nullopt, 2);
+	setNeedValue(colonist, "hunger", 20.0F);
+	auto* inventory = world->getComponent<Inventory>(colonist);
+	inventory->addItem("Berry", 3);
+	LowMoodEpisode episode;
+	episode.setsDownTaken = true;
+	episode.takenItem = assets::AssetRegistry::Get().getDefNameId("Berry");
+	episode.takenQuantity = 2;
+	world->addComponent<LowMoodEpisode>(colonist, std::move(episode));
+
+	world->update(0.1F);
+	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "human/eat"));
+	world->update(10.0F);
+
+	EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive()) << "the meal ends with only the episode's left";
+	EXPECT_EQ(inventory->getQuantity("Berry"), 2U) << "he ate exactly one";
+	EXPECT_NEAR(world->getComponent<NeedsComponent>(colonist)->get("hunger").value, 50.0F, 2.0F);
+	EXPECT_EQ(world->getComponent<LowMoodEpisode>(colonist)->takenQuantity, 2U) << "the episode's two, still its to set down";
 }
 
 // With an empty pack, the colonist harvests the food source its decision named by Memory key, even
@@ -3354,7 +3388,7 @@ class ActionSystemTimeTest : public ::testing::Test {
 		ChainTarget here;
 		here.kind = ChainTarget::Kind::Place;
 		const ChainRun run = ecs::testing::startChainAt(
-			*world, ecs::testing::shippedEntries(), colonist, "human/eat_from_pack", 0,
+			*world, ecs::testing::shippedEntries(), colonist, "human/eat_a_meal", 2,
 			{.target = here, .entryKind = ChainEntryKind::Need, .needs = needs->bitOf("hunger")}
 		);
 		EXPECT_EQ(run, ChainRun::Running);
@@ -3384,7 +3418,8 @@ TEST_F(ActionSystemTimeTest, PausedFreezesActionProgress) {
 	EXPECT_TRUE(action->isActive()) << "Action starts even while paused";
 	EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/eat"));
 	EXPECT_FLOAT_EQ(action->elapsed, 0.0F) << "Paused scaledDt is 0, so no progress accrues";
-	EXPECT_LT(action->progress(), 1.0F);
+	EXPECT_EQ(action->rounds, 0U) << "no unit eaten";
+	EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Berry"), 3U);
 	EXPECT_FLOAT_EQ(needs->get("hunger").value, 30.0F) << "Need not restored - action never completed";
 }
 
@@ -3403,11 +3438,12 @@ TEST_F(ActionSystemTimeTest, ResumeUnfreezesActionProgress) {
 }
 
 // A faster game speed completes the same action in proportionally fewer real seconds.
-// Eat is authored at 1500 game seconds; the real seconds needed scale by 1/gameTimeScale.
+// The eat takes a berry each 120 game seconds; three take hunger from 30 past its bound of 95, so the meal lasts 360
+// game seconds, and the real seconds needed scale by 1/gameTimeScale.
 // We assert the boundary on both sides of the threshold rather than a fixed frame count, and
 // confirm the faster tier needs strictly less real time than Normal.
 TEST_F(ActionSystemTimeTest, FasterSpeedCompletesActionInLessRealTime) {
-	constexpr float kEatDuration = 1500.0F; // the shipped eat's authored duration (game seconds)
+	constexpr float kEatDuration = 360.0F; // three of the shipped eat's 120-second rounds (game seconds)
 	constexpr float kEps = 0.01F;
 
 	// --- Normal (1x): needs ~kEatDuration real seconds ---

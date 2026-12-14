@@ -6,6 +6,7 @@
 #include "../../components/Action.h"
 #include "../../components/Appearance.h"
 #include "../../components/Inventory.h"
+#include "../../components/LowMood.h"
 #include "../../components/Transform.h"
 
 #include "assets/AssetRegistry.h"
@@ -20,40 +21,44 @@ namespace ecs {
 		return edible ? edible->nutrition : 0.3F;
 	}
 
-	const std::string* ActionSystem::heldEdibleUnit(const Inventory& inventory) {
-		for (const std::string& food : assets::AssetRegistry::Get().edibleItemNames()) {
-			if (inventory.hasItem(food)) {
+	const std::string* ActionSystem::heldEdibleUnit(const Inventory& inventory, uint32_t preferred, const LowMoodEpisode* episode) {
+		const auto&		   registry = assets::AssetRegistry::Get();
+		const std::string* named = preferred != 0 ? &registry.getDefName(preferred) : nullptr;
+		const uint32_t	   asideItem = episode != nullptr ? episode->takenItem : 0U;
+		const uint32_t	   asideUnits = setAsideUnits(episode, asideItem);
+		const std::string* aside = asideUnits > 0 ? &registry.getDefName(asideItem) : nullptr;
+		const std::string* first = nullptr;
+		for (const std::string& food : registry.edibleItemNames()) {
+			const bool spare = aside != nullptr && food == *aside ? inventory.getQuantity(food) > asideUnits : inventory.hasItem(food);
+			if (!spare) {
+				continue;
+			}
+			if (named == nullptr || food == *named) {
 				return &food;
 			}
+			first = first != nullptr ? first : &food;
 		}
-		return nullptr;
+		return first;
 	}
 
-	const std::string* ActionSystem::heldEdibleUnit(const Inventory& inventory, uint32_t preferred) {
-		if (preferred == 0) {
-			return heldEdibleUnit(inventory);
-		}
-		const auto&		   registry = assets::AssetRegistry::Get();
-		const std::string& named = registry.getDefName(preferred);
-		if (!named.empty() && inventory.hasItem(named)) {
-			for (const std::string& food : registry.edibleItemNames()) {
-				if (food == named) {
-					return &food;
-				}
-			}
-		}
-		return heldEdibleUnit(inventory);
-	}
-
-	bool ActionSystem::applyConsume(const ConsumeRow& row, Action& action, Inventory& inventory) {
-		// What it set out to eat while he holds it, so an eating that follows a take eats what was taken.
-		const std::string* unit = heldEdibleUnit(inventory, action.context.consumedDefNameId);
+	bool ActionSystem::applyConsume(const ConsumeRow& row, Action& action, Inventory& inventory, const LowMoodEpisode* episode) {
+		// What it set out to eat while he holds it, so an eating that follows a take eats what was taken; never the units an
+		// episode he is in took to set down, so a meal with only those left ends.
+		const std::string* unit = heldEdibleUnit(inventory, action.context.consumedDefNameId, episode);
 		if (unit == nullptr) {
 			LOG_WARNING(Engine, "[Action] Failed to consume: no %s unit held", assets::capabilityName(row.capability));
 			return false;
 		}
+		const auto&	   registry = assets::AssetRegistry::Get();
 		const uint32_t removed = inventory.removeItem(*unit, row.count);
-		action.context.consumedDefNameId = assets::AssetRegistry::Get().getDefNameId(*unit);
+		action.context.consumedDefNameId = registry.getDefNameId(*unit);
+		const auto quality = [&](uint32_t definition) {
+			const assets::AssetDefinition* def = definition != 0 ? registry.getDefinitionById(definition) : nullptr;
+			return def != nullptr ? def->capabilities.qualityOf(row.capability) : std::nullopt;
+		};
+		if (action.context.bestConsumedDefNameId == 0 || quality(action.context.consumedDefNameId) > quality(action.context.bestConsumedDefNameId)) {
+			action.context.bestConsumedDefNameId = action.context.consumedDefNameId;
+		}
 		action.context.nutrition = nutritionOf(*unit);
 		LOG_INFO(Engine, "[Action] Consumed %u x %s from inventory", removed, unit->c_str());
 		return true;

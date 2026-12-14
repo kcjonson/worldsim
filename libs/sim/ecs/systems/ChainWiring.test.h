@@ -108,9 +108,15 @@ namespace ecs::testing {
 		return true;
 	}
 
-	/// The task runs the chain `chain` (its id in `library`) as its outermost chain.
+	/// The task runs the chain `chain` (its id in `library`) as its outermost chain, or as a chain it runs or fetches with
+	/// now (a meal's `human/fetch_food`).
 	[[nodiscard]] inline bool isRunning(const assets::EntryLibrary& library, const Task& task, std::string_view chain) {
-		return task.chain.active() && library.chains[task.chain.frames[0].chain.index].id == chain;
+		for (uint8_t depth = 0; depth < task.chain.depth; ++depth) {
+			if (library.chains[task.chain.frames[depth].chain.index].id == chain) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/// The action performing is the action entry `action`.

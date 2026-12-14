@@ -164,13 +164,16 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
 	write("config/behaviors/human/eating.xml", R"xml(<behavior id="eating" label="Eating">
   <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10">
     <drains perGameMinute="0.08"/>
-    <satisfiedBy chain="eat_from_pack"/>
-    <satisfiedBy chain="fetch_food" when="carried_food &lt; 1"/>
+    <satisfiedBy chain="eat_a_meal"/>
   </need>
   <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food (inventory empty)"
         noRoom="Gathering food (no room to carry it)" reserved="Food source" regrowing="Food source regrowing"
         noSource="No food source known" card="Gathering food"/>
-  <chain id="eat_from_pack"><do action="eat"/></chain>
+  <chain id="eat_a_meal">
+    <have capability="edible" fetch="fetch_food"/>
+    <go query="place_to_eat"/>
+    <do action="eat"/>
+  </chain>
   <chain id="fetch_food">
     <go query="food_to_eat"/>
     <do action="take" claims="use source_quantity" amount="meal"/>
@@ -182,8 +185,13 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
     <weigh fact="distance" by="-1"/>
   </query>
   <query id="ripe_food_bush"><from yields="edible"/><weigh fact="distance" by="-1"/></query>
-  <action id="eat" seconds="2" hands="free" interruptable="false">
-    <consume capability="edible" count="1"/>
+  <query id="place_to_eat">
+    <from kind="dining_table"/><from kind="chair"/><from place="here"/>
+    <weigh fact="distance" by="-0.2"/>
+    <weigh fact="comfort" by="5"/>
+  </query>
+  <action id="eat" hands="free" interruptable="false">
+    <consume capability="edible" count="1" seconds="120" upTo="95" need="hunger"/>
     <restore need="hunger" from="nutrition" scale="100"/>
     <restore need="digestion" from="nutrition" scale="-100"/>
   </action>
@@ -202,7 +210,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
   <chain id="relieve_both"><go query="place_to_relieve"/><do action="relieve_both"/></chain>
   <query id="place_to_relieve">
     <from capability="toilet"/>
-    <from place="grid" spacing="3" radius="25"/>
+    <from place="around" radius="20" count="16"/>
     <from place="here" fallback="true"/>
     <exclude fact="on_shore"/>
     <prefer fact="is_place"/>
@@ -334,8 +342,17 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
 	const NeedEntry& hunger = library.needs[eating.needs.front().index];
 	EXPECT_EQ(library.needIds[hunger.id.index], "hunger");
 	EXPECT_FLOAT_EQ(hunger.move.perGameMinute, 0.08F);
-	ASSERT_EQ(hunger.satisfiedBy.size(), 2U);
-	EXPECT_EQ(hunger.satisfiedBy[1].when, "carried_food < 1");
+	ASSERT_EQ(hunger.satisfiedBy.size(), 1U);
+	ASSERT_TRUE(hunger.satisfiedBy[0].chain.has_value());
+	EXPECT_EQ(hunger.satisfiedBy[0].chain->handle, library.findChain("human/eat_a_meal"));
+	const BehaviorEntry& relieving = library.behaviors[library.findBehavior("human/relieving").index];
+	const NeedEntry&	 bladder = library.needs[relieving.needs.front().index];
+	ASSERT_EQ(bladder.satisfiedBy.size(), 2U);
+	EXPECT_EQ(bladder.satisfiedBy[1].when, "seeking(digestion)") << "a satisfiedBy row's when, as written";
+	const auto meal = mealFill(library, library.findChain("human/eat_a_meal"));
+	ASSERT_TRUE(meal.has_value()) << "the meal its fetch takes is sized to the eat's bound";
+	EXPECT_EQ(meal->need, hunger.id);
+	EXPECT_FLOAT_EQ(meal->upTo, 95.0F);
 	ASSERT_EQ(eating.idle.size(), 1U);
 	const IdleRow& gather = eating.idle.front();
 	EXPECT_EQ(gather.when, "carried_food < 1");
@@ -921,6 +938,8 @@ TEST_F(BehaviorLoaderTest, ChainRulesNameTheChainAndTheStep) {
 		{R"(<chain id="a"><do action="pickup" amount="full"/><do action="drink"/></chain>)",
 		 "<chain id=\"a\"> step 1 <do> amount \"full\" fills the need an open-ended <consume> after it eats toward, and no step after it "
 		 "eats one"},
+		{R"(<chain id="a"><run chain="b"/><do action="drink"/></chain><chain id="b"><do action="pickup" amount="meal"/></chain>)",
+		 "<chain id=\"a\"> takes a meal, which fills the need an open-ended <consume> of the chain eats toward, and it eats none"},
 		{R"(<chain id="a"><go query="food"/><do action="take"/></chain>
   <query id="food"><from yields="edible"/><from pile="edible"/><from container="edible"/><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)",
 		 "<chain id=\"a\"> step 2 <do> action group \"take\" has no member for drinkable, which query \"food\" can return"},
@@ -1802,11 +1821,11 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 	EXPECT_FLOAT_EQ(tuning("sleep_quality"), 0.5F);
 
 	// The human's needs in its order, each from the behavior that brings it; hunger, thirst, energy, hygiene, recreation,
-	// bladder, and digestion are met by chains, eating from the pack or fetching food, drinking and washing at water,
+	// bladder, and digestion are met by chains, eating a meal (fetched when he carries none), drinking and washing at water,
 	// sleeping, enjoying nature, and relieving (one for each need and one for both, while the other need seeks too), and
 	// temperature by nothing.
 	const std::vector<std::pair<std::string, std::vector<std::string>>> chainsOf = {
-		{"hunger", {"human/eat_from_pack", "human/fetch_food"}},
+		{"hunger", {"human/eat_a_meal"}},
 		{"thirst", {"common/drink_at_water"}},
 		{"energy", {"human/sleep"}},
 		{"hygiene", {"human/wash_at_water"}},

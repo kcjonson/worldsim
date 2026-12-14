@@ -645,7 +645,7 @@ built, the next route asked for it finds the band and its two sides.
 ### Need chains' claims
 
 A need chain's claims are named on its `do` steps. `human/fetch_food`'s take claims Use on a bush, or SourceQuantity
-of one meal on a pile or storage container; `human/eat_from_pack` takes none, since food in the pack is possessed;
+of one meal on a pile or storage container; `human/eat_a_meal`'s own steps take none, since food in the pack is possessed;
 and `human/gather_food`, an idle row's chain, claims its bush the same way. Drinking takes no claim from unbounded
 water. Sleep claims Use on the bed it walks to and none on the ground. Planned: toilet slots come with toilets.
 
@@ -655,8 +655,8 @@ and a storage container the colony knows (the `ColonyStorageKnowledge` rule the 
 holds an edible item; a packaged storage container is no source.
 Food already in the pack is eaten first with no search. A storage container's own minimum does not keep its food
 from a hungry colonist; stored food is the buffer between harvests. One meal is what takes the need
-back to its seek threshold at the item's nutrition, at least one unit (with Berry at 0.3 nutrition and
-a seek threshold of 50%, one berry above 20% hunger, two below), capped by what a pile or storage container has left
+to 95, where the eating stops, at the item's nutrition, at least one unit (with Berry at 0.3 nutrition, two berries
+from 35% hunger, three from 30%), capped by what a pile or storage container has left
 for this colonist; what the pack holds does not size it. It is sized again whenever the colonist
 re-decides and keeps the task, and its claim on a pile or storage container follows. A hunger task does not re-decide
 the moment its need turns critical (the crossing-into-critical trigger is skipped while the colonist
@@ -664,8 +664,8 @@ already serves a critical need, and the hunger task he is on now is one); his ne
 0.5 s interval re-sizes the meal. Between two foods in one storage container at the same distance, the
 lower item id is taken first. A bush is cut whole, because a cut gives what it gives; a pile or storage container
 gives the meal and no more, because stored food is the colony's and anything taken past the meal
-would become one colonist's provisions, out of everyone else's reach. The pickup or withdraw ends the
-task and the next decision eats from the pack, the way a harvest does.
+would become one colonist's provisions, out of everyone else's reach. The pickup or withdraw meets the meal chain's
+`have`, and the chain goes on to a place to eat and eats there, the way it does after a harvest.
 
 A full pack never stops a colonist eating, whatever kind the source is. No room is checked when the
 food is chosen; the take itself (the cut of a bush, the pickup from a pile, the withdraw from a storage container)
