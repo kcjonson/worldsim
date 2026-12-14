@@ -49,6 +49,7 @@ namespace worldgen {
 }
 namespace worldview {
 	class VisibilityCoverRenderer;
+	class NightShade;
 	enum class WallLook : std::uint8_t;
 }
 
@@ -75,6 +76,7 @@ namespace world_sim {
 		float							 pixelsPerMeter = 0.0F;	   // world-to-screen at zoom 1
 		std::function<bool()>			 dialogOpen;			   // a dialog is open over the game (the drawing view's dialogOpen)
 		const worldview::VisibilityCoverRenderer* cover = nullptr; // the player visibility cover, for its state view
+		const worldview::NightShade*			  nightShade = nullptr; // the night over the view, for the time view's light
 		const assets::EntryLibrary*				  entries = nullptr; // the behavior library, naming a running chain
 
 		// Planet used for the current session; populated from GameStartConfig. Used by

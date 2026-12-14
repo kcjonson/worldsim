@@ -83,6 +83,7 @@
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/TerrainPolygonQuery.h>
+#include <world/rendering/NightShade.h>
 #include <world/rendering/WallView.h>
 
 #include <cedar/primitives/Primitives.h>
@@ -2196,6 +2197,10 @@ namespace world_sim {
 			<< ",\"yearSeconds\":" << timeSystem.yearSeconds() << ",\"simulationSeconds\":" << timeSystem.simulationSeconds()
 			<< ",\"speed\":" << static_cast<int>(timeSystem.speed()) << ",\"paused\":" << (timeSystem.isPaused() ? "true" : "false")
 			<< ",\"clockRate\":" << ecs::kClockRate;
+		if (m_ctx.nightShade != nullptr) {
+			// The night shade's opacity as last drawn: 0 by day.
+			out << ",\"light\":{\"alpha\":" << m_ctx.nightShade->lastAlpha() << "}";
+		}
 		if (m_ctx.camera != nullptr) {
 			// The sun at the centre of the view, which the day dial shows.
 			const world::WorldPosition	  centre = m_ctx.camera->position();
