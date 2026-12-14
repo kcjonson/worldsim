@@ -12,6 +12,7 @@
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/Inventory.h"
+#include "../../components/LowMood.h"
 #include "../../components/Memory.h"
 #include "../../components/Needs.h"
 #include "../../components/Packaged.h"
@@ -128,7 +129,7 @@ namespace ecs {
 		// An action that consumes starts only while the creature holds a unit; the one it sets out to use, what the chain
 		// took when it holds that, is what it eats first.
 		if (consumes) {
-			const std::string* food = heldEdibleUnit(actor.inventory, actor.task.chain.takenItem);
+			const std::string* food = heldEdibleUnit(actor.inventory, actor.task.chain.takenItem, world->getComponent<LowMoodEpisode>(actor.entity));
 			if (food == nullptr) {
 				LOG_DEBUG(Engine, "[Chain] %s consumes, and nothing it could consume is held", values.id.c_str());
 				return DoStart::Refused;

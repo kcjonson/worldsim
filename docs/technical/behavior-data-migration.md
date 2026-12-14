@@ -18,8 +18,8 @@ All of it is on `main` and on this branch.
   `Task::need*` fields, `EvaluatedOption`'s stored-food fields, `NeedsComponent::hunger`, and the `fulfill_need` name
   `current_task` took; a claim holder's needs are its chain's alone. Ticket 44 deleted `NeedType`: tied need options
   rank, and a chain several needs name is shown, in the order of the creature's own need list
-  (`EvaluatedOption::needSlot`). Since ticket 24 Hunger's `<satisfiedBy>` rows are
-  `human/eat_from_pack` and `human/fetch_food`, and gathering food is the eating behavior's `<idle>` row
+  (`EvaluatedOption::needSlot`). Since ticket 27 Hunger's one `<satisfiedBy>` row is
+  `human/eat_a_meal` (`human/fetch_food` its `have`'s fetch), and gathering food is the eating behavior's `<idle>` row
   (`human/gather_food`). Since ticket 16 each need is a
   `<need>` entry of a behavior the human includes, with its levels and its drain; since ticket 17 Recreation's
   has a `<satisfiedBy>` (`human/enjoy_nature`), since ticket 19 Hygiene's (`human/wash_at_water`), since
@@ -156,7 +156,7 @@ All of it is on `main` and on this branch.
 ### Values carried over
 
 Every shipped entry reproduces the hand-written behavior and its values, as the spec's shipped tables
-give them: eating one unit a decision until hunger is above seek, carried food eaten at once, the
+give them: eating one unit a decision until hunger is above seek (since ticket 27 a meal eats to 95), carried food eaten at once, the
 strict free-before-held food rule, relief at 2, 4, and 5 s with the toilet finder's grid and weights
 and its ground fallback, Wash and Eat needing free hands, Sleep paying at its end with any bed taken
 before the ground, Craft fixed-duration and Craft, Build, and Deconstruct non-interruptable, no urgent
@@ -697,11 +697,15 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Must pass: a new test; `WokenSleeperCarriesOutTheNewTask`'s changed need values.
     - Depends on: 22.
 27. Eating to full, at a place to eat (behavior change).
-    - Built: open-ended `human/eat` to 95 on the round engine ticket 13 built, `eat_a_meal`,
-      `place_to_eat`. For the owner with this ticket: whether a meal of several units fires one finished
-      event and thought or one per unit, and what `count` above 1 means beside a `from="nutrition"`
-      restore. The resolver refuses a `count` above 1 beside a `from="nutrition"` restore.
-    - Deleted: `eat_from_pack` and `fetch_food` as Hunger's rows.
+    - Built: open-ended `human/eat` to 95 on the round engine ticket 13 built (a unit each 120 game seconds),
+      `eat_a_meal`, `place_to_eat`, and the kinds `dining_table` and `chair` (WOR-1085). The `meal` amount is
+      sized to the bound of the need chain's eating, a load error with none (`assets::mealFill`), so one fetch
+      fills to 95. Settled: a meal of several units is one finished event, about its best unit, so one Ate a good
+      meal thought when any unit was at or above the bar (the owner); `count` beside a `from="nutrition"`
+      restore stays 1 and the resolver goes on refusing more, a bigger meal being more rounds (the builder).
+    - Deleted: `eat_from_pack` and `fetch_food` as Hunger's rows; the engine's consumes-before-walking
+      offer gate (`NeedChain::consumesFirst`), which only `eat_from_pack` used. Set-aside goods of a low-mood
+      episode are kept out of the `have` instead.
     - Must pass: new tests; `EatStartsOnArrivalAndFinishesOnceFed`'s changed expectations; scenario 12
       updated.
     - Depends on: 24.

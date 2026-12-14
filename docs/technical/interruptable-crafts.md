@@ -433,7 +433,7 @@ benches build theirs from the shipped data through one helper (`libs/sim/ecs/Shi
 ```xml
 <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10">
   <drains perGameMinute="0.08"/>
-  <satisfiedBy chain="eat_from_pack"/>
+  <satisfiedBy chain="eat_a_meal"/>
 </need>
 <action id="sleep" interruptable="true" pays="along"/>
 ```

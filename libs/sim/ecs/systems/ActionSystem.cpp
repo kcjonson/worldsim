@@ -204,9 +204,9 @@ namespace ecs {
 			if (const auto* restore = std::get_if<RestoreRow>(&row)) {
 				payRestore(index, *restore, restoredAmount(*restore, action.context), action, actor.needs);
 			} else if (const auto* consume = std::get_if<ConsumeRow>(&row)) {
-				took = applyConsume(*consume, action, actor.inventory);
-				if (auto* episode = took ? world->getComponent<LowMoodEpisode>(actor.entity) : nullptr;
-					episode != nullptr && episode->takenItem != 0 && episode->takenItem == action.context.consumedDefNameId) {
+				auto* episode = world->getComponent<LowMoodEpisode>(actor.entity);
+				took = applyConsume(*consume, action, actor.inventory, episode);
+				if (took && episode != nullptr && episode->takenItem != 0 && episode->takenItem == action.context.consumedDefNameId) {
 					episode->ateTaken = true;
 				}
 			} else if (const auto* take = std::get_if<TakeRow>(&row)) {
@@ -304,7 +304,9 @@ namespace ecs {
 		}
 		const auto& registry = assets::AssetRegistry::Get();
 		uint32_t	about = 0;
-		if (action.context.consumedDefNameId != 0) {
+		if (moment == ActionMoment::Finished && action.context.bestConsumedDefNameId != 0) {
+			about = action.context.bestConsumedDefNameId;
+		} else if (action.context.consumedDefNameId != 0) {
 			about = action.context.consumedDefNameId;
 		} else if (action.hasCraftAtStation() && !action.craftAtStation().outputs.empty()) {
 			about = registry.getDefNameId(action.craftAtStation().outputs.front().first);

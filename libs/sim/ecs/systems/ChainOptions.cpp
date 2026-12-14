@@ -290,13 +290,6 @@ namespace ecs {
 			return {.skill = works.rate, .down = works.direction == assets::WorkDirection::Down};
 		}
 
-		/// The chain's first step is a `do` whose action consumes, which it performs where the creature stands.
-		[[nodiscard]] bool consumesBeforeWalking(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain) {
-			const std::vector<assets::ChainStep>& steps = library.chains[chain.index].steps;
-			const auto* first = steps.empty() ? nullptr : std::get_if<assets::DoStep>(&steps.front().step);
-			return first != nullptr && performs<assets::ConsumeEffect>(library, first->action.handle);
-		}
-
 		/// The query of the chain's first `go` may draw from the sim's generator: a weighted pick, places drawn around, or a
 		/// `go` inside another chain, which is not looked into.
 		[[nodiscard]] bool firstQueryDraws(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain) {
@@ -696,7 +689,6 @@ namespace ecs {
 						.chain = row.chain->handle,
 						.label = need.label.c_str(),
 						.condition = condition,
-						.consumesFirst = consumesBeforeWalking(entries, row.chain->handle),
 					});
 					if (std::ranges::find(chainedNeedIds, need.id) == chainedNeedIds.end()) {
 						chainedNeedIds.push_back(need.id);
@@ -931,7 +923,7 @@ namespace ecs {
 
 		// A need's option says where what it uses comes from: the pack, a cut, a pile, or a storage container.
 		if (offer.kind == ChainEntryKind::Need && option.status == OptionStatus::Available) {
-			if (offer.consumesInPlace) {
+			if (offer.eatsCarried) {
 				option.fromWhere = "from inventory";
 			} else if (takes) {
 				option.fromWhere = first.kind == ChainTarget::Kind::StorageContainer ? "from storage" : cuts ? "harvest" : "from a pile";
@@ -1021,13 +1013,6 @@ namespace ecs {
 		namedChains.clear();
 		NeedMask seekingNeeds = 0;
 		NeedMask offeredNeeds = 0;
-		// An action that consumes is offered only while the creature holds a unit it would use up, edible being the one
-		// capability a `<consume>` names. Food an episode he is in took to set down is not his to eat.
-		const auto* episode = world->getComponent<LowMoodEpisode>(decision.entity);
-		const bool	holdsFood = std::ranges::any_of(m_registry.edibleItemNames(), [&](const std::string& food) {
-			 const uint32_t held = decision.inventory.getQuantity(food);
-			 return held > 0 && (episode == nullptr || held > setAsideUnits(episode, m_registry.getDefNameId(food)));
-		 });
 		for (std::size_t index = 0; index < creature.needChains.size(); ++index) {
 			const CreatureChains::NeedChain& row = creature.needChains[index];
 			const uint8_t					 slot = needChainSlots[index];
@@ -1035,7 +1020,7 @@ namespace ecs {
 				continue;
 			}
 			seekingNeeds = static_cast<NeedMask>(seekingNeeds | slotBit(slot));
-			if ((row.condition.has_value() && !rowConditions->holds(*row.condition, asked)) || (row.consumesFirst && !holdsFood)) {
+			if (row.condition.has_value() && !rowConditions->holds(*row.condition, asked)) {
 				continue;
 			}
 			offeredNeeds = static_cast<NeedMask>(offeredNeeds | slotBit(slot));
@@ -1983,12 +1968,12 @@ namespace ecs {
 	void AIDecisionSystem::resolveChainTarget(const ChainDecision& decision, ChainOffer& offer, EvaluatedOption& option) {
 		option.status = OptionStatus::NoSource;
 		const ChainStart start{.chain = offer.chain, .target = offer.target, .source = offer.source, .destination = offer.destination, .goal = offer.goal};
-		const ActionSystem::ReachedStep reached = decision.actions->firstReachedStep(decision.inventory, start);
+		const ActionSystem::ReachedStep reached = decision.actions->firstReachedStep(decision.entity, decision.inventory, start);
 		offer.takes = reached.go != nullptr && reached.acting != nullptr && performs<assets::TakeEffect>(*library, reached.acting->action.handle);
 		offer.takesMealAmount =
 			offer.takes && (reached.acting->amount == assets::StepAmount::Meal || reached.acting->amount == assets::StepAmount::Full);
-		offer.consumesInPlace =
-			reached.go == nullptr && reached.firstDo != nullptr && performs<assets::ConsumeEffect>(*library, reached.firstDo->action.handle);
+		// The act it walks to first consumes, so nothing before it fetched: it eats what it carries.
+		offer.eatsCarried = reached.acting != nullptr && performs<assets::ConsumeEffect>(*library, reached.acting->action.handle);
 		// A need's option asks a nearest-of round, widened by the query of the `go` it reaches (roundWideningOf).
 		const std::size_t round = offer.kind == ChainEntryKind::Need && reached.go != nullptr && reached.go->query
 									  ? kNearestOfCount << decision.sourceReach.queryWidening(reached.go->query->handle.index)
@@ -2121,7 +2106,7 @@ namespace ecs {
 			offer.meal = reached.acting != nullptr && reached.acting->amount == assets::StepAmount::Meal && offer.needs != 0;
 			const queries::QueryResult picked = askChainQuery(
 				decision, offer, option, reached.go->query->handle, reached.acting != nullptr ? reached.acting->claims : uint8_t{0},
-				round > 0 ? round - 1 : 0, keep, std::nullopt, offer.meal ? std::optional(mealShortfall(decision.needs, offer.needs)) : std::nullopt
+				round > 0 ? round - 1 : 0, keep, std::nullopt, offer.meal ? std::optional(mealShortfallOf(decision.needs, offer.chain)) : std::nullopt
 			);
 #ifdef DEVELOPMENT_BUILD
 			if (offer.kind == ChainEntryKind::Need) {
@@ -2498,7 +2483,7 @@ namespace ecs {
 		// quantities are as of the decision that asked it.
 		const auto* needs = world->getComponent<NeedsComponent>(entity);
 		if (needs != nullptr && task.chain.needs != 0 && walksToMeal(task)) {
-			const uint32_t meal = mealUnits(m_registry, target.item, mealShortfall(*needs, task.chain.needs));
+			const uint32_t meal = mealUnits(m_registry, target.item, mealShortfallOf(*needs, task.chain.frames[0].chain));
 			target.claimQuantity = choice.itemDefNameId != 0 ? std::min(meal, choice.left) : meal;
 		}
 		if (!actions->moveGoTarget(entity, target)) {
@@ -2507,6 +2492,11 @@ namespace ecs {
 		task.targetPosition = choice.goal;
 		task.obstructedTarget = choice.goal != choice.target ? std::optional<glm::vec2>(choice.target) : std::nullopt;
 		return true;
+	}
+
+	float AIDecisionSystem::mealShortfallOf(const NeedsComponent& needs, assets::EntryHandle<assets::ChainEntry> chain) const {
+		const std::optional<assets::StepFill> fill = assets::mealFill(*library, chain);
+		return fill ? mealShortfall(needs, chainNeedSlots.slotOf(needs, fill->need), fill->upTo) : 0.0F;
 	}
 
 	bool AIDecisionSystem::walksToMeal(const Task& task) const {

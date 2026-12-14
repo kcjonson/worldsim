@@ -268,7 +268,7 @@ namespace ecs {
 		progress.needs = start.needs;
 		progress.idleRow = start.idleRow;
 		// Bound for sleep from the choice on, the walk to a bed included, so the record holds nothing from the decision.
-		const ReachedStep reached = firstReachedStep(*inventory, start);
+		const ReachedStep reached = firstReachedStep(entity, *inventory, start);
 		task->boundForSleep = reached.firstDo != nullptr && !chainWiring.library->actions[reached.firstDo->action.handle.index].group &&
 							  actionEntries.of(reached.firstDo->action.handle).asleep;
 
@@ -307,7 +307,7 @@ namespace ecs {
 				}
 			} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step); have != nullptr && depth + 1 < ChainProgress::kMaxDepth) {
 				// A `have` met at selection takes none of its fetch chain's claims.
-				if (!haveMet(*world, actor.inventory, task.chain.target, task.chain.goal, *have) &&
+				if (!haveMet(*world, actor.entity, actor.inventory, task.chain.target, task.chain.goal, *have) &&
 					!takeKnownClaims(actor, have->fetch.handle, 0, given, static_cast<uint8_t>(depth + 1), claiming)) {
 					return false;
 				}
@@ -322,7 +322,7 @@ namespace ecs {
 		return true;
 	}
 
-	ActionSystem::ReachedStep ActionSystem::firstReachedStep(const Inventory& inventory, const ChainStart& start) const {
+	ActionSystem::ReachedStep ActionSystem::firstReachedStep(EntityID holder, const Inventory& inventory, const ChainStart& start) const {
 		ReachedStep reached;
 		if (chainWiring.library == nullptr || !start.chain.valid() || start.chain.index >= chainWiring.library->chains.size()) {
 			return reached;
@@ -354,7 +354,7 @@ namespace ecs {
 				reached.firstDo = doStep;
 				return reached;
 			} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step);
-					   have != nullptr && depth < frames.size() && !haveMet(*world, inventory, start.target, start.goal, *have)) {
+					   have != nullptr && depth < frames.size() && !haveMet(*world, holder, inventory, start.target, start.goal, *have)) {
 				frames[depth++] = {.chain = have->fetch.handle, .index = 0};
 				continue;
 			} else if (const auto* run = std::get_if<assets::RunStep>(&step.step); run != nullptr && depth < frames.size()) {
@@ -371,7 +371,7 @@ namespace ecs {
 		if (inventory == nullptr) {
 			return false;
 		}
-		const ReachedStep reached = firstReachedStep(*inventory, start);
+		const ReachedStep reached = firstReachedStep(entity, *inventory, start);
 		if (reached.firstDo == nullptr) {
 			return false;
 		}
@@ -644,7 +644,8 @@ namespace ecs {
 						performed.valid() && std::ranges::any_of(actionEntries.of(performed).effects, [](const EffectRow& row) {
 							return std::holds_alternative<ConsumeRow>(row);
 						});
-					const std::string* food = consumes ? heldEdibleUnit(actor.inventory, progress.takenItem) : nullptr;
+					const std::string* food =
+						consumes ? heldEdibleUnit(actor.inventory, progress.takenItem, world->getComponent<LowMoodEpisode>(actor.entity)) : nullptr;
 					progress.heldItem = food != nullptr			  ? assets::AssetRegistry::Get().getDefNameId(*food)
 										: progress.takenItem != 0 ? progress.takenItem
 																  : progress.goal.item;
@@ -654,7 +655,7 @@ namespace ecs {
 			}
 			const auto* have = std::get_if<assets::HaveStep>(&step.step);
 			const auto* run = std::get_if<assets::RunStep>(&step.step);
-			if (have != nullptr && haveMet(*world, actor.inventory, progress.target, progress.goal, *have)) {
+			if (have != nullptr && haveMet(*world, actor.entity, actor.inventory, progress.target, progress.goal, *have)) {
 				nextStep(task);
 				continue;
 			}
@@ -993,6 +994,7 @@ namespace ecs {
 	queries::ClaimReading ActionSystem::claimReading(const ChainActor& actor, const assets::DoStep* acting) const {
 		const assets::DecisionRungs& rungs = assets::PriorityConfig::Get().decisionRungs();
 		const bool					 meal = acting != nullptr && acting->amount == assets::StepAmount::Meal && actor.task.chain.needs != 0;
+		const std::optional<assets::StepFill> fill = meal ? assets::mealFill(*chainWiring.library, actor.task.chain.frames[0].chain) : std::nullopt;
 		const uint8_t				 tier = actor.task.rankedTier(rungs.idle);
 		return {
 			.kinds = acting != nullptr ? acting->claims : uint8_t{0},
@@ -1000,7 +1002,7 @@ namespace ecs {
 			.tier = tier,
 			.bumps = assets::PriorityConfig::Get().bumps(tier),
 			.wanted = std::max(actor.task.chain.goal.quantity, 1U),
-			.mealShortfall = meal ? std::optional(mealShortfall(actor.needs, actor.task.chain.needs)) : std::nullopt,
+			.mealShortfall = fill ? std::optional(mealShortfall(actor.needs, chainNeedSlots.slotOf(actor.needs, fill->need), fill->upTo)) : std::nullopt,
 			.self = ClaimExclusion::of(actor.task),
 		};
 	}
@@ -1593,7 +1595,9 @@ namespace ecs {
 		return item != 0 ? ecs::availableQuantity(actor.inventory, assets::AssetRegistry::Get().getDefName(item)) : 0U;
 	}
 
-	bool haveMet(World& world, const Inventory& inventory, const ChainTarget& target, const ChainGoal& goal, const assets::HaveStep& step) {
+	bool haveMet(
+		World& world, EntityID holder, const Inventory& inventory, const ChainTarget& target, const ChainGoal& goal, const assets::HaveStep& step
+	) {
 		// A packaged target is had while it is carried, whether or not another has placed it since, or while it stands at
 		// its placement.
 		const EntityID packagedEntity = target.entity;
@@ -1608,19 +1612,22 @@ namespace ecs {
 			}
 		}
 		const auto& registry = assets::AssetRegistry::Get();
+		// What an episode he is in took to set down is the episode's, not his to have.
+		const auto* episode = world.getComponent<LowMoodEpisode>(holder);
 		uint32_t	held = 0;
 		if (step.item && step.item->kind != assets::ItemArgument::Kind::Capability) {
 			const uint32_t item = step.item->kind == assets::ItemArgument::Kind::Goal ? goal.item : step.item->defNameId;
 			held = item != 0 ? ecs::availableQuantity(inventory, registry.getDefName(item)) : 0U;
+			held -= std::min(held, setAsideUnits(episode, item));
 		} else {
 			const assets::CapabilityType capability = step.item ? step.item->capability : *step.capability;
 			// Each stack counted as it is, one definition lookup a stack and nothing allocated; a two-hand armful shows in
-			// both hands and counts once.
+			// both hands and counts once. Food is an item's property, not a capability of the thing.
+			const auto countsDefinition = [&](const assets::AssetDefinition* def, const auto& defNameId) {
+				return def != nullptr && (capability == assets::CapabilityType::Edible ? def->isEdible() : registry.hasCapability(defNameId(), capability));
+			};
 			const auto counts = [&](const ItemStack& stack) {
-				const auto* def = registry.getDefinition(stack.defName);
-				// Food is an item's property, not a capability of the thing.
-				return def != nullptr &&
-					   (capability == assets::CapabilityType::Edible ? def->isEdible() : registry.hasCapability(registry.getDefNameId(stack.defName), capability));
+				return countsDefinition(registry.getDefinition(stack.defName), [&] { return registry.getDefNameId(stack.defName); });
 			};
 			for (const ItemStack& stack : inventory.items) {
 				held += counts(stack) ? stack.quantity : 0U;
@@ -1632,6 +1639,10 @@ namespace ecs {
 								  inventory.leftHand->defName == inventory.rightHand->defName && ecs::itemIsTwoHand(registry, inventory.rightHand->defName);
 			if (inventory.rightHand.has_value() && !mirrored && counts(*inventory.rightHand)) {
 				held += inventory.rightHand->quantity;
+			}
+			if (episode != nullptr && episode->takenItem != 0 &&
+				countsDefinition(registry.getDefinitionById(episode->takenItem), [&] { return episode->takenItem; })) {
+				held -= std::min(held, setAsideUnits(episode, episode->takenItem));
 			}
 		}
 		// The planned amount beyond the cargo the chain was handed and whatever else of the item he held when it was offered

@@ -642,7 +642,7 @@ namespace ecs::test {
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
 		EXPECT_TRUE(task->chain.active());
-		EXPECT_TRUE(running(colonist, "human/eat_from_pack")); // Should prioritize critical hunger
+		EXPECT_TRUE(running(colonist, "human/eat_a_meal")); // Should prioritize critical hunger
 		EXPECT_TRUE(task->reason.find("critical") != std::string::npos);
 	}
 
@@ -894,7 +894,7 @@ namespace ecs::test {
 		world->update(0.016F);
 
 		EXPECT_TRUE(task->chain.active());
-		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
+		EXPECT_TRUE(running(colonist, "human/eat_a_meal"));
 		EXPECT_TRUE(task->reason.find("critical") != std::string::npos);
 	}
 
@@ -916,7 +916,7 @@ namespace ecs::test {
 
 		setNeedValue(colonist, "hunger", 5.0F);
 		world->update(0.016F);
-		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
+		EXPECT_TRUE(running(colonist, "human/eat_a_meal"));
 		EXPECT_EQ(task->priorityTier, rungNamed("critical_need"));
 	}
 
@@ -940,7 +940,7 @@ namespace ecs::test {
 		EXPECT_TRUE(task->chain.active());
 
 		// The need being fulfilled
-		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
+		EXPECT_TRUE(running(colonist, "human/eat_a_meal"));
 
 		// Make another need critical
 		setNeedValue(colonist, "thirst", 5.0F);
@@ -949,7 +949,7 @@ namespace ecs::test {
 		world->update(0.016F);
 
 		// Should still be handling the same need
-		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
+		EXPECT_TRUE(running(colonist, "human/eat_a_meal"));
 	}
 
 	TEST_F(AIDecisionSystemTest, TimerIncrementsWhenNotReEvaluating) {
@@ -3299,7 +3299,7 @@ namespace ecs::test {
 		EXPECT_TRUE(action->isActive()) << "Action should have started";
 		EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/eat"));
 		EXPECT_EQ(task->state, TaskState::Arrived);
-		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
+		EXPECT_TRUE(running(colonist, "human/eat_a_meal"));
 
 		// Frame 2-N: Continue processing
 		// The eat is 25 game minutes, 25 real seconds at 1x
@@ -4737,7 +4737,7 @@ namespace ecs::test {
 		here.kind = ChainTarget::Kind::Place;
 		ASSERT_EQ(
 			ecs::testing::startChainAt(
-				*world, ecs::testing::shippedEntries(), colonist, "human/eat_from_pack", 0,
+				*world, ecs::testing::shippedEntries(), colonist, "human/eat_a_meal", 2,
 				{.target = here, .entryKind = ChainEntryKind::Need, .needs = getNeeds(colonist)->bitOf("hunger")}
 			),
 			ChainRun::Running
@@ -4786,7 +4786,7 @@ namespace ecs::test {
 		const NeedMask hunger = getNeeds(colonist)->bitOf("hunger");
 		ASSERT_EQ(
 			ecs::testing::startChainAt(
-				*world, ecs::testing::shippedEntries(), colonist, "human/fetch_food", 0,
+				*world, ecs::testing::shippedEntries(), colonist, "human/eat_a_meal", 0,
 				{.target = pileTarget(nearPile, 1), .entryKind = ChainEntryKind::Need, .needs = hunger}
 			),
 			ChainRun::Running
@@ -4798,7 +4798,7 @@ namespace ecs::test {
 		}
 
 		setNeedValue(colonist, "hunger", 5.0F);
-		const uint32_t meal = mealUnits(assets::AssetRegistry::Get(), berry, mealShortfall(*getNeeds(colonist), hunger));
+		const uint32_t meal = mealUnits(assets::AssetRegistry::Get(), berry, 95.0F - 5.0F);
 		ASSERT_GT(meal, 1U) << "test setup: a critical meal is larger than the one the round sized";
 		ASSERT_TRUE(moveToSourceChoice(colonist, 1));
 		EXPECT_EQ(task.chain.stepTarget.key, hashWorldEntity(farPile, berry));
@@ -5087,7 +5087,7 @@ namespace ecs::test {
 
 		setNeedValue(colonist, "hunger", 5.0F);
 		world->update(kTick);
-		EXPECT_TRUE(running(colonist, "human/eat_from_pack")) << "the critical need decided at once";
+		EXPECT_TRUE(running(colonist, "human/eat_a_meal")) << "the critical need decided at once";
 	}
 
 	// A wander's route that finds no known way leaves no verdict on its point, which is drawn afresh at every decision
@@ -6978,7 +6978,7 @@ namespace ecs::test {
 		getNeeds(colonist)->get("digestion").value = 25.0F;
 		world->update(kTick);
 		EXPECT_TRUE(getTask(colonist)->chain.active());
-		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
+		EXPECT_TRUE(running(colonist, "human/eat_a_meal"));
 		EXPECT_TRUE(performing(colonist, "human/eat"));
 	}
 
@@ -10180,7 +10180,7 @@ namespace ecs::test {
 		}
 		ASSERT_FALSE(enjoyingNature(colonist)) << "hunger never pulled him away";
 		EXPECT_TRUE(getTask(colonist)->chain.active());
-		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "human/eat_from_pack"));
+		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "human/eat_a_meal"));
 		EXPECT_GE(recreation(colonist), gained - 0.05F) << "lost the Recreation he gained";
 		EXPECT_LE(recreation(colonist), gained + 0.01F) << "went on gaining once pulled away";
 
