@@ -428,6 +428,9 @@ namespace {
 				// WallCollisionSystem reads the same store for its built-wall safety net.
 				ecsWorld->getSystem<ecs::WallCollisionSystem>().setConstructionWorld(&m_drawingSystem->world());
 
+				// MovementSystem scales a mover's speed by the ground under him, which construction answers for built floors.
+				ecsWorld->getSystem<ecs::MovementSystem>().setConstructionWorld(&m_drawingSystem->world());
+
 				auto& actionSys = ecsWorld->getSystem<ecs::ActionSystem>();
 
 				// A wall does not complete over a colonist the player controls or with its builder shut in;
