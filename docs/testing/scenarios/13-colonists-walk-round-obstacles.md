@@ -30,7 +30,7 @@ Build `world-sim` (RelWithDebInfo), launch it with `--background --no-settings` 
 15. Order him to P1, at <BX+5.2>,<BY+8.54> (1.5 m to one side of the wall, level with a spot on it 1 m short of its far end): he arrives, and his `what=colonists` entry reads `"movement":{"active":false` within 0.15 m of the marker.
 16. Order him to P2, at <BX+7.8>,<BY+7.04> (1.5 m to the other side, level with the same spot), then to P1, four times each way: he goes round the far end and arrives the same way every time, and never stands still with `movement.active` true.
 17. Lay a built Wood floor 12 m long east of the wall (`curl.exe "http://127.0.0.1:8081/api/dev/foundation?pts=<BX+10>,<BY-1>;<BX+22>,<BY-1>;<BX+22>,<BY+1>;<BX+10>,<BY+1>&material=Wood&built=1"`): `what=construction` lists it `Built`. Bob is still drafted from step 12.
-18. Order him to <BX+8>,<BY>, 2 m west of the floor: he arrives, and his `movement.floorSpeedScale` reads 1.
-19. Order him to <BX+21>,<BY>, across the floor: `movement.floorSpeedScale` reads 1 until he steps onto the floor at <BX+10>, then 1.15 until he stops.
+18. Order him to <BX+8>,<BY>, 2 m west of the floor: he arrives, and his `movement.groundSpeedScale` reads 1.
+19. Order him to <BX+21>,<BY>, across the floor: `movement.groundSpeedScale` reads 1 until he steps onto the floor at <BX+10>, then 1.15 until he stops.
 20. Order him to <BX+11>,<BY>, 10 m back along the floor, reading `what=colonists` and `what=time` together as fast as they answer: from the first reading with `movement.active` true to the first with it false, `simulationSeconds` moves 240 to 262 game seconds (5 to 20 more if timed from the order; a late first reading shortens it), where 10 m of bare ground takes about 300.
 21. `curl.exe "http://127.0.0.1:8081/api/control?action=exit"`.

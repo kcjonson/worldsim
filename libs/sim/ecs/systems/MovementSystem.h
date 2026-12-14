@@ -22,12 +22,12 @@ public:
     [[nodiscard]] int priority() const override { return 100; }
     [[nodiscard]] const char* name() const override { return "Movement"; }
 
-    /// Built foundations scale the speed of a mover whose centre stands on one by their material's speed
-    /// modifier. Without a construction world every mover walks at his own speed.
+    /// The construction world answers the built floor under a mover, today the only ground that changes his
+    /// speed. Without one every mover walks at his own speed.
     void setConstructionWorld(const construction::ConstructionWorld* world) { constructionWorld = world; }
 
-    /// The speed scale of the built floor at `position`, 1 off every built floor.
-    [[nodiscard]] float floorSpeedScale(glm::vec2 position) const;
+    /// The speed scale of the ground at `position`: a built floor's modifier, 1 everywhere else.
+    [[nodiscard]] float groundSpeedScale(glm::vec2 position) const;
 
 private:
     const construction::ConstructionWorld* constructionWorld = nullptr;

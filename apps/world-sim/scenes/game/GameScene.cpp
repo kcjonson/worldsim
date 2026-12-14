@@ -422,7 +422,7 @@ namespace {
 				// WallCollisionSystem reads the same store for its built-wall safety net.
 				ecsWorld->getSystem<ecs::WallCollisionSystem>().setConstructionWorld(&m_drawingSystem->world());
 
-				// MovementSystem scales a mover's speed by the built floor under him.
+				// MovementSystem scales a mover's speed by the ground under him, which construction answers for built floors.
 				ecsWorld->getSystem<ecs::MovementSystem>().setConstructionWorld(&m_drawingSystem->world());
 
 				auto& actionSys = ecsWorld->getSystem<ecs::ActionSystem>();

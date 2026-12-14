@@ -1934,7 +1934,7 @@ namespace world_sim {
 				out << ",\"velocity\":[" << velocity->value.x << "," << velocity->value.y << "]";
 			}
 			if (const auto* movement = m_ctx.world->tryGetSystem<ecs::MovementSystem>()) {
-				out << ",\"floorSpeedScale\":" << movement->floorSpeedScale(position);
+				out << ",\"groundSpeedScale\":" << movement->groundSpeedScale(position);
 			}
 			out << "}";
 		}

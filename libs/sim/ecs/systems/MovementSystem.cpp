@@ -37,7 +37,7 @@ float clampStepSpeed(float speed, float distance, float scaledDt, bool fastForwa
 }
 }  // namespace
 
-float MovementSystem::floorSpeedScale(glm::vec2 position) const {
+float MovementSystem::groundSpeedScale(glm::vec2 position) const {
     return constructionWorld != nullptr ? constructionWorld->floorSpeedModifierAt(position) : 1.0F;
 }
 
@@ -64,7 +64,7 @@ void MovementSystem::update(float deltaTime) {
             vel.value = {0.0f, 0.0f};
             continue;
         }
-        const float speed = target.speed * floorSpeedScale(pos.value);
+        const float speed = target.speed * groundSpeedScale(pos.value);
 
         // Navmesh path-following is THE way a colonist moves in the running game: steer along
         // the NavPath waypoints the AI planned. The direct-movement block below runs only when
