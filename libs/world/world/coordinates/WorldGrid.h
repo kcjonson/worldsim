@@ -69,7 +69,9 @@ namespace world {
 		// A main sheet of a given size, for tests that need a small wrapping sheet.
 		static WorldGrid wrappingSheet(std::int32_t columnsAround, std::int32_t rowsEachWay);
 
-		// Installs a grid as the active one for its lifetime. One at a time.
+		// Installs a grid as the active one for its lifetime. One at a time. The active
+		// grid is a plain pointer: install it before, and keep it past, every thread that
+		// reads points.
 		class Scope;
 
 		static const WorldGrid& active();
