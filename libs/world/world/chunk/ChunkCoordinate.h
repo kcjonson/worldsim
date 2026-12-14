@@ -4,6 +4,8 @@
 // Chunks are 512×512 tiles (512m × 512m at 1m per tile).
 // Provides hash specialization for use in std::unordered_map.
 
+#include "world/coordinates/Sheet.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -59,11 +61,12 @@ struct WorldPosition {
 struct ChunkCoordinate {
 	int32_t x = 0;
 	int32_t y = 0;
+	Sheet	sheet = Sheet::Main;
 
 	ChunkCoordinate() = default;
 	ChunkCoordinate(int32_t cx, int32_t cy) : x(cx), y(cy) {}
 
-	bool operator==(const ChunkCoordinate& other) const { return x == other.x && y == other.y; }
+	bool operator==(const ChunkCoordinate& other) const { return x == other.x && y == other.y && sheet == other.sheet; }
 	bool operator!=(const ChunkCoordinate& other) const { return !(*this == other); }
 
 	/// Get world position of chunk's origin (bottom-left corner)
@@ -142,10 +145,12 @@ namespace std {
 template <>
 struct hash<world::ChunkCoordinate> {
 	size_t operator()(const world::ChunkCoordinate& coord) const noexcept {
-		// Use standard hash combining technique for portability (works on 32-bit and 64-bit)
-		size_t h1 = std::hash<int32_t>{}(coord.x);
-		size_t h2 = std::hash<int32_t>{}(coord.y);
-		return h1 ^ (h2 + 0x9e3779b9 + (h1 << 6) + (h1 >> 2));
+		const uint64_t column = static_cast<uint32_t>(coord.x);
+		const uint64_t row	  = static_cast<uint32_t>(coord.y);
+		uint64_t	   mixed  = ((column << 32) | row) ^ (static_cast<uint64_t>(coord.sheet) * 0x9e3779b97f4a7c15ULL);
+		mixed				  = (mixed ^ (mixed >> 30)) * 0xbf58476d1ce4e5b9ULL;
+		mixed				  = (mixed ^ (mixed >> 27)) * 0x94d049bb133111ebULL;
+		return static_cast<size_t>(mixed ^ (mixed >> 31));
 	}
 };
 }  // namespace std

@@ -1,0 +1,82 @@
+#pragma once
+
+// A place in the 2D world: a sheet and two whole numbers of nanometres on it.
+// docs/technical/world-coordinates.md section 3 is the design.
+
+#include "world/chunk/ChunkCoordinate.h"
+#include "world/coordinates/Sheet.h"
+
+#include <core/Vec2i64.h>
+
+#include <glm/vec2.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <vector>
+
+namespace world {
+
+	class WorldGrid;
+	class Frame;
+	class WorldPoint;
+
+	glm::dvec2 offsetExact(WorldPoint from, WorldPoint to);
+	WorldPoint operator+(WorldPoint point, glm::dvec2 offsetMeters);
+	WorldPoint lerp(WorldPoint a, WorldPoint b, double t);
+
+	class WorldPoint {
+	  public:
+		WorldPoint();
+		WorldPoint(ChunkCoordinate chunk, glm::dvec2 metersInChunk);
+		static WorldPoint fromMillimeters(Sheet sheet, geometry::Vec2i64 sheetMillimeters);
+
+		Sheet			  sheet() const;
+		ChunkCoordinate	  chunk() const;
+		glm::dvec2		  metersInChunk() const;
+		geometry::Vec2i64 millimeters() const;
+		bool			  onMillimeterLattice() const;
+
+		bool operator==(const WorldPoint&) const = default;
+
+	  private:
+		friend class WorldGrid;
+		friend class Frame;
+		friend struct std::hash<WorldPoint>;
+		friend glm::dvec2 offsetExact(WorldPoint from, WorldPoint to);
+		friend WorldPoint operator+(WorldPoint point, glm::dvec2 offsetMeters);
+		friend WorldPoint lerp(WorldPoint a, WorldPoint b, double t);
+
+		struct Nanometers {
+			std::int64_t x = 0;
+			std::int64_t y = 0;
+		};
+
+		// x and y in nanometres on the sheet, not yet reduced or kept inside it.
+		static WorldPoint onSheet(Sheet sheet, Nanometers place);
+		// to less from, the x difference brought the short way round on a sheet that wraps.
+		static Nanometers difference(WorldPoint from, WorldPoint to);
+		Nanometers		  nanometers() const;
+		WorldPoint		  shifted(Nanometers step) const;
+
+		std::int64_t xNanometers = 0;
+		std::int64_t yNanometers = 0;
+	};
+
+	using PointRing = std::vector<WorldPoint>; // a closed ring of points on the millimetre lattice
+
+	glm::vec2  offset(WorldPoint from, WorldPoint to);
+	glm::dvec2 offsetExact(WorldPoint from, WorldPoint to);
+	double	   distanceMeters(WorldPoint a, WorldPoint b);
+	WorldPoint operator+(WorldPoint point, glm::vec2 offsetMeters);
+	WorldPoint operator+(WorldPoint point, glm::dvec2 offsetMeters);
+	WorldPoint lerp(WorldPoint a, WorldPoint b, double t);
+
+} // namespace world
+
+namespace std {
+	template <>
+	struct hash<world::WorldPoint> {
+		size_t operator()(const world::WorldPoint& point) const noexcept;
+	};
+} // namespace std
