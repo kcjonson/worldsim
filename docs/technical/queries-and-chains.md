@@ -536,7 +536,8 @@ need is not restored, and an open-ended action bound by it ends at once.
 
 The behaviors in this section reproduce the hand-written behavior value for value, with the one
 difference [Relief decided on arrival](#relief-decided-on-arrival) states, except where a change is built:
-eating is [Eating to full, at a place to eat](#eating-to-full-at-a-place-to-eat).
+eating is [Eating to full, at a place to eat](#eating-to-full-at-a-place-to-eat), and its food query is
+[Food preference](#food-preference).
 [Changes to behavior](#changes-to-behavior) gives what some of them become, and the human behaviors
 with no hand-written predecessor, enjoying nature among them. Each block below is one file under
 `assets/config/behaviors/`.
@@ -571,7 +572,15 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <from pile="edible"/>
     <from container="edible"/>
     <prefer fact="held"/>
-    <weigh fact="distance" by="-1"/>
+    <weigh fact="against_diet" by="-20"/>
+    <weigh fact="distance" by="-0.1"/>
+    <weigh fact="liking" by="8"/>
+    <weigh fact="eaten_recently" by="-3"/>
+    <weigh fact="quality" by="4"/>
+    <weigh fact="freshness" by="3"/>
+    <weigh fact="maker_opinion" by="6"/>
+    <weigh fact="fits_meal_time" by="2"/>
+    <scale trait="gourmand" fact="quality" by="2"/>
   </query>
   <query id="ripe_food_bush">
     <from yields="edible"/>
@@ -2873,6 +2882,13 @@ other terms come to 23 against the berries' 7 less 0.5, and the walk stretches t
 Diet weighs against food and never excludes it. Meat costs a vegetarian 20 points, so they walk a long
 way for food without it, but a starving vegetarian who knows only meat eats the meat, unhappily.
 
+Built in WOR-1086, with `quality` the one food fact answered: `liking`, `against_diet`, `eaten_recently`,
+`freshness`, `maker_opinion`, and `fits_meal_time` read 0 for every candidate until a system answers each,
+and the load logs each of their rows. On quality alone a quality point is worth 0.4 m, so Good stew (75) is
+worth 10 m more walk than Normal berries (50): stew 12 m off beats berries 5 m off (1.8 against 1.5), and
+stew 20 m off loses to them (1 against 1.5). A gourmand's stew is worth 20 m more. A fact nothing answers
+adds nothing to the best a remembered thing could score, so its row widens no search.
+
 ### Relief spots sampled
 
 A later change to `human/place_to_relieve`, the query [The human behaviors](#the-human-behaviors)
@@ -3444,6 +3460,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-12: `tendencyAt` in `<Affinity>`, required, where a tendency begins (2.0); the drift 0.002 a game hour (the owner's question 2); each behavior's picks counted in the season of its latest; the Bio tab's Tendencies, strongest first with the season's picks beside each name (the builder's, for Mood's Bio tab).
 - 2026-12-13: Eating to full, at a place to eat, built (WOR-1085): `human/eat` open-ended at a unit each 120 game seconds to 95, `eat_a_meal` Hunger's one row, `place_to_eat` drawing `dining_table`, `chair`, and where he stands, `eat_from_pack` deleted; `meal` sized to the bound of the need chain's eating, a load error with none; a meal one finished event about its best unit, so one Ate a good meal thought (the owner's decision); `count` beside `from="nutrition"` kept at 1, refused above (the builder's).
 - 2026-12-13: When two of a colonist's needs are equally pressing, the order of the needs in the creature's own need list decides which goes first, not an order built into the engine; a chain several needs name is shown by a critical need first, then the earliest in that list (the owner's decision, replacing "the hand-written code's need order" in both rules of 2026-11-30).
+- 2026-12-13: Food preference built (WOR-1086): `human/food_to_eat` weighs diet, distance at -0.1, liking, recent meals, quality, freshness, maker, and meal time, with the gourmand scale, as signed off; only `quality` is answered, so on quality alone Good stew is worth 10 m more walk than Normal berries (the owner's sign-off); a weighed fact nothing answers is left out of the search's bound (the builder's).
 
 Choices made in writing this document, not put to the owner:
 

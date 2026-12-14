@@ -708,12 +708,15 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Must pass: new tests; `EatStartsOnArrivalAndFinishesOnceFed`'s changed expectations; scenario 12
       updated.
     - Depends on: 24.
-28. Food preference (behavior change).
+28. Food preference (behavior change, WOR-1086).
     - Built: the food query's preference weights and `against_diet`, weighed and never excluded on, so
-      a starving vegetarian who knows only meat eats it.
+      a starving vegetarian who knows only meat eats it. Only `quality` is answered; the other food facts
+      read 0 until their systems exist, so on quality alone Good stew is worth 10 m more walk than Normal
+      berries. A weighed fact nothing answers adds nothing to a search's bound.
     - Deleted: none.
-    - Must pass: a test of the stew example; `TheNearestReachableFoodWinsWhateverItsKind`'s changed
-      expectations.
+    - Must pass: `BetterFoodIsWorthAboutTenMetresMoreWalk` (the stew example on quality, the facts
+      `liking` and `maker_opinion` having no system to set them); `TheNearestReachableFoodWinsWhateverItsKind`,
+      whose foods are all berries, unchanged.
     - Depends on: 24.
 29. Relief spots sampled (behavior change).
     - Built: `place="around"` sampling and nearest-proximity facts in `human/place_to_relieve`.

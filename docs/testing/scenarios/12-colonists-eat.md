@@ -5,7 +5,7 @@
 
 Two hungry colonists never cut one bush at once, a hungry colonist eats one meal to full (Hunger 95) from a
 storage container or a loose pile, food it carries is eaten first, it eats where it stands while no dining table
-or chair exists, and only a Good meal gives "Ate a good meal", once a meal. Spec: [task-claims.md](../../technical/task-claims.md#need-chains-claims),
+or chair exists, only a Good meal gives "Ate a good meal", once a meal, and Good stew is worth about 10 m more walk than Normal berries ([Food preference](../../technical/queries-and-chains.md#food-preference)). Spec: [task-claims.md](../../technical/task-claims.md#need-chains-claims),
 [mood.md](../../design/game-systems/colonists/mood.md).
 
 ---
@@ -65,6 +65,10 @@ rely on).
 
 9. Set her Hunger to 20 again: she eats the second stew, and no second `ate_good_meal` arrives in `thoughts.recent` (it is non-stacking and already held, so this meal folds into the held one).
 
+10. Pause. Pick a second valid spot at least 40 m from the storage container and the bush, `GX, GY`. Spawn Picky there (`/api/dev/colonist?at=<GX>,<GY>&name=Picky`), drop 4 berries 1 m to one side (`/api/dev/give?material=Berry&n=4&where=loose&at=<GX+1>,<GY>`) and 2 Mushroom Stew 6 m to the other (`/api/dev/give?material=MushroomStew&n=2&where=loose&at=<GX-6>,<GY>`), set her Hunger to 40, then resume: she walks past the berries to the stew (3 - 0.6 against at best 2 - 0.1), and her `inventory` shows `MushroomStew`, or she has eaten it (Hunger past 95, `ate_good_meal` held), with no `Berry` taken from the heap.
+
+11. Pause. 40 m from both earlier spots, `HX, HY`, spawn Plain (`name=Plain`), drop 4 berries 1 m to one side and 2 Mushroom Stew 15 m to the other (`at=<HX-15>,<HY>`), set his Hunger to 40, then resume: the stew is 4 m past what its quality is worth, so he eats berries (the heap or a nearer bush), never walking to the stew, which stays at 2.
+
 ---
 
 ## Expected state
@@ -85,8 +89,8 @@ GET /api/state?what=colonists
 ## Pass / fail
 
 **Pass:** two colonists never cut one bush at once and each eats to 95; each meal from a storage container or heap
-takes 2 to 4 berries, never a pack-full; food in the pack is eaten with no walk to other food; the stew gives `ate_good_meal` and berries never do.
+takes 2 to 4 berries, never a pack-full; food in the pack is eaten with no walk to other food; the stew gives `ate_good_meal` and berries never do; stew 6 m off beats berries 1 m off, and stew 15 m off does not.
 
 **Fail:** both colonists cut the same bush in one go; a hungry colonist with food in reach stands
 frozen; a meal ends below 95 with food still in the pack; a colonist empties the storage container or heap into its pack; a berry meal gives `ate_good_meal`; the
-stew gives none; a repeat meal records a second `ate_good_meal`.
+stew gives none; a repeat meal records a second `ate_good_meal`; Picky eats berries with the stew 6 m off, or Plain walks 15 m to the stew.

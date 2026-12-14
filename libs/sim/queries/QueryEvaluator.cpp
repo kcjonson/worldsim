@@ -648,8 +648,10 @@ namespace queries {
 				evaluator.rowWeights[index] = weight;
 				if (row.fact == fact::kDistance) {
 					distanceWeight += weight;
-				} else if (kFactSpecs[row.fact].scope == FactScope::Item && !isPlaceFact(row.fact) && weight != 0.0F) {
-					// The best a remembered thing could add apart from distance: place facts read 0 on a thing.
+				} else if (kFactSpecs[row.fact].scope == FactScope::Item && kFactSpecs[row.fact].answered && !isPlaceFact(row.fact) &&
+						   weight != 0.0F) {
+					// The best a remembered thing could add apart from distance: place facts read 0 on a thing, and so
+					// does a fact nothing answers.
 					const FactSpec& spec = kFactSpecs[row.fact];
 					itemBound += std::max(weight * spec.low, weight * spec.high);
 				}
