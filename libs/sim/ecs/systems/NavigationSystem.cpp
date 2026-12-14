@@ -1,5 +1,6 @@
 #include "NavigationSystem.h"
 
+#include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Memory.h"
@@ -2057,7 +2058,7 @@ namespace ecs {
 						const float		angle = 6.2831853F * static_cast<float>(k) / static_cast<float>(kSpokes);
 						const glm::vec2 spot  = position.value + r * glm::vec2{std::cos(angle), std::sin(angle)};
 						if (clearFor(spot, radius) && reachable(spot)) {
-							position.value = spot;
+							setPosition(*world, entity, spot);
 							snapped		   = true;
 						}
 					}
@@ -2079,7 +2080,7 @@ namespace ecs {
 					if (stopsTheWalk(p)) {
 						stopped = true;
 					} else if (clearFor(p, radius)) {
-						position.value = p;
+						setPosition(*world, entity, p);
 						path->current  = next;
 						moved		   = true;
 					}

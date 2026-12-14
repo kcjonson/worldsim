@@ -15,6 +15,7 @@
 #include "../components/NavPath.h"
 #include "../components/Transform.h"
 
+#include <ecs/EntityPosition.h>
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
@@ -36,7 +37,7 @@ class MovementTimeScaleTest : public ::testing::Test {
 
 	EntityID createMover(glm::vec2 start, glm::vec2 target, float speed = 2.0F) {
 		auto entity = world->createEntity();
-		world->addComponent<Position>(entity, Position{start});
+		ecs::setPosition(*world, entity, start);
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 		world->addComponent<MovementTarget>(entity, MovementTarget{target, speed, true});
 		return entity;

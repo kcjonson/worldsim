@@ -13,6 +13,7 @@
 
 #include "nav/NavCoords.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
 #include <nav/SightCover.h>
@@ -65,7 +66,7 @@ namespace {
 
 		EntityID addColonist(glm::vec2 at) {
 			const EntityID colonist = world.createEntity();
-			world.addComponent<Position>(colonist, Position{at});
+			ecs::setPosition(world, colonist, at);
 			world.addComponent<Colonist>(colonist, Colonist{"Test"});
 			joinColony(world, colonist);
 			world.addComponent<Memory>(colonist, Memory{});
@@ -76,7 +77,7 @@ namespace {
 		void tick() { world.update(0.016F); }
 
 		void standAt(EntityID colonist, glm::vec2 at) {
-			world.getComponent<Position>(colonist)->value = at;
+			ecs::setPosition(world, colonist, at);
 			tick();
 		}
 
@@ -868,7 +869,7 @@ namespace {
 
 		EntityID addColonist(glm::vec2 at) {
 			const EntityID colonist = world.createEntity();
-			world.addComponent<Position>(colonist, Position{at});
+			ecs::setPosition(world, colonist, at);
 			world.addComponent<Colonist>(colonist, Colonist{"Test"});
 			joinColony(world, colonist);
 			world.addComponent<Memory>(colonist, Memory{});
@@ -1465,7 +1466,7 @@ TEST(PlayerVisibilitySystem, AFaceCutShortByTheForestRimIsNotRim) {
 	double mostOffMm = 0.0;
 	double seenMm	 = 0.0;
 	for (int place = 0; place < 30; ++place) {
-		colony.world.getComponent<Position>(colonist)->value = {-2.0F + 0.1F * static_cast<float>(place), 0.0F};
+		ecs::setPosition(colony.world, colonist, glm::vec2{-2.0F + 0.1F * static_cast<float>(place), 0.0F});
 		for (int frame = 0; frame < 6; ++frame) {
 			colony.world.update(1.0F / 60.0F);
 		}

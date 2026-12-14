@@ -8,6 +8,7 @@
 #include "assets/placement/RenderContext.h"
 
 #include "BaseShader.h"
+#include <ecs/EntityPosition.h>
 #include <cedar/backend/NullBackend.h>
 #include <cedar/primitives/Primitives.h>
 
@@ -77,7 +78,7 @@ namespace {
 
 		ecs::EntityID addColonist(glm::vec2 at) {
 			const ecs::EntityID colonist = world.createEntity();
-			world.addComponent<ecs::Position>(colonist, ecs::Position{at});
+			ecs::setPosition(world, colonist, at);
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Test"});
 			ecs::joinColony(world, colonist);
 			world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
@@ -364,7 +365,7 @@ TEST_F(VisibilityCoverTest, ThePendingCutRedoneWhereItChangedIsTheWholeCut) {
 	camera.setPosition({150.0F, 0.0F});
 	const auto stepAll = [&](glm::vec2 step) {
 		for (const ecs::EntityID colonist : colonists) {
-			world.getComponent<ecs::Position>(colonist)->value += step;
+			ecs::setPosition(world, colonist, world.getComponent<ecs::Position>(colonist)->value + (step));
 		}
 		world.update(1.0F / 60.0F);
 		frame();

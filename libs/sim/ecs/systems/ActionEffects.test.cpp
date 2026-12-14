@@ -22,6 +22,7 @@
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/EntryLoader.h>
 #include <assets/RecipeRegistry.h>
@@ -168,7 +169,7 @@ namespace ecs::test {
 
 			EntityID createColonist(glm::vec2 position = {0.0F, 0.0F}) {
 				const EntityID entity = world->createEntity();
-				world->addComponent<Position>(entity, Position{position});
+				ecs::setPosition(*world, entity, position);
 				world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 				world->addComponent<Memory>(entity, Memory{});
 				world->addComponent<Inventory>(entity, Inventory::createForColonist());
@@ -410,7 +411,7 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist();
 		const EntityID container = world->createEntity();
-		world->addComponent<Position>(container, Position{{0.5F, 0.0F}});
+		ecs::setPosition(*world, container, glm::vec2{0.5F, 0.0F});
 		Inventory store = Inventory::createForStorage();
 		store.addItem("Berry", 5);
 		world->addComponent<Inventory>(container, std::move(store));
@@ -524,7 +525,7 @@ namespace ecs::test {
 	TEST_F(ActionEffectsTest, TheCraftServiceSpendsTheStoreMakesTheOutputAndAdvancesTheJob) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID station = world->createEntity();
-		world->addComponent<Position>(station, Position{{0.5F, 0.0F}});
+		ecs::setPosition(*world, station, glm::vec2{0.5F, 0.0F});
 		WorkQueue queue;
 		queue.addJob("Recipe_Test", 2);
 		world->addComponent<WorkQueue>(station, queue);
@@ -604,7 +605,7 @@ namespace ecs::test {
 		start(bob, Action::fromEntry(ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("human/defecate"))));
 		advance(1.0F);
 		// Something moves him mid-action without clearing it (a wall finishing over him steps him out).
-		world->getComponent<Position>(bob)->value = {6.0F, 4.0F};
+		ecs::setPosition(*world, bob, glm::vec2{6.0F, 4.0F});
 		advance(240.0F);
 		int piles = 0;
 		for (auto [entity, position, appearance] : world->view<Position, Appearance>()) {
@@ -621,7 +622,7 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist();
 		const EntityID shelf = world->createEntity();
-		world->addComponent<Position>(shelf, Position{{0.0F, 0.0F}});
+		ecs::setPosition(*world, shelf, glm::vec2{0.0F, 0.0F});
 		world->addComponent<Packaged>(shelf, Packaged{glm::vec2{5.0F, 5.0F}, true});
 		inventory(bob).carryingPackagedEntity = shelf;
 		inventory(bob).leftHand = ItemStack{"Shelf", 1};

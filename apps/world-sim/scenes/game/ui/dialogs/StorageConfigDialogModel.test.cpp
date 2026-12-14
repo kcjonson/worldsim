@@ -2,6 +2,7 @@
 
 #include "StorageConfigDialogModel.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <ecs/ColonyMembership.h>
@@ -48,7 +49,7 @@ namespace world_sim {
 
 				world.registerSystem<ecs::AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), 7U);
 				container = world.createEntity();
-				world.addComponent<ecs::Position>(container, ecs::Position{{0.0F, 0.0F}});
+				ecs::setPosition(world, container, glm::vec2{0.0F, 0.0F});
 				world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainer});
 				ecs::Inventory inventory = ecs::Inventory::createForStorage();
 				inventory.addItem(kStone, 4);
@@ -123,7 +124,7 @@ namespace world_sim {
 			registry.registerTestDefinition(shelfDef);
 
 			const ecs::EntityID shelf = world.createEntity();
-			world.addComponent<ecs::Position>(shelf, ecs::Position{{6.0F, 0.0F}});
+			ecs::setPosition(world, shelf, glm::vec2{6.0F, 0.0F});
 			world.addComponent<ecs::Appearance>(shelf, ecs::Appearance{kToolShelf});
 			world.addComponent<ecs::Inventory>(shelf, ecs::Inventory::createForStorage());
 			world.addComponent<ecs::StorageConfiguration>(shelf, ecs::StorageConfiguration::createDefault(*shelfDef.capabilities.storage));

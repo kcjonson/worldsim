@@ -29,6 +29,7 @@
 #include "../components/Movement.h"
 #include "../components/Transform.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
@@ -201,7 +202,7 @@ namespace {
 				const float			side = index % 2 == 0 ? 1.0F : -1.0F;
 				const float			y = side * static_cast<float>((index + 1) / 2) * 2.0F;
 				const ecs::EntityID colonist = world.createEntity();
-				world.addComponent<ecs::Position>(colonist, ecs::Position{{0.0F, y}});
+				ecs::setPosition(world, colonist, glm::vec2{0.0F, y});
 				world.addComponent<ecs::MovementTarget>(colonist, ecs::MovementTarget{{kStandEastM, y}, kWalkMps, true});
 				world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
 				world.getComponent<ecs::Memory>(colonist)->owner = colonist;

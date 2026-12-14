@@ -1,5 +1,6 @@
 #include "CollisionSystem.h"
 
+#include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Transform.h"
@@ -84,8 +85,8 @@ void CollisionSystem::update(float /*deltaTime*/) {
                 float wA = radiusA.invMass      / totalInvMass;
                 float wB = radiusCompB->invMass / totalInvMass;
 
-                posA.value          -= n * (pushDist * wA);
-                posCompB->value     += n * (pushDist * wB);
+                setPosition(*world, entityA, posA.value - n * (pushDist * wA));
+                setPosition(*world, entityB, posCompB->value + n * (pushDist * wB));
             }
         }
     }

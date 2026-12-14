@@ -76,6 +76,7 @@
 #include "../components/Task.h"
 #include "../components/Transform.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
@@ -270,7 +271,7 @@ namespace {
 	// A Human at `home` with the shipped needs, all met, and `memory`.
 	ecs::EntityID addColonist(ecs::World& world, glm::vec2 home, const ecs::Memory& memory) {
 		const ecs::EntityID colonist = world.createEntity();
-		world.addComponent<ecs::Position>(colonist, ecs::Position{home});
+		ecs::setPosition(world, colonist, home);
 		world.addComponent<ecs::Velocity>(colonist, ecs::Velocity{{0.0F, 0.0F}});
 		world.addComponent<ecs::MovementTarget>(colonist, ecs::MovementTarget{{0.0F, 0.0F}, 2.0F, false});
 		world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
@@ -379,7 +380,7 @@ namespace {
 				  decisions,
 				  [&] {
 					  for (std::size_t index = 0; index < colonists.size(); ++index) {
-						  world.getComponent<ecs::Position>(colonists[index])->value = homes[index];
+						  ecs::setPosition(world, colonists[index], homes[index]);
 						  ecs::Task& task = *world.getComponent<ecs::Task>(colonists[index]);
 						  if (freshPick) {
 							  task.clear();

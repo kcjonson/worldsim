@@ -5,6 +5,7 @@
 #include "../ColliderEntityIndex.h"
 #include "../GoalTaskRegistry.h"
 #include "../StorageChanges.h"
+#include "../EntityPosition.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Appearance.h"
@@ -356,7 +357,7 @@ namespace ecs {
 		// One at a time, so each set-down sees where the one before it went.
 		for (const Lying& move : lying) {
 			const glm::vec2 setDownAt = m_packagedSetDown(move.to);
-			world->getComponent<Position>(move.item)->value = setDownAt;
+			setPosition(*world, move.item, setDownAt);
 			if (world->hasComponent<StorageConfiguration>(move.item)) {
 				storageChanged(*world);
 			}

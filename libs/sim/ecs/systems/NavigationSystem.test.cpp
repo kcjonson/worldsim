@@ -30,6 +30,7 @@
 #include "../components/Task.h"
 #include "../components/Transform.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/RecipeRegistry.h>
 
 #include "nav/NavCoords.h"
@@ -288,7 +289,7 @@ namespace {
 	// placed obstacles there are meshed. It is not a colonist: nothing but nav acts on it.
 	EntityID meshDisc(World& world, glm::vec2 center, float rangeMeters) {
 		const EntityID e = world.createEntity();
-		world.addComponent<Position>(e, Position{center});
+		ecs::setPosition(world, e, center);
 		world.addComponent<AgentRadius>(e, AgentRadius{});
 		Memory memory;
 		memory.sightRadius = std::max(0.0F, rangeMeters - NavigationSystem::kSightBufferMeters);
@@ -336,7 +337,7 @@ namespace {
 
 	EntityID addColonist(World& world, glm::vec2 at, const char* name) {
 		const EntityID e = world.createEntity();
-		world.addComponent<Position>(e, Position{at});
+		ecs::setPosition(world, e, at);
 		world.addComponent<Colonist>(e, Colonist{name});
 		joinColony(world, e);
 		world.addComponent<Task>(e, Task{});
@@ -878,7 +879,7 @@ TEST_F(NavigationSystemTest, FreshMoverOnUnmeshedGroundStandsUntilHisFirstLimitL
 	world.registerSystem<MovementSystem>();
 	world.registerSystem<PhysicsSystem>();
 	const EntityID mover = world.createEntity();
-	world.addComponent<Position>(mover, Position{at});
+	ecs::setPosition(world, mover, at);
 	world.addComponent<AgentRadius>(mover, AgentRadius{});
 	world.addComponent<Velocity>(mover, Velocity{{0.0F, 0.0F}});
 	world.addComponent<MovementTarget>(mover, MovementTarget{at + glm::vec2{1.5F, 0.0F}, 2.0F, true});
@@ -1098,7 +1099,7 @@ namespace {
 	// A still observer: vision reads him, and without AgentRadius nav meshes nothing round him.
 	EntityID sightObserver(World& world, glm::vec2 at) {
 		const EntityID e = world.createEntity();
-		world.addComponent<Position>(e, Position{at});
+		ecs::setPosition(world, e, at);
 		world.addComponent<Memory>(e, Memory{});
 		return e;
 	}
@@ -1277,7 +1278,7 @@ namespace {
 	// What PlacementSystem::spawnEntity makes: an entity with a position, a turn, and an appearance.
 	EntityID spawnThing(World& world, const char* defName, glm::vec2 at) {
 		const EntityID entity = world.createEntity();
-		world.addComponent<Position>(entity, Position{at});
+		ecs::setPosition(world, entity, at);
 		world.addComponent<Rotation>(entity, Rotation{0.0F});
 		world.addComponent<Appearance>(entity, Appearance{defName});
 		return entity;
@@ -1368,7 +1369,7 @@ TEST_F(NavigationSystemTest, MovedOrRemovedColliderEntityMovesOrLeavesNavAndSigh
 	EXPECT_FALSE(inShape(vision, observer, {24.0F, 20.0F})) << "behind the box";
 	EXPECT_TRUE(inShape(vision, observer, {12.0F, 20.0F})) << "behind the trunk";
 
-	world.getComponent<Position>(box)->value = to;
+	ecs::setPosition(world, box, to);
 	step(world, sys);
 	step(world, sys);
 	EXPECT_TRUE(meshClear(sys, from)) << "the old spot opened";
@@ -1463,7 +1464,7 @@ TEST_F(NavigationSystemTest, PartsItemRingsGoIntoNavAndSightAsOneBody) {
 		}
 	}
 
-	world.getComponent<Position>(pair)->value = pairAt + glm::vec2{0.0F, 5.0F};
+	ecs::setPosition(world, pair, pairAt + glm::vec2{0.0F, 5.0F});
 	world.destroyEntity(letterL);
 	step(world, sys);
 	step(world, sys);
@@ -1707,7 +1708,7 @@ TEST_F(NavigationSystemTest, MovedColliderEntityLeavesItsOldSpotPastARemovalBack
 	for (const glm::vec2 post : posts) {
 		ASSERT_TRUE(executor.removeEntity(world::worldToChunk({post.x, post.y}), post, "Test_NavBacklogPost"));
 	}
-	world.getComponent<Position>(box)->value = to;
+	ecs::setPosition(world, box, to);
 	step(world, sys); // the removals and the add gathered in one job, joined by the read below
 	EXPECT_TRUE(meshClear(sys, from)) << "the old spot is still blocked";
 	EXPECT_FALSE(meshClear(sys, to));
@@ -1763,7 +1764,7 @@ namespace {
 	// range round `at`.
 	EntityID meshingMover(World& world, glm::vec2 at) {
 		const EntityID e = world.createEntity();
-		world.addComponent<Position>(e, Position{at});
+		ecs::setPosition(world, e, at);
 		world.addComponent<AgentRadius>(e, AgentRadius{});
 		return e;
 	}
@@ -1798,7 +1799,7 @@ TEST_F(NavigationSystemTest, PlainDiscKeepsItsBuildAmongSoftTrees) {
 		world.update(0.016F);
 	}
 	EXPECT_EQ(vision.buildCount(), 1U) << "standing still";
-	world.getComponent<Position>(observer)->value = {0.4F, 0.0F};
+	ecs::setPosition(world, observer, glm::vec2{0.4F, 0.0F});
 	world.update(0.016F);
 	EXPECT_EQ(vision.buildCount(), 1U) << "under the rebuild step";
 	meshingMover(world, {200.0F, 200.0F});
@@ -1808,7 +1809,7 @@ TEST_F(NavigationSystemTest, PlainDiscKeepsItsBuildAmongSoftTrees) {
 	ASSERT_TRUE(sys.inSimArea({200.0F, 200.0F})) << "new ground went in";
 	EXPECT_EQ(vision.buildCount(), 1U) << "new ground with no obstacle";
 	EXPECT_FLOAT_EQ(vision.sightShape(observer)->center.x, 0.4F) << "the plain disc still follows him";
-	world.getComponent<Position>(observer)->value = {0.6F, 0.0F};
+	ecs::setPosition(world, observer, glm::vec2{0.6F, 0.0F});
 	world.update(0.016F);
 	EXPECT_EQ(vision.buildCount(), 2U) << "past the rebuild step";
 	EXPECT_EQ(vision.polygonBuildCount(), 0U);
@@ -1928,7 +1929,7 @@ TEST_F(NavigationSystemTest, ForestShapeIsBuiltOnceAStepWalkingAmongSoftTrees) {
 	std::vector<geometry::SightSideValues> built;
 	std::uint64_t						   builds = vision.buildCount();
 	for (int pass = 0; pass < 24; ++pass) {
-		world.getComponent<Position>(observer)->value = {0.11F * static_cast<float>(pass), 0.0F};
+		ecs::setPosition(world, observer, glm::vec2{0.11F * static_cast<float>(pass), 0.0F});
 		world.update(pass % 2 == 0 ? 0.0163F : 0.0171F);
 		const std::optional<VisionSystem::SightShape> shape = vision.sightShape(observer);
 		ASSERT_EQ(shape->path, VisionSystem::SightPath::Leg);
@@ -2538,7 +2539,7 @@ TEST_F(NavigationSystemTest, ArrivingChunkJoinsItsNeighbour) {
 	ASSERT_TRUE(sys.inSimArea(corner));
 	ASSERT_FALSE(sys.inSimArea(corner + glm::vec2{1.0F, 0.0F}));
 
-	world.getComponent<Position>(mover)->value = {340.0F, 100.0F};
+	ecs::setPosition(world, mover, glm::vec2{340.0F, 100.0F});
 	settle(sys);
 	EXPECT_TRUE(routeBetween(sys, west, east).has_value()) << "the path crosses where the first limit ended";
 	EXPECT_TRUE(sys.connected(west, east));
@@ -2718,7 +2719,7 @@ TEST_F(NavigationSystemTest, WantedChunkTheCameraLoadsWaitsForAMover) {
 	settle(sys);
 	ASSERT_FALSE(sys.inSimArea({530.0F, 100.0F}));
 
-	world.getComponent<Position>(mover)->value = {100.0F, 100.0F}; // holds (0, 0) only
+	ecs::setPosition(world, mover, glm::vec2{100.0F, 100.0F}); // holds (0, 0) only
 	settle(sys);
 	chunks->update({768.0F, 256.0F}); // the camera alone loads (1, 0)
 	chunks->finishPendingGeneration();
@@ -2731,7 +2732,7 @@ TEST_F(NavigationSystemTest, WantedChunkTheCameraLoadsWaitsForAMover) {
 	EXPECT_FALSE(sys.inSimArea({530.0F, 100.0F})) << "the camera meshed its ground";
 	EXPECT_EQ(sys.navQueryStats().navPatches, 0u) << "the camera patched the nav mesh";
 
-	world.getComponent<Position>(mover)->value = {500.0F, 100.0F};
+	ecs::setPosition(world, mover, glm::vec2{500.0F, 100.0F});
 	settle(sys);
 	EXPECT_TRUE(sys.inSimArea({530.0F, 100.0F})) << "the mover came back and its ground came in";
 	EXPECT_FALSE(meshClear(sys, obstacleAt)) << "and the obstacle in it";
@@ -2774,7 +2775,7 @@ TEST_F(NavigationSystemTest, UnloadedChunkKeepsItsGroundAndObstaclesAndReloadPat
 	ASSERT_TRUE(sys.inSimArea({530.0F, 256.0F}));
 
 	// The mover walks east, the camera with it: (0, 0) unloads, and GameScene drops its placement.
-	world.getComponent<Position>(mover)->value = {900.0F, 256.0F};
+	ecs::setPosition(world, mover, glm::vec2{900.0F, 256.0F});
 	load({900.0F, 256.0F});
 	settle(sys); // the mover's limit where it now stands
 	ASSERT_EQ(chunks->getChunk({0, 0}), nullptr);
@@ -2790,7 +2791,7 @@ TEST_F(NavigationSystemTest, UnloadedChunkKeepsItsGroundAndObstaclesAndReloadPat
 	// Back, with its placement placed again.
 	const std::size_t	slotsAfterWalk = sys.navMesh().liveTriangleCount();
 	const std::uint64_t before		   = sys.generation();
-	world.getComponent<Position>(mover)->value = {490.0F, 256.0F};
+	ecs::setPosition(world, mover, glm::vec2{490.0F, 256.0F});
 	load({256.0F, 256.0F});
 	ASSERT_NE(chunks->getChunk({0, 0}), nullptr);
 	placeObstacles(executor, processed, "Test_NavUnloadObstacle", {obstacleAt});
@@ -3024,7 +3025,7 @@ TEST_F(NavigationSystemTest, GenerationMovesOncePerGroundOrWallJob) {
 	const std::uint64_t key = sys.generation();
 
 	// The mover walks into (1, 0), which loads round it.
-	world.getComponent<Position>(mover)->value = {768.0F, 256.0F};
+	ecs::setPosition(world, mover, glm::vec2{768.0F, 256.0F});
 	loadFor(*chunks, sys, camera);
 	step(world, sys);
 	ASSERT_TRUE(sys.inSimArea({768.0F, 256.0F})) << "the new chunk came in";
@@ -3172,7 +3173,7 @@ TEST_F(NavigationSystemTest, LandingClearingLeavesTheCrewOnClearGround) {
 	for (const glm::vec2 p : spawn.points) {
 		EXPECT_TRUE(meshClear(sys, p)) << "(" << p.x << ", " << p.y << ") stands in a placed obstacle";
 		const EntityID member = world.createEntity();
-		world.addComponent<Position>(member, Position{p});
+		ecs::setPosition(world, member, p);
 		world.addComponent<AgentRadius>(member, AgentRadius{});
 		world.addComponent<Velocity>(member, Velocity{{0.0F, 0.0F}});
 		crew.push_back(member);
@@ -3548,7 +3549,7 @@ TEST_F(NavigationSystemTest, DevSpawnGuardRefusesOffMeshCreatesOnValid) {
 			return false;
 		}
 		const EntityID e = world.createEntity();
-		world.addComponent<Position>(e, Position{at});
+		ecs::setPosition(world, e, at);
 		return true;
 	};
 	auto entityCount = [&] {
@@ -3627,7 +3628,7 @@ namespace {
 	EntityID spawnRecoverableColonist(World& world, glm::vec2 at) {
 		EntityID c = world.createEntity();
 		joinColony(world, c);
-		world.addComponent<Position>(c, Position{at});
+		ecs::setPosition(world, c, at);
 		world.addComponent<Velocity>(c, Velocity{{0.0F, 0.0F}});
 		world.addComponent<MovementTarget>(c, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
 		world.addComponent<NeedsComponent>(c, ecs::testing::shippedNeeds());
@@ -4075,7 +4076,7 @@ TEST_F(ForwardSnapTest, InsideObstacleWithoutRouteTakesNearestWalkable) {
 TEST_F(ForwardSnapTest, MoverThatIsNotAColonistMovesForward) {
 	const glm::vec2 at{9.7F, 10.0F};
 	const EntityID	mover = world.createEntity();
-	world.addComponent<Position>(mover, Position{at});
+	ecs::setPosition(world, mover, at);
 	world.addComponent<AgentRadius>(mover, AgentRadius{});
 	NavPath path;
 	path.waypoints = {{6.0F, 10.0F}, {14.0F, 10.0F}};
@@ -4144,14 +4145,14 @@ TEST_F(NavigationSystemTest, WalkerShovedIntoAnObstacleKeepsItsTask) {
 		ASSERT_FALSE(meshClear(nav, obstacleAt)) << "the obstacle came in with the walker's ground";
 
 		constexpr float kTick = 0.1F;
-		Position&		position = *world.getComponent<Position>(colonist);
+		const Position& position = *world.getComponent<Position>(colonist);
 		while (position.value.x < obstacleAt.x - 0.2F) {
 			world.update(kTick);
 		}
 		ASSERT_LT(std::abs(position.value.y - start.y), 0.05F) << "walking the straight route";
 
 		const Task& task = *world.getComponent<Task>(colonist);
-		position.value.y = obstacleAt.y;
+		ecs::setPosition(world, colonist, glm::vec2{position.value.x, obstacleAt.y});
 		ASSERT_FALSE(nav.isValidPosition(position.value)) << "shoved into the obstacle";
 		float lastX = position.value.x;
 
@@ -4199,7 +4200,8 @@ TEST_F(NavigationSystemTest, NothingIsRemovedHoweverMuchIsMeshed) {
 	const auto		  inMesh = [&](glm::vec2 t) { return sys.inSimArea(t) && !meshClear(sys, t); };
 	std::vector<bool> was(obstacles.size());
 	std::size_t		  count = 0;
-	for (Position& position = *world.getComponent<Position>(mover); position.value.x < 1430.0F; position.value.x += 4.0F) {
+	for (const Position& position = *world.getComponent<Position>(mover); position.value.x < 1430.0F;
+		 ecs::setPosition(world, mover, position.value + glm::vec2{4.0F, 0.0F})) {
 		world.update(0.016F);
 		std::size_t now = 0;
 		for (std::size_t k = 0; k < obstacles.size(); ++k) {
@@ -4241,9 +4243,9 @@ TEST_F(NavigationSystemTest, ObstaclesArriveAheadOfAWalkingMover) {
 	settle(sys);
 
 	constexpr float kTick = 1.0F / 60.0F;
-	Position&		position = *world.getComponent<Position>(mover);
+	const Position&	position = *world.getComponent<Position>(mover);
 	for (int tick = 0; position.value.x < 100.0F; ++tick) {
-		position.value.x += 2.0F * kTick;
+		ecs::setPosition(world, mover, position.value + glm::vec2{2.0F * kTick, 0.0F});
 		world.update(kTick);
 		for (const glm::vec2 t : obstacles) {
 			if (glm::distance(t, position.value) < 3.0F) {
@@ -4668,7 +4670,7 @@ namespace {
 	// A mover that asks for nothing of its own, on a straight route stamped current.
 	EntityID routedMover(World& world, const NavigationSystem& nav, glm::vec2 from, glm::vec2 to) {
 		const EntityID e = world.createEntity();
-		world.addComponent<Position>(e, Position{from});
+		ecs::setPosition(world, e, from);
 		world.addComponent<AgentRadius>(e, AgentRadius{});
 		NavPath path	   = routeOf({from, to});
 		path.current	   = 1;
@@ -5031,11 +5033,11 @@ TEST_F(NavigationSystemTest, ColonistMovedOffItsRouteReplansFromWhereItIs) {
 		for (const std::uint64_t id : allSegmentIds(rig.cw)) {
 			rig.world.getComponent<Memory>(colonist)->rememberSegment(id);
 		}
-		Position& position = *rig.world.getComponent<Position>(colonist);
 		for (int i = 0; i < 20; ++i) {
 			rig.world.update(0.1F);
 		}
-		position.value = {50.0F, 30.0F}; // what the dev teleport does
+		ecs::setPosition(rig.world, colonist, glm::vec2{50.0F, 30.0F}); // what the dev teleport does
+		const Position& position = *rig.world.getComponent<Position>(colonist);
 		const Task& task = *rig.world.getComponent<Task>(colonist);
 		for (int i = 0; i < 600 && glm::distance(position.value, goal) > 0.3F; ++i) {
 			rig.world.update(0.1F);
@@ -5058,7 +5060,7 @@ TEST_F(NavigationSystemTest, TeleportOntoUnmeshedGroundMeshesOnArrival) {
 	rig.world.update(0.1F);
 	const glm::vec2 unmeshed{300.0F, 300.0F};
 	ASSERT_FALSE(rig.nav.inSimArea(unmeshed));
-	rig.world.getComponent<Position>(colonist)->value = unmeshed;
+	ecs::setPosition(rig.world, colonist, unmeshed);
 	rig.world.update(0.1F);
 	const glm::vec2 at = rig.world.getComponent<Position>(colonist)->value;
 	EXPECT_TRUE(rig.nav.isValidPosition(at)) << "not meshed a tick after the teleport";
@@ -5412,7 +5414,7 @@ namespace {
 		}
 
 		void moverTo(int i) {
-			world.getComponent<Position>(mover)->value = ChunkWalk::centre(i);
+			ecs::setPosition(world, mover, ChunkWalk::centre(i));
 			step();
 		}
 
@@ -5464,14 +5466,14 @@ TEST_F(NavigationSystemTest, AnchorsAreMoversWithSightPlusBuffer) {
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
 	const EntityID	  plain = world.createEntity();
-	world.addComponent<Position>(plain, Position{{10.0F, 0.0F}});
+	ecs::setPosition(world, plain, glm::vec2{10.0F, 0.0F});
 	world.addComponent<AgentRadius>(plain, AgentRadius{});
 	const EntityID farSighted = addColonist(world, {20.0F, 0.0F}, "Lookout");
 	Memory		   memory;
 	memory.sightRadius = 200.0F;
 	world.addComponent<Memory>(farSighted, memory);
 	const EntityID notMover = world.createEntity();
-	world.addComponent<Position>(notMover, Position{{30.0F, 0.0F}});
+	ecs::setPosition(world, notMover, glm::vec2{30.0F, 0.0F});
 	world.addComponent<Task>(notMover, Task{});
 
 	std::vector<world::ChunkAnchor> anchors;
@@ -6015,7 +6017,7 @@ TEST_F(NavigationSystemTest, UrgentLimitLandsThroughAHold) {
 	const float		stride = MovementTarget{}.speed * time.speedScale() * kTick;
 	const glm::vec2 from{64.0F, 130.0F}; // beside the field, his limit reaching past its meshed ground
 	const EntityID	walker = field.world.createEntity();
-	field.world.addComponent<Position>(walker, Position{from});
+	ecs::setPosition(field.world, walker, from);
 	field.world.addComponent<AgentRadius>(walker, AgentRadius{});
 	sys.finishPendingBuilds();
 	ASSERT_TRUE(sightMeshed(sys, from, kDefaultSightRadius));
@@ -6031,13 +6033,13 @@ TEST_F(NavigationSystemTest, UrgentLimitLandsThroughAHold) {
 	ASSERT_GT(sys.routeStats().ticksHeld, 0U);
 	sys.resetNavQueryStats();
 
-	Position& position = *field.world.getComponent<Position>(walker);
+	const Position& position = *field.world.getComponent<Position>(walker);
 	for (int tick = 0; position.value.y < from.y + 4.0F * NavigationSystem::kSightBufferMeters; ++tick) {
 		if (tick % 30 == 0) {
 			flood();
 		}
 		const std::uint64_t held = sys.routeStats().ticksHeld;
-		position.value.y += stride;
+		ecs::setPosition(field.world, walker, position.value + glm::vec2{0.0F, stride});
 		field.tick();
 		ASSERT_EQ(sys.routeStats().ticksHeld, held + 1) << "tick " << tick << ": nothing held";
 		ASSERT_TRUE(sightMeshed(sys, position.value, kDefaultSightRadius)) << "tick " << tick;
@@ -6277,7 +6279,7 @@ TEST_F(NavigationSystemTest, DroppedLimitReleasesItsWaiters) {
 	const std::uint64_t epoch	   = sys.awaitedGroundEpoch();
 	ASSERT_EQ(outcomeAtOnce(sys, home, goal), nav::RouteOutcome::AwaitingMesh) << "the walker's limit is still queued";
 
-	world.getComponent<Position>(walker)->value = awayAgain;
+	ecs::setPosition(world, walker, awayAgain);
 	sys.update(0.016F);
 	EXPECT_EQ(sys.generation(), generation) << "no ground went in";
 	EXPECT_NE(sys.awaitedGroundEpoch(), epoch) << "the dropped limit released nobody";
@@ -6617,10 +6619,10 @@ TEST_F(NavigationSystemTest, DiscCoversRWhereTheMoverStands) {
 		sys.setPlacementData(&executor, &processed);
 		sys.setConstructionWorld(&cw);
 		const EntityID mover = world.createEntity(); // R = 46 m
-		world.addComponent<Position>(mover, Position{entered});
+		ecs::setPosition(world, mover, entered);
 		world.addComponent<AgentRadius>(mover, AgentRadius{});
 		settle(sys);
-		world.getComponent<Position>(mover)->value = standing;
+		ecs::setPosition(world, mover, standing);
 		settle(sys);
 		for (const glm::vec2 t : obstacles) {
 			EXPECT_FALSE(meshClear(sys, t)) << "entered at corner " << k << ": the obstacle at (" << t.x << ", " << t.y << ")";
@@ -6673,7 +6675,7 @@ namespace {
 		sys.setPlacementData(&executor, &processed);
 		sys.setConstructionWorld(&cw);
 		const EntityID mover = world.createEntity();
-		world.addComponent<Position>(mover, Position{at});
+		ecs::setPosition(world, mover, at);
 		world.addComponent<AgentRadius>(mover, AgentRadius{});
 		return landingTicks(world, sys, obstacles, 200);
 	}
@@ -6712,7 +6714,7 @@ namespace {
 		sys.setPlacementData(&executor, &processed);
 		sys.setConstructionWorld(&cw);
 		const EntityID mover = world.createEntity();
-		world.addComponent<Position>(mover, Position{at});
+		ecs::setPosition(world, mover, at);
 		world.addComponent<AgentRadius>(mover, AgentRadius{});
 		settle(sys);
 		std::vector<bool> in;
@@ -6812,7 +6814,7 @@ TEST_F(NavigationSystemTest, WalkingMoverMeshesAheadOfHisSight) {
 	glm::vec2 p = from;
 	for (int tick = 0; p.x < to.x; ++tick) {
 		p.x = std::min(to.x, p.x + kSpeed * kTick);
-		world.getComponent<Position>(mover)->value = p;
+		ecs::setPosition(world, mover, p);
 		world.update(kTick);
 		for (std::size_t k = 0; k < obstacles.size(); ++k) {
 			if (landed[k] || glm::distance(p, obstacles[k]) > kR) {
@@ -6887,7 +6889,7 @@ TEST_F(NavigationSystemTest, WalkersNeverSeePastTheMesh) {
 		const float stride = MovementTarget{}.speed * time.speedScale() * kTick;
 		for (int tick = 0; static_cast<float>(tick) * stride < distance; ++tick) {
 			for (const EntityID w : walkers) {
-				world.getComponent<Position>(w)->value.x += stride;
+				ecs::setPosition(world, w, world.getComponent<Position>(w)->value + glm::vec2{stride, 0.0F});
 			}
 			world.update(kTick);
 			for (const EntityID w : walkers) {
@@ -7060,7 +7062,7 @@ TEST_F(NavigationSystemTest, StrandedLimitIsDroppedAndBlocksNothing) {
 	step(world, sys);
 	ASSERT_FALSE(sys.inSimArea(first)) << "its placement is not ready";
 
-	world.getComponent<Position>(mover)->value = second;
+	ecs::setPosition(world, mover, second);
 	step(world, sys);
 	EXPECT_TRUE(sys.inSimArea(second)) << "the limit behind the stranded one went in on the next tick";
 	processed.insert(late);
@@ -7086,14 +7088,14 @@ TEST_F(NavigationSystemTest, LargeDiscDoesNotDelayANearbyMover) {
 	sys.setPlacementData(&executor, &processed);
 	sys.setConstructionWorld(&cw);
 	const EntityID large = world.createEntity();
-	world.addComponent<Position>(large, Position{{0.0F, 0.0F}});
+	ecs::setPosition(world, large, glm::vec2{0.0F, 0.0F});
 	world.addComponent<AgentRadius>(large, AgentRadius{});
 	Memory memory;
 	memory.sightRadius = 500.0F; // R = 516 m, about 3,300 16 m blocks
 	world.addComponent<Memory>(large, std::move(memory));
 	step(world, sys); // the large disc is queued first
 	const EntityID ordinary = world.createEntity();
-	world.addComponent<Position>(ordinary, Position{at});
+	ecs::setPosition(world, ordinary, at);
 	world.addComponent<AgentRadius>(ordinary, AgentRadius{});
 
 	const std::vector<int> landed = landingTicks(world, sys, obstacles, 40);
@@ -7481,7 +7483,7 @@ TEST_F(NavigationSystemTest, ConnectedJoinsOnTheTickTheGapIsMeshed) {
 	ASSERT_FALSE(sys.inSimArea(between));
 	EXPECT_FALSE(sys.connected(west, east));
 
-	world.getComponent<Position>(walker)->value = between;
+	ecs::setPosition(world, walker, between);
 	std::uint64_t epoch	 = sys.connectivityEpoch();
 	bool		  joined = false;
 	for (int tick = 0; tick < 20 && !joined; ++tick) {
@@ -7557,7 +7559,7 @@ TEST_F(NavigationSystemTest, PositionChecksHoldAfterTheChunkUnloads) {
 	settle(sys);
 	ASSERT_FALSE(sys.isValidPosition(obstacleAt)) << "the obstacle is in";
 
-	world.getComponent<Position>(mover)->value = {900.0F, 256.0F};
+	ecs::setPosition(world, mover, glm::vec2{900.0F, 256.0F});
 	loadFor(*chunks, sys, {900.0F, 256.0F});
 	ASSERT_EQ(chunks->getChunk({0, 0}), nullptr);
 	executor.unloadChunk({0, 0});

@@ -2,6 +2,7 @@
 
 #include "../../InventoryMass.h"
 #include "../../StoreOrDrop.h"
+#include "../../EntityPosition.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/Appearance.h"
@@ -76,7 +77,7 @@ namespace ecs {
 			return true;
 		}
 		auto spawned = world->createEntity();
-		world->addComponent<Position>(spawned, Position{standing});
+		setPosition(*world, spawned, standing);
 		world->addComponent<Rotation>(spawned, Rotation{0.0F});
 		world->addComponent<Appearance>(spawned, Appearance{row.def, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		LOG_INFO(Engine, "[Action] Spawned %s at (%.1f, %.1f)", name, standing.x, standing.y);

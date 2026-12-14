@@ -58,6 +58,7 @@
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
 
+#include <ecs/EntityPosition.h>
 #include <queries/QueryEntries.test.h>
 #include <queries/QueryEvaluator.h>
 
@@ -214,7 +215,7 @@ namespace ecs::test {
 		/// Note: Includes DecisionTrace which is required for the inventory-aware hunger path
 		EntityID createColonist(glm::vec2 position = {0.0F, 0.0F}) {
 			auto entity = world->createEntity();
-			world->addComponent<Position>(entity, Position{position});
+			ecs::setPosition(*world, entity, position);
 			world->addComponent<AgentRadius>(entity, AgentRadius{});
 			world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 			world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
@@ -280,7 +281,7 @@ namespace ecs::test {
 			ChainTarget station;
 			station.kind = ChainTarget::Kind::Entity;
 			station.entity = world->createEntity();
-			world->addComponent<Position>(station.entity, Position{at});
+			ecs::setPosition(*world, station.entity, at);
 			station.position = at;
 			station.goal = at;
 			return station;
@@ -380,7 +381,7 @@ namespace ecs::test {
 			uint32_t initialQty = 0, uint32_t minAmount = 0, uint32_t maxAmount = 0
 		) {
 			auto container = world->createEntity();
-			world->addComponent<Position>(container, Position{pos});
+			ecs::setPosition(*world, container, pos);
 			world->addComponent<Appearance>(container, Appearance{containerDef, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 
 			auto inv = Inventory::createForStorage();
@@ -572,7 +573,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionSystemTest, NoTaskAssignedWithoutRequiredComponents) {
 		// Create entity with only Position (missing other components)
 		auto entity = world->createEntity();
-		world->addComponent<Position>(entity, Position{{0.0F, 0.0F}});
+		ecs::setPosition(*world, entity, glm::vec2{0.0F, 0.0F});
 
 		// Update should not crash and should not affect partial entity
 		EXPECT_NO_THROW(world->update(0.016F));
@@ -2343,7 +2344,7 @@ namespace ecs::test {
 		addKnownEntity(colonist, {2.0F, 0.0F}, bushId, assets::CapabilityType::Harvestable);
 
 		const auto station = world->createEntity();
-		world->addComponent<Position>(station, Position{{4.0F, 0.0F}});
+		ecs::setPosition(*world, station, glm::vec2{4.0F, 0.0F});
 		makeStationNeed(station, "WorkStick", 2);
 
 		// Parent Craft goal + its child Harvest goal (the provisioning step).
@@ -2927,7 +2928,7 @@ namespace ecs::test {
 
 		// A work order wanting sticks: a committed_work Harvest of the nearer bush.
 		const auto station = world->createEntity();
-		world->addComponent<Position>(station, Position{{6.0F, 0.0F}});
+		ecs::setPosition(*world, station, glm::vec2{6.0F, 0.0F});
 		makeStationNeed(station, "WorkStick", 2);
 		GoalTask craft;
 		craft.type = GoalType::Craft;
@@ -3021,7 +3022,7 @@ namespace ecs::test {
 
 		// A work order wanting sticks, so a committed_work Harvest outranks the ordinary_need hunger.
 		const auto station = world->createEntity();
-		world->addComponent<Position>(station, Position{{0.0F, 0.0F}});
+		ecs::setPosition(*world, station, glm::vec2{0.0F, 0.0F});
 		makeStationNeed(station, "WorkStick", 2);
 		GoalTask craft;
 		craft.type = GoalType::Craft;
@@ -3154,7 +3155,7 @@ namespace ecs::test {
 
 		for (const auto& [defName, at] : {std::pair{"Test_WaitStorageContainer", containerAt}, std::pair{"Test_WaitPile", pileAt}}) {
 			const auto entity = world->createEntity();
-			world->addComponent<Position>(entity, Position{at});
+			ecs::setPosition(*world, entity, at);
 			world->addComponent<Appearance>(entity, Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		}
 		auto colonist = createHuman({0.0F, 0.0F});
@@ -3227,7 +3228,7 @@ namespace ecs::test {
 		/// Create a colonist with all components needed for full task→action flow
 		EntityID createColonist(glm::vec2 position = {0.0F, 0.0F}) {
 			auto entity = world->createEntity();
-			world->addComponent<Position>(entity, Position{position});
+			ecs::setPosition(*world, entity, position);
 			world->addComponent<AgentRadius>(entity, AgentRadius{});
 			world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 			world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
@@ -3601,7 +3602,7 @@ namespace ecs::test {
 		auto* task = armMidHaulCarryingAxe(colonist);
 		makeHuman(colonist);
 		const EntityID site = world->createEntity();
-		world->addComponent<Position>(site, Position{{8.0F, 5.0F}});
+		ecs::setPosition(*world, site, glm::vec2{8.0F, 5.0F});
 		ChainTarget blueprint;
 		blueprint.kind = ChainTarget::Kind::Entity;
 		blueprint.entity = site;
@@ -3792,7 +3793,7 @@ namespace ecs::test {
 
 		// A BUILT structure marked for demolition (work invested, so it can be deconstructed).
 		auto blueprint = world->createEntity();
-		world->addComponent<Position>(blueprint, Position{{3.0F, 0.0F}});
+		ecs::setPosition(*world, blueprint, glm::vec2{3.0F, 0.0F});
 		world->addComponent<Structure>(blueprint, Structure{StructureKind::Foundation, /*graphId=*/0});
 		StructureBlueprint bp;
 		bp.phase = StructureBlueprint::BuildPhase::Complete;
@@ -3852,7 +3853,7 @@ namespace ecs::test {
 
 		const auto blueprintAt = [&](glm::vec2 at, StructureBlueprint::BuildPhase phase, float workDone, bool demolishing, GoalType type) {
 			const EntityID blueprint = world->createEntity();
-			world->addComponent<Position>(blueprint, Position{at});
+			ecs::setPosition(*world, blueprint, at);
 			world->addComponent<Structure>(blueprint, Structure{StructureKind::Foundation, /*graphId=*/0});
 			StructureBlueprint bp;
 			bp.phase = phase;
@@ -3872,7 +3873,7 @@ namespace ecs::test {
 		blueprintAt({-3.0F, 0.0F}, StructureBlueprint::BuildPhase::UnderConstruction, 0.0F, false, GoalType::Build);
 
 		const EntityID storage = world->createEntity();
-		world->addComponent<Position>(storage, Position{{4.0F, 0.0F}});
+		ecs::setPosition(*world, storage, glm::vec2{4.0F, 0.0F});
 		Inventory storageInv;
 		storageInv.maxCapacity = 5;
 		world->addComponent<Inventory>(storage, storageInv);
@@ -3887,7 +3888,7 @@ namespace ecs::test {
 		GoalTaskRegistry::Get().createGoal(std::move(haul));
 
 		const EntityID station = world->createEntity();
-		world->addComponent<Position>(station, Position{{0.0F, 4.0F}});
+		ecs::setPosition(*world, station, glm::vec2{0.0F, 4.0F});
 		makeStationNeed(station, "Pellet", 2);
 		craftGoalAt(station);
 
@@ -3921,7 +3922,7 @@ namespace ecs::test {
 		const EntityID colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		const EntityID blueprint = world->createEntity();
-		world->addComponent<Position>(blueprint, Position{{1.5F, 7.0F}});
+		ecs::setPosition(*world, blueprint, glm::vec2{1.5F, 7.0F});
 		StructureBlueprint site;
 		site.phase = StructureBlueprint::BuildPhase::UnderConstruction;
 		site.workTotal = 1000.0F;
@@ -3995,7 +3996,7 @@ namespace ecs::test {
 		// pointing at it. The value under test is that the PROPOSED haul is sized by the storage container's room
 		// in items (200), not its 5 slots.
 		auto	  storage = world->createEntity();
-		world->addComponent<Position>(storage, Position{{4.0F, 0.0F}});
+		ecs::setPosition(*world, storage, glm::vec2{4.0F, 0.0F});
 		Inventory storageInv;
 		storageInv.maxCapacity = 5;
 		world->addComponent<Inventory>(storage, storageInv);
@@ -4053,7 +4054,7 @@ namespace ecs::test {
 		addKnownEntity(colonist, {0.0F, 2.0F}, plankId, assets::CapabilityType::Carryable);
 
 		auto storage = world->createEntity();
-		world->addComponent<Position>(storage, Position{{4.0F, 0.0F}});
+		ecs::setPosition(*world, storage, glm::vec2{4.0F, 0.0F});
 		Inventory storageInv;
 		storageInv.maxCapacity = 5;
 		world->addComponent<Inventory>(storage, storageInv);
@@ -4121,7 +4122,7 @@ namespace ecs::test {
 
 		const glm::vec2 containerAt{4.0F, 0.0F};
 		auto			storage = world->createEntity();
-		world->addComponent<Position>(storage, Position{containerAt});
+		ecs::setPosition(*world, storage, containerAt);
 		Inventory storageInv;
 		storageInv.maxCapacity = 5;
 		world->addComponent<Inventory>(storage, storageInv);
@@ -4180,7 +4181,7 @@ namespace ecs::test {
 
 		// 2-slot storage filled to its 40 cap on both slots: no free slot, no stack headroom.
 		auto	  storage = world->createEntity();
-		world->addComponent<Position>(storage, Position{{4.0F, 0.0F}});
+		ecs::setPosition(*world, storage, glm::vec2{4.0F, 0.0F});
 		Inventory storageInv;
 		storageInv.maxCapacity = 2;
 		storageInv.addItem("Pellet", 80);
@@ -4226,7 +4227,7 @@ namespace ecs::test {
 		world->getComponent<Inventory>(colonist)->addItem("Plank", 3);
 
 		auto site = world->createEntity();
-		world->addComponent<Position>(site, Position{{4.0F, 0.0F}});
+		ecs::setPosition(*world, site, glm::vec2{4.0F, 0.0F});
 		StructureBlueprint blueprint;
 		blueprint.phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
 		blueprint.required = {{"Plank", 4}};
@@ -4440,7 +4441,7 @@ namespace ecs::test {
 
 		const auto makeStorageContainerWithRules = [&](glm::vec2 at, std::vector<StorageRule> rules) {
 			auto container = world->createEntity();
-			world->addComponent<Position>(container, Position{at});
+			ecs::setPosition(*world, container, at);
 			world->addComponent<Inventory>(container, Inventory::createForStorage());
 			StorageConfiguration config;
 			for (StorageRule& rule : rules) {
@@ -4565,7 +4566,7 @@ namespace ecs::test {
 
 		// Craft goal needs 2 SmallStone; its child craft-haul goal is Available to fetch.
 		const auto station = world->createEntity();
-		world->addComponent<Position>(station, Position{{4.0F, 0.0F}});
+		ecs::setPosition(*world, station, glm::vec2{4.0F, 0.0F});
 		makeStationNeed(station, "SmallStone", 2);
 
 		GoalTask craft;
@@ -4962,7 +4963,7 @@ namespace ecs::test {
 		// the ground and placed obstacles there.
 		EntityID addLookout(glm::vec2 at) {
 			const EntityID e = world->createEntity();
-			world->addComponent<Position>(e, Position{at});
+			ecs::setPosition(*world, e, at);
 			world->addComponent<AgentRadius>(e, AgentRadius{});
 			return e;
 		}
@@ -5612,7 +5613,7 @@ namespace ecs::test {
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 			GoalTaskRegistry::Get().clear();
 			station = world->createEntity();
-			world->addComponent<Position>(station, Position{kCrafter + glm::vec2{2.0F, 0.0F}});
+			ecs::setPosition(*world, station, kCrafter + glm::vec2{2.0F, 0.0F});
 			world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
 			world->addComponent<Inventory>(station, Inventory::createForStorage());
 			world->getComponent<Inventory>(station)->addItem("Berry", 1);
@@ -5743,7 +5744,7 @@ namespace ecs::test {
 
 		const glm::vec2 siteAt = kCrafter + glm::vec2{0.0F, 2.0F};
 		const EntityID	blueprint = world->createEntity();
-		world->addComponent<Position>(blueprint, Position{siteAt});
+		ecs::setPosition(*world, blueprint, siteAt);
 		world->addComponent<Structure>(blueprint, Structure{StructureKind::Foundation, /*graphId=*/0});
 		StructureBlueprint site;
 		site.phase = StructureBlueprint::BuildPhase::UnderConstruction;
@@ -6225,7 +6226,7 @@ namespace ecs::test {
 			}
 			const uint32_t pebbleId = registry.getDefNameId("Order_Pebble");
 			const auto	   station = world->createEntity();
-			world->addComponent<Position>(station, Position{kSpot});
+			ecs::setPosition(*world, station, kSpot);
 			makeStationNeed(station, "Order_Pebble", 2);
 
 			GoalTask craft;
@@ -7459,7 +7460,7 @@ namespace ecs::test {
 		for (const std::string_view need : {"bladder", "digestion"}) {
 			getTask(colonist)->clear();
 			satisfyAllNeeds(*getNeeds(colonist));
-			world->getComponent<Position>(colonist)->value = kStart;
+			ecs::setPosition(*world, colonist, kStart);
 			expectGroundSpot(colonist, need);
 		}
 	}
@@ -7635,7 +7636,7 @@ namespace ecs::test {
 
 		world->getComponent<Memory>(colonist)->forgetWorldEntity(stickBush, bushId);
 		getTask(colonist)->clear();
-		world->getComponent<Position>(colonist)->value = kStart;
+		ecs::setPosition(*world, colonist, kStart);
 		world->update(kTick);
 
 		selected = getTrace(colonist)->getSelected();
@@ -7822,7 +7823,7 @@ namespace ecs::test {
 			const construction::OpeningId opening = construction.addOpening(segment, 0.5F, type, "Wood", "Regular");
 			EXPECT_NE(opening, construction::kInvalidOpening);
 			const EntityID site = world->createEntity();
-			world->addComponent<Position>(site, Position{at});
+			ecs::setPosition(*world, site, at);
 			world->addComponent<Structure>(site, Structure{StructureKind::Opening, static_cast<uint64_t>(opening)});
 			StructureBlueprint blueprint;
 			blueprint.phase		= StructureBlueprint::BuildPhase::AwaitingMaterials;
@@ -8059,7 +8060,7 @@ namespace ecs::test {
 		const std::vector<construction::SegmentId> walls = buildWalls(ends, false);
 		const glm::vec2							   wallAt{8.0F, 0.0F};
 		const EntityID							   wall = world->createEntity();
-		world->addComponent<Position>(wall, Position{wallAt});
+		ecs::setPosition(*world, wall, wallAt);
 		world->addComponent<Structure>(wall, Structure{StructureKind::Wall, static_cast<uint64_t>(walls.front())});
 		StructureBlueprint blueprint;
 		blueprint.phase		  = StructureBlueprint::BuildPhase::Complete;
@@ -8109,7 +8110,7 @@ namespace ecs::test {
 		ASSERT_NE(opening, construction::kInvalidOpening);
 		ASSERT_TRUE(construction.setOpeningState(opening, construction::FoundationState::Built));
 		const EntityID doorEntity = world->createEntity();
-		world->addComponent<Position>(doorEntity, Position{kDoorAt});
+		ecs::setPosition(*world, doorEntity, kDoorAt);
 		world->addComponent<Structure>(doorEntity, Structure{StructureKind::Opening, static_cast<uint64_t>(opening)});
 		StructureBlueprint blueprint;
 		blueprint.phase		  = StructureBlueprint::BuildPhase::Complete;
@@ -8147,7 +8148,7 @@ namespace ecs::test {
 		const glm::vec2 nearOther{71.0F, 0.0F}; // by the other colonist, 21 m away
 		const glm::vec2 farther{20.0F, 0.0F};	// 30 m away
 		const auto		farColonist = world->createEntity();
-		world->addComponent<Position>(farColonist, Position{{100.0F, 0.0F}});
+		ecs::setPosition(*world, farColonist, glm::vec2{100.0F, 0.0F});
 		world->addComponent<Colonist>(farColonist, Colonist{"B"});
 		world->addComponent<AgentRadius>(farColonist, AgentRadius{});
 
@@ -8206,7 +8207,7 @@ namespace ecs::test {
 		registerPlant("StickBush", "Stick");
 		const auto site = [&](glm::vec2 at, const char* item) {
 			const EntityID blueprint = world->createEntity();
-			world->addComponent<Position>(blueprint, Position{at});
+			ecs::setPosition(*world, blueprint, at);
 			StructureBlueprint bp;
 			bp.phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
 			bp.required = {{item, 10}};
@@ -8439,7 +8440,7 @@ namespace ecs::test {
 		// The wall blueprint of `segment` at `midpoint`, its materials in, needing `workTotal` of work.
 		EntityID wallBlueprint(construction::SegmentId segment, glm::vec2 midpoint, StructureBlueprint::BuildPhase phase, float workTotal) {
 			const EntityID blueprint = world->createEntity();
-			world->addComponent<Position>(blueprint, Position{midpoint});
+			ecs::setPosition(*world, blueprint, midpoint);
 			world->addComponent<Structure>(blueprint, Structure{.kind = StructureKind::Wall, .graphId = segment});
 			StructureBlueprint site;
 			site.phase = phase;
@@ -9356,7 +9357,7 @@ namespace ecs::test {
 			EXPECT_TRUE(followingRoute(colonist)) << "never set off for the water";
 			// In its middle with his route gone (as when the snap has held him past a stale route), nothing
 			// clear lies within the snap's reach.
-			world->getComponent<Position>(colonist)->value = rock;
+			ecs::setPosition(*world, colonist, rock);
 			world->getComponent<NavPath>(colonist)->valid  = false;
 			for (int i = 0; i < kRouteAnswerTicks && !getTask(colonist)->awaitingSnap; ++i) {
 				world->update(kTick);
@@ -9368,7 +9369,7 @@ namespace ecs::test {
 		EntityID addCutFor(glm::vec2 at) {
 			GoalTaskRegistry::Get().clear();
 			const EntityID station = world->createEntity();
-			world->addComponent<Position>(station, Position{at});
+			ecs::setPosition(*world, station, at);
 			world->addComponent<WorkQueue>(station).addJob("Recipe_BerryNeed", 1);
 			world->addComponent<Inventory>(station, Inventory::createForStorage());
 			GoalTask craft;
@@ -9997,7 +9998,7 @@ namespace ecs::test {
 		constexpr glm::vec2 kWellAt{20.0F, 20.0F};
 		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
 		const EntityID item = world->createEntity();
-		world->addComponent<Position>(item, Position{kWellAt});
+		ecs::setPosition(*world, item, kWellAt);
 		world->addComponent<Rotation>(item, Rotation{0.0F});
 		world->addComponent<Appearance>(item, Appearance{"Test_UseAreaWell"});
 		const EntityID colonist = createTester(kWellAt + glm::vec2{0.0F, -3.0F});
@@ -10142,7 +10143,7 @@ namespace ecs::test {
 		const glm::vec2 food = *spot + glm::vec2{4.0F, 0.0F};
 		const uint32_t	berryId = assets::AssetRegistry::Get().getDefNameId("Berry");
 		const EntityID	pile = world->createEntity();
-		world->addComponent<Position>(pile, Position{food});
+		ecs::setPosition(*world, pile, food);
 		makeLoosePile(*world, pile, berryId, food, 5);
 		addKnownEntity(colonist, food, berryId, assets::CapabilityType::Carryable);
 		setNeedValue(colonist, "hunger", 40.0F);
@@ -10459,7 +10460,7 @@ namespace ecs::test {
 		const std::uint64_t instance = getTask(colonist)->instanceId;
 
 		Task& task = *getTask(colonist);
-		world->getComponent<Position>(colonist)->value = kRock;
+		ecs::setPosition(*world, colonist, kRock);
 		world->getComponent<NavPath>(colonist)->valid  = false;
 		task.routeTicket = nav->requestRoute(kRock + glm::vec2{0.0F, -7.0F}, std::array{task.targetPosition}, 0.3F, {});
 		task.routeGoal	 = task.targetPosition;
@@ -10518,7 +10519,7 @@ namespace ecs::test {
 
 		GoalTaskRegistry::Get().clear();
 		const EntityID station = world->createEntity();
-		world->addComponent<Position>(station, Position{at + glm::vec2{-12.0F, 0.0F}});
+		ecs::setPosition(*world, station, at + glm::vec2{-12.0F, 0.0F});
 		world->addComponent<WorkQueue>(station).addJob("Recipe_BerryNeed", 1);
 		world->addComponent<Inventory>(station, Inventory::createForStorage());
 		GoalTask craft;
@@ -10549,7 +10550,7 @@ namespace ecs::test {
 		const glm::vec2 standAt	 = getTask(colonist)->targetPosition;
 		ASSERT_LT(standAt.x, at.x) << "the stand point is on the west side";
 
-		world->getComponent<Position>(colonist)->value = at + glm::vec2{3.0F, 1.5F}; // round the far side
+		ecs::setPosition(*world, colonist, at + glm::vec2{3.0F, 1.5F}); // round the far side
 		for (int i = 0; i < 10; ++i) {
 			getTask(colonist)->timeSinceEvaluation = 1.0F;
 			world->update(kTick);
@@ -10587,13 +10588,13 @@ namespace ecs::test {
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		const EntityID pile = world->createEntity();
-		world->addComponent<Position>(pile, Position{kRock});
+		ecs::setPosition(*world, pile, kRock);
 		makeLoosePile(*world, pile, stoneId, kRock, 3);
 		addKnownEntity(colonist, kRock, stoneId, assets::CapabilityType::Carryable);
 
 		GoalTaskRegistry::Get().clear();
 		const EntityID station = world->createEntity();
-		world->addComponent<Position>(station, Position{kStation});
+		ecs::setPosition(*world, station, kStation);
 		assets::RecipeDef recipe;
 		recipe.defName = "Recipe_StoneThree";
 		recipe.label   = recipe.defName;
@@ -10670,7 +10671,7 @@ namespace ecs::test {
 		setNeedValue(colonist, "hunger", 5.0F);
 		const uint32_t berryId = assets::AssetRegistry::Get().getDefNameId("Berry");
 		const EntityID pile	   = world->createEntity();
-		world->addComponent<Position>(pile, Position{kRock});
+		ecs::setPosition(*world, pile, kRock);
 		makeLoosePile(*world, pile, berryId, kRock, 5);
 		addKnownEntity(colonist, kRock, berryId, assets::CapabilityType::Carryable);
 		nav->finishPendingBuilds();
@@ -10690,7 +10691,7 @@ namespace ecs::test {
 		placeTrees({{registerBoulder(1.0F), kPlace}});
 		const auto teardownAt = [&](glm::vec2 at) {
 			const EntityID structure = world->createEntity();
-			world->addComponent<Position>(structure, Position{at});
+			ecs::setPosition(*world, structure, at);
 			world->addComponent<Structure>(structure, Structure{StructureKind::Foundation, /*graphId=*/0});
 			StructureBlueprint blueprint;
 			blueprint.phase		  = StructureBlueprint::BuildPhase::Complete;
@@ -10828,7 +10829,7 @@ namespace ecs::test {
 		EXPECT_EQ(nav->routeStats().requests, asked) << "he asked while held";
 		EXPECT_TRUE(task.chain.active());
 
-		world->getComponent<Position>(colonist)->value = kRock + glm::vec2{10.0F, 0.0F};
+		ecs::setPosition(*world, colonist, kRock + glm::vec2{10.0F, 0.0F});
 		world->update(kTick);
 		EXPECT_EQ(nav->routeStats().requests, asked + 1) << "released, he asked other than once";
 		for (int i = 0; i < kRouteAnswerTicks && !followingRoute(colonist); ++i) {
@@ -11047,7 +11048,7 @@ namespace ecs::test {
 		// A crate of `defName` waiting to be installed at `target`, its install target in the index and in no mesh.
 		EntityID addPending(const char* defName, glm::vec2 target) {
 			const EntityID crate = world->createEntity();
-			world->addComponent<Position>(crate, Position{kStationAt + glm::vec2{-8.0F, -6.0F}});
+			ecs::setPosition(*world, crate, kStationAt + glm::vec2{-8.0F, -6.0F});
 			world->addComponent<Appearance>(crate, Appearance{defName});
 			world->addComponent<Packaged>(crate, Packaged{.targetPosition = target});
 			return crate;
@@ -11062,7 +11063,7 @@ namespace ecs::test {
 		EntityID addStation() {
 			GoalTaskRegistry::Get().clear();
 			const EntityID station = world->createEntity();
-			world->addComponent<Position>(station, Position{kStationAt});
+			ecs::setPosition(*world, station, kStationAt);
 			world->addComponent<Rotation>(station, Rotation{0.0F});
 			world->addComponent<Appearance>(station, Appearance{kStation});
 			world->addComponent<WorkQueue>(station).addJob("Recipe_Nothing", 3);
@@ -11072,7 +11073,7 @@ namespace ecs::test {
 
 		EntityID addBlocker() {
 			const EntityID container = world->createEntity();
-			world->addComponent<Position>(container, Position{kStationAt + glm::vec2{0.0F, 0.76F}});
+			ecs::setPosition(*world, container, kStationAt + glm::vec2{0.0F, 0.76F});
 			world->addComponent<Appearance>(container, Appearance{kBlocker});
 			return container;
 		}
@@ -11127,7 +11128,7 @@ namespace ecs::test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(bioPile));
 		const EntityID station = addStation();
 		const EntityID pile = world->createEntity();
-		world->addComponent<Position>(pile, Position{kStationAt + glm::vec2{0.0F, 0.7F}});
+		ecs::setPosition(*world, pile, kStationAt + glm::vec2{0.0F, 0.7F});
 		world->addComponent<Appearance>(pile, Appearance{"Misc_BioPile"});
 		const EntityID colonist = createColonist(kStationAt + glm::vec2{0.0F, 3.0F});
 		world->addComponent<Action>(colonist, Action{});
@@ -11239,7 +11240,7 @@ namespace ecs::test {
 		nav->finishPendingBuilds();
 
 		const EntityID storage = world->createEntity();
-		world->addComponent<Position>(storage, Position{kStationAt});
+		ecs::setPosition(*world, storage, kStationAt);
 		world->addComponent<Rotation>(storage, Rotation{0.0F});
 		world->addComponent<Appearance>(storage, Appearance{"Test_UseAreaStorageContainer"});
 		world->addComponent<Inventory>(storage, Inventory::createForStorage());
@@ -11253,7 +11254,7 @@ namespace ecs::test {
 
 		// A packaged blocker waiting to be installed across the strip.
 		const EntityID crate = world->createEntity();
-		world->addComponent<Position>(crate, Position{{12.0F, 22.0F}});
+		ecs::setPosition(*world, crate, glm::vec2{12.0F, 22.0F});
 		world->addComponent<Appearance>(crate, Appearance{"Test_UseAreaStorageContainer"});
 		world->addComponent<Packaged>(crate, Packaged{.targetPosition = kStationAt + glm::vec2{0.0F, 0.92F}});
 		for (int i = 0; i < 70; ++i) {
@@ -11356,7 +11357,7 @@ namespace ecs::test {
 			}
 			if (update == 20) {
 				const EntityID pile = world->createEntity();
-				world->addComponent<Position>(pile, Position{pileAt});
+				ecs::setPosition(*world, pile, pileAt);
 				world->addComponent<Appearance>(pile, Appearance{kStone});
 				makeLoosePile(*world, pile, stoneId, pileAt, 4);
 				world->getComponent<Inventory>(walker)->addItem(kStone, 4);
@@ -11478,7 +11479,7 @@ namespace ecs::test {
 		EXPECT_TRUE(listed(container)->packaged);
 
 		// As an install does: moved to its target, then no longer packaged.
-		world->getComponent<Position>(container)->value = to;
+		ecs::setPosition(*world, container, to);
 		world->removeComponent<Packaged>(container);
 		const auto placed = listed(container);
 		ASSERT_TRUE(placed.has_value());
@@ -11561,7 +11562,7 @@ namespace ecs::test {
 		EXPECT_EQ(blockedToasts, 1);
 
 		world->removeComponent<Packaged>(table);
-		world->getComponent<Position>(table)->value = target;
+		ecs::setPosition(*world, table, target);
 		world->addComponent<Rotation>(table, Rotation{0.0F});
 		for (int i = 0; i < 60; ++i) {
 			world->update(kTick);
@@ -11634,7 +11635,7 @@ namespace ecs::test {
 		nav->finishPendingBuilds();
 		ASSERT_FALSE(nav->connected(from, itemAt + glm::vec2{0.0F, 3.7F})) << "the north area must be across the water";
 		const EntityID item = world->createEntity();
-		world->addComponent<Position>(item, Position{itemAt});
+		ecs::setPosition(*world, item, itemAt);
 		world->addComponent<Rotation>(item, Rotation{0.0F});
 		world->addComponent<Appearance>(item, Appearance{"Test_UseAreaMat"});
 		for (int i = 0; i < 5; ++i) {
@@ -11958,7 +11959,7 @@ namespace ecs::test {
 			for (int i = 0; i < 600 && getNeeds(colonist)->get("thirst").value < 50.0F; ++i) {
 				if (groundLandsElsewhere && i % 5 == 0) {
 					// He moves on to a far chunk no mover has been in, and its ground lands.
-					world->getComponent<Position>(traveller)->value = {256.0F + 512.0F * static_cast<float>(3 + i / 5), 256.0F};
+					ecs::setPosition(*world, traveller, glm::vec2{256.0F + 512.0F * static_cast<float>(3 + i / 5), 256.0F});
 					stream({256.0F, 256.0F});
 				}
 				const std::uint64_t before = nav->navQueryStats().groundWaterWallPatches;
@@ -12012,7 +12013,7 @@ namespace ecs::test {
 		// A pile of `count` stone the colonist knows.
 		void pile(glm::vec2 at, uint32_t count) {
 			const EntityID e = world->createEntity();
-			world->addComponent<Position>(e, Position{at});
+			ecs::setPosition(*world, e, at);
 			makeLoosePile(*world, e, stoneId, at, count);
 			addKnownEntity(colonist, at, stoneId, assets::CapabilityType::Carryable);
 		}
@@ -12021,7 +12022,7 @@ namespace ecs::test {
 		EntityID station(glm::vec2 at, uint32_t count) {
 			const EntityID	  e = world->createEntity();
 			const std::string recipeName = "Recipe_Stone" + std::to_string(++stations);
-			world->addComponent<Position>(e, Position{at});
+			ecs::setPosition(*world, e, at);
 			assets::RecipeDef recipe;
 			recipe.defName = recipeName;
 			recipe.label   = recipeName;
@@ -12171,10 +12172,10 @@ namespace ecs::test {
 			return thirst != nullptr && thirst->status == OptionStatus::Selected ? thirst->targetPosition : std::nullopt;
 		};
 		const auto decideAt = [&](glm::vec2 at) {
-			world->getComponent<Position>(colonist)->value = at;
+			ecs::setPosition(*world, colonist, at);
 			const float last = getTrace(colonist)->lastEvaluationTime;
 			for (int i = 0; i < kTicksAfterMesh && getTrace(colonist)->lastEvaluationTime == last; ++i) {
-				world->getComponent<Position>(colonist)->value = at;
+				ecs::setPosition(*world, colonist, at);
 				world->update(kTick);
 			}
 			return thirstTarget();
@@ -12314,7 +12315,7 @@ namespace ecs::test {
 		int offered = 0;
 		for (int decision = 0; decision < 120; ++decision) {
 			getTask(colonist)->clear();
-			world->getComponent<Position>(colonist)->value = kStart;
+			ecs::setPosition(*world, colonist, kStart);
 			world->update(kTick);
 			const auto* wander = findOption(*getTrace(colonist), isWanderOption);
 			if (wander == nullptr || !wander->targetPosition.has_value()) {
@@ -12355,7 +12356,7 @@ namespace ecs::test {
 		nav->finishPendingBuilds();
 		// A wall edit is gathered by the system's update and lands at the join.
 		const auto landWallEdits = [&] {
-			world->getComponent<Position>(colonist)->value = kSpot;
+			ecs::setPosition(*world, colonist, kSpot);
 			world->update(kTick);
 			nav->finishPendingBuilds();
 		};
@@ -12369,7 +12370,7 @@ namespace ecs::test {
 		const auto decide = [&] {
 			const float last = getTrace(colonist)->lastEvaluationTime;
 			for (int i = 0; i < kTicksAfterMesh && getTrace(colonist)->lastEvaluationTime == last; ++i) {
-				world->getComponent<Position>(colonist)->value = kSpot;
+				ecs::setPosition(*world, colonist, kSpot);
 				world->update(kTick);
 			}
 			return thirstTarget();
@@ -12559,7 +12560,7 @@ namespace ecs::test {
 		ASSERT_EQ(choseRoom, 0);
 		ASSERT_GE(choseOutside, 1);
 
-		world->getComponent<Position>(colonist)->value = {100.0F, 0.0F};
+		ecs::setPosition(*world, colonist, glm::vec2{100.0F, 0.0F});
 		getTask(colonist)->clear();
 		choseRoom = 0;
 		choseOutside = 0;
@@ -12770,7 +12771,7 @@ namespace ecs::test {
 			makeStorageContainer(lowPos, "StorageContainer", "Stone", ecs::StoragePriority::Low, 30);
 			makeUmbrellaGoal(high, highPos, stoneId);
 			const EntityID station = world->createEntity();
-			world->addComponent<Position>(station, Position{{0.0F, -8.0F}});
+			ecs::setPosition(*world, station, glm::vec2{0.0F, -8.0F});
 			makeStationNeed(station, "Wood", 5);
 
 			const EntityID colonist = createHuman({0.0F, 0.0F});

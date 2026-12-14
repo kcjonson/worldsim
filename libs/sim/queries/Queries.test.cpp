@@ -9,6 +9,7 @@
 #include "QueryEntries.test.h"
 #include "QueryEvaluator.h"
 
+#include <ecs/EntityPosition.h>
 #include <conditions/ConditionVocabulary.h>
 #include <conditions/RowConditions.h>
 #include <ecs/ClaimIndex.h>
@@ -2312,9 +2313,9 @@ namespace queries::test {
 		world.now = 105.0;
 		world.recentSightingGameMinutes = 30.0;
 		const ecs::EntityID walkedOff = humanSeenAt({10.0F, 0.0F}, 100.0);
-		conditionWorld.addComponent<ecs::Position>(walkedOff, ecs::Position{{100.0F, 0.0F}});
+		ecs::setPosition(conditionWorld, walkedOff, glm::vec2{100.0F, 0.0F});
 		EXPECT_EQ(run("near").outcome, QueryOutcome::AllExcluded) << "seen 10 m off, 100 m off now";
-		conditionWorld.getComponent<ecs::Position>(walkedOff)->value = {29.0F, 0.0F};
+		ecs::setPosition(conditionWorld, walkedOff, glm::vec2{29.0F, 0.0F});
 		const QueryResult inside = run("near");
 		ASSERT_EQ(inside.outcome, QueryOutcome::Found);
 		EXPECT_FLOAT_EQ(inside.target()->distance, 29.0F) << "measured to where she is";

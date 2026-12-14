@@ -5,6 +5,7 @@
 #include "components/Appearance.h"
 #include "components/Transform.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
 
@@ -42,7 +43,7 @@ namespace {
 
 		static EntityID place(World& world, const char* defName, glm::vec2 at) {
 			const EntityID entity = world.createEntity();
-			world.addComponent<Position>(entity, Position{at});
+			ecs::setPosition(world, entity, at);
 			world.addComponent<Rotation>(entity, Rotation{0.0F});
 			world.addComponent<Appearance>(entity, Appearance{defName});
 			return entity;
@@ -91,7 +92,7 @@ TEST_F(ColliderEntityIndexTest, DiffsMovesAndRemovals) {
 	EXPECT_TRUE(changes.added.empty());
 	EXPECT_TRUE(changes.removed.empty());
 
-	world.getComponent<Position>(moved)->value = {2.0F, 1.0F};
+	ecs::setPosition(world, moved, glm::vec2{2.0F, 1.0F});
 	world.destroyEntity(destroyed);
 	changes = index.refresh(world, AssetRegistry::Get());
 	ASSERT_EQ(changes.removed.size(), 2U);

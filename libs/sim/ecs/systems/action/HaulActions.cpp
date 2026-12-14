@@ -4,6 +4,7 @@
 #include "../../InventoryMass.h"
 #include "../../StorageChanges.h"
 #include "../../StoreOrDrop.h"
+#include "../../EntityPosition.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/Appearance.h"
@@ -257,8 +258,8 @@ namespace ecs {
 		if (auto* rotation = world->getComponent<Rotation>(packagedEntity); rotation != nullptr && installed.targetRotation.has_value()) {
 			rotation->radians = *installed.targetRotation;
 		}
-		if (auto* entityPos = world->getComponent<Position>(packagedEntity); entityPos != nullptr) {
-			entityPos->value = installed.targetPosition;
+		if (world->hasComponent<Position>(packagedEntity)) {
+			setPosition(*world, packagedEntity, installed.targetPosition);
 			LOG_INFO(
 				Engine,
 				"[Action] Placed entity %llu at (%.1f, %.1f)",

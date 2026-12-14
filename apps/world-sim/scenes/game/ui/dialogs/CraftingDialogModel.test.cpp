@@ -4,6 +4,7 @@
 
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <ecs/ColonyMembership.h>
@@ -178,12 +179,12 @@ namespace world_sim {
 					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);
 				ecs::testing::wireChains(world, ecs::testing::shippedEntries(), chains);
-				world.addComponent<ecs::Position>(station, ecs::Position{{0.0F, 0.0F}});
+				ecs::setPosition(world, station, glm::vec2{0.0F, 0.0F});
 				ecs::Inventory store = ecs::Inventory::createForStorage();
 				store.addItem(kWood, kWoodNeeded);
 				world.addComponent<ecs::Inventory>(station, std::move(store));
 				const ecs::EntityID crafter = world.createEntity();
-				world.addComponent<ecs::Position>(crafter, ecs::Position{{0.0F, 0.0F}});
+				ecs::setPosition(world, crafter, glm::vec2{0.0F, 0.0F});
 				world.addComponent<ecs::NeedsComponent>(crafter, ecs::testing::shippedNeeds());
 				world.addComponent<ecs::Memory>(crafter);
 				world.addComponent<ecs::Inventory>(crafter, ecs::Inventory::createForColonist());

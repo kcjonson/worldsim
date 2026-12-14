@@ -17,6 +17,7 @@
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/rendering/ChunkRenderer.h>
 #include <world/rendering/EntityRenderer.h>
 
@@ -32,6 +33,10 @@ namespace world_sim {
 	/// Holds initialized world state for transfer between loading and game scenes.
 	/// Uses static SetPending()/Take() pattern for scene-to-scene handoff.
 	struct GameWorldState {
+		/// The world's grid (world-coordinates.md 13: the landing-laid sheet until the planet's main sheet), installed
+		/// when the load begins, before any worker starts. First, so it outlives everything else here; GameScene takes it.
+		std::unique_ptr<world::WorldGrid::Scope> grid;
+
 		std::unique_ptr<world::ChunkManager>	   chunkManager;
 		std::unique_ptr<world::WorldCamera>		   camera;
 		std::unique_ptr<worldview::ChunkRenderer>	   renderer;

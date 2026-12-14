@@ -1,5 +1,6 @@
 #include "DynamicEntityRenderSystem.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/ItemView.h>
 #include <assets/PartsAsset.test.h>
 #include <ecs/World.h>
@@ -45,7 +46,7 @@ namespace {
 
 		ecs::EntityID addEntity(glm::vec2 at, const char* defName) {
 			const ecs::EntityID entity = world.createEntity();
-			world.addComponent<ecs::Position>(entity, ecs::Position{at});
+			ecs::setPosition(world, entity, at);
 			world.addComponent<ecs::Rotation>(entity, ecs::Rotation{0.0F});
 			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			return entity;
@@ -117,7 +118,7 @@ namespace {
 
 		ecs::EntityID add(const char* defName, glm::vec2 at, float radians) {
 			const ecs::EntityID entity = world.createEntity();
-			world.addComponent<ecs::Position>(entity, ecs::Position{at});
+			ecs::setPosition(world, entity, at);
 			world.addComponent<ecs::Rotation>(entity, ecs::Rotation{radians});
 			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			return entity;
@@ -320,7 +321,7 @@ namespace {
 			ASSERT_NE(registry.getDefinition(kWalkerDefName), nullptr);
 
 			walker = world.createEntity();
-			world.addComponent<ecs::Position>(walker, ecs::Position{{0.0F, 0.0F}});
+			ecs::setPosition(world, walker, glm::vec2{0.0F, 0.0F});
 			world.addComponent<ecs::Rotation>(walker, ecs::Rotation{0.0F});
 			world.addComponent<ecs::Appearance>(walker, ecs::Appearance{kWalkerDefName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			world.addComponent<ecs::AnimationState>(walker, ecs::AnimationState{});

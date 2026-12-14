@@ -17,6 +17,7 @@
 #include "../components/Memory.h"
 #include "../components/Transform.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
 
@@ -83,7 +84,7 @@ namespace {
 				Walker walker;
 				walker.colonist = world.createEntity();
 				const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / static_cast<float>(colonists);
-				world.addComponent<Position>(walker.colonist, Position{glm::vec2{std::cos(angle), std::sin(angle)} * 3.0F});
+				ecs::setPosition(world, walker.colonist, glm::vec2{std::cos(angle), std::sin(angle)} * 3.0F);
 				world.addComponent<Colonist>(walker.colonist, Colonist{"Walker"});
 				joinColony(world, walker.colonist);
 				world.addComponent<Memory>(walker.colonist, Memory{});
@@ -265,7 +266,7 @@ namespace {
 				resident.colonist = world.createEntity();
 				resident.column	  = static_cast<std::size_t>(i) % rooms % (kColumnsAt.size() - 1);
 				resident.row	  = static_cast<std::size_t>(i) % rooms / (kColumnsAt.size() - 1);
-				world.addComponent<Position>(resident.colonist, Position{roomCentre(resident.column, resident.row)});
+				ecs::setPosition(world, resident.colonist, roomCentre(resident.column, resident.row));
 				world.addComponent<Colonist>(resident.colonist, Colonist{"Resident"});
 				joinColony(world, resident.colonist);
 				world.addComponent<Memory>(resident.colonist, Memory{});

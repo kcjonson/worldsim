@@ -6,6 +6,7 @@
 #include "../components/Memory.h"
 #include "../components/Transform.h"
 
+#include <ecs/EntityPosition.h>
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 
@@ -21,7 +22,7 @@ namespace ecs {
 	inline void meshBand(World& world, std::initializer_list<glm::vec2> way) {
 		const auto stand = [&world](glm::vec2 at) {
 			const EntityID e = world.createEntity();
-			world.addComponent<Position>(e, Position{at});
+			ecs::setPosition(world, e, at);
 			world.addComponent<AgentRadius>(e, AgentRadius{});
 		};
 		const glm::vec2* previous = nullptr;

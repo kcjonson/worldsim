@@ -10,6 +10,7 @@
 #include "../components/Colonist.h"
 #include "../components/Transform.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/PartsAsset.h>
@@ -365,7 +366,7 @@ namespace {
 
 		EntityID spawnAgent(World& world, glm::vec2 pos, float radius = 0.3F) {
 			EntityID e = world.createEntity();
-			world.addComponent<Position>(e, Position{pos});
+			ecs::setPosition(world, e, pos);
 			world.addComponent<AgentRadius>(e, AgentRadius{radius, 1.0F});
 			return e;
 		}
@@ -877,7 +878,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInsideAColliderEntityIsPushedOut)
 	PlacementExecutor executor(reg);
 	World			  world;
 	const EntityID	  entity = world.createEntity();
-	world.addComponent<Position>(entity, Position{boxAt});
+	ecs::setPosition(world, entity, boxAt);
 	world.addComponent<Rotation>(entity, Rotation{0.0F});
 	world.addComponent<Appearance>(entity, Appearance{"Test_SpawnedColliderBox"});
 	const EntityID				   inside = spawnAgent(world, boxAt + offset);
@@ -887,7 +888,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInsideAColliderEntityIsPushedOut)
 	sys.update(0.0F);
 	EXPECT_NEAR(world.getComponent<Position>(inside)->value.x, boxAt.x + 0.5F + kPadMeters, kLandingMeters) << "not pushed out of the entity";
 
-	world.getComponent<Position>(entity)->value = movedTo;
+	ecs::setPosition(world, entity, movedTo);
 	const EntityID atOld = spawnAgent(world, boxAt + offset);
 	const EntityID atNew = spawnAgent(world, movedTo + offset);
 	nav.finishPendingBuilds();
@@ -924,7 +925,7 @@ TEST_F(PlacedObstacleCollisionSystemTest, AgentInsideAPartsItemsSecondRingIsPush
 	PlacementExecutor executor(reg);
 	World			  world;
 	const EntityID	  entity = world.createEntity();
-	world.addComponent<Position>(entity, Position{pairAt});
+	ecs::setPosition(world, entity, pairAt);
 	world.addComponent<Rotation>(entity, Rotation{std::numbers::pi_v<float> * 0.5F});
 	world.addComponent<Appearance>(entity, Appearance{"Test_PushedPartsPair"});
 	const EntityID				   inSecond = spawnAgent(world, pairAt + glm::vec2{0.05F, 0.75F});

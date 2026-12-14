@@ -1,5 +1,6 @@
 #include "StoreOrDrop.h"
 
+#include "EntityPosition.h"
 #include "World.h"
 #include "components/Inventory.h"
 #include "components/StorageConfiguration.h"
@@ -31,7 +32,7 @@ namespace {
 
 		EntityID createStorageContainer(glm::vec2 position) {
 			const EntityID container = world.createEntity();
-			world.addComponent<Position>(container, Position{position});
+			ecs::setPosition(world, container, position);
 			Inventory store;
 			store.maxCapacity = 4;
 			world.addComponent<Inventory>(container, std::move(store));

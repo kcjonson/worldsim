@@ -92,6 +92,7 @@ namespace {
 
 			// Create the world state that will be transferred to GameScene
 			worldState = std::make_unique<world_sim::GameWorldState>();
+			worldState->grid = std::make_unique<world::WorldGrid::Scope>(world::WorldGrid::landingLaid());
 			statusMessage = "Initializing...";
 		}
 
@@ -541,14 +542,14 @@ namespace {
 		int						 chunksProcessed = 0;
 		std::vector<std::string> failureMessages; // why the load failed, once phase is Failed
 
+		// World state being built (transferred to GameScene when complete). Before the workers, so its grid outlives them.
+		std::unique_ptr<world_sim::GameWorldState> worldState;
+
 		// Finds Quick Start's landing site off the main thread
 		world_sim::LandingSiteSurvey siteSurvey;
 
 		// Async chunk processor (shared implementation)
 		std::unique_ptr<assets::AsyncChunkProcessor> asyncProcessor;
-
-		// World state being built (transferred to GameScene when complete)
-		std::unique_ptr<world_sim::GameWorldState> worldState;
 
 		// How this game starts (planet + landing site)
 		std::unique_ptr<world_sim::GameStartConfig> startConfig;

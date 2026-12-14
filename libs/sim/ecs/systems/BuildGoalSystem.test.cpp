@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <ecs/EntityPosition.h>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -37,7 +38,7 @@ namespace ecs {
 
 		EntityID installedStorageContainer(StorageConfiguration config) {
 			const EntityID container = world->createEntity();
-			world->addComponent<Position>(container, Position{{2.0F, 2.0F}});
+			ecs::setPosition(*world, container, glm::vec2{2.0F, 2.0F});
 			world->addComponent<Inventory>(container, Inventory::createForStorage());
 			world->addComponent<StorageConfiguration>(container, std::move(config));
 			return container;

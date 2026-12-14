@@ -4,6 +4,7 @@
 #include "../components/AgentRadius.h"
 #include "../components/Transform.h"
 
+#include <ecs/EntityPosition.h>
 #include <cmath>
 #include <gtest/gtest.h>
 
@@ -23,11 +24,11 @@ struct TwoAgentFixture {
                     float rA = 0.3f, float rB = 0.3f,
                     float invMassA = 1.0f, float invMassB = 1.0f) {
         a = world.createEntity();
-        world.addComponent<Position>(a, Position{posA});
+        ecs::setPosition(world, a, posA);
         world.addComponent<AgentRadius>(a, AgentRadius{rA, invMassA});
 
         b = world.createEntity();
-        world.addComponent<Position>(b, Position{posB});
+        ecs::setPosition(world, b, posB);
         world.addComponent<AgentRadius>(b, AgentRadius{rB, invMassB});
 
         sys = &world.registerSystem<CollisionSystem>();

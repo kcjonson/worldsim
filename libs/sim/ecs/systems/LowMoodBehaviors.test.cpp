@@ -44,6 +44,7 @@
 #include "../components/Thoughts.h"
 #include "../components/Transform.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/MemoryConfig.h>
 #include <assets/MoodConfig.h>
@@ -232,7 +233,7 @@ namespace ecs::test {
 		/// A colony member of the creature Moody at `mood`, which nothing changes (no MoodSystem runs), every need full.
 		EntityID colonist(float mood, glm::vec2 at = {0.0F, 0.0F}) {
 			const EntityID entity = world->createEntity();
-			world->addComponent<Position>(entity, Position{at});
+			ecs::setPosition(*world, entity, at);
 			world->addComponent<AgentRadius>(entity, AgentRadius{});
 			world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 			world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
@@ -438,7 +439,7 @@ namespace ecs::test {
 				assets::AssetRegistry::Get().registerSyntheticDefinition("Test_LowMoodStorage", storageBit);
 			}
 			const EntityID store = world->createEntity();
-			world->addComponent<Position>(store, Position{at});
+			ecs::setPosition(*world, store, at);
 			world->addComponent<Appearance>(store, Appearance{"Test_LowMoodStorage"});
 			world->addComponent<Inventory>(store, Inventory::createForStorage());
 			world->addComponent<StorageConfiguration>(store, StorageConfiguration{});
@@ -477,7 +478,7 @@ namespace ecs::test {
 		EntityID pileAt(glm::vec2 at, const char* item, uint32_t count, std::initializer_list<EntityID> knownBy) {
 			const uint32_t defNameId = assets::AssetRegistry::Get().getDefNameId(item);
 			const EntityID pile = world->createEntity();
-			world->addComponent<Position>(pile, Position{at});
+			ecs::setPosition(*world, pile, at);
 			makeLoosePile(*world, pile, defNameId, at, count);
 			for (const EntityID entity : knownBy) {
 				world->getComponent<Memory>(entity)->rememberWorldEntity(
@@ -802,7 +803,7 @@ namespace ecs::test {
 			const float		off = glm::distance(task.targetPosition, from);
 			EXPECT_GE(off, 15.0F - 0.5F);
 			EXPECT_LE(off, 30.0F + 0.5F);
-			world->getComponent<Position>(walker)->value = task.targetPosition;
+			ecs::setPosition(*world, walker, task.targetPosition);
 			task.state = TaskState::Arrived;
 		}
 		world->update(0.016F);
@@ -935,7 +936,7 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(far)->target.kind, ChainTarget::Kind::Place) << "not the bed at 60 m";
 
 		Task& task = *world->getComponent<Task>(near);
-		world->getComponent<Position>(near)->value = task.targetPosition;
+		ecs::setPosition(*world, near, task.targetPosition);
 		task.state = TaskState::Arrived;
 		const auto bedHolder = [&] {
 			const auto holder = world->getSystem<AIDecisionSystem>().claimIndex().useHolder(
@@ -1198,7 +1199,7 @@ namespace ecs::test {
 		const BurstsRun run = runBursts(bob, "got_an_earful", [&](uint32_t landed) {
 			if (landed == 1 && !movedOff) {
 				movedOff = true;
-				world->getComponent<Position>(rin)->value = walkedTo;
+				ecs::setPosition(*world, rin, walkedTo);
 				knows(bob, rin);
 			}
 			const Task& task = *world->getComponent<Task>(bob);
@@ -1207,9 +1208,9 @@ namespace ecs::test {
 			}
 			if (landed == 3 && !walkedAway) {
 				walkedAway = true;
-				world->getComponent<Position>(rin)->value = walkedTo + glm::vec2{45.0F, 0.0F};
+				ecs::setPosition(*world, rin, walkedTo + glm::vec2{45.0F, 0.0F});
 				knows(bob, rin);
-				world->getComponent<Position>(tom)->value = world->getComponent<Position>(bob)->value + glm::vec2{0.0F, 2.0F};
+				ecs::setPosition(*world, tom, world->getComponent<Position>(bob)->value + glm::vec2{0.0F, 2.0F});
 				knows(bob, tom);
 			}
 		});
@@ -1234,11 +1235,11 @@ namespace ecs::test {
 		updateUntil([&] { return performing(pia, "human/vent"); }, 60, 0.1F);
 		ASSERT_TRUE(performing(pia, "human/vent"));
 		world->update(0.1F);
-		world->getComponent<Position>(ida)->value += glm::vec2(3.0F, 0.0F);
+		ecs::setPosition(*world, ida, world->getComponent<ecs::Position>(ida)->value + (glm::vec2(3.0F, 0.0F)));
 		world->update(0.1F);
 		EXPECT_TRUE(performing(pia, "human/vent")) << "about 4 m off, still in earshot";
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(pia)->landed, 0U);
-		world->getComponent<Position>(ida)->value += glm::vec2(3.0F, 0.0F);
+		ecs::setPosition(*world, ida, world->getComponent<ecs::Position>(ida)->value + (glm::vec2(3.0F, 0.0F)));
 		world->update(0.1F);
 		EXPECT_FALSE(performing(pia, "human/vent")) << "out of earshot";
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(pia)->landed, 1U) << "she heard some of it";
@@ -1270,11 +1271,11 @@ namespace ecs::test {
 		const BurstsRun walkedOff = runBursts(bob, "got_an_earful", [&](uint32_t) {
 			if (!turnedAt.has_value()) {
 				// Rin keeps her distance at his walking pace, 2 m a game minute.
-				world->getComponent<Position>(rin)->value += glm::vec2(0.2F, 0.0F);
+				ecs::setPosition(*world, rin, world->getComponent<ecs::Position>(rin)->value + (glm::vec2(0.2F, 0.0F)));
 				if (labelOf(bob) == std::optional<std::string>("Venting to Tom")) {
 					turnedAt = time->simulationSeconds();
 					// And then walks on out of his range, so the bursts' draws are Tom's alone.
-					world->getComponent<Position>(rin)->value = {50.0F, 0.0F};
+					ecs::setPosition(*world, rin, glm::vec2{50.0F, 0.0F});
 				}
 			}
 		});
@@ -1300,7 +1301,7 @@ namespace ecs::test {
 		ASSERT_EQ(decisions.startEpisode(sue, "human/vent", ida), AIDecisionSystem::EpisodeRefusal::None);
 		world->update(0.1F);
 		ASSERT_EQ(world->getComponent<Task>(sue)->state, TaskState::Moving);
-		world->getComponent<Position>(ida)->value = {45.0F, 100.0F};
+		ecs::setPosition(*world, ida, glm::vec2{45.0F, 100.0F});
 		const BurstsRun idaLeft = runBursts(sue, "got_an_earful", [](uint32_t) {});
 		EXPECT_EQ(idaLeft.landed, 6U);
 		EXPECT_FALSE(idaLeft.received.contains(ida));
@@ -1342,10 +1343,10 @@ namespace ecs::test {
 		const BurstsRun outOfRange = runBursts(kim, "got_an_earful", [&](uint32_t landed) {
 			if (leeMoved == 0 && landed == 1) {
 				leeMoved = 1;
-				world->getComponent<Position>(lee)->value = {10.0F, 300.0F};
+				ecs::setPosition(*world, lee, glm::vec2{10.0F, 300.0F});
 			} else if (leeMoved == 1 && world->getComponent<Task>(kim)->state == TaskState::Moving) {
 				leeMoved = 2;
-				world->getComponent<Position>(lee)->value = {45.0F, 300.0F};
+				ecs::setPosition(*world, lee, glm::vec2{45.0F, 300.0F});
 			}
 		});
 		EXPECT_EQ(leeMoved, 2);
@@ -1413,7 +1414,7 @@ namespace ecs::test {
 		const BurstsRun outOfRange = runBursts(kim, "got_an_earful", [&](uint32_t landed) {
 			if (landed == 3 && !leeLeft) {
 				leeLeft = true;
-				world->getComponent<Position>(lee)->value += glm::vec2{40.0F, 0.0F};
+				ecs::setPosition(*world, lee, world->getComponent<ecs::Position>(lee)->value + (glm::vec2{40.0F, 0.0F}));
 				knows(kim, lee);
 			}
 		});
@@ -1589,7 +1590,7 @@ namespace ecs::test {
 				world->update(0.5F);
 				samLeft = true;
 				landedWhenHeLeft = world->getComponent<LowMoodEpisode>(cy)->landed;
-				world->getComponent<Position>(sam)->value += glm::vec2(6.0F, 0.0F);
+				ecs::setPosition(*world, sam, world->getComponent<ecs::Position>(sam)->value + (glm::vec2(6.0F, 0.0F)));
 				knows(cy, sam);
 			}
 			if (samLeft && performing(cy, "human/argue")) {
@@ -1812,7 +1813,7 @@ namespace ecs::test {
 		const uint64_t idleBefore = wired.evaluator->evaluations;
 		updateUntil([] { return false; }, 50, 0.1F);
 		const uint64_t idleEvaluations = wired.evaluator->evaluations - idleBefore;
-		world->getComponent<Position>(cy)->value = {0.0F, 100.0F};
+		ecs::setPosition(*world, cy, glm::vec2{0.0F, 100.0F});
 #endif
 		ASSERT_EQ(decisions.startEpisode(cy, "human/spread_gloom", dee), AIDecisionSystem::EpisodeRefusal::None);
 		updateUntil([] { return false; }, 20, 0.1F);
@@ -1836,7 +1837,7 @@ namespace ecs::test {
 		ASSERT_TRUE(inEpisode(cy));
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(cy)->landed, 1U) << "she sees him: the next spell lands";
 		EXPECT_EQ(thoughtsOf(dee, "gloomy_company"), 1U);
-		world->getComponent<Position>(dee)->value = {45.0F, 100.0F};
+		ecs::setPosition(*world, dee, glm::vec2{45.0F, 100.0F});
 		updateUntil([&] { return !inEpisode(cy); }, 150, 0.1F);
 		EXPECT_FALSE(inEpisode(cy)) << "nobody in range";
 		EXPECT_EQ(toasts.size(), 2U) << "Cy's toast with his first spell had";
@@ -1857,8 +1858,8 @@ namespace ecs::test {
 		knows(bob, rin);
 		knows(bob, tom);
 		// Moved without being seen again: he remembers her where she was, and the queries read where she is.
-		const auto rinAt = [&](float metres) { world->getComponent<Position>(rin)->value = {metres, 0.0F}; };
-		const auto tomAt = [&](float metres) { world->getComponent<Position>(tom)->value = {0.0F, metres}; };
+		const auto rinAt = [&](float metres) { ecs::setPosition(*world, rin, glm::vec2{metres, 0.0F}); };
+		const auto tomAt = [&](float metres) { ecs::setPosition(*world, tom, glm::vec2{0.0F, metres}); };
 		const std::array<const char*, 3> talkers{"human/who_to_vent_to", "human/who_to_snipe_at", "human/who_to_argue_with"};
 
 		inBurstsVisiting(bob, 6, {rin});
@@ -2019,7 +2020,7 @@ namespace ecs::test {
 		EXPECT_DOUBLE_EQ(farOff.at("human/argue"), 8.0) << "within Argue's 30";
 		EXPECT_DOUBLE_EQ(farOff.at("human/spread_gloom"), 4.0) << "within Spread gloom's 30";
 		// Ivy saw Jon 10 m off, and he has walked 100 m off since: he is nobody near.
-		world->getComponent<Position>(jon)->value = {600.0F, 0.0F};
+		ecs::setPosition(*world, jon, glm::vec2{600.0F, 0.0F});
 		const std::unordered_map<std::string, double> wentOff = weighed(ivy);
 		for (const char* social : {"human/vent", "human/snipe", "human/argue", "human/spread_gloom"}) {
 			EXPECT_FALSE(wentOff.contains(social)) << social << ": measured where he stands, not where she saw him";
@@ -2235,7 +2236,7 @@ namespace ecs::test {
 		};
 		const auto [bob, rin, bobsStore] = contested(0.0F, "Bob", "Rin", "Berry");
 		const auto [tom, ana, tomsStore] = contested(40.0F, "Tom", "Ana", "Test_LowMoodStew");
-		world->getComponent<Position>(tom)->value = {12.0F, 40.0F};
+		ecs::setPosition(*world, tom, glm::vec2{12.0F, 40.0F});
 		world->update(0.016F);
 		ASSERT_TRUE(running(rin, "human/fetch_food"));
 		ASSERT_TRUE(running(ana, "human/fetch_food"));

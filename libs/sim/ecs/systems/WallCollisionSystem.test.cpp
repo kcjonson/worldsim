@@ -4,6 +4,7 @@
 #include "../components/AgentRadius.h"
 #include "../components/Transform.h"
 
+#include <ecs/EntityPosition.h>
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
 
@@ -74,7 +75,7 @@ namespace {
 
 		EntityID spawnAgent(World& world, glm::vec2 pos, float radius = 0.3F) {
 			EntityID e = world.createEntity();
-			world.addComponent<Position>(e, Position{pos});
+			ecs::setPosition(world, e, pos);
 			world.addComponent<AgentRadius>(e, AgentRadius{radius, 1.0F});
 			return e;
 		}

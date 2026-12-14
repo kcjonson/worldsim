@@ -97,6 +97,7 @@
 #include <ecs/components/StructureHealth.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Traits.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/WorkingStation.h>
@@ -151,6 +152,10 @@ namespace {
 	static_assert(kPixelsPerMeter * world::kZoomLevels[world::kDefaultZoomIndex] == assets::kReferencePixelsPerMeter);
 
 	class GameScene : public app::Scene {
+		// The world's grid, from the loading scene. The first member, so it is destroyed after every system and worker
+		// that reads points.
+		std::unique_ptr<world::WorldGrid::Scope> worldGrid;
+
 	  public:
 		void onEnter(app::App& app) override {
 			owner = &app;
@@ -162,6 +167,7 @@ namespace {
 
 			// The scene's factory builds it only over the loading scene's world (see the registration at the bottom)
 			std::unique_ptr<world_sim::GameWorldState> loadedState = world_sim::GameWorldState::Take();
+			worldGrid = std::move(loadedState->grid);
 			m_chunkManager = std::move(loadedState->chunkManager);
 			m_camera = std::move(loadedState->camera);
 			m_renderer = std::move(loadedState->renderer);
@@ -1854,7 +1860,7 @@ namespace {
 		ecs::EntityID spawnColonist(glm::vec2 newPosition, const std::string& newName) {
 			auto entity = ecsWorld->createEntity();
 
-			ecsWorld->addComponent<ecs::Position>(entity, ecs::Position{newPosition});
+			ecs::setPosition(*ecsWorld, entity, newPosition);
 			ecsWorld->addComponent<ecs::Rotation>(entity, ecs::Rotation{0.0F});
 			ecsWorld->addComponent<ecs::Velocity>(entity, ecs::Velocity{{0.0F, 0.0F}});
 			ecsWorld->addComponent<ecs::MovementTarget>(entity, ecs::MovementTarget{{0.0F, 0.0F}, 2.0F, false});
