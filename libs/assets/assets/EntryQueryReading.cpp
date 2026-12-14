@@ -63,7 +63,7 @@ namespace assets::entry_loading {
 			}
 			row.item = *item;
 		} else if (sourceName == "place") {
-			static constexpr std::array<std::string_view, 3> kPlaces = {"here", "around", "grid"};
+			static constexpr std::array<std::string_view, 2> kPlaces = {"here", "around"};
 			const std::optional<std::size_t>				 place = choice(node, "place", label, kPlaces, true);
 			if (!place) {
 				return std::nullopt;
@@ -71,7 +71,7 @@ namespace assets::entry_loading {
 			if (*place == 0) {
 				attributesOnly(node, {"place", "fallback"}, label);
 				row.source = CandidateSource::PlaceHere;
-			} else if (*place == 1) {
+			} else {
 				attributesOnly(node, {"place", "radius", "count", "minRadius", "fallback"}, label);
 				row.source = CandidateSource::PlaceAround;
 				row.radius = boundedNumber(node, "radius", label, 0.0F, std::numeric_limits<float>::max(), true);
@@ -82,11 +82,6 @@ namespace assets::entry_loading {
 						refuse(label, node, "minRadius", "below radius (" + numberText(row.radius) + ")");
 					}
 				}
-			} else {
-				attributesOnly(node, {"place", "spacing", "radius", "fallback"}, label);
-				row.source = CandidateSource::PlaceGrid;
-				row.spacing = boundedNumber(node, "spacing", label, 0.0F, std::numeric_limits<float>::max(), true);
-				row.radius = boundedNumber(node, "radius", label, 0.0F, std::numeric_limits<float>::max(), true);
 			}
 		} else {
 			attributesOnly(node, {"goal", "fallback"}, label);

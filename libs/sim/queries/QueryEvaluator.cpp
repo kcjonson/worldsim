@@ -332,11 +332,9 @@ namespace queries {
 					break;
 				case assets::CandidateSource::PlaceHere:
 				case assets::CandidateSource::PlaceAround:
-				case assets::CandidateSource::PlaceGrid:
 					plan.hasPlaceRows = true;
 					source.radius = from.radius;
 					source.minRadius = from.minRadius;
-					source.spacing = from.spacing;
 					source.count = from.count;
 					break;
 				case assets::CandidateSource::GoalBlockers:
@@ -770,14 +768,6 @@ namespace queries {
 
 		// --- Item facts ---
 
-		[[nodiscard]] bool chunkReady(glm::vec2 point) const {
-			if (world.chunks == nullptr) {
-				return true;
-			}
-			const world::Chunk* chunk = world.chunks->getChunk(world::worldToChunk(world::WorldPosition{point.x, point.y}));
-			return chunk != nullptr && chunk->isReady();
-		}
-
 		[[nodiscard]] bool onShore(glm::vec2 point) const {
 			if (world.chunks == nullptr) {
 				return false;
@@ -793,17 +783,16 @@ namespace queries {
 			);
 		}
 
-		/// The sum over remembered things with `capability` within the tuned distance `r` of `point`, strictly,
-		/// of 1 - d / r, added in memory-key order so the sum never depends on the order things were remembered.
-		[[nodiscard]] float proximity(assets::CapabilityType capability, uint16_t factIndex, glm::vec2 point) {
-			const float				radius = evaluator.library.factTuning[factIndex];
-			const uint16_t			bit = capabilityBit(capability);
-			std::vector<Proximity>& found = evaluator.proximities;
-			found.clear();
-			const int32_t minX = ecs::memoryCellCoordinate(point.x - radius);
-			const int32_t maxX = ecs::memoryCellCoordinate(point.x + radius);
-			const int32_t minY = ecs::memoryCellCoordinate(point.y - radius);
-			const int32_t maxY = ecs::memoryCellCoordinate(point.y + radius);
+		/// How close the nearest remembered thing with `capability` is to `point`: 1 - d / r for the nearest at distance d
+		/// within the tuned distance r, strictly, and 0 with none that near.
+		[[nodiscard]] float nearness(assets::CapabilityType capability, uint16_t factIndex, glm::vec2 point) {
+			const float	  radius = evaluator.library.factTuning[factIndex];
+			const uint16_t bit = capabilityBit(capability);
+			const int32_t  minX = ecs::memoryCellCoordinate(point.x - radius);
+			const int32_t  maxX = ecs::memoryCellCoordinate(point.x + radius);
+			const int32_t  minY = ecs::memoryCellCoordinate(point.y - radius);
+			const int32_t  maxY = ecs::memoryCellCoordinate(point.y + radius);
+			float		   nearest = radius;
 			for (const uint32_t definition : memory.definitionsWith(capability)) {
 				const ecs::RememberedOfDefinition& remembered = *memory.rememberedOfDefinition(definition);
 				for (int32_t cellY = minY; cellY <= maxY; ++cellY) {
@@ -814,23 +803,14 @@ namespace queries {
 						}
 						for (const uint64_t key : cell->keys) {
 							const ecs::KnownWorldEntity& known = *memory.getWorldEntity(key);
-							if ((known.capabilityMask & bit) == 0) {
-								continue;
-							}
-							const float distance = glm::length(point - known.position);
-							if (distance < radius) {
-								found.push_back({.key = key, .value = 1.0F - (distance / radius)});
+							if ((known.capabilityMask & bit) != 0) {
+								nearest = std::min(nearest, glm::length(point - known.position));
 							}
 						}
 					}
 				}
 			}
-			std::ranges::sort(found, [](const Proximity& first, const Proximity& second) { return first.key < second.key; });
-			float sum = 0.0F;
-			for (const Proximity& each : found) {
-				sum += each.value;
-			}
-			return sum;
+			return 1.0F - (nearest / radius);
 		}
 
 		[[nodiscard]] float itemFact(uint16_t factIndex, const QueryCandidate& candidate) {
@@ -850,10 +830,10 @@ namespace queries {
 				return onShore(candidate.position) ? 1.0F : 0.0F;
 			}
 			if (factIndex == fact::kWasteNearby) {
-				return proximity(assets::CapabilityType::Waste, factIndex, candidate.position);
+				return nearness(assets::CapabilityType::Waste, factIndex, candidate.position);
 			}
 			if (factIndex == fact::kFoodNearby) {
-				return proximity(assets::CapabilityType::Edible, factIndex, candidate.position);
+				return nearness(assets::CapabilityType::Edible, factIndex, candidate.position);
 			}
 			if (factIndex == fact::kIsPlace) {
 				return 1.0F;
@@ -1725,14 +1705,6 @@ namespace queries {
 			return candidate;
 		}
 
-		/// Walkable ground the creature is joined to, in a chunk that is ready.
-		[[nodiscard]] bool walkable(glm::vec2 point) const {
-			if (world.navigation == nullptr) {
-				return true;
-			}
-			return world.navigation->isValidPosition(point) && chunkReady(point) && joined(point);
-		}
-
 		/// Ground joined to the creature where his disc stands as it is, clear of built walls too.
 		[[nodiscard]] bool discFits(glm::vec2 point) const {
 			if (world.navigation == nullptr) {
@@ -1744,24 +1716,6 @@ namespace queries {
 		void considerPlaces(const SourcePlan& source, bool fallbackPhase) {
 			if (source.source == assets::CandidateSource::PlaceHere) {
 				consider(directCandidate(CandidateKind::Place, source, fallbackPhase, request.position), nullptr);
-				return;
-			}
-			if (source.source == assets::CandidateSource::PlaceGrid) {
-				// The toilet finder's grid: from the creature, every spacing out to the radius, row by row.
-				const int gridSize = static_cast<int>(std::ceil(source.radius / source.spacing));
-				uint64_t  order = 0;
-				for (int dy = -gridSize; dy <= gridSize; ++dy) {
-					for (int dx = -gridSize; dx <= gridSize; ++dx, ++order) {
-						const glm::vec2 point =
-							request.position + glm::vec2(static_cast<float>(dx) * source.spacing, static_cast<float>(dy) * source.spacing);
-						if (glm::length(point - request.position) > source.radius || !walkable(point)) {
-							continue;
-						}
-						QueryCandidate candidate = directCandidate(CandidateKind::Place, source, fallbackPhase, point);
-						candidate.key = order;
-						consider(candidate, nullptr);
-					}
-				}
 				return;
 			}
 			// An angle, then a distance, for each point; a point whose disc does not fit is skipped. Counting draws
@@ -2000,7 +1954,6 @@ namespace queries {
 						break;
 					case assets::CandidateSource::PlaceHere:
 					case assets::CandidateSource::PlaceAround:
-					case assets::CandidateSource::PlaceGrid:
 						if (fallbackPhase || placesRankBelow == placesBelow) {
 							considerPlaces(source, fallbackPhase);
 						}

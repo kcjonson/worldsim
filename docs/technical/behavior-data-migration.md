@@ -712,8 +712,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       expectations.
     - Depends on: 24.
 29. Relief spots sampled (behavior change).
-    - Built: `place="around"` sampling and nearest-proximity facts in `human/place_to_relieve`.
-    - Deleted: `place="grid"` if nothing else uses it.
+    - Built: landed in WOR-1087 as `place="around"` sampling (16 points within 20 m) and nearest-proximity
+      `waste_nearby` and `food_nearby` (0 to 1) in `human/place_to_relieve`, the weights kept at 10 and -20.
+    - Deleted: `place="grid"`, which nothing else used.
     - Must pass: the relief-spot test's changed expectations.
     - Depends on: 21.
 

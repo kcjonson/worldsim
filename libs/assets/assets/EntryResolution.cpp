@@ -581,8 +581,7 @@ namespace assets::entry_loading {
 			if (lowMood.target && lowMood.target->handle.valid() && behavior.label.find(kLowMoodLabelPlaceholders[0]) != std::string::npos) {
 				const QueryEntry& query = library.queries[lowMood.target->handle.index];
 				const auto		  place = std::ranges::find_if(query.from, [](const FromRow& from) {
-					   return from.source == CandidateSource::PlaceHere || from.source == CandidateSource::PlaceAround ||
-							  from.source == CandidateSource::PlaceGrid;
+					   return from.source == CandidateSource::PlaceHere || from.source == CandidateSource::PlaceAround;
 				   });
 				if (place != query.from.end()) {
 					fail(

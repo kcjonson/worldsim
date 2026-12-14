@@ -122,7 +122,6 @@ namespace assets {
 		StorageContainer,
 		PlaceHere,
 		PlaceAround,
-		PlaceGrid,
 		GoalDestination,
 		GoalSpots,
 		GoalBlockers
@@ -136,7 +135,6 @@ namespace assets {
 		std::string kind;
 		float		radius = 0.0F;
 		float		minRadius = 0.0F;
-		float		spacing = 0.0F;
 		int			count = 0;
 		bool		fallback = false;
 		/// The row's position among the query's rows, for messages.

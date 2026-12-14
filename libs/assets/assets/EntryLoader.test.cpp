@@ -202,7 +202,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
   <chain id="relieve_both"><go query="place_to_relieve"/><do action="relieve_both"/></chain>
   <query id="place_to_relieve">
     <from capability="toilet"/>
-    <from place="grid" spacing="3" radius="25"/>
+    <from place="around" radius="20" count="16"/>
     <from place="here" fallback="true"/>
     <exclude fact="on_shore"/>
     <prefer fact="is_place"/>

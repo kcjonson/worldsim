@@ -99,6 +99,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -722,10 +723,12 @@ namespace ecs::test {
 		EXPECT_EQ(task->reason, "Energy at 20% (using ground)");
 	}
 
-	TEST_F(AIDecisionSystemTest, BladderNeedUsesGroundFallback) {
-		auto colonist = createHuman({-3.0F, 7.0F});
+	// No latrine known: the relief query draws 16 spots within 20 m of him and takes the best, which with nothing else
+	// known is the nearest drawn. With no mesh here every point drawn stands, so the fallback is never reached.
+	TEST_F(AIDecisionSystemTest, BladderNeedWithNothingKnownTakesADrawnSpotNearby) {
+		const glm::vec2 standing{-3.0F, 7.0F};
+		auto			colonist = createHuman(standing);
 
-		// No toilet entities in memory - Bladder should use ground fallback
 		setNeedValue(colonist, "hunger", 100.0F);
 		setNeedValue(colonist, "thirst", 100.0F);
 		setNeedValue(colonist, "energy", 100.0F);
@@ -737,26 +740,25 @@ namespace ecs::test {
 		ASSERT_NE(task, nullptr);
 		EXPECT_TRUE(task->chain.active());
 		EXPECT_TRUE(running(colonist, "human/relieve_bladder"));
-
-		// Target should be current position (ground fallback)
-		EXPECT_FLOAT_EQ(task->targetPosition.x, -3.0F);
-		EXPECT_FLOAT_EQ(task->targetPosition.y, 7.0F);
-		EXPECT_TRUE(performing(colonist, "human/urinate")) << "relieving where he stands, with no walk";
+		EXPECT_LE(glm::distance(task->targetPosition, standing), 20.0F);
+		EXPECT_NE(task->reason, "Bladder at 25% (using ground)") << "a drawn spot, not the fallback";
 	}
 
-	// A relief reads as the hand-written one did: on the ground where he stands "(using ground)", and a spot he walks to
-	// by its distance.
-	TEST_F(AIDecisionSystemTest, AReliefReadsUsingGroundWhereHeStandsAndItsDistanceElsewhere) {
+	// A relief reads by the distance to its spot: a latrine 6 m off reads 6 m, and a spot drawn on the ground its own
+	// distance. Only the fallback where he stands reads "(using ground)" (NoSpotFallsBackToWhereTheColonistStands).
+	TEST_F(AIDecisionSystemTest, AReliefReadsTheDistanceToItsSpot) {
 		const auto here = createHuman({-3.0F, 7.0F});
 		setNeedValue(here, "bladder", 25.0F);
 		const auto walker = createHuman({20.0F, 7.0F});
 		setNeedValue(walker, "digestion", 25.0F);
-		addKnownEntity(walker, {14.0F, 7.0F}, 1005, assets::CapabilityType::Waste);
+		addKnownEntity(walker, {14.0F, 7.0F}, kToiletDefId, assets::CapabilityType::Toilet);
 
 		world->update(0.016F);
 
 		EXPECT_TRUE(running(here, "human/relieve_bladder"));
-		EXPECT_EQ(getTask(here)->reason, "Bladder at 25% (using ground)");
+		const Task& onTheGround = *getTask(here);
+		const int	metres = static_cast<int>(glm::distance(onTheGround.targetPosition, glm::vec2{-3.0F, 7.0F}));
+		EXPECT_EQ(onTheGround.reason, std::format("Bladder at 25% ({}m away)", metres));
 		EXPECT_TRUE(running(walker, "human/relieve_bowels"));
 		EXPECT_EQ(getTask(walker)->reason, "Digestion at 25% (6m away)");
 	}
@@ -1964,13 +1966,12 @@ namespace ecs::test {
 		EXPECT_TRUE(energyActionable) << "Energy should be actionable with ground fallback";
 		EXPECT_TRUE(bladderActionable) << "Bladder should be actionable with ground fallback";
 
-		// Both should have current position as target (ground fallback)
+		// Energy sleeps where he stands; Bladder takes a spot drawn within 20 m of him.
 		ASSERT_TRUE(energyOption->targetPosition.has_value());
 		ASSERT_TRUE(bladderOption->targetPosition.has_value());
 		EXPECT_FLOAT_EQ(energyOption->targetPosition->x, 5.0F);
 		EXPECT_FLOAT_EQ(energyOption->targetPosition->y, 5.0F);
-		EXPECT_FLOAT_EQ(bladderOption->targetPosition->x, 5.0F);
-		EXPECT_FLOAT_EQ(bladderOption->targetPosition->y, 5.0F);
+		EXPECT_LE(glm::distance(*bladderOption->targetPosition, glm::vec2(5.0F, 5.0F)), 20.0F);
 	}
 
 	TEST_F(AIDecisionSystemTest, TraceTaskMatchesSelectedOption) {
@@ -6524,9 +6525,9 @@ namespace ecs::test {
 		EXPECT_EQ(held(colonist), nullptr);
 	}
 
-	// Relief settled where the walk ends (queries-and-chains.md, Relief decided on arrival), on the shipped chains. A bio
-	// pile he remembers 6 m west draws the relief spot onto it, so each trip is a walk, and no decision of the interval
-	// falls on the way, so only the re-check where the walk ends sees what changed.
+	// Relief settled where the walk ends (queries-and-chains.md, Relief decided on arrival), on the shipped chains. A
+	// latrine he remembers 6 m west is taken before any spot on the ground, so each trip is the same walk, and no decision
+	// of the interval falls on the way, so only the re-check where the walk ends sees what changed.
 	class ReliefOnArrivalTest : public NeedActionInPlaceTest {
 	  protected:
 		void SetUp() override {
@@ -6540,15 +6541,15 @@ namespace ecs::test {
 
 		EntityID createRelieving() {
 			const auto colonist = createActingColonist(kStart);
-			addKnownEntity(colonist, kPile, kBioPileDefId, assets::CapabilityType::Waste);
+			addKnownEntity(colonist, kPile, kToiletDefId, assets::CapabilityType::Toilet);
 			return colonist;
 		}
 
-		/// He sets out on `chain`, toward the spot on the pile.
+		/// He sets out on `chain`, toward the latrine or the bed at kPile.
 		void setsOut(EntityID colonist, std::string_view chain) {
 			world->update(kTick);
 			ASSERT_TRUE(running(colonist, chain));
-			ASSERT_EQ(getTask(colonist)->state, TaskState::Moving) << "the spot on the pile is a walk away";
+			ASSERT_EQ(getTask(colonist)->state, TaskState::Moving) << "kPile is a walk away";
 			ASSERT_LT(glm::distance(getTask(colonist)->chain.stepTarget.position, kPile), 0.5F);
 		}
 
@@ -6614,7 +6615,6 @@ namespace ecs::test {
 		static constexpr glm::vec2 kPile{-14.0F, 6.0F};
 		/// The shipped sleep, 8 game hours.
 		static constexpr float kNight = 28800.0F;
-		static constexpr uint32_t  kBioPileDefId = 1005;
 	};
 
 	// Set out for the bladder, the bowels cross seek on the way: both, in one stop where the walk ends, with no second walk.
@@ -7160,10 +7160,11 @@ namespace ecs::test {
 		}
 	}
 
-	// The relief spot (the shipped `human/place_to_relieve` query): a 3 m grid round the colonist, each point scored 100
-	// less its distance, plus 10 x (1 - d / 8) per known waste pile within 8 m, less 20 x (1 - d / 15) per known food
-	// within 15 m. Spot-only tests mesh the band between the rivers with one colonist at kStart and ask from the origin
-	// with a memory of their own.
+	// The relief spot (the shipped `human/place_to_relieve` query): 16 points drawn within 20 m of the colonist, each
+	// scored -1 a metre, plus 10 x (1 - d / 8) for the nearest known waste pile within 8 m, less 20 x (1 - d / 15) for the
+	// nearest known food within 15 m. Spot-only tests mesh the band between the rivers with one colonist at kStart and ask
+	// from the origin with a memory of their own, each ask drawing from a generator of its own seed, so one seed asked of
+	// two memories draws the same points.
 	class RelievingSpotTest : public AIDecisionRiverTest {
 	  protected:
 		void SetUp() override {
@@ -7173,29 +7174,50 @@ namespace ecs::test {
 			wireShippedChains();
 		}
 
-		/// The shipped relief query asked by `knower` from `from`, over `chunks`.
-		[[nodiscard]] queries::QueryResult
-		reliefQuery(EntityID knower, glm::vec2 from, world::ChunkManager& chunks, const SourceReachMemo* reach = nullptr) {
+		/// The shipped relief query asked by `knower` from `from`, over `chunks`, its points drawn from `seed`.
+		[[nodiscard]] queries::QueryResult reliefQuery(
+			EntityID				   knower,
+			glm::vec2				   from,
+			world::ChunkManager&	   chunks,
+			uint32_t				   seed,
+			const SourceReachMemo*	   reach = nullptr,
+			std::size_t				   alternates = 0
+		) {
 			const Memory& memory = *world->getComponent<Memory>(knower);
+			std::mt19937  generator(seed);
 			return shippedChains.evaluator->evaluate(
 				{.query = ecs::testing::shippedEntries().findQuery("human/place_to_relieve"),
 				 .creature = knower,
 				 .position = from,
 				 .memory = &memory,
-				 .reach = reach},
-				{.navigation = nav, .chunks = &chunks}
+				 .reach = reach,
+				 .alternates = alternates},
+				{.navigation = nav, .chunks = &chunks, .generator = &generator}
 			);
 		}
 
+		/// Every spot the relief query keeps for `knower` from `from`, best first, the fallback left out.
+		[[nodiscard]] std::vector<queries::QueryCandidate> spotsFromMemory(EntityID knower, glm::vec2 from, uint32_t seed) {
+			const queries::QueryResult		   result = reliefQuery(knower, from, *twoRiverChunks(), seed, nullptr, kDrawn - 1);
+			std::vector<queries::QueryCandidate> spots;
+			for (const queries::QueryCandidate& candidate : result.ranked) {
+				if (!candidate.fallback) {
+					spots.push_back(candidate);
+				}
+			}
+			return spots;
+		}
+
 		/// The relief query's spot on the ground for `knower` from `from`; none when it falls back to where he stands.
-		[[nodiscard]] std::optional<glm::vec2> spotFromMemory(EntityID knower, glm::vec2 from) {
-			const queries::QueryResult result = reliefQuery(knower, from, *twoRiverChunks());
-			return result.target() == nullptr || result.target()->fallback ? std::nullopt : std::optional(result.target()->position);
+		[[nodiscard]] std::optional<queries::QueryCandidate> spotFromMemory(EntityID knower, glm::vec2 from, uint32_t seed) {
+			const queries::QueryResult result = reliefQuery(knower, from, *twoRiverChunks(), seed);
+			return result.target() == nullptr || result.target()->fallback ? std::nullopt : std::optional(*result.target());
 		}
 
 		// Asks from `from` with a memory holding only these piles and foods, kept on an entity of its own.
-		[[nodiscard]] std::optional<glm::vec2> spotFrom(glm::vec2 from, const std::vector<glm::vec2>& wastes, const std::vector<glm::vec2>& foods = {}) {
-			return spotFromMemory(knowerOf(wastes, foods), from);
+		[[nodiscard]] std::optional<queries::QueryCandidate>
+		spotFrom(glm::vec2 from, uint32_t seed, const std::vector<glm::vec2>& wastes = {}, const std::vector<glm::vec2>& foods = {}) {
+			return spotFromMemory(knowerOf(wastes, foods), from, seed);
 		}
 
 		/// An entity remembering only these piles and foods.
@@ -7213,7 +7235,7 @@ namespace ecs::test {
 
 		void addKnownWaste(EntityID colonist, glm::vec2 at) { addKnownEntity(colonist, at, kBioPileDefId, assets::CapabilityType::Waste); }
 
-		// Distance to water as the finder's shore rule reads it.
+		// Distance to water as the shore rule reads it.
 		[[nodiscard]] static double waterDistanceMeters(glm::vec2 at) {
 			const world::Chunk* chunk = twoRiverChunks()->getChunk(world::worldToChunk(world::WorldPosition{at.x, at.y}));
 			EXPECT_NE(chunk, nullptr);
@@ -7224,32 +7246,49 @@ namespace ecs::test {
 			return water.distanceToWaterMm(geometry::quantize(at)) / 1000.0;
 		}
 
-		// Six piles within a meter of `centre`.
-		[[nodiscard]] static std::vector<glm::vec2> pileCluster(glm::vec2 centre) {
-			std::vector<glm::vec2> piles;
-			for (const glm::vec2 offset : {glm::vec2(0.0F, 0.0F), glm::vec2(0.0F, 0.5F), glm::vec2(0.0F, -0.5F), glm::vec2(-0.5F, 0.0F),
-										   glm::vec2(0.5F, 0.0F), glm::vec2(0.0F, 1.0F)}) {
-				piles.push_back(centre + offset);
-			}
-			return piles;
+		// With `need` at 20 and no latrine known, the task he takes serves it at a spot drawn on the ground: within 20 m of
+		// where he stands, off the shore, and not the fallback.
+		void expectGroundSpot(EntityID colonist, std::string_view need) {
+			world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+			setNeedValue(colonist, need, 20.0F);
+			world->update(kTick);
+			const Task* task = getTask(colonist);
+			ASSERT_NE(task, nullptr);
+			EXPECT_TRUE(running(colonist, need == "bladder" ? "human/relieve_bladder" : "human/relieve_bowels")) << need;
+			const glm::vec2 spot = task->chain.stepTarget.position;
+			EXPECT_LE(glm::distance(spot, world->getComponent<Position>(colonist)->value), 20.0F) << need;
+			EXPECT_GT(waterDistanceMeters(spot), 1.5) << need;
+			EXPECT_FALSE(task->reason.ends_with("(using ground)")) << need << ": " << task->reason;
 		}
 
-		static constexpr uint32_t kBioPileDefId = 1005;
-		static constexpr uint32_t kFoodDefId = 1006;
+		/// The seeds the spot tests ask over, and the points each draws.
+		static constexpr uint32_t	 kSeeds = 32;
+		static constexpr std::size_t kDrawn = 16;
+		static constexpr uint32_t	 kBioPileDefId = 1005;
+		static constexpr uint32_t	 kFoodDefId = 1006;
 	};
 
-	// Nothing known: his own point. Ready ground beyond every mover's mesh has no spot, though the band
-	// round the colonist is meshed.
-	TEST_F(RelievingSpotTest, NothingKnownTakesWhereTheColonistStands) {
+	// Nothing known: a spot scores its distance alone, so the nearest point drawn is taken, and no point lies beyond 20 m.
+	// Ready ground beyond every mover's mesh has no spot, though the band round the colonist is meshed.
+	TEST_F(RelievingSpotTest, NothingKnownTakesTheNearestPointDrawnWithinTwentyMeters) {
 		makeColonistBetweenRivers();
-		EXPECT_EQ(spotFrom(kStart, {}), std::optional<glm::vec2>(kStart));
-		EXPECT_EQ(spotFrom({600.0F, 0.0F}, {}), std::nullopt);
+		for (uint32_t seed = 1; seed <= kSeeds; ++seed) {
+			const std::vector<queries::QueryCandidate> spots = spotsFromMemory(knowerOf({}, {}), kStart, seed);
+			ASSERT_FALSE(spots.empty()) << seed;
+			EXPECT_LE(spots.size(), kDrawn);
+			for (const queries::QueryCandidate& spot : spots) {
+				EXPECT_EQ(spot.kind, queries::CandidateKind::Place);
+				EXPECT_LE(spot.distance, 20.0F) << seed;
+				EXPECT_LE(spots.front().distance, spot.distance) << seed;
+				EXPECT_FLOAT_EQ(spot.score, -spot.distance) << seed;
+			}
+		}
+		EXPECT_EQ(spotFrom({600.0F, 0.0F}, 1), std::nullopt);
 	}
 
-	// The south bank of the north river is noisy, so the probes are placed by the measured distance to water
-	// at x 0: 0.25 m either side of the 1.5 m line. Off it, the colonist's own point wins outright. On it,
-	// a pile 1 m south makes his own point the best were it allowed (108.75); the point 3 m south (104.5)
-	// beats its east and west neighbours (103.05), so nothing ties.
+	// The south bank of the north river is noisy, so the probes are placed by the measured distance to water at x 0, 0.25 m
+	// either side of the 1.5 m line, where many of the points drawn round him fall on the shore or in the river: every
+	// spot kept is more than 1.5 m from water.
 	TEST_F(RelievingSpotTest, KeepsMoreThanOneAndAHalfMetersOffWater) {
 		makeColonistBetweenRivers();
 		float shoreLine = 12.0F;
@@ -7265,50 +7304,75 @@ namespace ecs::test {
 		ASSERT_GT(offShoreMeters, 1.6) << "the off-shore probe is too near the line";
 		ASSERT_LT(onShoreMeters, 1.4) << "the on-shore probe is too near the line";
 		ASSERT_GT(onShoreMeters, 0.0) << "the on-shore probe is in the water";
-		const glm::vec2 southOfShore = onShore + glm::vec2(0.0F, -3.0F);
-		ASSERT_GT(waterDistanceMeters(southOfShore), 1.6);
 
-		EXPECT_EQ(spotFrom(offShore, {}), std::optional<glm::vec2>(offShore));
-		EXPECT_EQ(spotFrom(onShore, {onShore + glm::vec2(0.0F, -1.0F)}), std::optional<glm::vec2>(southOfShore));
+		std::size_t kept = 0;
+		for (const glm::vec2 probe : {offShore, onShore}) {
+			for (uint32_t seed = 1; seed <= kSeeds; ++seed) {
+				for (const queries::QueryCandidate& spot : spotsFromMemory(knowerOf({}, {}), probe, seed)) {
+					EXPECT_GT(waterDistanceMeters(spot.position), 1.5) << seed << " at (" << spot.position.x << ", " << spot.position.y << ")";
+					++kept;
+				}
+			}
+		}
+		EXPECT_GT(kept, 0U);
+		EXPECT_LT(kept, 2 * kSeeds * kDrawn) << "some points fell by the water";
 	}
 
-	// The search reaches the grid point 24.74 m off and stops short of the one 25.63 m off: a pile cluster
-	// on (24, 6) is taken there, one on (24, 9) only draws the spot to (21, 9).
-	TEST_F(RelievingSpotTest, SearchesTwentyFiveMeters) {
+	// A pile 6 m west: each seed's spot is no farther from the pile than the spot the same points give with no pile known,
+	// and most are nearer. The pull is 10 on the pile, nothing from 8 m.
+	TEST_F(RelievingSpotTest, AKnownPileDrawsTheSpotTowardIt) {
 		makeColonistBetweenRivers();
-		EXPECT_EQ(spotFrom(kStart, pileCluster({24.0F, 6.0F})), std::optional<glm::vec2>(glm::vec2(24.0F, 6.0F)));
-		EXPECT_EQ(spotFrom(kStart, pileCluster({24.0F, 9.0F})), std::optional<glm::vec2>(glm::vec2(21.0F, 9.0F)));
+		const glm::vec2 pile{-6.0F, 0.0F};
+		uint32_t		nearer = 0;
+		for (uint32_t seed = 1; seed <= kSeeds; ++seed) {
+			const std::optional<queries::QueryCandidate> bare = spotFrom(kStart, seed);
+			const std::optional<queries::QueryCandidate> drawn = spotFrom(kStart, seed, {pile});
+			ASSERT_TRUE(bare.has_value() && drawn.has_value()) << seed;
+			const float fromPile = glm::distance(drawn->position, pile);
+			const float barefromPile = glm::distance(bare->position, pile);
+			EXPECT_LE(fromPile, barefromPile + 1.0e-4F) << seed;
+			EXPECT_NEAR(drawn->score, -drawn->distance + (10.0F * std::max(0.0F, 1.0F - (fromPile / 8.0F))), 1.0e-4F) << seed;
+			nearer += fromPile < barefromPile ? 1U : 0U;
+		}
+		EXPECT_GT(nearer, kSeeds / 2);
 	}
 
-	// One pile at a time, each placed where its pull decides between neighbouring points by under a point.
-	// Together the five winners hold the bonus to 9.75..10.25 and its reach to 7.5..8 m (a 0.25 step sweep).
-	TEST_F(RelievingSpotTest, WasteBonusIsTenWithinEightMeters) {
+	// The nearest pile is what counts, not how many: three piles on one point pull as one does, so every seed takes the
+	// same spot.
+	TEST_F(RelievingSpotTest, AHeapOfPilesPullsNoHarderThanOne) {
 		makeColonistBetweenRivers();
-		EXPECT_EQ(spotFrom(kStart, {{-6.5F, 1.5F}}), std::optional<glm::vec2>(glm::vec2(-3.0F, 0.0F)));
-		EXPECT_EQ(spotFrom(kStart, {{-9.0F, 1.5F}}), std::optional<glm::vec2>(glm::vec2(0.0F, 0.0F)));
-		EXPECT_EQ(spotFrom(kStart, {{9.5F, 0.0F}}), std::optional<glm::vec2>(glm::vec2(9.0F, 0.0F)));
-		EXPECT_EQ(spotFrom(kStart, {{-7.0F, 1.5F}}), std::optional<glm::vec2>(glm::vec2(-6.0F, 0.0F)));
-		EXPECT_EQ(spotFrom(kStart, {{-8.5F, 1.5F}}), std::optional<glm::vec2>(glm::vec2(-6.0F, 0.0F)));
+		const glm::vec2 pile{-6.0F, 0.0F};
+		const EntityID	heap = knowerOf({pile}, {});
+		for (const uint32_t other : {kBioPileDefId + 10, kBioPileDefId + 11}) {
+			addKnownEntity(heap, pile, other, assets::CapabilityType::Waste);
+		}
+		for (uint32_t seed = 1; seed <= kSeeds; ++seed) {
+			const std::optional<queries::QueryCandidate> one = spotFrom(kStart, seed, {pile});
+			const std::optional<queries::QueryCandidate> three = spotFromMemory(heap, kStart, seed);
+			ASSERT_TRUE(one.has_value() && three.has_value()) << seed;
+			EXPECT_EQ(three->position, one->position) << seed;
+			EXPECT_EQ(three->score, one->score) << seed;
+		}
 	}
 
-	// One pile 6 m west scores that point 104; two 1 m either side of the point 6 m east score it 94 + 8.75
-	// + 8.75. The pulls sum; were it the nearest pile alone, west would win.
-	TEST_F(RelievingSpotTest, WastePullsSum) {
-		makeColonistBetweenRivers();
-		EXPECT_EQ(spotFrom(kStart, {{-6.0F, 0.0F}, {6.0F, 1.0F}, {6.0F, -1.0F}}), std::optional<glm::vec2>(glm::vec2(6.0F, 0.0F)));
-	}
-
-	// Food 5 m west pushes the spot east until the push is nearly spent: 9 m east, still 14 m from the food,
-	// scores 91 less 1.33. The push is a cost, not a ban: three piles 3 m from food still draw the spot there.
+	// Food 5 m west pushes the spot away: each seed's spot is no nearer the food than the spot the same points give with no
+	// food known. The push is a cost, not a ban: food where he stands removes none of the points drawn.
 	TEST_F(RelievingSpotTest, KnownFoodPushesTheSpotAway) {
 		makeColonistBetweenRivers();
-		EXPECT_EQ(spotFrom(kStart, {}, {{-5.0F, 0.0F}}), std::optional<glm::vec2>(glm::vec2(9.0F, 0.0F)));
-		EXPECT_EQ(
-			spotFrom(kStart, {{-6.0F, 0.0F}, {-6.0F, 0.5F}, {-6.0F, -0.5F}}, {{-6.0F, 3.0F}}), std::optional<glm::vec2>(glm::vec2(-6.0F, 0.0F))
-		);
+		const glm::vec2 food{-5.0F, 0.0F};
+		for (uint32_t seed = 1; seed <= kSeeds; ++seed) {
+			const std::optional<queries::QueryCandidate> bare = spotFrom(kStart, seed);
+			const std::optional<queries::QueryCandidate> pushed = spotFrom(kStart, seed, {}, {food});
+			ASSERT_TRUE(bare.has_value() && pushed.has_value()) << seed;
+			const float fromFood = glm::distance(pushed->position, food);
+			EXPECT_GE(fromFood + 1.0e-4F, glm::distance(bare->position, food)) << seed;
+			EXPECT_NEAR(pushed->score, -pushed->distance - (20.0F * std::max(0.0F, 1.0F - (fromFood / 15.0F))), 1.0e-4F) << seed;
+			EXPECT_EQ(spotsFromMemory(knowerOf({}, {kStart}), kStart, seed).size(), spotsFromMemory(knowerOf({}, {}), kStart, seed).size())
+				<< seed;
+		}
 	}
 
-	// A known latrine 12 m east is taken over the spot on a pile 6 m west.
+	// A known latrine 12 m east is taken over the ground by a pile 6 m west.
 	TEST_F(RelievingSpotTest, KnownLatrineIsTakenBeforeTheGroundEvenFarther) {
 		const auto colonist = makeColonistBetweenRivers();
 		makeHuman(colonist);
@@ -7318,35 +7382,71 @@ namespace ecs::test {
 		expectNeedTarget(colonist, "bladder", latrine);
 	}
 
-	// With no latrine known, Bladder and Digestion each go to the spot on the ground.
-	TEST_F(RelievingSpotTest, NoLatrineGoesToTheFinderSpot) {
+	// Latrines are taken nearest first, wherever the water and the piles are, the place facts reading 0 on a thing: a
+	// latrine 0.25 m inside the shore line against one farther on dry ground, then a near latrine against a far one ringed
+	// by bio piles.
+	TEST_F(RelievingSpotTest, TheNearestLatrineIsTakenWhateverTheShoreAndThePiles) {
+		makeColonistBetweenRivers();
+		float shoreLine = 12.0F;
+		while (shoreLine < kRiverY && waterDistanceMeters({0.0F, shoreLine}) >= 1.5) {
+			shoreLine += 0.01F;
+		}
+		const glm::vec2 onShore{0.0F, shoreLine + 0.25F};
+		const auto		latrineFrom = [&](const std::vector<glm::vec2>& latrines, const std::vector<glm::vec2>& wastes) {
+			 const EntityID knower = knowerOf(wastes, {});
+			 for (const glm::vec2 latrine : latrines) {
+				 addKnownEntity(knower, latrine, kToiletDefId, assets::CapabilityType::Toilet);
+			 }
+			 const queries::QueryResult result = reliefQuery(knower, kStart, *twoRiverChunks(), 1);
+			 EXPECT_EQ(result.outcome, queries::QueryOutcome::Found);
+			 EXPECT_NE(result.target(), nullptr);
+			 if (result.target() == nullptr) {
+				 return kStart;
+			 }
+			 EXPECT_EQ(result.target()->kind, queries::CandidateKind::Thing);
+			 return result.target()->position;
+		};
+		ASSERT_LT(glm::length(onShore - kStart), 18.0F);
+		EXPECT_EQ(latrineFrom({onShore, {18.0F, 0.0F}}, {}), onShore);
+		const std::vector<glm::vec2> ring = {{-10.0F, 1.0F}, {-10.0F, 1.5F}, {-10.0F, 0.5F}, {-10.5F, 1.0F}, {-9.5F, 1.0F}, {-10.0F, 2.0F}};
+		EXPECT_EQ(latrineFrom({{6.0F, 0.0F}, {-10.0F, 0.0F}}, ring), glm::vec2(6.0F, 0.0F));
+	}
+
+	// With no latrine known, Bladder and Digestion each go to a spot drawn on the ground.
+	TEST_F(RelievingSpotTest, NoLatrineGoesToASpotDrawnOnTheGround) {
 		const auto colonist = makeColonistBetweenRivers();
 		makeHuman(colonist);
 		addKnownWaste(colonist, kStart + glm::vec2(-6.0F, 0.0F));
 		for (const std::string_view need : {"bladder", "digestion"}) {
 			getTask(colonist)->clear();
 			satisfyAllNeeds(*getNeeds(colonist));
-			world->getComponent<Position>(colonist)->value = kStart; // the grid is laid from where he stands
-			expectNeedTarget(colonist, need, kStart + glm::vec2(-6.0F, 0.0F));
+			world->getComponent<Position>(colonist)->value = kStart;
+			expectGroundSpot(colonist, need);
 		}
 	}
 
 	// The best spot had a route that failed (a verdict on it): the query passes it over, as it passes over every target
-	// with a verdict, and takes the next spot, 3 m west (103.25). On main the hand-written finder relieved where he stood
-	// instead; the query cannot say "a verdict on the best spot falls back", and the owner rules on which the game keeps.
-	// A real failed route can't be staged on open land, so the verdict is written by hand.
+	// with a verdict, and takes the next best of the same points. A real failed route can't be staged on open land, so the
+	// verdict is written by hand; its key mirrors verdictKey(0, spot) in AIDecisionSystem.cpp.
 	TEST_F(RelievingSpotTest, SpotWhoseRouteFailedIsPassedOverForTheNextSpot) {
-		const auto colonist = makeColonistBetweenRivers();
-		makeHuman(colonist);
-		const glm::vec2 spot = kStart + glm::vec2(-6.0F, 0.0F);
-		addKnownWaste(colonist, spot);
-		const SourceReachMemo::Key now{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion};
-		// The key mirrors verdictKey(0, spot) in AIDecisionSystem.cpp.
-		world->getComponent<SourceReachMemo>(colonist)->recordVerdict(hashWorldEntity(spot, 0), now, 0);
-		expectNeedTarget(colonist, "bladder", kStart + glm::vec2(-3.0F, 0.0F));
+		makeColonistBetweenRivers();
+		const EntityID knower = knowerOf({kStart + glm::vec2(-6.0F, 0.0F)}, {});
+		const std::vector<queries::QueryCandidate> spots = spotsFromMemory(knower, kStart, 7);
+		ASSERT_GE(spots.size(), 2U);
+		SourceReachMemo reach;
+		reach.recordVerdict(
+			hashWorldEntity(spots[0].position, 0),
+			{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(knower)->beliefVersion},
+			0
+		);
+		const queries::QueryResult passedOver = reliefQuery(knower, kStart, *twoRiverChunks(), 7, &reach);
+		ASSERT_EQ(passedOver.outcome, queries::QueryOutcome::Found);
+		ASSERT_NE(passedOver.target(), nullptr);
+		EXPECT_FALSE(passedOver.target()->fallback);
+		EXPECT_EQ(passedOver.target()->position, spots[1].position);
 	}
 
-	// No latrine and no spot (no chunk is ready, so nothing is meshed): relieve where he stands.
+	// No latrine and no spot (no chunk is ready, so nothing is meshed): relieve where he stands, which reads "(using ground)".
 	TEST_F(RelievingSpotTest, NoSpotFallsBackToWhereTheColonistStands) {
 		withholdChunks();
 		world->getSystem<AIDecisionSystem>().setChunkManager(pendingChunks.get());
@@ -7354,111 +7454,11 @@ namespace ecs::test {
 		const auto		colonist = createHuman(standing);
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownWaste(colonist, standing + glm::vec2(-6.0F, 0.0F));
-		const queries::QueryResult noSpot = reliefQuery(colonist, standing, *pendingChunks);
+		const queries::QueryResult noSpot = reliefQuery(colonist, standing, *pendingChunks, 1);
 		ASSERT_NE(noSpot.target(), nullptr);
 		ASSERT_TRUE(noSpot.target()->fallback) << "no spot on the ground";
 		expectNeedTarget(colonist, "bladder", standing);
-	}
-
-	// The shipped place_to_relieve query on every layout the tests above use, plus two: mirrored piles that tie (the
-	// lowest key at equal score and distance wins, which is the grid's scan order, as the hand-written finder kept the
-	// first point in its scan), and chunks that are not ready while the mesh is. With no spot the query takes its
-	// fallback, where the colonist stands.
-	TEST_F(RelievingSpotTest, ThePlaceToRelieveQueryPicksTheFindersSpot) {
-		ASSERT_TRUE(ecs::testing::shippedEntries().findQuery("human/place_to_relieve").valid());
-		world::ChunkManager unready(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
-		makeColonistBetweenRivers();
-
-		const auto bothFrom = [&](glm::vec2						from,
-								  const std::vector<glm::vec2>& wastes,
-								  const std::vector<glm::vec2>& foods,
-								  world::ChunkManager&			chunks) -> std::optional<glm::vec2> {
-			const queries::QueryResult result = reliefQuery(knowerOf(wastes, foods), from, chunks);
-			EXPECT_EQ(result.outcome, queries::QueryOutcome::Found);
-			if (result.target() == nullptr) {
-				return std::nullopt;
-			}
-			EXPECT_EQ(result.target()->kind, queries::CandidateKind::Place);
-			if (result.target()->fallback) {
-				EXPECT_EQ(result.target()->position, from) << "the fallback is where he stands, at (" << from.x << ", " << from.y << ")";
-				return std::nullopt;
-			}
-			EXPECT_EQ(nav->componentAt(result.target()->position), nav->componentAt(from))
-				<< "a spot joined to where he stands, at (" << from.x << ", " << from.y << ")";
-			return result.target()->position;
-		};
-		world::ChunkManager& ready = *twoRiverChunks();
-		const auto			 both = [&](glm::vec2 from, const std::vector<glm::vec2>& wastes, const std::vector<glm::vec2>& foods = {}) {
-			  return bothFrom(from, wastes, foods, ready);
-		};
-
-		// NothingKnownTakesWhereTheColonistStands, with beyond the mesh the walkability gate.
-		EXPECT_EQ(both(kStart, {}), std::optional<glm::vec2>(kStart));
-		EXPECT_EQ(both({600.0F, 0.0F}, {}), std::nullopt);
-		// KeepsMoreThanOneAndAHalfMetersOffWater.
-		float shoreLine = 12.0F;
-		while (shoreLine < kRiverY && waterDistanceMeters({0.0F, shoreLine}) >= 1.5) {
-			shoreLine += 0.01F;
-		}
-		const glm::vec2 offShore{0.0F, shoreLine - 0.25F};
-		const glm::vec2 onShore{0.0F, shoreLine + 0.25F};
-		EXPECT_EQ(both(offShore, {}), std::optional<glm::vec2>(offShore));
-		EXPECT_EQ(both(onShore, {onShore + glm::vec2(0.0F, -1.0F)}), std::optional<glm::vec2>(onShore + glm::vec2(0.0F, -3.0F)));
-		// SearchesTwentyFiveMeters.
-		EXPECT_EQ(both(kStart, pileCluster({24.0F, 6.0F})), std::optional<glm::vec2>(glm::vec2(24.0F, 6.0F)));
-		EXPECT_EQ(both(kStart, pileCluster({24.0F, 9.0F})), std::optional<glm::vec2>(glm::vec2(21.0F, 9.0F)));
-		// WasteBonusIsTenWithinEightMeters.
-		for (const glm::vec2 pile :
-			 {glm::vec2{-6.5F, 1.5F}, glm::vec2{-9.0F, 1.5F}, glm::vec2{9.5F, 0.0F}, glm::vec2{-7.0F, 1.5F}, glm::vec2{-8.5F, 1.5F}}) {
-			EXPECT_TRUE(both(kStart, {pile}).has_value());
-		}
-		// WastePullsSum.
-		EXPECT_EQ(both(kStart, {{-6.0F, 0.0F}, {6.0F, 1.0F}, {6.0F, -1.0F}}), std::optional<glm::vec2>(glm::vec2(6.0F, 0.0F)));
-		// KnownFoodPushesTheSpotAway.
-		EXPECT_EQ(both(kStart, {}, {{-5.0F, 0.0F}}), std::optional<glm::vec2>(glm::vec2(9.0F, 0.0F)));
-		EXPECT_EQ(
-			both(kStart, {{-6.0F, 0.0F}, {-6.0F, 0.5F}, {-6.0F, -0.5F}}, {{-6.0F, 3.0F}}), std::optional<glm::vec2>(glm::vec2(-6.0F, 0.0F))
-		);
-		// NoLatrineGoesToTheFinderSpot.
-		EXPECT_EQ(both(kStart, {kStart + glm::vec2(-6.0F, 0.0F)}), std::optional<glm::vec2>(kStart + glm::vec2(-6.0F, 0.0F)));
-		// A tie: 101 at (-9, 0) and at (9, 0), against 100 where he stands. The finder's scan meets (-9, 0) first.
-		EXPECT_EQ(both(kStart, {{-9.0F, 0.0F}, {9.0F, 0.0F}}), std::optional<glm::vec2>(glm::vec2(-9.0F, 0.0F)));
-		// The chunk gate: meshed ground in chunks that are not ready has no spot.
-		EXPECT_EQ(bothFrom(kStart, {kStart + glm::vec2(-6.0F, 0.0F)}, {}, unready), std::nullopt);
-
-		// Latrines: the query takes the nearest it can reach, wherever the water and the piles are, as the
-		// hand-written finder did, its place facts reading 0 on a thing. A latrine 0.25 m inside the shore line
-		// against one farther on dry ground; then a near latrine against a far one ringed by bio piles.
-		const auto latrineFrom = [&](const std::vector<glm::vec2>& latrines, const std::vector<glm::vec2>& wastes) {
-			const EntityID knower = knowerOf(wastes, {});
-			for (const glm::vec2 latrine : latrines) {
-				addKnownEntity(knower, latrine, kToiletDefId, assets::CapabilityType::Toilet);
-			}
-			const queries::QueryResult result = reliefQuery(knower, kStart, ready);
-			EXPECT_EQ(result.outcome, queries::QueryOutcome::Found);
-			EXPECT_NE(result.target(), nullptr);
-			if (result.target() == nullptr) {
-				return kStart;
-			}
-			EXPECT_EQ(result.target()->kind, queries::CandidateKind::Thing);
-			return result.target()->position;
-		};
-		ASSERT_LT(glm::length(onShore - kStart), 18.0F);
-		EXPECT_EQ(latrineFrom({onShore, {18.0F, 0.0F}}, {}), onShore);
-		EXPECT_EQ(latrineFrom({{6.0F, 0.0F}, {-10.0F, 0.0F}}, pileCluster({-10.0F, 1.0F})), glm::vec2(6.0F, 0.0F));
-
-		// A route verdict on the best spot. The query passes the spot over, as it passes over every target with a
-		// verdict, and takes the next spot (SpotWhoseRouteFailedIsPassedOverForTheNextSpot).
-		const EntityID	knower = knowerOf({kStart + glm::vec2(-6.0F, 0.0F)}, {});
-		const Memory&	memory = *world->getComponent<Memory>(knower);
-		SourceReachMemo reach;
-		reach.recordVerdict(
-			hashWorldEntity(kStart + glm::vec2(-6.0F, 0.0F), 0), {.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, 0
-		);
-		const queries::QueryResult passedOver = reliefQuery(knower, kStart, ready, &reach);
-		ASSERT_EQ(passedOver.outcome, queries::QueryOutcome::Found);
-		EXPECT_FALSE(passedOver.target()->fallback);
-		EXPECT_NE(passedOver.target()->position, kStart + glm::vec2(-6.0F, 0.0F));
+		EXPECT_EQ(getTask(colonist)->reason, "Bladder at 20% (using ground)");
 	}
 
 	// A query's wait reads where the creature stands as the component it stands on (no place rows, no distance

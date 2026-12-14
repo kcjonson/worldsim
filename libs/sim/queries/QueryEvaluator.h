@@ -264,8 +264,8 @@ namespace queries {
 		bool blocker = false;
 		/// 0 when every prefer row keeps it, 1 when one would exclude it.
 		uint8_t preferClass = 0;
-		/// A thing's memory key, a storage container's world key, a mover's entity id, a grid point's scan index, an `around`
-		/// point's draw index, a spot's index.
+		/// A thing's memory key, a storage container's world key, a mover's entity id, an `around` point's draw
+		/// index, a spot's index.
 		uint64_t	  key = 0;
 		uint32_t	  defNameId = 0;
 		/// What it is a source of: a pile's or a storage container's item, a harvestable's yield.
@@ -428,7 +428,6 @@ namespace queries {
 			bool				  itemIsGoal = false;
 			float				  radius = 0.0F;
 			float				  minRadius = 0.0F;
-			float				  spacing = 0.0F;
 			int					  count = 0;
 		};
 
@@ -562,11 +561,6 @@ namespace queries {
 			std::vector<std::pair<uint32_t, uint32_t>> byDefinition;
 		};
 
-		struct Proximity {
-			uint64_t key = 0;
-			float	 value = 0.0F;
-		};
-
 		class Evaluation;
 
 		[[nodiscard]] Plan	  planFor(std::size_t query) const;
@@ -596,7 +590,6 @@ namespace queries {
 		std::vector<QueryCandidate> lowerClass;
 		std::vector<QueryCandidate> fallbackClass;
 		std::vector<QueryCandidate> ranked;
-		std::vector<Proximity>		proximities;
 		std::vector<float>			rowWeights;
 		/// The rows that apply to the evaluation, of a query some row of which has a condition.
 		std::vector<FactRowPlan> appliedRows;
