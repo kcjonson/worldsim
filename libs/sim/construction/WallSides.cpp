@@ -161,7 +161,19 @@ namespace construction {
 		if (first == nullptr || second == nullptr || halfThickness <= 0.0F) {
 			return std::nullopt;
 		}
-		return WallBand{.start = toMeters(first->pos), .end = toMeters(second->pos), .halfThicknessMeters = halfThickness};
+		const auto freeAt = [&](const Vertex& vertex) {
+			return std::none_of(vertex.segments.begin(), vertex.segments.end(), [&](SegmentId other) {
+				const WallSegment* wall = world.getSegment(other);
+				return other != segment.id && wall != nullptr && isBuilt(*wall);
+			});
+		};
+		return WallBand{
+			.start				 = toMeters(first->pos),
+			.end				 = toMeters(second->pos),
+			.halfThicknessMeters = halfThickness,
+			.freeStart			 = freeAt(*first),
+			.freeEnd			 = freeAt(*second),
+		};
 	}
 
 	WallClosure::WallClosure(const ConstructionWorld& world, SegmentId segmentId)

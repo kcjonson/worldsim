@@ -1,8 +1,16 @@
 #include "WallCollisionSystem.h"
 
+#include "MovementSystem.h"
+#include "PhysicsSystem.h"
+#include "TimeSystem.h"
+
 #include "../World.h"
 #include "../components/AgentRadius.h"
+#include "../components/Movement.h"
+#include "../components/NavPath.h"
 #include "../components/Transform.h"
+
+#include <ecs/TestPlanetClock.test.h>
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
@@ -35,8 +43,8 @@ namespace {
 
 	// Build a built wall segment (every created sub-segment marked Built). Mirrors
 	// NavigationSystem.test.cpp's helper.
-	SegmentId buildWall(ConstructionWorld& cw, Vec2i64 a, Vec2i64 b) {
-		SegmentCommitResult r = cw.commitSegment(a, b, "Wood", "Standard", kInvalidFoundation, cw.version());
+	SegmentId buildWall(ConstructionWorld& cw, Vec2i64 a, Vec2i64 b, const char* thicknessPreset = "Standard") {
+		SegmentCommitResult r = cw.commitSegment(a, b, "Wood", thicknessPreset, kInvalidFoundation, cw.version());
 		EXPECT_TRUE(r.ok());
 		for (SegmentId id : r.createdSegments) {
 			cw.setSegmentState(id, FoundationState::Built);
@@ -46,20 +54,24 @@ namespace {
 
 	// Standard "Standard" Wood preset half-thickness in meters, read from config so
 	// the asserts track the real band, not a hard-coded guess.
-	float standardHalfThicknessMeters() {
-		const auto* preset = ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
+	float halfThicknessMeters(const char* thicknessPreset) {
+		const auto* preset = ConstructionRegistry::Get().getThicknessPreset("Wood", thicknessPreset);
 		if (preset == nullptr) {
-			ADD_FAILURE() << "Wood/Standard thickness preset missing from config";
+			ADD_FAILURE() << "Wood/" << thicknessPreset << " thickness preset missing from config";
 			return 0.1F; // safe fallback so the test fails cleanly instead of dereferencing null
 		}
 		return static_cast<float>(preset->halfThicknessMm) / 1000.0F;
 	}
 
+	float standardHalfThicknessMeters() {
+		return halfThicknessMeters("Standard");
+	}
+
 	// Distance from point p to the infinite line through a..b (the wall centerline).
 	float distToCenterline(glm::vec2 p, glm::vec2 a, glm::vec2 b) {
-		const glm::vec2 d	= b - a;
+		const glm::vec2 d = b - a;
 		const float		len = std::sqrt(glm::dot(d, d));
-		const glm::vec2 n	= {-d.y / len, d.x / len};
+		const glm::vec2 n = {-d.y / len, d.x / len};
 		return std::abs(glm::dot(p - a, n));
 	}
 
@@ -92,10 +104,10 @@ TEST_F(WallCollisionSystemTest, AgentInSolidWallIsPushedOut) {
 	ConstructionWorld cw;
 	buildWall(cw, {0, 0}, {4000, 0});
 
-	World world;
-	const float radius	= 0.3F;
+	World			world;
+	const float		radius = 0.3F;
 	const glm::vec2 start{2.0F, 0.05F}; // just above the centerline, inside the band
-	EntityID agent = spawnAgent(world, start, radius);
+	EntityID		agent = spawnAgent(world, start, radius);
 
 	auto& sys = world.registerSystem<WallCollisionSystem>();
 	sys.setConstructionWorld(&cw);
@@ -105,7 +117,7 @@ TEST_F(WallCollisionSystemTest, AgentInSolidWallIsPushedOut) {
 	ASSERT_NE(pos, nullptr);
 
 	const float clearance = standardHalfThicknessMeters() + radius;
-	const float d		  = distToCenterline(pos->value, kWallA, kWallB);
+	const float d = distToCenterline(pos->value, kWallA, kWallB);
 	EXPECT_GE(d, clearance - 1e-3F) << "agent not cleared of the band";
 	EXPECT_GT(pos->value.y, 0.0F) << "agent pushed to the wrong side"; // stayed above
 }
@@ -114,14 +126,14 @@ TEST_F(WallCollisionSystemTest, AgentInSolidWallIsPushedOut) {
 // has a real gap there, so it stays put inside the gap. Proves doors stay passable.
 TEST_F(WallCollisionSystemTest, AgentInDoorGapIsNotPushed) {
 	ConstructionWorld cw;
-	SegmentId south = buildWall(cw, {0, 0}, {4000, 0});
-	OpeningId door	= cw.addOpening(south, 0.5F, "Door", "Wood", "Regular"); // t=0.5 -> x=2.0
+	SegmentId		  south = buildWall(cw, {0, 0}, {4000, 0});
+	OpeningId		  door = cw.addOpening(south, 0.5F, "Door", "Wood", "Regular"); // t=0.5 -> x=2.0
 	ASSERT_NE(door, kInvalidOpening);
 	ASSERT_TRUE(cw.setOpeningState(door, FoundationState::Built));
 
-	World world;
+	World			world;
 	const glm::vec2 start{2.0F, 0.0F}; // dead center of the door, on the centerline
-	EntityID agent = spawnAgent(world, start, 0.3F);
+	EntityID		agent = spawnAgent(world, start, 0.3F);
 
 	auto& sys = world.registerSystem<WallCollisionSystem>();
 	sys.setConstructionWorld(&cw);
@@ -137,14 +149,14 @@ TEST_F(WallCollisionSystemTest, AgentInDoorGapIsNotPushed) {
 // the band solid. Proves the door exemption is pathable-only.
 TEST_F(WallCollisionSystemTest, AgentAtWindowIsPushedOut) {
 	ConstructionWorld cw;
-	SegmentId south = buildWall(cw, {0, 0}, {4000, 0});
-	OpeningId win	= cw.addOpening(south, 0.5F, "Window", "Wood", "Regular");
+	SegmentId		  south = buildWall(cw, {0, 0}, {4000, 0});
+	OpeningId		  win = cw.addOpening(south, 0.5F, "Window", "Wood", "Regular");
 	ASSERT_NE(win, kInvalidOpening);
 	ASSERT_TRUE(cw.setOpeningState(win, FoundationState::Built));
 
-	World world;
+	World		world;
 	const float radius = 0.3F;
-	EntityID	agent  = spawnAgent(world, {2.0F, 0.0F}, radius);
+	EntityID	agent = spawnAgent(world, {2.0F, 0.0F}, radius);
 
 	auto& sys = world.registerSystem<WallCollisionSystem>();
 	sys.setConstructionWorld(&cw);
@@ -164,9 +176,9 @@ TEST_F(WallCollisionSystemTest, BlueprintWallDoesNotCollide) {
 	SegmentCommitResult r = cw.commitSegment({0, 0}, {4000, 0}, "Wood", "Standard", kInvalidFoundation, cw.version());
 	ASSERT_TRUE(r.ok());
 
-	World world;
+	World			world;
 	const glm::vec2 start{2.0F, 0.0F};
-	EntityID agent = spawnAgent(world, start, 0.3F);
+	EntityID		agent = spawnAgent(world, start, 0.3F);
 
 	auto& sys = world.registerSystem<WallCollisionSystem>();
 	sys.setConstructionWorld(&cw);
@@ -183,9 +195,9 @@ TEST_F(WallCollisionSystemTest, AgentFarFromWallIsUnchanged) {
 	ConstructionWorld cw;
 	buildWall(cw, {0, 0}, {4000, 0});
 
-	World world;
+	World			world;
 	const glm::vec2 start{2.0F, 5.0F}; // 5 m above the wall, well clear
-	EntityID agent = spawnAgent(world, start, 0.3F);
+	EntityID		agent = spawnAgent(world, start, 0.3F);
 
 	auto& sys = world.registerSystem<WallCollisionSystem>();
 	sys.setConstructionWorld(&cw);
@@ -206,7 +218,7 @@ TEST_F(WallCollisionSystemTest, CornerWedgeClearsBothWalls) {
 	buildWall(cw, {0, 0}, {4000, 0}); // south, along y=0
 	buildWall(cw, {0, 0}, {0, 4000}); // west,  along x=0
 
-	World world;
+	World			world;
 	const float		radius = 0.3F;
 	const glm::vec2 start{0.05F, 0.05F}; // deep in the corner, inside both bands
 	EntityID		agent = spawnAgent(world, start, radius);
@@ -228,11 +240,103 @@ TEST_F(WallCollisionSystemTest, CornerWedgeClearsBothWalls) {
 	EXPECT_GT(pos->value.y, 0.0F);
 }
 
+namespace {
+	// The wall the free-end tests stand at, from (0,0) to (4,0) m. A point given beside its start is mirrored
+	// across x = 2 to stand beside its end.
+	constexpr float kWallLengthMeters = 4.0F;
+	glm::vec2		atWallEnd(glm::vec2 besideStart, bool byTheEnd) {
+		  return byTheEnd ? glm::vec2{kWallLengthMeters - besideStart.x, besideStart.y} : besideStart;
+	}
+} // namespace
+
+// Past a wall's free end, either end and either thickness, the band is its flat cap, as the navmesh meshes it
+// and the game draws it: an agent there is held his radius off the cap, not half the thickness plus his radius
+// off the end's vertex.
+TEST_F(WallCollisionSystemTest, FreeEndHoldsTheAgentHisRadiusOffTheFlatCap) {
+	constexpr float kRadiusMeters = 0.3F;
+	for (const char* preset : {"Standard", "Heavy"}) {
+		for (const bool byTheEnd : {false, true}) {
+			SCOPED_TRACE(std::string(preset) + (byTheEnd ? ", free end" : ", free start"));
+			ConstructionWorld cw;
+			buildWall(cw, {0, 0}, {4000, 0}, preset);
+
+			World			world;
+			const float		half = halfThicknessMeters(preset);
+			EntityID		atTheCorner = spawnAgent(world, atWallEnd({-0.2F, half}, byTheEnd), kRadiusMeters);
+			const glm::vec2 roundEndHolds = atWallEnd({-0.32F, 0.0F}, byTheEnd);
+			EntityID		leftAlone = spawnAgent(world, roundEndHolds, kRadiusMeters);
+
+			auto& sys = world.registerSystem<WallCollisionSystem>();
+			sys.setConstructionWorld(&cw);
+			sys.update(0.0F);
+
+			const glm::vec2 pushed = world.getComponent<Position>(atTheCorner)->value;
+			EXPECT_NEAR(glm::distance(pushed, atWallEnd({0.0F, half}, byTheEnd)), kRadiusMeters, 1e-3F)
+				<< "his radius off the cap's corner";
+			EXPECT_NEAR(pushed.y, half, 1e-3F) << "straight out from the cap";
+			EXPECT_FLOAT_EQ(world.getComponent<Position>(leftAlone)->value.x, roundEndHolds.x)
+				<< "clear of the cap, though a round end would hold him";
+		}
+	}
+}
+
+// A route round a wall's free end, as one was planned in the game: its corner past the cap is 0.23 m from the
+// cap, within the colonist's radius of it, as the string-pull leaves a corner at an oblique edge. Walking it at
+// 60 frames a second he is held off the corner by the wall and still rounds it, and arrives, round either end
+// and at either thickness. An end held round, half the thickness plus his radius off its vertex, would hold him
+// 0.153 m from that corner at the Standard thickness, outside the 0.15 m at which a corner counts as rounded,
+// steering straight into the push for good.
+TEST_F(WallCollisionSystemTest, RouteRoundAFreeEndArrives) {
+	constexpr float kRadiusMeters = 0.3F;
+	constexpr float kFrameSeconds = 1.0F / 60.0F;
+	constexpr int	kFrames = 300;
+	for (const char* preset : {"Standard", "Heavy"}) {
+		for (const bool byTheEnd : {false, true}) {
+			SCOPED_TRACE(std::string(preset) + (byTheEnd ? ", free end" : ", free start"));
+			ConstructionWorld cw;
+			buildWall(cw, {0, 0}, {4000, 0}, preset);
+
+			World world;
+			world.registerSystem<TimeSystem>(testPlanetClock());
+			world.registerSystem<MovementSystem>();
+			world.registerSystem<PhysicsSystem>();
+			world.registerSystem<WallCollisionSystem>().setConstructionWorld(&cw);
+
+			const glm::vec2 start = atWallEnd({1.42F, -1.43F}, byTheEnd);
+			const glm::vec2 goal = atWallEnd({0.65F, 1.38F}, byTheEnd);
+			EntityID		colonist = spawnAgent(world, start, kRadiusMeters);
+			world.addComponent<Velocity>(colonist, Velocity{{0.0F, 0.0F}});
+			world.addComponent<MovementTarget>(colonist, MovementTarget{goal, 2.0F, true});
+			NavPath route;
+			route.waypoints = {
+				start,
+				atWallEnd({-0.118F, -0.376F}, byTheEnd),
+				atWallEnd({-0.236F, -0.285F}, byTheEnd),
+				atWallEnd({-0.228F, -0.096F}, byTheEnd),
+				atWallEnd({-0.067F, 0.393F}, byTheEnd),
+				goal
+			};
+			route.current = 1;
+			route.valid = true;
+			world.addComponent<NavPath>(colonist, route);
+
+			for (int frame = 0; frame < kFrames && world.getComponent<MovementTarget>(colonist)->active; ++frame) {
+				world.update(kFrameSeconds);
+			}
+			const glm::vec2 stoodAt = world.getComponent<Position>(colonist)->value;
+			EXPECT_FALSE(world.getComponent<MovementTarget>(colonist)->active)
+				<< "stood at (" << stoodAt.x << ", " << stoodAt.y << ") steering for waypoint "
+				<< world.getComponent<NavPath>(colonist)->current;
+			EXPECT_LT(glm::distance(stoodAt, goal), MovementSystem::kArrivalMeters);
+		}
+	}
+}
+
 // update() with no construction world wired is a safe no-op.
 TEST_F(WallCollisionSystemTest, UnwiredUpdateIsNoOp) {
-	World world;
+	World			world;
 	const glm::vec2 start{1.0F, 1.0F};
-	EntityID agent = spawnAgent(world, start, 0.3F);
+	EntityID		agent = spawnAgent(world, start, 0.3F);
 
 	auto& sys = world.registerSystem<WallCollisionSystem>();
 	// Deliberately do NOT setConstructionWorld.
