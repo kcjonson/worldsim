@@ -73,9 +73,6 @@ class ChunkManager {
 	[[nodiscard]] Chunk* getChunk(ChunkCoordinate coord);
 	[[nodiscard]] const Chunk* getChunk(ChunkCoordinate coord) const;
 
-	/// The tile under `position` (world metres), or nullptr where its chunk is not loaded or not yet generated.
-	[[nodiscard]] const TileData* tileAt(WorldPosition position) const;
-
 	/// Get all currently loaded chunks, sorted by (sheet, row, column) so every caller
 	/// sees one order whatever the map's hash does
 	[[nodiscard]] std::vector<Chunk*> getLoadedChunks();

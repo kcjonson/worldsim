@@ -385,7 +385,7 @@ Natural ecotone appearance
 
 ### Movement Speed Modifiers
 
-Every mover walks at his own speed times the modifier of the ground under him. The ground is the tile's own surface where he stands, with no blending between surfaces. A built floor wins over whatever is under it: a Wood floor laid over Sand walks at the floor's 1.15, and a floor whose modifier is 1 walks at 1.
+Every mover walks at his own speed times the modifier of the ground under him, which is what the player sees there: inside the waterline he wades, and elsewhere he walks at the pace of the surface drawn under him, the same wobbly edge the ground is painted with, with no blending between surfaces. A built floor wins over whatever is under it: a Wood floor laid over Sand walks at the floor's 1.15, and a floor whose modifier is 1 walks at 1.
 
 | Surface | Modifier |
 |---------|----------|
@@ -400,7 +400,7 @@ Every mover walks at his own speed times the modifier of the ground under him. T
 | Mud | 0.55 |
 | Water, wading a fordable stream | 0.50 |
 
-Each land surface's modifier is its ground def's `<speedModifier>` (`assets/world/ground`). Water has no ground def; a mover only stands in water where a stream is shallow enough to wade, and that pace is `<wadingSpeedModifier>` in `assets/config/terrain/terrain.xml`. Deeper water is impassable. Route choice does not weigh the ground: a route is the shortest, not the quickest.
+Each land surface's modifier is its ground def's `<speedModifier>` (`assets/world/ground`). Water has no ground def; a mover only stands inside the waterline where a stream is shallow enough to wade, and that pace is `<wadingSpeedModifier>` in `assets/config/terrain/terrain.xml`. Deeper water is impassable. Route choice does not weigh the ground: a route is the shortest, not the quickest.
 
 ### Building Suitability
 

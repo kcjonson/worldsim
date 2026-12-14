@@ -13,6 +13,7 @@
 #include <world/chunk/TerrainSpeeds.h>
 
 #include <numbers>
+#include <optional>
 
 #include <cedar/utils/Log.h>
 

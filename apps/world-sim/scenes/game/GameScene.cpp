@@ -1388,6 +1388,7 @@ namespace {
 			needLevels = {};
 			entries = {};
 			m_placementExecutor.reset();
+			m_terrainSpeeds.reset();
 			m_chunkManager.reset();
 			m_camera.reset();
 			m_visibilityCover.reset();
@@ -1571,9 +1572,9 @@ namespace {
 			navSystem.setChunkManager(m_chunkManager.get());
 
 			// Every mover walks at the terrain's pace where no built floor is; each surface's modifier is resolved here,
-			// once, from the ground defs and the terrain config.
+			// once, from the ground defs, and the wading pace comes from the terrain config.
 			m_terrainSpeeds = std::make_unique<world::TerrainSpeeds>(
-				*m_chunkManager, assets::groundSpeedModifiers(assetRegistry, assets::TerrainConfig::Get().wadingSpeedModifier())
+				*m_chunkManager, assets::groundSpeedModifiers(assetRegistry), assets::TerrainConfig::Get().wadingSpeedModifier()
 			);
 			ecsWorld->getSystem<ecs::MovementSystem>().setTerrainSpeeds(m_terrainSpeeds.get());
 			navSystem.setPlacementData(m_placementExecutor.get(), &m_processedChunks);

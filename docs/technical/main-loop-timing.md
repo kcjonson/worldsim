@@ -66,7 +66,7 @@ Navigation is one persistent mesh, never rebuilt: each nav update gathers what m
 | 11 | 58 | `ConstructionSystem` | Every 30th frame: blueprint lifecycle and its goals |
 | 12 | 59 | `RoomDetectionSystem` | Rebuilds rooms when the construction version moved |
 | 13 | 60 | `AIDecisionSystem` | Route upkeep for every colonist, then a decision for each colonist whose trigger fires (see Triggers) |
-| 14 | 100 | `MovementSystem` | Steers along routes at the mover's speed times the speed scale of the ground under him (`groundSpeedScale`: a built floor's modifier from `ConstructionWorld::floorSpeedModifierAt`, else the terrain's from `world::TerrainSpeeds`, read from the tile under him); sets Arrived at the last waypoint |
+| 14 | 100 | `MovementSystem` | Steers along routes at the mover's speed times the speed scale of the ground under him (`groundSpeedScale`: a built floor's modifier from `ConstructionWorld::floorSpeedModifierAt`, else the terrain's from `world::TerrainSpeeds`: wading inside the waterline, the drawn surface's elsewhere); sets Arrived at the last waypoint |
 | 15 | 200 | `PhysicsSystem` | Integrates velocity by game-scaled dt |
 | 16 | 250 | `CollisionSystem` | Pushes agents apart, two relaxation passes |
 | 17 | 260 | `WallCollisionSystem` | Pushes agents out of built walls |
@@ -215,7 +215,7 @@ The decision's readers: the `DecisionTrace` component, read the same frame by `T
 | Collision pushes | per frame | run | unchanged | stop |
 | Worker wall time | chunk generation, placement and bake, nav patch jobs, route slices, template levels | run | unchanged | run; a job in flight finishes |
 
-A simulation second is a game second, and at 1x a game minute passes in one real second (`kClockRate` 60). Walking is the one exception the game makes to honest time: a colonist walks 2 m in a real second at 1x, two metres in a game minute ([Game clock](../design/features/game-clock.md)). The day and the time are the planet's: `TimeSystem` reads them through the orbit library's `readClock` from the planet time since landing, which is `simulationSeconds`, so a day is the planet's solar day and the hours run past 24 on a longer one.
+A simulation second is a game second, and at 1x a game minute passes in one real second (`kClockRate` 60). Walking is the one exception the game makes to honest time: a colonist walks 2 m in a real second at 1x on ground of modifier 1, two metres in a game minute ([Game clock](../design/features/game-clock.md)). The day and the time are the planet's: `TimeSystem` reads them through the orbit library's `readClock` from the planet time since landing, which is `simulationSeconds`, so a day is the planet's solar day and the hours run past 24 on a longer one.
 
 Frame rate is at most 120 (the cap), and with vsync on (the default) 60 on a 60 Hz display. A frame longer than 0.25 s advances everything as if it were 0.25 s.
 

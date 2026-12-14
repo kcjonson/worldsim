@@ -132,11 +132,9 @@ struct ChunkCoordinate {
 	if (localY < 0) {
 		localY += chunkWorldSize;
 	}
-	// A position a hair below a chunk's edge wraps to exactly the chunk's width in float: that chunk's last tile.
-	constexpr int32_t kLastTile = kChunkSize - 1;
 	return {
-		static_cast<uint16_t>(std::min(static_cast<int32_t>(localX / kTileSize), kLastTile)),
-		static_cast<uint16_t>(std::min(static_cast<int32_t>(localY / kTileSize), kLastTile))
+		static_cast<uint16_t>(localX / kTileSize),
+		static_cast<uint16_t>(localY / kTileSize)
 	};
 }
 

@@ -1,15 +1,30 @@
 #include "world/chunk/TerrainSpeeds.h"
 
 #include "world/chunk/ChunkManager.h"
+#include "world/chunk/RenderTiles.h"
+#include "world/chunk/TerrainPolygonQuery.h"
+
+#include <core/Vec2i64.h>
 
 namespace world {
 
-	TerrainSpeeds::TerrainSpeeds(const ChunkManager& chunks, SurfaceSpeedModifiers modifiers)
-		: chunks(chunks), modifiers(modifiers) {}
+	Surface drawnSurfaceAt(const Chunk& chunk, cedar::Vec2 meters) {
+		const SurfaceFieldParams params = SurfaceFieldTunables::get().params(chunk.worldSeed());
+		return evaluateSurfaceField(chunk.renderTiles(), tilePointOf(meters.x, meters.y), params).surface;
+	}
+
+	TerrainSpeeds::TerrainSpeeds(const ChunkManager& chunks, SurfaceSpeedModifiers landModifiers, float wadingModifier)
+		: chunks(chunks), landModifiers(landModifiers), wadingModifier(wadingModifier) {}
 
 	float TerrainSpeeds::speedModifierAt(cedar::Vec2 meters) const {
-		const TileData* tile = chunks.tileAt({meters.x, meters.y});
-		return tile != nullptr ? modifiers[static_cast<std::size_t>(tile->surface)] : 1.0F;
+		const Chunk* chunk = chunks.getChunk(worldToChunk({meters.x, meters.y}));
+		if (chunk == nullptr || !chunk->isReady()) {
+			return 1.0F;
+		}
+		if (TerrainPolygonQuery(chunk->terrainPolygons()).isInsideWater(geometry::quantize(meters))) {
+			return wadingModifier;
+		}
+		return landModifiers[static_cast<std::size_t>(drawnSurfaceAt(*chunk, meters))];
 	}
 
 } // namespace world
