@@ -3575,8 +3575,9 @@ namespace geometry::nav {
 			if (!isFresh(t)) {
 				for (int apex = 0; apex < 3; ++apex) {
 					const Vec2i64& c = verts[tri.v[static_cast<std::size_t>(apex)]];
-					// The stored width is floored: the obstacle can lie up to a millimetre farther.
-					const double reachMm = static_cast<double>(std::min(tri.edgePairWidthMm[static_cast<std::size_t>(apex)], maxClearanceMm)) + 2.0;
+					// The stored widths are floored: the obstacle can lie up to a millimetre farther.
+					const std::int64_t widest  = std::max(tri.edgePairWidthMm[static_cast<std::size_t>(apex)], tri.edgePairWallWidthMm[static_cast<std::size_t>(apex)]);
+					const double	   reachMm = static_cast<double>(std::min(widest, maxClearanceMm)) + 2.0;
 					if (forSeedsNear(c, c, static_cast<std::int64_t>(reachMm) + 1, [&](const WidthSeed& s) { return pointToSegment(toD(c), toD(s.a), toD(s.b)) < reachMm; })) {
 						stale.push_back(3 * t + apex);
 					}
@@ -3595,12 +3596,9 @@ namespace geometry::nav {
 		const NavView meshView = view();
 		PatchReport	  report;
 		for (std::int32_t a : stale) {
-			const std::int64_t w	 = corridorWidthMm(meshView, widthSearch, a / 3, a % 3, maxClearanceMm);
-			std::int64_t&	   width = tris[static_cast<std::size_t>(a / 3)].edgePairWidthMm[static_cast<std::size_t>(a % 3)];
-			if (width == w) {
+			if (!storeCorridorWidths(tris[static_cast<std::size_t>(a / 3)], a % 3, corridorWidthMm(meshView, widthSearch, a / 3, a % 3, maxClearanceMm))) {
 				continue;
 			}
-			width = w;
 			if (report.changes.empty() || report.changes.back().id != a / 3) {
 				Vec2i64 tLo;
 				Vec2i64 tHi;
@@ -4383,7 +4381,7 @@ namespace geometry::nav {
 				const NavTriangle& tri = tris[static_cast<std::size_t>(t)];
 				for (int e = 0; e < 3; ++e) {
 					if (widthsCurrent()) {
-						if (tri.edgePairWidthMm[static_cast<std::size_t>(e)] != corridorWidthMm(v, search, t, e, maxClearanceMm)) {
+						if (!storesCorridorWidths(tri, e, corridorWidthMm(v, search, t, e, maxClearanceMm))) {
 							fail() << "triangle " << t << " apex " << e << " has a stale corridor width";
 							return err.str();
 						}

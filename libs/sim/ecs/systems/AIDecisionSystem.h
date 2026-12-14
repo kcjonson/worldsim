@@ -885,11 +885,22 @@ private:
 	);
 	void addIdleOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
 	void addWorkOptions(const ChainDecision& decision, struct DecisionTrace& trace);
-	/// The order the colonist holds, on the player_order rung; an order whose chain has ended, or that cannot be done, is
-	/// dropped instead.
+	/// The order the colonist holds, on the player_order rung until its work is under way and on own_unfinished_work
+	/// from then, put down or not; an order whose chain has ended, or that cannot be done, is dropped instead.
 	void addOrderOption(const ChainDecision& decision, struct DecisionTrace& trace);
 	/// Drop the order `colonist` holds, saying why in the log.
 	void dropOrder(EntityID colonist, const char* why);
+	/// A need's option (`selected`) taking `colonist` off `task`, the chain of the order he holds, puts the order down:
+	/// it waits on its rung for him to take it up once the need is seen to. A task bumped from its target ends its order.
+	void putOrderDown(EntityID colonist, const Task& task, const EvaluatedOption& selected);
+	/// `task` runs the chain of the order `colonist` holds.
+	[[nodiscard]] bool runsHeldOrder(EntityID colonist, const Task& task) const;
+	/// `task` is interruptable work under way in `action`: a craft at its station, or the work of the order `colonist`
+	/// holds. The switch gate ranks it on own_unfinished_work, whatever rung its option was on.
+	[[nodiscard]] bool workUnderWay(EntityID colonist, const Task& task, const struct Action& action) const;
+	/// `selected`, an urgent need's option, serves only needs that were already urgent when the work of the order `task`
+	/// runs went under way: they wait for it (PlayerOrder::urgentAtWork).
+	[[nodiscard]] bool urgentBeforeTheWork(EntityID colonist, const Task& task, const EvaluatedOption& selected) const;
 
 	// --- Low-mood episodes (LowMoodEpisodes.cpp) ---
 

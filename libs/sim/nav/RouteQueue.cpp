@@ -161,9 +161,9 @@ namespace nav {
 	bool RouteQueue::turn(std::size_t at, std::uint32_t& left, const NavView& mesh, const RouteMeshEpochs& epochs) {
 		Route&				 route	 = running[at];
 		const std::uint32_t	 granted = std::min(kRouteQuantum, left) - 1;
-		const std::int64_t	 before	 = route.search.expansions();
+		const std::int64_t	 before	 = route.search.work();
 		const SearchProgress how	 = route.search.step(mesh, granted);
-		const auto			 spent	 = static_cast<std::uint32_t>(route.search.expansions() - before);
+		const auto			 spent	 = static_cast<std::uint32_t>(route.search.work() - before);
 		assert(spent <= granted + 1 && "RouteQueue: a turn closed more than its grant and the goal");
 		assert((spent > 0 || how != SearchProgress::Running) && "RouteQueue: a turn did no work");
 		left -= spent;

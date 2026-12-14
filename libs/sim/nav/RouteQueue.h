@@ -1,11 +1,11 @@
 #pragma once
 
-// RouteQueue: route searches under a per-tick work budget. A request is a ticket; each
-// slice does a fixed number of search expansions shared among the pending requests, and
-// a search carries on across slices until it ends, Found or Exhausted. Nothing caps a
-// search. The work is a count, never a clock, so the slice an answer is ready on depends
-// only on the requests, cancels, patch reports, and the fixed counts, never on the machine
-// or its load.
+// RouteQueue: route searches under a per-tick work budget. A request is a ticket; each slice
+// does a fixed amount of search work (SearchState::work: expansions, and the triangles the
+// wall-clearance gate asks about) shared among the pending requests, and a search carries on
+// across slices until it ends, Found or Exhausted. Nothing caps a search. The work is a
+// count, never a clock, so the slice an answer is ready on depends only on the requests,
+// cancels, patch reports, and the fixed counts, never on the machine or its load.
 //
 // Geometry only: it reads a NavView and PatchReports and knows nothing of who asks.
 //
@@ -15,9 +15,9 @@
 //     state and may be called while a slice runs;
 //   - notePatches, admit, searchSpansTicks, lastSlice, and slices read or write what the
 //     slice does and must not be called while one runs;
-//   - nothing may write the mesh (patch, refreshWidths, door edits) while a
-//     slice runs or between an admit and the slice after it, and every report from a write
-//     must reach notePatches before the next admit;
+//   - nothing may write the mesh (patch, refreshWidths, door edits) while a slice runs or
+//     between an admit and the slice after it, and every report from a write must reach
+//     notePatches before the next admit;
 //   - one slice runs at a time, and the queue is driven from one main thread.
 //
 // Per tick, between slices: hand notePatches every PatchReport since the last slice (the
@@ -47,9 +47,11 @@
 
 namespace nav {
 
-	// Expansions a slice may do: 8 ms of route worker a tick (half a 60 Hz frame, leaving
-	// the rest for the patch job and slow expansions) at an estimated mean of 0.45 us an
-	// expansion on the real mesh. A count, so answers land on the same slice on any machine.
+	// Work a slice may do, in expansions' worth (SearchState::work; the wall gate's reads and
+	// lookups cost fractions of one, PathQuery.h's kWorkPerClearanceRead and
+	// kWorkPerClearanceLookup over kWorkPerExpansion): about 8 ms of route worker a tick, half a
+	// 60 Hz frame, leaving the rest for the patch job and slow searches. A count, so answers
+	// land on the same slice on any machine.
 	constexpr std::uint32_t kRouteWorkPerSlice = 18000;
 	// The most a request spends in one turn, so short requests are not held behind a long one.
 	constexpr std::uint32_t kRouteQuantum = 2000;
@@ -88,9 +90,10 @@ namespace nav {
 		RouteMeshEpochs			 epochs;		 // as passed to that slice
 	};
 
-	// One turn of a slice: a request given up to `granted` expansions, and what it spent.
-	// A search may close one label past what it is granted, only to accept the goal that
-	// ends it, so a turn spends at most granted + 1.
+	// One turn of a slice: a request given up to `granted` work, and what it spent. A
+	// search may close one label past what it is granted, only to accept the goal that ends
+	// it, so a turn spends at most granted + 1 (SearchState::work carries what a last
+	// expansion read past that into the request's next turns).
 	struct RouteTurn {
 		RouteTicket	  ticket  = kNoRouteTicket;
 		std::uint32_t granted = 0;
@@ -98,13 +101,13 @@ namespace nav {
 		bool		  ended	  = false;
 	};
 
-	// Sharing. A slice starts with W = kRouteWorkPerSlice expansions left. First, each request
+	// Sharing. A slice starts with W = kRouteWorkPerSlice work left. First, each request
 	// admitted since the last slice gets one turn, in ticket order. Then the rotation: the
 	// running requests in ticket order, cyclically, starting at the first after the one that
 	// had the last rotation turn of the previous slice (by ticket, wrapping). Every turn grants
 	// min(kRouteQuantum, left) - 1, so with the goal it may accept a turn spends at most
 	// min(kRouteQuantum, left), and left drops by what it spent. A request that ends leaves
-	// the cycle. The slice stops when fewer than 2 expansions are left or nothing is running.
+	// the cycle. The slice stops when less than 2 work is left or nothing is running.
 	class RouteQueue {
 	  public:
 		// Main thread; may overlap a slice.
@@ -130,7 +133,7 @@ namespace nav {
 		std::span<const RouteTurn>	lastSlice() const { return turns; }
 		std::uint64_t				slices() const { return sliceCount; }
 
-		// The slice: up to kRouteWorkPerSlice expansions against the mesh, whose corridor
+		// The slice: up to kRouteWorkPerSlice work against the mesh, whose corridor
 		// widths must be current. Reads the mesh and the queue's slice state, nothing else.
 		void runSlice(const geometry::nav::NavView& mesh, const RouteMeshEpochs& epochs);
 

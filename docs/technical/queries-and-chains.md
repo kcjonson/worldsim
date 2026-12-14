@@ -2119,7 +2119,9 @@ work to the pool ([Player control](../design/features/player-control.md)). Direc
 orders are unavailable to a colonist in a low-mood episode.
 
 An order given is held on the colonist and offered at each of his decisions on the `player_order` rung, its
-target the one given, so it waits behind anything the ladder ranks above it and runs once nothing does. Its
+target the one given, so it waits behind anything the ladder ranks above it and runs once nothing does. Once an
+interruptable action of its chain has begun its work is under way, and from then it is offered on
+`own_unfinished_work`, below an urgent need ([Interruptable Crafts](./interruptable-crafts.md), WOR-1407). Its
 option is its running chain by the order and the target, so an order's chain walks first to that target: a chain
 whose first `go`, through `run` and `have` steps, asks a query is a load error. An order takes the target its `on`
 names: a place for an order on the ground, a remembered thing with the capability for one on a capability. Only a
@@ -2127,13 +2129,17 @@ colony member is given an order. There is no queue of orders: a second order rep
 order's chain whose order the colonist no longer holds (replaced or dropped) is held against nothing, so it is
 taken off at his next decision once a non-interruptable action finishes, whether or not the second order can be
 done. An order keeps the colonist's suspended work as a need's chain does, so he goes back to that work after it.
-The order is dropped when:
+A need's option that takes him off his order's chain puts the order down (`OrderStage::PutDown`): kept on him and
+offered on its rung, so he takes it up once the need is seen to. A need already urgent when the order's work went
+under way does not put it down, until it is critical (`PlayerOrder::urgentAtWork`). The order is dropped when:
 
 - its chain ends, finished or refused as it starts; a refused order leaves no refusal on its target;
-- once started, its option cannot be done at a decision (no known way to its target, no target), or its route fails;
-- not yet started, its option cannot be done at a decision where nothing on a higher rung is selectable, so it is
+- running, its option cannot be done at a decision (no known way to its target, no target), or its route fails;
+- waiting (given or put down), its option cannot be done at a decision where nothing on a higher rung is selectable, so it is
   what he would do; behind a higher rung it waits, since what keeps it from him may pass first;
-- another option takes the colonist from its chain, since orders keep nothing;
+- another option than a need's takes the colonist from its chain, or a need's takes him from a task bumped from its
+  target;
+- a mood episode begins while the order is put down (an order given and never begun waits behind the episode);
 - the colonist leaves the colony, at his next decision; a running order's chain is then taken off as above;
 - the player takes direct control, which wins over an order; a colonist under direct control is given none.
 

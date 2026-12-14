@@ -14,14 +14,15 @@ using geometry::nav::testdata::StateHash;
 // hashed and pinned. The hashes were taken from the patch's implementation before its setup
 // read rings through edge boxes and kept boundary intervals in the registry, so a change that
 // must leave the mesh as it was can show it does: same vertices, triangles, ids, covers,
-// sources, labels, widths and epochs.
+// sources, labels, widths and epochs. Re-pinned when the hash took in the all-walls width's
+// fields (its blocker, door bit, and the wall at each apex); without them it matched the old pins.
 TEST(PatchableMeshHistory, PinnedStatesOverGeneratedHistories) {
 	constexpr int							kPatches = 12;
 	constexpr std::array<std::uint64_t, 16> kPinned	 = {
-		 3435022494904696145ULL,  16716922973612902048ULL, 4066830524249299495ULL,	4450564347105521944ULL,
-		 4338841432260652129ULL,  13547027957046119817ULL, 11383679595685753547ULL, 7486325161803599202ULL,
-		 12246625684025157774ULL, 4351018589355161883ULL,  9600383739377199712ULL,	10688907723658036790ULL,
-		 15735311822124273062ULL, 13312036051301350891ULL, 5337792350773027407ULL,	1525971169925490728ULL};
+		 3762957163055273321ULL,  365432637766182107ULL,   11853132865966768549ULL, 12416190285259695013ULL,
+		 9396011528290161495ULL,  5068142334162191954ULL,  15438738644683650391ULL, 1557977529748182056ULL,
+		 17466964188638419135ULL, 6112426428038836171ULL,  15056355323869802404ULL, 6019079566774640460ULL,
+		 2516608286673411777ULL,  11335257246440301160ULL, 13697722922930791733ULL, 14298226325332157092ULL};
 	for (std::uint32_t seed = 1; seed <= kPinned.size(); ++seed) {
 		StateHash history;
 		int		  patch = 0;
