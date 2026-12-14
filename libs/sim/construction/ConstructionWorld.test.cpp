@@ -9,6 +9,9 @@
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 
+#include <filesystem>
+#include <fstream>
+
 namespace cw = construction;
 using cw::CommitResult;
 using cw::CommitStatus;
@@ -243,14 +246,25 @@ TEST(ConstructionWorldTests, APointOnASharedEdgeIsOnBothAndFoundationAtTieBreaks
 // The floor under a point is the topmost Built foundation there, by foundationAt's tie-break among the built
 // ones, and its speed modifier is its material's; a blueprint is not floor, and off every built floor it is 1.
 TEST(ConstructionWorldTests, FloorSpeedModifierIsTheTopmostBuiltFloors) {
-	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
-	const assets::MaterialDef* wood = assets::ConstructionRegistry::Get().getMaterial("Wood");
+	assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
+	registry.clear();
+	ASSERT_TRUE(registry.load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+	// A second floor material that leaves the pace alone, so two built floors on a shared edge answer differently.
+	const std::filesystem::path plainPath = std::filesystem::temp_directory_path() / "floor-speed-modifier-test-materials.xml";
+	{
+		std::ofstream plain(plainPath);
+		plain << R"(<ConstructionMaterials><Foundation><Material name="Plain"><speedModifier>1.0</speedModifier></Material></Foundation></ConstructionMaterials>)";
+	}
+	ASSERT_TRUE(registry.loadMaterials(plainPath.string()));
+	std::filesystem::remove(plainPath);
+	const assets::MaterialDef* wood = registry.getMaterial("Wood");
 	ASSERT_NE(wood, nullptr);
+	ASSERT_NE(wood->speedModifier, 1.0F);
+	ASSERT_NE(registry.getMaterial("Plain"), nullptr);
 
 	ConstructionWorld  world;
 	const CommitResult first = world.commitFoundation(box(0, 0, 4000, 4000), "Wood");
-	const CommitResult second = world.commitFoundation(box(4000, 0, 8000, 4000), "Wood");
+	const CommitResult second = world.commitFoundation(box(4000, 0, 8000, 4000), "Plain");
 	ASSERT_TRUE(first.ok());
 	ASSERT_TRUE(second.ok());
 	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({2.0F, 2.0F}), 1.0F) << "a blueprint is not floor";
@@ -258,14 +272,21 @@ TEST(ConstructionWorldTests, FloorSpeedModifierIsTheTopmostBuiltFloors) {
 	ASSERT_TRUE(world.setState(first.id, FoundationState::Built));
 	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({2.0F, 2.0F}), wood->speedModifier);
 	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({0.0F, 2.0F}), wood->speedModifier) << "on the outline";
-	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({6.0F, 2.0F}), 1.0F) << "the blueprint beside it";
-	EXPECT_EQ(world.foundationAt({4000, 2000}), second.id);
-	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({4.0F, 2.0F}), wood->speedModifier) << "the shared edge's only built floor";
 	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({9.0F, 9.0F}), 1.0F) << "off every floor";
+	EXPECT_EQ(world.foundationAt({4000, 2000}), second.id);
+	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({4.0F, 2.0F}), wood->speedModifier) << "a higher blueprint on the edge is not floor";
+
+	// Built on both sides of a shared edge, the higher id answers, whichever material that is.
+	ASSERT_TRUE(world.setState(second.id, FoundationState::Built));
+	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({4.0F, 2.0F}), 1.0F) << "the higher id is Plain";
+	const CommitResult third = world.commitFoundation(box(8000, 0, 12000, 4000), "Wood");
+	ASSERT_TRUE(third.ok());
+	ASSERT_TRUE(world.setState(third.id, FoundationState::Built));
+	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({8.0F, 2.0F}), wood->speedModifier) << "the higher id is Wood";
 
 	ASSERT_TRUE(world.removeFoundation(first.id));
 	EXPECT_FLOAT_EQ(world.floorSpeedModifierAt({2.0F, 2.0F}), 1.0F) << "a removed floor";
-	assets::ConstructionRegistry::Get().clear();
+	registry.clear();
 }
 
 // ============================================================================
