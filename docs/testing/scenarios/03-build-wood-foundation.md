@@ -10,6 +10,8 @@ for materials, and builds a `Wood` foundation to completion, unaided, without fr
 
 ## Preconditions
 
+Launch with `--no-settings`: the drawing steps expect the Drawing Settings at their defaults (see the note before step 12).
+
 Colonist has an `AxePrimitive`. Either run [01-craft-axe-and-box.md](./01-craft-axe-and-box.md)
 first, or give the axe directly:
 

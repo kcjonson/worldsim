@@ -382,7 +382,7 @@ Changing material or thickness mid-session applies to the next shape, not shapes
 
 ### Drawing Settings and key guide
 
-Drawing Settings, the presets, and the key guide panel are the [Drawing system](./drawing-system.md#drawing-settings)'s. The player's choices there are kept between sessions of play. The construction tools add these rows to the key guide:
+Drawing Settings, the presets, and the key guide panel are the [Drawing system](./drawing-system.md#drawing-settings)'s. The choices a player makes in Drawing Settings are kept between sessions of play. The construction tools add these rows to the key guide:
 
 | Tool | Keys |
 |------|------|
@@ -401,7 +401,7 @@ Foundations, wall segments, openings, and a foundation's pending removal are fir
 2. Crafting stations
 3. Furniture, storage containers, and other placed objects
 4. Loose items
-5. Trees, rocks, and other things the world grows
+5. Trees, rocks, and other things that stand in the world
 6. Openings (doors/windows)
 7. Wall segments
 8. A pending removal (the part a cut is taking off)
@@ -664,4 +664,4 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 
 A supplement, not part of the spec. Where it and the spec disagree, the spec is right. What the click priority list settles, from the owner.
 
-- **Placed things and loose items take a click before the door or wall they stand against**, from the owner: "its better that loose items select over doors." The small thing in front is what the player is aiming at, so the list puts colonists, stations, furniture and other placed objects, loose items, and trees and rocks above openings, wall segments, a pending removal, and the foundation. Terrain is not selectable.
+- **Placed things and loose items take a click before the door or wall they stand against**, from the owner: "its better that loose items select over doors." The list puts colonists, stations, furniture and other placed objects, loose items, and trees and rocks above openings, wall segments, a pending removal, and the foundation. Among creatures only colonists are selectable, and terrain is not selectable. The reason, chosen in the build, not by the owner: the small thing in front is what the player is aiming at.
