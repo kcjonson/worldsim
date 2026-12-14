@@ -60,7 +60,7 @@ namespace ecs {
 		return found;
 	}
 
-#ifdef DEVELOPMENT_BUILD
+#ifndef NDEBUG
 	void checkPositionsFollowLocations(const World& world) {
 		const std::optional<EntityID> entity = findPositionOffLocation(world);
 		if (!entity) {

@@ -214,7 +214,7 @@ public:
         for (auto& system : systems) {
             system->endTick();
         }
-#ifdef DEVELOPMENT_BUILD
+#ifndef NDEBUG
         checkPositionsFollowLocations(*this);
 #endif
     }

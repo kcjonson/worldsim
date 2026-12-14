@@ -28,8 +28,9 @@ namespace ecs {
 	// The first entity whose Position is not its Location's play-frame value, or that holds one without the other.
 	[[nodiscard]] std::optional<EntityID> findPositionOffLocation(const World& world);
 
-#ifdef DEVELOPMENT_BUILD
-	// Run at the end of every tick: a position written past setPosition aborts the game.
+#ifndef NDEBUG
+	// Run at the end of every tick in Debug builds: a position written past setPosition aborts the game. Not in
+	// RelWithDebInfo, which perf captures time: it visits every positioned entity, tens of microseconds a tick for a colony.
 	void checkPositionsFollowLocations(const World& world);
 #endif
 
