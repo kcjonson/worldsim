@@ -150,6 +150,7 @@ namespace worldview {
 			for (std::size_t index = 0; index < graphs.size(); ++index) {
 				Graph& graph = graphs[index];
 				graphBySerial.emplace(graph.serial, index);
+				graph.streamed = {}; // a kept graph's was a stretch of the uprights replaced below
 				// Section 8.1: the strips follow the footprint and the strip keys, nothing else.
 				const std::uint64_t cutKey = stripCutKey(graph.shape.footprintHash, input.config);
 				if (graph.cut == nullptr || graph.cutKey != cutKey) {

@@ -993,6 +993,10 @@ namespace {
 			}
 			EXPECT_GT(drawing, 0U) << cameraY;
 		}
+		// A sync that cuts the graphs again leaves none a stretch of the cut it replaced.
+		wall({60000, 0}, {70000, 0});
+		sync();
+		EXPECT_EQ(views->streamedStrips(0).count + views->streamedStrips(1).count, 0U);
 		camera.setPosition({-30.0F, -60.0F});
 		frame(24.0F);
 		EXPECT_EQ(graphsInView, 0U);

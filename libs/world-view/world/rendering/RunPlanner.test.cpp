@@ -146,6 +146,8 @@ namespace worldview {
 		planner.reserveOrders(2, 3);
 		EXPECT_EQ(planner.place(4, at(planner, 0.0F), false), 0U) << "the last id below the count";
 #ifndef NDEBUG
+		// The suite's process holds GL and builder-thread fixtures, and a death test that only forks is not safe beside threads.
+		GTEST_FLAG_SET(death_test_style, "threadsafe");
 		EXPECT_DEATH((void)planner.place(5, at(planner, 100.0F), false), "mesh id at or past the mesh count");
 		EXPECT_DEATH(planner.reserveOrders(3, 3), "orders reserved past the mesh count");
 		EXPECT_DEATH(planner.reserveOrders(9, 1), "orders reserved past the mesh count");

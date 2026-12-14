@@ -8,6 +8,7 @@
 #include <cedar/vector/Types.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <limits>
 #include <unordered_set>
@@ -887,6 +888,11 @@ namespace worldview {
 				injectOutline(item.anchorY, ScreenBox{.min = pixelMin, .max = pixelMax}, false);
 
 				flushAnim(); // draw any pending anim behind this strip
+				// Unsigned, so a strip north of the stretch fails this too: either would take another graph's mesh id.
+				assert(
+					upright.strip - wall.firstStrip < walls.streamedStrips(upright.wallGraph).count &&
+					"a wall strip outside the stretch of its graph the frame streamed"
+				);
 				const uint32_t runIndex =
 					planner.place(wall.firstMesh + (upright.strip - wall.firstStrip), planner.cellsOf(pixelMin, pixelMax), small);
 				if (runIndex == runCount) {
