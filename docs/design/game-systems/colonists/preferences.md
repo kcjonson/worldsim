@@ -55,7 +55,7 @@ All sizes are data, per kind, and each is the size at full strength.
 | A good time with it | a like | finishing work in a good mood | a meal eaten in a good mood |
 | It going well | a like | a fine-quality result, a job done unusually fast | a fine meal |
 | Sharing it with someone who likes it | a like | working beside, or being taught by, someone who likes it | eating with someone who loves it |
-| The first few times | a like or a dislike, both more likely than later | the first times at an unfamiliar kind of work | a first taste |
+| The first three times | a like or a dislike, both more likely than later | the first three times at an unfamiliar kind of work | the first three tastes |
 | A bad time with it | a dislike | finishing work while miserable | a meal eaten while miserable |
 | It going badly | a dislike | a ruined craft, an injury on the job | food poisoning |
 | Sharing it with someone who dislikes it | a dislike | working beside someone who hates it | eating with someone who complains |
@@ -71,9 +71,9 @@ Once a colonist holds a preference, moments for its subject move its strength in
 
 ## Budgets
 
-Each colonist has a likes budget and a separate dislikes budget, per kind: the most work likes they can hold, the most food likes, and so on. A colonist whose budget is full for a kind can't gain a new like of that kind until one clears. The same goes for dislikes.
+Each colonist has a likes budget and a separate dislikes budget, per kind: the most work likes they can hold, the most food likes, and so on. The caps are separate so that caring about one kind never crowds out another; a colonist full of food likes still has room to find a job they love. A colonist whose budget is full for a kind can't gain a new like of that kind until one clears. The same goes for dislikes.
 
-Budgets come from backstory and traits, and the starting likes don't have to fill them. A colonist rolled with few work likes and a roomy budget is someone who hasn't found their thing yet, and play can give them one. A child starts with budgets that are almost empty and finds their likes growing up; first times matter most to them, which is why first times count for more.
+Budgets come from backstory and traits, and the starting likes don't have to fill them. A colonist rolled with few work likes and a roomy budget is someone who hasn't found their thing yet, and play can give them one. A child starts with budgets that are almost empty and finds their likes growing up; first times matter most to them, which is why first times count for more. "First" is a colonist's first three times with a subject, counted for life: a long gap doesn't make it new again.
 
 ## What the player sees
 
@@ -94,8 +94,6 @@ Nothing shows how close a colonist is to a new like, because there's no such thi
 ## Open questions
 
 1. Can a moment create a like on a subject whose parent already carries one, or is the parent's like enough?
-2. How long are "the first few times", and does it reset after a long gap?
-3. Are budgets per kind (as written), or one budget across kinds, so a colonist who cares about food cares less about work?
 
 ## Related documents
 
