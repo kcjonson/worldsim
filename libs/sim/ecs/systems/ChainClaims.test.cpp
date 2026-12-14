@@ -28,6 +28,7 @@
 #include "../components/Structure.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
+#include "../components/Traits.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
 #include "AIDecisionSystem.h"
@@ -5111,6 +5112,62 @@ namespace ecs::test {
 		EXPECT_EQ(mealStorageOf(colonist), 0U);
 		EXPECT_EQ(mealItemOf(colonist), berryId);
 		EXPECT_EQ(foodSourceOf(colonist), hashWorldEntity(pilePos, berryId));
+	}
+
+	// Food preference (human/food_to_eat): quality weighs 4 and a metre -0.1, so Good stew (75) is worth 10 m more walk
+	// than Normal berries (50). Stew at 12 m beats berries at 5 m (3 - 1.2 against 2 - 0.5); at 20 m it loses (3 - 2).
+	// A gourmand weighs quality twice: stew at 20 m wins (6 - 2 against 4 - 0.5).
+	TEST_F(HungerWalkTest, BetterFoodIsWorthAboutTenMetresMoreWalk) {
+		assets::AssetDefinition stewDef;
+		stewDef.defName = "MushroomStew";
+		stewDef.label = "Mushroom stew";
+		stewDef.capabilities.carryable = assets::CarryableCapability{1};
+		stewDef.itemProperties = assets::ItemProperties{};
+		stewDef.itemProperties->stackSize = 40;
+		stewDef.itemProperties->massKg = 0.4F;
+		stewDef.itemProperties->edible = assets::EdibleCapability{0.8F, 75.0F, true};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(stewDef));
+		const uint32_t stewId = assets::AssetRegistry::Get().getDefNameId("MushroomStew");
+
+		const glm::vec2 berriesAt{5.0F, 0.0F};
+		const EntityID	near = hungryColonist({0.0F, 0.0F}, 30.0F);
+		const EntityID	far = hungryColonist({0.0F, 40.0F}, 30.0F);
+		const EntityID	gourmand = hungryColonist({0.0F, 80.0F}, 30.0F);
+		world->addComponent<Traits>(gourmand, Traits{.ids = {"gourmand"}});
+		const auto foodAround = [&](EntityID colonist, glm::vec2 at, float stewDistance) {
+			berryPile(at + berriesAt, 2, {colonist});
+			const EntityID stew = world->createEntity();
+			const glm::vec2 stewAt = at + glm::vec2{-stewDistance, 0.0F};
+			world->addComponent<Position>(stew, Position{stewAt});
+			makeLoosePile(*world, stew, stewId, stewAt, 2);
+			remember(colonist, stewAt, "MushroomStew", assets::CapabilityType::Carryable);
+			return stewAt;
+		};
+		const glm::vec2 nearStew = foodAround(near, {0.0F, 0.0F}, 12.0F);
+		foodAround(far, {0.0F, 40.0F}, 20.0F);
+		const glm::vec2 gourmandStew = foodAround(gourmand, {0.0F, 80.0F}, 20.0F);
+
+		decide(near);
+		EXPECT_EQ(mealItemOf(near), stewId);
+		EXPECT_EQ(foodSourceOf(near), hashWorldEntity(nearStew, stewId));
+		decide(far);
+		EXPECT_EQ(mealItemOf(far), berryId);
+		EXPECT_EQ(foodSourceOf(far), hashWorldEntity(glm::vec2{0.0F, 40.0F} + berriesAt, berryId));
+		decide(gourmand);
+		EXPECT_EQ(mealItemOf(gourmand), stewId);
+		EXPECT_EQ(foodSourceOf(gourmand), hashWorldEntity(gourmandStew, stewId));
+
+		// The same trade between storage containers: stew 9.4 m off beats berries 1.4 m off (3 - 0.94 against 2 - 0.14).
+		const EntityID stored = hungryColonist({0.0F, 120.0F}, 30.0F);
+		foodStorageContainer({1.4F, 120.0F}, 4, {stored});
+		const EntityID stewContainer = foodStorageContainer({-9.4F, 120.0F}, 0, {stored});
+		world->getComponent<Inventory>(stewContainer)->addItem("MushroomStew", 2);
+		storageChanged(*world);
+		decide(stored);
+		EXPECT_EQ(mealStorageOf(stored), static_cast<uint64_t>(stewContainer));
+		EXPECT_EQ(mealItemOf(stored), stewId);
+		ASSERT_TRUE(walkUntil([&] { return hunger(stored) >= 95.0F; }));
+		EXPECT_EQ(world->getComponent<Inventory>(stewContainer)->getQuantity("MushroomStew"), 1U) << "the stew is what he ate";
 	}
 
 	// A colonist walking to a bush to gather idly turns hungry beside a storage container and a pile: the bush it was

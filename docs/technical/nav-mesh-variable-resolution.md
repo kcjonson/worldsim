@@ -740,9 +740,10 @@ ever one of those. A need's sources are given the same stand points when they ar
 is a verdict on that target for that colonist, remembered until the label epoch or his belief
 moves, and a target with a live verdict is not asked about again. A need's source is chosen by
 one nearest-of route request over the nearest few remembered sources (by straight line) that
-are connected and have no verdict; the answer's goal is the choice, and a round that finds no
-way puts a verdict on all of them so the next decision asks the next few. "Not connected" is
-not remembered: it costs a compare.
+are connected, have no verdict, and score as well as the query's pick apart from distance;
+the answer's goal is the choice, and a round that finds no way puts a verdict on all of them
+so the next decision asks the next few. "Not connected" is not remembered: it costs a
+compare.
 
 ### 4.7 Snap forward
 
