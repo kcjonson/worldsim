@@ -210,7 +210,7 @@ Colonists start with skills based on backstory:
 - Tier unlocks (inspiration moments)
 - Knowledge transfer (manuals, teaching)
 - Skill decay over time
-- Passion system (learning rate bonus)
+- Faster learning in liked work, slower in disliked ([Preferences](./preferences.md))
 
 ---
 

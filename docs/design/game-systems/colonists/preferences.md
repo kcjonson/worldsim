@@ -1,0 +1,104 @@
+# Preferences
+
+**Status:** Design
+**Created:** 2026-12-14
+
+---
+
+## What it is
+
+Every colonist likes some things and dislikes others. Ana loves butchering, can't stand turnips, and is happiest in a room with a window; Bo has never cared about anything much, until the afternoon he spent training the new dog. Preferences are what make two colonists doing the same day distinguishable. Dwarf Fortress found them the most retold part of a character, ahead of wounds and family (see [Thoughts](./thoughts.md#addendum-prior-work)).
+
+A preference is a like or a dislike. Either is a fact about the colonist, not a meter. It's there or it isn't. It arrives in a single moment (a meal that came out perfectly, an afternoon working beside someone who loves the job) and the player learns of it when it happens.
+
+How a colonist feels about **another colonist** is not a preference. That's an opinion, a score per pair moved by shared events ([Mood](./mood.md#signals-from-other-systems)), because feelings about people rise and fall by degrees in a way feelings about turnips don't.
+
+## What a preference is about
+
+A preference has a **subject**, which is one thing of one kind:
+
+| Kind | Subject is | Example |
+|---|---|---|
+| Work | a row of the [work priorities](./work-priorities.md) tree, at any depth | likes Cooking; dislikes Butchering |
+| Food | a food, or a food group | likes berries; dislikes turnips |
+| Material | a material, or a material group | likes wood; dislikes rough stone |
+| Animal | a species | likes dogs |
+| Room | a kind of room, or a quality of one | likes rooms with windows; dislikes cramped rooms |
+
+Kinds are data: a mod or a later system adds one by adding a kind entry and saying what its subjects are. Where the subjects form a tree (work rows, food groups, material groups), a like on a parent covers everything under it unless something below has its own like or dislike, which wins for that subject. "Likes Cooking, dislikes Butchering" is one colonist, and a fair one.
+
+## What a preference does
+
+Every preference does two things whatever its kind:
+
+- **Mood.** Meeting the subject gives a small good thought, or for a dislike a small bad one: eating the food, working in the room, doing the work, handling the material, being near the animal. It shows in the world first: a colonist hums at the stove, pulls a face at the bowl, sighs on the way to the mop ([Thoughts](./thoughts.md)).
+- **Leaning.** Where a colonist chooses between subjects, a like pulls toward one and a dislike away. It never overrides what the player set and never touches a forbid.
+
+Each kind says what else it does and how the leaning lands:
+
+- **Work.** Leaning is a small score term in selection, under the player's own preference, so it decides between two rows the player set equal. Learning: skill rises faster in liked work, slower in disliked. Speed: liked work goes a little faster, disliked a little slower, one part of the work speed the priorities table's hover breaks down.
+- **Food.** Leaning is which meal a hungry colonist takes when there's a choice within reach, against distance and quality.
+- **Material, Animal, Room.** Mood alone for now, plus leaning wherever a choice is offered later (which bed, which seat at the table).
+
+All sizes are data, per kind.
+
+## Where preferences come from
+
+**Backstory.** A colonist's starting likes and dislikes come from their background: a former ranch hand likes the Animals rows and dogs, a scholar likes Research and quiet rooms. Backstory says what's likely; the roll at spawn, from the colonist's seed, picks.
+
+**Moments in play.** Likes and dislikes change during the game. A moment is a single event that can create one, by chance, for its subject. The shapes are shared across kinds; each kind says what its moments are.
+
+| Moment | Can create | For work | For food |
+|---|---|---|---|
+| A good time with it | a like | finishing work in a good mood | a meal eaten in a good mood |
+| It going well | a like | a fine-quality result, a job done unusually fast | a fine meal |
+| Sharing it with someone who likes it | a like | working beside, or being taught by, someone who likes it | eating with someone who loves it |
+| The first few times | a like or a dislike, both more likely than later | the first times at an unfamiliar kind of work | a first taste |
+| A bad time with it | a dislike | finishing work while miserable | a meal eaten while miserable |
+| It going badly | a dislike | a ruined craft, an injury on the job | food poisoning |
+| Sharing it with someone who dislikes it | a dislike | working beside someone who hates it | eating with someone who complains |
+| A fond or bitter recall | a like or a dislike | | |
+
+A recall is the colonist remembering an old thought ([Thoughts](./thoughts.md)). A fond recall of something is a like-type moment for it, a bitter one a dislike-type moment, one moment each like any other.
+
+Each moment has a chance, in data. Most moments create nothing. The player never sees a chance or a progress bar; they see the moment that landed.
+
+**Clearing.** A like-type moment on a subject the colonist dislikes clears the dislike back to neutral instead of creating a like, and a dislike-type moment on a liked subject clears the like. That's how a colonist grows out of a dislike or sours on something, and it's the only way either goes away.
+
+## Budgets
+
+Each colonist has a likes budget and a separate dislikes budget, per kind: the most work likes they can hold, the most food likes, and so on. A colonist whose budget is full for a kind can't gain a new like of that kind until one clears. The same goes for dislikes.
+
+Budgets come from backstory and traits, and the starting likes don't have to fill them. A colonist rolled with few work likes and a roomy budget is someone who hasn't found their thing yet, and play can give them one. A child starts with budgets that are almost empty and finds their likes growing up; first times matter most to them, which is why first times count for more.
+
+## What the player sees
+
+- A thought when a like or dislike appears or clears, naming the subject: "Bo found he really enjoys training animals."
+- A line in the dossier's Bio for each like and dislike, grouped by kind, with where it came from when there was a moment: "Loves butchering (since the harvest feast)". Backstory likes read as backstory.
+- Work likes also show as a mark in the [priorities table](./work-priorities.md) cell for their row.
+- The behaviour in the world: humming, grumbling, the colonist drifting to what they like when the player has left them a choice.
+
+Nothing shows how close a colonist is to a new like, because there's no such thing as close.
+
+## Data
+
+- Kind entries: the kind's subjects and their tree, what meeting a subject is, its moments, and its effect sizes.
+- Backstory entries name likely likes and dislikes by kind and subject, with weights, and give budget sizes per kind. Traits can widen or narrow a budget.
+- Moment entries: the trigger, the kind and subjects it applies to (any by default), the chance, and whether it makes a like or a dislike.
+- A colonist's likes and dislikes are saved with them: the kind, the subject, like or dislike, and the moment it came from.
+
+## Open questions
+
+1. Is every preference the same strength, or do some colonists love a thing and others only like it? (Strength would be a second fact, still not a meter.)
+2. Can a moment create a like on a subject whose parent already carries one, or is the parent's like enough?
+3. How long are "the first few times", and does it reset after a long gap?
+4. Are budgets per kind (as written), or one budget across kinds, so a colonist who cares about food cares less about work?
+
+## Related documents
+
+- [Work priorities](./work-priorities.md): the table that shows work likes beside the player's own settings
+- [Thoughts](./thoughts.md): the thoughts preferences give, and recall
+- [Mood](./mood.md): opinions of other colonists, and the mood thoughts add to
+- [Attributes](./attributes.md): backstory and traits that seed preferences and budgets
+- [Skills](./skills.md): learning rate
+- [Priority Config](./priority-config.md): the score term work likes add

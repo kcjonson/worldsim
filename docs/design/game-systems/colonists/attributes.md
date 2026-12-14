@@ -48,7 +48,6 @@ Where a colonist lands in a range is what the personality-keyed thoughts read: `
 | Property | Description |
 |----------|-------------|
 | Starter Skill Level | Initial proficiency in each skill |
-| Skill Affinity | Natural talent for specific skills, affects learning rate and fulfillment mood |
 
 See [Skills System](./skills.md) for full skill progression mechanics.
 
@@ -58,14 +57,12 @@ See [Skills System](./skills.md) for full skill progression mechanics.
 
 Each colonist has a procedurally generated backstory affecting:
 - Starting skill levels
-- Skill affinities (what they enjoy)
-- Default work priorities
+- Starting [preferences](./preferences.md): likes and dislikes of work, food, materials, animals, and rooms, and the budgets for gaining more
 - Personality trait tendencies
 
 **Example:** A colonist with a "Farmer" backstory might have:
 - High starting Farming skill
-- Farming affinity (mood boost when farming)
-- Farming work priority boosted by default
+- A like for the Farming rows (mood lift, faster learning, and a lean toward farming work)
 
 ---
 
@@ -110,7 +107,7 @@ These affect capabilities and mood but are not "attributes" per se.
 - [Needs System](./needs.md) — Dynamic needs and mood
 - [AI Behavior](./ai-behavior.md) — How attributes influence decisions
 - [Skills System](./skills.md) — Skill progression and learning
-- [Work Priorities](./work-priorities.md) — How backstory affects work defaults
+- [Preferences](./preferences.md) — Likes and dislikes that backstory seeds
 
 ---
 

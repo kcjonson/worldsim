@@ -19,19 +19,14 @@ The numeric bands of the earlier design (`Critical 30000`, `Needs 10000`, etc.) 
 
 **Important:** There are two distinct priority concepts. Don't confuse them.
 
-### 1. Colonist Work Type Preference (1-9)
+### 1. Colonist work priority
 
-Each colonist has a personal preference for each work category:
+The player sets, per colonist, a priority for each row of the work tree, or forbids it ([Work priorities](./work-priorities.md)). The player sees 1 to 9 (1 first) or on/off; the sim keeps a finer value behind it.
 
-| Colonist | Farming | Hauling | Crafting |
-|----------|---------|---------|----------|
-| Bob | 2 (prefers) | 7 (avoids) | 5 (neutral) |
-| Alice | 6 | 3 | 2 |
-
-- **Lower number = colonist prefers this work**
-- Set per-colonist in the work priorities UI
-- Not implemented yet: no colonist carries a preference and nothing reads one
-- Affects which *type* of work a colonist gravitates toward
+- Forbid removes the row's options from that colonist's selection at every work rung
+- A priority is a score term within the rung the option is on (`committed_work`, `opportunistic_work`); it never moves an option between rungs
+- The colonist's own [preferences](./preferences.md) (likes and dislikes) add a smaller term in the same place
+- Not implemented yet: no colonist carries a priority or a preference and nothing reads one
 
 ### 2. Goal Priority (Buildings/Entities)
 
@@ -51,13 +46,15 @@ AI arbitration is a `(tier, score)` key, not a single float. Within the same tie
 
 ```
 score = distanceFactor          // dominant; 300*max(0,1-d/60), nearest source wins
+      + workPriority            // the player's priority for the row (see section 1)
+      + workPreference          // the colonist's like or dislike for the row
       + skillBonus              // colonist's skill level for this work type
       + goalPriority adjustment // urgent storage etc., within-tier lift only
       + taskAgeBonus            // stale tasks slowly rise
       + hysteresisBonus         // +50 on the current in-progress option only
 ```
 
-Work whose root goal is a craft or a build is classified on `committed_work`, not scored higher within `opportunistic_work`. Work type preference (1-9) affects within-tier ordering for `opportunistic_work`.
+Work whose root goal is a craft or a build is classified on `committed_work`, not scored higher within `opportunistic_work`. The work priority and the colonist's preference order options within `committed_work` and `opportunistic_work`, never across rungs.
 
 ---
 
@@ -242,4 +239,4 @@ work order), not in a bonus value.
 - [Task Registry System](./task-registry.md) — Where priorities are used
 - [Task Generation Architecture](../../technical/task-generation-architecture.md) — When priorities are calculated
 - [Task Chains](./task-chains.md) — Multi-step tasks and chain bonus
-- [Work Priorities](./work-priorities.md) — User-facing 1-9 priority system
+- [Work Priorities](./work-priorities.md) — The player's per-colonist work priorities table

@@ -451,7 +451,7 @@ rung ([Queries and chains](../../../technical/queries-and-chains.md#work)).
 ## Related Documents
 
 - [Task Registry](./task-registry.md) — How tasks are generated from work types
-- [Work Priorities](./work-priorities.md) — Per-colonist work preferences UI
+- [Work Priorities](./work-priorities.md) — The player's per-colonist work priorities table
 - [Skills](./skills.md) — Skill requirements for work types
 - [Entity Capabilities](../world/entity-capabilities.md) — Capabilities that trigger tasks
 - [Task Chains](./task-chains.md) — Multi-step task definitions
