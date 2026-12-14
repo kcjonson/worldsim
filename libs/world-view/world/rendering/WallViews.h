@@ -107,6 +107,12 @@ namespace worldview {
 		std::size_t stepsBehind = 0;
 	};
 
+	/// The strips of a graph a frame's stream holds: `count` consecutive strips of its cut from `first` on.
+	struct WallStripStretch {
+		std::uint32_t first = 0;
+		std::uint32_t count = 0;
+	};
+
 	/// One graph's view at one level, as a LevelBuilder names it. The snapshot is everything the build reads at the
 	/// reference level's density, shared and never written; the build takes its own copy at `pixelsPerMeter`.
 	struct WallViewKey {
@@ -154,8 +160,9 @@ namespace worldview {
 		/// WorldDepthGather::gather; they stay valid until the next sync.
 		[[nodiscard]] std::span<const std::span<const assets::Upright>> beginFrame(const WallViewsFrame& input);
 
-		/// How many strips the graph an upright names is cut into.
-		[[nodiscard]] std::uint32_t stripCount(std::uint32_t graph) const;
+		/// The stretch of the graph an upright names that beginFrame put in the stream. A graph numbers its strips'
+		/// planner meshes over these alone: the rest of its cut is not in the count the planner is sized by.
+		[[nodiscard]] WallStripStretch streamedStrips(std::uint32_t graph) const;
 
 		/// A strip of a graph in view, in the view the frame draws it from: its chunk, index range, and box in metres
 		/// from the graph's origin. Null where the view draws nothing in that strip.
@@ -208,6 +215,8 @@ namespace worldview {
 			std::uint64_t							cutKey = 0;
 			/// One a strip of the cut, in its order: ascending anchor.
 			std::vector<assets::Upright> uprights;
+			/// The stretch of `uprights` the last beginFrame put in the stream; none when it gave the graph no stretch.
+			WallStripStretch streamed;
 			/// Per chunk of the level it draws, the last frame a strip of it drew.
 			std::vector<std::uint64_t> chunkFrames;
 			/// Per level: what the view's strips and place follow (shape, cut, lift, wall height, density), and that with

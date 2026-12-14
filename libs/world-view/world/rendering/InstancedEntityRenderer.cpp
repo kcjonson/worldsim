@@ -701,9 +701,10 @@ namespace worldview {
 		const uint32_t		   slotBound = (assets::AssetRegistry::Get().templateCount() + 1) * static_cast<uint32_t>(assets::kMaxDetailLevels);
 		LevelStats			   levelStats{.screenPixelsPerMeter = scale};
 		const cedar::Vec2 screenOffset{halfViewW - (camX * scale), halfViewH - (camY * scale)};
-		// Each parts item's layout in the stream, and each wall graph, numbers its strips' planner mesh ids on from the
-		// template slots at its first strip, so the bound grows only with the strips in view (rotatable-placed-items
-		// 9.2, walls-with-height 8.3).
+		// The strips' planner mesh ids go on from the template slots, and stripUprights bounds them: a layout numbers
+		// its every strip at its first strip in the stream, where a whole item of it is (the gather keeps or culls an
+		// item's strips together), and a wall graph numbers only the stretch of its strips the stream holds, never its
+		// whole cut. So the count grows only with the strips in view (rotatable-placed-items 9.2, walls-with-height 8.3).
 		planner.beginFrame(ctx.viewportWidth, ctx.viewportHeight, slotBound + stripUprights);
 		uint32_t nextStripMesh = slotBound;
 		runCount = 0;
@@ -861,13 +862,14 @@ namespace worldview {
 				}
 				WallFrame& wall = wallFrames[upright.wallGraph];
 				if (wall.frame != frameIndex) {
-					// In the stored order, ascending anchor, as the stream brings them, so each strip ranks after the
-					// strips of its graph it shares cells with and stays in their layer.
+					// The graph's strips in the stream, in the stored order, ascending anchor, as the stream brings them, so
+					// each strip ranks after the strips of its graph it shares cells with and stays in their layer.
+					const WallStripStretch streamed = walls.streamedStrips(upright.wallGraph);
 					wall.frame = frameIndex;
+					wall.firstStrip = streamed.first;
 					wall.firstMesh = nextStripMesh;
-					const uint32_t strips = walls.stripCount(upright.wallGraph);
-					planner.reserveOrders(wall.firstMesh, strips);
-					nextStripMesh += strips;
+					planner.reserveOrders(wall.firstMesh, streamed.count);
+					nextStripMesh += streamed.count;
 				}
 				const WallViewStrip* strip = walls.strip(upright.wallGraph, upright.strip);
 				if (strip == nullptr) {
@@ -885,7 +887,8 @@ namespace worldview {
 				injectOutline(item.anchorY, ScreenBox{.min = pixelMin, .max = pixelMax}, false);
 
 				flushAnim(); // draw any pending anim behind this strip
-				const uint32_t runIndex = planner.place(wall.firstMesh + upright.strip, planner.cellsOf(pixelMin, pixelMax), small);
+				const uint32_t runIndex =
+					planner.place(wall.firstMesh + (upright.strip - wall.firstStrip), planner.cellsOf(pixelMin, pixelMax), small);
 				if (runIndex == runCount) {
 					if (runCount == runs.size()) {
 						runs.emplace_back();

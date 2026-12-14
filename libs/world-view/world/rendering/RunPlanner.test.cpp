@@ -137,6 +137,21 @@ namespace worldview {
 		EXPECT_FALSE(planner.neighbours(middle, left));
 	}
 
+	// A frame's mesh ids are below the count it began with, the count itself and not the power of two the keys round
+	// it up to: 5 meshes leave three spare places in the order table, and an id that lands in one is still refused.
+	// Without the assert an id past the table reads and writes outside it.
+	TEST(RunPlanner, AMeshIdAtOrPastTheFramesCountIsRefused) {
+		RunPlanner planner;
+		planner.beginFrame(1000, 400, 5);
+		planner.reserveOrders(2, 3);
+		EXPECT_EQ(planner.place(4, at(planner, 0.0F), false), 0U) << "the last id below the count";
+#ifndef NDEBUG
+		EXPECT_DEATH((void)planner.place(5, at(planner, 100.0F), false), "mesh id at or past the mesh count");
+		EXPECT_DEATH(planner.reserveOrders(3, 3), "orders reserved past the mesh count");
+		EXPECT_DEATH(planner.reserveOrders(9, 1), "orders reserved past the mesh count");
+#endif
+	}
+
 	TEST(RunPlanner, ANewFrameStartsEmpty) {
 		RunPlanner planner;
 		planner.beginFrame(1000, 400, 2);
