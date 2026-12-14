@@ -45,7 +45,8 @@ TEST(GroundSpeedModifiersTest, DuplicatesTakeTheLastNameAndMissingOrBadValuesWal
 	registry.clearDefinitions();
 	registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Game);
 	// The validator reports what this test breaks on purpose and nothing else: the four bad modifiers, the
-	// second Sand def, and the four grasses no def paints.
+	// Sand def the validator visits second (directory order, so either), and the four grasses no def paints.
+	// The resolver sorts names itself, so the pace below does not depend on that order.
 	int badModifiers = 0;
 	int duplicates = 0;
 	int unpainted = 0;
@@ -55,7 +56,7 @@ TEST(GroundSpeedModifiersTest, DuplicatesTakeTheLastNameAndMissingOrBadValuesWal
 		}
 		if (issue.field == "speedModifier") {
 			++badModifiers;
-		} else if (issue.field == "surface" && issue.defName == "Ground_SandB") {
+		} else if (issue.field == "surface" && (issue.defName == "Ground_SandA" || issue.defName == "Ground_SandB")) {
 			++duplicates;
 		} else if (issue.field == "surface" && issue.defName.empty()) {
 			++unpainted;
