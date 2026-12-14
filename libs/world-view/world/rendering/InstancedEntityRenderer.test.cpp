@@ -1,7 +1,8 @@
 // The parts item draw path on the null backend (rotatable-placed-items 10): the renderer's first frame builds every
 // view it draws before it draws, so nothing waits on the builder; the placement ghost and the installed item share one
 // view cache; a view config change swaps each view once its replacement is up; and a stream record made before a
-// registry clear is never read.
+// registry clear is never read. And the whole upright pass over walls partly in view (walls-with-height 8.3): the
+// strips' planner meshes stay within the count the stream gives.
 
 #include "world/rendering/InstancedEntityRenderer.h"
 
@@ -11,21 +12,30 @@
 
 #include <assets/AssetBootstrap.h>
 #include <assets/AssetRegistry.test.h>
+#include <assets/ConstructionRegistry.h>
 #include <assets/ItemView.h>
 #include <assets/PartsAsset.test.h>
+#include <assets/ViewConfig.h>
 #include <assets/placement/DrawBound.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/RenderContext.h>
 #include <assets/placement/WorldDepthSort.h>
 #include <cedar/utils/Log.h>
+#include <construction/ConstructionWorld.h>
+#include <core/Vec2i64.h>
 #include <world/camera/WorldCamera.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -492,4 +502,150 @@ TEST_F(ItemFirstFrameTest, ARecordFromBeforeAClearIsNeverRead) {
 	EXPECT_EQ(frame(3.0F).itemDrawCalls, 0U) << "the stale records are skipped, not read";
 	placeBoxes({0.0, 45.0});
 	EXPECT_GE(frame(3.0F).itemDrawCalls, 1U);
+}
+
+namespace {
+
+	// The upright pass as EntityRenderer::render runs it, on the null backend: the wall views' frame, the gather over
+	// their stretches and the records, and the walk, sized by the gather's count of strips.
+	class WallStreamTest : public ItemFirstFrameTest {
+	  protected:
+		void SetUp() override {
+			ItemFirstFrameTest::SetUp();
+			cedar::Primitives::setViewport(kStreamViewportWidth, kStreamViewportHeight);
+			assets::ConstructionRegistry::Get().clear();
+			const std::filesystem::path shipped = test_support::repoRoot() / "assets" / "config";
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((shipped / "construction").string()));
+			const assets::ViewConfigRead read = assets::readViewConfig(shipped, "rendering/view.xml");
+			ASSERT_TRUE(read.config.has_value());
+			config = *read.config;
+			builtWalls = std::make_unique<worldview::WallViews>();
+		}
+
+		void TearDown() override {
+			builtWalls.reset(); // its meshes go while the backend is there
+			assets::ConstructionRegistry::Get().clear();
+			ItemFirstFrameTest::TearDown();
+		}
+
+		void buildWall(geometry::Vec2i64 from, geometry::Vec2i64 to) {
+			const construction::SegmentCommitResult result =
+				world.commitSegment(from, to, "Wood", "Standard", construction::kInvalidFoundation, world.version());
+			ASSERT_TRUE(result.ok());
+			world.setSegmentState(result.id, construction::FoundationState::Built);
+		}
+
+		// One frame with the camera over `at`, at the density of the walls' reference level, so every graph draws the
+		// view it was built with and nothing waits on a builder.
+		worldview::RenderStats frameOver(glm::vec2 at) {
+			builtWalls->sync({
+				.world = world,
+				.config = config,
+				.viewRevision = 1,
+				.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
+			});
+			world::WorldCamera camera;
+			camera.setPosition({at.x, at.y});
+			camera.setZoom(kReferenceDensity / kPixelsPerMeter);
+			const assets::PlacementExecutor					 executor(assets::AssetRegistry::Get());
+			const std::unordered_set<world::ChunkCoordinate> processed;
+			const assets::DrawBound							 bound = assets::DrawBound::everywhere();
+			const assets::RenderContext						 context{
+									 .executor = executor,
+									 .processedChunks = processed,
+									 .dynamicEntities = &records,
+									 .camera = camera,
+									 .viewportWidth = kStreamViewportWidth,
+									 .viewportHeight = kStreamViewportHeight,
+									 .pixelsPerMeter = kPixelsPerMeter,
+									 .frameCounter = 0,
+									 .drawBound = bound,
+			 };
+			worldview::RenderStats	stats;
+			worldview::UploadBudget uploads;
+			const std::span<const std::span<const assets::Upright>> stretches = builtWalls->beginFrame({
+				.camera = camera,
+				.viewportWidth = kStreamViewportWidth,
+				.viewportHeight = kStreamViewportHeight,
+				.pixelsPerMeter = kPixelsPerMeter,
+				.uploads = uploads,
+			});
+			wallStripsInStream = 0;
+			for (const std::span<const assets::Upright>& stretch : stretches) {
+				wallStripsInStream += stretch.size();
+			}
+			gather.gather(context, stretches, sorted);
+			renderer->emitSorted(sorted, gather.stripUprightCount(), context, stats, uploads, *builtWalls);
+			builtWalls->endFrame();
+			return stats;
+		}
+
+		// 30 m by 10 m of the world at the reference density.
+		static constexpr int   kStreamViewportWidth = 720;
+		static constexpr int   kStreamViewportHeight = 240;
+		static constexpr float kReferenceDensity = 24.0F;
+
+		construction::ConstructionWorld		  world;
+		assets::ViewConfig					  config;
+		std::unique_ptr<worldview::WallViews> builtWalls;
+		assets::WorldDepthGather			  gather;
+		std::vector<assets::DepthSortItem>	  sorted;
+		std::size_t							  wallStripsInStream = 0;
+	};
+
+} // namespace
+
+// Three walls 45 m long, two south for one east and 10 m apart, with the view's 10 m of rows across them, and a box
+// standing in each gap: under a third of each wall's strips are in the stream. The planner is sized by the strips in
+// the stream, so a graph numbers its planner meshes over its stretch of them; numbered over its whole cut the ids
+// pass that count, and past the planner's table once enough graphs are partly in view, as these are. Each wall's
+// strips in view are consecutive strips of a chunk that rank in the stored order, so a chunk drawn is one ranged draw,
+// wherever along the walls the camera is, and again after a frame with no wall in it.
+TEST_F(WallStreamTest, WallsPartlyInViewNumberOnlyTheirStripsInTheStream) {
+	for (const std::int64_t east : {-10000, 0, 10000}) {
+		buildWall({east, 0}, {east + 20000, 40000});
+	}
+	renderer = std::make_unique<worldview::InstancedEntityRenderer>();
+	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+	const auto			   overTheWalls = [](float row) { return glm::vec2{row * 0.5F, row}; };
+	for (const float row : {5.0F, 20.0F, 35.0F}) {
+		for (const float gap : {-5.0F, 5.0F}) {
+			const assets::ItemLayout* layout = registry.stripLayout(box, assets::turnQuantaFromDegrees(gap < 0.0F ? 0.0 : 35.0));
+			const glm::vec2			  position = overTheWalls(row) + glm::vec2{gap, 0.0F};
+			for (uint32_t strip = 0; strip < layout->layout.strips.size(); ++strip) {
+				assets::PlacedEntity record;
+				record.templateId = box;
+				record.position = position;
+				record.anchorY = position.y + layout->layout.strips[strip].anchorLocalY;
+				record.itemLayout = layout;
+				record.strip = strip;
+				record.layoutGeneration = registry.generation();
+				records.push_back(record);
+			}
+		}
+	}
+
+	for (const float row : {5.0F, 20.0F, 35.0F, -40.0F, 12.0F}) {
+		SCOPED_TRACE(row);
+		const worldview::RenderStats	 stats = frameOver(overTheWalls(row));
+		const worldview::WallViewsReport report = builtWalls->report();
+		ASSERT_EQ(report.graphs.size(), 3U);
+		if (row < 0.0F) {
+			EXPECT_EQ(wallStripsInStream, 0U);
+			EXPECT_EQ(stats.uprightDrawCalls, 0U);
+			continue;
+		}
+		std::size_t cut = 0;
+		for (const worldview::WallGraphReport& graph : report.graphs) {
+			cut += graph.strips;
+		}
+		ASSERT_GT(wallStripsInStream, 0U);
+		ASSERT_LT(wallStripsInStream * 3, cut) << "a stretch of each wall, not the whole of it";
+		EXPECT_GT(report.stripsDrawn, 0U);
+		EXPECT_GE(report.chunksDrawn, 3U) << "every wall draws";
+		EXPECT_EQ(stats.uprightDrawCalls - stats.itemDrawCalls, report.chunksDrawn) << "one ranged draw a chunk";
+		if (row != 12.0F) {
+			EXPECT_GE(stats.itemDrawCalls, 1U) << "the boxes in this row's gaps";
+		}
+	}
 }

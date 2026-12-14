@@ -124,7 +124,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 71. Open Tasks: the bench's craft row reads "Blocked: nowhere to stand - move what is in the way", its feeder rows "Blocked: nowhere to stand - needs 1", and Bob does other work.
 72. Wait half a minute: no second toast.
 73. Click the wall: its panel opens.
-74. Click Demolish: once Bob has torn the wall down, the badge and the panel note go, no toast shows, and Bob goes back to crafting (`what=stations` `completed` rises).
+74. Click Demolish segment: once Bob has torn the wall down, the badge and the panel note go, no toast shows, and Bob goes back to crafting (`what=stations` `completed` rises).
 75. `spawn?def=TestPartsBox&at=<UX>,<UY+0.75>&n=1&scatter=0`, into the bench's strip: a 400 naming "Blocks another item".
 76. `walls?pts=<UX+4>,<UY+0.7>;<UX+6>,<UY+0.7>&host=0&built=1`: a second wall, 4 m east.
 77. `spawn?def=TestPartsStation&at=<UX+5>,<UY>&n=1&scatter=0&turn=0`, its strip across that wall: a 400 naming "No room to use it".

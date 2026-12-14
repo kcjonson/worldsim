@@ -18,6 +18,7 @@ namespace worldview {
 			drawOfLayer[order].clear();
 		}
 		meshOfOrder.clear();
+		meshLimit = meshCount;
 		meshBound = std::bit_ceil(std::max(meshCount, 1U));
 		meshShift = static_cast<uint32_t>(std::countr_zero(meshBound));
 		assert(meshBound <= OverlapGrid::kMaxRunKey / 2);
@@ -34,6 +35,7 @@ namespace worldview {
 	}
 
 	uint32_t RunPlanner::orderOf(uint32_t mesh) {
+		assert(mesh < meshLimit && "RunPlanner: a mesh id at or past the mesh count of its frame");
 		uint32_t order = orderOfMesh[mesh];
 		if (order == kNone) {
 			order = static_cast<uint32_t>(meshOfOrder.size());
@@ -49,6 +51,7 @@ namespace worldview {
 	}
 
 	void RunPlanner::reserveOrders(uint32_t firstMesh, uint32_t count) {
+		assert(firstMesh <= meshLimit && count <= meshLimit - firstMesh && "RunPlanner: orders reserved past the mesh count of its frame");
 		if (count == 0 || orderOfMesh[firstMesh] != kNone) {
 			return;
 		}

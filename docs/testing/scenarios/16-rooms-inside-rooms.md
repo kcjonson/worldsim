@@ -37,7 +37,7 @@ rooms; everything is read off the toasts, the overlay, and the room panel.
 
 4. Click inside the inner room (`/api/input?ev=click,x,y`, logical pixels; see the README's input row for reading them off a screenshot): its panel, bottom left, shows 1.0 m2.
 
-5. Click the outer room's floor, away from the inner loop: its panel shows 24.0 m2.
+5. Click the outer room's floor, away from the inner loop: its panel shows 24.0 m2, "Wall material: Wood", "Openings: none", and "Floor material: Wood", and `/api/ui/lint` reads `"count":0`.
 
 6. Move the camera to the second spot, build the inner loop first and the outer loop second, same parameters: the toasts, names, and clicks come out as in steps 1 to 5, and the inner room keeps the name it got first.
 

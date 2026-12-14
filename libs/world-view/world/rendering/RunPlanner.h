@@ -20,7 +20,8 @@ namespace worldview {
 
 class RunPlanner {
   public:
-	/// Start a frame over a viewport of this many logical pixels, for meshes numbered below meshCount.
+	/// Start a frame over a viewport of this many logical pixels, for meshes numbered below meshCount: every mesh
+	/// id the frame places or reserves is below it (asserted), since the keys and the order table are sized by it.
 	void beginFrame(int viewportWidth, int viewportHeight, uint32_t meshCount);
 
 	/// The screen cells a footprint covers (OverlapGrid::cellsOf).
@@ -65,6 +66,7 @@ class RunPlanner {
 	OverlapGrid all;
 	OverlapGrid large;
 
+	uint32_t meshLimit = 0; // the frame's mesh count: its mesh ids are below this
 	uint32_t meshBound = 1;
 	uint32_t meshShift = 0;
 	uint32_t maxLayer = 0;
