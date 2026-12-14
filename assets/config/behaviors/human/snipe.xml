@@ -51,5 +51,5 @@
   </query>
 
   <!-- One remark, a quarter of a game minute. -->
-  <action id="snipe" label="Snipe" seconds="0.25" hands="any" interruptable="true"/>
+  <action id="snipe" label="Snipe" seconds="15" hands="any" interruptable="true"/>
 </behavior>

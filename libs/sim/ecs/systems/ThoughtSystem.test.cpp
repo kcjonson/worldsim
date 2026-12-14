@@ -84,7 +84,7 @@ namespace ecs::test {
 		}
 
 		void advanceGameHours(float hours) {
-			time->skipTime(hours * 60.0F);
+			time->skipTime(hours * kSimulationSecondsPerGameHour);
 			world.update(0.0F);
 		}
 
@@ -434,7 +434,7 @@ namespace ecs::test {
 	TEST_F(ThoughtSystemTest, RepeatAfterTheTimerRanOutIsANewThought) {
 		const ThoughtHandle first = give("stubbed_toe");
 		const double		expiry = time->simulationSeconds() + kSimulationSecondsPerGameHour;
-		time->skipTime(90.0F);
+		time->skipTime(90.0 * 60.0);
 		const ThoughtHandle repeat = give("stubbed_toe");
 		EXPECT_NE(repeat.thought, first.thought);
 
@@ -613,11 +613,11 @@ namespace ecs::test {
 		world.removeComponent<Attributes>(unknowable);
 
 		world.getComponent<Attributes>(steady)->sanity = 4.0F;
-		time.skipTime(14.0F);
+		time.skipTime(14.0 * 60.0);
 		world.update(0.0F);
 		EXPECT_TRUE(isHeld(*findThought(*world.getComponent<Thoughts>(steady), held.thought))) << "not checked again until 15 game minutes";
 
-		time.skipTime(1.0F);
+		time.skipTime(60.0);
 		world.update(0.0F);
 		const Thoughts& record = *world.getComponent<Thoughts>(steady);
 		ASSERT_EQ(record.record.size(), 2U);
@@ -626,7 +626,7 @@ namespace ecs::test {
 		EXPECT_EQ(record.record[1].eventType, rules.type("wobbly")) << "its <ends> thought";
 
 		for (int check = 0; check < 10; ++check) {
-			time.skipTime(15.0F);
+			time.skipTime(15.0 * 60.0);
 			world.update(0.0F);
 		}
 		EXPECT_EQ(heldMoodTotal(*world.getComponent<Thoughts>(unknowable)), 4.0F) << "Unknown keeps it held";
@@ -661,7 +661,7 @@ namespace ecs::test {
 		EXPECT_EQ(record.record[1].subject, river) << "about what the ended thought was about";
 
 		thoughts.create({.colonist = who, .eventType = rules.type("sunburnt")});
-		time.skipTime(60.0F);
+		time.skipTime(kSimulationSecondsPerGameHour);
 		world.update(0.0F);
 		ASSERT_EQ(world.getComponent<Thoughts>(who)->record.size(), 4U);
 		EXPECT_EQ(world.getComponent<Thoughts>(who)->record[3].eventType, rules.type("dried_off"));
@@ -828,7 +828,7 @@ namespace ecs::test {
 		const EntityID reused = world.createEntity();
 		ASSERT_EQ(getIndex(reused), getIndex(toilet)) << "the slot is reused under a new generation";
 
-		time.skipTime(15.0F);
+		time.skipTime(15.0 * 60.0);
 		world.update(0.0F);
 		const Thoughts& record = *world.getComponent<Thoughts>(who);
 		EXPECT_FALSE(isHeld(*findThought(record, aboutToilet.thought))) << "its subject is gone, so its cause has passed";

@@ -36,15 +36,11 @@ float clampStepSpeed(float speed, float distance, float scaledDt, bool fastForwa
 }  // namespace
 
 void MovementSystem::update(float deltaTime) {
-    // Movement runs on game time: PhysicsSystem scales the integration step by the same factor, and
-    // a route's step is spent along it so fast-forward can't overshoot a waypoint; the direct
-    // movement below caps its step the same way (see clampStepSpeed). At 1x and in tests without a
-    // TimeSystem, timeScale is 1.0.
-    float timeScale = 1.0F;
-    if (auto* timeSystem = world->tryGetSystem<TimeSystem>()) {
-        timeScale = timeSystem->effectiveTimeScale();
-    }
-    const float scaledDt = deltaTime * timeScale;
+    // Walking runs at the player's speed alone, never the clock rate, so it keeps its on-screen pace
+    // (game-clock.md, Walking is the exception). PhysicsSystem scales the integration step by the same
+    // factor, and a route's step is spent along it so fast-forward can't overshoot a waypoint; the direct
+    // movement below caps its step the same way (see clampStepSpeed).
+    const float scaledDt = deltaTime * world->getSystem<TimeSystem>().speedScale();
     const bool  fastForward = scaledDt > deltaTime;
     const NavigationSystem* nav = world->tryGetSystem<NavigationSystem>();
 

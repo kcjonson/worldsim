@@ -160,8 +160,7 @@ namespace ecs {
 			every.fill(sightMm);
 			return every;
 		}
-		const TimeSystem*			   time	   = world->tryGetSystem<TimeSystem>();
-		const std::int64_t			   clockMs = time != nullptr ? std::llround(time->simulationSeconds() * 1000.0) : 0;
+		const std::int64_t			   clockMs = std::llround(world->getSystem<TimeSystem>().walkingSeconds() * 1000.0);
 		const geometry::ForestTunables forest  = tunables.forest();
 		std::vector<const vision::PlacedOccluder*> placed;
 		if (const vision::PlacedOccluderIndex* index = placedIndex()) {
@@ -173,7 +172,7 @@ namespace ecs {
 			bodies.push_back({
 				.centre		 = ring->centre,
 				.widthFactor = geometry::forestWidthFactor(ring->perimeterMm, forest),
-				.arrival	 = time != nullptr ? geometry::forestArrivalFraction(clockMs, ring->arrivedMs, forest) : geometry::kFractionOne,
+				.arrival	 = geometry::forestArrivalFraction(clockMs, ring->arrivedMs, forest),
 			});
 		}
 		return rangesFrom(sightMm, forestDepthOf(centre, sightMm, bodies, forest));
@@ -240,10 +239,8 @@ namespace ecs {
 		}
 		m_frameCounter = 0;
 		m_sightingTime.reset();
-		// A world with no clock stamps no sighting, so it has no pass time either.
-		if (const auto* time = world->tryGetSystem<TimeSystem>()) {
-			m_lastPassAt = time->simulationSeconds();
-		}
+		const TimeSystem& time = world->getSystem<TimeSystem>();
+		m_lastPassAt			= time.simulationSeconds();
 
 		// The kind thresholds go to both indices first: the wall index rebuilds when its threshold
 		// moved, the placed index re-decides its kinds.
@@ -261,18 +258,16 @@ namespace ecs {
 		// Register terrain definitions on first update
 		ensureTerrainDefinitionsRegistered();
 
-		// The clock arrivals are read against, and how long until the next pass in sim time: the
-		// measured frame interval times the interval's frames times the game's speed.
-		// A ring's arrival advances only with the clock: with no clock every ring has arrived, and while
-		// the game is paused an arriving ring keeps no build due, since the next build would be the same.
-		const TimeSystem*		 time			 = world->tryGetSystem<TimeSystem>();
-		const std::int64_t		 clockMs		 = time != nullptr ? std::llround(time->simulationSeconds() * 1000.0) : 0;
-		const double			 timeScale		 = time != nullptr ? static_cast<double>(time->effectiveTimeScale()) : 1.0;
-		const bool						clockRuns		= time != nullptr && timeScale > 0.0;
+		// The walking clock arrivals are read against, and how long until the next pass in walking time: the
+		// measured frame interval times the interval's frames times the player's speed, never the clock rate.
+		// While the game is paused an arriving ring keeps no build due, since the next build would be the same.
+		const std::int64_t		 clockMs		 = std::llround(time.walkingSeconds() * 1000.0);
+		const double			 timeScale		 = static_cast<double>(time.speedScale());
+		const bool						clockRuns		= timeScale > 0.0;
 		const double					intervalSeconds = static_cast<double>(deltaTime) * static_cast<double>(m_updateInterval) * timeScale;
 		const geometry::ForestTunables forest			= tunables.forest();
 		const auto						arrivalOf		= [&](const vision::PlacedOccluder& ring) {
-			   return time != nullptr ? geometry::forestArrivalFraction(clockMs, ring.arrivedMs, forest) : geometry::kFractionOne;
+			   return geometry::forestArrivalFraction(clockMs, ring.arrivedMs, forest);
 		};
 
 		// Scratch reused across observers to avoid per-observer allocation.

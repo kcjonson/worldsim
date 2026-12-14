@@ -3,7 +3,7 @@
 <behavior id="sleeping" label="Sleeping">
   <need id="energy" label="Energy" seek="30" urgent="20" critical="10">
     <!-- Held while he sleeps, which pays it back as it goes. -->
-    <drains perGameMinute="0.05"><rate when="asleep" multiply="0"/></drains>
+    <drains perGameMinute="0.073"><rate when="asleep" multiply="0"/></drains>
     <satisfiedBy chain="sleep"/>
   </need>
 
@@ -24,7 +24,7 @@
     <weigh fact="distance" by="-1"/>
   </query>
 
-  <action id="sleep" label="Sleep" seconds="480" hands="any" interruptable="true" pays="along" asleep="true">
+  <action id="sleep" label="Sleep" seconds="28800" hands="any" interruptable="true" pays="along" asleep="true">
     <restore need="energy" amount="100" scaleBy="sleep_quality"/>
   </action>
 </behavior>

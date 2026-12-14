@@ -246,12 +246,13 @@ namespace assets {
 	enum class ActionDuration : uint8_t { Seconds, FromDurability, FromJob, OpenEnded };
 
 	/// `workFrom="job"`: the station's current job's work amount, worked at this fixed rate whatever the crafter.
-	inline constexpr float kJobWorkTicksPerSecond = 100.0F;
+	inline constexpr float kJobWorkTicksPerGameMinute = 100.0F;
 
-	/// The seconds a job of `workAmount` work ticks takes at that rate: a craft action's duration, and the work time
-	/// the crafting dialog shows for a recipe.
+	/// The game seconds a job of `workAmount` work ticks takes at that rate: a craft action's duration, and the work
+	/// time the crafting dialog shows for a recipe.
 	[[nodiscard]] constexpr float jobWorkSeconds(float workAmount) {
-		return workAmount / kJobWorkTicksPerSecond;
+		constexpr float kGameSecondsPerMinute = 60.0F;
+		return workAmount / kJobWorkTicksPerGameMinute * kGameSecondsPerMinute;
 	}
 
 	enum class Hands : uint8_t { Any, Free };

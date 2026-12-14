@@ -40,5 +40,5 @@
   </query>
 
   <!-- A spell of moping, 5 game minutes. -->
-  <action id="mope" label="Mope" seconds="5" hands="any" interruptable="true"/>
+  <action id="mope" label="Mope" seconds="300" hands="any" interruptable="true"/>
 </behavior>

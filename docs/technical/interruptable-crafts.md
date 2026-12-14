@@ -1,6 +1,8 @@
 # Interruptable crafts
 
-Status: Spec, not built. [What is built today](#what-is-built-today) is the starting point.
+Status: partly built. Build order steps 1, 2, 3, and 6 are in (WOR-1385 for 1 to 3, with the ladder's rule 9 and
+the armful's rule 12); the crafter's hold, cancelling, and the player-facing output are not. [What is built
+today](#what-is-built-today) is the starting point the spec was written from.
 Created: 2026-11-13
 Epic: WOR-822 (Interruptable crafts: saved progress, what interrupts, and the crafter's hold on the
 station)
@@ -16,7 +18,9 @@ how sleep pays out when it is cut short, and what the player sees.
 
 ## What is built today
 
-Read from the code on `main` at 0b12648a.
+Read from the code on `main` at 0b12648a. The craft has since moved to data: it is the `craft` work entry's
+`craft_at_station` chain (`assets/config/work/crafting.xml`), whose `do` performs the `craft` action and names the
+station's Slot claim, and `startCraftAction`, `recordCraftSlotClaim`, and the Craft task type are deleted.
 
 - **A craft is one action.** `Action::Craft` runs for `RecipeDef::workAmount / 100` seconds (0.9 s
   for a Storage Box, 1.2 s for a shelf, 5 s for an axe) and is not interruptable. Its progress is
@@ -44,7 +48,7 @@ Read from the code on `main` at 0b12648a.
   the Build action has no duration and adds work each tick. A builder who stops loses nothing and
   anyone may continue. The Build and Deconstruct actions are still non-interruptable, so a builder
   on a large blueprint cannot leave it even for a critical need.
-- **Sleep pays at the end.** 480 s (8 game hours), restoring `60 * quality` energy on completion. Quality is the
+- **Sleep pays at the end.** 28800 s (8 game hours), restoring `60 * quality` energy on completion. Quality is the
   `sleep_quality` fact of where the `human/sleep` chain lies down: 0.5 on the ground where the colonist
   stands, 1.0 at a sleepable thing. A sleeper woken early gets nothing. (Since then a sleep restores
   `100 * quality`, paid evenly as it goes: [Sleep pays out as it goes](#sleep-pays-out-as-it-goes).)
@@ -113,6 +117,16 @@ on or off overlay per station def; and reading decision 12 as "a need drops an a
 critical", which also stops a slightly hungry colonist dropping an armful it is carrying to storage
 (it does today).
 
+The owner, 2026-12-13 (WOR-1385): a colonist puts down a long job (a craft, a build, a harvest, a player order)
+to eat, drink, relieve himself, or sleep before the need is critical, and some crafts will take several days,
+so putting work down and taking it up again is the normal path. Put down, a craft or build keeps its progress
+"and that colonist or another resumes" it. As built, without the hold, any colonist carries on a part-done
+unit, and a running Craft action ranks on `own_unfinished_work` at the switch gate, so no other work order takes the
+crafter off it; a builder can still be taken past the hysteresis margin, as the table has it. An ordinary need waits
+for an armful's delivery as an urgent one does. Harvest stays one short non-interruptable action, so a cutting job is put down between cuts; the one
+player order (relieve here) is short, and `player_order` stays above `urgent_need`, as the ladder has it. A
+sleeper is woken by a critical need, not an urgent one.
+
 ---
 
 ## Model
@@ -122,8 +136,8 @@ critical", which also stops a slightly hungry colonist dropping an armful it is 
 A craft's progress belongs to the job, as a build's belongs to the blueprint. `CraftingJob` gains
 `workDone`, the work on its unit in progress, in the recipe's own work units (`workAmount`). The
 Craft action becomes open-ended like Build: no duration, and each tick it adds
-`kCraftWorkPerSecond * dt` to the job. That is 100 per second, the rate `kJobWorkTicksPerSecond`
-holds, which `jobWorkSeconds` divides a work amount by for `Action::Craft`'s duration and for the
+`kCraftWorkPerSecond * dt` to the job, `dt` in game seconds. That is 100 per game minute, the rate
+`kJobWorkTicksPerGameMinute` holds, which `jobWorkSeconds` divides a work amount by for `Action::Craft`'s duration and for the
 crafting dialog's work time. An open-ended action has no duration to convert, which leaves the
 dialog's work time as the one use of `jobWorkSeconds`. When `workDone` reaches the recipe's
 `workAmount` the unit completes:
@@ -300,7 +314,7 @@ function when it would end the current job.
 
 ### Sleep pays out as it goes
 
-Sleep restores energy evenly as it goes. A sleep has a duration `D` (480 s, 8 game hours) and a
+Sleep restores energy evenly as it goes. A sleep has a duration `D` (28800 s, 8 game hours) and a
 total `R = 100 * quality`. By the fraction `f` of the sleep completed, the sleeper has gained
 
 ```

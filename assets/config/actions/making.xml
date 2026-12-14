@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Crafting, building, and placing what was made. See /docs/technical/queries-and-chains.md (The shared actions). -->
 <actions>
-  <action id="craft" label="Craft" workFrom="job" hands="free" interruptable="false">
+  <action id="craft" label="Craft" workFrom="job" hands="free" interruptable="true">
     <craft/>
   </action>
-  <action id="build" label="Build" hands="free" interruptable="false" pays="along">
+  <action id="build" label="Build" hands="free" interruptable="true" pays="along">
     <work rate="Construction" direction="up"/>
   </action>
-  <action id="deconstruct" label="Deconstruct" hands="free" interruptable="false" pays="along">
+  <action id="deconstruct" label="Deconstruct" hands="free" interruptable="true" pays="along">
     <work rate="Construction" direction="down"/>
   </action>
-  <action id="pickup_packaged" label="Pick up" on="packaged" seconds="1.5" hands="free" interruptable="false">
+  <action id="pickup_packaged" label="Pick up" on="packaged" seconds="90" hands="free" interruptable="false">
     <take/>
   </action>
-  <action id="place_packaged" label="Place" seconds="2" hands="free" interruptable="false">
+  <action id="place_packaged" label="Place" seconds="120" hands="free" interruptable="false">
     <install/>
   </action>
 </actions>

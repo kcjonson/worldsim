@@ -94,20 +94,13 @@ namespace ecs {
 
 	namespace {
 
-		/// A game minute on TimeSystem::simulationSeconds.
-		constexpr double kOneGameMinute = kSimulationSecondsPerGameHour / 60.0;
-
 		/// The most weight one behavior takes part in a roll with, so the weights' sum stays finite.
 		constexpr double kMostEpisodeWeight = 1.0e12;
 
 		/// The most candidates of a target query the dev verb `episode` looks through for the target it is given.
 		constexpr std::size_t kMostNamedTargetCandidates = 64;
 
-		/// The season the clock is in; the first, with no clock, as the roll reads the time 0 with none.
-		[[nodiscard]] int seasonOf(const World& world) {
-			const auto* clock = world.tryGetSystem<TimeSystem>();
-			return clock != nullptr ? clock->seasonNumber() : 0;
-		}
+		[[nodiscard]] int seasonOf(const World& world) { return world.getSystem<TimeSystem>().seasonNumber(); }
 
 		/// A behavior's ramp at `mood`: 0 above its start, 1 at or below its full, linear between; 1 at every mood with no
 		/// ramp.
@@ -663,7 +656,7 @@ namespace ecs {
 		}
 		// An end is asked of him alone (its rows name no target), and at most once a game minute: a count_of or observed in it
 		// costs what it costs once a minute, not at every decision.
-		if (acting && !entry.endsWhen.empty() && decision.now - held->endsAskedAt >= kOneGameMinute) {
+		if (acting && !entry.endsWhen.empty() && decision.now - held->endsAskedAt >= kSimulationSecondsPerGameMinute) {
 			held->endsAskedAt = decision.now;
 			const queries::QueryRequest asker = askerOf(decision.entity, decision.position, decision.memory);
 			EpisodeQueries				engine(*this, asker, decision.now);
@@ -769,8 +762,7 @@ namespace ecs {
 			library->behaviors[ended.behavior.index].id.c_str(), why
 		);
 		const assets::MoodEpisodes& episodes = assets::MoodConfig::Get().episodes();
-		const auto*					time = world->tryGetSystem<TimeSystem>();
-		const double				now = time != nullptr ? time->simulationSeconds() : 0.0;
+		const double				now = world->getSystem<TimeSystem>().simulationSeconds();
 		// Each behavior rests him for as long as its own kind of episode calls for, however it ended.
 		if (auto* tendencies = world->getComponent<MoodTendencies>(colonist)) {
 			tendencies->cooldownEndsAt = now + (static_cast<double>(ended.cooldownHours) * kSimulationSecondsPerGameHour);

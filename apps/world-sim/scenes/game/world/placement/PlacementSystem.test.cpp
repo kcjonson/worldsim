@@ -20,6 +20,7 @@
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/NavigationSystem.h>
+#include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PlacedNothing.test.h>
 #include <ecs/systems/UseRoom.h>
@@ -79,6 +80,7 @@ namespace {
 		void SetUp() override {
 			assets::AssetRegistry::Get().registerTestDefinition(partsSquare(kCrate, kCrateHalfExtent));
 
+			seen.world.registerSystem<ecs::TimeSystem>();
 			navigation = &seen.world.registerSystem<ecs::NavigationSystem>();
 			seen.world.registerSystem<ecs::PlacedItemSystem>();
 			navigation->setChunkManager(landChunks());

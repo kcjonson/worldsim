@@ -135,6 +135,7 @@ namespace ecs::test {
 
 				world = std::make_unique<World>();
 				world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kTestRngSeed);
+				world->registerSystem<TimeSystem>();
 				auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 				action.setTakeSourceCallback(
 					[this](const std::string& defName, float x, float y, ActionSystem::SourceTake take, float seconds) {
@@ -363,7 +364,6 @@ namespace ecs::test {
 	// from a tree outside, Berry from a bush) are cut and each cut carries itself to the site, and the
 	// colonist then builds it.
 	TEST_F(FootprintClearingTest, SiteIsClearedSuppliedWithTwoMaterialsAndBuilt) {
-		world->registerSystem<TimeSystem>(); // the bush regrows on the game clock
 		auto& blueprint = *world->getComponent<StructureBlueprint>(site);
 		blueprint.required = {{"Wood", 10}, {"Berry", 3}};
 		const glm::vec2 blocker{2.0F, 2.0F};

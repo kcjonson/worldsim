@@ -46,8 +46,8 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 
 	EXPECT_TRUE(recipes.problems().empty());
 	const std::map<std::string, float> workAmounts = {
-		{"CraftingArea", 0.0F}, {"SleepingSpot", 0.0F}, {"StorageBox", 90.0F}, {"Shelf", 120.0F}, {"StrawBed", 150.0F},
-		{"Workbench", 180.0F}, {"Recipe_AxePrimitive", 500.0F}, {"Recipe_AxeAtTestPartsStation", 500.0F}
+		{"CraftingArea", 0.0F}, {"SleepingSpot", 0.0F}, {"StorageBox", 3000.0F}, {"Shelf", 4000.0F}, {"StrawBed", 5000.0F},
+		{"Workbench", 6000.0F}, {"Recipe_AxePrimitive", 15000.0F}, {"Recipe_AxeAtTestPartsStation", 15000.0F}
 	};
 	ASSERT_EQ(recipes.size(), workAmounts.size());
 	for (const auto& [name, workAmount] : workAmounts) {

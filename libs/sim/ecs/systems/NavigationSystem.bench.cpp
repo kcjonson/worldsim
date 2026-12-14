@@ -32,6 +32,7 @@
 #include "ShippedPriorityConfig.test.h"
 #include "MovementSystem.h"
 #include "PhysicsSystem.h"
+#include "TimeSystem.h"
 #include "PlacedNothing.test.h"
 #include "QuickStartLanding.bench.h"
 
@@ -809,6 +810,7 @@ namespace {
 			Rig					   rig(state.range(0));
 			ecs::AIDecisionSystem& ai = rig.world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
 			ai.setNavigationSystem(&rig.nav);
+			rig.world.registerSystem<ecs::TimeSystem>();
 			rig.world.registerSystem<ecs::MovementSystem>();
 			rig.world.registerSystem<ecs::PhysicsSystem>();
 			rig.settle();
@@ -938,6 +940,7 @@ namespace {
 			Rig					   rig(0);
 			ecs::AIDecisionSystem& ai = rig.world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
 			ai.setNavigationSystem(&rig.nav);
+			rig.world.registerSystem<ecs::TimeSystem>();
 			rig.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 1234U);
 			ecs::testing::wireChains(rig.world, ecs::testing::shippedEntries(), chains);
 			colony(rig);

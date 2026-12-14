@@ -435,9 +435,9 @@ namespace {
 // The window is data: one sighting is company under a longer configured window and not under a shorter.
 TEST(MemoryQueries, TheConfiguredWindowDecidesWhoIsRecent) {
 	const ecs::EntityID seen = ecs::makeEntityID(1, 1);
-	const double		now = 1000.0;
+	const double		now = 10000.0;
 	ecs::Memory			memory;
-	memory.rememberDynamicEntity(seen, kColonistKind, {1.0F, 2.0F}, now - 20.0);
+	memory.rememberDynamicEntity(seen, kColonistKind, {1.0F, 2.0F}, now - (20.0 * ecs::kSimulationSecondsPerGameMinute));
 
 	EXPECT_EQ(moversSeenWithin(memory, kColonistKind, now, configuredWindow("30")), std::vector<ecs::EntityID>{seen});
 	EXPECT_TRUE(moversSeenWithin(memory, kColonistKind, now, configuredWindow("10")).empty());
@@ -446,12 +446,12 @@ TEST(MemoryQueries, TheConfiguredWindowDecidesWhoIsRecent) {
 // A sighting exactly a window old is still recent; the least bit older is not.
 TEST(MemoryQueries, TheWindowIncludesItsOwnEdge) {
 	const double		window = 30.0;
-	const double		now = 1000.0;
+	const double		now = 10000.0;
 	const ecs::EntityID atEdge = ecs::makeEntityID(1, 1);
 	const ecs::EntityID pastEdge = ecs::makeEntityID(2, 1);
 	ecs::Memory			memory;
-	memory.rememberDynamicEntity(atEdge, kColonistKind, {0.0F, 0.0F}, now - window);
-	memory.rememberDynamicEntity(pastEdge, kColonistKind, {0.0F, 0.0F}, std::nextafter(now - window, 0.0));
+	memory.rememberDynamicEntity(atEdge, kColonistKind, {0.0F, 0.0F}, now - (window * ecs::kSimulationSecondsPerGameMinute));
+	memory.rememberDynamicEntity(pastEdge, kColonistKind, {0.0F, 0.0F}, std::nextafter(now - (window * ecs::kSimulationSecondsPerGameMinute), 0.0));
 
 	EXPECT_EQ(moversSeenWithin(memory, kColonistKind, now, window), std::vector<ecs::EntityID>{atEdge});
 }
@@ -478,10 +478,10 @@ TEST(MemoryQueries, MoversSeenWithinTheShippedWindow) {
 	const ecs::EntityID fresh = ecs::makeEntityID(1, 1);
 	const ecs::EntityID stale = ecs::makeEntityID(2, 1);
 	const ecs::EntityID otherKind = ecs::makeEntityID(3, 1);
-	const double		now = 1000.0;
+	const double		now = 10000.0;
 	ecs::Memory			memory;
-	memory.rememberDynamicEntity(fresh, kColonistKind, {1.0F, 2.0F}, now - window * 0.5);
-	memory.rememberDynamicEntity(stale, kColonistKind, {3.0F, 4.0F}, now - window - 1.0);
+	memory.rememberDynamicEntity(fresh, kColonistKind, {1.0F, 2.0F}, now - (window * ecs::kSimulationSecondsPerGameMinute * 0.5));
+	memory.rememberDynamicEntity(stale, kColonistKind, {3.0F, 4.0F}, now - (window * ecs::kSimulationSecondsPerGameMinute) - 1.0);
 	memory.rememberDynamicEntity(otherKind, kOtherKind, {5.0F, 6.0F}, now);
 
 	EXPECT_EQ(moversSeenWithin(memory, kColonistKind, now, window), std::vector<ecs::EntityID>{fresh});

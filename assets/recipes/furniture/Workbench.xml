@@ -21,7 +21,7 @@
     </outputs>
 
     <!-- Takes some time to build -->
-    <workAmount>180</workAmount>
+    <workAmount>6000</workAmount>
 
     <!-- All colonists know this from start -->
     <innate>true</innate>

@@ -271,7 +271,7 @@ namespace ecs::test {
 		const ThoughtHandle bottled = give("bottled_up");
 		// Every three hours for thirty days: a day's recent thoughts fit under the stop size.
 		for (int step = 0; step < 8 * 30; ++step) {
-			time->skipTime(180.0F);
+			time->skipTime(3.0 * kSimulationSecondsPerGameHour);
 			world.update(0.0F);
 			give("mused");
 		}

@@ -86,6 +86,8 @@ The task queue lists options in ladder order and shows each option's rung label,
 
 ### Modified Update Loop
 
+The loop below is this design's sketch; the game's `AIDecisionSystem::update` selects and switches tasks inside the update itself and has no `selectTaskFromTrace`.
+
 ```cpp
 void AIDecisionSystem::update(float deltaTime) {
     for (auto [entity, position, needs, memory, task, trace] :
@@ -260,7 +262,7 @@ The DecisionTrace enables future task cancellation:
 
 ### Task Component
 
-The existing `Task.reason` field is populated from the trace:
+The existing `Task.reason` field is populated from the trace (the function below is this design's; in the game the selected option's text is set when its chain starts, `AIDecisionSystem::startChainOption` through `describeOption`, the chain runner rewrites it as the chain goes, with a work entry's `delivering` text once the goods are lifted and an episode's renamed target, and `holdWithNoOption` sets the waiting text):
 
 ```cpp
 void selectTaskFromTrace(EntityID entity, Task& task, const DecisionTrace& trace) {

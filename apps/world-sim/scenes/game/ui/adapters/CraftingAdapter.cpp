@@ -261,6 +261,8 @@ PanelContent adaptCraftingStatus(ecs::World& world, ecs::EntityID entityId, cons
 			// Show what's being crafted
 			std::ostringstream jobStream;
 			jobStream << assets::RecipeRegistry::Get().labelOf(currentJob->recipeDefName);
+			const auto* recipe			 = assets::RecipeRegistry::Get().getRecipe(currentJob->recipeDefName);
+			const float recipeWorkAmount = recipe != nullptr ? recipe->workAmount : 0.0F;
 			jobStream << " (" << currentJob->completed << "/" << currentJob->quantity << ")";
 			content.slots.push_back(
 				TextSlot{
@@ -273,7 +275,7 @@ PanelContent adaptCraftingStatus(ecs::World& world, ecs::EntityID entityId, cons
 			content.slots.push_back(
 				ProgressBarSlot{
 					.label = "Progress",
-					.value = workQueue->progress,
+					.value = currentJob->progress(recipeWorkAmount),
 				}
 			);
 		}

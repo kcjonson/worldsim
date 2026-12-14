@@ -35,6 +35,7 @@
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/ActionSystem.h>
+#include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/ChainWiring.test.h>
 #include <ecs/systems/ConstructionSystem.h>
 
@@ -2507,6 +2508,7 @@ namespace {
 		// A colonist at `structure` taking it down on the shipped deconstruct chain, as his teardown option starts it.
 		// The action system's finish drops the salvage and removes the topology, as the scene's does.
 		ecs::ActionSystem& teardownBy(ecs::EntityID structure) {
+			seen.world.registerSystem<ecs::TimeSystem>();
 			auto& actions = seen.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
 			ecs::testing::wireChains(seen.world, ecs::testing::shippedEntries(), shippedChains());
 			actions.setStructureDeconstructedCallback([this](ecs::EntityID entity) {

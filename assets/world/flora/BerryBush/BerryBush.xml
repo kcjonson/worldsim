@@ -17,8 +17,8 @@
 
     <!-- Entity capabilities - harvested for berries (non-destructive, regrows) -->
     <capabilities>
-      <harvestable yield="Berry" amountMin="2" amountMax="5" durability="20"
-                   destructive="false" regrowthTime="60.0"/>
+      <harvestable yield="Berry" amountMin="2" amountMax="5" durability="300"
+                   destructive="false" regrowthTime="3600.0"/>
     </capabilities>
 
     <!-- Per-biome placement configuration -->

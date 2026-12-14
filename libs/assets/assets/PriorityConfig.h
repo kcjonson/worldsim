@@ -65,6 +65,8 @@ namespace assets {
 		uint8_t criticalNeed = 0;
 		uint8_t lowMood = 0;
 		uint8_t playerOrder = 0;
+		uint8_t urgentNeed = 0;
+		uint8_t ownUnfinishedWork = 0;
 		uint8_t committedWork = 0;
 		uint8_t ordinaryNeed = 0;
 		uint8_t opportunisticWork = 0;
