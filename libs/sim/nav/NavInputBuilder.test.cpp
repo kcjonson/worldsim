@@ -1187,7 +1187,8 @@ namespace {
 	// A base as the game builds one: a three by two grid of 4 m rooms sharing walls (L corners,
 	// T and X junctions), each 4 m wall built on its own so the junctions are rings of their own,
 	// some walls left out, some with doors, and three stub walls off grid vertices into the rooms.
-	// The walls go through extractWalls and appendSeamClosures, the game's own input path.
+	// The walls go through extractWalls and appendSeamClosures, the game's own input path; built on
+	// no foundation, they have no seam closures.
 	struct BuildingLayout {
 		NavMeshInput										 input;
 		std::vector<SegmentId>								 walls;
@@ -1264,30 +1265,41 @@ namespace {
 		return out;
 	}
 
-	// A point of the box round the layout at least 0.5 m from every wall's centreline.
+	// A point of the box round the layout at least 0.5 m from every wall's centreline. Most of the
+	// box is that far from a wall, so a thousand tries always find one.
 	Vec2i64 clearOfWalls(std::mt19937& rng, const BuildingLayout& layout) {
-		for (;;) {
+		for (int attempt = 0; attempt < 1000; ++attempt) {
 			const Vec2i64 point{-2500 + static_cast<std::int64_t>(rng() % 17000), -2500 + static_cast<std::int64_t>(rng() % 13000)};
-			const bool	  near = std::any_of(layout.centrelines.begin(), layout.centrelines.end(), [&](const auto& line) {
+			const bool	  tooClose = std::any_of(layout.centrelines.begin(), layout.centrelines.end(), [&](const auto& line) {
 				   return distanceToSegment(planar(point), planar(line.first), planar(line.second)) < 500.0;
 			   });
-			if (!near) {
+			if (!tooClose) {
 				return point;
 			}
 		}
+		ADD_FAILURE() << "no point clear of the walls in a thousand tries";
+		return {-2500, -2500};
 	}
 
 } // namespace
 
-// Bases with junctions, seam rings and doors, the game's walls (most wall vertices are mixed: the
-// faces round them carry more than one wall). A memory holding every wall and door walks exactly
-// as the truth; with no doors it also does the same work, measuring nothing, since only a door
-// span is measured when every wall there is held.
+// Bases with junction rings and door spans, the game's walls, and no seam closures (most wall
+// vertices are mixed: the faces round them carry more than one wall). A memory holding every wall
+// and door walks exactly as the truth; with no doors it also does the same work, measuring
+// nothing, since only a door span is measured when every wall there is held. The identity is this
+// fixture's: every door here sits 0.3 to 0.7 along its wall, so solid wall stands at both jambs;
+// at a door span's corner that touches no solid face (a door at a wall's free end) the truth
+// refuses on the stored width while a memory may admit by the free-apex rule.
 TEST_F(NavWallTest, MemoryOfEveryWallInABaseRoutesAsTheTruth) {
+	int reached		 = 0;
+	int mixedApexes	 = 0;
 	for (const bool withDoors : {false, true}) {
 		for (std::uint32_t seed = 0; seed < 8; ++seed) {
 			const BuildingLayout layout = buildingLayout(seed, withDoors);
 			const NavMesh		 mesh	= geometry::nav::buildNavMesh(layout.input);
+			for (const geometry::nav::NavTriangle& triangle : mesh.triangles) {
+				mixedApexes += static_cast<int>(std::count(triangle.apexWallBlocker.begin(), triangle.apexWallBlocker.end(), geometry::nav::kMixedWallsBlocker));
+			}
 			std::unordered_set<std::uint64_t> walls;
 			std::unordered_set<std::uint64_t> openings;
 			for (const SegmentId id : layout.walls) {
@@ -1303,6 +1315,7 @@ TEST_F(NavWallTest, MemoryOfEveryWallInABaseRoutesAsTheTruth) {
 				const geometry::nav::PathResult truth	 = geometry::nav::pathThrough(mesh, from, to, 300);
 				const geometry::nav::PathResult memory = geometry::nav::pathThrough(mesh, from, to, 300, geometry::nav::BeliefFilter{&walls, &openings});
 				const std::string				  where	 = "seed " + std::to_string(seed) + (withDoors ? " with doors" : "") + " pair " + std::to_string(pair);
+				reached += truth.reachable ? 1 : 0;
 				EXPECT_EQ(memory.reachable, truth.reachable) << where;
 				EXPECT_EQ(memory.points, truth.points) << where;
 				if (!withDoors) {
@@ -1312,4 +1325,6 @@ TEST_F(NavWallTest, MemoryOfEveryWallInABaseRoutesAsTheTruth) {
 			}
 		}
 	}
+	EXPECT_GT(reached, 120) << "of 240 pairs";
+	EXPECT_GT(mixedApexes, 0);
 }

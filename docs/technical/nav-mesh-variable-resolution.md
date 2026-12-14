@@ -722,6 +722,9 @@ What this leaves, as behaviour:
   measured narrower than it. In the colonist's terms: a corner of a wall he has not seen, lying
   within his half-width of a wall he has, at a place the only way passes, can refuse a way that
   is wide enough for him.
+- At a door span's corner that touches no solid face (a door at a wall's free end) the truth
+  refuses on the stored width while a memory holding every wall and door may admit by the
+  free-apex rule, so there the two can route differently.
 
 **The AI's side** (in `AIDecisionSystem`, 1.1). A colonist asks for a route by
 ticket and stands in the awaiting-route state until it comes, or, replanning a route he is

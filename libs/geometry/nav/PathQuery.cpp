@@ -454,6 +454,7 @@ namespace geometry::nav {
 				const bool setByDoor = (face.wallWidthBlockerIsDoor & (1U << static_cast<unsigned>(apex))) != 0;
 				const bool boundHolds = !inWall && !setByDoor && holdsBlocker(mesh, face.edgePairWallWidthBlocker[i], belief);
 				if (boundHolds && holdsApexWall(mesh, face.apexWallBlocker[i], belief)) {
+					pairs.insert(pair, 2);
 					return false;
 				}
 				const bool admitted = measure(mesh, tri, apex, diameterMm, radiusMm, boundHolds, belief, touched);

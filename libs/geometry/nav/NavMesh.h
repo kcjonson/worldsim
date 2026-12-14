@@ -155,8 +155,8 @@ namespace geometry::nav {
 		// (faceBlocker is then the hosting segment id); else kNoOpening.
 		std::int64_t faceOpening = kNoOpening;
 
-		// The wall gate's stored state, after the fields every search reads (the faces' tags sit
-		// where the hot loop expects them, in the first two cache lines).
+		// The wall gate's stored state, after the fields every search reads, so the first 136
+		// bytes keep main's layout and offsets.
 		// The same width as edgePairWidthMm against every face that is not floor, walls and
 		// doors included.
 		std::array<std::int64_t, 3> edgePairWallWidthMm		 = {kUnconstrainedWidth, kUnconstrainedWidth, kUnconstrainedWidth};
