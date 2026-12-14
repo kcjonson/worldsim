@@ -1297,6 +1297,15 @@ namespace queries::test {
 		food.claims = readingAt(kSourceClaim, "ordinary_need");
 		food.claims.mealShortfall = 40.0F;
 		const QueryRequest spot = request("spot");
+		QueryRequest decidedSpot = spot;
+		decidedSpot.decisionDraws = true;
+		// A decision's ask draws into the kept points and the second ask answers from them.
+		const auto decided = [&] {
+			evaluator->beginDecision();
+			uint32_t foundTwice = run(decidedSpot).outcome == QueryOutcome::Found ? 1U : 0U;
+			foundTwice += run(decidedSpot).outcome == QueryOutcome::Found ? 1U : 0U;
+			return foundTwice;
+		};
 		// A gate that refuses stew, made from a lambda per evaluation, and a kept target that is gone, so it is
 		// looked for and the walk goes on, as the decision asks.
 		uint32_t   refused = 0;
@@ -1315,6 +1324,7 @@ namespace queries::test {
 			(void)run(food);
 			(void)run(spot);
 			(void)gatedAndKept();
+			(void)decided();
 		}
 		countAllocations = true;
 		{ const std::vector<int> probe(1); }
@@ -1328,9 +1338,10 @@ namespace queries::test {
 			found += run(food).outcome == QueryOutcome::Found ? 1U : 0U;
 			found += run(spot).outcome == QueryOutcome::Found ? 1U : 0U;
 			found += gatedAndKept().outcome == QueryOutcome::Found ? 1U : 0U;
+			found += decided();
 		}
 		countAllocations = false;
-		EXPECT_EQ(found, 150U);
+		EXPECT_EQ(found, 250U);
 		EXPECT_GT(refused, 0U) << "the gate was asked";
 		EXPECT_EQ(allocationsCounted, 0U);
 	}
@@ -1781,8 +1792,6 @@ namespace queries::test {
 		} while (std::ranges::next_permutation(order).found);
 	}
 
-	// A query that draws places draws what it draws asked alone, from the same seed, after another query of the decision
-	// walked the memory it also reads: no walk draws, and the draws are never shared.
 	// A decision's ask draws a query's points once for the creature at its spot: the query asked again in the decision
 	// answers from the same points and draws nothing; the next decision, another spot, or an ask outside a decision draws
 	// afresh.
@@ -1823,6 +1832,8 @@ namespace queries::test {
 		EXPECT_NE(pointsOf(asked), first) << "the next decision draws afresh";
 	}
 
+	// A query that draws places draws what it draws asked alone, from the same seed, after another query of the decision
+	// walked the memory it also reads: no walk draws, and the draws are never shared.
 	TEST_F(QueriesTest, AQueryThatDrawsPlacesDrawsAsItDoesAlone) {
 		load(
 			R"(<chain id="wander"><go query="water_or_ring"/></chain>

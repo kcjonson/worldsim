@@ -1140,8 +1140,8 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
 8. No allocation in the steady state. The walk, the definition cache, and the results use scratch
    buffers the query system owns and reuses across creatures. Results are in a total order: a fallback
    candidate after every other, then the prefer class, then the score, the distance, and the key, where
-   the key is the memory key for a thing, the storage container's key and then the item for a storage container, the scan index for a
-   grid point, the draw index for an `around` point, and the index for a spot. Nothing depends on hash or
+   the key is the memory key for a thing, the storage container's key and then the item for a storage
+   container, the draw index for an `around` point, and the index for a spot. Nothing depends on hash or
    view order.
 
 ### Claims and the query
@@ -2855,18 +2855,18 @@ way for food without it, but a starving vegetarian who knows only meat eats the 
 ### Relief spots sampled
 
 `human/place_to_relieve` ([The human behaviors](#the-human-behaviors)) draws its spots on the ground with
-`<from place="around" radius="20" count="16"/>`: 16 points within 20 m, each an angle and a distance from the
-sim's seeded generator, a point skipped where the colonist's disc does not fit. `waste_nearby` and
-`food_nearby` read how near the nearest known bio pile and the nearest known food are, 0 to 1, so a
-spot by one pile scores the same as a spot by five. The three relief chains ask the query once a decision between them
-(the row draws once a decision), so they tie and `relieve_both` wins when both needs seek. The weights are unchanged: a metre of walking is
--1, a spot right on a pile +10 (fading to 0 at 8 m), and a spot right on food -20 (fading to 0 at
-15 m). Since the distance a point is drawn at is even across the 20 m, most points lie near the
-colonist, so with nothing known nearby he walks a metre or so and relieves himself there; with a pile a
-few metres off, the spot he picks is usually nearer the pile than he was. The latrine, the stand-where-you-are
-fallback, the shore exclusion, and the latrine-before-ground prefer row stay as they were. The
-hand-written toilet finder's grid (every 3 m out to 25 m) and its proximity sums are gone, and with them
-`place="grid"`.
+`<from place="around" radius="20" count="16"/>`: 16 points within 20 m, each an angle and a distance from
+the sim's seeded generator, a point skipped where the colonist's disc does not fit. `waste_nearby` and
+`food_nearby` read how near the nearest known bio pile and the nearest known food are, 0 to 1, so a spot
+by one pile scores the same as a spot by five. The three relief chains ask the query once a decision
+between them (the row draws once a decision), so they tie and `relieve_both` wins when both needs seek.
+The weights are unchanged: a metre of walking is -1, a spot right on a pile +10 (fading to 0 at 8 m), and
+a spot right on food -20 (fading to 0 at 15 m). Since the distance a point is drawn at is even across the
+20 m, most points lie near the colonist, so with nothing known nearby he walks a metre or so and relieves
+himself there; with a pile a few metres off, the spot he picks is usually nearer the pile than he was.
+The latrine, the stand-where-you-are fallback, the shore exclusion, and the latrine-before-ground prefer
+row stay as they were. The hand-written toilet finder's grid (every 3 m out to 25 m) and its proximity
+sums are gone, and with them `place="grid"`.
 
 ---
 
@@ -3466,8 +3466,9 @@ Choices made in writing this document, not put to the owner:
 - `<prefer fact>` as the row for food's free-before-held rule, sleep's bed-before-ground rule, and
   relief's latrine-before-ground rule; `fallback="true"` on a `<from>` row for the stand-where-you-are
   fallback; the fact `is_place`.
-- `<from place="grid">` and `place="around"` with `minRadius`, to reproduce the toilet finder's grid and
-  wander's ring; `waste_nearby` and `food_nearby` as the toilet finder's proximity sums.
+- `place="around"` with `minRadius`, to reproduce wander's ring, and since Relief spots sampled the relief
+  spots; `waste_nearby` and `food_nearby` as how near the nearest pile and food are. (`place="grid"` and
+  the proximity sums, which first reproduced the toilet finder, are deleted.)
 - Idle rows ranking in the creature's order ahead of score.
 - The term `carried_food`.
 - Relief as three actions (`urinate` 2 s, `defecate` 4 s, `relieve_both` 5 s) and three chains; a chain

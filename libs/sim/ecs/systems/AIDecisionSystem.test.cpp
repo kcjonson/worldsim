@@ -1993,6 +1993,7 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(energyOption->targetPosition->x, 5.0F);
 		EXPECT_FLOAT_EQ(energyOption->targetPosition->y, 5.0F);
 		EXPECT_LE(glm::distance(*bladderOption->targetPosition, glm::vec2(5.0F, 5.0F)), 20.0F);
+		EXPECT_GT(bladderOption->distanceToTarget, 0.0F) << "a drawn spot, not the fallback where he stands";
 	}
 
 	TEST_F(AIDecisionSystemTest, TraceTaskMatchesSelectedOption) {
@@ -6562,16 +6563,16 @@ namespace ecs::test {
 
 		EntityID createRelieving() {
 			const auto colonist = createActingColonist(kStart);
-			addKnownEntity(colonist, kPile, kToiletDefId, assets::CapabilityType::Toilet);
+			addKnownEntity(colonist, kLatrine, kToiletDefId, assets::CapabilityType::Toilet);
 			return colonist;
 		}
 
-		/// He sets out on `chain`, toward the latrine or the bed at kPile.
+		/// He sets out on `chain`, toward the latrine (or the bed put in its place) at kLatrine.
 		void setsOut(EntityID colonist, std::string_view chain) {
 			world->update(kTick);
 			ASSERT_TRUE(running(colonist, chain));
-			ASSERT_EQ(getTask(colonist)->state, TaskState::Moving) << "kPile is a walk away";
-			ASSERT_LT(glm::distance(getTask(colonist)->chain.stepTarget.position, kPile), 0.5F);
+			ASSERT_EQ(getTask(colonist)->state, TaskState::Moving) << "the latrine is a walk away";
+			ASSERT_LT(glm::distance(getTask(colonist)->chain.stepTarget.position, kLatrine), 0.5F);
 		}
 
 		/// The trip walked to where it ends, with no decision of the interval on the way.
@@ -6601,8 +6602,8 @@ namespace ecs::test {
 
 		[[nodiscard]] float need(EntityID colonist, std::string_view type) { return getNeeds(colonist)->get(type).value; }
 
-		/// A bed he remembers at `at` (kPile, 6 m from where he stands), of a sleepable definition at quality 70.
-		void rememberBed(EntityID colonist, glm::vec2 at = kPile) {
+		/// A bed he remembers at `at` (kLatrine, 6 m from where he stands), of a sleepable definition at quality 70.
+		void rememberBed(EntityID colonist, glm::vec2 at = kLatrine) {
 			auto& registry = assets::AssetRegistry::Get();
 			if (registry.getDefinition("Test_Bed") == nullptr) {
 				assets::AssetDefinition bed;
@@ -6615,7 +6616,7 @@ namespace ecs::test {
 		}
 
 		/// Whether his task holds a use claim on the bed at `at`.
-		[[nodiscard]] bool holdsBed(EntityID colonist, glm::vec2 at = kPile) {
+		[[nodiscard]] bool holdsBed(EntityID colonist, glm::vec2 at = kLatrine) {
 			const uint64_t key = hashWorldEntity(at, assets::AssetRegistry::Get().getDefNameId("Test_Bed"));
 			return std::ranges::any_of(getTask(colonist)->claims, [key](const Claim& claim) {
 				return claim.kind() == ClaimKind::Use && claim.target() == key;
@@ -6633,7 +6634,7 @@ namespace ecs::test {
 		std::vector<std::string> started;
 
 		static constexpr glm::vec2 kStart{-8.0F, 6.0F};
-		static constexpr glm::vec2 kPile{-14.0F, 6.0F};
+		static constexpr glm::vec2 kLatrine{-14.0F, 6.0F};
 		/// The shipped sleep, 8 game hours.
 		static constexpr float kNight = 28800.0F;
 	};
@@ -6705,7 +6706,7 @@ namespace ecs::test {
 		EXPECT_FALSE(running(colonist, "human/relieve_bladder")) << "the trip ended where the walk did";
 		EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 		EXPECT_FALSE(getTask(colonist)->decideAtInterval) << "he decides again at once";
-		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, kPile), 1.0F) << "it ended where the walk did";
+		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, kLatrine), 1.0F) << "it ended where the walk did";
 		world->update(kTick);
 		EXPECT_TRUE(started.empty());
 		EXPECT_FLOAT_EQ(need(colonist, "bladder"), 90.0F);
@@ -6730,7 +6731,7 @@ namespace ecs::test {
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
 		EXPECT_TRUE(getTask(colonist)->boundForSleep);
 		EXPECT_TRUE(holdsBed(colonist)) << "and while he sleeps";
-		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, kPile), 1.0F) << "asleep at the bed";
+		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, kLatrine), 1.0F) << "asleep at the bed";
 		const float atBedtime = need(colonist, "energy");
 		EXPECT_LT(atBedtime, setOutAt - 0.1F) << "energy falls on the walk to bed";
 
@@ -6767,10 +6768,10 @@ namespace ecs::test {
 		world->update(kTick);
 		ASSERT_TRUE(running(first, "human/sleep"));
 		ASSERT_TRUE(running(second, "human/sleep"));
-		const bool firstHasIt = glm::distance(getTask(first)->chain.stepTarget.position, kPile) < 0.5F;
+		const bool firstHasIt = glm::distance(getTask(first)->chain.stepTarget.position, kLatrine) < 0.5F;
 		const EntityID inBed = firstHasIt ? first : second;
 		const EntityID onGround = firstHasIt ? second : first;
-		EXPECT_LT(glm::distance(getTask(inBed)->chain.stepTarget.position, kPile), 0.5F) << "one has the bed";
+		EXPECT_LT(glm::distance(getTask(inBed)->chain.stepTarget.position, kLatrine), 0.5F) << "one has the bed";
 		EXPECT_TRUE(holdsBed(inBed));
 		EXPECT_LT(
 			glm::distance(getTask(onGround)->chain.stepTarget.position, world->getComponent<Position>(onGround)->value), 0.5F
@@ -6780,7 +6781,7 @@ namespace ecs::test {
 
 	// Two tired colonists and two beds: one each.
 	TEST_F(ReliefOnArrivalTest, TwoTiredColonistsAndTwoBedsTakeOneEach) {
-		const glm::vec2 otherBed = kPile + glm::vec2(0.0F, 3.0F);
+		const glm::vec2 otherBed = kLatrine + glm::vec2(0.0F, 3.0F);
 		const auto		first = createActingColonist(kStart);
 		const auto		second = createActingColonist(kStart + glm::vec2(0.0F, 1.0F));
 		for (const EntityID colonist : {first, second}) {
@@ -6791,7 +6792,7 @@ namespace ecs::test {
 		world->update(kTick);
 		ASSERT_TRUE(running(first, "human/sleep"));
 		ASSERT_TRUE(running(second, "human/sleep"));
-		EXPECT_TRUE(holdsBed(first) != holdsBed(second)) << "the bed at kPile is one colonist's";
+		EXPECT_TRUE(holdsBed(first) != holdsBed(second)) << "the bed is one colonist's";
 		EXPECT_TRUE(holdsBed(first, otherBed) != holdsBed(second, otherBed)) << "and the other bed the other's";
 	}
 
@@ -6816,7 +6817,7 @@ namespace ecs::test {
 		const float rested = need(colonist, "energy");
 		EXPECT_NEAR(rested, 20.0F + 35.0F, 0.1F) << "half a night on the bed pays half its 70";
 
-		world->getComponent<Memory>(colonist)->forgetWorldEntity(kPile, assets::AssetRegistry::Get().getDefNameId("Test_Bed"));
+		world->getComponent<Memory>(colonist)->forgetWorldEntity(kLatrine, assets::AssetRegistry::Get().getDefNameId("Test_Bed"));
 		world->update(kTick);
 		EXPECT_FALSE(running(colonist, "human/sleep")) << "the sleep ends, and at 55 he needs no other";
 		EXPECT_FALSE(holdsBed(colonist));
@@ -6940,8 +6941,6 @@ namespace ecs::test {
 		EXPECT_EQ(piles(), 1);
 	}
 
-	// Both relief needs seek on one rung, Digestion the lower: the relief for both reads by need order, Bladder, as main's
-	// tied options did (Bladder before Digestion), not by the lower need.
 	// No latrine: both relief needs below seek take one relief for both at a spot drawn on the ground, one pile and no
 	// second trip.
 	TEST_F(ReliefOnArrivalTest, BothNeedsWithNoLatrineAreMetInOneReliefOnTheGround) {
@@ -6959,6 +6958,8 @@ namespace ecs::test {
 		EXPECT_EQ(piles(), 1);
 	}
 
+	// Both relief needs seek on one rung, Digestion the lower: the relief for both reads by need order, Bladder, as main's
+	// tied options did (Bladder before Digestion), not by the lower need.
 	TEST_F(ReliefOnArrivalTest, TheReliefForBothReadsAsBladderWhicheverNeedIsLower) {
 		const auto colonist = createRelieving();
 		getNeeds(colonist)->get("bladder").value = 25.0F;
