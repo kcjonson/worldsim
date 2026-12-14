@@ -180,14 +180,28 @@ namespace construction {
 			);
 		}
 
-		// The foot of `point` on the line through `lineStart` and `lineEnd`, rounded.
-		Vec2i64 footOnLine(const Vec2i64& point, const Vec2i64& lineStart, const Vec2i64& lineEnd) {
+		// How far along from `lineStart` to `lineEnd` the foot of `point` is, 0 at the start and 1 at the end.
+		double footFraction(const Vec2i64& point, const Vec2i64& lineStart, const Vec2i64& lineEnd) {
 			const Vec2i64 direction = lineEnd - lineStart;
-			const double  fraction = dot(point - lineStart, direction).toDouble() / dot(direction, direction).toDouble();
+			return dot(point - lineStart, direction).toDouble() / dot(direction, direction).toDouble();
+		}
+
+		Vec2i64 pointAlong(const Vec2i64& lineStart, const Vec2i64& lineEnd, double fraction) {
+			const Vec2i64 direction = lineEnd - lineStart;
 			return rounded(
 				static_cast<double>(lineStart.x) + static_cast<double>(direction.x) * fraction,
 				static_cast<double>(lineStart.y) + static_cast<double>(direction.y) * fraction
 			);
+		}
+
+		// The foot of `point` on the line through `lineStart` and `lineEnd`, rounded.
+		Vec2i64 footOnLine(const Vec2i64& point, const Vec2i64& lineStart, const Vec2i64& lineEnd) {
+			return pointAlong(lineStart, lineEnd, footFraction(point, lineStart, lineEnd));
+		}
+
+		// The nearest point to `point` on the segment from `lineStart` to `lineEnd`, rounded.
+		Vec2i64 footOnSegment(const Vec2i64& point, const Vec2i64& lineStart, const Vec2i64& lineEnd) {
+			return pointAlong(lineStart, lineEnd, std::clamp(footFraction(point, lineStart, lineEnd), 0.0, 1.0));
 		}
 
 		// Whether `point`'s distance to the line through `lineStart` and `lineEnd` is within [low, high].
@@ -329,8 +343,7 @@ namespace construction {
 			}
 			const StandingWall& firstPartner = walls[first.partner];
 			const StandingWall& secondPartner = walls[second.partner];
-			const int			order =
-				inLineOrder(outward, firstPartner.end - firstPartner.start, secondPartner.end - secondPartner.start);
+			const int order = inLineOrder(outward, firstPartner.end - firstPartner.start, secondPartner.end - secondPartner.start);
 			if (order != 0) {
 				return order > 0;
 			}
@@ -510,14 +523,15 @@ namespace construction {
 			if (best->shape == SeamClosureShape::EndToEnd) {
 				addCapAndBacking(points, best->target, best->partnerEnd == partner.startVertex ? partner.end : partner.start, partner.half);
 				// The free cap's feet on each wall flush along its foundation's edge at the corner it closes on: the
-				// hull then covers the corner beside the free wall's outer face whatever the walls' thicknesses.
+				// hull then covers the corner beside the free wall's outer face whatever the walls' thicknesses. On
+				// the wall's segment, so a foot never lands out past the wall's end and off the foundations.
 				for (const std::size_t atCorner : scene.wallsAt.at(best->partnerEnd)) {
 					const StandingWall& cornerWall = scene.walls[atCorner];
 					if (!flushAlongAnEdge(cornerWall, world.get(cornerWall.host)->ring)) {
 						continue;
 					}
 					for (const Vec2i64& corner : cap) {
-						points.push_back(footOnLine(corner, cornerWall.start, cornerWall.end));
+						points.push_back(footOnSegment(corner, cornerWall.start, cornerWall.end));
 					}
 				}
 			} else {
@@ -526,7 +540,8 @@ namespace construction {
 				}
 				// A foot at the partner's end: its cap's corners too, so the hull bevels the corner as end to end does
 				// and the partner's band stands proud of it nowhere.
-				for (const auto& [partnerEnd, partnerOther] : {std::pair{partner.start, partner.end}, std::pair{partner.end, partner.start}}) {
+				for (const auto& [partnerEnd, partnerOther] :
+					 {std::pair{partner.start, partner.end}, std::pair{partner.end, partner.start}}) {
 					if (best->target == partnerEnd) {
 						for (const Vec2i64& corner : capCorners(partnerEnd, partnerOther, partner.half)) {
 							points.push_back(corner);

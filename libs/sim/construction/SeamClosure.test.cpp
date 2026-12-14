@@ -54,7 +54,7 @@ namespace {
 
 	// The turns the sweeps lay the pair at: quarter turns, and angles between them where millimetre rounding falls
 	// each way.
-	constexpr std::array<double, 9> kTurns{0.0, 15.0, 22.0, 28.7, 45.0, 61.3, 68.0, 83.0, 90.0};
+	constexpr std::array<double, 9>		 kTurns{0.0, 15.0, 22.0, 28.7, 45.0, 61.3, 68.0, 83.0, 90.0};
 	constexpr std::array<const char*, 3> kPresets{"Light", "Standard", "Heavy"};
 
 	// Which walls a foundation of the pair stands: the three away from the seam, or all four.
@@ -74,9 +74,7 @@ namespace {
 		}
 
 		// How far a flush wall's centre line stands in from its foundation's edge.
-		static double insetOf(const std::string& preset) {
-			return static_cast<double>(halfOf(preset) + snap_guides::kFlushInsetSafetyMm);
-		}
+		static double insetOf(const std::string& preset) { return static_cast<double>(halfOf(preset) + snap_guides::kFlushInsetSafetyMm); }
 
 		// B slid `slide` mm along the seam from A. Slid, B's edge on the seam moves out from A by the least half
 		// millimetre that leaves no corner of either inside the other after rounding, so the two touch without
@@ -86,10 +84,12 @@ namespace {
 			pairSlide = slide;
 			const geometry::Ring leftRing{frame.at(0, 0), frame.at(kSide, 0), frame.at(kSide, kSide), frame.at(0, kSide)};
 			const auto			 rightRing = [&](double apart) {
-				return geometry::Ring{
-					frame.at(kSide + apart, slide), frame.at(2 * kSide, slide), frame.at(2 * kSide, kSide + slide),
-					frame.at(kSide + apart, kSide + slide)
-				};
+				  return geometry::Ring{
+					  frame.at(kSide + apart, slide),
+					  frame.at(2 * kSide, slide),
+					  frame.at(2 * kSide, kSide + slide),
+					  frame.at(kSide + apart, kSide + slide)
+				  };
 			};
 			const auto overlap = [&leftRing](const geometry::Ring& right) {
 				const auto inside = [](const geometry::Ring& points, const geometry::Ring& ring) {
@@ -532,6 +532,13 @@ namespace {
 	constexpr double kUncoveredAllowanceMm = 1.0;
 	constexpr double kProbeStepMm = 2.0;
 
+	// How far a fill corner may stand off every wall's band: the millimetre rounding of the walls' corners and the
+	// fill's, with room to spare.
+	constexpr double kOffTheWallsAllowanceMm = 2.0;
+	// How far a fill corner beside a lone seam wall may stand off the foundations: a level end's side foot reaches up to
+	// the slack less the flush safety past the foundation's edge, plus a millimetre of rounding.
+	constexpr double kOffTheFoundationsAllowanceMm = static_cast<double>(kSeamSlackMm - snap_guides::kFlushInsetSafetyMm) + 1.0;
+
 	struct Point {
 		double x = 0.0;
 		double y = 0.0;
@@ -578,6 +585,26 @@ namespace {
 		return std::pair{enter, leave};
 	}
 
+	// How far `point` lies outside every one of `outlines`: 0 inside or on one, else the distance to the nearest edge.
+	double distanceOutside(const Vec2i64& point, const std::vector<geometry::Ring>& outlines) {
+		double nearest = std::numeric_limits<double>::infinity();
+		for (const geometry::Ring& outline : outlines) {
+			if (geometry::pointInPolygon(point, outline) != geometry::PointInPolygon::Outside) {
+				return 0.0;
+			}
+			const Point here = pointOf(point);
+			for (std::size_t corner = 0; corner < outline.size(); ++corner) {
+				const Point	 from = pointOf(outline[corner]);
+				const Point	 to = pointOf(outline[(corner + 1) % outline.size()]);
+				const Point	 edge{to.x - from.x, to.y - from.y};
+				const double fraction =
+					std::clamp(((here.x - from.x) * edge.x + (here.y - from.y) * edge.y) / (edge.x * edge.x + edge.y * edge.y), 0.0, 1.0);
+				nearest = std::min(nearest, std::hypot(here.x - from.x - edge.x * fraction, here.y - from.y - edge.y * fraction));
+			}
+		}
+		return nearest;
+	}
+
 	// A free end beside the corner of a neighbour's walls, or beside the end of its lone seam wall.
 	class SeamCornerTest : public SeamClosureTest {
 	  protected:
@@ -587,6 +614,22 @@ namespace {
 			double		slide = 0.0;			   // B along the seam
 			bool		seamWallAlone = false;
 			bool		openOnTheRight = true;
+
+			[[nodiscard]] bool is(const char* walled, const char* open, double slid, bool alone) const {
+				return std::string(walledPreset) == walled && std::string(openPreset) == open && slide == slid && seamWallAlone == alone;
+			}
+
+			// WOR-1417: a Light free end past the end of a Heavy lone seam wall has nothing to close against at some
+			// turns, and where it closes its wall lies wholly past the seam wall's end, so no ray from it meets that wall.
+			[[nodiscard]] bool lightPastAHeavyLoneSeamWall() const { return is("Heavy", "Light", 0.0, true); }
+
+			// WOR-1419: a free end level with a thinner lone seam wall's end closes against its side, and the feet of
+			// the free wall's cap reach past the seam wall's end and off both foundations.
+			[[nodiscard]] bool thickerClosingOnALoneSeamWall() const {
+				return is("Light", "Heavy", insetOf("Light") - insetOf("Heavy"), true) ||
+					   is("Light", "Standard", insetOf("Light") - insetOf("Standard"), true) ||
+					   is("Standard", "Heavy", insetOf("Standard") - insetOf("Heavy"), true);
+			}
 		};
 
 		// Lays the pair turned `degrees`, the neighbour's walls first, every wall through the validator.
@@ -641,14 +684,15 @@ namespace {
 
 		// The longest stretch of a ray from the closing wall's free end, straight on out of it, that neither the fill nor
 		// any wall's band covers before the ray meets a band of a wall on `neighbour`. The rays run kProbeInsetMm in from
-		// the wall's sides and every kProbeStepMm across it, and meet within the reach a closure end to end has.
-		[[nodiscard]] double longestUncovered(const SeamClosure& closure, FoundationId neighbour) const {
-			const WallSegment& closing = *world.getSegment(closure.wall);
-			const Point		   endPoint = pointOf(world.getVertex(closure.end)->pos);
-			const Point		   otherEnd = pointOf(world.getVertex(closing.v0 == closure.end ? closing.v1 : closing.v0)->pos);
-			const double	   length = std::hypot(endPoint.x - otherEnd.x, endPoint.y - otherEnd.y);
-			const Point		   outward{(endPoint.x - otherEnd.x) / length, (endPoint.y - otherEnd.y) / length};
-			const auto		   half = static_cast<double>(halfOf(closing.thicknessPreset));
+		// the wall's sides and every kProbeStepMm across it, and meet within the reach a closure end to end has. None when
+		// no ray meets one.
+		[[nodiscard]] std::optional<double> longestUncovered(const SeamClosure& closure, FoundationId neighbour) const {
+			const WallSegment&				closing = *world.getSegment(closure.wall);
+			const Point						endPoint = pointOf(world.getVertex(closure.end)->pos);
+			const Point						otherEnd = pointOf(world.getVertex(closing.v0 == closure.end ? closing.v1 : closing.v0)->pos);
+			const double					length = std::hypot(endPoint.x - otherEnd.x, endPoint.y - otherEnd.y);
+			const Point						outward{(endPoint.x - otherEnd.x) / length, (endPoint.y - otherEnd.y) / length};
+			const auto						half = static_cast<double>(halfOf(closing.thicknessPreset));
 			std::vector<std::vector<Point>> covering{{}};
 			for (const Vec2i64& corner : closure.fill) {
 				covering.front().push_back(pointOf(corner));
@@ -662,9 +706,9 @@ namespace {
 					widestNeighbourHalf = std::max(widestNeighbourHalf, static_cast<double>(halfOf(segment.thicknessPreset)));
 				}
 			}
-			const auto	 safety = static_cast<double>(snap_guides::kFlushInsetSafetyMm);
-			const double reach = (half + safety) + (widestNeighbourHalf + safety) + static_cast<double>(kSeamSlackMm);
-			double		 longest = 0.0;
+			const auto			  safety = static_cast<double>(snap_guides::kFlushInsetSafetyMm);
+			const double		  reach = (half + safety) + (widestNeighbourHalf + safety) + static_cast<double>(kSeamSlackMm);
+			std::optional<double> longest;
 			for (double offset = kProbeInsetMm - half; offset <= half - kProbeInsetMm; offset += kProbeStepMm) {
 				const Point origin{endPoint.x - outward.y * offset, endPoint.y + outward.x * offset};
 				double		meets = std::numeric_limits<double>::infinity();
@@ -698,16 +742,42 @@ namespace {
 				if (reached < meets) {
 					uncovered += meets - reached;
 				}
-				longest = std::max(longest, uncovered);
+				longest = std::max(longest.value_or(0.0), uncovered);
 			}
 			return longest;
+		}
+
+		// How far the fill's farthest corner lies outside both foundations.
+		[[nodiscard]] double fillOverrun(const SeamClosure& closure) const {
+			const std::vector<geometry::Ring> foundations{world.get(first)->ring, world.get(second)->ring};
+			double							  farthest = 0.0;
+			for (const Vec2i64& corner : closure.fill) {
+				farthest = std::max(farthest, distanceOutside(corner, foundations));
+			}
+			return farthest;
+		}
+
+		// How far the fill's farthest corner lies outside every wall's band: the ground walls stand on.
+		[[nodiscard]] double fillOffTheWalls(const SeamClosure& closure) const {
+			std::vector<geometry::Ring> bands;
+			for (const WallSegment& segment : world.segments()) {
+				bands.push_back(
+					geometry::band(world.getVertex(segment.v0)->pos, world.getVertex(segment.v1)->pos, halfOf(segment.thicknessPreset))
+				);
+			}
+			double farthest = 0.0;
+			for (const Vec2i64& corner : closure.fill) {
+				farthest = std::max(farthest, distanceOutside(corner, bands));
+			}
+			return farthest;
 		}
 
 		// Whether the fill holds both corners of `seamWall`'s band at its end `at`: the fill and the band then meet
 		// along the band's whole end, and their outline steps in at no reflex corner there.
 		[[nodiscard]] bool fillMeetsTheWholeEnd(const SeamClosure& closure, SegmentId seamWall, const Vec2i64& at) const {
 			const WallSegment& segment = *world.getSegment(seamWall);
-			geometry::Ring band = geometry::band(world.getVertex(segment.v0)->pos, world.getVertex(segment.v1)->pos, halfOf(segment.thicknessPreset));
+			geometry::Ring	   band =
+				geometry::band(world.getVertex(segment.v0)->pos, world.getVertex(segment.v1)->pos, halfOf(segment.thicknessPreset));
 			std::ranges::sort(band, [&at](const Vec2i64& one, const Vec2i64& other) {
 				return dot(one - at, one - at) < dot(other - at, other - at);
 			});
@@ -718,7 +788,9 @@ namespace {
 
 	// A free end beside a neighbour's corner, or beside the end of its lone seam wall: level with it, past it, or short
 	// of it, whatever the two walls' thicknesses and wherever B slides along the seam. Every free end closes but one past
-	// the lone seam wall's end, and the fill and the bands cover every ray from the end to the neighbour's wall. With A
+	// the lone seam wall's end, and the fill and the bands cover every ray from the end to the neighbour's wall. The fill
+	// stands on the walls' ground with A walled whole, and on the foundations beside a lone seam wall no thinner than the
+	// closing one. With A
 	// walled whole an end to end closure takes the corner's wall in line with the free one, never the seam wall. Level,
 	// with the thicknesses alike, it closes end to end with the wall in line, or against the lone seam wall's side with
 	// the foot at its end. Wherever it closes on the lone seam wall's end, the fill meets that wall's band end
@@ -728,7 +800,9 @@ namespace {
 		for (const bool seamWallAlone : {false, true}) {
 			for (const char* preset : kPresets) {
 				for (const bool openOnTheRight : {true, false}) {
-					layouts.push_back({.walledPreset = preset, .openPreset = preset, .seamWallAlone = seamWallAlone, .openOnTheRight = openOnTheRight});
+					layouts.push_back(
+						{.walledPreset = preset, .openPreset = preset, .seamWallAlone = seamWallAlone, .openOnTheRight = openOnTheRight}
+					);
 				}
 				for (const char* other : kPresets) {
 					if (other != preset) {
@@ -740,9 +814,8 @@ namespace {
 				layouts.push_back({.slide = slide, .seamWallAlone = seamWallAlone});
 			}
 			// The closing wall thicker than the corner's walls, slid level with the corner.
-			for (const auto& [walled, open] : std::array<std::pair<const char*, const char*>, 3>{
-					 {{"Light", "Heavy"}, {"Standard", "Heavy"}, {"Light", "Standard"}}
-				 }) {
+			for (const auto& [walled, open] :
+				 std::array<std::pair<const char*, const char*>, 3>{{{"Light", "Heavy"}, {"Standard", "Heavy"}, {"Light", "Standard"}}}) {
 				layouts.push_back(
 					{.walledPreset = walled, .openPreset = open, .slide = insetOf(walled) - insetOf(open), .seamWallAlone = seamWallAlone}
 				);
@@ -751,8 +824,8 @@ namespace {
 		for (const Layout& layout : layouts) {
 			for (const double degrees : cornerTurns()) {
 				SCOPED_TRACE(
-					testing::Message() << layout.walledPreset << " walls " << (layout.seamWallAlone ? "on the seam alone" : "whole")
-									   << ", " << layout.openPreset << " on three sides" << (layout.openOnTheRight ? "" : " (mirrored)")
+					testing::Message() << layout.walledPreset << " walls " << (layout.seamWallAlone ? "on the seam alone" : "whole") << ", "
+									   << layout.openPreset << " on three sides" << (layout.openOnTheRight ? "" : " (mirrored)")
 									   << ", slid " << layout.slide << ", " << degrees << " degrees"
 				);
 				lay(layout, degrees);
@@ -761,18 +834,26 @@ namespace {
 				}
 				const std::vector<SeamClosure> closures = seamClosures(world, SeamWalls::Built);
 				const SegmentId				   seamWall = seamWallOf(layout);
-				const bool level = std::string(layout.walledPreset) == layout.openPreset && layout.slide == 0.0;
+				const bool					   level = std::string(layout.walledPreset) == layout.openPreset && layout.slide == 0.0;
 				for (const Vec2i64& freePoint : freeEndsOf(layout)) {
 					const VertexId freeEnd = world.vertexAt(freePoint);
 					const auto	   closure = std::ranges::find_if(closures, [&](const SeamClosure& each) {
 						return each.end == freeEnd && each.shape != SeamClosureShape::CornerToCorner;
 					});
 					if (closure == closures.end()) {
-						// Past the lone seam wall's end, beyond the slack, a free end has nothing to close against.
-						EXPECT_TRUE(layout.seamWallAlone && !level) << "no closure";
+						EXPECT_TRUE(layout.lightPastAHeavyLoneSeamWall()) << "no closure";
 						continue;
 					}
-					EXPECT_LE(longestUncovered(*closure, neighbourOf(layout)), kUncoveredAllowanceMm) << "a notch";
+					const std::optional<double> uncovered = longestUncovered(*closure, neighbourOf(layout));
+					EXPECT_TRUE(uncovered.has_value() || layout.lightPastAHeavyLoneSeamWall()) << "no ray met the neighbour's walls";
+					EXPECT_LE(uncovered.value_or(0.0), kUncoveredAllowanceMm) << "a notch";
+					if (!layout.seamWallAlone) {
+						// Every fill corner on some wall's ground: what holds the end to end corner feet to their walls'
+						// segments, a foot past a wall's end standing on no band.
+						EXPECT_LE(fillOffTheWalls(*closure), kOffTheWallsAllowanceMm) << "a fill corner off the walls";
+					} else if (!layout.thickerClosingOnALoneSeamWall()) {
+						EXPECT_LE(fillOverrun(*closure), kOffTheFoundationsAllowanceMm) << "a fill corner off the foundations";
+					}
 					if (!layout.seamWallAlone && closure->shape == SeamClosureShape::EndToEnd) {
 						EXPECT_NE(closure->partner, seamWall) << "end to end with the wall in line";
 					}
@@ -796,23 +877,30 @@ namespace {
 	}
 
 	// A's wall at 70 degrees from the seam's normal, ending flush with the seam, and B's wall straight across to it,
-	// its end level with A's: exactly, and 3 mm past along A's wall. The two close end to end at every turn.
+	// its end level with A's: exactly, and 3 mm further along the seam. The two close end to end at every turn.
 	TEST_F(SeamCornerTest, AnEndLevelWithAnAngledWallsEndClosesEndToEndAtEveryTurn) {
-		const double slant = 70.0 * std::numbers::pi / 180.0;
-		const double inset = insetOf("Standard");
-		const double angledLength = 1500.0;
-		const double angledEndAcross = 2000.0;
-		const double levelAcross = std::round(angledEndAcross - 2.0 * inset / std::tan(slant));
-		for (const double across : {levelAcross, levelAcross + 3.0}) {
+		constexpr double kSlantDegrees = 70.0;
+		constexpr double kAngledLengthMm = 1500.0;
+		constexpr double kAngledEndAcrossMm = 2000.0;
+		constexpr double kStraightLengthMm = 2000.0;
+		constexpr double kFurtherAlongMm = 3.0;
+		const double	 slant = kSlantDegrees * std::numbers::pi / 180.0;
+		const double	 inset = insetOf("Standard");
+		// B's end projects onto A's line at A's end where across = 2000 - 2 * inset / tan(70 degrees), 1926 mm for
+		// Standard. 3 mm further along the seam, at 1929, it projects 3 sin(70 degrees), 2.8 mm, past: inside the slack.
+		const double levelAcross = std::round(kAngledEndAcrossMm - 2.0 * inset / std::tan(slant));
+		for (const double across : {levelAcross, levelAcross + kFurtherAlongMm}) {
 			for (const double degrees : cornerTurns()) {
 				SCOPED_TRACE(testing::Message() << "B's end at " << across << ", " << degrees << " degrees");
 				world = ConstructionWorld{};
 				layPair({.degrees = degrees});
 				const std::array<Vec2i64, 2> angled{
-					pairFrame.at(kSide - inset - angledLength * std::cos(slant), angledEndAcross - angledLength * std::sin(slant)),
-					pairFrame.at(kSide - inset, angledEndAcross)
+					pairFrame.at(kSide - inset - kAngledLengthMm * std::cos(slant), kAngledEndAcrossMm - kAngledLengthMm * std::sin(slant)),
+					pairFrame.at(kSide - inset, kAngledEndAcrossMm)
 				};
-				const std::array<Vec2i64, 2> straight{pairFrame.at(kSide + inset + 2000.0, across), pairFrame.at(kSide + inset, across)};
+				const std::array<Vec2i64, 2> straight{
+					pairFrame.at(kSide + inset + kStraightLengthMm, across), pairFrame.at(kSide + inset, across)
+				};
 				ASSERT_EQ(wall(angled, "Standard", first), ValidationCode::Ok);
 				ASSERT_EQ(wall(straight, "Standard", second), ValidationCode::Ok);
 				const std::vector<SeamClosure> closures = seamClosures(world, SeamWalls::Built);
