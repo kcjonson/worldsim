@@ -80,7 +80,7 @@
        shortest wall (0.33° at 0.5 m) is allowed for, so a wall drawn at 30° is never refused. -->
   <minWallJunctionAngleDegrees>30.0</minWallJunctionAngleDegrees>
 
-  <!-- Minimum face-to-face clearance between parallel walls (thickness included).
+  <!-- Minimum face-to-face clearance between walls that don't join, at any angle (thickness included).
        Must be >= pathingClearanceMeters (0.7 m) so colonists can pass between walls.
        0.8 m gives a small margin above the pathing root constant. -->
   <minParallelClearanceMeters>0.8</minParallelClearanceMeters>
