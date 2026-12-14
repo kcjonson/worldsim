@@ -5859,7 +5859,7 @@ namespace ecs::test {
 		EXPECT_FALSE(dawdling(colonist)) << "the urgent thirst waited for the ordered work";
 		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
 		ASSERT_NE(held(colonist), nullptr) << "the order was lost when he put it down";
-		EXPECT_FALSE(held(colonist)->started) << "put down, the order waits to be taken up again";
+		EXPECT_EQ(held(colonist)->stage, OrderStage::PutDown) << "put down, the order waits to be taken up again";
 
 		bool drank = false;
 		for (int tick = 0; tick < 2000 && !(drank && dawdling(colonist)); ++tick) {
@@ -5873,8 +5873,8 @@ namespace ecs::test {
 		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, kSpot), 1.0F) << "back at the spot he was sent to";
 	}
 
-	// Already very thirsty when the order is given, he starts it at once: the order goes ahead of an urgent need until its
-	// work is under way. An ordinary need never takes him off it once it is.
+	// Already very thirsty when the order is given, he starts it at once, and stays at it: he took the job on very thirsty,
+	// so that thirst waits for the work until it is critical.
 	TEST_F(LongOrderTest, AnOrderStartsAtOnceThoughHeIsVeryThirsty) {
 		const EntityID colonist = createHuman();
 		getNeeds(colonist)->get("thirst").value = 24.0F;
@@ -5887,14 +5887,19 @@ namespace ecs::test {
 			world->update(kTick);
 			ASSERT_TRUE(running(colonist, "dawdle_at_target")) << "he left the walk to his order at tick " << tick;
 		}
-		EXPECT_TRUE(dawdling(colonist)) << "he never started the ordered work";
-
-		const EntityID other = humanAtHisOrder();
-		getNeeds(other)->get("thirst").value = 40.0F;
-		for (int tick = 0; tick < 40; ++tick) {
+		ASSERT_TRUE(dawdling(colonist)) << "he never started the ordered work";
+		for (int tick = 0; tick < 200; ++tick) {
 			world->update(kTick);
-			ASSERT_TRUE(dawdling(other)) << "an ordinary need took him off his ordered work at tick " << tick;
+			ASSERT_TRUE(dawdling(colonist)) << "the thirst he started with took him off the work at tick " << tick;
 		}
+		EXPECT_EQ(held(colonist)->stage, OrderStage::Running);
+
+		getNeeds(colonist)->get("thirst").value = 9.0F;
+		world->update(kTick);
+		EXPECT_FALSE(dawdling(colonist)) << "a critical thirst waited for the work";
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
+		ASSERT_NE(held(colonist), nullptr);
+		EXPECT_EQ(held(colonist)->stage, OrderStage::PutDown);
 	}
 
 	// A critical need takes him off his order on the way to it, and puts it down rather than ending it: he drinks, then
@@ -5918,6 +5923,50 @@ namespace ecs::test {
 			drank = drank || performing(colonist, "common/drink");
 		}
 		EXPECT_TRUE(drank) << "he never drank";
+		EXPECT_TRUE(dawdling(colonist)) << "he never carried the order out";
+	}
+
+	// Put down for an urgent tiredness, the order waits while he sleeps: he sleeps until rested, his night not cut short
+	// when his Energy passes its urgent level, and goes back to the order after.
+	TEST_F(LongOrderTest, AnOrderPutDownForSleepWaitsUntilHeIsRested) {
+		const EntityID colonist = humanAtHisOrder();
+		world->update(kTick);
+		getNeeds(colonist)->get("energy").value = 19.0F;
+		world->update(kTick);
+		ASSERT_TRUE(performing(colonist, "human/sleep")) << "the urgent tiredness waited for the ordered work";
+		ASSERT_NE(held(colonist), nullptr);
+
+		const Action& action = *world->getComponent<Action>(colonist);
+		for (int tick = 0; tick < 20000 && performing(colonist, "human/sleep"); ++tick) {
+			world->update(stepThrough(action, kTick));
+		}
+		EXPECT_NEAR(getNeeds(colonist)->get("energy").value, 19.0F + 50.0F, 0.5F) << "the order woke him before he was rested";
+		for (int tick = 0; tick < 400 && !dawdling(colonist); ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_TRUE(dawdling(colonist)) << "he never went back to the order";
+	}
+
+	// Put down for a critical tiredness on the way to it, before its work began, the order waits while he sleeps: he
+	// sleeps until rested, his night not cut short once his Energy is past its critical level.
+	TEST_F(LongOrderTest, AnOrderPutDownForSleepOnTheWayWaitsUntilHeIsRested) {
+		const EntityID colonist = createHuman();
+		orderToDawdle(colonist);
+		world->update(kTick);
+		ASSERT_EQ(getTask(colonist)->state, TaskState::Moving) << "the spot is a walk away";
+		getNeeds(colonist)->get("energy").value = 9.0F;
+		world->update(kTick);
+		ASSERT_TRUE(performing(colonist, "human/sleep")) << "the critical tiredness waited for the order";
+		ASSERT_NE(held(colonist), nullptr);
+
+		const Action& action = *world->getComponent<Action>(colonist);
+		for (int tick = 0; tick < 20000 && performing(colonist, "human/sleep"); ++tick) {
+			world->update(stepThrough(action, kTick));
+		}
+		EXPECT_NEAR(getNeeds(colonist)->get("energy").value, 9.0F + 50.0F, 0.5F) << "the order woke him before he was rested";
+		for (int tick = 0; tick < 400 && !dawdling(colonist); ++tick) {
+			world->update(kTick);
+		}
 		EXPECT_TRUE(dawdling(colonist)) << "he never carried the order out";
 	}
 
@@ -6276,7 +6325,7 @@ namespace ecs::test {
 		ASSERT_NE(order, nullptr);
 		EXPECT_EQ(order->status, OptionStatus::Available) << "offered, and passed over for the critical need";
 		ASSERT_NE(held(colonist), nullptr) << "the order waits on him";
-		EXPECT_FALSE(held(colonist)->started);
+		EXPECT_EQ(held(colonist)->stage, OrderStage::Given);
 
 		finishAction(colonist);
 		for (int tick = 0; tick < 10 && !running(colonist, "relieve_at_target"); ++tick) {

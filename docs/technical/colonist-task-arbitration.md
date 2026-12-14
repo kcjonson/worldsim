@@ -125,10 +125,13 @@ behavior and nothing ranks on them:
 
 An order starts ahead of an urgent need, however hungry the colonist is. Once an interruptable action of its chain
 (a craft, a build, a teardown) has begun, its work is under way and the order is offered on `own_unfinished_work`, so
-an urgent need puts it down as it does any other long work (owner, 2026-12-13, WOR-1407: "what would a human do?" A
-person told to do a job starts it, and takes a meal break partway through a long one). A need that takes him off an
-order puts it down and keeps it; he takes it up again once the need is seen to. A short order, one whose actions
-can't be put down (a relief, a harvest, a haul), runs to its end.
+a need turning urgent puts it down as it does any other long work (owner, 2026-12-13, WOR-1407: "what would a human
+do?" A person told to do a job starts it, and takes a meal break partway through a long one). A need already urgent
+when the work went under way waits for it until it is critical. A need that takes him off an order puts it down and
+keeps it; he takes it up again once the need is seen to. A short order, one whose actions can't be put down (a relief,
+a harvest, a haul), runs to its end. The switch gate is the one place that ranks work under way on
+`own_unfinished_work`, a craft at its station and an order's work alike
+([Interruptable Crafts](./interruptable-crafts.md#the-ladder)).
 
 A higher rung always wins; `survival`, at the top, always wins. The load fails, naming the rung,
 when the ladder lacks `survival` or any rung the decision ranks on, or has those rungs out of order:

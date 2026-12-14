@@ -130,10 +130,26 @@ The owner, 2026-12-13 (WOR-1407), on whether his orders outrank a very hungry co
 a human do?" The judgement: a person told to do a job starts it, and takes a meal break partway through a long one. So
 `player_order` stays above `urgent_need` for starting an order, and once the order's work is under way (an
 interruptable action of its chain has begun: a craft, a build, a teardown) the order is offered on
-`own_unfinished_work`, where an urgent need puts it down like any other long work. A need that takes him off an order,
-urgent or critical, puts it down and keeps it, and he goes back to it after; the work is on the job or the blueprint,
-so it carries on where it left off. A short order, one whose actions can't be put down (relieve here, a harvest, a
-haul), runs to its end. Today's one shipped order, relieve here, is short; the rule is there for the long orders to come.
+`own_unfinished_work`, where a need turning urgent puts it down like any other long work. A need already urgent when
+the work went under way waits for it until it is critical, its walks included: he took the job on very hungry, and a
+break one frame into it would be no break at all. A need that takes him off an order, urgent or critical, puts it down
+and keeps it, and he goes back to it after; the work is on the job or the blueprint, so it carries on where it left
+off. A task bumped from its target, or a mood episode beginning while the order waits, ends it instead. A short order,
+one whose actions can't be put down (relieve here, a harvest, a haul), runs to its end. Today's one shipped order,
+relieve here, is short; the rule is there for the long orders to come.
+
+How work under way and put-down work rank, one way for crafts and orders alike:
+
+- The switch gate decides the rung of work under way: a running interruptable action of a craft at its station, or of
+  an order whose work is under way, ranks on `own_unfinished_work`, whatever rung its option was offered on. Only an
+  urgent or critical need, a mood episode, or a new order outranks it there.
+- Put-down work is offered again on `own_unfinished_work` when it is the colonist's own, so no other work order takes
+  him before it: an order is held on him, so it always is. A craft is his own once the crafter's hold is built (below);
+  until then a put-down craft is offered as any craft is, on `committed_work`, and any colonist may carry it on.
+- Neither wakes a sleeper. The gate keeps a running need's action on the rung it was chosen on, so a sleep begun for
+  an urgent or critical tiredness is never taken by anything below that rung, however rested he gets; he sleeps until
+  the sleep ends (`LongOrderTest.AnOrderPutDownForSleepWaitsUntilHeIsRested`, and its twin for an order not yet
+  under way).
 
 ---
 
@@ -255,8 +271,11 @@ non-interruptable; they last seconds, and every rung waits for them as critical 
 | Colonist is | Ordinary need | Urgent need | Critical need | Other work order |
 |---|---|---|---|---|
 | crafting its held unit (`own_unfinished_work`) | waits | interrupts, hold kept | interrupts, hold kept | never |
-| at an order's work under way (`own_unfinished_work`) | waits | interrupts, order kept | interrupts, order kept | never |
-| walking to an order (`player_order`) | waits | waits | interrupts, order kept | never |
+| at an order's work under way (`own_unfinished_work`) | waits | turned urgent during it: interrupts, order kept; urgent before: waits | interrupts, order kept | never |
+| walking between two long actions of one order under way (`own_unfinished_work`) | waits | turned urgent during it: interrupts, order kept; urgent before: waits | interrupts, order kept | never |
+| walking to an order not yet under way (`player_order`) | waits | waits | interrupts, order kept | never |
+| walking back to a put-down order (`own_unfinished_work`) | waits | turned urgent during it: interrupts, order kept; urgent before: waits | interrupts, order kept | never |
+| walking back to a put-down craft (`committed_work`) | waits | interrupts | interrupts | past the hysteresis margin |
 | building or deconstructing (`committed_work`) | waits | interrupts | interrupts | past the hysteresis margin (new) |
 | hauling or cutting for a work order (`committed_work`) | waits | interrupts between actions | interrupts between actions | as today |
 | carrying a two-hand armful its root still wants | waits | waits for the delivery | interrupts, armful dropped | a higher rung interrupts, as today |
@@ -561,8 +580,10 @@ crafts the game does not have yet.
   one drops it.
 - An ordered long job (WOR-1407, `LongOrderTest`, a test order of a long interruptable action standing in for an
   ordered craft or build): put down for an urgent need once under way and taken up again, the order kept; started at
-  once by a very hungry colonist; put down, not lost, for a critical need on the way. A short order runs to its end
-  through an urgent need (`PlayerOrderTest.AShortOrderRunsToItsEndThroughAnUrgentNeed`).
+  once by a very hungry colonist, who stays at it until that thirst is critical; put down, not lost, for a critical
+  need on the way; put down for sleep, urgent or critical, without waking him before he is rested. A short order runs
+  to its end through an urgent need (`PlayerOrderTest.AShortOrderRunsToItsEndThroughAnUrgentNeed`). An episode
+  beginning while an order is put down ends it (`LowMoodTest.AnEpisodeBeginningWhileAnOrderIsPutDownEndsIt`).
 - A need classifies by its own thresholds (tested with a critical threshold that is not 10); a need
   crossing urgent decides at once, and not while the colonist is already serving an urgent need.
 - A held craft whose station becomes unreachable is not offered; the crafter takes other work and

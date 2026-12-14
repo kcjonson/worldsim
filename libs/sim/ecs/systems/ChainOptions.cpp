@@ -1153,17 +1153,24 @@ namespace ecs {
 		const bool				  runs = task.chain.active() && task.chain.entryKind == ChainEntryKind::Order &&
 							task.chain.order == held->order && sameChainTarget(task.chain.target, held->target);
 		// Once its chain has run, the order ends with it, finished or taken over by anything but a need: a need puts it
-		// down unstarted again (putOrderDown), so it waits for him.
-		if (held->started && !runs) {
+		// down (putOrderDown), so it waits for him.
+		if (held->stage == OrderStage::Running && !runs) {
 			dropOrder(decision.entity, "its chain ended");
 			return;
 		}
-		held->started = held->started || runs;
+		if (runs) {
+			held->stage = OrderStage::Running;
+		}
 		// A person told to do a job starts it however hungry he is, and takes a meal break partway through a long one: the
-		// order goes ahead of an urgent need until the work it does can be put down, and ranks as unfinished work from then.
+		// order goes ahead of an urgent need until the work it does can be put down, and is his unfinished work from then.
+		// The needs already urgent when it went under way wait for it (urgentAtWork) until they are met.
 		const Action* action = world->getComponent<Action>(decision.entity);
-		held->underWay = held->underWay ||
-						 (runs && task.state == TaskState::Arrived && action != nullptr && action->isActive() && action->interruptable);
+		const bool working = runs && task.state == TaskState::Arrived && action != nullptr && action->isActive() && action->interruptable;
+		if (!held->underWay && working) {
+			held->underWay = true;
+			held->urgentAtWork = task.urgentNeedsAtDecision;
+		}
+		held->urgentAtWork &= task.urgentNeedsAtDecision;
 		if (runs && task.navState == NavState::CantFindWayTo) {
 			dropOrder(decision.entity, "he can't find a way to its target");
 			return;
@@ -1175,16 +1182,16 @@ namespace ecs {
 			decision, {.chain = entry.chain.handle, .kind = ChainEntryKind::Order, .order = held->order, .target = held->target}, option,
 			entry.chain.handle.index, trace
 		);
-		// A started one that cannot be done now is not offered again at every decision: the player gives it again. One
-		// not started is settled once the selection shows whether it was what he would do (settleUnstartedOrder).
-		if (held->started && trace.options.back().status != OptionStatus::Available) {
+		// A running one that cannot be done now is not offered again at every decision: the player gives it again. One
+		// waiting is settled once the selection shows whether it was what he would do (settleUnstartedOrder).
+		if (held->stage == OrderStage::Running && trace.options.back().status != OptionStatus::Available) {
 			dropOrder(decision.entity, "it cannot be done");
 		}
 	}
 
 	void AIDecisionSystem::settleUnstartedOrder(EntityID colonist, const DecisionTrace& trace, const EvaluatedOption* selected) {
 		const auto* held = world->getComponent<PlayerOrder>(colonist);
-		if (held == nullptr || held->started) {
+		if (held == nullptr || held->stage == OrderStage::Running) {
 			return;
 		}
 		const auto order = std::ranges::find_if(trace.options, [this](const EvaluatedOption& option) {
@@ -1230,21 +1237,40 @@ namespace ecs {
 
 	void AIDecisionSystem::putOrderDown(EntityID colonist, const Task& task, const EvaluatedOption& selected) {
 		auto* held = world->getComponent<PlayerOrder>(colonist);
-		if (held == nullptr || !held->started || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Order ||
-			runsAnOrderOrEpisodeNotHeld(colonist, task) || chainOffers[selected.chainOffer].kind != ChainEntryKind::Need) {
+		// A task whose target another took is ended, and its order with it (Task claims, Bumping).
+		if (held == nullptr || held->stage != OrderStage::Running || task.bumpedBy != kInvalidEntity || !runsHeldOrder(colonist, task) ||
+			chainOffers[selected.chainOffer].kind != ChainEntryKind::Need) {
 			return;
 		}
-		held->started = false;
+		held->stage = OrderStage::PutDown;
 		LOG_INFO(
 			Engine, "[AI] Entity %llu: order %s put down for %s", static_cast<unsigned long long>(colonist),
 			library->orders[held->order.index].id.c_str(), selected.reason
 		);
 	}
 
-	bool AIDecisionSystem::runsOrderUnderWay(EntityID colonist, const Task& task) const {
+	bool AIDecisionSystem::runsHeldOrder(EntityID colonist, const Task& task) const {
+		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Order && !runsAnOrderOrEpisodeNotHeld(colonist, task);
+	}
+
+	bool AIDecisionSystem::workUnderWay(EntityID colonist, const Task& task, const Action& action) const {
+		if (!action.interruptable || !task.chain.active()) {
+			return false;
+		}
+		if (task.chain.entryKind == ChainEntryKind::Work) {
+			return action.hasCraftAtStation();
+		}
 		const auto* held = world->getComponent<PlayerOrder>(colonist);
-		return held != nullptr && held->underWay && task.chain.active() && task.chain.entryKind == ChainEntryKind::Order &&
-			   !runsAnOrderOrEpisodeNotHeld(colonist, task);
+		return held != nullptr && held->underWay && runsHeldOrder(colonist, task);
+	}
+
+	bool AIDecisionSystem::urgentBeforeTheWork(EntityID colonist, const Task& task, const EvaluatedOption& selected) const {
+		const auto* held = world->getComponent<PlayerOrder>(colonist);
+		if (held == nullptr || !held->underWay || selected.tier != m_rungs.urgentNeed || !runsHeldOrder(colonist, task)) {
+			return false;
+		}
+		const ChainOffer& offer = chainOffers[selected.chainOffer];
+		return offer.kind == ChainEntryKind::Need && (offer.needs & ~held->urgentAtWork) == 0;
 	}
 
 	AIDecisionSystem::OrderRefusal
@@ -2376,7 +2402,7 @@ namespace ecs {
 		}
 		if (offer.kind == ChainEntryKind::Order) {
 			if (run == ChainRun::Running) {
-				world->getComponent<PlayerOrder>(entity)->started = true;
+				world->getComponent<PlayerOrder>(entity)->stage = OrderStage::Running;
 			} else {
 				dropOrder(entity, run == ChainRun::Failed ? "its chain was refused" : "its chain finished as it started");
 			}

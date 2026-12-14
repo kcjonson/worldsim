@@ -56,9 +56,12 @@ Thirst 25, Hunger 25, Energy 20, and Bladder 20: below them a need puts work dow
    the craft, and `action` reads `craft` again with `workDone` climbing from W2.
 10. Set `/api/dev/time?speed=1`. Keep his needs above 50 if he is not mid-meal. The axe is crafted:
     `what=stations` lists no job, and a Crafted toast appears.
-11. Once Bob is idle (no craft queued, needs above 50), set his Thirst to 24 and his Bladder to 60, and at once give
-    him the order to relieve himself where he stands: `/api/dev/order?colonist=<id>&order=relieve_here`.
-12. Within a couple of seconds Bob's `action` reads `human/urinate`: the order goes ahead of the urgent thirst. It
+11. Once Bob is idle (no craft queued, needs above 50, and his `action` reads `None` on a wander, not mid-meal or
+    mid-drink), pause (`/api/control?action=pause`), set his Thirst to 24
+    and his Bladder to 60, give him the order to relieve himself where he stands
+    (`/api/dev/order?colonist=<id>&order=relieve_here`), then resume (`/api/control?action=resume`). Pausing around
+    the three calls makes his next decision see the thirst and the order together.
+12. Within a couple of seconds of resuming, Bob's `action` reads `human/urinate`: the order goes ahead of the urgent thirst. It
     runs to its end (the log reads "Completed human/urinate" and his Bladder is 100); his `action` never turns to a
     walk or a drink while it runs.
 13. Then he walks to the river and drinks (`action` reads `common/drink`), and his Thirst rises past 50.

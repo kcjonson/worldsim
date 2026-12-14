@@ -15,6 +15,7 @@
 #include "../components/LowMood.h"
 #include "../components/Mood.h"
 #include "../components/PlayerControlled.h"
+#include "../components/PlayerOrder.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/Thoughts.h"
 #include "../components/Traits.h"
@@ -701,6 +702,12 @@ namespace ecs {
 		auto* held = world->getComponent<LowMoodEpisode>(colonist);
 		if (held != nullptr) {
 			held->started = true;
+		}
+		// An episode taking him off a running order ends it at his next decision; one beginning while an order waits put
+		// down ends that order too. An order given and never begun waits behind the episode.
+		const auto* order = world->getComponent<PlayerOrder>(colonist);
+		if (order != nullptr && order->stage == OrderStage::PutDown) {
+			dropOrder(colonist, "a mood episode began");
 		}
 	}
 

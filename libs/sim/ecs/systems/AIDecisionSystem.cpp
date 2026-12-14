@@ -759,6 +759,14 @@ namespace ecs {
 					}
 				}
 
+				// He took the order's job on already very hungry, or thirsty: that need waits for its work, the walks between
+				// its actions and back to it included, until it is critical. A need turning urgent during the work puts it down.
+				if (shouldSwitch && !leftColonyWork && !bumped && selected != nullptr && task.navState != NavState::CantFindWayTo &&
+					urgentBeforeTheWork(entity, task, *selected)) {
+					shouldSwitch = false;
+					task.timeSinceEvaluation = 0.0F;
+				}
+
 				// If action in progress, check if we can/should interrupt. Tier is inviolable; the
 				// within-tier anti-thrash margin is already applied at SELECTION (the in-progress
 				// option carries the hysteresis bonus), so re-applying a score gap here would
@@ -767,10 +775,10 @@ namespace ecs {
 				// A bumped holder was walking when bumped (bumpable), so an action he is in began after, on a target no longer
 				// his: it goes with the task, however uninterruptable.
 				if (shouldSwitch && !leftColonyWork && !bumped && hasActiveAction && previousState == TaskState::Arrived) {
-					// A craft under way, or the work of an order, ranks on own_unfinished_work: no other work order takes him
-					// off it, only what outranks finishing (an urgent or critical need, a new order, a mood episode).
-					const bool	  unfinished = (action->hasCraftAtStation() && currentTier == m_rungs.committedWork) || runsOrderUnderWay(entity, task);
-					const uint8_t runningTier = unfinished ? m_rungs.ownUnfinishedWork : currentTier;
+					// Work under way (a craft at its station, an order's work) ranks on own_unfinished_work: no other work
+					// order takes him off it, only what outranks finishing (an urgent or critical need, a new order, a mood
+					// episode).
+					const uint8_t runningTier = workUnderWay(entity, task, *action) ? m_rungs.ownUnfinishedWork : currentTier;
 					if (!action->interruptable) {
 						// A non-interruptable action (an eat, a drink, a relief) runs to its end
 						shouldSwitch = false;

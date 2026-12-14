@@ -582,7 +582,7 @@ namespace ecs::test {
 		EXPECT_LT(rungNamed("low_mood"), rungNamed("player_order"));
 		EXPECT_LT(rungNamed("low_mood"), rungNamed("committed_work"));
 		ASSERT_NE(world->getComponent<PlayerOrder>(low), nullptr) << "the order waits behind the episode";
-		EXPECT_FALSE(world->getComponent<PlayerOrder>(low)->started);
+		EXPECT_EQ(world->getComponent<PlayerOrder>(low)->stage, OrderStage::Given);
 
 		world->getComponent<Inventory>(low)->addItem("Berry", 3);
 		world->getComponent<NeedsComponent>(low)->get("hunger").value = 5.0F;
@@ -815,6 +815,41 @@ namespace ecs::test {
 		ASSERT_GE(moody.episodes.size(), 5U) << "episodes came between the wanders";
 		EXPECT_EQ(moody.wanders, quiet.wanders) << "the wanders drew the same places";
 		EXPECT_EQ(run(kSeed, true).episodes, moody.episodes) << "the same seed rolls the same episodes";
+	}
+
+	// An episode beginning while his order waits put down (here for a meal) ends the order, as one taking him off a running
+	// order does: it is not taken up again after.
+	TEST_F(LowMoodTest, AnEpisodeBeginningWhileAnOrderIsPutDownEndsIt) {
+		useEpisodes(1.0F);
+		load({kSulk});
+		const EntityID low = colonist(100.0F);
+		world->update(0.016F);
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		ASSERT_EQ(decisions.issueOrder(low, loaded.library.findOrder("dawdle_here"), placeAt({0.0F, 0.0F})), AIDecisionSystem::OrderRefusal::None);
+		const auto dawdling = [&] { return testing::isPerforming(*world->getComponent<Action>(low), "dawdle"); };
+		for (int tick = 0; tick < 10 && !dawdling(); ++tick) {
+			world->update(0.016F);
+		}
+		ASSERT_TRUE(dawdling()) << "he never took up the order";
+		world->update(0.016F);
+
+		world->getComponent<Inventory>(low)->addItem("Berry", 3);
+		world->getComponent<NeedsComponent>(low)->get("hunger").value = 20.0F;
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "human/eat_from_pack")) << "the urgent hunger waited for the ordered work";
+		ASSERT_NE(world->getComponent<PlayerOrder>(low), nullptr);
+		ASSERT_EQ(world->getComponent<PlayerOrder>(low)->stage, OrderStage::PutDown);
+
+		world->getComponent<Mood>(low)->value = 0.0F;
+		lookNow(low);
+		bool sulked = false;
+		for (int tick = 0; tick < 400 && !sulked; ++tick) {
+			world->update(0.1F);
+			sulked = running(low, "test/sulk_here");
+		}
+		ASSERT_TRUE(sulked) << "no episode began";
+		EXPECT_EQ(world->getComponent<PlayerOrder>(low), nullptr) << "the put-down order outlived the episode's start";
+		world.reset();
 	}
 
 	// While an episode is held, orders and direct control are refused, and nothing about him changes.
