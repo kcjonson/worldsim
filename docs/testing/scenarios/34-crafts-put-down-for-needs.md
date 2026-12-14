@@ -17,8 +17,8 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` 
 server on 127.0.0.1:8081, or the port given with `--http-port`; `<PORT>` below is that port. Bob's id
 is in `/api/state?what=colonists`, and his position is `x, y` there (note them as BX, BY). Quick Start
 lands Bob beside a river, so he knows water from the start. Read the craft's work from
-`/api/state?what=stations`: `stations[0].jobs[0].workDone` counts up from 0 to the recipe's 15000 for
-the axe (100 a game minute, so the axe is 150 game minutes, about 2.5 real minutes at speed 1). It climbs
+`/api/state?what=stations`: `stations[0].jobs[0].workDone` counts up from 0 to the recipe's 36000 for
+the axe (100 a game minute, so the axe is 360 game minutes, about 6 real minutes at speed 1). It climbs
 about 100 a second at speed 1, so poll it every second around steps 2 and 6. The urgent levels are
 Thirst 25, Hunger 25, Energy 20, and Bladder 20: below them a need puts work down; below 10 it is critical.
 
@@ -54,7 +54,7 @@ Thirst 25, Hunger 25, Energy 20, and Bladder 20: below them a need puts work dow
    later, and on until the log reads "Completed human/sleep"), and `workDone` does not move.
 9. About 50 s later (a night at speed 3) he wakes: Energy is near 70, he relieves himself or goes back to
    the craft, and `action` reads `craft` again with `workDone` climbing from W2.
-10. Set `/api/dev/time?speed=1`. Keep his needs above 50 if he is not mid-meal. The axe is crafted:
+10. Set `/api/dev/time?speed=1`. Keep his needs above 50 if he is not mid-meal. The axe is crafted within about 5 real minutes:
     `what=stations` lists no job, and a Crafted toast appears (it fades, so look right as the craft finishes).
 11. Once Bob is idle (no craft queued, needs above 50, and his `action` reads `None` on a wander, not mid-meal or
     mid-drink), pause (`/api/control?action=pause`), set his Thirst to 24

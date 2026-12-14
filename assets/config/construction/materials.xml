@@ -29,9 +29,10 @@
     rowJitterFraction   - how unevenly they move (0 to 0.2; the stagger less it at least 0.1,
                           the stagger plus it at most 0.9)
 
-  NOTE: All numeric values are starter estimates pending design tuning.
-  Exact cost/work rates depend on the haul logistics decision (bulk containers,
-  carry capacity) and playtesting.
+  Work is sized to the early-game target: three new colonists (Construction 1, 10.8 work
+  a game minute) put up one 6 m x 5 m Wood building by about day 3 and three to five
+  4 m x 4 m ones in five game days, wood felling and hauling included. Carries are
+  abstract, so material counts stay low and time is the dial.
 -->
 <ConstructionMaterials>
 
@@ -41,8 +42,8 @@
     <Material name="Wood">
       <!-- 1 plank per 0.5 m² is reasonable for a light floor deck -->
       <costRatePerSquareMeter>2.0</costRatePerSquareMeter>
-      <!-- Moderate work: sill beams + joists + decking -->
-      <workRatePerSquareMeter>12.0</workRatePerSquareMeter>
+      <!-- 50 game minutes a m2 for a Construction 1 builder -->
+      <workRatePerSquareMeter>540.0</workRatePerSquareMeter>
       <hp>40.0</hp>
       <flammability>0.8</flammability>
       <beauty>1.0</beauty>
@@ -84,8 +85,9 @@
     The per-area rates (costRatePerSquareMeter etc.) come from the Foundation block above
     for materials that appear in both sections. The merger happens at load time.
 
-    NOTE: All preset values are starter estimates pending design tuning. Cost rates depend on how
-    materials are hauled (bulk containers, carry capacity).
+    The work multipliers are large because the per-area work rate is the floor's: a Standard
+    wall is 1 game hour a metre for a Construction 1 builder (0.20 x 540 x 6 = 648 work),
+    Light about 34 minutes and Heavy 2 hours 15.
   -->
   <Wall>
 
@@ -103,7 +105,7 @@
         </palette>
       </pattern>
       <!--
-        Thickness presets — starter values pending design tuning.
+        Thickness presets.
         Light  (~single-stud frame):      0.15 m, lower HP, fastest to build
         Standard (~double-stud frame):    0.20 m, balanced
         Heavy    (~log-wall / cob-style): 0.30 m, highest HP and insulation, slower build
@@ -111,7 +113,7 @@
       <Preset name="Light">
         <thicknessMeters>0.15</thicknessMeters>
         <costMultiplier>0.75</costMultiplier>
-        <workMultiplier>0.75</workMultiplier>
+        <workMultiplier>4.5</workMultiplier>
         <hpMultiplier>0.75</hpMultiplier>
         <!-- Low thermal mass; thin wall lets heat through easily -->
         <insulation>0.2</insulation>
@@ -120,7 +122,7 @@
       <Preset name="Standard">
         <thicknessMeters>0.20</thicknessMeters>
         <costMultiplier>1.0</costMultiplier>
-        <workMultiplier>1.0</workMultiplier>
+        <workMultiplier>6.0</workMultiplier>
         <hpMultiplier>1.0</hpMultiplier>
         <!-- Moderate insulation: double-stud cavity traps some air -->
         <insulation>0.4</insulation>
@@ -129,7 +131,7 @@
       <Preset name="Heavy">
         <thicknessMeters>0.30</thicknessMeters>
         <costMultiplier>1.5</costMultiplier>
-        <workMultiplier>1.5</workMultiplier>
+        <workMultiplier>9.0</workMultiplier>
         <hpMultiplier>1.4</hpMultiplier>
         <!-- Dense timber / log construction, better thermal resistance -->
         <insulation>0.6</insulation>
@@ -149,7 +151,6 @@
     transparentToSight says whether sight passes through (doors AND windows yes,
     independent of pathable — a window blocks movement but not vision).
 
-    NOTE: All values are starter estimates pending design tuning.
       widthMeters - clear width of the opening along the wall centerline
       costItems   - fixed material items consumed to build the opening
       workUnits   - fixed work units to build (drives build time), per type
@@ -179,9 +180,9 @@
       <pathable>true</pathable>
       <!-- An open doorway passes sight as well as movement. -->
       <transparentToSight>true</transparentToSight>
-      <!-- A door leaf + frame: a few planks, a modest constant build. -->
+      <!-- A door leaf + frame: a few planks, 3 game hours for a Construction 1 builder. -->
       <costItems>3.0</costItems>
-      <workUnits>60.0</workUnits>
+      <workUnits>1944.0</workUnits>
       <sillMeters>0</sillMeters>
       <headMeters>2.0</headMeters>
     </Type>
@@ -193,9 +194,9 @@
       <pathable>false</pathable>
       <!-- A window blocks passage but glass passes sight: transparent, not pathable. -->
       <transparentToSight>true</transparentToSight>
-      <!-- Cheaper and quicker than a door: a frame and sash, no leaf. -->
+      <!-- Cheaper and quicker than a door: a frame and sash, no leaf, 2 game hours. -->
       <costItems>2.0</costItems>
-      <workUnits>40.0</workUnits>
+      <workUnits>1296.0</workUnits>
       <sillMeters>0.9</sillMeters>
       <headMeters>2.0</headMeters>
     </Type>

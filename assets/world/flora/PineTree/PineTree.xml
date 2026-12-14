@@ -28,11 +28,11 @@
     <!-- Trunk-base collision comes from the generator (asset:setCollisionRect,
          half-extent = trunkWidth/2 = 0.09m), captured eagerly at load. -->
 
-    <!-- Felled for wood with an axe in one destructive action. -->
+    <!-- Felled for wood with an axe in one destructive action, 3 game hours for an untrained feller. -->
     <!-- Whole-tree yield 16-26 wood (the old pool total); the colonist takes a weight-limited -->
-    <!-- armful and the remainder drops as a loose, haulable ground pile. durability 150 ~= 15s. -->
+    <!-- armful and the remainder drops as a loose, haulable ground pile. -->
     <capabilities>
-      <harvestable yield="Wood" amountMin="16" amountMax="26" durability="150"
+      <harvestable yield="Wood" amountMin="16" amountMax="26" durability="1800"
                    destructive="true" requiresTool="Axe"/>
     </capabilities>
 

@@ -55,7 +55,7 @@
     <!-- Whole-tree yield 14-22 wood (the old pool total, smaller than oak); the colonist takes a -->
     <!-- weight-limited armful and the remainder drops as a loose, haulable ground pile. -->
     <capabilities>
-      <harvestable yield="Wood" amountMin="14" amountMax="22" durability="150"
+      <harvestable yield="Wood" amountMin="14" amountMax="22" durability="1800"
                    destructive="true" requiresTool="Axe"/>
     </capabilities>
 
