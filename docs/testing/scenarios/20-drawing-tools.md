@@ -329,7 +329,15 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 287. Move to (-39, 21.25), 0.25 m short of the first point and outside its close ring: `verdict.valid` is false with the reason "walls too close", and a click there leaves `status.pointCount` at 4.
 288. Click (-39, 21): a toast reads "Wall placed" with "4 segments (Wood)". Press Esc until `tool` is `none`.
 289. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Turn reveal on and make a built foundation turned 28.7 degrees, `/api/dev/foundation?pts=-5.992,-33.393;-1.607,-30.992;-4.008,-26.607;-8.393,-29.008&material=Wood&built=1`.
-290. Pick Wall at zoom 15 centred on (-5, -30), then move to and click (-4.014, -26.691), (-8.211, -29.071), (-5.86, -33.256), (-1.736, -30.887), and (-4.1, -26.709) in turn: `verdict.valid` is true at each, and a toast reads "Wall placed" with "4 segments (Wood)". Press Esc until `tool` is `none`.
+290. Pick Wall at zoom 15, centred on (-5, -30).
+291. Move to (-4.014, -26.691): `verdict.valid` is true. Click.
+292. Move to (-8.211, -29.071): `verdict.valid` is true. Click.
+293. Move to (-5.86, -33.256): `verdict.valid` is true. Click.
+294. Move to (-1.736, -30.887): `verdict.valid` is true. Click.
+295. Move to (-4.1, -26.709): `verdict.valid` is true. Click: a toast reads "Wall placed" with "4 segments (Wood)".
+296. Press Esc until `tool` is `none`.
+297. Open the Menu, then Settings, pick Freeform with helpers, then Back and Resume.
+298. Pick Build, then Foundation, then Rectangle in the strip's picker: `settings.foundationTool` is `Rectangle`. Press Esc until `tool` is `none`.
 
 ---
 
@@ -338,9 +346,9 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 ```
 GET /api/state?what=drawing
   -> tool == "none"
-  -> every helper true (step 50's Freeform with helpers), settings.roundLengths == true
+  -> every helper true (step 297's Freeform with helpers), settings.roundLengths == true
   -> settings.showKeyGuide == true
-  -> settings.foundationTool == "Rectangle" (step 54's pick)
+  -> settings.foundationTool == "Rectangle" (step 298's pick)
 ```
 
 ---

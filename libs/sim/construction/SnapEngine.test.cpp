@@ -1082,6 +1082,109 @@ TEST(SnapEngine, WallEndOutsideTheInsetRingGoesOntoIt) {
 	const SnapResult offTheFoundation = engine.snapWall({}, {2.0F, -0.03F}, helpersOff);
 	EXPECT_EQ(offTheFoundation.kind, SnapKind::None);
 	EXPECT_EQ(geometry::quantize(offTheFoundation.point), geometry::quantize(Vec2{2.0F, -0.03F}));
+
+	// The tip of a 30 degree corner: its inset corner is 0.381 m in along the bottom edge. Just outside both lines
+	// near it, the end goes onto it; deep in the tip, farther than the flush inset from the inset ring, it stays.
+	snap_test::SnapWorld triangle;
+	const FoundationId	 sharp = triangle.addFoundation({{0.0, 0.0}, {6.0, 0.0}, {0.0, 3.464}});
+	const SnapEngine	 sharpEngine(snapping, triangle.world);
+	const Vec2			 tipCorner = insetCornerAt(triangle.world.get(sharp)->ring, 6.0, 0.0, kHalfThicknessMm);
+	const SnapResult	 nearTheCorner = sharpEngine.snapWall({}, {tipCorner.x + 0.03F, tipCorner.y - 0.02F}, helpersOff);
+	EXPECT_EQ(nearTheCorner.kind, SnapKind::Vertex);
+	EXPECT_EQ(geometry::quantize(nearTheCorner.point), geometry::quantize(tipCorner));
+	const SnapResult inTheTip = sharpEngine.snapWall({}, {5.9F, 0.02F}, helpersOff);
+	EXPECT_EQ(inTheTip.kind, SnapKind::None);
+	EXPECT_EQ(geometry::quantize(inTheTip.point), geometry::quantize(Vec2{5.9F, 0.02F}));
+}
+
+// Straight onto the inset ring would swing the wall arriving at the end over an L's inner corner (3, 3): from (2.6, 5.2)
+// the wall to (3.3, 0.05) fits, and to (3.3, 0.102) it would cross the notch. The end goes back along the wall's own
+// line onto the bottom inset line instead, 5.2 cm short of the pointer. Over the whole L, no wall that fits as drawn is made not to fit.
+TEST(SnapEngine, TheMoveOntoTheInsetRingNeverUnfitsTheArrivingWall) {
+	constexpr std::int64_t kHalfThicknessMm = 100;
+	snap_test::SnapWorld   built;
+	const FoundationId	   host = built.addFoundation({{0.0, 0.0}, {6.0, 0.0}, {6.0, 3.0}, {3.0, 3.0}, {3.0, 6.0}, {0.0, 6.0}});
+	const geometry::Ring&  ring = built.world.get(host)->ring;
+	SnappingConfig		   snapping = assets::snappingAtScale(defaults(), 160.0F);
+	snapping.vertexSnapRadiusMeters = 0.001F;
+	snapping.edgeSnapRadiusMeters = 0.001F;
+	const SnapEngine			   engine(snapping, built.world);
+	const SnapInput				   helpersOff = wallAids(DrawingAids{}, kHalfThicknessMm);
+	const assets::ConstraintConfig constraints;
+	const ConstructionValidator	   validator(constraints, built.world);
+
+	const Vec2		 previous{2.6F, 5.2F};
+	const Vec2		 pointer{3.3F, 0.05F};
+	const SnapResult result = engine.snapWall({previous}, pointer, helpersOff);
+	EXPECT_TRUE(validator.validateWallPoint({previous}, result.point, presetOfHalfThickness(kHalfThicknessMm), host).ok())
+		<< result.point.x << ", " << result.point.y;
+	EXPECT_NEAR(result.point.y, 0.102F, 0.0005F);
+	EXPECT_LT(dist(result.point, pointer), 0.053F) << "5.2 cm back along its line";
+	const float across =
+		(result.point.x - previous.x) * (pointer.y - previous.y) - (result.point.y - previous.y) * (pointer.x - previous.x);
+	EXPECT_LT(std::abs(across) / dist(previous, pointer), 0.001F) << "on the line the wall was drawn along";
+
+	int moved = 0;
+	int unfitted = 0;
+	for (int previousRow = 1; previousRow < 20; ++previousRow) {
+		for (int previousColumn = 1; previousColumn < 20; ++previousColumn) {
+			const Vec2				start{0.3F * static_cast<float>(previousColumn), 0.3F * static_cast<float>(previousRow)};
+			const geometry::Vec2i64 startMm = geometry::quantize(start);
+			if (geometry::pointInPolygon(startMm, ring) != geometry::PointInPolygon::Inside ||
+				!bandContainedInRing(startMm, startMm + geometry::Vec2i64{1, 0}, 200, ring)) {
+				continue;
+			}
+			for (std::size_t edge = 0; edge < ring.size(); ++edge) {
+				const Vec2	edgeStart = geometry::dequantize(ring[edge]);
+				const Vec2	edgeEnd = geometry::dequantize(ring[(edge + 1) % ring.size()]);
+				const Vec2	run{edgeEnd.x - edgeStart.x, edgeEnd.y - edgeStart.y};
+				const float length = std::sqrt(run.x * run.x + run.y * run.y);
+				const Vec2	inward{-run.y / length, run.x / length};
+				for (float along = 0.075F; along < length; along += 0.15F) {
+					for (const float offset : {0.03F, 0.07F}) {
+						const Vec2 click{
+							edgeStart.x + run.x / length * along + inward.x * offset,
+							edgeStart.y + run.y / length * along + inward.y * offset
+						};
+						if (!bandContainedInRing(startMm, geometry::quantize(click), kHalfThicknessMm, ring)) {
+							continue;
+						}
+						const SnapResult landed = engine.snapWall({start}, click, helpersOff);
+						if (geometry::quantize(landed.point) != geometry::quantize(click)) {
+							++moved;
+						}
+						if (!bandContainedInRing(startMm, geometry::quantize(landed.point), kHalfThicknessMm, ring)) {
+							if (unfitted == 0) {
+								ADD_FAILURE() << "from (" << start.x << ", " << start.y << ") the click (" << click.x << ", " << click.y
+											  << ") fits and lands at (" << landed.point.x << ", " << landed.point.y << "), which doesn't";
+							}
+							++unfitted;
+						}
+					}
+				}
+			}
+		}
+	}
+	EXPECT_GT(moved, 0);
+	EXPECT_EQ(unfitted, 0);
+}
+
+// A point the inset ring moved settles as any other: a Heavy wall's end 0.11 m past the end of a wall flush along the
+// bottom edge and 20 mm outside its inset line goes onto that line, within the wall's half thickness of the wall's end,
+// and so onto that end.
+TEST(SnapEngine, AnEndTheInsetRingMovedJoinsTheWallEndBesideIt) {
+	constexpr std::int64_t kHeavyHalfThicknessMm = 150;
+	snap_test::SnapWorld   built;
+	const FoundationId	   host = built.addFoundation({{0.0, 0.0}, {8.0, 0.0}, {8.0, 4.0}, {0.0, 4.0}});
+	const Vec2			   start = insetCornerAt(built.world.get(host)->ring, 0.0, 0.0, kHeavyHalfThicknessMm);
+	const Vec2			   wallEnd{4.0F, start.y};
+	ASSERT_TRUE(
+		built.world.commitSegment(geometry::quantize(start), geometry::quantize(wallEnd), "Wood", "Heavy", host, built.world.version()).ok()
+	);
+	const SnapResult result = SnapEngine(assets::snappingAtScale(defaults(), 160.0F), built.world)
+								  .snapWall({}, {wallEnd.x + 0.11F, wallEnd.y - 0.02F}, wallAids(DrawingAids{}, kHeavyHalfThicknessMm));
+	EXPECT_EQ(result.kind, SnapKind::WallEndpoint);
+	EXPECT_EQ(geometry::quantize(result.point), geometry::quantize(wallEnd));
 }
 
 // Rooms drawn as the wall tool draws them: each wall's end checked as the hover checks it

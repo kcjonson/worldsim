@@ -66,6 +66,7 @@ namespace construction {
 		struct SnapScratch {
 			GuideStudy				  guides;
 			snap_lengths::LengthStudy lengths;
+			geometry::Ring			  insetRing;
 		};
 
 		SnapScratch& scratch() {
@@ -610,60 +611,125 @@ namespace construction {
 			return hit;
 		}
 
+		// The point of `insetRing` nearest `point`, how far, and the inset corner when it is one.
+		struct NearestOnRing {
+			Vec2d					   point;
+			double					   distance = std::numeric_limits<double>::max();
+			std::optional<std::size_t> corner;
+		};
+
+		NearestOnRing nearestOnRing(const geometry::Ring& insetRing, Vec2d point) {
+			NearestOnRing nearest;
+			for (std::size_t vertex = 0; vertex < insetRing.size(); ++vertex) {
+				const std::size_t next = (vertex + 1) % insetRing.size();
+				const Vec2d		  start = meters(insetRing[vertex]);
+				const Vec2d		  run = meters(insetRing[next]) - start;
+				const double	  runSquared = snap_guides::dot(run, run);
+				const double	  along = runSquared > 0.0 ? std::clamp(snap_guides::dot(point - start, run) / runSquared, 0.0, 1.0) : 0.0;
+				const Vec2d		  foot = start + run * along;
+				const double	  distance = snap_guides::distanceBetween(point, foot);
+				if (distance >= nearest.distance) {
+					continue;
+				}
+				nearest.point = foot;
+				nearest.distance = distance;
+				nearest.corner.reset();
+				if (along <= 0.0) {
+					nearest.corner = vertex;
+				} else if (along >= 1.0) {
+					nearest.corner = next;
+				}
+			}
+			return nearest;
+		}
+
+		// Where the line from `from` to `to` last crosses `insetRing` before `to`, when it does.
+		std::optional<Vec2d> lastCrossingOfRing(const geometry::Ring& insetRing, Vec2d from, Vec2d to) {
+			const Vec2d			  run = to - from;
+			std::optional<double> latest;
+			for (std::size_t vertex = 0; vertex < insetRing.size(); ++vertex) {
+				const Vec2d	 start = meters(insetRing[vertex]);
+				const Vec2d	 edge = meters(insetRing[(vertex + 1) % insetRing.size()]) - start;
+				const double denominator = run.x * edge.y - run.y * edge.x;
+				if (std::abs(denominator) < kParallelEdgesCross) {
+					continue;
+				}
+				const Vec2d	 offset = start - from;
+				const double alongRun = (offset.x * edge.y - offset.y * edge.x) / denominator;
+				const double alongEdge = (offset.x * run.y - offset.y * run.x) / denominator;
+				if (alongRun > 0.0 && alongRun < 1.0 && alongEdge >= 0.0 && alongEdge <= 1.0 && (!latest || alongRun > *latest)) {
+					latest = alongRun;
+				}
+			}
+			if (!latest) {
+				return std::nullopt;
+			}
+			return from + run * *latest;
+		}
+
 		// Staying on the foundation is a rule, not a helper. A wall end on the foundation but outside its inset
 		// ring (every edge moved in by the flush inset) leaves the next wall's band hanging over the edge, though
 		// the wall to it fits: that wall's band is square at its end. So whatever the helpers did, such an end
 		// goes straight onto the nearest point of the inset ring, an inset corner when it is outside both lines
 		// there. The flush inset bounds the move, the strip between the inset line and the edge; a point off
 		// the foundation, or farther in from a sharp corner's tip, stays and the validator refuses it.
-		SnapResult
-		ontoInsetRing(const ConstructionWorld& world, SnapResult result, FoundationId foundationId, std::int64_t halfThicknessMm) {
-			const Foundation* foundation = world.get(foundationId);
+		// Straight across can swing the wall arriving at the end over an inner corner of the foundation. When it
+		// would, and that wall fits as drawn, the end goes back along the wall's own line onto the ring instead,
+		// a shorter piece of a wall that fits; failing that, it stays.
+		SnapResult ontoInsetRing(const ConstructionWorld& world, SnapResult result, const BandLimits& limits) {
+			const std::int64_t halfThicknessMm = limits.halfThicknessMm;
+			const Foundation*  foundation = world.get(limits.foundation);
 			if (halfThicknessMm <= 0 || foundation == nullptr || result.kind == SnapKind::WallEndpoint ||
 				result.kind == SnapKind::WallSegment || result.kind == SnapKind::Origin) {
 				return result;
 			}
 			const geometry::Vec2i64 placedPoint = geometry::quantize(result.point);
-			if (!world.isOnFoundation(foundationId, placedPoint)) {
+			if (!world.isOnFoundation(limits.foundation, placedPoint)) {
 				return result;
 			}
 			const geometry::Ring& ring = foundation->ring;
-			geometry::Ring		  insetRing;
-			insetRing.reserve(ring.size());
+			const Vec2d			  point = meters(placedPoint);
+			const double		  flushInset = snap_guides::flushInsetMeters(halfThicknessMm);
+			double				  nearestEdge = std::numeric_limits<double>::max();
+			for (std::size_t vertex = 0; vertex < ring.size(); ++vertex) {
+				nearestEdge = std::min(
+					nearestEdge, snap_guides::distanceToSegment(point, meters(ring[vertex]), meters(ring[(vertex + 1) % ring.size()]))
+				);
+			}
+			if (nearestEdge > flushInset + kFlushSlackInwardMeters) {
+				return result;
+			}
+			geometry::Ring& insetRing = scratch().insetRing;
+			insetRing.clear();
 			for (std::size_t vertex = 0; vertex < ring.size(); ++vertex) {
 				insetRing.push_back(outerFaceFlushCorner(ring, vertex, halfThicknessMm));
 			}
 			if (geometry::pointInPolygon(placedPoint, insetRing) != geometry::PointInPolygon::Outside) {
 				return result;
 			}
-			const Vec2d				   point = meters(placedPoint);
-			double					   nearest = std::numeric_limits<double>::max();
-			Vec2d					   onRing{};
-			std::optional<std::size_t> cornerVertex;
-			for (std::size_t vertex = 0; vertex < insetRing.size(); ++vertex) {
-				const Vec2d	 start = meters(insetRing[vertex]);
-				const Vec2d	 run = meters(insetRing[(vertex + 1) % insetRing.size()]) - start;
-				const double runSquared = snap_guides::dot(run, run);
-				const double along = runSquared > 0.0 ? std::clamp(snap_guides::dot(point - start, run) / runSquared, 0.0, 1.0) : 0.0;
-				const Vec2d	 foot = start + run * along;
-				const double distance = snap_guides::distanceBetween(point, foot);
-				if (distance < nearest) {
-					nearest = distance;
-					onRing = foot;
-					cornerVertex = along <= 0.0	  ? std::optional<std::size_t>(vertex)
-								   : along >= 1.0 ? std::optional<std::size_t>((vertex + 1) % insetRing.size())
-												  : std::nullopt;
-				}
-			}
-			if (nearest <= kFlushSlackTowardEdgeMeters || nearest > snap_guides::flushInsetMeters(halfThicknessMm)) {
+			const NearestOnRing nearest = nearestOnRing(insetRing, point);
+			if (nearest.distance <= kFlushSlackTowardEdgeMeters || nearest.distance > flushInset) {
 				return result;
 			}
-			SnapResult moved = cornerVertex ? SnapResult{geometry::dequantize(insetRing[*cornerVertex]), SnapKind::Vertex}
-											: SnapResult{toVec2(onRing), SnapKind::Edge};
-			if (cornerVertex) {
-				moved.rawCorner = geometry::dequantize(ring[*cornerVertex]);
+			SnapResult moved{toVec2(nearest.point), SnapKind::Edge};
+			if (nearest.corner) {
+				moved = SnapResult{geometry::dequantize(insetRing[*nearest.corner]), SnapKind::Vertex};
+				moved.rawCorner = geometry::dequantize(ring[*nearest.corner]);
 			}
-			return moved;
+			if (!limits.previous) {
+				return moved;
+			}
+			const geometry::Vec2i64 previous = geometry::quantize(toVec2(*limits.previous));
+			if (bandContainedInRing(previous, geometry::quantize(moved.point), halfThicknessMm, ring) ||
+				!bandContainedInRing(previous, placedPoint, halfThicknessMm, ring)) {
+				return moved;
+			}
+			const std::optional<Vec2d> along = lastCrossingOfRing(insetRing, *limits.previous, point);
+			if (along && aheadByAWholeSegment(*along, point, limits) &&
+				bandContainedInRing(previous, geometry::quantize(toVec2(*along)), halfThicknessMm, ring)) {
+				return SnapResult{toVec2(*along), SnapKind::Edge};
+			}
+			return result;
 		}
 
 		// Last for any point the edge, guide, angle, or length rules gave: onto the inset corner it is on,
@@ -1246,7 +1312,7 @@ namespace construction {
 			BandLimits onCaughtFoundation = slideLimits;
 			onCaughtFoundation.foundation = edge->foundation;
 			const SnapResult kept = keepOutOfEdgeBands(*world_, hit, edgeEnd - edgeStart, onCaughtFoundation);
-			SnapResult		 slid = settle(*world_, ontoInsetRing(*world_, kept, edge->foundation, insetMm), onCaughtFoundation);
+			SnapResult		 slid = settle(*world_, ontoInsetRing(*world_, kept, onCaughtFoundation), onCaughtFoundation);
 			if (slid.point != hit.point) {
 				slid.guideCount = 0;
 				slid.footPoint.reset();
@@ -1267,14 +1333,10 @@ namespace construction {
 		if (onPointedFoundation.foundation == kInvalidFoundation) {
 			return helped;
 		}
-		const SnapResult kept = ontoInsetRing(
-			*world_,
-			keepOutOfEdgeBands(*world_, helped, helperSlideDirection(helped), onPointedFoundation),
-			onPointedFoundation.foundation,
-			insetMm
-		);
-		// A raw pointer nothing snapped, Alt's included, stays where it is, on the foundation's inset ring or in it.
-		if (helped.kind == SnapKind::None && helped.lengthSnap == LengthSnapKind::None) {
+		const SnapResult banded = keepOutOfEdgeBands(*world_, helped, helperSlideDirection(helped), onPointedFoundation);
+		const SnapResult kept = ontoInsetRing(*world_, banded, onPointedFoundation);
+		// A raw pointer nothing snapped, Alt's included, stays where it is unless the inset ring moved it.
+		if (helped.kind == SnapKind::None && helped.lengthSnap == LengthSnapKind::None && kept.point == banded.point) {
 			return kept;
 		}
 		return settle(*world_, kept, onPointedFoundation);
