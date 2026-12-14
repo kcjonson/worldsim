@@ -15,9 +15,14 @@
 #include "../components/NavPath.h"
 #include "../components/Transform.h"
 
+#include <assets/ConstructionRegistry.h>
+#include <construction/ConstructionWorld.h>
+
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
+#include <cstdint>
 #include <memory>
 #include <utility>
 #include <ecs/TestPlanetClock.test.h>
@@ -224,21 +229,67 @@ TEST_F(MovementTimeScaleTest, PausedRouteHoldsStill) {
 	EXPECT_TRUE(world->getComponent<MovementTarget>(entity)->active);
 }
 
-// A single far waypoint is walked as before: speed times dt a tick straight at it, arriving on it.
+// A single far waypoint is walked straight at it, arriving on it, at speed times dt a tick on bare ground and on
+// a floor still a blueprint, and at that times the floor material's speed modifier on a built floor: the same
+// walk takes the bare time divided by the modifier. A floor built, or removed, while the world is wired changes
+// the pace of the next walk.
 TEST_F(MovementTimeScaleTest, SingleWaypointIsWalkedStraight) {
-	timeSystem->setSpeed(GameSpeed::Normal);
-	auto	entity = createMover({0.0F, 0.0F}, kTarget);
-	NavPath path;
-	path.waypoints = {kTarget};
-	path.valid	   = true;
-	world->addComponent<NavPath>(entity, path);
+	assets::ConstructionRegistry::Get().clear();
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+	const assets::MaterialDef* wood = assets::ConstructionRegistry::Get().getMaterial("Wood");
+	ASSERT_NE(wood, nullptr);
+	ASSERT_NE(wood->speedModifier, 1.0F) << "the test needs a floor that changes the pace";
 
-	const auto* pos = world->getComponent<Position>(entity);
-	world->update(kDt);
-	EXPECT_NEAR(pos->value.x, 2.0F * kDt, 1e-5F);
-	EXPECT_FLOAT_EQ(pos->value.y, 0.0F);
-	EXPECT_GT(runToArrival(entity, kDt, 1000), 0);
-	EXPECT_LT(glm::distance(pos->value, kTarget), 0.1F);
+	// Floors 12 m long and 2 m wide round y = 0 (built), y = 10 (a blueprint), and y = 30 (built once the world is
+	// wired); bare ground at y = 20.
+	constexpr float					kBareY = 20.0F;
+	constexpr float					kBuiltY = 0.0F;
+	constexpr float					kBlueprintY = 10.0F;
+	constexpr float					kBuiltLaterY = 30.0F;
+	construction::ConstructionWorld floors;
+	const auto						floorOutline = [&](float centreY) {
+		 const std::int64_t centreMm = static_cast<std::int64_t>(centreY * 1000.0F);
+		 return geometry::Ring{{-1000, centreMm - 1000}, {12000, centreMm - 1000}, {12000, centreMm + 1000}, {-1000, centreMm + 1000}};
+	};
+	const construction::CommitResult built = floors.commitFoundation(floorOutline(kBuiltY), "Wood");
+	ASSERT_TRUE(built.ok());
+	ASSERT_TRUE(floors.setState(built.id, construction::FoundationState::Built));
+	ASSERT_TRUE(floors.commitFoundation(floorOutline(kBlueprintY), "Wood").ok());
+	const construction::CommitResult builtLater = floors.commitFoundation(floorOutline(kBuiltLaterY), "Wood");
+	ASSERT_TRUE(builtLater.ok());
+	world->getSystem<MovementSystem>().setConstructionWorld(&floors);
+
+	timeSystem->setSpeed(GameSpeed::Normal);
+	const auto walkTicks = [&](float y, float firstStepMeters) {
+		const glm::vec2 goal = kTarget + glm::vec2{0.0F, y};
+		auto			entity = createMover({0.0F, y}, goal);
+		NavPath			path;
+		path.waypoints = {goal};
+		path.valid	   = true;
+		world->addComponent<NavPath>(entity, path);
+
+		const auto* pos = world->getComponent<Position>(entity);
+		world->update(kDt);
+		EXPECT_NEAR(pos->value.x, firstStepMeters, 1e-5F) << "at y " << y;
+		EXPECT_FLOAT_EQ(pos->value.y, y);
+		const int ticks = runToArrival(entity, kDt, 1000);
+		EXPECT_GT(ticks, 0) << "at y " << y;
+		EXPECT_LT(glm::distance(pos->value, goal), 0.1F) << "at y " << y;
+		return ticks + 1;
+	};
+	const int bareTicks = walkTicks(kBareY, 2.0F * kDt);
+	EXPECT_EQ(walkTicks(kBlueprintY, 2.0F * kDt), bareTicks) << "a blueprint floor is bare ground to walk on";
+	const int builtTicks = walkTicks(kBuiltY, 2.0F * wood->speedModifier * kDt);
+	EXPECT_NEAR(static_cast<float>(builtTicks), static_cast<float>(bareTicks) / wood->speedModifier, 1.0F) << "the built floor's pace";
+
+	EXPECT_EQ(walkTicks(kBuiltLaterY, 2.0F * kDt), bareTicks) << "still a blueprint";
+	ASSERT_TRUE(floors.setState(builtLater.id, construction::FoundationState::Built));
+	EXPECT_EQ(walkTicks(kBuiltLaterY, 2.0F * wood->speedModifier * kDt), builtTicks) << "built while the world is wired";
+	ASSERT_TRUE(floors.removeFoundation(built.id));
+	EXPECT_EQ(walkTicks(kBuiltY, 2.0F * kDt), bareTicks) << "a removed floor is bare ground";
+
+	world->getSystem<MovementSystem>().setConstructionWorld(nullptr);
+	assets::ConstructionRegistry::Get().clear();
 }
 
 // World +Y draws lower on screen, so a mover heading +Y faces the camera (the _down sprite) and one

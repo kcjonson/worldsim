@@ -1,11 +1,11 @@
 # Scenario 12: Colonists eat
 
 **Status:** ready  
-**Last verified:** 2026-12-13, all steps (WOR-1085, eating to full)
+**Last verified:** 2026-12-14, regression pass over the finished behavior migration (WOR-1406); all steps (WOR-1086, food preference)
 
 Two hungry colonists never cut one bush at once, a hungry colonist eats one meal to full (Hunger 95) from a
 storage container or a loose pile, food it carries is eaten first, it eats where it stands while no dining table
-or chair exists, and only a Good meal gives "Ate a good meal", once a meal. Spec: [task-claims.md](../../technical/task-claims.md#need-chains-claims),
+or chair exists, only a Good meal gives "Ate a good meal", once a meal, and Good stew is worth about 10 m more walk than Normal berries ([Food preference](../../technical/queries-and-chains.md#food-preference)). Spec: [task-claims.md](../../technical/task-claims.md#need-chains-claims),
 [mood.md](../../design/game-systems/colonists/mood.md).
 
 ---
@@ -25,7 +25,7 @@ and at normal speed a game minute is a real second), so each step sets up with t
 Steps 3 and 4 are the exception on purpose: Eve is left to start her gathering walk before her
 Hunger is set, because turning hungry on the way to a bush is the case they check. Step 4 sets her
 Hunger straight after the resume, with no wait: a colonist with no task decides on the first frame
-after the resume and again every 0.5 s, and her meal goes to the nearest food she knows, so a wait
+after the resume and again every 0.5 s, and her meal goes to the best food she knows (the nearest, while it is all berries), so a wait
 lets her walk nearer a bush than the storage container, and eating at that bush is then correct, not a failure.
 On a retry, spawn only a new colonist beside the existing storage container: don't spawn a second storage container or give more
 berries. Identify her by id (the name stays `Eve`), note the storage container's current `Berry` count, and expect it
@@ -61,9 +61,27 @@ rely on).
 
 7. Read Eve again a few seconds later, with the same id cut-off: no new `starving`, `getting_peckish`, `very_hungry` or `ate_good_meal` has arrived. Her Hunger drifts down on its own and may be anywhere above 5 and below its post-meal value; only those thought kinds count.
 
-8. Pause, note the highest `id` in Eve's `thoughts.recent` and her `mood.target` (`what=colonists`), give her two servings of Mushroom Stew, a Good meal no recipe makes (`/api/dev/give?material=MushroomStew&n=2&where=colonist&at=<her x>,<her y>`), set her Hunger to 20, then resume: she walks to no food, eats one stew from her pack where she stands (her `inventory` shows `MushroomStew` drop to 1), and her Hunger rises past 95 about 2 s later at 1x (one stew takes her from 20 to full). Among her `thoughts.recent` entries above the noted id is exactly one `ate_good_meal`, `thoughts.held` holds it, and her `mood.target` is higher than the noted one.
+8. Pause, note the highest `id` in Eve's `thoughts.recent` (`what=colonists`), give her two servings of Mushroom Stew, a Good meal no recipe makes (`/api/dev/give?material=MushroomStew&n=2&where=colonist&at=<her x>,<her y>`), set her Hunger to 20, then resume: she walks to no food, eats one stew from her pack where she stands (her `inventory` shows `MushroomStew` drop to 1), and her Hunger rises past 95 about 2 s later at 1x (one stew takes her from 20 to full). Among her `thoughts.recent` entries above the noted id is exactly one `ate_good_meal`, `thoughts.held` holds it, and the held entry has `mood` +5 (a fed colonist's `mood.target` is already capped at 100, so it is not checked).
 
 9. Set her Hunger to 20 again: she eats the second stew, and no second `ate_good_meal` arrives in `thoughts.recent` (it is non-stacking and already held, so this meal folds into the held one).
+
+10. Picky walks past berries to better food. Pick a valid spot `GX, GY` at least 60 m from every storage container so far, with `GX+2` and `GX-6` valid too.
+    - Pause (`/api/control?action=pause`).
+    - Spawn the berry box 2 m east: `/api/dev/spawn?def=StorageBox&at=<GX+2>,<GY>&n=1&scatter=0`, then `/api/dev/give?material=Berry&n=4&where=storage&at=<GX+2>,<GY>`.
+    - Spawn the stew box 6 m west: `/api/dev/spawn?def=StorageBox&at=<GX-6>,<GY>&n=1&scatter=0`, then `/api/dev/give?material=MushroomStew&n=2&where=storage&at=<GX-6>,<GY>`.
+    - Spawn Picky between them: `/api/dev/colonist?at=<GX>,<GY>&name=Picky`, and read her `id` from `what=colonists`.
+    - Resume and wait about 1.5 s, so she has seen what is around her (a colonist made hungry the frame she spawns decides before she has seen anything).
+    - Set her Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): she walks past the berry box to the stew box (3 - 0.6 against 2 - 0.2).
+    - Read `what=storage`: the stew box holds 1 and the berry box still 4. Read `what=colonists`: her Hunger is past 95 and `ate_good_meal` is held.
+
+11. Plain eats nearer berries over stew too far off. Pick a valid spot `HX, HY` at least 60 m from every storage container so far, with `HX+2` and `HX-20` valid too.
+    - Pause (`/api/control?action=pause`).
+    - Spawn the berry box 2 m east: `/api/dev/spawn?def=StorageBox&at=<HX+2>,<HY>&n=1&scatter=0`, then `/api/dev/give?material=Berry&n=4&where=storage&at=<HX+2>,<HY>`.
+    - Spawn the stew box 20 m west: `/api/dev/spawn?def=StorageBox&at=<HX-20>,<HY>&n=1&scatter=0`, then `/api/dev/give?material=MushroomStew&n=2&where=storage&at=<HX-20>,<HY>`.
+    - Spawn Plain between them: `/api/dev/colonist?at=<HX>,<HY>&name=Plain`, and read his `id` from `what=colonists`.
+    - Resume and wait about 1.5 s.
+    - Set his Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): the stew is 8 m past what its quality is worth, so he eats berries, from the berry box or a nearer bush.
+    - Read `what=storage` once his Hunger is past 95: the stew box still holds 2.
 
 ---
 
@@ -77,7 +95,7 @@ GET /api/state?what=colonists
   -> each colonist that ate has needs.hunger >= 95 afterwards
   -> Eve's thoughts.recent entries newer than step 5's noted id: exactly one starving; no
      getting_peckish, very_hungry or ate_good_meal; other needs' thoughts may sit among them
-  -> after the stew (step 8): exactly one ate_good_meal, held, and a higher mood.target
+  -> after the stew (step 8): exactly one ate_good_meal, held, and its `mood` +5 on the held entry
 ```
 
 ---
@@ -85,8 +103,8 @@ GET /api/state?what=colonists
 ## Pass / fail
 
 **Pass:** two colonists never cut one bush at once and each eats to 95; each meal from a storage container or heap
-takes 2 to 4 berries, never a pack-full; food in the pack is eaten with no walk to other food; the stew gives `ate_good_meal` and berries never do.
+takes 2 to 4 berries, never a pack-full; food in the pack is eaten with no walk to other food; the stew gives `ate_good_meal` and berries never do; stew 6 m off beats berries 2 m off, and stew 20 m off does not.
 
 **Fail:** both colonists cut the same bush in one go; a hungry colonist with food in reach stands
 frozen; a meal ends below 95 with food still in the pack; a colonist empties the storage container or heap into its pack; a berry meal gives `ate_good_meal`; the
-stew gives none; a repeat meal records a second `ate_good_meal`.
+stew gives none; a repeat meal records a second `ate_good_meal`; Picky eats berries with the stew 6 m off, or Plain walks 20 m to the stew.

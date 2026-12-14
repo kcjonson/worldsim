@@ -913,7 +913,8 @@ namespace {
 	// the drawn level's strips draw, not the graph's every strip, and every strip with something to draw in the view is
 	// among them. What the strips draw is within its parts: south of an anchor the level's stroke reach, north of it
 	// that, a strip's depth, and the lift. The stretch is those and the anchor slack, and no more, in the short-wall
-	// view and in the full-height view, whose lift is 0.875 m.
+	// view and in the full-height view, whose lift is 0.875 m. The stretch is also what the graph numbers its planner
+	// meshes over, so streamedStrips names exactly the strips gathered, and none for a graph out of view.
 	TEST_F(WallLevelsTest, AGraphPartlyInViewGathersTheStripsInItsRows) {
 		wall({0, 0}, {20000, 40000});
 		// 10 m of the world each way at 24 px a metre.
@@ -943,11 +944,16 @@ namespace {
 			camera.setPosition({cameraY * 0.5F, cameraY});
 			const worldview::WallViewsReport report = frame(24.0F);
 			const cedar::Rect  visible = camera.getVisibleRect(viewportPixels, viewportPixels, kBasePixelsPerMeter);
-			const std::uint32_t strips = views->stripCount(0);
+			ASSERT_EQ(report.graphs.size(), 1U);
+			const auto strips = static_cast<std::uint32_t>(report.graphs.front().strips);
 			ASSERT_GT(strips, 150U);
 			ASSERT_FALSE(gathered.empty()) << cameraY;
 			EXPECT_LT(gathered.size(), strips / 2U) << cameraY;
-			ASSERT_EQ(report.graphs.size(), 1U);
+			const worldview::WallStripStretch streamed = views->streamedStrips(0);
+			ASSERT_EQ(streamed.count, gathered.size()) << cameraY;
+			for (std::uint32_t index = 0; index < streamed.count; ++index) {
+				ASSERT_EQ(gathered[index].strip, streamed.first + index) << cameraY;
+			}
 			float drawnNorth = 0.0F;
 			float drawnSouth = 0.0F;
 			for (std::uint32_t strip = 0; strip < strips; ++strip) {
@@ -987,6 +993,14 @@ namespace {
 			}
 			EXPECT_GT(drawing, 0U) << cameraY;
 		}
+		// A sync that cuts the graphs again leaves none a stretch of the cut it replaced.
+		wall({60000, 0}, {70000, 0});
+		sync();
+		EXPECT_EQ(views->streamedStrips(0).count + views->streamedStrips(1).count, 0U);
+		camera.setPosition({-30.0F, -60.0F});
+		frame(24.0F);
+		EXPECT_EQ(graphsInView, 0U);
+		EXPECT_EQ(views->streamedStrips(0).count, 0U) << "the stretch of an earlier frame is not kept";
 	}
 
 	// Section 8.3: whatever of a wall is in the view is in the stream. A line wall's band is drawn about its centreline,
@@ -1026,7 +1040,7 @@ namespace {
 					}
 					ASSERT_TRUE(arrived) << thickness << " turn " << turn << " at " << density;
 					ASSERT_EQ(graphsInView, 1U);
-					const std::uint32_t strips = views->stripCount(0);
+					const auto strips = static_cast<std::uint32_t>(views->report().graphs.front().strips);
 					ASSERT_EQ(gathered.size(), strips);
 					const glm::vec2	   origin = gathered.front().position;
 					std::vector<float> anchors(strips, 0.0F);

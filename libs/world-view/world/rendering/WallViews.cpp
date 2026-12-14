@@ -150,6 +150,7 @@ namespace worldview {
 			for (std::size_t index = 0; index < graphs.size(); ++index) {
 				Graph& graph = graphs[index];
 				graphBySerial.emplace(graph.serial, index);
+				graph.streamed = {}; // a kept graph's was a stretch of the uprights replaced below
 				// Section 8.1: the strips follow the footprint and the strip keys, nothing else.
 				const std::uint64_t cutKey = stripCutKey(graph.shape.footprintHash, input.config);
 				if (graph.cut == nullptr || graph.cutKey != cutKey) {
@@ -537,6 +538,7 @@ namespace worldview {
 		cameraLevel = assets::detailLevelFor(levels, input.pixelsPerMeter * input.camera.zoom());
 		const cedar::Rect visible = input.camera.getVisibleRect(input.viewportWidth, input.viewportHeight, input.pixelsPerMeter);
 		for (Graph& graph : graphs) {
+			graph.streamed = {};
 			if (graph.view.chunks.empty()) {
 				continue;
 			}
@@ -583,13 +585,14 @@ namespace worldview {
 			 });
 			if (first != last) {
 				stretches.emplace_back(first, last);
+				graph.streamed = {.first = first->strip, .count = static_cast<std::uint32_t>(last - first)};
 			}
 		}
 		return stretches;
 	}
 
-	std::uint32_t WallViews::stripCount(std::uint32_t graph) const {
-		return graph < graphs.size() ? static_cast<std::uint32_t>(graphs[graph].uprights.size()) : 0;
+	WallStripStretch WallViews::streamedStrips(std::uint32_t graph) const {
+		return graph < graphs.size() ? graphs[graph].streamed : WallStripStretch{};
 	}
 
 	const WallViewStrip* WallViews::strip(std::uint32_t graph, std::uint32_t strip) const {

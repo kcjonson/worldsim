@@ -25,14 +25,23 @@
     <do action="harvest" claims="use"/>
   </chain>
 
-  <!-- The nearest food he can get to, of any kind; food another eater's claim holds is taken only when no free food
-       is known. -->
+  <!-- Food he can get to, near and to his taste: a quality point (of 100) is worth 0.4 m, so a Good stew is worth
+       about 10 m more walk than Normal berries. Diet is weighed, never excluded on. Food another eater's claim holds
+       is taken only when no free food is known. -->
   <query id="food_to_eat">
     <from yields="edible"/>
     <from pile="edible"/>
     <from container="edible"/>
     <prefer fact="held"/>
-    <weigh fact="distance" by="-1"/>
+    <weigh fact="against_diet" by="-20"/>
+    <weigh fact="distance" by="-0.1"/>
+    <weigh fact="liking" by="8"/>
+    <weigh fact="eaten_recently" by="-3"/>
+    <weigh fact="quality" by="4"/>
+    <weigh fact="freshness" by="3"/>
+    <weigh fact="maker_opinion" by="6"/>
+    <weigh fact="fits_meal_time" by="2"/>
+    <scale trait="gourmand" fact="quality" by="2"/>
   </query>
   <query id="ripe_food_bush">
     <from yields="edible"/>

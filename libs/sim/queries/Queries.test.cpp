@@ -667,11 +667,12 @@ namespace queries::test {
 	// Each thing its own definition, so each is its own seed of the walk: the horizon stops it after the winner,
 	// or after the alternates a need's nearest-of round asks for (kNearestOfCount, widened by doubling). A
 	// definition-scoped fact with no upper bound (colony_stock) is worked out per definition, so it still leaves
-	// each definition a horizon.
+	// each definition a horizon. An item-scoped fact nothing answers (freshness) reads 0, so it widens no horizon.
 	TEST_F(QueriesTest, TheHorizonEndsTheWalkAndAlternatesWidenIt) {
 		load(
 			R"(<query id="water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>
-			<query id="water_by_stock"><from capability="drinkable"/><weigh fact="distance" by="-1"/><weigh fact="colony_stock" by="1"/></query>)"
+			<query id="water_by_stock"><from capability="drinkable"/><weigh fact="distance" by="-1"/><weigh fact="colony_stock" by="1"/></query>
+			<query id="water_by_freshness"><from capability="drinkable"/><weigh fact="distance" by="-1"/><weigh fact="freshness" by="30"/></query>)"
 		);
 		for (uint32_t i = 0; i < 50; ++i) {
 			remember({static_cast<float>(i + 1), 0.0F}, kWater + 100 + i, assets::CapabilityType::Drinkable);
@@ -687,6 +688,7 @@ namespace queries::test {
 		}
 		// colony_stock reads 0 for every water (no storage container holds one), so each definition's bound is its own terms.
 		EXPECT_EQ(run("water_by_stock").visits, 1U);
+		EXPECT_EQ(run("water_by_freshness").visits, 1U);
 	}
 
 	// A definition with more than 32 occupied cells is walked outward in rings: from beside a block of cells

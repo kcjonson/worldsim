@@ -3,6 +3,7 @@
 #include "FloorShape.h"
 #include "WallJoin.h"
 
+#include <assets/ConstructionRegistry.h>
 #include <polygon/ChainSplice.h>
 #include <predicates/Predicates.h>
 
@@ -934,19 +935,55 @@ namespace construction {
 		return it == vertices_.end() ? nullptr : &*it;
 	}
 
-	FoundationId ConstructionWorld::foundationAt(const geometry::Vec2i64& point) const {
-		FoundationId hit = kInvalidFoundation;
-		for (const Foundation& foundation : foundations_) {
-			const geometry::PointInPolygon where = geometry::pointInPolygon(point, foundation.ring);
-			if (where == geometry::PointInPolygon::Outside) {
+	const ConstructionWorld::FoundationBox* ConstructionWorld::topmostFoundationAt(const geometry::Vec2i64& point, bool builtOnly) const {
+		if (!foundationBoxesRead_ || foundationBoxesVersion_ != version_) {
+			foundationBoxes_.clear();
+			for (std::size_t index = 0; index < foundations_.size(); ++index) {
+				const Foundation& foundation = foundations_[index];
+				if (foundation.ring.empty()) {
+					continue;
+				}
+				FoundationBox box{
+					.lowCorner = foundation.ring.front(),
+					.highCorner = foundation.ring.front(),
+					.index = index,
+					.built = foundation.state == FoundationState::Built
+				};
+				for (const geometry::Vec2i64& corner : foundation.ring) {
+					box.lowCorner = {std::min(box.lowCorner.x, corner.x), std::min(box.lowCorner.y, corner.y)};
+					box.highCorner = {std::max(box.highCorner.x, corner.x), std::max(box.highCorner.y, corner.y)};
+				}
+				if (const assets::MaterialDef* material = assets::ConstructionRegistry::Get().getMaterial(foundation.material)) {
+					box.speedModifier = material->speedModifier;
+				}
+				foundationBoxes_.push_back(box);
+			}
+			foundationBoxesVersion_ = version_;
+			foundationBoxesRead_ = true;
+		}
+		// Inside or on the outline counts. foundations_ is in ascending id order, so the last match is the highest
+		// id: the documented tie-break for the shared-edge adjacency case.
+		const FoundationBox* hit = nullptr;
+		for (const FoundationBox& box : foundationBoxes_) {
+			if ((builtOnly && !box.built) || point.x < box.lowCorner.x || point.y < box.lowCorner.y || point.x > box.highCorner.x ||
+				point.y > box.highCorner.y) {
 				continue;
 			}
-			// Inside or on-boundary counts as a hit. foundations_ is in ascending
-			// id order, so taking the last match yields the highest id: the
-			// documented tie-break for the shared-edge adjacency case.
-			hit = foundation.id;
+			if (geometry::pointInPolygon(point, foundations_[box.index].ring) != geometry::PointInPolygon::Outside) {
+				hit = &box;
+			}
 		}
 		return hit;
+	}
+
+	FoundationId ConstructionWorld::foundationAt(const geometry::Vec2i64& point) const {
+		const FoundationBox* hit = topmostFoundationAt(point, false);
+		return hit != nullptr ? foundations_[hit->index].id : kInvalidFoundation;
+	}
+
+	float ConstructionWorld::floorSpeedModifierAt(::cedar::Vec2 meters) const {
+		const FoundationBox* hit = topmostFoundationAt(geometry::quantize(meters), true);
+		return hit != nullptr ? hit->speedModifier : 1.0F;
 	}
 
 	bool ConstructionWorld::isOnFoundation(FoundationId id, const geometry::Vec2i64& point) const {

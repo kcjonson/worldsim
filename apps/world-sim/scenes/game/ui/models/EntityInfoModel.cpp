@@ -333,12 +333,14 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 			foundationSel,
 			{.onDemolish = callbacks.onDemolishFoundation,
 			 .onDemolishBuilding = callbacks.onDemolishBuilding,
-			 .onModify = callbacks.onModifyFoundation}
+			 .onModify = callbacks.onModifyFoundation},
+			roomDetection != nullptr ? std::span<const ecs::RoomDetectionSystem::RoomRecord>(roomDetection->rooms())
+									 : std::span<const ecs::RoomDetectionSystem::RoomRecord>{}
 		);
 	} else if (isRemoval && constructionWorld != nullptr) {
 		contentData = adaptFloorRemoval(world, *constructionWorld, std::get<FloorRemovalSelection>(selection), callbacks.onCancelRemoval);
-	} else if (isRoom && roomRecord != nullptr) {
-		contentData = adaptRoom(world, *roomRecord);
+	} else if (isRoom && roomRecord != nullptr && constructionWorld != nullptr) {
+		contentData = adaptRoom(world, *constructionWorld, *roomRecord);
 	} else {
 		// World entity - use standard adapter with resource query callback
 		auto worldContent = adaptSelection(selection, world, assetRegistry, callbacks.queryResources);

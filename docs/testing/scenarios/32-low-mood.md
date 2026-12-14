@@ -1,7 +1,7 @@
 # Scenario 32: Low mood
 
 **Status:** ready  
-**Last verified:** 2026-12-13, in the game by dev verbs, state readbacks, and screenshots: steps 1 to 20 as setup; 12 and 13 with the game running, with the game's own pause, and with the app paused; 23 to 32, 40 and 41, 44 and 45 (tired), 49, 51 to 53, 55, 56, 59 to 62 with Rin and Clementine pinned, 69 to 71, 73 to 76, the binge (79 to 81) with Berries, 82 to 92 with Mushroom Stew, 98 and 99, 105 to 108 and 114 with Rin and Ada pinned, and 115, 119 to 122 (lint at 100%); 73 to 77 again on a fresh game, where the roll weighed `human/hoard` (2.58 at mood 19.8, 8.8 m from the Storage Box) and drew it. Step 108 ran out its hours after five bursts. Every other step was last run on 2026-12-12, before these edits
+**Last verified:** 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-13, in the game by dev verbs, state readbacks, and screenshots: steps 1 to 20 as setup; 12 and 13 with the game running, with the game's own pause, and with the app paused; 23 to 32, 40 and 41, 44 and 45 (tired), 49, 51 to 53, 55, 56, 59 to 62 with Rin and Clementine pinned, 69 to 71, 73 to 76, the binge (79 to 81) with Berries, 82 to 92 with Mushroom Stew, 98 and 99, 105 to 108 and 114 with Rin and Ada pinned, and 115, 119 to 122 (lint at 100%); 73 to 77 again on a fresh game, where the roll weighed `human/hoard` (2.58 at mood 19.8, 8.8 m from the Storage Box) and drew it. Step 108 ran out its hours after five bursts. Every other step was last run on 2026-12-12, before these edits
 
 A colonist whose mood falls far enough is named in a warning toast, once a drop: hovering at the band's edge tells
 the player nothing more for six game hours, though a fall to a worse band does. A low colonist's info panel names
@@ -14,7 +14,7 @@ storage container's goods, or relieve themselves at a station, each with a warni
 even what another colonist was on his way to. A behavior he keeps coming back to becomes a tendency, named in his
 dossier's Bio with how often he did it in the last 15 days. Specs: [Mood](../../design/game-systems/colonists/mood.md)
 (Behaviors, Where it shows in the UI, Toasts and alerts) and
-[Behavior data migration](../../technical/behavior-data-migration.md) (ticket 43, stage 3 design).
+[Behavior data migration](../../development-log/plans/2026-12-14-behavior-data-migration.md) (ticket 43, stage 3 design).
 
 ---
 
@@ -122,7 +122,7 @@ Wait out any episode Bob is in. `RIN` is Rin's id (step 50). Lower Bob's mood (P
 57. As he starts talking: a warning toast, "Bob" over "Venting to Rin", once.
 58. Move the camera away (`/api/control?action=camera&x=100&y=100`), read `/api/state?what=camera`, and press the toast (Preconditions, Pressing a toast): Bob is selected and `/api/state?what=camera` reads his position.
 59. Rin stays on his pin; nothing about him changes but his mood.
-60. Watch Bob: he vents a minute at a time with a short pause between, six times within 10 game minutes; the marker over his head flashes as each begins, and his task line counts up from "Venting to Rin, 1 of 6" to "6 of 6".
+60. Watch Bob: he vents a minute at a time with a short pause between, six times within 10 game minutes; the marker over his head flashes as each begins, and his task line counts up from "Venting to Rin, 1 of 6" to "6 of 6" (`what=colonists` reads the count as `episode.bursts.landed`, of `episode.bursts.count`).
 61. Rin's Log while it runs: one "Got an earful from Bob" entry, its count rising to x6 and its line changing with each burst, ending "Got an earful from Bob x6. Weary. -2 mood, 6 hours".
 62. Bob's Log once it ends: "Got it off my chest. Relieved. +8 mood, 12 hours" after a "Vented to Rin" block.
 63. `/api/dev/episode?colonist=ID&behavior=human/snipe&target=RIN`: his card reads "Sniping", the toast "Bob" over "Sniping at Rin" as the first remark begins; ten quick remarks within 10 game minutes leave Rin's Log one "Sniped at by Bob x10. Annoyed. -4 mood, 12 hours", and Bob's a "Snapped at Rin" block and no relief.
@@ -139,7 +139,7 @@ Wait out any episode Bob is in. `RIN` is Rin's id (step 50). Lower Bob's mood (P
 ### Food, stores, and stations
 
 Wait out any episode Bob is in. Rin slept in step 71: wake him (Preconditions). `<x,y>` is where Bob stands, with no
-Berry bush within 15 m of the Storage Box: a colonist near a bush eats from it rather than walk to storage.
+food plants (a Berry bush or any other) within about 20 m of the Storage Box, and his pack and every colonist's empty of food: a colonist near a bush eats from it, and one with food packed eats that, rather than walk to storage.
 `/api/state?what=storage` reads each storage container's goods. Mushroom Stew is a food no bush gives.
 
 73. Spawn a Storage Box 4 m from Bob: `/api/dev/spawn?def=StorageBox&at=<x+4>,<y>&n=1&scatter=0`.
@@ -183,11 +183,11 @@ every need of Bob, Rin, and Ada to 100 so none of them leaves to tend one. Lower
 Pinning), moving a pin when a step moves them, and keep every other colonist more than 30 m from Bob.
 
 105. Pin Rin 2 m from Bob, then `/api/dev/episode?colonist=ID&behavior=human/vent&target=RIN`: Bob walks up and vents.
-106. Once his task line reads "Venting to Rin, 1 of 6", move Rin's pin 4 m away: Bob walks after him, and the next burst lands where Rin stands ("2 of 6").
-107. Once it reads "3 of 6", move Rin's pin 45 m away and Ada's 2 m from Bob: Bob's next burst goes to Ada, his task line reads "Venting to Ada, 4 of 6", and no new toast comes.
+106. Once his task line reads "Venting to Rin, 1 of 6", move Rin's pin 4 m away: Bob walks after him, and the next burst lands where Rin stands ("2 of 6"; `episode.bursts.landed` reads 2).
+107. Once it reads "3 of 6" (`episode.bursts.landed` 3), move Rin's pin 45 m away and Ada's 2 m from Bob: Bob's next burst goes to Ada, his task line reads "Venting to Ada, 4 of 6", and no new toast comes.
 108. Once it is over (its hours can run out after five bursts, with the walking): Rin's Log reads "Got an earful from Bob x3" and Ada's x2 or x3, both -1, and Bob's relief is +7 for five bursts, +8 for six.
 109. Pin Rin 2 m from Bob and Ada 60 m off, and start a vent at Rin.
-110. Once his task line reads "3 of 6", move Rin's pin 40 m away: at the next pick, after the pause, the episode ends with nobody in range, and Bob's Log has "Got it off my chest. Relieved. +4 mood, 12 hours".
+110. Once his task line reads "3 of 6" (`episode.bursts.landed` 3), move Rin's pin 40 m away: at the next pick, after the pause, the episode ends with nobody in range, and Bob's Log has "Got it off my chest. Relieved. +4 mood, 12 hours".
 111. `/api/dev/time?skip=7h`, past the 6-hour cooldown the vent left, so the next roll can come; lower Bob's mood again, pin Rin and Ada 60 m from Bob in different directions, and set `/api/dev/time?speed=3`.
 112. Once his `lastRoll` in `what=colonists` changes: none of `human/vent`, `human/snipe`, `human/argue`, and `human/spread_gloom` is among the behaviors it weighed, measured to where Rin and Ada stand; set `speed=1`. If that roll started an episode, wait it out and skip its cooldown (12 h at most) before the next step.
 113. Move Ada's pin 25 m from Bob, set `speed=3`, and at his next roll: `human/vent`, `human/argue`, and `human/spread_gloom` are weighed and `human/snipe` (20 m) is not; set `speed=1`.

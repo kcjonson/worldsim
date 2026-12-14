@@ -174,6 +174,11 @@ namespace world_sim {
 		const ecs::World& world, const construction::ConstructionWorld& constructionWorld, construction::RemovalId removal
 	);
 
+	/// Whether ordering the structure on `entity` down cancels it: a blueprint no build work has gone into is taken out
+	/// at once with everything delivered to it dropped at the site (ConstructionSystem::decideDeconstruct), so its
+	/// panel's button reads Cancel. A structure with work done is torn down as demolition work instead.
+	[[nodiscard]] bool orderDownCancels(const ecs::World& world, ecs::EntityID entity);
+
 	/// Why no foundation is placed in `material`: empty when the construction registry holds it. The foundation
 	/// tools, the dev foundation verb, and the dev test base all ask before they commit, so every foundation has a
 	/// material, and with it the floor pattern and the colour it is drawn in.

@@ -256,9 +256,11 @@ class InstancedEntityRenderer {
 		bool								itemsApart = false;
 		std::vector<cedar::InstanceData> instances;
 	};
-	// Per wall graph, the frame its strips were last given planner mesh ids and the first of them.
+	// Per wall graph, the frame its strips in the stream were last given planner mesh ids, the first of those strips,
+	// and that strip's mesh id.
 	struct WallFrame {
 		uint64_t frame = 0;
+		uint32_t firstStrip = 0;
 		uint32_t firstMesh = 0;
 	};
 	std::vector<WallFrame> wallFrames;

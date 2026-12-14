@@ -9,6 +9,8 @@
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
 
+#include <construction/ConstructionWorld.h>
+
 #include <numbers>
 
 #include <cedar/utils/Log.h>
@@ -35,6 +37,10 @@ float clampStepSpeed(float speed, float distance, float scaledDt, bool fastForwa
 }
 }  // namespace
 
+float MovementSystem::groundSpeedScale(glm::vec2 position) const {
+    return constructionWorld != nullptr ? constructionWorld->floorSpeedModifierAt(position) : 1.0F;
+}
+
 void MovementSystem::update(float deltaTime) {
     // Walking runs at the player's speed alone, never the clock rate, so it keeps its on-screen pace
     // (game-clock.md, Walking is the exception). PhysicsSystem scales the integration step by the same
@@ -58,6 +64,7 @@ void MovementSystem::update(float deltaTime) {
             vel.value = {0.0f, 0.0f};
             continue;
         }
+        const float speed = target.speed * groundSpeedScale(pos.value);
 
         // Navmesh path-following is THE way a colonist moves in the running game: steer along
         // the NavPath waypoints the AI planned. The direct-movement block below runs only when
@@ -96,7 +103,7 @@ void MovementSystem::update(float deltaTime) {
             // leg of it stops where he would see past meshed ground, and a corner he stops short of
             // is not rounded.
             const auto within = [&](glm::vec2 from, glm::vec2 to) { return nav != nullptr ? nav->stepWithinSight(entity, from, to) : to; };
-            float     left = target.speed * scaledDt;
+            float     left = speed * scaledDt;
             glm::vec2 at = pos.value;
             while (!isFinal() && glm::distance(at, waypoints[navPath->current]) <= left) {
                 const glm::vec2 corner = within(at, waypoints[navPath->current]);
@@ -118,7 +125,7 @@ void MovementSystem::update(float deltaTime) {
                 // Paused: nothing moves, but the mover still faces where it is going.
                 const glm::vec2 heading = waypoints[navPath->current] - pos.value;
                 const float     headingLength = glm::length(heading);
-                vel.value = headingLength > 0.0001f ? heading * (target.speed / headingLength) : glm::vec2{0.0f, 0.0f};
+                vel.value = headingLength > 0.0001f ? heading * (speed / headingLength) : glm::vec2{0.0f, 0.0f};
             }
             continue;
         }
@@ -142,7 +149,7 @@ void MovementSystem::update(float deltaTime) {
 
         // Set velocity toward target at movement speed
         glm::vec2 direction = toTarget / distance;  // Normalize
-        vel.value = direction * clampStepSpeed(target.speed, distance, scaledDt, fastForward);
+        vel.value = direction * clampStepSpeed(speed, distance, scaledDt, fastForward);
     }
 
     // Update facing direction based on velocity

@@ -99,7 +99,7 @@ The blueprint shows badges for outstanding clear work.
 Drawn → Blueprint (editable) → Materials delivered → Under construction → Built
 ```
 
-1. **Blueprint.** Selectable, has an info panel (material, area, cost, work estimate, clear-task status). Its shape changes only through [Modify](#editing-modify); there is no vertex dragging. Cancel at any time; any delivered materials drop at the site.
+1. **Blueprint.** Selectable, has an info panel (material, area, cost, work estimate, clear-task status). Its shape changes only through [Modify](#editing-modify); there is no vertex dragging. While no build work has been done on it, it can be cancelled: it is removed at once and any delivered materials drop at the site. Once any work has been done it is demolished instead, like a built structure (see [Cancellation](#construction-loop-shared)).
 2. **Materials delivered.** The blueprint advertises material needs; colonists haul using standard haul chains. Delivered materials appear visually staged at the site (procedural piles along the perimeter). All materials must be delivered before build work starts.
 3. **Under construction.** Builders (Construction work type) work the site. Total work is computed from area × material work factor. Building skill affects speed only (no quality tiers). Multiple colonists can build simultaneously, spaced along the footprint (max concurrent builders scales with perimeter, config).
 4. **Built.** The foundation is a walkable floor surface and a valid canvas for walls.
@@ -333,7 +333,7 @@ Blueprint placed
 - **Work score.** Each structure's total work is computed from its size (area for foundations, length × thickness for walls, constants for openings) times the material's work factor. All config.
 - **Skill: speed only.** Building skill scales work rate. Outcome is identical regardless of who builds. Quality tiers are out of scope.
 - **Multiple builders.** Concurrent builders allowed, capped by structure size (config), positioned around the work.
-- **Cancellation.** Cancel a blueprint at any stage before completion: delivered materials drop at the site, partial build work is lost.
+- **Cancellation.** A blueprint nothing has been built on reads Cancel: it is removed at once, and what was delivered drops at the site. Once any build work has been done on it, it reads Demolish (Demolish foundation or Demolish building, Demolish segment, Demolish), builders take it down as demolition work, and it refunds the same percentage of its materials as any demolition.
 - **Task integration.** Hauling uses the standard haul chains ([Task Chains](../colonists/task-chains.md)); build tasks flow through the global task registry and work priorities like any other work.
 
 ---
@@ -382,7 +382,7 @@ Changing material or thickness mid-session applies to the next shape, not shapes
 
 ### Drawing Settings and key guide
 
-Drawing Settings, the presets, and the key guide panel are the [Drawing system](./drawing-system.md#drawing-settings)'s. The construction tools add these rows to the key guide:
+Drawing Settings, the presets, and the key guide panel are the [Drawing system](./drawing-system.md#drawing-settings)'s. The choices a player makes in Drawing Settings are kept between sessions of play. The construction tools add these rows to the key guide:
 
 | Tool | Keys |
 |------|------|
@@ -397,14 +397,15 @@ Foundations, wall segments, openings, and a foundation's pending removal are fir
 
 **Click priority** when overlapping things sit under the cursor, most specific first:
 
-1. Colonists and creatures
-2. Loose items
-3. Openings (doors/windows)
-4. Wall segments
-5. Furniture and placed objects
-6. A pending removal (the part a cut is taking off)
-7. Foundation
-8. Terrain
+1. Colonists
+2. Crafting stations
+3. Furniture, storage containers, and other placed objects
+4. Loose items
+5. Trees, rocks, and other things that stand in the world
+6. Openings (doors/windows)
+7. Wall segments
+8. A pending removal (the part a cut is taking off)
+9. Foundation
 
 Clicking again in the same spot cycles down the stack (click a door, click again to get the wall, again for the removal, again for the foundation). Standard colony-game behavior, and it resolves the "everything is stacked on a foundation" problem without modifier gymnastics.
 
@@ -420,12 +421,12 @@ Per structure and state. All panels show name/type, material, and dimensions in 
 
 | Selection | Shows | Actions |
 |-----------|-------|---------|
-| Foundation blueprint | material, area, delivered/required materials, clear-task status, work remaining | Modify, Cancel |
+| Foundation blueprint | material, area, delivered/required materials, clear-task status, work remaining | Modify, Cancel (Demolish foundation, or Demolish building with walls on it, once any work is done) |
 | Foundation (built) | material, area, HP, insulation, beauty, speed modifier, walls/rooms summary, a pending extension or removal | Modify (not while a change is pending), Demolish building (cascade), Demolish foundation (enabled when clear) |
 | Pending removal | area, the foundation, state ("Waiting on walls (2 walls, 1 door left)", or "Removing floor" with its work), what comes back | Cancel (until the floor is being taken up; it brings back no wall or opening blueprint the cut cancelled) |
-| Wall blueprint segment | material, thickness, length, required materials | Cancel |
+| Wall blueprint segment | material, thickness, length, required materials | Cancel (Demolish segment once any work is done) |
 | Wall segment (built) | material, thickness, length, HP, insulation, flammability | Demolish segment |
-| Opening blueprint | type, material, host wall | Cancel |
+| Opening blueprint | type, material, host wall | Cancel (Demolish once any work is done) |
 | Opening (built) | type, material, HP, insulation, flammability | Demolish |
 
 Foundations and walls have no vertex editing: a foundation changes through Modify, and a wall segment is cheap to cancel and redraw.
@@ -658,3 +659,16 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 - **A first point is judged with its wall**, chosen in the build, not by the owner: a first point is legal wherever it was before, and its wall's verdict is the same whichever end it is drawn from, so a 0.7 m stub from open floor into a wall is taken drawn either way. The wall's own judgement refuses any slit a free start would leave.
 - **A cut corner against a wall that runs on past it is a slot**, chosen in the build, not by the owner, because the stretch beyond the cut is open ground narrower than the clearance: cutting the corner of a 6 by 4 m room whose side wall already stands to the corner, with legs of 0.6 or 0.8 m, leaves that wall's end beyond the cut 0.6 to 0.8 m from the end of the other side's wall, in any drawing order. Legs of 0.9 m and more leave the clearance and build in either order. With the standing wall ending where the cut meets it, a 0.6 m cut builds with the room started from the wall's end or with the cut drawn first; drawn toward the wall, the cut's start is a short leg's turn and is refused.
 - **Across a seam**, the spec's own rule (Host Foundation), restated: the seam rule decides it, not the clearance; two walls on foundations that meet are closed where they meet each other, or through walls joined to them that are themselves within the clearance of both.
+
+## Addendum: click priority, 2026-12-14
+
+A supplement, not part of the spec. Where it and the spec disagree, the spec is right. What the click priority list settles, from the owner.
+
+- **Placed things and loose items take a click before the door or wall they stand against**, from the owner: "its better that loose items select over doors." The list puts colonists, stations, furniture and other placed objects, loose items, and trees and rocks above openings, wall segments, a pending removal, and the foundation. Among creatures only colonists are selectable, and terrain is not selectable. The reason, chosen in the build, not by the owner: the small thing in front is what the player is aiming at.
+
+## Addendum: cancel and demolish on a blueprint, 2026-12-14
+
+A supplement, not part of the spec. Where it and the spec disagree, the spec is right. What a blueprint's button does once colonists have started on it, from the owner: "demolish" if some work has been done "cancel" if no work has been done.
+
+- **The button names what it does**, from the owner: a foundation, wall, or opening blueprint with no build work done reads Cancel, and is removed at once with its delivered materials dropped at the site. One with any work done reads the built structure's button (Demolish foundation or Demolish building, Demolish segment, Demolish), and builders take it down as demolition work, refunding the same percentage of materials as any demolition. Delivered materials alone, with no work done, still cancel.
+- **The toast says which happened**, chosen in the build, not by the owner: "Blueprint cancelled" ("Blueprints cancelled" for a building) after Cancel, the demolition toast after Demolish.

@@ -1,7 +1,7 @@
 # Scenario 03: Build wood foundation over trees
 
 **Status:** ready  
-**Last verified:** 2026-12-04, steps 1, 3, 5 and 7 on the site clear chain with two colonists each given an axe, on a 4 m x 4 m footprint at the landing (-31, -27) to (-27, -23) over four oaks (each took his own, the second with his arms full of the first's wood) and on three 2 m sites over one tree each (one colonist cut it, the other wandered); step 1's task list text and card read in the game, with Bob selected and the task list open. 2026-12-04, steps 1, 3, 5 and 7 with four colonists on a 4 m x 5 m footprint at the landing (-24, -24) to (-20, -19), each given an axe, half its Wood given to the site and the rest cut and carried in, built by three of them at once. 2026-12-04, steps 10 and 11 on a foundation made built with `/api/dev/foundation?built=1` in place of step 8's (Demolish pressed on its panel; the Tasks row and its share read from `/api/ui/tree`, the dossier's Known work list not looked at). 2026-11-30, steps 12 to 16 by injected input at the default zoom 3 with every helper on (the 0.5 m step: `snap.point` (44, 7), `4 m x 3 m`). Steps 1 to 11 rely on the 2026-11-20 run at (18, 7) to (21, 10) and X=26, Y=1.5, which did not see step 4 (the cleared trees' logs covered all 18 Wood), step 2 with a generated bush, or step 8's packaged storage container; steps 17 to 61 rely on the earlier 2026-11-20 run (44 and 53 are person-only and were not run).
+**Last verified:** 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-04, steps 1, 3, 5 and 7 on the site clear chain with two colonists each given an axe, on a 4 m x 4 m footprint at the landing (-31, -27) to (-27, -23) over four oaks (each took his own, the second with his arms full of the first's wood) and on three 2 m sites over one tree each (one colonist cut it, the other wandered); step 1's task list text and card read in the game, with Bob selected and the task list open. 2026-12-04, steps 1, 3, 5 and 7 with four colonists on a 4 m x 5 m footprint at the landing (-24, -24) to (-20, -19), each given an axe, half its Wood given to the site and the rest cut and carried in, built by three of them at once. 2026-12-04, steps 10 and 11 on a foundation made built with `/api/dev/foundation?built=1` in place of step 8's (Demolish pressed on its panel; the Tasks row and its share read from `/api/ui/tree`, the dossier's Known work list not looked at). 2026-11-30, steps 12 to 16 by injected input at the default zoom 3 with every helper on (the 0.5 m step: `snap.point` (44, 7), `4 m x 3 m`). Steps 1 to 11 rely on the 2026-11-20 run at (18, 7) to (21, 10) and X=26, Y=1.5, which did not see step 4 (the cleared trees' logs covered all 18 Wood), step 2 with a generated bush, or step 8's packaged storage container; steps 17 to 61 rely on the earlier 2026-11-20 run (44 and 53 are person-only and were not run).
 
 Verifies the full foundation construction lifecycle: a colonist clears on-footprint trees, chops
 for materials, and builds a `Wood` foundation to completion, unaided, without freezing.
@@ -9,6 +9,8 @@ for materials, and builds a `Wood` foundation to completion, unaided, without fr
 ---
 
 ## Preconditions
+
+Launch with `--no-settings`: the drawing steps expect the Drawing Settings at their defaults (see the note before step 12).
 
 Colonist has an `AxePrimitive`. Either run [01-craft-axe-and-box.md](./01-craft-axe-and-box.md)
 first, or give the axe directly:
@@ -124,9 +126,11 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 
 9. With the site built, give Bob an armful of wood (`/api/dev/give?material=Wood&n=10&where=colonist&slot=hands`): if no storage container in the world still takes Wood, the next time he wanders he puts it down as a heap where he stands (`colonists[0].hands` empties, no deposit anywhere); if a storage container does take Wood, he carries it there instead.
 
-10. Once the L-shaped foundation from step 8 is built, select it and press Demolish: the Tasks panel shows one "Deconstruct structure" row reading "Deconstructing - Bob (N%)", N rising, and Bob's dossier Tasks tab lists the same row under Known work.
+10. Once the L-shaped foundation from step 8 is built, select it and press Demolish foundation: the Tasks panel shows one "Deconstruct structure" row reading "Deconstructing - Bob (N%)", N rising, and Bob's dossier Tasks tab lists the same row under Known work.
 
 11. When Bob finishes (the L-shaped foundation leaves `?what=construction`), the row leaves the Tasks panel and the Known work list.
+
+The drawing steps expect the Drawing Settings at their defaults, which a launch with `--no-settings` gives: every helper on, Round lengths on, Show key guide while drawing on, and the Rectangle tool opening from Build > Foundation. A launch without it starts from whatever was saved.
 
 Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's drawing view has them. Their points are world points (x, y) in meters on open ground east of the creek, clear of the foundations built above: centre the camera on (40, 10) with `control?action=camera&x=40&y=10&zoom=3` and convert each to the pixel `/api/input` takes with `what=camera` ([the camera view](../README.md#the-camera-view)). The camera resets with each new game, so centre it again after each Quick Start (steps 37, 48 and 60). A move out of the window is `ev=move,-5,-5`, which pauses a tool the way a real exit does.
 
@@ -180,7 +184,7 @@ Run steps 33 to 61 after the pass / fail check below: they go to the main menu a
 
 35. Pick Settings: the Settings scene shows a Drawing Settings section.
 
-36. Pick the Basic preset (every helper on by default; it turns them off), then switch on Angle steps, Guides from the shape, Common lengths, and Angle readout: each reads on, and the other four helpers read off.
+36. Pick the Basic preset (it turns every helper off and leaves Round lengths on), then switch on Angle steps, Guides from the shape, Common lengths, and Angle readout: each reads on, the other four helpers read off, and Round lengths still reads on.
 
 37. Pick Back, then Quick Start: a new game shows, and `settings` has `angleSteps`, `guidesFromShape`, `commonLengths` and `angleReadout` true.
 
