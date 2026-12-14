@@ -427,3 +427,25 @@ TEST(ChunkConstantsTests, ChunkWorldSizeIs512) {
 	float chunkWorldSize = static_cast<float>(kChunkSize) * kTileSize;
 	EXPECT_FLOAT_EQ(chunkWorldSize, 512.0F);
 }
+
+TEST(ChunkCoordinateSheetTests, DefaultsToTheMainSheet) {
+	EXPECT_EQ(ChunkCoordinate().sheet, Sheet::Main);
+	EXPECT_EQ(ChunkCoordinate(4, -2).sheet, Sheet::Main);
+}
+
+TEST(ChunkCoordinateSheetTests, SheetTakesPartInEqualityAndHash) {
+	ChunkCoordinate onMain(4, -2);
+	ChunkCoordinate onNorth(4, -2);
+	onNorth.sheet = Sheet::North;
+	ChunkCoordinate onSouth(4, -2);
+	onSouth.sheet = Sheet::South;
+
+	EXPECT_NE(onMain, onNorth);
+	EXPECT_NE(onNorth, onSouth);
+	std::hash<ChunkCoordinate> hasher;
+	EXPECT_NE(hasher(onMain), hasher(onNorth));
+	EXPECT_NE(hasher(onNorth), hasher(onSouth));
+
+	std::unordered_set<ChunkCoordinate> chunks = {onMain, onNorth, onSouth, ChunkCoordinate(4, -2)};
+	EXPECT_EQ(chunks.size(), 3U);
+}
