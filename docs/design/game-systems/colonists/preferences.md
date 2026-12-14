@@ -35,16 +35,28 @@ Broad preferences are rarer than narrow ones: liking Cooking, which covers Butch
 
 Every preference does two things whatever its kind:
 
-- **Mood.** Meeting the subject gives a small good thought, or for a dislike a small bad one: eating the food, working in the room, doing the work, handling the material, being near the animal. It shows in the world first: a colonist hums at the stove, pulls a face at the bowl, sighs on the way to the mop ([Thoughts](./thoughts.md)).
+- **Mood.** Meeting the subject gives a good thought, or for a dislike a bad one, sized by strength: eating the food, working in the room, doing the work, handling the material, being near the animal. It shows in the world first: a colonist hums at the stove, pulls a face at the bowl, sighs on the way to the mop ([Thoughts](./thoughts.md)).
 - **Leaning.** Where a colonist chooses between subjects, a like pulls toward one and a dislike away. It never overrides what the player set and never touches a forbid.
 
 Each kind says what else it does and how the leaning lands:
 
-- **Work.** Leaning is a small score term in selection, under the player's own preference, so it decides between two rows the player set equal. Learning: skill rises faster in liked work, slower in disliked. Speed: liked work goes a little faster, disliked a little slower, one part of the work speed the priorities table's hover breaks down.
+- **Work.** Leaning is a small score term in selection, under the player's own priority, so it decides between two rows the player set equal. Learning: skill rises faster in liked work, slower in disliked. Speed: liked work goes a little faster, disliked a little slower, one part of the work speed the priorities table's hover breaks down.
 - **Food.** Leaning is which meal a hungry colonist takes when there's a choice within reach, against distance and quality.
-- **Material, Animal, Room.** Mood alone for now, plus leaning wherever a choice is offered later (which bed, which seat at the table).
+- **Material, Animal, Room.** Mood alone for now, plus leaning wherever a choice is offered later (which bed, which seat at the table). Later, a liked material will also give better results when worked, as in Dwarf Fortress; not in this pass.
 
 All sizes are data, per kind, and each is the size at full strength.
+
+### Dislikes are strong on purpose
+
+Other games only reward liked work and leave disliked work neutral. Here a dislike is a real cost, and managing it is part of running the colony. A colonist kept on work they can't stand works slower, learns less, and takes a bad thought each time, and those thoughts add up to low mood and its behaviors: snapping at people, refusing work, an outburst ([Mood](./mood.md)). The priorities table never stops the player assigning disliked work, and shows the dislike in the cell, so the choice and its risk are both the player's.
+
+### Shared preferences warm people to each other
+
+Opinions of other colonists are their own system ([Mood](./mood.md#signals-from-other-systems)), but preferences feed it one way. When two colonists meet a subject together that they both like (eating a meal both love, working side by side at a job both enjoy, or grumbling through a chore both dislike), each one's opinion of the other rises a little. Two colonists who both love dogs end up friends without anything else in common.
+
+### Using what you know
+
+There's no separate gift or favour system. A player who knows Ana loves berries and serves berries at the feast gets Ana's good thought through the ordinary rules above; knowing a colonist's preferences is useful because the effects are real.
 
 ## Where preferences come from
 
@@ -65,7 +77,7 @@ All sizes are data, per kind, and each is the size at full strength.
 
 A recall is the colonist remembering an old thought ([Thoughts](./thoughts.md)). A fond recall of something is a like-type moment for it, a bitter one a dislike-type moment, one moment each like any other.
 
-Each moment has a chance, in data. Most moments create nothing. The player never sees a chance or a progress bar; they see the moment that landed.
+Each moment has a chance, in data. Most moments create nothing. The chances lean toward likes: in play, most new preferences are likes, and new dislikes come mostly from bad first tries, with backstory supplying the rest. Moments that strengthen a dislike the colonist already holds aren't dampened; a dislike, once there, deepens as readily as a like. The player never sees a chance or a progress bar; they see the moment that landed.
 
 ### Strengthening, weakening, and clearing
 

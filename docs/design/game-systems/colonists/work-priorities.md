@@ -90,7 +90,7 @@ The tree is data. Categories and subcategories are entries in `assets/config/wor
 
 ### Columns: colonists
 
-A column per colonist, headed by their portrait and name. The row labels and the column headers stay pinned while the table scrolls both ways. Clicking a header opens that colonist's dossier.
+A column per colonist, headed by their portrait and name. The row labels and the column headers stay pinned while the table scrolls both ways. Clicking a header opens that colonist's dossier. A header's menu copies that colonist's whole column to another colonist, or to Everyone.
 
 The header carries no role label ("Cook", "Hauler"). Roles are informal: a colonist is the cook because of how the player set them up, and the table doesn't name it.
 
@@ -121,17 +121,37 @@ The hover is the detail behind one colonist and one row:
 - their work speed for it, and what it's made of: skill, tools, clothing, health, mood, preferences. This needs a work speed model, which doesn't exist yet; until it does, the hover shows the parts that do (skill, tools held).
 - their like or dislike, and where it came from when the bio knows ("found she loved it while cooking for the wedding")
 
-### Row headings: colony demand
+### Row headings: demand and supply
 
-Every row, category or leaf, shows the colony's side of that work:
+Every row, category or leaf, shows the colony's side of that work, demand beside supply:
 
 - **open**: how many tasks of it the colony knows about right now. A count of tasks, not hours: what a task will take depends on who does it, with what, in what mood, so a projected-hours figure would be a guess dressed up as a number. Only work the colonists know of counts (see [Discovery gating](#interaction-with-the-sim)).
 - **done/day**: colonist-hours spent on it over the last game day. History is measured, so hours are honest here.
 - a small **sparkline** of the open count over the last several game days, so a backlog growing week on week shows before it bites.
+- **allowed**: how many colonists aren't forbidden from it.
+- **idle**: how many of those are idle right now.
+- a **status** when open work isn't moving, naming the reason.
+
+The table's header shows the colony's idle count.
+
+**Idle** has one meaning everywhere it's shown: a colonist with no task, no need to meet, and nothing committed, who found no work they're allowed to do. Walking to work, waiting at a station for inputs, and sleeping are not idle. Idle numbers that don't match what the player sees on screen teach them to distrust every number in the table, so the count is taken from the same state the colonist's own card shows.
+
+### Why a row isn't moving
+
+Work silently not getting done is the commonest complaint about priorities in every game in this space, and the table has to answer it. A row with open tasks that nobody has worked for a while gets a status naming why, from the reasons the sim already records when a colonist passes on an option:
+
+- **nobody allowed**: every colonist has it forbidden. Shown loudly: a row with open work and no one allowed is a mistake the player wants to see at once.
+- **nobody can reach it**: no allowed colonist has a route.
+- **missing tool or input**: what the work needs isn't to hand, naming it.
+- **everyone's busy**: allowed colonists are all on work they rank higher. This one is quiet; it's the table working as set, and the hover lists what they're doing instead.
+
+The hover on a status lists the colonists and the reason for each. A colonist's own column header, when they're idle, says why the same way: "idle: nothing allowed within reach".
 
 ### Search and filter
 
-The search field matches row labels at any depth and keeps the path to each match open. Filters:
+The search field matches row labels at any depth and keeps the path to each match open.
+
+Rows with no open work and none done in the last few game days are hidden by default, with a **Show all work** checkbox that lists the whole tree. Nesting, search, and browsing the tree are what keep it readable; the checkbox is there so a player can set up a row before its work exists. Filters:
 
 - rows with open work now
 - rows where any colonist differs from the default
@@ -145,6 +165,14 @@ Selection is a `(tier, score)` key ([Colonist task arbitration](../../../technic
 - **A priority** is a score term inside the rung the option is already on (`committed_work`, `opportunistic_work`). It never moves an option to another rung, so a priority can't make a colonist leave a committed build for an opportunistic harvest, and can't hold off an urgent need. Within a rung it's strong: one step of priority outweighs a moderate difference in distance, so the cook walks across the base to the stove instead of hauling the pile beside them. The weight per step is tuning in `assets/config/arbitration/`, the same for every rung, and is settled in playtesting. The starting default is 60 score points per displayed step: distance is worth 5 points a metre (300 at the door, nothing past 60 m), so one step outweighs 12 m, and priority 1 against 5 outweighs 48 m.
 - **A preference** (the colonist's like or dislike) is a smaller term in the same place ([Preferences](./preferences.md)), so two rows the player set equal are broken by what the colonist enjoys. It scales with the preference's strength, up to 30 points (6 m) by default, half a step of priority, so it never outweighs one.
 - Discovery gating holds: the table never offers work the colonists haven't found, and its counts only count what they know.
+
+## Schedules
+
+Time of day is its own spec, still to be written, and it works through these priorities rather than beside them. A schedule block, such as a leisure hour, lowers the priority of every work row by a large amount for its duration; it doesn't switch work off. A colonist mid-task finishes it first, a haul included: nobody drops what they're carrying, or walks off a half-done job, because the clock ticked over. They stop taking new work once nothing they're in the middle of is left, and then the leisure the block is for outranks what's left.
+
+## Who does a particular order
+
+This table is standing instructions per kind of work. Naming who does one craft order, or works at one station or in one room, is set on the order, the station, or the room ([Skills](./skills.md), "Assignment"), not here.
 
 ## Defaults
 
