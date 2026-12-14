@@ -55,6 +55,7 @@
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Movement.h>
+#include <ecs/components/NavPath.h>
 #include <ecs/components/Needs.h>
 #include <ecs/components/PlayerControlled.h>
 #include <ecs/components/StorageConfiguration.h>
@@ -1890,9 +1891,84 @@ namespace world_sim {
 		out << "]";
 	}
 
+	namespace {
+		const char* taskStateName(ecs::TaskState state) {
+			switch (state) {
+				case ecs::TaskState::Pending:
+					return "Pending";
+				case ecs::TaskState::Moving:
+					return "Moving";
+				case ecs::TaskState::Arrived:
+					return "Arrived";
+			}
+			return "Unknown";
+		}
+
+		const char* navStateName(ecs::NavState state) {
+			switch (state) {
+				case ecs::NavState::Traveling:
+					return "Traveling";
+				case ecs::NavState::Rerouting:
+					return "Rerouting";
+				case ecs::NavState::SearchingLKP:
+					return "SearchingLKP";
+				case ecs::NavState::LookingForWayIn:
+					return "LookingForWayIn";
+				case ecs::NavState::CantFindWayTo:
+					return "CantFindWayTo";
+				case ecs::NavState::AwaitingMesh:
+					return "AwaitingMesh";
+				case ecs::NavState::AwaitingRoute:
+					return "AwaitingRoute";
+			}
+			return "Unknown";
+		}
+	} // namespace
+
+	void DevCommandHandler::serializeMovement(std::ostringstream& out, ecs::EntityID colonist, glm::vec2 position) {
+		if (const auto* target = m_ctx.world->getComponent<ecs::MovementTarget>(colonist)) {
+			out << ",\"movement\":{\"active\":" << (target->active ? "true" : "false") << ",\"target\":[" << target->target.x << ","
+				<< target->target.y << "]";
+			if (const auto* velocity = m_ctx.world->getComponent<ecs::Velocity>(colonist)) {
+				out << ",\"velocity\":[" << velocity->value.x << "," << velocity->value.y << "]";
+			}
+			out << "}";
+		}
+		if (const auto* route = m_ctx.world->getComponent<ecs::NavPath>(colonist)) {
+			out << ",\"route\":{\"valid\":" << (route->valid ? "true" : "false") << ",\"waypoints\":" << route->waypoints.size()
+				<< ",\"current\":" << route->current << ",\"builtNavVersion\":" << route->builtNavVersion << ",\"points\":[";
+			for (std::size_t index = 0; index < route->waypoints.size(); ++index) {
+				out << (index > 0 ? "," : "") << "[" << route->waypoints[index].x << "," << route->waypoints[index].y << "]";
+			}
+			out << "]";
+			if (!route->done()) {
+				const glm::vec2 next = route->waypoints[route->current];
+				out << ",\"next\":[" << next.x << "," << next.y << "]";
+				if (m_ctx.navigation != nullptr) {
+					const glm::vec2 sightStop = m_ctx.navigation->stepWithinSight(colonist, position, next);
+					out << ",\"sightStop\":[" << sightStop.x << "," << sightStop.y << "]";
+				}
+			}
+			out << "}";
+		}
+		if (const auto* task = m_ctx.world->getComponent<ecs::Task>(colonist)) {
+			out << ",\"nav\":{\"taskState\":\"" << taskStateName(task->state) << "\",\"state\":\"" << navStateName(task->navState)
+				<< "\",\"routeTicket\":" << task->routeTicket << ",\"routeWaitTicks\":" << task->routeWaitTicks
+				<< ",\"awaitingSnap\":" << (task->awaitingSnap ? "true" : "false");
+			if (m_ctx.navigation != nullptr) {
+				out << ",\"snapHolds\":" << (m_ctx.navigation->snapHolds(colonist) ? "true" : "false");
+			}
+			out << "}";
+		}
+	}
+
 	void DevCommandHandler::serializeColonists(std::ostringstream& out) {
 		const auto& time = m_ctx.world->getSystem<ecs::TimeSystem>();
-		out << "{\"colonists\":[";
+		out << "{";
+		if (m_ctx.navigation != nullptr) {
+			out << "\"navGeneration\":" << m_ctx.navigation->generation() << ",";
+		}
+		out << "\"colonists\":[";
 		bool first = true;
 		for (auto [entity, colonist, pos, needs, mood] : m_ctx.world->view<ecs::Colonist, ecs::Position, ecs::NeedsComponent, ecs::Mood>()) {
 			out << (first ? "" : ",");
@@ -1954,6 +2030,7 @@ namespace world_sim {
 				}
 				out << "}";
 			}
+			serializeMovement(out, entity, pos.value);
 			if (const auto* inv = m_ctx.world->getComponent<ecs::Inventory>(entity)) {
 				// Aggregate hands + backpack so each defName appears once (no duplicate keys).
 				std::unordered_map<std::string, uint32_t> totals;

@@ -1,0 +1,309 @@
+#include "WorldGrid.h"
+
+#include "world/coordinates/Frame.h"
+#include "world/coordinates/Nanometers.h"
+
+#include <core/Int128.h>
+#include <predicates/Predicates.h>
+#include <worldgen/data/PhysicalConstants.h>
+
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <numbers>
+
+namespace world {
+
+	namespace {
+
+		using namespace nanometers;
+
+		const WorldGrid* activeGrid = nullptr;
+
+		// The cosine of 45 degrees and atanh(sin(60 degrees)), written out so that no
+		// library call decides the world's layout (section 2.1).
+		constexpr double kLifeSizeCosine = 0.70710678118654752;
+		constexpr double kJoinLineStretch = 1.3169578969248166;
+		constexpr double kChunkMeters = 512.0;
+		constexpr int	 kColumnMultiple = 256;
+		constexpr double kSmallestRadiusShare = 0.1;
+		constexpr double kLargestRadiusShare = 10.0;
+
+		// Chunks each way from the landing that a point's encoding holds.
+		constexpr std::int32_t kLandingLaidChunks = static_cast<std::int32_t>(kEncodingLimit / kPerChunk);
+
+		constexpr std::int64_t kPlanetFrameReach = (std::int64_t{1} << 29) * kPerMillimeter;
+
+		bool squareTouchesRing(const geometry::Ring& ring, geometry::Vec2i64 low, std::int64_t size) {
+			const geometry::Vec2i64 high{low.x + size, low.y + size};
+			for (const geometry::Vec2i64& vertex : ring) {
+				if (vertex.x >= low.x && vertex.x <= high.x && vertex.y >= low.y && vertex.y <= high.y) {
+					return true;
+				}
+			}
+			if (ring.size() < 3) {
+				return false;
+			}
+			const geometry::Vec2i64 corners[4] = {low, {high.x, low.y}, high, {low.x, high.y}};
+			for (const geometry::Vec2i64& corner : corners) {
+				if (geometry::pointInPolygon(corner, ring) != geometry::PointInPolygon::Outside) {
+					return true;
+				}
+			}
+			for (std::size_t i = 0; i < ring.size(); ++i) {
+				const geometry::Vec2i64& edgeStart = ring[i];
+				const geometry::Vec2i64& edgeEnd = ring[(i + 1) % ring.size()];
+				for (int side = 0; side < 4; ++side) {
+					const auto crossing = geometry::intersectSegments(edgeStart, edgeEnd, corners[side], corners[(side + 1) % 4]);
+					if (crossing.relation != geometry::SegmentRelation::Disjoint) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+	} // namespace
+
+	WorldGrid::WorldGrid(std::int32_t columnsAround, std::int32_t rowsEachWay)
+		: columns(columnsAround),
+		  rows(rowsEachWay) {}
+
+	std::optional<WorldGrid> WorldGrid::planet(double radiusMeters) {
+		const double smallest = kSmallestRadiusShare * worldgen::kEarthRadiusMeters;
+		const double largest = kLargestRadiusShare * worldgen::kEarthRadiusMeters;
+		if (!(radiusMeters >= smallest && radiusMeters <= largest)) {
+			return std::nullopt;
+		}
+		const double	   pi = std::numbers::pi;
+		const double	   columnGroups = std::round(2.0 * pi * radiusMeters * kLifeSizeCosine / (kChunkMeters * kColumnMultiple));
+		const std::int32_t columnsAround = kColumnMultiple * static_cast<std::int32_t>(columnGroups);
+		const double	   widthMeters = static_cast<double>(columnsAround) * kChunkMeters;
+		const double	   sheetScale = widthMeters / (2.0 * pi * radiusMeters);
+		const std::int32_t rowsEachWay = static_cast<std::int32_t>(std::floor(radiusMeters * sheetScale * kJoinLineStretch / kChunkMeters));
+		return WorldGrid(columnsAround, rowsEachWay);
+	}
+
+	WorldGrid WorldGrid::landingLaid() {
+		return WorldGrid(0, kLandingLaidChunks);
+	}
+
+	WorldGrid WorldGrid::wrappingSheet(std::int32_t columnsAround, std::int32_t rowsEachWay) {
+		assert(columnsAround > 0 && columnsAround % kColumnMultiple == 0);
+		assert(rowsEachWay > 0 && rowsEachWay <= kLandingLaidChunks);
+		return WorldGrid(columnsAround, rowsEachWay);
+	}
+
+	WorldGrid::Scope::Scope(const WorldGrid& grid)
+		: installed(grid) {
+		assert(activeGrid == nullptr && "one world grid is active at a time");
+		activeGrid = &installed;
+	}
+
+	WorldGrid::Scope::~Scope() {
+		activeGrid = nullptr;
+	}
+
+	const WorldGrid& WorldGrid::active() {
+		assert(activeGrid != nullptr && "no world grid is installed");
+		return *activeGrid;
+	}
+
+	bool WorldGrid::hasActive() {
+		return activeGrid != nullptr;
+	}
+
+	std::int64_t WorldGrid::widthNanometers() const {
+		return static_cast<std::int64_t>(columns) * kPerChunk;
+	}
+
+	std::int64_t WorldGrid::frameReachNanometers() const {
+		if (!wraps()) {
+			return kPlanetFrameReach;
+		}
+		return std::min(kPlanetFrameReach, (widthNanometers() - 1) / 4);
+	}
+
+	SheetExtent WorldGrid::extent(Sheet sheet) const {
+		if (sheet != Sheet::Main) {
+			// The caps have no chunks until they are built; a place on one is bounded by the encoding alone.
+			return {
+				.wraps = false, .lowX = -kEncodingLimit + 1, .highX = kEncodingLimit, .lowY = -kEncodingLimit + 1, .highY = kEncodingLimit
+			};
+		}
+		const std::int64_t rowLimit = static_cast<std::int64_t>(rows) * kPerChunk;
+		if (wraps()) {
+			return {.wraps = true, .lowX = 0, .highX = widthNanometers(), .lowY = -rowLimit, .highY = rowLimit};
+		}
+		return {.wraps = false, .lowX = -rowLimit, .highX = rowLimit, .lowY = -rowLimit, .highY = rowLimit};
+	}
+
+	bool WorldGrid::contains(ChunkCoordinate chunk) const {
+		if (chunk.sheet != Sheet::Main || chunk.y < -rows || chunk.y >= rows) {
+			return false;
+		}
+		if (wraps()) {
+			return chunk.x >= 0 && chunk.x < columns;
+		}
+		return chunk.x >= -rows && chunk.x < rows;
+	}
+
+	std::optional<ChunkCoordinate> WorldGrid::neighbor(ChunkCoordinate chunk, std::int32_t columnSteps, std::int32_t rowSteps) const {
+		std::int64_t column = static_cast<std::int64_t>(chunk.x) + columnSteps;
+		if (wraps()) {
+			column = floorModulo(column, columns);
+		}
+		const std::int64_t row = static_cast<std::int64_t>(chunk.y) + rowSteps;
+		if (column < INT32_MIN || column > INT32_MAX || row < INT32_MIN || row > INT32_MAX) {
+			return std::nullopt;
+		}
+		ChunkCoordinate result(static_cast<std::int32_t>(column), static_cast<std::int32_t>(row));
+		result.sheet = chunk.sheet;
+		if (!contains(result)) {
+			return std::nullopt;
+		}
+		return result;
+	}
+
+	std::vector<WorldGrid::CellStep> WorldGrid::cellStepsNear(WorldPoint point, float radiusMeters, std::int64_t cellNanometers) const {
+		assert(radiusMeters >= 0.0F);
+		const std::int64_t radius = fromMeters(radiusMeters);
+		assert(radius <= frameReachNanometers() && "a search wider than a frame's reach");
+
+		const WorldPoint::Nanometers place = point.nanometers();
+		const std::int64_t			 insideX = floorModulo(place.x, cellNanometers);
+		const std::int64_t			 insideY = floorModulo(place.y, cellNanometers);
+		const std::int64_t			 stepsEachWay = radius / cellNanometers + 1;
+		const geometry::Int128		 radiusSquared = geometry::Int128::product(radius, radius);
+
+		const auto nearestGap = [cellNanometers](std::int64_t step, std::int64_t inside) -> std::int64_t {
+			if (step > 0) {
+				return step * cellNanometers - inside;
+			}
+			if (step < 0) {
+				return inside - (step + 1) * cellNanometers;
+			}
+			return 0;
+		};
+
+		std::vector<CellStep> steps;
+		for (std::int64_t rowStep = -stepsEachWay; rowStep <= stepsEachWay; ++rowStep) {
+			const std::int64_t gapY = nearestGap(rowStep, insideY);
+			for (std::int64_t columnStep = -stepsEachWay; columnStep <= stepsEachWay; ++columnStep) {
+				const std::int64_t gapX = nearestGap(columnStep, insideX);
+				if (geometry::Int128::product(gapX, gapX) + geometry::Int128::product(gapY, gapY) <= radiusSquared) {
+					steps.push_back({.columnSteps = columnStep, .rowSteps = rowStep});
+				}
+			}
+		}
+		return steps;
+	}
+
+	std::vector<ChunkCoordinate> WorldGrid::chunksNear(WorldPoint point, float radiusMeters) const {
+		const ChunkCoordinate		 center = point.chunk();
+		std::vector<ChunkCoordinate> result;
+		for (const CellStep& step : cellStepsNear(point, radiusMeters, kPerChunk)) {
+			const std::optional<ChunkCoordinate> chunk =
+				neighbor(center, static_cast<std::int32_t>(step.columnSteps), static_cast<std::int32_t>(step.rowSteps));
+			if (chunk) {
+				result.push_back(*chunk);
+			}
+		}
+		return result;
+	}
+
+	std::vector<ChunkCoordinate> WorldGrid::chunksCovering(const PointRing& ring) const {
+		if (ring.empty()) {
+			return {};
+		}
+		const Frame			 frame = Frame::at(ring.front());
+		const geometry::Ring local = frame.millimeters(ring);
+
+		geometry::Vec2i64 lowest = local.front();
+		geometry::Vec2i64 highest = local.front();
+		for (const geometry::Vec2i64& vertex : local) {
+			lowest = {std::min(lowest.x, vertex.x), std::min(lowest.y, vertex.y)};
+			highest = {std::max(highest.x, vertex.x), std::max(highest.y, vertex.y)};
+		}
+
+		constexpr std::int64_t		 kChunkMillimeters = kPerChunk / kPerMillimeter;
+		const ChunkCoordinate		 anchor = ring.front().chunk();
+		std::vector<ChunkCoordinate> result;
+		for (std::int64_t row = floorDivide(lowest.y, kChunkMillimeters); row <= floorDivide(highest.y, kChunkMillimeters); ++row) {
+			for (std::int64_t column = floorDivide(lowest.x, kChunkMillimeters); column <= floorDivide(highest.x, kChunkMillimeters);
+				 ++column) {
+				if (!squareTouchesRing(local, {column * kChunkMillimeters, row * kChunkMillimeters}, kChunkMillimeters)) {
+					continue;
+				}
+				const std::optional<ChunkCoordinate> chunk =
+					neighbor(anchor, static_cast<std::int32_t>(column), static_cast<std::int32_t>(row));
+				if (chunk) {
+					result.push_back(*chunk);
+				}
+			}
+		}
+		return result;
+	}
+
+	WorldCell WorldGrid::cell(WorldPoint point, CellSize cellSize) const {
+		const WorldPoint::Nanometers place = point.nanometers();
+		return {
+			.sheet = point.sheet(),
+			.column = floorDivide(place.x, cellSize.nanometers()),
+			.row = floorDivide(place.y, cellSize.nanometers()),
+		};
+	}
+
+	std::vector<WorldCell> WorldGrid::cellsNear(WorldPoint point, float radiusMeters, CellSize cellSize) const {
+		const std::int64_t	   size = cellSize.nanometers();
+		const WorldCell		   center = cell(point, cellSize);
+		const SheetExtent	   bounds = extent(point.sheet());
+		const std::int64_t	   lowestColumn = floorDivide(bounds.lowX, size);
+		const std::int64_t	   endColumn = floorDivide(bounds.highX - 1, size) + 1;
+		const std::int64_t	   lowestRow = floorDivide(bounds.lowY, size);
+		const std::int64_t	   endRow = floorDivide(bounds.highY - 1, size) + 1;
+		std::vector<WorldCell> result;
+		for (const CellStep& step : cellStepsNear(point, radiusMeters, size)) {
+			std::int64_t	   column = center.column + step.columnSteps;
+			const std::int64_t row = center.row + step.rowSteps;
+			if (bounds.wraps) {
+				column = floorModulo(column, endColumn);
+			} else if (column < lowestColumn || column >= endColumn) {
+				continue;
+			}
+			if (row < lowestRow || row >= endRow) {
+				continue;
+			}
+			result.push_back({.sheet = center.sheet, .column = column, .row = row});
+		}
+		return result;
+	}
+
+	bool WorldGrid::leaves(WorldPoint point, glm::vec2 offsetMeters) const {
+		return leaves(point, glm::dvec2(offsetMeters));
+	}
+
+	bool WorldGrid::leaves(WorldPoint point, glm::dvec2 offsetMeters) const {
+		if (!std::isfinite(offsetMeters.x) || !std::isfinite(offsetMeters.y)) {
+			return false;
+		}
+		const WorldPoint::Nanometers place = point.nanometers();
+		const std::int64_t			 x = place.x + fromMeters(offsetMeters.x);
+		const std::int64_t			 y = place.y + fromMeters(offsetMeters.y);
+		const SheetExtent			 bounds = extent(point.sheet());
+		if (y < bounds.lowY || y >= bounds.highY) {
+			return true;
+		}
+		return !bounds.wraps && (x < bounds.lowX || x >= bounds.highX);
+	}
+
+} // namespace world
+
+std::size_t std::hash<world::WorldCell>::operator()(const world::WorldCell& cell) const noexcept {
+	std::uint64_t mixed = static_cast<std::uint64_t>(cell.column) * 0x9e3779b97f4a7c15ULL;
+	mixed ^= static_cast<std::uint64_t>(cell.row) + 0x632be59bd9b4e019ULL + (mixed << 6) + (mixed >> 2);
+	mixed ^= static_cast<std::uint64_t>(cell.sheet) << 56;
+	mixed = (mixed ^ (mixed >> 30)) * 0xbf58476d1ce4e5b9ULL;
+	mixed = (mixed ^ (mixed >> 27)) * 0x94d049bb133111ebULL;
+	return static_cast<std::size_t>(mixed ^ (mixed >> 31));
+}

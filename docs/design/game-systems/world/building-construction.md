@@ -382,7 +382,7 @@ Changing material or thickness mid-session applies to the next shape, not shapes
 
 ### Drawing Settings and key guide
 
-Drawing Settings, the presets, and the key guide panel are the [Drawing system](./drawing-system.md#drawing-settings)'s. The construction tools add these rows to the key guide:
+Drawing Settings, the presets, and the key guide panel are the [Drawing system](./drawing-system.md#drawing-settings)'s. The choices a player makes in Drawing Settings are kept between sessions of play. The construction tools add these rows to the key guide:
 
 | Tool | Keys |
 |------|------|
@@ -397,14 +397,15 @@ Foundations, wall segments, openings, and a foundation's pending removal are fir
 
 **Click priority** when overlapping things sit under the cursor, most specific first:
 
-1. Colonists and creatures
-2. Loose items
-3. Openings (doors/windows)
-4. Wall segments
-5. Furniture and placed objects
-6. A pending removal (the part a cut is taking off)
-7. Foundation
-8. Terrain
+1. Colonists
+2. Crafting stations
+3. Furniture, storage containers, and other placed objects
+4. Loose items
+5. Trees, rocks, and other things that stand in the world
+6. Openings (doors/windows)
+7. Wall segments
+8. A pending removal (the part a cut is taking off)
+9. Foundation
 
 Clicking again in the same spot cycles down the stack (click a door, click again to get the wall, again for the removal, again for the foundation). Standard colony-game behavior, and it resolves the "everything is stacked on a foundation" problem without modifier gymnastics.
 
@@ -658,3 +659,9 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 - **A first point is judged with its wall**, chosen in the build, not by the owner: a first point is legal wherever it was before, and its wall's verdict is the same whichever end it is drawn from, so a 0.7 m stub from open floor into a wall is taken drawn either way. The wall's own judgement refuses any slit a free start would leave.
 - **A cut corner against a wall that runs on past it is a slot**, chosen in the build, not by the owner, because the stretch beyond the cut is open ground narrower than the clearance: cutting the corner of a 6 by 4 m room whose side wall already stands to the corner, with legs of 0.6 or 0.8 m, leaves that wall's end beyond the cut 0.6 to 0.8 m from the end of the other side's wall, in any drawing order. Legs of 0.9 m and more leave the clearance and build in either order. With the standing wall ending where the cut meets it, a 0.6 m cut builds with the room started from the wall's end or with the cut drawn first; drawn toward the wall, the cut's start is a short leg's turn and is refused.
 - **Across a seam**, the spec's own rule (Host Foundation), restated: the seam rule decides it, not the clearance; two walls on foundations that meet are closed where they meet each other, or through walls joined to them that are themselves within the clearance of both.
+
+## Addendum: click priority, 2026-12-14
+
+A supplement, not part of the spec. Where it and the spec disagree, the spec is right. What the click priority list settles, from the owner.
+
+- **Placed things and loose items take a click before the door or wall they stand against**, from the owner: "its better that loose items select over doors." The list puts colonists, stations, furniture and other placed objects, loose items, and trees and rocks above openings, wall segments, a pending removal, and the foundation. Among creatures only colonists are selectable, and terrain is not selectable. The reason, chosen in the build, not by the owner: the small thing in front is what the player is aiming at.

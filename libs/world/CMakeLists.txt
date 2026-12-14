@@ -15,6 +15,9 @@ add_library(world
     world/chunk/TerrainPolygonBuilder.cpp
     world/chunk/TerrainPolygonQuery.cpp
     world/chunk/TileBiomes.cpp
+    world/coordinates/Frame.cpp
+    world/coordinates/WorldGrid.cpp
+    world/coordinates/WorldPoint.cpp
     world/generation/GroveField.cpp
     world/generation/PatchNoise.cpp
     world/planet/PlanetLocator.cpp

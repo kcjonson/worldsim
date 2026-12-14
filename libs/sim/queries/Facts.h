@@ -52,12 +52,14 @@ namespace queries {
 		bool readsGoal = false;
 		/// It reads the colony's storage containers, which a query world must list for it.
 		bool readsStorageContainers = false;
+		/// It measures metres to the candidate or from it, so it is no part of how good the candidate is.
+		bool measuresDistance = false;
 	};
 
 	inline constexpr float kUnbounded = std::numeric_limits<float>::infinity();
 
 	inline constexpr std::array<FactSpec, assets::kFacts.size()> kFactSpecs = {{
-		{.name = "distance", .scope = FactScope::Item, .low = 0.0F, .high = kUnbounded, .answered = true},
+		{.name = "distance", .scope = FactScope::Item, .low = 0.0F, .high = kUnbounded, .answered = true, .measuresDistance = true},
 		{.name = "held", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true},
 		{.name = "on_shore", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kPlace},
 		{.name = "waste_nearby", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kPlace},
@@ -102,7 +104,13 @@ namespace queries {
 		 .answered = true,
 		 .describes = describes::kItems,
 		 .readsStorageContainers = true},
-		{.name = "destination_distance", .scope = FactScope::Item, .low = 0.0F, .high = kUnbounded, .answered = true, .readsGoal = true},
+		{.name = "destination_distance",
+		 .scope = FactScope::Item,
+		 .low = 0.0F,
+		 .high = kUnbounded,
+		 .answered = true,
+		 .readsGoal = true,
+		 .measuresDistance = true},
 		{.name = "sleeping", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kMover},
 		{.name = "went_to", .scope = FactScope::Item, .low = 0.0F, .high = kUnbounded, .answered = true, .describes = describes::kMover},
 		{.name = "latest_target", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kMover},

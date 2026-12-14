@@ -73,7 +73,8 @@ class ChunkManager {
 	[[nodiscard]] Chunk* getChunk(ChunkCoordinate coord);
 	[[nodiscard]] const Chunk* getChunk(ChunkCoordinate coord) const;
 
-	/// Get all currently loaded chunks
+	/// Get all currently loaded chunks, sorted by (sheet, row, column) so every caller
+	/// sees one order whatever the map's hash does
 	[[nodiscard]] std::vector<Chunk*> getLoadedChunks();
 	[[nodiscard]] std::vector<const Chunk*> getLoadedChunks() const;
 

@@ -166,8 +166,8 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Quick Stats
 
-- **Total Entries:** 131 (entry files; the Major Milestones list below highlights notable ones)
-- **Latest Entry:** 2026-12-13
+- **Total Entries:** 132 (entry files; the Major Milestones list below highlights notable ones)
+- **Latest Entry:** 2026-12-14
 - **Major Milestones:**
   - Behavior data migration: everything a colonist does on purpose is chains, queries, and action entries in XML (2026-12-13)
   - Cryosphere: physical sea ice, snow, and glaciers (PDD + perfect-plastic) with a two-pass ice-climate feedback (2026-06-20)

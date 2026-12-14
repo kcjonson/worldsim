@@ -651,8 +651,10 @@ namespace queries {
 				evaluator.rowWeights[index] = weight;
 				if (row.fact == fact::kDistance) {
 					distanceWeight += weight;
-				} else if (kFactSpecs[row.fact].scope == FactScope::Item && !isPlaceFact(row.fact) && weight != 0.0F) {
-					// The best a remembered thing could add apart from distance: place facts read 0 on a thing.
+				} else if (kFactSpecs[row.fact].scope == FactScope::Item && kFactSpecs[row.fact].answered && !isPlaceFact(row.fact) &&
+						   weight != 0.0F) {
+					// The best a remembered thing could add apart from distance: place facts read 0 on a thing, and so
+					// does a fact nothing answers.
 					const FactSpec& spec = kFactSpecs[row.fact];
 					itemBound += std::max(weight * spec.low, weight * spec.high);
 				}
@@ -1210,6 +1212,7 @@ namespace queries {
 				return false;
 			}
 			float score = terms != nullptr ? terms->score : 0.0F;
+			float apartFromDistance = score;
 			bool  below = !candidate.fallback && terms != nullptr && terms->preferredBelow;
 			for (std::size_t index = 0; index < rows.size(); ++index) {
 				const FactRowPlan& row = rows[index];
@@ -1217,7 +1220,9 @@ namespace queries {
 					continue;
 				}
 				if (row.kind == assets::FactRowKind::Weigh) {
-					score += evaluator.rowWeights[index] * itemFact(row.fact, candidate);
+					const float weighed = evaluator.rowWeights[index] * itemFact(row.fact, candidate);
+					score += weighed;
+					apartFromDistance += kFactSpecs[row.fact].measuresDistance ? 0.0F : weighed;
 				} else if (row.kind == assets::FactRowKind::Prefer && !candidate.fallback && !below) {
 					below = beyondLine(itemFact(row.fact, candidate), row);
 				}
@@ -1228,6 +1233,7 @@ namespace queries {
 				score += request.keepMarginMeters * -distanceWeight;
 			}
 			candidate.score = score;
+			candidate.apartFromDistance = apartFromDistance;
 			candidate.preferClass = below ? 1 : 0;
 
 			if (reason != PassOverReason::None) {

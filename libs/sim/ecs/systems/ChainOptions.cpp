@@ -421,16 +421,20 @@ namespace ecs {
 			return false;
 		}
 
-		/// A need's nearest-of round: every ranked survivor from `first` on that is a thing or a storage container and not `refused`,
-		/// which a route request may pick among.
+		/// A need's nearest-of round: every ranked survivor from `first` on that is a thing or a storage container, not `refused`, and as
+		/// good as the pick apart from distance, which a route request may pick among. The route takes whichever it reaches first, so
+		/// a nearer but worse source never races a better one; a better one it can't reach goes into reach memory instead.
 		template <typename Refused>
 		void keepNearestOf(const queries::QueryResult& result, std::size_t first, ChainOffer& offer, const Refused& refused) {
 			offer.choices.clear();
 			if (result.ranked.size() < first + 2 || (offer.target.kind != ChainTarget::Kind::Thing && offer.target.kind != ChainTarget::Kind::StorageContainer)) {
 				return;
 			}
+			constexpr float kSameScore = 1.0e-4F;
+			const float		pickApartFromDistance = result.ranked[first].apartFromDistance;
 			for (const queries::QueryCandidate& candidate : result.ranked.subspan(first)) {
-				if ((candidate.kind != queries::CandidateKind::Thing && candidate.kind != queries::CandidateKind::StorageContainer) || refused(candidate)) {
+				if ((candidate.kind != queries::CandidateKind::Thing && candidate.kind != queries::CandidateKind::StorageContainer) || refused(candidate) ||
+					std::abs(candidate.apartFromDistance - pickApartFromDistance) > kSameScore) {
 					continue;
 				}
 				const bool fromSource = candidate.claimKind == assets::ClaimKind::SourceQuantity;

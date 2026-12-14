@@ -279,6 +279,8 @@ namespace queries {
 		glm::vec2 goal{0.0F, 0.0F};
 		float	  distance = 0.0F;
 		float	  score = 0.0F;
+		/// The score less its distance-measuring terms (FactSpec::measuresDistance) and any kept margin: how good it is wherever it lies.
+		float apartFromDistance = 0.0F;
 		float	  held = 0.0F;
 		/// Units the step wants of its item (a meal at its nutrition, or the request's units).
 		uint32_t wanted = 1;

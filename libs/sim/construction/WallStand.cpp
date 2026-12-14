@@ -15,6 +15,8 @@ namespace construction {
 		constexpr float kStepOutSlackMeters = 0.001F;
 		// Rounding allowed on the serves test's distance and span.
 		constexpr float kServesSlackMeters = 0.001F;
+		// Closer than this to the band's body, a point gives no direction out of it.
+		constexpr float kOnTheLineMeters = 1e-4F;
 	} // namespace
 
 	glm::vec2 closestOnSegment(glm::vec2 position, glm::vec2 start, glm::vec2 end) {
@@ -30,8 +32,40 @@ namespace construction {
 		return closestOnSegment(position, start, end);
 	}
 
+	WallBand::Nearest WallBand::nearestOfBody(glm::vec2 position) const {
+		const glm::vec2 centreline = closestPoint(position);
+		const glm::vec2 run		   = end - start;
+		const float		length	   = glm::length(run);
+		if (length <= 0.0F) {
+			return {.point = centreline, .depth = halfThicknessMeters};
+		}
+		const glm::vec2 direction = run / length;
+		const glm::vec2 across{-direction.y, direction.x};
+		const float		along = glm::dot(position - start, direction);
+		if ((along < 0.0F && freeStart) || (along > length && freeEnd)) {
+			const float offCentre = std::clamp(glm::dot(position - centreline, across), -halfThicknessMeters, halfThicknessMeters);
+			return {.point = centreline + across * offCentre, .depth = 0.0F, .outwardOnBody = along < 0.0F ? -direction : direction};
+		}
+		return {.point = centreline, .depth = halfThicknessMeters, .outwardOnBody = across};
+	}
+
 	bool WallBand::overlaps(glm::vec2 position, float radiusMeters) const {
-		return glm::distance(position, closestPoint(position)) < halfThicknessMeters + radiusMeters;
+		const Nearest nearest = nearestOfBody(position);
+		return glm::distance(position, nearest.point) < nearest.depth + radiusMeters;
+	}
+
+	glm::vec2 WallBand::offsetClear(glm::vec2 position, float radiusMeters) const {
+		const Nearest	nearest	  = nearestOfBody(position);
+		const glm::vec2 outward	  = position - nearest.point;
+		const float		distance  = glm::length(outward);
+		const float		clearance = nearest.depth + radiusMeters;
+		if (distance >= clearance) {
+			return {0.0F, 0.0F};
+		}
+		if (distance > kOnTheLineMeters) {
+			return outward * ((clearance - distance) / distance);
+		}
+		return nearest.outwardOnBody * clearance - outward;
 	}
 
 	glm::vec2 WallBand::stepOut(glm::vec2 position, float radiusMeters, glm::vec2 outward) const {
