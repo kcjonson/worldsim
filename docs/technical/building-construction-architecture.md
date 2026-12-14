@@ -107,7 +107,7 @@ The editor invariants (no X-crossings, T-junctions pre-split, min angle/spacing 
 
 #### Seam closures
 
-Player-facing behaviour: design spec, [Host Foundation](../design/game-systems/world/building-construction.md#host-foundation). Walls are inset from their foundation's edge, so two walls on foundations that touch end a few millimetres to a wall thickness or so apart across the seam. `construction::seamClosures` (`libs/sim/construction/SeamClosure.h`) works out, from the foundations and walls as they stand, which of those gaps are closed: one pure function, nothing stored, read by every consumer, so one predicate decides everywhere and the order walls were built or demolished in never matters.
+Player-facing behaviour: design spec, [Host Foundation](../design/game-systems/world/building-construction.md#host-foundation). Walls are inset from their foundation's edge, so two walls on foundations that touch end a few millimetres to a wall thickness or so apart across the seam. `construction::seamClosures` (`libs/sim/construction/SeamClosure.h`) works out, from the foundations and walls as they stand, which of those gaps are closed: one pure function, nothing stored, read by every consumer, so one predicate decides everywhere and the order walls were built or demolished in never matters. The wall views draw each closure's ground as wall, from `wallGraphShapes` (walls-with-height.md, 5.7).
 
 Below, h and h' are the half thicknesses of the two walls a closure joins, and s is the flush inset's safety, `snap_guides::kFlushInsetSafetyMm` = 2 mm: a wall drawn flush to its foundation's edge has its centre line h + s inside it.
 
@@ -132,7 +132,7 @@ Consumers:
 - **Wall tool:** `DrawingSystem::commitWallSegments` commits a chain's segments by the per-segment rules, then the chain whole by the clearance (Wall clearance, above) and the seam rule, and is the one path for chains and edge fill alike. While the pointer moves and at each click, the chain with the point is committed to a scratch world: a point that makes the commit skip a segment the chain without it builds is refused with that segment's reason, so a chain shown valid at every click is placed whole. The chain without the point is committed to a second scratch world only when an earlier segment is skipped with the point, to tell a segment the point costs from one a changed world skips either way. A drop is left only for a chain ended while its last point waits at a seam, or a world changed under an open chain: the commit drops the segments a refused wall lies along, or failing that the last segment, and commits the rest again from the world as it was, so no chain is placed with a gap open across a seam. A chain that reaches no seam (no new wall within the clearance of a partner's wall) skips the seam check.
 - **Items:** `wallOutlines` includes the fills, so an item can't sit in a closed gap; blueprints count for where an item may stand, built walls only for reaching across.
 
-Rooms, builder sides, nav, items, and the wall and opening rules read the closures; the wall view and sight do not.
+Rooms, builder sides, nav, items, the wall and opening rules, and the wall views read the closures; sight does not.
 
 #### Enclosed shade (WOR-743)
 
