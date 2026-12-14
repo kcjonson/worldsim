@@ -46,7 +46,7 @@ Each row appears once. Search finds a row wherever it is in the tree, so typing 
 A draft of the tree, to be refined as work lands:
 
 ```
-Emergency            (can't be forbidden)
+Emergency
   Rescue, Firefight
 Medical
   Doctoring, Surgery, Patient care
@@ -86,7 +86,7 @@ Hauling
   Clear loose items
 Cleaning
   Indoors, Outdoors
-Recreation           (can't be forbidden)
+Recreation
   Socialize
   Enjoy nature
 ```
@@ -166,7 +166,7 @@ Rows with no open work and none done in the last few game days are hidden by def
 
 Selection is a `(tier, score)` key ([Colonist task arbitration](../../../technical/colonist-task-arbitration.md)). Work priorities sit inside that, they don't replace it:
 
-- **Forbid** removes every option the row matches from that colonist's selection, at every work rung. Needs are not work and are never forbidden, Recreation included. A direct order from the player to a forbidden kind of work still runs: the player's own word outranks their standing instructions. Emergency rows can't be forbidden.
+- **Forbid** removes every option the row matches from that colonist's selection, at every work rung. Needs that aren't rows of the table (eating, drinking, sleep) aren't touched by it. A direct order from the player to a forbidden kind of work still runs: the player's own word outranks their standing instructions. Any row can be forbidden, Emergency and Recreation included: the table has no hard limits. Forbidding Emergency or Recreation is usually a bad idea, and the table doesn't stop the player; there may be a colonist (a robot, say) or a device for whom it's exactly right.
 - **A priority** is a score term inside the rung the option is already on (`committed_work`, `opportunistic_work`). It never moves an option to another rung, so a priority can't make a colonist leave a committed build for an opportunistic harvest, and can't hold off an urgent need. Within a rung it's strong: one step of priority outweighs a moderate difference in distance, so the cook walks across the base to the stove instead of hauling the pile beside them. The weight per step is tuning in `assets/config/arbitration/`, the same for every rung, and is settled in playtesting. The starting default is 60 score points per displayed step: distance is worth 5 points a metre (300 at the door, nothing past 60 m), so one step outweighs 12 m, and priority 1 against 5 outweighs 48 m.
 - **A preference** (the colonist's like or dislike) is a smaller term in the same place ([Preferences](./preferences.md)), so two rows the player set equal are broken by what the colonist enjoys. It scales with the preference's strength, up to 30 points (6 m) by default, half a step of priority, so it never outweighs one.
 - Discovery gating holds: the table never offers work the colonists haven't found, and its counts only count what they know.
@@ -177,9 +177,9 @@ Recreation is a top-level category of the table, with Socialize, Enjoy nature, a
 
 Set Recreation to 1 and every work row low, and the colonist does little but enjoy themselves. That's allowed; whether the colony can afford it is the player's call.
 
-Recreation can't be forbidden: it's a need, and a colonist kept from it ends in a low-mood behavior. The lowest setting means they recreate only when the need pulls them.
+The lowest setting means they recreate only when the need pulls them. Forbidding it means they never go to recreate at all; for a colonist whose need still drains, that ends in a low-mood behavior, and for one with no such need (a robot), or whose need something else meets, it costs nothing.
 
-**Some colonists insist.** A trait or a strong preference can hold a colonist's Recreation, or one of its rows, at a floor the player can't set them below: a layabout who won't be talked out of their afternoons. The cell shows it as held, and its hover names why ("Idle by nature"). The player can still lower every work row; they can't make this colonist give up their play.
+**Some colonists insist.** A trait or a strong preference adds its own pull toward Recreation, or one of its rows, that the player's setting doesn't take away: a layabout who keeps drifting off to their afternoons however low the player sets it. Nothing is locked, and the player can still forbid it, but the colonist resents it, with a bad thought that grows the longer it lasts. The cell's hover names the trait ("Idle by nature").
 
 ## Schedules
 
