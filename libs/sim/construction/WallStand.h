@@ -19,18 +19,37 @@ namespace construction {
 	// A wall segment's band: its centreline and half its thickness. WallCollisionSystem pushes colonists out
 	// of it once the wall is built, and the wall does not complete while a colonist the player controls
 	// overlaps it.
+	//
+	// A free end (no other built wall at its vertex) is the band's flat cap, as the navmesh meshes it and the
+	// wall is drawn. A joined end is round about its vertex, which covers whatever junction the bands meet in.
 	struct WallBand {
 		glm::vec2 start{0.0F, 0.0F};
 		glm::vec2 end{0.0F, 0.0F};
 		float	  halfThicknessMeters = 0.0F;
+		bool	  freeStart			  = false;
+		bool	  freeEnd			  = false;
 
 		// The point on the centreline nearest `position`.
 		[[nodiscard]] glm::vec2 closestPoint(glm::vec2 position) const;
 		// Whether a disc of `radiusMeters` at `position` overlaps the band.
 		[[nodiscard]] bool overlaps(glm::vec2 position, float radiusMeters) const;
+		// `position` moved straight out of the band until a disc of `radiusMeters` there clears it; `position`
+		// itself when it already does.
+		[[nodiscard]] glm::vec2 heldOut(glm::vec2 position, float radiusMeters) const;
 		// Where a disc of `radiusMeters` at `position` stands just clear of the band toward `outward` (a unit
 		// normal of the segment), level with where it was along the wall.
 		[[nodiscard]] glm::vec2 stepOut(glm::vec2 position, float radiusMeters, glm::vec2 outward) const;
+
+	  private:
+		// Where the band's body is nearest `position`, measured as a point and how far the body reaches past
+		// it: past a free end, the point on the flat cap and no depth; elsewhere the point on the centreline and
+		// half the thickness. `alongOut` is the cap's outward direction, zero off the cap.
+		struct Nearest {
+			glm::vec2 point{0.0F, 0.0F};
+			float	  depth = 0.0F;
+			glm::vec2 alongOut{0.0F, 0.0F};
+		};
+		[[nodiscard]] Nearest nearestOfBody(glm::vec2 position) const;
 	};
 
 	// One room of the region a closing wall would shut in (construction::RoomFace's ring and holes).

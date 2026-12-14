@@ -250,6 +250,11 @@ namespace world_sim {
 		// none), "affinities" (each low-mood behavior he includes: the whole affinity and his baseline), and "lastRoll" (what his
 		// last roll that reached the pick weighed each behavior taking part).
 		void serializeEpisodes(std::ostringstream& out, ecs::EntityID colonist);
+		// A colonist's "movement" (his target, whether it is active, his velocity), "route" (whether it is valid, its
+		// waypoint count and the waypoints, the index he steers for and that waypoint, whether nav marked it stale, and where the stride
+		// toward it stops for sight), and "nav" (his task's state and nav state, the route ticket out, its wait in ticks,
+		// whether the snap holds him).
+		void serializeMovement(std::ostringstream& out, ecs::EntityID colonist, glm::vec2 position);
 		void serializeConstruction(std::ostringstream& out);
 		void serializeStations(std::ostringstream& out);
 		void serializeStorage(std::ostringstream& out);

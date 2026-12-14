@@ -1,8 +1,16 @@
 #include "WallCollisionSystem.h"
 
+#include "MovementSystem.h"
+#include "PhysicsSystem.h"
+#include "TimeSystem.h"
+
 #include "../World.h"
 #include "../components/AgentRadius.h"
+#include "../components/Movement.h"
+#include "../components/NavPath.h"
 #include "../components/Transform.h"
+
+#include <ecs/TestPlanetClock.test.h>
 
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
@@ -226,6 +234,66 @@ TEST_F(WallCollisionSystemTest, CornerWedgeClearsBothWalls) {
 	// Pushed into the interior, not out the back.
 	EXPECT_GT(pos->value.x, 0.0F);
 	EXPECT_GT(pos->value.y, 0.0F);
+}
+
+// Past a wall's free end the band is its flat cap, as the navmesh meshes it and the game draws it: an agent
+// there is held his radius off the cap, not half the thickness plus his radius off the end's vertex.
+TEST_F(WallCollisionSystemTest, FreeEndHoldsTheAgentHisRadiusOffTheFlatCap) {
+	ConstructionWorld cw;
+	buildWall(cw, {0, 0}, {4000, 0});
+
+	World			world;
+	const float		radius = 0.3F;
+	const float		half   = standardHalfThicknessMeters();
+	const glm::vec2 offTheCap{-0.2F, half};
+	EntityID		atTheCorner = spawnAgent(world, offTheCap, radius);
+	EntityID		leftAlone	= spawnAgent(world, {-0.32F, 0.0F}, radius);
+
+	auto& sys = world.registerSystem<WallCollisionSystem>();
+	sys.setConstructionWorld(&cw);
+	sys.update(0.0F);
+
+	const glm::vec2 pushed = world.getComponent<Position>(atTheCorner)->value;
+	EXPECT_NEAR(glm::distance(pushed, {0.0F, half}), radius, 1e-3F) << "his radius off the cap's corner";
+	EXPECT_NEAR(pushed.y, half, 1e-3F) << "straight out from the cap";
+	EXPECT_FLOAT_EQ(world.getComponent<Position>(leftAlone)->value.x, -0.32F) << "clear of the cap, inside the old round end";
+}
+
+// A route round a wall's free end, as one was planned in the game: its corner past the cap is 0.23 m from the
+// cap, within the colonist's radius of it, as the string-pull leaves a corner at an oblique edge. Walking it at
+// 60 frames a second he is held off the corner by the wall and still rounds it, and arrives. An end held
+// round, half the thickness plus his radius off its vertex, would hold him 0.153 m from that corner, outside
+// the 0.15 m at which a corner counts as rounded, steering straight into the push for good.
+TEST_F(WallCollisionSystemTest, RouteRoundAFreeEndArrives) {
+	ConstructionWorld cw;
+	buildWall(cw, {0, 0}, {4000, 0});
+
+	World world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	world.registerSystem<MovementSystem>();
+	world.registerSystem<PhysicsSystem>();
+	world.registerSystem<WallCollisionSystem>().setConstructionWorld(&cw);
+
+	const glm::vec2 start{1.42F, -1.43F};
+	const glm::vec2 goal{0.65F, 1.38F};
+	EntityID		colonist = spawnAgent(world, start, 0.3F);
+	world.addComponent<Velocity>(colonist, Velocity{{0.0F, 0.0F}});
+	world.addComponent<MovementTarget>(colonist, MovementTarget{goal, 2.0F, true});
+	NavPath route;
+	route.waypoints = {start, {-0.118F, -0.376F}, {-0.236F, -0.285F}, {-0.228F, -0.096F}, {-0.067F, 0.393F}, goal};
+	route.current	= 1;
+	route.valid		= true;
+	world.addComponent<NavPath>(colonist, route);
+
+	constexpr float kFrameSeconds = 1.0F / 60.0F;
+	constexpr int	kFrames		  = 300;
+	for (int frame = 0; frame < kFrames && world.getComponent<MovementTarget>(colonist)->active; ++frame) {
+		world.update(kFrameSeconds);
+	}
+	const glm::vec2 at = world.getComponent<Position>(colonist)->value;
+	EXPECT_FALSE(world.getComponent<MovementTarget>(colonist)->active)
+		<< "stood at (" << at.x << ", " << at.y << ") steering for waypoint " << world.getComponent<NavPath>(colonist)->current;
+	EXPECT_LT(glm::distance(at, goal), MovementSystem::kArrivalMeters);
 }
 
 // update() with no construction world wired is a safe no-op.
