@@ -25,6 +25,45 @@ namespace assets {
 		return std::nullopt;
 	}
 
+	namespace {
+		/// The chains are walked this deep at most; the loader refuses a chain that runs itself, and the sim nests no deeper.
+		constexpr std::size_t kMealDepth = 4;
+
+		std::optional<StepFill> mealFillWithin(const EntryLibrary& library, EntryHandle<ChainEntry> chain, std::size_t depth) {
+			if (!chain.valid() || depth >= kMealDepth) {
+				return std::nullopt;
+			}
+			for (const ChainStep& step : library.chains[chain.index].steps) {
+				if (const auto* doStep = std::get_if<DoStep>(&step.step); doStep != nullptr && doStep->action.handle.valid()) {
+					for (const EffectRow& row : library.actions[doStep->action.handle.index].effects) {
+						const auto* consume = std::get_if<ConsumeEffect>(&row);
+						if (consume != nullptr && consume->upTo.has_value() && consume->need.has_value()) {
+							return StepFill{.need = *consume->need, .upTo = *consume->upTo};
+						}
+					}
+				} else if (std::optional<StepFill> nested = mealFillWithin(library, nestedChain(step), depth + 1)) {
+					return nested;
+				}
+			}
+			return std::nullopt;
+		}
+
+		bool takesMealWithin(const EntryLibrary& library, EntryHandle<ChainEntry> chain, std::size_t depth) {
+			return chain.valid() && depth < kMealDepth && std::ranges::any_of(library.chains[chain.index].steps, [&](const ChainStep& step) {
+					   const auto* doStep = std::get_if<DoStep>(&step.step);
+					   return doStep != nullptr ? doStep->amount == StepAmount::Meal : takesMealWithin(library, nestedChain(step), depth + 1);
+				   });
+		}
+	} // namespace
+
+	std::optional<StepFill> mealFill(const EntryLibrary& library, EntryHandle<ChainEntry> chain) {
+		return mealFillWithin(library, chain, 0);
+	}
+
+	bool takesMeal(const EntryLibrary& library, EntryHandle<ChainEntry> chain) {
+		return takesMealWithin(library, chain, 0);
+	}
+
 } // namespace assets
 
 namespace assets::entry_loading {
@@ -503,6 +542,34 @@ namespace assets::entry_loading {
 		}
 	}
 
+	void Loader::checkMealTakes() {
+		const EntryLibrary& library = result.library;
+		std::vector<bool>	checked(library.chains.size(), false);
+		const auto			check = [&](const std::vector<SatisfiedBy>& rows) {
+			for (const SatisfiedBy& row : rows) {
+				if (!row.chain || !row.chain->handle.valid() || checked[row.chain->handle.index]) {
+					continue;
+				}
+				checked[row.chain->handle.index] = true;
+				if (takesMeal(library, row.chain->handle) && !mealFill(library, row.chain->handle).has_value()) {
+					const ChainEntry& chain = library.chains[row.chain->handle.index];
+					fail(
+						chain.file + ": " + entryLabel("chain", chain.id) +
+						" takes a meal, which fills the need an open-ended <consume> of the chain eats toward, and it eats none"
+					);
+				}
+			}
+		};
+		for (const NeedEntry& need : library.needs) {
+			check(need.satisfiedBy);
+		}
+		for (const CreatureEntry& creature : library.creatures) {
+			for (const CreatureNeed& need : creature.needs) {
+				check(need.satisfiedBy);
+			}
+		}
+	}
+
 	void Loader::checkLowMood() {
 		const EntryLibrary& library = result.library;
 		// Whether a chain uses `target`, through the chains it runs and the fetches of its `have` steps, and whether a go has
@@ -581,8 +648,7 @@ namespace assets::entry_loading {
 			if (lowMood.target && lowMood.target->handle.valid() && behavior.label.find(kLowMoodLabelPlaceholders[0]) != std::string::npos) {
 				const QueryEntry& query = library.queries[lowMood.target->handle.index];
 				const auto		  place = std::ranges::find_if(query.from, [](const FromRow& from) {
-					   return from.source == CandidateSource::PlaceHere || from.source == CandidateSource::PlaceAround ||
-							  from.source == CandidateSource::PlaceGrid;
+					   return from.source == CandidateSource::PlaceHere || from.source == CandidateSource::PlaceAround;
 				   });
 				if (place != query.from.end()) {
 					fail(

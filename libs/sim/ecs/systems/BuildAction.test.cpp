@@ -732,7 +732,8 @@ namespace ecs::test {
 		world->addComponent<Task>(idle, Task{});
 		const EntityID eatingInside = colonistAt({3.0F, 3.0F}, false);
 		Task eat;
-		ASSERT_TRUE(ecs::testing::holdChain(eat, ecs::testing::shippedEntries(), "human/eat_from_pack"));
+		ASSERT_TRUE(ecs::testing::holdChain(eat, ecs::testing::shippedEntries(), "human/eat_a_meal"));
+		eat.chain.frames[0].step = 2;
 		eat.chain.entryKind = ChainEntryKind::Need;
 		eat.chain.needs = ecs::testing::shippedNeeds().bitOf("hunger");
 		eat.state = TaskState::Arrived;

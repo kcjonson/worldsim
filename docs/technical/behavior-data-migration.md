@@ -18,8 +18,8 @@ All of it is on `main` and on this branch.
   `Task::need*` fields, `EvaluatedOption`'s stored-food fields, `NeedsComponent::hunger`, and the `fulfill_need` name
   `current_task` took; a claim holder's needs are its chain's alone. Ticket 44 deleted `NeedType`: tied need options
   rank, and a chain several needs name is shown, in the order of the creature's own need list
-  (`EvaluatedOption::needSlot`). Since ticket 24 Hunger's `<satisfiedBy>` rows are
-  `human/eat_from_pack` and `human/fetch_food`, and gathering food is the eating behavior's `<idle>` row
+  (`EvaluatedOption::needSlot`). Since ticket 27 Hunger's one `<satisfiedBy>` row is
+  `human/eat_a_meal` (`human/fetch_food` its `have`'s fetch), and gathering food is the eating behavior's `<idle>` row
   (`human/gather_food`). Since ticket 16 each need is a
   `<need>` entry of a behavior the human includes, with its levels and its drain; since ticket 17 Recreation's
   has a `<satisfiedBy>` (`human/enjoy_nature`), since ticket 19 Hygiene's (`human/wash_at_water`), since
@@ -156,7 +156,7 @@ All of it is on `main` and on this branch.
 ### Values carried over
 
 Every shipped entry reproduces the hand-written behavior and its values, as the spec's shipped tables
-give them: eating one unit a decision until hunger is above seek, carried food eaten at once, the
+give them: eating one unit a decision until hunger is above seek (since ticket 27 a meal eats to 95), carried food eaten at once, the
 strict free-before-held food rule, relief at 2, 4, and 5 s with the toilet finder's grid and weights
 and its ground fallback, Wash and Eat needing free hands, Sleep paying at its end with any bed taken
 before the ground, Craft fixed-duration and Craft, Build, and Deconstruct non-interruptable, no urgent
@@ -396,8 +396,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 12. Facts and queries.
     - Built: the fact registry with scopes, ranges, and tuning from `facts/`; the definition cache; the
       per-definition spatial index in `Memory`; the nearest-first walk with horizons; rows including
-      `prefer`; `fallback` rows; `pick`; `place="around"` and `place="grid"`; the claims pass-over;
-      Reserved rows; the wait when everything is passed over.
+      `prefer`; `fallback` rows; `pick`; `place="around"` and `place="grid"` (deleted by 29); the claims
+      pass-over; Reserved rows; the wait when everything is passed over.
     - Deleted: none.
     - Must pass: new `Queries.test.cpp` (10,000 memories, no allocation warm, determinism), the vision
       bench within noise.
@@ -575,8 +575,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Depends on: 19.
 21. Relieving.
     - Built: `human/relieving` with the relief query (latrines, the grid, the fallback, `is_place`, the
-      proximity sums), its rows using `seeking(need)` (which exists, with the arrival re-check that settles
-      bladder, bowels, or both where the walk ends), and the three actions through the spawn primitive.
+      proximity sums; 29 replaced the grid with drawn points and the sums with the nearest one's nearness),
+      its rows using `seeking(need)` (which exists, with the arrival re-check that settles bladder, bowels,
+      or both where the walk ends), and the three actions through the spawn primitive.
     - Deleted: the Bladder and Digestion cases, `Action::Toilet` and its three entries' factory rows in
       `ActionEntries` (`FactoryAction::Urinate`, `Defecate`, `RelieveBoth`), `findToiletLocation`.
     - Must pass: the `ToiletActionCreation_*` tests ported to the entries, `StartsToiletActionOnArrival`,
@@ -696,11 +697,15 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Must pass: a new test; `WokenSleeperCarriesOutTheNewTask`'s changed need values.
     - Depends on: 22.
 27. Eating to full, at a place to eat (behavior change).
-    - Built: open-ended `human/eat` to 95 on the round engine ticket 13 built, `eat_a_meal`,
-      `place_to_eat`. For the owner with this ticket: whether a meal of several units fires one finished
-      event and thought or one per unit, and what `count` above 1 means beside a `from="nutrition"`
-      restore. The resolver refuses a `count` above 1 beside a `from="nutrition"` restore.
-    - Deleted: `eat_from_pack` and `fetch_food` as Hunger's rows.
+    - Built: open-ended `human/eat` to 95 on the round engine ticket 13 built (a unit each 120 game seconds),
+      `eat_a_meal`, `place_to_eat`, and the kinds `dining_table` and `chair` (WOR-1085). The `meal` amount is
+      sized to the bound of the need chain's eating, a load error with none (`assets::mealFill`), so one fetch
+      fills to 95. Settled: a meal of several units is one finished event, about its best unit, so one Ate a good
+      meal thought when any unit was at or above the bar (the owner); `count` beside a `from="nutrition"`
+      restore stays 1 and the resolver goes on refusing more, a bigger meal being more rounds (the builder).
+    - Deleted: `eat_from_pack` and `fetch_food` as Hunger's rows; the engine's consumes-before-walking
+      offer gate (`NeedChain::consumesFirst`), which only `eat_from_pack` used. Set-aside goods of a low-mood
+      episode are kept out of the `have` instead.
     - Must pass: new tests; `EatStartsOnArrivalAndFinishesOnceFed`'s changed expectations; scenario 12
       updated.
     - Depends on: 24.
@@ -712,8 +717,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       expectations.
     - Depends on: 24.
 29. Relief spots sampled (behavior change).
-    - Built: `place="around"` sampling and nearest-proximity facts in `human/place_to_relieve`.
-    - Deleted: `place="grid"` if nothing else uses it.
+    - Built: landed in WOR-1087 as `place="around"` sampling (16 points within 20 m) and nearest-proximity
+      `waste_nearby` and `food_nearby` (0 to 1) in `human/place_to_relieve`, the weights kept at 10 and -20.
+    - Deleted: `place="grid"`, which nothing else used.
     - Must pass: the relief-spot test's changed expectations.
     - Depends on: 21.
 

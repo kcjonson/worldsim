@@ -122,7 +122,6 @@ namespace assets {
 		StorageContainer,
 		PlaceHere,
 		PlaceAround,
-		PlaceGrid,
 		GoalDestination,
 		GoalSpots,
 		GoalBlockers
@@ -136,7 +135,6 @@ namespace assets {
 		std::string kind;
 		float		radius = 0.0F;
 		float		minRadius = 0.0F;
-		float		spacing = 0.0F;
 		int			count = 0;
 		bool		fallback = false;
 		/// The row's position among the query's rows, for messages.
@@ -685,6 +683,13 @@ namespace assets {
 	/// The fill of the take at `step` of `chain`: the first open-ended `<consume>` of a later `do` in the chain (an action
 	/// it names, not a group's member); none when no later step eats one.
 	[[nodiscard]] std::optional<StepFill> fillAfter(const EntryLibrary& library, const ChainEntry& chain, std::size_t step);
+
+	/// The fill of a `meal` take in the need chain `chain`: the first open-ended `<consume>` of a `do` in it or a chain it
+	/// runs or fetches with (an action it names, not a group's member); none when it eats none.
+	[[nodiscard]] std::optional<StepFill> mealFill(const EntryLibrary& library, EntryHandle<ChainEntry> chain);
+
+	/// A `do` of `chain`, or of a chain it runs or fetches with, takes a `meal`.
+	[[nodiscard]] bool takesMeal(const EntryLibrary& library, EntryHandle<ChainEntry> chain);
 
 	/// The chain a step runs as part of its own: a `run`'s chain, or a `have`'s fetch; none for any other step.
 	[[nodiscard]] inline EntryHandle<ChainEntry> nestedChain(const ChainStep& step) {

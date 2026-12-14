@@ -399,6 +399,9 @@ namespace assets::entry_loading {
 		/// A low-mood behavior's target is a weighted draw, so its `<target>` query picks `weighted`; and an effect chain that
 		/// walks to or acts on `target` (in its steps, a chain it runs, or a `have`'s fetch) needs a `<target>` to give it one.
 		void checkLowMood();
+		/// A `meal` take is sized to the bound of the eating its need chain does, so a need chain that takes one eats an
+		/// open-ended `<consume>`.
+		void checkMealTakes();
 		/// A query a go step, a work source, or a low-mood target names ranks its candidates, so it must weigh
 		/// distance by a negative number or exclude it above a bound; one nothing names is only counted
 		/// (count_of), ranks nothing, and is exempt, but may not draw random points (`place="around"`).

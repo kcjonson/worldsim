@@ -49,6 +49,7 @@
 #include <world/chunk/ChunkManager.h>
 #include <world/rendering/ChunkRenderer.h>
 #include <world/rendering/EntityRenderer.h>
+#include <world/rendering/NightShade.h>
 #include <world/rendering/PackagedLayout.h> // crate footprint (drop spacing)
 #include <world/rendering/PileLayout.h>	   // pile footprint (drop spacing)
 #include <world/rendering/TemplateBounds.h>
@@ -642,6 +643,7 @@ namespace {
 				.pixelsPerMeter = kPixelsPerMeter,
 				.dialogOpen = [this] { return modalDialogOpen(); },
 				.cover = m_visibilityCover.get(),
+				.nightShade = &nightShade,
 				.entries = &entries,
 				.planet = m_planet,
 				.landing = &landingSite,
@@ -1235,6 +1237,15 @@ namespace {
 				m_silhouettesRequested = true;
 				requestSilhouettes();
 			}
+
+			// Night: one shade over the world, from the sun at the centre of the view (game-clock.md), under the cover. The
+			// top bar's time read that sun this frame, after the camera and the clock moved.
+			nightShade.render({
+				.sunElevationRadians = gameUI->time().sunElevationRadians,
+				.look = assets::GameViewConfig::Get().config().night,
+				.viewportWidth = w,
+				.viewportHeight = h,
+			});
 
 			// Player visibility: unseen ground black, seen ground out of sight tinted. Over everything the
 			// world draws, under every overlay, preview, marker and ghost drawn after it.
@@ -2429,6 +2440,7 @@ namespace {
 		// How built walls are drawn; short walls when a game starts, never saved (walls-with-height 10.1).
 		worldview::WallLook								   m_wallLook = worldview::WallLook::ShortWalls;
 		std::unique_ptr<worldview::VisibilityCoverRenderer> m_visibilityCover;
+		worldview::NightShade								nightShade;
 		float												frameSeconds = 0.0F; // the last update's, for the cover's stop
 		std::unique_ptr<assets::PlacementExecutor>		   m_placementExecutor;
 		std::unique_ptr<world_sim::GameUI>				   gameUI;

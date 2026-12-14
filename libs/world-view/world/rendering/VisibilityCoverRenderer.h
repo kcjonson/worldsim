@@ -49,9 +49,10 @@ namespace worldview {
 	// The most vertices one uploaded mesh holds: its indices are 16-bit.
 	constexpr std::size_t kSeenMeshVertexLimit = 65535;
 
-	// The cover's two fills, under the debug overlays (the lowest, the terrain polygon overlay, is
-	// 40), the drawing preview (898 and up), the selection indicator and move marker (100) and the
-	// placement ghost (1000) that are drawn after it in the same flush.
+	// The cover's two fills, over the night shade (29, NightShade.h) and under the debug overlays (the
+	// lowest, the terrain polygon overlay, is 40), the drawing preview (898 and up), the selection
+	// indicator and move marker (100) and the placement ghost (1000) that are drawn after it in the
+	// same flush.
 	constexpr std::int32_t kCoverTintKey = 30;
 	constexpr std::int32_t kCoverUnseenKey = 31;
 

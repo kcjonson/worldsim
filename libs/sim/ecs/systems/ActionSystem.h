@@ -122,10 +122,12 @@ enum class ChainRun : uint8_t {
 /// A query's pick as a chain's target, with the claim the query says it takes.
 [[nodiscard]] ChainTarget chainTargetOf(const queries::QueryCandidate& candidate);
 
-/// Whether a `have` is met for a creature holding `inventory`: it carries the chain's planned amount (`goal`) beyond
-/// the cargo it was handed, or the packaged `target` is carried or already at its placement target. The runner and the
-/// decision read it alike.
-[[nodiscard]] bool haveMet(World& world, const Inventory& inventory, const ChainTarget& target, const ChainGoal& goal, const assets::HaveStep& step);
+/// Whether a `have` is met for `holder`, a creature holding `inventory`: it carries the chain's planned amount (`goal`)
+/// beyond the cargo it was handed, less what an episode it is in took to set down, or the packaged `target` is carried or
+/// already at its placement target. The runner and the decision read it alike.
+[[nodiscard]] bool haveMet(
+	World& world, EntityID holder, const Inventory& inventory, const ChainTarget& target, const ChainGoal& goal, const assets::HaveStep& step
+);
 
 class ActionSystem : public ISystem {
 public:
@@ -277,7 +279,7 @@ public:
 		/// The `do` right after `go` with no `on`, which acts on what it walks to; null when there is none.
 		const assets::DoStep* acting = nullptr;
 	};
-	[[nodiscard]] ReachedStep firstReachedStep(const Inventory& inventory, const ChainStart& start) const;
+	[[nodiscard]] ReachedStep firstReachedStep(EntityID holder, const Inventory& inventory, const ChainStart& start) const;
 
 	/// A point this close to where a target was is the same spot: a target moved further has gone, a creature target
 	/// further has left, and a leg's source or target is reached within it.
@@ -630,15 +632,15 @@ private:
 
 	/// `<consume>`: use up the row's count of a held unit with its capability, chosen as it applies, and set the
 	/// action's context to that unit and its nutrition. False, using up nothing, when no such unit is held.
-	bool applyConsume(const ConsumeRow& row, struct Action& action, struct Inventory& inventory);
+	bool applyConsume(const ConsumeRow& row, struct Action& action, struct Inventory& inventory, const struct LowMoodEpisode* episode);
 
-	/// The held unit a `<consume>` row uses up, edible being the one capability the resolver lets it name: the first,
-	/// by name, of the pack's edible units; null when it holds none.
-	[[nodiscard]] static const std::string* heldEdibleUnit(const struct Inventory& inventory);
-
-	/// The held edible unit of `preferred` when he holds one, else heldEdibleUnit's: a `<consume>` goes on eating what it
-	/// set out to eat, and an eating after a chain's take sets out to eat what the take lifted.
-	[[nodiscard]] static const std::string* heldEdibleUnit(const struct Inventory& inventory, uint32_t preferred);
+	/// The held unit a `<consume>` row uses up, edible being the one capability the resolver lets it name: `preferred`
+	/// when he holds one, else the first, by name, of the pack's edible units; null when he holds none. A `<consume>` goes
+	/// on eating what it set out to eat, and an eating after a chain's take sets out to eat what the take lifted. Units
+	/// `episode` (his, or null) took to set down are not his food (setAsideUnits).
+	[[nodiscard]] static const std::string* heldEdibleUnit(
+		const struct Inventory& inventory, uint32_t preferred, const struct LowMoodEpisode* episode
+	);
 
 	/// The action is missing the target data a primitive acts on (its `do` set none): a warning naming the action, and
 	/// the row takes nothing.

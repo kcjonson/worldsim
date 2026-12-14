@@ -211,6 +211,7 @@ namespace assets {
 				if (result.errors.empty()) {
 					checkOrderChains();
 					checkLowMood();
+					checkMealTakes();
 				}
 				checkQueryBounds();
 			}
