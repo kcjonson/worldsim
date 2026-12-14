@@ -50,6 +50,11 @@ namespace world_sim::testing {
 			playerSettings = world_sim::UserSettings::Get().drawing;
 			world_sim::UserSettings::Get().drawing = testedSettings();
 			seen.camera.setZoom(kDrawingZoom);
+			restartDrawing();
+		}
+		// The tool reads the drawing settings when it is made, so a test that changes them starts a new one.
+		void restartDrawing() {
+			toasts.clear();
 			drawing = std::make_unique<world_sim::DrawingSystem>(world_sim::DrawingSystem::Args{
 				.world = &seen.world,
 				.camera = &seen.camera,

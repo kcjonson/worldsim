@@ -3,6 +3,7 @@
 #include "ConstructionValidator.h"
 #include "ConstructionWorld.h"
 #include "RoomDetection.h"
+#include "SnapGuidesDetail.h"
 #include "SnapTestFixtures.h"
 #include "WallHostInvariant.test.h"
 #include "WallJoin.h"
@@ -20,6 +21,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <test-support/RepoRoot.h>
 #include <tuple>
@@ -980,64 +982,585 @@ TEST(SnapEngine, WallEndInTwoBandsTakesTheOtherLineOrTheInsetCorner) {
 	}
 }
 
-// What a move leaves where the helpers put it, for the validator to judge: an end it would take nearer
-// the previous point than the shortest segment, one it would carry past the reach, one on a line
-// drifting off a near-axis edge, and one on a line that runs along an edge inside its band.
-TEST(SnapEngine, WallEndStaysWhereNoMoveOutOfTheBandFits) {
-	constexpr std::int64_t kHalfThicknessMm = 100;
-	const SnappingConfig   snapping = assets::snappingAtScale(defaults(), 160.0F);
-	const DrawingAids	   roundingOnly{.roundLengths = true};
+// Where no move along the helper's line out of the band fits, the end still goes straight onto the inset line,
+// since a wall there may not hang over the edge: an end the slide would take nearer the previous point than the
+// shortest segment, one it would carry past the reach, one on a line drifting off a near-axis edge, and one on a
+// line that runs along an edge inside its band.
+TEST(SnapEngine, WallEndNoBandMoveFitsStillGoesOntoTheInsetLine) {
+	constexpr std::int64_t		   kHalfThicknessMm = 100;
+	const SnappingConfig		   snapping = assets::snappingAtScale(defaults(), 160.0F);
+	const DrawingAids			   roundingOnly{.roundLengths = true};
+	const assets::ConstraintConfig constraints;
+	const assets::ThicknessPreset  standard = presetOfHalfThickness(kHalfThicknessMm);
 
 	{
-		// 0.6 m from the bottom edge, square at it: the angle step's end 0.09 m from the edge would slide
-		// to 0.102 m, 0.498 m from the start, under the 0.5 m shortest segment. The slide is 12 mm.
+		// 0.6 m from the bottom edge, square at it: the angle step's end 0.09 m from the edge goes to 0.102 m,
+		// 0.498 m from the start, and the wall is refused as under the 0.5 m shortest segment.
 		snap_test::SnapWorld built;
-		built.addFoundation({{0.0, 0.0}, {4.0, 0.0}, {4.0, 4.0}, {0.0, 4.0}});
-		const Vec2		 start{2.0F, 0.6F};
-		const SnapResult result =
+		const FoundationId	 host = built.addFoundation({{0.0, 0.0}, {4.0, 0.0}, {4.0, 4.0}, {0.0, 4.0}});
+		const Vec2			 start{2.0F, 0.6F};
+		const SnapResult	 result =
 			SnapEngine(snapping, built.world).snapWall({start}, {2.0F, 0.09F}, wallAids(DrawingAids{.angleSteps = true}, kHalfThicknessMm));
-		EXPECT_EQ(result.kind, SnapKind::Angle);
-		EXPECT_NEAR(result.point.y, 0.09F, 0.0005F);
+		EXPECT_EQ(result.kind, SnapKind::Edge);
+		EXPECT_NEAR(result.point.y, 0.102F, 0.0005F);
+		EXPECT_EQ(
+			ConstructionValidator(constraints, built.world).validateWallPoint({start}, result.point, standard, host).code,
+			ValidationCode::SegmentTooShort
+		);
 	}
 	{
-		// A raw line 2 degrees off the bottom edge, a rounded 5 m out 0.080 m from it: back to the inset
-		// line is 0.63 m, past the 0.38 m reach, and still 4.4 m ahead of the start.
+		// A raw line 2 degrees off the bottom edge, a rounded 5 m out 0.080 m from it: back to the inset line along
+		// it is 0.63 m, past the 0.38 m reach, so the end goes 22 mm straight up onto the line and is no longer a
+		// rounded length.
 		snap_test::SnapWorld built;
-		built.addFoundation({{0.0, 0.0}, {8.0, 0.0}, {8.0, 4.0}, {0.0, 4.0}});
-		const double	 angle = 2.0 * snap_test::kRadiansPerDegree;
-		const Vec2		 start{0.5F, static_cast<float>(0.08 + 5.0 * std::sin(angle))};
-		const Vec2		 pointer{static_cast<float>(0.5 + 5.0 * std::cos(angle)), 0.08F};
+		const FoundationId	 host = built.addFoundation({{0.0, 0.0}, {8.0, 0.0}, {8.0, 4.0}, {0.0, 4.0}});
+		const double		 angle = 2.0 * snap_test::kRadiansPerDegree;
+		const Vec2			 start{0.5F, static_cast<float>(0.08 + 5.0 * std::sin(angle))};
+		const Vec2			 pointer{static_cast<float>(0.5 + 5.0 * std::cos(angle)), 0.08F};
 		const SnapResult result = SnapEngine(snapping, built.world).snapWall({start}, pointer, wallAids(roundingOnly, kHalfThicknessMm));
-		EXPECT_EQ(result.lengthSnap, LengthSnapKind::Rounded);
-		EXPECT_LT(dist(result.point, pointer), 0.001F);
+		EXPECT_EQ(result.kind, SnapKind::Edge);
+		EXPECT_EQ(result.lengthSnap, LengthSnapKind::None);
+		EXPECT_LT(dist(result.point, {pointer.x, 0.102F}), 0.001F);
+		EXPECT_TRUE(ConstructionValidator(constraints, built.world).validateWallPoint({start}, result.point, standard, host).ok());
 	}
 	{
-		// A foundation 0.8 degrees off the axes: the 0 degree angle step from its inset corner drifts
-		// into the bottom edge's band, 0.060 m from it after 3 m. Sliding back would land on the start.
+		// A foundation 0.8 degrees off the axes: the 0 degree angle step from its inset corner drifts into the
+		// bottom edge's band, 0.060 m from it after 3 m. Sliding back would land on the start; straight onto the
+		// inset line, the wall runs flush along the edge.
 		snap_test::SnapWorld built;
 		const FoundationId	 host = built.addFoundation(snap_test::rectangle(0.0, 0.0, 0.8, 6.0, 4.0));
 		const Vec2			 start = geometry::dequantize(outerFaceFlushCorner(built.world.get(host)->ring, 0, kHalfThicknessMm));
 		const Vec2			 pointer{start.x + 3.0F, start.y + 0.15F};
 		const SnapResult	 result =
 			SnapEngine(snapping, built.world).snapWall({start}, pointer, wallAids(DrawingAids{.angleSteps = true}, kHalfThicknessMm));
-		EXPECT_EQ(result.kind, SnapKind::Angle);
+		EXPECT_EQ(result.kind, SnapKind::Edge);
 		EXPECT_GT(result.point.x, start.x + 2.9F);
-		EXPECT_LT(dist(result.point, {pointer.x, start.y}), 0.01F);
+		EXPECT_TRUE(ConstructionValidator(constraints, built.world).validateWallPoint({start}, result.point, standard, host).ok());
 	}
 	{
-		// A raw line along the bottom edge 0.08 m from it, past its edge catch: nothing moves it, and the
-		// validator refuses the wall hanging over the edge.
+		// A raw line along the bottom edge 0.08 m from it, past its edge catch: the end goes onto the inset line,
+		// and the validator still refuses the wall, its start hanging over the edge.
 		snap_test::SnapWorld built;
 		const FoundationId	 host = built.addFoundation({{0.0, 0.0}, {8.0, 0.0}, {8.0, 4.0}, {0.0, 4.0}});
 		const SnapResult	 result =
 			SnapEngine(snapping, built.world).snapWall({{1.0F, 0.08F}}, {4.0F, 0.08F}, wallAids(roundingOnly, kHalfThicknessMm));
 		EXPECT_NEAR(result.point.x, 4.0F, 0.0005F);
-		EXPECT_NEAR(result.point.y, 0.08F, 0.0005F);
-		const assets::ConstraintConfig constraints;
-		EXPECT_FALSE(ConstructionValidator(constraints, built.world)
-						 .validateWallPoint({{1.0F, 0.08F}}, result.point, presetOfHalfThickness(kHalfThicknessMm), host)
-						 .ok());
+		EXPECT_NEAR(result.point.y, 0.102F, 0.0005F);
+		EXPECT_EQ(
+			ConstructionValidator(constraints, built.world).validateWallPoint({{1.0F, 0.08F}}, result.point, standard, host).code,
+			ValidationCode::NotContainedInHostFoundation
+		);
 	}
+}
+
+// With the helpers off and the catches out of the way, a wall end on the foundation outside its inset ring goes
+// straight onto it: onto the inset line beside an edge, onto the inset corner outside both lines at a corner.
+// Inside the ring, or off the foundation, it stays.
+TEST(SnapEngine, WallEndOutsideTheInsetRingGoesOntoIt) {
+	constexpr std::int64_t kHalfThicknessMm = 100;
+	snap_test::SnapWorld   built;
+	const FoundationId	   host = built.addFoundation({{0.0, 0.0}, {4.0, 0.0}, {4.0, 4.0}, {0.0, 4.0}});
+	SnappingConfig		   snapping = assets::snappingAtScale(defaults(), 160.0F);
+	snapping.vertexSnapRadiusMeters = 0.001F;
+	snapping.edgeSnapRadiusMeters = 0.001F;
+	const SnapEngine engine(snapping, built.world);
+	const SnapInput	 helpersOff = wallAids(DrawingAids{}, kHalfThicknessMm);
+	const Vec2		 corner = insetCornerAt(built.world.get(host)->ring, 4.0, 0.0, kHalfThicknessMm);
+
+	const SnapResult atCorner = engine.snapWall({}, {3.95F, 0.05F}, helpersOff);
+	EXPECT_EQ(atCorner.kind, SnapKind::Vertex);
+	EXPECT_EQ(geometry::quantize(atCorner.point), geometry::quantize(corner));
+	ASSERT_TRUE(atCorner.rawCorner.has_value());
+	EXPECT_EQ(geometry::quantize(*atCorner.rawCorner), geometry::quantize(Vec2{4.0F, 0.0F}));
+
+	const SnapResult besideEdge = engine.snapWall({}, {2.0F, 0.05F}, helpersOff);
+	EXPECT_EQ(besideEdge.kind, SnapKind::Edge);
+	EXPECT_EQ(geometry::quantize(besideEdge.point), geometry::quantize(Vec2{2.0F, 0.102F}));
+
+	const SnapResult inside = engine.snapWall({}, {2.0F, 0.11F}, helpersOff);
+	EXPECT_EQ(inside.kind, SnapKind::None);
+	EXPECT_EQ(geometry::quantize(inside.point), geometry::quantize(Vec2{2.0F, 0.11F}));
+
+	const SnapResult offTheFoundation = engine.snapWall({}, {2.0F, -0.03F}, helpersOff);
+	EXPECT_EQ(offTheFoundation.kind, SnapKind::None);
+	EXPECT_EQ(geometry::quantize(offTheFoundation.point), geometry::quantize(Vec2{2.0F, -0.03F}));
+
+	// The tip of a 30 degree corner: its inset corner is 0.381 m in along the bottom edge. Just outside both lines
+	// near it, the end goes onto it; deep in the tip, farther than the flush inset from the inset ring, it stays.
+	snap_test::SnapWorld triangle;
+	const FoundationId	 sharp = triangle.addFoundation({{0.0, 0.0}, {6.0, 0.0}, {0.0, 3.464}});
+	const SnapEngine	 sharpEngine(snapping, triangle.world);
+	const Vec2			 tipCorner = insetCornerAt(triangle.world.get(sharp)->ring, 6.0, 0.0, kHalfThicknessMm);
+	const SnapResult	 nearTheCorner = sharpEngine.snapWall({}, {tipCorner.x + 0.03F, tipCorner.y - 0.02F}, helpersOff);
+	EXPECT_EQ(nearTheCorner.kind, SnapKind::Vertex);
+	EXPECT_EQ(geometry::quantize(nearTheCorner.point), geometry::quantize(tipCorner));
+	const SnapResult inTheTip = sharpEngine.snapWall({}, {5.9F, 0.02F}, helpersOff);
+	EXPECT_EQ(inTheTip.kind, SnapKind::None);
+	EXPECT_EQ(geometry::quantize(inTheTip.point), geometry::quantize(Vec2{5.9F, 0.02F}));
+}
+
+namespace {
+
+	// A foundation outline given in metres, turned `degrees` about the origin and moved to (x, y).
+	geometry::Ring placedRing(std::initializer_list<std::pair<double, double>> corners, double degrees, double x, double y) {
+		const double   radians = degrees * snap_test::kRadiansPerDegree;
+		geometry::Ring ring;
+		for (const auto& [cornerX, cornerY] : corners) {
+			ring.push_back(
+				snap_test::millimeters(
+					x + cornerX * std::cos(radians) - cornerY * std::sin(radians),
+					y + cornerX * std::sin(radians) + cornerY * std::cos(radians)
+				)
+			);
+		}
+		return ring;
+	}
+
+	geometry::Ring insetRingOf(const geometry::Ring& ring, std::int64_t halfThicknessMm) {
+		geometry::Ring inset;
+		for (std::size_t vertex = 0; vertex < ring.size(); ++vertex) {
+			inset.push_back(outerFaceFlushCorner(ring, vertex, halfThicknessMm));
+		}
+		return inset;
+	}
+
+	// How far outside `insetRing` the millimetre point is, zero inside or on it.
+	double outsideTheInsetRing(const geometry::Ring& insetRing, geometry::Vec2i64 point) {
+		if (geometry::pointInPolygon(point, insetRing) != geometry::PointInPolygon::Outside) {
+			return 0.0;
+		}
+		double nearest = std::numeric_limits<double>::max();
+		for (std::size_t vertex = 0; vertex < insetRing.size(); ++vertex) {
+			const geometry::Vec2i64 start = insetRing[vertex];
+			const geometry::Vec2i64 run = insetRing[(vertex + 1) % insetRing.size()] - start;
+			const double			runX = static_cast<double>(run.x);
+			const double			runY = static_cast<double>(run.y);
+			const double			offsetX = static_cast<double>(point.x - start.x);
+			const double			offsetY = static_cast<double>(point.y - start.y);
+			const double along = std::clamp((offsetX * runX + offsetY * runY) / std::max(runX * runX + runY * runY, 1.0), 0.0, 1.0);
+			nearest = std::min(nearest, std::hypot(offsetX - runX * along, offsetY - runY * along));
+		}
+		return nearest / static_cast<double>(geometry::kMillimetersPerMeter);
+	}
+
+	// The same sequence of fractions in [0, 1) on every platform, where the standard distributions differ.
+	class FixedFractions {
+	  public:
+		explicit FixedFractions(std::uint64_t seed)
+			: state(seed) {}
+		double next() {
+			state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+			return static_cast<double>(state >> 11U) * 0x1.0p-53;
+		}
+
+	  private:
+		std::uint64_t state;
+	};
+
+	bool isInnerCorner(const geometry::Ring& ring, std::size_t vertex) {
+		const geometry::Vec2i64 back = ring[vertex] - ring[(vertex + ring.size() - 1) % ring.size()];
+		const geometry::Vec2i64 ahead = ring[(vertex + 1) % ring.size()] - ring[vertex];
+		return static_cast<double>(back.x) * static_cast<double>(ahead.y) - static_cast<double>(back.y) * static_cast<double>(ahead.x) <
+			   0.0;
+	}
+
+	// A U turned 28.7 degrees: two inner corners facing each other across its slot.
+	geometry::Ring turnedU() {
+		return placedRing(
+			{{0.0, 0.0}, {5.0, 0.0}, {5.0, 5.0}, {3.5, 5.0}, {3.5, 1.5}, {1.5, 1.5}, {1.5, 5.0}, {0.0, 5.0}}, 28.7, 40.0, -25.0
+		);
+	}
+
+	// A rectangle turned 61 degrees with a corner cut deep into it, its inner corner far sharper than a right angle,
+	// where the rhombus behind it reaches farthest.
+	geometry::Ring deepCut() {
+		return placedRing({{0.0, 0.0}, {9.0, 0.0}, {9.0, 6.0}, {4.6, 1.3}, {3.6, 6.0}, {0.0, 6.0}}, 61.0, -30.0, 55.0);
+	}
+
+	// A T 180 m from the origin, turned off the axes, where a click near an inset corner both moves onto the ring and
+	// settles onto that corner, and the arriving wall passes an inner corner with a millimetre to spare.
+	geometry::Ring farOffT() {
+		return placedRing(
+			{{-159.925, -87.8},
+			 {-155.334, -82.516},
+			 {-156.843, -81.205},
+			 {-158.483, -83.092},
+			 {-161.502, -80.468},
+			 {-162.814, -81.978},
+			 {-159.795, -84.601},
+			 {-161.434, -86.489}},
+			0.0,
+			0.0,
+			0.0
+		);
+	}
+
+	std::vector<std::size_t> innerCornersOf(const geometry::Ring& ring) {
+		std::vector<std::size_t> corners;
+		for (std::size_t vertex = 0; vertex < ring.size(); ++vertex) {
+			if (isInnerCorner(ring, vertex)) {
+				corners.push_back(vertex);
+			}
+		}
+		return corners;
+	}
+
+	// The wall catches made too small to take a click, so the pointer reaches the inset ring move.
+	SnappingConfig catchesOutOfTheWay() {
+		SnappingConfig snapping = assets::snappingAtScale(defaults(), 160.0F);
+		snapping.vertexSnapRadiusMeters = 0.001F;
+		snapping.edgeSnapRadiusMeters = 0.001F;
+		return snapping;
+	}
+
+	// Light, Standard, and Heavy walls.
+	constexpr std::int64_t kSweptHalfThicknessesMm[] = {75, 100, 150};
+
+	// Runs `visit(ring, engine, halfThicknessMm, insetRing)` for each concave foundation alone in a world, at each
+	// swept thickness, with the catches out of the way.
+	template <typename Visit>
+	void forEachConcaveFoundation(Visit visit) {
+		const SnappingConfig snapping = catchesOutOfTheWay();
+		for (const geometry::Ring& ring : {turnedU(), deepCut(), farOffT()}) {
+			snap_test::SnapWorld built;
+			built.addFoundation(ring);
+			const SnapEngine engine(snapping, built.world);
+			for (const std::int64_t halfThicknessMm : kSweptHalfThicknessesMm) {
+				visit(ring, engine, halfThicknessMm, insetRingOf(ring, halfThicknessMm));
+			}
+		}
+	}
+
+	// How far a band move may take a point, as the engine works it out from the default constraints: the flush inset
+	// over tan(a / 2) at the sharpest corner or junction a.
+	double bandMoveReach(std::int64_t halfThicknessMm) {
+		const assets::ConstraintConfig constraints;
+		const double				   sharpest = std::min(constraints.minCornerAngleDegrees, constraints.minWallJunctionAngleDegrees);
+		return snap_guides::flushInsetMeters(halfThicknessMm) / std::tan(sharpest * 0.5 * snap_test::kRadiansPerDegree);
+	}
+
+} // namespace
+
+// Straight onto the inset ring would swing the wall arriving at the end over an L's inner corner (3, 3): from (2.6, 5.2)
+// the wall to (3.3, 0.05) fits, and to (3.3, 0.102) it would cross the notch. The end goes back along the wall's own
+// line onto the bottom inset line instead, 5.2 cm short of the pointer. Over the whole L, no wall that fits as drawn is
+// made not to fit.
+TEST(SnapEngine, TheMoveOntoTheInsetRingNeverUnfitsAWallPastAnLsInnerCorner) {
+	constexpr std::int64_t		   kHalfThicknessMm = 100;
+	snap_test::SnapWorld		   built;
+	const FoundationId			   host = built.addFoundation({{0.0, 0.0}, {6.0, 0.0}, {6.0, 3.0}, {3.0, 3.0}, {3.0, 6.0}, {0.0, 6.0}});
+	const geometry::Ring&		   ring = built.world.get(host)->ring;
+	const SnapEngine			   engine(catchesOutOfTheWay(), built.world);
+	const SnapInput				   helpersOff = wallAids(DrawingAids{}, kHalfThicknessMm);
+	const assets::ConstraintConfig constraints;
+	const ConstructionValidator	   validator(constraints, built.world);
+
+	const Vec2		 previous{2.6F, 5.2F};
+	const Vec2		 pointer{3.3F, 0.05F};
+	const SnapResult result = engine.snapWall({previous}, pointer, helpersOff);
+	EXPECT_TRUE(validator.validateWallPoint({previous}, result.point, presetOfHalfThickness(kHalfThicknessMm), host).ok())
+		<< result.point.x << ", " << result.point.y;
+	EXPECT_NEAR(result.point.y, 0.102F, 0.0005F);
+	EXPECT_LT(dist(result.point, pointer), 0.053F) << "5.2 cm back along its line";
+	const float across =
+		(result.point.x - previous.x) * (pointer.y - previous.y) - (result.point.y - previous.y) * (pointer.x - previous.x);
+	EXPECT_LT(std::abs(across) / dist(previous, pointer), 0.001F) << "on the line the wall was drawn along";
+
+	int moved = 0;
+	int unfitted = 0;
+	for (int previousRow = 1; previousRow < 20; ++previousRow) {
+		for (int previousColumn = 1; previousColumn < 20; ++previousColumn) {
+			const Vec2				start{0.3F * static_cast<float>(previousColumn), 0.3F * static_cast<float>(previousRow)};
+			const geometry::Vec2i64 startMm = geometry::quantize(start);
+			if (geometry::pointInPolygon(startMm, ring) != geometry::PointInPolygon::Inside ||
+				!bandContainedInRing(startMm, startMm + geometry::Vec2i64{1, 0}, 200, ring)) {
+				continue;
+			}
+			for (std::size_t edge = 0; edge < ring.size(); ++edge) {
+				const Vec2	edgeStart = geometry::dequantize(ring[edge]);
+				const Vec2	edgeEnd = geometry::dequantize(ring[(edge + 1) % ring.size()]);
+				const Vec2	run{edgeEnd.x - edgeStart.x, edgeEnd.y - edgeStart.y};
+				const float length = std::sqrt(run.x * run.x + run.y * run.y);
+				const Vec2	inward{-run.y / length, run.x / length};
+				for (float along = 0.075F; along < length; along += 0.15F) {
+					for (const float offset : {0.03F, 0.07F}) {
+						const Vec2 click{
+							edgeStart.x + run.x / length * along + inward.x * offset,
+							edgeStart.y + run.y / length * along + inward.y * offset
+						};
+						if (!bandContainedInRing(startMm, geometry::quantize(click), kHalfThicknessMm, ring)) {
+							continue;
+						}
+						const SnapResult landed = engine.snapWall({start}, click, helpersOff);
+						if (geometry::quantize(landed.point) != geometry::quantize(click)) {
+							++moved;
+						}
+						if (!bandContainedInRing(startMm, geometry::quantize(landed.point), kHalfThicknessMm, ring)) {
+							if (unfitted == 0) {
+								ADD_FAILURE() << "from (" << start.x << ", " << start.y << ") the click (" << click.x << ", " << click.y
+											  << ") fits and lands at (" << landed.point.x << ", " << landed.point.y << "), which doesn't";
+							}
+							++unfitted;
+						}
+					}
+				}
+			}
+		}
+	}
+	EXPECT_GT(moved, 0);
+	EXPECT_EQ(unfitted, 0);
+}
+
+// Clicks in an edge's strip on lines that pass an inner corner just over the wall's half thickness from it, a third of
+// them within a few millimetres of an inset corner and passing within 2 mm over, where a settle onto that corner moves
+// the end by a millimetre toward the inner corner. Over three concave foundations at three thicknesses, no wall that
+// fits as drawn is made not to fit, by the move or the settle after it, no end moves farther than a band move reaches,
+// and none leaves the strip.
+TEST(SnapEngine, AWallGrazingAnInnerCornerStillFitsAndMovesNoFartherThanABandMoveReaches) {
+	constexpr std::uint64_t kSeed = 5;
+	constexpr int			kTriesPerFoundation = 30000;
+	constexpr int			kNearCornerEvery = 3;
+	constexpr double		kNearCornerSpreadMeters = 0.006;
+	constexpr double		kPastTheStripMeters = 0.003;
+	constexpr double		kNearCornerPassMarginMm = 2.0;
+	constexpr double		kPassMarginMm = 12.0;
+	// The reach's own millimetre and the rounding of the click and of the end.
+	constexpr double kReachRoundingMeters = 0.003;
+	int				 moved = 0;
+	int				 unfitted = 0;
+	int				 tooFar = 0;
+	int				 outOfTheStrip = 0;
+	FixedFractions	 fractions(kSeed);
+	forEachConcaveFoundation(
+		[&](const geometry::Ring& ring, const SnapEngine& engine, std::int64_t halfThicknessMm, const geometry::Ring& inset) {
+			const std::vector<std::size_t> innerCorners = innerCornersOf(ring);
+			ASSERT_FALSE(innerCorners.empty());
+			const double	flushInset = snap_guides::flushInsetMeters(halfThicknessMm);
+			const double	reach = bandMoveReach(halfThicknessMm);
+			const SnapInput aids = wallAids(DrawingAids{}, halfThicknessMm);
+			for (int attempt = 0; attempt < kTriesPerFoundation; ++attempt) {
+				const bool		  nearCorner = attempt % kNearCornerEvery == 0;
+				const std::size_t edge = static_cast<std::size_t>(fractions.next() * static_cast<double>(ring.size()));
+				const Vec2		  edgeStart = geometry::dequantize(ring[edge]);
+				const Vec2		  edgeEnd = geometry::dequantize(ring[(edge + 1) % ring.size()]);
+				const double	  runX = edgeEnd.x - edgeStart.x;
+				const double	  runY = edgeEnd.y - edgeStart.y;
+				const double	  length = std::hypot(runX, runY);
+				double			  along = -0.05 + fractions.next() * 1.1;
+				const double	  offset = fractions.next() * (flushInset + kPastTheStripMeters);
+				if (nearCorner) {
+					const Vec2 corner = geometry::dequantize(inset[fractions.next() < 0.5 ? edge : (edge + 1) % ring.size()]);
+					along = ((corner.x - edgeStart.x) * runX + (corner.y - edgeStart.y) * runY) / (length * length) +
+							(fractions.next() - 0.5) * kNearCornerSpreadMeters / length;
+				}
+				const Vec2 click{
+					static_cast<float>(edgeStart.x + runX * along - runY / length * offset),
+					static_cast<float>(edgeStart.y + runY * along + runX / length * offset)
+				};
+				const geometry::Vec2i64 clickMm = geometry::quantize(click);
+				if (geometry::pointInPolygon(clickMm, ring) == geometry::PointInPolygon::Outside) {
+					continue;
+				}
+				const Vec2 innerCorner = geometry::dequantize(
+					ring[innerCorners[static_cast<std::size_t>(fractions.next() * static_cast<double>(innerCorners.size()))]]
+				);
+				const double turn = fractions.next() * 2.0 * std::numbers::pi;
+				const double margin = (nearCorner ? kNearCornerPassMarginMm : kPassMarginMm) * fractions.next();
+				const double pass = (static_cast<double>(halfThicknessMm) + margin) / 1000.0;
+				const double aimX = innerCorner.x + std::cos(turn) * pass;
+				const double aimY = innerCorner.y + std::sin(turn) * pass;
+				const double beyond = 1.05 + fractions.next() * 3.0;
+				const Vec2	 start{
+					  static_cast<float>(click.x + (aimX - click.x) * beyond), static_cast<float>(click.y + (aimY - click.y) * beyond)
+				  };
+				const geometry::Vec2i64 startMm = geometry::quantize(start);
+				if (geometry::pointInPolygon(startMm, ring) == geometry::PointInPolygon::Outside || dist(start, click) < 0.5F ||
+					!bandContainedInRing(startMm, clickMm, halfThicknessMm, ring)) {
+					continue;
+				}
+				const SnapResult		landed = engine.snapWall({start}, click, aids);
+				const geometry::Vec2i64 landedMm = geometry::quantize(landed.point);
+				const auto				describe = [&] {
+					 std::ostringstream text;
+					 text << halfThicknessMm << " mm: from (" << start.x << ", " << start.y << ") the click (" << click.x << ", " << click.y
+						  << ") lands at (" << landed.point.x << ", " << landed.point.y << ")";
+					 return text.str();
+				};
+				if (landedMm != clickMm) {
+					++moved;
+				}
+				if (!bandContainedInRing(startMm, landedMm, halfThicknessMm, ring)) {
+					if (unfitted++ == 0) {
+						ADD_FAILURE() << describe() << ", where the wall that fit no longer does";
+					}
+				}
+				if (dist(landed.point, click) > reach + kReachRoundingMeters) {
+					if (tooFar++ == 0) {
+						ADD_FAILURE() << describe() << ", " << dist(landed.point, click) << " m away";
+					}
+				}
+				if (outsideTheInsetRing(inset, landedMm) > flushInset) {
+					if (outOfTheStrip++ == 0) {
+						ADD_FAILURE() << describe() << ", out of the strip";
+					}
+				}
+			}
+		}
+	);
+	EXPECT_GT(moved, 0);
+	EXPECT_EQ(unfitted, 0);
+	EXPECT_EQ(tooFar, 0);
+	EXPECT_EQ(outOfTheStrip, 0);
+}
+
+// Settling a point the ring moved onto an inset corner a millimetre off can swing the arriving wall's band over an edge
+// beside an inner corner the wall passes with a millimetre to spare. On a T and an eight-sided outline far from the
+// origin, both Standard, the end the ring chose stays, and the arriving wall fits it.
+TEST(SnapEngine, TheSettleAfterTheInsetRingMoveKeepsTheArrivingWallFitting) {
+	constexpr std::int64_t		   kHalfThicknessMm = 100;
+	const SnappingConfig		   snapping = catchesOutOfTheWay();
+	const assets::ConstraintConfig constraints;
+	struct Case {
+		geometry::Ring	  outline;
+		Vec2			  previous;
+		Vec2			  pointer;
+		geometry::Vec2i64 lands;
+	};
+	const Case cases[] = {
+		{farOffT(), {-158.25277709960938F, -83.42485046386719F}, {-161.5601348876953F, -80.55425262451172F}, {-161493, -80613}},
+		{placedRing(
+			 {{97.702, -118.141},
+			  {102.829, -114.828},
+			  {97.191, -113.168},
+			  {89.665, -112.392},
+			  {88.189, -115.908},
+			  {91.176, -118.02},
+			  {94.923, -120.074},
+			  {98.079, -119.911}},
+			 0.0,
+			 0.0,
+			 0.0
+		 ),
+		 {97.16472625732422F, -116.08407592773438F},
+		 {97.9595947265625F, -119.8498306274414F},
+		 {97953, -119815}},
+	};
+	for (const Case& tried : cases) {
+		snap_test::SnapWorld built;
+		const FoundationId	 host = built.addFoundation(tried.outline);
+		const SnapResult	 result =
+			SnapEngine(snapping, built.world).snapWall({tried.previous}, tried.pointer, wallAids(DrawingAids{}, kHalfThicknessMm));
+		EXPECT_EQ(geometry::quantize(result.point), tried.lands) << result.point.x << ", " << result.point.y;
+		EXPECT_TRUE(ConstructionValidator(constraints, built.world)
+						.validateWallPoint({tried.previous}, result.point, presetOfHalfThickness(kHalfThicknessMm), host)
+						.ok());
+	}
+}
+
+// Behind the L's inner corner (3, 3), in the square between the two inset lines and the edges run on past it, a Standard
+// end goes onto the nearer inset line, and the wall from there along that line to the next inset corner fits. Around
+// the inner corners of other concave foundations, at three thicknesses, no first point is left outside the inset ring
+// within the flush inset of it.
+TEST(SnapEngine, AnEndBehindAnInnerCornerGoesOntoTheNearerInsetLine) {
+	constexpr std::int64_t kHalfThicknessMm = 100;
+	snap_test::SnapWorld   built;
+	const FoundationId	   host = built.addFoundation({{0.0, 0.0}, {6.0, 0.0}, {6.0, 3.0}, {3.0, 3.0}, {3.0, 6.0}, {0.0, 6.0}});
+	const geometry::Ring&  ring = built.world.get(host)->ring;
+	const SnapEngine	   engine(catchesOutOfTheWay(), built.world);
+	const SnapInput		   helpersOff = wallAids(DrawingAids{}, kHalfThicknessMm);
+
+	const SnapResult underTheLine = engine.snapWall({}, {2.95F, 2.905F}, helpersOff);
+	EXPECT_EQ(geometry::quantize(underTheLine.point), (geometry::Vec2i64{2950, 2898}));
+	EXPECT_TRUE(bandContainedInRing(
+		geometry::quantize(underTheLine.point), geometry::quantize(insetCornerAt(ring, 6.0, 3.0, kHalfThicknessMm)), kHalfThicknessMm, ring
+	));
+	const SnapResult besideTheLine = engine.snapWall({}, {2.905F, 2.95F}, helpersOff);
+	EXPECT_EQ(geometry::quantize(besideTheLine.point), (geometry::Vec2i64{2898, 2950}));
+	EXPECT_TRUE(bandContainedInRing(
+		geometry::quantize(besideTheLine.point), geometry::quantize(insetCornerAt(ring, 3.0, 6.0, kHalfThicknessMm)), kHalfThicknessMm, ring
+	));
+
+	// Off the millimetre, so the grid's points don't all fall on round distances from the corner.
+	constexpr float	 kGridStepMeters = 0.0153F;
+	constexpr int	 kGridHalfWidth = 12;
+	constexpr double kOnTheRingMeters = 0.001;
+	int				 leftOutside = 0;
+	forEachConcaveFoundation(
+		[&](const geometry::Ring& concave, const SnapEngine& concaveEngine, std::int64_t halfThicknessMm, const geometry::Ring& inset) {
+			const double	flushInset = snap_guides::flushInsetMeters(halfThicknessMm);
+			const SnapInput aids = wallAids(DrawingAids{}, halfThicknessMm);
+			for (const std::size_t vertex : innerCornersOf(concave)) {
+				const Vec2 corner = geometry::dequantize(concave[vertex]);
+				for (int row = -kGridHalfWidth; row <= kGridHalfWidth; ++row) {
+					for (int column = -kGridHalfWidth; column <= kGridHalfWidth; ++column) {
+						const Vec2 click{
+							corner.x + kGridStepMeters * static_cast<float>(column), corner.y + kGridStepMeters * static_cast<float>(row)
+						};
+						const geometry::Vec2i64 clickMm = geometry::quantize(click);
+						const double			outside = outsideTheInsetRing(inset, clickMm);
+						if (geometry::pointInPolygon(clickMm, concave) == geometry::PointInPolygon::Outside ||
+							outside <= kOnTheRingMeters || outside > flushInset) {
+							continue;
+						}
+						const SnapResult landed = concaveEngine.snapWall({}, click, aids);
+						if (outsideTheInsetRing(inset, geometry::quantize(landed.point)) > kOnTheRingMeters && leftOutside++ == 0) {
+							ADD_FAILURE() << halfThicknessMm << " mm: (" << click.x << ", " << click.y
+										  << ") is left outside the inset ring";
+						}
+					}
+				}
+			}
+		}
+	);
+	EXPECT_EQ(leftOutside, 0);
+}
+
+// A Heavy end back along its wall onto the inset ring would go 2.8 m from the pointer across an eight-sided outline, far
+// past what any band move reaches, so it stays where the pointer put it; the wall to it fits as drawn.
+TEST(SnapEngine, AnEndIsNotSlidBackFartherThanTheBandMovesReach) {
+	constexpr std::int64_t kHeavyHalfThicknessMm = 150;
+	const geometry::Ring   outline = placedRing(
+		  {{71.788, 135.188},
+		   {75.32, 136.233},
+		   {77.213, 136.048},
+		   {84.601, 137.928},
+		   {80.806, 140.052},
+		   {79.626, 139.957},
+		   {72.978, 144.083},
+		   {73.677, 140.779}},
+		  0.0,
+		  0.0,
+		  0.0
+	  );
+	snap_test::SnapWorld built;
+	const FoundationId	 host = built.addFoundation(outline);
+	const Vec2			 previous{82.32952880859375F, 138.1048126220703F};
+	const Vec2			 pointer{77.21487426757812F, 141.27455139160156F};
+	const SnapResult	 result =
+		SnapEngine(catchesOutOfTheWay(), built.world).snapWall({previous}, pointer, wallAids(DrawingAids{}, kHeavyHalfThicknessMm));
+	EXPECT_EQ(result.kind, SnapKind::None);
+	EXPECT_EQ(geometry::quantize(result.point), geometry::quantize(pointer));
+	EXPECT_TRUE(ConstructionValidator(assets::ConstraintConfig{}, built.world)
+					.validateWallPoint({previous}, result.point, presetOfHalfThickness(kHeavyHalfThicknessMm), host)
+					.ok());
+}
+
+// A point the inset ring moved settles as any other: a Heavy wall's end 0.11 m past the end of a wall flush along the
+// bottom edge and 20 mm outside its inset line goes onto that line, within the wall's half thickness of the wall's end,
+// and so onto that end.
+TEST(SnapEngine, AnEndTheInsetRingMovedJoinsTheWallEndBesideIt) {
+	constexpr std::int64_t kHeavyHalfThicknessMm = 150;
+	snap_test::SnapWorld   built;
+	const FoundationId	   host = built.addFoundation({{0.0, 0.0}, {8.0, 0.0}, {8.0, 4.0}, {0.0, 4.0}});
+	const Vec2			   start = insetCornerAt(built.world.get(host)->ring, 0.0, 0.0, kHeavyHalfThicknessMm);
+	const Vec2			   wallEnd{4.0F, start.y};
+	ASSERT_TRUE(
+		built.world.commitSegment(geometry::quantize(start), geometry::quantize(wallEnd), "Wood", "Heavy", host, built.world.version()).ok()
+	);
+	const SnapResult result = SnapEngine(assets::snappingAtScale(defaults(), 160.0F), built.world)
+								  .snapWall({}, {wallEnd.x + 0.11F, wallEnd.y - 0.02F}, wallAids(DrawingAids{}, kHeavyHalfThicknessMm));
+	EXPECT_EQ(result.kind, SnapKind::WallEndpoint);
+	EXPECT_EQ(geometry::quantize(result.point), geometry::quantize(wallEnd));
 }
 
 // Rooms drawn as the wall tool draws them: each wall's end checked as the hover checks it
