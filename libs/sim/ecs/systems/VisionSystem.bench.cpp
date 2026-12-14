@@ -243,7 +243,7 @@ namespace {
 			for (int pass = 0; pass <= kPasses && !takenUnknown && takenThisPass.empty(); ++pass) {
 				const float walked = kWalkMps * kPassSeconds * static_cast<float>(pass);
 				for (const ecs::EntityID colonist : colonists) {
-					world.getComponent<ecs::Position>(colonist)->value.x = walked;
+					ecs::setPosition(world, colonist, glm::vec2{walked, world.getComponent<ecs::Position>(colonist)->value.y});
 				}
 				while (nextHarvest < harvests.size() && harvests[nextHarvest].position.x <= walked + kHarvestAheadM) {
 					const Placed& taken = harvests[nextHarvest++];

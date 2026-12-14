@@ -883,8 +883,8 @@ namespace {
 		// One frame: he walks east that frame's walk, `sideways` his offset from the line y = 0.
 		void step(EntityID colonist, float sideways) {
 			const float seconds = frameSeconds();
-			glm::vec2&	at		= world.getComponent<Position>(colonist)->value;
-			at					= {at.x + 2.0F * seconds * time.speedScale(), sideways};
+			const glm::vec2 at = world.getComponent<Position>(colonist)->value;
+			ecs::setPosition(world, colonist, glm::vec2{at.x + 2.0F * seconds * time.speedScale(), sideways});
 			world.update(seconds);
 		}
 
@@ -1302,8 +1302,8 @@ TEST(PlayerVisibilitySystem, SweepBesideAWallIsBoundedAndHoldsNothingBack) {
 		for (int frame = 0; frame < 480; ++frame) {
 			const float seconds = colony.frameSeconds();
 			for (const EntityID colonist : colonists) {
-				glm::vec2& at = colony.world.getComponent<Position>(colonist)->value;
-				at.x += 2.0F * seconds * colony.time.speedScale();
+				const glm::vec2 at = colony.world.getComponent<Position>(colonist)->value;
+				ecs::setPosition(colony.world, colonist, glm::vec2{at.x + 2.0F * seconds * colony.time.speedScale(), at.y});
 			}
 			colony.world.update(seconds);
 			mostSweeps				 = std::max(mostSweeps, seen.sweepsWaiting());
@@ -1364,8 +1364,9 @@ TEST(PlayerVisibilitySystem, AJumpOnABuildFrameKeepsTheBrightShapeSeen) {
 				colony.step(colonist, 0.0F);
 				++frames;
 			}
-			const float landedAt = colony.world.getComponent<Position>(colonist)->value.x + 5.0F;
-			colony.world.getComponent<Position>(colonist)->value.x = landedAt;
+			const glm::vec2 before	  = colony.world.getComponent<Position>(colonist)->value;
+			const float	  landedAt = before.x + 5.0F;
+			ecs::setPosition(colony.world, colonist, glm::vec2{landedAt, before.y});
 			colony.world.update(1.0F / 60.0F);
 			bool drawnSince = false;
 			for (int after = 0; after < 30; ++after) {

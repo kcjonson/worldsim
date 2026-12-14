@@ -97,7 +97,7 @@ namespace {
 			std::size_t mostPending = 0;
 			for (int tick = 0; tick < kTicks; ++tick) {
 				for (Walker& walker : walkers) {
-					glm::vec2& at = world.getComponent<Position>(walker.colonist)->value;
+					glm::vec2 at = world.getComponent<Position>(walker.colonist)->value;
 					walker.untilTurn -= kTick * speed;
 					if (walker.untilTurn <= 0.0F) {
 						const float turn  = (unit(random) - 0.5F) * 2.0F * std::numbers::pi_v<float> / 3.0F;
@@ -109,6 +109,7 @@ namespace {
 						}
 					}
 					at += glm::vec2{std::cos(walker.heading), std::sin(walker.heading)} * (kWalkMps * speed * kTick);
+					ecs::setPosition(world, walker.colonist, at);
 				}
 				vision.update(kTick);
 				const auto start = std::chrono::steady_clock::now();
@@ -288,7 +289,7 @@ namespace {
 			SlowestTick slowest;
 			for (int tick = 0; tick < kTicks; ++tick) {
 				for (Resident& resident : residents) {
-					glm::vec2& at		 = world.getComponent<Position>(resident.colonist)->value;
+					glm::vec2  at		 = world.getComponent<Position>(resident.colonist)->value;
 					float	   remaining = kWalkMps * speed * kTick;
 					while (remaining > 0.0F) {
 						if (resident.route.empty()) {
@@ -305,6 +306,7 @@ namespace {
 							remaining = 0.0F;
 						}
 					}
+					ecs::setPosition(world, resident.colonist, at);
 				}
 				const auto visionStart = std::chrono::steady_clock::now();
 				vision.update(kTick);

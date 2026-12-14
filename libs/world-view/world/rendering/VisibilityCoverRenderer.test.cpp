@@ -90,8 +90,7 @@ namespace {
 			const glm::vec2 from = world.getComponent<ecs::Position>(colonist)->value;
 			const int		steps = static_cast<int>(std::ceil(glm::length(to - from) / stepMeters));
 			for (int step = 1; step <= steps; ++step) {
-				world.getComponent<ecs::Position>(colonist)->value =
-					from + (to - from) * (static_cast<float>(step) / static_cast<float>(steps));
+				ecs::setPosition(world, colonist, from + (to - from) * (static_cast<float>(step) / static_cast<float>(steps)));
 				world.update(0.016F);
 			}
 		}
@@ -328,7 +327,7 @@ TEST_F(VisibilityCoverTest, AStepUploadsTheNearRingAlone) {
 	}
 	ASSERT_EQ(cover->colonists().size(), 1U);
 	ASSERT_GT(cover->colonists()[0].shadows->rings()[0].pieces.size(), 0U);
-	world.getComponent<ecs::Position>(colonist)->value.x += 0.15F;
+	ecs::setPosition(world, colonist, world.getComponent<ecs::Position>(colonist)->value + glm::vec2{0.15F, 0.0F});
 	world.update(0.016F);
 	frame();
 	EXPECT_EQ(cover->counts().softRingsBuilt, 1U);
@@ -405,7 +404,7 @@ TEST_F(VisibilityCoverTest, AnEasedRimInForestReDuesOnlyWhatItCrosses) {
 	int farBuilds = 0;
 	int rimMoves  = 0;
 	for (int step = 0; step < 120; ++step) {
-		world.getComponent<ecs::Position>(colonist)->value.x += 2.0F / 60.0F;
+		ecs::setPosition(world, colonist, world.getComponent<ecs::Position>(colonist)->value + glm::vec2{2.0F / 60.0F, 0.0F});
 		world.update(1.0F / 60.0F);
 		frame();
 		ASSERT_EQ(cover->colonists().size(), 1U);
@@ -464,10 +463,10 @@ TEST_F(VisibilityCoverTest, FiftyWalkingKeepToTheBudgetAndEveryOneIsBuilt) {
 	std::size_t					 backlogFrames = 0;
 	for (int step = 0; step < kFrames; ++step) {
 		for (const ecs::EntityID walker : walkers) {
-			world.getComponent<ecs::Position>(walker)->value.x += 2.0F / 60.0F;
+			ecs::setPosition(world, walker, world.getComponent<ecs::Position>(walker)->value + glm::vec2{2.0F / 60.0F, 0.0F});
 		}
 		if (step < kStopFrame) {
-			world.getComponent<ecs::Position>(stopper)->value.x += 2.0F / 60.0F;
+			ecs::setPosition(world, stopper, world.getComponent<ecs::Position>(stopper)->value + glm::vec2{2.0F / 60.0F, 0.0F});
 		}
 		world.update(1.0F / 60.0F);
 		frame();
