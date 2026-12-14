@@ -19,16 +19,18 @@ One screen, opened with **W** or the dossier's Priorities button. Colonists are 
 ```
  [search............]  [filter v]            Simple | Detailed
 
-                                 open   done/day   Ana   Bo    Cy
- v Cooking                        14      6.5 h    on    on    on
-   v Meals                        10      5.0 h    on    on    on
-       Cook simple meals           8      4.0 h    on    on    on
-       Cook fine meals             2      1.0 h    on    X     on
-     Butchering                    3      1.5 h    on    on    on
-     Supply stoves                 1      0.0 h    on    on    on
- > Animals                         6      2.0 h    on    on    on
- > Research                        2      3.5 h    on    on    on
- > Hauling                        22      9.0 h    on    on    on
+                                 open   done/day   Everyone   Ana   Bo    Cy
+ v Cooking                        14      6.5 h    ~          on    ~     on
+   v Meals                        10      5.0 h    ~          on    ~     on
+       Cook simple meals           8      4.0 h    on         on    on    on
+       Cook fine meals             2      1.0 h    ~          on    X     on
+     Butchering                    3      1.5 h    on         on    on    on
+     Supply stoves                 1      0.0 h    on         on    on    on
+ > Animals                         6      2.0 h    on         on    on    on
+ > Research                        2      3.5 h    on         on    on    on
+ > Hauling                        22      9.0 h    on         on    on    on
+
+ ~ mixed: the rows or colonists under it differ
 ```
 
 ### Rows: a nested tree of work
