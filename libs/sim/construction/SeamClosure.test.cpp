@@ -480,6 +480,79 @@ namespace {
 		}
 	}
 
+	// B walled on three sides, its top and bottom walls' free ends level with the ends of A's wall on the seam: an end
+	// level with a partner's end lies beside it, which millimetre rounding on a turned pair puts a hair past or short.
+	// With A walled whole each free end closes end to end with A's wall in line with it, at the corner; with A's seam
+	// wall alone, against that wall's side. The same at every turn and thickness, and the fill holds the gap between
+	// the free end and the seam wall's face across the closing wall's thickness: the fill is convex, so it holds the
+	// gap's four corners, each 2 mm in for the rounding of the turned corners. Mirrored, A three sided.
+	TEST_F(SeamClosureTest, AWallEndLevelWithTheNeighboursCornerClosesTheSameWayAtEveryTurn) {
+		enum class Neighbour : std::uint8_t { WalledWhole, SeamWallAlone };
+		std::vector<double> turns{0.0, 13.0, 28.7, 45.0, 61.0, 90.0};
+		for (double degrees = 0.7; degrees < 360.0; degrees += 4.3) {
+			turns.push_back(degrees);
+		}
+		for (const char* preset : {"Light", "Standard", "Heavy"}) {
+			const auto	 half = static_cast<double>(halfOf(preset));
+			const double inset = half + 2.0;
+			for (const Neighbour neighbour : {Neighbour::WalledWhole, Neighbour::SeamWallAlone}) {
+				for (const bool openOnTheRight : {true, false}) {
+					for (const double degrees : turns) {
+						SCOPED_TRACE(
+							testing::Message() << preset << ", " << degrees << " degrees"
+											   << (neighbour == Neighbour::SeamWallAlone ? ", seam wall alone" : ", walled whole")
+											   << (openOnTheRight ? "" : ", mirrored")
+						);
+						world = ConstructionWorld{};
+						layPair({.degrees = degrees});
+						const FoundationId open = openOnTheRight ? second : first;
+						const FoundationId walled = openOnTheRight ? first : second;
+						std::vector<std::array<Vec2i64, 2>> neighbourWalls = wallsOf(!openOnTheRight, preset, Walled::FourSides);
+						if (neighbour == Neighbour::SeamWallAlone) {
+							neighbourWalls = {neighbourWalls.back()};
+						}
+						for (const auto& [host, walls] :
+							 {std::pair{walled, neighbourWalls}, std::pair{open, wallsOf(openOnTheRight, preset, Walled::ThreeSides)}}) {
+							for (const auto& ends : walls) {
+								const SegmentCommitResult result = world.commitSegment(ends[0], ends[1], "Wood", preset, host, world.version());
+								ASSERT_TRUE(result.ok());
+								for (const SegmentId id : result.createdSegments) {
+									world.setSegmentState(id, FoundationState::Built);
+								}
+							}
+						}
+						const std::vector<SeamClosure> closures = seamClosures(world, SeamWalls::Built);
+						const double				   side = openOnTheRight ? 1.0 : -1.0;
+						const double				   freeAlong = kSide + side * inset;
+						const double				   seamFaceAlong = kSide - side * 2.0;
+						const double				   seamWallAlong = kSide - side * inset;
+						const SegmentId				   seamWall = between(pairFrame.at(seamWallAlong, inset), pairFrame.at(seamWallAlong, kSide - inset));
+						for (const double row : {inset, kSide - inset}) {
+							const VertexId	   freeEnd = world.vertexAt(pairFrame.at(freeAlong, row));
+							const auto		   closure = std::ranges::find_if(closures, [&](const SeamClosure& each) { return each.end == freeEnd; });
+							ASSERT_NE(closure, closures.end()) << "row " << row;
+							if (neighbour == Neighbour::WalledWhole) {
+								const Vec2i64 corner = pairFrame.at(seamWallAlong, row);
+								EXPECT_EQ(closure->shape, SeamClosureShape::EndToEnd);
+								EXPECT_EQ(closure->partner, between(pairFrame.at(openOnTheRight ? inset : 2 * kSide - inset, row), corner))
+									<< "the wall in line, not the seam wall";
+							} else {
+								EXPECT_EQ(closure->shape, SeamClosureShape::EndToWallSide);
+								EXPECT_EQ(closure->partner, seamWall);
+							}
+							for (const double along : {seamFaceAlong + side * 2.0, freeAlong - side * 2.0}) {
+								for (const double across : {row - half + 2.0, row + half - 2.0}) {
+									EXPECT_NE(geometry::pointInPolygon(pairFrame.at(along, across), closure->fill), geometry::PointInPolygon::Outside)
+										<< "row " << row << ": the gap's corner at " << along << ", " << across;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
 	// Squares laid straight from (x, y, width, height) in metres, every wall flush on its edges and built, committed
 	// directly: what rooms make of a walled block, whatever order the tool took the walls in.
 	class SeamBlockTest : public SeamClosureTest {

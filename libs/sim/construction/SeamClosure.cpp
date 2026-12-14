@@ -251,6 +251,20 @@ namespace construction {
 			return lowInside && highInside;
 		}
 
+		// Where a point lies along a wall against one of its ends: level with it (its projection on the wall's line within
+		// the seam slack of that end, which millimetre rounding on a turned foundation puts either side of it), past it,
+		// or short of it.
+		enum class AgainstEnd : std::uint8_t { Short, Level, Past };
+
+		AgainstEnd againstEnd(const Vec2i64& point, const Vec2i64& endPoint, const Vec2i64& otherEnd) {
+			const Vec2i64 direction = endPoint - otherEnd;
+			const Int128  past = dot(point - endPoint, direction);
+			if (Int128::compareSquareToProduct(past, Int128::product(kSeamSlackMm, kSeamSlackMm), dot(direction, direction)) <= 0) {
+				return AgainstEnd::Level;
+			}
+			return past.sign() > 0 ? AgainstEnd::Past : AgainstEnd::Short;
+		}
+
 		// One partner a free end could close against.
 		struct EndCandidate {
 			Int128			 distanceSquared;
@@ -393,8 +407,10 @@ namespace construction {
 					for (const bool partnerAtStart : {true, false}) {
 						const Vec2i64 partnerEnd = partnerAtStart ? partner.start : partner.end;
 						const Vec2i64 partnerOther = partnerAtStart ? partner.end : partner.start;
+						// An end level with the partner's end lies beside it, not in front of it: it closes against the
+						// partner's side, if anything, never end to end.
 						if (dot(partnerEnd - endPoint, outward).sign() <= 0 ||
-							dot(endPoint - partnerEnd, partnerEnd - partnerOther).sign() <= 0) {
+							againstEnd(endPoint, partnerEnd, partnerOther) != AgainstEnd::Past) {
 							continue;
 						}
 						const std::int64_t			 reach = (wall.half + kSafetyMm) + (partner.half + kSafetyMm) + kSeamSlackMm;
@@ -411,17 +427,19 @@ namespace construction {
 							 .partnerEnd = partnerAtStart ? partner.startVertex : partner.endVertex}
 						);
 					}
-					const Vec2i64 partnerDirection = partner.end - partner.start;
-					const Int128  footAlong = dot(endPoint - partner.start, partnerDirection);
-					if (footAlong.sign() < 0 || footAlong > dot(partnerDirection, partnerDirection) ||
-						!flushAlongAnEdge(partner, neighbour.ring)) {
+					// The foot falls on the partner, or level with one of its ends, which is then the foot.
+					const AgainstEnd atStart = againstEnd(endPoint, partner.start, partner.end);
+					const AgainstEnd atEnd = againstEnd(endPoint, partner.end, partner.start);
+					if (atStart == AgainstEnd::Past || atEnd == AgainstEnd::Past || !flushAlongAnEdge(partner, neighbour.ring)) {
 						continue;
 					}
 					const std::int64_t reach = (wall.half + kSafetyMm) + (kSafetyMm + partner.half) + kSeamSlackMm;
 					if (!geometry::withinDistanceOfSegment(endPoint, partner.start, partner.end, reach)) {
 						continue;
 					}
-					const Vec2i64 foot = ontoNearEnd(footOnLine(endPoint, partner.start, partner.end), partner.start, partner.end);
+					const Vec2i64 foot = atStart == AgainstEnd::Level ? partner.start
+										 : atEnd == AgainstEnd::Level ? partner.end
+																	  : footOnLine(endPoint, partner.start, partner.end);
 					consider(
 						{.distanceSquared = dot(foot - endPoint, foot - endPoint),
 						 .target = foot,
