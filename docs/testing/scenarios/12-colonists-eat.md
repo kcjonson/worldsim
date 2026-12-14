@@ -1,7 +1,7 @@
 # Scenario 12: Colonists eat
 
 **Status:** ready  
-**Last verified:** 2026-12-03, steps 1 to 5 only (steps 6 to 9 last verified before the eating chains)
+**Last verified:** 2026-12-13, all steps (WOR-1085, eating to full)
 
 Two hungry colonists never cut one bush at once, a hungry colonist eats one meal to full (Hunger 95) from a
 storage container or a loose pile, food it carries is eaten first, it eats where it stands while no dining table
@@ -55,7 +55,7 @@ rely on).
 
 4. Resume and set her Hunger straight after, as one command line with no wait: `curl.exe "http://127.0.0.1:<PORT>/api/control?action=resume" && curl.exe "http://127.0.0.1:<PORT>/api/dev/need?colonist=<Eve id>&need=Hunger&value=40"`. She is on her first walk (a wander or the gather walk) and about 1 m from the storage container when Hunger is set, and eats from the storage container, the nearer food: `what=storage` shows its `Berry` drop by 2 (10 to 8), the meal that takes her from 40 to 95, and she eats them where she stands beside it. Her Hunger passes 95 when the meal ends, about 4 s after she takes the berries at 1x (a berry every 2 game minutes): poll it and pause as soon as it does; she goes straight back to gathering, so a pause made by hand often lands after she has harvested.
 
-5. Check Eve's `inventory` has no `Berry` (if it has, spawn only another Eve beside the storage container and repeat steps 3 and 4; steps 5 to 7 only mean something for an Eve who ate the step 4 storage container meal, so `thoughts.recent` has entries to take an id from). Berries are Normal food: no `ate_good_meal` is held. Read her position, then drop 10 berries 1 m from her on the side away from the storage container (`/api/dev/give?material=Berry&n=10&where=loose&at=<her x+1>,<her y>` if her x is above the storage container's `FX+20`, else `<her x-1>,<her y>`), note the highest `id` in her `thoughts.recent` (`what=colonists`), set her Hunger to 5, then resume: she takes 3 berries from the heap or the storage container, whichever is nearer, never more, and her Hunger rises past 95.
+5. Check Eve's `inventory` has no `Berry` (if it has, spawn only another Eve beside the storage container and repeat steps 3 and 4; steps 5 to 7 only mean something for an Eve who ate the step 4 storage container meal, so `thoughts.recent` has entries to take an id from). Berries are Normal food: no `ate_good_meal` is held. Read her position, then drop 10 berries 1 m from her on the side away from the storage container (`/api/dev/give?material=Berry&n=10&where=loose&at=<her x+1>,<her y>` if her x is above the storage container's `FX+20`, else `<her x-1>,<her y>`), note the highest `id` in her `thoughts.recent` (`what=colonists`), set her Hunger to 5, then resume: she takes 4 berries from the heap or the storage container, whichever is nearer, never more (three are exactly the 90 from 5 to 95, and Hunger has drained a little below 5 by the time the meal is sized), eats them where she stands, and her Hunger rises past 95.
 
 6. Read Eve in `what=colonists`, looking only at the `thoughts.recent` entries with an `id` above the one noted in step 5: among them is exactly one `starving`, and no `getting_peckish`, `very_hungry` or `ate_good_meal` (a berry meal is no good meal); `thoughts.held` holds no `ate_good_meal`. Thoughts about other needs may be there too (eating fills the gut, so a Digestion one can land) and don't count.
 
@@ -71,7 +71,7 @@ rely on).
 
 ```
 GET /api/state?what=storage
-  -> the storage container's inventory.Berry dropped by the meal size each time (2 at Hunger 40, 3 at Hunger 5)
+  -> the storage container's inventory.Berry dropped by the meal size each time (2 at Hunger 40, 4 at Hunger 5)
 
 GET /api/state?what=colonists
   -> each colonist that ate has needs.hunger >= 95 afterwards
@@ -85,7 +85,7 @@ GET /api/state?what=colonists
 ## Pass / fail
 
 **Pass:** two colonists never cut one bush at once and each eats to 95; each meal from a storage container or heap
-takes 2 or 3 berries, never a pack-full; food in the pack is eaten with no walk to other food; the stew gives `ate_good_meal` and berries never do.
+takes 2 to 4 berries, never a pack-full; food in the pack is eaten with no walk to other food; the stew gives `ate_good_meal` and berries never do.
 
 **Fail:** both colonists cut the same bush in one go; a hungry colonist with food in reach stands
 frozen; a meal ends below 95 with food still in the pack; a colonist empties the storage container or heap into its pack; a berry meal gives `ate_good_meal`; the

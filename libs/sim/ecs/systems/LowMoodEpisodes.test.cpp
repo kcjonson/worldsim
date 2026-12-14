@@ -837,7 +837,7 @@ namespace ecs::test {
 		world->getComponent<Inventory>(low)->addItem("Berry", 3);
 		world->getComponent<NeedsComponent>(low)->get("hunger").value = 20.0F;
 		world->update(0.016F);
-		ASSERT_TRUE(running(low, "human/eat_from_pack")) << "the urgent hunger waited for the ordered work";
+		ASSERT_TRUE(running(low, "human/eat_a_meal")) << "the urgent hunger waited for the ordered work";
 		ASSERT_NE(world->getComponent<PlayerOrder>(low), nullptr);
 		ASSERT_EQ(world->getComponent<PlayerOrder>(low)->stage, OrderStage::PutDown);
 
