@@ -5237,3 +5237,33 @@ TEST_F(DrawingWallChainTest, AShortStubHoversGreenDrawnEitherWay) {
 		}
 	}
 }
+
+// A bent chain whose last leg runs along a standing wall 0.8 m face to face, the least clearance, takes it
+// as a straight wall at that offset does: the leg's corner and open end are judged as any wall's.
+TEST_F(DrawingWallChainTest, ABentChainRunsAlongAStandingWallAtTheLeastClearance) {
+	const auto foundation =
+		drawing->world().commitFoundation(std::vector<cedar::Vec2>{{-16.0F, -11.0F}, {16.0F, -11.0F}, {16.0F, 11.0F}, {-16.0F, 11.0F}}, "Wood");
+	ASSERT_TRUE(foundation.ok());
+	drawing->world().setState(foundation.id, construction::FoundationState::Built);
+	drawing->activateWallTool();
+	const float halfWidth = 11.898F;
+	const float halfDepth = 6.898F;
+	for (const glm::vec2 corner :
+		 {glm::vec2{-halfWidth, -halfDepth}, glm::vec2{halfWidth, -halfDepth}, glm::vec2{halfWidth, halfDepth}, glm::vec2{-halfWidth, halfDepth},
+		  glm::vec2{-halfWidth, -halfDepth}}) {
+		clickFreeform(corner);
+	}
+	ASSERT_EQ(drawing->world().segments().size(), 4U);
+
+	// The north wall's outer face is 0.1 m out from its centreline, and a Standard wall's is too: 1.0 m between
+	// centrelines is 0.8 m face to face.
+	const float alongTheWall = -halfDepth - 1.0F;
+	const float farOut = -halfDepth - 2.7F;
+	for (const glm::vec2 point : {glm::vec2{-2.0F, farOut}, glm::vec2{-2.0F, alongTheWall}, glm::vec2{3.0F, alongTheWall}}) {
+		hoverFreeform(point);
+		EXPECT_TRUE(drawing->status().valid) << point.x << ", " << point.y << ": " << drawing->status().message;
+		clickFreeform(point);
+	}
+	drawing->finishChain();
+	EXPECT_EQ(drawing->world().segments().size(), 6U) << lastToast();
+}
