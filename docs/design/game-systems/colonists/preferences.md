@@ -11,6 +11,8 @@ Every colonist likes some things and dislikes others. Ana loves butchering, can'
 
 A preference is a like or a dislike. Either is a fact about the colonist, not a meter. It's there or it isn't. It arrives in a single moment (a meal that came out perfectly, an afternoon working beside someone who loves the job) and the player learns of it when it happens.
 
+A preference has a **strength**, a continuous value set by the moment that made it (a bigger moment makes a stronger one) and fixed from then on. It's not a meter: nothing fills it, and it doesn't creep toward anything. The player sees it as bands, mapped from the value in data: "loves", "likes", "dislikes", "can't stand". Every effect below scales with it.
+
 How a colonist feels about **another colonist** is not a preference. That's an opinion, a score per pair moved by shared events ([Mood](./mood.md#signals-from-other-systems)), because feelings about people rise and fall by degrees in a way feelings about turnips don't.
 
 ## What a preference is about
@@ -40,7 +42,7 @@ Each kind says what else it does and how the leaning lands:
 - **Food.** Leaning is which meal a hungry colonist takes when there's a choice within reach, against distance and quality.
 - **Material, Animal, Room.** Mood alone for now, plus leaning wherever a choice is offered later (which bed, which seat at the table).
 
-All sizes are data, per kind.
+All sizes are data, per kind, and each is the size at full strength.
 
 ## Where preferences come from
 
@@ -89,10 +91,9 @@ Nothing shows how close a colonist is to a new like, because there's no such thi
 
 ## Open questions
 
-1. Is every preference the same strength, or do some colonists love a thing and others only like it? (Strength would be a second fact, still not a meter.)
-2. Can a moment create a like on a subject whose parent already carries one, or is the parent's like enough?
-3. How long are "the first few times", and does it reset after a long gap?
-4. Are budgets per kind (as written), or one budget across kinds, so a colonist who cares about food cares less about work?
+1. Can a moment create a like on a subject whose parent already carries one, or is the parent's like enough?
+2. How long are "the first few times", and does it reset after a long gap?
+3. Are budgets per kind (as written), or one budget across kinds, so a colonist who cares about food cares less about work?
 
 ## Related documents
 

@@ -136,8 +136,8 @@ The search field matches row labels at any depth and keeps the path to each matc
 Selection is a `(tier, score)` key ([Colonist task arbitration](../../../technical/colonist-task-arbitration.md)). Work priorities sit inside that, they don't replace it:
 
 - **Forbid** removes every option the row matches from that colonist's selection, at every work rung. Needs are not work and are never forbidden. A direct order from the player to a forbidden kind of work still runs: the player's own word outranks their standing instructions. Emergency rows can't be forbidden.
-- **A priority** is a score term inside the rung the option is already on (`committed_work`, `opportunistic_work`). It never moves an option to another rung, so a priority can't make a colonist leave a committed build for an opportunistic harvest, and can't hold off an urgent need. Within a rung it's strong: one step of priority outweighs a moderate difference in distance, so the cook walks across the base to the stove instead of hauling the pile beside them. The weight per step is tuning in `assets/config/arbitration/`.
-- **A preference** (the colonist's like or dislike) is a smaller term in the same place ([Preferences](./preferences.md)), so two rows the player set equal are broken by what the colonist enjoys.
+- **A priority** is a score term inside the rung the option is already on (`committed_work`, `opportunistic_work`). It never moves an option to another rung, so a priority can't make a colonist leave a committed build for an opportunistic harvest, and can't hold off an urgent need. Within a rung it's strong: one step of priority outweighs a moderate difference in distance, so the cook walks across the base to the stove instead of hauling the pile beside them. The weight per step is tuning in `assets/config/arbitration/`, the same for every rung, and is settled in playtesting. The starting default is 60 score points per displayed step: distance is worth 5 points a metre (300 at the door, nothing past 60 m), so one step outweighs 12 m, and priority 1 against 5 outweighs 48 m.
+- **A preference** (the colonist's like or dislike) is a smaller term in the same place ([Preferences](./preferences.md)), so two rows the player set equal are broken by what the colonist enjoys. It scales with the preference's strength, up to 30 points (6 m) by default, half a step of priority, so it never outweighs one.
 - Discovery gating holds: the table never offers work the colonists haven't found, and its counts only count what they know.
 
 ## Defaults
@@ -152,9 +152,8 @@ The value behind a cell is a fine-grained priority the sim keeps per colonist pe
 
 ## Open questions
 
-1. How strong is one step of priority against distance, and does it scale with the rung (a committed-work priority stronger than an opportunistic one)?
-2. Should a colonist's column carry a summary of what they're set up as ("Cook" when Cooking is their highest row), or is that the player's to read?
-3. Does the table need a colony-wide column, to set a row for everyone at once?
+1. Should a colonist's column carry a summary of what they're set up as ("Cook" when Cooking is their highest row), or is that the player's to read?
+2. Does the table need a colony-wide column, to set a row for everyone at once?
 
 ## Related documents
 
