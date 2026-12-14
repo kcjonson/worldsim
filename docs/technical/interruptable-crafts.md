@@ -123,9 +123,17 @@ so putting work down and taking it up again is the normal path. Put down, a craf
 "and that colonist or another resumes" it. As built, without the hold, any colonist carries on a part-done
 unit, and a running Craft action ranks on `own_unfinished_work` at the switch gate, so no other work order takes the
 crafter off it; a builder can still be taken past the hysteresis margin, as the table has it. An ordinary need waits
-for an armful's delivery as an urgent one does. Harvest stays one short non-interruptable action, so a cutting job is put down between cuts; the one
-player order (relieve here) is short, and `player_order` stays above `urgent_need`, as the ladder has it. A
+for an armful's delivery as an urgent one does. Harvest stays one short non-interruptable action, so a cutting job is put down between cuts. A
 sleeper is woken by a critical need, not an urgent one.
+
+The owner, 2026-12-13 (WOR-1407), on whether his orders outrank a very hungry colonist: "use your judgement, what would
+a human do?" The judgement: a person told to do a job starts it, and takes a meal break partway through a long one. So
+`player_order` stays above `urgent_need` for starting an order, and once the order's work is under way (an
+interruptable action of its chain has begun: a craft, a build, a teardown) the order is offered on
+`own_unfinished_work`, where an urgent need puts it down like any other long work. A need that takes him off an order,
+urgent or critical, puts it down and keeps it, and he goes back to it after; the work is on the job or the blueprint,
+so it carries on where it left off. A short order, one whose actions can't be put down (relieve here, a harvest, a
+haul), runs to its end. Today's one shipped order, relieve here, is short; the rule is there for the long orders to come.
 
 ---
 
@@ -217,9 +225,9 @@ The ladder is the named rungs of [Queries and chains](./queries-and-chains.md#ru
 | `survival` | reserved for threats |
 | `critical_need` | a need below its critical threshold |
 | `low_mood` | a low-mood behavior during a mood episode |
-| `player_order` | an order the player gave |
+| `player_order` | an order the player gave, until its work is under way |
 | `urgent_need` | a need below its urgent threshold |
-| `own_unfinished_work` | a Craft whose part-done unit this colonist holds |
+| `own_unfinished_work` | a Craft whose part-done unit this colonist holds, or an order whose work is under way |
 | `committed_work` | a queued craft or build and its provisioning |
 | `ordinary_need` | a need below its seek threshold |
 | `opportunistic_work` | haul loose items, stock storage, undirected harvest |
@@ -247,6 +255,8 @@ non-interruptable; they last seconds, and every rung waits for them as critical 
 | Colonist is | Ordinary need | Urgent need | Critical need | Other work order |
 |---|---|---|---|---|
 | crafting its held unit (`own_unfinished_work`) | waits | interrupts, hold kept | interrupts, hold kept | never |
+| at an order's work under way (`own_unfinished_work`) | waits | interrupts, order kept | interrupts, order kept | never |
+| walking to an order (`player_order`) | waits | waits | interrupts, order kept | never |
 | building or deconstructing (`committed_work`) | waits | interrupts | interrupts | past the hysteresis margin (new) |
 | hauling or cutting for a work order (`committed_work`) | waits | interrupts between actions | interrupts between actions | as today |
 | carrying a two-hand armful its root still wants | waits | waits for the delivery | interrupts, armful dropped | a higher rung interrupts, as today |
@@ -549,6 +559,10 @@ crafts the game does not have yet.
   critical need interrupts a builder (it does not today).
 - A very hungry colonist carrying a two-hand armful delivers it before eating; a critically hungry
   one drops it.
+- An ordered long job (WOR-1407, `LongOrderTest`, a test order of a long interruptable action standing in for an
+  ordered craft or build): put down for an urgent need once under way and taken up again, the order kept; started at
+  once by a very hungry colonist; put down, not lost, for a critical need on the way. A short order runs to its end
+  through an urgent need (`PlayerOrderTest.AShortOrderRunsToItsEndThroughAnUrgentNeed`).
 - A need classifies by its own thresholds (tested with a critical threshold that is not 10); a need
   crossing urgent decides at once, and not while the colonist is already serving an urgent need.
 - A held craft whose station becomes unreachable is not offered; the crafter takes other work and

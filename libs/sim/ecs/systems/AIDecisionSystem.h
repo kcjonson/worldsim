@@ -889,11 +889,16 @@ private:
 	);
 	void addIdleOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
 	void addWorkOptions(const ChainDecision& decision, struct DecisionTrace& trace);
-	/// The order the colonist holds, on the player_order rung; an order whose chain has ended, or that cannot be done, is
-	/// dropped instead.
+	/// The order the colonist holds, on the player_order rung until its work is under way and on own_unfinished_work
+	/// from then; an order whose chain has ended, or that cannot be done, is dropped instead.
 	void addOrderOption(const ChainDecision& decision, struct DecisionTrace& trace);
 	/// Drop the order `colonist` holds, saying why in the log.
 	void dropOrder(EntityID colonist, const char* why);
+	/// A need's option (`selected`) taking `colonist` off `task`, the chain of the order he holds, puts the order down:
+	/// it is unstarted again, and waits on its rung for him to take it up once the need is seen to.
+	void putOrderDown(EntityID colonist, const Task& task, const EvaluatedOption& selected);
+	/// `task` runs the chain of the order `colonist` holds, and that order's work is under way.
+	[[nodiscard]] bool runsOrderUnderWay(EntityID colonist, const Task& task) const;
 
 	// --- Low-mood episodes (LowMoodEpisodes.cpp) ---
 

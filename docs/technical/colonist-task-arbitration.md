@@ -115,13 +115,20 @@ behavior and nothing ranks on them:
 | `survival` | Active threat, flee | Reserved, not this epic |
 | `critical_need` | Any need past its own critical threshold (its `<need>` entry under `assets/config/behaviors/`) | Implemented |
 | `low_mood` | A low-mood episode's chain (a behavior's `<lowMood>` entry); the one rung marked `bumps` | Implemented |
-| `player_order` | The order the player gave the colonist (an `<order>` entry) | Implemented |
+| `player_order` | The order the player gave the colonist (an `<order>` entry), until its work is under way | Implemented |
 | `urgent_need` | A need past its own urgent threshold: it interrupts work | Implemented |
-| `own_unfinished_work` | A craft under way: no other work order takes the crafter off it | Implemented at the switch gate |
+| `own_unfinished_work` | A craft under way, and an order whose work is under way: no other work order takes him off it | Implemented (the craft at the switch gate) |
 | `committed_work` | A queued craft/build and its provisioning chain | Implemented, sticky |
 | `ordinary_need` | A need past the comfort threshold | Implemented |
 | `opportunistic_work` | Haul loose items, stock storage, undirected harvest | Implemented |
 | `idle` | Gather food for the larder, wander | Implemented |
+
+An order starts ahead of an urgent need, however hungry the colonist is. Once an interruptable action of its chain
+(a craft, a build, a teardown) has begun, its work is under way and the order is offered on `own_unfinished_work`, so
+an urgent need puts it down as it does any other long work (owner, 2026-12-13, WOR-1407: "what would a human do?" A
+person told to do a job starts it, and takes a meal break partway through a long one). A need that takes him off an
+order puts it down and keeps it; he takes it up again once the need is seen to. A short order, one whose actions
+can't be put down (a relief, a harvest, a haul), runs to its end.
 
 A higher rung always wins; `survival`, at the top, always wins. The load fails, naming the rung,
 when the ladder lacks `survival` or any rung the decision ranks on, or has those rungs out of order:

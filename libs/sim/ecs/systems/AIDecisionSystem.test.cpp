@@ -5765,6 +5765,162 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(workDone(), slept) << "the craft went on while he slept";
 	}
 
+	// An order of a long job, the test's own `dawdle_here`, its 30-minute interruptable Dawdle standing in for an ordered
+	// craft or build, given to a Human by a pond he knows (interruptable-crafts.md, Ordered work; WOR-1407).
+	class LongOrderTest : public AIDecisionFirstMeshTest {
+	  protected:
+		void SetUp() override {
+			AIDecisionFirstMeshTest::SetUp();
+			std::filesystem::create_directories(entries.root() / "creatures");
+			std::filesystem::copy(ecs::testing::repoHuman(), entries.root() / "creatures" / "Human", std::filesystem::copy_options::recursive);
+			orders = wireSyntheticOrders(*world, entries, kTestRngSeed);
+		}
+
+		[[nodiscard]] world::ChunkManager* chunkRegion() const override { return slidePondChunks(); }
+
+		[[nodiscard]] const assets::EntryLibrary& library() const { return orders->loaded.library; }
+		[[nodiscard]] static const assets::DecisionRungs& rungs() { return assets::PriorityConfig::Get().decisionRungs(); }
+
+		/// A Human at kStart, every need met, who knows the pond's shore at kWater.
+		EntityID createHuman() {
+			const EntityID colonist = createColonist(kStart);
+			world->addComponent<Action>(colonist, Action{});
+			world->addComponent<Appearance>(colonist, Appearance{"Human"});
+			satisfyAllNeeds(*getNeeds(colonist));
+			addKnownShore(colonist, kWater);
+			nav->finishPendingBuilds();
+			EXPECT_TRUE(nav->hasMesh()) << "navmesh never built";
+			return colonist;
+		}
+
+		void orderToDawdle(EntityID colonist) {
+			ChainTarget target;
+			target.kind = ChainTarget::Kind::Place;
+			target.position = kSpot;
+			target.goal = kSpot;
+			auto& decisions = world->getSystem<AIDecisionSystem>();
+			ASSERT_EQ(decisions.issueOrder(colonist, library().findOrder("dawdle_here"), target), AIDecisionSystem::OrderRefusal::None);
+		}
+
+		/// A Human at work on the order: he has walked to its spot and dawdles there.
+		EntityID humanAtHisOrder() {
+			const EntityID colonist = createHuman();
+			orderToDawdle(colonist);
+			for (int tick = 0; tick < 400 && !dawdling(colonist); ++tick) {
+				world->update(kTick);
+			}
+			EXPECT_TRUE(dawdling(colonist)) << "he never took up the order";
+			return colonist;
+		}
+
+		[[nodiscard]] bool running(EntityID colonist, std::string_view chain) {
+			return ecs::testing::isRunning(library(), *getTask(colonist), chain);
+		}
+		[[nodiscard]] bool performing(EntityID colonist, std::string_view action) {
+			return ecs::testing::isPerforming(*world->getComponent<Action>(colonist), action);
+		}
+		[[nodiscard]] bool dawdling(EntityID colonist) { return performing(colonist, "dawdle"); }
+		[[nodiscard]] const PlayerOrder* held(EntityID colonist) { return world->getComponent<PlayerOrder>(colonist); }
+
+		/// The order's row of his last decision; none when he held no order then.
+		[[nodiscard]] const EvaluatedOption* orderOption(EntityID colonist) {
+			const auto& options = getTrace(colonist)->options;
+			const auto	found = std::ranges::find_if(options, [](const EvaluatedOption& option) {
+				 return std::string_view(option.reason) == "Dawdle";
+			 });
+			return found != options.end() ? &*found : nullptr;
+		}
+
+		static constexpr glm::vec2 kStart{-8.0F, 6.0F};
+		static constexpr glm::vec2 kSpot{-11.0F, 6.0F};
+		static constexpr glm::vec2 kWater{2.0F, 6.0F};
+
+		const ecs::testing::SyntheticEntries entries{
+			"long-order",
+			ecs::testing::SyntheticEntryOptions{
+				.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped, .shippedFolders = {"behaviors", "actions"}, .creatures = {"Human"}
+			}
+		};
+		std::unique_ptr<SyntheticOrders> orders;
+	};
+
+	// Very thirsty at his order's work, he puts it down for a drink, as he would any long work, and goes back to it after:
+	// the order is kept while he drinks, and ranks as his unfinished work once its work is under way.
+	TEST_F(LongOrderTest, AnOrderedLongJobIsPutDownForAnUrgentNeedAndTakenUpAgain) {
+		const EntityID colonist = humanAtHisOrder();
+		world->update(kTick);
+		ASSERT_NE(orderOption(colonist), nullptr);
+		EXPECT_EQ(orderOption(colonist)->tier, rungs().ownUnfinishedWork) << "its work is under way";
+		ASSERT_NE(held(colonist), nullptr);
+		EXPECT_TRUE(held(colonist)->underWay);
+
+		getNeeds(colonist)->get("thirst").value = 24.0F;
+		world->update(kTick);
+		EXPECT_FALSE(dawdling(colonist)) << "the urgent thirst waited for the ordered work";
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
+		ASSERT_NE(held(colonist), nullptr) << "the order was lost when he put it down";
+		EXPECT_FALSE(held(colonist)->started) << "put down, the order waits to be taken up again";
+
+		bool drank = false;
+		for (int tick = 0; tick < 2000 && !(drank && dawdling(colonist)); ++tick) {
+			world->update(kTick);
+			drank = drank || performing(colonist, "common/drink");
+			ASSERT_NE(held(colonist), nullptr) << "the order was dropped at tick " << tick;
+		}
+		EXPECT_TRUE(drank) << "he never drank";
+		EXPECT_TRUE(dawdling(colonist)) << "he never went back to the order";
+		EXPECT_GT(getNeeds(colonist)->get("thirst").value, 50.0F);
+		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, kSpot), 1.0F) << "back at the spot he was sent to";
+	}
+
+	// Already very thirsty when the order is given, he starts it at once: the order goes ahead of an urgent need until its
+	// work is under way. An ordinary need never takes him off it once it is.
+	TEST_F(LongOrderTest, AnOrderStartsAtOnceThoughHeIsVeryThirsty) {
+		const EntityID colonist = createHuman();
+		getNeeds(colonist)->get("thirst").value = 24.0F;
+		orderToDawdle(colonist);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "dawdle_at_target")) << "the urgent thirst went ahead of the order";
+		ASSERT_NE(orderOption(colonist), nullptr);
+		EXPECT_EQ(orderOption(colonist)->tier, rungs().playerOrder);
+		for (int tick = 0; tick < 400 && !dawdling(colonist); ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(running(colonist, "dawdle_at_target")) << "he left the walk to his order at tick " << tick;
+		}
+		EXPECT_TRUE(dawdling(colonist)) << "he never started the ordered work";
+
+		const EntityID other = humanAtHisOrder();
+		getNeeds(other)->get("thirst").value = 40.0F;
+		for (int tick = 0; tick < 40; ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(dawdling(other)) << "an ordinary need took him off his ordered work at tick " << tick;
+		}
+	}
+
+	// A critical need takes him off his order on the way to it, and puts it down rather than ending it: he drinks, then
+	// carries the order out.
+	TEST_F(LongOrderTest, ACriticalNeedOnTheWayPutsTheOrderDownToo) {
+		const EntityID colonist = createHuman();
+		orderToDawdle(colonist);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "dawdle_at_target"));
+		ASSERT_EQ(getTask(colonist)->state, TaskState::Moving) << "the spot is a walk away";
+
+		getNeeds(colonist)->get("thirst").value = 9.0F;
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "common/drink_at_water"));
+		ASSERT_NE(held(colonist), nullptr) << "the order was lost";
+		EXPECT_FALSE(held(colonist)->underWay);
+
+		bool drank = false;
+		for (int tick = 0; tick < 2000 && !(drank && dawdling(colonist)); ++tick) {
+			world->update(kTick);
+			drank = drank || performing(colonist, "common/drink");
+		}
+		EXPECT_TRUE(drank) << "he never drank";
+		EXPECT_TRUE(dawdling(colonist)) << "he never carried the order out";
+	}
+
 	TEST_F(NeedActionInPlaceTest, GrubbyColonistWalksToKnownWaterAndWashes) {
 		const glm::vec2 water{2.0F, 6.0F};
 		const auto		colonist = createActingColonist({-8.0F, 6.0F});
@@ -6202,6 +6358,31 @@ namespace ecs::test {
 		EXPECT_FALSE(running(colonist, "relieve_at_target"));
 		EXPECT_EQ(orderOption(colonist), nullptr) << "his decision offers no order";
 		EXPECT_TRUE(getTask(colonist)->isActive()) << "he decides for himself";
+	}
+
+	// A short order runs to its end though he is very thirsty: the order goes ahead of an urgent need, and its relief is no
+	// work that can be put down, so he drinks after it.
+	TEST_F(PlayerOrderTest, AShortOrderRunsToItsEndThroughAnUrgentNeed) {
+		const auto colonist = createActingColonist(kStart);
+		addKnownShore(colonist, {2.0F, 6.0F});
+		getNeeds(colonist)->get("thirst").value = 24.0F;
+		ASSERT_EQ(relieveAt(colonist, world->getComponent<Position>(colonist)->value), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+		ASSERT_TRUE(performing(colonist, "human/urinate")) << "the urgent thirst went ahead of the order";
+
+		const Action& action = *world->getComponent<Action>(colonist);
+		while (action.isActive()) {
+			world->update(stepThrough(action, kTick));
+			if (action.isActive()) {
+				ASSERT_TRUE(performing(colonist, "human/urinate")) << "the urgent thirst cut the relief short";
+			}
+		}
+		EXPECT_FLOAT_EQ(getNeeds(colonist)->get("bladder").value, 100.0F);
+		for (int tick = 0; tick < 10 && !running(colonist, "common/drink_at_water"); ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_TRUE(running(colonist, "common/drink_at_water")) << "he drinks after the order";
+		EXPECT_EQ(held(colonist), nullptr) << "the order ended with its chain";
 	}
 
 	// The shipped relieve_here on the ground where he stands: no walk, and the relief starts in the update he decides.

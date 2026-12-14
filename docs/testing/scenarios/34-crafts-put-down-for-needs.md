@@ -1,12 +1,13 @@
 # Scenario 34: Crafts put down for needs
 
 **Status:** ready  
-**Last verified:** 2026-12-13, setup and steps 1 to 10
+**Last verified:** 2026-12-13, setup and steps 1 to 13
 
 A colonist on a long craft puts it down when a need turns urgent (below its urgent level, before it is
 critical), sees to the need, and comes back to the craft, which carries on from the work already done.
-A tired crafter sleeps the night through and finishes the craft in the morning. Spec:
-[interruptable-crafts.md](../../technical/interruptable-crafts.md) (WOR-1385).
+A tired crafter sleeps the night through and finishes the craft in the morning. A player order starts at once
+however thirsty he is, and a short one runs to its end. Spec:
+[interruptable-crafts.md](../../technical/interruptable-crafts.md) (WOR-1385, WOR-1407).
 
 ---
 
@@ -55,14 +56,24 @@ Thirst 25, Hunger 25, Energy 20, and Bladder 20: below them a need puts work dow
    the craft, and `action` reads `craft` again with `workDone` climbing from W2.
 10. Set `/api/dev/time?speed=1`. Keep his needs above 50 if he is not mid-meal. The axe is crafted:
     `what=stations` lists no job, and a Crafted toast appears.
+11. Once Bob is idle (no craft queued, needs above 50), set his Thirst to 24 and his Bladder to 60, and at once give
+    him the order to relieve himself where he stands: `/api/dev/order?colonist=<id>&order=relieve_here`.
+12. Within a couple of seconds Bob's `action` reads `human/urinate`: the order goes ahead of the urgent thirst. It
+    runs to its end (the log reads "Completed human/urinate" and his Bladder is 100); his `action` never turns to a
+    walk or a drink while it runs.
+13. Then he walks to the river and drinks (`action` reads `common/drink`), and his Thirst rises past 50.
+
+The game ships no long order yet (relieve here is the only one), so an ordered craft or build put down for an urgent
+need and taken up again is covered by `LongOrderTest` in `libs/sim`, not here; add its steps when a long order ships.
 
 ---
 
 ## Pass / fail
 
 **Pass:** an urgent thirst takes Bob off the craft before it is critical, the craft's work is kept
-through the drink and through a night's sleep, he sleeps on through an urgent need, and the axe is
-finished.
+through the drink and through a night's sleep, he sleeps on through an urgent need, the axe is
+finished, and a very thirsty Bob carries out an order to relieve himself before he drinks.
 
 **Fail:** Bob crafts on with Thirst at 24 until it is critical (below 10); `workDone` drops to 0 or
-lower than it was when he left; an urgent need wakes him; or the craft never finishes.
+lower than it was when he left; an urgent need wakes him; the craft never finishes; or Bob drinks before he
+relieves himself as ordered, or breaks off the relief.

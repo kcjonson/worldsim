@@ -767,10 +767,10 @@ namespace ecs {
 				// A bumped holder was walking when bumped (bumpable), so an action he is in began after, on a target no longer
 				// his: it goes with the task, however uninterruptable.
 				if (shouldSwitch && !leftColonyWork && !bumped && hasActiveAction && previousState == TaskState::Arrived) {
-					// A craft under way ranks on own_unfinished_work: no other work order takes him off it, only what
-					// outranks finishing (an urgent or critical need, an order, a mood episode).
-					const uint8_t runningTier =
-						action->hasCraftAtStation() && currentTier == m_rungs.committedWork ? m_rungs.ownUnfinishedWork : currentTier;
+					// A craft under way, or the work of an order, ranks on own_unfinished_work: no other work order takes him
+					// off it, only what outranks finishing (an urgent or critical need, a new order, a mood episode).
+					const bool	  unfinished = (action->hasCraftAtStation() && currentTier == m_rungs.committedWork) || runsOrderUnderWay(entity, task);
+					const uint8_t runningTier = unfinished ? m_rungs.ownUnfinishedWork : currentTier;
 					if (!action->interruptable) {
 						// A non-interruptable action (an eat, a drink, a relief) runs to its end
 						shouldSwitch = false;
@@ -796,6 +796,7 @@ namespace ecs {
 					}
 					if (selected != nullptr) {
 						setDownCarriedPackage(entity, inventory, position, *selected);
+						putOrderDown(entity, task, *selected);
 					}
 
 					// The abandoned task's claims leave the index now, unless it just became the

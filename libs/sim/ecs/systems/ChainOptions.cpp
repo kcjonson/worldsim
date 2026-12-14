@@ -18,6 +18,7 @@
 #include "../InventoryMass.h"
 #include "../WorkServices.h"
 #include "../WorkingStation.h"
+#include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/DecisionTrace.h"
@@ -1151,18 +1152,24 @@ namespace ecs {
 		const assets::OrderEntry& entry = library->orders[held->order.index];
 		const bool				  runs = task.chain.active() && task.chain.entryKind == ChainEntryKind::Order &&
 							task.chain.order == held->order && sameChainTarget(task.chain.target, held->target);
-		// Orders keep nothing: once its chain has run, the order ends with it, finished or taken over by a higher rung.
+		// Once its chain has run, the order ends with it, finished or taken over by anything but a need: a need puts it
+		// down unstarted again (putOrderDown), so it waits for him.
 		if (held->started && !runs) {
 			dropOrder(decision.entity, "its chain ended");
 			return;
 		}
 		held->started = held->started || runs;
+		// A person told to do a job starts it however hungry he is, and takes a meal break partway through a long one: the
+		// order goes ahead of an urgent need until the work it does can be put down, and ranks as unfinished work from then.
+		const Action* action = world->getComponent<Action>(decision.entity);
+		held->underWay = held->underWay ||
+						 (runs && task.state == TaskState::Arrived && action != nullptr && action->isActive() && action->interruptable);
 		if (runs && task.navState == NavState::CantFindWayTo) {
 			dropOrder(decision.entity, "he can't find a way to its target");
 			return;
 		}
 		EvaluatedOption option;
-		option.tier = m_rungs.playerOrder;
+		option.tier = held->underWay ? m_rungs.ownUnfinishedWork : m_rungs.playerOrder;
 		option.reason = entry.label.c_str();
 		offerChain(
 			decision, {.chain = entry.chain.handle, .kind = ChainEntryKind::Order, .order = held->order, .target = held->target}, option,
@@ -1188,8 +1195,8 @@ namespace ecs {
 			return;
 		}
 		// Behind a higher rung he could not have taken it anyway, and what keeps it from him (a route verdict, where he
-		// stands) may pass by the time that rung lets him go: it waits.
-		if (selected == nullptr || selected->tier >= m_rungs.playerOrder) {
+		// stands, a need he is seeing to) may pass by the time that rung lets him go: it waits.
+		if (selected == nullptr || selected->tier >= order->tier) {
 			dropOrder(colonist, "it cannot be done");
 		}
 	}
@@ -1219,6 +1226,25 @@ namespace ecs {
 			library != nullptr && held->order.index < library->orders.size() ? library->orders[held->order.index].id.c_str() : "an order", why
 		);
 		world->removeComponent<PlayerOrder>(colonist);
+	}
+
+	void AIDecisionSystem::putOrderDown(EntityID colonist, const Task& task, const EvaluatedOption& selected) {
+		auto* held = world->getComponent<PlayerOrder>(colonist);
+		if (held == nullptr || !held->started || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Order ||
+			runsAnOrderOrEpisodeNotHeld(colonist, task) || chainOffers[selected.chainOffer].kind != ChainEntryKind::Need) {
+			return;
+		}
+		held->started = false;
+		LOG_INFO(
+			Engine, "[AI] Entity %llu: order %s put down for %s", static_cast<unsigned long long>(colonist),
+			library->orders[held->order.index].id.c_str(), selected.reason
+		);
+	}
+
+	bool AIDecisionSystem::runsOrderUnderWay(EntityID colonist, const Task& task) const {
+		const auto* held = world->getComponent<PlayerOrder>(colonist);
+		return held != nullptr && held->underWay && task.chain.active() && task.chain.entryKind == ChainEntryKind::Order &&
+			   !runsAnOrderOrEpisodeNotHeld(colonist, task);
 	}
 
 	AIDecisionSystem::OrderRefusal
