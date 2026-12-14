@@ -459,11 +459,22 @@ namespace construction {
 				}
 				for (const std::size_t partnerIndex : scene.wallsOnFoundation(neighbourId)) {
 					const StandingWall& partner = scene.walls[partnerIndex];
+					// A free end closes against a wall's side where it can: flush along an edge, within reach, its foot on
+					// the wall or level with an end.
+					const std::int64_t	   sideReach = (wall.half + kSafetyMm) + (kSafetyMm + partner.half) + kSeamSlackMm;
+					std::optional<Vec2i64> sideFoot;
+					if (flushAlongAnEdge(partner, neighbour.ring) &&
+						geometry::withinDistanceOfSegment(endPoint, partner.start, partner.end, sideReach)) {
+						sideFoot = footOnPartner(endPoint, partner.start, partner.end);
+					}
 					for (const bool partnerAtStart : {true, false}) {
-						const Vec2i64 partnerEnd = partnerAtStart ? partner.start : partner.end;
-						const Vec2i64 partnerOther = partnerAtStart ? partner.end : partner.start;
-						if (dot(partnerEnd - endPoint, outward).sign() <= 0 ||
-							againstEnd(endPoint, partnerEnd, partnerOther) == AgainstEnd::Short) {
+						const Vec2i64	 partnerEnd = partnerAtStart ? partner.start : partner.end;
+						const Vec2i64	 partnerOther = partnerAtStart ? partner.end : partner.start;
+						const AgainstEnd against = againstEnd(endPoint, partnerEnd, partnerOther);
+						// End to end with an end it stands past, or one it is level with where it cannot close against
+						// the side instead.
+						if (dot(partnerEnd - endPoint, outward).sign() <= 0 || against == AgainstEnd::Short ||
+							(against == AgainstEnd::Level && sideFoot)) {
 							continue;
 						}
 						const std::int64_t			 reach = (wall.half + kSafetyMm) + (partner.half + kSafetyMm) + kSeamSlackMm;
@@ -479,20 +490,12 @@ namespace construction {
 							 .partnerEnd = partnerAtStart ? partner.startVertex : partner.endVertex}
 						);
 					}
-					if (!flushAlongAnEdge(partner, neighbour.ring)) {
-						continue;
-					}
-					const std::int64_t reach = (wall.half + kSafetyMm) + (kSafetyMm + partner.half) + kSeamSlackMm;
-					if (!geometry::withinDistanceOfSegment(endPoint, partner.start, partner.end, reach)) {
-						continue;
-					}
-					const std::optional<Vec2i64> foot = footOnPartner(endPoint, partner.start, partner.end);
-					if (!foot) {
+					if (!sideFoot) {
 						continue;
 					}
 					consider(
-						{.distanceSquared = dot(*foot - endPoint, *foot - endPoint),
-						 .target = *foot,
+						{.distanceSquared = dot(*sideFoot - endPoint, *sideFoot - endPoint),
+						 .target = *sideFoot,
 						 .shape = SeamClosureShape::EndToWallSide,
 						 .partner = partnerIndex}
 					);
@@ -520,6 +523,15 @@ namespace construction {
 			} else {
 				for (const Vec2i64& corner : cap) {
 					points.push_back(footOnLine(corner, partner.start, partner.end));
+				}
+				// A foot at the partner's end: its cap's corners too, so the hull bevels the corner as end to end does
+				// and the partner's band stands proud of it nowhere.
+				for (const auto& [partnerEnd, partnerOther] : {std::pair{partner.start, partner.end}, std::pair{partner.end, partner.start}}) {
+					if (best->target == partnerEnd) {
+						for (const Vec2i64& corner : capCorners(partnerEnd, partnerOther, partner.half)) {
+							points.push_back(corner);
+						}
+					}
 				}
 			}
 			return SeamClosure{

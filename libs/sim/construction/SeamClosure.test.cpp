@@ -720,8 +720,9 @@ namespace {
 	// of it, whatever the two walls' thicknesses and wherever B slides along the seam. Every free end closes but one past
 	// the lone seam wall's end, and the fill and the bands cover every ray from the end to the neighbour's wall. With A
 	// walled whole an end to end closure takes the corner's wall in line with the free one, never the seam wall. Level,
-	// with the thicknesses alike, it closes end to end with the wall in line, or with the lone seam wall's end. Wherever
-	// it closes on the lone seam wall's end, the fill meets that wall's band end whole. The same at every turn.
+	// with the thicknesses alike, it closes end to end with the wall in line, or against the lone seam wall's side with
+	// the foot at its end. Wherever it closes on the lone seam wall's end, the fill meets that wall's band end
+	// whole. The same at every turn.
 	TEST_F(SeamCornerTest, AWallEndBesideTheNeighboursCornerClosesWithNoNotchAtEveryTurn) {
 		std::vector<Layout> layouts;
 		for (const bool seamWallAlone : {false, true}) {
@@ -775,12 +776,16 @@ namespace {
 					if (!layout.seamWallAlone && closure->shape == SeamClosureShape::EndToEnd) {
 						EXPECT_NE(closure->partner, seamWall) << "end to end with the wall in line";
 					}
-					if (level) {
-						EXPECT_EQ(closure->shape, SeamClosureShape::EndToEnd);
-						EXPECT_EQ(closure->partner == seamWall, layout.seamWallAlone);
-					}
 					const WallSegment& seamSegment = *world.getSegment(seamWall);
 					const Vec2i64&	   linkEnd = closure->links.front().to;
+					if (level) {
+						EXPECT_EQ(closure->shape, layout.seamWallAlone ? SeamClosureShape::EndToWallSide : SeamClosureShape::EndToEnd);
+						EXPECT_EQ(closure->partner == seamWall, layout.seamWallAlone);
+						if (layout.seamWallAlone) {
+							EXPECT_TRUE(linkEnd == world.getVertex(seamSegment.v0)->pos || linkEnd == world.getVertex(seamSegment.v1)->pos)
+								<< "the foot at the seam wall's end";
+						}
+					}
 					if (layout.seamWallAlone &&
 						(linkEnd == world.getVertex(seamSegment.v0)->pos || linkEnd == world.getVertex(seamSegment.v1)->pos)) {
 						EXPECT_TRUE(fillMeetsTheWholeEnd(*closure, seamWall, linkEnd)) << "a step at the seam wall's end";
