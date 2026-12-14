@@ -1783,6 +1783,46 @@ namespace queries::test {
 
 	// A query that draws places draws what it draws asked alone, from the same seed, after another query of the decision
 	// walked the memory it also reads: no walk draws, and the draws are never shared.
+	// A decision's ask draws a query's points once for the creature at its spot: the query asked again in the decision
+	// answers from the same points and draws nothing; the next decision, another spot, or an ask outside a decision draws
+	// afresh.
+	TEST_F(QueriesTest, AQueryAskedAgainInOneDecisionAnswersFromItsFirstDraw) {
+		load(
+			R"(<chain id="relieve"><go query="spot"/></chain>
+			<query id="spot"><from place="around" radius="20" count="16"/><weigh fact="distance" by="-1"/></query>)"
+		);
+		std::mt19937 generator(11);
+		world.generator = &generator;
+		QueryRequest asked = request("spot");
+		asked.alternates = 15;
+		asked.decisionDraws = true;
+		const auto pointsOf = [&](const QueryRequest& ask) {
+			std::vector<glm::vec2> points;
+			for (const QueryCandidate& candidate : run(ask).ranked) {
+				points.push_back(candidate.position);
+			}
+			return points;
+		};
+
+		evaluator->beginDecision();
+		const std::vector<glm::vec2> first = pointsOf(asked);
+		ASSERT_EQ(first.size(), 16U);
+		std::mt19937 reference(11);
+		reference.discard(32);
+		EXPECT_EQ(pointsOf(asked), first) << "asked again in the decision";
+		std::mt19937 afterFirst = generator;
+		EXPECT_EQ(afterFirst(), reference()) << "the second ask drew nothing";
+
+		QueryRequest elsewhere = asked;
+		elsewhere.position = {3.0F, 0.0F};
+		EXPECT_NE(pointsOf(elsewhere), first) << "another spot draws its own";
+		QueryRequest outside = asked;
+		outside.decisionDraws = false;
+		EXPECT_NE(pointsOf(outside), first) << "an ask outside a decision draws afresh";
+		evaluator->beginDecision();
+		EXPECT_NE(pointsOf(asked), first) << "the next decision draws afresh";
+	}
+
 	TEST_F(QueriesTest, AQueryThatDrawsPlacesDrawsAsItDoesAlone) {
 		load(
 			R"(<chain id="wander"><go query="water_or_ring"/></chain>

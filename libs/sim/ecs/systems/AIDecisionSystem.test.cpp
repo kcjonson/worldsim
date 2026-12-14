@@ -763,6 +763,27 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(walker)->reason, "Digestion at 25% (6m away)");
 	}
 
+	// Bladder and Digestion both below seek with nothing known: the three relief chains ask one query, which draws its
+	// points once in the decision, so they tie and the relief for both wins, for every colonist, each decision drawing its
+	// own points.
+	TEST_F(AIDecisionSystemTest, ColonistsNeedingBothRelieveOnceForBothWhateverTheirDraw) {
+		std::vector<EntityID> colonists;
+		for (int index = 0; index < 30; ++index) {
+			const auto colonist = createHuman({static_cast<float>(index) * 50.0F, 0.0F});
+			setNeedValue(colonist, "bladder", 25.0F);
+			setNeedValue(colonist, "digestion", 25.0F);
+			colonists.push_back(colonist);
+		}
+		world->update(0.016F);
+		std::set<std::pair<float, float>> offsets;
+		for (const EntityID colonist : colonists) {
+			EXPECT_TRUE(running(colonist, "human/relieve_both")) << colonist;
+			const glm::vec2 offset = getTask(colonist)->targetPosition - world->getComponent<Position>(colonist)->value;
+			offsets.emplace(offset.x, offset.y);
+		}
+		EXPECT_GT(offsets.size(), 1U) << "each decision draws its own points";
+	}
+
 	TEST_F(AIDecisionSystemTest, CriticalEnergyUsesGroundFallback) {
 		auto colonist = createHuman({0.0F, 0.0F});
 
@@ -6921,6 +6942,23 @@ namespace ecs::test {
 
 	// Both relief needs seek on one rung, Digestion the lower: the relief for both reads by need order, Bladder, as main's
 	// tied options did (Bladder before Digestion), not by the lower need.
+	// No latrine: both relief needs below seek take one relief for both at a spot drawn on the ground, one pile and no
+	// second trip.
+	TEST_F(ReliefOnArrivalTest, BothNeedsWithNoLatrineAreMetInOneReliefOnTheGround) {
+		const auto colonist = createActingColonist(kStart);
+		getNeeds(colonist)->get("bladder").value = 20.0F;
+		getNeeds(colonist)->get("digestion").value = 25.0F;
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "human/relieve_both"));
+		walkToTheEnd(colonist);
+		ASSERT_TRUE(performing(colonist, "human/relieve_both"));
+		finishAction(colonist);
+		EXPECT_FLOAT_EQ(need(colonist, "bladder"), 100.0F);
+		EXPECT_FLOAT_EQ(need(colonist, "digestion"), 100.0F);
+		EXPECT_EQ(started, std::vector<std::string>{"human/relieve_both"});
+		EXPECT_EQ(piles(), 1);
+	}
+
 	TEST_F(ReliefOnArrivalTest, TheReliefForBothReadsAsBladderWhicheverNeedIsLower) {
 		const auto colonist = createRelieving();
 		getNeeds(colonist)->get("bladder").value = 25.0F;

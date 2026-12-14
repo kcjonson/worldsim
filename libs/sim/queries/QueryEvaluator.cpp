@@ -433,6 +433,11 @@ namespace queries {
 	}
 
 	void QueryEvaluator::beginDecision() {
+		clearWalks();
+		drawnUsed = 0;
+	}
+
+	void QueryEvaluator::clearWalks() {
 		memo.creature = ecs::kInvalidEntity;
 		memo.memory = nullptr;
 		memo.used = 0;
@@ -1493,7 +1498,7 @@ namespace queries {
 			CandidateMemo& memo = evaluator.memo;
 			if (memo.creature != request.creature || memo.memory != &memory || memo.memoryVersion != memory.worldEntityVersion ||
 				memo.position != request.position) {
-				evaluator.beginDecision();
+				evaluator.clearWalks();
 				memo.creature = request.creature;
 				memo.memory = &memory;
 				memo.memoryVersion = memory.worldEntityVersion;
@@ -1713,6 +1718,35 @@ namespace queries {
 			return joined(point) && world.navigation->discFitsAt(point, request.agentRadius);
 		}
 
+		/// The points `source` drew earlier in the decision for this creature at this spot, when the request is a decision's;
+		/// otherwise, and for the first such ask, an empty list the draw fills.
+		std::vector<glm::vec2>& drawnPointsFor(const SourcePlan& source) {
+			std::vector<DrawnPoints>& drawn = evaluator.drawn;
+			const std::size_t		  query = request.query.index;
+			if (request.decisionDraws) {
+				for (std::size_t index = 0; index < evaluator.drawnUsed; ++index) {
+					DrawnPoints& kept = drawn[index];
+					if (kept.creature == request.creature && kept.query == query && kept.row == source.row && kept.position == request.position) {
+						return kept.points;
+					}
+				}
+			}
+			// An ask outside a decision keeps nothing: it draws into the slot past the decision's, which the next one reuses.
+			if (evaluator.drawnUsed == drawn.size()) {
+				drawn.emplace_back();
+			}
+			DrawnPoints& fresh = drawn[evaluator.drawnUsed];
+			fresh.creature = request.creature;
+			fresh.query = query;
+			fresh.row = source.row;
+			fresh.position = request.position;
+			fresh.points.clear();
+			if (request.decisionDraws) {
+				++evaluator.drawnUsed;
+			}
+			return fresh.points;
+		}
+
 		void considerPlaces(const SourcePlan& source, bool fallbackPhase) {
 			if (source.source == assets::CandidateSource::PlaceHere) {
 				consider(directCandidate(CandidateKind::Place, source, fallbackPhase, request.position), nullptr);
@@ -1725,10 +1759,15 @@ namespace queries {
 			}
 			// Another draw is other points, so a batch passed over is no reason to wait: nothing it read stamps the next.
 			waitable = false;
+			std::vector<glm::vec2>& points = drawnPointsFor(source);
 			for (int index = 0; index < source.count; ++index) {
-				const float		angle = unitDraw(*world.generator) * 2.0F * std::numbers::pi_v<float>;
-				const float		distance = source.minRadius + unitDraw(*world.generator) * (source.radius - source.minRadius);
-				const glm::vec2 point = request.position + glm::vec2{std::cos(angle) * distance, std::sin(angle) * distance};
+				// A point the decision drew already for this ask is taken again, so the generator is not drawn for it.
+				if (static_cast<std::size_t>(index) == points.size()) {
+					const float angle = unitDraw(*world.generator) * 2.0F * std::numbers::pi_v<float>;
+					const float distance = source.minRadius + unitDraw(*world.generator) * (source.radius - source.minRadius);
+					points.push_back(request.position + glm::vec2{std::cos(angle) * distance, std::sin(angle) * distance});
+				}
+				const glm::vec2 point = points[static_cast<std::size_t>(index)];
 				if (!discFits(point)) {
 					continue;
 				}

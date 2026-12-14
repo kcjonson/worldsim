@@ -1,7 +1,7 @@
 # Scenario 23: Colonists relieve themselves
 
 **Status:** ready  
-**Last verified:** 2026-11-20
+**Last verified:** 2026-12-13
 
 A colonist low on Bladder or Digestion picks a spot on the ground off the water, the best of 16 drawn within
 20 m of him, relieves himself
