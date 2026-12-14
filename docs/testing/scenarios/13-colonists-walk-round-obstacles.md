@@ -1,7 +1,7 @@
 # Scenario 13: colonists walk round obstacles
 
 **Status:** ready  
-**Last verified:** 2026-11-12, steps 6 and 8 rewritten and run 2026-11-13, step 11 added 2026-12-04 and its wandering part (from setting his needs on) run that day
+**Last verified:** 2026-11-12, steps 6 and 8 rewritten and run 2026-11-13, step 11 added 2026-12-04 and its wandering part (from setting his needs on) run that day, steps 13 and 14 added and run 2026-12-14
 
 A colonist walks into fresh dense ground and goes round the obstacles, and panning the camera away
 changes nothing. The nav mesh ends at the meshed area, the union of every mover's limit, and grows as they walk. Spec: [nav-mesh-variable-resolution.md](../../technical/nav-mesh-variable-resolution.md)
@@ -25,5 +25,6 @@ Build `world-sim` (RelWithDebInfo), launch it with `--background --no-settings` 
 10. Turn reveal on (the loop's middle is unseen). Walk Bob in a loop of about 100 m across that starts and ends on the walked band, then across the middle of the loop: the loop leaves an unmeshed hole, and walking across it fills it.
 11. Press N to hide the overlay and click Release in Bob's panel. Set each of his needs to 100 (`curl.exe "http://127.0.0.1:8081/api/dev/need?colonist=<BID>&need=<id>&value=100"` for each id in his `needs`) and give him a berry (`...api/dev/give?material=Berry&n=1&where=colonist`), so nothing but wandering is left to him, and poll `what=colonists` for 30 s: he takes short walks of 2.4 to 8 m round where he stands, a moment's pause between them, never into a trunk. His card reads "Wandering"; press T: the task list's "Selected:" line reads "All needs satisfied", and the queue shows `[Idle] All needs satisfied - score 0`.
 12. Right-click a spot about 40 m from Bob, and while he walks read his position (`what=colonists`) and `...camera&x=<x>&y=<y>&zoom=12` with what it gave: his legs and arms swing over his yellow selection outline, which stays behind him.
-13. Click Draft again. Lay a free-standing wall 10 m long at a slant beside him (`...api/dev/walls?pts=<BX+2>,<BY>;<BX+7>,<BY+8.66>&close=0`), then right-click on one side of its lower end and on the other, 1.5 m off it, four times each way: he goes round the end and stops on the marker every time, never standing still just past the wall.
-14. `curl.exe "http://127.0.0.1:8081/api/control?action=exit"`.
+13. Click Draft in Bob's panel again and read his `x` and `y` as BX, BY. Lay a built wall 10 m long from 2 m east of him at a slant: `curl.exe "http://127.0.0.1:8081/api/dev/walls?pts=<BX+2>,<BY>;<BX+7>,<BY+8.66>&close=0"`: it answers `"committed":1`, and the wall stands built, free at both ends, its far end at <BX+7>,<BY+8.66>.
+14. Walk him round the wall's far end. The two points are 1.5 m to either side of the wall, level with a spot on it 1 m short of its far end: P1 at <BX+5.2>,<BY+8.54> and P2 at <BX+7.8>,<BY+7.04>. Order him to a point with `...camera&x=<x>&y=<y>&zoom=3` and a right-click at the middle of the window. Order him to P1 and wait until he stands there; the count starts from there. Then order P2, P1, and so on, four times each way: each time he goes round the far end and stops on the marker, and his `what=colonists` entry reads `"movement":{"active":false`. He never stands just past the wall's end with `movement.active` still true.
+15. `curl.exe "http://127.0.0.1:8081/api/control?action=exit"`.

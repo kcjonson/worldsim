@@ -43,8 +43,8 @@ namespace {
 
 	// Build a built wall segment (every created sub-segment marked Built). Mirrors
 	// NavigationSystem.test.cpp's helper.
-	SegmentId buildWall(ConstructionWorld& cw, Vec2i64 a, Vec2i64 b) {
-		SegmentCommitResult r = cw.commitSegment(a, b, "Wood", "Standard", kInvalidFoundation, cw.version());
+	SegmentId buildWall(ConstructionWorld& cw, Vec2i64 a, Vec2i64 b, const char* thicknessPreset = "Standard") {
+		SegmentCommitResult r = cw.commitSegment(a, b, "Wood", thicknessPreset, kInvalidFoundation, cw.version());
 		EXPECT_TRUE(r.ok());
 		for (SegmentId id : r.createdSegments) {
 			cw.setSegmentState(id, FoundationState::Built);
@@ -54,14 +54,16 @@ namespace {
 
 	// Standard "Standard" Wood preset half-thickness in meters, read from config so
 	// the asserts track the real band, not a hard-coded guess.
-	float standardHalfThicknessMeters() {
-		const auto* preset = ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
+	float halfThicknessMeters(const char* thicknessPreset) {
+		const auto* preset = ConstructionRegistry::Get().getThicknessPreset("Wood", thicknessPreset);
 		if (preset == nullptr) {
-			ADD_FAILURE() << "Wood/Standard thickness preset missing from config";
+			ADD_FAILURE() << "Wood/" << thicknessPreset << " thickness preset missing from config";
 			return 0.1F; // safe fallback so the test fails cleanly instead of dereferencing null
 		}
 		return static_cast<float>(preset->halfThicknessMm) / 1000.0F;
 	}
+
+	float standardHalfThicknessMeters() { return halfThicknessMeters("Standard"); }
 
 	// Distance from point p to the infinite line through a..b (the wall centerline).
 	float distToCenterline(glm::vec2 p, glm::vec2 a, glm::vec2 b) {
@@ -236,64 +238,91 @@ TEST_F(WallCollisionSystemTest, CornerWedgeClearsBothWalls) {
 	EXPECT_GT(pos->value.y, 0.0F);
 }
 
-// Past a wall's free end the band is its flat cap, as the navmesh meshes it and the game draws it: an agent
-// there is held his radius off the cap, not half the thickness plus his radius off the end's vertex.
+namespace {
+	// The wall the free-end tests stand at, from (0,0) to (4,0) m. A point given beside its start is mirrored
+	// across x = 2 to stand beside its end.
+	constexpr float kWallLengthMeters = 4.0F;
+	glm::vec2		atWallEnd(glm::vec2 besideStart, bool byTheEnd) {
+		  return byTheEnd ? glm::vec2{kWallLengthMeters - besideStart.x, besideStart.y} : besideStart;
+	}
+} // namespace
+
+// Past a wall's free end, either end and either thickness, the band is its flat cap, as the navmesh meshes it
+// and the game draws it: an agent there is held his radius off the cap, not half the thickness plus his radius
+// off the end's vertex.
 TEST_F(WallCollisionSystemTest, FreeEndHoldsTheAgentHisRadiusOffTheFlatCap) {
-	ConstructionWorld cw;
-	buildWall(cw, {0, 0}, {4000, 0});
+	constexpr float kRadiusMeters = 0.3F;
+	for (const char* preset : {"Standard", "Heavy"}) {
+		for (const bool byTheEnd : {false, true}) {
+			SCOPED_TRACE(std::string(preset) + (byTheEnd ? ", free end" : ", free start"));
+			ConstructionWorld cw;
+			buildWall(cw, {0, 0}, {4000, 0}, preset);
 
-	World			world;
-	const float		radius = 0.3F;
-	const float		half   = standardHalfThicknessMeters();
-	const glm::vec2 offTheCap{-0.2F, half};
-	EntityID		atTheCorner = spawnAgent(world, offTheCap, radius);
-	EntityID		leftAlone	= spawnAgent(world, {-0.32F, 0.0F}, radius);
+			World		world;
+			const float half		= halfThicknessMeters(preset);
+			EntityID	atTheCorner = spawnAgent(world, atWallEnd({-0.2F, half}, byTheEnd), kRadiusMeters);
+			const glm::vec2 roundEndHolds = atWallEnd({-0.32F, 0.0F}, byTheEnd);
+			EntityID		leftAlone	  = spawnAgent(world, roundEndHolds, kRadiusMeters);
 
-	auto& sys = world.registerSystem<WallCollisionSystem>();
-	sys.setConstructionWorld(&cw);
-	sys.update(0.0F);
+			auto& sys = world.registerSystem<WallCollisionSystem>();
+			sys.setConstructionWorld(&cw);
+			sys.update(0.0F);
 
-	const glm::vec2 pushed = world.getComponent<Position>(atTheCorner)->value;
-	EXPECT_NEAR(glm::distance(pushed, {0.0F, half}), radius, 1e-3F) << "his radius off the cap's corner";
-	EXPECT_NEAR(pushed.y, half, 1e-3F) << "straight out from the cap";
-	EXPECT_FLOAT_EQ(world.getComponent<Position>(leftAlone)->value.x, -0.32F) << "clear of the cap, inside the old round end";
+			const glm::vec2 pushed = world.getComponent<Position>(atTheCorner)->value;
+			EXPECT_NEAR(glm::distance(pushed, atWallEnd({0.0F, half}, byTheEnd)), kRadiusMeters, 1e-3F) << "his radius off the cap's corner";
+			EXPECT_NEAR(pushed.y, half, 1e-3F) << "straight out from the cap";
+			EXPECT_FLOAT_EQ(world.getComponent<Position>(leftAlone)->value.x, roundEndHolds.x) << "clear of the cap, though a round end would hold him";
+		}
+	}
 }
 
 // A route round a wall's free end, as one was planned in the game: its corner past the cap is 0.23 m from the
 // cap, within the colonist's radius of it, as the string-pull leaves a corner at an oblique edge. Walking it at
-// 60 frames a second he is held off the corner by the wall and still rounds it, and arrives. An end held
-// round, half the thickness plus his radius off its vertex, would hold him 0.153 m from that corner, outside
-// the 0.15 m at which a corner counts as rounded, steering straight into the push for good.
+// 60 frames a second he is held off the corner by the wall and still rounds it, and arrives, round either end
+// and at either thickness. An end held round, half the thickness plus his radius off its vertex, would hold him
+// 0.153 m from that corner at the Standard thickness, outside the 0.15 m at which a corner counts as rounded,
+// steering straight into the push for good.
 TEST_F(WallCollisionSystemTest, RouteRoundAFreeEndArrives) {
-	ConstructionWorld cw;
-	buildWall(cw, {0, 0}, {4000, 0});
-
-	World world;
-	world.registerSystem<TimeSystem>(testPlanetClock());
-	world.registerSystem<MovementSystem>();
-	world.registerSystem<PhysicsSystem>();
-	world.registerSystem<WallCollisionSystem>().setConstructionWorld(&cw);
-
-	const glm::vec2 start{1.42F, -1.43F};
-	const glm::vec2 goal{0.65F, 1.38F};
-	EntityID		colonist = spawnAgent(world, start, 0.3F);
-	world.addComponent<Velocity>(colonist, Velocity{{0.0F, 0.0F}});
-	world.addComponent<MovementTarget>(colonist, MovementTarget{goal, 2.0F, true});
-	NavPath route;
-	route.waypoints = {start, {-0.118F, -0.376F}, {-0.236F, -0.285F}, {-0.228F, -0.096F}, {-0.067F, 0.393F}, goal};
-	route.current	= 1;
-	route.valid		= true;
-	world.addComponent<NavPath>(colonist, route);
-
+	constexpr float kRadiusMeters = 0.3F;
 	constexpr float kFrameSeconds = 1.0F / 60.0F;
 	constexpr int	kFrames		  = 300;
-	for (int frame = 0; frame < kFrames && world.getComponent<MovementTarget>(colonist)->active; ++frame) {
-		world.update(kFrameSeconds);
+	for (const char* preset : {"Standard", "Heavy"}) {
+		for (const bool byTheEnd : {false, true}) {
+			SCOPED_TRACE(std::string(preset) + (byTheEnd ? ", free end" : ", free start"));
+			ConstructionWorld cw;
+			buildWall(cw, {0, 0}, {4000, 0}, preset);
+
+			World world;
+			world.registerSystem<TimeSystem>(testPlanetClock());
+			world.registerSystem<MovementSystem>();
+			world.registerSystem<PhysicsSystem>();
+			world.registerSystem<WallCollisionSystem>().setConstructionWorld(&cw);
+
+			const glm::vec2 start = atWallEnd({1.42F, -1.43F}, byTheEnd);
+			const glm::vec2 goal  = atWallEnd({0.65F, 1.38F}, byTheEnd);
+			EntityID		colonist = spawnAgent(world, start, kRadiusMeters);
+			world.addComponent<Velocity>(colonist, Velocity{{0.0F, 0.0F}});
+			world.addComponent<MovementTarget>(colonist, MovementTarget{goal, 2.0F, true});
+			NavPath route;
+			route.waypoints = {start,
+							   atWallEnd({-0.118F, -0.376F}, byTheEnd),
+							   atWallEnd({-0.236F, -0.285F}, byTheEnd),
+							   atWallEnd({-0.228F, -0.096F}, byTheEnd),
+							   atWallEnd({-0.067F, 0.393F}, byTheEnd),
+							   goal};
+			route.current = 1;
+			route.valid	  = true;
+			world.addComponent<NavPath>(colonist, route);
+
+			for (int frame = 0; frame < kFrames && world.getComponent<MovementTarget>(colonist)->active; ++frame) {
+				world.update(kFrameSeconds);
+			}
+			const glm::vec2 stoodAt = world.getComponent<Position>(colonist)->value;
+			EXPECT_FALSE(world.getComponent<MovementTarget>(colonist)->active)
+				<< "stood at (" << stoodAt.x << ", " << stoodAt.y << ") steering for waypoint " << world.getComponent<NavPath>(colonist)->current;
+			EXPECT_LT(glm::distance(stoodAt, goal), MovementSystem::kArrivalMeters);
+		}
 	}
-	const glm::vec2 at = world.getComponent<Position>(colonist)->value;
-	EXPECT_FALSE(world.getComponent<MovementTarget>(colonist)->active)
-		<< "stood at (" << at.x << ", " << at.y << ") steering for waypoint " << world.getComponent<NavPath>(colonist)->current;
-	EXPECT_LT(glm::distance(at, goal), MovementSystem::kArrivalMeters);
 }
 
 // update() with no construction world wired is a safe no-op.

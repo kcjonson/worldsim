@@ -120,7 +120,7 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 					continue;
 				}
 
-				p = band.band.heldOut(p, r);
+				p += band.band.offsetClear(p, r);
 			}
 
 			pos.value = p;

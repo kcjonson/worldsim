@@ -1941,9 +1941,6 @@ namespace world_sim {
 				out << (index > 0 ? "," : "") << "[" << route->waypoints[index].x << "," << route->waypoints[index].y << "]";
 			}
 			out << "]";
-			if (m_ctx.navigation != nullptr) {
-				out << ",\"navGeneration\":" << m_ctx.navigation->generation();
-			}
 			if (!route->done()) {
 				const glm::vec2 next = route->waypoints[route->current];
 				out << ",\"next\":[" << next.x << "," << next.y << "]";
@@ -1967,7 +1964,11 @@ namespace world_sim {
 
 	void DevCommandHandler::serializeColonists(std::ostringstream& out) {
 		const auto& time = m_ctx.world->getSystem<ecs::TimeSystem>();
-		out << "{\"colonists\":[";
+		out << "{";
+		if (m_ctx.navigation != nullptr) {
+			out << "\"navGeneration\":" << m_ctx.navigation->generation() << ",";
+		}
+		out << "\"colonists\":[";
 		bool first = true;
 		for (auto [entity, colonist, pos, needs, mood] : m_ctx.world->view<ecs::Colonist, ecs::Position, ecs::NeedsComponent, ecs::Mood>()) {
 			out << (first ? "" : ",");

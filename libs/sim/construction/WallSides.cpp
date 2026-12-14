@@ -161,9 +161,8 @@ namespace construction {
 		if (first == nullptr || second == nullptr || halfThickness <= 0.0F) {
 			return std::nullopt;
 		}
-		const auto freeAt = [&](VertexId vertex) {
-			const std::vector<SegmentId> joined = world.segmentsOfVertex(vertex);
-			return std::none_of(joined.begin(), joined.end(), [&](SegmentId other) {
+		const auto freeAt = [&](const Vertex& vertex) {
+			return std::none_of(vertex.segments.begin(), vertex.segments.end(), [&](SegmentId other) {
 				const WallSegment* wall = world.getSegment(other);
 				return other != segment.id && wall != nullptr && isBuilt(*wall);
 			});
@@ -172,8 +171,8 @@ namespace construction {
 			.start				 = toMeters(first->pos),
 			.end				 = toMeters(second->pos),
 			.halfThicknessMeters = halfThickness,
-			.freeStart			 = freeAt(segment.v0),
-			.freeEnd			 = freeAt(segment.v1),
+			.freeStart			 = freeAt(*first),
+			.freeEnd			 = freeAt(*second),
 		};
 	}
 

@@ -37,16 +37,16 @@ namespace construction {
 		const glm::vec2 run		   = end - start;
 		const float		length	   = glm::length(run);
 		if (length <= 0.0F) {
-			return {.point = centreline, .depth = halfThicknessMeters, .alongOut = {0.0F, 0.0F}};
+			return {.point = centreline, .depth = halfThicknessMeters};
 		}
 		const glm::vec2 direction = run / length;
-		const float		along	  = glm::dot(position - start, direction);
+		const glm::vec2 across{-direction.y, direction.x};
+		const float		along = glm::dot(position - start, direction);
 		if ((along < 0.0F && freeStart) || (along > length && freeEnd)) {
-			const glm::vec2 across{-direction.y, direction.x};
-			const float		offCentre = std::clamp(glm::dot(position - centreline, across), -halfThicknessMeters, halfThicknessMeters);
-			return {.point = centreline + across * offCentre, .depth = 0.0F, .alongOut = along < 0.0F ? -direction : direction};
+			const float offCentre = std::clamp(glm::dot(position - centreline, across), -halfThicknessMeters, halfThicknessMeters);
+			return {.point = centreline + across * offCentre, .depth = 0.0F, .outwardOnBody = along < 0.0F ? -direction : direction};
 		}
-		return {.point = centreline, .depth = halfThicknessMeters, .alongOut = {0.0F, 0.0F}};
+		return {.point = centreline, .depth = halfThicknessMeters, .outwardOnBody = across};
 	}
 
 	bool WallBand::overlaps(glm::vec2 position, float radiusMeters) const {
@@ -54,24 +54,18 @@ namespace construction {
 		return glm::distance(position, nearest.point) < nearest.depth + radiusMeters;
 	}
 
-	glm::vec2 WallBand::heldOut(glm::vec2 position, float radiusMeters) const {
+	glm::vec2 WallBand::offsetClear(glm::vec2 position, float radiusMeters) const {
 		const Nearest	nearest	  = nearestOfBody(position);
 		const glm::vec2 outward	  = position - nearest.point;
 		const float		distance  = glm::length(outward);
 		const float		clearance = nearest.depth + radiusMeters;
 		if (distance >= clearance) {
-			return position;
+			return {0.0F, 0.0F};
 		}
 		if (distance > kOnTheLineMeters) {
-			return nearest.point + outward * (clearance / distance);
+			return outward * ((clearance - distance) / distance);
 		}
-		// On the cap: straight out along the wall. On the centreline: a fixed side, so the push repeats.
-		const glm::vec2 run		  = end - start;
-		const float		length	  = glm::length(run);
-		const glm::vec2 fallback = nearest.alongOut != glm::vec2{0.0F, 0.0F} ? nearest.alongOut
-								   : length > 0.0F						   ? glm::vec2{-run.y / length, run.x / length}
-																		   : glm::vec2{1.0F, 0.0F};
-		return nearest.point + fallback * clearance;
+		return nearest.outwardOnBody * clearance - outward;
 	}
 
 	glm::vec2 WallBand::stepOut(glm::vec2 position, float radiusMeters, glm::vec2 outward) const {
