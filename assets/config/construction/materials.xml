@@ -31,7 +31,7 @@
 
   NOTE: All numeric values are starter estimates pending design tuning.
   Exact cost/work rates depend on the haul logistics decision (bulk containers,
-  carry capacity) and playtesting. See open question #2 in building-construction.md.
+  carry capacity) and playtesting.
 -->
 <ConstructionMaterials>
 
@@ -84,8 +84,8 @@
     The per-area rates (costRatePerSquareMeter etc.) come from the Foundation block above
     for materials that appear in both sections. The merger happens at load time.
 
-    NOTE: All preset values are starter estimates pending design tuning. See open question
-    #2 in building-construction.md for the haul-logistics dependency that affects cost rates.
+    NOTE: All preset values are starter estimates pending design tuning. Cost rates depend on how
+    materials are hauled (bulk containers, carry capacity).
   -->
   <Wall>
 

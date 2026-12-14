@@ -4,7 +4,7 @@
 
 ## Design Pillars
 
-1. **Freeform, not grid-bound.** Buildings are drawn polygons on the map with no relation to terrain tiles. Straight lines only in v1; curves may come later.
+1. **Freeform, not grid-bound.** Buildings are drawn polygons on the map with no relation to terrain tiles. Straight lines only.
 2. **Real-world construction order.** Foundation first, then walls, then openings. Each step is a blueprint that colonists supply with materials and then build with work.
 3. **Materials matter.** Every structure is made *of* something, and the material drives appearance, insulation, flammability, beauty, hit points, movement speed (floors), cost, and work. All material data is config-driven.
 4. **Work builds things, not materials.** Materials are a prerequisite. Construction progress comes from colonist work at the site, and the visuals literally render work invested.
@@ -35,13 +35,13 @@ All user-facing and config distances are real-world units: meters and square met
 
 A foundation is required to build a building, as in the real world. Terrain is flat (no height shown during gameplay, like RimWorld), so foundations are not about leveling; they are the structural prerequisite and the floor. The foundation material is the visible floor surface and contributes look, insulation, flammability, and beauty to the building and its rooms.
 
-Floor surfaces also affect movement speed: a built foundation is faster to walk on than rough ground. Foundations carry a speed modifier, as every surface will.
+Floor surfaces also affect movement speed: a built foundation is faster to walk on than rough ground. Every surface in the game carries a speed modifier; a foundation's comes from its material.
 
 Flooring overlays (a different surface laid on top of the foundation) are out of scope; foundation material is what you walk on.
 
 ### Materials
 
-V1: **wood** and **stone**. A foundation is one material throughout; no mixed-material foundations. Each material defines, in config:
+**Wood** and **stone**. A foundation is one material throughout; no mixed-material foundations. Each material defines, in config:
 
 - Material cost per m²
 - Work per m²
@@ -64,7 +64,7 @@ Committing the shape (Rectangle's second corner, Freeform's close) creates the f
 
 **Why these exist:** pathfinding. Without them, freeform drawing produces slivers, knife-edge corners, and near-touching edges, exactly the pockets that trap wandering entities and enable bait exploits. The constraints guarantee that everything the tools produce is either solid and closed, or open by at least the pathing clearance.
 
-All values live in the external construction config (see Config surface), so tuning never touches code. The pathing clearance constant (**0.7 m**, a colonist body plus working room) is the root from which the distance constraints derive. Clearance assumes colonists; larger animals exist in the future but are not sized for here. Violations colorize the preview red and block the click.
+All values live in the external construction config (see Config surface), so tuning never touches code. The pathing clearance constant (**0.7 m**, a colonist body plus working room) is the root from which the distance constraints derive. Clearance assumes colonists; larger animals are not sized for here. Violations colorize the preview red and block the click.
 
 | Constraint | Rule | Value |
 |------------|------|------------------|
@@ -76,7 +76,7 @@ All values live in the external construction config (see Config surface), so tun
 | Maximum points | Soft cap to keep shapes sane | 32 |
 | Minimum area | No micro-foundations | 4 m² |
 | Clearance to other foundations | Either snapped exactly edge-to-edge (zero gap) or at least pathing clearance apart. Never a sliver between buildings | 1.0 m |
-| Holes | Donut foundations not supported in v1 | — |
+| Holes | Donut foundations not supported | — |
 | Terrain | Buildable ground only (no water, and that includes a stream narrow enough for colonists to wade across: nothing is built in a stream, so walls, stations, and storage refuse it too). Trees, rocks, and loose items don't block placement; they generate clear tasks | — |
 
 Concave shapes are fine. L-shapes, U-shapes, long halls: all valid as long as the constraints hold.
@@ -101,7 +101,7 @@ Drawn → Blueprint (editable) → Materials delivered → Under construction �
 
 1. **Blueprint.** Selectable, has an info panel (material, area, cost, work estimate, clear-task status). Its shape changes only through [Modify](#editing-modify); there is no vertex dragging. Cancel at any time; any delivered materials drop at the site.
 2. **Materials delivered.** The blueprint advertises material needs; colonists haul using standard haul chains. Delivered materials appear visually staged at the site (procedural piles along the perimeter). All materials must be delivered before build work starts.
-3. **Under construction.** Builders (Construction work type) work the site. Total work is computed from area × material work factor. Building skill affects speed only in v1 (no quality tiers). Multiple colonists can build simultaneously, spaced along the footprint (max concurrent builders scales with perimeter, config).
+3. **Under construction.** Builders (Construction work type) work the site. Total work is computed from area × material work factor. Building skill affects speed only (no quality tiers). Multiple colonists can build simultaneously, spaced along the footprint (max concurrent builders scales with perimeter, config).
 4. **Built.** The foundation is a walkable floor surface and a valid canvas for walls.
 
 ### Editing: Modify
@@ -136,7 +136,7 @@ Demolition is work, performed by builders, and refunds a configurable percentage
 
 Walls require a foundation. They can be **drawn** on a foundation blueprint or a built foundation, but colonists only **build** walls once the foundation beneath them is complete. Wall blueprints on an unbuilt foundation wait, and their hauling tasks activate when the foundation finishes.
 
-Freestanding walls, fences, and defensive perimeters on bare ground are a future, separate tool.
+Freestanding walls, fences, and defensive perimeters on bare ground are a separate tool, out of scope here.
 
 ### Materials and Thickness
 
@@ -218,7 +218,7 @@ Same pathfinding rationale as foundations. The open ground between two walls on 
 | Minimum clearance | Open ground between wall faces (thickness included) on one foundation is none or at least pathing clearance, at any angle (above) | 0.8 m face-to-face |
 | Overlap | Walls can't overlap other walls; they may only meet at junction points | none |
 | Containment | The wall's full thickness footprint must lie within the foundation | none |
-| Crossing | Drawing across an existing wall snaps to a junction on it rather than crossing (no X-crossings in v1; make two T-junctions) | none |
+| Crossing | Drawing across an existing wall snaps to a junction on it rather than crossing (no X-crossings; make two T-junctions) | none |
 | Opening clearance | An opening keeps its clearance from a wall junction whichever is placed first: a wall can't end on, or run through, a wall or vertex where it would leave a door or window nearer a junction than an opening may sit | none |
 | Seam | A wall on a foundation that meets another can't come within the clearance of a wall on the other ("doesn't meet the neighbour's wall"), at any angle, unless the gap between them is closed (above). A blueprint wall counts as built here | none |
 | Opening at a seam | A door or window can't sit, opening margin included, where a closure meets its wall: where the neighbour's wall end closes against it, along the stretch it runs back to back with the neighbour's wall, or at a corner closed against a neighbour's corner ("opens onto a wall"). Either order: a wall whose closure would meet an existing opening is refused ("an opening is in the way"). Blueprint walls and openings count as built here | none |
@@ -253,7 +253,7 @@ Rooms are an abstract concept, not clickable world objects. They are inspected t
 - Clicking a room while the overlay is active opens its **room info panel**: area (m²), bounding wall materials, opening count, average insulation, floor material, name.
 - With the overlay off, rooms have no click presence; clicks fall through to whatever structure or entity is under the cursor.
 
-Beyond the overlay, a room darkens its area ([Enclosed Look](#enclosed-look)) and has no other effect. Future: room types from contents, ownership, adjacency bonuses, material effects. See [Rooms](./rooms.md).
+Beyond the overlay, a room darkens its area ([Enclosed Look](#enclosed-look)) and has no other effect. Room types from contents, ownership, adjacency bonuses, and material effects are out of scope; see [Rooms](./rooms.md).
 
 ### Enclosed Look
 
@@ -294,7 +294,7 @@ Fixed widths per type:
 | Door | 0.9 m | Pathable by colonists |
 | Window | 0.6 m | Not pathable |
 
-Double doors and other widths can be added later as new types, not as stretchable assets.
+Double doors and other widths are new types, not stretchable assets.
 
 ### Constraints
 
@@ -307,7 +307,7 @@ Double doors and other widths can be added later as new types, not as stretchabl
 
 ### Materials and Properties
 
-Doors and windows have their own material choice (wood, stone... glass later for windows) and properties: hit points, insulation, flammability, beauty. A door in a wall affects the wall's effective insulation; a cheap door in a thick stone wall is the thermal hole you'd expect.
+Doors and windows have their own material choice (wood, stone...) and properties: hit points, insulation, flammability, beauty. A door in a wall affects the wall's effective insulation; a cheap door in a thick stone wall is the thermal hole you'd expect.
 
 Doors are pathable (there is no open/close simulation; open/close states, speed, and locking are out of scope). Windows block movement.
 
@@ -331,7 +331,7 @@ Blueprint placed
 
 - **Deliver all, then build.** Build work cannot start until the structure's full material requirement is on site. Staged materials are visible at the site.
 - **Work score.** Each structure's total work is computed from its size (area for foundations, length × thickness for walls, constants for openings) times the material's work factor. All config.
-- **Skill: speed only (v1).** Building skill scales work rate. Outcome is identical regardless of who builds. Quality tiers may layer in later.
+- **Skill: speed only.** Building skill scales work rate. Outcome is identical regardless of who builds. Quality tiers are out of scope.
 - **Multiple builders.** Concurrent builders allowed, capped by structure size (config), positioned around the work.
 - **Cancellation.** Cancel a blueprint at any stage before completion: delivered materials drop at the site, partial build work is lost.
 - **Task integration.** Hauling uses the standard haul chains ([Task Chains](../colonists/task-chains.md)); build tasks flow through the global task registry and work priorities like any other work.
@@ -398,13 +398,13 @@ Foundations, wall segments, openings, and a foundation's pending removal are fir
 **Click priority** when overlapping things sit under the cursor, most specific first:
 
 1. Colonists and creatures
-2. Furniture, crafting stations, storage containers, and other placed objects
-3. Loose items
-4. Trees, rocks, and other world assets
-5. Openings (doors/windows)
-6. Wall segments
-7. A pending removal (the part a cut is taking off)
-8. Foundation
+2. Loose items
+3. Openings (doors/windows)
+4. Wall segments
+5. Furniture and placed objects
+6. A pending removal (the part a cut is taking off)
+7. Foundation
+8. Terrain
 
 Clicking again in the same spot cycles down the stack (click a door, click again to get the wall, again for the removal, again for the foundation). Standard colony-game behavior, and it resolves the "everything is stacked on a foundation" problem without modifier gymnastics.
 
@@ -461,7 +461,7 @@ Every key, its default, and its meaning: [architecture D12 config](../../../tech
 
 ---
 
-## Out of Scope (Future)
+## Out of scope
 
 - Curved walls and foundation edges
 - Freestanding walls / fences / defensive perimeters (separate tool)
@@ -469,19 +469,21 @@ Every key, its default, and its meaning: [architecture D12 config](../../../tech
 - [Roofs](./roofs.md), and with them open-air enclosures and temperature/insulation actually mattering per room
 - Lighting
 - Door open/close simulation, locks, ownership
+- Double doors and other opening widths
+- Glass as a window material
 - Build quality tiers from skill
 - Multi-story
-- Room functions (types, ownership, bonuses): designed in [Rooms](./rooms.md), activates after v1
-- Surface speed modifiers as a global system (foundations carry one from day one; terrain surfaces join later)
-- Larger-creature pathing clearance class (clearance assumes colonists for now)
-- Structure damage and repair (everything has HP; the damage dealers, repair tasks, and damaged-state visuals arrive with threats/combat — but raiders breaking doors depends on it)
+- Room functions (types from contents, ownership, adjacency bonuses, material effects): designed in [Rooms](./rooms.md)
+- Surface speed modifiers as a global system (foundations carry one from their material; terrain surfaces are not part of this)
+- Larger-creature pathing clearance class (clearance assumes colonists)
+- Structure damage and repair (everything has HP; the damage dealers, repair tasks, and damaged-state visuals belong to threats and combat, and raiders breaking doors depends on them)
 
 ---
 
 ## Related Documents
 
 - [Drawing system](./drawing-system.md): the shared drawing tools, snapping, Drawing Settings, and the key guide
-- [Rooms](./rooms.md) — room types, ownership, bonuses (future activation)
+- [Rooms](./rooms.md): room types, ownership, bonuses
 - [Crafting](./crafting.md) — material production chains
 - [Entity Capabilities](./entity-capabilities.md) — capability advertising
 - [Task Chains](../colonists/task-chains.md) — hauling and build task flow
@@ -601,12 +603,11 @@ The owner's words that govern it:
 - On a wall that runs across the cut line: "Yes, whole segment"
 
 - **Built**: a cut on a built foundation goes through. The click places a pending order to remove the part, the mirror of a blueprint: the outline stays whole, and keeps hosting its walls, until the order's floor work is done. Every wall on the foundation whose band does not lie wholly inside the outline the cut leaves comes down first, the whole segment, its stretch on the kept floor included: a built one is marked for demolition and its openings go with it, and a wall blueprint or a wall still being built is cancelled at once, its delivered materials dropped at the site and its work lost. Once no such wall stands, builders take the floor of the part off as demolition work; the outline becomes what the cut left, and the part's share of the floor's materials refunds as any demolition refunds, the rest refunding with the foundation's own teardown. Before the click the strip lists what the cut takes, what is built as demolished and what is not as cancelled ("Demolishes 2 wall segments, 1 door; cancels 1 wall blueprint"). While the order is pending the part is drawn over the floor in the cut's colour and takes nothing new: a wall drawn or edge-filled onto it, an item placed or moved onto it, a ground drop or a crate set down on it, a new foundation flush against its outer edge, and another Modify of that foundation are refused ("being removed", "Being removed" on an item's ghost, "finish the pending removal first"). Demolish and Demolish building on the foundation cancel the order outright, and the whole floor refunds once with the foundation. The panel hides Modify while a removal is pending.
-- **Fixed with it**: a wall drawn to end on the middle of a wall marked for demolition split that wall into two unmarked halves with all their work, cancelling the demolition and holding a removal waiting on it for ever The join is refused, "the wall is being demolished", the words the opening tool uses.
-- **The order's selection, info panel, Cancel button, and click priority** are in the [addendum of 2026-12-11](#addendum-modify-cancelling-a-removal-2026-12-11). Uninstalling the placed items in the part is not part of a cut: a cut whose part meets an installed item is refused (below).
+- **Fixed with it**: a wall drawn to end on the middle of a wall marked for demolition split that wall into two unmarked halves with all their work, cancelling the demolition and holding a removal waiting on it for ever. The join is refused, "the wall is being demolished", the words the opening tool uses.
 - **Loose items and crates on the part are set down just off it when its floor work opens**, chosen in the build, not by the owner, for the spec's "hauled off it before the floor goes": the way a new building site moves what lies on it, with no hauling job. The floor work opens once no wall reaches over the part, at once for a part with none, so then they move in the first moments after the click. One may land on the floor that stays.
 - **A cut over an installed item is refused**, chosen in the build, not by the owner: until uninstalling exists, a cut whose part meets an installed item or a pending install target by its body or flat footprint reads "an item is installed there".
 - **A new foundation flush against the outer edge of a part being removed is refused while the removal is pending**, chosen in the build, not by the owner: once the floor is gone it could leave a gap narrower than pathing clearance that the clearance rule never judged. One flush against the floor that stays, touching the cut's ends, is fine.
-- **Colonists standing on the part are neither waited on nor stepped off**, chosen in the build, not by the owner, for the spec's "as build work does": a foundation's build and teardown do neither. When the outline shrinks, a colonist standing there is on open ground.
+- **Colonists standing on the part are neither waited on nor stepped off**, chosen in the build, not by the owner, for the spec's "as build work does". When the outline shrinks, a colonist standing there is on open ground.
 - **The order is a record of its own beside the foundation, not a second foundation**, chosen in the build, not by the owner: a removal record holds the part and the outline it leaves and an order entity carries its demolition work and its share of the materials, so no two foundations overlap and the drawing tools can refuse "being removed" from the record. It is selectable, as the [addendum of 2026-12-11](#addendum-modify-cancelling-a-removal-2026-12-11) says.
 - **The two refunds sum to the whole floor's**, chosen in the build, not by the owner: the part's refund is the whole floor's refund less the refund of what is left, so rounding down each half never loses a unit of material across a cut and a later demolition.
 - **Modify closes after a cut on a built foundation**, chosen in the build, not by the owner: the foundation takes no other change until the removal is done, so the tool goes and the foundation stays selected. A cut on a blueprint and an addition keep the tool open as before.
