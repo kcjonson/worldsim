@@ -29,6 +29,8 @@ A preference has a **subject**, which is one thing of one kind:
 
 Kinds are data: a mod or a later system adds one by adding a kind entry and saying what its subjects are. Where the subjects form a tree (work rows, food groups, material groups), a like on a parent covers everything under it unless something below has its own like or dislike, which wins for that subject. "Likes Cooking, dislikes Butchering" is one colonist, and a fair one.
 
+Broad preferences are rarer than narrow ones: liking Cooking, which covers Butchering and everything else under it, is less common than liking Butchering. A preference that develops in play always lands on the most specific subject the moment was about, so butchering well makes a like for Butchering, never for Cooking, and a moment for a subject with no preference of its own makes one there even when its parent carries one. Broad preferences come from backstory, and backstory weights make them less likely than narrow ones.
+
 ## What a preference does
 
 Every preference does two things whatever its kind:
@@ -48,7 +50,7 @@ All sizes are data, per kind, and each is the size at full strength.
 
 **Backstory.** A colonist's starting likes and dislikes come from their background: a former ranch hand likes the Animals rows and dogs, a scholar likes Research and quiet rooms. Backstory says what's likely; the roll at spawn, from the colonist's seed, picks.
 
-**Moments in play.** Likes and dislikes change during the game. A moment is a single event that can create one, by chance, for its subject. The shapes are shared across kinds; each kind says what its moments are.
+**Moments in play.** Likes and dislikes change during the game. A moment is a single event that can create one, by chance, for the most specific subject it was about. The shapes are shared across kinds; each kind says what its moments are.
 
 | Moment | Can create | For work | For food |
 |---|---|---|---|
@@ -90,10 +92,6 @@ Nothing shows how close a colonist is to a new like, because there's no such thi
 - Backstory entries name likely likes and dislikes by kind and subject, with weights, and give budget sizes per kind. Traits can widen or narrow a budget.
 - Moment entries: the trigger, the kind and subjects it applies to (any by default), the chance, and whether it makes a like or a dislike.
 - A colonist's likes and dislikes are saved with them: the kind, the subject, like or dislike, and the moment it came from.
-
-## Open questions
-
-1. Can a moment create a like on a subject whose parent already carries one, or is the parent's like enough?
 
 ## Related documents
 

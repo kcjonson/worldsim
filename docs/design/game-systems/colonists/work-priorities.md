@@ -90,6 +90,10 @@ The tree is data. Categories and subcategories are entries in `assets/config/wor
 
 A column per colonist, headed by their portrait and name. The row labels and the column headers stay pinned while the table scrolls both ways. Clicking a header opens that colonist's dossier.
 
+The header carries no role label ("Cook", "Hauler"). Roles are informal: a colonist is the cook because of how the player set them up, and the table doesn't name it.
+
+The first column is **Everyone**. Setting a cell there sets that row for every colonist, overriding what each had; it shows a mixed marker where colonists differ. It also holds the colony's defaults: a colonist who joins later starts from the Everyone column.
+
 ### Cells
 
 **Simple mode** (the default): each cell is on or off. Off is forbid.
@@ -142,18 +146,13 @@ Selection is a `(tier, score)` key ([Colonist task arbitration](../../../technic
 
 ## Defaults
 
-A new colonist has every row on, at the middle value. Their preferences already lean them toward what their backstory says they enjoy, so a former farmer drifts to the fields without the player setting anything; the player's settings start neutral.
+A new colonist starts from the Everyone column; where it has never been set, every row is on, at the middle value. Their preferences already lean them toward what their backstory says they enjoy, so a former farmer drifts to the fields without the player setting anything; the player's settings start neutral.
 
 A row added later (a new station, a mod) takes its parent's setting for each colonist.
 
 ## Data
 
 The value behind a cell is a fine-grained priority the sim keeps per colonist per row (a float, or an int on a much wider range than 1 to 9), plus a forbid flag. The 1 to 9 the player sees, and simple mode's on, are mappings onto it set in data. The sim only stores rows the player has set; every other row reads its nearest set ancestor, so a colonist's priorities are small however big the tree grows.
-
-## Open questions
-
-1. Should a colonist's column carry a summary of what they're set up as ("Cook" when Cooking is their highest row), or is that the player's to read?
-2. Does the table need a colony-wide column, to set a row for everyone at once?
 
 ## Related documents
 
