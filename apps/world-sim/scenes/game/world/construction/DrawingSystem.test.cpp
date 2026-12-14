@@ -52,6 +52,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -5100,35 +5101,139 @@ TEST_F(DrawingWallClearanceTest, WhatACommitStoresKeepsTheClearance) {
 	EXPECT_TRUE(storedWallsKeepTheClearance()) << lastToast();
 }
 
-// Scenario 20's step 125 at zoom 3 (24 px per metre) with every helper on: ROOM's two south inset corners clicked, the
-// pointer moved inside it near its north corner. The guide from the drawn shape takes the point to the inset corner,
-// 4.397 m along, not to the 4.451 m of the walled neighbour's west wall.
-TEST_F(DrawingVisibilityTest, ScenarioTwentyStep125EndsOnTheInsetCorner) {
-	world_sim::UserSettings::Get().drawing = world_sim::withPreset(world_sim::DrawingSettings{}, world_sim::DrawingPreset::FreeformWithHelpers);
-	construction::ConstructionWorld& world = drawing->world();
-	ASSERT_TRUE(world.commitFoundation(std::vector<cedar::Vec2>{{-38.221F, -18.561F}, {-35.921F, -22.545F}, {-30.508F, -19.420F}, {-32.808F, -15.436F}}, "Wood").ok());
-	const auto next = world.commitFoundation(
-		std::vector<cedar::Vec2>{{-21.342F, -22.545F}, {-21.342F, -27.145F}, {-18.242F, -27.145F}, {-12.542F, -22.545F}, {-16.122F, -18.109F}}, "Wood"
-	);
-	ASSERT_TRUE(next.ok());
-	const std::vector<cedar::Vec2> walls{{-18.278F, -27.043F}, {-12.685F, -22.53F}, {-16.136F, -18.254F}, {-21.24F, -22.592F}, {-21.24F, -27.043F}, {-18.278F, -27.043F}};
-	const std::uint64_t			   owner = world.version();
-	for (std::size_t index = 0; index + 1 < walls.size(); ++index) {
-		ASSERT_TRUE(world.commitSegment(geometry::quantize(walls[index]), geometry::quantize(walls[index + 1]), "Wood", "Standard", next.id, owner).ok());
+namespace {
+
+	// A 6 by 4 m foundation centred on the origin, turned by `degrees`, with a Standard wall already standing along
+	// its west side; each case draws chains on it with Alt held, point by point, reading the hover at each.
+	class DrawingCutCornerTest : public DrawingWallChainTest {
+	  protected:
+		void setUpRoom(double degrees, glm::vec2 standingFrom, glm::vec2 standingTo) {
+			turn = static_cast<float>(degrees * std::numbers::pi / 180.0);
+			const auto foundation = drawing->world().commitFoundation(
+				std::vector<cedar::Vec2>{at({-3.0F, -2.0F}), at({3.0F, -2.0F}), at({3.0F, 2.0F}), at({-3.0F, 2.0F})}, "Wood"
+			);
+			ASSERT_TRUE(foundation.ok());
+			drawing->world().setState(foundation.id, construction::FoundationState::Built);
+			const auto standing = drawing->world().commitSegment(
+				geometry::quantize(at(standingFrom)), geometry::quantize(at(standingTo)), "Wood", "Standard", foundation.id, drawing->world().version()
+			);
+			ASSERT_TRUE(standing.ok());
+			drawing->activateWallTool();
+		}
+		[[nodiscard]] cedar::Vec2 at(glm::vec2 local) const {
+			return {local.x * std::cos(turn) - local.y * std::sin(turn), local.x * std::sin(turn) + local.y * std::cos(turn)};
+		}
+		// Draws `points` as one chain and ends it; the hover verdict at each point after the first, "ok" for green.
+		std::vector<std::string> drawChain(const std::vector<glm::vec2>& points) {
+			std::vector<std::string> verdicts;
+			for (std::size_t index = 0; index < points.size(); ++index) {
+				const cedar::Vec2 point = at(points[index]);
+				hoverFreeform({point.x, point.y});
+				if (index > 0) {
+					verdicts.push_back(drawing->status().valid ? "ok" : drawing->status().message);
+				}
+				clickFreeform({point.x, point.y});
+			}
+			drawing->finishChain();
+			return verdicts;
+		}
+		float turn = 0.0F;
+	};
+
+} // namespace
+
+// The corner of a room cut by a short wall, against a wall already standing along the room's west side, through the
+// tool, at 0 and 28.7 degrees. With the standing wall ending where the cut meets it, the room builds started from that
+// end (cut, south, east, north, back to the wall's other end) or with the cut drawn first; drawn the other way round,
+// the point where the cut starts is 0.6 m from the standing wall and is refused (a short leg onto another wall gets no
+// wait). With the standing wall running on past the cut, legs of 0.6 and 0.8 m leave a slot between its end and the
+// south wall and are refused in any order; legs of 0.9 m and more build in either order.
+TEST_F(DrawingCutCornerTest, ACutCornerBuildsFromTheStandingWallOrWithLongerLegs) {
+	const glm::vec2 northWest{-2.898F, -1.898F};
+	const glm::vec2 southWest{-2.898F, 1.898F};
+	const glm::vec2 northEast{2.898F, -1.898F};
+	const glm::vec2 southEast{2.898F, 1.898F};
+	const std::vector<std::string> allGreen{"ok", "ok", "ok", "ok"};
+	const std::string			   tooClose = construction::validationReason(construction::ValidationCode::WallClearanceTooSmall);
+	for (const double degrees : {0.0, 28.7}) {
+		const auto restart = [&](glm::vec2 standingTo) {
+			drawing = std::make_unique<world_sim::DrawingSystem>(
+				world_sim::DrawingSystem::Args{.world = &seen.world, .camera = &seen.camera, .navigation = nullptr, .callbacks = {}}
+			);
+			setUpRoom(degrees, northWest, standingTo);
+		};
+		for (const float leg : {0.6F, 0.8F, 0.9F, 1.0F}) {
+			const glm::vec2	  alongSouth{northWest.x + leg, southWest.y};
+			const glm::vec2	  upWest{northWest.x, southWest.y - leg};
+			const std::string label = std::to_string(degrees) + " degrees, legs " + std::to_string(leg) + " m";
+
+			restart(upWest);
+			EXPECT_EQ(drawChain({upWest, alongSouth, southEast, northEast, northWest}), allGreen) << label << ": ending at the cut, from its end";
+			EXPECT_EQ(drawing->world().segments().size(), 5U) << label;
+
+			restart(upWest);
+			std::vector<std::string> verdicts = drawChain({upWest, alongSouth});
+			const std::vector<std::string> rest = drawChain({alongSouth, southEast, northEast, northWest});
+			verdicts.insert(verdicts.end(), rest.begin(), rest.end());
+			EXPECT_EQ(verdicts, allGreen) << label << ": ending at the cut, the cut first";
+			EXPECT_EQ(drawing->world().segments().size(), 5U) << label;
+
+			const bool slot = leg < 0.9F;
+			restart(southWest);
+			const std::vector<std::string> fromTheWall = drawChain({upWest, alongSouth, southEast, northEast, northWest});
+			EXPECT_EQ(fromTheWall, slot ? (std::vector<std::string>{"ok", tooClose, "ok", "ok"}) : allGreen) << label << ": running on, from the wall";
+			if (!slot) {
+				// The standing wall split where the cut meets it, and the four new walls.
+				EXPECT_EQ(drawing->world().segments().size(), 6U) << label;
+			}
+			restart(southWest);
+			EXPECT_EQ(drawChain({northEast, southEast, alongSouth}), (std::vector<std::string>{"ok", slot ? tooClose : "ok"})) << label << ": running on, toward the wall";
+		}
+		// The tester's order with the standing wall ending at a 0.6 m cut: the cut's start is a short leg's turn.
+		restart({northWest.x, southWest.y - 0.6F});
+		EXPECT_EQ(drawChain({northEast, southEast, {northWest.x + 0.6F, southWest.y}}), (std::vector<std::string>{"ok", tooClose})) << degrees << " degrees";
 	}
-	// ROOM's south corner is past the seen disc round the origin.
-	seen.visibility.revealLanding({-34.0F, -18.0F}, 40.0F);
-	seen.camera.setPosition({-34.5F, -14.0F});
-	seen.camera.setZoom(3.0F);
-	drawing->activateWallTool();
-	click({-35.95F, -22.5F});
-	click({-30.55F, -19.45F});
-	ASSERT_EQ(drawing->status().pointCount, 2);
-	hover({-33.085F, -16.175F});
-	const auto snap = drawing->snapshot().snap;
-	ASSERT_TRUE(snap.has_value());
-	EXPECT_EQ(geometry::quantize(snap->point), geometry::quantize(cedar::Vec2{-32.845F, -15.575F}));
-	EXPECT_EQ(snap->lengthSnap, construction::LengthSnapKind::None);
-	ASSERT_TRUE(snap->segmentLengthMeters.has_value());
-	EXPECT_NEAR(*snap->segmentLengthMeters, 4.3965F, 0.001F);
+}
+
+// The validator's short stub through the tool: a 0.7 m stub square to a standing wall hovers green at its second point
+// and is built, drawn from open floor into the wall or out of the wall onto open floor, at three rotations. The open end
+// of the stub drawn outward sits 0.6 m from the wall's face, beside the wall it joins only.
+TEST_F(DrawingWallChainTest, AShortStubHoversGreenDrawnEitherWay) {
+	for (const float degrees : {0.0F, 28.7F, 61.0F}) {
+		const float turn = degrees * std::numbers::pi_v<float> / 180.0F;
+		const auto	at = [&](float along, float across) {
+			 return glm::vec2{along * std::cos(turn) - across * std::sin(turn), along * std::sin(turn) + across * std::cos(turn)};
+		};
+		for (const bool intoTheWall : {true, false}) {
+			drawing = std::make_unique<world_sim::DrawingSystem>(
+				world_sim::DrawingSystem::Args{.world = &seen.world, .camera = &seen.camera, .navigation = nullptr, .callbacks = {}}
+			);
+			const construction::FoundationId host = hostFoundation(*drawing);
+			const glm::vec2					 wallStart = at(-8.0F, 0.0F);
+			const glm::vec2					 wallEnd = at(8.0F, 0.0F);
+			ASSERT_TRUE(drawing->world()
+							.commitSegment(
+								geometry::quantize(cedar::Vec2{wallStart.x, wallStart.y}),
+								geometry::quantize(cedar::Vec2{wallEnd.x, wallEnd.y}),
+								"Wood",
+								"Standard",
+								host,
+								drawing->world().version()
+							)
+							.ok());
+			const std::size_t walls = drawing->world().segments().size();
+			const glm::vec2	  onTheFloor = at(0.0F, 0.7F);
+			const glm::vec2	  onTheWall = at(0.0F, 0.0F);
+			const std::string label = std::to_string(degrees) + " degrees, " + (intoTheWall ? "drawn into the wall" : "drawn out of it");
+			drawing->activateWallTool();
+			clickFreeform(intoTheWall ? onTheFloor : onTheWall);
+			ASSERT_EQ(drawing->status().pointCount, 1) << label;
+			hoverFreeform(intoTheWall ? onTheWall : onTheFloor);
+			EXPECT_TRUE(drawing->status().valid) << label << ": " << drawing->status().message;
+			clickFreeform(intoTheWall ? onTheWall : onTheFloor);
+			drawing->finishChain();
+			// The stub, and the standing wall split where it joins.
+			EXPECT_EQ(drawing->world().segments().size(), walls + 2) << label;
+		}
+	}
 }

@@ -1630,8 +1630,8 @@ namespace construction {
 		ClearanceJudgement judgement(after, *constraints_);
 		std::vector<JudgedWall>& walls = judgement.walls;
 		// The walls the judgement can read: within reach of a wall within reach of an added wall (a free end of a
-		// wall near an added one may close a seam against a wall near it). Found by the box of the added walls grown
-		// that far, so nothing is worked out for a wall farther off.
+		// wall near an added one may close a seam against a wall near it). Found by each added wall's box grown that
+		// far, so nothing is worked out for a wall farther off from every one of them.
 		std::int64_t thickestHalf = 0;
 		for (const auto& [name, material] : registry.getAllMaterials()) {
 			for (const assets::ThicknessPreset& preset : material.wallThicknesses) {
@@ -1642,12 +1642,14 @@ namespace construction {
 			thickestHalf = std::max(thickestHalf, wall.halfThicknessMm);
 		}
 		const std::int64_t reach = 2 * (clearance + 2 * thickestHalf);
-		geometry::Vec2i64  low{std::numeric_limits<std::int64_t>::max(), std::numeric_limits<std::int64_t>::max()};
-		geometry::Vec2i64  high{std::numeric_limits<std::int64_t>::lowest(), std::numeric_limits<std::int64_t>::lowest()};
-		for (const AddedWall& wall : added) {
-			low = {std::min({low.x, wall.start.x, wall.end.x}) , std::min({low.y, wall.start.y, wall.end.y})};
-			high = {std::max({high.x, wall.start.x, wall.end.x}), std::max({high.y, wall.start.y, wall.end.y})};
-		}
+		const auto		   withinReachOfAnAddedWall = [&added, reach](const geometry::Vec2i64& start, const geometry::Vec2i64& end) {
+			  return std::ranges::any_of(added, [&](const AddedWall& wall) {
+				  return std::max(start.x, end.x) >= std::min(wall.start.x, wall.end.x) - reach &&
+						 std::min(start.x, end.x) <= std::max(wall.start.x, wall.end.x) + reach &&
+						 std::max(start.y, end.y) >= std::min(wall.start.y, wall.end.y) - reach &&
+						 std::min(start.y, end.y) <= std::max(wall.start.y, wall.end.y) + reach;
+			  });
+		};
 		const auto				 alongAdded = [&added](const geometry::Vec2i64& start, const geometry::Vec2i64& end) {
 			  return std::ranges::any_of(added, [&](const AddedWall& wall) {
 				  return geometry::withinDistanceOfSegment(start, wall.start, wall.end, kWallJoinToleranceMm) &&
@@ -1657,9 +1659,7 @@ namespace construction {
 		for (const WallSegment& segment : after.segments()) {
 			const Vertex* start = after.getVertex(segment.v0);
 			const Vertex* end = after.getVertex(segment.v1);
-			if (start == nullptr || end == nullptr || std::max(start->pos.x, end->pos.x) < low.x - reach ||
-				std::min(start->pos.x, end->pos.x) > high.x + reach || std::max(start->pos.y, end->pos.y) < low.y - reach ||
-				std::min(start->pos.y, end->pos.y) > high.y + reach) {
+			if (start == nullptr || end == nullptr || !withinReachOfAnAddedWall(start->pos, end->pos)) {
 				continue;
 			}
 			const assets::ThicknessPreset* preset = registry.getThicknessPreset(segment.material, segment.thicknessPreset);

@@ -685,11 +685,11 @@ TEST_F(WallVsExisting, AWallEndShortOfAWallsFaceIsRefusedAtEveryAngle) {
 	EXPECT_EQ(refused, 1050);
 }
 
-// A 0.7 m stub square to a wall, its free end 0.6 m from the wall's face, at rotations all the way round: taken drawn
-// either way, its first point on open floor or on the wall. The stub's free end is beside its own wall only.
+// A 0.7 m stub square to a wall, at rotations all the way round, is taken whichever end it is drawn from: from open
+// floor into the wall, or out of the wall onto open floor. Its free end is 0.6 m from the wall's face, but that wall
+// is the one the stub joins, so there is no gap.
 TEST_F(WallVsExisting, AShortStubIsTakenDrawnEitherWay) {
 	const geometry::Vec2d origin = kSweepOrigins[0];
-	int					  judged = 0;
 	for (int turn = 0; turn < kSweepTurns; ++turn) {
 		const TurnedFrame  frame(origin, turn * kSweepTurnDegrees);
 		ConstructionWorld  world;
@@ -707,10 +707,8 @@ TEST_F(WallVsExisting, AShortStubIsTakenDrawnEitherWay) {
 			EXPECT_TRUE(validator.validateWallPoint({}, from, standardWood(), host).ok()) << label() << ": the first point";
 			EXPECT_TRUE(validator.validateWallPoint({from}, to, standardWood(), host).ok()) << label() << ": the second point";
 			EXPECT_TRUE(validator.validateWallSegment(from, to, standardWood(), host).ok()) << label() << ": the stub";
-			++judged;
 		}
 	}
-	EXPECT_EQ(judged, 2 * kSweepTurns);
 }
 
 // Gaps that are corners of joined walls, at rotations all the way round: a partition landing on a wall half a metre

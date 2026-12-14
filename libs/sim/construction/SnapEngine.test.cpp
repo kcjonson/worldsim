@@ -1225,8 +1225,8 @@ TEST_F(WallRoomDrawing, ClosesWhereverThePointerMeetsEachCorner) {
 			}
 		}
 	}
-	// 14 rooms, two scales, five overshoots, both ways round, as a chain and wall by wall. At most five are left open,
-	// each by a wall 0.05 or 0.10 m short; a change that refused more, or stopped drawing any, fails here.
+	// 14 rooms, two scales, five overshoots, both ways round, as a chain and wall by wall: the total is exact. Five are
+	// left open today, each by a wall 0.05 or 0.10 m short; more excused cases than that fails here, fewer passes.
 	EXPECT_EQ(closed + leftOpen, 560);
 	EXPECT_LE(leftOpen, 5) << "left open:" << leftOpenLabels;
 }
@@ -1308,7 +1308,8 @@ TEST_F(WallRoomDrawing, WallEndBesideAReflexCornerClearsBothFlushWalls) {
 // A wall coming in at 45 degrees on the angle step toward the same reflex corner: the snap ends it on the inner edge's
 // inset line 0.181 m north of the inset corner, past the raw corner, where it is placed. Its band then comes within
 // 10 mm of the top-left flush wall's band and 0.11 m of the inner flush wall's end, so both flush
-// walls are refused as leaving open ground narrower than the clearance.
+// walls are refused as leaving open ground narrower than the clearance. With every helper on the snap takes the same
+// pointer to the inner corner itself (Vertex), and both flush walls are accepted; this needs only the angle step on.
 TEST_F(WallRoomDrawing, AFortyFiveDegreeWallEndingPastAReflexCornerLeavesBothFlushWallsTooClose) {
 	const SnappingConfig	snapping = assets::snappingAtScale(defaults(), 160.0F);
 	snap_test::SnapWorld	built;
@@ -1424,8 +1425,8 @@ TEST_F(WallRoomDrawing, ClosingWallIsPlacedWhereverThePointerMeetsTheLastCorner)
 		}
 	}
 	EXPECT_EQ(refused, 0);
-	// Seven places, both rooms, two scales, 75 pointers each, every one landing on the floor. At most 28 stop short; a
-	// change that refused more, or stopped judging any, fails here.
+	// Seven places, both rooms, two scales, 75 pointers each, every one landing on the floor: the total is exact. 28
+	// stop short today; more excused cases than that fails here, fewer passes.
 	EXPECT_EQ(placed + stoppedShort, 2100);
 	EXPECT_LE(stoppedShort, 28) << "stopped short:" << stoppedShortLabels;
 }
@@ -1662,233 +1663,154 @@ TEST_F(WallRoomDrawing, FlushWallJoinsAPartitionEndingAMillimetreInsideItsLine) 
 	EXPECT_FALSE(notJoinedAt(built.world, {103, -161}, 3));
 }
 
-// A wall flush along a room's 10 m edge, at rotations that round points along it off its line, then short
-// partitions joined along it one after another, 1.1 and 1.3 m apart so each keeps the clearance from the
-// next, each with the pointer nudged up to 10 mm along the wall to where the snap lands farthest to one side
-// of the wall as drawn. Each end snaps onto the line the wall was drawn as and rests on that line, not on the piece the last split
-// left, so however many join it every vertex on the wall stays within the join tolerance of the line between
-// its two corners, every piece stays inside the foundation, and a cut on the far side of the foundation
-// takes none of them.
-TEST_F(WallRoomDrawing, WallsJoinedAlongAFlushWallStayOnTheLineItWasDrawnAs) {
+// Short partitions joined along a wall one after another, at rotations that round points along it off its line, each
+// with the pointer nudged up to 10 mm along the wall to where the snap lands farthest to the partition's side of the
+// wall as drawn. Two layouts: a wall flush along a walled room's 10 m edge, partitions 1.1 and 1.3 m apart on its inner
+// side; and a 9 m wall across the middle of a 10 by 6 m foundation, partitions 0.55 and 0.6 m apart alternating sides,
+// so each keeps the clearance from the next on its side and the wall stands between it and the ones either side of it.
+// Each end snaps onto the line the wall was drawn as and rests on that line, not on the piece the last split left, so
+// however many join it every vertex on the wall stays within the join tolerance of the line between its two ends, every
+// piece stays inside the foundation, and a cut on the far side of the foundation takes the wall flush along that edge
+// but no piece of the joined wall.
+TEST_F(WallRoomDrawing, WallsJoinedAlongAWallStayOnTheLineItWasDrawnAs) {
+	struct Layout {
+		std::string			name;
+		bool				flush;			   // along a walled room's edge, else across the middle of an unwalled foundation
+		double				width;			   // the foundation's, in metres; it is 10 m long
+		std::vector<double> spacings;		   // metres between partitions
+		double				firstAlongMm;	   // the first partition's distance along the wall, and the room kept at its far end
+		int					expectedJoined;	   // at both rotations and every spacing
+	};
 	const SnapInput aids = aidsFor(snap_test::everyAidOn());
-	double			worst = 0.0;
-	int				joined = 0;
-	int				refused = 0;
-	constexpr double length = 10.0;
-	for (const double degrees : {28.7, 34.3}) {
-		for (const double spacing : {1.1, 1.3}) {
-			const std::string label = std::to_string(degrees) + " degrees, " + std::to_string(length) + " m, " + std::to_string(spacing) + " m apart";
-			snap_test::SnapWorld built;
-			const FoundationId	 host = built.addFoundation(snap_test::rectangle(-30.0, -20.0, degrees, length, 4.0));
-			wallTheRoom(built.world, host);
-			const std::vector<Vec2> corners = insetCorners(built.world, host);
-			const geometry::Vec2i64 lineStart = geometry::quantize(corners[0]);
-			const geometry::Vec2i64 lineEnd = geometry::quantize(corners[1]);
-			const double			alongX = static_cast<double>(lineEnd.x - lineStart.x);
-			const double			alongY = static_cast<double>(lineEnd.y - lineStart.y);
-			const double			lineLength = std::hypot(alongX, alongY);
-			const double			unitX = alongX / lineLength;
-			const double			unitY = alongY / lineLength;
-			// Signed millimetres from the line between the wall's corners, positive inward.
-			const auto offLine = [&](const geometry::Vec2i64& point) {
-				return (static_cast<double>(point.y - lineStart.y) * unitX - static_cast<double>(point.x - lineStart.x) * unitY);
-			};
-			const auto onLine = [&](double alongMm, double inwardMm) {
-				return Vec2{
-					static_cast<float>((static_cast<double>(lineStart.x) + unitX * alongMm - unitY * inwardMm) / 1000.0),
-					static_cast<float>((static_cast<double>(lineStart.y) + unitY * alongMm + unitX * inwardMm) / 1000.0)
+	for (const Layout& layout : {Layout{"flush, one side", true, 4.0, {1.1, 1.3}, 1100.0, 2 * (7 + 6)},
+								 Layout{"across the middle, both sides", false, 6.0, {0.55, 0.6}, 1000.0, 2 * (13 + 12)}}) {
+		double worst = 0.0;
+		int	   joined = 0;
+		int	   refused = 0;
+		for (const double degrees : {28.7, 34.3}) {
+			for (const double spacing : layout.spacings) {
+				const std::string label = layout.name + ", " + std::to_string(degrees) + " degrees, " + std::to_string(spacing) + " m apart";
+				snap_test::SnapWorld built;
+				const FoundationId	 host = built.addFoundation(snap_test::rectangle(-30.0, -20.0, degrees, 10.0, layout.width));
+				geometry::Vec2i64	 lineStart;
+				geometry::Vec2i64	 lineEnd;
+				if (layout.flush) {
+					wallTheRoom(built.world, host);
+					const std::vector<Vec2> corners = insetCorners(built.world, host);
+					lineStart = geometry::quantize(corners[0]);
+					lineEnd = geometry::quantize(corners[1]);
+				} else {
+					const double turn = degrees * snap_test::kRadiansPerDegree;
+					const auto	 inFrame = [&](double along, double across) {
+						  return geometry::Vec2i64{
+							  std::llround((-30.0 + along * std::cos(turn) - across * std::sin(turn)) * 1000.0),
+							  std::llround((-20.0 + along * std::sin(turn) + across * std::cos(turn)) * 1000.0),
+						  };
+					};
+					lineStart = inFrame(0.5, 3.0);
+					lineEnd = inFrame(9.5, 3.0);
+					ASSERT_FALSE(refusal(built.world, {geometry::dequantize(lineStart)}, geometry::dequantize(lineEnd), host, true)) << label;
+				}
+				const double alongX = static_cast<double>(lineEnd.x - lineStart.x);
+				const double alongY = static_cast<double>(lineEnd.y - lineStart.y);
+				const double lineLength = std::hypot(alongX, alongY);
+				const double unitX = alongX / lineLength;
+				const double unitY = alongY / lineLength;
+				// Signed millimetres from the line between the wall's ends, positive toward the foundation's far edge.
+				const auto offLine = [&](const geometry::Vec2i64& point) {
+					return (static_cast<double>(point.y - lineStart.y) * unitX - static_cast<double>(point.x - lineStart.x) * unitY);
 				};
-			};
+				const auto onLine = [&](double alongMm, double acrossMm) {
+					return Vec2{
+						static_cast<float>((static_cast<double>(lineStart.x) + unitX * alongMm - unitY * acrossMm) / 1000.0),
+						static_cast<float>((static_cast<double>(lineStart.y) + unitY * alongMm + unitX * acrossMm) / 1000.0)
+					};
+				};
 
-			int index = 0;
-			for (double alongMm = 1100.0; alongMm <= lineLength - 1100.0; alongMm += spacing * 1000.0, ++index) {
-				// Stubs of slightly different lengths, each landing at its own angle.
-				const Vec2		 start = snap_test::placed(onLine(alongMm, 600.0 + 7.0 * static_cast<double>(index % 5)));
-				const SnapEngine engine(assets::snappingAtScale(defaults(), 160.0F), built.world);
-				std::optional<Vec2> end;
-				double				farthest = -1e9;
-				for (int nudge = -10; nudge <= 10; ++nudge) {
-					const SnapResult result = engine.snapWall({start}, onLine(alongMm + nudge, 0.0), aids);
-					if (result.kind != SnapKind::WallSegment) {
+				int index = 0;
+				for (double alongMm = layout.firstAlongMm; alongMm <= lineLength - layout.firstAlongMm; alongMm += spacing * 1000.0, ++index) {
+					const double side = layout.flush || index % 2 == 0 ? 1.0 : -1.0;
+					// Stubs of slightly different lengths, each landing at its own angle.
+					const Vec2		 start = snap_test::placed(onLine(alongMm, side * (600.0 + 7.0 * static_cast<double>(index % 5))));
+					const SnapEngine engine(assets::snappingAtScale(defaults(), 160.0F), built.world);
+					std::optional<Vec2> end;
+					double				farthest = -1e9;
+					for (int nudge = -10; nudge <= 10; ++nudge) {
+						const SnapResult result = engine.snapWall({start}, onLine(alongMm + nudge, 0.0), aids);
+						if (result.kind != SnapKind::WallSegment) {
+							continue;
+						}
+						if (const double off = side * offLine(geometry::quantize(result.point)); off > farthest) {
+							farthest = off;
+							end = result.point;
+						}
+					}
+					if (!end) {
+						if (refused++ < 8) {
+							ADD_FAILURE() << label << ": partition " << index << " never snapped onto the wall";
+						}
 						continue;
 					}
-					if (const double off = offLine(geometry::quantize(result.point)); off > farthest) {
-						farthest = off;
-						end = result.point;
-					}
-				}
-				if (!end) {
-					if (refused++ < 8) {
-						ADD_FAILURE() << label << ": partition " << index << " never snapped onto the wall";
-					}
-					continue;
-				}
-				if (const auto why = refusal(built.world, {start}, *end, host, true)) {
-					if (refused++ < 8) {
-						ADD_FAILURE() << label << ": partition " << index << " to (" << end->x << ", " << end->y << ") " << *why;
-					}
-					continue;
-				}
-				++joined;
-			}
-
-			std::size_t pieces = 0;
-			for (const WallSegment& wall : built.world.segments()) {
-				if (wall.lineStart != lineStart || wall.lineEnd != lineEnd) {
-					continue;
-				}
-				++pieces;
-				for (const VertexId vertex : {wall.v0, wall.v1}) {
-					const double off = std::abs(offLine(built.world.getVertex(vertex)->pos));
-					worst = std::max(worst, off);
-					EXPECT_LE(off, std::sqrt(2.0)) << label;
-				}
-			}
-			EXPECT_EQ(pieces, static_cast<std::size_t>(index) + 1) << label;
-			EXPECT_TRUE(wall_host_test::wallsInsideHostsAndOpeningsOnWalls(built.world)) << label;
-
-			// A 3 by 1.5 m notch cut from the middle of the far edge.
-			const geometry::Ring&	ring = built.world.get(host)->ring;
-			const geometry::Vec2i64 farStart = ring[2];
-			const geometry::Vec2i64 farEnd = ring[3];
-			const double			farX = static_cast<double>(farEnd.x - farStart.x);
-			const double			farY = static_cast<double>(farEnd.y - farStart.y);
-			const double			farLength = std::hypot(farX, farY);
-			const auto				onFarEdge = [&](double alongMm, double inwardMm) {
-				 const double x = static_cast<double>(farStart.x) + farX / farLength * (farLength / 2.0 + alongMm) - farY / farLength * inwardMm;
-				 const double y = static_cast<double>(farStart.y) + farY / farLength * (farLength / 2.0 + alongMm) + farX / farLength * inwardMm;
-				 return geometry::Vec2i64{std::llround(x), std::llround(y)};
-			};
-			const FoundationModifyResult cut = ConstructionValidator(ConstructionRegistry::Get().constraints(), built.world)
-												   .validateModify(
-													   host,
-													   {onFarEdge(-1500.0, 0.0), onFarEdge(-1500.0, 1500.0), onFarEdge(1500.0, 1500.0), onFarEdge(1500.0, 0.0)},
-													   true,
-													   nullptr
-												   );
-			ASSERT_TRUE(cut.ok()) << label << ": code " << static_cast<int>(cut.validation.code);
-			EXPECT_FALSE(cut.takenWalls.empty()) << label << ": the cut takes the far wall";
-			for (const SegmentId taken : cut.takenWalls) {
-				const WallSegment* wall = built.world.getSegment(taken);
-				EXPECT_FALSE(wall->lineStart == lineStart && wall->lineEnd == lineEnd) << label << ": the cut takes a piece of the joined wall";
-			}
-		}
-	}
-	EXPECT_EQ(refused, 0) << "of " << joined + refused;
-	EXPECT_LE(worst, std::sqrt(2.0));
-}
-
-// A 9 m wall across the middle of a 10 by 6 m foundation, at rotations that round points along it off its line,
-// then short partitions joined along it one after another, 0.55 and 0.6 m apart, alternating sides, so each keeps the
-// clearance from the next on its side and the wall stands between it and the ones either side of it. Each with the
-// pointer nudged up to 10 mm along the wall to where the snap lands farthest to the partition's side of the wall as
-// drawn. Each end snaps onto the line the wall was drawn as and rests on that line, not on the piece the last split
-// left, so however many join it every vertex on the wall stays within the join tolerance of the line between its two
-// ends, every piece stays inside the foundation, and a cut on the far side of the foundation takes the wall flush
-// along that edge but none of them.
-TEST_F(WallRoomDrawing, WallsJoinedAlongBothSidesOfAWallStayOnTheLineItWasDrawnAs) {
-	const SnapInput aids = aidsFor(snap_test::everyAidOn());
-	int				joined = 0;
-	for (const double degrees : {28.7, 34.3}) {
-		for (const double spacing : {0.55, 0.6}) {
-			const std::string label = std::to_string(degrees) + " degrees, " + std::to_string(spacing) + " m apart";
-			snap_test::SnapWorld built;
-			const FoundationId	 host = built.addFoundation(snap_test::rectangle(-30.0, -20.0, degrees, 10.0, 6.0));
-			const double		 turn = degrees * snap_test::kRadiansPerDegree;
-			const auto			 inFrame = [&](double along, double across) {
-				  return geometry::Vec2i64{
-					  std::llround((-30.0 + along * std::cos(turn) - across * std::sin(turn)) * 1000.0),
-					  std::llround((-20.0 + along * std::sin(turn) + across * std::cos(turn)) * 1000.0),
-				  };
-			};
-			const geometry::Vec2i64 lineStart = inFrame(0.5, 3.0);
-			const geometry::Vec2i64 lineEnd = inFrame(9.5, 3.0);
-			ASSERT_FALSE(refusal(built.world, {geometry::dequantize(lineStart)}, geometry::dequantize(lineEnd), host, true)) << label;
-			const double alongX = static_cast<double>(lineEnd.x - lineStart.x);
-			const double alongY = static_cast<double>(lineEnd.y - lineStart.y);
-			const double lineLength = std::hypot(alongX, alongY);
-			const double unitX = alongX / lineLength;
-			const double unitY = alongY / lineLength;
-			// Signed millimetres from the line between the wall's ends, positive toward the foundation's far edge.
-			const auto offLine = [&](const geometry::Vec2i64& point) {
-				return (static_cast<double>(point.y - lineStart.y) * unitX - static_cast<double>(point.x - lineStart.x) * unitY);
-			};
-			const auto onLine = [&](double alongMm, double acrossMm) {
-				return Vec2{
-					static_cast<float>((static_cast<double>(lineStart.x) + unitX * alongMm - unitY * acrossMm) / 1000.0),
-					static_cast<float>((static_cast<double>(lineStart.y) + unitY * alongMm + unitX * acrossMm) / 1000.0)
-				};
-			};
-
-			int index = 0;
-			for (double alongMm = 1000.0; alongMm <= lineLength - 1000.0; alongMm += spacing * 1000.0, ++index) {
-				const double side = index % 2 == 0 ? 1.0 : -1.0;
-				// Stubs of slightly different lengths, each landing at its own angle.
-				const Vec2		 start = snap_test::placed(onLine(alongMm, side * (600.0 + 7.0 * static_cast<double>(index % 5))));
-				const SnapEngine engine(assets::snappingAtScale(defaults(), 160.0F), built.world);
-				std::optional<Vec2> end;
-				double				farthest = -1e9;
-				for (int nudge = -10; nudge <= 10; ++nudge) {
-					const SnapResult result = engine.snapWall({start}, onLine(alongMm + nudge, 0.0), aids);
-					if (result.kind != SnapKind::WallSegment) {
+					if (const auto why = refusal(built.world, {start}, *end, host, true)) {
+						if (refused++ < 8) {
+							ADD_FAILURE() << label << ": partition " << index << " to (" << end->x << ", " << end->y << ") " << *why;
+						}
 						continue;
 					}
-					if (const double off = side * offLine(geometry::quantize(result.point)); off > farthest) {
-						farthest = off;
-						end = result.point;
+					++joined;
+				}
+
+				std::size_t pieces = 0;
+				for (const WallSegment& wall : built.world.segments()) {
+					if (wall.lineStart != lineStart || wall.lineEnd != lineEnd) {
+						continue;
+					}
+					++pieces;
+					for (const VertexId vertex : {wall.v0, wall.v1}) {
+						const double off = std::abs(offLine(built.world.getVertex(vertex)->pos));
+						worst = std::max(worst, off);
+						EXPECT_LE(off, std::sqrt(2.0)) << label;
 					}
 				}
-				ASSERT_TRUE(end) << label << ": partition " << index << " never snapped onto the wall";
-				const auto why = refusal(built.world, {start}, *end, host, true);
-				ASSERT_FALSE(why) << label << ": partition " << index << " to (" << end->x << ", " << end->y << ") " << *why;
-				++joined;
-			}
+				EXPECT_EQ(pieces, static_cast<std::size_t>(index) + 1) << label;
+				EXPECT_TRUE(wall_host_test::wallsInsideHostsAndOpeningsOnWalls(built.world)) << label;
 
-			std::size_t pieces = 0;
-			for (const WallSegment& wall : built.world.segments()) {
-				if (wall.lineStart != lineStart || wall.lineEnd != lineEnd) {
-					continue;
+				// A wall flush along the far edge (the walled room has one), then a 3 by 1.5 m notch cut from the middle
+				// of that edge.
+				if (!layout.flush) {
+					const std::vector<Vec2> corners = insetCorners(built.world, host);
+					ASSERT_FALSE(refusal(built.world, {corners[2]}, corners[3], host, true)) << label << ": the far wall";
 				}
-				++pieces;
-				for (const VertexId vertex : {wall.v0, wall.v1}) {
-					EXPECT_LE(std::abs(offLine(built.world.getVertex(vertex)->pos)), std::sqrt(2.0)) << label;
+				const geometry::Ring&	ring = built.world.get(host)->ring;
+				const geometry::Vec2i64 farStart = ring[2];
+				const geometry::Vec2i64 farEnd = ring[3];
+				const double			farX = static_cast<double>(farEnd.x - farStart.x);
+				const double			farY = static_cast<double>(farEnd.y - farStart.y);
+				const double			farLength = std::hypot(farX, farY);
+				const auto				onFarEdge = [&](double alongMm, double inwardMm) {
+					 const double x = static_cast<double>(farStart.x) + farX / farLength * (farLength / 2.0 + alongMm) - farY / farLength * inwardMm;
+					 const double y = static_cast<double>(farStart.y) + farY / farLength * (farLength / 2.0 + alongMm) + farX / farLength * inwardMm;
+					 return geometry::Vec2i64{std::llround(x), std::llround(y)};
+				};
+				const FoundationModifyResult cut = ConstructionValidator(ConstructionRegistry::Get().constraints(), built.world)
+													   .validateModify(
+														   host,
+														   {onFarEdge(-1500.0, 0.0), onFarEdge(-1500.0, 1500.0), onFarEdge(1500.0, 1500.0), onFarEdge(1500.0, 0.0)},
+														   true,
+														   nullptr
+													   );
+				ASSERT_TRUE(cut.ok()) << label << ": code " << static_cast<int>(cut.validation.code);
+				EXPECT_FALSE(cut.takenWalls.empty()) << label << ": the cut takes the far wall";
+				for (const SegmentId taken : cut.takenWalls) {
+					const WallSegment* wall = built.world.getSegment(taken);
+					EXPECT_FALSE(wall->lineStart == lineStart && wall->lineEnd == lineEnd) << label << ": the cut takes a piece of the joined wall";
 				}
-			}
-			EXPECT_EQ(pieces, static_cast<std::size_t>(index) + 1) << label;
-			EXPECT_TRUE(wall_host_test::wallsInsideHostsAndOpeningsOnWalls(built.world)) << label;
-
-			// A wall flush along the far edge, then a 3 by 1.5 m notch cut from the middle of that edge, beyond the
-			// partitions on that side.
-			const std::vector<Vec2> corners = insetCorners(built.world, host);
-			ASSERT_FALSE(refusal(built.world, {corners[2]}, corners[3], host, true)) << label << ": the far wall";
-			const geometry::Ring&	ring = built.world.get(host)->ring;
-			const geometry::Vec2i64 farStart = ring[2];
-			const geometry::Vec2i64 farEnd = ring[3];
-			const double			farX = static_cast<double>(farEnd.x - farStart.x);
-			const double			farY = static_cast<double>(farEnd.y - farStart.y);
-			const double			farLength = std::hypot(farX, farY);
-			const auto				onFarEdge = [&](double alongMm, double inwardMm) {
-				 const double x = static_cast<double>(farStart.x) + farX / farLength * (farLength / 2.0 + alongMm) - farY / farLength * inwardMm;
-				 const double y = static_cast<double>(farStart.y) + farY / farLength * (farLength / 2.0 + alongMm) + farX / farLength * inwardMm;
-				 return geometry::Vec2i64{std::llround(x), std::llround(y)};
-			};
-			const FoundationModifyResult cut = ConstructionValidator(ConstructionRegistry::Get().constraints(), built.world)
-												   .validateModify(
-													   host,
-													   {onFarEdge(-1500.0, 0.0), onFarEdge(-1500.0, 1500.0), onFarEdge(1500.0, 1500.0), onFarEdge(1500.0, 0.0)},
-													   true,
-													   nullptr
-												   );
-			ASSERT_TRUE(cut.ok()) << label << ": code " << static_cast<int>(cut.validation.code);
-			EXPECT_FALSE(cut.takenWalls.empty()) << label << ": the cut takes the far wall";
-			for (const SegmentId taken : cut.takenWalls) {
-				const WallSegment* wall = built.world.getSegment(taken);
-				EXPECT_FALSE(wall->lineStart == lineStart && wall->lineEnd == lineEnd) << label << ": the cut takes a piece of the joined wall";
 			}
 		}
+		EXPECT_EQ(refused, 0) << layout.name << ": of " << joined + refused;
+		EXPECT_EQ(joined, layout.expectedJoined) << layout.name;
+		EXPECT_LE(worst, std::sqrt(2.0)) << layout.name;
 	}
-	// 13 partitions 0.55 m apart along the 9 m wall and 12 at 0.6 m, at each rotation.
-	EXPECT_EQ(joined, 2 * (13 + 12));
 }
 
 
