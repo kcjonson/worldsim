@@ -7,6 +7,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
 #include <boolean/RingBoolean.h>
+#include <core/BoxTree.h>
 #include <cassert>
 #include <construction/ConstructionValidator.h>
 #include <core/Vec2i64.h>
@@ -29,6 +30,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 
 namespace world_sim {
@@ -466,14 +468,29 @@ namespace world_sim {
 			return text.str();
 		}
 
-		// Whether the built floor of `foundation` shares area with room `record`, the rooms inside it (its holes) left
-		// out. Sharing only an edge is not sharing area.
-		bool floorUnderRoom(const construction::Foundation& foundation, const ecs::RoomDetectionSystem::RoomRecord& record) {
-			if (foundation.state != construction::FoundationState::Built || !geometry::ringsInteriorOverlap(foundation.ring, record.ring)) {
-				return false;
+		geometry::TreeBox boxOf(const geometry::Ring& ring) {
+			geometry::TreeBox box{
+				.lowX = std::numeric_limits<double>::max(),
+				.lowY = std::numeric_limits<double>::max(),
+				.highX = std::numeric_limits<double>::lowest(),
+				.highY = std::numeric_limits<double>::lowest(),
+			};
+			for (const geometry::Vec2i64& point : ring) {
+				box.lowX = std::min(box.lowX, static_cast<double>(point.x));
+				box.lowY = std::min(box.lowY, static_cast<double>(point.y));
+				box.highX = std::max(box.highX, static_cast<double>(point.x));
+				box.highY = std::max(box.highY, static_cast<double>(point.y));
 			}
-			if (record.holes.empty()) {
-				return true;
+			return box;
+		}
+
+		// Whether the built floor of `foundation` shares area with room `record`, the rooms inside it (its holes) left
+		// out. Sharing only an edge is not sharing area. A room's ring is the face its walls bound, walked out and back
+		// along any wall that runs into it and stops, so it can touch itself: regionOfFills takes such a ring, where
+		// ringsInteriorOverlap refuses anything not simple.
+		bool floorUnderRoom(const construction::Foundation& foundation, const ecs::RoomDetectionSystem::RoomRecord& record) {
+			if (foundation.state != construction::FoundationState::Built || !boxOf(foundation.ring).meets(boxOf(record.ring))) {
+				return false;
 			}
 			std::vector<std::vector<geometry::Ring>> rooms;
 			rooms.reserve(record.holes.size());

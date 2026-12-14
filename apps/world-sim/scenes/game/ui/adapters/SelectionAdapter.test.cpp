@@ -495,6 +495,17 @@ namespace world_sim {
 
 		ASSERT_TRUE(topology.setState(centre, construction::FoundationState::Blueprint));
 		EXPECT_EQ(textOf(adaptRoom(world, topology, rooms[1]), "Floor material"), "(none)") << "a blueprint is no floor";
+
+		// A wall that runs into a room and stops is walked out and back, so the room's ring touches itself.
+		const construction::FoundationId spurFloor = commitFoundation({{28.0F, -2.0F}, {38.0F, -2.0F}, {38.0F, 8.0F}, {28.0F, 8.0F}});
+		ASSERT_TRUE(topology.setState(spurFloor, construction::FoundationState::Built));
+		const geometry::Ring withSpur{{30000, 0}, {33000, 0}, {33000, 3000}, {33000, 0}, {36000, 0}, {36000, 6000}, {30000, 6000}};
+		const geometry::Ring besideTheFloor{{38000, 0}, {40000, 0}, {40000, 4000}, {38000, 4000}};
+		const std::vector<ecs::RoomDetectionSystem::RoomRecord> spurRooms{roomRecord(6, withSpur, {}), roomRecord(7, besideTheFloor, {})};
+		EXPECT_EQ(textOf(adaptRoom(world, topology, spurRooms[0]), "Floor material"), "Wood") << "a spur wall into the room";
+		EXPECT_EQ(textOf(adaptRoom(world, topology, spurRooms[1]), "Floor material"), "(none)") << "it only shares an edge with the floor";
+		EXPECT_EQ(textOf(adaptFoundation(world, topology, {spurFloor}, actions, spurRooms), "Rooms"), "1")
+			<< "the spur room counts, the room beside it does not";
 	}
 
 	// A room reads its walls' material and the built openings in them, counted by type.
