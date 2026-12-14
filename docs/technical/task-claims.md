@@ -650,7 +650,7 @@ and `human/gather_food`, an idle row's chain, claims its bush the same way. Drin
 water. Sleep claims Use on the bed it walks to and none on the ground. Planned: toilet slots come with toilets.
 
 A hungry colonist with no food in its pack asks one query (`human/food_to_eat`, the `human/fetch_food` chain's),
-nearest reachable first: a ready harvestable whose yield is edible, a loose pile of an edible item it remembers,
+which weighs each food's distance against its quality ([Food preference](./queries-and-chains.md#food-preference)): a ready harvestable whose yield is edible, a loose pile of an edible item it remembers,
 and a storage container the colony knows (the `ColonyStorageKnowledge` rule the storage-to-storage pull uses) that
 holds an edible item; a packaged storage container is no source.
 Food already in the pack is eaten first with no search. A storage container's own minimum does not keep its food

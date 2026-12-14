@@ -537,7 +537,8 @@ need is not restored, and an open-ended action bound by it ends at once.
 The behaviors in this section reproduce the hand-written behavior value for value, with the
 differences [Relief decided on arrival](#relief-decided-on-arrival) and
 [Relief spots sampled](#relief-spots-sampled) state, except where a change is built: eating is
-[Eating to full, at a place to eat](#eating-to-full-at-a-place-to-eat).
+[Eating to full, at a place to eat](#eating-to-full-at-a-place-to-eat), and its food query is
+[Food preference](#food-preference).
 [Changes to behavior](#changes-to-behavior) gives what some of them become, and the human behaviors
 with no hand-written predecessor, enjoying nature among them. Each block below is one file under
 `assets/config/behaviors/`.
@@ -572,7 +573,15 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <from pile="edible"/>
     <from container="edible"/>
     <prefer fact="held"/>
-    <weigh fact="distance" by="-1"/>
+    <weigh fact="against_diet" by="-20"/>
+    <weigh fact="distance" by="-0.1"/>
+    <weigh fact="liking" by="8"/>
+    <weigh fact="eaten_recently" by="-3"/>
+    <weigh fact="quality" by="4"/>
+    <weigh fact="freshness" by="3"/>
+    <weigh fact="maker_opinion" by="6"/>
+    <weigh fact="fits_meal_time" by="2"/>
+    <scale trait="gourmand" fact="quality" by="2"/>
   </query>
   <query id="ripe_food_bush">
     <from yields="edible"/>
@@ -1105,7 +1114,8 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    are picked afresh at each decision. A blocker and a builder spot are kept.
 5. Straight-line distance for scoring. Reach is the component-label compare; a route is asked only for
    the winner, or, for a need, for the nearest few survivors at once through the nearest-of route
-   request. The request names only candidates in the winner's prefer class. The claims move to the
+   request. The request names only candidates in the winner's prefer class whose score apart from distance
+   equals the winner's, so a nearer but worse source never wins the race on its shorter walk. The claims move to the
    candidate the route reached, and a reached candidate taken in the meantime ends the task. A round
    whose nearest few are all sealed asks the next few at the next decision.
 6. Wait when everything is passed over. A query whose every candidate was passed over (regrowing,
@@ -2875,6 +2885,15 @@ other terms come to 23 against the berries' 7 less 0.5, and the walk stretches t
 Diet weighs against food and never excludes it. Meat costs a vegetarian 20 points, so they walk a long
 way for food without it, but a starving vegetarian who knows only meat eats the meat, unhappily.
 
+Built in WOR-1086, with `quality` the one food fact answered: `liking`, `against_diet`, `eaten_recently`,
+`freshness`, `maker_opinion`, and `fits_meal_time` read 0 for every candidate until a system answers each,
+and the load logs each of their rows. On quality alone a quality point is worth 0.4 m, so Good stew (75) is
+worth 10 m more walk than Normal berries (50): stew 12 m off beats berries 5 m off (1.8 against 1.5), and
+stew 20 m off loses to them (1 against 1.5). A gourmand's stew is worth 20 m more. A fact nothing answers
+adds nothing to the best a remembered thing could score, so its row widens no search. The nearest-of route
+request races only sources as good as the pick apart from distance (see [Evaluation](#evaluation)), else the
+berries' shorter walk would win the race the stew won in the query.
+
 ### Relief spots sampled
 
 `human/place_to_relieve` ([The human behaviors](#the-human-behaviors)) draws its spots on the ground with
@@ -3457,6 +3476,8 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-13: When two of a colonist's needs are equally pressing, the order of the needs in the creature's own need list decides which goes first, not an order built into the engine; a chain several needs name is shown by a critical need first, then the earliest in that list (the owner's decision, replacing "the hand-written code's need order" in both rules of 2026-11-30).
 - 2026-12-13: Relief spots are sampled: `human/place_to_relieve` draws 16 points within 20 m (`place="around"`) in place of the grid, and `waste_nearby` and `food_nearby` read how near the nearest pile or food is, 0 to 1, in place of a sum over all of them; the weights stay 10 and -20 and the tuned distances 8 m and 15 m; `place="grid"` is deleted, since nothing else drew on it (WOR-1087, as signed off by the owner).
 - 2026-12-13: In a decision a `place="around"` row draws once for the creature at its spot, and the query asked again in that decision answers from the same points, so sibling chains asking one query tie and `relieve_both` keeps winning when both relief needs seek; each new decision draws afresh, and an ask outside a decision (the chain runner) draws its own (the owner's decision, WOR-1087).
+- 2026-12-13: Food preference built (WOR-1086): `human/food_to_eat` weighs diet, distance at -0.1, liking, recent meals, quality, freshness, maker, and meal time, with the gourmand scale, as signed off; only `quality` is answered, so on quality alone Good stew is worth 10 m more walk than Normal berries (the owner's sign-off); a weighed fact nothing answers is left out of the search's bound (the builder's).
+- 2026-12-14: A need's nearest-of route request races only the sources as good as the pick apart from distance, so a nearer, worse source can't win on its shorter walk; a better one it can't reach takes a verdict and the next decision takes the next best (the owner's choice of three, WOR-1086).
 
 Choices made in writing this document, not put to the owner:
 
