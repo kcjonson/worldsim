@@ -980,64 +980,108 @@ TEST(SnapEngine, WallEndInTwoBandsTakesTheOtherLineOrTheInsetCorner) {
 	}
 }
 
-// What a move leaves where the helpers put it, for the validator to judge: an end it would take nearer
-// the previous point than the shortest segment, one it would carry past the reach, one on a line
-// drifting off a near-axis edge, and one on a line that runs along an edge inside its band.
-TEST(SnapEngine, WallEndStaysWhereNoMoveOutOfTheBandFits) {
-	constexpr std::int64_t kHalfThicknessMm = 100;
-	const SnappingConfig   snapping = assets::snappingAtScale(defaults(), 160.0F);
-	const DrawingAids	   roundingOnly{.roundLengths = true};
+// Where no move along the helper's line out of the band fits, the end still goes straight onto the inset line,
+// since a wall there may not hang over the edge: an end the slide would take nearer the previous point than the
+// shortest segment, one it would carry past the reach, one on a line drifting off a near-axis edge, and one on a
+// line that runs along an edge inside its band.
+TEST(SnapEngine, WallEndNoBandMoveFitsStillGoesOntoTheInsetLine) {
+	constexpr std::int64_t		   kHalfThicknessMm = 100;
+	const SnappingConfig		   snapping = assets::snappingAtScale(defaults(), 160.0F);
+	const DrawingAids			   roundingOnly{.roundLengths = true};
+	const assets::ConstraintConfig constraints;
+	const assets::ThicknessPreset  standard = presetOfHalfThickness(kHalfThicknessMm);
 
 	{
-		// 0.6 m from the bottom edge, square at it: the angle step's end 0.09 m from the edge would slide
-		// to 0.102 m, 0.498 m from the start, under the 0.5 m shortest segment. The slide is 12 mm.
+		// 0.6 m from the bottom edge, square at it: the angle step's end 0.09 m from the edge goes to 0.102 m,
+		// 0.498 m from the start, and the wall is refused as under the 0.5 m shortest segment.
 		snap_test::SnapWorld built;
-		built.addFoundation({{0.0, 0.0}, {4.0, 0.0}, {4.0, 4.0}, {0.0, 4.0}});
-		const Vec2		 start{2.0F, 0.6F};
-		const SnapResult result =
+		const FoundationId	 host = built.addFoundation({{0.0, 0.0}, {4.0, 0.0}, {4.0, 4.0}, {0.0, 4.0}});
+		const Vec2			 start{2.0F, 0.6F};
+		const SnapResult	 result =
 			SnapEngine(snapping, built.world).snapWall({start}, {2.0F, 0.09F}, wallAids(DrawingAids{.angleSteps = true}, kHalfThicknessMm));
-		EXPECT_EQ(result.kind, SnapKind::Angle);
-		EXPECT_NEAR(result.point.y, 0.09F, 0.0005F);
+		EXPECT_EQ(result.kind, SnapKind::Edge);
+		EXPECT_NEAR(result.point.y, 0.102F, 0.0005F);
+		EXPECT_EQ(
+			ConstructionValidator(constraints, built.world).validateWallPoint({start}, result.point, standard, host).code,
+			ValidationCode::SegmentTooShort
+		);
 	}
 	{
-		// A raw line 2 degrees off the bottom edge, a rounded 5 m out 0.080 m from it: back to the inset
-		// line is 0.63 m, past the 0.38 m reach, and still 4.4 m ahead of the start.
+		// A raw line 2 degrees off the bottom edge, a rounded 5 m out 0.080 m from it: back to the inset line along
+		// it is 0.63 m, past the 0.38 m reach, so the end goes 22 mm straight up onto the line and is no longer a
+		// rounded length.
 		snap_test::SnapWorld built;
-		built.addFoundation({{0.0, 0.0}, {8.0, 0.0}, {8.0, 4.0}, {0.0, 4.0}});
-		const double	 angle = 2.0 * snap_test::kRadiansPerDegree;
-		const Vec2		 start{0.5F, static_cast<float>(0.08 + 5.0 * std::sin(angle))};
-		const Vec2		 pointer{static_cast<float>(0.5 + 5.0 * std::cos(angle)), 0.08F};
+		const FoundationId	 host = built.addFoundation({{0.0, 0.0}, {8.0, 0.0}, {8.0, 4.0}, {0.0, 4.0}});
+		const double		 angle = 2.0 * snap_test::kRadiansPerDegree;
+		const Vec2			 start{0.5F, static_cast<float>(0.08 + 5.0 * std::sin(angle))};
+		const Vec2			 pointer{static_cast<float>(0.5 + 5.0 * std::cos(angle)), 0.08F};
 		const SnapResult result = SnapEngine(snapping, built.world).snapWall({start}, pointer, wallAids(roundingOnly, kHalfThicknessMm));
-		EXPECT_EQ(result.lengthSnap, LengthSnapKind::Rounded);
-		EXPECT_LT(dist(result.point, pointer), 0.001F);
+		EXPECT_EQ(result.kind, SnapKind::Edge);
+		EXPECT_EQ(result.lengthSnap, LengthSnapKind::None);
+		EXPECT_LT(dist(result.point, {pointer.x, 0.102F}), 0.001F);
+		EXPECT_TRUE(ConstructionValidator(constraints, built.world).validateWallPoint({start}, result.point, standard, host).ok());
 	}
 	{
-		// A foundation 0.8 degrees off the axes: the 0 degree angle step from its inset corner drifts
-		// into the bottom edge's band, 0.060 m from it after 3 m. Sliding back would land on the start.
+		// A foundation 0.8 degrees off the axes: the 0 degree angle step from its inset corner drifts into the
+		// bottom edge's band, 0.060 m from it after 3 m. Sliding back would land on the start; straight onto the
+		// inset line, the wall runs flush along the edge.
 		snap_test::SnapWorld built;
 		const FoundationId	 host = built.addFoundation(snap_test::rectangle(0.0, 0.0, 0.8, 6.0, 4.0));
 		const Vec2			 start = geometry::dequantize(outerFaceFlushCorner(built.world.get(host)->ring, 0, kHalfThicknessMm));
 		const Vec2			 pointer{start.x + 3.0F, start.y + 0.15F};
 		const SnapResult	 result =
 			SnapEngine(snapping, built.world).snapWall({start}, pointer, wallAids(DrawingAids{.angleSteps = true}, kHalfThicknessMm));
-		EXPECT_EQ(result.kind, SnapKind::Angle);
+		EXPECT_EQ(result.kind, SnapKind::Edge);
 		EXPECT_GT(result.point.x, start.x + 2.9F);
-		EXPECT_LT(dist(result.point, {pointer.x, start.y}), 0.01F);
+		EXPECT_TRUE(ConstructionValidator(constraints, built.world).validateWallPoint({start}, result.point, standard, host).ok());
 	}
 	{
-		// A raw line along the bottom edge 0.08 m from it, past its edge catch: nothing moves it, and the
-		// validator refuses the wall hanging over the edge.
+		// A raw line along the bottom edge 0.08 m from it, past its edge catch: the end goes onto the inset line,
+		// and the validator still refuses the wall, its start hanging over the edge.
 		snap_test::SnapWorld built;
 		const FoundationId	 host = built.addFoundation({{0.0, 0.0}, {8.0, 0.0}, {8.0, 4.0}, {0.0, 4.0}});
 		const SnapResult	 result =
 			SnapEngine(snapping, built.world).snapWall({{1.0F, 0.08F}}, {4.0F, 0.08F}, wallAids(roundingOnly, kHalfThicknessMm));
 		EXPECT_NEAR(result.point.x, 4.0F, 0.0005F);
-		EXPECT_NEAR(result.point.y, 0.08F, 0.0005F);
-		const assets::ConstraintConfig constraints;
-		EXPECT_FALSE(ConstructionValidator(constraints, built.world)
-						 .validateWallPoint({{1.0F, 0.08F}}, result.point, presetOfHalfThickness(kHalfThicknessMm), host)
-						 .ok());
+		EXPECT_NEAR(result.point.y, 0.102F, 0.0005F);
+		EXPECT_EQ(
+			ConstructionValidator(constraints, built.world).validateWallPoint({{1.0F, 0.08F}}, result.point, standard, host).code,
+			ValidationCode::NotContainedInHostFoundation
+		);
 	}
+}
+
+// With the helpers off and the catches out of the way, a wall end on the foundation outside its inset ring goes
+// straight onto it: onto the inset line beside an edge, onto the inset corner outside both lines at a corner.
+// Inside the ring, or off the foundation, it stays.
+TEST(SnapEngine, WallEndOutsideTheInsetRingGoesOntoIt) {
+	constexpr std::int64_t kHalfThicknessMm = 100;
+	snap_test::SnapWorld   built;
+	const FoundationId	   host = built.addFoundation({{0.0, 0.0}, {4.0, 0.0}, {4.0, 4.0}, {0.0, 4.0}});
+	SnappingConfig		   snapping = assets::snappingAtScale(defaults(), 160.0F);
+	snapping.vertexSnapRadiusMeters = 0.001F;
+	snapping.edgeSnapRadiusMeters = 0.001F;
+	const SnapEngine engine(snapping, built.world);
+	const SnapInput	 helpersOff = wallAids(DrawingAids{}, kHalfThicknessMm);
+	const Vec2		 corner = insetCornerAt(built.world.get(host)->ring, 4.0, 0.0, kHalfThicknessMm);
+
+	const SnapResult atCorner = engine.snapWall({}, {3.95F, 0.05F}, helpersOff);
+	EXPECT_EQ(atCorner.kind, SnapKind::Vertex);
+	EXPECT_EQ(geometry::quantize(atCorner.point), geometry::quantize(corner));
+	ASSERT_TRUE(atCorner.rawCorner.has_value());
+	EXPECT_EQ(geometry::quantize(*atCorner.rawCorner), geometry::quantize(Vec2{4.0F, 0.0F}));
+
+	const SnapResult besideEdge = engine.snapWall({}, {2.0F, 0.05F}, helpersOff);
+	EXPECT_EQ(besideEdge.kind, SnapKind::Edge);
+	EXPECT_EQ(geometry::quantize(besideEdge.point), geometry::quantize(Vec2{2.0F, 0.102F}));
+
+	const SnapResult inside = engine.snapWall({}, {2.0F, 0.11F}, helpersOff);
+	EXPECT_EQ(inside.kind, SnapKind::None);
+	EXPECT_EQ(geometry::quantize(inside.point), geometry::quantize(Vec2{2.0F, 0.11F}));
+
+	const SnapResult offTheFoundation = engine.snapWall({}, {2.0F, -0.03F}, helpersOff);
+	EXPECT_EQ(offTheFoundation.kind, SnapKind::None);
+	EXPECT_EQ(geometry::quantize(offTheFoundation.point), geometry::quantize(Vec2{2.0F, -0.03F}));
 }
 
 // Rooms drawn as the wall tool draws them: each wall's end checked as the hover checks it

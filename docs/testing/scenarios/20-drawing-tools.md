@@ -328,6 +328,8 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 286. Pick Wall (Standard) at zoom 12 and click (-39, 21), (-33, 21), (-33, 25), and (-39, 25): `status.pointCount` is 4.
 287. Move to (-39, 21.25), 0.25 m short of the first point and outside its close ring: `verdict.valid` is false with the reason "walls too close", and a click there leaves `status.pointCount` at 4.
 288. Click (-39, 21): a toast reads "Wall placed" with "4 segments (Wood)". Press Esc until `tool` is `none`.
+289. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Turn reveal on and make a built foundation turned 28.7 degrees, `/api/dev/foundation?pts=-5.992,-33.393;-1.607,-30.992;-4.008,-26.607;-8.393,-29.008&material=Wood&built=1`.
+290. Pick Wall at zoom 15 centred on (-5, -30), then move to and click (-4.014, -26.691), (-8.211, -29.071), (-5.86, -33.256), (-1.736, -30.887), and (-4.1, -26.709) in turn: `verdict.valid` is true at each, and a toast reads "Wall placed" with "4 segments (Wood)". Press Esc until `tool` is `none`.
 
 ---
 
