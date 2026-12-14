@@ -86,7 +86,7 @@ namespace ecs::testing {
 		}
 	}
 
-	/// The one way a test starts a chain (behavior-data-migration.md, Porting tests): the chain `chain` (its id in
+	/// The one way a test starts a chain (2026-12-14-behavior-data-migration.md, Porting tests): the chain `chain` (its id in
 	/// `library`) on `creature` at `step`, through the world's ActionSystem, with the rest of the option as `option` gives
 	/// it. A chain the library lacks fails to start.
 	inline ChainRun
