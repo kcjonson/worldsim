@@ -1,7 +1,7 @@
 # Scenario 12: Colonists eat
 
 **Status:** ready  
-**Last verified:** 2026-12-13, all steps (WOR-1085, eating to full)
+**Last verified:** 2026-12-14, all steps (WOR-1086, food preference)
 
 Two hungry colonists never cut one bush at once, a hungry colonist eats one meal to full (Hunger 95) from a
 storage container or a loose pile, food it carries is eaten first, it eats where it stands while no dining table
