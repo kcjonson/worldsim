@@ -13,7 +13,6 @@
 #include <glm/vec2.hpp>
 
 #include <algorithm>
-#include <cmath>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -106,11 +105,7 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 				if (!band.band.overlaps(p, r)) {
 					continue;
 				}
-				const glm::vec2 closest	  = band.band.closestPoint(p);
-				const float		tProj	  = glm::dot(closest - band.band.start, d) / len2;
-				const glm::vec2 toAgent	  = p - closest;
-				const float		dist	  = glm::length(toAgent);
-				const float		clearance = band.band.halfThicknessMeters + r;
+				const float tProj = glm::dot(band.band.closestPoint(p) - band.band.start, d) / len2;
 
 				// Door-gap exemption: if the projection lands in one of this band's
 				// precomputed pathable-opening spans, the wall has a real gap there
@@ -126,22 +121,7 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 					continue;
 				}
 
-				const float segLength = std::sqrt(len2); // for the on-centerline normal fallback
-
-				glm::vec2 normal;
-				if (dist > 1e-4F) {
-					normal = toAgent / dist; // unit perpendicular pointing from the line toward p
-				} else {
-					// On the centerline: `toAgent` has no usable direction. Pick a
-					// deterministic perpendicular from the segment direction (rotate
-					// +90 deg) so the push is repeatable rather than NaN.
-					const glm::vec2 dir = d / segLength;
-					normal				= {-dir.y, dir.x};
-				}
-
-				// Push the agent out along the normal to exactly clear the band: its
-				// distance to the centerline becomes halfThickness + r.
-				p += normal * (clearance - dist);
+				p += band.band.offsetClear(p, r);
 			}
 
 			setPosition(*world, entity, p);

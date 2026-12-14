@@ -3803,11 +3803,11 @@ TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 	EXPECT_GE(3.0F - 0.10F - atCorner[0].y, kAgentRadius) << "clear of the north wall";
 	EXPECT_LT(glm::distance(atCorner[0], inCorner), 2.0F * kAgentRadius) << "beside the target";
 
-	// Floor 5 cm past the heavy wall's free end: stood further out past the end, not round on either face.
-	const glm::vec2	  pastTheEnd{4.0F + 0.15F + 0.05F, -6.0F};
+	// Floor 5 cm past the heavy wall's free end: stood further out past its flat cap, not round on either face.
+	const glm::vec2	  pastTheEnd{4.0F + 0.05F, -6.0F};
 	const StandPoints atEnd = sys.standPointsBeside(pastTheEnd, {6.0F, -6.0F}, kAgentRadius);
 	ASSERT_EQ(atEnd.size(), 1U);
-	EXPECT_GE(glm::distance(atEnd[0], glm::vec2{4.0F, -6.0F}), 0.15F + kAgentRadius) << "clear of the wall's end";
+	EXPECT_GE(atEnd[0].x - 4.0F, kAgentRadius) << "clear of the wall's end";
 	EXPECT_LT(glm::distance(atEnd[0], pastTheEnd), 2.0F * kAgentRadius) << "beside the target";
 	EXPECT_TRUE(sys.discFitsAt(atEnd[0], kAgentRadius));
 
@@ -7622,16 +7622,15 @@ TEST_F(NavigationSystemTest, StandPointBesideARingedTargetIsNone) {
 
 namespace {
 	// Whether the straight line from `a` to `b` passes through the solid body of a wall of half thickness `half` along
-	// the x axis at `wallY` from `fromX` to `toX`, round at both ends, open over each of `doors` (x ranges). Sampled
+	// the x axis at `wallY` from `fromX` to `toX`, flat at both (free) ends, open over each of `doors` (x ranges). Sampled
 	// finely: the test's own reading, apart from the code's.
 	bool lineThroughWall(glm::vec2 a, glm::vec2 b, float wallY, float fromX, float toX, float half,
 						 const std::vector<std::pair<float, float>>& doors = {}) {
 		constexpr int kSamples = 4000;
 		for (int i = 0; i <= kSamples; ++i) {
-			const glm::vec2 p		= a + (b - a) * (static_cast<float>(i) / kSamples);
-			const float		clamped = std::clamp(p.x, fromX, toX);
-			const bool		inDoor	= std::any_of(doors.begin(), doors.end(), [&](const auto& door) { return clamped >= door.first && clamped <= door.second; });
-			if (!inDoor && glm::distance(p, glm::vec2{clamped, wallY}) < half - 0.001F) {
+			const glm::vec2 p	   = a + (b - a) * (static_cast<float>(i) / kSamples);
+			const bool		inDoor = std::any_of(doors.begin(), doors.end(), [&](const auto& door) { return p.x >= door.first && p.x <= door.second; });
+			if (!inDoor && p.x >= fromX && p.x <= toX && std::abs(p.y - wallY) < half - 0.001F) {
 				return true;
 			}
 		}
@@ -7673,13 +7672,13 @@ TEST_F(NavigationSystemTest, FloorBetweenAWallAndAFarPlacedObstacleIsStoodBetwee
 	EXPECT_LT(glm::distance(stands[0], target), 2.0F * kAgentRadius);
 }
 
-// Floor 2.5 cm off a wall's face 3 cm from its free end, with placed obstacles over the ground on its side: the
-// nearest point the disc fits is round the wall's end, (20.38, 19.78), reached by a line that crosses the centre line
-// past the end but clips the wall's round end. The target is never worked through the wall's body, and no
-// other point within reach is clear, so it has no stand point.
+// Floor 2.5 cm off a wall's face 10 cm from its free end, with placed obstacles over the ground on its side: the
+// nearest points the disc fits are round the wall's end, reached by lines that cross the centre line past the end
+// but clip the corner of its flat cap. The target is never worked through the wall's body, and no other point
+// within reach is clear, so it has no stand point.
 TEST_F(NavigationSystemTest, AStandPointRoundAWallsEndIsNotReachedThroughItsCorner) {
 	registerObstacle("Test_NavObstacleOverAWallEnd", 0.3F);
-	const glm::vec2 target{19.97F, 20.0F + 0.10F + 0.025F};
+	const glm::vec2 target{19.90F, 20.0F + 0.10F + 0.025F};
 	WalkRig			rig(target);
 	buildWall(rig.cw, {17000, 20000}, {20000, 20000});
 	placeObstacles(rig.executor, rig.processed, "Test_NavObstacleOverAWallEnd", {{19.6F, 20.85F}, {20.65F, 20.45F}});
