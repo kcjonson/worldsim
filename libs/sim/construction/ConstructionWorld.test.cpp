@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <filesystem>
 #include <fstream>
@@ -250,13 +251,13 @@ TEST(ConstructionWorldTests, FloorSpeedModifierIsTheTopmostBuiltFloors) {
 	registry.clear();
 	ASSERT_TRUE(registry.load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	// A second floor material that leaves the pace alone, so two built floors on a shared edge answer differently.
-	const std::filesystem::path plainPath = std::filesystem::temp_directory_path() / "floor-speed-modifier-test-materials.xml";
+	const test_support::TempFolder temporary{"floor-speed-modifier"};
+	const std::filesystem::path	   plainPath = temporary.path() / "materials.xml";
 	{
 		std::ofstream plain(plainPath);
 		plain << R"(<ConstructionMaterials><Foundation><Material name="Plain"><speedModifier>1.0</speedModifier></Material></Foundation></ConstructionMaterials>)";
 	}
 	ASSERT_TRUE(registry.loadMaterials(plainPath.string()));
-	std::filesystem::remove(plainPath);
 	const assets::MaterialDef* wood = registry.getMaterial("Wood");
 	ASSERT_NE(wood, nullptr);
 	ASSERT_NE(wood->speedModifier, 1.0F);
