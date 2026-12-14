@@ -1,7 +1,7 @@
 # Scenario 34: Crafts put down for needs
 
 **Status:** ready  
-**Last verified:** 2026-12-13, setup and steps 1 to 13
+**Last verified:** 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-13, setup and steps 1 to 13
 
 A colonist on a long craft puts it down when a need turns urgent (below its urgent level, before it is
 critical), sees to the need, and comes back to the craft, which carries on from the work already done.
@@ -55,7 +55,7 @@ Thirst 25, Hunger 25, Energy 20, and Bladder 20: below them a need puts work dow
 9. About 50 s later (a night at speed 3) he wakes: Energy is near 70, he relieves himself or goes back to
    the craft, and `action` reads `craft` again with `workDone` climbing from W2.
 10. Set `/api/dev/time?speed=1`. Keep his needs above 50 if he is not mid-meal. The axe is crafted:
-    `what=stations` lists no job, and a Crafted toast appears.
+    `what=stations` lists no job, and a Crafted toast appears (it fades, so look right as the craft finishes).
 11. Once Bob is idle (no craft queued, needs above 50, and his `action` reads `None` on a wander, not mid-meal or
     mid-drink), pause (`/api/control?action=pause`), set his Thirst to 24
     and his Bladder to 60, give him the order to relieve himself where he stands
