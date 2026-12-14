@@ -35,7 +35,7 @@ All user-facing and config distances are real-world units: meters and square met
 
 A foundation is required to build a building, as in the real world. Terrain is flat (no height shown during gameplay, like RimWorld), so foundations are not about leveling; they are the structural prerequisite and the floor. The foundation material is the visible floor surface and contributes look, insulation, flammability, and beauty to the building and its rooms.
 
-Floor surfaces also affect movement speed: a built foundation is faster to walk on than rough ground. Every surface in the game carries a speed modifier; a foundation's comes from its material.
+Floor surfaces also affect movement speed: a built foundation is faster to walk on than rough ground. Foundations carry a speed modifier, from their material.
 
 Flooring overlays (a different surface laid on top of the foundation) are out of scope; foundation material is what you walk on.
 
@@ -294,7 +294,7 @@ Fixed widths per type:
 | Door | 0.9 m | Pathable by colonists |
 | Window | 0.6 m | Not pathable |
 
-Double doors and other widths are new types, not stretchable assets.
+Double doors and other widths would be new types, not stretchable assets.
 
 ### Constraints
 
@@ -474,7 +474,9 @@ Every key, its default, and its meaning: [architecture D12 config](../../../tech
 - Build quality tiers from skill
 - Multi-story
 - Room functions (types from contents, ownership, adjacency bonuses, material effects): designed in [Rooms](./rooms.md)
-- Surface speed modifiers as a global system (foundations carry one from their material; terrain surfaces are not part of this)
+- Speed modifiers on every other surface (the global system, terrain included)
+- Foundations with holes
+- X-crossing walls
 - Larger-creature pathing clearance class (clearance assumes colonists)
 - Structure damage and repair (everything has HP; the damage dealers, repair tasks, and damaged-state visuals belong to threats and combat, and raiders breaking doors depends on them)
 
