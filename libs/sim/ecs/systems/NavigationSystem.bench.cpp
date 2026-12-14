@@ -103,13 +103,14 @@
 #include <utility>
 #include <vector>
 
+#include <ecs/TestPlanetClock.test.h>
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <malloc.h>
 #include <windows.h>
 #include <psapi.h>
-#include <ecs/TestPlanetClock.test.h>
 #endif
 
 namespace {
