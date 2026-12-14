@@ -52,8 +52,16 @@ namespace ecs {
 			LOG_WARNING(Engine, "[Action] Failed to consume: no %s unit held", assets::capabilityName(row.capability));
 			return false;
 		}
+		const auto&	   registry = assets::AssetRegistry::Get();
 		const uint32_t removed = inventory.removeItem(*unit, row.count);
-		action.context.consumedDefNameId = assets::AssetRegistry::Get().getDefNameId(*unit);
+		action.context.consumedDefNameId = registry.getDefNameId(*unit);
+		const auto quality = [&](uint32_t definition) {
+			const assets::AssetDefinition* def = definition != 0 ? registry.getDefinitionById(definition) : nullptr;
+			return def != nullptr ? def->capabilities.qualityOf(row.capability) : std::nullopt;
+		};
+		if (action.context.bestConsumedDefNameId == 0 || quality(action.context.consumedDefNameId) > quality(action.context.bestConsumedDefNameId)) {
+			action.context.bestConsumedDefNameId = action.context.consumedDefNameId;
+		}
 		action.context.nutrition = nutritionOf(*unit);
 		LOG_INFO(Engine, "[Action] Consumed %u x %s from inventory", removed, unit->c_str());
 		return true;

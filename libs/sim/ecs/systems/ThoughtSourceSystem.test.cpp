@@ -153,7 +153,7 @@ namespace ecs::test {
 				world.update(481.0F);
 			}
 
-			/// Eats one unit of the food he holds where he stands, start to finish.
+			/// Eats a meal of the food he holds where he stands, from hunger 20, start to finish.
 			void eat() {
 				setHunger(20.0F);
 				ChainTarget here;
@@ -163,13 +163,13 @@ namespace ecs::test {
 				const NeedMask hunger = world.getComponent<NeedsComponent>(colonist)->bitOf("hunger");
 				ASSERT_EQ(
 					ecs::testing::startChainAt(
-						world, ecs::testing::shippedEntries(), colonist, "human/eat_from_pack", 0,
+						world, ecs::testing::shippedEntries(), colonist, "human/eat_a_meal", 2,
 						{.target = here, .entryKind = ChainEntryKind::Need, .needs = hunger}
 					),
 					ChainRun::Running
 				);
 				world.update(0.1F);
-				world.update(25.0F); // the eat's 25 game minutes
+				world.update(25.0F); // 25 game minutes: twelve of the eat's 2-minute rounds, more than any meal here takes
 				world.update(0.0F);
 			}
 
@@ -255,8 +255,9 @@ namespace ecs::test {
 		registry.clearDefinitions();
 	}
 
-	// The shipped "ate a good meal" source: the food eaten must be Good or better.
-	TEST(ThoughtSources, AGoodMealNeedsGoodFoodAndCountsOncePerFinishedEat) {
+	// The shipped "ate a good meal" source: a meal of several units is one finished eat, so one thought, and it is a good
+	// meal when any unit of it was Good or better.
+	TEST(ThoughtSources, AGoodMealNeedsGoodFoodAndCountsOncePerMeal) {
 		auto& registry = assets::AssetRegistry::Get();
 		registry.clearDefinitions();
 		const auto registerFood = [&registry](const char* name, float quality) {
@@ -280,20 +281,25 @@ namespace ecs::test {
 )");
 		Inventory& inventory = *harness.world.getComponent<Inventory>(harness.colonist);
 
-		inventory.addItem("Berry", 1);
+		inventory.addItem("Berry", 2);
 		harness.eat();
-		ASSERT_EQ(inventory.getQuantity("Berry"), 0U) << "the berry was eaten";
+		ASSERT_EQ(inventory.getQuantity("Berry"), 0U) << "both berries were eaten, his food running out short of 95";
 		EXPECT_EQ(harness.count("ate_good_meal"), 0) << "a Normal meal is no good meal";
 
-		inventory.addItem("Stew", 2);
+		// Stew in among berries makes the meal good, whichever unit he ate last.
+		inventory.addItem("Berry", 2);
+		inventory.addItem("Stew", 1);
 		harness.eat();
-		ASSERT_EQ(inventory.getQuantity("Stew"), 1U) << "one eat is one unit";
+		ASSERT_EQ(inventory.getQuantity("Berry") + inventory.getQuantity("Stew"), 0U) << "one meal of three units";
 		EXPECT_EQ(harness.count("ate_good_meal"), 1);
 		EXPECT_EQ(harness.count("ate_good_meal", ThoughtArrival::Repeat), 0);
 
+		// Eight stews at 10 points each take hunger from 20 to 100, past 95; the meal is one finish.
+		inventory.addItem("Stew", 10);
 		harness.eat();
+		EXPECT_EQ(inventory.getQuantity("Stew"), 2U) << "he stops once hunger reaches 95";
 		EXPECT_EQ(harness.count("ate_good_meal"), 1);
-		EXPECT_EQ(harness.count("ate_good_meal", ThoughtArrival::Repeat), 1) << "the second unit's eat is a second finish";
+		EXPECT_EQ(harness.count("ate_good_meal", ThoughtArrival::Repeat), 1) << "eight units, one finished meal";
 
 		registry.clearDefinitions();
 	}

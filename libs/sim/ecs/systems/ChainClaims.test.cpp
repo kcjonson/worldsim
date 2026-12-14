@@ -1134,7 +1134,7 @@ namespace ecs::test {
 		inventory.addItem("Berry", 1);
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
-		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
+		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 		ASSERT_TRUE(task.suspended.has_value()) << "the record survives the switch's task.clear()";
 		EXPECT_EQ(task.suspended->instanceId, haulInstance);
 		EXPECT_EQ(task.suspended->rootGoalId, site.umbrella);
@@ -1147,7 +1147,7 @@ namespace ecs::test {
 		task.clear();
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
-		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
+		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 		ASSERT_TRUE(task.suspended.has_value());
 
 		// Fed, the colonist carries the goods in again under the same instance, counted once.
@@ -1245,7 +1245,7 @@ namespace ecs::test {
 
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
-		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
+		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 		EXPECT_EQ(drops, 1);
 		EXPECT_FALSE(task.suspended.has_value());
 		EXPECT_TRUE(task.claims.empty());
@@ -1292,7 +1292,7 @@ namespace ecs::test {
 
 		world->getComponent<NeedsComponent>(carrier)->get("hunger").value = 5.0F;
 		decideAll({carrier, hauler});
-		ASSERT_TRUE(running(carrier, "human/eat_from_pack"));
+		ASSERT_TRUE(running(carrier, "human/eat_a_meal"));
 		ASSERT_EQ(world->getComponent<Inventory>(container)->getQuantity("Wood"), 8U) << "put away in the storage container within reach";
 		ASSERT_TRUE(running(hauler, "haul_from_pile"));
 		ASSERT_EQ(getTask(hauler)->chain.destination.entity, container);
@@ -2095,7 +2095,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
 		decide(colonist);
-		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
+		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 		EXPECT_FALSE(inventory.isHolding("Axe"));
 		EXPECT_EQ(inventory.getQuantity("Axe"), 1U);
 		ASSERT_TRUE(task.suspended.has_value());
@@ -2116,7 +2116,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
 		decide(colonist);
-		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
+		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 		EXPECT_FALSE(inventory.isHolding("Stick"));
 		ASSERT_TRUE(inventory.belt[0].has_value());
 		EXPECT_EQ(inventory.belt[0]->defName, "Stick");
@@ -2233,7 +2233,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
 		decide(colonist);
-		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
+		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 		EXPECT_EQ(dropped("Axe"), 1U);
 		EXPECT_FALSE(task.suspended.has_value()) << "a drop keeps no record";
 		decide(colonist);
@@ -2271,7 +2271,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
 		decide(colonist);
-		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
+		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 		EXPECT_EQ(dropped("Axe"), 1U);
 		decide(colonist);
 		EXPECT_EQ(dropped("Axe"), 1U) << "no second axe follows it";
@@ -2302,10 +2302,12 @@ namespace ecs::test {
 		act(colonist, berryPos);
 		for (int unit = 0; unit < 4 && hunger.value < hunger.seekThreshold; ++unit) {
 			decide(colonist);
-			ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
+			ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 			act(colonist, berryPos);
 		}
 		ASSERT_GE(hunger.value, hunger.seekThreshold);
+		// A meal to full fills his gut as much; relief is not this test's.
+		world->getComponent<NeedsComponent>(colonist)->get("digestion").value = 100.0F;
 
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "carry_in"));
@@ -2810,7 +2812,7 @@ namespace ecs::test {
 		const uint64_t haul = task.instanceId;
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
-		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
+		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 		ASSERT_TRUE(task.suspended.has_value());
 
 		uint64_t deliveredBy = 0;
@@ -3293,7 +3295,7 @@ namespace ecs::test {
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
-		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
+		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 		ASSERT_TRUE(task.suspended.has_value());
 		EXPECT_EQ(task.suspended->instanceId, gathering);
 		EXPECT_EQ(cargoOnClaims(task.suspended->claims, site.umbrella, fibreId), 3U) << "the cut's goods, not its uncut yield";
@@ -3589,7 +3591,7 @@ namespace ecs::test {
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
-		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
+		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 		ASSERT_TRUE(getTask(colonist)->suspended.has_value());
 		ASSERT_EQ(getTask(colonist)->suspended->instanceId, gathering);
 
@@ -4981,12 +4983,12 @@ namespace ecs::test {
 	// =============================================================================
 	// Stored food: a hungry colonist eats from a storage container the colony knows or a loose pile it remembers,
 	// nearest reachable first among every edible source. The pickup or withdraw puts one meal in its
-	// pack and the next decision eats it.
+	// pack, sized to take hunger to the eat's 95, and the chain goes on to eat it where he stands.
 	// =============================================================================
 
 	TEST_F(HungerWalkTest, AnEmptyPackEatsFromAKnownStorageContainer) {
 		const EntityID colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
-		const EntityID container = foodStorageContainer({4.0F, 0.0F}, 3, {colonist});
+		const EntityID container = foodStorageContainer({4.0F, 0.0F}, 4, {colonist});
 
 		decide(colonist);
 		const Task& task = *getTask(colonist);
@@ -4995,11 +4997,11 @@ namespace ecs::test {
 		ASSERT_EQ(task.claims.size(), 1);
 		EXPECT_EQ(task.claims[0].kind(), ClaimKind::SourceQuantity);
 		EXPECT_EQ(task.claims[0].targetKind(), TargetKind::Entity);
-		EXPECT_EQ(task.claims[0].quantity(), 1U) << "one meal: a berry takes hunger from 30 past 50";
+		EXPECT_EQ(task.claims[0].quantity(), 3U) << "one meal: three berries take hunger from 30 past 95";
 		EXPECT_NE(task.reason.find("from storage"), std::string::npos) << task.reason;
 
-		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }));
-		EXPECT_EQ(containerBerries(container), 2U);
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }));
+		EXPECT_EQ(containerBerries(container), 1U);
 		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Berry"), 0U) << "it took no more than the meal";
 	}
 
@@ -5010,11 +5012,32 @@ namespace ecs::test {
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/fetch_food"));
 		EXPECT_EQ(mealItemOf(colonist), berryId);
-		EXPECT_EQ(mealOf(colonist), 2U) << "two berries take hunger from 5 past 50";
+		EXPECT_EQ(mealOf(colonist), 3U) << "three berries take hunger from 5 past 95";
 		EXPECT_NE(getTask(colonist)->reason.find("from a pile"), std::string::npos) << getTask(colonist)->reason;
 
-		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }));
-		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 3U);
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }));
+		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 2U);
+	}
+
+	// Food he carries is eaten first: with berries in his pack he fetches none from the pile he knows, and with no dining
+	// table or chair known he eats where he stands, a berry each 2 game minutes until hunger reaches 95.
+	TEST_F(HungerWalkTest, CarriedFoodIsEatenFirstWhereHeStands) {
+		const glm::vec2 standing{0.0F, 0.0F};
+		const EntityID	colonist = hungryColonist(standing, 30.0F);
+		Inventory&		inventory = *world->getComponent<Inventory>(colonist);
+		inventory.addItem("Berry", 4);
+		const EntityID pile = berryPile({4.0F, 0.0F}, 5, {colonist});
+
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
+		EXPECT_FALSE(running(colonist, "human/fetch_food")) << "he carries a meal";
+		EXPECT_TRUE(getTask(colonist)->claims.empty()) << "nothing of the pile is claimed";
+		EXPECT_NE(getTask(colonist)->reason.find("from inventory"), std::string::npos) << getTask(colonist)->reason;
+
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }));
+		EXPECT_EQ(inventory.getQuantity("Berry"), 1U) << "three berries take hunger from 30 past 95, and he stops there";
+		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 5U) << "the pile untouched";
+		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, standing), 0.5F) << "he ate where he stood";
 	}
 
 	// Every bush it knows is regrowing, so it waits on them; a storage container it knows then gains berries, and it
@@ -5032,10 +5055,10 @@ namespace ecs::test {
 		ASSERT_TRUE(shippedChains.evaluator->waits(colonist)) << "it waits on the bush";
 #endif
 
-		world->getComponent<Inventory>(container)->addItem("Berry", 2);
+		world->getComponent<Inventory>(container)->addItem("Berry", 4);
 		storageChanged(*world);
-		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }));
-		EXPECT_EQ(containerBerries(container), 1U);
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }));
+		EXPECT_EQ(containerBerries(container), 1U) << "the meal of three berries from 30";
 	}
 
 	// One search over every kind, nearest reachable first: the bush, then (once it is cut) the storage container, then
@@ -5303,7 +5326,7 @@ namespace ecs::test {
 		EXPECT_TRUE(holdsAxe(colonist));
 	}
 
-	// Weight is the limit: one stone is enough to free for one berry, so the rest stay, and the axe,
+	// Weight is the limit: one stone is enough to free for a meal of three berries, so the rest stay, and the axe,
 	// which weighs nothing as cargo, is not touched.
 	TEST_F(MakeRoomToEatTest, OverweightGivesUpJustEnoughForTheMeal) {
 		const EntityID colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
@@ -5312,11 +5335,11 @@ namespace ecs::test {
 		pack(colonist).addItem("Axe", 1);
 		const auto& registry = assets::AssetRegistry::Get();
 		ASSERT_EQ(ecs::pickupUnitsThatFit(pack(colonist), registry, "Berry", ecs::carriedCargoMassKg(pack(colonist), registry)), 0U);
-		const EntityID pile = berryPile({4.0F, 0.0F}, 3, {colonist});
+		const EntityID pile = berryPile({4.0F, 0.0F}, 4, {colonist});
 
-		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }));
-		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 2U) << "a meal of one";
-		EXPECT_EQ(pack(colonist).getQuantity("Stone"), 9U) << "one stone freed the weight one berry needs";
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }));
+		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 1U) << "a meal of three";
+		EXPECT_EQ(pack(colonist).getQuantity("Stone"), 9U) << "one stone freed the weight three berries need";
 		EXPECT_TRUE(pack(colonist).hasItem("Axe"));
 	}
 
@@ -5334,11 +5357,11 @@ namespace ecs::test {
 		pack(colonist).addItem("Stone", 3);
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "carry_in"));
-		const EntityID pile = berryPile({4.0F, 0.0F}, 3, {colonist});
+		const EntityID pile = berryPile({4.0F, 0.0F}, 4, {colonist});
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
 		ASSERT_TRUE(walkUntil([&] { return pack(colonist).hasItem("Berry"); }));
-		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 1U) << "a meal of two";
+		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 1U) << "a meal of three";
 		EXPECT_EQ(pack(colonist).getQuantity("Stick"), 0U) << "the stick was under no claim";
 		EXPECT_EQ(pack(colonist).getQuantity("Stone"), 3U) << "the stones the carry-in claims stay";
 		ASSERT_TRUE(walkUntil([&] { return world->getComponent<Inventory>(station)->getQuantity("Stone") == 3U; }))
@@ -5418,19 +5441,19 @@ namespace ecs::test {
 	// Turning critical on the way to a pile, he keeps the same task but its meal grows to what the
 	// critical hunger needs, and the share of the pile it claims grows with it.
 	TEST_F(HungerWalkTest, AMealGrowsWhenHungerTurnsCriticalOnTheWay) {
-		const EntityID	colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
+		const EntityID	colonist = hungryColonist({0.0F, 0.0F}, 45.0F);
 		const glm::vec2 pilePos{8.0F, 0.0F};
 		berryPile(pilePos, 5, {colonist});
 		decide(colonist);
-		ASSERT_EQ(mealOf(colonist), 1U);
+		ASSERT_EQ(mealOf(colonist), 2U) << "two berries take hunger from 45 past 95";
 		const uint64_t instance = getTask(colonist)->instanceId;
 
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		ASSERT_EQ(getTask(colonist)->instanceId, instance) << "the same meal, kept";
 		EXPECT_EQ(getTask(colonist)->priorityTier, rungNamed("critical_need"));
-		EXPECT_EQ(mealOf(colonist), 2U) << "two berries take hunger from 5 past 50";
-		EXPECT_EQ(ai->claimIndex().sourceClaimed({.kind = TargetKind::WorldKey, .key = hashWorldEntity(pilePos, berryId)}, berryId, {}), 2U);
+		EXPECT_EQ(mealOf(colonist), 3U) << "three berries take hunger from 5 past 95";
+		EXPECT_EQ(ai->claimIndex().sourceClaimed({.kind = TargetKind::WorldKey, .key = hashWorldEntity(pilePos, berryId)}, berryId, {}), 3U);
 	}
 
 	// A critically hungry colonist whose only food is regrowing goes on with the work he has, deciding on
@@ -5511,7 +5534,7 @@ namespace ecs::test {
 	TEST_F(HungerWalkTest, AStorageContainerPackagedOnTheWaySendsHimToOtherFood) {
 		const EntityID colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
 		const EntityID container = foodStorageContainer({8.0F, 0.0F}, 3, {colonist});
-		const EntityID pile = berryPile({-12.0F, 0.0F}, 2, {colonist});
+		const EntityID pile = berryPile({-12.0F, 0.0F}, 4, {colonist});
 		decide(colonist);
 		ASSERT_EQ(mealStorageOf(colonist), static_cast<uint64_t>(container));
 		world->addComponent<Packaged>(container, Packaged{});
@@ -5525,7 +5548,7 @@ namespace ecs::test {
 			}
 		}));
 		EXPECT_EQ(containerBerries(container), 3U);
-		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 1U) << "he ate from the pile";
+		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 1U) << "he ate a meal of three from the pile";
 		EXPECT_EQ(containerTasks.size(), 1U) << "no second trip to the packaged storage container";
 	}
 
@@ -5535,7 +5558,7 @@ namespace ecs::test {
 		const EntityID colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
 		const EntityID starving = hungryColonist({9.0F, 0.0F}, 5.0F);
 		const EntityID container = foodStorageContainer({8.0F, 0.0F}, 1, {colonist, starving});
-		const EntityID pile = berryPile({-12.0F, 0.0F}, 2, {colonist});
+		const EntityID pile = berryPile({-12.0F, 0.0F}, 4, {colonist});
 		decide(colonist);
 		ASSERT_EQ(mealStorageOf(colonist), static_cast<uint64_t>(container));
 		decide(starving);
@@ -5554,7 +5577,7 @@ namespace ecs::test {
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }, noteContainerTrip));
 		EXPECT_EQ(containerBerries(container), 0U);
 		EXPECT_GT(hunger(starving), 5.0F) << "the starving one ate the berry";
-		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 1U) << "he ate from the pile";
+		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 1U) << "he ate a meal of three from the pile";
 		EXPECT_EQ(containerTasks.size(), 1U) << "no second trip to the empty storage container";
 	}
 
@@ -5629,7 +5652,8 @@ namespace ecs::test {
 		ASSERT_EQ(mealOf(starving), 2U);
 
 		act(starving, pilePos);
-		EXPECT_EQ(world->getComponent<Inventory>(starving)->getQuantity("Berry"), 2U);
+		EXPECT_EQ(world->getComponent<Inventory>(starving)->getQuantity("Berry"), 0U) << "he took both and ate them where he stood";
+		EXPECT_GT(hunger(starving), 60.0F) << "two berries from 5";
 		act(hauler, pilePos);
 		EXPECT_FALSE(getTask(hauler)->isActive()) << "the haul ends at an empty pile";
 		EXPECT_EQ(world->getComponent<Inventory>(hauler)->getQuantity("Berry"), 0U);
@@ -5740,7 +5764,7 @@ namespace ecs::test {
 		world->getComponent<Inventory>(sleeper)->addItem("Berry", 1);
 		world->getComponent<NeedsComponent>(sleeper)->get("hunger").value = 5.0F;
 		decide(sleeper);
-		ASSERT_TRUE(running(sleeper, "human/eat_from_pack"));
+		ASSERT_TRUE(running(sleeper, "human/eat_a_meal"));
 		ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
 		EXPECT_EQ(ai->claimIndex().inFlight(root, stoneId, {}), 3U);
 	}

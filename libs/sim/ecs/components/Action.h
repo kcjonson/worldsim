@@ -87,6 +87,9 @@ namespace ecs {
 	struct EffectContext {
 		/// The definition of the unit the last `<consume>` used up, or the one the action set out to eat; 0 for none.
 		uint32_t consumedDefNameId = 0;
+		/// The definition of the best unit, by its quality in the consumed capability, any `<consume>` of the action has used
+		/// up; 0 for none. An open-ended eating's finished event names it, so a meal with good food in it was a good meal.
+		uint32_t bestConsumedDefNameId = 0;
 		/// The nutrition of the unit the last `<consume>` used up, which a `<restore from="nutrition">` scales.
 		float nutrition = 0.0F;
 		/// The target's sleep quality, which a `<restore scaleBy="sleep_quality">` scales.

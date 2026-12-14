@@ -201,11 +201,10 @@ struct ChainOffer {
 	/// The step after its first `go` takes a meal, which its first target's claim quantity is sized to.
 	bool meal = false;
 	/// What the steps its resolution reached do: the step after its first `go` takes (sized to eat, as a meal or to full,
-	/// or not), or it
-	/// consumes before it walks. All false for an offer not resolved.
+	/// or not), or consumes what the creature carries. All false for an offer not resolved.
 	bool takes = false;
 	bool takesMealAmount = false;
-	bool consumesInPlace = false;
+	bool eatsCarried = false;
 	/// The creature runs this option's chain past its first `go` and the acting `do` after it: the running leg's target
 	/// is not the option's first target, so neither keeps nor moves it.
 	bool onLaterLeg = false;
@@ -726,9 +725,6 @@ private:
 			const char*								label = "";
 			/// The row's `when`, in the wired row conditions; none for a row that always applies.
 			std::optional<uint32_t>					condition;
-			/// The chain acts before it walks with an action that consumes, so the row applies only while the creature holds
-			/// something it would consume.
-			bool consumesFirst = false;
 		};
 		std::vector<NeedChain> needChains;
 		struct IdleChain {
@@ -1062,6 +1058,10 @@ private:
 	/// A chain task's nearest-of route reached the source choice at `index`: the step's target and its claims move there.
 	/// False when they cannot. A meal is sized again for the needs at that moment and the choice's own item.
 	bool moveChainTarget(EntityID entity, Task& task, std::uint8_t index);
+
+	/// The points of need a meal in the need chain `chain` is sized to: what its need is short of the bound of the eating
+	/// the chain does (assets::mealFill).
+	[[nodiscard]] float mealShortfallOf(const NeedsComponent& needs, assets::EntryHandle<assets::ChainEntry> chain) const;
 
 	/// The chain task is at a `go` whose acting `do` takes a meal.
 	[[nodiscard]] bool walksToMeal(const Task& task) const;

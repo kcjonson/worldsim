@@ -304,7 +304,9 @@ namespace ecs {
 		}
 		const auto& registry = assets::AssetRegistry::Get();
 		uint32_t	about = 0;
-		if (action.context.consumedDefNameId != 0) {
+		if (moment == ActionMoment::Finished && action.context.bestConsumedDefNameId != 0) {
+			about = action.context.bestConsumedDefNameId;
+		} else if (action.context.consumedDefNameId != 0) {
 			about = action.context.consumedDefNameId;
 		} else if (action.hasCraftAtStation() && !action.craftAtStation().outputs.empty()) {
 			about = registry.getDefNameId(action.craftAtStation().outputs.front().first);

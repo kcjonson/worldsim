@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- human/eating. See /docs/technical/queries-and-chains.md (The human behaviors). -->
+<!-- human/eating. See /docs/technical/queries-and-chains.md (Eating to full, at a place to eat). -->
 <behavior id="eating" label="Eating">
   <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10">
     <drains perGameMinute="0.08"><rate when="asleep" multiply="0.5"/></drains>
-    <!-- Food carried is eaten where he stands, one unit a decision while hunger is below seek; the eat consumes, so
-         the row applies only while he holds food. -->
-    <satisfiedBy chain="eat_from_pack"/>
-    <satisfiedBy chain="fetch_food" when="carried_food &lt; 1"/>
+    <satisfiedBy chain="eat_a_meal"/>
   </need>
   <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food (inventory empty)"
         noRoom="Gathering food (no room to carry it)" reserved="Food source" regrowing="Food source regrowing"
         noSource="No food source known" card="Gathering food"/>
 
-  <chain id="eat_from_pack">
+  <!-- Food he carries is eaten first; with none he fetches a meal, then eats it at a place to eat. -->
+  <chain id="eat_a_meal">
+    <have capability="edible" fetch="fetch_food"/>
+    <go query="place_to_eat"/>
     <do action="eat"/>
   </chain>
-  <!-- One meal into the pack, which the next decision eats from there. -->
+  <!-- A meal into the pack: what takes hunger to the eat's bound. -->
   <chain id="fetch_food">
     <go query="food_to_eat"/>
     <do action="take" claims="use source_quantity" amount="meal"/>
@@ -38,9 +38,18 @@
     <from yields="edible"/>
     <weigh fact="distance" by="-1"/>
   </query>
+  <!-- A dining table, then a chair, then where he stands; with no furniture known he eats where he is. -->
+  <query id="place_to_eat">
+    <from kind="dining_table"/>
+    <from kind="chair"/>
+    <from place="here"/>
+    <weigh fact="distance" by="-0.2"/>
+    <weigh fact="comfort" by="5"/>
+  </query>
 
-  <action id="eat" label="Eat" seconds="1500" hands="free" interruptable="false">
-    <consume capability="edible" count="1"/>
+  <!-- A unit every 120 game seconds (2 game minutes), until hunger reaches 95 or the food he holds runs out. -->
+  <action id="eat" label="Eat" hands="free" interruptable="false">
+    <consume capability="edible" count="1" seconds="120" upTo="95" need="hunger"/>
     <restore need="hunger" from="nutrition" scale="100"/>
     <restore need="digestion" from="nutrition" scale="-100"/>
   </action>

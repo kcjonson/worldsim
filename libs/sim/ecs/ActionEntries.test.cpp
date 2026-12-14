@@ -181,14 +181,19 @@ namespace ecs::test {
 
 		// human/eat is a chain's action, held by its handle, with its values.
 		const ActionValues& eat = load.actions.of(loaded().findAction("human/eat"));
-		EXPECT_EQ(eat.duration, Seconds);
-		EXPECT_FLOAT_EQ(eat.seconds, 1500.0F);
+		EXPECT_EQ(eat.duration, OpenEnded);
+		EXPECT_FLOAT_EQ(eat.seconds, 0.0F);
 		EXPECT_FALSE(eat.interruptable);
 		EXPECT_TRUE(eat.freeHands);
-		EXPECT_EQ(eat.pays, Pays::End);
+		EXPECT_EQ(eat.pays, Pays::Along) << "an open-ended eat pays each unit as it eats it";
 		EXPECT_FLOAT_EQ(eat.curve, 1.0F);
 		EXPECT_EQ(eat.skill, "");
-		EXPECT_EQ(eat.bound, ActionBound::None);
+		EXPECT_EQ(eat.bound, ActionBound::Consume);
+		EXPECT_EQ(eat.boundRow, 0U);
+		const auto& eaten = std::get<ConsumeRow>(eat.effects[0]);
+		EXPECT_FLOAT_EQ(eaten.seconds, 120.0F) << "a unit every 2 game minutes";
+		EXPECT_FLOAT_EQ(eaten.upTo, 95.0F) << "until hunger reaches 95";
+		EXPECT_EQ(load.actions.needIds[eaten.need.index], "hunger");
 		EXPECT_EQ(eat.effects.size(), 3U);
 		EXPECT_EQ(
 			describe(eat, load.actions.needIds),
@@ -350,7 +355,6 @@ namespace ecs::test {
 		const std::string		eat = "[behaviors] human/eating.xml: <action id=\"eat\"> ";
 		const std::string		wash = "[behaviors] human/washing.xml: <action id=\"wash\"> ";
 		const std::string		washRow = R"(<restore need="hygiene" amount="100"/>)";
-		const std::string		eatHeader = R"(seconds="1500" hands="free" interruptable="false">)";
 		const std::vector<Case> cases = {
 			// Durations.
 			{making,
@@ -364,10 +368,11 @@ namespace ecs::test {
 			 washRow + R"(<consume capability="edible" count="1"/>)",
 			 wash + "effect 2 <consume> comes after a <restore>; a row that can take nothing is written before every <restore> and "
 					"<spawn>"},
-			{eating,
-			 eatHeader,
-			 R"(seconds="1500" hands="free" interruptable="false" pays="along">)",
-			 eat + "effect 1 <consume> can take nothing, so its action cannot pay along; give it pays=\"end\""},
+			{"behaviors/human/enjoying_nature.xml",
+			 R"(<restore need="recreation" amount="10"/>)",
+			 R"(<consume capability="edible" count="1"/><restore need="recreation" amount="10"/>)",
+			 "[behaviors] human/enjoying_nature.xml: <action id=\"enjoy_nature\"> effect 1 <consume> can take nothing, so its action "
+			 "cannot pay along; give it pays=\"end\""},
 			{carrying,
 			 "<put/>",
 			 R"(<put/><damage amount="2"/>)",
@@ -390,8 +395,8 @@ namespace ecs::test {
 			 "[actions] making.xml: <action id=\"craft\"> on must be left out; the sim's Craft action is chosen by no target"},
 			// Consume.
 			{eating,
-			 R"(capability="edible")",
-			 R"(capability="drinkable")",
+			 R"(<consume capability="edible")",
+			 R"(<consume capability="drinkable")",
 			 eat + "effect 1 <consume> capability must be edible, the one capability the engine finds held units of"},
 		};
 		for (const Case& tried : cases) {

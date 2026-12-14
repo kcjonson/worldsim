@@ -453,8 +453,7 @@ A need is an entry in a behavior, from the library or from a creature's own fold
 ```xml
 <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10">
   <drains perGameMinute="0.08"/>
-  <satisfiedBy chain="eat_from_pack"/>
-  <satisfiedBy chain="fetch_food" when="carried_food &lt; 1"/>
+  <satisfiedBy chain="eat_a_meal"/>
 </need>
 ```
 
@@ -536,7 +535,8 @@ need is not restored, and an open-ended action bound by it ends at once.
 ## The human behaviors
 
 The behaviors in this section reproduce the hand-written behavior value for value, with the one
-difference [Relief decided on arrival](#relief-decided-on-arrival) states.
+difference [Relief decided on arrival](#relief-decided-on-arrival) states, except where a change is built:
+eating is [Eating to full, at a place to eat](#eating-to-full-at-a-place-to-eat).
 [Changes to behavior](#changes-to-behavior) gives what some of them become, and the human behaviors
 with no hand-written predecessor, enjoying nature among them. Each block below is one file under
 `assets/config/behaviors/`.
@@ -546,14 +546,15 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 <behavior id="eating" label="Eating">
   <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10">
     <drains perGameMinute="0.08"><rate when="asleep" multiply="0.5"/></drains>
-    <satisfiedBy chain="eat_from_pack"/>
-    <satisfiedBy chain="fetch_food" when="carried_food &lt; 1"/>
+    <satisfiedBy chain="eat_a_meal"/>
   </need>
   <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food (inventory empty)"
         noRoom="Gathering food (no room to carry it)" reserved="Food source" regrowing="Food source regrowing"
         noSource="No food source known" card="Gathering food"/>
 
-  <chain id="eat_from_pack">
+  <chain id="eat_a_meal">
+    <have capability="edible" fetch="fetch_food"/>
+    <go query="place_to_eat"/>
     <do action="eat"/>
   </chain>
   <chain id="fetch_food">
@@ -576,9 +577,16 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <from yields="edible"/>
     <weigh fact="distance" by="-1"/>
   </query>
+  <query id="place_to_eat">
+    <from kind="dining_table"/>
+    <from kind="chair"/>
+    <from place="here"/>
+    <weigh fact="distance" by="-0.2"/>
+    <weigh fact="comfort" by="5"/>
+  </query>
 
-  <action id="eat" label="Eat" seconds="1500" hands="free" interruptable="false">
-    <consume capability="edible" count="1"/>
+  <action id="eat" label="Eat" hands="free" interruptable="false">
+    <consume capability="edible" count="1" seconds="120" upTo="95" need="hunger"/>
     <restore need="hunger" from="nutrition" scale="100"/>
     <restore need="digestion" from="nutrition" scale="-100"/>
   </action>
@@ -692,18 +700,16 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 </behavior>
 ```
 
-Food already carried is eaten first. Eating ends at the seek level without a loop. `eat_from_pack` is offered while the creature holds
-edible food, since its one step consumes held food: a `<satisfiedBy>` row whose chain acts before it walks with an
-action that consumes applies only while the creature holds a unit it would use up, so the row needs no `when`. Each
-run eats one unit, the first edible unit in the pack by name, and the next decision offers it again while hunger is
-still below seek. `fetch_food` is offered only while the creature carries no food, and its take puts one meal in the
-pack and ends the task; the next decision eats it from there. The meal is sized at each decision to what takes the
-need back to seek at the item's nutrition, at least one unit, capped by what a pile or storage container has left
-for the creature, so one who turns critical on the way takes the larger meal and the share of the source it claims
-follows; a cut makes room for the meal and takes the whole yield. `carried_food` is a condition term: the number of
-edible units in the creature's pack, what `<consume>` takes from, less what a low-mood episode he is in took to set
-down (Scatter's packful is the episode's, never his meal); `eat_from_pack` is offered on the same count. The `eat` action's Digestion effect is why
-`human/relieving` brings Digestion.
+Food already carried is eaten first: `eat_a_meal`'s `have` is met while the creature holds an edible unit, and
+only an unmet one runs `fetch_food`, whose take puts one meal in the pack. The meal is sized at each decision to
+what takes the need to the bound of the chain's eating (95) at the item's nutrition, at least one unit, capped by what
+a pile or storage container has left for the creature, so one who turns critical on the way takes the larger meal and
+the share of the source it claims follows; a cut makes room for the meal and takes the whole yield. The eat is one
+open-ended action: a unit every 120 game seconds, the first edible unit in the pack by name, until hunger reaches 95
+or the pack holds no more food, the last unit passing 95 as it may. What a low-mood episode he is in took to set
+down is not his food (Scatter's packful is the episode's, never his meal): the `have` does not count it, and neither
+does `carried_food`, a condition term for the number of edible units in the creature's pack. The `eat` action's
+Digestion effect is why `human/relieving` brings Digestion.
 
 A need's option reads where its food comes from after the need's level: `(from inventory)` for the pack, `(harvest)`
 for a cut, `(from a pile)`, and `(from storage)`, by the action the step performs and its target. An idle row may give
@@ -1643,8 +1649,10 @@ A `do` step that takes or puts has an amount, given by `amount`:
   `amount` puts no more than it plus the handed cargo of what the creature carries, the destination
   metering the rest.
   No goal keeps a counter.
-- `meal`: what takes the need back to its seek level at the item's nutrition, at least one unit,
-  capped by what a pile or storage container has left for the creature; a bush is cut whole
+- `meal`: what takes the need to the bound of the open-ended eating its need chain does (the first open-ended
+  `<consume>` of a `do` in the chain or a chain it runs; a need chain with a `meal` take and no such eating is a load
+  error) at the item's nutrition, at least one unit, capped by what a pile or storage container has left for the
+  creature; a bush is cut whole
   ([Need chains' claims](./task-claims.md#need-chains-claims)). A take toward a meal makes room in a full pack first.
 - `carried`: what the creature carries toward the root.
 - `full`: what takes the need the eating after it eats toward (the first open-ended `<consume>` of a later `do` in its
@@ -2801,8 +2809,23 @@ walks to a place to eat first:
 ```
 
 Hunger's `<satisfiedBy>` rows are the one `eat_a_meal`. The kinds `dining_table` and `chair` are
-`<Kind>` declarations the furniture adds; with none known the query's only candidate is where the
-colonist stands, and it eats there.
+`<Kind>` declarations in `conditions/kinds.xml` that no furniture carries yet; with none known the query's only
+candidate is where the colonist stands, and it eats there. `comfort` is unanswered and reads 0 until a provider
+gives it.
+
+Carried food is eaten first: the `have` is met by any edible unit in the pack, so a colonist carrying food walks to
+no food at all, and he eats what he carries until hunger reaches 95 or it runs out. With none, `fetch_food` takes a
+meal sized to 95 (`amount="meal"`), so one fetch is enough from any hunger. Carried food that runs out short of 95
+ends the eat there; the need's next decision fetches more if hunger is still below seek.
+
+A meal of several units is one action, so it is one `started` and one `finished` event, and the finished event
+is about the best unit eaten (by the quality of the consumed capability, the first such unit on a tie). A thought
+source with `qualityAtLeast`, Ate a good meal among them, so fires once for the meal, when any unit of it was at or
+above the bar.
+
+`count` on a `<consume>` beside a `from="nutrition"` restore stays 1, and the resolver goes on refusing more: a
+nutrition restore credits one unit's nutrition, and a bigger meal is more rounds of the open-ended eating, not a
+bigger count. Built in WOR-1085.
 
 ### Food preference
 
@@ -3413,6 +3436,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-12: `full` and `pack` sized again at the take, an empty take ending before the act; `every` on a `pack` take; `<relief wanted>`; an episode's undropped goods set down where he stands as it ends, and never counted as his food meanwhile; `every` passes over an item gone by its turn; the wanted thought follows his eating, relief or not (the orchestrator's rulings on PR 651's review).
 - 2026-12-12: `<bursts count>`, the burst's thought grown through the repeat path and never lowered, and relief by the bursts landed however the episode ended (the owner's design); `follow="false"` on any `go`, one landing a run, a stacking type's repeat in bursts adding no stack, the least of 1 for a lift as for a sting, and the marker's flash from when each burst begins (the builder's, following from it). On PR 657's review (the orchestrator's): a run lands once and each receiver hears it once, a fetch's thought is no burst's, `count` at most 100, a run that starts no action or lands on nobody ending the chain, the flash 0.4 real seconds, the Log's count the bursts behind the amount held, and `target_left` refused after a walk that does not follow.
 - 2026-12-12: `tendencyAt` in `<Affinity>`, required, where a tendency begins (2.0); the drift 0.002 a game hour (the owner's question 2); each behavior's picks counted in the season of its latest; the Bio tab's Tendencies, strongest first with the season's picks beside each name (the builder's, for Mood's Bio tab).
+- 2026-12-13: Eating to full, at a place to eat, built (WOR-1085): `human/eat` open-ended at a unit each 120 game seconds to 95, `eat_a_meal` Hunger's one row, `place_to_eat` drawing `dining_table`, `chair`, and where he stands, `eat_from_pack` deleted; `meal` sized to the bound of the need chain's eating, a load error with none; a meal one finished event about its best unit, so one Ate a good meal thought (the owner's decision); `count` beside `from="nutrition"` kept at 1, refused above (the builder's).
 - 2026-12-13: When two of a colonist's needs are equally pressing, the order of the needs in the creature's own need list decides which goes first, not an order built into the engine; a chain several needs name is shown by a critical need first, then the earliest in that list (the owner's decision, replacing "the hand-written code's need order" in both rules of 2026-11-30).
 
 Choices made in writing this document, not put to the owner:

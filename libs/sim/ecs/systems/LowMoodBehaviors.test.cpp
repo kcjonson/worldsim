@@ -903,7 +903,7 @@ namespace ecs::test {
 			world->update(0.6F);
 		}
 		EXPECT_FALSE(inEpisode(low)) << "starving, he gets up to eat";
-		EXPECT_TRUE(running(low, "human/eat_from_pack"));
+		EXPECT_TRUE(running(low, "human/eat_a_meal"));
 		EXPECT_EQ(heldThought(low, "slept_it_off"), nullptr) << "interrupted, no relief";
 		expectCooldown(low, 24.0);
 		world.reset();
@@ -2227,7 +2227,8 @@ namespace ecs::test {
 			const EntityID other = colonist(80.0F, {-10.0F, row});
 			name(taker, eater);
 			name(other, wanter);
-			needAt(taker, "hunger", 40.0F);
+			// Above seek, so the taker's own hunger claims none of the store his wanter fetches from.
+			needAt(taker, "hunger", 60.0F);
 			needAt(other, "hunger", 20.0F);
 			const EntityID store = storeAt({0.0F, row}, food, 2, {taker, other});
 			return std::array<EntityID, 3>{taker, other, store};
@@ -2308,7 +2309,7 @@ namespace ecs::test {
 
 		needAt(bob, "hunger", 40.0F);
 		world->update(0.6F);
-		EXPECT_TRUE(running(bob, "human/eat_from_pack")) << "his hoard is his own food";
+		EXPECT_TRUE(running(bob, "human/eat_a_meal")) << "his hoard is his own food";
 		updateUntil([&] { return world->getComponent<NeedsComponent>(bob)->get("hunger").value >= 50.0F; }, 100, 0.6F);
 		EXPECT_EQ(stockOf(store, "Berry"), 25U) << "nothing more from the store";
 		EXPECT_LT(carriedOf(bob, "Berry"), 35U);
@@ -2419,7 +2420,7 @@ namespace ecs::test {
 		ASSERT_GT(taken, 0U);
 		needAt(bob, "hunger", 5.0F);
 		for (int update = 0; update < 200 && inEpisode(bob); ++update) {
-			EXPECT_FALSE(running(bob, "human/eat_from_pack")) << "the packful is the episode's, not his meal";
+			EXPECT_FALSE(performing(bob, "human/eat")) << "the packful is the episode's, not his meal";
 			world->update(0.02F);
 		}
 		ASSERT_FALSE(inEpisode(bob));
@@ -2622,9 +2623,10 @@ namespace ecs::test {
 	TEST_F(LowMoodBehaviorsTest, AHaulerWalkingToAPileLosesItToAnEpisodeAndPlansAgain) {
 		load({"human/binge_eat"});
 		walking();
-		const EntityID bob = colonist(kLowMood, {2.0F, 0.0F});
+		// The hauler decides first, so the load is his; Bob is above seek, so his own hunger claims none of the pile.
 		const EntityID hauler = colonist(80.0F, {-12.0F, 0.0F});
-		needAt(bob, "hunger", 40.0F);
+		const EntityID bob = colonist(kLowMood, {2.0F, 0.0F});
+		needAt(bob, "hunger", 60.0F);
 		pileAt({0.0F, 0.0F}, "Berry", 3, {bob, hauler});
 		const EntityID store = storeAt({-30.0F, 0.0F}, "Berry", 0, {hauler});
 		accepts(store, "Berry");
@@ -2637,7 +2639,9 @@ namespace ecs::test {
 		lookNow(bob);
 		world->update(0.016F);
 		ASSERT_TRUE(running(bob, "human/binge"));
-		EXPECT_EQ(sourceClaimedBy(bob), 2U) << "two fill him from 40";
+		EXPECT_EQ(sourceClaimedBy(bob), 2U) << "two fill him from 60";
+		// He decided before Bob in that update, so his decision on the bump is the next one.
+		world->update(0.016F);
 		EXPECT_EQ(world->getComponent<Task>(hauler)->bumpedBy, kInvalidEntity) << "his decision acted on the bump";
 		EXPECT_TRUE(running(hauler, "haul_from_pile")) << "and planned the haul again";
 		EXPECT_LE(sourceClaimedBy(hauler), 1U) << "on at most the berry the binge leaves";

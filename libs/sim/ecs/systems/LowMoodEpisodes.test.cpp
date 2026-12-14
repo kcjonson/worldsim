@@ -588,7 +588,7 @@ namespace ecs::test {
 		world->getComponent<Inventory>(low)->addItem("Berry", 3);
 		world->getComponent<NeedsComponent>(low)->get("hunger").value = 5.0F;
 		world->update(0.016F);
-		EXPECT_TRUE(running(low, "human/eat_from_pack")) << "a critical need takes him from the episode";
+		EXPECT_TRUE(running(low, "human/eat_a_meal")) << "a critical need takes him from the episode";
 		world->update(0.6F);
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "an episode left is over";
 		bool ordered = false;
@@ -853,8 +853,8 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(peckish)->get("hunger").value = 40.0F;
 		world->update(0.016F);
 		world->update(0.016F);
-		ASSERT_TRUE(running(starving, "human/eat_from_pack"));
-		ASSERT_TRUE(running(peckish, "human/eat_from_pack"));
+		ASSERT_TRUE(running(starving, "human/eat_a_meal"));
+		ASSERT_TRUE(running(peckish, "human/eat_a_meal"));
 		const Action& eating = *world->getComponent<Action>(peckish);
 		ASSERT_TRUE(eating.isActive());
 		ASSERT_FALSE(eating.interruptable);
@@ -1584,7 +1584,8 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<Task>(hungry)->bumpedBy, kInvalidEntity);
 		EXPECT_TRUE(running(hungry, "human/fetch_food"));
 		const ClaimTarget pile{.kind = TargetKind::WorldKey, .key = hashWorldEntity(pileAt, berry)};
-		EXPECT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(pile, berry, {}), 2U) << "both hold their share";
+		EXPECT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(pile, berry, {}), 3U)
+			<< "both hold their share: his meal of two, from 40 to 95, and the brooder's one";
 		world.reset();
 	}
 
@@ -1663,7 +1664,7 @@ namespace ecs::test {
 		world->getComponent<Inventory>(eating)->addItem("Berry", 1);
 		world->getComponent<Inventory>(hungry)->addItem("Berry", 1);
 		world->update(0.016F);
-		ASSERT_TRUE(running(eating, "human/eat_from_pack"));
+		ASSERT_TRUE(running(eating, "human/eat_a_meal"));
 		ASSERT_FALSE(world->getComponent<Action>(eating)->interruptable);
 		ASSERT_TRUE(running(working, "human/gather_food"));
 
@@ -1772,7 +1773,7 @@ namespace ecs::test {
 		hungerAt(hungry, 40.0F);
 		world->getComponent<Inventory>(eating)->addItem("Berry", 1);
 		world->update(0.016F);
-		ASSERT_TRUE(running(eating, "human/eat_from_pack"));
+		ASSERT_TRUE(running(eating, "human/eat_a_meal"));
 		ASSERT_TRUE(running(hungry, "human/fetch_food"));
 		lookNow(eating);
 		world->update(0.016F);
@@ -1788,15 +1789,16 @@ namespace ecs::test {
 		world.reset();
 	}
 
-	// A share of a source is taken back only as far as the source falls short: two hungry colonists each claim one of the
-	// two berries in a store, and the episode's one takes the later of the two claims, the lowest ranked, alone.
+	// A share of a source is taken back only as far as the source falls short: two hungry colonists claim the three berries
+	// in a store, a meal of two and the one left, and the episode's one takes the later of the two claims, the lowest
+	// ranked, alone.
 	TEST_F(LowMoodTest, AShareOfASourceIsBumpedFromTheLowestRankedLatestHolderOnly) {
 		useEpisodes(1.0F);
 		load({storeBrooder()});
 		const EntityID earlier = colonist(80.0F, {10.0F, 0.0F});
 		const EntityID later = colonist(80.0F, {-10.0F, 0.0F});
 		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
-		const EntityID store = berryStore({20.0F, 5.0F}, 2, {earlier, later, low});
+		const EntityID store = berryStore({20.0F, 5.0F}, 3, {earlier, later, low});
 		hungerAt(earlier, 40.0F);
 		hungerAt(later, 100.0F);
 		hungerAt(low, 100.0F);
@@ -1807,7 +1809,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(later, "human/fetch_food"));
 		const ClaimTarget stored{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(store)};
 		const uint32_t	  berry = assets::AssetRegistry::Get().getDefNameId("Berry");
-		ASSERT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(stored, berry, {}), 2U) << "both berries claimed";
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(stored, berry, {}), 3U) << "all three berries claimed";
 		const uint64_t earlierFor = world->getComponent<Task>(earlier)->instanceId;
 		const uint64_t laterFor = world->getComponent<Task>(later)->instanceId;
 
@@ -1818,7 +1820,7 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<Task>(earlier)->instanceId, earlierFor);
 		EXPECT_FALSE(indexHolds(laterFor)) << "the later one was taken back";
 		EXPECT_FALSE(world->getComponent<Task>(later)->isActive());
-		EXPECT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(stored, berry, {}), 2U) << "the store is claimed no further than it holds";
+		EXPECT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(stored, berry, {}), 3U) << "the store is claimed no further than it holds";
 		world.reset();
 	}
 
