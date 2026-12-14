@@ -11,7 +11,7 @@ Every colonist likes some things and dislikes others. Ana loves butchering, can'
 
 A preference is a like or a dislike. Either is a fact about the colonist, not a meter. It's there or it isn't. It arrives in a single moment (a meal that came out perfectly, an afternoon working beside someone who loves the job) and the player learns of it when it happens.
 
-A preference has a **strength**, a continuous value set by the moment that made it (a bigger moment makes a stronger one) and fixed from then on. It's not a meter: nothing fills it, and it doesn't creep toward anything. The player sees it as bands, mapped from the value in data: "loves", "likes", "dislikes", "can't stand". Every effect below scales with it.
+A preference has a **strength**, a continuous value. The moment that makes a preference sets its starting strength (a bigger moment makes a stronger one), and later moments move it (see [Strengthening, weakening, and clearing](#strengthening-weakening-and-clearing)). It's not a meter: it changes only when a moment lands, never by filling or decaying on its own, and before the first moment there's nothing there at all. The player sees it as bands, mapped from the value in data: "loves", "likes", "dislikes", "can't stand". Every effect below scales with it.
 
 How a colonist feels about **another colonist** is not a preference. That's an opinion, a score per pair moved by shared events ([Mood](./mood.md#signals-from-other-systems)), because feelings about people rise and fall by degrees in a way feelings about turnips don't.
 
@@ -65,7 +65,9 @@ A recall is the colonist remembering an old thought ([Thoughts](./thoughts.md)).
 
 Each moment has a chance, in data. Most moments create nothing. The player never sees a chance or a progress bar; they see the moment that landed.
 
-**Clearing.** A like-type moment on a subject the colonist dislikes clears the dislike back to neutral instead of creating a like, and a dislike-type moment on a liked subject clears the like. That's how a colonist grows out of a dislike or sours on something, and it's the only way either goes away.
+### Strengthening, weakening, and clearing
+
+Once a colonist holds a preference, moments for its subject move its strength instead of rolling for a new one. A like-type moment on something they like makes the like stronger, and a dislike-type moment makes it weaker, each by the moment's size; dislikes work the other way round. A preference weakened to nothing clears: the colonist is neutral again and the budget slot is free. It doesn't flip straight from a like to a dislike; a new one has to form from a later moment. That's how a colonist grows into a love of something, grows out of a dislike, or sours on a job.
 
 ## Budgets
 
@@ -75,7 +77,7 @@ Budgets come from backstory and traits, and the starting likes don't have to fil
 
 ## What the player sees
 
-- A thought when a like or dislike appears or clears, naming the subject: "Bo found he really enjoys training animals."
+- A thought when a like or dislike appears, clears, or crosses into another band, naming the subject: "Bo found he really enjoys training animals.", "Ana loves butchering now."
 - A line in the dossier's Bio for each like and dislike, grouped by kind, with where it came from when there was a moment: "Loves butchering (since the harvest feast)". Backstory likes read as backstory.
 - Work likes also show as a mark in the [priorities table](./work-priorities.md) cell for their row.
 - The behaviour in the world: humming, grumbling, the colonist drifting to what they like when the player has left them a choice.
