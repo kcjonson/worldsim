@@ -158,7 +158,7 @@ TEST(ViewConfigTest, AMissingKeyAnOutOfRangeValueAndAMalformedColourAreEachRepor
 		{"darkestOpacity=\"0.6\"", "", "<night> darkestOpacity is missing"},
 		{"nightElevationDegrees=\"-12\"", "nightElevationDegrees=\"0\"", "<night> nightElevationDegrees must be from -18 to below 0, got \"0\""},
 		{"nightElevationDegrees=\"-12\"", "nightElevationDegrees=\"-20\"", "<night> nightElevationDegrees must be from -18 to below 0, got \"-20\""},
-		{"<night color=\"#0A1430\" darkestOpacity=\"0.6\" nightElevationDegrees=\"-12\"/>", "", "night"},
+		{"<night color=\"#0A1430\" darkestOpacity=\"0.6\" nightElevationDegrees=\"-12\"/>", "", "<night> darkestOpacity is missing"},
 	};
 	for (const auto& [from, to, expected] : rows) {
 		const std::string problems = problemsWith(from, to);

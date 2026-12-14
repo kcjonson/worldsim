@@ -22,6 +22,13 @@ namespace assets {
 		constexpr std::size_t kMaximumToneAnchors = 16;
 	} // namespace
 
+	namespace {
+		// The colour's red, green, or blue differs; alpha is each key's own business.
+		bool colorChanged(const cedar::Color& from, const cedar::Color& to) {
+			return from.r != to.r || from.g != to.g || from.b != to.b;
+		}
+	} // namespace
+
 	float ViewConfig::outlineHalfWidthMeters() const {
 		return std::max(outlineWidthMeters, outlineTopWidthMeters) * 0.5F;
 	}
@@ -228,9 +235,7 @@ namespace assets {
 			 }
 		};
 		const auto rgb = [&](const char* key, cedar::Color ViewConfig::* field) {
-			const cedar::Color& left = from.*field;
-			const cedar::Color& right = to.*field;
-			if (left.r != right.r || left.g != right.g || left.b != right.b) {
+			if (colorChanged(from.*field, to.*field)) {
 				found.push_back({.key = key});
 			}
 		};
@@ -280,9 +285,7 @@ namespace assets {
 		if (from.floors.boardMinimumPixels != to.floors.boardMinimumPixels) {
 			found.push_back({.key = "floors boardMinimumPixels"});
 		}
-		const cedar::Color& fromShade = from.night.color;
-		const cedar::Color& toShade = to.night.color;
-		if (fromShade.r != toShade.r || fromShade.g != toShade.g || fromShade.b != toShade.b) {
+		if (colorChanged(from.night.color, to.night.color)) {
 			found.push_back({.key = "night color"});
 		}
 		if (from.night.darkestOpacity != to.night.darkestOpacity) {

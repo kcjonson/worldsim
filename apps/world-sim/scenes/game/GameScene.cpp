@@ -1238,10 +1238,14 @@ namespace {
 				requestSilhouettes();
 			}
 
-			// Night: one shade over the world, from the sun at the centre of the view (game-clock.md), under the cover.
-			nightShade.render(
-				ecsWorld->getSystem<ecs::TimeSystem>().sunAt(m_camera->position()).elevationRadians, assets::GameViewConfig::Get().config().night, w, h
-			);
+			// Night: one shade over the world, from the sun at the centre of the view (game-clock.md), under the cover. The
+			// top bar's time read that sun this frame, after the camera and the clock moved.
+			nightShade.render({
+				.sunElevationRadians = gameUI->time().sunElevationRadians,
+				.look = assets::GameViewConfig::Get().config().night,
+				.viewportWidth = w,
+				.viewportHeight = h,
+			});
 
 			// Player visibility: unseen ground black, seen ground out of sight tinted. Over everything the
 			// world draws, under every overlay, preview, marker and ghost drawn after it.

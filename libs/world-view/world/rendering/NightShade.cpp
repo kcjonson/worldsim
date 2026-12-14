@@ -17,17 +17,17 @@ namespace worldview {
 		return static_cast<float>(eased) * look.darkestOpacity;
 	}
 
-	void NightShade::render(double sunElevationRadians, const assets::NightLook& look, int viewportWidth, int viewportHeight) {
-		drawnAlpha = nightShadeAlpha(sunElevationRadians, look);
+	void NightShade::render(const RenderArgs& args) {
+		drawnAlpha = nightShadeAlpha(args.sunElevationRadians, args.look);
 		if (drawnAlpha <= 0.0F) {
 			return;
 		}
 		// Batched world draws still pending would sort with the shade by key; everything before it is under it.
 		cedar::Primitives::flush();
-		cedar::Color fill = look.color;
+		cedar::Color fill = args.look.color;
 		fill.a = drawnAlpha;
 		cedar::Primitives::drawRect({
-			.bounds = {0.0F, 0.0F, static_cast<float>(viewportWidth), static_cast<float>(viewportHeight)},
+			.bounds = {0.0F, 0.0F, static_cast<float>(args.viewportWidth), static_cast<float>(args.viewportHeight)},
 			.style = {.fill = fill},
 			.id = "night-shade",
 			.key = kNightShadeKey,

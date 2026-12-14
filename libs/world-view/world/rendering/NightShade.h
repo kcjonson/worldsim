@@ -9,7 +9,9 @@
 
 namespace worldview {
 
-	// Under the cover's fills (30 and 31), so out-of-sight and unseen ground darken by the cover's own rule, night or day.
+	// When the cover draws, its flush submits the shade before the cover's fills, so the key doesn't decide that order.
+	// It matters only when the cover returns early (revealed, or no visibility system): the shade then waits in the
+	// batch with the overlays, every one keyed 40 or above, and 29 sorts it under them.
 	constexpr std::int32_t kNightShadeKey = 29;
 
 	/// The shade's opacity for the sun `elevationRadians` above the horizon: none while the sun's centre is up (day and
@@ -19,8 +21,16 @@ namespace worldview {
 
 	class NightShade {
 	  public:
-		/// Draws the shade over the whole `viewportWidth` x `viewportHeight` view, for the sun at the centre of the view.
-		void render(double sunElevationRadians, const assets::NightLook& look, int viewportWidth, int viewportHeight);
+		struct RenderArgs {
+			/// The sun's height at the centre of the view.
+			double					 sunElevationRadians = 0.0;
+			const assets::NightLook& look;
+			int						 viewportWidth = 0;
+			int						 viewportHeight = 0;
+		};
+
+		/// Draws the shade over the whole view.
+		void render(const RenderArgs& args);
 
 		/// The opacity the last render drew at: 0 by day.
 		[[nodiscard]] float lastAlpha() const { return drawnAlpha; }
