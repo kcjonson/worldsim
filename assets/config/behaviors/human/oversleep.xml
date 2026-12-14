@@ -38,7 +38,7 @@
 
   <!-- Sleep at the night's rate (human/sleep: 100 energy in 8 h, by the bed's quality) until rested. -->
   <action id="sleep_until_rested" label="Sleep" hands="any" interruptable="true" asleep="true">
-    <restore need="energy" amount="12.5" seconds="60" upTo="100" scaleBy="sleep_quality"/>
+    <restore need="energy" amount="12.5" seconds="3600" upTo="100" scaleBy="sleep_quality"/>
   </action>
-  <action id="lie_in" label="Lie in" seconds="240" hands="any" interruptable="true" asleep="true"/>
+  <action id="lie_in" label="Lie in" seconds="14400" hands="any" interruptable="true" asleep="true"/>
 </behavior>

@@ -36,14 +36,14 @@
     <weigh fact="food_nearby" by="-20"/>
   </query>
 
-  <action id="urinate" label="Toilet" seconds="2" hands="any" interruptable="false">
+  <action id="urinate" label="Toilet" seconds="120" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
   </action>
-  <action id="defecate" label="Toilet" seconds="4" hands="any" interruptable="false">
+  <action id="defecate" label="Toilet" seconds="240" hands="any" interruptable="false">
     <restore need="digestion" amount="100"/>
     <spawn def="Misc_BioPile"/>
   </action>
-  <action id="relieve_both" label="Toilet" seconds="5" hands="any" interruptable="false">
+  <action id="relieve_both" label="Toilet" seconds="300" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
     <restore need="digestion" amount="100"/>
     <spawn def="Misc_BioPile"/>

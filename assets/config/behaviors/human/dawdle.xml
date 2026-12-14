@@ -24,5 +24,5 @@
     <do action="dawdle"/>
   </chain>
 
-  <action id="dawdle" label="Dawdle" seconds="360" hands="any" interruptable="true"/>
+  <action id="dawdle" label="Dawdle" seconds="21600" hands="any" interruptable="true"/>
 </behavior>

@@ -53,5 +53,5 @@
   </query>
 
   <!-- A minute of venting. -->
-  <action id="vent" label="Vent" seconds="1" hands="any" interruptable="true"/>
+  <action id="vent" label="Vent" seconds="60" hands="any" interruptable="true"/>
 </behavior>

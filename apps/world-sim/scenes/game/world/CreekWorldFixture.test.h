@@ -8,6 +8,7 @@
 #include <ecs/components/Memory.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/NavigationSystem.h>
+#include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PlacedNothing.test.h>
 #include <nav/NavCoords.h>
@@ -57,13 +58,12 @@ namespace world_sim::testing {
 		return chunks.get();
 	}
 
-	// Registers a nav system in `world` over the creek world and meshes it round a mover at the origin,
-	// then checks the creek came through the terrain and nav pipeline as a ford, so a test that leans
-	// on it fails when it has turned into plain ground or open water.
-	inline ecs::NavigationSystem& meshCreekWorld(ecs::World& world, ecs::EmptyPlacement& placement) {
+	// Registers a nav system in `world` over `chunks` and meshes it round a mover at the origin.
+	inline ecs::NavigationSystem& meshWorldOver(ecs::World& world, ecs::EmptyPlacement& placement, world::ChunkManager* chunks) {
+		world.registerSystem<ecs::TimeSystem>();
 		auto& navigation = world.registerSystem<ecs::NavigationSystem>();
 		world.registerSystem<ecs::PlacedItemSystem>();
-		navigation.setChunkManager(creekChunks());
+		navigation.setChunkManager(chunks);
 		navigation.setPlacementData(&placement.executor, &placement.processed);
 		const ecs::EntityID mesher = world.createEntity();
 		world.addComponent<ecs::Position>(mesher, ecs::Position{{0.0F, 0.0F}});
@@ -73,6 +73,14 @@ namespace world_sim::testing {
 		world.addComponent<ecs::Memory>(mesher, std::move(memory));
 		world.update(0.016F);
 		navigation.finishPendingBuilds();
+		return navigation;
+	}
+
+	// Registers a nav system in `world` over the creek world and meshes it round a mover at the origin,
+	// then checks the creek came through the terrain and nav pipeline as a ford, so a test that leans
+	// on it fails when it has turned into plain ground or open water.
+	inline ecs::NavigationSystem& meshCreekWorld(ecs::World& world, ecs::EmptyPlacement& placement) {
+		ecs::NavigationSystem& navigation = meshWorldOver(world, placement, creekChunks());
 
 		const glm::vec2						inCreek{10.0F, kCreekY};
 		const geometry::nav::PatchableMesh& mesh = navigation.navMesh();

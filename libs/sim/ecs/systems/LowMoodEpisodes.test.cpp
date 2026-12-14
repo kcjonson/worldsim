@@ -166,13 +166,13 @@ namespace ecs::test {
 		};
 
 		constexpr const char* kActions = R"(<actions>
-  <action id="sulk" label="Sulk" seconds="30" hands="any" interruptable="true"/>
-  <action id="dawdle" label="Dawdle" seconds="30" hands="any" interruptable="true"/>
+  <action id="sulk" label="Sulk" seconds="1800" hands="any" interruptable="true"/>
+  <action id="dawdle" label="Dawdle" seconds="1800" hands="any" interruptable="true"/>
   <action id="brood" label="Brood" seconds="100000" hands="any" interruptable="true"/>
   <action id="slumber" label="Slumber" seconds="100000" hands="any" interruptable="false"/>
-  <action id="nap" label="Nap" seconds="5" hands="any" interruptable="false"/>
-  <action id="doze" label="Doze" seconds="20" hands="any" interruptable="true" asleep="true"/>
-  <action id="rant" label="Rant" seconds="2" hands="any" interruptable="true"/>
+  <action id="nap" label="Nap" seconds="300" hands="any" interruptable="false"/>
+  <action id="doze" label="Doze" seconds="1200" hands="any" interruptable="true" asleep="true"/>
+  <action id="rant" label="Rant" seconds="120" hands="any" interruptable="true"/>
   <action id="blurt" label="Blurt" seconds="0.01" hands="any" interruptable="true"/>
 </actions>)";
 
@@ -318,7 +318,7 @@ namespace ecs::test {
 		/// `count` game hours, in `steps` updates each.
 		void hours(int count, int steps = 1) {
 			for (int hour = 0; hour < count * steps; ++hour) {
-				time->skipTime(60.0F / static_cast<float>(steps));
+				time->skipTime(kSimulationSecondsPerGameHour / steps);
 				world->update(0.016F);
 			}
 		}
@@ -793,7 +793,7 @@ namespace ecs::test {
 			}
 			Run result;
 			for (int step = 0; step < 80 && result.wanders.size() < 8; ++step) {
-				time->skipTime(15.0F);
+				time->skipTime(15.0 * kSimulationSecondsPerGameMinute);
 				world->update(0.6F);
 				Task& task = *world->getComponent<Task>(low);
 				if (running(low, "common/wander")) {
@@ -981,14 +981,13 @@ namespace ecs::test {
 		EXPECT_EQ(reading(1).tendency, nullptr) << "sigh, never picked, is at its baseline";
 		EXPECT_EQ(reading(1).picksThisSeason, 0U);
 
-		constexpr float kGameMinutesPerDay = 24.0F * 60.0F;
 		ASSERT_EQ(time->day(), 1);
 		EXPECT_EQ(time->seasonNumber(), 0) << "day 1 is the first season";
-		time->skipTime(14.0F * kGameMinutesPerDay);
+		time->skipTime(14.0 * kSimulationSecondsPerGameDay);
 		ASSERT_EQ(time->day(), 15);
 		EXPECT_EQ(time->seasonNumber(), 0) << "day 15 is its last day";
 		EXPECT_EQ(reading(0).picksThisSeason, 7U);
-		time->skipTime(kGameMinutesPerDay);
+		time->skipTime(kSimulationSecondsPerGameDay);
 		ASSERT_EQ(time->day(), 16);
 		ASSERT_EQ(time->seasonNumber(), 1) << "day 16 begins the next";
 		EXPECT_NE(reading(0).tendency, nullptr) << "a tendency outlasts its season";
@@ -1080,7 +1079,7 @@ namespace ecs::test {
 		const auto glaresOver = [&](int count, glm::vec2 at) {
 			const std::size_t before = thoughtsOf(low, "test_sighed");
 			for (int hour = 0; hour < count; ++hour) {
-				time->skipTime(60.0F);
+				time->skipTime(60.0 * kSimulationSecondsPerGameMinute);
 				world->getComponent<Memory>(low)->rememberDynamicEntity(peer, human, at, time->simulationSeconds());
 				lookNow(low);
 				world->update(0.016F);
@@ -1107,11 +1106,11 @@ namespace ecs::test {
 		lookNow(low);
 		world->update(0.016F);
 		ASSERT_TRUE(running(low, "test/brood_here"));
-		time->skipTime(50.0F);
+		time->skipTime(50.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		EXPECT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "50 game minutes in";
 		EXPECT_TRUE(running(low, "test/brood_here"));
-		time->skipTime(11.0F);
+		time->skipTime(11.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "an hour in, it is over";
 		EXPECT_FALSE(running(low, "test/brood_here")) << "and his task with it";
@@ -1144,7 +1143,7 @@ namespace ecs::test {
 			world->update(1.0F);
 		}
 		EXPECT_FALSE(testing::isPerforming(*world->getComponent<Action>(low), "nap"));
-		time->skipTime(50.0F);
+		time->skipTime(50.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "50 game minutes napping and walking";
 		EXPECT_FALSE(world->getComponent<LowMoodEpisode>(low)->actStartedAt.has_value());
@@ -1154,10 +1153,10 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_TRUE(testing::isPerforming(*world->getComponent<Action>(low), "brood"));
 		ASSERT_TRUE(world->getComponent<LowMoodEpisode>(low)->actStartedAt.has_value()) << "the act begins with the brood";
-		time->skipTime(50.0F);
+		time->skipTime(50.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		EXPECT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "50 game minutes into the act, 100 from the pick";
-		time->skipTime(11.0F);
+		time->skipTime(11.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "an hour into the act, it is over";
 		EXPECT_NE(heldThought(low, "test_relieved"), nullptr);
@@ -1193,10 +1192,10 @@ namespace ecs::test {
 		EXPECT_EQ(heldThought(stopped, "test_relieved"), nullptr);
 		EXPECT_NEAR(world->getComponent<MoodTendencies>(stopped)->cooldownEndsAt, time->simulationSeconds() + (4.0 * kSimulationSecondsPerGameHour), 2.0);
 
-		time->skipTime(50.0F);
+		time->skipTime(50.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(wandering), nullptr) << "50 game minutes on the way";
-		time->skipTime(11.0F);
+		time->skipTime(11.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(wandering), nullptr) << "an hour from the pick with no act begun: over";
 		EXPECT_FALSE(running(wandering, "test/brood_there"));
@@ -1372,11 +1371,11 @@ namespace ecs::test {
 		lookNow(low);
 		world->update(0.016F);
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr);
-		time->skipTime(50.0F);
+		time->skipTime(50.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "it waits for the slumber 50 game minutes in";
 		EXPECT_FALSE(world->getComponent<LowMoodEpisode>(low)->started);
-		time->skipTime(11.0F);
+		time->skipTime(11.0 * kSimulationSecondsPerGameMinute);
 		world->update(0.6F);
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "an hour after the pick it is over";
 		EXPECT_EQ(heldThought(low, "test_relieved"), nullptr);
@@ -2158,7 +2157,7 @@ namespace ecs::test {
 	}
 
 	// An episode in bursts is bounded by its hours from the first burst's act; a later burst starts no clock of its own.
-	// Ten 2 s rants outlast its six game minutes (6 s), so it ends with fewer landed, six game minutes after the first act.
+	// Ten 2-minute rants outlast its six game minutes, so it ends with fewer landed, six game minutes after the first act.
 	TEST_F(LowMoodTest, TheTimeLimitCountsFromTheFirstBurst) {
 		useEpisodes(1.0F);
 		load({ranter("10", kRantAt, "0.1")});
@@ -2183,11 +2182,11 @@ namespace ecs::test {
 		ASSERT_TRUE(firstAct.has_value());
 		EXPECT_GE(landed, 2U) << "bursts ran again";
 		EXPECT_LT(landed, 10U) << "its hours ended it";
-		EXPECT_NEAR(lastHeld - *firstAct, 6.0, 1.0) << "six game minutes from the first act";
+		EXPECT_NEAR(lastHeld - *firstAct, 360.0, 60.0) << "six game minutes from the first act";
 		world.reset();
 	}
 
-	// An episode its hours end gives relief for the bursts that landed: 7.5 game minutes hold three 2 s rants of ten, and
+	// An episode its hours end gives relief for the bursts that landed: 7.5 game minutes hold three 2-minute rants of ten, and
 	// three tenths of the medium +8 is +2.
 	TEST_F(LowMoodTest, AnEpisodeItsHoursEndGivesReliefForTheBurstsThatLanded) {
 		useEpisodes(1.0F);

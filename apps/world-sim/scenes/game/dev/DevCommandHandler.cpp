@@ -675,13 +675,13 @@ namespace world_sim {
 		return h + m / 60.0F;
 	}
 
-	float DevCommandHandler::parseDuration(const std::string& spec) {
-		char*		end = nullptr;
-		const float v = std::strtof(spec.c_str(), &end);
+	double DevCommandHandler::parseDuration(const std::string& spec) {
+		char*			 end = nullptr;
+		const double	 amount = std::strtod(spec.c_str(), &end);
 		if (end != nullptr && (*end == 'h' || *end == 'H')) {
-			return v * 60.0F;
+			return amount * ecs::kSimulationSecondsPerGameHour;
 		}
-		return v;
+		return amount * ecs::kSimulationSecondsPerGameMinute;
 	}
 
 	void DevCommandHandler::devNeed(const app::DevRequest& cmd) {
@@ -2087,7 +2087,7 @@ namespace world_sim {
 			bool firstJob = true;
 			for (const auto& job : workQueue.jobs) {
 				out << (firstJob ? "" : ",") << "{\"recipe\":\"" << jsonEscape(job.recipeDefName) << "\",\"completed\":" << job.completed
-					<< ",\"quantity\":" << job.quantity << "}";
+					<< ",\"quantity\":" << job.quantity << ",\"workDone\":" << job.workDone << "}";
 				firstJob = false;
 			}
 			out << "]";

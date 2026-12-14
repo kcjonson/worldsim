@@ -118,14 +118,14 @@ namespace ecs::test {
 	namespace {
 		constexpr int kRouteAnswerTicks = 8;
 
-		/// The next update's length while `action` runs: up to 5 s for a fixed-duration action, so an 8-hour sleep is about a
-		/// hundred updates instead of thousands of ticks; `tick` for any other. It lands on the action's end at time scale 1,
-		/// the tests' normal speed; at another scale the last update overshoots, which completion clamps.
+		/// The next update's length in real seconds while `action` runs: up to 5 s for a fixed-duration action, so an 8-hour
+		/// sleep is about a hundred updates instead of thousands of ticks; `tick` for any other. It lands on the action's end at
+		/// 1x, the tests' normal speed; at another speed the last update overshoots, which completion clamps.
 		[[nodiscard]] float stepThrough(const Action& action, float tick) {
 			if (action.values == nullptr || action.values->bound != ActionBound::None) {
 				return tick;
 			}
-			return std::clamp(action.duration - action.elapsed, tick, 5.0F);
+			return std::clamp((action.duration - action.elapsed) / kClockRate, tick, 5.0F);
 		}
 
 		// Whether nav finds a route from `from` to `to`, ticking nav alone so nobody moves meanwhile.
@@ -196,6 +196,7 @@ namespace ecs::test {
 
 			// Register system with deterministic RNG seed for reproducible tests
 			auto& recipeRegistry = assets::RecipeRegistry::Get();
+			world->registerSystem<TimeSystem>();
 			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, kTestRngSeed);
 		}
 
@@ -813,6 +814,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionSystemTest, WanderSequenceFollowsSeed) {
 		auto wanderTargets = [this](uint32_t seed) {
 			world = std::make_unique<World>();
+			world->registerSystem<TimeSystem>();
 			world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), seed);
 			// The new world is wired afresh (makeHuman).
 			shippedChains = ecs::testing::WiredChains{};
@@ -1076,6 +1078,7 @@ namespace ecs::test {
 		world = std::make_unique<World>();
 		auto& registry = assets::AssetRegistry::Get();
 		auto& recipeRegistry = assets::RecipeRegistry::Get();
+		world->registerSystem<TimeSystem>();
 		world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, kTestRngSeed);
 		// The new world is wired afresh (makeHuman).
 		shippedChains = ecs::testing::WiredChains{};
@@ -1593,7 +1596,7 @@ namespace ecs::test {
   <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10"><drains perGameMinute="0.12"/><satisfiedBy chain="eat_at_water"/></need>
   <chain id="eat_at_water"><go query="water_to_eat_at"/><do action="eat_at_water"/></chain>
   <query id="water_to_eat_at"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>
-  <action id="eat_at_water" label="Eat" seconds="1.5" hands="free" interruptable="false"><restore need="hunger" amount="100"/></action>
+  <action id="eat_at_water" label="Eat" seconds="90" hands="free" interruptable="false"><restore need="hunger" amount="100"/></action>
 </behavior>)");
 		entries.write("creatures/Drinker/Drinker.xml", R"(<AssetDefinitions><AssetDef><defName>Drinker</defName><assetType>simple</assetType>
   <creature mood="false"><behavior id="common/drinking_at_water"/><behavior id="a/eating_at_water"/></creature>
@@ -1691,7 +1694,7 @@ namespace ecs::test {
   <chain id="dawdle_at_target"><go to="target"/><do action="dawdle"/></chain>
 </orders>)";
 		constexpr const char* kDawdleAction = R"(<actions>
-  <action id="dawdle" label="Dawdle" seconds="30" hands="any" interruptable="true"/>
+  <action id="dawdle" label="Dawdle" seconds="1800" hands="any" interruptable="true"/>
 </actions>)";
 
 		/// A synthetic library, its actions, and its chains, wired into a test world; they outlive the world they are in.
@@ -2803,7 +2806,7 @@ namespace ecs::test {
 		const auto* atShippedLevels = hungerOption();
 		ASSERT_NE(atShippedLevels, nullptr);
 		EXPECT_FALSE(atShippedLevels->critical);
-		EXPECT_EQ(atShippedLevels->tier, rungNamed("ordinary_need")) << "12% is above Hunger's shipped critical threshold of 10";
+		EXPECT_EQ(atShippedLevels->tier, rungNamed("urgent_need")) << "12% is above Hunger's shipped critical threshold of 10, below its urgent 25";
 
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").criticalThreshold = 15.0F;
 		const auto* raised = hungerOption();
@@ -2979,7 +2982,6 @@ namespace ecs::test {
 		const glm::vec2 regrowingSticks{0.0F, 2.0F};
 		const glm::vec2 readySticks{0.0F, 5.0F};
 		int				readinessAsked = 0;
-		world->registerSystem<TimeSystem>();
 		world->getSystem<AIDecisionSystem>().setSourceRegrowthCallback([&](uint32_t /*defNameId*/, glm::vec2 at, double /*now*/) {
 			++readinessAsked;
 			return at == regrowingBerries || at == regrowingSticks ? std::optional<double>{1000.0} : std::nullopt;
@@ -3036,7 +3038,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionSystemTest, RegrowingFoodIsNotProbedAgainUntilSomethingChanges) {
 		auto&			registry = assets::AssetRegistry::Get();
 		const uint32_t	berryBushId = registerBerryBush(registry);
-		auto&			time = world->registerSystem<TimeSystem>();
+		auto&			time = world->getSystem<TimeSystem>();
 		const glm::vec2 near{2.0F, 0.0F};
 		const glm::vec2 far{6.0F, 0.0F};
 		const glm::vec2 seenLater{9.0F, 0.0F};
@@ -3120,7 +3122,6 @@ namespace ecs::test {
 		vision.setPlacementData(&executor, &processed);
 		vision.setUpdateInterval(1);
 
-		world->registerSystem<TimeSystem>();
 		int asked = 0;
 		world->getSystem<AIDecisionSystem>().setSourceRegrowthCallback([&](uint32_t /*defNameId*/, glm::vec2 /*at*/, double /*now*/) {
 			++asked;
@@ -3183,6 +3184,7 @@ namespace ecs::test {
 			// Register BOTH systems to test their interaction
 			// This is critical - the bug only manifests when both systems run
 			auto& recipeRegistry = assets::RecipeRegistry::Get();
+			world->registerSystem<TimeSystem>();
 			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, kTestRngSeed);
 			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 			shippedChains = ecs::testing::WiredChains::of(
@@ -3276,15 +3278,14 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
 
 		// Frame 2-N: Continue processing
-		// The action duration is 2 seconds (Eat action)
+		// The eat is 25 game minutes, 25 real seconds at 1x
 		// We'll update in small increments to observe behavior
 
 		// Store initial state
 		const ActionValues* initialEntry = action->values;
 
-		// Run several frames to complete the action
-		// Eat action is 2.0s, so 4s ensures completion
-		for (int i = 0; i < 20; ++i) {
+		// Run several frames to complete the action: 30 real seconds outlast the eat
+		for (int i = 0; i < 150; ++i) {
 			world->update(0.2F);
 
 			// BUG CHECK: If the task was re-evaluated and cleared while action in progress,
@@ -3294,7 +3295,7 @@ namespace ecs::test {
 			}
 		}
 
-		// After 4 seconds total (20 * 0.2), action should be complete (Eat is 2s)
+		// After 30 real seconds (150 * 0.2), the action should be complete
 
 		// The critical check: the action should have been able to complete
 		// and the need should have been restored
@@ -3322,9 +3323,9 @@ namespace ecs::test {
 
 		float initialHunger = 30.0F;
 
-		// Run updates to complete the eat action (Eat is ~2.0s duration)
+		// Run updates to complete the eat action (25 game minutes, 25 real seconds at 1x)
 		for (int i = 0; i < 30; ++i) {
-			world->update(0.1F);
+			world->update(1.0F);
 		}
 
 		auto* needs = getNeeds(colonist);
@@ -3357,7 +3358,7 @@ namespace ecs::test {
 		chunk.spatialIndex.insert({"Flora_BerryBush", bushAt});
 		executor.storeChunkResult(std::move(chunk));
 
-		auto& time = world->registerSystem<TimeSystem>();
+		auto& time = world->getSystem<TimeSystem>();
 		time.setSpeed(GameSpeed::VeryFast);
 		std::vector<EntityID> pendingRemoval;
 		world->getSystem<AIDecisionSystem>().setSourceRegrowthCallback([&](uint32_t defNameId, glm::vec2 at, double now) {
@@ -3372,7 +3373,7 @@ namespace ecs::test {
 
 		// Someone just cut it.
 		ASSERT_EQ(
-			takeWorldSource(executor, *world, pendingRemoval, "Flora_BerryBush", bushAt, ActionSystem::SourceTake::Regrow, 60.0F),
+			takeWorldSource(executor, *world, pendingRemoval, "Flora_BerryBush", bushAt, ActionSystem::SourceTake::Regrow, 3600.0F),
 			ActionSystem::SourceState::Ready
 		);
 
@@ -3384,7 +3385,7 @@ namespace ecs::test {
 		setNeedValue(colonist, "energy", 100.0F);
 		setNeedValue(colonist, "bladder", 100.0F);
 
-		// 0.1 s frames at 10x: one game second a frame.
+		// 0.1 s frames at 10x: one game minute a frame, against an hour of regrowth.
 		for (int frame = 0; frame < 55; ++frame) {
 			world->update(0.1F);
 			ASSERT_FALSE(ecs::testing::isPerforming(*getAction(colonist), "harvest")) << "no harvest of a regrowing bush, frame " << frame;
@@ -3436,7 +3437,7 @@ namespace ecs::test {
 		EXPECT_TRUE(action->isActive());
 		EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/sleep"));
 
-		// The sleep takes 480 seconds (8 game hours); run it to its end and a little past.
+		// The sleep takes 28800 game seconds (8 game hours); run it to its end and a little past.
 		for (int i = 0; i < 200 && action->isActive(); ++i) {
 			world->update(stepThrough(*action, 0.1F));
 		}
@@ -4300,7 +4301,6 @@ namespace ecs::test {
 		bushDef.capabilities.harvestable->durability = 10.0F;
 		registry.registerTestDefinition(std::move(bushDef));
 		const uint32_t bushId = registry.getDefNameId("Flora_TestBush");
-		world->registerSystem<TimeSystem>(); // the bush regrows on the game clock
 		world->getSystem<AIDecisionSystem>().setSourceRegrowthCallback([](uint32_t, glm::vec2, double) -> std::optional<double> { return 1.0e9; });
 
 		// He stands at the bush, so the clear starts where he is.
@@ -5570,6 +5570,201 @@ namespace ecs::test {
 		EXPECT_LT(getNeeds(colonist)->get("energy").value, 25.0F) << "the interrupted sleep paid out";
 	}
 
+	// A long craft at a station 2 m from him, its one Berry in the store and its craft goal open, as the crafting goal
+	// system leaves a provisioned job. Its work amount is `gameHours` of crafting.
+	class LongCraftTest : public NeedActionInPlaceTest {
+	  protected:
+		static constexpr glm::vec2 kCrafter{-8.0F, 6.0F};
+		static constexpr glm::vec2 kWater{2.0F, 6.0F};
+
+		EntityID station = kInvalidEntity;
+
+		void queueLongCraft(float gameHours) {
+			assets::RecipeDef recipe;
+			recipe.defName	  = "Recipe_LongCraft";
+			recipe.label	  = recipe.defName;
+			recipe.inputs.push_back({"Berry", 0, 1});
+			recipe.workAmount = assets::kJobWorkTicksPerGameMinute * 60.0F * gameHours;
+			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+			GoalTaskRegistry::Get().clear();
+			station = world->createEntity();
+			world->addComponent<Position>(station, Position{kCrafter + glm::vec2{2.0F, 0.0F}});
+			world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
+			world->addComponent<Inventory>(station, Inventory::createForStorage());
+			world->getComponent<Inventory>(station)->addItem("Berry", 1);
+			GoalTaskRegistry::Get().getGoalMutable(craftGoalAt(station))->status = GoalStatus::Available;
+		}
+
+		[[nodiscard]] const CraftingJob* job() const {
+			const auto* queue = world->getComponent<WorkQueue>(station);
+			return queue != nullptr ? queue->getNextJob() : nullptr;
+		}
+		[[nodiscard]] float workDone() const { return job() != nullptr ? job()->workDone : 0.0F; }
+		[[nodiscard]] bool	crafting(EntityID colonist) { return performing(colonist, "craft"); }
+
+		/// A crafter with water he knows of, and food in his pack, at work on the long craft.
+		EntityID crafterAtWork() {
+			const EntityID colonist = createActingColonist(kCrafter);
+			addKnownShore(colonist, kWater);
+			world->getComponent<Inventory>(colonist)->addItem("Berry", 10);
+			for (int i = 0; i < 200 && !crafting(colonist); ++i) {
+				world->update(kTick);
+			}
+			EXPECT_TRUE(crafting(colonist)) << "he never took up the craft";
+			return colonist;
+		}
+	};
+
+	// Very thirsty, he puts the craft down for a drink; the job keeps the work he put in, and he comes back to it and
+	// carries on from there.
+	TEST_F(LongCraftTest, ACraftIsPutDownAtUrgentThirstAndResumedWithItsWork) {
+		queueLongCraft(10.0F);
+		const EntityID colonist = crafterAtWork();
+		for (int i = 0; i < 20; ++i) {
+			world->update(kTick);
+		}
+		const float before = workDone();
+		ASSERT_GT(before, 0.0F) << "no work went onto the job";
+
+		getNeeds(colonist)->get("thirst").value = 24.0F;
+		world->update(kTick);
+		EXPECT_FALSE(crafting(colonist)) << "the urgent thirst waited for the craft";
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
+		EXPECT_FLOAT_EQ(workDone(), before) << "the job lost its work when he put it down";
+
+		bool drank = false;
+		for (int i = 0; i < 2000 && !(drank && crafting(colonist)); ++i) {
+			world->update(kTick);
+			drank = drank || performing(colonist, "common/drink");
+			ASSERT_GE(workDone(), before) << "the saved work went backwards";
+		}
+		EXPECT_TRUE(drank) << "he never drank";
+		ASSERT_TRUE(crafting(colonist)) << "he never came back to the craft";
+		EXPECT_GT(getNeeds(colonist)->get("thirst").value, 50.0F);
+		for (int i = 0; i < 20; ++i) {
+			world->update(kTick);
+		}
+		EXPECT_GT(workDone(), before) << "the craft started over instead of carrying on";
+	}
+
+	// A craft of a day and a half outlasts his waking day: he sleeps a whole night through, the craft waiting, and
+	// finishes it afterwards, the work kept across every meal, drink, and night.
+	TEST_F(LongCraftTest, ACraftLongerThanADayIsSleptThroughAndFinished) {
+		world->registerSystem<NeedsDecaySystem>().setRates(ecs::testing::shippedEntries(), ecs::testing::shippedRowConditions());
+		world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
+		queueLongCraft(36.0F);
+		const EntityID colonist = crafterAtWork();
+		getNeeds(colonist)->get("energy").value = 40.0F;
+
+		const float total	   = assets::kJobWorkTicksPerGameMinute * 60.0F * 36.0F;
+		float		lastWork   = workDone();
+		bool		sleptMidJob = false;
+		int			ticks	   = 0;
+		for (; ticks < 20000 && world->getComponent<WorkQueue>(station)->hasPendingWork(); ++ticks) {
+			world->update(kTick);
+			if (!world->getComponent<WorkQueue>(station)->hasPendingWork()) {
+				break;
+			}
+			ASSERT_GE(workDone(), lastWork) << "the saved work went backwards at tick " << ticks;
+			lastWork	= workDone();
+			sleptMidJob = sleptMidJob || (performing(colonist, "human/sleep") && lastWork > 0.0F);
+		}
+		EXPECT_FALSE(world->getComponent<WorkQueue>(station)->hasPendingWork()) << "the craft never finished (" << lastWork << " of " << total << ")";
+		EXPECT_TRUE(sleptMidJob) << "he never slept with the craft part-done";
+	}
+
+	// Put down by a crafter who never comes back, the craft is taken up by another colonist, from the work already done:
+	// his Craft action runs only the work left, and the unit is made when that work is done.
+	TEST_F(LongCraftTest, AnotherColonistResumesAPutDownCraftForTheWorkLeft) {
+		queueLongCraft(2.0F);
+		const EntityID first = crafterAtWork();
+		for (int i = 0; i < 30; ++i) {
+			world->update(kTick);
+		}
+		getNeeds(first)->get("thirst").value = 24.0F;
+		world->update(kTick);
+		ASSERT_FALSE(crafting(first)) << "the urgent thirst waited for the craft";
+		const float saved = workDone();
+		ASSERT_GT(saved, 0.0F);
+		world->destroyEntity(first);
+
+		const EntityID second = createActingColonist(kCrafter + glm::vec2{0.0F, 1.0F});
+		world->getComponent<Inventory>(second)->addItem("Berry", 10);
+		for (int i = 0; i < 200 && !crafting(second); ++i) {
+			world->update(kTick);
+		}
+		ASSERT_TRUE(crafting(second)) << "nobody took up the put-down craft";
+		const float		  workAmount = assets::kJobWorkTicksPerGameMinute * 60.0F * 2.0F;
+		const Action&	  action = *world->getComponent<Action>(second);
+		EXPECT_NEAR(action.duration, assets::jobWorkSeconds(workAmount - saved), 1.0F) << "the resumed craft is not the work left";
+		EXPECT_GE(workDone(), saved) << "the second crafter started over";
+
+		const double startedAt = world->getSystem<TimeSystem>().simulationSeconds();
+		for (int i = 0; i < 20000 && world->getComponent<WorkQueue>(station)->hasPendingWork(); ++i) {
+			world->update(kTick);
+		}
+		ASSERT_FALSE(world->getComponent<WorkQueue>(station)->hasPendingWork()) << "the craft never finished";
+		const double took = world->getSystem<TimeSystem>().simulationSeconds() - startedAt;
+		EXPECT_NEAR(took, assets::jobWorkSeconds(workAmount - saved), 60.0) << "the resumed craft ran longer than the work left";
+	}
+
+	// Another work order never takes a crafter off his craft, however it scores: a skilled builder crafting beside a
+	// blueprint his skill favours, which wins the decision, crafts on.
+	TEST_F(LongCraftTest, ANearbyBuildDoesNotTakeACrafterOffHisCraft) {
+		queueLongCraft(10.0F);
+		const EntityID colonist = crafterAtWork();
+		Skills		   skills;
+		skills.setLevel("Construction", 20.0F);
+		world->addComponent<Skills>(colonist, std::move(skills));
+
+		const glm::vec2 siteAt = kCrafter + glm::vec2{0.0F, 2.0F};
+		const EntityID	blueprint = world->createEntity();
+		world->addComponent<Position>(blueprint, Position{siteAt});
+		world->addComponent<Structure>(blueprint, Structure{StructureKind::Foundation, /*graphId=*/0});
+		StructureBlueprint site;
+		site.phase = StructureBlueprint::BuildPhase::UnderConstruction;
+		site.workTotal = 1000.0F;
+		world->addComponent<StructureBlueprint>(blueprint, site);
+		GoalTask goal;
+		goal.type = GoalType::Build;
+		goal.owner = GoalOwner::ConstructionGoalSystem;
+		goal.destinationEntity = blueprint;
+		goal.destinationPosition = siteAt;
+		goal.status = GoalStatus::Available;
+		GoalTaskRegistry::Get().createGoal(std::move(goal));
+
+		const auto buildChain = ecs::testing::shippedEntries().findChain("build");
+		bool	   buildWon = false;
+		for (int i = 0; i < 40; ++i) {
+			world->update(kTick);
+			const EvaluatedOption* selected = getTrace(colonist)->getSelected();
+			buildWon = buildWon || (selected != nullptr && selected->chain == buildChain);
+			ASSERT_TRUE(crafting(colonist)) << "the build took him off his craft at tick " << i;
+		}
+		EXPECT_TRUE(buildWon) << "the build never beat the craft, so nothing was held";
+	}
+
+	// Asleep beside a long queue, he sleeps the whole night through a need turning urgent: the urgent hunger waits for him
+	// to wake (only a critical need wakes a sleeper), and the craft gets no work while he sleeps.
+	TEST_F(LongCraftTest, AColonistOnALongQueueSleepsAWholeNight) {
+		queueLongCraft(36.0F);
+		const EntityID colonist = crafterAtWork();
+		getNeeds(colonist)->get("energy").value = 19.0F;
+		world->update(kTick);
+		ASSERT_TRUE(performing(colonist, "human/sleep")) << "the urgent tiredness waited for the craft";
+		const float slept = workDone();
+
+		getNeeds(colonist)->get("hunger").value = 24.0F;
+		const Action* action = world->getComponent<Action>(colonist);
+		int			  ticks	 = 0;
+		while (performing(colonist, "human/sleep") && ticks < 20000) {
+			world->update(stepThrough(*action, kTick));
+			++ticks;
+		}
+		EXPECT_NEAR(getNeeds(colonist)->get("energy").value, 19.0F + 50.0F, 0.5F) << "his night was cut short";
+		EXPECT_FLOAT_EQ(workDone(), slept) << "the craft went on while he slept";
+	}
+
 	TEST_F(NeedActionInPlaceTest, GrubbyColonistWalksToKnownWaterAndWashes) {
 		const glm::vec2 water{2.0F, 6.0F};
 		const auto		colonist = createActingColonist({-8.0F, 6.0F});
@@ -6142,11 +6337,12 @@ namespace ecs::test {
 			}
 		}
 
-		/// Steps his action until `seconds` of it have run, short of its end.
-		void sleepFor(EntityID colonist, float seconds) {
+		/// Steps his action until `gameSeconds` of it have run, short of its end.
+		void sleepFor(EntityID colonist, float gameSeconds) {
 			const Action& action = *world->getComponent<Action>(colonist);
-			for (int step = 0; step < 200 && action.isActive() && action.elapsed < seconds; ++step) {
-				world->update(std::min(stepThrough(action, kTick), seconds - action.elapsed + kTick));
+			const float	  scale = world->getSystem<TimeSystem>().gameTimeScale();
+			for (int step = 0; step < 200 && action.isActive() && action.elapsed < gameSeconds; ++step) {
+				world->update(std::min(stepThrough(action, kTick), ((gameSeconds - action.elapsed) / scale) + kTick));
 			}
 		}
 
@@ -6185,6 +6381,8 @@ namespace ecs::test {
 
 		static constexpr glm::vec2 kStart{-8.0F, 6.0F};
 		static constexpr glm::vec2 kPile{-14.0F, 6.0F};
+		/// The shipped sleep, 8 game hours.
+		static constexpr float kNight = 28800.0F;
 		static constexpr uint32_t  kBioPileDefId = 1005;
 	};
 
@@ -6266,7 +6464,6 @@ namespace ecs::test {
 	// lies down asleep. His energy no longer drains, and the bed's quality, 70, pays 70 of the 100 evenly through the
 	// night; the bed is his no longer once he wakes.
 	TEST_F(ReliefOnArrivalTest, ATiredColonistWalksToHisBedAndSleepsThereAtItsQuality) {
-		world->registerSystem<TimeSystem>();
 		world->registerSystem<NeedsDecaySystem>().setRates(ecs::testing::shippedEntries(), ecs::testing::shippedRowConditions());
 		const auto colonist = createActingColonist(kStart);
 		rememberBed(colonist);
@@ -6294,13 +6491,13 @@ namespace ecs::test {
 			EXPECT_GE(energy, last) << "energy never falls while he sleeps";
 			last = energy;
 			if (sleep.isActive()) {
-				EXPECT_NEAR(energy, atBedtime + (70.0F * (sleep.elapsed - sleptAtBedtime) / 480.0F), 0.01F)
+				EXPECT_NEAR(energy, atBedtime + (70.0F * (sleep.elapsed - sleptAtBedtime) / kNight), 0.01F)
 					<< "paid evenly, " << sleep.elapsed << " s into the night";
 			}
 		}
 		EXPECT_FALSE(getTask(colonist)->boundForSleep) << "awake once the sleep ends";
 		EXPECT_FALSE(holdsBed(colonist)) << "released when he wakes";
-		EXPECT_NEAR(need(colonist, "energy"), atBedtime + (70.0F * (480.0F - sleptAtBedtime) / 480.0F), 0.01F)
+		EXPECT_NEAR(need(colonist, "energy"), atBedtime + (70.0F * (kNight - sleptAtBedtime) / kNight), 0.01F)
 			<< "100 at the bed's 70 of 100, the share paid before bedtime aside";
 		EXPECT_EQ(started, std::vector<std::string>{"human/sleep"});
 	}
@@ -6362,7 +6559,7 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
 		walkToTheEnd(colonist);
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
-		sleepFor(colonist, 240.0F);
+		sleepFor(colonist, kNight / 2.0F);
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
 		const float rested = need(colonist, "energy");
 		EXPECT_NEAR(rested, 20.0F + 35.0F, 0.1F) << "half a night on the bed pays half its 70";
@@ -6386,7 +6583,7 @@ namespace ecs::test {
 		walkToTheEnd(colonist);
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
 		ASSERT_TRUE(holdsBed(colonist));
-		sleepFor(colonist, 120.0F);
+		sleepFor(colonist, kNight / 4.0F);
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
 		const float rested = need(colonist, "energy");
 		EXPECT_NEAR(rested, 20.0F + 17.5F, 0.1F);
@@ -6668,7 +6865,6 @@ namespace ecs::test {
 	// Real terrain: the shore points vision records along the rivers' waterlines. A thirsty colonist
 	// who has seen nothing yet sees the river, chooses a shore point, walks to the bank and drinks there.
 	TEST_F(AIDecisionRiverTest, ThirstyColonistDrinksAtAShorePointVisionRecorded) {
-		world->registerSystem<TimeSystem>();
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		auto& vision = world->registerSystem<VisionSystem>();
 		vision.setChunkManager(twoRiverChunks());
@@ -7186,7 +7382,6 @@ namespace ecs::test {
 		const uint64_t woodGoal = makeStockingHarvest(kStart, "RegrowWood");
 		const glm::vec2 across = northBank(0.0F);
 		const glm::vec2 regrowingOak{-28.0F, 0.0F};
-		world->registerSystem<TimeSystem>();
 		world->getSystem<AIDecisionSystem>().setSourceRegrowthCallback([&](uint32_t /*defNameId*/, glm::vec2 at, double /*now*/) {
 			return at == regrowingOak ? std::optional<double>{1000.0} : std::nullopt;
 		});
@@ -8757,7 +8952,6 @@ namespace ecs::test {
 	  protected:
 		void SetUp() override {
 			AIDecisionFirstMeshTest::SetUp();
-			world->registerSystem<TimeSystem>();
 			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 			world->getSystem<ActionSystem>().setTakeSourceCallback(
 				[this](const std::string& defName, float x, float y, ActionSystem::SourceTake take, float seconds) {
@@ -9287,7 +9481,7 @@ namespace ecs::test {
 		static constexpr const char* kUnwinding = R"(<behavior id="unwinding" label="Unwinding">
   <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="unwind"/></need>
   <query id="water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>
-  <action id="relax" label="Relax" seconds="1" interruptable="false"><restore need="recreation" amount="60"/></action>
+  <action id="relax" label="Relax" seconds="60" interruptable="false"><restore need="recreation" amount="60"/></action>
   <chain id="unwind"><go query="water"/><do action="relax"/></chain>
 </behavior>)";
 		static constexpr const char* kTester = R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
@@ -9296,7 +9490,6 @@ namespace ecs::test {
 
 		void SetUp() override {
 			AIDecisionFirstMeshTest::SetUp();
-			world->registerSystem<TimeSystem>();
 			entries.emplace(
 				"chain-mesh",
 				ecs::testing::SyntheticEntryOptions{
@@ -9721,11 +9914,11 @@ namespace ecs::test {
 		EXPECT_GE(recreation(colonist), gained - 0.05F) << "lost the Recreation he gained";
 		EXPECT_LE(recreation(colonist), gained + 0.01F) << "went on gaining once pulled away";
 
-		for (int i = 0; i < 100 && getNeeds(colonist)->get("hunger").value <= 5.0F; ++i) {
+		for (int i = 0; i < 400 && getNeeds(colonist)->get("hunger").value <= 5.0F; ++i) {
 			world->update(kTick);
 		}
 		EXPECT_GT(getNeeds(colonist)->get("hunger").value, 5.0F) << "never ate";
-		EXPECT_GE(recreation(colonist), gained - 0.2F) << "lost the Recreation he gained";
+		EXPECT_GE(recreation(colonist), gained - 0.4F) << "lost the Recreation he gained, less what drains over the 25-minute meal";
 	}
 
 	// A need whose place query turns to answering nothing while he walks (every place excluded once he is cold): the
@@ -9835,7 +10028,7 @@ namespace ecs::test {
     <from place="around" radius="4" count="8"/>
     <exclude fact="distance" above="4"/>
   </query>
-  <action id="pause" label="Pause" seconds="1" interruptable="true"><restore need="recreation" amount="1"/></action>
+  <action id="pause" label="Pause" seconds="60" interruptable="true"><restore need="recreation" amount="1"/></action>
   <chain id="out_and_on"><go query="far_spot"/><do action="pause"/><go query="near_spot"/><do action="pause"/></chain>
 </behavior>)";
 		static constexpr const char* kTwoLegTester = R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
@@ -11107,9 +11300,9 @@ namespace ecs::test {
 		EXPECT_EQ(blockedToasts, 1);
 	}
 
-	// Blocked while he crafts: the craft under way (its action running) finishes, and no further one starts; his claims on
-	// the station go with the task.
-	TEST_F(AIDecisionUseAreaTest, ACraftUnderWayFinishesAndNoOtherStarts) {
+	// Blocked while he crafts: the craft under way (its action running) is put down, its work kept on the job, and no
+	// further one starts; his claims on the station go with the task.
+	TEST_F(AIDecisionUseAreaTest, ACraftUnderWayIsPutDownWithItsWorkAndNoOtherStarts) {
 		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
 		nav->finishPendingBuilds();
 		const EntityID station = addStation();
@@ -11127,7 +11320,8 @@ namespace ecs::test {
 		addPending(kTable, kStationAt + glm::vec2{0.0F, 0.7F});
 		run(400);
 		EXPECT_EQ(useOf(station), UseState::Blocked);
-		EXPECT_EQ(completed(), before + 1) << "the craft under way finishes, and only it";
+		EXPECT_EQ(completed(), before) << "a craft finished at a blocked station";
+		EXPECT_GT(world->getComponent<WorkQueue>(station)->jobs.front().workDone, 0.0F) << "the work put in was lost";
 		EXPECT_FALSE(running(colonist, "craft_at_station"));
 		for (const Claim& claim : getTask(colonist)->claims) {
 			EXPECT_NE(claim.target(), static_cast<uint64_t>(station)) << "a claim on the station outlived the task";
@@ -11234,7 +11428,6 @@ namespace ecs::test {
 	// A need whose way there detours 60 m from it: water 20 m north behind a long wall the colonist
 	// knows, its only end 60 m east. The task survives the detour (one decision) and he drinks.
 	TEST_F(AIDecisionWallTest, NeedSurvivesADetourFarFromItsTarget) {
-		world->registerSystem<TimeSystem>();
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		assets::AssetDefinition water;
 		water.defName = "Water";
@@ -11401,7 +11594,6 @@ namespace ecs::test {
 	// off. Ground nobody has meshed connects nothing, so the far water is never chosen; he goes to the near
 	// water and drinks.
 	TEST_F(AIDecisionFirstMeshTest, WaterInGroundNothingLoadsIsNeverChosen) {
-		world->registerSystem<TimeSystem>();
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		assets::AssetDefinition water;
 		water.defName = "Water";
@@ -11435,7 +11627,6 @@ namespace ecs::test {
 	// he never stands waiting on it. His own disc meshes its ground as he goes about, and then he routes,
 	// walks and drinks.
 	TEST_F(AIDecisionArrivingGroundTest, WaterBeyondMeshedGroundIsNotAskedForUntilItsGroundLands) {
-		world->registerSystem<TimeSystem>();
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		assets::AssetDefinition water;
 		water.defName = "Water";
@@ -11472,7 +11663,6 @@ namespace ecs::test {
 	class AIDecisionTwoWatersTest : public AIDecisionArrivingGroundTest {
 	  protected:
 		int targetChangesWalkingToWater(bool groundLandsElsewhere) {
-			world->registerSystem<TimeSystem>();
 			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 			assets::AssetDefinition water;
 			water.defName = "Water";
@@ -11532,7 +11722,6 @@ namespace ecs::test {
 	  protected:
 		void SetUp() override {
 			AIDecisionFirstMeshTest::SetUp();
-			world->registerSystem<TimeSystem>();
 			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 			assets::AssetDefinition stone;
 			stone.defName					= "Stone";
@@ -12299,6 +12488,7 @@ namespace ecs::test {
 		const auto lookupsForOneDecision = [&](int perKind) {
 			GoalTaskRegistry::Get().clear();
 			world = std::make_unique<World>();
+			world->registerSystem<TimeSystem>();
 			world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kTestRngSeed);
 			// The fresh world's systems are wired with the chains afresh, as the first Human made in it asks.
 			shippedChains = ecs::testing::WiredChains{};

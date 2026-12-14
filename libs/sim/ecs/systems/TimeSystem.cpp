@@ -37,20 +37,12 @@ void TimeSystem::update(float deltaTime) {
 		return;	 // Time frozen
 	}
 
-	int speedIndex = static_cast<int>(currentSpeed);
-	assert(speedIndex >= 0 && speedIndex < kSpeedMultiplierCount && "Invalid GameSpeed enum value");
-	float speedMultiplier = kSpeedMultipliers[speedIndex];
-	float gameMinutes = deltaTime * baseTimeScale * speedMultiplier;
-	advanceTime(gameMinutes);
+	advanceTime(static_cast<double>(deltaTime) * static_cast<double>(gameTimeScale()));
 }
 
-void TimeSystem::advanceTime(float gameMinutes) {
-	// A game minute on the day clock is one scaled second of simulation (deltaTime * effectiveTimeScale).
-	elapsedSimulationSeconds += static_cast<double>(gameMinutes);
-
-	// Convert minutes to hours and add to time of day
-	float hoursToAdd = gameMinutes / 60.0F;
-	currentTimeOfDay += hoursToAdd;
+void TimeSystem::advanceTime(double gameSeconds) {
+	elapsedSimulationSeconds += gameSeconds;
+	currentTimeOfDay += static_cast<float>(gameSeconds / kSimulationSecondsPerGameHour);
 
 	// Handle day wrap
 	while (currentTimeOfDay >= 24.0F) {
@@ -102,16 +94,16 @@ void TimeSystem::setTimeOfDay(float hours) {
 	currentTimeOfDay = hours;
 }
 
-void TimeSystem::skipTime(float gameMinutes) {
-	if (gameMinutes > 0.0F) {
-		advanceTime(gameMinutes);
+void TimeSystem::skipTime(double gameSeconds) {
+	if (gameSeconds > 0.0) {
+		advanceTime(gameSeconds);
 	}
 }
 
-float TimeSystem::effectiveTimeScale() const {
+float TimeSystem::speedScale() const {
 	int speedIndex = static_cast<int>(currentSpeed);
 	assert(speedIndex >= 0 && speedIndex < kSpeedMultiplierCount && "Invalid GameSpeed enum value");
-	return baseTimeScale * kSpeedMultipliers[speedIndex];
+	return kSpeedMultipliers[speedIndex];
 }
 
 GameTimeSnapshot TimeSystem::snapshot() const {

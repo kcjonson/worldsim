@@ -978,7 +978,7 @@ TEST_F(ActionLoaderTest, ACraftTakesTheJobsWorkAmountAtTheFixedRate) {
 	EXPECT_EQ(
 		onlyError(),
 		"[actions] craft.xml: <action id=\"craft\"> skill must be left out; a job's work amount is worked at a fixed rate of 100 work "
-		"ticks a second, got \"Crafting\""
+		"ticks a game minute, got \"Crafting\""
 	);
 
 	write("config/actions/craft.xml", R"(<actions>

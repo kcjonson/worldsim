@@ -32,5 +32,5 @@
     <exclude fact="on_shore"/>
   </query>
 
-  <action id="linger" label="Linger" seconds="180" hands="any" interruptable="true"/>
+  <action id="linger" label="Linger" seconds="10800" hands="any" interruptable="true"/>
 </behavior>

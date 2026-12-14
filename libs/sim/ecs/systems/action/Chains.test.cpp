@@ -75,13 +75,13 @@ namespace ecs::test {
   <query id="toilet_or_here"><from capability="toilet"/><from place="here" fallback="true"/><weigh fact="distance" by="-1"/></query>
   <query id="ring"><from place="around" minRadius="2" radius="6" count="1"/><exclude fact="distance" above="6"/></query>
 
-  <action id="sip" label="Sip" seconds="1" interruptable="false"><restore need="thirst" amount="40"/></action>
-  <action id="rinse" label="Rinse" seconds="1" interruptable="false"><restore need="hygiene" amount="30"/></action>
-  <action id="snack" label="Snack" seconds="1" interruptable="false"><consume capability="edible" count="1"/><restore need="hunger" from="nutrition" scale="100"/></action>
-  <action id="dawdle" label="Dawdle" seconds="30" interruptable="true"><restore need="recreation" amount="5"/></action>
-  <action id="linger" label="Linger" seconds="30" interruptable="false"><restore need="recreation" amount="5"/></action>
-  <action id="snooze" label="Snooze" seconds="1" interruptable="false"><restore need="energy" amount="40" scaleBy="sleep_quality"/></action>
-  <action id="mark" label="Mark" seconds="1" interruptable="false"><spawn def="Misc_BioPile"/></action>
+  <action id="sip" label="Sip" seconds="60" interruptable="false"><restore need="thirst" amount="40"/></action>
+  <action id="rinse" label="Rinse" seconds="60" interruptable="false"><restore need="hygiene" amount="30"/></action>
+  <action id="snack" label="Snack" seconds="60" interruptable="false"><consume capability="edible" count="1"/><restore need="hunger" from="nutrition" scale="100"/></action>
+  <action id="dawdle" label="Dawdle" seconds="1800" interruptable="true"><restore need="recreation" amount="5"/></action>
+  <action id="linger" label="Linger" seconds="1800" interruptable="false"><restore need="recreation" amount="5"/></action>
+  <action id="snooze" label="Snooze" seconds="60" interruptable="false"><restore need="energy" amount="40" scaleBy="sleep_quality"/></action>
+  <action id="mark" label="Mark" seconds="60" interruptable="false"><spawn def="Misc_BioPile"/></action>
 
   <chain id="drink"><go query="water"/><do action="sip"/></chain>
   <chain id="drink_and_rinse"><go query="water"/><do action="sip"/><do action="rinse"/></chain>
@@ -90,7 +90,7 @@ namespace ecs::test {
   <chain id="dawdle_where_it_stood"><go to="target" follow="false"/><do action="dawdle"/></chain>
   <chain id="dawdle_watching"><go to="target"/><do action="dawdle"><ends on="target_gone"/><ends on="target_left"/></do><need id="hygiene" change="-7"/></chain>
   <chain id="dawdle_in_earshot"><go to="target"/><do action="dawdle"><ends on="target_left" beyond="5"/></do><need id="hygiene" change="-7"/></chain>
-  <action id="nibble" label="Nibble" seconds="30" interruptable="true"><consume capability="edible" count="1"/><restore need="hunger" from="nutrition" scale="100"/></action>
+  <action id="nibble" label="Nibble" seconds="1800" interruptable="true"><consume capability="edible" count="1"/><restore need="hunger" from="nutrition" scale="100"/></action>
   <chain id="snack_watching"><do action="nibble"><ends on="held_gone"/></do></chain>
   <chain id="linger"><go to="target"/><do action="linger"/></chain>
   <chain id="dawdle_if_hungry"><go to="target"/><do action="dawdle" claims="use" when="need(hunger) &lt; 50"/><do action="linger"/></chain>
@@ -128,7 +128,7 @@ namespace ecs::test {
   <action id="clear_cut" label="Clear" on="harvestable" workFrom="durability" skill="Harvesting" hands="free" interruptable="false"><take clears="true"/></action>
   <chain id="clear_site"><go to="source"/><do action="clear_cut" claims="use"/></chain>
   <query id="beds"><from capability="sleepable"/><weigh fact="distance" by="-1"/></query>
-  <action id="doze" label="Doze" seconds="30" interruptable="true"><restore need="energy" amount="10"/></action>
+  <action id="doze" label="Doze" seconds="1800" interruptable="true"><restore need="energy" amount="10"/></action>
   <chain id="nap"><go query="beds"/><do action="doze" claims="use"/></chain>
   <query id="stick_containers"><from container="Stick"/><weigh fact="distance" by="-1"/></query>
   <chain id="raid"><go query="stick_containers"/><do action="take" claims="source_quantity"/></chain>
@@ -151,8 +151,8 @@ namespace ecs::test {
   <idle chain="stroll"/>
   <query id="pond"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>
   <query id="rocks"><from item="Rock"/><weigh fact="distance" by="-1"/></query>
-  <action id="relax" label="Relax" seconds="30" interruptable="true"><restore need="recreation" amount="30"/></action>
-  <action id="sun" label="Sun" seconds="2" hands="free" interruptable="false"><restore need="temperature" amount="60"/><restore need="recreation" amount="60"/></action>
+  <action id="relax" label="Relax" seconds="1800" interruptable="true"><restore need="recreation" amount="30"/></action>
+  <action id="sun" label="Sun" seconds="120" hands="free" interruptable="false"><restore need="temperature" amount="60"/><restore need="recreation" amount="60"/></action>
   <chain id="unwind"><go query="pond"/><do action="relax"/></chain>
   <chain id="bask"><go query="rocks"/><do action="sun"/></chain>
   <chain id="stroll"><go query="ring"/></chain>
@@ -231,10 +231,10 @@ namespace ecs::test {
   <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="rest_alone"/><satisfiedBy chain="rest_and_warm" when="seeking(temperature)"/><satisfiedBy chain="soak"/></need>
   <need id="temperature" label="Temperature" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="warm_alone"/><satisfiedBy chain="rest_and_warm" when="seeking(recreation)"/><satisfiedBy chain="soak"/></need>
   <need id="hygiene" label="Hygiene" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="scrub"/></need>
-  <action id="rest" label="Rest" seconds="2" interruptable="false"><restore need="recreation" amount="60"/></action>
-  <action id="warm" label="Warm" seconds="2" interruptable="false"><restore need="temperature" amount="60"/></action>
-  <action id="rest_and_warm" label="Rest and warm" seconds="2" interruptable="false"><restore need="recreation" amount="60"/><restore need="temperature" amount="60"/></action>
-  <action id="scrub" label="Scrub" seconds="2" interruptable="false"><restore need="hygiene" amount="60"/></action>
+  <action id="rest" label="Rest" seconds="120" interruptable="false"><restore need="recreation" amount="60"/></action>
+  <action id="warm" label="Warm" seconds="120" interruptable="false"><restore need="temperature" amount="60"/></action>
+  <action id="rest_and_warm" label="Rest and warm" seconds="120" interruptable="false"><restore need="recreation" amount="60"/><restore need="temperature" amount="60"/></action>
+  <action id="scrub" label="Scrub" seconds="120" interruptable="false"><restore need="hygiene" amount="60"/></action>
   <chain id="rest_alone"><go query="ring"/><do action="rest"/></chain>
   <chain id="warm_alone"><go query="ring"/><do action="warm"/></chain>
   <chain id="rest_and_warm"><go query="ring"/><do action="rest_and_warm"/></chain>
@@ -1379,6 +1379,7 @@ namespace ecs::test {
 		const glm::vec2 first = task(colonist).targetPosition;
 		// A second world seeded alike, its runner wired to the same library.
 		World		  other;
+		other.registerSystem<TimeSystem>();
 		ActionSystem& otherActions = other.registerSystem<ActionSystem>(actionEntries, 42U);
 		otherActions.setChains({.library = &library, .chains = &wired.chains, .evaluator = wired.evaluator.get()});
 		const EntityID again = other.createEntity();
@@ -1694,7 +1695,7 @@ namespace ecs::test {
 		const auto offered = [&] {
 			std::vector<EvaluatedOption> found;
 			for (const EvaluatedOption& option : tracedOptionsOf(colonist)) {
-				if (option.tier == rungs.ordinaryNeed && option.status != OptionStatus::NoRowApplies) {
+				if ((option.tier == rungs.ordinaryNeed || option.tier == rungs.urgentNeed) && option.status != OptionStatus::NoRowApplies) {
 					found.push_back(option);
 				}
 			}
@@ -2729,7 +2730,7 @@ namespace ecs::test {
 	// and the action.
 	TEST_F(ChainsTest, TheLoadRefusesAChainRunningAnActionWithNoLabel) {
 		entries->write("behaviors/test/mute.xml", R"(<behavior id="mute">
-  <action id="hum" seconds="1" interruptable="false"><restore need="recreation" amount="5"/></action>
+  <action id="hum" seconds="60" interruptable="false"><restore need="recreation" amount="5"/></action>
   <chain id="hum_along"><do action="hum"/></chain>
 </behavior>)");
 		const assets::EntryLoad loaded = entries->load();
@@ -2870,7 +2871,7 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "gather", 0, {}));
 		ASSERT_TRUE(runUntil([&] { return action(colonist).isActive(); }));
 		EXPECT_STREQ(actionName(action(colonist)), "harvest");
-		EXPECT_FLOAT_EQ(action(colonist).duration, 1.0F) << "durability 10 at the untrained rate of 10 a second";
+		EXPECT_NEAR(action(colonist).duration, 60.0F, 0.01F) << "durability 10 at the untrained rate of 10 a game minute";
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "gather"); }));
 		EXPECT_EQ(inventory(colonist).getQuantity("Berry"), 3U);
 	}
@@ -2996,7 +2997,7 @@ namespace ecs::test {
 
 		ASSERT_TRUE(startChainAt(colonist, "craft", 0, {}, {.destination = entityTarget(station, {1.0F, 0.0F})}));
 		ASSERT_TRUE(runUntil([&] { return action(colonist).isActive(); }));
-		EXPECT_FLOAT_EQ(action(colonist).duration, 1.5F) << "150 work ticks at 100 a second";
+		EXPECT_FLOAT_EQ(action(colonist).duration, 90.0F) << "150 work ticks at 100 a game minute";
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "craft"); }));
 		EXPECT_EQ(ecs::availableQuantity(inventory(colonist), "Stick"), 1U) << "the output in the crafter's hands";
 		EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Berry"), 0U);

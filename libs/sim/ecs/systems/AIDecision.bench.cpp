@@ -31,6 +31,7 @@
 #include "ChainWiring.test.h"
 #include "ShippedPriorityConfig.test.h"
 #include "StorageGoalSystem.h"
+#include "TimeSystem.h"
 
 #include "../ActionEntries.h"
 #include "../ClaimIndex.h"
@@ -446,7 +447,7 @@ namespace {
   <idle chain="loiter"/>
   <query id="trees"><from yields="BenchWork_Wood"/><weigh fact="distance" by="-1"/></query>
   <query id="spot"><from place="around" minRadius="2" radius="6" count="1"/><exclude fact="distance" above="6"/></query>
-  <action id="sit" label="Sit" seconds="5" interruptable="true"><restore need="recreation" amount="30"/></action>
+  <action id="sit" label="Sit" seconds="300" interruptable="true"><restore need="recreation" amount="30"/></action>
   <chain id="rest"><go query="trees"/><do action="sit"/></chain>
   <chain id="loiter"><go query="spot"/></chain>
 </behavior>)";
@@ -518,6 +519,7 @@ namespace {
 			ecs::GoalTaskRegistry::Get().clear();
 			ecs::World				world;
 			ecs::AIDecisionSystem&	ai = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
+			world.registerSystem<ecs::TimeSystem>();
 			world.registerSystem<ecs::ActionSystem>(chains->actions, 1234U);
 			ecs::testing::wireChains(world, chains->library, chains->wired);
 			wantWood(world);

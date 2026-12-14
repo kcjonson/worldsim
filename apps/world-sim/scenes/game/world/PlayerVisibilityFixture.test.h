@@ -9,6 +9,7 @@
 #include <ecs/components/Memory.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
+#include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <world/camera/WorldCamera.h>
 
@@ -26,6 +27,7 @@ namespace world_sim::testing {
 
 	struct SeenWorld {
 		ecs::World					 world;
+		ecs::TimeSystem& clock = world.registerSystem<ecs::TimeSystem>();
 		ecs::VisionSystem&			 vision = world.registerSystem<ecs::VisionSystem>();
 		ecs::PlayerVisibilitySystem& visibility = world.registerSystem<ecs::PlayerVisibilitySystem>();
 		world::WorldCamera			 camera;

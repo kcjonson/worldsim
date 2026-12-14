@@ -267,7 +267,7 @@ namespace world_sim {
 		static std::optional<std::size_t>	 parseNeed(const ecs::NeedsComponent& needs, const std::string& name);
 		static bool							 equalsIgnoreCase(const std::string& a, const char* b);
 		static float						 parseClock(const std::string& spec);
-		static float						 parseDuration(const std::string& spec);
+		static double						 parseDuration(const std::string& spec);
 		static cedar::Vec2				 parsePoint(const std::string& spec);
 		static cedar::Vec2				 spreadOffset(long i, long n, float radius);
 

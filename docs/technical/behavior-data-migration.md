@@ -42,7 +42,7 @@ All of it is on `main` and on this branch.
   `colonist` kind), in `GameConfig.cpp`, and in the facing variants.
 - Options: `AIDecisionSystem.cpp` (ticket 24 deleted the Hunger option, its food search, and the gather-food option,
   the last of the needs loop; ticket 21 deleted `findToiletLocation`, whose grid and weights are the
-  `human/place_to_relieve` query's), `classifyTier`, `isSameTask`, `holdWithNoOption`, `handleChainInterruption`,
+  `human/place_to_relieve` query's), `holdWithNoOption`, `handleChainInterruption`,
   `acceptClaims`, `putDownUnwantedArmful`, `setDownCarriedPackage`. Every option is a chain's since ticket 41 moved the
   craft to the `craft` work entry (`assets/config/work/crafting.xml`) and deleted the craft option with `SharedWork`,
   `firstAction`, `taskFirstActionNeedsHands`, `startCraftAction`, `TaskType::Craft`, `ActionType::Craft`, the craft
@@ -116,9 +116,9 @@ All of it is on `main` and on this branch.
   every claim is named on a chain's step since ticket 41, the craft's station slot on its `do`.
 - Goals: `GoalTaskRegistry.{h,cpp}` (`GoalTask::type` is a `GoalType`), `StorageGoalSystem`,
   `CraftingGoalSystem`, `BuildGoalSystem`, `ConstructionSystem`, `ColonyGoalWork.cpp` for the panel.
-- Thought sources: `ThoughtTypes.cpp` resolves `actionStarts` and `actionFinishes` through
-  `actionTypeFromName`, and `ThoughtSourceSystem` holds an `ActionType`. The thought data names
-  actions by entry id since ticket 11 and needs by need id (`need="hunger"`) since ticket 16.
+- Thought sources: `ThoughtTypes::resolveEntries` resolves each action source to its action entry
+  (`assets::EntryHandle<assets::ActionEntry>`), which `ThoughtSourceSystem` matches the actions heard against. The
+  thought data names actions by entry id since ticket 11 and needs by need id (`need="hunger"`) since ticket 16.
 - Colony membership: since ticket 32, `ColonyMembership.{h,cpp}` holds the `ColonyMember` tag, granted when the
   colony spawns a human (`joinColony`) and removed by a `<leave_colony/>` step or the dev `leave-colony` verb
   (`leaveColony`). Colony work (the hand-written builders, the craft options, and the `<work>` entries), player
@@ -140,14 +140,12 @@ All of it is on `main` and on this branch.
   `<WorkCategoryOrder>`, with the work types, which nothing read, and `Skills::canPerformWorkType`), and
   `assets/config/arbitration/priority-tuning.xml` (the `<ladder>`, read by `PriorityConfig::decisionRungs`
   and the work entries' `rung`; `<TaskTiers>` deleted by ticket 10). Ticket 9 deleted `task-chains.xml` and `TaskChainRegistry`.
-- `TaskType` is used in 22 non-test files (`AIDecisionSystem.cpp` 117 references, `GlobalTaskAdapter`
-  40, `ColonyGoalWork` 26, `ChainClaims` 18, `ColonistDetailsModel` 15, the conditions 12,
-  `DecisionTrace` 11), and the condition vocabulary's `<TaskGroup name="work">` lists task type names.
+- No closed list names what a creature does: ticket 44 deleted `TaskType`, `ActionType`, and `NeedType`. The
+  condition vocabulary's `<TaskGroup name="work">` lists chain ids.
 - Tests: `ChainClaims.test.cpp` (about 100 flow tests of claims, gathering, hunger, hands),
   `AIDecisionSystem.test.cpp`, `ActionSystem.test.cpp`, `BuildAction.test.cpp`, `ClaimIndex.test.cpp`,
   `GoalTaskRegistry.test.cpp`, `StoreOrDrop.test.cpp`, the goal-system suites, and the benches in
-  `AIDecision.bench.cpp`. The tests hold about 310 `== TaskType::X` asserts and 104 hand assignments of
-  `task.type`. The work decision benches set every need to 100, so they cover no needs path.
+  `AIDecision.bench.cpp`. A test names the chain a task runs (`isRunning`), not a task type. The work decision benches set every need to 100, so they cover no needs path.
 - Scenarios: 22 covers sleep, 23 relieving (and the bio pile), and 24 the pull between storage containers. Scenario 19
   breaks the need entries in `assets/config/behaviors/` and the human's `<creature>` block; scenario 21
   expects Recreation under Needs with the six acted on and Temperature alone dimmed under Comfort;
@@ -2591,8 +2589,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         answers still bind: one-sided (the other colonist keeps doing what he was doing), a cooldown per behavior,
         sleepers left alone, orders and direct control refused during an episode, no engine words in what the player
         reads, a little wry and never cruel, inner life shown in the world and not in text, numbers visible.
-      - Time on screen. A game minute passes in one real second at normal speed (`kSimulationSecondsPerGameHour` is
-        60), and a colonist walks 2 m a game minute (`Movement::speed`). Vent's 10 minutes is ten seconds on screen,
+      - Time on screen. A game minute passes in one real second at normal speed (`kClockRate` is 60 game seconds a real
+        second), and a colonist walks 2 m a game minute (`Movement::speed`). Vent's 10 minutes is ten seconds on screen,
         and a burst of a game minute is one second. So no burst is shorter than a quarter of a game minute, below which
         nothing reads; and a colonist walking away at the same pace is never caught. Bob catches up when the other
         stops (working, eating, at a station), which colonists do most of the day; one who keeps walking is the "could
@@ -2964,7 +2962,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         for the next burst rather than ending it; a colonist who leaves the colony is nobody for the next burst. The
         builder's: a walk is given up on when a game minute's walking has not closed 1 m, not when a minute passes
         without arriving, which would give up on anyone standing more than 2 m off; a colonist walks 2 m a game
-        minute (`MovementTarget` speed 2 m a simulation second, a simulation second a game minute), so a straight
+        minute (`MovementTarget` speed 2 m a walking second, and a walking second is a game minute), so a straight
         walk to one standing still closes 2 m a minute. The odds Mood ruling 34 tables are with neither colonist the
         cause of his mood; a whole cause moves Vent's by 3 m and Snipe's and Argue's by 6 m, and the ruling tables
         the furthest that goes.
@@ -3046,6 +3044,17 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Deleted: none.
     - Must pass: review.
     - Depends on: 44.
+    - Done (2026-12-13, PR 679): `config-loading.md` names the seven rungs the decision ranks on (`low_mood` among them), what
+      the load hands the game, and the row conditions compiled at load; `main-loop-timing.md` the per-update caches,
+      the chain runner as the claim index's other reader, and the switch gate by rung; `task-claims.md` the carry-in,
+      the craft's slot claim on `craft_at_station`'s `do`, cargo handed between gathering legs, and the work entries'
+      source queries; `colonist-task-arbitration.md` the ladder with `low_mood` and committed work classified by its
+      root goal. The stale names in `priority-config.md` (`servesActiveWorkOrder`, `<WorkCategoryOrder>`),
+      `decision-trace.md` (`selectTaskFromTrace`, marked as the design's sketch), `crafting-provisioning-architecture.md`,
+      `interruptable-crafts.md`, `sim-cli.md`, `queries-and-chains.md`, and this plan's "What exists now" went too,
+      with the design index's two dead links. The development log entry is
+      `docs/development-log/entries/2026-12-13-behavior-data-migration.md`. The plan is not marked complete: that
+      waits on the owner.
 
 ### Order
 
@@ -3075,7 +3084,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
   machine that was not idle is "worse under load, unconfirmed", and the nightly batch settles it.
   `BM_ChainGatheringDecision`, `BM_ClaimIndexRebuild`, `BM_NeedDecision`, and `BM_IdleDecision` run on every path
   that touches the decision, and the counted tests (`FindsANeedSourceInALargeMemory`,
-  `WorkGatesComeBeforeTheSources`, `EachRemainingNeedIsWorkedOutOncePerUpdate`) keep their counts.
+  `ChainGatheringTest.WorkGatesComeBeforeTheSourcesAndNoSourceIsWalked`, `EachRemainingNeedIsWorkedOutOncePerUpdate`) keep their counts.
 
 ## Risks
 

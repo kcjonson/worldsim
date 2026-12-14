@@ -23,7 +23,7 @@ namespace ecs::test {
 
 	namespace {
 		constexpr const char* kBush = "Flora_WorldSourceTestBush";
-		constexpr float		  kRegrowthSeconds = 60.0F;
+		constexpr float		  kRegrowthSeconds = 3600.0F;
 
 		class WorldSourceTest : public ::testing::Test {
 		  protected:
@@ -82,10 +82,10 @@ namespace ecs::test {
 		EXPECT_FALSE(ready());
 		EXPECT_EQ(cut(), ActionSystem::SourceState::OnCooldown) << "a second cut pays nothing";
 
-		run(300); // 30 s at 1x
+		run(300); // 30 real seconds at 1x, 30 game minutes
 		time->setSpeed(GameSpeed::VeryFast);
-		run(29); // 29 s more at 10x
-		EXPECT_FALSE(ready()) << "59 game seconds in";
+		run(29); // 2.9 real seconds more at 10x, 29 game minutes
+		EXPECT_FALSE(ready()) << "59 game minutes in";
 
 		time->pause();
 		run(1000);
@@ -93,7 +93,7 @@ namespace ecs::test {
 		time->resume();
 
 		run(2);
-		EXPECT_TRUE(ready()) << "61 game seconds in";
+		EXPECT_TRUE(ready()) << "61 game minutes in";
 		EXPECT_EQ(cut(), ActionSystem::SourceState::Ready) << "it pays again";
 		EXPECT_FALSE(ready()) << "and that cut starts a fresh regrowth";
 	}

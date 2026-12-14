@@ -601,7 +601,7 @@ private:
 	/// The stand points of goals' spots and sides a runner's query asks, kept for one update.
 	queries::BuilderStands builderStands;
 
-	/// TimeSystem::simulationSeconds, or 0 in a world with no clock.
+	/// TimeSystem::simulationSeconds.
 	[[nodiscard]] double clockSeconds() const;
 
 	/// The action `task` just started begins its episode's act, when the task runs the episode `entity` holds, no act has
@@ -703,6 +703,10 @@ private:
 	/// The `<craft>` service's start: the recipe at the station, when the station's store holds every input; none
 	/// (logged) otherwise.
 	[[nodiscard]] std::optional<CraftReady> craftReady(const std::string& recipeDefName, uint64_t stationEntityId) const;
+
+	/// A running craft's tick: `gameSeconds` of work at the job rate onto its station's current job, which keeps it
+	/// when the craft is interrupted, up to the recipe's work amount.
+	void addCraftWork(float gameSeconds, const CraftAtStation& craft);
 
 	/// `<work>` paying along: advance the work on the action's blueprint by the rate of the skill level it started
 	/// with x dt, up or down as the row says, clamped at its bound, Complete when the bound is crossed. Keeps the

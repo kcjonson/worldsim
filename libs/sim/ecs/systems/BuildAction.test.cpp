@@ -5,6 +5,7 @@
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
 #include "ConstructionSystem.h"
+#include "TimeSystem.h"
 
 #include "../ColonyMembership.h"
 #include "../ShippedConfig.test.h"
@@ -45,14 +46,14 @@ namespace ecs::test {
 	// =============================================================================
 
 	TEST(ConstructionWorkRateTest, UntrainedBuilderStillWorks) {
-		// A level-0 colonist makes progress at the base rate (not zero).
-		EXPECT_FLOAT_EQ(constructionWorkRate(0.0F), 10.0F);
+		// A level-0 colonist makes progress at the base rate (not zero), 10 work units a game minute.
+		EXPECT_FLOAT_EQ(constructionWorkRate(0.0F), 10.0F / 60.0F);
 	}
 
 	TEST(ConstructionWorkRateTest, RateScalesWithSkill) {
 		// Higher skill builds faster: base * (1 + 0.08 * level).
-		EXPECT_FLOAT_EQ(constructionWorkRate(10.0F), 10.0F * 1.8F);
-		EXPECT_FLOAT_EQ(constructionWorkRate(20.0F), 10.0F * 2.6F);
+		EXPECT_FLOAT_EQ(constructionWorkRate(10.0F), constructionWorkRate(0.0F) * 1.8F);
+		EXPECT_FLOAT_EQ(constructionWorkRate(20.0F), constructionWorkRate(0.0F) * 2.6F);
 	}
 
 	TEST(ConstructionWorkRateTest, MidSkillFasterThanUntrained) {
@@ -74,6 +75,7 @@ namespace ecs::test {
 	  protected:
 		void SetUp() override {
 			world = std::make_unique<World>();
+			world->registerSystem<TimeSystem>();
 			actionSystem = &world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		}
 
@@ -181,7 +183,7 @@ namespace ecs::test {
 
 		const auto& action = *world->getComponent<Action>(builder);
 		EXPECT_TRUE(ecs::testing::isPerforming(action, "build"));
-		EXPECT_FALSE(action.interruptable);
+		EXPECT_TRUE(action.interruptable);
 		EXPECT_FLOAT_EQ(action.targetPosition.x, 3.0F);
 		EXPECT_FLOAT_EQ(action.targetPosition.y, 4.0F);
 
@@ -260,11 +262,11 @@ namespace ecs::test {
 		auto blueprint = createBlueprint(1000.0F);
 		startBuild(builder, blueprint);
 
-		// One 1.0s tick at base rate 10/s advances workDone by 10.
+		// One real second at 1x is a game minute, which at the base rate of 10 a game minute advances workDone by 10.
 		world->update(1.0F);
 
 		auto* bp = world->getComponent<StructureBlueprint>(blueprint);
-		EXPECT_FLOAT_EQ(bp->workDone, constructionWorkRate(0.0F) * 1.0F);
+		EXPECT_FLOAT_EQ(bp->workDone, constructionWorkRate(0.0F) * kClockRate);
 		EXPECT_FLOAT_EQ(bp->progress(), bp->workDone / 1000.0F);
 	}
 
@@ -281,13 +283,13 @@ namespace ecs::test {
 		auto* low = world->getComponent<StructureBlueprint>(blueprintLow);
 		auto* high = world->getComponent<StructureBlueprint>(blueprintHigh);
 		EXPECT_GT(high->workDone, low->workDone);
-		EXPECT_FLOAT_EQ(low->workDone, constructionWorkRate(0.0F));
-		EXPECT_FLOAT_EQ(high->workDone, constructionWorkRate(20.0F));
+		EXPECT_FLOAT_EQ(low->workDone, constructionWorkRate(0.0F) * kClockRate);
+		EXPECT_FLOAT_EQ(high->workDone, constructionWorkRate(20.0F) * kClockRate);
 	}
 
 	TEST_F(BuildActionSystemTest, WorkClampsAtWorkTotalAndCompletes) {
 		auto builder = createBuilder(0.0F);
-		auto blueprint = createBlueprint(15.0F); // base rate 10/s -> done after ~1.5s
+		auto blueprint = createBlueprint(15.0F); // base rate 10 a game minute -> done after 1.5 real seconds at 1x
 		startBuild(builder, blueprint);
 
 		world->update(0.1F); // start + first tick

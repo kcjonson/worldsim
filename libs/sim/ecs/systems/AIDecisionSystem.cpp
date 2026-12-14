@@ -100,12 +100,12 @@ namespace ecs {
 			return item != nullptr && !item->world.useAreas.empty() ? item : nullptr;
 		}
 
-		/// The needs `chained` names (those the creature's chains meet) that are critical now, a bit per slot
-		/// (Task::criticalNeedsAtDecision).
-		[[nodiscard]] NeedMask criticalNeedMask(const NeedsComponent& needs, NeedMask chained) {
+		/// The needs `chained` names (those the creature's chains meet) that are `past` now (Need::isCritical or
+		/// Need::isUrgent), a bit per slot (Task::criticalNeedsAtDecision, Task::urgentNeedsAtDecision).
+		[[nodiscard]] NeedMask needMaskPast(const NeedsComponent& needs, NeedMask chained, bool (Need::*past)() const) {
 			NeedMask mask = 0;
 			for (std::size_t slot = 0; chained != 0 && slot < needs.all().size(); ++slot) {
-				if ((chained & slotBit(slot)) != 0 && needs.at(slot).isCritical()) {
+				if ((chained & slotBit(slot)) != 0 && (needs.at(slot).*past)()) {
 					mask = static_cast<NeedMask>(mask | slotBit(slot));
 				}
 			}
@@ -406,8 +406,7 @@ namespace ecs {
 			setDownAbandonedCargo(entity, task, inventory);
 		}
 
-		const auto*	 clock = rollsEpisodes ? world->tryGetSystem<TimeSystem>() : nullptr;
-		const double now = clock != nullptr ? clock->simulationSeconds() : 0.0;
+		const double now = world->getSystem<TimeSystem>().simulationSeconds();
 
 		// Process all entities with the required components
 		for (auto [entity, position, needs, memory, task, movementTarget, inventory] :
@@ -584,7 +583,8 @@ namespace ecs {
 			} else {
 				task.snapWaitDecisions = 0;
 			}
-			task.criticalNeedsAtDecision = criticalNeedMask(needs, chainedNeedsOf(needs));
+			task.criticalNeedsAtDecision = needMaskPast(needs, chainedNeedsOf(needs), &Need::isCritical);
+			task.urgentNeedsAtDecision	 = needMaskPast(needs, chainedNeedsOf(needs), &Need::isUrgent);
 			task.decideAtInterval = false;
 			const bool decidingOnFailedRoute = task.navState == NavState::CantFindWayTo;
 
@@ -702,8 +702,10 @@ namespace ecs {
 					// withdraw again, then drop again, in a loop; (b) the source is drained to its min so no pull
 					// is offered and the top option is a wander, so the colonist would walk off carrying the load.
 					// A strictly-higher-tier challenger (critical need, committed work) still preempts; dropping
-					// for an emergency is acceptable.
-					const bool sameOrLowerPriorityChallenger = selected->tier >= task.rankedTier(m_rungs.idle);
+					// for an emergency is acceptable. Of the needs only a critical one is an emergency: an urgent or ordinary
+					// one waits while he delivers (interruptable-crafts.md, decision 12).
+					const bool sameOrLowerPriorityChallenger = selected->tier >= task.rankedTier(m_rungs.idle) ||
+															   selected->tier == m_rungs.urgentNeed || selected->tier == m_rungs.ordinaryNeed;
 					if ((sameYieldHarvest || sameOrLowerPriorityChallenger) && bumped) {
 						// The armful is kept as the guard keeps it, and the task toward the bumped target still ends: he
 						// carries it in, which needs no free hands. The carry-in is one the selection could have taken, each
@@ -765,16 +767,25 @@ namespace ecs {
 				// A bumped holder was walking when bumped (bumpable), so an action he is in began after, on a target no longer
 				// his: it goes with the task, however uninterruptable.
 				if (shouldSwitch && !leftColonyWork && !bumped && hasActiveAction && previousState == TaskState::Arrived) {
+					// A craft under way ranks on own_unfinished_work: no other work order takes him off it, only what
+					// outranks finishing (an urgent or critical need, an order, a mood episode).
+					const uint8_t runningTier =
+						action->hasCraftAtStation() && currentTier == m_rungs.committedWork ? m_rungs.ownUnfinishedWork : currentTier;
 					if (!action->interruptable) {
 						// A non-interruptable action (an eat, a drink, a relief) runs to its end
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
-					} else if (newTier > currentTier && !servesNowhereToStand(*world, task) && !runsAnOrderOrEpisodeNotHeld(entity, task)) {
+					} else if (newTier > runningTier && !servesNowhereToStand(*world, task) && !runsAnOrderOrEpisodeNotHeld(entity, task)) {
 						// A lower-tier challenger never preempts in-progress work, unless that work's item has
 						// nowhere to stand, or it is an order or an episode he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
 						// hysteresis margin at selection, so it is honored.)
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
+					} else if (action->values->asleep && newTier == m_rungs.urgentNeed) {
+						// An urgent need interrupts work but waits for a sleeper to wake; a critical need, or anything else
+						// that outranks his sleep, wakes him.
+						shouldSwitch = false;
+						task.timeSinceEvaluation = 0.0F;
 					}
 				}
 
@@ -907,18 +918,22 @@ namespace ecs {
 			}
 		}
 
-		// A need crossing into critical decides at once (critical_need interrupts every lower rung); one that
-		// stays critical waits for the interval, so a colonist with nothing reachable doesn't decide
-		// every frame. Already serving a critical need, he isn't interrupted for another.
-		// The masks are worked out only while some need is critical; most ticks none is.
-		if (std::ranges::any_of(needs.all(), &Need::isCritical)) {
-			const NeedMask critical = criticalNeedMask(needs, chainedNeedsOf(needs));
-			const auto	   newlyCritical = static_cast<NeedMask>(critical & ~task.criticalNeedsAtDecision);
-			if (newlyCritical != 0) {
-				const bool servingCriticalNeed = task.chain.active() && (task.chain.needs & critical) != 0;
-				if (!servingCriticalNeed) {
-					return true;
-				}
+		// A need crossing into critical decides at once (critical_need interrupts every lower rung), and so does one
+		// crossing into urgent (urgent_need interrupts work); one that stays there waits for the interval, so a colonist
+		// with nothing reachable doesn't decide every frame. Already serving a critical need, he isn't interrupted for
+		// another, and already serving an urgent or critical one, not for another turning urgent.
+		// The masks are worked out only while some need is urgent; most ticks none is.
+		if (std::ranges::any_of(needs.all(), &Need::isUrgent)) {
+			const NeedMask chained = chainedNeedsOf(needs);
+			const NeedMask critical = needMaskPast(needs, chained, &Need::isCritical);
+			const NeedMask urgent = needMaskPast(needs, chained, &Need::isUrgent);
+			const bool	   servingCritical = task.chain.active() && (task.chain.needs & critical) != 0;
+			const bool	   servingUrgent = task.chain.active() && (task.chain.needs & urgent) != 0;
+			if ((critical & ~task.criticalNeedsAtDecision) != 0 && !servingCritical) {
+				return true;
+			}
+			if ((urgent & ~task.urgentNeedsAtDecision) != 0 && !servingUrgent) {
+				return true;
 			}
 		}
 

@@ -56,6 +56,7 @@ namespace {
 	// Vision every frame, so each frame's sight shape is the one this frame's position gives.
 	struct Colony {
 		World					world;
+		TimeSystem& clock = world.registerSystem<TimeSystem>();
 		VisionSystem&			vision	   = world.registerSystem<VisionSystem>();
 		PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
 
@@ -881,7 +882,7 @@ namespace {
 		void step(EntityID colonist, float sideways) {
 			const float seconds = frameSeconds();
 			glm::vec2&	at		= world.getComponent<Position>(colonist)->value;
-			at					= {at.x + 2.0F * seconds * time.effectiveTimeScale(), sideways};
+			at					= {at.x + 2.0F * seconds * time.speedScale(), sideways};
 			world.update(seconds);
 		}
 
@@ -1300,7 +1301,7 @@ TEST(PlayerVisibilitySystem, SweepBesideAWallIsBoundedAndHoldsNothingBack) {
 			const float seconds = colony.frameSeconds();
 			for (const EntityID colonist : colonists) {
 				glm::vec2& at = colony.world.getComponent<Position>(colonist)->value;
-				at.x += 2.0F * seconds * colony.time.effectiveTimeScale();
+				at.x += 2.0F * seconds * colony.time.speedScale();
 			}
 			colony.world.update(seconds);
 			mostSweeps				 = std::max(mostSweeps, seen.sweepsWaiting());

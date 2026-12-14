@@ -18,6 +18,7 @@
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/ActionSystem.h>
+#include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/ChainWiring.test.h>
 
 #include <gtest/gtest.h>
@@ -170,6 +171,7 @@ namespace world_sim {
 			/// The craft action the shipped craft's `do` starts on a crafter standing at the station, its store holding the
 			/// queued recipe's wood, as it is the update the crafter starts it.
 			[[nodiscard]] ecs::Action startedCraft() {
+				world.registerSystem<ecs::TimeSystem>();
 				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
 				chains = ecs::testing::WiredChains::of(
 					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
@@ -211,20 +213,20 @@ namespace world_sim {
 			const ecs::Action			 craft = startedCraft();
 			const SelectedRecipeDetails& recipe = details();
 			EXPECT_FLOAT_EQ(recipe.workSeconds, craft.duration);
-			EXPECT_FLOAT_EQ(recipe.workSeconds, 0.9F);
+			EXPECT_FLOAT_EQ(recipe.workSeconds, 54.0F) << "90 work ticks at 100 a game minute";
 			EXPECT_EQ(workTimeText(recipe.workSeconds), "1 min");
 		}
 
-		// An action second is a game minute.
+		// An action's seconds are game seconds.
 		TEST(CraftingWorkTimeText, GameTimeAndNeverUnderAMinuteOfWork) {
-			EXPECT_EQ(workTimeText(0.4F), "1 min");
-			EXPECT_EQ(workTimeText(0.9F), "1 min");
-			EXPECT_EQ(workTimeText(1.2F), "1 min");
-			EXPECT_EQ(workTimeText(1.5F), "2 min");
-			EXPECT_EQ(workTimeText(1.8F), "2 min");
-			EXPECT_EQ(workTimeText(5.0F), "5 min");
-			EXPECT_EQ(workTimeText(75.0F), "1 hour 15 min");
-			EXPECT_EQ(workTimeText(2880.0F), "2 days");
+			EXPECT_EQ(workTimeText(1.0F), "1 min");
+			EXPECT_EQ(workTimeText(54.0F), "1 min");
+			EXPECT_EQ(workTimeText(72.0F), "1 min");
+			EXPECT_EQ(workTimeText(90.0F), "2 min");
+			EXPECT_EQ(workTimeText(108.0F), "2 min");
+			EXPECT_EQ(workTimeText(300.0F), "5 min");
+			EXPECT_EQ(workTimeText(4500.0F), "1 hour 15 min");
+			EXPECT_EQ(workTimeText(172800.0F), "2 days");
 			EXPECT_EQ(workTimeText(0.0F), "0 min") << "a recipe with no work";
 			EXPECT_EQ(workTimeText(-5.0F), "0 min") << "the loader refuses a negative work amount; the text never shows one";
 		}

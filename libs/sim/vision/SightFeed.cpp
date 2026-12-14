@@ -43,14 +43,14 @@ namespace vision {
 
 	} // namespace
 
-	std::int64_t SightFeed::legToleranceMm(std::int64_t toleranceMm, double timeScale) {
-		if (timeScale <= 0.0) {
+	std::int64_t SightFeed::legToleranceMm(std::int64_t toleranceMm, double speedScale) {
+		if (speedScale <= 0.0) {
 			return toleranceMm;
 		}
 		const auto spacing = [](double walkMm) {
 			return walkMm * std::ceil(static_cast<double>(kRebuildStepMm) / walkMm - kWholeIntervalSlack);
 		};
-		return std::llround(static_cast<double>(toleranceMm) * spacing(kToleranceWalkMm * timeScale) / spacing(kToleranceWalkMm));
+		return std::llround(static_cast<double>(toleranceMm) * spacing(kToleranceWalkMm * speedScale) / spacing(kToleranceWalkMm));
 	}
 
 	// Side k of a forest shape lies at range x kSightCosHalfSide / 2^8 along a normal of length

@@ -1,5 +1,6 @@
-// Movement integrates on game time: PhysicsSystem scales the integration step by
-// TimeSystem::effectiveTimeScale (so fast-forward moves colonists faster and pause freezes them),
+// Movement integrates at the player's speed: PhysicsSystem scales the integration step by
+// TimeSystem::speedScale, never the clock rate (so fast-forward moves colonists faster, pause freezes them,
+// and a walk keeps its on-screen pace however fast the game clock runs),
 // and MovementSystem caps each step to the current target so the larger fast-forward step can't
 // overshoot the arrival threshold. These tests pin all three behaviors, with the still-arrives-at-10x
 // case guarding the overshoot/ping-pong regression that the step cap exists to prevent.
@@ -18,6 +19,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <utility>
 
 namespace ecs {
 namespace {
@@ -74,17 +76,37 @@ TEST_F(MovementTimeScaleTest, PauseFreezesMovement) {
 	EXPECT_TRUE(world->getComponent<MovementTarget>(entity)->active) << "Still en route, just frozen";
 }
 
-// Fast-forward speeds movement: 10x reaches the same target in strictly fewer ticks than 1x.
-TEST_F(MovementTimeScaleTest, FastForwardArrivesInFewerTicks) {
+// A walk runs at the speed alone, never the clock rate (game-clock.md, Walking is the exception): a real
+// second walks 2 m at 1x and 20 m at 10x while the game clock runs 60 and 600 game seconds.
+TEST_F(MovementTimeScaleTest, WalkingKeepsItsOnScreenPaceWhateverTheClockRate) {
+	constexpr int		kTicksPerRealSecond = 20;
+	constexpr glm::vec2 kFarAway{100.0F, 0.0F};
+	const auto			walkedInOneRealSecond = [&](GameSpeed speed) {
+		 timeSystem->setSpeed(speed);
+		 const EntityID mover = createMover({0.0F, 0.0F}, kFarAway);
+		 for (int i = 0; i < kTicksPerRealSecond; ++i) {
+			 world->update(kDt);
+		 }
+		 return world->getComponent<Position>(mover)->value.x;
+	};
+	const double clockBefore = timeSystem->simulationSeconds();
+	EXPECT_NEAR(walkedInOneRealSecond(GameSpeed::Normal), 2.0F, 1e-3F);
+	EXPECT_NEAR(timeSystem->simulationSeconds() - clockBefore, 60.0, 1e-3) << "the clock ran a game minute meanwhile";
+	EXPECT_NEAR(walkedInOneRealSecond(GameSpeed::VeryFast), 20.0F, 1e-2F);
+}
+
+// The game clock runs kClockRate game seconds a real second at 1x, times the player's speed.
+TEST_F(MovementTimeScaleTest, GameClockRunsSixtyTimesTheSpeed) {
+	const std::pair<GameSpeed, float> expected[] = {
+		{GameSpeed::Paused, 0.0F}, {GameSpeed::Normal, 60.0F}, {GameSpeed::Fast, 180.0F}, {GameSpeed::VeryFast, 600.0F}};
+	for (const auto& [speed, gameSecondsPerRealSecond] : expected) {
+		timeSystem->setSpeed(speed);
+		EXPECT_FLOAT_EQ(timeSystem->gameTimeScale(), gameSecondsPerRealSecond);
+	}
 	timeSystem->setSpeed(GameSpeed::Normal);
-	const int normalTicks = runToArrival(createMover({0.0F, 0.0F}, kTarget), kDt, 1000);
-	ASSERT_GT(normalTicks, 0) << "Colonist arrives at 1x";
-
-	timeSystem->setSpeed(GameSpeed::VeryFast);
-	const int fastTicks = runToArrival(createMover({0.0F, 0.0F}, kTarget), kDt, 1000);
-	ASSERT_GT(fastTicks, 0) << "Colonist still arrives at 10x";
-
-	EXPECT_LT(fastTicks, normalTicks) << "10x covers the distance in fewer real ticks";
+	const double before = timeSystem->simulationSeconds();
+	world->update(kDt);
+	EXPECT_NEAR(timeSystem->simulationSeconds() - before, static_cast<double>(kDt) * 60.0, 1e-6) << "dt * 60 at 1x";
 }
 
 // Regression guard: at 10x the per-tick step (~1.0 m) dwarfs the 0.1 m arrival threshold, so without

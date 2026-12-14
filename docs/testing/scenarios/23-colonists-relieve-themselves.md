@@ -4,7 +4,7 @@
 **Last verified:** 2026-11-20
 
 A colonist low on Bladder or Digestion picks a spot on the ground off the water, relieves himself
-there for 2, 4, or 5 s, a poop leaves a bio pile, and the next spot is drawn toward a pile he knows.
+there for 2, 4, or 5 game minutes (120, 240, or 300 game seconds in the log, about 2, 4, or 5 real seconds at 1x), a poop leaves a bio pile, and the next spot is drawn toward a pile he knows.
 Spec: [needs.md](../../design/game-systems/colonists/needs.md#bladder--poop).
 
 ---
@@ -33,15 +33,15 @@ counts `sweet_relief` reads it straight after that relief, by `id` above the hig
 1. Wait 5 s after the game scene is up, then note the highest `id` in Bob's `thoughts.recent` (none when the list is missing).
 2. Set Bob's Bladder to 25 (`/api/dev/need?colonist=<id>&need=Bladder&value=25`): the log has an `[AI]` line for Bob, "Bladder at 24%" or "Bladder at 25%"; note its final `(x, y)` as the spot.
 3. Read `/api/dev/ground?pts=<spot x>,<spot y>`: `valid` is true and `toWaterM` is above 1.5 (or null, water far off).
-4. Read the log: "Started human/urinate action (2.0s duration)", then "Completed human/urinate action (restored 100.0%)", and no "Spawned Bio Pile" line.
+4. Read the log: "Started human/urinate action (120.0s duration)", then "Completed human/urinate action (restored 100.0%)", and no "Spawned Bio Pile" line.
 5. Read Bob: `needs.bladder` is 100 (or a hair under) and `thoughts.recent` has exactly one new `sweet_relief`; note the highest `id`.
-6. Set Bob's Digestion to 25: the log reads "Started human/defecate action (4.0s duration)".
+6. Set Bob's Digestion to 25: the log reads "Started human/defecate action (240.0s duration)".
 7. Read the log: "Spawned Bio Pile at (x, y)"; note that point as `PX, PY`.
 8. Read Bob: `needs.digestion` is 100 and `thoughts.recent` has exactly one new `sweet_relief`; note the highest `id`.
 9. Pause and read `/api/dev/ground?pts=<PX+4>,<PY>;<PX+1>,<PY>`: both `valid`, `toWaterM` above 1.5. If not, use `PX-4` and `PX-1` in steps 10 and 11.
 10. Teleport Bob to `PX+4, PY` (`/api/dev/teleport?colonist=<id>&to=<PX+4>,<PY>`), then set his Bladder and his Digestion to 25.
 11. Resume: the `[AI]` line's spot is `PX+1, PY`. If it reads as his own position instead, a known Berry is near: rerun from a fresh launch.
-12. Read the log: "Started human/relieve_both action (5.0s duration)", then one "Spawned Bio Pile" within 2 m of `PX, PY`.
+12. Read the log: "Started human/relieve_both action (300.0s duration)", then one "Spawned Bio Pile" within 2 m of `PX, PY`.
 13. Read Bob: `needs.bladder` and `needs.digestion` both 100, and `thoughts.recent` has exactly two new `sweet_relief`.
 14. Set Bob's Thirst to 40 and read the log until it shows "Started common/drink action", then pause: he stays at the shore.
 15. Read Bob's `x, y` and `/api/dev/ground` there: `toWaterM` below 1.5.
@@ -53,13 +53,13 @@ counts `sweet_relief` reads it straight after that relief, by `id` above the hig
 
 ## Pass / fail
 
-**Pass:** each relief picks valid ground more than 1.5 m from water, takes 2 s for Bladder, 4 s for
-Digestion, and 5 s for both, refills what it served, and only a poop leaves a bio pile; a known pile
+**Pass:** each relief picks valid ground more than 1.5 m from water, logs 120.0s for Bladder, 240.0s for
+Digestion, and 300.0s for both (game seconds; about 2, 4, and 5 real seconds at 1x), refills what it served, and only a poop leaves a bio pile; a known pile
 draws the next spot toward it.
 
 **Fail:** a chosen spot within 1.5 m of water or in it; Bob stands still or wanders with Bladder or
-Digestion below 30; a pee leaves a bio pile; a combined relief leaves two piles or takes other than
-5 s; the step 11 spot ignores the pile.
+Digestion below 30; a pee leaves a bio pile; a combined relief leaves two piles or logs other than
+300.0s (about 5 real seconds at 1x); the step 11 spot ignores the pile.
 
 ---
 

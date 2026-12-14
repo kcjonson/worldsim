@@ -389,9 +389,9 @@ Positions: `x,y`, or an anchor, or an anchor plus an offset: `shore+(-4,0)`. Anc
 `shore`, and any entity name. Where a verb acts on the entity nearest a position (`storage`, `craft`,
 `give where=storage|station`), a bare name selects that entity itself, not whatever is nearest to its
 position. Durations are game time: `30m`, `2h`, `1d`, and a bare number is minutes (as `time skip`
-reads it today). One game minute is one second of simulation time (`TimeSystem::simulationSeconds`,
-the sum of `dt * effectiveTimeScale()`), so at speed 1 a game minute takes one real second, or one
-second of ticks at `dt = 1 / hz`. Colonist selectors (`colonist=`) take an entity id or a name; a name that matches
+reads it today). Simulation time is game seconds (`TimeSystem::simulationSeconds`, the sum of
+`dt * gameTimeScale()`), and at speed 1 a game minute takes one real second, or one second of ticks
+at `dt = 1 / hz`. Colonist selectors (`colonist=`) take an entity id or a name; a name that matches
 more than one live colonist is rejected as `ambiguous`.
 
 The session keeps a name table mapping each name to an ECS id or to an index entity's key (position
@@ -491,7 +491,7 @@ are lists over colonists and take `colonist=` to narrow to one. Item maps (`inve
 | View | Contents |
 |---|---|
 | `colonists` | today's shape: `id`, `name`, `x`, `y`, `needs{}`, `action`, `inventory{}`, `hands{}`, `belt[]`, `cargoKg`, `carryCapacityKg` |
-| `task` | per colonist: `type`, `state`, `need`, `target{x, y, def, entity, name}`, `tier`, `score`, `chainStep`, `navState`, `reason` |
+| `task` | per colonist: `chain` (the id of the chain it runs, from `Task::chain`'s outer frame), `entry` (the work, order, need, idle, or low-mood entry the chain came from), `state`, `need`, `target{x, y, def, entity, name}`, `tier`, `score`, `chainStep`, `navState`, `reason` |
 | `trace` | per colonist: `evaluatedAt`, `cause`, `options[]`, and `history[]`, newest first, `history=` entries (default 8) |
 | `memory` | per colonist: `count`, `entries[]` (`def`, `x`, `y`, `name`), `knows[]` defs, `recipes[]` unlocked; `def=` filters, `n=` caps entries |
 | `goals` | `GoalTaskRegistry` contents: `id`, `type`, `owner`, `parent`, `item`, `quantity`, `remaining`, `target{}`, `status` |
@@ -510,11 +510,11 @@ are lists over colonists and take `colonist=` to narrow to one. Item maps (`inve
 `goal`, `station`, `item`, `quantity`, and `claimedBy` (a Reserved option's holder).
 
 `target.name` resolves through the task's or option's id fields, not its position, because the
-position is snapped to an adjacent nav point for harvest and build targets. Each kind uses its own
-field: `harvestTargetKey` (a Memory world-entity key, the hash of position and def, not an ECS
-id; the name table keeps index entities by the same key), `targetStationId`, `haulSourceStorageId`,
-and `haulDestinationId` (all on `Task`, Task.h), and a work chain's target, source, and destination
-(`Task::chain`, a build's blueprint its destination).
+position is snapped to an adjacent nav point for harvest and build targets. Each comes from the
+task's chain (`Task::chain`): its target, source, and destination, each a `ChainTarget` whose `key` is a
+remembered thing's Memory world-entity key (the hash of position and def, not an ECS id; the name table keeps
+index entities by the same key) and whose `entity` is a storage container, station, blueprint, or packaged thing (a
+build's blueprint its destination).
 
 Phase-1 event kinds: `colonist-spawned`, `entity-spawned`, `entity-removed`, `task-started`,
 `task-ended` (with outcome), `need-seek` and `need-critical` (threshold crossings, both directions),
@@ -595,10 +595,10 @@ bumping, which is planned.
 A `DecisionHistory` component on each colonist keeps a fixed ring of the last 32 decision records. A
 record is written when the selected task changes or a task ends, never for an evaluation that keeps
 the same task (those only bump a counter on the latest record). A record holds `tick`, `minutes`,
-`cause`, and `kept` (the counter); `from`, the previous task (`type`, `need`, `target`, `tier`) with
+`cause`, and `kept` (the counter); `from`, the previous task (`chain`, `entry`, `need`, `target`, `tier`) with
 `ended` (`completed`, `preempted`, `failed`, `bumped`, `cancelled`), `endReason` (a reason code), and
-`bumpedBy`; `to`, the new task (`type`, `need`, `target`, `tier`, `score`); and `runnerUp`, the best
-option not taken (`type`, `target`, `tier`, `score`, `status`). Every place that clears a task today
+`bumpedBy`; `to`, the new task (`chain`, `entry`, `need`, `target`, `tier`, `score`); and `runnerUp`, the best
+option not taken (`chain`, `entry`, `target`, `tier`, `score`, `status`). Every place that clears a task today
 supplies an end reason; enumerating them is part of the work, and a clear site without one is a bug the
 debug build asserts on.
 
@@ -630,11 +630,10 @@ hash order (`EvaluatedOption::higherPriority`).
 The digest is a 64-bit FNV-1a over a canonical serialization in which every float is written as the
 hex of its bits, never as a decimal JSON number. It covers:
 
-- per colonist: position; every need's value; `Task` fields `type`, `state`,
-  `targetPosition`, `harvestTargetKey`, `targetStationId`, `craftRecipeDefName`,
-  `haulItemDefNameId` (written as its def name), `haulQuantity`, `haulSourceStorageId`, `haulDestinationId`, `haulFromInventory`,
-  `chainStep`, `priorityTier`, `navState`; `Action`
-  type; inventory (hands, belt, pack); Memory entry count; `Knowledge` defs;
+- per colonist: position; every need's value; `Task` fields `state`, `targetPosition`, `priorityTier`,
+  `navState`, and its chain (`Task::chain`: each frame's chain and step, the entry it came from, its targets'
+  keys and entities, and its goal, the item written as its def name); the running `Action`'s entry id;
+  inventory (hands, belt, pack); Memory entry count; `Knowledge` defs;
 - every ECS entity's def and position, and each pile's `ResourceStack` quantity;
 - every storage and station inventory and work queue;
 - the placement index's entity count, edit epoch, and every static entity's resource count;
@@ -705,7 +704,7 @@ remember colonist=Ada name=oak
 remember colonist=Ben name=oak
 always count(task[*].target.name == oak) <= 1
 wait until="storage[container].inventory.Wood >= 1" timeout=6h
-expect count(task[*].type == Harvest) == 0
+expect count(task[*].entry == cut_for_goal) == 0
 ```
 
 ### Worked example: critical hunger preempts a haul
@@ -719,12 +718,12 @@ give material=Wood n=30 where=pile at=origin+(-10,0)
 spawn def=Flora_BerryBush at=origin+(0,8) name=bush
 colonist at=origin name=Ada
 remember colonist=Ada radius=20
-wait until="task[Ada].type == Haul" timeout=30m
+wait until="task[Ada].entry == haul_pile" timeout=30m
 wait until="colonists[Ada].cargoKg > 0" timeout=30m
 need colonist=Ada need=Hunger value=5
 wait until="task[Ada].need == Hunger" timeout=10m
 expect trace[Ada].history[0].cause == critical-need
-expect trace[Ada].history[0].from.type == Haul
+expect trace[Ada].history[0].from.entry == haul_pile
 expect trace[Ada].history[0].from.ended == preempted
 wait until="colonists[Ada].needs.Hunger > 50" timeout=2h
 wait until="storage[container].inventory.Wood >= 30" timeout=6h
@@ -773,7 +772,7 @@ Experiments sweep parameters and compare outcomes, for example `whileCheckMinute
 - per colonist and colony-wide, per need: minimum, game minutes below seek, game minutes below
   critical;
 - idle fraction: share of ticks with no task or wandering (the `common/wander` chain);
-- tasks completed per game day, by task type, from the decision history's ended records;
+- tasks completed per game day, by entry, from the decision history's ended records;
 - task failures by reason code;
 - starvation events, once health exists (until then the field is absent, not zero);
 - per system: mean and p99 microseconds per tick, plus step and settle.
