@@ -1,7 +1,7 @@
 # Scenario 35: Day and night
 
 **Status:** ready  
-**Last verified:** never run
+**Last verified:** 2026-12-13, all 9 steps pass (WOR-749 night shade)
 
 The day and the time come from the planet, and the sun is read where it is asked about: the top bar shows the day,
 the time in the landing's time zone and a day dial for the sun at the centre of the view, and each colonist's `hour`
@@ -30,3 +30,11 @@ you read it.
    `/api/dev/time?set=07:00`: ok, and the top bar reads "Day 2" and 07:00: the clock only goes forward.
 6. `/api/dev/time?skip=1d`: "Day 3", 07:00. `/api/dev/time?skip=90m`: 08:30. `simulationSeconds` in `what=time` has
    grown by the time each call moved.
+7. `what=time` has `light.alpha` 0 while the sun is up (`view.sunElevationDeg` above 0), and the world draws in full
+   colour with no shade over it.
+8. `/api/dev/time?set=18:45`: `view.phase` is `dusk`, `view.sunElevationDeg` is between -3 and -9, and `light.alpha`
+   is between 0.05 and 0.45. A screenshot shows the world dimmer and bluer than at step 7, every tree, the ground and
+   the colonists still plain to see.
+9. `/api/dev/time?set=23:30`: `view.phase` is `night` and `light.alpha` is 0.5 (view.xml's `<night darkestOpacity>`).
+   The screenshot is dark blue over the world, yet the colonists, the trees and the ground under them are told apart
+   by eye, inside and outside their sight. The top bar, the colonist list and the other panels are not darkened.

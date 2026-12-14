@@ -48,4 +48,9 @@
   <!-- Fractions of the cap's width: the line's width, and how far its centre is in from the lit
        edge; lighten is the fraction toward white. -->
   <wallHighlight widthFraction="0.25" insetFraction="0.3" lighten="0.18"/>
+  <!-- Night (docs/design/features/game-clock.md): a shade over the world, from the sun at the
+       centre of the view. None while the sun is up; it deepens as the sun goes down, reaching
+       darkestOpacity (at most 0.9, so the ground and colonists stay readable) when the sun is
+       nightElevationDegrees under the horizon (-12, the end of nautical twilight), and stays there. -->
+  <night color="#101C44" darkestOpacity="0.5" nightElevationDegrees="-12"/>
 </WorldView>

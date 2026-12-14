@@ -135,13 +135,14 @@ Day length, daylight, year length and seasons are not tuning: they come from the
 
 ## In the code
 
-WOR-749 built this in three parts; the first two are in, and the third darkens the world at night.
+WOR-749 built this in three parts: game seconds, the planet clock, and night.
 
 - `simulationSeconds` is game seconds. The player's speed (0, 1, 3, 10) and the clock rate (`kClockRate`, 60) are separate: movement and physics read the speed only, so walking keeps its on-screen pace, and everything on game time reads speed times clock rate ([Main loop timing](../../technical/main-loop-timing.md#clocks-and-units)). Action durations, work rates and `regrowthTime` are authored in game seconds; `kSimulationSecondsPerGameHour` is 3600.
 - `TimeSystem` is built from the planet's orbit, the landing's `ClockStart` and a `PlanetLocator`. It reads the day number and the time through the orbit library's `readClock` ([Planet orbit and rotation](../../technical/planet-orbit-and-rotation.md#8-the-c-surface)), so a day is the planet's solar day and the hours run past 23 on a longer one, and it answers the sun at a place (`sunAt`, `localHoursAt`). There is no session save yet, so `ClockStart` lives in `GameWorldState`, passed from the loading scene to the game scene.
 - A landing starts a fifth of the year before the landing site's longest day (`worldgen::landingOrbitFraction`), or at the start of the orbit on a planet with no tilt, then snaps to the nearest sunrise there.
 - The condition terms `hour` and `is_night` read the asking colonist's own place: the hours since local mean midnight there, and night while the sun there is more than 6 degrees under the horizon (`DayPhase`).
-- The top bar shows the day, the time in the landing's time zone and a day dial for the sun at the centre of the view, and no season. The dev `time` view, its `set` (forward only) and `skip` (minutes, hours or solar days) verbs, and the thought log's stamps take the planet clock.
+- The top bar shows the day, the time in the landing's time zone and a day dial for the sun at the centre of the view, and no season.
+- Night is one shade over the whole view (`worldview::NightShade`), drawn after the world and under the player visibility cover, so the HUD and the overlays drawn after it stay at full light. Its opacity is a function of the sun's height at the centre of the view alone: none while the sun is up, rising on a smoothstep as it goes down, and at its darkest from `nightElevationDegrees` (-12, the end of nautical twilight) on down. Half the darkest falls at -6, the end of civil twilight, where `is_night` starts for a colonist; that limit stays one constant in the sim (`ecs::kCivilTwilightElevationRadians`), and the shade doesn't read it. The colour, the darkest opacity (0.5, at most 0.9, so colonists and ground stay readable) and the night elevation are view.xml's `<night>`, taken live by the `view-config` dev verb. The dev `time` view's `light.alpha` is the opacity last drawn. The dev `time` view, its `set` (forward only) and `skip` (minutes, hours or solar days) verbs, and the thought log's stamps take the planet clock.
 
 ## Related
 

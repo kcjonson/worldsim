@@ -84,6 +84,10 @@ TEST(ViewConfigTest, ATestFileLoadsItsValues) {
 						  .highlightLighten = 0.18F,
 					  })
 	);
+	EXPECT_FLOAT_EQ(config.night.color.r, 10.0F / 255.0F);
+	EXPECT_FLOAT_EQ(config.night.color.b, 48.0F / 255.0F);
+	EXPECT_FLOAT_EQ(config.night.darkestOpacity, 0.6F);
+	EXPECT_FLOAT_EQ(config.night.nightElevationDegrees, -12.0F);
 }
 
 // A load's file that can't be read is reported, and the config running before it stays (the asset manager's Reload).
@@ -149,6 +153,12 @@ TEST(ViewConfigTest, AMissingKeyAnOutOfRangeValueAndAMalformedColourAreEachRepor
 		 "<floors> boardMinimumPixels must be at least twice walls strokeMinimumPixels and at most 32, got \"1\""},
 		{"boardMinimumPixels=\"4\"", "boardMinimumPixels=\"33\"",
 		 "<floors> boardMinimumPixels must be at least twice walls strokeMinimumPixels and at most 32, got \"33\""},
+		{"color=\"#0A1430\"", "color=\"navy\"", "<night> color must be a colour, #RRGGBB"},
+		{"darkestOpacity=\"0.6\"", "darkestOpacity=\"0.95\"", "<night> darkestOpacity must be from 0 to 0.9, got \"0.95\""},
+		{"darkestOpacity=\"0.6\"", "", "<night> darkestOpacity is missing"},
+		{"nightElevationDegrees=\"-12\"", "nightElevationDegrees=\"0\"", "<night> nightElevationDegrees must be from -18 to below 0, got \"0\""},
+		{"nightElevationDegrees=\"-12\"", "nightElevationDegrees=\"-20\"", "<night> nightElevationDegrees must be from -18 to below 0, got \"-20\""},
+		{"<night color=\"#0A1430\" darkestOpacity=\"0.6\" nightElevationDegrees=\"-12\"/>", "", "night"},
 	};
 	for (const auto& [from, to, expected] : rows) {
 		const std::string problems = problemsWith(from, to);
@@ -224,5 +234,16 @@ TEST(ViewConfigTest, AReloadRefusesABadFileAndKeepsTheRunningConfig) {
 	EXPECT_TRUE(walls.refusals.empty()) << ::testing::PrintToString(walls.refusals);
 	EXPECT_EQ(walls.changed, (std::vector<std::string>{"faceTone referenceAzimuthDegrees", "faceTone anchor", "walls taperFraction", "walls heightStepMeters", "walls lineOutlineMix", "walls strokeWallFraction", "walls strokeThinBelowPixelsPerMeter", "wallHighlight lighten"}));
 	EXPECT_FLOAT_EQ(GameViewConfig::Get().config().walls.taperFraction, 0.3F);
+
+	// The night is taken live too.
+	std::string nightText = wallText;
+	nightText.replace(nightText.find("darkestOpacity=\"0.6\""), 20, "darkestOpacity=\"0.5\"");
+	nightText.replace(nightText.find("nightElevationDegrees=\"-12\""), 27, "nightElevationDegrees=\"-10\"");
+	nightText.replace(nightText.find("#0A1430"), 7, "#102040");
+	const ViewConfigReload night = reloadWith(nightText);
+	EXPECT_TRUE(night.refusals.empty()) << ::testing::PrintToString(night.refusals);
+	EXPECT_EQ(night.changed, (std::vector<std::string>{"night color", "night darkestOpacity", "night nightElevationDegrees"}));
+	EXPECT_FLOAT_EQ(GameViewConfig::Get().config().night.darkestOpacity, 0.5F);
+	EXPECT_FLOAT_EQ(GameViewConfig::Get().config().night.nightElevationDegrees, -10.0F);
 	ASSERT_TRUE(loadTestViewConfig());
 }

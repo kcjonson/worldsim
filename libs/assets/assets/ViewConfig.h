@@ -71,6 +71,17 @@ namespace assets {
 		bool operator==(const FloorLook&) const = default;
 	};
 
+	/// How the world darkens at night (docs/design/features/game-clock.md): `<night>`. The sun at the centre of the view
+	/// sets the shade: none while it is up, the full shade at or below nightElevationDegrees.
+	struct NightLook {
+		/// The shade's colour. Its alpha is unused: how much of it shows is the sun's, up to darkestOpacity.
+		cedar::Color color;
+		/// The shade's opacity at its darkest. Under 1, so the ground and colonists stay readable at night.
+		float darkestOpacity = 0.0F;
+		/// Degrees, below the horizon: the sun's height where the shade reaches its darkest.
+		float nightElevationDegrees = 0.0F;
+	};
+
 	struct ViewConfig {
 		/// Screen metres a metre of height rises: screenY = y - z * heightRatio.
 		float heightRatio = 0.0F;
@@ -102,6 +113,7 @@ namespace assets {
 
 		WallViewConfig walls;
 		FloorLook	   floors;
+		NightLook	   night;
 
 		/// Half the wider of the two outline strokes: how far a part's drawing reaches past its footprint.
 		[[nodiscard]] float outlineHalfWidthMeters() const;

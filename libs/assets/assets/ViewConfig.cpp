@@ -156,6 +156,17 @@ namespace assets {
 			reader.refuseAttribute(ConfigReader::describe(element, "floors"), element, "boardMinimumPixels", kBoardMinimumRule);
 		}
 
+		// The shade stops short of opaque so the ground and colonists read at the darkest of night. It is darkest somewhere
+		// from just under the horizon to the end of astronomical twilight.
+		constexpr const char* kNightElevationRule = "from -18 to below 0";
+		read.night.color = color("night", "color");
+		read.night.darkestOpacity = attribute("night", "darkestOpacity", 0.0F, true, 0.9F, "from 0 to 0.9");
+		read.night.nightElevationDegrees = attribute("night", "nightElevationDegrees", -18.0F, true, 0.0F, kNightElevationRule);
+		if (read.night.nightElevationDegrees == 0.0F) {
+			const pugi::xml_node element = root.child("night");
+			reader.refuseAttribute(ConfigReader::describe(element, "night"), element, "nightElevationDegrees", kNightElevationRule);
+		}
+
 		out.problems = reader.takeProblems();
 		out.problems.insert(out.problems.end(), anchorProblems.begin(), anchorProblems.end());
 		// A misspelt key would otherwise be read as missing at best, or pass unread beside a valid one.
@@ -163,7 +174,7 @@ namespace assets {
 		onlyChildren(
 			root,
 			{"heightRatio", "light", "faceTone", "partOutline", "drawings", "depthStripWidthMeters", "depthStripRiseMeters", "depthStripMergeMeters",
-			 "walls", "wallHighlight", "floors"},
+			 "walls", "wallHighlight", "floors", "night"},
 			"<WorldView>", source, out.problems
 		);
 		onlyAttributes(
@@ -185,6 +196,7 @@ namespace assets {
 		);
 		onlyAttributes(root.child("wallHighlight"), {"widthFraction", "insetFraction", "lighten"}, "<wallHighlight>", source, out.problems);
 		onlyAttributes(root.child("floors"), {"boardMinimumPixels"}, "<floors>", source, out.problems);
+		onlyAttributes(root.child("night"), {"color", "darkestOpacity", "nightElevationDegrees"}, "<night>", source, out.problems);
 		onlyAttributes(root.child("light"), {"azimuthDegrees"}, "<light>", source, out.problems);
 		onlyAttributes(faceTone, {"referenceAzimuthDegrees"}, "<faceTone>", source, out.problems);
 		onlyChildren(faceTone, {"anchor"}, "<faceTone>", source, out.problems);
@@ -267,6 +279,17 @@ namespace assets {
 		wall("wallHighlight lighten", &WallViewConfig::highlightLighten);
 		if (from.floors.boardMinimumPixels != to.floors.boardMinimumPixels) {
 			found.push_back({.key = "floors boardMinimumPixels"});
+		}
+		const cedar::Color& fromShade = from.night.color;
+		const cedar::Color& toShade = to.night.color;
+		if (fromShade.r != toShade.r || fromShade.g != toShade.g || fromShade.b != toShade.b) {
+			found.push_back({.key = "night color"});
+		}
+		if (from.night.darkestOpacity != to.night.darkestOpacity) {
+			found.push_back({.key = "night darkestOpacity"});
+		}
+		if (from.night.nightElevationDegrees != to.night.nightElevationDegrees) {
+			found.push_back({.key = "night nightElevationDegrees"});
 		}
 		return found;
 	}
