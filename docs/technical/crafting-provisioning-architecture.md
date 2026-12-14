@@ -137,8 +137,9 @@ time, the way the thought log writes a duration: an action second is a game minu
 takes any time reads as a minute at least.
 
 **The cut carries itself in:** a harvestable input's Harvest goal needs no carry-in goal; when a cut lands
-the harvest task converts in place into its deposit leg (`ActionSystem::carryHarvestIn`), so the
-yield never sits in the colonist's hands with no task. Goods a colonist already carries, left over
+the colonist decides again at once, and the gathering's next leg (a further cut, a pile, or the
+`carry_in` work entry's carry-in) takes the goods on under the same claims (`nextGatheringLeg`), so the
+yield never sits in the colonist's hands with no claim. Goods a colonist already carries, left over
 from a cut or an interruption, are offered to any root that still wants them by one carry-in from
 possession option. **Fetch from stock:** a craft haul can bring a remembered loose pile to the
 station (two-phase pickup then deliver-to-station) instead of re-harvesting, sized to what the pile

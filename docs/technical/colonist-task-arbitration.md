@@ -114,6 +114,7 @@ behavior and nothing ranks on them:
 |------|---------|--------|
 | `survival` | Active threat, flee | Reserved, not this epic |
 | `critical_need` | Any need past its own critical threshold (its `<need>` entry under `assets/config/behaviors/`) | Implemented |
+| `low_mood` | A low-mood episode's chain (a behavior's `<lowMood>` entry); the one rung marked `bumps` | Implemented |
 | `player_order` | The order the player gave the colonist (an `<order>` entry) | Implemented |
 | `committed_work` | A queued craft/build and its provisioning chain | Implemented, sticky |
 | `ordinary_need` | A need past the comfort threshold | Implemented |
@@ -122,7 +123,7 @@ behavior and nothing ranks on them:
 
 A higher rung always wins; `survival`, at the top, always wins. The load fails, naming the rung,
 when the ladder lacks `survival` or any rung the decision ranks on, or has those rungs out of order:
-`critical_need` above `player_order` above `committed_work` above `ordinary_need` above `opportunistic_work` above `idle`.
+`critical_need` above `low_mood` above `player_order` above `committed_work` above `ordinary_need` above `opportunistic_work` above `idle`.
 
 ### 3. Needs vs. work ordering (LOCKED)
 
@@ -140,7 +141,8 @@ An `ordinary_need` (eat, sleep) never preempts `committed_work`; only a need tha
 (`critical_need`, below ~10%) does, and the colonist then returns to their active work order if it
 is still the best option.
 The station reservation half is not built: a crafter holds its station only through the Slot claim
-its Craft task takes at selection, which goes with the task when it leaves for the need, so another
+the `craft_at_station` chain's `do` names (`claims="slot"`), taken at selection, which goes with the task when it
+leaves for the need, so another
 colonist may take the station meanwhile. The crafter's hold that would keep it is specified in
 [Interruptable Crafts](./interruptable-crafts.md).
 
@@ -218,17 +220,18 @@ Comparison: `(t1, s1) > (t2, s2)` iff `t1 < t2`, or `t1 == t2 && s1 > s2`.
 |-----------|---------------|----------|-------|
 | A need's chain (critical, needValue below its critical level) | 300+ | `critical_need` | Every need is met by a chain its `<satisfiedBy>` rows name |
 | A need's chain (needValue below its seek level) | 100-150 | `ordinary_need` | |
-| Craft (queued work order) | 40 | `committed_work` | |
-| Build / Deconstruct (queued work order) | 41 | `committed_work` | |
-| Haul (servesActiveWorkOrder) | 37 (floored at 20) | `committed_work` | chain -> tier classification |
-| Harvest (servesActiveWorkOrder) | 36 (floored at 20) | `committed_work` | chain -> tier classification |
-| Haul (servesStorageStocking) | 36 (floored at 15) | `opportunistic_work` | |
-| Harvest (servesStorageStocking) | 35 (floored at 15) | `opportunistic_work` | |
+| Craft (queued work order, the `craft` work entry) | 40 | `committed_work` | |
+| Build / Deconstruct (queued work order, the `build` and `deconstruct` work entries) | 41 | `committed_work` | |
+| Site clear (the `clear_site` work entry) | none | `committed_work` | |
+| Haul (its root goal a craft or a build) | 37 (floored at 20) | `committed_work` | the root's type classifies it, whatever rung its work entry names |
+| Harvest (its root goal a craft or a build) | 36 (floored at 20) | `committed_work` | the root's type classifies it, whatever rung its work entry names |
+| Haul (storage stocking) | 36 (floored at 15) | `opportunistic_work` | |
+| Harvest (storage stocking) | 35 (floored at 15) | `opportunistic_work` | |
 | Haul (opportunistic) | 37 | `opportunistic_work` | |
 | Harvest (opportunistic) | 36 | `opportunistic_work` | |
 | Placing a packaged thing (the `place_packaged` work entry) | 38 | `committed_work` while carried, else `opportunistic_work` | |
 | An idle row's chain (gathering food) | 12 (flat) | `idle` | ranks by its place in the creature's idle rows ahead of the score |
-| Wander | 10 (flat) | `idle` | |
+| An idle row's chain (wandering, `common/wandering`) | 10 (flat) | `idle` | the human includes it after `human/eating`, whose idle row gathers food, so it ranks below gathering food; its score is 0 |
 
 ### Within-tier score composition
 
@@ -302,7 +305,7 @@ Records `chainBonus +2000` as the mechanism for keeping provisioning chains toge
 stow-or-drop interruption behavior and the "critical needs interrupt chains" invariant.
 
 **Supersede:** the `chainBonus` score inflation is replaced by `committed_work` classification
-for any task with `servesActiveWorkOrder == true`. The +2000 term disappears.
+for any work whose root goal is a craft or a build. The +2000 term disappears.
 **Honor:** the chain-continuation mechanism and stow-or-drop interruption behavior are
 unchanged. The "critical needs interrupt chains" invariant maps directly to `critical_need`
 preempting `committed_work`.
@@ -324,7 +327,7 @@ Records the goal-driven `GlobalTaskRegistry` (tasks generated from goals, not di
 discovery-gating (undiscovered entities generate no tasks), and claims on colonist tasks in place of
 reservations.
 
-**Honor:** unchanged. `servesActiveWorkOrder` lives on GoalTasks in the registry. Discovery
+**Honor:** unchanged. A goal's root and its type (`GoalType`) live on GoalTasks in the registry. Discovery
 gating is unaffected. Reservations are specified separately as claims on colonist tasks ([Task Claims](./task-claims.md)).
 
 ### [Decision Trace System](../design/game-systems/colonists/decision-trace.md)
@@ -347,7 +350,8 @@ invariants.
 
 **Supersede:** the priority floor is replaced by `committed_work` classification. The floor constant
 is deleted.
-**Honor:** `servesActiveWorkOrder` remains the classifier input. The craft-as-construction
+**Honor:** the root goal's type (a craft or a build) is the classifier input, in place of the
+`servesActiveWorkOrder` flag. The craft-as-construction
 analogy, metered deposit, and no-leftover invariants are unchanged.
 
 ### [Task Generation Architecture](./task-generation-architecture.md)

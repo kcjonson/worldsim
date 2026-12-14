@@ -57,7 +57,7 @@ score = distanceFactor          // dominant; 300*max(0,1-d/60), nearest source w
       + hysteresisBonus         // +50 on the current in-progress option only
 ```
 
-Chain steps (`servesActiveWorkOrder == true`) are classified on `committed_work`, not scored higher within `opportunistic_work`. Work type preference (1-9) affects within-tier ordering for `opportunistic_work`.
+Work whose root goal is a craft or a build is classified on `committed_work`, not scored higher within `opportunistic_work`. Work type preference (1-9) affects within-tier ordering for `opportunistic_work`.
 
 ---
 
@@ -86,7 +86,6 @@ score = distanceFactor      // dominant: 300 * max(0, 1 - d/60), nearest source 
 | Element | Read by | Effect |
 |---|---|---|
 | `<ladder>` | `PriorityConfig::decisionRungs` at load, checked by `loadWorkConfig`; `AIDecisionSystem` (each offer's rung), `ClaimIndex`, the task list | each rung's position, which is its tier |
-| `<WorkCategoryOrder>` | `ConfigValidator` only | none on decisions |
 | `<Bonuses><DistanceFactor>` (`maxDistance` 60, `maxFactor` 300) | `calculateDistanceFactor` | the distance term |
 | `<Bonuses><InProgress><bonus>` (50) | `getInProgressBonus` | the hysteresis term |
 | `<Bonuses><TaskAge>` (1 per minute, at most 100) | `calculateTaskAgeBonus` | the task-age term |
@@ -127,7 +126,7 @@ Skilled colonists naturally gravitate toward work they're good at. The bonus is 
 
 ### Chain continuation
 
-Chain steps are kept together by tier classification, not score inflation. Any haul or harvest task with `servesActiveWorkOrder == true` is classified on `committed_work` (active work order). Since `committed_work` outranks `ordinary_need` (actionable needs) and `opportunistic_work`, chain steps stay bound to their parent order without a score term. The old `+2000 chainBonus` is deleted.
+Chain steps are kept together by tier classification, not score inflation. Any work whose root goal is a craft or a build is classified on `committed_work` (active work order), whatever rung its work entry names. Since `committed_work` outranks `ordinary_need` (actionable needs) and `opportunistic_work`, chain steps stay bound to their parent order without a score term. The old `+2000 chainBonus` is deleted.
 
 **Effect:** A colonist finishing a provisioning haul cannot be pulled away by a non-critical need or an opportunistic task, because the chain step is on `committed_work` and those alternatives are on `ordinary_need` or `opportunistic_work`.
 
@@ -145,7 +144,7 @@ int16_t calculateTaskAgeBonus(float taskAge, const TaskAgeConfig& config) {
 }
 ```
 
-In the game the age is not a goal's own: no goal system stamps `createdAt` (it stays 0), so the age is the AI clock (`AIDecisionSystem::m_elapsedTime`, real seconds since the session started) and every Available Haul and Harvest option with a goal gets the same term; other options get none. It reaches +100 after 100 real minutes and orders nothing against other goals.
+In the game the age is not a goal's own: no goal system stamps `createdAt` (it stays 0), so the age is the AI clock (`AIDecisionSystem::m_elapsedTime`, real seconds since the session started) and every Available option with a goal, of a work entry that ages, gets the same term (every entry but `build`, `craft`, `deconstruct`, and `place_packaged`, which say `ages="false"`); other options get none. It reaches +100 after 100 real minutes and orders nothing against other goals.
 
 ---
 
@@ -153,7 +152,7 @@ In the game the age is not a goal's own: no goal system stamps `createdAt` (it s
 
 The "hauling problem" (from RimWorld) is colonists hauling everything before other work, walking across the map for low-value items. Nothing hauling-specific guards against it; the general `(tier, score)` key does, as follows.
 
-1. **Tier.** A Haul or Harvest serving an active work order (`servesActiveWorkOrder`: provisioning a build or a craft) is on `committed_work`; any other, storage stocking included, is on `opportunistic_work`. Placing a packaged thing already carried is on `committed_work`. `opportunistic_work` loses to every need (`ordinary_need`, or `critical_need` when critical) and to work orders, so an opportunistic haul only happens when nothing above it is available.
+1. **Tier.** A haul or a cut serving an active work order (its root goal a build or a craft) is on `committed_work`; any other, storage stocking included, is on `opportunistic_work`. Placing a packaged thing already carried is on `committed_work`. `opportunistic_work` loses to every need (`ordinary_need`, or `critical_need` when critical) and to work orders, so an opportunistic haul only happens when nothing above it is available.
 2. **Gathering rank, within a tier and before the score** (`EvaluatedOption::gatheringRank`): the carry-in the colonist has already chosen to walk (3, `kGatheringRankChosenDelivery`), then a loose pile toward a root it gathers for (2), then a further cut toward it (1), then everything else, a carry-in not yet chosen included (0), then a fresh cut toward a root and item a known pile also serves (-1). A colonist fills its trip before walking it in, and takes a pile before cutting another plant.
 3. **Score, within a tier and rank** (`populatePriorityBonuses`, `EvaluatedOption::computeScore`), the sum of:
    - distance factor, `300 * max(0, 1 - d / 60)`, so the nearest reachable source wins;
@@ -231,8 +230,8 @@ The skill bonus is `min(skillLevel * 10, 100)`, fixed in AIDecisionSystem; `prio
 
 ### Chain continuation (no score to tune)
 
-There is no chain score to tune. A provisioning step (`servesActiveWorkOrder == true`) is
-classified on `committed_work`, and tier beats score, so the colonist stays on the chain by construction.
+There is no chain score to tune. A provisioning step (work whose root goal is a craft or a
+build) is classified on `committed_work`, and tier beats score, so the colonist stays on the chain by construction.
 If chains break, the bug is in tier classification (the option not being marked as serving the
 work order), not in a bonus value.
 
