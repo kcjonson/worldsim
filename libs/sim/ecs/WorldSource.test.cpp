@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs::test {
 
@@ -47,7 +48,7 @@ namespace ecs::test {
 				chunk.spatialIndex.insert({kBush, bushAt});
 				executor.storeChunkResult(std::move(chunk));
 
-				time = &world.registerSystem<TimeSystem>();
+				time = &world.registerSystem<TimeSystem>(testPlanetClock());
 			}
 
 			void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }

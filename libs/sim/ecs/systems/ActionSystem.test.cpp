@@ -52,6 +52,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs::test {
 
@@ -429,7 +430,7 @@ class ActionSystemTest : public ::testing::Test {
 		spot.capabilities.sleepable = assets::SleepableCapability{.quality = 55.0F};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(spot));
 
-		world->registerSystem<TimeSystem>();
+		world->registerSystem<TimeSystem>(testPlanetClock());
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		shippedChains = ecs::testing::WiredChains::of(
 			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
@@ -948,7 +949,7 @@ class ActionSystemGoalTest : public ::testing::Test {
 		GoalTaskRegistry::Get().clear();
 		assets::RecipeRegistry::Get().clear();
 		world = std::make_unique<World>();
-		world->registerSystem<TimeSystem>();
+		world->registerSystem<TimeSystem>(testPlanetClock());
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 	}
 
@@ -2084,7 +2085,7 @@ class FellingTest : public ::testing::Test {
 		woodDef.itemProperties->massKg = 2.5F;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(woodDef));
 
-		world->registerSystem<TimeSystem>();
+		world->registerSystem<TimeSystem>(testPlanetClock());
 		auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		action.setDropResourceCallback(
 			[this](const std::string& defName, float /*x*/, float /*y*/, uint32_t quantity, glm::vec2) {
@@ -2467,7 +2468,7 @@ class LoosePileHaulTest : public ::testing::Test {
 		woodDef.itemProperties->massKg = 2.5F;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(woodDef));
 
-		world->registerSystem<TimeSystem>();
+		world->registerSystem<TimeSystem>(testPlanetClock());
 		auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		// Mirror GameScene: a drained pile is removed by its exact entity id (not a position
 		// scan), so two same-material piles can never alias. The game queues it and its drain
@@ -2791,7 +2792,7 @@ class HandMaterialActionTest : public ::testing::Test {
 		plankDef.itemProperties->massKg = 0.5F;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(plankDef));
 
-		world->registerSystem<TimeSystem>();
+		world->registerSystem<TimeSystem>(testPlanetClock());
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 	}
 
@@ -3316,7 +3317,7 @@ class ActionSystemTimeTest : public ::testing::Test {
 		berryDef.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(berryDef));
 
-		timeSystem = &world->registerSystem<TimeSystem>();
+		timeSystem = &world->registerSystem<TimeSystem>(testPlanetClock());
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		shippedChains = ecs::testing::WiredChains::of(
 			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
@@ -3483,7 +3484,7 @@ class ActionSystemHarvestTimeTest : public ::testing::Test {
 		tree.capabilities.harvestable = cap;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(tree));
 
-		world->registerSystem<TimeSystem>();
+		world->registerSystem<TimeSystem>(testPlanetClock());
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 	}
 
@@ -3592,7 +3593,7 @@ class ActionSystemHarvestLocateTest : public ::testing::Test {
 		tree.capabilities.harvestable = cap;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(tree));
 
-		world->registerSystem<TimeSystem>();
+		world->registerSystem<TimeSystem>(testPlanetClock());
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 	}
 
@@ -3735,7 +3736,7 @@ class ClearHarvestTest : public ::testing::Test {
 		shrub.capabilities.harvestable = cap;
 		registry.registerTestDefinition(std::move(shrub));
 
-		world->registerSystem<TimeSystem>();
+		world->registerSystem<TimeSystem>(testPlanetClock());
 		auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		action.setDecrementResourceCallback([this](const std::string& /*defName*/, float /*x*/, float /*y*/, uint32_t requested) {
 			const uint32_t removed = std::min(requested, pool);

@@ -7,8 +7,10 @@
 #include <assets/AssetRegistry.h>
 #include <assets/MoodConfig.h>
 #include <cassert>
+#include <format>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
@@ -50,10 +52,11 @@ namespace world_sim {
 		lines.reserve(readings.size());
 		for (const ecs::AIDecisionSystem::AffinityReading& reading : readings) {
 			std::string earned;
-			if (reading.picksThisSeason == 1) {
-				earned = "once this season";
-			} else if (reading.picksThisSeason > 1) {
-				earned = std::to_string(reading.picksThisSeason) + " times this season";
+			const std::string window = std::format(" in the last {} days", static_cast<int>(ecs::kTendencyCountDays));
+			if (reading.recentPicks == 1) {
+				earned = "once" + window;
+			} else if (reading.recentPicks > 1) {
+				earned = std::to_string(reading.recentPicks) + " times" + window;
 			}
 			lines.push_back({.name = *reading.tendency, .earned = std::move(earned)});
 		}

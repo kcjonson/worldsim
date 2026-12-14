@@ -16,6 +16,7 @@
 #include <tuple>
 #include <utility>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs::test {
 
@@ -61,7 +62,7 @@ namespace ecs::test {
 			for (const std::string& error : rules.errors) {
 				ADD_FAILURE() << error;
 			}
-			time = &world.registerSystem<TimeSystem>();
+			time = &world.registerSystem<TimeSystem>(testPlanetClock());
 			thoughts = &world.registerSystem<ThoughtSystem>(rules.types, kSeed);
 			colonist = spawnColonist("Ada");
 			thoughts->addEndedObserver([this](EntityID who, const Thought& thought) { ended.push_back({who, thought.id}); });
@@ -532,7 +533,7 @@ namespace ecs::test {
 )");
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World world;
-		world.registerSystem<TimeSystem>();
+		world.registerSystem<TimeSystem>(testPlanetClock());
 		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
 		const auto	   feelingFor = [&](float civility, float sanity) {
 			const EntityID who = world.createEntity();
@@ -553,7 +554,7 @@ namespace ecs::test {
   </thought>
 )");
 		World					  tieWorld;
-		tieWorld.registerSystem<TimeSystem>();
+		tieWorld.registerSystem<TimeSystem>(testPlanetClock());
 		ThoughtSystem& tieThoughts = tieWorld.registerSystem<ThoughtSystem>(tieRules.types, kSeed);
 		const EntityID tieColonist = tieWorld.createEntity();
 		tieWorld.addComponent<Attributes>(tieColonist, testing::attributesAt(10.0F, {{&Attributes::civility, 5.0F}, {&Attributes::sanity, 5.0F}}));
@@ -573,7 +574,7 @@ namespace ecs::test {
 )");
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World world;
-		world.registerSystem<TimeSystem>();
+		world.registerSystem<TimeSystem>(testPlanetClock());
 		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
 		const EntityID who = world.createEntity();
 		world.addComponent<Attributes>(who, testing::attributesAt(10.0F));
@@ -601,7 +602,7 @@ namespace ecs::test {
 )");
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World		   world;
-		TimeSystem&	   time = world.registerSystem<TimeSystem>();
+		TimeSystem&	   time = world.registerSystem<TimeSystem>(testPlanetClock());
 		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
 		const EntityID steady = world.createEntity();
 		world.addComponent<Attributes>(steady, testing::attributesAt(10.0F));
@@ -648,7 +649,7 @@ namespace ecs::test {
 )");
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World				 world;
-		TimeSystem&			 time = world.registerSystem<TimeSystem>();
+		TimeSystem&			 time = world.registerSystem<TimeSystem>(testPlanetClock());
 		ThoughtSystem&		 thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
 		const EntityID		 who = world.createEntity();
 		const ThoughtSubject river = ThoughtSubject::aboutPlace({3.0F, 4.0F});
@@ -684,7 +685,7 @@ namespace ecs::test {
 )");
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World world;
-		world.registerSystem<TimeSystem>();
+		world.registerSystem<TimeSystem>(testPlanetClock());
 		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
 		const auto	   lineFor = [&](Attributes attributes, std::string_view type) {
 			const EntityID who = world.createEntity();
@@ -712,7 +713,7 @@ namespace ecs::test {
 			testing::TestThoughtTypes rules(kQuips);
 			EXPECT_TRUE(rules.errors.empty());
 			World world;
-			world.registerSystem<TimeSystem>();
+			world.registerSystem<TimeSystem>(testPlanetClock());
 			ThoughtSystem&		  thoughts = world.registerSystem<ThoughtSystem>(rules.types, seed);
 			const EntityID		  who = world.createEntity();
 			std::vector<uint16_t> lines;
@@ -746,7 +747,7 @@ namespace ecs::test {
 )");
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World world;
-		world.registerSystem<TimeSystem>();
+		world.registerSystem<TimeSystem>(testPlanetClock());
 		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
 		const EntityID ada = world.createEntity();
 		const EntityID idris = world.createEntity();
@@ -789,7 +790,7 @@ namespace ecs::test {
 )");
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World world;
-		world.registerSystem<TimeSystem>();
+		world.registerSystem<TimeSystem>(testPlanetClock());
 		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
 		const EntityID ada = world.createEntity();
 		const EntityID idris = world.createEntity();
@@ -816,7 +817,7 @@ namespace ecs::test {
 )");
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World		   world;
-		TimeSystem&	   time = world.registerSystem<TimeSystem>();
+		TimeSystem&	   time = world.registerSystem<TimeSystem>(testPlanetClock());
 		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
 		const EntityID who = world.createEntity();
 		const EntityID toilet = world.createEntity();
@@ -844,7 +845,7 @@ namespace ecs::test {
 )");
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World		   world;
-		world.registerSystem<TimeSystem>();
+		world.registerSystem<TimeSystem>(testPlanetClock());
 		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
 		std::vector<ThoughtId> ended;
 		thoughts.addEndedObserver([&](EntityID, const Thought& thought) { ended.push_back(thought.id); });
@@ -873,7 +874,7 @@ namespace ecs::test {
 )");
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World		   world;
-		world.registerSystem<TimeSystem>();
+		world.registerSystem<TimeSystem>(testPlanetClock());
 		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
 		const EntityID who = world.createEntity();
 		world.addComponent<Attributes>(who, testing::attributesAt(10.0F));
@@ -1105,7 +1106,7 @@ namespace ecs::test {
 )");
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World world;
-		world.registerSystem<TimeSystem>();
+		world.registerSystem<TimeSystem>(testPlanetClock());
 		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
 		const EntityID ada = world.createEntity();
 		const EntityID longName = world.createEntity();

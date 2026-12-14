@@ -27,6 +27,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs::test {
 
@@ -87,7 +88,7 @@ namespace ecs::test {
 				for (const std::string& error : rules.errors) {
 					ADD_FAILURE() << error;
 				}
-				time = &world.registerSystem<TimeSystem>();
+				time = &world.registerSystem<TimeSystem>(testPlanetClock());
 				thoughts = &world.registerSystem<ThoughtSystem>(rules.types, seed);
 				vision = &world.registerSystem<VisionSystem>();
 				vision->setUpdateInterval(1);

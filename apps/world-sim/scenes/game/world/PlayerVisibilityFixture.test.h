@@ -14,6 +14,7 @@
 #include <world/camera/WorldCamera.h>
 
 #include <glm/vec2.hpp>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace world_sim::testing {
 
@@ -27,7 +28,7 @@ namespace world_sim::testing {
 
 	struct SeenWorld {
 		ecs::World					 world;
-		ecs::TimeSystem& clock = world.registerSystem<ecs::TimeSystem>();
+		ecs::TimeSystem& clock = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		ecs::VisionSystem&			 vision = world.registerSystem<ecs::VisionSystem>();
 		ecs::PlayerVisibilitySystem& visibility = world.registerSystem<ecs::PlayerVisibilitySystem>();
 		world::WorldCamera			 camera;

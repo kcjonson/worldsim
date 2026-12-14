@@ -204,7 +204,7 @@ The decision's readers: the `DecisionTrace` component, read the same frame by `T
 | Clock | Source | At game pause | At 3x and 10x | At App pause |
 |---|---|---|---|---|
 | Frame delta | `App::beginFrame`, clamped to 0.25 s, first frame 0; `frame.dt` to `GameScene::update` and on to `World::update` unchanged | runs | unchanged | `update` isn't called |
-| Game clock (day, time of day, season) | `TimeSystem::advanceTime`, `gameSeconds = dt * speed * kClockRate` | stops | 3x, 10x | stops |
+| Planet clock (day and time from `readClock`, the sun at a place from `sunAt`) | `TimeSystem::update`, `gameSeconds = dt * speed * kClockRate` | stops | 3x, 10x | stops |
 | `simulationSeconds` | the same game seconds, summed (`TimeSystem::simulationSeconds`) | stops | 3x, 10x | stops |
 | `gameTimeScale()` | `speed * kClockRate`; Actions, Needs, and everything else on game time multiply `dt` by it | 0 | 180, 600 | n/a |
 | `speedScale()` | the player's speed alone; Movement, Physics, the walk animation, and vision's and player visibility's walk per pass multiply `dt` by it, so walking keeps its on-screen pace | 0 | 3, 10 | n/a |
@@ -215,7 +215,7 @@ The decision's readers: the `DecisionTrace` component, read the same frame by `T
 | Collision pushes | per frame | run | unchanged | stop |
 | Worker wall time | chunk generation, placement and bake, nav patch jobs, route slices, template levels | run | unchanged | run; a job in flight finishes |
 
-A simulation second is a game second, and at 1x a game minute passes in one real second (`kClockRate` 60). Walking is the one exception the game makes to honest time: a colonist walks 2 m in a real second at 1x, two metres in a game minute ([Game clock](../design/features/game-clock.md)). The day clock is still the fixed 24-hour day, fed game seconds.
+A simulation second is a game second, and at 1x a game minute passes in one real second (`kClockRate` 60). Walking is the one exception the game makes to honest time: a colonist walks 2 m in a real second at 1x, two metres in a game minute ([Game clock](../design/features/game-clock.md)). The day and the time are the planet's: `TimeSystem` reads them through the orbit library's `readClock` from the planet time since landing, which is `simulationSeconds`, so a day is the planet's solar day and the hours run past 24 on a longer one.
 
 Frame rate is at most 120 (the cap), and with vsync on (the default) 60 on a 60 Hz display. A frame longer than 0.25 s advances everything as if it were 0.25 s.
 

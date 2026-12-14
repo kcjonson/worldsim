@@ -5,7 +5,6 @@
 #include <cedar/primitives/Primitives.h>
 #include <sitka/Context.h>
 #include <sitka/components/Button.h>
-#include <sitka/shapes/Circle.h>
 
 #include <format>
 #include <numbers>
@@ -21,7 +20,6 @@ namespace world_sim {
 		constexpr float kMenuHeight = 28.0F;
 		constexpr float kBellSize = 28.0F;
 		constexpr float kMarkHalf = 8.0F;	// the colony mark's outer half-diagonal
-		constexpr float kSubDot = 2.8F;		// the sub-line's middot
 		constexpr float kFootAlpha = 0.86F; // the background's alpha at its foot
 	} // namespace
 
@@ -95,20 +93,12 @@ namespace world_sim {
 			 ),
 			 .text = colonyName}
 		);
-		sitka::Ref<sitka::Component> sub = identity.addChild<sitka::Component>({
-			.layout = {
-				.display = sitka::Display::Flex,
-				.gap = theme.get(tokens::spacing::space15) - (kSubDot * 0.5F),
-				.alignItems = sitka::AlignItems::Center
-			},
-		});
-		const sitka::Style		   subStyle = world_sim::text(
-			   theme, {.family = sitka::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint}
-		   );
-		survivors = sub.addChild<sitka::Text>({.id = "top_bar_survivors", .style = subStyle});
-		// A drawn middot: the font's symbols aren't the theme's iconography.
-		sub.addChild<sitka::Circle>({.size = {kSubDot, kSubDot}, .style = {.backgroundColor = theme.get(tokens::color::textFaint)}});
-		sol = sub.addChild<sitka::Text>({.id = "top_bar_sol", .style = subStyle});
+		survivors = identity.addChild<sitka::Text>(
+			{.id = "top_bar_survivors",
+			 .style = world_sim::text(
+				 theme, {.family = sitka::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint}
+			 )}
+		);
 
 		sitka::Ref<sitka::Component> centre = addChild<sitka::Component>({
 			.layout = {.display = sitka::Display::Flex, .gap = theme.get(tokens::spacing::space2), .alignItems = sitka::AlignItems::Center},
@@ -119,18 +109,13 @@ namespace world_sim {
 				 theme, {.family = sitka::tokens::font::family::display, .size = tokens::fontSize::fsMd, .color = tokens::color::textBright}
 			 )}
 		);
-		sitka::Style seasonStyle = world_sim::text(
-			theme, {.family = sitka::tokens::font::family::mono, .size = tokens::fontSize::fsXs, .color = tokens::color::data}
-		);
-		seasonStyle.letterSpacing = theme.get(tokens::fontSize::fsXs) * theme.get(tokens::letterSpacing::lsWide);
-		seasonStyle.textTransform = cedar::TextTransform::Uppercase;
-		season = centre.addChild<sitka::Text>({.id = "top_bar_season", .style = seasonStyle});
 		clock = centre.addChild<sitka::Text>(
 			{.id = "top_bar_time",
 			 .style = world_sim::text(
 				 theme, {.family = sitka::tokens::font::family::mono, .size = tokens::fontSize::fsMd, .color = tokens::color::dataBright}
 			 )}
 		);
+		dial = centre.addChild<DayDial>({.id = "top_bar_dial"});
 		sitka::Ref<sitka::Rectangle> pill = centre.addChild<sitka::Rectangle>({
 			.id = "top_bar_speed",
 			.margin = {0.0F, 0.0F, 0.0F, theme.get(tokens::spacing::space3) - theme.get(tokens::spacing::space2)},
@@ -215,10 +200,9 @@ namespace world_sim {
 		}
 		const auto& time = timeModel.data();
 		day.get()->setText(std::format("Day {}", time.day));
-		season.get()->setText(time.season);
 		clock.get()->setText(std::format("{:02}:{:02}", time.hour, time.minute));
 		survivors.get()->setText(std::format("{} {}", survivorCount, survivorCount == 1 ? "survivor" : "survivors"));
-		sol.get()->setText(std::format("Sol {}", time.day));
+		dial.get()->setSun(time.phase, time.sunElevationRadians, time.sunHourAngleRadians);
 		showSpeed(time.speed);
 	}
 

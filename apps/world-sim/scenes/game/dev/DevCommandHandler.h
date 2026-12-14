@@ -132,7 +132,10 @@ namespace world_sim {
 		void devNeed(const app::DevRequest& cmd);
 		/// Sets one attribute (its condition name, e.g. kindness or social_need) on one colonist, 0 to 20.
 		DevRefusal devAttribute(const app::DevRequest& cmd);
-		void devTime(const app::DevRequest& cmd);
+		// time?speed=0..3&set=HH:MM&skip=<n>[m|h|d]: set moves the clock forward to the next HH:MM in the landing's time
+		// zone (today when still ahead, else tomorrow), refused past the solar day's last minute and on a planet whose sun
+		// stands still; skip advances planet time by minutes (no unit, or m), hours (h) or solar days (d).
+		DevRefusal devTime(const app::DevRequest& cmd);
 		// teleport?colonist=<id>&to=x,y: refused for an entity that does not exist, and on water or a placed
 		// obstacle (moverGroundRefusal); ground no mover has meshed takes him.
 		DevRefusal devTeleport(const app::DevRequest& cmd);
@@ -266,8 +269,10 @@ namespace world_sim {
 		// The slot of the colonist's need whose id, or else label, is `name`, in any case.
 		static std::optional<std::size_t>	 parseNeed(const ecs::NeedsComponent& needs, const std::string& name);
 		static bool							 equalsIgnoreCase(const std::string& a, const char* b);
-		static float						 parseClock(const std::string& spec);
-		static double						 parseDuration(const std::string& spec);
+		// "HH:MM" as game seconds since midnight; none unless whole hours and minutes 0 to 59.
+		static std::optional<double>		 parseClock(const std::string& spec);
+		// A number with m (or no unit), h or d, as game seconds: a d is a solar day, none when it is endless.
+		static std::optional<double>		 parseDuration(const std::string& spec, double solarDaySeconds);
 		static cedar::Vec2				 parsePoint(const std::string& spec);
 		static cedar::Vec2				 spreadOffset(long i, long n, float radius);
 

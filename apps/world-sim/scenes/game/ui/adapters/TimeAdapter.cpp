@@ -1,30 +1,27 @@
 #include "TimeAdapter.h"
 
-#include <iomanip>
-#include <sstream>
-
 namespace world_sim::adapters {
 
-std::string TimeData::formatDisplay() const {
-	std::ostringstream ss;
-	ss << "Day " << day << ", " << season << " | ";
-	ss << std::setfill('0') << std::setw(2) << hour << ":";
-	ss << std::setfill('0') << std::setw(2) << minute;
-	return ss.str();
+double morningSideNegative(double hourAngleRadians, const worldgen::PlanetOrbit& orbit) {
+	// The hour angle is positive in the afternoon only while the sun crosses the sky the usual way.
+	return orbit.solarDaysPerOrbit < 0.0 ? -hourAngleRadians : hourAngleRadians;
 }
 
-TimeData getTimeData(const ecs::World& world) {
-	const auto& timeSystem = world.getSystem<ecs::TimeSystem>();
-	const auto			 snapshot = timeSystem.snapshot();
-	const ecs::ClockTime clock = timeSystem.clockTime();
+TimeData getTimeData(const ecs::World& world, world::WorldPosition viewCentre) {
+	const auto&					timeSystem = world.getSystem<ecs::TimeSystem>();
+	const ecs::ClockTime		clock = timeSystem.clockTime();
+	const worldgen::SunState	sun = timeSystem.sunAt(viewCentre);
+	constexpr int				kMinutesPerHour = 60;
 
 	return TimeData{
 		.day = clock.day,
-		.season = ecs::seasonName(snapshot.season),
-		.hour = clock.minuteOfDay / 60,
-		.minute = clock.minuteOfDay % 60,
-		.speed = snapshot.speed,
-		.isPaused = snapshot.isPaused
+		.hour = clock.minuteOfDay / kMinutesPerHour,
+		.minute = clock.minuteOfDay % kMinutesPerHour,
+		.phase = ecs::dayPhaseOf(sun, ecs::kCivilTwilightElevationRadians),
+		.sunElevationRadians = static_cast<float>(sun.elevationRadians),
+		.sunHourAngleRadians = static_cast<float>(morningSideNegative(sun.hourAngleRadians, timeSystem.planetOrbit())),
+		.speed = timeSystem.speed(),
+		.isPaused = timeSystem.isPaused()
 	};
 }
 

@@ -63,7 +63,7 @@ namespace world_sim {
 		[[nodiscard]] const TasksTabData& tasks() const { return tasksData; }
 
 		/// The Bio's tendency rows from his affinity readings: the named ones alone, higher affinity first (equal ones in
-		/// the readings' order), each with how often he picked it this season ("2 times this season", "once this season").
+		/// the readings' order), each with how often he picked it lately ("2 times in the last 15 days", "once in the last 15 days").
 		[[nodiscard]] static std::vector<TendencyLine> tendencyLinesOf(std::vector<ecs::AIDecisionSystem::AffinityReading> readings);
 
 	  private:

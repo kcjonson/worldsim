@@ -112,6 +112,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs::test {
 
@@ -196,7 +197,7 @@ namespace ecs::test {
 
 			// Register system with deterministic RNG seed for reproducible tests
 			auto& recipeRegistry = assets::RecipeRegistry::Get();
-			world->registerSystem<TimeSystem>();
+			world->registerSystem<TimeSystem>(testPlanetClock());
 			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, kTestRngSeed);
 		}
 
@@ -814,7 +815,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionSystemTest, WanderSequenceFollowsSeed) {
 		auto wanderTargets = [this](uint32_t seed) {
 			world = std::make_unique<World>();
-			world->registerSystem<TimeSystem>();
+			world->registerSystem<TimeSystem>(testPlanetClock());
 			world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), seed);
 			// The new world is wired afresh (makeHuman).
 			shippedChains = ecs::testing::WiredChains{};
@@ -1078,7 +1079,7 @@ namespace ecs::test {
 		world = std::make_unique<World>();
 		auto& registry = assets::AssetRegistry::Get();
 		auto& recipeRegistry = assets::RecipeRegistry::Get();
-		world->registerSystem<TimeSystem>();
+		world->registerSystem<TimeSystem>(testPlanetClock());
 		world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, kTestRngSeed);
 		// The new world is wired afresh (makeHuman).
 		shippedChains = ecs::testing::WiredChains{};
@@ -3184,7 +3185,7 @@ namespace ecs::test {
 			// Register BOTH systems to test their interaction
 			// This is critical - the bug only manifests when both systems run
 			auto& recipeRegistry = assets::RecipeRegistry::Get();
-			world->registerSystem<TimeSystem>();
+			world->registerSystem<TimeSystem>(testPlanetClock());
 			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, kTestRngSeed);
 			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 			shippedChains = ecs::testing::WiredChains::of(
@@ -12488,7 +12489,7 @@ namespace ecs::test {
 		const auto lookupsForOneDecision = [&](int perKind) {
 			GoalTaskRegistry::Get().clear();
 			world = std::make_unique<World>();
-			world->registerSystem<TimeSystem>();
+			world->registerSystem<TimeSystem>(testPlanetClock());
 			world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kTestRngSeed);
 			// The fresh world's systems are wired with the chains afresh, as the first Human made in it asks.
 			shippedChains = ecs::testing::WiredChains{};

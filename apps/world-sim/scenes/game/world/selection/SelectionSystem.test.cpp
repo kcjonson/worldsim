@@ -33,6 +33,7 @@
 #include <memory>
 #include <variant>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace {
 
@@ -473,7 +474,7 @@ namespace {
 
 		assets::TempAssetFolder						folder;
 		world_sim::testing::SeenWorld				seen;
-		ecs::TimeSystem&							time = seen.world.registerSystem<ecs::TimeSystem>();
+		ecs::TimeSystem&							time = seen.world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		worldview::DynamicEntityRenderSystem&		render = seen.world.registerSystem<worldview::DynamicEntityRenderSystem>();
 		construction::ConstructionWorld				construction;
 		std::unique_ptr<world_sim::SelectionSystem> selection;

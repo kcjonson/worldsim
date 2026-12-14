@@ -38,6 +38,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace {
 
@@ -80,7 +81,7 @@ namespace {
 		void SetUp() override {
 			assets::AssetRegistry::Get().registerTestDefinition(partsSquare(kCrate, kCrateHalfExtent));
 
-			seen.world.registerSystem<ecs::TimeSystem>();
+			seen.world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			navigation = &seen.world.registerSystem<ecs::NavigationSystem>();
 			seen.world.registerSystem<ecs::PlacedItemSystem>();
 			navigation->setChunkManager(landChunks());

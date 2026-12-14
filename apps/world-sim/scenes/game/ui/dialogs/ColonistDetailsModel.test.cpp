@@ -1,4 +1,4 @@
-// The dossier's Bio tendency rows: which readings are named, their order, and how each says what he did this season.
+// The dossier's Bio tendency rows: which readings are named, their order, and how each says how often he picked it lately.
 
 #include "ColonistDetailsModel.h"
 
@@ -19,20 +19,20 @@ namespace world_sim::test {
 		const std::string kSnipes = "Snipes";
 
 		Reading named(const std::string& tendency, float affinity, uint32_t picks) {
-			return {.behavior = &kBehavior, .affinity = affinity, .baseline = 1.0F, .tendency = &tendency, .picksThisSeason = picks};
+			return {.behavior = &kBehavior, .affinity = affinity, .baseline = 1.0F, .tendency = &tendency, .recentPicks = picks};
 		}
 	} // namespace
 
-	// No picks this season says nothing, one says "once", more say how many.
-	TEST(ColonistDetailsModelTest, ATendencySaysHowOftenHePickedItThisSeason) {
+	// No picks in the last 15 days says nothing, one says "once", more say how many.
+	TEST(ColonistDetailsModelTest, ATendencySaysHowOftenHePickedItInTheLastFifteenDays) {
 		const std::vector<TendencyLine> lines =
 			ColonistDetailsModel::tendencyLinesOf({named(kHoards, 2.4F, 0), named(kMopes, 2.3F, 1), named(kVents, 2.2F, 2)});
 		EXPECT_EQ(
 			lines,
 			(std::vector<TendencyLine>{
 				{.name = "Hoards", .earned = ""},
-				{.name = "Mopes", .earned = "once this season"},
-				{.name = "Vents", .earned = "2 times this season"},
+				{.name = "Mopes", .earned = "once in the last 15 days"},
+				{.name = "Vents", .earned = "2 times in the last 15 days"},
 			})
 		);
 	}

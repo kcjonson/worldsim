@@ -69,6 +69,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs::test {
 
@@ -114,7 +115,7 @@ namespace ecs::test {
 			stickId = registry.getDefNameId("Stick");
 
 			ai = &world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kSeed);
-			world->registerSystem<TimeSystem>();
+			world->registerSystem<TimeSystem>(testPlanetClock());
 			actions = &world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kSeed);
 			placements = &world->registerSystem<BuildGoalSystem>();
 		}

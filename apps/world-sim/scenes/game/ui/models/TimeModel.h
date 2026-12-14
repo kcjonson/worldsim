@@ -1,14 +1,11 @@
 #pragma once
 
-// TimeModel - ViewModel for time display and speed control.
-//
-// This model:
-// - Caches time data from the ECS TimeSystem
-// - Detects changes between frames to avoid unnecessary UI rebuilds
-// - Provides formatted display string for UI
+// TimeModel - the clock and the sun the TopBar shows, refreshed from the ECS world each frame.
 
 #include "scenes/game/ui/adapters/TimeAdapter.h"
+
 #include <ecs/World.h>
+#include <world/chunk/ChunkCoordinate.h>
 
 namespace world_sim {
 
@@ -16,26 +13,13 @@ class TimeModel {
   public:
 	using TimeData = adapters::TimeData;
 
-	/// Refresh data from ECS world
-	/// @return true if data changed since last refresh
-	bool refresh(const ecs::World& world);
+	/// Read the clock, and the sun over `viewCentre`.
+	void refresh(const ecs::World& world, world::WorldPosition viewCentre) { timeData = adapters::getTimeData(world, viewCentre); }
 
-	/// Get the cached time data
 	[[nodiscard]] const TimeData& data() const { return timeData; }
-
-	/// Get formatted display string "Day 15, Summer | 14:32"
-	[[nodiscard]] const std::string& displayString() const { return cachedDisplayString; }
 
   private:
 	TimeData timeData;
-	std::string cachedDisplayString;
-
-	// Change detection
-	int lastDay = -1;
-	int lastHour = -1;
-	int lastMinute = -1;
-	ecs::GameSpeed lastSpeed = ecs::GameSpeed::Normal;
-	bool isFirstRefresh = true;
 };
 
 }  // namespace world_sim

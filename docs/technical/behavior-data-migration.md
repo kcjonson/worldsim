@@ -2233,7 +2233,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         | Log tab (`ThoughtLogList`, both) | thought blocks | the announce block, "Dragged my feet. Bored. Mood cause: Hunger", then the relief or the target's thoughts as ordinary blocks | yes |
         | Dossier header | Mood stat "34%" | the band after it, "34% Low" | follows (one line) |
         | Dossier Needs tab | the full breakdown, "Bottled up x3" | nothing; refusal rows belong to the refusal ticket | no |
-        | Dossier Bio tab (`BioTabView`) | background and traits | a Tendencies divider over one line each for an affinity of 2.0 or above, read whole with the baseline: "Hoards · 4 times this season" | its own PR, after question 2 |
+        | Dossier Bio tab (`BioTabView`) | background and traits | a Tendencies divider over one line each for an affinity of 2.0 or above, read whole with the baseline: "Hoards · 4 times in the last 15 days" | its own PR, after question 2 |
         | Dossier Social tab | placeholder | nothing; waits on relationships | no |
         | Dossier Tasks tab | the rungs' options | the episode on the Low mood rung, by its label | comes with the episode option |
         | Toasts (`GameUI::pushNotification`) | the refusal toast "Needs a moment before taking orders" | an episode's toast at its level, the colonist's name over the label ("Mara" / "Venting to Rin"), pressing it selecting him and moving the camera; a warning when a colonist drops to Very low or Collapsing ("Mara" / "Very low") | yes |
@@ -2271,7 +2271,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
             a behavior with one), starting it whatever its requirements, his roll, and his cooldown, and in
             `what=colonists` each colonist's `episode` (behavior, target, act begun) and
             `affinities` (whole, with the baseline). Testing every behavior. Small to medium.
-        13. Tendency counts: `MoodTendencies` counts each behavior's picks in the current season for the Bio line.
+        13. Tendency counts: `MoodTendencies` counts each behavior's picks in the last 15 days for the Bio line.
             The Bio's tendencies. Small.
         Not needed by stage 3: hours counted after a condition (Oversleep's "4 h past rested" is its chain, a full sleep
         then a 4 h lie-in, with no `<ends hours>`; the form waits for Walk into the unknown's "1 day, or lost"), and the
@@ -2469,16 +2469,16 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            `tendencyAt="2"`, required, where a tendency begins (`EpisodeAffinity::tendencyAt`; above `baselineMost`, so
            a tendency is always learned, and below `most`, so an affinity can rise past it; the loader refuses a
            `tendencyAt` at or under `baselineMost` and a `most` at or under `tendencyAt`, each naming the attribute). Engine work 13: each
-           learned record counts his picks of its behavior in the season of the latest (`BehaviorAffinity::picksIn`,
-           `pickedInSeason`, `picksInSeason`, counted in `beginEpisode`, the roll's and the dev verb's one path), the
-           season the calendar's, counted from the founding (`TimeSystem::seasonNumber`); a pick in a later season
-           starts the count again. `affinitiesOf` reads each affinity's `tendency` name when the whole is at
-           `tendencyAt` or above and its `picksThisSeason`, and `what=colonists` shows both on each affinity. The Bio
+           learned record keeps when he picked its behavior in the last 15 days (`BehaviorAffinity::recentPicks`,
+           `picksSince`, kept in `beginEpisode`, the roll's and the dev verb's one path); a pick drops out of the
+           count 15 24-hour days after it (WOR-749 replaced the count by the calendar's 15-day season, Kevin
+           2026-12-13). `affinitiesOf` reads each affinity's `tendency` name when the whole is at
+           `tendencyAt` or above and its `recentPicks`, and `what=colonists` shows both on each affinity. The Bio
            tab (`BioTabView`) has a Tendencies divider under Traits, one row a tendency, strongest first: the name, and
-           at the right "4 times this season", "once this season", or nothing when he has not picked it this season;
+           at the right "4 times in the last 15 days", "once in the last 15 days", or nothing with no pick in that time;
            "None" with none. The names are the `tendency` attributes the entries shipped with. Tests:
-           `LowMoodTest.ATendencyIsNamedAtTwoAndCountsThePicksOfTheSeason` (the season's turn from day 15 to day 16
-           included) and `LowMoodTest.AnAffinityOfExactlyTwoIsATendency`; the rows' wording and order in
+           `LowMoodTest.ATendencyIsNamedAtTwoAndCountsThePicksOfTheLastFifteenDays` (a pick dropping out at 15
+           days included) and `LowMoodTest.AnAffinityOfExactlyTwoIsATendency`; the rows' wording and order in
            `ColonistDetailsModelTest`; the drift's 0.002 in
            `LowMoodTest.ThePickRisesByItsStepAndTheOthersDriftByTheHour` and
            `LowMoodTest.TheBaselineFollowsHisAttributesAndTraitsAndDriftReturnsToIt`; `tendencyAt` in

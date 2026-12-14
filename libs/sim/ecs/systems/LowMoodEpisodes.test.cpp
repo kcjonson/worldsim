@@ -58,6 +58,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 namespace ecs::test {
 
@@ -221,7 +222,7 @@ namespace ecs::test {
 		/// A fresh world with the clock and the decision, seeded with `seed`.
 		void start(uint32_t seed) {
 			world = std::make_unique<World>();
-			time = &world->registerSystem<TimeSystem>();
+			time = &world->registerSystem<TimeSystem>(testPlanetClock());
 			world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), seed);
 			rngSeed = seed;
 		}
@@ -960,9 +961,9 @@ namespace ecs::test {
 	}
 
 	// An affinity at the shipped 2.0 or above is a tendency, read by its behavior's name: from 1.0, seven picks at 0.15
-	// make one and six do not. His picks of a behavior are counted in the season of the latest, and a pick in a later
-	// season starts the count again.
-	TEST_F(LowMoodTest, ATendencyIsNamedAtTwoAndCountsThePicksOfTheSeason) {
+	// make one and six do not. His picks of a behavior are counted over the last 15 days, each dropping out of the count
+	// 15 days after it.
+	TEST_F(LowMoodTest, ATendencyIsNamedAtTwoAndCountsThePicksOfTheLastFifteenDays) {
 		useEpisodes(1.0F);
 		load({thinker("hold", 30, "test_held"), thinker("sigh", 30, "test_sighed")});
 		const EntityID content = colonist(80.0F);
@@ -973,27 +974,23 @@ namespace ecs::test {
 		}
 		EXPECT_NEAR(reading(0).affinity, 1.9F, 1e-5);
 		EXPECT_EQ(reading(0).tendency, nullptr) << "1.9 is no tendency";
-		EXPECT_EQ(reading(0).picksThisSeason, 6U);
+		EXPECT_EQ(reading(0).recentPicks, 6U);
 		ASSERT_EQ(decisions.startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::None);
 		ASSERT_NE(reading(0).tendency, nullptr) << "2.05 is one";
 		EXPECT_EQ(*reading(0).tendency, "Has moments");
-		EXPECT_EQ(reading(0).picksThisSeason, 7U);
+		EXPECT_EQ(reading(0).recentPicks, 7U);
 		EXPECT_EQ(reading(1).tendency, nullptr) << "sigh, never picked, is at its baseline";
-		EXPECT_EQ(reading(1).picksThisSeason, 0U);
+		EXPECT_EQ(reading(1).recentPicks, 0U);
 
-		ASSERT_EQ(time->day(), 1);
-		EXPECT_EQ(time->seasonNumber(), 0) << "day 1 is the first season";
-		time->skipTime(14.0 * kSimulationSecondsPerGameDay);
-		ASSERT_EQ(time->day(), 15);
-		EXPECT_EQ(time->seasonNumber(), 0) << "day 15 is its last day";
-		EXPECT_EQ(reading(0).picksThisSeason, 7U);
-		time->skipTime(kSimulationSecondsPerGameDay);
-		ASSERT_EQ(time->day(), 16);
-		ASSERT_EQ(time->seasonNumber(), 1) << "day 16 begins the next";
-		EXPECT_NE(reading(0).tendency, nullptr) << "a tendency outlasts its season";
-		EXPECT_EQ(reading(0).picksThisSeason, 0U) << "none yet this season";
+		time->skipTime(15.0 * kSimulationSecondsPerGameDay - 1.0);
+		EXPECT_EQ(reading(0).recentPicks, 7U) << "still within 15 days";
 		ASSERT_EQ(decisions.startEpisode(content, "test/hold", std::nullopt), AIDecisionSystem::EpisodeRefusal::None);
-		EXPECT_EQ(reading(0).picksThisSeason, 1U);
+		EXPECT_EQ(reading(0).recentPicks, 8U);
+		time->skipTime(2.0);
+		EXPECT_NE(reading(0).tendency, nullptr) << "a tendency outlasts the picks that made it";
+		EXPECT_EQ(reading(0).recentPicks, 1U) << "the first seven are 15 days old";
+		time->skipTime(15.0 * kSimulationSecondsPerGameDay);
+		EXPECT_EQ(reading(0).recentPicks, 0U);
 		world.reset();
 	}
 

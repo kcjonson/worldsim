@@ -1,10 +1,11 @@
 #pragma once
 
 // TopBar - the colony command strip across the top of the screen. Left, the colony mark (nested
-// diamonds) with the colony's name over "N survivors . Sol D"; centred, the clock (day, season, time)
-// and the speed pill; right, the alert bell with its critical-toast count and the Menu button. Its
+// diamonds) with the colony's name over "N survivors"; centred, the clock (the day, the time, and the
+// day dial with the sun at the centre of the view) and the speed pill; right, the alert bell with its critical-toast count and the Menu button. Its
 // width is the parent's and its height kHeight unless its size says otherwise.
 
+#include "scenes/game/ui/components/DayDial.h"
 #include "scenes/game/ui/components/SpeedButton.h"
 #include "scenes/game/ui/models/TimeModel.h"
 
@@ -34,7 +35,7 @@ namespace world_sim {
 
 		explicit TopBar(const Args& args);
 
-		// From the time model and the survivor count, each frame.
+		// From the time model and the survivor count, each frame. The hour runs past 23 on a day longer than 24 hours.
 		void updateData(const TimeModel& timeModel, int survivorCount);
 		// Live critical toasts, the bell's badge; none at 0.
 		void setAlertCount(std::size_t count);
@@ -55,10 +56,9 @@ namespace world_sim {
 		std::function<void()>				onMenuClick;
 		std::string							colonyName;
 		sitka::Ref<sitka::Text>					survivors;
-		sitka::Ref<sitka::Text>					sol;
 		sitka::Ref<sitka::Text>					day;
-		sitka::Ref<sitka::Text>					season;
 		sitka::Ref<sitka::Text>					clock;
+		sitka::Ref<DayDial>					dial;
 		sitka::Ref<SpeedButton>				pauseButton;
 		sitka::Ref<SpeedButton>				normalButton;
 		sitka::Ref<SpeedButton>				fastButton;

@@ -10,7 +10,7 @@ namespace world_sim {
 	namespace {
 		constexpr float kRowGap = 10.0F;
 
-		// A tendency's name, with how he earned it this season at the right (the font atlas has no middot to join them).
+		// A tendency's name, with how often he picked it lately at the right (the font atlas has no middot to join them).
 		class TendencyRow : public sitka::Component {
 		  public:
 			struct Args {

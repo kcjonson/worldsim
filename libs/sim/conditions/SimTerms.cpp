@@ -16,7 +16,7 @@ namespace conditions {
 		provideMoodTerms(vocabulary, names.needIds, names.thoughtTypeIds, names.lowMoodBehaviors, errors);
 		provideNearbyTerms(vocabulary, config, errors);
 		provideQueryTerms(vocabulary, names.queryIds, names.facts, errors);
-		provideTimeTerms(vocabulary, config, errors);
+		provideTimeTerms(vocabulary, errors);
 		vocabulary.freeze();
 		return errors;
 	}

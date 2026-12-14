@@ -60,6 +60,7 @@
 #include <tuple>
 #include <utility>
 #include <vector>
+#include <ecs/TestPlanetClock.test.h>
 
 using world_sim::testing::constructionConfigFolder;
 using world_sim::testing::DrawingVisibilityTest;
@@ -2542,7 +2543,7 @@ namespace {
 		// A colonist at `structure` taking it down on the shipped deconstruct chain, as his teardown option starts it.
 		// The action system's finish drops the salvage and removes the topology, as the scene's does.
 		ecs::ActionSystem& teardownBy(ecs::EntityID structure) {
-			seen.world.registerSystem<ecs::TimeSystem>();
+			seen.world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			auto& actions = seen.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
 			ecs::testing::wireChains(seen.world, ecs::testing::shippedEntries(), shippedChains());
 			actions.setStructureDeconstructedCallback([this](ecs::EntityID entity) {
