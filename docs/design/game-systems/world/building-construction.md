@@ -1,6 +1,5 @@
 # Building & Construction
 
-
 ---
 
 ## Design Pillars
@@ -36,9 +35,9 @@ All user-facing and config distances are real-world units: meters and square met
 
 A foundation is required to build a building, as in the real world. Terrain is flat (no height shown during gameplay, like RimWorld), so foundations are not about leveling; they are the structural prerequisite and the floor. The foundation material is the visible floor surface and contributes look, insulation, flammability, and beauty to the building and its rooms.
 
-Floor surfaces also affect movement speed: a built foundation is faster to walk on than rough ground. Eventually every surface in the game carries a speed modifier; foundations adopt this first.
+Floor surfaces also affect movement speed: a built foundation is faster to walk on than rough ground. Foundations carry a speed modifier, as every surface will.
 
-Optional flooring overlays (a different surface laid on top of the foundation) are a future feature. Until then, foundation material is what you walk on.
+Flooring overlays (a different surface laid on top of the foundation) are out of scope; foundation material is what you walk on.
 
 ### Materials
 
@@ -65,9 +64,9 @@ Committing the shape (Rectangle's second corner, Freeform's close) creates the f
 
 **Why these exist:** pathfinding. Without them, freeform drawing produces slivers, knife-edge corners, and near-touching edges, exactly the pockets that trap wandering entities and enable bait exploits. The constraints guarantee that everything the tools produce is either solid and closed, or open by at least the pathing clearance.
 
-All values live in the external construction config (see Config surface), so tuning never touches code. The pathing clearance constant (proposed **0.7 m**, a colonist body plus working room) is the root from which the distance constraints derive. Clearance assumes colonists; larger animals exist in the future but are not sized for here. Violations colorize the preview red and block the click. Defaults below are placeholders pending playtesting.
+All values live in the external construction config (see Config surface), so tuning never touches code. The pathing clearance constant (**0.7 m**, a colonist body plus working room) is the root from which the distance constraints derive. Clearance assumes colonists; larger animals exist in the future but are not sized for here. Violations colorize the preview red and block the click.
 
-| Constraint | Rule | Proposed default |
+| Constraint | Rule | Value |
 |------------|------|------------------|
 | Minimum corner angle | No knife-edge corners | 30° |
 | Minimum point spacing | Adjacent vertices can't be too close | 0.5 m |
@@ -127,7 +126,7 @@ A whole foundation demolishes only when no walls or openings stand on it; a part
 - **Demolish foundation:** enabled only when the foundation is already clear of structures.
 - **Demolish building:** the cascade. Queues demolition of all openings, then all walls, then the foundation itself, as ordered work.
 
-Demolition is work, performed by builders, and refunds a configurable percentage of materials (proposed 50%).
+Demolition is work, performed by builders, and refunds a configurable percentage of materials (50%).
 
 ---
 
@@ -212,7 +211,7 @@ Before the first click the pointer picks the foundation: the one it is over, els
 
 Same pathfinding rationale as foundations. The open ground between two walls on one foundation is either none or at least the clearance, at any angle and at any rotation: walls join, touch, or stand the clearance apart. Ground another wall stands in is not open, so partitions meeting a wall from either side may land as near each other as they like, and a room may be built against another room's wall right beside its corner. A wall end stopping short of another wall leaves a crack, even a few centimetres short, and two walls side by side nearer than the clearance leave a slot; both are refused ("walls too close"), so draw the wall onto the other one or keep it the clearance away. A chain is judged as one set of walls, its own with the ones it meets, so the order and direction its points are clicked in never change the verdict. A room's last point may stand near its first wall only while the room could be closed from there right now; a point that couldn't is refused, and a chain ended on one that could leaves its last wall unbuilt. Once such a point is placed, closing the room is the only way on from it. To go anywhere else, or when the close is refused after all (a wall back too short, or across water or unexplored ground, once something changed under the chain), take the point back with Backspace. That allowance is for closing the room only. A short leg onto some other wall can't be drawn as the end of a chain: the point a few tenths of a metre short of that wall is refused, so draw onto the wall directly. A corner can be cut by a short wall inside a room drawn as one chain. Against a wall already standing, end that wall where the cut will meet it and start the room from its end (or draw the cut first), or make the cut's legs 0.9 m or longer: a short cut across a wall that runs on past it leaves a slot behind the cut and is refused. Walls on foundations that meet may come nearer than the clearance only where the gap between them is closed (Host Foundation, above). A point that would leave a gap open anywhere but at the chain's own end is refused at the click, so a chain shown valid at every click is placed whole.
 
-| Constraint | Rule | Proposed default |
+| Constraint | Rule | Value |
 |------------|------|------------------|
 | Minimum segment length | No stub walls | 0.5 m |
 | Minimum junction angle | Walls meeting at a point can't form knife-edges | 30° |
@@ -248,7 +247,7 @@ Only **built** walls count. The room appears at the moment the closing wall segm
 
 A room built inside another room, its walls standing free of the outer room's, is a room of its own. The outer room's area no longer counts the floor inside it, and the outer room keeps its name; clicking inside the inner room selects the inner room.
 
-Rooms are an abstract concept, not clickable world objects. They are inspected through a **rooms overlay**, like RimWorld or Going Medieval. The overlay exists and is toggled from the game scene; it tints, outlines, and names each room.
+Rooms are an abstract concept, not clickable world objects. They are inspected through a **rooms overlay**, like RimWorld or Going Medieval. The overlay tints, outlines, and names each room.
 
 - Toggled from the HUD (and a hotkey). While active, room interiors tint and show name labels ("Room 1", renamable).
 - Clicking a room while the overlay is active opens its **room info panel**: area (m²), bounding wall materials, opening count, average insulation, floor material, name.
@@ -258,7 +257,7 @@ Beyond the overlay, a room darkens its area ([Enclosed Look](#enclosed-look)) an
 
 ### Enclosed Look
 
-A room reads as indoors at a glance, overlay on or off. One flat, hard-edged darkening lies over the room's whole area, and everything in the room darkens with it, the floor and all that stands on it. It is one layer over the room, not a tint on each thing, so whatever is drawn over the room's area is darker and whatever is drawn outside it is not. The step is small, a black fill at about 5%, and the same for every room whatever its size, material, or openings; it is a named value in the construction config, so tuning it is a data change. Mechanism and draw order: [architecture D6, Enclosed shade](../../../technical/building-construction-architecture.md#enclosed-shade-wor-743).
+A room reads as indoors at a glance, overlay on or off. One flat, hard-edged darkening lies over the room's whole area, and everything in the room darkens with it, the floor and all that stands on it. It is one layer over the room, not a tint on each thing, so whatever is drawn over the room's area is darker and whatever is drawn outside it is not. The step is small, a black fill at about 5%, and the same for every room whatever its size, material, or openings; it is a named value in the construction config, so tuning it is a data change. Mechanism and draw order: [architecture D6, Enclosed shade](../../../technical/building-construction-architecture.md#enclosed-shade).
 
 Every closed room is shaded, doors and windows included; a closed room is exactly what room detection calls a room. Roofs add the open-air distinction: a walled space with no roof is open-air ([Roofs](./roofs.md)).
 
@@ -288,9 +287,9 @@ An opening **sits on the wall** as its own blueprint with its own materials and 
 
 ### Sizes
 
-Fixed widths per type. V1 types:
+Fixed widths per type:
 
-| Type | Width (proposed) | Notes |
+| Type | Width | Notes |
 |------|------------------|-------|
 | Door | 0.9 m | Pathable by colonists |
 | Window | 0.6 m | Not pathable |
@@ -299,7 +298,7 @@ Double doors and other widths can be added later as new types, not as stretchabl
 
 ### Constraints
 
-| Constraint | Rule | Proposed default |
+| Constraint | Rule | Value |
 |------------|------|------------------|
 | Distance from wall end / corner / junction | Openings keep clear of structural points, measured from where the wall's band ends: the vertex at a free end or a straight join, the edge of the corner or junction piece otherwise (that piece reaches further along the wall the sharper the corner) | 0.3 m |
 | Distance from other openings | Openings can't touch | 0.3 m |
@@ -310,7 +309,7 @@ Double doors and other widths can be added later as new types, not as stretchabl
 
 Doors and windows have their own material choice (wood, stone... glass later for windows) and properties: hit points, insulation, flammability, beauty. A door in a wall affects the wall's effective insulation; a cheap door in a thick stone wall is the thermal hole you'd expect.
 
-Doors are pathable in v1 (no open/close simulation yet; open/close states, speed, and locking are future). Windows block movement.
+Doors are pathable (there is no open/close simulation; open/close states, speed, and locking are out of scope). Windows block movement.
 
 ### Visuals
 
@@ -399,13 +398,13 @@ Foundations, wall segments, openings, and a foundation's pending removal are fir
 **Click priority** when overlapping things sit under the cursor, most specific first:
 
 1. Colonists and creatures
-2. Loose items
-3. Openings (doors/windows)
-4. Wall segments
-5. Furniture and placed objects
-6. A pending removal (the part a cut is taking off)
-7. Foundation
-8. Terrain
+2. Furniture, crafting stations, storage containers, and other placed objects
+3. Loose items
+4. Trees, rocks, and other world assets
+5. Openings (doors/windows)
+6. Wall segments
+7. A pending removal (the part a cut is taking off)
+8. Foundation
 
 Clicking again in the same spot cycles down the stack (click a door, click again to get the wall, again for the removal, again for the foundation). Standard colony-game behavior, and it resolves the "everything is stacked on a foundation" problem without modifier gymnastics.
 
@@ -474,16 +473,8 @@ Every key, its default, and its meaning: [architecture D12 config](../../../tech
 - Multi-story
 - Room functions (types, ownership, bonuses): designed in [Rooms](./rooms.md), activates after v1
 - Surface speed modifiers as a global system (foundations carry one from day one; terrain surfaces join later)
-- Rooms overlay (designed above, ships with the overlay system)
 - Larger-creature pathing clearance class (clearance assumes colonists for now)
 - Structure damage and repair (everything has HP; the damage dealers, repair tasks, and damaged-state visuals arrive with threats/combat — but raiders breaking doors depends on it)
-
----
-
-## Open Questions
-
-1. **Constraint values.** All defaults in this doc are placeholders pending playtesting. They live in the external construction config, so tuning is data-only.
-2. **Bulk material logistics.** Hauling a foundation's worth of material with the two-hand carry system means dozens-to-hundreds of trips. Needs a decision: stack hauling, bulk containers, hauling tools (wheelbarrow fits the tech progression), or material units sized so counts stay low. Affects material cost rates in config and how staged-material piles read visually.
 
 ---
 
@@ -549,7 +540,7 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 - **Every closed room, doors and windows included**, over only rooms with no windows.
 - **About 5%, one layer independent of sight**, over a stronger floor shade and over a look that differs from the out-of-sight darkening: a small tunable darkening that adds with player visibility as its own layer.
 - **At once when the room forms, the pulse separate**, over appearing with the formation pulse: the shade is the lighting changing, the pulse a notification, and they have different reasons.
-- **Open-air enclosures wait for roofs**, over leaving courtyards and pens out by some other rule: walled courtyards, animal pens, a courtyard inside a building, and roofs over spaces walls do not enclose all come with the roof tool, WOR-1112 (Roofs: the roof tool and open-air enclosures).
+- **Open-air enclosures wait for roofs**, over leaving courtyards and pens out by some other rule: walled courtyards, animal pens, a courtyard inside a building, and roofs over spaces walls do not enclose all come with the roof tool ([Roofs](./roofs.md)).
 - **A flat fill over the room**, over a dark band along the inside of the walls (needs a general polygon inset the geometry library does not have) and over a shadow cast outside the walls (reads as wall height more than enclosure).
 
 ## Addendum: closing wall decisions
@@ -572,13 +563,12 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 
 ## Addendum: Modify, the first piece, 2026-12-03
 
-A supplement, not part of the spec. Where it and the spec disagree, the spec is right. What the first build of Modify leaves refused, and what it chose where the spec and the owner's rulings were silent.
+A supplement, not part of the spec. Where it and the spec disagree, the spec is right. What Modify chose where the spec and the owner's rulings were silent.
 
-- **Still refused, for later pieces of the work**: a cut on a blueprint once materials are delivered or work is done ("materials already delivered") and a cut that would take ground from under a wall blueprint ("would cut under a wall"), which the second piece, Modify B (WOR-1269), lifts; and a cut on a built foundation, which reads "built foundations can't be cut yet" in place of the old "built foundations never shrink", lifted by the third, Modify C (WOR-1270), with the cut's demolition of the removed part, its walls, and what stood on it, and the strip's list of what a cut takes with it. An addition keeps its refusals: materials delivered, a pending extension, an extension itself, a foundation being demolished.
 - **Ctrl confirms the side the chain is drawn on**, chosen in the build, not by the owner: the side the chain runs on already tells an addition from a cut, so points go down on either side while the chain stays on one, the chain draws in the current mode's colour, and the commit click refuses a mode and a side that disagree, with "must attach to the foundation from outside" for an addition drawn inside and "must attach to the foundation from inside" for a cut drawn outside.
 - **The reasons say "the foundation"**, chosen in the build, not by the owner: foundations have no number names, so "Must attach to Field 2 at two points" reads "must attach to the foundation at two points", and "Start on Field 2's edge" reads "start on the foundation's edge", in the code's lower-case reason style.
 - **Refusals the two-point model cannot produce are not built**, chosen in the build, not by the owner: a chain attached at two points cannot split the foundation, cut a hole, or remove it whole, so "Would split the foundation" and "Would enclose a hole" have no code. The one way it adds or removes nothing is a chain running along the outline, which reads "nothing to add" or "nothing to remove".
-- **An addition wraps around when it leaves none of the foundation's corners on the new outline**, chosen in the build, not by the owner, for the drawing system's "or wraps around it": the stretch of outline the addition replaces holds every corner of the foundation, and neither end of the chain landed on one. It reads "must attach to the foundation at two points". A bump on one edge, and an addition round one, two, or three corners, stay valid. The rule catches only a chain that goes round the whole foundation from one edge back to the same edge with both ends off its corners; one that ends on a corner, or whose ends are on adjacent edges, is accepted as an ordinary addition (it never accepts an invalid shape). Whether such additions are allowed outright or refused by a winding test is open with the owner.
+- **An addition wraps around when it leaves none of the foundation's corners on the new outline**, chosen in the build, not by the owner, for the drawing system's "or wraps around it": the stretch of outline the addition replaces holds every corner of the foundation, and neither end of the chain landed on one. It reads "must attach to the foundation at two points". A bump on one edge, and an addition round one, two, or three corners, stay valid. The rule catches only a chain that goes round the whole foundation from one edge back to the same edge with both ends off its corners; one that ends on a corner, or whose ends are on adjacent edges, is accepted as an ordinary addition (it never accepts an invalid shape).
 - **A chain crossing the foundation's edge says so**, chosen in the build, not by the owner: a segment crossing the outline to its other side reads "crosses the foundation's edge"; one that only touches it keeps "must attach to the foundation at two points".
 - **An end beside a corner lands on the corner**, chosen in the build, not by the owner: an end on the edge closer to a corner than the minimum vertex spacing (0.5 m) would leave the outline two points too close together, so it takes the corner, caught out to the larger of the corner catch and that spacing. Where nothing catches it (the dev verb), it reads "too close to the foundation's corner".
 - **The piece added or cut takes Freeform's faint fill**, read in the build from the drawing system's look ("From three points on, a faint fill previews the closed polygon", and Modify draws in Freeform): the closed polygon the chain makes with the outline fills faintly in blueprint blue for an addition and in the subtract colour for a cut. A commit refused for its shape draws no piece; one refused for the ground it adds (unexplored or not buildable) draws it red.
@@ -588,10 +578,9 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 
 ## Addendum: Modify, the blueprint cut, 2026-12-04
 
-A supplement, not part of the spec. Where it and the spec disagree, the spec is right. What the second piece of Modify builds, what it still leaves refused, and what it chose where the spec and the owner's rulings were silent.
+A supplement, not part of the spec. Where it and the spec disagree, the spec is right. What the cut on a blueprint builds, and what it chose where the spec and the owner's rulings were silent.
 
-- **Built**: a cut on a foundation blueprint goes through once materials are delivered or work is done, and a cut over wall and opening blueprints goes through and cancels them. "materials already delivered" now refuses an addition alone, and "would cut under a wall" is gone. The blueprint keeps what the smaller foundation needs and the rest drops on the ground; the wall blueprints whose band does not lie wholly inside the outline the cut leaves are cancelled in the same commit, with the openings on them, under the owner's "walls by the definition need to be within the foundation footprint, never beyond".
-- **Still refused**: an addition to a blueprint with materials delivered or work done, as the spec has it, and a cut on a built foundation ("built foundations can't be cut yet"), which the third piece, Modify C (WOR-1270), lifts with the cut's demolition and the strip's "Demolishes ... uninstalls ..." list.
+- **Built**: a cut on a foundation blueprint goes through once materials are delivered or work is done, and a cut over wall and opening blueprints goes through and cancels them. "materials already delivered" refuses an addition alone. The blueprint keeps what the smaller foundation needs and the rest drops on the ground; the wall blueprints whose band does not lie wholly inside the outline the cut leaves are cancelled in the same commit, with the openings on them, under the owner's "walls by the definition need to be within the foundation footprint, never beyond".
 - **The strip says "Cancels"**, chosen in the build, not by the owner: a cut on a blueprint cancels and demolishes nothing, so in place of the spec's `Demolishes 3 wall segments, 1 door` the strip's hint line reads `Cancels 2 wall blueprints, 1 door` in the warning colour while the click would commit a cut that takes walls, the openings counted by type. A cut that takes nothing keeps "Click the edge to finish".
 - **A wall goes when its band leaves the outline**, chosen in the build, not by the owner, for the spec's "whose footprint overlaps the removed part": a wall goes exactly when its full-thickness band is not wholly inside the outline the cut leaves, the complement of a wall still on its host, so a wall whose band straddles the new edge goes and one the cut passes near with its whole band inside stays. A kept wall meets every wall rule still, since the only one a foundation answers for is that containment, and a wall cancelled beside it only frees an opening's room at the junction.
 - **The excess drops on the ground the cut freed**, chosen in the build, not by the owner: "drop at the site" read as a point inside the removed part, so the piles never land on a floor still being built.
@@ -602,7 +591,7 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 
 ## Addendum: Modify, the built cut, 2026-12-04
 
-A supplement, not part of the spec. Where it and the spec disagree, the spec is right. What the first part of the third piece of Modify (WOR-1270) builds, what it leaves for later pieces, and what it chose where the spec and the owner's rulings were silent.
+A supplement, not part of the spec. Where it and the spec disagree, the spec is right. What the cut on a built foundation builds, and what it chose where the spec and the owner's rulings were silent.
 
 The owner's words that govern it:
 
@@ -611,14 +600,14 @@ The owner's words that govern it:
 - "I don't understand. Walls must be demolished before deconstruction begins. Deconstruction is a task just like construction and starts as a blueprint / pending order"
 - On a wall that runs across the cut line: "Yes, whole segment"
 
-- **Built**: a cut on a built foundation goes through, and "built foundations can't be cut yet" is gone. The click places a pending order to remove the part, the mirror of a blueprint: the outline stays whole, and keeps hosting its walls, until the order's floor work is done. Every wall on the foundation whose band does not lie wholly inside the outline the cut leaves comes down first, the whole segment, its stretch on the kept floor included: a built one is marked for demolition and its openings go with it, and a wall blueprint or a wall still being built is cancelled at once, its delivered materials dropped at the site and its work lost. Once no such wall stands, builders take the floor of the part off as demolition work; the outline becomes what the cut left, and the part's share of the floor's materials refunds as any demolition refunds, the rest refunding with the foundation's own teardown. Before the click the strip lists what the cut takes, what is built as demolished and what is not as cancelled ("Demolishes 2 wall segments, 1 door; cancels 1 wall blueprint"). While the order is pending the part is drawn over the floor in the cut's colour and takes nothing new: a wall drawn or edge-filled onto it, an item placed or moved onto it, a ground drop or a crate set down on it, a new foundation flush against its outer edge, and another Modify of that foundation are refused ("being removed", "Being removed" on an item's ghost, "finish the pending removal first"). Demolish and Demolish building on the foundation cancel the order outright, and the whole floor refunds once with the foundation. The panel hides Modify while a removal is pending.
-- **Fixed with it**: a wall drawn to end on the middle of a wall marked for demolition split that wall into two unmarked halves with all their work, cancelling the demolition and holding a removal waiting on it for ever (WOR-1279). The join is refused, "the wall is being demolished", the words the opening tool uses.
-- **Left for later pieces**: the order's own selection, info panel, and Cancel button, and its click priority (a click on the part selects the foundation, as before), built in the [addendum of 2026-12-11](#addendum-modify-cancelling-a-removal-2026-12-11); uninstalling the placed items in the part, which waits on uninstalling items (WOR-1231).
+- **Built**: a cut on a built foundation goes through. The click places a pending order to remove the part, the mirror of a blueprint: the outline stays whole, and keeps hosting its walls, until the order's floor work is done. Every wall on the foundation whose band does not lie wholly inside the outline the cut leaves comes down first, the whole segment, its stretch on the kept floor included: a built one is marked for demolition and its openings go with it, and a wall blueprint or a wall still being built is cancelled at once, its delivered materials dropped at the site and its work lost. Once no such wall stands, builders take the floor of the part off as demolition work; the outline becomes what the cut left, and the part's share of the floor's materials refunds as any demolition refunds, the rest refunding with the foundation's own teardown. Before the click the strip lists what the cut takes, what is built as demolished and what is not as cancelled ("Demolishes 2 wall segments, 1 door; cancels 1 wall blueprint"). While the order is pending the part is drawn over the floor in the cut's colour and takes nothing new: a wall drawn or edge-filled onto it, an item placed or moved onto it, a ground drop or a crate set down on it, a new foundation flush against its outer edge, and another Modify of that foundation are refused ("being removed", "Being removed" on an item's ghost, "finish the pending removal first"). Demolish and Demolish building on the foundation cancel the order outright, and the whole floor refunds once with the foundation. The panel hides Modify while a removal is pending.
+- **Fixed with it**: a wall drawn to end on the middle of a wall marked for demolition split that wall into two unmarked halves with all their work, cancelling the demolition and holding a removal waiting on it for ever The join is refused, "the wall is being demolished", the words the opening tool uses.
+- **The order's selection, info panel, Cancel button, and click priority** are in the [addendum of 2026-12-11](#addendum-modify-cancelling-a-removal-2026-12-11). Uninstalling the placed items in the part is not part of a cut: a cut whose part meets an installed item is refused (below).
 - **Loose items and crates on the part are set down just off it when its floor work opens**, chosen in the build, not by the owner, for the spec's "hauled off it before the floor goes": the way a new building site moves what lies on it, with no hauling job. The floor work opens once no wall reaches over the part, at once for a part with none, so then they move in the first moments after the click. One may land on the floor that stays.
 - **A cut over an installed item is refused**, chosen in the build, not by the owner: until uninstalling exists, a cut whose part meets an installed item or a pending install target by its body or flat footprint reads "an item is installed there".
 - **A new foundation flush against the outer edge of a part being removed is refused while the removal is pending**, chosen in the build, not by the owner: once the floor is gone it could leave a gap narrower than pathing clearance that the clearance rule never judged. One flush against the floor that stays, touching the cut's ends, is fine.
-- **Colonists standing on the part are neither waited on nor stepped off**, chosen in the build, not by the owner, for the spec's "as build work does": a foundation's build and teardown do neither today. When the outline shrinks, a colonist standing there is on open ground.
-- **The order is a record of its own beside the foundation, not a second foundation and not a selectable thing yet**, chosen in the build, not by the owner: a removal record holds the part and the outline it leaves and an order entity carries its demolition work and its share of the materials, so no two foundations overlap and the drawing tools can refuse "being removed" from the record. The order was not selectable in this piece; it is from the [addendum of 2026-12-11](#addendum-modify-cancelling-a-removal-2026-12-11).
+- **Colonists standing on the part are neither waited on nor stepped off**, chosen in the build, not by the owner, for the spec's "as build work does": a foundation's build and teardown do neither. When the outline shrinks, a colonist standing there is on open ground.
+- **The order is a record of its own beside the foundation, not a second foundation**, chosen in the build, not by the owner: a removal record holds the part and the outline it leaves and an order entity carries its demolition work and its share of the materials, so no two foundations overlap and the drawing tools can refuse "being removed" from the record. It is selectable, as the [addendum of 2026-12-11](#addendum-modify-cancelling-a-removal-2026-12-11) says.
 - **The two refunds sum to the whole floor's**, chosen in the build, not by the owner: the part's refund is the whole floor's refund less the refund of what is left, so rounding down each half never loses a unit of material across a cut and a later demolition.
 - **Modify closes after a cut on a built foundation**, chosen in the build, not by the owner: the foundation takes no other change until the removal is done, so the tool goes and the foundation stays selected. A cut on a blueprint and an addition keep the tool open as before.
 - **A neighbour already flush against the part may still change**, chosen in the build, not by the owner: only a new touch of the part's outer edge is refused, judged as the stretch of the edge touched, so a foundation already against it keeps that stretch through any other change, or touches less of it, but may not touch more.
