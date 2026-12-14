@@ -69,6 +69,7 @@
 #include <ecs/WorkingStation.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ConstructionSystem.h>
+#include <ecs/systems/MovementSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/ThoughtSystem.h>
@@ -1931,6 +1932,9 @@ namespace world_sim {
 				<< target->target.y << "]";
 			if (const auto* velocity = m_ctx.world->getComponent<ecs::Velocity>(colonist)) {
 				out << ",\"velocity\":[" << velocity->value.x << "," << velocity->value.y << "]";
+			}
+			if (const auto* movement = m_ctx.world->tryGetSystem<ecs::MovementSystem>()) {
+				out << ",\"floorSpeedScale\":" << movement->floorSpeedScale(position);
 			}
 			out << "}";
 		}

@@ -66,7 +66,7 @@ Navigation is one persistent mesh, never rebuilt: each nav update gathers what m
 | 11 | 58 | `ConstructionSystem` | Every 30th frame: blueprint lifecycle and its goals |
 | 12 | 59 | `RoomDetectionSystem` | Rebuilds rooms when the construction version moved |
 | 13 | 60 | `AIDecisionSystem` | Route upkeep for every colonist, then a decision for each colonist whose trigger fires (see Triggers) |
-| 14 | 100 | `MovementSystem` | Steers along routes; sets Arrived at the last waypoint |
+| 14 | 100 | `MovementSystem` | Steers along routes at the mover's speed times the speed modifier of the built floor under him; sets Arrived at the last waypoint |
 | 15 | 200 | `PhysicsSystem` | Integrates velocity by game-scaled dt |
 | 16 | 250 | `CollisionSystem` | Pushes agents apart, two relaxation passes |
 | 17 | 260 | `WallCollisionSystem` | Pushes agents out of built walls |
@@ -107,7 +107,7 @@ Clocks: **F** frame count; **R** real seconds (the frame delta, unscaled, still 
 | AI route upkeep | `AIDecisionSystem::update`, before the gate | every frame per colonist; takes the answer of a ticket out; asks for a route only on a version change, an awaited-ground epoch move under `AwaitingMesh` (at most once per `kReEvalInterval`), a chain leg with no route, or the snap letting go | none | F | runs |
 | Finding a way / Re-routing label | `Task::routeWaitTicks` | counts up once per AI update while a route is out; standing he shows "Finding a way", walking his old route "Re-routing", from 10 updates on | `Task::kFindingWayTicks` 10 | F | runs |
 | Claim index rebuild | `AIDecisionSystem::ensureClaimIndex` | at the first decider of each update | none | F | runs |
-| Movement | `MovementSystem::update` | every frame | arrival 0.1 m, waypoint advance 0.15 m, speed 2 m/s (`Movement.h`) | G | runs; nothing moves |
+| Movement | `MovementSystem::update` | every frame | arrival 0.1 m, waypoint advance 0.15 m, speed 2 m/s (`Movement.h`) times a built floor's `speedModifier` | G | runs; nothing moves |
 | Physics | `PhysicsSystem::update` | every frame | none | G | integrates zero |
 | Agent collision | `CollisionSystem::update` | every frame, two passes | `kMaxAgentRadius` 0.5 m | F (a positional push per frame, no dt) | runs |
 | Wall and placed-obstacle collision | `WallCollisionSystem`, `PlacedObstacleCollisionSystem` | every frame | none | F | runs |
