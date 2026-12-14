@@ -632,15 +632,15 @@ private:
 
 	/// `<consume>`: use up the row's count of a held unit with its capability, chosen as it applies, and set the
 	/// action's context to that unit and its nutrition. False, using up nothing, when no such unit is held.
-	bool applyConsume(const ConsumeRow& row, struct Action& action, struct Inventory& inventory);
+	bool applyConsume(const ConsumeRow& row, struct Action& action, struct Inventory& inventory, const struct LowMoodEpisode* episode);
 
-	/// The held unit a `<consume>` row uses up, edible being the one capability the resolver lets it name: the first,
-	/// by name, of the pack's edible units; null when it holds none.
-	[[nodiscard]] static const std::string* heldEdibleUnit(const struct Inventory& inventory);
-
-	/// The held edible unit of `preferred` when he holds one, else heldEdibleUnit's: a `<consume>` goes on eating what it
-	/// set out to eat, and an eating after a chain's take sets out to eat what the take lifted.
-	[[nodiscard]] static const std::string* heldEdibleUnit(const struct Inventory& inventory, uint32_t preferred);
+	/// The held unit a `<consume>` row uses up, edible being the one capability the resolver lets it name: `preferred`
+	/// when he holds one, else the first, by name, of the pack's edible units; null when he holds none. A `<consume>` goes
+	/// on eating what it set out to eat, and an eating after a chain's take sets out to eat what the take lifted. Units
+	/// `episode` (his, or null) took to set down are not his food (setAsideUnits).
+	[[nodiscard]] static const std::string* heldEdibleUnit(
+		const struct Inventory& inventory, uint32_t preferred, const struct LowMoodEpisode* episode
+	);
 
 	/// The action is missing the target data a primitive acts on (its `do` set none): a warning naming the action, and
 	/// the row takes nothing.

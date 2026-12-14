@@ -644,7 +644,8 @@ namespace ecs {
 						performed.valid() && std::ranges::any_of(actionEntries.of(performed).effects, [](const EffectRow& row) {
 							return std::holds_alternative<ConsumeRow>(row);
 						});
-					const std::string* food = consumes ? heldEdibleUnit(actor.inventory, progress.takenItem) : nullptr;
+					const std::string* food =
+						consumes ? heldEdibleUnit(actor.inventory, progress.takenItem, world->getComponent<LowMoodEpisode>(actor.entity)) : nullptr;
 					progress.heldItem = food != nullptr			  ? assets::AssetRegistry::Get().getDefNameId(*food)
 										: progress.takenItem != 0 ? progress.takenItem
 																  : progress.goal.item;
@@ -1621,12 +1622,12 @@ namespace ecs {
 		} else {
 			const assets::CapabilityType capability = step.item ? step.item->capability : *step.capability;
 			// Each stack counted as it is, one definition lookup a stack and nothing allocated; a two-hand armful shows in
-			// both hands and counts once.
+			// both hands and counts once. Food is an item's property, not a capability of the thing.
+			const auto countsDefinition = [&](const assets::AssetDefinition* def, const auto& defNameId) {
+				return def != nullptr && (capability == assets::CapabilityType::Edible ? def->isEdible() : registry.hasCapability(defNameId(), capability));
+			};
 			const auto counts = [&](const ItemStack& stack) {
-				const auto* def = registry.getDefinition(stack.defName);
-				// Food is an item's property, not a capability of the thing.
-				return def != nullptr &&
-					   (capability == assets::CapabilityType::Edible ? def->isEdible() : registry.hasCapability(registry.getDefNameId(stack.defName), capability));
+				return countsDefinition(registry.getDefinition(stack.defName), [&] { return registry.getDefNameId(stack.defName); });
 			};
 			for (const ItemStack& stack : inventory.items) {
 				held += counts(stack) ? stack.quantity : 0U;
@@ -1639,7 +1640,8 @@ namespace ecs {
 			if (inventory.rightHand.has_value() && !mirrored && counts(*inventory.rightHand)) {
 				held += inventory.rightHand->quantity;
 			}
-			if (episode != nullptr && episode->takenItem != 0 && counts(ItemStack{registry.getDefName(episode->takenItem), 0})) {
+			if (episode != nullptr && episode->takenItem != 0 &&
+				countsDefinition(registry.getDefinitionById(episode->takenItem), [&] { return episode->takenItem; })) {
 				held -= std::min(held, setAsideUnits(episode, episode->takenItem));
 			}
 		}

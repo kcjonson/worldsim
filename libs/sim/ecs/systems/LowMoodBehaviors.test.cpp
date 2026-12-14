@@ -2310,9 +2310,9 @@ namespace ecs::test {
 		needAt(bob, "hunger", 40.0F);
 		world->update(0.6F);
 		EXPECT_TRUE(running(bob, "human/eat_a_meal")) << "his hoard is his own food";
-		updateUntil([&] { return world->getComponent<NeedsComponent>(bob)->get("hunger").value >= 50.0F; }, 100, 0.6F);
+		updateUntil([&] { return world->getComponent<NeedsComponent>(bob)->get("hunger").value >= 95.0F; }, 100, 0.6F);
 		EXPECT_EQ(stockOf(store, "Berry"), 25U) << "nothing more from the store";
-		EXPECT_LT(carriedOf(bob, "Berry"), 35U);
+		EXPECT_EQ(carriedOf(bob, "Berry"), 33U) << "two berries take him from 40 past 95";
 		world.reset();
 	}
 

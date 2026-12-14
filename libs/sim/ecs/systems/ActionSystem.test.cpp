@@ -16,6 +16,7 @@
 #include "../components/Action.h"
 #include "../components/Appearance.h"
 #include "../components/Inventory.h"
+#include "../components/LowMood.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../ShippedConfig.test.h"
@@ -650,6 +651,30 @@ TEST_F(ActionSystemTest, EatWhoseFoodVanishedFinishesNothing) {
 	EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 	ASSERT_EQ(heard.size(), 1U);
 	EXPECT_EQ(heard[0].moment, ActionMoment::Started);
+}
+
+// Goods a low-mood episode took to set down are not his food: holding three berries, two of them the episode's, a meal
+// from 20 eats the one and ends there, and the episode's two stay for it to set down.
+TEST_F(ActionSystemTest, AMealLeavesTheBerriesAnEpisodeSetAside) {
+	auto colonist = createColonist();
+	setupArrivedOnChain(colonist, "human/eat_a_meal", "hunger", std::nullopt, 2);
+	setNeedValue(colonist, "hunger", 20.0F);
+	auto* inventory = world->getComponent<Inventory>(colonist);
+	inventory->addItem("Berry", 3);
+	LowMoodEpisode episode;
+	episode.setsDownTaken = true;
+	episode.takenItem = assets::AssetRegistry::Get().getDefNameId("Berry");
+	episode.takenQuantity = 2;
+	world->addComponent<LowMoodEpisode>(colonist, std::move(episode));
+
+	world->update(0.1F);
+	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "human/eat"));
+	world->update(10.0F);
+
+	EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive()) << "the meal ends with only the episode's left";
+	EXPECT_EQ(inventory->getQuantity("Berry"), 2U) << "he ate exactly one";
+	EXPECT_NEAR(world->getComponent<NeedsComponent>(colonist)->get("hunger").value, 50.0F, 2.0F);
+	EXPECT_EQ(world->getComponent<LowMoodEpisode>(colonist)->takenQuantity, 2U) << "the episode's two, still its to set down";
 }
 
 // With an empty pack, the colonist harvests the food source its decision named by Memory key, even

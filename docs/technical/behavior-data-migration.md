@@ -156,7 +156,7 @@ All of it is on `main` and on this branch.
 ### Values carried over
 
 Every shipped entry reproduces the hand-written behavior and its values, as the spec's shipped tables
-give them: eating one unit a decision until hunger is above seek, carried food eaten at once, the
+give them: eating one unit a decision until hunger is above seek (since ticket 27 a meal eats to 95), carried food eaten at once, the
 strict free-before-held food rule, relief at 2, 4, and 5 s with the toilet finder's grid and weights
 and its ground fallback, Wash and Eat needing free hands, Sleep paying at its end with any bed taken
 before the ground, Craft fixed-duration and Craft, Build, and Deconstruct non-interruptable, no urgent

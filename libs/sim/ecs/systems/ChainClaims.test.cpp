@@ -4973,7 +4973,7 @@ namespace ecs::test {
 		};
 		// His meal at the bush as he set out, before the walk's first frame finds it taken.
 		noteRoutine();
-		ASSERT_TRUE(walkUntil([&] { return hunger(starving) >= 50.0F; }, noteRoutine)) << "the starving colonist ate";
+		ASSERT_TRUE(walkUntil([&] { return hunger(starving) >= 95.0F; }, noteRoutine)) << "the starving colonist ate";
 		walkUntil([] { return false; }, noteRoutine, 300);
 		EXPECT_EQ(routineMealsAtTheBush.size(), 1U) << "the routine eater never went back for the bush";
 		EXPECT_NE(foodSourceOf(routine), bushKey);
@@ -5038,6 +5038,32 @@ namespace ecs::test {
 		EXPECT_EQ(inventory.getQuantity("Berry"), 1U) << "three berries take hunger from 30 past 95, and he stops there";
 		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 5U) << "the pile untouched";
 		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, standing), 0.5F) << "he ate where he stood";
+	}
+
+	// A meal whose pack runs dry short of 95 finishes once, with what it ate, and with no food known he does not start
+	// another: one berry from 5 is 35, below seek, and the meal is over.
+	TEST_F(HungerWalkTest, AMealWhosePackRunsDryFinishesOnce) {
+		std::vector<ActionEvent> heard;
+		actions->addActionObserver([&](const ActionEvent& event) {
+			if (event.aboutDefinition == berryId) {
+				heard.push_back(event);
+			}
+		});
+		const EntityID colonist = hungryColonist({0.0F, 0.0F}, 5.0F);
+		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
+		ASSERT_TRUE(walkUntil([&] { return !heard.empty() && heard.back().moment == ActionMoment::Finished; }));
+		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Berry"), 0U);
+		EXPECT_LT(hunger(colonist), 95.0F);
+		EXPECT_GT(hunger(colonist), 30.0F) << "the one berry fed him";
+
+		walkUntil([] { return false; }, 400);
+		ASSERT_EQ(heard.size(), 2U) << "one meal, started and finished, and no other";
+		EXPECT_EQ(heard[0].moment, ActionMoment::Started);
+		EXPECT_EQ(heard[1].moment, ActionMoment::Finished);
+		EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 	}
 
 	// Every bush it knows is regrowing, so it waits on them; a storage container it knows then gains berries, and it
@@ -5221,7 +5247,7 @@ namespace ecs::test {
 
 		bool		haulEnded = false;
 		const auto	noteHauler = [&] { haulEnded |= !running(hauler, "haul_from_pile"); };
-		ASSERT_TRUE(walkUntil([&] { return hunger(starving) >= 50.0F; }, noteHauler));
+		ASSERT_TRUE(walkUntil([&] { return hunger(starving) >= 50.0F && !world->getComponent<Action>(starving)->isActive(); }, noteHauler));
 		walkUntil([&] { return haulEnded; }, noteHauler, 300);
 		EXPECT_TRUE(haulEnded);
 		EXPECT_FALSE(world->isAlive(pile) && world->getComponent<ResourceStack>(pile)->quantity > 0) << "the pile was eaten";
@@ -5240,7 +5266,7 @@ namespace ecs::test {
 		ASSERT_EQ(ecs::pickupUnitsThatFit(pack, registry, "Berry", ecs::carriedCargoMassKg(pack, registry)), 0U);
 		berryPile({4.0F, 0.0F}, 3, {colonist});
 
-		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }));
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }));
 		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Stone"), 0U) << "the stone was put away";
 	}
 
@@ -5259,7 +5285,7 @@ namespace ecs::test {
 		ASSERT_EQ(foodSourceOf(colonist), hashWorldEntity(bushPos, bushId));
 		EXPECT_GT(mealOf(colonist), 0U) << "a meal is sized whatever the pack holds";
 
-		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }));
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }));
 		EXPECT_EQ(cut, std::vector<glm::vec2>{bushPos}) << "one bush cut, once";
 	}
 
@@ -5310,7 +5336,7 @@ namespace ecs::test {
 		pack(colonist).addItem("Axe", 1);
 		berryPile({4.0F, 0.0F}, 3, {colonist});
 
-		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }));
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }));
 		EXPECT_TRUE(pack(colonist).hasItem("Axe")) << "the axe stays packed";
 		EXPECT_EQ(pack(colonist).getQuantity("Stone"), 0U);
 	}
@@ -5322,7 +5348,7 @@ namespace ecs::test {
 		pack(colonist).addItem("Axe", 1);
 		berryPile({4.0F, 0.0F}, 3, {colonist});
 
-		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }));
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }));
 		EXPECT_TRUE(holdsAxe(colonist));
 	}
 
@@ -5432,7 +5458,7 @@ namespace ecs::test {
 		berryPile({4.0F, 0.0F}, 3, {colonist});
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 
-		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; })) << "he eats";
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; })) << "he eats";
 		EXPECT_FALSE(pack(colonist).hasItem("Axe"));
 		ASSERT_TRUE(pack(colonist).belt[1].has_value());
 		EXPECT_EQ(pack(colonist).belt[1]->defName, "Axe");
@@ -5500,7 +5526,7 @@ namespace ecs::test {
 			++framesToChoose;
 		}
 		EXPECT_LE(framesToChoose, kFramesPerInterval) << "the storage container's food is his meal within one interval";
-		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }));
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F && !world->getComponent<Action>(colonist)->isActive(); }));
 	}
 
 	// A storage container holding two kinds of food hands out the same one whatever the platform's heap order: ties
@@ -5540,7 +5566,7 @@ namespace ecs::test {
 		world->addComponent<Packaged>(container, Packaged{});
 
 		std::vector<uint64_t> containerTasks;
-		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }, [&] {
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }, [&] {
 			const Task& task = *getTask(colonist);
 			if (task.isActive() && mealStorageOf(colonist) == static_cast<uint64_t>(container) &&
 				std::find(containerTasks.begin(), containerTasks.end(), task.instanceId) == containerTasks.end()) {
@@ -5574,7 +5600,7 @@ namespace ecs::test {
 		};
 		// His trip to the storage container as he set out, before the walk's first frame finds its berry taken.
 		noteContainerTrip();
-		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }, noteContainerTrip));
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }, noteContainerTrip));
 		EXPECT_EQ(containerBerries(container), 0U);
 		EXPECT_GT(hunger(starving), 5.0F) << "the starving one ate the berry";
 		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 1U) << "he ate a meal of three from the pile";
@@ -5595,7 +5621,7 @@ namespace ecs::test {
 		ASSERT_EQ(foodSourceOf(colonist), pileKey) << "a stale pile is still worth a look";
 
 		std::vector<uint64_t> pileTasks;
-		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }, [&] {
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }, [&] {
 			const Task& task = *getTask(colonist);
 			if (task.isActive() && foodSourceOf(colonist) == pileKey && std::find(pileTasks.begin(), pileTasks.end(), task.instanceId) == pileTasks.end()) {
 				pileTasks.push_back(task.instanceId);

@@ -204,9 +204,9 @@ namespace ecs {
 			if (const auto* restore = std::get_if<RestoreRow>(&row)) {
 				payRestore(index, *restore, restoredAmount(*restore, action.context), action, actor.needs);
 			} else if (const auto* consume = std::get_if<ConsumeRow>(&row)) {
-				took = applyConsume(*consume, action, actor.inventory);
-				if (auto* episode = took ? world->getComponent<LowMoodEpisode>(actor.entity) : nullptr;
-					episode != nullptr && episode->takenItem != 0 && episode->takenItem == action.context.consumedDefNameId) {
+				auto* episode = world->getComponent<LowMoodEpisode>(actor.entity);
+				took = applyConsume(*consume, action, actor.inventory, episode);
+				if (took && episode != nullptr && episode->takenItem != 0 && episode->takenItem == action.context.consumedDefNameId) {
 					episode->ateTaken = true;
 				}
 			} else if (const auto* take = std::get_if<TakeRow>(&row)) {
