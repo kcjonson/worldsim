@@ -137,6 +137,15 @@ namespace assets {
 				report.add(Severity::Error, defName, "surface", "Another ground def already paints this surface", claimed.first->second + " and " + defName);
 			}
 
+			if (const pugi::xml_node speedNode = assetDef.child("speedModifier")) {
+				const double speedModifier = speedNode.text().as_double(0.0);
+				if (!std::isfinite(speedModifier) || speedModifier <= 0.0) {
+					report.add(
+						Severity::Error, defName, "speedModifier", "speedModifier must be positive (1.0 = no change)", speedNode.text().as_string()
+					);
+				}
+			}
+
 			const bool	 svgDef = isSimpleAssetType(assetDef.child("assetType").text().as_string());
 			const auto	 svgNodes = assetDef.children("svgPath");
 			const size_t svgCount = static_cast<size_t>(std::distance(svgNodes.begin(), svgNodes.end()));
@@ -446,7 +455,7 @@ namespace assets {
 				if (isGroundRole(role)) {
 					validateGroundDef(assetDef, defName, assetFolder, groundSurfaceToDef, groundLayerSizes, report);
 				} else {
-					for (const char* field : {"surface", "period", "pixelsPerMeter", "rotate", "macro", "seedGroup", "transition"}) {
+					for (const char* field : {"surface", "period", "pixelsPerMeter", "rotate", "macro", "seedGroup", "transition", "speedModifier"}) {
 						if (assetDef.child(field)) {
 							report.add(Severity::Warning, defName, field, std::string("<") + field + "> is only read for role ground; it has no effect", fileCtx);
 						}

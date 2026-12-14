@@ -6,6 +6,7 @@
 #include "assets/MemoryConfig.h"
 #include "assets/MoodConfig.h"
 #include "assets/PriorityConfig.h"
+#include "assets/TerrainConfig.h"
 
 #include <cassert>
 
@@ -18,6 +19,7 @@ namespace assets {
 		ConstructionRegistry::Get().clear();
 		MoodConfig::Get().clear();
 		MemoryConfig::Get().clear();
+		TerrainConfig::Get().clear();
 		ConfigValidator::clearErrors();
 
 		const auto loadFailure = [](const std::filesystem::path& file, const std::vector<std::string>& problems = {}) {
@@ -75,6 +77,11 @@ namespace assets {
 		const std::filesystem::path memory = configFileName(human.memory.front(), human.folder);
 		if (!MemoryConfig::Get().loadFromFile(human.folder, memory)) {
 			return loadFailure(memory, MemoryConfig::Get().problems());
+		}
+
+		const std::filesystem::path terrain = std::filesystem::path("terrain") / "terrain.xml";
+		if (!TerrainConfig::Get().loadFromFile(configRoot, terrain)) {
+			return loadFailure(terrain, TerrainConfig::Get().problems());
 		}
 
 		if (ConfigValidator::validateAll()) {

@@ -8,6 +8,7 @@
     <label>Dirt</label>
     <role>ground</role>
     <surface>Dirt</surface>
+    <speedModifier>1.00</speedModifier>
     <assetType>procedural</assetType>
     <generator>
       <scriptPath>@shared/ground_bare.lua</scriptPath>

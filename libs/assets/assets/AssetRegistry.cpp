@@ -364,6 +364,7 @@ namespace assets {
 
 			ground.periodMeters	  = defNode.child("period").text().as_float(ground.periodMeters);
 			ground.pixelsPerMeter = defNode.child("pixelsPerMeter").text().as_uint(ground.pixelsPerMeter);
+			ground.speedModifier  = defNode.child("speedModifier").text().as_float(ground.speedModifier);
 			ground.seedGroup	  = defNode.child_value("seedGroup");
 			if (ground.seedGroup.empty()) {
 				ground.seedGroup = def.defName;

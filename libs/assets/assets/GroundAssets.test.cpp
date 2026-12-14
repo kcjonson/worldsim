@@ -84,6 +84,7 @@ TEST(GroundAssetTest, DefaultsApplyWhenOnlySurfaceIsGiven) {
 	EXPECT_EQ(def->ground.pixelsPerMeter, 64U);
 	EXPECT_EQ(def->ground.rotate, GroundRotate::Free);
 	EXPECT_EQ(def->variantCount, 8U);
+	EXPECT_FLOAT_EQ(def->ground.speedModifier, 1.0F);
 	EXPECT_FLOAT_EQ(def->ground.macro.amplitude, 0.0F);
 	EXPECT_EQ(def->ground.macro.dry, glm::vec3(1.0F));
 	EXPECT_EQ(def->ground.macro.lush, glm::vec3(1.0F));
@@ -95,7 +96,7 @@ TEST(GroundAssetTest, EveryFieldParses) {
 	const AssetDefinition* def = loadGround(
 		t,
 		"<surface>GrassTall</surface><period>2</period><pixelsPerMeter>128</pixelsPerMeter><rotate>quarter</rotate>"
-		"<variantCount>12</variantCount>"
+		"<variantCount>12</variantCount><speedModifier>0.75</speedModifier>"
 		"<macro><dry>0.9,0.8,0.6</dry><lush>0.5,0.9,0.4</lush><amplitude>0.2</amplitude><wavelengths>120,30</wavelengths></macro>"
 	);
 	ASSERT_NE(def, nullptr);
@@ -106,6 +107,7 @@ TEST(GroundAssetTest, EveryFieldParses) {
 	EXPECT_EQ(def->ground.pixelsPerMeter, 128U);
 	EXPECT_EQ(def->ground.rotate, GroundRotate::Quarter);
 	EXPECT_EQ(def->variantCount, 12U);
+	EXPECT_FLOAT_EQ(def->ground.speedModifier, 0.75F);
 	EXPECT_EQ(def->ground.macro.dry, glm::vec3(0.9F, 0.8F, 0.6F));
 	EXPECT_EQ(def->ground.macro.lush, glm::vec3(0.5F, 0.9F, 0.4F));
 	EXPECT_FLOAT_EQ(def->ground.macro.amplitude, 0.2F);

@@ -7,6 +7,7 @@
 #include "assets/MemoryConfig.h"
 #include "assets/MoodConfig.h"
 #include "assets/PriorityConfig.h"
+#include "assets/TerrainConfig.h"
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -445,10 +446,28 @@ TEST_F(WorkConfigTest, ConfigValidator_MemoryWindowMustBeAPositiveNumber) {
 	}
 }
 
+TEST_F(WorkConfigTest, ConfigValidator_WadingSpeedModifierMustBePositive) {
+	const auto validFor = [this](const std::string& modifier) {
+		TerrainConfig config;
+		EXPECT_TRUE(loadTemp(
+			config, writeTempFile("<Terrain><wadingSpeedModifier>" + modifier + "</wadingSpeedModifier></Terrain>", ".xml")
+		)) << modifier;
+		ConfigValidator::clearErrors();
+		return ConfigValidator::validateTerrain(config);
+	};
+	EXPECT_TRUE(validFor("0.5"));
+	EXPECT_FALSE(validFor("0"));
+	EXPECT_FALSE(validFor("-0.5"));
+
+	TerrainConfig config;
+	EXPECT_FALSE(loadTemp(config, writeTempFile("<Terrain/>", ".xml"))) << "the wading pace is required";
+}
+
 TEST_F(WorkConfigTest, LoadWorkConfig_ShippedValuesArePinned) {
 	ASSERT_TRUE(loadWorkConfig(shippedConfigRoot(), shippedHuman()).empty());
 
 	EXPECT_EQ(MemoryConfig::Get().recentSightingGameMinutes(), 30.0F);
+	EXPECT_EQ(TerrainConfig::Get().wadingSpeedModifier(), 0.5F);
 	// Bumping is the low_mood rung's alone, so a mood episode bumps and nothing else does.
 	const PriorityConfig& priorities = PriorityConfig::Get();
 	for (uint8_t rung = 0; rung < priorities.rungs().size(); ++rung) {

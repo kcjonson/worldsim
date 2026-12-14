@@ -85,6 +85,7 @@
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/TerrainPolygonQuery.h>
+#include <world/chunk/TerrainSpeeds.h>
 #include <world/rendering/NightShade.h>
 #include <world/rendering/WallView.h>
 
@@ -1274,7 +1275,8 @@ namespace world_sim {
 			const world::ChunkTerrainPolygons& polygons = chunk->terrainPolygons();
 			const world::TerrainPolygonQuery   query(polygons);
 			const double					   toWaterMm = query.distanceToWaterMm(mm, kShoreSearchMm);
-			out << ",\"chunk\":true,\"inWater\":" << flag(query.isInsideWater(mm)) << ",\"toWaterM\":";
+			out << ",\"chunk\":true,\"surface\":\"" << world::surfaceToString(world::drawnSurfaceAt(*chunk, point))
+				<< "\",\"inWater\":" << flag(query.isInsideWater(mm)) << ",\"toWaterM\":";
 			if (std::isfinite(toWaterMm)) {
 				out << toWaterMm / 1000.0;
 			} else {

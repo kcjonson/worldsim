@@ -1,7 +1,8 @@
 #pragma once
 
 // Work configuration: the arbitration file (the ladder and priority tuning) from arbitration/, construction,
-// and mood and memory from the human's folder, loaded into their registries and cross-validated.
+// mood and memory from the human's folder, and the terrain tuning from terrain/, loaded into their registries
+// and cross-validated.
 
 #include "assets/CreatureConfigFiles.h"
 
@@ -11,10 +12,11 @@
 
 namespace assets {
 
-	/// Clears the work-config registries and loads them from configRoot (the folder holding arbitration/ and
-	/// construction/) and the mood and memory config from `human`'s one <Mood> and one <Memory> file, in
-	/// dependency order, then cross-validates them. `human` must have no errors and its one <Mood> and one
-	/// <Memory> file (asserted): a caller with a broken human folder reports its errors and loads nothing.
+	/// Clears the work-config registries and loads them from configRoot (the folder holding arbitration/,
+	/// construction/, and terrain/terrain.xml) and the mood and memory config from `human`'s one <Mood> and
+	/// one <Memory> file, in dependency order, then cross-validates them. `human` must have no errors and its
+	/// one <Mood> and one <Memory> file (asserted): a caller with a broken human folder reports its errors and
+	/// loads nothing.
 	/// Returns every error found; an empty list means the configuration is loaded and valid.
 	[[nodiscard]] std::vector<std::string> loadWorkConfig(const std::filesystem::path& configRoot, const CreatureConfigFiles& human);
 

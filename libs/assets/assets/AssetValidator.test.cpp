@@ -366,6 +366,15 @@ TEST(AssetValidatorTest, GroundPeriodMustDivideTheChunk) {
 	EXPECT_TRUE(hasIssue(validateGround("<surface>Grass</surface><period>-4</period>"), Severity::Error, "period"));
 }
 
+TEST(AssetValidatorTest, GroundSpeedModifierMustBePositive) {
+	EXPECT_EQ(validateGround("<surface>Grass</surface><speedModifier>0.75</speedModifier>").errorCount(), 0);
+	for (const char* bad : {"0", "-0.5", "inf", "slow"}) {
+		EXPECT_TRUE(hasIssue(
+			validateGround(std::string("<surface>Grass</surface><speedModifier>") + bad + "</speedModifier>"), Severity::Error, "speedModifier"
+		)) << bad;
+	}
+}
+
 TEST(AssetValidatorTest, GroundPeriodMustFillWholePixels) {
 	// 1/32 m at 16 px/m is half a pixel, so the layer would have no whole size.
 	const ValidationReport r = validateGround("<surface>Grass</surface><period>0.03125</period><pixelsPerMeter>16</pixelsPerMeter>");

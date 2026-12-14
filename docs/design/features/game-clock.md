@@ -83,7 +83,7 @@ Everything a colonist does, needs, feels and grows runs on honest game time, aut
 
 Walking is the one thing that does not run on honest game time, as in every colony sim. At the clock rate a real walking pace would cross 80 m in a real second, so movement keeps its on-screen speed: 2 m a real second at 1x, which is 2 m a game minute. A 100 m walk takes about 50 real seconds and so about 50 game minutes on the clock.
 
-The game hides the mismatch rather than fixing it: no walk is ever shown with a duration, and the task list shows what a colonist is doing, not when he'll arrive. RimWorld (about 15 to 20 times slower than a real walk on its clock) and Stardew run the same way, and players notice it only on large maps. Movement speed is authored as that on-screen speed, separate from the clock rate, so tuning one never changes the other.
+The game hides the mismatch rather than fixing it: no walk is ever shown with a duration, and the task list shows what a colonist is doing, not when he'll arrive. RimWorld (about 15 to 20 times slower than a real walk on its clock) and Stardew run the same way, and players notice it only on large maps. Movement speed is authored as that on-screen speed, separate from the clock rate, so tuning one never changes the other. The 2 m is on ground of modifier 1 (Dirt); the ground under a mover scales it, from 0.50 wading a stream to 1.05 on Rock and 1.15 on a Wood floor ([Biome ground covers](./game-view/biome-ground-covers.md#movement-speed-modifiers)).
 
 ## Colonists keep a 24-hour body
 
@@ -128,7 +128,7 @@ The game's orbit starts where the player left the [orbital position slider](./se
 |---|---|---|
 | Clock rate (`kClockRate`) | 60 game seconds per real second at 1x | the game clock and everything on game time |
 | Speeds | 0, 1x, 3x, 10x | the speed controls |
-| Walking speed | 2 m per real second at 1x | movement only, independent of the clock rate |
+| Walking speed | 2 m per real second at 1x on ground of modifier 1, times the ground's modifier elsewhere | movement only, independent of the clock rate |
 | Body day | about 24 hours: 16 awake, 8 asleep | the Energy need's drain and refill |
 
 Day length, daylight, year length and seasons are not tuning: they come from the planet.

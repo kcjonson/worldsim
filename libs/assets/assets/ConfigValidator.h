@@ -12,6 +12,7 @@
 namespace assets {
 
 class MemoryConfig;
+class TerrainConfig;
 class MoodConfig;
 struct PatternsRead;
 struct RenderingConfig;
@@ -63,10 +64,14 @@ class ConfigValidator {
     /// @return true if valid
     static bool validateMemory(const MemoryConfig& config);
 
+    /// Validate a terrain config: a positive wading speed modifier.
+    /// @return true if valid
+    static bool validateTerrain(const TerrainConfig& config);
+
     // --- Full Validation ---
 
     /// Validate all registries (call after all configs loaded).
-    /// Includes construction, mood, and memory config if they have been loaded.
+    /// Includes construction, mood, memory, and terrain config if they have been loaded.
     /// @return true if all valid
     static bool validateAll();
 

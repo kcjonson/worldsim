@@ -94,7 +94,7 @@ Same tile:
 - Variation: Coverage density, health, color shifts
 
 **Gameplay Properties**:
-- Movement: Normal speed (1.0x)
+- Movement: 0.97x (GrassShort) to 0.88x (GrassTall); see [Movement speed modifiers](#movement-speed-modifiers)
 - Traversability: Fully passable
 - Building: Excellent foundation
 
@@ -125,7 +125,7 @@ Same tile:
 - Variation: Leaf type (deciduous vs coniferous), moss coverage
 
 **Gameplay Properties**:
-- Movement: Slightly slow (0.9x, soft ground)
+- Movement: the surface under it decides; see [Movement speed modifiers](#movement-speed-modifiers)
 - Traversability: Fully passable
 - Building: Good (clear trees first)
 
@@ -154,7 +154,7 @@ Same tile:
 - Variation: Soil composition (clay/loam/sand), moisture, compaction
 
 **Gameplay Properties**:
-- Movement: Normal speed (1.0x)
+- Movement: Dirt 1.00x (normal), Mud 0.55x
 - Traversability: Fully passable
 - Building: Good
 
@@ -184,7 +184,7 @@ Same tile:
 - Variation: Grain size, wetness, ripple patterns
 
 **Gameplay Properties**:
-- Movement: Slower (0.7x, soft shifting surface)
+- Movement: 0.75x (soft shifting surface)
 - Traversability: Passable but difficult
 - Building: Poor (requires foundations)
 
@@ -213,7 +213,7 @@ Same tile:
 - Variation: Rock type, weathering, crack patterns
 
 **Gameplay Properties**:
-- Movement: Normal (1.0x) on flat rock, impassable on cliffs/boulders
+- Movement: 1.05x on flat rock, impassable on cliffs/boulders
 - Traversability: Formation-dependent
 - Building: Excellent if flat, impossible on cliffs
 
@@ -244,7 +244,7 @@ Same tile:
 - Variation: Water visibility, vegetation density
 
 **Gameplay Properties**:
-- Movement: Very slow (0.4x, trudging through water/muck)
+- Movement: Mud 0.55x (trudging through muck)
 - Traversability: Passable but difficult
 - Building: Impossible (unstable ground)
 
@@ -273,7 +273,7 @@ Same tile:
 - Variation: Clarity, depth, wave patterns
 
 **Gameplay Properties**:
-- Movement: Slow (0.5x shallow, wading) to impassable (deep)
+- Movement: 0.50x wading a fordable stream, impassable deeper
 - Traversability: Depth-dependent
 - Building: Impossible (except docks at edge)
 
@@ -385,17 +385,22 @@ Natural ecotone appearance
 
 ### Movement Speed Modifiers
 
-- **Grass**: 1.0x (normal)
-- **Forest Floor**: 0.9x (slightly soft)
-- **Dirt**: 1.0x (normal)
-- **Sand**: 0.7x (slow, shifting)
-- **Rock**: 1.0x (if flat), 0.0x (impassable if cliff)
-- **Wetland**: 0.4x (very slow, trudging)
-- **Shallow Water**: 0.5x (wading)
-- **Deep Water**: 0.0x (impassable)
+Every mover walks at his own speed times the modifier of the ground under him, which is what the player sees there: inside the waterline he wades, and elsewhere he walks at the pace of the surface drawn under him, the same wobbly edge the ground is painted with, with no blending between surfaces. A built floor wins over whatever is under it: a Wood floor laid over Sand walks at the floor's 1.15, and a floor whose modifier is 1 walks at 1.
 
-**Blended Tiles**: Interpolate modifiers
-- 80% grass (1.0x) + 20% wetland (0.4x) = 0.88x speed
+| Surface | Modifier |
+|---------|----------|
+| Rock | 1.05 |
+| Dirt | 1.00 |
+| GrassShort | 0.97 |
+| Grass | 0.95 |
+| GrassMeadow | 0.92 |
+| GrassTall | 0.88 |
+| Sand | 0.75 |
+| Snow | 0.65 |
+| Mud | 0.55 |
+| Water, wading a fordable stream | 0.50 |
+
+Each land surface's modifier is its ground def's `<speedModifier>` (`assets/world/ground`). Water has no ground def; a mover only stands inside the waterline where a stream is shallow enough to wade, and that pace is `<wadingSpeedModifier>` in `assets/config/terrain/terrain.xml`. Deeper water is impassable. Route choice does not weigh the ground: a route is the shortest, not the quickest.
 
 ### Building Suitability
 

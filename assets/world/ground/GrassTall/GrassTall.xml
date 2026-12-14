@@ -8,6 +8,7 @@
     <label>GrassTall</label>
     <role>ground</role>
     <surface>GrassTall</surface>
+    <speedModifier>0.88</speedModifier>
     <seedGroup>grass</seedGroup>
     <assetType>procedural</assetType>
     <generator>

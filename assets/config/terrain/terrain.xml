@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Terrain tuning that belongs to no ground def. Each land surface's walking speed is its ground
+  def's <speedModifier> (assets/world/ground); water has no ground def, so its pace is here.
+    wadingSpeedModifier - every mover's walking speed multiplier while he wades a fordable stream
+                          (1.0 = normal, must be positive)
+  A built floor's modifier wins over this, as over any ground. See
+  /docs/design/features/game-view/biome-ground-covers.md (Movement speed modifiers).
+-->
+<Terrain>
+  <wadingSpeedModifier>0.50</wadingSpeedModifier>
+</Terrain>
