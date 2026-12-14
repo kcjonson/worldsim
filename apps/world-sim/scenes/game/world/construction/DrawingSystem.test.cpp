@@ -5186,9 +5186,7 @@ TEST_F(DrawingCutCornerTest, ACutCornerBuildsFromTheStandingWallOrWithLongerLegs
 	const std::string			   tooClose = construction::validationReason(construction::ValidationCode::WallClearanceTooSmall);
 	for (const double degrees : {0.0, 28.7}) {
 		const auto restart = [&](glm::vec2 standingTo) {
-			drawing = std::make_unique<world_sim::DrawingSystem>(
-				world_sim::DrawingSystem::Args{.world = &seen.world, .camera = &seen.camera, .navigation = nullptr, .callbacks = {}}
-			);
+			restartDrawing();
 			setUpRoom(degrees, northWest, standingTo);
 		};
 		for (const float leg : {0.6F, 0.8F, 0.9F, 1.0F}) {
@@ -5234,9 +5232,7 @@ TEST_F(DrawingWallChainTest, AShortStubHoversGreenDrawnEitherWay) {
 			 return glm::vec2{along * std::cos(turn) - across * std::sin(turn), along * std::sin(turn) + across * std::cos(turn)};
 		};
 		for (const bool intoTheWall : {true, false}) {
-			drawing = std::make_unique<world_sim::DrawingSystem>(
-				world_sim::DrawingSystem::Args{.world = &seen.world, .camera = &seen.camera, .navigation = nullptr, .callbacks = {}}
-			);
+			restartDrawing();
 			const construction::FoundationId host = hostFoundation(*drawing);
 			const glm::vec2					 wallStart = at(-8.0F, 0.0F);
 			const glm::vec2					 wallEnd = at(8.0F, 0.0F);

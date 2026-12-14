@@ -335,7 +335,7 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 293. Move to (-5.86, -33.256): `verdict.valid` is true. Click.
 294. Move to (-1.736, -30.887): `verdict.valid` is true. Click.
 295. Move to (-4.1, -26.709): `verdict.valid` is true. Click: a toast reads "Wall placed" with "4 segments (Wood)".
-296. Press Esc until `tool` is `none`.
+296. Press Esc until `tool` is `none`: `?what=construction` lists four new walls, each `Blueprint`, on the foundation, one along each of its edges, the last ending where the first starts.
 297. Open the Menu, then Settings, pick Freeform with helpers, then Back and Resume.
 298. Pick Build, then Foundation, then Rectangle in the strip's picker: `settings.foundationTool` is `Rectangle`. Press Esc until `tool` is `none`.
 

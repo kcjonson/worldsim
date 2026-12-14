@@ -52,7 +52,7 @@ namespace world_sim::testing {
 			seen.camera.setZoom(kDrawingZoom);
 			restartDrawing();
 		}
-		// A new drawing tool over the same seen world, its toasts collected afresh.
+		// The tool reads the drawing settings when it is made, so a test that changes them starts a new one.
 		void restartDrawing() {
 			toasts.clear();
 			drawing = std::make_unique<world_sim::DrawingSystem>(world_sim::DrawingSystem::Args{
