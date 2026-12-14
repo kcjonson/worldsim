@@ -47,6 +47,7 @@
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
+#include <world/chunk/TerrainSpeeds.h>
 #include <world/rendering/ChunkRenderer.h>
 #include <world/rendering/EntityRenderer.h>
 #include <world/rendering/NightShade.h>
@@ -57,9 +58,11 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/DetailLevels.h>
+#include <assets/GroundSpeedModifiers.h>
 #include <assets/MemoryConfig.h>
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
+#include <assets/TerrainConfig.h>
 #include <assets/placement/AsyncChunkProcessor.h>
 #include <assets/placement/PlacementExecutor.h>
 
@@ -1391,6 +1394,7 @@ namespace {
 			needLevels = {};
 			entries = {};
 			m_placementExecutor.reset();
+			m_terrainSpeeds.reset();
 			m_chunkManager.reset();
 			m_camera.reset();
 			m_visibilityCover.reset();
@@ -1572,6 +1576,13 @@ namespace {
 			// the camera has no say in it.
 			auto& navSystem = ecsWorld->getSystem<ecs::NavigationSystem>();
 			navSystem.setChunkManager(m_chunkManager.get());
+
+			// Every mover walks at the terrain's pace where no built floor is; each surface's modifier is resolved here,
+			// once, from the ground defs, and the wading pace comes from the terrain config.
+			m_terrainSpeeds = std::make_unique<world::TerrainSpeeds>(
+				*m_chunkManager, assets::groundSpeedModifiers(assetRegistry), assets::TerrainConfig::Get().wadingSpeedModifier()
+			);
+			ecsWorld->getSystem<ecs::MovementSystem>().setTerrainSpeeds(m_terrainSpeeds.get());
 			navSystem.setPlacementData(m_placementExecutor.get(), &m_processedChunks);
 
 			// Tier-3 placed-obstacle safety net gathers placed colliders locally each frame.
@@ -2415,6 +2426,7 @@ namespace {
 		}
 
 		std::unique_ptr<world::ChunkManager>		 m_chunkManager;
+		std::unique_ptr<world::TerrainSpeeds>		 m_terrainSpeeds; // reads m_chunkManager, so declared after it
 		std::unique_ptr<world::WorldCamera>			 m_camera;
 		glm::vec2									 m_spawnPosition{0.0F, 0.0F};
 		// The movers handed to the chunk manager each frame; a member so the frame reuses its storage.

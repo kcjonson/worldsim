@@ -137,13 +137,13 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 95. Draw a second the same way with `pts=45,54.05;47.5,54.05`, across where the cut will run.
 96. Draw a third the same way with `pts=41,56;44,56`, where the cut will not reach.
 97. Put a door on the second (`/api/dev/opening?pt=46.25,54.05&type=Door&built=0`): `?what=construction` lists it as `Blueprint`.
-98. Supply every site (`/api/dev/give?material=Wood&n=5000&where=site`): CUT_ID reads `"required":{"Wood":128}`, `"delivered":{"Wood":128}` and `"workTotal":768`, and each wall and the door holds its `required` too.
+98. Supply every site (`/api/dev/give?material=Wood&n=5000&where=site`): CUT_ID reads `"required":{"Wood":128}`, `"delivered":{"Wood":128}` and `"workTotal":34560`, and each wall and the door holds its `required` too.
 99. Stop time (`/api/dev/time?speed=0`) and click CUT_ID at (46, 57), clear of its trees: its panel reads "Materials: 128/128 Wood".
 100. Pick Modify, then the Subtract card.
 101. Click (44, 50) on the south edge, then (44, 54).
 102. Move to (48, 54), on the east edge: `status.hint` reads "Cancels 2 wall blueprints, 1 door", `status.areaDeltaSquareMeters` is -16.000, the strip shows the same words in amber, and `/api/ui/lint` reads `"count":0`.
 103. Click: a toast reads "Foundation reshaped: area removed", CUT_ID reads `"area":48`, the walls at y 51 and y 54.05 and the door are gone from `?what=construction`, and the wall at y 56 is still there.
-104. CUT_ID reads `"required":{"Wood":96}`, `"delivered":{"Wood":96}` and `"workTotal":576`, its phase is unchanged, and its panel reads "Materials: 96/96 Wood".
+104. CUT_ID reads `"required":{"Wood":96}`, `"delivered":{"Wood":96}` and `"workTotal":25920`, its phase is unchanged, and its panel reads "Materials: 96/96 Wood".
 105. Wood piles lie on the ground the cut took, between x 44 and 48 and between y 50 and 54 (the 32 the smaller floor no longer needs, and what the walls and the door held), and none on what is left of CUT_ID.
 106. Pick the Add card and move to (48, 56), on the east edge: `status.hint` reads "materials already delivered", and a click there places no point.
 107. Set Interface size to 70% (Menu, Settings, 70%, Back, Resume).
@@ -155,10 +155,10 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 113. Click the wall at (44.75, 63): its panel shows.
 114. Cut its ground away (`/api/dev/foundation-modify?id=PANEL_ID&pts=43,62;43,64.5;46,64.5&subtract=1`): the wall is gone from `?what=construction` and its panel closes.
 115. Click BUILT_ID at (43, 43), pick Modify and the Subtract card, and move to (43, 40): `verdict.valid` is true. Press Esc until `tool` is `none`.
-116. Make a 4 m by 4 m foundation blueprint on open ground near the colonist (`/api/dev/ground` reads `buildable` true at its corners), note its id, WORK_ID, and supply it (step 98's `give`): it reads `"workTotal":192`.
+116. Make a 4 m by 4 m foundation blueprint on open ground near the colonist (`/api/dev/ground` reads `buildable` true at its corners), note its id, WORK_ID, and supply it (step 98's `give`): it reads `"workTotal":8640`.
 117. Run time (`/api/dev/time?speed=3`) until WORK_ID reads `UnderConstruction` and its `workDone` is between 20% and 80% of `workTotal`, then stop it (`speed=0`). Note `workDone`.
 118. Select WORK_ID, pick Modify and the Subtract card, and click the middle of its south edge, its centre, then the middle of its east edge: a toast reads "Foundation reshaped: area removed".
-119. WORK_ID reads `"area":12`, `"workTotal":144`, `workDone` three quarters of step 117's (the same fraction of the total), and `UnderConstruction`.
+119. WORK_ID reads `"area":12`, `"workTotal":6480`, `workDone` three quarters of step 117's (the same fraction of the total), and `UnderConstruction`.
 120. Press Esc until `tool` is `none`, run time (`speed=3`) until WORK_ID reads `Built`: it is built at `"area":12`.
 121. Make a rotated foundation, ROOM: `/api/dev/foundation?pts=-38.221,-18.561;-35.921,-22.545;-30.508,-19.420;-32.808,-15.436&material=Wood`.
 122. Make its neighbour, `/api/dev/foundation?pts=-21.342,-22.545;-21.342,-27.145;-18.242,-27.145;-12.542,-22.545;-16.122,-18.109&material=Wood`, note its id, NEXT_ID, and wall it: `/api/dev/walls?pts=-18.278,-27.043;-12.685,-22.53;-16.136,-18.254;-21.24,-22.592;-21.24,-27.043&material=Wood&thickness=Standard&host=<NEXT_ID>&built=0&close=1`. Its west wall is 4.451 m, a little longer than the 4.397 m between ROOM's inset corners along its short edge.

@@ -6,6 +6,7 @@
 #include "assets/MemoryConfig.h"
 #include "assets/MoodConfig.h"
 #include "assets/PriorityConfig.h"
+#include "assets/TerrainConfig.h"
 
 #include <cedar/utils/Log.h>
 
@@ -47,6 +48,16 @@ bool ConfigValidator::validateMemory(const MemoryConfig& config) {
 
     if (!std::isfinite(config.recentSightingGameMinutes()) || config.recentSightingGameMinutes() <= 0.0F) {
         addError(source, "RecentSighting gameMinutes must be a positive number", "Set <RecentSighting gameMinutes=\"...\"/>");
+        return false;
+    }
+    return true;
+}
+
+bool ConfigValidator::validateTerrain(const TerrainConfig& config) {
+    const float wading = config.wadingSpeedModifier();
+    if (!std::isfinite(wading) || wading <= 0.0F) {
+        addError("Terrain", "wadingSpeedModifier must be positive, got " + std::to_string(wading),
+                 "Set <wadingSpeedModifier> to a positive value (1.0 = no change)");
         return false;
     }
     return true;
@@ -733,6 +744,11 @@ bool ConfigValidator::validateAll() {
 
     if (MemoryConfig::Get().loaded() && !validateMemory(MemoryConfig::Get())) {
         LOG_ERROR(Engine, "Memory config validation failed");
+        valid = false;
+    }
+
+    if (TerrainConfig::Get().loaded() && !validateTerrain(TerrainConfig::Get())) {
+        LOG_ERROR(Engine, "Terrain config validation failed");
         valid = false;
     }
 

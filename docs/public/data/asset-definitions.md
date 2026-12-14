@@ -258,6 +258,7 @@ Read only when role is Ground. A ground def has no `<placement>` biome rules.
 | pixelsPerMeter | integer | pixels per metre | 64 | power of two, 16 to 512 | no | Bake density. |
 | rotate | enum | - | free | free, quarter, none, mirror | no | How the shader may rotate a tile. The first letter may be capitalised. Unknown text reads as free. |
 | seedGroup | string | - | defName | - | no | Defs sharing a group share generator seeds. |
+| speedModifier | number | multiplier | 1.0 | above 0 | no | Every mover's walking speed multiplier on this surface, 1.0 for no change. A built floor's modifier wins over it. Water's, for wading a fordable stream, is `wadingSpeedModifier` in `config/terrain/terrain.xml`. |
 | transition | element | - | - | - | no | Edge band against a lower surface, below. |
 | macro | element | - | - | - | no | Low-frequency tint, below. |
 
@@ -453,6 +454,7 @@ The asset validator adds these checks, and reports the tree messages above as er
 | `Another ground def already paints this surface` | Two ground defs share a surface. |
 | `pixelsPerMeter must be a power of two from 16 to 512` | pixelsPerMeter is another value. |
 | `period must divide 512 (meters) exactly so tiles line up across chunks` | period does not divide 512. |
+| `speedModifier must be positive (1.0 = no change)` | speedModifier is zero, negative, infinite, or not a number. |
 | `Unknown rotate; the loader treats it as free` | A warning for an unknown rotate. |
 | `Ground defs are never placed in the world; remove the <biome> rules` | A ground def has biome rules. |
 | `Unknown assetType; the loader treats it as Procedural` | A warning. |

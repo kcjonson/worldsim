@@ -8,6 +8,10 @@ namespace construction {
 	class ConstructionWorld;
 }
 
+namespace world {
+	class TerrainSpeeds;
+}
+
 namespace ecs {
 
 /// Processes entities with MovementTarget to set their velocity.
@@ -22,15 +26,18 @@ public:
     [[nodiscard]] int priority() const override { return 100; }
     [[nodiscard]] const char* name() const override { return "Movement"; }
 
-    /// The construction world answers the built floor under a mover, today the only ground that changes his
-    /// speed. Without one every mover walks at his own speed.
+    /// The construction world answers the built floor under a mover, the terrain the ground where there is none.
+    /// Without either, every mover walks at his own speed.
     void setConstructionWorld(const construction::ConstructionWorld* world) { constructionWorld = world; }
+    void setTerrainSpeeds(const world::TerrainSpeeds* speeds) { terrainSpeeds = speeds; }
 
-    /// The speed scale of the ground at `position`: a built floor's modifier, 1 everywhere else.
+    /// The speed scale of the ground at `position`: a built floor's modifier where one is, whatever is under it,
+    /// else the terrain's.
     [[nodiscard]] float groundSpeedScale(glm::vec2 position) const;
 
 private:
     const construction::ConstructionWorld* constructionWorld = nullptr;
+    const world::TerrainSpeeds*            terrainSpeeds = nullptr;
 };
 
 }  // namespace ecs

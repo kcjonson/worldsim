@@ -19,5 +19,5 @@ Build `world-sim` (RelWithDebInfo), launch it with `--background --no-settings` 
 6. Teleport Bob 1 m south of the trunk (`...teleport?colonist=<BID>&to=<TX>,<TY+1>`): he draws over the trunk and crown.
 7. Click a crown (not the trunk; `/api/input` takes the window's logical pixels, which on Windows are screenshot pixels): that tree alone is selected, with one outline around it and none on its neighbours.
 8. Teleport Bob back to where he starts (`...teleport?colonist=<BID>&to=-14,-32`) and look at it at zoom 1.5 (`...camera&x=-14&y=-32&zoom=1.5`): the ground around him is a clearing, no trunk within a few meters (`/api/dev/flora?rect=-18,-35,-11,-28` answers `trees` 0).
-9. Give Bob an axe (`curl.exe "http://127.0.0.1:8081/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=hands"`) and let him work: when a tree falls it is gone, a wood heap lies where it stood, and `what=colonists` shows Wood in his `hands`.
+9. Give Bob an axe (`curl.exe "http://127.0.0.1:8081/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=hands"`) and let him work (a fell is 3 game hours, 18 real s at `time?speed=3`): when a tree falls it is gone, a wood heap lies where it stood, and `what=colonists` shows Wood in his `hands`.
 10. `curl.exe "http://127.0.0.1:8081/api/control?action=exit"`.

@@ -9,6 +9,7 @@
     <label>Sand</label>
     <role>ground</role>
     <surface>Sand</surface>
+    <speedModifier>0.75</speedModifier>
     <assetType>procedural</assetType>
     <generator>
       <scriptPath>@shared/ground_bare.lua</scriptPath>

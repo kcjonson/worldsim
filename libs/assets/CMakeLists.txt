@@ -41,9 +41,11 @@ add_library(assets
     assets/EntryReading.cpp
     assets/EntryResolution.cpp
     assets/EntrySharedReading.cpp
+    assets/GroundSpeedModifiers.cpp
     assets/MemoryConfig.cpp
     assets/MoodConfig.cpp
     assets/PriorityConfig.cpp
+    assets/TerrainConfig.cpp
     assets/RecipeRegistry.cpp
     assets/ThoughtConfig.cpp
     assets/WorkConfig.cpp

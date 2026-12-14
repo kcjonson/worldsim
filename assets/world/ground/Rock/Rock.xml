@@ -9,6 +9,7 @@
     <label>Rock</label>
     <role>ground</role>
     <surface>Rock</surface>
+    <speedModifier>1.05</speedModifier>
     <assetType>procedural</assetType>
     <generator>
       <scriptPath>@shared/ground_bare.lua</scriptPath>

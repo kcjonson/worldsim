@@ -10,6 +10,7 @@ add_library(world
     world/chunk/GeneratedWorldSampler.cpp
     world/chunk/ApronField.cpp
     world/chunk/SurfaceField.cpp
+    world/chunk/TerrainSpeeds.cpp
     world/chunk/TerrainChannelBuilder.cpp
     world/chunk/TerrainDistanceField.cpp
     world/chunk/TerrainPolygonBuilder.cpp

@@ -20,8 +20,8 @@
         <output thing="Workbench" count="1"/>
     </outputs>
 
-    <!-- Takes some time to build -->
-    <workAmount>6000</workAmount>
+    <!-- 4 game hours at 100 work a game minute -->
+    <workAmount>24000</workAmount>
 
     <!-- All colonists know this from start -->
     <innate>true</innate>

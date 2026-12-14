@@ -9,6 +9,7 @@
 #include <cedar/math/Types.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -352,10 +353,11 @@ namespace construction {
 		FoundationId foundationAt(const geometry::Vec2i64& point) const;
 
 		// The walking speed modifier of the built floor under `meters`, its material's speedModifier: the
-		// topmost Built foundation there by foundationAt's tie-break, 1 where none is. A blueprint is not
-		// floor. Modifiers are read from the construction registry when the world's version moves, not per call.
+		// topmost Built foundation there by foundationAt's tie-break, nothing where none is, so a floor of
+		// modifier 1 still reads as a floor. A blueprint is not floor. Modifiers are read from the construction
+		// registry when the world's version moves, not per call.
 		// Main thread only: the first query after a change rebuilds the index it reads.
-		float floorSpeedModifierAt(::cedar::Vec2 meters) const;
+		std::optional<float> floorSpeedModifierAt(::cedar::Vec2 meters) const;
 
 		// Whether `point` is on foundation `id`, its outline included. Where foundations meet, a point on the
 		// shared edge is on both.
